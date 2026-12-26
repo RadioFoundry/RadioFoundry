@@ -30,6 +30,10 @@ level = "bring-up"
 summary = "Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build."
 release = "testing"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 195072
+
 # The codec source is the handset backup. There is no release container.
 [flash]
 family = "serial-loader"

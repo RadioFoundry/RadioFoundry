@@ -19,6 +19,8 @@ radio (locks, leases); the tests don't take any.
 
 Pass criteria:
 - test_t3_view: t3.built=1 and every key of T3_KEYS present; t3.on=0 and t3.state=off before a start.
+- test_t3_listen_without_id: a listen-only system staged on a radio with a blank DMR ID starts. Requires no
+  Tier III site and sends nothing.
 - test_t3_camp (receive only: the system is listen-only and the radio's TX stays blocked): within CAMP_S the radio
   camps (t3.state camped, t3.confirmed=1: an Aloha heard) on --t3-rx-mhz with the system code of --t3-system and PAR
   A+B, color code --t3-cc, both slots (t3.slot 0); t3.reg listen. Within LEARN_S more it learns a channel from the
@@ -213,15 +215,17 @@ def t3_bench(pytestconfig, request):
         yield None
         return
     bench = request.getfixturevalue("sdr_bench")
+    if not bench.allow_rf:
+        skip("opt_in", "the bench board's Tier III site transmits: needs --allow-rf")
     model, net, site_no = (int(x, 0) for x in str(pytestconfig.getoption("--t3-system")).split(","))
     tier3 = {"system": {"model": MODELS[model & 3], "net": net, "site": site_no, "par": "ab"},
              "services": {"transmit_interrupt": True}, "timers": {"hang_s": 3}}
     if len(cars) == 1:
         tier3["services"].update(composite_tscc=True, composite_late_entry=True)
+    ambe = speech_file(pytestconfig, "--ambe", 9)
     bench.site_start("t3", cars, pytestconfig.getoption("--t3-cc"), tier3, air_ms=2,
-                     air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG,
-                     ambe=speech_file(pytestconfig, "--ambe", 9))
-    try:
+                     air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG, ambe=ambe)
+    try:    # a failed start stops the site itself
         yield bench
     finally:
         bench.site_stop()
@@ -367,6 +371,23 @@ def test_t3_view(trunk):
     missing = [k for k in T3_KEYS if k not in v]
     assert not missing, f"t3 keys missing: {missing}"
     assert v["t3.on"] == "0" and v["t3.state"] == "off", f"stopped: on {v['t3.on']} state {v['t3.state']}"
+
+
+@pytest.mark.feature("dmr_trunk")
+def test_t3_listen_without_id(trunk):
+    link = trunk.link
+    view = link.view(["core", "dmr"])
+    if view.get("dmr.own_id") != "0":
+        skip("state", "the test needs a radio with no DMR ID programmed")
+    frequency = int(view["rx_hz"])
+    link.t3_reset()
+    link.t3_system(own_id=0, model=0, net=1, par="a", opts=OPT_LISTEN_ONLY, cc=1)
+    link.t3_site(1)
+    link.t3_ctrl(1, frequency, frequency)
+    link.t3("start")
+    view = wait_t3(trunk, lambda v: v.get("t3.on") == "1", 3.0, "listen-only start with no DMR ID")
+    assert view["t3.own_id"] == "0"
+    assert view["t3.sent"] == "0"
 
 
 @pytest.mark.feature("dmr_trunk")
@@ -601,6 +622,8 @@ def test_t3_pdata(trunk_tx, pytestconfig, ack):
     radio = trunk_tx
     if radio.link.view(["dmr_data"]).get("data.built") != "1":
         skip("not_built", "built without the DMR data service")
+    if "DMR_SMS" not in radio.features():
+        skip("not_built", "built without text messages")
     register(radio, s)
     returns0 = num(t3(radio), "t3.returns")
     # The standard's IP text (361-3 5.7.1): confirmed, it is delivered on the data link ACK. A confirmed TMS text would

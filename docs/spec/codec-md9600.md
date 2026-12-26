@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # MD-9600: hosting the AMBE+2 codec
 
-Status: format description and a map and install profile for each of 33 TYT and Retevis original firmware files (03.28
+Status: format description and a map and install profile for each of 39 TYT and Retevis original firmware files (03.28
 to 126.61, below). The codecs were run in a host instruction set emulator (measured); no MD-9600 has run any of them, the V5
 (26.xx) ones included.
 
@@ -51,8 +51,14 @@ wherever the install put it (`stockfw.from_moved`). The radio's own codec page l
 | 26.45 GPS + REC | V5 ("2571") | `MD9600-GPS-REC(2571V5)-S26.45.bin` | 1112576 | `6df34152e9786530d61032ab71f1962cf194aca0b99cf0a54e3802fd2cd4ac72` |
 | 26.57 REC | V4A ("2571V4") | `MD9600-REC(2571V4)-D26.57.bin` | 1107456 | `2522008737d7845e43ab47a307d38498ee783c788a377fac855dff94dea53af0` |
 | 126.61 GPS + REC AES | V5 ("2571"), user-supplied | `MD9600-AES-GPS-REC(2571V5)-S126.61.bin` | 1153536 | `86af65c40c66307f10262995a8037740df8433e67ce0af87137c809fa1ba9578` |
+| 05.05 CSV | V1-V3 | `MD9600-CSV-V05.05.bin` | 1092096 | `4b84d62d13272a30e322f9bf30221f7841a325e0350ec573cb819b7a9c80c054` |
+| 05.05 CSV + GPS | V1-V3 | `MD9600-CSV-GPS-P05.05.bin` | 1098240 | `0cabb3b08f96299b5ed95724ee5e2b052e415fd2bc277c5a9b65e0e52fc8e648` |
+| 05.05 REC | V1-V3 | `MD9600-REC-D05.05.bin` | 1101312 | `84c7595e1dc004538473bd5cf90120fef73ea33b0e51db32e01a2c5d78d5cfb6` |
+| V06 CSV | V1-V3 | `MD9600-CSV-V06.bin` | 1093120 | `afe644b3042a3252ae4156d8694cc9c4109181310c1d5a447861178a92cb4106` |
+| 26.80 REC | V5 ("2571") | `MD9600-REC(2571V5)-D26.80.bin` | 1122816 | `e6d055ff3ad3e2e5511c258a2cf25d1dbc55f4fdc8d153d8bebb01a412bb8664` |
+| 126.61 REC AES | V5 ("2571") | `MD9600-AES-REC(2571V5)-D126.61.bin` | 1146368 | `ec95ac1d39f51a636ab41fe319a4e892f3ef6547facf61375b26b327b13d96b1` |
 
-All 33 on hand (the 03.28, 03.29 and 04.03 ones from a dealer's page, the 06.03 ones from a community page that mirrors TYT's update, the RT90 ones from the Retevis firmware download, the others as before): TYT "OutSecurityBin" container, two segments (0x00060000, 0x59800) and (0x0800C000, app length),
+All 39 on hand (the 03.28, 03.29 and 04.03 ones from a dealer's page, the 06.03 ones from a community page that mirrors TYT's update, the RT90 ones from the Retevis firmware download, the others as before): TYT "OutSecurityBin" container, two segments (0x00060000, 0x59800) and (0x0800C000, app length),
 payload at 0x100, 0x100 trailing bytes ([hardware-md9600.md](hardware-md9600.md) 14.3).
 
 ## Container and encryption
@@ -66,7 +72,7 @@ Key: SHA-256 `c3d665b297651b52310ec098e87440b147136241359c1154d474e517b048c9ae`,
 column vote (most common cipher byte per key column) gives it on all the files without any refinement; this is what
 `rfoundry/stockfw.derive_key` does first. No key file is needed.
 
-## Same codec, 33 builds
+## Same codec, 39 builds
 
 The codec does not sit at one address: every version and variant links it elsewhere, and the library's object code
 differs slightly between builds (the head of V06.09 has 0x14 extra bytes at +0x9D2 against V26.45, which moves the FEC
@@ -78,12 +84,9 @@ Functionally they are the same codec: with the same init and per-frame calls, th
 V02.06 codec give **bit-identical** air bits and decoded PCM, and 126.61 matches the map tool's reference build (below,
 "Verification"). The 26.xx (V5) builds use the same entry
 offsets as the rest, so the calls in `boards/md9600/vocoder_md9600.c` fit them as they are; only the FEC decode
-differs (+0xB64 in the 26.45 CSV builds, +0xB54 in the 26.xx REC ones), and the firmware does not call it. The three REC
-builds 03.28, 03.29 and 04.03 have a code window 0x1000 bytes longer than the others (0x102xx), because the library link
-puts more of the codec's routines past the entries; their entry offsets are the 06.09 REC build's. Checked on 03.28 by comparing each
-entry's first 40 bytes with the 06.09 REC build (four entries match in all 40, the other six in at least 35, the
-difference being literal pool offsets) and on all three by the emulator run; the map tool's carve could not place the
-decoder set in them, so these three maps take the entry offsets from that comparison.
+differs (+0xB64 in the 26.45 CSV builds, +0xB54 in the 26.xx REC ones), and the firmware does not call it. The 03.28,
+03.29, 04.03 and 05.05 builds have a code window 0x1000 bytes longer than the others (0x102xx), because the library link
+puts more of the codec's routines past the entries; their entry offsets are the 06.09 and 06.03 builds'.
 
 ## Entry points
 
@@ -104,7 +107,8 @@ decode; the per-frame calls are encode, encode ECC, FEC decode and decode:
 | FEC decode | **per build** | +0xB54 | (49 bits out, 0, 72 bits in, 1, stack: flags, F_dec): 0 good, 4 C0 uncorrectable |
 
 FEC decode: **+0xB78** in the CSV and CSV + GPS builds of the 06.xx and 16.xx versions, **+0xB68** in their REC and GPS +
-REC builds, +0xB64 in the 26.45 CSV and CSV + GPS builds, +0xB54 in the 26.xx REC and GPS + REC builds (the 03.28, 03.29
+REC builds (05.05 and V06 as the 06.xx builds of their variant), +0xB64 in the 26.45 CSV and CSV + GPS builds, +0xB54 in the
+26.xx REC and GPS + REC builds and in 126.61 (the 03.28, 03.29
 and 04.03 value, +0xB68, is the 06.09 REC build's and was not checked). +0x1C0 is the encoder set (its head differs from the decoder set's only in the BL target).
 
 State: D 0x7EC, E 0x16E0, FEC 0x44 each (guard pages: 0x7E8, 0x16DC and 0x40 fault in decoder init, encoder init and
@@ -174,6 +178,12 @@ Every other build has a map and a profile too:
 | GPS-REC(2571V5)-S26.45 | 0x08078D14+0xF216 | 0x080AF6E0+0x110C6 | +0xB54 | `7789393c...` | `17ad382f...` |
 | REC(2571V4)-D26.57 | 0x08077C3C+0xF1EE | 0x080AE5E0+0x11032 | +0xB54 | `c43426f0...` | `87786610...` |
 | AES-GPS-REC(2571V5)-S126.61 | 0x0808274C+0xF21E | 0x080B94EC+0x110C2 | +0xB54 | `b50a9528...` | `88fd5c8c...` |
+| CSV-V05.05 | 0x080731DC+0x1030E | 0x080AA8FC+0x10F8A | +0xB78 | `f060052d...` | `7a0324b2...` |
+| CSV-GPS-P05.05 | 0x080747D4+0x10316 | 0x080ABEFC+0x1100A | +0xB78 | `057c0b01...` | `98251649...` |
+| REC-D05.05 | 0x08075314+0x102D6 | 0x080ACDA0+0x10F9A | +0xB68 | `cd3e5d9d...` | `400ec1a0...` |
+| CSV-V06 | 0x08074740+0xF22A | 0x080AAD7C+0x10FE6 | +0xB78 | `45977195...` | `1fb01175...` |
+| REC(2571V5)-D26.80 | 0x0807AE2C+0xF2BE | 0x080B1D9C+0x1131A | +0xB54 | `86c04f3e...` | `284506e2...` |
+| AES-REC(2571V5)-D126.61 | 0x08080EDC+0xF20E | 0x080B7C6C+0x11042 | +0xB54 | `4a507062...` | `6f4f03c0...` |
 
 Executed code in 06.09 CSV: 0x08074B18..0x08083D2A and a code island 0x080B25B8..0x080B26A0 inside the table window
 (reached by BL from the code window, as in the hosted builds). The code also holds two code pointers, one into
@@ -209,7 +219,8 @@ and reported `md9600-s11`. The flashing tools read such a codec back and move it
 
 One profile per file, one codec id (`md9600-s11v2`): the tag in the descriptor says which build the radio holds. The tag
 is the variant in bits 16-17 (0 CSV, 1 CSV-GPS, 2 REC, 3 GPS-REC) and the version in BCD below, so 0x0609 is 06.09 CSV,
-0x1645 is 16.45 CSV and 0x11645 its CSV-GPS build. Bit 20 marks the AES line (126.xx): 0x132661 is 126.61 GPS + REC.
+0x1645 is 16.45 CSV and 0x11645 its CSV-GPS build. Bit 20 marks the AES line (126.xx): 0x132661 is 126.61 GPS + REC and 0x122661 is 126.61 REC. The V06 CSV file
+name gives no minor version, so its tag is 0x0600.
 
 The codec in the earlier layout was run on the host (Cortex-M model) against the stock-address run: the same 60-frame
 vector (encode and decode, tone plus noise) gives the same air bits and PCM for every build, with the code at
@@ -220,7 +231,8 @@ had that run yet. The placed CRC-32s are in `stockfw.PROFILES` and
 **Supported donors: every file in the first table.** 06.09 CSV (V1-V3 boards) and 16.45 CSV (V4) came first and are the
 default; they are the plain CSV builds (no recorder or GPS code moving the codec). The rest work the same way with their
 own windows from the table above. An owner of a V5 radio (the TYT 26.45 files, the Retevis RT90 26.38, 26.41 and 26.42
-files, the 26.57 V4A REC build, or the 126.61 AES GPS + REC build) installs from the file the radio came with: the 26.xx codec calls are the 16.xx ones
+files, the 26.57 V4A REC build, the 126.61 AES GPS + REC build,
+or the 05.05, V06, 26.80 REC and 126.61 AES REC builds) installs from the file the radio came with: the 26.xx codec calls are the 16.xx ones
 at the same entry offsets. **Not covered:** the 05.xx files (05.02, 05.04 and 05.05), whose copies on hand are cut off at 1 MiB, short of their
 tables. A file whose hash is none of the above is refused, not guessed at.
 

@@ -420,7 +420,7 @@ int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const ui
 		return 0;
 	}
 
-	int count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, group, dst, src, data, length, DMR_TYPE_RATE_1_2,
+	int count = dmrDataBuildPacket(DMR_DPF_RAW_SHORT, DMR_SAP_SHORT_DATA, group, dst, src, data, length, DMR_TYPE_RATE_1_2,
 									preambles, txBursts, DMR_DATA_MAX_BURSTS);
 
 	return (count <= 0) ? -1 : (queueTx(count, TXK_OTHER) ? 1 : 0);
@@ -428,7 +428,7 @@ int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const ui
 
 // --- IP packets (dmrDataServiceSendIP): compressed headers, confirmed delivery ---
 
-static void rxResult(dmrDataRxResult_t result, bool block);
+static void rxResult(dmrDataRxResult_t result);
 
 enum { IPX_IDLE, IPX_QUEUED, IPX_SENDING, IPX_WAITING };
 
@@ -1206,6 +1206,18 @@ static bool smsFormatBuilt(uint8_t format)
 			(CONFIG_DMR_TMS && (format == DMR_SMS_FORMAT_TMS));
 }
 
+// Whether the text fits a Tier III short data message: counted in its UTF-16 characters, not its bytes
+static bool textFitsUdt(const char *text)
+{
+	size_t len;
+	unsigned n = 0;
+	for (; *text != '\0' && n <= T3_UDT_MAX / 2u; text += len, n++)
+	{
+		(void)dmrDataTextUnit(text, &len);
+	}
+	return n <= T3_UDT_MAX / 2u;
+}
+
 bool dmrDataServiceSendSMSFormat(bool group, uint32_t dst, const char *text, bool ackRequested, uint8_t format)
 {
 	if (!CONFIG_DMR_SMS || (sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING) || (text == NULL) ||
@@ -1228,7 +1240,7 @@ bool dmrDataServiceSendSMSFormat(bool group, uint32_t dst, const char *text, boo
 			format = DMR_SMS_FORMAT_ETSI_IP;
 		}
 	}
-	if (format == DMR_SMS_FORMAT_T3_UDT && (!channel.trunked || strlen(text) > T3_UDT_MAX / 2u))
+	if (format == DMR_SMS_FORMAT_T3_UDT && (!channel.trunked || !textFitsUdt(text)))
 	{
 		format = DMR_SMS_FORMAT_ETSI_IP;
 	}
@@ -2203,7 +2215,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	// Confirmed data to us whose last blocks never came (lost bursts): what is missing is asked for
 	if (dmrDataRxConfirmedActive() && ((now - lastBlockWindow) > CNF_RX_STALL_MS))
 	{
-		rxResult(dmrDataRxConfirmedEnd(), false);
+		rxResult(dmrDataRxConfirmedEnd());
 	}
 
 	if (txPending && !txRunning)
@@ -2303,7 +2315,7 @@ static bool isForUs(const dmrDataPacket_t *packet)
 		return (packet->dst == channel.ownId);
 	}
 
-	if ((channel.talkGroup != 0) && (packet->dst == channel.talkGroup))
+	if ((packet->dst == DMR_ID_ALL_CALL) || ((channel.talkGroup != 0) && (packet->dst == channel.talkGroup)))
 	{
 		return true;
 	}
@@ -2326,7 +2338,7 @@ static void handlePacket(const dmrDataPacket_t *packet);
 
 // What the receiver made of a confirmed packet: a selective ACK for bad or lost blocks, a NACK for a CRC-32 failure
 // with good blocks (TS 102 361-3 5.4.2.2), when it is to us and asks for a response
-static void rxResult(dmrDataRxResult_t result, bool block)
+static void rxResult(dmrDataRxResult_t result)
 {
 	const dmrDataPacket_t *p = &dmrDataRxPacket;
 
@@ -2337,7 +2349,7 @@ static void rxResult(dmrDataRxResult_t result, bool block)
 	}
 	if ((result != DMR_DATA_RX_RETRY) && (result != DMR_DATA_RX_NACK))
 	{
-		stats.rxCrcErrors += (block && (result == DMR_DATA_RX_ERROR)) ? 1 : 0;
+		stats.rxCrcErrors += (result == DMR_DATA_RX_ERROR) ? 1 : 0;
 		return;
 	}
 	stats.rxCrcErrors++;
@@ -2831,7 +2843,7 @@ void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs)
 			break;
 		case DMR_DATA_RX_RETRY:
 		case DMR_DATA_RX_NACK:
-			rxResult(r, block);
+			rxResult(r);
 			break;
 		default:
 			break;

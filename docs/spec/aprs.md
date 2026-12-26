@@ -186,7 +186,10 @@ bare carrier on air.
 The radio core keys the transmitter in FM, then the board switches the tone at each symbol boundary (a timer at the
 baud rate), with phase continuity where the hardware allows, and keeps the RTOS out of its symbol interrupt. While
 AFSK runs, the radio core leaves the transmitter alone (`status()` returns its cached reading). The level (0-100, 50
-default) sets the deviation around the board's nominal (about 3 kHz peak at 25 kHz bandwidth). `tests/hil/test_aprs.py` measures on air the phase continuity across a tone change, the deviation the level
+default) sets the deviation around the board's nominal (about 3 kHz peak at 25 kHz bandwidth). A board whose transmit audio
+rises with frequency sends the 2200 Hz tone louder than the 1200 Hz one; it gives the mark tone's gain over the space
+tone's (`afsk_mod_mark_gain`, Q12, HR_C7000 boards `hrc_afsk_board_t.mark_q12`), so both tones deviate the same on the
+air. The level then sets the space tone's deviation. `tests/hil/test_aprs.py` measures on air the phase continuity across a tone change, the deviation the level
 gives, the mark / space flatness and the TX delay (section 13). Each board's tone path is on its hardware page (the table in
 section 1).
 
@@ -241,7 +244,8 @@ silent on the APRS frequency in FM while the squelch is open, unless Monitor hol
 | `hal_radio_t.speaker_mute` set | `speaker_mute(true)`: the speaker silent, `audio()` left on. For a decoder whose FM audio passes the path `audio()` gates (an I2S tap behind the FM feed-through) |
 | no `speaker_mute` | `audio(false)`: for a decoder that takes the FM audio before the speaker path (the board's own AFSK input) |
 
-The green LED and Stations heard are unaffected, and a second receiver's speaker isn't held off by a muted carrier.
+A muted signal doesn't light the screen (`radio_view_wakes`). The green LED and Stations heard are unaffected, and a
+second receiver's speaker isn't held off by a muted carrier.
 Off by default.
 
 The receive setting and messaging default to on when the radio can receive (`aprs_can_receive()`: the build has

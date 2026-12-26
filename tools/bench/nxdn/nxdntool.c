@@ -240,6 +240,7 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 	long frames = opt_long(o, "--voice-frames", 48), lead = opt_long(o, "--lead", 0), tail = opt_long(o, "--tail", 0);
 	long ran = opt_long(o, "--ran", 1), seed_voice = opt_long(o, "--random-voice", -1);
 	double ber = opt_double(o, "--ber", 0);
+	bool rtch = flag(o, "--rtch");
 	uint8_t idle = m->profile.idle, frame[NXDN_EHR_BYTES];
 	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, r9600 ? NXDN_VOICE_9600_EHR : NXDN_VOICE_4800_EHR, 1, 1,
 			   NXDN_CIPHER_NONE, 0 };
@@ -309,8 +310,15 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 				fputc('}', e);
 				nframes++;
 			}
+			bool whole = t.sent + k == t.nsyms && t.nsyms == NXDN_FRAME_SYMS;
+
 			for (uint16_t i = 0; i < k; i++)
 				syms[n++] = air_sym_get(nxdn_call_tx_syms(&t), (uint16_t)(first + i));
+			// --rtch: a trunked system's voice channel, RF channel type 01 for 10 (two bits, the parity unchanged)
+			if (whole && rtch) {
+				syms[frame_at + NXDN_LICH_SYM] ^= 2;
+				syms[frame_at + NXDN_LICH_SYM + 1] ^= 2;
+			}
 			nxdn_call_tx_sent(&t, k);
 			continue;
 		}

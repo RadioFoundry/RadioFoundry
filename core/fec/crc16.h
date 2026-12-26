@@ -11,5 +11,7 @@
 #include <stdint.h>
 
 uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len);
+// The register after len more bytes, from r (0 to start): a CRC over blocks that come apart. ~register = the CRC
+uint16_t fec_crc_ccitt_run(uint16_t r, const uint8_t *p, uint16_t len);
 
 #endif

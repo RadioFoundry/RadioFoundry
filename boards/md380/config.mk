@@ -16,10 +16,6 @@ CONFIG_APRS_RX ?= n
 # HR_C6000 and HR_C7000 only
 CONFIG_SFR ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
-# Link time optimization takes the third-party code along (FreeRTOS marks what its port's assembly reaches
-# portDONT_DISCARD; the vectors are referenced from the assembly start-up). The image needed it while the application
-# had 275 KB, before the codec moved; it stays on for the smaller image
-LTO_3P ?= 1
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
 BOARD_UNSUPPORTED += SFR	# the HR_C5000 lacks CRC_MCU_Control for the idle bursts (docs/spec/sfr.md)
@@ -58,13 +54,3 @@ BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and 
 # without it. Chinese must not build here (the 720 KB and 880 KB radios carry it)
 BOARD_UNSUPPORTED += LANG_ZH	# the CJK glyphs won't fit beside the default build in 464 KB
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
-# P25 and NXDN transmit on the HR_C5000's physical layer mode (board.air, hardware-md380.md 4.11), but receive isn't
-# written: the chip gives no physical layer records, and NXDN's receive needs a flat discriminator copy, which this
-# radio isn't known to give the MCU (same section). Off until receive works
-BOARD_NOT_WRITTEN += P25	# receive isn't written (hardware-md380.md 4.11)
-BOARD_NOT_WRITTEN += P25_TRUNK	# needs P25
-BOARD_NOT_WRITTEN += P25_PHASE2	# needs P25
-BOARD_NOT_WRITTEN += NXDN	# receive isn't written (hardware-md380.md 4.11)
-BOARD_NOT_WRITTEN += NXDN_SCRAMBLER	# needs NXDN
-BOARD_NOT_WRITTEN += YSF	# receive needs the flat discriminator copy, as NXDN's (hardware-md380.md 4.11)
-BOARD_NOT_WRITTEN += AIR_RX_ADAPT	# options of the soft modem's receive, which isn't written here (hardware-md380.md 4.11)

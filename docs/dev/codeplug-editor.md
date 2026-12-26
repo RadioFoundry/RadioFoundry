@@ -13,6 +13,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | Module | Does |
 |---|---|
 | `codeplug/image.js` | The codeplug as one flat image, file offset = the STM32 wire address ([open-firmware-cps.md](../spec/open-firmware-cps.md) 7.1), as `tools/cps_client.py` and backups store it. Keeps every byte the editor doesn't decode |
+| `codeplug/unused.js` | Erases the parts of an image that hold no record, and another firmware's passwords, for a saved file or a report ([channel-modes.md](../spec/channel-modes.md) 8) |
 | `codeplug/fields.js` | Field encodings: BCD frequencies, IDs and tones, 0xFF-padded names, 24-bit locations |
 | `codeplug/records.js` | Each record decoded into a plain object and encoded back. An encoder writes only the fields it owns, so vendor bytes survive an edit |
 | `codeplug/model.js` | The editing model. References are the records themselves, so a delete or renumber can't leave one pointing at the wrong record. `encode()` rewrites only changed records: an unedited codeplug round-trips byte for byte. `validate()` returns the Problems list |
@@ -37,7 +38,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `editor/grid.js`, `views.js` | The table (in-place edit, sort, filter, selection, keyboard) and each record kind's columns, form and membership editor |
 | `editor/undo.js` | Snapshots of every table's order and every record's fields |
 | `editor/modesview.js`, `modefields.js` | The Systems tab, its dialogs (system, entries, key) and the Radio tab's mode settings; the fields a mode module declares turned into form fields |
-| `editor/files.js` | What an opened file holds (codeplug image, backup bundle, `codeplug.bin`), and the draft in IndexedDB |
+| `editor/files.js` | What an opened file holds (codeplug image, backup bundle, `codeplug.bin`), without the radio's settings ring and journal, which can hold keys; and the draft in IndexedDB |
 | `editor/extensions.js`, `parts.js` | Optional parts register their Save items, table actions, text file openers and DMR ID Database views. `parts.js` lists them, so a part is added without touching `app.js` |
 | `editor/csvpart.js`, `qdmrpart.js`, `chirppart.js`, `contactspart.js` | The CSV, qdmr YAML, CHIRP CSV and RadioID parts |
 
@@ -78,9 +79,13 @@ radio's own settings (0x6000). It verifies, then ends with `C 5` so the radio re
 
 The radio's bytes a write compares with (`S.conn.image`) belong to one radio. A programming cable stays open while the
 radio on it is swapped, so before every read and write the page asks `who(radios)`: the board again and the chip UID
-(INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepIdentity(want, have)`
+(INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepFor(want, have, base)`
 copies the radio's name, DMR ID and boot text (`IDENTITY`) into the image it writes, for one codeplug written to
-several radios.
+several radios. `keepUnitIds` does the same for the radio-wide P25 and NXDN unit IDs, which are records of the settings
+area: a radio without one gets none, so no radio takes over another's ID. A field edited since the codeplug was opened,
+read or last written (`model.opened`, which `written` moves after each write and a draft keeps) is written as edited. A settings area with no room for the
+radio's unit IDs keeps the file's (`unitsFull`), and the dialog says so. The dialog shows the unit IDs the radio
+transmits (`unitIdsSent`): its own, else the DMR ID, else the shared NXDN default.
 
 A browser can't reach the radio's UDP port or its http server (see USB network mode above), so for a radio in USB
 network mode the editor saves `codeplug.bin` for `tftp put` instead.

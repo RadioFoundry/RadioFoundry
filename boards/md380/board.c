@@ -11,6 +11,7 @@
 #include "pins.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #include "ui/fmt.h"
 #if CONFIG_USB
 #include "usb/usb_device.h"
@@ -123,9 +124,9 @@ const board_t board = {
 	.dmr = &hrc_glue_dmr,
 #if CONFIG_AIR
 	// The HR_C5000's physical layer mode through the shared provider (hrc6000_air.c; hardware-md380.md, Air interface).
-	// No board.baseband: no FM receive RAM is known on this chip, and the discriminator audio on PC3 isn't known to
-	// reach the low frequencies a 4-level mode needs
+	// It gives no receive of its own: that is the soft modem's, on the discriminator the MCU reads (disc_md380.c)
 	.air = &hrc_glue_air,
+	.baseband = &md380_baseband,
 #endif
 	.audio = &md380_audio,
 	.vocoder = &stm32_vocoder,
@@ -259,7 +260,7 @@ void board_early_init(void)
 
 void board_init(void)
 {
-	lcdbus = xSemaphoreCreateRecursiveMutex();
+	lcdbus = RTOS_RECURSIVE_MUTEX();
 	md380_power.init();
 	md380_flash_init();
 	md380_cal_load();

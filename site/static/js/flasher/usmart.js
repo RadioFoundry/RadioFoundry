@@ -24,7 +24,7 @@ const APP_END = 0x0310C000;
 //   write_addr(0x00054000,0x1)   -> "write_addr(0X54000,0X1);" (the function returns nothing; the echo is the reply)
 // The stock application's own log text follows on the same line, so a reply is matched by its address.
 //
-// The stub goes into 0x54000-0x58000, free RAM above the heap in both proven builds (018, 020); the others name their
+// The stub goes into 0x54000-0x58000, free RAM above the heap in the proven builds (018, 019, 020); the others name their
 // own window (BUILDS). The console's command table lives in RAM at 0x18000840; its cmd_rec entry (+8) is called
 // through the table for every ordinary frame, so pointing it at the stub makes the next frame start the stub.
 
@@ -44,6 +44,7 @@ export const APP_SIG = [0x0300C000, 0xC001112C];		// the application's first wor
 export const BUILDS = [
 	{ name: "018", date: "2025-01-21", at: 0x03079F3C, ram: 0x18000AF4, stub: true },
 	{ name: "020", date: "2026-01-10", at: 0x0307DCCC, ram: 0x18000B74, stub: true },
+	{ name: "019", date: "2025-05-16", at: 0x0307C118, ram: 0x18000B70, stub: true },
 	// from static analysis (hardware-db25d.md 7.1): the heap ends above 0x54000 in these, so each has a window above it;
 	// the 2022-2023 command table has no pad word, so cmd_rec is its first entry
 	{ name: "018", date: "2024-09-23", at: 0x03079C64, ram: 0x18000AFC, stub: false, window: [0x55000, 0x3000] },
@@ -251,8 +252,7 @@ export class Usmart {
 			if (!m) continue;
 			const end = text.indexOf("\0", m.index);
 			if (end < 0) continue;
-			const start = Math.max(text.lastIndexOf("\0", m.index) + 1, 0);
-			return text.slice(start, end);
+			return text.slice(m.index, end);	// what stands before it in RAM is no text, and need not end in a 0
 		}
 		return null;
 	}
