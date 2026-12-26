@@ -84,6 +84,7 @@ test("once the radio data loads, the same dump converts, and it is loaded once",
 test("a slow file never replaces the result of one picked after it", async () => {
 	let done;
 	const slow = pick(file("slow.bin", new Uint8Array(0x200000), new Promise((r) => { done = r; })));
+	assert.equal(out.textContent, "", "the last file's result is gone while this one is read");
 	await pick(file("codeplug.bin", codeplug()));
 	const shown = out.textContent;
 	done();

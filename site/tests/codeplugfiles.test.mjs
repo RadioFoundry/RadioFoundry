@@ -13,7 +13,7 @@ import { empty, encode, decode, newChannel } from "../static/js/codeplug/model.j
 import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../static/js/codeplug/image.js";
 import { newSystem } from "../static/js/codeplug/channelmodes.js";
 import { channelAddr } from "../static/js/codeplug/records.js";
-import { write as writeIddb, readHeader } from "../static/js/codeplug/iddb.js";
+import { write as writeIddb, readHeader, extent } from "../static/js/codeplug/iddb.js";
 import { openFile, saveBytes, tftpBytes } from "../static/js/editor/files.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
 import { detect, convertersFor, CONVERTERS } from "../static/js/flasher/codeplug.js";
@@ -339,7 +339,23 @@ test("a codeplug from a backup keeps its whole ID database, and both pages open 
 	writeIddb(cut, users, { format: "N" });
 	for (const size of [CODEPLUG_SPAN, TFTP_SIZE]) {
 		assert.equal(detect(cut.bytes.slice(0, size), "x.bin", RADIOS)?.id, "openfw-image");
-		assert.equal((await openFile("x.bin", cut.bytes.slice(0, size), { radios: RADIOS })).kind, "image");
+		const f = await openFile("x.bin", cut.bytes.slice(0, size), { radios: RADIOS });
+		assert.deepEqual([f.kind, f.cut, extent(f.image.bytes)], ["image", true, 0], "opened without the part of the database");
+	}
+	const whole = await openFile("x.bin", saveBytes(cut), { radios: RADIOS });
+	assert.ok(!whole.cut && extent(whole.image.bytes));
+});
+
+test("a codeplug with nothing but a hang time opens at every address", async () => {
+	for (const field of ["groupHang", "privateHang"]) {
+		const m = empty();
+		m.general[field] = 5;
+		for (const { base } of codeplugPlaces(RADIOS)) {
+			const d = new Uint8Array(0x1000000).fill(0xFF);
+			d.set(encode(m).bytes, base);
+			const f = await openFile("x.bin", d, { radios: RADIOS });
+			assert.equal(decode(f.image).general[field], 5, `${field} at 0x${base.toString(16)}`);
+		}
 	}
 });
 

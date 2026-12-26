@@ -635,7 +635,7 @@ async function openPicked(name, bytes) {
 	try {
 		const f = await openFile(name, bytes, { radios: await loadRadios(ROOT) });
 		if (f.kind === "image") {
-			replaceWith(f.image, name, () => say(t("editor.opened", { name }), "ok"));
+			replaceWith(f.image, name, () => say(t(f.cut ? "editor.opened_no_ids" : "editor.opened", { name }), f.cut ? "warn" : "ok"));
 		} else if (f.kind === "converted") {
 			// another firmware's codeplug (a stock radio's backup, say): converted, never shown as raw bytes
 			replaceWith(f.image, name, () => {
@@ -777,6 +777,7 @@ async function connect() {
 	}
 	const tr = new CpsSerial(stream, { cable });
 	try {
+		if (!S.radios.length) S.radios = await loadRadios(ROOT) || [];	// they failed to load with the page
 		const { radio, probe } = await tr.identify(S.radios);
 		diag.note("radio found", { radio: radio.id, board: probe.board, git: probe.git, features: probe.features });
 		// dbKnown: the radio's ID database is the model's (read or written since the model was loaded)

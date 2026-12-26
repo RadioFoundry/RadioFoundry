@@ -32,10 +32,10 @@ input?.addEventListener("change", async () => {
 	const f = input.files?.[0];
 	if (!f) return;
 	const pick = ++picks;
+	out.replaceChildren();
 	const data = new Uint8Array(await f.arrayBuffer());
 	const radios = await loadRadios(ROOT);
 	if (pick !== picks) return;	// another file was picked meanwhile
-	out.replaceChildren();
 	let fmt;
 	try {
 		fmt = detect(data, f.name, radios);

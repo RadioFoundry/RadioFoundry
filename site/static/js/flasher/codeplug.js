@@ -9,7 +9,6 @@
 import { CODEPLUG_SPAN } from "./backup.js";
 import { startsWith } from "./bytes.js";
 import { locate, codeplugPlaces, lacksPlaces, isEmptySave, savedSize } from "../codeplug/detect.js";
-import { AREA1, HEADER } from "../codeplug/iddb.js";
 import { TFTP_SIZE } from "../codeplug/image.js";
 import { STOCK, RDT_MD380, RDT_UV380 } from "../codeplug/stock_tyt.js";
 import { DM32_STOCK } from "../codeplug/stock_baofeng.js";
@@ -118,7 +117,6 @@ async function fromBackup(bytes, radios, keys = false) {
 	const b = f.image.bytes, badArea = areaUnreadable(b);
 	withoutSecrets(b, keys);
 	if (badArea && !keys) dropUnreadable(b);
-	if (f.cut) b.fill(0xFF, AREA1, AREA1 + HEADER);	// a database the backup holds only a part of
 	clearUnused(b);	// another firmware's keys can be left there
 	return {
 		name: keys ? name.replace(/\.bin$/, "-keys.bin") : name, data: toImage(f),
