@@ -343,9 +343,10 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
 - Parts of the codeplug with no field in the layout ([open-firmware-cps.md](open-firmware-cps.md) 7.2-7.5), record
   slots not in use and the bytes after the end of a zone or a list can hold what another firmware left there, its keys
   among it, because RadioFoundry writes only the records it uses. Every file export and report erases them
-  (`codeplug/unused.js`), also when secrets are included. The fields of the layout stay as they are, also those
-  RadioFoundry doesn't use (device info, DTMF signaling codes, boot PIN), and so do the areas of a DMR ID database with
-  a header the editor can't read.
+  (`codeplug/unused.js`), also when secrets are included. They erase the programming password, the DTMF kill and wake
+  codes and the boot PIN too, and turn the PIN off. The other fields of the layout stay as they are, also those
+  RadioFoundry doesn't use (device info, the other DTMF signaling fields), and so do the areas of a DMR ID database
+  with a header the editor can't read.
 - Zone and channel sharing carries a system's secrets only at the system's "whole system with key" level, and only
   when the sender turns keys on for that share ([zone-share.md](zone-share.md)).
 - A firmware reads them only for the mode module that uses them; the debug link never shows one.

@@ -415,7 +415,9 @@ them unchanged.
 | 0x1E | 2 | Reserved |
 | 0x20 | 8 | Programming password |
 
-Only the callsign and the DMR ID matter to the firmware. The rest is vendor layout and should be kept.
+Only the callsign and the DMR ID matter to the firmware. The rest should be kept, except that a saved file has the
+programming password, the kill and wake codes (7.3.9) and the boot PIN (7.2) erased
+([channel-modes.md](channel-modes.md) 8).
 The group and private hang bytes (0x18, 0x19) have no unit here. Our firmware reads them as the reply window,
 assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that unit is not confirmed.
 

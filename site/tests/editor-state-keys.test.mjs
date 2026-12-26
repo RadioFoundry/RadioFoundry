@@ -167,6 +167,18 @@ test("clearUnused: nothing after the end of a zone, a list, a code or a DMR ID d
 	}
 });
 
+pageTest("another firmware's passwords: in no file and no report, and its boot PIN turned off", async () => {
+	const p = await openEditor(), img = withKey(KEYS.now);
+	img.bytes.set([1, 0x03, 0xFF, 0xFF, 0x12, 0x34, 0xFF], 0x7518);
+	img.bytes.set(Buffer.from("12345678"), 0x0100);
+	img.bytes.fill(5, 0x1408, 0x1428);
+	await p.open("pin.bin", img);
+	for (const out of [await save(p, BIN, false), await save(p, BIN, true), await save(p, TFTP, false), await report(p)]) {
+		for (const [a, b] of [[0x0100, 0x0108], [0x1408, 0x1428]]) assert.ok(out.slice(a, b).every((x) => x === 0xFF), `0x${a.toString(16)}`);
+		assert.deepEqual([...out.slice(0x7518, 0x751F)], [1, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+	}
+});
+
 test("clearUnused keeps a DMR ID database larger than 14 MB", () => {
 	const img = withKey(KEYS.now);
 	writeIddb(img, Array.from({ length: 380000 }, (_, i) => ({ id: 1000001 + i, text: `N${i}` })), { textLen: 48 });

@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The parts of a codeplug image that hold nothing of the codeplug: what the layout has no field for
 // (docs/spec/open-firmware-cps.md 7.2-7.5), the record slots not in use, and what follows the end of a list or a code.
-// Another firmware's data, keys among it, can be left there: RadioFoundry writes only the records it uses.
+// Another firmware's data, keys among it, can be left there: RadioFoundry writes only the records it uses. Also the
+// passwords only another firmware uses.
 
 import { EE, FL, SETTINGS_AREA } from "./image.js";
 import {
@@ -14,13 +15,17 @@ import { AREA1, AREA1_SIZE, AREA2, HEADER, readHeader, unreadable } from "./iddb
 
 const tagged = (b, at, tag) => tag.every((c, i) => b[at + i] === c);
 
+const PIN_ON = EE + 0x7519, PIN = EE + 0x751C;
+
 const FIELDS = [
 	[EE + 0x0080, GENERAL + GENERAL_SIZE],	// device info, general settings
 	[EE + 0x1400, EE + 0x1478],	// DTMF settings
 	[APRS_BASE, APRS_BASE + LIMITS.aprs * APRS_SIZE],
 	[DTMF_CONTACTS, DTMF_CONTACTS + LIMITS.dtmfContacts * 32],
 	[bankBitmap(0), channelAddr(128) + CH_SIZE],
-	[EE + 0x7518, EE + 0x7538],	// boot screen, boot PIN, quick keys
+	[EE + 0x7518, EE + 0x751A],	// boot screen, boot PIN on
+	[PIN, PIN + 3],
+	[EE + 0x7524, EE + 0x7538],	// quick keys
 	[BOOT_TEXT, BOOT_TEXT + 32],
 	[VFO[0], VFO[1] + CH_SIZE],
 	[ZONE_BITMAP, ZONE_DATA + LIMITS.zones * ZONE_RECORD],
@@ -116,6 +121,17 @@ function clearSlots(b) {
 	slots(2, VFO[0], CH_SIZE, decodeChannel);
 }
 
+// Passwords only another firmware uses, which the editor doesn't show: the programming password (7.3.2), the DTMF kill
+// and wake codes (7.3.9) and the boot PIN (7.2), turned off too, or that firmware would ask for an empty one
+function clearPasswords(b) {
+	b.fill(0xFF, GENERAL + 0x20, GENERAL + GENERAL_SIZE);
+	b.fill(0xFF, EE + 0x1408, EE + 0x1428);
+	const pin = b.subarray(PIN, PIN + 3);
+	if (pin.every((x) => x === 0xFF)) return;
+	pin.fill(0xFF);
+	b[PIN_ON] &= ~1;
+}
+
 // All of it erased, in place: for a file that leaves this browser
 export function clearUnused(b) {
 	let at = 0;
@@ -125,4 +141,5 @@ export function clearUnused(b) {
 	}
 	b.fill(0xFF, at);
 	clearSlots(b);
+	clearPasswords(b);
 }
