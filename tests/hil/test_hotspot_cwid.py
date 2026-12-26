@@ -10,7 +10,8 @@ FM (SdrBench.fm_over_start) and finds the keyed segment. The MMDVM client keeps 
 Pass criteria: SEND_CWID ACKed; the GET_STATUS TX flag set while keying; hs.cw_sent +1, hs.cw_wpm 20, hs.cw_last_ms
 within 10 % of 150 + 60 x units + 150 ms (the Morse of --callsign, the rig's: hil_config.py); one keyed segment of
 about that length off air, with the Morse in it (runs of one audio tone in the board's demodulated audio: at least two
-thirds of the callsign's dashes); the hotspot answers GET_STATUS again with the TX flag clear and DMR slot space."""
+thirds of the callsign's dashes); the hotspot answers GET_STATUS again with the TX flag clear and DMR slot space.
+A board without a transmit tone refuses the ID (hs.cw_refused): the test skips there."""
 import struct
 import time
 
@@ -85,17 +86,23 @@ def test_hotspot_cwid(radio, sdr_bench, pytestconfig):
                 assert kind == "ack", f
                 time.sleep(0.5)
                 kind, st = link.request(GET_STATUS)
-                assert kind == "reply" and st[5] & 0x01, f"TX flag not set while keying: {st!r}"
-                time.sleep(expect_ms / 1000 + 0.5)
-                kind, st = link.request(GET_STATUS)
-                assert kind == "reply" and not st[5] & 0x01, f"TX flag still set: {st!r}"
+                assert kind == "reply", st
+                keyed = bool(st[5] & 0x01)
+                if keyed:
+                    time.sleep(expect_ms / 1000 + 0.5)
+                    kind, st = link.request(GET_STATUS)
+                    assert kind == "reply" and not st[5] & 0x01, f"TX flag still set: {st!r}"
             finally:
                 link.s.close()
-        r = sdr_bench.fm_over_result(job) if job is not None else None
+        # Nothing keyed: the checks below say so, not a bench fault (the job ends with the lease)
+        r = sdr_bench.fm_over_result(job) if keyed else None
     x1 = radio.view(["dmr_ext"])
     radio.link.hotspot_exit()
     radio.wait_for(lambda v: v.get("hostlink") == "idle", 5, sections=("hotspot",), what="hotspot left")
     print({k: x1[k] for k in x1 if k.startswith("hs.cw")})
+    if not keyed and int(x1["hs.cw_refused"]) > int(x0["hs.cw_refused"]) and "FM_TX_TONES" not in feats:
+        skip("not_built", "the radio refused the ID: built without CONFIG_FM_TX_TONES")
+    assert keyed, f"TX flag not set while keying: {x1}"
     assert int(x1["hs.cw_sent"]) == int(x0["hs.cw_sent"]) + 1 and x1["hs.cw_wpm"] == "20", x1
     assert abs(int(x1["hs.cw_last_ms"]) - expect_ms) <= expect_ms // 10, (x1["hs.cw_last_ms"], expect_ms)
     print(fm_measure.describe(r))
