@@ -3678,6 +3678,20 @@ static void test_dmr_restart(void)
 	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
 	CHECK(d != NULL && d[0] == 2);
 
+	// The chip refuses part of a start on that channel: the start runs again and locks the slot again too
+	static const uint8_t slot_nak[] = { SCT_F_DMR_CALL_SLOT, SCT_ACK_FIELD_ERROR };
+
+	CHECK(m->start(&rmo, on_event, NULL));
+	m->rx_lock_slot(2);
+	chip_packet(slot_nak, sizeof(slot_nak), SCT_TYPE_DMR, 2100);
+	nsent = 0;
+	sct_dmr_poll(2100 + 1000);	// SCT_DMR_RESTART_MS on
+	CHECK(nsent >= 3);
+	answer_start(2100 + 1010);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 2);
+
+
 	// The port refuses enter at one restart: the next one still locks the slot
 	sct_dmr_port_t ep = port;
 

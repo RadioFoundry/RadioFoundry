@@ -39,6 +39,9 @@
 // board turns it on with -DAIR_SOFTMODEM_NXDN_RX=1 in its board.mk, until every soft modem radio has been checked with it
 #ifndef AIR_SOFTMODEM_NXDN_RX
 #define AIR_SOFTMODEM_NXDN_RX	0
+#elif defined(CONFIG_NXDN) && !CONFIG_NXDN
+#undef AIR_SOFTMODEM_NXDN_RX
+#define AIR_SOFTMODEM_NXDN_RX	0	// no NXDN in the build: not its memory either
 #endif
 #define AIR_SOFTMODEM_NXDN_TAPS	31			// its taps: three symbols each side at five samples a symbol
 
