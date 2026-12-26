@@ -57,5 +57,7 @@ endif
 # Portuguese (about 20 KB each) and Chinese (about 48 KB, 27 KB of it the glyphs). The maximal builds of the radios
 # with room still carry them
 MAXIMAL_SKIP := LANG_FR LANG_DEFAULT_FR LANG_PT LANG_DEFAULT_PT LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+# The maximal build cannot fit every language catalog. The menu-locales CI build checks both new catalogs together.
+MAXIMAL_SKIP += LANG_RU LANG_DEFAULT_RU
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y

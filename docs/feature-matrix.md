@@ -162,6 +162,11 @@ is `tools/bringup.py list --radio <id>`.
 | `font_xl` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
 | `font_aa` | not recorded | off | off | off | off | off | ✕ | not recorded | off | ✕ | not recorded |
 | `font_big` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
+| `font_latin_extended` | off | off | off | off | off | off | off | off | off | off | off |
+| `lang_tr` | off | off | off | off | off | off | off | off | off | off | off |
+| `lang_ru` | off | off | off | off | off | off | off | off | off | off | off |
+| `lang_default_tr` | off | off | off | off | off | off | off | off | off | off | off |
+| `lang_default_ru` | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_es` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | ✕ | not recorded |
 | `lang_it` | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `lang_fr` | off | off | off | off | off | off | off | off | off | off | off |
@@ -267,6 +272,11 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `FONT_XL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
 | `FONT_AA` | ● | ○ | ○ | ○ | ○ | ○ | ✕ | ● | ○ | ✕ | ● |
 | `FONT_BIG` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
+| `FONT_LATIN_EXTENDED` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `LANG_TR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `LANG_RU` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `LANG_DEFAULT_TR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `LANG_DEFAULT_RU` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_ES` | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ✕ | ● |
 | `LANG_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -446,6 +456,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Support info on About and the debug link (build source, chips, image hash) | `SUPPORT_INFO` | 3,016 | 2,572 | About 515 bytes of RAM, most of it About's longer text. Read only when About opens or a host asks ([support-info.md](spec/support-info.md)) |
 | Color screen settings (theme, highlight color, filled status bar) | `UI_COLOR` | 1,088 | 1,040 | Off on the DM-1801 Pro (monochrome screen) |
 | 16x32 font | `FONT_XL` | 6,352* | — | Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs) |
+| Extended Latin glyphs | `FONT_LATIN_EXTENDED` | 2,100 | 0 | Turkish glyphs. Measured on DM-32 against the same build with the switch off |
+| Turkish on the radio | `LANG_TR` | 20,552 | — | Opt-in menu catalog. Enables the extended Latin glyphs. Measured on DM-1701 with satellite tracking, NXDN and SNMP off in both builds. On DM-32UV, enabling Turkish and Russian together adds 82,992 B of flash compared with the default build |
+| Russian on the radio | `LANG_RU` | 44,932 | — | Opt-in menu catalog including the bitmap glyphs for Russian Cyrillic. Measured with the same DM-1701 configuration as Turkish |
 | Anti-aliased fonts | `FONT_AA` | 6,040* | 6,032* | Smooth text on color panels; the DM-32's image grew 9.5 KB with it and `FONT_XL` |
 | Larger text | `FONT_BIG` | — | — | 9x18 lists and labels on 240 px color panels (needs `FONT_AA`); 3,588 B on the DM-32 |
 | Spanish on the radio | `LANG_ES` | 28,616 | 27,068 | The first language brings the lookup and the accented letters of every font (about 7.5 KB); the rest is its text, only the strings the build compiles (a switch that is off takes its strings out of every language) |
@@ -459,6 +472,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Start in French | `LANG_DEFAULT_FR` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_FR`) |
 | Start in Portuguese | `LANG_DEFAULT_PT` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_PT`) |
 | Start in Chinese | `LANG_DEFAULT_ZH` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_ZH`) |
+| Start in Turkish | `LANG_DEFAULT_TR` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_TR`) |
+| Start in Russian | `LANG_DEFAULT_RU` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_RU`) |
 
 ## Storage
 
