@@ -624,3 +624,66 @@ def test_dstar_tx_off_air(radio, sdr_bench, pytestconfig, ur):
         # A choice for one transmission is gone once that transmission has been sent
         assert v1.get("dstar.ur_mode") != "echo" and v1.get("dstar.tx_ur") != want_ur, \
             f"UR still {v1.get('dstar.tx_ur')!r} ({v1.get('dstar.ur_mode')}) after the transmission"
+
+
+@pytest.mark.hil_channels("dmr")
+@pytest.mark.feature("dstar")
+@pytest.mark.feature("channel_edit")
+@pytest.mark.codeplug_write
+@pytest.mark.needs_switch("DSTAR", "CHANNEL_EDIT")
+def test_dstar_channel_saved_in_use(radio):
+    """A stored D-STAR channel that may transmit, saved from the channel editor while it is in use: it may still
+    transmit (#2256: after a new UR it was receive only until it was selected again; test_ysf_channel_saved_in_use
+    has the cause). The HIL zone's DMR channel is made a stored D-STAR channel by the radio itself (D-STAR for now,
+    then Quick's held OK), then "Via repeater" is changed in the channel editor and saved. Nothing is sent."""
+    dstar_view(radio)
+    if "CHANNEL_LIST" not in radio.features():
+        skip("not_built", "built without CONFIG_CHANNEL_LIST: no channel editor")
+    from rfoundry_debug import LONG
+    from test_cps import stored_channel
+    from test_ui import wait_screen
+    sections = ("core", "channel", "dstar", "storage", "link")
+    with radio.hil_taken_back() as before:
+        number = stored_channel(radio, before)
+        core = radio.core()
+        if core.get("am") == "1" or core.get("bcast") == "1":
+            skip("state", "the channel is in a listen-only band: no D-STAR there")
+        try:
+            radio.link.dmr_fields(mode="dstar")
+            radio.wait_for(lambda x: x.get("mode") == "dstar" and x.get("dstar.on") == "1" and
+                           x.get("temporary") == "1", 5.0, sections=sections, what="the channel in D-STAR for now")
+            radio.press("quick")
+            wait_screen(radio, "quick")
+            radio.press("ok", LONG)
+            radio.wait_for(lambda x: x.get("storage.job_busy") == "0" and x.get("temporary") == "0", 8.0,
+                           sections=sections, what="the channel saved as a stored D-STAR channel")
+            radio.go_home()
+            v0 = radio.wait_for(lambda x: x.get("ch.kind") not in (None, "0") and x.get("dstar.on") == "1", 5.0,
+                                sections=sections, what="the stored D-STAR channel running")
+            assert v0.get("ch.rx_only") == "0", v0
+            radio.press("ok")
+            wait_screen(radio, "hub")
+            radio.press("5")
+            wait_screen(radio, "channels")
+            radio.press("ok")
+            wait_screen(radio, "channel")
+            for _ in range(6):      # Name, Number, Mode, UR, RPT1, RPT2, then Via repeater
+                radio.press("down")
+            radio.press("ok")
+            radio.press("ok", LONG)
+            v = radio.wait_for(lambda x: "Saved" in x.get("ui.toast", ""), 3.0, sections=("link",),
+                               what="the editor's save with Via repeater changed")
+            assert v.get("ui.toast", "").endswith(f"channel {number}"), \
+                f"the editor saved another channel: {v.get('ui.toast')}"
+            radio.wait_for(lambda x: x.get("storage.job_busy") == "0", 8.0, sections=("storage",),
+                           what="the save written")
+        finally:
+            if radio.screen() != "home":
+                radio.press("back", LONG)     # past the Unsaved changes question
+            radio.go_home()
+        time.sleep(1.0)     # the radio core has read whatever the save left it to read
+        v = radio.view(list(sections))
+        assert v.get("ch.kind") == v0.get("ch.kind") and v.get("mode") == "dstar" and v.get("dstar.on") == "1", \
+            f"after the save the channel is kind {v.get('ch.kind')}, mode {v.get('mode')}, dstar.on {v.get('dstar.on')}"
+        assert v.get("dstar.tx_repeater") != v0.get("dstar.tx_repeater"), "Via repeater didn't change: nothing was edited"
+        assert v.get("ch.rx_only") == "0", "after the save the channel is receive only"
