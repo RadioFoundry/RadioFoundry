@@ -248,7 +248,9 @@ of the one before. Dropped, the carrier looked silent and a trunked call's hang 
 comes 3-5 ms after the timeslot interrupt. A delay of 8 ms or more means the chip's timing is out of step with the
 sender, because it locked to noise or to another station. A receiver started from FM can land anywhere in the slot
 (1-29 ms on the bench). From 9 ms on, the TC read at the timeslot interrupt names the wrong slot (5.3). The driver
-restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). A report
+restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). An aligned
+transmission through a repeater that is still waiting for its slot restarts the receiver at the first such report and
+keys only once the TC is stable again, since keying on that timing would send in the wrong slot. A report
 serviced late because its interrupt edge was lost (`hrc6000_dmr_isr_sys_late`) carries the service's time, so it
 doesn't count.
 
@@ -1214,18 +1216,17 @@ differs:
 | 0x5F sync type (`sync_reg`) | written 0xF0 at `rx_setup` | not written: the comparators run as reset left them | `rx_setup` |
 | Transmission start (`tx_begin`) | the chip's own: 0x20 = 0, 0x21 = access, 0x22 = 0x86 (encoder start) | the access policy alone (0x20 = 0, 0x21 = 0x02): the vocoder runs on the MCU | `hrc6000_air_tx_begin` |
 | 0x10 after close (`mode_per_channel`) | 0x6E | the chip's `dmr_mode`; the engine writes the channel's value again when it runs | `hrc6000_air_close`, `hrc6000_dmr_run` |
-| FM copy (10.6) | yes | none documented: no `air_tap`, so the correlator profiles only | the board |
+| FM copy (10.6) | yes | none documented. The board's `air_tap` is a tap of its own (`own_tap`), at 8 kHz (another rate gives no receive): the poll starts, reads and stops it, and no chip register changes for it | the board, `own_tap_run` |
 | Physical layer receive (`air_tx_only`) | yes | none found (below): the fit drops `AIR_FIT_RX`, `AIR_FIT_SOFT` and `AIR_FIT_NEEDS_SYNC`, and an open session doesn't write the correlator pattern | `hrc6000_air_fit_tap`, `hrc6000_air_open` |
 
 On the radio, transmit works: the provider keys P25 and NXDN from the TX RAM halves as on the HR_C6000. Receive
 doesn't: in an open session with the receiver on, 0x82 stays 0 and the chip gives no physical layer record
 (`airp.records=0`, view `air` in [debuglink.md](debuglink.md)). Writing 0x40 (0x40, 0x43, 0xC0, 0xC3), 0x41 (0x40, 0x41,
 0x50, 0x60, 0xC0) or 0x81 (0x01, 0x19, 0xFF) by CHIP_REG during the session changed nothing, and 0x81 reads back 0
-after a write. Writing the pattern into the transmit sync field (aux 0x04-0x09) as well didn't help either. Until a
-setting that starts the record clock is found, a radio with this chip transmits the correlator profiles and can't
-receive them. The chip description says so (`air_tx_only`): the provider reports those profiles as transmit only. P25
-needs receive, so the radio doesn't offer it; NXDN stays for transmit, and scan skips a channel the radio can't hear. A board that gives the
-provider an FM copy (`air_tap`) still receives through the soft modem.
+after a write. Writing the pattern into the transmit sync field (aux 0x04-0x09) as well didn't help either. The chip description says so (`air_tx_only`): alone, the
+provider reports those profiles as transmit only. A board that gives the provider a tap of its own (`air_tap`, a flat
+discriminator the MCU samples) receives every profile through the soft modem, with 10.3 for transmit
+(`test_p25_rx_from_bench`, `test_nxdn_rx_from_bench`, `test_ysf_rx_from_bench`).
 
 Not confirmed on the HR_C5000, because the manual is an early draft and leaves these out:
 
@@ -1235,7 +1236,8 @@ Not confirmed on the HR_C5000, because the manual is an early draft and leaves t
 - 0x36 = 0 at open (on this chip 0x36 also carries the I2S clock set-up).
 - The 0x45 / 0x46 two-point pair and its scale with deviation.
 
-Nothing of 10.5 has been checked on this chip; its fits stay `AIR_FIT_UNTESTED`.
+Transmit is checked off air on this chip: P25 (conventional, trunked and the test pattern), NXDN at both rates, and YSF DN and VW
+decode without an error.
 
 Open: what starts the physical layer record clock on this chip (11).
 

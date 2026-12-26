@@ -5,16 +5,19 @@
 
 #include "fec/crc16.h"
 
-uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len)
+uint16_t fec_crc_ccitt_run(uint16_t r, const uint8_t *p, uint16_t len)
 {
-	uint16_t r = 0;
-
 	while (len--) {
 		r ^= (uint16_t)(*p++ << 8);
 		for (uint8_t b = 0; b < 8; b++)
 			r = (r & 0x8000u) ? (uint16_t)((r << 1) ^ 0x1021u) : (uint16_t)(r << 1);
 	}
-	return (uint16_t)~r;
+	return r;
+}
+
+uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len)
+{
+	return (uint16_t)~fec_crc_ccitt_run(0, p, len);
 }
 
 void fec_crc_append(uint8_t *p, uint16_t len, uint16_t mask)

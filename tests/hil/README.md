@@ -226,10 +226,11 @@ feature it checks.
 
 A test may carry several feature markers. What a test needs comes from its markers and fixtures: `rf` and `radio_tx`
 need `--allow-rf`, `bench_service` and the `sdr_bench` fixture the SDR bench, `manual` a person (`--manual`, and the
-marker's `owner=` says what they do), `second_radio` a second radio, `radio_chain` two more (`--sfr-talker-port`), `usb_switch`,
-`codeplug_write` and `reboot` their `--allow-*` flags, the `microphone` fixture `--microphone`, and `factory_reset`
-`RFOUNDRY_HIL_FACTORY_RESET=1`. `tools/bringup.py` (Python 3.11 or later) resolves each
-radio's state for each feature from the board registry (`tools/boards.py`) and the board's build data:
+marker's `owner=` says what they do), `second_radio` a second radio (`--split-rx-port`), `peer_radio` one to receive
+(`--peer-port`), `strong_peer` one a few meters away (`--strong-peer-port`), `radio_chain` two more
+(`--sfr-talker-port`), `usb_switch`, `codeplug_write` and `reboot` their `--allow-*` flags, the `microphone` fixture
+`--microphone`, and `factory_reset` `RFOUNDRY_HIL_FACTORY_RESET=1`. `tools/bringup.py` (Python 3.11 or later) resolves
+each radio's state for each feature from the board registry (`tools/boards.py`) and the board's build data:
 
 | State | When |
 |---|---|
@@ -371,6 +372,9 @@ channels of their own, so they run on any codeplug and never touch the user's zo
 | `fm_tone` | `HIL FM tone`: FM, receive only, a 233.6 Hz CTCSS receive tone | `--dmr-freq` |
 | `watch` | `HIL watch`: FM, receive only, 100 kHz below the DMR test frequency (the other channel for scan and dual watch) | `--dmr-freq` |
 | `dmr_bad_crc` | `HIL DMR bad CRC`: DMR, receive only, the DMR test channel with Accept invalid CRC | `--dmr-freq` |
+| `off_band` | `HIL off band`: DMR, receive only, on a frequency in no radio's bands | always |
+| `off_band_fm` | `HIL off band FM`: the same in FM | always |
+| `off_band_tx` | `HIL off band TX`: the same in DMR, transmitting on the DMR test frequency | `--dmr-freq` |
 | `dmr_duplex` | `HIL DMR duplex`: DMR, receiving the repeater outbound, transmitting on the split | `--outbound-mhz`, `--split-tx-mhz` |
 
 A test whose channel can't be made (its option is missing) skips as `opt_in`. The code is in `hil_zone.py`; its
@@ -471,13 +475,13 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_iddb.py` | the DMR ID database ([open-firmware-cps.md](../../docs/spec/open-firmware-cps.md) 7.5 format N, [iddb-compact.md](../../docs/spec/iddb-compact.md) format C): records from its start, middle and end read over the fast codeplug protocol and decoded by `tools/iddb_read.py`, each looked up on the radio (DL_CMD_IDDB) for the same text, IDs between them not found. The radio's own database is the test data when it is in the test's format; otherwise the test skips (`state`), or with `--allow-codeplug-write` it writes the test ID list (600 made-up records from ID 9000001, `tools/iddb_write.py`) in that format, only the blocks that differ (header block erased first, written last), checks it and leaves it on the radio: the radio's own ID database is replaced and gone until you write it again. `test_iddb_room_edges` (`--allow-codeplug-write`) writes the room's edge blocks, reads them back and ends with the test ID list; `test_iddb_whole_room` (`--iddb-whole-room`) fills the whole room and leaves that database. Nothing is backed up. `test_iddb_write.py` checks the encoders against `iddb_read.py` without a radio | radio, firmware with `CONFIG_CPS_FAST` (`CONFIG_IDDB_COMPACT` for format C); `--allow-codeplug-write` for the format the radio doesn't hold |
 | `test_crash.py` | the crash log (`docs/spec/crash-log.md`): the `crash` view section, CRASH TEST refused without its token; opt-in: a trap instruction and a failed assertion each restart the radio and leave a record (kind, pc, the host task, the build's commit) the next start shows, then cleared | radio; `--allow-reboot` for the crash tests; firmware with `CONFIG_CRASH_LOG` |
 | `test_dmr_aes.py` | DMR AES-256 (`docs/spec/dmr-voice.md` 5.1): the simplex DMR channel on `--dmr-freq` written over CPS as an AES channel whose key ID no traffic key holds; PTT is refused with `tx_deny=aes_key` and the state never shows tx; the records removed again. No second radio or bench. `test_aes_burst_f_tx`: an AES voice over with a traffic key, received by the bench: every voice burst F names the algorithm and key ID, and a clear over after it doesn't; a failure names the radio and the field it sent | `--allow-rf --allow-codeplug-write` `--dmr-freq` (a guard: in `tx_mhz`), firmware with `CONFIG_DMR_AES` |
-| `test_dmr_call_features.py` | bench sends a private call to us and to another ID, an emergency call, a talker alias, an ETSI GPS Info (after an alias), a late entry (no header, 8 bursts left out), a call with the privacy service option (without and with a key), a call with the PI bit, a call with the call end tone off and on (`beep.played`); plus the talk target / privacy key requests (radio only) | `--allow-rf --allow-service-stop` (the last test: radio) |
+| `test_dmr_call_features.py` | bench sends a private call to us and to another ID, an emergency call, a talker alias, an ETSI GPS Info (after an alias), a late entry (no header, 8 bursts left out), four late entries in a row that each stop without a terminator, a call with the privacy service option (without and with a key), a call with the PI bit, a call with the call end tone off and on (`beep.played`); plus the talk target / privacy key requests (radio only) | `--allow-rf --allow-service-stop` (the last test: radio) |
 | `test_speaker.py` | the speaker by microphone ([Speaker tests](#speaker-tests)): every beep, beeps in FM and DMR alike, a cold amplifier's key click, the sweep, FM receive tone pulses from the bench board, AM receive of a 1 kHz tone (`test_am_rx_speaker`) | `--microphone`; the FM and AM tests `--allow-rf` and a bench board (AM also `--am-mhz`) |
 | `test_speaker_route.py` | the speaker amplifier goes off after the first DMR key-up after a restart, and after a visit to the FM VFO (three times): a 1.5 s over at the lowest power on the DMR test channel, then the board's `board.amp_users` reads 0x00 on every sample 1-4 s after it (issue 705: the talk permit beep's speaker route was left on). A board without the key skips | `--allow-rf` (`radio_tx`), `--dmr-freq` |
 | `test_audio_check.py` | the speaker tests' analysis (`audio_check.py`) on synthetic recordings: cut starts and ends, a level step, a dropout, pops, a squelch tail, a filled silence, a sweep that breaks up, a broken capture, speech out of order or noise for speech must be found; a room's echo and swell, and the test voice set's countdown through a room, must pass | numpy (tools/ci.sh runs it) |
 | `test_fm_measure.py` | `fm_measure.py` on made-up records of a bench board's FM job: keyed segments and drop-outs, carrier, CTCSS and DCS, DTMF twist, tone runs and voice figures from the audio stream, lost samples as a bench fault | none: no radio (`tools/ci.sh` runs it when numpy is installed) |
 | `test_radio_features.py` | the `features` view section, settings round trip, beep counters (does PCM play in this mode), zone scan + cancel, nuisance delete, VFO band scan, dual watch and its debug link controls (select A or B, stop), battery save cycling and MONITOR waking it (radio only); TX inhibit, TOT warning and time-out, roger beep, 1750 Hz burst, VOX quiet (no key-up with nobody talking) on the FM VFO at lowest power (`radio_tx`); the mic level (`vox.level`, and on the HR_C7000 radios the `mic lvl` diagnostics line: the meter counts PCM halves) with VOX off (radio only); the zone scan, the VFO scan and dual watch hold on a bench DMR call, battery save wakes for it (`rf`) | radio; `--allow-rf` (radio_tx); `--allow-rf --allow-service-stop` (the bench ones) |
-| `test_dmr_emergency.py` | DMR emergency: the bench sends an emergency alarm CSBK and an emergency voice call to the channel's talkgroup (alerts raised); the radio sends its alarm (3 CSBKs) and an emergency call with the hot mic (the bench listens); the emergency settings request (radio only) | `--allow-rf --allow-service-stop` (the first test: radio), firmware with `CONFIG_DMR_EMERGENCY` |
+| `test_dmr_emergency.py` | DMR emergency: the bench sends an emergency alarm CSBK and an emergency voice call to the channel's talkgroup (alerts raised); the radio sends its alarm (3 CSBKs) and an emergency call with the hot mic (the bench listens); the emergency settings request (radio only); PTT and the emergency refused on a channel outside the radio's bands (radio only, nothing keys) | `--allow-rf --allow-service-stop` (the first test: radio), firmware with `CONFIG_DMR_EMERGENCY` |
 | `test_split_duplex.py` | split duplex (`docs/spec/split-duplex.md` 10): the capability gate (both halves offered); 0xD6 INFO / SET_ROLE / STATUS, unknown sub-command and command answers, the SPLIT debug view (no RF); a standard host that never sends 0xD6 sees the simplex hotspot, the ` SPLIT1` suffix aside (no RF); a split host that dies without closing the port: the 10 s role lease gives the next standard host the normal hotspot (no RF); the TX half keyed past the TX time-out in effect (the radio's set to 5 s for it) with nothing queued, keyed with the CACH counter at the slot rate all along, unkeyed within 1 s of DMR_START 00 (STATUS, no SDR); the TX half keyed 10 s at the lowest power, the receive board's burst records and envelope (BS sync only, 30 ms slots, one key-up edge, CACH decode printed; variant from `$RFOUNDRY_SPLIT_VARIANT`); the RX half labeling bench calls and the label flipping with the epoch | firmware with `CONFIG_HOTSPOT_SPLIT`; the TX and RX tests `--allow-rf --allow-service-stop` (`test_split_tx_half_continuous` `--allow-rf` only) |
 | `test_hotspot_cwid.py` | MMDVM SEND_CWID in hotspot mode: the radio keys the callsign in Morse on FM on the hotspot TX frequency (the SDR bench records), then the hotspot's DMR set-up is back | `--allow-rf --allow-service-stop` |
 | `test_dmr_data.py` | DMR data: bench sends unconfirmed and confirmed data, a TMS and an ETSI text message, a call alert and radio checks to us (the radio's answers listened for); the radio sends a call alert, a radio check (Motorola and ETSI forms) and a text message (TMS and ETSI) to the bench (the bench modem listens); the data settings request (radio only) | `--allow-rf --allow-service-stop` (the first test: radio) |
@@ -556,10 +560,13 @@ the carrier 2.5 kHz below and above the channel (`test_dmr_audio_rx_offset_wide`
 1.15 of the standard's deviation with at least 95 % of the frames and at most 0.8 bits a frame
 (`test_dmr_audio_rx_deviation`). Simplex speech near -75 and -55 dBm with at least 95 % of the frames and at most 0.2
 bits a frame at each (`test_dmr_audio_rx_strong`: a receiver AGC that overloads the start of every burst corrects a bit
-or more). TX: the radio made one call of at least 30
-frames a second of PTT with at most 10 % `voice.tx_repeats`; the bench heard a call from the radio's ID with at least
-as many frames, at most 15 % of them the AMBE silence frame, at most 10 % equal to the frame before and at least a
-tenth distinct (the test signal repeats its cycle); played back to the radio, the RX criteria without the FEC limit (the recording carries what the bench heard).
+or more). With `--strong-peer-port`, a call from a second radio a few meters away, read at -40 dBm or more, played with
+at least 95 % of its frames decoded without error, its audio peak at least 1000 and the RSSI steady
+(`test_dmr_audio_rx_strong_peer`: a receiver that collapses a second into a very strong call). TX: the radio made one
+call of at least 30 frames a second of PTT with at most 10 % `voice.tx_repeats`; the bench heard a call from the radio's
+ID with at least as many frames, at most 15 % of them the AMBE silence frame, at most 10 % equal to the frame before and
+at least a tenth distinct (the test signal repeats its cycle); played back to the radio, the RX criteria without the FEC
+limit (the recording carries what the bench heard).
 Why: the DM-1801 Pro once played every DMR call silent with every counter clean (each burst read the same stale voice
 RAM: `voice.rx_peak` 6, exactly 3 bits corrected a frame). `voice.tx_mic_peak` 0 means the board delivered no mic
 signal (a speaker-mic cable that cuts the mic gives 0 too); it is printed, not judged.
@@ -590,7 +597,8 @@ Talker alias: `call.alias` equals the text sent, `call.rx_alias_complete` 1. GPS
 `last.gps_valid=1`, `last.gps_err=1`, latitude and longitude within 2e-5 degree of what was sent. Late entry (after a call from
 another ID): `call.rx_late_entries` 1, 18 to 20 voice bursts played of the 28 sent after the gap (voice is taken from
 the first burst A, the embedded LC is complete at the next F, burst 18 of 36); the same late call again (same LC as the
-last one, so the modem's sticky LC rule waits one superframe more): 12 to 14. Privacy option without a key: 0 bursts played, 20 or more
+last one, so the modem's sticky LC rule waits one superframe more): 12 to 14. Four late calls in a
+row, each stopping without a terminator: 18 or more of the 36 bursts in every call. Privacy option without a key: 0 bursts played, 20 or more
 dropped as encrypted; with a key: none dropped, 22 or more played. PI bit on B-F: a clear call, not
 encrypted (`call.rx_encrypted_calls` 0, `last.encrypted=0`), none dropped, 22 or more played. Call end tone: no tone counted after the call with the tone off (`beep.tones_off` bit 0), at least one
 with it on.

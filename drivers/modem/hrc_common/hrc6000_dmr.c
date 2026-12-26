@@ -526,6 +526,12 @@ static void forget_slots(hrc6000_dmr_t *e)
 	e->cach_seen = false;
 }
 
+// An aligned start through a repeater still looking for its slot: the receiver runs on the chip's timing
+static bool tx_waiting(const hrc6000_dmr_t *e)
+{
+	return e->tx_state == TXS_START && e->tx_timing == DMR_TIMING_ALIGNED && rmo(e) && !e->tx_found;
+}
+
 // A restart at the next timeslot interrupt. One already pending keeps its reason (a requested one, or the color code
 // follow that rewrote 0x1F): a later ask in the same slot only asks for what that restart does anyway
 static void restart_ask(hrc6000_dmr_t *e, uint8_t why)
@@ -829,11 +835,32 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 	}
 }
 
+// One more tick of an aligned start's wait: refused once it found no slot in ALIGN_TIMEOUT_TICKS
+static bool tx_wait_over(hrc6000_dmr_t *e)
+{
+	if (++e->tx_wait <= ALIGN_TIMEOUT_TICKS) {
+		return false;
+	}
+	e->st.tx_rejected++;
+	push(e, DMR_EV_TX_REJECTED, e->tx_ts, 1);	// arg 1: no slot timing to align to
+	tx_finish(e);
+	return true;
+}
+
 static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 {
 	uint8_t next_phase = (uint8_t)((e->tick + 1u) & 1u);
 	switch (e->tx_state) {
 	case TXS_START: {
+		if (e->tx_abort_req) {
+			tx_finish(e);
+			return;
+		}
+		if (e->restart_pending && tx_waiting(e)) {
+			do_restart(e, e->restart_why);	// out of step (rx_report): the slots heard were the noise's
+			(void)tx_wait_over(e);		// a sender out of step at every tick still ends in the refusal
+			return;
+		}
 		bool go;
 		if (e->tx_timing == DMR_TIMING_ALIGNED) {
 			go = e->phase_ts[next_phase] != 0 && e->phase_ts[next_phase] == e->tx_ts;
@@ -849,10 +876,6 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 		} else {
 			go = true;	// own timing just started, or the timing we have: the next slot is ours
 		}
-		if (e->tx_abort_req) {
-			tx_finish(e);
-			return;
-		}
 		if (!go) {
 			// Nothing heard while waiting for a repeater's slot: after the restart that ends our wake-up, the HR_C5000
 			// at times hears nothing of the outbound that follows (no interrupts, 0x52 frozen) until the next restart,
@@ -865,10 +888,7 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 				e->tx_wait++;
 				return;
 			}
-			if (++e->tx_wait > ALIGN_TIMEOUT_TICKS) {
-				e->st.tx_rejected++;
-				push(e, DMR_EV_TX_REJECTED, e->tx_ts, 1);	// arg 1: no slot timing to align to
-				tx_finish(e);
+			if (tx_wait_over(e)) {
 				return;
 			}
 			set_ctl(e, rx_ctl(e));	// keep listening while waiting for our slot
@@ -1913,8 +1933,9 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	// The HR_C5000 reports data 25 ms after the tick as a rule, so its reports never count as out of step
 	if (e->timing && !at_tick && !e->sys_late && dt >= RESYNC_US && !hrc_voice_at_ticks(e->dev)) {
 		e->st.rx_out_of_step++;
-		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5)
-		if (!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) {
+		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5). At once
+		// while waiting for a repeater's slot: the wait is a slot or two, and that timing keys in the wrong one
+		if ((!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) || tx_waiting(e)) {
 			restart_ask(e, HRC6000_RS_OOS);
 			e->out_of_step_run = 0;
 		}

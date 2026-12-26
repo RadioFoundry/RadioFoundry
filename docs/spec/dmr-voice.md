@@ -469,6 +469,7 @@ keeps its window centered on the channel. Where a board's window was measured is
 |---|---|
 | `tools/dmr_rx_sweep.py` | Steps a chip register (debug link CHIP_REG), or one bit field of it (`--field HI:LO`), through values while the SDR bench sends speech, over bench levels, deviations and carrier offsets (`--detune` makes the offset by tuning the radio away instead); ranks the values by their worst cell. About three minutes a grid |
 | `test_dmr_audio_rx_strong` | The bench's simplex speech at -75 and -55 dBm at the radio: 95 % of the frames and at most 0.2 corrected bits a frame at each (a level the bench can't reach is left out) |
+| `test_dmr_audio_rx_strong_peer` | A second radio (`--strong-peer-port`) a few meters away sends one call: the radio reads -40 dBm or more (else it fails), plays the call with 95 % of the frames sent decoded without error and its audio peak at least 1000 (with modem voice: 95 % of the voice bursts), and its RSSI in the second half stays within 12 dB of the first second |
 | `test_dmr_audio_rx_deviation` | The bench's speech at 0.85 and 1.15 of the standard deviation, at -100 dBm at the radio: 95 % of the frames and at most 0.8 corrected bits a frame, both ways |
 | `test_dmr_audio_rx_offset_wide` | The bench's speech with its carrier 2.5 kHz below and above the channel, at -100 dBm at the radio: 90 % of the frames and at most 2 corrected bits a frame, both ways |
 
