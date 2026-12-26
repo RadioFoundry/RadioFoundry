@@ -41,7 +41,7 @@ RUN apt-get update \
 		gcovr tshark "$icu" libkrb5-3 liblttng-ust1t64 libssl3t64 zlib1g \
 	&& rm -rf /var/lib/apt/lists/*
 
-# Node 20+ for the web flasher tests and gh for the status and comment jobs
+# Node 20.11+ for the web flasher tests and gh for the status and comment jobs
 RUN set -eu; cd /tmp; \
 	curl -fsSL --retry 3 -o node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"; \
 	echo "${NODE_SHA256}  node.tar.xz" | sha256sum -c -; \

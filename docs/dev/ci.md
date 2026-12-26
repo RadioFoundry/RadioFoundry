@@ -59,7 +59,7 @@ toolchain action ([below](#toolchains)). The jobs run in parallel.
 Each firmware job builds with zero warnings, writes the size report (image bytes and free space in the linker's
 application region, also put in the job summary on GitHub) and fails when the application region overflows. The
 images and logs are workflow artifacts (`firmware-arm`, `firmware-csky`), as are the unit test logs with the screen gallery
-(`host-logs`) and the coverage report (`coverage-report`).
+(`host-logs`), the logs of `checks` (`checks-logs`) and the coverage report (`coverage-report`).
 
 `reuse lint` is part of the `checks` job only when the repository variable `RFOUNDRY_CI_REUSE` is `true`. The tree
 passes it; with the variable set, a pull request that adds a file without an SPDX header (or a `REUSE.toml` entry)

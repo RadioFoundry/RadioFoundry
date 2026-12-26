@@ -127,6 +127,12 @@ jobs:
           fi
       - name: Python checks, license checks
         run: tools/ci.sh --steps registry,python,licenses
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        if: always()
+        with:
+          name: checks-logs
+          path: build/ci/*.log
+          if-no-files-found: ignore
 
   firmware:
     # one job per toolchain, not per radio or platform: one checkout and one compiler for every board built with it

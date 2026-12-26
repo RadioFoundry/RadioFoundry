@@ -439,13 +439,30 @@ test("boot ROM load answered with something else: the error has the bytes, the c
 	assert.match(ftdi.message, /FTDI programming cable.*chips: CP210x or PL2303,/);
 });
 
+// Simulated time for tests that depend on tens of ms: a busy computer can pause this process for longer than that. The
+// clock moves 1 ms per turn of the event loop. FakeC7000 works out its reply delays from performance.now(), which stays
+// real; they are microseconds here
+const simulateTime = (t) => t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+async function simulated(t, wait) {
+	let running = true;
+	const result = wait().finally(() => { running = false; });
+	result.catch(() => {});	// the caller gets the rejection, once the loop has ended
+	for (let ms = 0; running; ms++) {
+		assert.ok(ms < 20000, "still waiting after 20 s of simulated time");
+		await new Promise(setImmediate);
+		t.mock.timers.tick(1);
+	}
+	return result;
+}
+
 test("slow cable: the answer to the greeting comes too late, the ROM says so, and the error offers the slow cable mode", async (t) => {
 	const { r } = await radio("stock", { romWindow: 40, faults: { slowCable: 60 } });
 	t.after(() => r.stop());
+	simulateTime(t);
 	const s = new Stub(r.stream, { log: quiet, cable: "FTDI" });
 	setTimeout(() => r.powerOn(), 50);
-	await s.waitForRom(5000);
-	await assert.rejects(s.loadThroughRom(stubs.image, stubs.load), (e) => {
+	await simulated(t, () => s.waitForRom(5000));
+	await assert.rejects(simulated(t, () => s.loadThroughRom(stubs.image, stubs.load)), (e) => {
 		assert.equal(e.code, "rom-late");
 		assert.match(e.message, /stopped waiting before the page's answer reached it \(received 00 10 00 03\)/);
 		assert.match(e.message, /slow cable mode/);
@@ -472,17 +489,18 @@ test("slow cable mode: a cable pulled while the answers go out ends the wait wit
 test("slow cable mode: the answer sent ahead every 30 ms gets the load through the same slow cable", async (t) => {
 	const { r } = await radio("stock", { romWindow: 40, faults: { slowCable: 60 } });
 	t.after(() => r.stop());
+	simulateTime(t);
 	const s = new Stub(r.stream, { log: quiet });
 	const writes = [];
 	const write = r.stream.write.bind(r.stream);
-	r.stream.write = (d) => { writes.push(performance.now()); return write(d); };
+	r.stream.write = (d) => { writes.push(Date.now()); return write(d); };
 	setTimeout(() => r.powerOn(), 300);	// the answers sent before power-on reach a radio that is off: lost, as on the radio
-	const got = await s.waitForRom(5000, { repeat: 30 });
+	const got = await simulated(t, () => s.waitForRom(5000, { repeat: 30 }));
 	assert.deepEqual(got, { answered: true });
 	const gaps = writes.slice(1).map((x, i) => x - writes[i]);
-	assert.ok(gaps.every((g) => g >= 25 && g < 80), `sent every 30 ms (${gaps.map(Math.round)})`);
+	assert.ok(gaps.every((g) => g >= 29 && g <= 31), `sent every 30 ms (${gaps.map(Math.round)})`);
 	const n = writes.length;
-	await s.loadThroughRom(stubs.image, stubs.load, () => {}, { answered: true });
+	await simulated(t, () => s.loadThroughRom(stubs.image, stubs.load, () => {}, { answered: true }));
 	assert.equal(r.state, "stub");
 	assert.ok(writes.length > n, "the blocks followed; the repeating stopped when the greeting came");
 	assert.ok(s.repeated);
@@ -491,10 +509,11 @@ test("slow cable mode: the answer sent ahead every 30 ms gets the load through t
 test("slow cable mode on a fast cable: the answers go on after the greeting, so one reaches the ROM in its window", async (t) => {
 	const { r } = await radio("stock", { romWindow: 40 });
 	t.after(() => r.stop());
+	simulateTime(t);
 	const s = new Stub(r.stream, { log: quiet });
 	setTimeout(() => r.powerOn(), 100);	// what is sent before then reaches a radio that is off
-	assert.deepEqual(await s.waitForRom(5000, { repeat: 30 }), { answered: true });
-	await s.loadThroughRom(stubs.image, stubs.load, () => {}, { answered: true });
+	assert.deepEqual(await simulated(t, () => s.waitForRom(5000, { repeat: 30 })), { answered: true });
+	await simulated(t, () => s.loadThroughRom(stubs.image, stubs.load, () => {}, { answered: true }));
 	assert.equal(r.state, "stub");
 });
 
@@ -511,12 +530,13 @@ test("slow cable mode: a ROM that took an earlier answer is found by its NAK of 
 	assert.equal(r.state, "stub");
 });
 
-test("boot ROM wait: the ROM giving up with no greeting seen ends the wait at once, saying the radio started", async () => {
+test("boot ROM wait: the ROM giving up with no greeting seen ends the wait at once, saying the radio started", async (t) => {
+	simulateTime(t);
 	const stream = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); }, take(n) { const b = this.buf.slice(0, n); this.buf = this.buf.slice(n); return b; } };
 	const s = new Stub(stream, { log: quiet });
 	setTimeout(() => { stream.buf = new Uint8Array([0x00, 0x7F, 0x00, 0x10, 0x00, 0x03]); }, 20);
 	const t0 = Date.now();
-	await assert.rejects(s.waitForRom(5000), (e) => e.code === "rom-booted" && /started its firmware/.test(e.message));
+	await assert.rejects(simulated(t, () => s.waitForRom(5000)), (e) => e.code === "rom-booted" && /started its firmware/.test(e.message));
 	assert.ok(Date.now() - t0 < 1000);
 });
 
@@ -534,48 +554,52 @@ const bareStream = () => ({ buf: new Uint8Array(0), sent: 0, clear() { this.buf 
 	take(n) { const b = this.buf.slice(0, n); this.buf = this.buf.slice(n); return b; }, async write() { this.sent++; },
 	say(...b) { this.buf = Uint8Array.of(...this.buf, ...b); } });
 
-test("boot ROM wait: the greeting, answers already on their way and a sign-off: the radio hears nothing (rom-deaf)", async () => {
+test("boot ROM wait: the greeting, answers already on their way and a sign-off: the radio hears nothing (rom-deaf)", async (t) => {
+	simulateTime(t);
 	const stream = bareStream();
 	const lines = [];
 	const s = new Stub(stream, { log: (l) => lines.push(l) });
 	setTimeout(() => stream.say(0x00, 0x02, 0x24, 0x00, 0x03), 60);
 	setTimeout(() => stream.say(0x00, 0xC0, 0x00, 0x03), 140);
-	await assert.rejects(s.waitForRom(5000, { repeat: 30 }), (e) => e.code === "rom-deaf" && /does not receive what the cable sends/.test(e.message));
+	await assert.rejects(simulated(t, () => s.waitForRom(5000, { repeat: 30 })), (e) => e.code === "rom-deaf" && /does not receive what the cable sends/.test(e.message));
 	assert.ok(stream.sent >= 2, "answers went out ahead");
 	assert.ok(lines.some((l) => /00 c0 00 03/.test(l)), "the log has what came after the greeting");
 });
 
 // Field: a PL2303 adapter in a bad state read the line at about 307200 baud whatever the page set, so the greeting came
 // in as 70 80 70 00 7c and the sign-off as 00 00 00 7c, and the page listened on for its full 3 minutes
-test("boot ROM wait: the greeting and sign-off read at the wrong rate end the wait as a cable that reads badly (rom-garbled)", async () => {
+test("boot ROM wait: the greeting and sign-off read at the wrong rate end the wait as a cable that reads badly (rom-garbled)", async (t) => {
+	simulateTime(t);
 	const stream = bareStream();
 	const lines = [];
 	const s = new Stub(stream, { log: (l) => lines.push(l) });
 	setTimeout(() => stream.say(0x70, 0x80, 0x70, 0x00, 0x7C), 60);
 	setTimeout(() => stream.say(0x00, 0x00, 0x00, 0x7C), 115);
 	const t0 = Date.now();
-	await assert.rejects(s.waitForRom(5000, { repeat: 30 }), (e) => e.code === "rom-garbled" && /wrong rate/.test(e.message));
+	await assert.rejects(simulated(t, () => s.waitForRom(5000, { repeat: 30 })), (e) => e.code === "rom-garbled" && /wrong rate/.test(e.message));
 	assert.ok(Date.now() - t0 < 1500, "told within a second of the radio starting");
 	assert.ok(lines.some((l) => /70 80 70 00 7c 00 00 00 7c/.test(l)), "the log has the bytes");
 });
 
-test("boot ROM wait: a burst of noise, or stray single bytes, then the greeting later: still the greeting", async () => {
+test("boot ROM wait: a burst of noise, or stray single bytes, then the greeting later: still the greeting", async (t) => {
+	simulateTime(t);
 	const stream = bareStream();
 	const s = new Stub(stream, { log: quiet });
 	setTimeout(() => stream.say(0x40), 20);	// the power switch
 	setTimeout(() => stream.say(0xFF), 80);
 	setTimeout(() => stream.say(0x13, 0x37, 0x00), 450);	// one burst alone
 	setTimeout(() => stream.say(0x02, 0x24, 0x00, 0x03), 1000);
-	assert.deepEqual(await s.waitForRom(3000), { answered: false });
+	assert.deepEqual(await simulated(t, () => s.waitForRom(3000)), { answered: false });
 });
 
-test("boot ROM wait: stray bytes at power-on that look like a sign-off don't end the wait while more follows", async () => {
+test("boot ROM wait: stray bytes at power-on that look like a sign-off don't end the wait while more follows", async (t) => {
+	simulateTime(t);
 	const stream = bareStream();
 	const s = new Stub(stream, { log: quiet });
 	setTimeout(() => stream.say(0x00, 0x40, 0x00, 0x03), 20);
 	setTimeout(() => stream.say(0xFF, 0x00), 35);
 	setTimeout(() => stream.say(0x02, 0x24, 0x00, 0x03), 120);
-	assert.deepEqual(await s.waitForRom(3000), { answered: false });
+	assert.deepEqual(await simulated(t, () => s.waitForRom(3000)), { answered: false });
 });
 
 test("simulated boot ROM: a board it starts directly signs off with the address its flash names; a deaf cable is told", async (t) => {
@@ -587,24 +611,26 @@ test("simulated boot ROM: a board it starts directly signs off with the address 
 	progmem.set([entry & 0xFF, (entry >> 8) & 0xFF, (entry >> 16) & 0xFF, entry >>> 24], 4);	// RadioFoundry's flag
 	const r = new FakeC7000({ progmem, dataSize: 0x200000, speed: 200, romWindow: 60, bootTime: 200, romEntry: entry, faults: { deafCable: true } });
 	t.after(() => r.stop());
+	simulateTime(t);
 	const s = new Stub(r.stream, { log: quiet });
 	setTimeout(() => r.powerOn(), 50);
-	await assert.rejects(s.waitForRom(5000, { repeat: 30 }), (e) => e.code === "rom-deaf");
+	await assert.rejects(simulated(t, () => s.waitForRom(5000, { repeat: 30 })), (e) => e.code === "rom-deaf");
 	assert.equal(r.state === "booting" || r.state === "firmware", true, "the radio started its firmware");
 });
 
 test("simulated boot ROM: unanswered, it says it stops waiting; a second answer is NAKed", async (t) => {
 	const { r } = await radio("stock");
 	t.after(() => r.stop());
+	simulateTime(t);
 	r.powerOn();
-	await new Promise((ok) => setTimeout(ok, 450));
+	await simulated(t, () => sleep(450));
 	assert.deepEqual([...r.stream.buf], [0x02, 0x24, 0x00, 0x03, 0x00, 0x10, 0x00, 0x03]);
 	r.powerOff();
 	r.stream.clear();
 	r.powerOn();
-	await new Promise((ok) => setTimeout(ok, 20));
+	await simulated(t, () => sleep(20));
 	await r.stream.write(new Uint8Array([0x02, 0x14, 0x00, 0x03, 0x02, 0x14, 0x00, 0x03]));
-	await new Promise((ok) => setTimeout(ok, 450));
+	await simulated(t, () => sleep(450));
 	assert.deepEqual([...r.stream.buf], [0x02, 0x24, 0x00, 0x03, 0x02, 0x0A, 0x00, 0x03]);
 	assert.equal(r.state, "romload");
 });
@@ -700,36 +726,39 @@ test("NAND calibration: found past bad blocks the stock firmware skips, else the
 	assert.deepEqual([none.addr, none.data[0]], [0x280000, 0xFF]);
 });
 
-test("boot ROM ack read: an exact echo is dropped, a partial one waits, anything else fails with its bytes", async () => {
+test("boot ROM ack read: an exact echo is dropped, a partial one waits, anything else fails with its bytes", async (t) => {
+	simulateTime(t);
 	const stream = { buf: new Uint8Array(0), take(n) { const b = this.buf.slice(0, n); this.buf = this.buf.slice(n); return b; } };
 	const s = new Stub(stream, { log: quiet });
 	const frame = new Uint8Array([0x02, 0x1B, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00]);
 	stream.buf = new Uint8Array([...frame, 0x02, 0x05, 0x00, 0x03]);
-	assert.deepEqual(await s.romAck(frame, 200), { ok: true, got: null });
+	assert.deepEqual(await simulated(t, () => s.romAck(frame, 200)), { ok: true, got: null });
 	assert.ok(s.echo);
 	stream.buf = new Uint8Array([0x02, 0x05, 0x00, 0x03]);
-	assert.equal((await s.romAck(frame, 200)).ok, true, "no echo: the ack alone");
+	assert.equal((await simulated(t, () => s.romAck(frame, 200))).ok, true, "no echo: the ack alone");
 	stream.buf = frame.slice(0, 5);
 	setTimeout(() => { stream.buf = new Uint8Array([...stream.buf, ...frame.slice(5), 0x02, 0x05, 0x00, 0x03]); }, 20);
-	assert.equal((await s.romAck(frame, 500)).ok, true, "an echo arriving in pieces");
+	assert.equal((await simulated(t, () => s.romAck(frame, 500))).ok, true, "an echo arriving in pieces");
 	s.echo = false;
 	stream.buf = new Uint8Array([0x02, 0x1B, 0x01, 0x03, 0x00, 0x01, 0x00, 0x07]);
-	const bad = await s.romAck(frame, 100);
+	const bad = await simulated(t, () => s.romAck(frame, 100));
 	assert.equal(bad.ok, false, "a near-echo is not an echo");
 	assert.equal(s.echo, false);
 	assert.deepEqual([...bad.got.slice(0, 4)], [0x02, 0x1B, 0x01, 0x03]);
 	// bytes ahead of the ack (a damaged echo on a CH340 cable): the ack after them counts
 	stream.buf = new Uint8Array([0x47, 0x02, 0x00, 0x40, 0x00, 0x00]);
 	setTimeout(() => { stream.buf = new Uint8Array([...stream.buf, 0x02, 0x05, 0x00, 0x03]); }, 30);
-	assert.equal((await s.romAck(frame, 500)).ok, true, "garbage, then the ack");
+	assert.equal((await simulated(t, () => s.romAck(frame, 500))).ok, true, "garbage, then the ack");
 	assert.equal(stream.buf.length, 0);
 	// a NAK ends the wait at once
 	stream.buf = new Uint8Array([0x00, 0x00, 0x02, 0x0A, 0x00, 0x03]);
 	const t0 = Date.now();
-	const nak = await s.romAck(frame, 5000);
+	const nak = await simulated(t, () => s.romAck(frame, 5000));
 	assert.ok(!nak.ok && Date.now() - t0 < 500);
 	stream.buf = new Uint8Array(0);
-	assert.deepEqual(await s.romAck(frame, 30), { ok: false, got: new Uint8Array(0) }, "silence");
+	const t1 = Date.now();
+	assert.deepEqual(await simulated(t, () => s.romAck(frame, 30)), { ok: false, got: new Uint8Array(0) }, "silence");
+	assert.ok(Date.now() - t1 >= 30 && Date.now() - t1 < 40, "silence ends the wait on time");
 });
 
 test("boot ROM path: load, read with damaged frames, write, reset into RadioFoundry", async (t) => {
