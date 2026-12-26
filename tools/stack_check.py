@@ -18,7 +18,8 @@ the port overhead (a fault's frame) and the margin. Calls through function point
 function stored into a struct field (a designated or positional initializer, an assignment) is a target of the calls
 through that field of that struct type; a function stored into a variable or passed as an argument is a target of
 the calls through that variable or parameter. What the sources can't show comes from tools/stack_check_edges.txt.
-Unresolved calls, recursion (each cycle counted once) and library functions without a call graph are reported.
+Unresolved calls, recursion the table doesn't name (each cycle counted once) and library functions without a call graph
+are reported.
 
   make BOARD=<radio> stack-check         (the Makefile passes the build's compiler, flags and port overhead)
   tools/stack_check.py --build build/dm1701 --cc arm-none-eabi-gcc --cflags "..." --overhead 208
@@ -214,7 +215,8 @@ class Table:
         self.extern = {}	# code outside the build (@name in a call or ptr line) -> bytes
         self.task = []		# (entry function, stack expression)
         self.notask = set()
-        self.recursion = set()	# functions whose recursion is known and bounded (not reported)
+        self.recursion = set()	# functions (name or path/file.c:name) whose recursion is reviewed (not reported)
+        self.charged = set()	# the same, one more trip around the cycle added to every chain through them
 
     def load(self, path):
         with open(path, encoding="utf-8") as fh:
@@ -236,8 +238,12 @@ class Table:
                         self.task.append((words[1], " ".join(words[2:])))
                     elif kind == "notask":
                         self.notask.add(words[1])
-                    elif kind == "recursion":
+                    elif kind in ("recursion", "recursion-charged"):
+                        if len(words) < 2:
+                            raise ValueError(kind)
                         self.recursion.update(words[1:])
+                        if kind == "recursion-charged":
+                            self.charged.update(words[1:])
                     else:
                         raise ValueError(kind)
                 except (IndexError, ValueError):
@@ -1360,7 +1366,7 @@ class Analysis:
             onstack.discard(title)
             b, nxt, loc = best[title]
             path = [(title, loc)] + (self.memo[nxt][1] if nxt is not None else [])
-            self.memo[title] = (self.frame(title) + b, path)
+            self.memo[title] = (self.frame(title) + self.extra(title) + b, path)
             if stack:
                 parent = stack[-1][0]
                 if self.memo[title][0] > best[parent][0]:
@@ -1377,6 +1383,95 @@ class Analysis:
                     seen.add(dst)
                     todo.append(dst)
         return seen
+
+    def cycle(self, title, avoid=lambda t: False):
+        """[titles] of a shortest way from a function back to itself, through none that avoid(title) names, or None"""
+        seen = {title: None}
+        todo = [title]
+        while todo:
+            more = []
+            for t in todo:
+                for dst, _loc in self.calls(t):
+                    if dst == title:
+                        path = [t]
+                        while seen[path[-1]] is not None:
+                            path.append(seen[path[-1]])
+                        return path[::-1] + [title]
+                    if dst not in seen and not avoid(dst):
+                        seen[dst] = t
+                        more.append(dst)
+            todo = more
+        return None
+
+    def named(self, title, specs):
+        """A function the table names in specs, by name or by path/file.c:name"""
+        return self.g.display(title) in specs or any(title in self.g.lookup_spec(r) for r in specs if ":" in r)
+
+    def unreviewed(self, title):
+        """A way from a function back to itself through none of the table's recursion functions, or None. Where a cycle
+        is cut depends on where the search entered it, so the function here may be any on a reviewed cycle"""
+        known = self.table.recursion
+        return None if self.named(title, known) else self.cycle(title, lambda t: self.named(t, known))
+
+    CYCLE_NODES = 8	# the most functions a charged cycle may span: the search tries every way around
+
+    def charged(self, title):
+        """A cycle through this function is one the table's recursion-charged lines name"""
+        return self.named(title, self.table.charged)
+
+    def group(self, title):
+        """{title: [callees in the group]} of the functions on a cycle through this one: reached from it, reaching it"""
+        if title in self.cache.setdefault("group", {}):
+            return self.cache["group"][title]
+        fwd = self.reachable(title)
+        callers = {}
+        for t in fwd:
+            for dst, _loc in self.calls(t):
+                callers.setdefault(dst, set()).add(t)
+        back, todo = {title}, [title]
+        while todo:
+            for c in callers.get(todo.pop(), ()):
+                if c not in back:
+                    back.add(c)
+                    todo.append(c)
+        g = {t: sorted({dst for dst, _loc in self.calls(t)} & back) for t in back}
+        self.cache["group"][title] = g
+        return g
+
+    def cycle_cost(self, title):
+        """Bytes of the deepest way from a function back to itself, each frame once: one more trip around its cycle.
+        ValueError when the functions on its cycles are more than CYCLE_NODES"""
+        if title in self.cache.setdefault("cycle_cost", {}):
+            return self.cache["cycle_cost"][title]
+        group = self.group(title)
+        if len(group) > self.CYCLE_NODES:
+            raise ValueError("%s: %d functions on its cycles, more than %d" %
+                             (self.g.display(title), len(group), self.CYCLE_NODES))
+
+        def deepest(t, cost, on):
+            cost += self.frame(t)
+            return max([cost if dst == title else deepest(dst, cost, on | {dst})
+                        for dst in group[t] if dst == title or dst not in on], default=0)
+
+        best = self.cache["cycle_cost"][title] = deepest(title, 0, {title})
+        return best
+
+    def extra(self, title):
+        """Bytes one more trip adds to a chain through this function: its cycle_cost on a recursion-charged line"""
+        return self.cycle_cost(title) if self.charged(title) else 0
+
+    def charge(self, root):
+        """The charged cycles on a root's deepest chain, their bytes in depth(root) already: [(function, bytes)].
+        ValueError when the root gets into a charged cycle at a function no recursion-charged line names: the bytes
+        are counted at the named one, so what the others call would miss them"""
+        reach = self.reachable(root)
+        for c in (t for t in reach if self.charged(t)):
+            group = self.group(c)
+            entries = {dst for t in reach - set(group) for dst, _loc in self.calls(t)} | {root}
+            for t in sorted(entries & set(group)):
+                if not self.charged(t):
+                    raise ValueError("%s: its cycle is entered at %s, name that one" % (self.g.display(c), self.g.display(t)))
+        return [(self.g.display(t), self.extra(t)) for t, _loc in self.depth(root)[1] if self.extra(t)]
 
 
 def run(args):
@@ -1421,8 +1516,22 @@ def run(args):
           (label, args.overhead, args.margin, len(tasks)))
     reach = set()
     least = None
+
+    def deepest(title):
+        """A root's deepest chain and the charged cycles on it: (bytes, path, [(function, bytes)])"""
+        try:
+            worst, path = an.depth(title)
+            return worst, path, an.charge(title)
+        except ValueError as e:
+            print("stack_check: recursion-charged %s" % e, file=sys.stderr)
+            sys.exit(2)
+
+    def print_charged(more):
+        for n, b in more:
+            print("      recursion: %s once more, %d bytes counted" % (n, b))
+
     for title, name, limit, where, expr in tasks:
-        worst, path = an.depth(title)
+        worst, path, more = deepest(title)
         reach |= an.reachable(title)
         need = worst + args.overhead + args.margin
         if limit is None:
@@ -1436,6 +1545,7 @@ def run(args):
         fails += free < 0
         print("  %-8s %-4s stack %5d  deepest %5d  free %5d  (%s, %s)" %
               (name, status, limit, worst, free, graph.display(title), where))
+        print_charged(more)
         if free < 0 or args.verbose:
             prev = None
             for t, loc in path[:args.path_len]:
@@ -1459,13 +1569,14 @@ def run(args):
             print("  %-8s ?    no single definition of %s with a call graph" % ("start-up", args.startup_entry))
             fails += 1
         else:
-            worst, path = an.depth(entry[0])
+            worst, path, more = deepest(entry[0])
             reach |= an.reachable(entry[0])
             free = startup - (worst + args.overhead + args.margin)
             status = "ok" if free >= 0 else "OVER"
             fails += free < 0
             print("  %-8s %-4s stack %5d  deepest %5d  free %5d  (%s, before the scheduler)" %
                   ("start-up", status, startup, worst, free, graph.display(entry[0])))
+            print_charged(more)
             print("      " + " > ".join(graph.display(t) for t, _l in path[:args.path_len]) +
                   (" > ..." if len(path) > args.path_len else ""))
             if least is None or free < least[0]:
@@ -1479,21 +1590,22 @@ def run(args):
             # One handler at a time (the platform's interrupts don't nest): the deepest one decides
             deep = None
             for title, where in irqs:
-                worst, path = an.depth(title)
+                worst, path, more = deepest(title)
                 reach |= an.reachable(title)
                 if deep is None or worst > deep[0]:
-                    deep = (worst, title, where, path)
-            worst, title, where, path = deep
+                    deep = (worst, title, where, path, more)
+            worst, title, where, path, more = deep
             free = args.irq_stack - worst - args.margin
             status = "ok" if free >= 0 else "OVER"
             fails += free < 0
             print("  %-8s %-4s stack %5d  deepest %5d  free %5d  (%s, %s; %d handlers, one at a time)" %
                   ("irq", status, args.irq_stack, worst, free, graph.display(title), where, len(irqs)))
+            print_charged(more)
             print("      " + " > ".join(graph.display(t) for t, _l in path[:args.path_len]) +
                   (" > ..." if len(path) > args.path_len else ""))
             if args.verbose:
                 for t, w in irqs:
-                    print("      %5d  %-28s %s" % (an.depth(t)[0], graph.display(t), w))
+                    print("      %5d  %-28s %s" % (deepest(t)[0], graph.display(t), w))
             if least is None or free < least[0]:
                 least = (free, "irq")
     unres = sorted((graph.display(c), loc, e) for (c, loc), e in an.unresolved.items() if c in reach)
@@ -1515,9 +1627,13 @@ def run(args):
         print("  fields no function is stored into in this build (calls skipped, %d):" % len(nv))
         for c, loc, e in nv:
             print("      %-28s %-44s %s" % (c, loc, e))
-    rec = sorted({graph.display(t) for t in an.recursion if t in reach} - table.recursion)
+    rec = {t: an.unreviewed(t) for t in sorted(an.recursion & reach, key=graph.display)}
+    rec = {t: c for t, c in rec.items() if c}
     if rec:
-        print("  recursion (each cycle counted once): " + ", ".join(rec))
+        print("  recursion (each cycle counted once): " + ", ".join(dict.fromkeys(graph.display(t) for t in rec)))
+        if args.verbose:
+            for c in rec.values():
+                print("      " + " > ".join(graph.display(x) for x in c))
     dyn = sorted({graph.display(t) for t in reach if graph.funcs.get(t) and graph.funcs[t].qual and
                   graph.funcs[t].qual != "static"})
     if dyn:
@@ -1675,6 +1791,83 @@ def self_test():
         check(b == 8 + 208 and [t for t, _l in path] == ["t.c:task_a", "t.c:deep"],
               "the deepest path goes through the pointer: %d" % b)
         check("t.c:rec" in an.recursion, "recursion found")
+        check(an.unreviewed("t.c:rec") == ["t.c:rec", "t.c:rec"], "a cycle the table doesn't name")
+        for spec in ("rec", "t.c:rec"):
+            t = Table()
+            t.recursion.add(spec)
+            named = Analysis(g, model, t, DEFAULT_LIB_BYTES)
+            named.depth("t.c:task_a")
+            check(named.unreviewed("t.c:rec") is None and named.charge("t.c:task_a") == [],
+                  "a plain recursion line, by name or by file and name, adds nothing: %s" % spec)
+        tf = os.path.join(d, "edges.txt")
+        with open(tf, "w") as fh:
+            fh.write("recursion-charged t.c:rec\n")
+        t = Table()
+        t.load(tf)
+        check(t.charged == {"t.c:rec"} and t.recursion == {"t.c:rec"}, "a recursion-charged line read")
+        charged = Analysis(g, model, t, DEFAULT_LIB_BYTES)
+        plain = named.depth("t.c:task_a")[0]
+        rec = named.depth("t.c:rec")[0]
+        check(charged.depth("t.c:rec")[0] == rec + 8, "a charged cycle adds its frames to a chain through it")
+        check(charged.depth("t.c:task_a")[0] == max(plain, named.frame("t.c:task_a") + rec + 8),
+              "a deeper chain past a charged cycle isn't charged")
+        check(charged.unreviewed("t.c:rec") is None and charged.charge("t.c:rec") == [("rec", 8)]
+              and charged.charge("t.c:task_b") == [], "the charged cycles on a chain: %s" % charged.charge("t.c:rec"))
+        charged.cache.pop("cycle_cost")
+        charged.CYCLE_NODES = 0
+        try:
+            charged.cycle_cost("t.c:rec")
+            check(False, "a charged cycle over the size cap refused")
+        except ValueError as e:
+            check("more than 0" in str(e), "a charged cycle over the size cap refused: %s" % e)
+        # a > b > c > a and the shorter a > c > a, b's own way out (out), entered at a and at b
+        os.makedirs(os.path.join(d, "cycle"))
+        with open(os.path.join(d, "cycle", "m.ci"), "w") as fh:
+            for n, size in (("a", 10), ("b", 20), ("c", 40), ("d", 4), ("out", 100), ("at_a", 8), ("at_b", 8)):
+                fh.write('node: { title: "m.c:%s" label: "%s\\nm.c:1:1\\n%d bytes (static)" }\n' % (n, n, size))
+            for x, y in ("ab", "bc", "ca", "ac", ("b", "out"), ("at_a", "a"), ("at_b", "b"), "db"):
+                fh.write('edge: { sourcename: "m.c:%s" targetname: "m.c:%s" label: "m.c:1:1" }\n' % (x, y))
+        mg = Graph()
+        mg.load_dir(os.path.join(d, "cycle"))
+
+        def around(charged, *names):
+            t = Table()
+            t.recursion.update(names)
+            t.charged.update(names if charged else ())
+            return Analysis(mg, model, t, DEFAULT_LIB_BYTES)
+
+        m = around(True, "a")
+        check(m.cycle("m.c:a") == ["m.c:a", "m.c:c", "m.c:a"], "the shortest way round: %s" % m.cycle("m.c:a"))
+        check(m.cycle_cost("m.c:a") == 70, "the deepest way round, each frame once: %d" % m.cycle_cost("m.c:a"))
+        check(m.depth("m.c:at_a")[0] == 8 + 70 + 10 + 20 + 100 and m.charge("m.c:at_a") == [("a", 70)],
+              "one more trip, then the deepest way out: %d" % m.depth("m.c:at_a")[0])
+        for root in ("m.c:at_b", "m.c:b"):
+            try:
+                m.charge(root)
+                check(False, "a charged cycle entered at a function not named: %s" % root)
+            except ValueError as e:
+                check("entered at b" in str(e), "a charged cycle entered at a function not named: %s" % e)
+        both = around(True, "a", "b")
+        check(both.depth("m.c:at_b")[0] >= 8 + 20 + 40 + 10 + 20 + 100 and both.charge("m.c:at_b")[0] == ("b", 70),
+              "named too, its way out comes after the trip: %d" % both.depth("m.c:at_b")[0])
+        m = around(False, "a")
+        m.depth("m.c:at_b")
+        check("m.c:b" in m.recursion and m.unreviewed("m.c:b") is None, "a reviewed cycle entered at another function")
+        check(around(False, "c").unreviewed("m.c:a") is None and around(False).unreviewed("m.c:a") is not None,
+              "every way round goes through the function named")
+        with open(os.path.join(d, "cycle", "m.ci"), "a") as fh:
+            fh.write('edge: { sourcename: "m.c:b" targetname: "m.c:d" label: "m.c:1:1" }\n')
+        mg = Graph()
+        mg.load_dir(os.path.join(d, "cycle"))
+        check(around(False, "a").unreviewed("m.c:b") == ["m.c:b", "m.c:d", "m.c:b"],
+              "a second cycle past the function named is reported")
+        with open(tf, "w") as fh:
+            fh.write("recursion\n")
+        try:
+            Table().load(tf)
+            check(False, "a recursion line without a function refused")
+        except SystemExit:
+            pass
         b, path = an.depth("t.c:task_b")
         check(b == 16 + 8 and [t for t, _l in path] == ["t.c:task_b", "t.c:run_cb"],
               "a callback parameter and a macro call: %d" % b)
