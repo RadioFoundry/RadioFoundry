@@ -402,6 +402,8 @@ export async function sendsData(port, baudRate = 115200) {
 
 // Between the tries of a codeplug read, in ms: about 13 s of silence in all before it gives up
 const CPS_RETRY_WAIT = [300, 1000, 2000, 3000];
+const LATE_DRAIN_MS = 10000;	// a late answer to a codeplug read is waited out this long at most
+const PROBE_DRAIN_MS = 1500;	// the same for a probe, on whatever port it asks
 
 export class Link {
 	constructor(stream, { timeout = 1500 } = {}) {
@@ -562,12 +564,20 @@ export class Link {
 
 	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
 
-	// READ_MEM (debuglink.md 3.10) in pieces of 1000 bytes, or short ones: internal flash, the bootloader included
-	async readMem(addr, size) {
+	// READ_MEM (debuglink.md 3.10) in pieces of 1000 bytes, or short ones: internal flash, the bootloader included. A
+	// read changes nothing, so a piece whose reply was lost is asked for again (tries in all)
+	async readMem(addr, size, tries = 3) {
 		const out = new Uint8Array(size), piece = this.ownUsb() ? SHORT_REPLY : 1000;
 		for (let done = 0; done < size;) {
-			const n = Math.min(piece, size - done);
-			const r = await this.request(CMD.READ_MEM, concat(le32(addr + done), new Uint8Array([n & 0xFF, n >> 8])));
+			const n = Math.min(piece, size - done), ask = concat(le32(addr + done), new Uint8Array([n & 0xFF, n >> 8]));
+			let r;
+			for (let i = 1; !r; i++) {
+				try {
+					r = await this.request(CMD.READ_MEM, ask);
+				} catch (e) {
+					if (e.status !== undefined || i >= tries) throw e;
+				}
+			}
 			if (r.length !== 4 + n || u32le(r, 0) !== addr + done) throw new LinkError(`READ_MEM answer does not match 0x${(addr + done).toString(16)}`);
 			out.set(r.subarray(4), done);
 			done += n;
@@ -581,17 +591,20 @@ export class Link {
 	// that went unanswered or came back short is asked again, after the rest of a broken reply has drained. The waits
 	// grow: a radio busy for a few seconds (a memory chip erase) must not end a minute-long backup halfway
 	// On the radio's own USB port one long reply cut short is enough: from then on they are read in short ones. A reply
-	// names no address, so one that may still come for an earlier request has to be over before the next request
-	async cpsRead(area, addr, len, tries = 5) {
+	// names no address, so one that may still come for an earlier request has to be over before the next request. probe:
+	// a check whether the port answers at all, which a port that never goes quiet holds only briefly
+	async cpsRead(area, addr, len, tries = 5, { probe = false } = {}) {
 		const long = len > SHORT_REPLY && this.ownUsb();
-		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries);
+		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries, probe);
+		const most = area === 9 ? 2045 : len;	// the radio info comes in its own length, longer in a later struct version
+		const drain = probe ? PROBE_DRAIN_MS : LATE_DRAIN_MS;	// a 46-byte radio info reply ends well inside either
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();
 			await this.s.write(concat(new Uint8Array([0x52, area]), be32(addr), new Uint8Array([len >> 8, len & 0xFF])));
 			const got = await this.waitFor((buf) => {
 				if (buf.length && buf[0] === 0x2D) return null;
-				if (buf.length >= 3 && buf[0] === 0x52 && u16be(buf, 1) <= len && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
+				if (buf.length >= 3 && buf[0] === 0x52 && u16be(buf, 1) <= most && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
 				return undefined;
 			});
 			const part = this.s.buf.length > 0;
@@ -601,21 +614,22 @@ export class Link {
 				// a radio that went quiet and came back: the trail keeps it, for the report of a later failure
 				if (i) {
 					note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
-					await this.quiet();	// the radio may answer the earlier tries too
+					await this.quiet(300, drain);	// the radio may answer the earlier tries too
 				}
 				return got;	// null: refused (out of range, not offered)
 			}
 			if (long && part) {	// no byte at all is a busy radio: asked again as it is
 				this.shortReplies = true;
-				await this.quiet();
-				return this.cpsReadShort(area, addr, len, tries);
+				await this.quiet(300, drain);
+				return this.cpsReadShort(area, addr, len, tries, probe);
 			}
 		}
+		await this.quiet(300, drain);	// an answer that comes after the last try is not the next read's
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
 	}
 
 	// Waits until nothing has come for ms, limit at most
-	async quiet(ms = 300, limit = 10000) {
+	async quiet(ms = 300, limit = LATE_DRAIN_MS) {
 		const until = Date.now() + limit;
 		do {
 			this.s.clear();
@@ -625,10 +639,10 @@ export class Link {
 	}
 
 	// cpsRead in replies of up to SHORT_REPLY bytes: what the radio gives, up to len; null when it refuses the first
-	async cpsReadShort(area, addr, len, tries) {
+	async cpsReadShort(area, addr, len, tries, probe = false) {
 		const parts = [];
 		for (let done = 0; done < len;) {
-			const got = await this.cpsRead(area, addr + done, Math.min(SHORT_REPLY, len - done), tries);
+			const got = await this.cpsRead(area, addr + done, Math.min(SHORT_REPLY, len - done), tries, { probe });
 			if (!got && !done) return null;
 			if (!got?.length) break;
 			parts.push(got);
@@ -640,7 +654,7 @@ export class Link {
 	// The memory chip's size in bytes from the CPS radio info (flashBytes), null when the radio doesn't say
 	async flashSize() {
 		try {
-			return flashBytes(parseRadioInfo(await this.cpsRead(9, 0, RADIO_INFO_LEN, 1))?.flashId);
+			return flashBytes(parseRadioInfo(await this.cpsRead(9, 0, RADIO_INFO_LEN, 1, { probe: true }))?.flashId);
 		} catch {
 			return null;
 		}
@@ -708,7 +722,7 @@ export async function probe(link) {
 		const v = await link.version();
 		let chip = null;
 		try { chip = await link.chip(); } catch (e) { /* older firmware */ }
-		setCrash(await link.crash(v));
+		setCrash(await link.crash(v), chip?.uid ? `${v.board} ${chip.uid}` : null);	// no chip ID: a radio not told apart
 		return { board: v.board, git: v.git, codec: v.codec, features: v.features || "", display: v.display, version: v, chip };
 	} catch (e) {
 		link.probeError = e;
@@ -826,7 +840,7 @@ export async function openFirmwareInfo(link) {
 	const first = link.s?.first;
 	if (silence(link).kind !== "other" || first?.[0] !== 0x2D) return null;
 	try {
-		return parseRadioInfo(await link.cpsRead(9, 0, RADIO_INFO_LEN, 1));
+		return parseRadioInfo(await link.cpsRead(9, 0, RADIO_INFO_LEN, 1, { probe: true }));
 	} catch (e) {
 		return null;
 	}

@@ -37,12 +37,17 @@ run-boards:: d578uvToneSynthTest
 	./d578uvToneSynthTest
 
 # The standby: off until the power key is held, the hang and stall checks quiet (power_d578uv.c)
-TESTS   += d578uvPowerTest
+TESTS   += d578uvPowerTest d578uvPowerTestNoDmr
 d578uvPowerTest: $(HERE)d578uvPowerTest.c $(HERE)../power_d578uv.c $(CORE)/app/watchdog.c $(wildcard $(HERE)power_stub/*.h)
-	$(CC) $(CFLAGS) -I$(dir $<)power_stub -I$(dir $<).. -I$(ROOT)/hal -Wshadow -DCONFIG_CRASH_LOG=1 -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) -I$(dir $<)power_stub -I$(dir $<).. -I$(ROOT)/hal -Wshadow -DCONFIG_CRASH_LOG=1 -DCONFIG_DMR=1 -o $@ $(filter %.c,$^)
 
-run-boards:: d578uvPowerTest
+# A build without DMR: the baseband's supply off all the same
+d578uvPowerTestNoDmr: $(HERE)d578uvPowerTest.c $(HERE)../power_d578uv.c $(CORE)/app/watchdog.c $(wildcard $(HERE)power_stub/*.h)
+	$(CC) $(CFLAGS) -I$(dir $<)power_stub -I$(dir $<).. -I$(ROOT)/hal -Wshadow $(FMONLY) -DCONFIG_CRASH_LOG=1 -o $@ $(filter %.c,$^)
+
+run-boards:: d578uvPowerTest d578uvPowerTestNoDmr
 	./d578uvPowerTest
+	./d578uvPowerTestNoDmr
 
 # The WX4818N-class chips' noise reading (wx_noise.h)
 TESTS   += d578uvWxNoiseTest
