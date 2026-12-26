@@ -4388,6 +4388,16 @@ msgid "Hint row"
 msgstr "Linha de ajuda"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_LED_SCAN_PULSE"
+msgid "Scan pulse"
+msgstr "Pulso de varredura"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_LED_HEARTBEAT"
+msgid "Heartbeat"
+msgstr "Batimento"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
 msgid "Language"
 msgstr "Idioma/Lang."
