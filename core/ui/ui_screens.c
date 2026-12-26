@@ -2858,10 +2858,33 @@ static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf
 	return L->small;
 }
 
+// text and after it the pane's power and squelch, with shorter forms: without the squelch, then text alone
+static void dual_levels(sbuf_t *b, const char *text, const ui_dual_pane_t *p)
+{
+	const char *gap = text[0] ? " " : "";
+	sb_str(b, TEXT_ALT_OPEN);
+	if (p->power[0] && p->squelch[0]) {
+		sb_str(b, text);
+		sb_str(b, gap);
+		sb_str(b, p->power);
+		sb_chr(b, ' ');
+		sb_str(b, p->squelch);
+		sb_str(b, TEXT_ALT_NEXT);
+	}
+	if (p->power[0] || p->squelch[0]) {
+		sb_str(b, text);
+		sb_str(b, gap);
+		sb_str(b, p->power[0] ? p->power : p->squelch);
+		sb_str(b, TEXT_ALT_NEXT);
+	}
+	sb_str(b, text);
+	sb_str(b, TEXT_ALT_CLOSE);
+}
+
 // Row 3's text: a DMR channel's frequency then its chips, else the chips. At their widest (440.6125, CC12) they
 // overflow the narrowest row they share (240 px less a bezel inset, the big font), so the shorter forms give up the
 // gap, then the unit, never a digit: the end was cut there before ("CC1", #837)
-static char dual_r3[80];	// its three forms: static, the ui task's stack is tight
+static char dual_r3[96];	// its forms, or row 2's right (dual_levels): static, the ui task's stack is tight
 
 static void dual_row3(const ui_dual_pane_t *p, char *buf, size_t len)
 {
@@ -3021,9 +3044,9 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	// waits for a reply on the other pane and a look found a signal here
 	const font_t *tf = ft->target;
 	int y2 = y1 + nf->h;
-	char right[32];
+	char *const right = dual_r3;
 	sbuf_t rb;
-	sb_init(&rb, right, sizeof right);
+	sb_init(&rb, right, sizeof dual_r3);
 	sb_init(&b, buf, sizeof buf);
 	color_t c2 = fg;
 	if (rx) {
@@ -3031,25 +3054,29 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		c2 = ui_col.rx;
 	} else if (p->mode == RADIO_MODE_DMR) {
 		sb_str(&b, p->target[0] ? p->target : "DMR");
-		if (ft->detail == NULL && !p->vfo)
-			sb_freq(&rb, p->rx_hz);
-		else if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+		if (ft->detail == NULL && !p->vfo) {
+			sbuf_t fb;
+			sb_init(&fb, fit, sizeof fit);
+			sb_freq(&fb, p->rx_hz);
+			dual_levels(&rb, fit, p);
+		} else if (ft->detail == NULL) {
+			dual_levels(&rb, p->detail, p);
+		}
 	} else if (p->vfo) {
 		sb_str(&b, "VFO ");
 		sb_str(&b, dual_mode_word(p));
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_levels(&rb, p->detail, p);
 	} else {
 		sb_freq(&b, p->rx_hz);
 		sb_str(&b, " MHz");
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_levels(&rb, p->detail, p);
 	}
 	// No list of calls under the panes (the smallest displays): the last call's pane says how long ago instead
 	color_t rc = rx ? ui_col.fg : ui_col.dim;
 	if (ft->act == 0 && d->last == i && !rx && !tx && !aged) {
-		sb_init(&rb, right, sizeof right);
+		sb_init(&rb, right, sizeof dual_r3);
 		sb_str(&rb, TEXT_ALT_OPEN);
 		sb_str(&rb, TR(DUAL_BODY_HEARD, "Heard "));
 		sb_age_long(&rb, ago);
@@ -3059,7 +3086,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		rc = ui_col.warn;
 	}
 	if (busy) {
-		sb_init(&rb, right, sizeof right);
+		sb_init(&rb, right, sizeof dual_r3);
 		sb_str(&rb, TR(DUAL_STATE_BUSY, "Busy"));
 		rc = ui_col.rx;
 	}
@@ -3077,7 +3104,8 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	gfx_text_fit(tf, buf, r2 - x0, fit, sizeof fit);
 	gfx_text(tf, x0, y2, fit, c2);
 
-	// Row 3: the frequency and the chips, the zone at the right (B may be in another zone than A)
+	// Row 3: the frequency and the chips, the zone at the right (B may be in another zone than A), the power and
+	// squelch after the chips in the room that is left
 	if (ft->detail != NULL) {
 		const font_t *df = ft->detail;
 		int y3 = y2 + tf->h;
@@ -3105,10 +3133,27 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 #endif
 		gfx_text_fit(df, dual_r3, r3 - x0, buf, sizeof buf);
 		int lx = gfx_text(df, x0, y3, buf, c3);
+		int zx = 0;
 		if (ft->zone)
-			gfx_text(df, x0, y3 + df->h, p->zone, ui_col.dim);
+			zx = gfx_text(df, x0, y3 + df->h, p->zone, ui_col.dim);
 		else
-			dual_right(df, r3, y3, df->h, lx + 2 * df->w, p->zone, ui_col.dim);
+			r3 = dual_right(df, r3, y3, df->h, lx + 2 * df->w, p->zone, ui_col.dim) - df->w;
+		if (c3 != ui_col.dim)
+			return;		// a YSF caller's distance: nothing after it
+		// The power and squelch, whole after the chips, else at the right of the zone's own row, else what fits
+		sb_init(&b, dual_r3, sizeof dual_r3);
+		dual_levels(&b, "", p);
+		lx += lx > x0 ? df->w : 0;
+		if (ft->zone && gfx_text_width(df, dual_r3) > r3 - lx &&
+		    dual_right(df, w, y3 + df->h, df->h, zx + df->w, dual_r3, ui_col.dim) < w)
+			return;
+		bool more = true;
+		for (int level = 0; more; level++) {	// the last form is empty
+			gfx_text_alt(dual_r3, level, buf, sizeof buf, &more);
+			if (gfx_text_width(df, buf) <= r3 - lx)
+				break;
+		}
+		gfx_text(df, lx, y3, buf, ui_col.dim);
 	}
 }
 

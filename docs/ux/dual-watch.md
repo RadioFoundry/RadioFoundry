@@ -65,8 +65,14 @@ Two panes of the same size, A over B: neither channel is second class. Each pane
 | Tag | The letter in a box as tall as the pane; under the letter, an arrow (▶) on the selected pane only |
 | 1 | Channel number and name (the VFO: its frequency); at the right, the PTT pill (selected pane) or TX |
 | 2 | What PTT talks to (DMR: "TG 3100 USA"), or the frequency (FM); the VFO: "VFO" and its mode ("VFO FM", "VFO P25"). While a call comes in, the caller (without one: "FM signal", "AM signal", "P25 call", "NXDN call", "YSF call"), and the RX pill at the right |
-| 3 | Frequency, timeslot and color code, or tone and width; in AM "Air Band AM" (where there is room) |
+| 3 | Frequency, timeslot and color code, or tone and width; in AM "Air Band AM" (where there is room). Then the power, and in FM the squelch ("5W SQ3"), as on the normal Home |
 | 4 | The zone (where there is room: B may be in another zone than A). Where row 3 has room, the zone sits at its right instead |
+
+The power and squelch are only shown whole and never take room from another item. Where they don't fit in row 3, they are at
+the right of row 4. With no room there either, the squelch is left out first, then the power. On displays without row 3
+they follow the text at the right of row 2, where there is room. Until the receiver has been on a channel, its pane has
+only a power set in the channel itself: the default level and the squelch in use may be changes for now on the other
+channel.
 
 While a frequency is typed for the selected VFO pane, row 1 shows the digits so far and blanks for the remaining places
 in amber. The other pane keeps its frequency. Large text shows the same entry on the selected line. Back removes a

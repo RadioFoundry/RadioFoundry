@@ -8,6 +8,7 @@
 #include "config.h"
 #if CONFIG_DUAL_WATCH
 #include <string.h>
+#include "board.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "fmt.h"
@@ -17,6 +18,7 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_am.h"
+#include "radio/radio_bcast.h"
 #include "radio/radio_bands.h"
 
 #define START_GRACE_MS	500	// the radio view may still show no watch this soon after asking for one
@@ -49,6 +51,7 @@ static uint32_t off_ms;		// the UI stopped the watch (the radio view may still s
 // quick settings show it (its changes for now included) while the receiver is on the other one
 typedef struct {
 	bool valid;
+	bool visited;	// from the radio's view, not only as stored (snap_seed): the power and squelch are this channel's
 	bool vfo, temporary, am, vox_on, split_ok;
 	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
 	char zone_name[CODEPLUG_NAME_LEN + 1];
@@ -197,6 +200,25 @@ static uint8_t shown_mode(const channel_t *c)
 	}
 }
 
+// The power and the FM squelch, as Home's chips have them. Until the receiver has been on the channel only a power of
+// its own is known: the default level and the squelch in the view can be the other channel's changes for now
+static void pane_levels(ui_dual_pane_t *p, const snap_t *s, const channel_t *c)
+{
+	if (radio_bcast_channel(c))
+		return;		// Home shows neither: receive only, no squelch
+	sbuf_t b;
+	uint8_t power = s->visited ? s->power : c->power;
+	if (!p->am && power < board.power_count) {
+		sb_init(&b, p->power, sizeof p->power);
+		sb_str(&b, ui_power_name(power, c->tx_hz));
+	}
+	if (p->mode == RADIO_MODE_FM && s->visited) {
+		sb_init(&b, p->squelch, sizeof p->squelch);
+		sb_str(&b, "SQ");
+		sb_u32(&b, s->squelch, 1);
+	}
+}
+
 static void pane_fill(uint8_t i)
 {
 	ui_dual_pane_t *p = &dual()->pane[i];
@@ -212,6 +234,7 @@ static void pane_fill(uint8_t i)
 	p->rssi_dbm = rssi;
 	strcpy(p->caller, caller);
 	memset(&ui_tmp_ch, 0, sizeof ui_tmp_ch);
+	ui_tmp_ch.power = CODEPLUG_POWER_DEFAULT;	// a VFO the radio core can't give: not known
 	if (ref[i].vfo) {
 		p->vfo = true;
 		strcpy(p->zone, "VFO");
@@ -231,6 +254,7 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
+	pane_levels(p, s, &ui_tmp_ch);
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
@@ -278,14 +302,15 @@ static void pane_fill(uint8_t i)
 static void snap_take(uint8_t i, const radio_view_t *v)
 {
 	snap_t *s = &snap[i];
-	bool was = s->valid;
-	uint8_t power = s->power;
+	bool was = s->visited;
+	uint8_t power = s->power, squelch = s->squelch;
 	ui_tmp_ch = s->ch;
 #if CONFIG_DMR
 	uint32_t target = s->target_id;
 	uint8_t ts = s->ts;
 #endif
 	s->valid = true;
+	s->visited = true;
 	s->vfo = v->vfo;
 	s->temporary = v->temporary;
 	s->am = v->am;
@@ -327,7 +352,7 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	if (target != s->target_id || ts != s->ts)
 		refill[i] = true;
 #endif
-	if (!was || power != s->power || memcmp(&ui_tmp_ch, &s->ch, sizeof ui_tmp_ch) != 0)
+	if (!was || power != s->power || squelch != s->squelch || memcmp(&ui_tmp_ch, &s->ch, sizeof ui_tmp_ch) != 0)
 		refill[i] = true;
 }
 
@@ -641,7 +666,7 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 		chan_ok[pane] = chan_num[pane] != 0;
 #endif
 	}
-	snap[pane].valid = false;
+	snap[pane].valid = snap[pane].visited = false;
 	if (d->last == pane)
 		d->last = UI_DUAL_NONE;	// the last call was on the old channel
 	d->ended[pane] = false;

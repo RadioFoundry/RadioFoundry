@@ -2363,6 +2363,43 @@ static void call_screen_checks(void)
 	}
 }
 
+#if CONFIG_DUAL_WATCH
+// Dual watch at every display class: a pane says its channel's power, and on FM the squelch, as Home's chips do (#1945),
+// where they fit whole. What the pane had before stays whole on every display
+static void dual_level_checks(void)
+{
+	static const struct { const char *name, *script, *has, *wide; int min_h; } cases[] = {
+		{ "FM", "dlvfo:146520000 quick 7 tune:a", "shows=No_tone_25k", "expect:shows=1W_SQ5", 176 },
+		{ "a squelch change", "dlvfo:146520000 quick 7 tune:a quick 2 up up back", "shows=No_tone_25k",
+		  "expect:shows=1W_SQ7 expect:hides=SQ5", 176 },
+		{ "a power change", "dlvfo:146520000 quick 7 tune:a quick 1 back", "shows=No_tone_25k",
+		  "expect:shows=5W_SQ5 expect:hides=1W", 176 },
+		// The receiver stays on A: B's squelch isn't known, and A's (which can be a change for now) isn't shown as B's
+		{ "FM on B, not visited", "quick 7 ctx 3 2 ok tune:a wait:200 expect:hides=SQ tune:b wait:200", "dual=1",
+		  "expect:shows=SQ5", 300 },	// the zone shares the row on the lower displays, and comes first
+		{ "DMR with a zone", "quick 7 ctx 3 2 ok tune:a wait:200", "dual=1", "expect:shows=1W", 176 },
+		{ "DMR: no squelch", "dlvfo:438800000 dlmode:dmr quick 7 tune:a", "shows=TS1_CC1",
+		  "expect:shows=1W expect:hides=SQ", 176 },
+#if CONFIG_P25
+		{ "P25: no squelch", "dlvfo:438800000 dlmode:p25 quick 7 tune:a", "shows=VFO_P25",
+		  "expect:shows=1W expect:hides=SQ", 176 },
+#endif
+	};
+	char err[300], buf[200];
+	for (int g = 0; g < sim_geom_count; g++) {
+		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			snprintf(buf, sizeof buf, "%s expect:%s %s", cases[i].script, cases[i].has,
+				 gfx_height() >= cases[i].min_h ? cases[i].wide : "");
+			if (!sim_run(buf, err, sizeof err)) {
+				printf("FAIL dual watch levels, %s [%s]: %s\n", cases[i].name, sim_geoms[g].name, err);
+				fails++;
+			}
+		}
+	}
+}
+#endif
+
 #if CONFIG_DMR_TRUNK
 // Searching a trunked system and hearing only another one, at every display class: the chips say Other system, and
 // a Home with an activity area names what was heard, or that it is of another kind (dmr-trunking.md 12.4)
@@ -2994,6 +3031,9 @@ int main(void)
 	printf("# %d flows run\n", flows_run);
 	about_checks();
 	call_screen_checks();
+#if CONFIG_DUAL_WATCH
+	dual_level_checks();
+#endif
 #if CONFIG_DMR_TRUNK
 	t3_other_checks();
 #endif

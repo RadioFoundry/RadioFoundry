@@ -60,6 +60,8 @@ typedef struct {
 	char zone[CODEPLUG_NAME_LEN + 1];	// the zone's name, "VFO" for the VFO
 	char target[32];	// what PTT talks to here on DMR: "TG 3100 USA" ("" on FM: Home shows the frequency)
 	char detail[24];	// the rest, short: "TS1 CC1" (DMR), "T100.0 25k" (FM)
+	char power[8];		// "5W" ("": not known yet, or none here)
+	char squelch[4];	// "SQ3" (FM and AM; "": not known yet, or the mode doesn't use it)
 	bool rx;		// a call or signal coming in on it now (on two receivers, both can)
 	bool heard;		// its audio is playing (with two calls at once, one of them)
 	bool busy;		// one receiver: a look in the wait after a call on the other pane found a signal here (not

@@ -80,7 +80,8 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
    (in a zone of one channel: the first channel of the next zone, or the VFO). Later it starts with the last B. Two
    presses are all it takes. Holding the **A/B** key does the same.
 
-Home shows both channels, A over B, and "DUAL" in the status strip.
+Home shows both channels, A over B, and "DUAL" in the status strip. Each channel also shows its power, and in FM the
+squelch level ("5W SQ3"), where the display has room.
 
 If dual watch is on when you switch the radio off, it starts again when you switch it on. The radio also keeps the
 last B when you switch it off. It is found again by its channel number: in A's zone first, then in
