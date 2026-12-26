@@ -81,6 +81,7 @@ typedef struct {
 	bool confirmed;			// the lock in hand: the head hook has agreed to a frame (always, without a hook)
 	bool soft_in;			// the chunk in hand has soft values
 	bool soft_out;			// ... and frames cut from it carry them (soft_in is off while a replay runs)
+	bool rejected;			// the head hook said no: air_framer_rx searches the buffer again (replay)
 	bool relock;			// a replay after the head hook said no is running: no second one inside it
 	uint16_t run;			// symbols in a row since the last reset or gap (saturates): how much history is valid
 	uint16_t ring;			// search: the history ring's length in the frame buffer, 0 none kept
