@@ -199,17 +199,31 @@ nand_result_t nand_store_dev_erase(void *ctx, uint16_t block)
 	return result(r);
 }
 
+// Whether the chip's bad-block table lists a table block (128 KB), as bad or as a spare holding moved factory data.
+// False when it can't be told: a table on the chip that couldn't be read, or one with a corrupt count. A chip has no
+// table when copy 0 reads back cleanly without its written mark: nothing is listed then. A read that fails says nothing
+static bool bbt_lists(uint32_t table_block, bool *listed)
+{
+	*listed = false;
+	if (bbt_have()) {
+		return spi_nand_bbt_reserved_at(bbt_read, NULL, bbt_slot, table_block, listed);
+	}
+	uint8_t mark;
+	return spi_nand_read(cfg->nand, SPI_NAND_BBT_WRITTEN_OFFSET, &mark, sizeof mark) &&
+	       mark != SPI_NAND_BBT_WRITTEN_MARK;
+}
+
 bool nand_store_dev_block_bad(void *ctx, uint16_t block, bool *bad)
 {
 	const range_t *rg = ctx;
 	nand_store_lock();
 	uint32_t phys_block = (uint32_t)rg->first + block;
 	bool ok = ready && block < rg->blocks && spi_nand_block_bad(cfg->nand, phys_block, bad);
-	if (ok && !*bad && cfg->bbt && bbt_have()) {
-		// A block the chip's table lists, as bad or as a spare holding moved factory data, is never ours. The table
-		// counts 128 KB blocks
+	if (ok && !*bad && cfg->bbt) {
+		// A block the chip's table lists is never ours. While the table can't be read no block can be vouched for:
+		// each is unreadable, so the layers leave it alone
 		uint32_t at = phys_block * cfg->nand->pages_per_block * cfg->nand->page_size;
-		ok = spi_nand_bbt_reserved_at(bbt_read, NULL, bbt_slot, at >> SPI_NAND_BBT_BLOCK_BITS, bad);
+		ok = bbt_lists(at >> SPI_NAND_BBT_BLOCK_BITS, bad);
 	}
 	nand_store_unlock();
 	return ok;
@@ -442,11 +456,21 @@ bool nand_store_mount(void)
 	bool ok = false;
 	uint32_t ext_bytes = 0;
 	nand_store_lock();
+	layer.mounted = false;
+	layer.stats.status = NAND_SECTORS_UNMOUNTED;
+#if NAND_STORE_BLOCKS
+	ext_up = false;
+	ext.stats.status = NAND_BLOCKS_UNMOUNTED;	// no claim offered for an earlier mount's foreign data
+#endif
+	// A bad-block table that can't be read: no mount, rather than one with every block left alone, which looks like a
+	// blank device. The next mount reads the table again. No entry names the block asked about, so all are read
+	bool listed;
+	bool usable = ready && (!cfg->bbt || bbt_lists(UINT32_MAX, &listed));
 	// The ID database's range sits at the window's start unless the board placed it (ext_first, in the second window).
 	// The sector layer's blocks follow: the board's count, else the rest of the window (none without a chip)
 	uint16_t inline_ext = cfg->ext_first == 0 ? cfg->ext_blocks : 0;
-	uint32_t room = ready && cfg->nand->write_blocks > inline_ext ? cfg->nand->write_blocks - inline_ext : 0;
-	uint32_t blocks = ready && cfg->sector_blocks != 0 ? cfg->sector_blocks : room;
+	uint32_t room = usable && cfg->nand->write_blocks > inline_ext ? cfg->nand->write_blocks - inline_ext : 0;
+	uint32_t blocks = usable && cfg->sector_blocks != 0 ? cfg->sector_blocks : room;
 	if (blocks != 0 && blocks <= room) {
 		sectors_range.first = (uint16_t)(cfg->nand->write_first + inline_ext);
 		sectors_range.blocks = (uint16_t)blocks;
