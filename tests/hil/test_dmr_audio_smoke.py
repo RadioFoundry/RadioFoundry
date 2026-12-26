@@ -44,8 +44,9 @@ out, and the test skips when none is reached (a bench coupled too loosely for st
 test_dmr_audio_rx_strong_peer: a second radio (--strong-peer-port) a few meters away sends the voice test signal as one
 PEER_S call at its lowest power, the call the radio plays, as from a nearby simplex radio. An SDR bench seldom reaches
 such levels at the radio. A receiver whose gain or frequency control runs off on the bursts plays the first second, then
-its signal strength falls by tens of dB and the call is lost. Pass: the radio reads PEER_STRONG_DBM or more in the
-call (else it fails: move the peer closer), plays the call, at least 95 % of the frames sent arrive, and the signal
+its signal strength falls by tens of dB and the call is lost. Pass: the radio reads PEER_STRONG_DBM or more in the call
+(else it fails: move the peer closer), plays the call with at least 95 % of the frames sent decoded without error and
+its audio peak at least PEAK_MIN (a radio whose modem plays the voice: 95 % of the voice bursts), and the signal
 strength in the call's second half stays within PEER_FALL_DB of its first second. Opt-in: skips without
 --strong-peer-port, or when the peer's TX inhibit is on or it can't send the voice test signal.
 
