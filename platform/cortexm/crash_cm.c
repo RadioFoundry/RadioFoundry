@@ -5,7 +5,8 @@
 // to the M33; only the kernel port's saved context differs (CTX_* below).
 //
 // A platform that uses this file:
-// - adds platform/cortexm to PLATFORM_DIRS (platform.mk); every .c here is built
+// - adds platform/cortexm to PLATFORM_DIRS (platform.mk); every .c here is built, the clock (dwt_time.c) included, so
+//   the platform has no time.c of its own
 // - supplies hal_crash_reset_flags from its reset flags register
 // - has its image start in flash at 0x08000000 or above, and its linker script defines _etext (the end of the code)
 // - either reserves the .kept section at the top of the image's SRAM (KEPT_BYTES, the platform's common.ld) for the
@@ -176,7 +177,7 @@ void cm_fault(const uint32_t *frame, uint32_t exc_return, const uint32_t *hi)
 	crash_commit(&r);
 }
 
-// The hang and stall checks (core/app/watchdog.c; the kind is theirs), from SysTick (the platform's time.c), which
+// The hang and stall checks (core/app/watchdog.c; the kind is theirs), from SysTick (dwt_time.c), which
 // runs at the kernel's priority, the lowest: when it runs no other handler is active, so it interrupted a task, whose
 // frame the CPU pushed on the PSP. Only that frame is kept: r4-r11 belong to the handler's callers by now, and without
 // EXC_RETURN the frame's size is unknown, so sp is the frame's address and stack[] starts with the frame. The record is

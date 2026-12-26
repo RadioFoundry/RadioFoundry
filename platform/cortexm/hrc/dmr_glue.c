@@ -973,8 +973,8 @@ const hal_dmr_modem_t hrc_glue_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
-	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc,
+	.set_cc_filter = set_cc_filter, .is_transmitting = is_transmitting, .tx_listen = tx_listen,
 	.tx_listen_split = tx_listen_split, .tx_fill = tx_fill, .health = health,
 	SPLIT_OPS
 };

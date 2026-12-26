@@ -29,6 +29,7 @@
 #define RAW_HALF0	0x00	// TX RAM (page 2): the physical layer mode's two slot buffers
 #define RAW_HALF1	0x24
 #define CHAN_DIRECT	0x80	// direct simplex (modem-hrc6000.md 2)
+#define PAGE2_BURST_F	0x29	// TX RAM: voice burst F's embedded field, 4 bytes
 #define PAGE2_SLC	0x24	// TX RAM: the short LC, 28 bits (0x24-0x27 bits 7-4) and its CRC-8 (0x28)
 #define STALL_US	200000u
 
@@ -369,7 +370,10 @@ static void setup(hrc6000_dmr_t *e, hrc6000_bs_t *bs, int8_t ts, const dmr_tx_bu
 			memcpy(bs->lc[k], lc, 9);
 			bs->lc_valid[k] = true;
 		}
-		if (!bs->raw_slot(b, cach, ts, bs->cfg.cc, bs->lc_valid[k] ? bs->lc[k] : NULL, raw)) {
+		// Voice F's own field comes with it, the superframe's LC with its burst A
+		const uint8_t *emb = (b->voice_index % 6u) == 5 ? lc : bs->lc_valid[k] ? bs->lc[k] : NULL;
+
+		if (!bs->raw_slot(b, cach, ts, bs->cfg.cc, emb, raw)) {
 			bs->st.uncoded++;
 		}
 		hrc_write_burst(e->dev, HRC_PAGE_DATA, RAW_HALF0, raw, sizeof(raw));
@@ -400,6 +404,11 @@ static void setup(hrc6000_dmr_t *e, hrc6000_bs_t *bs, int8_t ts, const dmr_tx_bu
 			write_page2(e, 0x00, bs->lc[k], 9, 12);
 			bs->page2_slot = ts;
 			bs->st.page2_lc++;
+		}
+		if (idx == 5) {
+			static const uint8_t null_f[4];
+
+			write_page2(e, PAGE2_BURST_F, lc != NULL ? lc : null_f, 4, 4);
 		}
 		uint8_t frame[DMR_VOICE_BYTES];
 

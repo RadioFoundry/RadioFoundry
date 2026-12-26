@@ -76,6 +76,9 @@ typedef struct {
 	uint16_t bw_c4fm, bw_air;
 	const fd6818_regval_t *air;
 	uint8_t air_n;
+	// 0x7E in such a session and after it, for a variant that hasn't it in those words: it doesn't read back as written,
+	// so the word saved before the session isn't the DMR table's. 0 = left alone
+	uint16_t dc_air, dc_dmr;
 } fd6818_variant_t;
 
 extern const fd6818_variant_t fd6818_variant_default;
@@ -138,6 +141,7 @@ typedef struct {
 #define FD6818_REG_VOLUME	0x48
 #define FD6818_REG_AM_4A	0x4A	// FD6818_AM_4A in AM, else the variant's init word (if any); meaning not known
 #define FD6818_REG_AFC		0x73
+#define FD6818_REG_DC_FILTER	0x7E	// the DC filters; bits 10:6 don't read back as written (hardware-dm32.md 8.2)
 #define FD6818_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off
 #define FD6818_REG_SQ_NOISE	0x4F	// squelch noise thresholds: noise_sq_th_out 14:8, noise_sq_th_in 6:0 (guide, squelch)
 #define FD6818_REG_TX_AUDIO	0x50	// TX audio: b15 mute, b9:0 the limit (fd6818_tx_audio)
@@ -331,7 +335,7 @@ static inline uint8_t fd6818_am_noise(uint16_t r65, uint8_t offset) { return fd6
 // DMR 0x1D00); wake = 0x37 back to the receive word (0x1F1F, then 0x1F0F) with the state still idle: the caller
 // retunes and sets the RX state next (fd6818_set_freq, fd6818_set_state)
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode);
-// From an interrupt: idle then TX, or idle then RX with the bandwidth (DMR per-burst switching, 8.5); a variant with
+// From an interrupt: idle then TX, or straight to RX with the bandwidth (DMR per-burst switching, 8.5); a variant with
 // burst tables writes only those
 void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw);
 // The same switch for a split channel (RX and TX frequencies differ, a repeater or duplex hotspot): the synthesizer is

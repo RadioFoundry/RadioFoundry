@@ -105,7 +105,7 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM POWER_BUTTON AIR_PCM_TX
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM RX_SETTLES POWER_BUTTON AIR_PCM_TX
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
 # The HR_C5000's voice is read at the timeslot ticks, the HR_C6000's comes with its reports (hrc_voice_at_ticks): each
 # image builds its own chip's half. The same for receive through a tap of the board's own, which only the
@@ -231,6 +231,8 @@ APP_SRC := $(filter-out core/fota/fota_keys.c,$(APP_SRC)) $(FOTA_KEYS)
 endif
 APP_SRC += $(filter-out $(APP_SRC),core/support/sha256.c core/support/rsa_verify.c core/cps/cps_lz4.c)
 endif
+# 64-bit division in place of the compiler library's, on every radio
+APP_SRC += $(filter-out $(APP_SRC),core/support/div64.c)
 # The stub entry without the debug link: its listener uses the debug link's framing (dl_frame.c, no RTOS or board)
 ifeq ($(CONFIG_STUB_ENTRY)$(CONFIG_DEBUGLINK),yn)
 APP_SRC += core/debuglink/dl_frame.c
@@ -468,15 +470,15 @@ endif
 # default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
 # FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
 # referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out, ours and third-party ones:
-# those with file-scope assembly, the task stacks (core/app/task_stacks.c: a new size leaves the LTO code as it was)
-# and the C library's hooks (syscalls.c). The link's code generation puts many functions
-# in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
+# those with file-scope assembly, the task stacks (core/app/task_stacks.c: a new size leaves the LTO code as it was),
+# the C library's hooks (syscalls.c) and the 64-bit division the compiler calls. The link's code generation puts many
+# functions in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
 # the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
 # by alignment, so no RAM goes to padding. One partition: 2.8 to 4.7 KB smaller than the default, which splits the
 # program to generate code in parallel
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c core/app/task_stacks.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c core/app/task_stacks.c core/support/div64.c
 # GCC 15 keeps the code LTO made in LTO_CACHE (-flto-incremental), for the relink after the stack sizes are written:
 # its LTO input is the same, so the link takes the code from there instead of making it again. A link that has no such
 # cache from the link before generates the partition again, so the call graph file is this code's

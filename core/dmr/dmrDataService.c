@@ -2804,7 +2804,8 @@ void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs)
 	{
 		// The receiver checks the CRC itself (dmr-modem.md 2.2: headers and CSBKs with a bad one are dropped); the
 		// modem's flag is only compared with it, for the bench
-		bool ok = dmrDataCheckCRC16(burst->payload, (burst->dataType == DMR_TYPE_CSBK) ? 0xA5 : 0xCC);
+		bool ok = dmr_crc16_ok(burst->payload, (burst->dataType == DMR_TYPE_CSBK) ? DMR_CRC_MASK_CSBK
+			: DMR_CRC_MASK_DATA_HDR);
 		bool flagOk = (burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0;
 
 		stats.rxCrcFlagMismatch += (ok != flagOk) ? 1 : 0;
