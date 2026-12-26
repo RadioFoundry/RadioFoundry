@@ -57,7 +57,10 @@ goes in the matrices of `ci.yml`, `pr-tests.yml`, `nightly.yml` and `release.yml
 toolchain action ([below](#toolchains)). The jobs run in parallel.
 
 Each firmware job builds with zero warnings, writes the size report (image bytes and free space in the linker's
-application region, also put in the job summary on GitHub) and fails when the application region overflows. The
+application region, also put in the job summary on GitHub) and fails when the application region overflows. It also
+fails when a board's default build leaves less than 2 KB of flash free (`FLASH_RESERVE` in `tools/ci.sh`): that room is
+for fixes to a release, so on a `release/*` branch or a `v*` tag using it is only a warning. A change that runs into
+the reserve on main frees flash first, or leaves a switch off on that board. The
 images and logs are workflow artifacts (`firmware-arm`, `firmware-csky`), as are the unit test logs with the screen gallery
 (`host-logs`) and the coverage report (`coverage-report`).
 

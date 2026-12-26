@@ -65,7 +65,8 @@
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin. The default build's static RAM must not be over the board's
 #      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is a warning to lower
-#      the figure.
+#      the figure. The default build must also leave FLASH_RESERVE bytes of flash free; on a release branch or tag,
+#      which the reserve is for, less is a warning.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -74,6 +75,8 @@
 set -u
 # Switches the maximal configuration leaves off on every board: bench diagnostics, never in a release
 MAXIMAL_SKIP="BENCH_DIAG DEBUGLINK_DMRIP"
+# Bytes of the app region every board's default build leaves free, so a fix still fits a release (docs/dev/ci.md)
+FLASH_RESERVE=2048
 cd "$(dirname "$0")/.." || exit 2
 
 QUICK=0
@@ -550,6 +553,14 @@ build() {
 	fi
 	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
 	ok "$b $name: $bytes bytes, $free bytes free in the app region"
+	if [ "$name" = default ] && [ "$free" != "?" ] && [ "$free" -lt "$FLASH_RESERVE" ]; then
+		low="$b $name: $free bytes of flash free, under the $FLASH_RESERVE kept for fixes to a release (docs/dev/ci.md)"
+		# a pull request's base, else the branch or tag
+		case "${GITHUB_BASE_REF:-${GITHUB_REF_NAME:-$(git branch --show-current)}}" in
+		release/* | v[0-9]*) warn "$low" ;;
+		*) bad "$low" ;;
+		esac
+	fi
 	# the RAM ratchet (docs/dev/ram.md): the default build's static RAM against the board's recorded figure. The
 	# figures hold for the pinned toolchain (platform.toml [toolchain] version, major.minor against the compiler's)
 	if [ "$name" = default ]; then
