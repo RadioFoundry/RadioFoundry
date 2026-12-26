@@ -42,6 +42,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "config.h"
 #include "input/plugptt/plug_ptt.h"
 
 // Longer than the gap between the debug link's requests while a host polls, short against a press
@@ -81,6 +82,9 @@ typedef struct {
 	uint8_t state;		// UP; LOW (held, not yet SHARED_PTT_HOLD_MS); PRESSED; NOISE (a held press ended by noise:
 				// released until the pin reads high)
 	uint8_t noise_releases;	// held presses ended by a flagged character, up to 255 (diagnostics)
+#if CONFIG_DIAG
+	uint8_t data_releases;	// held presses ended by a good byte while keyed, up to 255
+#endif
 	bool high_rx_seen;	// the line's rx_seen at the last scan that read the pin high
 	bool high_tx_seen;	// the line's tx_seen at the same scan
 	bool after_send;	// went low right after the radio's own serial send: no press until it reads high

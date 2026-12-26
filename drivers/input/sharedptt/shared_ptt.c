@@ -30,6 +30,11 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 		// A held press ended while keyed is the radio's own RF on the line, not a let-go key: released until it reads
 		// high, as after noise (no re-press into its own RF, and the radio's answer to the garbage isn't the latch)
 		s->state = (line->keyed && s->state == SHARED_PTT_PRESSED) ? SHARED_PTT_NOISE : SHARED_PTT_UP;
+#if CONFIG_DIAG
+		// Here NOISE means a good byte ended the press. A high scan clears the state before a host can read it.
+		if (s->state == SHARED_PTT_NOISE && s->data_releases != 0xFFu)
+			s->data_releases++;
+#endif
 		if (data) {
 			s->stuck_timing = false;	// good bytes arrive: the line isn't clamped
 		}

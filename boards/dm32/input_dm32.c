@@ -168,8 +168,11 @@ uint32_t dm32_input_ptt_ignored(void)
 }
 
 // The gate's state (SHARED_PTT_*) and the held presses a flagged character ended (diag line)
-void dm32_input_ptt_gate(uint8_t *state, uint8_t *noise_releases)
+#if CONFIG_DIAG
+void dm32_input_ptt_gate(uint8_t *state, uint8_t *noise_releases, uint8_t *data_releases)
 {
 	*state = ptt_gate.state;
 	*noise_releases = ptt_gate.noise_releases;
+	*data_releases = ptt_gate.data_releases;
 }
+#endif
