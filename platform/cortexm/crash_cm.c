@@ -22,6 +22,7 @@
 #include "board.h"
 #include "crash/crash.h"
 #include "cm_yield.h"
+#include "../cortexm/stack_guard.h"
 
 #define FAULT_STACK_WORDS	256
 #define FAULT_STACK_BYTES	1024		// the same, for the entry's assembly
@@ -120,6 +121,16 @@ uint32_t hal_crash_task_where(const void *task)
 	const uint32_t above = hw + ((exc_return & FRAME_FPU_BIT) ? 32u : 104u) + ((frame[7] & XPSR_ALIGN_BIT) ? 4u : 0u);
 	const uint32_t ret = crash_stack_return(above, CRASH_TASK_SCAN_WORDS);
 	return ((ret != 0 ? ret : pc) & ~1u) | 1u;
+}
+
+void hal_crash_stack_probe(void)
+{
+	stack_guard_probe();
+}
+
+bool hal_crash_stack_guarded(void)
+{
+	return stack_guard_on();
 }
 
 // Every caller has turned the transmitter off just before (crash_commit, the soft capture), so this is the reboot's

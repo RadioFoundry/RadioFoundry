@@ -182,7 +182,7 @@ static void gpiob_isr(void)
 	}
 }
 
-static void task_fn(void *arg)
+static void pa_task(void *arg)
 {
 	(void)arg;
 	for (;;) {
@@ -207,7 +207,7 @@ bool debuglink_transmitting(void)
 void gd88b_pa_init(void)
 {
 	hrc_pin_in(PIN_TX_LINE);
-	RTOS_TASK(task_fn, "pa", PA_TASK_STACK, NULL, PA_TASK_PRIORITY, &task);
+	RTOS_TASK(pa_task, "pa", PA_TASK_STACK, NULL, PA_TASK_PRIORITY, &task);
 	hrc_irq_register(IRQ_GPIOB, gpiob_isr);
 	hrc_pin_irq(PIN_TX_LINE, true, true, false);
 	hrc_irq_enable(IRQ_GPIOB, true);

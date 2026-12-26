@@ -13,6 +13,7 @@
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "../cortexm/msp_stack.h"
 
 static uint32_t last;		// the cycle count at the last read
 static uint32_t now_us, us_cycles;	// microseconds, and the cycles past the last one
@@ -109,7 +110,10 @@ void HAL_Delay(uint32_t Delay)
 void vApplicationTickHook(void)
 {
 	fold();
-	stm32_irq_stack_check();
+	// The interrupt handlers' stack (../cortexm/msp_stack.h): from the tick, which runs on it with room to spare
+	if (!msp_stack_canary_ok()) {
+		vApplicationStackOverflowHook(NULL, (char *)"irq");
+	}
 }
 
 // The tick interrupt: the hang check first (crash-log.md 1.1), here rather than in the tick hook, which xTaskResumeAll

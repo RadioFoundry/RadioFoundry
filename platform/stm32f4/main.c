@@ -7,6 +7,7 @@
 #include "hal_watchdog.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "../cortexm/msp_stack.h"
 
 // gotchas.md 13.11: the syscall level must fit the 3 priority bits of the APM32F4 clones
 _Static_assert((configMAX_SYSCALL_INTERRUPT_PRIORITY & 0x1Fu) == 0u,
@@ -19,7 +20,7 @@ int main(void)
 {
 	board_rf_safe();	// transmitter off before anything that could hang (docs/spec/crash-log.md 8)
 	stm32_sysboot_check();	// REBOOT ROM-DFU: into the ROM bootloader before anything is set up
-	stm32_irq_stack_fill();	// before the first interrupt: the main stack's high water mark and canary (irq_stack.c)
+	msp_stack_fill();	// before the first interrupt: the interrupt handlers' stack (../cortexm/msp_stack.h)
 	hal_watchdog_start();	// after the ROM entry check: the IWDG can't be stopped and the ROM never feeds it
 	HAL_Init();
 	HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);	// all 4 bits preemption (FreeRTOS needs this)
@@ -27,6 +28,7 @@ int main(void)
 	board_early_init();	// its busy waits feed (hal_delay_ms before the scheduler)
 	stm32_time_init();		// the clock changed; restart the count from the new rate
 	hal_watchdog_feed();
+	stack_guard_init(_end);	// the stacks' guards (../cortexm/stack_guard.h): before the first task runs
 	app_start();
 	hal_watchdog_feed();	// the start-up task's first work runs before the idle task does
 	vTaskStartScheduler();

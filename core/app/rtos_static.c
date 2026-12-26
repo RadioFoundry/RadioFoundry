@@ -30,22 +30,22 @@ void rtos_task_create(TaskFunction_t fn, const char *name, configSTACK_DEPTH_TYP
 
 void vApplicationGetIdleTaskMemory(StaticTask_t **tcb, StackType_t **stack, configSTACK_DEPTH_TYPE *words)
 {
-	static StackType_t idle_stack[configMINIMAL_STACK_SIZE] RFOUNDRY_RTOS_RAM __attribute__((aligned(8)));
+	RTOS_STACK(prvIdleTask, configMINIMAL_STACK_SIZE);	// named after the kernel's entry, as RTOS_TASK names one
 	static StaticTask_t idle_tcb RFOUNDRY_RTOS_RAM;
 
 	*tcb = &idle_tcb;
-	*stack = idle_stack;
-	*words = configMINIMAL_STACK_SIZE;
+	*stack = prvIdleTask_stack;
+	*words = RTOS_STACK_WORDS(prvIdleTask);
 }
 
 #if configUSE_TIMERS
 void vApplicationGetTimerTaskMemory(StaticTask_t **tcb, StackType_t **stack, configSTACK_DEPTH_TYPE *words)
 {
-	static StackType_t timer_stack[configTIMER_TASK_STACK_DEPTH] RFOUNDRY_RTOS_RAM __attribute__((aligned(8)));
+	RTOS_STACK(prvTimerTask, configTIMER_TASK_STACK_DEPTH);
 	static StaticTask_t timer_tcb RFOUNDRY_RTOS_RAM;
 
 	*tcb = &timer_tcb;
-	*stack = timer_stack;
-	*words = configTIMER_TASK_STACK_DEPTH;
+	*stack = prvTimerTask_stack;
+	*words = RTOS_STACK_WORDS(prvTimerTask);
 }
 #endif

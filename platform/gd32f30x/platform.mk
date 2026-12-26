@@ -15,6 +15,10 @@ SIZE := $(CROSS)size
 CPUFLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 # Bytes a task's stack holds beyond its call chain (make stack-check): as on the STM32F4 (platform/stm32f4/platform.mk)
 STACK_OVERHEAD := 208
+STACK_OVERHEAD_NOFPU := 72
+# Half the default margin: the MPU guard sits in it (platform/cortexm/stack_guard.h), so a stack the check
+# undercounts faults instead of overwriting RAM. The radio test still sees 64 bytes free (docs/dev/stack-check.md)
+STACK_MARGIN ?= 64
 
 CMSIS_CORE := third_party/cmsis-core
 RTOS := third_party/FreeRTOS-Kernel

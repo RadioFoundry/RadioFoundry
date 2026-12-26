@@ -59,7 +59,7 @@ static const hrc_pcm_cfg_t *cfg;
 
 #if I2S_FIFO
 #define FIFO_TASK_PRIORITY	(configMAX_PRIORITIES - 1)
-#define FIFO_TASK_STACK		176	// words: 704 B, the stack check's 336 deepest + 208 port + 128 margin, and a few
+#define FIFO_TASK_STACK		176	// words: 704 B, the stack check's 336 deepest with the port overhead and the 128 B margin
 _Static_assert(AUDIO_BLOCK_SAMPLES % PCM_RING_CHUNK == 0, "a block is whole chunks");
 _Static_assert(PCM_RING_CHUNK == HRC_PROMPT_CHUNK, "a ring chunk is one FIFO write");
 static pcm_ring_t ring_store RFOUNDRY_CPU_RAM;	// CPU only: the audio task fills it, the feeder empties it
