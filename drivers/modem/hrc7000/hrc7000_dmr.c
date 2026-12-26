@@ -841,7 +841,7 @@ typedef struct {
 
 // How far the soft values v (in halves) are from the nearest symbols, in 1/64, if the receiver settles as f says.
 // Counted up to most. Those symbols go into half, if given
-TAP_FLASHFUNC static uint32_t settle_fit(const int8_t v[SETTLE_SYMBOLS], settle_t f, uint32_t most, uint8_t *half)
+ENG_FLASHFUNC static uint32_t settle_fit(const int8_t v[SETTLE_SYMBOLS], settle_t f, uint32_t most, uint8_t *half)
 {
 	uint32_t miss = 0;
 	for (int32_t k = 0; k < SETTLE_SYMBOLS && miss < most; k++) {
@@ -858,7 +858,7 @@ TAP_FLASHFUNC static uint32_t settle_fit(const int8_t v[SETTLE_SYMBOLS], settle_
 	return miss;
 }
 
-TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
+ENG_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 {
 	static const int8_t full[] = { 64, 54, 46 }, rises[] = { 12, 9, 16 };	// the usual deviation, and others
 	// The burst armed three ticks ago went out in the slot before the one reported. It is the last one armed if the
