@@ -119,3 +119,18 @@ bool hostlink_trial_failed(bool open, bool dropped, bool junk, uint32_t since_en
 {
 	return !open && (dropped || junk || (since_entry_ms > HOSTLINK_HOTSPOT_OPEN_MS));
 }
+
+#if CONFIG_USRP_SERIAL
+bool hostlink_tnc_takes(hostlink_mode_t mode, bool new_request, uint8_t b, bool holds, bool in_frame, bool claims,
+			bool side_held)
+{
+	if (holds) {
+		return true;
+	}
+	if (mode == HOSTLINK_TNC && in_frame) {
+		return true;
+	}
+	// Opening the TNC from CPS: not while a debug link client holds the port (LINK_HOLD, debuglink.md 3.31)
+	return !side_held && mode == HOSTLINK_CPS && new_request && b == 0xC0u && claims;
+}
+#endif

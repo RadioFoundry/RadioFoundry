@@ -147,6 +147,9 @@ static const char features[] =
 #if CONFIG_NET_USRP
 	"NET_USRP,"
 #endif
+#if CONFIG_USRP_SERIAL
+	"USRP_SERIAL,"
+#endif
 #if CONFIG_MDNS
 	"MDNS,"
 #endif

@@ -31,6 +31,9 @@
 #endif
 #if CONFIG_NET_USRP
 #include "usbaudio/usrp_net.h"
+#if CONFIG_USRP_SERIAL
+#include "usbaudio/usrp_serial.h"
+#endif
 #endif
 #if CONFIG_CPS_OPENFW
 #include "cps/cps_openfw.h"
@@ -939,6 +942,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);
+#if CONFIG_USRP_SERIAL
+		usrp_serial_view(t);
+#endif
 #else
 		dl_text(t, "usrp.built=0\n");
 #endif

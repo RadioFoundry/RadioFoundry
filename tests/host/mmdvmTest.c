@@ -1575,6 +1575,35 @@ static void test_morse(void)
 	CHECK(mo.done && mo.units == 5);
 }
 
+#if CONFIG_USRP_SERIAL
+// The host link's rule for USRP on the serial port (hostlink_tnc_takes): a binary stream split by the line's timing
+// stays the TNC slot's, so a 0xE0 inside it doesn't start a hotspot trial and its bytes never reach the CPS handler
+static void test_hostlink_tnc_takes(void)
+{
+	// A USRP host holds the port: every chunk is its own, wherever it starts and whatever the mode
+	CHECK(hostlink_tnc_takes(HOSTLINK_TNC, true, 0xE0, true, false, false, false));
+	CHECK(hostlink_tnc_takes(HOSTLINK_IDLE, true, 0x41, true, false, false, false));
+	CHECK(hostlink_tnc_takes(HOSTLINK_CPS, false, 'X', true, false, false, false));
+	// Inside a TNC frame a 0xE0 is data, not MMDVMHost; between frames it may still start a trial
+	CHECK(hostlink_tnc_takes(HOSTLINK_TNC, true, 0xE0, false, true, true, false));
+	CHECK(!hostlink_tnc_takes(HOSTLINK_TNC, true, 0xE0, false, false, false, false));
+	// CPS mode: a new request starting 0xC0 is the TNC's (no CPS request starts with it); not mid-request, not when
+	// nothing claims it, and nothing else
+	CHECK(hostlink_tnc_takes(HOSTLINK_CPS, true, 0xC0, false, false, true, false));
+	CHECK(!hostlink_tnc_takes(HOSTLINK_CPS, false, 0xC0, false, false, true, false));
+	CHECK(!hostlink_tnc_takes(HOSTLINK_CPS, true, 0xC0, false, false, false, false));
+	CHECK(!hostlink_tnc_takes(HOSTLINK_CPS, true, 'R', false, false, false, false));
+	// Idle, no USRP host: the usual first-byte rules (MMDVMHost's 0xE0, the TNC's 0xC0, CPS letters)
+	CHECK(!hostlink_tnc_takes(HOSTLINK_IDLE, true, 0xE0, false, false, false, false));
+	CHECK(!hostlink_tnc_takes(HOSTLINK_IDLE, true, 0xC0, false, false, true, false));
+	// While a debug link client holds the port (LINK_HOLD), a 0xC0 doesn't open the TNC from CPS; a host already
+	// served, and a frame in progress, go on
+	CHECK(!hostlink_tnc_takes(HOSTLINK_CPS, true, 0xC0, false, false, true, true));
+	CHECK(hostlink_tnc_takes(HOSTLINK_CPS, false, 'X', true, false, false, true));
+	CHECK(hostlink_tnc_takes(HOSTLINK_TNC, true, 0xE0, false, true, true, true));
+}
+#endif
+
 int main(void)
 {
 	test_framer();
@@ -1605,6 +1634,9 @@ int main(void)
 	test_hostlink_side_hold();
 	test_hostlink_dtr();
 	test_trial();
+#if CONFIG_USRP_SERIAL
+	test_hostlink_tnc_takes();
+#endif
 	test_end();
 	if (failures == 0) {
 		printf(SPLIT_SUFFIX_LEN ? "mmdvmTestSplit: all passed\n" : "mmdvmTest: all passed\n");

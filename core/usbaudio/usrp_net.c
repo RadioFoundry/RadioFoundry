@@ -13,6 +13,9 @@
 #include "hostlink/hostlink_view.h"
 #include "board.h"
 #include "hal_time.h"
+#if CONFIG_USRP_SERIAL
+#include "usbaudio/usrp_serial.h"
+#endif
 
 #define VIEW_MS		20u	// the radio's state (squelch, mode) read this often
 #define SEND_BUDGET_MS	40u	// one poll sends audio for at most this long (send_rx)
@@ -44,6 +47,9 @@ static uint32_t tx_seen_ms;	// tx_on: the key, or the last view that showed the 
 static bool cos_sent;		// the last frame we sent had keyup 1
 static bool rx_on;
 static int16_t pcm[USRP_FRAME_SAMPLES];
+#if CONFIG_USRP_SERIAL
+static bool serial;		// this poll's transport: SLIP frames on the serial port (usrp_serial.c), not UDP
+#endif
 
 static bool dmr_mode(void)
 {
@@ -124,6 +130,19 @@ static void event(usrp_event_t ev)
 	}
 }
 
+// A datagram from the peer, whichever transport brought it. True when it was valid
+static bool frame_in(const uint8_t *data, size_t length, uint32_t now_ms)
+{
+	uint32_t bad = link.stats.bad;
+	bool voice = false;
+	usrp_event_t ev = usrp_link_rx(&link, data, length, now_ms, pcm, &voice);
+	event(ev);
+	if (voice && link.keyed && tx_on) {
+		audio_mux_host_push(pcm, USRP_FRAME_SAMPLES);
+	}
+	return link.stats.bad == bad;
+}
+
 static void udp_in(bool air, uint32_t src, uint16_t sport, uint32_t dst, uint16_t dport, const uint8_t *data,
 		   int length)
 {
@@ -134,18 +153,18 @@ static void udp_in(bool air, uint32_t src, uint16_t sport, uint32_t dst, uint16_
 		return;
 	}
 	uint32_t now = hal_millis();
-	uint32_t bad = link.stats.bad;
-	bool voice = false;
-	usrp_event_t ev = usrp_link_rx(&link, data, (size_t)length, now, pcm, &voice);
-	if (link.stats.bad == bad) {
+	if (frame_in(data, (size_t)length, now)) {
 		peer_ip = src;		// a valid frame: answer this peer
 		peer_ms = now;
 	}
-	event(ev);
-	if (voice && link.keyed && tx_on) {
-		audio_mux_host_push(pcm, USRP_FRAME_SAMPLES);
-	}
 }
+
+#if CONFIG_USRP_SERIAL
+bool usrp_net_frame_in(const uint8_t *data, size_t length, uint32_t now_ms)
+{
+	return frame_in(data, length, now_ms);
+}
+#endif
 
 void usrp_net_start(void)
 {
@@ -182,6 +201,19 @@ static void send_rx(uint32_t now_ms)
 		if (!cos && !cos_sent) {
 			continue;
 		}
+#if CONFIG_USRP_SERIAL
+		if (serial) {
+			uint8_t out[USRP_ADPCM_LEN];
+			size_t n = usrp_link_tx(&link, out, sizeof out, cos ? pcm : NULL, cos, TX_TYPE);
+			if (n != 0 && usrp_serial_send(out, n)) {
+				st.sent++;
+				cos_sent = cos;
+			} else {
+				st.send_busy++;
+			}
+			continue;
+		}
+#endif
 		uint32_t ip = peer(now_ms);
 		if (ip == 0) {
 			continue;
@@ -197,7 +229,7 @@ static void send_rx(uint32_t now_ms)
 	}
 }
 
-void usrp_net_poll(uint32_t now_ms, bool up)
+static void poll(uint32_t now_ms, bool up)
 {
 	if (!view_read || (now_ms - view_ms) >= VIEW_MS) {
 		view_read = true;
@@ -232,6 +264,22 @@ void usrp_net_poll(uint32_t now_ms, bool up)
 	rx_on = !hostlink_view.hotspot;
 	send_rx(now_ms);
 }
+
+void usrp_net_poll(uint32_t now_ms, bool up)
+{
+#if CONFIG_USRP_SERIAL
+	serial = false;
+#endif
+	poll(now_ms, up);
+}
+
+#if CONFIG_USRP_SERIAL
+void usrp_net_serial_poll(uint32_t now_ms, bool up)
+{
+	serial = true;
+	poll(now_ms, up);
+}
+#endif
 
 #if USRP_ADPCM
 bool usrp_net_voice(void)
