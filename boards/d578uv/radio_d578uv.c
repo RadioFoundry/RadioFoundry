@@ -1572,6 +1572,7 @@ static bool side_rx(uint8_t trx, qa4818_t *qa_trx, qa4818_t *qa_lo, uint32_t hz,
 
 // Side A's transmitter set up and keyed
 #if D578UV_RF_WX
+static uint16_t wx_mic_word(void);
 static uint16_t wx_drive, wx_level;	// a WX4818N's FM drive and sub-audio level (0x31, 0x2E) for this transmission
 #define WX_LINE_BOOST		0x0100u	// one coarse drive step
 #define WX_DRIVE_MAX		0x0FFFu
@@ -1580,8 +1581,11 @@ static void a_tx_run(const superhet_tx_t *t)
 {
 #if D578UV_RF_WX
 	if (IS_WX(0)) {
-		wx4818n_tx_levels(&wx_board, t, &wx_drive, &wx_level);
-		wx4818n_tx_run(&wx[0], &wx_board, t);
+		wx4818n_board_t b = wx_board;
+
+		b.mic_word = wx_mic_word();
+		wx4818n_tx_levels(&b, t, &wx_drive, &wx_level);
+		wx4818n_tx_run(&wx[0], &b, t);
 		return;
 	}
 #endif
@@ -2538,8 +2542,20 @@ static const uint8_t fm_mic_steps[MIC_GAIN_STEPS + 1][2] = {
 	{ 9, 0x08 }, { 10, 0x08 }, { 11, 0x08 }, { 15, 0x08 }, { 15, 0x20 },
 };
 // The FM step, one byte so a change can't pair one row's code with another's field; its row is read at each FM key-up
-// and after each tone. A WX4818N keeps its default level: its steps aren't measured
+// and after each tone
 static volatile uint8_t fm_step = MIC_GAIN_UNITY;
+
+#if D578UV_RF_WX
+// A WX4818N's microphone word (0x10) for the FM step: the manufacturer's five Mic Gain levels (0x25 its default, 3),
+// two of our steps to each, the middle three on the default
+static uint16_t wx_mic_word(void)
+{
+	static const uint8_t words[MIC_GAIN_STEPS + 1] = {
+		0x1F, 0x1F, 0x22, 0x22, WX_MIC_WORD, WX_MIC_WORD, WX_MIC_WORD, 0x2C, 0x2C, 0x2F, 0x2F,
+	};
+	return words[fm_step];
+}
+#endif
 
 // hal_radio_t.mic_gain: the FM code and field here, the digital modes' codec gain in the baseband's set-up
 static void mic_gain(int8_t db)
@@ -2666,7 +2682,7 @@ static void mic_again(void)
 	if (IS_WX(0)) {
 		if (mode == RADIO_MODE_FM) {	// an air session keys with no voice set-up
 			wx4818n_line_in(&wx[0], false, &wx_line);
-			wx4818n_mic(&wx[0], false, wx_board.mic_word);	// line_in left 0x10 at the line's gain
+			wx4818n_mic(&wx[0], false, wx_mic_word());	// line_in left 0x10 at the line's gain
 			wx4818n_tx_drive(&wx[0], wx_drive, wx_level);	// the APRS step (d578uv_line_in) undone
 		}
 	} else

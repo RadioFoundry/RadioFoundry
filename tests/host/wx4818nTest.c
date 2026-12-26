@@ -476,7 +476,7 @@ static void test_tx(void)
 	n = f.n;
 	wx4818n_mic(&c, false, 0x25);
 	wx4818n_mic(&c, true, 0);
-	SEQ(&f, n, { 0x10, 0xA3A5 }, { 0x11, 0x0000 }, { 0x18, 0x0068 }, { 0x10, 0xA3E0 }, { 0x11, 0x0423 });
+	SEQ(&f, n, { 0x10, 0xA3A5 }, { 0x11, 0x041A }, { 0x18, 0x0068 }, { 0x10, 0xA3E0 }, { 0x11, 0x0423 });
 	// The audio input pin: the line words, then the board's extras; off puts the microphone's 0x11 and 0x18 back
 	// and leaves 0x10 at the line word unless the board gives its microphone word
 	static const wx4818n_line_t plain = { 0 };
@@ -485,17 +485,17 @@ static void test_tx(void)
 	n = f.n;
 	wx4818n_line_in(&c, true, &plain);
 	wx4818n_line_in(&c, false, &plain);
-	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x11, 0x0000 }, { 0x18, 0x0068 });
+	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x11, 0x041A }, { 0x18, 0x0068 });
 	n = f.n;
 	wx4818n_line_in(&c, true, &bit19);
 	wx4818n_line_in(&c, false, &bit19);
-	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x19, 0x03A5 }, { 0x11, 0x0000 },
+	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x19, 0x03A5 }, { 0x11, 0x041A },
 	    { 0x18, 0x0068 }, { 0x19, 0x03A1 });
 	n = f.n;
 	wx4818n_line_in(&c, true, &all);
 	wx4818n_line_in(&c, false, &all);
 	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x30, 0x4006 }, { 0x10, 0xA3A3 },
-	    { 0x11, 0x0000 }, { 0x18, 0x0068 }, { 0x30, 0x4026 });
+	    { 0x11, 0x041A }, { 0x18, 0x0068 }, { 0x30, 0x4026 });
 	n = f.n;
 	wx4818n_compander(&c, true, false);
 	wx4818n_compander(&c, true, true);
@@ -662,11 +662,14 @@ static void test_jobs(void)
 	wx4818n_tx_run(&c, &job_board, &t);
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[0x48] == 0x082E && f.regs[0x5C] == 1);
 	CHECK(f.regs[WX4818N_REG_MIC] == (0xA380u | 0x25u) && f.regs[0x2B] == 0x708D && f.regs[0x56] == WX4818N_RUN_TX);
+	// The voice words the manufacturer's firmware keys with (#2279): 0x11 = 0x041A (0 over-deviates), 0x19 bit 5 clear
+	CHECK(f.regs[0x11] == 0x041A && f.regs[0x19] == 0x0381);
 	f.n = 0;
 	superhet_tx_t d = { 446000000u, 446000000u, SUPERHET_TONE_NONE, 0, true, true, 0x41, 0x2C, 0x33, 4, 0x1E };
 	wx4818n_tx_run(&c, &job_board, &d);
 	CHECK(f.regs[WX4818N_REG_DRIVE] == 0 && f.regs[0x48] == 0x09EE && f.regs[0x2B] == 0xF08D);
 	CHECK(f.regs[WX4818N_REG_MIC] == 0xA3E0 && f.regs[0x56] == WX4818N_RUN_TX);
+	CHECK(f.regs[0x11] == 0x0423 && f.regs[0x19] == 0x0385);	// DMR unchanged
 
 	// The factory's own 16-bit transmit words (the chip's calibration block) replace the calibration bytes: drive by
 	// band (above 300 MHz, below 200 MHz, 200 to 300 MHz), the CTCSS or the DCS level
