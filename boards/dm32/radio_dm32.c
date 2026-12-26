@@ -503,12 +503,17 @@ static void aprs_listen_route(bool on);
 
 // PCM amplitude per AFSK level step: 50 (nominal) = 450, about 3.2 kHz peak. The tones go out with the microphone on
 // the DMR path (afsk_tx_route), where they come out much hotter than with it on the FM path, with mark about 4 dB
-// under space. Bench, 25 kHz: 435 gave 3.1 kHz peak, 725 4.7 kHz; 1450 and up are limited near 5.2 kHz
+// under space. Bench, 25 kHz: 435 gave 3.1 kHz peak, 725 4.7 kHz; 1450 and up are limited near 5.2 kHz. The mark
+// tone is played 1.5 times louder (mark_q12) so both deviate the same (hardware-dm32.md)
 #ifndef BOARD_AFSK_AMP_PER_LEVEL
 #define BOARD_AFSK_AMP_PER_LEVEL 9
 #endif
+#ifndef BOARD_AFSK_MARK_Q12
+#define BOARD_AFSK_MARK_Q12 6129
+#endif
 static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
+	.mark_q12 = BOARD_AFSK_MARK_Q12,
 	.tap_level = 99,	// SDR bench: 1 kHz at 13800 gave 870 Hz rms
 };
 #endif

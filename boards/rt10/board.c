@@ -21,9 +21,8 @@
 #include "hrc_afsk.h"
 #endif
 
-static const band_t bands[] = {
-	{ 902000000, 928000000, true },
-};
+#include "bands.h"
+#include "dmr_rt10.h"
 
 // Power levels (hardware-rt10.md 5)
 static const char *const power_names[] = { "L", "H" };
@@ -84,7 +83,7 @@ const board_t board = {
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &hrc_baseband,
+	.baseband = &rt10_copy,
 #endif
 #endif
 #if CONFIG_APRS_AFSK

@@ -100,13 +100,17 @@ static void test_words(void)
 	CHECK(fd6818_band_word(185999999) == 0xAF28);		// 185 MHz is the edge: still that band
 	CHECK(fd6818_band_word(186000000) == 0x3F48);
 	CHECK(fd6818_band_word(497550000) == 0x2F50);		// a UHF LO
+	CHECK(fd6818_band_word(575000000) == 0x2F50);		// both VCO halves have their word up to the gap
+	CHECK(fd6818_band_word(719000000) == 0x1F80);
+	CHECK(fd6818_band_word(920000000) == 0x1F80);
+	CHECK(fd6818_band_word(1151000000) == 0x1F80);
 	CHECK(fd6818_band_word(1200000000) == 0x0000);
 
 	CHECK(fd6818_tx_dev(146520000, false) == 0x375C);
 	CHECK(fd6818_tx_dev(146520000, true) == 0x3732);
 	CHECK(fd6818_tx_dev(446000000, false) == 0x39D0);
 	CHECK(fd6818_tx_dev(446000000, true) == 0x3998);
-	CHECK(fd6818_tx_dev(600000000, false) == 0x0000);
+	CHECK(fd6818_tx_dev(700000000, false) == 0x0000);
 	CHECK(fd6818_tx_dev(20000000, true) == 0x3432);
 
 	CHECK(fd6818_pa_word(0) == 0x00);
@@ -118,11 +122,14 @@ static void test_words(void)
 	CHECK(fd6818_mic_word(27) == 0x1B06);
 	CHECK(fd6818_mic_word(99) == 0x3F06);
 
-	CHECK(fd6818_volume_word(0) == 0x941D);
-	CHECK(fd6818_volume_word(15) == (0x15 << 5 | 0x941D));
-	CHECK(fd6818_volume_word(8) == 0xF6BD);			// step 8: the word step 14 gave before (a board with a fixed step keeps its level)
-	CHECK(fd6818_volume_word(1) == (0x04 << 5 | 0xF41D));	// the quieter coarse step first (#1606)
-	CHECK(fd6818_volume_word(9) == (0x17 << 5 | 0xF41D) && fd6818_volume_word(10) == (0x03 << 5 | 0x941D));
+	CHECK(fd6818_volume_word(0) == (0x01 << 5 | 0xF41D));
+	CHECK(fd6818_volume_word(15) == (0x19 << 5 | 0x941D));
+	CHECK(fd6818_volume_word(6) == 0xF6BD);			// the level of the boards with a fixed step
+	// Every step is louder than the one below: RX gain 1 dB a code, coarse step 6 dB a code with 0 the loudest
+	for (uint8_t v = 1; v <= 15; v++) {
+		uint16_t lo = fd6818_volume_word((uint8_t)(v - 1u)), hi = fd6818_volume_word(v);
+		CHECK((hi >> 5 & 31) - 6 * (hi >> 13) > (lo >> 5 & 31) - 6 * (lo >> 13));
+	}
 	CHECK(fd6818_volume_word(200) == fd6818_volume_word(15));
 
 	// The CTCSS words
@@ -325,11 +332,7 @@ static void test_fm_tx(void)
 static const rfbus_regval_t own_analog[] = {
 	{ 0x73, 0x4642 }, { 0x04, 0x0300 }, { FD6818_REG_PAGE, 1 }, { 0x17, 0x02BE }, { FD6818_REG_PAGE, 0 },
 };
-static const uint16_t own_edge[] = { 1120 };
-static const uint16_t own_word[] = { 0x1F80 };
-static const uint8_t own_dev[] = { 0x3A };
 static const fd6818_cfg_t own_cfg = {
-	.band_edge = own_edge, .band_word = own_word, .dev_high = own_dev, .bands = 1,
 	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
 	.page1_or = 0x80,
 	.analog = own_analog, .analog_n = sizeof own_analog / sizeof own_analog[0],
@@ -438,7 +441,6 @@ static void test_dmr_burst(void)
 // driver's, the board's receive AF word, and at a burst's TX the TX AF word ahead of the tune
 static const rfbus_regval_t own_digital[] = { { 0x43, 0x7E08 }, { 0x40, 0x3AD0 } };
 static const fd6818_cfg_t own_dmr_cfg = {
-	.band_edge = own_edge, .band_word = own_word, .dev_high = own_dev, .bands = 1,
 	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
 	.page1_or = 0x80,
 	.analog = own_analog, .analog_n = sizeof own_analog / sizeof own_analog[0],

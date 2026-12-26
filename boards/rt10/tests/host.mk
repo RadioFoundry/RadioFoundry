@@ -17,6 +17,12 @@ RT10_RF := $(ROOT)/drivers/rf/fd6818/fd6818.c $(ROOT)/drivers/rf/fd6818/fd6818_i
 rt10RfchipTest: $(HERE)rt10RfchipTest.c $(HERE)../rfchip_rt10.c $(HERE)../rfchip_rt10.h $(HERE)../bk4829_rt10.c $(HERE)../rt10_bk4829.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h $(RT10_RF)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -I$(dir $<).. -DRFOUNDRY_RF_BK4819=0 -DRFOUNDRY_RF_BK4829=1 -DRFOUNDRY_RF_FD6818=1 -Wshadow -o $@ $(filter-out %/rfchip_rt10.c,$(filter %.c,$^))
 
-run-boards:: rt10CalTest rt10RfchipTest
+# The bands: receive only outside 902-928 MHz
+TESTS   += rt10BandsTest
+rt10BandsTest: $(HERE)rt10BandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $<
+
+run-boards:: rt10CalTest rt10RfchipTest rt10BandsTest
 	./rt10CalTest
 	./rt10RfchipTest
+	./rt10BandsTest

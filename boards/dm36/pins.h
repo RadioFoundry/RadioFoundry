@@ -27,6 +27,7 @@
 #define SPK_SOURCE_FD6818        0
 #define BOARD_PATH_PIN_BY_MODE   1
 #define BOARD_AFSK_AMP_PER_LEVEL 55u // retain the DM-36 level with its mode-selected microphone path
+#define BOARD_AFSK_MARK_Q12 0	// both tones at the same level: the difference isn't measured on this microphone path
 #define BOARD_FM_AF_GATED        1
 
 // DMR key-up: the PA comes up from its own drive without a boost, from one drive write (hardware-dm36.md 8.3).

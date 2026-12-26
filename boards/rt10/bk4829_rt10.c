@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The RT10's BK4829 set-up for the bk48xx.h engine (docs/spec/hardware-rt10.md 7.4): the board's own words, not the
+// The RT10's BK4829 set-up for the bk48xx.h engine (docs/spec/hardware-rt10.md 7.5): the board's own words, not the
 // HR_C7000 boards' set-up B. AFC off, no band word, 0x37 bit 9 set in RX only, the DMR words with every AF filter off.
 // The calibrated words (0x40, 0x7D, 0x51 level, 0x48 level, 0x36) are written by rfchip_rt10.c
 #include "rt10_bk4829.h"

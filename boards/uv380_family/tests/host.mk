@@ -26,7 +26,7 @@ backlightTest: $(HERE)backlightTest.c $(HERE)../backlight_uvf.h $(ROOT)/tests/ho
 TESTS   += displayTest
 displayTest: $(HERE)displayTest.c $(HERE)../display_uvf.c $(HERE)../backlight_uvf.h $(HERE)stubs/platform.h
 	$(CC) $(CFLAGS) -Wno-pointer-to-int-cast -I$(dir $<)stubs -I$(ROOT)/tests/host/stubs/radio_task -I$(ROOT)/hal \
-		-I$(ROOT)/platform/stm32f4 -DUVF_LCD_HIDDEN_ROWS=8 -o $@ $<
+		-I$(ROOT)/platform/stm32f4 -DUVF_LCD_HIDDEN_ROWS=8 -DCONFIG_BACKLIGHT_TEST=1 -o $@ $<
 
 run-boards:: calibrationTest calibrationTestMduv380 uvfPowerTest backlightTest displayTest
 	./calibrationTest

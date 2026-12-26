@@ -334,6 +334,25 @@ static void test_bk4829(void)
 	CHECK(!rt10_rf_chip_reg(0, 0, 0x80, &val, false));
 }
 
+// No lock counts only in the receive state, by bit 9 of each chip's 0x0C
+static void test_unlocked(uint16_t id)
+{
+	reset(id);
+	CHECK(rt10_rf_attach(&fbus, id) != RT10_RF_NONE);
+	rt10_rf_init();
+	regs[0x0C] = 0;
+	CHECK(!rt10_rf_unlocked());	// idle
+	rt10_rf_rx(927500000u, false, NULL, true);
+	regs[0x0C] = 0;
+	CHECK(rt10_rf_unlocked());
+	regs[0x0C] = 0x0200;
+	CHECK(!rt10_rf_unlocked());
+	rt10_rf_tx_prepare(NULL, 927500000u, 5);
+	rt10_rf_tx_tune(927500000u, false);
+	regs[0x0C] = 0;
+	CHECK(!rt10_rf_unlocked());	// transmitting
+}
+
 // The whole session on each chip ID; an unknown ID writes nothing
 static void test_session_each_id(void)
 {
@@ -356,6 +375,8 @@ int main(void)
 	test_unknown_id();
 	test_bk4829();
 	test_session_each_id();
+	test_unlocked(FD6818_ID);
+	test_unlocked(BK4829_ID);
 	printf("rt10RfchipTest: %d failures\n", failures);
 	return failures != 0;
 }

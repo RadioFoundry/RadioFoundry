@@ -21,7 +21,7 @@
 #define FD6818_REG_CAL		0x04	// bits 9:8 from 0 to 1: the ADC and offset calibration
 #define FD6818_REG_CTCSS	0x07	// bit 13 the tone slot, 12:0 the tone word
 #define FD6818_REG_DCS		0x08	// bit 15 the high 12 bits, 11:0 the code
-#define FD6818_REG_STATUS	0x0C	// bit 1: squelch open
+#define FD6818_REG_STATUS	0x0C	// bit 1: squelch open; bit 9: synthesizer locked
 #define FD6818_REG_BAND		0x1A
 #define FD6818_REG_GPIO_OUT	0x25	// 15:8 output enables (low active), 7:0 levels
 #define FD6818_REG_GPIO_SEL_LO	0x26	// GPIO 0-3 output select, a nibble each
@@ -55,6 +55,8 @@
 #define FD6818_STATE_IDLE	0x0000u
 #define FD6818_STATE_TX_DSP	0x0002u		// bit 1: the TX DSP, the tone generator's source
 #define FD6818_STATE_CAL	0xBDF1u		// the receive link with the AF DAC off, for the calibration
+
+#define FD6818_STATUS_LOCK	0x0200u		// 0x0C
 
 // 0x60 tone flags
 #define FD6818_CTCSS_HEARD	0x0001u

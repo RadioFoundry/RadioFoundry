@@ -22,6 +22,7 @@
 #if CONFIG_DMR
 #include "modem/hrc7000/hrc7000.h"
 #include "hrc_board.h"
+#include "dmr_glue.h"
 #include "dmr_rfburst.h"
 // Once, from the radio init, with the modem attached and powered on: the shared glue, the PCM audio, the RF task
 void rt10_dmr_init(hrc7000_t *modem, hrc_board_t *hb);	// fills hb's DMR and speaker hooks
@@ -31,6 +32,9 @@ void rt10_dmr_enter(uint32_t mod_bias, bool iq_invert);
 void rt10_dmr_leave(void);
 // The modem's PHASE_OUT: b29:16 / b13:0, the largest / smallest AF phase it saw (modem-hrc7000.md 2.1)
 uint32_t rt10_dmr_phase(void);
+#if CONFIG_AIR
+extern const hal_baseband_t rt10_copy;	// the receive copy with its measured inverse (board.baseband)
+#endif
 void rt10_speaker_pcm(bool on);	// radio_rt10.c: the amplifier on while the modem plays CPU samples
 // The per-burst RF sequences (radio_rt10.c), from the RF task (hrc_rfburst_board_t)
 void rt10_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait);

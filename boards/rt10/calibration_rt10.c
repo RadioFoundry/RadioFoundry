@@ -20,7 +20,7 @@
 #define OFF_ON_HIGH		0x5D3u		// key-up delay / 10 us, RX supply off to TX state
 #define OFF_ON_LOW		0x5F1u
 #define OFF_OFF			0x600u		// key-down delay / 10 us, before the ramp down
-// BK4829 words (hardware-rt10.md 7.4). Where two tables, the first is for 25 kHz channels, the second for 12.5 kHz
+// BK4829 words (hardware-rt10.md 7.5). Where two tables, the first is for 25 kHz channels, the second for 12.5 kHz
 #define OFF_BK_AF_25K		0x212u		// FM receive 0x48 level nibble (one byte, no step)
 #define OFF_BK_AF_12K5		0x213u
 #define OFF_BK_CTCSS		0x478u		// 0x51 CTCSS level, 10 bytes per step; the step's first

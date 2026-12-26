@@ -123,6 +123,14 @@ void hrc7000_air_tx_pre_on(hrc7000_t *d, bool on, bool write)
 	}
 }
 
+void hrc7000_protocol_reset(hrc7000_t *d)
+{
+	uint32_t v = hrc7000_rd(d, C7_SYS_SOFT_RSTN);
+	hrc7000_wr(d, C7_SYS_SOFT_RSTN, v ^ C7_SOFT_PROTOCOL);
+	spin(CODEC_RESET_SPINS);
+	hrc7000_wr(d, C7_SYS_SOFT_RSTN, v);
+}
+
 void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
 {
 	hrc7000_wr(d, C7_FM_BANDWIDTH, 0x5F);

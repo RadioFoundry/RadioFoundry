@@ -70,11 +70,13 @@ static const regval_t tune_7813[] = {
 	{ 0x7F, 0x0000 },
 };
 
-// Band edges in MHz (a frequency belongs to the first edge at or above it) and the 0x1A word of each band
-static const uint16_t band_edge[] = { 23, 33, 46, 66, 93, 132, 185, 263, 371, 560, 740, 1120 };
+// Band edges in MHz (a frequency belongs to the first edge at or above it) and the 0x1A word of each band. 650 MHz is
+// inside the gap between the chip's two VCO halves, so each half has its word up to where it stops locking: with 0 in
+// 0x1A nothing locks (docs/spec/rf-fd6818.md)
+static const uint16_t band_edge[] = { 23, 33, 46, 66, 93, 132, 185, 263, 371, 650, 740, 1160 };
 #define BANDS	(sizeof(band_edge) / sizeof(band_edge[0]))
 static const uint16_t band_word[BANDS] = {
-	0xDF21, 0x6F41, 0xCF22, 0x5F42, 0xBF24, 0x4F44, 0xAF28, 0x3F48, 0x9F30, 0x2F50, 0x0000, 0x1F80,
+	0xDF21, 0x6F41, 0xCF22, 0x5F42, 0xBF24, 0x4F44, 0xAF28, 0x3F48, 0x9F30, 0x2F50, 0x1F80, 0x1F80,
 };
 
 // 0x40 by band: the high byte (0 = none for that band), the low byte by even / odd band and sub-audio
@@ -84,18 +86,16 @@ static const uint8_t dev_high[BANDS] = { 0x34, 0x35, 0x35, 0x36, 0x36, 0x37, 0x3
 static const uint16_t sub_edge[] = { 32, 44, 63, 88, 126, 176, 251, 353 };
 #define SUB_EDGES	(sizeof(sub_edge) / sizeof(sub_edge[0]))
 
-// 0x53 by volume, quietest first: bits 9:5 the RX gain, the rest the coarse step. The VOL_HIGH coarse step is the
-// quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606), so its gains
-// come first. VOL_LOW 0x01 played no sound and is left out
-#define VOL_LOW		0x941Du
-#define VOL_HIGH	0xF41Du
+// 0x53 by volume, quietest first: bits 9:5 the RX gain, bits 15:13 the coarse step (0 the loudest). VOL_QUIET plays 19
+// to 24 dB under VOL_LOUD at the same gain, so its gains come first (#1606). Levels: hardware-db25d.md 4.8
+#define VOL_QUIET	0xF41Du
+#define VOL_LOUD	0x941Du
 static const uint16_t vol_word[] = {
-	0x00 << 5 | VOL_LOW,
-	0x04 << 5 | VOL_HIGH, 0x07 << 5 | VOL_HIGH, 0x09 << 5 | VOL_HIGH, 0x0B << 5 | VOL_HIGH, 0x0D << 5 | VOL_HIGH,
-	0x0F << 5 | VOL_HIGH, 0x11 << 5 | VOL_HIGH, 0x13 << 5 | VOL_HIGH, 0x15 << 5 | VOL_HIGH, 0x17 << 5 | VOL_HIGH,
-	0x19 << 5 | VOL_HIGH,
-	0x03 << 5 | VOL_LOW, 0x06 << 5 | VOL_LOW, 0x0A << 5 | VOL_LOW, 0x0E << 5 | VOL_LOW, 0x11 << 5 | VOL_LOW,
-	0x13 << 5 | VOL_LOW, 0x15 << 5 | VOL_LOW,
+	0x01 << 5 | VOL_QUIET, 0x03 << 5 | VOL_QUIET, 0x06 << 5 | VOL_QUIET, 0x0A << 5 | VOL_QUIET, 0x0E << 5 | VOL_QUIET,
+	0x11 << 5 | VOL_QUIET, 0x13 << 5 | VOL_QUIET, 0x15 << 5 | VOL_QUIET,
+	0x04 << 5 | VOL_LOUD, 0x07 << 5 | VOL_LOUD, 0x09 << 5 | VOL_LOUD, 0x0B << 5 | VOL_LOUD, 0x0D << 5 | VOL_LOUD,
+	0x0F << 5 | VOL_LOUD, 0x11 << 5 | VOL_LOUD, 0x13 << 5 | VOL_LOUD, 0x15 << 5 | VOL_LOUD, 0x17 << 5 | VOL_LOUD,
+	0x19 << 5 | VOL_LOUD,
 };
 #define VOL_STEPS	(sizeof(vol_word) / sizeof(vol_word[0]))
 #define VOL_DIGITAL	0x957Du
@@ -105,46 +105,31 @@ static uint32_t mhz(uint32_t hz)
 	return hz / 1000000u;
 }
 
-static const fd6818_cfg_t own = {
-	.band_edge = band_edge, .band_word = band_word, .dev_high = dev_high, .bands = BANDS,
-	.tx_state = FD6818_STATE_TX, .tx_tone_state = FD6818_STATE_TX_TONE,
-};
-
-static unsigned band_index(const fd6818_cfg_t *c, uint32_t hz)
+static unsigned band_index(uint32_t hz)
 {
 	uint32_t m = mhz(hz);
 	unsigned i = 0;
-	while (i < c->bands && c->band_edge[i] < m) {
+	while (i < BANDS && band_edge[i] < m) {
 		i++;
 	}
 	return i;
 }
 
-static uint16_t band_word_of(const fd6818_cfg_t *c, uint32_t hz)
-{
-	unsigned i = band_index(c, hz);
-	return i < c->bands ? c->band_word[i] : 0;
-}
-
 uint16_t fd6818_band_word(uint32_t hz)
 {
-	return band_word_of(&own, hz);
-}
-
-static uint16_t tx_dev_of(const fd6818_cfg_t *c, uint32_t hz, bool subaudio)
-{
-	unsigned i = band_index(c, hz);
-	if (i >= c->bands || c->dev_high[i] == 0) {
-		return 0;
-	}
-	// With sub-audio the fine level is lower, which leaves room for the tone
-	uint8_t low = (i & 1u) == 0 ? (subaudio ? 0x32u : 0x5Cu) : (subaudio ? 0x98u : 0xD0u);
-	return (uint16_t)(c->dev_high[i] << 8 | low);
+	unsigned i = band_index(hz);
+	return i < BANDS ? band_word[i] : 0;
 }
 
 uint16_t fd6818_tx_dev(uint32_t hz, bool subaudio)
 {
-	return tx_dev_of(&own, hz, subaudio);
+	unsigned i = band_index(hz);
+	if (i >= BANDS || dev_high[i] == 0) {
+		return 0;
+	}
+	// With sub-audio the fine level is lower, which leaves room for the tone
+	uint8_t low = (i & 1u) == 0 ? (subaudio ? 0x32u : 0x5Cu) : (subaudio ? 0x98u : 0xD0u);
+	return (uint16_t)(dev_high[i] << 8 | low);
 }
 
 uint16_t fd6818_pa_word(uint8_t v)
@@ -182,12 +167,6 @@ uint8_t fd6818_7813_subband(uint32_t hz)
 }
 
 // ---- Register access ----
-
-// The set's band and state choices (the driver's own without one)
-static const fd6818_cfg_t *cfg(const fd6818_t *dev)
-{
-	return dev->cfg != NULL && dev->cfg->band_edge != NULL ? dev->cfg : &own;
-}
 
 static uint16_t tx_state(const fd6818_t *dev)
 {
@@ -444,7 +423,7 @@ void fd6818_set_cfg(fd6818_t *dev, const fd6818_cfg_t *c)
 
 void fd6818_tune(fd6818_t *dev, uint32_t hz)
 {
-	wr(dev, FD6818_REG_BAND, band_word_of(cfg(dev), hz));
+	wr(dev, FD6818_REG_BAND, fd6818_band_word(hz));
 	write_freq(dev, hz);
 }
 
@@ -528,7 +507,7 @@ void fd6818_tx_prepare(fd6818_t *dev, fd6818_tone_t type, uint16_t value, uint32
 {
 	dev->tx_sub = type != FD6818_TONE_NONE;
 	dev->pa_gain = pa_gain;
-	wr(dev, FD6818_REG_DEV, dev->cfg != NULL && dev->cfg->tx_dev != 0 ? dev->cfg->tx_dev : tx_dev_of(cfg(dev), hz, dev->tx_sub));
+	wr(dev, FD6818_REG_DEV, dev->cfg != NULL && dev->cfg->tx_dev != 0 ? dev->cfg->tx_dev : fd6818_tx_dev(hz, dev->tx_sub));
 	if (dev->tx_sub) {
 		subaudio(dev, type, value);
 	} else {
@@ -674,7 +653,7 @@ void fd6818_burst_tune(fd6818_t *dev, uint32_t hz, bool tx)
 	if (tx && own_af) {
 		wr(dev, FD6818_REG_AF, dev->cfg->af_dmr_tx);
 	}
-	wr(dev, FD6818_REG_BAND, band_word_of(cfg(dev), hz));
+	wr(dev, FD6818_REG_BAND, fd6818_band_word(hz));
 	if (tx) {
 		wr(dev, FD6818_REG_PA, pa_word(dev, dev->pa_gain));
 	}

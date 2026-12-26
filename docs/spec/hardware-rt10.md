@@ -11,7 +11,7 @@ markings.
 | Part | Marking | Role |
 | --- | --- | --- |
 | SoC | HR_C7000 | C-SKY CK803S core and DMR baseband |
-| RF transceiver | FD6818, or BK4829 on some units | receive and transmit, on a two-wire bus (section 7); the ID in register 0x00 tells them apart (7.4) |
+| RF transceiver | FD6818, or BK4829 on some units | receive and transmit, on a two-wire bus (section 7); the ID in register 0x00 tells them apart (7.5) |
 | Reference | 26 MHz TCXO | the FD6818's reference; the modem's DC bias sets its frequency (section 4.1). Marking unverified |
 | SoC crystal | unmarked | 24 MHz (unverified: the PLL settings give 168 MHz only from 24 MHz) |
 | Program flash | GD25Q16C, JEDEC C8 40 15 (measured) | 2 MB, execute in place at 0x03000000 |
@@ -208,9 +208,9 @@ bit-banged (measured). The register map is the FD6818's (`drivers/rf/fd6818/fd68
 
 | Item | Value |
 | --- | --- |
-| ID (0x00) | 0x6818 (measured); 0x4829 on a radio with a BK4829 (7.4) |
+| ID (0x00) | 0x6818 (measured); 0x4829 on a radio with a BK4829 (7.5) |
 | States (0x03) | receive 0xBFF1 (reads back 0xBFF5), TX 0xC1FE, TX with a tone 0xC1FA; every change through 0 |
-| Band | 902-928 MHz is the chip's band above 600 MHz: 0x1A = 0x1F80, 0x40 = 0x3AD0 (measured: -34 dBm read from a signal the band word 0xBF24 left at the floor) |
+| Band | 902-928 MHz is the chip's band from 740 MHz: 0x1A = 0x1F80, 0x40 = 0x3AD0; other receive frequencies take the driver's word for their band (`fd6818.c`) (measured: -34 dBm read from a signal the band word 0xBF24 left at the floor) |
 | Bandwidth (0x43) | 0x4048 at 12.5 kHz, 0x3028 at 25 kHz |
 | Receive set | the power-on tables and the analog words in `boards/rt10/radio_rt10.c` |
 | AF output (0x47) | 0x7140 receive, 0x7040 mute (TX) |
@@ -232,6 +232,7 @@ started by the modem's RF TX interrupt. RadioFoundry runs the bursts from the sh
 | Item | Value |
 | --- | --- |
 | FD6818 digital set | the DMR entry: 0x04 = 0x0300, 0x48 = 0x6C5C, 0x4B = 0xE442, 0x73 = 0x569A (AFC off), 0x7E = 0x349E (TX DC filter bypassed), 0x23 = 0x8F87 (AF DAC level 7), then 0x43 = 0x7E08 and 0x77 = 0xC0FF (the analog set writes 0x80EF). Without the 0x77 word the speaker hisses through a DMR key-up, with a pulse at the burst rate; with it the speaker is silent (listened to). The FD6818 guide's DMR bypass mode lists the same 0x48, 0x4B, 0x73 and 0x7E words ("cic mode"). Leaving DMR, the analog set writes the power-on words back (0x48 = 0x6C4C) |
+| 0x7D | 0x4000 in the digital set, 0x8000 in FM. Bit 15 is an automatic digital gain: with it on, bits 12:8 read back changing. It follows the envelope of a P25 Phase 2 signal, which isn't constant, and holds its signal-to-noise ratio at 15 dB however strong it is. With a fixed gain it is 23.5 dB at -60 dBm and 21.5 dB at -76 dBm, the same for gain 0 and 8 (measured) |
 | 0x4B | 0xE442 puts the demodulated 4FSK on the AF output. With the power-on 0x223C the modem's PHASE_OUT range stays within about ±40 counts of its center during a call (a few millivolts at its AF ADC) and the modem never syncs; with 0xE442 it reaches the ±2432 limit (measured) |
 | AF output (0x47) | receive 0x4140 (to the modem; analog 0x7140); at a burst's TX 0x6740, written before the tune |
 | 0x40 | 0x3AD0: the band select in every tune writes it, so a burst transmits with it |
@@ -290,26 +291,71 @@ The FD6818 has no AFSK path of its own, so APRS goes through the HR_C7000 (`plat
 Measured on air (927.5 MHz, lowest power): the frames decode with a valid FCS, 3.0 kHz peak deviation at the default
 level, 2.8 dB less at the 1200 Hz tone than at the 2200 Hz tone. Receive is not yet measured on air.
 
-### 7.3 Air interface (`CONFIG_P25`, `CONFIG_NXDN`)
+### 7.3 Air interface (`CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF`)
 
 `board.air` and `board.baseband` are the HR_C7000's provider and receive tap ([modem-hrc7000.md](modem-hrc7000.md) 10),
 under `CONFIG_DMR`. A session runs in DMR: the FD6818 keeps its DMR set-up (7.1), so the receive copy carries the 4FSK
 the modem's AF ADC sees, and a transmission keys the RF through the burst sequences of 7.1 once for its whole length.
-The radio has no VFO, so the modes run on stored channels. Checked on air at 927.5 MHz against the SDR bench, lowest
-power, the radio on its antenna:
+The radio has no VFO, so the modes run on stored channels.
+
+The receive copy's response, measured (dB, 0 at 1 kHz): 0 to 1.5 kHz, -0.2 at 2.0, -1.6 at 2.4, -4.3 at 2.75, -7.3 at
+3.0, -11.7 at 3.25, -17.8 at 3.5; its phase is linear within about 2 degrees. It doesn't change with the level. The
+receive table (`rx_eq`) in `boards/rt10/dmr_rt10.c` corrects it. The table is chosen for the fewest wrong symbols in all
+modes, weak signals included, not for the flattest response: a flatter table lost more NXDN 9600 and Phase 2 frames on
+the same recordings, and P25 Phase 1 was the same with both. Without a table no P25 Phase 2 call decodes and NXDN at
+9600 bit/s loses most weak calls. Phase 2 also needs the fixed digital gain of 7.1 (0x7D). A call of 2000 Phase 2 voice
+frames on a trunked site, by the level the radio reads: at -61, -71 and -81 dBm all received, none bad; at -91 dBm 73 %.
+
+Checked on air inside 902-928 MHz against the SDR bench, lowest power, the radio on its antenna:
 
 | What | Test | Result |
 | --- | --- | --- |
 | P25 transmit on a stored channel | `test_p25_stored_channel_tx` | decoded off air: the channel's NAC, talk group and unit ID |
 | P25 receive | `test_p25_scan_from_bench` (zone, dual) | a bench call stops a zone scan and dual watch on the P25 channel |
+| P25 trunked receive | `test_p25_trunk_rx` | the control channel found, the grant followed and the call decoded |
 | P25 trunked transmit ([p25-trunking.md](p25-trunking.md)) | `test_p25_trunk_tx` | control channel at 927.0, inbound 927.5: registration, affiliation, a voice request, and a call on the granted voice channel (927.25), twice |
 | NXDN transmit, 4800 bit/s, stored channel | `test_nxdn_stored_channel_tx` | decoded off air: the channel's RAN, unit and group |
 | NXDN receive, 4800 bit/s | `test_nxdn_scan_from_bench` (zone, dual) | a bench call stops a zone scan and dual watch on the NXDN channel |
+| NXDN, 4800 and 9600 bit/s | `test_nxdn.py` | 14 tests passed |
+| YSF | `test_ysf.py` | 15 tests passed. The refusal to transmit DN without the codec is not checked |
+| DMR Tier III trunking | `test_t3_site.py` | 19 tests passed. The site's order to stop transmitting is not obeyed within 4 s, and too few control blocks with a bad checksum are taken when the channel accepts them. The other HR_C7000 radio tested has both faults |
 
-Not checked: NXDN at 9600 bit/s (the stored-channel tests use 4800), P25 receive frame counts (that test runs in the
-VFO), P25 trunked receive (needs two bench transmitters), a radio of another make, a live trunked system, sensitivity.
+P25 Phase 1 beside a second carrier of the same level, one 10.4 s call per run (RSSI as the radio reads it):
 
-### 7.4 BK4829
+| RSSI | Carrier 12.5 kHz above | Carrier 12.5 kHz below |
+| --- | --- | --- |
+| about -13 dBm | 16-18 of about 510 voice frames bad | nothing decoded |
+| -54 dBm | 4 of 513 bad | nothing decoded |
+| -79 dBm | 0 of 522 bad | 0 of 522 bad |
+
+A very strong carrier 12.5 kHz below the channel therefore blocks P25. A narrower receive filter (0x43 = 0x4808) makes
+no difference. The receiver is centered: P25 decodes from 4 kHz below to 4 kHz above the channel's frequency, with
+errors toward the edges.
+
+Not checked: a radio of another make, a live trunked system, sensitivity.
+
+### 7.4 Receive past the rated band
+
+16-575, 719-823.9875, 849.0125-868.9875, 894.0125-902 and 928-999.99999 MHz. Receive only, in every mode the radio
+receives, always on: the radio has no VFO or menu, so only a channel programmed there tunes there
+([radio-features.md](radio-features.md) 6.2). 902-928 MHz is still the only range that transmits.
+
+| Range | Basis |
+|---|---|
+| 16-575 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)), which locks from 15.0 MHz to 576.25 MHz |
+| 575-719 MHz | Not listed: neither half locks from 576.5 to 717.75 MHz |
+| 719-999.99999 MHz | The upper half, which locks from 718.0 MHz to 1152.25 MHz. A channel record holds eight digits in 10 Hz units, so no channel can be programmed higher |
+| 824-849 and 869-894 MHz | Not listed, although the synthesizer locks there: the US cellular telephone bands. The ranges beside them end 12.5 kHz short, so a 25 kHz channel's passband stays outside too |
+
+The edges are measured on one unit in 0.25 MHz steps, with 0x1A = 0x2F50 at the top of the lower half and 0x1F80 in the
+upper half. Programmed channels from 16 to 999.9875 MHz tune and lock (16 frequencies tried). The 1 MHz margin is for
+temperature. The band word matters on this radio: with 0x1A = 0 the synthesizer didn't lock anywhere tried (540-580 and
+720-780 MHz).
+
+Not measured: the sensitivity and the spurs. Expect only strong signals far from 902-928 MHz. The lock watch
+(radio-features.md 6.2.1) refuses to transmit when the synthesizer has no lock.
+
+### 7.5 BK4829
 
 Some RT10s carry a BK4829 ([rf-bk4829.md](rf-bk4829.md)) on the same bus: a user's support info showed the RF ID
 0x4829, and that radio had no receive or transmit while RadioFoundry drove only the FD6818. RadioFoundry reads registers
@@ -392,7 +438,7 @@ No codec bytes are in the repository or in a release.
 | Host link on UART0, stub entry, watchdog, crash log | measured: the hang and stall checks keep their records and the radio restarts by itself (`test_crash.py`). The restart is a watchdog reset: a reboot answers again after 3 s, and every crash and watchdog test passes through it (`test_crash.py`, `test_watchdog.py`, 12 of 12) |
 | Battery scale, key levels, knob map | open |
 | FD6818 two-wire bus, FM receive, sub-audio decode | measured |
-| BK4829 in place of the FD6818 (7.4) | written, untested on a radio |
+| BK4829 in place of the FD6818 (7.5) | written, untested on a radio |
 | Factory calibration read | measured (the radio's own sector) |
 | FM transmit | measured on air (section 5) |
 | Battery save | measured: asleep is the FD6818 idle and PTB4 (RX supply) low; waking retunes the receiver |
@@ -403,7 +449,9 @@ No codec bytes are in the repository or in a release.
 | Speaker | listened to: the amplifier is PTB8 (section 3); FM monitor, the talk permit and deny tones and a parrot reply play, FM squelch stays closed after an unkey, no hiss in a DMR key-up |
 | IP data over the air | measured on air: UDP to and from the radio, compressed and full headers, off-net, confirmed, bursts from the radio. The IP gateway is off with PPP (3.1) |
 | IP link to the computer | written: PPP on the host link (UART0, 115200 baud), off: pppd sends while the radio sends, which latches the cable line low until a power cycle (3.1). It builds with `CONFIG_NET_PPP=y`, for a check with another cable |
-| P25, P25 trunked, NXDN | measured on air (7.3): P25 both ways and trunked transmit; NXDN both ways at 4800 bit/s. NXDN at 9600 bit/s and P25 trunked receive untested |
+| P25, P25 trunked, NXDN | measured on air (7.3): P25 both ways and trunked transmit; NXDN both ways at 4800 and 9600 bit/s; P25 trunked receive, Phase 1 and Phase 2 |
+| YSF, DMR Tier III trunking | measured on air (7.3), with two faults on Tier III |
+| Receive past the rated band, synthesizer lock watch | measured: the lock edges and the lock watch (`test_synth_lock.py`). Sensitivity and spurs open (7.4) |
 | APRS | written (7.2): the radio keys up and sends its frames; deviation, twist and decoding on air not yet measured |
 | Hotspot | written, off: the MMDVM host sends at any time, as pppd does, so it may latch the cable line (3.1). It builds with `CONFIG_HOTSPOT=y`, for that check |
 | Hotspot split | not written: no continuous base-station outbound |

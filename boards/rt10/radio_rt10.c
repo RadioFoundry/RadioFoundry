@@ -230,7 +230,7 @@ static void set_mode(radio_mode_t m)
 	}
 	if (m == RADIO_MODE_DMR) {
 		rt10_rf_mode(true);
-		DAC_DATA_C = RT10_DMR_DAC_C;	// measured with the FD6818 only (hardware-rt10.md 7.4)
+		DAC_DATA_C = RT10_DMR_DAC_C;	// measured with the FD6818 only (hardware-rt10.md 7.5)
 		rt10_dmr_enter(hrc7000_mod_bias(rt10_cal_tx_center(), rt10_cal_mod(have_rx ? rx_hz : RT10_BIAS_DEFAULT_HZ)),
 			       rt10_rf_iq_invert());
 		mode = RADIO_MODE_DMR;
@@ -558,6 +558,10 @@ static void status(radio_status_t *st)
 	bool gate = rt10_rf_tone_gate(&rx_tone, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), analog,
 				      analog && !transmitting);
 	st->tone_ok = rx_tone.type == TONE_NONE || !analog || gate;
+#if CONFIG_SYNTH_LOCK
+	// A burst's TX retunes under this poll: only the receive state says anything
+	st->unlocked = !transmitting && !dmr_armed && rt10_rf_unlocked();
+#endif
 }
 
 // may_wait: the radio task's call (hal_radio_t.audio) may take the speaker's 10 ms steps; tx_stop(), on the burst

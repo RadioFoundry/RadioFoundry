@@ -46,6 +46,8 @@ void rt10_rf_burst(uint32_t hz, bool tx);
 // The receive tone gate: the FD6818's squelch (sq) and compare (css) lines, the BK4829's status register. may_clear as
 // fd6818_rx_tone_gate; analog false (DMR): true without a bus frame on the BK4829
 bool rt10_rf_tone_gate(const subtone_t *tone, bool sq, bool css, bool analog, bool may_clear);
+// The chip is receiving and its synthesizer has no lock. False in any other state, which says nothing
+bool rt10_rf_unlocked(void);
 // The debug link's CHIP_REG on the chip: page 1 only on the FD6818. False for another chip, page or register
 bool rt10_rf_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 // HR_C7000 RF_MODE bit 15 (receive IQ invert) for this chip's demodulated audio
