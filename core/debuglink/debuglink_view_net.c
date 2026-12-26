@@ -34,11 +34,11 @@ void debuglink_view_net_tcp(dl_text_t *t)
 	tcp_stats_t s;
 
 	tcp_get_stats(&s);
-	dl_text(t, "tcp.open=%u\ntcp.segs_in=%u\ntcp.segs_out=%u\n", (unsigned)tcp_open_count(), (unsigned)s.segs_in,
+	dl_text(t, "tcp.\1open=%u\nsegs_in=%u\nsegs_out=%u\n", (unsigned)tcp_open_count(), (unsigned)s.segs_in,
 		(unsigned)s.segs_out);
-	dl_text(t, "tcp.retransmits=%u\ntcp.rst_out=%u\ntcp.bad_checksum=%u\n", (unsigned)s.retransmits,
+	dl_text(t, "tcp.\1retransmits=%u\nrst_out=%u\nbad_checksum=%u\n", (unsigned)s.retransmits,
 		(unsigned)s.rst_out, (unsigned)s.bad_checksum);
-	dl_text(t, "tcp.accepted=%u\ntcp.refused=%u\ntcp.no_slot=%u\ntcp.timeouts=%u\n", (unsigned)s.accepted,
+	dl_text(t, "tcp.\1accepted=%u\nrefused=%u\nno_slot=%u\ntimeouts=%u\n", (unsigned)s.accepted,
 		(unsigned)s.refused, (unsigned)s.no_slot, (unsigned)s.timeouts);
 #endif
 #if CONFIG_NET_LOCAL

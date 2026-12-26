@@ -1007,7 +1007,7 @@ void http_poll(uint32_t now_ms)
 
 void http_view(dl_text_t *t)
 {
-	dl_text(t, "http.requests=%u\nhttp.ok=%u\nhttp.not_found=%u\nhttp.bad=%u\nhttp.busy_waits=%u\n",
+	dl_text(t, "http.\1requests=%u\nok=%u\nnot_found=%u\nbad=%u\nbusy_waits=%u\n",
 		(unsigned)st.requests, (unsigned)st.ok, (unsigned)st.not_found, (unsigned)st.bad, (unsigned)st.busy_waits);
 #if CONFIG_NET_WEBCTL
 	webctl_view(t);

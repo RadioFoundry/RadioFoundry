@@ -5,6 +5,9 @@
 //   %d %i %u %x %X %s %c %%   with an optional '0' flag, a width (1..20) and an ignored 'l' modifier (32-bit values;
 //                             int and long are the same size on every target and on the host tests' ILP32/LP64 the
 //                             'l' forms read a long). No floats, no precision.
+//   \1                        ends a prefix the format starts with, which every further line of the format gets too:
+//                             "tcp.\1open=%u\nrefused=%u\n" writes tcp.open= and tcp.refused= (flash: the prefix is
+//                             stored once). Plain text only before it, and a key after it can't start with 0 to 7
 //
 // No RTOS and no board globals: the host tests build it.
 #ifndef DL_FMT_H
@@ -14,6 +17,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#define DL_FMT_PREFIX	'\1'
 
 // Format into buf (cap bytes, always NUL terminated when cap > 0). Returns the characters written (no NUL),
 // truncated to cap - 1

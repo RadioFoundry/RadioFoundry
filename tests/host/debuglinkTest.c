@@ -121,6 +121,10 @@ static void test_fmt(void)
 	CHECK(strcmp(b, "[   42][-0042][00001234][ ab][%q]") == 0, "fmt width, unknown conversion shown as is: %s", b);
 	dl_fmt(b, sizeof(b), "%ld %lu %d", -2147483647L - 1, 4294967295UL, 0);
 	CHECK(strcmp(b, "-2147483648 4294967295 0") == 0, "fmt extremes: %s", b);
+	dl_fmt(b, sizeof(b), "net.tcp_\1open=%u\nin=%s\nout=%u\n", 1u, "x\ny", 2u);
+	CHECK(strcmp(b, "net.tcp_open=1\nnet.tcp_in=x\ny\nnet.tcp_out=2\n") == 0, "fmt key prefix on every line: %s", b);
+	dl_fmt(b, sizeof(b), "a=%u\nb=%u\n", 1u, 2u);
+	CHECK(strcmp(b, "a=1\nb=2\n") == 0, "fmt lines without a key prefix: %s", b);
 	size_t n = dl_fmt(b, 6, "%s", "truncated");
 	CHECK(n == 5 && strcmp(b, "trunc") == 0, "fmt truncation: %zu %s", n, b);
 	dl_fmt(b, sizeof(b), "%s", (const char *)NULL);

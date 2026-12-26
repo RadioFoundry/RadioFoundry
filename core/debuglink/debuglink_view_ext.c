@@ -37,16 +37,16 @@ void debuglink_view_dmr_ext(dl_text_t *t)
 
 	dmrDataServiceGetStats(&s);
 	dmr_data_get_settings(&set);
-	dl_text(t, "data.sms_format=%s\ndata.radio_check_etsi=%u\ndata.tms_built=%u\n",
+	dl_text(t, "data.\1sms_format=%s\nradio_check_etsi=%u\ntms_built=%u\n",
 		set.smsFormat == DMR_SMS_FORMAT_DEFAULT ? "auto" : set.smsFormat == DMR_SMS_FORMAT_ETSI ? "etsi" :
 		set.smsFormat == DMR_SMS_FORMAT_ETSI_IP ? "etsi_ip" : "tms",
 		set.radioCheckEtsi, (unsigned)CONFIG_DMR_TMS);
-	dl_text(t, "data.etsi_sms_received=%u\ndata.etsi_sms_sent=%u\ndata.etsi_responses=%u\n",
+	dl_text(t, "data.etsi_\1sms_received=%u\nsms_sent=%u\nresponses=%u\n",
 		(unsigned)s.etsiSmsReceived, (unsigned)s.etsiSmsSent, (unsigned)s.etsiResponsesReceived);
-	dl_text(t, "data.ip_text_received=%u\ndata.ip_text_sent=%u\ndata.pt_active=%u\ndata.pt_yielded=%u\n",
+	dl_text(t, "data.\1ip_text_received=%u\nip_text_sent=%u\npt_active=%u\npt_yielded=%u\n",
 		(unsigned)s.ipTextReceived, (unsigned)s.ipTextSent, (unsigned)dmrDataServicePassthrough(),
 		(unsigned)s.ptYielded);
-	dl_text(t, "data.emergency_alarms_heard=%u\ndata.emergency_alarms_received=%u\ndata.emergency_alarms_sent=%u\n",
+	dl_text(t, "data.emergency_alarms_\1heard=%u\nreceived=%u\nsent=%u\n",
 		(unsigned)s.emergencyAlarmsHeard, (unsigned)s.emergencyAlarmsReceived, (unsigned)s.emergencyAlarmsSent);
 #endif
 #if CONFIG_DMR_EMERGENCY
@@ -57,17 +57,17 @@ void debuglink_view_dmr_ext(dl_text_t *t)
 
 	dmr_emergency_get_settings(&es);
 	dmr_emergency_get_stats(&st);
-	dl_text(t, "em.built=1\nem.state=%s\nem.serial=%u\n", em_state_key(dmr_emergency_state()),
+	dl_text(t, "em.\1built=1\nstate=%s\nserial=%u\n", em_state_key(dmr_emergency_state()),
 		(unsigned)dmr_emergency_serial());
-	dl_text(t, "em.mode=%s\nem.dst=%u\nem.dst_private=%u\nem.tries=%u\nem.hot_mic_s=%u\nem.etsi_fid=%u\nem.rx_tone=%u\n",
+	dl_text(t, "em.\1mode=%s\ndst=%u\ndst_private=%u\ntries=%u\nhot_mic_s=%u\netsi_fid=%u\nrx_tone=%u\n",
 		em_mode_key(es.mode), (unsigned)es.dst, es.dst_private, es.alarm_tries, es.hot_mic_s, es.etsi_fid,
 		es.rx_tone);
-	dl_text(t, "em.alert=%u\nem.alert_kind=%s\nem.alert_src=%u\nem.alert_dst=%u\nem.alert_group=%u\n"
-		"em.alert_pending=%u\nem.alert_serial=%u\n", active,
+	dl_text(t, "em.\1alert=%u\nalert_kind=%s\nalert_src=%u\nalert_dst=%u\nalert_group=%u\n"
+		"alert_pending=%u\nalert_serial=%u\n", active,
 		a.kind == DMR_EMERGENCY_ALERT_ALARM ? "alarm" : a.kind == DMR_EMERGENCY_ALERT_CALL ? "call" : "none",
 		(unsigned)a.src, (unsigned)a.dst, a.group, a.pending, (unsigned)a.serial);
-	dl_text(t, "em.started=%u\nem.failed=%u\nem.alarms_started=%u\nem.hot_mic_keyed=%u\nem.alerts=%u\n"
-		"em.alerts_alarm=%u\nem.alerts_call=%u\nem.tones=%u\n", (unsigned)st.started, (unsigned)st.failed,
+	dl_text(t, "em.\1started=%u\nfailed=%u\nalarms_started=%u\nhot_mic_keyed=%u\nalerts=%u\n"
+		"alerts_alarm=%u\nalerts_call=%u\ntones=%u\n", (unsigned)st.started, (unsigned)st.failed,
 		(unsigned)st.alarms_started, (unsigned)st.hot_mic_keyed, (unsigned)st.alerts, (unsigned)st.alerts_alarm,
 		(unsigned)st.alerts_call, (unsigned)st.tones);
 #else
@@ -77,7 +77,7 @@ void debuglink_view_dmr_ext(dl_text_t *t)
 	radio_hs_cw_stats_t cw;
 
 	radio_hs_cw_get_stats(&cw);
-	dl_text(t, "hs.cw_requests=%u\nhs.cw_sent=%u\nhs.cw_refused=%u\nhs.cw_last_ms=%u\nhs.cw_wpm=%u\nhs.cw_active=%u\n",
+	dl_text(t, "hs.cw_\1requests=%u\nsent=%u\nrefused=%u\nlast_ms=%u\nwpm=%u\nactive=%u\n",
 		(unsigned)cw.requests, (unsigned)cw.sent, (unsigned)cw.refused, (unsigned)cw.last_ms, cw.wpm, cw.active);
 #endif
 }

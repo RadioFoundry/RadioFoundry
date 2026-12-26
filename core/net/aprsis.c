@@ -269,10 +269,10 @@ static const char *state_name(void)
 
 void aprsis_view(dl_text_t *t)
 {
-	dl_text(t, "aprsis.state=%s\naprsis.server=%u.%u.%u.%u:%u\naprsis.connects=%u\naprsis.logins=%u\n", state_name(),
+	dl_text(t, "aprsis.\1state=%s\nserver=%u.%u.%u.%u:%u\nconnects=%u\nlogins=%u\n", state_name(),
 		(unsigned)(cur_ip >> 24), (unsigned)((cur_ip >> 16) & 0xFF), (unsigned)((cur_ip >> 8) & 0xFF),
 		(unsigned)(cur_ip & 0xFF), cur_port, (unsigned)st.connects, (unsigned)st.logins);
-	dl_text(t, "aprsis.unverified=%u\naprsis.lines_out=%u\naprsis.lines_in=%u\naprsis.drops=%u\n",
+	dl_text(t, "aprsis.\1unverified=%u\nlines_out=%u\nlines_in=%u\ndrops=%u\n",
 		(unsigned)st.unverified, (unsigned)st.lines_out, (unsigned)st.lines_in, (unsigned)st.drops);
 }
 
