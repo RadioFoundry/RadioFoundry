@@ -2972,6 +2972,27 @@ static void test_dual_wait_dmr(void)
 	hw.sig[1].hz = 0;
 	dual_stop();
 
+	// A repeater's call hang: only the finished call's terminators, which don't say Busy
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	uint8_t hang[9];
+	mk_lc(hang, 9, 9995555);
+	busy = false;
+	for (int t = 0; t < 1500; t += 25) {
+		if (on_ref(dmr) && t % 75 == 0) {
+			burst_lc(hang, 1, true);
+		}
+		run(25);
+		busy |= sm.view.dual_busy != 0;
+	}
+	CHECK(!busy && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[1].hz = 0;
+	dual_stop();
+
 	// Two DMR channels with the same color code and timeslot: a call for another talkgroup on the one waited on
 	// doesn't hide a call on the other
 	add(8, "Far DMR", 445900000, RADIO_MODE_DMR);
@@ -2986,18 +3007,48 @@ static void test_dual_wait_dmr(void)
 	signal_on(0, 438500000, 10, no_tone);
 	hear_call(9, 1, 1, true);
 	signal_on(1, 445900000, 10, no_tone);
-	bool stale = false;		// the look starts with the stack still on the last channel's call
 	for (int t = 0; t < 1500 && sm.view.dual_busy == 0; t += 25) {
 		if (on_ref(far)) {
-			stale |= sm.view.dmr.state == RDMR_RX_OTHER;
+			CHECK(sm.view.dmr.state != RDMR_RX_OTHER);	// the last channel's call ended with the move
 			burst_voice(1, 1, NULL);
 		} else {
 			burst_lc(lc, 1, false);
 		}
 		run(25);
 	}
-	CHECK(stale && sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
 	hw.sig[0].hz = hw.sig[1].hz = 0;
+	dual_stop();
+
+	// The same color code and timeslot on both: a call joined in a look is the other channel's, never shown on the
+	// selected one
+	run(2000);
+	dual(dmr, far, 0);
+	CHECK(wait_on(dmr, 2500));
+	signal_on(0, 438500000, 10, no_tone);
+	hear_call(9, 1, 1, true);
+	hw.sig[0].hz = 0;
+	signal_on(1, 445900000, 10, no_tone);
+	{
+		uint8_t far_lc[9];
+		bool joined = false, shown = false, was_far = false;
+		int i = 0;
+		mk_lc(far_lc, 9, 9997777);
+		for (int t = 0; t < 2500; t += 25) {
+			bool at_far = on_ref(far);
+			if (at_far && !was_far) {
+				burst_lc(far_lc, 1, false);
+			} else if (at_far && t % 50 == 0) {
+				burst_voice((uint8_t)(i++ % 6), 1, NULL);
+			}
+			was_far = at_far;
+			run(25);
+			joined |= on_ref(far) && sm.view.dmr.state == RDMR_RX;
+			shown |= on_ref(dmr) && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.src == 9997777;
+		}
+		CHECK(joined && !shown);
+	}
+	hw.sig[1].hz = 0;
 	dual_stop();
 }
 
@@ -5588,6 +5639,37 @@ static void test_sig_dmr_end_gate(void)
 	board.audio = saved;
 }
 
+// A key beep on the beep's own stream (no voice stream running), then a key-up within the echo's delay: the mic gate
+// holds the echo off the air as it does for a beep on the voice stream
+static void test_mic_echo_own_stream(void)
+{
+	start();
+	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
+	CHECK(gate != NULL);
+	if (gate == NULL) {
+		return;
+	}
+	int16_t quiet[AUDIO_BLOCK_SAMPLES] = { 0 }, blk[AUDIO_BLOCK_SAMPLES];
+	beep_play(BEEP_KEY, 50, true);
+	bool tone = false;
+	for (int i = 0; i < 10 && !tone; i++) {
+		beep_audio_block(quiet, blk, NULL);
+		for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++) {
+			tone |= blk[k] != 0;
+		}
+	}
+	CHECK(tone);
+	CHECK(beep_mic_echo());
+	CHECK(gate(true));
+	for (int i = 0; i < 50 && beep_busy(); i++) {
+		beep_audio_block(quiet, blk, NULL);
+	}
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		beep_audio_block(quiet, blk, NULL);
+	}
+	CHECK(!beep_mic_echo());	// over once the tone has stopped for the echo's delay
+}
+
 // The DMR mic gate holds a beep's echo off the air unless the board's audio path has dropped the speaker audio for the
 // echo's delay (speaker_blocked, live). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be
 // quiet in TX
@@ -6186,6 +6268,7 @@ int main(void)
 	test_sig_dmr();
 	test_sig_dmr_end_gate();
 	test_dmr_mic_gate_board();
+	test_mic_echo_own_stream();
 	test_sig_dmr_air();
 	test_tone_keys();
 	test_dmr_short_press_wake();

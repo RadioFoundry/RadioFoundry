@@ -1087,7 +1087,8 @@ def test_scan_every_mode(radio, sdr_bench, pytestconfig):
     """A zone scan over FM, DMR, P25, NXDN and YSF channels on one frequency (radio-features.md 2.1, the mixed frequency):
     the bench sends each mode in turn and the scan holds on that mode's channel only. A digital call opens the FM
     squelch, so the FM stop (first in the zone) checks the frequency's digital channels before it holds; an FM
-    signal, which none of them hears, holds the FM stop. P25, NXDN and YSF where the radio has them"""
+    signal, which none of them hears, holds the FM stop. P25, NXDN and YSF where the radio has them, YSF only with
+    --callsign (its call carries the operator's callsign)"""
     import tempfile
     import cps_client
     need_scan(radio)
@@ -1113,7 +1114,10 @@ def test_scan_every_mode(radio, sdr_bench, pytestconfig):
     if digital and "YSF" in radio.features():
         from test_ysf import AIR_FIT_RX
         if (as_int(radio.link.view(["ysf"]).get("ysf.fit")) or 0) & AIR_FIT_RX:
-            modes.append("ysf")
+            if pytestconfig.getoption("--callsign"):
+                modes.append("ysf")
+            else:
+                print("no --callsign: the scan leaves YSF out (a YSF call carries the operator's callsign)")
     probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if len(modes) > 2 and cps_client.area_state(probe[lo:hi]) != "valid":
@@ -1146,7 +1150,8 @@ def test_scan_every_mode(radio, sdr_bench, pytestconfig):
         if mode == "ysf":
             # To the channel's receive DG-ID, repeated for a zone round or more inside the board's key-up
             from test_ysf import BAUD, DEV_HZ, RX_VOICE_FRAMES, SCAN_KEY_S, STORED_RX_DGID, bench_call
-            data, n = bench_call(tmp, pytestconfig, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
+            data, n = bench_call(tmp, pytestconfig, pytestconfig.getoption("--callsign"), "dn", RX_VOICE_FRAMES,
+                                 STORED_RX_DGID)
             key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
             reps = max(1, int(key_s * BAUD / n))
             return sdr_bench.tx_start("fsk4", freq, None, max_s=reps * n / BAUD + 1, symbols=n, hex=data,

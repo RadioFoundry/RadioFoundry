@@ -17,6 +17,10 @@
 #include "air/air_syms.h"
 #include "air/air_softmodem.h"
 
+#if defined(WANT_NXDN_RX) && !AIR_SOFTMODEM_NXDN_RX
+#error "this build is for NXDN's receive filter, and the soft modem left it out"
+#endif
+
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 

@@ -110,7 +110,8 @@ Reply on success:
 
 On failure the reply is a single `-`. The original firmware clips the length to its reply buffer size minus 3 (2045).
 RadioFoundry streams the reply in small pieces instead of building it in a buffer, so it clips at 32768: a client that reads
-large areas (the web flasher's backup) asks for 32 KB at a time and takes what comes back, which is 2045 bytes from
+large areas (the web flasher's backup) asks for 32 KB at a time, 480 bytes on the radio's own USB port after a reply
+cut short (stub-stm32f4.md, short replies), and takes what comes back, which is 2045 bytes from
 the original firmware and older RadioFoundry builds. qdmr checks that the returned length equals the requested one, and asks
 for 2045 or less. The radio info area always returns its own structure length, whatever length was asked for.
 
@@ -414,7 +415,9 @@ them unchanged.
 | 0x1E | 2 | Reserved |
 | 0x20 | 8 | Programming password |
 
-Only the callsign and the DMR ID matter to the firmware. The rest is vendor layout and should be kept.
+Only the callsign and the DMR ID matter to the firmware. The rest should be kept, except that a saved file has the
+programming password, the kill and wake codes (7.3.9) and the boot PIN (7.2) erased
+([channel-modes.md](channel-modes.md) 8).
 The group and private hang bytes (0x18, 0x19) have no unit here. Our firmware reads them as the reply window,
 assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that unit is not confirmed.
 
@@ -485,7 +488,8 @@ The repeater's timeout is the channel TOT, or 180 s when the TOT is 0.
 Channel banks in the flash image: banks 1-7 (channels 129-1024) start at flash image 0x7B1B0. Each bank is a 16 byte
 in-use bitmap followed by 128 channels of 56 bytes (0x1C10 bytes per bank), so channel n (n >= 129) is at
 0x7B1C0 + 16 x ((n-129) / 128) + 56 x (n-129). Bitmaps: bit (k % 8) of byte k / 8 marks the bank's channel k (0-based)
-in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware; keep it as read.
+in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware. The editor keeps it as read from the radio,
+and has it erased in a saved file ([channel-modes.md](channel-modes.md) 8).
 
 #### 7.3.4 Zone (EEPROM 0x8030 + 0xB0 x slot)
 

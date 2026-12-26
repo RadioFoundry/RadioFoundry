@@ -81,12 +81,16 @@ function isChinese(bytes) {
 	return common * 2 >= all;
 }
 
-// A CSV file's text. UTF-8 when most of what isn't ASCII is valid UTF-8 (a program can cut a long name in the middle
-// of a character); else what a spreadsheet saves in the system's code page: GBK (Chinese) or Windows-1252 (Western)
+// A CSV file's text. UTF-8 when the file is valid UTF-8, starts with its byte order mark, or most of what isn't
+// ASCII is valid UTF-8 (a program can cut a long name in the middle of a character); else what a spreadsheet saves
+// in the system's code page: GBK (Chinese) or Windows-1252 (Western)
 export function decodeText(bytes) {
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+	} catch { /* not all valid UTF-8 */ }
 	const text = new TextDecoder("utf-8").decode(bytes);
+	if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) return text;
 	const bad = text.split("\uFFFD").length - 1;
-	if (bad === 0) return text;
 	let good = 0;
 	for (const c of text) if (c > "\x7F" && c !== "\uFFFD") good++;
 	if (good > 2 * bad) return text;

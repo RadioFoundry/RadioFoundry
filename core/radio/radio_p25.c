@@ -502,10 +502,20 @@ static void trunk_next_list(void *ctx)
 
 	t->cfg.cc_list = t->cc_next;
 	t->cfg.ncc = p25_ctl_list(t->system, t->cc_next, t->cc, &t->cc_next);
+	t->cfg.cc_more = t->cc_next != 0 || t->cfg.cc_list != 0;	// the codeplug may have changed since the start
+}
+
+// The follower's tunes hook (either task): a frequency outside the bands is counted and never asked for
+static bool trunk_tunes(uint32_t hz)
+{
+	if (radio_trunk_tunes(hz))
+		return true;
+	stats.trunk_untuned++;
+	return false;
 }
 
 static const p25_follow_hooks_t follow_hooks = {	// no fallback yet (p25-trunking.md 7)
-	.tune = trunk_tune, .send = trunk_send, .next_list = trunk_next_list,
+	.tune = trunk_tune, .tunes = trunk_tunes, .send = trunk_send, .next_list = trunk_next_list,
 };
 
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
@@ -545,6 +555,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel
 	c->cc = t->cc;
 	t->cc_next = l->ctl_next;
 	c->cc_more = l->ctl_next != 0;
+	c->home_hz = ch->rx_hz;
 	c->iden_set = l->iden_set;
 	for (uint8_t i = 0; i < P25_FOLLOW_IDENS; i++)
 		t->iden[i] = (p25_follow_iden_t){ .base_hz = l->iden[i].base_hz, .spacing_hz = l->iden[i].spacing_hz,
@@ -597,7 +608,7 @@ static void p2_fields(p25_p2_t *p, const p25p2_call_t *c)
 	if (p->cfg.rx_tgid) {
 		if (!c->have_dst)
 			p->known = false;
-		else if (!c->group || (c->dst != p->cfg.rx_tgid && (!p->cfg.rx_alias || c->dst != p->cfg.rx_alias)))
+		else if (!c->group || !p25_group_match(c->dst, p->cfg.rx_tgid, p->cfg.rx_alias))
 			p->wrong = true;
 	}
 }
@@ -841,12 +852,7 @@ static void trunk_service(p25_mem_t *m)
 			p2_close(m);
 #endif
 		t->done = want;
-		// A frequency the radio can't receive stays untuned: the follower hears nothing there and moves on
-		if (hz != 0 && board_in_band(hz, false) && !radio_listen_band(hz)) {
-			board.radio->rx(hz, RADIO_BW_12K5, &no_tone);
-		} else {
-			stats.trunk_untuned++;
-		}
+		board.radio->rx(hz, RADIO_BW_12K5, &no_tone);
 		stats.trunk_retunes++;
 #if P25_P2_RX
 		if (slot != 0xFF) {
