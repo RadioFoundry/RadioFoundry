@@ -1,0 +1,823 @@
+{
+  "pr": 2121,
+  "base_sha": "d31a133581e70b0392f7907a06821b9e129ece42",
+  "head_sha": "7a736b742426afb504e2f35b9b450e06528dc285",
+  "generated": "2026-12-25T03:55:28Z",
+  "counts": {
+    "changed": 90,
+    "added": 7,
+    "removed": 0,
+    "unchanged": 1202
+  },
+  "images": [
+    {
+      "geometry": "128x64",
+      "color": "mono",
+      "image": "compare/128x64-1.png",
+      "rows": 6,
+      "screens": [
+        "codeplug_foreign",
+        "factory_reset",
+        "home_dmr_lastheard",
+        "home_reply",
+        "home_vfo_entry_large_text",
+        "rx_group"
+      ]
+    },
+    {
+      "geometry": "160x128",
+      "color": "color",
+      "image": "compare/160x128-1.png",
+      "rows": 5,
+      "screens": [
+        "codeplug_foreign",
+        "factory_reset",
+        "home_dmr__high_contrast",
+        "home_dual_rx_b__high_contrast",
+        "home_dual_two_rx__high_contrast"
+      ]
+    },
+    {
+      "geometry": "160x128",
+      "color": "color",
+      "image": "compare/160x128-2.png",
+      "rows": 5,
+      "screens": [
+        "home_monitor",
+        "home_plain__high_contrast",
+        "home_vfo_entry_large_text",
+        "rx_group",
+        "rx_group__light",
+        "rx_group__high_contrast",
+        "rx_group__night",
+        "volume_bar_call"
+      ]
+    },
+    {
+      "geometry": "160x120i5",
+      "color": "color",
+      "image": "compare/160x120i5-1.png",
+      "rows": 5,
+      "screens": [
+        "codeplug_foreign",
+        "factory_reset",
+        "home_dmr__high_contrast",
+        "home_dual_rx_b__high_contrast",
+        "home_dual_two_rx__high_contrast"
+      ]
+    },
+    {
+      "geometry": "160x120i5",
+      "color": "color",
+      "image": "compare/160x120i5-2.png",
+      "rows": 5,
+      "screens": [
+        "home_monitor",
+        "home_plain__high_contrast",
+        "home_vfo_entry_large_text",
+        "rx_group",
+        "rx_group__light",
+        "rx_group__high_contrast",
+        "rx_group__night",
+        "volume_bar_call"
+      ]
+    },
+    {
+      "geometry": "220x176",
+      "color": "color",
+      "image": "compare/220x176-1.png",
+      "rows": 5,
+      "screens": [
+        "codeplug_foreign",
+        "factory_reset",
+        "home_dmr__high_contrast",
+        "home_dual_rx_b__high_contrast",
+        "home_dual_two_rx__high_contrast"
+      ]
+    },
+    {
+      "geometry": "220x176",
+      "color": "color",
+      "image": "compare/220x176-2.png",
+      "rows": 6,
+      "screens": [
+        "home_monitor",
+        "home_plain__high_contrast",
+        "home_vfo_entry_large_text",
+        "rx_group",
+        "rx_group__light",
+        "rx_group__high_contrast",
+        "rx_group__night",
+        "rx_private",
+        "volume_bar_call"
+      ]
+    },
+    {
+      "geometry": "240x320",
+      "color": "color",
+      "image": "compare/240x320-1.png",
+      "rows": 5,
+      "screens": [
+        "channels__high_contrast",
+        "codeplug_foreign",
+        "factory_reset",
+        "home_dmr__high_contrast",
+        "home_dual_rx_b__high_contrast"
+      ]
+    },
+    {
+      "geometry": "240x320",
+      "color": "color",
+      "image": "compare/240x320-2.png",
+      "rows": 5,
+      "screens": [
+        "home_dual_two_rx__high_contrast",
+        "home_monitor",
+        "home_plain__high_contrast",
+        "home_vfo_entry_large_text",
+        "rx_group",
+        "rx_group__light",
+        "rx_group__high_contrast",
+        "rx_group__night"
+      ]
+    },
+    {
+      "geometry": "240x320",
+      "color": "color",
+      "image": "compare/240x320-3.png",
+      "rows": 4,
+      "screens": [
+        "rx_private",
+        "settings_display__high_contrast",
+        "tx__high_contrast",
+        "volume_bar_call"
+      ]
+    },
+    {
+      "geometry": "240x320i10x5",
+      "color": "color",
+      "image": "compare/240x320i10x5-1.png",
+      "rows": 5,
+      "screens": [
+        "channels__high_contrast",
+        "codeplug_foreign",
+        "factory_reset",
+        "home_dmr__high_contrast",
+        "home_dual_rx_b__high_contrast"
+      ]
+    },
+    {
+      "geometry": "240x320i10x5",
+      "color": "color",
+      "image": "compare/240x320i10x5-2.png",
+      "rows": 5,
+      "screens": [
+        "home_dual_two_rx__high_contrast",
+        "home_monitor",
+        "home_plain__high_contrast",
+        "home_vfo_entry_large_text",
+        "rx_group",
+        "rx_group__light",
+        "rx_group__high_contrast",
+        "rx_group__night"
+      ]
+    },
+    {
+      "geometry": "240x320i10x5",
+      "color": "color",
+      "image": "compare/240x320i10x5-3.png",
+      "rows": 4,
+      "screens": [
+        "rx_private",
+        "settings_display__high_contrast",
+        "tx__high_contrast",
+        "volume_bar_call"
+      ]
+    },
+    {
+      "geometry": "320x240",
+      "color": "color",
+      "image": "compare/320x240-1.png",
+      "rows": 5,
+      "screens": [
+        "channels__high_contrast",
+        "codeplug_foreign",
+        "factory_reset",
+        "home_dmr__high_contrast",
+        "home_dual_rx_b__high_contrast"
+      ]
+    },
+    {
+      "geometry": "320x240",
+      "color": "color",
+      "image": "compare/320x240-2.png",
+      "rows": 5,
+      "screens": [
+        "home_dual_two_rx__high_contrast",
+        "home_monitor",
+        "home_plain__high_contrast",
+        "home_vfo_entry_large_text",
+        "rx_group",
+        "rx_group__light",
+        "rx_group__high_contrast",
+        "rx_group__night"
+      ]
+    },
+    {
+      "geometry": "320x240",
+      "color": "color",
+      "image": "compare/320x240-3.png",
+      "rows": 4,
+      "screens": [
+        "rx_private",
+        "settings_display__high_contrast",
+        "tx__high_contrast",
+        "volume_bar_call"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "geometry": "128x64",
+      "screen": "codeplug_foreign",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x64",
+      "screen": "factory_reset",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x64",
+      "screen": "home_dmr_lastheard",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x64",
+      "screen": "home_reply",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x64",
+      "screen": "home_vfo_entry_large_text",
+      "status": "added",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x64",
+      "screen": "rx_group",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "codeplug_foreign",
+      "status": "changed",
+      "image": "compare/160x128-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "factory_reset",
+      "status": "changed",
+      "image": "compare/160x128-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "home_dmr__high_contrast",
+      "status": "changed",
+      "image": "compare/160x128-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "home_dual_rx_b__high_contrast",
+      "status": "changed",
+      "image": "compare/160x128-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "home_dual_two_rx__high_contrast",
+      "status": "changed",
+      "image": "compare/160x128-1.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "home_monitor",
+      "status": "changed",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "home_plain__high_contrast",
+      "status": "changed",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "home_vfo_entry_large_text",
+      "status": "added",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "rx_group",
+      "status": "changed",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "rx_group__light",
+      "status": "changed",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "rx_group__high_contrast",
+      "status": "changed",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "rx_group__night",
+      "status": "changed",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x128",
+      "screen": "volume_bar_call",
+      "status": "changed",
+      "image": "compare/160x128-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "codeplug_foreign",
+      "status": "changed",
+      "image": "compare/160x120i5-1.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "factory_reset",
+      "status": "changed",
+      "image": "compare/160x120i5-1.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "home_dmr__high_contrast",
+      "status": "changed",
+      "image": "compare/160x120i5-1.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "home_dual_rx_b__high_contrast",
+      "status": "changed",
+      "image": "compare/160x120i5-1.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "home_dual_two_rx__high_contrast",
+      "status": "changed",
+      "image": "compare/160x120i5-1.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "home_monitor",
+      "status": "changed",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "home_plain__high_contrast",
+      "status": "changed",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "home_vfo_entry_large_text",
+      "status": "added",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "rx_group",
+      "status": "changed",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "rx_group__light",
+      "status": "changed",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "rx_group__high_contrast",
+      "status": "changed",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "rx_group__night",
+      "status": "changed",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "160x120i5",
+      "screen": "volume_bar_call",
+      "status": "changed",
+      "image": "compare/160x120i5-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "codeplug_foreign",
+      "status": "changed",
+      "image": "compare/220x176-1.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "factory_reset",
+      "status": "changed",
+      "image": "compare/220x176-1.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "home_dmr__high_contrast",
+      "status": "changed",
+      "image": "compare/220x176-1.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "home_dual_rx_b__high_contrast",
+      "status": "changed",
+      "image": "compare/220x176-1.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "home_dual_two_rx__high_contrast",
+      "status": "changed",
+      "image": "compare/220x176-1.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "home_monitor",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "home_plain__high_contrast",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "home_vfo_entry_large_text",
+      "status": "added",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "rx_group",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "rx_group__light",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "rx_group__high_contrast",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "rx_group__night",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "rx_private",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "220x176",
+      "screen": "volume_bar_call",
+      "status": "changed",
+      "image": "compare/220x176-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "channels__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-1.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "codeplug_foreign",
+      "status": "changed",
+      "image": "compare/240x320-1.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "factory_reset",
+      "status": "changed",
+      "image": "compare/240x320-1.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "home_dmr__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-1.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "home_dual_rx_b__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-1.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "home_dual_two_rx__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "home_monitor",
+      "status": "changed",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "home_plain__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "home_vfo_entry_large_text",
+      "status": "added",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "rx_group",
+      "status": "changed",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "rx_group__light",
+      "status": "changed",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "rx_group__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "rx_group__night",
+      "status": "changed",
+      "image": "compare/240x320-2.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "rx_private",
+      "status": "changed",
+      "image": "compare/240x320-3.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "settings_display__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-3.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "tx__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320-3.png"
+    },
+    {
+      "geometry": "240x320",
+      "screen": "volume_bar_call",
+      "status": "changed",
+      "image": "compare/240x320-3.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "channels__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-1.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "codeplug_foreign",
+      "status": "changed",
+      "image": "compare/240x320i10x5-1.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "factory_reset",
+      "status": "changed",
+      "image": "compare/240x320i10x5-1.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "home_dmr__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-1.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "home_dual_rx_b__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-1.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "home_dual_two_rx__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "home_monitor",
+      "status": "changed",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "home_plain__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "home_vfo_entry_large_text",
+      "status": "added",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "rx_group",
+      "status": "changed",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "rx_group__light",
+      "status": "changed",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "rx_group__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "rx_group__night",
+      "status": "changed",
+      "image": "compare/240x320i10x5-2.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "rx_private",
+      "status": "changed",
+      "image": "compare/240x320i10x5-3.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "settings_display__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-3.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "tx__high_contrast",
+      "status": "changed",
+      "image": "compare/240x320i10x5-3.png"
+    },
+    {
+      "geometry": "240x320i10x5",
+      "screen": "volume_bar_call",
+      "status": "changed",
+      "image": "compare/240x320i10x5-3.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "channels__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-1.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "codeplug_foreign",
+      "status": "changed",
+      "image": "compare/320x240-1.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "factory_reset",
+      "status": "changed",
+      "image": "compare/320x240-1.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "home_dmr__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-1.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "home_dual_rx_b__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-1.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "home_dual_two_rx__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "home_monitor",
+      "status": "changed",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "home_plain__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "home_vfo_entry_large_text",
+      "status": "added",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "rx_group",
+      "status": "changed",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "rx_group__light",
+      "status": "changed",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "rx_group__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "rx_group__night",
+      "status": "changed",
+      "image": "compare/320x240-2.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "rx_private",
+      "status": "changed",
+      "image": "compare/320x240-3.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "settings_display__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-3.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "tx__high_contrast",
+      "status": "changed",
+      "image": "compare/320x240-3.png"
+    },
+    {
+      "geometry": "320x240",
+      "screen": "volume_bar_call",
+      "status": "changed",
+      "image": "compare/320x240-3.png"
+    }
+  ]
+}

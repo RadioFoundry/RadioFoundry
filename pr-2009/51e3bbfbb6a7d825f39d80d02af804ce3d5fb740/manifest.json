@@ -1,0 +1,38 @@
+{
+  "pr": 2009,
+  "base_sha": "953b3446794c703eccaf512a40f761907d6cf185",
+  "head_sha": "51e3bbfbb6a7d825f39d80d02af804ce3d5fb740",
+  "generated": "2026-12-26T20:36:25Z",
+  "counts": {
+    "changed": 2,
+    "added": 0,
+    "removed": 0,
+    "unchanged": 1297
+  },
+  "images": [
+    {
+      "geometry": "128x64",
+      "color": "mono",
+      "image": "compare/128x64-1.png",
+      "rows": 2,
+      "screens": [
+        "settings_display",
+        "settings_editor"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "geometry": "128x64",
+      "screen": "settings_display",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    },
+    {
+      "geometry": "128x64",
+      "screen": "settings_editor",
+      "status": "changed",
+      "image": "compare/128x64-1.png"
+    }
+  ]
+}
