@@ -153,7 +153,7 @@ for (const [what, { fb, files }] of sets) {
 				const o = await openVendorFile(f.file, data, fb, board);
 				assert.notEqual(o.files[0].match.kind, "firmware");
 				// its codec may still be known, which says nothing about the versions the file runs on
-				if (prof && o.best) assert.throws(() => c7ui.vendorBundle(radio, o.best, fb.c7000), { code: "unmapped" });
+				if (prof && o.best) assert.throws(() => c7ui.vendorBundle(radio, o.best, fb.c7000), { key: "flash.restore.err.unsure" });
 				else assert.ok(pickProblem(o, board, { need: "key" }), "a problem to show");
 			}
 		}
@@ -172,6 +172,12 @@ for (const [what, { fb, files }] of sets) {
 			const s = await restoreStep(fb, f, { variant: { version: v.code, code: v.code, via: how === "iap" ? "identify" : "console" },
 				c7: how === "iap" ? { how, stream: {} } : { ...idle(), stream: {} } });
 			const good = f.variants.includes(v.code), tag = `${f.name} on ${v.code}, ${how}`;
+			// the chips of a version the file is for, under another code: they can't tell the two apart, so the user is asked
+			if (!good && f.chips.includes(v.code)) {
+				assert.match(s.text(), /Which hardware is this radio/, tag);
+				assert.equal(s.forwards.at(-1).disabled, true, tag);
+				continue;
+			}
 			assert.equal(/Nothing was written to the radio/.test(s.text()), !good, tag);
 			if (!good) assert.ok(s.text().includes(`only for version ${f.variants.join(", ")}, but this radio is version ${v.code}`), tag);
 			assert.equal(s.forwards.at(-1).textContent === "Select a Firmware File", !good, tag);
@@ -321,6 +327,43 @@ test("the version read from the console refuses a file before the loader, whiche
 	}
 });
 
+test("the version string of a build for one chip set names the installed file: the user is asked all the same", async () => {
+	const { BUILDS, versionOf, fixedVersion } = await import("../static/js/flasher/usmart.js");
+	const { fb, files } = sets[0][1];
+	assert.ok(BUILDS.some((b) => b.fixed));
+	for (const b of BUILDS) assert.equal(fixedVersion(versionOf(b)), !!b.fixed, versionOf(b));
+	for (const v of [null, "", "D4"]) assert.equal(fixedVersion(v), false);
+	for (const b of BUILDS.filter((x) => x.fixed)) for (const f of files) {
+		const code = versionOf(b).split(".")[1];
+		const s = await restoreStep(fb, f, { variant: { version: versionOf(b), code, via: "console" }, c7: { ...idle(), stream: {} } });
+		const go = s.forwards.at(-1);
+		assert.match(s.text(), /Which hardware is this radio/, `${f.name} after ${versionOf(b)}`);
+		assert.equal(go.disabled, true);
+		s.pick(f.variants[0]);
+		assert.equal(go.disabled, false);
+	}
+});
+
+test("update mode: after a cancelled try, another answer holds Try Again too", { timeout: 60000 }, async (t) => {
+	const { fb, files } = sets[0][1];
+	const f = files[0], other = radio.variants.find((v) => !f.variants.includes(v.code)).code;
+	const sim = await c7000Simulation(fb.c7000, board, 7000, radio);
+	const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 400, romWindow: 50, bootTime: 50, ...fakeC7000Options(radio, fb) });
+	t.after(() => r.stop());
+	const s = await restoreStep(fb, f, { c7: { how: "iap", stream: r.stream } });
+	s.pick(f.variants[0]);
+	s.forwards.at(-1).click();
+	await until(() => s.forwards.at(-1).textContent === "Cancel", "the wait for update mode");
+	s.forwards.at(-1).click();
+	await until(() => s.forwards.at(-1).textContent === "Try Again", "the cancelled try", 60000);
+	const again = s.forwards.at(-1);
+	assert.ok(!again.disabled);
+	s.pick(other);
+	assert.equal(again.disabled, true);
+	s.pick(f.variants[0]);
+	assert.equal(again.disabled, false);
+});
+
 test("a file that holds a listed file's codec but isn't listed gives the codec and is never restored", async () => {
 	// one made-up listed file with a codec profile of its own, as the page's data describes the real ones
 	const fb = structuredClone(FB), c = fb.c7000, lay = c.boards[board];
@@ -345,7 +388,7 @@ test("a file that holds a listed file's codec but isn't listed gives the codec a
 	other[0x100] ^= 1;
 	const again = await open(other);
 	assert.deepEqual([again.match.kind, again.match.how], ["codec", "codec hashes"], "an installation takes the codec");
-	assert.throws(() => c7ui.vendorBundle(radio, again, c), { code: "unmapped" });
+	assert.throws(() => c7ui.vendorBundle(radio, again, c), { key: "flash.restore.err.unsure" });
 	// a program memory backup with the same codec goes back as it is
 	const backup = new Uint8Array(c.progmem_size).fill(0xFF);
 	backup.set(f.data, c.app_start);

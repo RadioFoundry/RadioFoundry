@@ -18,7 +18,7 @@
 import { h, t, notice, button, panel, progressBar, spinner } from "./dom.js";
 import { sleep } from "./bytes.js";
 import * as c7 from "./c7000.js";
-import { Usmart, stockName, buildsFor, mayTry, UNKNOWN_BUILD } from "./usmart.js";
+import { Usmart, stockName, buildsFor, fixedVersion, mayTry, UNKNOWN_BUILD } from "./usmart.js";
 import { trimTail, Iap, socPages, telling } from "./iap.js";
 import { variantCode, verdict, writable, groups } from "./variant.js";
 import * as diag from "../diag.js";
@@ -165,7 +165,7 @@ export function makeStockRoutes(host) {
 			log(wrong.code, wrong.via, false);
 			return { refused: no(wrong.via === "chips" ? "flash.variant.restore_chips" : "flash.variant.restore_other", wrong.code) };
 		}
-		if (told) {
+		if (told && verdictOf(told.code)) {
 			log(told.code, told.via, true);
 			return { refused: null, gate: () => null, allowed: () => true, lock() {} };
 		}
@@ -187,14 +187,15 @@ export function makeStockRoutes(host) {
 		return { refused: null, gate, allowed: () => ok, lock: (on) => buttons.forEach((b) => { b.disabled = on; }) };
 	}
 
-	// The version the manufacturer's firmware reported, or null
-	const toldVersion = () => (["console", "identify"].includes(S().variant?.via) ? S().variant : null);
+	// The version the manufacturer's firmware read from the RF chips, or null. An older build's names only the file that
+	// was installed (usmart.js fixedVersion), which may have been the wrong one
+	const toldVersion = () => (["console", "identify"].includes(S().variant?.via) && !fixedVersion(S().variant.version) ? S().variant : null);
 
 	// Why this radio can't take a file made for certain hardware versions: {code, via}, or null while nothing rules it out.
-	// The RF chips can only rule a file out: versions with the same chips read alike
+	// The RF chips can only rule a file out: versions with the same chips read alike, in either firmware
 	function restoreMismatch(made) {
 		const told = toldVersion(), chips = session().chips;
-		if (told) return made.variants.includes(told.code) ? null : { code: told.code, via: told.via };
+		if (told) return [...made.variants, ...(made.chips || [])].includes(told.code) ? null : { code: told.code, via: told.via };
 		return chips && made.chips && !made.chips.includes(chips) ? { code: chips, via: "chips" } : null;
 	}
 
@@ -794,9 +795,15 @@ export function makeStockRoutes(host) {
 		const stepGo = h("li", {}, t(restore ? "flash.iap.restore_step_go" : "flash.iap.step_go"));
 		const go = button(t(restore ? "flash.iap.restore_go" : "flash.iap.go"), async () => { if (!confirm || (await confirm())) run(); }, { primary: true });
 		const careful = h("div", { class: "notice" }, h("p", {}, h("b", {}, t("flash.c7.write.careful"))), h("p", {}, t(own(TEXTS[protocol()].careful))));
+		let retry = null;	// Try Again, once a try ended: the gate holds it as it holds go
+		const gated = { set disabled(v) { go.disabled = v; if (retry) retry.disabled = v; } };
+		const offerRetry = () => {
+			retry = button(t("flash.c7.write.again"), () => run(), { primary: true });
+			S().forward(retry);
+		};
 		const box = panel(title, cableBanner(),	// a CH340 cable: the warning here too (programming through update mode)
 			rows.length ? h("dl", { class: "kv-list" }, ...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
-			gate ? gate(go) : null, ...notices,
+			gate ? gate(gated) : null, ...notices,
 			h("p", {}, lead || t(restore ? "flash.iap.restore_lead" : "flash.iap.lead")),
 			withPicture(h("ol", { class: "steps c7-big" }, stepGo, ...steps.map((x) => h("li", {}, x)))),
 			offHint(),
@@ -856,7 +863,7 @@ export function makeStockRoutes(host) {
 					fill(status, e?.name === "NotFoundError" ? null : errorNotice(ctx.errorText(e)));
 					go.disabled = false;
 					lock(false);
-					S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
+					offerRetry();
 					return;
 				}
 			}
@@ -928,7 +935,7 @@ export function makeStockRoutes(host) {
 				prog.el.hidden = true;
 				go.disabled = false;
 				lock(false);
-				S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
+				offerRetry();
 			} finally {
 				clearInterval(erasing);
 				clearInterval(watch);

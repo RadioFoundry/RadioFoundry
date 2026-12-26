@@ -242,6 +242,20 @@ test("USMART: a console that takes only one of the frame starts is found, and ke
 	}
 });
 
+test("USMART: a late reply to the first frame start doesn't leave the console on the other one", async () => {
+	let first = true;
+	const u = new Usmart(new Pipe((b, p) => {
+		if (!new TextDecoder().decode(b).startsWith("@AT=")) return;
+		const answer = () => p.push("\r\nread_addr(0X300C000)=0XC001112C;\r\nclose slot.\r\n");
+		if (first) setTimeout(answer, 130);
+		else answer();
+		first = false;
+	}));
+	assert.equal(await u.readWord(0x0300C000, 100), 0xC001112C, "the late reply");
+	assert.equal(await u.readWordRetry(0x0300C000, 3), 0xC001112C, "a later read");
+	assert.equal(u.frame, "@AT=");
+});
+
 test("USMART: an older build answers, tells its version, and takes the stub at its own table", { timeout: 60000 }, async (t) => {
 	const image = stubImages(json("c7000-stub.json")).image;
 	for (const [known, date] of [[true, "2022-04-04"], [false, "2022-04-04"], [true, "2021-12-23"]]) {

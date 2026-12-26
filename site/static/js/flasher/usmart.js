@@ -59,16 +59,18 @@ export const BUILDS = [
 	{ name: "018", date: "2023-07-06", at: 0x03075AAC, ram: 0x18000A74, stub: false, window: [0x55000, 0x3000], hijack: 0x18000840 },
 	{ name: "018", date: "2022-11-23", at: 0x030759EC, ram: 0x18000A64, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
 	{ name: "017", date: "2022-10-21", at: 0x030759E8, ram: 0x18000A60, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
-	// one RF chip set each: no RAM copy, so ram is the whole version string in the program flash
-	{ series: "909E.D66.EARSAB", name: "014", date: "2022-04-04", at: 0x0307AAFC, ram: 0x0307AAF4, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
-	{ series: "909E.D4.EARSAB", name: "014", date: "2021-12-23", at: 0x0307AA3C, ram: 0x0307AA38, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
-	{ series: "909E.D4.EARSAB", name: "010", date: "2021-09-23", at: 0x0307AA94, ram: 0x0307AA90, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
+	// fixed: a build for one RF chip set, with no RAM copy: ram is the version string in the program flash, which names
+	// the file that was installed and not the radio's chips
+	{ series: "909E.D66.EARSAB", name: "014", fixed: true, date: "2022-04-04", at: 0x0307AAFC, ram: 0x0307AAF4, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
+	{ series: "909E.D4.EARSAB", name: "014", fixed: true, date: "2021-12-23", at: 0x0307AA3C, ram: 0x0307AA38, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
+	{ series: "909E.D4.EARSAB", name: "010", fixed: true, date: "2021-09-23", at: 0x0307AA94, ram: 0x0307AA90, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
 	// the GD-88's main SoC: of the B49E series only 021 has the console. Its route is not traced, so
 	// no load is tried; the window is that of a build the page doesn't know, and its version's RAM copy is not known
 	{ series: "B49E.D64.EOPSAB", name: "021", date: "2025-01-19", at: 0x0307E66C, stub: false, traced: false, window: [0x56000, 0x2000] },
 ];
-// A build this page doesn't know: the top 8 KB of SRAM, above the heap of every known build (its highest end:
-// 0x554A0, 2022-11-23). loadStub reads which table layout it has; the pointer check of an untried load still applies
+// A build this page doesn't know: the top 8 KB of SRAM, above the heap of every known build (its highest known end:
+// 0x554A0, 2022-11-23; not known for the fixed builds). loadStub reads which table layout it has; the pointer check of an
+// untried load still applies
 export const UNKNOWN_BUILD = { name: null, date: null, stub: false, window: [0x56000, 0x2000], hijack: 0x18000848 };
 const VERSION_WORDS = 6;	// "909E.DBB.EARSAB.018" and its terminator
 // Where a build this page doesn't know keeps the version string's RAM copy: around the known builds' (0x18000A60-0x18000B74)
@@ -79,6 +81,14 @@ const VERSION_SCAN = [0x18000A00, 0x18000C00];
 export const seriesOf = (b) => b.series || "909E.DBB.EARSAB";
 export const versionOf = (b) => `${seriesOf(b)}.${b.name}`;
 export const buildTail = (b) => `${seriesOf(b).split(".")[2]}.${b.name}`;
+
+// Whether a version string names only the installed file: a build older than the first of its series that fills the
+// string in from the RF chips (BUILDS fixed)
+export function fixedVersion(version) {
+	const [, , word, no] = String(version || "").split(".");
+	const from = BUILDS.filter((b) => !b.fixed && b.ram && seriesOf(b).split(".")[2] === word).map((b) => Number(b.name));
+	return from.length > 0 && Number(no) < Math.min(...from);
+}
 
 // The builds of a board whose flash.stock_versions are `versions`: those of the same series word ("EARSAB"), so the
 // older builds of a known series are told too; every known build when versions is null
@@ -190,6 +200,7 @@ export class Usmart {
 			this.frame = frame;
 			return r[1];
 		}
+		this.frame = null;	// a late reply to one frame start can pass for the other's: the next read tries both again
 		return null;
 	}
 

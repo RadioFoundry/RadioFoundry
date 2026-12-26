@@ -498,7 +498,7 @@ Factory Update Mode"), and Restore uses it too.
 
 1. Put the radio in its bootloader.
 2. In the web installer choose **Restore**, load your backup and pick the original firmware, with your stock firmware
-   file (any version for your radio). If the installer backed up the original firmware before the first installation
+   file (any version made for your radio's hardware). If the installer backed up the original firmware before the first installation
    (see your radio's section), load that backup; without one, load the manufacturer's firmware file. Or run the manufacturer's firmware
    upgrade tool and load the stock file.
 3. Write your codeplug backup with the manufacturer's CPS. The stock firmware can't read the codeplug RadioFoundry used.

@@ -1090,7 +1090,8 @@ Only the builds marked "Measured" are checked on a radio:
 
 The web flasher also offers three builds from 2021 and 2022 as a try: 010 and 014 for the D4, and 014 for the D66 (`BUILDS` in
 `site/static/js/flasher/usmart.js`). Each serves one RF chip set. Its version string is complete in the program flash and has
-no RAM copy, so the page reads it there.
+no RAM copy, so the page reads it there. It names the installed file and not the chips, so a restore still asks for the
+radio's version. Where the heap of these three ends isn't known.
 
 The heap is the 2 KB above the interrupt stack, which sits above `.bss`; the RTOS task stacks are static in `.bss`.
 In five builds the heap reaches above 0x54000, so the proven window would overwrite it there: each build has its own

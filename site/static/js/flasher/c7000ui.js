@@ -2459,7 +2459,11 @@ export function vendorBundle(radio, file, c) {
 	// known, so it isn't written (a program memory backup goes back to the radio it came from)
 	const backup = [c.progmem_size, c7.totalSize(c, radio.flash.board)].includes(file.data.length);
 	const unsure = !named && !backup && !!c7.restoreFile(c, file.match.codec?.profile?.stock_file?.sha256);
-	if (unsure || (file.match.kind !== "codec" && file.match.kind !== "firmware" && !dump) || file.match.board !== radio.flash.board || file.match.codecFrom)
+	if (unsure) {
+		const key = "flash.restore.err.unsure";
+		throw Object.assign(new Error(t(key, { file: name })), { key });
+	}
+	if ((file.match.kind !== "codec" && file.match.kind !== "firmware" && !dump) || file.match.board !== radio.flash.board || file.match.codecFrom)
 		throw new c7.CodecError(`${name} is not identified as the ${radio.name}'s original firmware`, "unmapped");
 	const data = c7.progmemFromFile(c, radio.flash.board, file.data, file.match.codec?.profile?.stock_header);
 	return { meta: { radio: { board: radio.id, name: radio.name }, created: new Date().toISOString(), vendor_file: name,
