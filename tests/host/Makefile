@@ -892,7 +892,7 @@ SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c 
 	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
-# Voice frames through the MCU, end to end: the SCT driver, the DMR call stack and voice privacy on a simulated chip
+# Received voice frames through the MCU, end to end: the SCT driver, the DMR call stack and voice privacy on a simulated chip
 SCTVOICE := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_dmr.c $(ROOT)/drivers/modem/sct/sct_health.c \
 	$(CORE)/dmr/call/dmr_call.c $(RXSEEN) $(CORE)/dmr/fec/dmrCach.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME) \
 	$(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/ambe/ambeFec.c

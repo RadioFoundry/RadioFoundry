@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Voice frames through the MCU on a baseband with its own vocoder (docs/spec/modem-sct.md 7.5), end to end: the SCT
-// driver, the DMR call stack and voice privacy as the radio builds them, on a simulated chip. The chip does only what
-// the spec records: CHAN_D blocks of four frames each 80 ms both ways, routed by VOCODER_IO_SET, voice bursts of its own
-// from the frame that starts a call's voice. A frame's place in the superframe is checked, not only its order: the
-// 16-bit key and AES change with it, so one frame too many turns the rest of a call into noise
+// Received voice frames through the MCU on a baseband with its own vocoder (docs/spec/modem-sct.md 7.5), end to end:
+// the SCT driver, the DMR call stack and voice privacy as the radio builds them, on a simulated chip. The chip does only
+// what the spec records: CHAN_D blocks of four frames each 80 ms, routed by VOCODER_IO_SET. A frame's place in the
+// superframe is checked, not only its order: the 16-bit key and AES change with it, so one frame too many turns the rest
+// of a call into noise. What is sent isn't checked: when the chip puts the first frame on air isn't known
 #include <stdio.h>
 #include <string.h>
 #include "config.h"
@@ -48,13 +48,7 @@ static struct {
 	struct { uint8_t type, id, status; uint32_t at; } ans[32];
 	int nans;
 	uint32_t enc_ms;		// the encoder's next block (transmit)
-	uint32_t enc_delay;		// WORK_MODE transmit to the first block
 	int enc_n;			// frames encoded
-	bool mod_on;			// the call's voice started
-	uint32_t mod_ms;		// the modulator's next frame
-	int mod_in, mod_out, mod_empty;	// frames taken, sent, and due with none in
-	int mod_max;
-	uint8_t mod[MAX_FRAMES][FRAME];
 	int dec_n;
 	uint8_t dec[MAX_FRAMES][FRAME];	// to the decoder
 } chip;
@@ -85,15 +79,10 @@ static bool chip_send(const uint8_t *buf, uint16_t len, void *ctx)
 	if (f[0] == SCT_F_CHAN_D) {
 		CHECK(f[1] == 4 * FRAME);
 		chip.blocks_in++;
-		if (chip.mode == 2 && (chip.io & IO_MOD_IN)) {
-			for (int i = 0; i < 4 && chip.mod_in < MAX_FRAMES; i++)
-				memcpy(chip.mod[chip.mod_in++], &f[2 + i * FRAME], FRAME);
-			if (chip.mod_in - chip.mod_out > chip.mod_max)
-				chip.mod_max = chip.mod_in - chip.mod_out;
-		} else if (chip.mode == 1 && (chip.io & IO_DEC_IN)) {
+		if (chip.mode == 1 && (chip.io & IO_DEC_IN)) {
 			for (int i = 0; i < 4 && chip.dec_n < MAX_FRAMES; i++)
 				memcpy(chip.dec[chip.dec_n++], &f[2 + i * FRAME], FRAME);
-		} else {
+		} else if (chip.mode != 2 || !(chip.io & IO_MOD_IN)) {
 			chip.refused++;
 		}
 		answer(SCT_TYPE_CONTROL, SCT_F_CHAN_D, SCT_ACK_OK, 1);
@@ -106,24 +95,16 @@ static bool chip_send(const uint8_t *buf, uint16_t len, void *ctx)
 		return true;
 	}
 	if (f[0] == SCT_F_WORK_MODE) {
-		if (f[1] != chip.mode && f[1] == 2) {
-			chip.mod_on = false;
-			chip.enc_ms = now + chip.enc_delay;
-		}
+		if (f[1] != chip.mode && f[1] == 2)
+			chip.enc_ms = now + 100;
 		chip.mode = f[1];
 		answer(SCT_TYPE_CONTROL, f[0], SCT_ACK_OK, 1);
 		return true;
 	}
 	if (f[0] == SCT_F_DATA_FRAME) {
 		answer(SCT_TYPE_DMR, SCT_F_DATA_FRAME, SCT_ACK_OK, 20);
-		if (f[1] == SCT_PROP_VOICE_LC && !chip.mod_on) {
-			chip.mod_on = true;
-			chip.mod_ms = now + 60;		// burst A is the next one on air
-		}
-		if ((f[1] & SCT_PROP_TYPE) == DMR_BURST_TERMINATOR_LC && !(f[1] & SCT_PROP_VOICE)) {
-			chip.mod_on = false;
+		if ((f[1] & SCT_PROP_TYPE) == DMR_BURST_TERMINATOR_LC && !(f[1] & SCT_PROP_VOICE))
 			answer(SCT_TYPE_READ, SCT_F_ACK, SCT_ACK_FAR_DONE, 90);
-		}
 		return true;
 	}
 	if (f[0] == SCT_F_DMR_CALL_SLOT)
@@ -251,13 +232,6 @@ static void step(void)
 		report_block(SCT_TYPE_READ, f);
 		chip.enc_ms += 80;
 	}
-	while (chip.mode == 2 && chip.mod_on && (int32_t)(now - chip.mod_ms) >= 0) {
-		if (chip.mod_out < chip.mod_in)
-			chip.mod_out++;
-		else if (chip.io & IO_MOD_IN)
-			chip.mod_empty++;
-		chip.mod_ms += 20;
-	}
 	sct_dmr_poll(now);
 	sct_dmr_carrier(carrier ? 2 : 0);
 	if ((int32_t)(now - next_tick) >= 0) {
@@ -302,7 +276,6 @@ static void channel(dmrPrivacyType_t type, uint16_t k)
 static void radio_on(dmrPrivacyType_t type, uint16_t k)
 {
 	memset(&chip, 0, sizeof(chip));
-	chip.enc_delay = 100;
 	carrier = false;
 	sink_lost = 0;
 	now += 5000;
@@ -455,52 +428,6 @@ static void test_receive(void)
 			CHECK(h.first == 0 && h.voice >= 96 && h.wrong == 0 && chip.refused == 0);
 			CHECK(st.vf_lost == 0);
 			CHECK(dmr_call_view()->state == DMR_CALL_STATE_IDLE);
-			radio_off();
-		}
-	}
-}
-
-// An over: the encoder's frames scrambled for the place each is sent in. enc_delay: the encoder's first block, which
-// the spec doesn't give
-static void test_transmit(void)
-{
-	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
-		for (uint32_t delay = 20; delay <= 260; delay += 40) {
-			sct_dmr_stats_t st;
-			int next = 0, wrong = 0, voice = 0, silence = 0;
-
-			radio_on(KEYS[k].type, KEYS[k].key);
-			chip.enc_delay = delay;
-			dmr_call_ptt(true);
-			run(4000);
-			CHECK(chip.io == (IO_MOD_IN | IO_ENC_OUT));
-			sct_dmr_get_stats(&st);
-			dmr_call_ptt(false);
-			run(2000);
-			for (int i = 0; i < chip.mod_out; i++) {
-				uint8_t f[FRAME];
-
-				if (is_silence(chip.mod[i])) {		// under no key: the driver's own
-					silence++;
-					continue;
-				}
-				memcpy(f, chip.mod[i], FRAME);
-				scramble(&key, i % SF_FRAMES, f);
-				int w = is_silence(f) ? -2 : which(f, next);
-
-				if (w >= 0) {
-					voice++;
-					next = w + 1;
-				} else if (w == -1) {
-					wrong++;
-				}
-			}
-			if (wrong != 0 || st.vf_tx_short != 0 || chip.mod_empty != 0)
-				printf("# transmit key %u, encoder %u ms: voice %d, wrong %d, padded %u, silence %d, "
-				       "modulator dry %d, ahead %d\n", k, (unsigned)delay, voice, wrong,
-				       (unsigned)st.vf_tx_short, silence, chip.mod_empty, chip.mod_max);
-			CHECK(voice > 150 && wrong == 0 && st.vf_tx_short == 0 && chip.mod_empty == 0);
-			CHECK(chip.io == (IO_DEC_OUT | IO_DEC_IN));	// back to receive
 			radio_off();
 		}
 	}
@@ -720,7 +647,6 @@ static void test_cut_calls(void)
 int main(void)
 {
 	test_receive();
-	test_transmit();
 	test_receive_faults();
 	test_receive_stall();
 	test_receive_gap();

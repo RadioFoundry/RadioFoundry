@@ -4109,7 +4109,7 @@ static const uint8_t *chan_d_sent(int i)
 // Voice frames through the MCU (voice_frames, for the hotspot). Receive: the route to the MCU once the start is
 // answered, the reported blocks' frames in the voice bursts, in order, a burst waiting for its block. Transmit: the
 // route to the modulator, the queued frames two blocks at the first voice burst and then one each 80 ms, silence
-// where none are queued in time. Off: the route back to none
+// where none are queued. Off: the route back to none
 static void test_dmr_voice_frames(void)
 {
 	static const uint8_t block[] = { SCT_F_CHAN_D, 0xFF, 0x00 };
@@ -4194,31 +4194,16 @@ static void test_dmr_voice_frames(void)
 	sct_dmr_poll(t + 140);
 	const uint8_t *d = chan_d_sent(nsent - 1);
 	CHECK(d != NULL && d[0] == 0x58 && d[27] == 0x5B);
-	from = nsent;
-	for (uint32_t q = t + 220; q < t + 300; q += 5)	// none queued: its block waits for them
-		sct_dmr_poll(q);
-	for (int i = from; i < nsent; i++)
-		CHECK(chan_d_sent(i) == NULL);
-	sct_dmr_poll(t + 300);	// ... no longer than the block before lasts: silence
+	sct_dmr_poll(t + 220);	// none queued: silence
 	d = chan_d_sent(nsent - 1);
 	CHECK(d != NULL && memcmp(d, sil, 9) == 0 && memcmp(&d[27], sil, 9) == 0);
 	sct_dmr_get_stats(&st);
 	CHECK(st.vf_tx_blocks == 4 && st.vf_tx_short == 4);
-	// A relay's bursts that come after that go out whole, only later: they may as well be the ones after a lost burst
-	for (int i = 4; i < 6; i++) {
-		b = burst(DMR_BURST_VOICE, (uint8_t)i, 27);
-		for (int f = 0; f < 3; f++)
-			memset(&b.payload[9 * f], 0x50 + 3 * i + f, 9);
-		CHECK(m->tx_queue(&b));
-	}
-	sct_dmr_poll(t + 380);
-	d = chan_d_sent(nsent - 1);
-	CHECK(d != NULL && d[0] == 0x5C && d[27] == 0x5F);
 
 	// Back to receive: the route to the MCU again; off: none
 	m->tx_abort();
 	nsent = 0;
-	sct_dmr_poll(t + 385);
+	sct_dmr_poll(t + 300);
 	CHECK(nsent >= 2 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
 	nsent = 0;
 	m->voice_frames(HAL_VF_OFF);

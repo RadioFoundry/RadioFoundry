@@ -43,9 +43,7 @@
 #define VF_FRAMES		32	// voice frames held (voice_frames): a full TX queue's and a block's
 #define VF_BURST		(DMR_VOICE_BYTES / PLAY_FRAME_BYTES)
 #define VF_BLOCK_MS		80	// a CHAN_D block: PLAY_FRAMES frames of 20 ms
-#define VF_TX_PRIME		2	// blocks the modulator is kept ahead by, from the first voice burst on
-// A block whose frames the stack hasn't queued yet waits this long past its time, on the block the modulator still has
-#define VF_TX_WAIT_MS		VF_BLOCK_MS
+#define VF_TX_PRIME		2	// blocks the modulator gets at the first voice burst, then one each VF_BLOCK_MS
 // A block this far off its time (one each VF_BLOCK_MS) is another block's: the one before it was lost
 #define VF_RX_SLIP_MS		(VF_BLOCK_MS - 10)
 // The engine not run for this long: the modem task was held up, and what the chip reported meanwhile is read in the
@@ -192,10 +190,10 @@ static struct {
 
 	// Voice frames through the MCU (voice_frames): the vocoder route the chip has (VOCODER_IO_SET), a ring of
 	// VF_FRAMES (frames received for the voice bursts reported, or queued ones for the modulator), the next block's
-	// time (vf_feed: it is set). A frame's place in the call counts, not only its order: a key's stream changes with
-	// it. vf_owed: places given silence whose frames are still to come, and are dropped then. vf_void: places at the
-	// front whose frames a full ring lost. vf_filled: blocks put in for ones that seemed lost. vf_stall: when the
-	// engine last ran again after a hold-up
+	// time (vf_feed: it is set). In receive a frame's place in the call counts, not only its order: a key's stream
+	// changes with it. vf_owed: places given silence whose frames are still to come, and are dropped then. vf_void:
+	// places at the front whose frames a full ring lost. vf_filled: blocks put in for ones that seemed lost.
+	// vf_stall: when the engine last ran again after a hold-up
 	uint8_t vf;		// hal_vf_mode_t
 	bool vf_feed;
 	uint8_t vf_io, vf_head, vf_n, vf_owed, vf_void, vf_filled;
@@ -559,7 +557,7 @@ static void vf_clear(void)
 		s.play_n = s.rec_n = 0;	// the decoder's part block and the encoder's frames (rec_frame) of a call before
 }
 
-// With the ring full the oldest goes. A frame whose place went out as silence is too late
+// With the ring full the oldest goes. A received frame whose place went out as silence is too late
 static void vf_put(const uint8_t *f)
 {
 	if (s.vf_owed != 0) {
@@ -570,7 +568,7 @@ static void vf_put(const uint8_t *f)
 	if (s.vf_n == VF_FRAMES) {
 		s.vf_head = (uint8_t)((s.vf_head + 1u) % VF_FRAMES);
 		s.vf_n--;
-		s.vf_void++;
+		s.vf_void += s.tx == TX_IDLE;
 		s.st.vf_lost++;
 	}
 	memcpy(&s.vf_buf[((s.vf_head + s.vf_n) % VF_FRAMES) * PLAY_FRAME_BYTES], f, PLAY_FRAME_BYTES);
@@ -583,15 +581,14 @@ static uint8_t vf_held(void)
 	return (uint8_t)(s.vf_n + s.vf_void);
 }
 
-// The next place's frame, silence when it isn't in. A relay's bursts to send are not made here: one that comes after
-// silence went out may be late or the one after a lost burst, so it goes out whole
+// The next frame, silence when it isn't in. In receive its place is then taken
 static bool vf_take(uint8_t *f)
 {
 	if (s.vf_void != 0 || s.vf_n == 0) {
 		memcpy(f, play_silence, PLAY_FRAME_BYTES);
 		if (s.vf_void != 0)
 			s.vf_void--;
-		else if ((s.tx == TX_IDLE || s.vf == HAL_VF_CODEC) && s.vf_owed != UINT8_MAX)
+		else if (s.tx == TX_IDLE && s.vf_owed != UINT8_MAX)
 			s.vf_owed++;
 		return false;
 	}
@@ -732,18 +729,13 @@ static void vf_block(void)
 		s.st.vf_tx_blocks++;
 }
 
-// The modulator takes a block each VF_BLOCK_MS from the first voice burst on, by the MCU's clock, VF_TX_PRIME ahead. A
-// block waits for the frames of a burst not queued yet: silence in their place would leave them out. At the
-// transmission's end no more come
+// The modulator takes a block each VF_BLOCK_MS from the first voice burst on, by the MCU's clock, a few ahead
 static void vf_feed_step(void)
 {
-	while (s.vf_feed && (int32_t)(s.now - s.vf_next) >= 0) {
-		if (vf_held() < PLAY_FRAMES && s.tx != TX_ENDING && s.tx != TX_DRAIN &&
-		    (int32_t)(s.now - s.vf_next) < VF_TX_WAIT_MS)
-			return;
-		vf_block();
-		s.vf_next += VF_BLOCK_MS;
-	}
+	if (!s.vf_feed || (int32_t)(s.now - s.vf_next) < 0)
+		return;
+	vf_block();
+	s.vf_next += VF_BLOCK_MS;
 }
 
 static void vf_feed_start(void)
@@ -751,8 +743,9 @@ static void vf_feed_start(void)
 	if (!s.vf || s.vf_feed)
 		return;
 	s.vf_feed = true;
-	s.vf_next = s.now - (VF_TX_PRIME - 1) * VF_BLOCK_MS;
-	vf_feed_step();
+	for (uint8_t i = 0; i < VF_TX_PRIME; i++)
+		vf_block();
+	s.vf_next = s.now + VF_BLOCK_MS;
 }
 
 // --- TX ---
