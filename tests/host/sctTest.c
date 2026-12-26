@@ -2753,6 +2753,24 @@ static void test_dmr_rx_bs_direct(void)
 	}
 	keep_ticks = false;
 	CHECK(ticks == 10);
+
+	// A slot report and that slot's frame at the same even millisecond are one tick (the stored time had its low bit
+	// set, so on an even time the frame never matched it and one burst gave two ticks)
+	static const uint8_t found_ts2[] = { SCT_F_DMR_SLOT_FOUND, 0x87 };
+	for (uint32_t odd = 0; odd < 2; odd++) {
+		uint32_t at = 6800 + odd + 100 * odd;
+
+		keep_ticks = true;
+		nev = 0;
+		chip_packet(found_ts2, sizeof(found_ts2), SCT_TYPE_READ, at);
+		chip_packet(csbk, 13, 0x30, at);
+		ticks = 0;
+		for (int i = 0; i < nev; i++) {
+			ticks += evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == 2;
+		}
+		keep_ticks = false;
+		CHECK(ticks == 1);
+	}
 	m->stop();
 }
 
@@ -2848,6 +2866,33 @@ static void test_dmr_rx_mbc_cont(void)
 	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_MBC_CONT && ev_bursts[0].len == 12 && ev_bursts[0].crc_ok);
 	uint16_t crc = ref_crc(ev_bursts[0].payload, 10);
 	CHECK(ev_bursts[0].payload[10] == (crc >> 8) && ev_bursts[0].payload[11] == (crc & 0xFF));
+}
+
+// An MBC with two continuations (a FID 0x08 packet data grant): the first keeps all 12 octets, and the last's CRC
+// covers both continuations, as the stack checks it
+static void test_dmr_rx_mbc_two_cont(void)
+{
+	start();
+	uint8_t r[48] = { SCT_F_DMR_SLOT_FOUND, 0x02, SCT_F_DMR_CC, 0x02, SCT_F_NEW_EVENT, SCT_EV_DATA_SYNC,
+			  0x43, DMR_BURST_MBC_HEADER, 10, 0xB3, 0x08, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x03 };
+	chip_packet(r, 19, 0x30, 100);
+	uint8_t first[12] = { 0x33, 0x08, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x12, 0x34 };
+	uint8_t last[12] = { 0xB3, 0x08, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0, 0 };
+	uint8_t both[22];
+
+	r[6] = 0x43;
+	r[7] = DMR_BURST_MBC_CONT;
+	r[8] = 12;
+	memcpy(&r[9], first, 12);
+	chip_packet(r, 21, 0x30, 160);
+	memcpy(&r[9], last, 12);
+	chip_packet(r, 21, 0x30, 220);
+	CHECK(nev == 3 && ev_bursts[1].kind == DMR_BURST_MBC_CONT && ev_bursts[2].kind == DMR_BURST_MBC_CONT);
+	CHECK(!memcmp(ev_bursts[1].payload, first, 12));	// octets 10 and 11 are data here
+	memcpy(both, first, 12);
+	memcpy(both + 12, last, 10);
+	uint16_t crc = ref_crc(both, 22);
+	CHECK(ev_bursts[2].payload[10] == (crc >> 8) && ev_bursts[2].payload[11] == (crc & 0xFF));
 }
 
 static void test_dmr_rx(void)
@@ -3632,6 +3677,20 @@ static void test_dmr_restart(void)
 	answer_start(2000);
 	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
 	CHECK(d != NULL && d[0] == 2);
+
+	// The chip refuses part of a start on that channel: the start runs again and locks the slot again too
+	static const uint8_t slot_nak[] = { SCT_F_DMR_CALL_SLOT, SCT_ACK_FIELD_ERROR };
+
+	CHECK(m->start(&rmo, on_event, NULL));
+	m->rx_lock_slot(2);
+	chip_packet(slot_nak, sizeof(slot_nak), SCT_TYPE_DMR, 2100);
+	nsent = 0;
+	sct_dmr_poll(2100 + 1000);	// SCT_DMR_RESTART_MS on
+	CHECK(nsent >= 3);
+	answer_start(2100 + 1010);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 2);
+
 
 	// The port refuses enter at one restart: the next one still locks the slot
 	sct_dmr_port_t ep = port;
@@ -6373,6 +6432,7 @@ int main(void)
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
 	test_dmr_rx_mbc_cont();
+	test_dmr_rx_mbc_two_cont();
 	test_dmr_rx_bad_crc();
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
