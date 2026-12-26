@@ -226,10 +226,11 @@ feature it checks.
 
 A test may carry several feature markers. What a test needs comes from its markers and fixtures: `rf` and `radio_tx`
 need `--allow-rf`, `bench_service` and the `sdr_bench` fixture the SDR bench, `manual` a person (`--manual`, and the
-marker's `owner=` says what they do), `second_radio` a second radio, `radio_chain` two more (`--sfr-talker-port`), `usb_switch`,
-`codeplug_write` and `reboot` their `--allow-*` flags, the `microphone` fixture `--microphone`, and `factory_reset`
-`RFOUNDRY_HIL_FACTORY_RESET=1`. `tools/bringup.py` (Python 3.11 or later) resolves each
-radio's state for each feature from the board registry (`tools/boards.py`) and the board's build data:
+marker's `owner=` says what they do), `second_radio` a second radio (`--split-rx-port`), `peer_radio` one to receive
+(`--peer-port`), `strong_peer` one a few meters away (`--strong-peer-port`), `radio_chain` two more
+(`--sfr-talker-port`), `usb_switch`, `codeplug_write` and `reboot` their `--allow-*` flags, the `microphone` fixture
+`--microphone`, and `factory_reset` `RFOUNDRY_HIL_FACTORY_RESET=1`. `tools/bringup.py` (Python 3.11 or later) resolves
+each radio's state for each feature from the board registry (`tools/boards.py`) and the board's build data:
 
 | State | When |
 |---|---|
@@ -560,11 +561,12 @@ the carrier 2.5 kHz below and above the channel (`test_dmr_audio_rx_offset_wide`
 (`test_dmr_audio_rx_deviation`). Simplex speech near -75 and -55 dBm with at least 95 % of the frames and at most 0.2
 bits a frame at each (`test_dmr_audio_rx_strong`: a receiver AGC that overloads the start of every burst corrects a bit
 or more). With `--strong-peer-port`, a call from a second radio a few meters away, read at -40 dBm or more, played with
-at least 95 % of its frames and the RSSI steady (`test_dmr_audio_rx_strong_peer`: a receiver that collapses a second
-into a very strong call). TX: the radio made one call of at least 30
-frames a second of PTT with at most 10 % `voice.tx_repeats`; the bench heard a call from the radio's ID with at least
-as many frames, at most 15 % of them the AMBE silence frame, at most 10 % equal to the frame before and at least a
-tenth distinct (the test signal repeats its cycle); played back to the radio, the RX criteria without the FEC limit (the recording carries what the bench heard).
+at least 95 % of its frames decoded without error, its audio peak at least 1000 and the RSSI steady
+(`test_dmr_audio_rx_strong_peer`: a receiver that collapses a second into a very strong call). TX: the radio made one
+call of at least 30 frames a second of PTT with at most 10 % `voice.tx_repeats`; the bench heard a call from the radio's
+ID with at least as many frames, at most 15 % of them the AMBE silence frame, at most 10 % equal to the frame before and
+at least a tenth distinct (the test signal repeats its cycle); played back to the radio, the RX criteria without the FEC
+limit (the recording carries what the bench heard).
 Why: the DM-1801 Pro once played every DMR call silent with every counter clean (each burst read the same stale voice
 RAM: `voice.rx_peak` 6, exactly 3 bits corrected a frame). `voice.tx_mic_peak` 0 means the board delivered no mic
 signal (a speaker-mic cable that cuts the mic gives 0 too); it is printed, not judged.
