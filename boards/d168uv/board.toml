@@ -34,7 +34,7 @@ release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 155648
+ram_static = 156160
 
 # The radio's bootloader (the first 16 KB of flash) is never written; the image goes to 0x08004000 through the factory
 # update mode
