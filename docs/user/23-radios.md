@@ -982,8 +982,8 @@ An AT32 radio can still get its original firmware back: `rfoundry restore-stock 
 ## Retevis RT10
 
 A handheld for 902-928 MHz with a 16-position channel knob, two side keys and no display. FM receive with CTCSS
-and DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, and APRS transmit work on the radio. P25, NXDN, YSF
-and trunked channels (P25 Phase 1 and DMR Tier III) work too, on channels programmed from the computer
+and DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, and APRS transmit work on the radio.
+P25, NXDN, YSF and trunked channels (P25 Phase 1 and DMR Tier III) work too, on channels programmed from the computer
 ([hardware and bring-up state](../spec/hardware-rt10.md#9-bring-up-state)).
 
 ### Installing on the RT10

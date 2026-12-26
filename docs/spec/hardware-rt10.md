@@ -296,8 +296,8 @@ level, 2.8 dB less at the 1200 Hz tone than at the 2200 Hz tone. Receive is not 
 under `CONFIG_DMR`. A session runs in DMR: the FD6818 keeps its DMR set-up (7.1), so the receive copy carries the 4FSK
 the modem's AF ADC sees, and a transmission keys the RF through the burst sequences of 7.1 once for its whole length.
 The radio has no VFO, so the modes run on stored channels. P25 Phase 2 voice is built in but not received: it needs the
-radio's measured receive table (`rx_eq`), so a Phase 2 call on a trunked system is skipped. Checked on air at 927.5 MHz against the SDR bench, lowest
-power, the radio on its antenna:
+radio's measured receive table (`rx_eq`), so a Phase 2 call on a trunked system is skipped. Checked on air inside
+902-928 MHz against the SDR bench, lowest power, the radio on its antenna:
 
 | What | Test | Result |
 | --- | --- | --- |
@@ -339,8 +339,9 @@ receives, always on: the radio has no VFO or menu, so only a channel programmed 
 | 824-849 and 869-894 MHz | Not listed, although the synthesizer locks there: the US cellular telephone bands. The ranges beside them end 12.5 kHz short, so a 25 kHz channel's passband stays outside too |
 
 The edges are measured on one unit in 0.25 MHz steps, with 0x1A = 0x2F50 at the top of the lower half and 0x1F80 in the
-upper half. Programmed channels from 16 to 999.9875 MHz tune and lock (16 frequencies tried). The 1 MHz margin is for temperature. The band word matters on this radio: with 0x1A = 0 the synthesizer
-didn't lock anywhere tried (540-580 and 720-780 MHz).
+upper half. Programmed channels from 16 to 999.9875 MHz tune and lock (16 frequencies tried). The 1 MHz margin is for
+temperature. The band word matters on this radio: with 0x1A = 0 the synthesizer didn't lock anywhere tried (540-580 and
+720-780 MHz).
 
 Not measured: the sensitivity and the spurs. Expect only strong signals far from 902-928 MHz. The lock watch
 (radio-features.md 6.2.1) refuses to transmit when the synthesizer has no lock.

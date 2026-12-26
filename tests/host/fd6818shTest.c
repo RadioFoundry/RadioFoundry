@@ -102,7 +102,7 @@ static void test_words(void)
 	CHECK(fd6818sh_band_word(497550000) == 0x2F50);		// a UHF LO
 	CHECK(fd6818sh_band_word(575000000) == 0x2F50);		// both VCO halves have their word up to the gap
 	CHECK(fd6818sh_band_word(719000000) == 0x1F80);
-	CHECK(fd6818sh_band_word(927500000) == 0x1F80);
+	CHECK(fd6818sh_band_word(920000000) == 0x1F80);
 	CHECK(fd6818sh_band_word(1151000000) == 0x1F80);
 	CHECK(fd6818sh_band_word(1200000000) == 0x0000);
 
