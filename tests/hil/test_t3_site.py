@@ -622,6 +622,8 @@ def test_t3_pdata(trunk_tx, pytestconfig, ack):
     radio = trunk_tx
     if radio.link.view(["dmr_data"]).get("data.built") != "1":
         skip("not_built", "built without the DMR data service")
+    if "DMR_SMS" not in radio.features():
+        skip("not_built", "built without text messages")
     register(radio, s)
     returns0 = num(t3(radio), "t3.returns")
     # The standard's IP text (361-3 5.7.1): confirmed, it is delivered on the data link ACK. A confirmed TMS text would
