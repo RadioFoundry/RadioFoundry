@@ -104,8 +104,8 @@ typedef struct {
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, checks that found a frequency the radio can't receive
-	// (more than one per retune, call or neighbor site), units and calls the follower missed because the radio task
-	// was inside it
+	// (more than one per retune, call or neighbor site; approximate, both tasks count it), units and
+	// calls the follower missed because the radio task was inside it
 	uint32_t trunk_retunes, trunk_untuned, trunk_skips;
 	// Inbound bursts the follower asked: sent, and refused by the radio's transmit checks
 	uint32_t trunk_bursts, trunk_burst_refused;

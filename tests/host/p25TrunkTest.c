@@ -3139,6 +3139,14 @@ static void testUntunable(void)
 	mk_net(b, WACN, SYSID);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0xFF, "found again");
+	// Another system there: the search goes on from the lists
+	ntunes = 0;
+	mk_net(b, WACN, SYSID + 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	run_ms(&f, 3 * P25_FOLLOW_DWELL_MS + 300);
+	CHECK(view(&f).wrong_sys == 1 && ntunes >= 2, "another system there: %u tunes", ntunes);
+	for (unsigned k = 0; k < ntunes; k++)
+		CHECK(tunes[k].hz == 851006250u + 0x20 * 6250u, "not its own again: %u", tunes[k].hz);
 	p25_follow_end(&f);
 
 	// Several lists, only one channel of the last in the bands: the wait is on it, in its own list

@@ -179,8 +179,8 @@ it follow after the first wait.
 
 A candidate without a frequency (a channel number whose identifier is not known yet), or with one the receiver can't
 tune to (the `tunes` hook), is passed over, also as the one to wait on. A system programmed by number alone, with no
-identifier known, is found on the channel's own frequency. That is not tried where the lists give one: it can be a
-leftover from before the channel was trunked. With nothing at all to tune to, what the receiver hears is
+identifier known, is found on the channel's own frequency. Where the lists give one, that is tried only
+while it is what answered last: it can be a leftover from before the channel was trunked. With nothing at all to tune to, what the receiver hears is
 ignored. With WACN and
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any.
