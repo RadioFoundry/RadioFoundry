@@ -47,8 +47,8 @@ The web installer offers up to three versions on its first step, under **Version
 | **Nightly** | The newest features and fixes. Each build passed the automated tests and a test on real radios, but has had no beta test | Users who want a fix or a feature that no release has yet |
 
 A radio with no release yet shows **Development** in place of Stable, the newest build of the project. An update stays on
-the version your radio runs, and you can pick another one after the radio is connected. Report problems with Beta and
-Nightly on [GitHub](https://github.com/radiofoundry/radiofoundry/issues).
+the version your radio runs, or installs Development if your radio has no release yet. You can pick another one after the
+radio is connected. Report problems with Beta and Nightly on [GitHub](https://github.com/radiofoundry/radiofoundry/issues).
 
 ## Install with the web installer
 

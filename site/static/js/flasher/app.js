@@ -28,7 +28,7 @@ import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, keyList, hasNoScreen, offKey } from "./radiotop.js";
 import { validRef, refShort, firmwareName } from "./version.js";
-import { resolveChannel, channelChoices, channelLink } from "./channel.js";
+import { resolveChannel, channelChoices, channelLink, STABLE } from "./channel.js";
 import { verify, segments, forDevBuild } from "./manifest.js";
 import { stampedImage as stampState } from "./stamp.js";
 import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
@@ -180,7 +180,7 @@ let VERSION_REF = (() => {
 const versionShort = () => refShort(VERSION_REF);
 
 // The channel the build comes from (channel.js). An update starts from the one of the radio's build
-const boardReleases = () => S.data.releases.filter((x) => x.board === S.radio?.id);
+const boardReleases = () => (S.radio ? S.data.releases.filter((x) => x.board === S.radio.id) : null);
 const channelNow = () => resolveChannel({ versionRef: VERSION_REF, site: S.data.site, boardReleases: boardReleases(),
 	running: S.task === "update" ? S.current?.probe?.version : null });
 // Whether the build is a developer's version link: the page warns and asks first. A channel was picked on the page
@@ -192,26 +192,32 @@ function channelLabel(c) {
 	return t(`flash.channel.${c.channel}`, { version: isNaN(d) ? c.name : date(d, { dateStyle: "medium" }) });
 }
 
-// A channel picked on the page: its version link, without a reload. The features stay as they are, so the keys an update
-// compares them with take the new version
-function useVersion(version) {
+// The version link in use (null: none), without a reload. The features stay as they are, so the keys an update compares
+// them with take the new version
+function setVersion(version) {
 	const was = channelNow().ref;
 	VERSION_REF = version;
 	const rekey = (key) => (key?.startsWith(`${was}:`) ? channelNow().ref + key.slice(was.length) : key);
 	for (const o of [S.planned, S.editFrom]) if (o) o.key = rekey(o.key);
 	S.unknownKey = rekey(S.unknownKey);
-	try { sessionStorage.setItem(VERSION_STORE, version); } catch (e) { /* kept for this page only */ }
+	try {
+		if (version) sessionStorage.setItem(VERSION_STORE, version);
+		else sessionStorage.removeItem(VERSION_STORE);
+	} catch (e) { /* kept for this page only */ }
 	history.replaceState(history.state, "", channelLink(location.href, version));
+}
+
+// A channel picked on the page. The update's step can have a backup running: ending it asks as Start Over does
+function useVersion(version) {
+	if (working()) return startOver(() => setVersion(version));
+	setVersion(version);
 	render();
 }
 
+// Back to the release. An update names it: without a version it would take the channel of the radio's build.
 // redraw = false: the caller keeps its view (a build about to start), only the banner goes
 function dropVersion(redraw = true) {
-	VERSION_REF = null;
-	try { sessionStorage.removeItem(VERSION_STORE); } catch (e) { /* nothing kept */ }
-	const u = new URL(location.href);
-	u.searchParams.delete("version");
-	history.replaceState(history.state, "", u);
+	setVersion(S.task === "update" ? STABLE : null);
 	if (S.firmware?.pinned) S.firmware = null;
 	if (redraw) render();
 	else document.querySelector(".version-banner")?.remove();
@@ -235,11 +241,11 @@ function confirmVersion() {
 }
 
 // on every step while a version link is in use: what gets built, and the way back to the release. Beta and Nightly are
-// named without the warning a developer's link gets, the default not at all
+// named without the warning a developer's link gets, the default not at all, unless the radio picked has no release and
+// the step before it named one
 function versionBanner() {
-	if (!VERSION_REF) return null;
 	const c = channelNow();
-	if (c.channel === "beta" || c.channel === "nightly")
+	if (c.channel === "beta" || c.channel === "nightly" || (c.channel === "dev" && S.radio && S.data.site.release))
 		return h("div", { class: "notice info version-banner" }, h("p", {}, h("b", {}, channelLabel(c) + "."), " ", t(`flash.channel.${c.channel}_text`)));
 	if (c.channel !== "link") return null;
 	const ok = validRef(VERSION_REF);
@@ -1028,9 +1034,8 @@ function render() {
 // The channels on the first step of an install or an update, when there is more than one: the one in use marked, with
 // what it means, the others as links. Not over a developer's version link, whose banner says what gets built
 function channelChoice() {
-	const list = channelChoices(S.data.site, S.radio ? boardReleases() : null), now = channelNow();
+	const list = channelChoices(S.data.site, boardReleases()), now = channelNow();
 	if (!list.length || now.channel === "link") return null;
-	// before a radio is picked, the default is the site's release
 	const on = list.find((c) => c.channel === now.channel) || list[0];
 	const items = list.flatMap((c, i) => [i ? " · " : " ", c === on ? h("strong", { "aria-current": "true" }, channelLabel(c))
 		: h("a", { href: channelLink(location.href, c.version), onclick: (e) => { e.preventDefault(); useVersion(c.version); } }, channelLabel(c))]);

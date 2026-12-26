@@ -19,16 +19,18 @@ const BETA = { channel: "beta", ref: "v27.1b1", name: "v27.1b1" };
 
 test("the default is the radio's newest release, else main or a preview's own branch", () => {
 	assert.deepEqual(resolveChannel({ site: ALL, boardReleases: RELS }), STABLE);
-	assert.deepEqual(resolveChannel({ site: ALL }), { channel: "dev", ref: "main", name: "main" }, "a radio with no release of its own");
-	assert.equal(resolveChannel({ site: { ...ALL, branch: "feature/x" } }).ref, "feature/x");
+	assert.deepEqual(resolveChannel({ site: ALL }), STABLE, "before a radio is picked");
+	assert.deepEqual(resolveChannel({ site: ALL, versionRef: "v26.12" }), STABLE);
+	assert.deepEqual(resolveChannel({ site: ALL, boardReleases: [] }), { channel: "dev", ref: "main", name: "main" }, "a radio with no release of its own");
+	assert.equal(resolveChannel({ site: { ...ALL, branch: "feature/x" }, boardReleases: [] }).ref, "feature/x");
 	assert.equal(resolveChannel().ref, "main");
 });
 
 test("a version link: a channel by name, or a developer's link", () => {
 	const at = (versionRef, site = ALL) => resolveChannel({ versionRef, site, boardReleases: RELS });
 	assert.deepEqual(at("nightly"), NIGHTLY_BUILD);
-	assert.deepEqual(at("nightly", { branch: "main" }), { channel: "link", ref: "main", name: "main" }, "no nightly tag");
-	assert.equal(at("nightly", { nightly: { sha: "short" } }).ref, "main", "a malformed one");
+	assert.deepEqual(at("nightly", { branch: "main" }), STABLE, "no nightly tag");
+	assert.equal(at("nightly", { nightly: { sha: "short" } }).ref, "v26.12", "a malformed one");
 	assert.deepEqual(at("v27.1b1"), BETA);
 	assert.deepEqual(at("v26.12"), STABLE);
 	for (const ref of ["v26.11", "main", "feature/x", SHA]) assert.deepEqual(at(ref), { channel: "link", ref, name: ref });

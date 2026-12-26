@@ -388,7 +388,7 @@ The first step of an install or an update shows the channels, when there is more
 |---|---|---|
 | Stable | The newest release that is not a pre-release, by release name (`tools/release_version.py`) | `releases.json`, and `release` in `site.json` |
 | Beta | The newest pre-release (a `bN` tag), when it is newer than Stable | `beta` in `site.json` |
-| Nightly | The commit of the git tag `nightly`, which a maintainer moves ([release.md](release.md#nightly)) | `nightly` in `site.json`: `sha` and `date` |
+| Nightly | The commit of the git tag `nightly`, which a maintainer moves ([release.md](release.md#nightly)), when it is newer than the release's `cut` | `nightly` in `site.json`: `sha` and `date` |
 
 A release's `cut` in `releases.json` is the time its branch left main (the commit where the two meet). The pages compare
 a build from main with that time, not with the release's `git_time`, which is the time of the last fix picked to the

@@ -1118,8 +1118,8 @@ A radio with no release gets Development in place of Stable: `main`, or on a pre
 | Behavior | Detail |
 |---|---|
 | The choice | On the first step of an install, and of an update once the radio is connected, when there is more than the default. Picking one sets its version link without a reload |
-| Later steps of an install | A banner names Beta or Nightly. No question before the build: the channel was picked on the page |
-| An update | Starts on the channel of the radio's build. A beta gets the site's beta unless that is older. A build that isn't a release gets the nightly when it was made after the newest release was cut (`git_time` against `cut`), since Stable would take features away. Any other gets Stable |
+| Later steps of an install | A banner names Beta or Nightly, and Development when only other radios have a release. No question before the build: the channel was picked on the page |
+| An update | Starts on the channel of the radio's build. A beta gets the site's beta unless that is older. A build that isn't a release gets the nightly when it was made after the newest release was cut (`git_time` against `cut`), since Stable would take features away. Any other gets the default, so a radio with no release gets Development |
 | The Codeplug Editor | Offers a newer build on the same channel after a read (`channelOffer`, [codeplug-editor.md](codeplug-editor.md)) |
 
 ## Version links
@@ -1141,7 +1141,7 @@ https://<site>/flash/?version=feature/my_radio
 | On every step | A banner names the version and has "Install the latest release instead", which drops it. |
 | Before the build | The build step's button says "Get version <hash>", and a dialog asks for confirmation. The dialog can also switch to the latest release and continue with it. |
 | `#radio=` | Picks the radio, as on any flasher link. |
-| A channel's link | Without the warning banner and the question ([Channels](#channels)). `?version=nightly` builds `main`, with both, when the site has no nightly. |
+| A channel's link | Without the warning banner and the question ([Channels](#channels)). `?version=nightly` gives the default when the site has no nightly. |
 
 The feature list comes from the site's own release data. A commit with other feature names makes the build fail with
 the service's error.

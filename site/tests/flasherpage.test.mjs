@@ -751,3 +751,26 @@ test("before the first release the beta can be picked over the development build
 	await none.press("Install");
 	assert.doesNotMatch(none.text(), /Version:/, "nothing to pick from");
 });
+
+test("a radio with no release is said to get the development build, after the radio step named the site's release", async () => {
+	const data = channelData(OWN);
+	data["releases.json"].releases[0].board = "another";
+	const p = await openPage("", { data });
+	await p.press("Install");
+	assert.match(p.text(), /Version: Stable v26\.12/);
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	assert.match(p.text(), /Development \(main\)\./);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(refsFor(p), ["main"]);
+});
+
+test("an update from a developer's link that goes back to the release gets it, not the channel of the radio's build", async () => {
+	const p = await openPage("#update", { search: "?version=main", radio: new FakeVersionRadio(OWN.name, { release: "v26.12b2" }), data: channelData(OWN) });
+	await p.press("Connect", 300);
+	await p.until(/→ main/);
+	await p.press("Edit Build", 100);
+	await p.press("Build Version main");
+	await p.press("Install Latest Release Instead", 300);
+	assert.deepEqual(refsFor(p), ["v26.12"]);
+});

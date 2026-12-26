@@ -42,7 +42,7 @@ edit them into a short list of what changed for users.
 ## Nightly
 
 The installer's Nightly channel is the commit of the git tag `nightly`. A maintainer moves the tag to a commit of main
-that passed the nightly CI ([ci.md](ci.md#nightly)) and then the HIL tests on the bench radios
+that passed the nightly CI (Nightly in [ci.md](ci.md)) and then the HIL tests on the bench radios
 ([tests/hil/README.md](../../tests/hil/README.md)). No workflow moves it, because GitHub Actions never runs on lab
 hardware. The newest commit with a passing nightly CI run:
 
@@ -57,6 +57,8 @@ git tag -f nightly "$sha"
 git push -f origin refs/tags/nightly
 gh workflow run site.yml
 ```
+
+The site leaves out a nightly that the newest release already has, so move the tag after a release is cut too.
 
 ## Checklist
 

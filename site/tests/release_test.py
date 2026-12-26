@@ -47,6 +47,13 @@ class Release(unittest.TestCase):
 				site.releases = [({"board": "b", "version": "v26.11", "git_time": 9, "image": {"file": "i.bin", "size": 1, "sha256": "x"}}, "i.bin")]
 				self.assertEqual([(r["git_time"], r["cut"]) for r in site.release_list()], [(9, 5)])
 
+	def test_nightly_the_release_has_is_dropped(self):
+		nightly = {"sha": "0" * 40, "date": "2026-12-20T12:00:00Z"}	# 1797768000
+		self.assertEqual(build.newer_nightly(nightly, None), nightly)
+		self.assertEqual(build.newer_nightly(nightly, 1797768000 - 1), nightly)
+		self.assertIsNone(build.newer_nightly(nightly, 1797768000))
+		self.assertIsNone(build.newer_nightly(None, 5))
+
 	def test_footer_line(self):
 		with tempfile.TemporaryDirectory() as out:
 			site = build.Site(out, "https://github.com/o/r", "main", log=lambda *a: None)

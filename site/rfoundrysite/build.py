@@ -59,6 +59,15 @@ def load_channels(path):
 	return channels
 
 
+def newer_nightly(nightly, cut):
+	"""The nightly to offer: {"sha", "date"} of the commit the nightly tag names, None when the release has all of it
+	(the tag wasn't moved since the release's branch left main)."""
+	if not nightly or not cut:
+		return nightly or None
+	date = datetime.datetime.fromisoformat(nightly["date"].replace("Z", "+00:00"))
+	return nightly if date.timestamp() > cut else None
+
+
 # feature-matrix.md groups of developer tools that never ship in a release: not on the visitor pages
 BENCH_ONLY = {"Bench"}
 # the production address: link previews need absolute URLs (og:url, og:image)
@@ -79,8 +88,8 @@ class Site:
 		self.firmware = firmware
 		channels = channels or {}	# load_channels
 		self.beta = channels.get("beta") or ""	# a pre-release newer than the release in firmware
-		self.nightly = channels.get("nightly")	# {"sha", "date"} of the commit the nightly tag names
 		self.cut = channels.get("cut")	# when the release's branch left main
+		self.nightly = newer_nightly(channels.get("nightly"), self.cut)
 		self.strict = strict
 		self.log = log
 		self.warnings = []
@@ -99,7 +108,7 @@ class Site:
 		# (empty on a detached HEAD)
 		self.branch = os.environ.get("CF_PAGES_BRANCH") or repo.git("branch", "--show-current", default="")
 		self.git_dirty = bool(repo.git("status", "--porcelain", "--untracked-files=no"))
-		self.version = repo.git("describe", "--tags", "--always", "--dirty", default=self.git)
+		self.version = repo.git("describe", "--tags", "--match", "v*", "--always", "--dirty", default=self.git)
 		now = datetime.datetime.now(datetime.timezone.utc)
 		self.built = now.strftime("%Y-%m-%d")
 		self.built_at, self.built_iso = now.strftime("%Y-%m-%d %H:%M UTC"), now.strftime("%Y-%m-%dT%H:%MZ")
