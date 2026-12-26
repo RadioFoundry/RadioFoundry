@@ -4795,22 +4795,22 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs0);
 	int modes = hw.set_mode_calls;
 	uint32_t t0 = now;
-	// "AB": A .- (5 units), the character gap (3), B -... (9): 17 units, 1020 ms; key down 10 units, 600 ms
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	// "E5T": E . (1 unit), a character gap (3), 5 ..... (9), a gap (3), T - (3): 19 units, 1140 ms; key down 9, 540 ms
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	CHECK(mm_last[2] == MMDVM_ACK && mm_naks == 0);
 	CHECK(hw_mode == RADIO_MODE_FM && hw.set_mode_calls == modes + 1 && hw.tx_hz == 453625000 && tone.hz == 800);
 	CHECK(!sm.dmr_keyed && sm.cw_phase != 0 && hw.led[LED_RED]);
 	mm_cmd(MMDVM_GET_STATUS, NULL, 0);
 	CHECK(mm_last[2] == MMDVM_GET_STATUS && (mm_last[5] & MMDVM_STATUS_TX));	// the TX flag while it keys
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	CHECK(mm_last[2] == MMDVM_NAK);		// not idle meanwhile
-	hs_run(1500);
-	CHECK(tone.changes == 12);		// six elements
+	hs_run(1620);
+	CHECK(tone.changes == 14);		// seven elements
 	CHECK(tone.first_down_ms >= t0 + 150 && tone.first_down_ms <= t0 + 160);
-	CHECK(tone.last_up_ms - tone.first_down_ms >= 1010 && tone.last_up_ms - tone.first_down_ms <= 1030);
-	CHECK(tone.down_ms >= 590 && tone.down_ms <= 610);
+	CHECK(tone.last_up_ms - tone.first_down_ms >= 1130 && tone.last_up_ms - tone.first_down_ms <= 1150);
+	CHECK(tone.down_ms >= 530 && tone.down_ms <= 550);
 	radio_hs_cw_get_stats(&cs);
-	CHECK(cs.sent == cs0.sent + 1 && cs.wpm == 20 && !cs.active && cs.last_ms >= 1300 && cs.last_ms <= 1340);
+	CHECK(cs.sent == cs0.sent + 1 && cs.wpm == 20 && !cs.active && cs.last_ms >= 1420 && cs.last_ms <= 1460);
 	// Back: DMR mode (the modem set up again), the RX frequency, the keying armed, the TX flag clear
 	CHECK(hw_mode == RADIO_MODE_DMR && hw.set_mode_calls == modes + 2 && hw.rx_hz == 453625000 && sm.dmr_keyed);
 	CHECK(sm.cw_phase == 0 && tone.hz == 0 && !hw.led[LED_RED]);
@@ -4824,7 +4824,7 @@ static void test_hotspot_cwid(void)
 	CHECK(!sm.dmr_keyed);
 	int tx0 = hw.tx_calls;
 	radio_hs_cw_get_stats(&cs0);
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	hs_run(300);
 	radio_hs_cw_get_stats(&cs);
 	CHECK(hw.tx_calls == tx0 && tone.hz == 0 && sm.cw_phase == 0 && cs.sent == cs0.sent && !cs.active);
@@ -4837,7 +4837,7 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs0);
 
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST", 4);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST1", 5);
 	hs_run(300);
 	CHECK(sm.cw_phase != 0 && tone.hz == 800);
 	mmdvm_end();
@@ -4845,6 +4845,60 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs);
 	CHECK(cs.refused == cs0.refused + 1 && !cs.active && sm.cw_phase == 0 && tone.hz == 0 && !sm.hotspot);
 	CHECK(hw_mode == RADIO_MODE_DMR && sm.view.dmr.active);
+}
+
+// A hotspot whose host has gone silent (mmdvm_host_quiet: no time limit): nothing the radio does by itself or the user
+// asks for goes on air until hotspot mode ends
+static void test_hotspot_silent_host(void)
+{
+	hs_session_start();
+	radio_preempts = true;
+	mm_cmd(MMDVM_GET_VERSION, NULL, 0);
+	hs_configure();
+	hs_run(60000);
+	CHECK(sm.hotspot && hotspot_running() && mmdvm_host_quiet());
+	unsigned begins = sim.tx_begins, air = sim.air_count;
+	int tx = hw.tx_calls;
+
+	req(RREQ_PTT, 1);
+	hs_run(500);
+	CHECK(sm.view.tx_deny == TXDENY_HOTSPOT);
+	req(RREQ_PTT, 0);
+	hs_run(500);
+	req(RREQ_TONE_BURST, 1);
+	req(RREQ_TONE_BURST_KEY, 1);
+	hs_run(500);
+	req(RREQ_TONE_BURST_KEY, 0);
+	(void)dmr_emergency_start();	// its hot mic and alarm retries
+	hs_run(5000);
+	run(5000);
+	dmr_emergency_cancel();
+#if CONFIG_APRS
+	aprs_cfg_t c;
+
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
+	aprs_get_cfg(&c);
+	aprs_cfg_t c0 = c;
+	c.via = CONFIG_APRS_AFSK ? APRS_VIA_DMR : APRS_VIA_RF;
+	c.dmr_dst = 310999;
+	c.tx_on = true;
+	c.smart = false;
+	c.interval_s = 60;
+	aprs_set_cfg(&c, now);
+	run(200000);			// three intervals
+	(void)aprs_send_now();
+	run(5000);
+	aprs_set_cfg(&c0, now);
+#endif
+	req(RREQ_SCAN, 1);
+	req(RREQ_CH_STEP, 1);
+	hs_run(5000);
+	CHECK(sm.hotspot && hotspot_running());
+	CHECK(hw.tx_calls == tx && sim.tx_begins == begins && sim.air_count == air && tone.hz == 0);
+	mmdvm_end();
+	radio_pass();
+	run(200);
+	CHECK(!sm.hotspot && sm.view.state != RS_TX);
 }
 
 // The UI's on-the-fly DMR changes (temporary timeslot, color code and mode), hear all latched, the one-shot talk
@@ -10290,7 +10344,7 @@ static void test_p25_trunk(void)
 	site.grant_enc = false;
 	stored_trunk.sys.options = 0;
 
-	// A grant on a channel the radio can't receive: not tuned; with no voice there the follower comes back
+	// A grant on a channel the radio can't receive: refused, the receiver stays on the control channel
 	site.iden2 = true;
 	site.grant_ch = 0x200A;
 	req(RREQ_ZONE_POS, 0);
@@ -10298,9 +10352,9 @@ static void test_p25_trunk(void)
 	radio_p25_reset_stats();
 	run(3000);
 	radio_p25_stats(&st);
-	CHECK(st.trunk_untuned >= 1 && hw.rx_hz == TS_CC1);
+	CHECK(st.trunk_untuned >= 1 && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	p25t_view_text(buf, sizeof buf);
-	CHECK(strstr(buf, "p25t.voice_lost=0\n") == NULL);
+	CHECK(strstr(buf, "p25t.refused=4\np25t.refused_tg=201\n") != NULL && strstr(buf, "p25t.follows=0\n") != NULL);
 	site.grant_tg = 0;
 	site.iden2 = false;
 	run(1500);
@@ -10392,6 +10446,68 @@ static void test_p25_trunk(void)
 	CHECK(radio_p25_running() && radio_p25_trunked());
 	req(RREQ_ZONE_POS, 0);
 	far_stop();
+	site.on = false;
+}
+
+// A trunked system with frequencies outside the bands: the receiver stays on the frequency before, and what it hears
+// there never reaches the follower, though it names the same system
+#define TS_OFF_BAND	300000000u
+static void test_p25_trunk_off_band(void)
+{
+	static char buf[2048];
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	chans[1].rx_hz = TS_CC1;	// an FM channel on the site's control channel
+	add(3, "P25T sys", TS_OFF_BAND, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_OFF_BAND };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	start();
+	p25_defaults();
+
+	// Its only control channel is off the bands: never held
+	req(RREQ_ZONE_POS, 0);
+	CHECK(hw.rx_hz == TS_CC1);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_running() && radio_p25_trunked() && hw.rx_hz == TS_CC1);
+	run(6000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !hw.audio);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.blocks=0\n") != NULL && strstr(buf, "p25t.untuned=0\n") == NULL);
+
+	// No control channel programmed, so the follower never tunes: the same
+	stored_trunk.ctl_count = 0;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(3000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && hw.rx_hz == TS_CC1);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.blocks=0\n") != NULL);
+
+	// A second control channel in band: the hunt waits on it between passes, so the site is found when it comes up
+	stored_trunk.ctl_count = 2;
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .hz = TS_CC2 };
+	site.cc_hz = 0;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(4000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && hw.rx_hz == TS_CC2);
+	site.cc_hz = TS_CC2;
+	run(300);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC2);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.cc=1\n") != NULL);
+	req(RREQ_ZONE_POS, 0);
 	site.on = false;
 }
 
@@ -11215,6 +11331,7 @@ static void test_p25(void)
 {
 #if CONFIG_P25_TRUNK
 	test_p25_trunk();
+	test_p25_trunk_off_band();
 	test_p25_trunk_tx();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();
@@ -16540,6 +16657,7 @@ int main(void)
 	test_hotspot();
 	test_hotspot_session();
 	test_hotspot_cwid();
+	test_hotspot_silent_host();
 #if CONFIG_SFR
 	test_sfr_led();
 	test_sfr_roles();

@@ -96,7 +96,7 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	const p25_follow_view_t *f = &tv.v;
 
 	// The follower as the radio task last saw it (p25-trunking.md 4): on=0 when no trunked channel runs, the rest
-	// then the last one's. wacn, sysid, rfss, site all ones until heard; cc 255 none
+	// then the last one's. wacn, sysid, rfss, site all ones until heard; cc 255 the channel's own or none
 	radio_p25_trunk_view(&tv);
 	dl_text(t, "p25t.\1built=1\non=%u\nstate=%u\ncc=%u\ncc_list=%u\ncc_hz=%u\nvoice_hz=%u\n", tv.on,
 		f->state, f->cc, tv.cc_list, (unsigned)f->cc_hz, (unsigned)f->voice_hz);

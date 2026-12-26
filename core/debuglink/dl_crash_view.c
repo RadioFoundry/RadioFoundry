@@ -12,7 +12,7 @@
 void debuglink_view_crash(dl_text_t *t)
 {
 	const crash_record_t *r = crash_last();
-	dl_text(t, "crash.\1built=1\nvalid=%u\n", r != NULL);
+	dl_text(t, "crash.\1built=1\nguard=%u\nvalid=%u\n", hal_crash_stack_guarded(), r != NULL);
 	if (r == NULL)
 		return;
 	char task[CRASH_TASK_LEN + 1];

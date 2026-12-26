@@ -28,6 +28,12 @@ static inline bool radio_listen_band(uint32_t hz)
 	return false;
 }
 
+// A frequency a trunked system names (P25 or Tier III) that the receiver can tune to
+static inline bool radio_trunk_tunes(uint32_t rx_hz)
+{
+	return board_in_band(rx_hz, false) && !radio_listen_band(rx_hz);
+}
+
 // The receiver can tune to the channel: its receive frequency is in one of the board's bands (radio-features.md 6.2.2).
 // A P25 trunked channel's frequency is its system's, checked where the follower tunes
 static inline bool radio_tunes(const channel_t *ch)

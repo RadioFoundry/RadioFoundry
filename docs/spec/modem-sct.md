@@ -218,6 +218,7 @@ Frame lengths by kind:
 | Kind | Bytes |
 | --- | --- |
 | voice LC header, terminator (LC kinds) | 9 |
+| voice burst F's embedded field (PROP 0x1F) | 2 |
 | PI header, CSBK, MBC header, data header | 10 (9 for a PI header is refused, NAK 06) |
 | MBC continuation, rate 1/2 data, idle | 12 |
 | rate 3/4 data | 18 |
@@ -277,6 +278,15 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    channel change. With it, 1 call of 180 in a run against a repeater in its hang time still took the other slot,
    after a hunt that verified at its 5th report (section 10). On a simplex channel a direct mode sender with base
    station sync has no CACH, never verifies, and a restart cut its call.
+   Voice burst F's embedded field (the ALG and key ID of the PI header sent, for late entry) goes once the headers are
+   answered, before the voice's slot, as `43 1F 02 info`: its 11 information bits, big endian. The chip encodes them
+   and sends them in every superframe. It is no burst of its own: no slot is counted for it, and the voice starts when
+   the chip refuses it or gives no answer in `SCT_DMR_F_WAIT_MS` (20 ms). The first frame answer after that wait is
+   still this packet's, so a late refusal doesn't end the call as a refused voice start does. If the chip never
+   answers this packet and then refuses the voice start, the two can't be told apart, and the call goes on without
+   voice. The next call without a PI header sends 0, until the chip answers that packet in time. Measured on the SDR
+   bench: the chip accepted each packet within 2 ms, the AES overs had the field in every burst F and the clear overs
+   a null message.
 5. `TX_DONE` comes on the first ACK 0x0A at least a slot after the last frame (an earlier one is another frame's),
    also when it comes before the queue has drained, or `SCT_DMR_DONE_MS` (600 ms) after it. Then WORK_MODE
    receive. `tx_abort` goes back to receive without `TX_DONE`.
