@@ -10,9 +10,9 @@ host from tools/bench/ysf: `make -C tools/bench/ysf`, done here when the program
     ysftool.py selftest
 
 decode reads symbols through the framer and the call layer and prints the call's start, updates and end, then a
-summary: frames, FICH and DCH failures, voice frames. --voice writes the voice frames handed on to OUT: DN's as
-9-byte AMBE+2 frames (.ambe), VW's as 11-byte full-rate frames (.imbe), the form tests/data/voice and the vocoders
-read. The input is a dibit file (four symbols a byte, the first in
+summary: frames, FICH and DCH failures, voice frames. --voice writes the voice frames handed on to OUT: DN's as 9-byte
+AMBE+2 frames (.ambe), VW's as 11-byte full-rate frames (.imbe), the form tests/data/voice and the vocoders read; a
+capture with both writes the kind OUT's extension names. The input is a dibit file (four symbols a byte, the first in
 bits 7-6, as `fsk4_bench.py rx --out` writes it), one symbol a byte with --unpacked, or the bench receiver's records
 (`fsk4_bench.py rx --records`) with --records. Exit code 0 when a call was heard, else 1.
 
@@ -73,6 +73,16 @@ def voice(lines):
     dn = [bytes.fromhex(x["v"]) for x in lines if x["ev"] == "dn"]
     vw = [x for x in lines if x["ev"] == "vw"]
     return dn, [bytes.fromhex(x["v"]) for x in vw], [x["errs"] for x in vw]
+
+
+def voice_out(lines, out):
+    """The voice frames --voice writes into out: VW's for a .imbe file, DN's for a .ambe one, otherwise the kind with
+    more frames. (frames, kind, (the other kind, its frame count) when it had frames, else None)"""
+    dn, vw, _ = voice(lines)
+    ext = os.path.splitext(out)[1].lower()
+    kind = "vw" if ext == ".imbe" else "dn" if ext == ".ambe" else "vw" if len(vw) > len(dn) else "dn"
+    other = dn if kind == "vw" else vw
+    return (vw if kind == "vw" else dn), kind, (("dn" if kind == "vw" else "vw"), len(other)) if other else None
 
 
 def summary(lines):
@@ -173,9 +183,13 @@ def main():
     lines = decode(a.path, a.unpacked, a.records, voice=a.voice is not None)
     show(lines, a.json)
     if a.voice:
-        dn, vw, _ = voice(lines)
+        frames, kind, other = voice_out(lines, a.voice)
         with open(a.voice, "wb") as f:
-            f.write(b"".join(vw if vw and not dn else dn))
+            f.write(b"".join(frames))
+        if other:
+            print("ysftool: wrote %d %s frames to %s; %d %s frames not written (--voice to a %s file)" % (
+                len(frames), kind.upper(), a.voice, other[1], other[0].upper(),
+                ".imbe" if other[0] == "vw" else ".ambe"), file=sys.stderr)
     return 0 if summary(lines)[0] is not None else 1
 
 

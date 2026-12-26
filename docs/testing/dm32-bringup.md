@@ -294,8 +294,8 @@ Weak signal, -86 to -90 dBm, 3 calls each way (267 frames):
   One over of ordinary speech at 12.5 kHz: 1.8 kHz (99.9 %), rms 162 Hz. The earlier 1.3 kHz reading
   (rms 167 Hz) was before #1156 changed the FD6818's 0x40 and 0x50 in transmit; whether that explains it is not
   tested. Open: the same on set-up B. The K-plug cable cuts the mic, so key by hand with the cable out.
-- APRS transmit (section 13): decodes off air at 3.1 kHz peak (settled on the SDR bench). `test_aprs.py` on air
-  is still to run.
+- APRS transmit (section 13): decodes off air at 3.6 kHz peak with both tones within 0.6 dB (SDR bench,
+  `test_aprs.py` on air, 70 cm, a set-up A radio; 2 m measured on a set-up B radio).
 - Host link lost with the UI running (2026-10-16, after a day of transmit tests): the debug link stopped answering,
   and the diagnostics page showed `ur 0 ut 0` (not one byte received) with the host link task alive (`hb` climbing)
   and the receive interrupt enabled (`ie 05`). The boot stub still worked on the same cable, and an image that had

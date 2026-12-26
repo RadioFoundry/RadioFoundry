@@ -1674,7 +1674,7 @@ def ppp_network(radio, own_id, timeout=30.0):
         if udp is not None:
             udp.close()
         if up:
-            subprocess.run(sudo + ["sh", script, "--stop"], capture_output=True, timeout=10)
+            subprocess.run(sudo + ["sh", script, "--stop", port], capture_output=True, timeout=15)
         # pppd waits for the radio's Terminate-Ack before it lets go of the port; the debug link's first frame also
         # takes the port back from PPP (ppp.md 4)
         for _ in range(80):
@@ -2118,14 +2118,18 @@ class SdrBench:
             with open(ambe, "rb") as f:
                 req["air_ambe_hex"] = f.read().hex()
         try:
-            L.request(L.address(self.api), req, timeout=30)
-        except L.BenchLineError as e:
-            self._api_fail(e, f"a {kind} site on {carriers}")
-        st = self._site_wait(lambda s: s.get("running") and not s.get("starting")
-                             and all(m.get("registered") for m in s.get("air") or []), wait_s)
-        if st is None:
-            raise RigError(f"the bench board's {kind} site isn't running {wait_s:g} s after its start: "
-                           f"{self.site_status()}")
+            try:
+                L.request(L.address(self.api), req, timeout=30)
+            except L.BenchLineError as e:
+                self._api_fail(e, f"a {kind} site on {carriers}")
+            st = self._site_wait(lambda s: s.get("running") and not s.get("starting")
+                                 and all(m.get("registered") for m in s.get("air") or []), wait_s)
+            if st is None:
+                raise RigError(f"the bench board's {kind} site isn't running {wait_s:g} s after its start: "
+                               f"{self.site_status()}")
+        except BaseException:
+            self.site_stop()    # a site the board took but that never got ready would key for `seconds`
+            raise
         self._api_info_tx = self._api_info_rx = None      # the board started again
         return st
 
