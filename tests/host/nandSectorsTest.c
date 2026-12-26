@@ -7,7 +7,7 @@
 // data move copies a page through the buffer. Factory bad blocks carry the mark and refuse program and erase; worn
 // blocks report program or erase failures; a page can read back wrong once. A power cut after N operations tears the
 // operation in progress in one of several ways (a page half programmed with ECC failing, a page whose spare area
-// made it but not all of its data, a page that looks blank, an erase that left some pages) and fails everything after
+// made it but not all of its data, a page that looks blank, an erase that left some pages or all of them) and fails everything after
 // it until the power comes back. After each cut the region is mounted again: every sector must hold its old or its new
 // content, whole, and no other sector may change.
 #include <stdio.h>
@@ -53,6 +53,7 @@ static struct {
 	bool factory_bad[MAX_BLOCKS];
 	bool worn_program[MAX_BLOCKS], worn_erase[MAX_BLOCKS];
 	uint32_t erases[MAX_BLOCKS];
+	bool erase_cut[MAX_BLOCKS];			// the last erase was cut: what still reads back can't be relied on
 	uint32_t flip_page;				// the next program of this page reads back with a bit flipped
 	uint32_t flip_every;				// 0: never; else every n-th program reads back so
 	uint32_t erase_budget;				// 0: no limit; else the power goes at this many more erases
@@ -199,13 +200,15 @@ static nand_result_t sim_erase(void *ctx, uint16_t b)
 		return NAND_FAILED;
 	}
 	nand.erases[b]++;
+	nand.erase_cut[b] = torn;
 	if (nand.erase_budget != 0 && --nand.erase_budget == 0) {
 		nand.off = true;		// a call that would go on without end stops here, and its test fails
 	}
 	for (uint32_t p = 0; p < nand.ppb; p++) {
 		uint32_t g = b * nand.ppb + p;
-		// A torn erase: every other page erased, the others left as they were, and one page half erased
-		if (torn && (p % 2) == 1) {
+		// A torn erase: cut at once, every page still reads back; else every other page erased, the others left as
+		// they were, and one page half erased
+		if (torn && (nand.tear == TEAR_BLANK || (p % 2) == 1)) {
 			continue;
 		}
 		if (torn && p == 2) {
@@ -308,6 +311,18 @@ static bool matches_model(void)
 		if (!nand_sectors_read(&ns, s * NAND_SECTORS_SECTOR, buf, sizeof(buf)) ||
 		    memcmp(buf, &model[s * NAND_SECTORS_SECTOR], sizeof(buf)) != 0) {
 			printf("  sector %u differs\n", (unsigned)s);
+			return false;
+		}
+	}
+	return true;
+}
+
+// No sector's current record is in a block whose erase was cut
+static bool none_in_cut_erase(void)
+{
+	for (uint32_t s = 0; s < ns.sectors; s++) {
+		if (map[s] != 0xFFFFu && nand.erase_cut[(map[s] & 0x7FFFu) / nand.ppb]) {
+			printf("  sector %u is in a block whose erase was cut\n", (unsigned)s);
 			return false;
 		}
 	}
@@ -914,6 +929,7 @@ static bool cut_everywhere(const char *name, step_fn prep, step_fn step, uint16_
 			step();
 			nand.cut_at = 0;
 			CHECK(remount());
+			CHECK(none_in_cut_erase());
 			cuts++;
 			// A torn page found is dealt with once: the next mount finds none
 			nand_sectors_get_stats(&ns, &st);
@@ -982,6 +998,20 @@ static void test_power_cuts(void)
 	CHECK(gc);
 }
 
+// A sector written again after its erase is never taken for a copy, whatever is on the page after the erase record
+static void test_write_after_erase(void)
+{
+	static uint8_t c[NAND_SECTORS_SECTOR / 2];
+	fill(c, sizeof(c), 5);
+	fresh(8, 16, 10);
+	CHECK(rewrite_both(0, 1) && erase_both(0));
+	CHECK(write_both(NAND_SECTORS_SECTOR, c, sizeof(c)));		// half 0 of sector 1, right after the erase record
+	CHECK(remount() && matches_model());
+	CHECK(write_both(NAND_SECTORS_SECTOR / 2, c, sizeof(c)));	// the same as half 1 of sector 0, half 0 blank
+	CHECK(remount() && matches_model());
+	CHECK(nand.violations == 0);
+}
+
 // A power cut in every save, many in a row, in a region with a block to spare: the copies each cut leaves behind must not
 // use up the free blocks, or no write goes through again
 static void test_cuts_in_a_row(void)
@@ -1005,6 +1035,7 @@ static void test_cuts_in_a_row(void)
 			}
 			cuts += nand.off;
 			CHECK(remount());
+			CHECK(none_in_cut_erase());
 			// The sector old, erased or new, whole, and the others unchanged
 			CHECK(nand_sectors_read(&ns, at, now, sizeof(now)));
 			CHECK(memcmp(now, &model[at], sizeof(now)) == 0 || memcmp(now, blank, sizeof(now)) == 0 ||
@@ -1776,6 +1807,38 @@ static void test_format(void)
 	}
 }
 
+// Which of garbage collection's copies the mount leaves out, on regions built by hand
+static void test_copies(void)
+{
+	static uint8_t c[3][NAND_SECTORS_SECTOR];
+	for (uint32_t s = 0; s < 3; s++) {
+		fill(c[s], sizeof(c[s]), 201 + s);
+	}
+	// Two of block 1's three sectors copied, to a block each (a chip error closed the first): block 1 still counts,
+	// and both others are free again
+	nand_create(4, 16);
+	memset(model, 0xFF, sizeof(model));
+	memcpy(model, c, sizeof(c));
+	for (uint32_t s = 0; s < 3; s++) {
+		spec_record(16u + s * rec(), 10u + s, (uint16_t)s, c[s]);
+	}
+	spec_record(2 * 16, 13, 0, c[0]);
+	spec_record(3 * 16, 14, 1, c[1]);
+	CHECK(mount(4, 16, 4) && matches_model());
+	CHECK(live[1] == 3u * rec() && live[2] == 0 && live[3] == 0);
+
+	// A copy that came out wrong in block 1, made again in block 2, its original erased since: the second one counts
+	nand_create(4, 16);
+	memset(model, 0xFF, sizeof(model));
+	memcpy(model, c, 2 * sizeof(c[0]));
+	spec_record(16, 10, 0, c[0]);
+	spec_record(16u + rec(), 11, 1, c[1]);
+	nand.data[16u + rec()][100] ^= 0x01;
+	spec_record(2 * 16, 12, 1, c[1]);
+	CHECK(mount(4, 16, 4) && matches_model());
+	CHECK(nand.violations == 0);
+}
+
 // Only 2 KB and 4 KB pages: anything else is refused before the chip is touched
 static void test_page_sizes(void)
 {
@@ -1797,6 +1860,7 @@ static void run_suites(uint32_t page_size)
 	sim_page = page_size;
 	rng = 12345;
 	test_format();
+	test_copies();
 	test_page_sizes();
 	test_basic();
 	test_busy_hook();
@@ -1807,6 +1871,7 @@ static void run_suites(uint32_t page_size)
 	test_factory_mark();
 	test_tail_and_claimed();
 	test_power_cuts();
+	test_write_after_erase();
 	test_cuts_in_a_row();
 	test_settings();
 	test_cps();
