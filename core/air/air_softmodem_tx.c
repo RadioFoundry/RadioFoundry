@@ -180,6 +180,14 @@ static int64_t div_round(int64_t a, int64_t b)
 	return a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b);
 }
 
+// div_round(a, b << 28): the shift leaves a divisor under 2^32 (a library call's quick path)
+static int64_t div_round_q28(int64_t a, int32_t b)
+{
+	int64_t half = (int64_t)b << 27;
+
+	return a >= 0 ? ((a + half) >> 28) / b : -(((-a + half) >> 28) / b);
+}
+
 // a / 2^s rounded (the per-sample path's: no divide)
 static inline int32_t shr_round(int32_t a, uint8_t s)
 {
@@ -201,7 +209,6 @@ bool air_softmodem_tx_filter_open(air_softmodem_tx_t *m, const air_profile_t *p,
 	resp_t r;
 	int32_t tau_min, tau_max, b0, nbins, best_lead = 0;
 	uint32_t best = 0;
-	int64_t scale;
 
 	if (!air_softmodem_tx_filter_fit(p, bb))
 		return false;
@@ -249,11 +256,10 @@ bool air_softmodem_tx_filter_open(air_softmodem_tx_t *m, const air_profile_t *p,
 	}
 	m->lead = (uint8_t)best_lead;
 	// Q28 response to counts: the outer level is dev_outer_hz, a level unit a third of it
-	scale = (int64_t)3000 << 28;
 	for (int32_t ph = 0; ph < m->sps; ph++)
 		for (int32_t i = 0; i < m->span; i++) {
-			int64_t v = div_round(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz * bb->tx_counts_per_khz,
-					      scale);
+			int64_t v = div_round_q28(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz *
+							  bb->tx_counts_per_khz, 3000);
 
 			m->coef[ph * m->span + i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 		}
