@@ -198,7 +198,7 @@ def check_bursts(d, sent, what, min_in):
 
 def _bench_lease(request):
     """A bench lease when an SDR bench is configured (the peer transmits on a frequency it may be watching), else
-    nothing: the peer test doesn't need the bench."""
+    nothing: the peer test needs no bench, but a configured one must answer."""
     try:
         bench = request.getfixturevalue("sdr_bench")
     except pytest.skip.Exception:       # no bench configured; a configured one that fails stops the run (RigError)
@@ -393,8 +393,8 @@ def test_dmr_audio_rx_strong(radio, sdr_bench, pytestconfig):
 
 
 @pytest.mark.rf
-@pytest.mark.second_radio
-@pytest.mark.feature("dmr_voice")
+@pytest.mark.strong_peer
+@pytest.mark.feature("dmr_voice", optional=True)
 def test_dmr_audio_rx_strong_peer(radio, pytestconfig, request):
     peer_port = pytestconfig.getoption("--strong-peer-port")
     if not peer_port:
@@ -443,8 +443,9 @@ def _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem):
         heard_at = None
         try:
             peer.link.ptt(True)
-        except DebugLinkError:          # a key-up can lose the reply on a cable line shared with the PTT: keyed anyway
-            pass
+        except DebugLinkError as e:     # a key-up can lose the reply on a cable line shared with the PTT: keyed anyway
+            if e.status is not None:    # a refusal, not a lost reply
+                raise
         try:
             while time.monotonic() - t0 < PEER_S:
                 time.sleep(0.2)
@@ -483,8 +484,12 @@ def _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem):
     else:
         if d["call.rx_calls_played"] != 1:
             bad.append(f"{what}: {d['call.rx_calls_played']} calls played of {d['call.rx_calls']} heard (one expected)")
-        if d["voice.rx_in"] < 0.95 * sent:
-            bad.append(f"{what}: frames into the voice layer {d['voice.rx_in']} of {sent} sent (at least 95 %)")
+        good = d["voice.rx_in"] - d["voice.rx_bad"]
+        if good < 0.95 * sent:
+            bad.append(f"{what}: good frames into the voice layer {good} of {sent} sent (at least 95 %)")
+        peak = int(after.get("voice.rx_peak", 0))
+        if peak < PEAK_MIN:
+            bad.append(f"{what}: decoded audio peaks at {peak} < {PEAK_MIN}: silent output")
     if not late:
         bad.append(f"{what}: no signal strength reading in the call's second half (heard {samples[0][0]:.1f} s late?)")
     elif late[len(late) // 2] < top - PEER_FALL_DB:
