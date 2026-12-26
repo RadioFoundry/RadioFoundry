@@ -46,8 +46,10 @@ Rules:
   back to the saved zone position when the saved channel number is gone. It also forgets the contact names it looked
   up for IDs (a "no name" answer is cached too), so a contact added after its ID was heard or called shows by name.
 - **The built-in set.** With no codeplug stored (blank flash, `codeplug=builtin`), the radio has a small built-in
-  list of channels. The first edit *materializes* it: the built-in channels are written as stored records, the
-  bitmaps and list counts are cleared, and the edit applies on top. After that the source is `open-firmware`.
+  list of channels, those inside its transmit bands (on a radio that only receives, inside any of its bands). A radio
+  with none there has no channels. The first edit *materializes* it: the built-in channels are written as stored
+  records, the bitmaps and list counts are cleared, and the edit applies on top. After that the source is
+  `open-firmware`.
 - **A failed read is not a free slot.** The index (start-up and `codeplug_reload()`) reads each bank's in-use bitmap,
   then every record it marks. A marked record whose frequencies aren't valid BCD is dropped (an erased bank marks
   every slot); the next save in its bank clears its bit in flash. A read that fails, of a bitmap or a record, hides

@@ -9,5 +9,11 @@ TESTS   += rt10CalTest
 rt10CalTest: $(HERE)rt10CalTest.c $(HERE)../calibration_rt10.c $(HERE)../rt10.h $(ROOT)/platform/hrc7000/dmr_rfburst_timing.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
 
-run-boards:: rt10CalTest
+# The bands: receive only outside 902-928 MHz
+TESTS   += rt10BandsTest
+rt10BandsTest: $(HERE)rt10BandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $<
+
+run-boards:: rt10CalTest rt10BandsTest
 	./rt10CalTest
+	./rt10BandsTest
