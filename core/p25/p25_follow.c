@@ -135,7 +135,8 @@ static uint32_t cc_hz(const p25_follow_t *f, uint8_t i)
 }
 
 // The inbound frequency of control channel i: programmed, else its receive frequency plus its identifier's offset (its
-// channel number programmed, learned, or the one its own broadcasts give, which also finds the channel's own in cfg.cc)
+// channel number programmed, learned, or the one its own broadcasts give, which also finds the channel's own in cfg.cc,
+// the list in hand)
 static uint32_t cc_tx_hz(const p25_follow_t *f, uint8_t i)
 {
 	uint32_t hz = cc_hz(f, i);
@@ -201,17 +202,16 @@ static uint8_t cc_start(const p25_follow_t *f)
 	return f->home ? home_at(f) : f->good < cc_count(f) ? f->good : 0;
 }
 
-// A pass over the lists and the channel's own frequency, from cc
-static void hunt_pass(p25_follow_t *f, uint8_t cc, uint32_t now)
+static void hunt_pass(p25_follow_t *f, uint32_t now)
 {
 	f->tried = 0;
-	f->home_due = true;
-	f->view.cc = cc;
+	f->view.cc = cc_start(f);
 	hunt_try(f, now);
 }
 
 // A whole pass without an answer: wait on what answered last a while, longer each pass, then try them all again. Else on
-// the first of the lists that can be tuned to, else on the channel's own frequency
+// the first of the lists that can be tuned to. The channel's own frequency only where the lists give none: it can be a
+// leftover from before the channel was trunked
 static void hunt_wait(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
@@ -245,22 +245,6 @@ static void hunt_tune(p25_follow_t *f, uint32_t hz)
 	tune(f, hz, P25_FOLLOW_TUNE_CONTROL, 0);
 }
 
-// The lists are through: the channel's own frequency if none of them has it, then the wait
-static void hunt_last(p25_follow_t *f, uint32_t now)
-{
-	uint32_t hz = f->home_due && home_at(f) == 0xFF ? cc_hz(f, 0xFF) : 0;
-
-	f->home_due = false;
-	f->tried = 0xFF;	// nothing after it
-	f->t_state = now;
-	if (hz) {
-		f->view.cc = 0xFF;
-		hunt_tune(f, hz);
-	} else {
-		hunt_wait(f, now);
-	}
-}
-
 // Tune the candidate view.cc; one with no frequency yet, or none the receiver can tune to, is passed over. After the
 // last, the system's next list if it has one (the tick loads it)
 static void hunt_try(p25_follow_t *f, uint32_t now)
@@ -270,7 +254,6 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 	f->have_id = false;
 	f->t_state = now;
 	if (f->view.cc == 0xFF) {	// it answered last: before the list
-		f->home_due = false;
 		hunt_tune(f, cc_hz(f, 0xFF));
 		return;
 	}
@@ -287,7 +270,7 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 	if (f->cfg->cc_more && f->hooks->next_list)
 		f->phase = PH_LIST;
 	else
-		hunt_last(f, now);
+		hunt_wait(f, now);
 }
 
 // The candidate didn't answer, or is another system's
@@ -295,10 +278,6 @@ static void hunt_next(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
 
-	if (f->tried == 0xFF) {
-		hunt_wait(f, now);
-		return;
-	}
 	if (f->view.cc != 0xFF)
 		f->tried++;	// (the channel's own is none of the n)
 	f->view.cc = (uint8_t)(f->view.cc + 1 >= n ? 0 : f->view.cc + 1);
@@ -309,15 +288,13 @@ static void hunt_list(p25_follow_t *f, uint32_t now)
 {
 	f->hooks->next_list(f->ctx);
 	f->good = 0xFF;		// it was of the list before
-	if (f->waiting) {
+	if (!f->cfg->cc_list || f->waiting) {	// back at the first list: a wait, then the lists from there
 		hunt_wait(f, now);
-	} else if (!f->cfg->cc_list) {	// back at the first list: the pass ends, the next goes on from there
-		hunt_last(f, now);
-	} else {
-		f->tried = 0;
-		f->view.cc = 0;
-		hunt_try(f, now);
+		return;
 	}
+	f->tried = 0;
+	f->view.cc = 0;
+	hunt_try(f, now);
 }
 
 static void acc_lost(p25_follow_t *f);
@@ -330,7 +307,7 @@ static void regroup_clear(p25_follow_t *f)
 	f->regroup_opts = 0;
 }
 
-static void hunt_start(p25_follow_t *f, uint8_t cc, uint32_t now)
+static void hunt_start(p25_follow_t *f, uint32_t now)
 {
 	regroup_clear(f);
 	acc_lost(f);
@@ -339,7 +316,7 @@ static void hunt_start(p25_follow_t *f, uint8_t cc, uint32_t now)
 	f->t_nocc = now;
 	f->waiting = false;
 	f->backoff = P25_FOLLOW_BACKOFF_MS;
-	hunt_pass(f, cc, now);
+	hunt_pass(f, now);
 }
 
 // After NO_TX: to register, on a system that takes registrations
@@ -497,7 +474,7 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 	f->view.cc_hz = cc_hz(f, f->good);
 	if (!f->view.cc_hz) {
 		// Its identifier changed meanwhile, or the codeplug did: look again
-		hunt_start(f, cc_start(f), now);
+		hunt_start(f, now);
 		return;
 	}
 	f->view.state = P25_FOLLOW_CONTROL;
@@ -976,9 +953,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		if ((!any_wacn(c) && m.u.net.wacn != c->wacn) || (!any_sysid(c) && m.u.net.sysid != c->sysid)) {
 			// The channel held now speaks for another system
 			count(&f->view.wrong_sys);
-			f->good = 0xFF;
+			f->good = (uint8_t)(f->view.cc + 1 >= cc_count(f) ? 0 : f->view.cc + 1);
 			f->home = false;
-			hunt_start(f, (uint8_t)(f->view.cc + 1 >= cc_count(f) ? 0 : f->view.cc + 1), now);
+			hunt_start(f, now);
 			return;
 		}
 		if (p25_wacn_no_tx(m.u.net.wacn) || p25_sysid_no_tx(m.u.net.sysid))
@@ -1096,7 +1073,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	}
 	f->view.deny_svc = 0xFF;
 	f->seq = 1;
-	hunt_start(f, cc_start(f), now);
+	hunt_start(f, now);
 	f->seq = 2;
 }
 
@@ -1330,13 +1307,13 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 			hunt_list(f, now);
 		} else if (f->phase == PH_BACKOFF && elapsed(now, f->t_state, f->backoff)) {
 			f->backoff = f->backoff * 2 > P25_FOLLOW_BACKOFF_MAX ? P25_FOLLOW_BACKOFF_MAX : f->backoff * 2;
-			hunt_pass(f, cc_start(f), now);
+			hunt_pass(f, now);
 		}
 		break;
 	case P25_FOLLOW_CONTROL:
 		if (elapsed(now, f->t_good, P25_FOLLOW_CC_LOST_MS)) {
 			count(&f->view.cc_lost);
-			hunt_start(f, cc_start(f), now);
+			hunt_start(f, now);
 		} else {
 			acc_tick(f, now);
 		}

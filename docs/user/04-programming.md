@@ -230,9 +230,8 @@ plan entry the radio uses the plan the control channel sends.
 channel, put them in an **RX group list** and select the list on the channel. The TX contact is heard too, so replies
 to it are followed. **Follow every group of the system**
 follows calls to every talk group, not just the channel's and those in the list. **Fallback channel** is kept in the
-codeplug; the radio doesn't use it yet and keeps hunting for a control channel. The
-frequencies come from the system. The radio also tries the channel's stored receive frequency, so it can find a control
-channel that is entered by number only. Enter its frequency or a channel plan if you know them.
+codeplug; the radio doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of
+its own.
 
 ### YSF
 
