@@ -71,7 +71,7 @@ void sct_board_lock(void *ctx);
 void sct_board_unlock(void *ctx);
 
 // A boot from the modem task (a board's image switch or hook): the engine sees the chip down for its length, the task
-// runs at idle priority + 1 meanwhile (the boot is a tight bus loop). The host may be changed before (app_addr). True:
+// runs at idle priority + 1 meanwhile (the boot takes seconds). The host may be changed before (app_addr). True:
 // booted
 bool sct_board_boot(void);
 

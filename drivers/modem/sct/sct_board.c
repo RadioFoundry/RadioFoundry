@@ -69,8 +69,7 @@ bool sct_board_boot(void)
 	sct_board_lock(NULL);
 	booted = false;
 	sct_board_unlock(NULL);
-	// The boot is a tight bus loop for seconds: at the task's priority it would starve the radio task, the screen and
-	// the debug link
+	// The boot takes seconds: below the radio task, the screen and the debug link, which run meanwhile
 	vTaskPrioritySet(NULL, tskIDLE_PRIORITY + 1);
 	sct_boot_result_t r = sct_host_boot(brd->link->host, brd->link->rx, brd->boot_timeout_ms);
 	vTaskPrioritySet(NULL, task_priority);
@@ -128,7 +127,8 @@ __attribute__((hot)) void sct_board_task(void *arg)
 {
 	(void)arg;
 	task_priority = uxTaskPriorityGet(NULL);
-	// The first boot at the task's own priority: nothing else needs the CPU yet but the screen's start
+	// The first boot at the task's own priority: its wait for each answer sleeps between reads
+	// (sct_host.c), so the storage mount and the codeplug read run meanwhile
 	sct_boot_result_t r = sct_host_boot(brd->link->host, brd->link->rx, brd->boot_timeout_ms);
 	boot_result = (uint8_t)r;
 	booted = r == SCT_BOOT_OK || (brd->no_voice_ok && r == SCT_BOOT_NO_VOICE);

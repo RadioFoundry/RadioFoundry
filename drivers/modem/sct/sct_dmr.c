@@ -132,7 +132,7 @@ static struct {
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
-	bool start_timed;	// start_ms set: the first poll after the start (sct_dmr_poll)
+	bool start_timed;	// start_ms set: the first poll or packet after the start (time_start)
 	uint32_t start_ms;	// when the start's wait began
 	bool started;		// started (start called, stop not since): a restart of the chip starts the engine again
 	sct_health_t health;	// whether the chip still answers (sct_health.h)
@@ -1750,6 +1750,17 @@ static void spk_answer(void)
 		s.st.pcm_spk_wait++;
 }
 
+// The first poll or packet after a start times it: s.now can be old at the start (the first one waits out the boot),
+// and the chip's answer to it would look like a restart
+static void time_start(void)
+{
+	if (!s.start_wait || s.start_timed)
+		return;
+	s.start_timed = true;
+	s.start_ms = s.now;
+	s.restart_ms = s.now;
+}
+
 static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 {
 	sct_fields_t it;
@@ -1758,6 +1769,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 	bool ack;
 
 	s.now = now_ms;
+	time_start();
 	if (!sct_fields_begin(&it, pkt, len, false)) {
 		s.st.rx_bad++;
 		return;
@@ -2453,7 +2465,7 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 	s.vf_io = 0;	// a start resets the chip's route
 	vf_clear();
 	s.start_retried = false;
-	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): the poll times it
+	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): time_start sets the times
 	s.started = true;
 	s.sync = DMR_SYNC_NONE;
 	s.slot_verified = false;
@@ -2855,10 +2867,8 @@ void sct_dmr_poll(uint32_t now_ms)
 	}
 	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip
 	// (sct_dmr_restarted) runs the start again
-	if (s.start_wait && !s.start_timed) {
-		s.start_timed = true;
-		s.start_ms = now_ms;
-	} else if (s.start_wait && (int32_t)(now_ms - s.start_ms) >= SCT_DMR_START_WAIT_MS) {
+	time_start();
+	if (s.start_wait && (int32_t)(now_ms - s.start_ms) >= SCT_DMR_START_WAIT_MS) {
 		s.start_wait = false;
 		sct_health_fail(&s.health, SCT_FAULT_MODE, now_ms);
 	}

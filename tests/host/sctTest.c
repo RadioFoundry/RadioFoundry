@@ -275,6 +275,17 @@ static uint32_t b_now(void)
 	return bus.now;
 }
 
+// A chip that hasn't started: every read brings bytes that say nothing. The count ends a wait that never sleeps
+static uint32_t noise_reads;
+
+static uint16_t noise_read(uint8_t *buf, uint16_t max, void *ctx)
+{
+	if (++noise_reads > 2000u)
+		return 0;
+	memset(buf, 0xFF, 8);
+	return 8;
+}
+
 static void test_boot(void)
 {
 	static uint8_t block[SCT_BOOT_BLOCK_BYTES];
@@ -297,6 +308,14 @@ static void test_boot(void)
 	bus.now = 0;
 	CHECK(sct_host_boot(&h, &rx, 500) == SCT_BOOT_SILENT);
 	CHECK(bus.now >= 500 && bus.now < 510);
+
+	// Bytes at every read: a pause after each, so other tasks run, and the same deadline
+	h.read = noise_read;
+	noise_reads = 0;
+	bus.now = 0;
+	CHECK(sct_host_boot(&h, &rx, 500) == SCT_BOOT_SILENT);
+	CHECK(bus.now >= 500 && bus.now < 510 && noise_reads >= 490 && noise_reads <= 510);
+	h.read = b_read;
 
 	// Boot ROM chip: greeting, start command, ready
 	h.boot = SCT_BOOT_ROM;
@@ -4874,6 +4893,15 @@ static void test_chip_answers(void)
 	nsent = 0;
 	chip_packet(ready, sizeof(ready), SCT_TYPE_CONTROL, t + 900);
 	sct_dmr_poll(t + 901);
+	sct_dmr_get_stats(&st);
+	CHECK(st.chip_restarts == restarts && nsent == 0);
+
+	// Also when no poll has run for seconds before the start, as at the first one after the boot
+	CHECK(m->start(&cfg, on_event, NULL));
+	nsent = 0;
+	t += 5000;
+	chip_packet(ready, sizeof(ready), SCT_TYPE_CONTROL, t);
+	sct_dmr_poll(t + 1);
 	sct_dmr_get_stats(&st);
 	CHECK(st.chip_restarts == restarts && nsent == 0);
 

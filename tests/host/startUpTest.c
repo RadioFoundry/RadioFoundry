@@ -19,6 +19,8 @@ typedef enum {
 	BOARD, DISPLAY, INPUT, MOUNT, STORAGE, SETTINGS, CODEPLUG, MIGRATE, RADIO, CORE, INPUT_TASK, UI, STEPS,
 } step_t;
 
+#define UP_TO(s)	((2u << (s)) - 1u)
+
 static jmp_buf dead;
 static unsigned done;		// the steps run, a bit each
 static step_t off_in;		// the knob is turned off during this step
@@ -103,6 +105,8 @@ bool radio_power_off_busy(void) { return false; }
 void radio_req_power_off_cancel(void) { }
 bool radio_power_off_wanted(void) { return flat; }
 void ui_boot_splash(void) { }
+static int boot_texts;
+void ui_boot_text(void) { boot_texts++; CHECK(done == UP_TO(CODEPLUG)); }
 bool ui_notify(const ui_event_t *ev) { (void)ev; return true; }
 bool ui_app_power_off_due(void) { return false; }
 void input_inject_wake(void) { }
@@ -136,11 +140,10 @@ static int run_to_end(step_t off)
 
 static bool run(step_t off) { return run_to_end(off) == DIED; }
 
-#define UP_TO(s)	((2u << (s)) - 1u)
 
 int main(void)
 {
-	CHECK(!run(STEPS) && done == UP_TO(UI) && latched);
+	CHECK(!run(STEPS) && done == UP_TO(UI) && latched && boot_texts == 1);
 	// Before the mount: nothing after the input runs
 	for (int s = BOARD; s <= INPUT; s++)
 		CHECK(run((step_t)s) && done == UP_TO(INPUT));
@@ -159,6 +162,9 @@ int main(void)
 	flat = true;
 	CHECK(run_to_end(STEPS) == STAYED && !latched && deregistered);
 	flat = false;
+	// The splash: a second from its last draw, over the millisecond counter's wrap too
+	CHECK(ui_splash_holds(1599, 600) && !ui_splash_holds(1600, 600) && !ui_splash_holds(5600, 600));
+	CHECK(ui_splash_holds(100, 0xFFFFFF00u) && !ui_splash_holds(1000, 0xFFFFFF00u));
 	printf("startUpTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
