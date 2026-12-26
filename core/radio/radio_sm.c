@@ -7833,7 +7833,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_NET_USRP
 	// The host's audio replaces the microphone: never key without a way to send it
 	const hal_audio_tap_t *tap = board.audio_tap;
-	if (sm->host_audio && (tap == NULL || tap->fm_tx_inject == NULL || (tap->caps & AUDIO_TAP_FM_TX) == 0)) {
+	if (sm->host_audio && (!RFOUNDRY_FM_TX_TAP || tap == NULL || tap->fm_tx_inject == NULL ||
+			       (tap->caps & AUDIO_TAP_FM_TX) == 0)) {
 		deny(sm, TXDENY_MODE);
 		return;
 	}
@@ -7861,9 +7862,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 		return;
 	}
-#if CONFIG_NET_USRP
+#if CONFIG_NET_USRP && RFOUNDRY_FM_TX_TAP
 	// The board ends the injection itself at tx_off() / rx()
-	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
+	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull_matched, AUDIO_TAP_VOICE)) {
 		board.radio->tx_off();
 		deny(sm, TXDENY_MODE);
 		return;

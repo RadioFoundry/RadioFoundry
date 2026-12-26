@@ -19,6 +19,12 @@
 #include "debuglink/dl_fmt.h"
 #include "ui/gfx.h"
 #include "codeplug/codeplug.h"
+#if WEBCTL_MIC
+#include "usbaudio/audio_mux.h"
+#include "usbaudio/usrp.h"
+#include "radio/radio.h"
+#include "hostlink/hostlink_view.h"
+#endif
 #if CONFIG_NET_PPP
 #include "net/ppp.h"
 #endif
@@ -38,12 +44,19 @@
 
 #define JSON_MAX	640	// the status (http.c's, about 450 bytes on a DMR channel), the hello and a screen frame
 #define TEXT_MAX	WS_CTRL_MAX	// a command
+#if WEBCTL_MIC
+#define MIC_FRAME	(2u + 2u * USRP_FRAME_SAMPLES)	// a microphone frame: 'T', 0, 160 samples (5.1)
+#else
+#define MIC_FRAME	0u
+#endif
 #if CONFIG_FOTA
-#define PAYLOAD_MAX	(1u + FOTA_DATA_HDR + FOTA_CHUNK)	// 'O' and the largest FOTA request (DATA)
+#define FOTA_FRAME	(1u + FOTA_DATA_HDR + FOTA_CHUNK)	// 'O' and the largest FOTA request (DATA)
 #define FOTA_REPLY_MAX	128u	// a STATUS reply's bitmap fills what fits
 #else
-#define PAYLOAD_MAX	TEXT_MAX
+#define FOTA_FRAME	0u
 #endif
+#define BINARY_MAX	((MIC_FRAME > FOTA_FRAME) ? MIC_FRAME : FOTA_FRAME)
+#define PAYLOAD_MAX	((BINARY_MAX > TEXT_MAX) ? BINARY_MAX : TEXT_MAX)
 
 static struct {
 	int c;			// the client's connection, -1 = none
@@ -66,6 +79,12 @@ static struct {
 	uint32_t held;		// key bits this client holds down (not PTT)
 	bool ptt;		// this client holds PTT
 	bool ptt_expired;	// held to WEBCTL_PTT_MAX_MS: not again until the page lets go
+#if WEBCTL_MIC
+	bool mic;		// this client transmits its microphone audio (m1)
+	bool mic_expired;	// held to WEBCTL_PTT_MAX_MS, as ptt_expired
+	uint32_t mic_ms;
+	uint32_t mic_last_ms;	// when the last microphone frame came
+#endif
 	uint32_t ptt_ms;
 } w = { .c = -1 };
 
@@ -73,6 +92,15 @@ static char json[JSON_MAX];
 static struct {
 	uint32_t conns, commands, refused, busy, frames_out, audio_out, audio_dropped, screen_out, ptt_downs, errors, fota;
 } st;
+#if WEBCTL_MIC
+// What the microphone feed looks like on arrival (view keys webctl.mic_*): the gap between frames in ms (the page sends
+// one every 20), the jitter buffer's fill just before each push, and why keyings ended
+static struct {
+	uint32_t gap[6];	// <5, <15, <25, <40, <80, 80 and more
+	uint32_t frames, fill_min, fill_max, keyings;
+	uint32_t end_m0, end_limit, end_other;
+} mst = { .fill_min = UINT32_MAX };
+#endif
 
 // ---- sending ----
 
@@ -112,8 +140,80 @@ static const keymap_entry_t *key_entry(uint32_t bit)
 	return NULL;
 }
 
+static bool audio_ok(void);
+
+#if WEBCTL_MIC
+// A computer microphone's transmission: only where the board takes host audio into FM and the link carries audio
+static bool mic_ok(void)
+{
+	const hal_audio_tap_t *t = board.audio_tap;
+
+	return w.control && audio_ok() && t != NULL && t->fm_tx_inject != NULL && (t->caps & AUDIO_TAP_FM_TX) != 0;
+}
+
+// Ends the transmission, counting why in *why
+static void mic_stop(uint32_t *why)
+{
+	if (w.mic) {
+		w.mic = false;
+		(*why)++;
+		audio_mux_host_tx(false, false);
+		radio_req_ptt_host(false);
+	}
+}
+
+// m1: key with the client's audio (the radio's own microphone stays out, radio.h radio_req_ptt_host); m0: unkey
+static void mic_key(bool down, uint32_t now)
+{
+	if (!down) {
+		mic_stop(&mst.end_m0);
+		w.mic_expired = false;
+	} else if (!mic_ok() || w.ptt || hostlink_view.hotspot || hostlink_view.state == RS_TX) {
+		st.refused++;
+	} else if (!w.mic && !w.mic_expired) {
+		w.mic = true;
+		w.mic_ms = now;
+		w.mic_last_ms = 0;
+		mst.keyings++;
+		st.ptt_downs++;
+		audio_mux_host_tx(true, false);
+		radio_req_ptt_host(true);
+	}
+}
+
+// A microphone frame: 20 ms of 8 kHz PCM16 little-endian, taken only while the client holds m1
+static void mic_audio(const uint8_t *p, uint32_t now)
+{
+	int16_t pcm[USRP_FRAME_SAMPLES];
+
+	for (int i = 0; i < USRP_FRAME_SAMPLES; i++) {
+		pcm[i] = (int16_t)(uint16_t)(p[2 + 2 * i] | (p[3 + 2 * i] << 8));
+	}
+	uint32_t fill = audio_mux_host_tx_fill();
+
+	if (w.mic_last_ms != 0) {
+		uint32_t g = now - w.mic_last_ms;
+
+		mst.gap[g < 5u ? 0 : g < 15u ? 1 : g < 25u ? 2 : g < 40u ? 3 : g < 80u ? 4 : 5]++;
+	}
+	w.mic_last_ms = now;
+	mst.frames++;
+	if (fill < mst.fill_min) {
+		mst.fill_min = fill;
+	}
+	if (fill > mst.fill_max) {
+		mst.fill_max = fill;
+	}
+	audio_mux_host_push(pcm, USRP_FRAME_SAMPLES);
+}
+#endif
+
 static void release_all(void)
 {
+#if WEBCTL_MIC
+	mic_stop(&mst.end_other);
+	w.mic_expired = false;
+#endif
 	if (w.held != 0) {
 		input_inject_release(w.held);
 		w.held = 0;
@@ -194,6 +294,34 @@ static bool audio_ok(void)
 	}
 #endif
 	return CONFIG_NET_USRP != 0;
+}
+
+// The ceiling the page keeps its microphone audio under, in thousandths of full scale: the channel's largest deviation
+// (nominal is 60 % of it, hal_audio_tap_t.fm_tx_nominal_peak) as a share of the sample range; 360 where the board
+// doesn't say (about 2.5 kHz on a board whose full scale is 7 kHz)
+#define MIC_MAX_DEFAULT	360
+static uint16_t mic_max(void)
+{
+#if WEBCTL_MIC
+	const hal_audio_tap_t *t = board.audio_tap;
+
+	if (t != NULL && t->fm_tx_nominal_peak > 0) {
+		uint32_t m = (uint32_t)t->fm_tx_nominal_peak * 5u * 1000u / (3u * 32768u);	// peak / 0.6 / full scale
+
+		return (uint16_t)(m > 1000u ? 1000u : m < 100u ? 100u : m);
+	}
+#endif
+	return MIC_MAX_DEFAULT;
+}
+
+// The hello's "mic": the page may offer its microphone
+static bool mic_cap(void)
+{
+#if WEBCTL_MIC
+	return mic_ok();
+#else
+	return false;
+#endif
 }
 
 static bool gps_ok(void)
@@ -401,6 +529,11 @@ static void command(const uint8_t *p, uint8_t n, uint32_t now)
 			st.errors++;
 		}
 		break;
+#if WEBCTL_MIC
+	case 'm':
+		mic_key(v != 0, now);
+		break;
+#endif
 	case 'e':
 		if (!w.control || (v == 0) || (v < -127) || (v > 127)) {
 			st.refused++;
@@ -462,6 +595,34 @@ static void fota_request(uint32_t now)
 
 // ---- receiving ----
 
+// A binary frame: a FOTA request ('O') or a microphone frame ('T', 5.1); nothing takes any other
+static void binary(uint32_t now)
+{
+	(void)now;
+#if CONFIG_FOTA
+	if ((w.pn >= 2) && (w.pay[0] == 'O')) {
+		if (w.pn > FOTA_FRAME) {
+			st.errors++;
+			close_with(WS_CLOSE_TOO_BIG);	// the room beyond it is for a microphone frame
+		} else {
+			fota_request(now);
+		}
+		return;
+	}
+#endif
+#if WEBCTL_MIC
+	if ((w.pn == MIC_FRAME) && (w.pay[0] == 'T')) {
+		if (w.mic) {
+			mic_audio(w.pay, now);
+		} else {
+			st.refused++;	// the key came late or went early: the frame is dropped
+		}
+		return;
+	}
+#endif
+	close_with(WS_CLOSE_UNSUPPORTED);
+}
+
 static void frame(uint32_t now)
 {
 	ws_unmask(w.pay, w.pn, w.h.mask, 0);
@@ -469,15 +630,9 @@ static void frame(uint32_t now)
 	case WS_OP_TEXT:
 		command(w.pay, (uint8_t)w.pn, now);
 		break;
-#if CONFIG_FOTA
 	case WS_OP_BINARY:
-		if ((w.pn >= 2) && (w.pay[0] == 'O')) {
-			fota_request(now);
-		} else {
-			close_with(WS_CLOSE_UNSUPPORTED);
-		}
+		binary(now);
 		break;
-#endif
 	case WS_OP_PING:
 		send_frame(WS_OP_PONG, w.pay, w.pn);
 		break;
@@ -491,7 +646,7 @@ static void frame(uint32_t now)
 	case WS_OP_PONG:
 		break;
 	default:
-		close_with(WS_CLOSE_UNSUPPORTED);	// binary frames other than FOTA requests: nothing takes them yet
+		close_with(WS_CLOSE_UNSUPPORTED);
 		break;
 	}
 }
@@ -549,9 +704,13 @@ static void hello(void)
 
 	dl_text_init(&t, json, sizeof(json));
 	// proto and caps: what this radio takes, so a client checks instead of guessing from the version
-	dl_text(&t, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\"%s%s],\"control\":%s,\"audio\":%s,"
-		"\"keys\":[", gps_ok() ? ",\"gps\"" : "", fota_ok() ? ",\"fota\"" : "", w.control ? "true" : "false",
+	dl_text(&t, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\"%s%s],\"control\":%s,\"audio\":%s",
+		gps_ok() ? ",\"gps\"" : "", fota_ok() ? ",\"fota\"" : "", w.control ? "true" : "false",
 		audio_ok() ? "true" : "false");
+	if (mic_cap()) {
+		dl_text(&t, ",\"mic\":true,\"micmax\":%u", (unsigned)mic_max());
+	}
+	dl_text(&t, ",\"keys\":[");
 	for (uint8_t i = 0; i < board.keymap_len; i++) {
 		dl_text(&t, "%s%u", (i > 0) ? "," : "", board.keymap[i].bit);
 		if (board.keymap[i].short_action == ACT_PTT) {
@@ -721,6 +880,12 @@ void webctl_poll(uint32_t now_ms)
 		w.c = -1;
 		return;
 	}
+#if WEBCTL_MIC
+	if (w.mic && ((now_ms - w.mic_ms) >= WEBCTL_PTT_MAX_MS)) {
+		mic_stop(&mst.end_limit);
+		w.mic_expired = true;
+	}
+#endif
 	if (w.ptt && ((now_ms - w.ptt_ms) >= WEBCTL_PTT_MAX_MS)) {
 		input_inject_ptt(false, 0);
 		w.ptt = false;
@@ -788,5 +953,19 @@ void webctl_view(dl_text_t *t)
 		(unsigned)st.frames_out, (unsigned)st.audio_out, (unsigned)st.audio_dropped, w.screen,
 		(unsigned)st.screen_out, w.ptt, (unsigned)st.ptt_downs, w.gps, w.changes, (unsigned)st.fota);
 }
+
+#if WEBCTL_MIC
+// The microphone feed's counters, after the USRP view's (the net view's reply is full before them)
+void webctl_mic_view(dl_text_t *t)
+{
+	dl_text(t, "webctl.mic_frames=%u\nwebctl.mic_keyings=%u\nwebctl.mic_gap_lt5=%u\nwebctl.mic_gap_lt15=%u\n"
+		"webctl.mic_gap_lt25=%u\nwebctl.mic_gap_lt40=%u\nwebctl.mic_gap_lt80=%u\nwebctl.mic_gap_ge80=%u\n"
+		"webctl.mic_fill_min=%u\nwebctl.mic_fill_max=%u\nwebctl.mic_end_m0=%u\nwebctl.mic_end_limit=%u\n"
+		"webctl.mic_end_other=%u\n", (unsigned)mst.frames, (unsigned)mst.keyings, (unsigned)mst.gap[0],
+		(unsigned)mst.gap[1], (unsigned)mst.gap[2], (unsigned)mst.gap[3], (unsigned)mst.gap[4],
+		(unsigned)mst.gap[5], (unsigned)(mst.fill_min == UINT32_MAX ? 0 : mst.fill_min),
+		(unsigned)mst.fill_max, (unsigned)mst.end_m0, (unsigned)mst.end_limit, (unsigned)mst.end_other);
+}
+#endif
 
 #endif	// CONFIG_NET_WEBCTL

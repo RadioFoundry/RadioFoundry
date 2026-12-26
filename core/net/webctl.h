@@ -31,6 +31,11 @@ void webctl_peer_closed(int c);
 void webctl_closed(int c);
 void webctl_poll(uint32_t now_ms);
 void webctl_view(dl_text_t *t);
+// The page's microphone transmits (5.1): host audio, on a board that takes it into FM
+#define WEBCTL_MIC	(CONFIG_NET_USRP && RFOUNDRY_FM_TX_TAP)
+#if WEBCTL_MIC
+void webctl_mic_view(dl_text_t *t);	// the microphone feed's counters (the USRP view prints them)
+#endif
 // Receive audio, a 20 ms frame (USRP's reader, usrp_net.c); open: the squelch is open, only then is it sent
 void webctl_audio(const int16_t *pcm, uint32_t n, bool open);
 #endif
