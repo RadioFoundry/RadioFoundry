@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RFOUNDRY_USB } from "../static/js/flasher/link.js";
 
-class El {
+export class El {
 	constructor(tag) {
 		Object.assign(this, { tagName: tag.toUpperCase(), children: [], attrs: {}, listeners: {}, className: "", dataset: {}, style: {},
 			parent: null, hidden: false, checked: false, value: "", open: false });
@@ -113,7 +113,7 @@ function grantedPort(radio, count) {
 // refuse it; search: the page address's query (a version link); radios(data): radios.json as the page gets it, made
 // from the fixture's (board data no board has yet)
 export async function openPage(hash, { radio = null, service = null, search = "", radios = null } = {}) {
-	const calls = [];
+	const calls = [], stored = new Map();
 	const count = (name, ret) => (...args) => { calls.push(name); return ret(...args); };
 	const port = grantedPort(radio, count);
 	const serial = { getPorts: count("serial.getPorts", async () => [port]), requestPort: count("serial.requestPort", async () => port),
@@ -134,7 +134,7 @@ export async function openPage(hash, { radio = null, service = null, search = ""
 		document: { body, head: new El("head"), documentElement: { lang: "en" }, addEventListener() {}, removeEventListener() {}, createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t),
 			querySelector: () => null, getElementById: (id) => (id === "flasher" ? root : id === "i18n" ? { textContent: STRINGS } : null) },
 		location: { hash, search, pathname: "/flash/", href: `https://example.org/flash/${search}${hash}`, reload() { calls.push("reload"); } },
-		localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+		localStorage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => { stored.set(k, String(v)); }, removeItem: (k) => { stored.delete(k); } },
 		// the site's data; anything else (the build service) is only counted, with what was sent, and refused
 		fetch: async (url, init = {}) => {
 			const name = String(url).replace(/^.*data\//, "");
@@ -148,7 +148,7 @@ export async function openPage(hash, { radio = null, service = null, search = ""
 	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serial, usb, languages: ["en"], language: "en", userAgent: "node", platform: "test" } });
 	console.debug = () => {};
 	await import(`../static/js/flasher/app.js?page=${++loads}`);
-	const page = { root, body, calls, text: () => root.textContent };
+	const page = { root, body, calls, stored, text: () => root.textContent };
 	// Every button or link under the page (and its dialogs) whose text has `label`
 	page.find = (label) => [...root.all(), ...body.all()].filter((e) => (e.tagName === "BUTTON" || e.tagName === "A") && e.textContent.includes(label));
 	page.button = (label) => {

@@ -111,6 +111,15 @@ test("errors: 422 with its detail, 429, a server error, no network", async () =>
 	assert.equal(e.why, "network");
 });
 
+test("a later batch fails: the counts and the IDs of the earlier ones are on the error", async () => {
+	const ids = Array.from({ length: ERASE_MAX + 3 }, (_, i) => id(i));
+	const a = api((path, body) => (body.ids.length === ERASE_MAX ? [200, { uses: 50 }] : [429, {}]));
+	const e = await eraseData({ api: API, ids, fetchFn: a.fetchFn }).catch((x) => x);
+	assert.equal(e.why, "rate");
+	assert.deepEqual(e.done, { uses: 50, reports: 0, addressed: 0 });
+	assert.deepEqual(e.erased, ids.slice(0, ERASE_MAX));
+});
+
 test("a request: kind, message trimmed, reply_to; its id back", async () => {
 	const a = api(() => [201, { id: "r-1" }]);
 	assert.equal(await sendRequest({ api: API, kind: "copy", message: "  my data please \n", replyTo: " a@b.org ", fetchFn: a.fetchFn }), "r-1");

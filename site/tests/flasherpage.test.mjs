@@ -51,6 +51,8 @@ test("practice mode: an install of the card with variants through Write Channels
 	await p.until(/channels could not be read from the radio/);
 	assert.doesNotMatch(p.text(), /channels from the original firmware are on the radio/);
 	assert.deepEqual(portCalls(p), []);
+	assert.equal(p.stored.get("rfoundry.privacy.ids"), undefined, "a practice install has no use ID");
+	assert.doesNotMatch(p.text(), /Use ID/);
 });
 
 test("practice mode: Detect Radio connects nothing on a radio the practice run has no running simulation for", async () => {
@@ -70,6 +72,9 @@ test("a preset whose VERSION reply has no off= updates as that preset, without t
 	assert.doesNotMatch(p.text(), /Not known|check the features/);
 	await p.press("Update", 300);
 	assert.deepEqual(builtFor(p), [OWN.id]);
+	// the build request carried the use's ID, so the browser remembers it for the Privacy Requests page
+	const sent = JSON.parse(p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).find(Boolean)).id;
+	assert.deepEqual(JSON.parse(p.stored.get("rfoundry.privacy.ids")).map((x) => [x.id, x.kind, x.task]), [[sent, "use", "install"]]);
 });
 
 test("a running radio of each board a card covers is recognized by Update > Connect and Detect Radio, and its board is built", async () => {

@@ -38,16 +38,18 @@ function savedList() {
 // What happened, a sentence per kind (each with its plural form): reports deleted, uses anonymized, address removed
 function erased(c) {
 	const parts = [];
-	if (c.reports) parts.push(t("privacy.erase.done_reports", { reports: t("privacy.count.reports", { n: c.reports }) }));
+	if (c.reports) parts.push(t("privacy.erase.done_reports", { n: c.reports }));
 	if (c.uses) parts.push(t("privacy.erase.done_uses", { uses: t("privacy.count.flashes", { n: c.uses }) }));
 	if (c.addressed) parts.push(t("privacy.erase.done_addressed", { records: t("privacy.count.records", { n: c.addressed }) }));
-	return parts.length ? parts.join(" ") : t("privacy.erase.done_none");
+	return parts.join(" ");
 }
+
+const anything = (c) => !!c && Object.values(c).some((n) => n > 0);
 
 $("privacy-erase")?.addEventListener("submit", async (ev) => {
 	ev.preventDefault();
 	const out = $("privacy-erase-result"), go = $("privacy-erase-go");
-	const picked = [...$("privacy-saved-list").querySelectorAll("input[type=checkbox]")].filter((x) => x.checked).map((x) => x.value);
+	const picked = [...$("privacy-saved-list").querySelectorAll("input")].filter((x) => x.checked).map((x) => x.value);
 	const typed = parseIds($("privacy-ids").value);
 	if (typed.bad.length) return say(out, t("privacy.erase.bad_ids", { ids: typed.bad.slice(0, 5).join(", ") }), "bad");
 	const ids = [...new Set([...picked, ...typed.ids])];
@@ -57,12 +59,19 @@ $("privacy-erase")?.addEventListener("submit", async (ev) => {
 	out.replaceChildren(h("p", { class: "muted" }, t("privacy.erase.sending")));
 	try {
 		const counts = await eraseData({ api: API, ids, myIp });
+		if (!anything(counts)) return say(out, t("privacy.erase.done_none"));	// the IDs stay, to be corrected
 		forgetIds(ids);
 		savedList();
 		$("privacy-ids").value = "";
 		say(out, erased(counts), "ok");
 	} catch (e) {
-		say(out, failure(e), "bad");
+		// a later batch failed: what the earlier ones did, and their IDs go
+		if (e?.erased?.length) {
+			forgetIds(e.erased);
+			savedList();
+			$("privacy-ids").value = typed.ids.filter((x) => !e.erased.includes(x)).join("\n");
+		}
+		say(out, [anything(e?.done) ? erased(e.done) : "", failure(e)].filter(Boolean).join(" "), "bad");
 	} finally {
 		go.disabled = false;
 	}

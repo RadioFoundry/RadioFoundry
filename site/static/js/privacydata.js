@@ -78,7 +78,8 @@ async function post(api, path, body, fetchFn) {
 }
 
 // Delete the data of these IDs, and with myIp everything sent from this address: ERASE_MAX IDs a request. Returns the
-// counts added up: {uses, reports, addressed}
+// counts added up: {uses, reports, addressed}. The error of a later request has the counts until then (done) and the
+// IDs already sent (erased)
 export async function eraseData({ api, ids = [], myIp = false, fetchFn = globalThis.fetch }) {
 	const total = { uses: 0, reports: 0, addressed: 0 };
 	const batches = [];
@@ -86,7 +87,12 @@ export async function eraseData({ api, ids = [], myIp = false, fetchFn = globalT
 	if (!batches.length) batches.push([]);
 	for (const [i, batch] of batches.entries()) {
 		const body = { ...(batch.length ? { ids: batch } : {}), ...(myIp && i === 0 ? { my_ip: true } : {}) };
-		const j = await post(api, "privacy/erase", body, fetchFn);
+		let j;
+		try {
+			j = await post(api, "privacy/erase", body, fetchFn);
+		} catch (e) {
+			throw i ? Object.assign(e, { done: total, erased: ids.slice(0, i * ERASE_MAX) }) : e;
+		}
 		for (const k of Object.keys(total)) total[k] += Number(j[k]) || 0;
 	}
 	return total;

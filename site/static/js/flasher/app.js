@@ -357,10 +357,11 @@ function flashStarted(what) {
 	S.useId = null;
 	S.endedUse = null;	// a new use: the last one's ID line goes until this one ends
 	showUseId();
+	rememberId({ id, kind: "use", task: what?.task || S.task || "", radio: S.radio?.name || "" });
 	const sent = fetch(new URL("flashes", API), { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ id, tool: "web", tool_version: S.data.site.version || "", languages: browserLanguages(), ...stockLog(), ...(S.adapter ? { adapter: S.adapter } : {}), ...what }) }).catch(() => {});
 	S.lastFlashId = id;
-	return (S.lastStarted = { id, sent, marked: new Set(), task: what?.task || S.task || "" });
+	return (S.lastStarted = { id, sent, marked: new Set() });
 }
 
 // The ended use's flash log ID, small under the step, for privacy requests (support/privacy.html); render() places
@@ -375,7 +376,7 @@ function showUseId() {
 	const el = render.useId, id = S.endedUse;
 	if (!el) return;
 	el.replaceChildren(...(id ? [t("flash.use_id.label"), " ", h("code", {}, id), " · ",
-		h("a", { href: `${HOME}support/privacy.html` }, t("flash.use_id.link"))] : []));
+		h("a", { href: `${HOME}support/privacy.html`, target: "_blank", rel: "noopener" }, t("flash.use_id.link"))] : []));
 	el.hidden = !id;
 }
 
@@ -396,9 +397,8 @@ async function flashFinished(started, error = null) {
 	if (error) errorText(error);
 	else diag.note("flash finished");
 	if (!started) return;
-	// the ID is shown and remembered for the privacy page (privacydata.js) once the use ends, fail or not
+	// the ID is shown once the use ends, fail or not
 	S.endedUse = started.id;
-	rememberId({ id: started.id, kind: "use", task: started.task, radio: S.radio?.name || "" });
 	showUseId();
 	await started.sent;
 	// the readout may have come after the start (the backup task), so the end carries it too
@@ -1813,6 +1813,7 @@ const selectionKey = (sel) => `${VERSION_REF || ""}:${sel.radio.id}:${JSON.strin
 // One image from the build API: asked for, waited for (said(status) while it is queued or built; false ends the wait)
 // and checked against its manifest. {manifest, image, build}, or null when the wait ended
 async function buildImage({ board, flashBoard, ref, features, options, id }, said) {
+	if (id) rememberId({ id, kind: "use", task: "install", radio: S.radio?.name || "" });	// a build that is never written, too
 	let b = await api("POST", "builds", { board, ref, features, options, tool: "web", tool_version: S.data.site.version || "", task: "install", id,
 		...(id ? { languages: browserLanguages() } : {}) });
 	while (b.status === "queued" || b.status === "running") {
@@ -4038,6 +4039,7 @@ async function main() {
 		S.step = 1;
 	}
 	render();
+	if (location.hash === "#privacy") document.getElementById("privacy")?.scrollIntoView();	// the steps pushed the notice down
 }
 
 main();
