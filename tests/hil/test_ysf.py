@@ -336,7 +336,6 @@ def ysf_decode(job, done=None):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-@pytest.mark.needs_switch("VFO")
 @pytest.mark.parametrize("kind", list(TX_KINDS))
 def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig, kind):
     lines, stats, v0, grew = tx_over(radio, sdr_bench, pytestconfig, vw=kind == "vw")
@@ -349,7 +348,6 @@ def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig, kind):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-@pytest.mark.needs_switch("VFO")
 def test_ysf_tx_position(radio, sdr_bench, pytestconfig):
     import rfoundry_gps
     from rfoundry_debug import APRS_POS_SRCS
@@ -393,17 +391,15 @@ def ysf_on_vfo(radio, v, hz, tx_dgid, rx_dgid, vw=False):
     old = settings_of(v)
     want = {"mode": "ysf", "ysf.on": "1", "ysf.run.tx_dgid": str(tx_dgid), "ysf.run.rx_dgid": str(rx_dgid),
             "ysf.run.tx_vw": "1" if vw else "0"}
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
         try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
             L.ysf_settings(tx_dgid=tx_dgid, rx_dgid=rx_dgid, vw=vw)
             if radio.core().get("mode") != "ysf":
                 L.dmr_fields(mode="ysf")
             try:
                 v0 = radio.wait_for(lambda x: all(x.get(k) == w for k, w in want.items()), 3.0,
-                                    sections=("core", "ysf", "ysf_rx"), what="YSF on the VFO")
+                                    sections=("core", "ysf", "ysf_rx"), what="YSF")
             except AssertionError:
                 x = radio.view(["ysf"])
                 if vw and x.get("ysf.tx_vw") == "1" and x.get("ysf.run.tx_vw") == "0" and \
@@ -429,7 +425,7 @@ def tx_over(radio, sdr_bench, pytestconfig, vw, before=None):
     if not sdr_bench.can_fsk4_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     with ysf_on_vfo(radio, v, hz, TEST_DGID, 0, vw) as v0:
-        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        assert v0.get("tx_hz") == str(hz), f"the radio transmits on {v0.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         if before is not None:
             before()
@@ -537,7 +533,6 @@ def rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos=None, voice_
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 @pytest.mark.parametrize("variant", list(RX_KINDS))
 def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
     kind, pos = RX_KINDS[variant]
@@ -633,7 +628,7 @@ def test_ysf_tx_refused_no_codec(radio, pytestconfig):
     # Without a callsign PTT is refused too, but the codec is checked first (radio_sm.c): no_codec either way
     with ysf_on_vfo(radio, v, hz, TEST_DGID, 0, vw=False) as v0:
         # A regression would key: only on the run's YSF frequency, at the lowest power
-        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        assert v0.get("tx_hz") == str(hz), f"the radio transmits on {v0.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         calls0 = as_int(v0.get("ysf.tx_calls")) or 0
         deny = None
@@ -658,7 +653,6 @@ def test_ysf_tx_refused_no_codec(radio, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 def test_ysf_rx_speech(radio, sdr_bench, pytestconfig):
     ambe = speech_file(pytestconfig, "--ambe", 9)
     if radio.view(["dmr"]).get("dmr.codec") != "1":
@@ -809,7 +803,7 @@ def test_ysf_room_command_tx(radio, sdr_bench, pytestconfig):
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     L = radio.link
     with ysf_on_vfo(radio, v, hz, 0, 0) as v0:
-        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        assert v0.get("tx_hz") == str(hz), f"the radio transmits on {v0.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         # Home's # opens Rooms on a YSF channel (user manual, Rooms); its first row, Refresh, asks the node where it is
         L.key("hash")
