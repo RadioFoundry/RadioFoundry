@@ -286,9 +286,9 @@ pin to DAC). FM receive sets PD_CTRL bit 1 (B off); DMR and FM transmit must cle
 The HR_C7000's own baseband DACs are a separate pair, set by its DAC_CONTROL
 ([modem-hrc7000.md](modem-hrc7000.md) 4, step 14). The driver's start-up value 0x8000001B powers the modem's DAC B down,
 sets its low-power bit and the undocumented b3 / b0. In DMR the board writes 0x80000000, both on at full power, as the
-radio's own firmware does at start-up (it then leaves the register alone, in every mode). FM, P25 and NXDN keep
-0x8000001B: the board writes it back when DMR mode ends and when a P25 or NXDN session opens, and writes 0x80000000
-again when the session closes in DMR mode. Which signal that DAC drives on this board is not known. Part of the DMR
+radio's own firmware does at start-up (it then leaves the register alone, in every mode). FM, P25, NXDN and YSF
+keep 0x8000001B: the board writes it back when DMR mode ends and when a P25, NXDN or YSF session opens, and writes
+0x80000000 again when the session closes in DMR mode. Which signal that DAC drives on this board is not known. Part of the DMR
 burst-start changes (8.5).
 
 ### 3.9 GPIO banks and the pin index scheme
@@ -856,9 +856,13 @@ as in the radio's own firmware. It comes on again however the transmission ends,
 simplex hotspot is keyed between its transmissions, so no receive set-up follows to turn it on. The last burst's TX off
 turns it on (`hrc_dmr_tx_last_out`), about 25 ms before the slot engine ends the transmission, because a direct answer
 can come in that slot ([modem-hrc7000.md](modem-hrc7000.md) 5.2a). The board's `tx_done` (`hrc_dmr_board_t`) turns it on
-at an end that isn't known at the TX off: an abort or a stall. Checked on
-the host only (`receiveControlTest`, `hrc7000DmrTest`), not on a radio. In P25 and NXDN the LNA comes back on after every
+at an end that isn't known at the TX off: an abort or a stall. In P25, NXDN and YSF the LNA comes back on after every
 burst.
+
+Measured with the other DMR changes (DAC_CONTROL in 3.8, 0x40 and 0x50 in 8.3) on 2026-12-26: one DM-32UV on set-up A,
+UHF, low power into a dummy load, five DMR transmissions per build. The rms symbol error fell from 84-87 Hz to 44-48 Hz,
+and the eye SNR rose from 17.1 to 23.1 dB. Both builds had 7E=B027 in DMR, not today's B037 (8.2). The LNA at a
+transmission's end is checked on the host only (`receiveControlTest`, `hrc7000DmrTest`).
 
 **Settling after a burst of ours.** Each change of the FD6818 from transmit to receive starts its receiver again: the
 symbols it gives the modem grow to full size with a time constant of about 6 ms, at every level tried. A repeater

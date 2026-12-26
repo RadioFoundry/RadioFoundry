@@ -144,6 +144,8 @@ void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t bw, uint32_t hz)
 	}
 	if (tx) {
 		chip.state = FD6818_STATE_IDLE;	// to RX: straight from TX (hardware-dm32.md 8.5)
+	} else {
+		bandwidth = bw;
 	}
 	enter_state(tx ? FD6818_STATE_TX : FD6818_STATE_RX);
 }
@@ -431,8 +433,9 @@ static void burst(bool last)
 	burst_on(no_wait, no_wait);
 	assert(!lna_uhf && chip.tx && chip.taken == (rf_b ? BAND_WORD : TX_WORD));
 	tx_last = last;
+	bandwidth = 0;
 	burst_off(no_wait);
-	assert(!chip.tx);
+	assert(!chip.tx && bandwidth == fd.variant->bw_dmr);
 }
 
 // 0x40 through a DMR transmission (hardware-dm32.md 8.3): the bursts on the TX word, all receiving on the band word,
@@ -519,14 +522,17 @@ static void test_burst_band_word(void)
 static void dmr_transmission(uint32_t ch)
 {
 	assert(DAC_CTL == DAC_DMR);
+	trace_clear();
 	keyed(ch);
+	assert((strstr(trace, "audio=0") == NULL) == rf_b);	// muted at key-up on set-up A alone
 	trace_clear();
 	burst(false);
 	assert(!lna_uhf);
 	// Set-up A sends on the TX word and leaves 0x50 muted; set-up B unmutes at every burst
 	TRACE_IS(rf_b ? "lna=0 tx=1 audio=1 tx=0 " : "lna=0 40=34D2 tx=1 tx=0 ");
+	trace_clear();
 	burst(true);
-	assert(RECEIVING() && DAC_CTL == DAC_DMR);
+	assert(RECEIVING() && DAC_CTL == DAC_DMR && strstr(trace, "audio=0") == NULL);
 	dmr_board.tx_end();
 }
 
@@ -545,9 +551,10 @@ static void session_transmission(uint32_t ch, uint16_t bw)
 		burst_on(no_wait, no_wait);
 		TRACE_IS("lna=0 tx=1 audio=1 ");
 		trace_clear();
+		bandwidth = 0;
 		burst_off(no_wait);
 		TRACE_IS("tx=0 lna=1 ");	// the LNA after every burst
-		assert(fd6818_dmr_bw(&fd) == bw);
+		assert(bandwidth == bw);	// the session's receive filter back
 	}
 	trace_clear();
 	dmr_board.tx_end();
