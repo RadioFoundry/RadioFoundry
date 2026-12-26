@@ -557,6 +557,47 @@ def ui_flags(r):
     return as_int(storage(r).get("settings.ui_flags"))
 
 
+@pytest.mark.feature("display_flip")
+@pytest.mark.needs_switch("UI_SETTINGS")
+@pytest.mark.reboot
+def test_display_flip_survives_restart(home):
+    r = home
+    before = storage(r).get("settings.display_flipped")
+    if before is None:
+        skip("no_hw", "the firmware reports no display rotation hook")
+    after = "1" if before == "0" else "0"
+
+    def toggle():
+        for key in ("ok", "7", "2"):
+            r.press(key)
+        group = wait_screen(r, "group", "Display settings")
+        # After Flip display come Hint row, Talkgroup name first (DMR only), and Language.
+        following = 2 + ("DMR" in r.features())
+        for _ in range(as_int(group["ui.count"]) - following - 1):
+            r.press("down")
+        r.press("ok")
+        r.go_home()
+
+    def wait_saved(value):
+        r.wait_for(lambda s: s.get("settings.display_flipped") == value and s.get("settings.dirty") == "0",
+                   timeout=8.0, sections=("storage",), what="display orientation saved")
+
+    try:
+        toggle()
+        wait_saved(after)
+        r.link.reboot(0, r.link.chip()["token"])
+        r.link.close()
+        time.sleep(2.0)
+        r.reconnect(30.0)
+        r.go_home()
+        wait_saved(after)
+    finally:
+        r.go_home()
+        if storage(r).get("settings.display_flipped") == after:
+            toggle()
+            wait_saved(before)
+
+
 @pytest.mark.feature("ui_color")
 def test_theme_is_kept(home):
     """Settings > Display > Theme: Light is stored (settings.theme) and the screen changes; back to Dark after."""

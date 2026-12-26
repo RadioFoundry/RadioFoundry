@@ -70,6 +70,8 @@ void sim_worst(bool on);
 void sim_lock_on_back(bool on);
 // No key lock (board.no_key_lock, a mobile), until set back; sim_reset leaves it
 void sim_no_key_lock(bool on);
+void sim_display_flip_enable(bool supported);
+bool sim_display_flipped(void);
 // In text entry * types a space and 0 starts at + (board.text_star_space), until set back; sim_reset leaves it
 void sim_star_space(bool on);
 

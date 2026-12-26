@@ -242,6 +242,9 @@
 #ifndef CONFIG_UI_SETTINGS
 #define CONFIG_UI_SETTINGS		1
 #endif
+#ifndef CONFIG_DISPLAY_FLIP
+#define CONFIG_DISPLAY_FLIP		0
+#endif
 #ifndef CONFIG_SCAN
 #define CONFIG_SCAN			1
 #endif

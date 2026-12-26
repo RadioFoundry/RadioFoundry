@@ -4390,6 +4390,11 @@ msgid "Large text"
 msgstr "大字体"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_FLIP_DISPLAY"
+msgid "Flip display"
+msgstr "翻转显示"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "提示行"

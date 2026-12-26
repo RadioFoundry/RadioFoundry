@@ -75,6 +75,11 @@ static const uint8_t init_unlock_b[] = {
 
 static const uint8_t madctl_by_type[4] = { 0xA0, 0x60, 0xE0, 0xA0 };
 
+static uint8_t madctl(const st7735_t *p)
+{
+	return madctl_by_type[p->type & 3] ^ p->madctl_xor;
+}
+
 static bool is_bgr(const st7735_t *p)
 {
 	return (p->type & 3) == 3 && !p->force_rgb;
@@ -150,7 +155,7 @@ static void setup(const st7735_t *p, bool pulse)
 		cmd1(b, 0xFD, type == 2 ? 0x4F : 0x40);
 		slpout |= run_table(b, init_unlock_b, sizeof(init_unlock_b));
 	}
-	cmd1(b, CMD_MADCTL, madctl_by_type[type] ^ p->madctl_xor);
+	cmd1(b, CMD_MADCTL, madctl(p));
 	cmd1(b, CMD_COLMOD, 0x05);	// 16 bits per pixel
 	b->cmd(CMD_INVOFF);		// the reset's state, for a panel not reset (st7735_invert)
 	if (slpout) {
@@ -174,6 +179,15 @@ void st7735_init(const st7735_t *p)
 void st7735_restart(const st7735_t *p)
 {
 	setup(p, false);
+}
+
+void st7735_set_flipped(const st7735_t *p, bool flipped)
+{
+	const st7735_bus_t *b = p->bus;
+	const uint8_t mirror_axes = 0xC0u;	// MY and MX; keep the axis exchange and color order
+	b->begin();
+	cmd1(b, CMD_MADCTL, madctl(p) ^ (flipped ? mirror_axes : 0u));
+	b->end();
 }
 
 void st7735_write_rows(const st7735_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1)

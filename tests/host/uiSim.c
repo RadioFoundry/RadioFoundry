@@ -667,6 +667,9 @@ static int render_geom(const sim_geom_t *g, const char *dir, bool shots, const c
 			if (!gallery_shot(i, c, g, name, sizeof name, script, sizeof script))
 				continue;
 			sim_reset(g, SIM_MAP_K);
+#if CONFIG_DISPLAY_FLIP
+			sim_display_flip_enable(strcmp(g->name, "160x128") == 0);
+#endif
 			if (!sim_run(script, err, sizeof err)) {
 				printf("FAIL gallery %s %s: %s\n", g->name, name, err);
 				fails++;

@@ -2265,6 +2265,14 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	case UI_SET_THEME:
 		ui_theme_set((uint8_t)v);
 		break;
+#if CONFIG_DISPLAY_FLIP
+	case UI_SET_DISPLAY_FLIP:
+		if (board.display != NULL && board.display->set_flipped != NULL) {
+			board.display->set_flipped(v != 0);
+			gfx_invalidate();
+		}
+		break;
+#endif
 	case UI_SET_ACCENT:
 		ui_accent_set((uint8_t)v);
 		break;

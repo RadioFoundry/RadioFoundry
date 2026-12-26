@@ -582,6 +582,11 @@ switch = "UI_COLOR"
 hardware = "a color display"
 spec = "docs/spec/ui.md"
 
+[feature.display_flip]
+switch = "DISPLAY_FLIP"
+hardware = "a display with a rotation hook"
+spec = "docs/spec/ui.md"
+
 [feature.font_xl]
 switch = "FONT_XL"
 spec = "docs/spec/ui.md"

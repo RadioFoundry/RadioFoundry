@@ -17,6 +17,7 @@
 #include "app/rtos_static.h"
 #include "ui.h"
 #include "ui_app.h"
+#include "ui_nav.h"
 #include "ui_screens.h"
 #include "ui_svc.h"
 #include "input/input.h"
@@ -263,8 +264,15 @@ void ui_boot_splash(void)
 __attribute__((noinline)) void ui_boot_text(void)
 {
 	char line1[17], line2[17];
+	bool again = false;
 	ui_svc_boot_text(line1, line2);
-	if (line1[0] != '\0' || line2[0] != '\0')
+#if CONFIG_DISPLAY_FLIP
+	// The first splash came before the settings: drawn again the way up they say
+	again = ui_svc_setting_get(UI_SET_DISPLAY_FLIP) != 0;
+	if (again)
+		ui_apply_setting(UI_SET_DISPLAY_FLIP, 1);
+#endif
+	if (again || line1[0] != '\0' || line2[0] != '\0')
 		ui_boot_message(line1, line2);
 }
 
