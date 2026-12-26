@@ -80,6 +80,7 @@ is `tools/bringup.py list --radio <id>`.
 | `channel_list` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `channel_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `zone_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `contact_scope` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `contact_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `volume_bar` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `talkaround` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -317,6 +318,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `ZONE_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CONTACT_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
+| `CONTACT_SCOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TRUNK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `P25_PHASE2` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
@@ -364,7 +366,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Channels list: every channel by number, a channel's settings (hub 5) | `CHANNEL_LIST` | 18,320 | 16,580 |  |
 | Channel editor: edit a channel, New channel from current settings, text entry | `CHANNEL_EDIT` | 14,532 | 13,368 | Needs `CHANNEL_LIST`. Without it a channel's settings are read only |
 | Zone editor: move, add, copy and remove channels in a zone; rename, copy and delete a zone | `ZONE_EDIT` | 5,188 | 5,480 | Needs `CHANNEL_EDIT`. Also about 1.3 KB of RAM |
-| Contact editor: a new contact from Find or a call's actions (name, ID, type, timeslot) | `CONTACT_EDIT` | 1,728 | 1,892 | Needs `CHANNEL_EDIT` and `DMR` |
+| Contact editor: a new contact from Find or a call's actions (name, ID, type, mode, timeslot) | `CONTACT_EDIT` | 2,264 | 2,364 | Needs `CHANNEL_EDIT` and `DMR` |
+| Contact names, contact lists and new contacts by mode and system ([codeplug-native.md](spec/codeplug-native.md) 2.1, [ui.md](spec/ui.md) 2.6) | `CONTACT_SCOPE` | 1,632 | 1,600 | Needs `DMR`. Reading, keeping and writing a contact's scope is in every build with DMR |
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |

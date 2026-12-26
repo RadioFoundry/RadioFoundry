@@ -71,6 +71,7 @@ typedef enum {
 
 typedef struct {
 	uint8_t scr;
+	uint8_t modes;		// a contact list: the modes (CONTACT_SCOPE_*) it was opened for, 0: read the channel's (ui.md 2.6)
 	uint16_t focus, top;
 	uint16_t arg;		// zone index, settings group, message index, info page
 } ui_frame_t;
@@ -81,6 +82,7 @@ typedef struct {
 	bool group;		// a talkgroup (else a person)
 	uint32_t heard_tg;	// a person heard on this talkgroup (0 = privately / unknown)
 	bool saved;		// in the contacts
+	uint8_t scope;		// a P25 or NXDN caller: the mode (CONTACT_SCOPE_*) a contact made from it is for, else 0
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
 
@@ -224,6 +226,21 @@ bool ui_dual_vfo_key(void);			// the VFO key: the selected channel to / from the
 // Filtered lists: row i -> raw index; the filter text
 uint16_t ui_filter_count(void);
 uint16_t ui_filter_raw(uint16_t i);
+#if CONFIG_CONTACT_SCOPE
+// Contact lists by mode (ui.md 2.6): Contacts, Find, Talk to and the channel editor's TX contact list leave out the
+// contacts that aren't for the channel's mode, and then have a row that shows them
+#define UI_RAW_SHOW_ALL	0xFFFFu		// that row's raw row in a filtered list
+extern bool ui_contacts_all;		// every contact shows: the user's choice, until the radio is back on Home
+extern bool ui_contacts_other;		// the list being built met one for another mode
+// Before a pass over the contacts: a list just opened, typed in or switched is for this channel's mode (FM and the rest:
+// every contact). Any other pass keeps the mode it has, so nothing moves under the focus when the channel changes
+void ui_contacts_begin(const channel_t *ch);
+// Whether a contact with this scope is in that list. match: it matches what is typed, so the list says it's there
+bool ui_contact_listed(uint8_t scope, bool match);
+// The row "Show all contacts", and OK on it in a filtered list or Find
+void ui_show_all_item(ui_item_t *it, bool on);
+void ui_show_all_flip(void);
+#endif
 const char *ui_filter_text(void);
 void ui_filter_reset(void);
 void ui_filter_rebuild(void);
@@ -244,8 +261,8 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 uint8_t ui_t9_key(char c);
 // Does any word of text start with the keys typed (digits '0'..'9')? Digits in the text match themselves
 bool ui_t9_match(const char *text, const char *keys);
-// Find: rerun the search for ui_st query; the screen's rows
-void ui_find_run(void);
+// Find: rerun the search for ui_st query; the screen's rows. Returns the row Show all contacts, 0 when it isn't there
+uint16_t ui_find_run(void);
 void ui_find_set(const char *q);
 const char *ui_find_query(void);
 
@@ -273,8 +290,9 @@ uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);
 // The recent entry as an actions target (the caller of a heard call, the target of one we made)
 void ui_recent_target(const ui_recent_t *r, ui_target_t *t);
-// Name of a contact by ID from the codeplug ("" if none); talkgroup = a group contact
-bool ui_contact_name(uint32_t id, bool group, char *out);
+// A DMR contact's name by ID from the codeplug ("" if none), by its scope: the system's own first (codeplug_channel_system,
+// CODEPLUG_SYSTEM_NONE for none); group: a talkgroup's
+bool ui_contact_name(uint32_t id, bool group, uint8_t system, char *out);
 
 // Diagnostics, emergency, banners (ui_app.c)
 #if CONFIG_DMR_TRUNK

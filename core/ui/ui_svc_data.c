@@ -10,6 +10,7 @@
 #include "ui_svc.h"
 #include "dmr/dmr_data_api.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/contact_scope.h"
 #include "hal_time.h"
 
 static dmrDataMessage_t inbox_message;	// shared by the UI task; too big for its stack
@@ -20,11 +21,12 @@ uint32_t ui_svc_feat_data(void)
 	       (CONFIG_ZONE_SHARE ? UI_FEAT_ZONE_SHARE : 0);
 }
 
-static void contact_name(uint32_t id, bool group, char *out, size_t len)
+// system: the channel's for a station heard now, CODEPLUG_SYSTEM_NONE for a stored message
+static void contact_name(uint32_t id, uint8_t system, char *out, size_t len)
 {
 	contact_t c;
 	out[0] = 0;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (codeplug_contact_find_name(id, false, CONTACT_SCOPE_DMR, system, &c)) {
 		strncpy(out, c.name, len - 1);
 		out[len - 1] = 0;
 	}
@@ -49,7 +51,7 @@ static void message_copy(ui_msg_t *out)
 	out->group = inbox_message.group;
 	out->unread = inbox_message.unread;
 	out->age_ms = hal_millis() - inbox_message.receivedAt;
-	contact_name(inbox_message.src, false, out->name, sizeof out->name);
+	contact_name(inbox_message.src, CODEPLUG_SYSTEM_NONE, out->name, sizeof out->name);
 	strncpy(out->text, inbox_message.text, UI_MSG_TEXT_MAX);
 	out->text[UI_MSG_TEXT_MAX] = 0;
 }
@@ -177,7 +179,7 @@ void ui_svc_poll(void)
 	default:
 		return;		// ARS changes and checks of us stay off the screen
 	}
-	contact_name(d.id, false, ev.name, sizeof ev.name);
+	contact_name(d.id, ev.kind == UI_EV_MESSAGE ? CODEPLUG_SYSTEM_NONE : ui_svc_channel_system(), ev.name, sizeof ev.name);
 	ui_notify(&ev);
 }
 #endif

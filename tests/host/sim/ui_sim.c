@@ -33,6 +33,7 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
+//   airname:<name>              the P25 or NXDN caller's contact name (RADIO_AIR_SRC_NAME; '_' for a space)
 //   ysfrx:<call>,<dgid>[,w|o|v|d|e] a YSF call: w VW, e our own echoed, o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
@@ -109,6 +110,8 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/contact_scope.h"
+#include "codeplug/codeplug_records.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -1242,7 +1245,23 @@ bool ui_svc_write_contact(uint16_t index, const contact_t *c)
 }
 #endif
 
+// Scopes put on the codeplug's contacts ("ctscope"), and the systems they can name ("ctsys")
+static uint8_t sim_ct_scope[CODEPLUG_CONTACTS_MAX + 1u];
+#define SIM_SYSTEMS	8u
+static struct { uint8_t modes; char name[CODEPLUG_NAME_LEN + 1]; } sim_ct_sys[SIM_SYSTEMS];
+
+static bool sim_contact(uint16_t index, contact_t *out);
+
 bool codeplug_contact(uint16_t index, contact_t *out)
+{
+	if (!sim_contact(index, out))
+		return false;
+	if (sim_ct_scope[index] != 0)
+		out->scope = sim_ct_scope[index];
+	return true;
+}
+
+static bool sim_contact(uint16_t index, contact_t *out)
 {
 	for (uint8_t i = 0; i < n_ct_edits; i++) {
 		if (sim_ct_edits[i].index == index) {
@@ -1302,6 +1321,42 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	return codeplug_contact_find_index(id, group, out) != 0;
 }
+
+bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
+{
+	uint8_t best = 0;
+	contact_t c;
+	for (uint16_t i = 1; id != 0 && i <= CODEPLUG_CONTACTS_MAX; i++) {
+		if (codeplug_contact(i, &c) && c.id == id && (c.type != CONTACT_PRIVATE) == group &&
+		    codeplug_scope_rank(c.scope, mode, system) > best) {
+			best = codeplug_scope_rank(c.scope, mode, system);
+			*out = c;
+		}
+	}
+	return best != 0;
+}
+
+uint8_t codeplug_scope_modes(uint8_t scope)
+{
+	if (scope >= CONTACT_SCOPE_SYSTEM && scope < CONTACT_SCOPE_SYSTEM + SIM_SYSTEMS &&
+	    sim_ct_sys[scope - CONTACT_SCOPE_SYSTEM].modes != 0)
+		return sim_ct_sys[scope - CONTACT_SCOPE_SYSTEM].modes;
+	return scope != 0 && scope <= CONTACT_SCOPE_ALL ? scope : CONTACT_SCOPE_ALL;
+}
+
+#if CODEPLUG_MODE_RECORDS
+// Only the name, for the contact editor
+int codeplug_system(uint8_t n, codeplug_system_t *s, uint8_t *block, uint16_t cap)
+{
+	(void)block;
+	(void)cap;
+	if (n >= SIM_SYSTEMS || sim_ct_sys[n].modes == 0)
+		return -1;
+	memset(s, 0, sizeof *s);
+	strcpy(s->name, sim_ct_sys[n].name);
+	return 0;
+}
+#endif
 
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
 {
@@ -3121,6 +3176,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	n_edits = 0;
 	n_ct_edits = 0;
+	memset(sim_ct_scope, 0, sizeof sim_ct_scope);
+	memset(sim_ct_sys, 0, sizeof sim_ct_sys);
 	sim_late[UI_SET_POS_FIXED_ALT - UI_SET_RAM_COUNT] = POSITION_ALT_NONE;	// no altitude, as a radio starts
 	sim_names_reset();
 	sim_cp_serial = 0;
@@ -3411,6 +3468,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "ts") == 0) snprintf(got, sizeof got, "%u", view.dmr.ts);
 	else if (strcmp(key, "cc") == 0) snprintf(got, sizeof got, "%u", view.dmr.cc);
 	else if (strcmp(key, "temporary") == 0) snprintf(got, sizeof got, "%u", view.temporary);
+	else if (strcmp(key, "ctscope") == 0)	// of the contact saved last
+		snprintf(got, sizeof got, "%u", n_ct_edits > 0 ? sim_ct_edits[n_ct_edits - 1].c.scope : 0u);
 	else if (strcmp(key, "writes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.codeplug_writes);
 	else if (strcmp(key, "checks") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.radio_checks);
 	else if (strcmp(key, "alerts") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.call_alerts);
@@ -3981,6 +4040,15 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
+#if CONFIG_AIR
+	if (strcmp(t, "airname") == 0) {
+		snprintf(RADIO_AIR_SRC_NAME(&view), sizeof RADIO_AIR_SRC_NAME(&view), "%s", arg != NULL ? arg : "");
+		for (char *c = RADIO_AIR_SRC_NAME(&view); *c; c++)
+			*c = *c == '_' ? ' ' : *c;
+		changed();
+		return true;
+	}
+#endif
 #if CONFIG_NXDN
 	if (strcmp(t, "nxdnrx") == 0) {
 		unsigned src = 0, dst = 0;
@@ -4500,6 +4568,36 @@ static bool run_token(char *t, char *err, size_t len)
 		full_contacts = (uint16_t)n;
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "ctscope") == 0) {	// ctscope:<contact>[-<last>],<scope byte>
+		unsigned a = 0, b = 0, scope = 0;
+		if (arg == NULL || (sscanf(arg, "%u-%u,%i", &a, &b, (int *)&scope) != 3 &&
+				    sscanf(arg, "%u,%i", &a, (int *)&scope) != 2) || a == 0 || a > CODEPLUG_CONTACTS_MAX ||
+		    b > CODEPLUG_CONTACTS_MAX) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		do
+			sim_ct_scope[a] = (uint8_t)scope;
+		while (++a <= b);
+		return true;
+	}
+	if (strcmp(t, "chsys") == 0 && arg != NULL) {	// chsys:<system>: the channel on view is on this system (DMR)
+		view.ch.kind = CODEPLUG_KIND_DMR_AES;
+		view.ch.system = (uint8_t)atoi(arg);
+		changed();
+		return true;
+	}
+	if (strcmp(t, "ctsys") == 0) {		// ctsys:<system>,<modes>,<name>
+		unsigned n = 0, modes = 0;
+		char name[CODEPLUG_NAME_LEN + 1] = "";
+		if (arg == NULL || sscanf(arg, "%u,%u,%16s", &n, &modes, name) != 3 || n >= SIM_SYSTEMS) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		sim_ct_sys[n].modes = (uint8_t)modes;
+		strcpy(sim_ct_sys[n].name, name);
 		return true;
 	}
 	if (strcmp(t, "channels") == 0 && arg != NULL && strcmp(arg, "full") == 0) {

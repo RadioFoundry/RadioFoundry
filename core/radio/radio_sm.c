@@ -19,6 +19,7 @@
 #include "hal_dtmf.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
 #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
+#include "codeplug/contact_scope.h"
 #if CONFIG_ZONE_WRITE
 #include "codeplug/zone_edit.h"
 #define ZONE_WRITE_BUSY()	zone_edit_busy()
@@ -1965,8 +1966,9 @@ static void add_name(radio_sm_t *sm, const contact_t *c)
 	memcpy(n->name, c->name, sizeof(n->name));
 }
 
-// A name for an ID: the channel's contacts (talk target, listen list), then the lookup cache, then every codeplug
-// contact and, for a private ID, the DMR ID database (both read from flash once per ID, the answer cached, "" too)
+// A name for a DMR ID: the channel's contacts (talk target, listen list), then the lookup cache, then every codeplug
+// contact by its scope (the channel's system, DMR, every mode) and, for a private ID, the DMR ID database (both read from
+// flash once per ID and system, the answer cached, "" too)
 static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
 {
 	out[0] = '\0';
@@ -1979,8 +1981,9 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
 			return;
 		}
 	}
+	uint8_t system = codeplug_channel_system(&sm->view.ch);
 	for (uint8_t i = 0; i < RADIO_LOOKUPS; i++) {
-		if (sm->lookups[i].id == id && sm->lookups[i].group == group) {
+		if (sm->lookups[i].id == id && sm->lookups[i].group == group && sm->lookups[i].system == system) {
 			memcpy(out, sm->lookups[i].name, CODEPLUG_NAME_LEN + 1);
 			return;
 		}
@@ -1989,9 +1992,10 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
 	sm->lookup_next = (uint8_t)((sm->lookup_next + 1u) % RADIO_LOOKUPS);
 	n->id = id;
 	n->group = group;
+	n->system = system;
 	n->name[0] = '\0';
 	contact_t c;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (codeplug_contact_find_name(id, group, CONTACT_SCOPE_DMR, system, &c)) {
 		memcpy(n->name, c.name, sizeof(n->name));
 	} else if (!group) {
 		char text[DMR_IDDB_TEXT_MAX + 1];
@@ -2002,6 +2006,8 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
 	}
 	memcpy(out, n->name, CODEPLUG_NAME_LEN + 1);
 }
+
+static listen_list_t rx_list;	// an RX group list being read: only the radio task uses it, too big for its stack
 
 // The channel's talk target and listen list from the codeplug contacts, with their names for the screens
 static void dmr_load_channel(radio_sm_t *sm)
@@ -2041,10 +2047,9 @@ static void dmr_load_channel(radio_sm_t *sm)
 			sm->manual = false;
 		add_name(sm, &c);
 	}
-	static listen_list_t list;	// only the radio task uses it
-	if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &list)) {
-		for (uint8_t i = 0; i < list.count; i++) {
-			if (!codeplug_contact(list.contacts[i], &c)) {
+	if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &rx_list)) {
+		for (uint8_t i = 0; i < rx_list.count; i++) {
+			if (!codeplug_contact(rx_list.contacts[i], &c)) {
 				continue;
 			}
 			if (c.type != CONTACT_PRIVATE && sm->listen_count < CODEPLUG_LIST_LEN) {
@@ -5214,7 +5219,6 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 	t->rx_tone = ch.rx_tone;
 #if CONFIG_DMR
 	if (ch.mode == RADIO_MODE_DMR) {
-		static listen_list_t list;	// only the radio task uses it
 		contact_t c;
 		t->color_code = ch.color_code & 0x0Fu;
 		t->timeslot = ch.timeslot == 2 ? 2 : 1;
@@ -5231,9 +5235,9 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 			if (talk != 0 && codeplug_contact(talk, &c)) {
 				t->talk_group = c.type == CONTACT_PRIVATE ? 0 : c.id;
 			}
-			if (ch.listen_list != 0 && codeplug_listen_list(ch.listen_list, &list)) {
-				for (uint8_t k = 0; k < list.count && t->group_count < RX2_GROUPS; k++) {
-					if (codeplug_contact(list.contacts[k], &c) && c.type != CONTACT_PRIVATE) {
+			if (ch.listen_list != 0 && codeplug_listen_list(ch.listen_list, &rx_list)) {
+				for (uint8_t k = 0; k < rx_list.count && t->group_count < RX2_GROUPS; k++) {
+					if (codeplug_contact(rx_list.contacts[k], &c) && c.type != CONTACT_PRIVATE) {
 						t->groups[t->group_count++] = c.id;
 					}
 				}
@@ -7306,24 +7310,83 @@ static bool air_running(void)
 	return on;
 }
 
-// The engine's view into the radio view. True when it changed
+// Whether this contact names the caller: a private one with its ID
+static bool names_caller(uint16_t index, uint32_t src, contact_t *c)
+{
+	return index != 0 && codeplug_contact(index, c) && c->type == CONTACT_PRIVATE && c->id == src && c->name[0] != '\0';
+}
+
+// The channel's contact, else the first of its RX group list, that names the caller, whatever its scope
+static bool channel_names_caller(const channel_t *ch, uint32_t src, contact_t *c)
+{
+	if (names_caller(ch->contact, src, c)) {
+		return true;
+	}
+	if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &rx_list)) {
+		for (uint8_t i = 0; i < rx_list.count; i++) {
+			if (names_caller(rx_list.contacts[i], src, c)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// The caller's name on P25 and NXDN (#1141): its private contact in the codeplug, the contacts these modes' talk
+// groups come from: the channel's own contacts whatever their scope, else by scope. Looked up once per caller ID, mode,
+// system and channel's contacts (a contact search reads flash). Not the DMR ID database: P25 and NXDN IDs are numbered
+// apart from DMR's. True when the name changed
+static bool air_name(radio_sm_t *sm, uint32_t src, uint8_t mode)
+{
+	const channel_t *ch = &sm->view.ch;
+	uint8_t system = codeplug_channel_system(ch);
+	if (src == sm->air_name_id && (src == 0 || (mode == sm->air_name_mode && system == sm->air_name_sys &&
+						    ch->contact == sm->air_name_contact && ch->listen_list == sm->air_name_list))) {
+		return false;
+	}
+	sm->air_name_id = src;
+	sm->air_name_mode = mode;
+	sm->air_name_sys = system;
+	sm->air_name_contact = ch->contact;
+	sm->air_name_list = ch->listen_list;
+	char name[CODEPLUG_NAME_LEN + 1] = "";
+	contact_t c;
+	if (src != 0 && (channel_names_caller(ch, src, &c) || codeplug_contact_find_name(src, false, mode, system, &c))) {
+		memcpy(name, c.name, sizeof(name));
+	}
+	if (strcmp(name, RADIO_AIR_SRC_NAME(&sm->view)) == 0) {
+		return false;
+	}
+	memcpy(RADIO_AIR_SRC_NAME(&sm->view), name, sizeof(name));
+	return true;
+}
+
+// The engine's view into the radio view, and its caller's name. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
+	bool moved = false;
+	uint32_t src = 0;
+	uint8_t mode = CONTACT_SCOPE_P25;
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
-		return radio_ysf_poll(&sm->view.ysf);
+		moved = radio_ysf_poll(&sm->view.ysf);
+		return air_name(sm, 0, 0) || moved;	// YSF names its caller by callsign
 	}
 #endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
-		return radio_nxdn_poll(&sm->view.nxdn);
-	}
+		moved = radio_nxdn_poll(&sm->view.nxdn);
+		src = sm->view.nxdn.src;
+		mode = CONTACT_SCOPE_NXDN;
+	} else
 #endif
+	{
 #if CONFIG_P25
-	return radio_p25_poll(&sm->view.p25);
-#else
-	return false;
+		moved = radio_p25_poll(&sm->view.p25);
+		src = sm->view.p25.src;
 #endif
+	}
+	return air_name(sm, src, mode) || moved;
 }
 
 // A call on the channel (our NAC or RAN): it shows as a reception, whether or not it plays
@@ -7451,6 +7514,8 @@ static void air_stop(radio_sm_t *sm)
 		board.radio->tx_off();
 	}
 	sm->air_tx = false;
+	sm->air_name_id = 0;		// the caller's name ends with the mode: DMR uses its slot next
+	RADIO_AIR_SRC_NAME(&sm->view)[0] = '\0';
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
 #endif
@@ -9082,6 +9147,14 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
 #endif
+#if CONFIG_AIR
+	sm->air_name_id = 0;	// the same for the P25 or NXDN caller's name: looked up again at the next poll
+#if CONFIG_DMR
+	if (!sm->dmr_running) {	// a P25 or NXDN caller's name out of DMR's caller name slot (not a DMR call's own)
+		sm->view.dmr.call.src_name[0] = '\0';
+	}
+#endif
+#endif
 	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
 	bool vfo = sm->view.vfo;
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
@@ -10080,13 +10153,13 @@ static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 }
 
 // A typed or picked ID or talkgroup. One that is a codeplug contact takes the contact's timeslot override, as a contact
-// picked by its index does (RREQ_DMR_CONTACT): the screens name a target by its ID only
+// picked by its index does (RREQ_DMR_CONTACT): the screens name a target by its ID only. By number, whatever the scope
 static void dmr_target_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
 	bool private_call = ((uint32_t)req->arg >> 24) & 1u;
 	contact_t c;
-	uint8_t ts = id != 0 && codeplug_contact_find(id, !private_call, &c) ? c.timeslot : 0;
+	uint8_t ts = id != 0 && codeplug_contact_find_target(id, !private_call, &c) != 0 ? c.timeslot : 0;
 	dmr_set_manual(sm, id, private_call, ts == 2 ? 2 : ts == 1 ? 1 : 0, true, ((uint32_t)req->arg >> 25) & 1u);
 }
 

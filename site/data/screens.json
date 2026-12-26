@@ -569,16 +569,35 @@
     "CONTACT_EDIT"
    ]
   },
+  "contact_edit_mode": {
+   "group": "channels",
+   "needs": [
+    "CONTACT_EDIT",
+    "CONTACT_SCOPE"
+   ]
+  },
   "contacts": {
    "group": "channels",
    "needs": [
     "DMR"
    ]
   },
+  "contacts_by_mode": {
+   "group": "channels",
+   "needs": [
+    "CONTACT_SCOPE"
+   ]
+  },
   "contacts_find": {
    "group": "channels",
    "needs": [
     "DMR"
+   ]
+  },
+  "contacts_by_mode_find": {
+   "group": "channels",
+   "needs": [
+    "CONTACT_SCOPE"
    ]
   },
   "contact_actions": {

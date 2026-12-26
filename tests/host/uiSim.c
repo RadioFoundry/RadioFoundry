@@ -89,6 +89,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "find_new_contact", "9 9 9 9 8 7 6 down down" },	// Create contact 9999876
 #if CONFIG_CONTACT_EDIT
 	{ "contact_edit", "9 9 9 9 8 7 6 down down ok" },
+#if CONFIG_CONTACT_SCOPE
+	{ "contact_edit_mode", "9 9 9 9 8 7 6 down down ok down down down ok up" },	// the Mode row's editor
+#endif
 	{ "contact_edit_save", "call:9991999,91,g wait:11000 ctx 7" },	// Save as contact from a caller's actions
 #endif
 	{ "caller_actions", "call:9991234,91,g wait:11000 ctx" },
@@ -99,6 +102,10 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "hub", "ok" },
 	{ "contacts", "ok 1" },
 	{ "contacts_find", "ok 1 5 6" },
+#if CONFIG_CONTACT_SCOPE
+	{ "contacts_by_mode", "ctscope:1-4,2 ok 1 down" },	// some for another mode: Show all contacts
+	{ "contacts_by_mode_find", "ctscope:2,2 ok 1 9 6 7 5 3" },	// the only match is one of them
+#endif
 	{ "contact_actions", "ok 1 5 6 ctx" },
 	{ "messages", "msg:9991234,Meet_at_the_north_lot msg:9995678,On_my_way wait:9000 ok 2" },
 	{ "messages_empty", "ok 2" },

@@ -23,6 +23,7 @@
 #include "storage/storage.h"
 #include "crash/crash.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/contact_scope.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/radio_keys.h"
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
@@ -109,6 +110,14 @@ static uint8_t ui_flag(uint8_t id)
 }
 
 radio_view_t ui_svc_view;	// ui_svc.h
+
+#if CONFIG_DMR
+uint8_t ui_svc_channel_system(void)
+{
+	radio_get_view(&ui_svc_view);
+	return codeplug_channel_system(&ui_svc_view.ch);
+}
+#endif
 
 #if CONFIG_DMR_PRIVACY
 // Privacy key slot 1 (settings-store.md 3.1), typed in on the radio. While privacy is on, the radio core holds the
@@ -1601,8 +1610,9 @@ bool ui_svc_zone_pending(void)
 #endif
 
 #if CONFIG_DMR
-// The first stored contact with this ID and kind becomes the channel's talk target. Searching the contacts reads up
-// to 1024 records, so it is part of the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
+// The stored contact with this ID and kind becomes the channel's talk target, whatever its scope: the one a call to the
+// number takes its timeslot from (dmr_target_request). Searching the contacts reads up to 1024 records, so it is part of
+// the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
 static void save_target_job(void *ctx)
 {
 	(void)ctx;
@@ -1611,7 +1621,7 @@ static void save_target_job(void *ctx)
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
-	uint16_t found = codeplug_contact_find_index(job.id, !job.private_call, &job.target);
+	uint16_t found = codeplug_contact_find_target(job.id, !job.private_call, &job.target);
 	if (found == 0) {
 		save_failed(TRN(STORE_ERR_TARGET_NOT_STORED, "Not a stored contact: for now only"));
 		return;

@@ -87,7 +87,7 @@ this order:
    names match the keys as letters.
 4. Contacts whose DMR ID starts with the number, from three digits on.
 5. The number itself, as a talkgroup ("Talk to TG 3100", "not saved") and as a private call ("Private call 3100").
-6. "Create contact 3100" when no contact has that ID. **OK** opens New Contact ([Contacts](09-dmr.md#contacts)).
+6. "Create contact 3100" when no contact in the list has that ID. **OK** opens New Contact ([Contacts](09-dmr.md#contacts)).
 
 Then:
 

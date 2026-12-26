@@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "未设置"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "关"
@@ -118,6 +118,16 @@ msgstr "OK 菜单 长按OK 快捷"
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "未保存"
+
+#: core/ui/ui_app.c
+msgctxt "CONTACT_ROW_SHOW_ALL"
+msgid "Show all contacts"
+msgstr "显示全部联系人"
+
+#: core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_ON"
+msgid "On"
+msgstr "开"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ALL_CALL"
@@ -1013,11 +1023,6 @@ msgstr "APRS静音"
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "USB NMEA"
-
-#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_ON"
-msgid "On"
-msgstr "开"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_AS_CHANNEL"
@@ -2928,6 +2933,11 @@ msgstr "存为FM？"
 msgctxt "DISCARD_HINT"
 msgid "{OK choose  Back keep editing|OK choose  Back}"
 msgstr "{OK 选  返回继续编辑|OK 选  返回}"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_VALUE_ALL_MODES"
+msgid "All"
+msgstr "全部"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_LABEL_TYPE"

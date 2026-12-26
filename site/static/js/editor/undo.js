@@ -30,7 +30,7 @@ function copy(r) {
 function restore(m, s) {
 	for (const t of TABLES) m[t] = s.tables[t].slice();
 	for (const [obj, c] of s.objects) {
-		for (const k of Object.keys(obj)) if (!(k in c)) delete obj[k];
+		for (const k of Reflect.ownKeys(obj)) if (!(k in c)) delete obj[k];	// symbols too (model.js)
 		Object.assign(obj, copy(c));
 	}
 	m.general = { ...s.general };

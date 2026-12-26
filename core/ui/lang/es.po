@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "sin definir"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
@@ -116,6 +116,16 @@ msgstr "OK Menú  Mant OK Rápido"
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "No guardado"
+
+#: core/ui/ui_app.c
+msgctxt "CONTACT_ROW_SHOW_ALL"
+msgid "Show all contacts"
+msgstr "Ver todos los contactos"
+
+#: core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_ON"
+msgid "On"
+msgstr "Sí"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ALL_CALL"
@@ -1011,11 +1021,6 @@ msgstr "Silenciar APRS"
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA por USB"
-
-#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_ON"
-msgid "On"
-msgstr "Sí"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_AS_CHANNEL"
@@ -2926,6 +2931,11 @@ msgstr "¿Guardar como FM?"
 msgctxt "DISCARD_HINT"
 msgid "{OK choose  Back keep editing|OK choose  Back}"
 msgstr "{OK elegir  Atrás seguir editando|OK elegir  Atrás}"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_VALUE_ALL_MODES"
+msgid "All"
+msgstr "Todos"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_LABEL_TYPE"

@@ -110,6 +110,9 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   "Private to Joe Smith" while receiving. The TX screen's target line follows the short form rule above, and its
   detail line ends in "Private" or "Group". The word is the cue, not a color: the privacy (encryption) marker is
   "Priv" in blue, and a private call is not encrypted.
+- A P25 or NXDN caller is named by the private contact with their ID, on Home ("Joe Smith → TG 7") and in dual watch
+  ("Joe Smith TG 7"), else shown as the ID. The DMR ID database is not asked: P25 and NXDN IDs are assigned separately.
+  A unit call's dual watch pane shows the caller alone, because the call can be to another radio.
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when
   the radio receives an encrypted call and holds its audio.
 - YSF Home names the call and its caller: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (room data), at the right the distance and
@@ -142,7 +145,7 @@ A filtered list's rows are raw rows (`raw_count`, `raw_label`) that have a label
 With keys typed the list is the first `UI_FILTER_MAX` (128) matches. With none it is every row: the first 126 are kept
 in an index, and in a longer list its last two slots are a cursor (its row and raw row) stepped over the raw rows, so a list of 1024 contacts
 scrolls to its end (and Up from the top wraps to it) without RAM for a full index. A jump to the end steps over every
-raw row once.
+raw row once. A list of contacts may get one row more after the pass, Show all contacts (2.6).
 
 A record a row costs a flash read a row, about 0.2-0.3 ms each on a radio with polled SPI flash, so the long lists
 (every contact, every channel) give two more callbacks. `raw_each` gives every row's label in one pass, a block of
@@ -171,8 +174,8 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | Text entry | `text` | OK on a text row (a channel's name): keypad letters, 2.1 |
 | Unsaved Changes | `discard` | BACK in the channel editor with unsaved changes (2.1), or in the contact editor (2.4); titled "Save as FM?" or "Save as DMR?" before a save that would remove a channel's own mode (2.1) |
 | New Contact | `contactedit` | New contact in Contacts, Find's "Create contact 3100", or Save as contact in a station's or talkgroup's actions (`CONFIG_CONTACT_EDIT`): the contact editor (2.4) |
-| List picker | `chpick` | OK on a channel's TX contact or RX group list row: "None", then every stored contact or list, T9 filtered |
-| Talk target picker | `picker` | long CONTEXT on a DMR channel (else "Talk target: DMR channels only"), TALK_TARGET (a side key set to it), Quick 8. Its last rows: "Type a number..." (Find) and "Select contact..." (Contacts, whose keys are the picker's) |
+| List picker | `chpick` | OK on a channel's TX contact or RX group list row: "None", then every stored contact or list, T9 filtered; the contacts are those for the edited channel's mode (2.6) |
+| Talk target picker | `picker` | long CONTEXT on a DMR channel (else "Talk target: DMR channels only"), TALK_TARGET (a side key set to it), Quick 8. Its last rows: "Type a number..." (Find) and "Select contact..." (Contacts, whose keys are the picker's). The RX group list's contacts follow the channel's mode (2.6) |
 | Diagnostics | `diag` | Tools 7, Settings > Advanced. A line wider than the screen goes on in the next row, and a board line that doesn't fit whole starts the next page |
 | Share | `zone_share` | without `CONFIG_ZONE_EDIT`: CONTEXT in a zone's channels (`zone`): Share zone to..., Share channel to... ([zone-share.md](zone-share.md) 7). With the zone editor these are rows of Zone options and Channel actions (2.2) |
 | Share To | `zone_share_to` | a pick in Share, Channel actions, Zone options or the channel editor: the contacts, T9 filtered. Digits that make an ID add "Private ID 9991234" and "TG 9991234" after the contacts ("Not saved"), so a station that isn't a contact can be sent to. OK sends and returns to the zone's list (to the channel editor from there) |
@@ -394,6 +397,8 @@ opens from:
   talkgroup, 7 and more (a DMR ID) as a person.
 - Actions: Save as contact (item 7 for a person, item 4 for a talkgroup), for a target that isn't a contact. Its ID,
   type and name come with it.
+- Actions during a P25 or NXDN call (`CONFIG_CONTACT_SCOPE`): CONTEXT on Home opens the caller's actions, with Save as
+  contact as the only one, since the others are DMR's. The contact starts with the call's mode.
 
 The name starts as the target's name, else "TG 3100" for a talkgroup or the ID for a person.
 
@@ -402,12 +407,14 @@ The name starts as the target's name, else "TG 3100" for a talkgroup or the ID f
 | Name | opens Text entry (2.1) |
 | ID | opens an editor that takes digits, as the channel editor's Own ID: the first digit starts a new ID, a digit past 16777214 is refused, BACK takes back a digit and with none typed closes it, OK keeps (nothing typed: unchanged) |
 | Type | Talkgroup / Private, flips |
-| Timeslot | Channel's / TS 1 / TS 2: the contact's timeslot override |
+| Mode | with `CONFIG_CONTACT_SCOPE`: the contact's scope ([codeplug-native.md](codeplug-native.md) 2.1). OK opens it, Up / Down and the knob step it, OK keeps it, BACK leaves it as it was. It steps through "All" (no scope, what a new contact starts with), the modes this build runs and every set of them ("DMR, P25"), then each system of such a mode by its name ("P25 City", or "City" where that doesn't fit). A system numbered past 183 can't have contacts of its own and isn't offered; its mode is |
+| Timeslot | Channel's / TS 1 / TS 2: the contact's timeslot override. Not there for a contact that isn't for DMR: none is stored |
 | Save | saves |
 
 - Long SELECT anywhere saves. BACK opens Unsaved Changes ("Discard this new contact?"), "No, keep editing" first.
 - Save checks first and names the first problem in a toast: an empty name, a private ID past 16776415
-  (`CODEPLUG_DMR_ID_MAX`), a contact with the same ID and type ("Already a contact: Q1AAA Joe"), no free contact
+  (`CODEPLUG_DMR_ID_MAX`), a contact with the same ID, type and scope ("Already a contact: Q1AAA Joe"; the same number
+  for another mode or system is allowed), no free contact
   ("No room for more contacts", 1024).
 - Save writes the lowest free contact with `codeplug_set_contact` as a storage job (`ui_svc_write_contact`). A failed
   write raises `UI_EV_SAVE_FAILED`. The radio core's name cache follows `codeplug_serial()`.
@@ -443,6 +450,39 @@ hand-tuned bitmap at that line height: an outline font scaled to 12x12 loses the
 characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its own in `ui_layout_init`, and every
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
+
+### 2.6 Contact lists by mode
+
+With `CONFIG_CONTACT_SCOPE`, a list of contacts leaves out the ones that aren't for the channel's mode. A contact is
+listed when it has no scope, when its scope has the mode, or when its scope is a system of that mode, whichever system
+the channel is on. An FM, AM or YSF channel lists every contact. The scope filters lists and chooses names only: it never
+changes a call ([codeplug-native.md](codeplug-native.md) 2.1).
+
+| List | Follows | Always there |
+|---|---|---|
+| Contacts | the channel in use | New contact |
+| Find | the channel in use. The number's own rows go by the listed contacts: "Create contact 3100" shows when only a contact for another mode has the number | |
+| Talk to | the channel in use. Only the RX group list's rows are filtered | the channel's own contact |
+| TX contact (`chpick`) | the channel being edited | None, and the contact the channel has |
+| Share To, the crash report's Send To | nothing: every contact | |
+
+An open list keeps the mode it was opened with (`ui_frame_t.modes`): a scan or the channel knob never moves a row, the
+focus or the target PTT calls. The channel's mode is read again when the user opens the list, types in it or switches Show
+all contacts. Coming back to a list from the actions, and a codeplug change, keep its mode.
+
+Messages has no list of contacts of its own. A message to a contact starts in Contacts or Find.
+
+- **Show all contacts**, On or Off, is a row of a list that left something out. A list that leaves nothing out doesn't
+  have it, so a codeplug without scopes shows no change.
+- With no key typed it is the second row, below New contact or None. With keys typed it is the last, so OK on the first
+  row still takes the best match, and it shows only when a contact it would add matches. A filter that matches only
+  contacts for other modes therefore shows this row, not an empty list. In Find it follows the contacts, in Talk to the
+  targets.
+- OK switches it. Switched off, the focus stays on the row. Switched on, the focus stays where it is, so with keys typed
+  a contact is focused then. The choice holds for all these lists until the radio is back on Home. It isn't stored: a filter left off
+  for good would look as if the scopes didn't work.
+- `ui_contacts_begin` takes the channel before a pass over the contacts and works out which systems are of the list's mode, once.
+  `ui_contact_listed` answers for each contact without reading flash.
 
 ## 3. Key meanings
 

@@ -52,6 +52,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #if CONFIG_DMR_TRUNK_TX
 #include "radio/radio_trunk.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/contact_scope.h"
 #include "codeplug/codeplug_records.h"
 #include "dmr/fec/dmrCach.h"
 #include "dmr/trunk/t3_pdu.h"
@@ -685,9 +686,9 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 // DMR records: the radio's ID, contacts, RX group lists
 static uint32_t own_dmr_id = 9996543;
 static const contact_t contacts[] = {
-	{ "Main Ops", 201, CONTACT_GROUP, 0 },
-	{ "Joe", 9991234, CONTACT_PRIVATE, 0 },
-	{ "Local", 9, CONTACT_GROUP, 0 },
+	{ "Main Ops", 201, CONTACT_GROUP, 0, 0 },
+	{ "Joe", 9991234, CONTACT_PRIVATE, 0, 0 },
+	{ "Local", 9, CONTACT_GROUP, 0, 0 },
 };
 uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
 
@@ -873,12 +874,19 @@ void hostlink_set_tnc(const hostlink_tnc_t *tnc) { (void)tnc; }
 #endif
 bool codeplug_set_radio_name(const char *name) { (void)name; return false; }
 bool codeplug_set_boot_text(const char *line1, const char *line2) { (void)line1; (void)line2; return false; }
+static contact_t added_contact;	// a contact written after the radio started (id 0 = none): contact 4
+static uint8_t contacts_scope;	// every other contact's scope: a wrong one must not change a call or a saved channel
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
+	if (index == 4 && added_contact.id != 0) {
+		*out = added_contact;
+		return true;
+	}
 	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
 		return false;
 	}
 	*out = contacts[index - 1];
+	out->scope = contacts_scope;
 	return true;
 }
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
@@ -903,7 +911,6 @@ uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 	return 0;
 }
 static uint32_t contact_finds, iddb_lookups;
-static contact_t added_contact;	// a contact written after the radio started (id 0 = none)
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	contact_finds++;
@@ -914,14 +921,42 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 	for (unsigned i = 0; i < sizeof(contacts) / sizeof(contacts[0]); i++) {
 		if (contacts[i].id == id && (contacts[i].type != CONTACT_PRIVATE) == group) {
 			*out = contacts[i];
+			out->scope = contacts_scope;
 			return true;
 		}
 	}
 	if (group && id == 3100) {
-		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0 };
+		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0, 0 };
 		return true;
 	}
 	return false;
+}
+// The scoped lookup, with the arguments it was asked with: the contacts here have a scope of their own only in added_contact
+static uint8_t find_mode, find_system;
+bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
+{
+	find_mode = mode;
+	find_system = system;
+	contact_t c;
+	if (!codeplug_contact_find(id, group, &c) || codeplug_scope_rank(c.scope, mode, system) == 0) {
+		return false;
+	}
+	*out = c;
+	return true;
+}
+static bool contacts_unread;	// a record can't be read: half a search leaves a contact in out, and returns 0
+uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out)
+{
+	if (contacts_unread) {
+		*out = added_contact;
+		return 0;
+	}
+	if (added_contact.id != 0 && added_contact.id == id && (added_contact.type != CONTACT_PRIVATE) == group) {
+		*out = added_contact;
+		return 4;
+	}
+	uint16_t n = codeplug_contact_find_index(id, group, NULL);
+	return n != 0 && codeplug_contact(n, out) ? n : 0;
 }
 static codeplug_dmr_settings_t dmr_settings = { "Q0TEST", 0, 0 };	// no hang times: the stack's 10 s
 bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
@@ -938,12 +973,21 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 	snprintf(out, len, "QD9XYZ Robert Longname Springfield");
 	return true;
 }
+static uint32_t list_reads;
 bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
-	if (index != 1 && index != 2) {
+	list_reads++;
+	if (index < 1 || index > 3) {
 		return false;
 	}
 	memset(out, 0, sizeof(*out));
+	if (index == 3) {		// with the contact added
+		strcpy(out->name, "Added");
+		out->count = 2;
+		out->contacts[0] = 1;
+		out->contacts[1] = 4;
+		return true;
+	}
 	if (index == 2) {		// a private contact first: no talk target, the default skips it
 		strcpy(out->name, "Joe first");
 		out->count = 2;
@@ -4073,7 +4117,7 @@ static void test_dmr_voice_features(void)
 
 	// A target that is a contact with a timeslot override uses it, picked by its ID as the screens do (issue 394); the
 	// channel is on slot 1. A talkgroup with no override, and one that is no contact, keep the channel's slot
-	added_contact = (contact_t){ "Net TS2", 3200, CONTACT_GROUP, 2 };
+	added_contact = (contact_t){ "Net TS2", 3200, CONTACT_GROUP, 2, 0 };
 	req(RREQ_DMR_TARGET, 3200);
 	run(20);
 	CHECK(d->target_manual && d->target_id == 3200 && d->ts == 2);
@@ -4082,7 +4126,40 @@ static void test_dmr_voice_features(void)
 	CHECK(d->target_manual && d->target_id == 201 && d->ts == 1);
 	req(RREQ_DMR_TARGET, 3200);
 	run(20);
-	CHECK(d->ts == 2);
+	CHECK(d->ts == 2 && strcmp(d->target_name, "Net TS2") == 0);
+	// With a wrong scope the target and its slot are the same, only the name is gone (codeplug-native.md 2.1)
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	added_contact.scope = CONTACT_SCOPE_NXDN;
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3200 && d->ts == 2 && d->target_name[0] == '\0');
+	// The contacts can't be read: the call still goes to the number, on the channel's slot
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	contacts_unread = true;
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3200 && !d->target_private && d->ts == 1);
+	contacts_unread = false;
+	// A name is a system's: the answer for one channel's system isn't shown on another's
+	added_contact.scope = CONTACT_SCOPE_SYSTEM + 5;
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(find_mode == CONTACT_SCOPE_DMR && find_system == CODEPLUG_SYSTEM_NONE && d->target_name[0] == '\0');
+	uint8_t plain_kind = sm.view.ch.kind, plain_system = sm.view.ch.system;
+	sm.view.ch.kind = CODEPLUG_KIND_DMR_TRUNK;
+	sm.view.ch.system = 5;
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(find_system == 5 && strcmp(d->target_name, "Net TS2") == 0);
+	sm.view.ch.kind = plain_kind;
+	sm.view.ch.system = plain_system;
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->target_name[0] == '\0' && d->ts == 2);
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	run(20);
 	CHECK(!d->target_manual && d->ts == 1);
@@ -4420,7 +4497,7 @@ static void test_dmr_contact_added(void)
 	req(RREQ_DMR_TARGET, (int32_t)(9996001u | (1u << 24)));
 	run(20);
 	CHECK(d->target_manual && d->target_id == 9996001 && d->target_private && d->target_name[0] == '\0');
-	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0 };
+	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0, 0 };
 	cp_serial++;
 	poll_for(RADIO_POLL_MS);
 	run(20);
@@ -4721,10 +4798,16 @@ static void test_dmr_emergency(void)
 	dmr_emergency_get_stats(&s1);
 	CHECK(s1.alerts == s0.alerts + 1 && s1.tones == s0.tones + 1);
 	n_ev = 0;
+	channel_t plain = sm.view.ch;	// Joe is a contact for the channel's system only
+	contacts_scope = CONTACT_SCOPE_SYSTEM + 5;
+	sm.view.ch.kind = CODEPLUG_KIND_DMR_TRUNK;
+	sm.view.ch.system = 5;
 	ui_svc_poll();		// the UI's pass: the alert as UI_EV_EMERGENCY, once
 	ui_svc_poll();
 	CHECK(n_ev == 1 && last_ev.kind == UI_EV_EMERGENCY && last_ev.id == 9991234 && !last_ev.ok &&
 	      strcmp(last_ev.name, "Joe") == 0);
+	contacts_scope = 0;
+	sm.view.ch = plain;
 	dmr_emergency_dismiss();
 	run(20);
 	CHECK(!dmr_emergency_alert(&a));
@@ -4742,8 +4825,12 @@ static void test_dmr_emergency(void)
 		run(20);
 		CHECK(sms_inbox_count() == before + 1);
 		n_ev = 0;
+		sm.view.ch.kind = CODEPLUG_KIND_DMR_TRUNK;
+		sm.view.ch.system = 5;
 		ui_svc_poll();
 		CHECK(n_ev == 1 && last_ev.kind == UI_EV_MESSAGE && last_ev.id == 9991234);
+		CHECK(find_system == CODEPLUG_SYSTEM_NONE);	// the inbox keeps no system: named the same here as there
+		sm.view.ch = plain;
 		sms_inbox_mark_read(0);
 		ui_svc_poll();
 		CHECK(sms_inbox_delete(0));
@@ -5720,6 +5807,7 @@ static void test_pending_talk_target(void)
 	for (int other = 0; other < 2; other++) {
 		dmr_start(true);
 		chans[1] = chans[4];
+		contacts_scope = other ? CONTACT_SCOPE_NXDN : 0;	// a wrong scope changes no target
 		CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
 		if (other) {
 			req(RREQ_ZONE_POS, 0);
@@ -5740,6 +5828,7 @@ static void test_pending_talk_target(void)
 		air_lc(first, &l);
 		CHECK(sim.air_count > first && l.flco == DMR_FLCO_UNIT_VOICE && l.dst == id);
 	}
+	contacts_scope = 0;
 	// Choosing the same group again for now still overrides the new default.
 	dmr_start(true);
 	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
@@ -7435,6 +7524,15 @@ static void test_vfo_dmr_data(void)
 	csbk_rx(DMR_CSBKO_CALL_ALERT, 9996543, 9999876, 1);
 	run(1000);
 	CHECK(air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_CALL_ALERT_ACK) == 1);
+	// ... and shown with the name the channel's system gives the caller
+	channel_t plain = sm.view.ch;
+	added_contact = (contact_t){ "Sys Ann", 9999876, CONTACT_PRIVATE, 0, CONTACT_SCOPE_SYSTEM + 5 };
+	sm.view.ch.kind = CODEPLUG_KIND_DMR_TRUNK;
+	sm.view.ch.system = 5;
+	ui_svc_poll();
+	CHECK(last_ev.kind == UI_EV_CALL_ALERT && last_ev.id == 9999876 && strcmp(last_ev.name, "Sys Ann") == 0);
+	memset(&added_contact, 0, sizeof(added_contact));
+	sm.view.ch = plain;
 	// ... and our own call alert goes out
 	n0 = sim.air_count;
 	CHECK(dmr_signal_call_alert(9991234));
@@ -8811,7 +8909,11 @@ static void test_p25_rx(void)
 	run(300);				// noise: no call
 	CHECK(sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !aud.started);
 
-	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC)
+	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC). Its caller is a contact:
+	// named on the screens (#1141), looked up once, never in the DMR ID database (P25 IDs are numbered apart)
+	added_contact = (contact_t){ "Pat P25", 1001, CONTACT_PRIVATE, 0, 0 };
+	uint32_t finds0 = contact_finds, iddb0 = iddb_lookups;
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
 	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
 	far_tx = true;
@@ -8819,6 +8921,9 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_RX && (v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED));
 	CHECK(!(v->flags & (RADIO_P25_ENC | RADIO_P25_UNIT | RADIO_P25_LATE)));
 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	CHECK(contact_finds == finds0 + 1 && iddb_lookups == iddb0);
+	CHECK(find_mode == CONTACT_SCOPE_P25 && find_system == CODEPLUG_SYSTEM_NONE);
 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
 	CHECK(aud.started);			// the voice stream plays it
 	p25_view_text(buf, sizeof buf);
@@ -8832,6 +8937,54 @@ static void test_p25_rx(void)
 	imbeVoiceGetStats(&vs);
 	CHECK(st.rx_calls == 1 && st.voice >= 9 && st.voice_bad == 0 && st.rx_chunks > 0);
 	CHECK(vs.rx_in == st.voice && vs.rx_frames > 0 && vs.rx_calls == 1);
+
+	// The caller's name is looked up again when the system changes: a contact of one system isn't shown on another
+	channel_t was = sm.view.ch;
+	added_contact.scope = CONTACT_SCOPE_SYSTEM + 7;
+	sm.view.ch.kind = CODEPLUG_KIND_P25_TRUNK;
+	sm.view.ch.system = 3;
+	run(300);
+	CHECK(find_system == 3 && v->src == 1001 && RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	sm.view.ch.system = 7;
+	run(300);
+	CHECK(find_system == 7 && strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	// The channel's own contact names the caller whatever its scope
+	added_contact.scope = CONTACT_SCOPE_NXDN;
+	sm.view.ch.contact = 4;
+	sm.view.ch.system = 3;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	// ... until the channel has another contact: the caller, mode and system are the same
+	sm.view.ch.contact = 0;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	// So does a private contact of its RX group list, read once for the caller
+	uint32_t lists0 = list_reads, finds1 = contact_finds;
+	sm.view.ch.listen_list = 3;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0 && list_reads == lists0 + 1 && contact_finds == finds1);
+	// A talk group with the caller's number is not the caller
+	added_contact.type = CONTACT_GROUP;
+	added_contact.scope = 0;
+	sm.view.ch.contact = 4;
+	sm.view.ch.listen_list = 0;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	sm.view.ch.contact = 0;
+	sm.view.ch.listen_list = 3;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	added_contact.type = CONTACT_PRIVATE;
+	added_contact.scope = CONTACT_SCOPE_NXDN;
+	sm.view.ch.listen_list = 0;
+	sm.view.ch.system = 7;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	added_contact.scope = 0;
+	sm.view.ch = was;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	finds0 = contact_finds - 1u;	// the lookups above aside: one so far
 
 	// Another NAC: another system on the channel, nothing heard
 	far_begin(0x123, 1002, false, 77);
@@ -8849,6 +9002,8 @@ static void test_p25_rx(void)
 	far_tx = true;
 	run(600);
 	CHECK(sm.view.state == RS_RX && v->nac == 0x123 && v->src == 1002);
+	// The next caller isn't a contact: the name before it is gone, and the miss costs one search for the call
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0' && contact_finds == finds0 + 2 && iddb_lookups == iddb0);
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(sm.view.state == RS_IDLE);
@@ -8888,6 +9043,22 @@ static void test_p25_rx(void)
 	CHECK(v->dst == 4242 && sm.view.state == RS_IDLE);
 	radio_p25_stats(&st);
 	CHECK(st.rx_calls == 6);
+
+	// Off to a DMR channel during a contact's call and back: named again, and no name left on the DMR channel
+	far_begin(P25_NAC_DEFAULT, 1001, false, 5);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(v->src == 1001 && strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.dmr.call.src_name[0] == '\0');
+	req(RREQ_ZONE_POS, 2);
+	run(1000);
+	CHECK(sm.view.state == RS_RX && v->src == 1001 && strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	memset(&added_contact, 0, sizeof(added_contact));
 
 	// The counter reset clears the engine's and the voice path's counters
 	debuglink_p25_reset();
@@ -9858,8 +10029,10 @@ static void test_p25_stored(void)
 	memset(&p25_saved, 0, sizeof p25_saved);
 	channel_t ed = sm.view.ch;
 	CHECK(ed.mode == RADIO_MODE_P25 && ed.kind == CODEPLUG_KIND_NONE);
+	contacts_scope = CONTACT_SCOPE_NXDN;	// a wrong scope on every contact: the same contact saved
 	CHECK(ui_svc_write_channel(6, &ed, 0));
 	storage_job_poll();
+	contacts_scope = 0;
 	CHECK(p25_saved.number == 6 && p25_saved.conv.rx_nac == 0x2B0 && p25_saved.conv.tx_nac == 0x2B1);
 	CHECK(p25_saved.conv.squelch == P25_SQUELCH_SELECTIVE && p25_saved.ch.contact == 3 && p25_saved.ch.dmo);
 	// No stored contact for the talk group: none (talk group 1); automatic talkaround, normal squelch
@@ -11522,11 +11695,14 @@ static void test_nxdn_rx(void)
 	dec_in_order = 0;
 	v_decode_hook = dec_hook;
 	nfar_next = 0;
+	// The caller isn't a contact: no name (#1141), and the DMR ID database isn't asked (NXDN IDs are numbered apart)
+	uint32_t iddb0 = iddb_lookups;
 	nfar_begin(true, 1, 2001, false, 20);
 	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
 	nfar_tx = true;
 	run(1000);
 	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0' && iddb_lookups == iddb0);
 	CHECK((v->flags & (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_RX | RADIO_NXDN_PLAYED));
 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
 	CHECK(dec_in_order >= 30);
@@ -11544,6 +11720,27 @@ static void test_nxdn_rx(void)
 	v_decode_hook = NULL;
 	nxdn_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "nxdn.src=2001\nnxdn.dst=20\n") != NULL && strstr(buf, "nxdn.rx_calls=1\n") != NULL);
+
+	// The caller is looked up as NXDN: a P25 contact with the ID isn't it, one for NXDN is
+	CHECK(find_mode == CONTACT_SCOPE_NXDN && find_system == CODEPLUG_SYSTEM_NONE);
+	added_contact = (contact_t){ "Nan NXDN", 2001, CONTACT_PRIVATE, 0, CONTACT_SCOPE_P25 };
+	sm.air_name_id = 0;		// as a reload does
+	run(300);
+	CHECK(v->src == 2001 && RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	// ... unless it is in the channel's RX group list: named whatever its scope
+	uint16_t list_was = sm.view.ch.listen_list;
+	sm.view.ch.listen_list = 3;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Nan NXDN") == 0);
+	sm.view.ch.listen_list = list_was;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	added_contact.scope = CONTACT_SCOPE_NXDN;
+	sm.air_name_id = 0;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Nan NXDN") == 0);
+	memset(&added_contact, 0, sizeof(added_contact));
+	sm.air_name_id = 0;
 
 	// Another RAN: not taken, counted
 	s.rx_ran = 5;
@@ -12436,8 +12633,10 @@ static void test_nxdn_stored(void)
 	memset(&nxdn_saved, 0, sizeof nxdn_saved);
 	channel_t ed = sm.view.ch;
 	CHECK(ed.mode == RADIO_MODE_NXDN && ed.kind == CODEPLUG_KIND_NONE);
+	contacts_scope = CONTACT_SCOPE_P25;	// a wrong scope on every contact: the same contact saved
 	CHECK(ui_svc_write_channel(6, &ed, 0));
 	storage_job_poll();
+	contacts_scope = 0;
 	CHECK(nxdn_saved.number == 6 && !nxdn_saved.conv.rate9600 && nxdn_saved.conv.rx_ran == 12 &&
 	      nxdn_saved.conv.tx_ran == 13);
 	CHECK(nxdn_saved.conv.squelch == NXDN_SQUELCH_SELECTIVE && nxdn_saved.ch.contact == 3);

@@ -52,6 +52,7 @@ sent to you, to the channel's talkgroup or its listen list, and to a talkgroup y
 ## Sending a message
 
 1. Open the actions for the person or talkgroup. Press **#** on Home for the last caller, or **#** on a contact.
+   Contacts lists the contacts for DMR on a DMR channel; [Show all contacts](09-dmr.md#contacts-for-one-mode) lists the rest.
 2. Press **3** (Message).
 3. Pick a preset ("OK", "On my way", "Call me" or "Can't talk now"), or choose **Write...** to type your own text.
    Press **OK** to send. Presets are sent in the radio's language (Settings > Display > Language).

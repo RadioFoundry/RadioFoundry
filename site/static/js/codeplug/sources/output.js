@@ -7,6 +7,7 @@
 import * as iddb from "../iddb.js";
 import { LIMITS } from "../records.js";
 import { newContact } from "../model.js";
+import { SCOPE, scopeValue } from "../contactscope.js";
 import { format } from "./radioid.js";
 import { foldLetters } from "../fields.js";
 
@@ -79,10 +80,11 @@ function latin1(s) {
 	return [...s].map((c) => (c.charCodeAt(0) < 0x100 ? c : foldLetters(c))).map((c) => (c.charCodeAt(0) < 0x100 ? c : c.normalize("NFD").replace(/[^\u0000-\u00FF]/g, ""))).join("").replace(/\s+/g, " ").trim();
 }
 
-// Add users as private-call contacts. A user whose ID is already a private contact is skipped; when the contact list
+// Add users as private-call contacts. A user whose ID is already a private contact for DMR is skipped; when the contact list
 // fills, the rest are left out. Returns {added, existing, full}
 export function addContacts(m, users, { template, upper = false }) {
-	const have = new Set(m.contacts.filter((c) => c.type === "private").map((c) => c.id));
+	const dmr = (c) => (scopeValue(c.scope, m.systems ?? []).modes & SCOPE.dmr) !== 0;
+	const have = new Set(m.contacts.filter((c) => c.type === "private" && dmr(c)).map((c) => c.id));
 	let added = 0, existing = 0, full = 0;
 	for (const u of users) {
 		if (have.has(u.id)) {

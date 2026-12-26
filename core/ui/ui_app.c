@@ -27,6 +27,7 @@
 #include "radio/tones.h"
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
+#include "codeplug/contact_scope.h"
 #if CONFIG_BT
 #include "bt/bt.h"
 #endif
@@ -108,6 +109,7 @@ ui_frame_t *ui_frame(void) { return &stack[sp]; }
 uint8_t ui_depth(void) { return sp; }
 void ui_dirty(void) { dirty = true; }
 static void update_focus_target(void);
+static void filter_reread(void);
 void ui_focus_changed(void) { update_focus_target(); }
 
 void ui_toast(const char *text)
@@ -161,7 +163,12 @@ static void update_focus_target(void)
 #if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
 	ui_svc_p25_pattern(stack[sp].scr == SCR_P25_TEST ? stack[sp].focus + 1 : 0);
 #endif
-	if (d->target != NULL && d->count != NULL && stack[sp].focus < d->count() && d->target(stack[sp].focus, &t))
+	uint16_t n = d->target != NULL && d->count != NULL ? d->count() : 0;
+	// A list can have got shorter, under another screen too (Save to channel goes with the temporary change): its last
+	// row, as list_key does
+	if ((d->flags & SF_LIST) && stack[sp].focus >= n && n > 0)
+		stack[sp].focus = (uint16_t)(n - 1u);
+	if (stack[sp].focus < n && d->target(stack[sp].focus, &t))
 		ui_svc_focus_target(t.id, !t.group);
 	else
 		ui_svc_focus_target(0, false);
@@ -192,9 +199,14 @@ void ui_push(uint8_t scr, uint16_t arg)
 		left(UI_STACK_MAX - 1);
 		sp = UI_STACK_MAX - 2;	// never deeper than the stack: the oldest levels stay, the newest is replaced
 	}
+#if CONFIG_CONTACT_SCOPE
+	if (sp == 0)
+		ui_contacts_all = false;
+#endif
 	sp++;
 	stack[sp].scr = scr;
 	stack[sp].arg = arg;
+	stack[sp].modes = 0;
 	stack[sp].focus = 0;
 	stack[sp].top = 0;
 	ui_st.toast = NULL;
@@ -245,7 +257,7 @@ void ui_pop(void)
 	if (sp > 0)
 		sp--;
 	if (ui_scr[stack[sp].scr]->flags & SF_FILTER)
-		ui_filter_rebuild();
+		filter_reread();
 #if CONFIG_ZONE_EDIT
 	ui_menus_resume();
 #endif
@@ -295,7 +307,7 @@ uint16_t ui_filter_raw(uint16_t i)
 	uint16_t n = f->raw_count();
 	uint16_t raw = WALK_RAW;
 	char label[40];
-	while (WALK_I != i) {	// never below UI_FILTER_MAX - 2, one under where the cursor started
+	while (WALK_I != i) {	// never below UI_FILTER_MAX - 2, a row or two under where the cursor started
 		bool up = i > WALK_I;
 		do {
 			if (up ? raw + 1u >= n : raw == 0)
@@ -330,18 +342,56 @@ static void __attribute__((noinline)) filter_rows(const ui_filter_def_t *f)
 	}
 }
 
+#if CONFIG_CONTACT_SCOPE
+// Show all contacts, where the pass left some out: the last row under typed keys, so OK takes a match first, else the
+// second, in reach at the top of a long list
+static void filter_show_all(void)
+{
+	uint16_t at = filter_n > 0 ? 1 : 0, kept = filter_n;
+	if (filter_keys[0] != 0) {
+		if (filter_n == UI_FILTER_MAX)
+			filter_n--;
+		at = kept = filter_n;
+	} else if (filter_n >= UI_FILTER_MAX) {
+		kept = UI_FILTER_MAX - 3u;	// the last two slots become the cursor, or are it already
+	}
+	memmove(&filter_idx[at + 1u], &filter_idx[at], (size_t)(kept - at) * sizeof filter_idx[0]);
+	filter_idx[at] = UI_RAW_SHOW_ALL;
+	filter_n++;
+}
+#endif
+
 void ui_filter_rebuild(void)
 {
 	const ui_filter_def_t *f = ui_scr[stack[sp].scr]->filter;
 	filter_n = 0;
 	if (f == NULL)
 		return;
+#if CONFIG_CONTACT_SCOPE
+	ui_contacts_other = false;
+#endif
 	if (f->raw_each != NULL)
 		f->raw_each(filter_row, NULL, filter_keys[0] != 0);
 	else
 		filter_rows(f);
+	uint16_t last = UI_FILTER_MAX - 1u;	// the row whose raw row is in the last slot, WALK_RAW
+#if CONFIG_CONTACT_SCOPE
+	if (ui_contacts_other) {
+		filter_show_all();
+		last++;
+	}
+#endif
 	if (filter_n > UI_FILTER_MAX)
-		WALK_I = UI_FILTER_MAX - 1u;	// the cursor starts on that row, its raw row already in WALK_RAW
+		WALK_I = last;	// the cursor starts there
+}
+
+// The rows again under a focus that stays, on the last row when the list got shorter than it
+static void filter_reread(void)
+{
+	ui_frame_t *f = &stack[sp];
+	ui_filter_rebuild();
+	if (f->focus >= filter_n)
+		f->focus = filter_n > 0 ? (uint16_t)(filter_n - 1u) : 0;
 }
 
 void ui_filter_reset(void)
@@ -360,12 +410,79 @@ static void filter_type(char key)
 		filter_keys[n] = key;
 		filter_keys[n + 1] = 0;
 	}
+	stack[sp].modes = 0;
 	ui_filter_rebuild();
 	stack[sp].focus = 0;
 	stack[sp].top = 0;
 	update_focus_target();
 	dirty = true;
 }
+
+#if CONFIG_CONTACT_SCOPE
+// --- contact lists by mode (ui.md 2.6) ---
+
+bool ui_contacts_all, ui_contacts_other;
+
+// What the list on screen is for, kept from its pass: the modes, and a bit for each system of one of them. Asking
+// codeplug_scope_modes for each contact would put its walk of the settings area below the contact scan, too deep for
+// this task's stack
+static uint8_t list_modes;
+static uint8_t list_systems[CONTACT_SCOPE_SYSTEMS / 8u];
+
+// The modes (CONTACT_SCOPE_*) whose contacts a channel uses, CONTACT_SCOPE_ALL for FM and the rest
+static uint8_t channel_modes(const channel_t *ch)
+{
+	// The view's channel has its mode in mode, a stored one in kind
+	return ch->mode == RADIO_MODE_P25 ? CONTACT_SCOPE_P25 : ch->mode == RADIO_MODE_NXDN ? CONTACT_SCOPE_NXDN :
+		codeplug_kind_modes(ch->kind, ch->mode == RADIO_MODE_DMR);
+}
+
+void ui_contacts_begin(const channel_t *ch)
+{
+	ui_contacts_other = false;
+	if (stack[sp].modes == 0)
+		stack[sp].modes = channel_modes(ch);
+	list_modes = stack[sp].modes;
+	memset(list_systems, 0, sizeof list_systems);
+	for (uint8_t i = 0; i < CONTACT_SCOPE_SYSTEMS; i++) {
+		if (codeplug_scope_modes((uint8_t)(CONTACT_SCOPE_SYSTEM + i)) & list_modes)
+			list_systems[i / 8u] |= (uint8_t)(1u << (i % 8u));
+	}
+}
+
+bool ui_contact_listed(uint8_t scope, bool match)
+{
+	uint8_t i = (uint8_t)(scope - CONTACT_SCOPE_SYSTEM);
+	if (scope == 0 || (scope <= CONTACT_SCOPE_ALL ? scope & list_modes : (list_systems[i / 8u] >> (i % 8u)) & 1u))
+		return true;
+	ui_contacts_other |= match;
+	return ui_contacts_all;
+}
+
+void ui_show_all_item(ui_item_t *it, bool on)
+{
+	str_copy(it->label, sizeof it->label, TR(CONTACT_ROW_SHOW_ALL, "Show all contacts"));
+	str_copy(it->value, sizeof it->value, on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+}
+
+void ui_show_all_flip(void)
+{
+	ui_frame_t *f = &stack[sp];
+	ui_contacts_all = !ui_contacts_all;
+	f->modes = 0;
+	if (f->scr == SCR_FIND) {
+		uint16_t row = ui_find_run();
+		if (!ui_contacts_all)
+			f->focus = row;	// still on this row; switched on, a contact takes its place
+	} else {
+		filter_reread();	// still on this row, the last under typed keys
+	}
+	if (!ui_contacts_other)
+		f->focus = 0;	// the channel's mode is another one now, and this list has them all
+	update_focus_target();
+	dirty = true;
+}
+#endif
 
 // --- Recent: every call heard and made, newest first ---
 
@@ -523,18 +640,19 @@ static void recent_update(const radio_view_t *v)
 }
 #endif
 
-bool ui_contact_name(uint32_t id, bool group, char *out)
+bool ui_contact_name(uint32_t id, bool group, uint8_t system, char *out)
 {
 	out[0] = 0;
 #if CONFIG_DMR
 	contact_t c;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (codeplug_contact_find_name(id, group, CONTACT_SCOPE_DMR, system, &c)) {
 		strcpy(out, c.name);
 		return true;
 	}
 #else
 	(void)id;
 	(void)group;
+	(void)system;
 #endif
 	return false;
 }
@@ -617,6 +735,31 @@ static bool caller_target(ui_target_t *t)
 		return true;
 	}
 #endif
+#if CONFIG_CONTACT_SCOPE && (CONFIG_P25 || CONFIG_NXDN)
+	// A P25 or NXDN caller, while the call is heard: only to save it as a contact (ui_menus.c act_list)
+	uint32_t src = 0;
+	uint8_t scope = 0;
+#if CONFIG_P25
+	if (view->ch.mode == RADIO_MODE_P25 && (view->p25.flags & RADIO_P25_RX)) {
+		src = view->p25.src;
+		scope = CONTACT_SCOPE_P25;
+	}
+#endif
+#if CONFIG_NXDN
+	if (view->ch.mode == RADIO_MODE_NXDN && (view->nxdn.flags & RADIO_NXDN_RX)) {
+		src = view->nxdn.src;
+		scope = CONTACT_SCOPE_NXDN;
+	}
+#endif
+	if (src != 0) {
+		memset(t, 0, sizeof *t);
+		t->id = src;
+		t->scope = scope;
+		strcpy(t->name, RADIO_AIR_SRC_NAME(view));
+		t->saved = t->name[0] != 0;
+		return true;
+	}
+#endif
 	for (uint8_t i = 0; i < recent_n; i++) {
 		if (!recent[i].out && !ui_recent_ysf(&recent[i])) {
 			ui_recent_target(&recent[i], t);
@@ -673,6 +816,11 @@ static void banner(uint8_t kind, bool warn, uint32_t id, const char *title, cons
 	b->kind = kind;
 	b->warn = warn;
 	b->id = id;
+#if CONFIG_DUAL_WATCH
+	b->system = codeplug_channel_system(&(radio_view != NULL ? radio_view : view)->ch);	// where it was heard
+#else
+	b->system = codeplug_channel_system(&view->ch);
+#endif
 	b->hold = kind == UI_BANNER_ZONE_OFFER;	// the offer is the user's to answer, not to miss
 	b->until_ms = now + BANNER_MS;
 	strncpy(b->title, title, sizeof b->title - 1);
@@ -888,7 +1036,7 @@ static void banner_open(void)
 	ui_target_t t;
 	memset(&t, 0, sizeof t);
 	t.id = b->id;
-	t.saved = ui_contact_name(b->id, false, t.name);
+	t.saved = ui_contact_name(b->id, false, b->system, t.name);
 	uint8_t kind = b->kind;
 	uint16_t msg = b->msg;
 	b->kind = UI_BANNER_NONE;
@@ -1917,7 +2065,7 @@ bool ui_volume_key(const input_event_t *ev)
 void ui_incoming_call_draw(void)
 {
 	static char name[CODEPLUG_NAME_LEN + 1];
-	(void)ui_contact_name(view->t3.ring_src, false, name);
+	(void)ui_contact_name(view->t3.ring_src, false, codeplug_channel_system(&view->ch), name);
 	ui_draw_incoming_call(view, &ui_st, name);
 }
 
@@ -2314,7 +2462,7 @@ static void call_back_key(void)
 		memset(&t, 0, sizeof t);
 		t.group = r->group;
 		t.id = r->group ? r->dst : r->src;
-		if (!ui_contact_name(t.id, t.group, t.name) && !r->group)
+		if (!ui_contact_name(t.id, t.group, codeplug_channel_system(&view->ch), t.name) && !r->group)
 			strcpy(t.name, r->name);
 		t.saved = t.name[0] != 0;
 		ui_talk(&t, false);
@@ -2874,11 +3022,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 				ui_toast(TR(ZONE_TOAST_WAS_DELETED, "That zone was deleted"));
 			}
 		}
-		ui_frame_t *f = &stack[sp];
-		if (ui_scr[f->scr]->flags & SF_FILTER) {
-			ui_filter_rebuild();
-			if (f->focus >= ui_filter_count())
-				f->focus = ui_filter_count() > 0 ? (uint16_t)(ui_filter_count() - 1u) : 0;
+		if (ui_scr[stack[sp].scr]->flags & SF_FILTER) {
+			filter_reread();
 #if CONFIG_ZONE_EDIT
 			ui_menus_resume();
 #endif
@@ -2887,6 +3032,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		if (!queued)
 			ui_menus_codeplug();
 #endif
+		update_focus_target();	// another row may be under the focus now
 		dirty = true;
 	}
 	zone_queued = queued;
