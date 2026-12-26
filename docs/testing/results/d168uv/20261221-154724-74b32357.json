@@ -1,0 +1,400 @@
+{
+ "board": "d168uv",
+ "commit": "74b32357009c031e3a5ecd21293de2a8d9437c50",
+ "date": "2026-12-21T15:47:24Z",
+ "dirty": false,
+ "features": [
+  "usb_network",
+  "usb_serial_request",
+  "net_tcp",
+  "net_kiss",
+  "net_http",
+  "net_webctl",
+  "net_rigctl",
+  "net_aprsis",
+  "mdns",
+  "tftp",
+  "snmp",
+  "dmr_control_station",
+  "aprs_igate"
+ ],
+ "firmware": {
+  "board": "AT-D168UV",
+  "codec": "sct3288-V3.01.01A5",
+  "display": "128x160x4",
+  "features": "P25,P25_TRUNK,NXDN,YSF,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,HOTSPOT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "74b32357",
+  "proto": "1",
+  "view": "9"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "codeplug_write",
+  "delete_message",
+  "radio",
+  "reboot",
+  "rf",
+  "usb_switch"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-codeplug-write": true,
+  "allow-reboot": true,
+  "allow-rf": true,
+  "allow-usb-switch": true,
+  "dmr-cc": 2,
+  "dmr-freq": 461.4625,
+  "dmr-tg": 201,
+  "fm-mhz": 461.4625
+ },
+ "sources": {
+  "aprs_igate": {
+   "core/aprs/aprs_ax25.c": "0a4643f1cfd548bee014d6baf9015115219227ac",
+   "core/debuglink/debuglink_aprs.c": "df0782ce7e14b1cf0a382295869ad8314f787bb4",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "docs/spec/aprs.md": "82aa500987027229766e738c42af74abb958e420"
+  },
+  "dmr_control_station": {
+   "core/debuglink/debuglink.c": "942370a107eff4b38e22519b8747acf7d2f6c220",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmrDataService.h": "488f87cdd2babe014040a982556a647bb518c803",
+   "core/hostlink/hostlink_net.c": "66d1b927b6466069ef8677ce2d8cf37c19c1693b",
+   "core/hostlink/hostlink_net.h": "1e778c8717782f88effa7e2fa8d4023e17c0e622",
+   "core/ui/ui_menus.c": "79e06727511b7668251c6e67adbeab82f5d622bf",
+   "core/ui/ui_svc_storage.c": "6383a15fac6fc82e4995d2f7ff1559891ffb630f",
+   "docs/spec/usb-network.md": "e385c2f41ab796bd517826f7c6971dbff75834c7"
+  },
+  "mdns": {
+   "core/net/mdns.c": "9c053da56d2ddad20ca995f261b704e1bbf80fd2",
+   "core/net/net.c": "01028efc7229409b296ab14f3f6ad0c399133231",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "docs/spec/mdns.md": "817e5f55c5c8d0f6bf504ada7b84888f8903de55"
+  },
+  "net_aprsis": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "core/net/aprsis.h": "7c3002f7f414cc1b1a9fe3ce19bb23011207f70e",
+   "core/net/http.c": "6188ef9d5dcd2c2ac46dde3b5c956ad7da51b63b",
+   "core/net/net.c": "01028efc7229409b296ab14f3f6ad0c399133231",
+   "core/settings/settings.h": "27b07073a63d92ce67cd5abedea9309e8c2b2504",
+   "docs/spec/aprs.md": "82aa500987027229766e738c42af74abb958e420"
+  },
+  "net_http": {
+   "core/net/http_assets": "ab82738f728792515b27934c78355ac6536f832b",
+   "core/net/webctl_assets": "b3f81f0848e5143ef07f12bcd13d1b1545ce45b5",
+   "docs/spec/tcp-services.md": "7dc90785ec167810e358b9a5ca0198fb3612eb5a",
+   "tools/gen_http_assets.py": "0983632a991be1fa6843e330880a4efb4aeb8149",
+   "tools/gen_webctl_assets.py": "f31c0e713b163f98f5a9986e9b5f766830bcefe4"
+  },
+  "net_kiss": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/kiss_tcp.c": "bbc81af1e68295564448b03ac20e806b256dbeb0",
+   "core/net/net.c": "01028efc7229409b296ab14f3f6ad0c399133231",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/net_svc.h": "0e5001eb070941423732ab2fcb50b46fb5e9fe8e",
+   "docs/spec/tcp-services.md": "7dc90785ec167810e358b9a5ca0198fb3612eb5a"
+  },
+  "net_rigctl": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/net.c": "01028efc7229409b296ab14f3f6ad0c399133231",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/net_svc.h": "0e5001eb070941423732ab2fcb50b46fb5e9fe8e",
+   "core/net/rigctld.c": "78844eebecce389843f7e63b191b4193d8044c17",
+   "docs/spec/tcp-services.md": "7dc90785ec167810e358b9a5ca0198fb3612eb5a"
+  },
+  "net_tcp": {
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "core/net/http.c": "6188ef9d5dcd2c2ac46dde3b5c956ad7da51b63b",
+   "core/net/kiss_tcp.c": "bbc81af1e68295564448b03ac20e806b256dbeb0",
+   "core/net/net.c": "01028efc7229409b296ab14f3f6ad0c399133231",
+   "core/net/rigctld.c": "78844eebecce389843f7e63b191b4193d8044c17",
+   "core/net/tcp.c": "9306676416763e745e4b7a8cc087e51b7000d86b",
+   "docs/spec/tcp-services.md": "7dc90785ec167810e358b9a5ca0198fb3612eb5a"
+  },
+  "net_webctl": {
+   "core/net/http_assets": "ab82738f728792515b27934c78355ac6536f832b",
+   "core/net/radio_ctl.c": "e72da68128ecba37f122d1922fd2c664ae7ddd52",
+   "core/net/webctl.c": "eff119699a2d91d4692929bb2aad03b69fa185c9",
+   "core/net/webctl_assets": "b3f81f0848e5143ef07f12bcd13d1b1545ce45b5",
+   "core/net/ws.c": "a4f6ad4ff759766adc5d784c2d862dfead81f484",
+   "docs/spec/tcp-services.md": "7dc90785ec167810e358b9a5ca0198fb3612eb5a",
+   "tools/gen_webctl_assets.py": "f31c0e713b163f98f5a9986e9b5f766830bcefe4"
+  },
+  "snmp": {
+   "core/snmp": "dc25551a5328ad7aa5c819fce3ab62be581688b8",
+   "docs/spec/snmp.md": "948cce8d00e5ebcdffc3787c38dab3f8e4b7bf05"
+  },
+  "tftp": {
+   "core/net/net.c": "01028efc7229409b296ab14f3f6ad0c399133231",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/tftp.c": "e5d2fe92a451da17b3788e1154c948e27732519b",
+   "core/net/tftp_codeplug.c": "b873a2f296335ed4f1a2ce95886ce67a8267eca2",
+   "docs/spec/tftp.md": "36087d84781171157fb4f3e15a12303b0f67f435"
+  },
+  "usb_network": {
+   "core/debuglink/debuglink.c": "942370a107eff4b38e22519b8747acf7d2f6c220",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/hostlink/hostlink.c": "f503822413ad369d218e4fa8c9d1e3e95d4f7692",
+   "core/hostlink/hostlink.h": "3720e13fef5e0dedd147437a9689402d0faceea0",
+   "core/ui/ui_app.c": "a88df2dfd02becbfdee58cc49f8cb44dfdcba757",
+   "core/ui/ui_menus.c": "79e06727511b7668251c6e67adbeab82f5d622bf",
+   "core/ui/ui_screens.c": "e1f1737368c21efdfd5d8b0b8a4b44ec29136d6b",
+   "core/ui/ui_svc_storage.c": "6383a15fac6fc82e4995d2f7ff1559891ffb630f",
+   "docs/spec/usb-network.md": "e385c2f41ab796bd517826f7c6971dbff75834c7",
+   "drivers/usb/tusb_config.h": "3e3354fd36de427d0f0016dfecd67a22f33422a4",
+   "drivers/usb/usb_device.c": "d5f17f69bc602d2c1a4faa4a43aa18fe2780c4a6",
+   "drivers/usb/usb_device.h": "c8e43a98b632cb35b8db15d7f9a0a19d49a634a6",
+   "drivers/usb/usb_ncm.c": "6713a481d13e1eef7deb7d97bbcd401f7f76902c",
+   "drivers/usb/usb_ncm.h": "775ba4ebe3daac52f21e4bec5b3478c7564c2abf",
+   "platform/at32f43x/platform.mk": "d06dfc04295aa0dc4ed87942368958ec84311dc8",
+   "platform/gd32f30x/platform.mk": "23dbf6e7033cda4ea634b7f351bdf6e5da94b2d4",
+   "platform/stm32f4/platform.mk": "dbb1dd66a9ffc81047ae587b74c131c70e3134d9"
+  },
+  "usb_serial_request": {
+   "core/dmr/ipGateway.c": "ac6be0ead0f7400b88fb4f8271484e24622e5f43",
+   "core/net/http.c": "6188ef9d5dcd2c2ac46dde3b5c956ad7da51b63b",
+   "core/net/net.c": "01028efc7229409b296ab14f3f6ad0c399133231",
+   "core/net/tcp.c": "9306676416763e745e4b7a8cc087e51b7000d86b",
+   "docs/spec/usb-network.md": "e385c2f41ab796bd517826f7c6971dbff75834c7",
+   "drivers/usb/usb_device.c": "d5f17f69bc602d2c1a4faa4a43aa18fe2780c4a6",
+   "drivers/usb/usb_device.h": "c8e43a98b632cb35b8db15d7f9a0a19d49a634a6",
+   "drivers/usb/usb_ncm.c": "6713a481d13e1eef7deb7d97bbcd401f7f76902c"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "aprs_igate"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_igate_on_air[aprsis]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_igate"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_igate_on_air[kiss_tcp]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_boot_network",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_fixed_link",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_passthrough_reply",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_passthrough_text",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_usb_settings_stored",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "mdns"
+   ],
+   "id": "tests/hil/test_net_services.py::test_mdns",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "tftp"
+   ],
+   "id": "tests/hil/test_net_services.py::test_tftp_read",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "tftp"
+   ],
+   "id": "tests/hil/test_net_services.py::test_tftp_write",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ppp_link.py::test_ppp_http",
+   "optional": [
+    "net_http"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built without CONFIG_NET_PPP",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ppp_link.py::test_ppp_snmp",
+   "optional": [
+    "snmp"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built without CONFIG_NET_PPP",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ppp_link.py::test_ppp_tftp_read",
+   "optional": [
+    "tftp"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built without CONFIG_NET_PPP",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "features": [
+    "snmp"
+   ],
+   "id": "tests/hil/test_snmp.py::test_snmp_usb",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "net_aprsis"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_aprsis",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "net_http",
+    "net_tcp"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_http_status",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "net_http",
+    "usb_network",
+    "usb_serial_request"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_http_usb_serial",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "net_kiss"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_kiss_tcp",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "net_rigctl"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_rigctl",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "usb_network"
+   ],
+   "id": "tests/hil/test_ui.py::test_usb_network_switch_row",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "usb_network"
+   ],
+   "id": "tests/hil/test_usb_network.py::test_usb_network_own_address",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "usb_network"
+   ],
+   "id": "tests/hil/test_usb_network.py::test_usb_network_roundtrip",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "net_webctl"
+   ],
+   "id": "tests/hil/test_webctl_ctl.py::test_webctl_gps",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "net_webctl"
+   ],
+   "id": "tests/hil/test_webctl_ctl.py::test_webctl_zone_channel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}

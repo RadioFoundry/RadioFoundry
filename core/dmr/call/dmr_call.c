@@ -523,7 +523,8 @@ static void on_event(const dmr_event_t *ev, void *ctx)
 	if (ev->kind == DMR_EV_SLOT_TICK) {
 		int8_t ts = ev->ts;
 
-		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts) {
+		// Another color code's CACHs are another repeater's: they don't make ours up
+		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts && !(ev->flags & DMR_TICK_CC_OTHER)) {
 			if (tick_alt < 255)
 				tick_alt++;
 		} else {
@@ -1614,7 +1615,7 @@ static void tx_deny(uint8_t err)
 
 static bool repeater_up(uint32_t now)
 {
-	return s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, DMR_CALL_REPEATER_HOLD_MS);
+	return s.cfg.granted || (s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, DMR_CALL_REPEATER_HOLD_MS));
 }
 
 // Our own over echoed by the repeater (the voice restarted after it dropped under us) doesn't make the channel busy

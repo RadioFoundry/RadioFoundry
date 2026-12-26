@@ -1278,6 +1278,49 @@ static void test_permit_in_slot_verify(void)
 	dmr_call_set_wake_listen(NULL);
 }
 
+// A modem whose ticks are CACHs (SCT) on another repeater's outbound: CACHs carry no color code, so the modem flags
+// its ticks from the color code it read (DMR_TICK_CC_OTHER), and they don't bring our repeater up; ours still do
+static void test_cach_ticks_cc_flag(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	setup(&c);
+	sim.repeater = true;
+	sim.listen_other_cc = true;
+	sim.tick_cc_other = true;	// the modem read that color code
+	run_ms(1000);
+	CHECK(!V()->repeater_up);
+	sim.listen_other_cc = false;
+	sim.tick_cc_other = false;
+	run_ms(200);
+	CHECK(V()->repeater_up);
+
+	// Idle (CACHs, no frames): a key-up wakes ours. Ours counts once the modem reads our color code, as soon as before
+	setup(&c);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	sim.tick_cc_other = true;
+	run_ms(1000);
+	CHECK(!V()->repeater_up);
+	slot_ok = true;
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP);
+	dmr_call_ptt(false);
+	run_ms(600);
+	sim.tick_cc_other = false;
+	run_ms(180);
+	CHECK(V()->repeater_up);
+	slot_ok = false;
+	sim.repeater = false;
+	modem_under_test = NULL;
+}
+
 static void test_slot_verified(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -2052,6 +2095,38 @@ static unsigned air_of(uint8_t kind)
 static unsigned csbks_on_air(void)
 {
 	return air_of(DMR_BURST_CSBK);
+}
+
+// A trunked payload channel the system assigned (granted): the outbound may be silent until the caller talks (a
+// broadcast has no hang time), and a key-up talks at once, with no BS activation
+static void test_rmo_granted(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	c.ts = 2;
+	c.granted = true;
+	setup(&c);
+	sim.repeater = false;
+	dmr_call_ptt(true);
+	run_ms(200);
+	CHECK(sim.air_count >= 1 && sim.air[0].kind == DMR_BURST_VOICE_LC_HEADER);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	for (unsigned i = 0; i < sim.air_count; i++)
+		CHECK(sim.air[i].kind != DMR_BURST_CSBK);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+
+	// Not granted, the same silent channel takes a wake-up first
+	c.granted = false;
+	setup(&c);
+	sim.repeater = false;
+	dmr_call_ptt(true);
+	run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP);
+	dmr_call_ptt(false);
+	run_ms(3000);
 }
 
 // Losing the outbound during talk permit does not give the same PTT press more wake-up attempts.
@@ -6067,8 +6142,10 @@ int main(void)
 	test_tx_done_wake();
 	test_tx_modem_stalled();
 	test_rmo_wakeup();
+	test_rmo_granted();
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
+	test_cach_ticks_cc_flag();
 	test_wake_deaf_board();
 	test_key_listen_rules();
 	test_slot_verified();

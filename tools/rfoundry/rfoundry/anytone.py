@@ -42,6 +42,7 @@ READ_MAX = 16			# bytes per read
 SPI_HEADER = 14			# chunk size, block count, payload length, 0
 SPI_MODEL_LEN = 8
 SPI_MODEL2 = SPI_HEADER + 12	# the second model name: after the first and its 4-byte version
+SET_SPAN_MAX = 16 << 20		# more than any radio's flash: a damaged .CDI must not size a huge image
 CDI_ENTRY = 278			# a 256-byte name, then address, length and offset (LE words) and 10 more bytes
 
 
@@ -144,15 +145,27 @@ def spi_models(spi):
 
 
 def stock_set(cdd, cdi, spi):
-    """(address, image, model names) of a vendor firmware set's three files' bytes"""
-    if len(cdi) != CDI_ENTRY:
-        raise UpdateError("the .CDI holds %s, not one firmware image" % ("%d entries" % (len(cdi) // CDI_ENTRY)
-                                                                        if len(cdi) % CDI_ENTRY == 0 else
-                                                                        "%d bytes" % len(cdi)))
-    addr, length, offset = struct.unpack_from("<III", cdi, 256)
-    data = bytes(cdd[offset:offset + length])
-    if len(data) != length or not length:
-        raise UpdateError("the .CDD is shorter than its .CDI says (%d bytes from %d)" % (length, offset))
+    """(address, image, model names) of a vendor firmware set's three files' bytes. A .CDI of several images (one per
+    flash region) gives one image from the first, the gaps between them erased (0xFF)"""
+    if not cdi or len(cdi) % CDI_ENTRY:
+        raise UpdateError("the .CDI holds %d bytes, not whole firmware image entries" % len(cdi))
+    parts = []
+    for at in range(0, len(cdi), CDI_ENTRY):
+        addr, length, offset = struct.unpack_from("<III", cdi, at + 256)
+        data = bytes(cdd[offset:offset + length])
+        if len(data) != length or not length:
+            raise UpdateError("the .CDD is shorter than its .CDI says (%d bytes from %d)" % (length, offset))
+        parts.append((addr, data))
+    parts.sort()
+    addr = parts[0][0]
+    if parts[-1][0] - addr > SET_SPAN_MAX:
+        raise UpdateError("the .CDI's images are too far apart for one radio's flash")
+    image = bytearray()
+    for a, data in parts:
+        if a < addr + len(image):
+            raise UpdateError("the .CDI's images overlap at 0x%08X" % a)
+        image += b"\xff" * (a - addr - len(image)) + data
+    data = bytes(image)
     models = spi_models(spi)
     if not models:
         raise UpdateError("the .spi names no radio model")

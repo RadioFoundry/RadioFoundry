@@ -1,0 +1,269 @@
+{
+ "board": "d168uv",
+ "commit": "965ec94f7ee28ae7469f9074535100af5a345a01",
+ "date": "2026-12-21T09:55:48Z",
+ "dirty": false,
+ "features": [
+  "dmr_trunk",
+  "dmr_trunk_tx"
+ ],
+ "firmware": {
+  "board": "AT-D168UV",
+  "codec": "sct3288-V3.01.01A5",
+  "display": "128x160x4",
+  "features": "P25,P25_TRUNK,NXDN,YSF,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,HOTSPOT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "85696390",
+  "proto": "1",
+  "view": "9"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "codeplug_write",
+  "delete_message",
+  "radio",
+  "reboot",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-codeplug-write": true,
+  "allow-reboot": true,
+  "allow-rf": true,
+  "dmr-cc": 2,
+  "dmr-freq": 461.4625,
+  "dmr-tg": 201,
+  "fm-mhz": 461.4625
+ },
+ "sources": {
+  "dmr_trunk": {
+   "core/debuglink/debuglink_t3.c": "81fa80138a222d0ef929587ade1a736be2b88751",
+   "core/dmr/trunk": "f8006bc850ae98502e85300ce7b598ea22c734a4",
+   "core/radio/radio_trunk.c": "32817da028208ca4a4ea85705dbce9b9c73c95af",
+   "core/radio/radio_trunk.h": "8788810e981fe571db40dd3a97e558099e423012",
+   "docs/spec/dmr-trunking.md": "ab9bf26b6b4ad0928668f2def73dbf225dc76d75"
+  },
+  "dmr_trunk_tx": {
+   "core/debuglink/debuglink_t3.c": "81fa80138a222d0ef929587ade1a736be2b88751",
+   "core/dmr/trunk": "f8006bc850ae98502e85300ce7b598ea22c734a4",
+   "core/radio/radio_trunk.c": "32817da028208ca4a4ea85705dbce9b9c73c95af",
+   "core/radio/radio_trunk.h": "8788810e981fe571db40dd3a97e558099e423012",
+   "docs/spec/dmr-trunking.md": "ab9bf26b6b4ad0928668f2def73dbf225dc76d75"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_bad_crc",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_broadcast[allcall]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_broadcast[talkgroup]",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_t3_site.py:349: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_camp",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_cease",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_t3_site.py:890: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_cp_channel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_cp_unavailable",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_follow_all",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_follow_speech",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_group_call",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_other_system",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_pdata[confirmed]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_pdata[unconfirmed]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_private_call",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_reg_list",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_register[syscode]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_register[talkgroup]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_sdata[group]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_sdata[peer]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_status[group]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_status[peer]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_status[poll]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}
