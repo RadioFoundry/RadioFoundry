@@ -4,6 +4,7 @@
 
     python3 site/tests/features_test.py
 """
+import glob
 import os
 import re
 import sys
@@ -33,6 +34,18 @@ class Dependencies(unittest.TestCase):
 				if n not in seen and n in feats:
 					seen.add(n)
 					todo += feats[n]["needs"]["all"]
+
+	def test_no_switch_follows_a_language_pack(self):
+		# The page turns a pack on alone (LANG_<CODE>, with LANG_DEFAULT_<CODE>) and the build service sets every other
+		# switch, so one that only defaults to the pack stays off: CJK_GLYPHS did, and Chinese drew as boxes (#936)
+		packs = {f["name"] for f in repo.features() if re.fullmatch(r"LANG_[A-Z]{2,3}", f["name"])}
+		defaults = [(f["name"], f["default"]) for f in repo.features()]
+		for mk in glob.glob(os.path.join(repo.ROOT, "boards", "*", "config.mk")):
+			with open(mk) as fh:
+				defaults += re.findall(r"^CONFIG_(\w+)\s*\??=(.*)$", fh.read(), re.M)
+		for name, default in defaults:
+			used = packs & set(re.findall(r"CONFIG_(\w+)", default))
+			self.assertFalse(used, "%s defaults from %s" % (name, sorted(used)))
 
 
 class Reported(unittest.TestCase):
