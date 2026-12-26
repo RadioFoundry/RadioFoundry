@@ -706,6 +706,12 @@ static struct {
 	uint8_t v[96];		// a system record is CODEPLUG_SYS_HDR + its block
 } kv_t3[KV_T3_MAX];
 static uint8_t kv_t3_n;
+// A channel's tag written as the real codeplug writes it (cp_tags_follow): codeplug_set_channel has the tag follow
+// the record, the tag layer's own writes are stored, and the radio core runs when a write lets go of the storage lock
+// with nobody else holding it: its task, which saw codeplug_serial() move during the write, reads the channel then
+static bool cp_tags_follow;
+static int lock_depth;
+static void cp_radio_runs(void);
 static void kv_t3_set(uint16_t key, const void *v, uint8_t len)
 {
 	uint8_t i = 0;
@@ -777,6 +783,20 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 // One set: the ARS server as a u32, a tone as one byte
 static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 {
+	if (cp_tags_follow && key >= CODEPLUG_KEY_CH_TAG && key < CODEPLUG_KEY_CH_TAG + CODEPLUG_CHANNELS_MAX) {
+		// From the front (CODEPLUG_KV_HEAD): the bytes after it stay
+		uint8_t rec[sizeof kv_t3[0].v] = { 0 };
+		bool head = (len & CODEPLUG_KV_HEAD) != 0;
+		int have = head ? codeplug_kv_get(key, rec, sizeof rec) : 0;
+		len &= (uint16_t)~CODEPLUG_KV_HEAD;
+		if (len > sizeof rec) {
+			return false;
+		}
+		memcpy(rec, v, len);
+		kv_t3_set(key, rec, (uint8_t)(have > (int)len ? have : (int)len));
+		cp_radio_runs();
+		return true;
+	}
 	if (kv_is_sig(key)) {
 		// A record is set from the front (CODEPLUG_KV_HEAD): the bytes after it stay
 		int e = key - CODEPLUG_KEY_SIG_BEGIN;
@@ -807,8 +827,8 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	return true;
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
-// The tag layer's writes (codeplug_tag.c): none in these tests
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
+// The tag layer's writes (codeplug_tag.c): none in these tests but a channel's tag under cp_tags_follow
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { return cp_tags_follow && kv_set(key, value, len); }
 bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
@@ -1039,9 +1059,9 @@ static void rx_signal(uint8_t noise, bool tone_ok)
 	hw.st.rssi_dbm = noise < 50 ? -80 : -125;
 }
 
-void storage_lock(void) {}
+void storage_lock(void) { lock_depth++; }
 bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why) { (void)sys; (void)mode; (void)why; return false; }
-void storage_unlock(void) {}
+void storage_unlock(void) { lock_depth--; }
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 
@@ -2279,6 +2299,14 @@ static void test_tone_lists(void)
 // RADIO_POLL_MS
 static int16_t burst_rssi = -85;	// what the simulated modem reports per burst (0 = it doesn't)
 static bool rssi_alt;			// the fake radio's reading alternates strong / floor every 30 ms (TDMA)
+
+static void run(uint32_t ms);
+static void cp_radio_runs(void)
+{
+	if (cp_tags_follow && lock_depth == 0) {
+		run(50);
+	}
+}
 
 static void run(uint32_t ms)
 {
@@ -5197,6 +5225,29 @@ bool codeplug_set_channel(uint16_t n, const channel_t *ch)
 {
 	if (cp_write_fails || n < 1 || n > NCH) {
 		return false;
+	}
+	if (cp_tags_follow) {
+		// The record, then its tag (docs/spec/channel-modes.md 2.4), as codeplug.c
+		codeplug_tag_t tag;
+		bool safe;
+		uint8_t action = codeplug_tag_before_write(n, ch, used[n], chans[n].name, &tag, &safe);
+		chans[n] = *ch;
+		chans[n].kind = CODEPLUG_KIND_NONE;	// the record holds no kind: a reader has it from a live tag only
+		if (safe) {
+			chans[n].mode = RADIO_MODE_DMR;
+			chans[n].rx_only = true;
+		}
+		used[n] = true;
+		cp_writes++;
+		cp_serial++;
+		// codeplug.c writes the tag at once: the radio core gets the lock after that write, or after the record's
+		// when the tag has none
+		uint8_t kv0 = kv_serial;
+		bool ok = codeplug_tag_after_write(n, ch, action, &tag);
+		if (kv_serial == kv0) {
+			cp_radio_runs();
+		}
+		return ok;
 	}
 	chans[n] = *ch;
 	used[n] = true;
@@ -12646,6 +12697,19 @@ bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out)
 bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c)
 {
 	stored_ysf[number] = *c;
+	if (cp_tags_follow) {
+		// The two writes of ysf_codeplug.c: the stand-in record, then the tag with transmit allowed
+		channel_t base = *ch;
+		uint8_t blk[2] = { c->tx_dgid, c->rx_dgid };
+		codeplug_tag_t t = { .kind = CODEPLUG_KIND_YSF, .system = CODEPLUG_SYSTEM_NONE,
+				     .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
+		base.kind = CODEPLUG_KIND_YSF;
+		base.system = CODEPLUG_SYSTEM_NONE;
+		base.mode = RADIO_MODE_DMR;
+		base.rx_only = true;
+		return codeplug_set_channel(number, &base) && (codeplug_tag_rewrite(number, base.name, &t, blk, sizeof blk) ||
+							       codeplug_tag_write(number, base.name, &t, blk, sizeof blk));
+	}
 	return codeplug_set_channel(number, ch);
 }
 static char stored_ysf_call[YSF_CP_CALL_LEN + 1] = "N0CALL";	// the radio-wide record's callsign ("" none)
@@ -13120,8 +13184,75 @@ static void yfar_list(void)
 	run(1500);
 }
 
-// The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
-// channel don't take them
+// The channel in use written by the channel editor or by save to channel (a channel of a kind was receive only after
+// an edit until it was selected again). Its record and its tag are two writes and only the record's makes the radio
+// core read the channel again: reading between the two it kept the tag as the record's write left it, transmit not
+// allowed, or with no tag yet the stand-in, a receive-only DMR channel
+static void test_ysf_save_in_use(void)
+{
+	uint8_t tag[CODEPLUG_TAG_HDR] = { CODEPLUG_KIND_YSF, CODEPLUG_SYSTEM_NONE, 0, 0, CODEPLUG_TAG_TX };
+	ui_air_conv_t air;
+	channel_t ed;
+	uint16_t check;
+
+	setup_codeplug();
+	kv_t3_clear();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, true, 2);	// the stand-in under a live tag
+	check = codeplug_name_check(chans[3].name);
+	tag[2] = (uint8_t)check;
+	tag[3] = (uint8_t)(check >> 8);
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_CH_TAG + 3 - 1), tag, sizeof tag);
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && radio_ysf_running() && !sm.view.ch.rx_only);
+	// The editor's DG-ID on the stored channel
+	ed = sm.view.ch;
+	memset(&air, 0, sizeof air);
+	air.ysf = (ysf_chan_t){ .tx_dgid = 21, .rx_dgid = 0 };
+	cp_tags_follow = true;
+	CHECK(lock_depth == 0 && ui_svc_write_channel_air(3, &ed, 3, &air));
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && sm.view.ysf.tx_dgid == 21);
+	// A plain channel in YSF for now, saved: a stored YSF channel at once, not its stand-in
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_MODE, RADIO_MODE_YSF);
+	run(200);
+	ed = sm.view.ch;
+	CHECK(ed.kind == CODEPLUG_KIND_NONE && ed.mode == RADIO_MODE_YSF && !ed.rx_only && radio_ysf_running());
+	CHECK(ui_svc_write_channel(sm.view.channel_number, &ed, 0));
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && !sm.view.temporary);
+	// The same from save to channel (save_channel_job), on another plain channel
+	req(RREQ_ZONE, 1);
+	run(100);
+	req(RREQ_MODE, RADIO_MODE_YSF);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_NONE && sm.view.ch.mode == RADIO_MODE_YSF && !sm.view.ch.rx_only);
+	CHECK(radio_ysf_running() && ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && !sm.view.temporary);
+	cp_tags_follow = false;
+
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
 // A board whose vocoder lends nothing sends DN only, and the view says DN: a DG-ID set from the screen keeps the VW
 // choice set (a VW channel's flag isn't lost to an edit on a radio that can't send VW)
 static void test_ysf_no_vw(void)
@@ -13160,6 +13291,8 @@ static void test_ysf_no_vw(void)
 	run(50);
 }
 
+// The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
+// channel don't take them
 static void test_ysf_temp_dgid(void)
 {
 	radio_ysf_settings_t s;
@@ -16644,6 +16777,7 @@ int main(void)
 	test_ysf_gps();
 #endif
 	test_ysf_temp_dgid();
+	test_ysf_save_in_use();
 	test_ysf_no_vw();
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_wx_dual();

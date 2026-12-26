@@ -109,6 +109,10 @@ first takes the source record's mode, receive-only bit and bandwidth (`codeplug_
 channel on both sides; if that write fails, the copy's tag gets flag bit 1 clear, which is what its record then is.
 Deleting a channel removes its tag.
 
+Only the record's write tells the radio to read its channel again. The radio's own saves (the channel editor, save to
+channel) therefore hold the storage lock over the record and the tag, so the radio never reads the channel in use
+between the two writes and keeps the stand-in, or a tag without flag bit 0, until the channel is selected again.
+
 Where the tag that follows has flag bit 1, the base record is a channel of its own and the radio shows the kind's
 mode, receive-only bit and bandwidth in place of the record's: a write from the radio keeps those three as stored.
 
