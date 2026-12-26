@@ -341,6 +341,8 @@ not sent as given (the HR_C6000 / HR_C7000 build bursts from information bits: `
 its AMBE and position, headers / terminators / CSBK / data keep their 96 (or 144 / 196) information bits including the
 host's CRC (sent verbatim, CRC_MCU_Control), and the embedded LC of B-E is taken per slot from the host's own B-E
 fragments once they decode (talker alias and GPS pass through), else from the slot's voice header.
+Voice burst F's embedded field is made here for each slot: the algorithm and key ID of the call's PI header, else a
+null message ([dmr-voice.md](dmr-voice.md) 5.1).
 
 ### 5.2 The CACH (-1 6.3, 9.1.4, B.3.5, B.4.1)
 

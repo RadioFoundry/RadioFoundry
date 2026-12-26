@@ -243,12 +243,27 @@ test("openFile: a data flash read and a stock backup convert; a backup taken on 
 	await assert.rejects(openFile("backup.zip", rf), (e) => e.code === "backup_no_codeplug");
 });
 
+test("a dump with RadioFoundry's codeplug beside the stock one gives RadioFoundry's, with Chinese names too", async () => {
+	const radios = [{ id: "made-up", codeplug: { base: 0x700000, end: 0x1000000 } }];
+	for (const name of ["Made Up", "\u9891\u9053", "A\u2192B"]) {
+		const m = empty();
+		for (let n = 1; n <= 8; n++) m.channels.push({ ...newChannel(m), number: n, name: `${name} ${n}` });
+		const d = new Uint8Array(0x1000000).fill(0xFF);
+		d.set(sample().read());
+		d.set(encode(m).bytes, 0x700000);
+		const f = await openFile("data-memory.bin", d, { radios });
+		assert.deepEqual([f.kind, decode(f.image).channels.map((c) => c.name)], ["image", m.channels.map((c) => c.name)]);
+		assert.equal(detect(d, "data-memory.bin", radios).id, "openfw-image");
+	}
+});
+
 test("Tools page: a data flash read converts to a RadioFoundry codeplug image and to qdmr YAML; so does a stock backup", async () => {
 	const b = sample().read();
 	assert.equal(detect(b, "data-memory.bin").id, "dm32-stock");
 	const full = new Uint8Array(0x1000000).fill(0xFF);
 	full.set(b);
-	assert.equal(detect(full, "data-memory.bin").id, "dm32-stock");
+	const radios = [{ id: "made-up", codeplug: { base: 0x700000, end: 0x1000000 } }];
+	assert.equal(detect(full, "data-memory.bin", radios).id, "dm32-stock");
 	const [toImg, toYaml] = convertersFor("dm32-stock");
 	const img = await toImg.convert(b, "data-memory.bin");
 	assert.equal(img.name, "data-memory-rfoundry.bin");

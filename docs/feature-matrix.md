@@ -201,7 +201,8 @@ What the records don't hold yet: limits and known problems from the bring-up pag
 
 ## Built by default on each radio
 
-● on in the radio's default image · ○ off by default (it builds when switched on) · ✕ the radio's hardware can't do
+● on in the radio's default image · ◐ on, and a part of the feature not confirmed on this radio yet (`confirm` in
+`tests/hil/features.toml`; a passing record makes it ●) · ○ off by default (it builds when switched on) · ✕ the radio's hardware can't do
 it: the board or its platform lists it in `BOARD_UNSUPPORTED` with the reason (`config.mk`) · … the hardware can, but
 the radio's driver or glue isn't written yet (`BOARD_NOT_WRITTEN`) · ? off, and no source says yet whether the radio
 has the part it needs (`board.toml` `[hardware] unconfirmed`). The rule:
@@ -219,7 +220,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `SUBTONE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_PRIVACY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_AES` | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ |
 | `DMR_GPS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `DMR_SMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `DMR_TMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
@@ -351,7 +352,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | YSF Group Monitor text messages, delivery acknowledgments, opt-in beacon replies and the Messages UI integration | `YSF_GM` | — | — | Follows `YSF`; needs `YSF`. Set `CONFIG_YSF_GM=n` to omit the GM parser, peer table, shared inbox hook, auto-TX paths and UI hooks ([ysf.md](spec/ysf.md) 10) |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
-| AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
+| AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the key field in voice burst F ([dmr-voice.md](spec/dmr-voice.md) 5.1). Every modem driver sets it from the PI header sent. ◐ above: not confirmed on that radio by a bring-up record yet; `test_aes_burst_f_tx` checks it. |
 | ETSI GPS Info in the embedded LC | `DMR_GPS` | 992 | 892 |  |
 | DMR emergency (alarm, emergency call, hot mic) | `DMR_EMERGENCY` | 3,564 | 3,456 |  |
 | Repeater roaming | `DMR_ROAMING` | 12,136 | 12,196 |  |

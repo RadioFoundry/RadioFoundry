@@ -61,23 +61,6 @@ static void whiten(uint8_t *p, uint16_t nbits)
 			p[i >> 3] ^= (uint8_t)(0x80u >> (i & 7));
 }
 
-// ── CRC-16 (ysf.md 3.2): x^16 + x^12 + x^5 + 1, register cleared, the result inverted, sent high byte first ──
-
-static void crc_append(uint8_t *p, uint16_t len)
-{
-	uint16_t c = fec_crc_ccitt(p, len);
-
-	p[len] = (uint8_t)(c >> 8);
-	p[len + 1] = (uint8_t)c;
-}
-
-static bool crc_ok(const uint8_t *p, uint16_t len)
-{
-	uint16_t c = fec_crc_ccitt(p, len);
-
-	return p[len] == (uint8_t)(c >> 8) && p[len + 1] == (uint8_t)c;
-}
-
 // ── Coded channels: K = 5 rate 1/2 (G1 = 1 + D3 + D4, G2 = 1 + D + D2 + D4), four tail bits, the coded dibits
 // written 20 to a column. Coded dibit i goes to channel position (i mod cols) x 20 + i / cols ──
 static const fec_conv_code_t code = { 0x19, 0x17 };
@@ -182,7 +165,7 @@ void ysf_fich_put(uint8_t *frame, const ysf_fich_t *f)
 	uint8_t b[6], in[13] = { 0 };
 
 	fich_pack(f, b);
-	crc_append(b, 4);
+	fec_crc_append(b, 4, 0);
 	// 48 bits as four 12-bit words, each to 24 bits: 96 bits and four tail bits
 	for (uint8_t k = 0; k < 4; k++) {
 		uint16_t d = 0;
@@ -216,20 +199,20 @@ int ysf_fich_get(const uint8_t *hard, const int8_t *soft, ysf_fec_work_t *w, ysf
 		for (uint8_t i = 0; i < 12; i++)
 			air_bit_put(b, (uint16_t)(12 * k + i), (uint8_t)((d >> (11 - i)) & 1));
 	}
-	if (!crc_ok(b, 4))
+	if (!fec_crc_ok(b, 4, 0))
 		return -1;
 	fich_unpack(b, f);
 	return errs;
 }
 
-// ── Data channels (ysf.md 3.2): the content whitened, the CRC over what is sent, coded and spread ──
+// ── Data channels (ysf.md 3.2): the content whitened, the CRC (fec/crc16.h) over what is sent, coded and spread ──
 static void data_put(const chan_t *c, uint8_t *frame, const uint8_t *content, uint8_t len)
 {
 	uint8_t in[23] = { 0 };		// content, CRC, the tail bits' octet
 
 	memcpy(in, content, len);
 	whiten(in, (uint16_t)(8 * len));
-	crc_append(in, len);
+	fec_crc_append(in, len, 0);
 	chan_put(c, frame, in);
 }
 
@@ -239,7 +222,7 @@ static int data_get(const chan_t *c, const uint8_t *hard, const int8_t *soft, ys
 	uint8_t in[23] = { 0 };
 	int errs = chan_get(c, hard, soft, w, in);
 
-	if (!crc_ok(in, len))
+	if (!fec_crc_ok(in, len, 0))
 		return -1;
 	whiten(in, (uint16_t)(8 * len));
 	memcpy(out, in, len);
