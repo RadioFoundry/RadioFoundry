@@ -6,7 +6,9 @@ the run (watchdog resets, a reboot, crash tests) to another session's radio."""
 from contextlib import nullcontext
 
 import pytest
+from _pytest.outcomes import Skipped
 
+import hil_config
 import rfoundry_hil
 from rfoundry_hil import DebugLinkError, Radio
 
@@ -178,6 +180,40 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             if interrupted:
                 raise RuntimeError("interrupted")
     assert state == saved
+
+
+class FakeOptions:
+    def __init__(self, options):
+        self.options = options
+
+    def getoption(self, name):
+        return self.options.get(name)
+
+
+def test_mode_session_without_the_vfo_takes_the_hil_channel(bench, monkeypatch):
+    class NoVfoLink(FakeLink):
+        def version(self):
+            return {"features": "DMR,P25"}
+
+        def vfo(self, on):
+            raise AssertionError("a VFO request to a radio without the VFO")
+
+        def vfo_set(self, hz, tx_hz=None):
+            raise AssertionError("a VFO request to a radio without the VFO")
+
+    monkeypatch.setattr(rfoundry_hil, "DebugLink", NoVfoLink)
+    r = Radio("A")
+    picked = []
+    r._hil = {"index": 0, "pos": {"dmr": 0}, "specs": {}, "blocks": 0}
+    monkeypatch.setattr(r, "hil_channel", picked.append)
+    monkeypatch.setattr(hil_config, "CONFIG", FakeOptions({"--dmr-freq": 438.5}))
+    with r.mode_session(438500000):
+        assert picked == ["dmr"]
+    # The HIL channel is on --dmr-freq only
+    with pytest.raises(Skipped, match="438.5 MHz, not 438.6"):
+        with r.mode_session(438600000):
+            pass
+    assert picked == ["dmr"]
 
 
 def test_another_radio_is_asked_once(bench):

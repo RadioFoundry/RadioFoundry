@@ -11,12 +11,12 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
   (`LTO=1`; the MD-380 also `LTO_3P=1`, now the default on every STM32F4 radio) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
   figures are approximate.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
-  - MD-380: default image 575,736 B of its 848 KB app region (sectors 3-10).
+  - MD-380: default image 575,736 B of its 848 KB app region (sectors 3-10), then without P25, NXDN and YSF; the figures
+    for those three and what follows them are from a later build, with them on (689,256 B).
   - A switch's figure includes its text in every language the image carries: the language tables hold only the
     strings of the code a build compiles ([translating.md](dev/translating.md)).
   - `*` = off by default; measured by turning it on in that radio's default build.
-  - The figures for switches these two radios don't build now (`AM_RX`, `BCAST_FM`, `VIBRATE`, `FONT_XL`; `P25` on the
-    MD-380) and for the audio probe in `BENCH_DIAG` are older, from before the language tables held only the compiled strings.
+  - The figures for switches these two radios don't build now (`AM_RX`, `BCAST_FM`, `VIBRATE`, `FONT_XL`) and for the audio probe in `BENCH_DIAG` are older, from before the language tables held only the compiled strings.
 - **Radios:** which switches each radio builds by default is in
   [Built by default on each radio](#built-by-default-on-each-radio), generated from the build. A — in a bytes column
   means not built there, so not measured.
@@ -52,13 +52,13 @@ is `tools/bringup.py list --radio <id>`.
 | `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | not written | fail | ✕ | not recorded |
 | `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not recorded | not recorded |
-| `synth_lock` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded |
-| `p25` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | fail | fail | partial, needs re-run | not recorded |
-| `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not written | fail | not recorded | fail | off | not recorded | not recorded |
-| `p25_phase2` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | off | not recorded | not recorded |
-| `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | partial, needs re-run | fail | partial, needs re-run | not recorded |
-| `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | pass, needs re-run | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
-| `ysf` | not recorded | pass (seed) | not recorded | not recorded | not written | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `synth_lock` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | not recorded |
+| `p25` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | fail | fail | partial, needs re-run | not recorded |
+| `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | fail | off | not recorded | not recorded |
+| `p25_phase2` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `nxdn` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | fail | partial, needs re-run | not recorded |
+| `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
+| `ysf` | not recorded | pass (seed) | not recorded | not recorded | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `mbe2400` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | not recorded | partial, needs re-run | not recorded |
@@ -153,7 +153,7 @@ is `tools/bringup.py list --radio <id>`.
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | pass, needs re-run | off | off | not recorded |
 | `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
-| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | pass | not recorded |
+| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `hand_mic` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
 | `ui_settings` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `diag` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
@@ -180,7 +180,7 @@ is `tools/bringup.py list --radio <id>`.
 | `codec_check` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `bench_diag` | off | off | off | off | off | off | off | off | off | off | off |
 | `air_raw` | off | off | off | off | off | off | off | off | off | off | off |
-| `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `debuglink_dmrip` | off | off | off | off | off | off | off | off | off | off | off |
 | `fota` | not written | not written | not written | not written | not written | not written | not written | not written | off | not written | not written |
 | `fota_unsigned` | not written | not written | not written | not written | not written | not written | not written | not written | off | not written | not written |
@@ -317,13 +317,13 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `ZONE_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CONTACT_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `P25` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
-| `P25_TRUNK` | ● | ● | ● | ● | … | ● | ● | ● | ○ | ● | ● |
-| `P25_PHASE2` | ● | ● | ● | ● | … | ● | ● | ● | ○ | ● | ● |
-| `NXDN` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
-| `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
-| `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
-| `AIR_RX_ADAPT` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
+| `P25` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `P25_TRUNK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `P25_PHASE2` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `NXDN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `NXDN_SCRAMBLER` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `YSF` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `AIR_RX_ADAPT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
@@ -340,13 +340,13 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
-| Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, FM, off by default; ranges from each receiver chip's documents and, where measured, where its synthesizer locks. MD-380: no receiver range in its chip documents |
+| Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, off by default (always on where the radio has no menu); ranges from each receiver chip's documents and, where measured, where its synthesizer locks. MD-380: no receiver range in its chip documents |
 | DMR Tier II voice (modem, call stack, AMBE FEC, vocoder) | `DMR` | 377,332 | 275,716 | Includes every DMR feature and everything on IP over DMR |
-| P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 24,640* | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Off on the MD-380 until receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). Receive and transmit checked on air against the SDR bench on the DM-32UV and the DM-1701, receive, zone scan and dual watch on the MD-9600. The D578UV has no PCM path on the MCU: its baseband carries the voice codec's microphone and speaker as PCM ([modem-sct.md](spec/modem-sct.md) 7.3), receive and transmit checked against the SDR bench; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701, 424 B on the MD-380 |
-| NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | — | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). On the D578UV the SCT baseband plays received NXDN speech, checked with a bench transmitter ([modem-sct.md](spec/modem-sct.md) 7.1), and the baseband encodes the microphone on transmit, checked off air at 4800 bit/s (7.2). RAM: 2,184 B on the DM-1701; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
-| NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 448 | — | Needs `NXDN`; supports conventional voice calls. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
-| The soft modem's adaptive receive options: CTCSS notch, DCS remover and equalizer, for a mode that asks for them | `AIR_RX_ADAPT` | 4,320 | — | YSF asks for them, so they follow `YSF`; P25 and NXDN don't ([air-interface.md](spec/air-interface.md) 6.3). Needs `SUBTONE`. Off on the MD-380 with its receive ([hardware-md380.md](spec/hardware-md380.md) 4.11). RAM: 32 B on the DM-1701; on the DM-32UV 4,768 B of flash and 1,168 B of RAM (1,144 B of the RAM is the per-sample code, which runs from RAM) |
-| YSF (C4FM) voice, DN and VW, direct and through repeaters, with callsign, radio ID and DG-ID, positions in calls, V/D mode 1 receive and the Rooms page's node commands, on the air interface and shared FEC | `YSF` | 26,100 | — | Needs `DMR` (DN's voice is the DMR vocoder's) and a board with an air interface provider (`board.air`). Off on the MD-380 until its receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). The figure includes `AIR_RX_ADAPT`, which follows it. Receive and transmit of DN, VW and DN with a position, and V/D mode 1 receive, checked on air against the SDR bench on the DM-32UV and the DB25-D PRO, and DN and Rooms through a hotspot; DN checked by a tester on the DM-1701 and the MD-UV380. What it leaves out is in [ysf.md](spec/ysf.md) 8. RAM: 968 B on the DM-1701 |
+| P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 33,468 | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Receive and transmit checked on air against the SDR bench on the DM-32UV, the DM-1701 and the MD-380 ([hardware-md380.md](spec/hardware-md380.md) 4.11), receive, zone scan and dual watch on the MD-9600. The D578UV has no PCM path on the MCU: its baseband carries the voice codec's microphone and speaker as PCM ([modem-sct.md](spec/modem-sct.md) 7.3), receive and transmit checked against the SDR bench; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701; 2,752 B on the MD-380 |
+| NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | 11,316 | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); both directions at both rates on the MD-380; on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). On the D578UV the SCT baseband plays received NXDN speech, checked with a bench transmitter ([modem-sct.md](spec/modem-sct.md) 7.1), and the baseband encodes the microphone on transmit, checked off air at 4800 bit/s (7.2). RAM: 2,184 B on the DM-1701, 728 B on the MD-380; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
+| NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 448 | 452 | Needs `NXDN`; supports conventional voice calls. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
+| The soft modem's adaptive receive options: CTCSS notch, DCS remover and equalizer, for a mode that asks for them | `AIR_RX_ADAPT` | 4,320 | 5,824 | YSF asks for them, so they follow `YSF`; P25 and NXDN don't ([air-interface.md](spec/air-interface.md) 6.3). Needs `SUBTONE`. RAM: 32 B on the DM-1701; on the DM-32UV 4,768 B of flash and 1,168 B of RAM (1,144 B of the RAM is the per-sample code, which runs from RAM) |
+| YSF (C4FM) voice, DN and VW, direct and through repeaters, with callsign, radio ID and DG-ID, positions in calls, V/D mode 1 receive and the Rooms page's node commands, on the air interface and shared FEC | `YSF` | 26,100 | 27,260 | Needs `DMR` (DN's voice is the DMR vocoder's) and a board with an air interface provider (`board.air`). The figure includes `AIR_RX_ADAPT`, which follows it. Receive and transmit of DN, VW and DN with a position, and V/D mode 1 receive, checked on air against the SDR bench on the DM-32UV and the DB25-D PRO, DN and VW both ways on the MD-380, and DN and Rooms through a hotspot; DN checked by a tester on the DM-1701 and the MD-UV380. What it leaves out is in [ysf.md](spec/ysf.md) 8. RAM: 968 B on the DM-1701, 912 B on the MD-380 |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
@@ -358,8 +358,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Trunked supplementary data and the short data poll | `DMR_TRUNK_SUPL` | 708 | 808 | Needs `DMR_TRUNK_TX` |
 | Trunked calls through a system's telephone, line and dispatcher gateways: dialed digits sent with the call | `DMR_TRUNK_GW` | 1,400 | 720 | Needs `DMR_TRUNK_TX` |
 | P25 channels in the codeplug: the conventional codec | `P25` | 56 | — | The codec only: a P25 channel is shown as a mode not in this build ([p25-codeplug.md](spec/p25-codeplug.md)). A stored P25 channel runs on its own parameters ([p25.md](spec/p25.md) 7) |
-| P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | — | Needs `P25`; on top of it. Off on the MD-380 with `P25`. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701 and the DM-32UV against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701 |
-| P25 Phase 2 (TDMA) voice channels: the follower takes a grant on a two-slot carrier, and the soft modem's receive engine decodes the slot's signaling and voice, which plays through the DMR vocoder | `P25_PHASE2` | 5,888 | — | Needs `P25_TRUNK` and `DMR`. Receive only. Run on the DM-1701, the DM-32UV, the MD-9600, the GD-88 and the DB25-D against a mixed Phase 1 and Phase 2 site the SDR bench plays, not on a live system: recorded speech on both phases in turn, every call followed and decoded, and on the GD-88 and the DB25-D the speaker's sound matched to the speech sent ([p25-phase2.md](spec/p25-phase2.md)). RAM: 72 B on the DM-1701 |
+| P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | 22,360 | Needs `P25`; on top of it. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701, the DM-32UV and the MD-380 against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701, 1,352 B on the MD-380 with Phase 2 |
+| P25 Phase 2 (TDMA) voice channels: the follower takes a grant on a two-slot carrier, and the soft modem's receive engine decodes the slot's signaling and voice, which plays through the DMR vocoder | `P25_PHASE2` | 5,888 | 6,452 | Needs `P25_TRUNK` and `DMR`. Receive only. Run on the DM-1701, the DM-32UV, the MD-9600, the GD-88, the DB25-D, the MD-380 and the RT10 against a mixed Phase 1 and Phase 2 site the SDR bench plays, not on a live system: recorded speech on both phases in turn, every call followed and decoded, and on the GD-88 and the DB25-D the speaker's sound matched to the speech sent ([p25-phase2.md](spec/p25-phase2.md)). RAM: 72 B on the DM-1701 |
 | VFO (hand-tuned frequency) | `VFO` | 3,496 | 1,592 | Includes the FM and DMR VFO and Copy to VFO ([dmr-voice.md](spec/dmr-voice.md) 2.2), which is about 750 B on the C-SKY radios |
 | Channels list: every channel by number, a channel's settings (hub 5) | `CHANNEL_LIST` | 18,320 | 16,580 |  |
 | Channel editor: edit a channel, New channel from current settings, text entry | `CHANNEL_EDIT` | 14,532 | 13,368 | Needs `CHANNEL_LIST`. Without it a channel's settings are read only |
@@ -493,8 +493,20 @@ sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, 
 
 | MD-380 build | Flash | Free |
 |---|---:|---:|
-| Default (UHF) | 575,736 | 292,616 |
-| Maximal (every switch it supports, PPP and Italian included) | 631,656 | 236,696 |
+| Default (UHF) | 689,256 | 179,096 |
+| Maximal (every switch it supports, PPP and Italian included) | 765,676 | 102,676 |
+
+The default image uses 115,272 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
+
+| Left out | Flash | RAM |
+|---|---:|---:|
+| P25, with trunking and Phase 2 | 33,468 | 2,752 |
+| P25 trunking and Phase 2 | 22,360 | 1,352 |
+| NXDN | 11,316 | 728 |
+| YSF | 27,260 | 912 |
+| All three | 109,192 | 11,560 |
+
+They share the receive tap, the soft modem and the vocoder's paths, so all three together give back more than their sum.
 
 Until the codec first moved, the region was 281,668 bytes and the default image fit only with link time optimization
 and the hotspot off. Until every codec window moved into sector 11 it was 475,136 bytes (sectors 3-7).

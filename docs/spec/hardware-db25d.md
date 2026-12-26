@@ -116,7 +116,7 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 | PTB9, PTB10, PTB11 (41-43) | Key matrix sense lines, low = closed. PTB9 and PTB10 also carry one key each wired straight to ground (low with every drive line high) |
 | PTA9 (9) | Also read as a GPIO by the key code: the mic connector's line that carries PTT and the radio's RXD. RadioFoundry counts a low PTA9 as PTT only 50 ms or more after the last good UART byte and held low that way for 20 ms with no flagged character, which starts the hold over (`drivers/input/sharedptt`, [gotchas](gotchas/16-input.md) 16.2), then on three scans in a row; the diagnostics line `mic` ends with `ign N`, the low scans ignored. The gate also needs PTA9 to have idled high for 100 ms, after the lines settle in the key scan's first 250 ms, before a low counts, as PTC11 does: a line a mic or cable holds low from power-on never keys (issue #716), and after 2 s shows as a stuck line. Some hand mics pull PTA9 low for PTT. A good byte just before the low (the contact's bounce, or a mic's own byte) is no reason to refuse the press; only a byte and a send of the radio's own since the last high read are ([gotchas](gotchas/16-input.md) 16.5). The interrupt edge on this pin gives the same rule, a press is a fall from idle high. The three-scan filter alone let debug link polling key the radio; with the gate, 30 s of polling gave `ign 5` and no PTT press (2026-10-19, measured) |
 | PTC11 (75) | Hand mic PTT: high at idle, low while held. The pad has a pull-up, IOMGR_REN1 bit 9 (the LCD_DB4 pad; 0 = on), and IO_DIPLEX2 bit 15 = 1 selects the GPIO; RadioFoundry sets both in `io_init` (`board.c`). Before the pull-up was on, the line floated: with no mic in the front jack the line read low from power-on and never changed (0 edges in 25 s, cable in or out), which keyed the radio at every start without a mic (issue #230), and a mic without its own pull-up never read high, so its PTT never keyed. With the pull-up the line should read high with an empty jack too (not yet checked on a radio). RadioFoundry counts a low PTC11 as PTT only once the line has read high for 100 ms, after the key scan's first 250 ms (`drivers/input/plugptt`), so a line held low from power-on never keys. Diagnostics line `mic`: `mic AC a L/N c L/N ign N`, where A and C are 1 once PTA9 and PTC11 are armed, L is the line's level and N its edges. On the radio (2026-10-27, before the pull-up): no mic at power-on, no key-up (PTC11 not armed); mic plugged in, armed, PTT keys and releases. The mic's digit and P keys change neither PTA9 nor PTC11 at a 10 ms scan; how they reach the radio is open (measured) |
-| PTB5 / PTB8 (37 / 40) | Rotary encoder A / B, GPIO B interrupt. The key scan watches it for a lost interrupt and serves the bank itself if one is lost (`platform/hrc7000/gpio_watch.c`, [gotchas](gotchas/16-input.md) 16.4; state in the debug link view, [debuglink.md](debuglink.md) 3.7) |
+| PTB5 / PTB8 (37 / 40) | Rotary encoder A / B, GPIO B interrupt. PTB5 changes once per click and is the line counted; PTB8 gives the direction. On a D64 the knob rests with PTB8 low and PTB5 at either level (issue #1944). The key scan watches it for a lost interrupt and serves the bank itself if one is lost (`platform/hrc7000/gpio_watch.c`, [gotchas](gotchas/16-input.md) 16.4; state in the debug link view, [debuglink.md](debuglink.md) 3.7) |
 | PTB12 (44) | Power key sense, low = pressed |
 | PTB13 (45) | Power latch: set at start-up, cleared to switch off |
 | PTA16 (16) | LCD backlight: PWM1 output (IO_DIPLEX0 bit 18 clear) (datasheet) |
@@ -657,7 +657,7 @@ map, [hardware-dm32.md](hardware-dm32.md) 8). Page select 0x7F (1 = page 1).
 | Register | Use |
 |---|---|
 | 0x03 | State: 0x0000 idle, 0xBFF1 RX, 0xC3FE TX, 0xC3FA TX with the microphone ADC off (tones), 0xC1FA an LO's output. Every change goes through 0x0000 |
-| 0x1A | Band word by the integer MHz: the first edge at or above it of 23 33 46 66 93 132 185 263 371 560 740 1120, words DF21 6F41 CF22 5F42 BF24 4F44 AF28 3F48 9F30 2F50 0000 1F80; above 1120: 0. The IF gives 5F42, VHF AF28, UHF 2F50 |
+| 0x1A | Band word by the integer MHz: the first edge at or above it of 23 33 46 66 93 132 185 263 371 650 740 1160, words DF21 6F41 CF22 5F42 BF24 4F44 AF28 3F48 9F30 2F50 1F80 1F80; above 1160: 0. The IF gives 5F42, VHF AF28, UHF 2F50 |
 | 0x38 / 0x39 | Frequency in 10 Hz units (truncated), low and high word |
 | 0x40 | TX deviation, by the same band index and whether the transmission has sub-audio: VHF 0x375C (none) / 0x3732 (with), UHF 0x39D0 / 0x3998. The bandwidth doesn't change it |
 | 0x43 | Bandwidth: 25 kHz 0x3028; 12.5 kHz 0x6648 and 0x4D = 0x348D |
@@ -666,10 +666,20 @@ map, [hardware-dm32.md](hardware-dm32.md) 8). Page select 0x7F (1 = page 1).
 | 0x52 | 0x028F normal; 0x828F the tail (bit 15) |
 | 0x28 | PA gain: `(v >> 3 ? 0x38 : 0) \| (v & 7)`, v 0..15 from the calibration (0x09B, 6.3) |
 | 0x47 | AF output: 0x7040 mute, 0x7140 FM receive, 0x6140 DMR receive, 0x7840 the sidetone (a tone) |
-| 0x53 | Volume: `(G << 5) \| C`, quietest first: 0 with C = 0x941D; 4 7 9 11 13 15 17 19 21 23 25 with C = 0xF41D (the quieter coarse step, issue #1606); then 3 6 10 14 17 19 21 with C = 0x941D. 0x957D in the digital set |
+| 0x53 | Volume: `(G << 5) \| C`, quietest first: 1 3 6 10 14 17 19 21 with C = 0xF41D, then 4 7 9 11 13 15 17 19 21 23 25 with C = 0x941D. G is nominally 1 dB a code and bits 15:13, the coarse step, 6 dB a code with 0 the loudest; 0xF41D plays 19-24 dB under 0x941D at the same G (measured, below; issue #1606). 0x957D in the digital set |
 | 0x70 / 0x71 / 0x72 | Tones: 0x70 = 0x8000 \| gain << 8 (one tone) or 0x8989 (DTMF), 0x71 / 0x72 = `subaudio_tone_word` (truncated for one tone, rounded for DTMF) |
 | 0x25 / 0x26 / 0x27 | GPIO outputs; output selects, a nibble per pin |
 | 0x65 / 0x67 | Noise / RSSI, as on the BK4819 (4.3) |
+
+**Volume levels.** The chip's audio output for `fd6818sh_volume_word` 0-15, in dB under step 15: a 1 kHz tone at 3 kHz
+deviation, measured on one radio with this chip, at the chip's output. The loudness after the amplifier is not measured.
+
+| Step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| dB | -46.9 | -45.5 | -42.7 | -39.0 | -35.2 | -29.5 | -26.2 | -24.4 | -20.1 | -16.7 | -12.0 | -10.3 | -8.3 | -5.7 | -4.1 | 0 |
+
+Step 15's second harmonic is 40 dB down. Step 0 is audible, so a board mutes volume 0 itself. G = 0 with C = 0x941D is
+silent.
 
 **Mode sets.** Each leaves the chip at the IF (`1a`, `38`, `39`, then `03` = 0, 0xBFF1).
 
@@ -754,7 +764,7 @@ On the SDR bench (2026-12-11, 446.075 MHz, lowest power into a dummy load, the b
 | 44 | 0x0F | 2.92-3.00 kHz | 1.54-1.57 kHz | 2.63-2.77 kHz | -4.5 to -5.1 dB |
 
 The carrier stayed within 12 Hz of the receive-set-up's, the tones at 1201-1202 Hz and 2200-2202 Hz. The space tone
-reads about 5 dB over the mark on the carrier, as on the DM-32UV through the same modem: the FM transmitter's
+reads about 5 dB over the mark on the carrier, as the DM-32UV did before its mark gain (`mark_q12`, `aprs.md` 5.2): the FM transmitter's
 pre-emphasis, which a receiver's de-emphasis takes out. Not measured: VHF (the bench's receiver starts at 325 MHz;
 the modulation byte is the page's per-frequency one, so the deviation should follow DMR's), the 12.5 kHz bandwidth, and
 the microphone held off the tones (`tests/hil/test_aprs_mic.py`, a person at the radio).
