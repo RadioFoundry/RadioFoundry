@@ -7,6 +7,10 @@ project's web site, [radiofoundry.org](https://radiofoundry.org/flash/index.html
 (Chrome, Edge) and needs nothing installed. The files you load into it never leave your computer. Nothing here changes
 the radio's calibration.
 
+Firefox 151 or later on a computer also works for radios without a USB bootloader. Your radio's section of the
+[Radio reference](23-radios.md) says how it installs. Before the page can use a serial port, Firefox asks you to install
+a site permission add-on, which you need to accept.
+
 The command line tool **rfoundry** does the same from a terminal. It is the advanced option: use it for scripts, for a
 browser that can't talk to a radio, or for a local build ([Advanced: rfoundry](#advanced-rfoundry-on-the-command-line)).
 
@@ -19,7 +23,7 @@ firmware and has a migration chapter is covered in [Moving from the stock firmwa
 | Item | Where it comes from |
 |---|---|
 | A computer with Windows, macOS or Linux, or an Android phone or tablet | Android: Chrome, and a USB OTG adapter for the cable ([FAQ](21-faq.md)) |
-| A Chromium-based browser | For the web installer |
+| A Chromium-based browser, or Firefox 151 or later on a computer for a radio without a USB bootloader | For the web installer |
 | Your radio's stock firmware file | The manufacturer's file, in a version the installer recognizes. Your radio's "Installing" section names it and where to find it |
 | The radio's USB or programming cable | The cable that came with the radio |
 
@@ -272,7 +276,7 @@ there.
 
 | The installer offers it | Where |
 |---|---|
-| The browser has no WebUSB or Web Serial (Safari), or no WebUSB (Firefox) | The start page says so. The step that needs the radio shows the kit instead, with a picker for the stock firmware file. Without WebUSB alone, radios that update over a programming cable still install in the browser |
+| The browser has no WebUSB or Web Serial (Safari), or no WebUSB (Firefox) | The start page says so. The installation step that needs the radio shows the kit instead, with a picker for the stock firmware file. Without WebUSB alone, radios without a USB bootloader still install in the browser |
 | The bootloader connect or the write fails | A line under the error |
 | The radio doesn't answer the cable within three minutes, or preparing it fails | A line under the error |
 

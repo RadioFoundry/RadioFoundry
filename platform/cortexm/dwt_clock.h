@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The DWT cycle counter the clocks run on (platform/*/time.c). A debugger that clears TRCENA or CYCCNTENA stops it,
+// The DWT cycle counter the clocks run on (dwt_time.c). A debugger that clears TRCENA or CYCCNTENA stops it,
 // which would freeze hal_millis and spin every wait on it forever. A stopped counter reads the same value twice; a
 // running one never does between two clock reads (a read at exactly one wrap later only restarts a running counter,
 // which is harmless). So the equal read is the one test, and a running clock pays a compare, not two register reads.

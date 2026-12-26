@@ -17,4 +17,5 @@ A; it is unverified on the HR_C5000 and HR_C7000.
 call stack receives them and keeps the algorithm, key ID and MI; such a call plays only through the crypt hook with a
 key for them (dmr-voice.md 5, 5.1). On receive, a call joined late, PI header missed, is not played until the next
 PI header: reading the late-entry MI from the voice bursts is not implemented (#863). Our overs send both
-(dmr-voice.md 5.1); burst F's field needs the modem driver's `set_burst_f`.
+(dmr-voice.md 5.1): the modem driver sets burst F's field from the PI header it sends, so a call that a repeater or a
+hotspot passes on has the field too.

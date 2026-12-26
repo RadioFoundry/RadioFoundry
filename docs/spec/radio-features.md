@@ -135,11 +135,11 @@ VFO during the watch copies into a VFO the other channel isn't on: the one last 
 | The same pair again | Only the selection changes: no retune, the stop goes on (cheap; the UI asks again on every change) |
 | A new pair | The receiver stays where it is when that channel is still one of the two (a call it holds too), else it tunes the selected one |
 | A signal | Holds the receiver as in a scan, then the wait (`dual_delay_ms`, below). Resume mode stop counts as carrier: a signal never ends the watch |
-| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A call found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held. On FM a carrier is a call. On DMR it takes bursts other than idle ones on the channel's color code and timeslot, on P25, NXDN and YSF a call of the channel's NAC, RAN or DG-ID, and none of them a call decided against: a repeater's carrier between calls sets nothing. A modem reports a call it hasn't joined as activity (`DMR_EV_ACTIVITY`, [dmr-modem.md](dmr-modem.md)), with its slot. Through a repeater a slot the CACH hasn't named yet counts for no slot. A DMR look that hears a carrier or a burst of the channel's color code (idle ones too) stays until it decides for a call or against one, up to `SCAN_SETTLE_MS` + `RADIO_DUAL_DECIDE_MS` (650 ms) and never past a dwell before the wait ends: some modems find a call in progress only at its next voice sync or embedded LC, a superframe and a slot in. An idle repeater so costs the selected channel up to that long per look. A look can still miss a call in progress, when the modem doesn't find it within the look. After the look the receiver goes back and the wait goes on. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. The bit stays while the looks hear a carrier there, since a look is shorter than a DMR superframe and can miss a call that goes on. The first look of each wait needs the call itself: the call that set the bit may have ended during our transmission or a hold, with the repeater's carrier still up. A look that hears no carrier, or a call decided against, clears it, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
+| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A call found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held. On FM a carrier is a call. On DMR it takes bursts other than idle ones and terminators (a repeater's call hang repeats the finished call's) on the channel's color code and timeslot, on P25, NXDN and YSF a call of the channel's NAC, RAN or DG-ID, and none of them a call decided against: a repeater's carrier between calls sets nothing. A modem reports a call it hasn't joined as activity (`DMR_EV_ACTIVITY`, [dmr-modem.md](dmr-modem.md)), with its slot. Through a repeater a slot the CACH hasn't named yet counts for no slot. A DMR look that hears a carrier or a burst of the channel's color code (idle ones too), or a P25, NXDN or YSF look that hears a carrier, stays until it decides for a call or against one, up to `SCAN_SETTLE_MS` + `RADIO_DUAL_DECIDE_MS` (650 ms) and never past a dwell before the wait ends: some modems find a call in progress only at its next voice sync or embedded LC, a superframe and a slot in, and the other modes' frame syncs come further apart than a look is long. An idle repeater so costs the selected channel up to that long per look. A look can still miss a call in progress, when the modem doesn't find it within the look. After the look the receiver goes back and the wait goes on. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. The bit stays while the looks hear a carrier there, since a look is shorter than a DMR superframe and can miss a call that goes on. The first look of each wait needs the call itself: the call that set the bit may have ended during our transmission or a hold, with the repeater's carrier still up. A look that hears no carrier, or a call decided against, clears it, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
 | Signal level | On one receiver the view's `rssi_dbm` is the selected channel's, read while the receiver is there and past its settle (`SCAN_SETTLE_MS`), and the other channel's only while a signal holds the receiver there. Where the wait has no looks (a second receiver that only senses, or a build without `CONFIG_DUAL_WATCH`), the wait after that signal shows the other channel's too. The floors of two channels can be 10 dB apart, so the meter would jump at every hop. Squelch, scan and roaming use the receiver's own reading |
 | DMR reply window | Holds the selected channel while it runs (PTT talks there). On the other channel it doesn't |
 | PTT | Tunes the selected channel first if the receiver is on the other, and transmits there. The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
-| Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release). The watch pauses there while the key is held |
+| Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release; P25, NXDN, YSF: nothing more). The watch pauses there while the key is held, except on DMR |
 | Power, squelch, Clear changes, a talk target or hear all (`RREQ_POWER`, `_SQUELCH`, `_CLEAR_TEMP`, `_DMR_TARGET`, `_DMR_CONTACT`, `_DMR_CALL_BACK`, `_DMR_TARGET_CLEAR`, `_DMR_HEAR_ALL`) | Tunes the selected channel first if the receiver is on the other, then applies the change there. The watch goes on |
 | Each hop | The channel the receiver leaves keeps its changes for now (power, squelch, bandwidth, mode, color code, timeslot, tones, the manual talk target, hear all; `dual_keep[]`), and the channel it tunes gets its own back. A pair with a new channel drops that channel's; a stop drops both |
 | A channel, zone, VFO, tone, bandwidth, mode, timeslot or color code change | Ends the watch on the selected channel, then applies the change there. The UI then asks for the watch again with the new channel (dual-watch.md 5) |
@@ -154,15 +154,15 @@ VFO during the watch copies into a VFO the other channel isn't on: the one last 
 dual.sel dual.at`, [debuglink.md 3.7](debuglink.md#37-get_view)); the view's `dual_busy` is `dual.busy`. `radio_get_vfo(index)` returns a VFO's settings while something else is tuned (a VFO pane). Built without `CONFIG_DUAL_WATCH`
 only the debug link's dual watch is left: two channels of the current zone, and PTT ends it as it ends any scan.
 
-A P25, NXDN or YSF channel (a stored one, or the VFO in that mode) can be either side. The scan's rules apply to it (2): it
-is one only where the board receives that mode at the channel's rate, never as a trunked channel, and a look there
+A P25, NXDN or YSF channel (a stored one, or the VFO in that mode) can be either side. The scan's rules apply to it (2):
+it is one only where the board receives that mode at the channel's rate, never as a trunked channel, and a look there
 starts its engine, probes a carrier for up to 700 ms and holds for a call that plays. The air interface runs one engine
-at a time, so with two air modes on the two sides (P25 and NXDN, say) each hop stops one engine and starts the other. The UI
-refuses a trunked channel (P25 or Tier III) at once, and a start from the Dual watch key or tile doesn't use one it
-remembers or finds itself: when the last B (or the last A, taken when the radio is on the last B) is trunked or can't be
-read, B is the next channel that can be watched. A mode the board can't receive is refused by the radio core, and
-the watch doesn't start. The panes name the mode and show no tone or bandwidth for it. They show the caller of a YSF
-call, not of a P25 or NXDN call.
+at a time, so with two air modes on the two sides (P25 and NXDN, say) each hop stops one engine and starts the other.
+The UI refuses a trunked channel (P25 or Tier III) and one outside the bands (6.2.2) at once, and a start from the Dual
+watch key or tile doesn't use one it remembers or finds itself: when the last B (or the last A, taken when the radio is
+on the last B) is trunked, outside the bands or can't be read, B is the next channel that can be watched. A mode the
+board can't receive is refused by the radio core, and the watch doesn't start. The panes name the mode and show no tone
+or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call.
 
 ### 2.2 A second receiver
 
@@ -461,7 +461,9 @@ key scan, so the core sees PTT and keys as from any other key. Which radios have
 | A Bluetooth hand mic | its PTT press line until its release line, sent through the module's data tunnel |
 
 Any one held is PTT. A link that ends, or the module restarting, releases all three: a link lost mid-transmission
-doesn't hold the transmitter on, and the core's TX time-out still applies. A hand mic's knob steps and Monitor key
+doesn't hold the transmitter on, and the core's TX time-out still applies. A module reports a release once, so lost
+bytes may have held one: an error on the module's UART, or a payload that stops short, lets go of a held PTT button and
+of a hand mic's PTT and Monitor. A latched press stays on. A hand mic's knob steps and Monitor key
 are under **Keys** below. The parser also counts the links up (a connection line with an address adds one, a
 disconnection removes one, a restart clears them). A board whose module shares an audio line with a
 transmit path may power the module off for a transmission while no link is up, so the module starts clean after it.
@@ -1029,12 +1031,12 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 
 | Rule | Detail |
 |---|---|
-| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. |
+| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. A radio with no VFO and no menu lists its ranges without `rx_ext_count`: always in force, since only a channel programmed there tunes there. |
 | Table | Everything that reads the bands uses `board_bands()` and `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
 | Variants | A board whose hardware variants lock over different ranges builds with `BOARD_BANDS_ALT` and defines `board_bands()` itself: one table per variant, all of `band_count` entries, picked once start-up knows the variant. |
 | Transmit | Never: `board_in_band(hz, true)` skips the entries, so PTT gives `TXDENY_BAND`. |
-| Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
-| Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune. |
+| Modes | Every mode the radio receives. Only the air and broadcast bands are limited to AM and FM ([airband-and-broadcast.md](airband-and-broadcast.md)). |
+| Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune (6.2.2). |
 
 A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.
 Ranges are separate entries, so a gap between them (where the synthesizer can't lock) is refused like any frequency
@@ -1054,6 +1056,23 @@ reports lock sets `radio_status_t.unlocked` from its status poll; a board that c
 | Transmit | Refused with `TXDENY_UNLOCKED` on a channel that transmits on its receive frequency: the transmitter shares the synthesizer and would key off frequency. A split channel keys (its transmit frequency may lock). |
 | Scope | Any frequency, rated bands included. |
 | Build | `CONFIG_SYNTH_LOCK`, derived: on with `CONFIG_RX_EXT` on a board that sets `BOARD_SYNTH_LOCK := y` in its `config.mk` (its driver fills `unlocked`). Other builds have none of the code; `unlocked` stays in `radio_status_t` as the hook for any RF driver. |
+
+### 6.2.2 A channel outside the bands
+
+A codeplug can hold a channel whose receive frequency is in none of the board's bands: one written for a radio with
+other bands, or one in the receive range past the bands after that range is turned off. `board.radio->rx()` refuses the
+frequency and the receiver stays on the last one, so the core works such a channel as one it can't hear and never calls
+`rx()` for it.
+
+| Rule | Detail |
+|---|---|
+| Test | The receive frequency against `board_in_band()`. The radio core treats the channel as it treats one of a kind it doesn't run ([channel-modes.md](channel-modes.md) 6). A P25 trunked channel is left out: its follower checks each frequency it tunes to. |
+| View | `radio_view_t.rx_off_band`, debug link `rx_off_band`. |
+| Screen | Home shows "Can't tune this frequency", as for a lost lock. |
+| Receive | Silent, Monitor included. No DMR, P25, NXDN or YSF engine runs, and APRS and host audio get no receive audio. The level reads `RADIO_OFF_BAND_DBM` and the noise 255. |
+| Scan, dual watch | Never a stop, and never one of the two channels. |
+| Transmit | Refused with `TXDENY_UNLOCKED`, also when the transmit frequency is in a band or the channel is receive only. Without a receiver there is no busy check, and in DMR no repeater or reply to hear. DMR data and the emergency alarm are refused with it, and the alarm reports failed at once. |
+| Tier III | The engine asks the core for each frequency (`t3_cfg_t.tunes`) and never goes to one outside the bands: a control channel there isn't hunted, a neighbor site isn't sampled, a move is ignored and a call isn't followed. |
 
 ### 6.3 Talkaround and reverse
 

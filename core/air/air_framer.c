@@ -65,12 +65,11 @@ static int16_t sync_need(const air_sync_t *s)
 	return (int16_t)(s->nsyms - s->frame_at);
 }
 
+// Once a symbol received, so one 32-bit divide. n is a count within a frame or a chunk: the longest frame has 864
+// symbols, and the product fits up to 4,294
 static uint32_t syms_us(const air_framer_t *fr, uint16_t n)
 {
-	// (a call a symbol, n small: 32 bits where they do, a 64-bit divide is a library call)
-	if (n < UINT32_MAX / 1000000u)
-		return n * 1000000u / fr->mode->profile.sym_rate;
-	return (uint32_t)(((uint64_t)n * 1000000u) / fr->mode->profile.sym_rate);
+	return n * 1000000u / fr->mode->profile.sym_rate;
 }
 
 static uint8_t slice(const air_framer_t *fr, int8_t s)

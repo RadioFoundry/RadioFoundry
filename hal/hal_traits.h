@@ -66,6 +66,12 @@
 #define RFOUNDRY_NXDN_MODEM	1
 #endif
 
+// The RF chip's receiver settles through the first half of a burst heard right after one of ours: the DMR engine slices
+// its first half again once the board sets hrc7000_t.rx_settles (docs/spec/modem-hrc7000.md 5.4)
+#ifndef RFOUNDRY_RX_SETTLES
+#define RFOUNDRY_RX_SETTLES	1
+#endif
+
 // A board whose modem sends P25 and NXDN as samples, with the path measured (hrc_dmr_board_t.tx_path,
 // docs/spec/modem-hrc7000.md 10.3): the pulse filter in the modem's driver
 #ifndef RFOUNDRY_AIR_PCM_TX
