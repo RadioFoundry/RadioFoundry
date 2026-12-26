@@ -56,6 +56,9 @@ void ili9341_init(const ili9341_t *p);
 // ILI9341_ID_REG names the register-style panel
 #define ILI9341_ID_REG	0xC505u
 uint16_t ili9341_read_id(const ili9341_t *p);
+// The MIPI DCS IDs, for telling controllers apart in a support report: read display ID (0x04, three bytes) and ID1-ID3
+// (0xDA-0xDC, one byte each), each after its dummy byte. No reset: run it after ili9341_read_id. False without a read
+bool ili9341_read_dcs_ids(const ili9341_t *p, uint8_t id[3], uint8_t id_reg[3]);
 // Send rows y0 .. y1-1 of a width x height 16-color frame buffer: two pixels a byte (high nibble left), palette of
 // 16 RGB565 colors
 void ili9341_write_rows_indexed(const ili9341_t *p, const uint8_t *fb, const uint16_t *palette, uint16_t y0, uint16_t y1);

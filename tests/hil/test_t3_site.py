@@ -215,15 +215,17 @@ def t3_bench(pytestconfig, request):
         yield None
         return
     bench = request.getfixturevalue("sdr_bench")
+    if not bench.allow_rf:
+        skip("opt_in", "the bench board's Tier III site transmits: needs --allow-rf")
     model, net, site_no = (int(x, 0) for x in str(pytestconfig.getoption("--t3-system")).split(","))
     tier3 = {"system": {"model": MODELS[model & 3], "net": net, "site": site_no, "par": "ab"},
              "services": {"transmit_interrupt": True}, "timers": {"hang_s": 3}}
     if len(cars) == 1:
         tier3["services"].update(composite_tscc=True, composite_late_entry=True)
+    ambe = speech_file(pytestconfig, "--ambe", 9)
     bench.site_start("t3", cars, pytestconfig.getoption("--t3-cc"), tier3, air_ms=2,
-                     air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG,
-                     ambe=speech_file(pytestconfig, "--ambe", 9))
-    try:
+                     air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG, ambe=ambe)
+    try:    # a failed start stops the site itself
         yield bench
     finally:
         bench.site_stop()
@@ -620,6 +622,8 @@ def test_t3_pdata(trunk_tx, pytestconfig, ack):
     radio = trunk_tx
     if radio.link.view(["dmr_data"]).get("data.built") != "1":
         skip("not_built", "built without the DMR data service")
+    if "DMR_SMS" not in radio.features():
+        skip("not_built", "built without text messages")
     register(radio, s)
     returns0 = num(t3(radio), "t3.returns")
     # The standard's IP text (361-3 5.7.1): confirmed, it is delivered on the data link ACK. A confirmed TMS text would

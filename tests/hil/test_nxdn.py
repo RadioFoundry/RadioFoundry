@@ -299,7 +299,6 @@ def nxdn_decode(job, rate):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.parametrize("rate", list(RATES))
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
     mhz = rig(pytestconfig, "nxdn-mhz")
     hz = round(mhz * 1e6)
@@ -309,19 +308,17 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     old = settings_of(v)
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
         try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
             L.nxdn_settings(rate9600=rate == "9600", rx_ran=0, tx_ran=TEST_RAN, rx_gid=0, unit_call=False,
                             tx_dst=TEST_GROUP, unit_id=TEST_UNIT)
             if radio.core().get("mode") != "nxdn":
                 L.dmr_fields(mode="nxdn")
             v = radio.wait_for(lambda x: x.get("mode") == "nxdn" and x.get("nxdn.on") == "1" and
                                x.get("nxdn.rate") == rate and x.get("nxdn.ready", "1") == "1", READY_S, sections=("core", "nxdn"),
-                               what=f"NXDN at {rate} bit/s on the VFO")
-            assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
+                               what=f"NXDN at {rate} bit/s")
+            assert v.get("tx_hz") == str(hz), f"the radio transmits on {v.get('tx_hz')}, not {hz}"
             radio.lowest_power()
             over = key_over(radio, sdr_bench, mhz, rate, v)
         finally:
@@ -423,18 +420,16 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
         skip("no_hw", f"the radio's air interface can't receive NXDN at {rate} bit/s")
     baud, dev = RATES[rate]
     old = settings_of(v)
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
         try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
             L.nxdn_settings(rate9600=rate == "9600", rx_ran=0, tx_ran=TEST_RAN, rx_gid=0, unit_call=False,
                             tx_dst=TEST_GROUP, unit_id=TEST_UNIT + 1)
             if radio.core().get("mode") != "nxdn":
                 L.dmr_fields(mode="nxdn")
             v0 = radio.wait_for(lambda x: x.get("mode") == "nxdn" and x.get("nxdn.on") == "1" and
                                 x.get("nxdn.rate") == rate and x.get("nxdn.ready", "1") == "1", READY_S, sections=("core", "nxdn"),
-                                what=f"NXDN at {rate} bit/s on the VFO")
+                                what=f"NXDN at {rate} bit/s")
             if before is not None:
                 before()
                 v0 = radio.view(["core", "nxdn"])    # before() may reset the counters
@@ -466,7 +461,6 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("rate", list(RATES))
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_from_bench(radio, sdr_bench, pytestconfig, rate):
     v0, v1 = rx_call(radio, sdr_bench, pytestconfig, rate, RX_VOICE_FRAMES)
     keys = ("rx_calls", "frames", "voice", "played", "voice_held", "sacch_fail", "facch_fail", "lich_fail", "fec_bits",
@@ -484,7 +478,6 @@ def test_nxdn_rx_from_bench(radio, sdr_bench, pytestconfig, rate):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_trunked_channel(radio, sdr_bench, pytestconfig):
     v0, v1 = rx_call(radio, sdr_bench, pytestconfig, "4800", RX_VOICE_FRAMES, extra=["--rtch"])
     print(f"\nnxdn RTCH call from the bench: rx_calls {v0.get('nxdn.rx_calls')}->{v1.get('nxdn.rx_calls')}, "
@@ -498,7 +491,6 @@ def test_nxdn_rx_trunked_channel(radio, sdr_bench, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_after_lost_copy(radio, sdr_bench, pytestconfig):
     family = radio.link.chip()["family"]
     if family not in LOST_COPY:
@@ -624,7 +616,6 @@ def test_nxdn_rx_after_lost_copy(radio, sdr_bench, pytestconfig):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("rate", list(RATES))
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
     ambe = speech_file(pytestconfig, "--ambe", 9)
     if radio.view(["dmr"]).get("dmr.codec") != "1":

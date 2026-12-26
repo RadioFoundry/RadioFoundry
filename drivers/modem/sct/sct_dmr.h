@@ -144,7 +144,7 @@ typedef struct {
 	// Optional: a chip the board keeps in another mode between DMR uses (FM audio through it). enter takes it out of
 	// that mode before the engine's first packet of a DMR start, play, record, PCM stream or ring session; false fails
 	// that start. leave puts it back once none of them is left. Both run with the engine's lock held and may wait for
-	// the chip; after a chip boot enter runs again
+	// the chip. After a chip boot enter runs again; false is then a fault, and the start stands for the next boot
 	bool (*enter)(void *ctx);
 	void (*leave)(void *ctx);
 	// Optional: a recursive lock around the engine, taken by every entry (the stack's task calls the hal functions,
@@ -215,6 +215,7 @@ typedef struct {
 
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600
+#define SCT_DMR_F_WAIT_MS	20	// burst F's field unanswered: the voice starts without its answer
 #define SCT_DMR_SLOT_MS		60
 // A received frame this close after its slot's tick gives no tick of its own (slot_tick)
 #define SCT_DMR_TICK_SAME_MS	(SCT_DMR_SLOT_MS * 3 / 4)

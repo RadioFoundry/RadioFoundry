@@ -122,6 +122,9 @@ static inline bool sct_field_is_dmr(uint8_t id)
 // The PROP of the LC that starts a call's voice and renews its embedded signaling: a voice burst with data type 1
 // (voice LC). The chip refuses a voice frame without it (ACK 0x01) and sends no traffic at all (Packet Interface 2.5.2.5)
 #define SCT_PROP_VOICE_LC	0x11
+// Voice burst F's embedded field: a voice burst with data type 15 (embedded signaling), the data its 11 information
+// bits, big endian. The chip encodes it into every superframe until the next one
+#define SCT_PROP_BURST_F	0x1F
 #define SCT_PROP_TYPE		0x0F
 // Received: the frame failed its FEC or CRC check (reported only with DMR_CALL_OPTION byte 3 bit 5)
 #define SCT_PROP_BAD		0x40

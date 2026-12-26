@@ -8,7 +8,7 @@
 
 const uint8_t *cjk_font_glyph(uint32_t cp)
 {
-#if CONFIG_CJK_GLYPHS
+#if CONFIG_LANG_ZH
 	// core/ui/cjk_font_data.c, built by tools/cjkfont.py
 	extern const uint16_t cjk_font_cp[];
 	extern const uint8_t cjk_font_bits[];
@@ -27,5 +27,5 @@ const uint8_t *cjk_font_glyph(uint32_t cp)
 			hi = mid;
 	}
 #endif
-	return NULL;			// no table built (CONFIG_CJK_GLYPHS off): the text layer draws a box
+	return NULL;			// no table built (CONFIG_LANG_ZH off): the text layer draws a box
 }

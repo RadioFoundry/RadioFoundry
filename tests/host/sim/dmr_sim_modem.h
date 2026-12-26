@@ -21,7 +21,7 @@ typedef struct {
 	uint8_t len;
 	uint8_t payload[DMR_PAYLOAD_MAX];
 	uint8_t lcss;		// voice: the EMB LCSS sent
-	uint8_t emb[4];		// voice B-E: the 32 embedded signaling bits
+	uint8_t emb[4];		// voice B-E: the 32 embedded signaling bits; F: the key field of the last header sent, zeros without one
 	uint32_t slot;		// slot counter when sent
 	int8_t ts;		// the timeslot of the transmission it went out in (tx_begin)
 } sim_air_t;
@@ -42,6 +42,7 @@ typedef struct {
 	int8_t last_ts;
 	dmr_access_t last_access;
 	unsigned tx_ends, tx_aborts, tx_releases, underflows;
+	bool end_on_underflow;	// the HR_C7000 ends a transmission whose queue ran out after data or a terminator
 	bool split_offer;		// tx_split(true) answers true (a second transmitter)
 	bool split;			// on and not off since
 	bool split_lost;		// the split given up while on (tx_split_stats.on false): the repeat goes out here
@@ -50,10 +51,12 @@ typedef struct {
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again
 	uint8_t emb_lc[9];
 	bool emb_lc_set;
+	uint8_t cur_f[4];	// voice burst F's field
 
 	// Behavior knobs
 	bool refuse_tx;		// tx_begin returns false
 	bool refuse_start;	// start returns false (a board whose modem is not in DMR mode)
+	uint8_t start_wait;	// slots a start takes before the first burst, on top of the wait for our slot
 	bool reject_next;	// send DMR_EV_TX_REJECTED at the next slot
 	bool repeater;		// on air: slot ticks with the slot number alternating (its CACH) and, while we don't
 				// transmit, its idle burst (BS sync, our CC) in every slot: a real repeater's bursts
@@ -89,6 +92,7 @@ typedef struct {
 	bool listening;		// tx_listen since the last tx_begin
 	int8_t tx_parity;	// which slot parity is ours (0 / 1), set at tx_begin
 	bool align_found;	// align_needs_repeater: the repeater's timing seen since tx_begin
+	uint8_t start_left;	// start_wait: slots left
 	unsigned align_wait;	// ... slots waited for it
 	unsigned align_rejects;	// ... starts refused for the lack of it
 	dmr_tx_burst_t q[SIM_QUEUE_DEPTH];
