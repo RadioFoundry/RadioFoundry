@@ -11,7 +11,7 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
   (`LTO=1`; the MD-380 also `LTO_3P=1`, now the default on every STM32F4 radio) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
   figures are approximate. The MD-380's whole images, `BEEP`, `SIG_TONES` and Chinese are from a later build.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
-  - MD-380: default image 695,800 B of its 848 KB app region (sectors 3-10). The figures of most features are from an
+  - MD-380: default image 696,944 B of its 848 KB app region (sectors 3-10). The figures of most features are from an
     earlier build, without P25, NXDN and YSF.
   - A switch's figure includes its text in every language the image carries: the language tables hold only the
     strings of the code a build compiles ([translating.md](dev/translating.md)).
@@ -367,8 +367,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
-| Beeps and alert tones | `BEEP` | 8,036 | 10,780 |  |
-| Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,352 | Needs `BEEP` |
+| Beeps and alert tones | `BEEP` | 8,036 | 10,128 |  |
+| Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,524 | Needs `BEEP` |
 | Hand mic speaker (Settings > Sound > Hand mic speaker) | `SPEAKER_SELECT` | 260 | 248 | Needs a speaker besides the one in the radio's body (`hal_radio_t.speaker_select`): of these two radios, neither has one, so the figure is the setting and its text only. Measured with GCC 12.2 and LTO, not the GCC 15 of the other rows |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
 | Bluetooth: pairing, the paired list, and PTT and keys of a PTT button, speaker mic or headset (Settings > Connections > Bluetooth) | `BT` | — | — | Needs a Bluetooth module on a UART ([bluetooth](spec/bluetooth.md)) |
@@ -451,7 +451,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Italian on the radio | `LANG_IT` | 21,376* | 20,216* | Off by default; measured with Spanish on (its text, and the hashes of strings Spanish leaves untranslated). Alone it costs about as much as Spanish |
 | French on the radio | `LANG_FR` | 18,088* | 17,024* | Off by default; measured with Spanish on, as Italian |
 | Portuguese on the radio | `LANG_PT` | 21,304* | 19,724* | Off by default; measured with Spanish on, as Italian |
-| Chinese on the radio | `LANG_ZH` | 48,052* | 47,704* | Off by default. Not the text alone: 25,760 B of 16x16 glyph bitmaps plus 1,610 B of code points (805 characters, `core/ui/cjk_font_data.c`: the catalog's characters plus a reviewed list of province/city names and repeater words in `tools/cjk_names_zh.txt`) and about 17 KB of UTF-8 text, with the text layer's decoder. Channel names that use a character outside the list draw a box. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, the 160 px class moves its words up to 8x16 while a wide language is in use (on a 160x120 panel, lists have 2 rows fewer and Home has no zone line; a 160x128 panel keeps the zone line), and a 128x64 panel has no room for it and must not build it. A board without room leaves `LANG_ZH` off in its `config.mk`. Measured with Spanish on |
+| Chinese on the radio | `LANG_ZH` | 48,052* | 48,376* | Off by default. Not the text alone: 25,760 B of 16x16 glyph bitmaps plus 1,610 B of code points (805 characters, `core/ui/cjk_font_data.c`: the catalog's characters plus a reviewed list of province/city names and repeater words in `tools/cjk_names_zh.txt`) and about 17 KB of UTF-8 text, with the text layer's decoder. Channel names that use a character outside the list draw a box. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, the 160 px class moves its words up to 8x16 while a wide language is in use (on a 160x120 panel, lists have 2 rows fewer and Home has no zone line; a 160x128 panel keeps the zone line), and a 128x64 panel has no room for it and must not build it. A board without room leaves `LANG_ZH` off in its `config.mk`. Measured with Spanish on |
 | Start in Spanish | `LANG_DEFAULT_ES` | 0 | 0 | The language the radio starts in until the user picks one (needs `LANG_ES`); the web flasher sets it from its Radio language choice |
 | Start in Italian | `LANG_DEFAULT_IT` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_IT`) |
 | Start in French | `LANG_DEFAULT_FR` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_FR`) |
@@ -479,9 +479,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 
 | Build | DM-1701 | MD-380 |
 |---|---:|---:|
-| Default | 704,632 | 695,800 |
-| Maximal (every compatible switch on) | 733,604 | 815,656 |
-| FM only, minimal | 240,436 | 210,304 |
+| Default | 704,632 | 696,944 |
+| Maximal (every compatible switch on) | 733,604 | 816,824 |
+| FM only, minimal | 240,436 | 210,500 |
 
 Link time optimization is on by default on both radios, for the third-party code too (`LTO_3P=1`). That takes
 about 3.5 KB off the DM-1701's image; the DM-1701 figures above were measured without it.
@@ -491,10 +491,10 @@ sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, 
 
 | MD-380 build | Flash | Free |
 |---|---:|---:|
-| Default (UHF) | 695,800 | 172,552 |
-| Maximal (every switch it supports, PPP and every language included) | 815,656 | 52,696 |
+| Default (UHF) | 696,944 | 171,408 |
+| Maximal (every switch it supports, PPP and every language included) | 816,824 | 51,528 |
 
-The default image uses 115,864 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
+The default image uses 115,880 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
 
 | Left out | Flash | RAM |
 |---|---:|---:|
