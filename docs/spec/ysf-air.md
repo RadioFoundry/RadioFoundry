@@ -17,6 +17,7 @@ whatever RadioFoundry sends or receives of it today. The voice codecs, positions
 | **B** | Measured by PR #833 (MIT), which found VW's voice frame: one commercial portable, 2 m, 511 VW and 619 DN frames |
 | **M** | Measured for this document, 1.1 |
 | **E** | Earlier off-air captures: the radios of 1.1, portable 2, one commercial repeater and its node |
+| **F** | Portable 1's firmware, studied by a spec writer under [CLEANROOM.md](../CLEANROOM.md): formats, values and behavior only |
 | **?** | Unknown or unconfirmed |
 
 ### 1.1 The captures for this document
