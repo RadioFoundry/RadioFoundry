@@ -1471,7 +1471,9 @@ static void test_tail_and_claimed(void)
 	// With claimed: mounts, erases blocks on first use, keeps tail 0xFF, and still recovers from a torn write
 	dev.claimed = true;
 	memset(model, 0xFF, sizeof(model));
+	uint32_t reads = nand.reads;
 	CHECK(mount(8, 16, 12));
+	CHECK(nand.reads - reads == 8u);	// the scan's one read a block: nothing is read to tell foreign data
 	nand_sectors_get_stats(&ns, &st);
 	CHECK(st.status == NAND_SECTORS_MOUNTED && st.erases == 0);
 	for (uint32_t i = 0; i < 24; i++) {

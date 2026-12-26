@@ -81,9 +81,9 @@ void watchdog_kick(uint32_t now_ms)
 #define SECTORS		16u
 #define EXT		(8u * NAND_SECTORS_SECTOR)	// the ID database's range sits after the sector layer's first 8 sectors
 
-// How block 0 reads: as it is, not at all, with ECC errors (spi_nand_read_any passes the data on), or its table's
-// marks and count only
-enum { B0_OK, B0_DEAD, B0_ECC, B0_NO_ENTRIES };
+// How block 0 reads: as it is, not at all, with ECC errors (spi_nand_read_any passes the data on), its table's
+// marks and count only, or its first copy only
+enum { B0_OK, B0_DEAD, B0_ECC, B0_NO_ENTRIES, B0_FIRST_COPY };
 
 static bool tolerant;			// inside spi_nand_read_any
 
@@ -142,7 +142,8 @@ bool spi_nand_read_page(spi_nand_t *n, uint32_t page, uint16_t column, void *buf
 		return false;
 	}
 	if (page < PPB && (chip.block0 == B0_DEAD || (chip.block0 == B0_ECC && !tolerant) ||
-			   (chip.block0 == B0_NO_ENTRIES && column % 0x400u < 0x1F4u))) {
+			   (chip.block0 == B0_NO_ENTRIES && column % 0x400u < 0x1F4u) ||
+			   (chip.block0 == B0_FIRST_COPY && page * PAGE + column + len > 0x400u))) {
 		return false;
 	}
 	memcpy(buf, &chip.data[page][column], len);
@@ -460,6 +461,11 @@ static void expect_bbt_refused(const char *what)
 	memcpy(before, chip.data, sizeof(before));
 	int was = failures;
 	CHECK(!nand_store_mount() && nand_store_flash.size == 0);
+	nand_sectors_stats_t ss;
+	nand_blocks_stats_t bs;
+	nand_store_stats(&ss);
+	nand_store_ext_stats(&bs);
+	CHECK(ss.status == NAND_SECTORS_UNMOUNTED && bs.status == NAND_BLOCKS_UNMOUNTED);	// not an earlier mount's
 	CHECK(!nand_store_flash.read(0, b, 16) && !nand_store_flash.write(0, a, 16));
 	CHECK(!nand_store_flash.replace(0, a) && !nand_store_flash.replace(EXT, a));
 	CHECK(!nand_store_dev_block_bad(&span, 0, &bad));
@@ -497,6 +503,8 @@ static void test_bbt_unreadable(void)
 	CHECK(nand_store_init(&cfg));		// forgets the table found
 	chip.block0 = B0_DEAD;
 	expect_bbt_refused("block 0 doesn't answer");
+	chip.block0 = B0_FIRST_COPY;		// before a table is found, which the store keeps
+	expect_bbt_refused("its first copy reads, the next copy's mark doesn't");
 	chip.block0 = B0_NO_ENTRIES;
 	expect_bbt_refused("its mark reads, its entries don't");
 	chip.block0 = B0_OK;

@@ -457,13 +457,15 @@ bool nand_store_mount(void)
 	uint32_t ext_bytes = 0;
 	nand_store_lock();
 	layer.mounted = false;
+	layer.stats.status = NAND_SECTORS_UNMOUNTED;
 #if NAND_STORE_BLOCKS
 	ext_up = false;
+	ext.stats.status = NAND_BLOCKS_UNMOUNTED;	// no claim offered for an earlier mount's foreign data
 #endif
 	// A bad-block table that can't be read: no mount, rather than one with every block left alone, which looks like a
-	// blank device. The next mount reads the table again
+	// blank device. The next mount reads the table again. No entry names the block asked about, so all are read
 	bool listed;
-	bool usable = ready && (!cfg->bbt || bbt_lists(0, &listed));
+	bool usable = ready && (!cfg->bbt || bbt_lists(UINT32_MAX, &listed));
 	// The ID database's range sits at the window's start unless the board placed it (ext_first, in the second window).
 	// The sector layer's blocks follow: the board's count, else the rest of the window (none without a chip)
 	uint16_t inline_ext = cfg->ext_first == 0 ? cfg->ext_blocks : 0;
