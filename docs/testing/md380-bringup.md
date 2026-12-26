@@ -32,6 +32,23 @@ What made DMR receive work: configuration port reads sampled one bit late (4.2),
 audio path to the speaker, issue 2, and the features the board leaves off. The draft pull request for
 `feature/md380_follow_up` holds the task list.
 
+## P25, NXDN and YSF
+
+In the default image. Run on a UHF radio against the SDR bench at the lowest power
+([hardware-md380.md](../spec/hardware-md380.md) 4.11 has how receive works). The transmit on a grant is from an
+earlier build with the bench diagnostics; the others passed on the default image too:
+
+| Test | Result |
+|---|---|
+| P25, NXDN and YSF receive and speech (`test_p25_rx_from_bench`, `test_nxdn_rx_from_bench`, `test_ysf_rx_from_bench` and the speech tests) | Pass |
+| P25 trunking: a mixed Phase 1 and Phase 2 site (`test_p25_trunk_phase_mix`) | Pass: 6 of 6 calls, 3285 voice frames, none bad |
+| P25 trunking: transmit on a grant (`test_p25_trunk_tx`) | Pass |
+| P25 transmit | 153 voice frames off air, none bad; outer deviation 1804 Hz |
+| NXDN transmit, 9600 and 4800 bit/s | 156 and 152 voice frames, no CRC failure |
+| YSF transmit, DN and VW | 150 and 147 frames, no error |
+
+Not checked: transmit on a grant with the default image, the VHF image, a live system, and a second radio of another make.
+
 ## Web installer from stock (2026-10-27)
 
 The web installer's channel step ([web-flasher.md](../dev/web-flasher.md), "Channels after an install", issue
@@ -136,7 +153,7 @@ Open Diagnostics (Menu > Settings > Diagnostics, or `rfoundry_debug.py diag`). T
 | "vol" follows the knob (two models examined: 2 to 1970, or 2 to 2019); the red LED lights on TX later | PA0 / PE1 (the sources disagree). Unknown 5 |
 | The volume bar follows the knob: step 8 near mid-rotation ("vol" about 327 there), 16 at the top, nothing at power-up or switch-off; the bottom stop reads 0 and the speaker is silent there (the knob alone leaves faint audio) | `volume()` in `power_md380.c` (the midpoint 327) |
 | "bat raw R NNNNmV" matches a meter within 2 % | `MD380_BATT_COUNTS_X10` in `power_md380.c`. Unknown 6 |
-| Switching off with the knob: the radio dies at once | if it stays on, the switch is sensed, not direct: `switch_on()` in `power_md380.c`. Unknown 7 |
+| Switching off with the knob: the radio dies at once | if it stays on, the switch is sensed, not direct: `switch_off()` in `power_md380.c`. Unknown 7 |
 | "flash EF4018 16384K" (W25Q128) or a 1 MB part | `docs/spec/flash-parts.md` says which parts are accepted. Unknown 8 |
 | Settings survive a power cycle (16 MB and 1 MB parts) | the flash map in `flash_md380.c` |
 

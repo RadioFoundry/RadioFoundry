@@ -20,6 +20,12 @@ export const isFtdi = (vid) => CHIPS.get(vid) === "FTDI";
 // the radio's own USB serial port (RadioFoundry, the stub and the open-firmware CPS all enumerate with it)
 const RADIO_USB = { vid: 0x1FC9, pid: 0x0094 };
 
+// A Web Serial port's getInfo() names the radio itself: no programming cable in between, and USB checks every packet
+export const isRadioUsb = (info) => info?.usbVendorId === RADIO_USB.vid && info?.usbProductId === RADIO_USB.pid;
+// A browser on macOS stops a reply at the 1024 bytes its serial port's input queue holds, and every 0xFF takes two of
+// them there. On the radio's own USB port a reply that has to come whole carries at most this many bytes of data
+export const SHORT_REPLY = 480;
+
 const id16 = (n) => (Number.isInteger(n) && n >= 0 && n <= 0xFFFF ? n : null);
 
 function chipOf(vid, pid) {

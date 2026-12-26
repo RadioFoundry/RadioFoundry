@@ -46,6 +46,7 @@ typedef struct {
 	bool checking;			// it reads the task-half word and the work mode last (sct_tap.c)
 	bool for_restore;		// that check is for the restore at the stop
 	bool out;			// a request is out
+	bool stale;			// it went out before the last start: its replies are dropped
 	bool acking;			// the request out is a write: its acknowledgment awaited
 	bool checked;			// the task-half word read since the start or a lost write
 	bool restore;			// stopped: the word to be checked and put back

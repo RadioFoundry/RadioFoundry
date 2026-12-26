@@ -457,7 +457,7 @@ tx_on/rx_on, then set rx_on.
 | 0x60 | 0x0F17 | 0x0F17 | noise2_th |
 | 0x62 | 0x1425 | 0x3767 | modu_det_th |
 | 0x65 | 0x2494 | 0x248A | th_sif for squelch RSSI detect |
-| 0x66 | 0xEB2E | 0xFF2E | rssi_comp and AFC range |
+| 0x66 | 0xFF2E | 0xFF2E | rssi_comp and AFC range (below) |
 | 0x7F | 0x0001 | 0x0001 | page 1 |
 | p1:0x06 | 0x0014 | 0x0024 | AGC table |
 | p1:0x07 | 0x020C | 0x0214 | AGC table |
@@ -471,6 +471,14 @@ tx_on/rx_on, then set rx_on.
 | p1:0x0F | 0x3F44 | 0x3F84 | AGC table |
 | p1:0x12 | 0xE0EB | 0xE0EB | AGC table |
 | 0x7F | 0x0000 | 0x0000 | back to page 0 |
+
+0x66 at 12.5 kHz is 0xFF2E, as at 25 kHz. With 0xEB2E a strong signal collapsed the receiver: a simplex DMR call at -37
+dBm or more played its first second (15-18 bursts), then the RSSI fell to -55..-90 dBm and the call was lost until the
+sender unkeyed; an FM carrier one step stronger than the top of the RSSI scale read -120..-150 dBm. With 0xFF2E both
+hold, and bit errors from -58 to -100 dBm at -800, 0 and +800 Hz are the same as with 0xEB2E or fewer. 0xFF2E reads the
+RSSI 5 counts lower on both bands, the noise byte the same; the driver adds the 5 back at 12.5 kHz (5.9). 25 kHz reads
+3-4 counts higher than 12.5 kHz did with 0xEB2E (UHF), not corrected. `test_dmr_audio_rx_strong_peer` (tests/hil) checks
+a call from a second radio a few meters away.
 
 ### 5.5 Mode tables (data)
 
@@ -542,8 +550,9 @@ Bits 2:0 cost nothing near sensitivity: 0x4490 and 0x4495 are within a run's spr
 -126 dBm at x0.85, x1.0 and x1.15 (0.01 at -107 dBm, 0.03-0.05 at -120, 0.3-0.4 at -123, 0.8-0.9 at -126, every frame
 received). With bits 2:0 clear, bits 15:12 make no difference (0x0490 to 0x7490 all clean at -45 and -75 dBm). With
 them at 5, a higher AGC target (20 to 31) only moved the errors to stronger signals, and no 0x33 ("AGC number") value
-removed them (0x44FF read the signal some 30 dB weaker). The DMR table writes 0x4490; FM keeps the bandwidth table's
-0x4495 (a continuous carrier). `test_dmr_audio_rx_strong` (tests/hil) checks simplex speech at -75 and -55 dBm.
+removed them (0x44FF read the signal some 30 dB weaker). The DMR table writes 0x4490; FM uses the bandwidth table's
+0x4495 (a continuous carrier), written again on the change from DMR to FM (with 0x15 and 0x48 at 25 kHz).
+`test_dmr_audio_rx_strong` (tests/hil) checks simplex speech at -75 and -55 dBm.
 
 ### 5.6 Frequency setting
 
@@ -674,7 +683,8 @@ so a digit is refused while the host holds the transmitter.
 | 0x1A low byte | mic_db (0.5 dB units), not used (mic level comes from the MCU ADC on these radios) |
 | 0x49 = 0x0C15 | th_h_sq = 0x18, th_l_sq = 0x15 (hardware squelch thresholds, 1 dB units) |
 
-Conversion to dBm (measured): UHF dBm = rssi - 151; VHF dBm = -164 + rssi x 32 / 27.
+Conversion to dBm (measured at 12.5 kHz with 0x66 = 0xEB2E): UHF dBm = rssi - 151; VHF dBm = -164 + rssi x 32 / 27.
+At 12.5 kHz the driver adds 5 to rssi_db for today's 0x66 (5.4), so the formulas still hold there.
 The same formulas apply to noise_db. A software squelch on noise_db works well: carrier present when noise_db is below a
 threshold (RadioFoundry: 70 minus 3 per squelch step, 3 dB hysteresis), sampled every 25 ms.
 
@@ -1066,6 +1076,8 @@ address 0x00301D), low two bits:
 | 1 | rotated 180 degrees | normal |
 | 2 | vertically flipped; treated as type 3 with RGB order | horizontally flipped |
 | 3 | normal, BGR order | rotated 180 degrees |
+
+An erased byte (0xFF), or one the chip doesn't return, counts as type 0.
 
 MD-UV380 panels are always treated as RGB order. MADCTL (0x36) written at the end of init: 0x60 for type 1, 0xE0 for
 type 2, 0xA0 for types 0 and 3. Color: RGB565 big-endian on the bus (high byte first); in BGR panels red and blue fields
@@ -1887,8 +1899,8 @@ across the family.
 1. The bootloader rejects an initial stack pointer equal to the top of RAM; use 0x2001FFFC.
 2. Set VTOR to 0x0800C000; the vector table is not at 0x08000000.
 3. The bootloader leaves HSE/PLL running: switch to HSI before reprogramming HSE/PLL.
-4. CCM RAM is not zeroed or initialized by default startup code and is invisible to DMA. RadioFoundry puts the RTOS heap (every
-   task stack), the slot engine, the radio state machine and the big CPU-only buffers there; `.ccmbss`
+4. CCM RAM is not zeroed or initialized by default startup code and is invisible to DMA. RadioFoundry puts the task stacks, the RTOS
+   heap, the slot engine, the radio state machine and the big CPU-only buffers there; `.ccmbss`
    (`RFOUNDRY_CPU_RAM`) is zeroed and `.ccmdata` (`RFOUNDRY_CPU_DATA`) copied from flash before `main` by a
    `.preinit_array` entry in `platform/stm32f4/ccm.c`, `.ccmram` (`RFOUNDRY_CPU_RAM_NOINIT`) is not. The heap is the rest of
    the CCM. DMA buffers stay static in main SRAM, and each stream's set-up checks that (`DMA_RAM_OK`).
@@ -2059,7 +2071,7 @@ for transmit.
 | FM TX from the chip's tone generator | **yes, AFSK-class.** 2-tone mode (0xA1 = 0x10, 0xA0 = 0x39), "long A", retriggered by 0x60 0x00 -> 0x80 while keyed: tone A comes from its 16-bit phase step at aux 0x11A (f / 32000 x 2^16, written through page 1 with an extended address). Rewritten every 100 ms from the host it switches cleanly between 1200 and 2200 Hz at about 2.2 kHz rms deviation: a phase-continuous AFSK generator inside the FM chain |
 | FM TX source switch | 0x06 bit 2 (external codec) moves the FM chain's input off the built-in codec: LINEIN2's tone stops the moment it is set. The external port (pins 16-20) isn't wired to the MCU, and the MCU's I2S tone doesn't reach the air in that mode (with 0x36 bit 7 and 0x22 bits 1-2 too). A wire from the MCU's PCM output (PC11) to ADCDAT (pin 19) would make it a full-quality path (candidate D) |
 | PC8 into MIC_P / MIC_N | **yes, no mod.** A 1 kHz square wave on PC8 (the beep PWM, TIM8 CH3, probe op 12) goes on air as a 1 kHz tone at 3.0 kHz rms deviation (SINAD 8.1 dB: a square wave's harmonics) once 0xE0 bits 1-2 (MIC_P, MIC_N) are on; nothing with only LINEIN1 or LINEIN2 on. The beep net reaches the differential mic input, so PWM at a high carrier with the duty set by each sample feeds the chip's own FM chain (pre-emphasis, limiter, CTCSS) through the codec ADC |
-| PWM audio on PC8 | **the best path so far.** A sine by PWM (probe op 14: TIM8 CH3, the duty rewritten each carrier period by DMA) into MIC_P / MIC_N: 1 kHz at 1 kHz rms deviation (4 % of the PWM range) 14.1 dB SINAD; at 2.6 kHz rms (10 %, mic BL2 -12 dB) 15.6 dB; more drives the limiter. The carrier (17.6-140 kHz) makes no difference: the board and the codec filter it. The floor with MIC_P / MIC_N on and no audio is 115 Hz rms in the voice band (50 Hz with them off). Flat (0x34 bits 7-5 off) the response is 300 Hz 0 dB, 1 kHz 0 dB, 2 kHz -3.5 dB, 2.5 kHz -5.3 dB, 3 kHz -7 dB, 3.5 kHz -14 dB, nothing at 3.8 kHz: the codec's 8 kHz sampling. Fine for voice and 1200 / 4800 baud (equalized); not 9600. Host FM transmit (`fm_tx_inject`, `audio_uvf.c`) uses it at 72 kHz, nine carrier periods a sample, full scale ±50 steps (about 2.6 kHz rms before the limiter), `fm_tx_nominal_peak` 13800: a host 1 kHz tone at 13800 went out at 1.1-1.2 kHz rms (1.68 kHz peak), 13-14 dB SINAD (2026-10-13) |
+| PWM audio on PC8 | **the best path so far.** A sine by PWM (probe op 14: TIM8 CH3, the duty rewritten each carrier period by DMA) into MIC_P / MIC_N: 1 kHz at 1 kHz rms deviation (4 % of the PWM range) 14.1 dB SINAD; at 2.6 kHz rms (10 %, mic first stage -12 dB) 15.6 dB; more drives the limiter. The carrier (17.6-140 kHz) makes no difference: the board and the codec filter it. The floor with MIC_P / MIC_N on and no audio is 115 Hz rms in the voice band (50 Hz with them off). Flat (0x34 bits 7-5 off) the response is 300 Hz 0 dB, 1 kHz 0 dB, 2 kHz -3.5 dB, 2.5 kHz -5.3 dB, 3 kHz -7 dB, 3.5 kHz -14 dB, nothing at 3.8 kHz: the codec's 8 kHz sampling. Fine for voice and 1200 / 4800 baud (equalized); not 9600. Host FM transmit (`fm_tx_inject`, `audio_uvf.c`) uses it at 72 kHz, nine carrier periods a sample, full scale ±50 steps (about 2.6 kHz rms before the limiter), `fm_tx_nominal_peak` 13800: a host 1 kHz tone at 13800 went out at 1.1-1.2 kHz rms (1.68 kHz peak), 13-14 dB SINAD (2026-10-13) |
 | 0x04 response | **flat to 6 kHz**: 16 steps give 689, 661, 650, 633 and 599 Hz rms deviation at 1, 3, 3.8, 4.8 and 6 kHz. It skips the codec, so it is the only no-mod transmit path wide enough for 9600 baud FSK (flat to 4.8 kHz; a 25 kHz channel, 0x34 bit 4). Its resolution (about 6 bits) and the CPU it takes (32,700 bus writes a second) remain; receiving 9600 needs the AT1846S audio output on an MCU ADC (a mod), the RX RAM tap being 8 kHz |
 | SINAD reference | not settled: the tone generator's "long A" plays in bursts of about 0.5 s, so its 10.6 dB SINAD (2.2 kHz rms) mixes tone and gaps. The bench's own ceiling still needs a steady clean source (a signal generator, or the bench's own modem board in FM) |
 | Pins 16-20 wiring | **not wired to the MCU.** External-codec mode (0x06 bit 2) stops the I2S lines the MCU sees (PA15 WS, PC10 CK, PC12 SD) and starts none; pins 16-20 as the chip's timed GPIO outputs (0xC7-0xD0), keyed, move no MCU pin (probe op 13 scans) |

@@ -307,6 +307,52 @@ static void test_afsk(void)
 	CHECK(!afsk_demod_init(&d, AFSK_RATE_MAX + AFSK_BAUD, NULL, NULL), "rate over AFSK_RATE_MAX");
 }
 
+// The mark tone's gain (a board evening out a transmitter that sends 2200 Hz louder): each tone's peak, the phase
+// carried across the change of amplitude, and no gain set giving the plain output
+static void test_afsk_mark_gain(void)
+{
+	uint8_t tones[4] = { 0x00, 0xFF, 0x00, 0x00 };	// bits 0-7 space, 8-15 mark, 16-23 space
+	int16_t plain[200], even[200];
+	afsk_mod_t m;
+
+	afsk_mod_init(&m, 8000);
+	size_t n = afsk_mod(&m, tones, 24, 1000, plain, 200);
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 0);
+	CHECK(afsk_mod(&m, tones, 24, 1000, even, 200) == n && !memcmp(plain, even, n * sizeof even[0]),
+	      "gain 0: the plain output");
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 6129);	// 1.5
+	CHECK(afsk_mod(&m, tones, 24, 1000, even, 200) == n, "same length with a gain");
+	int peak_space = 0, peak_mark = 0;
+	bool phase_same = true;
+	for (size_t i = 0; i < n; i++) {
+		int bit = (int)(i * 1200u / 8000u);
+		int v = even[i] < 0 ? -even[i] : even[i];
+		if (bit >= 8 && bit < 16)
+			peak_mark = v > peak_mark ? v : peak_mark;
+		else
+			peak_space = v > peak_space ? v : peak_space;
+		// the oscillator is the same: only the amplitude differs, so every sample keeps its sign
+		phase_same = phase_same && ((even[i] > 0) == (plain[i] > 0) || plain[i] == 0 || even[i] == 0);
+	}
+	CHECK(peak_space >= 990 && peak_space <= 1000, "space peak %d", peak_space);
+	CHECK(peak_mark >= 1480 && peak_mark <= 1500, "mark peak %d (1.5 times)", peak_mark);
+	CHECK(phase_same, "phase continuous across the change of amplitude");
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 0xFFFF);	// 16 times: held at full scale, not wrapped
+	CHECK(afsk_mod(&m, tones, 24, 30000, even, 200) == n, "large gain");
+	int top = 0;
+	bool clipped = true;
+	for (size_t i = 0; i < n; i++) {
+		int v = even[i] < 0 ? -even[i] : even[i];
+		top = v > top ? v : top;
+		clipped = clipped && ((even[i] > 0) == (plain[i] > 0) || plain[i] == 0 || even[i] == 0);
+	}
+	CHECK(top >= 32700 && top <= 32767, "mark held at full scale: %d", top);
+	CHECK(clipped, "no sample wrapped (its sign follows the plain output)");
+}
+
 // --- APRS formats ---
 
 static void test_position_build(void)
@@ -443,6 +489,20 @@ static void test_messages(void)
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "123") == 0, "ack");
 	s = ":Q0TEST   :rej7";
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.rej && strcmp(p.msgno, "7") == 0, "rej");
+	s = ":Q0TEST   :ack12}";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "ack of a reply-ack");
+	s = ":Q0TEST   :ack12 \r";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "padded ack");
+	// Texts that start with the same letters
+	s = ":Q0TEST   :acknowledged{12";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "12") == 0 && p.text_len == 12,
+	      "acknowledged %s", p.msgno);
+	s = ":Q0TEST   :acked{15";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "15") == 0 && p.text_len == 5,
+	      "acked %s", p.msgno);
+	s = ":Q0TEST   :rejoin at 5pm";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.rej && p.msgno[0] == '\0' && p.text_len == 13,
+	      "rejoin %s", p.msgno);
 	// 1.1 reply-ack: "{MM}AA"
 	s = ":Q0TEST   :Hi{AB}CD";
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && strcmp(p.msgno, "AB") == 0 && p.text_len == 2,
@@ -1521,6 +1581,7 @@ int main(int argc, char **argv)
 	test_addresses();
 	test_hdlc();
 	test_afsk();
+	test_afsk_mark_gain();
 	test_position_build();
 	test_position_parse();
 	test_mice();

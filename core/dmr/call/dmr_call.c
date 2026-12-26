@@ -96,7 +96,7 @@ static struct {
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
 	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC (or a slot not known yet)
 	bool activity_seen;
-	uint32_t slot_activity_ms;	// the same, through a repeater only with the slot known: for the scan
+	uint32_t slot_activity_ms;	// the same less terminators, via a repeater only with the slot known: looks
 	bool slot_activity_seen;
 	uint32_t cc_heard_ms;		// last burst with our CC, any slot or kind
 	bool cc_heard;
@@ -161,7 +161,9 @@ static struct {
 
 	// repeater outbound
 	uint32_t rpt_last_ms;
+	uint32_t rpt_other_ms;	// another system's outbound: a burst with base station sync and another color code
 	bool rpt_seen;
+	bool rpt_other;		// ... heard since our repeater's last burst (rpt_other_ms)
 	dmr_config_t mc;	// what the modem was last configured with (mc_ok)
 	bool mc_ok;
 	uint32_t tick_seen;
@@ -589,15 +591,17 @@ static void le_reset(void)
 	s.le_held = false;
 }
 
+bool dmr_call_talks_to_group(uint32_t tg)
+{
+	return (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id) ||
+		(s.cfg.listen.base_group != 0 && tg == s.cfg.listen.base_group);
+}
+
 static bool group_listened(uint32_t tg, uint32_t now)
 {
 	const dmr_listen_filter_t *f = &s.cfg.listen;
 
-	if (f->hear_all || tg == DMR_ID_ALL_CALL)
-		return true;
-	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
-		return true;
-	if (f->base_group != 0 && tg == f->base_group)
+	if (f->hear_all || tg == DMR_ID_ALL_CALL || dmr_call_talks_to_group(tg))
 		return true;
 	if (reply_running(now) && !s.reply.private_call && tg == s.reply.id)
 		return true;
@@ -762,8 +766,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		return;
 	if (s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0) {
 		s.rx_presumed = false;
-		if (late)
-			emg_confirm();
+		emg_confirm();	// the embedded LC that agrees, or a header, which counts at once
 		return;
 	}
 	dmr_lc_unpack(lc, &l);
@@ -1356,11 +1359,12 @@ static bool cc_other(const dmr_burst_t *b)
 // A burst (not idle) of our color code on our slot or one not known yet. Listen-before-talk and the scan count both.
 // A dual watch look counts the slot not known only on a direct channel: through a repeater the CACH names the slot a
 // few bursts on, and until then the burst may be the other slot's call
-static void activity(uint32_t now, bool slot_known)
+static void activity(uint32_t now, bool slot_known, bool terminator)
 {
 	s.last_activity_ms = now;
 	s.activity_seen = true;
-	if (slot_known || !s.cfg.rmo || s.cfg.listen.both_ts || sfr_user()) {
+	// (a repeater's call hang repeats the finished call's terminator: no call for the dual watch's looks)
+	if (!terminator && (slot_known || !s.cfg.rmo || s.cfg.listen.both_ts || sfr_user())) {
 		s.slot_activity_ms = now;
 		s.slot_activity_seen = true;
 	}
@@ -1385,6 +1389,10 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	}
 	s.last_any_ms = now;
 	s.any_seen = true;
+	if (b->sync == DMR_SYNC_BS && cc_known(b))
+		s.rpt_other = !own_bs;
+	if (s.rpt_other)
+		s.rpt_other_ms = now;
 
 	if (cc_other(b)) {
 		stats.rx_cc_dropped++;
@@ -1430,7 +1438,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	}
 	if (b->kind != DMR_BURST_IDLE && (b->kind != DMR_BURST_PI_HEADER || pi_header_ok(b))) {
-		activity(now, b->ts != 0 || have_call_phase);
+		activity(now, b->ts != 0 || have_call_phase, b->kind == DMR_BURST_TERMINATOR_LC);
 	}
 	if (b->rssi_dbm != 0 && b->rssi_dbm != s.view.rssi_dbm) {
 		int d = b->rssi_dbm - s.view.rssi_dbm;
@@ -1956,7 +1964,8 @@ static void tx_wakeup(uint32_t now)
 
 	s.slot_waiting = false;
 	if (s.wake_tries >= tries) {
-		s.wake_listening = false;	// as when the repeater answers a short press
+		if (!s.data_active)	// a list's end decides (data_end)
+			s.wake_listening = false;	// as when the repeater answers a short press
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 		return;
 	}
@@ -2029,7 +2038,8 @@ static bool slot_unverified(uint32_t now)
 	}
 	if (elapsed(now, s.slot_wait_ms, true, DMR_CALL_SLOT_VERIFY_MS)) {
 		s.slot_waiting = false;
-		s.wake_listening = false;
+		if (!s.data_active)	// a list's end decides (data_end)
+			s.wake_listening = false;
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 	} else if (!s.wake_listening && RFOUNDRY_PACKET_MODEM && wake_listen_fn != NULL) {
 		wake_listen(true);
@@ -2108,13 +2118,18 @@ static void data_end(uint8_t err)
 	s.data_active = false;
 	s.data_staged = false;
 	s.tx = TX_NONE;
-	s.wake_listening = false;
+	// PTT pressed during the list: its over goes on with the board the list keyed, so a board left listening after a
+	// wake-up is keyed again; otherwise the transmitter comes off with the phase (radio_sm)
+	if (s.ptt)
+		wake_listen(false);
+	else
+		s.wake_listening = false;
 	s.dirty = true;
 	TR_TX(d.tag, true, err, s.now - s.tx_since);
 	if (d.done)
 		d.done(err, d.ctx);
 	if (s.ptt)
-		s.ptt_seen = false;	// PTT pressed during the list: handled at this poll's PTT check
+		s.ptt_seen = false;	// handled at the poll's PTT check
 }
 
 static void tx_data_fill(uint32_t now)
@@ -2462,7 +2477,7 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		s.cc_heard_ms = now;
 		s.cc_heard = true;
 		if (!transmitting() && (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user())) {
-			activity(now, it->ts != 0);
+			activity(now, it->ts != 0, false);
 		}
 		break;
 	case DMR_EV_TX_REJECTED:
@@ -2588,11 +2603,16 @@ static void modem_apply(void)
 	s.modem->rx_lock_slot(lock_slot());
 }
 
+static void view_update(uint32_t now);
+
 void dmr_call_moved(void)
 {
+	// The call heard there ends now, in the view too: the same color code and slot here aren't that call
+	rx_end(s.now);
 	s.rx_left = true;
 	s.pi_pending = false;
 	le_reset();	// nor is a burst held there the first half of a pair here
+	view_update(s.now);
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
@@ -2621,7 +2641,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
 		dmr_call_moved();
-		s.rpt_seen = s.rpt_bursts = false;
+		s.rpt_seen = s.rpt_bursts = s.rpt_other = false;
 		s.rpt_data_seen = false;
 		s.dmo_own_data_seen = false;
 	}
@@ -2819,6 +2839,17 @@ static void view_update(uint32_t now)
 	}
 }
 
+static void ptt_check(uint32_t now_ms)
+{
+	if (s.ptt != s.ptt_seen) {
+		s.ptt_seen = s.ptt;
+		if (s.ptt)
+			tx_ptt_pressed(now_ms);
+		else
+			tx_ptt_released();
+	}
+}
+
 void dmr_call_poll(uint32_t now_ms)
 {
 	s.now = now_ms;
@@ -2848,8 +2879,11 @@ void dmr_call_poll(uint32_t now_ms)
 			// gives too: on a duplex channel with nothing on its output, a repeater no burst had ever shown came up
 			// from them 7 to 19 s after the channel was selected, and a key-up then skipped its wake-up (issue 721)
 			// A modem whose ticks are CACHs heard (cach_ticks) reports no idle bursts: there they are the repeater's
-			// only sign, and noise doesn't give them
-			if (s.cfg.rmo && tick_alt > 3 && (MODEM_CACH_TICKS || repeater_up(now_ms)) && !tx_waiting() &&
+			// only sign, and noise doesn't give them. A CACH has no color code, so not while another system's
+			// outbound is what was last heard: with the CACHs alone it counted as ours (issue 2004)
+			bool other = s.rpt_other && !elapsed(now_ms, s.rpt_other_ms, true, DMR_CALL_REPEATER_HOLD_MS);
+
+			if (s.cfg.rmo && tick_alt > 3 && (MODEM_CACH_TICKS || repeater_up(now_ms)) && !tx_waiting() && !other &&
 			    !(s.rpt_bursts && !MODEM_CACH_TICKS && (!transmitting() || s.tx_listening))) {
 				s.rpt_last_ms = now_ms;
 				s.rpt_seen = true;
@@ -2877,15 +2911,13 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.le_active && elapsed(now_ms, s.le_last_ms, true, fade_ms()))
 		le_reset();
 
-	if (s.ptt != s.ptt_seen) {
-		s.ptt_seen = s.ptt;
-		if (s.ptt)
-			tx_ptt_pressed(now_ms);
-		else
-			tx_ptt_released();
-	}
-	if (s.running)
+	ptt_check(now_ms);
+	if (s.running) {
 		tx_poll(now_ms);
+		// A burst list that ended under a held PTT (data_end): its over starts in this poll. Off the air for a poll,
+		// the stack lets the radio task release the board's keying, and that over went out unkeyed
+		ptt_check(now_ms);
+	}
 	view_update(now_ms);
 }
 

@@ -75,23 +75,19 @@ static const rfbus_regval_t rt10_after[] = {
 // the one FM was measured with (hardware-rt10.md 7)
 static const rfbus_regval_t rt10_analog[] = {
 	{ 0x73, 0x4642 }, { 0x04, 0x0300 }, { 0x7E, 0x3425 }, { 0x44, 0x42CC }, { 0x4B, 0x223C }, { 0x48, 0x6C4C },
-	{ 0x35, 0xF008 }, { 0x77, 0x80EF },
+	{ 0x35, 0xF008 }, { 0x77, 0x80EF }, { 0x7D, 0x8000 },
 	{ 0x23, 0x9C0F }, { FD6818SH_REG_PAGE, 1 }, { 0x17, 0x02BE }, { 0x18, 0x8FD8 }, { 0x19, 0x4840 },
 	{ 0x1C, 0x076F }, { 0x1D, 0xB9FD }, { 0x27, 0x18DA }, { FD6818SH_REG_PAGE, 0 },
 };
-// 902-928 MHz is one band, the chip's above 600 MHz: 0x1A and 0x40 as the band select writes them.
-// A band word from the chip's lower bands leaves the receiver deaf (hardware-rt10.md 7, gotchas.md 3.17)
-static const uint16_t rt10_band_edge[] = { 1120 };
-static const uint16_t rt10_band_word[] = { 0x1F80 };
-static const uint8_t rt10_dev_high[] = { 0x3A };
 
 // The digital set (hardware-rt10.md 7.1), the DMR entry, then the digital bandwidth word and the
 // band select's 0x40, which every tune writes. 0x4B = 0xE442 is what puts the demodulated 4FSK
 // on the AF output: without it the modem's AF ADC sees a few millivolts and never syncs. Receive audio 0x4140 goes to
-// the modem; at a burst's TX 0x6740. 0x77 is the DMR word (0x80EF in FM, the analog set)
+// the modem; at a burst's TX 0x6740. 0x77 is the DMR word (0x80EF in FM, the analog set). 0x7D bit 15 off: the automatic
+// digital gain follows the envelope of a P25 Phase 2 signal and distorts it
 static const rfbus_regval_t rt10_digital[] = {
 	{ 0x04, 0x0300 }, { 0x48, 0x6C5C }, { 0x4B, 0xE442 }, { 0x73, 0x569A }, { 0x7E, 0x349E }, { 0x23, 0x8F87 },
-	{ 0x43, 0x7E08 }, { 0x40, 0x3AD0 }, { 0x77, 0xC0FF },
+	{ 0x43, 0x7E08 }, { 0x40, 0x3AD0 }, { 0x77, 0xC0FF }, { 0x7D, 0x4000 },
 };
 
 #define N(t)	(uint8_t)(sizeof(t) / sizeof(t[0]))
@@ -99,7 +95,6 @@ static const fd6818sh_cfg_t rt10_fd = {
 	.page0 = rt10_page0, .page0_n = N(rt10_page0), .page1 = rt10_page1, .page1_n = N(rt10_page1),
 	.agc = rt10_agc, .agc_n = N(rt10_agc), .after = rt10_after, .after_n = N(rt10_after),
 	.park_hz = 915000000u,
-	.band_edge = rt10_band_edge, .band_word = rt10_band_word, .dev_high = rt10_dev_high, .bands = 1,
 	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
 	.page1_or = 0x80,
 	.analog = rt10_analog, .analog_n = N(rt10_analog),
@@ -641,6 +636,11 @@ static void status(radio_status_t *st)
 	bool analog = mode != RADIO_MODE_DMR;
 	bool gate = fd6818sh_rx_tone_gate(&fd, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), analog && !transmitting);
 	st->tone_ok = rx_tone.type == TONE_NONE || !analog || gate;
+#if CONFIG_SYNTH_LOCK
+	// A burst's TX retunes under this poll: only the receive state says anything
+	st->unlocked = !transmitting && !dmr_armed && fd.state == FD6818SH_STATE_RX &&
+		       (rfbus_read(&fd_bus.bus, FD6818_REG_CSS_STATUS) & FD6818_CSS_PLL_LOCK) == 0u;
+#endif
 }
 
 // may_wait: the radio task's call (hal_radio_t.audio) may take the speaker's 10 ms steps; tx_stop(), on the burst

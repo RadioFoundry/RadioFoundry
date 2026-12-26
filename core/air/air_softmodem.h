@@ -39,6 +39,9 @@
 // board turns it on with -DAIR_SOFTMODEM_NXDN_RX=1 in its board.mk, until every soft modem radio has been checked with it
 #ifndef AIR_SOFTMODEM_NXDN_RX
 #define AIR_SOFTMODEM_NXDN_RX	0
+#elif defined(CONFIG_NXDN) && !CONFIG_NXDN
+#undef AIR_SOFTMODEM_NXDN_RX
+#define AIR_SOFTMODEM_NXDN_RX	0	// no NXDN in the build: not its memory either
 #endif
 #define AIR_SOFTMODEM_NXDN_TAPS	31			// its taps: three symbols each side at five samples a symbol
 
@@ -276,6 +279,9 @@ typedef struct {
 uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb);
 // Build the table for profile p on the tap; the history starts empty. False when the fit is 0
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb);
+// The same without the tap's transmit hooks, for a provider that plays the samples itself (its clock, its queue)
+uint32_t air_softmodem_tx_filter_fit(const air_profile_t *p, const hal_baseband_t *path);
+bool air_softmodem_tx_filter_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *path);
 // One symbol in (a dibit; AIR_SOFTMODEM_TX_NONE: no symbol, the carrier's center), sps samples out to out[]: the
 // symbol lead symbols back. Returns sps
 #define AIR_SOFTMODEM_TX_NONE	0xFF

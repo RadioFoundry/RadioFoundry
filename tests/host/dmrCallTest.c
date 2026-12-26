@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "modem/sct/sct_key_listen.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/sfr.h"
@@ -1729,6 +1730,41 @@ static void test_data_slot_verified(void)
 	modem_under_test = &sim_modem;
 }
 
+// A data list that wakes a sleeping repeater on a board keyed deaf (dmr_wake_listen), PTT pressed meanwhile: the list
+// fails unanswered and the held PTT's over goes on with the board keyed from the list. Each wake-up burst of that
+// over goes with the board told to key: left listening, the over showed TX and sent nothing
+static void test_data_wake_ptt_keys(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	sim.repeater = false;
+	run_ms(100);
+	deaf_listening = false;
+	dmr_call_key_listening();	// the radio task keys the board for the list (radio_sm data_send)
+	dlist_done = 0;
+	CHECK(dlist_send());
+	run_ms(50);
+	dmr_call_ptt(true);
+	for (int i = 0; i < 2000 && dlist_done == 0; i++)
+		run_ms(10);
+	CHECK(dlist_err == DMR_TX_ERR_NO_REPEATER);
+
+	uint8_t woken = V()->wake_sent;
+	bool deaf_burst = false;
+
+	for (int i = 0; i < 300 && V()->wake_sent == woken; i++) {
+		run_ms(10);
+		deaf_burst |= V()->wake_sent != woken && deaf_listening;
+	}
+	CHECK(V()->wake_sent != woken && !deaf_burst);
+	dmr_call_ptt(false);
+	run_ms(5000);
+	dmr_call_set_wake_listen(NULL);
+}
+
 // The modem's driver reports a fault (hal_dmr_modem_t.health): a burst list is refused as PTT is, nothing keyed
 static void test_data_modem_fault(void)
 {
@@ -1787,6 +1823,130 @@ static void test_wake_listen(void)
 	dmr_call_ptt(false);
 	run_ms(3000);
 	dmr_call_set_wake_listen(NULL);
+}
+
+// A board deaf while keyed (its RF chip stays on the transmit frequency for the whole call), as the boards with an
+// SCT3258 are, switched by their key/listen rules (sct_key_listen.h). It keys as the radio task does, and the woken
+// repeater's outbound reaches the stack only while the board receives
+static struct {
+	key_listen_t k;
+	bool keyed;
+	unsigned keys;
+} deaf;
+
+static void deaf_board_tx(void)
+{
+	deaf.keyed = !key_listen_tx(&deaf.k);
+	if (deaf.keyed)
+		deaf.keys++;
+	else
+		key_listen_arm(&deaf.k);
+}
+
+static void deaf_board_listen(bool listen)
+{
+	switch (key_listen_set(&deaf.k, deaf.keyed, listen)) {
+	case KEY_LISTEN_RECEIVE:
+		deaf.keyed = false;
+		key_listen_arm(&deaf.k);
+		break;
+	case KEY_LISTEN_KEY:
+		deaf.keyed = true;
+		deaf.keys++;
+		break;
+	case KEY_LISTEN_NONE:
+		break;
+	}
+}
+
+// A key-up with the repeater asleep: it comes up with the first wake-up burst sent with the board keyed. Returns the
+// phase the call ends up in
+static uint8_t deaf_board_call(bool hook)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+	bool up = false;
+
+	c.rmo = true;
+	m.tx_listen = NULL;	// nothing heard between our bursts
+	m.tx_listen_split = NULL;
+	modem_under_test = &m;
+	memset(&deaf, 0, sizeof(deaf));
+	dmr_call_set_wake_listen(hook ? deaf_board_listen : NULL);
+	setup(&c);
+	dmr_call_key_listening();
+	deaf_board_tx();
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < 3000 && V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_DENIED;
+	     t++) {
+		bool keyed = deaf.keyed;	// as the burst goes out: the board can be receiving once run_ms() returns
+		unsigned sent = sim.air_count;
+
+		run_ms(1);
+		up |= keyed && sim.air_count != sent;
+		sim.repeater = up && !deaf.keyed;
+	}
+	uint8_t phase = V()->phase;
+
+	dmr_call_ptt(false);
+	sim.repeater = false;
+	run_ms(3000);
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+	return phase;
+}
+
+static void test_wake_deaf_board(void)
+{
+	// Left keyed after the burst, the board hears no answer though the repeater came up
+	CHECK(deaf_board_call(false) == DMR_CALL_PHASE_TX_DENIED);
+	// Receiving after it, the first wake-up is answered and the voice goes out keyed
+	CHECK(deaf_board_call(true) == DMR_CALL_PHASE_TX_VOICE);
+	CHECK(V()->wake_sent == 1 && deaf.keyed && deaf.keys == 2);
+}
+
+// The key/listen rules one by one
+static void test_key_listen_rules(void)
+{
+	key_listen_t k = { 0 };
+
+	// A plain key-up, and a listen told in the middle of it
+	CHECK(!key_listen_tx(&k));
+	CHECK(key_listen_set(&k, true, true) == KEY_LISTEN_RECEIVE);
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+	key_listen_end(&k);
+
+	// Listen first: tx() arms, a second listen changes nothing, the first burst keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_tx(&k));
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && !k.first);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY && !k.armed);
+
+	// Refused before tx(): nothing keys, and the next tx() does
+	key_listen_end(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_NONE);
+	CHECK(!key_listen_tx(&k));
+
+	// Refused by tx() itself: told to stop listening afterwards, nothing keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_NONE);
+
+	// The board refused the key: armed again, the next burst keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+
+	// Released while armed: the next tx() is a plain one
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	key_listen_arm(&k);
+	key_listen_end(&k);
+	CHECK(!key_listen_tx(&k));
 }
 
 static void test_rmo_wakeup(void)
@@ -2232,6 +2392,36 @@ static bool data_next(dmr_tx_burst_t *out, void *ctx)
 	out->kind = DMR_BURST_RATE_12_DATA;
 	out->len = 12;
 	return true;
+}
+
+// A modem whose ticks are CACHs (cach_ticks) on another system's busy outbound: its CACHs are real, its bursts carry
+// another color code, so the repeater isn't ours, with or without digital monitor
+static void test_cach_ticks_other_cc(void)
+{
+	for (unsigned mon = 0; mon < 2; mon++) {
+		dmr_call_config_t c = base_cfg();
+		hal_dmr_modem_t m = sim_modem;
+
+		c.rmo = true;
+		c.listen.hear_all = c.listen.any_cc = c.listen.both_ts = mon != 0;
+		m.slot_verified = sim_slot_verified;
+		m.cach_ticks = true;
+		modem_under_test = &m;
+		setup(&c);
+		slot_ok = true;
+		sim.repeater = true;
+		sim.listen_other_cc = true;
+		run_ms(3000);
+		if (V()->repeater_up)
+			printf("cach ticks, other cc, monitor %u: up\n", mon);
+		CHECK(!V()->repeater_up);
+		sim.listen_other_cc = false;	// our own repeater's bursts: up
+		run_ms(200);
+		CHECK(V()->repeater_up);
+		sim.repeater = false;
+		slot_ok = false;
+	}
+	modem_under_test = &sim_modem;
 }
 
 // Digital monitor hears any color code, but only our repeater can admit voice or data
@@ -4915,6 +5105,15 @@ static void test_pi_header_and_emergency(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_emergency_calls == 1);
 
+	// ... or at once when a header with the same LC follows (the talker keyed again)
+	run_ms(1000);
+	setup(&c);
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && !V()->caller.emergency);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.emergency);
+
 	// One corrupted embedded LC with the option, the call's real LC after it: never an emergency
 	run_ms(1000);
 	setup(&c);
@@ -5838,12 +6037,15 @@ int main(void)
 	test_rmo_wakeup();
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
+	test_wake_deaf_board();
+	test_key_listen_rules();
 	test_slot_verified();
 	test_permit_in_slot_verify();
 	test_slot_verify_listens();
 	test_key_listening();
 	test_key_refused();
 	test_data_slot_verified();
+	test_data_wake_ptt_keys();
 	test_data_modem_fault();
 	test_rmo_air_slot_alignment();
 	test_rmo_hang_end();
@@ -5854,6 +6056,7 @@ int main(void)
 	test_rmo_drop_under_over();
 	test_rmo_listen_gaps();
 	test_rmo_monitor_wakeup();
+	test_cach_ticks_other_cc();
 	test_rmo_data_after_listened_over();
 	test_rmo_polite_cc_over_data();
 	test_rmo_start_stalled();
