@@ -231,7 +231,7 @@ static const rfbus_3w_pins_t pins_lo = {
 
 // An FD6818 main chip's sub-audio compare result (its GPIO0) on the RF status line PTB27
 static bool css_line(void) { return hrc_pin_read(GD88_PIN_RF_CSS); }
-// Its squelch (GPIO6) on PTB26: a held compare match counts only while it is open (fd6818sh_rx_tone_gate)
+// Its squelch (GPIO6) on PTB26: a held compare match counts only while it is open (fd6818_rx_tone_gate)
 static bool sq_line(void) { return hrc_pin_read(GD88_PIN_RF_SQ); }
 
 // The AT1141 LO goes off for a transmission and restarts after it
@@ -240,7 +240,6 @@ static const superhet_chips_cfg_t rf_cfg = {
 	.at1141_restart = true,
 };
 
-#define REG_FD_GLITCH		0x6Au	// an FD6818 family main's glitch count, low byte
 
 static bool main_is_bk4819(void)
 {
@@ -984,7 +983,7 @@ static void status(radio_status_t *st)
 	if (main_is_bk4819()) {
 		st->noise = (uint8_t)(last_noise_raw & 0x7Fu);
 	} else {
-		st->noise = gd88_fd_squelch_noise(rx_hz, last_rssi_raw, last_noise_raw, rfbus_read(rf_cfg.bus_main, REG_FD_GLITCH),
+		st->noise = gd88_fd_squelch_noise(rx_hz, last_rssi_raw, last_noise_raw, superhet_chips_main_glitch(&rf),
 				rx_bw == RADIO_BW_25K);
 	}
 	st->carrier = false;
@@ -1150,10 +1149,9 @@ void gd88_radio_diag(gd88_radio_diag_t *d)
 	d->pa_high = GD88_TX && have_rx ? gd88_cal_pa(rx_hz, true) : 0;
 }
 
-void gd88_radio_chip(bool lo, const char **name, uint16_t *id)
+void gd88_radio_chip_text(bool lo, char out[BK48XX_ID_TEXT])
 {
-	*name = superhet_chip_name(lo ? rf.lo_kind : rf.main_kind);
-	*id = lo ? rf.lo_id : rf.main_id;
+	superhet_chip_text(&rf, lo, out);
 }
 
 #if !GD88_TX

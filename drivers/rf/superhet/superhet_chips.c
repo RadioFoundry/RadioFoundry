@@ -3,8 +3,9 @@
 // A superhet's RF chips found and bound (superhet_chips.h)
 #include "superhet_chips.h"
 #include "rf/bk4819/bk4819_superhet.h"
-#include "rf/fd6818/fd6818sh_superhet.h"
+#include "rf/fd6818/fd6818_superhet.h"
 #include "rf/at1141/at1141_superhet.h"
+#include "rf/bk48xx/bk48xx.h"
 
 #define ID_TRIES	3u
 #define ID_RESET_MS	100u		// soft reset, this long, release, this long, read again
@@ -14,10 +15,13 @@
 
 superhet_chip_t superhet_chip_kind(uint16_t id, bool lo)
 {
+	if (id != AT1141_ID && !bk48xx_id_accepted(id)) {
+		return SUPERHET_CHIP_NONE;	// not in the board's BOARD_RF_CHIPS
+	}
 	switch (id) {
 	case BK4819_ID: return SUPERHET_CHIP_BK4819;
-	case FD6818SH_ID: return SUPERHET_CHIP_FD6818;
-	case FD6818SH_ID_7813: return SUPERHET_CHIP_7813;
+	case FD6818_ID: return SUPERHET_CHIP_FD6818;
+	case FD6818_ID_7813: return SUPERHET_CHIP_7813;
 	case AT1141_ID: return lo ? SUPERHET_CHIP_AT1141 : SUPERHET_CHIP_NONE;	// a synthesizer: never the transceiver
 	default: return SUPERHET_CHIP_NONE;
 	}
@@ -51,12 +55,12 @@ static void init_main(superhet_chips_t *c)
 		return;
 	}
 	// The 0x7813 part takes the FD6818's main set
-	fd6818sh_attach(&c->m.fd, c->cfg->bus_main, FD6818SH_MAIN);
+	fd6818_attach(&c->m.fd, c->cfg->bus_main, FD6818_MAIN);
 	if (c->cfg->fd_cfg != NULL) {
-		fd6818sh_set_cfg(&c->m.fd, c->cfg->fd_cfg);
+		fd6818_set_cfg(&c->m.fd, c->cfg->fd_cfg);
 	}
-	fd6818sh_init_main(&c->m.fd);
-	c->main = (superhet_main_t){ &fd6818sh_superhet_main, &c->m.fd };
+	fd6818_init_main(&c->m.fd);
+	c->main = (superhet_main_t){ &fd6818_superhet_main, &c->m.fd };
 }
 
 static void init_lo(superhet_chips_t *c)
@@ -81,10 +85,10 @@ static void init_lo(superhet_chips_t *c)
 		}
 		break;
 	default:
-		fd6818sh_attach(&c->lo_dev.fd, c->cfg->bus_lo,
-				c->lo_kind == SUPERHET_CHIP_7813 ? FD6818SH_LO_7813 : FD6818SH_LO);
-		fd6818sh_init_lo(&c->lo_dev.fd);
-		c->lo = (superhet_lo_t){ &fd6818sh_superhet_lo, &c->lo_dev.fd };
+		fd6818_attach(&c->lo_dev.fd, c->cfg->bus_lo,
+				c->lo_kind == SUPERHET_CHIP_7813 ? FD6818_LO_7813 : FD6818_LO);
+		fd6818_init_lo(&c->lo_dev.fd);
+		c->lo = (superhet_lo_t){ &fd6818_superhet_lo, &c->lo_dev.fd };
 		break;
 	}
 }
@@ -94,7 +98,9 @@ bool superhet_chips_init(superhet_chips_t *c, const superhet_chips_cfg_t *cfg)
 	c->cfg = cfg;
 	c->main = (superhet_main_t){ 0 };
 	c->lo = (superhet_lo_t){ 0 };
+	c->main_rev = c->lo_rev = 0;
 	c->main_id = superhet_chip_identify(cfg->bus_main, false, &c->main_kind);
+	c->main_rev = rfbus_read(cfg->bus_main, BK48XX_REG_REV);
 	if (c->main_kind == SUPERHET_CHIP_NONE) {
 		// Not driven whatever the LO is: its ID read once for the diagnostics, no resets
 		c->lo_id = rfbus_read(cfg->bus_lo, REG_ID);
@@ -102,6 +108,9 @@ bool superhet_chips_init(superhet_chips_t *c, const superhet_chips_cfg_t *cfg)
 		return false;
 	}
 	c->lo_id = superhet_chip_identify(cfg->bus_lo, true, &c->lo_kind);
+	if (c->lo_kind != SUPERHET_CHIP_AT1141) {
+		c->lo_rev = rfbus_read(cfg->bus_lo, BK48XX_REG_REV);
+	}
 	if (c->lo_kind == SUPERHET_CHIP_NONE) {
 		return false;
 	}
@@ -110,7 +119,7 @@ bool superhet_chips_init(superhet_chips_t *c, const superhet_chips_cfg_t *cfg)
 	if (c->main_kind == SUPERHET_CHIP_BK4819) {
 		bk4819_analog_mode(&c->m.bk);
 	} else {
-		fd6818sh_analog_mode(&c->m.fd);
+		fd6818_analog_mode(&c->m.fd);
 	}
 	return true;
 }
@@ -124,6 +133,15 @@ const char *superhet_chip_name(superhet_chip_t k)
 	case SUPERHET_CHIP_AT1141: return "AT1141";
 	default: return "none";
 	}
+}
+
+void superhet_chip_text(const superhet_chips_t *c, bool lo, char out[BK48XX_ID_TEXT])
+{
+	if (lo && c->lo_kind == SUPERHET_CHIP_AT1141) {
+		bk48xx_id_text_as(out, "AT1141", (bk48xx_id_t){ c->lo_id, 0 }, false);
+		return;
+	}
+	bk48xx_id_text(out, (bk48xx_id_t){ lo ? c->lo_id : c->main_id, lo ? c->lo_rev : c->main_rev });
 }
 
 char superhet_chip_letter(superhet_chip_t k)
@@ -155,6 +173,11 @@ void superhet_chips_status(superhet_chips_t *c, uint16_t *r67, uint16_t *r65, ui
 	}
 }
 
+uint16_t superhet_chips_main_glitch(superhet_chips_t *c)
+{
+	return bk48xx_read_glitch(c->cfg->bus_main);
+}
+
 static bk4819_tone_t bk_tone(superhet_tone_t t)
 {
 	switch (t) {
@@ -177,7 +200,7 @@ bool superhet_chips_tone_heard(superhet_chips_t *c, uint16_t r0c, superhet_tone_
 	// match counts only with the squelch (GPIO6) open; the gate clears a held one
 	bool css = c->cfg->css_line != NULL && c->cfg->css_line();
 	bool sq = c->cfg->sq_line == NULL || c->cfg->sq_line();
-	return fd6818sh_rx_tone_gate(&c->m.fd, sq, css, may_clear) && sq && css;
+	return fd6818_rx_tone_gate(&c->m.fd, sq, css, may_clear) && sq && css;
 }
 
 bool superhet_chips_reg(superhet_chips_t *c, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)

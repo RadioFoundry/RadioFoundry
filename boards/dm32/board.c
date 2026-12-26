@@ -58,16 +58,17 @@ static const board_power_band_t power_bands[] = {
 
 #endif
 
-// The support info (docs/spec/support-info.md 2): the FD6818 set-up start-up found (hardware-dm32.md 8.10: A the classic
-// RF section, B the newer one, "no lock" neither); the HR_C7000 is the MCU line
+// The support info (docs/spec/support-info.md 2): the RF chip's ID and revision registers as start-up read them; the
+// HR_C7000 is the MCU line
 bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
 	if (i != 0) {
 		return false;
 	}
-	char s = dm32_rf_setup();
+	char t[BK48XX_ID_TEXT];
+	bk48xx_id_text(t, dm32_rf_chip());
 	*role = BOARD_HW_RF;
-	str_copy(buf, len, s == 'A' ? "FD6818 set-up A" : s == 'B' ? "FD6818 set-up B" : "FD6818 no lock");
+	str_copy(buf, len, t);
 	return true;
 }
 

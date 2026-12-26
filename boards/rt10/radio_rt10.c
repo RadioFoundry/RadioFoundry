@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// RT10 radio: the FD6818 on its two-wire bus (hardware-rt10.md 7) with the RT10's register set, FM receive and
-// transmit. The FD6818 modulates the microphone itself; the PA is keyed through the supply pins and DAC B with the
-// factory calibration's level (calibration_rt10.c). TX is refused without a calibration, outside the band, or with a
-// tone the chip can't send.
+// RT10 radio: the RF chip on its two-wire bus (hardware-rt10.md 7), an FD6818 or a BK4829 by its ID (rfchip_rt10.c),
+// FM receive and transmit. The chip modulates the microphone itself; the PA is keyed through the supply pins and DAC B
+// with the factory calibration's level (calibration_rt10.c). TX is refused without a calibration, outside the band, or
+// with a tone the chip can't send.
 //
 // DMR (CONFIG_DMR, hardware-rt10.md 7.1): the FD6818's digital set, the modem on the shared glue (dmr_rt10.c). tx()
 // only arms the transmitter; each burst then runs the FM key-up and key-down from the RF task (rt10_burst_on /
@@ -22,8 +22,9 @@
 #include "radio/ref_trim.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "rf/rfbus/rfbus_i2c.h"
-#include "rf/fd6818/fd6818.h"
-#include "rf/fd6818/fd6818sh.h"
+#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_id.h"
+#include "rfchip_rt10.h"
 #if CONFIG_DMR
 #include "dmr_glue.h"
 #endif
@@ -34,10 +35,6 @@
 #endif
 
 #define FD_ADDR7	0x71u	// 0xE2 / 0xE3 on the wire
-#define FD_REG_ID	0x00u
-#define FD_REG_NOISE	0x65u
-#define FD_REG_RSSI	0x67u
-#define FD_VOLUME	6u	// fd6818sh_volume_word step (word 0xF6BD): the radio's volume is the analog knob after the chip
 #define TX_TONE_GAIN	48u	// FM TX tone generator level (0..127)
 #define RX_QUIET_MS	150u	// after an FM key-down the chip reads as a carrier for a moment: the squelch stays shut
 #define SPK_SWITCH_MS	10u	// the AF gate before the amplifier on, after it off
@@ -48,62 +45,6 @@
 #define CTCSS_MAX_X10	2600u
 #define DAC_C_INIT	1762u	// DAC channel C at set-up, as on the other HR_C7000 radios
 #define MODEM_MIC_DB	0u	// the modem's ADC gain: the microphone reaches the FD6818, not the modem
-
-// The RT10's power-on set (hardware-rt10.md 7). Page 1 is addressed from 0x80 on this bus
-static const rfbus_regval_t rt10_page0[] = {
-	{ 0x17, 0x06E4 }, { 0x19, 0x930F }, { 0x1A, 0x1F80 }, { 0x1F, 0x8258 }, { 0x22, 0x3C14 }, { 0x20, 0x5204 },
-	{ 0x23, 0x9C0F }, { 0x2A, 0x2202 }, { 0x35, 0xF008 }, { 0x37, 0x0601 }, { 0x3A, 0x8000 }, { 0x40, 0x3AD0 },
-	{ 0x43, 0x4048 }, { 0x44, 0x42CC }, { 0x45, 0x6762 }, { 0x49, 0x282C }, { 0x4A, 0x5446 }, { 0x4B, 0x223C },
-	{ 0x4F, 0x2D2B }, { 0x53, 0x77DD }, { 0x58, 0xE217 }, { 0x73, 0x4642 }, { 0x74, 0x110F }, { 0x77, 0x80EF },
-	{ 0x78, 0x504C }, { 0x7D, 0x4000 }, { 0x7E, 0x3425 },
-};
-static const rfbus_regval_t rt10_page1[] = {
-	{ 0x10, 0x98A2 }, { 0x16, 0x81E0 }, { 0x17, 0x02BE }, { 0x18, 0x8FD8 }, { 0x19, 0x4840 }, { 0x1B, 0x2000 },
-	{ 0x1C, 0x076F }, { 0x1D, 0xB9FD }, { 0x1E, 0x6392 }, { 0x1F, 0xC1D1 }, { 0x20, 0x220A }, { 0x21, 0xE7C0 },
-	{ 0x22, 0x0D16 }, { 0x23, 0xD1E7 }, { 0x24, 0x0A0D }, { 0x27, 0x18DA }, { 0x28, 0xB9B3 }, { 0x29, 0x2113 },
-	{ 0x2A, 0x84E2 }, { 0x2B, 0x3B6B }, { 0x36, 0x8106 },
-};
-static const rfbus_regval_t rt10_agc[] = {
-	{ 0x10, 0x0038 }, { 0x11, 0x025A }, { 0x12, 0x037B }, { 0x13, 0x03DE }, { 0x7B, 0xB89E }, { 0x7C, 0xE6D0 },
-	{ 0x7D, 0x8000 },
-};
-static const rfbus_regval_t rt10_after[] = {
-	{ 0x3E, 0x7410 }, { 0x25, 0x0000 }, { 0x27, 0x0000 }, { 0x26, 0x0000 }, { 0x53, 0x765D },
-};
-// The receive set-up, written by the analog mode: the RT10's AFC, DC, filter and page-1 words (the
-// microphone gain among them) in place of the driver's. It undoes the digital set; 0x48 goes back to its power-on word,
-// the one FM was measured with (hardware-rt10.md 7)
-static const rfbus_regval_t rt10_analog[] = {
-	{ 0x73, 0x4642 }, { 0x04, 0x0300 }, { 0x7E, 0x3425 }, { 0x44, 0x42CC }, { 0x4B, 0x223C }, { 0x48, 0x6C4C },
-	{ 0x35, 0xF008 }, { 0x77, 0x80EF }, { 0x7D, 0x8000 },
-	{ 0x23, 0x9C0F }, { FD6818SH_REG_PAGE, 1 }, { 0x17, 0x02BE }, { 0x18, 0x8FD8 }, { 0x19, 0x4840 },
-	{ 0x1C, 0x076F }, { 0x1D, 0xB9FD }, { 0x27, 0x18DA }, { FD6818SH_REG_PAGE, 0 },
-};
-
-// The digital set (hardware-rt10.md 7.1), the DMR entry, then the digital bandwidth word and the
-// band select's 0x40, which every tune writes. 0x4B = 0xE442 is what puts the demodulated 4FSK
-// on the AF output: without it the modem's AF ADC sees a few millivolts and never syncs. Receive audio 0x4140 goes to
-// the modem; at a burst's TX 0x6740. 0x77 is the DMR word (0x80EF in FM, the analog set). 0x7D bit 15 off: the automatic
-// digital gain follows the envelope of a P25 Phase 2 signal and distorts it
-static const rfbus_regval_t rt10_digital[] = {
-	{ 0x04, 0x0300 }, { 0x48, 0x6C5C }, { 0x4B, 0xE442 }, { 0x73, 0x569A }, { 0x7E, 0x349E }, { 0x23, 0x8F87 },
-	{ 0x43, 0x7E08 }, { 0x40, 0x3AD0 }, { 0x77, 0xC0FF }, { 0x7D, 0x4000 },
-};
-
-#define N(t)	(uint8_t)(sizeof(t) / sizeof(t[0]))
-static const fd6818sh_cfg_t rt10_fd = {
-	.page0 = rt10_page0, .page0_n = N(rt10_page0), .page1 = rt10_page1, .page1_n = N(rt10_page1),
-	.agc = rt10_agc, .agc_n = N(rt10_agc), .after = rt10_after, .after_n = N(rt10_after),
-	.park_hz = 915000000u,
-	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
-	.page1_or = 0x80,
-	.analog = rt10_analog, .analog_n = N(rt10_analog),
-	.bw_word = { 0x4048, 0x3028 },
-	.tx_dev = 0x3AD0,	// the band select's word, kept in TX with or without sub-audio
-	.pa_both = true,
-	.digital = rt10_digital, .digital_n = N(rt10_digital),
-	.af_dmr = 0x4140, .af_dmr_tx = 0x6740,
-};
 
 static void fd_scl(bool high) { hrc_pin_write(PIN_FD_SCL, high); }
 // Open drain: released to the pull-up for a 1
@@ -121,9 +62,9 @@ static const i2c_gpio_t fd_i2c = {
 	.scl = fd_scl, .sda = fd_sda, .sda_in = fd_sda_in, .delay_us = hal_delay_us, .half_us = 2,
 };
 static rfbus_i2c_t fd_bus;
-static fd6818sh_t fd;
 static uint16_t fd_id;
-static bool fd_ok;		// the chip answered with its ID: the radio is driven
+static uint16_t fd_rev;	// register 0x01
+static bool fd_ok;		// the chip answered with an FD6818's or a BK4829's ID: the radio is driven
 static bool audio_open;
 static bool transmitting;
 static uint32_t tx_end_ms;	// when the last FM transmission ended (tx_stop): the squelch reads closed for a while
@@ -171,6 +112,11 @@ void rt10_rf_info(uint16_t *id, uint32_t *nacks)
 	*nacks = fd_bus.nacks;
 }
 
+uint16_t rt10_rf_rev(void)
+{
+	return fd_rev;
+}
+
 static bool cal_read(uint32_t addr, void *buf, uint32_t len)
 {
 	return hrc_flash_spi0.read(addr, buf, len);
@@ -213,16 +159,14 @@ static void init(void)
 	rfbus_i2c_attach(&fd_bus, &fd_i2c, FD_ADDR7, hal_delay_ms);
 	fd_bus.crit_enter = hrc_irq_save;
 	fd_bus.crit_exit = hrc_irq_restore;
-	fd_id = rfbus_read(&fd_bus.bus, FD_REG_ID);
-	fd_ok = fd_id == FD6818SH_ID;
+	bk48xx_id_t id = bk48xx_id_start(&fd_bus.bus);
+	fd_id = id.id;
+	fd_rev = id.rev;
+	fd_ok = rt10_rf_attach(&fd_bus.bus, fd_id) != RT10_RF_NONE;
 	if (!fd_ok) {
 		return;
 	}
-	fd6818sh_attach(&fd, &fd_bus.bus, FD6818SH_MAIN);
-	fd6818sh_set_cfg(&fd, &rt10_fd);
-	fd6818sh_init_main(&fd);
-	fd6818sh_set_af_gain(&fd, FD_VOLUME);
-	fd6818sh_analog_mode(&fd);
+	rt10_rf_init();
 }
 
 // The FD6818's AF output: the speaker's audio with the squelch open; in DMR the modem's input, and while APRS listens
@@ -278,6 +222,17 @@ void rt10_speaker_pcm(bool on)
 }
 #endif
 
+#if CONFIG_DMR && CONFIG_AIR
+static bk48xx_air_t air_rx;	// the open session's, kept while the radio is out of DMR mode
+
+// The session opens after the first tune and can span more tunes and mode changes
+void rt10_rx_profile(const air_profile_t *p)
+{
+	air_rx = p == NULL ? BK48XX_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? BK48XX_AIR_C4FM : BK48XX_AIR_OTHER;
+	rt10_rf_air(air_rx);
+}
+#endif
+
 static void set_mode(radio_mode_t m)
 {
 #if CONFIG_DMR
@@ -285,15 +240,19 @@ static void set_mode(radio_mode_t m)
 		return;
 	}
 	if (m == RADIO_MODE_DMR) {
-		fd6818sh_dmr_mode(&fd);
-		DAC_DATA_C = RT10_DMR_DAC_C;
-		rt10_dmr_enter(hrc7000_mod_bias(rt10_cal_tx_center(), rt10_cal_mod(have_rx ? rx_hz : RT10_BIAS_DEFAULT_HZ)));
+		rt10_rf_mode(true);
+#if CONFIG_AIR
+		rt10_rf_air(air_rx);	// back under an open session
+#endif
+		DAC_DATA_C = RT10_DMR_DAC_C;	// measured with the FD6818 only (hardware-rt10.md 7.5)
+		rt10_dmr_enter(hrc7000_mod_bias(rt10_cal_tx_center(), rt10_cal_mod(have_rx ? rx_hz : RT10_BIAS_DEFAULT_HZ)),
+			       rt10_rf_iq_invert());
 		mode = RADIO_MODE_DMR;
 	} else {
 		dmr_disarm();
 		rt10_dmr_leave();
 		DAC_DATA_C = DAC_C_INIT;
-		fd6818sh_analog_mode(&fd);
+		rt10_rf_mode(false);
 		mode = RADIO_MODE_FM;
 #if CONFIG_APRS_AFSK
 		modem_fm();	// leaving DMR left the modem idle
@@ -303,23 +262,6 @@ static void set_mode(radio_mode_t m)
 #else
 	(void)m;	// FM only without CONFIG_DMR
 #endif
-}
-
-static fd6818sh_tone_t fd_tone(const subtone_t *t)
-{
-	if (t == NULL) {
-		return FD6818SH_TONE_NONE;
-	}
-	switch (t->type) {
-	case TONE_CTCSS:
-		return FD6818SH_TONE_CTCSS;
-	case TONE_DCS:
-		return FD6818SH_TONE_DCS;
-	case TONE_DCS_INV:
-		return FD6818SH_TONE_DCS_INV;
-	default:
-		return FD6818SH_TONE_NONE;
-	}
 }
 
 static bool tx_stop(void);
@@ -353,14 +295,7 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in, bool
 	}
 	tuned_ppb = trim_ppb;
 	write_bias(hz);
-	fd6818sh_set_state(&fd, FD6818SH_STATE_IDLE);
-	fd6818sh_tune(&fd, synth_hz(hz));
-	if (mode != RADIO_MODE_DMR) {	// DMR: the bandwidth is the digital set's, no sub-audio
-		fd6818sh_set_bandwidth(&fd, bw == RADIO_BW_25K);
-		fd6818sh_set_rx_tone(&fd, fd_tone(&rx_tone), rx_tone.value);
-	}
-	fd6818sh_set_af(&fd, af_on() ? FD6818SH_AF_RX : FD6818SH_AF_MUTE);
-	fd6818sh_set_state(&fd, FD6818SH_STATE_RX);
+	rt10_rf_rx(synth_hz(hz), bw == RADIO_BW_25K, &rx_tone, af_on());	// DMR: the digital set's bandwidth
 	if (from_tx) {
 		hal_delay_us(TX_END_US);	// key-down: the retune, then the RX supply
 	}
@@ -397,7 +332,7 @@ static bool dmr_tx(uint32_t hz, uint8_t power)
 	tx_hz = hz;
 	write_bias(hz);
 	hrc7000_set_rf_tx_lead(&modem, rt10_dmr_rf_tx_lead(p.on_us));
-	fd6818sh_dmr_tx_prepare(&fd, p.pa_gain);
+	rt10_rf_dmr_tx_prepare(p.pa_gain);
 	DAC_DATA_B = 0;
 	hrc_dac_b_power(true);
 	dmr_armed = true;
@@ -424,7 +359,7 @@ void rt10_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 	(void)wait;
 	at(plan.on_us);
 	hrc_pin_write(PIN_RX_SUPPLY, false);
-	fd6818sh_burst_tune(&fd, synth_hz(tx_hz), true);
+	rt10_rf_burst(synth_hz(tx_hz), true);
 	DAC_DATA_B = 0;
 	hrc_pin_write(PIN_PA_SELECT, true);
 	hrc_pin_write(PIN_TX_SUPPLY, true);
@@ -443,7 +378,7 @@ void rt10_burst_off(hrc_rfburst_wait_fn wait)
 	hrc_pin_write(PIN_TX_SUPPLY, false);
 	hrc_pin_write(PIN_PA_SELECT, false);
 	hal_delay_us(TX_END_US);
-	fd6818sh_burst_tune(&fd, synth_hz(rx_hz), false);
+	rt10_rf_burst(synth_hz(rx_hz), false);
 	hal_delay_us(TX_END_US);
 	hrc_pin_write(PIN_RX_SUPPLY, true);
 	tuned_ppb = trim_ppb;
@@ -478,8 +413,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	asleep = false;
 	plan = p;
 	tx_wide = bw == RADIO_BW_25K;	// the FD6818's deviation goes by band; the modem's (APRS) by bandwidth
-	fd6818sh_tx_prepare(&fd, fd_tone(&tone), tone.value, hz, p.pa_gain);
-	fd6818sh_set_af(&fd, FD6818SH_AF_MUTE);
+	rt10_rf_tx_prepare(&tone, hz, p.pa_gain);	// AF muted too
 	hrc_pin_write(PIN_AMP_EN, false);
 	hrc_pin_write(PIN_SPK_FD, false);
 	amp_out = false;
@@ -489,7 +423,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 
 	hal_delay_us(p.on_us);
 	hrc_pin_write(PIN_RX_SUPPLY, false);
-	fd6818sh_tx_tune(&fd, synth_hz(hz));
+	rt10_rf_tx_tune(synth_hz(hz), tx_wide);
 	DAC_DATA_B = 0;
 	hrc_dac_b_power(true);
 	hrc_pin_write(PIN_PA_SELECT, true);
@@ -512,7 +446,7 @@ static bool tx_stop(void)
 		hrc_afsk.tx_stop();	// the core stops the tones first; this is the safety net
 	}
 #endif
-	fd6818sh_tx_end(&fd);
+	rt10_rf_tx_end();
 	hal_delay_us(plan.off_us);
 	apc_ramp(plan.dac, false);
 	DAC_DATA_B = 0;
@@ -558,7 +492,7 @@ static bool tx_tone(uint16_t hz)
 	if (!transmitting) {
 		return false;
 	}
-	fd6818sh_tone_start(&fd, hz, TX_TONE_GAIN);
+	rt10_rf_tone(hz, TX_TONE_GAIN);
 	return true;
 }
 
@@ -569,7 +503,7 @@ static bool tx_dtmf(char digit)
 	if (!transmitting || (digit != 0 && !dtmf_pair(digit, &low, &high))) {
 		return false;
 	}
-	fd6818sh_dtmf_start(&fd, low, high);
+	rt10_rf_dtmf(low, high);
 	return true;
 }
 #endif
@@ -577,7 +511,7 @@ static bool tx_dtmf(char digit)
 // The sub-audio turn-off tail; the core holds the carrier for it
 static bool tx_tail(bool on)
 {
-	return transmitting && fd6818sh_tx_tail(&fd, on);
+	return transmitting && rt10_rf_tx_tail(on);
 }
 
 static bool tx_tone_key(bool down)
@@ -585,7 +519,7 @@ static bool tx_tone_key(bool down)
 	if (!transmitting) {
 		return false;
 	}
-	fd6818sh_tone_key(&fd, down);
+	rt10_rf_tone_key(down);
 	return true;
 }
 
@@ -596,7 +530,7 @@ static void rx_sleep(bool sleep)
 		return;
 	}
 	if (sleep) {
-		fd6818sh_set_state(&fd, FD6818SH_STATE_IDLE);
+		rt10_rf_idle();
 		hrc_pin_write(PIN_RX_SUPPLY, false);
 		asleep = true;
 	} else {
@@ -623,23 +557,24 @@ static void status(radio_status_t *st)
 		return;
 	}
 	// The same scale as the BK4819's 0x67: half dB from -160 dBm, at the chip's input
-	uint16_t r67 = rfbus_read(&fd_bus.bus, FD_REG_RSSI);
-	st->rssi_dbm = (int16_t)((int16_t)((r67 & 0x1FFu) >> 1) - 160);
+	uint16_t r67, r65;
+	bk48xx_read_status(&fd_bus.bus, &r67, &r65);
+	st->rssi_dbm = bk48xx_rssi_dbm(r67);
 	// The chip's floor (38-44 raw at 902-928 MHz) lifted above the core's squelch levels, as on the other FD6818
-	// radios (fd6818.h): read raw, every level opened on noise
-	st->noise = fd6818_noise(rfbus_read(&fd_bus.bus, FD_REG_NOISE));
+	// radios (bk48xx.h): read raw, every level opened on noise
+	st->noise = bk48xx_noise(r65);
 	if (hal_millis() - tx_end_ms < RX_QUIET_MS) {
 		st->noise = 0xFF;	// back in receive the chip reads as a carrier for a moment: no burst of noise at the unkey
 	}
 	st->carrier = false;
 	// The chip's compare (GPIO0) and squelch (GPIO6) lines; the driver clears a held match (hardware-rt10.md 7)
 	bool analog = mode != RADIO_MODE_DMR;
-	bool gate = fd6818sh_rx_tone_gate(&fd, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), analog && !transmitting);
+	bool gate = rt10_rf_tone_gate(&rx_tone, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), analog,
+				      analog && !transmitting);
 	st->tone_ok = rx_tone.type == TONE_NONE || !analog || gate;
 #if CONFIG_SYNTH_LOCK
 	// A burst's TX retunes under this poll: only the receive state says anything
-	st->unlocked = !transmitting && !dmr_armed && fd.state == FD6818SH_STATE_RX &&
-		       (rfbus_read(&fd_bus.bus, FD6818_REG_CSS_STATUS) & FD6818_CSS_PLL_LOCK) == 0u;
+	st->unlocked = !transmitting && !dmr_armed && rt10_rf_unlocked();
 #endif
 }
 
@@ -654,7 +589,7 @@ static void audio_set(bool on, bool may_wait)
 	// While DMR TX is armed the RF task owns 0x47 (its TX word in a burst, the digital receive word after it); DMR's
 	// AF is never muted, so there is nothing to write here, and a write could land inside a burst
 	if (fd_ok && !dmr_armed) {
-		fd6818sh_set_af(&fd, af_on() ? FD6818SH_AF_RX : FD6818SH_AF_MUTE);
+		rt10_rf_set_af(af_on());
 	}
 	amp_update(may_wait);
 }
@@ -688,12 +623,12 @@ static bool afsk_tx_route(bool on)
 	}
 	afsk_tx = on;
 	if (on) {
-		fd6818sh_mic_off(&fd, true);
+		rt10_rf_mic_off(true);
 		hrc_afsk_modem_tx(true, tx_wide);
 	} else {
 		hrc_afsk_modem_tx(false, tx_wide);
 		modem_fm();
-		fd6818sh_mic_off(&fd, false);
+		rt10_rf_mic_off(false);
 	}
 	return true;
 }
@@ -708,32 +643,17 @@ static void aprs_listen_route(bool on)
 		modem_fm();
 	}
 	if (fd_ok && !transmitting && !dmr_armed) {	// armed: the RF task owns 0x47 (audio_set)
-		fd6818sh_set_af(&fd, af_on() ? FD6818SH_AF_RX : FD6818SH_AF_MUTE);
+		rt10_rf_set_af(af_on());
 	}
 }
 #endif
 
-// The debug link's CHIP_REG (board.chip_reg): chip 0 is the FD6818. Page 1 is selected around the access and its
-// registers go out at 0x80 up, as rt10_fd's page1_or. Bench use: a radio task write between the page selects would land
-// on page 1
+// The debug link's CHIP_REG (board.chip_reg): chip 0 is the RF chip (rt10_rf_chip_reg). Bench use: on the FD6818 a
+// radio task write between the page selects would land on page 1
 bool rt10_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip != 0 || page > 1 || reg > 0x7Fu || !fd_ok) {
-		return false;
-	}
 	uint32_t nacks = fd_bus.nacks;
-	uint8_t at = page == 1 ? (uint8_t)(reg | rt10_fd.page1_or) : reg;
-	if (page == 1) {
-		rfbus_write(&fd_bus.bus, FD6818SH_REG_PAGE, 1);
-	}
-	if (write) {
-		rfbus_write(&fd_bus.bus, at, (uint16_t)*val);
-	}
-	*val = rfbus_read(&fd_bus.bus, at);
-	if (page == 1) {
-		rfbus_write(&fd_bus.bus, FD6818SH_REG_PAGE, 0);
-	}
-	return fd_bus.nacks == nacks;
+	return fd_ok && rt10_rf_chip_reg(chip, page, reg, val, write) && fd_bus.nacks == nacks;
 }
 
 const hal_radio_t rt10_radio = {

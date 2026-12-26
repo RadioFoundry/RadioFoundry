@@ -532,7 +532,7 @@ void d578uv_modem_init(void)
 }
 
 // 2, ready with the phase reversed: with the RF chip's DMR AF output (inverted where the LO is above the signal,
-// qa4818.h), that is the polarity the baseband gets on both bands. With 1, no call decodes
+// fd6818_job.h), that is the polarity the baseband gets on both bands. With 1, no call decodes
 void d578uv_modem_carrier(bool carrier)
 {
 	sct_board_carrier(carrier);

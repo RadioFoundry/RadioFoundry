@@ -139,7 +139,10 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | Spec | Covers |
 |---|---|
 | [platform-hrc7000.md](platform-hrc7000.md) | HR_C7000 CPU, microphone level, data flash layout and factory serial loader |
-| [rf-fd6818.md](rf-fd6818.md) | FD6818 three-wire register bus |
+| [rf-bk48xx.md](rf-bk48xx.md) | BK48xx register map: the chip ID, accepted chips, bus timing, synthesizer lock |
+| [rf-bk4819.md](rf-bk4819.md) | BK4819 set-ups: direct conversion and superhet IF |
+| [rf-fd6818.md](rf-fd6818.md) | FD6818 register map, states and roles |
+| [rf-bk4829.md](rf-bk4829.md) | BK4829: identity, its set-ups and how they differ from the BK4819's |
 | [display-st7789.md](display-st7789.md) | ST7789-class panel reset and i8080 initialization |
 | [radios.md](radios.md) | The hardware survey: every radio's chips and the port order |
 | `hardware-<id>.md` | One radio: MCU and memory map, pins, chips, keys, display, power, bootloader and image format, calibration |

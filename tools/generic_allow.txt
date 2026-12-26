@@ -97,7 +97,7 @@ tests/host/cpsFastTest.c uses one radio's recorded data
 tests/host/cpsSim.c uses one radio's recorded data
 tests/host/f4stubTest.c uses one radio's recorded data
 tests/host/f4stub_wire_check.py uses one radio's recorded data
-tests/host/fd6818Test.c uses one radio's recorded data
+tests/host/bk48xxTest.c uses one radio's recorded data
 tests/host/hrc7000CodecSlotTest.c uses one radio's recorded data
 tests/host/hrc7000DmrTest.c uses one radio's recorded data
 tests/host/keymatrixTest.c uses one radio's recorded data

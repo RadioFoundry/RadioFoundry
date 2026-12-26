@@ -24,6 +24,7 @@
 #ifndef RT10_DMR_RF_MODE
 #define RT10_DMR_RF_MODE	0x034C9860u
 #endif
+#define RF_MODE_RX_INVERT	(1u << 15)	// receive IQ invert: off for the BK4829 (rt10_rf_iq_invert)
 
 static hrc7000_t *modem;
 
@@ -41,7 +42,7 @@ const hal_baseband_t rt10_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 static const hrc_dmr_board_t dmr_board = {
 	.burst = &rf_board, .tx_end = rt10_dmr_tx_end, .air_verified = true,
 #if CONFIG_AIR
-	.copy = &rt10_copy,
+	.copy = &rt10_copy, .rx_profile = rt10_rx_profile,
 #endif
 };
 
@@ -69,10 +70,10 @@ void rt10_dmr_init(hrc7000_t *m, hrc_board_t *hb)
 	hb->speaker_pcm = speaker_pcm;
 }
 
-void rt10_dmr_enter(uint32_t mod_bias)
+void rt10_dmr_enter(uint32_t mod_bias, bool iq_invert)
 {
 	hrc7000_dmr_enter(modem, mod_bias, RT10_DMR_MIC_DB);
-	hrc7000_wr(modem, C7_RF_MODE, RT10_DMR_RF_MODE);
+	hrc7000_wr(modem, C7_RF_MODE, iq_invert ? RT10_DMR_RF_MODE : RT10_DMR_RF_MODE & ~RF_MODE_RX_INVERT);
 	hrc_dmr_enter();
 }
 

@@ -8,8 +8,8 @@
 #include "rf/superhet/superhet.h"
 #include "rf/bk4819/bk4819.h"
 #include "rf/bk4819/bk4819_superhet.h"
-#include "rf/fd6818/fd6818sh.h"
-#include "rf/fd6818/fd6818sh_superhet.h"
+#include "rf/fd6818/fd6818.h"
+#include "rf/fd6818/fd6818_superhet.h"
 #include "rf/at1141/at1141.h"
 #include "rf/at1141/at1141_superhet.h"
 
@@ -68,46 +68,46 @@ static bool same(const wlog_t *a, const wlog_t *b)
 
 static void test_filled(void)
 {
-	const superhet_main_ops_t *m[] = { &bk4819_superhet_main, &fd6818sh_superhet_main };
+	const superhet_main_ops_t *m[] = { &bk4819_superhet_main, &fd6818_superhet_main };
 	for (unsigned i = 0; i < 2; i++) {
 		CHECK(m[i]->idle && m[i]->rx && m[i]->to_if && m[i]->bandwidth && m[i]->rx_tone && m[i]->af &&
 		      m[i]->af_gain && m[i]->tx_prepare && m[i]->tx_tune && m[i]->tx_end && m[i]->tail && m[i]->tone &&
 		      m[i]->tone_on && m[i]->tone_key && m[i]->dtmf && m[i]->mic_off && m[i]->dmr_enter && m[i]->dmr_leave &&
 		      m[i]->dmr_tx_prepare && m[i]->burst);
 	}
-	const superhet_lo_ops_t *l[] = { &bk4819_superhet_lo, &fd6818sh_superhet_lo, &at1141_superhet_lo, &at1141_superhet_lo_restart };
+	const superhet_lo_ops_t *l[] = { &bk4819_superhet_lo, &fd6818_superhet_lo, &at1141_superhet_lo, &at1141_superhet_lo_restart };
 	for (unsigned i = 0; i < sizeof l / sizeof l[0]; i++) {
 		CHECK(l[i]->tune && l[i]->off && l[i]->resume);
 	}
 	// Every chip drives its band flags (a board without one would hear only one band)
-	CHECK(bk4819_superhet_main.gpio != NULL && fd6818sh_superhet_main.gpio != NULL);
-	CHECK(bk4819_superhet_lo.gpio != NULL && fd6818sh_superhet_lo.gpio != NULL && at1141_superhet_lo.gpio != NULL &&
+	CHECK(bk4819_superhet_main.gpio != NULL && fd6818_superhet_main.gpio != NULL);
+	CHECK(bk4819_superhet_lo.gpio != NULL && fd6818_superhet_lo.gpio != NULL && at1141_superhet_lo.gpio != NULL &&
 	      at1141_superhet_lo_restart.gpio != NULL);
 }
 
 static void test_fd6818_main(void)
 {
-	fd6818sh_t a, b;
+	fd6818_t a, b;
 	wlog_t direct;
 
 	reset();
-	fd6818sh_attach(&a, &bus, FD6818SH_MAIN);
-	fd6818sh_set_state(&a, FD6818SH_STATE_IDLE);
-	fd6818sh_tune(&a, 51550000u);
-	fd6818sh_set_rx_tone(&a, FD6818SH_TONE_DCS_INV, 0x023);
-	fd6818sh_set_af(&a, FD6818SH_AF_RX);
-	fd6818sh_tx_prepare(&a, FD6818SH_TONE_CTCSS, 1000, 446000000u, 9);
-	fd6818sh_tx_tune(&a, 446000000u);
-	fd6818sh_mic_off(&a, true);
-	fd6818sh_mic_off(&a, false);
-	fd6818sh_tx_end(&a);
-	fd6818sh_dmr_mode(&a);
-	fd6818sh_burst_tune(&a, 446000000u, true);
+	fd6818_attach(&a, &bus, FD6818_MAIN);
+	fd6818_set_state(&a, FD6818_STATE_IDLE);
+	fd6818_tune(&a, 51550000u);
+	fd6818_set_rx_tone(&a, FD6818_TONE_DCS_INV, 0x023);
+	fd6818_set_af(&a, FD6818_AF_RX);
+	fd6818_tx_prepare(&a, FD6818_TONE_CTCSS, 1000, 446000000u, 9);
+	fd6818_tx_tune(&a, 446000000u);
+	fd6818_mic_off(&a, true);
+	fd6818_mic_off(&a, false);
+	fd6818_tx_end(&a);
+	fd6818_dmr_mode(&a);
+	fd6818_burst_tune(&a, 446000000u, true);
 	direct = cur;
 
 	reset();
-	fd6818sh_attach(&b, &bus, FD6818SH_MAIN);
-	superhet_main_t m = { &fd6818sh_superhet_main, &b };
+	fd6818_attach(&b, &bus, FD6818_MAIN);
+	superhet_main_t m = { &fd6818_superhet_main, &b };
 	m.ops->to_if(m.chip, 51550000u);
 	m.ops->rx_tone(m.chip, SUPERHET_TONE_DCS_INV, 0x023);
 	m.ops->af(m.chip, SUPERHET_AF_FM);
@@ -124,15 +124,15 @@ static void test_fd6818_main(void)
 // The DMR AF gain doesn't reach the FD6818's 0x53: the digital set has its own, and the analog volume comes back after
 static void test_fd6818_dmr_volume(void)
 {
-	fd6818sh_t c;
+	fd6818_t c;
 	reset();
-	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
-	superhet_main_t m = { &fd6818sh_superhet_main, &c };
+	fd6818_attach(&c, &bus, FD6818_MAIN);
+	superhet_main_t m = { &fd6818_superhet_main, &c };
 	m.ops->af_gain(m.chip, 8);
 	m.ops->dmr_enter(m.chip, 4);
 	CHECK(regs[0x53] == 0x957D);
 	m.ops->dmr_leave(m.chip);
-	CHECK(regs[0x53] == fd6818sh_volume_word(8));
+	CHECK(regs[0x53] == fd6818_volume_word(8));
 }
 
 static void test_bk4819_main(void)

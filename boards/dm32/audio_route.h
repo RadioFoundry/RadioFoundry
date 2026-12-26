@@ -21,7 +21,7 @@ typedef struct {
 } dm32_audio_state_t;
 
 typedef struct {
-	bool fd6818_spk;	// the speaker plays the FD6818's audio (PTB15 at SPK_SOURCE_FD6818), else the codec
+	bool bk48xx_spk;	// the speaker plays the FD6818's audio (PTB15 at SPK_SOURCE_FD6818), else the codec
 	bool fm_play;		// FM receive plays through the HR_C7000's FM playback (APRS listening, squelch open)
 	bool path_pin;		// PTB14's level
 	bool af_on;		// the FD6818's AF output on (only written in FM)
@@ -33,7 +33,7 @@ static inline dm32_audio_route_t dm32_audio_route(dm32_audio_state_t s, bool by_
 	bool fm_open = s.fm && !s.transmitting && !s.pcm && s.rx_audio;
 	bool analog = fm_open && !s.aprs_listen;
 	return (dm32_audio_route_t){
-		.fd6818_spk = analog,
+		.bk48xx_spk = analog,
 		.fm_play = fm_open && s.aprs_listen,
 		.path_pin = by_mode ? !s.fm : !analog,
 		.af_on = !af_gated || !s.fm || (!s.pcm && (s.rx_audio || s.aprs_listen)),

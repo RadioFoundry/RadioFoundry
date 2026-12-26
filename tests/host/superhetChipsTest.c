@@ -7,7 +7,7 @@
 #include <string.h>
 #include "rf/superhet/superhet_chips.h"
 #include "rf/bk4819/bk4819_superhet.h"
-#include "rf/fd6818/fd6818sh_superhet.h"
+#include "rf/fd6818/fd6818_superhet.h"
 #include "rf/at1141/at1141_superhet.h"
 
 static int failures, checks;
@@ -118,8 +118,8 @@ static void test_pairs(void)
 			} else {
 				// The 0x7813 part as the main chip takes the FD6818's main set
 				CHECK(c.main_kind == (mains[i] == 0x6818 ? SUPERHET_CHIP_FD6818 : SUPERHET_CHIP_7813));
-				CHECK(c.main.ops == &fd6818sh_superhet_main && c.main.chip == &c.m.fd);
-				CHECK(c.m.fd.role == FD6818SH_MAIN);
+				CHECK(c.main.ops == &fd6818_superhet_main && c.main.chip == &c.m.fd);
+				CHECK(c.m.fd.role == FD6818_MAIN);
 			}
 			switch (los[j]) {
 			case 0x4819:
@@ -131,8 +131,8 @@ static void test_pairs(void)
 				CHECK(c.lo.ops == &at1141_superhet_lo_restart && c.lo.chip == &c.lo_dev.at);
 				break;
 			default:
-				CHECK(c.lo.ops == &fd6818sh_superhet_lo && c.lo.chip == &c.lo_dev.fd);
-				CHECK(c.lo_dev.fd.role == (los[j] == 0x7813 ? FD6818SH_LO_7813 : FD6818SH_LO));
+				CHECK(c.lo.ops == &fd6818_superhet_lo && c.lo.chip == &c.lo_dev.fd);
+				CHECK(c.lo_dev.fd.role == (los[j] == 0x7813 ? FD6818_LO_7813 : FD6818_LO));
 				break;
 			}
 			// The bound ops work on the device: the main chip idles and receives, the LO tunes
@@ -284,9 +284,30 @@ static void test_status_gpio(void)
 	CHECK(superhet_chips_main_gpio_word(&c) == c.m.bk.gpio && (c.m.bk.gpio & (0x40u >> 1)) != 0);
 }
 
+// The support line's part: ID and revision, the AT1141 by its ID alone
+static void test_text(void)
+{
+	superhet_chips_t c = { 0 };
+	char t[BK48XX_ID_TEXT];
+	c.main_kind = SUPERHET_CHIP_FD6818;
+	c.main_id = 0x6818;
+	c.main_rev = 0x1234;
+	c.lo_kind = SUPERHET_CHIP_AT1141;
+	c.lo_id = 0x1100;
+	superhet_chip_text(&c, false, t);
+	CHECK(strcmp(t, "FD6818 id 6818 rev 1234") == 0);
+	superhet_chip_text(&c, true, t);
+	CHECK(strcmp(t, "AT1141 id 1100") == 0);
+	c.lo_kind = SUPERHET_CHIP_NONE;
+	c.lo_id = 0xFFFF;
+	superhet_chip_text(&c, true, t);
+	CHECK(strcmp(t, "unknown id FFFF rev 0000") == 0);
+}
+
 int main(void)
 {
 	test_kind();
+	test_text();
 	test_pairs();
 	test_at1141_gated();
 	test_unsupported();

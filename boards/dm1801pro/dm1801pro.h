@@ -10,7 +10,8 @@
 #include "dmr_glue.h"
 #include "audio_pcm.h"
 #include "vocoder.h"
-#include "rf/fd6818/fd6818.h"
+#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_id.h"
 
 // Ops each board file provides
 extern const hal_display_t dm1801pro_display;
@@ -69,5 +70,8 @@ void dm1801pro_diag_reset(void);
 // The debug link's CHIP_REG for the FD6818 (board.chip_reg)
 bool dm1801pro_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 bool dm1801pro_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
+
+// The RF chip's ID and revision registers as start-up read them (radio_dm1801pro.c)
+bk48xx_id_t dm1801pro_rf_chip(void);
 
 #endif

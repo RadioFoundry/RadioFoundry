@@ -35,5 +35,5 @@ BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
-# the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
+# the RF driver reports a synthesizer without lock (radio_status_t.unlocked): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y

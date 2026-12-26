@@ -34,7 +34,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "rfchip_db25d.h"
-#include "rf/fd6818/fd6818.h"
+#include "rf/bk48xx/bk48xx.h"
 #include "rf/bk4819/bk4819.h"
 #include "modem/hrc7000/hrc7000.h"
 #if CONFIG_APRS_AFSK
@@ -877,7 +877,7 @@ static uint8_t sql_noise(int16_t rssi_dbm)
 	// FM only: in DMR the noise reading doesn't follow the signal (gotchas 17.3), and the hotspot's listen-before-talk
 	// reads this squelch
 	bool carrier = mode != RADIO_MODE_FM
-		       || (fd ? fd6818_sql_carrier(last_noise_raw, db25d_main_glitch(), last_rssi_raw, rx_bw == RADIO_BW_25K)
+		       || (fd ? bk48xx_sql_carrier(last_noise_raw, db25d_main_glitch(), last_rssi_raw, rx_bw == RADIO_BW_25K)
 			      : (last_css_raw & BK4819_CSS_SQ_LINK) != 0u);
 	return carrier ? n : RADIO_SQL_NO_CARRIER;	// no carrier: over every level's close line, level 1's too
 }

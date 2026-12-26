@@ -2,18 +2,18 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """The synthesizer lock watch (docs/spec/radio-features.md 6.2.1): the receiver's synthesizer pushed to a frequency it
 can't lock by register writes, then tuned back. Radio only, receive only: nothing keys. The host tests cover the
-transmit refusal (radioCoreTest) and the recalibration (fd6818Test)."""
+transmit refusal (radioCoreTest) and the recalibration (bk48xxTest)."""
 import pytest
 
 from rfoundry_hil import skip
 
-HOME_HZ = 145500000  # in every FD6818 radio's VHF band, receive only here
-GAP_HZ = 700000000  # in the gap between the synthesizer's two halves on every FD6818 RF section measured
-FD6818_CHIP = 0  # the RF chip's index for CHIP_REG on these radios
-FD6818_FREQ_LO, FD6818_FREQ_HI = 0x38, 0x39
+HOME_HZ = 145500000  # in every one of these radios' VHF band, receive only here
+GAP_HZ = 700000000  # in the gap between the synthesizer's two halves on every RF section measured
+RF_CHIP = 0  # the RF chip's index for CHIP_REG on these radios
+FREQ_LO, FREQ_HI = 0x38, 0x39
 # (state register, idle, RX) in each of the chip's register maps: an edge from idle to RX calibrates the VCO
-FD6818_MAP = (0x30, 0x0200, 0xBFF1)
-FD6818SH_MAP = (0x03, 0x0000, 0xBFF1)  # the map with the state at 0x03 (drivers/rf/fd6818/fd6818sh.h)
+BK48XX_MAP = (0x30, 0x0200, 0xBFF1)  # drivers/rf/bk48xx/bk48xx.h
+FD6818_MAP = (0x03, 0x0000, 0xBFF1)  # drivers/rf/fd6818/fd6818_io.h
 
 
 def tune(radio, hz):
@@ -24,8 +24,8 @@ def tune(radio, hz):
 def register_map(radio):
     """Which register map the radio's driver uses: the one whose state register holds the RX word (some buses read bit 2
     of it as 1). Called while the radio receives"""
-    held = {m[0]: radio.link.chip_reg(FD6818_CHIP, m[0]) & 0xFFFF for m in (FD6818_MAP, FD6818SH_MAP)}
-    found = [m for m in (FD6818_MAP, FD6818SH_MAP) if held[m[0]] & ~4 == m[2]]
+    held = {m[0]: radio.link.chip_reg(RF_CHIP, m[0]) & 0xFFFF for m in (BK48XX_MAP, FD6818_MAP)}
+    found = [m for m in (BK48XX_MAP, FD6818_MAP) if held[m[0]] & ~4 == m[2]]
     assert len(found) == 1, f"the RX word in one state register expected: {({hex(r): hex(v) for r, v in held.items()})}"
     return found[0]
 
@@ -34,10 +34,10 @@ def force(radio, regs, hz):
     """The chip on hz by register writes, past the firmware's band check"""
     state, idle, rx = regs
     L, f = radio.link, hz // 10
-    L.chip_reg(FD6818_CHIP, state, idle)
-    L.chip_reg(FD6818_CHIP, FD6818_FREQ_LO, f & 0xFFFF)
-    L.chip_reg(FD6818_CHIP, FD6818_FREQ_HI, f >> 16)
-    L.chip_reg(FD6818_CHIP, state, rx)
+    L.chip_reg(RF_CHIP, state, idle)
+    L.chip_reg(RF_CHIP, FREQ_LO, f & 0xFFFF)
+    L.chip_reg(RF_CHIP, FREQ_HI, f >> 16)
+    L.chip_reg(RF_CHIP, state, rx)
 
 
 @pytest.mark.feature("synth_lock")
@@ -46,8 +46,9 @@ def test_lock_lost_and_back(radio):
     if radio.core().get("rx_unlocked") is None:
         skip("not_built", "built without the lock watch (CONFIG_SYNTH_LOCK: no rx_unlocked view key)")
     rf = radio.link.support().get("hw.rf", "")
-    if not rf.startswith("FD6818 "):
-        skip("no_hw", f"this test forces a lost lock by FD6818 register writes; the RF chip is {rf or 'not named'}")
+    if not rf.startswith(("BK4819 ", "BK4829 ", "FD6818 ")):
+        skip("no_hw", "this test forces a lost lock by register writes on a BK4819, BK4829 or FD6818; the RF chip is "
+             f"{rf or 'not named'}")
     if "VFO" in radio.features() and "FM" not in radio.features():
         skip("not_built", "built with the VFO but without FM")
     radio.go_home()

@@ -19,14 +19,14 @@ static uint32_t dac, dac_c;
 
 static uint16_t af, adc, bandwidth;
 static uint32_t regs[C7_RF_MODE / 4u + 1u];
-static bool end_beep, amplifier, detecting;
-static uint8_t section;	// what fd6818_detect finds
+static bool end_beep, amplifier;
+static uint8_t section;	// what rfchip_detect finds
 
-void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
+void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t next)
 {
-	uint16_t table_af = next == FD6818_MODE_DMR ? 0x6943 : 0x6042;
+	uint16_t table_af = next == BK48XX_MODE_DMR ? 0x6943 : 0x6042;
 	af = table_af;
-	dev->air = FD6818_AIR_OFF;	// as the driver: every mode change ends the session's words
+	dev->air = BK48XX_AIR_OFF;	// as the driver: every mode change ends the session's words
 	if (end_beep) {
 		assert(pcm_on);
 		speaker_pcm(false);
@@ -34,33 +34,23 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
 	}
 }
 
-void fd6818_set_bandwidth(fd6818_t *dev, uint16_t word) { dev->bw_reg = bandwidth = word; }
-void fd6818_set_air(fd6818_t *dev, fd6818_air_t air) { dev->air = (uint8_t)air; }
-uint16_t fd6818_dmr_bw(const fd6818_t *dev)
+void bk48xx_set_bandwidth(bk48xx_t *dev, uint16_t word) { dev->bw_reg = bandwidth = word; }
+void bk48xx_set_air(bk48xx_t *dev, bk48xx_air_t air) { dev->air = (uint8_t)air; }
+uint16_t bk48xx_dmr_bw(const bk48xx_t *dev)
 {
-	return dev->air == FD6818_AIR_C4FM && dev->variant->bw_c4fm != 0u ? dev->variant->bw_c4fm : dev->variant->bw_dmr;
+	return dev->air == BK48XX_AIR_C4FM && dev->setup->bw_c4fm != 0u ? dev->setup->bw_c4fm : dev->setup->bw_dmr;
 }
-void fd6818_af_mute(fd6818_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
-void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
-{
-	if (detecting) {
-		return;
-	}
-	if (rf_b && reg == FD_REG_RX_GATE) {
-		assert(val == FD_RX_GATE_OPEN || val == FD_RX_GATE_CLOSED);
-		return;
-	}
-	assert(reg == 0x48 || (rf_b && (reg == FD_REG_CSS_A || reg == FD_REG_CSS_B)));
-}
-uint8_t fd6818_detect(fd6818_t *dev, rfbus_t *b, const fd6818_variant_t *const *v, uint8_t n, uint32_t hz, uint32_t ms)
+void bk48xx_af_mute(bk48xx_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
+// The RF chip layer (rfchip_dm32.c): only these chip writes, with the RF section the board found
+void rfchip_rx_gate(bk48xx_t *dev, bool b, bool open) { assert(b == rf_b); }
+void rfchip_css_words(bk48xx_t *dev, bool b, bool dcs) { assert(b == rf_b); }
+void rfchip_volume(bk48xx_t *dev, uint16_t word) {}
+void bk48xx_rx_sleep(bk48xx_t *dev, bool sleep, bk48xx_mode_t m) {}
+uint8_t rfchip_detect(bk48xx_t *dev, rfbus_t *b, const bk48xx_setup_t *setup_b, bk48xx_id_t *chip)
 {
 	return section;
 }
-uint16_t fd6818_read(fd6818_t *dev, uint8_t reg) { return 0; }
-void fd6818_set_state(fd6818_t *dev, uint16_t state) {}
 void bands_rf_section(bool setup_b) {}
-const fd6818_variant_t fd6818_variant_default, fd6818_variant_b_dmr_b2f8;
-void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t m) {}
 void hrc7000_fm_idle(hrc7000_t *d) {}
 void hrc7000_dmr_enter(hrc7000_t *d, uint32_t bias, uint8_t gain) {}
 void hrc7000_audio_bits(hrc7000_t *d, uint32_t set, uint32_t clear) {}
@@ -131,21 +121,21 @@ static void test_aprs_receive_mute(void)
 
 static void test_receive_filter(void)
 {
-	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048, .bw_c4fm = 0x3028 };
-	static const fd6818_variant_t setup_a = { .bw_dmr = 0x4048 };
+	static const bk48xx_setup_t setup_b = { .bw_dmr = 0x3048, .bw_c4fm = 0x3028 };
+	static const bk48xx_setup_t setup_a = { .bw_dmr = 0x4048 };
 	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
 	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
 	static const air_profile_t phase2 = { .shape = AIR_SHAPE_HDQPSK, .sym_rate = 6000 };
 
 	rf_b = true;
-	fd.variant = &setup_b;
+	fd.setup = &setup_b;
 	set_mode(RADIO_MODE_DMR);
 	have_rx = true;
-	assert(fd6818_dmr_bw(&fd) == 0x3048);
+	assert(bk48xx_dmr_bw(&fd) == 0x3048);
 	dmr_board.rx_profile(&p25);
-	assert(bandwidth == 0x3028 && fd6818_dmr_bw(&fd) == bandwidth);
+	assert(bandwidth == 0x3028 && bk48xx_dmr_bw(&fd) == bandwidth);
 	dmr_board.rx_profile(NULL);
-	assert(bandwidth == 0x3048 && fd6818_dmr_bw(&fd) == bandwidth);
+	assert(bandwidth == 0x3048 && bk48xx_dmr_bw(&fd) == bandwidth);
 	dmr_board.rx_profile(&nxdn);
 	assert(bandwidth == 0x3048);
 	dmr_board.rx_profile(NULL);
@@ -159,15 +149,15 @@ static void test_receive_filter(void)
 	have_rx = true;
 	bandwidth = 0;
 	dmr_board.rx_profile(NULL);
-	assert(bandwidth == 0 && fd6818_dmr_bw(&fd) == 0x3048);
+	assert(bandwidth == 0 && bk48xx_dmr_bw(&fd) == 0x3048);
 
 	// A session still open after FM gets its words back with DMR mode, and after a transmission its filter
 	set_mode(RADIO_MODE_DMR);
 	dmr_board.rx_profile(&p25);
 	set_mode(RADIO_MODE_FM);
-	assert(fd.air == FD6818_AIR_OFF);
+	assert(fd.air == BK48XX_AIR_OFF);
 	set_mode(RADIO_MODE_DMR);
-	assert(fd.air == FD6818_AIR_C4FM);
+	assert(fd.air == BK48XX_AIR_C4FM);
 	have_rx = true;
 	transmitting = true;
 	bandwidth = 0;
@@ -182,13 +172,13 @@ static void test_receive_filter(void)
 	set_mode(RADIO_MODE_FM);
 
 	rf_b = false;
-	fd.variant = &setup_a;
+	fd.setup = &setup_a;
 	set_mode(RADIO_MODE_DMR);
 	have_rx = true;
 	fd.bw_reg = 0x4048;	// the DMR table's
 	bandwidth = 0;
 	dmr_board.rx_profile(&p25);
-	assert(bandwidth == 0 && fd6818_dmr_bw(&fd) == 0x4048);
+	assert(bandwidth == 0 && bk48xx_dmr_bw(&fd) == 0x4048);
 	dmr_board.rx_profile(NULL);
 }
 
@@ -199,14 +189,12 @@ static void test_rf_section(void)
 		{ false, false, true }, { true, false, false }, { false, true, false },
 	};
 	modem.regs = regs;
-	detecting = true;
 	for (section = 0; section < 3; section++) {
 		modem.rx_settles = section != 0;
 		rf_detect();
 		assert(rf_b == want[section].b && rf_unlocked == want[section].unlocked);
 		assert(modem.rx_settles == want[section].settles);
 	}
-	detecting = false;
 	rf_b = rf_unlocked = false;
 }
 

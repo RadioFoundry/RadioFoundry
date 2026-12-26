@@ -20,7 +20,7 @@ audio path, open questions, bring-up checks) are on its hardware and bring-up pa
 |---|---|---|
 | FD6818 | yes (inferred) | BK4819 class: the AF output type in 0x47 bits 11:8, type 7 = AM on the BK4819 (Apache-2.0 UV-K5 firmware). Unconfirmed on the FD6818 until a radio's bring-up |
 | BK4819 | yes | the same register, documented |
-| AT1846S | no | FM and the DMR baseband modes only (datasheet, our driver) |
+| AT1846S | no | FM and the DMR baseband modes only (our driver) |
 | KTMicro AM/FM receiver | yes | an I2C receiver chip (ID "KT" in registers 0x02/0x03), behind a mixer: tuned in AM to the IF. No public register map; `drivers/bcast/ktamfm` drives AM and broadcast FM with register values whose roles are inferred |
 
 | Broadcast tuner | Driver |
@@ -82,15 +82,15 @@ while AM is on. NULL = no AM. In AM `status()` gives:
 - `rssi_dbm`, the signal level with any gain the receiver took off added back.
 - `tone_ok`: anything (the core takes it as true).
 
-On an FD6818 (`fd6818_set_am`, `fd6818_am_status`, `fd6818_am_noise`):
+On an FD6818 (`bk48xx_set_am`, `bk48xx_am_status`, `bk48xx_am_noise`):
 
 | Part | AM | FM |
 |---|---|---|
-| 0x43 receive filter | `FD6818_BW_AM` = 0x0048, the narrowest (about 1.7 kHz) | 0x3028 / 0x4008 or the board's |
+| 0x43 receive filter | `BK48XX_BW_AM` = 0x0048, the narrowest (about 1.7 kHz) | 0x3028 / 0x4008 or the board's |
 | 0x47 AF output | 0x6740, type 7 (AM) | 0x0140, type 1 (FM) |
 | 0x13 receiver gain | a gain loop: 0x03FF (full gain) at each tune, then stepped through a 42-entry table to keep a signal's 0x67 reading just under 142 (down one step at 1-9 dB over, down at once by the excess less 8 dB at 10 dB or more; up one step per reading after 30 readings without a cut or a reading within 6 dB) | the board's FM word, written back when AM ends |
 | 0x4A | 0x5450 | its value before AM, written back |
-| Squelch value | 0x65 bits 7:0 (noise_sq, 1 dB/step) + an offset that puts level 1 at the chip's own noise_sq_th_in, 0x4F bits 6:0 as the board's tables set it (`fd6818_am_noise_offset`: 64 - th_in; 17 with 0x4F = 0x302F); each level 3 dB lower | 0x65 bits 7:0 + 25 |
+| Squelch value | 0x65 bits 7:0 (noise_sq, 1 dB/step) + an offset that puts level 1 at the chip's own noise_sq_th_in, 0x4F bits 6:0 as the board's tables set it (`bk48xx_am_noise_offset`: 64 - th_in; 17 with 0x4F = 0x302F); each level 3 dB lower | 0x65 bits 7:0 + 25 |
 
 The gain loop runs at the core's status poll (`RADIO_POLL_MS`). The FD6818 radios' hardware pages have these air
 band settings. `rx()` and `set_mode()` end AM.
@@ -101,7 +101,7 @@ moves only the LO. A front-end setting the factory calibrates at three points ac
 MHz) is read from `rf/cal_curve` (`trim_am`): one table of byte cells for the range, the shared rule for every board
 whose calibration has it.
 
-Why the squelch stays on noise_sq: the chip's own squelch (programming guide, squelch section) needs both RSSI 0x67 over
+Why the squelch stays on noise_sq: the chip's own squelch needs both RSSI 0x67 over
 0x78 and noise_sq under 0x4F. In AM the gain loop holds 0x67 near its target whether or not a signal is there, so only
 noise_sq tells them apart: on the bench it read 59 to 72 on empty channels and fell as a carrier rose (about 61, 53,
 45 and 31 for carriers 5 dB apart, 14 to 19 for a strong one). Level 1 opens where the chip's own squelch does
@@ -119,9 +119,6 @@ whose speaker gate the broadcast receiver shares must also stop the channel rece
 station.
 
 ### 4.2 RDA5807M (drivers/bcast/rda5807m)
-
-From the public datasheet (RDA Microelectronics, rev 1.1; register summary checked against
-[done.land](https://done.land/components/data/datatransmission/wireless/fmpublicbroadcast/receiver/rda5807m/)).
 
 | Item | Value |
 |---|---|
@@ -212,7 +209,7 @@ The board must also set the capability bits; without them the code does nothing 
 | Test | Covers |
 |---|---|
 | `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver |
-| `tests/host/fd6818Test.c` | the AF output word for AM and back to FM |
+| `tests/host/bk48xxTest.c` | the AF output word for AM and back to FM |
 | `tests/host/ktamfmTest.c` | the KTMicro receiver's set-up, AM mode, AM tune word, FM mode, FM tune word and set-apart channels, level, readings, the FM station test and standby |
 | `boards/*/tests` | each board's air band plan: the LO, the calibrated front-end setting (`trim_am`) and the squelch value |
 | `tests/host/uiFlowTest.c` | the FM broadcast step row on a radio with the receiver; AM in dual watch (a VFO and a channel pane, the signal line) |

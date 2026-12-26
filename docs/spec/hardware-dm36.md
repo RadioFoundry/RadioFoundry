@@ -5,7 +5,7 @@
 
 ## 1. Board
 
-The board marked DM36-C7000-V2.0 uses an HR_C7000, an FD6818B and a 240 × 320 color panel. The owner’s handset reported stock version DM36.NRFB.01.020 and bootloader BFUV36-V1. The programming jack carries the wired host link. USB-C on the battery supplies charging power. [HR_C7000 platform](platform-hrc7000.md)
+The board marked DM36-C7000-V2.0 uses an HR_C7000, a BK48xx-map RF transceiver and a 240 × 320 color panel. The RF chip's ID register has not been read on any unit, so the part is not known; it runs the BK4829 tables (set-up B, [rf-bk4829.md](rf-bk4829.md)). Until the ID is read, an ID not in `BOARD_RF_CHIPS` picks the set-up by the synthesizer lock (`BOARD_RF_ID_BY_LOCK`), as for a chip that doesn't answer, instead of blocking transmit. The handset showed firmware version DM36.NRFB.01.020 and bootloader BFUV36-V1. The programming jack carries the wired host link. USB-C on the battery supplies charging power. [HR_C7000 platform](platform-hrc7000.md)
 
 ## 2. Reset and program flash
 
@@ -45,11 +45,11 @@ The shared ST7789-class display driver drives the 240 × 320 panel over the i808
 
 ## 8. Radio
 
-The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 136–174 and 400–470 MHz. The board's UHF tuning table extends to 480 MHz. Airband, broadcast and extended coverage entries are receive-only. The extended coverage beside the synthesizer's gap follows the RF section start-up finds: 480-628 and 761-880 MHz on set-up A, 480-584 and 740-880 MHz on set-up B ([synthesizer lock](rf-fd6818.md#synthesizer-lock)). These are the DM-32UV's measured edges: the DM-36 has the same FD6818 RF sections, and no DM-36 has been measured. [FD6818 bus timing](rf-fd6818.md#bus-timing)
+The RF chip provides the RF path for the HR_C7000 baseband. The rated bands are 136–174 and 400–470 MHz. The board's UHF tuning table extends to 480 MHz. Airband, broadcast and extended coverage entries are receive-only. The extended coverage beside the synthesizer's gap follows the RF section start-up finds: 480-628 and 761-880 MHz on set-up A, 480-584 and 740-880 MHz on set-up B ([synthesizer lock](rf-bk48xx.md#synthesizer-lock)). These are the DM-32UV's measured edges: the DM-36 has the same FD6818 RF sections, and no DM-36 has been measured. Set-up B is the BK4829's table set ([rf-bk4829.md](rf-bk4829.md)); whether the part marked FD6818B reads 0x4829 from register 0x00 hasn't been checked. [FD6818 bus timing](rf-bk48xx.md#bus-timing)
 
 ### 8.3 DMR receive and key-up
 
-The measured UHF receive setting on the owner's handset is FD6818 register 0x48 = 0xB2F8 in DMR mode. The FD6818's AFC is off in DMR (0x73 = 0x6691); FM keeps the power-on word 0x6681. With no signal the AFC follows noise to one of its limits, and which limit changed through a day on the bench. Test calls came from an SDR at -61 dBm, 144 voice frames each. A continuous carrier (a repeater's outbound) decoded alike with the AFC off, at its power-on range and at its widest range (0x4681): no voice frame failed at offsets to ±2 kHz (17 calls with it off). A burst-mode call (30 ms bursts with gaps, as a handheld sends direct) is where the AFC matters, because the gaps pull it back toward the limit it rests at. Resting at one limit, burst-mode calls decoded: in 21 interleaved calls per setting at offsets to ±1.5 kHz the widest range lost 6 frames and the power-on range 37 and 5 openings. Resting at the other, the AFC sat about 2 kHz off through the call and calls lost their opening and 5–36 frames each at every offset, with either range. With the AFC off, burst-mode calls decode the same every time: within about 500 Hz of the receiver's center no frame fails (0–46 bit errors), at 1 kHz 5–37 fail, and that center moved about 650 Hz in an hour as the handset warmed. P25 (2–5 of 270 frames failed) and NXDN (0–1 of 272), continuous carriers, decoded alike with all three settings at offsets to 1 kHz. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
+The measured UHF receive setting on the owner's handset is RF chip register 0x48 = 0xB2F8 in DMR mode. The RF chip's AFC is off in DMR (0x73 = 0x6691); FM keeps the power-on word 0x6681. With no signal the AFC follows noise to one of its limits, and which limit changed through a day on the bench. Test calls came from an SDR at -61 dBm, 144 voice frames each. A continuous carrier (a repeater's outbound) decoded alike with the AFC off, at its power-on range and at its widest range (0x4681): no voice frame failed at offsets to ±2 kHz (17 calls with it off). A burst-mode call (30 ms bursts with gaps, as a handheld sends direct) is where the AFC matters, because the gaps pull it back toward the limit it rests at. Resting at one limit, burst-mode calls decoded: in 21 interleaved calls per setting at offsets to ±1.5 kHz the widest range lost 6 frames and the power-on range 37 and 5 openings. Resting at the other, the AFC sat about 2 kHz off through the call and calls lost their opening and 5–36 frames each at every offset, with either range. With the AFC off, burst-mode calls decode the same every time: within about 500 Hz of the receiver's center no frame fails (0–46 bit errors), at 1 kHz 5–37 fail, and that center moved about 650 Hz in an hour as the handset warmed. P25 (2–5 of 270 frames failed) and NXDN (0–1 of 272), continuous carriers, decoded alike with all three settings at offsets to 1 kHz. The board sets the PA drive once at key-up without an initial boost. Absolute output power at each setting requires a wattmeter. The earlier conducted measurements used a build with a software PA drive ceiling. A bench that relies on that ceiling requires the image that implements and reports it.
 
 After a burst of the radio's own the receiver may need time to settle ([modem-hrc7000.md](modem-hrc7000.md) 5.4). That
 isn't measured on a DM-36, so the build leaves out the modem driver's part for it (`BOARD_RX_SETTLES := n`).
@@ -60,7 +60,7 @@ On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 
 
 ### 8.5 P25 Phase 1 receive filter
 
-On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028 (`fd6818_variant_b_dmr_b2f8`, `bw_c4fm`). At a
+On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028 (`bk4829_setup_dmr_b2f8`, `bw_c4fm`). At a
 −2 kHz offset on one UHF handset, the narrower 0x3048 setting split a single transmission into multiple calls. Opening
 the session selects the filter after the initial tune. Retunes keep it, and closing the session restores the digital
 receive bandwidth. FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8)
@@ -74,11 +74,11 @@ measured on a DM-36. A P25 or NXDN session sets it to 15 Hz (0xB03F), with which
 
 ### 9.1 Speaker route
 
-PTB15 selects the audio source and PTB14 follows the radio mode. The FD6818 AF output is gated during FM receive. For direct analog speaker audio, FD6818 register 0x48 keeps its low nibble at 1 and advances bits 9–4 from 3 to 63 in increments of 4. All 16 settings produced increasing levels at the modem input in a receive-only bench sweep. When APRS takes that input, the firmware restores the APRS gain map. At step 0 the receive path keeps the speaker amplifier off, including when the APRS listener starts or stops with squelch open. DMR listening volume uses the HR_C7000 line-out gain and preserves the modem input level. A hop from an open FM signal onto a quiet frequency closed the speaker with no noise burst on 4 of 4 hops; the close leaves a 100 ms transient about 16 dB under the audio.
+PTB15 selects the audio source and PTB14 follows the radio mode. The RF chip's AF output is gated during FM receive. For direct analog speaker audio, RF chip register 0x48 keeps its low nibble at 1 and advances bits 9–4 from 3 to 63 in increments of 4. All 16 settings produced increasing levels at the modem input in a receive-only bench sweep. When APRS takes that input, the firmware restores the APRS gain map. At step 0 the receive path keeps the speaker amplifier off, including when the APRS listener starts or stops with squelch open. DMR listening volume uses the HR_C7000 line-out gain and preserves the modem input level. A hop from an open FM signal onto a quiet frequency closed the speaker with no noise burst on 4 of 4 hops; the close leaves a 100 ms transient about 16 dB under the audio.
 
 ### 9.2 Digital voice audio
 
-Measured on the speaker line at the accessory jack during DMR test calls, with the amplifier on for the whole call. Gaps the decoder plays as silence stay at the recorder's floor (-97 dBFS) at DAC gains from -31 to 0 dB: the FD6818's AF output, which stays on for the modem, adds nothing measurable to the speaker. Noise in a call's gaps and under its speech comes from voice frames that failed. At -16 dB DAC gain, calls with failed frames measured -37 to -60 dBFS in the gaps in 300–3400 Hz and up to -36 dBFS in the 5–7.8 kHz band under speech; calls without (8.3) measured -85 dBFS to the floor in the gaps and -60 dBFS in that band. The amplifier stays on through a call: switching it off in the gaps put a full-scale click on the first word after each gap, 10 dB over the speech peaks. One such click remains at the start of a call, when the amplifier turns on.
+Measured on the speaker line at the accessory jack during DMR test calls, with the amplifier on for the whole call. Gaps the decoder plays as silence stay at the recorder's floor (-97 dBFS) at DAC gains from -31 to 0 dB: the RF chip's AF output, which stays on for the modem, adds nothing measurable to the speaker. Noise in a call's gaps and under its speech comes from voice frames that failed. At -16 dB DAC gain, calls with failed frames measured -37 to -60 dBFS in the gaps in 300–3400 Hz and up to -36 dBFS in the 5–7.8 kHz band under speech; calls without (8.3) measured -85 dBFS to the floor in the gaps and -60 dBFS in that band. The amplifier stays on through a call: switching it off in the gaps put a full-scale click on the first word after each gap, 10 dB over the speech peaks. One such click remains at the start of a call, when the amplifier turns on.
 
 ### 9.3 ADC connections
 
@@ -98,7 +98,7 @@ The receiver uses PTA25 and PTA26 for the control bus and an active-low enable o
 
 ## 10. Data flash
 
-The owner's 16 MiB SPI NOR reported JEDEC ID 85 20 18. Populated stock ranges extended through 0x6E7FFF.
+The owner's 16 MiB SPI NOR reported JEDEC ID 85 20 18. Factory data fills the flash up to 0x6E7FFF.
 
 ### 10.1 Calibration
 

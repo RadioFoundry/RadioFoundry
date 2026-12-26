@@ -7,6 +7,7 @@
 #ifndef RFCHIP_DB25D_H
 #define RFCHIP_DB25D_H
 
+#include "rf/bk48xx/bk48xx_id.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include "radio/radio.h"
@@ -19,10 +20,10 @@ void db25d_rf_bus_init(void);
 bool db25d_rf_init(void);
 uint16_t db25d_rf_main_id(void);
 uint16_t db25d_rf_lo_id(void);
-// The batch code the stock firmware shows for this pair ("DBB", "D64", "D66", "D6T"; "D??" for another): out holds 4
+// The batch code for this pair ("DBB", "D64", "D66", "D6T"; "D??" for another): out holds 4
 void db25d_rf_variant(char out[4]);
-// The part detection found on the main (lo false) or the LO chain: "BK4819", "FD6818", "7813", "AT1141", "none"
-const char *db25d_rf_chip_name(bool lo);
+// The main (lo false) or the LO chain's part as detection read it, for the support line (superhet_chip_text)
+void db25d_rf_chip_text(bool lo, char out[BK48XX_ID_TEXT]);
 uint32_t db25d_rf_writes(void);
 
 // ---- Main transceiver ----
@@ -44,7 +45,7 @@ void db25d_main_status(uint16_t *r67, uint16_t *r65, uint16_t *r0c);
 bool db25d_main_is_fd6818(void);		// an FD6818 or 0x7813 main chip (the D4x and D6x batches)
 // The debug link's CHIP_REG (board.chip_reg, hardware-db25d.md 4.2): chip 0 the main transceiver, chip 1 the LO
 bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
-uint16_t db25d_main_glitch(void);		// FD6818 register 0x6A (fd6818_sql_carrier)
+uint16_t db25d_main_glitch(void);		// FD6818 register 0x6A (bk48xx_sql_carrier)
 
 // FM transmit: words written while still receiving, then the tune into TX, the end back to RX on the TX frequency
 void db25d_main_tx_prepare(uint8_t type, uint16_t value, uint32_t hz, radio_bw_t bw);
