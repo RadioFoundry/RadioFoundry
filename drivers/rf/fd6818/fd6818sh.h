@@ -33,11 +33,6 @@ typedef struct {
 	const rfbus_regval_t *after;	// written after the tables, before the offset calibration
 	uint8_t after_n;
 	uint32_t park_hz;		// where the offset calibration runs
-	// Band edges in MHz (a frequency belongs to the first edge at or above it), the 0x1A word and the 0x40 high byte
-	// of each band
-	const uint16_t *band_edge, *band_word;
-	const uint8_t *dev_high;
-	uint8_t bands;
 	uint16_t tx_state, tx_tone_state;	// 0x03 for FM TX and for TX with a tone
 	// Added to a page-1 register's address after the page select: 0x80 where the bus maps page 1 above 0x7F
 	uint8_t page1_or;
@@ -46,7 +41,7 @@ typedef struct {
 	const rfbus_regval_t *analog;
 	uint8_t analog_n;
 	uint16_t bw_word[2];	// 0x43 at 12.5 and 25 kHz, nothing else written; 0: the driver's words
-	uint16_t tx_dev;	// 0x40 in an FM transmission, sub-audio or not; 0: by band (dev_high)
+	uint16_t tx_dev;	// 0x40 in an FM transmission, sub-audio or not; 0: by band (fd6818sh_tx_dev)
 	bool pa_both;		// 0x28 takes the PA gain (0..7) in both 3-bit fields, else fd6818sh_pa_word()
 	// The digital mode's words (fd6818sh_dmr_mode), page selects inline: written in place of the driver's digital
 	// set, after the sub-audio off. NULL: the driver's
