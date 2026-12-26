@@ -122,6 +122,9 @@ def pytest_addoption(parser):
                      "--sfr-freq)")
     g.addoption("--sfr-listen-modes", default="0,1",
                 help="test_sfr_chain_rfoundry_user: the listener's receive modes (setting sfr_rx), one call each")
+    g.addoption("--strong-peer-port", default=os.environ.get("RFOUNDRY_STRONG_PEER_PORT"),
+                help="test_dmr_audio_rx_strong_peer: a second RadioFoundry radio a few meters from the --radio-port "
+                     "radio that sends one DMR call at its lowest power on --dmr-freq (it must read -40 dBm or more)")
     g.addoption("--peer-port", default=os.environ.get("RFOUNDRY_PEER_PORT"),
                 help="a second RadioFoundry radio that receives from the --radio-port radio (test_zone_share's "
                      "receiver; the HIL entries it imports are taken back)")

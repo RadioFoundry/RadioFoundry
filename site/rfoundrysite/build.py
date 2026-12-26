@@ -67,7 +67,11 @@ class Site:
 		self.strict = strict
 		self.log = log
 		self.warnings = []
-		self.i18n_dir = i18n_dir	# site/i18n unless given (a test's languages)
+		problems = i18n.check(i18n_dir)	# before load(), which can't read a malformed catalog
+		if problems and strict:
+			raise repo.SourceError("the language catalogs have problems:\n" + "\n".join(problems))
+		for problem in problems:
+			self.warn(problem)
 		self.i18n = i18n.load(i18n_dir)
 		self.tpl = tmpl.Templates(repo.path("site", "templates"), self.i18n.t)
 		self.shots = shots.Shots()
@@ -415,8 +419,6 @@ class Site:
 		self.write(".nojekyll", "")
 		self.check_screenshots()
 		self.check_links()
-		for problem in i18n.check(self.i18n_dir):
-			self.warn(problem)
 		missing = self.i18n.unused_check()
 		if missing:
 			self.warn("keys missing from the %s catalog: %s" % (self.i18n.default, ", ".join(missing)))

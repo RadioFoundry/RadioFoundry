@@ -45,14 +45,3 @@ BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the split duplex glue is HR_C6000 and HR_C7
 # mode can't be reached by the web pages
 CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
-
-# P25 and NXDN transmit on the HR_C5000's physical layer mode (board.air, hardware-md380.md 4.11), but receive isn't
-# written: the chip gives no physical layer records, and NXDN's receive needs a flat discriminator copy, which this
-# radio isn't known to give the MCU (same section). Off until receive works
-BOARD_NOT_WRITTEN += P25	# receive isn't written (hardware-md380.md 4.11)
-BOARD_NOT_WRITTEN += P25_TRUNK	# needs P25
-BOARD_NOT_WRITTEN += P25_PHASE2	# needs P25
-BOARD_NOT_WRITTEN += NXDN	# receive isn't written (hardware-md380.md 4.11)
-BOARD_NOT_WRITTEN += NXDN_SCRAMBLER	# needs NXDN
-BOARD_NOT_WRITTEN += YSF	# receive needs the flat discriminator copy, as NXDN's (hardware-md380.md 4.11)
-BOARD_NOT_WRITTEN += AIR_RX_ADAPT	# options of the soft modem's receive, which isn't written here (hardware-md380.md 4.11)

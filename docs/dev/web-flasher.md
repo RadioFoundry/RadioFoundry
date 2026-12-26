@@ -571,7 +571,8 @@ from its measured speeds (stub-stm32f4.md 11) plus the hand-over and the restart
 | Codeplug and calibration | The codeplug span of the SPI flash (emulated EEPROM to the end of the open-firmware image) and the security registers |
 
 Reads ask for 32 KB at a time. RadioFoundry answers that much (open-firmware-cps.md 2.1); older builds answer 2045 bytes, and
-the reader takes what comes back.
+the reader takes what comes back. On the radio's own USB port, after the first reply cut short, reads ask for 480 bytes
+at a time for the rest of the session ([stub-stm32f4.md](../spec/stub-stm32f4.md), short replies).
 
 What can be read depends on the firmware running:
 
@@ -585,7 +586,8 @@ What can be read depends on the firmware running:
 A CPS read the radio doesn't answer is tried up to five times, 0.3, 1, 2 and 3 s apart (`link.js` `cpsRead`): a radio
 quiet for a few seconds must not end a backup halfway. A read answered after a retry goes on the trail. Reads a build
 may not answer at all (the radio info and security registers in `backup.js`, the `openfw.js` probe) keep 3 tries, and a
-probe asks once.
+probe asks once. An answer that may still come after a retry or the last try is waited out until the line is quiet:
+up to 10 s for a read, and up to 1.5 s for a probe (`{ probe: true }`), so a port that never goes quiet can't hold one.
 
 ## Channels after an install (`migrate.js`)
 
@@ -1191,8 +1193,9 @@ steps ([installing](../user/02-installing.md#windows-the-bootloader-driver)), op
 bootloader once, and again with any failed connect: without the driver Chrome either doesn't list the bootloader or
 can't open it. The device name comes from `[flash.dfu] product` in the board's `board.toml`.
 
-Firefox has Web Serial but no WebUSB: radios that install over the programming cable install as in Chrome, and the
-start page warns (`flash.support.usb`, a warning, not an error) that radios installing over USB (DFU) need another
-browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and
-that step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in
+Firefox has Web Serial (from version 151, on a computer) but no WebUSB: radios without a USB bootloader install as in
+Chrome, after the user accepts the site permission add-on Firefox generates for the page. The start page warns
+(`flash.support.usb`, a warning, not an error) that writing firmware through a USB bootloader (DFU) needs another
+browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and an
+installation step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in
 `manual.js`; each step checks its own API with `missingApi`.

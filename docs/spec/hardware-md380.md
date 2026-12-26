@@ -67,7 +67,7 @@ schematic "is known to be not correct" in places. Where the notes are unclear th
 |---|---|---|
 | PA0 | ADC1 IN0: volume knob position | Follows the knob: "vol" in the diagnostics reads 2 to 1970, or 2 to 2019 (measured on two models) |
 | PA1 | ADC1 IN1: battery voltage | (unverified) |
-| PA2 | ADC1 IN2: QT_DQT_IN, sub-audio tone input | (unverified); RadioFoundry decodes CTCSS / DCS in software, sampling it with `CONFIG_SUBTONE` (section 6.4) |
+| PA2 | ADC1 / ADC2 IN2: QT_DQT_IN, sub-audio tone input | Measured on the radio: the discriminator below about 250 Hz. Software CTCSS / DCS decode (section 6.4) and the low half of the receive tap (4.11) |
 | PA3 | ADC1 IN3: VOX, mic level | (unverified) |
 | PA4 | DAC1: APC / TV (PA power reference in TX, front-end tuning in RX) | (unverified); the double use (unverified) |
 | PA5 | DAC2: MOD2_BIAS (reference oscillator bias) | (unverified); value from 11.1 |
@@ -103,7 +103,7 @@ schematic "is known to be not correct" in places. Where the notes are unclear th
 | PC0 | HR_C5000 timeslot interrupt (EXTI0) | (unverified) |
 | PC1 | HR_C5000 system interrupt (EXTI1) | (unverified) |
 | PC2 | HR_C5000 RF TX interrupt (EXTI2) | (unverified) |
-| PC3 | ADC1 IN13: 2T/5T (FM discriminator audio) | (unverified); unused |
+| PC3 | ADC1 / ADC2 IN13: 2T/5T (FM discriminator audio) | Measured on the radio: the discriminator from about 300 Hz to 3 kHz. The high half of the receive tap (4.11) |
 | PC4 | RF_APC_SW, PA power loop on | (unverified) |
 | PC5 | 5TC, transmitter supply | (unverified) |
 | PC6 | LAMP, LCD backlight (TIM8 CH1 PWM, AF3) | (unverified); PWM is our choice: 40 kHz, far above the FM transmit audio band (#330) |
@@ -178,6 +178,8 @@ Our allocation, following the DM-1701 (`boards/dm1701`), since the same MCU pins
 | TIM7 | 30 ms one-shot after the RF TX interrupt: the burst's PA off (section 5.6) | 5 |
 | DMA1 Stream0 ch0 / Stream5 ch2 | I2S3 receive / I2S3ext transmit (PCM, section 6.2) | 6 |
 | DMA2 Stream4 ch0 | ADC1 continuous scan (circular; with `CONFIG_SUBTONE` half and full transfer interrupts feed the sub-audio detector, section 6.4) | 7 with `CONFIG_SUBTONE`, else none |
+| DMA2 Stream2 ch1 | ADC2 scan of PC3 and PA2, the discriminator tap (circular, half and full transfer), only while P25, NXDN or YSF receives (section 4.11) | 7 |
+| TIM2 | Starts that scan 24,000 times a second (TRGO), only while the tap runs | - |
 | USART3 | GPS NMEA receive (RXNE interrupt into a ring buffer) | 7 |
 | TIM8 | LCD backlight PWM, CH1 on PC6 | - |
 | TIM3 | sub-audio tone PWM, CH2 on PC7, only with `CONFIG_SUBTONE` and only while a tone is sent (section 6.4) | 6 |
@@ -533,37 +535,67 @@ move: received speech plays clear from the speaker and transmit is clear (one 10
 concealed, 0 lost). Why both bits are needed together isn't in the manual (unverified). Not yet checked with it: the buzz after
 a call or after our own transmit, the key beep in DMR and FM, and FM receive.
 
-### 4.11 Air interface (`CONFIG_P25`, `CONFIG_NXDN`)
+### 4.11 Air interface (`CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF`)
 
-`board.air` is the shared HR_C5000/HR_C6000 provider (`hrc_glue_air`, `drivers/modem/hrc_common/hrc6000_air.c`): the
-chip's physical layer mode, with this chip's differences from its chip description
-([modem-hrc6000.md](modem-hrc6000.md) 10.7). The HR_C5000 manual documents the mode (0x10 LayerMode bits 4-3 = 00,
-0x82 bit 0, 36 bytes of physical layer data in page 2). Every fit carries `AIR_FIT_UNTESTED` (`air_verified` is not
-set). `CONFIG_P25`, `CONFIG_P25_TRUNK` and `CONFIG_NXDN` are off on this radio (`BOARD_NOT_WRITTEN`) until receive
-works: a mode that transmits but can't receive isn't offered. A build with them on gets the same from the fit: the
-chip description sets `air_tx_only`, so P25 and NXDN report transmit only. P25 needs receive, so the build's features
-leave it out and its channels aren't taken; NXDN stays for transmit, and scan skips its channels. Build with them on (`CONFIG_P25=y CONFIG_NXDN=y`) to work
-on it.
+`board.air` is the shared HR_C5000/HR_C6000 provider (`hrc_glue_air`, `drivers/modem/hrc_common/hrc6000_air.c`).
+Transmit is the chip's physical layer mode ([modem-hrc6000.md](modem-hrc6000.md) 10.3, 10.7). Receive is the core's soft
+modem ([air-interface.md](air-interface.md) 6) on the discriminator, which the MCU samples itself
+(`boards/md380/disc_md380.c`): the chip gives neither physical layer records nor receive samples.
 
 | Profile | Receive | Transmit |
 |---|---|---|
-| P25 phase 1 (C4FM), trunking | no: the chip gives no physical layer record (below) | TX RAM (10.3): keys on the radio |
-| NXDN | no | TX RAM (10.3): keys on the radio |
+| P25 Phase 1, conventional and trunked | soft modem | TX RAM (10.3) |
+| P25 Phase 2 | soft modem | no: the firmware receives Phase 2 only |
+| NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter (`AIR_SOFTMODEM_NXDN_RX`) | TX RAM (10.3) |
+| YSF (DN, VW, V/D mode 1 receive) | soft modem, with its adaptive options | TX RAM (10.3) |
 
-- **Receive.** In an open session, 4:0x10 reads 0x02 and 0x82 stays 0: no record interrupt, `airp.records=0` in the
-  debug link's `air` view. No setting of 0x40, 0x41 or 0x81 tried by CHIP_REG started it (modem-hrc6000.md 10.7).
-- **No soft-modem receive.** NXDN's short sync needs the soft modem on a flat discriminator copy. No FM receive RAM is
-  documented on the HR_C5000, so there is no copy to read from the chip (modem-hrc6000.md 10.6). The discriminator
-  audio on PC3 (ADC1 IN13, section 2.3) is not used: the same line on a sister design is voice band with
-  the sub-audio removed, and a 4-level mode needs the band down to 1/100 of the symbol rate. No `board.baseband`.
+All of them are checked on air both ways against the SDR bench on a UHF radio (`air_verified`, set at UHF alone), and
+all are in the
+default build; what each costs is in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380).
+
+**The receive tap.** The audio filters split the discriminator between two pins, so neither alone carries a 4-level
+mode:
+
+| Pin | Carries |
+|---|---|
+| PC3 (ADC IN13) | about 300 Hz to 3 kHz |
+| PA2 (ADC IN2) | below about 250 Hz, to the coupling capacitors' corner near 5 Hz |
+
+- TIM2 starts an ADC2 scan of both pins 24,000 times a second, and DMA2 stream 2 puts it into a circular buffer. ADC1's scan
+  (volume, battery, RSSI, the CTCSS decode) runs on beside it.
+- Every 4 ms the DMA interrupt runs one filter over both pins (64 taps each) and leaves 8 kHz samples. The filter
+  undoes the two paths' amplitude and phase, so their sum is flat within 0.5 dB from 40 Hz to 3.6 kHz. P25 Phase 2 needs
+  the band above 3.2 kHz; the other modes don't.
+- At VHF the receiver mixes from above the signal (section 5), so the discriminator is upside down against UHF, and the
+  tap turns its samples over. Not checked on a VHF radio.
+- PC3 flattens on a long run of the outer symbols, where the peak passes the ADC's range. `core/dsp/flatfill.h` puts a
+  cubic through the samples beside a flat run before the filter sees it, its height scaled by the run's length: a run of 10
+  samples or more is two peaks side by side, much lower than the cubic. With the plain cubic, the soft
+  modem missed 6 of 97 syncs of a YSF call at any signal level; with the scaled one it misses none or one. The engine kept
+  those frames either way.
+- The filters' supply is FM_SW (PB2). The tap holds it on during a session, only in the DMR set-up, where the FM audio gate
+  stays shut, so the tap's signal never reaches the speaker.
+- The tap stops while the radio transmits and starts over after. A call on the air is heard again within a second
+  of our own over.
+
+Measured with every mode built, receive path share of the processor (the soft modem, its filter's interrupt not included):
+
+| Mode | Channel idle | In a call |
+|---|---:|---:|
+| P25 | 18 % | 28 % |
+| P25 Phase 2 | | 41 % (the vocoder's slices included) |
+| NXDN 9600 | 32 % | 51 % |
+| YSF | 20 % | 35 % |
+
+**Transmit.**
+
 - **Keying.** The session's board mode is DMR, so the PA goes up through the DMR RF switch (`md380_rf_dmr_switch`).
   The key-up points (TIM7) stop at full power while a continuous transmission runs
   (`hrc_glue_dmr_tx_continuous`), and the PA drops only at the switch back to receive, not at the 30 ms burst hold.
 - **Deviation.** The provider scales the channel's 0x45 / 0x46 pair from the 1944 Hz calibration; the pair drives
-  MOD1 (VCO) and MOD2 (TCXO through U603), the same two-point path as DMR.
+  MOD1 (VCO) and MOD2 (TCXO through U603), the same two-point path as DMR. P25's outer deviation reads 1804 Hz off air (nominal 1800).
 - **After close** the slot engine writes the channel's 0x10 again (0x6B, or 0x4F on a repeater channel).
-- **CHIP_REG** (`board.chip_reg`, [debuglink.md](debuglink.md) 3.24): chip 1 is the HR_C5000, pages 1 and 4, for register experiments
-  like the ones above.
+- **CHIP_REG** (`board.chip_reg`, [debuglink.md](debuglink.md) 3.24): chip 1 is the HR_C5000, pages 1 and 4, for register experiments.
 
 ## 5. RF
 
@@ -839,8 +871,7 @@ FM receive audio reaches the amplifier from the GT3136 behind FM_MUTE (PE13), on
 gain (0x37) doesn't change the FM level (measured). DMR voice comes from the HR_C5000's codec DAC. SPK_C (PB8) mutes
 the speaker, AFCO (PB9) turns the amplifier on. Measured on RadioFoundry with a pin scan (the 16 levels of FM_MUTE, FM_SW, SPK_C and AFCO,
 monitor held on an FM channel): noise only with FM_MUTE high, FM_SW high, SPK_C low and AFCO high. With those levels
-a received FM call plays clearly. The GT3136's discriminator audio also reaches the MCU on PC3, which
-RadioFoundry doesn't use.
+a received FM call plays clearly. The GT3136's discriminator audio also reaches the MCU, on PC3 and PA2 (4.11).
 Our tests (2026-10-19, not authoritative) found the HR_C5000's codec output reaching the speaker with FM_SW and
 FM_MUTE low; DMR voice through it doesn't work yet (4.10).
 

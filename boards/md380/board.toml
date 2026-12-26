@@ -31,8 +31,9 @@ clock = { rtc = "unknown", note = "STM32 RTC; the 32.768 kHz crystal is assumed 
 [status]
 level = "supported"
 summary = """\
-FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, and codeplug \
-and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image."""
+FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, P25 \
+(conventional and trunked), NXDN and YSF voice, and codeplug and ID database programming work on a UHF radio. Open: DCS, \
+the tone deviation and the untested VHF image."""
 release = "stable"
 
 # One band per radio, a build choice (board.mk BAND). The first value is the default build; ci and the release
@@ -54,13 +55,13 @@ extra = [
 	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y"] },
 ]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 160768
+ram_static = 171520
 
 # For the web updater, which reads older builds (docs/dev/board-registry.md, "[switches]")
 [switches]
-since = { LANG_ZH = [1798139181], LANG_DEFAULT_ZH = [1798139181] }
+since = { LANG_ZH = [1798259832], LANG_DEFAULT_ZH = [1798259832], P25 = [1798254201], P25_TRUNK = [1798254201], P25_PHASE2 = [1798254201], NXDN = [1798254201], NXDN_SCRAMBLER = [1798254201], YSF = [1798254201], AIR_RX_ADAPT = [1798254201] }
 variants = [
-	{ at = 1798139181, ids = ["full", "amateur", "commercial"], joined = ["SIG_TONES"] },
+	{ at = 1798259832, ids = ["full", "amateur", "commercial"], joined = ["SIG_TONES"] },
 	{ at = 1796948432, ids = ["full", "amateur"], left = ["NET_KISS", "NET_APRSIS"] },
 	{ at = 1794442869, ids = ["commercial"], joined = ["GPS_SKY"] },
 ]

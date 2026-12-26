@@ -384,7 +384,7 @@ export class Iap {
 			if (this.s.buf.length > 4096) this.s.take(this.s.buf.length - 64);
 			await sleep(20);
 		}
-		throw new IapError("the radio did not report update mode");
+		throw Object.assign(new IapError("the radio did not report update mode"), { code: "no-update-mode" });
 	}
 
 	// The factory route waits for a loader the same way whatever its protocol (bfloader.js listen): here, its banner
