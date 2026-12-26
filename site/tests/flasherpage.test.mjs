@@ -775,7 +775,7 @@ test("an update from a developer's link that goes back to the release gets it, n
 });
 
 test("an update asks for a version when nothing on the radio says which, or all are older", async () => {
-	const cases = [[{ time: CUT - 3600 }, /More than one version here is newer/], [{ release: "v27.2" }, /Every version offered here is older/]];
+	const cases = [[{ time: CUT - 3600 }, /More than one version here is newer/], [{ release: "v27.2" }, /No version here is a direct update/]];
 	for (const [build, text] of cases) {
 		const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, build), data: channelData(OWN) });
 		await p.press("Connect", 300);
@@ -814,4 +814,78 @@ test("another version picked while an image is built: the first build's end does
 	assert.match(p.text(), /Building/);
 	waiting[1]();
 	await p.until(/not in the tests/);
+});
+
+test("a version to pick first: Edit Build waits for it too", async () => {
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v27.2" }), data: channelData(OWN) });
+	await p.press("Connect", 300);
+	await p.until(/No version here is a direct update/);
+	for (const b of p.find("Edit Build")) {
+		assert.ok(b.disabled || b.tagName === "A");
+		await b.fire("click", { preventDefault() {} });
+	}
+	assert.equal(p.step(), "Update");
+	assert.deepEqual(refsFor(p), []);
+});
+
+// An update of a v26.11 radio, with the build service's answers given by ref; Stable is asked for first
+async function buildingStable(service) {
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v26.11" }), data: channelData(OWN), service });
+	await p.press("Connect", 300);
+	await p.until(/→ Stable/);
+	await p.press("Update");
+	return p;
+}
+
+test("another version picked while an image is built, then the first again: Update is ready, not Building for good", async () => {
+	const p = await buildingStable(() => ({ id: "b", status: "running" }));
+	assert.match(p.text(), /Building/);
+	await p.press("Nightly");
+	await new Promise((r) => setTimeout(r, 3300));	// past the next poll
+	await p.press("Stable");
+	await p.press("Update");
+	assert.deepEqual(refsFor(p), ["v26.12", "v26.12"]);
+	assert.match(p.text(), /Building/);
+});
+
+test("a replaced build ends after the second turned out too big: the page is on Edit Build once", async () => {
+	const p = await buildingStable((url, init) => (init.method !== "POST" ? { id: "s", status: "failed", error: "no" }
+		: JSON.parse(init.body).ref === "v26.12" ? { id: "s", status: "running" }
+		: { id: "n", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" }));
+	await p.press("Nightly");
+	await p.press("Update", 300);
+	assert.equal(p.step(), "Build");
+	await new Promise((r) => setTimeout(r, 3300));
+	assert.equal(p.step(), "Build");
+});
+
+test("another version after an image that left languages out: Update builds and installs it", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+	const board = FB.boards[r.flash.board];
+	const service = (url, init) => (/\/builds$/.test(url) && JSON.parse(init.body).features.some((f) => /^LANG_[A-Z]+$/.test(f))
+		? { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" } : built(r)(url));
+	const p = await openPage("#update", { radio: new FakeVersionRadio(board.debuglink_names[0], { release: "v26.11" }), service, data: channelData(r) });
+	await p.press("Connect", 300);
+	await p.until(/→ Stable/);
+	await p.press("Update", 300);
+	await p.until(/exceeds this radio's memory/);
+	await p.press("Nightly");
+	assert.doesNotMatch(p.text(), /exceeds this radio's memory/);
+	await p.press("Update", 300);
+	await p.until(/exceeds this radio's memory/);
+	assert.equal(refsFor(p).at(-1), NIGHTLY_SHA);
+	await p.press("Update", 300);
+	assert.notEqual(p.step(), "Update");
+});
+
+test("a channel in the address is the pick of the first task only", async () => {
+	const p = await openPage("", { search: "?version=nightly", data: channelData(OWN) });
+	await p.press("Install");
+	assert.match(p.text(), /Nightly has the newest features/);
+	await p.press("Start Over");
+	await p.press("Install");
+	assert.match(p.text(), /Stable is the newest release/);
+	const u = await openPage("#update", { search: "?version=stable", radio: new FakeVersionRadio(OWN.name, { release: "v26.12b2" }), data: channelData(OWN) });
+	await u.press("Connect", 300);
+	await u.until(/→ Stable/);
 });

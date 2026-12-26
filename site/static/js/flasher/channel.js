@@ -39,7 +39,7 @@ function offers(site, boardReleases) {
 	const by = (running, t) => !t || !(Number(running.git_time) > t);
 	const out = [stable
 		? { channel: "stable", ref: stable, name: stable, version: STABLE, has: (r) => (releaseKey(r.release) ? notNewer(r, stable) : by(r, time)) }
-		: { channel: "dev", ref: defaultRef(site.branch), name: defaultRef(site.branch), version: STABLE, has: () => true }];
+		: { channel: "dev", ref: defaultRef(site.branch), name: defaultRef(site.branch), version: STABLE, has: (r) => !releaseKey(r.release) }];
 	if (releaseKey(site.beta)) out.push({ channel: "beta", ref: site.beta, name: site.beta, version: site.beta, has: (r) => notNewer(r, site.beta) });
 	if (nightly) out.push({ channel: "nightly", ref: nightly.sha, name: (nightly.date || "").slice(0, 10) || refShort(nightly.sha), version: NIGHTLY,
 		has: (r) => by(r, seconds(nightly.date)) });
@@ -56,7 +56,7 @@ const sameCommit = (sha, git) => /^[0-9a-f]{7,40}$/.test(git || "") && sha.start
 // takes nothing away from the radio. A final release is from Stable; a pre-release from Beta, which ends in Stable; any
 // other build from Nightly or the default, and nothing on the radio says which. So the page asks when
 //   either    both would do
-//   older     none would: every one is older than the radio's build
+//   none      none would: each is older than the radio's build, or lacks what a release on the radio has
 //   unknown   the radio can't say its build, and there is a choice
 export function resolveChannel({ versionRef = null, site = {}, boardReleases = null, running = null } = {}) {
 	const all = offers(site, boardReleases), base = all[0];
@@ -73,7 +73,7 @@ export function resolveChannel({ versionRef = null, site = {}, boardReleases = n
 	if (!now && nightly && sameCommit(nightly.ref, running.git)) return build(nightly);
 	const from = now ? [now[3] === 0 && beta, base] : [base, Number(running.git_time) > 0 && nightly];
 	const fit = from.filter((o) => o && o.has(running));
-	if (!fit.length) return build(base, "older");
+	if (!fit.length) return build(base, "none");
 	return !now && fit.length > 1 ? build(base, "either") : build(fit[0]);
 }
 
@@ -94,7 +94,7 @@ export function channelLink(href, version) {
 // installer asks between two, it names the release if that is newer
 export function channelOffer(site, releases, board, running, gitTime = 0) {
 	const c = resolveChannel({ site: site || {}, boardReleases: (releases || []).filter((r) => r.board === board), running: { release: running, git_time: gitTime } });
-	if (c.ask === "older") return null;
+	if (c.ask === "none") return null;
 	if (c.channel === "beta") return newer(releaseKey(c.ref), releaseKey(running)) ? { channel: "beta", version: c.ref } : null;
 	const rel = c.channel === "nightly" ? null : updateFor(releases, board, running, gitTime);
 	if (rel) return { ...rel, channel: "stable" };

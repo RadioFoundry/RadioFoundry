@@ -48,16 +48,18 @@ test("an update stays on the channel of the radio's build", () => {
 	assert.deepEqual(at({ git_time: `${CUT}` }, { boardReleases: [] }), { channel: "dev", ref: "main", name: "main", ask: "either" }, "a radio with no release");
 	assert.deepEqual(at({ git: SHA.slice(0, 8), git_time: `${NIGHT}` }, { boardReleases: [] }), NIGHTLY_BUILD, "the nightly itself");
 	// never an older build without asking
-	assert.deepEqual(at({ git_time: `${NIGHT + DAY}` }), { ...STABLE, ask: "older" }, "main after the nightly");
-	assert.deepEqual(at({ release: "v27.1b2" }), { ...STABLE, ask: "older" }, "a beta newer than the site's");
-	assert.deepEqual(at({ release: "v27.1b1" }, { site: { ...ALL, beta: "" } }), { ...STABLE, ask: "older" }, "its beta withdrawn");
-	assert.deepEqual(at({ release: "v27.1" }), { ...STABLE, ask: "older" });
+	assert.deepEqual(at({ git_time: `${NIGHT + DAY}` }), { ...STABLE, ask: "none" }, "main after the nightly");
+	assert.deepEqual(at({ release: "v27.1b2" }), { ...STABLE, ask: "none" }, "a beta newer than the site's");
+	assert.deepEqual(at({ release: "v27.1b1" }, { site: { ...ALL, beta: "" } }), { ...STABLE, ask: "none" }, "its beta withdrawn");
+	assert.deepEqual(at({ release: "v27.1" }), { ...STABLE, ask: "none" });
+	assert.deepEqual(at({ release: "v27.1b1", git_time: `${CUT}` }, { site: { ...ALL, beta: "" } }), { ...STABLE, ask: "none" }, "even with a newer nightly listed");
+	for (const beta of ["", "v26.12b1"]) assert.deepEqual(at({ release: "v26.12b2" }, { site: { ...ALL, beta }, boardReleases: [] }), { channel: "dev", ref: "main", name: "main", ask: "none" }, "a beta radio with no release");
 	// the loader of an interrupted install: the build is unknown
 	assert.deepEqual(at({ left: true }), { ...STABLE, ask: "unknown" });
 	assert.deepEqual(at({ left: true }, { site: { release: "v26.12" } }), STABLE, "nothing to pick from");
 	assert.deepEqual(at({ release: "v27.1b1" }, { site: { ...ALL, nightly: null }, versionRef: "nightly" }), BETA, "a link to a nightly that is gone");
 	assert.deepEqual(at({ git_time: `${CUT + DAY}` }), NIGHTLY_BUILD, "main after the cut, though older than the release's last fix");
-	assert.deepEqual(at({ git_time: `${CUT + DAY}` }, { site: { release: "v26.12" } }), { ...STABLE, ask: "older" }, "no nightly");
+	assert.deepEqual(at({ git_time: `${CUT + DAY}` }, { site: { release: "v26.12" } }), { ...STABLE, ask: "none" }, "no nightly");
 	assert.deepEqual(at({}), STABLE, "a build that doesn't say");
 	assert.deepEqual(at({ release: "v26.12b2" }, { versionRef: "stable" }), STABLE, "Stable picked by name");
 	assert.equal(at({ git_time: `${CUT + DAY}` }, { versionRef: "main" }).ref, "main", "a link wins");
