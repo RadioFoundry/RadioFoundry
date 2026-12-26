@@ -8,9 +8,6 @@
 # not written
 CONFIG_FM_TX_TONES ?= n
 CONFIG_DTMF ?= n
-# The signaling tones (user-defined start, end and idle tone chains, about 6.4 KB) don't fit: the default build has
-# about 3 KB left. The plain beeps stay. Supported, so not in BOARD_NOT_WRITTEN: a leaner build can turn it on
-CONFIG_SIG_TONES ?= n
 CONFIG_APRS_RX ?= n
 # SFR needs CRC_MCU_Control, which the HR_C5000 lacks (docs/spec/sfr.md); the split duplex glue is written for the
 # HR_C6000 and HR_C7000 only
@@ -48,9 +45,3 @@ BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the split duplex glue is HR_C6000 and HR_C7
 # mode can't be reached by the web pages
 CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
-
-# Chinese needs a 16x16 glyph for every character it draws (core/ui/cjk_font_data.c): the translation face plus a
-# reviewed list of Chinese names and repeater words is about 27 KB, and this 464 KB region is already 99 % full
-# without it. Chinese must not build here (the 720 KB and 880 KB radios carry it)
-BOARD_UNSUPPORTED += LANG_ZH	# the CJK glyphs won't fit beside the default build in 464 KB
-BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH

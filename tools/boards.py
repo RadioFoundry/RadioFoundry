@@ -236,6 +236,13 @@ BOARD_SCHEMA = {
                                                              "stock_pattern": _opt(str)}))})),
     # ram_static: the most static RAM the default build may use, in bytes (docs/dev/ram.md; ci.sh's firmware step)
     "ci": _opt({"extra": _opt(("list", {"name": _req(str), "make": _req(STR_LIST)})), "ram_static": _opt(int)}),
+    # what the web updater needs to read a build from before the first release (docs/dev/web-flasher.md, "The Update task"),
+    # times in Unix seconds. since: a switch the board couldn't always have -> from when it could, until when,
+    # from when again, and so on.
+    # variants: switches that joined or left the board's variants (ids) while the board could have them, newest first
+    "switches": _opt({"since": _opt(("map", ("list", int))),
+                      "variants": _opt(("list", {"at": _req(int), "ids": _req(STR_LIST), "joined": _opt(STR_LIST),
+                                                 "left": _opt(STR_LIST)}))}),
     "flash": _req({
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
@@ -1979,7 +1986,7 @@ def site_view(boards, root=ROOT):
             siblings.setdefault(d["variant_of"], []).append({
                 "id": bid, "cpu": b.cpu, "flash": flash, "unsupported": dict(b.unsupported),
                 "not_written": dict(b.not_written), "unconfirmed": dict(hw.get("unconfirmed", {})),
-                "default_off": dict(b.default_off), "volts": b.volts,
+                "default_off": dict(b.default_off), "volts": b.volts, "switches": json.loads(json.dumps(d.get("switches", {}))),
                 # the names this variant reports on the debug link: the codeplug is shared by the radio's builds, so
                 # the editor matches a variant's name to the parent's codeplug (the flasher keeps the boards apart)
                 "debuglink_names": b.debuglink_names()})
@@ -2000,7 +2007,7 @@ def site_view(boards, root=ROOT):
             "looks": json.loads(json.dumps(d.get("looks", []))),
             "unsupported": dict(b.unsupported), "not_written": dict(b.not_written),
             "unconfirmed": dict(hw.get("unconfirmed", {})),
-            "default_off": dict(b.default_off), "volts": b.volts,
+            "default_off": dict(b.default_off), "volts": b.volts, "switches": json.loads(json.dumps(d.get("switches", {}))),
             "clock": hw["clock"]["rtc"],
             # the hardware variants and how the flasher reads them ([hardware] variants)
             "variants": json.loads(json.dumps(hw.get("variants", []))), "variant_pattern": hw.get("variant_pattern"),

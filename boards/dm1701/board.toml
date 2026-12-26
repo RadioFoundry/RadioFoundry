@@ -46,6 +46,10 @@ extra = [
 	{ name = "debuglink-dmrip", make = ["CONFIG_DEBUGLINK_DMRIP=y", "CONFIG_SNMP=n"] },
 ]
 
+# For the web updater, which reads older builds (docs/dev/board-registry.md, "[switches]")
+[switches]
+since = { LANG_ZH = [1795323918], LANG_DEFAULT_ZH = [1795323918] }
+
 [flash]
 family = "usb-dfu"
 keep_codec = true
