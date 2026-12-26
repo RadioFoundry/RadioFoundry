@@ -390,7 +390,7 @@ static bool parse_position(const char *s, size_t n, aprs_parsed_t *p)
 			if (((tv >> 3) & 3u) == 2u) {		// GGA source: cs is the altitude
 				// 1.002^n feet, as meters rounded: 0.3048 m a foot, in Q24 (the float version is within a meter)
 				uint64_t ft = pow_q24(alt_mant, alt_exp, (uint32_t)((c - 33) * 91 + (sp - 33)));
-				q->alt_m = (int32_t)((ft * 3048u + ((uint64_t)5000u << 24)) / ((uint64_t)10000u << 24));
+				q->alt_m = (int32_t)(((ft * 3048u + ((uint64_t)5000u << 24)) >> 24) / 10000u);
 			} else if (c - 33 <= 89) {
 				q->course = (uint16_t)((c - 33) * 4);
 				if (q->course == 0) {
