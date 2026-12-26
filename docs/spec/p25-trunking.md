@@ -168,8 +168,9 @@ Hunting:
 | A candidate with nothing decoded | 600 ms | the next |
 | A candidate with signaling but not yet the system's identity (WACN and system ID, when configured) | 4 s | the next |
 | A block of another NAC or another system | at once (in the wait below: ignored) | the next |
-| A whole pass without an answer, `cfg.cc_more` | at once | the system's next list of control channels (the `next_list` hook), until it is back at the first; then as the row below |
-| A whole pass without an answer | wait 2 s, doubled each pass up to 30 s, on the last good candidate (with `cfg.cc_more` it isn't kept from another list). Without one: on the channel's own frequency (`cfg.home_hz`, `view.cc` 255) where the list has a number without a known frequency, else on the first of the lists that can be tuned to, else on the channel's own | a new pass, from what answered last |
+| A whole pass without an answer, `cfg.cc_more` | at once | the system's next list of control channels (the `next_list` hook), until it is back at the first; then as the rows below |
+| All of them without an answer | 600 ms or 4 s, as above | the channel's own frequency (`cfg.home_hz`, `view.cc` 255), unless the list in hand has it or the pass began there |
+| A whole pass without an answer | wait 2 s, doubled each pass up to 30 s, on what answered last (with `cfg.cc_more` a candidate isn't kept from another list), else on the first of the lists that can be tuned to, else on the channel's own frequency | a new pass, from what answered last |
 | No control channel for `fallback_ms` | once per loss | the `fallback` hook (the caller may move to a fallback channel) |
 
 `cfg.cc` holds 16 control channels at most. A system with more has them in lists of 16 in hunt order, and one is in

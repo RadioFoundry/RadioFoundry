@@ -3078,7 +3078,7 @@ static void testUntunable(void)
 	      "our grant refused: %u, %u tunes", view(&f).req, ntunes);
 	p25_follow_end(&f);
 
-	// The first control channel is known by number alone and the second answers nobody: the wait is on the channel's own
+	// The first control channel is known by number alone and the second answers nobody: the pass ends on the channel's own
 	static const p25_follow_cc_t half[] = { { .chan = 0x3004 }, { .hz = LIST_HZ(0) } };
 	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 2, .cc = half,
 				       .home_hz = HZ_CC2 };
@@ -3086,10 +3086,10 @@ static void testUntunable(void)
 	ntunes = 0;
 	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
 	run_ms(&f, P25_FOLLOW_DWELL_MS + 200);
-	CHECK(ntunes == 2 && tunes[0].hz == LIST_HZ(0) && tunes[1].hz == HZ_CC2 && view(&f).cc == 0xFF, "waits on its own: %u", ntunes);
+	CHECK(ntunes == 2 && tunes[0].hz == LIST_HZ(0) && tunes[1].hz == HZ_CC2 && view(&f).cc == 0xFF, "its own tried last: %u", ntunes);
 	p25_follow_end(&f);
 
-	// One that answered is waited on, not the channel's own; its programmed inbound frequency holds on either
+	// One that answered is waited on, not the channel's own. A programmed inbound frequency holds on either
 	static const p25_follow_cc_t known[] = { { .hz = LIST_HZ(0) }, { .chan = 0x3004, .tx_hz = 806025000u } };
 	list_cfg.cc = known;
 	list_cfg.flags = P25_FOLLOW_TX;
@@ -3100,8 +3100,16 @@ static void testUntunable(void)
 	mk_net(b, WACN, SYSID);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0, "the first answers");
-	run_ms(&f, P25_FOLLOW_CC_LOST_MS + P25_FOLLOW_DWELL_MS + 200);
-	CHECK(view(&f).state == P25_FOLLOW_HUNT && tunes[ntunes - 1].hz == LIST_HZ(0) && ntunes == 3, "waits on it: %u", ntunes);
+	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 2 * P25_FOLLOW_DWELL_MS + 200);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && ntunes == 4 && tunes[2].hz == HZ_CC2 && tunes[3].hz == LIST_HZ(0),
+	      "its own tried, then waits on it: %u", ntunes);
+	// Another system's status on the channel held: that one is no longer what answered last
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_net(b, WACN ^ 1u, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && f.good == 0xFF && tune_pending, "another system there");
+	retune(&f);
 	p25_follow_end(&f);
 	nsends = 0;
 	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);

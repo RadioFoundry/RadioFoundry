@@ -89,7 +89,7 @@ typedef struct {
 	const p25_follow_cc_t *cc;
 	bool cc_more;		// the system has more than these: the next_list hook puts others in their place
 	uint8_t cc_list;	// which of its lists cc is; 0 the first
-	uint32_t home_hz;	// the channel's own frequency, 0 none: waited on where the lists give none, or not all
+	uint32_t home_hz;	// the channel's own frequency, 0 none: tried in a pass too where the lists haven't it
 	uint16_t iden_set;	// bit n: iden[n] is programmed
 	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set
 	uint32_t hold_ms;	// after a followed group call's last voice only its talk group is followed for this long,
@@ -248,6 +248,7 @@ typedef struct {
 	bool look : 1;			// on the voice channel for a late reply: the first terminator ends it
 	bool tuning : 1;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool home : 1;			// cfg.home_hz was the last to answer (good is then none)
+	bool home_due : 1;		// ... and is still to be tried in this pass
 	bool waiting : 1;		// after a pass: looking through the lists for a channel to wait on
 	bool have_id : 1;		// the candidate's system identity matched
 	bool ours : 1;			// the granted call's address was heard on the voice channel
