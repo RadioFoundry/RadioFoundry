@@ -160,19 +160,36 @@ static void busy(const nand_sectors_t *ns)
 	}
 }
 
-// A read of the page wasn't good. True: read it again (*n counts the reads, from 0). A single read can go wrong while the
-// data in the flash is good (a bit error between the chip and the MCU), and the mount writes an older record over what
-// it leaves out. A page torn by a power cut reads wrong every time. The chip keeps the last page in its buffer, so a
-// neighbor is read first: the next read then comes from the flash, not from the buffer
-static bool again(nand_sectors_t *ns, uint32_t page, unsigned *n)
+// A single read can go wrong while the data in the flash is good (a bit error between the chip and the MCU), and a mount
+// lets an older copy count in place of what it leaves out. A page torn by a power cut reads wrong every time. The chip
+// keeps the last page in its buffer, so a neighbor is read first: the next read then comes from the flash, not from the
+// buffer
+bool nand_sectors_again(const nand_dev_t *dev, uint32_t page, unsigned *n, uint16_t *rereads)
 {
 	uint8_t b;
 	if (++*n >= READS) {
 		return false;
 	}
-	ns->stats.rereads++;
-	ns->dev->read(ns->dev->ctx, page != 0 ? page - 1u : 1u, 0, &b, 1);
+	(*rereads)++;
+	dev->read(dev->ctx, page != 0 ? page - 1u : 1u, 0, &b, 1);
 	return true;
+}
+
+bool nand_sectors_block_bad(const nand_dev_t *dev, uint16_t b, uint16_t *rereads)
+{
+	unsigned n = 0;
+	do {
+		bool bad;
+		if (dev->block_bad(dev->ctx, b, &bad) && !bad) {
+			return false;
+		}
+	} while (nand_sectors_again(dev, (uint32_t)b * dev->pages_per_block, &n, rereads));
+	return true;
+}
+
+static bool again(nand_sectors_t *ns, uint32_t page, unsigned *n)
+{
+	return nand_sectors_again(ns->dev, page, n, &ns->stats.rereads);
 }
 
 static meta_state_t read_meta_once(nand_sectors_t *ns, uint32_t page, meta_t *m)
@@ -272,19 +289,6 @@ static uint16_t free_blocks(const nand_sectors_t *ns)
 		n = (uint16_t)(n + is_free(ns, b));
 	}
 	return n;
-}
-
-// The bad-block mark of block b. One that can't be read counts as bad: the block is left alone
-static bool block_bad(nand_sectors_t *ns, uint16_t b)
-{
-	unsigned n = 0;
-	do {
-		bool bad;
-		if (ns->dev->block_bad(ns->dev->ctx, b, &bad) && !bad) {
-			return false;
-		}
-	} while (again(ns, (uint32_t)b * ppb(ns), &n));
-	return true;
 }
 
 static void retire(nand_sectors_t *ns, uint16_t b)
@@ -808,7 +812,7 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 	// Foreign data anywhere in the region: no mount, nothing programmed or erased. The owner decides what to do
 	for (uint16_t b = 0; b < d->blocks; b++) {
 		busy(ns);
-		bool bad = block_bad(ns, b);
+		bool bad = nand_sectors_block_bad(d, b, &ns->stats.rereads);
 		ns->flags[b] = bad ? F_BAD : 0;
 		if (!bad && block_kind(ns, b) == BLOCK_FOREIGN) {
 			found_foreign(ns, b);
