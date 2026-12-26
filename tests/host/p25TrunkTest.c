@@ -1513,13 +1513,9 @@ static void testAccess(void)
 								    .spacing = 50, .tx_off = -7200, .bw_khz8 = 100 } };
 		answer(&f, &im);
 	}
-	cc_alive = false;
-	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 50);
-	retune(&f);
-	site_ident(&f, 3);
 	cc_alive = true;
 	run_ms(&f, 500);
-	CHECK(nsends == 1 && sends[0].hz == HZ_CC1_IN, "offset learned: registers at %u", nsends ? sends[0].hz : 0);
+	CHECK(view(&f).cc_lost == 0 && nsends == 1 && sends[0].hz == HZ_CC1_IN, "offset learned: registers at %u", nsends ? sends[0].hz : 0);
 	p25_follow_end(&f);
 	cc_alive = false;
 }
@@ -3076,6 +3072,19 @@ static void testUntunable(void)
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == 2, "a call");
 	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 200);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == 3 && tunes[2].hz == HZ_CC2, "back: %u", view(&f).state);
+	// Lost with a neighbor learned: tried first, and waited on
+	cc_alive = false;
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 5, 0x4020);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).learned == 1, "a neighbor");
+	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && ntunes == 4 && tunes[3].hz == HZ_CC2, "its own first");
+	run_ms(&f, 3 * P25_FOLLOW_DWELL_MS + 300);	// (the neighbor once per list)
+	CHECK(tunes[4].hz == 851006250u + 0x20 * 6250u && tunes[ntunes - 1].hz == HZ_CC2, "then the neighbor, then the wait: %u",
+	      ntunes);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0xFF, "found again");
 	p25_follow_end(&f);
 
 	// Several lists, only one channel of the last in the bands: the wait is on it, in its own list

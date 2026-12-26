@@ -169,7 +169,7 @@ Hunting:
 | A candidate with signaling but not yet the system's identity (WACN and system ID, when configured) | 4 s | the next |
 | A block of another NAC or another system | at once | the next |
 | A whole pass without an answer, `cfg.cc_more` | at once | the system's next list of control channels (the `next_list` hook), until it is back at the first; then as the row below |
-| A whole pass without an answer | wait on the last good candidate, else the first of the lists that can be tuned to, else the channel's own frequency (`cfg.home_hz`, `view.cc` 255), 2 s, doubled each pass up to 30 s | a new pass |
+| A whole pass without an answer | wait on the last good one (the channel's own frequency too), else the first of the lists that can be tuned to, else the channel's own frequency (`cfg.home_hz`, `view.cc` 255), 2 s, doubled each pass up to 30 s | a new pass |
 | No control channel for `fallback_ms` | once per loss | the `fallback` hook (the caller may move to a fallback channel) |
 
 `cfg.cc` holds 16 control channels at most. A system with more has them in lists of 16 in hunt order, and one is in
@@ -270,7 +270,7 @@ Registration (`view.reg`, `P25_REG_*`):
 | READY | registered and affiliated | another site (system, RFSS or site differs from the one registered): IDLE |
 | RETRY | waits 10 s, doubled each round up to 60 s | registers again: WAIT |
 | DENIED | final: PTT says why | a channel restart or another site |
-| NO_TX | the control channel has no inbound frequency | |
+| NO_TX | the control channel has no inbound frequency, or its identifier has not come yet | the identifier gives one: IDLE |
 | BLOCKED | the system's WACN is in BEE00..BEEFF (`p25_wacn_no_tx`) or its system ID is 00A (`p25_sysid_no_tx`), named by the network status broadcast, the RFSS status broadcast of the control channel held, voice channel link control (LCO 35, 36, 41) or the programming; an adjacent site's status blocks nothing: nothing is sent, a request in hand is dropped, answers are ignored, PTT says why | a follower restart only; nothing is kept, and the next start checks the system again before anything is sent (7) |
 
 Losing the control channel and finding the same site again keeps the registration. Hunting resets the site to unknown.

@@ -181,17 +181,16 @@ static void hunt_next(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
 
-	f->tried++;
-	if (!n)
-		return;
+	if (f->view.cc != 0xFF)
+		f->tried++;	// (the channel's own is none of the n)
 	f->view.cc = (uint8_t)(f->view.cc + 1 >= n ? 0 : f->view.cc + 1);
 	hunt_try(f, now);
 }
 
-// Where a pass begins: the last control channel that answered, else the first of the list in hand
+// Where a pass begins: the last control channel that answered, else the first of the list in hand (0xFF: the channel's own)
 static uint8_t cc_start(const p25_follow_t *f)
 {
-	return f->good < cc_count(f) ? f->good : 0;
+	return f->home ? 0xFF : f->good < cc_count(f) ? f->good : 0;
 }
 
 // A whole pass without an answer: wait on the last good one a while, longer each pass, then try them all again. Without
@@ -203,11 +202,10 @@ static void hunt_wait(p25_follow_t *f)
 	f->phase = PH_BACKOFF;
 	f->tried = 0;
 	f->view.cc = i;
-	f->view.cc_hz = 0;
+	f->view.cc_hz = i == 0xFF ? cc_hz(f, i) : 0;
 	for (uint8_t k = 0; k < n && !f->view.cc_hz; k++) {
+		f->view.cc = i;
 		f->view.cc_hz = cc_hz(f, i);
-		if (f->view.cc_hz)
-			f->view.cc = i;
 		i = (uint8_t)(i + 1 >= n ? 0 : i + 1);
 	}
 	if (!f->view.cc_hz) {
@@ -232,7 +230,7 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 
 	f->have_id = false;
 	f->t_state = now;
-	while (f->tried < n) {
+	while (f->tried < n || f->view.cc == 0xFF) {
 		uint32_t hz = cc_hz(f, f->view.cc);
 
 		if (hz) {
@@ -241,7 +239,8 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 			tune(f, hz, P25_FOLLOW_TUNE_CONTROL, 0);
 			return;
 		}
-		f->tried++;
+		if (f->view.cc != 0xFF)
+			f->tried++;
 		f->view.cc = (uint8_t)(f->view.cc + 1 >= n ? 0 : f->view.cc + 1);
 	}
 	if (f->cfg->cc_more && f->hooks->next_list)
@@ -294,6 +293,7 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 	f->view.nac = nac;
 	f->view.fallback = false;
 	f->good = f->view.cc;
+	f->home = f->good == 0xFF;
 	f->t_good = now;
 	f->acc.t_cc = now;
 	f->acc.heard = true;
@@ -624,6 +624,8 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 
 	if (!tx_on(f) || f->acc.blocked)
 		return;
+	if (f->view.reg == P25_REG_NO_TX && cc_tx_hz(f, f->view.cc))
+		f->view.reg = P25_REG_IDLE;	// its identifier came since
 	if (!(f->cfg->flags & P25_FOLLOW_NO_REG)) {
 		if (f->view.reg == P25_REG_IDLE && f->view.sys_ok && (a->site_heard || elapsed(now, a->t_cc, P25_ACC_SITE_MS))) {
 			reg_start(f, now);
@@ -914,6 +916,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			// The channel held now speaks for another system
 			count(&f->view.wrong_sys);
 			f->good = (uint8_t)(f->view.cc + 1 >= cc_count(f) ? 0 : f->view.cc + 1);
+			f->home = false;
 			hunt_start(f, now);
 			return;
 		}
@@ -1267,6 +1270,7 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 		} else if (f->phase == PH_BACKOFF && elapsed(now, f->t_state, f->backoff)) {
 			f->backoff = f->backoff * 2 > P25_FOLLOW_BACKOFF_MAX ? P25_FOLLOW_BACKOFF_MAX : f->backoff * 2;
 			f->tried = 0;
+			f->view.cc = cc_start(f);
 			hunt_try(f, now);
 		}
 		break;
