@@ -55,6 +55,8 @@ typedef struct m17_rx {
 	uint8_t lich_run;		// consecutive chunks in lich (6 = a full LSF to check)
 	uint8_t meta_text[M17_META_TEXT_BYTES];
 	uint8_t meta_mask, meta_have;	// declared and received text blocks
+	uint8_t origin[M17_ADDR_BYTES];	// the originator from extended callsign META, once origin_known
+	bool origin_known;
 	bool link;			// LSF or stream accepted, as opposed to BERT or packet lock alone
 	bool late;			// chunk 2 has been seen: LSF bytes 10-14 are in
 	bool in_call;			// a frame this mode accepted is the call in hand

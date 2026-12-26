@@ -318,11 +318,11 @@ static void test_receive_snapshot(void)
 	m17_lsf_encode(b, encoded);
 	inject_stream(b, 0, 6, &fn);
 	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB2CD") == 0 && strcmp(v.meta, "New caller") == 0);
-	make_lsf(b, type, 0, NULL);
+	make_lsf(b, type, 0, NULL);	// no META takes no text back
 	m17_addr_encode("AB2CD", b + M17_ADDR_BYTES);
 	m17_lsf_encode(b, encoded);
 	inject_stream(b, 0, 6, &fn);
-	CHECK(radio_m17_poll(&v) && v.meta[0] == 0);
+	CHECK(!radio_m17_poll(&v) && strcmp(v.meta, "New caller") == 0);
 
 	radio_m17_retuned();
 	CHECK(radio_m17_poll(&v) && v.rx_state == RADIO_M17_RX_NONE && v.caller[0] == 0);
@@ -336,9 +336,15 @@ static void test_receive_snapshot(void)
 	m17_addr_encode("AB2CD", a + M17_LSF_META_OFFSET);
 	inject_lsf(a);
 	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB2CD") == 0 && strcmp(v.via, "AB1CD") == 0);
+	// An originator, once known, is not taken back by a snapshot without one
 	make_lsf(b, type | M17_TYPE_META_CALL, 0, NULL);
 	inject_stream(b, 0, 6, &fn);
-	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB1CD") == 0 && v.via[0] == 0);
+	radio_m17_poll(&v);
+	CHECK(strcmp(v.caller, "AB2CD") == 0 && strcmp(v.via, "AB1CD") == 0);
+	m17_addr_encode("AB3CD", b + M17_LSF_META_OFFSET);
+	m17_lsf_encode(b, encoded);
+	inject_stream(b, 0, 6, &fn);
+	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB3CD") == 0 && strcmp(v.via, "AB1CD") == 0);
 
 	radio_m17_retuned();
 	make_lsf(a, 3u << M17_TYPE_CAN_SHIFT, 0x31, "Not a packet");
@@ -358,6 +364,63 @@ static void test_receive_snapshot(void)
 	radio_m17_end();
 }
 
+// One call whose META alternates between the originator, two text blocks, nothing and a position (spec 3.6)
+static void test_meta_interleaved(void)
+{
+	radio_m17_settings_t base = { .can = 0 };
+	radio_m17_view_t v = { 0 };
+	uint8_t who[M17_LSF_BYTES], one[M17_LSF_BYTES], two[M17_LSF_BYTES], none[M17_LSF_BYTES];
+	uint8_t pos[M17_LSF_BYTES], encoded[M17_PAYLOAD_BYTES];
+	uint16_t fn = 0, type = M17_TYPE_STREAM | M17_TYPE_VOICE;
+	const uint8_t eot[2] = { 0x55, 0x5D };
+	uint8_t end[48];
+
+	for (unsigned i = 0; i < sizeof end; i++)
+		end[i] = eot[i & 1u];
+	make_lsf(who, type | M17_TYPE_META_CALL, 0, NULL);
+	m17_addr_encode("AB2CD", who + M17_LSF_META_OFFSET);
+	m17_lsf_encode(who, encoded);
+	make_lsf(one, type, 0x31, "First and sec");
+	make_lsf(two, type, 0x32, "ond block");
+	make_lsf(none, type, 0, NULL);
+	make_lsf(pos, type | (1u << M17_TYPE_SUB_SHIFT), 0x11, NULL);
+	radio_m17_init();
+	CHECK(radio_m17_begin(&base, 0));
+
+	// Heard from its LSF
+	inject_lsf(who);
+	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB2CD") == 0 && strcmp(v.via, "AB1CD") == 0);
+	const uint8_t *order[] = { one, who, none, pos, two, who, none };
+	for (unsigned i = 0; i < sizeof order / sizeof order[0]; i++) {
+		inject_stream(order[i], 0, 6, &fn);
+		radio_m17_poll(&v);
+		CHECK(strcmp(v.caller, "AB2CD") == 0 && strcmp(v.via, "AB1CD") == 0);
+		CHECK(!(v.flags & RADIO_M17_LATE));
+		CHECK(strcmp(v.meta, i < 4 ? "First and sec" : "First and second block") == 0);
+	}
+	// A chunk 2 with another kind, in a superframe that never completes, changes nothing
+	inject_stream(one, 2, 3, &fn);
+	CHECK(!radio_m17_poll(&v));
+	inject(end);
+	CHECK(radio_m17_poll(&v) && !(v.flags & RADIO_M17_RX) && v.via[0] == 0 && v.meta[0] == 0);
+
+	// Heard late, starting on a text block: the originator shows once its superframe is in, and then stays
+	inject_stream(one, 0, 6, &fn);
+	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB1CD") == 0 && v.via[0] == 0);
+	inject_stream(who, 0, 6, &fn);
+	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB2CD") == 0 && strcmp(v.via, "AB1CD") == 0);
+	CHECK(strcmp(v.meta, "First and sec") == 0);
+	inject_stream(two, 0, 6, &fn);
+	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB2CD") == 0 &&
+	      strcmp(v.meta, "First and second block") == 0);
+
+	// The next call starts with neither
+	inject(end);
+	inject_stream(none, 0, 6, &fn);
+	CHECK(radio_m17_poll(&v) && strcmp(v.caller, "AB1CD") == 0 && v.via[0] == 0 && v.meta[0] == 0);
+	radio_m17_end();
+}
+
 int main(void)
 {
 	test_mode_value();
@@ -366,6 +429,7 @@ int main(void)
 	test_lend_vocoder_block();
 	test_lend_too_small();
 	test_receive_snapshot();
+	test_meta_interleaved();
 	printf("m17RadioTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
