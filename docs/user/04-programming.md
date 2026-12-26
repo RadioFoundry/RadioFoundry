@@ -99,7 +99,9 @@ a number you enter, as a block in the order shown. If another row holds that num
 room; if no row holds it, the moved rows take it and the free numbers after it, and no other row moves. If the rows don't
 fit from that number, the dialog shows the nearest lower number they fit at. Zones, lists and channels
 that use a moved record keep it. **Undo** and **Redo**
-cover every change, including an import.
+cover every change, including an import. **New**, **Read from Radio** and opening a codeplug file or a backup put
+another codeplug in place of the open one. **Undo** can't bring that back, so they ask first when there are unsaved
+changes.
 
 **ARS server** is the DMR ID of the presence server the radio registers with
 ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)). **IP gateway** is the DMR ID of the radio
