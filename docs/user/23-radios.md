@@ -18,7 +18,7 @@ and what has been checked on it.
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Broadcast FM receive, analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
-| [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked Phase 1), NXDN, YSF and DMR Tier III trunking on stored channels, and APRS transmit work on the radio. |
+| [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked, Phase 1 and 2), NXDN, YSF and DMR Tier III trunking on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
 <!-- end generated -->
 
@@ -983,7 +983,7 @@ An AT32 radio can still get its original firmware back: `rfoundry restore-stock 
 
 A handheld for 902-928 MHz with a 16-position channel knob, two side keys and no display. FM receive with CTCSS
 and DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, and APRS transmit work on the radio.
-P25, NXDN, YSF and trunked channels (P25 Phase 1 and DMR Tier III) work too, on channels programmed from the computer
+P25, NXDN, YSF and trunked channels (P25 Phase 1 and 2, and DMR Tier III) work too, on channels programmed from the computer
 ([hardware and bring-up state](../spec/hardware-rt10.md#9-bring-up-state)).
 
 ### Installing on the RT10
@@ -1023,7 +1023,6 @@ expect to hear only strong signals elsewhere. The radio has no AM reception, so 
 
 ### What the RT10 lacks today
 
-- P25 Phase 2 voice. On a trunked system the radio skips Phase 2 calls and plays the Phase 1 ones.
 - The network over the programming cable (PPP) and the services on it. The cable's line latches when the computer
   and the radio send at the same time, and only switching the radio off frees it, so PPP is off by default in the
   RT10 build. A custom build can turn it on, at that risk.

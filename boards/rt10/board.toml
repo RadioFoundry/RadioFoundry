@@ -31,7 +31,7 @@ clock = { rtc = "unbacked", note = "the SoC RTC, with no coin cell or backup cap
 level = "supported"
 summary = """\
 Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS \
-decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked Phase 1), \
+decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked, Phase 1 and 2), \
 NXDN, YSF and DMR Tier III trunking on stored channels, and APRS transmit work on the radio."""
 release = "stable"
 

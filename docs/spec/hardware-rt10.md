@@ -296,9 +296,15 @@ level, 2.8 dB less at the 1200 Hz tone than at the 2200 Hz tone. Receive is not 
 `board.air` and `board.baseband` are the HR_C7000's provider and receive tap ([modem-hrc7000.md](modem-hrc7000.md) 10),
 under `CONFIG_DMR`. A session runs in DMR: the FD6818 keeps its DMR set-up (7.1), so the receive copy carries the 4FSK
 the modem's AF ADC sees, and a transmission keys the RF through the burst sequences of 7.1 once for its whole length.
-The radio has no VFO, so the modes run on stored channels. P25 Phase 2 voice is built in but not received: it needs the
-radio's measured receive table (`rx_eq`), so a Phase 2 call on a trunked system is skipped. Checked on air inside
-902-928 MHz against the SDR bench, lowest power, the radio on its antenna:
+The radio has no VFO, so the modes run on stored channels.
+
+The receive copy's response, measured (dB, 0 at 1 kHz): 0 to 1.5 kHz, -0.2 at 2.0, -1.6 at 2.4, -4.3 at 2.75, -7.3 at
+3.0, -11.7 at 3.25, -17.8 at 3.5; its phase is linear within about 2 degrees. It doesn't change with the level. The
+receive table (`rx_eq`) in `boards/rt10/dmr_rt10.c` corrects it; without it no P25 Phase 2 call decodes and NXDN at
+9600 bit/s loses most weak calls. Phase 2 also needs the fixed digital gain of 7.1 (0x7D). A call of 2000 Phase 2 voice
+frames on a trunked site, by the level the radio reads: at -61, -71 and -81 dBm all received, none bad; at -91 dBm 73 %.
+
+Checked on air inside 902-928 MHz against the SDR bench, lowest power, the radio on its antenna:
 
 | What | Test | Result |
 | --- | --- | --- |
@@ -388,7 +394,7 @@ No codec bytes are in the repository or in a release.
 | Speaker | listened to: the amplifier is PTB8 (section 3); FM monitor, the talk permit and deny tones and a parrot reply play, FM squelch stays closed after an unkey, no hiss in a DMR key-up |
 | IP data over the air | measured on air: UDP to and from the radio, compressed and full headers, off-net, confirmed, bursts from the radio. The IP gateway is off with PPP (3.1) |
 | IP link to the computer | written: PPP on the host link (UART0, 115200 baud), off: pppd sends while the radio sends, which latches the cable line low until a power cycle (3.1). It builds with `CONFIG_NET_PPP=y`, for a check with another cable |
-| P25, P25 trunked, NXDN | measured on air (7.3): P25 both ways and trunked transmit; NXDN both ways at 4800 and 9600 bit/s; P25 trunked receive. P25 Phase 2 voice waits for the receive table |
+| P25, P25 trunked, NXDN | measured on air (7.3): P25 both ways and trunked transmit; NXDN both ways at 4800 and 9600 bit/s; P25 trunked receive, Phase 1 and Phase 2 |
 | YSF, DMR Tier III trunking | measured on air (7.3), with two faults on Tier III |
 | Receive past the rated band, synthesizer lock watch | measured: the lock edges and the lock watch (`test_synth_lock.py`). Sensitivity and spurs open (7.4) |
 | APRS | written (7.2): the radio keys up and sends its frames; deviation, twist and decoding on air not yet measured |
