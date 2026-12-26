@@ -135,7 +135,8 @@ def frame_fails(f):
 def split_calls(lines):
     """(the frames of each call, whether each ended with its release, the frames outside every call). A frame's line
     comes before the events it causes, so a call has the frame before its start and the one before its end. A call
-    joined late also has the frame one frame time before that, if there is one: its header, too damaged to read"""
+    joined late also has the frames that lead up to that one without a gap: its header and what follows, too damaged to
+    read"""
     frames, calls, released, first = [], [], [], None
     for x in lines:
         if x["ev"] == "frame":
@@ -151,9 +152,9 @@ def split_calls(lines):
         released.append(False)
     spans, end = [], 0
     for a, late, b in calls:
-        if late and a > end and a + 1 < b:
-            before, after = (frames[i + 1]["t_us"] - frames[i]["t_us"] for i in (a - 1, a))
-            a -= abs(before - after) * 20 < after
+        gap = frames[a + 1]["t_us"] - frames[a]["t_us"] if late and a + 1 < b else 0
+        while gap and a > end and abs(frames[a]["t_us"] - frames[a - 1]["t_us"] - gap) * 20 < gap:
+            a -= 1
         spans.append((a, b))
         end = b
     inside = {i for a, b in spans for i in range(a, b)}

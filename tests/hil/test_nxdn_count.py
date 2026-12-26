@@ -18,10 +18,11 @@ HEAD, SACCH, FRAME = 18, 30, 192
 
 class Call:
     """A 3 s call as symbols, one a byte, between two stretches of idle symbols"""
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, rate="4800", voice_frames=140):
+        self.rate, self.opts = rate, ["--9600"] if rate == "9600" else []
         self.path, exp = tmp_path / "call.syms", tmp_path / "call.json"
         nxdntool.run(["gen", self.path, exp, "--unpacked", "--ran", RAN, "--src", UNIT, "--group", GROUP,
-                      "--voice-frames", 140, "--random-voice", 1, "--lead", 200, "--tail", 600])
+                      "--voice-frames", voice_frames, "--random-voice", 1, "--lead", 200, "--tail", 600] + self.opts)
         self.syms = bytearray(self.path.read_bytes())
         self.at = [f["at"] for f in json.loads(exp.read_text())["frames"]]
         self.rng = random.Random(1)
@@ -40,7 +41,7 @@ class Call:
 
     def summary(self):
         self.path.write_bytes(self.syms)
-        lines = nxdntool.run(["decode", self.path, "--unpacked"])
+        lines = nxdntool.run(["decode", self.path, "--unpacked"] + self.opts)
         m = nxdntool.summary(lines)
         print(nxdntool.summary_text(m))
         # Every failure the call layer counted is in one of the two places
@@ -54,8 +55,8 @@ def call(tmp_path):
     return Call(tmp_path)
 
 
-def check(m):
-    check_call(m, RAN, UNIT, GROUP)
+def check(m, rate="4800"):
+    check_call(m, rate, RAN, UNIT, GROUP)
 
 
 def test_clean_call(call):
@@ -96,6 +97,30 @@ def test_damaged_header_fails(call):
     assert m["call_frames"] == len(call.at) and len(m["call_fails"]) >= 2
     with pytest.raises(AssertionError, match="CRC failures in the call"):
         check(m)
+
+
+@pytest.mark.parametrize("rate", ["4800", "9600"])
+def test_damaged_header_and_next_frame_fail(tmp_path, rate):
+    """The call then starts on its third frame at the earliest: both frames before it still count"""
+    call = Call(tmp_path, rate)
+    call.noise(call.at[0] + HEAD, FRAME - HEAD)
+    call.spoil_sacch(1)
+    call.junk_after()
+    m = call.summary()
+    assert m["call_frames"] == len(call.at) and len(m["call_fails"]) >= 3
+    with pytest.raises(AssertionError, match="CRC failures in the call: .* in frame 1 "):
+        check(m, rate)
+
+
+@pytest.mark.parametrize("rate", ["4800", "9600"])
+def test_half_a_call_fails(tmp_path, rate):
+    """A frame at 9600 bit/s lasts half as long, so a whole call there has twice the frames"""
+    m = Call(tmp_path, rate).summary()
+    check(m, rate)
+    m = Call(tmp_path, rate, voice_frames=70).summary()
+    assert m["call_fails"] == [] and m["released"]
+    with pytest.raises(AssertionError, match="frames in a 3.0 s over"):
+        check(m, rate)
 
 
 @pytest.mark.parametrize("lost", ["damaged", "cut off"])
