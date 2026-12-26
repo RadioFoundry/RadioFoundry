@@ -202,6 +202,19 @@ int main(void)
 		sample(QUAD_AB(0, 0), 0);
 	}
 	CHECK(q.detents == 0 && events == 0);
+	// Two line changes seen as one sample (a late interrupt): the counting line changed, so the click counts, in the
+	// direction of the last step; with no step before it there is no direction, and nothing counts
+	quad_init_line(&q, QUAD_LINE_B, 0);
+	CHECK(quad_sample(&q, 3) == 0 && q.detents == 0 && q.illegal == 1);
+	quad_init_line(&q, QUAD_LINE_B, 0);
+	CHECK(quad_sample(&q, 1) == 1);
+	CHECK(quad_sample(&q, 2) == 1);		// 01, 11 (missed), 10
+	CHECK(quad_sample(&q, 0) == 0);
+	CHECK(q.detents == 2 && q.illegal == 1);
+	CHECK(quad_sample(&q, 2) == 0);
+	CHECK(quad_sample(&q, 1) == -1);
+	CHECK(quad_sample(&q, 0) == -1);
+	CHECK(q.detents == 0 && q.illegal == 2);
 	// quad_init() after it goes back to counting by rest state
 	reset(2, QUAD_REST_EQUAL, 0);
 	turn(3, 2, 0);

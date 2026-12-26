@@ -44,7 +44,11 @@ int8_t quad_sample(quad_dec_t *q, uint8_t ab)
 		// A sample was missed: which way is unknown, so nothing is guessed. The steps already summed stay (they were
 		// real); at worst the detent the gap fell in is lost. Never a count, so never one backward
 		q->illegal++;
-		return 0;
+		if (q->line == 0)
+			return 0;
+		// Both lines changed, so the counting line did: a click for certain, taken in the direction of the last step
+		q->detents += q->last_step;
+		return q->last_step;
 	}
 	q->transitions++;
 	if (q->last_step != 0 && s != q->last_step)

@@ -11,8 +11,9 @@ back, and bounce edges merged by the single pending flag count twice. Rule: inte
 and decode with a table that ignores samples where both lines changed (`drivers/input/quadrature`). It counts whole
 detents at a rest state (`quad_init`). A knob that clicks before one line has changed skips a click and then jumps two
 that way (issue #1944): count the changes of the other line, the one that changes between two clicks, through the same
-table (`quad_init_line`). Bounce of that line counts a step and a step back, so the total stays right; pushing the knob
-past its edge without a click moves one step and back. Radios: all with an encoder. Also:
+table (`quad_init_line`). A sample where both lines changed is a click there, in the direction of the last step. Bounce
+of that line counts a step and a step back, so the total stays right; pushing the knob past its edge without a click
+moves one step and back. Radios: all with an encoder. Also:
 when the UI's event queue is full, carry the detents over to the next scan instead of dropping them.
 
 **16.2 PTT on the programming cable's serial line.**
