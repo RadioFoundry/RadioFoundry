@@ -118,8 +118,9 @@ The tool saves the three registers and prints whether each one is locked. A lock
 by anything. Keep the file with your other backups.
 
 The registers are protected regions of these radios (`board.toml` `[[flash.protect]]`: registers 1 and 2 on every one,
-register 3 too on the DM-1701 and MD-UV380). Putting a saved copy back is therefore refused for them, before anything
-is written, unless the register already holds the saved bytes. The command stays for a register that isn't listed:
+register 3 too on the DM-1701, MD-UV380 and MD-9600). Putting a saved copy back is therefore refused for them, before
+anything is written, unless the register already holds the saved bytes. The command stays for a register that isn't
+listed:
 
 ```
 python3 stubtool.py PORT --attach --board dm1701 --write-secreg secreg.bin --confirm-secreg
