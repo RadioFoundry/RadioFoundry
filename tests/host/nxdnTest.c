@@ -533,8 +533,8 @@ static void flip_syms(uint32_t at, uint16_t n, uint8_t *keep)
 }
 
 // A scrambled call (TS 1-D 5.3): every voice frame played descrambled through a lost SACCH (the superframe part is
-// carried on from the frame before), an uncorrectable frame passed on as heard for the voice path to conceal, and a
-// corrected frame's channel errors kept for the voice path (#1853)
+// carried on from the frame before), a frame whose C0 word can't be corrected held, and a corrected frame's channel
+// errors kept for the voice path (#1853)
 static void testScrambled(void)
 {
 	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 20, NXDN_CIPHER_SCRAMBLE, 0 };
@@ -563,6 +563,22 @@ static void testScrambled(void)
 	st = receive(&nxdn_air_mode, 7, 0, true);
 	CHECK(st.sacch_fail == 1 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
 	      "scrambled call, a SACCH lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
+	// Several lost in a row, across a superframe's end (frames 3 to 7: parts 2, 3, 0, 1, 2)
+	uint8_t run[4][30];
+	for (uint8_t k = 0; k < 4; k++)
+		flip_syms(f3 + (k + 1u) * NXDN_FRAME_SYMS + NXDN_SACCH_SYM, 30, run[k]);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(st.sacch_fail == 5 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call, five SACCHs lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
+	for (uint8_t k = 0; k < 4; k++)
+		memcpy(&tx_air[f3 + (k + 1u) * NXDN_FRAME_SYMS + NXDN_SACCH_SYM], run[k], 30);
+	// Frame 3 with frame 1's SACCH (part 0, a good CRC), as a damaged one that passes by chance: the part is carried on
+	memcpy(&tx_air[f3 + NXDN_SACCH_SYM], &tx_air[f2 - NXDN_FRAME_SYMS + NXDN_SACCH_SYM], 30);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(st.sacch_fail == 0 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call, a SACCH of another part: %u voice, %u held", got.voice, st.voice_held);
+	memcpy(&tx_air[f3 + NXDN_SACCH_SYM], keep, 30);
+	flip_syms(f3 + NXDN_SACCH_SYM, 30, keep);
 	// Its LICH lost as well: the frame may be no voice frame, so its voice is held
 	flip_syms(f3 + NXDN_LICH_SYM, 8, keepl[0]);
 	st = receive(&nxdn_air_mode, 7, 0, true);
@@ -615,6 +631,18 @@ static void testScrambled(void)
 	CHECK(got.voice == 32 && !r.c0_failed && r.errors == 1 && !memcmp(bits, want, sizeof bits),
 	      "scrambled call, a bit error: %u errors kept", r.errors);
 	memcpy(&tx_air[f2 + NXDN_VCH_SYM(1) + 3], keep, 1);
+	// At 9600 bit/s a FACCH1 frame alternates with a voice frame, and the part goes on through both
+	v.voice_opt = NXDN_VOICE_9600_EHR;
+	tx_n = 0;
+	noise_syms(500);
+	f2 = tx_n + NXDN_PREAMBLE_SYMS + 5 * NXDN_FRAME_SYMS;
+	make_call(&v, 7, true, 30);
+	noise_syms(1000);
+	for (uint8_t k = 0; k < 3; k++)
+		flip_syms(f2 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_SACCH_SYM, 30, run[k]);
+	st = receive(&nxdn_air_mode_9600, 7, 0, true);
+	CHECK(st.sacch_fail == 3 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call at 9600, three SACCHs lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
 	scramble_key = 0;
 }
 

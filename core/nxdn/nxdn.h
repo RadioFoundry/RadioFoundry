@@ -206,7 +206,8 @@ typedef struct {
 typedef struct {
 	uint32_t calls, frames, lich_fail, sacch_fail, facch_fail;
 	uint32_t voice;		// VCH handed on
-	uint32_t voice_held;	// VCH of a call whose VCALL was not in yet (late entry), or encrypted: not handed on
+	uint32_t voice_held;	// VCH not handed on: its VCALL was not in yet (late entry), encrypted, or scrambled with
+				// its superframe part unknown or its C0 word past correction
 	uint32_t fec_bits;	// bits the SACCH and FACCH1 decoders corrected
 } nxdn_call_stats_t;
 

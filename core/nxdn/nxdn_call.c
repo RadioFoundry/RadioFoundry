@@ -219,15 +219,17 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 	// The superframe part the scrambler's sequence follows. A failed SACCH takes the one after the last, as frames
 	// come one after another until the framer loses the call (a refused frame ends it), but only once a valid SACCH
 	// has followed the one before it in sequence (one can pass its 6-bit CRC by chance) and with the frame's LICH read
-	// (else it may be no voice frame)
+	// (else it may be no voice frame). A SACCH that breaks a sure sequence is such a chance: the part is carried on,
+	// and the next SACCH decides
 	bool part_ok = false;
 	if (!sf) {
 		c->sr_part = -1;
 		c->sr_sure = false;
 	} else if (f->sacch_errs >= 0) {
-		int8_t p = (int8_t)NXDN_SR_PART(f->sacch[0]);
-		c->sr_sure = c->sr_part >= 0 && p == ((c->sr_part + 1) & 3);
-		c->sr_part = p;
+		int8_t p = (int8_t)NXDN_SR_PART(f->sacch[0]), next = (int8_t)((c->sr_part + 1) & 3);
+		bool in_order = c->sr_part >= 0 && p == next;
+		c->sr_part = c->sr_sure && f->lich >= 0 ? next : p;
+		c->sr_sure = in_order;
 		part_ok = true;
 	} else if (c->sr_part >= 0) {
 		c->sr_part = (int8_t)((c->sr_part + 1) & 3);
