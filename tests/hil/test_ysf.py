@@ -14,6 +14,11 @@ system and receive only, transmit DG-ID STORED_TX_DGID and receive DG-ID STORED_
 erased is made new. The radio must read it back as that kind (`ch.kind=103`), run YSF on it (`mode=ysf`, `ysf.on=1`)
 with the channel's DG-IDs, not the settings' (`ysf.run.*`), and drop it again once the edit is taken back.
 
+test_ysf_channel_saved_in_use (opt-in: --allow-codeplug-write; nothing is sent): the HIL zone's DMR channel made a
+stored YSF channel that may transmit, selected, then saved from the radio's channel editor with a new transmit DG-ID
+(SAVED_TX_DGID). After the save it must still be that kind, run YSF with the new DG-ID and not be receive only
+(`ch.rx_only=0`), without being selected again.
+
 test_ysf_tx_off_air (opt-in: --allow-rf --allow-service-stop --ysf-mhz MHz; the radio transmits, the bench only
 receives): the VFO on --ysf-mhz in YSF at the lowest power, transmit DG-ID TEST_DGID, keys for PTT_S through the
 debug link while the bench's 4FSK receiver (the rx op, mode fsk4: 4800 baud, root raised cosine, the frame sync
@@ -177,6 +182,7 @@ KIND_YSF = 103
 KEY_CH_TAG = 0x0400         # codeplug-settings.md 3: channel tags, 0x0400 + channel - 1
 STORED_TX_DGID = 17
 STORED_RX_DGID = 42
+SAVED_TX_DGID = 21          # typed over it in the channel editor (test_ysf_channel_saved_in_use)
 
 
 def make_ysf(img, number, tx_hz=None):
@@ -224,6 +230,70 @@ def test_ysf_stored_channel(radio):
         assert v.get("ysf.run.tx_dgid") == str(STORED_TX_DGID), v
         assert v.get("ysf.run.rx_dgid") == str(STORED_RX_DGID), v
         assert settings_of(v) == old, "the channel's DG-IDs went into the settings"
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("ysf.on") != "1", 5.0,
+                   sections=("core", "channel", "ysf"), what="the channel back as it was, YSF stopped")
+
+
+@pytest.mark.hil_channels("dmr")
+@pytest.mark.feature("ysf")
+@pytest.mark.feature("channel_edit")
+@pytest.mark.codeplug_write
+def test_ysf_channel_saved_in_use(radio):
+    """A stored YSF channel that may transmit, saved from the channel editor while it is in use (Channels, OK, held
+    OK): it may still transmit. The save is two writes, the stand-in record and then the tag, and only the record's
+    makes the radio core read its channel again: read between the two, the channel was receive only until it was
+    selected again. Nothing is sent."""
+    v = ysf_view(radio)
+    if "YSF" not in radio.features():
+        skip("not_built", "YSF isn't in the radio's feature list")
+    import cps_client
+    from rfoundry_debug import LONG
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
+    lo, hi = cps_client.SETTINGS_AREA
+    if cps_client.area_state(probe[lo:hi]) != "valid":
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
+    number = stored_channel(radio, probe)
+    core = radio.core()
+    if core.get("am") == "1" or core.get("bcast") == "1":
+        skip("state", "the channel is in a listen-only band: no YSF there")
+    hz = int(core["rx_hz"])
+    kind0 = radio.view(["channel"]).get("ch.kind")
+    sections = ("core", "channel", "ysf", "storage", "link")
+
+    def screen(name):
+        return radio.wait_for(lambda x: x.get("ui.screen") == name, sections=("link",), what=f"screen {name}")
+
+    with radio.hil_edit(lambda img: make_ysf(img, number, hz)):
+        v0 = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
+                            sections=sections, what="the stored YSF channel running")
+        assert v0.get("ch.rx_only") == "0", v0
+        try:
+            radio.press("ok")
+            screen("hub")
+            radio.press("5")
+            screen("channels")
+            radio.press("ok")
+            screen("channel")
+            for _ in range(3):      # Name, Number, Mode, then the transmit DG-ID
+                radio.press("down")
+            radio.press("ok")
+            for key in str(SAVED_TX_DGID):
+                radio.press(key)
+            radio.press("ok")
+            radio.press("ok", LONG)
+            v = radio.wait_for(lambda x: x.get("storage.job_busy") == "0" and "Saved" in x.get("ui.toast", ""), 8.0,
+                               sections=sections, what="the editor's save of a new transmit DG-ID")
+            assert f"channel {number}" in v.get("ui.toast", ""), f"the editor saved another channel: {v.get('ui.toast')}"
+        finally:
+            radio.go_home()
+        time.sleep(1.0)     # the radio core has read whatever the save left it to read
+        v = radio.view(list(sections))
+        assert v.get("ch.kind") == str(KIND_YSF) and v.get("mode") == "ysf" and v.get("ysf.on") == "1", \
+            f"after the save the channel is kind {v.get('ch.kind')}, mode {v.get('mode')}, ysf.on {v.get('ysf.on')}"
+        assert v.get("ysf.run.tx_dgid") == str(SAVED_TX_DGID), f"the channel sends DG-ID {v.get('ysf.run.tx_dgid')}"
+        assert v.get("ch.rx_only") == "0" and v.get("tx_check") == v0.get("tx_check"), \
+            f"after the save: rx_only {v.get('ch.rx_only')}, tx_check {v.get('tx_check')} (was {v0.get('tx_check')})"
     radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("ysf.on") != "1", 5.0,
                    sections=("core", "channel", "ysf"), what="the channel back as it was, YSF stopped")
 
