@@ -728,6 +728,31 @@ static void test_settings_gateway_upgrade(void)
 	CHECK(st.load == SETTINGS_LOADED && s.ds_ip_gateway == 9996543u && s.vfo2_rx_hz == 446006250u);
 }
 
+static void test_display_flip_upgrade(void)
+{
+	settings_t s;
+	settings_defaults(&s);
+	s.display_flipped = 1;
+	s.squelch = 4;
+	sim_flash_create(FLASH_SIZE, &map);
+	uint16_t n1 = (uint16_t)(offsetof(settings_t, display_flipped) - SETTINGS_PAGE_BYTES);
+	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), n1,
+		   (const uint8_t *)&s + SETTINGS_PAGE_BYTES, true, true);
+	put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &s, true, true);
+	boot();
+	settings_read(&s);
+	CHECK(s.display_flipped == 0 && s.squelch == 4);
+
+	for (uint32_t flipped = 1; flipped <= 2; flipped++) {
+		settings_begin()->display_flipped = flipped & 1u;
+		settings_end(100);
+		settings_poll(100 + SETTINGS_SAVE_DELAY_MS);
+		boot();
+		settings_read(&s);
+		CHECK(s.display_flipped == (flipped & 1u) && s.squelch == 4);
+	}
+}
+
 // Stored power levels count against the board's level count (power_levels): a record from before it (0), or from a
 // build whose board had another count, loads with the levels back to the defaults, since the same index may name a
 // higher power now; a record of this count keeps them
@@ -1070,8 +1095,9 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, bt_off), 406 },
 		{ offsetof(settings_t, bt_flags), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
+		{ offsetof(settings_t, display_flipped), 412 },
 	};
-	CHECK(sizeof(settings_t) == 412);
+	CHECK(sizeof(settings_t) == 416);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1656,6 +1682,7 @@ int main(void)
 	test_map_for();
 	test_settings_pages();
 	test_settings_gateway_upgrade();
+	test_display_flip_upgrade();
 	test_settings_power_levels();
 	test_settings_bad_records();
 	test_settings_worn_sector();
