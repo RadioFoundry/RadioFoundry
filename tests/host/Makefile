@@ -1891,11 +1891,17 @@ TESTS   += rfbus3wTest
 rfbus3wTest: rfbus3wTest.c $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ rfbus3wTest.c $(RFBUS)
 
-# The GD32F30x clocks' fold (platform/gd32f30x/time_fold.h): 32-bit running counts against a 64-bit reference
-TESTS   += gd32TimeFoldTest
+# The 64-bit division the firmware links in place of the compiler library's
+TESTS   += div64Test
 
-gd32TimeFoldTest: gd32TimeFoldTest.c $(ROOT)/platform/gd32f30x/time_fold.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ gd32TimeFoldTest.c
+div64Test: div64Test.c $(CORE)/support/div64.c
+	$(CC) $(CFLAGS) -Wshadow -o $@ div64Test.c
+
+# The Cortex-M clock's fold (platform/cortexm/time_fold.h): 32-bit running counts against a 64-bit reference
+TESTS   += timeFoldTest
+
+timeFoldTest: timeFoldTest.c $(ROOT)/platform/cortexm/time_fold.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ timeFoldTest.c
 
 # The HR_C7000's small text search (platform/hrc7000/strstr.c) against the computer's own
 TESTS   += hrc7000StrstrTest
@@ -1912,7 +1918,8 @@ hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot
 
 run: run-platform
 run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
-		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest hrc7000StrstrTest gd32TimeFoldTest rfbus3wTest
+		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest hrc7000StrstrTest timeFoldTest \
+		div64Test rfbus3wTest
 	./bk4819Test
 	./at1141Test
 	./fd6818shTest
@@ -1926,7 +1933,8 @@ run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest 
 	./hrc7000IrqStallTest
 	./hrc7000RfburstTest
 	./hrc7000StrstrTest
-	./gd32TimeFoldTest
+	./timeFoldTest
+	./div64Test
 	./rfbus3wTest
 	python3 -I $(ROOT)/tools/hrc7000_codec.py --test-slot hrc7000_test_slot.bin
 	./hrc7000CodecSlotTest hrc7000_test_slot.bin

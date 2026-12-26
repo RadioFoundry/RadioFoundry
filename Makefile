@@ -231,6 +231,8 @@ APP_SRC := $(filter-out core/fota/fota_keys.c,$(APP_SRC)) $(FOTA_KEYS)
 endif
 APP_SRC += $(filter-out $(APP_SRC),core/support/sha256.c core/support/rsa_verify.c core/cps/cps_lz4.c)
 endif
+# 64-bit division in place of the compiler library's, on every radio
+APP_SRC += $(filter-out $(APP_SRC),core/support/div64.c)
 # The stub entry without the debug link: its listener uses the debug link's framing (dl_frame.c, no RTOS or board)
 ifeq ($(CONFIG_STUB_ENTRY)$(CONFIG_DEBUGLINK),yn)
 APP_SRC += core/debuglink/dl_frame.c
@@ -466,14 +468,14 @@ endif
 # default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
 # FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
 # referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out, ours and third-party ones:
-# those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
-# in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
-# the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
-# by alignment, so no RAM goes to padding. One partition: 2.8 to 4.7 KB smaller than the default, which splits the
-# program to generate code in parallel
+# those with file-scope assembly, the C library's hooks (syscalls.c) and the 64-bit division the compiler calls. The
+# link's code generation puts many functions in one .text, where --gc-sections can't drop the hooks nothing calls. The
+# optimization flags go to the link too, where the code is generated, and -fdata-sections with them: each variable gets
+# its own section, which the linker scripts sort by alignment, so no RAM goes to padding. One partition: 2.8 to 4.7 KB
+# smaller than the default, which splits the program to generate code in parallel
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c core/support/div64.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
 LDFLAGS += $(OPT) -flto=auto -flto-partition=one -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
