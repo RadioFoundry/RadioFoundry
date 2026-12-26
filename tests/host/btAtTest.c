@@ -737,10 +737,83 @@ static void test_errors(void)
 	// a UART error ends the line under way
 	feed(&b, "+PTTK");
 	bt_at_error(&at, &b);
-	feed(&b, "EY=0\r\n");
-	CHECK(b.fob_ptt);
-	feed(&b, "+PTTKEY=0\r\n");
+	CHECK(!b.fob_ptt);				// it may have been the release
+	feed(&b, "EY=1\r\n");
 	CHECK(!b.fob_ptt);
+	feed(&b, "+PTTKEY=1\r\n");
+	CHECK(b.fob_ptt);
+}
+
+// Presses with on, then feeds off with byte lost missing, as an overrun loses it: the error comes with the byte before,
+// which goes too. True when PTT or Monitor is still on long after
+static bool held_after_loss(const char *link, const char *on, const char *off, size_t lost)
+{
+	bt_t b;
+	test_init(&b);
+	feed(&b, link);
+	allow_all(&b);
+	feed(&b, on);
+	CHECK(bt_ptt(&b) || bt_monitor(&b));
+	feed_n(&b, (const uint8_t *)off, lost - 1u);
+	bt_at_error(&at, &b);
+	feed(&b, off + lost + 1u);
+	for (uint32_t t = 1; t < 2000u; t += 10u) {
+		bt_stall(&b, t);
+	}
+	return bt_ptt(&b) || bt_monitor(&b);
+}
+
+// A release is sent once: with any byte of it lost, PTT and Monitor still end
+static void test_lost_release(void)
+{
+	static const struct {
+		const char *link, *on, *off;
+	} t[] = {
+		{ "+CONN=112233445566,PTT\r\n", "+PTTKEY=1\r\n", "\r\n+PTTKEY=0\r\n" },
+		{ "+CONN=112233445566,SPP\r\n", "+ADATA:01,6\r\n+PTT=P", "\r\n+ADATA:01,6\r\n+PTT=R" },
+		{ "+CONN=112233445566,SPP\r\n", "+ADATA:01,7\r\n+KEY=03", "\r\n+ADATA:01,7\r\n+KEY=04" },
+	};
+	for (size_t k = 0; k < sizeof(t) / sizeof(t[0]); k++) {
+		for (size_t i = 1; i < strlen(t[k].off); i++) {
+			CHECK(!held_after_loss(t[k].link, t[k].on, t[k].off, i));
+		}
+	}
+	// a payload passed on in part, with no error from the UART
+	bt_t b;
+	test_init(&b);
+	feed(&b, "+CONN=112233445566,SPP\r\n");
+	allow_all(&b);
+	feed(&b, "+ADATA:01,6\r\n+PTT=P+ADATA:01,6\r\n+PTT=");
+	CHECK(bt_ptt(&b));
+	bt_stall(&b, 1000);
+	bt_stall(&b, 2000);
+	CHECK(!bt_ptt(&b));
+	// a payload cut short that takes the button's release with it
+	test_init(&b);
+	feed(&b, "+CONN=112233445566,PTT\r\n+PTTKEY=1\r\n");
+	allow_all(&b);
+	feed(&b, "+DATA:00,40\r\nabc\r\n+PTTKEY=0\r\n");
+	CHECK(bt_ptt(&b));
+	bt_stall(&b, 1000);
+	bt_stall(&b, 2000);
+	CHECK(!bt_ptt(&b));
+	// latched, a press on and the next off: an error between them changes nothing, or the second would key again
+	test_init(&b);
+	b.fob_toggle = true;
+	feed(&b, "+CONN=112233445566,PTT\r\n+PTTKEY=1\r\n");
+	allow_all(&b);
+	bt_at_error(&at, &b);
+	CHECK(bt_ptt(&b));
+	feed(&b, "+PTTKEY=1\r\n");
+	CHECK(!bt_ptt(&b));
+	test_init(&b);
+	feed(&b, "+CONN=112233445577,AG\r\n");
+	allow_all(&b);
+	feed(&b, "+HFREQ:1\r\n");
+	bt_at_error(&at, &b);
+	CHECK(bt_ptt(&b));
+	feed(&b, "+HFREQ:1\r\n");
+	CHECK(!bt_ptt(&b));
 }
 
 // --- The session ---
@@ -1214,6 +1287,7 @@ int main(void)
 	test_ctl();
 	test_rings();
 	test_errors();
+	test_lost_release();
 	test_session_direct();
 	test_session_restored();
 	test_session_wake();

@@ -30,8 +30,20 @@ static hrc7000_t *modem;
 // DMR transmit keys the whole RF per burst on the shared RF-burst task (dmr_rfburst.c), which keys the PA too
 static const hrc_rfburst_board_t rf_board = { .on = rt10_burst_on, .off = rt10_burst_off };
 
+#if CONFIG_AIR
+// The receive copy through this radio's RF chip: flat to about 2.2 kHz, and to 3.2 kHz with this measured inverse
+// (hardware-rt10.md 7.3)
+static const int16_t copy_eq[8] = { -971, 2339, -6191, 25629, -8920, 3921, -842, -156 };
+const hal_baseband_t rt10_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+#endif
+
 // air_verified: P25 and NXDN at 4800 bit/s checked both ways on air (hardware-rt10.md 7.3)
-static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = rt10_dmr_tx_end, .air_verified = true };
+static const hrc_dmr_board_t dmr_board = {
+	.burst = &rf_board, .tx_end = rt10_dmr_tx_end, .air_verified = true,
+#if CONFIG_AIR
+	.copy = &rt10_copy,
+#endif
+};
 
 // The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM audio path
 // isn't used on this radio (the FD6818 demodulates FM), so it stays off

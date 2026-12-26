@@ -11,7 +11,7 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | Workflow | Runs on | When | What |
 |---|---|---|---|
 | `ci.yml` | `ubuntu-24.04` | every push to `main` that changes source (below); by hand on any branch | the unit tests (once, with coverage and sanitizers), Python and license checks, every board's default build |
-| `pr-tests.yml` | `ubuntu-24.04` | every pull request; a fork's after a maintainer approves the run | `ci.yml`'s jobs and the manual check, for the files the pull request changes; `PR checks` gates the merge. A branch's only CI |
+| `pr-tests.yml` | `ubuntu-24.04` | every pull request, a fork's after a maintainer approves the run; the merge queue | `ci.yml`'s jobs and the manual check, for the files the pull request changes; `PR checks` gates the merge. A branch's only CI |
 | `nightly.yml` | `ubuntu-24.04` | 07:17 UTC daily when a file the firmware builds read changed since the last pass; by hand | the feature matrix of every board, `reuse lint` |
 | `site.yml` | `ubuntu-24.04` | a published release; by hand | asks Cloudflare Pages to build `main` again, for the new release's images. Pages itself builds every push ([website.md](website.md)); pull requests also build the site in the unit tests job |
 | `hil.yml` | `rfoundry-hil` (the bench Mac) | by hand; nightly only when `RFOUNDRY_HIL_SCHEDULE=true` | `tests/hil` against the radio and the SDR bench |
@@ -88,6 +88,12 @@ would ([release.md](release.md)). `checks` runs on every pull request: the Pytho
 among them) always, and the PDF manual build (as `manual.yml` does) when docs change (`manual.yml`'s paths). The last
 job, `PR checks`, always runs and fails when any job failed or was canceled. It is the one check the `main` ruleset
 requires, so a skipped job never holds a pull request up, and a new job only has to be added to its `needs` list.
+
+GitHub's merge queue runs the same workflow (`merge_group`) on the commit it is about to put on `main`: `main`, the
+pull requests ahead in the queue and this one. `changes` compares that commit with the queue's base, and `PR checks`
+reports on it as it does on a pull request. The run has the same read-only token, and its firmware builds report `pr`
+as their source, not `official` ([support-info.md](../spec/support-info.md)). The queue itself is the `main` ruleset's
+"Require merge queue" rule. It takes the squash commit's message from the pull request's title and description.
 
 The workflow is a plain `pull_request` run: the pull request's own copy of it, on its merge commit, on GitHub's
 hosted runners, with a read-only token that isn't stored in the checkout and no secrets. A fork's run waits until a
@@ -239,7 +245,7 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 | `host` | `make -C tests/host`, with each board's own tests (`boards/<b>/tests/host.mk`) |
 | `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25, NXDN and YSF tools), with zero warnings |
 | `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build and the flasher's tests |
-| `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`) |
+| `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`). Each default build's static RAM against the board's recorded figure ([ram.md](ram.md)) |
 | `licenses` | `tools/license_grep.sh` and `reuse lint` |
 | `similarity` | `tools/similarity_scan.py`, only with `RFOUNDRY_SIMILARITY_REFS` set |
 
