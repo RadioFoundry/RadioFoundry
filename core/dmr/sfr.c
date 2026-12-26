@@ -13,7 +13,6 @@
 #include "dmr/sfr.h"
 #include "dmr/dmrData.h"
 #include "dmr/call/dmr_lc.h"
-#include "fec/crc16.h"
 
 // ETSI TS 102 361-1 table D.2, I(95) first
 const uint8_t SFR_IDLE_INFO[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
@@ -295,6 +294,7 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		return SFR_RX_IGNORED;
 	}
 
+	bool header = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
 	bool terminator = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_TERMINATOR_LC);
 	bool newCall = (!e->rfCall || ((nowMs - e->rfLastMs) > SFR_RF_LOSS_MS));
 
@@ -330,6 +330,25 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		// A data call (CSBK, data header) is held until it's over: heard while the repeater sends, its bursts came
 		// out with bit errors (on-air test 17: every CSBK and data header heard keyed failed its CRC)
 		e->rfHold = !e->noDataHold && !isVoiceCallBurst(b);
+		e->rfPiHold = false;
+		e->rfHeld = false;
+		e->rfTail = e->count;
+	}
+
+	// An encrypted call is held until its PI header, which is sent once: heard while the repeater sends, it often had
+	// bit errors, and an HR_C7000 then lost the call's first 0.8 s (gotchas 14.17). Also after a CSBK, or keyed again
+	// after a terminator that was missed
+	bool holdStart = header && ((b->payload[2] & DMR_SVC_PRIVACY) != 0) && !e->rfClean && !e->rfPiHold &&
+			(newCall || e->rfHold || ((nowMs - e->rfLastMs) > 90));
+
+	if (holdStart)
+	{
+		if (!e->rfHold)
+		{
+			e->rfTail = e->count;
+		}
+		e->rfPiHold = true;
+		e->rfHeld = true;
 	}
 
 	if (isVoiceCallBurst(b))
@@ -360,12 +379,28 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		sfrDedupReset(&e->rfDedup);
 	}
 
+	if (e->rfPiHold && !holdStart)
+	{
+		if (header)
+		{
+			return SFR_RX_COPY;// one header goes out: the others would only add to the delay
+		}
+		e->rfPiHold = false;// the PI header, or the voice of a call that has none or whose PI header wasn't read
+	}
+
+	// Behind a header not sent yet (the key-up takes longer than 90 ms, or the hang's bursts go first), a copy would delay
+	// all of the call
+	if (header && !newCall && !holdStart && e->rfHdrWaits)
+	{
+		return SFR_RX_COPY;
+	}
+
 	if (!queuePush(e, b))
 	{
 		return SFR_RX_FULL;
 	}
 
-	queueAt(e, e->count - 1)->flags &= ~SFR_BURST_FLAG_NET;
+	queueAt(e, e->count - 1)->flags = (b->flags & SFR_BURST_FLAG_MCU_CRC) | (e->rfHeld ? SFR_BURST_FLAG_LATE : 0);
 
 	if (terminator)
 	{
@@ -374,6 +409,25 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	}
 
 	return SFR_RX_REPEATED;
+}
+
+void sfrEngineRfFirst(sfrEngine_t *e, const sfrBurst_t *b)
+{
+	// Not for a call that is over, nor before bursts of an earlier one
+	if ((!e->rfCall && (e->count == 0)) || (e->rfTail != 0))
+	{
+		return;
+	}
+
+	if (e->count >= SFR_QUEUE_SIZE)
+	{
+		e->count--;// the newest burst is lost, as any that finds the queue full
+	}
+
+	e->head = (e->head + SFR_QUEUE_SIZE - 1) % SFR_QUEUE_SIZE;
+	e->count++;
+	memcpy(queueAt(e, 0), b, sizeof(sfrBurst_t));
+	queueAt(e, 0)->flags |= e->rfHeld ? SFR_BURST_FLAG_LATE : 0;
 }
 
 // The inbound call's LC from its embedded signaling (late entry: no header heard)
@@ -454,6 +508,7 @@ void sfrEngineFlush(sfrEngine_t *e)
 {
 	e->head = 0;
 	e->count = 0;
+	e->rfTail = 0;
 }
 
 bool sfrEngineEndHang(sfrEngine_t *e)
@@ -489,7 +544,12 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		e->rfHold = false;
 	}
 
-	if (e->rfHold)
+	if (e->rfPiHold && ((nowMs - e->rfLastMs) > SFR_PI_HOLD_MS))
+	{
+		e->rfPiHold = false;
+	}
+
+	if (sfrEngineHolding(e))
 	{
 		if (e->keyed)
 		{
@@ -511,13 +571,45 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		sfrBurst_t *b = queueAt(e, 0);
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
 
+		// Bursts wait in the queue: one lost before this one would close up, and the receivers count the superframe on.
+		// A lost burst leaves the queue shorter. One with a wrong number doesn't, and would add to the call's delay
+		if ((b->flags & SFR_BURST_FLAG_LATE) != 0)
+		{
+			if ((b->kind == SFR_BURST_VOICE) && ((e->count <= e->txDepth) || e->rfTermQueued) &&
+			    (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
+			{
+				e->txSkipped++;
+				return SFR_TX_IDLE;
+			}
+			if (b->kind == SFR_BURST_VOICE)
+			{
+				e->txNext = (b->type + 1) % 6;
+			}
+			else
+			{
+				e->txNext = 0;
+				e->txDepth = e->count;
+			}
+			e->txSkipped = 0;
+		}
+
+		bool tail = (origin == 0) && (e->rfTail != 0);// a call's before the one being heard
+
+		if (tail)
+		{
+			e->rfTail--;
+		}
+
 		memcpy(out, b, sizeof(sfrBurst_t));
 		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
 		e->count--;
 
 		if (out->kind == SFR_BURST_VOICE)
 		{
-			memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			if (!tail)
+			{
+				memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			}
 			e->txLcOrigin = origin;
 			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
 		}
@@ -533,7 +625,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		}
 
 		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
-		if ((origin == 0) && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
+		if ((origin == 0) && !tail && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
 		{
 			e->rfCall = false;
 			e->rfBusy = false;
@@ -550,6 +642,10 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		// Gaps in a call (a burst lost on the inbound slot, the host late) are filled with idle bursts
 		if ((e->rfCall && !e->rfTot) || e->netStream)
 		{
+			if (e->txSkipped < 6)
+			{
+				e->txSkipped++;
+			}
 			return SFR_TX_IDLE;
 		}
 		if ((nowMs - e->lastTrafficMs) < e->cfg.hangMs)
@@ -651,48 +747,21 @@ bool sfrUplinkLost(sfrUplink_t *u, uint32_t nowMs)
 	return false;
 }
 
-// GF(256) multiply, primitive polynomial 0x11D (ETSI TS 102 361-1 B.3.6)
-static uint8_t gfMul(uint8_t a, uint8_t b)
-{
-	uint8_t p = 0;
-
-	while (b != 0)
-	{
-		if (b & 1)
-		{
-			p ^= a;
-		}
-		a = (uint8_t)((a << 1) ^ ((a & 0x80) ? 0x1D : 0x00));
-		b >>= 1;
-	}
-
-	return p;
-}
-
-// RS(12,9): generator x^3 + 14x^2 + 56x + 64, the parity stored highest first and masked
+// RS(12,9), the parity masked, or without its mask
 static bool rs129Ok(const uint8_t *info, uint8_t mask)
 {
-	static const uint8_t POLY[3] = { 64, 56, 14 };
-	uint8_t parity[3] = { 0, 0, 0 };
+	uint8_t p[3];
 
-	for (int i = 0; i < 9; i++)
-	{
-		uint8_t t = info[i] ^ parity[2];
+	dmr_rs129_parity(info, p);
+	uint8_t d = info[9] ^ p[0];
 
-		parity[2] = parity[1] ^ gfMul(POLY[2], t);
-		parity[1] = parity[0] ^ gfMul(POLY[1], t);
-		parity[0] = gfMul(POLY[0], t);
-	}
-
-	return ((info[9] ^ mask) == parity[2]) && ((info[10] ^ mask) == parity[1]) && ((info[11] ^ mask) == parity[0]);
+	return ((d == 0) || (d == mask)) && ((info[10] ^ p[1]) == d) && ((info[11] ^ p[2]) == d);
 }
 
-// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), masked, stored MSB first
-static bool crc16Ok(const uint8_t *info, uint8_t mask)
+// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), stored MSB first, masked or without its mask
+static bool crc16Ok(const uint8_t *info, uint16_t mask)
 {
-	uint16_t crc = (uint16_t)(fec_crc_ccitt(info, 10) ^ ((mask << 8) | mask));
-
-	return (info[10] == (crc >> 8)) && (info[11] == (crc & 0xFF));
+	return dmr_crc16_ok(info, mask) || dmr_crc16_ok(info, 0);
 }
 
 // The checksum masked as on air, or without its mask (in case the HR-C6000 takes it off in its RX RAM)
@@ -701,17 +770,17 @@ bool sfrDataBurstCrcOk(uint8_t dataType, const uint8_t *info)
 	switch (dataType)
 	{
 		case DMR_TYPE_VOICE_LC_HEADER:
-			return rs129Ok(info, 0x96) || rs129Ok(info, 0x00);
+			return rs129Ok(info, 0x96);
 		case DMR_TYPE_TERMINATOR_LC:
-			return rs129Ok(info, 0x99) || rs129Ok(info, 0x00);
+			return rs129Ok(info, 0x99);
 		case DMR_TYPE_PI_HEADER:
-			return crc16Ok(info, 0x69) || crc16Ok(info, 0x00);
+			return crc16Ok(info, DMR_CRC_MASK_PI);
 		case DMR_TYPE_CSBK:
-			return crc16Ok(info, 0xA5) || crc16Ok(info, 0x00);
+			return crc16Ok(info, DMR_CRC_MASK_CSBK);
 		case DMR_TYPE_MBC_HEADER:
-			return crc16Ok(info, 0xAA) || crc16Ok(info, 0x00);
+			return crc16Ok(info, DMR_CRC_MASK_MBC_HDR);
 		case DMR_TYPE_DATA_HEADER:
-			return crc16Ok(info, 0xCC) || crc16Ok(info, 0x00);
+			return crc16Ok(info, DMR_CRC_MASK_DATA_HDR);
 		default:
 			return true;
 	}

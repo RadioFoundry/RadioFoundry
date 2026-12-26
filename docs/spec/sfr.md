@@ -21,7 +21,7 @@ the keyed voice-RAM limit. See the [feature matrix](../feature-matrix.md) for ea
 
 | Layer | File | What it does |
 |---|---|---|
-| Logic | `core/dmr/sfr.c` | roles, channel settings, framing, the repeat queue and its rules (`sfrEngine_t`: RF priority, TOT, data hold, hang), voice dedup, late entry, the uplink rules, checksums, version suffix, the MMDVM trigger. No hardware |
+| Logic | `core/dmr/sfr.c` | roles, channel settings, framing, the repeat queue and its rules (`sfrEngine_t`: RF priority, TOT, data hold, PI header hold, hang), voice dedup, late entry, the uplink rules, checksums, version suffix, the MMDVM trigger. No hardware |
 | Runner | `core/dmr/sfrRunner.c` | the repeater roles on any modem behind `hal_dmr_modem_t`: received bursts filtered and fed to the engine, the outbound slot kept fed, an optional uplink to a host |
 | MMDVM SFR | `core/hotspot/hotspotSfr.c` | the MMDVM extension (version suffix, status flag 0x80, the space bytes, 108 extra status bytes, command 0xD5) and `hotspot.c`'s other mode (`hotspot_alt_t`) |
 | Standalone SFR | `core/radio/radio_sfr.c`, `core/radio/radio_sm.c`, `core/dmr/call/dmr_call.c` | a channel's role from its codeplug bytes; the repeater roles run the runner instead of the call stack; the user roles are the call stack's SFR user mode |
@@ -48,9 +48,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
 - **Runner behavior** (gotchas 14):
   - a burst the modem places on the outbound slot (`ts` = the outbound slot) is ignored: our echo or another
     repeater's;
-  - own echo: a burst with the kind, position and payload of one we put on air in the last 250 ms is dropped (the
-    HR_C6000 reports what it sent in empty inbound slots), except a voice header or terminator while an inbound call
-    is open: a header run is identical copies (gotchas 14.10);
+  - own echo: a burst with the kind, position and payload of one we put on air in the last 250 ms (130 ms in a held
+    call, gotchas 14.17) is dropped (the HR_C6000 reports what it sent in empty inbound slots), except a voice header or
+    terminator while an inbound call is open: a header run is identical copies (gotchas 14.10);
   - late entry: outside a voice call a lone voice A is held; a B 60 ms after it starts the call;
   - while keyed (or for a burst the modem reports out of step) the checksums are checked here, not taken from the
     chip: RS(12,9) of headers and terminators, CRC-CCITT of PI, CSBK, MBC and data headers. A header or terminator
@@ -59,13 +59,21 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     call's inbound color code instead of the unreliable EMB color code, with a 2 s rejoin window while the RF LC is
     still known;
   - keyed aligned to the inbound call (`DMR_TIMING_ALIGNED`, the outbound TS) when one is being heard, else on its own
-    slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem, one engine
-    decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
-    empty and is received, never an idle burst, which corrupts the inbound burst decoded next to it (gotchas 14.4,
-    `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
-    so it still goes out 90 ms later; after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill
-    its configured hang, then the repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and
-    beacons; `DMR_EV_TX_REJECTED` unkeys.
+    slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem (one in the hang
+    time, so the repeater is off in time for a call it holds; two with a second transmitter), one engine decision per outbound slot; a gap inside an
+    inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays empty and is received, never an idle burst, which
+    corrupts the inbound burst decoded next to it (gotchas 14.4, `sfr.tx_gaps`); a burst heard while such placeholders
+    wait in the modem takes the oldest one's slot (`tx_fill`), so it still goes out 90 ms later; a copy of a voice
+    header still waiting to go on air isn't repeated, as it would delay the whole call (gotchas 14.10);
+  - an encrypted call is held from its voice header until its PI header (gotchas 14.17): the repeater hears the PI
+    header with its transmitter off, then sends one header, the PI header and the voice. Without a PI header the call
+    starts at its first voice burst, or 240 ms after the last header. Such a call goes out later than 90 ms, and the
+    slot of a lost burst stays empty in it, so the superframe positions hold. No slot is left empty once the queue is
+    longer than when the call's voice began: bursts with wrong numbers would add to the delay. What the queue still
+    has of the call before goes out first, with that call's LC;
+  - after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill its configured hang, then the
+    repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and beacons; `DMR_EV_TX_REJECTED`
+    unkeys.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The
@@ -92,7 +100,8 @@ The runner assumes these of `hal_dmr_modem_t`; they are the open work for each r
 3. `dmr_tx_burst_t.sync_override`: the outbound sync (MS, BS, or TS1 / TS2 direct mode sync) on every burst.
 4. `DMR_BURST_IDLE` with the payload given (the ETSI idle message) and no CRC of its own (gotchas 14.4); data bursts
    with `host_crc` sent as they are; `DMR_BURST_EMPTY`: nothing sent in that slot (received with `tx_listen`).
-5. `DMR_EV_TX_SLOT_STARTED` once per burst taken from its queue, `DMR_EV_TX_DONE` after `tx_end` has drained it.
+5. `DMR_EV_TX_SLOT_STARTED` once per burst taken from its queue, `DMR_EV_TX_DONE` after `tx_end` has drained it, or when
+   it ran dry. `is_transmitting` is false by then: the runner takes the event as an earlier transmission's otherwise.
 6. An SFR channel never switches to repeater (RMO) mode on BS sync (gotchas 14.7).
 7. Optional, `tx_split(on)`: a radio with a second transmitter on another SoC sends the repeat there, while this modem
    only receives. The runner turns it on when it starts and off when it stops (`sfr.split` in the view); without it

@@ -517,6 +517,10 @@ static void testCrc(void)
 	CHECK(!sfrDataBurstCrcOk(DMR_TYPE_CSBK, built.payload), "CSBK bit error");
 	built.payload[3] ^= 0x10;
 	CHECK(!sfrDataBurstCrcOk(DMR_TYPE_DATA_HEADER, built.payload), "the CSBK's mask isn't a data header's");
+	built.payload[10] ^= 0xA5;
+	CHECK(!sfrDataBurstCrcOk(DMR_TYPE_CSBK, built.payload), "CSBK with half a mask");
+	built.payload[11] ^= 0xA5;
+	CHECK(sfrDataBurstCrcOk(DMR_TYPE_CSBK, built.payload), "unmasked CSBK");
 
 	for (int n = 0; n < 200; n++)
 	{
@@ -539,7 +543,7 @@ static void testCrc(void)
 		lc[10] = par[1];
 		lc[11] = par[0];
 		CHECK(sfrDataBurstCrcOk(DMR_TYPE_TERMINATOR_LC, lc) && sfrDataBurstCrcOk(DMR_TYPE_VOICE_LC_HEADER, lc), "unmasked RS %d", n);
-		lc[n % 9] ^= (uint8_t)(1 << (n % 8));
+		lc[n % 12] ^= (uint8_t)(1 << (n % 8));
 		CHECK(!sfrDataBurstCrcOk(DMR_TYPE_TERMINATOR_LC, lc), "terminator bit error %d", n);
 	}
 
@@ -789,6 +793,172 @@ static void testDataHold(void)
 	CHECK(!sfrEngineEndHang(&e), "not keyed");
 }
 
+// An encrypted call is held until its PI header: its receiver hears it with the repeater not sending. Bursts are heard
+// each 60 ms, and the outbound slot asked 30 ms after each. t: the talker's bursts, '.' one not heard; want: what goes
+// out from the slot after the first burst on, '.' nothing sent, '-' a slot left empty in the call
+static void privacyCase(const char *what, bool privacy, bool hang, const char *t, const char *want)
+{
+	static const char VOICE[] = "abcdef";
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_AUTO, 0);
+	uint8_t lc[9];
+	char got[64] = "";
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint32_t now = 90000;
+
+	memcpy(lc, LC1, 9);
+	lc[2] = privacy ? 0x40 : 0;
+	sfrEngineInit(&e, &cfg);
+	if (hang)
+	{
+		b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+		b = data(DMR_TYPE_TERMINATOR_LC, LC2);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now + 60);
+		for (int n = 0; n < 4; n++)
+		{
+			CHECK(sfrEngineInHang(&e) == (n > 1), "%s: hang (%d)", what, n);
+			CHECK(sfrEngineOutboundSlot(&e, now + 90 + 60 * n, &out) == SFR_TX_BURST, "%s: before it (%d)", what, n);
+		}
+		now += 360;
+	}
+	for (size_t n = 0; n < strlen(want); n++, now += 60)
+	{
+		char c = (n < strlen(t)) ? t[n] : '.';
+		const char *v = strchr(VOICE, c);
+
+		if (c != '.')
+		{
+			b = (v != NULL) ? voice((uint8_t)(v - VOICE), (uint8_t)n) :
+				data((c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : (c == 'C') ? DMR_TYPE_CSBK :
+				     DMR_TYPE_TERMINATOR_LC, (c == 'P' || c == 'C') ? NULL : lc);
+			sfrRxResult_t res = sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+
+			CHECK((res == SFR_RX_REPEATED) || ((res == SFR_RX_COPY) && (c == 'H')), "%s: burst %u", what, (unsigned)n);
+		}
+		switch (sfrEngineOutboundSlot(&e, now + 30, &out))
+		{
+			case SFR_TX_BURST:
+				got[n] = (out.kind == SFR_BURST_VOICE) ? VOICE[out.type] : (out.type == DMR_TYPE_VOICE_LC_HEADER) ? 'H' :
+					(out.type == DMR_TYPE_PI_HEADER) ? 'P' : (out.type == DMR_TYPE_CSBK) ? 'C' : 'T';
+				break;
+			case SFR_TX_IDLE:
+				got[n] = '-';
+				break;
+			case SFR_TX_END:
+				got[n] = 'E';
+				break;
+			default:
+				got[n] = '.';
+				break;
+		}
+	}
+	CHECK(strcmp(got, want) == 0, "%s: sent %s, not %s", what, got, want);
+}
+
+static void testPrivacyHold(void)
+{
+	privacyCase("clear call", false, false, "HHHabcdefabcT", "HHHabcdefabcT");
+	privacyCase("PI header heard", true, false, "HHHPabcdefabcT", "...HPabcdefabcT");
+	privacyCase("PI header lost", true, false, "HHH.abcdefabcT", "....HabcdefabcT");
+	privacyCase("no PI header", true, false, "HHHabcdefabcT", "...HabcdefabcT");
+	privacyCase("PI header heard, A lost", true, false, "HHHP.bcdefabcT", "...HP-bcdefabcT");
+	privacyCase("lost in the call", true, false, "HHHPabc.efabcdefabcT", "...HPabc-efabcdefabcT");
+	privacyCase("two lost in the call", true, false, "HHHPabc..fabcdefabcT", "...HPabc--fabcdefabcT");
+	privacyCase("the last burst but one lost", true, false, "HHHPabcdefabc.eT", "...HPabcdefabc-eT");
+	privacyCase("a second header only", true, false, ".HHPabcdefT", "...HPabcdefT");
+	privacyCase("first heard at the PI header", true, false, "PabcdefT", "PabcdefT");
+	privacyCase("headers only", true, false, "HHHHHHHHHabcT", ".........HabcT");
+	privacyCase("one header, then nothing", true, false, "H", "....H-T");
+	privacyCase("eight headers", true, false, "HHHHHHHHPabcdefT", "........HPabcdefT");
+	privacyCase("headers without end", true, false, "HHHHHHHHHHHHHHHHHHHH", "....................");
+	privacyCase("a CSBK first", true, false, "CHHPabcdefT", "...CHPabcdefT");
+	privacyCase("again, the terminator lost", true, false, "HPabcdef...HHPabcT", ".HPabcdef--E.HPabcT");
+	privacyCase("again, before the tail is out", true, false, "HPabcdefTHHPabcT", ".HPabcdefTEHPabcTT");
+	privacyCase("data right behind it", true, false, "HPabcdefTCCC", ".HPabcdefTE..CCC");
+	privacyCase("CSBKs, a burst lost", true, false, "CCCCCHPabc.efabcdefT", "......CCCCCHPabc-efabcdefT");
+	privacyCase("wrong numbers add one slot", true, false, "HHHPabcfabcfabcfabcT", "...HPabc-fabcfabcfabcT");
+	privacyCase("in the hang of a call", true, true, "HHHPabcdefT", "E..HPabcdefT");
+	privacyCase("a clear one in the hang", false, true, "HHHabcdefT", "HHHabcdefT");
+}
+
+// A burst lost near the end of a held call keeps its slot with the network's next stream queued behind the call
+static void testHeldEndThenNet(void)
+{
+	static const char HEARD[] = "CCCCHPabc.efT", WANT[] = ".....CCCCHPabc-efT";
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_HOTSPOT, SFR_FRAMING_AUTO, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint8_t lc[9];
+	char got[24] = "";
+
+	memcpy(lc, LC1, 9);
+	lc[2] = 0x40;
+	sfrEngineInit(&e, &cfg);
+	for (uint32_t n = 0, now = 1000; WANT[n] != 0; n++, now += 60)
+	{
+		char c = (n < strlen(HEARD)) ? HEARD[n] : '.';
+
+		if (c != '.')
+		{
+			b = ((c >= 'a') && (c <= 'f')) ? voice((uint8_t)(c - 'a'), (uint8_t)n) :
+				data((c == 'C') ? DMR_TYPE_CSBK : (c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : DMR_TYPE_TERMINATOR_LC,
+				     ((c == 'P') || (c == 'C')) ? NULL : lc);
+			sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+		}
+		if (c == 'T')
+		{
+			b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+			b.flags |= SFR_BURST_FLAG_NET;
+			for (int k = 0; k < 3; k++)
+			{
+				CHECK(sfrEngineNetBurst(&e, &b, NULL, now) == 0, "network header %d", k);
+			}
+		}
+		switch (sfrEngineOutboundSlot(&e, now + 30, &out))
+		{
+			case SFR_TX_BURST:
+				got[n] = (out.kind == SFR_BURST_VOICE) ? (char)('a' + out.type) : (out.type == DMR_TYPE_VOICE_LC_HEADER) ? 'H' :
+					(out.type == DMR_TYPE_PI_HEADER) ? 'P' : (out.type == DMR_TYPE_CSBK) ? 'C' : 'T';
+				break;
+			case SFR_TX_IDLE:
+				got[n] = '-';
+				break;
+			default:
+				got[n] = '.';
+				break;
+		}
+	}
+	CHECK(strcmp(got, WANT) == 0, "sent %s, not %s", got, WANT);
+}
+
+// What the queue still has of a call goes out with that call's LC when the next one is heard
+static void testTailLc(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_AUTO, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint32_t now = 1000;
+
+	sfrEngineInit(&e, &cfg);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+	for (uint8_t n = 0; n < 6; n++)
+	{
+		b = voice(n, n);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now += 60);
+	}
+	b = data(DMR_TYPE_TERMINATOR_LC, LC1);
+	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now += 60);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now += 60);
+	for (int n = 0; n < 9; n++)
+	{
+		CHECK(sfrEngineOutboundSlot(&e, now, &out) == SFR_TX_BURST, "burst %d of both calls", n);
+		CHECK(memcmp(sfrEngineTxLc(&e), (n < 8) ? LC1 : LC2, 9) == 0, "burst %d: its call's LC", n);
+	}
+}
+
 // A resync drops what's queued but keeps the call (its LC, busy)
 static void testFlush(void)
 {
@@ -834,6 +1004,9 @@ int main(void)
 	testFlush();
 	testDataThenVoice();
 	testDataHold();
+	testPrivacyHold();
+	testTailLc();
+	testHeldEndThenNet();
 	testLcGuess();
 	testRaw();
 	testCrc();
