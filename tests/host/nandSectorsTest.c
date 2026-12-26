@@ -9,7 +9,7 @@
 // operation in progress in one of several ways (a page half programmed with ECC failing, a page whose spare area
 // made it but not all of its data, a page that looks blank, an erase that left some pages) and fails everything after
 // it until the power comes back. After each cut the region is mounted again: every sector must hold its old or its new
-// content, whole, and no other sector may change.
+// content, whole, and no other sector may change. One read of a good page or mark can go wrong too (misread_t).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +44,9 @@ static uint32_t rec(void)
 }
 
 typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES } tear_t;
+// How a read of a good page goes wrong: it fails; one byte is wrong and the read reported good; the same, but the chip's
+// buffer holds the wrong byte, so the page reads wrong until another one has been read
+typedef enum { MISREAD_FAIL, MISREAD_BYTE, MISREAD_BUFFER, MISREAD_MODES } misread_t;
 
 static struct {
 	uint16_t ppb, blocks;
@@ -61,6 +64,9 @@ static struct {
 	tear_t tear;
 	bool off;					// power cut: everything fails
 	uint32_t reads;
+	uint32_t misread_at;				// 0: none armed; else the read (counted from here) that goes wrong
+	misread_t misread;
+	uint32_t stuck_page, stuck_col;			// MISREAD_BUFFER: the wrong byte in the chip's buffer
 } nand;
 
 static uint32_t rng = 12345;
@@ -77,6 +83,7 @@ static void nand_create(uint16_t blocks, uint16_t ppb)
 	nand.ppb = ppb;
 	memset(nand.data, 0xFF, sizeof(nand.data));
 	nand.flip_page = NAND_SECTORS_NO_PAGE;
+	nand.stuck_page = NAND_SECTORS_NO_PAGE;
 }
 
 static void factory_bad(uint16_t b)
@@ -103,14 +110,41 @@ static bool op_begin(bool *torn)
 	return true;
 }
 
+// This read is the one armed to go wrong
+static bool misread_now(void)
+{
+	return nand.misread_at != 0 && --nand.misread_at == 0;
+}
+
 static bool sim_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len)
 {
 	(void)ctx;
-	if (nand.off || page >= (uint32_t)nand.blocks * nand.ppb || column + len > RAW || nand.ecc_fail[page]) {
+	if (nand.off || page >= (uint32_t)nand.blocks * nand.ppb || column + len > RAW) {
+		return false;
+	}
+	if (page != nand.stuck_page) {
+		nand.stuck_page = NAND_SECTORS_NO_PAGE;		// the buffer holds this page now, readable or not
+	}
+	if (nand.ecc_fail[page]) {
 		return false;
 	}
 	nand.reads++;
 	memcpy(buf, &nand.data[page][column], len);
+	if (misread_now()) {
+		uint32_t at = rnd() % len;
+		if (nand.misread == MISREAD_FAIL) {
+			return false;
+		}
+		if (nand.misread == MISREAD_BUFFER) {
+			nand.stuck_page = page;
+			nand.stuck_col = column + at;
+		} else {
+			((uint8_t *)buf)[at] ^= 0x10;
+		}
+	}
+	if (page == nand.stuck_page && nand.stuck_col >= column && nand.stuck_col < column + len) {
+		((uint8_t *)buf)[nand.stuck_col - column] ^= 0x10;
+	}
 	return true;
 }
 
@@ -224,7 +258,14 @@ static bool sim_block_bad(void *ctx, uint16_t b, bool *bad)
 	if (nand.off || b >= nand.blocks) {
 		return false;
 	}
+	nand.reads++;
 	*bad = nand.data[b * nand.ppb][sim_page] != 0xFF;
+	if (misread_now()) {
+		if (nand.misread == MISREAD_FAIL) {
+			return false;
+		}
+		*bad = !*bad;
+	}
 	return true;
 }
 
@@ -293,17 +334,25 @@ static void fill(uint8_t *b, uint32_t len, uint32_t seed)
 	}
 }
 
-static bool matches_model(void)
+// The first sector that differs from the model, ns.sectors when none does
+static uint32_t differs(void)
 {
 	static uint8_t buf[NAND_SECTORS_SECTOR];
-	for (uint32_t s = 0; s < ns.sectors; s++) {
-		if (!nand_sectors_read(&ns, s * NAND_SECTORS_SECTOR, buf, sizeof(buf)) ||
-		    memcmp(buf, &model[s * NAND_SECTORS_SECTOR], sizeof(buf)) != 0) {
-			printf("  sector %u differs\n", (unsigned)s);
-			return false;
-		}
+	uint32_t s = 0;
+	while (s < ns.sectors && nand_sectors_read(&ns, s * NAND_SECTORS_SECTOR, buf, sizeof(buf)) &&
+	       memcmp(buf, &model[s * NAND_SECTORS_SECTOR], sizeof(buf)) == 0) {
+		s++;
 	}
-	return true;
+	return s;
+}
+
+static bool matches_model(void)
+{
+	uint32_t s = differs();
+	if (s < ns.sectors) {
+		printf("  sector %u differs\n", (unsigned)s);
+	}
+	return s == ns.sectors;
 }
 
 // A write through the layer and into the model (NOR: bits only cleared)
@@ -885,6 +934,74 @@ static void test_power_cuts(void)
 		}
 	}
 	CHECK(gc);
+}
+
+// One read of a mount goes wrong though the page is good, at every read in turn and in each way: every sector is right in
+// that start and after the next clean one, and no good page is set aside, but a page torn by a power cut still is. A
+// start without a wrong read repeats only the reads of what is wrong every time (rereads: how many)
+static void misread_everywhere(const char *name, uint16_t torn, uint16_t rereads)
+{
+	static uint8_t snap[sizeof(nand)];
+	uint32_t starts = 0, wrong = 0, stayed = 0, refused = 0;
+	nand_sectors_stats_t st;
+	nand.off = false;
+	nand.cut_at = 0;
+	memcpy(snap, &nand, sizeof(nand));
+	uint32_t reads = nand.reads;
+	CHECK(remount());
+	uint32_t total = nand.reads - reads;
+	CHECK(matches_model());
+	nand_sectors_get_stats(&ns, &st);
+	CHECK(st.torn == torn && st.rereads == rereads);
+	for (unsigned mode = 0; mode < MISREAD_MODES; mode++) {
+		for (uint32_t n = 1; n <= total; n++) {
+			memcpy(&nand, snap, sizeof(nand));
+			nand.misread = (misread_t)mode;
+			nand.misread_at = n;
+			starts++;
+			bool up = remount();
+			nand_sectors_get_stats(&ns, &st);
+			refused += !up;
+			wrong += up && (differs() != ns.sectors || st.torn != torn);
+			nand.misread_at = 0;
+			stayed += !remount() || differs() != ns.sectors;
+			CHECK(nand.violations == 0);
+		}
+	}
+	printf("  one wrong read, %s: %u starts, %u without storage, %u with a wrong sector, %u wrong after the next\n", name,
+	       (unsigned)starts, (unsigned)refused, (unsigned)wrong, (unsigned)stayed);
+	CHECK(refused == 0 && wrong == 0 && stayed == 0);
+}
+
+static void test_misreads(void)
+{
+	// Sectors rewritten, erased and never written; blocks full, part full, superseded and blank, one of them bad
+	nand_create(8, 8);
+	memset(model, 0xFF, sizeof(model));
+	factory_bad(5);
+	CHECK(mount(8, 8, 8));
+	for (uint32_t i = 0; i < 14; i++) {
+		CHECK(rewrite_both(i % 7, i + 40));
+	}
+	CHECK(erase_both(2 * NAND_SECTORS_SECTOR));
+	misread_everywhere("rewritten sectors", 0, 2);	// the bad block's mark
+
+	// A block with one page in use: nothing else in it says whose it is
+	fresh(6, 8, 4);
+	CHECK(rewrite_both(1, 1) && remount() && erase_both(NAND_SECTORS_SECTOR));
+	misread_everywhere("a block with one page", 0, 0);
+
+	// The newest record torn by a power cut, its spare area good: the one before it counts
+	fresh(6, 8, 4);
+	for (uint32_t s = 0; s < 3; s++) {
+		CHECK(rewrite_both(s, s + 60));
+	}
+	static uint8_t b[NAND_SECTORS_SECTOR];
+	memset(b, 0, sizeof(b));
+	nand.tear = TEAR_DATA;
+	nand.cut_at = nand.ops + rec();
+	CHECK(!nand_sectors_replace(&ns, 2 * NAND_SECTORS_SECTOR, b));
+	misread_everywhere("a torn page", 1, 2);
 }
 
 // --- core/storage and core/settings on the layer, through a hal_flash_t ---
@@ -1667,6 +1784,7 @@ static void run_suites(uint32_t page_size)
 	test_factory_mark();
 	test_tail_and_claimed();
 	test_power_cuts();
+	test_misreads();
 	test_settings();
 	test_cps();
 }

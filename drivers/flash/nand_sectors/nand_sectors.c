@@ -40,6 +40,7 @@
 #define REC_MAX		(NAND_SECTORS_SECTOR / NAND_SECTORS_PAGE_MIN)	// pages in a data record, at most
 #define CHUNK		NAND_SECTORS_CHUNK
 #define ATTEMPTS	3u
+#define READS		3u	// a page counts as torn, foreign or bad only if this many reads in a row say so (again)
 // Static wear leveling: after this many blocks opened, the block holding the oldest data is emptied into the stream,
 // so blocks full of data that never changes (a codeplug) take their turn too. Costs at most one block's copy per
 // LEVEL_EVERY blocks written
@@ -159,7 +160,22 @@ static void busy(const nand_sectors_t *ns)
 	}
 }
 
-static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
+// A read of the page wasn't good. True: read it again (*n counts the reads, from 0). A single read can go wrong while the
+// data in the flash is good (a bit error between the chip and the MCU), and the mount writes an older record over what
+// it leaves out. A page torn by a power cut reads wrong every time. The chip keeps the last page in its buffer, so a
+// neighbor is read first: the next read then comes from the flash, not from the buffer
+static bool again(nand_sectors_t *ns, uint32_t page, unsigned *n)
+{
+	uint8_t b;
+	if (++*n >= READS) {
+		return false;
+	}
+	ns->stats.rereads++;
+	ns->dev->read(ns->dev->ctx, page != 0 ? page - 1u : 1u, 0, &b, 1);
+	return true;
+}
+
+static meta_state_t read_meta_once(nand_sectors_t *ns, uint32_t page, meta_t *m)
 {
 	uint8_t b[META_LEN];
 	if (!ns->dev->read(ns->dev->ctx, page, meta_col(ns), b, sizeof(b))) {
@@ -183,6 +199,16 @@ static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 	return META_VALID;
 }
 
+static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
+{
+	unsigned n = 0;
+	meta_state_t st;
+	do {
+		st = read_meta_once(ns, page, m);
+	} while (st == META_INVALID && again(ns, page, &n));
+	return st;
+}
+
 // CRC-32 of a page's data as the chip reads it now
 static bool page_crc(nand_sectors_t *ns, uint32_t page, uint32_t *out)
 {
@@ -196,6 +222,20 @@ static bool page_crc(nand_sectors_t *ns, uint32_t page, uint32_t *out)
 	}
 	*out = ~crc;
 	return true;
+}
+
+// A page of a record reads back whole: its spare area checks and its data matches the CRC there
+static bool page_good(nand_sectors_t *ns, uint32_t page)
+{
+	unsigned n = 0;
+	do {
+		meta_t m;
+		uint32_t crc;
+		if (read_meta_once(ns, page, &m) == META_VALID && page_crc(ns, page, &crc) && crc == m.dcrc) {
+			return true;
+		}
+	} while (again(ns, page, &n));
+	return false;
 }
 
 static bool is_data(uint16_t e)
@@ -234,6 +274,19 @@ static uint16_t free_blocks(const nand_sectors_t *ns)
 	return n;
 }
 
+// The bad-block mark of block b. One that can't be read counts as bad: the block is left alone
+static bool block_bad(nand_sectors_t *ns, uint16_t b)
+{
+	unsigned n = 0;
+	do {
+		bool bad;
+		if (ns->dev->block_bad(ns->dev->ctx, b, &bad) && !bad) {
+			return false;
+		}
+	} while (again(ns, (uint32_t)b * ppb(ns), &n));
+	return true;
+}
+
 static void retire(nand_sectors_t *ns, uint16_t b)
 {
 	ns->dev->mark_bad(ns->dev->ctx, b);
@@ -251,10 +304,10 @@ static void retire(nand_sectors_t *ns, uint16_t b)
 typedef enum { BLOCK_BLANK, BLOCK_OURS, BLOCK_TORN, BLOCK_FOREIGN } block_kind_t;
 typedef enum { PAGE_BLANK, PAGE_OURS, PAGE_UNREADABLE, PAGE_OTHER } page_kind_t;
 
-static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
+static page_kind_t page_kind_once(nand_sectors_t *ns, uint32_t page)
 {
 	meta_t m;
-	meta_state_t st = read_meta(ns, page, &m);
+	meta_state_t st = read_meta_once(ns, page, &m);
 	if (st == META_VALID) {
 		return PAGE_OURS;
 	}
@@ -276,6 +329,16 @@ static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
 		}
 	}
 	return st == META_INVALID ? PAGE_UNREADABLE : PAGE_BLANK;
+}
+
+static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
+{
+	unsigned n = 0;
+	page_kind_t k;
+	do {
+		k = page_kind_once(ns, page);
+	} while (k != PAGE_OURS && k != PAGE_BLANK && again(ns, page, &n));
+	return k;
 }
 
 // The layer erases every block itself before it programs the first page, so a valid record on page 0 or page 1
@@ -677,9 +740,8 @@ static bool mount_verify(nand_sectors_t *ns)
 		}
 		busy(ns);
 		for (uint32_t h = 0; h < rec_pages(ns); h++) {
-			uint32_t page = entry_page(e) + h, crc;
-			meta_t m;
-			if (read_meta(ns, page, &m) != META_VALID || !page_crc(ns, page, &crc) || crc != m.dcrc) {
+			uint32_t page = entry_page(e) + h;
+			if (!page_good(ns, page)) {
 				if (ns->excluded_count >= NAND_SECTORS_EXCLUDE) {
 					return false;	// more than a power cut leaves: take the map as it is
 				}
@@ -746,10 +808,7 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 	// Foreign data anywhere in the region: no mount, nothing programmed or erased. The owner decides what to do
 	for (uint16_t b = 0; b < d->blocks; b++) {
 		busy(ns);
-		bool bad = false;
-		if (!d->block_bad(d->ctx, b, &bad)) {
-			bad = true;		// unreadable: left alone
-		}
+		bool bad = block_bad(ns, b);
 		ns->flags[b] = bad ? F_BAD : 0;
 		if (!bad && block_kind(ns, b) == BLOCK_FOREIGN) {
 			found_foreign(ns, b);
