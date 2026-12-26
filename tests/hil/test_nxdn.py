@@ -30,8 +30,10 @@ op's disc stream). tools/bench/nxdntool.py disc (the firmware's own soft modem, 
 host) decodes it, the stream averaged down to the modem's rate first (at most 10 samples a symbol). The bench's 4FSK
 slicer (mode fsk4) is not used: at 2400 baud it loses frames of an over the discriminator decodes clean. Pass criteria:
 - one call, RAN TEST_RAN, from TEST_UNIT to group TEST_GROUP;
-- at least as many frames as the over's length gives, less MISSING_FRAMES (80 ms a frame at both rates);
-- voice frames handed on; at most MAX_CRC_FAIL SACCH and FACCH1 CRC failures;
+- at least as many frames as the over's length gives, less MISSING_MS (a frame is 80 ms at 4800 bit/s, 40 ms at 9600);
+- voice frames handed on; the call's release heard; at most MAX_CRC_FAIL SACCH and FACCH1 CRC failures from the call's
+  first frame to its release. The recording is longer than the call, and the decoder takes some of the static around it
+  for frames: those are printed, not counted;
 - on the radio: nxdn.tx_calls one more, no nxdn.tx_underruns.
 Skipped where the radio's air interface can't transmit the rate (`nxdn.fit4800` / `nxdn.fit9600` without TX).
 
@@ -91,8 +93,8 @@ READY_S = 20.0          # NXDN running and its modem ready (nxdn.ready): a modem
 SPEECH_FRAMES = {"9600": 64, "4800": 136}   # voice frames of the recording that fit FSK4_HEX_MAX symbols with the lead
 SPEECH_LATE = 8         # voice frames of a call's start a receiver may miss before its VCALL is in
 PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py)
-FRAME_MS = 80.0
-MISSING_FRAMES = 4      # the decoder's sync takes a frame or two to find the carrier, the release frame ends it
+FRAME_SYMS = 192
+MISSING_MS = 320        # the decoder's sync takes a frame or two to find the carrier, the release frame ends it
 MAX_CRC_FAIL = 1
 MODEM_LATE = 12         # voice frames of an over a modem's encoder may miss: the header ahead of the voice, its start
 TEST_RAN = 5
@@ -351,20 +353,28 @@ def check_over(over, rate, ran, src, dst):
     job, grew = over
     m = nxdntool.summary(nxdn_decode(job, rate))
     print(f"\nnxdn off air at {rate} bit/s: {nxdntool.summary_text(m)}")
-    assert m["calls"] == 1, f"{m['calls']} calls"
-    assert m["ran"] == ran, f"RAN {m['ran']}, the radio's {ran}"
-    assert m["src"] == src and m["dst"] == dst and m["type"] == "group", \
-        f"call {m['type']} {m['src']} -> {m['dst']}, the radio's group {src} -> {dst}"
-    want = PTT_S * 1000 / FRAME_MS
-    assert m["frames"] >= want - MISSING_FRAMES, f"{m['frames']} frames in a {PTT_S} s over (about {want:.0f})"
-    assert m["voice"] > 0, "no voice frames handed on"
-    assert m["crc_fail"] <= MAX_CRC_FAIL, f"{m['crc_fail']} SACCH / FACCH1 CRC failures"
+    check_call(m, rate, ran, src, dst)
     assert grew[0] == 1, f"the radio counted {grew[0]} NXDN calls"
     assert grew[1] == 0, "the air ran dry during the call"
     if grew[4]:
         # The modem's encoder gives the voice (modem-sct.md 7.2): one frame each 20 ms, silence only before the first
         assert grew[2] >= PTT_S * 1000 / 20 - MODEM_LATE, f"the modem gave {grew[2]} voice frames in a {PTT_S} s over"
         assert grew[3] <= MODEM_LATE, f"{grew[3]} silence frames stood in for the modem's"
+
+
+def check_call(m, rate, ran, src, dst):
+    """The decoded side of check_over, on nxdntool's summary m (test_nxdn_count.py runs it without a radio)"""
+    assert m["calls"] == 1, f"{m['calls']} calls"
+    assert m["ran"] == ran, f"RAN {m['ran']}, the radio's {ran}"
+    assert m["src"] == src and m["dst"] == dst and m["type"] == "group", \
+        f"call {m['type']} {m['src']} -> {m['dst']}, the radio's group {src} -> {dst}"
+    frame_ms = FRAME_SYMS * 1000 / RATES[rate][0]
+    want = PTT_S * 1000 / frame_ms
+    assert m["call_frames"] >= want - MISSING_MS / frame_ms, \
+        f"{m['call_frames']} frames in a {PTT_S} s over (about {want:.0f})"
+    assert m["voice"] > 0, "no voice frames handed on"
+    assert m["released"], "the call's release frame was not heard"
+    assert len(m["call_fails"]) <= MAX_CRC_FAIL, f"CRC failures in the call: {', '.join(m['call_fails'])}"
 
 
 @pytest.mark.hil_channels("dmr")
