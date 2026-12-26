@@ -35,8 +35,6 @@
 
 #define FD_ADDR7	0x71u	// 0xE2 / 0xE3 on the wire
 #define FD_REG_ID	0x00u
-#define FD_REG_LOCK	0x0Cu
-#define FD_LOCKED	0x0200u	// FD_REG_LOCK: the synthesizer is locked
 #define FD_REG_NOISE	0x65u
 #define FD_REG_RSSI	0x67u
 #define FD_VOLUME	8u	// fd6818sh_volume_word step (word 0xF6BD): the radio's volume is the analog knob after the chip
@@ -96,8 +94,6 @@ static const fd6818sh_cfg_t rt10_fd = {
 	.page0 = rt10_page0, .page0_n = N(rt10_page0), .page1 = rt10_page1, .page1_n = N(rt10_page1),
 	.agc = rt10_agc, .agc_n = N(rt10_agc), .after = rt10_after, .after_n = N(rt10_after),
 	.park_hz = 915000000u,
-	// The band words are the driver's own: a word from another band leaves the receiver deaf (hardware-rt10.md 7,
-	// gotchas.md 3.17)
 	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
 	.page1_or = 0x80,
 	.analog = rt10_analog, .analog_n = N(rt10_analog),
@@ -642,7 +638,7 @@ static void status(radio_status_t *st)
 #if CONFIG_SYNTH_LOCK
 	// A burst's TX retunes under this poll: only the receive state says anything
 	st->unlocked = !transmitting && !dmr_armed && fd.state == FD6818SH_STATE_RX &&
-		       (rfbus_read(&fd_bus.bus, FD_REG_LOCK) & FD_LOCKED) == 0u;
+		       (rfbus_read(&fd_bus.bus, FD6818_REG_CSS_STATUS) & FD6818_CSS_PLL_LOCK) == 0u;
 #endif
 }
 

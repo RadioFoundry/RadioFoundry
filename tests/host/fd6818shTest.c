@@ -329,11 +329,7 @@ static void test_fm_tx(void)
 static const rfbus_regval_t own_analog[] = {
 	{ 0x73, 0x4642 }, { 0x04, 0x0300 }, { FD6818SH_REG_PAGE, 1 }, { 0x17, 0x02BE }, { FD6818SH_REG_PAGE, 0 },
 };
-static const uint16_t own_edge[] = { 1120 };
-static const uint16_t own_word[] = { 0x1F80 };
-static const uint8_t own_dev[] = { 0x3A };
 static const fd6818sh_cfg_t own_cfg = {
-	.band_edge = own_edge, .band_word = own_word, .dev_high = own_dev, .bands = 1,
 	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
 	.page1_or = 0x80,
 	.analog = own_analog, .analog_n = sizeof own_analog / sizeof own_analog[0],
@@ -442,7 +438,6 @@ static void test_dmr_burst(void)
 // driver's, the board's receive AF word, and at a burst's TX the TX AF word ahead of the tune
 static const rfbus_regval_t own_digital[] = { { 0x43, 0x7E08 }, { 0x40, 0x3AD0 } };
 static const fd6818sh_cfg_t own_dmr_cfg = {
-	.band_edge = own_edge, .band_word = own_word, .dev_high = own_dev, .bands = 1,
 	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
 	.page1_or = 0x80,
 	.analog = own_analog, .analog_n = sizeof own_analog / sizeof own_analog[0],

@@ -1019,7 +1019,7 @@ A programming cable can hold the line low by itself. Then the flash starts whene
 
 The RT10 also receives on channels programmed from 16 to 575 MHz and from 719 to 1000 MHz, except in and next to the
 US cellular bands (824-849 and 869-894 MHz). The radio can't transmit there. Its receiver is built for 902-928 MHz, so
-expect to hear only strong signals elsewhere.
+expect to hear only strong signals elsewhere. The radio has no AM reception, so aircraft on 108-137 MHz can't be heard.
 
 ### What the RT10 lacks today
 

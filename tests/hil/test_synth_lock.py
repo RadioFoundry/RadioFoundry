@@ -21,6 +21,15 @@ def tune(radio, hz):
     return radio.wait_for(lambda v: v.get("rx_hz") == str(hz), 3.0, what=f"VFO at {hz}")
 
 
+def register_map(radio):
+    """Which register map the radio's driver uses: the one whose state register holds the RX word (some buses read bit 2
+    of it as 1). Called while the radio receives"""
+    held = {m[0]: radio.link.chip_reg(FD6818_CHIP, m[0]) & 0xFFFF for m in (FD6818_MAP, FD6818SH_MAP)}
+    found = [m for m in (FD6818_MAP, FD6818SH_MAP) if held[m[0]] & ~4 == m[2]]
+    assert len(found) == 1, f"the RX word in one state register expected: {({hex(r): hex(v) for r, v in held.items()})}"
+    return found[0]
+
+
 def force(radio, regs, hz):
     """The chip on hz by register writes, past the firmware's band check"""
     state, idle, rx = regs
@@ -39,22 +48,25 @@ def test_lock_lost_and_back(radio):
     rf = radio.link.support().get("hw.rf", "")
     if not rf.startswith("FD6818 "):
         skip("no_hw", f"this test forces a lost lock by FD6818 register writes; the RF chip is {rf or 'not named'}")
+    if "VFO" in radio.features() and "FM" not in radio.features():
+        skip("not_built", "built with the VFO but without FM")
     radio.go_home()
     if "VFO" not in radio.features():
         # The channel the radio is on, and its own frequency written back: nothing here retunes it from the host
         home = int(radio.core()["rx_hz"])
         radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked at the start")
-        force(radio, FD6818SH_MAP, GAP_HZ)
+        regs = register_map(radio)
+        force(radio, regs, GAP_HZ)
         try:
             radio.wait_for(lambda v: v.get("rx_unlocked") == "1", 2.0, what="lock lost reported")
         finally:
-            force(radio, FD6818SH_MAP, home)
+            force(radio, regs, home)
         radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked again")
         return
     with radio.vfo_session():
         tune(radio, HOME_HZ)
         radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked at the start")
-        force(radio, FD6818_MAP, GAP_HZ)
+        force(radio, register_map(radio), GAP_HZ)
         try:
             # 8 polls of 25 ms, a recalibration that doesn't help, then lost: well inside 2 s
             radio.wait_for(lambda v: v.get("rx_unlocked") == "1", 2.0, what="lock lost reported")
