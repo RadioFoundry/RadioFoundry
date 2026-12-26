@@ -7,7 +7,7 @@
 import { openBundle, CODEPLUG_SPAN } from "./backup.js";
 import { startsWith } from "./bytes.js";
 import { classify } from "../codeplug/detect.js";
-import { extent } from "../codeplug/iddb.js";
+import { AREA1, HEADER, extent } from "../codeplug/iddb.js";
 import { TFTP_SIZE } from "../codeplug/image.js";
 import { STOCK, RDT_MD380, RDT_UV380 } from "../codeplug/stock_tyt.js";
 import { DM32_STOCK } from "../codeplug/stock_baofeng.js";
@@ -131,30 +131,41 @@ async function fromBackup(bytes, keys = false) {
 	const { meta, parts } = await openBundle(bytes);
 	const name = `codeplug-${meta.radio.board}.bin`;
 	const spi = parts.get("spi-flash");
-	const noKeys = keys ? "factory_no_keys" : null;	// a factory codeplug's aren't converted
+	const notes = keys ? ["factory_no_keys"] : [];	// a factory codeplug's aren't converted
 	// an HR_C7000 radio's backup taken before RadioFoundry was installed: its data flash holds the factory codeplug
 	const data = parts.get("c7000-data") || parts.get("c7000-data-start");
 	if (!spi && data && meta.firmware_now?.kind !== "rfoundry" && classify(data.data).layout === DM32_STOCK) {
-		return { name, data: await fromDm32(data.data), note: noKeys };
+		return { name, data: await fromDm32(data.data), notes };
 	}
 	// a radio with a smaller memory chip gives a shorter read: enough when it covers the codeplug's regions
 	if (!spi || spi.data.length < TFTP_SIZE) throw fail("no_spi", "this backup has no SPI flash read covering the codeplug");
 	const { layout } = classify(spi.data);
 	// a backup taken right after RadioFoundry was installed still holds the factory codeplug
-	if (STOCK[layout]) return { name, data: await fromStock(spi.data, layout), note: noKeys };
-	// none at address 0, where a radio with its codeplug elsewhere can keep its own settings
-	const { decodeArea } = await import("../codeplug/kv.js");
-	if (layout === "blank" && !extent(spi.data) && !["valid", "newer"].includes(decodeArea(spi.data).state)) throw fail("no_codeplug", "this backup has no codeplug where this page looks for one");
+	if (STOCK[layout]) return { name, data: await fromStock(spi.data, layout), notes };
 	if (layout === "unknown") throw fail("unknown_layout", "the codeplug in this backup is in a layout this page cannot read");
 	const { imageFrom, areaUnreadable, dropUnreadable, saveBytes } = await import("../editor/files.js");
 	const { clearUnused } = await import("../codeplug/unused.js");
 	const { withoutSecrets } = await import("../codeplug/channelmodes.js");
 	const image = imageFrom(spi.data);
+	const badArea = areaUnreadable(image.bytes), cut = extent(spi.data) > spi.data.length;
+	// none at address 0, where a radio with its codeplug elsewhere can keep its own settings
+	const { decodeArea } = await import("../codeplug/kv.js");
+	if (layout === "blank" && decodeArea(image.bytes).state !== "newer" && !await holdsAny(image)) throw fail("no_codeplug", "this backup has no codeplug where this page looks for one");
 	withoutSecrets(image.bytes, keys);
-	const note = !keys && areaUnreadable(image.bytes) ? "area_left_out" : null;
-	if (note) dropUnreadable(image.bytes);
+	if (badArea && !keys) dropUnreadable(image.bytes);
+	if (cut) image.bytes.fill(0xFF, AREA1, AREA1 + HEADER);	// a database the backup holds only a part of
 	clearUnused(image.bytes);	// another firmware's keys can be left there
-	return { name: keys ? name.replace(/\.bin$/, "-keys.bin") : name, data: saveBytes(image).slice(), note };	// with its whole DMR ID database
+	return {
+		name: keys ? name.replace(/\.bin$/, "-keys.bin") : name, data: saveBytes(image).slice(),	// with its whole DMR ID database
+		notes: [...(badArea ? [keys ? "area_as_is" : "area_left_out"] : []), ...(cut ? ["ids_left_out"] : [])],
+	};
+}
+
+// Whether an image has anything of a codeplug, also with no channel or contact
+async function holdsAny(image) {
+	const { decode, CodeplugImage } = await codeplugModules();
+	const all = (i) => JSON.stringify({ ...decode(i), base: null, opened: null });
+	return all(image) !== all(CodeplugImage.from(new Uint8Array(CODEPLUG_SPAN).fill(0xFF)));
 }
 
 async function codeplugModules() {

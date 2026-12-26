@@ -42,7 +42,7 @@ input?.addEventListener("change", async () => {
 					const a = Object.assign(document.createElement("a"), { href: url, download: r.name });
 					a.click();
 					setTimeout(() => URL.revokeObjectURL(url), 10000);
-					if (r.note) li.append(el("p", t(`tools.convert.note.${r.note}`), "notice"));
+					for (const n of r.notes || []) li.append(el("p", t(`tools.convert.note.${n}`), "notice"));
 				} catch (e) {
 					li.append(el("p", e.code ? t(`tools.convert.err.${e.code}`, e.params || {}) : e.message, "notice bad"));
 				}

@@ -15,7 +15,8 @@ import { newSystem, countSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KV_ADDR, KV_SIZE, KEYS as AREA_KEYS } from "../static/js/codeplug/kv.js";
 import { write as writeIddb, extent } from "../static/js/codeplug/iddb.js";
 import { clearUnused } from "../static/js/codeplug/unused.js";
-import { decode } from "../static/js/codeplug/model.js";
+import { decode, empty, encode } from "../static/js/codeplug/model.js";
+import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { classify } from "../static/js/codeplug/detect.js";
 import { unzip } from "../static/js/flasher/zip.js";
 
@@ -222,13 +223,20 @@ test("the Tools page's backup conversions: no keys, or only the codeplug's own",
 	spi[KV_ADDR + 8] ^= 1;	// an area that can't be read
 	const damaged = await backup(spi), left = await without.convert(damaged);
 	assert.deepEqual(found(left.data), []);
-	assert.deepEqual([left.note, (await withKeys.convert(damaged)).note], ["area_left_out", null]);
+	assert.deepEqual([left.notes, (await withKeys.convert(damaged)).notes], [["area_left_out"], ["area_as_is"]]);
 	const settings = new Uint8Array(0x200000).fill(0xFF);	// systems alone, no channel
 	settings.set(withKey(KEYS.now).bytes.subarray(...AREA), AREA[0]);
 	assert.deepEqual(found((await withKeys.convert(await backup(settings))).data), ["now"]);
+	const bare = empty();	// a new codeplug, with nothing but the operator's own ID
+	bare.general.dmrId = 9990001;
+	const fresh = new Uint8Array(0x200000).fill(0xFF);
+	fresh.set(encode(bare).bytes.subarray(0, 0x120000));
+	for (const c of [without, withKeys]) assert.equal(decode(CodeplugImage.from((await c.convert(await backup(fresh))).data)).general.dmrId, 9990001);
 	// a radio with its codeplug elsewhere can keep its own settings in the first megabyte
 	const other = new Uint8Array(0x200000).fill(0xFF);
 	other.set(Buffer.from(KEYS.ring, "hex"), 0x100400);
+	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other)), (e) => e.code === "no_codeplug");
+	other.fill(0x5A, ...AREA);	// its data where the settings area would be
 	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other)), (e) => e.code === "no_codeplug");
 });
 
@@ -243,6 +251,9 @@ test("the Tools page's backup conversions keep a DMR ID database whole", async (
 		const { name, data } = await c.convert(await backup(spi));
 		sameBytes(data.slice(0x20000), spi.slice(0x20000, end));
 		assert.equal(detect(data, name)?.id, "openfw-image", "the Tools page takes its own file");
+		// a read that stopped inside the database: the codeplug without it, and the page says so
+		const part = await c.convert(await backup(spi.slice(0, 0x130000)));
+		assert.deepEqual([part.notes, extent(part.data), part.data.length], [["ids_left_out"], 0, 0x120000]);
 	}
 });
 

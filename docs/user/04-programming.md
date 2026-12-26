@@ -312,7 +312,8 @@ and codeplug files too, and converts an original firmware codeplug to either.
 
 The Tools page also saves the codeplug in a radio backup as a codeplug file, with its DMR ID database. One conversion
 leaves out the encryption keys. The other, whose file name ends in `-keys`, includes the keys of the codeplug's systems,
-and anyone with that file can read them. The privacy keys set on the radio are in neither file.
+and anyone with that file can read them. The privacy keys set on the radio are in neither file. In a backup from
+before RadioFoundry was installed, both conversions give the same file, with no keys.
 
 Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.
