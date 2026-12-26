@@ -418,7 +418,7 @@ def test_dmr_audio_rx_strong_peer(radio, pytestconfig, request):
             _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem)
         finally:
             for step in (lambda: peer.link.ptt(False), lambda: peer.link.voice_test(False),
-                         lambda: peer.tx_gate(False), lambda: peer.restore(snap), peer.dmr_vfo_put_back):
+                         peer.tx_gate_end, lambda: peer.restore(snap), peer.dmr_vfo_put_back):
                 with contextlib.suppress(Exception):
                     step()
     finally:
