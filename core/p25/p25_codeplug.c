@@ -31,6 +31,7 @@ void p25_conv_decode(const uint8_t *b, int len, p25_conv_t *out)
 {
 	uint8_t sq = len >= 1 ? (uint8_t)(b[0] & 0x03u) : 0u;
 	out->squelch = sq == P25_SQUELCH_SELECTIVE ? P25_SQUELCH_SELECTIVE : P25_SQUELCH_NORMAL;
+	out->caller_iddb = len >= 1 && (b[0] & P25_CP_CALLER_IDDB) != 0;
 	uint16_t rx = nac_field(rd16(b, len, 1), P25_NAC_DEFAULT);
 	if (rx == P25_NAC_REPEAT_ANY) {
 		rx = P25_NAC_DEFAULT;		// a repeater's value, never a radio's
@@ -46,7 +47,8 @@ void p25_conv_decode(const uint8_t *b, int len, p25_conv_t *out)
 
 void p25_conv_encode(const p25_conv_t *c, uint8_t out[P25_CP_CONV_LEN])
 {
-	out[0] = c->squelch == P25_SQUELCH_SELECTIVE ? P25_SQUELCH_SELECTIVE : P25_SQUELCH_NORMAL;
+	out[0] = (uint8_t)((c->squelch == P25_SQUELCH_SELECTIVE ? P25_SQUELCH_SELECTIVE : P25_SQUELCH_NORMAL) |
+			   (c->caller_iddb ? P25_CP_CALLER_IDDB : 0u));
 	uint16_t tx_dflt = c->rx_nac == P25_NAC_ANY ? P25_NAC_DEFAULT : c->rx_nac;
 	wr16(&out[1], c->rx_nac == P25_NAC_DEFAULT ? 0u : (uint16_t)(P25_CP_NAC_SET | (c->rx_nac & 0x0FFFu)));
 	wr16(&out[3], c->tx_nac == tx_dflt ? 0u : (uint16_t)(P25_CP_NAC_SET | (c->tx_nac & 0x0FFFu)));

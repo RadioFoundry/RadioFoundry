@@ -48,6 +48,7 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
+#include "p25/p25_codeplug.h"	// a channel's caller name option (p25-codeplug.md 2)
 #endif
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
@@ -7306,24 +7307,75 @@ static bool air_running(void)
 	return on;
 }
 
-// The engine's view into the radio view. True when it changed
+#if CONFIG_P25 && CONFIG_DMR
+// The P25 channel running asks the DMR ID database for callers not in the contacts (p25-codeplug.md 2): a stored
+// conventional channel with the option set. Off everywhere else, as on NXDN, whose unit IDs are numbered apart from
+// DMR's, and on P25 systems whose unit IDs aren't RadioID's
+static bool air_caller_iddb(const radio_sm_t *sm)
+{
+#if CONFIG_NXDN
+	if (nxdn_now(sm)) {
+		return false;
+	}
+#endif
+	p25_conv_cfg_t cc;
+	return p25_conv_load(air_number(sm), &sm->view.ch, &cc) && cc.conv.caller_iddb;
+}
+#endif
+
+// The caller's name on P25 and NXDN (#1141): its private contact in the codeplug, the contacts these modes' talk
+// groups come from, then on a P25 channel that allows it the DMR ID database. Looked up once per caller ID (a search
+// reads flash). True when the name changed
+static bool air_name(radio_sm_t *sm, uint32_t src)
+{
+	if (src == sm->air_name_id) {
+		return false;
+	}
+	sm->air_name_id = src;
+	char name[CODEPLUG_NAME_LEN + 1] = "";
+	contact_t c;
+	if (src != 0 && codeplug_contact_find(src, false, &c)) {
+		memcpy(name, c.name, sizeof(name));
+	}
+#if CONFIG_P25 && CONFIG_DMR
+	else if (src != 0 && air_caller_iddb(sm)) {
+		char text[DMR_IDDB_TEXT_MAX + 1];
+		if (dmr_iddb_lookup(src, text, sizeof(text))) {
+			memcpy(name, text, CODEPLUG_NAME_LEN);	// "callsign name ...", cut as DMR's (find_name)
+		}
+	}
+#endif
+	if (strcmp(name, RADIO_AIR_SRC_NAME(&sm->view)) == 0) {
+		return false;
+	}
+	memcpy(RADIO_AIR_SRC_NAME(&sm->view), name, sizeof(name));
+	return true;
+}
+
+// The engine's view into the radio view, and its caller's name. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
+	bool moved = false;
+	uint32_t src = 0;
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
-		return radio_ysf_poll(&sm->view.ysf);
+		moved = radio_ysf_poll(&sm->view.ysf);
+		return air_name(sm, 0) || moved;	// YSF names its caller by callsign
 	}
 #endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
-		return radio_nxdn_poll(&sm->view.nxdn);
-	}
+		moved = radio_nxdn_poll(&sm->view.nxdn);
+		src = sm->view.nxdn.src;
+	} else
 #endif
+	{
 #if CONFIG_P25
-	return radio_p25_poll(&sm->view.p25);
-#else
-	return false;
+		moved = radio_p25_poll(&sm->view.p25);
+		src = sm->view.p25.src;
 #endif
+	}
+	return air_name(sm, src) || moved;
 }
 
 // A call on the channel (our NAC or RAN): it shows as a reception, whether or not it plays
@@ -7451,6 +7503,8 @@ static void air_stop(radio_sm_t *sm)
 		board.radio->tx_off();
 	}
 	sm->air_tx = false;
+	sm->air_name_id = 0;		// the caller's name ends with the mode: DMR uses its slot next
+	RADIO_AIR_SRC_NAME(&sm->view)[0] = '\0';
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
 #endif
@@ -9081,6 +9135,14 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	// would otherwise stay a bare ID on the screens until it fell out of the cache
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
+#endif
+#if CONFIG_AIR
+	sm->air_name_id = 0;	// the same for the P25 or NXDN caller's name: looked up again at the next poll
+#if CONFIG_DMR
+	if (!sm->dmr_running) {	// a P25 or NXDN caller's name out of DMR's caller name slot (not a DMR call's own)
+		sm->view.dmr.call.src_name[0] = '\0';
+	}
+#endif
 #endif
 	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
 	bool vfo = sm->view.vfo;

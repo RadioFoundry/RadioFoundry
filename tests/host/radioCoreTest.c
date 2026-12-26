@@ -8811,7 +8811,11 @@ static void test_p25_rx(void)
 	run(300);				// noise: no call
 	CHECK(sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !aud.started);
 
-	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC)
+	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC). Its caller is a contact:
+	// named on the screens (#1141), looked up once, never in the DMR ID database (P25 IDs are numbered apart)
+	added_contact = (contact_t){ "Pat P25", 1001, CONTACT_PRIVATE, 0 };
+	uint32_t finds0 = contact_finds, iddb0 = iddb_lookups;
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
 	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
 	far_tx = true;
@@ -8819,6 +8823,8 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_RX && (v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED));
 	CHECK(!(v->flags & (RADIO_P25_ENC | RADIO_P25_UNIT | RADIO_P25_LATE)));
 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	CHECK(contact_finds == finds0 + 1 && iddb_lookups == iddb0);
 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
 	CHECK(aud.started);			// the voice stream plays it
 	p25_view_text(buf, sizeof buf);
@@ -8849,6 +8855,8 @@ static void test_p25_rx(void)
 	far_tx = true;
 	run(600);
 	CHECK(sm.view.state == RS_RX && v->nac == 0x123 && v->src == 1002);
+	// The next caller isn't a contact: the name before it is gone, and the miss costs one search for the call
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0' && contact_finds == finds0 + 2 && iddb_lookups == iddb0);
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(sm.view.state == RS_IDLE);
@@ -8888,6 +8896,22 @@ static void test_p25_rx(void)
 	CHECK(v->dst == 4242 && sm.view.state == RS_IDLE);
 	radio_p25_stats(&st);
 	CHECK(st.rx_calls == 6);
+
+	// Off to a DMR channel during a contact's call and back: named again, and no name left on the DMR channel
+	far_begin(P25_NAC_DEFAULT, 1001, false, 5);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(v->src == 1001 && strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.dmr.call.src_name[0] == '\0');
+	req(RREQ_ZONE_POS, 2);
+	run(1000);
+	CHECK(sm.view.state == RS_RX && v->src == 1001 && strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	memset(&added_contact, 0, sizeof(added_contact));
 
 	// The counter reset clears the engine's and the voice path's counters
 	debuglink_p25_reset();
@@ -9710,6 +9734,62 @@ static void test_p25_dual_busy(void)
 }
 #endif
 #endif
+
+// One P25 call from unit src to talk group 77 on NAC 293, start to end: the caller's name while it was on
+static void p25_call_name(uint32_t src, char name[CODEPLUG_NAME_LEN + 1])
+{
+	far_begin(P25_NAC_DEFAULT, src, false, 77);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(sm.view.state == RS_RX && sm.view.p25.src == src);
+	memcpy(name, RADIO_AIR_SRC_NAME(&sm.view), CODEPLUG_NAME_LEN + 1);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+}
+
+// A P25 caller not in the contacts (p25-codeplug.md 2.4): named from the DMR ID database on a stored channel with the
+// option set, never without it, a contact first either way
+static void test_p25_caller_iddb(void)
+{
+	char name[CODEPLUG_NAME_LEN + 1];
+
+	setup_codeplug_p25();
+	add(3, "P25 RID", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { P25_NAC_DEFAULT, P25_NAC_DEFAULT, P25_SQUELCH_NORMAL, false },
+					  .unit_id = 1234567, .target = 77 };
+	added_contact = (contact_t){ "Pat P25", 1001, CONTACT_PRIVATE, 0 };
+	start();
+	p25_defaults();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.kind == CODEPLUG_KIND_P25 && radio_p25_running());
+
+	// The option off (the default): an ID in the database stays a bare ID, and the database isn't asked
+	uint32_t iddb0 = iddb_lookups;
+	p25_call_name(9995555, name);
+	CHECK(name[0] == '\0' && iddb_lookups == iddb0);
+
+	// On: the same caller named from the database, cut to a contact name's length, looked up once for the call
+	stored_p25[3].conv.caller_iddb = true;
+	req(RREQ_ZONE_POS, 0);		// away and back: the channel's parameters read again
+	run(100);
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	p25_call_name(9995555, name);
+	CHECK(strcmp(name, "QD9XYZ Robert Lo") == 0 && iddb_lookups == iddb0 + 1);
+	// A contact still comes first, and the database isn't asked for it
+	p25_call_name(1001, name);
+	CHECK(strcmp(name, "Pat P25") == 0 && iddb_lookups == iddb0 + 1);
+	// An ID in neither: no name, one lookup
+	p25_call_name(1002, name);
+	CHECK(name[0] == '\0' && iddb_lookups == iddb0 + 2);
+
+	memset(&added_contact, 0, sizeof(added_contact));
+	stored_p25[3] = (p25_conv_cfg_t){ 0 };
+}
 
 // A P25 conventional channel in the codeplug (kind 2, docs/spec/p25-codeplug.md 2): the radio runs it on its own
 // parameters, the debug link's unit ID overrides for a session, and it is parked where the board can't carry P25
@@ -11288,6 +11368,9 @@ static void test_p25(void)
 	test_p25_rx();
 	test_p25_begin_retry();
 	test_p25_stored();
+#if CONFIG_DMR
+	test_p25_caller_iddb();
+#endif
 #if CONFIG_SCAN
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH
@@ -11522,11 +11605,14 @@ static void test_nxdn_rx(void)
 	dec_in_order = 0;
 	v_decode_hook = dec_hook;
 	nfar_next = 0;
+	// The caller isn't a contact: no name (#1141), and the DMR ID database isn't asked (NXDN IDs are numbered apart)
+	uint32_t iddb0 = iddb_lookups;
 	nfar_begin(true, 1, 2001, false, 20);
 	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
 	nfar_tx = true;
 	run(1000);
 	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0' && iddb_lookups == iddb0);
 	CHECK((v->flags & (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_RX | RADIO_NXDN_PLAYED));
 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
 	CHECK(dec_in_order >= 30);

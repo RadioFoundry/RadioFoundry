@@ -10,30 +10,36 @@ check 1687 T3 Ops
 check CDD2 Sixteen chars!!!
 check 15B3 P25 Ops
 #
-# p25conv <block> <RX NAC> <TX NAC> <squelch>: decoding a conventional channel's block
-p25conv - 293 293 0
-p25conv 0000000000 293 293 0
-p25conv 01 293 293 1
-p25conv 0034800000 34 34 0
-p25conv 007E8F0000 F7E 293 0
-p25conv 007E8F5582 F7E 255 0
-p25conv 007F8F0000 293 293 0
-p25conv 00000012 293 293 0
-p25conv 03ABCD0000 293 293 0
-p25conv 0000007E8F 293 293 0
-p25conv 01FF8F0000 FFF FFF 1
-p25conv 0034807F8F 34 34 0
-p25conv 0034F00000 293 293 0
-p25conv 0234800000 34 34 0
+# p25conv <block> <RX NAC> <TX NAC> <squelch> <caller names from the ID database>: decoding a conventional channel's block
+p25conv - 293 293 0 0
+p25conv 0000000000 293 293 0 0
+p25conv 01 293 293 1 0
+p25conv 0034800000 34 34 0 0
+p25conv 007E8F0000 F7E 293 0 0
+p25conv 007E8F5582 F7E 255 0 0
+p25conv 007F8F0000 293 293 0 0
+p25conv 00000012 293 293 0 0
+p25conv 03ABCD0000 293 293 0 0
+p25conv 0000007E8F 293 293 0 0
+p25conv 01FF8F0000 FFF FFF 1 0
+p25conv 0034807F8F 34 34 0 0
+p25conv 0034F00000 293 293 0 0
+p25conv 0234800000 34 34 0 0
+p25conv 04 293 293 0 1
+p25conv 0534800000 34 34 1 1
+p25conv 07 293 293 0 1
+p25conv F8 293 293 0 0
 #
-# p25enc <RX NAC> <TX NAC> <squelch> <block>: encoding
-p25enc 293 293 0 0000000000
-p25enc 293 293 1 0100000000
-p25enc 34 34 0 0034800000
-p25enc 34 293 0 0034809382
-p25enc F7E 293 0 007E8F0000
-p25enc F7E 255 1 017E8F5582
-p25enc 0 0 0 0000800000
+# p25enc <RX NAC> <TX NAC> <squelch> <caller names from the ID database> <block>: encoding
+p25enc 293 293 0 0 0000000000
+p25enc 293 293 1 0 0100000000
+p25enc 34 34 0 0 0034800000
+p25enc 34 293 0 0 0034809382
+p25enc F7E 293 0 0 007E8F0000
+p25enc F7E 255 1 0 017E8F5582
+p25enc 0 0 0 0 0000800000
+p25enc 293 293 0 1 0400000000
+p25enc 34 34 1 1 0534800000
 #
 # p25unit <record> <DMR ID> <unit ID>
 p25unit - 2F5C9C 2F5C9C

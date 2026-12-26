@@ -31,7 +31,7 @@ The tag ([channel-modes.md](channel-modes.md) 2): no system, flag bit 0 transmit
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Bits 0-1 squelch: 0 normal (every call of the RX NAC), 1 selective (2.1); 2 and 3 read as normal. Bits 2-7: 0 |
+| 0 | 1 | Bits 0-1 squelch: 0 normal (every call of the RX NAC), 1 selective (2.1); 2 and 3 read as normal. Bit 2: caller names from the DMR ID database (2.4). Bits 3-7: 0 |
 | 1 | 2 | RX NAC: bit 15 set = bits 11-0 hold the NAC, 0xF7E = any NAC; clear = 0x293. Bits 12-14: 0 |
 | 3 | 2 | TX NAC: the same encoding; clear = the RX NAC, 0x293 when the RX NAC is any |
 
@@ -88,6 +88,15 @@ stay, and under a tag with the base-record flag the record keeps its own mode. A
 edited NACs in place of the settings'. A channel the editor's Mode row made P25 is written the same way with a new
 tag and block: NAC 0x293 both ways (unless edited), squelch normal, its talk target and talkaround as the editor shows
 them.
+
+### 2.4 Caller names
+
+The radio names a P25 caller from the codeplug's contacts first: a private contact with the caller's unit ID. With
+bit 2 of the block set, a caller not in the contacts is looked up in the DMR ID database next (where the build has
+DMR). The bit is clear by default, and a channel the radio writes from its own settings (2.3) has it clear. It is
+for systems that give their users their RadioID DMR IDs as unit IDs. Elsewhere a 7-digit unit ID can belong to
+someone else in the database, so the bit stays clear. NXDN channels never ask the database: NXDN unit IDs are
+numbered apart from DMR IDs. Each caller ID is looked up once, as on DMR.
 
 ## 3. Trunked system (type 3)
 
