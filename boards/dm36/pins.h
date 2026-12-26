@@ -5,6 +5,16 @@
 #define DM36_PINS_H
 #include "../dm32/pins.h"
 
+// Physical keys for the scanner and web controls. Keep bits 14 and 15 vacant so existing debug links
+// still address the same keys from Green through PTT (hardware-dm36.md 5.2).
+#define BOARD_KEY_BITS_DEFINED 1
+enum {
+	KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
+	KEY_STAR, KEY_HASH, KEY_UP, KEY_DOWN, RESERVED_14, RESERVED_15, KEY_GREEN, KEY_RED,
+	KEY_SK1, KEY_SK2, KEY_PTT,
+	KEY_COUNT
+};
+
 // The keypad on the shared matrix (hardware-dm36.md 5.2): [row 0x47..0x4B][column 0x31..0x34]; no Left/Right keys,
 // no keys on the fifth row
 #define BOARD_KEY_MAP { \

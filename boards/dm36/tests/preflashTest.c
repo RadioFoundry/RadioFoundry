@@ -6,7 +6,29 @@
 #include <stdio.h>
 #include "fuzz.h"
 #include "input/quadrature/quadrature.h"
+#include "input/keymatrix/keymatrix.h"
+#include "hal_input.h"
 #include "../pins.h"
+#include "../../dm32/board_keys.h"
+
+static void check_keys(void)
+{
+	static const uint8_t matrix[] = BOARD_KEY_MAP;
+	uint32_t physical = (1u << KEY_SK1) | (1u << KEY_SK2) | (1u << KEY_PTT);
+	for (unsigned i = 0; i < sizeof(matrix); i++)
+		if (matrix[i] != KEYMATRIX_NONE)
+			physical |= 1u << matrix[i];
+	assert(physical == 0x1F3FFFu);	// bits 0-13 and 16-20
+	assert(KEY_GREEN == 16 && KEY_RED == 17 && KEY_SK1 == 18 && KEY_SK2 == 19 && KEY_PTT == 20);
+	for (unsigned i = 0; i < sizeof(keymap) / sizeof(keymap[0]); i++) {
+		uint32_t bit = 1u << keymap[i].bit;
+		assert(physical & bit);
+		physical &= ~bit;
+	}
+	assert(physical == 0);
+	assert(sizeof(side_keys) == 2 && side_keys[0] == KEY_SK1 && side_keys[1] == KEY_SK2);
+	assert(side_key_names[0] && side_key_names[1]);
+}
 
 static uint32_t mux, ddr[3], levels[3], outs[3], ins[3];
 #define IO_DIPLEX1 mux
@@ -32,6 +54,7 @@ static void hrc_pin_in(uint8_t pin)
 
 int main(void)
 {
+	check_keys();
 	fuzz_t f;
 	fuzz_init(&f, 0x3621);
 	for (long n = 0; n < fuzz_iters(1000); n++) {
