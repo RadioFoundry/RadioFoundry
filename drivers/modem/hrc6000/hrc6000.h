@@ -30,9 +30,9 @@ typedef struct {
 	uint8_t voice_dev;	// 4:0x35, the board's measured voice deviation coefficient; 0: the band's (hrc6000_fm_deviation)
 } hrc6000_fm_tx_t;
 
-// Microphone gain, 4:0xE4 = 0x20 + gain (modem-hrc6000.md 2): bits 5-4 = 10 put the BL2 at -12 dB and the
+// Microphone gain, 4:0xE4 = 0x20 + gain (modem-hrc6000.md 2): bits 5-4 = 10 put the first stage at -12 dB and the
 // gain goes in bits 3-0, the second stage, 3 dB a step (hrc6000-registers.md 3.20). A gain above 15 would set bit 4,
-// which leaves the BL2 at -12 dB and starts the steps again, so the driver clamps there
+// which leaves the first stage at -12 dB and starts the steps again, so the driver clamps there
 #define HRC6000_MIC_GAIN_MAX	15u
 #define HRC6000_MIC_STEP_DB	3
 // A board's mic gain with the user's offset in dB (hal_radio_t.mic_gain), rounded to the nearest step and clamped to

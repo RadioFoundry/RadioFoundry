@@ -47,6 +47,8 @@ void d578uv_backlight(uint8_t percent);
 // The RF bus lines and every enable on it deselected, and every RF chip off, before anything else uses the bus
 // (board_init: the backlight is set before the radio starts)
 void d578uv_bus_init(void);
+// The backlight's chip, before the first level: after d578uv_bus_init, once
+void d578uv_aux_init(void);
 
 // --- Radio (radio_d578uv.c) ---
 // board_rf_safe's part: PE6 low, the PA DAC at 0. Plain register writes only
@@ -55,6 +57,7 @@ void d578uv_rf_safe(void);
 bool d578uv_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 int d578uv_chip_reg_bytes(uint8_t chip, uint8_t page, uint8_t reg, const uint8_t *data, uint8_t n, uint8_t *out,
 			  uint8_t cap);
+void d578uv_audio_off(void);		// the speaker amplifier muted and the audio gates shut, before the rail
 void d578uv_outputs_off(void);		// the shift register all off, for the standby (power_d578uv.c)
 bool d578uv_fan_on(void);		// the fan runs (chip 0's GPIO bit 1: transmitting or the PA hot)
 extern const hal_temp_t d578uv_temp;
@@ -121,6 +124,10 @@ void d578uv_rx_raw(uint16_t *rssi, uint16_t *noise, bool *signal);
 #ifndef D578UV_RF_WX
 #define D578UV_RF_WX		0
 #endif
+// The radio's processor is the AT32F43x (the d578uva board.mk), whatever RF drivers are built
+#ifndef D578UV_AT32
+#define D578UV_AT32		0
+#endif
 #if D578UV_RF_WX
 #define D578UV_CHIP_NONE	0u	// nothing answered
 #define D578UV_CHIP_QA		1u
@@ -132,6 +139,11 @@ uint8_t d578uv_chip_kind(uint8_t chip);	// chip 0..3, as the probe found it (D57
 void d578uv_mic_led(uint8_t which, bool on);
 void d578uv_status_led(uint8_t which, bool on);	// the face's status LED (radio_d578uv.c)
 void d578uv_side_b_state(bool *busy, bool *audio);
+// The model's name as the update mode gives it ("" when none was found) and a side's first IF (radio_d578uv.c), for the
+// diagnostics and the support info; the line both show: "578UV2A IF 49.95/46.35"
+const char *d578uv_model_name(void);
+uint32_t d578uv_if_hz(uint8_t side);
+void d578uv_model_line(char *buf, uint8_t len);
 // Diagnostics page lines (diag_d578uv.c)
 bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len);
 // The band split: the UHF path from here up
@@ -204,6 +216,7 @@ void d578uv_gps_power(bool on);
 // --- DMR baseband (modem_d578uv.c) ---
 // Start the modem task, which boots the SCT3258 with RadioFoundry's boot block (sct3258_boot.c)
 void d578uv_modem_init(void);
+void d578uv_modem_off(void);		// the baseband's supply off, for the standby (power_d578uv.c)
 void d578uv_modem_mic_gain(int8_t db);			// hal_radio_t.mic_gain's digital half
 bool d578uv_modem_booting(void);		// board_t.boot_busy
 uint8_t d578uv_modem_boot_result(void);		// sct_boot_result_t

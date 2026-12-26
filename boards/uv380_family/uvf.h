@@ -81,7 +81,10 @@ extern const hal_audio_t uvf_audio;
 // 21.3). audio_uvf.c; register access and the transmit source switch in radio_uvf.c
 extern const hal_audio_tap_t uvf_audio_tap;
 #endif
-#if CONFIG_NET_USRP
+// MCU audio into the FM transmitter: USRP's host audio, and DTMF (radio_uvf.c tx_dtmf), which the AT1846S's two-tone
+// generator distorts
+#define UVF_PWM_AUDIO	(CONFIG_NET_USRP || CONFIG_DTMF)
+#if UVF_PWM_AUDIO
 bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode);
 void uvf_pwm_audio(audio_tap_pull_t pull);	// PWM audio on PC8: start (pull) or stop (NULL)
 #endif
@@ -121,7 +124,7 @@ void uvf_gps_init(void);
 
 // Diagnostics (diag_uvf.c and the accessors it reads; all return cached values, no bus traffic)
 typedef struct {
-	uint8_t rssi, noise;	// AT1846S raw readings from the last status poll
+	uint8_t rssi, noise;	// AT1846S readings from the last status poll (rssi with the driver's 12.5 kHz correction)
 	uint16_t flags;		// AT1846S reg 0x1C from the last status poll
 	uint8_t c6000_r10;	// HR_C6000 4:0x10 read back after init (0x80 = FM)
 	bool c6000_ok;		// that read worked

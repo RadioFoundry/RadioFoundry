@@ -13,6 +13,8 @@
 import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER, CODEPLUG_SPAN } from "./image.js";
 import { readHeader, extent, AREA1, AREA1_SIZE, AREA2 } from "./iddb.js";
 import { GENERAL, BOOT_TEXT } from "./records.js";
+import { KV_ADDR, KV_SIZE } from "./kv.js";
+import { keepUnitIds } from "./channelmodes.js";
 import { Link, probe, whyNoAnswer } from "../flasher/link.js";
 import { crc32, sleep } from "../flasher/bytes.js";
 import { FastLink, FastError, BLOCK, REASON } from "./fastlink.js";
@@ -33,17 +35,55 @@ const KEEP_OUT = [[0x604B, 0x6060]];
 // overlay"), so a verify doesn't compare it
 export const VFOS = [0x7590, 0x7600];
 
-// What makes one radio itself (open-firmware-cps.md 7.3.2, 7.2): its name and DMR ID, and its boot text. A write that
+// What makes one radio itself (open-firmware-cps.md 7.3.2, 7.2): its name and DMR ID, and its boot text's two lines.
+// Its radio-wide P25 and NXDN unit IDs are records of the settings area (keepUnitIds). A write that
 // keeps them programs one codeplug into many radios
-export const IDENTITY = [[GENERAL, GENERAL + 12], [BOOT_TEXT, BOOT_TEXT + 32]];
+export const IDENTITY = [[GENERAL, GENERAL + 8], [GENERAL + 8, GENERAL + 12], [BOOT_TEXT, BOOT_TEXT + 16], [BOOT_TEXT + 16, BOOT_TEXT + 32]];
 
-// want with the radio's own identity bytes (have: its bytes as read) in place of the file's
-export function keepIdentity(want, have) {
+// want with the radio's own identity bytes (have: its bytes as read) in place of the file's. base: the image want was
+// opened from; a field edited since is the user's and stays. units false: the unit IDs stay the file's (no room for
+// the radio's in the file's settings area: keepUnitIds throws a RangeError)
+export function keepIdentity(want, have, { base = null, units = true } = {}) {
 	const out = want.clone();
+	const edited = (a, b) => base && want.bytes.subarray(a, b).some((x, i) => x !== base.bytes[a + i]);
 	for (const [a, b] of IDENTITY) {
+		if (edited(a, b)) continue;
 		out.ensure(b);
 		out.bytes.set(have.bytes.subarray(a, b), a);
 	}
+	if (units) keepUnitIds(out.bytes, have.bytes, base?.bytes);
+	return out;
+}
+
+// keepIdentity for a write: {kept, unitsFull}. No room in the file's settings area for the radio's unit IDs: the rest of
+// its identity is still kept (unitsFull true), so the choice stays offered
+export function keepFor(want, have, base = null) {
+	try {
+		return { kept: keepIdentity(want, have, { base }), unitsFull: false };
+	} catch (e) {
+		if (!(e instanceof RangeError)) throw e;
+		return { kept: keepIdentity(want, have, { base, units: false }), unitsFull: true };
+	}
+}
+
+// What keepIdentity reads of an image: its identity and the settings area that holds the unit IDs
+const IDENTITY_AREAS = [...IDENTITY, [KV_ADDR, KV_ADDR + KV_SIZE]];
+
+// Whether keepIdentity changed anything: kept is its result for file
+export const identityDiffers = (file, kept) => IDENTITY_AREAS.some(([a, b]) =>
+	kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
+
+// A keepIdentity base, kept with a draft so a restored draft still knows what the user edited: identityBytes(base),
+// then withIdentity(image, saved) for the base again (anything else saved: image as it is)
+export const identityBytes = (img) => IDENTITY_AREAS.map(([a, b]) => img.bytes.slice(a, b));
+export function withIdentity(img, saved) {
+	if (!Array.isArray(saved) || saved.length !== IDENTITY_AREAS.length || saved.some((x, i) => !(x instanceof Uint8Array)
+		|| x.length !== IDENTITY_AREAS[i][1] - IDENTITY_AREAS[i][0])) return img;
+	const out = img.clone();
+	IDENTITY_AREAS.forEach(([a, b], i) => {
+		out.ensure(b);
+		out.bytes.set(saved[i], a);
+	});
 	return out;
 }
 
@@ -155,6 +195,7 @@ export class CpsSerial {
 		const features = String(p.features || "").split(",");
 		this.compact = features.includes("IDDB_COMPACT");
 		this.fast = null;
+		this.fastLost = false;
 		if (features.includes("CPS_FAST") && !this.noFast) {
 			const fl = new FastLink(this.link);
 			const info = await fl.info().catch(() => null);
@@ -252,14 +293,17 @@ export class CpsSerial {
 	}
 
 	// fast() with the fast protocol, else cps(); cps() too when the radio refuses a block as out of range. SUMS, READ and
-	// BLOCK share that check, so a read or a plan meets it before anything is written
-	async fastOr(fast, cps) {
-		if (this.fast) {
+	// BLOCK share that check, so a read or a plan meets it before anything is written. A read whose answers don't come
+	// (a port that cuts long replies) is done by the CPS, and so is every later read or write; never a write cut short
+	async fastOr(fast, cps, { write = false } = {}) {
+		if (this.fast && !this.fastLost) {
 			try {
 				return await fast();
 			} catch (e) {
-				if (!(e instanceof FastError && e.reason === REASON.RANGE)) throw e;
-				note("fast protocol refused a block: the CPS takes over", { error: e.message });
+				const lost = !write && e instanceof FastError && e.status === "no answer";
+				if (!(e instanceof FastError && e.reason === REASON.RANGE) && !lost) throw e;
+				this.fastLost ||= lost;
+				note(lost ? "fast protocol read unanswered: the CPS takes over" : "fast protocol refused a block: the CPS takes over", { error: e.message });
 			}
 		}
 		return cps();
@@ -312,7 +356,7 @@ export class CpsSerial {
 	// Write the plan; throws when the radio refuses a sector
 	async write(want, have, { iddb = false, progress = () => {}, signal, cache = null } = {}) {
 		if (iddb && idDbEnd(want.bytes) > this.end) throw new TransportError("iddb_too_big");
-		return this.fastOr(() => this.fastWrite(want, have, { iddb, progress, signal, cache }), () => this.cpsWrite(want, have, { iddb, progress, signal }));
+		return this.fastOr(() => this.fastWrite(want, have, { iddb, progress, signal, cache }), () => this.cpsWrite(want, have, { iddb, progress, signal }), { write: true });
 	}
 
 	async cpsWrite(want, have, { iddb, progress, signal }) {
@@ -468,8 +512,10 @@ export class CpsSerial {
 	}
 
 	async fastSession(staged, blocks, { signal, step, refused }) {
-		await this.fl.begin(staged);
+		let open = false;
 		try {
+			await this.fl.begin(staged);
+			open = true;
 			for (const [a, b, base] of blocks) {
 				if (signal?.aborted) throw new TransportError("stopped");
 				try {
@@ -484,7 +530,8 @@ export class CpsSerial {
 			}
 			await this.fl.commit();
 		} catch (e) {
-			await this.fl.abort();
+			// a BEGIN refused leaves alone the session that holds the radio; one never answered may have opened ours
+			if (open || (e instanceof FastError && e.status === "no answer")) await this.fl.abort();
 			if (e instanceof FastError) {
 				if (e.status === "no answer") throw new TransportError("write_no_answer", { addr: 0, step: e.what });
 				if (e.reason === REASON.STORAGE) throw new TransportError("storage_foreign", { addr: 0 });

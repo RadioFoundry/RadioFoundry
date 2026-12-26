@@ -5,7 +5,7 @@
 // stock TYT-family codeplug, docs/spec/codeplug-stock-tyt.md, or a stock DM-32UV one, dm32-stock-codeplug.md) is
 // converted, or reported as foreign.
 
-import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js";
+import { CodeplugImage, CODEPLUG_SPAN, EE, SETTINGS_AREA, TFTP_SIZE } from "../codeplug/image.js";
 import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js";
 import { openBundle, bundleFolder } from "../flasher/backup.js";
 import { unzip } from "../flasher/zip.js";
@@ -14,7 +14,9 @@ import { classify } from "../codeplug/detect.js";
 import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js";
 import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js";
 import { empty, encode } from "../codeplug/model.js";
+import { decodeArea } from "../codeplug/kv.js";
 import { isChirp } from "../codeplug/chirp.js";
+import { decodeText } from "../codeplug/csv.js";
 import { isChirpImg } from "../codeplug/chirp_img.js";
 
 // code: the editor.err.* text; params: what the file was, for the error report (never its contents)
@@ -35,9 +37,24 @@ const fileFacts = (name, bytes, more = {}) => ({ ext: extOf(name), size: bytes.l
 // How far a dump must be kept so the DMR ID database in it stays whole
 const idDbTop = extent;
 
+// The radio's settings ring and sector journal in a flash dump (docs/spec/settings-store.md 1): no part of a codeplug,
+// and they can hold privacy keys and a copy of the settings area with its keys
+const RADIO_OWN = [EE + 0x11000, EE + 0x1B000];
+
 export function imageFrom(bytes) {
 	const keep = Math.max(CODEPLUG_SPAN, Math.min(bytes.length, idDbTop(bytes)));
-	return CodeplugImage.from(bytes.subarray(0, Math.min(bytes.length, keep)));
+	const image = CodeplugImage.from(bytes.subarray(0, Math.min(bytes.length, keep)));
+	image.bytes.fill(0xFF, ...RADIO_OWN);
+	return image;
+}
+
+// Whether an image has a settings area the editor can't read (damaged, or a later version's): it may hold keys that
+// countSecrets doesn't see
+export const areaUnreadable = (bytes) => ["bad", "newer"].includes(decodeArea(bytes).state);
+
+// Such an area taken out whole, for a file that leaves this browser without keys
+export function dropUnreadable(bytes) {
+	if (areaUnreadable(bytes)) bytes.fill(0xFF, ...SETTINGS_AREA);
 }
 
 // What a codeplug image or SPI flash dump holds, as openFile returns it:
@@ -63,8 +80,7 @@ export async function openFile(name, bytes) {
 		// a radio backup, or the editor's own .zip of CSV tables
 		const entries = await unzip(bytes);
 		if (bundleFolder(entries) === null) {
-			const dec = new TextDecoder();
-			const files = [...entries].filter(([n]) => /\.csv$/i.test(n)).map(([n, d]) => ({ name: n.replace(/^.*\//, ""), text: dec.decode(d) }));
+			const files = [...entries].filter(([n]) => /\.csv$/i.test(n)).map(([n, d]) => ({ name: n.replace(/^.*\//, ""), text: decodeText(d) }));
 			if (!files.length) throw new FileError("unknown_file", fileFacts(name, bytes, { entries: entries.size, types: [...new Set([...entries.keys()].map(extOf))].slice(0, 10) }));
 			return { kind: "csv-set", files };
 		}
@@ -84,7 +100,7 @@ export async function openFile(name, bytes) {
 	}
 	if (/\.ya?ml$/i.test(name)) return { kind: "yaml", text: new TextDecoder().decode(bytes) };
 	if (/\.(csv|txt)$/i.test(name)) {
-		const text = new TextDecoder().decode(bytes);
+		const text = decodeText(bytes);
 		return { kind: isChirp(text) ? "chirp" : "csv", text };
 	}
 	if (/\.img$/i.test(name) && isChirpImg(bytes)) return { kind: "chirp-img", bytes };
