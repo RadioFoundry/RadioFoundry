@@ -112,6 +112,10 @@ then the zones. Pick a zone to see its channels, or **VFO** to watch a VFO frequ
 Each channel has a letter, its name, what **PTT** talks to (the talkgroup, or the frequency on FM), its frequency and
 its zone. The selected channel has an arrow under its letter.
 
+Digital channels show their code where an FM channel shows its tone: the NAC on P25 (**NAC 293**), the RAN and the rate on
+NXDN (**RAN 1 9600**) and the receive DG-ID on YSF (**DG 05**). Small displays shorten the code to **293**, **R1** or
+**05**.
+
 DMR AES-256 channels show **DMR**, with their timeslot and color code. When caller details are not available, an
 incoming call says **DMR call**. For AES reception, the radio must hear the opening privacy header; alternating
 between channels can miss the header. If AES calls remain silent, stop dual watch and stay on the AES channel before
@@ -136,6 +140,9 @@ The radio has one receiver, so it switches between A and B. When a call ends, it
 hears the reply. While it waits, it takes short looks at the other channel. A call there shows **Busy** but doesn't
 interrupt: when the wait ends, the radio goes to it. Change the wait with **Settings > Talk > Dual watch delay**
 (0.5 s to 5 s). Shorter finds the other channel sooner; longer keeps more of a reply that starts late.
+
+When the other channel is a DMR repeater that keeps transmitting after a call, a look at it takes up to 0.65 s, and a
+reply that starts during the look loses its beginning.
 
 The signal bars at the top show the selected channel. While a call comes in on the other channel, they show that call.
 
