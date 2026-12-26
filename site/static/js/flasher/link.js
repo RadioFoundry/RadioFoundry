@@ -134,7 +134,8 @@ const GLITCH_BURST = 20, GLITCH_PAUSE = 20, GLITCH_NOTE = 100;
 // How long the port may take to open, and to take a write (plus the write's time on the line), in ms. A healthy
 // adapter does both at once; one whose driver hangs never does, and the page would wait on it forever. A tab the
 // browser froze meanwhile gets LATE_GRACE more, so its timer can't win against a write that did finish.
-export const limits = { open: 10000, write: 5000, sendCheck: 1500 };
+// others: the ports still unchecked once a radio answered, all of them together (knownRadioPort)
+export const limits = { open: 10000, write: 5000, sendCheck: 1500, others: 1500 };
 // The send check a programming cable gets as it opens (sendsData): this many bytes of 0xFF, through a port opened with a
 // buffer of SEND_CHECK_CHUNK, must leave within their time on the line plus limits.sendCheck. An adapter whose sending
 // side hung takes about 1-3 KB into the system's queue and then nothing more, while its receiving side still works, so
@@ -767,13 +768,17 @@ export async function choosePort(options) {
 // chooser opens only within a few seconds of the click that asked for it
 // A cable that fails its send check (SerialStream.open) is the answer when no other port is: its CableError is thrown,
 // so the page says what to do instead of opening it once more
+// Two radios that answer are the user's to choose between: null. The same chip UID on two ports (a radio on its USB and
+// on a programming cable) is one radio. The ports after the first radio are asked all at once and only for a moment
+// (limits.others), so a cable that is slow or never opens can't hold up a radio that answered
 export async function knownRadioPort(filters, want = () => true) {
 	if (straightToChooser) {
 		straightToChooser = false;
 		return null;
 	}
+	const ports = await grantedPorts(filters);
 	let stuck = null;
-	for (const port of await grantedPorts(filters)) {
+	for (const [i, port] of ports.entries()) {
 		let stream;
 		try {
 			stream = await SerialStream.open(port);
@@ -782,11 +787,37 @@ export async function knownRadioPort(filters, want = () => true) {
 			continue;	// held by another tab or program, or a cable that sends nothing
 		}
 		const p = await probe(new Link(stream, { timeout: 700 }));
-		if (p && want(p)) return { stream, port, probe: p };
+		if (p && want(p)) {
+			const others = await Promise.all(ports.slice(i + 1).map((x) => within(radioOn(x), limits.others)));
+			if (!others.some((o) => o && o !== LATE && want(o) && !(o.chip?.uid && o.chip.uid === p.chip?.uid))) return { stream, port, probe: p };
+			note("two known radios answer: the user chooses");
+			try { await stream.close(); } catch { /* gone */ }
+			return null;
+		}
 		try { await stream.close(); } catch { /* gone */ }
 	}
 	if (stuck) throw stuck;
 	return null;
+}
+
+// Which radio answers on a port, {board, chip}, or null. The port is closed again whenever this ends, also after the
+// caller stopped waiting. Not probe(): the crash record it keeps for a report belongs to the radio the page uses
+async function radioOn(port) {
+	let stream;
+	try {
+		stream = await SerialStream.open(port);
+	} catch {
+		return null;
+	}
+	try {
+		const link = new Link(stream, { timeout: 700 });
+		const { board } = await link.version();
+		return { board, chip: await link.chip().catch(() => null) };
+	} catch {
+		return null;
+	} finally {
+		try { await stream.close(); } catch { /* gone */ }
+	}
 }
 
 // Why a probe got no answer, for the message and the error report: what failed, and what the port gave meanwhile

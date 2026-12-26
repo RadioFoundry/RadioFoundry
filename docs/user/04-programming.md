@@ -26,7 +26,8 @@ server: files, the codeplug and your RadioID API key stay on your computer.
 1. Turn the radio on with RadioFoundry running and connect it: the USB cable on a radio with USB, otherwise the
    programming cable. The radio must be in USB serial mode, not USB network mode.
 2. Choose **Read from Radio**. The browser lists the radio's USB port and any programming cable; choose the radio's.
-   The editor tells from the port which of the two it is.
+   The editor tells from the port which of the two it is. Later the page uses that port without asking. If two radios
+   you chose before are connected, the browser lists the ports again so that you can pick one.
    When the radio's DMR ID database would take 20 seconds or more to read (megabytes over the programming cable), the
    editor first says how long and asks whether to read it too. Skip it unless you want
    to edit the database or keep it in a saved file: a write then leaves the radio's database as it is. The
@@ -34,7 +35,8 @@ server: files, the codeplug and your RadioID API key stay on your computer.
 3. Edit the codeplug.
 4. Choose **Write to Radio**. The editor compares the codeplug with the radio's and writes only the bytes that
    changed. It shows how many bytes and about how long it takes, then writes and verifies them. The radio loads the
-   new codeplug without restarting.
+   new codeplug without restarting. If a write is cut off, for example by a pulled cable, connect the radio and choose
+   **Write to Radio** again. The editor may first wait about 10 seconds for the radio to finish with the earlier write.
 
 After a read, the editor says when a newer RadioFoundry release is out for the radio, and what it adds to reading and
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)

@@ -6,7 +6,7 @@
 
 import { h, t, ROOT, HOME, API, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
-import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
+import { CableError, SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
@@ -117,6 +117,7 @@ function say(text, kind = "info", { report = null } = {}) {
 	n.prepend(close);
 	close.classList.add("ed-dismiss");
 	messages.replaceChildren(n);
+	return n;
 }
 
 // --- Rendering ---
@@ -775,7 +776,10 @@ async function connect() {
 		diag.note(known ? "port known" : "port chosen", { cable, ...info });
 		stream = known?.stream || await SerialStream.open(port);
 	}
-	const tr = new CpsSerial(stream, { cable });
+	const tr = new CpsSerial(stream, { cable, waiting: () => {
+		const n = say(t("editor.connect.waiting"));
+		return () => n.remove();
+	} });
 	try {
 		if (!S.radios.length) S.radios = await loadRadios(ROOT) || [];	// they failed to load with the page
 		const { radio, probe } = await tr.identify(S.radios);
@@ -804,6 +808,7 @@ function radioError(e) {
 	}
 	if (e instanceof FastError && e.status === "no answer") return t("editor.radio_err.no_answer");
 	if (noDeviceChosen(e)) return null;	// the user closed the port chooser
+	if (e instanceof CableError && e.code === "stalled") return `${t("editor.radio_err.cable_stalled")} (${e.message})`;
 	// the browser's own serial errors (a port another program holds, a radio unplugged): what to do, then its words
 	const key = browserErrorKey(e);
 	if (key) return `${t(key)} (${e.message})`;

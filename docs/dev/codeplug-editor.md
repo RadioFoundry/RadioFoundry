@@ -123,6 +123,8 @@ same port: SUMS compares 4 KB blocks by CRC, so a read with a cached image moves
 write sends only changed blocks, LZ4 coded. The codeplug goes in one staged session when it fits the staging area.
 The ID database goes in its own direct session, its header block first with the header erased and again last.
 Blocks the radio refuses as out of range fall back to CPS sector writes; `tr.noFast` turns the protocol off.
+A new connection first deals with a session that a cut-off write left on the radio (`FastLink.settle`,
+[cps-fast.md](../spec/cps-fast.md) 3.8).
 
 The ID database is kept as records and written in the format the radio reads: format C when it lists
 `IDDB_COMPACT`, else format N. A format N database read from a radio that reads C is offered for conversion; a format
