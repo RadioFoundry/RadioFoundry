@@ -902,7 +902,7 @@ SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c 
 	$(ROOT)/drivers/modem/sct/sct_spi.c $(ROOT)/drivers/modem/sct/sct_health.c $(ROOT)/drivers/modem/sct/sct_tap.c \
 	$(ROOT)/drivers/modem/sct/sct_ring.c $(ROOT)/drivers/modem/sct/sct_air.c \
 	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c \
-	$(CORE)/dmr/fec/dmrFec.c
+	$(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
 
@@ -910,6 +910,11 @@ sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/
 TESTS   += sctNxdnTest
 sctNxdnTest: sctNxdnTest.c $(ROOT)/drivers/modem/sct/sct_nxdn.c $(ROOT)/drivers/modem/sct/sct_pkt.c $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_nxdn_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_NXDN=1 -o $@ sctNxdnTest.c $(ROOT)/drivers/modem/sct/sct_nxdn.c $(ROOT)/drivers/modem/sct/sct_pkt.c
+
+# The option board link: hello, resends, state frames, received packets
+TESTS   += optbTest
+optbTest: optbTest.c $(ROOT)/drivers/optboard/optb_link.c $(ROOT)/drivers/optboard/optb_link.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ optbTest.c $(ROOT)/drivers/optboard/optb_link.c
 
 nmeaLineTest: nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c $(ROOT)/drivers/gps/nmea_line/nmea_line.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c
@@ -952,11 +957,12 @@ adckeysTest: adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c $(ROOT)/drive
 	$(CC) $(CFLAGS) -Wshadow -o $@ adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c
 
 run: run-chips
-run-chips: sky72310Test hrc5000Test sctTest sctNxdnTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
+run-chips: sky72310Test hrc5000Test sctTest sctNxdnTest optbTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
 	./sky72310Test
 	./hrc5000Test
 	./sctTest
 	./sctNxdnTest
+	./optbTest
 	./nmeaLineTest
 	./gpsRxTest
 	./gpsBaudTest
@@ -1631,6 +1637,38 @@ run-at32stub: at32stubTest at32stubSim
 	./at32stubTest
 	python3 f4stub_wire_check.py --at32 ./at32stubSim
 .PHONY: run-at32stub
+
+# The STM32U5 stub's portable parts with the same engine (stub/stm32u5/u5stub_board.c, docs/spec/stub-stm32u5.md)
+# The engine switches of stub/stm32u5/Makefile (ENGINE_OPTS)
+U5STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+U5STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/stm32u5/u5stub_board.c $(ROOT)/stub/common/stubnand.c \
+	stubnand_sim.c
+U5STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32u5/u5stub.h $(ROOT)/stub/stm32u5/u5stub_header.h \
+	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h $(ROOT)/stub/at32f43x/at32stub_header.h
+TESTS   += u5stubTest
+u5stubTest: u5stubTest.c $(U5STUB_SRC) $(U5STUB_H)
+	$(CC) $(CFLAGS) $(U5STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/stm32u5 -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
+		-I$(ROOT)/stub/at32f43x -o $@ u5stubTest.c $(U5STUB_SRC)
+
+run: run-u5stub
+run-u5stub: u5stubTest
+	./u5stubTest
+.PHONY: run-u5stub
+
+# The update mode's protocol engine on a simulated NAND (core/appupdate/app_update.c, docs/spec/app-update.md)
+TESTS   += appUpdateTest
+appUpdateTest: appUpdateTest.c $(CORE)/appupdate/app_update.c $(CORE)/appupdate/app_update.h $(ROOT)/hal/hal_app_update.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ appUpdateTest.c $(CORE)/appupdate/app_update.c
+
+TESTS   += appUpdateSim
+appUpdateSim: appUpdateSim.c $(CORE)/appupdate/app_update.c $(CORE)/appupdate/app_update.h $(ROOT)/hal/hal_app_update.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ appUpdateSim.c $(CORE)/appupdate/app_update.c
+
+run: run-appupdate
+run-appupdate: appUpdateTest appUpdateSim
+	./appUpdateTest
+	python3 app_update_wire_check.py ./appUpdateSim
+.PHONY: run-appupdate
 
 # FOTA: the BL2's swap install, rollback and record log under power cuts at every flash write
 # (core/fota, docs/spec/fota.md)

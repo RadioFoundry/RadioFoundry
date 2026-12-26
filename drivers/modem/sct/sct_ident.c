@@ -162,3 +162,10 @@ bool sct_ident_version_unsupported(void)
 {
 	return sct_ident_supported() == 0;
 }
+
+const uint8_t sct3288_tx_aux[4] = { 0x3B, 0x45, 0x3B, 0xB5 };
+
+bool sct3288_tx_aux_ok(void)
+{
+	return strcmp(ident.codec, "sct3288-V3.01.01A5") == 0 || strcmp(ident.codec, "sct3288-V3.01.01A6") == 0;
+}

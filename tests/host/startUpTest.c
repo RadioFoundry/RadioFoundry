@@ -103,6 +103,7 @@ bool radio_power_off_busy(void) { return false; }
 void radio_req_power_off_cancel(void) { }
 bool radio_power_off_wanted(void) { return flat; }
 void ui_boot_splash(void) { }
+void ui_boot_text(void) { }
 bool ui_notify(const ui_event_t *ev) { (void)ev; return true; }
 bool ui_app_power_off_due(void) { return false; }
 void input_inject_wake(void) { }

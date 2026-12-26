@@ -130,12 +130,22 @@ test("detect: a radio that answers nothing: every probe tried, none found", asyn
 	assert.equal(none.tried[0].outcome, "error");
 });
 
+test("detect: every radio with its own USB update mode names a port for the chooser", () => {
+	for (const r of RADIOS.filter((x) => x.flash.backend === "anytone-update"))
+		assert.ok(portFilters(r).length > 1, `${r.id}: board.toml names no usb_ids`);
+});
+
 test("detect: the port chooser lists the variants' USB devices and RadioFoundry's, nothing else", () => {
 	const ids = portFilters(RADIO).map((f) => usbId(f));
 	for (const v of RADIO.variants) for (const id of v.usb_ids || []) assert.ok(ids.includes(id), id);
 	assert.ok(ids.includes("1FC9:0094"));
 	assert.equal(ids.length, new Set(ids).size);
 	assert.deepEqual(portFilters({}).map((f) => usbId(f)), ["1FC9:0094"]);
+});
+
+test("detect: a radio without variants lists its own USB devices", () => {
+	const ids = portFilters({ usb_ids: ["2E3C:5740"] }).map((f) => usbId(f));
+	assert.deepEqual(ids, ["2E3C:5740", "1FC9:0094"]);
 });
 
 test("detect: every probe and via word has its strings", () => {

@@ -24,7 +24,7 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 | `ui_find.c` | type-to-find (T9 word starts, numbers, channel positions) |
 | `ui_svc.h`, `ui_svc_stub.c` | the thin interface to data other packages own, with weak "not in this build" stubs (section 4) |
 | `ui_svc_radio.c`, `ui_svc_data.c`, `ui_svc_storage.c` | the strong implementations on the radio core, the DMR data service and the settings store / codeplug editing |
-| `ui.c` | the UI task: splash (the mark, beside the name on a panel too short to stack them (128x64), the name, the two CPS boot text lines from the codeplug, board and version; `ui_draw_splash` in ui_screens.c; held while `board_t.boot_busy` says a chip is still starting), 50 ms frame pacing, backlight, status copy for the debug link |
+| `ui.c` | the UI task: splash (the mark, beside the name on a panel too short to stack them (128x64), the name, the two CPS boot text lines from the codeplug, board and version; `ui_draw_splash` in ui_screens.c; the start-up task draws it as soon as the display is up and again with the boot text once the codeplug is read, before the radio's set-up; held while `board_t.boot_busy` says a chip is still starting), 50 ms frame pacing, backlight, status copy for the debug link |
 
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.
@@ -510,7 +510,9 @@ at 6, 8, 11 and 13 pixels, the tallest no taller than the bars, so it keeps the 
 the waves' width, so the strip doesn't move when a fix comes. On is what the position service was last told
 (`position_gps_enabled`), so a change from the debug link counts as one from the menu. The UI checks once a second
 (`ui_state_t.gps`, debug link view key `ui.gps`). On a radio without a GPS, Settings > Location > GPS reads Off whatever is stored: the
-stored value stays, as the module is detected after start-up and its driver follows the setting once heard.
+stored value stays, as the module is detected after start-up and its driver follows the setting once heard. Every
+on/off setting the radio or build can't use (dimmed, OK says why) reads Off the same way, such as Mic noise reduction
+and Mic AGC on a vocoder without them.
 
 Small displays (under 200 px tall) merge a screen's title into the status strip: the state pill shows only when not
 idle, the bars, the GPS icon and the battery (icon and percent) give way, so the title is centered across the whole row; the lock

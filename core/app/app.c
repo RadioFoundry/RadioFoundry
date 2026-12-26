@@ -20,12 +20,14 @@
 // The radio task is above input so a PTT edge is acted on as soon as it is queued; input is above the UI so a busy
 // redraw never delays a key scan.
 #include "board.h"
+#if RFOUNDRY_APP_UPDATE && CONFIG_HOSTLINK
+#include "appupdate/app_update_mode.h"
+#endif
 #include "hal_time.h"
 #include "codeplug/codeplug.h"
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "radio/radio.h"
-#include "radio/battery.h"
 #include "input/input.h"
 #include "ui/ui.h"
 #include "ui/ui_svc.h"
@@ -106,30 +108,20 @@ static void accept_sync(void)
 	settings_end(hal_millis());
 }
 
-// Too flat to start: the load of the start-up would pull the supply down and reset the radio, over and over
-static bool battery_too_flat(void)
-{
-	return board_volts() == BOARD_VOLTS_BATTERY && board.power->battery_mv != NULL &&
-	       !batt_can_start(board.power->battery_mv(), board.battery_empty_mv);
-}
-
 static void startup_task(void *arg)
 {
 	(void)arg;
 	radio_core_locks();
 	board_init();
-	if (battery_too_flat()) {
-		// Five fast red blinks, then off: the screen stays dark, so nothing looks like a start
-		for (int i = 0; i < 10 && board.power->led != NULL; i++) {
-			board.power->led(LED_RED, (i & 1) == 0);
-			hal_delay_ms(100);
-		}
-		power_latch_off(false);
-	}
 	board.display->init();
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
+#if RFOUNDRY_APP_UPDATE && CONFIG_HOSTLINK
+	if (app_update_wanted()) {
+		app_update_mode();	// the update keys held: before storage_init and the tasks start writing
+	}
+#endif
 	power_start_check();		// before the mount, seconds on some radios
 	if (board.flash != NULL && board.flash->late_init && board.flash->init != NULL) {
 		board.flash->init();	// a slow mount (NAND): now, with the splash up, not in board_init
@@ -151,6 +143,7 @@ static void startup_task(void *arg)
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	codeplug_init();
+	ui_boot_text();			// the name and callsign now, not after the radio's set-up (seconds on some radios)
 	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
 	// second pass would read levels chosen since as former ones. A pass that failed keeps the old count for a rerun
 	codeplug_migrate_t mig = codeplug_power_migrate(settings_power_levels_loaded());

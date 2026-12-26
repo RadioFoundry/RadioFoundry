@@ -12,6 +12,31 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_RECEIVING"
+msgid "Receiving the update"
+msgstr "Réception de la mise à jour"
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_DONE"
+msgid "Done. Restart the radio."
+msgstr "Terminé. Redémarrez la radio."
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_FAILED"
+msgid "The update failed"
+msgstr "La mise à jour a échoué"
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_WAITING"
+msgid "Waiting for the computer"
+msgstr "En attente de l'ordinateur"
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_TITLE"
+msgid "Update mode"
+msgstr "Mode mise à jour"
+
 #: core/satellite/ui.c
 msgctxt "SATELLITE_ERR_TLE_SAVE"
 msgid "Couldn't save satellite TLE"

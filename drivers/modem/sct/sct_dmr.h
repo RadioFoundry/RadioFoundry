@@ -113,6 +113,9 @@ typedef struct {
 	// state has them then: a setting that differs by band, for example. Also sent once at start, so that a
 	// transmission's are never the chip's first (modem-sct.md 5). Returns how many (0: none)
 	uint8_t (*tx_fields)(const sct_field_t **fields, void *ctx);
+	// Optional: board words for the transmit path, and when they apply. NULL: none
+	const uint8_t *tx_aux;
+	bool (*tx_aux_ok)(void);
 	// Optional: the data memory word of the chip's host PCM switch (modem-sct.md 7.3): bit 0 sends the microphone to
 	// the MCU, bit 1 plays the MCU's blocks on the speaker. 0: none, and pcm_start can't
 	uint16_t pcm_ctl;
@@ -152,6 +155,9 @@ typedef struct {
 	// this long (a call heard keeps the chip reporting, so none in a call). On a byte-wide link the answer shows a
 	// slipped word framing (sct_link.c), so it is set right before the next transmission needs it. 0: none
 	uint16_t probe_ms;
+	// The chip checks a UDT's own CRC, fails the last block when it is wrong and zeroes it: the engine rebuilds it
+	// (modem-sct.md 6). Only for a chip seen to do both; false: the blocks go up as they came
+	bool udt_crc_zeroed;
 } sct_dmr_port_t;
 
 typedef struct {
@@ -216,6 +222,8 @@ typedef struct {
 #define SCT_DMR_SLOT_MS		60
 // A received frame this close after its slot's tick gives no tick of its own (slot_tick)
 #define SCT_DMR_TICK_SAME_MS	(SCT_DMR_SLOT_MS * 3 / 4)
+// Another repeater's color code holds this long after its last report (cc_foreign)
+#define SCT_DMR_CC_FOREIGN_MS	500
 // After a voice header, no voice burst is reported for this long: two headers of the lead-in missed (180 ms) and a
 // little more. The bursts due by then (A at 90 ms, B, C) go together
 #define SCT_DMR_HDR_HOLD_MS	(3 * SCT_DMR_SLOT_MS + SCT_DMR_SLOT_MS / 2)

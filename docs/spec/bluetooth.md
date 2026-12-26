@@ -92,7 +92,7 @@ write. The UI reads the lists and the status from its own task.
 
 A board port gives `bt_port` (a `bt_port_t`): the command set, a gather send (`send(parts, count)`, at most 255 bytes, no copy into a frame
 buffer), the supply switch, the audio route and the session's step list. The module sits on a UART of its own, or
-behind an option board that relays its text.
+behind an option board that relays its text ([optboard.md](optboard.md)).
 
 An option board takes the bytes A5 5A as a frame start wherever they are: a text frame to the module that holds the
 pair is lost, with no OK or ERR from the module. A lone A5, a lone 5A, 5A A5 and A5 A5 pass. Such a port sets
@@ -211,7 +211,8 @@ back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker pl
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
 link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). Anyone paired gets every debug link command except STUB, BT's AT operation and DMRIP KEY, so the switch is off by default and
-the menu's **Computer link** row starts off at every power-on.
+the menu's **Computer link** row is off until the user turns it on. The row's setting is stored
+([settings-store.md](settings-store.md), `sound_flags` bit 2), so the link comes back after a restart.
 
 The host link serves one port at a time. A request from the other port takes over only when no protocol holds the
 current one (a hotspot, CPS, TNC or PPP session, or a frame under way); otherwise its bytes are dropped and counted.

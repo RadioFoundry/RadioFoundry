@@ -53,7 +53,7 @@ answer are dropped.
 | Boot | Sequence | Success |
 | --- | --- | --- |
 | `SCT_BOOT_BLOCK` | the board's reset, then exactly 2048 bytes (the boot block) | `ACK_MESSAGE` 0x01 (reset ready) |
-| `SCT_BOOT_ROM` | the board's reset, then wait for the ROM's greeting. 0x01: the chip started its application itself. 0x0E (not loaded): send the start command, wait for 0x01 | `ACK_MESSAGE` 0x01 |
+| `SCT_BOOT_ROM` | the board's reset, then wait for the ROM's greeting (HOBIB says it waits a few ms after the reset; the reset waits for it, 1.5 s at most). 0x01: the chip started its application itself. 0x0E (not loaded): send the start command, wait for 0x01 | `ACK_MESSAGE` 0x01 |
 
 The start command is `74 A9 01 hi lo 00`: the flash address of the image to run, divided by 256, big-endian
 (`sct_host_t.app_addr`). The SCT3288 holds two images: the main application at 0x000100 (`00 01`, the default when
@@ -153,10 +153,12 @@ carrier is there. A board that detects the carrier itself gives the engine its v
 (`sct_dmr_carrier`: 0 lost, 1 ready, 2 ready with the phase reversed). The engine sends a change while it receives,
 the current value again after each `WORK_MODE` receive, and nothing while it transmits. A loss goes out only once it
 has lasted `SCT_DMR_CR_HOLD_MS` (360 ms): a direct-mode station is silent between its bursts; a reading taken while
-transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s) with nothing from the chip (no
-slot found, frame or color code) and no call playing, the engine sends lost and then ready again: the chip seems to
-set itself up on what it hears when ready goes out (below), and a ready sent on noise left it deaf to a later call
-until a transmission. The chip says nothing during a call it plays, so only the board's loss ends one, and a board
+transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s) with nothing heard from the chip
+and no call playing, the engine sends lost and then ready again: the chip seems to set itself up on what it hears
+when ready goes out (below), and a ready sent on noise left it deaf to a later call until a transmission. In direct
+mode any slot, frame or color code counts as heard. On a repeater channel a chip locked to noise reports those too, so
+only these do: a frame of our color code that passed its check, our color code twice in a row, or a verified slot. The
+chip says nothing during a call it plays, so only the board's loss ends one, and a board
 still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
 works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
@@ -323,7 +325,7 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 | DMR_SLOT_FOUND | sync family and slot: base station sync gives the slot from the TC bit, mobile sync from TDMA slot 1 or 2. Under base station sync it comes only now and then: each frame's slot is its PROP bit 7 Bit 5 is slot verified, bit 6 that earlier reports had the slots swapped: the Packet Interface's table has the two the other way round, its example and the chip have them so. Unverified reports come per CACH, then one verified after DMR_CALL_OPTION's count |
 | Slot numbers, base station sync | from the TC bit and PROP bit 7 on a repeater channel only. On a simplex channel each burst goes up with `ts` 0 ([dmr-modem.md](dmr-modem.md) 2.3). A direct mode sender framed with base station sync (one burst every other slot, no CACH; a simplex hotspot may send this) gives junk in both: numbered from them, its bursts landed on the other slot and the stack dropped them. The verified flag does not tell a CACH is on air: it came once or twice a call from such a sender |
 | Color code of a played call | the one reported at the call's start (its header's slot type, or the LC's that started it), kept for every voice burst the engine reports for that call. The chip reports a junk data burst now and then during a call (an idle or MBC frame, with base station sync about one a call), and its slot type carries a junk color code: taken for the call, every later burst went to the stack as another color code's and was dropped |
-| DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit (`ts` 0 with no CACH on air). A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report |
+| DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit (`ts` 0 with no CACH on air). It comes for a repeater of any color code, so while the last color code reported in the last 0.5 s is not the channel's, the tick has `ts` 0 and the repeater does not count as up. A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report |
 | Color code, base station sync with no CACH | the chip also decodes the empty slot of a direct mode sender framed with base station sync, and reports noise there as frames with junk color codes, LC headers among them. With a color code to match (`set_cc_filter`), a frame of another color code neither starts a voice call nor keeps the carrier counted as heard: such a header started a second call, and its made-up voice bursts went to the stack |
 | NEW_EVENT 1 | the next frame is reported with its CRC failed |
 | NEW_EVENT 8 or 13 | `SYNC_LOST`; receive voice stops. With `slot_sync`, NEW_EVENT 8 (slot 1) or 17 (slot 2) while the other slot carries a call ends only the lost slot's voice |
@@ -351,6 +353,12 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   no call plays (on the frame's own slot, with a CACH); the engine drops the rest, as the chip did. A dropped frame
   still takes its NEW_EVENT 1, so the next frame keeps its own check. Framed with base station sync and no CACH, the empty slot
   between a direct mode call's bursts comes up as such frames, and passed up they stepped the call's burst count.
+- A UDT (Tier III short data: a data header of format 0, then 1 to 4 rate 1/2 blocks) comes with the CRC at the end of
+  its last block zeroed and every other octet as sent, with A set in the header or not. On a chip marked
+  `udt_crc_zeroed` in its board's port the engine rebuilds it over all the blocks, inverted when one of them failed; a
+  CRC the chip left in place stays, and a block missing or another frame between them leaves the zeros, so the stack's
+  check fails. PROP bit 6 on the last block also reports a UDT whose own CRC is wrong. Checked with messages of 1 to 4
+  blocks, good and damaged (`test_t3_sdata_rx`).
 - The chip reports a voice call by its header (each repeat, when the board has DMR_CALL_OPTION report them), or by
   the first superframe's LC on a late entry. From there the engine reports a voice burst without payload every
   60 ms, from burst A (a late entry's LC is burst A itself), at most 4 catching up at once, until the terminator,

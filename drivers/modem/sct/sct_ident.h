@@ -37,5 +37,8 @@ int sct_ident_get(uint8_t q, const uint8_t **d);
 const char *sct_ident_codec(void);	// board_t.modem_codec: "<chip>-<software version>", "<chip>-unknown" before
 int8_t sct_ident_supported(void);	// SCT_IDENT_WORD against its wanted value: 1 supported, 0 not, -1 not known (yet)
 bool sct_ident_version_unsupported(void);	// board_t.modem_version_unsupported: sct_ident_supported() == 0
+// sct_dmr_port_t.tx_aux and tx_aux_ok for an SCT3288
+extern const uint8_t sct3288_tx_aux[4];
+bool sct3288_tx_aux_ok(void);
 
 #endif

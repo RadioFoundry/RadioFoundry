@@ -78,7 +78,8 @@ bool bt_set_name(const char *name);
 bool bt_set_pin(const char *pin);
 // The settings to the module (at start-up and after each change)
 void bt_apply(void);
-// The host link over the serial link (CONFIG_BT_HOSTLINK): off at every start, the user turns it on
+// The host link over the serial link (CONFIG_BT_HOSTLINK): off until the user turns it on, then kept (settings_t
+// sound_flags SETTINGS_BT_HOST_LINK)
 bool bt_host_link(void);
 void bt_set_host_link(bool on);
 // From the housekeeping task, about once a second: the settings to the module at the first, then each linked device gets what

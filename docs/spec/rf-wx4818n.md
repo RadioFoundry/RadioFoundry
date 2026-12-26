@@ -86,7 +86,7 @@ The revision code also selects the IF on some boards (section 8), so `wx4818n_in
 | 0x20-0x23, 0x1C-0x1F | receive equalizer, analog only (`wx4818n_path`) |
 | 0x2A | audio mode: 0x1081 analog, 0x108C digital |
 | 0x19 | mode bits: 0x03A1 analog, 0x0385 digital |
-| 0x48, 0x49, 0x43 | channel words, in receive and transmit; 0x48 is 0x082E on narrow FM, 0x9826 on wide FM and 0x09EE on a digital channel (inferred: the receive bandwidth; the wide and digital values unverified on a radio) |
+| 0x48, 0x49, 0x43 | channel words, in receive and transmit; 0x48 is 0x082E on narrow FM, 0x9826 on wide FM and 0x09EE on a digital channel (`WX4818N_R48_*`): the bandwidth. In FM transmit 0x9826 doubles the deviation of all that is sent, the sub-audio too (a 1750 Hz tone 1.5 and 3.0 kHz, CTCSS 396 and 793 Hz), so the sub-audio level keeps its narrow word on both. Measured on a direct-conversion receiver: a carrier 6.25 kHz off a digital channel reads 24 dB lower with 0x09EE than with 0x9826, and with 0x9826 a strong signal 12.5 kHz off stops a DMR call. The wide FM value is unverified in receive |
 | 0x49 | squelch threshold, the gain code the board compares the RSSI with |
 | 0x29 | demodulator polarity for digital: 0x1090 normal, 0x10B0 where the IF spectrum is reversed (a superhet's LO above the signal, section 8). A direct-conversion receiver always takes 0x1090. Analog uses 0x1090 |
 | 0x1A, 0x1B | compander (`wx4818n_compander`) |
@@ -110,9 +110,9 @@ The transmit sequence, in order:
 radio never decoded the transmitted tone. The chip's own calibration block holds them: three drive words (above 300 MHz,
 below 200 MHz, 200 to 300 MHz), the CTCSS and no-tone level, the DCS level, and a validity mark. The key-up writes
 `0x31 = drive | 0x1000` and `0x2E = level | 0xC000`; a board gives the words in `wx4818n_board_t.tx_cal` and the driver
-falls back to the bytes when there is none. `wx4818n_tx_words` picks the drive by band and the tone's level, one octave
-up on a 25 kHz channel, for every board that keys from the words. Where a radio keeps the block, and what it reads, is on its hardware page.
-Deviation is not measured.
+falls back to the bytes when there is none. `wx4818n_tx_words` picks the drive by band and the tone's level, the same
+on both bandwidths, for every board that keys from the words. Where a radio keeps the block, and what it reads, is on
+its hardware page. Measured on one radio, CTCSS deviates 396 Hz at 12.5 kHz and 793 Hz at 25 kHz.
 
 The VCO needs a relock near 409.5 + 13n MHz (n = 0 to 6): within 150.01 kHz of a point, but not on the point itself,
 the key-up continues 0x60 = 0x000F, 2 ms, 0x56 = 0, 0x56 = 2, 2 ms, then 0x60 back to the range value.
@@ -128,7 +128,7 @@ bits are.
 | 0x2D mode, CTCSS | 0x0215 for a word below 0x0ACD, else 0x3215; receive at 259.2 Hz uses 0x2215, at 100.0 Hz 0x3215 |
 | Receive CTCSS | detector threshold (0x2E, tag 0xE000) per standard tone, the word, 0x2485, word + 0x50 \| 0x4000, word - 0x50 \| 0x6000, 0x2C = 0x3850, then the 0x2D mode |
 | DCS words | (w & 0xFFF) \| 0x8000, ((w >> 12) & 0x7FF) \| 0xA000, 0x0B03, 0x2B03, with w from `subaudio_dcs_word` |
-| Transmit level | 0x2E tag 0xC000, bits 9:7 an octave and bits 6:0 a mantissa: deviation about 17 Hz × 2^octave × (1 + mantissa / 128), bits above 9 ignored. A 25 kHz channel adds one octave (0x80, twice the deviation), up to 0x3FF |
+| Transmit level | 0x2E tag 0xC000, bits 9:7 an octave and bits 6:0 a mantissa: deviation about 17 Hz × 2^octave × (1 + mantissa / 128), bits above 9 ignored. The level is the same on a 25 kHz channel: 0x48 doubles the deviation |
 | DCS inversion | by the 0x2D mode word (0x3294 inverted, 0x3214 normal); the code is never complemented |
 | Tone off (transmit) | 0x2F = 0x0A0F, 0x2D = 0x3205 |
 | Detector restart | 0x2F = 0x8A0F, then 0x0A0F |
@@ -181,6 +181,9 @@ The audio input pin (`wx4818n_line_in`) replaces the microphone in FM transmit:
 | 0x18 | 0x2068: bit 13 takes the pin around the voice filters | 0x0068 |
 | 0x19 | 0x03A5, the analog mode word with bit 2 | 0x03A1 |
 
+With bit 5 of 0x19 set, the chip gates the microphone in FM transmit, which chops the voice. A board can write 0x0385
+with the microphone and 0x03A5 with the line in.
+
 FM transmit's tones (the 1750 Hz burst, keyed tones, DTMF, the roger beep) and APRS go into the pin from the MCU, on a
 board that drives the pin (a PWM pin through the shared sample tap). The tone generator (0x14) is not used in
 transmit. Because the gain on 0x10 settles slowly, a board that switches between tones within one transmission (DTMF
@@ -198,6 +201,5 @@ it (79-108 MHz) is untested on this class.
 |---|---|
 | Upper bits of 0x56 | other values with high bits set were seen in use; their meaning is unknown |
 | 0x0E bits 1-5, 0x01 bits 7:0 | unknown |
-| Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
 | Noise scale | measured in FM on one radio at 155.1 and 440 MHz from -150 dBm; in DMR, P25 and NXDN the reading is raw and its curve not measured. The RSSI slope (quarter-dB steps) is measured on both bands; the offset depends on the board's front end, so a board adds its own correction by frequency (`drivers/rf/rssi_cal`) |
 | Microphone level table | five levels seen; a sixth may exist |
