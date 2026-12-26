@@ -12,7 +12,8 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
   figures are approximate.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
   - MD-380: default image 575,736 B of its 848 KB app region (sectors 3-10), then without P25, NXDN and YSF; the figures
-    for those three and what follows them are from a later build, with them on (689,256 B).
+    for those three and what follows them are from a later build, with them on (689,256 B), and those for `SIG_TONES`,
+    `LANG_ZH` and the MD-380's [default and maximal images](#dm-1701-and-md-380) from one after that (690,512 B).
   - A switch's figure includes its text in every language the image carries: the language tables hold only the
     strings of the code a build compiles ([translating.md](dev/translating.md)).
   - `*` = off by default; measured by turning it on in that radio's default build.
@@ -195,7 +196,7 @@ What the records don't hold yet: limits and known problems from the bring-up pag
 | DM-32UV | The transmit half of a split duplex pair and both slots through a duplex hotspot not checked. A DMR receive fault after hours of uptime (cause unknown). USB not available | [dm32-bringup](testing/dm32-bringup.md) |
 | DM-1801 Pro | The receive half of a split duplex pair, VHF transmit and VOX not checked. Chinese is unavailable: the 5x8 words leave no 16 px line for a CJK glyph, so a hand-tuned small-height CJK face and a layout to match are needed, not a switch ([UI spec](spec/ui.md) 2.5) | [hardware-dm1801pro](spec/hardware-dm1801pro.md) |
 | DB25-D PRO | The older FD6818 batches (D64, D66, D6T) are driven by the same image, untested on a radio. Split duplex not built. Standalone and MMDVM SFR checked on the SDR bench (experimental). DMR audio from the speaker, a GPS fix and settings kept across power off not confirmed | [hardware-db25d](spec/hardware-db25d.md) |
-| MD-380 | Fully operational (UHF)¹. DCS, the VHF image, tone deviation and data from a DMR VFO not checked. Split duplex and SFR not available (HR_C5000). Chinese is off by default; its screens draw correctly on the radio | [md380-bringup](testing/md380-bringup.md) |
+| MD-380 | Fully operational (UHF)¹. DCS, the VHF image, tone deviation and data from a DMR VFO not checked. Split duplex and SFR not available (HR_C5000). Chinese is off by default; its screens draw correctly on the radio, and the first start of an image that starts in Chinese is not checked | [md380-bringup](testing/md380-bringup.md) |
 
 ¹ Frequency accuracy depends on each radio's factory calibration: confirm it against an external reference (frequency counter, service monitor, or a hotspot's MMDVMCal BER test). Two MD-380s measured 2-2.5 kHz high, outside an MMDVM hotspot's decode window; Settings > Advanced > Freq trim corrects receive and transmit together ([radio-features](spec/radio-features.md) 6.1, [hardware-md380](spec/hardware-md380.md)). The `ref_trim` row above lists the radios that have the trim.
 
@@ -481,8 +482,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 
 | Build | DM-1701 | MD-380 |
 |---|---:|---:|
-| Default | 704,632 | 575,736 |
-| Maximal (every compatible switch on) | 733,604 | 631,656 |
+| Default | 704,632 | 690,512 |
+| Maximal (every compatible switch on) | 733,604 | 815,900 |
 | FM only, minimal | 240,436 | 213,428 |
 
 Link time optimization is on by default on both radios, for the third-party code too (`LTO_3P=1`). That takes

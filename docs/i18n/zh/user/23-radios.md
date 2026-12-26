@@ -264,7 +264,7 @@ Anytone AT-D578UV 是双接收机场景的目标机型：其硬件有两颗接�
 make BOARD=md380 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y
 ```
 
-中文每行更高，所以电台使用中文时列表显示 5 行而不是 7 行，主页不显示区域一行。
+中文每行更高，所以电台使用中文时列表显示 5 行而不是 7 行。
 
 ### MD-380 缺少什么
 

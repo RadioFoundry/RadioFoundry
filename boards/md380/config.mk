@@ -8,8 +8,8 @@
 # not written
 CONFIG_FM_TX_TONES ?= n
 CONFIG_DTMF ?= n
-# The signaling tones (user-defined start, end and idle tone chains): off by choice, not for room. They take 5.5 KB of
-# flash and 680 B of RAM, and fit beside the default build. The plain beeps stay
+# The signaling tones (user-defined start, end and idle tone chains) fit: 5.5 KB of flash and 680 B of RAM. Off until
+# their sound from this radio's speaker is checked; on air and in the menu they work. The plain beeps stay
 CONFIG_SIG_TONES ?= n
 CONFIG_APRS_RX ?= n
 # SFR needs CRC_MCU_Control, which the HR_C5000 lacks (docs/spec/sfr.md); the split duplex glue is written for the
@@ -50,6 +50,6 @@ CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
 
 # Chinese (CONFIG_LANG_ZH): a 160x128 panel is the 160 px class, whose layout moves its words up to the 8x16 font while
-# a wide language is in use (core/ui/ui_screens.c, docs/spec/ui.md 2.5), so a 16 px CJK glyph fits; Home then has no
-# zone line and a list shows 5 rows instead of 7. Off by default like on every radio. It takes 48 KB beside the default
-# build (docs/feature-matrix.md)
+# a wide language is in use (core/ui/ui_screens.c, docs/spec/ui.md 2.5), so a 16 px CJK glyph fits; a list then
+# shows 5 rows instead of 7. Off by default like on every radio. It takes 48 KB beside the default build
+# (docs/feature-matrix.md)

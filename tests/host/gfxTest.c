@@ -870,6 +870,17 @@ static void test_cjk_layout(void)
 	CHECK(ui_layout.zone_y < 0 && ui_layout.hint_y - ui_layout.activity_y >= CJK_FONT_H);
 	// A list row is one 16 px line and a pixel: 5 rows where the 6x12 font fits 7
 	CHECK((ui_layout.hint_y - ui_layout.strip_h) / ui_layout.row_h == 5);
+	// A 160x128 panel with one row under the bezel has room for the zone line, and shows 5 rows too
+	d.height = 128;
+	d.inset_top = 1;
+	d.inset_left = 2;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	CHECK(ui_layout.zone_y >= 0 && ui_layout.hint_y - ui_layout.activity_y >= CJK_FONT_H);
+	CHECK((ui_layout.hint_y - ui_layout.strip_h) / ui_layout.row_h == 5);
+	d.height = 120;
+	d.inset_top = d.inset_left = 0;
+	CHECK(gfx_init(&d));
 	CHECK(lang_set(LANG_ENGLISH));
 	ui_layout_init();
 	CHECK(ui_layout.small->w == 6 && ui_layout.small->h == 12 && ui_layout.tiny->w == 5 && ui_layout.zone_y >= 0);

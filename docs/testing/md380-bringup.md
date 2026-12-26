@@ -70,8 +70,19 @@ language.
 
 | Feature | Record |
 |---|---|
-| `lang_zh` | Off in the default build. Run on a UHF radio with the language set to Chinese in the menu: Home (without its zone line), the main menu, the settings groups, the channel list, the status strip, the hints and the About page draw whole glyphs with no cropped rows (screenshots over the debug link, not the panel by eye) |
-| `lang_default_zh` | Off in the default build. Not run |
+| `lang_zh` | Off in the default build. Run on a UHF radio with the language set to Chinese in the menu: Home with its zone line, the main menu, the settings groups, the channel list, the status strip, the hints and the About page draw whole glyphs with no cropped rows (screenshots over the debug link, not the panel by eye). After a restart the radio starts in Chinese |
+| `lang_default_zh` | Off in the default build. The image runs; its first start on a radio where no language was picked is not checked |
+
+## Signaling tones
+
+`CONFIG_SIG_TONES=y`, off in the default build, run on a UHF radio with the standard chains in DMR:
+
+| Check | Result |
+|---|---|
+| Start tone on air | Decoded from the voice frames off air: 1600 Hz twice, 60 ms after the first voice frame |
+| End tone on air | 1200 Hz, then 900 Hz, after the talker's voice |
+| Start, end and idle tone on the speaker | Played by the firmware (`beep.last`, `audio.spk_aux_sounds`). Not listened to: the speaker is off with the cable in |
+| FM | Not run |
 
 ## 0. Before anything
 

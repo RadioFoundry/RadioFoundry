@@ -368,15 +368,14 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 
 ### MD-380 languages
 
-The default image is English and Spanish. To have Chinese as well, pick it as the Radio language when you install with
-the web flasher ([Installing](02-installing.md)), or build the image with it. Nothing else has to be left out:
+The default image is English and Spanish. To add Chinese, pick Chinese as the Radio language when you install with the
+web flasher ([Installing](02-installing.md)), or build an image that includes Chinese. Every other feature still fits:
 
 ```
 make BOARD=md380 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y
 ```
 
-While the radio is in Chinese, a list shows 5 rows instead of 7 and Home has no zone line, because a Chinese line is
-taller.
+While the radio is in Chinese, a list shows 5 rows instead of 7, because a Chinese line is taller.
 
 ### P25, NXDN and YSF on the MD-380
 
