@@ -35,6 +35,7 @@ typedef struct {
 	uint16_t retired;		// retired this session (the chip reported a program or erase failure)
 	uint16_t torn;			// copies the last mount found with a last page that didn't check
 	uint16_t lost;			// pages of an old copy that couldn't be read when copied (left erased)
+	uint16_t rereads;		// repeated reads since the mount began, after one that wasn't good
 	uint32_t seq;			// the next sequence number
 	uint32_t commits;		// copies that took over
 	uint32_t programs;		// pages programmed with new data
@@ -53,7 +54,8 @@ typedef struct {
 	// One page (dev->page_size bytes), optional: the page written last is held here until a write moves on to another page, so
 	// writes smaller than a page fill it in place instead of each starting a new copy of the block. A held page that
 	// can't be programmed loses the open copy's writes: every write and erase fails from then on, until a sync
-	// reports it. NULL: every write programs at once
+	// reports it. The layer also reads pages into it, at the mount and to fill the rest of a page. NULL: every write
+	// programs at once
 	uint8_t *page_buf;
 	// The layer's state
 	bool mounted;
