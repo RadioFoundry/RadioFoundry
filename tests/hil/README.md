@@ -559,9 +559,9 @@ the carrier 2.5 kHz below and above the channel (`test_dmr_audio_rx_offset_wide`
 1.15 of the standard's deviation with at least 95 % of the frames and at most 0.8 bits a frame
 (`test_dmr_audio_rx_deviation`). Simplex speech near -75 and -55 dBm with at least 95 % of the frames and at most 0.2
 bits a frame at each (`test_dmr_audio_rx_strong`: a receiver AGC that overloads the start of every burst corrects a bit
-or more). With `--strong-peer-port`, a call from a second radio a few meters away, read at -40 dBm or more, played with at
-least 95 % of its frames and the RSSI steady (`test_dmr_audio_rx_strong_peer`: a receiver that collapses a second into
-a very strong call). TX: the radio made one call of at least 30
+or more). With `--strong-peer-port`, a call from a second radio a few meters away, read at -40 dBm or more, played with
+at least 95 % of its frames and the RSSI steady (`test_dmr_audio_rx_strong_peer`: a receiver that collapses a second
+into a very strong call). TX: the radio made one call of at least 30
 frames a second of PTT with at most 10 % `voice.tx_repeats`; the bench heard a call from the radio's ID with at least
 as many frames, at most 15 % of them the AMBE silence frame, at most 10 % equal to the frame before and at least a
 tenth distinct (the test signal repeats its cycle); played back to the radio, the RX criteria without the FEC limit (the recording carries what the bench heard).

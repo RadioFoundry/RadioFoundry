@@ -77,7 +77,7 @@ import warnings
 
 import pytest
 
-from rfoundry_hil import RigError, counter_deltas, skip, speech_file
+from rfoundry_hil import DebugLinkError, counter_deltas, skip, speech_file
 from hil_config import rig
 
 PRIME = 3                   # AMBE_VOICE_PRIME in core/dmr/ambe/ambeVoice.h
@@ -201,7 +201,7 @@ def _bench_lease(request):
     nothing: the peer test doesn't need the bench."""
     try:
         bench = request.getfixturevalue("sdr_bench")
-    except (pytest.skip.Exception, RigError):
+    except pytest.skip.Exception:       # no bench configured; a configured one that fails stops the run (RigError)
         return contextlib.nullcontext()
     return bench.lease()
 
@@ -427,6 +427,7 @@ def test_dmr_audio_rx_strong_peer(radio, pytestconfig, request):
 
 def _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem):
     """test_dmr_audio_rx_strong_peer's call and checks"""
+    peer.go_home()
     peer.dmr_vfo(round(freq * 1e6), cc, tg=dst, private=private, note="DMR RX STRONG PEER NOT CHECKED: ")
     peer.lowest_power(absolute=True)
     peer.tx_gate(True)
@@ -440,7 +441,10 @@ def _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem):
     with _bench_lease(request):
         t0 = time.monotonic()
         heard_at = None
-        peer.link.ptt(True)
+        try:
+            peer.link.ptt(True)
+        except DebugLinkError:          # a key-up can lose the reply on a cable line shared with the PTT: keyed anyway
+            pass
         try:
             while time.monotonic() - t0 < PEER_S:
                 time.sleep(0.2)
@@ -448,9 +452,12 @@ def _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem):
                 if heard_at is None and c.get("state") == "rx":
                     heard_at = time.monotonic()
                 if heard_at is not None:
-                    samples.append((time.monotonic() - heard_at, int(c.get("rssi_dbm", 0))))
+                    if "rssi_dbm" not in c:
+                        pytest.fail("the radio's core view has no rssi_dbm (an older build?)")
+                    samples.append((time.monotonic() - heard_at, int(c["rssi_dbm"])))
         finally:
-            peer.link.ptt(False)
+            with contextlib.suppress(DebugLinkError):
+                peer.link.ptt(False)
         peer.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="the peer's TX ended")
     time.sleep(2.0)                     # playback drains
     _, after = radio.counters()
@@ -478,7 +485,9 @@ def _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem):
             bad.append(f"{what}: {d['call.rx_calls_played']} calls played of {d['call.rx_calls']} heard (one expected)")
         if d["voice.rx_in"] < 0.95 * sent:
             bad.append(f"{what}: frames into the voice layer {d['voice.rx_in']} of {sent} sent (at least 95 %)")
-    if late and late[len(late) // 2] < top - PEER_FALL_DB:
+    if not late:
+        bad.append(f"{what}: no signal strength reading in the call's second half (heard {samples[0][0]:.1f} s late?)")
+    elif late[len(late) // 2] < top - PEER_FALL_DB:
         bad.append(f"{what}: the signal strength fell to {late[len(late) // 2]} dBm in the call's second half "
                    f"(more than {PEER_FALL_DB} dB): the receiver's gain or frequency ran off")
     assert not bad, "; ".join(bad)
