@@ -297,8 +297,9 @@ static bool in_list(const reg_val_t *list, uint32_t n, uint8_t reg)
 	return false;
 }
 
-// Back to FM on the same bandwidth: the bandwidth rows that the DMR table overwrote and the FM table doesn't write
-// (0x32, the DMR AGC setting) get the bandwidth's values again
+// Back to FM on the same bandwidth: the bandwidth rows that the DMR table overwrote and the FM table doesn't write get
+// the bandwidth's values again (0x32, the DMR AGC setting; at 25 kHz 0x15 and 0x48 too). None after a failed bandwidth
+// change (bw -1): the next one writes every row
 static bool bw_rows_back(at1846s_t *dev)
 {
 	if (dev->bw < 0) {
