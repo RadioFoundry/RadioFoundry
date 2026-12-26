@@ -366,6 +366,18 @@ power off can cut the power while the knob is still on hasn't been checked.
 
 A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 
+### MD-380 languages
+
+The default image is English and Spanish. To have Chinese as well, pick it as the Radio language when you install with
+the web flasher ([Installing](02-installing.md)), or build the image with it. Nothing else has to be left out:
+
+```
+make BOARD=md380 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y
+```
+
+While the radio is in Chinese, a list shows 5 rows instead of 7 and Home has no zone line, because a Chinese line is
+taller.
+
 ### P25, NXDN and YSF on the MD-380
 
 The MD-380 receives and transmits P25, NXDN and YSF, and follows P25 trunked systems, Phase 2 voice included. All
