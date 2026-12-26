@@ -401,12 +401,15 @@ bool d890uv_mic_push_start(void (*notify)(void))
 
 	push_notify = notify;
 	push_gain = g;
-	return push_field(SCT_TYPE_CODEC, CODEC_MIC_GAIN, &g, 1) &&
-	       push_field(SCT_TYPE_DMR, SCT_F_CARRIER_READY, zero, 1) &&
-	       push_field(SCT_TYPE_DMR, SCT_F_WORK_MODE, zero, 3) &&
-	       push_field(SCT_TYPE_DMR, SCT_F_PROCESS_MODE, &frame, 1) &&
-	       push_field(SCT_TYPE_DMR, SCT_F_WORK_MODE, loop, 3) &&
-	       push_field(SCT_TYPE_CONTROL, SCT_F_VOCODER_IO_SET, &io, 1);
+	if (push_field(SCT_TYPE_CODEC, CODEC_MIC_GAIN, &g, 1) &&
+	    push_field(SCT_TYPE_DMR, SCT_F_CARRIER_READY, zero, 1) &&
+	    push_field(SCT_TYPE_DMR, SCT_F_WORK_MODE, zero, 3) &&
+	    push_field(SCT_TYPE_DMR, SCT_F_PROCESS_MODE, &frame, 1) &&
+	    push_field(SCT_TYPE_DMR, SCT_F_WORK_MODE, loop, 3) &&
+	    push_field(SCT_TYPE_CONTROL, SCT_F_VOCODER_IO_SET, &io, 1))
+		return true;
+	d890uv_mic_push_stop();	// some of the fields may have gone through: back to receive
+	return false;
 }
 
 // The stream outlives a transmission: a Mic gain change while it runs is written here (the audio task)

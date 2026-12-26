@@ -160,9 +160,8 @@ void u5_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len)
 	if (!ready4) {
 		adc4_init();
 	}
-	RCC->APB2ENR |= RCC_APB2ENR_TIM15EN;
-	RCC->AHB1ENR |= RCC_AHB1ENR_GPDMA1EN;
-	(void)RCC->AHB1ENR;
+	u5_clock_bit(&RCC->APB2ENR, RCC_APB2ENR_TIM15EN, true);
+	u5_clock_bit(&RCC->AHB1ENR, RCC_AHB1ENR_GPDMA1EN, true);
 
 	// 12 bits right aligned (RES 0), one channel (CHSELR bit map), a conversion on each rising trigger, every reading
 	// a DMA request (DMACFG: circular), the newest kept on an overrun
@@ -171,9 +170,12 @@ void u5_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len)
 	ADC4->CFGR2 = 0;
 	ADC4->SMPR1 = SMP_39_5;		// SMP1 for every channel (SMPSEL clear)
 	ADC4->CHSELR = 1u << (ch & 0x1Fu);
-	ADC4->ISR = ADC_ISR_ADRDY | ADC_ISR_OVR | ADC_ISR_EOC | ADC_ISR_EOS;
-	ADC4->CR = ADC_CR_ADVREGEN | ADC_CR_ADEN;
-	wait(&ADC4->ISR, ADC_ISR_ADRDY, true);
+	ADC4->ISR = ADC_ISR_OVR | ADC_ISR_EOC | ADC_ISR_EOS;
+	if ((ADC4->CR & ADC_CR_ADEN) == 0) {	// a stop leaves it on, and ADRDY rises only when it is switched on
+		ADC4->ISR = ADC_ISR_ADRDY;
+		ADC4->CR = ADC_CR_ADVREGEN | ADC_CR_ADEN;
+		wait(&ADC4->ISR, ADC_ISR_ADRDY, true);
+	}
 
 	DMA_Channel_TypeDef *c = STREAM_DMA;
 	uint32_t node = (uint32_t)(uintptr_t)stream_node;

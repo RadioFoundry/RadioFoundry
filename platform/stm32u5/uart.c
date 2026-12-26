@@ -15,12 +15,7 @@ static void clock_on(USART_TypeDef *u, bool on)
 	volatile uint32_t *en = u == USART1 ? &RCC->APB2ENR : &RCC->APB1ENR1;
 	uint32_t bit = u == USART1 ? RCC_APB2ENR_USART1EN : u == USART2 ? RCC_APB1ENR1_USART2EN :
 		       u == USART3 ? RCC_APB1ENR1_USART3EN : u == UART4 ? RCC_APB1ENR1_UART4EN : RCC_APB1ENR1_UART5EN;
-	if (on) {
-		*en |= bit;
-	} else {
-		*en &= ~bit;
-	}
-	(void)*en;
+	u5_clock_bit(en, bit, on);
 }
 
 void u5_uart_start(USART_TypeDef *u, uint32_t baud, bool tx)

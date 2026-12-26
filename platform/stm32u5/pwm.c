@@ -22,8 +22,7 @@ bool u5_pwm_init(uint8_t tim, uint8_t ch, uint32_t hz, uint16_t steps)
 	if (psc == 0 || psc > 0x10000u) {
 		return false;
 	}
-	RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN << (tim - 2u);
-	(void)RCC->APB1ENR1;
+	u5_clock_bit(&RCC->APB1ENR1, RCC_APB1ENR1_TIM2EN << (tim - 2u), true);
 	t->CR1 = 0;
 	t->PSC = psc - 1u;
 	t->ARR = steps - 1u;

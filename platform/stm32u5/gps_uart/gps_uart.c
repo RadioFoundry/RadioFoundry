@@ -32,8 +32,9 @@ void u5_gps_irq(void)
 	USART_TypeDef *u = cfg->uart;
 	uint32_t st = u->ISR;
 	uint8_t c = (uint8_t)u->RDR;	// clears RXNE; the error flags clear through ICR
-	if (st & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE)) {
-		u->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF;
+	u->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF;
+	// A framing or noise error spoils the byte. An overrun doesn't: RDR keeps the good one
+	if (st & (USART_ISR_FE | USART_ISR_NE)) {
 		gps_rx_error(&rx);
 		return;
 	}
@@ -50,12 +51,7 @@ static void clock_on(bool on)
 	volatile uint32_t *en = apb2 ? &RCC->APB2ENR : &RCC->APB1ENR1;
 	uint32_t bit = apb2 ? RCC_APB2ENR_USART1EN : u == USART2 ? RCC_APB1ENR1_USART2EN :
 		       u == USART3 ? RCC_APB1ENR1_USART3EN : u == UART4 ? RCC_APB1ENR1_UART4EN : RCC_APB1ENR1_UART5EN;
-	if (on) {
-		*en |= bit;
-	} else {
-		*en &= ~bit;
-	}
-	(void)*en;
+	u5_clock_bit(en, bit, on);
 }
 
 // The RX and TX pins' alternate function: 7 for USART1..3, 8 for UART4 and UART5 (the data sheet's pin table)

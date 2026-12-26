@@ -181,6 +181,9 @@ The audio input pin (`wx4818n_line_in`) replaces the microphone in FM transmit:
 | 0x18 | 0x2068: bit 13 takes the pin around the voice filters | 0x0068 |
 | 0x19 | 0x03A5, the analog mode word with bit 2 | 0x03A1 |
 
+With bit 5 of 0x19 set, the chip gates the microphone in FM transmit, which chops the voice. A board can write 0x0385
+with the microphone and 0x03A5 with the line in.
+
 FM transmit's tones (the 1750 Hz burst, keyed tones, DTMF, the roger beep) and APRS go into the pin from the MCU, on a
 board that drives the pin (a PWM pin through the shared sample tap). The tone generator (0x14) is not used in
 transmit. Because the gain on 0x10 settles slowly, a board that switches between tones within one transmission (DTMF

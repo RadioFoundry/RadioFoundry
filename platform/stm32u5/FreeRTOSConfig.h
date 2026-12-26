@@ -89,7 +89,7 @@ void crash_assert(unsigned line) __attribute__((noreturn));
 #endif
 
 // The CM33 port names its SVC and PendSV handlers as the vector table does
-// The port names its tick handler SysTick_Handler: platform/stm32u5/time.c has the vector table's, the hang check, then
+// The port names its tick handler SysTick_Handler: platform/cortexm/dwt_time.c has the vector table's, the hang check, then
 // this one
 #define SysTick_Handler				xPortSysTickHandler
 

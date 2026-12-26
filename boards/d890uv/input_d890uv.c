@@ -76,7 +76,7 @@ static void init(void)
 	mcu_pin_in(PIN_KEY_SENSE2, MCU_PULL_UP);
 	mcu_pin_in(PIN_PTT, MCU_PULL_UP);
 	mcu_pin_in(PIN_KEY_PF1, MCU_PULL_UP);
-	mcu_pin_in(PIN_KEY_PF2, MCU_PULL_UP);
+	mcu_pin_in(PIN_KEY_PF3, MCU_PULL_UP);	// not PF2: the debug port's line (pins.h)
 	mcu_pin_in(PIN_ENC_A, MCU_PULL_UP);
 	mcu_pin_in(PIN_ENC_B, MCU_PULL_UP);
 	// Two steps per detent, resting where the lines are equal (to be checked on the radio)

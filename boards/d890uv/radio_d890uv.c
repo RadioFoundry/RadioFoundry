@@ -7,16 +7,14 @@
 //
 // Chip 0 receives on the channel frequency itself (no IF). A channel set runs: the transmitter off, the path switches
 // to their idle state, the receive path words, the frequency, the bandwidth word, the band table by frequency and mode,
-// the UHF band-pass voltage, then the receive range and run (wx4818n_rx_on_direct). The tables, the band-pass voltage
-// and the RSSI scale are to be checked on the radio. Not written yet: the crystal trim from the calibration (its
-// formula is not known; the channel is off by the crystal's error until then) and the calibrated 0x49 and 0x5C.
+// the UHF band-pass voltage, then the receive range and run (wx4818n_rx_on_direct).
 //
-// FM transmit at UHF (tx()): the TX gate (PE1), the PA level (DAC channel 0, from the calibration) and the PA enable
-// (PA15), in that order at the key-up, all off again at the key-down. Below 300 MHz and DMR transmit are refused (not
-// written yet). PA15 and PE1 are held low and the PA DAC at 0 from init on.
+// FM transmit (tx()): the TX gate (PE1), then the PA enable (PA15) and the PA level (DAC channel 0) ramped up, all off
+// again at the key-down. In DMR the baseband's burst line switches the PA for each burst (dmr_tx()). PA15 and PE1 are
+// held low and the PA DAC at 0 from init on.
 //
-// The factory calibration (NAND 0x04F00000, a spare copy at 0x04F40000) gives the battery reading's offset now; its
-// PA, deviation and band-pass tables are for the transmit stage.
+// The factory calibration (NAND 0x04F00000, a spare copy at 0x04F40000) gives the crystal trim, the battery reading's
+// offset, the deviation, the PA levels and the band-pass voltages. A channel it has no PA level for doesn't transmit.
 //
 // Air band AM (CONFIG_AM_RX) is a superhet into the KTMicro AM/FM receiver on the I2C bus: chip 1 runs as the LO 29.25
 // MHz below the signal (am_plan.h) with its front-end tracking code from the calibration, the receiver demodulates AM
@@ -36,6 +34,7 @@
 #include "bluetooth/bt_dev.h"
 #endif
 #include "bus/i2c_gpio/i2c_gpio.h"
+#include "modem/sct/sct_key_listen.h"
 #include "rf/rfbus/rfbus.h"
 #include "rf/wx4818n/wx4818n.h"
 #include "audio/line_tones/line_tones.h"
@@ -462,10 +461,18 @@ static void cal_am_load(uint32_t base)
 
 static void cal_load(void)
 {
-	uint32_t cal_base = cal_try(D890UV_NAND_CAL_A) ? D890UV_NAND_CAL_A
-			    : cal_try(D890UV_NAND_CAL_B) ? D890UV_NAND_CAL_B : 0u;
+	// The PA's levels and tables from one copy: a level from one with a table from the other keys at the wrong power
+	uint32_t cal_base = D890UV_NAND_CAL_A;
+	pa_valid = cal_try(cal_base) && pa_load(cal_base);
+	if (!pa_valid) {
+		cal_base = D890UV_NAND_CAL_B;
+		pa_valid = cal_try(cal_base) && pa_load(cal_base);
+	}
+	if (!pa_valid) {	// no transmit: the receiver's words from either
+		cal_base = cal_try(D890UV_NAND_CAL_A) ? D890UV_NAND_CAL_A
+			   : cal_try(D890UV_NAND_CAL_B) ? D890UV_NAND_CAL_B : 0u;
+	}
 	cal_valid = cal_base != 0u;
-	pa_valid = cal_valid && (pa_load(D890UV_NAND_CAL_A) || pa_load(D890UV_NAND_CAL_B));
 	uint16_t anchor[3] = { bpf_default[0], bpf_default[1], bpf_default[2] };
 	if (cal_valid) {
 		d890uv_battery_offset((int16_t)(((int16_t)cal_main[CAL_BATT_OFF] - 100) * 10));
@@ -572,7 +579,7 @@ static const i2c_gpio_t i2c = {
 
 static void level_write(uint8_t percent)
 {
-	uint8_t step = percent == 0 ? 0 : (uint8_t)(1u + (uint32_t)(percent > 100 ? 100 : percent - 1u) * 15u / 100u);
+	uint8_t step = percent == 0 ? 0 : (uint8_t)(1u + ((percent > 100u ? 100u : percent) - 1u) * 15u / 100u);
 	const uint8_t msg[2] = { 0, vol_codes[step] };
 	(void)i2c_gpio_write(&i2c, VOL_ADDR, msg, sizeof(msg));
 }
@@ -896,7 +903,10 @@ static void audio(bool on);
 #define AIR_DRIVE_STEP	0x0200u
 // The drive's low byte above calibration that evens the sidebands (mask E) and the symbol levels
 #define AIR_DRIVE_FINE	110u
-#define R19_TX		0x03A5u		// the analog mode's 0x19 with bit 2 set
+// 0x19 keyed: with bit 5 set the chip gates the microphone and chops the voice. The line keeps the word its levels were
+// measured with
+#define R19_MIC		0x0385u
+#define R19_LINE	0x03A5u
 static bool keyed;
 #if CONFIG_APRS_RX
 // The option board decodes chip 0's audio output. Full deviation tones read as noise long enough to close the squelch
@@ -1201,8 +1211,7 @@ uint32_t d890uv_burst_count(void)
 
 static uint32_t dmr_tx_hz;	// the last dmr_tx, for dmr_wake_listen to key again with
 static uint16_t dmr_tx_dac;
-static bool dmr_listen_first;	// dmr_wake_listen(true) before tx(): the next DMR tx() only arms
-static bool dmr_armed;		// that tx() armed: dmr_wake_listen(false) keys, tx_off() has nothing to undo
+static key_listen_t key_listen;	// when dmr_wake_listen keys and when it receives
 
 // Chip 0 keyed in its digital set (no tone, no compander) for the call; the PA is the bursts'
 static bool dmr_tx(uint32_t hz, uint16_t dac)
@@ -1211,7 +1220,6 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 
 	dmr_tx_hz = hz;
 	dmr_tx_dac = dac;
-	dmr_armed = false;
 
 	if (beeping) {
 		beep_tone(0, 0);
@@ -1250,6 +1258,9 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
+#if CONFIG_DMR
+	bool listen_first = key_listen_tx(&key_listen);	// for this tx() only, refused or not
+#endif
 	if (!chip_ok[0] || !board_in_band(hz, true)) {
 		return false;
 	}
@@ -1274,13 +1285,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 #endif
 #if CONFIG_DMR
 	if (mode == RADIO_MODE_DMR && !air) {
-		bool listen_first = dmr_listen_first;	// for this tx() only
-
-		dmr_listen_first = false;
 		if (listen_first) {	// still receiving: the first burst keys (dmr_wake_listen)
 			dmr_tx_hz = hz;
 			dmr_tx_dac = dac;
-			dmr_armed = true;
+			key_listen_arm(&key_listen);
 			return true;
 		}
 		return dmr_tx(hz, dac);
@@ -1333,7 +1341,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 
 	air_drive = (uint16_t)((air_drive & 0xFF00u) | (fine > 0xFFu ? 0xFFu : fine));
 	wx4818n_tx_drive(c, air && drive != 0 ? air_drive : drive, lvl);
-	rfbus_write(c->bus, 0x19, R19_TX);
+	rfbus_write(c->bus, 0x19, air ? R19_LINE : R19_MIC);
 	rfbus_write(c->bus, WX4818N_REG_OUT, r5c(hz));
 	tx_wide = wide && !air;
 	tx_dcs = tone == WX4818N_TONE_DCS || tone == WX4818N_TONE_DCS_INV;
@@ -1369,20 +1377,15 @@ static void tx_off(void)
 {
 #if CONFIG_DMR
 	burst_disarm();
-	dmr_listen_first = false;
-	if (dmr_armed && !keyed) {
-		dmr_armed = false;	// never keyed: the receiver is as rx() left it
+	bool armed = key_listen.armed;
+
+	key_listen_end(&key_listen);
+	if (armed && !keyed) {	// never keyed, or receiving after a wake-up burst: the receiver is as rx() left it
 		drive_override = 0u;
 		return;
 	}
-	dmr_armed = false;
 #endif
 	fm_top = 0u;		// before the ramp: a PA drive sweep's write can't land behind it (pa_sweep_gate)
-#if CONFIG_AIR
-	if (keyed && tx_line) {
-		(void)d890uv_modem_air_tx(false);
-	}
-#endif
 	if (keyed && fm_dac != 0u) {
 #if CONFIG_DMR
 		(void)d890uv_modem_fm_tx(false);
@@ -1391,6 +1394,11 @@ static void tx_off(void)
 	}
 	fm_dac = 0u;
 	d890uv_rf_safe();
+#if CONFIG_AIR
+	if (keyed && tx_line) {
+		(void)d890uv_modem_air_tx(false);	// after the PA: this opens the microphone to the modulator again
+	}
+#endif
 	bool was_keyed = keyed;
 
 	if (keyed && chip_ok[0]) {
@@ -1414,26 +1422,22 @@ static void tx_off(void)
 // radio could not hear the repeater answer
 static void dmr_wake_listen(bool listen)
 {
-	if (!listen && dmr_listen_first) {
-		dmr_listen_first = false;	// the key-up was refused before tx() (dmr_call_key_refused): nothing to key
-		return;
-	}
-	if (listen && !keyed && !dmr_armed) {
-		dmr_listen_first = true;	// before tx() (dmr_call_key_listening): that tx() only arms
-		return;
-	}
-	if (listen && !keyed) {
-		return;	// armed, still receiving
-	}
-	if (listen) {
+	switch (key_listen_set(&key_listen, keyed, listen)) {
+	case KEY_LISTEN_RECEIVE: {
 		// The PA's down ramp runs on past the burst line's fall (TIM7, until burst_cut): the CSBK's end stays on the air
 		uint32_t t0 = hal_micros();
 
 		while ((mcu_pin_read(PIN_TX_ACTIVE) || (MCU_TIM_CR1(BURST_T) & MCU_TIM_CR1_CEN)) && hal_micros() - t0 < 7000u)
 			;
 		tx_off();
-	} else {
+		key_listen_arm(&key_listen);	// after tx_off(), which ends a pending key-up
+		break;
+	}
+	case KEY_LISTEN_KEY:
 		(void)dmr_tx(dmr_tx_hz, dmr_tx_dac);
+		break;
+	case KEY_LISTEN_NONE:
+		break;
 	}
 }
 #endif
@@ -1449,10 +1453,10 @@ bool d890uv_line_in(bool on)
 	mux_set(on ? MUX_TX_TAP : MUX_TX_MIC);
 	// The chip's input gain with it: off air, a 1750 Hz tone at peak 100 deviated 636 Hz under the microphone's words
 	// and 1.84 kHz under the line words. 0x10 keeps the line word to the over's end: its gain settles over hundreds
-	// of ms, so the wide microphone word between DTMF digits held each next 150 ms digit near 890 Hz instead of 1440.
-	// 0x19 stays the transmit word (bit 2 set from the key-up)
+	// of ms, so the wide microphone word between DTMF digits held each next 150 ms digit near 890 Hz instead of 1440
 	static const wx4818n_line_t line = { 0 };
 	wx4818n_line_in(&wx[0], on, &line);
+	rfbus_write(wx[0].bus, 0x19, on ? R19_LINE : R19_MIC);
 	// PB9's tones through the narrow pair on any channel: the wide pair compressed DTMF to about 880 Hz at 25 kHz
 	wx4818n_compander(&wx[0], !on && tx_wide, true);
 	if (!on) {

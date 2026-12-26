@@ -116,8 +116,7 @@ static inline void mcu_exti_disable(uint32_t lines) { EXTI->IMR1 &= ~lines; }
 
 static inline void mcu_tim_clock_on(uint32_t n)
 {
-	RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN << (n - 2u);
-	(void)RCC->APB1ENR1;
+	u5_clock_bit(&RCC->APB1ENR1, RCC_APB1ENR1_TIM2EN << (n - 2u), true);
 }
 
 static inline bool mcu_tim_clocked(uint32_t n)

@@ -36,12 +36,6 @@ static void pwr_clock(void)
 	(void)RCC->AHB3ENR;
 }
 
-void u5_dead_battery_off(void)
-{
-	pwr_clock();
-	PWR->UCPDR |= PWR_UCPDR_UCPD_DBDIS;
-}
-
 // Flash wait states in range 1 (RM0456, "Read access latency"): 32 MHz a step
 static uint32_t latency(uint32_t hz)
 {
@@ -77,8 +71,8 @@ bool u5_clock_init(uint32_t hse_hz, uint32_t sys_hz)
 	}
 	SystemCoreClock = 4000000u;
 
-	// The supplies: VDDUSB and VDDA valid (the USB and the ADC / DAC stay isolated until they are), the dead-battery
-	// pull-downs off
+	// The supplies: VDDUSB and VDDA valid (the USB and the ADC / DAC stay isolated until they are), the USB-C
+	// dead-battery pull-downs off, which hold PA15 and PB15 low from every reset until here
 	pwr_clock();
 	PWR->UCPDR |= PWR_UCPDR_UCPD_DBDIS;
 	PWR->SVMCR |= PWR_SVMCR_USV | PWR_SVMCR_ASV;

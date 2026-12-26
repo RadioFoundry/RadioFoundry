@@ -44,16 +44,13 @@ static void spi_clock(SPI_TypeDef *s, uint32_t ksel)
 	}
 	if (s == SPI1) {
 		RCC->CCIPR1 = (RCC->CCIPR1 & ~RCC_CCIPR1_SPI1SEL) | (ksel << RCC_CCIPR1_SPI1SEL_Pos);
-		RCC->APB2ENR |= RCC_APB2ENR_SPI1EN;
-		(void)RCC->APB2ENR;
+		u5_clock_bit(&RCC->APB2ENR, RCC_APB2ENR_SPI1EN, true);
 	} else if (s == SPI2) {
 		RCC->CCIPR1 = (RCC->CCIPR1 & ~RCC_CCIPR1_SPI2SEL) | (ksel << RCC_CCIPR1_SPI2SEL_Pos);
-		RCC->APB1ENR1 |= RCC_APB1ENR1_SPI2EN;
-		(void)RCC->APB1ENR1;
+		u5_clock_bit(&RCC->APB1ENR1, RCC_APB1ENR1_SPI2EN, true);
 	} else {
 		RCC->CCIPR3 = (RCC->CCIPR3 & ~RCC_CCIPR3_SPI3SEL) | (ksel << RCC_CCIPR3_SPI3SEL_Pos);
-		RCC->APB3ENR |= RCC_APB3ENR_SPI3EN;
-		(void)RCC->APB3ENR;
+		u5_clock_bit(&RCC->APB3ENR, RCC_APB3ENR_SPI3EN, true);
 	}
 }
 
@@ -193,8 +190,7 @@ static bool dma_start(SPI_TypeDef *s, const uint8_t *tx, uint8_t *rx, uint32_t l
 		return false;
 	}
 	if ((RCC->AHB1ENR & RCC_AHB1ENR_GPDMA1EN) == 0) {
-		RCC->AHB1ENR |= RCC_AHB1ENR_GPDMA1EN;
-		(void)RCC->AHB1ENR;
+		u5_clock_bit(&RCC->AHB1ENR, RCC_AHB1ENR_GPDMA1EN, true);
 	}
 	// RM0456's order: the controller off (CFG1 is written only then; this also empties its FIFOs), the receive
 	// request on, both channels, the transmit request, the controller on and started

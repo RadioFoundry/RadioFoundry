@@ -32,7 +32,7 @@ static void line_mic(char *buf, uint8_t len)
 // The option board link (optb_link.h): presence, frames, bad bytes, resends, packets, FCS errors
 static void line_optb(char *buf, uint8_t len)
 {
-#if CONFIG_APRS_RX
+#if CONFIG_APRS_RX || CONFIG_BT
 	const optb_link_t *o = (const optb_link_t *)d890uv_optb_state();
 
 	dl_fmt(buf, len, "optb=%u,%lu,%lu,%lu,%lu,%lu", (unsigned)o->presence, (unsigned long)o->frames,

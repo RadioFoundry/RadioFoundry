@@ -23,9 +23,21 @@ static inline uint32_t u5_pclk_hz(void)
 	return SystemCoreClock;
 }
 
-// Turn the USB-C dead-battery pull-downs off (clock.c). They sit on PA15 and PB15 after every reset and hold those pins
-// low until this runs: board_rf_safe calls it first
-void u5_dead_battery_off(void);
+// A clock enable bit in an RCC register. Tasks switch clocks in the same register: one that came between the read and
+// the write would lose its bit
+static inline void u5_clock_bit(volatile uint32_t *en, uint32_t bit, bool on)
+{
+	uint32_t primask = __get_PRIMASK();
+
+	__disable_irq();
+	if (on) {
+		*en |= bit;
+	} else {
+		*en &= ~bit;
+	}
+	(void)*en;
+	__set_PRIMASK(primask);
+}
 
 // System services for board.system (system.c): chip identity, memory reads, reboot, the flash stub's entry
 extern const hal_system_t u5_system;
