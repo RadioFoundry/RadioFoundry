@@ -13,6 +13,7 @@
 #include "stubentry/stub_entry.h"
 #include "stubentry/stub_load.h"
 #include "stubentry/stub_link.h"
+#include "stubentry/stub_quiet.h"
 #include "debuglink/dlog.h"
 #include "hostlink/build_info.h"
 #include "hostlink/hostlink.h"
@@ -189,21 +190,7 @@ void stub_entry_service(void)
 		return;
 	}
 	settings_flush();			// a change still in its save delay outlives the flash (the stub never saves)
-	// The monitor never touches the RF chips, so whatever the transmitter is doing now lasts the whole session. Put
-	// it in receive even when the core thinks it's idle (a hotspot burst the core doesn't track as RS_TX)
-	if (board.radio != NULL && board.radio->tx_off != NULL) {
-		board.radio->tx_off();
-	}
-	// Nor the audio: a broadcast station or a receive path left on plays through the monitor's whole session
-	if (board.bcast != NULL) {
-		(void)board.bcast->power(false);
-	}
-	if (board.radio != NULL && board.radio->audio != NULL) {
-		board.radio->audio(false);
-	}
-	if (board.stub_entering != NULL) {
-		board.stub_entering();
-	}
+	stub_quiet(&board);			// transmitter off, audio muted, the board's own
 	if (staged(s)) {
 		// The banner is up since the load began, and drawing it now would land on the image
 		s->enter_stub_staged(stub.region, stub.total_len, enter_addr);
