@@ -27,7 +27,8 @@ import { confirmStartOver } from "./startover.js";
 import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, keyList, hasNoScreen, offKey } from "./radiotop.js";
-import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
+import { validRef, refShort, firmwareName } from "./version.js";
+import { resolveChannel, channelChoices, channelLink } from "./channel.js";
 import { verify, segments, forDevBuild } from "./manifest.js";
 import { stampedImage as stampState } from "./stamp.js";
 import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
@@ -41,7 +42,7 @@ import { suggestPack, packCode, startCode, startLanguages, startLanguage, setSta
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, describedCodec, loadCodec, readCodec, saveCodec } from "./codecsave.js";
 import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
-import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
+import { t, tOr, num, date, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
@@ -178,6 +179,32 @@ let VERSION_REF = (() => {
 })();
 const versionShort = () => refShort(VERSION_REF);
 
+// The channel the build comes from (channel.js). An update starts from the one of the radio's build
+const boardReleases = () => S.data.releases.filter((x) => x.board === S.radio?.id);
+const channelNow = () => resolveChannel({ versionRef: VERSION_REF, site: S.data.site, boardReleases: boardReleases(),
+	running: S.task === "update" ? S.current?.probe?.version : null });
+// Whether the build is a developer's version link: the page warns and asks first. A channel was picked on the page
+const versionLink = () => !!VERSION_REF && channelNow().channel === "link";
+// What the page calls a channel's build: "Stable v26.12", "Nightly Nov 21, 2026"; any other by its ref
+function channelLabel(c) {
+	if (c.channel === "link") return refShort(c.name);
+	const d = c.channel === "nightly" ? new Date(S.data.site.nightly.date || "") : NaN;
+	return t(`flash.channel.${c.channel}`, { version: isNaN(d) ? c.name : date(d, { dateStyle: "medium" }) });
+}
+
+// A channel picked on the page: its version link, without a reload. The features stay as they are, so the keys an update
+// compares them with take the new version
+function useVersion(version) {
+	const was = channelNow().ref;
+	VERSION_REF = version;
+	const rekey = (key) => (key?.startsWith(`${was}:`) ? channelNow().ref + key.slice(was.length) : key);
+	for (const o of [S.planned, S.editFrom]) if (o) o.key = rekey(o.key);
+	S.unknownKey = rekey(S.unknownKey);
+	try { sessionStorage.setItem(VERSION_STORE, version); } catch (e) { /* kept for this page only */ }
+	history.replaceState(history.state, "", channelLink(location.href, version));
+	render();
+}
+
 // redraw = false: the caller keeps its view (a build about to start), only the banner goes
 function dropVersion(redraw = true) {
 	VERSION_REF = null;
@@ -207,9 +234,14 @@ function confirmVersion() {
 	});
 }
 
-// on every step while a version link is in use: what gets built, and the way back to the release
+// on every step while a version link is in use: what gets built, and the way back to the release. Beta and Nightly are
+// named without the warning a developer's link gets, the default not at all
 function versionBanner() {
 	if (!VERSION_REF) return null;
+	const c = channelNow();
+	if (c.channel === "beta" || c.channel === "nightly")
+		return h("div", { class: "notice info version-banner" }, h("p", {}, h("b", {}, channelLabel(c) + "."), " ", t(`flash.channel.${c.channel}_text`)));
+	if (c.channel !== "link") return null;
 	const ok = validRef(VERSION_REF);
 	return h("div", { class: `notice ${ok ? "warn" : "bad"} version-banner` },
 		h("p", {}, ok ? [h("b", {}, t("flash.version.title", { ref: versionShort() })), " ", t("flash.version.text")] : t("flash.version.bad", { ref: VERSION_REF })),
@@ -942,7 +974,7 @@ function render() {
 	trail.sync(S.task ? `${S.task}/${S.step}` : "");
 	app.replaceChildren();
 	document.querySelector(".page-head")?.classList.toggle("compact", !!S.task);
-	if (!S.task) return app.append(...[versionBanner() || betaNotice(), startView()].filter(Boolean));
+	if (!S.task) return app.append(...[versionBanner(), startView()].filter(Boolean));
 	const steps = stepsFor();
 	const label = (s) => (S.radio && backend().stepLabel?.(s, S.task)) || s;
 	const stepper = () => h("ol", { class: "stepper" }, stepsFor().map((s, i) =>
@@ -951,8 +983,9 @@ function render() {
 	app.append(shown);
 	render.stepper = () => { const n = stepper(); shown.replaceWith(n); shown = n; };
 	if (S.sim) app.append(h("p", { class: "small muted sim-line" }, t("flash.sim.banner")), ...[simRadioPanel()].filter(Boolean));
-	if (VERSION_REF && S.task === "install") app.append(versionBanner());
-	else if (S.task === "install" && S.step === 0) app.append(...[betaNotice()].filter(Boolean));
+	// an update's once the radio is connected: its build says the channel
+	const choice = S.step === 0 && (S.task === "install" || (S.task === "update" && S.now?.probe)) ? channelChoice() : null;
+	app.append(...[choice || (S.task === "install" ? versionBanner() : null)].filter(Boolean));
 	if (S.radio && S.radio.status !== "supported" && S.step > 0) app.append(prereleaseNotice());
 	// a choice the radio can't check itself (board.toml [flash] notice), whatever the radio's status
 	if (S.radio?.flash?.notice && S.step > 0) app.append(h("div", { class: "notice board-notice", role: "note" }, h("p", {}, h("strong", {}, S.radio.flash.notice))));
@@ -992,14 +1025,17 @@ function render() {
 		info, fwd));
 }
 
-// A pre-release newer than the release (site.json beta, site/cloudflare-build.sh): offered as a version link, never
-// installed by default. Not while a version link is in use
-function betaNotice() {
-	const beta = S.data?.site?.beta, href = betaLink(beta, location.href, VERSION_REF);
-	if (!href) return null;
-	return h("div", { class: "notice info beta-notice", role: "note" },
-		h("p", {}, h("strong", {}, t("flash.testbuild.title", { ref: beta })), " ", t("flash.testbuild.text")),
-		h("p", {}, h("a", { href }, t("flash.testbuild.link", { ref: beta }))));
+// The channels on the first step of an install or an update, when there is more than one: the one in use marked, with
+// what it means, the others as links. Not over a developer's version link, whose banner says what gets built
+function channelChoice() {
+	const list = channelChoices(S.data.site, S.radio ? boardReleases() : null), now = channelNow();
+	if (!list.length || now.channel === "link") return null;
+	// before a radio is picked, the default is the site's release
+	const on = list.find((c) => c.channel === now.channel) || list[0];
+	const items = list.flatMap((c, i) => [i ? " · " : " ", c === on ? h("strong", { "aria-current": "true" }, channelLabel(c))
+		: h("a", { href: channelLink(location.href, c.version), onclick: (e) => { e.preventDefault(); useVersion(c.version); } }, channelLabel(c))]);
+	return h("div", { class: "notice info version-banner", role: "group", "aria-label": t("flash.channel.title") },
+		h("p", {}, t("flash.channel.title"), ...items), h("p", { class: "small" }, t(`flash.channel.${on.channel}_text`)));
 }
 
 // A radio still in development (board.toml [status] below supported): on every step after it is picked, the same text
@@ -1065,9 +1101,8 @@ function simLinks() {
 // ---------------------------------------------------------------------------------------------------------------
 // update: a radio that runs RadioFoundry, reached once, its build kept
 
-// The newest release of the radio (or the version link's): what the update installs
-const updateVersion = () => VERSION_REF ? versionShort()
-	: S.data.releases.filter((x) => x.board === S.radio.id).at(-1)?.version || defaultRef(S.data.site.branch);
+// What the update installs
+const updateVersion = () => channelLabel(channelNow());
 
 // The update through a loader left running, which can't say the build on the radio: the build step, from the closest
 // variant (as an old firmware's)
@@ -1537,7 +1572,7 @@ function buildView() {
 	// Continue gets the image first: built on request, then on to the next step
 	const go = async () => {
 		if (gate?.refused() || gate?.need()) return;
-		if (!S.firmware && VERSION_REF && validRef(VERSION_REF)) {
+		if (!S.firmware && versionLink() && validRef(VERSION_REF)) {
 			const yes = await confirmVersion();
 			if (!yes) return;
 			if (yes === "release") dropVersion(false);	// and go on with the release
@@ -1670,7 +1705,7 @@ function buildView() {
 		const busy = building && !S.build.error;
 		const missing = buildOptions().find((o) => !S.buildOptions?.[o.name]) || (gate?.need() ? { title: gate.need() } : null);
 		forward(button(busy ? [spinner(), t("flash.nav.building")] : t(missing ? "flash.nav.choose" : S.firmware || S.sim ? `flash.nav.to_${stepsFor()[S.step + 1]}`
-			: VERSION_REF ? "flash.nav.build_version" : "flash.nav.build", { what: missing?.title.toLowerCase(), ref: VERSION_REF && versionShort() }), go, { primary: true, disabled: busy || !!missing || !!gate?.refused() }), summary);
+			: versionLink() ? "flash.nav.build_version" : "flash.nav.build", { what: missing?.title.toLowerCase(), ref: VERSION_REF && versionShort() }), go, { primary: true, disabled: busy || !!missing || !!gate?.refused() }), summary);
 		// every image, prebuilt choice or not, comes from the build service (or is the user's own)
 		// the image's state, then building it yourself: one line and a fold under the features, not a card of its own
 		// Edit Build says first how much is over: the feature list below is long
@@ -1680,7 +1715,7 @@ function buildView() {
 			S.firmware ? imageReady()
 				: over ? null : building && S.build.error ? buildErrorNotice(S.build.error)
 				: building ? h("p", { class: "muted", role: "status" }, spinner(), S.build.text)
-				: h("p", { class: "small muted" }, t(S.sim ? "flash.sim.image" : VERSION_REF ? "flash.build.version_on_request" : "flash.build.on_request", { ref: versionShort() })),
+				: h("p", { class: "small muted" }, t(S.sim ? "flash.sim.image" : versionLink() ? "flash.build.version_on_request" : "flash.build.on_request", { ref: versionShort() })),
 			h("details", { class: "small" }, h("summary", {}, t("flash.build.self_title")),
 				h("p", {}, t("flash.build.self_text")), h("pre", {}, h("code", {}, sel.makeCommand(S.buildOptions))),
 				filePicker(t("flash.build.own_image"), ".bin", (f) => loadOwnImage(f, draw)),
@@ -1783,7 +1818,7 @@ function nest(items) {
 	return out;
 }
 
-const selectionKey = (sel) => `${VERSION_REF || ""}:${sel.radio.id}:${JSON.stringify(S.buildOptions || {})}:${[...sel.on].sort().join(",")}`;
+const selectionKey = (sel) => `${channelNow().ref}:${sel.radio.id}:${JSON.stringify(S.buildOptions || {})}:${[...sel.on].sort().join(",")}`;
 
 // One image from the build API: asked for, waited for (said(status) while it is queued or built; false ends the wait)
 // and checked against its manifest. {manifest, image, build}, or null when the wait ended
@@ -1820,9 +1855,8 @@ async function requestBuild(redraw, dropped = []) {
 	S.build = { selection: key, text: t("flash.build.sending"), dropped };
 	redraw();
 	try {
-		const rels = S.data.releases.filter((x) => x.board === S.radio.id);
 		if (VERSION_REF && !validRef(VERSION_REF)) throw new Error(t("flash.version.bad", { ref: VERSION_REF }));
-		const ref = VERSION_REF || (rels.length ? rels[rels.length - 1].version : defaultRef(S.data.site.branch));
+		const ref = channelNow().ref;
 		const second = S.radio.flash.second;
 		// the build furthest from done speaks for both
 		const states = {};
@@ -1886,7 +1920,7 @@ function leftOutNotice(fw) {
 	const names = leftOut(fw);
 	if (!names.length) return null;
 	return h("div", { class: "notice info", role: "status" },
-		h("p", {}, t("flash.build.left_out", { version: VERSION_REF ? versionShort() : String(fw.manifest.version).replace(/-custom-[^-]+$/, "") })),
+		h("p", {}, t("flash.build.left_out", { version: versionLink() ? versionShort() : String(fw.manifest.version).replace(/-custom-[^-]+$/, "") })),
 		h("ul", {}, names.map((n) => h("li", {}, S.selection?.byName[n]?.title || n))));
 }
 

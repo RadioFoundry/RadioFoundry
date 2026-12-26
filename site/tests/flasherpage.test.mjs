@@ -696,3 +696,58 @@ test("Start Over with nothing running: no question, and the page isn't loaded ag
 	assert.equal(p.step(), null, "the start page");
 	assert.ok(!p.calls.includes("reload"));
 });
+
+// The channels (channel.js): what the build service is asked for, from the page's own choice and the radio's build
+const NIGHTLY_SHA = "0123456789abcdef0123456789abcdef01234567";
+// before the translated builds an update asks the start language of (langsuggest.js)
+const CUT = 1793000000;
+const channelData = (b, release = true) => ({
+	"site.json": { branch: "main", repo: "", release: release ? "v26.12" : "", beta: "v27.1b1", nightly: { sha: NIGHTLY_SHA, date: "2026-12-20T12:00:00Z" } },
+	"releases.json": { releases: release ? [{ board: b.id, variant: "full", version: "v26.12", git_time: 1796083200, cut: CUT, features: "", off: "" }] : [] },
+});
+const refsFor = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b).ref);
+
+test("an update takes the channel of the radio's build, and another one picked on the page", async () => {
+	const cases = [
+		[{ release: "v26.11" }, "Stable v26.12", "v26.12"],
+		[{ release: "v26.12b2" }, "Beta v27.1b1", "v27.1b1"],
+		[{ time: CUT + 3600 }, "Nightly Dec 20, 2026", NIGHTLY_SHA],	// main after the cut, before the release's last fix
+		[{ time: CUT - 3600 }, "Stable v26.12", "v26.12"],
+	];
+	for (const [build, label, ref] of cases) {
+		const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, build), data: channelData(OWN) });
+		assert.doesNotMatch(p.text(), /Version:/, "no choice before the radio is connected");
+		await p.press("Connect", 300);
+		await p.until(new RegExp(`→ ${label}`));
+		await p.press("Update", 300);
+		assert.deepEqual(refsFor(p), [ref], label);
+	}
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v26.12b2" }), data: channelData(OWN) });
+	await p.press("Connect", 300);
+	await p.until(/→ Beta/);
+	await p.press("Stable v26.12");
+	await p.until(/→ Stable v26.12/);
+	await p.press("Update", 300);
+	assert.deepEqual(refsFor(p), ["v26.12"], "leaves Beta");
+});
+
+test("an install offers the channels on its first step and names the one picked on the next, without a warning", async () => {
+	const p = await openPage("", { data: channelData(OWN) });
+	await p.press("Install");
+	assert.match(p.text(), /Version: Stable v26\.12 · Beta v27\.1b1 · Nightly Dec 20, 2026Stable is/);
+	await p.press("Nightly");
+	assert.match(p.text(), /Nightly has the newest features/);
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(refsFor(p), [NIGHTLY_SHA], "no question first");
+});
+
+test("before the first release the beta can be picked over the development build", async () => {
+	const p = await openPage("", { data: channelData(OWN, false) });
+	await p.press("Install");
+	assert.match(p.text(), /Version: Development \(main\) · Beta v27\.1b1 · Nightly/);
+	const none = await openPage("");
+	await none.press("Install");
+	assert.doesNotMatch(none.text(), /Version:/, "nothing to pick from");
+});

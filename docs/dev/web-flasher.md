@@ -1101,6 +1101,27 @@ filled in, the blank image left as it was. The model, first that applies:
 The sector plans, the loader's sector compares and the CRC checks all run on the stamped copy. An image without a
 record (a build from before the stamp) is written as it is.
 
+## Channels
+
+The flasher offers up to three builds of the firmware (`flasher/channel.js`), from the site's data
+([website.md](website.md#channels)):
+
+| Channel | Build | Version link |
+|---|---|---|
+| Stable | The radio's newest release | `?version=stable`, the default |
+| Beta | The pre-release newer than Stable | `?version=<beta tag>` |
+| Nightly | The commit of the `nightly` tag | `?version=nightly` |
+
+A radio with no release gets Development in place of Stable: `main`, or on a preview of another branch (`data/site.json`
+`branch`, from `CF_PAGES_BRANCH` or the checked-out branch) that branch, so a radio that exists only there can be tried.
+
+| Behavior | Detail |
+|---|---|
+| The choice | On the first step of an install, and of an update once the radio is connected, when there is more than the default. Picking one sets its version link without a reload |
+| Later steps of an install | A banner names Beta or Nightly. No question before the build: the channel was picked on the page |
+| An update | Starts on the channel of the radio's build. A beta gets the site's beta unless that is older. A build that isn't a release gets the nightly when it was made after the newest release was cut (`git_time` against `cut`), since Stable would take features away. Any other gets Stable |
+| The Codeplug Editor | Offers a newer build on the same channel after a read (`channelOffer`, [codeplug-editor.md](codeplug-editor.md)) |
+
 ## Version links
 
 To have someone install a version that isn't a release (a commit to try out), send them the flasher with
@@ -1120,9 +1141,7 @@ https://<site>/flash/?version=feature/my_radio
 | On every step | A banner names the version and has "Install the latest release instead", which drops it. |
 | Before the build | The build step's button says "Get version <hash>", and a dialog asks for confirmation. The dialog can also switch to the latest release and continue with it. |
 | `#radio=` | Picks the radio, as on any flasher link. |
-| A beta | When the site offers a newer pre-release (`site.json` `beta`), the start page and the first install step link to `?version=<beta tag>` ([release.md](release.md#release-names)). The beta is never installed without that link. |
-
-Without a link, a radio with no release is built from `main`. On a preview of another branch (`data/site.json` `branch`, from `CF_PAGES_BRANCH` or the checked-out branch), it is built from that branch instead, so a radio that exists only there can be tried.
+| A channel's link | Without the warning banner and the question ([Channels](#channels)). `?version=nightly` builds `main`, with both, when the site has no nightly. |
 
 The feature list comes from the site's own release data. A commit with other feature names makes the build fail with
 the service's error.

@@ -36,6 +36,20 @@ Back up the radio's current codeplug before you flash, with the program you use 
 RadioFoundry uses a different codeplug layout from the stock firmware. If you go back to stock later, you need that
 backup. The web installer's own backup (below) holds it too.
 
+## Which version should I install?
+
+The web installer offers up to three versions on its first step, under **Version**:
+
+| Version | What you get | For |
+|---|---|---|
+| **Stable** | The newest release. The installer picks Stable unless you choose another version | Most users |
+| **Beta** | The next release, before the final version. Shown only while a beta is being tested | Users who want to help test a release |
+| **Nightly** | The newest features and fixes. Each build passed the automated tests and a test on real radios, but has had no beta test | Users who want a fix or a feature that no release has yet |
+
+A radio with no release yet shows **Development** in place of Stable, the newest build of the project. An update stays on
+the version your radio runs, and you can pick another one after the radio is connected. Report problems with Beta and
+Nightly on [GitHub](https://github.com/radiofoundry/radiofoundry/issues).
+
 ## Install with the web installer
 
 Open the [web installer](https://radiofoundry.org/flash/index.html), choose **Install**, and follow the steps (a radio

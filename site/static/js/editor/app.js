@@ -28,7 +28,7 @@ import { extensions } from "./extensions.js";
 import "./parts.js";
 import * as diag from "../diag.js";
 import { initReporting, reportedLine } from "../report.js";
-import { updateFor } from "../flasher/version.js";
+import { channelOffer } from "../flasher/channel.js";
 
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
@@ -1063,10 +1063,10 @@ async function readRadio() {
 
 // Features a newer release may add that change what the editor can do with the radio, with what each gains
 const UPDATE_GAINS = ["CPS_FAST", "IDDB_COMPACT", "DMR_TRUNK", "P25", "P25_TRUNK", "NXDN", "YSF"];
-let releaseList = null;
+let releaseList = null, siteInfo = null;
 
-// After a read: a newer release for this radio (releases.json, updateFor), offered once per tab for each radio, running
-// build and release
+// After a read: a newer build for this radio on the channel of the one it runs (channelOffer), offered once per tab for
+// each radio, running build and offer
 async function offerUpdate(c) {
 	const v = c.transport.probe?.version || {};
 	const gitTime = Number(v.git_time) || 0;
@@ -1078,11 +1078,12 @@ async function offerUpdate(c) {
 			return;
 		}
 	}
-	const rel = updateFor(releaseList, c.radio.id, v.release, gitTime);
+	if (!siteInfo) siteInfo = await fetch(`${ROOT}data/site.json`).then((r) => r.json()).catch(() => ({}));	// without: releases only
+	const rel = channelOffer(siteInfo, releaseList, c.radio.id, v.release, gitTime);
 	if (!rel) return;
 	// a release by its name, any other build by its commit and that commit's date
 	const running = v.release || t("editor.update.build", { git: v.git, date: fmtDate(new Date(gitTime * 1000), { dateStyle: "medium" }) });
-	const key = `rfoundry-editor-update:${c.radio.id}:${v.release || v.git}:${rel.version}`;
+	const key = `rfoundry-editor-update:${c.radio.id}:${v.release || v.git}:${rel.version}:${rel.channel === "nightly" ? rel.git_time : ""}`;
 	try {
 		if (sessionStorage.getItem(key)) return;
 		sessionStorage.setItem(key, "1");
@@ -1090,7 +1091,8 @@ async function offerUpdate(c) {
 	const has = String(c.transport.probe.features || "").split(",");
 	const gains = UPDATE_GAINS.filter((f) => String(rel.features || "").split(",").includes(f) && !has.includes(f));
 	diag.note("update offered", { running: v.release || v.git, release: rel.version, gains });
-	const body = [h("p", {}, t("editor.update.text", { radio: c.radio.name, version: rel.version, running }))];
+	const version = rel.channel === "nightly" ? t("editor.update.nightly", { date: fmtDate(new Date(rel.git_time * 1000), { dateStyle: "medium" }) }) : rel.version;
+	const body = [h("p", {}, t("editor.update.text", { radio: c.radio.name, version, running }))];
 	if (gains.length) body.push(h("p", {}, t("editor.update.gains")), h("ul", {}, ...gains.map((f) => h("li", {}, t(`editor.update.gain.${f}`)))));
 	dialog(t("editor.update.title"), body, t("editor.update.go"), async (close) => {
 		// the flasher's tab needs the port: this one lets go of it (opened first, in the click, so no popup blocker stops it)
