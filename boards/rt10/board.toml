@@ -31,8 +31,8 @@ clock = { rtc = "unbacked", note = "the SoC RTC, with no coin cell or backup cap
 level = "supported"
 summary = """\
 Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS \
-decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and \
-NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio."""
+decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked Phase 1), \
+NXDN, YSF and DMR Tier III trunking on stored channels, and APRS transmit work on the radio."""
 release = "stable"
 
 [ci]
@@ -85,6 +85,9 @@ sources = ["a program memory backup of this radio"]
 [features]
 key_lock = { state = "n/a", reason = "PTT, two side keys and the channel switch: no keypad a lock would protect" }
 dmr_iddb = { state = "n/a", reason = "no display: the ID database only names callers on the screen" }
+
+[hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the HR_C7000 reports no late entry when every embedded LC fails its checksum; modem-hrc7000.md 5.3" }
 
 # How the site draws the radio
 [frame]
