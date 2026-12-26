@@ -10,7 +10,9 @@ static int failures;
 
 static bool is(gd88_panel_t t, uint8_t variant, const char *source)
 {
-	return t.variant == variant && strcmp(t.source, source) == 0;
+	bool id = strcmp(source, "read") == 0 || strcmp(source, "dcs") == 0;
+	const char *support = id ? "id" : strcmp(source, "dflt") == 0 ? "default" : "factory";
+	return t.variant == variant && strcmp(t.source, source) == 0 && strcmp(t.support, support) == 0;
 }
 
 int main(void)

@@ -23,8 +23,8 @@
 // The largest glass, until init reads which one is fitted
 #define PANEL_W			320u
 #define PANEL_H			240u
-#define PANEL_RECORD		0x031FD000u
 // The record is four bytes, "lcd" and the type 0..3 (an ASCII digit is taken too)
+#define PANEL_RECORD		0x031FD000u
 // The build date of the radios with the type 0 panel
 #define BUILD_DATE		0x0300642Cu
 static const char build_date_t0[] = "Oct 11 2022";

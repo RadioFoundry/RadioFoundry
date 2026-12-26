@@ -53,6 +53,9 @@ def test_panel_variant(radio):
         assert m.group(3) == "C505" and m.group(1) == "1", line
     if m.group(2) == "dcs":
         assert m.group(1) == "3", line
+        assert radio.view(["link"]).get("display.panel_id") == "63e300", line
+    if m.group(2) == "boot":
+        assert m.group(1) == "0", line
     if m.group(2) == "dflt":
         rfoundry_hil.skip("no_hw", f"no panel record in program flash, the default variant is in use ({line})")
 

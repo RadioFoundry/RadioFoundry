@@ -1091,8 +1091,8 @@ runs the display, keys, PTT, transmitter, GPS and FM broadcast receiver. The sec
 listens at the same time as the first, so both VFOs can receive at once. **In development:** there is no release for
 this radio yet.
 
-GD-88 units differ in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer.
-RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
+GD-88 units have a 320x240 or a 220x176 screen, and RadioFoundry detects which one is fitted. They also differ
+in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer. RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
 AT1141 has been tested. **Settings > About** lists the RF chips of the main receiver (RF chip lines); the second
 receiver's chips are not shown.
 
