@@ -101,6 +101,8 @@ static inline bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask)
 }
 
 #define DMR_CRC_MASK_CSBK		0xA5A5
+#define DMR_CRC_MASK_MBC_HEADER		0xAAAA
+#define DMR_CRC_MASK_DATA_HEADER	0xCCCC
 #define DMR_CRC_MASK_PI			0x6969	// PI header (data type 0)
 #define DMR_CRC_MASK_MBC_HDR	0xAAAA
 #define DMR_CRC_MASK_DATA_HDR	0xCCCC
