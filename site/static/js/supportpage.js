@@ -36,7 +36,8 @@ async function collect(link) {
 	return { version, chip, support, hwopts, sha256, crash: await link.crash(version) };
 }
 
-go?.addEventListener("click", async () => {
+// every: every serial port in the chooser, for a cable whose USB ID isn't in CABLES
+async function read(every) {
 	if (!serialSupported()) return say(t("support.dl.no_serial"), "notice bad");
 	go.disabled = true;
 	let stream = null;
@@ -45,7 +46,7 @@ go?.addEventListener("click", async () => {
 		// still open in this click
 		await toSerial({ http: false, ms: CLICK_WAIT_MS });
 		const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
-		stream = known?.stream || await SerialStream.open(await serialApi().requestPort({ filters: [RFOUNDRY_USB, ...CABLES] }));
+		stream = known?.stream || await SerialStream.open(await serialApi().requestPort(every ? {} : { filters: [RFOUNDRY_USB, ...CABLES] }));
 		say(t("support.dl.reading"));
 		const data = await collect(new Link(stream));
 		const text = supportReport({ ...data, site: document.querySelector('meta[name="generator"]')?.content || "",
@@ -54,10 +55,14 @@ go?.addEventListener("click", async () => {
 		download(`rfoundry-support-${board}.txt`, new TextEncoder().encode(text), "text/plain");
 		say(t(data.support ? "support.dl.done" : "support.dl.done_old"), data.support ? "" : "notice");
 	} catch (e) {
-		if (noDeviceChosen(e)) say(t("support.dl.none"), "notice");
-		else say(t("support.dl.failed", { error: String(e?.message || e) }), "notice bad");
+		if (noDeviceChosen(e)) {
+			say(t("support.dl.none"), "notice");
+			if (!every) out.append(h("p", {}, h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); read(true); } }, t("flash.c7.connect.all_ports"))));
+		} else say(t("support.dl.failed", { error: String(e?.message || e) }), "notice bad");
 	} finally {
 		try { await stream?.close(); } catch (e) { /* gone */ }
 		go.disabled = false;
 	}
-});
+}
+
+go?.addEventListener("click", () => read(false));

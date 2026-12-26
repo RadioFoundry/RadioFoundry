@@ -27,6 +27,7 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    programming cable. The radio must be in USB serial mode, not USB network mode.
 2. Choose **Read from Radio**. The browser lists the radio's USB port and any programming cable; choose the radio's.
    The editor tells from the port which of the two it is.
+   If your cable isn't in the list, close the list and choose **Show All Serial Ports**.
    When the radio's DMR ID database would take 20 seconds or more to read (megabytes over the programming cable), the
    editor first says how long and asks whether to read it too. Skip it unless you want
    to edit the database or keep it in a saved file: a write then leaves the radio's database as it is. The

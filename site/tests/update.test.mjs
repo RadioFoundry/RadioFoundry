@@ -12,6 +12,7 @@ import { Selection } from "../static/js/flasher/select.js";
 import { START_SINCE, startKnownAt } from "../static/js/flasher/langsuggest.js";
 import { hasTime, knownAt } from "../static/js/flasher/switchsince.js";
 import { readFileSync } from "node:fs";
+import { openPage } from "./flasherpage.mjs";
 
 // A radio with five switches: B needs A; NEW came in the second release
 const FEATURES = ["A", "B", "C", "D", "NEW"].map((name) => ({ name, needs: name === "B" ? { all: ["A"], any: [] } : { all: [], any: [] } }));
@@ -614,4 +615,19 @@ test("a preset too big for the radio gives up its own languages before the ones 
 	assert.deepEqual(dropPresetPacks(bsel("LANG_IT"), "full"), ["LANG_ES"]);
 	assert.deepEqual(dropPresetPacks(bsel("LANG_DEFAULT_ES", "LANG_IT"), "full"), []);
 	assert.deepEqual(addedPacks(bsel("LANG_IT"), "full"), ["LANG_IT"]);
+});
+
+test("the Update page: no port picked offers every serial port, for a cable the chooser didn't list", async () => {
+	const page = await openPage("#update");
+	const asked = [];
+	Object.assign(navigator.serial, { getPorts: async () => [], requestPort: async (options) => {
+		asked.push(options);
+		throw Object.assign(new Error("No port selected by the user."), { name: "NotFoundError" });
+	} });
+	await page.press("Connect");
+	assert.equal(asked.length, 1);
+	assert.ok(asked[0].filters.length > 1);
+	await page.press("Show All Serial Ports");
+	assert.deepEqual(asked[1], {});
+	assert.equal(page.find("Show All Serial Ports").length, 0, "every port was listed already");
 });

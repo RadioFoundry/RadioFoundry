@@ -20,7 +20,8 @@ or browse for a TLE file, then choose up to 10 FM satellites by name. Non-FM obj
 AO-91 start selected when present. Search does not clear checked selections. The page refreshes the AMSAT bulletin
 before each push or bundle download; a selected file is used as supplied. A push replaces checked satellites' existing
 TLEs and verifies their epochs. The page can push directly over USB/serial or create a JSON bundle for the PC utility.
-Direct push requires a supported browser and a secure context (HTTPS or localhost).
+Direct push requires a supported browser and a secure context (HTTPS or localhost). If the browser's list doesn't show
+your cable, close the list and choose **Show All Serial Ports**.
 After an install or update, the web flasher offers this page when the installed build reports satellite support.
 
 Install only the catalog IDs you choose. Repeat `--id` or separate IDs with commas:

@@ -182,12 +182,33 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		assert.ok(new TextDecoder().decode(Uint8Array.from(transferred)).includes(parseTleCatalog(responseText)[0].line1));
 		assert.equal(requests.length, 4);
 
+		// no port picked: a link that lists every port, for a cable whose USB ID isn't in link.js CABLES
+		const status = elements["satellite-tle-status"], asked = [];
+		globalThis.navigator.serial.requestPort = async (options) => {
+			asked.push(options);
+			if (options.filters) throw Object.assign(new Error("No port selected by the user."), { name: "NotFoundError" });
+			return {};
+		};
+		transferred = [];
+		status.children = [];
+		await elements["satellite-tle-push"].fire("click");
+		assert.match(status.textContent, /No radio was selected/);
+		assert.equal(status.children.at(-1).textContent, "Show All Serial Ports");
+		assert.equal(opened, 1);
+		status.children.at(-1).listeners.click({ preventDefault() {} });
+		while (!/profiles synced/.test(status.textContent)) await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(asked.length, 2);
+		assert.deepEqual(asked[1], {});
+		assert.equal(opened, 2);
+		requests.length = 4;
+		globalThis.navigator.serial.requestPort = async () => ({});
+
 		globalThis.fetch = async () => new Response("", { status: 404 });
 		await elements["satellite-tle-build"].fire("click");
 		assert.equal(downloads.length, 1);
 		assert.match(elements["satellite-tle-status"].textContent, /AMSAT API route was not found/);
 		await elements["satellite-tle-push"].fire("click");
-		assert.equal(opened, 1);
+		assert.equal(opened, 2);
 		assert.match(elements["satellite-tle-status"].textContent, /AMSAT API route was not found/);
 		const fileText = catalogAt(1);
 		elements["satellite-tle-file"].files = [{ size: fileText.length, text: async () => fileText }];
