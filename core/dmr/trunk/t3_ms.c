@@ -479,6 +479,15 @@ static bool is_grant(uint8_t op)
 	return op >= T3_OP_PV_GRANT && op <= T3_OP_TD_GRANT_MI;
 }
 
+static bool grant_matches_access(const t3_ms_t *ms, const t3_csbk_t *p, bool group)
+{
+	bool data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
+		    p->op == T3_OP_TD_GRANT_MI;
+	return p->u.grant.dst == ms->ax.dst &&
+	       (data ? ms->ax.svc == T3_SVC_PDATA && group == ms->ax.group :
+		       ms->ax.svc == (group ? T3_SVC_GROUP_VOICE : T3_SVC_IND_VOICE));
+}
+
 // The TSCC keeps repeating a grant while the call lasts (late entry). One we just left isn't followed again so soon
 static bool just_left(const t3_ms_t *ms, uint32_t now, const t3_grant_t *g, const t3_chan_t *c)
 {
@@ -565,6 +574,11 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	}
 	const bool answered = ms->ax.state != T3_AX_IDLE && ms->ax.answering && p->op == T3_OP_PV_GRANT &&
 	                      p->u.grant.src == ms->ax.dst && is_me(ms, p->u.grant.dst);
+	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
+	    !grant_matches_access(ms, p, group)) {
+		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
+		return;
+	}
 	if (ms->ax.state != T3_AX_IDLE && !answered && !is_me(ms, p->u.grant.src) && !p->u.grant.emergency) {
 		// Asking for a service: someone else's call doesn't take the radio off the TSCC meanwhile
 		return;
@@ -807,6 +821,15 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
 	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
 		enter_hunt(ms, now, false);
+	}
+}
+
+static void stun_user_access(t3_ms_t *ms, uint32_t now)
+{
+	if (ms->ax.state != T3_AX_IDLE && ms->ax.svc != T3_SVC_REGISTER && ms->ax.svc != T3_SVC_DEREGISTER) {
+		// A stunned MS may not request user-initiated services (6.4.9.0).
+		ms->ax.resume = false;
+		finish(ms, now, T3_RES_NOT_ALLOWED);
 	}
 }
 
@@ -1621,6 +1644,7 @@ static bool on_tscc_auth(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ack_t
 			ms->stunned = true;
 			ms->stuns++;
 		}
+		stun_user_access(ms, now);
 		break;
 	case T3_ACVIT_REVIVE:
 		if (ms->stunned) {
@@ -1706,6 +1730,7 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 		ms->stunned = !h->kind_flag;
 		if (ms->stunned) {
 			ms->stuns++;
+			stun_user_access(ms, now);
 		} else {
 			ms->revives++;
 		}
@@ -2913,6 +2938,7 @@ void t3_ms_set_killed(t3_ms_t *ms, bool killed)
 
 bool t3_ms_request(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, bool emergency)
 {
+	group = group || is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
 	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
