@@ -3055,6 +3055,9 @@ static void ced_build(void)
 		// without a radio keeps the row)
 		if (r == CE_BURST && (!CONFIG_FM_TX_TONES || (board.radio != NULL && board.radio->tx_tone == NULL)))
 			continue;
+		// The channel can only keep the saver off: with it off in Settings, "On" here would be wrong
+		if (r == CE_ECO && !ui_svc_setting_get(UI_SET_BATTERY_SAVER))
+			continue;
 		if ((r == CE_ZONES || r == CE_GO || r == CE_SHARE || r == CE_SAVE_NEW) && fresh)
 			continue;
 		if (r == CE_SHARE && !CONFIG_ZONE_SHARE)

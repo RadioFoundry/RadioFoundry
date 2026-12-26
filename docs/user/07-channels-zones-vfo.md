@@ -135,7 +135,9 @@ row ends with the RX frequency and the talkgroup (DMR) or FM. A long name stays 
 
 The channel's page lists every setting: name, mode, RX and TX frequency, power, RX only, then bandwidth, tones,
 VOX and tone burst on FM, or color code, timeslot, TX contact, RX group list, own ID, direct mode, talk permit beeps and talker
-alias on DMR, then TX time-out, scan, battery saver and the zones that hold it. The list scrolls.
+alias on DMR, then TX time-out, scan and the zones that hold it. The list scrolls. While the
+[battery saver](16-battery-and-power.md#battery-saver) is on in Settings, the page also shows **Battery saver**. Set
+the row to Off to keep the receiver awake on that channel.
 
 <img src="../ux/screens/160x120i5/channel.png" width="200" alt="A channel's settings">
 
