@@ -95,6 +95,9 @@ at every stop (`hear_all_latch` in the view), so a call to any talkgroup is play
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
 the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell.
 
+The screen follows the stops: while a zone or VFO scan runs and the light is on, the UI task looks for a new one every
+20 ms (`gfx_idle_ms`), not every 100 ms. That wait and the redraw have to fit in a dwell, or the screen skips stops.
+
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN, YSF) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
 reach the channel that plays it. So before an FM stop holds, the scan checks the zone's digital channels on that

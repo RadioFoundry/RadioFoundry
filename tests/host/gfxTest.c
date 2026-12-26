@@ -815,6 +815,38 @@ static void test_pass_wait(void)
 	CHECK(!gfx_held(5));
 }
 
+// The UI task's loop against a scan: the stops never drawn out of 200, with a redraw of draw_ms and the idle wait given
+static unsigned scan_missed(uint32_t step_ms, uint32_t draw_ms, uint32_t idle_ms)
+{
+	uint32_t now = 0, last_draw = 0, shown = 0;
+	unsigned missed = 0;
+	bool dirty = false;
+	while (shown < 200) {
+		now += gfx_pass_wait_ms(dirty, false, now - last_draw, 50, idle_ms);
+		uint32_t stop = now / step_ms;
+		if (stop != shown) {
+			missed += stop - shown - 1u;
+			shown = stop;
+			dirty = true;
+		}
+		if (dirty && now - last_draw >= 50) {
+			dirty = false;
+			last_draw = now;
+			now += draw_ms;
+		}
+	}
+	return missed;
+}
+
+static void test_scan_wait(void)
+{
+	CHECK(gfx_idle_ms(false) == 100);
+	CHECK(scan_missed(150, 65, gfx_idle_ms(false)) > 0);	// the idle wait and a slow panel's redraw outlast a stop
+	for (uint32_t draw = 5; draw <= 120; draw += 5) {
+		CHECK(scan_missed(150, draw, gfx_idle_ms(true)) == 0);
+	}
+}
+
 #if CONFIG_LANG_ZH
 // A CJK catalog's text (CONFIG_LANG_ZH): UTF-8 decoded one character at a time, 16 px a character, widths in pixels, and
 // a cut that keeps whole characters (docs/spec/ui.md 2.5, core/ui/cjk_font.h)
@@ -1166,6 +1198,7 @@ int main(void)
 	test_aa_text();
 	test_splash_footer();
 	test_pass_wait();
+	test_scan_wait();
 	test_flush_bands();
 	test_row_groups();
 	test_idle_pill_contrast();

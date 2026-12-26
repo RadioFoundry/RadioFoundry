@@ -152,6 +152,15 @@ static inline uint32_t gfx_pass_wait_ms(bool dirty, bool held, uint32_t since_dr
 	}
 	return since_draw_ms >= frame_ms ? 0 : frame_ms - since_draw_ms;
 }
+// Its idle_ms: nothing wakes the UI task for a new radio view, so this is how long a change can wait to be seen. A scan
+// shows a new stop every dwell (150 ms by default), and the wait and the redraw together have to fit in one, or the screen
+// skips stops. following: a scan runs and the screen is lit
+#define GFX_IDLE_MS		100u
+#define GFX_IDLE_SCAN_MS	20u
+static inline uint32_t gfx_idle_ms(bool following)
+{
+	return following ? GFX_IDLE_SCAN_MS : GFX_IDLE_MS;
+}
 // Make the next flush send every row
 void gfx_invalidate(void);
 
