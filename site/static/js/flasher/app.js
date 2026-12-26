@@ -1376,7 +1376,11 @@ function updateView() {
 				h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name),
 				h("dt", {}, t("flash.update.version")), h("dd", {}, channelNow().ask ? (S.now.left ? "?" : firmwareName(p.version)) : S.now.left ? updateVersion() : t("flash.update.from_to", { from: firmwareName(p.version), to: updateVersion() })),
 				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : [edit, undo && " ", undo], optional, unsure, dropped)),
-			S.now.left ? leftNotice(status, () => { Object.assign(S, { now: null, current: null, pick: null }); render(); })	// it says its build now
+			S.now.left ? leftNotice(status, () => {	// connected again it says its build: the question goes
+				Object.assign(S, { now: null, current: null, pick: null });
+				document.querySelector(".version-banner")?.remove();
+				draw();
+			})
 				: cur.kind === "unknown" ? notice(t(p.version?.preset === "custom" ? "flash.update.unknown_custom" : "flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
 			S.editBuild ? null : startAsk, S.now.left ? null : backup, backupPanel, image, status));
 		const busy = building && !S.build.error;
