@@ -22,6 +22,8 @@ power = "up to 7 W"
 display = "1.77\" color, 160 × 128"
 gallery = "160x128"
 clock = { rtc = "unknown", note = "the STM32U575 RTC; whether a crystal and a backup supply are fitted is not known" }
+# the manufacturer's firmware and the update mode both enumerate as the STM32's virtual COM port
+usb_ids = ["0483:5740"]
 
 [status]
 level = "bring-up"
