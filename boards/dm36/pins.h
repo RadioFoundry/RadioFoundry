@@ -15,10 +15,10 @@
 	KEYMATRIX_NONE, KEYMATRIX_NONE, KEYMATRIX_NONE, KEYMATRIX_NONE, \
 }
 
-// The side keys on their own inputs, low when pressed (hardware-dm36.md 5.2): SK1 is the boot key on 0x29; SK2 the
-// other direct input, 0x25 (0x28 is the keypad backlight). io_init.h makes both inputs
-#define PIN_SK1                  0x29u
-#define PIN_SK2                  0x25u
+// The side keys on their own inputs, low when pressed (hardware-dm36.md 5.2): SK1 on PTB5 (0x25), SK2 on PTB9 (0x29),
+// as the debug link reads them (#2043). io_init.h makes both inputs (0x28 is the keypad backlight)
+#define PIN_SK1                  0x25u
+#define PIN_SK2                  0x29u
 
 // On the DM-36, PTB15 is high during a tone and low for direct FM receive (hardware-dm36.md 9.1).
 // PTB14 follows the mode: low for FM, high for DMR. A key beep played loud static on the handset speaker
