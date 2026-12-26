@@ -57,5 +57,5 @@ echo "csky run: $IMG ($(docker image inspect -f '{{.Id}}' "$IMG" | cut -c1-19)) 
 exec docker run --rm $MOUNT $USER_OPT -w "$ROOT" -e HOME=/tmp \
 	-e JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}" -e RFOUNDRY_CI_PRUNE="${RFOUNDRY_CI_PRUNE:-1}" \
 	-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
-	-e GITHUB_ACTIONS -e GITHUB_REPOSITORY -e GITHUB_EVENT_NAME \
+	-e GITHUB_ACTIONS -e GITHUB_REPOSITORY -e GITHUB_EVENT_NAME -e GITHUB_BASE_REF -e GITHUB_REF_NAME \
 	"$IMG" "$@"
