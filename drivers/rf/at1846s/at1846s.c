@@ -354,7 +354,8 @@ bool at1846s_set_bandwidth(at1846s_t *dev, at1846s_bw_t bw)
 		ok &= at1846s_write(dev, bw_rows[i].page, bw_rows[i].reg, bw_rows[i].val[col]);
 	}
 	ok &= select_page(dev, 0);
-	ok &= at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(bw, AT1846S_STATE_IDLE));
+	// After a failed row the chip goes to 12.5 kHz, where cur_bw() puts bw -1
+	ok &= at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(ok ? bw : AT1846S_BW_12K5, AT1846S_STATE_IDLE));
 	dev->state = AT1846S_STATE_IDLE;
 	dev->bw = ok ? (int8_t)bw : -1;
 	dev->mode = -1;		// the table overwrote mode registers (0x15, 0x32, 0x3A, ...)
