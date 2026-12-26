@@ -535,21 +535,27 @@ static void parse_message(const char *s, size_t n, aprs_parsed_t *p)
 	p->addressee[al] = '\0';
 	const char *t = s + 11;
 	size_t tl = n - 11u;
-	// ack / rej
+	// ack / rej: nothing after the number, else it is a text that starts with these letters ("rejoin at 5")
 	if (tl >= 4 && (memcmp(t, "ack", 3) == 0 || memcmp(t, "rej", 3) == 0)) {
 		size_t k = 3;
 		size_t m = 0;
-		while (k < tl && m < APRS_MSGNO_MAX && t[k] != '}' && t[k] != ' ') {
+		while (k < tl && m < APRS_MSGNO_MAX && t[k] != '}' && t[k] != '{' && t[k] != ' ' && t[k] != '\r' &&
+		       t[k] != '\n') {
 			p->msgno[m++] = t[k++];
 		}
 		p->msgno[m] = '\0';
-		if (m > 0) {
+		size_t end = k;
+		while (end < tl && (t[end] == ' ' || t[end] == '\r' || t[end] == '\n')) {
+			end++;
+		}
+		if (m > 0 && (end == tl || t[k] == '}')) {
 			p->ack = t[0] == 'a';
 			p->rej = t[0] == 'r';
 			p->text = t;
 			p->text_len = 0;
 			return;
 		}
+		p->msgno[0] = '\0';
 	}
 	// the message number: after the last '{', up to 5 characters (1.1: "{MM}AA", the part before the '}')
 	const char *brace = NULL;

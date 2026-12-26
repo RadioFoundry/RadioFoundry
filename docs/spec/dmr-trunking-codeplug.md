@@ -57,9 +57,9 @@ the identity its codeplug names, never on whichever system it heard first. With 
 
 Generic entries ([channel-modes.md](channel-modes.md) 7.2) of class 0, group 0xFF. Flag bit 0 marks a control
 channel, hunted in entry order. Body: LCN (2), MS receive Hz (4), MS transmit Hz (4), then one octet: the color code,
-0xFF = the system's. An entry shorter than this body is skipped. A system takes its first `T3_CTRL_MAX` control
-channels among its first `RADIO_T3_CHANS` (8) channels in entry order; the rest are skipped. A system whose only control
-channels come after them has none: it is not usable.
+0xFF = the system's. An entry shorter than this body is skipped. Every control channel is hunted. The
+channel plan's table takes the first `RADIO_T3_CHANS` (8) channels in entry order; the numbers of later ones are not
+known to it. A system without a control channel is not usable.
 
 ## 3. Key
 

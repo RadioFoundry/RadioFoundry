@@ -167,7 +167,7 @@ arriving for 200 ms is dropped. The largest payload is 4104 bytes (`STUBENG_MAX_
 | `13` | XPROGRAM | addr u32, 1 to 4096 bytes inside one 4 KB SPI flash sector | OK once programmed and read back |
 | `14` | CONFIG | the board record (24 bytes, section 5.2) | OK once checked and applied (SPI bus set up, chip woken). A refused record answers `0D` and leaves the stub unconfigured, even if an earlier record was in force |
 | `15` | SREAD | reg u8: 0 status register 2 only, 1-3 a security register | status register 2 u8; for reg 1-3 then CRC-32 u32 of the register and its 256 bytes (section 6.2). Version 5 |
-| `17` | DRAW | the BL2's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the BL2 at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no BL2 (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen |
+| `17` | DRAW | the BL2's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the BL2 at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no BL2 (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen. A DRAW without a clean reply costs only that draw: the host waits for the stub to answer HELLO again, then goes on with the install |
 | `16` | SWRITE | reg u8 (1-3), magic u32, 256 bytes | OK once the register is erased, programmed and read back equal; `0F` when its lock bit is set; `10` when it reads back different (section 6.2). Version 5 |
 
 The magic is `0x46345342` ("F4SB").
@@ -379,8 +379,18 @@ refused with BADOP once its checksum checked out) and streams reads of the bootl
 blocks on a rerun too) back, each checked by CRC-32: two rounds or 256 KB on the cable, whichever is more, but never
 past 5 s once the first round is done. A damaged frame either way, a CRC that doesn't match or more than one lost
 reply stops the install with nothing erased or written, and the message names the cable: plug the radio straight into
-the computer, with no USB extension cable or hub. The check is shared with the HR_C7000 stub (`stubtool.check_link`,
+the computer, with no USB extension cable or hub. On the radio's own USB port the web flasher
+reads in short replies instead (below). The check is shared with the HR_C7000 stub (`stubtool.check_link`,
 `stub.js` `checkLink`).
+
+**Short replies.** A browser on macOS opens a serial port so that a received 0xFF is stored as two bytes, and the port's
+input queue holds 1024 bytes. When a reply fills the queue, the rest of the reply is lost, whether or not it is
+compressed. On the radio's own USB port the web flasher therefore asks for at most 96 blocks per SUMS and does the link
+check with PEEKs of 480 bytes, one at a time, and checks each block against SUMS. The link check asks once for each, so
+a second lost reply stops the install there too. A read of the internal flash starts with READ, and changes to such
+PEEKs for the rest of the session after the first reply cut short. PEEK doesn't reach the SPI flash, so READ goes on
+there. Reads from RadioFoundry itself follow the same rule (`link.js` `cpsRead`, `readMem`). A codeplug reply names no
+address, so after a reply cut short or a retry the page waits until the line is quiet before the next request.
 
 **Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset the stub, so a link
 fault after the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same

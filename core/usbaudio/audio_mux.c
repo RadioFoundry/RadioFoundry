@@ -40,6 +40,7 @@ static audio_mux_stats_t st;
 static uint32_t fm_in_retry_ms;	// the board's FM receive input refused: tried again from then
 static bool fm_in_wait;
 
+// pcm NULL: silence
 static void rx_put(const int16_t *pcm, uint32_t n)
 {
 	uint32_t room = AUDIO_MUX_RX_CAP - (rx_wr - rx_rd);
@@ -49,7 +50,7 @@ static void rx_put(const int16_t *pcm, uint32_t n)
 	}
 	uint32_t w = rx_wr;
 	for (uint32_t i = 0; i < n; i++) {
-		rx_ring[(w + i) & RX_MASK] = pcm[i];
+		rx_ring[(w + i) & RX_MASK] = pcm != NULL ? pcm[i] : 0;
 	}
 	__atomic_signal_fence(__ATOMIC_RELEASE);
 	rx_wr = w + n;
@@ -87,8 +88,7 @@ static void block(const int16_t *mic, int16_t *spk, void *ctx)
 #endif
 	audio_mux_rx_t src = host_rx;
 	if (src == AUDIO_MUX_RX_SILENT) {
-		static const int16_t silence[AUDIO_BLOCK_SAMPLES];
-		rx_put(silence, AUDIO_BLOCK_SAMPLES);
+		rx_put(NULL, AUDIO_BLOCK_SAMPLES);
 	} else if (src != AUDIO_MUX_RX_OFF) {
 		rx_put(src == AUDIO_MUX_RX_OUTPUT ? spk : mic, AUDIO_BLOCK_SAMPLES);
 	}

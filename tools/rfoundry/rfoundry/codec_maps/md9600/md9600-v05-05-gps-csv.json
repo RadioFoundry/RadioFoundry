@@ -1,0 +1,852 @@
+{
+ "format": "rfoundry-codec-map/1",
+ "profile": "md9600-v05-05-gps-csv",
+ "board": "md9600",
+ "isa": "thumb2",
+ "stock": {
+  "name": "MD9600-CSV-GPS-P05.05.bin",
+  "version": "P05.05 CSV-GPS",
+  "sha256": "0cabb3b08f96299b5ed95724ee5e2b052e415fd2bc277c5a9b65e0e52fc8e648"
+ },
+ "code": {
+  "flash": "0x80747D4",
+  "len": 66326,
+  "run": "0x80747D4",
+  "sha256": "057c0b01dfffb2bda4d203bb6c52e0e7527a018b97ab9a7335131ccedbcaf88d",
+  "reachable_len": 66326,
+  "move_alignment": 4
+ },
+ "entries": {
+  "encode": "0x130",
+  "encode_ecc": "0x4E8",
+  "decode": "0x5D8",
+  "enc_init": "0x284",
+  "fec_init": "0x4CC",
+  "dec_init": "0x6D0",
+  "enc_params": "0x848",
+  "enc_set": "0x1C0",
+  "dec_set": "0x688",
+  "fec_decode": "0xB78"
+ },
+ "self_refs": [
+  {
+   "kind": "word",
+   "off": "0xF88",
+   "value": "0x807A6CD",
+   "reachable": true
+  }
+ ],
+ "island_ptrs": [
+  {
+   "kind": "word",
+   "off": "0xF8C",
+   "target": "0x80B347D"
+  },
+  {
+   "kind": "word",
+   "off": "0x42F0",
+   "target": "0x80B1001"
+  }
+ ],
+ "table_refs": [
+  {
+   "kind": "word",
+   "off": "0x12C",
+   "target": "0x80B2540"
+  },
+  {
+   "kind": "word",
+   "off": "0x598",
+   "target": "0x80BCEF8"
+  },
+  {
+   "kind": "word",
+   "off": "0x59C",
+   "target": "0x80B7EF6"
+  },
+  {
+   "kind": "word",
+   "off": "0xAD0",
+   "target": "0x80B32F8"
+  },
+  {
+   "kind": "word",
+   "off": "0xB70",
+   "target": "0x80B7F04"
+  },
+  {
+   "kind": "word",
+   "off": "0xB74",
+   "target": "0x80B7F10"
+  },
+  {
+   "kind": "word",
+   "off": "0xF84",
+   "target": "0x80B7EF8"
+  },
+  {
+   "kind": "word",
+   "off": "0xF90",
+   "target": "0x80B32F8"
+  },
+  {
+   "kind": "word",
+   "off": "0x1068",
+   "target": "0x80BCEF8"
+  },
+  {
+   "kind": "word",
+   "off": "0x3030",
+   "target": "0x80B44BC"
+  },
+  {
+   "kind": "word",
+   "off": "0x34F4",
+   "target": "0x80B2608"
+  },
+  {
+   "kind": "word",
+   "off": "0x34F8",
+   "target": "0x80B32F8"
+  },
+  {
+   "kind": "word",
+   "off": "0x3FE0",
+   "target": "0x80B1708"
+  },
+  {
+   "kind": "word",
+   "off": "0x4580",
+   "target": "0x80BCEF8"
+  },
+  {
+   "kind": "word",
+   "off": "0x4910",
+   "target": "0x80BCEF8"
+  },
+  {
+   "kind": "word",
+   "off": "0x4A14",
+   "target": "0x80B36E0"
+  },
+  {
+   "kind": "word",
+   "off": "0x4AE8",
+   "target": "0x80B6A8C"
+  },
+  {
+   "kind": "word",
+   "off": "0x4CE8",
+   "target": "0x80B3728"
+  },
+  {
+   "kind": "word",
+   "off": "0x4CEC",
+   "target": "0x80B3698"
+  },
+  {
+   "kind": "word",
+   "off": "0x4ED8",
+   "target": "0x80B9438"
+  },
+  {
+   "kind": "word",
+   "off": "0x4EDC",
+   "target": "0x80B32F8"
+  },
+  {
+   "kind": "word",
+   "off": "0x5BE8",
+   "target": "0x80AF400"
+  },
+  {
+   "kind": "word",
+   "off": "0x5CB0",
+   "target": "0x80AF3F4"
+  },
+  {
+   "kind": "word",
+   "off": "0x5DA0",
+   "target": "0x80AF3EC"
+  },
+  {
+   "kind": "word",
+   "off": "0x6BFC",
+   "target": "0x80B2BE0"
+  },
+  {
+   "kind": "word",
+   "off": "0x6C00",
+   "target": "0x80B2CC4"
+  },
+  {
+   "kind": "word",
+   "off": "0x6E10",
+   "target": "0x80AE3D8"
+  },
+  {
+   "kind": "word",
+   "off": "0x6ED0",
+   "target": "0x80BCEFF"
+  },
+  {
+   "kind": "word",
+   "off": "0x7044",
+   "target": "0x80AE3D8"
+  },
+  {
+   "kind": "word",
+   "off": "0x7868",
+   "target": "0x80B4504"
+  },
+  {
+   "kind": "word",
+   "off": "0xA01C",
+   "target": "0x80B1758"
+  },
+  {
+   "kind": "word",
+   "off": "0xA844",
+   "target": "0x80B5200"
+  },
+  {
+   "kind": "word",
+   "off": "0xA848",
+   "target": "0x80B51E0"
+  },
+  {
+   "kind": "word",
+   "off": "0xA84C",
+   "target": "0x80B51D4"
+  },
+  {
+   "kind": "word",
+   "off": "0xA850",
+   "target": "0x80B51F4"
+  },
+  {
+   "kind": "word",
+   "off": "0xA854",
+   "target": "0x80B51E8"
+  },
+  {
+   "kind": "word",
+   "off": "0xA858",
+   "target": "0x80B51EC"
+  },
+  {
+   "kind": "word",
+   "off": "0xA85C",
+   "target": "0x80B51F8"
+  },
+  {
+   "kind": "word",
+   "off": "0xA860",
+   "target": "0x80B51DC"
+  },
+  {
+   "kind": "word",
+   "off": "0xA864",
+   "target": "0x80B51D0"
+  },
+  {
+   "kind": "word",
+   "off": "0xA868",
+   "target": "0x80B51C8"
+  },
+  {
+   "kind": "word",
+   "off": "0xAB68",
+   "target": "0x80B51CA"
+  },
+  {
+   "kind": "word",
+   "off": "0xB138",
+   "target": "0x80B2170"
+  },
+  {
+   "kind": "word",
+   "off": "0xB9A0",
+   "target": "0x80AD13C"
+  },
+  {
+   "kind": "word",
+   "off": "0xB9A4",
+   "target": "0x80AC53C"
+  },
+  {
+   "kind": "word",
+   "off": "0xB9A8",
+   "target": "0x80AC13C"
+  },
+  {
+   "kind": "word",
+   "off": "0xB9AC",
+   "target": "0x80AC03C"
+  },
+  {
+   "kind": "word",
+   "off": "0xB9B0",
+   "target": "0x80ABF3C"
+  },
+  {
+   "kind": "word",
+   "off": "0xB9B4",
+   "target": "0x80ABEFC"
+  },
+  {
+   "kind": "word",
+   "off": "0xB9C0",
+   "target": "0x80ABFBC"
+  },
+  {
+   "kind": "word",
+   "off": "0xC160",
+   "target": "0x80B2170"
+  },
+  {
+   "kind": "word",
+   "off": "0xC75C",
+   "target": "0x80B32F8"
+  },
+  {
+   "kind": "word",
+   "off": "0xC8FC",
+   "target": "0x80B32F8"
+  },
+  {
+   "kind": "word",
+   "off": "0xCC3C",
+   "target": "0x80B3CC4"
+  },
+  {
+   "kind": "word",
+   "off": "0xCEC8",
+   "target": "0x80B3CC4"
+  },
+  {
+   "kind": "word",
+   "off": "0xCFC4",
+   "target": "0x80AEFD8"
+  },
+  {
+   "kind": "word",
+   "off": "0xD12C",
+   "target": "0x80AEFD8"
+  },
+  {
+   "kind": "word",
+   "off": "0xDC5C",
+   "target": "0x80B9D04"
+  },
+  {
+   "kind": "word",
+   "off": "0xE05C",
+   "target": "0x80AEFD8"
+  },
+  {
+   "kind": "word",
+   "off": "0xEB88",
+   "target": "0x80B1BB0"
+  },
+  {
+   "kind": "word",
+   "off": "0xEC40",
+   "target": "0x80B44F8"
+  },
+  {
+   "kind": "word",
+   "off": "0xECFC",
+   "target": "0x80AF3EC"
+  },
+  {
+   "kind": "word",
+   "off": "0xF070",
+   "target": "0x80AF400"
+  },
+  {
+   "kind": "word",
+   "off": "0xF12C",
+   "target": "0x80AEFD8"
+  },
+  {
+   "kind": "word",
+   "off": "0xF25C",
+   "target": "0x80AF3DC"
+  },
+  {
+   "kind": "word",
+   "off": "0xFDB8",
+   "target": "0x80B436C"
+  },
+  {
+   "kind": "word",
+   "off": "0xFDBC",
+   "target": "0x80AEFD8"
+  },
+  {
+   "kind": "word",
+   "off": "0x10198",
+   "target": "0x80B436C"
+  },
+  {
+   "kind": "word",
+   "off": "0x1019C",
+   "target": "0x80AEFD8"
+  },
+  {
+   "kind": "word",
+   "off": "0x1029C",
+   "target": "0x80B5728"
+  }
+ ],
+ "island_refs": [
+  {
+   "kind": "word",
+   "at": "0x80B0FFC",
+   "target": "0x80B45EC"
+  },
+  {
+   "kind": "word",
+   "at": "0x80B16EC",
+   "target": "0x80B4602"
+  },
+  {
+   "kind": "word",
+   "at": "0x80B1704",
+   "target": "0x80B4600"
+  },
+  {
+   "kind": "word",
+   "at": "0x80B3478",
+   "target": "0x80B32F8"
+  }
+ ],
+ "islands": [
+  {
+   "start": "0x80B0F40",
+   "len": 1992
+  },
+  {
+   "start": "0x80B33F8",
+   "len": 240
+  }
+ ],
+ "branches": [
+  {
+   "at": "0x80B1170",
+   "target": "0x807A0C0",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B12F6",
+   "target": "0x807A240",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B136A",
+   "target": "0x807A2C0",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B139E",
+   "target": "0x807A0C0",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B149E",
+   "target": "0x807A140",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B14B8",
+   "target": "0x807A340",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B1558",
+   "target": "0x807A340",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B1590",
+   "target": "0x807A140",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B15A0",
+   "target": "0x807A140",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B1642",
+   "target": "0x807A3C0",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B168E",
+   "target": "0x807A140",
+   "kind": "bl"
+  },
+  {
+   "at": "0x80B16AE",
+   "target": "0x807A0C0",
+   "kind": "bl"
+  }
+ ],
+ "objects": [
+  {
+   "start": "0x80ABEFC",
+   "len": 64,
+   "len_conservative": 64,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80ABF3C",
+   "len": 128,
+   "len_conservative": 128,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80ABFBC",
+   "len": 128,
+   "len_conservative": 128,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AC03C",
+   "len": 256,
+   "len_conservative": 256,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AC13C",
+   "len": 1024,
+   "len_conservative": 1024,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AC53C",
+   "len": 3072,
+   "len_conservative": 3072,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AD13C",
+   "len": 4764,
+   "len_conservative": 4764,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AE3D8",
+   "len": 3072,
+   "len_conservative": 3072,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AEFD8",
+   "len": 1028,
+   "len_conservative": 1028,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AF3DC",
+   "len": 16,
+   "len_conservative": 16,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80AF3EC",
+   "len": 8,
+   "len_conservative": 8,
+   "bound": "bounded by access"
+  },
+  {
+   "start": "0x80AF3F4",
+   "len": 12,
+   "len_conservative": 12,
+   "bound": "bounded by access"
+  },
+  {
+   "start": "0x80AF400",
+   "len": 12,
+   "len_conservative": 6976,
+   "bound": "bounded by access"
+  },
+  {
+   "start": "0x80B1708",
+   "len": 80,
+   "len_conservative": 80,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B1758",
+   "len": 1112,
+   "len_conservative": 1112,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B1BB0",
+   "len": 960,
+   "len_conservative": 1472,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B2170",
+   "len": 976,
+   "len_conservative": 976,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B2540",
+   "len": 200,
+   "len_conservative": 200,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B2608",
+   "len": 1186,
+   "len_conservative": 1496,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B2BE0",
+   "len": 228,
+   "len_conservative": 228,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B2CC4",
+   "len": 50,
+   "len_conservative": 1588,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B32F8",
+   "len": 256,
+   "len_conservative": 256,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B3698",
+   "len": 72,
+   "len_conservative": 72,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B36E0",
+   "len": 72,
+   "len_conservative": 72,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B3728",
+   "len": 72,
+   "len_conservative": 1436,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B3CC4",
+   "len": 162,
+   "len_conservative": 1704,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B436C",
+   "len": 114,
+   "len_conservative": 336,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B44BC",
+   "len": 60,
+   "len_conservative": 60,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B44F8",
+   "len": 8,
+   "len_conservative": 12,
+   "bound": "bounded by access"
+  },
+  {
+   "start": "0x80B4504",
+   "len": 32,
+   "len_conservative": 232,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B45EC",
+   "len": 18,
+   "len_conservative": 20,
+   "bound": "bounded by access"
+  },
+  {
+   "start": "0x80B4600",
+   "len": 80,
+   "len_conservative": 3016,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B51C8",
+   "len": 8,
+   "len_conservative": 8,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51D0",
+   "len": 4,
+   "len_conservative": 4,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51D4",
+   "len": 8,
+   "len_conservative": 8,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51DC",
+   "len": 4,
+   "len_conservative": 4,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51E0",
+   "len": 8,
+   "len_conservative": 8,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51E8",
+   "len": 4,
+   "len_conservative": 4,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51EC",
+   "len": 8,
+   "len_conservative": 8,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51F4",
+   "len": 4,
+   "len_conservative": 4,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B51F8",
+   "len": 8,
+   "len_conservative": 8,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B5200",
+   "len": 16,
+   "len_conservative": 1320,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B5728",
+   "len": 128,
+   "len_conservative": 4964,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B6A8C",
+   "len": 204,
+   "len_conservative": 5226,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B7EF6",
+   "len": 2,
+   "len_conservative": 2,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B7EF8",
+   "len": 12,
+   "len_conservative": 12,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B7F04",
+   "len": 12,
+   "len_conservative": 12,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80B7F10",
+   "len": 1156,
+   "len_conservative": 5416,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B9438",
+   "len": 25,
+   "len_conservative": 2248,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80B9D00",
+   "len": 1272,
+   "len_conservative": 12792,
+   "bound": "to proven non-codec"
+  },
+  {
+   "start": "0x80BCEF8",
+   "len": 7,
+   "len_conservative": 7,
+   "bound": "to next object"
+  },
+  {
+   "start": "0x80BCEFF",
+   "len": 7,
+   "len_conservative": 6221,
+   "bound": "to proven non-codec"
+  }
+ ],
+ "groups": [
+  [
+   "0x80ABEFC",
+   "0x80ABF3C",
+   "0x80ABFBC",
+   "0x80AC03C",
+   "0x80AC13C",
+   "0x80AC53C"
+  ],
+  [
+   "0x80AF3DC",
+   "0x80AF3EC"
+  ],
+  [
+   "0x80B1708",
+   "0x80B1758"
+  ],
+  [
+   "0x80B2540",
+   "0x80B2608"
+  ]
+ ],
+ "table_windows": [
+  {
+   "id": "tables",
+   "flash": "0x80ABEFC",
+   "run": "0x80ABEFC",
+   "len": 75856,
+   "sha256": "600aa5ec24ceee3c179138aa8a97f1864cb37c2d3e43e4af3240606d8d8debbd",
+   "min_start": "0x80ABEFC",
+   "min_len": 69642,
+   "min_sha256": "98251649672b7d7af9b48fb267ac064c350f23a25f030b856d831327f076f73c"
+  }
+ ],
+ "outside_refs": [],
+ "compaction": {
+  "packed_len": 90794,
+  "packed_len_conservative": 141752,
+  "islands_len": 2232,
+  "objects_len": 22219
+ }
+}

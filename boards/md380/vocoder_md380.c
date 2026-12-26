@@ -193,6 +193,58 @@ static const stm32_codec_profile_t xmd380d1501 = {
 	.at = UV_ENTRIES,
 };
 
+// TYT-Vocoder-MD380-D13.33.bin D13.33
+static const codec_desc_window_t xmd380d1333_tables[] = {
+	{ 0x080F0370u, 0x94E4u, 0xBB5AEF93u },
+	{ 0x080F985Eu, 0x4Eu, 0xA28CCD40u },
+	{ 0x080F98B4u, 0x868u, 0x117A8303u },
+	{ 0x080FA120u, 0xEu, 0xEFDB66A5u },
+};
+static const stm32_codec_profile_t xmd380d1333 = {
+	.tag = 0x00441333u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E0004u, .code_len = 0x10362u, .code_crc = 0xEDC7F632u, .tables = xmd380d1333_tables, .windows = 4,
+	.at = UV_ENTRIES,
+};
+
+// TYT-Vocoder-MD380-D15.05.bin D15.05
+static const codec_desc_window_t xmd380d1505_tables[] = {
+	{ 0x080F0380u, 0x9122u, 0x106D323Au },
+	{ 0x080F94AEu, 0x4Eu, 0xA28CCD40u },
+	{ 0x080F9504u, 0x87Cu, 0x506DA238u },
+	{ 0x080F9D80u, 0xEu, 0xEFDB66A5u },
+};
+static const stm32_codec_profile_t xmd380d1505 = {
+	.tag = 0x00441505u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E000Cu, .code_len = 0x1036Au, .code_crc = 0x873314D3u, .tables = xmd380d1505_tables, .windows = 4,
+	.at = UV_ENTRIES,
+};
+
+// TYT-Vocoder-MD380-S13.32.bin S13.32
+static const codec_desc_window_t xmd380s1332_tables[] = {
+	{ 0x080F0380u, 0x9564u, 0x9F3B3889u },
+	{ 0x080F98EEu, 0x4Eu, 0xA28CCD40u },
+	{ 0x080F9944u, 0x868u, 0x25A7F17Du },
+	{ 0x080FA1B0u, 0xEu, 0xEFDB66A5u },
+};
+static const stm32_codec_profile_t xmd380s1332 = {
+	.tag = 0x00531332u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E0004u, .code_len = 0x10372u, .code_crc = 0xCBBAD06Fu, .tables = xmd380s1332_tables, .windows = 4,
+	.at = UV_ENTRIES,
+};
+
+// TYT-Vocoder-MD390-S15.04.bin S15.04
+static const codec_desc_window_t xmd390s1504_tables[] = {
+	{ 0x080F0370u, 0x9122u, 0xADC1FB85u },
+	{ 0x080F949Eu, 0x4Eu, 0xA28CCD40u },
+	{ 0x080F94F4u, 0x87Cu, 0xE9007E3Du },
+	{ 0x080F9D70u, 0xEu, 0xEFDB66A5u },
+};
+static const stm32_codec_profile_t xmd390s1504 = {
+	.tag = 0x00531504u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E0004u, .code_len = 0x10362u, .code_crc = 0x00EAFA7Cu, .tables = xmd390s1504_tables, .windows = 4,
+	.at = UV_ENTRIES,
+};
+
 // Upgraded software for newest version.bin D2.24 (upgrade pack)
 static const codec_desc_window_t xmd380d2024up_tables[] = {
 	{ 0x080F08B4u, 0xAFF8u, 0xA072ACC8u },
@@ -388,8 +440,8 @@ static const stm32_codec_profile_t xmd446d3020 = {
 static const stm32_codec_profile_t *const profiles[] = {
 	&d2032, &d3514, &s3514,
 	&xmd380d3032, &xrt3s1404,
-	&xmd380d13034, &xmd380d1314, &xmd380d1320, &xmd380d14004, &xmd380d1407, &xmd380d1501, &xmd380d2024up, &xmd380d2025, &xmd380d2026, &xmd380d2027, &xmd380d2030, &xmd380d2034, &xmd380d3008, &xmd380d3020, &xmd390s1312, &xmd390s1320, &xmd390s1407, &xmd390s3012, &xmd446d1320, &xmd446d3020,
+	&xmd380d13034, &xmd380d1314, &xmd380d1320, &xmd380d1333, &xmd380s1332, &xmd380d14004, &xmd380d1407, &xmd380d1501, &xmd380d1505, &xmd380d2024up, &xmd380d2025, &xmd380d2026, &xmd380d2027, &xmd380d2030, &xmd380d2034, &xmd380d3008, &xmd380d3020, &xmd390s1312, &xmd390s1320, &xmd390s1407, &xmd390s1504, &xmd390s3012, &xmd446d1320, &xmd446d3020,
 };
-const stm32_codec_profiles_t stm32_codec_profiles = { profiles, 25 };
+const stm32_codec_profiles_t stm32_codec_profiles = { profiles, 29 };
 
 #endif	// CONFIG_DMR

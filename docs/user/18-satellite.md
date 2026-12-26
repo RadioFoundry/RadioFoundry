@@ -4,7 +4,8 @@
 # Satellite Tracking
 
 Satellite tracking uses TLE records installed from a computer. The radio does not download orbital data. The optional
-`CONFIG_SATELLITE_TLE` feature requires a board build with dedicated satellite storage and debug link support.
+`CONFIG_SATELLITE_TLE` feature requires a radio with a display, and a board build with dedicated satellite storage and
+debug link support.
 
 ## Install orbital data
 
@@ -109,7 +110,11 @@ the normal 67.0 Hz profile tone, and the arm signal is never sent automatically 
 The radio retains one pass at a time: the upcoming pass becomes current at AOS, then tracking rolls forward to the next
 pass after LOS. A missing position, altitude, valid UTC, unavailable record or stale TLE leaves the session unavailable
 and does not apply a correction. The radio restores ordinary channel frequencies when tracking stops, the channel/VFO
-context changes, scan or hotspot mode starts, or required inputs become invalid.
+context changes, scan, dual watch or hotspot mode starts, or required inputs become invalid.
+
+If tracking cannot start, the Tracking row shows the reason: `No frequencies` when the radio holds no frequency
+profile for that satellite (add one from the site), and `Scan on`, `Dual watch on` or `Hotspot on` when that mode must
+be turned off first.
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
 the previous channel or VFO settings; leaving the screen shows a "Tracking stopped" notice. Opening the TLE editor or
