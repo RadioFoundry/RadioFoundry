@@ -307,8 +307,19 @@ power, the radio on its antenna:
 | NXDN transmit, 4800 bit/s, stored channel | `test_nxdn_stored_channel_tx` | decoded off air: the channel's RAN, unit and group |
 | NXDN receive, 4800 bit/s | `test_nxdn_scan_from_bench` (zone, dual) | a bench call stops a zone scan and dual watch on the NXDN channel |
 
-Not checked: NXDN at 9600 bit/s, P25 and NXDN receive frame counts, P25 trunked receive, a radio of another make, a live
-trunked system, sensitivity.
+P25 Phase 1 beside a second carrier of the same level, one 10.4 s call per run (RSSI as the radio reads it):
+
+| RSSI | Carrier 12.5 kHz above | Carrier 12.5 kHz below |
+| --- | --- | --- |
+| about -13 dBm | 16-18 of about 510 voice frames bad | nothing decoded |
+| -54 dBm | 4 of 513 bad | nothing decoded |
+| -79 dBm | 0 of 522 bad | 0 of 522 bad |
+
+A very strong carrier 12.5 kHz below the channel therefore blocks P25. A narrower receive filter (0x43 = 0x4808) makes
+no difference. The receiver is centered: P25 decodes from 4 kHz below to 4 kHz above the channel's frequency, with
+errors toward the edges.
+
+Not checked: a radio of another make, a live trunked system, sensitivity.
 
 ### 7.4 Receive past the rated band
 
