@@ -9,17 +9,23 @@ static uint16_t step(uint16_t state)
 	return (uint16_t)((state >> 1) | (((state ^ (state >> 1)) & 1u) << 14));
 }
 
-bool nxdn_scramble_vch(uint16_t key, uint8_t frame, uint8_t vch, uint8_t ehr[9])
+bool nxdn_scramble_vch(uint16_t key, uint8_t frame, uint8_t vch, uint8_t ehr[9], bool keep_errors)
 {
-	uint8_t bits[AMBE_PARAM_BITS];
+	uint8_t bits[AMBE_PARAM_BITS], heard[9], out[9];
 	ambe_fec_result_t result;
 
 	if (!ehr || !key || key > 0x7fff || frame > 3 || vch > 3)
 		return false;
 	ambeFecDecode(ehr, bits, &result);
-	if (result.c0_failed || !nxdn_scramble_ehr(key, frame, vch, bits))
+	if (result.c0_failed)
 		return false;
-	ambeFecEncode(bits, ehr);
+	if (keep_errors)
+		ambeFecEncode(bits, heard);
+	nxdn_scramble_ehr(key, frame, vch, bits);
+	ambeFecEncode(bits, out);
+	// Received, the frame's channel errors go on with it, so the voice path counts and conceals them as in a clear call
+	for (unsigned i = 0; i < sizeof out; i++)
+		ehr[i] = keep_errors ? (uint8_t)(out[i] ^ heard[i] ^ ehr[i]) : out[i];
 	return true;
 }
 
