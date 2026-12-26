@@ -43,6 +43,9 @@ int hotspotDataSpace(void);
 #define HOTSPOT_NET_SYNC_DATA		0x40U
 #define HOTSPOT_NET_SYNC_AUDIO		0x20U
 uint8_t hotspotNetFrameControl(uint8_t control, const uint8_t *frame);
+#define HOTSPOT_NET_NO_VOICE_INDEX	6U
+// Voice position from the classified control byte, or -1 for an explicit repeat in a buffered stream.
+int hotspotNetVoiceIndex(uint8_t control, const uint8_t *frame, uint8_t previous, bool drop_repeat);
 
 // Provided by the user of the module
 bool hotspotDataTxStart(const dmrBurst_t *bursts, int count);	// false if the radio can't start now

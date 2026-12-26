@@ -6,6 +6,8 @@
 #include <string.h>
 #include "hotspot/hotspotSfr.h"
 #include "hotspot/hotspot.h"
+#include "hotspot/hotspotData.h"
+#include "hotspot/hotspotUplink.h"
 #include "hotspot/mmdvm.h"
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/dmrData.h"
@@ -40,7 +42,6 @@ static struct {
 	uint8_t flags, framing, reg10, reg12, rssi_min, reg11, flags2;
 } dbg = { .reg12 = 0xFF };
 static uint8_t net_index;	// last voice position the host sent (for control byte 0)
-static bool net_last_term;	// the host's last frame was a terminator: the repeats of it are ACKed and dropped
 
 static void build_config(sfrConfig_t *c)
 {
@@ -64,18 +65,24 @@ static uint8_t up_command(bool lost)
 	return ts1 ? MMDVM_DMR_DATA1 : MMDVM_DMR_DATA2;
 }
 
-static void up_burst(void *ctx, const sfrBurst_t *b, const uint8_t *header_lc, int16_t rssi_dbm)
+static void up_burst(void *ctx, const sfrBurst_t *b, const uint8_t *call_lc, uint8_t actions, uint8_t fill_first,
+		     int16_t rssi_dbm)
 {
 	uint8_t cmd = up_command(false);
 
 	(void)ctx;
-	if (header_lc != NULL) {
-		hotspot_up_lc(cmd, DMR_TYPE_VOICE_LC_HEADER, header_lc, 0);	// made from the embedded LC (late entry)
+	if (actions & SFR_UP_HEADER_FIRST) {
+		hotspot_up_lc(cmd, DMR_TYPE_VOICE_LC_HEADER, call_lc, 0);	// made from the embedded LC (late entry)
+	}
+	if (actions & SFR_UP_FILL) {
+		for (uint8_t i = fill_first, n = 0; (i != b->type) && (n < 6); i = (uint8_t)((i + 1) % 6), n++) {
+			hotspot_up_voice(cmd, HOTSPOT_UPLINK_SILENCE, i, call_lc, 0);
+		}
 	}
 	if (b->kind == SFR_BURST_VOICE) {
-		hotspot_up_voice(cmd, b->payload, b->type, sfrRunnerCallLc(&run), rssi_dbm);
+		hotspot_up_voice(cmd, b->payload, b->type, call_lc, rssi_dbm);
 	} else if ((b->type == DMR_TYPE_VOICE_LC_HEADER) || (b->type == DMR_TYPE_TERMINATOR_LC)) {
-		hotspot_up_lc(cmd, b->type, b->payload, rssi_dbm);
+		hotspot_up_lc(cmd, b->type, call_lc, rssi_dbm);
 	} else {
 		hotspot_up_data(cmd, b->type, b->payload, b->length, rssi_dbm);
 	}
@@ -97,7 +104,6 @@ static void start_runner(void)
 	sfrRunnerStart(&run, hotspot_modem(), &c, &uplink);
 	sfrRunnerSetNoDataHold(&run, (dbg.flags2 & DEBUG2_NO_DATA_HOLD) != 0);
 	sfrRunnerSetBeacon(&run, beacon_s, beacon_len_s, 0);
-	net_last_term = false;
 }
 
 void hotspot_sfr_set_beacon(uint16_t interval_s, uint8_t len_s)
@@ -159,11 +165,6 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 		if (dt == DMR_TYPE_IDLE) {
 			return 0;	// the radio makes its own
 		}
-		if (dt == DMR_TYPE_TERMINATOR_LC) {
-			if (net_last_term) {
-				return 0;	// the second and third terminators
-			}
-		}
 		b.kind = SFR_BURST_DATA;
 		b.type = dt;
 		b.flags = SFR_BURST_FLAG_MCU_CRC;
@@ -180,26 +181,25 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 			memcpy(b.payload, d.payload, d.length);
 		}
 	} else {
-		uint8_t index;
+		int index = hotspotNetVoiceIndex(c, frame, net_index, true);
 
-		if (c & MMDVM_DMR_SYNC_AUDIO) {
-			index = 0;
-		} else if (((c & 0x0F) >= 1) && ((c & 0x0F) <= 5)) {
-			index = c & 0x0F;
-		} else {
-			index = (uint8_t)((net_index + 1) % 6);	// control byte 0: B-F follow in order
+		if (index < 0) {
+			return 0;
 		}
 		b.kind = SFR_BURST_VOICE;
-		b.type = index;
+		b.type = (uint8_t)index;
 		b.length = SFR_VOICE_LENGTH;
 		hotspot_frame_voice(frame, b.payload);
-		net_index = index;
 	}
 
 	uint8_t r = sfrRunnerNetBurst(&run, &b, now_ms);
 
 	if (r == 0) {
-		net_last_term = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
+		if (b.kind == SFR_BURST_VOICE) {
+			net_index = b.type;
+		} else if (b.type != DMR_TYPE_PI_HEADER) {
+			net_index = HOTSPOT_NET_NO_VOICE_INDEX;
+		}
 	}
 	return r;
 }
@@ -207,6 +207,7 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 static void alt_net_abort(void)
 {
 	sfrRunnerNetAbort(&run);
+	net_index = HOTSPOT_NET_NO_VOICE_INDEX;
 }
 
 static bool alt_transmitting(void)
@@ -353,8 +354,7 @@ void hotspot_sfr_init(void)
 	on = false;
 	memset(&dbg, 0, sizeof(dbg));
 	dbg.reg12 = 0xFF;
-	net_index = 5;
-	net_last_term = false;
+	net_index = HOTSPOT_NET_NO_VOICE_INDEX;
 	hotspot_set_alt(&alt);
 	mmdvm_set_ext(&ext);
 }

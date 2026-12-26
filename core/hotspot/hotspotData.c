@@ -10,6 +10,8 @@
 #include <string.h>
 #include "hotspot/hotspotData.h"
 #include "hotspot/dmrDataFrame.h"
+#include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 static dmrBurst_t *bursts;			// the list on air first, then the list being filled
 static int onAir = 0;				// bursts of the list on air, 0 if none
@@ -190,4 +192,27 @@ uint8_t hotspotNetFrameControl(uint8_t control, const uint8_t *frame)
 	}
 
 	return control;
+}
+
+int hotspotNetVoiceIndex(uint8_t control, const uint8_t *frame, uint8_t previous, bool drop_repeat)
+{
+	uint8_t index = control & 0x0F;
+
+	if (control & HOTSPOT_NET_SYNC_AUDIO) {
+		index = 0;
+	} else if (index == 0 || index > 5) {
+		if (previous >= 5) {
+			uint16_t emb = (uint16_t)(((frame[13] & 0x0F) << 12) | ((frame[14] & 0xF0) << 4) |
+						  ((frame[18] & 0x0F) << 4) | (frame[19] >> 4));
+			uint8_t cc, lcss;
+			bool pi;
+
+			// With no sequence byte and A missing, the first LC fragment still identifies B.
+			if (dmrFecEmbDecode(emb, &cc, &pi, &lcss) >= 0 && lcss == DMR_LCSS_FIRST) {
+				return 1;
+			}
+		}
+		return (previous >= 5) ? 0 : previous + 1;
+	}
+	return (drop_repeat && index == previous) ? -1 : index;
 }
