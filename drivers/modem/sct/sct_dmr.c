@@ -722,7 +722,7 @@ static __attribute__((noinline)) bool aux_send(void)
 {
 	const uint8_t *x = s.port->tx_aux;
 	sct_pkt_t p;
-	uint8_t k = s.aux_n < 4 ? s.aux_n : 3;
+	uint8_t k = s.aux_n;
 	uint16_t a = (uint16_t)((x[0] << 8 | x[1]) + k * 8);
 
 	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
@@ -732,9 +732,10 @@ static __attribute__((noinline)) bool aux_send(void)
 	return send(&p);
 }
 
+// Four alias LCs leave no room: the alias stays whole
 static bool aux_ok(void)
 {
-	return s.port->tx_aux_ok == NULL || s.port->tx_aux_ok();
+	return s.aux_n < 4 && (s.port->tx_aux_ok == NULL || s.port->tx_aux_ok());
 }
 
 // Whether this LC goes in a voice frame (tx_aux)

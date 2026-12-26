@@ -4807,6 +4807,8 @@ static void test_dmr_tx_aux(void)
 	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
 	static const uint8_t x4[9] = { 0x04, 0, 0x45, 'A', 'B', 'C', 'D', 'E', 'F' };
 	static const uint8_t x5[9] = { 0x05, 0, 'G', 'H', 'I', 'J', 'K', 'L', 'M' };
+	static const uint8_t x6[9] = { 0x06, 0, 'N', 'O', 'P', 'Q', 'R', 'S', 'T' };
+	static const uint8_t x7[9] = { 0x07, 0, 'U', 'V', 'W', 'X', 'Y', 'Z', '1' };
 	static const uint8_t x8[9] = { 0x08, 0x00, 0x07, 0x87, 0xFB, 0x44, 0x2F, 0xFF, 0xA3 };
 	uint8_t call_lc[9], bits[16];
 	uint32_t t = 5000;
@@ -4862,6 +4864,14 @@ static void test_dmr_tx_aux(void)
 				if (mem_written(i, 0x3BB5) >= 0)
 					w = i;
 			CHECK(w >= 0 && mem_written(w, 0x3BB5) == 3 && mem_written(w, 0x3B55) == (bits[0] << 8 | bits[1]));
+			// A full alias keeps its last LC: nothing written over it
+			CHECK(aux_superframe(&t, x6));
+			CHECK(aux_superframe(&t, x7));
+			k = nsent;
+			CHECK(!aux_superframe(&t, x8));
+			CHECK(!aux_superframe(&t, call_lc));
+			for (int i = k; i < nsent; i++)
+				CHECK(mem_written(i, 0x3BB5) < 0);
 		}
 		for (int i = 0; i < nsent; i++) {
 			d = sent_field(i, SCT_F_DATA_FRAME, NULL);
