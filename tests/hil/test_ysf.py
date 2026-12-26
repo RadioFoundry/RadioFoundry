@@ -237,18 +237,22 @@ def test_ysf_stored_channel(radio):
 @pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ysf")
 @pytest.mark.feature("channel_edit")
+@pytest.mark.needs_switch("YSF", "CHANNEL_EDIT")    # each feature without the other's switch: the skip is excused
 @pytest.mark.codeplug_write
 def test_ysf_channel_saved_in_use(radio):
     """A stored YSF channel that may transmit, saved from the channel editor while it is in use (Channels, OK, held
     OK): it may still transmit. The save is two writes, the stand-in record and then the tag, and only the record's
     makes the radio core read its channel again: read between the two, the channel was receive only until it was
     selected again. Nothing is sent."""
-    v = ysf_view(radio)
+    ysf_view(radio)
     if "YSF" not in radio.features():
         skip("not_built", "YSF isn't in the radio's feature list")
+    if "CHANNEL_LIST" not in radio.features():
+        skip("not_built", "built without CONFIG_CHANNEL_LIST: no Channels list, so no channel editor")
     import cps_client
     from rfoundry_debug import LONG
     from test_cps import stored_channel
+    from test_ui import wait_screen
     probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
@@ -259,10 +263,7 @@ def test_ysf_channel_saved_in_use(radio):
         skip("state", "the channel is in a listen-only band: no YSF there")
     hz = int(core["rx_hz"])
     kind0 = radio.view(["channel"]).get("ch.kind")
-    sections = ("core", "channel", "ysf", "storage", "link")
-
-    def screen(name):
-        return radio.wait_for(lambda x: x.get("ui.screen") == name, sections=("link",), what=f"screen {name}")
+    sections = ("core", "channel", "ysf")
 
     with radio.hil_edit(lambda img: make_ysf(img, number, hz)):
         v0 = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
@@ -270,22 +271,33 @@ def test_ysf_channel_saved_in_use(radio):
         assert v0.get("ch.rx_only") == "0", v0
         try:
             radio.press("ok")
-            screen("hub")
+            wait_screen(radio, "hub")
             radio.press("5")
-            screen("channels")
+            wait_screen(radio, "channels")
             radio.press("ok")
-            screen("channel")
+            wait_screen(radio, "channel")
             for _ in range(3):      # Name, Number, Mode, then the transmit DG-ID
                 radio.press("down")
             radio.press("ok")
+            time.sleep(0.5)
+            if radio.screen() == "home":    # the rows are read only there, and OK goes to the channel
+                skip("not_built", "built without CONFIG_CHANNEL_EDIT")
             for key in str(SAVED_TX_DGID):
                 radio.press(key)
             radio.press("ok")
             radio.press("ok", LONG)
-            v = radio.wait_for(lambda x: x.get("storage.job_busy") == "0" and "Saved" in x.get("ui.toast", ""), 8.0,
-                               sections=sections, what="the editor's save of a new transmit DG-ID")
-            assert f"channel {number}" in v.get("ui.toast", ""), f"the editor saved another channel: {v.get('ui.toast')}"
+            # The toast first and by itself: it shows for under 2 s, and the write it announces can take longer
+            toast = radio.wait_for(lambda x: "Saved" in x.get("ui.toast", ""), sections=("link",),
+                                   what="the editor's Saved toast")["ui.toast"]
+            assert toast.endswith(f"channel {number}"), f"the editor saved another channel: {toast}"
+            v = radio.wait_for(lambda x: x.get("storage.job_busy") == "0", 8.0, sections=("storage", "link"),
+                               what="the editor's save of a new transmit DG-ID")
+            assert "Couldn't" not in v.get("ui.toast", ""), f"the save failed: {v.get('ui.toast')}"
         finally:
+            # Long Back is Home from anywhere. Back alone on a channel with unsaved changes (a save that never ran)
+            # asks about them, and Back on that question returns to the channel: go_home would press between the two
+            if radio.screen() not in ("home", "hotspot"):
+                radio.press("back", LONG)
             radio.go_home()
         time.sleep(1.0)     # the radio core has read whatever the save left it to read
         v = radio.view(list(sections))
