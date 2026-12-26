@@ -20,6 +20,7 @@ import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { classify } from "../static/js/codeplug/detect.js";
 import { unzip } from "../static/js/flasher/zip.js";
 
+const RADIOS = JSON.parse(readFileSync(join(process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests", "radios.json"), "utf8")).radios;
 const SIM = JSON.parse(readFileSync(join(process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests", "codeplug.json"), "utf8")).cpssim;
 const KEYS = { old: "A1B2C3D4".repeat(8), now: "5E6F7A8B".repeat(8), ring: "0F1E2D3C".repeat(8) };
 const AREA = [KV_ADDR, KV_ADDR + KV_SIZE];
@@ -215,29 +216,29 @@ test("the Tools page's backup conversions: no keys, or only the codeplug's own",
 	assert.deepEqual([without.id, withKeys.id], ["backup-to-image", "backup-to-image-keys"]);
 	spi.set(Buffer.from(KEYS.old, "hex"), 0x5400);	// another firmware's
 	const zip = await backup(spi);
-	assert.deepEqual(found((await without.convert(zip)).data), []);
-	const { data } = await withKeys.convert(zip);
+	assert.deepEqual(found((await without.convert(zip, "backup.zip", RADIOS)).data), []);
+	const { data } = await withKeys.convert(zip, "backup.zip", RADIOS);
 	assert.deepEqual(found(data, AREA), ["now"]);
 	assert.deepEqual([found(data, [0, AREA[0]]), found(data, [AREA[1], data.length])], [[], []]);
-	assert.notEqual((await withKeys.convert(zip)).name, (await without.convert(zip)).name);
+	assert.notEqual((await withKeys.convert(zip, "backup.zip", RADIOS)).name, (await without.convert(zip, "backup.zip", RADIOS)).name);
 	spi[KV_ADDR + 8] ^= 1;	// an area that can't be read
-	const damaged = await backup(spi), left = await without.convert(damaged);
+	const damaged = await backup(spi), left = await without.convert(damaged, "backup.zip", RADIOS);
 	assert.deepEqual(found(left.data), []);
-	assert.deepEqual([left.notes, (await withKeys.convert(damaged)).notes], [["area_left_out"], ["area_as_is"]]);
+	assert.deepEqual([left.notes, (await withKeys.convert(damaged, "backup.zip", RADIOS)).notes], [["area_left_out"], ["area_as_is"]]);
 	const settings = new Uint8Array(0x200000).fill(0xFF);	// systems alone, no channel
 	settings.set(withKey(KEYS.now).bytes.subarray(...AREA), AREA[0]);
-	assert.deepEqual(found((await withKeys.convert(await backup(settings))).data), ["now"]);
+	assert.deepEqual(found((await withKeys.convert(await backup(settings), "backup.zip", RADIOS)).data), ["now"]);
 	const bare = empty();	// a new codeplug, with nothing but the operator's own ID
 	bare.general.dmrId = 9990001;
 	const fresh = new Uint8Array(0x200000).fill(0xFF);
 	fresh.set(encode(bare).bytes.subarray(0, 0x120000));
-	for (const c of [without, withKeys]) assert.equal(decode(CodeplugImage.from((await c.convert(await backup(fresh))).data)).general.dmrId, 9990001);
+	for (const c of [without, withKeys]) assert.equal(decode(CodeplugImage.from((await c.convert(await backup(fresh), "backup.zip", RADIOS)).data)).general.dmrId, 9990001);
 	// a radio with its codeplug elsewhere can keep its own settings in the first megabyte
 	const other = new Uint8Array(0x200000).fill(0xFF);
 	other.set(Buffer.from(KEYS.ring, "hex"), 0x100400);
-	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other)), (e) => e.code === "no_codeplug");
+	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other), "backup.zip", RADIOS), (e) => e.code === "no_codeplug");
 	other.fill(0x5A, ...AREA);	// its data where the settings area would be
-	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other)), (e) => e.code === "no_codeplug");
+	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other), "backup.zip", RADIOS), (e) => e.code === "no_codeplug");
 });
 
 test("the Tools page's backup conversions keep a DMR ID database whole", async () => {
@@ -248,11 +249,11 @@ test("the Tools page's backup conversions keep a DMR ID database whole", async (
 	assert.ok(end > 0x120000);
 	spi.set(img.bytes.subarray(0, end));
 	for (const c of convertersFor("rfoundry-backup")) {
-		const { name, data } = await c.convert(await backup(spi));
+		const { name, data } = await c.convert(await backup(spi), "backup.zip", RADIOS);
 		sameBytes(data.slice(0x20000), spi.slice(0x20000, end));
-		assert.equal(detect(data, name)?.id, "openfw-image", "the Tools page takes its own file");
+		assert.equal(detect(data, name, RADIOS)?.id, "openfw-image", "the Tools page takes its own file");
 		// a read that stopped inside the database: the codeplug without it, and the page says so
-		const part = await c.convert(await backup(spi.slice(0, 0x130000)));
+		const part = await c.convert(await backup(spi.slice(0, 0x130000)), "backup.zip", RADIOS);
 		assert.deepEqual([part.notes, extent(part.data), part.data.length], [["ids_left_out"], 0, 0x120000]);
 	}
 });
