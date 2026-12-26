@@ -440,6 +440,8 @@ COMMON := $(CPUFLAGS) $(OPT) $(NO_CRC_OPT) -g3 -ffunction-sections -fdata-sectio
 	$(STACK_INFO) $(TP_PREFIX_MAP)
 CFLAGS_APP := $(COMMON) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wshadow -Wdouble-promotion -Werror=date-time \
 	$(DEFS) $(INCLUDES)
+# Each task's stack and its size from core/app/task_stacks.c (app/rtos_static.h; the host tests keep plain arrays)
+CFLAGS_APP += -DRFOUNDRY_SIZED_STACKS
 CFLAGS_3P := $(COMMON) -std=gnu11 -w $(DEFS) $(INCLUDES)
 # The C library flavor and linker extras come from the platform (platform.mk); these are the arm-none-eabi ones
 LDSPECS ?= --specs=nano.specs --specs=nosys.specs -Wl,--no-warn-rwx-segments
@@ -468,17 +470,23 @@ endif
 # default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
 # FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
 # referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out, ours and third-party ones:
-# those with file-scope assembly, the C library's hooks (syscalls.c) and the 64-bit division the compiler calls. The
-# link's code generation puts many functions in one .text, where --gc-sections can't drop the hooks nothing calls. The
-# optimization flags go to the link too, where the code is generated, and -fdata-sections with them: each variable gets
-# its own section, which the linker scripts sort by alignment, so no RAM goes to padding. One partition: 2.8 to 4.7 KB
-# smaller than the default, which splits the program to generate code in parallel
+# those with file-scope assembly, the task stacks (core/app/task_stacks.c: a new size leaves the LTO code as it was),
+# the C library's hooks (syscalls.c) and the 64-bit division the compiler calls. The link's code generation puts many
+# functions in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
+# the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
+# by alignment, so no RAM goes to padding. One partition: 2.8 to 4.7 KB smaller than the default, which splits the
+# program to generate code in parallel
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c core/support/div64.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c core/app/task_stacks.c core/support/div64.c
+# GCC 15 keeps the code LTO made in LTO_CACHE (-flto-incremental), for the relink after the stack sizes are written:
+# its LTO input is the same, so the link takes the code from there instead of making it again. A link that has no such
+# cache from the link before generates the partition again, so the call graph file is this code's
+LTO_CACHE := $(if $(filter-out 1 2 3 4 5 6 7 8 9 10 11 12 13 14,$(firstword $(subst ., ,$(shell $(CC) -dumpversion 2>/dev/null)))),$(BUILD)/lto-cache)
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
-LDFLAGS += $(OPT) -flto=auto -flto-partition=one -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
+LDFLAGS += $(OPT) -flto=auto -flto-partition=one -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA) \
+	$(if $(LTO_CACHE),-flto-incremental=$(abspath $(LTO_CACHE)))
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif
@@ -493,14 +501,43 @@ TP_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(PLATFORM_3P_SRC))) $(patsub
 OBJ := $(APP_OBJ) $(TP_OBJ)
 # The text keys each source compiles in this configuration (tools/i18n.py --used): the language tables hold only those
 # keys' strings, so a switch that is off leaves its text out. i18n.c includes the tables, so it is not scanned
-# (tools/i18n.py keeps marks out of it). A build without a language has no tables to fill
+# (tools/i18n.py keeps marks out of it), nor is core/app/task_stacks.c (no text; it changes with the stack sizes). A
+# build without a language has no tables to fill
 TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_on,$(f)))),\
-	$(patsubst %.c,$(BUILD)/%.tr,$(filter-out core/ui/i18n.c,$(APP_SRC))))
+	$(patsubst %.c,$(BUILD)/%.tr,$(filter-out core/ui/i18n.c core/app/task_stacks.c,$(APP_SRC))))
 
 # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
 .SUFFIXES:
 .PHONY: all codec clean size ram-report stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
+# Each build sizes its own task stacks (docs/dev/stack-check.md). $(SIZING_ELF) is the image without them: the stack
+# check reads each task's fixed size from its creation site (RTOS_TASK, core/app/rtos_static.h) and writes each task's
+# deepest chain, port overhead and margin into $(STACK_SIZES_H), core/app/task_stacks.c defines the stacks at those
+# sizes, and the image is linked again with it. The code takes each stack and its size from there
+# (RFOUNDRY_SIZED_STACKS), so it is the same in both links and only the data moves: the check of the image made that
+# way is the check of the sizes too. The check's model of the sources needs only the objects, so it is made while the
+# first image links. The stamps skip each step while its inputs are unchanged
+STACK_SIZES_H := $(BUILD)/gen/stack_sizes.h
+STACK_SIZES_STAMP := $(BUILD)/gen/stack_sizes.stamp
+STACK_CHECK_STAMP := $(BUILD)/gen/stack_check.stamp
+STACK_MODEL_STAMP := $(BUILD)/gen/stack_model.stamp
+STACK_CHECK_DEPS := tools/stack_check.py tools/stack_check_edges.txt
+SIZING_ELF := $(BUILD)/gen/sizing.elf
+TASK_STACKS_OBJ := $(filter %/core/app/task_stacks.o,$(OBJ))
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
+$(STACK_MODEL_STAMP): $(filter-out $(TASK_STACKS_OBJ),$(OBJ)) $(STACK_CHECK_DEPS)
+	@$(call stack_check) --model-only
+	@touch $@
+# The header is written only when a size changed, so task_stacks.o is rebuilt only then. The header is the stamp's
+# product (the empty recipe): make reads its time again once the stamp is made, which it doesn't do for a file no rule
+# makes
+$(STACK_SIZES_STAMP): $(SIZING_ELF) $(STACK_MODEL_STAMP) $(STACK_CHECK_DEPS)
+	@$(call stack_check,$(SIZING_ELF)) --write-sizes $(STACK_SIZES_H)
+	@touch $@
+$(STACK_SIZES_H): $(STACK_SIZES_STAMP) ;
+$(TASK_STACKS_OBJ): $(STACK_SIZES_H)
+$(STACK_CHECK_STAMP): $(TARGET).elf $(STACK_CHECK_DEPS)
+	@$(call stack_check,$(TARGET).elf)
+	@touch $@
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
 # A board with a BL2 (BOOT_STAGE) merges the codec into the install image, so the merged file starts with the stage
@@ -533,7 +570,7 @@ ifeq ($(filter clean test print-config print-cc print-unsupported print-not-writ
 	print-vars ram-report,$(MAKECMDGOALS)),)
 $(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' | cmp -s - $(BUILD)/flags || \
 	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' > $(BUILD)/flags; \
-	rm -f $(OBJ) $(TR_USED); })
+	rm -f $(OBJ) $(TR_USED); find $(BUILD) -name '*.ci' -delete; })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
 	rm -f $(VERSION_OBJ) $(VERSION_TR); })
@@ -579,15 +616,28 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
 	-DRFOUNDRY_GIT_DATE=\"$(RFOUNDRY_GIT_DATE)\" -DRFOUNDRY_GIT_STAMP=\"$(RFOUNDRY_GIT_STAMP)\" \
 	-DRFOUNDRY_GIT_SOURCE=\"$(RFOUNDRY_GIT_SOURCE)\" \
 	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\"
-ifeq ($(LTO),1)
-$(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
-$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ)): CFLAGS_3P += -fno-lto
-endif
+# LTO_EXCLUDE's objects without LTO. In the recipe, not a target-specific variable: make passes one of those on to
+# everything built for that target, and task_stacks.o waits for the whole image without stacks
+LTO_OFF = $(if $(filter 1,$(LTO)),$(if $(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$@),-fno-lto))
 
-$(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
-	@rm -f $@.ltrans*.ci	# LTO's call graphs, one per partition: none left from a link with more partitions
+# The image for the stack sizes, without the stacks: the symbols task_stacks.o defines are left at 0, as only the code
+# is read from this one. No map or memory usage (the image's are the ones that count), and made even when it doesn't
+# fit: the image after it fails then, with the stacks sized (ram-report reads its map). LTO's call graphs, one per
+# partition: none left from a link with more partitions or from an image linked before, and none kept with the code in
+# the cache, which this link empties
+comma := ,
+SIZING_LDFLAGS = $(filter-out -Wl$(comma)-Map=% -Wl$(comma)--print-memory-usage,$(LDFLAGS)) \
+	-Wl,--unresolved-symbols=ignore-all -Wl,--noinhibit-exec
+$(SIZING_ELF): $(filter-out $(TASK_STACKS_OBJ),$(OBJ)) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
+	@rm -f $@.ltrans*.ci $(TARGET).elf.ltrans*.ci$(if $(LTO_CACHE),; rm -rf $(LTO_CACHE); mkdir -p $(LTO_CACHE))
+	$(CC) $(SIZING_LDFLAGS) -o $@ $(filter-out $(TASK_STACKS_OBJ),$(OBJ)) -lm
+# The image: the same LTO input, so the code comes from the cache, and the call graphs are $(SIZING_ELF)'s (any of
+# its own, from a link without the cache, are the same and go)
+$(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld) | $(SIZING_ELF)
+	@rm -f $@.ltrans*.ci
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) -lm
-$(TARGET).bin: $(TARGET).elf
+	@rm -f $@.ltrans*.ci
+$(TARGET).bin: $(TARGET).elf $(STACK_CHECK_STAMP)
 	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
 	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes, version $(RFOUNDRY_VERSION)$(if $(RFOUNDRY_RELEASE), ($(RFOUNDRY_RELEASE)))"
 
@@ -604,7 +654,7 @@ $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
 
 $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_APP) -c $< -o $@
+	$(CC) $(CFLAGS_APP) $(LTO_OFF) -c $< -o $@
 # The TR_<KEY> names a source holds once preprocessed with the build's flags, one a line: the marks its switches keep.
 # -g0 leaves the macro definitions out of the output (only what the code expands counts), and the lines from
 # tr_keys.h, which names every key, are skipped. Piped, not written to a file: the output is large. A failed
@@ -623,7 +673,7 @@ $(BUILD)/core/ui/i18n.o: $(BUILD)/gen/lang_tables.h
 # A third-party source missing here comes from RFOUNDRY_THIRD_PARTY through vpath (platform/third_party.mk)
 $(BUILD)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_3P) -c $< -o $@
+	$(CC) $(CFLAGS_3P) $(LTO_OFF) -c $< -o $@
 $(BUILD)/third_party/%.o: third_party/%.s
 	@mkdir -p $(dir $@)
 	$(CC) $(CPUFLAGS) -c $< -o $@
@@ -640,7 +690,8 @@ test: $(REGISTRY_JSON)
 
 # Static RAM by owner (docs/dev/ram.md): an LTO=0 build of its own, so each object and symbol keeps its name. The
 # parent builds nothing: the recipe's make does, with the same command line otherwise. Without LTO an image can be too
-# big for its flash; ld still writes the map, with every RAM section placed, so the report goes on from it
+# big for its flash; ld still writes the map, with every RAM section placed and the task stacks sized, so the report
+# goes on from it
 RAM_BUILD ?= build/t-ram
 RAM_TARGET = $(RAM_BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
 ram-report:
@@ -652,14 +703,26 @@ ram-report:
 # Static worst-case stack depth of every task against its stack (docs/dev/stack-check.md). The platform gives the bytes
 # its RTOS port saves on a task stack (STACK_OVERHEAD) and, where interrupts have a stack of their own, its size and
 # how handlers are installed (STACK_IRQ); STACK_MARGIN bytes must stay free; a board still bringing up its
-# call graph may set STACK_CHECK_REPORT_ONLY=1 in its config.mk
+# call graph may set STACK_CHECK_REPORT_ONLY=1 in its config.mk. The cache keeps the search for a run on the same
+# inputs: the image with the sizes has the code of the one without
 STACK_MARGIN ?= 128
 STACK_CHECK_REPORT_ONLY ?= 0
-stack-check: $(TARGET).elf
-	@python3 tools/stack_check.py --build $(BUILD) --label $(BOARD) --cc '$(CC)' --cflags '$(CFLAGS_APP)' \
-		--objdump $(CROSS)objdump --elf $(TARGET).elf \
-		--overhead $(STACK_OVERHEAD) --margin $(STACK_MARGIN) $(STACK_IRQ) $(if $(filter 1,$(STACK_CHECK_REPORT_ONLY)),--report-only) \
-		$(STACK_CHECK_ARGS)
+stack_check = python3 tools/stack_check.py --build $(BUILD) --label $(BOARD) --cc '$(CC)' --cflags '$(CFLAGS_APP)' \
+	--cache $(BUILD)/gen/stack_check.cache --model $(BUILD)/gen/stack_model.cache --objdump $(CROSS)objdump \
+	$(if $(1),--elf $(1)) --overhead $(STACK_OVERHEAD) \
+	$(if $(STACK_OVERHEAD_NOFPU),--overhead-nofpu $(STACK_OVERHEAD_NOFPU)) --margin $(STACK_MARGIN) $(STACK_IRQ) \
+	$(if $(filter 1,$(STACK_CHECK_REPORT_ONLY)),--report-only) $(STACK_CHECK_ARGS)
+# Other figures than the last run's (a platform's margin that changed, STACK_MARGIN=256): the stacks are sized and
+# checked again. Checked while the Makefile is read, as the flags are
+ifeq ($(filter clean test print-% ram-report,$(MAKECMDGOALS)),)
+STACK_FIGURES := $(STACK_OVERHEAD) $(STACK_OVERHEAD_NOFPU) $(STACK_MARGIN) $(STACK_IRQ) $(STACK_CHECK_REPORT_ONLY) $(filter-out -v,$(STACK_CHECK_ARGS))
+$(shell mkdir -p $(BUILD); echo '$(STACK_FIGURES)' | cmp -s - $(BUILD)/stack_figures || \
+	{ echo '$(STACK_FIGURES)' > $(BUILD)/stack_figures; rm -f $(STACK_SIZES_STAMP) $(STACK_CHECK_STAMP); })
+endif
+# The build (all, above) sizes the stacks and checks the image made with them; stack-check runs that check again
+# even when the image is unchanged
+stack-check: $(REGISTRY_JSON) $(TARGET).elf
+	@$(call stack_check,$(TARGET).elf)
 
 # For tools/ci.sh: the resolved feature switches (NAME=y|n, one per line) and the compiler this board uses
 print-config:
