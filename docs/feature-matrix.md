@@ -11,7 +11,7 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
   (`LTO=1`; the MD-380 also `LTO_3P=1`, now the default on every STM32F4 radio) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
   figures are approximate. The MD-380's whole images, `BEEP`, `SIG_TONES` and Chinese are from a later build.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
-  - MD-380: default image 696,608 B of its 848 KB app region (sectors 3-10). The figures of most features are from an
+  - MD-380: default image 695,800 B of its 848 KB app region (sectors 3-10). The figures of most features are from an
     earlier build, without P25, NXDN and YSF.
   - A switch's figure includes its text in every language the image carries: the language tables hold only the
     strings of the code a build compiles ([translating.md](dev/translating.md)).
@@ -52,7 +52,7 @@ is `tools/bringup.py list --radio <id>`.
 | `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | not written | fail | ✕ | not recorded |
 | `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not recorded | not recorded |
-| `synth_lock` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded |
+| `synth_lock` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | not recorded |
 | `p25` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | fail | fail | partial, needs re-run | not recorded |
 | `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | fail | off | not recorded | not recorded |
 | `p25_phase2` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
@@ -153,7 +153,7 @@ is `tools/bringup.py list --radio <id>`.
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | pass, needs re-run | off | off | not recorded |
 | `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
-| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | pass | not recorded |
+| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `hand_mic` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
 | `ui_settings` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `diag` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
@@ -167,7 +167,6 @@ is `tools/bringup.py list --radio <id>`.
 | `lang_fr` | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_pt` | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_zh` | off | off | ✕ | ✕ | off | off | off | off | off | ✕ | off |
-| `cjk_glyphs` | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_default_es` | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `lang_default_it` | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `lang_default_fr` | off | off | off | off | off | off | off | off | off | off | off |
@@ -201,7 +200,8 @@ What the records don't hold yet: limits and known problems from the bring-up pag
 
 ## Built by default on each radio
 
-● on in the radio's default image · ○ off by default (it builds when switched on) · ✕ the radio's hardware can't do
+● on in the radio's default image · ◐ on, and a part of the feature not confirmed on this radio yet (`confirm` in
+`tests/hil/features.toml`; a passing record makes it ●) · ○ off by default (it builds when switched on) · ✕ the radio's hardware can't do
 it: the board or its platform lists it in `BOARD_UNSUPPORTED` with the reason (`config.mk`) · … the hardware can, but
 the radio's driver or glue isn't written yet (`BOARD_NOT_WRITTEN`) · ? off, and no source says yet whether the radio
 has the part it needs (`board.toml` `[hardware] unconfirmed`). The rule:
@@ -219,7 +219,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `SUBTONE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_PRIVACY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `DMR_AES` | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ |
 | `DMR_GPS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `DMR_SMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `DMR_TMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
@@ -272,7 +272,6 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `LANG_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_PT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_ZH` | ○ | ○ | ✕ | ✕ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
-| `CJK_GLYPHS` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `LANG_DEFAULT_ES` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_DEFAULT_IT` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
 | `LANG_DEFAULT_FR` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -340,7 +339,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
-| Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, FM, off by default; ranges from each receiver chip's documents and, where measured, where its synthesizer locks. MD-380: no receiver range in its chip documents |
+| Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, off by default (always on where the radio has no menu); ranges from each receiver chip's documents and, where measured, where its synthesizer locks. MD-380: no receiver range in its chip documents |
 | DMR Tier II voice (modem, call stack, AMBE FEC, vocoder) | `DMR` | 377,332 | 275,716 | Includes every DMR feature and everything on IP over DMR |
 | P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 33,468 | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Receive and transmit checked on air against the SDR bench on the DM-32UV, the DM-1701 and the MD-380 ([hardware-md380.md](spec/hardware-md380.md) 4.11), receive, zone scan and dual watch on the MD-9600. The D578UV has no PCM path on the MCU: its baseband carries the voice codec's microphone and speaker as PCM ([modem-sct.md](spec/modem-sct.md) 7.3), receive and transmit checked against the SDR bench; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701; 2,752 B on the MD-380 |
 | NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | 11,316 | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); both directions at both rates on the MD-380; on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). On the D578UV the SCT baseband plays received NXDN speech, checked with a bench transmitter ([modem-sct.md](spec/modem-sct.md) 7.1), and the baseband encodes the microphone on transmit, checked off air at 4800 bit/s (7.2). RAM: 2,184 B on the DM-1701, 728 B on the MD-380; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
@@ -349,7 +348,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | YSF (C4FM) voice, DN and VW, direct and through repeaters, with callsign, radio ID and DG-ID, positions in calls, V/D mode 1 receive and the Rooms page's node commands, on the air interface and shared FEC | `YSF` | 26,100 | 27,260 | Needs `DMR` (DN's voice is the DMR vocoder's) and a board with an air interface provider (`board.air`). The figure includes `AIR_RX_ADAPT`, which follows it. Receive and transmit of DN, VW and DN with a position, and V/D mode 1 receive, checked on air against the SDR bench on the DM-32UV and the DB25-D PRO, DN and VW both ways on the MD-380, and DN and Rooms through a hotspot; DN checked by a tester on the DM-1701 and the MD-UV380. What it leaves out is in [ysf.md](spec/ysf.md) 8. RAM: 968 B on the DM-1701, 912 B on the MD-380 |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
-| AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
+| AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the key field in voice burst F ([dmr-voice.md](spec/dmr-voice.md) 5.1). Every modem driver sets it from the PI header sent. ◐ above: not confirmed on that radio by a bring-up record yet; `test_aes_burst_f_tx` checks it. |
 | ETSI GPS Info in the embedded LC | `DMR_GPS` | 992 | 892 |  |
 | DMR emergency (alarm, emergency call, hot mic) | `DMR_EMERGENCY` | 3,564 | 3,456 |  |
 | Repeater roaming | `DMR_ROAMING` | 12,136 | 12,196 |  |
@@ -359,7 +358,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Trunked calls through a system's telephone, line and dispatcher gateways: dialed digits sent with the call | `DMR_TRUNK_GW` | 1,400 | 720 | Needs `DMR_TRUNK_TX` |
 | P25 channels in the codeplug: the conventional codec | `P25` | 56 | — | The codec only: a P25 channel is shown as a mode not in this build ([p25-codeplug.md](spec/p25-codeplug.md)). A stored P25 channel runs on its own parameters ([p25.md](spec/p25.md) 7) |
 | P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | 22,360 | Needs `P25`; on top of it. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701, the DM-32UV and the MD-380 against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701, 1,352 B on the MD-380 with Phase 2 |
-| P25 Phase 2 (TDMA) voice channels: the follower takes a grant on a two-slot carrier, and the soft modem's receive engine decodes the slot's signaling and voice, which plays through the DMR vocoder | `P25_PHASE2` | 5,888 | 6,452 | Needs `P25_TRUNK` and `DMR`. Receive only. Run on the DM-1701, the DM-32UV, the MD-9600, the GD-88, the DB25-D and the MD-380 against a mixed Phase 1 and Phase 2 site the SDR bench plays, not on a live system: recorded speech on both phases in turn, every call followed and decoded, and on the GD-88 and the DB25-D the speaker's sound matched to the speech sent ([p25-phase2.md](spec/p25-phase2.md)). RAM: 72 B on the DM-1701 |
+| P25 Phase 2 (TDMA) voice channels: the follower takes a grant on a two-slot carrier, and the soft modem's receive engine decodes the slot's signaling and voice, which plays through the DMR vocoder | `P25_PHASE2` | 5,888 | 6,452 | Needs `P25_TRUNK` and `DMR`. Receive only. Run on the DM-1701, the DM-32UV, the MD-9600, the GD-88, the DB25-D, the MD-380 and the RT10 against a mixed Phase 1 and Phase 2 site the SDR bench plays, not on a live system: recorded speech on both phases in turn, every call followed and decoded, and on the GD-88 and the DB25-D the speaker's sound matched to the speech sent ([p25-phase2.md](spec/p25-phase2.md)). RAM: 72 B on the DM-1701 |
 | VFO (hand-tuned frequency) | `VFO` | 3,496 | 1,592 | Includes the FM and DMR VFO and Copy to VFO ([dmr-voice.md](spec/dmr-voice.md) 2.2), which is about 750 B on the C-SKY radios |
 | Channels list: every channel by number, a channel's settings (hub 5) | `CHANNEL_LIST` | 18,320 | 16,580 |  |
 | Channel editor: edit a channel, New channel from current settings, text entry | `CHANNEL_EDIT` | 14,532 | 13,368 | Needs `CHANNEL_LIST`. Without it a channel's settings are read only |
@@ -453,7 +452,6 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | French on the radio | `LANG_FR` | 18,088* | 17,024* | Off by default; measured with Spanish on, as Italian |
 | Portuguese on the radio | `LANG_PT` | 21,304* | 19,724* | Off by default; measured with Spanish on, as Italian |
 | Chinese on the radio | `LANG_ZH` | 48,052* | 47,704* | Off by default. Not the text alone: 25,760 B of 16x16 glyph bitmaps plus 1,610 B of code points (805 characters, `core/ui/cjk_font_data.c`: the catalog's characters plus a reviewed list of province/city names and repeater words in `tools/cjk_names_zh.txt`) and about 17 KB of UTF-8 text, with the text layer's decoder. Channel names that use a character outside the list draw a box. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, the 160 px class moves its words up to 8x16 while a wide language is in use (on a 160x120 panel, lists have 2 rows fewer and Home has no zone line; a 160x128 panel keeps the zone line), and a 128x64 panel has no room for it and must not build it. A board without room leaves `LANG_ZH` off in its `config.mk`. Measured with Spanish on |
-| Chinese glyph table for channel names | `CJK_GLYPHS` | 27,336 | 27,452* | The 805 16x16 glyph bitmaps and code points (25,760 + 1,610 B) in `LANG_ZH`'s figure, split out so a board too small for Chinese keeps its translated menus without the table (Chinese then draws as boxes). Defaults to `LANG_ZH`, which it needs |
 | Start in Spanish | `LANG_DEFAULT_ES` | 0 | 0 | The language the radio starts in until the user picks one (needs `LANG_ES`); the web flasher sets it from its Radio language choice |
 | Start in Italian | `LANG_DEFAULT_IT` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_IT`) |
 | Start in French | `LANG_DEFAULT_FR` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_FR`) |
@@ -481,9 +479,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 
 | Build | DM-1701 | MD-380 |
 |---|---:|---:|
-| Default | 704,632 | 696,608 |
-| Maximal (every compatible switch on) | 733,604 | 816,464 |
-| FM only, minimal | 240,436 | 210,964 |
+| Default | 704,632 | 695,800 |
+| Maximal (every compatible switch on) | 733,604 | 815,656 |
+| FM only, minimal | 240,436 | 210,304 |
 
 Link time optimization is on by default on both radios, for the third-party code too (`LTO_3P=1`). That takes
 about 3.5 KB off the DM-1701's image; the DM-1701 figures above were measured without it.
@@ -493,8 +491,8 @@ sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, 
 
 | MD-380 build | Flash | Free |
 |---|---:|---:|
-| Default (UHF) | 696,608 | 171,744 |
-| Maximal (every switch it supports, PPP and every language included) | 816,464 | 51,888 |
+| Default (UHF) | 695,800 | 172,552 |
+| Maximal (every switch it supports, PPP and every language included) | 815,656 | 52,696 |
 
 The default image uses 115,864 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
 

@@ -621,9 +621,8 @@ test("what a build knew by its time: every switch in the tree then, the start la
 // network services
 const { since: { LANG_ZH: [LATE] }, variants: CHANGES } = BOARDS.find((r) => r.switches.since?.LANG_ZH && r.switches.variants?.some((c) => c.joined?.includes("SIG_TONES"))).switches;
 const TONES = CHANGES.find((c) => c.joined?.includes("SIG_TONES")).at, LEFT = CHANGES.find((c) => c.left).at;
-const MFEATS = ["FM", "APRS", "NET_KISS", "NET_APRSIS", "SIG_TONES", "LANG_ES", "LANG_IT", "LANG_ZH", "CJK_GLYPHS", "LANG_DEFAULT_ES", "LANG_DEFAULT_IT", "LANG_DEFAULT_ZH"]
-	.map((name) => ({ name, group: "Radio", needs: { any: [], all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`]
-		: name === "CJK_GLYPHS" ? ["LANG_ZH"] : [] } }));
+const MFEATS = ["FM", "APRS", "NET_KISS", "NET_APRSIS", "SIG_TONES", "LANG_ES", "LANG_IT", "LANG_ZH", "LANG_DEFAULT_ES", "LANG_DEFAULT_IT", "LANG_DEFAULT_ZH"]
+	.map((name) => ({ name, group: "Radio", needs: { any: [], all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`] : [] } }));
 const MRADIO = { ...RADIO, id: "late", switches: { since: { LANG_ZH: [LATE], LANG_DEFAULT_ZH: [LATE] }, variants: CHANGES }, config: { full: ["FM", "APRS", "SIG_TONES", "LANG_ES"], amateur: ["FM", "SIG_TONES", "LANG_ES"] } };
 const MSTARTS = "LANG_DEFAULT_ES,LANG_DEFAULT_IT";
 const mupdate = (version, match = null, rels = []) => {
@@ -634,7 +633,7 @@ const mupdate = (version, match = null, rels = []) => {
 
 test("a switch the board couldn't have when the build was made is off, not on, for want of an off= entry", () => {
 	// the last build before, without APRS: off= can't name Chinese
-	const off = `APRS,NET_KISS,NET_APRSIS,SIG_TONES,LANG_IT,CJK_GLYPHS,${MSTARTS}`;
+	const off = `APRS,NET_KISS,NET_APRSIS,SIG_TONES,LANG_IT,${MSTARTS}`;
 	for (const start of [{ start: "en" }, {}])
 		assert.deepEqual(mupdate({ git_time: LATE - 1, off, ...start }),
 			{ kind: "preset", preset: "amateur", ready: true, startAsk: [], unsure: [], on: "FM,LANG_ES,SIG_TONES" });
@@ -643,7 +642,7 @@ test("a switch the board couldn't have when the build was made is off, not on, f
 	// a build since then can have it, and off= leaving it out means it does
 	const since = mupdate({ git_time: LATE, off: `FM,APRS,NET_KISS,NET_APRSIS,SIG_TONES,LANG_IT,${MSTARTS}` });
 	assert.deepEqual([since.kind, since.startAsk], ["custom", ["LANG_DEFAULT_ZH"]]);
-	assert.ok(since.on.includes("LANG_ZH") && since.on.includes("CJK_GLYPHS"));
+	assert.ok(since.on.includes("LANG_ZH"));
 });
 
 test("every board with a switch it couldn't always have: a build knew it only at the times the board could have it", () => {
@@ -703,7 +702,7 @@ test("a start language the board couldn't have isn't asked about", () => {
 });
 
 test("a preset with a language added is compared with that preset as it was when the build was made", () => {
-	const off = `NET_KISS,NET_APRSIS,SIG_TONES,CJK_GLYPHS,${MSTARTS}`, old = { git_time: LATE - 1, start: "en" };
+	const off = `NET_KISS,NET_APRSIS,SIG_TONES,${MSTARTS}`, old = { git_time: LATE - 1, start: "en" };
 	const on = ["FM", "APRS", "LANG_ES", "LANG_IT"];
 	for (const match of [record(...on), null]) {
 		const full = mupdate({ ...old, off }, match);

@@ -8,10 +8,16 @@
 #ifndef FEC_CRC16_H
 #define FEC_CRC16_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len);
 // The register after len more bytes, from r (0 to start): a CRC over blocks that come apart. ~register = the CRC
 uint16_t fec_crc_ccitt_run(uint16_t r, const uint8_t *p, uint16_t len);
+
+// p[len], p[len + 1] = the CRC of p[0..len - 1] ^ mask, most significant byte first
+void fec_crc_append(uint8_t *p, uint16_t len, uint16_t mask);
+// Its check
+bool fec_crc_ok(const uint8_t *p, uint16_t len, uint16_t mask);
 
 #endif

@@ -108,5 +108,6 @@ cost frames there; the hotspot uplink test checks the frames bit-exact. HR_C7000
 **2.15 Bit errors in the first voice frame of every burst we send.** Where the RF chip modulates the modem's 4FSK
 through its own TX audio path, that path's DC filter sees a step at each burst's key-up. A 15 Hz high-pass was still
 settling 4-7 ms in and flipped the same bits of the first voice frame in most bursts; bypassing it put the modem's DC on
-air. Rule: set the RF chip's TX DC filter in DMR from a measurement of the bursts' first frames (a cutoff around 120 Hz
-on one board), before reaching for the key-up timing. HR_C7000; on air.
+air. Rule: set the RF chip's TX DC filter in DMR from a measurement of the bursts' first frames, before reaching for the
+key-up timing, and measure a repeater on one frequency with it too: a higher cutoff cost the first symbols of the burst
+heard right after our own (30 Hz served both on one board). HR_C7000; on air.
