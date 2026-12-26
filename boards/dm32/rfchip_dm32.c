@@ -22,7 +22,7 @@ uint8_t rfchip_detect(bk48xx_t *fd, rfbus_t *bus, const bk48xx_setup_t *setup_b,
 	const bk48xx_setup_t *const v[] = { &bk4819_setup_direct, setup_b };
 	static const uint16_t ids[] = { RFOUNDRY_RF_BK4819 ? BK48XX_ID_BK4819 : 0u,
 					RFOUNDRY_RF_BK4829 ? BK48XX_ID_BK4829 : 0u };
-	*chip = bk48xx_id_read(bus);
+	*chip = bk48xx_id_start(bus);
 	uint8_t i = bk48xx_detect_id(fd, bus, chip->id, ids, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
 #if RFOUNDRY_RF_ID_BY_LOCK
 	if (i == RFCHIP_NONE && bk48xx_id_answered(chip->id) && chip->id != ids[0] && chip->id != ids[1]) {

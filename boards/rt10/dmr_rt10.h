@@ -34,6 +34,7 @@ void rt10_dmr_leave(void);
 uint32_t rt10_dmr_phase(void);
 #if CONFIG_AIR
 extern const hal_baseband_t rt10_copy;	// the receive copy with its measured inverse (board.baseband)
+void rt10_rx_profile(const air_profile_t *p);	// radio_rt10.c: hrc_dmr_board_t.rx_profile
 #endif
 void rt10_speaker_pcm(bool on);	// radio_rt10.c: the amplifier on while the modem plays CPU samples
 // The per-burst RF sequences (radio_rt10.c), from the RF task (hrc_rfburst_board_t)

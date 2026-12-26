@@ -304,6 +304,9 @@ static const hrc_afsk_board_t afsk_board = {
 
 // ---- hal_radio_t ----
 
+#define RF_PROBE_HZ	145000000u	// in band: the lock check of a chip that doesn't answer its ID read
+#define RF_LOCK_MS	20u
+
 static void init(void)
 {
 	hrc7000_attach(&modem, (volatile uint32_t *)HRC7000_REG_BASE, (volatile uint8_t *)HRC7000_BUF_BASE);
@@ -323,7 +326,7 @@ static void init(void)
 	hrc_pin_out(PIN_RF_CS, true);
 	hrc_pin_out(PIN_RF_CLK, false);
 	rfbus_3w_attach(&rf_bus, &rf_bus_pins);
-	rf_chip = bk48xx_id_read(&rf_bus.bus);
+	rf_chip = bk48xx_id_start(&rf_bus.bus);
 	rf_ok = bk48xx_id_accepted(rf_chip.id);
 	const bk48xx_setup_t *setup = &bk4829_setup;	// receive on an unlisted chip too
 #if RFOUNDRY_RF_BK4819
@@ -331,15 +334,15 @@ static void init(void)
 		setup = &bk4819_setup_direct;	// untested
 	}
 #endif
-	bk48xx_attach_setup(&fd, &rf_bus.bus, setup);
-	bk48xx_init(&fd);
-	if (!bk48xx_id_answered(rf_chip.id)) {
-		// No answer before the soft reset: read again after it. Still none: no sign of another part, so the set-up's
-		// own chip is assumed and transmit stays allowed
-		rf_chip = bk48xx_id_read(&rf_bus.bus);
-		rf_ok = bk48xx_id_accepted(rf_chip.id) || !bk48xx_id_answered(rf_chip.id);
+	if (bk48xx_id_answered(rf_chip.id)) {
+		bk48xx_attach_setup(&fd, &rf_bus.bus, setup);
+		bk48xx_init(&fd);
+		bk48xx_set_mode(&fd, BK48XX_MODE_FM);
+	} else {
+		// No sign of another part: the set-up's own chip is assumed, and its synthesizer lock allows transmit
+		rf_ok = bk48xx_detect(&fd, &rf_bus.bus, &setup, 1, RF_PROBE_HZ, RF_LOCK_MS) == 0;
+		bk48xx_set_state(&fd, BK48XX_STATE_IDLE);
 	}
-	bk48xx_set_mode(&fd, BK48XX_MODE_FM);
 	mode = RADIO_MODE_FM;
 
 	hrc_board_t hb = { .dmr = &dmr_board, .speaker_pcm = dm1801pro_speaker_pcm };

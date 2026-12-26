@@ -159,7 +159,7 @@ static void init(void)
 	rfbus_i2c_attach(&fd_bus, &fd_i2c, FD_ADDR7, hal_delay_ms);
 	fd_bus.crit_enter = hrc_irq_save;
 	fd_bus.crit_exit = hrc_irq_restore;
-	bk48xx_id_t id = bk48xx_id_read(&fd_bus.bus);
+	bk48xx_id_t id = bk48xx_id_start(&fd_bus.bus);
 	fd_id = id.id;
 	fd_rev = id.rev;
 	fd_ok = rt10_rf_attach(&fd_bus.bus, fd_id) != RT10_RF_NONE;
@@ -222,6 +222,17 @@ void rt10_speaker_pcm(bool on)
 }
 #endif
 
+#if CONFIG_DMR && CONFIG_AIR
+static bk48xx_air_t air_rx;	// the open session's, kept while the radio is out of DMR mode
+
+// The session opens after the first tune and can span more tunes and mode changes
+void rt10_rx_profile(const air_profile_t *p)
+{
+	air_rx = p == NULL ? BK48XX_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? BK48XX_AIR_C4FM : BK48XX_AIR_OTHER;
+	rt10_rf_air(air_rx);
+}
+#endif
+
 static void set_mode(radio_mode_t m)
 {
 #if CONFIG_DMR
@@ -230,6 +241,9 @@ static void set_mode(radio_mode_t m)
 	}
 	if (m == RADIO_MODE_DMR) {
 		rt10_rf_mode(true);
+#if CONFIG_AIR
+		rt10_rf_air(air_rx);	// back under an open session
+#endif
 		DAC_DATA_C = RT10_DMR_DAC_C;	// measured with the FD6818 only (hardware-rt10.md 7.5)
 		rt10_dmr_enter(hrc7000_mod_bias(rt10_cal_tx_center(), rt10_cal_mod(have_rx ? rx_hz : RT10_BIAS_DEFAULT_HZ)),
 			       rt10_rf_iq_invert());

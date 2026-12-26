@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include "hal_radio.h"
 #include "rf/rfbus/rfbus.h"
+#include "rf/bk48xx/bk48xx.h"
 
 // BK48XX: the bk48xx engine (the BK4829, or a BK4819 where BOARD_RF_CHIPS lists one)
 typedef enum { RT10_RF_NONE, RT10_RF_FD6818, RT10_RF_BK48XX } rt10_rf_chip_t;
@@ -25,6 +26,8 @@ const char *rt10_rf_name(uint16_t id);
 void rt10_rf_init(void);
 // The digital set (DMR) or the analog one; both end idle, the caller tunes
 void rt10_rf_mode(bool dmr);
+// The BK4829's receive bandwidth for an open P25 or NXDN session, in the digital mode. The FD6818 has one digital set
+void rt10_rf_air(bk48xx_air_t air);
 void rt10_rf_idle(void);
 // Receive on hz: tune, the bandwidth and receive sub-audio (analog), the AF output, the RX state
 void rt10_rf_rx(uint32_t hz, bool wide, const subtone_t *tone, bool af);

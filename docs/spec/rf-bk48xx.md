@@ -32,7 +32,8 @@ constant ([bk48xx_id.h](../../drivers/rf/bk48xx/bk48xx_id.h)).
 
 A board lists the parts it drives in `board.mk`, by name: `BOARD_RF_CHIPS := bk4819 bk4829`. Each listed part sets
 `RFOUNDRY_RF_<PART>` to 1, and only listed parts build their set-up into the image. At start-up the board reads 0x00
-and maps a listed ID to its part. An ID the board doesn't list leaves the radio without transmit.
+and maps a listed ID to its part. If the first read names no listed part, the board resets the chip and reads again.
+An ID the board doesn't list leaves the radio without transmit.
 
 A board whose chip is one of several BK48xx parts picks the set-up by the ID (`bk48xx_detect_id`) and checks that the
 set-up's synthesizer locks. No lock blocks transmitting. A chip that reads 0x0000 or 0xFFFF falls back to trying each

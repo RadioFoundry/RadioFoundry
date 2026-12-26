@@ -67,6 +67,20 @@ static inline bk48xx_id_t bk48xx_id_read(rfbus_t *bus)
 	return c;
 }
 
+// The ID at start-up. A first read that names no listed part can be the bus settling after power-on, so the chip gets a
+// soft reset and the second read counts
+static inline bk48xx_id_t bk48xx_id_start(rfbus_t *bus)
+{
+	bk48xx_id_t c = bk48xx_id_read(bus);
+	if (!bk48xx_id_accepted(c.id)) {
+		rfbus_write(bus, BK48XX_REG_ID, 0x8000u);
+		rfbus_delay_ms(bus, 1);
+		rfbus_write(bus, BK48XX_REG_ID, 0x0000u);
+		c = bk48xx_id_read(bus);
+	}
+	return c;
+}
+
 #define BK48XX_ID_TEXT	25u	// "unknown id XXXX rev XXXX" and its terminator
 
 // The support line's chip part: "<name> id XXXX rev XXXX", without the rev part where rev is false

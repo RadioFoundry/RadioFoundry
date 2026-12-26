@@ -280,7 +280,11 @@ static void test_bk4829(void)
 	CHECK(regs[0x70] == 0 && regs[0x40] == 0x151E);
 	// The DCS tail: the 134.4 Hz tone, then off
 	CHECK(rt10_rf_tx_tail(true) && regs[0x07] == subaudio_ctcss_word(1344, true));
-	CHECK(rt10_rf_tx_tail(false) && regs[0x51] == 0);
+	CHECK(regs[0x50] == 0xBB18);		// the microphone off: PTT is up
+	CHECK(rt10_rf_tx_tail(false) && regs[0x51] == 0 && regs[0x50] == 0x3B18);
+	rt10_rf_mic_off(true);
+	CHECK(rt10_rf_tx_tail(true) && rt10_rf_tx_tail(false) && regs[0x50] == 0xBB18);	// held off before the tail
+	rt10_rf_mic_off(false);
 	rt10_rf_mic_off(true);
 	CHECK(regs[0x50] == 0xBB18);
 	rt10_rf_mic_off(false);
@@ -306,6 +310,17 @@ static void test_bk4829(void)
 	CHECK(n_ev == at);			// DMR's AF stays the table's
 	rt10_rf_rx(920000000u, false, NULL, true);
 	CHECK(regs[0x43] == v->bw_dmr && regs[0x47] == 0x6943 && regs[0x30] == BK48XX_STATE_RX);
+	// A P25 Phase 1 session: its bandwidth at once and on every tune, the DMR one for the others and after it
+	rt10_rf_air(BK48XX_AIR_C4FM);
+	CHECK(regs[0x43] == v->bw_c4fm);
+	rt10_rf_rx(920100000u, false, NULL, true);
+	CHECK(regs[0x43] == v->bw_c4fm);
+	rt10_rf_air(BK48XX_AIR_OTHER);
+	CHECK(regs[0x43] == v->bw_dmr);
+	rt10_rf_air(BK48XX_AIR_C4FM);
+	rt10_rf_air(BK48XX_AIR_OFF);
+	CHECK(regs[0x43] == v->bw_dmr);
+	rt10_rf_rx(920000000u, false, NULL, true);
 	rt10_rf_dmr_tx_prepare(4);
 	CHECK(regs[0x50] == 0xBB18 && regs[0x36] == 0x80 + 4 + (4 << 3));
 	at = n_ev;

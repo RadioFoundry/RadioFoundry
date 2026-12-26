@@ -749,7 +749,7 @@ receiving and orange flashing while scanning.
   (unverified). DMR transmit with the straight switch passes `test_dmr_tx_off_air` (ramps up 0.88 ms, down 0.38 ms, AMBE 1 bit
   corrected in 162 frames).
 
-  Ruled out earlier: an BK4829 bit clock of 1 us instead of 5 us, and the RX path left on during TX bursts. Ruled out
+  Ruled out earlier: a BK4829 bit clock of 1 us instead of 5 us, and the RX path left on during TX bursts. Ruled out
   for the clipped-header losses (2026-10-19): the empty slot's sync pattern (0 instead of the listen word) and a header
   sent in the gap before voice.
 
@@ -759,7 +759,7 @@ receiving and orange flashing while scanning.
 |---|---|
 | SoC, interrupt, timer, GPIO, SSI, UART, ADC, data flash | `platform/hrc7000` |
 | Modem (FM and DMR) | `drivers/modem/hrc7000`; `platform/hrc7000` for the DMR glue and PCM audio |
-| RF chip | `drivers/rf/fd6818` (the engine) with `drivers/rf/bk4829` set-up `bk4829_setup` |
+| RF chip | `drivers/rf/bk48xx` (the engine) with `drivers/rf/bk4829` set-up `bk4829_setup` |
 | Display | `drivers/display/st7567` |
 | Keys | `drivers/input/keymatrix` |
 | Calibration | `drivers/cal/baofeng` |

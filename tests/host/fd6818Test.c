@@ -551,6 +551,8 @@ static void test_chip_reg(void)
 	CHECK(!fd6818_chip_reg(&c, 0, 0, 0x30, &v, true));
 	CHECK(!fd6818_chip_reg(&c, 1, 0, 0x30, &v, false) && !fd6818_chip_reg(&c, 0, 2, 0x30, &v, false));
 	CHECK(!fd6818_chip_reg(&c, 0, 0, 0x80, &v, false));
+	v = 1;
+	CHECK(!fd6818_chip_reg(&c, 0, 0, 0x7F, &v, true) && page == 0);	// the page select stays the driver's
 }
 
 int main(void)

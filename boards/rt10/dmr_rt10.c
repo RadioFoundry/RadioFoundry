@@ -42,7 +42,7 @@ const hal_baseband_t rt10_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 static const hrc_dmr_board_t dmr_board = {
 	.burst = &rf_board, .tx_end = rt10_dmr_tx_end, .air_verified = true,
 #if CONFIG_AIR
-	.copy = &rt10_copy,
+	.copy = &rt10_copy, .rx_profile = rt10_rx_profile,
 #endif
 };
 

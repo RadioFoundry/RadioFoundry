@@ -395,14 +395,16 @@ two, the first for 25 kHz channels, the second for 12.5 kHz). A byte of 0xFF lea
 | 0x577 / 0x586 | FM transmit 0x40 low byte |
 | 0x595 / 0x5A4 | FM transmit 0x7D low 6 bits |
 | 0x612 (no step) | 0x28 noise level, 0x0A-0xFA (else 0x40) |
-| FM transmit deviation (0x40) | 0x34F0, no calibration byte | the set-up's power-on word: the RT10's calibration has no 0x40 byte; not measured |
-| PA | DAC B and the calibration's levels as with the FD6818; the chip's 0x36 stays at the set-up's 0x003F | the calibration's FD6818 PA gain (0x28) is not used: 0x28 has another meaning on this map. Not measured |
-| Microphone (0x50) | on in FM TX (0x3B18), muted in DMR and for APRS (0xBB18) | the 4FSK and the APRS tones go on the reference (7.1, 7.2); not measured |
+
+| Item | RadioFoundry | Checked |
+| --- | --- | --- |
+| Microphone (0x50) | on in FM TX (0x3B18), muted in the DCS tail, in DMR and for APRS (0xBB18) | the 4FSK and the APRS tones go on the reference (7.1, 7.2); not measured |
 | Sub-audio | receive and CTCSS transmit as the engine sends them; DCS transmit through 0x51 bit 15; the tail only after DCS (134.4 Hz), `bk4829_setup_tx_tone` / `bk4829_setup_tx_tail` | not measured on an RT10 |
 | Tones, DTMF, CW | the BK4829 driver's tone generator (`bk4829_tone`, `bk4829_tones`); 0x40 back to 0x34F0 at the stop (`bk4829_setup_tone_end`) | not measured on an RT10 |
 | Receive tone check | the status register 0x0C, read in each status reading | not measured on an RT10 |
 | Battery save | idle and PTB4 low, as with the FD6818 | not measured |
 | Debug link CHIP_REG | chip 0, page 0 only | |
+| P25 and NXDN receive | the C4FM bandwidth for P25 Phase 1, the DMR one for the others; the receive table (7.3) is the FD6818's | not measured |
 
 `tests/host` `rt10RfchipTest` drives the path on a fake bus, and checks that the FD6818 path sends the same frames
 as before the BK4829 was added.

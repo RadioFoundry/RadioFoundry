@@ -924,7 +924,7 @@ static uint8_t detect(const bk48xx_setup_t *l0, const bk48xx_setup_t *l1, unsign
 }
 
 // By the chip's ID: the listed set-up when it locks, the lock detection when the ID didn't read, none for another ID
-static uint8_t detect_id(uint16_t id, const bk48xx_setup_t *l0, const bk48xx_setup_t *l1)
+static uint8_t detect_id_slow(uint16_t id, const bk48xx_setup_t *l0, const bk48xx_setup_t *l1, unsigned slow)
 {
 	static const bk48xx_setup_t *const v[] = { &bk4819_setup_direct, &bk4829_setup_dmr6943 };
 	static const uint16_t ids[] = { 0x4819, 0x4829 };
@@ -933,10 +933,15 @@ static uint8_t detect_id(uint16_t id, const bk48xx_setup_t *l0, const bk48xx_set
 	det_locks[0] = l0;
 	det_locks[1] = l1;
 	det_last = NULL;
-	det_slow = 0;
+	det_slow = slow;
 	uint8_t i = bk48xx_detect_id(&det_dev, bus(), id, ids, v, 2, 145000000u, 20);
 	CHECK(chip.protocol_errors == 0);
 	return i;
+}
+
+static uint8_t detect_id(uint16_t id, const bk48xx_setup_t *l0, const bk48xx_setup_t *l1)
+{
+	return detect_id_slow(id, l0, l1, 0);
 }
 
 static void test_detect_id(void)
@@ -947,6 +952,8 @@ static void test_detect_id(void)
 	CHECK(detect_id(0x4819, a, b) == 0 && det_dev.setup == a);
 	// The ID's set-up doesn't lock: none, left on the first, receive only
 	CHECK(detect_id(0x4829, a, NULL) == 2 && det_dev.setup == a && chip.regs[BK48XX_REG_STATE] != BK48XX_STATE_TX);
+	// Slow to lock at power-on: a longer wait, still the ID's set-up
+	CHECK(detect_id_slow(0x4819, a, b, 30) == 0 && det_dev.setup == a);
 	// An ID no set-up is listed for: none, whatever locks
 	CHECK(detect_id(0x6818, a, b) == 2 && det_dev.setup == a);
 	// No answer: the lock detection, as before

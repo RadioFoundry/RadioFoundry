@@ -33,7 +33,7 @@ void bk4829_setup_tx_tail(bk48xx_t *dev, bool on)
 	bk48xx_set_tx_ctcss(dev, on ? TAIL_X10 : 0u);
 }
 
-// Straight to the bus: the engine's cached 0x30 stays the TX state it set
+// A tone's state goes straight to the bus: the engine's cached 0x30 stays the TX state it set
 static void deviation(bk48xx_t *dev, uint16_t d)
 {
 	uint16_t v = rfbus_read(dev->bus, REG_DEVIATION);
@@ -53,7 +53,7 @@ void bk4829_setup_tone(bk48xx_t *dev, uint16_t hz)
 	if (hz == 0) {
 		rfbus_write(dev->bus, REG_TONE, 0);
 		deviation(dev, DEV_TX);
-		rfbus_write(dev->bus, REG_STATE, STATE_TX_MIC);
+		bk48xx_write(dev, REG_STATE, STATE_TX_MIC);	// a held mute stays
 		return;
 	}
 	deviation(dev, DEV_TONE);

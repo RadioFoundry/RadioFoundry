@@ -485,7 +485,8 @@ void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 
 bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip != 0 || page > 1 || reg > 0x7Fu || (write && *val > 0xFFFFu) || dev->io.bus == NULL) {
+	// The page select would leave the driver's own writes on the other page
+	if (chip != 0 || page > 1 || reg >= FD6818_REG_PAGE || (write && *val > 0xFFFFu) || dev->io.bus == NULL) {
 		return false;
 	}
 	*val = fd6818_io_reg(&dev->io, page, reg, (uint16_t)*val, write);

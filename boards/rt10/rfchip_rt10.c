@@ -83,6 +83,7 @@ static uint16_t bk_tone_hz;	// a tone or DTMF pair running (BK4829), 0 = none
 static bool bk_tx_dcs;		// the transmission sends DCS, the only sub-audio with a tail
 static bool bk_tx_ctcss;	// the transmission sends CTCSS
 static rt10_bk_cal_t bk_cal;	// the transmission's calibrated words
+static bool bk_mic_off;		// rt10_rf_mic_off(), which the tail's end keeps
 static bool bk_fm_tx;		// an FM transmission is on: a tone's end puts its 0x40 back
 
 static bool bk_own(void)
@@ -163,6 +164,7 @@ rt10_rf_chip_t rt10_rf_attach(rfbus_t *b, uint16_t id)
 	bk_tone_hz = 0;
 	bk_tx_dcs = false;
 	bk_tx_ctcss = false;
+	bk_mic_off = false;
 	bk_fm_tx = false;
 	chip = RT10_RF_NONE;
 	if (!bk48xx_id_accepted(id)) {
@@ -228,6 +230,16 @@ void rt10_rf_mode(bool digital)
 	} else if (chip == RT10_RF_BK48XX) {
 		bk48xx_set_mode(&bk, digital ? BK48XX_MODE_DMR : BK48XX_MODE_FM);
 		bk48xx_set_state(&bk, BK48XX_STATE_IDLE);	// as the FD6818's modes end
+	}
+}
+
+void rt10_rf_air(bk48xx_air_t air)
+{
+	if (chip == RT10_RF_BK48XX && dmr) {
+		bk48xx_set_air(&bk, air);
+		if (bk.state == BK48XX_STATE_RX && bk.bw_reg != bk48xx_dmr_bw(&bk)) {
+			bk48xx_set_bandwidth(&bk, bk48xx_dmr_bw(&bk));
+		}
 	}
 }
 
@@ -300,6 +312,7 @@ void rt10_rf_tx_tune(uint32_t hz, bool wide)
 		bk48xx_set_freq(&bk, hz);
 		bk48xx_set_bandwidth(&bk, wide ? bk.setup->bw_fm_25k : bk.setup->bw_fm_12k5);
 		bk48xx_set_state(&bk, BK48XX_STATE_TX);
+		bk_mic_off = false;
 		bk48xx_tx_audio(&bk, true);
 		if (bk_own()) {
 			rt10_cal_bk4829(hz, wide, &bk_cal);
@@ -376,6 +389,7 @@ bool rt10_rf_tx_tail(bool on)
 		return false;	// the BK4829's tail follows DCS only
 	}
 	bk4829_setup_tx_tail(&bk, on);
+	bk48xx_tx_audio(&bk, !on && !bk_mic_off);	// PTT is up: the microphone off for the tail
 	return true;
 }
 
@@ -393,6 +407,7 @@ void rt10_rf_mic_off(bool off)
 	if (chip == RT10_RF_FD6818) {
 		fd6818_mic_off(&fd, off);
 	} else if (chip == RT10_RF_BK48XX) {
+		bk_mic_off = off;
 		bk48xx_tx_audio(&bk, !off);	// the carrier stays, the microphone's audio is muted
 	}
 }

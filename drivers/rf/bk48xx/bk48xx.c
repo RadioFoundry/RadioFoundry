@@ -213,7 +213,8 @@ bool bk48xx_pll_locked(bk48xx_t *dev, uint32_t timeout_ms)
 	// The bit can read set once while the synthesizer settles: a lock is BK48XX_LOCK_READS reads in a row, 1 ms apart
 	uint8_t run = 0;
 	for (uint32_t ms = 0;; ms++) {
-		if ((bk48xx_read(dev, BK48XX_REG_CSS_STATUS) & BK48XX_CSS_PLL_LOCK) != 0u) {
+		uint16_t r0c = bk48xx_read(dev, BK48XX_REG_CSS_STATUS);
+		if ((r0c & BK48XX_CSS_PLL_LOCK) != 0u && r0c != 0xFFFFu) {	// 0xFFFF: an idle bus, not a lock
 			if (++run >= BK48XX_LOCK_READS) {
 				return true;
 			}
@@ -270,7 +271,9 @@ uint8_t bk48xx_detect_id(bk48xx_t *dev, rfbus_t *bus, uint16_t id, const uint16_
 	}
 	for (uint8_t i = 0; i < n; i++) {
 		if (ids[i] == id) {
-			if (detect_try(dev, bus, v[i], hz, timeout_ms)) {
+			// As in bk48xx_detect: one that was only slow gets a longer wait
+			if (detect_try(dev, bus, v[i], hz, timeout_ms) ||
+			    detect_try(dev, bus, v[i], hz, BK48XX_DETECT_RETRY * timeout_ms)) {
 				return i;
 			}
 			break;
