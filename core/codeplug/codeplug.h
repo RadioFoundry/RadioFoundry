@@ -37,6 +37,7 @@ typedef struct {
 	uint8_t timeslot;	// 1 or 2
 	uint16_t contact;	// talk target contact index, 0 = none
 	uint16_t listen_list;	// RX group list index, 0 = none
+	uint8_t squelch;	// the channel's own level, 1-9, any mode; 0 = the radio's (here: a padding hole)
 	uint32_t dmr_id;	// own DMR ID for this channel, 0 = the radio's
 	bool dmo;		// direct mode even when RX and TX differ (open-firmware "force DMO")
 	bool accept_bad_crc;	// control messages and voice LC that fail their check, taken when they repeat (fec/rx_seen.h)

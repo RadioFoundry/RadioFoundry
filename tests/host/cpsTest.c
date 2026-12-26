@@ -517,10 +517,12 @@ static void test_vfo(void)
 	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_bw == RADIO_BW_25K);
 	ch.rx_hz = ch.tx_hz = 433500000;
 	ch.bw = RADIO_BW_12K5;
+	ch.squelch = 5;
 	codeplug_openfw_encode(&ch, &sec[0x590]);
 	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && x_commit());
 	settings_read(&st);
 	CHECK(st.vfo_rx_hz == 433500000 && st.vfo_bw == RADIO_BW_12K5);
+	CHECK(read_block(1, EE + 0x7590, 56, b) && b[0x37] == 10);	// the VFO doesn't use it: read back as stored
 }
 
 static void test_session_timeout(void)

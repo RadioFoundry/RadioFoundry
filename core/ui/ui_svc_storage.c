@@ -1294,9 +1294,9 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 	return false;
 }
 
-// Power, bandwidth, tones, mode, color code and timeslot go into the channel; the squelch is radio-wide (the default
-// squelch preference). The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
-// flags follow the new values
+// Power, bandwidth, tones, mode, color code and timeslot go into the channel, and the squelch when the channel has a
+// level of its own; else it becomes the default squelch preference. The radio core re-reads the channel
+// (codeplug_serial), and the clear makes the remaining flags follow the new values
 static void save_channel_job(void *ctx)
 {
 	(void)ctx;
@@ -1318,6 +1318,9 @@ static void save_channel_job(void *ctx)
 		job_ch.color_code = job.now.color_code;
 	if (job.temp & RADIO_TEMP_TS)
 		job_ch.timeslot = job.now.timeslot;
+	bool own_squelch = job_ch.squelch != 0;
+	if ((job.temp & RADIO_TEMP_SQUELCH) && own_squelch)
+		job_ch.squelch = job.squelch != 0 ? job.squelch : 1;	// a stored 0 is the radio's default, not open: the loosest
 	bool ok;
 	if (!air_save_now(job.channel, &job_ch, &ok)) {
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
@@ -1338,7 +1341,7 @@ static void save_channel_job(void *ctx)
 		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
-	if (job.temp & RADIO_TEMP_SQUELCH) {
+	if ((job.temp & RADIO_TEMP_SQUELCH) && !own_squelch) {
 		settings_t *st = settings_begin();
 		st->squelch = job.squelch;
 		settings_end(hal_millis());
