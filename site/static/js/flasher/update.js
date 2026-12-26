@@ -74,6 +74,13 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 		// neither in off= nor in features=, which would name it: the board couldn't have it then, so it counts as new
 		const says = split(probe.features);
 		if (v.off !== undefined && says.length) for (const n of reported) if (!named.has(n) && namedAt(n, v.git_time)) byTime.delete(n);
+		// a language's start switch that neither off= nor start= names: the board couldn't have the language then
+		if (v.off !== undefined && told.start) for (const n of names) {
+			if (!startCode(n) || offNames.has(n) || told.start.includes(n)) continue;
+			byTime.delete(n);
+			const pack = `LANG_${startCode(n).toUpperCase()}`;
+			if (!named.has(pack)) byTime.delete(pack);
+		}
 		if (!match && !old.some((e) => sameCommit(e, commitOf(probe)))) said.unsure = names.filter((n) => !byTime.has(n) && !hasTime(n));
 	}
 	if (v.preset && v.preset !== "custom" && v.off === undefined)

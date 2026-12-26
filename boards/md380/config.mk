@@ -8,8 +8,8 @@
 # not written
 CONFIG_FM_TX_TONES ?= n
 CONFIG_DTMF ?= n
-# The signaling tones (user-defined start, end and idle tone chains) fit: 5.5 KB of flash and 680 B of RAM. Off until
-# their sound from this radio's speaker is checked; on air and in the menu they work. The plain beeps stay
+# The signaling tones (user-defined start, end and idle tone chains) fit, but take 680 B of RAM and 5.5 KB of flash, so a
+# build chooses them. On air they go out in DMR only: FM needs FM_TX_TONES (above). The plain beeps stay
 CONFIG_SIG_TONES ?= n
 CONFIG_APRS_RX ?= n
 # SFR needs CRC_MCU_Control, which the HR_C5000 lacks (docs/spec/sfr.md); the split duplex glue is written for the

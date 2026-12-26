@@ -507,6 +507,22 @@ test("a feature the board couldn't have when a custom build was made follows Ful
 	assert.deepEqual(run(""), ["custom", "FM,FONT_AA,NET_PPP,NET_USRP", ""], "a reply without features= says nothing");
 });
 
+test("a language the board couldn't have when a custom build was made isn't added", () => {
+	const more = ["DMR", "SNMP", "NET_RIGCTL", "VIBRATE", "VOICE_CAPTURE", "LANG_DEFAULT_ES"];
+	const run = (off, start) => {
+		const s = rsel(), plan = planUpdate(running({ git_time: AFTER, preset: "custom", off: [...more, ...off].join(), start }), s);
+		return [[...s.on].filter((n) => n.includes("ZH")).sort(), plan.added, plan.unsure, plan.ready];
+	};
+	assert.deepEqual(run([], "en"), [[], ["YSF"], [], true], "off= names neither Chinese switch");
+	assert.deepEqual(run(["LANG_ZH", "LANG_DEFAULT_ZH"], "en"), [[], ["YSF"], [], true], "off stays off");
+	assert.deepEqual(run(["LANG_DEFAULT_ZH"], "en"), [["LANG_ZH"], ["YSF"], [], true], "on stays on");
+	assert.deepEqual(run([], "zh"), [["LANG_DEFAULT_ZH", "LANG_ZH"], ["YSF"], [], true], "the build starts in Chinese");
+	// a build with the same switches as Full is Full, without Chinese
+	const s = rsel();
+	assert.equal(planUpdate(running({ git_time: AFTER, preset: "custom", off: more.slice(1).join(), start: "en" }), s).preset, "full");
+	assert.ok(!s.on.has("LANG_ZH"));
+});
+
 test("a switch the table doesn't have yet: what the radio or its release says decides, else the page says it can't tell", () => {
 	const feats = [...RFEATS, ...["LATER", "LATER_FULL"].map((name) => ({ name, group: "Radio", needs: { all: [], any: [] } }))];
 	const radio = { ...RRADIO, config: { full: [...RRADIO.config.full, "LATER_FULL"] } };

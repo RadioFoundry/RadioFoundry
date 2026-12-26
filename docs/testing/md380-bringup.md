@@ -82,7 +82,7 @@ language.
 | Start tone on air | Decoded from the voice frames off air: 1600 Hz twice, 60 ms after the first voice frame |
 | End tone on air | 1200 Hz, then 900 Hz, after the talker's voice |
 | Start, end and idle tone on the speaker | Played by the firmware (`beep.last`, `audio.spk_aux_sounds`). Not listened to: the speaker is off with the cable in |
-| FM | Not run |
+| FM | None on air: the FM TX tones aren't written on this radio (`FM_TX_TONES`) |
 
 ## 0. Before anything
 
