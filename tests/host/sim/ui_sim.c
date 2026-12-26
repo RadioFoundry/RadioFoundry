@@ -59,6 +59,7 @@
 //   fota:<pct>|verify|install|none   a FOTA update (CONFIG_FOTA builds): pct received, verifying, restarting to install
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
+//   offband:on|off      the receive frequency is outside the radio's bands (view.rx_off_band); PTT is refused
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
@@ -1806,9 +1807,9 @@ static void ptt(bool down)
 {
 	if (down) {
 		to_selected();	// the radio core transmits on the selected channel
-		if (view.ch.rx_only || view.rx_unlocked) {
+		if (view.ch.rx_only || view.rx_unlocked || view.rx_off_band) {
 			view.state = RS_TX_DENIED;
-			view.tx_deny = view.ch.rx_only ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
+			view.tx_deny = view.ch.rx_only && !view.rx_off_band ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
 			changed();
 			return;
 		}
@@ -3363,7 +3364,7 @@ static bool check(const char *kv, char *err, size_t len)
 	key[eq - kv] = 0;
 	snprintf(want, sizeof want, "%s", eq + 1);
 	for (char *p = want; *p; p++)
-		if (*p == '_' && strcmp(key, "showsraw") != 0)
+		if (*p == '_' && strcmp(key, "showsraw") != 0 && strcmp(key, "hidesraw") != 0)
 			*p = ' ';
 	ui_app_status_t s;
 	ui_app_status(&s);
@@ -3498,7 +3499,7 @@ static bool check(const char *kv, char *err, size_t len)
 			snprintf(got, sizeof got, "%d px off center", off);
 		}
 	}
-	else if (strcmp(key, "hides") == 0) {	// no text on the screen contains the value
+	else if (strcmp(key, "hides") == 0 || strcmp(key, "hidesraw") == 0) {	// no text on the screen contains the value
 		snprintf(got, sizeof got, "%s", want);
 		for (int i = 0; i < live_n; i++)
 			if (strstr(live[i].s, want) != NULL)
@@ -3626,6 +3627,12 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "unlocked") == 0 && arg != NULL) {	// the synthesizer can't lock on the frequency
 		view.rx_unlocked = strcmp(arg, "on") == 0;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "offband") == 0 && arg != NULL) {	// a channel outside the radio's bands
+		view.rx_off_band = strcmp(arg, "on") == 0;
 		changed();
 		advance(200);
 		return true;

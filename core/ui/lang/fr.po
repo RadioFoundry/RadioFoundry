@@ -5015,7 +5015,7 @@ msgstr "Ancien codeplug : refaire"
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
 msgid "Back up first. Start new erases contacts, callsign and DMR ID."
-msgstr "Sauvegardez d'abord. Nouveau efface contacts et ID DMR."
+msgstr "Sauvegardez d'abord. Nouveau efface contacts, indicatif et ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
