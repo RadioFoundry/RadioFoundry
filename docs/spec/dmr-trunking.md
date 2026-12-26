@@ -124,7 +124,8 @@ share the carrier. A match is used under the LPCN the grant named, so calls and 
 
 A grant whose channel nothing resolves is not followed. The engine counts it (`unmapped`) and keeps the last such
 LPCN, so the user can see which channel is missing from the plan. When it is the radio's own call
-(`T3_RES_UNMAPPED`), the request ends at once, not at TP_Timer, and PTT says which channel.
+(`T3_RES_UNMAPPED`), the request ends at once, not at TP_Timer, and PTT says which channel. A channel the receiver can't
+tune to (`cfg.tunes`: outside the bands, [radio-features.md](radio-features.md) 6.2.2) counts as unmapped too.
 
 ## 6. The receive engine
 
@@ -165,11 +166,12 @@ register, answer, ask or send anything, and a call it follows is heard only. The
 | CAMPED | listens to the TSCC, both slots; a C_AHOY counts only on a slot an Aloha has shown to carry the TSCC (the carrier's other slot is a payload channel, whose P_AHOY has C_AHOY's opcode) |
 | FOLLOW | listens to one slot of a payload channel |
 
-**Hunt.** The candidates are the adjacent sites' control channels (7.18), then the programmed control channels in
-order, then the adjacent sites the latest four pushed out. Programmed control channels past the first 4
-(`T3_CTRL_MAX`) follow 4 at a time, read from the codeplug by the tick (`cfg.next_ctrl`), and after the last the hunt
-starts over. A strict pass (7.18) covers them all. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
-LCs). After a loss, the lost TSCC is tried first.
+**Hunt.** The candidates are the adjacent sites' control channels (7.18), then the programmed control channels in order,
+then the adjacent sites the latest four pushed out. Programmed control channels past the first 4 (`T3_CTRL_MAX`) follow
+4 at a time, read from the codeplug by the tick (`cfg.next_ctrl`), and after the last the hunt starts over. A later list
+that reads empty (the codeplug changed while the radio runs) starts the first again at once. A strict pass (7.18) covers
+them all. Each gets a dwell (700 ms: at least 12 TSCC slots and two short LCs). After a loss, the lost TSCC is tried
+first. A channel the receiver can't tune to (`cfg.tunes`) is left out, and so are adjacent sites and moves there.
 
 - An authorized C_ALOHA confirms the channel: the radio camps, and keeps the color code it was heard with.
 - An Aloha of another system moves the hunt to the next candidate at once.
@@ -1024,7 +1026,7 @@ says "Fallback".
 | Which | the trunked channel's own fallback when its tag has one (which may say none), else the system's; none when the channel's tag sets "no fallback" |
 | Checked | the fallback must be a conventional channel (no live tag) whose name check matches; else there is none |
 | When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s) |
-| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2 s): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`) |
+| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2.1 s, a whole 700 ms dwell on each of three): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`) |
 | Returning | a TSCC of the system confirmed: the radio stays on it, takes the trunked channel back, registers, plays the system-back tone ([radio-features.md](radio-features.md) 4) and says "Back on <system>" |
 | Not found | back to the fallback channel |
 | PTT while looking | back to the fallback channel at once: PTT talks there |

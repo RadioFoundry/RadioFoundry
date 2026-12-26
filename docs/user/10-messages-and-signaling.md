@@ -52,7 +52,8 @@ it offers Full message and Delete; Call and sender PTT stay unavailable. A **[St
 <img src="../ux/screens/160x120i5/message_read.png" width="200" alt="">
 <img src="../ux/screens/160x120i5/m17_message_view.png" width="200" alt="An M17 message with truncated stored text">
 
-The radio keeps DMR, APRS and M17 messages in memory. They are lost when the radio turns off.
+The radio keeps DMR, APRS and M17 messages in memory. They are lost when the radio turns off. On DMR, it keeps the messages
+sent to you, to the channel's talkgroup or its listen list, and to a talkgroup you chose for now.
 
 ## Sending a message
 

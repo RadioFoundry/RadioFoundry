@@ -53,6 +53,13 @@ enum { MD380_ADC_VOLUME, MD380_ADC_BATTERY, MD380_ADC_MIC, MD380_ADC_RSSI, MD380
 uint16_t md380_adc_raw(uint8_t ch);
 bool md380_adc_peek(uint8_t ch, uint16_t *raw);
 
+#if CONFIG_AIR
+// The discriminator as the soft modem's receive tap (disc_md380.c). Its filters' supply (radio_md380.c): on only in
+// DMR, where the FM audio gate then stays shut; false in another mode
+extern const hal_baseband_t md380_baseband;
+bool md380_disc_power(bool on);
+#endif
+
 // Sub-audio (subtone_md380.c, docs/spec/hardware-md380.md 6.4): software CTCSS / DCS decode from the ADC and PWM encode
 #if CONFIG_SUBTONE
 // Called from the ADC DMA interrupt (power_md380.c) with each raw QT_DQT_IN sample, at md380_adc_scan_rate_hz()

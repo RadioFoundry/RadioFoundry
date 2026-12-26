@@ -18,7 +18,7 @@ so far needed. A task low in the view but fine here points at a call the check d
 
 | Input | From |
 |---|---|
-| Frames and direct calls | GCC's `-fcallgraph-info=su`, always on (`STACK_INFO` in the Makefile): a `.ci` file next to each object, or one per LTO partition next to the `.elf`. It changes no code: the image is byte for byte the same without it |
+| Frames and direct calls | GCC's `-fcallgraph-info=su`, always on (`STACK_INFO` in the Makefile): a `.ci` file next to each object, or one for the LTO partition next to the `.elf`. It changes no code: the image is byte for byte the same without it |
 | Tasks | Every `RTOS_TASK(fn, "name", STACK, ...)` (`core/app/rtos_static.h`) or `xTaskCreate` call in the compiled sources. `STACK` is evaluated with the build's own preprocessor and flags, so `#if` choices count. FreeRTOS' timer task is found the same way; its idle task is in the table |
 | Calls through pointers | The sources, below, then the table |
 | Code without a call graph | The disassembly of the `.elf` (`objdump`): the C library, the compiler's runtime, assembly. Every stack adjustment in a function is added up and direct calls are followed |

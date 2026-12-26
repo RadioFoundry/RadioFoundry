@@ -161,6 +161,9 @@ the name and the type.
   never take one for a talk group, and a find by ID never matches one. A scan (`codeplug_contacts_each`) passes it
   typed (`type & CONTACT_OF_KIND`), so a slot holding one is never offered as free, in any build.
 - **A kind the firmware doesn't know** (any type with bit 7 and a name) is kept as found, and its slot is used.
+- **Files that leave the browser** have every unused part erased. An M17 contact is kept there even when the page can't
+  read its address. Another kind (1-0x7E) is kept when bits 1-7 of byte 0x17 are 0, as in every contact record; anything
+  else in the slot is taken for another firmware's data.
 - **Examples** (bytes 0x10-0x17):
 
   | Contact | Bytes |

@@ -437,12 +437,20 @@ static const band_t *find_band(uint32_t hz)
 	return NULL;
 }
 
+static volatile bool disc_on;	// the discriminator's filters stay supplied in DMR (md380_disc_power)
+
 // Receiver on for the current mode: supply, IF to the HR_C5000, FM or DMR audio path
+static volatile bool rx_path_on;	// ... and only while the receiver runs
+
 static void rx_path(bool on)
 {
 	PIN_WRITE(PIN_RX_5V, on);
 	PIN_WRITE(PIN_DMR_SW, on);			// high: receiver IF and audio to the HR_C5000
-	PIN_WRITE(PIN_FM_SW, on && r.mode == RADIO_MODE_FM);	// polarity ?
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();	// the flags and the pin together: the tap starts in another task
+	rx_path_on = on;
+	PIN_WRITE(PIN_FM_SW, on && (r.mode == RADIO_MODE_FM || disc_on));
+	__set_PRIMASK(primask);
 }
 
 // --- DMR per-burst RF switching: modem ISR context ---
@@ -625,6 +633,14 @@ static const hrc_glue_dmr_board_t dmr_board = {
 	.tx_done = rf_dmr_tx_done,
 	.tx_end = dmr_tx_end,
 	.listen_split = true,
+#if CONFIG_AIR
+	.air_tap = &md380_baseband,
+	// P25, NXDN and YSF checked both ways on air at UHF, P25 Phase 2 receive too (hardware-md380.md 4.11)
+	.air_verified_rx = RFOUNDRY_BAND_VHF ? 0 : (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) |
+			   (1u << AIR_PROFILE_NXDN96) | (1u << AIR_PROFILE_YSF) | (1u << AIR_PROFILE_P25P2),
+	.air_verified_tx = RFOUNDRY_BAND_VHF ? 0 : (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) |
+			   (1u << AIR_PROFILE_NXDN96) | (1u << AIR_PROFILE_YSF),
+#endif
 };
 
 // Stop per-burst keying (task level): disarm, drop a transmission still running, PA off
@@ -669,7 +685,7 @@ static void speaker_apply(void)
 		xSemaphoreTake(speaker_lock, portMAX_DELAY);
 	}
 	bool pcm = pcm_wanted;
-	bool fm = audio_wanted && !pcm;
+	bool fm = audio_wanted && !pcm && !disc_on;	// the tap's signal never reaches the speaker
 	if (knob_muted) {
 		fm = pcm = false;
 	}
@@ -694,6 +710,30 @@ static void speaker_apply(void)
 		xSemaphoreGive(speaker_lock);
 	}
 }
+
+#if CONFIG_AIR
+bool md380_disc_power(bool on)
+{
+	if (on && r.mode != RADIO_MODE_DMR) {
+		return false;
+	}
+	disc_on = on;
+	speaker_apply();
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	bool left = on && r.mode != RADIO_MODE_DMR;	// the radio task left DMR since the check above
+	if (left) {
+		disc_on = false;
+	} else if (r.mode == RADIO_MODE_DMR) {
+		PIN_WRITE(PIN_FM_SW, on && rx_path_on);	// off: rx_path raises it
+	}
+	__set_PRIMASK(primask);
+	if (left) {
+		speaker_apply();	// FM's audio back
+	}
+	return !left;
+}
+#endif
 
 void md380_speaker_knob_mute(bool mute)
 {

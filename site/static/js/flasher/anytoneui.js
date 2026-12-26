@@ -343,10 +343,10 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 		const started = ctx.flashStarted?.({ ...report, variant: report.variant || vd.code || "" });
 		try {
 			let first = true;
-			await a.radio.write(addr, data, { signal: abort.signal, onFrame: (i, n) => {
+			await ctx.whileWriting(() => a.radio.write(addr, data, { signal: abort.signal, onFrame: (i, n) => {
 				if (first) { first = false; ctx.flashMark?.(started, "first_byte"); }
 				if (i === n || i % 64 === 0) bar.set(i, n, t("flash.at.frames", { i, n }));
-			} });
+			} }));
 			ctx.flashMark?.(started, "last_byte");
 			await ctx.flashFinished?.(started);
 			a.radio = null;

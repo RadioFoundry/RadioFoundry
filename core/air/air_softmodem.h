@@ -39,6 +39,9 @@
 // board turns it on with -DAIR_SOFTMODEM_NXDN_RX=1 in its board.mk, until every soft modem radio has been checked with it
 #ifndef AIR_SOFTMODEM_NXDN_RX
 #define AIR_SOFTMODEM_NXDN_RX	0
+#elif defined(CONFIG_NXDN) && !CONFIG_NXDN
+#undef AIR_SOFTMODEM_NXDN_RX
+#define AIR_SOFTMODEM_NXDN_RX	0	// no NXDN in the build: not its memory either
 #endif
 // An 8-symbol pattern's own gate: its signs kept as the samples come, one compare to rule it out. M17's are the only ones
 // that short. Without it (about 0.4 KB) such a pattern takes the general sign gate, which finds the same syncs more slowly

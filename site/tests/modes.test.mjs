@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decodeArea, getValue, setValue, putArea, KV_ADDR, KV_SIZE } from "../static/js/codeplug/kv.js";
-import { decode, encode, empty, newChannel, newContact, remove, validate, numberAll } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, newChannel, newContact, remove, validate, numberAll, moveTo } from "../static/js/codeplug/model.js";
+import { LUCZ, channelAddr } from "../static/js/codeplug/records.js";
 import { MODE_KEY, decodeTag, encodeTag, newSystem, setKind, syncModes, decodeSystemRecord, identityKey, countSecrets, withoutSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KINDS, SYSTEM_TYPES, offeredKinds, offeredTypes, kindName } from "../static/js/codeplug/modes.js";
 import { nameCheck } from "../static/js/codeplug/modebytes.js";
@@ -202,6 +203,36 @@ test("tags: follow a rename, go when the channel is made plain or deleted, a sta
 	const c6 = d6.channels.find((c) => c.name === "P25 Ops");
 	remove(d6, "channels", [c6]);
 	assert.equal(getValue(area(encode(d6)), MODE_KEY.tag + c6.number - 1), null);
+});
+
+// A move takes a channel's whole record with it: parameters of a kind this editor doesn't know, bytes the model
+// doesn't hold, and a zone's last used channel
+test("a moved channel or zone takes what the editor doesn't read with it", () => {
+	const m = decode(CodeplugImage.blank());
+	for (const name of ["A", "B", "C"]) m.channels.push(newChannel({ name, mode: "dmr", rxOnly: true }));
+	m.zones.push({ name: "Z1", channels: [m.channels[0], m.channels[1]] }, { name: "Z2", channels: [m.channels[1], m.channels[2]] });
+	numberAll(m);
+	const base = encode(m);
+	let e = area(base);
+	for (const [i, name] of ["A", "B", "C"].entries())
+		e = setValue(e, MODE_KEY.tag + i, encodeTag({ kind: 0x80, system: 0xFF, check: nameCheck(name), flags: 0, params: Uint8Array.of(i + 1) }));
+	putArea(base.bytes, e);
+	base.bytes[channelAddr(1) + 0x32] = 0x5A;	// a byte the model doesn't hold
+	base.bytes.set([..."LUCZ"].map((x) => x.charCodeAt(0)), LUCZ);
+	base.bytes[LUCZ + 4] = 0;
+	base.bytes[LUCZ + 5] = 1;			// Z2 last on its second channel
+	const d = decode(base);
+	moveTo(d, "channels", [d.channels.find((c) => c.name === "C")], 1);
+	moveTo(d, "zones", [d.zones[1]], 1);
+	const out = encode(d), back = decode(out);
+	const at = (name) => back.channels.find((c) => c.name === name).number;
+	assert.deepEqual(["C", "A", "B"].map(at), [1, 2, 3]);
+	const params = (n) => [...decodeTag(getValue(area(out), MODE_KEY.tag + n - 1)).params];
+	assert.deepEqual([params(1), params(2), params(3)], [[3], [1], [2]], "each channel's parameters with it");
+	assert.equal(out.bytes[channelAddr(at("A")) + 0x32], 0x5A);
+	assert.equal(out.bytes[channelAddr(1) + 0x32], base.bytes[channelAddr(3) + 0x32], "C's own byte at its new number");
+	assert.deepEqual(back.zones.map((z) => z.name), ["Z2", "Z1"]);
+	assert.deepEqual([out.bytes[LUCZ + 4], out.bytes[LUCZ + 5]], [1, 0], "Z2 opens on its second channel");
 });
 
 test("a tag, a system and an entry of ids this editor doesn't know are kept byte for byte", () => {
@@ -662,6 +693,7 @@ test("M17: offered with the radio's feature; CAN, Talk to and callsign checks", 
 import { decodeContact, encodeContact, contactKept, CONTACTS, CONTACT_SIZE } from "../static/js/codeplug/records.js";
 import { exportTable, leftOut, importTable } from "../static/js/codeplug/csv.js";
 import { exportQdmr } from "../static/js/codeplug/qdmr.js";
+import { clearUnused } from "../static/js/codeplug/unused.js";
 
 test("vectors: M17 contacts (m17-codeplug.md 5)", () => {
 	const v = vectors("m17contact");
@@ -735,6 +767,28 @@ test("M17 contacts: records of another kind are kept and their slot is never giv
 	assert.equal(m.contacts[2].number, 4);
 	const out = encode(m);
 	assert.deepEqual([...out.bytes.subarray(at(3), at(3) + CONTACT_SIZE)], [...raw]);
+});
+
+test("M17 contacts: clearUnused keeps the records the page can't read", () => {
+	const img = encode(m17Contacts());
+	const record = (kind, addr) => {
+		const r = new Uint8Array(CONTACT_SIZE).fill(0xFF);
+		r.set(new TextEncoder().encode("Other\0"), 0);
+		r.set(addr.subarray(0, 4), 0x10);
+		r[0x14] = kind;
+		r.set(addr.subarray(4), 0x15);
+		r[0x17] = 0x01;
+		return r;
+	};
+	// an M17 contact whose address is no callsign (a reserved one), and a kind this editor doesn't know
+	const kept = [record(0x86, new Uint8Array([0xEE, 0x6B, 0x28, 0, 0, 1])), record(0x85, new Uint8Array([1, 2, 3, 4, 5, 6]))];
+	const at = (n) => CONTACTS + CONTACT_SIZE * (n - 1);
+	kept.forEach((r, i) => {
+		assert.equal(decodeContact(r), null);
+		img.bytes.set(r, at(3 + i));
+	});
+	clearUnused(img.bytes);
+	kept.forEach((r, i) => assert.deepEqual([...img.bytes.subarray(at(3 + i), at(3 + i) + CONTACT_SIZE)], [...r]));
 });
 
 test("M17 contacts: left out of the CSV and the qdmr file, and counted", () => {

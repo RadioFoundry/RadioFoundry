@@ -144,13 +144,9 @@ __attribute__((hot)) static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *
 	return n;
 }
 
-// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
-// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
-static void hpi_reset(void *ctx)
+// Supply off and every line low: before a power-up, and for the standby (power_d578uv.c)
+void d578uv_modem_off(void)
 {
-	(void)ctx;
-	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
-	// (the GPIO reset state floats the supply enable and may leave it on)
 	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_HPI_CS, false, false);
 	mcu_pin_out(PIN_HPI_WR, false, false);
@@ -161,8 +157,19 @@ static void hpi_reset(void *ctx)
 	mcu_pin_out(PIN_SCT_PIO1, false, false);
 	mcu_pin_out(PIN_SCT_PC7, false, false);
 	mcu_pin_out(PIN_SCT_PC6, false, false);
+	mcu_pin_in(PIN_HPI_HOBI, MCU_PULL_DOWN);
 	data_dir(true);
 	mcu_port_put(HPI_DATA_PORT, 0, (uint16_t)(0xFFu << HPI_DATA_SHIFT));
+}
+
+// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
+// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
+static void hpi_reset(void *ctx)
+{
+	(void)ctx;
+	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
+	// (the GPIO reset state floats the supply enable and may leave it on)
+	d578uv_modem_off();
 	hal_delay_ms(SUPPLY_OFF_MS);
 	data_dir(false);
 	mcu_pin_out(PIN_SCT_ENABLE, true, false);

@@ -205,7 +205,7 @@ RadioFoundry plays no part, so this route works whatever runs on A, as long as t
    host must send no faster than UART3 sends. The UARTs have whole divisors only: at the stub's 36 MHz clock the
    nearest to 115200 is 112500 (36 MHz / (16 x 20)), and a 4 KB write request sent at 115200 overflows A's FIFO part way.
    So after the `05` the host sets the cable to the clock over 16 times the nearest whole divisor (the clock measured
-   when it configured the stub), when that differs from 115200 by more than 0.5 %, and back to 115200 after the exit
+   before every PASS), when that differs from 115200 by more than 0.5 %, and back to 115200 after the exit
    sequence (step 6). Some cable drivers accept 112500 but keep sending at 115200, so the host also paces: while A
    passes, it sends a request longer than 128 bytes in 128-byte writes at no more than 96 % of UART3's rate on
    average, and never catches up after a late write. B's application (before its jump) and B's BL2 set UART3
@@ -214,7 +214,15 @@ RadioFoundry plays no part, so this route works whatever runs on A, as long as t
    arrive as `82 05 80 03`, which the host takes as the ack, and the host asks for its stub's damaged replies again
    until the new image is in.
 4. The host sends `STUB` through it. B goes to its BL2 as in step 2 of the bridge. A B still in a stub from an
-   earlier run says nothing; the host then sends `HELLO`, and uses that stub if it answers.
+   earlier run says nothing; the host then sends `HELLO`, and uses that stub if it answers. A BL2 that took the
+   answer to its greeting in an earlier run, whose load then broke off, waits for blocks and greets no more: the host
+   sends block 0 of the stub, and goes on with the load if it is acknowledged. If not, it waits for the greeting.
+   Before `CONFIG` or any write the host reads the UART in the stub's settings block (0 on A, UART3 on B) and stops
+   if the stub runs on the other SoC. The host also sends the exit sequence before it waits for A's boot ROM: behind a
+   pass left on, B's greeting would be taken for A's.
 5. The host loads B's stub, writes B's image and restarts B (`--boot reset`), as in steps 4 and 5 of the bridge.
 6. It sends the exit sequence (4.1). A's stub sends what B still had, replies `05` with why = 1, and answers requests
    again with the configuration it had before PASS. The host then restarts A.
+   PASS has no time limit, so A passes the cable until the sequence arrives, and the cable can lose the sequence or the
+   reply. A host that hears no `05` asks for A's stub with `HELLO`, checks the UART it listens on (B's stub may answer
+   instead), and sends the sequence again, three times in all. A host that finds nothing on the cable does the same.

@@ -2,8 +2,8 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """APRS (docs/spec/aprs.md 13): the debug link side on the radio alone, and on air with the SDR bench as the receiver.
 
-Radio only (no flags): the aprs / aprs_set view sections, a setting round trip, the RAM test callsign, host NMEA as
-the position source. Nothing transmits.
+Radio only (no flags): the aprs / aprs_set view sections, a setting round trip, the RAM test callsign (FM APRS
+builds), host NMEA as the position source. Nothing transmits.
 
 On air, AFSK (radio_tx + bench_service: --allow-rf --allow-service-stop, and the rig's callsign, a licensed
 operator's: the transmissions are amateur ones; the rig's values are in hil_config.py). The radio sends a position, a
@@ -135,7 +135,8 @@ def test_aprs_view_and_settings(radio):
 
 @pytest.mark.feature("aprs")
 def test_aprs_test_call_and_nmea(radio, pytestconfig):
-    """A RAM test callsign clears the "no callsign" block; host NMEA becomes the position (source "host")."""
+    """Host NMEA becomes the position (source "host"); with FM APRS a RAM test callsign is used and clears the
+    "no callsign" block. APRS over DMR alone has no callsign (it reports the DMR ID), so none is checked there."""
     _need_aprs(radio)
     call = rig(pytestconfig, "callsign")
     before = _aprs(radio)
@@ -146,7 +147,9 @@ def test_aprs_test_call_and_nmea(radio, pytestconfig):
         # pos_valid alone can already be 1 from a fixed position: wait for the source
         v = radio.wait_for(lambda x: x.get("aprs.pos_valid") == "1" and x.get("aprs.pos_src") == "host",
                            sections=("aprs",), what="host position")
-        assert v["aprs.pos_src"] == "host" and v["aprs.call"].startswith(call), v
+        assert v["aprs.pos_src"] == "host", v
+        if v["aprs.afsk_built"] == "1":
+            assert v["aprs.call"].startswith(call.upper()), v
         assert abs(float(v["aprs.lat"]) - 33.749) < 1e-3 and abs(float(v["aprs.lon"]) + 84.388) < 1e-3, v
         assert v["aprs.block"] in ("ok", "not_amateur", "no_afsk"), v
     finally:
