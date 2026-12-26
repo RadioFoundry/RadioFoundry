@@ -305,7 +305,7 @@ activity came from the host.
 |---|---|---|
 | 0 | action u8, gesture u8, value i8 | a logical action (below) with a gesture: PRESS holds the key that gives it for 80 ms, LONG for 720 ms (released after the LONG event), REPEAT for 720 ms + value x 120 ms; DOWN / UP hold and release a raw-edge key (MONITOR; PTT goes to the PTT slot with the 10 s time-out); `enc` with DOWN adds value detents. An action no key gives (e.g. left / right on a radio without those keys) goes straight to the UI's event queue |
 | 1 | mask u32, hold ms u16 | hold the board's physical key bits for hold ms |
-| 2 | none | wake: counts as key activity without an event, so the backlight comes on (a key pressed while the backlight is off only turns it on, except PTT, Monitor and Emergency) |
+| 2 | none | wake: counts as key activity without an event, so the backlight comes on (a key pressed while the backlight is off only turns it on, except PTT, Monitor, Tone burst and Emergency) |
 | 3 | action u8, hold ms u16 | hold the key that gives the action for hold ms, whatever gesture that makes |
 
 Actions (`hal_input.h`): 1 up, 2 down, 3 left, 4 right, 5 select, 6 back, 7 quick, 8 context, 9-18 digits 0-9,

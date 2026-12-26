@@ -2279,8 +2279,10 @@ void ui_apply_setting(uint8_t id, int32_t v)
 // A key pressed with the backlight off only turns it on, except these
 static bool acts_in_dark(const input_event_t *ev)
 {
-	// PTT and Monitor are live keys; Emergency sends only its long press, so a dark screen must not eat it
-	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_EMERGENCY;
+	// PTT and Monitor are live keys, Monitor's hold function included (a long press with value 1). Emergency sends only
+	// its long press, so a dark screen must not eat it
+	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_EMERGENCY ||
+		(ev->gesture == GESTURE_LONG && ev->value != 0);
 }
 
 static bool emergency_key(const input_event_t *ev)

@@ -3702,6 +3702,13 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "monhold") == 0) {	// a monitor key with Scan as its hold function: its long press (value 1)
+		input_event_t ev = { ACT_SCAN, GESTURE_LONG, 1, pressed_dark };
+		presses++;
+		ui_app_key(&ev);
+		advance(200);
+		return true;
+	}
 	if (strcmp(t, "wait") == 0) {
 		advance(arg != NULL ? (uint32_t)atoi(arg) : 1000u);
 		return true;

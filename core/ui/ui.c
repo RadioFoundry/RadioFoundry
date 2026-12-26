@@ -7,8 +7,9 @@
 // Backlight: full on any key, a banner or an emergency, and while the radio does something the user would want to see
 // (radio_view_wakes: a call that plays, an open FM squelch, their own transmission; never ARS, ACKs or other data the
 // radio sends or takes on its own); dims to a fifth after the time-out (Settings > Display, default 30 s), off after
-// four times that. A key pressed while it is off only turns it on (PTT, MONITOR and Emergency still act). The input layer
-// notes that at the press (input_set_dark), as the light is on before a held key's event comes; ui_app_key acts on it.
+// four times that. A key pressed while it is off only turns it on, but PTT, MONITOR, TONE_BURST and Emergency still
+// act. The input layer notes at the press that it was off (input_set_dark), as the light is on before a held key's
+// event comes, and ui_app_key ignores the event.
 #include "board.h"
 #include "app/image_stamp.h"
 #include "hal_time.h"
