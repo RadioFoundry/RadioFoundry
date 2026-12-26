@@ -371,14 +371,14 @@ imbeVoiceTest: imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h
 TESTS   += m17VoiceTest m17VoiceTxTest
 M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/m17/m17_air.c \
                      $(CORE)/m17/m17_bert.c $(CORE)/air/air_framer.c $(CORE)/debuglink/debuglink_view_m17_rx.c \
-                     $(CORE)/debuglink/dl_fmt.c
+                     $(CORE)/debuglink/dl_fmt.c $(CORE)/app/watchdog.c
 m17VoiceTest: M17VOICE_TEST_FLAGS = -DC2FX_NO_ENCODER
 m17VoiceTxTest: M17VOICE_TEST_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
 m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c
 m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/radio/mic_gain.h $(CORE)/dsp/miclimit.h \
                 $(CORE)/dsp/hpf1.h
 m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(M17_CODEC_DIR)/include/c2fx.h \
-                            $(CORE)/air/air_framer.h $(CORE)/debuglink/debuglink_view_m17_rx.h
+                            $(CORE)/air/air_framer.h $(CORE)/debuglink/debuglink_view_m17_rx.h $(CORE)/app/watchdog.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(M17_CODEC_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
 		-DCONFIG_M17_PACKET=0 $(M17VOICE_TEST_FLAGS) -o $@ $(M17VOICE_TEST_SRC) $(M17VOICE_TEST_GAIN) -lm
 

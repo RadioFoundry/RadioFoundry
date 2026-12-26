@@ -52,6 +52,7 @@
 #include "m17/m17.h"
 #if CONFIG_M17_VOICE
 #include "m17/m17Voice.h"
+#include "app/watchdog.h"	// watchdog_idle_out_ms
 #endif
 #if CONFIG_M17_PACKET
 #include "m17/m17_codeplug.h"	// M17_CP_ADDR_RESERVED
@@ -10102,6 +10103,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_M17_VOICE && CONFIG_BEEP
 	m17VoiceSetMixer(beep_mix);
 	m17VoiceSetMicGate(m17_mic_gate);	// ... and kept off the air: the mic hears the speaker
+#endif
+#if CONFIG_M17_VOICE && CONFIG_CRASH_LOG
+	m17VoiceSetIdleOut(watchdog_idle_out_ms);	// decodes stop before the hang check would restart the radio
 #endif
 #endif
 #if CONFIG_YSF

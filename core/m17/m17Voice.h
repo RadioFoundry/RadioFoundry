@@ -40,6 +40,10 @@
 #define M17_VOICE_LEAD		1	// silent block after that
 #define M17_VOICE_ERR_MAX	12	// Viterbi corrections at or under this are decoded
 #define M17_VOICE_TX_QUEUE	4	// codec frames (2 stream frames)
+// A decode can take most of the CPU, and only the idle task feeds the hang check (app/watchdog.h). Once the idle task
+// has been out this long, received voice is silence instead of decodes until it has run (m17VoiceSetIdleOut): a third
+// of the hang check's shortest limit (3 s), so the tasks that waited for the CPU have the rest to finish in
+#define M17_VOICE_SHED_MS	1000u
 // After our transmission ends, a call joined late (its LSF missed: it began while we transmitted) from our own
 // callsign is our over repeated back by a hotspot or repeater and is not played (m17VoiceOwnEcho). 1 s: the late
 // join needs up to a superframe (6 frames, 240 ms) of LICH for the source, after a turnaround of a few hundred ms;
@@ -71,6 +75,7 @@ typedef struct {
 	uint32_t rx_dropped;	// codec frames not queued: the queue was full (the provider task's count)
 	uint32_t rx_discarded;	// codec frames queued and not played: an old call's, or a call ended before playback
 	uint32_t rx_own;	// codec frames not queued: our own over repeated back (the provider task's count)
+	uint32_t rx_shed;	// blocks not decoded: the idle task was out for M17_VOICE_SHED_MS or more
 #if CONFIG_M17_STATIC_CODEC
 	uint8_t tx[M17_VOICE_TX_QUEUE][8];
 	uint32_t tx_encoded;	// encoded 20 ms blocks, including drops (m17v.tx_encoded)
@@ -81,7 +86,7 @@ typedef struct {
 
 // The receive counters, since boot
 typedef struct {
-	uint32_t frames, lost, underruns, dropped, discarded, own;
+	uint32_t frames, lost, underruns, dropped, discarded, own, shed;
 	uint32_t spk_reprimes;	// the board's speaker queue ran out and was primed again (hal_audio_t.spk_reprimes)
 } m17_voice_rx_counts_t;
 
@@ -90,7 +95,7 @@ typedef struct {
 	uint32_t rx_frames;
 	uint32_t rx_lost;
 	uint32_t rx_underruns;
-	uint32_t rx_dropped, rx_discarded, rx_own;
+	uint32_t rx_dropped, rx_discarded, rx_own, rx_shed;
 	uint32_t spk_reprimes;
 	// The latest received call's share of them (m17v.last_*), from its first block played
 	m17_voice_rx_counts_t last;
@@ -166,6 +171,11 @@ void m17VoiceSetSpkGainQ8(uint16_t q8);
 // speaker is in the mic too), as ambeVoiceSetMicGate. tx_start: the transmission's first block. NULL = none
 typedef bool (*m17_voice_mic_gate_t)(bool tx_start);
 void m17VoiceSetMicGate(m17_voice_mic_gate_t gate);
+// How long the idle task has been out, in ms (watchdog_idle_out_ms), asked before each decode of received voice: from
+// M17_VOICE_SHED_MS on, the frame is dropped and the block is silent, so a radio short of CPU gets to its idle task.
+// NULL (the default) = never. Feeds nothing: a stuck task still ends in the hang check's restart
+typedef uint32_t (*m17_voice_idle_out_t)(void);
+void m17VoiceSetIdleOut(m17_voice_idle_out_t idle_out);
 const m17_engine_hooks_t *m17VoiceHooks(void);
 void m17VoiceGetCounts(m17_voice_counts_t *out);
 // The latest call's receive FEC (zero before one) and the totals since boot or the last m17VoiceFecReset. Any task

@@ -390,9 +390,33 @@ static void test_load_then_starve(void)
 	CHECK(has(buf, "watchdog.starved_ms=2500\n"));	// since the feeds stopped (the service's 100 ms wait is before)
 }
 
+// How long the idle task has been out: from its last pass, whatever fed since; reading it feeds nothing
+static void test_idle_out(void)
+{
+	uint32_t saved_now = now_ms;
+	now_ms = 0xFFFFFF00u;		// the clock wraps on the way
+	watchdog_idle(now_ms);
+	unsigned before = feeds;
+	CHECK(watchdog_idle_out_ms() == 0);
+	now_ms += 999u;
+	CHECK(watchdog_idle_out_ms() == 999u);
+	CHECK(feeds == before && watchdog_state()->last_fed_ms == 0xFFFFFF00u);
+	watchdog_kick(now_ms);		// a long job's feed isn't the idle task running
+	now_ms += 1u;
+	CHECK(watchdog_idle_out_ms() == 1000u);
+	watchdog_idle(now_ms);
+	CHECK(watchdog_idle_out_ms() == 0);
+	now_ms = saved_now;
+	watchdog_idle(now_ms);
+	watchdog_clear_gap();
+}
+
 int main(void)
 {
 	CHECK(watchdog_rest_ms(1000000u) == 0);	// the idle task has not run yet
+	now_ms += 5000;
+	CHECK(watchdog_idle_out_ms() == 0);
+	now_ms -= 5000;
 	test_idle_feeds();
 	test_view();
 	test_refusals();
@@ -401,6 +425,7 @@ int main(void)
 	test_stall_check();
 	test_link_watch();
 	test_rest();
+	test_idle_out();
 	test_load_then_starve();	// last: the starve is for good
 	printf("watchdogTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

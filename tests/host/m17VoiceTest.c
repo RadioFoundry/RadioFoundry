@@ -9,9 +9,12 @@
 #include <string.h>
 
 #include "c2fx.h"
+#include "app/watchdog.h"
 #include "air/air_framer.h"
 #include "air/air_syms.h"
 #include "debuglink/debuglink_view_m17_rx.h"
+#include "hal_crash.h"
+#include "hal_watchdog.h"
 #include "m17/m17Voice.h"
 #include "m17/m17_rx.h"
 #if CONFIG_M17_STATIC_CODEC
@@ -104,6 +107,15 @@ void c2fx_dec_flush(c2fx_dec_t *d, int16_t pcm[C2FX_FRAME_LEN])
 		pcm[i] = i < C2FX_FRAME_LEN / 2 ? FLUSH_TAIL : 0;
 }
 
+// The clock and the platform under the real watchdog (core/app/watchdog.c), which the shedding reads
+static uint32_t clock_ms = 5000;
+static int feeds, hangs;
+uint32_t hal_millis(void) { return clock_ms; }
+void hal_watchdog_feed(void) { feeds++; }
+uint32_t hal_watchdog_timeout_ms(void) { return 4000; }
+void crash_alive(uint32_t ms) { (void)ms; }
+void hal_crash_hang(uint8_t kind, uint32_t ms) { (void)kind; (void)ms; hangs++; }
+
 static m17_rx_t rx;
 static const m17_engine_hooks_t *hk;
 static int16_t spk[AUDIO_BLOCK_SAMPLES];
@@ -138,6 +150,7 @@ static void session_counts(m17_voice_counts_t *c)
 	c->rx_underruns -= session_base.rx_underruns;
 	c->rx_dropped -= session_base.rx_dropped;
 	c->rx_discarded -= session_base.rx_discarded;
+	c->rx_shed -= session_base.rx_shed;
 }
 
 static bool block(void)
@@ -678,6 +691,142 @@ static void test_rx_idle_stop(void *scratch, void *state, void *queues)
 	drain(1);
 	m17VoicePoll();
 	CHECK(!running && stops == 1, "a retune left the stream running");
+	m17VoiceEnd();
+}
+
+// The block at `out` ms since the idle task last ran
+static bool block_at(uint32_t idle_ms, uint32_t out)
+{
+	clock_ms = idle_ms + out;
+	return block();
+}
+
+// The idle task runs now
+static uint32_t idle_runs(void)
+{
+	watchdog_idle(clock_ms);
+	return clock_ms;
+}
+
+// Received voice against the hang check (M17_VOICE_SHED_MS): with the idle task out for 1,000 ms the frames go
+// undecoded, one a block, until it has run
+static void test_shed(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+	uint32_t t0;
+	int d, f, n;
+
+	m17VoiceSetIdleOut(watchdog_idle_out_ms);
+	t0 = idle_runs();
+	begin_at(scratch, state, queues);
+	play_one(0x11, 0x12, 0x13, 0x14);
+	CHECK(block_at(t0, 999) && played[nplayed - 1] == 0x12, "a block at 999 ms was not decoded");
+	d = decodes;
+	f = flushes;
+	n = nplayed;
+	block_at(t0, 1000);
+	CHECK(decodes == d, "a block at 1,000 ms was decoded");
+	// The first skipped block ends the voice with the decoder's own tail; the rest are silent
+	CHECK(flushes == f + 1 && spk[0] == FLUSH_TAIL && spk[AUDIO_BLOCK_SAMPLES - 1] == 0 && spk_on,
+	      "the first skipped block did not play the decoder's tail (flushes %d)", flushes - f);
+	CHECK(!block_at(t0, 1020) && flushes == f + 1 && spk_on, "the second skipped block was not silent");
+	feed(3, 0, 0x21, 0x22);
+	CHECK(!block_at(t0, 1040) && decodes == d, "the skipping stopped before the idle task ran");
+	t0 = idle_runs();
+	CHECK(block_at(t0, 0) && decodes == d + 1 && nplayed == n + 1 && played[n] == 0x22 && spk[0] == 0x22,
+	      "after the idle task ran: %d decodes, frame %02x", decodes - d, played[nplayed - 1]);
+	session_counts(&c);
+	CHECK(c.rx_shed == 3 && c.last.shed == 3 && c.rx_frames == 3 && c.rx_lost == 0 && c.rx_underruns == 0 &&
+	      c.rx_discarded == 0, "shed %u (last %u) frames %u lost %u underruns %u", (unsigned)c.rx_shed,
+	      (unsigned)c.last.shed, (unsigned)c.rx_frames, (unsigned)c.rx_lost, (unsigned)c.rx_underruns);
+
+	// Concealment costs a decode too: an empty queue, then a lost frame
+	d = decodes;
+	block_at(t0, 1000);
+	session_counts(&c);
+	CHECK(decodes == d && c.rx_underruns == 1 && c.rx_shed == 4, "an underrun was concealed: %d decodes, shed %u",
+	      decodes - d, (unsigned)c.rx_shed);
+	hk->rx_lost(NULL);
+	block_at(t0, 1020);
+	block_at(t0, 1040);
+	session_counts(&c);
+	CHECK(decodes == d && c.rx_lost == 0 && c.rx_shed == 6, "a lost frame was concealed: %d decodes, shed %u",
+	      decodes - d, (unsigned)c.rx_shed);
+
+	// The call ends while its frames are skipped: the queue empties at its own pace, then the call closes, with no
+	// second tail
+	f = flushes;
+	feed(4, 0, 0x31, 0x32);
+	hk->rx_end(NULL);
+	CHECK(!block_at(t0, 1060) && !block_at(t0, 1080) && spk_on, "the ended call closed with frames queued");
+	CHECK(!block_at(t0, 1100) && !spk_on && flushes == f && decodes == d, "the ended call did not close");
+	m17VoicePoll();
+	CHECK(!running, "the stream outlived a call that ended while skipping");
+	session_counts(&c);
+	CHECK(c.rx_shed == 8, "shed %u at the end", (unsigned)c.rx_shed);
+
+	// Still starved, the next call: its frames alone, and last_ is its share
+	starts = 0;
+	hk->rx_start(&rx, NULL);
+	feed(1, 0, 0x41, 0x42);
+	feed(2, 0, 0x43, 0x44);
+	m17VoicePoll();
+	CHECK(!block() && !block() && decodes == d, "a call that starts starved decoded");
+	hk->rx_start(&rx, NULL);	// ... and a newer one over it: the generation still discards the old frames
+	feed(1, 0, 0x51, 0x52);
+	feed(2, 0, 0x53, 0x54);
+	t0 = idle_runs();
+	CHECK(!block() && block() && spk[0] == 0x51, "the newer call did not play after the skip");
+	session_counts(&c);
+	CHECK(c.rx_shed == 9 && c.last.shed == 0 && c.rx_discarded == 3, "newer call: shed %u last %u discarded %u",
+	      (unsigned)c.rx_shed, (unsigned)c.last.shed, (unsigned)c.rx_discarded);
+
+	// The call's end just as the skipping would start: the tail is a flush, not a decode, and plays
+	drain(3);
+	hk->rx_end(NULL);
+	d = decodes;
+	CHECK(block_at(t0, 1000) && spk[0] == FLUSH_TAIL && decodes == d, "a starved end lost the call's tail");
+	CHECK(!block_at(t0, 1020) && !spk_on, "a starved end did not close");
+	m17VoiceEnd();
+	m17VoiceGetCounts(&c);
+	CHECK(c.rx_shed == session_base.rx_shed + 9, "the count went with the call's memory");
+	m17VoiceSetIdleOut(NULL);
+}
+
+// The skipping feeds nothing: if the idle task never runs, the hang check still fires at its own time. The queue keeps
+// up meanwhile. Without the accessor nothing is skipped
+static void test_shed_never_feeds(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+	uint32_t t0, out;
+	int d, fed;
+
+	m17VoiceSetIdleOut(watchdog_idle_out_ms);
+	t0 = idle_runs();
+	begin_at(scratch, state, queues);
+	play_one(0x11, 0x12, 0x13, 0x14);
+	fed = feeds;
+	hangs = 0;
+	for (out = 20; out < 3000; out += 20) {
+		if (out % 40 == 0)
+			feed((uint16_t)(out / 40), 0, 0x61, 0x62);
+		block_at(t0, out);
+		watchdog_tick();
+	}
+	CHECK(feeds == fed && hangs == 0, "skipping fed the watchdog %d times (%d hangs)", feeds - fed, hangs);
+	clock_ms = t0 + 3000;
+	block();
+	watchdog_tick();
+	CHECK(feeds == fed && hangs == 1, "a stuck radio was not caught at 3 s: %d feeds, %d hangs", feeds - fed, hangs);
+	session_counts(&c);
+	CHECK(c.rx_shed == 101 && c.rx_dropped == 0, "shed %u dropped %u", (unsigned)c.rx_shed, (unsigned)c.rx_dropped);
+
+	m17VoiceSetIdleOut(NULL);
+	d = decodes;
+	feed(200, 0, 0x71, 0x72);
+	block();
+	CHECK(decodes == d + 1, "a board without the hang check skipped a decode");
+	idle_runs();
 	m17VoiceEnd();
 }
 
@@ -1495,6 +1644,8 @@ int main(void)
 	test_bench(scratch, state, queues);
 	test_rx_idle_stop(scratch, state, queues);
 	test_rx_counters(scratch, state, queues);
+	test_shed(scratch, state, queues);
+	test_shed_never_feeds(scratch, state, queues);
 	test_rx_counts_survive(scratch, state, queues);
 	test_own_echo(scratch, state, queues);
 	test_transitions(scratch, state, queues);

@@ -54,6 +54,11 @@ uint32_t watchdog_rest_ms(uint32_t now_ms)
 	return rest > WATCHDOG_REST_MAX_MS ? WATCHDOG_REST_MAX_MS : rest;
 }
 
+uint32_t watchdog_idle_out_ms(void)
+{
+	return st.seen ? hal_millis() - st.last_idle_ms : 0u;
+}
+
 bool watchdog_hung(uint32_t now_ms, uint32_t timeout_ms)
 {
 	if (!st.seen || st.starving || timeout_ms == 0) {
