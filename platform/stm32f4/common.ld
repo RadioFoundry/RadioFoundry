@@ -85,7 +85,7 @@ SECTIONS
 		. = ALIGN(8);
 		PROVIDE(end = .);
 		PROVIDE(_end = .);
-		/* Nothing uses the heap (no _sbrk): the main stack may grow down to here, its canary words (irq_stack.c) */
+		/* Nothing uses the heap (no _sbrk): the main stack may grow down to here, its canary words (../cortexm/msp_stack.h) */
 		__main_stack_bottom = .;
 		. = . + _Min_Heap_Size;
 		. = . + _Min_Stack_Size;

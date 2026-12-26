@@ -11,7 +11,7 @@
 #   file PATH TARGET...          indirect calls in PATH that the sources don't resolve
 #   lib FUNCTION BYTES           the stack of a function without call graph (assembly, the C library)
 #   extern NAME BYTES            code outside the build, a target written @NAME
-#   recursion FUNCTION...        recursion reviewed: at most one more trip, within the margin's spare (not reported)
+#   recursion FUNCTION...        reviewed: the calls are not recursion at all (not reported, nothing added)
 #   recursion-charged FUNCTION... recursion reviewed: at most one more trip, whose frames the check adds to the tasks
 #   fpu FUNCTION...              runs floating point instructions the disassembly doesn't show (code it calls by address)
 #   nofpu @NAME...               code outside the build that runs none, or never returns to the task

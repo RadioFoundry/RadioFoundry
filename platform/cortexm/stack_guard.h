@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Stack guards (docs/dev/ram.md): the MPU makes 32 bytes near the bottom of the main stack and of the running task's
-// stack read-only, so a stack that runs into its margin faults at the first push there (the crash log keeps it,
+// Stack guards (docs/dev/stack-check.md): the MPU makes 32 bytes near the bottom of the main stack and of the running
+// task's stack read-only, so a stack that runs into its margin faults at the first push there (the crash log keeps it,
 // docs/spec/crash-log.md) instead of going on to write over the RAM below. The guard is the first 32-byte block of
 // the stack's own margin, which no measured call chain reaches (docs/dev/stack-check.md): no RAM of its own. Reads
 // stay allowed, so FreeRTOS' overflow check and the free-stack readouts work as before.

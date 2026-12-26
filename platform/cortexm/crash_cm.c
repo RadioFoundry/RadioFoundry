@@ -122,9 +122,6 @@ uint32_t hal_crash_task_where(const void *task)
 	return ((ret != 0 ? ret : pc) & ~1u) | 1u;
 }
 
-// Every caller has turned the transmitter off just before (crash_commit, the soft capture), so this is the reboot's
-// mark and reset without its board_rf_safe: the restart then adds no frames under a capture on the idle task's small
-// stack, which an assertion in the kernel runs on (make stack-check)
 void hal_crash_stack_probe(void)
 {
 	stack_guard_probe();
@@ -135,6 +132,9 @@ bool hal_crash_stack_guarded(void)
 	return stack_guard_on();
 }
 
+// Every caller has turned the transmitter off just before (crash_commit, the soft capture), so this is the reboot's
+// mark and reset without its board_rf_safe: the restart then adds no frames under a capture on the idle task's small
+// stack, which an assertion in the kernel runs on (make stack-check)
 void hal_crash_restart(void)
 {
 	__disable_irq();

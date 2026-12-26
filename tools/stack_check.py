@@ -1710,23 +1710,30 @@ class Analysis:
 
     def depth(self, root):
         """Deepest chain from root: (bytes, path [(title, call site of the next step)]); an iterative depth-first
-        search, each cycle cut where it closes (and recorded)"""
+        search, each cycle cut where it closes (and recorded). A depth found below a cut holds only while the function
+        the cycle was cut at is on the search's stack: it is forgotten when that one is done, so a task that enters the
+        cycle elsewhere gets the chain from there"""
         if root in self.memo:
             return self.memo[root]
         stack = [(root, iter(list(self.calls(root))), None)]	# (title, its calls, call site in the parent)
         onstack = {root}
         best = {root: (0, None, None)}		# title -> (deepest callee bytes, callee, call site)
+        cuts = {root: set()}		# title -> the functions on the stack its depth was cut at
+        below = {}			# function -> the titles with a depth cut at it
         while stack:
             title, it, _site = stack[-1]
             pushed = False
             for dst, loc in it:
                 if dst in onstack:
                     self.recursion.add(dst)
+                    cuts[title].add(dst)
                 elif dst in self.memo:
+                    cuts[title] |= cuts.get(dst, set())
                     if self.memo[dst][0] > best[title][0]:
                         best[title] = (self.memo[dst][0], dst, loc)
                 else:
                     best[dst] = (0, None, None)
+                    cuts[dst] = set()
                     onstack.add(dst)
                     stack.append((dst, iter(list(self.calls(dst))), loc))
                     pushed = True
@@ -1737,9 +1744,16 @@ class Analysis:
             onstack.discard(title)
             b, nxt, loc = best[title]
             path = [(title, loc)] + (self.memo[nxt][1] if nxt is not None else [])
+            for t in below.pop(title, ()):
+                self.memo.pop(t, None)
+                cuts.pop(t, None)
             self.memo[title] = (self.frame(title) + self.charge_at(title) + b, path)
+            cuts[title].discard(title)
+            for t in cuts[title]:
+                below.setdefault(t, set()).add(title)
             if stack:
                 parent = stack[-1][0]
+                cuts[parent] |= cuts[title]
                 if self.memo[title][0] > best[parent][0]:
                     best[parent] = (self.memo[title][0], title, _site)
         return self.memo[root]
@@ -1885,7 +1899,8 @@ class Analysis:
 
     def incomplete(self, root):
         """Why a root's deepest chain may be short (after depth(root)): the first unresolved pointer call, function
-        whose frame is a guess and recursion the table doesn't bound that it reaches, each as text; [] when none"""
+        whose frame is a guess, frame that grows at run time and recursion the table doesn't bound that it reaches,
+        each as text; [] when none"""
         reach = self.reachable(root)
         why = []
         unres = sorted(loc for c, loc in self.unresolved if c in reach)
@@ -1894,6 +1909,10 @@ class Analysis:
         guessed = sorted(self.g.display(t) for t in self.guessed if t in reach)
         if guessed:
             why.append("%s's frame guessed" % guessed[0])
+        # "dynamic" without "bounded": alloca or a variable length array, whose size GCC doesn't give
+        grows = sorted(self.g.display(t) for t in reach if t in self.g.funcs and self.g.funcs[t].qual == "dynamic")
+        if grows:
+            why.append("%s's frame grows at run time" % grows[0])
         rec = sorted({self.g.display(t) for t in self.recursion if t in reach and not self.bounded(t)})
         if rec:
             why.append("recursion through %s" % rec[0])
@@ -2651,6 +2670,20 @@ def self_test_fpu(check):
         an.depth("t.c:task_b")
         check(not an.incomplete("t.c:task_b") and an.incomplete("t.c:task_a") == ["recursion through rec"],
               "a chain that may be short: recursion: %s" % an.incomplete("t.c:task_a"))
+        # head > mid > head, head > far: a task that enters the cycle at mid after another entered at head still gets
+        # far's bytes; and a frame of unknown size
+        g3 = Graph()
+        for n, b, q in (("t1", 0, "static"), ("t2", 0, "static"), ("head", 40, "static"), ("mid", 8, "static"),
+                        ("far", 900, "static"), ("vla", 16, "dynamic"), ("t3", 0, "static")):
+            g3.funcs[n] = Func(n, n, "c.c", 1, b, q)
+        g3.edges = {"t1": [("head", "")], "t2": [("mid", "")], "head": [("mid", ""), ("far", "")],
+                    "mid": [("head", "")], "t3": [("vla", "")]}
+        g3.index()
+        an3 = Analysis(g3, model, Table(), DEFAULT_LIB_BYTES, dis)
+        check((an3.depth("t1")[0], an3.depth("t2")[0]) == (940, 948), "a cycle entered at two functions: %s" %
+              ((an3.depth("t1")[0], an3.depth("t2")[0]),))
+        an3.depth("t3")
+        check(an3.incomplete("t3") == ["vla's frame grows at run time"], "a chain that may be short: a growing frame")
         t = Table()
         t.recursion.add("rec")
         an4 = Analysis(g, model, t, DEFAULT_LIB_BYTES, dis)

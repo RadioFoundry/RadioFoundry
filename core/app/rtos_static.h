@@ -9,7 +9,7 @@
 // and a build that doesn't fit fails to link instead of failing to create a task at start-up. Each call site holds one
 // object: it runs once, or only while its handle is NULL (as the lazy ones do). A task that deletes itself keeps its
 // stack, so its call site never creates it again. The arguments are those of the dynamic create functions; a task's
-// entry is a plain function name (its storage is named after it).
+// entry is a plain function name (its storage is named after it), and no two call sites share one.
 //
 // The idle and timer tasks get theirs from the kernel's application callbacks (rtos_static.c). What still comes from
 // the RTOS heap: app/rtos_heap.h. Only the heap's own file is built with dynamic allocation (the platform's

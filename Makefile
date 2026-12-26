@@ -568,7 +568,7 @@ ifeq ($(filter clean test print-config print-cc print-unsupported print-not-writ
 	print-vars ram-report,$(MAKECMDGOALS)),)
 $(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' | cmp -s - $(BUILD)/flags || \
 	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' > $(BUILD)/flags; \
-	rm -f $(OBJ) $(TR_USED); })
+	rm -f $(OBJ) $(TR_USED); find $(BUILD) -name '*.ci' -delete; })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
 	rm -f $(VERSION_OBJ) $(VERSION_TR); })
@@ -621,13 +621,13 @@ LTO_OFF = $(if $(filter 1,$(LTO)),$(if $(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),
 # The image for the stack sizes, without the stacks: the symbols task_stacks.o defines are left at 0, as only the code
 # is read from this one. No map or memory usage (the image's are the ones that count), and made even when it doesn't
 # fit: the image after it fails then, with the stacks sized (ram-report reads its map). LTO's call graphs, one per
-# partition: none left from a link with more partitions, and none kept with the code in the cache, which this link
-# empties
+# partition: none left from a link with more partitions or from an image linked before, and none kept with the code in
+# the cache, which this link empties
 comma := ,
 SIZING_LDFLAGS = $(filter-out -Wl$(comma)-Map=% -Wl$(comma)--print-memory-usage,$(LDFLAGS)) \
 	-Wl,--unresolved-symbols=ignore-all -Wl,--noinhibit-exec
 $(SIZING_ELF): $(filter-out $(TASK_STACKS_OBJ),$(OBJ)) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
-	@rm -f $@.ltrans*.ci$(if $(LTO_CACHE),; rm -rf $(LTO_CACHE); mkdir -p $(LTO_CACHE))
+	@rm -f $@.ltrans*.ci $(TARGET).elf.ltrans*.ci$(if $(LTO_CACHE),; rm -rf $(LTO_CACHE); mkdir -p $(LTO_CACHE))
 	$(CC) $(SIZING_LDFLAGS) -o $@ $(filter-out $(TASK_STACKS_OBJ),$(OBJ)) -lm
 # The image: the same LTO input, so the code comes from the cache, and the call graphs are $(SIZING_ELF)'s (any of
 # its own, from a link without the cache, are the same and go)
@@ -710,6 +710,13 @@ stack_check = python3 tools/stack_check.py --build $(BUILD) --label $(BOARD) --c
 	$(if $(1),--elf $(1)) --overhead $(STACK_OVERHEAD) \
 	$(if $(STACK_OVERHEAD_NOFPU),--overhead-nofpu $(STACK_OVERHEAD_NOFPU)) --margin $(STACK_MARGIN) $(STACK_IRQ) \
 	$(if $(filter 1,$(STACK_CHECK_REPORT_ONLY)),--report-only) $(STACK_CHECK_ARGS)
+# Other figures than the last run's (a platform's margin that changed, STACK_MARGIN=256): the stacks are sized and
+# checked again. Checked while the Makefile is read, as the flags are
+ifeq ($(filter clean test print-% ram-report,$(MAKECMDGOALS)),)
+STACK_FIGURES := $(STACK_OVERHEAD) $(STACK_OVERHEAD_NOFPU) $(STACK_MARGIN) $(STACK_IRQ) $(STACK_CHECK_REPORT_ONLY) $(filter-out -v,$(STACK_CHECK_ARGS))
+$(shell mkdir -p $(BUILD); echo '$(STACK_FIGURES)' | cmp -s - $(BUILD)/stack_figures || \
+	{ echo '$(STACK_FIGURES)' > $(BUILD)/stack_figures; rm -f $(STACK_SIZES_STAMP) $(STACK_CHECK_STAMP); })
+endif
 # The build (all, above) sizes the stacks and checks the image made with them; stack-check runs that check again
 # even when the image is unchanged
 stack-check: $(REGISTRY_JSON) $(TARGET).elf
