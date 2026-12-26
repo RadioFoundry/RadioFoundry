@@ -1287,11 +1287,24 @@ SITE_OFFSETS = (0, 12500, 37500, 50000)
 P2_LOAD_S = 40.0            # test_p25_trunk_phase2_load: the call,
 P2_LOAD_GAP_MS = 1000       # ... the longest wait of the idle task (the watchdog restarts at 3750)
 P2_LOAD_MAX = 0.6           # ... and the receive path's share of the time, the vocoder's slices of it included
+P2_VOICE_MIN = 0.8          # good voice frames of a Phase 2 call, of those sent: the radio joins a moment after the grant
 MIX_ROUNDS = 3          # a Phase 2 call then a Phase 1 call, three times (both TDMA carriers, both slots)
 MIX_GAP_S = 3.0         # from one call's end to the next call's grant
 MIX_HANG_S = 0.7        # each call holds its channel this long after its speech
 MIX_PEAK_MIN = 1000     # decoded speech peaks at thousands; silence or a gain-0 frame stays under 10
 MIX_HEARD_DB = 6.0      # the microphone: a call's loud 10 % of 100 ms windows over the room before the first grant
+
+
+def p2_voice_check(v0, v1, sent):
+    """The Phase 2 voice frames received without uncorrectable errors, against those the bench sent. The decoded peak
+    alone passes on a few frames"""
+    def grew(key):
+        return (as_int(v1.get("p25t.p2_" + key)) or 0) - (as_int(v0.get("p25t.p2_" + key)) or 0)
+
+    good = grew("voice") - grew("voice_bad")
+    print(f"Phase 2 voice: {good} good of {sent} frames sent, {grew('voice_bad')} bad; signaling {grew('pdus')} read, "
+          f"{grew('rs_fail')} not; channel lost {grew('lost')} times")
+    assert good >= P2_VOICE_MIN * sent, f"{good} good Phase 2 voice frames of {sent} sent, under {P2_VOICE_MIN:.0%}"
 
 
 @pytest.mark.hil_channels("dmr")
@@ -1303,7 +1316,8 @@ MIX_HEARD_DB = 6.0      # the microphone: a call's loud 10 % of 100 ms windows o
 def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
     """One Phase 2 call of P2_LOAD_S with the screen drawing: the receiver and the vocoder leave the processor time for
     the rest. The idle task runs at least every P2_LOAD_GAP_MS, the receive path takes under P2_LOAD_MAX of the time, and
-    the radio doesn't restart (a watchdog restart came within seconds of such a call's start, #1999)"""
+    the radio doesn't restart (a watchdog restart came within seconds of such a call's start, #1999). Most of the call's
+    voice frames arrive (P2_VOICE_MIN)"""
     sdr_bench.need_tx_mode("p25")
     freqs = [round(rig(pytestconfig, "p25-site-mhz") * 1e6) + d for d in SITE_OFFSETS]
     if "P25_TRUNK" not in radio.features():
@@ -1330,6 +1344,7 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
         for f in freqs:
             sdr_bench._tx_check(f / 1e6)
         radio.link.watchdog_clear_gap()
+        p2_0 = radio.view(["p25_p2"])
         up, seen, lost = as_int(radio.view(["link"])["uptime_ms"]), [], None
         with sdr_bench.lease():
             for f in freqs:
@@ -1356,7 +1371,9 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
         if lost:
             radio.reconnect(what="the link lost during the call")      # the codeplug edit is taken back over it
             pytest.fail(f"the radio restarted, or its link was lost, during the call ({lost})")
-    if not sum(c.get("ambe_frames", 0) for c in (done or {}).get("carriers", [])):
+        p2_1 = radio.view(["p25_p2"])
+    sent = sum(c.get("ambe_frames", 0) for c in (done or {}).get("carriers", []))
+    if not sent:
         skip("bench", "the bench transmitter sent no speech")
     assert len(seen) > P2_LOAD_S, f"the call was not followed ({len(seen)} readings on its channel)"
     gap = max(as_int(x["watchdog.max_gap_ms"]) for x in seen)
@@ -1364,6 +1381,7 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
     peak = max(as_int(x.get("voice.rx_peak")) or 0 for x in seen)
     print(f"\nPhase 2 call of {P2_LOAD_S:.0f} s: longest idle gap {gap} ms, receive {work} of {span} us, "
           f"decoded peak {peak}")
+    p2_voice_check(p2_0, p2_1, sent)
     assert peak >= MIX_PEAK_MIN, f"decoded to peak {peak}: the vocoder had no speech to decode"
     assert gap < P2_LOAD_GAP_MS, f"the idle task waited {gap} ms"
     if span:
@@ -1428,6 +1446,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, pytestconfig, tmp_path):
         for f in freqs:
             sdr_bench._tx_check(f / 1e6)
         v0 = radio.view(["core", "p25", "p25_trunk"])
+        p2_0 = radio.view(["p25_p2"])
         rec = None
         with sdr_bench.lease():
             for f in freqs:
@@ -1457,6 +1476,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, pytestconfig, tmp_path):
                     rec.wait(timeout=10)
         v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25", "p25_trunk"),
                             what="the reception ended")
+        p2_1 = radio.view(["p25_p2"])
     radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
 
@@ -1513,6 +1533,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, pytestconfig, tmp_path):
             assert (round(c["freq"] * 1e6), c["slot"]) in tuned[k], \
                 f"Phase 2 call {k} not followed to {c['freq']} MHz slot {c['slot']}: {sorted(tuned[k], key=str)}"
             assert peaks[k] >= MIX_PEAK_MIN, f"Phase 2 call {k} decoded to peak {peaks[k]}: no speech played"
+        p2_voice_check(p2_0, p2_1, sent["ambe_frames"])
         assert grew("p25.rx_calls") >= len(calls), f"{grew('p25.rx_calls')} receptions counted for {len(calls)} calls"
         # each call joins a moment after its grant: most of every call's frames, few of them bad
         want = int(len(calls) * speech_s / 0.02 * 0.8)
