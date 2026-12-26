@@ -59,6 +59,9 @@ void hrc_audio_pcm_speaker(bool on);
 #define HRC_AUDIO_PCM_OPS	.start = hrc_audio_pcm_start, .stop = hrc_audio_pcm_stop, \
 				.speaker_pcm = hrc_audio_pcm_speaker, .spk_pending = hrc_audio_pcm_spk_pending, \
 				.speaker_blocked = hrc_audio_pcm_speaker_blocked
+// hal_audio_t.spk_off_ms for a board whose route and amplifier are quiet within 5 ms: that and the microphone block
+// being filled as they switch
+#define HRC_AUDIO_PCM_SPK_OFF_MS	25
 extern const hal_audio_t hrc_audio_pcm;
 
 // Block, overrun and underrun counters for diagnostics (underruns: the speaker queue ran out with the FIFO taking

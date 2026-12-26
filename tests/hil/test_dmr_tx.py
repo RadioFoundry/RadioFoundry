@@ -466,7 +466,6 @@ PERMIT_LEVEL_DB = 1.5     # a header's level against the over's median (a beep o
 PERMIT_MUTED_BLOCKS = 6   # the permit's blocks after its first (7 x 20 ms), at least: its echo after it adds 3 more
 
 
-@pytest.mark.feature("beep")
 @pytest.mark.feature("dmr_voice")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -484,6 +483,8 @@ def test_host_link_idle_after_tx(radio, sdr_bench, pytestconfig):
     assert mode == "idle", f"host link mode {mode!r} after the over"
 
 
+@pytest.mark.feature("beep")
+@pytest.mark.feature("dmr_voice")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_or_modem
@@ -500,6 +501,8 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
     v = radio.view()
     if v.get("ch.no_beep") == "1":
         skip("state", f"the channel on {freq} MHz turns its beeps off (no beep): no talk permit to judge")
+    if d.get("dmr.permit_tone") == "0":
+        skip("no_hw", "this radio has no talk permit tone in DMR (dmr.permit_tone=0)")
     own = int(d["dmr.own_id"])
     # A volume at zero drops the beep before it is counted: hold one for the over, then put back what was in force
     f = radio.view(["features"])

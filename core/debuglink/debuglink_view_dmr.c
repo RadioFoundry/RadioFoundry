@@ -70,6 +70,9 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "dmr.active=%u\ndmr.codec=%u\ndmr.killed=%u\n", d->active, d->codec, d->killed);
 		// The modem plays and records the voice itself (CAP_MODEM_VOICE): no frames reach the voice layer
 		dl_text(t, "dmr.modem_voice=%u\n", board_modem_voice() ? 1u : 0u);
+		// The talk permit has a place in DMR here (dmr_configure): not where it can't sound on air nor before keying
+		dl_text(t, "dmr.permit_tone=%u\n", (board.caps & CAP_BEEP_NOT_ON_AIR) == 0 ||
+			!(RFOUNDRY_PACKET_MODEM && board.radio->dmr_wake_listen != NULL) ? 1u : 0u);
 		// Our overs can carry a GPS Info LC (hal_dmr_modem_t.tx_no_gps_lc)
 		dl_text(t, "dmr.tx_gps=%u\n", board.dmr != NULL && !board.dmr->tx_no_gps_lc ? 1u : 0u);
 		// The vocoder's TX state: here, as dmr_stats (the counters) fills most of a reply

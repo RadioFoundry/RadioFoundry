@@ -104,7 +104,7 @@ typedef struct {
 	// Beeps (CONFIG_BEEP)
 	uint8_t beep_level;	// 0 = silent .. 100: the loudest a beep gets (it follows the volume up to this)
 	bool key_beep;		// radio_req_beep(BEEP_KEY) sounds
-	bool talk_permit;	// DMR: the talk permit tone when the voice goes on air (channels without no_beep)
+	bool talk_permit;	// digital modes: the talk permit tone when a voice call starts (channels without no_beep)
 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)
 	// Signaling tones (sigtone.h), by sig_event_t: where each sounds in DMR and FM (sig_out_t), 0 = the radio's own
@@ -514,6 +514,7 @@ typedef struct {
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
 	bool aprs_tx;		// APRS has keyed the FM transmitter; the channel in ch is not the one on air
+	bool tx_hold;		// PTT is down and a tone plays before the radio keys: no channel change, as in RS_TX
 	bool rx_off_band;	// the channel's receive frequency is outside the board's bands: silent, and no TX either
 				// (here: a padding hole)
 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet

@@ -1553,6 +1553,10 @@ static void test_webctl_ctl(void)
 	ws_text(&a, "step?channel=-1");
 	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":409}") == 0);
 	fake_view.state = RS_IDLE;
+	fake_view.tx_hold = true;	// a tone plays before keying
+	ws_text(&a, "step?channel=1");
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":409}") == 0);
+	fake_view.tx_hold = false;
 	fake_view.hotspot = true;
 	ws_text(&a, "step?zone=1");
 	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":409}") == 0);

@@ -35,6 +35,8 @@ def _setup(radio, pytestconfig):
         skip("not_built", "built without DMR")
     if _amp_users(radio) is None:
         skip("not_built", "the board reports no speaker amplifier users (board.amp_users)")
+    if radio.view(["dmr"]).get("dmr.permit_tone") == "0":
+        skip("no_hw", "this radio has no talk permit tone in DMR (dmr.permit_tone=0): no beep starts the stream")
     return round(rig(pytestconfig, "dmr-freq") * 1e6)
 
 

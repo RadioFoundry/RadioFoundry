@@ -6,6 +6,7 @@
 // No RTOS here: radio_task.c serializes the calls, and the host tests drive it directly.
 #include <string.h>
 #include "board.h"
+#include "hal_time.h"
 #include "radio/voice_gain.h"
 #include "radio/radio_sm.h"
 #include "radio/tones.h"
@@ -198,6 +199,9 @@ static void step_update(radio_sm_t *sm)
 static void changed(radio_sm_t *sm)
 {
 	step_update(sm);	// every change that can move the width comes here
+#if PREKEY
+	sm->view.tx_hold = sm->pre_ms != 0;
+#endif
 	sm->serial++;
 }
 
@@ -298,6 +302,12 @@ static bool beep_shared_now(void)
 }
 #endif
 
+#if CONFIG_BEEP && RFOUNDRY_BEEP_BEFORE_KEY
+// Set from the talk permit until the transmission ends or is given up: the speaker's route closes and settles before
+// the key-up (spk_off_ms), and no key's beep opens it again
+static bool spk_off_due;
+#endif
+
 // A beep at the settings' level: mixed into the voice stream when one runs, else on its own stream
 static void beep(radio_sm_t *sm, uint8_t b)
 {
@@ -305,6 +315,18 @@ static void beep(radio_sm_t *sm, uint8_t b)
 	if (radio_tone_off(sm->set.tones_off, b)) {
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
 	}
+#if RFOUNDRY_BEEP_BEFORE_KEY
+	if (spk_off_due && (b == BEEP_KEY || b == BEEP_ERROR)) {
+		return;		// a key's would open the speaker's route again and hold the key-up back
+	}
+	const hal_audio_t *a = board.audio;
+	if (sm->view.state == RS_TX && !sm->view.tx_auto && a != NULL && a->speaker_blocked != NULL &&
+	    a->speaker_blocked()) {
+		// Nothing of it would sound, and the amplifier's switching would reach the microphone. The radio's own data
+		// bursts have no microphone, and end soon enough for the rest of a call alert's ring
+		return;
+	}
+#endif
 	beep_play((beep_t)b, beep_level_now(sm), beep_shared_now());
 #else
 	(void)sm;
@@ -321,7 +343,7 @@ _Static_assert(SIG_STEPS == 10, "radio_settings_t.sig_hz / sig_ms hold ten steps
 static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
 {
 #if CONFIG_SIG_TONES
-	return sm->view.ch.mode == RADIO_MODE_DMR ? sm->set.sig_dmr[ev] : sm->set.sig_fm[ev];
+	return sm->view.ch.mode == RADIO_MODE_FM ? sm->set.sig_fm[ev] : sm->set.sig_dmr[ev];
 #else
 	(void)sm;
 	(void)ev;
@@ -1788,6 +1810,27 @@ static bool tx_held(const radio_sm_t *sm)
 	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
+// When the mic path was last switched on (the transmitter keyed or, in the digital modes, armed) or gave its first
+// samples, whichever came last, for mic_gate
+static volatile uint32_t mic_on_ms;
+#if CONFIG_BEEP
+// The talk permit is about to play on air, or plays: the mic muted from the voice's start, so what is said before the
+// tone doesn't go out as a piece with a gap after it
+static volatile bool permit_mute;
+
+static inline void permit_mute_set(bool on)
+{
+	if (RFOUNDRY_BEEP_ON_AIR) {
+		permit_mute = on;
+	}
+}
+#endif
+
+static void mic_keyed(void)
+{
+	mic_on_ms = hal_millis();
+}
+
 static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
 	if (tx_held(sm)) {
@@ -1797,7 +1840,9 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 		tx_limit_refused(hz);
 		return false;
 	}
-	return board.radio->tx(hz, bw, power, tone);
+	bool ok = board.radio->tx(hz, bw, power, tone);
+	mic_keyed();
+	return ok;
 }
 
 static uint8_t tx_check(const radio_sm_t *sm)
@@ -1938,22 +1983,125 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
-#if CONFIG_DMR || CONFIG_SIG_TONES
-// A beep is playing or its audio is still in the board's buffers: a hold before keying (the DMR talk permit, the FM
-// start tone) waits for it, so none of it is left to reach the modulator
+// A tone before keying (the digital modes' talk permit, the FM start tone): the shortest hold, which covers the tone's
+// start (only queued by then), and the longest (a chain of 900 ms and a margin), as DMR_CALL_PERMIT_MAX_MS
+#define PREKEY_MIN_MS		40u
+#define PREKEY_MAX_MS		1200u
+
+#if PREKEY || (CONFIG_DMR && RFOUNDRY_BEEP_BEFORE_KEY)
+#if CONFIG_BEEP
+static uint32_t spk_down_ms;	// since when the speaker's route is closed, 0: not seen closed yet
+#endif
+
+// A beep is playing or its audio is still in the board's buffers: a hold before keying waits for it, so none of it is
+// left to reach the modulator or the microphone
 static bool permit_busy(void)
 {
 #if CONFIG_BEEP
 	const hal_audio_t *a = board.audio;
-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+	if (beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending())) {
+		spk_down_ms = 0;
+		return true;
+	}
+	if (!spk_off_due || a == NULL || a->spk_off_ms == 0) {
+		return false;
+	}
+	if (beep_route_up(voice_streaming())) {	// the talk permit's, or a beep's in the wait
+		beep_route_end();
+		spk_down_ms = 0;
+		return true;
+	}
+	if (spk_down_ms == 0) {
+		spk_down_ms = hal_millis();
+	}
+	return hal_millis() - spk_down_ms < a->spk_off_ms;
 #else
 	return false;
 #endif
 }
 #endif
 
+// --- The talk permit: one tone, setting and place for every digital mode of a radio. As the voice goes on air, the mic
+// muted under it, or on a board whose beeps can't sound then (CAP_BEEP_NOT_ON_AIR) before it keys, while it still
+// receives. DMR holds in its call stack once the call is admitted (permit_hold_ms), the air-framed modes in prekey_start
+// below ---
+
+#if CONFIG_DMR || (CONFIG_AIR && (PREKEY || CONFIG_BEEP))
+// The board's beeps sound while it transmits a digital mode
+static inline bool permit_on_air(void)
+{
+	return RFOUNDRY_BEEP_ON_AIR && (!RFOUNDRY_BEEP_BEFORE_KEY || (board.caps & CAP_BEEP_NOT_ON_AIR) == 0);
+}
+
+// Whether it sounds on this channel: the radio's own tone when the setting is the default (and the talk permit is on),
+// else the start of transmission tone's sequence when it is set to sound on the speaker
+static bool permit_on(const radio_sm_t *sm)
+{
+	if (!CONFIG_BEEP || sm->view.ch.no_beep) {
+		return false;
+	}
+	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_local_on(sm, SIG_EV_BEGIN);
+}
+
+// Whether it sounds before keying here
+static inline bool permit_before_key(const radio_sm_t *sm)
+{
+	return !permit_on_air() && permit_on(sm);
+}
+
+// hal_audio_t.tx_soon: from that tone until the transmission ends or didn't come
+static void tx_soon(bool on)
+{
+#if RFOUNDRY_BEEP_BEFORE_KEY && CONFIG_BEEP
+	static bool told;
+	spk_off_due = false;	// set again as the tone plays
+	if (on != told && board.audio != NULL && board.audio->tx_soon != NULL) {
+		told = on;
+		board.audio->tx_soon(on);
+	}
+#else
+	(void)on;
+#endif
+}
+
+static void permit_play(radio_sm_t *sm)
+{
+	if (!permit_on(sm)) {
+		return;
+	}
+	if (!permit_on_air()) {
+		tx_soon(true);
+	}
+	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
+		beep(sm, permit_on_air() ? BEEP_TX_PERMIT : BEEP_TX_PERMIT_SHORT);
+	} else {
+		sig_local(sm, SIG_EV_BEGIN);
+	}
+#if CONFIG_BEEP
+#if RFOUNDRY_BEEP_BEFORE_KEY
+	spk_off_due = !permit_on_air() && beep_busy();	// not at volume 0
+	spk_down_ms = 0;
+#endif
+	permit_mute_set(permit_on_air() && beep_busy());
+#endif
+}
+#endif
+
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
 #if CONFIG_DMR
+// Before a step of the stack that can start our voice: dmr_follow plays the talk permit only after it. radio_sm_poll
+// ends the mute if none came
+static void permit_mute_arm(const radio_sm_t *sm)
+{
+#if CONFIG_BEEP
+	if (sm->ptt && sm->view.dmr.state != RDMR_TX && permit_on_air() && permit_on(sm)) {
+		permit_mute_set(true);
+	}
+#else
+	(void)sm;
+#endif
+}
+
 static void add_name(radio_sm_t *sm, const contact_t *c)
 {
 	if (sm->name_count >= RADIO_NAMES_MAX || c->name[0] == '\0') {
@@ -2069,37 +2217,8 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 	return (uint8_t)(s > 30u ? 30u : s);
 }
 
-// The talk permit before keying (CAP_BEEP_NOT_ON_AIR): the hold's minimum covers the beep's start (beep_busy is true
-// from beep_play on); the hold lasts while the beep plays or its audio is still in the board's buffers, so none of it
-// is left to reach the modulator
-#define PERMIT_HOLD_MIN_MS	40u
 // Longest our DMR end tone waits for the audio path to open after the transmission (the engine's last burst)
 #define DMR_END_WAIT_MS		400u
-
-// Whether the DMR talk permit sounds on the speaker: the radio's own tone when the setting is the default (and the
-// talk permit is on), else the start of transmission tone's sequence when it is set to sound there
-static bool permit_local(const radio_sm_t *sm)
-{
-	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_local_on(sm, SIG_EV_BEGIN);
-}
-
-static void permit_play(radio_sm_t *sm, uint8_t b)
-{
-	if (sm->view.ch.no_beep || !permit_local(sm)) {
-		return;
-	}
-	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
-		beep(sm, b);
-	} else {
-		sig_local(sm, SIG_EV_BEGIN);
-	}
-}
-
-// Whether the talk permit sounds before keying on this channel: the board can't play it on air, and it is on
-static bool permit_before_key(const radio_sm_t *sm)
-{
-	return CONFIG_BEEP && (board.caps & CAP_BEEP_NOT_ON_AIR) != 0 && permit_local(sm) && !sm->view.ch.no_beep;
-}
 
 // A scan that carries digital monitor from stop to stop (any but dual watch)
 static bool scan_carries_hear_all(const radio_sm_t *sm)
@@ -2247,10 +2366,14 @@ static void dmr_configure(radio_sm_t *sm)
 	}
 	sm->em_cfg_serial = dmr_emergency_config_serial();
 #endif
-	if (permit_before_key(sm)) {
-		cfg.permit_hold_ms = PERMIT_HOLD_MIN_MS;
+#if RFOUNDRY_BEEP_BEFORE_KEY
+	// Not on a board whose transmit set-up leaves it deaf (dmr_wake_listen): it is on that set-up before the stack's hold,
+	// where the tone can't sound
+	if (permit_before_key(sm) && !(RFOUNDRY_PACKET_MODEM && board.radio->dmr_wake_listen != NULL)) {
+		cfg.permit_hold_ms = PREKEY_MIN_MS;
 		cfg.permit_busy = permit_busy;
 	}
+#endif
 	if (board_modem_voice())
 		cfg.tx_ahead = MODEM_VOICE_TX_AHEAD;
 #if CONFIG_DMR_TRUNK
@@ -2871,26 +2994,19 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 	}
 	outputs(sm);
 
-	// Talk permit when the voice goes on air (unless turned off in the settings), call end when a call we played
-	// ends (neither on no-beep channels). A board whose beeps can't sound on air plays a short permit before keying
-	// instead, in the stack's hold (permit_seq)
-	bool early = (board.caps & CAP_BEEP_NOT_ON_AIR) != 0;
-	uint8_t permit = early ? BEEP_TX_PERMIT_SHORT : BEEP_TX_PERMIT;
-	if (cv->wake_admits != sm->dmr_wake_admits) {
+	// Talk permit in the stack's hold before it keys (permit_seq), as the voice goes on air on a board without that hold,
+	// or when a short press woke the repeater after PTT was let go (wake_admits); call end when a call we played ends
+	// (neither on no-beep channels)
+	if (cv->wake_admits != sm->dmr_wake_admits || cv->permit_seq != sm->dmr_permit_seq) {
 		sm->dmr_wake_admits = cv->wake_admits;
-		permit_play(sm, permit);	// a short press: the repeater woke after PTT was let go
-	}
-	if (cv->permit_seq != sm->dmr_permit_seq) {
 		sm->dmr_permit_seq = cv->permit_seq;
-		if (permit_before_key(sm)) {
-			permit_play(sm, BEEP_TX_PERMIT_SHORT);	// the stack holds the key-up until it has played
-		}
+		permit_play(sm);
 	}
 	uint8_t st = sm->view.dmr.state;
 	if (st != sm->dmr_prev_state) {
 		if (!sm->view.ch.no_beep) {
-			if (st == RDMR_TX && !early) {
-				permit_play(sm, BEEP_TX_PERMIT);
+			if (st == RDMR_TX && permit_on_air()) {
+				permit_play(sm);
 			} else if (sm->dmr_prev_state == RDMR_RX && (st == RDMR_IDLE || st == RDMR_RX_OTHER) &&
 				   sm->view.state != RS_TX_DENIED) {	// a refusal's idle: the call plays on
 				// The call heard ended: the radio's call end tone, unless the channel free tone is set
@@ -3088,6 +3204,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	dmr_gps_tx(sm, now_ms);
 #endif
 	sig_air_dmr(sm, SIG_EV_BEGIN);
+	permit_mute_arm(sm);
 	dmr_call_ptt(true);
 	dmr_call_poll(now_ms);
 	dmr_follow(sm, now_ms);
@@ -7167,16 +7284,41 @@ static void fm_lead_start(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-#if CONFIG_SIG_TONES
-// The longest the keying waits for the FM start tone to play out: the longest chain (900 ms) and some margin
-#define FM_PREKEY_MAX_MS	1200u
-// ... and the shortest: the tone's first block is only queued by then (as PERMIT_HOLD_MIN_MS)
-#define FM_PREKEY_MIN_MS	40u
+#if PREKEY
+// PTT waits, still receiving, while a tone plays: prekey_poll keys once it is over
+static void prekey_start(radio_sm_t *sm, uint32_t now_ms)
+{
+	sm->pre_ms = now_ms != 0 ? now_ms : 1;
+	changed(sm);
+}
 
+// The hold's end: the keying goes on in ptt_down's second pass, which checks the channel again, or on a trunked channel
+// where the grant left it (p25t_tick)
+static void prekey_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint32_t held = now_ms - sm->pre_ms;
+	if (sm->pre_ms == 0 || held < PREKEY_MIN_MS || (held < PREKEY_MAX_MS && permit_busy())) {
+		return;
+	}
+	sm->pre_ms = 0;
+	sm->pre_go = 1;
+#if CONFIG_P25_TRUNK
+	if (sm->p25_req) {
+		changed(sm);
+		return;
+	}
+#endif
+	sm->ptt = false;
+	ptt_down(sm, now_ms);
+	sm->pre_go = 0;
+}
+#endif
+
+#if CONFIG_SIG_TONES && PREKEY
 // Whether the FM start tone's speaker copy plays before the transmitter keys. A board with CAP_BEEP_NOT_IN_FM_TX can't
 // play the speaker while it transmits FM: its modem mixes the speaker PCM into the modulator, so the codec doesn't play
-// it then, or its speaker amplifier is off. So the copy plays in a short receive-only hold, as the DMR talk permit does
-// (permit_before_key), and the carrier follows. Not when the modem's sidetone plays it with the
+// it then, or its speaker amplifier is off. So the copy plays in a short receive-only hold, as the digital modes' talk
+// permit does, and the carrier follows. Not when the modem's sidetone plays it with the
 // on-air copy (lead_side), nor with the host's audio, which has no start tone
 static bool fm_start_before_key(const radio_sm_t *sm)
 {
@@ -7189,20 +7331,6 @@ static bool fm_start_before_key(const radio_sm_t *sm)
 	}
 #endif
 	return true;
-}
-
-// The hold's end: the tone has played out, and the keying goes on in ptt_down's second pass, which checks the channel again
-static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
-{
-	uint32_t held = now_ms - sm->fm_pre_ms;
-	if (held < FM_PREKEY_MIN_MS || (held < FM_PREKEY_MAX_MS && permit_busy())) {
-		return;
-	}
-	sm->fm_pre_ms = 0;
-	sm->ptt = false;
-	sm->fm_pre_go = 1;
-	ptt_down(sm, now_ms);
-	sm->fm_pre_go = 0;
 }
 #endif
 
@@ -7436,6 +7564,9 @@ static void air_retry(radio_sm_t *sm, uint32_t now_ms)
 // transmission, and the transmitter goes off. Called from dmr_end, so every path that takes the modem stops them too
 static void air_stop(radio_sm_t *sm)
 {
+#if PREKEY
+	sm->pre_ms = 0;
+#endif
 	sm->air_retry_ms = 0;
 #if CONFIG_P25
 	radio_p25_end();
@@ -7469,6 +7600,44 @@ static void air_stop(radio_sm_t *sm)
 #endif
 }
 
+// Why an air mode can't key now, TXDENY_NONE if it can
+static uint8_t air_refusal(const radio_sm_t *sm)
+{
+	const radio_air_ops_t *o = air_ops(sm);
+
+	if (!o->running()) {
+		return TXDENY_REFUSED;		// no engine on this board (no provider, no fit, no memory)
+	}
+	if (o->no_tx != NULL && o->no_tx()) {
+		return TXDENY_AIR_NO_TX;	// the provider receives this profile only
+	}
+	if (board.modem_version_unsupported != NULL && board.modem_version_unsupported()) {
+		return TXDENY_MODEM_VERSION;
+	}
+	if (board_modem_voice() && dmr_call_modem_fault()) {
+		return TXDENY_MODEM_FAULT;	// its encoder gives no voice while it restarts: the over would be silent
+	}
+	return TXDENY_NONE;
+}
+
+// The talk permit before an air mode keys (permit_before_key), unless it can't key: true while PTT waits for the tone
+static bool air_permit(radio_sm_t *sm, uint32_t now_ms)
+{
+#if PREKEY
+	uint8_t played = sm->pre_go;
+	sm->pre_go = 0;
+	if (played == 0 && sm->pre_ms == 0 && permit_before_key(sm) && air_refusal(sm) == TXDENY_NONE) {
+		permit_play(sm);
+		prekey_start(sm, now_ms);
+	}
+	return sm->pre_ms != 0;
+#else
+	(void)sm;
+	(void)now_ms;
+	return false;
+#endif
+}
+
 // PTT on an air mode's channel, tx_check passed: the header queued, the transmitter keyed at the channel's power, the
 // provider started (hal_air.h: it keys only inside that). A refusal after the engine began ends at its AIR_TX_DONE
 // in air_tick, which switches off
@@ -7476,23 +7645,13 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 	const radio_air_ops_t *o = air_ops(sm);
+	uint8_t why = air_refusal(sm);
 
-	if (!o->running()) {
-		deny(sm, TXDENY_REFUSED);	// no engine on this board (no provider, no fit, no memory)
+	if (why != TXDENY_NONE) {
+		deny(sm, why);
 		return;
 	}
-	if (o->no_tx != NULL && o->no_tx()) {
-		deny(sm, TXDENY_AIR_NO_TX);	// the provider receives this profile only
-		return;
-	}
-	if (board.modem_version_unsupported != NULL && board.modem_version_unsupported()) {
-		deny(sm, TXDENY_MODEM_VERSION);
-		return;
-	}
-	if (board_modem_voice() && dmr_call_modem_fault()) {
-		deny(sm, TXDENY_MODEM_FAULT);	// its encoder gives no voice while it restarts: the over would be silent
-		return;
-	}
+	mic_keyed();		// the encoder runs from here, before the board's tx() switches the mic path on
 	bool primed = o->tx_prepare();
 	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 	if (!primed) {
@@ -7519,6 +7678,22 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	}
 	air_poll(sm);			// the engine's transmit state in the view now, not at the next tick
 	changed(sm);
+}
+
+// An air mode's voice call: keyed, with its talk permit on a board that can sound it on air
+static void air_talk(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+{
+#if CONFIG_BEEP
+	permit_mute_set(permit_on_air() && permit_on(sm));
+	air_key(sm, now_ms, hz);
+	if (sm->air_keyed && sm->view.state == RS_TX && permit_on_air()) {
+		permit_play(sm);
+	} else {
+		permit_mute_set(false);
+	}
+#else
+	air_key(sm, now_ms, hz);
+#endif
 }
 
 // The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET, RREQ_YSF_SET): the engine takes them now
@@ -7560,6 +7735,20 @@ static void p25t_ptt(radio_sm_t *sm)
 	changed(sm);
 }
 
+// PTT let go: a request not granted yet is dropped, and a grant not keyed on yet given back (the follower takes PTT up
+// as the end of a request alone: the grant would hold the voice channel until its limit)
+static void p25t_ptt_drop(radio_sm_t *sm)
+{
+	if (!radio_p25_trunked()) {
+		return;
+	}
+	if (sm->p25_req) {
+		radio_p25_trunk_talk_end();	// (nothing to end without a grant)
+	}
+	radio_p25_trunk_ptt(false);
+	sm->p25_req = false;
+}
+
 // A frequency the follower gives us to transmit on: the board's transmit bands, and no listen-only band
 static bool p25t_tx_ok(uint32_t hz)
 {
@@ -7599,16 +7788,21 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->p25_req && !sm->air_tx) {
 		uint32_t hz = 0;
 		uint8_t r = radio_p25_trunk_talk(&hz);
-		if (r == RADIO_P25T_GO) {
+		if (r == RADIO_P25T_GO && sm->ptt && p25t_tx_ok(hz) && air_permit(sm, now_ms)) {
+			// Keyed on the same grant once the tone is over
+		} else if (r == RADIO_P25T_GO) {
 			sm->p25_req = false;
 			if (!sm->ptt) {
 				radio_p25_trunk_talk_end();	// released meanwhile
 			} else if (!p25t_tx_ok(hz)) {
 				radio_p25_trunk_talk_end();
+#if PREKEY
+				sm->pre_go = 0;
+#endif
 				deny(sm, TXDENY_BAND);
 			} else {
 				sm->p25_talk = true;
-				air_key(sm, now_ms, hz);
+				air_talk(sm, now_ms, hz);
 				if (!sm->air_tx) {
 					sm->p25_talk = false;	// refused before the engine began: no AIR_TX_DONE to end it
 					radio_p25_trunk_talk_end();
@@ -7617,6 +7811,10 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 			changed(sm);
 		} else if (r == RADIO_P25T_FAIL) {
 			sm->p25_req = false;
+#if PREKEY
+			sm->pre_ms = 0;		// the grant lost under its tone: the wait's end would press PTT again
+			sm->pre_go = 0;
+#endif
 			radio_p25_trunk_ptt(false);
 			radio_p25_poll(&sm->view.p25);	// its twhy now
 			if (sm->ptt) {
@@ -7640,6 +7838,9 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	const radio_air_ops_t *o = air_ops(sm);
 
+#if PREKEY
+	prekey_poll(sm, now_ms);
+#endif
 	if (air_poll(sm)) {
 		changed(sm);
 	}
@@ -7823,7 +8024,10 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		}
 #endif
 		if (!sm->air_tx) {
-			air_key(sm, now_ms, sm->view.ch.tx_hz);
+			if (air_permit(sm, now_ms)) {
+				return;
+			}
+			air_talk(sm, now_ms, sm->view.ch.tx_hz);
 		}		// else the last transmission is still ending: air_tick keys again once it is done
 		return;
 	}
@@ -7836,14 +8040,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-#if CONFIG_SIG_TONES
+#if CONFIG_SIG_TONES && PREKEY
 	// The start tone on the speaker plays first on a board that can't play it while it transmits FM (fm_start_before_key)
-	uint8_t pre = sm->fm_pre_go;
-	sm->fm_pre_go = 0;
+	uint8_t pre = sm->pre_go;
+	sm->pre_go = 0;
 	if (pre == 0 && fm_start_before_key(sm)) {
-		sm->fm_pre_ms = now_ms != 0 ? now_ms : 1;	// fm_prekey_poll keys once it has played
 		sig_local(sm, SIG_EV_BEGIN);
-		changed(sm);
+		prekey_start(sm, now_ms);
 		return;
 	}
 #endif
@@ -7873,7 +8076,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
 	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
 #endif
-#if CONFIG_SIG_TONES
+#if CONFIG_SIG_TONES && PREKEY
 	if (pre == 1) {
 		side = true;	// played before keying
 	}
@@ -7899,12 +8102,12 @@ static void satellite_arm(radio_sm_t *sm, uint32_t now_ms)
 	}
 	subtone_t normal_tone = sm->view.ch.tx_tone;
 	sm->view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 744u };
-#if CONFIG_SIG_TONES
-	sm->fm_pre_go = 2;	// it needs the carrier at once
+#if PREKEY
+	sm->pre_go = 2;	// it needs the carrier at once
 #endif
 	ptt_down(sm, now_ms);
-#if CONFIG_SIG_TONES
-	sm->fm_pre_go = 0;
+#if PREKEY
+	sm->pre_go = 0;
 #endif
 	sm->view.ch.tx_tone = normal_tone;
 	if (sm->view.state != RS_TX || !sm->ptt) {
@@ -7928,10 +8131,17 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 	sm->ptt = false;
 	activity(sm, now_ms);
-#if CONFIG_SIG_TONES
-	if (sm->fm_pre_ms != 0) {
-		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
+#if PREKEY
+	sm->pre_go = 0;		// a trunked grant's tone that no key-up followed: the next PTT plays its own
+	if (sm->pre_ms != 0) {
+		sm->pre_ms = 0;		// let go before it keyed: nothing went on air, so no end tone
+#if CONFIG_P25_TRUNK
+		p25t_ptt_drop(sm);
+#endif
 		changed(sm);
+		if (sm->retune_pending) {
+			tune(sm, now_ms);	// as fm_tx_end: receive settings changed while the tone played
+		}
 		return;
 	}
 #endif
@@ -7939,10 +8149,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 		roger = false;		// the host sends its own audio, tones included
 	}
 #if CONFIG_P25_TRUNK
-	if (radio_p25_trunked()) {
-		radio_p25_trunk_ptt(false);	// a request not granted yet is dropped
-		sm->p25_req = false;
-	}
+	p25t_ptt_drop(sm);
 #endif
 #if CONFIG_AIR
 	if (sm->air_tx && sm->view.state == RS_TX) {
@@ -9405,31 +9612,35 @@ static bool speaker_dropped_on_air(bool tx_start)
 }
 #endif
 
-#if CONFIG_DMR && CONFIG_BEEP
-// The mic gate of the AMBE voice path (ambeVoiceSetMicGate: DMR, NXDN and YSF DN): a beep's echo, or a sound on the
-// speaker's second output (it plays later than the stream's), unless a host audio session's samples replace the mic
-// (they never hear the speaker) or the speaker has been dropped on air long enough. Audio task
-static bool dmr_mic_gate(bool tx_start)
+#if CONFIG_DMR || CONFIG_IMBE
+// The mic gate of every digital mode, asked by both voice paths (ambeVoiceSetMicGate, imbeVoiceSetMicGate): the board's
+// mic path still settling after it switched on, a beep's echo, or a sound on the speaker's second output (it plays
+// later than the stream's). Not a host audio session's samples in place of the mic, nor the speaker's sound once the
+// speaker has been dropped on air long enough. Audio task
+static bool mic_gate(bool tx_start)
 {
-	bool dropped = speaker_dropped_on_air(tx_start);	// first: it counts every block
+	bool dropped = false;
+#if CONFIG_BEEP
+	dropped = speaker_dropped_on_air(tx_start);	// first: it counts every block
+#endif
 #if CONFIG_NET_USRP
 	if (audio_mux_host_mic()) {
 		return false;
 	}
 #endif
-	if (dropped) {
-		return false;
+	if (tx_start) {
+		mic_keyed();	// a modem that starts the converter late: the path settles from its first samples
 	}
-	return beep_mic_echo() || spk_aux_busy(board.audio);
-}
+	if (hal_millis() - mic_on_ms < board.radio->mic_settle_ms) {
+		return true;
+	}
+#if CONFIG_BEEP
+	return !dropped && ((RFOUNDRY_BEEP_ON_AIR && permit_mute) || beep_mic_echo() || spk_aux_busy(board.audio));
+#else
+	(void)dropped;
+	(void)tx_start;
+	return false;
 #endif
-
-#if CONFIG_IMBE && CONFIG_BEEP
-// The mic gate of the full-rate voice path (imbeVoiceSetMicGate: P25 and YSF VW): a beep's echo, unless the speaker
-// has been dropped on air long enough. Audio task
-static bool imbe_mic_gate(bool tx_start)
-{
-	return !speaker_dropped_on_air(tx_start) && beep_mic_echo();
 }
 #endif
 
@@ -9543,8 +9754,8 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_BEEP
 	ambeVoiceSetMixer(beep_mix);	// beeps while the voice stream owns the PCM audio
-	ambeVoiceSetMicGate(dmr_mic_gate);	// ... and kept off the air: the mic hears the speaker
 #endif
+	ambeVoiceSetMicGate(mic_gate);
 #if CONFIG_DMR_DATA_CORE
 	data_init(sm);
 #endif
@@ -9564,8 +9775,8 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_IMBE
 #if CONFIG_BEEP
 	imbeVoiceSetMixer(beep_mix);
-	imbeVoiceSetMicGate(imbe_mic_gate);
 #endif
+	imbeVoiceSetMicGate(mic_gate);
 #endif
 
 	kv_load(sm, now_ms);
@@ -10419,6 +10630,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
 	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
+#if PREKEY
+	busy = busy || sm->pre_ms != 0;				// ... or while a tone plays before keying: PTT is down
+#endif
 #if CONFIG_AIR_RAW
 	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
 #endif
@@ -11077,6 +11291,21 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, b);
 	}
 	beep_service(shared, now_ms);
+	if (RFOUNDRY_BEEP_ON_AIR && permit_mute && !beep_busy()) {
+		permit_mute_set(false);	// the mic gate counts out the echo
+	}
+#if RFOUNDRY_BEEP_BEFORE_KEY && (CONFIG_DMR || CONFIG_AIR)
+	bool soon = sm->view.state == RS_TX;
+#if PREKEY
+	soon = soon || sm->pre_ms != 0;
+#endif
+#if CONFIG_DMR
+	soon = soon || dmr_tx_phase(dmr_call_view()->phase);
+#endif
+	if (!soon) {
+		tx_soon(false);
+	}
+#endif
 #endif
 #if CONFIG_VIBRATE
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
@@ -11105,7 +11334,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_APRS_AFSK
 		aprs = sm->aprs_phase != APRS_RF_OFF;
 #endif
-		if (sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
+		bool busy = sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm);
+#if PREKEY
+		busy = busy || sm->pre_ms != 0;	// PTT is down: a tune would drop it
+#endif
+		if (busy) {
 			sm->retune_due = false;
 			sm->retune_pending = true;
 		} else if (!aprs) {
@@ -11239,10 +11472,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 
-#if CONFIG_SIG_TONES
-	if (sm->fm_pre_ms != 0) {
-		fm_prekey_poll(sm, now_ms);
-		if (sm->fm_pre_ms != 0) {
+#if CONFIG_SIG_TONES && PREKEY
+	if (sm->pre_ms != 0) {
+		prekey_poll(sm, now_ms);
+		if (sm->pre_ms != 0) {
 			outputs(sm);
 			return;		// still playing the start tone
 		}
@@ -11454,6 +11687,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_DMR
 	if (sm->dmr_running) {
+		permit_mute_arm(sm);
 		dmr_call_poll(now_ms);
 		dmr_follow(sm, now_ms);
 		one_shot_follow(sm, now_ms);

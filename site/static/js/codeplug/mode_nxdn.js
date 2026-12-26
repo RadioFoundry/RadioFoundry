@@ -73,7 +73,7 @@ export const nxdnKind = {
 	contacts: true,
 	ownFreqs: true,
 	defaultTx: true,
-	recordFields: ["contact", "dmrId"],
+	recordFields: ["contact", "dmrId", "noBeep"],
 	flags: {},
 	// in the params only when set: the traffic key the channel transmits with
 	optionalParams: ["txKeyId"],

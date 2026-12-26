@@ -564,9 +564,10 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
   in both directions, checked on the radio. The standard installation leaves audio linking out to save memory. To add
   it, turn on **Audio linking (USRP over UDP, port 34001)** in a **Custom** build
   ([Installing](02-installing.md#install-with-the-web-installer)).
-- No beeps while transmitting: the radio's beep path would put them on the air. A beep still playing when the
-  transmission ends is heard from then on. The DMR talk permit tone is a single short beep played just before the
-  radio transmits, while the screen shows ADMITTED ([DMR](09-dmr.md#the-talk-permit-tone)).
+- No beeps while transmitting: the radio's beep path would put them on the air. This includes the TOT warning tone
+  during a digital call, so watch the time-out on the screen. In every digital mode, the talk permit tone is a single
+  short beep played just before the radio transmits. In DMR, the screen shows ADMITTED meanwhile
+  ([DMR](09-dmr.md#the-talk-permit-tone)).
 - The signal strength in dBm is uncalibrated: strong signals read high.
 - No vibration alerts: RadioFoundry doesn't drive a vibration motor on it, and **Settings > Sound > Vibrate** isn't in the
   image.
@@ -920,6 +921,8 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   With a DMR channel there it watches for a signal, and while the selected channel is quiet the radio goes over to
   decode the call and comes back after it.
 - FM transmit, DTMF, VOX and APRS beacons work on the radio.
+- No beeps while transmitting. On P25, NXDN and YSF channels, the talk permit tone is one short beep just before the
+  radio transmits. DMR channels have no talk permit tone on this radio yet.
 - Air band receive (108-137 MHz, AM) needs the KTMicro receiver. Some radios carry an RDA5807 in its place, which
   has FM broadcast only: on those the air band stays silent
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)). While the air band plays, dual

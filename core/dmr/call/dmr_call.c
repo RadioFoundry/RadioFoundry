@@ -2088,7 +2088,7 @@ static void tx_access(uint32_t now)
 		tx_wakeup(now);
 	} else if (slot_unverified(now)) {
 		return;		// no permit until admitted: the verify can still end in a deny or a wake-up
-	} else if (s.cfg.permit_hold_ms != 0 && !s.permit_done) {
+	} else if (RFOUNDRY_BEEP_BEFORE_KEY && s.cfg.permit_hold_ms != 0 && !s.permit_done) {
 		s.tx = TX_PERMIT;	// admitted: the talk permit sounds now, while we still receive
 		permit_begin(now);
 	} else {
@@ -2296,6 +2296,7 @@ static void tx_poll(uint32_t now)
 		} else if (!before(now, s.deadline))
 			tx_wakeup(now);
 		break;
+#if RFOUNDRY_BEEP_BEFORE_KEY
 	case TX_PERMIT: {
 		uint32_t held = now - s.permit_ms;
 
@@ -2312,6 +2313,7 @@ static void tx_poll(uint32_t now)
 			tx_start_voice(now);
 		break;
 	}
+#endif
 	case TX_ON: {
 		// PTT release and the time-out end the call at a superframe boundary, which only a modem that sends bursts
 		// reaches: one without slot timing would hold us here, keyed, for good. Through a repeater, before the first

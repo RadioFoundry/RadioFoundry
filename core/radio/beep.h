@@ -22,7 +22,7 @@ typedef enum {
 	BEEP_NONE,
 	BEEP_KEY,		// a key press
 	BEEP_ERROR,		// a key that does nothing here, a refused request
-	BEEP_TX_PERMIT,		// DMR: on air, talk now
+	BEEP_TX_PERMIT,		// a digital mode: on air, talk now
 	BEEP_TX_DENY,		// PTT refused, or the transmission was cut (time-out)
 	BEEP_CALL_END,		// DMR: the call heard has ended
 	BEEP_TOT_WARN,		// the TX time-out is near
@@ -31,7 +31,7 @@ typedef enum {
 	BEEP_SCAN_HOLD,		// the scan stopped on a signal (unused by default)
 	BEEP_EMERGENCY,		// DMR: someone's emergency heard (alarm or emergency call; core/dmr/dmr_emergency.h)
 	BEEP_MESSAGE,		// a text message arrived (the UI, if Settings > Sound > Message tone)
-	BEEP_TX_PERMIT_SHORT,	// DMR: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
+	BEEP_TX_PERMIT_SHORT,	// the same, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ; PCM route only
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
@@ -60,7 +60,7 @@ typedef struct {
 	uint32_t shared;	// patterns mixed into the voice stream (no lead-in of their own)
 	uint32_t leads;		// silent lead-in blocks played on the own stream
 	uint32_t warms;		// times the amplifier was powered up ahead of a sound (hal_audio_t.speaker_warm)
-	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
+	uint8_t last;		// the last pattern given to beep_play (beep_t), played or dropped
 } beep_stats_t;
 
 #define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)
@@ -154,6 +154,10 @@ bool beep_mix(int16_t *spk);
 // same audio task as beep_mix, before it in the block
 bool beep_mic_echo(void);
 #define BEEP_ECHO_BLOCKS	3	// 60 ms: the speaker's block is heard in the mic's two blocks later (I2S, on the radio)
+// The speaker is still routed for a beep, its hold included; shared as for beep_play. beep_route_end: the hold ends at the
+// next block, for a caller that knows the tail has played (hal_audio_t.spk_pending)
+bool beep_route_up(bool shared);
+void beep_route_end(void);
 // Whether a pattern is still playing (as last seen by the audio side)
 bool beep_busy(void);
 // The pattern's segments (for tests and docs); count returned

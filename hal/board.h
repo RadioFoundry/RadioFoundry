@@ -53,9 +53,9 @@ enum {
 	// The radio has no battery (a mobile on a fixed supply). The core shows no battery icon, percentage, menu item or
 	// warning, never refuses to transmit for a battery, and reports no battery level. Unset: a battery radio
 	CAP_NO_BATTERY	= 1u << 7,
-	// Beeps can't sound while the radio transmits DMR (they share the modulator's audio path and are held off it). The
-	// talk permit then plays before the first burst: DMR voice keys after a short hold in which the radio still
-	// receives and the tone sounds (dmr_call_config_t.permit_hold_ms)
+	// Beeps can't sound while the radio transmits a digital mode (they share the modulator's audio path and are held off
+	// it). The talk permit then plays before the radio keys: every digital mode's voice call waits a short time in which
+	// the radio still receives and the tone sounds (dmr_call_config_t.permit_hold_ms, prekey_start in radio_sm.c)
 	CAP_BEEP_NOT_ON_AIR = 1u << 8,
 	// The DMR modem encodes and plays the voice itself (a baseband with its own vocoder and codec path): voice bits
 	// never reach the MCU, so DMR voice needs no board.vocoder, and what works on the voice bits (privacy, recording,
@@ -69,7 +69,7 @@ enum {
 	CAP_LED_SCAN_FLASH = 1u << 11,
 	// Beeps can't sound while the radio transmits FM (the speaker is off, or its audio path is held off the modulator).
 	// An FM start tone set to sound on the speaker then plays before keying: the transmitter keys once it has played
-	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX
+	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in a digital mode's
 	CAP_BEEP_NOT_IN_FM_TX = 1u << 12,
 };
 

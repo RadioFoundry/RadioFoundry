@@ -82,7 +82,7 @@ static const hal_cps_t cps = {
 // The shared PCM audio; the core sets the beeps' level (hal_radio_t.volume_db10). No amplifier hang
 // (hal_audio_t.speaker_warm): its own off pop, alone in the quiet after a beep, was louder than the beep's (**HW**, by
 // microphone); the amplifier comes on at the beep's first sound instead (gd88_path_sound)
-static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS };
+static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS, .spk_off_ms = HRC_AUDIO_PCM_SPK_OFF_MS };
 #endif
 
 // The support info (docs/spec/support-info.md 2): SoC A's RF chips, the part and ID register each read at start-up.
@@ -105,9 +105,13 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	return true;
 }
 
+#if !RFOUNDRY_BEEP_BEFORE_KEY
+#error "set BOARD_BEEP_BEFORE_KEY := y in board.mk: without it the talk permit plays on air"
+#endif
+
 const board_t board = {
 	.name = "GD-88",
-	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
+	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | CAP_BEEP_NOT_ON_AIR | (CONFIG_DMR ? CAP_DMR : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),

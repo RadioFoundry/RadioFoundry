@@ -4,7 +4,7 @@
 // speaker_source; during a transmission the TX path owns PTB14 and 0x47). Table-free, so the host test
 // (boards/dm32/tests/audioRouteTest.c) checks both boards' levels. The two board options:
 // - by_mode: PTB14 follows the mode (FM low, DMR high), set at channel entry;
-//   otherwise it is PTB15's complement
+//   otherwise it is PTB15's complement, and low from the tone before a digital transmission on (tx_soon)
 // - af_gated: in FM the FD6818's AF output is muted (0x47 bits 11:8 cleared) unless the speaker plays FM receive audio
 //   or APRS listens: muted before a tone, opened with the squelch; otherwise it stays on
 #ifndef DM32_AUDIO_ROUTE_H
@@ -18,6 +18,7 @@ typedef struct {
 	bool pcm;		// a tone or DMR voice plays through the codec
 	bool rx_audio;		// the squelch is open
 	bool aprs_listen;	// APRS takes the FD6818's audio through the HR_C7000
+	bool tx_soon;		// a digital transmission follows, or is on (hal_audio_t.tx_soon)
 } dm32_audio_state_t;
 
 typedef struct {
@@ -35,7 +36,7 @@ static inline dm32_audio_route_t dm32_audio_route(dm32_audio_state_t s, bool by_
 	return (dm32_audio_route_t){
 		.fd6818_spk = analog,
 		.fm_play = fm_open && s.aprs_listen,
-		.path_pin = by_mode ? !s.fm : !analog,
+		.path_pin = by_mode ? !s.fm : !analog && (s.fm || !s.tx_soon),
 		.af_on = !af_gated || !s.fm || (!s.pcm && (s.rx_audio || s.aprs_listen)),
 	};
 }

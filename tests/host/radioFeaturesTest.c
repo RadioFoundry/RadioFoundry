@@ -40,6 +40,7 @@ typedef struct {
 } sig_t;
 
 static uint32_t now;
+uint32_t hal_millis(void) { return now; }
 
 static struct {
 	uint32_t rx_hz;
@@ -247,7 +248,9 @@ static bool a_start(audio_block_cb_t cb, void *ctx)
 }
 static void a_stop(void) { aud.streaming = false; aud.cb = NULL; aud.stops++; }
 static void a_pcm(bool on) { aud.pcm = on; }
-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm };
+static bool mic_soon;	// hal_audio_t.tx_soon
+static void a_soon(bool on) { mic_soon = on; }
+static hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .tx_soon = a_soon };
 
 // The amplifier hang hook (hal_audio_t.speaker_warm)
 static int warm_calls;
@@ -4989,11 +4992,11 @@ static void test_dmr_beeps(void)
 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && aud.starts == starts);
 	ambe_voice_stats_t vs;
 	ambeVoiceGetStats(&vs);
-	// The permit is 7 blocks (BEEP_TX_PERMIT, 140 ms): muted from the block after the first to BEEP_ECHO_BLOCKS
-	// after the last
-	CHECK(vs.tx_mic_muted == 6 + BEEP_ECHO_BLOCKS);
+	// The permit is a lead-in block and 7 more (BEEP_TX_PERMIT, 140 ms): muted from the first to BEEP_ECHO_BLOCKS
+	// after the last, in one piece
+	CHECK(vs.tx_mic_muted == 1 + 7 + BEEP_ECHO_BLOCKS);
 	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted && v_enc_blocks > vs.tx_mic_muted + 10);
-	CHECK(v_enc_first == 1 && v_enc_last == v_enc_blocks);
+	CHECK(v_enc_first == vs.tx_mic_muted + 1 && v_enc_last == v_enc_blocks);
 	req(RREQ_PTT, 0);
 	run(1000);
 	// A host audio session's samples in place of the mic never hear the speaker: nothing is muted
@@ -5765,14 +5768,16 @@ static void test_sig_dmr_air(void)
 	req(RREQ_ZONE_POS, 5);
 	run(50);
 	settings(set_sig_dmr_end_air_chirp);
+	ambe_voice_stats_t vs;
+	ambeVoiceGetStats(&vs);
+	uint32_t ovf = vs.tx_overflows;		// (they count on from the tests before)
 	req(RREQ_PTT, 1);
 	run(600);
 	CHECK(v_enc_tone == 0);
 	req(RREQ_PTT, 0);
 	run(2000);
-	ambe_voice_stats_t vs;
 	ambeVoiceGetStats(&vs);
-	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 6 && vs.tx_overflows == 0 && !ambeVoiceTxToneBusy());
+	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 6 && vs.tx_overflows == ovf && !ambeVoiceTxToneBusy());
 	// ... and the guard's silence after it is encoded too (the transmission ends after it, not with the tone)
 	CHECK(v_enc_blocks >= v_enc_last + SIG_AIR_END_GUARD_MS / 20);
 
@@ -5819,6 +5824,9 @@ static void test_sig_dmr_air(void)
 	CHECK(v_enc_tone == 0);
 }
 
+static void no_wake_listen(bool listen) { (void)listen; }
+static bool spk_gone(void) { return true; }
+
 static void test_dmr_permit_before_key(void)
 {
 	beep_stats_t b0, b1;
@@ -5833,13 +5841,92 @@ static void test_dmr_permit_before_key(void)
 	req(RREQ_PTT, 1);
 	run(10);
 	beep_get_stats(&b1);
-	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && sim.tx_begins == begins && b1.played == b0.played + 1);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && sim.tx_begins == begins && b1.played == b0.played + 1 && mic_soon);
 	run(600);
 	beep_get_stats(&b1);
-	CHECK(sm.view.dmr.state == RDMR_TX && sim.tx_begins == begins + 1 && b1.played == b0.played + 1);
+	CHECK(sm.view.dmr.state == RDMR_TX && sim.tx_begins == begins + 1 && b1.played == b0.played + 1 && mic_soon);
 	req(RREQ_PTT, 0);
 	run(1000);
-	CHECK(sm.view.state == RS_IDLE);
+	CHECK(sm.view.state == RS_IDLE && !mic_soon);
+
+	// The speaker's route is closed for hal_audio_t.spk_off_ms before it keys: on the beep's own stream, and mixed into
+	// the voice stream the first over started. Volume 0 plays nothing, so nothing waits. The last over's tone is over
+	// before the radio task looks again (held up by another task)
+	fake_audio.spk_off_ms = 60;
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	for (int over = 0; over < 4; over++) {
+		uint32_t down = 0, held = 0;
+		CHECK(ambeVoiceStreaming() == (over != 0));
+		uint8_t level = sm.set.beep_level;
+		sm.set.beep_level = over == 2 ? 0 : level;
+		req(RREQ_PTT, 1);
+		if (over == 3) {
+			run(10);
+			for (int i = 0; i < 6; i++) {
+				aud.cb(mic, spk, NULL);
+			}
+			CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && !beep_busy() && aud.pcm);
+		}
+		for (; sm.view.dmr.state != RDMR_TX && held < 1000; held += 5) {
+			down = aud.pcm ? 0 : down + 5;
+			run(5);
+		}
+		CHECK(sm.view.dmr.state == RDMR_TX && !aud.pcm);
+		CHECK(over == 2 ? held <= 60 : down >= 60 && down <= 75);
+		sm.set.beep_level = level;
+		req(RREQ_PTT, 0);
+		run(1000);
+	}
+	// In that wait the key and error beeps are left out, and any other opens the route again: closed again, and the whole wait from
+	// there
+	for (int alert = 0; alert < 2; alert++) {
+		req(RREQ_PTT, 1);
+		for (int i = 0; i < 100 && (beep_busy() || aud.pcm); i++) {
+			run(5);
+		}
+		run(30);
+		CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && !aud.pcm);
+		beep_get_stats(&b0);
+		if (alert == 0) {
+			req(RREQ_BEEP, BEEP_ERROR);
+		}
+		req(RREQ_BEEP, alert ? BEEP_MESSAGE : BEEP_KEY);
+		beep_get_stats(&b1);
+		CHECK(b1.played == b0.played + (uint32_t)alert);
+		uint32_t down = 0, held = 0;
+		for (; sm.view.dmr.state != RDMR_TX && held < 1000; held += 5) {
+			down = aud.pcm ? 0 : down + 5;
+			run(5);
+		}
+		CHECK(sm.view.dmr.state == RDMR_TX && !aud.pcm);
+		CHECK(alert ? down >= 60 && down <= 75 : held <= 45);
+		if (alert == 0) {
+			req(RREQ_PTT, 0);
+			run(1000);
+		}
+	}
+	// A beep in the over, where the board drops the speaker's audio, doesn't route the speaker: nothing would sound
+	fake_audio.speaker_blocked = spk_gone;
+	req(RREQ_BEEP, BEEP_TOT_WARN);
+	bool routed = false;
+	for (int i = 0; i < 40; i++) {
+		run(5);
+		routed = routed || aud.pcm;
+	}
+	CHECK(sm.view.dmr.state == RDMR_TX && !routed);
+	// The radio's own data burst has no microphone: a call alert's ring is started in it
+	beep_get_stats(&b0);
+	sm.view.tx_auto = true;
+	req(RREQ_BEEP, BEEP_CALL_ALERT);
+	sm.view.tx_auto = false;
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1);
+	fake_audio.speaker_blocked = NULL;
+	req(RREQ_PTT, 0);
+	run(1000);
+	fake_audio.spk_off_ms = 0;
 
 	// Talk permit off (the stack is configured again): no hold, no beep
 	settings(set_no_permit);
@@ -5851,9 +5938,29 @@ static void test_dmr_permit_before_key(void)
 	CHECK(sm.view.dmr.state != RDMR_TX_PERMIT && sim.tx_begins == begins + 1);
 	run(600);
 	beep_get_stats(&b1);
+	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played && !mic_soon);
+	req(RREQ_PTT, 0);
+	run(1000);
+
+	// A board deaf on its DMR transmit set-up (dmr_wake_listen): on it before the hold could start, so no hold and no tone
+	static hal_radio_t deaf;
+	deaf = *board.radio;
+	deaf.dmr_wake_listen = no_wake_listen;
+	board.radio = &deaf;
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	beep_get_stats(&b0);
+	begins = sim.tx_begins;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.set.talk_permit && sm.view.dmr.state != RDMR_TX_PERMIT && sim.tx_begins == begins + 1);
+	run(600);
+	beep_get_stats(&b1);
 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played);
 	req(RREQ_PTT, 0);
 	run(1000);
+	board.radio = &fake_radio;
 	board.caps = caps;
 }
 
@@ -5895,6 +6002,47 @@ static void test_dmr_short_press_wake(void)
 	CHECK(sm.view.state == RS_IDLE);
 
 	chans[6].tx_hz = 438500000;
+}
+
+// The microphone is muted before the stack puts our voice on air, from the PTT and from the poll once a repeater woke:
+// the audio task may ask before the talk permit is played
+static int begins_seen;
+static bool begin_muted;	// at the last, the voice's: a repeater's wake-up is one too
+static bool begin_seen(dmr_timing_t timing, int8_t ts, dmr_access_t access)
+{
+	begins_seen++;
+	begin_muted = ambeVoiceMicGate()(false);
+	return sim_modem.tx_begin(timing, ts, access);
+}
+
+static void test_dmr_permit_mute(void)
+{
+	const hal_dmr_modem_t *saved = board.dmr;
+	static hal_dmr_modem_t seen;
+
+	seen = *saved;
+	seen.tx_begin = begin_seen;
+	board.dmr = &seen;
+	for (int repeater = 0; repeater < 2; repeater++) {
+		start();
+		if (repeater != 0) {
+			chans[6].tx_hz = 443500000;
+			req(RREQ_ZONE_POS, 0);
+		}
+		req(RREQ_ZONE_POS, 5);
+		run(50);
+		CHECK(sm.view.dmr.rmo == (repeater != 0));
+		sim.wake_repeater_on_csbk = true;
+		begins_seen = 0;
+		begin_muted = false;
+		req(RREQ_PTT, 1);
+		run(2000);
+		CHECK(sm.view.dmr.state == RDMR_TX && begins_seen == 1 + repeater && begin_muted);
+		req(RREQ_PTT, 0);
+		run(1000);
+	}
+	chans[6].tx_hz = 438500000;
+	board.dmr = saved;
 }
 
 // DTMF on FM (radio-features.md 3.7): a key's tone lasts at least RADIO_DTMF_MIN_MS and as long as it is held, digits
@@ -6268,6 +6416,7 @@ int main(void)
 	test_sig_dmr_air();
 	test_tone_keys();
 	test_dmr_short_press_wake();
+	test_dmr_permit_mute();
 	test_vibrate();
 	test_host_audio();
 	printf("# radioFeaturesTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

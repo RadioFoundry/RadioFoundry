@@ -45,3 +45,5 @@ MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=110 -DRADIO_SCAN_FM_PROB
 BOARD_HELD_STAR_QUICK := y
 # Switched off with a held power button (hal/hal_traits.h)
 BOARD_POWER_BUTTON := y
+# No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
+BOARD_BEEP_BEFORE_KEY := y

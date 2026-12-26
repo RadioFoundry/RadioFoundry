@@ -21,6 +21,7 @@ static int checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 static uint32_t now;
+uint32_t hal_millis(void) { return now; }
 
 static struct {
 	uint32_t rx_hz;

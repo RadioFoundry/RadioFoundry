@@ -190,6 +190,7 @@ static volatile bool fm_af_ready;
 #define AMP_SIDE	0x40u	// the transmitted tone's sidetone
 #define AMP_BCAST	0x04u	// the broadcast receiver (dm32_bcast_audio)
 static uint8_t amp_users;	// AMP_* bits (the debug link's board.amp_users)
+static volatile bool tx_soon;	// a digital transmission's talk permit plays: PTB14 already as it sets it (tx_soon_set)
 
 static void speaker_source(void);
 static void rx_gate(void);
@@ -1000,7 +1001,8 @@ static void status(radio_status_t *st)
 // The speaker hears one of two sources (PTB15, checked on the radio): 1 = the FD6818's audio output directly (FM
 // receive), 0 = the HR_C7000's codec output (beeps, DMR voice). PTB15 = 1 also takes the FD6818's audio off the
 // HR_C7000's ADC, so DMR receive finds no sync while it is high. PTB14 is driven as its complement, as on the other
-// FD6818 board; during a transmission the TX path owns PTB14 (the microphone route).
+// FD6818 board, but low from the tone before a digital transmission on (tx_soon); during a transmission the TX path
+// owns PTB14 (the microphone route).
 //
 // While APRS listens the HR_C7000 must hear the FD6818 all the time (its FM receive audio is what the demodulator
 // gets, squelch open or not), so PTB15 stays 0 and an open squelch plays FM through the HR_C7000's own FM playback
@@ -1011,7 +1013,7 @@ static void speaker_source(void)
 {
 	dm32_audio_route_t r = dm32_audio_route((dm32_audio_state_t){
 		.fm = mode == RADIO_MODE_FM, .transmitting = transmitting, .pcm = pcm_on, .rx_audio = rx_audio,
-		.aprs_listen = aprs_listen,
+		.aprs_listen = aprs_listen, .tx_soon = tx_soon,
 	}, BOARD_PATH_PIN_BY_MODE, BOARD_FM_AF_GATED);
 	bool gate = BOARD_FM_AF_GATED && fm_af_ready && !transmitting && fd.bus != NULL;
 	if (gate && !r.af_on) {
@@ -1056,6 +1058,20 @@ static void amp(uint8_t who, bool on)
 	hrc_pin_write(PIN_AMP_EN, amp_users != 0);
 	hrc_irq_restore(s);
 }
+
+#if CONFIG_DMR
+// The microphone's path switches with the tone, not at the key-up: the step it makes there is over before the voice
+static void tx_soon_set(bool on)
+{
+	uint32_t s = hrc_irq_save();	// speaker_source also runs from the audio task
+	tx_soon = on;
+	speaker_source();
+	hrc_irq_restore(s);
+}
+
+// The amplifier's step as it goes off takes 70 ms to die away in the microphone (**HW**)
+const hal_audio_t dm32_audio = { HRC_AUDIO_PCM_OPS, .spk_off_ms = 70, .tx_soon = tx_soon_set };
+#endif
 
 uint8_t dm32_amp_users(void)
 {
@@ -1232,6 +1248,9 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 
 const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,
+	// PTB14 switches to the codec at the key-up when no talk permit plays before it. The core doesn't know which key-ups
+	// those are, so every one is muted this long. Nothing switches on a board that sets the pin by the mode
+	.mic_settle_ms = BOARD_PATH_PIN_BY_MODE ? 0 : 20,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

@@ -222,7 +222,7 @@ the board has a staging area, `model` the stamped model when there is one ([imag
 | `status?changes` / `status` | the status only when the zone or channel changes / whenever it changes (the default) |
 
 A text frame whose second byte is a letter is a request in words; `select` and `step` are in 8. Only an error is answered, `{"err":N}`: 400 malformed,
-403 from beyond the host, 409 refused now (transmitting, a hotspot; `gps` on a radio without one). Otherwise the
+403 from beyond the host, 409 refused now (transmitting or a tone playing before the key-up, a hotspot; `gps` on a radio without one). Otherwise the
 status that follows shows the result: it has `zone pos zone_name channel_number codeplug`, so it doubles as the
 change notice.
 
@@ -385,7 +385,7 @@ comes in the status (`zone pos zone_name channel_number codeplug`).
 
 - Zones and positions are 0-based indexes, the same in every request and in the status.
 - ASCII, at most 124 bytes (a `/ws` frame).
-- Refused: 400 (malformed, out of range), 403 (from beyond the host), 409 (transmitting or hotspot mode). Nothing is
+- Refused: 400 (malformed, out of range), 403 (from beyond the host), 409 (transmitting, a tone playing before the key-up, or hotspot mode). Nothing is
   asked of the radio then.
 - The requests are the radio core's own (`radio_req_zone`, `radio_req_zone_pos`, `radio_req_channel_step`, and
   `radio_req_vfo` to leave the VFO), so the UI's refusals apply, at most one every 20 ms as rigctld's: steps that come
@@ -441,7 +441,7 @@ send a packet from the radio's address to any destination through the host's MAC
   tried again, a callsign change, turned off. `netSvcTest.pcap` is checked by tshark.
 - Host, zone, channel and GPS over `/ws` (`netSvcCases.c`, `test_webctl_ctl`): the status's position, zone name
   (Latin-1 as `\u00XX`) and codeplug count, selects (the VFO left, the knob held), each malformed or out of range
-  request (400), 409 while transmitting or a hotspot, steps adding up, zone steps wrapping both ways, a channel step
+  request (400), 409 while transmitting, about to or a hotspot, steps adding up, zone steps wrapping both ways, a channel step
   from the VFO, `status?changes` (nothing for the signal or the clock; a move, a fast knob, the talk target, the
   codeplug count, the VFO's frequency and mode), the fixes (one per GPS second, unknown fields left out, none without
   a fix, none after `gps?off`, 409 without a GPS), 403 from beyond the host. HIL: `tests/hil/test_webctl_ctl.py`.
