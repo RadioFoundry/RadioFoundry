@@ -2979,8 +2979,15 @@ static void testManyControl(void)
 static bool h_tunes(uint32_t hz) { return hz != HZ_CC1 && hz != HZ_VA; }
 static bool h_tunes_18(uint32_t hz) { return hz == LIST_HZ(18); }
 
+static void list_next_same(void *ctx)
+{
+	(void)ctx;
+	list_cfg.cc_list = !list_cfg.cc_list;
+}
+
 static void testUntunable(void)
 {
+	static const p25_follow_cc_t by_number[] = { { .chan = 0x3004 } };
 	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 }, { .hz = HZ_CC2 } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
@@ -3013,6 +3020,19 @@ static void testUntunable(void)
 	mk_rfss(b, P25_TSBK_ADJ, SYSID, 5, 0x1010);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).learned == 1, "one in them");
+	// Neighbors heard before their identifier, which then puts them off the bands: a usable one takes a place of theirs
+	for (uint16_t ch = 0x200A; f.nlearn < P25_FOLLOW_LEARN; ch += 0x1000) {
+		mk_rfss(b, P25_TSBK_ADJ, SYSID, 6, ch);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+	}
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 7, 0x1020);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(f.learn[1] == 0x200A && f.learn[P25_FOLLOW_LEARN - 1] != 0x1020, "full");
+	mk_iden(b, P25_OP_IDEN_UP, 2, 0, 851006250u, 50);	// channel 0x200A is HZ_VA
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 7, 0x1020);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(f.learn[1] == 0x1020 && f.nlearn == P25_FOLLOW_LEARN, "its place taken: %x", f.learn[1]);
 	p25_follow_end(&f);
 
 	// The grant that answers our request
@@ -3033,6 +3053,19 @@ static void testUntunable(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).req == P25_REQ_NO_CHAN && view(&f).state == P25_FOLLOW_CONTROL && ntunes == 1,
 	      "our grant refused: %u, %u tunes", view(&f).req, ntunes);
+	p25_follow_end(&f);
+
+	// Several lists by channel number alone, no identifier: nothing to tune, so the receiver is on the channel's own
+	// frequency and the system is found there
+	h.next_list = list_next_same;
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 1, .cc = by_number,
+				       .cc_more = true };
+	ntunes = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, 300);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == 0, "found by number alone: %u", view(&f).state);
 	p25_follow_end(&f);
 
 	// Several lists, only one channel of the last in the bands: what is heard in the wait is not the first list's

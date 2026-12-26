@@ -42,7 +42,7 @@ static void count8(uint8_t *c)
 
 static void tune(p25_follow_t *f, uint32_t hz, uint8_t what, uint32_t id)
 {
-	f->tuning = true;
+	f->tuning = f->tuned = true;
 	f->acc.heard = false;
 	if (f->hooks->tune)
 		f->hooks->tune(hz, what, id, f->ctx);
@@ -158,9 +158,17 @@ static void cc_learn(p25_follow_t *f, uint16_t ch)
 	for (uint8_t i = 0; i < f->nlearn; i++)
 		if (f->learn[i] == ch)
 			return;
-	if (f->nlearn < P25_FOLLOW_LEARN) {
-		f->learn[f->nlearn++] = ch;
-		f->view.learned = f->nlearn;
+	// A free place, or one learned before its identifier said that the receiver can't tune there
+	uint8_t at = 0;
+	for (; at < f->nlearn; at++) {
+		hz = chan_hz(f, f->learn[at]);
+		if (hz && !tunes(f, hz))
+			break;
+	}
+	if (at < P25_FOLLOW_LEARN) {
+		f->learn[at] = ch;
+		if (at == f->nlearn)
+			f->view.learned = ++f->nlearn;
 	}
 }
 
@@ -204,8 +212,8 @@ static void hunt_wait(p25_follow_t *f)
 		tune(f, f->view.cc_hz, P25_FOLLOW_TUNE_CONTROL, 0);
 }
 
-// Tune the candidate view.cc; one with no frequency yet, or none the receiver can tune to, is passed over. After the last, the system's next list if it has
-// one (the tick loads it)
+// Tune the candidate view.cc; one with no frequency yet, or none the receiver can tune to, is passed over. After the
+// last, the system's next list if it has one (the tick loads it)
 static void hunt_try(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
@@ -839,9 +847,10 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 
 	if ((st != P25_FOLLOW_HUNT || f->phase == PH_LIST) && st != P25_FOLLOW_CONTROL)
 		return;
-	// Waiting on nothing (the first list has none the receiver can tune to): it is still on another list's channel,
-	// which this list can't name. The next pass finds it there
-	if (st == P25_FOLLOW_HUNT && f->phase == PH_BACKOFF && !f->view.cc_hz && c->cc_more)
+	// Waiting on nothing (the first list has none the receiver can tune to) after a tune: the receiver is still on
+	// another list's channel, which this list can't name. The next pass finds it there. Never tuned, it is on the
+	// channel's own frequency, where a system programmed by number alone gives its identifiers
+	if (st == P25_FOLLOW_HUNT && f->phase == PH_BACKOFF && !f->view.cc_hz && f->tuned)
 		return;
 	if (c->nac != P25_NAC_ANY && nac != c->nac) {
 		// Another system on the frequency
