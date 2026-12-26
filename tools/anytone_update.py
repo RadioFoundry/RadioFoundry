@@ -22,7 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry"))
-from rfoundry import anytone as at, boards as rfoundryboards, stamp  # noqa: E402
+from rfoundry import anytone as at, boards as rfoundryboards, manifest, stamp  # noqa: E402
 
 
 def self_test():
@@ -88,6 +88,8 @@ def main(argv=None):
             ap.error("give an image, --restore or --probe")
         if not a.probe:
             at.check_fits(board, addr, data, board.restore_end if a.restore else None)
+            if not a.restore:
+                manifest.check_bl2(board, data)
             print("plan     %d bytes to 0x%08X in %d frames, %s" % (len(data), addr, at.frames_needed(len(data)),
                   "stock firmware for %s" % " or ".join(sorted(spi)) if spi else "RadioFoundry"))
             if a.dry_run:
@@ -114,7 +116,7 @@ def main(argv=None):
             return 1
         radio.write(addr, data, progress=progress_bar)
         print("done     the radio installs the image and restarts")
-    except (at.UpdateError, stamp.StampError, OSError) as e:
+    except (at.UpdateError, manifest.ManifestError, stamp.StampError, OSError) as e:
         print("anytone_update: %s" % e, file=sys.stderr)
         return 1
     return 0

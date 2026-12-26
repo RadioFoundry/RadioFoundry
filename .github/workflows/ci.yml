@@ -34,6 +34,7 @@ on:
       - "drivers/**"
       - "hal/**"
       - "platform/**"
+      - "stub/**"
       - "tests/**"
       - "third_party/**"
       - "tools/**"

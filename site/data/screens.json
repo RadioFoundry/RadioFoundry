@@ -103,6 +103,12 @@
    "group": "home",
    "needs": []
   },
+  "home_vfo_entry_large_text": {
+   "group": "home",
+   "needs": [
+    "VFO"
+   ]
+  },
   "home_monitor": {
    "group": "home",
    "needs": []

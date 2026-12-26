@@ -63,6 +63,7 @@ void bsOutboundReset(bsOutbound_t *o)
 		slot_clear(o, s);
 		s->voice_open = false;
 		s->lc_valid = false;
+		memset(s->f, 0, sizeof(s->f));
 	}
 }
 
@@ -245,6 +246,7 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 			o->st.closed++;
 		} else if ((uint32_t)(now_ms - s->last_push_ms) >= BS_OUT_STREAM_LOST_MS) {
 			s->voice_open = false;
+			memset(s->f, 0, sizeof(s->f));
 			make_idle(out);
 			o->st.idle++;
 		} else {
@@ -266,6 +268,11 @@ void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t 
 		}
 		make_idle(out);
 		o->st.idle++;
+	}
+
+	(void)dmrFecPrivacyFieldOfHeader(out->kind, out->payload, out->len, s->f);
+	if ((out->kind == DMR_BURST_VOICE) && (out->voice_index == 5)) {
+		*emb_lc = s->f;
 	}
 
 	// The CACH before this burst (split-duplex.md 5.2). Its AT speaks for the inbound slot a slot later (-1 4.5 figure
@@ -311,7 +318,8 @@ static void put_sync(uint8_t *burst, uint64_t sync)
 }
 
 // A voice burst (ETSI TS 102 361-1 9.1): 108 + 108 AMBE bits around the middle 48, which is the BS voice sync on A,
-// else the EMB (8 + 8 bits, LCSS by position) around 32 embedded bits: the fragments of emb_lc on B-E, null on F
+// else the EMB (8 + 8 bits, LCSS by position) around 32 embedded bits: the fragments of emb_lc on B-E, its first 4 bytes
+// on F
 static void raw_voice(const dmr_tx_burst_t *b, uint8_t cc, const uint8_t *emb_lc, uint8_t *burst)
 {
 	const uint8_t *v = (b->len >= DMR_VOICE_BYTES) ? b->payload : SILENCE;
@@ -326,6 +334,8 @@ static void raw_voice(const dmr_tx_burst_t *b, uint8_t cc, const uint8_t *emb_lc
 
 			dmr_emb_lc_encode(emb_lc, frag);
 			memcpy(middle + 1, frag[index - 1], 4);
+		} else if (emb_lc != NULL) {
+			memcpy(middle + 1, emb_lc, 4);
 		}
 		middle[5] = (uint8_t)emb;
 	}

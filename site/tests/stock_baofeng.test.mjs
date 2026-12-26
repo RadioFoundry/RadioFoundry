@@ -243,12 +243,27 @@ test("openFile: a data flash read and a stock backup convert; a backup taken on 
 	await assert.rejects(openFile("backup.zip", rf), (e) => e.code === "backup_no_codeplug");
 });
 
+test("a dump with RadioFoundry's codeplug beside the stock one gives RadioFoundry's, with Chinese names too", async () => {
+	const radios = [{ id: "made-up", codeplug: { base: 0x700000, end: 0x1000000 } }];
+	for (const name of ["Made Up", "\u9891\u9053", "A\u2192B"]) {
+		const m = empty();
+		for (let n = 1; n <= 8; n++) m.channels.push({ ...newChannel(m), number: n, name: `${name} ${n}` });
+		const d = new Uint8Array(0x1000000).fill(0xFF);
+		d.set(sample().read());
+		d.set(encode(m).bytes, 0x700000);
+		const f = await openFile("data-memory.bin", d, { radios });
+		assert.deepEqual([f.kind, decode(f.image).channels.map((c) => c.name)], ["image", m.channels.map((c) => c.name)]);
+		assert.equal(detect(d, "data-memory.bin", radios).id, "openfw-image");
+	}
+});
+
 test("Tools page: a data flash read converts to a RadioFoundry codeplug image and to qdmr YAML; so does a stock backup", async () => {
 	const b = sample().read();
 	assert.equal(detect(b, "data-memory.bin").id, "dm32-stock");
 	const full = new Uint8Array(0x1000000).fill(0xFF);
 	full.set(b);
-	assert.equal(detect(full, "data-memory.bin").id, "dm32-stock");
+	const radios = [{ id: "made-up", codeplug: { base: 0x700000, end: 0x1000000 } }];
+	assert.equal(detect(full, "data-memory.bin", radios).id, "dm32-stock");
 	const [toImg, toYaml] = convertersFor("dm32-stock");
 	const img = await toImg.convert(b, "data-memory.bin");
 	assert.equal(img.name, "data-memory-rfoundry.bin");
@@ -261,6 +276,8 @@ test("Tools page: a data flash read converts to a RadioFoundry codeplug image an
 		[{ file: "original-channels.bin", what: "c7000-data-start", addr: 0, data: b, complete: true }]);
 	const fromBackup = await convertersFor("rfoundry-backup")[0].convert(zipped);
 	assert.equal(fromBackup.name, "codeplug-dm32.bin");
+	assert.deepEqual(fromBackup.notes, []);
+	assert.deepEqual((await convertersFor("rfoundry-backup").find((c) => c.id === "backup-to-image-keys").convert(zipped)).notes, ["factory_no_keys"]);
 	assert.equal(classify(fromBackup.data).layout, "openfw");
 });
 
@@ -311,4 +328,24 @@ test("writeConverted: a codeplug with channels on the radio is replaced only whe
 	assert.equal(foreign.foreign, false, "the settings area was claimed");
 	assert.deepEqual(decode(CodeplugImage.from(foreign.spi.slice(0x700000, 0x700000 + 0x120000))).channels.map((c) => c.name),
 		["Repeater", "DMR TS2", "DMR TS1", "GMRS"]);
+});
+
+test("classify: a codeplug with every channel of its first block in use", () => {
+	const b = new Uint8Array(AREA).fill(0xFF);
+	const page = (at, id) => {
+		const p = b.subarray(at, at + 0x1000);
+		p.fill(0);
+		p[0xFFF] = id;
+		return p;
+	};
+	const ch = page(0x2000, 0x12);
+	page(0x3000, 0x42);
+	ch[0] = 84;
+	for (let i = 0; i < 84; i++) {
+		const r = 0x10 + 0x30 * i;
+		ascii(ch, r, 16, `Ch ${i + 1}`);
+		putFreq(ch, r + 0x10, 446000000 + 12500 * i);
+		putFreq(ch, r + 0x14, 446000000 + 12500 * i);
+	}
+	assert.equal(classify(b).layout, DM32_STOCK);
 });

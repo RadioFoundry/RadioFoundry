@@ -39,7 +39,6 @@ static volatile uint16_t samples[SCANS * CH_COUNT];
 static bool started;
 static uint32_t start_ms;
 static uint32_t filtered_mv, filter_ms;
-static pwrsw_t pwrsw;
 static volume_pot_t vol_pot;
 static int8_t vol_pct = -1;	// no position read yet
 
@@ -195,21 +194,17 @@ static uint8_t battery_pct(void)
 static int8_t volume(void)
 {
 	static const volume_pot_cal_t cal = { MD380_VOL_MIN, MD380_VOL_MID, MD380_VOL_MAX, 8 };
-	if (settled() && battery_now_mv() >= PWRSW_OFF_MV) {
+	if (settled() && !pwrsw_battery_off(battery_now_mv())) {
 		vol_pct = volume_pot_percent(&vol_pot, &cal, adc_read(CH_VOLUME));
 		md380_speaker_knob_mute(vol_pct == 0);
 	}
 	return vol_pct;
 }
 
-// The volume knob switch breaks the battery sense line while the latch holds the supply (hardware-md380.md 10.1):
-// a few low readings in a row mean the user switched off
-static bool switch_on(void)
+// The volume knob switch breaks the battery sense line while the latch holds the supply (hardware-md380.md 10.1)
+static bool switch_off(void)
 {
-	if (!settled()) {
-		return true;
-	}
-	return pwrsw_on(&pwrsw, battery_now_mv(), hal_millis());
+	return settled() && pwrsw_battery_off(battery_now_mv());
 }
 
 static void led(uint8_t which, bool on)
@@ -241,7 +236,7 @@ const hal_power_t md380_power = {
 	.battery_mv = battery_mv,
 	.battery_pct = battery_pct,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 	.mic_level = mic_level,
 };

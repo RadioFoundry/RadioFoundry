@@ -75,7 +75,8 @@ Some settings are "not kept" by design today: see the Status column in [Settings
 ## Diagnostics
 
 **OK**, **6**, **7** (Tools > Diagnostics) shows raw readings for bench checks: keys, receiver levels, the DMR
-modem's state and counters, battery, the board's own lines. **\*** pages through them. **Back** leaves.
+modem's state and counters, battery, the board's own lines. A line too long for the screen goes on in the
+next row. **\*** shows the next page of readings. **Back** leaves.
 
 On some radios the firmware reads a marker that tells hardware versions apart. When the marker suggests another
 version than the installed firmware is for, the page shows "This firmware may be for another version of this radio"

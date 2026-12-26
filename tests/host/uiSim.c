@@ -12,6 +12,7 @@
 //                            <screen>__light.png, <screen>__high_contrast.png and <screen>__night.png
 //   uiSim --sheets DIR [GEOM] contact sheets only: DIR/<geom>.png, every gallery screen at 2x under its name in one
 //                            palette PNG, at one display class or all of them (a quick layout audit)
+//   uiSim --asks             the questions that must never be cut, in every language built in (make uiSimLangs)
 //   uiSim --ellipsis [GEOM]  every text shortened with an ellipsis on the gallery screens and the settings pages
 //                            (lists scrolled to their end), at one display class or all of them
 //   uiSim --layout [GEOM]    the layout check (sim_layout_issues) on the gallery screens, the settings pages and
@@ -27,6 +28,7 @@
 #include <sys/stat.h>
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
+#include "ui/i18n.h"
 #include "config.h"
 #include "ui/ui_screens.h"
 #include "ui/gfx.h"
@@ -198,6 +200,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_tx", "quick 7 ctx 3 5 ok wait:3000 pttdown" },
 	{ "home_dual_vfo", "quick 7 ctx 1 vfokey ctx 1 wait:3000" },
 	{ "home_dual_vfo_entry", "quick 7 ctx 1 vfokey tune:a 1 4 6 5" },
+	{ "home_vfo_entry_large_text", "large:on vfokey 4 3 8" },
 	{ "home_dual_vfo_entry_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
 	// A name that needs row 1 whole beside the PTT pill: the pill moves to row 3 where there is one
 	{ "home_dual_pill_row3", "quick 7 ctx 1 wait:3000" },
@@ -420,6 +423,60 @@ static int run_layout(const char *only)
 	}
 	printf("# layout: %d screens checked, %d problems\n", screens, problems);
 	return problems != 0;
+}
+
+// Questions the user must read whole (a reset can't be undone, back up first): no display and no language built in may
+// cut them, even at their end. The gallery page that opens each, and its screen
+static const struct { const char *page, *screen; } asks[] = {
+	{ "factory_reset", "confirm" }, { "codeplug_foreign", "codeplug-foreign" },
+};
+static const char *asks_screen;
+
+static void asks_hook(const char *src, const char *out)
+{
+	ui_app_status_t st;
+	ui_app_status(&st);
+	size_t n = strlen(out);
+	if (strcmp(st.screen, asks_screen) == 0 && n > 0 && (unsigned char)out[n - 1] == 0x80) {
+		layout_cut++;
+		audit_text(src, layout_cut_text, sizeof layout_cut_text, false);
+	}
+}
+
+static int run_asks(void)
+{
+	char err[256] = "", code[3] = "";
+	int problems = 0, checked = 0;
+	for (size_t a = 0; a < sizeof asks / sizeof asks[0]; a++) {
+		const char *script = NULL;
+		for (size_t i = 0; i < sizeof gallery / sizeof gallery[0]; i++)
+			if (strcmp(gallery[i].name, asks[a].page) == 0)
+				script = gallery[i].script;
+		asks_screen = asks[a].screen;
+		for (uint8_t l = 0; l < lang_count(); l++) {
+			if (!lang_built(l))
+				continue;
+			snprintf(code, sizeof code, "%s", lang_code(l));
+			setenv("UI_LANG", code, 1);
+			for (int g = 0; g < sim_geom_count; g++) {
+				sim_reset(&sim_geoms[g], SIM_MAP_K);
+				layout_cut = 0;
+				sim_set_fit_hook(asks_hook);
+				bool ran = script != NULL && sim_run(script, err, sizeof err);
+				sim_set_fit_hook(NULL);
+				ui_app_status_t st;
+				ui_app_status(&st);
+				checked++;
+				if (ran && strcmp(st.screen, asks_screen) == 0 && layout_cut == 0)
+					continue;
+				printf("FAIL %s %s %s (%s): %s \"%s\"\n", code, sim_geoms[g].name, asks[a].page, st.screen,
+				       err, layout_cut ? layout_cut_text : "");
+				problems++;
+			}
+		}
+	}
+	printf("# asks: %d screens checked, %d problems\n", checked, problems);
+	return problems != 0 || checked == 0;
 }
 
 static const char *audit_geom, *audit_screen;
@@ -685,6 +742,8 @@ int main(int argc, char **argv)
 			return run_audit(v);
 		if (strcmp(a, "--layout") == 0)
 			return run_layout(v);
+		if (strcmp(a, "--asks") == 0)
+			return run_asks();
 		if (strcmp(a, "--geom") == 0 && v != NULL) {
 			g = sim_geom_find(v);
 			if (g == NULL) {

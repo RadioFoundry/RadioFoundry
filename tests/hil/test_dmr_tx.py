@@ -187,6 +187,13 @@ def _limits(radio):
     return rfoundry_hil.board_hil(rfoundry_hil.board_id(radio.version().get("board"))).get("limits", {})
 
 
+def burst_carrier(sdr):
+    """The bursts' carrier offset in a dmr_watch_result() (median, Hz; corrected by the ppm the capture recorded), None
+    without a burst"""
+    fo = sorted(b["foff_hz"] for b in sdr.get("bursts", []))
+    return fo[len(fo) // 2] if fo else None
+
+
 def _tx_checks(sdr, heard, own, target, private, cc, before, after, alias, pytestconfig, limits=None):
     """The dmr_bench checks on one over from us (the module docstring): the SDR analysis, the bench modem's
     calls, the radio's counters before and after the over; limits: the board's overrides. Returns the
@@ -204,9 +211,8 @@ def _tx_checks(sdr, heard, own, target, private, cc, before, after, alias, pytes
         if fixed:
             warnings.warn(f"the bench modem corrected {fixed} AMBE bits in {frames} frames (overloaded?)")
     max_foff = pytestconfig.getoption("--max-foff")
-    fo = sorted(b["foff_hz"] for b in sdr.get("bursts", []))     # corrected by the ppm the capture recorded
-    if fo:
-        med = fo[len(fo) // 2]
+    med = burst_carrier(sdr)
+    if med is not None:
         c.add(f"|carrier offset| < {max_foff} Hz", abs(med) < max_foff, f"median {med:.0f} Hz")
     tx_calls = after.get("call.tx_calls", 0) - before.get("call.tx_calls", 0)
     c.add("radio: one TX call", tx_calls == 1, f"{tx_calls}")
@@ -500,21 +506,22 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
     v = radio.view()
     if v.get("ch.no_beep") == "1":
         skip("state", f"the channel on {freq} MHz turns its beeps off (no beep): no talk permit to judge")
-    if v.get("volume.sent") == "0" and v.get("volume.src") not in (None, "none"):
-        skip("state", "the volume is at zero: the talk permit is silent (beeps follow the volume)")
     own = int(d["dmr.own_id"])
-    # A knob turned down drops the beep before it is counted (test_radio_features.py): hold a volume for the over
-    knob_down = radio.view(["features"]).get("volume.sent") == "0"
-    if knob_down:
-        radio.link.volume(3)
+    # A volume at zero drops the beep before it is counted: hold one for the over, then put back what was in force
+    f = radio.view(["features"])
+    silent = f.get("volume.sent") == "0" and f.get("volume.src") not in (None, "none")
+    back = {"soft": f.get("volume.step"), "override": f.get("volume.override")}.get(f.get("volume.src"), "knob")
     try:
+        if silent:
+            radio.link.volume(3)
+            radio.wait_for(lambda x: x.get("volume.sent") != "0", 2.0, sections=("features",), what="the volume up")
         played = int(radio.view().get("beep.played", 0))
         sdr, heard = _over(radio, sdr_bench, freq, cc, 3.0, "hil_dmr_permit")
         after = _gate(radio)
         played = int(radio.view().get("beep.played", 0)) - played
     finally:
-        if knob_down:
-            radio.link.volume("knob")
+        if silent:
+            radio.link.volume(back)
     print(f"beep.played +{played}; gate {gate} -> {after}")
     assert played >= 1, "no beep played for the over: is Settings > Talk permit off?"
     if gate is not None:
