@@ -22,12 +22,19 @@ function el(tag, text, cls) {
 
 const errorNote = (e) => el("p", e.code ? t(`tools.convert.err.${e.code}`, e.params || {}) : e.message, "notice bad");
 
+// Choosing the file already chosen is a change too, so a file that failed can be tried again
+input?.addEventListener("click", () => {
+	input.value = "";
+});
+
+let picks = 0;
 input?.addEventListener("change", async () => {
 	const f = input.files?.[0];
 	if (!f) return;
+	const pick = ++picks;
 	const data = new Uint8Array(await f.arrayBuffer());
 	const radios = await loadRadios(ROOT);
-	if (input.files?.[0] !== f) return;	// another file was picked meanwhile
+	if (pick !== picks) return;	// another file was picked meanwhile
 	out.replaceChildren();
 	let fmt;
 	try {
@@ -47,12 +54,14 @@ input?.addEventListener("change", async () => {
 			const b = el("button", opt(`tools.conv.${c.id}`, c.name), "btn");
 			b.type = "button";
 			b.addEventListener("click", async () => {
+				while (b.nextSibling) b.nextSibling.remove();	// the last click's message
 				try {
 					const r = await c.convert(data, f.name, radios);
 					const url = URL.createObjectURL(new Blob([r.data]));
 					const a = Object.assign(document.createElement("a"), { href: url, download: r.name });
 					a.click();
 					setTimeout(() => URL.revokeObjectURL(url), 10000);
+					for (const n of r.notes || []) li.append(el("p", t(`tools.convert.note.${n}`), "notice"));
 				} catch (e) {
 					li.append(errorNote(e));
 				}

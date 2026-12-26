@@ -9,6 +9,7 @@
 import { CODEPLUG_SPAN } from "./backup.js";
 import { startsWith } from "./bytes.js";
 import { locate, codeplugPlaces, lacksPlaces, isEmptySave, savedSize } from "../codeplug/detect.js";
+import { AREA1, HEADER } from "../codeplug/iddb.js";
 import { TFTP_SIZE } from "../codeplug/image.js";
 import { STOCK, RDT_MD380, RDT_UV380 } from "../codeplug/stock_tyt.js";
 import { DM32_STOCK } from "../codeplug/stock_baofeng.js";
@@ -39,11 +40,13 @@ export const FORMATS = [
 export const CONVERTERS = [
 	{
 		id: "backup-to-image", from: "rfoundry-backup", to: "openfw-image", status: "ready",
-		name: "Codeplug image from a backup bundle (the open-firmware layout)",
-		async convert(bytes, name, radios) {
-			const f = await open(bytes, radios);
-			return { name: `codeplug-${f.board || "radio"}.bin`, data: toImage(f) };
-		},
+		name: "Codeplug image from a backup bundle, without encryption keys (the open-firmware layout)",
+		convert: (bytes, name, radios) => fromBackup(bytes, radios),
+	},
+	{
+		id: "backup-to-image-keys", from: "rfoundry-backup", to: "openfw-image", status: "ready",
+		name: "Codeplug image from a backup bundle, with the codeplug's encryption keys, which anyone with the file can read (the open-firmware layout)",
+		convert: (bytes, name, radios) => fromBackup(bytes, radios, true),
 	},
 	{ id: "stock-to-rfoundry", from: "tyt-stock", to: "openfw-image", status: "ready", name: "Stock codeplug to a RadioFoundry codeplug image (open-firmware layout)", convert: stockToImage },
 	{ id: "stock-to-yaml", from: "tyt-stock", to: "yaml", status: "ready", name: "Stock codeplug to qdmr YAML (through the RadioFoundry layout)", convert: stockToYaml },
@@ -85,7 +88,7 @@ async function open(bytes, radios) {
 	const f = await openFile("", bytes, { radios }).catch((e) => {
 		if (!(e instanceof FileError)) throw e;
 		if (e.code === "no_radio_data") throw noRadioData();
-		if (e.code === "backup_no_codeplug") throw fail("no_spi", "this backup has no SPI flash read covering the codeplug");
+		if (e.code === "backup_no_codeplug") throw e.params?.size >= TFTP_SIZE ? fail("no_codeplug", "this backup has no codeplug where this page looks for one") : fail("no_spi", "this backup has no SPI flash read covering the codeplug");
 		if (isZip(bytes)) throw notBackup();
 		throw fail("no_stock", "this file holds no stock codeplug this page can read");
 	});
@@ -102,6 +105,26 @@ async function openStock(bytes, radios) {
 
 // The whole codeplug with its DMR ID database, as the editor saves it
 const toImage = (f) => f.image.bytes.slice(0, savedSize(f.image.bytes));
+
+// The codeplug in a backup bundle. keys: with the codeplug's own keys, as the Codeplug Editor saves it (channel-modes.md
+// 8); the radio's own settings, which can hold privacy keys, never go in (imageFrom)
+async function fromBackup(bytes, radios, keys = false) {
+	const f = await open(bytes, radios);
+	const { areaUnreadable, dropUnreadable } = await import("../codeplug/open.js");
+	const { withoutSecrets } = await import("../codeplug/channelmodes.js");
+	const { clearUnused } = await import("../codeplug/unused.js");
+	const name = `codeplug-${f.board || "radio"}.bin`;
+	if (f.kind === "converted") return { name, data: toImage(f), notes: keys ? ["factory_no_keys"] : [] };	// its keys aren't converted
+	const b = f.image.bytes, badArea = areaUnreadable(b);
+	withoutSecrets(b, keys);
+	if (badArea && !keys) dropUnreadable(b);
+	if (f.cut) b.fill(0xFF, AREA1, AREA1 + HEADER);	// a database the backup holds only a part of
+	clearUnused(b);	// another firmware's keys can be left there
+	return {
+		name: keys ? name.replace(/\.bin$/, "-keys.bin") : name, data: toImage(f),
+		notes: [...(badArea ? [keys ? "area_as_is" : "area_left_out"] : []), ...(f.cut ? ["ids_left_out"] : [])],
+	};
+}
 
 async function toYaml(f) {
 	const { exportQdmr } = await import("../codeplug/qdmr.js");

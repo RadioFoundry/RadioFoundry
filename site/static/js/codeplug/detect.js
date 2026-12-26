@@ -125,12 +125,13 @@ export function codeplugPlaces(radios = [], board = null) {
 	return [...ends].map(([base, end]) => ({ base, end })).sort((a, b) => a.base - b.base);
 }
 
-// Whether an image without channels, zones, contacts or lists still holds settings: the settings area or an APRS record
-// (each has its own signature), else the radio's name, DMR ID, boot text, a VFO's
+// Whether an image without channels, zones, contacts or lists still holds settings: the settings area, a DMR ID database
+// or an APRS record (each has its own signature), else the radio's name, DMR ID, boot text, a VFO's
 // channel or a DTMF contact. For those every text field must be valid, so other data doesn't pass
 export function hasSettings(b) {
 	if (b.length < TFTP_SIZE) return false;
 	if (["valid", "newer"].includes(decodeArea(b).state)) return true;
+	if (extent(b)) return true;
 	for (let n = 0; n < LIMITS.aprs; n++) if (decodeAprs(b.subarray(APRS_BASE + n * APRS_SIZE, APRS_BASE + (n + 1) * APRS_SIZE))) return true;
 	const texts = [[GENERAL, 8], [BOOT_TEXT, 16], [BOOT_TEXT + 16, 16]].map(([a, n]) => latinName(b, a, n));
 	if (!texts.every((x) => x.ok)) return false;

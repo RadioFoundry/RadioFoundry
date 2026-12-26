@@ -13,6 +13,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | Module | Does |
 |---|---|
 | `codeplug/image.js` | The codeplug as one flat image, file offset = the STM32 wire address ([open-firmware-cps.md](../spec/open-firmware-cps.md) 7.1), as `tools/cps_client.py` and backups store it. Keeps every byte the editor doesn't decode |
+| `codeplug/unused.js` | Erases the parts of an image that hold no record, and another firmware's passwords, for a saved file or a report ([channel-modes.md](../spec/channel-modes.md) 8) |
 | `codeplug/fields.js` | Field encodings: BCD frequencies, IDs and tones, 0xFF-padded names, 24-bit locations |
 | `codeplug/records.js` | Each record decoded into a plain object and encoded back. An encoder writes only the fields it owns, so vendor bytes survive an edit |
 | `codeplug/model.js` | The editing model. References are the records themselves, so a delete or renumber can't leave one pointing at the wrong record. `encode()` rewrites only changed records: an unedited codeplug round-trips byte for byte. `validate()` returns the Problems list |
@@ -37,7 +38,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `editor/grid.js`, `views.js` | The table (in-place edit, sort, filter, selection, keyboard) and each record kind's columns, form and membership editor |
 | `editor/undo.js` | Snapshots of every table's order and every record's fields |
 | `editor/modesview.js`, `modefields.js` | The Systems tab, its dialogs (system, entries, key) and the Radio tab's mode settings; the fields a mode module declares turned into form fields |
-| `codeplug/open.js` | What an opened file holds and the image in it: the one opener of the editor and the Tools page ([Codeplug files](#codeplug-files)) |
+| `codeplug/open.js` | What an opened file holds and the image in it: the one opener of the editor and the Tools page. It leaves out the radio's settings ring and journal, which can hold keys ([Codeplug files](#codeplug-files)) |
 | `editor/files.js` | What Save writes, `codeplug.bin`, and the draft in IndexedDB |
 | `editor/extensions.js`, `parts.js` | Optional parts register their Save items, table actions, text file openers and DMR ID Database views. `parts.js` lists them, so a part is added without touching `app.js` |
 | `editor/csvpart.js`, `qdmrpart.js`, `chirppart.js`, `contactspart.js` | The CSV, qdmr YAML, CHIRP CSV and RadioID parts |

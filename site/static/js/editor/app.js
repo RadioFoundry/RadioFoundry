@@ -13,6 +13,7 @@ import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { clearUnused } from "../codeplug/unused.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { loadRadios } from "../codeplug/registry.js";
@@ -23,7 +24,7 @@ import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, unitIds, unitIdsSent, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
-import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
+import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, areaUnreadable, dropUnreadable, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
 import * as diag from "../diag.js";
@@ -618,23 +619,35 @@ function problemsTab(p) {
 
 // --- Files ---
 
+// A codeplug read from a file in place of the one open, after a question when that has unsaved changes: load() drops
+// its undo and its draft
+function replaceWith(image, name, then) {
+	const model = decode(image);
+	const go = () => {
+		load(model, name.replace(/\.[^.]+$/, ""));
+		then();
+	};
+	if (S.dirty) confirmDialog(t("editor.open_confirm", { name }), t("editor.open"), go);
+	else go();
+}
+
 async function openPicked(name, bytes) {
 	try {
 		const f = await openFile(name, bytes, { radios: await loadRadios(ROOT) });
 		if (f.kind === "image") {
-			load(decode(f.image), name.replace(/\.[^.]+$/, ""));
-			say(t("editor.opened", { name }), "ok");
+			replaceWith(f.image, name, () => say(t("editor.opened", { name }), "ok"));
 		} else if (f.kind === "converted") {
 			// another firmware's codeplug (a stock radio's backup, say): converted, never shown as raw bytes
-			load(decode(f.image), name.replace(/\.[^.]+$/, ""));
-			const c = f.counts;
-			diag.note("codeplug converted", { from: f.from, ...c, notes: f.notes });
-			say(t("editor.converted", { name, format: t(`editor.format.${f.from}`), channels: c.channels, zones: c.zones, contacts: c.contacts, rxLists: c.rxLists }),
-				f.notes.length ? "warn" : "ok");
-			if (f.notes.length) {
-				dialog(t("editor.converted_left_out"), [h("ul", {}, ...f.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n }))))],
-					null, null, () => {}, { cancel: t("editor.close") });
-			}
+			replaceWith(f.image, name, () => {
+				const c = f.counts;
+				diag.note("codeplug converted", { from: f.from, ...c, notes: f.notes });
+				say(t("editor.converted", { name, format: t(`editor.format.${f.from}`), channels: c.channels, zones: c.zones, contacts: c.contacts, rxLists: c.rxLists }),
+					f.notes.length ? "warn" : "ok");
+				if (f.notes.length) {
+					dialog(t("editor.converted_left_out"), [h("ul", {}, ...f.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n }))))],
+						null, null, () => {}, { cancel: t("editor.close") });
+				}
+			});
 		} else if (f.kind === "foreign") {
 			diag.note("codeplug not readable", { format: f.format, size: bytes.length });
 			say(f.format === "tyt-uv380-rdt" ? t("editor.err.foreign_rdt") : t("editor.err.foreign", { format: t(`editor.format.${f.format}`) }), "bad");
@@ -648,31 +661,55 @@ async function openPicked(name, bytes) {
 	}
 }
 
+// validate()'s warnings that edits have no place in a newer settings area
+const AREA_LOST = ["mode_area_newer", "settings_area_newer"];
+
 function saveFile(kind) {
 	const errors = problems().filter((p) => p.level === "error");
 	if (errors.length) return say(t("editor.err.fix_first", { n: errors.length }), "bad");
 	const img = encode(S.model);
 	// keys (channel-modes.md 8) go into a file only when the user turns them on for this export
-	const n = countSecrets(img.bytes);
-	if (!n) return saveImage(kind, img);
+	const n = countSecrets(img.bytes), unread = areaUnreadable(img.bytes);
+	if (!n && !unread) {
+		withoutSecrets(img.bytes);	// one left behind the area's entries isn't counted
+		return saveImage(kind, img);
+	}
 	const box = h("input", { type: "checkbox", id: "keep-secrets" });
-	dialog(t("editor.secrets.title"), [h("p", {}, t("editor.secrets.text", { n })),
+	dialog(t("editor.secrets.title"), [h("p", {}, unread ? t("editor.secrets.unreadable") : t("editor.secrets.text", { n })),
 		h("div", { class: "form-row form-check" }, h("label", { for: "keep-secrets" }, t("editor.secrets.include")), box)],
 	t("editor.save"), (close) => {
 		close();
-		if (!box.checked) withoutSecrets(img.bytes);
-		saveImage(kind, img);
+		// an unreadable area is none of the user's work, unless its version is newer: an edit that belongs in it is lost
+		const lost = problems().some((p) => AREA_LOST.includes(p.code));
+		const whole = !lost && (box.checked || unread);
+		withoutSecrets(img.bytes, box.checked);
+		if (!box.checked) dropUnreadable(img.bytes);
+		saveImage(kind, img, { whole, lost });
 	});
 }
 
-function saveImage(kind, img) {
+let keysNotice = null;	// the message that the last file has no keys, or not every edit
+function dropKeysNotice() {
+	keysNotice?.remove();
+	keysNotice = null;
+}
+
+// whole: false when the file leaves out keys or edits: unsaved changes then stay unsaved. lost: it leaves out edits
+function saveImage(kind, img, { whole = true, lost = false } = {}) {
+	clearUnused(img.bytes);	// another firmware's keys can be left there
 	if (kind === "tftp") {
 		download("codeplug.bin", tftpBytes(img, iddbEnd(S.conn?.radio)));
-		say(t("editor.saved_tftp"), "info");
+		say((lost ? `${t("editor.saved_area_newer")} ` : "") + t("editor.saved_tftp"), lost ? "warn" : "info");
+		keysNotice = lost ? messages.firstChild : null;
 		return;
 	}
 	download(`${datedName(S.fileName)}.bin`, saveBytes(img));
-	S.dirty = false;
+	dropKeysNotice();
+	if (whole) S.dirty = false;
+	else if (S.dirty) {
+		say(t(lost ? "editor.saved_area_newer" : "editor.saved_without_keys"), lost ? "warn" : "info");
+		keysNotice = messages.firstChild;
+	}
 	refresh();
 	draftSoon();
 }
@@ -680,6 +717,7 @@ function saveImage(kind, img) {
 function newCodeplug() {
 	const go = () => {
 		load(empty(), "codeplug");
+		dropKeysNotice();
 		clearDraft();
 	};
 	if (S.dirty) confirmDialog(t("editor.new_confirm"), t("editor.new"), go);
@@ -1339,6 +1377,8 @@ function reportContext() {
 function reportCodeplug(image) {
 	const copy = image.clone();
 	withoutSecrets(copy.bytes);
+	dropUnreadable(copy.bytes);
+	clearUnused(copy.bytes);
 	return saveBytes(copy);
 }
 

@@ -5,7 +5,7 @@
 // formats. A file in another layout (a stock TYT-family codeplug, docs/spec/codeplug-stock-tyt.md, or a stock DM-32UV
 // one, dm32-stock-codeplug.md) is converted, or reported as foreign.
 
-import { CodeplugImage, TFTP_SIZE } from "./image.js";
+import { CodeplugImage, EE, SETTINGS_AREA, TFTP_SIZE } from "./image.js";
 import { openBundle, bundleFolder } from "../flasher/backup.js";
 import { unzip } from "../flasher/zip.js";
 import { startsWith, toHex } from "../flasher/bytes.js";
@@ -13,6 +13,8 @@ import { classify, locate, codeplugPlaces, lacksPlaces, isStock, savedSize, isEm
 import { importStock, STOCK } from "./stock_tyt.js";
 import { importStock as importDm32 } from "./stock_baofeng.js";
 import { empty, encode } from "./model.js";
+import { decodeArea } from "./kv.js";
+import { extent } from "./iddb.js";
 import { isChirp } from "./chirp.js";
 import { decodeText } from "./csv.js";
 import { isChirpImg } from "./chirp_img.js";
@@ -32,18 +34,36 @@ export class FileError extends Error {
 const extOf = (name) => (/\.([^./]{1,8})$/.exec(name || "")?.[1] || "").toLowerCase();
 const fileFacts = (name, bytes, more = {}) => ({ ext: extOf(name), size: bytes.length, head: toHex(bytes.subarray(0, 8)), ...more });
 
+// The radio's settings ring and sector journal in a flash dump (docs/spec/settings-store.md 1): no part of a codeplug,
+// and they can hold privacy keys and a copy of the settings area with its keys
+const RADIO_OWN = [EE + 0x11000, EE + 0x1B000];
+
 export function imageFrom(bytes) {
-	return CodeplugImage.from(bytes.subarray(0, Math.min(bytes.length, savedSize(bytes))));
+	const image = CodeplugImage.from(bytes.subarray(0, Math.min(bytes.length, savedSize(bytes))));
+	image.bytes.fill(0xFF, ...RADIO_OWN);
+	return image;
+}
+
+// Whether an image has a settings area the editor can't read (damaged, or a later version's): it may hold keys that
+// countSecrets doesn't see
+export const areaUnreadable = (bytes) => ["bad", "newer"].includes(decodeArea(bytes).state);
+
+// Such an area taken out whole, for a file that leaves this browser without keys
+export function dropUnreadable(bytes) {
+	if (areaUnreadable(bytes)) bytes.fill(0xFF, ...SETTINGS_AREA);
 }
 
 // What a codeplug image or data flash dump holds, as openFile returns it. at: where it is (locate)
-//   {kind: "image", image, board}: the open-firmware layout, or blank
+//   {kind: "image", image, board, cut}: the open-firmware layout, or blank. cut: bytes end inside its DMR ID database
 //   {kind: "converted", from, model, image, counts, notes, board}: a stock codeplug, converted. model is the editing
 //     model (on a blank image), image its encoding; notes are {code, n} with qdmr.js's note codes
 //   {kind: "foreign", format, board}: a layout the editor can't read ("tyt-uv380-rdt" or "unknown")
 export function fromBytes(bytes, board = null, at = locate(bytes)) {
 	const { layout, base, end } = at;
-	if (layout === "openfw" || layout === "blank") return { kind: "image", image: imageFrom(bytes.subarray(base, Math.min(end, bytes.length))), board };
+	if (layout === "openfw" || layout === "blank") {
+		const part = bytes.subarray(base, Math.min(end, bytes.length));
+		return { kind: "image", image: imageFrom(part), board, cut: extent(part) > part.length };
+	}
 	if (isStock(layout)) {
 		const model = empty();
 		const { counts, notes } = STOCK[layout] ? importStock(model, bytes, layout) : importDm32(model, bytes);
@@ -59,7 +79,7 @@ function fromBundle({ meta, parts }, radios) {
 	const spi = parts.get("spi-flash");
 	const chip = (spi || parts.get("c7000-data") || parts.get("c7000-data-start"))?.data;
 	// a firmware or calibration backup, or one whose radio keeps its channels elsewhere: the report names its parts
-	const none = () => new FileError("backup_no_codeplug", { board, parts: [...parts.keys()].slice(0, 10), spi: spi?.data.length ?? 0 });
+	const none = () => new FileError("backup_no_codeplug", { board, parts: [...parts.keys()].slice(0, 10), size: chip?.length ?? 0 });
 	if (!chip || chip.length < TFTP_SIZE) throw none();
 	const zero = { ...classify(chip), base: 0, end: Infinity };
 	// an HR_C7000 radio's data flash can hold both codeplugs: a backup taken while the radio didn't run RadioFoundry
@@ -74,7 +94,7 @@ function fromBundle({ meta, parts }, radios) {
 	// a radio that has no RadioFoundry codeplug yet keeps the stock one in its memory chip. One that is there but can't be
 	// read is never passed over for it
 	if (spi && at.layout === "blank" && isStock(zero.layout)) return fromBytes(chip, board, zero);
-	if (at.layout !== "blank" && at.base === 0 && spi) return fromBytes(chip, board, at);
+	if (at.layout === "unknown" || (at.layout !== "blank" && spi)) return fromBytes(chip, board, at);
 	throw none();
 }
 

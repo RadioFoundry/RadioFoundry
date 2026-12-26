@@ -91,3 +91,18 @@ test("a slow file never replaces the result of one picked after it", async () =>
 	assert.equal(out.textContent, shown);
 	assert.ok(shown.includes(en["tools.conv.rfoundry-to-yaml"]));
 });
+
+test("the same file can be chosen again: the choice is cleared when the file dialog opens, and the last pick counts", async () => {
+	input.value = "codeplug.bin";
+	input.listeners.click();
+	assert.equal(input.value, "");
+	let done;
+	const f = { name: "codeplug.bin", reads: 0, arrayBuffer: async () => (f.reads++ ? codeplug() : (await new Promise((r) => { done = r; }), new Uint8Array(16))).slice().buffer };
+	const first = pick(f);
+	await pick(f);
+	const shown = out.textContent;
+	done();
+	await first;
+	assert.equal(out.textContent, shown);
+	assert.ok(shown.includes(en["tools.conv.rfoundry-to-yaml"]));
+});

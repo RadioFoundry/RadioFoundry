@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { locate, codeplugPlaces } from "../static/js/codeplug/detect.js";
 import { empty, encode, decode, newChannel } from "../static/js/codeplug/model.js";
 import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../static/js/codeplug/image.js";
+import { newSystem } from "../static/js/codeplug/channelmodes.js";
+import { channelAddr } from "../static/js/codeplug/records.js";
 import { write as writeIddb, readHeader } from "../static/js/codeplug/iddb.js";
 import { openFile, saveBytes, tftpBytes } from "../static/js/editor/files.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
@@ -130,6 +132,46 @@ test("a backup taken on RadioFoundry opens on both pages for every radio with a 
 	}
 });
 
+test("the radio's own settings, which can hold keys, stay out of what a dump or a backup of any radio gives", async () => {
+	for (const r of FLAT) {
+		const d = startOf(r, codeplug());
+		d.fill(0x5A, r.codeplug.base + 0x11000, r.codeplug.base + 0x1B000);
+		const zip = await backup(r, "rfoundry", partOf(r), d);
+		const got = [["dump", (await openFile("x.bin", d, { radios: RADIOS })).image.bytes], ["backup", (await openFile("b.zip", zip, { radios: RADIOS })).image.bytes]];
+		for (const c of convertersFor("rfoundry-backup")) got.push([c.id, (await c.convert(zip, "b.zip", RADIOS)).data]);
+		for (const [what, b] of got) assert.ok(b.subarray(0x11000, 0x1B000).every((x) => x === 0xFF), `${r.id} ${what}`);
+	}
+});
+
+test("a backup's keys: left out, or only the codeplug's own, at whatever address the radio keeps it", async () => {
+	const [without, withKeys] = convertersFor("rfoundry-backup"), key = (hex) => Buffer.from(hex.repeat(8), "hex");
+	const own = "5E6F7A8B", left = "A1B2C3D4";
+	const m = decode(codeplug()), s = newSystem(m, 5, "Club AES");
+	s.trafficKeys = [{ id: 1, key: own.repeat(8) }];
+	m.systems.push(s);
+	for (const r of FLAT) {
+		const d = startOf(r, encode(m));
+		d.set(key(left), r.codeplug.base + 0x5400);	// another firmware's, in a part with no field
+		d.set(key(left), r.codeplug.base + 0x11400);	// the radio's own settings
+		const zip = await backup(r, "rfoundry", partOf(r), d);
+		for (const [c, held] of [[without, false], [withKeys, true]]) {
+			const out = Buffer.from((await c.convert(zip, "b.zip", RADIOS)).data);
+			assert.deepEqual([out.includes(key(own)), out.includes(key(left))], [held, false], `${r.id} ${c.id}`);
+		}
+	}
+});
+
+test("a backup whose codeplug can't be read says so, whatever its address", async () => {
+	const image = codeplug();
+	for (const n of [1, 2]) image.bytes[channelAddr(n)] = 0x01;	// no name has this byte
+	for (const r of FLAT) {
+		const zip = await backup(r, "rfoundry", partOf(r), startOf(r, image));
+		const f = await openFile("b.zip", zip, { radios: RADIOS });
+		assert.deepEqual([f.kind, f.format], ["foreign", "unknown"], r.id);
+		await assert.rejects(convertersFor("rfoundry-backup")[0].convert(zip, "b.zip", RADIOS), (e) => e.code === "unknown_layout", r.id);
+	}
+});
+
 test("a backup without the radio's codeplug is refused, never opened as an empty one", async () => {
 	for (const r of FLAT) {
 		const erased = startOf(r, { bytes: new Uint8Array(0) });
@@ -137,7 +179,7 @@ test("a backup without the radio's codeplug is refused, never opened as an empty
 			...(r.codeplug.base ? [[partOf(r), new Uint8Array(r.codeplug.base).fill(0xFF)]] : [])]) {
 			const zip = await backup(r, "rfoundry", what, data);
 			await assert.rejects(openFile("backup.zip", zip, { radios: RADIOS }), (e) => e.code === "backup_no_codeplug", r.id);
-			await assert.rejects(convertersFor("rfoundry-backup")[0].convert(zip, "backup.zip", RADIOS), (e) => e.code === "no_spi", r.id);
+			await assert.rejects(convertersFor("rfoundry-backup")[0].convert(zip, "backup.zip", RADIOS), (e) => ["no_spi", "no_codeplug"].includes(e.code), r.id);
 		}
 	}
 	// a NAND's dump holds it behind the sector map
@@ -214,16 +256,21 @@ test("a codeplug that holds only settings opens from a dump and a backup of ever
 		"VFO channel": (m) => { m.vfo[0] = { ...newChannel(m), name: "VFO A" }; },
 		"DTMF contact": (m) => { m.dtmfContacts.push({ number: 1, name: "Gate", code: "123" }); },
 	};
-	for (const [what, set] of Object.entries(only)) {
+	const images = Object.entries(only).map(([what, set]) => {
 		const m = empty();
 		set(m);
-		const image = encode(m);
+		return [what, encode(m)];
+	});
+	const database = encode(empty());
+	writeIddb(database, [{ id: 1234567, text: "N0CALL Made Up" }], { format: "N" });
+	images.push(["DMR ID database", database]);
+	for (const [what, image] of images) {
 		assert.equal(locate(image.bytes).layout, "openfw", what);
 		for (const r of FLAT) {
 			const d = dumpOf(r, image);
 			assert.equal(detect(d, "x.bin", RADIOS)?.id, "openfw-image", `${r.id} ${what}`);
 			const files = [["x.bin", d]];
-			if (what === "DMR ID") files.push(["b.zip", await backup(r, "rfoundry", partOf(r), startOf(r, image))]);
+			if (what.startsWith("DMR ID")) files.push(["b.zip", await backup(r, "rfoundry", partOf(r), startOf(r, image))]);
 			for (const [name, bytes] of files) {
 				const f = await openFile(name, bytes, { radios: RADIOS });
 				assert.equal(f.kind, "image");
@@ -258,7 +305,8 @@ test("a backup whose RadioFoundry codeplug can't be read is refused, never repla
 		const d = startOf(r, encode(m));
 		assert.equal(locate(d, codeplugPlaces(RADIOS, r.id)).layout, "unknown", r.id);
 		d.set(stock);
-		await assert.rejects(openFile("b.zip", await backup(r, "rfoundry", "spi-flash", d), { radios: RADIOS }), (e) => e.code === "backup_no_codeplug", r.id);
+		const f = await openFile("b.zip", await backup(r, "rfoundry", "spi-flash", d), { radios: RADIOS });
+		assert.deepEqual([f.kind, f.format], ["foreign", "unknown"], r.id);
 	}
 });
 

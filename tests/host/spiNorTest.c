@@ -228,7 +228,7 @@ static uint8_t chip_byte(uint8_t in)
 		return st;
 	}
 	case 0x9F:
-		return p <= 3 ? chip.id[p - 1] : 0xFF;
+		return p <= 3 && chip.busy == 0 ? chip.id[p - 1] : 0xFF;	// busy: only the status answers
 	case 0x4B:
 		return p >= 5 && p < 5 + sizeof(chip.uid) ? chip.uid[p - 5] : 0xFF;	// four dummy bytes, then the ID
 	case 0x03:
@@ -347,6 +347,11 @@ static void test_probe(void)
 	CHECK(chip.selects == chip.deselects && !chip.selected);
 	chip.fail_xfer_at = 2;			// the command goes out, the ID doesn't come back
 	CHECK(!spi_nor_probe(&nor) && nor.size == 0);
+	CHECK(chip.selects == chip.deselects && !chip.selected);
+	// A reset in the middle of an erase: the chip finishes it first, then the ID
+	chip_create(64u << 10, 0xEF, 0x40, 0x18);
+	chip.busy = 300;
+	CHECK(spi_nor_probe(&nor) && nor.size == (16u << 20) && nor.manufacturer == 0xEF);
 	CHECK(chip.selects == chip.deselects && !chip.selected);
 }
 

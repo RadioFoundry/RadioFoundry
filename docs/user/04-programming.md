@@ -99,7 +99,9 @@ a number you enter, as a block in the order shown. If another row holds that num
 room; if no row holds it, the moved rows take it and the free numbers after it, and no other row moves. If the rows don't
 fit from that number, the dialog shows the nearest lower number they fit at. Zones, lists and channels
 that use a moved record keep it. **Undo** and **Redo**
-cover every change, including an import.
+cover every change, including an import. **New**, **Read from Radio** and opening a codeplug file or a backup put
+another codeplug in place of the open one. **Undo** can't bring that back, so they ask first when there are unsaved
+changes.
 
 **ARS server** is the DMR ID of the presence server the radio registers with
 ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)). **IP gateway** is the DMR ID of the radio
@@ -134,6 +136,16 @@ Per system:
 
 When the codeplug holds keys, **Save** as a codeplug file asks whether to include them;
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
+After a save without them, unsaved changes still count as unsaved, because the file doesn't hold the keys.
+If the codeplug's settings area is damaged, or newer or other firmware wrote it, the editor can't tell whether it
+holds keys. It then leaves out the whole area, with the systems and settings in it, unless you tick the box. An area
+written by newer firmware takes no changes either: systems, channel modes and other settings that you add for it are in
+no codeplug file, and the codeplug still counts as unsaved. A qdmr file does hold the systems and channel
+modes, without keys. When you
+open a radio backup, the editor leaves out the radio's own settings, which can hold privacy keys. Data that other
+firmware left in unused parts of the codeplug, which can include keys, is never in a saved file. Neither are a boot
+PIN, a programming password or DTMF kill and wake codes set by other firmware: set them again if you go back to that
+firmware.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
 hold neither: a channel of another mode goes into one as a receive-only DMR channel, and comes back from one as that.
 Keep a codeplug file for them.
@@ -299,6 +311,11 @@ shortened. Saving as qdmr YAML lists what qdmr's format can't hold: SFR settings
 and locations, which are rounded to 6-character grid locators (about 5 km). The Tools page converts between qdmr YAML
 and codeplug files too, and converts an original firmware codeplug to either. It takes the same codeplug files, dumps
 and backups as the editor.
+
+The Tools page also saves the codeplug in a radio backup as a codeplug file, with its DMR ID database. One conversion
+leaves out the encryption keys. The other, whose file name ends in `-keys`, includes the keys of the codeplug's systems,
+and anyone with that file can read them. The privacy keys set on the radio are in neither file. In a backup from
+before RadioFoundry was installed, both conversions give the same file, with no keys.
 
 Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.

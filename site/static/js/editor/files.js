@@ -7,7 +7,7 @@ import { TFTP_SIZE } from "../codeplug/image.js";
 import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js";
 import { savedSize } from "../codeplug/detect.js";
 
-export { openFile, fromBytes, imageFrom, FileError } from "../codeplug/open.js";
+export { openFile, fromBytes, imageFrom, areaUnreadable, dropUnreadable, FileError } from "../codeplug/open.js";
 
 // The bytes Save writes: the image up to the end of its ID database
 export function saveBytes(image) {

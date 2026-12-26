@@ -51,12 +51,16 @@ static void clock_on(bool on)
 	volatile uint32_t *en = apb2 ? &CRM_APB2EN : &CRM_APB1EN;
 	uint32_t bit = apb2 ? CRM_APB2EN_USART1EN : u == USART2 ? CRM_APB1EN_USART2EN :
 		       u == USART3 ? CRM_APB1EN_USART3EN : u == UART4 ? CRM_APB1EN_UART4EN : CRM_APB1EN_UART5EN;
+	// Other tasks switch clocks in the same register: one that came between the read and the write would lose its bit
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
 	if (on) {
 		*en |= bit;
 	} else {
 		*en &= ~bit;
 	}
 	(void)*en;
+	__set_PRIMASK(primask);
 }
 
 // The RX and TX pins' multiplexed function: 7 for USART1..3, 8 for UART4 and UART5 (the data sheet's pin table)
