@@ -16,8 +16,8 @@ static void chip_select(bool active)
 	mcu_pin_write(PIN_NAND_CS, !active);
 }
 
-// Mode 0 through the shared bit-banged SPI (bus/spi_gpio). GPIO stores at 120 MHz keep each half period well above
-// the chip's 7.5 ns minimum
+// Mode 0 through the shared bit-banged SPI (bus/spi_gpio). A GPIO access takes at least one 96 MHz bus clock, so each
+// half period is longer than the chip's 7.5 ns minimum
 #define NAND_CLK(v)	mcu_pin_write(PIN_NAND_CLK, v)
 #define NAND_MOSI(v)	mcu_pin_write(PIN_NAND_MOSI, v)
 #define NAND_MISO()	mcu_pin_read(PIN_NAND_MISO)

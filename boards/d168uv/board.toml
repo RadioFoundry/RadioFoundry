@@ -28,8 +28,8 @@ level = "bring-up"
 summary = """\
 Bring-up: the screen, keys, knob, LEDs, USB debug link and settings storage run on the radio. FM, DMR voice and \
 data (simplex and on a Tier III site), P25 (conventional and trunked), NXDN, YSF, APRS and the hotspot are checked \
-against the SDR bench. DMR transmit through a duplex repeater or hotspot is untested. Microphone audio is still \
-open."""
+against the SDR bench. DMR transmit through a duplex repeater or hotspot is untested. The speaker's levels \
+are not checked."""
 release = "testing"
 
 [ci]

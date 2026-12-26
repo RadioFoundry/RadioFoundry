@@ -264,16 +264,6 @@ static void set_mode(radio_mode_t m)
 	mode = m;
 }
 
-static bool in_band(uint32_t hz)
-{
-	for (uint8_t i = 0; i < board.band_count; i++) {
-		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz) {
-			return true;
-		}
-	}
-	return false;
-}
-
 // ---- Calibration ----
 
 // The calibration blocks' fields (u16, little endian): the crystal trim (2000 = none, about 0.022 ppm a step, higher
@@ -444,7 +434,7 @@ static bool rx_tone_set;
 static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
 	bool wide = bw == RADIO_BW_25K;
-	if (!chip_ok || !in_band(hz)) {
+	if (!chip_ok || !board_in_band(hz, false)) {
 		return false;
 	}
 	rx_hz = hz;
@@ -643,7 +633,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 #if CONFIG_DMR
 	bool listen_first = key_listen_tx(&key_listen);	// for this tx() only, refused or not
 #endif
-	if (!chip_ok || !in_band(hz)) {
+	if (!chip_ok || !board_in_band(hz, true)) {
 		return false;
 	}
 	uint16_t dac = d168uv_tx_dac(hz, power);
@@ -658,6 +648,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	if (dac == 0 || drive == 0) {
 		return false;	// no calibration for hz
 	}
+#if CONFIG_DMR
+	if (!dmr && !air && !sct_board_booted()) {
+		return false;	// the microphone reaches the modulator through the baseband
+	}
+#endif
 #if !CONFIG_DMR
 	if (dmr) {
 		return false;
@@ -708,7 +703,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	chip_tx(hz, false, drive, tone, t != NULL ? t->value : 0, lvl);
 	rfbus_write(wx.bus, 0x30, R30_TX);
 #if CONFIG_DMR
-	(void)d168uv_modem_analog_tx(true);	// the microphone reaches the modulator through the baseband
+	if (!d168uv_modem_analog_tx(true)) {
+		(void)d168uv_modem_analog_tx(true);	// a lost answer: once more, or the over goes out silent
+	}
 #endif
 	mcu_pin_write(PIN_TX_EN_C4, true);
 	hal_delay_ms(TX_SETTLE_MS);

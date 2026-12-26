@@ -2097,7 +2097,6 @@ static unsigned csbks_on_air(void)
 	return air_of(DMR_BURST_CSBK);
 }
 
-// Losing the outbound during talk permit does not give the same PTT press more wake-up attempts.
 // A trunked payload channel the system assigned (granted): the outbound may be silent until the caller talks (a
 // broadcast has no hang time), and a key-up talks at once, with no BS activation
 static void test_rmo_granted(void)
@@ -2130,6 +2129,7 @@ static void test_rmo_granted(void)
 	run_ms(3000);
 }
 
+// Losing the outbound during talk permit does not give the same PTT press more wake-up attempts.
 static void test_rmo_permit_wake_budget(void)
 {
 	dmr_call_config_t c = base_cfg();
