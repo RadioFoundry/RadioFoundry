@@ -47,5 +47,5 @@ MCU_DEFS   += -DUI_TASK_STACK_WORDS=520
 BOARD_YSF_VW_OWN := y
 # The SCT link's readers (sct_link.h) for the dibit ring of P25 and NXDN
 MCU_DEFS   += -DSCT_LINK_READERS=$(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),1,0)
-# P25 and NXDN (CONFIG_P25, CONFIG_NXDN) deepen both, P25 trunking most (start 3,304 bytes, radio 3,760: make stack-check)
-MCU_DEFS   += $(if $(filter y,$(CONFIG_DMR)),$(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),-DSTART_TASK_STACK=912 -DRADIO_TASK_STACK=1028,-DSTART_TASK_STACK=728 -DRADIO_TASK_STACK=836),-DSTART_TASK_STACK=672)
+# P25 and NXDN (CONFIG_P25, CONFIG_NXDN) deepen both, P25 trunking most (start 3,520 bytes, radio 3,912: make stack-check)
+MCU_DEFS   += $(if $(filter y,$(CONFIG_DMR)),$(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),-DSTART_TASK_STACK=966 -DRADIO_TASK_STACK=1064,-DSTART_TASK_STACK=728 -DRADIO_TASK_STACK=836),-DSTART_TASK_STACK=672)

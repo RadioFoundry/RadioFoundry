@@ -30,13 +30,13 @@
 #if CONFIG_DMR
 
 #if CONFIG_AIR && (CONFIG_P25 || CONFIG_NXDN)
-#define MODEM_TASK_STACK	506	// words: 1,672 bytes deep with the ring's reader (make stack-check), the overhead and margin
+#define MODEM_TASK_STACK	566	// words: 1,920 bytes deep with the ring's reader (make stack-check), the overhead and margin
 #else
 #define MODEM_TASK_STACK	428	// words, as on the other SCT3288 radio; make stack-check checks it
 #endif
 #define MODEM_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #if CONFIG_AIR
-#define AIR_TASK_STACK		696	// words: 2,432 bytes deep (make stack-check: YSF voice), the overhead and margin
+#define AIR_TASK_STACK		752	// words: 2,664 bytes deep (make stack-check: YSF voice), the overhead and margin
 #define AIR_TASK_PRIORITY	MODEM_TASK_PRIORITY
 #endif
 #if CONFIG_IMBE
