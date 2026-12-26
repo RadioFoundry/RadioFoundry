@@ -220,3 +220,25 @@ marked with an arrow.
 [Design and layouts for every display](../ux/dual-watch.md)
 
 The radio core can also scan a VFO range set by two frequencies. There is no menu item for that yet.
+
+## Scan by location
+
+With a GPS receiver, enable **Settings > Location > GPS** and **Scan by location**, then start a channel scan.
+The radio scans zones containing its GPS fix and zones marked **always**. Without a fix it keeps the last
+selection, or your starting zone before the first fix. An empty selection waits silently. The exit boundary
+extends 0.02 degrees beyond each box so GPS jitter does not repeatedly change the selection. Turn the option off
+to return to manual zone scanning. Changing the option stops the current scan; start scanning again afterward.
+
+Set zone areas in an image on your computer before writing the codeplug. These commands only edit files:
+
+```sh
+python3 tools/cps_client.py zone-location input.bin located.bin 'Central WI' --box 44.0 -90.3 45.3 -89.0
+python3 tools/cps_client.py zone-location located.bin located2.bin 'Minneapolis' --box 44.6 -93.8 45.3 -92.7
+python3 tools/cps_client.py zone-location located2.bin located3.bin 'NOAA' --always
+```
+
+The four coordinates are south, west, north and east, in decimal degrees. These example boxes are listening
+preferences, not claims of radio coverage. Each output must be a new file. Use `--clear` to remove a zone's area.
+The codeplug's extension has limited space; an image with too many records is refused without being written.
+Use the CPS client's default **radio** regions when transferring the image, so the zone areas go with it.
+After reordering zones in qdmr itself, retag their areas before writing the codeplug.

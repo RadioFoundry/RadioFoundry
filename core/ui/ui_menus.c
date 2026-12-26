@@ -7210,6 +7210,9 @@ static const set_item_t s_location[] = {
 	ACTION(TRN(SAVE_GPS_POSITION, "Save GPS position"), "save current GPS fix as fixed fallback", SA_SAVE_GPS_POS),
 #endif
 #endif
+#if CONFIG_SCAN_LOCATION
+	TOGGLE(TRN(SET_LABEL_SCAN_LOCATION, "Scan by location"), "GPS zones area", UI_SET_SCAN_LOCATION),
+#endif
 };
 static const set_item_t s_connections[] = {
 	TOGGLE(TRN(SET_LABEL_HOTSPOT_ALLOWED, "Hotspot allowed"), "MMDVM", UI_SET_HOTSPOT_AUTO),

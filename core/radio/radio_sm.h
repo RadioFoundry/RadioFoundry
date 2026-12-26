@@ -10,6 +10,7 @@
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
 #include "radio/scan.h"
+#include "radio/scan_location.h"
 #include "radio/battery.h"
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
@@ -429,6 +430,9 @@ typedef struct {
 	bool tot_warned;		// the time-out warning sounded for this transmission
 #if CONFIG_SCAN
 	scan_t scan;
+#if CONFIG_SCAN_LOCATION
+	scan_location_t location;
+#endif
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on

@@ -152,6 +152,8 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	if (CONFIG_DMR && board.radio != NULL && board.radio->tx_drive != NULL) {
 		dl_text(t, "pa_keyrun.last=%u/%u\n", (unsigned)pa_keyrun_last_n, (unsigned)pa_keyrun_last_of);
 	}
+	dl_text(t, "scan.location_built=%u\nscan.location=%u\nscan.location_waiting=%u\nscan.location_zones=%u\n",
+		CONFIG_SCAN_LOCATION, v->scan_location, v->scan_location_waiting, v->scan_location_zones);
 	dl_text(t, "scan=%s\nscan_phase=%s\nscan_skipped=%u\n", word(v->scan, kinds, 4), word(v->scan_phase, phases, 5),
 		v->scan_skipped);
 	dl_text(t, "scan_probes=%u\nscan_synced=%u\n", v->scan_probes, v->scan_synced);

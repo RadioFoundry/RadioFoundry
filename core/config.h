@@ -444,6 +444,13 @@
 #endif
 // The GPS status screen: the satellites (NMEA GSV / GSA) on a sky plot and signal bars, the fix's quality, the grid
 // locator (core/position/nmea_sky.c, core/ui/ui_gps.c). Needs GPS
+#ifndef CONFIG_SCAN_LOCATION
+#define CONFIG_SCAN_LOCATION (CONFIG_SCAN && CONFIG_GPS)
+#endif
+#if CONFIG_SCAN_LOCATION && (!CONFIG_SCAN || !CONFIG_GPS)
+#error "CONFIG_SCAN_LOCATION needs CONFIG_SCAN and CONFIG_GPS"
+#endif
+
 #ifndef CONFIG_GPS_SKY
 #define CONFIG_GPS_SKY			CONFIG_GPS
 #endif

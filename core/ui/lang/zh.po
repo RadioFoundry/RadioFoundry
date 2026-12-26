@@ -4535,6 +4535,11 @@ msgid "Save GPS position"
 msgstr "保存 GPS 位置"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_LOCATION"
+msgid "Scan by location"
+msgstr "按位置扫描"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
 msgid "Hotspot allowed"
 msgstr "允许热点"

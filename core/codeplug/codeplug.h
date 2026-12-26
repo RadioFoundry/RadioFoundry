@@ -76,6 +76,7 @@ typedef struct {
 typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];
 	uint16_t count;
+	uint16_t slot;		// physical storage slot; UINT16_MAX for the virtual zone
 	uint16_t channels[CODEPLUG_ZONE_MAX];	// codeplug channel numbers, 1-based
 } zone_t;
 

@@ -290,3 +290,7 @@ most boards are `CONFIG_BENCH_DIAG` (bench diagnostics) and the ones that need a
    RAM), and any shared addition would then fail CI on unrelated pull requests.
    A switch that needs a left-out one is off too: `tools/ci.sh` drops each switch the checks in `config/features.mk`
    name until the set passes them (DMR not written takes all of DMR's family with it).
+
+`CONFIG_SCAN_LOCATION` enables GPS-selected zone scans and the **Scan by location** option in Settings > Location.
+It defaults to the conjunction of `CONFIG_SCAN` and `CONFIG_GPS`; both are required. See
+[location-based zone scanning](spec/location-scan.md) for the codeplug extension and selection rules.

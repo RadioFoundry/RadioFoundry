@@ -1806,3 +1806,15 @@ def test_vox_quiet(fm_tx):
         finally:
             fm_tx.link.setting("vox", 0)
             fm_tx.wait_for(lambda x: x.get("state") != "tx", 3.0, what="VOX off, not transmitting")
+
+
+@pytest.mark.feature("scan_location")
+def test_location_scan_view(radio):
+    """Read-only observability for an owner-driven location scan; no scan or GPS setting changes."""
+    view = radio.view(["features"])
+    if view.get("scan.location_built") != "1":
+        skip("not_built", "location scanning is not built")
+    assert view.get("truncated") != "1"
+    assert view.get("scan.location") in ("0", "1")
+    assert view.get("scan.location_waiting") in ("0", "1")
+    assert 0 <= int(view["scan.location_zones"]) <= 68

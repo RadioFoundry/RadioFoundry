@@ -12,6 +12,7 @@
 #undef board
 #include "radio/radio_sm.h"
 #include "radio/scan.h"
+#include "position/position.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
 #include "usbaudio/audio_mux.h"
@@ -353,6 +354,7 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 		return false;
 	}
 	*out = i == 0 ? zone : zone2;
+	out->slot = i;
 	return true;
 }
 static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "Net", 99, CONTACT_GROUP, 0 } };
@@ -360,6 +362,8 @@ uint32_t codeplug_dmr_id(void) { return 9996543; }
 // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
 static uint8_t kv_serial;
+static uint8_t location_records[2][18];
+static bool locations;
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key < CODEPLUG_KEY_CALL_END_TONE || key > CODEPLUG_KEY_TX_DENY_TONE || kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] < 0) {
@@ -378,6 +382,9 @@ static void kv_tone_set(uint16_t key, int16_t v)
 }
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
+	if (lo == CODEPLUG_KEY_ZONE_LOCATION) {
+		c->at = lo; c->hi = locations ? lo + 1 : lo - 1; return;
+	}
 	c->at = lo < CODEPLUG_KEY_CALL_END_TONE ? CODEPLUG_KEY_CALL_END_TONE : lo;
 	c->hi = hi > CODEPLUG_KEY_TX_DENY_TONE ? CODEPLUG_KEY_TX_DENY_TONE : hi;
 }
@@ -386,6 +393,12 @@ bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key;
 bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 {
+	if (c->at >= CODEPLUG_KEY_ZONE_LOCATION) {
+		if (c->at > c->hi) return -1;
+		*key = c->at++;
+		memcpy(buf, location_records[*key - CODEPLUG_KEY_ZONE_LOCATION], max < 18 ? max : 18);
+		return 18;
+	}
 	for (; c->at <= c->hi; c->at++) {
 		int16_t v = kv_tone[c->at - CODEPLUG_KEY_CALL_END_TONE];
 		if (v >= 0) {
@@ -1473,6 +1486,102 @@ static void test_zone_scan(void)
 
 // The scan's dwell is the board's (RADIO_SCAN_DWELL_MS), not the stored setting: a board's measured value reaches a
 // radio whose settings were saved before it (radio-features.md 2)
+#if CONFIG_SCAN_LOCATION
+static void location_box(uint8_t *r, int32_t south, int32_t west, int32_t north, int32_t east)
+{
+	int32_t coords[] = { south, west, north, east };
+	r[0] = 1; r[1] = 2;
+	for (unsigned i = 0; i < 4; i++)
+		for (unsigned j = 0; j < 4; j++)
+			r[2 + 4 * i + j] = (uint8_t)((uint32_t)coords[i] >> (8 * j));
+}
+
+static void location_fix(const char *longitude, bool valid)
+{
+	char line[128];
+	int n = snprintf(line, sizeof(line), "$GPGGA,120000,4430.000,N,%s,W,%u,08,1.0,100.0,M,0.0,M,,", longitude, valid ? 1 : 0);
+	uint8_t sum = 0;
+	for (int i = 1; i < n; i++) sum ^= (uint8_t)line[i];
+	snprintf(line + n, sizeof(line) - (unsigned)n, "*%02X", sum);
+	position_nmea(line, strlen(line), true, now);
+	sm.location.checked_ms = now - 1000u;
+}
+
+static void test_scan_location(void)
+{
+	uint8_t r[18];
+	location_box(r, 440000000, -900000000, 450000000, -890000000);
+	CHECK(scan_location_contains(r, 18, 445000000, -895000000, false));
+	CHECK(!scan_location_contains(r, 18, 445000000, -930000000, false));
+	CHECK(!scan_location_contains(r, 18, 450100000, -895000000, false));
+	CHECK(scan_location_contains(r, 18, 450100000, -895000000, true));
+	CHECK(!scan_location_contains(r, 18, 450300000, -895000000, true));
+	CHECK(!scan_location_contains(r, 17, 445000000, -895000000, false));
+	r[0] = 2;
+	CHECK(!scan_location_contains(r, 18, 445000000, -895000000, false));
+	location_box(r, -900000000, 1700000000, 900000000, -1700000000);
+	CHECK(scan_location_contains(r, 18, 0, 1790000000, false));
+	CHECK(scan_location_contains(r, 18, 0, -1790000000, false));
+	CHECK(!scan_location_contains(r, 18, 0, 0, false));
+
+	start();
+	locations = true;
+	nzones = 2;
+	zone2 = zone;
+	strcpy(zone2.name, "Minneapolis");
+	zone2.count = 1; zone2.channels[0] = 5;
+	location_box(location_records[0], 440000000, -900000000, 450000000, -890000000);
+	location_box(location_records[1], 440000000, -940000000, 460000000, -920000000);
+	radio_settings_t settings = sm.set;
+	settings.scan_location = true;
+	radio_sm_set_settings(&sm, &settings, now);
+	position_init();
+	position_gps_enable(true);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(300);
+	CHECK(sm.view.scan == SCAN_ZONE && !sm.location.fixed && sm.view.zone_index == 0);
+	location_fix("08930.000", true);
+	run(1100);
+	CHECK(sm.location.fixed && sm.location.selected[0] && !sm.location.selected[1]);
+	location_fix("09300.000", true);
+	run(1100);
+	CHECK(!sm.location.selected[0] && sm.location.selected[1] && sm.view.zone_index == 1);
+	location_fix("09300.000", false);
+	run(1100);
+	CHECK(sm.location.selected[1] && sm.view.zone_index == 1);
+	location_fix("10000.000", true);
+	run(1100);
+	CHECK(sm.location.waiting && sm.view.scan == SCAN_ZONE && !hw.audio);
+	location_records[1][1] = 1; // An always zone is selected even outside every box.
+	location_fix("10000.000", true);
+	run(1100);
+	CHECK(!sm.location.waiting && sm.view.zone_index == 1);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_index == 0 && sm.view.zone_pos == 0);
+	// Both 80-channel zones participate; no combined 80-channel truncation.
+	zone.count = zone2.count = CODEPLUG_ZONE_MAX;
+	for (unsigned i = 0; i < CODEPLUG_ZONE_MAX; i++) {
+		zone.channels[i] = 1;
+		zone2.channels[i] = 5;
+	}
+	location_records[0][1] = location_records[1][1] = 1;
+	location_fix("10000.000", true);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(13000);
+	CHECK(sm.scan.steps > 80 && sm.view.zone_index == 1);
+	// A nuisance delete is attached to the channel, not its position in another zone.
+	req(RREQ_SCAN, RSCAN_NUISANCE);
+	CHECK(sm.view.zone_index == 0 && sm.view.channel_number == 1);
+	settings.scan_location = false;
+	radio_sm_set_settings(&sm, &settings, now);
+	CHECK(sm.view.scan == SCAN_OFF && !sm.location.active && sm.view.zone_index == 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(500);
+	CHECK(!sm.location.active && sm.view.zone_index == 0);
+	locations = false;
+}
+#endif
+
 static void test_scan_board_dwell(void)
 {
 	start();
@@ -6196,6 +6305,9 @@ static void test_host_audio(void)
 
 int main(void)
 {
+#if CONFIG_SCAN_LOCATION
+	test_scan_location();
+#endif
 	test_scan_engine();
 	test_battery_module();
 	test_beep_module();

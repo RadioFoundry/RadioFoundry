@@ -5,6 +5,7 @@
 // form qdmr 0.15 writes for this codeplug. Both return notes: what the other side can't hold, so the page can say what
 // was left out. The mapping was learned from qdmr's manual and from files qdmr writes and reads, never its source.
 
+import { validLocation } from "./zone_location.js";
 import { parse, stringify, flow, Tag } from "./yaml.js";
 import { LIMITS } from "./records.js";
 import { parseTone } from "./fields.js";
@@ -322,10 +323,12 @@ export function importQdmr(m, yamlText) {
 		const pick = (k) => (Array.isArray(z[k]) ? z[k] : []).map((r) => chById.get(text(r))).filter(Boolean);
 		const A = pick("A"), B = pick("B");
 		const name = text(z.name);
+		const location = z.radioFoundry?.location;
+		if (location && !validLocation(location)) throw new RangeError("Invalid zone location");
 		if (B.length) {
-			zones.push({ name: shorten(`${name} A`, LIMITS.name), channels: A, slot: null });
-			zones.push({ name: shorten(`${name} B`, LIMITS.name), channels: B, slot: null });
-		} else zones.push({ name: shorten(name, LIMITS.name), channels: A, slot: null });
+			zones.push({ name: shorten(`${name} A`, LIMITS.name), channels: A, slot: null, location });
+			zones.push({ name: shorten(`${name} B`, LIMITS.name), channels: B, slot: null, location });
+		} else zones.push({ name: shorten(name, LIMITS.name), channels: A, slot: null, location });
 	}
 	for (const z of zones) {
 		if (z.channels.length > LIMITS.zoneChannels) {
@@ -450,6 +453,7 @@ export function exportQdmr(m) {
 
 	const zones = m.zones.map((z, i) => ({
 		id: `zone${i + 1}`, name: z.name,
+		...(z.location ? { radioFoundry: { location: z.location } } : {}),
 		A: flow(z.channels.filter((c) => c && typeof c === "object" && chn.has(c)).map(chRef)), B: flow([]),
 	}));
 

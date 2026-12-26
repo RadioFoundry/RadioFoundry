@@ -5,6 +5,7 @@
 // 1750 Hz burst, VOX, beeps, the battery monitor and receiver battery saving.
 // No RTOS here: radio_task.c serializes the calls, and the host tests drive it directly.
 #include <string.h>
+#include "codeplug/codeplug_kv.h"
 #include "board.h"
 #include "radio/voice_gain.h"
 #include "radio/radio_sm.h"
@@ -5382,7 +5383,18 @@ static void rx2_release(radio_sm_t *sm) { (void)sm; }
 static void scan_publish(radio_sm_t *sm)
 {
 	const scan_t *sc = &sm->scan;
-	if (sm->view.scan != sc->kind || sm->view.scan_phase != sc->phase || sm->view.scan_skipped != sc->skipped) {
+	bool location_changed = false;
+#if CONFIG_SCAN_LOCATION
+	uint8_t zones = 0;
+	for (unsigned i = 0; i < CODEPLUG_ZONES_MAX; i++) zones += sm->location.selected[i];
+	if (!sm->location.fixed && sm->location.active) zones = 1;
+	location_changed = sm->view.scan_location != sm->location.active ||
+		sm->view.scan_location_waiting != sm->location.waiting || sm->view.scan_location_zones != zones;
+	sm->view.scan_location = sm->location.active;
+	sm->view.scan_location_waiting = sm->location.waiting;
+	sm->view.scan_location_zones = zones;
+#endif
+	if (location_changed || sm->view.scan != sc->kind || sm->view.scan_phase != sc->phase || sm->view.scan_skipped != sc->skipped) {
 		sm->view.scan = sc->kind;
 		sm->view.scan_phase = sc->phase;
 		sm->view.scan_skipped = sc->skipped;
@@ -5391,6 +5403,92 @@ static void scan_publish(radio_sm_t *sm)
 		changed(sm);
 	}
 }
+
+#if CONFIG_SCAN_LOCATION
+static void location_update(radio_sm_t *sm, uint32_t now_ms)
+{
+	scan_location_t *l = &sm->location;
+	if ((uint32_t)(now_ms - l->checked_ms) < 1000u)
+		return;
+	l->checked_ms = now_ms;
+	uint32_t serial = codeplug_serial();
+	if (l->codeplug_serial != serial) {
+		l->codeplug_serial = serial;
+		l->fixed = false;
+		memset(l->selected, 0, sizeof(l->selected));
+	}
+	position_gps_t gps;
+	if (!position_gps(&gps, now_ms) || !gps.fix)
+		return; // Keep the last selection, including an empty selection.
+	bool previous[CODEPLUG_ZONES_MAX];
+	memcpy(previous, l->selected, sizeof(previous));
+	memset(l->selected, 0, sizeof(l->selected));
+	codeplug_kv_cursor_t cursor;
+	codeplug_kv_begin(&cursor, CODEPLUG_KEY_ZONE_LOCATION,
+		CODEPLUG_KEY_ZONE_LOCATION + CODEPLUG_ZONES_MAX - 1);
+	uint16_t key;
+	uint8_t record[SCAN_LOCATION_RECORD];
+	int n;
+	while ((n = codeplug_kv_next(&cursor, &key, record, sizeof(record))) >= 0) {
+		unsigned slot = key - CODEPLUG_KEY_ZONE_LOCATION;
+		l->selected[slot] = scan_location_contains(record, n, gps.lat, gps.lon, previous[slot]);
+	}
+	l->fixed = true;
+}
+
+static bool location_zone(const radio_sm_t *sm, uint16_t index, const zone_t *zone)
+{
+	const scan_location_t *l = &sm->location;
+	return l->fixed ? zone->slot < CODEPLUG_ZONES_MAX && l->selected[zone->slot] : index == l->origin_zone;
+}
+
+// Iterate zones without flattening them into the 80-channel buffer. Nuisance deletion follows the channel number.
+static bool location_next(radio_sm_t *sm, uint32_t now_ms)
+{
+	static zone_t zone; // Only the radio task calls this; keep the zone off its small stack.
+	scan_location_t *l = &sm->location;
+	uint16_t count = codeplug_zone_count(), first = sm->view.zone_index;
+	if (!count) { l->waiting = true; return false; }
+	location_update(sm, now_ms);
+	for (uint16_t step = 0; step <= count; step++) {
+		uint16_t index = (uint16_t)((first + step) % count);
+		if (!codeplug_zone(index, &zone) || !location_zone(sm, index, &zone))
+			continue;
+		uint16_t start = step == 0 ? (uint16_t)(sm->scan.sweep_pos + 1) : 0;
+		uint16_t end = step == count ? (uint16_t)(sm->scan.sweep_pos + 1) : zone.count;
+		if (end > zone.count) end = zone.count;
+		for (uint16_t pos = start; pos < end; pos++) {
+			uint16_t number = zone.channels[pos];
+			channel_t ch;
+			if (!number || number > CODEPLUG_CHANNELS_MAX ||
+			    (l->skip[(number - 1) / 8] & (1u << ((number - 1) % 8))) ||
+			    !channel_read(number, &ch) || ch.scan_skip || !scan_listens(&ch, number))
+				continue;
+			set_zone(sm, index, &zone);
+			memset(sm->scan.skip, 0, sizeof(sm->scan.skip));
+			for (uint16_t i = 0; i < zone.count; i++) {
+				uint16_t n = zone.channels[i];
+				if (n && n <= CODEPLUG_CHANNELS_MAX && (l->skip[(n - 1) / 8] & (1u << ((n - 1) % 8))))
+					sm->scan.skip[i / 8] |= (uint8_t)(1u << (i % 8));
+			}
+			sm->scan.sweep_pos = pos;
+			l->waiting = false;
+			set_channel(sm, pos, &ch);
+			tune(sm, now_ms);
+			return true;
+		}
+	}
+	if (!l->waiting) {
+		end_reception(sm, now_ms);
+		dmr_end(sm);
+#if CONFIG_AIR
+		air_stop(sm);
+#endif
+	}
+	l->waiting = true;
+	return false;
+}
+#endif
 
 // End the scan: stay where it is, or (cancel) go back to where it started
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
@@ -5409,6 +5507,23 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	bool hear_all = scan_carries_hear_all(sm) && hear_all_on(sm);
 #endif
 	scan_end(sc);
+#if CONFIG_SCAN_LOCATION
+	if (sm->location.active && cancel) {
+		static zone_t origin;
+		if (read_zone(sm->location.origin_zone, &origin)) {
+			set_zone(sm, sm->location.origin_zone, &origin);
+			channel_t ch;
+			if (sc->origin_pos < origin.count && channel_read(origin.channels[sc->origin_pos], &ch)) {
+				set_channel(sm, sc->origin_pos, &ch);
+				tune(sm, now_ms);
+			}
+		}
+		cancel = false;
+	}
+	if (sm->location.waiting && !cancel)
+		tune(sm, now_ms);
+	sm->location.active = sm->location.waiting = false;
+#endif
 	if (cancel) {
 		if (kind == SCAN_DUAL) {
 			if (!dual_here(sm, sm->dual_sel)) {
@@ -5543,7 +5658,13 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		}
 		vfo_set_hz(sm, hz);
 		tune(sm, now_ms);
-	} else {
+	}
+#if CONFIG_SCAN_LOCATION
+	else if (sm->location.active) {
+		location_next(sm, now_ms);
+	}
+#endif
+	else {
 		int pos = scan_next_pos(sc, sm->zone.count, scan_usable, sm);
 		channel_t ch;
 		if (pos < 0 || !channel_read(sm->zone.channels[pos], &ch)) {
@@ -5627,7 +5748,21 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
 	scan_begin(sc, kind, &cfg, now_ms);
-	if (kind != SCAN_VFO) {
+#if CONFIG_SCAN_LOCATION
+	sm->location.active = kind == SCAN_ZONE && sm->set.scan_location;
+	sm->location.waiting = false;
+	if (sm->location.active) {
+		sm->location.origin_zone = sm->view.zone_index;
+		sm->location.checked_ms = now_ms - 1000u;
+		memset(sm->location.skip, 0, sizeof(sm->location.skip));
+		location_update(sm, now_ms);
+	}
+#endif
+	if (kind != SCAN_VFO
+#if CONFIG_SCAN_LOCATION
+	    && !sm->location.active
+#endif
+	) {
 		// Nothing to scan when no other channel qualifies
 		scan_t probe = *sc;
 		int next = scan_next_pos(&probe, sm->zone.count, scan_usable, sm);
@@ -5949,6 +6084,16 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+#if CONFIG_SCAN_LOCATION
+	if (sm->location.active) {
+		location_update(sm, now_ms);
+		if (sm->location.waiting || !location_zone(sm, sm->view.zone_index, &sm->zone)) {
+			if ((uint32_t)(now_ms - sc->tuned_ms) >= 1000u || !sm->location.waiting)
+				scan_step(sm, now_ms);
+			return;
+		}
+	}
+#endif
 #if CONFIG_DUAL_WATCH
 	if (sc->kind == SCAN_DUAL && board.rx2 != NULL && rx2_service(sm, now_ms)) {
 		scan_publish(sm);
@@ -6083,6 +6228,13 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		if (scan_on(&sm->scan) && !dual_running(sm)) {	// dual watch: both channels were picked
 			bool ok = sm->scan.kind == SCAN_VFO ? scan_nuisance_hz(&sm->scan, sm->view.ch.rx_hz)
 				: scan_nuisance_pos(&sm->scan, sm->view.zone_pos);
+#if CONFIG_SCAN_LOCATION
+			if (ok && sm->location.active) {
+				uint16_t n = sm->view.channel_number;
+				if (n && n <= CODEPLUG_CHANNELS_MAX)
+					sm->location.skip[(n - 1) / 8] |= (uint8_t)(1u << ((n - 1) % 8));
+			}
+#endif
 			if (ok) {
 				scan_step(sm, now_ms);
 			}
@@ -8873,6 +9025,7 @@ static __attribute__((noinline)) void settings_to_radio(const settings_t *st, ra
 	s->bcl = st->rs_bcl;
 	s->roger_beep = (st->rs_flags & SETTINGS_RS_ROGER_BEEP) != 0;
 	s->tx_inhibit = (st->rs_flags & SETTINGS_RS_TX_INHIBIT) != 0;
+	s->scan_location = CONFIG_SCAN_LOCATION && (st->rs_flags & SETTINGS_RS_SCAN_LOCATION) != 0;
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
@@ -8902,6 +9055,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_bcl = s->bcl;
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
+				 (s->scan_location ? SETTINGS_RS_SCAN_LOCATION : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
 				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
 	st->rs_scan_resume = s->scan_resume;
@@ -8953,6 +9107,10 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 		|| s->sig_dmr[SIG_EV_BEGIN] != sm->set.sig_dmr[SIG_EV_BEGIN]
 #endif
 		;
+#endif
+#if CONFIG_SCAN_LOCATION
+	if (sm->set.scan_location != s->scan_location && sm->scan.kind == SCAN_ZONE)
+		scan_stop(sm, true, now_ms);
 #endif
 	sm->set = *s;
 	clamp_settings(&sm->set);
@@ -11187,7 +11345,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (scan_on(&sm->scan) && !sm->ptt && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED && !sm->hotspot) {
 		uint32_t steps = sm->scan.steps;
 		scan_service(sm, &st, now_ms);
-		if (sm->scan.steps != steps) {
+		if (sm->scan.steps != steps
+#if CONFIG_SCAN_LOCATION
+		    || sm->location.waiting
+#endif
+		) {
 			outputs(sm);
 			return;		// retuned: this poll's readings belong to the last stop
 		}

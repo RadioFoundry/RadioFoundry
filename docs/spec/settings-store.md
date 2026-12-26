@@ -373,3 +373,6 @@ storage lock: the driver keeps the range to itself until the claim ends.
 | `cpsTest.c` `test_foreign` | a foreign region: reads answered, `X 1` and codeplug edits refused, flash unchanged; after a claim, CPS writes work |
 | `tests/hil/test_cps.py` `test_storage_region` | on the radio: the region state matches the view, reads inside the window work and outside it are refused (skips with instructions when foreign) |
 | `tests/hil/test_cps.py` `test_settings_survive_restart` | opt-in `--allow-reboot`: the channel position survives a restart |
+
+Zone scanning by GPS stores its enabled option in `rs_flags` bit 6 (`SETTINGS_RS_SCAN_LOCATION`), off by default.
+The selected areas are runtime state; see [location-based scanning](location-scan.md).

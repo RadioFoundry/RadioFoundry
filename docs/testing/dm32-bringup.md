@@ -172,6 +172,8 @@ keying.
 
 ## 12. GPS
 
+GPS fix confirmed on both radios by the owner, 2026-12-26. Scan by location is untested on the radio.
+
 No fix needed: the module talks from about 1 s after power-up, indoors too.
 
 | Check | Expected | If not |

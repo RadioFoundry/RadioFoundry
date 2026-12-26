@@ -4533,6 +4533,11 @@ msgid "Save GPS position"
 msgstr "Salva posizione GPS"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_LOCATION"
+msgid "Scan by location"
+msgstr "Scansione per posizione"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
 msgid "Hotspot allowed"
 msgstr "Hotspot permesso"

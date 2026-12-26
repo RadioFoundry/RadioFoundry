@@ -964,10 +964,12 @@ bool codeplug_zone(uint16_t index, zone_t *out)
 		return false;
 	}
 	memset(out, 0, sizeof(*out));
+	out->slot = UINT16_MAX;
 	if (zone_count == 0) {
 		all_channels(out);
 	} else {
 		uint8_t r[ZONE_RECORD_80];
+		out->slot = zone_slot[index];
 		ok = flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, zone_record);
 		if (ok) {
 			copy_name(out->name, r, ZONE_NAME_LEN);
@@ -1337,6 +1339,9 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 	} else if (ok) {
 		slot = zone_slot[index];
 	}
+	if (ok && append) {
+		ok = codeplug_kv_remove(CODEPLUG_KEY_ZONE_LOCATION + slot);
+	}
 	if (ok) {
 		memset(r, 0, sizeof(r));
 		put_name(r, z->name, ZONE_NAME_LEN);
@@ -1390,7 +1395,8 @@ uint16_t codeplug_zone_capacity(void)
 bool codeplug_delete_zone(uint16_t index)
 {
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && index < zone_count && write_zone_bitmap(zone_slot[index], false);
+	bool ok = source == CODEPLUG_OPENFW && index < zone_count &&
+		codeplug_kv_remove(CODEPLUG_KEY_ZONE_LOCATION + zone_slot[index]) && write_zone_bitmap(zone_slot[index], false);
 	if (ok) {
 		index_zones();
 		serial++;

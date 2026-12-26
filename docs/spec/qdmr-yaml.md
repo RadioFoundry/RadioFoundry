@@ -172,6 +172,14 @@ one. A zone with an empty B list imports as one zone. A zone with channels in bo
 `<name> B`, which is also what `dmrconf encode` writes for this radio. The export writes each zone as an A list with an
 empty B list. A zone keeps its first 80 channels.
 
+### 3.5.1 Zone location extension
+
+A zone may carry `radioFoundry.location: {south, west, north, east}` in decimal degrees, or
+`radioFoundry.location: {always: true}`. RadioFoundry imports and exports it with the zone, including both sides
+of a split A/B zone. qdmr itself does not transfer the extension to a radio. See
+[location-based scanning](location-scan.md) for the record format and programming steps.
+
+
 ### 3.6 APRS
 
 An `aprs` element under `positioning` becomes an APRS configuration (open-firmware-cps.md 7.3.8):

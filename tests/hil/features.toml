@@ -240,6 +240,11 @@ spec = "docs/spec/ui.md"
 switch = "SCAN"
 spec = "docs/spec/radio-features.md"
 
+[feature.scan_location]
+switch = "SCAN_LOCATION"
+spec = "docs/spec/location-scan.md"
+source = ["core/radio/scan_location.h", "core/radio/radio_sm.c"]
+
 [feature.dual_watch]
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"

@@ -19,6 +19,8 @@ import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
 
+import { readLocations, writeLocations } from "./zone_location.js";
+
 const REFS = ["contact", "rxList", "aprs"];
 
 export function decode(image) {
@@ -70,6 +72,7 @@ export function decode(image) {
 		const last = String.fromCharCode(...b.subarray(LUCZ, LUCZ + 4)) === "LUCZ" ? b[LUCZ + 4 + slot] : 0;
 		m.zones.push({ name: z.name, channels: z.channels.map((x) => find(m.channels, x)), slot, last });
 	}
+	readLocations(m.zones, b);
 	return m;
 }
 
@@ -302,6 +305,7 @@ export function encode(m) {
 	encodeGeneral(m.general, b);
 	// the modes' records after the records they name (channel-modes.md 2.4: the record first, then its tag)
 	encodeModes(m, b, () => channelNames(m.base.bytes));
+	writeLocations(m.zones, b);
 	fixLucz(b, m);
 	return img;
 }

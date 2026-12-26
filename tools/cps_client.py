@@ -597,6 +597,51 @@ def load_image(path):
     return d
 
 
+
+def set_zone_location(img, slot, box=None, always=False, clear=False):
+    """Edit only the settings extension of an offline image (location-scan.md)."""
+    import math
+    if slot not in [z[0] for z in zones(img)]:
+        raise ValueError("Zone slot is not in use")
+    if sum((box is not None, always, clear)) != 1:
+        raise ValueError("Choose a box, always, or clear")
+    value = bytes([1, 1 if always else 2]) + bytes(16)
+    if box is not None:
+        south, west, north, east = box
+        if not all(math.isfinite(x) for x in box) or not (-90 <= south <= north <= 90 and
+                -180 <= west <= 180 and -180 <= east <= 180):
+            raise ValueError("Invalid zone bounding box")
+        value = bytes([1, 2]) + b"".join(math.floor(x * 1e7 + 0.5).to_bytes(4, "little", signed=True) for x in box)
+    start, end = SETTINGS_AREA
+    sector = bytearray(img[start:end])
+    state = area_state(sector)
+    if state == "newer":
+        raise ValueError("Newer codeplug settings area")
+    if state == "bad":
+        raise ValueError("Damaged codeplug settings area")
+    header = sector[5] if state == "valid" else 16
+    entries = []
+    if state == "valid":
+        at, stop = header, header + int.from_bytes(sector[6:8], "little")
+        while at < stop:
+            key = int.from_bytes(sector[at:at + 2], "little")
+            size = int.from_bytes(sector[at + 2:at + 4], "little")
+            if key != 0x1F00 + slot:
+                entries.append(bytes(sector[at:at + 4 + size]))
+            at += 4 + size
+    if not clear:
+        entries.append((0x1F00 + slot).to_bytes(2, "little") + len(value).to_bytes(2, "little") + value)
+    data = b"".join(entries)
+    if header + len(data) > SECTOR:
+        raise ValueError("Codeplug settings area full")
+    result = bytearray(b"\xff" * SECTOR)
+    result[:header] = sector[:header] if state == "valid" else b"RFKV" + bytes([1, 16]) + bytes(10)
+    result[6:8] = len(data).to_bytes(2, "little")
+    result[8:12] = zlib.crc32(data).to_bytes(4, "little")
+    result[header:header + len(data)] = data
+    img[start:end] = result
+
+
 def area_kept(mine, radio):
     """True when a write leaves the radio's settings area as it is (codeplug-settings.md 4): the area being written
     (mine) isn't valid, or the radio's is of a newer version. verify then leaves the area out, as write does"""
@@ -632,6 +677,14 @@ def main(argv=None):
     ap.add_argument("--board", help="the radio's board id, for its protected regions (default: from the radio type)")
     ap.add_argument("--quiet", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    loc = sub.add_parser("zone-location", help="set a zone area in a file without connecting to a radio")
+    loc.add_argument("image")
+    loc.add_argument("output")
+    loc.add_argument("zone", help="exact zone name (must be unique)")
+    choice = loc.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--box", nargs=4, type=float, metavar=("SOUTH", "WEST", "NORTH", "EAST"))
+    choice.add_argument("--always", action="store_true")
+    choice.add_argument("--clear", action="store_true")
     sub.add_parser("info")
     r = sub.add_parser("read")
     r.add_argument("image")
@@ -658,6 +711,23 @@ def main(argv=None):
     t.add_argument("--zone2", action="store_true", help="also zone 2, holding channel 1 (the zone change tests)")
     a = ap.parse_args(argv)
 
+    if a.cmd == "zone-location":
+        if a.port or a.exec_cmd:
+            ap.error("zone-location edits files only")
+        if os.path.realpath(a.image) == os.path.realpath(a.output):
+            ap.error("choose a different output file")
+        img = load_image(a.image)
+        matches = [z for z in zones(img) if z[1] == a.zone]
+        if len(matches) != 1:
+            ap.error("zone name must match exactly one zone")
+        try:
+            set_zone_location(img, matches[0][0], a.box, a.always, a.clear)
+        except ValueError as e:
+            ap.error(str(e))
+        with os.fdopen(os.open(a.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+            f.write(img)
+        print(f"{a.output}: zone location saved")
+        return 0
     if a.cmd == "test-channels":
         img = load_image(a.image) if os.path.exists(a.image) else bytearray(b"\xff" * IMAGE_SIZE)
         make_test_codeplug(img, a.rx, a.tg, a.cc, a.ts, a.id, a.call, a.repeater, a.watch, a.zone2)

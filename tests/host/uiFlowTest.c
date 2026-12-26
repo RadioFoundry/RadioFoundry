@@ -1405,6 +1405,10 @@ static const flow_t flows[] = {
 #if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	{ "L save GPS without a fix", "ok 7 5 down down down down", "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
 #endif
+#if CONFIG_SCAN_LOCATION
+	{ "L location scan on", "ok 7 5 down down down down down", "ok", "focus=Scan_by_location shows=On", 1, false },
+	{ "L location scan off", "ok 7 5 down down down down down ok", "ok", "focus=Scan_by_location shows=Off", 1, false },
+#endif
 	{ "L fixed position page", "ok 7 5 down down", "ok", "screen=fixed-pos", 1, false },
 	{ "L no fixed position yet", "ok 7 5 down down", "ok", "shows=Not_set", 1, false },
 	{ "L fixed position found by latitude", "", "5 2 8 4 8 8 3 3", "shows=Fixed_position", 8, false },
