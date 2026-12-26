@@ -64,7 +64,8 @@ static const bw_row_t bw_rows[] = {
 	{ 0, 0x60, { 0x0F17, 0x0F17 } },
 	{ 0, 0x62, { 0x1425, 0x3767 } },
 	{ 0, 0x65, { 0x2494, 0x248A } },
-	{ 0, 0x66, { 0xEB2E, 0xFF2E } },
+	// 0xFF2E at 12.5 kHz too: with 0xEB2E a strong signal collapsed the receiver (hardware-dm1701.md 5.4)
+	{ 0, 0x66, { 0xFF2E, 0xFF2E } },
 	{ 1, 0x06, { 0x0014, 0x0024 } },
 	{ 1, 0x07, { 0x020C, 0x0214 } },
 	{ 1, 0x08, { 0x0214, 0x0224 } },
@@ -286,6 +287,35 @@ static bool write_list(at1846s_t *dev, const reg_val_t *list, uint32_t n)
 	return ok;
 }
 
+static bool in_list(const reg_val_t *list, uint32_t n, uint8_t reg)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		if (list[i].reg == reg) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Back to FM on the same bandwidth: the bandwidth rows that the DMR table overwrote and the FM table doesn't write get
+// the bandwidth's values again (0x32, the DMR AGC setting; at 25 kHz 0x15 and 0x48 too). None after a failed bandwidth
+// change (bw -1): the next one writes every row
+static bool bw_rows_back(at1846s_t *dev)
+{
+	if (dev->bw < 0) {
+		return true;
+	}
+	bool ok = true;
+	for (uint32_t i = 0; i < sizeof(bw_rows) / sizeof(bw_rows[0]); i++) {
+		uint8_t reg = bw_rows[i].reg;
+		if (bw_rows[i].page == 0 && in_list(dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]), reg) &&
+		    !in_list(fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]), reg)) {
+			ok &= at1846s_write(dev, 0, reg, bw_rows[i].val[dev->bw == AT1846S_BW_25K ? 1 : 0]);
+		}
+	}
+	return ok;
+}
+
 // --- Chip operations ---
 
 bool at1846s_init(at1846s_t *dev)
@@ -324,7 +354,8 @@ bool at1846s_set_bandwidth(at1846s_t *dev, at1846s_bw_t bw)
 		ok &= at1846s_write(dev, bw_rows[i].page, bw_rows[i].reg, bw_rows[i].val[col]);
 	}
 	ok &= select_page(dev, 0);
-	ok &= at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(bw, AT1846S_STATE_IDLE));
+	// After a failed row: control register at 12.5 kHz, as cur_bw() reads bw -1 (rows mixed until the next change)
+	ok &= at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(ok ? bw : AT1846S_BW_12K5, AT1846S_STATE_IDLE));
 	dev->state = AT1846S_STATE_IDLE;
 	dev->bw = ok ? (int8_t)bw : -1;
 	dev->mode = -1;		// the table overwrote mode registers (0x15, 0x32, 0x3A, ...)
@@ -337,7 +368,7 @@ bool at1846s_set_mode(at1846s_t *dev, at1846s_mode_t mode)
 		return true;
 	}
 	bool ok = mode == AT1846S_MODE_DMR ? write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]))
-					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]));
+					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0])) && bw_rows_back(dev);
 	dev->mode = ok ? (int8_t)mode : -1;
 	return ok;
 }
@@ -457,7 +488,13 @@ bool at1846s_read_signal(at1846s_t *dev, uint8_t *rssi_db, uint8_t *noise_db)
 	if (!at1846s_read(dev, 0, 0x1B, &v)) {
 		return false;
 	}
-	*rssi_db = (uint8_t)(v >> 8);
+	uint8_t rssi = (uint8_t)(v >> 8);
+	// 12.5 kHz: the 5 counts that 0x66 = 0xFF2E takes off, so readings stay on the scale the boards' formulas were
+	// measured on (25 kHz reads differently by itself: not corrected)
+	if (cur_bw(dev) == AT1846S_BW_12K5) {
+		rssi = rssi > 255u - AT1846S_RSSI_COMP_12K5 ? 255u : (uint8_t)(rssi + AT1846S_RSSI_COMP_12K5);
+	}
+	*rssi_db = rssi;
 	*noise_db = (uint8_t)(v & 0xFFu);
 	return true;
 }
