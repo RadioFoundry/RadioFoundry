@@ -300,7 +300,9 @@ The radio has no VFO, so the modes run on stored channels.
 
 The receive copy's response, measured (dB, 0 at 1 kHz): 0 to 1.5 kHz, -0.2 at 2.0, -1.6 at 2.4, -4.3 at 2.75, -7.3 at
 3.0, -11.7 at 3.25, -17.8 at 3.5; its phase is linear within about 2 degrees. It doesn't change with the level. The
-receive table (`rx_eq`) in `boards/rt10/dmr_rt10.c` corrects it; without it no P25 Phase 2 call decodes and NXDN at
+receive table (`rx_eq`) in `boards/rt10/dmr_rt10.c` corrects it. The table is chosen for the fewest wrong symbols in all
+modes, weak signals included, not for the flattest response: a flatter table lost more NXDN 9600 and Phase 2 frames on
+the same recordings, and P25 Phase 1 was the same with both. Without a table no P25 Phase 2 call decodes and NXDN at
 9600 bit/s loses most weak calls. Phase 2 also needs the fixed digital gain of 7.1 (0x7D). A call of 2000 Phase 2 voice
 frames on a trunked site, by the level the radio reads: at -61, -71 and -81 dBm all received, none bad; at -91 dBm 73 %.
 

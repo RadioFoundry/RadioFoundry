@@ -110,8 +110,9 @@ test_p25_trunk_tx is, and where the bench board has no p25 site mode.
 test_p25_trunk_phase2_load (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --p25-site-mhz MHz; the bench
 transmits, the radio only receives): one Phase 2 call of P2_LOAD_S from the site of --p25-site-mhz, its speech
 repeated to fill it. The radio must not restart, its idle task must run at least every P2_LOAD_GAP_MS (watchdog.max_gap_ms), the receive path
-must take less than P2_LOAD_MAX of the time (airp.rx_work_us over airp.rx_span_us), and the decoded speech must peak at
-MIX_PEAK_MIN or more. Skipped where the build doesn't follow Phase 2 calls and where the bench sends no speech.
+must take less than P2_LOAD_MAX of the time (airp.rx_work_us over airp.rx_span_us), the decoded speech must peak at
+MIX_PEAK_MIN or more, and at least P2_VOICE_MIN of the voice frames sent must arrive good (p25t.p2_voice less
+p25t.p2_voice_bad). Skipped where the build doesn't follow Phase 2 calls and where the bench sends no speech.
 
 Skipped without CONFIG_P25, on a channel in a listen-only band, and in hotspot mode."""
 import json
@@ -1299,11 +1300,12 @@ def p2_voice_check(v0, v1, sent):
     """The Phase 2 voice frames received without uncorrectable errors, against those the bench sent. The decoded peak
     alone passes on a few frames"""
     def grew(key):
-        return (as_int(v1.get("p25t.p2_" + key)) or 0) - (as_int(v0.get("p25t.p2_" + key)) or 0)
+        # 16-bit counters since power-on: they wrap
+        return ((as_int(v1.get("p25t.p2_" + key)) or 0) - (as_int(v0.get("p25t.p2_" + key)) or 0)) & 0xFFFF
 
     good = grew("voice") - grew("voice_bad")
     print(f"Phase 2 voice: {good} good of {sent} frames sent, {grew('voice_bad')} bad; signaling {grew('pdus')} read, "
-          f"{grew('rs_fail')} not; channel lost {grew('lost')} times")
+          f"{grew('rs_fail') + grew('crc_fail')} not; channel lost {grew('lost')} times")
     assert good >= P2_VOICE_MIN * sent, f"{good} good Phase 2 voice frames of {sent} sent, under {P2_VOICE_MIN:.0%}"
 
 
@@ -1381,11 +1383,11 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
     peak = max(as_int(x.get("voice.rx_peak")) or 0 for x in seen)
     print(f"\nPhase 2 call of {P2_LOAD_S:.0f} s: longest idle gap {gap} ms, receive {work} of {span} us, "
           f"decoded peak {peak}")
-    p2_voice_check(p2_0, p2_1, sent)
     assert peak >= MIX_PEAK_MIN, f"decoded to peak {peak}: the vocoder had no speech to decode"
     assert gap < P2_LOAD_GAP_MS, f"the idle task waited {gap} ms"
     if span:
         assert work < P2_LOAD_MAX * span, f"the receive path took {100 * work / span:.0f} % of the time"
+    p2_voice_check(p2_0, p2_1, sent)
 
 
 @pytest.mark.hil_channels("dmr")
@@ -1400,7 +1402,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, pytestconfig, tmp_path):
     countdown (10.8 s of speech; Phase 1 as IMBE, Phase 2 as AMBE+2) with a few seconds between calls.
     Every Phase 1 call is followed and its speech decoded (p25v.peak), after a Phase 2 call as well as before one. A
     build that follows Phase 2 (p25t.tdma_rx=1) tunes each TDMA call's carrier and slot and decodes its speech through
-    the DMR vocoder (voice.rx_peak); any other build counts the TDMA grants, stays on the control channel through them
+    the DMR vocoder (voice.rx_peak), and at least P2_VOICE_MIN of all Phase 2 voice frames arrive good; any other build counts the TDMA grants, stays on the control channel through them
     and shows the skipped-call notice. With --microphone at the speaker of a radio that plays with the programming
     cable in, every call is heard at least MIX_HEARD_DB over the room and scores as the countdown
     (audio_check.match_speech: its syllables at their times, its sounds)"""
