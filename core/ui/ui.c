@@ -142,7 +142,7 @@ const char *ui_screen_name(void)
 
 uint8_t ui_backlight(void)
 {
-	return (backlight_now > 100u) ? 100u : backlight_now;	// 0xFF: not set yet, full at start-up
+	return (backlight_now > 100u) ? 100u : backlight_now;	// 0xFF: not set yet
 }
 
 void ui_get_status(ui_app_status_t *st)
