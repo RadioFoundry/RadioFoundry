@@ -2125,13 +2125,13 @@ function originalVersionPanel() {
 			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
 			else {
 				if (!usbSupported()) throw keyedError("flash.err.no_usb");
-				tr = await WebUsbTransport.request(S.board);
+				tr = await WebUsbTransport.request(S.board, { original: true });
 				useAdapter(adapter.fromUsbDevice(tr.device));
 			}
 			// the interface strings tell the original firmware from the bootloader: nothing is sent to the bootloader
 			const fp = await tr.fingerprint?.();
 			const r = runsOriginal(spec, fp?.interfaces) ? await readDfuInfo(new Guard(tr, { original: true }), { log: (m) => diag.note("original version", { m }) })
-				: { kind: fp?.interfaces?.length ? BOOTLOADER : null, version: null };	// no strings: unknown, nothing sent
+				: { kind: fp?.interfaces?.[0] ? BOOTLOADER : null, version: null };	// no first string: unknown, nothing sent
 			diag.note("original version", r);
 			S.learned = { version: r.version, choice: choiceFor(spec, r.version), bootloader: r.kind === BOOTLOADER,
 				device: r.version ? tr.device || null : null, stored: false };
@@ -2177,7 +2177,7 @@ function originalBackupPanel() {
 			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
 			else {
 				if (!usbSupported()) throw keyedError("flash.err.no_usb");
-				tr = await WebUsbTransport.request(S.board);
+				tr = await WebUsbTransport.request(S.board, { original: true });
 				useAdapter(adapter.fromUsbDevice(tr.device));
 			}
 			const kind = deviceKind(S.board, await tr.fingerprint?.());

@@ -143,10 +143,9 @@ export function dfuRegion(name) {
 
 export function normalMode(names, board) {
 	const norm = (n) => (n || "").split(/\s+/).filter(Boolean).join(" ");
-	const got = names.filter(Boolean).map(norm);
-	if (!got.length) return false;
-	if (board?.dfu_layout) return got[0] !== norm(board.dfu_layout);
-	return got.some((n) => {
+	// the layout is the first alternate's: one that couldn't be read says nothing, whatever the others are
+	if (board?.dfu_layout) return !!norm(names[0]) && norm(names[0]) !== norm(board.dfu_layout);
+	return names.filter(Boolean).map(norm).some((n) => {
 		const r = dfuRegion(n);
 		return !!r && r[0] === 0x08000000 && r[1] <= BOOT_AREA;
 	});
@@ -166,52 +165,111 @@ export const usbSupported = () => typeof navigator !== "undefined" && "usb" in n
 // 5 s (dfu.py), a sector erase included; twice that with no reply is a lost connection. errorText reads the "USB
 // transfer" prefix as one
 export const USB_TIMEOUT_MS = 10000;
+const NAME_TIMEOUT_MS = 2000;	// an interface name: a device answers in milliseconds, and the install goes on without it
+class NoReplyError extends DfuError {}
 function timed(promise, what, ms) {
 	let timer;
 	const late = new Promise((_, reject) => {
-		timer = setTimeout(() => reject(new DfuError(`USB transfer timeout: no reply to ${what} in ${ms / 1000} s`)), ms);
+		timer = setTimeout(() => reject(new NoReplyError(`USB transfer timeout: no reply to ${what} in ${ms / 1000} s`)), ms);
 	});
 	return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+// A standard descriptor's bytes
+async function descriptor(device, what, value, index, length, timeoutMs) {
+	const r = await timed(device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value, index }, length),
+		`${what} descriptor`, timeoutMs);
+	if (r.status !== "ok") throw new DfuError(`USB transfer ${r.status}`);
+	return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+}
+
+// A string descriptor's text (US English)
+async function readString(device, index, timeoutMs) {
+	const b = await descriptor(device, "string", 0x0300 | index, 0x0409, 255, timeoutMs);
+	return new TextDecoder("utf-16le").decode(b.subarray(2, Math.min(b[0], b.length)));
+}
+
+// Every alternate setting with its interface string (name, null when it can't be read), in configuration order.
+// Browsers leave interfaceName empty (no install ever had one), so a missing string is read through the configuration
+// descriptor's iInterface. had: an earlier call's result, whose names are kept. Never throws; the first request with no
+// reply ends the reading
+async function interfaceNames(device, timeoutMs, had = null) {
+	const alts = had || device.configuration.interfaces.flatMap((i) => i.alternates.map((a) =>
+		({ num: i.interfaceNumber, alt: a.alternateSetting ?? 0, a, name: a.interfaceName || null })));
+	if (alts.every((x) => x.name)) return alts;
+	const ms = Math.min(timeoutMs, NAME_TIMEOUT_MS);
+	const strings = new Map();
+	try {
+		const head = await descriptor(device, "configuration", 0x0200, 0, 9, ms);
+		const d = head.length >= 4 ? await descriptor(device, "configuration", 0x0200, 0, head[2] | (head[3] << 8), ms) : head;
+		for (let o = 0; o + 1 < d.length && d[o] >= 2; o += d[o])
+			if (d[o + 1] === 4 && d[o] >= 9 && o + 9 <= d.length && d[o + 8]) strings.set(`${d[o + 2]}/${d[o + 3]}`, d[o + 8]);
+	} catch (e) {
+		return alts;
+	}
+	for (const x of alts) {
+		const index = strings.get(`${x.num}/${x.alt}`);
+		if (x.name || !index) continue;
+		try {
+			x.name = await readString(device, index, ms) || null;
+		} catch (e) {
+			if (e instanceof NoReplyError) break;
+		}
+	}
+	return alts;
+}
+
 export class WebUsbTransport {
-	constructor(device, intf, timeoutMs = USB_TIMEOUT_MS) {
+	constructor(device, intf, timeoutMs = USB_TIMEOUT_MS, names = []) {
 		this.device = device;
 		this.intf = intf;
 		this.timeoutMs = timeoutMs;
+		this.names = names;
 	}
 
-	static async request(board) {
+	// original: the caller only reads (version read, backup), so the radio switched on normally
+	// is not refused; it tells the two apart from fingerprint()
+	static async request(board, { original = false } = {}) {
 		const [vendorId, productId] = board.dfu_ids;
 		const device = await navigator.usb.requestDevice({ filters: [{ vendorId, productId }] });
-		return WebUsbTransport.open(device, board);
+		return WebUsbTransport.open(device, original ? null : board);
 	}
 
-	// board: refuse the radio switched on normally before claiming anything or sending a DFU request
+	// board: refuse the radio switched on normally before any DFU request. The strings are read before the claim; one
+	// still missing is read again after it, since a host may refuse control transfers to an unclaimed device
 	// timeoutMs: how long any one USB call may go unanswered
 	static async open(device, board = null, { timeoutMs = USB_TIMEOUT_MS } = {}) {
 		await timed(device.open(), "open", timeoutMs);
-		if (device.configuration === null) await timed(device.selectConfiguration(1), "select configuration", timeoutMs);
-		const names = [];
-		for (const i of device.configuration.interfaces)
-			for (const alt of i.alternates)
-				if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01) names.push(alt.interfaceName);
-		if (board && normalMode(names, board)) {
-			try { await device.close(); } catch (e) { /* gone */ }
-			throw new NormalModeError(names[0]);
+		try {
+			return await WebUsbTransport.claim(device, board, timeoutMs);
+		} catch (e) {
+			try { await device.close(); } catch (e2) { /* gone */ }
+			throw e;
 		}
-		let intf = null;
-		for (const i of device.configuration.interfaces)
-			for (const alt of i.alternates)
-				if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01 && intf === null) intf = i.interfaceNumber;
-		if (intf === null) throw new DfuError("the device has no DFU interface");
+	}
+
+	static async claim(device, board, timeoutMs) {
+		if (device.configuration === null) await timed(device.selectConfiguration(1), "select configuration", timeoutMs);
+		const all = await interfaceNames(device, timeoutMs);
+		const dfu = all.filter((x) => x.a.interfaceClass === 0xFE && x.a.interfaceSubclass === 0x01);
+		const refuse = () => {
+			const names = dfu.map((x) => x.name);
+			if (board && normalMode(names, board)) throw new NormalModeError(names[0]);
+		};
+		refuse();
+		if (!dfu.length) throw new DfuError("the device has no DFU interface");
+		const intf = dfu[0].num;
 		try {
 			await timed(device.claimInterface(intf), "claim interface", timeoutMs);
 		} catch (e) {
 			if (e instanceof DfuError) throw e;
 			throw new DfuError(`cannot open the bootloader (${e.message}). Close other programs that use the radio.`);
 		}
-		return new WebUsbTransport(device, intf, timeoutMs);
+		if (dfu.some((x) => !x.name)) {
+			await interfaceNames(device, timeoutMs, all);
+			refuse();
+		}
+		return new WebUsbTransport(device, intf, timeoutMs, all.map((x) => x.name));
 	}
 
 	async out(request, value, data) {
@@ -230,20 +288,17 @@ export class WebUsbTransport {
 
 	async stringDescriptor(index) {
 		try {
-			const r = await timed(this.device.controlTransferIn({ requestType: "standard", recipient: "device", request: 6, value: 0x0300 | index, index: 0x0409 }, 255),
-				"string descriptor", this.timeoutMs);
-			const b = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
-			return new TextDecoder("utf-16le").decode(b.subarray(2, b[0]));
+			return await readString(this.device, index, this.timeoutMs);
 		} catch (e) {
-			return null;
+			return null;	// the device gives none
 		}
 	}
 
-	// What the bootloader shows: the strings the model fingerprint table will be built from
+	// What the bootloader shows: the strings the model fingerprint table will be built from (interfaces: null for one
+	// that couldn't be read)
 	async fingerprint() {
 		const d = this.device;
-		const names = [];
-		for (const i of d.configuration.interfaces) for (const a of i.alternates) if (a.interfaceName) names.push(a.interfaceName);
+		const names = this.names;
 		return { string1: await this.stringDescriptor(1), manufacturer: d.manufacturerName, product: d.productName,
 			serial: d.serialNumber, version: `${d.deviceVersionMajor}.${d.deviceVersionMinor}.${d.deviceVersionSubminor}`, interfaces: names };
 	}
