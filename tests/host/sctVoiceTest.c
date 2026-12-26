@@ -160,7 +160,7 @@ static int which(const uint8_t f[FRAME], int from)
 {
 	uint8_t v[FRAME];
 
-	for (int k = from; k < from + 60; k++) {
+	for (int k = from; k < from + 120; k++) {
 		voice_frame(k, v);
 		if (memcmp(v, f, FRAME) == 0)
 			return k;
@@ -478,6 +478,34 @@ static void test_receive_faults(void)
 	}
 }
 
+// A chip whose first block, and so every one, comes long after the headers: the call goes on in the stack, which ends one
+// it hears no burst of for a while, and every frame heard is right but the last ones of the silence before them
+static void test_receive_late_start(void)
+{
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		for (uint32_t delay = 300; delay <= 1500; delay += 12) {
+			call_t c = CALL;
+
+			c.bursts = 60;
+			c.delay = delay;
+			radio_on(KEYS[k].type, KEYS[k].key);
+			hear(&c);
+			run(500);
+			heard_t h = decoder(0);
+			// 189 frames of 20 ms from the first header to the terminator. Those of the time before the first block are
+			// lost twice: silence has their places, and the call ends before as many of its last ones come
+			int least = 189 - 2 * (int)delay / 20 - 12;
+
+			if (h.voice < least || h.wrong > h.early + 2)
+				printf("# first block %u ms after the header, key %u: voice %d of %d, wrong %d\n", (unsigned)delay,
+				       k, h.voice, least, h.wrong - h.early);
+			CHECK(h.voice >= least && h.wrong <= h.early + 2);
+			CHECK(dmr_call_view()->state == DMR_CALL_STATE_IDLE);
+			radio_off();
+		}
+	}
+}
+
 // The modem task held up for a while, at any time: the chip keeps its blocks, and nothing is lost or moved
 static uint32_t stall_ms;
 static void stall(void) { now += stall_ms; }
@@ -511,6 +539,38 @@ static void test_receive_stall(void)
 			if (bad != 0)
 				printf("# stall %u ms key %u: %d of 60 bad; at worst voice %d, wrong %d, silence %d\n",
 				       (unsigned)MS[i], k, bad, least, wrong, silence);
+			CHECK(bad == 0);
+		}
+	}
+}
+
+// ... and for longer, up to as long as the stack waits for a burst: some of the voice is lost, but the call goes on
+static void test_receive_long_stall(void)
+{
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		for (uint32_t ms = 240; ms <= 360; ms += 20) {
+			int bad = 0, least = MAX_FRAMES;
+
+			for (uint32_t at = 0; at < 720; at += 24) {
+				call_t c = CALL;
+
+				c.delay = 200 + 40 * (at / 240);
+				stall_ms = ms;
+				c.event_burst = 8;
+				c.event_ms = at % 240;
+				c.event = stall;
+				radio_on(KEYS[k].type, KEYS[k].key);
+				hear(&c);
+				run(500);
+				int rest = heard_from(60);
+
+				bad += rest < 32;
+				least = rest < least ? rest : least;
+				radio_off();
+			}
+			if (bad != 0)
+				printf("# stall %u ms key %u: %d of 30 bad, at worst %d frames from frame 60 on\n", (unsigned)ms, k,
+				       bad, least);
 			CHECK(bad == 0);
 		}
 	}
@@ -648,7 +708,9 @@ int main(void)
 {
 	test_receive();
 	test_receive_faults();
+	test_receive_late_start();
 	test_receive_stall();
+	test_receive_long_stall();
 	test_receive_gap();
 	test_cut_calls();
 	printf("sctVoiceTest: %d checks, %d failures\n", checks, failures);

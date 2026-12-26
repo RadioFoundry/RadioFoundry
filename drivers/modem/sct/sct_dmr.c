@@ -55,6 +55,9 @@
 // chip's delay: 70 ms measured on a radio (issue 1731). Less, and a burst that gave up took silence, and every
 // burst after it carried frames from an earlier position
 #define VF_RX_WAIT_MS		(VF_BLOCK_MS + 40)
+// A voice burst moved later is due no later than this after the one before it, and none waits more than VF_RX_WAIT_MS
+// after that, a hold-up of the task or not: the stack ends a call it gets no burst of for DMR_CALL_FADE_MS (390)
+#define VF_RX_HOLD_MS		200
 // The host PCM stream (pcm_start, modem-sct.md 7.3). A block is field 0x00: `00 A0` (160 words) and the samples. The
 // chip sends the microphone's in a report (TYPE 0x20), samples LSB first; the MCU sends the speaker's as a control
 // write (TYPE 0), samples MSB first. The chip asks for each speaker block with a report of field 0x00 and one byte
@@ -193,11 +196,11 @@ static struct {
 	// time (vf_feed: it is set). In receive a frame's place in the call counts, not only its order: a key's stream
 	// changes with it. vf_owed: places given silence whose frames are still to come, and are dropped then. vf_void:
 	// places at the front whose frames a full ring lost. vf_filled: blocks put in for ones that seemed lost.
-	// vf_stall: when the engine last ran again after a hold-up
+	// vf_stall: when the engine last ran again after a hold-up. vf_sent: the last voice burst's or header's time
 	uint8_t vf;		// hal_vf_mode_t
 	bool vf_feed;
 	uint8_t vf_io, vf_head, vf_n, vf_owed, vf_void, vf_filled;
-	uint32_t vf_next, vf_stall;
+	uint32_t vf_next, vf_stall, vf_sent;
 	uint8_t vf_buf[VF_FRAMES * PLAY_FRAME_BYTES];
 
 	// The host PCM stream (pcm_start): the caller's buffer, a speaker block made and not sent yet, a request from the
@@ -636,13 +639,15 @@ static bool vf_catching_up(void)
 // Whether a received voice burst due at due_ms waits for its frames
 static bool vf_waits(uint32_t due_ms)
 {
-	return s.vf && vf_held() < VF_BURST && (vf_catching_up() || (int32_t)(s.now - due_ms) < VF_RX_WAIT_MS);
+	return s.vf && vf_held() < VF_BURST && s.now - s.vf_sent < VF_RX_HOLD_MS + VF_RX_WAIT_MS &&
+	       (vf_catching_up() || (int32_t)(s.now - due_ms) < VF_RX_WAIT_MS);
 }
 
 // The voice bursts' times against the blocks', at each block. Four bursts take three blocks, so the longest wait of the
 // next four is the call's. More than a burst waits (a chip slower than the header's time counts on, or whose first
 // block was lost), and each burst would give up in its turn: they go later. More than a block early (a hold-up caught
-// up with), and the end of the call would find frames still waiting: they go sooner
+// up with), and the end of the call would find frames still waiting: they go sooner. A long way later is made in parts,
+// with a burst of silence after each (VF_RX_HOLD_MS)
 static void vf_pace(void)
 {
 	int32_t most = INT32_MIN;
@@ -660,9 +665,12 @@ static void vf_pace(void)
 		if (wait > most)
 			most = wait;
 	}
-	if (most > VF_RX_WAIT_MS - 10)
-		*next += (uint32_t)(most - VF_BLOCK_MS);
-	else if (most < -VF_BLOCK_MS)
+	if (most > VF_RX_WAIT_MS - 10) {
+		int32_t room = (int32_t)(s.vf_sent + VF_RX_HOLD_MS - *next);
+
+		if (room > 0)
+			*next += (uint32_t)(most - VF_BLOCK_MS < room ? most - VF_BLOCK_MS : room);
+	} else if (most < -VF_BLOCK_MS)
 		*next -= (uint32_t)-most;
 }
 
@@ -709,6 +717,7 @@ static void vf_burst(dmr_burst_t *b)
 {
 	if (!s.vf)
 		return;
+	s.vf_sent = s.now;
 	for (uint8_t i = 0; i < VF_BURST; i++)
 		if (!vf_take(&b->payload[i * PLAY_FRAME_BYTES]))
 			s.st.vf_rx_short++;
@@ -1013,6 +1022,7 @@ static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 	// The frames of a call before, which may still be on: the chip doesn't always say that one ended
 	if (!s.rv[slot ^ 1].on && (!s.rv[slot].on || s.rv[slot].voiced))
 		vf_clear();
+	s.vf_sent = s.now;
 	s.rv[slot].on = true;
 	s.rv[slot].ts = ts;
 	s.rv[slot].cc = s.rx_cc;
