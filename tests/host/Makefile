@@ -171,7 +171,7 @@ run-dtmf-synth: dtmfSynthTest
 .PHONY: run-dtmf-synth
 
 # NXDN frames, their FEC and calls through the framer (core/nxdn); the engine on two made-up providers
-NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c
+NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c $(CORE)/nxdn/nxdn_alias.c $(CORE)/nxdn/nxdn_big5.c
 TESTS   += nxdnTest nxdnEngineTest
 TESTS   += nxdnScrambleTest
 nxdnScrambleTest: nxdnScrambleTest.c $(CORE)/nxdn/nxdn_scramble.c $(CORE)/nxdn/nxdn_scramble.h $(CORE)/dmr/ambe/ambeFec.c

@@ -28,6 +28,7 @@ static void bit_put(uint8_t *p, uint16_t i, uint8_t b)
 static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 {
 	memset(&c->call, 0, sizeof c->call);
+	memset(&c->alias_rx, 0, sizeof c->alias_rx);
 	c->sf_vcall_seen = false;
 	c->ran_next = 0;
 	c->call.late = late;
@@ -103,6 +104,17 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 	case NXDN_MSG_TX_REL:
 		call_end(c);
 		break;
+	case NXDN_MSG_PROP_FORM: {
+		// The caller's over-the-air alias, in fragments; whole and checksummed, it names the caller
+		char alias[NXDN_ALIAS_BYTES];
+
+		if (c->active && nxdn_alias_rx(&c->alias_rx, msg, alias) && strcmp(alias, c->call.alias) != 0) {
+			memcpy(c->call.alias, alias, sizeof c->call.alias);
+			if (c->sink->update)
+				c->sink->update(&c->call, c->ctx);
+		}
+		break;
+	}
 	default:
 		break;
 	}

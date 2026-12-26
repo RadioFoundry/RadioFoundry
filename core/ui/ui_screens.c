@@ -2317,6 +2317,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 typedef struct {
 	bool played, enc, unit;
 	uint32_t src, dst;
+	const char *alias;	// NXDN: the caller's over-the-air alias, "" or NULL until heard whole
 #if CONFIG_YSF
 	bool not_dn, data;
 	uint8_t sub;		// RADIO_YSF_SUB_*
@@ -2365,6 +2366,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->unit = (n->flags & RADIO_NXDN_UNIT) != 0;
 		c->src = n->src;
 		c->dst = n->dst;
+		c->alias = n->alias;
 		return true;
 	}
 #endif
@@ -2411,12 +2413,16 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 		return;
 	}
 #endif
-	// Too wide: keep the marker and destination, then cut the destination if needed
-	for (int with_id = c->src != 0; with_id >= 0; with_id--) {
+	// Too wide: keep the marker and destination, then cut the destination if needed. An over-the-air alias
+	// names the caller in the ID's place
+	for (int with_id = c->src != 0 || (c->alias != NULL && c->alias[0] != '\0'); with_id >= 0; with_id--) {
 		sb_init(&b, buf, sizeof buf);
 		if (c->enc)
 			sb_str(&b, "ENC ");
-		if (with_id) {
+		if (with_id && c->alias != NULL && c->alias[0] != '\0') {
+			sb_str(&b, c->alias);
+			sb_str(&b, " " GLYPH_ARROW " ");
+		} else if (with_id) {
 			sb_str(&b, "ID ");
 			sb_u32(&b, c->src, 1);
 			sb_str(&b, " " GLYPH_ARROW " ");

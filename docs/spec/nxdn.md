@@ -134,6 +134,14 @@ Receive:
 | A SACCH with another RAN than the call's (heard with RAN 0, or a call started on a header whose SACCH was lost) | the call's RAN changes only when the next SACCH carries the same one, for the same reason |
 | TX_REL, or the signal lost | the call ends |
 
+The caller's over-the-air alias is a Kenwood proprietary message (`core/nxdn/nxdn_alias.c`): PROP_FORM `3F`, MFID
+`68`, then `82`, a fragment count, an index/size octet (the fragment number 1 to 4 in the high nibble, 4 in the
+low) and 4 bytes of the alias, riding the traffic channel's SACCH superframe and FACCH1. Reassembled in any order
+it is 14 bytes of alias, zero padded, and a 16-bit checksum (the alias bytes added up, big-endian); only a whole,
+checksummed alias is adopted, and it names the caller on the call line in the ID's place. The bytes are raw: ASCII
+as itself, and a double-byte encoding where a system uses one — Big5 is turned into UTF-8 through a table of the
+glyph table's characters (`core/nxdn/nxdn_big5.c`), a character outside it showing as `?`.
+
 Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
 and the cipher is clear or scramble with a configured key. Everything else is counted (`voice_held`), not played.
 Scrambled voice requires a valid SACCH to identify its superframe position; frames without it are held.
