@@ -1022,9 +1022,9 @@ loader and in factory update mode. The first row that applies decides:
 
 | What the page knows | Result |
 |---|---|
-| The manufacturer's firmware reported its version (`console` or `identify`) | The file is accepted if it is for that version, and refused otherwise |
+| The manufacturer's firmware read its version from the RF chips (`console` or `identify`) | The file is accepted if it is for that version. If the version is among the file's `chips` only, the page asks, as in the last row. Any other version is refused |
 | RadioFoundry reported RF chips (`hw.board` in the [support info](../spec/support-info.md)) that aren't among the file's `chips` | Refused. The page names the version those chips belong to, which isn't always the radio's own version |
-| Anything else: factory update mode, a loader still running from an earlier visit, RadioFoundry without the support info, or chips that match | The page asks for the version. **Restore** stays disabled until the answer is one of the file's versions. "I don't know the version" keeps it disabled |
+| Anything else: factory update mode, manufacturer firmware made for one RF chip set (`fixedVersion()`, `usmart.js`), a loader still running from an earlier visit, RadioFoundry without the support info, or chips that match | The page asks for the version. **Restore** stays disabled until the answer is one of the file's versions. "I don't know the version" keeps it disabled |
 
 - A radio that told its version or its chips is refused before a loader is started (`wrongFile()`, `c7000ui.js`), so the
   radio keeps running its firmware, and the next file is checked the same way.
@@ -1033,12 +1033,13 @@ loader and in factory update mode. The first row that applies decides:
 - `mixedVersions()` refuses a .zip that holds files for different versions, because the page can't tell which one the
   user means.
 - Two versions with the same RF chips can't be told apart from the chips, so the user's answer decides between them.
-- Later manufacturer firmware can report another version than the radio was sold with, because it reads the chips.
-  Restore goes by the version reported, so it refuses the radio's own older files while that firmware runs.
+- Later manufacturer firmware can report another version than the radio was sold with, because it reads the chips. The
+  radio's own older files name that version in `chips`, so the page asks.
+- Firmware made for one RF chip set has a fixed version string. It names the installed file, not the radio.
 - The check covers the files in `restore_files` only. A backup, or another file with a codec profile, is restored without
   a question about the version.
 - A file that isn't listed but holds the codec of a listed file is a codec source only. Its versions aren't known, so
-  `vendorBundle()` refuses to restore it.
+  `vendorBundle()` refuses to restore it, with a message of its own (`flash.restore.err.unsure`).
 
 `site/tests/restorefiles.test.mjs` runs both routes against the simulated radio with made-up files, and with the real
 files when `RFOUNDRY_RESTORE_FILES` names a folder that holds them. No radio has been restored from one of these files
