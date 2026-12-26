@@ -25,6 +25,8 @@
 // page_kind()'s reads: smaller, since it runs deep in a block write on the caller's stack (a TFTP write on the radio task)
 #define SCAN_CHUNK	32u
 #define ATTEMPTS	3u
+#define FF_CRC_2K	0x3F55D17Fu		// CRC-32 of a page of 0xFF: 2048 bytes and 4096
+#define FF_CRC_4K	0xF154670Au
 
 // Physical block flags
 #define F_BAD		0x01u	// bad (factory mark or retired): never touched
@@ -97,6 +99,22 @@ static uint32_t block_bytes(const nand_blocks_t *nb)
 	return (uint32_t)usable_pages(nb) * page_size(nb);
 }
 
+// Where a device address is: logical block, page in it, column in the page
+typedef struct {
+	uint16_t l, p, col;
+} place_t;
+
+// The place of addr. Returns how many of the len bytes from there are in the same page
+static uint32_t place(const nand_blocks_t *nb, uint32_t addr, uint32_t len, place_t *at)
+{
+	uint32_t page = addr / page_size(nb), room;
+	at->col = (uint16_t)(addr % page_size(nb));
+	at->l = (uint16_t)(page / usable_pages(nb));
+	at->p = (uint16_t)(page % usable_pages(nb));
+	room = page_size(nb) - at->col;
+	return room < len ? room : len;
+}
+
 static uint32_t page_of(const nand_blocks_t *nb, uint16_t b, uint16_t p)
 {
 	return (uint32_t)b * ppb(nb) + p;
@@ -111,9 +129,26 @@ static void busy(const nand_blocks_t *nb)
 	}
 }
 
-static tag_state_t read_tag(nand_blocks_t *nb, uint32_t page, tag_t *t)
+// A read of the page wasn't good: true to read it again (nand_sectors_again). A page counts as torn, foreign or bad
+// only if every read says so
+static bool again(nand_blocks_t *nb, uint32_t page, unsigned *n)
+{
+	return nand_sectors_again(nb->dev, page, n, &nb->stats.rereads);
+}
+
+static uint32_t ff_crc(const nand_blocks_t *nb)
+{
+	return page_size(nb) == NAND_SECTORS_PAGE_MIN ? FF_CRC_2K : FF_CRC_4K;
+}
+
+// A page never programmed (NAND_SECTORS_NO_PAGE too) is TAG_BLANK, with the data CRC of all 0xFF
+static tag_state_t read_tag_once(nand_blocks_t *nb, uint32_t page, tag_t *t)
 {
 	uint8_t b[TAG_LEN];
+	t->dcrc = ff_crc(nb);
+	if (page == NAND_SECTORS_NO_PAGE) {
+		return TAG_BLANK;
+	}
 	if (!nb->dev->read(nb->dev->ctx, page, tag_col(nb), b, sizeof(b))) {
 		return TAG_INVALID;		// ECC couldn't correct it: torn or worn
 	}
@@ -134,33 +169,70 @@ static tag_state_t read_tag(nand_blocks_t *nb, uint32_t page, tag_t *t)
 	return TAG_VALID;
 }
 
-// CRC-32 of a page's data as the chip reads it now, with len bytes of data at column col in its place (len 0: none);
-// blank (if not NULL): every byte 0xFF
-static bool page_crc(nand_blocks_t *nb, uint32_t page, uint16_t col, const uint8_t *data, uint32_t len, uint32_t *out,
-		     bool *blank)
+static tag_state_t read_tag(nand_blocks_t *nb, uint32_t page, tag_t *t)
 {
-	uint8_t c[CHUNK];
-	uint32_t crc = ~0u;
-	bool ff = true;
+	unsigned n = 0;
+	tag_state_t st;
+	do {
+		st = read_tag_once(nb, page, t);
+	} while (st == TAG_INVALID && again(nb, page, &n));
+	return st;
+}
+
+// A page's data as the chip reads it now (NAND_SECTORS_NO_PAGE: all 0xFF): its CRC-32 in was. Then with len bytes of data
+// at column col in its place (len 0: none, and crc isn't set): the CRC-32 in crc, whether every byte is 0xFF in blank, and
+// the page itself in the page buffer if there is one. The buffer must hold no unwritten page then
+typedef struct {
+	uint32_t was, crc;
+	bool blank;
+} content_t;
+
+static bool read_content_once(nand_blocks_t *nb, uint32_t page, uint16_t col, const uint8_t *data, uint32_t len,
+			      content_t *o)
+{
+	uint8_t chunk[CHUNK];
+	o->was = o->crc = ~0u;
+	o->blank = true;
 	for (uint32_t at = 0; at < page_size(nb); at += CHUNK) {
+		uint8_t *c = nb->page_buf != NULL ? &nb->page_buf[at] : chunk;
 		if (page == NAND_SECTORS_NO_PAGE) {
 			memset(c, 0xFF, CHUNK);
 		} else if (!nb->dev->read(nb->dev->ctx, page, (uint16_t)at, c, CHUNK)) {
 			return false;
 		}
+		o->was = nand_sectors_crc(o->was, c, CHUNK);
 		for (uint32_t i = 0; i < CHUNK; i++) {
-			if (at + i >= col && at + i < (uint32_t)col + len) {
+			if (at + i - col < len) {
 				c[i] = data[at + i - col];
 			}
-			ff = ff && c[i] == 0xFFu;
+			o->blank = o->blank && c[i] == 0xFFu;
 		}
-		crc = nand_sectors_crc(crc, c, CHUNK);
+		if (len != 0) {
+			o->crc = nand_sectors_crc(o->crc, c, CHUNK);
+		}
 	}
-	*out = ~crc;
-	if (blank != NULL) {
-		*blank = ff;
-	}
+	o->was = ~o->was;
+	o->crc = ~o->crc;
 	return true;
+}
+
+// The same, checked: the page's data has the CRC its tag gives (dcrc), or two reads, each from the flash, gave the same
+// data. So a page whose tag is wrong can still be written and moved, and gets a tag that matches
+static bool read_content(nand_blocks_t *nb, uint32_t page, uint32_t dcrc, uint16_t col, const uint8_t *data, uint32_t len,
+			 content_t *o)
+{
+	unsigned n = 0;
+	uint32_t seen[2] = { dcrc, dcrc };
+	do {
+		if (read_content_once(nb, page, col, data, len, o)) {
+			if (o->was == dcrc || o->was == seen[0] || o->was == seen[1]) {
+				return true;
+			}
+			seen[1] = seen[0];
+			seen[0] = o->was;
+		}
+	} while (again(nb, page, &n));
+	return false;
 }
 
 // --- Physical blocks ---
@@ -182,10 +254,10 @@ static void retire(nand_blocks_t *nb, uint16_t b)
 
 typedef enum { PAGE_BLANK, PAGE_OURS, PAGE_UNREADABLE, PAGE_OTHER } page_kind_t;
 
-static page_kind_t page_kind(nand_blocks_t *nb, uint32_t page)
+static page_kind_t page_kind_once(nand_blocks_t *nb, uint32_t page)
 {
 	tag_t t;
-	tag_state_t st = read_tag(nb, page, &t);
+	tag_state_t st = read_tag_once(nb, page, &t);
 	if (st == TAG_VALID) {
 		return PAGE_OURS;
 	}
@@ -206,6 +278,16 @@ static page_kind_t page_kind(nand_blocks_t *nb, uint32_t page)
 		}
 	}
 	return st == TAG_INVALID ? PAGE_UNREADABLE : PAGE_BLANK;
+}
+
+static page_kind_t page_kind(nand_blocks_t *nb, uint32_t page)
+{
+	unsigned n = 0;
+	page_kind_t k;
+	do {
+		k = page_kind_once(nb, page);
+	} while (k != PAGE_OURS && k != PAGE_BLANK && again(nb, page, &n));
+	return k;
 }
 
 // A block's first and last pages: true if either is readable, programmed and not ours
@@ -402,11 +484,15 @@ static bool old_page(nand_blocks_t *nb, uint16_t q, uint32_t *src, uint32_t *dcr
 	if (st == TAG_BLANK) {
 		return false;
 	}
-	if (st == TAG_INVALID && !page_crc(nb, *src, 0, NULL, 0, &t.dcrc, NULL)) {
-		nb->stats.lost++;
-		return false;
-	}
 	*dcrc = t.dcrc;
+	if (st == TAG_INVALID) {
+		content_t o;
+		if (!read_content(nb, *src, t.dcrc, 0, NULL, 0, &o)) {
+			nb->stats.lost++;
+			return false;
+		}
+		*dcrc = o.was;
+	}
 	return true;
 }
 
@@ -422,11 +508,6 @@ static bool move_to(nand_blocks_t *nb, uint16_t to)
 		nb->next = (uint16_t)(q + 1u);
 	}
 	return true;
-}
-
-static uint32_t ff_crc(const nand_blocks_t *nb)
-{
-	return ~nand_sectors_crc_ff(~0u, page_size(nb));
 }
 
 static bool close_open(nand_blocks_t *nb)
@@ -471,14 +552,12 @@ static bool close_open(nand_blocks_t *nb)
 	return true;
 }
 
-// Make logical page (l, p) the open copy's next page to program
+// Program the held page, then make logical page (l, p) the open copy's next page to program
 static bool open_at(nand_blocks_t *nb, uint16_t l, uint16_t p)
 {
-	if (nb->open_l != NONE && (nb->open_l != l || p < nb->next)) {
-		if (!close_open(nb)) {
-			drop_open(nb);	// the old copy stays current; the block taken is free again
-			return false;
-		}
+	if (!flush_held(nb) || ((nb->open_l != l || p < nb->next) && !close_open(nb))) {
+		drop_open(nb);		// the old copy stays current; the block taken is free again
+		return false;
 	}
 	if (nb->open_l == NONE) {
 		uint16_t b = take_block(nb);
@@ -499,43 +578,34 @@ static bool open_at(nand_blocks_t *nb, uint16_t l, uint16_t p)
 	return true;
 }
 
-// Logical page (l, p) gets len bytes at col over its current content (len the page size: the whole page). A page that comes out
-// all 0xFF is left erased
-static bool put_page(nand_blocks_t *nb, uint16_t l, uint16_t p, uint16_t col, const uint8_t *data, uint32_t len)
+// The page at gets len bytes from its column on, over its current content (len the page size: the whole page). A page
+// that comes out all 0xFF is left erased
+static bool put_page(nand_blocks_t *nb, const place_t *at, const uint8_t *data, uint32_t len)
 {
+	uint16_t l = at->l, p = at->p, col = at->col;
 	if (is_held(nb, l, p)) {
 		memcpy(&nb->page_buf[col], data, len);	// the page written last: filled in place
-		return true;
-	}
-	if (nb->page_buf != NULL) {
-		if (!flush_held(nb) || !open_at(nb, l, p)) {
-			drop_open(nb);
-			return false;
-		}
-		// The page's content now (from the old copy, or erased), with the new bytes: held until a write moves on
-		uint32_t src = len == page_size(nb) ? NAND_SECTORS_NO_PAGE : current(nb, l, p);
-		if (src == NAND_SECTORS_NO_PAGE) {
-			memset(nb->page_buf, 0xFF, page_size(nb));
-		} else if (!nb->dev->read(nb->dev->ctx, src, 0, nb->page_buf, page_size(nb))) {
-			nb->stats.errors++;
-			return false;		// the page's old bytes can't be read: this write fails, the open copy goes on
-		}
-		memcpy(&nb->page_buf[col], data, len);
-		nb->held = true;
-		nb->held_p = p;
-		nb->next = (uint16_t)(p + 1u);
 		return true;
 	}
 	if (!open_at(nb, l, p)) {
 		return false;
 	}
+	// The page's content now (from the old copy, or erased), with the new bytes
 	uint32_t src = len == page_size(nb) ? NAND_SECTORS_NO_PAGE : current(nb, l, p);
-	uint32_t dcrc;
-	bool blank;
-	if (!page_crc(nb, src, col, data, len, &dcrc, &blank)) {
+	tag_t t;
+	content_t o;
+	read_tag(nb, src, &t);
+	if (!read_content(nb, src, t.dcrc, col, data, len, &o)) {
+		nb->stats.errors++;
 		return false;		// the page's old bytes can't be read: this write fails, the open copy goes on
 	}
-	bool ok = blank || program(nb, p, src, col, data, len, dcrc, false);
+	if (nb->page_buf != NULL) {
+		nb->held = true;		// until a write moves on
+		nb->held_p = p;
+		nb->next = (uint16_t)(p + 1u);
+		return true;
+	}
+	bool ok = o.blank || program(nb, p, src, col, data, len, o.crc, false);
 	if (!ok) {
 		drop_open(nb);
 		return false;
@@ -580,8 +650,7 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 	for (uint16_t b = 0; b < d->blocks; b++) {
 		busy(nb);
 		nb->flags[b] = 0;
-		bool bad = false;
-		if (!d->block_bad(d->ctx, b, &bad) || bad) {
+		if (nand_sectors_block_bad(d, b, &nb->stats.rereads)) {
 			nb->flags[b] = F_BAD;
 			continue;
 		}
@@ -601,8 +670,9 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 				seq = t.seq + 1u;
 				newest = b;
 			}
-			uint32_t dcrc;
-			if (t.logical >= nb->blocks || !page_crc(nb, page_of(nb, b, last), 0, NULL, 0, &dcrc, NULL) || dcrc != t.dcrc) {
+			content_t o;
+			if (t.logical >= nb->blocks || !read_content(nb, page_of(nb, b, last), t.dcrc, 0, NULL, 0, &o) ||
+			    o.was != t.dcrc) {
 				nb->stats.torn++;	// cut while its last page was programmed: the copy never took over
 				continue;
 			}
@@ -665,18 +735,16 @@ bool nand_blocks_read(nand_blocks_t *nb, uint32_t addr, void *buf, uint32_t len)
 		return false;
 	}
 	while (len > 0) {
-		uint16_t l = (uint16_t)(addr / block_bytes(nb));
-		uint16_t p = (uint16_t)(addr % block_bytes(nb) / page_size(nb));
-		uint16_t col = (uint16_t)(addr % page_size(nb));
-		uint32_t n = page_size(nb) - col < len ? page_size(nb) - col : len;
-		uint32_t page = current(nb, l, p);
-		if (is_held(nb, l, p)) {
-			memcpy(out, &nb->page_buf[col], n);
+		place_t at;
+		uint32_t n = place(nb, addr, len, &at);
+		uint32_t page = current(nb, at.l, at.p);
+		if (is_held(nb, at.l, at.p)) {
+			memcpy(out, &nb->page_buf[at.col], n);
 		} else if (page == NAND_SECTORS_NO_PAGE) {
 			memset(out, 0xFF, n);
 		} else {
 			busy(nb);
-			if (!nb->dev->read(nb->dev->ctx, page, col, out, n)) {
+			if (!nb->dev->read(nb->dev->ctx, page, at.col, out, n)) {
 				nb->stats.errors++;
 				return false;
 			}
@@ -688,6 +756,37 @@ bool nand_blocks_read(nand_blocks_t *nb, uint32_t addr, void *buf, uint32_t len)
 	return true;
 }
 
+// What a write would do to what a page holds now
+typedef enum { WRITE_NONE, WRITE_SAME, WRITE_CHANGES, WRITE_REFUSED } write_t;
+
+static write_t compare_once(nand_blocks_t *nb, uint32_t addr, const uint8_t *in, uint32_t len)
+{
+	uint8_t c[CHUNK], set = 0, diff = 0;
+	for (uint32_t n; len > 0; addr += n, len -= n) {
+		n = len < CHUNK ? len : CHUNK;
+		if (!nand_blocks_read(nb, addr, c, n)) {
+			return WRITE_REFUSED;
+		}
+		for (uint32_t i = 0; i < n; i++, in++) {
+			set |= *in & (uint8_t)~c[i];
+			diff |= *in ^ c[i];
+		}
+	}
+	return set != 0 ? WRITE_REFUSED : diff != 0 ? WRITE_CHANGES : WRITE_SAME;
+}
+
+// A write that is refused or changes nothing isn't made, so two reads in a row must say so
+static write_t compare(nand_blocks_t *nb, uint32_t page, uint32_t addr, const uint8_t *in, uint32_t len)
+{
+	unsigned n = 0;
+	write_t before, w = WRITE_NONE;
+	do {
+		before = w;
+		w = compare_once(nb, addr, in, len);
+	} while (w != WRITE_CHANGES && w != before && page != NAND_SECTORS_NO_PAGE && again(nb, page, &n));
+	return w;
+}
+
 bool nand_blocks_write(nand_blocks_t *nb, uint32_t addr, const void *buf, uint32_t len)
 {
 	const uint8_t *in = buf;
@@ -696,28 +795,22 @@ bool nand_blocks_write(nand_blocks_t *nb, uint32_t addr, const void *buf, uint32
 	}
 	// NOR rule over the whole range first, so a refused write writes nothing
 	bool same = true;
-	for (uint32_t off = 0; off < len; off += CHUNK) {
-		uint8_t c[CHUNK];
-		uint32_t n = len - off < CHUNK ? len - off : CHUNK;
-		if (!nand_blocks_read(nb, addr + off, c, n)) {
-			return false;
-		}
-		for (uint32_t i = 0; i < n; i++) {
-			if ((c[i] & in[off + i]) != in[off + i]) {
+	for (unsigned put = 0; put < 2 && !(put && same); put++) {
+		for (uint32_t off = 0, n; off < len; off += n) {
+			place_t at;
+			n = place(nb, addr + off, len - off, &at);
+			if (put) {
+				if (!put_page(nb, &at, in + off, n)) {
+					return false;
+				}
+				continue;
+			}
+			write_t w = compare(nb, current(nb, at.l, at.p), addr + off, in + off, n);
+			if (w == WRITE_REFUSED) {
 				return false;
 			}
-			same = same && c[i] == in[off + i];
+			same = same && w == WRITE_SAME;
 		}
-	}
-	while (len > 0 && !same) {
-		uint16_t col = (uint16_t)(addr % page_size(nb));
-		uint32_t n = page_size(nb) - col < len ? page_size(nb) - col : len;
-		if (!put_page(nb, (uint16_t)(addr / block_bytes(nb)), (uint16_t)(addr % block_bytes(nb) / page_size(nb)), col, in, n)) {
-			return false;
-		}
-		in += n;
-		addr += n;
-		len -= n;
 	}
 	return true;
 }
@@ -729,8 +822,9 @@ bool nand_blocks_replace(nand_blocks_t *nb, uint32_t addr, const void *buf)
 		return false;
 	}
 	for (uint32_t h = 0; h < NAND_BLOCKS_SECTOR; h += page_size(nb)) {
-		uint32_t a = addr + h;
-		if (!put_page(nb, (uint16_t)(a / block_bytes(nb)), (uint16_t)(a % block_bytes(nb) / page_size(nb)), 0, in + h, page_size(nb))) {
+		place_t at;
+		place(nb, addr + h, page_size(nb), &at);
+		if (!put_page(nb, &at, in + h, page_size(nb))) {
 			return false;
 		}
 	}
@@ -743,34 +837,24 @@ bool nand_blocks_erase(nand_blocks_t *nb, uint32_t addr)
 		return false;
 	}
 	for (uint32_t h = 0; h < NAND_BLOCKS_SECTOR; h += page_size(nb)) {
-		uint32_t a = addr + h;
-		uint16_t l = (uint16_t)(a / block_bytes(nb)), p = (uint16_t)(a % block_bytes(nb) / page_size(nb));
-		uint8_t c[CHUNK];
-		bool blank = true;
-		for (uint32_t o = 0; o < page_size(nb) && blank; o += CHUNK) {
-			if (!nand_blocks_read(nb, a + o, c, CHUNK)) {
-				return false;
-			}
-			for (unsigned i = 0; i < CHUNK && blank; i++) {
-				blank = c[i] == 0xFF;
-			}
-		}
-		if (blank) {
-			continue;		// already erased: nothing to write
-		}
+		place_t at;
+		place(nb, addr + h, page_size(nb), &at);
+		uint16_t l = at.l, p = at.p;
 		if (is_held(nb, l, p)) {
 			memset(nb->page_buf, 0xFF, page_size(nb));
 			continue;
+		}
+		// The page's tag tells whether it is erased already: a page never programmed has none, and one programmed
+		// all 0xFF gives that CRC. A page whose tag doesn't check is erased
+		tag_t t;
+		if (read_tag(nb, current(nb, l, p), &t) != TAG_INVALID && t.dcrc == ff_crc(nb)) {
+			continue;		// nothing to write
 		}
 		// The page goes into the copy erased: left unprogrammed, so a write into it later (the sector's new content,
 		// often in pieces) programs it in this copy instead of starting another. The erased pages run on from next
 		if (nb->open_l == l && p >= nb->next && (p == nb->next || p == nb->erased_to)) {
 			nb->erased_to = (uint16_t)(p + 1u);
 			continue;
-		}
-		if (nb->page_buf != NULL && !flush_held(nb)) {
-			drop_open(nb);
-			return false;
 		}
 		if (!open_at(nb, l, p)) {
 			return false;
