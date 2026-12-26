@@ -39,6 +39,9 @@
 #define DMR_CALL_TX_DROP_MS		240	// listening, no repeater burst this long during our over: it dropped
 #define DMR_CALL_TX_START_DROP_MS	540	// the same before our first burst: the modem's search for the slot gets two tries
 #define DMR_CALL_TX_HEADERS		3	// voice LC headers before burst A
+// Superframes at the start of an over whose embedded LC is the voice LC whatever the talker alias / GPS rotation: a
+// receiver that missed the headers and the first superframe (issue 898) late-enters on the voice LC, not on an alias
+#define DMR_CALL_TX_ALIAS_LEAD_SF	3
 #define DMR_CALL_TX_TERMINATORS		1
 #define DMR_CALL_FADE_MS		390	// no voice burst on the call for this long ends it (13 slots)
 #define DMR_CALL_RESUME_MS		1500	// the same LC this soon after a call faded is that call, not a new one
@@ -272,8 +275,8 @@ void dmr_call_init(const hal_dmr_modem_t *modem);
 void dmr_call_set_voice(const dmr_voice_sink_t *sink, const dmr_voice_source_t *source);
 // Apply a channel / talk target / filter. A change of CC, TS or RMO ends any call in progress
 void dmr_call_configure(const dmr_call_config_t *cfg);
-// The receiver went to another frequency, whatever the configuration (a scan step): voice whose LC can't be read is not
-// taken there for the call that just faded
+// The receiver went to another frequency, whatever the configuration (a scan step): the call being heard ends, and
+// voice whose LC can't be read is not taken there for it
 void dmr_call_moved(void);
 // After dmr_call_configure, for a channel granted to one call: whose voice it carries, until the next configure. Voice
 // there plays from its second burst, without waiting for an LC that says the same. src 0: not known (a reply)
@@ -371,7 +374,7 @@ void dmr_call_set_rx_trace(bool on);
 bool dmr_call_channel_clear(uint32_t now_ms);
 // Activity on the channel for the scan: the poll time of the last burst (not idle) on our slot with our color code,
 // a call or not (a late entry before its LC is known counts). slot_known: through a repeater, only bursts whose slot
-// is known. False if none since the stack was initialized
+// is known, and no terminators (a repeater's call hang repeats them). False if none since the stack was initialized
 bool dmr_call_last_activity(uint32_t *ms, bool slot_known);
 // The channel heard: the poll time of the last burst with our color code, any slot or kind (a repeater's idle bursts
 // too). False if none since the stack was initialized
@@ -385,6 +388,9 @@ bool dmr_call_last_heard(uint32_t *ms);
 // receiver's: headers and CSBKs come with crc_ok as the modem said, blocks have no CRC of their own (gotcha 5.4)
 typedef void (*dmr_data_rx_fn)(const dmr_burst_t *b, uint32_t now_ms, void *ctx);
 void dmr_call_set_data_rx(dmr_data_rx_fn fn, void *ctx);
+// The group is the talk target (picked for now, one-shot or the emergency's) or the one a one-shot stands in for: its
+// alarms and texts are ours too. The reply window's isn't: with digital monitor on that is any call overheard
+bool dmr_call_talks_to_group(uint32_t tg);
 
 // A burst list to send (dmr_call_data_tx): next() gives the bursts in order (false: the list is over), done() is
 // called once from dmr_call_poll() with a dmr_tx_error_t when the last burst has left the antenna (DMR_TX_OK) or the

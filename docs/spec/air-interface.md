@@ -324,7 +324,10 @@ Transmit states: idle, priming, on, ending (the last symbol is queued), done.
 In the radio core each mode on the air interface fills one table of these steps (`radio_air_ops_t`,
 `core/radio/radio_air.h`: running, no TX, prepare, go, stop, abort, state, clear), so PTT, the time-out and the
 release are one path for every mode. A mode whose session opened with `AIR_FIT_RX` and no `AIR_FIT_TX` refuses PTT
-before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A board whose modem runs a software
+before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A tune starts the mode's engine
+(`radio_sm.c` `air_begin`); a start that fails (the provider's open refused while another user holds its audio path,
+or no memory) is tried again every second (`AIR_BEGIN_RETRY_MS`) while the channel stays and nothing else has taken
+the modem. Until one succeeds PTT is refused as on a channel with no engine. A board whose modem runs a software
 version that can't carry the air modes' voice (`board_t.modem_version_unsupported`) refuses PTT the same way:
 `tx_deny=modem_version` ("Unsupported baseband version").
 

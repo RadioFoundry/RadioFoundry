@@ -22,6 +22,7 @@ static int n_wr;
 static uint32_t delay_total;
 static uint16_t read_value;
 static int n_rd;
+static int fail_reg = -1;	// a write to this register fails
 
 static bool fake_write(void *ctx, uint8_t reg, uint16_t val)
 {
@@ -30,7 +31,7 @@ static bool fake_write(void *ctx, uint8_t reg, uint16_t val)
 		log_wr[n_wr].val = val;
 	}
 	n_wr++;
-	return true;
+	return reg != fail_reg;
 }
 
 static bool fake_read(void *ctx, uint8_t reg, uint16_t *val)
@@ -146,6 +147,14 @@ static void test_init(void)
 	CHECK(last_write(0x30) == 0x6006);	// idle at 12.5 kHz
 	CHECK(last_write(0x15) == 0x1100);
 	CHECK(last_write(0x3A) == 0x00C3);
+	CHECK(last_write(0x66) == 0xFF2E);	// 0xEB2E collapsed the receiver under a strong signal (hardware-dm1701.md 5.4)
+
+	// RSSI at 12.5 kHz: the 5 counts 0xFF2E takes off added back; the noise byte as read
+	uint8_t rssi, noise;
+	read_value = 0x5A0F;
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0x5A + AT1846S_RSSI_COMP_12K5 && noise == 0x0F);
+	read_value = 0xFE02;
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0xFF);	// held at the top, no wrap
 
 	// Bandwidth again: nothing to do
 	int before = n_wr;
@@ -153,6 +162,21 @@ static void test_init(void)
 	CHECK(n_wr == before);
 	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_25K));
 	CHECK(last_write(0x15) == 0x1F00 && last_write(0x30) == 0x7006);
+	read_value = 0x5A0F;
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0x5A);	// 25 kHz: as read
+	// A failed bandwidth change: the chip goes to 12.5 kHz (bw -1) and the reading is corrected for it
+	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_12K5));
+	fail_reg = 0x15;	// differs between the columns, so it is written
+	log_reset();
+	CHECK(!at1846s_set_bandwidth(&dev, AT1846S_BW_25K) && dev.bw == -1);
+	CHECK(last_write(0x30) == at1846s_state_value(AT1846S_BW_12K5, AT1846S_STATE_IDLE));
+	fail_reg = -1;
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0x5A + AT1846S_RSSI_COMP_12K5);
+	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_25K));
+	// DMR then FM at 25 kHz: the 25 kHz rows the DMR table overwrote back
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR) && at1846s_set_mode(&dev, AT1846S_MODE_FM));
+	CHECK(last_write(0x15) == 0x1F00 && last_write(0x32) == 0x7564 && last_write(0x48) == 0x1E38);
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR));	// the FM table below must change something to be seen
 	CHECK(last_page() == 0);		// back on page 0
 
 	// Frequency: idle, 0x05, words, thresholds, all forced
@@ -178,6 +202,10 @@ static void test_init(void)
 	CHECK(last_write(0x40) == 0x0031 && last_write(0x44) == 0x07EF);	// receive audio 1 dB under full
 	// AGC bits 2:0 clear: 2 or more overloads the start of every simplex burst (hardware-dm1701.md 5.5)
 	CHECK(last_write(0x32) == 0x4490 && (last_write(0x32) & 0x7) == 0);
+	// Back to FM on the same bandwidth: the bandwidth's AGC setting again, not the DMR one
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_FM));
+	CHECK(last_write(0x32) == 0x4495);
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR) && last_write(0x32) == 0x4490);
 
 	// Sub-audio
 	CHECK(at1846s_set_rx_tone(&dev, AT1846S_TONE_CTCSS, 1000));
