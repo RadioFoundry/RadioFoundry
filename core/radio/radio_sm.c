@@ -4358,8 +4358,6 @@ static void t3_monitor(radio_sm_t *sm)
 	}
 }
 
-static bool t3_tunes(uint32_t rx_hz) { return board_in_band(rx_hz, false) && !radio_listen_band(rx_hz); }
-
 // Start the engine on t3s
 static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -4384,7 +4382,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		t3_publish(sm);
 		return;
 	}
-	t3s.cfg.tunes = t3_tunes;
+	t3s.cfg.tunes = radio_trunk_tunes;
 	if (t3s.cfg.leave_dbm == 0) {
 		t3s.cfg.leave_dbm = sm->set.roam_rssi_dbm;	// the roaming threshold: weak below it (6.3.2.3)
 	}

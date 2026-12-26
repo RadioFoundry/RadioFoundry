@@ -1058,7 +1058,7 @@ static void volume_apply(void)
 		}
 		bk4819_set_af_level_db(&rf.m.bk, GD88_FM_DAC, af);
 	} else {
-		rf_main->ops->af_gain(rf_main->chip, aprs_on ? 8u : (uint8_t)(vol_step(vol_pct) * 15u / RADIO_VOLUME_MAX));
+		rf_main->ops->af_gain(rf_main->chip, aprs_on ? 6u : (uint8_t)(vol_step(vol_pct) * 15u / RADIO_VOLUME_MAX));
 	}
 	fm_af();
 }
