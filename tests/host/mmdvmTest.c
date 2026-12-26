@@ -1510,6 +1510,14 @@ static void test_hostlink_side_hold(void)
 
 	CHECK(hostlink_kiss_second(0x00) && hostlink_kiss_second(0xC0) && hostlink_kiss_second(0x06));
 	CHECK(!hostlink_kiss_second(0x07) && !hostlink_kiss_second(0xFC) && !hostlink_kiss_second(0xF0));
+	// The TNC slot's filter: KISS's, and a USRP datagram's 'U' only where the serial transport is built
+	CHECK(hostlink_tnc_second(0x00) && hostlink_tnc_second(0xC0) && hostlink_tnc_second(0x06));
+	CHECK(!hostlink_tnc_second(0x07) && !hostlink_tnc_second(0xFC) && !hostlink_tnc_second('S'));
+#if CONFIG_USRP_SERIAL
+	CHECK(hostlink_tnc_second('U'));
+#else
+	CHECK(!hostlink_tnc_second('U'));
+#endif
 
 	hostlink_side_hold_frame(&h, 100);			// opt-in: a frame alone doesn't hold
 	CHECK(!hostlink_side_hold_active(&h, 101));

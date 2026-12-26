@@ -158,6 +158,12 @@ uint32_t hostlink_port_state(uint32_t now_ms);
 bool hostlink_mmdvm_first_frame(uint8_t len, uint8_t cmd);
 // Whether the byte after a first KISS FEND can be a KISS frame's: another FEND, or a command on port 0
 bool hostlink_kiss_second(uint8_t b);
+// The same for the TNC slot's first frame: also a USRP datagram's 'U' where CONFIG_USRP_SERIAL is on (usb-audio.md 9.3)
+#if CONFIG_USRP_SERIAL
+bool hostlink_tnc_second(uint8_t b);
+#else
+#define hostlink_tnc_second(b) hostlink_kiss_second(b)
+#endif
 
 // The MMDVM probe on a UART host port (hostlink_policy.c): a short low pulse reads as 0xE0, so an idle port holds a
 // 0xE0's first bytes until the length and command are in (across chunks) and changes mode only for a plausible frame.

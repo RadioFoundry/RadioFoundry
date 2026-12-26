@@ -506,7 +506,7 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 		bool fresh = (now - sniff.fend_ms) <= HOSTLINK_PROBE_MS;
 
 		sniff.fend_held = false;
-		if (!fresh || !hostlink_kiss_second(buf[0])) {
+		if (!fresh || !hostlink_tnc_second(buf[0])) {
 			noise_bytes++;
 		} else {
 			mode = HOSTLINK_TNC;
@@ -526,7 +526,7 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 			sniff.fend_ms = now;
 			return 1;
 		}
-		if (!hostlink_kiss_second(buf[1])) {
+		if (!hostlink_tnc_second(buf[1])) {
 			noise_bytes++;
 			return 1;
 		}

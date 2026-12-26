@@ -68,6 +68,14 @@ bool hostlink_kiss_second(uint8_t b)
 	return (b == 0xC0) || (b <= 0x06);
 }
 
+#if CONFIG_USRP_SERIAL
+// A USRP datagram starts "USRP"; usrp_serial.c checks the rest of its header
+bool hostlink_tnc_second(uint8_t b)
+{
+	return (b == (uint8_t)'U') || hostlink_kiss_second(b);
+}
+#endif
+
 void hostlink_side_hold_set(hostlink_side_hold_t *h, bool on, uint32_t now_ms)
 {
 	h->held = on;
