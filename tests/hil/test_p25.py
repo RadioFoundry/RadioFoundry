@@ -1533,7 +1533,8 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, pytestconfig, tmp_path):
             assert (round(c["freq"] * 1e6), c["slot"]) in tuned[k], \
                 f"Phase 2 call {k} not followed to {c['freq']} MHz slot {c['slot']}: {sorted(tuned[k], key=str)}"
             assert peaks[k] >= MIX_PEAK_MIN, f"Phase 2 call {k} decoded to peak {peaks[k]}: no speech played"
-        p2_voice_check(p2_0, p2_1, sent["ambe_frames"])
+        # the bench fills each call's hang after its speech with voice frames too
+        p2_voice_check(p2_0, p2_1, round(len(p2) * call_s / 0.02))
         assert grew("p25.rx_calls") >= len(calls), f"{grew('p25.rx_calls')} receptions counted for {len(calls)} calls"
         # each call joins a moment after its grant: most of every call's frames, few of them bad
         want = int(len(calls) * speech_s / 0.02 * 0.8)
