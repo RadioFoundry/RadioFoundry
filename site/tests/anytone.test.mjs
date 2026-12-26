@@ -192,6 +192,7 @@ test("anytone: a set whose .CDI lists two regions gives one image from the first
 	assert.ok(st.image.subarray(100, 0x200).every((b) => b === 0xff));
 	assert.ok(equal(st.image.subarray(0x200), hi));
 	assert.throws(() => at.stockSet({ cdd: concat(lo, hi), cdi: concat(entry("a", BOARD.app_base, 100, 0), entry("b", BOARD.app_base + 50, 60, 100)), spi }), /overlap/);
+	assert.throws(() => at.stockSet({ cdd: concat(lo, hi), cdi: concat(entry("a", BOARD.app_base, 100, 0), entry("b", 0xf0000000, 60, 100)), spi }), /too far apart/);
 });
 
 test("anytone: an install must end at flash_end, a restore at restore_end (the original firmware can be larger)", () => {

@@ -184,6 +184,9 @@ class Protocol(unittest.TestCase):
         with self.assertRaisesRegex(at.UpdateError, "overlap"):
             at.stock_set(lo + hi, entry(b"a", B.app_base, len(lo), 0) + entry(b"b", B.app_base + 50, len(hi), len(lo)),
                          spi.ljust(51, b" "))
+        with self.assertRaisesRegex(at.UpdateError, "too far apart"):
+            at.stock_set(lo + hi, entry(b"a", B.app_base, len(lo), 0) + entry(b"b", 0xF0000000, len(hi), len(lo)),
+                         spi.ljust(51, b" "))
 
     def test_no_variants(self):
         # a radio with no [hardware.variants] runs its own board's image on every model

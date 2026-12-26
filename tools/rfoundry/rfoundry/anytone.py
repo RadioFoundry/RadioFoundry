@@ -42,6 +42,7 @@ READ_MAX = 16			# bytes per read
 SPI_HEADER = 14			# chunk size, block count, payload length, 0
 SPI_MODEL_LEN = 8
 SPI_MODEL2 = SPI_HEADER + 12	# the second model name: after the first and its 4-byte version
+SET_SPAN_MAX = 16 << 20		# more than any radio's flash: a damaged .CDI must not size a huge image
 CDI_ENTRY = 278			# a 256-byte name, then address, length and offset (LE words) and 10 more bytes
 
 
@@ -157,6 +158,8 @@ def stock_set(cdd, cdi, spi):
         parts.append((addr, data))
     parts.sort()
     addr = parts[0][0]
+    if parts[-1][0] - addr > SET_SPAN_MAX:
+        raise UpdateError("the .CDI's images are too far apart for one radio's flash")
     image = bytearray()
     for a, data in parts:
         if a < addr + len(image):

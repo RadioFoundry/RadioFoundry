@@ -27,6 +27,7 @@ export const TIMEOUT = 2000;			// ms for each answer
 export const PROGRAM = new TextEncoder().encode("PROGRAM"), END = new TextEncoder().encode("END");
 export const READ = 0x52, READ_REPLY = 0x57, READ_MAX = 16;
 const SPI_HEADER = 14, SPI_MODEL_LEN = 8, SPI_MODEL2 = SPI_HEADER + 12;
+const SET_SPAN_MAX = 16 << 20; // more than any radio's flash: a damaged .CDI must not size a huge image
 const CDI_ENTRY = 278;
 
 const ascii = (b) => String.fromCharCode(...b);
@@ -156,6 +157,7 @@ export function stockSet({ cdd, cdi, spi }) {
 	}
 	parts.sort((x, y) => x.a - y.a);
 	const addr = parts[0].a, last = parts.at(-1);
+	if (last.a - addr > SET_SPAN_MAX) throw new AnytoneError("the .CDI's images are too far apart for one radio's flash");
 	const image = new Uint8Array(last.a + last.data.length - addr).fill(0xff);
 	let end = addr;
 	for (const { a, data } of parts) {
