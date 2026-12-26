@@ -436,7 +436,10 @@ STACK_INFO := -fcallgraph-info=su
 # Keep bitwise CRC loops as written: GCC 15's -foptimize-crc makes each a 256-entry table, which costs flash. GCC 14 and
 # older reject the option, so it goes only to a compiler that takes it
 NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
-COMMON := $(CPUFLAGS) $(OPT) $(NO_CRC_OPT) -g3 -ffunction-sections -fdata-sections -fno-common -MMD -MP \
+# The debug level never changes the image. tools/ci.sh builds its matrix at -g0: -g3 puts every -DCONFIG_* into the
+# preprocessed text, and nothing there reads debug info
+DEBUG_INFO ?= -g3
+COMMON := $(CPUFLAGS) $(OPT) $(NO_CRC_OPT) $(DEBUG_INFO) -ffunction-sections -fdata-sections -fno-common -MMD -MP \
 	$(STACK_INFO) $(TP_PREFIX_MAP)
 CFLAGS_APP := $(COMMON) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wshadow -Wdouble-promotion -Werror=date-time \
 	$(DEFS) $(INCLUDES)

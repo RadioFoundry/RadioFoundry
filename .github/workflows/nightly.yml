@@ -2,8 +2,9 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 #
 # Nightly CI (docs/dev/ci.md): the long builds the per-push workflow leaves out, on the default branch.
-#   matrix       one job per toolchain (Arm, C-SKY), every board built with it from the registry: a build per feature
-#                switch turned off alone, fm-minimal and maximal, each with zero warnings and its size (tools/ci.sh
+#   matrix       one job per toolchain (Arm, C-SKY), every board built with it from the registry: the [ci] extras and
+#                maximal, then a build per feature switch turned off alone and fm-minimal, each with zero warnings and
+#                its size (tools/ci.sh
 #                --matrix --toolchain; about 4-5 minutes per board on the runner). C-SKY in the csky-elf image unless
 #                the runner has csky-elf GCC (skipped where the image isn't available)
 #   reuse        `reuse lint`, reported as a warning until the tree passes it
