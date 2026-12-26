@@ -918,17 +918,6 @@ def site_plan(cc_hz, in_hz, voice_in_hz):
     return base, off, 0x1000 | int(n_cc), 0x1000 | int(n_voice)
 
 
-def area_keys(area):
-    """The keys of a valid settings area's entries (codeplug-settings.md 2)"""
-    b = bytes(area)
-    hdr, n = b[5], int.from_bytes(b[6:8], "little")
-    keys, at = [], 0
-    while at < n:
-        keys.append(int.from_bytes(b[hdr + at:hdr + at + 2], "little"))
-        at += 4 + int.from_bytes(b[hdr + at + 2:hdr + at + 4], "little")
-    return keys
-
-
 def bcd_hz(hz):
     """A channel record's frequency field: 10 Hz steps, 8 BCD digits, the lowest pair first"""
     v, out = hz // 10, bytearray(4)
@@ -995,10 +984,11 @@ def play_cc(sdr_bench, mhz, path, nsyms, seconds):
 
 
 def trunk_slot(radio):
-    """Where a test writes its trunked channel: (the HIL zone's DMR channel, selected, the first free system number,
-    the first of two free entry numbers), so a codeplug's own systems stay; Radio.hil_edit takes them back. Skip where
-    the area isn't valid, the channel has a tag already, or no system or entry number is free"""
+    """Where a test writes its trunked channel: (the HIL zone's DMR channel, selected, the first system number that no
+    system or entry uses, the first of two free entry numbers), so a codeplug's own systems stay; Radio.hil_edit takes
+    them back. Skip where the area isn't valid, the channel has a tag already, or no system or entry number is free"""
     import cps_client
+    from hil_zone import area_entries
     from test_cps import stored_channel
     probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
@@ -1006,10 +996,13 @@ def trunk_slot(radio):
         skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
     core = radio.core()
-    keys = set(area_keys(probe[lo:hi]))
+    records = area_entries(probe[lo:hi])
+    keys = set(records)
+    # A number whose system is gone can still have entries: a new system there would take them as its own
+    named = {v[0] for k, v in records.items() if KEY_SYS_ENTRY <= k < KEY_SYS_ENTRY + 256 and v}
     if KEY_CH_TAG + number - 1 in keys:
         skip("state", f"channel {number} has a tag already")
-    sysn = next((n for n in range(255) if KEY_SYSTEM + n not in keys), None)
+    sysn = next((n for n in range(255) if KEY_SYSTEM + n not in keys and n not in named), None)
     entry = next((n for n in range(255) if not {KEY_SYS_ENTRY + n, KEY_SYS_ENTRY + n + 1} & keys), None)
     if sysn is None or entry is None:
         skip("state", "the codeplug has no free system or entry number")
