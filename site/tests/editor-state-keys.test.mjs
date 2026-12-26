@@ -15,7 +15,8 @@ import { newSystem, countSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KV_ADDR, KV_SIZE, KEYS as AREA_KEYS } from "../static/js/codeplug/kv.js";
 import { write as writeIddb, extent } from "../static/js/codeplug/iddb.js";
 import { clearUnused } from "../static/js/codeplug/unused.js";
-import { decode } from "../static/js/codeplug/model.js";
+import { decode, empty, encode } from "../static/js/codeplug/model.js";
+import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { classify } from "../static/js/codeplug/detect.js";
 import { unzip } from "../static/js/flasher/zip.js";
 
@@ -205,6 +206,54 @@ test("clearUnused keeps a DMR ID database of either format, custom data and ever
 		assert.deepEqual(back.channels.map((c) => c.name), decode(img).channels.map((c) => c.name));
 		assert.equal(countSecrets(out.bytes), 1);
 		for (const [a, b] of [[0x20000, 0x2021C], [0x50000, 0x90000], format === "n" ? [0xAF400, end - 0x28C00] : [0xD8000, end]]) if (b > a) sameBytes(out.bytes.slice(a, b), img.bytes.slice(a, b), `${format} 0x${a.toString(16)}`);
+	}
+});
+
+test("the Tools page's backup conversions: no keys, or only the codeplug's own", async () => {
+	const { convertersFor } = await import("../static/js/flasher/codeplug.js");
+	const [without, withKeys] = convertersFor("rfoundry-backup"), spi = radioFlash();
+	assert.deepEqual([without.id, withKeys.id], ["backup-to-image", "backup-to-image-keys"]);
+	spi.set(Buffer.from(KEYS.old, "hex"), 0x5400);	// another firmware's
+	const zip = await backup(spi);
+	assert.deepEqual(found((await without.convert(zip)).data), []);
+	const { data } = await withKeys.convert(zip);
+	assert.deepEqual(found(data, AREA), ["now"]);
+	assert.deepEqual([found(data, [0, AREA[0]]), found(data, [AREA[1], data.length])], [[], []]);
+	assert.notEqual((await withKeys.convert(zip)).name, (await without.convert(zip)).name);
+	spi[KV_ADDR + 8] ^= 1;	// an area that can't be read
+	const damaged = await backup(spi), left = await without.convert(damaged);
+	assert.deepEqual(found(left.data), []);
+	assert.deepEqual([left.notes, (await withKeys.convert(damaged)).notes], [["area_left_out"], ["area_as_is"]]);
+	const settings = new Uint8Array(0x200000).fill(0xFF);	// systems alone, no channel
+	settings.set(withKey(KEYS.now).bytes.subarray(...AREA), AREA[0]);
+	assert.deepEqual(found((await withKeys.convert(await backup(settings))).data), ["now"]);
+	const bare = empty();	// a new codeplug, with nothing but the operator's own ID
+	bare.general.dmrId = 9990001;
+	const fresh = new Uint8Array(0x200000).fill(0xFF);
+	fresh.set(encode(bare).bytes.subarray(0, 0x120000));
+	for (const c of [without, withKeys]) assert.equal(decode(CodeplugImage.from((await c.convert(await backup(fresh))).data)).general.dmrId, 9990001);
+	// a radio with its codeplug elsewhere can keep its own settings in the first megabyte
+	const other = new Uint8Array(0x200000).fill(0xFF);
+	other.set(Buffer.from(KEYS.ring, "hex"), 0x100400);
+	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other)), (e) => e.code === "no_codeplug");
+	other.fill(0x5A, ...AREA);	// its data where the settings area would be
+	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other)), (e) => e.code === "no_codeplug");
+});
+
+test("the Tools page's backup conversions keep a DMR ID database whole", async () => {
+	const { convertersFor, detect } = await import("../static/js/flasher/codeplug.js");
+	const img = withKey(KEYS.now), users = Array.from({ length: 60000 }, (_, i) => ({ id: 1000001 + i, text: `N${(i * 7919) % 99991}CALL` }));
+	writeIddb(img, users, { format: "N" });
+	const end = extent(img.bytes), spi = new Uint8Array(0x300000).fill(0xFF);
+	assert.ok(end > 0x120000);
+	spi.set(img.bytes.subarray(0, end));
+	for (const c of convertersFor("rfoundry-backup")) {
+		const { name, data } = await c.convert(await backup(spi));
+		sameBytes(data.slice(0x20000), spi.slice(0x20000, end));
+		assert.equal(detect(data, name)?.id, "openfw-image", "the Tools page takes its own file");
+		// a read that stopped inside the database: the codeplug without it, and the page says so
+		const part = await c.convert(await backup(spi.slice(0, 0x130000)));
+		assert.deepEqual([part.notes, extent(part.data), part.data.length], [["ids_left_out"], 0, 0x120000]);
 	}
 });
 
