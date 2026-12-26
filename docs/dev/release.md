@@ -2,7 +2,7 @@
 
 # Releases
 
-A release is a git tag on main named for its year and month (`v26.11`, below) and a GitHub release that carries,
+A release is a git tag on a release branch, named for its year and month (`v26.11`, below), and a GitHub release that carries,
 for each releasable radio, the firmware image **without the AMBE codec**, its manifest, `SHA256SUMS`, the `rfoundry`
 flashing tool as single-file executables for Linux, macOS and Windows, and the user manual as a PDF. Users never
 build firmware: `rfoundry` downloads the image, checks it, and either keeps the codec already in the radio or writes
@@ -36,12 +36,73 @@ the site: the flasher installs the newest release that is not a pre-release by d
 an opt-in version link (`?version=<tag>`, [website.md](website.md#flasher-notices)). `?version=main` still builds main.
 
 **On the site.** The footer shows the firmware release the flasher installs, linked to its GitHub release, and a
-Changelog link to the GitHub releases. The release notes start from GitHub's generated notes (`--generate-notes`):
-edit them into a short list of what changed for users.
+Changelog link to the GitHub releases.
+
+## Schedule
+
+One final release a month. Main never freezes: features keep merging while the release branch is tested.
+
+| When | What |
+|---|---|
+| About the 20th | The release manager cuts `release/vYY.M` from main and tags the first beta on it (`vYY.Mb1`) |
+| Beta week | Fixes merge to main first, then go to the branch ([Backports](#backports)). Another beta (`b2`) when the fixes matter |
+| About the 1st | The final `vYY.M` from the branch, after the [checklist](#checklist) |
+| Until the next final | `vYY.M.N` from the branch, for serious bugs only (basic use broken, a common case wrong) |
+
+The name is the month the final is due, so a branch cut on November 20 is `release/v26.12`, its betas are `v26.12b1` and
+up, and its final is `v26.12`. A feature that merges to main after the cut ships in the next month's release.
+
+Each month one maintainer is the release manager, who cuts the branch, tags the betas and the final, and decides which
+fixes go in.
+
+Only the newest release branch is maintained. After the next final, the older branch gets no more fixes and can be
+deleted; its tags stay.
+
+## Backports
+
+A fix that users of the release need goes to main first, as every change does. A maintainer labels the pull request
+`backport`, during the review or after the merge. The label is the release manager's list:
+
+```
+gh pr list --state merged --base main --label backport
+```
+
+A squash merge is one commit on main, so a backport is one cherry-pick, opened as a pull request against the release
+branch. `-x` names the original commit in the message:
+
+```
+git fetch origin
+git switch -c fix/123-short-name-v26.12 origin/release/v26.12
+git cherry-pick -x <commit on main>
+git push -u origin HEAD
+gh pr create --base release/v26.12
+```
+
+The pull request runs the same checks as one into main and carries the original's `changelog:` label. The merge queue
+covers main only, so merge it with **Squash and merge** once `PR checks` passes, then take the `backport` label off the
+original.
+
+| Qualifies | Never |
+|---|---|
+| A crash, a regression, lost data (codeplug, settings), a wrong transmission, a failed installation or update, a translation of text already on the branch | A new feature, new text for users, a refactor |
+
+## Release notes
+
+Every merged pull request carries one `changelog:` label. GitHub's generated notes (`--generate-notes`) are grouped by
+them (`.github/release.yml`), and the release manager edits the result into a short list of what changed for users.
+
+| Label | Group |
+|---|---|
+| `changelog:radio` | New radios, or a change in a radio's support level |
+| `changelog:feature` | New features |
+| `changelog:fix` | Fixes |
+| `changelog:docs`, or no label | Other changes |
+| `changelog:none` | Left out (internal) |
 
 ## Checklist
 
-1. Main is green: `JOBS=8 tools/ci.sh` ends with "all checks passed" ([ci.md](ci.md)), on a machine with both compilers and `reuse`.
+1. The release branch is green: `JOBS=8 tools/ci.sh` on it ends with "all checks passed" ([ci.md](ci.md)), on a machine
+   with both compilers and `reuse`.
 2. The project lead runs the similarity scan against the reference trees and reviews every hit
    ([docs/testing/README.md](../testing/README.md) 1).
 3. A comprehensive legal scan of what the release ships, reviewed by the project lead: the license and notices of
@@ -57,13 +118,16 @@ edit them into a short list of what changed for users.
 8. Build the manual locally and read it through ([manual-pdf.md](manual-pdf.md)).
 9. Update the contributors list and commit it if it changed: `python3 tools/gen_contributors.py` writes
    `CONTRIBUTORS` from the git history. CI never checks that the file is current, so a new contributor's pull
-   request can't fail over it.
-10. Tag and push the tag:
+   request can't fail over it. Update it on main and backport the commit.
+10. Tag the release branch and push the tag:
 
    ```
-   git tag -a v26.11 -m "RadioFoundry 26.11"
-   git push origin v26.11
+   git fetch origin
+   git tag -a v26.12 -m "RadioFoundry 26.12" origin/release/v26.12
+   git push origin v26.12
    ```
+
+   The cut is the same with a new branch: `git push origin origin/main:refs/heads/release/v26.12`, then tag `v26.12b1`.
 
 11. The release workflow builds the firmware and rfoundry and attaches them; the manual workflow attaches the PDF
     ([manual-pdf.md](manual-pdf.md)). Edit the release notes on GitHub (they are the changelog the site links).
