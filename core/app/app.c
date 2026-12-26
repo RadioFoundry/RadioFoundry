@@ -25,6 +25,9 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "radio/radio.h"
+#if CONFIG_YSF_GM
+#include "radio/radio_ysf.h"
+#endif
 #include "radio/battery.h"
 #include "input/input.h"
 #include "ui/ui.h"
@@ -163,6 +166,14 @@ static void startup_task(void *arg)
 	power_start_check();		// every write above is done, and the radio is not set up yet
 	board.radio->init();
 	radio_core_start();
+#if CONFIG_YSF_GM
+	{
+		const settings_t *ys = settings_begin();
+		bool ysf_bcn = (ys->cp_flags & SETTINGS_CP_YSF_GM_BEACON) != 0;
+		settings_end(hal_millis());
+		radio_ysf_set_beacon_reply(ysf_bcn);
+	}
+#endif
 	input_start();
 	ui_start();
 #if CONFIG_HOSTLINK

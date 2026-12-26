@@ -128,6 +128,12 @@ bool ui_svc_ysf_vw_can(void);
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
+#if CONFIG_YSF_GM
+uint8_t ui_svc_ysf_peer_count(void);
+bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out);
+bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out);
+bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text);
+#endif
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
@@ -244,6 +250,10 @@ typedef struct {
 	bool group;		// sent to a talkgroup
 	bool unread;
 	bool sent;		// one we sent
+#if CONFIG_YSF_GM
+	bool ysf;		// YSF Group Monitor message (name = callsign, ysf_rid = 5-char radio ID)
+	char ysf_rid[6];
+#endif
 	uint32_t age_ms;	// how long ago
 	char name[17];		// sender's name if known
 	char text[UI_MSG_TEXT_MAX + 1];
@@ -331,6 +341,8 @@ bool ui_svc_emergency_active(void);
 void ui_svc_emergency_poll(void);
 // Every UI pass: fire UI_EV_APRS_MESSAGE when a new message addressed to us arrives (CONFIG_APRS_RX; weak no-op without it)
 void ui_svc_aprs_msg_poll(void);
+// Every UI pass: fire UI_EV_MESSAGE_SENT for YSF Group Monitor transmit results (CONFIG_YSF_GM; weak no-op without it)
+void ui_svc_ysf_msg_poll(void);
 // The emergency screen was acknowledged: the received alert is dismissed (weak no-op without dmr-ext)
 void ui_svc_emergency_dismiss(void);
 // The settings back to their defaults and the native codeplug area emptied (never the open-firmware codeplug or the
@@ -524,6 +536,8 @@ typedef enum {
 	// The fixed position's altitude in meters, POSITION_ALT_NONE = not set (Settings > Location > Fixed position;
 	// position_cfg_t.fix_alt_m). Satellite passes need it
 	UI_SET_POS_FIXED_ALT,
+	// Opt-in reply to YSF Group Monitor 0x47/0x63 presence beacons (Settings > Connections, CONFIG_YSF_GM; off by default)
+	UI_SET_YSF_GM_BEACON,
 	UI_SET_COUNT
 } ui_setting_t;
 

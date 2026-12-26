@@ -2090,6 +2090,26 @@ msgid "Can't talk now"
 msgstr "暂时不能通话"
 
 #: core/ui/ui_menus.c
+msgctxt "YSF_MSG_TOAST_YSF_ONLY"
+msgid "Select a YSF channel to send YSF messages"
+msgstr "选择 YSF 信道发送 YSF 消息"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
+msgid "Set callsign in My radio"
+msgstr "在“我的电台”中设置呼号"
+
+#: core/ui/ui_menus.c
+msgctxt "TOAST_SENDING_TO"
+msgid "Sending to "
+msgstr "正在发送至 "
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c core/ui/ui_svc_radio.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "全部"
+
+#: core/ui/ui_menus.c
 msgctxt "MSG_LABEL_TO_CALLSIGN"
 msgid "To callsign"
 msgstr "发往呼号"
@@ -2098,6 +2118,11 @@ msgstr "发往呼号"
 msgctxt "MSG_VALUE_ENTER"
 msgid "Enter"
 msgstr "输入"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_TITLE_TO"
+msgid "To"
+msgstr "至"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_WRITE"
@@ -2115,19 +2140,9 @@ msgid "Include position"
 msgstr "APRS 位置"
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_SENDING_TO"
-msgid "Sending to "
-msgstr "正在发送至 "
-
-#: core/ui/ui_menus.c
 msgctxt "TEXT_TITLE_CALLSIGN"
 msgid "Callsign"
 msgstr "呼号"
-
-#: core/ui/ui_menus.c
-msgctxt "MSG_TITLE_TO"
-msgid "To"
-msgstr "至"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_HINT_COMPOSE"
@@ -2168,6 +2183,11 @@ msgstr "联系人：本版本无"
 msgctxt "MSG_ROW_NEW_APRS"
 msgid "New APRS message"
 msgstr "新 APRS 消息"
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_ROW_NEW_YSF"
+msgid "New YSF message"
+msgstr "新 YSF 消息"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_HINT_LIST"
@@ -4555,6 +4575,11 @@ msgid "TFTP codeplug write"
 msgstr "TFTP 写入电台频率"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_ANSWER_YSF_BEACONS"
+msgid "Answer YSF beacons"
+msgstr "应答 YSF 信标"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MESSAGE_FORMAT"
 msgid "Message format"
 msgstr "消息格式"
@@ -5655,11 +5680,6 @@ msgid "Set your DMR ID in qdmr"
 msgstr "在 qdmr 中设置 DMR ID"
 
 #: core/ui/ui_screens.c
-msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
-msgid "Set callsign in My radio"
-msgstr "在“我的电台”中设置呼号"
-
-#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
 msgstr "请调离该频段"
@@ -6283,11 +6303,6 @@ msgstr "复制"
 msgctxt "QUICK_VALUE_OPEN"
 msgid "Open"
 msgstr "打开"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "全部"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_SPLIT"

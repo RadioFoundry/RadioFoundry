@@ -27,7 +27,7 @@ Support:
 | VW voice | receive and transmit with `core/mbe`, checked direct between two radios with this firmware (on a computer it decoded recorded VW, and encoded a VW call that other radios received) | receive and transmit with `core/mbe`, its own on-air pass pending |
 | V/D mode 1 voice | receive ([ysf.md](ysf.md) 3.6), not heard on air yet | receive, untested on air |
 | Positions in DN calls | receive and transmit ([ysf.md](ysf.md) 5.6); received from a commercial radio, sending not yet checked on a radio. Without one a fixed message is sent | no |
-| Group Monitor, text messages | no | no |
+| Group Monitor, text messages | beacons (`0x47 / 0x63`), text messages (`0x47 / 0x65`) and delivery acknowledgments (`0x47 / 0x30`), checked direct on air against a commercial transceiver ([ysf.md](ysf.md) 10) | no |
 | Rooms | status, connect, disconnect, list, search | no |
 
 ## 2. The data message
@@ -53,6 +53,7 @@ it change by 2 from over to over.
 | `0x61`, `0x63` | no position |
 | `0x62`, `0x64` | position (3) and extra bytes |
 | `0x65` (Group Monitor) | text message (4) |
+| `0x30` (Group Monitor) | text message acknowledgment (4) |
 
 Example without a position: `01 22 61 5F 2B 03 11`, sequence 1, model `0x2B`, sum `0x11`.
 
@@ -99,9 +100,17 @@ of 2 with kind `0x47`, terminator (E).
 
 The base radio keyed 80 ms after portable 1 twice, outside its 15 s cycle: an answer, it seems (?).
 
-A text message (type `0x65`) is 6 digits (`000010` seen), two time stamps `YYMMDDHHMMSS` in UTC, the addressee's radio
-ID (5) and callsign (10), and 80 characters, space padded. One was captured, from portable 1 to the base radio, which
-doesn't take messages: the sender reported a failure and did not repeat it. The acknowledgment is not known (?).
+A text message (type `0x65`) is 6 digits (`000010`, `000040`: a 5-digit decimal counter followed by `0`), two time
+stamps `YYMMDDHHMMSS`, the addressee's radio ID (5) and callsign (10), and 80 characters, space padded (132 bytes with
+the header, `0x03` and the byte sum; FT 4). Broadcast messages ("To All") carry five spaces for the addressee's radio
+ID and `**********` for the callsign; individual messages carry the addressee's 5-character radio ID (case preserved)
+and 10-character space-padded callsign.
+
+An individual text message is acknowledged ~55-80 ms after its terminator with type `0x30` (28 bytes, FT 2): the 5-byte
+header (`[seq, 0x47, 0x30, 0x5F, model]`), the 6-character message ID echoed from the `0x65` message, the original
+sender's 5-character radio ID and 10-character space-padded callsign, `0x03`, and the byte sum modulo 256 (verified on
+air in both directions against a commercial transceiver with model byte `0x36`). Broadcast messages are not
+acknowledged.
 
 ## 5. Rooms
 

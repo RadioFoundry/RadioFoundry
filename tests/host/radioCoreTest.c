@@ -5086,6 +5086,13 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	if (radio_ysf_wx_arm(cmd, arg, text))
 		req(RREQ_YSF_WX, 0);
 }
+#if CONFIG_YSF_GM
+void radio_req_ysf_sms(const char *dst_rid, const char *dst_call, const char *text)
+{
+	if (radio_ysf_sms_arm(dst_rid, dst_call, text))
+		req(RREQ_YSF_SMS, 0);
+}
+#endif
 #endif
 // Not under test here: debuglink_view_radio.c, linked for the volume operation, refers to them
 void radio_req_scan_dual(uint16_t pos) { (void)pos; }
@@ -12601,7 +12608,16 @@ static bool yf_tx(uint8_t *v, void *ctx)
 	ambeFecEncode(bits, v);
 	return true;
 }
-static const ysf_engine_hooks_t yfar_hooks = { .tx_voice = yf_tx };
+static ysf_gm_t yfar_last_gm;
+static uint32_t yfar_gm_n;
+static void yf_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
+{
+	(void)c;
+	(void)ctx;
+	yfar_last_gm = *g;
+	yfar_gm_n++;
+}
+static const ysf_engine_hooks_t yfar_hooks = { .tx_voice = yf_tx, .rx_gm = yf_gm };
 
 static void yfar_step(void)
 {
@@ -13364,6 +13380,85 @@ static void test_ysf_wx(void)
 	req(RREQ_RELOAD, 0);
 	run(50);
 }
+
+#if CONFIG_YSF_GM
+static void test_ysf_sms(void)
+{
+	uint8_t pkt[YSF_DATA_MAX], len;
+	char me_rid[RADIO_YSF_RID_LEN + 1];
+	dmrDataMessage_t msg;
+	radio_ysf_peer_t peer;
+	radio_ysf_msg_ev_t ev;
+	radio_ysf_stats_t st;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	radio_ysf_rid(me_rid, NULL);
+	yfar_begin(0);
+
+	// 1. Far station sends a direct GM text message to our RID: stored in inbox, peer learned, and automatic 0x30 ACK keyed
+	yfar_gm_n = 0;
+	len = ysf_gm_sms(0x04, 17, me_rid, "N0CALL", "HELLO FROM YFAR", pkt);
+	CHECK(ysf_engine_tx_prepare_data(&yfar, pkt, len) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(1600);
+	CHECK(sms_inbox_count() == 1 && sms_inbox_unread() == 1);
+	CHECK(sms_inbox_get(0, &msg) && msg.format == DMR_SMS_FORMAT_YSF && !strcmp(msg.ysf_call, "N1ABC") &&
+	      !strcmp(msg.ysf_rid, "AB123") && !strcmp(msg.text, "HELLO FROM YFAR") && !msg.group);
+	sms_inbox_mark_read(0);
+	CHECK(sms_inbox_unread() == 0);
+	CHECK(radio_ysf_peer_find("N1ABC", &peer) && !strcmp(peer.rid, "AB123"));
+	CHECK(yfar_gm_n == 1 && yfar_last_gm.kind == YSF_GM_ACK && !strcmp(yfar_last_gm.msg_id, "000170") &&
+	      !strcmp(yfar_last_gm.dst_rid, "AB123"));
+
+	// 2. Send a direct GM text message to N1ABC and receive its 0x30 ACK -> Delivered event
+	yfar_gm_n = 0;
+	CHECK(ui_svc_ysf_send_sms("AB123", "N1ABC", "REPLY 73"));
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	CHECK(yfar_gm_n == 1 && yfar_last_gm.kind == YSF_GM_SMS && !yfar_last_gm.broadcast &&
+	      !strcmp(yfar_last_gm.dst_rid, "AB123") && !strcmp(yfar_last_gm.text, "REPLY 73"));
+	len = ysf_gm_ack(0x05, yfar_last_gm.msg_id, me_rid, "N0CALL", pkt);
+	CHECK(ysf_engine_tx_prepare_data(&yfar, pkt, len) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(1200);
+	radio_ysf_msg_last_event(&ev);
+	radio_ysf_stats(&st);
+	CHECK(ev.kind == RADIO_YSF_MSG_EV_DELIVERED && !strcmp(ev.peer, "N1ABC"));
+	CHECK(st.sms_rx >= 1 && st.sms_tx >= 1 && st.ack_rx >= 1 && st.ack_tx >= 1);
+	CHECK(sms_inbox_delete(0) && sms_inbox_count() == 0);
+
+	// 3. GM presence beacon (0x47/0x63): off by default (no reply TX); replies once enabled
+	yfar_gm_n = 0;
+	len = ysf_gm_beacon(0x06, pkt);
+	CHECK(ysf_engine_tx_prepare_data(&yfar, pkt, len) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(1200);
+	CHECK(yfar_gm_n == 0);
+
+	radio_ysf_set_beacon_reply(true);
+	len = ysf_gm_beacon(0x07, pkt);
+	CHECK(ysf_engine_tx_prepare_data(&yfar, pkt, len) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(1200);
+	CHECK(yfar_gm_n == 1 && yfar_last_gm.kind == YSF_GM_BEACON);
+	radio_ysf_set_beacon_reply(false);
+
+	yfar_stop();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif	// CONFIG_YSF_GM
 
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 // A watch of channels 3 (YSF) and other, nothing on the air, for ms: how many looks each got and that no two
@@ -16637,6 +16732,9 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+#if CONFIG_YSF_GM
+	test_ysf_sms();
+#endif
 	test_ysf_no_callsign();
 	test_air_retry(RADIO_MODE_YSF);
 	test_ysf_vw();
