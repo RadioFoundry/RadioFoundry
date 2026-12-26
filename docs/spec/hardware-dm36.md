@@ -53,6 +53,9 @@ The measured UHF receive setting on the owner's handset is FD6818 register 0x48 
 
 The radio code is shared with another board, so DMR also has that board's DAC_CONTROL value, the LNA off between bursts ([per-burst RF task](modem-hrc7000.md#31a-the-per-burst-rf-task)) and, on set-up A, the FD6818's 0x40 TX word with 0x50 muted. P25 and NXDN get none of these. None of these is tested on the DM-36.
 
+After a burst of the radio's own the receiver may need time to settle ([modem-hrc7000.md](modem-hrc7000.md) 5.4). That
+isn't measured on a DM-36, so the build leaves out the modem driver's part for it (`BOARD_RX_SETTLES := n`).
+
 ### 8.4 Airband entry
 
 On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 0x6740, 0x4A = 0x5450 and 0x13 = 0x03FF. The sequence preserves volume register 0x48. In FM the gated AF word is 0x6042 when muted and 0x6142 when open.

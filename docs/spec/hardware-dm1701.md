@@ -457,7 +457,7 @@ tx_on/rx_on, then set rx_on.
 | 0x60 | 0x0F17 | 0x0F17 | noise2_th |
 | 0x62 | 0x1425 | 0x3767 | modu_det_th |
 | 0x65 | 0x2494 | 0x248A | th_sif for squelch RSSI detect |
-| 0x66 | 0xEB2E | 0xFF2E | rssi_comp and AFC range |
+| 0x66 | 0xFF2E | 0xFF2E | rssi_comp and AFC range (below) |
 | 0x7F | 0x0001 | 0x0001 | page 1 |
 | p1:0x06 | 0x0014 | 0x0024 | AGC table |
 | p1:0x07 | 0x020C | 0x0214 | AGC table |
@@ -471,6 +471,14 @@ tx_on/rx_on, then set rx_on.
 | p1:0x0F | 0x3F44 | 0x3F84 | AGC table |
 | p1:0x12 | 0xE0EB | 0xE0EB | AGC table |
 | 0x7F | 0x0000 | 0x0000 | back to page 0 |
+
+0x66 at 12.5 kHz is 0xFF2E, as at 25 kHz. With 0xEB2E a strong signal collapsed the receiver: a simplex DMR call at -37
+dBm or more played its first second (15-18 bursts), then the RSSI fell to -55..-90 dBm and the call was lost until the
+sender unkeyed; an FM carrier one step stronger than the top of the RSSI scale read -120..-150 dBm. With 0xFF2E both
+hold, and bit errors from -58 to -100 dBm at -800, 0 and +800 Hz are the same as with 0xEB2E or fewer. 0xFF2E reads the
+RSSI 5 counts lower on both bands, the noise byte the same; the driver adds the 5 back at 12.5 kHz (5.9). 25 kHz reads
+3-4 counts higher than 12.5 kHz did with 0xEB2E (UHF), not corrected. `test_dmr_audio_rx_strong_peer` (tests/hil) checks
+a call from a second radio a few meters away.
 
 ### 5.5 Mode tables (data)
 
@@ -542,8 +550,9 @@ Bits 2:0 cost nothing near sensitivity: 0x4490 and 0x4495 are within a run's spr
 -126 dBm at x0.85, x1.0 and x1.15 (0.01 at -107 dBm, 0.03-0.05 at -120, 0.3-0.4 at -123, 0.8-0.9 at -126, every frame
 received). With bits 2:0 clear, bits 15:12 make no difference (0x0490 to 0x7490 all clean at -45 and -75 dBm). With
 them at 5, a higher AGC target (20 to 31) only moved the errors to stronger signals, and no 0x33 ("AGC number") value
-removed them (0x44FF read the signal some 30 dB weaker). The DMR table writes 0x4490; FM keeps the bandwidth table's
-0x4495 (a continuous carrier). `test_dmr_audio_rx_strong` (tests/hil) checks simplex speech at -75 and -55 dBm.
+removed them (0x44FF read the signal some 30 dB weaker). The DMR table writes 0x4490; FM uses the bandwidth table's
+0x4495 (a continuous carrier), written again on the change from DMR to FM (with 0x15 and 0x48 at 25 kHz).
+`test_dmr_audio_rx_strong` (tests/hil) checks simplex speech at -75 and -55 dBm.
 
 ### 5.6 Frequency setting
 
@@ -674,7 +683,8 @@ so a digit is refused while the host holds the transmitter.
 | 0x1A low byte | mic_db (0.5 dB units), not used (mic level comes from the MCU ADC on these radios) |
 | 0x49 = 0x0C15 | th_h_sq = 0x18, th_l_sq = 0x15 (hardware squelch thresholds, 1 dB units) |
 
-Conversion to dBm (measured): UHF dBm = rssi - 151; VHF dBm = -164 + rssi x 32 / 27.
+Conversion to dBm (measured at 12.5 kHz with 0x66 = 0xEB2E): UHF dBm = rssi - 151; VHF dBm = -164 + rssi x 32 / 27.
+At 12.5 kHz the driver adds 5 to rssi_db for today's 0x66 (5.4), so the formulas still hold there.
 The same formulas apply to noise_db. A software squelch on noise_db works well: carrier present when noise_db is below a
 threshold (RadioFoundry: 70 minus 3 per squelch step, 3 dB hysteresis), sampled every 25 ms.
 
@@ -1066,6 +1076,8 @@ address 0x00301D), low two bits:
 | 1 | rotated 180 degrees | normal |
 | 2 | vertically flipped; treated as type 3 with RGB order | horizontally flipped |
 | 3 | normal, BGR order | rotated 180 degrees |
+
+An erased byte (0xFF), or one the chip doesn't return, counts as type 0.
 
 MD-UV380 panels are always treated as RGB order. MADCTL (0x36) written at the end of init: 0x60 for type 1, 0xE0 for
 type 2, 0xA0 for types 0 and 3. Color: RGB565 big-endian on the bus (high byte first); in BGR panels red and blue fields
@@ -1887,8 +1899,8 @@ across the family.
 1. The bootloader rejects an initial stack pointer equal to the top of RAM; use 0x2001FFFC.
 2. Set VTOR to 0x0800C000; the vector table is not at 0x08000000.
 3. The bootloader leaves HSE/PLL running: switch to HSI before reprogramming HSE/PLL.
-4. CCM RAM is not zeroed or initialized by default startup code and is invisible to DMA. RadioFoundry puts the RTOS heap (every
-   task stack), the slot engine, the radio state machine and the big CPU-only buffers there; `.ccmbss`
+4. CCM RAM is not zeroed or initialized by default startup code and is invisible to DMA. RadioFoundry puts the task stacks, the RTOS
+   heap, the slot engine, the radio state machine and the big CPU-only buffers there; `.ccmbss`
    (`RFOUNDRY_CPU_RAM`) is zeroed and `.ccmdata` (`RFOUNDRY_CPU_DATA`) copied from flash before `main` by a
    `.preinit_array` entry in `platform/stm32f4/ccm.c`, `.ccmram` (`RFOUNDRY_CPU_RAM_NOINIT`) is not. The heap is the rest of
    the CCM. DMA buffers stay static in main SRAM, and each stream's set-up checks that (`DMA_RAM_OK`).

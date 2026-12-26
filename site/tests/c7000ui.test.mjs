@@ -1,64 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The cable radio pages (c7000ui.js) against a small stand-in for the DOM: a check the user left (Start over, Back)
-// draws nothing into the step that replaced it. Run with site/tests/run.sh.
+// c7000ui.js: one chip, and the steps every radio has. Files run side by side, so the tests are spread over several
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-// ---- just enough DOM for dom.js h() and the radio picture
-class El {
-	constructor(tag) {
-		this.tagName = tag.toUpperCase();
-		this.children = [];
-		this.attrs = {};
-		this.listeners = {};
-		this.className = "";
-		this.dataset = {};
-		this.style = {};
-		this.isConnected = false;
-	}
-	append(...cs) { for (const c of cs) this.children.push(c instanceof El ? c : { text: String(c) }); }
-	showModal() {}
-	close() {}
-	remove() { document.body.children = document.body.children.filter((c) => c !== this); }
-	appendChild(c) { this.append(c); return c; }
-	replaceChildren(...cs) { this.children = []; this.append(...cs); }
-	setAttribute(k, v) { this.attrs[k] = v; }
-	getAttribute(k) { return this.attrs[k] ?? null; }
-	setAttributeNS(ns, k, v) { this.attrs[k] = v; }
-	addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
-	click() { if (!this.disabled) for (const f of this.listeners.click || []) f({ preventDefault() {} }); }
-	get textContent() { return this.children.map((c) => (c instanceof El ? c.textContent : c.text)).join(""); }
-	set textContent(v) { this.children = [{ text: String(v) }]; }
-	get firstChild() { return this.children[0]; }
-	// ".class" only
-	querySelector(sel) {
-		for (const c of this.children) {
-			if (!(c instanceof El)) continue;
-			if (String(c.className || c.attrs.class || "").split(" ").includes(sel.slice(1))) return c;
-			const deeper = c.querySelector(sel);
-			if (deeper) return deeper;
-		}
-		return null;
-	}
-}
-const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
-globalThis.Node = El;
-globalThis.document = { createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t), body: new El("body"),
-	getElementById: (id) => (id === "i18n" ? { textContent: strings } : null) };
-
-const c7ui = await import("../static/js/flasher/c7000ui.js");
-const c7 = await import("../static/js/flasher/c7000.js");
-
-const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
-const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
-const fb = json("flash-boards.json");
-const radio = json("radios.json").radios.find((r) => fb.c7000.boards[r.id]);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { El, c7ui, c7, json, fb, radio, sleep, Stub, loaderRunning, all, twoChip, twoChipHost, deadCable,
+	restoreWith, buttons, until } from "./c7000uihost.mjs";
 
 test("install done: a check still running when the user starts over draws nothing and calls no nav bar", async () => {
 	assert.ok(radio, "an HR_C7000 radio in radios.json");
@@ -76,6 +24,62 @@ test("install done: a check still running when the user starts over draws nothin
 	await sleep(100);
 	assert.equal(after.length, 0, "nothing put in the nav bar of the step that replaced it");
 	assert.ok(forwards.length >= 1);
+});
+
+// The radio stays in its update mode after the write until the user switches it off and on: the page must not say that it
+// restarted before anything was heard from it
+test("update mode install done: the page keeps asking for the off and on until it hears the radio", async () => {
+	const limits = { ...c7ui.doneLimits };
+	Object.assign(c7ui.doneLimits, { cycle: 50, heard: 50, reopen: 20 });
+	// a cable: what comes back for each request (null: nothing)
+	const cable = (answer) => ({ buf: new Uint8Array(0), received: 0, lineErrors: 0, sent: 0, answer,
+		clear() { this.buf = new Uint8Array(0); }, take(n) { const out = this.buf.slice(0, n); this.buf = this.buf.slice(n); return out; }, async close() {},
+		async write(d) { this.sent++; const b = this.answer?.(d); if (b) { this.buf = b; this.received += b.length; } } });
+	const r = json("radios.json").radios.find((x) => x.flash.update_mode === "iap");
+	const what_off = r.kind === "mobile" ? /disconnect the radio's power cable for a few seconds/ : /take the battery out for a few seconds/;
+	const run = (stream) => {
+		const state = { radio: r, task: "install", fakeC7: { iap: {}, stream }, forwards: [], data: { fb } };
+		state.forward = (b) => state.forwards.push(b);
+		c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {} });
+		state.c7 = { log: { add() {}, el: new El("div") }, how: "iap", stream, resetAt: Date.now() - 60000 };
+		const box = c7ui.doneView();
+		box.isConnected = true;
+		return { box, state, buttons: () => state.forwards.filter(Boolean).map((b) => b.textContent) };
+	};
+	const asks = ({ box, buttons }, what) => {
+		assert.match(box.textContent, /Turn the radio off and on again/, what);
+		assert.match(box.textContent, what_off, what);
+		assert.doesNotMatch(box.textContent, /has restarted/, what);
+		assert.deepEqual(buttons(), [], what);
+	};
+	try {
+		// silent, well past the wait; then a radio that is heard but gives no answer
+		const quiet = cable(null), a = run(quiet);
+		await sleep(2300);
+		asks(a, "nothing heard");
+		assert.ok(quiet.sent >= 2, "still listening");
+		quiet.answer = () => Uint8Array.of(0x00, 0x80);
+		for (let i = 0; i < 60 && !a.buttons().length; i++) await sleep(100);
+		assert.match(a.box.textContent, /has restarted but does not respond/);
+		assert.deepEqual(a.buttons(), ["Check Again"]);
+		// a cable that sends the request back: no radio in that
+		const b = run(cable((d) => d.slice()));
+		await sleep(2300);
+		asks(b, "the page's own data");
+		b.state.c7 = null;
+		// the cable pulled out: opened again once it is back, the page stays usable meanwhile
+		const gone = Object.assign(cable(null), { lost: true }), back = cable(null), d = run(gone);
+		await sleep(100);
+		asks(d, "cable out");
+		assert.equal(gone.sent, 0);
+		d.state.fakeC7.stream = back;
+		await sleep(1300);
+		assert.ok(back.sent >= 1, "the cable is used again");
+		asks(d, "cable back");
+		d.state.c7 = null;
+	} finally {
+		Object.assign(c7ui.doneLimits, limits);
+	}
 });
 
 test("restore: a backup without the program memory (the calibration or the data memory alone) says so, offers no restore", () => {
@@ -314,7 +318,7 @@ test("backup: a failed read whose loader no longer answers sends Try Again to th
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: { lost: false, close: async () => {} }, size: {}, stopSizing: true,
 		stub: { size: {}, sums: async () => { throw new Error("no radio"); },
 			dump: async () => { dumps++; throw new Error("op 0x5: no clean reply after 7 tries (no or malformed reply header)"); },
-			attach: async () => null } };	// the radio was switched off: HELLO goes unanswered
+			mayBeIncomplete: () => false, attach: async () => null } };	// the radio was switched off: HELLO goes unanswered
 	const box = c7ui.backupView();
 	forwards.at(-1).click();
 	for (let i = 0; i < 50 && !finished.length; i++) await sleep(10);
@@ -481,29 +485,6 @@ test("beta notice: once per session and again after 12 hours; storage that throw
 	assert.equal(showBetaNotice({ getElementById: () => null }, store), false, "a page without the notice");
 });
 
-// ---- leaving loader mode (#352, #353), against the simulated radio
-
-const { FakeC7000, c7000Simulation } = await import("../static/js/flasher/fakec7000.js");
-const { Stub, stubImages } = await import("../static/js/flasher/stub.js");
-const stubImage = stubImages(json("c7000-stub.json"));
-
-// A radio whose loader runs already, as after a backup interrupted by a cable pull or a closed tab
-async function loaderRunning(t, state) {
-	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
-	const sim = await c7000Simulation(fb.c7000, radio.id, 7000, radio);
-	const r = new FakeC7000({ progmem: sim.progmem.slice(), dataSize: 0x200000, speed: 200, romWindow: 50, bootTime: 50, board: sim.board, codecId: sim.codecId });
-	t.after(() => r.stop());
-	setTimeout(() => r.powerOn(), 20);
-	const s = new Stub(r.stream, { log() {} });
-	await s.waitForRom(5000);
-	await s.loadThroughRom(stubImage.image, stubImage.load);
-	assert.equal(r.state, "stub");
-	state.fakeC7 = r;
-	state.c7 = { log: { add() {}, el: new El("div") }, stream: r.stream };
-	return r;
-}
-const all = (el) => [el, ...(el.children || []).filter((c) => c instanceof El).flatMap(all)];
-
 test("restart task: a radio left in loader mode is reset and the page ends on a finished screen", async (t) => {
 	const forwards = [];
 	const state = { radio, task: "restart", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
@@ -526,7 +507,7 @@ test("connect step: a loader already running offers Restart Radio next to Contin
 	const r = await loaderRunning(t, state);
 	const box = c7ui.connectView();
 	box.isConnected = true;
-	for (let i = 0; i < 300 && !(Array.isArray(forwards.at(-1)) && forwards.at(-1).length === 2); i++) await sleep(20);
+	for (let i = 0; i < 300 && !(buttons(forwards).includes("Continue") && forwards.at(-1).length === 2); i++) await sleep(20);
 	const [restart, cont] = forwards.at(-1);
 	assert.equal(restart.textContent, "Restart Radio");
 	assert.equal(cont.textContent, "Continue");
@@ -537,6 +518,7 @@ test("connect step: a loader already running offers Restart Radio next to Contin
 	assert.equal(forwards.at(-1), null, "the actions go at once: no second reset, no Continue into a radio restarting");
 	for (let i = 0; i < 300 && !/restarted into normal mode/.test(box.textContent); i++) await sleep(20);
 	assert.match(box.textContent, /restarted into normal mode/);
+	assert.doesNotMatch(box.textContent, /Receiver B/);
 	assert.equal(r.events.filter((e) => e === "reset").length, 1);
 	assert.equal(went, 0);
 });
@@ -548,11 +530,11 @@ test("connect step: Restart Radio whose state read fails offers Try Again and In
 	const r = await loaderRunning(t, state);
 	const box = c7ui.connectView();
 	box.isConnected = true;
-	for (let i = 0; i < 300 && !(Array.isArray(forwards.at(-1)) && forwards.at(-1).length === 2); i++) await sleep(20);
+	for (let i = 0; i < 300 && !(buttons(forwards).includes("Continue") && forwards.at(-1).length === 2); i++) await sleep(20);
 	const [restart] = forwards.at(-1);
 	state.c7.stub.spi = async () => { throw new Error("no clean reply"); };	// a loader nothing erased through
 	restart.click();
-	for (let i = 0; i < 100 && !Array.isArray(forwards.at(-1)); i++) await sleep(20);
+	for (let i = 0; i < 100 && !buttons(forwards).includes("Continue"); i++) await sleep(20);
 	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Try Again", "Install"], "the click is no wrong-radio flag");
 	assert.match(box.textContent, /can always be connected again/);
 	assert.doesNotMatch(box.textContent, /Do Not Turn/, "no erase of ours: not 'no complete firmware'");
@@ -618,7 +600,7 @@ test("backup: after Restart Radio the task ends on a finished screen, not at the
 	assert.equal(leave.textContent, "Restart Radio");
 	leave.click();
 	assert.ok(leave.disabled, "one reset: a second click does nothing");
-	for (let i = 0; i < 100 && !rendered; i++) await sleep(20);
+	for (let i = 0; i < 500 && !rendered; i++) await sleep(20);	// the loader is asked whether it is gone
 	assert.equal(rendered, 1);
 	assert.ok(r.events.includes("reset"));
 	const after = c7ui.backupView();
@@ -647,49 +629,6 @@ test("backup: after Restart Radio the task ends on a finished screen, not at the
 	assert.equal(state.c7, null, "the install starts with a new session: its check step reads the radio itself");
 	assert.equal(state.backupDone, undefined, "nothing tells the next task its backup is done");
 });
-
-// A radio with a second chip (flash.second): the write step installs both, one after the other (c7000ui.js S.chain)
-const twoChip = json("radios.json").radios.find((r) => r.flash.second && fb.c7000.boards[r.id]);
-const installImage = (r, seed) => {
-	const img = Uint8Array.from({ length: 8192 }, (_, i) => (i * seed + 1) & 0xFF);
-	const fs = r.flash.bl2;
-	if (fs) {	// an install image: the BL2's signature, then RadioFoundry's reset handler (iap.js checkInstallImage)
-		img.set(fs.head.match(/../g).map((x) => parseInt(x, 16)), 0);
-		img.set([0x80, 0xC0, 0x20, 0x70], fs.size);
-	}
-	return img;
-};
-function twoChipHost({ second = true } = {}) {
-	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
-	if (!("classList" in El.prototype)) Object.defineProperty(El.prototype, "classList", { get() { return { add() {}, remove() {} }; } });
-	const C = fb.c7000;
-	const forwards = [], calls = { next: 0, render: 0, exit: 0, writes: [], resets: [] };
-	const other = { ...twoChip, id: twoChip.flash.second.board, second_of: twoChip.id, flash: { ...twoChip.flash.second, via: twoChip.flash.board } };
-	const state = { radio: twoChip, task: "install", step: 4, forward: (b) => forwards.push(b), data: { fb, radios: [twoChip] }, fakeC7: {},
-		firmware: { image: installImage(twoChip, 7), source: "radio image", manifest: { version: "t" },
-			second: second ? { image: installImage(other, 11), source: "second image", manifest: { version: "t" } } : null } };
-	const stub = (id = state.radio.id) => ({ attach: async () => true, dump: async () => new Uint8Array(C.app_start).fill(0xA5), ledSequence: async () => {},
-		resetChip: async () => { calls.resets.push(id); }, restartFirmware: async () => { calls.resets.push(id); }, mayBeIncomplete: () => false, passExit: async () => { calls.exit++; return true; },
-		writeProgram: async (data, start, { onSector }) => {
-			onSector(C.app_start, "todo");
-			onSector(C.app_start, "written");
-			calls.writes.push(state.radio.id);
-			return { written: 1, same: 0 };
-		} });
-	const session = () => ({ log: { add() {}, el: new El("div") }, stream: null, decision: { mode: "keep" }, analysis: {}, stub: stub() });
-	state.c7 = session();
-	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, flashStarted: () => 0, flashFinished() {}, flashMark() {},
-		errorText: (e) => e.message, next() { calls.next++; }, render() { calls.render++; }, stepName: () => "write",
-		// as app.js toSecond()
-		toSecond() {
-			if (!state.firmware.second) return false;
-			state.first = { radio: state.radio, firmware: state.firmware };
-			state.radio = other;
-			state.firmware = state.firmware.second;
-			return true;
-		} });
-	return { state, forwards, calls, other, session };
-}
 
 test("a radio with a second chip: one Install writes the radio's chip and goes on in the same step, the second chip's write starts by itself", async () => {
 	assert.ok(twoChip, "a radio with flash.second in radios.json");
@@ -752,6 +691,8 @@ test("a radio with a second chip: the second chip's backup follows the radio chi
 
 test("a radio with a second chip and no image for it: the radio's chip alone, as on any radio", async () => {
 	const { state, forwards, calls } = twoChipHost({ second: false });
+	state.c7.stream = { close() {} };
+	Object.assign(state.c7.stub, { committed: async () => true, passTo: async () => {}, secondRuns: async () => true, passExit: async () => true });
 	const box = c7ui.writeView();
 	assert.doesNotMatch(box.textContent, /Receiver B/);
 	assert.equal(state.chain, null);
@@ -781,12 +722,6 @@ test("the second chip's stages: the steps' own ways back stay within them", asyn
 	assert.equal(state.chain.stage, "connect");
 	assert.equal(state.step, 4, "the page stays on the write step");
 });
-
-// A cable session as the connect step finds it when the task already opened the cable: nothing answers on it
-function deadCable(state, stream) {
-	state.c7 = { log: { add() {}, el: new El("div") }, stream };
-	delete state.fakeC7;
-}
 
 // Field: a low-quality cable left the connect step at "Searching for the radio" for good
 test("connect step: a cable that keeps sending data nobody asked for is named, with the way on", async (t) => {
@@ -1090,34 +1025,6 @@ test("connect step: the radio's greeting read at the wrong rate is said as a cab
 	assert.equal([forwards.at(-1)].flat().filter(Boolean).at(-1).textContent, "Try Again");
 });
 
-// The page needs the DOM, so its restart path is checked in its source: a loader found left running says nothing about
-// the flash (read from the radio instead), no restart reaches a radio whose application's start sector reads blank or
-// can't be read, and a refused restart offers Try Again or Install, never Continue, and nothing on a wrong radio
-// The restore view with a stand-in loader: stub fields override the defaults
-async function restoreWith(stub) {
-	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
-	if (!("classList" in El.prototype)) Object.defineProperty(El.prototype, "classList", { get() { return { add() {}, remove() {} }; } });
-	const C = fb.c7000;
-	const forwards = [], finished = [];
-	const pm = new Uint8Array(C.progmem_size).fill(0xFF);
-	pm.fill(0x11, C.app_start, C.app_start + 8192);
-	const state = { radio, task: "restore", forward: (b) => forwards.push(b), data: { fb }, fakeC7: {},
-		bundle: { meta: { radio: { name: radio.name }, firmware_now: { kind: "stock" } },
-			parts: new Map([["c7000-progmem", { what: "c7000-progmem", file: "program-memory.bin", complete: true, addr: 0, data: pm }]]) } };
-	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, flashStarted: () => 0, flashFinished: (s, e) => finished.push(e),
-		flashMark() {}, errorText: (e) => e.message });
-	const boot = new Uint8Array(C.app_start).fill(0xA5);
-	state.c7 = { log: { add() {}, el: new El("div") }, stream: null,
-		stub: { dump: async () => boot.slice(), ledSequence: async () => {}, resetChip: async () => {}, restartFirmware: async () => {},
-			attach: async () => true, mayBeIncomplete: () => false, resetSent: false, reconnect: async () => {},
-			writeProgram: async (data, start, { onSector }) => { onSector(C.app_start, "written"); return { written: 1, same: 0 }; }, ...stub } };
-	const box = c7ui.restoreView();
-	forwards.at(-1).click();
-	for (let i = 0; i < 300 && !/verified|Do Not Turn|failed|retry|again/i.test(box.textContent); i++) await sleep(10);
-	await sleep(1500);
-	return { box, finished, state };
-}
-
 test("restore: a stop past the first erase carries on through the same loader, as an install does", async () => {
 	const C = fb.c7000;
 	let runs = 0;
@@ -1155,17 +1062,20 @@ test("restore: a verified restore whose restart read fails is done, restarted by
 test("loader mode: a restart waits for a committed application, fails closed, and a refusal has a way on", () => {
 	const src = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.doesNotMatch(src, /stub\.touched = true/, "a loader found running is not assumed to hold a stopped install");
-	const fn = src.slice(src.indexOf("async function restartRadio()"), src.indexOf("async function restartRadio()") + 500);
-	assert.match(fn, /await st\.restartFirmware\(C\(\)\.app_start\)/, "the one way out of the loader (Stub.restartFirmware)");
-	assert.doesNotMatch(fn, /resetChip\(\)/, "no reset around the gate");
-	assert.match(fn, /if \(!st\.resetSent\) return false;/, "refused, or a state that can't be read: nothing sent, not restarted");
-	assert.match(src, /const noFirmware = c\.stub\?\.mayBeIncomplete\(\) \?/, "the failed install's notice from the one fact");
+	assert.doesNotMatch(src, /resetChip\(\)/, "no reset around the gate");
+	const all = src.slice(src.indexOf("async function restartAll()"), src.indexOf("const runsOn = "));
+	const back = src.slice(src.indexOf("async function backToFirst("), src.indexOf("const otherChip = "));
+	const calls = (x) => (x.match(/\.restartFirmware\(/g) || []).length;
+	assert.equal(calls(src), calls(all) + calls(back), "every restart goes through restartAll, or starts a second chip read as complete");
+	assert.match(src, /async function restartRadio\(\) \{\s+[\s\S]{0,100}if \(!c\.stub\) return false;[\s\S]{0,120}await restartAll\(\);\s+await loaderGone\(c\);\s+\} catch \(e\) \{[\s\S]{0,120}return left\(\) \? null : false;/);
+	assert.match(src, /const noFirmware = stoppedNotice\(\);/);
+	assert.match(src, /function stoppedNotice\(\) \{\s+return S\(\)\.c7\?\.stub\?\.mayBeIncomplete\(\) \|\|/, "the failed install's notice from the one fact");
 	assert.doesNotMatch(src, /attachState|readState/, "the write path reads the state once (writeProgram)");
 	assert.doesNotMatch(src, /button\([^;]*?, restartNow[,)]/, "no handler gets the click event as an argument");
 	assert.match(src, /rom_entry: romEntry\(C\(\), boardId\(\)\)/, "the loader knows the entry its flag must name");
 	assert.doesNotMatch(src, /catch\(\(\) => true\)/);
 	const now = src.slice(src.indexOf("const restartNow = async"), src.indexOf("const ready = async"));
-	assert.match(now, /if \(await restartRadio\(\)\) return restarted\(\);/);
+	assert.match(now, /if \(ok\) return restarted\(\);/);
 	assert.match(now, /if \(!wrong\) act\(\.\.\.refusedRestartActions\(restartNow\)\)/);
 	assert.doesNotMatch(now, /onReady\(\)/, "a refused restart never continues to the next step");
 	assert.match(src, /wrong_radio[\s\S]{0,300}restartNow\(true\)[\s\S]{0,80}leaveLoaderButton\(undefined, null, true\)/);
@@ -1174,5 +1084,5 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	assert.match(acts, /flash\.task\.install/);
 	const leave = src.slice(src.indexOf("function leaveLoaderButton"), src.indexOf("export function restartView"));
 	assert.match(leave, /if \(!wrong\) box\.append\(\.\.\.refusedRestartActions/);
-	assert.equal((src.match(/await c\.stub\.restartFirmware\(C\(\)\.app_start\)/g) || []).length, 2, "install and restore end through the checked restart");
+	assert.equal((src.match(/await restartAll\(\);\t\/\/ read from the radio first/g) || []).length, 2, "install and restore end through the checked restart");
 });

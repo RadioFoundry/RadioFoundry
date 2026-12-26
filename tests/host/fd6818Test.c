@@ -259,7 +259,7 @@ static void test_sequences(void)
 
 	chip.n = 0;
 	fd6818_dmr_burst(&dev, false, FD6818_BW_DMR);
-	CHECK(chip.n == 3 && chip.log[0].reg == 0x43 && chip.log[0].val == 0x4048 && chip.log[2].val == FD6818_STATE_RX);
+	CHECK(chip.n == 2 && chip.log[0].reg == 0x43 && chip.log[0].val == 0x4048 && chip.log[1].val == FD6818_STATE_RX);
 	chip.n = 0;
 	fd6818_dmr_burst(&dev, true, FD6818_BW_DMR);
 	CHECK(chip.n == 2 && chip.log[0].val == 0 && chip.log[1].val == FD6818_STATE_TX);
@@ -715,8 +715,9 @@ static void test_dmr_af_level(void)
 	}
 }
 
-// The TX DC filter of the default set and the DM-32UV's and DM-36's set-up B (0x7E bits 5:3) in DMR: 120 Hz (100), not 15 Hz (111), which flipped bits of each
-// burst's first voice frame, nor bypassed (000); FM keeps its own word (hardware-dm32.md 8.2)
+// The TX DC filter (0x7E bits 5:3) in DMR, never 15 Hz (111), which flipped bits of each burst's first voice frame, nor
+// bypassed (000). The default set takes 30 Hz (110), as a repeater lost symbols after its own bursts at 120 Hz (100). The
+// two set-up B radios take 120 Hz, not measured there against 30 Hz. FM keeps its own word (hardware-dm32.md 8.2)
 static void test_dmr_tx_dc_filter(void)
 {
 	fd6818_t dev;
@@ -724,8 +725,8 @@ static void test_dmr_tx_dc_filter(void)
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_default);
 	fd6818_init(&dev);
 	fd6818_set_mode(&dev, FD6818_MODE_DMR);
-	CHECK(((chip.regs[0x7E] >> 3) & 7u) == 4u);
-	CHECK(chip.regs[0x7E] == 0xB027);
+	CHECK(((chip.regs[0x7E] >> 3) & 7u) == 6u);
+	CHECK(chip.regs[0x7E] == 0xB037);
 	fd6818_set_mode(&dev, FD6818_MODE_FM);
 	CHECK(chip.regs[0x7E] == 0x302E);
 	const fd6818_variant_t *b[] = { &fd6818_variant_b_dmr6943, &fd6818_variant_b_dmr_b2f8 };
@@ -870,13 +871,14 @@ static void test_air_words(void)
 	// Set-up A: the TX DC filter alone, and the DMR receive filter
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_default);
 	fd6818_set_mode(&dev, FD6818_MODE_DMR);
-	CHECK(chip.regs[0x7E] == 0xB027);
+	CHECK(chip.regs[0x7E] == 0xB037);
+	chip.regs[0x7E] = 0xB7F7;	// as it reads after 0xB037: the table's word comes back, not this one
 	for (fd6818_air_t a = FD6818_AIR_C4FM; a <= FD6818_AIR_OTHER; a++) {
 		fd6818_set_air(&dev, a);
 		CHECK(chip.regs[0x7E] == 0xB03F && chip.regs[0x48] == 0xBBB8 && fd6818_dmr_bw(&dev) == 0x4048);
 	}
 	fd6818_set_air(&dev, FD6818_AIR_OFF);
-	CHECK(chip.regs[0x7E] == 0xB027);
+	CHECK(chip.regs[0x7E] == 0xB037);
 	chip.n = 0;
 	// The plain set-up B has no words of its own
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b);

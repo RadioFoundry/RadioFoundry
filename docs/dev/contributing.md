@@ -9,8 +9,9 @@ the forms in `.github/ISSUE_TEMPLATE/` (bug, feature, new radio), and pull reque
 
 ## Branches and pull requests
 
-All changes reach `main` through a pull request. Nobody pushes to `main` directly. For now every pull request goes
-from a feature branch into `main`; there are no release or develop branches.
+All changes reach `main` through a pull request. Nobody pushes to `main` directly. Every pull request goes from a
+feature branch into `main`. The release branches (`release/vYY.M`) take only fixes that are already on `main`, which a
+maintainer brings over ([Backports](release.md#backports)).
 
 ### Repository members
 

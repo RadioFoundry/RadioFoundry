@@ -32,6 +32,23 @@ What made DMR receive work: configuration port reads sampled one bit late (4.2),
 audio path to the speaker, issue 2, and the features the board leaves off. The draft pull request for
 `feature/md380_follow_up` holds the task list.
 
+## P25, NXDN and YSF
+
+In the default image. Run on a UHF radio against the SDR bench at the lowest power
+([hardware-md380.md](../spec/hardware-md380.md) 4.11 has how receive works). The transmit on a grant is from an
+earlier build with the bench diagnostics; the others passed on the default image too:
+
+| Test | Result |
+|---|---|
+| P25, NXDN and YSF receive and speech (`test_p25_rx_from_bench`, `test_nxdn_rx_from_bench`, `test_ysf_rx_from_bench` and the speech tests) | Pass |
+| P25 trunking: a mixed Phase 1 and Phase 2 site (`test_p25_trunk_phase_mix`) | Pass: 6 of 6 calls, 3285 voice frames, none bad |
+| P25 trunking: transmit on a grant (`test_p25_trunk_tx`) | Pass |
+| P25 transmit | 153 voice frames off air, none bad; outer deviation 1804 Hz |
+| NXDN transmit, 9600 and 4800 bit/s | 156 and 152 voice frames, no CRC failure |
+| YSF transmit, DN and VW | 150 and 147 frames, no error |
+
+Not checked: transmit on a grant with the default image, the VHF image, a live system, and a second radio of another make.
+
 ## Web installer from stock (2026-10-27)
 
 The web installer's channel step ([web-flasher.md](../dev/web-flasher.md), "Channels after an install", issue

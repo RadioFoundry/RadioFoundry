@@ -767,6 +767,35 @@ static void test_flush_bands(void)
 	CHECK(flushes > 0 && rests == 0);
 }
 
+// Rows are hashed in groups of 4: a change to any row sends its group, and a panel whose height isn't a multiple of 4
+// ends with a shorter group
+static void test_row_groups(void)
+{
+	static hal_display_t d;
+	d = disp;
+	d.width = 160; d.height = 118; d.bpp = 16;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	CHECK(gfx_init(&d) && gfx_height() == 118);
+	gfx_clear(0);
+	gfx_flush();
+	gfx_pixel(3, 5, RGB565(255, 0, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 4);
+	gfx_pixel(3, 8, RGB565(255, 0, 0));
+	gfx_pixel(3, 11, RGB565(0, 255, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 4);
+	gfx_pixel(3, 117, RGB565(255, 0, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 2);
+	flushes = 0;
+	gfx_flush();
+	CHECK(flushes == 0);
+}
+
 // The UI task's pacing while a capture holds redraws: it waits a frame each pass rather than spinning with a wait of 0,
 // which kept the idle task from feeding the watchdog during a 40-chunk color screenshot (the radio restarted)
 static void test_pass_wait(void)
@@ -980,6 +1009,8 @@ int main(void)
 	CHECK(strcmp(buf, "33 02.4720'S") == 0);
 	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DMS);
 	CHECK(strcmp(buf, "33 02'28.3\"S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_dms(&b, 423601000, 'N', 'S'); CHECK(strcmp(buf, "42 21'36.3\"N") == 0);
+	sb_init(&b, buf, sizeof buf); sb_dms(&b, -1799999999, 'E', 'W'); CHECK(strcmp(buf, "179 59'59.9\"W") == 0);
 	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_GRID);
 	CHECK(strcmp(buf, "33.041200 S") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 146520000, 146520000); CHECK(strcmp(buf, "Off") == 0);
@@ -1067,7 +1098,7 @@ int main(void)
 	CHECK(gfx_row_next(0) < 0);
 	gfx_frame_begin();
 	CHECK(!gfx_frame_idle(&seq));
-	gfx_fill(10, 50, 20, 4, RGB565(255, 0, 255));
+	gfx_fill(10, 48, 20, 4, RGB565(255, 0, 255));	// one group of hashed rows
 	flushed_rows = 0;
 	gfx_flush();
 	CHECK(gfx_frame_idle(&seq2) && seq2 == seq);
@@ -1136,6 +1167,7 @@ int main(void)
 	test_splash_footer();
 	test_pass_wait();
 	test_flush_bands();
+	test_row_groups();
 	test_idle_pill_contrast();
 	test_big_text();
 	test_hc_strip_white();

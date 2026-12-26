@@ -20,10 +20,12 @@ static uint32_t dac, dac_c;
 
 static uint16_t af, adc, bandwidth;
 static uint32_t regs[C7_RF_MOD_BIAS / 4u + 1u];
-static bool end_beep, amplifier;
+static bool end_beep, amplifier, detecting;
+static uint8_t section;	// what fd6818_detect finds
 static struct {
 	uint16_t r40, taken;	// FD6818 0x40, and the word in it at the last state entry (it acts there)
 	unsigned tunes, states, r40_writes;
+	uint16_t state;
 	bool tx;
 } chip;
 #define BAND_WORD	0x39F0u
@@ -71,6 +73,9 @@ uint16_t fd6818_dmr_bw(const fd6818_t *dev)
 void fd6818_af_mute(fd6818_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
 void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
 {
+	if (detecting) {
+		return;
+	}
 	if (rf_b && reg == FD_REG_RX_GATE) {
 		assert(val == FD_RX_GATE_OPEN || val == FD_RX_GATE_CLOSED);
 		return;
@@ -83,6 +88,13 @@ void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
 	}
 	assert(reg == 0x48 || (rf_b && (reg == FD_REG_CSS_A || reg == FD_REG_CSS_B)));
 }
+uint8_t fd6818_detect(fd6818_t *dev, rfbus_t *b, const fd6818_variant_t *const *v, uint8_t n, uint32_t hz, uint32_t ms)
+{
+	return section;
+}
+uint16_t fd6818_read(fd6818_t *dev, uint8_t reg) { return 0; }
+void bands_rf_section(bool setup_b) {}
+const fd6818_variant_t fd6818_variant_default, fd6818_variant_b_dmr_b2f8;
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t m) {}
 void hrc7000_fm_idle(hrc7000_t *d) {}
 void hrc7000_dmr_enter(hrc7000_t *d, uint32_t bias, uint8_t gain) {}
@@ -97,12 +109,21 @@ void hrc_pin_write(uint8_t pin, bool level)
 		note("lna=", level);
 	}
 }
-static void enter_state(bool tx)
+// Writing the state the chip is in already enters nothing, so 0x40 doesn't act (gotchas 3.17)
+static void enter_state(uint16_t state)
 {
+	bool tx = state == FD6818_STATE_TX;
+	if (state == FD6818_STATE_IDLE) {
+		chip.state = state;
+		return;
+	}
 	note("tx=", tx);
 	chip.states++;
 	chip.tx = tx;
-	chip.taken = chip.r40;
+	if (state != chip.state) {
+		chip.taken = chip.r40;
+	}
+	chip.state = state;
 }
 
 void fd6818_band_word(fd6818_t *dev) { fd6818_write(dev, FD6818_REG_BAND_B, BAND_WORD); }
@@ -110,17 +131,21 @@ uint16_t fd6818_dmr_tx_cal(const fd6818_t *dev, uint8_t cal) { return rf_b ? 0u 
 void fd6818_set_freq(fd6818_t *dev, uint32_t hz)
 {
 	note("freq=", hz);
+	chip.state = FD6818_STATE_IDLE;
 	fd6818_band_word(dev);
 	dev->freq_10hz = (hz + 5u) / 10u;
 	chip.tunes++;
 }
-void fd6818_set_state(fd6818_t *dev, uint16_t state) { enter_state(state == FD6818_STATE_TX); }
+void fd6818_set_state(fd6818_t *dev, uint16_t state) { enter_state(state); }
 void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t bw, uint32_t hz)
 {
 	if ((hz + 5u) / 10u != dev->freq_10hz) {
 		fd6818_set_freq(dev, hz);
 	}
-	enter_state(tx);
+	if (tx) {
+		chip.state = FD6818_STATE_IDLE;	// to RX: straight from TX (hardware-dm32.md 8.5)
+	}
+	enter_state(tx ? FD6818_STATE_TX : FD6818_STATE_RX);
 }
 void fd6818_tx_audio(fd6818_t *dev, bool on) { note("audio=", on); }
 bool hrc_dmr_tx_last_out(void) { return tx_last; }
@@ -268,6 +293,24 @@ static void test_receive_filter(void)
 	dmr_board.rx_profile(&p25);
 	assert(bandwidth == 0 && fd6818_dmr_bw(&fd) == 0x4048);
 	dmr_board.rx_profile(NULL);
+}
+
+// The modem driver's part for a receiver that settles runs on set-up A's RF section alone, the one it was measured on
+static void test_rf_section(void)
+{
+	static const struct { bool b, unlocked, settles; } want[] = {
+		{ false, false, true }, { true, false, false }, { false, true, false },
+	};
+	modem.regs = regs;
+	detecting = true;
+	for (section = 0; section < 3; section++) {
+		modem.rx_settles = section != 0;
+		rf_detect();
+		assert(rf_b == want[section].b && rf_unlocked == want[section].unlocked);
+		assert(modem.rx_settles == want[section].settles);
+	}
+	detecting = false;
+	rf_b = rf_unlocked = false;
 }
 
 static void test_volume_knob(void)
@@ -580,7 +623,8 @@ int main(void)
 	test_burst_lna();
 	test_burst_band_word();
 	test_dmr_only();
-	puts("receiveControlTest: mode change, APRS receive mute, volume knob, receive filter, burst LNA, band word and "
-	     "DMR-only changes passed");
+	test_rf_section();
+	puts("receiveControlTest: mode change, APRS receive mute, volume knob, receive filter, burst LNA, band word, "
+	     "DMR-only changes and RF section passed");
 	return 0;
 }

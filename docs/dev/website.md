@@ -13,7 +13,7 @@ python3 site/build.py                       # build/site/
 python3 site/build.py --serve               # http://localhost:8000, rebuilt on changes (WebUSB needs localhost or https)
 python3 site/build.py --firmware build/dist # with release images for the flasher (tools/release.py --out)
 python3 site/build.py --strict              # any warning fails (CI)
-site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
+site/tests/run.sh                           # the flasher's and the editor's tests (Node 20.10+)
 ```
 
 On Windows, load the session helpers first (Git for Windows, Python 3.11 or later, and `ezwinports.make`; see
@@ -274,12 +274,16 @@ translations.
 
 ### The check
 
-Every build checks the catalogs (`i18n.check()` in `site/rfoundrysite/i18n.py`) and warns, an error with `--strict`:
+Every build checks the catalogs against these rules before it uses them (`i18n.check()` in
+`site/rfoundrysite/i18n.py`). It warns about each problem, or with `--strict` lists them and stops. Without
+`--strict`, the build can still fail after the warning when a catalog is malformed.
 
-- each file is valid JSON with no key twice;
-- `languages.json` names its default among the languages, each with a code, a name and `ltr` or `rtl`;
-- a catalog other than English has only keys `en.json` has. A plural form counts when `en.json` has the family;
-- each string keeps the English placeholders (`{name}`, `{{...}}`) and HTML tags. A plural form other than `other`
+- `languages.json`, each catalog and each `<code>.overrides.json` must be a JSON object without duplicate keys.
+- All text values must be strings, including in the default catalog. The check ignores metadata keys starting with `_`.
+- The `languages` array in `languages.json` must include the default language. Each entry needs a unique code and a
+  nonempty name. The optional `dir` field accepts `ltr` or `rtl`, and the optional `locale` is a string.
+- A catalog other than English has only keys `en.json` has. A plural form counts when `en.json` has the family.
+- Each string keeps the English placeholders (`{name}`, `{{...}}`) and HTML tags. A plural form other than `other`
   may leave `{n}` out ("one file").
 
 `python3 -m rfoundrysite.i18n` (from `site/`) runs the check alone, and also fails on a key a language lacks
