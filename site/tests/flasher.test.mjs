@@ -1342,7 +1342,37 @@ test("WebUSB transport reads interface strings the browser leaves out", async ()
 	// a device that gives no descriptor either: no strings, nothing refused, nothing thrown
 	const bare = device(LOADER);
 	bare.controlTransferIn = async () => ({ status: "stall", data: new DataView(new ArrayBuffer(0)) });
-	assert.deepEqual((await (await WebUsbTransport.open(bare, board)).fingerprint()).interfaces, []);
+	assert.deepEqual((await (await WebUsbTransport.open(bare, board)).fingerprint()).interfaces, [null, null]);
+	// one string that fails: its place stays empty, so the second one is not taken for the layout, and the radio in its
+	// bootloader is not refused. Read before the claim, a string is kept when it can't be read again
+	const partly = (names, fails) => {
+		const d = device(names);
+		const read = d.controlTransferIn;
+		d.controlTransferIn = async (setup, n) => {
+			if (fails(setup, d.calls.includes("claimInterface"))) throw new DOMException("A transfer error has occurred.", "NetworkError");
+			return read(setup, n);
+		};
+		return d;
+	};
+	const withLayout = { ...board, dfu_layout: LOADER[0] };
+	const first = await WebUsbTransport.open(partly(LOADER, (r) => r.value === 0x0304), withLayout);
+	assert.deepEqual((await first.fingerprint()).interfaces, [null, LOADER[1]]);
+	const late0 = await WebUsbTransport.open(partly(LOADER, (r, claimed) => r.value === 0x0304 && !claimed), withLayout);
+	assert.deepEqual((await late0.fingerprint()).interfaces, LOADER);
+	await assert.rejects(WebUsbTransport.open(partly(NORMAL, (r, claimed) => r.value === 0x0304 && !claimed), withLayout), NormalModeError);
+	const kept = await WebUsbTransport.open(partly(LOADER, (r, claimed) => claimed || r.value === 0x0305), withLayout);
+	assert.equal((await kept.fingerprint()).interfaces[0], LOADER[0]);
+	// a device that never answers: one request before the claim and one after it, then the open goes on
+	const silent = device(LOADER);
+	let asked = 0;
+	silent.controlTransferIn = () => { asked++; return new Promise(() => {}); };
+	await WebUsbTransport.open(silent, withLayout, { timeoutMs: 5 });
+	assert.equal(asked, 2);
+	// another program has the radio: the page lets go of it
+	const busy = device(LOADER);
+	busy.claimInterface = async () => { throw new DOMException("Unable to claim interface.", "NetworkError"); };
+	await assert.rejects(WebUsbTransport.open(busy, board), /Close other programs/);
+	assert.equal(busy.calls.at(-1), "close");
 });
 
 // A radio quiet for a few seconds mid-backup (it read 45% of a 17 MB backup, then went silent) is asked again with
