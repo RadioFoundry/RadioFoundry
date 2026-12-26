@@ -13909,6 +13909,58 @@ static void test_dstar(void)
 	run(50);
 }
 
+// The same for D-STAR, through its own tag writer (#2256: after a new UR in the channel editor the channel was receive
+// only until it was selected again): test_ysf_save_in_use
+static void test_dstar_save_in_use(void)
+{
+	ui_air_conv_t air;
+	channel_t ed;
+
+	setup_codeplug();
+	kv_t3_clear();
+	dstar_chan_add(3, "DV simplex", 446100000, "", "", "", 0);
+	dstar_station("n0call", "HT", "");
+	air_nofit = false;
+	lend_refuse = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_DSTAR && radio_dstar_running() && !sm.view.ch.rx_only);
+	// The editor's UR on the stored channel
+	ed = sm.view.ch;
+	memset(&air, 0, sizeof air);
+	dstar_field_set(air.dstar.ur, sizeof air.dstar.ur, "M0XYZ");
+	dstar_field_set(air.dstar.rpt1, sizeof air.dstar.rpt1, "");
+	dstar_field_set(air.dstar.rpt2, sizeof air.dstar.rpt2, "");
+	cp_tags_follow = true;
+	CHECK(lock_depth == 0 && ui_svc_write_channel_air(3, &ed, 3, &air));
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_DSTAR && sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && strcmp(dsends()->ur, "M0XYZ") == 0);
+	// A plain channel in D-STAR for now, saved: a stored D-STAR channel at once, not its stand-in
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_MODE, RADIO_MODE_DSTAR);
+	run(200);
+	ed = sm.view.ch;
+	CHECK(ed.kind == CODEPLUG_KIND_NONE && ed.mode == RADIO_MODE_DSTAR && !ed.rx_only && radio_dstar_running());
+	CHECK(ui_svc_write_channel(sm.view.channel_number, &ed, 0));
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_DSTAR && sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && !sm.view.temporary);
+	cp_tags_follow = false;
+
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
 // #1545: D-STAR has no squelch to latch open, as P25 (test_p25_monitor). The key held is the monitor, with no audio
 static void test_dstar_monitor(void)
 {
@@ -16903,6 +16955,7 @@ int main(void)
 #endif
 #if CONFIG_DSTAR
 	test_dstar();
+	test_dstar_save_in_use();
 	test_dstar_monitor();
 	test_air_retry(RADIO_MODE_DSTAR);
 #if CONFIG_SCAN
