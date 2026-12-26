@@ -28,7 +28,7 @@
 #   0. registry: boards/*/board.toml and platform/*/platform.toml (tools/boards.py) are well formed and agree
 #      with board.mk, the linker scripts and board_t; tools/rfoundry/rfoundry/registry.json is current; the loader's
 #      self-test
-#   1. host tests (make -C tests/host, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
+#   1. host tests (make -C tests/host -j, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
 #      under ASan and UBSan
 #   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25, NXDN and
 #      YSF tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
@@ -67,6 +67,8 @@
 #      deepest call chain fits its stack with the margin. The default build's static RAM must not be over the board's
 #      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is a warning to lower
 #      the figure.
+#      The no-<FEATURE>, fm-minimal, option value and extra configurations build with DEBUG_INFO=-g0 (the image is the
+#      same at every level); default and maximal keep -g3.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -91,7 +93,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,71p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,73p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -186,7 +188,7 @@ fi
 # ── 1. host tests ────────────────────────────────────────────────────────────
 if step host; then
 echo "== host tests"
-if make -C tests/host > "$OUT/host-tests.log" 2>&1; then
+if make -C tests/host -j"$JOBS" > "$OUT/host-tests.log" 2>&1; then
 	ok "host tests ($(grep -cE 'PASS|passed' "$OUT/host-tests.log") suites reported passing)"
 else
 	tail -30 "$OUT/host-tests.log"
@@ -502,6 +504,10 @@ tobytes() {
 	esac
 }
 
+# The configurations nobody debugs or stack-checks (no-<FEATURE>, fm-minimal, the build option values and extras) build
+# without debug info: the image is the same, and the compile is cheaper (Makefile DEBUG_INFO). default and maximal keep -g3.
+DBG0="DEBUG_INFO=-g0"
+
 build() {
 	b=$1; name=$2; shift 2
 	dir="$OUT/$b-$name"
@@ -590,7 +596,7 @@ builds() {
 	reg builds "$@" > "$OUT/$1.builds" || bad "$1: tools/boards.py builds $*"
 	while read -r bname bargs <&3; do
 		# shellcheck disable=SC2086
-		build "$1" "$bname" $bargs
+		build "$1" "$bname" $bargs $DBG0
 	done 3< "$OUT/$1.builds"
 	rm -f "$OUT/$1.builds"
 }
@@ -638,12 +644,12 @@ for bm in boards/*/board.mk boards/*/; do
 		case "$unsupported" in *" $f "*) ;; *) all_on="$all_on CONFIG_$f=y" ;; esac
 		[ "$QUICK" = 1 ] && continue
 		case "$required" in *" $f "*) continue ;; esac
-		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n"
+		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n" $DBG0
 	done
 	if [ "$QUICK" = 0 ]; then
 		# The board's [ci] extra configurations (a diagnostic only one board carries, with what it needs to fit)
 		builds "$b" --extra
-		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n
+		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n $DBG0
 	fi
 	# A switch whose parent is left out (everything that needs DMR on a board where DMR isn't written) is left out too:
 	# config/features.mk's checks name one such switch per pass, until the set passes them
