@@ -148,7 +148,7 @@ AIR_PROFILES = {
                "syncs": [{"id": 0, "nsyms": 10, "max_errs": 2, "flags": 0, "frame_at": 0,
                           "syms": bytes([0xCD, 0xF5, 0x90])}]},
 }
-CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4}
+CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4, "stack": 5}
 CRASH_TOKEN = 0x48535243            # 'CRSH'
 WATCHDOG = 0x1D                     # the hardware watchdog's bench tests (docs/spec/debuglink.md 3.21)
 WDT_OP_CLEAR_GAP, WDT_OP_TEST, WDT_OP_LOAD = range(3)
@@ -831,7 +831,7 @@ class DebugLink:
         self.request(CRASH, bytes([CRASH_OP_CLEAR]))
 
     def crash_test(self, kind):
-        """Crash on purpose (kind: 'trap', 'assert', 'hang' or 'stall'); the radio restarts about 100 ms after the reply
+        """Crash on purpose (kind: 'trap', 'assert', 'hang', 'stall' or 'stack'); the radio restarts about 100 ms after the reply
         (a hang: about three quarters of the watchdog's timeout later, plus the fault trace on the HR_C7000; a stall:
         the stall check's 60 s later, the link silent until then)."""
         self.request(CRASH, struct.pack("<BBI", CRASH_OP_TEST, CRASH_TESTS[kind], CRASH_TOKEN))
