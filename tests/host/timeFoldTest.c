@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The GD32F30x clocks' fold (platform/gd32f30x/time_fold.h): the running microsecond and millisecond counts against a
+// The Cortex-M clock's fold (platform/cortexm/time_fold.h): the running microsecond and millisecond counts against a
 // 64-bit reference over uneven reads, cycle counter wraps, and the 32-bit wraps of the counts themselves
 #include <stdint.h>
 #include <stdio.h>
-#include "../../platform/gd32f30x/time_fold.h"
+#include "../../platform/cortexm/time_fold.h"
 
 static int failures;
 
@@ -42,7 +42,8 @@ static void run(uint32_t per_us, uint32_t start, uint32_t reads)
 
 int main(void)
 {
-	run(120u, 0u, 5000u);			// the radio's 120 MHz
+	run(120u, 0u, 5000u);			// the radios' 120 MHz
+	run(288u, 0u, 5000u);			// the fastest part's 288 MHz
 	run(8u, 0xFFFFFF00u, 5000u);		// the 8 MHz start-up clock, the counter about to wrap
 	run(120u, 0x80000000u, 200000u);	// long enough for the microsecond count to wrap (71 minutes)
 
@@ -53,9 +54,9 @@ int main(void)
 	CHECK(t.us == 0 && t.ms == 0 && t.cyc == 0);
 
 	if (failures) {
-		printf("gd32TimeFoldTest: %d failures\n", failures);
+		printf("timeFoldTest: %d failures\n", failures);
 		return 1;
 	}
-	printf("gd32TimeFoldTest: all passed\n");
+	printf("timeFoldTest: all passed\n");
 	return 0;
 }
