@@ -18,8 +18,25 @@ const BLK = { settings: 0x04, lists: 0x0F, channels: 0x12, txContacts: 0x42, con
 const CH = 0x30, CONTACT = 0x18, LIST = 0x6D, ZONE = 0x91, RADIO_ID = 0x10;
 const N_LISTS = 32, LIST_MEMBERS = 32, ZONE_CHANNELS = 64, N_IDS = 255;
 const BLOCK_DATA = PAGE - 1;	// the last byte is the block number
-// Channels past the first block's are in a layout not mapped yet (spec 5): only the first block's are read
-const CH_PER_BLOCK = Math.floor((BLOCK_DATA - 0x10) / CH);
+// The tables that run over more than one block (spec 2.1): the first block, the block after the last, the header of
+// the first block and the record size. Only the first block has the header: a later block's records start at +0x00,
+// and each block holds as many whole records as fit
+const TABLE = {
+	channels: { first: BLK.channels, end: BLK.txContacts, head: 0x10, size: CH },
+	txContacts: { first: BLK.txContacts, end: BLK.contacts, head: 0, size: 2 },
+	contacts: { first: BLK.contacts, end: BLK.zones, head: 0, size: CONTACT },
+	zones: { first: BLK.zones, end: 0x65, head: 0x10, size: ZONE },
+};
+const perFirst = (t) => Math.floor((BLOCK_DATA - t.head) / t.size), perNext = (t) => Math.floor(BLOCK_DATA / t.size);
+// The records a table has room for
+const capacity = (t) => perFirst(t) + (t.end - t.first - 1) * perNext(t);
+// Record i (0-based, below the table's capacity) of a table; blk gives a block's bytes
+function tableRecord(blk, t, i) {
+	const n0 = perFirst(t), n = perNext(t);
+	if (i < n0) return blk(t.first).subarray(t.head + i * t.size, t.head + (i + 1) * t.size);
+	const k = (i - n0) % n;
+	return blk(t.first + 1 + Math.floor((i - n0) / n)).subarray(k * t.size, (k + 1) * t.size);
+}
 
 const power = (name) => Number(Object.keys(POWER_NAMES).find((k) => POWER_NAMES[k] === name));
 const POWER = [power("Low"), power("Mid"), power("High")];
@@ -93,15 +110,18 @@ function blocksOf(bytes) {
 	return m && m.has(BLK.channels) ? m : null;
 }
 
-// Good and bad channels (spec 3): named records with both frequencies are good
+// Good and bad channels (spec 3): named records with both frequencies are good. A record with no name is not in use
+// and is neither, as in stock_tyt.js: readStock skips it, so a table with gaps must not count against the codeplug
 export function stockEvidence(bytes) {
 	const m = blocksOf(bytes);
 	if (!m) return { good: 0, bad: 0 };
-	const ch = m.get(BLK.channels), n = u16(ch, 0);
+	const blk = (id) => m.get(id), n = Math.min(u16(blk(BLK.channels), 0), perFirst(TABLE.channels));
 	let good = 0, bad = 0;
-	for (let i = 0; i < Math.min(n, CH_PER_BLOCK); i++) {
-		const c = readChannel(ch.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH));
-		if (c && c.nameOk && c.rxHz && c.txHz) good++;
+	// the first block's channels are evidence enough, and that block is known to be there
+	for (let i = 0; i < n; i++) {
+		const c = readChannel(tableRecord(blk, TABLE.channels, i));
+		if (!c) continue;
+		if (c.nameOk && c.rxHz && c.txHz) good++;
 		else bad++;
 	}
 	return { good, bad };
@@ -136,17 +156,20 @@ export function readStock(bytes) {
 		}
 	}
 
-	const ch = blk(BLK.channels), tx = blk(BLK.txContacts);
-	out.channelCount = u16(ch, 0);
-	const nCh = Math.min(out.channelCount, CH_PER_BLOCK);
-	for (let i = 0; i < nCh; i++) {
-		const c = readChannel(ch.subarray(0x10 + i * CH, 0x10 + (i + 1) * CH));
-		if (c) out.channels.push({ index: i + 1, ...c, contact: c.mode === "dmr" && 2 * i + 1 < BLOCK_DATA ? tx[2 * i + 1] : 0 });
+	// As many channels as the count names. A block with no page holds no channel in use (blank reads as no name), and
+	// the read goes on past it. A channel's TX contact number is 12 bits: byte 1 and the high half of byte 0
+	out.channelCount = u16(blk(BLK.channels), 0);
+	const nChannels = Math.min(out.channelCount, capacity(TABLE.channels));
+	for (let i = 0; i < nChannels; i++) {
+		const c = readChannel(tableRecord(blk, TABLE.channels, i));
+		if (!c) continue;
+		const tx = tableRecord(blk, TABLE.txContacts, i);
+		out.channels.push({ index: i + 1, ...c, contact: c.mode === "dmr" ? ((tx[0] >> 4) << 8) | tx[1] : 0 });
 	}
 
-	const ct = blk(BLK.contacts);
-	for (let i = 0; (i + 1) * CONTACT <= BLOCK_DATA; i++) {
-		const r = ct.subarray(i * CONTACT, (i + 1) * CONTACT);
+	const nContacts = capacity(TABLE.contacts);
+	for (let i = 0; i < nContacts; i++) {
+		const r = tableRecord(blk, TABLE.contacts, i);
 		const type = { 3: "private", 4: "group" }[r[0x16]];
 		const name = okName(r, 2, 16);
 		const id = u24(r, 0x13);
@@ -168,15 +191,14 @@ export function readStock(bytes) {
 		out.rxLists.push({ index: i + 1, name, ids: members });
 	}
 
-	const zb = blk(BLK.zones);
-	for (let i = 0; i < Math.min(zb[0], 255); i++) {
-		const a = 0x10 + i * ZONE;
-		if (a + ZONE > BLOCK_DATA) break;
-		const name = okName(zb, a, 16);
+	const nZones = Math.min(blk(BLK.zones)[0], capacity(TABLE.zones));
+	for (let i = 0; i < nZones; i++) {
+		const z = tableRecord(blk, TABLE.zones, i);
+		const name = okName(z, 0, 16);
 		if (!name) continue;
-		const n = Math.min(zb[a + 0x10], ZONE_CHANNELS), list = [];
+		const n = Math.min(z[0x10], ZONE_CHANNELS), list = [];
 		for (let k = 0; k < n; k++) {
-			const x = u16(zb, a + 0x11 + 2 * k);
+			const x = u16(z, 0x11 + 2 * k);
 			if (x && x !== 0xFFFF) list.push(x);
 		}
 		out.zones.push({ index: i + 1, name, a: list });
@@ -207,7 +229,6 @@ export function importStock(m, bytes) {
 		return t.slice(0, max);
 	};
 
-	if (s.channelCount > CH_PER_BLOCK) note("too_many_channels", s.channelCount - CH_PER_BLOCK);
 	let stockChannels = s.channels.filter((c) => {
 		if (c.rxHz && c.txHz) return true;
 		note("bad_frequency");
@@ -227,8 +248,9 @@ export function importStock(m, bytes) {
 	if (named.length > stockLists.length) note("too_many_rxLists", named.length - stockLists.length);
 	const byId = new Map();
 	for (const c of s.contacts) if (!byId.has(c.id)) byId.set(c.id, c);
-	// numbers past the table's, which has gaps
-	let extra = s.contacts.reduce((n, c) => Math.max(n, c.index), 0);
+	// numbers past any a channel's TX contact can hold (12 bits): the table has gaps, and a channel that still names
+	// an unused contact must not get the contact made here
+	let extra = s.contacts.reduce((n, c) => Math.max(n, c.index), 0xFFF);
 	for (const l of stockLists) {
 		for (const id of l.ids) {
 			if (byId.has(id)) continue;
