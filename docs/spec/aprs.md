@@ -449,8 +449,9 @@ its distance and compass point from ours, `position_now` as DMR GPS Info uses it
 left out first when the row is too narrow, and nothing without a position on either side; that row's age is the
 position's, `pos_ms`, else the last packet's. An object's or item's position is not stored as its sender's; a
 station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps). On a radio without
-`board.afsk`, Power, Path and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (the last
-row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down.
+`board.afsk`, Power, Path and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (after the
+rows above, so they keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down. Comment and Symbol
+follow it.
 
 The page shows the rows the build has:
 
@@ -458,7 +459,8 @@ The page shows the rows the build has:
 |---|---|---|
 | Both backends | none | callsign and frequency, why RF is blocked, position, next beacon, count |
 | No `CONFIG_DMR` | Send via | the same |
-| No `CONFIG_APRS_AFSK` | Frequency, Power, Path, Send via, Stations heard, SSID; "KISS on USB" reads "NMEA on USB" | position, next beacon, count |
+| No `CONFIG_APRS_AFSK` | Frequency, Power, Path, Send via, Stations heard, SSID, Comment, Symbol; "KISS on USB" reads "NMEA on USB" | position, next beacon, count |
+| No `CONFIG_CHANNEL_EDIT` | Comment (no text entry) | the same |
 
 The digit keys follow the rows shown. Where the position comes from, the fixed position and "Send in DMR calls" are
 in Settings > Location ([position.md](position.md) 6).
@@ -489,8 +491,26 @@ message addressed to us is accepted (`CONFIG_APRS_RX`, guarded).
 activity line reads "APRS: <callsign> <age>" instead of the generic "Last activity Xm ago". The 2 s threshold
 accounts for the FM squelch tail between packet decode and squelch close.
 
-The rest (symbol, comment, digital destination, ambiguity, iGate, digipeater, fixed altitude) is set over the
-debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native codeplug.
+Comment (`CONFIG_APRS_AFSK` and `CONFIG_CHANNEL_EDIT`): the comment our positions carry, `CODEPLUG_APRS_COMMENT`
+(23) characters, typed in the name entry (`ui_menus_comment_text`, into the entry's own buffer). The engine owns it, as
+it does the path, the SSID and the frequency: `aprs_comment` / `aprs_set_comment` copy it from and to `aprs_s.comment`
+under the engine lock, so the row never reads flash. Setting it posts the storage job that writes record 1
+(`aprs_to_codeplug`, section 11); while another job runs nothing changes, the page says "Couldn't save now: try
+again" and the entry opens again on the typed text. Until the job has written it, `cp_writing` keeps
+`aprs_ax25_identity_from` from taking the record's old comment back. A failed write says "Couldn't write the codeplug:
+not saved", and the record's comment comes back at the next look at the codeplug. Success needs no toast: the row shows
+the new comment.
+
+Symbol (`CONFIG_APRS_AFSK`, the last row): 14 symbols of the primary table, person `/[` (the default), car `/>`, jeep
+`/j`, van `/v`, truck `/k`, RV `/R`, motorcycle `/<`, bicycle `/b`, house `/-`, campground `/;`, boat `/s`, aircraft
+`/'`, balloon `/O`, weather station `/_`. OK steps to the next, a long OK to the one before, wrapping, as the SSID row
+does; from a symbol not offered there (set elsewhere; the row shows its two characters) OK goes to the first and a
+long OK to the last. It is stored in the settings (`settings_t.aprs_symbol`) and the next position carries it. With
+the weather station symbol a position carries no course or speed: receivers, `aprs_fmt.c` too, read the extension
+after `/_` as wind direction and speed.
+
+The rest (digital destination, ambiguity, iGate, digipeater, fixed altitude) is set over the debug link
+(`rfoundry_debug.py aprs set`) and later by qdmr through the native codeplug.
 
 ## 11. Settings
 
@@ -519,10 +539,15 @@ The path, the SSID and the frequency live in both places, and the one changed la
   record's frequency as taken: the frequency may be a revert channel no one meant for APRS, and firmware before the
   marker ignored the field. A record without a frequency is marked 1 on the first look, so a frequency a CPS writes
   there later is taken.
-- Radio to codeplug: a change of the path, SSID or frequency on the APRS page posts a storage job
-  (`aprs_to_codeplug`) that rewrites what differs in the record (the two path entries, callsign space padded with an
-  SSID byte; the SSID byte at 0x08; the frequency in use, a region's too, at 0x37) and sets `aprs_cp_path` and
-  `aprs_cp_freq` to match. No record is made when there is none: the radio then keeps them in the settings only. A
+- Radio to codeplug: a change of the path, SSID, frequency or comment on the APRS page posts a storage job
+  (`aprs_to_codeplug`) that writes the record once with `codeplug_set_aprs`: it reads the record, changes the fields
+  that differ (the two path entries, callsign space padded with an SSID byte; the SSID byte at 0x08; the comment at
+  0x1F, 0xFF padded; the frequency in use, a region's too, at 0x37), keeps the other bytes and writes only when one
+  changed; then it sets `aprs_cp_path` and `aprs_cp_freq` to match. A change that came while the job ran goes out on
+  its next pass (three at most). A codeplug without the record gets one only when a comment is set: zeros (1200 baud,
+  no fixed position, no ambiguity), the name "APRS", the magic 0x4153 at 0x3E, the symbol in use, then the SSID, path,
+  comment and frequency; a record of another layout (unknown magic) is left alone. Without a comment the radio keeps
+  them in the settings only, so changing the SSID alone adds no record. A
   change over the debug link stays in the settings. While the job runs, the record and its markers can differ for a
   moment: the codeplug check waits until the job is done, so a newer change on the page isn't taken back.
 

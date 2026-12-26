@@ -86,11 +86,20 @@ typedef struct {
 
 // The Bluetooth pages: only where Settings is built
 #define UI_BT		(CONFIG_BT && CONFIG_UI_SETTINGS)
-#if UI_BT
-// Type a name starting from start (at most max bytes, and the name entry's limit of CODEPLUG_NAME_LEN); done once
-// the text is kept, and reads it with ui_menus_text_kept (ui_menus.c)
+// Tools > APRS > Comment: only where the text entry is built
+#define UI_APRS_COMMENT	(CONFIG_CHANNEL_EDIT && CONFIG_APRS_AFSK)
+#if UI_BT || UI_APRS_COMMENT
+// Type a name starting from start (at most max bytes, and the name entry's limit: CODEPLUG_NAME_LEN, or
+// CODEPLUG_APRS_COMMENT with UI_APRS_COMMENT); done once the text is kept, and reads it with ui_menus_text_kept
+// (ui_menus.c)
 void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void));
 const char *ui_menus_text_kept(void);
+#endif
+#if UI_APRS_COMMENT
+// The same for Tools > APRS > Comment, CODEPLUG_APRS_COMMENT characters under the title "Comment"
+void ui_menus_comment_text(const char *start, void (*done)(void));
+#endif
+#if UI_BT
 // After bt_tick: the pairing question up or down (ui_bt.c); true when it changed the screen
 bool ui_bt_tick(void);
 #endif

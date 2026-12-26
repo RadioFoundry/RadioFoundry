@@ -838,7 +838,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 // --- Codeplug writes, on the housekeeping task (storage_job_post) ---
 
 // why: a key (TRN). The UI shows it in the language in use (tr), so this task needs no language
-static void save_failed(tr_id_t why)
+void ui_svc_save_failed(tr_id_t why)
 {
 	ui_event_t ev;
 	memset(&ev, 0, sizeof ev);
@@ -1010,7 +1010,7 @@ static void cp_answer_job(void *ctx)
 		fn(NULL);
 	} else {
 		cp_drop();
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 	}
 }
 
@@ -1033,7 +1033,7 @@ static void dmr_id_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_set_dmr_id(job.id))
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 }
 
 static bool dmr_id_post(uint32_t id)
@@ -1061,7 +1061,7 @@ static void data_id_job(void *ctx)
 	was = set;
 	codeplug_keys_set_field(row, &set, job.id);
 	if (!codeplug_keys_store(radio_keys, RADIO_KEYS_N, &was, &set))
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 	else
 		dmr_data_set_settings(&set);
 }
@@ -1091,7 +1091,7 @@ static void tone_job(void *ctx)
 	now = was;
 	codeplug_keys_set_field(codeplug_keys_find(radio_tone_rows, RADIO_TONE_ROWS_N, job.channel), &now, job.temp);
 	if (!codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
 	// Read again after the write (a flash write can take a while): a setting the UI or the debug link changed
@@ -1169,7 +1169,7 @@ static void sig_job(void *ctx)
 	sig_rec_encode(&was, a);
 	sig_rec_encode(&now, b);
 	if (!codeplug_keys_write_record((uint16_t)(CODEPLUG_KEY_SIG_BEGIN + ev), a, b, SIG_REC_LEN)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
 	// Read again after the write (a flash write can take a while): only this event's record changes
@@ -1301,7 +1301,7 @@ static void save_channel_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_channel(job.channel, &job_ch)) {
-		save_failed(TRN(STORE_ERR_CHANNEL_READ, "Couldn't read the channel: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CHANNEL_READ, "Couldn't read the channel: not saved"));
 		return;
 	}
 	if (job.temp & RADIO_TEMP_POWER)
@@ -1335,7 +1335,7 @@ static void save_channel_job(void *ctx)
 			ok = codeplug_set_channel(job.channel, &job_ch);
 	}
 	if (!ok) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
 	if (job.temp & RADIO_TEMP_SQUELCH) {
@@ -1462,7 +1462,7 @@ static void write_channel_job(void *ctx)
 		      from == 0 || from == job.channel ||
 		      codeplug_tag_copy(from, job.channel, &job.now));
 	if (!ok) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
 	if (job.temp != 0) {
@@ -1510,7 +1510,7 @@ static void write_contact_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_set_contact(job.channel, &job.contact)) {
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 	}
 }
 
@@ -1556,7 +1556,7 @@ static void zone_edit_job(void *ctx)
 	while (zq_tail != zq_head) {
 		zone_edit_result_t r = zone_edit_apply(&zq[zq_tail % ZONE_QUEUE], NULL);
 		if (r != ZONE_EDIT_OK) {
-			save_failed(zone_edit_text(r));
+			ui_svc_save_failed(zone_edit_text(r));
 			zq_tail = zq_head;
 			break;
 		}
@@ -1607,18 +1607,18 @@ static void save_target_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_channel(job.channel, &job_ch)) {
-		save_failed(TRN(STORE_ERR_TARGET_CHANNEL_READ, "Couldn't read the channel: for now only"));
+		ui_svc_save_failed(TRN(STORE_ERR_TARGET_CHANNEL_READ, "Couldn't read the channel: for now only"));
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
 	uint16_t found = codeplug_contact_find_index(job.id, !job.private_call, &job.target);
 	if (found == 0) {
-		save_failed(TRN(STORE_ERR_TARGET_NOT_STORED, "Not a stored contact: for now only"));
+		ui_svc_save_failed(TRN(STORE_ERR_TARGET_NOT_STORED, "Not a stored contact: for now only"));
 		return;
 	}
 	job_ch.contact = found;
 	if (!codeplug_set_channel(job.channel, &job_ch)) {
-		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
+		ui_svc_save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;
 	}
 }
@@ -1663,11 +1663,11 @@ static void factory_reset_job(void *ctx)
 	// A detour's hold saves nothing (settings_flush false): no erase then, never half a reset
 	storage_native_t n = settings_held() ? STORAGE_NATIVE_FAILED : storage_native_erase();
 	if (!saved && storage_ready()) {
-		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
 		return;
 	}
 	if (n == STORAGE_NATIVE_FAILED && storage_ready()) {
-		save_failed(TRN(STORE_ERR_RESET_ERASE, "Reset: native area couldn't be erased"));
+		ui_svc_save_failed(TRN(STORE_ERR_RESET_ERASE, "Reset: native area couldn't be erased"));
 		return;
 	}
 	if (board.system != NULL && board.system->reboot != NULL) {
@@ -1743,7 +1743,7 @@ static void name_job(void *ctx)
 					    job.channel == UI_NAME_BOOT2 ? job.name : l2);
 	}
 	if (!ok)
-		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 }
 
 bool ui_svc_name_set(uint8_t which, const char *text)
@@ -1808,7 +1808,7 @@ static void key_write_job(void *ctx)
 {
 	(void)ctx;
 	if (!codeplug_set_quick_keys(key_job_slots)) {
-		save_failed(TRN(STORE_ERR_KEYS_NOT_SAVED, "Couldn't save the keys: for now only"));
+		ui_svc_save_failed(TRN(STORE_ERR_KEYS_NOT_SAVED, "Couldn't save the keys: for now only"));
 	}
 }
 

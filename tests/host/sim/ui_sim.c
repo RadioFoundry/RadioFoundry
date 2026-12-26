@@ -557,11 +557,31 @@ static struct {
 	aprs_cfg_t cfg;
 	uint32_t sent;
 } aprs_sim;
+// The APRS engine's comment (Tools > APRS > Comment): aprs:busy makes the next write wait for another storage job
+static char sim_aprs_comment[CODEPLUG_APRS_COMMENT + 1];
+static bool sim_aprs_busy;
+void ui_svc_aprs_comment(char out[CODEPLUG_APRS_COMMENT + 1])
+{
+	memcpy(out, sim_aprs_comment, sizeof sim_aprs_comment);
+}
+bool ui_svc_aprs_set_comment(const char *text)
+{
+	if (sim_aprs_busy) {
+		sim_aprs_busy = false;
+		return false;
+	}
+	str_copy(sim_aprs_comment, sizeof sim_aprs_comment, text);
+	return true;
+}
 static void aprs_sim_reset(void)
 {
 	memset(&aprs_sim, 0, sizeof aprs_sim);
+	sim_aprs_comment[0] = '\0';
+	sim_aprs_busy = false;
 	aprs_sim.cfg.region = APRS_REGION_NA;
 	aprs_sim.cfg.ssid = 7;
+	aprs_sim.cfg.sym_table = '/';
+	aprs_sim.cfg.sym_code = '[';
 	aprs_sim.cfg.path = APRS_PATH_WIDE1_WIDE2;
 	aprs_sim.cfg.level = 50;
 }
@@ -3536,6 +3556,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "pos_source") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_SOURCE));
 	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
 	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
+	else if (strcmp(key, "aprs_symbol") == 0) snprintf(got, sizeof got, "%c%c", aprs_sim.cfg.sym_table, aprs_sim.cfg.sym_code);
+	else if (strcmp(key, "aprs_comment") == 0) snprintf(got, sizeof got, "%s", sim_aprs_comment);
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
 	else if (strcmp(key, "pos_alt") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_ALT));
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
@@ -4206,9 +4228,11 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
-	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set)
+	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set), aprs:busy (the next comment write waits)
 		aprs_sim.off = strcmp(arg, "off") == 0;
 		aprs_sim.no_call = strcmp(arg, "nocall") == 0;
+		if (strcmp(arg, "busy") == 0)
+			sim_aprs_busy = true;
 		aprs_sim.message = strcmp(arg, "message") == 0;
 		if (aprs_sim.message)
 			aprs_sim.message_ms = now_ms;

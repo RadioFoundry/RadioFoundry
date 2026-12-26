@@ -344,6 +344,8 @@ bool ui_svc_factory_reset(void);
 // nothing held, or a write still going on
 enum { UI_CP_CANCEL, UI_CP_NEW, UI_CP_USE };
 bool ui_svc_codeplug_answer(uint8_t answer);
+// From a storage job: tell the UI a codeplug write failed (UI_EV_SAVE_FAILED); why is a key (TRN), shown as tr(why)
+void ui_svc_save_failed(tr_id_t why);
 
 // --- The crash log (CONFIG_CRASH_LOG) and its report (CONFIG_CRASH_REPORT; ui_svc_crash.c, docs/spec/crash-log.md) ---
 typedef struct {

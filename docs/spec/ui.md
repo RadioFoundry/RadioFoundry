@@ -290,7 +290,8 @@ without changing the name (the phone convention, the one exception to P4); QUICK
 text entry QUICK doesn't open quick settings. A board whose keypad prints the space on `*` and `+` on 0 (the AnyTone
 keypads, `board.text_star_space`) makes QUICK type a space (held, it still deletes) and 0 start at `+`: `+`, 0,
 `# *`. OK keeps the name. Without a keypad (class F): Up / Down step the last character (down past the space deletes it), OK adds the next
-one, long OK keeps. Names stop at `CODEPLUG_NAME_LEN` (16).
+one, long OK keeps. Names stop at `CODEPLUG_NAME_LEN` (16); the same entry takes Tools > APRS > Comment, `CODEPLUG_APRS_COMMENT`
+(23) characters.
 
 Typed rows (frequencies, the ID): BACK takes back the last digit, and with none typed closes the editor; OK keeps what
 is typed, and with nothing typed leaves the row as it was. A new RX frequency moves TX with it, keeping a repeater's

@@ -5,7 +5,7 @@
 // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
 // way out (radio / DMR / both), KISS on the host port, and the stations heard (receive builds). Where the position
 // comes from is the position service's (Settings > Location, ui_position.c). Stepping the frequency onto Custom
-// opens a frequency entry on that row. The rest (symbol, comment, digital
+// opens a frequency entry on that row; with the AX.25 backend also our comment and symbol. The rest (digital
 // destination, iGate, digipeater) is set with qdmr, the debug link or tools/rfoundry_debug.py (aprs.md 11).
 #include <string.h>
 #include "ui_nav.h"
@@ -21,6 +21,10 @@ WEAK bool ui_svc_aprs_view(aprs_view_t *v) { memset(v, 0, sizeof(*v)); return fa
 WEAK void ui_svc_aprs_cfg(aprs_cfg_t *c) { memset(c, 0, sizeof(*c)); }
 WEAK void ui_svc_aprs_set_cfg(const aprs_cfg_t *c) { (void)c; }
 WEAK bool ui_svc_aprs_send_now(void) { return false; }
+#if UI_APRS_COMMENT
+WEAK void ui_svc_aprs_comment(char out[CODEPLUG_APRS_COMMENT + 1]) { out[0] = '\0'; }
+WEAK bool ui_svc_aprs_set_comment(const char *text) { (void)text; return false; }
+#endif
 WEAK bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 {
 	(void)to;
@@ -40,7 +44,7 @@ WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (voi
 WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg) { (void)s; (void)m; (void)deg; return false; }
 
 enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_MUTE,
-       AP_COUNT };
+       AP_COMMENT, AP_SYMBOL, AP_COUNT };
 
 // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
 // "Send via" only when there is a choice (both backends built)
@@ -61,9 +65,38 @@ static const uint8_t rows[] = {
 	AP_MUTE,	// after Stations heard: the rows above keep their digits
 #endif
 #if CONFIG_APRS_AFSK
-	AP_SSID,	// set once: last
+	AP_SSID,	// set once
+#if UI_APRS_COMMENT
+	AP_COMMENT,	// after SSID, so the rows above keep their places
+#endif
+	AP_SYMBOL,	// last: only AX.25 positions carry these
 #endif
 };
+
+#if CONFIG_APRS_AFSK
+// Tools > APRS > Symbol: the symbols OK steps through (APRS101 appendix 2, the primary table)
+static const struct {
+	char code;
+	tr_id_t name;
+} symbols[] = {
+	{ '[', TRN(APRS_SYM_PERSON, "Person") }, { '>', TRN(APRS_SYM_CAR, "Car") }, { 'j', TRN(APRS_SYM_JEEP, "Jeep") },
+	{ 'v', TRN(APRS_SYM_VAN, "Van") }, { 'k', TRN(APRS_SYM_TRUCK, "Truck") }, { 'R', TRN(APRS_SYM_RV, "RV") },
+	{ '<', TRN(APRS_SYM_MOTORCYCLE, "Motorcycle") }, { 'b', TRN(APRS_SYM_BICYCLE, "Bicycle") },
+	{ '-', TRN(APRS_SYM_HOUSE, "House") }, { ';', TRN(APRS_SYM_CAMP, "Campground") }, { 's', TRN(APRS_SYM_BOAT, "Boat") },
+	{ '\'', TRN(APRS_SYM_AIRCRAFT, "Aircraft") }, { 'O', TRN(APRS_SYM_BALLOON, "Balloon") },
+	{ '_', TRN(APRS_SYM_WEATHER, "Weather station") },
+};
+#define N_SYMBOLS	((uint16_t)(sizeof(symbols) / sizeof(symbols[0])))
+
+// The offered symbol cfg sends, N_SYMBOLS when it is another one
+static uint16_t symbol_index(const aprs_cfg_t *c)
+{
+	for (uint16_t i = 0; i < N_SYMBOLS; i++)
+		if (c->sym_table == '/' && c->sym_code == symbols[i].code)
+			return i;
+	return N_SYMBOLS;
+}
+#endif
 #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
 
 // Beacons go out on RF only: no DMR backend, or the setting says so
@@ -242,7 +275,11 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 		TRN(APRS_LABEL_INTERVAL, "Interval"),
 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
-		TRN(APRS_LABEL_MUTE, "Mute APRS audio") };
+		TRN(APRS_LABEL_MUTE, "Mute APRS audio"),
+#if CONFIG_APRS_AFSK
+		TRN(APRS_LABEL_COMMENT, "Comment"), TRN(APRS_LABEL_SYMBOL, "Symbol"),	// the last rows: only with AX.25
+#endif
+	};
 	aprs_view_t v;
 	aprs_cfg_t c;
 	bool built = ui_svc_aprs_view(&v);
@@ -313,6 +350,26 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	case AP_VIA: sb_str(&b, tr(via_names[c.via < APRS_VIA_COUNT ? c.via : 0])); break;
 	case AP_KISS: sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
 	case AP_MUTE: sb_str(&b, c.mute ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+#if UI_APRS_COMMENT
+	case AP_COMMENT: {
+		char cm[CODEPLUG_APRS_COMMENT + 1];
+		ui_svc_aprs_comment(cm);
+		sb_str(&b, cm[0] != '\0' ? cm : TR(VALUE_NONE, "None"));
+		break;
+	}
+#endif
+#if CONFIG_APRS_AFSK
+	case AP_SYMBOL: {
+		uint16_t k = symbol_index(&c);
+		if (k < N_SYMBOLS) {
+			sb_str(&b, tr(symbols[k].name));
+		} else {
+			sb_chr(&b, c.sym_table);	// one not offered here (set elsewhere): its two characters
+			sb_chr(&b, c.sym_code);
+		}
+		break;
+	}
+#endif
 	case AP_HEARD:
 		if (!CONFIG_APRS_RX) {
 			it->flags |= UI_ITEM_DIM;
@@ -323,6 +380,18 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	default: break;
 	}
 }
+
+#if UI_APRS_COMMENT
+// Tools > APRS > Comment: typed as a name is; the engine takes it and a storage job writes it to the codeplug. With
+// another job running the entry opens again on the typed text, for another OK
+static void comment_kept(void)
+{
+	if (!ui_svc_aprs_set_comment(ui_menus_text_kept())) {
+		ui_menus_comment_text(ui_menus_text_kept(), comment_kept);
+		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
+	}
+}
+#endif
 
 static void aprs_select(uint16_t i, bool hold)
 {
@@ -388,6 +457,23 @@ static void aprs_select(uint16_t i, bool hold)
 			ui_push(SCR_APRS_HEARD, 0);
 		}
 		return;
+#if CONFIG_APRS_AFSK
+	case AP_SYMBOL: {	// OK the next, hold the one before, wrapping; from one not offered, the first or the last
+		uint16_t k = symbol_index(&c);
+		k = k < N_SYMBOLS ? (uint16_t)((k + (hold ? N_SYMBOLS - 1u : 1u)) % N_SYMBOLS) : (hold ? N_SYMBOLS - 1u : 0);
+		c.sym_table = '/';
+		c.sym_code = symbols[k].code;
+		break;
+	}
+#endif
+#if UI_APRS_COMMENT
+	case AP_COMMENT: {
+		char cm[CODEPLUG_APRS_COMMENT + 1];
+		ui_svc_aprs_comment(cm);
+		ui_menus_comment_text(cm, comment_kept);
+		return;
+	}
+#endif
 	default: return;
 	}
 	ui_svc_aprs_set_cfg(&c);

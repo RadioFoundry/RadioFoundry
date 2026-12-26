@@ -41,12 +41,14 @@ frequency, your position and its source, and when the next beacon goes out. If t
 | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
 | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign |
 | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
+| Comment | The text your position reports carry, up to 23 characters. Select Comment, type the text the same way as a channel name, then press OK. The radio also writes it into the codeplug's APRS record, and makes that record if the codeplug has none |
+| Symbol | The icon maps show for you: person (the default), car, jeep, van, truck, RV, motorcycle, bicycle, house, campground, boat, aircraft, balloon or weather station. **OK** goes to the next one, holding **OK** to the one before. A weather station's positions carry no course or speed, because receivers would read them as the wind |
 
 A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
-Frequency, Power, Path, Send via, Stations heard or SSID, and KISS on USB is called NMEA on USB (the computer can still give
+Frequency, Power, Path, Send via, Stations heard, SSID, Comment or Symbol, and KISS on USB is called NMEA on USB (the computer can still give
 the radio its position).
 
-The symbol, comment and the DMR destination are set with the debug tool for now
+The DMR destination is set with the debug tool for now
 (`tools/rfoundry_debug.py aprs set ...`), later with qdmr.
 
 With dual watch on, positions over DMR go out on the selected channel. A position that comes due while the radio

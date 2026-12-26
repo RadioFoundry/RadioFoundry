@@ -2185,7 +2185,12 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 static char *text_target;
 static void (*text_done)(void);		// called once the text is kept (NULL: none)
 static uint8_t text_max;
-static char text_name_buf[CODEPLUG_NAME_LEN + 1];
+#if UI_APRS_COMMENT
+#define TEXT_NAME_MAX	CODEPLUG_APRS_COMMENT	// a name (CODEPLUG_NAME_LEN), or the APRS comment
+#else
+#define TEXT_NAME_MAX	CODEPLUG_NAME_LEN
+#endif
+static char text_name_buf[TEXT_NAME_MAX + 1];
 static char *text_buf;
 static uint8_t text_len;
 static int8_t text_key = -1;		// the key that typed the last character, -1 = none to cycle
@@ -2197,6 +2202,9 @@ static uint8_t text_mode;
 static uint8_t satellite_text_line;
 #endif
 enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+#if UI_APRS_COMMENT
+	TEXT_COMMENT,
+#endif
 #if CONFIG_SATELLITE_TLE
 	TEXT_SATELLITE,
 #endif
@@ -2212,10 +2220,10 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 	if (screen == SCR_SATELLITE_TEXT)
 		text_buf = target;
 	text_max = screen == SCR_SATELLITE_TEXT ? max :
-		(screen == SCR_MESSAGE_TEXT ? max : (max < CODEPLUG_NAME_LEN ? max : CODEPLUG_NAME_LEN));
+		(screen == SCR_MESSAGE_TEXT ? max : (max < TEXT_NAME_MAX ? max : TEXT_NAME_MAX));
 #else
 	text_max = screen == SCR_MESSAGE_TEXT ? max :
-		(max < CODEPLUG_NAME_LEN ? max : CODEPLUG_NAME_LEN);
+		(max < TEXT_NAME_MAX ? max : TEXT_NAME_MAX);
 #endif
 	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
 		screen == SCR_APRS_TO ? TEXT_CALLSIGN : TEXT_NAME;
@@ -2251,10 +2259,11 @@ void ui_menus_text(char *target, uint8_t max, void (*done)(void))
 	text_done = done;
 }
 #endif
-#if UI_BT
+#if UI_BT || UI_APRS_COMMENT
 void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void))
 {
-	str_copy(text_name_buf, sizeof text_name_buf, start);
+	if (start != text_name_buf)
+		str_copy(text_name_buf, sizeof text_name_buf, start);	// else typed again as it was kept
 	text_open(text_name_buf, max, SCR_TEXT);	// typed in place: no buffer of the caller's
 	text_done = done;
 }
@@ -2262,6 +2271,13 @@ void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void))
 const char *ui_menus_text_kept(void)
 {
 	return text_name_buf;
+}
+#endif
+#if UI_APRS_COMMENT
+void ui_menus_comment_text(const char *start, void (*done)(void))
+{
+	ui_menus_text_from(start, CODEPLUG_APRS_COMMENT, done);
+	text_prefix = TEXT_COMMENT;
 }
 #endif
 #if CONFIG_SATELLITE_TLE
@@ -2322,11 +2338,14 @@ static void text_append(char c)
 static void text_draw(void)
 {
 	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
-#if CONFIG_SATELLITE_TLE
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite") };
-#else
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
+#if UI_APRS_COMMENT
+		TRN(APRS_LABEL_COMMENT, "Comment"),
 #endif
+#if CONFIG_SATELLITE_TLE
+		TRN(SATELLITE_2, "Satellite"),
+#endif
+	};
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {

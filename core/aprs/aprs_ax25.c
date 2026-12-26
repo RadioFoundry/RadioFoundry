@@ -193,32 +193,33 @@ static void __attribute__((noinline)) take_codeplug(const settings_t *st, const 
 	UNLOCK();
 }
 
-// One write of the path, the SSID and the frequency into record 1 (only what differs), taken as seen when it lands
-static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz)
+// One write of the path, the SSID, the frequency and the comment into record 1 (only what differs; a comment makes the
+// record when there is none), taken as seen when it lands
+static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz, const char *comment, char sym_table, char sym_code)
 {
 	codeplug_aprs_t cp;
 	if (!codeplug_aprs(1, &cp)) {
-		return false;
+		if (comment[0] == '\0') {
+			return true;	// nothing a new record would hold that the radio doesn't keep itself
+		}
+		cp.sym_table = sym_table;	// the new record starts from what is in use
+		cp.sym_code = sym_code;
 	}
 	if (path_from_codeplug(&cp) != path) {
-		char p1[16], p2[16];
 		const char *t = path_texts[path];
 		const char *comma = strchr(t, ',');
 		size_t n = comma != NULL ? (size_t)(comma - t) : strlen(t);
-		memcpy(p1, t, n);
-		p1[n] = '\0';
-		strcpy(p2, comma != NULL ? comma + 1 : "");
-		if (!codeplug_set_aprs_path(1, p1, p2)) {
-			return false;
-		}
+		memcpy(cp.path[0], t, n);
+		cp.path[0][n] = '\0';
+		strcpy(cp.path[1], comma != NULL ? comma + 1 : "");
 	}
-	if (cp.ssid != ssid && !codeplug_set_aprs_ssid(1, ssid)) {
-		return false;
-	}
+	cp.ssid = ssid;
 	if (hz >= 1000000000u) {
 		hz = 0;		// past the record's 8 BCD digits of 10 Hz: the record keeps its own
 	}
-	if (hz != 0 && cp.tx_hz != hz && !codeplug_set_aprs_freq(1, hz)) {
+	cp.tx_hz = hz;
+	strcpy(cp.comment, comment);
+	if (!codeplug_set_aprs(1, &cp)) {
 		return false;
 	}
 	settings_t *s = settings_begin();
@@ -239,20 +240,24 @@ bool aprs_to_codeplug(void)
 	aprs_s.cp_writing = true;
 	UNLOCK();
 	// A change that came while the job waited or ran couldn't post a job of its own: write again until the
-	// codeplug holds the path, SSID and frequency in use (a few times at most)
+	// codeplug holds the path, SSID, frequency and comment in use (a few times at most)
 	bool ok = true;
 	for (uint8_t tries = 0; tries < 3u; tries++) {
+		char comment[CODEPLUG_APRS_COMMENT + 1];
 		LOCK();
 		uint8_t path = aprs_s.cfg.path < APRS_PATH_COUNT ? aprs_s.cfg.path : APRS_PATH_WIDE1_WIDE2;
 		uint8_t ssid = aprs_s.cfg.ssid <= 15 ? aprs_s.cfg.ssid : APRS_SSID_DEFAULT;
 		uint32_t hz = aprs_cfg_freq(&aprs_s.cfg);
+		char sym_table = aprs_s.cfg.sym_table, sym_code = aprs_s.cfg.sym_code;
+		memcpy(comment, aprs_s.comment, sizeof(comment));
 		UNLOCK();
-		if (!write_codeplug(path, ssid, hz)) {
+		if (!write_codeplug(path, ssid, hz, comment, sym_table, sym_code)) {
 			ok = false;
 			break;
 		}
 		LOCK();
-		bool same = aprs_s.cfg.path == path && aprs_s.cfg.ssid == ssid && aprs_cfg_freq(&aprs_s.cfg) == hz;
+		bool same = aprs_s.cfg.path == path && aprs_s.cfg.ssid == ssid && aprs_cfg_freq(&aprs_s.cfg) == hz &&
+			    strcmp(aprs_s.comment, comment) == 0;
 		UNLOCK();
 		if (same) {
 			break;
@@ -260,8 +265,30 @@ bool aprs_to_codeplug(void)
 	}
 	LOCK();
 	aprs_s.cp_writing = false;
+	if (!ok) {
+		aprs_s.cp_serial = ~codeplug_serial();	// the next look at the codeplug takes the record's back
+	}
 	UNLOCK();
 	return ok;
+}
+
+void aprs_comment(char *out)
+{
+	LOCK();
+	memcpy(out, aprs_s.comment, sizeof(aprs_s.comment));
+	UNLOCK();
+}
+
+void aprs_set_comment(const char *text, bool held)
+{
+	LOCK();
+	size_t n = strlen(text);
+	n = n < CODEPLUG_APRS_COMMENT ? n : CODEPLUG_APRS_COMMENT;
+	memcpy(aprs_s.comment, text, n);
+	aprs_s.comment[n] = '\0';
+	aprs_s.cp_writing = held;
+	aprs_changed();
+	UNLOCK();
 }
 
 // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
@@ -300,13 +327,16 @@ void aprs_ax25_identity_from(const settings_t *st)
 		memcpy(aprs_s.me.call, call, n + 1u);
 		aprs_s.me.ssid = aprs_s.cfg.ssid;
 	}
-	aprs_s.comment[0] = '\0';
-	if (have_cp) {
-		memcpy(aprs_s.comment, cp.comment, sizeof(aprs_s.comment));
+	bool writing = aprs_s.cp_writing;
+	if (!writing) {
+		// Until aprs_to_codeplug has written a new one, the record's is the old one
+		aprs_s.comment[0] = '\0';
+		if (have_cp) {
+			memcpy(aprs_s.comment, cp.comment, sizeof(aprs_s.comment));
+		}
 	}
 	aprs_s.block = rf_block();
 	aprs_changed();
-	bool writing = aprs_s.cp_writing;
 	UNLOCK();
 	aprs_s.ident_ms = aprs_s.now;
 	if (writing) {
@@ -553,6 +583,9 @@ static size_t build_beacon(const position_fix_t *f)
 	r.pos.alt_m = f->alt_m;
 	r.pos.sym_table = aprs_s.cfg.sym_table;
 	r.pos.sym_code = aprs_s.cfg.sym_code;
+	if (r.pos.sym_table == '/' && r.pos.sym_code == '_') {
+		r.pos.course = APRS_COURSE_NONE;	// a weather station's: receivers would read course / speed as the wind
+	}
 	r.compressed = aprs_s.cfg.compressed;
 	r.messaging = aprs_s.cfg.messaging;
 	r.ambiguity = aprs_s.cfg.compressed ? 0 : position_ambiguity();
