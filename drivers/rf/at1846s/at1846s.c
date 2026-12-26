@@ -490,7 +490,7 @@ bool at1846s_read_signal(at1846s_t *dev, uint8_t *rssi_db, uint8_t *noise_db)
 	uint8_t rssi = (uint8_t)(v >> 8);
 	// 12.5 kHz: the 5 counts that 0x66 = 0xFF2E takes off, so readings stay on the scale the boards' formulas were
 	// measured on (25 kHz reads differently by itself: not corrected)
-	if (dev->bw == AT1846S_BW_12K5) {
+	if (cur_bw(dev) == AT1846S_BW_12K5) {
 		rssi = rssi > 255u - AT1846S_RSSI_COMP_12K5 ? 255u : (uint8_t)(rssi + AT1846S_RSSI_COMP_12K5);
 	}
 	*rssi_db = rssi;

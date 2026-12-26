@@ -163,6 +163,9 @@ static void test_init(void)
 	CHECK(last_write(0x15) == 0x1F00 && last_write(0x30) == 0x7006);
 	read_value = 0x5A0F;
 	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0x5A);	// 25 kHz: as read
+	dev.bw = -1;	// after a failed bandwidth change the chip runs at 12.5 kHz (cur_bw): corrected
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0x5A + AT1846S_RSSI_COMP_12K5);
+	dev.bw = AT1846S_BW_25K;
 	// DMR then FM at 25 kHz: the 25 kHz rows the DMR table overwrote back
 	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR) && at1846s_set_mode(&dev, AT1846S_MODE_FM));
 	CHECK(last_write(0x15) == 0x1F00 && last_write(0x32) == 0x7564 && last_write(0x48) == 0x1E38);
