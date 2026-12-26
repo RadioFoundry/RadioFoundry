@@ -113,29 +113,38 @@ static uint8_t cc_count(const p25_follow_t *f)
 	return (uint8_t)(f->cfg->ncc + f->nlearn);
 }
 
-// i: an index, or 0xFF the channel's own (cfg.home_hz). 0: none known, or one the receiver can't tune to
-static uint32_t cc_hz(const p25_follow_t *f, uint8_t i)
+// The frequency of i, an index or 0xFF the channel's own (cfg.home_hz): 0 not known
+static uint32_t cc_known_hz(const p25_follow_t *f, uint8_t i)
 {
-	uint32_t hz;
-
-	if (i == 0xFF) {
-		hz = f->cfg->home_hz;
-	} else if (i < f->cfg->ncc) {
+	if (i == 0xFF)
+		return f->cfg->home_hz;
+	if (i < f->cfg->ncc) {
 		const p25_follow_cc_t *c = &f->cfg->cc[i];
 
-		hz = c->hz ? c->hz : c->chan ? chan_hz(f, c->chan) : 0;
-	} else {
-		hz = chan_hz(f, f->learn[i - f->cfg->ncc]);
+		return c->hz ? c->hz : c->chan ? chan_hz(f, c->chan) : 0;
 	}
+	return chan_hz(f, f->learn[i - f->cfg->ncc]);
+}
+
+// ... that the receiver can tune to, else 0
+static uint32_t cc_hz(const p25_follow_t *f, uint8_t i)
+{
+	uint32_t hz = cc_known_hz(f, i);
+
 	return hz && tunes(f, hz) ? hz : 0;
 }
 
 // The inbound frequency of control channel i: programmed, else its receive frequency plus its identifier's offset (its
-// channel number programmed, learned, or the one its own broadcasts give)
+// channel number programmed, learned, or the one its own broadcasts give, which also finds the channel's own in cfg.cc)
 static uint32_t cc_tx_hz(const p25_follow_t *f, uint8_t i)
 {
+	uint32_t hz = cc_hz(f, i);
 	uint16_t ch = 0;
 
+	if (i == 0xFF)
+		for (uint8_t k = 0; k < f->cfg->ncc; k++)
+			if (f->acc.cc_chan && f->cfg->cc[k].chan == f->acc.cc_chan)
+				i = k;
 	if (i < f->cfg->ncc) {
 		if (f->cfg->cc[i].tx_hz)
 			return f->cfg->cc[i].tx_hz;
@@ -145,7 +154,7 @@ static uint32_t cc_tx_hz(const p25_follow_t *f, uint8_t i)
 	}
 	if (!ch)
 		ch = f->acc.cc_chan;
-	return ch ? chan_tx_hz(f, ch, cc_hz(f, i)) : 0;
+	return ch ? chan_tx_hz(f, ch, hz) : 0;
 }
 
 static void cc_learn(p25_follow_t *f, uint16_t ch)
@@ -191,7 +200,7 @@ static void hunt_next(p25_follow_t *f, uint32_t now)
 static uint8_t home_at(const p25_follow_t *f)
 {
 	for (uint8_t i = 0; i < cc_count(f); i++)
-		if (f->cfg->home_hz && cc_hz(f, i) == f->cfg->home_hz)
+		if (f->cfg->home_hz && cc_known_hz(f, i) == f->cfg->home_hz)
 			return i;
 	return 0xFF;
 }
@@ -202,28 +211,41 @@ static uint8_t cc_start(const p25_follow_t *f)
 	return f->home ? home_at(f) : f->good < cc_count(f) ? f->good : 0;
 }
 
-// A whole pass without an answer: wait on one a while, longer each pass, then try them all again. That is the channel's
-// own frequency where the list hasn't it, as the pass left it out. Else the last good one, or the first of the lists
-// that can be tuned to
-static void hunt_wait(p25_follow_t *f)
+// Where to wait: what answered last. Else the channel's own frequency when the list has a number without a frequency,
+// which may be that one: the pass left it out. Else the first that can be tuned to
+static void wait_pick(p25_follow_t *f)
 {
 	uint8_t n = cc_count(f), i = cc_start(f);
 
+	f->view.cc = i;
+	f->view.cc_hz = f->home || f->good < n ? cc_hz(f, i) : 0;
+	for (uint8_t k = 0; k < n && !f->view.cc_hz; k++)
+		if (!cc_known_hz(f, k) && home_at(f) == 0xFF) {
+			f->view.cc = 0xFF;
+			f->view.cc_hz = cc_hz(f, 0xFF);
+			break;
+		}
+	for (uint8_t k = 0; k < n && !f->view.cc_hz; k++) {
+		f->view.cc = k;
+		f->view.cc_hz = cc_hz(f, k);
+	}
+}
+
+// A whole pass without an answer: wait on one a while, longer each pass, then try them all again. With none in the
+// first list, on one of the next lists', else on the channel's own frequency
+static void hunt_wait(p25_follow_t *f)
+{
 	f->phase = PH_BACKOFF;
 	f->tried = 0;
-	f->view.cc = 0xFF;
-	f->view.cc_hz = home_at(f) == 0xFF ? cc_hz(f, 0xFF) : 0;
-	if (i == 0xFF)
-		i = 0;
-	for (uint8_t k = 0; k < n && !f->view.cc_hz; k++) {
-		f->view.cc = i;
-		f->view.cc_hz = cc_hz(f, i);
-		i = (uint8_t)(i + 1 >= n ? 0 : i + 1);
-	}
-	if (!f->view.cc_hz && f->cfg->cc_more && f->hooks->next_list && !(f->waiting && !f->cfg->cc_list)) {
-		f->waiting = true;
-		f->phase = PH_LIST;	// the next list may have one
-		return;
+	wait_pick(f);
+	if (!f->view.cc_hz) {
+		if (f->cfg->cc_more && f->hooks->next_list && !(f->waiting && !f->cfg->cc_list)) {
+			f->waiting = true;
+			f->phase = PH_LIST;
+			return;
+		}
+		f->view.cc = 0xFF;
+		f->view.cc_hz = cc_hz(f, 0xFF);
 	}
 	f->waiting = false;
 	if (f->view.cc_hz)

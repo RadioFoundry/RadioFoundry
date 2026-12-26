@@ -3089,6 +3089,32 @@ static void testUntunable(void)
 	CHECK(ntunes == 2 && tunes[0].hz == LIST_HZ(0) && tunes[1].hz == HZ_CC2 && view(&f).cc == 0xFF, "waits on its own: %u", ntunes);
 	p25_follow_end(&f);
 
+	// One that answered is waited on, not the channel's own; its programmed inbound frequency holds on either
+	static const p25_follow_cc_t known[] = { { .hz = LIST_HZ(0) }, { .chan = 0x3004, .tx_hz = 806025000u } };
+	list_cfg.cc = known;
+	list_cfg.flags = P25_FOLLOW_TX;
+	list_cfg.unit_id = OUR_UNIT;
+	ntunes = nsends = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0, "the first answers");
+	run_ms(&f, P25_FOLLOW_CC_LOST_MS + P25_FOLLOW_DWELL_MS + 200);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && tunes[ntunes - 1].hz == LIST_HZ(0) && ntunes == 3, "waits on it: %u", ntunes);
+	p25_follow_end(&f);
+	nsends = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 200);
+	p25_tsbk_t net = { .kind = P25_TSBK_NET, .last = true, .u.net = { .lra = 1, .wacn = WACN, .sysid = SYSID, .ch = 0x3004 } };
+	p25_tsbk_make(&net, b);
+	for (int k = 0; k < 40; k++) {
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		run_ms(&f, 100);
+	}
+	CHECK(view(&f).cc == 0xFF && nsends >= 1 && sends[0].hz == 806025000u, "its inbound frequency: %u sent", nsends);
+	p25_follow_end(&f);
+
 	// Several lists by channel number alone, no identifier: nothing to tune, so the receiver is on the channel's own
 	// frequency and the system is found there
 	h.next_list = list_next_same;
