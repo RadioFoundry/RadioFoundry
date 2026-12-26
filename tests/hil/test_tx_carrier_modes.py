@@ -24,15 +24,14 @@ mean of the symbols sent (syncs, status symbols, a quiet room's voice frames), a
 Every mode keys on --fm-mhz, so that one frequency must be in tx_mhz; --dmr-freq, --p25-mhz and --nxdn-mhz aren't
 used. Pass criteria:
 - the FM over one keyed segment or more with a carrier; a digital over at least one sync or burst;
-- the mode's carrier within MODE_TOL_PPB of the reference carrier keyed just before it (about 114 Hz at 438.5 MHz). The
-  reference is FM; a build without the FM VFO uses DMR instead (P25 and NXDN against DMR; DMR itself is then judged
-  on the absolute limit only);
+- the mode's carrier within MODE_TOL_PPB of the FM carrier keyed just before it (about 114 Hz at 438.5 MHz);
 - each carrier within --max-foff Hz of the frequency (default 500), plus the bench board's own tolerance at the
   frequency (freq_tol_hz, a DMR watch's cfo_hz.tol), as test_fm_tx and test_dmr_tx judge it.
-Every carrier and the difference are printed. Skipped for a mode the build lacks (DMR or the DMR VFO, P25, NXDN), a
-rate the radio's air interface can't transmit (nxdn.fit4800 / nxdn.fit9600), a radio with no DMR ID (DMR), in
-hotspot mode, and where the bench board lacks a receiver an over needs (bench): FM receive for FM and P25, decoded
-bursts on --fm-mhz for DMR, 4FSK receive for NXDN. The VFO's mode and the NXDN settings are put back afterwards.
+Every carrier and the difference are printed. A DMR over calls --dmr-tg on --dmr-cc, slot 1. Skipped without the FM VFO
+(the reference), for a mode the build lacks (DMR, P25 with its voice codec, NXDN) or the radio's air interface can't
+transmit (p25.fit, nxdn.fit4800 / nxdn.fit9600), a radio with no DMR ID (DMR), in hotspot mode, and where the bench
+board lacks a receiver an over needs (bench): FM receive in every case, decoded bursts on --fm-mhz for DMR, 4FSK receive
+for NXDN. The VFO and the NXDN settings are put back afterwards.
 
 test_dmr_after_mode[p25|nxdn4800|nxdn9600]: DMR, then the mode, then DMR again on --dmr-freq, with no restart between
 (its own docstring).
@@ -53,9 +52,9 @@ from hil_config import rig
 PTT_S = 3.0
 # A mode change can restart the air interface and retune: time for it and the RF supply before the key-up
 MODE_SETTLE_S = 1.0
-# How far a mode's carrier may sit from the reference carrier keyed just before it, in ppb so a higher band gets the
+# How far a mode's carrier may sit from the FM carrier keyed just before it, in ppb so a higher band gets the
 # same share: 260 ppb is about 114 Hz at 438.5 MHz. It holds the two estimates' scatter (medians over tens of syncs or
-# bursts: a few Hz to tens) and the reference's drift between two overs back to back, test_ref_trim's figure for the
+# bursts: a few Hz to tens) and the radio's drift between two overs back to back, test_ref_trim's figure for the
 # same two terms. The symbols' own mean, which made a mean of the discriminator need 325 ppb, is out of the sync
 # fits. 120 Hz is about a third of the 350 Hz decision margin of NXDN at 4800 bit/s (levels 700 Hz apart), the mode
 # most hurt by an offset
@@ -63,6 +62,7 @@ MODE_TOL_PPB = 260
 AIR_FIT_TX = 0x2
 NXDN_SYNC = "CDF59"     # the FSW, ten symbols (TS 1-A 4.3)
 NXDN_SYNC_LEN = 10
+NXDN_FRAME = 192        # symbols from one FSW to the next at either rate: data that looks like the FSW isn't taken
 
 
 def fm_over(radio, sdr_bench, mhz):
@@ -114,11 +114,13 @@ def nxdn_over(radio, sdr_bench, mhz, rate):
     baud, dev = RATES[rate]
     with sdr_bench.lease():
         job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape=SHAPE, sync=NXDN_SYNC,
-                                      sync_len=NXDN_SYNC_LEN, nominal_dev_hz=dev)
+                                      sync_len=NXDN_SYNC_LEN, frame=NXDN_FRAME, nominal_dev_hz=dev)
         time.sleep(0.5)
         radio.ptt_for(PTT_S)
         radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
         done = job.wait(PTT_S + 20)
+    if done.get("gap_samples"):
+        skip("bench", f"the bench board lost samples (gap_samples {done['gap_samples']})")
     cfo = [r["sync"]["cfo_hz"] for r in job.records
            if isinstance(r.get("sync"), dict) and r["sync"].get("cfo_hz") is not None]
     assert cfo, f"nxdn{rate}: the bench's 4FSK receiver found no sync: {done.get('summary')}"
@@ -162,8 +164,10 @@ def check_built(radio, mode):
         if (as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0) == 0:
             skip("state", "the radio has no DMR ID (dmr.own_id=0)")
     elif mode == "p25":
+        from test_p25 import p25_can_tx
         if "P25" not in feats:
             skip("not_built", "built without CONFIG_P25")
+        p25_can_tx(radio)
     else:
         from test_nxdn import settings_of
         v = radio.view(["nxdn"])
@@ -193,8 +197,8 @@ def enter(radio, mode):
 
 
 MODES = [
-    pytest.param("dmr", marks=[pytest.mark.feature("vfo_dmr"), pytest.mark.needs_switch("VFO", "DMR")]),
-    pytest.param("p25", marks=pytest.mark.feature("p25")),
+    pytest.param("dmr", marks=[pytest.mark.feature("vfo_dmr"), pytest.mark.needs_switch("DMR")]),
+    pytest.param("p25", marks=[pytest.mark.feature("p25"), pytest.mark.needs_switch("IMBE")]),
     pytest.param("nxdn4800", marks=pytest.mark.feature("nxdn")),
     pytest.param("nxdn9600", marks=pytest.mark.feature("nxdn")),
 ]
@@ -203,24 +207,22 @@ MODES = [
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 @pytest.mark.parametrize("mode", MODES)
 def test_tx_carrier_mode(radio, sdr_bench, pytestconfig, mode):
     mhz = rig(pytestconfig, "fm-mhz")
     hz = round(mhz * 1e6)
-    feats = radio.features()
-    if {"VFO", "FM"} <= feats:
-        ref = "fm"
-    elif mode != "dmr" and {"VFO", "DMR"} <= feats:
-        ref = "dmr"
-    else:
-        ref = None      # DMR without an FM VFO: no reference, the absolute limit only
+    if not {"VFO", "FM"} <= radio.features():
+        skip("not_built", "built without the FM VFO, whose carrier is the reference")
     radio.go_home()
     if radio.core().get("hotspot") == "1":
         skip("state", "the radio is in hotspot mode")
     nxdn_old = check_built(radio, mode)
-    order = ([ref] if ref else []) + [mode]
+    order = ("fm", mode)
     for m in order:
         need_receiver(sdr_bench, m, mhz)
+    if mode == "dmr":
+        radio.dmr_vfo(hz)       # the bench's color code and talk group, whatever the VFO was left on
     carriers = {}
     with radio.vfo_session():
         L = radio.link
@@ -238,17 +240,14 @@ def test_tx_carrier_mode(radio, sdr_bench, pytestconfig, mode):
         finally:
             if nxdn_old is not None:
                 L.nxdn_settings(**nxdn_old)
-    dig = carriers[mode][0]
+    base, dig = carriers["fm"][0], carriers[mode][0]
     tol = round(MODE_TOL_PPB * mhz / 1000)
-    if ref:
-        base = carriers[ref][0]
-        print(f"{mhz} MHz: {ref} {base:+d} Hz, {mode} {dig:+d} Hz, {mode} - {ref} {dig - base:+d} Hz (limit +-{tol})")
+    print(f"{mhz} MHz: fm {base:+d} Hz, {mode} {dig:+d} Hz, {mode} - fm {dig - base:+d} Hz (limit +-{tol})")
     max_foff = pytestconfig.getoption("--max-foff")
     for m, (c, tol_hz, _) in carriers.items():
         lim = max_foff + (tol_hz or 0.0)
         assert abs(c) < lim, f"{m}: carrier offset {c:+d} Hz (limit {lim:.0f} Hz)"
-    if ref:
-        assert abs(dig - base) <= tol, f"{mode}'s carrier is {dig - base:+d} Hz from {ref}'s (limit +-{tol} Hz)"
+    assert abs(dig - base) <= tol, f"{mode}'s carrier is {dig - base:+d} Hz from FM's (limit +-{tol} Hz)"
 
 
 # The second DMR over must decode at least this share of the first's bursts: a mode that leaves the modulator or the
@@ -256,9 +255,9 @@ def test_tx_carrier_mode(radio, sdr_bench, pytestconfig, mode):
 SWITCH_BURSTS_MIN = 0.8
 
 SWITCH_MODES = [
-    pytest.param("p25", marks=pytest.mark.feature("p25")),
-    pytest.param("nxdn4800", marks=pytest.mark.feature("nxdn")),
-    pytest.param("nxdn9600", marks=pytest.mark.feature("nxdn")),
+    pytest.param("p25", marks=[pytest.mark.feature("p25"), pytest.mark.needs_switch("P25", "IMBE")]),
+    pytest.param("nxdn4800", marks=[pytest.mark.feature("nxdn"), pytest.mark.needs_switch("NXDN")]),
+    pytest.param("nxdn9600", marks=[pytest.mark.feature("nxdn"), pytest.mark.needs_switch("NXDN")]),
 ]
 
 
@@ -282,6 +281,8 @@ def test_dmr_after_mode(radio, sdr_bench, pytestconfig, mode):
     check_built(radio, "dmr")
     nxdn_old = check_built(radio, mode)
     need_receiver(sdr_bench, "dmr", mhz)
+    radio.dmr_vfo(hz)
+    calls = "p25.tx_calls" if mode == "p25" else "nxdn.tx_calls"
     res = []
     with radio.vfo_session():
         L = radio.link
@@ -296,24 +297,20 @@ def test_dmr_after_mode(radio, sdr_bench, pytestconfig, mode):
                 if m == "dmr":
                     c, sdr = dmr_watch(radio, sdr_bench, mhz)
                     n = len(sdr.get("bursts") or [])
-                    res.append((m, c, n))
-                    print(f"\n{m} over {len(res)}: {n} bursts, carrier {c} Hz")
+                    res.append((c, n))
+                    print(f"\ndmr over {len(res)}: {n} bursts, carrier {c} Hz")
                 else:
                     with sdr_bench.lease():
-                        t0 = time.monotonic()
-                        L.ptt(True, int(PTT_S * 1000) + 300)    # the firmware releases it if the host is lost
-                        try:
-                            radio.wait_for(lambda x: x.get("state") == "tx", timeout=2, what=f"{m} keyed")
-                            time.sleep(max(0.0, PTT_S - (time.monotonic() - t0)))
-                        finally:
-                            L.ptt(False)
+                        radio.ptt_for(PTT_S)
                         radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
-                    res.append((m, None, None))
+                    now = radio.view([calls.split(".")[0]])
+                    sent = (as_int(now.get(calls)) or 0) - (as_int(v.get(calls)) or 0)
+                    assert sent == 1, f"{m}: the radio counted {sent} calls sent"
                     print(f"\n{m}: keyed {PTT_S} s")
         finally:
             if nxdn_old is not None:
                 L.nxdn_settings(**nxdn_old)
-    (_, c1, n1), _, (_, c2, n2) = res
+    (c1, n1), (c2, n2) = res
     tol = round(MODE_TOL_PPB * mhz / 1000)
     assert n1 > 0 and c1 is not None, "the first DMR over: the bench decoded no burst"
     assert n2 >= SWITCH_BURSTS_MIN * n1, f"DMR after {mode}: {n2} bursts decoded, {n1} before it"

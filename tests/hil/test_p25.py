@@ -640,6 +640,8 @@ def rx_call(radio, sdr_bench, pytestconfig, extra=(), framer=None, offset_hz=0):
                 done = tx.wait(n / 4800 + 30)
             if float(done.get("offset_hz") or 0) != offset_hz:
                 skip("bench", f"the bench board sent no carrier offset (its done record: {done})")
+            if offset_hz:       # clip_hz limits the offset and the deviation together: one side is cut first
+                print(f"\nthe bench cut {done.get('clipped')} samples to {done.get('clip_hz')} Hz")
             v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25"),
                                 what="the reception ended")
         finally:
