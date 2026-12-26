@@ -192,8 +192,11 @@ channel it stopped on is the one copied).
 ## 3. Talker alias
 
 Receive: header (FLCO 4) and blocks 1-3 (FLCO 5-7) in the embedded LC, in any order, all four formats. 7-bit text
-starts at the header's first data bit; ISO 8-bit, UTF-8 and UTF-16 (big endian) at its second. Characters outside
-printable ASCII show as one `?` each (a UTF-8 multi-byte sequence or a UTF-16 surrogate pair is one character). The
+starts at the header's first data bit; ISO 8-bit, UTF-8 and UTF-16 (big endian) at its second. UTF-8 and
+UTF-16 aliases are decoded to UTF-8 text and kept: a UTF-8 multi-byte sequence or a UTF-16 surrogate pair is one
+character. An undecodable sequence shows as one `?` for that sequence only; ISO 8-bit keeps its printable Latin-1
+bytes. With `LANG_ZH` a character in the CJK table renders, one outside it draws a box; without it, a Chinese alias
+draws as boxes. The
 announced length counts characters, but some senders count UTF-8 bytes or overstate it, so an alias also counts as
 complete at the first zero character (padding) or once all four parts are in. A different header (format or length)
 starts a new alias; a new talker resets it.
@@ -268,7 +271,12 @@ checksum failed is enough to mark the call encrypted. Nor for
 
 ## 5. Privacy
 
-Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255) and Anytone 16-bit BP (`dmrPrivacy.c`). The keystream
+Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255), Anytone 16-bit BP and the Kenwood 15-bit bit
+scrambler (key 1-32767) (`dmrPrivacy.c`). The Kenwood scheme carries no PI header: a call is marked only by the
+privacy service option, like Motorola BP. Its keystream is the NXDN scrambler LFSR (X^15+X+1; the key is the seed,
+the output is the state's least significant bit, and the XOR of the two lowest stages feeds the top stage),
+restarted at each superframe with frame n at keystream offset n*49, XORed onto all 49 parameter bits. This
+synchronisation is inferred from the NXDN form and awaits on-air confirmation against a Kenwood radio. The keystream
 is XORed onto the 49 AMBE+2 parameter bits of each frame by superframe position: on TX as the burst is queued (the
 encoder's bits as they are), on RX before the voice sink (after the FEC decode, `core/dmr/ambe/ambeFec.c`). With a key
 loaded our calls carry FID 0x10 and the privacy service option (0x40), and received calls with the privacy service

@@ -4223,6 +4223,11 @@ msgid "{16-bit (0-65535)|16-bit}"
 msgstr "{16-bit (0-65535)|16-bit}"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_KEY_TYPE_15_BIT"
+msgid "{15-bit (1-32767)|15-bit}"
+msgstr "{15-bit (1-32767)|15-bit}"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER"
 msgid "Speaker"
 msgstr "Haut-parleur"

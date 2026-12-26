@@ -521,8 +521,47 @@ static void testCalls(void)
 	      "9600: starts %u voice %u facch fails %u", got.starts, got.voice, st.facch_fail);
 }
 
+// The over-the-air alias: fragments in any order, adopted whole only when the checksum holds
+static void testAlias(void)
+{
+	static const uint8_t car[4][9] = {
+		{ 0x3F, 0x68, 0x82, 4, 0x14, 'C', 'a', 'r', ' ' },
+		{ 0x3F, 0x68, 0x82, 4, 0x24, '4', 0, 0, 0 },
+		{ 0x3F, 0x68, 0x82, 4, 0x34, 0, 0, 0, 0 },
+		{ 0x3F, 0x68, 0x82, 4, 0x44, 0, 0, 0x01, 0x6A },
+	};
+	// A six-character Big5 name, its checksum 0x0867
+	static const uint8_t big5[4][9] = {
+		{ 0x3F, 0x68, 0x82, 4, 0x14, 0xB9, 0xC5, 0xB8, 0x71 },
+		{ 0x3F, 0x68, 0x82, 4, 0x24, 0xA5, 0xAB, 0xAE, 0xF8 },
+		{ 0x3F, 0x68, 0x82, 4, 0x34, 0xA8, 0xBE, 0xA7, 0xBD },
+		{ 0x3F, 0x68, 0x82, 4, 0x44, 0, 0, 0x08, 0x67 },
+	};
+	nxdn_alias_rx_t a;
+	char out[NXDN_ALIAS_BYTES];
+
+	memset(&a, 0, sizeof a);
+	CHECK(!nxdn_alias_rx(&a, car[2], out) && !nxdn_alias_rx(&a, car[0], out) && !nxdn_alias_rx(&a, car[3], out),
+	      "alias: a part completes nothing");
+	CHECK(nxdn_alias_rx(&a, car[1], out) && strcmp(out, "Car 4") == 0, "alias: \"%s\"", out);
+	// A wrong checksum is not adopted
+	memset(&a, 0, sizeof a);
+	uint8_t bad[9];
+
+	memcpy(bad, car[3], sizeof bad);
+	bad[8] ^= 1;
+	CHECK(!nxdn_alias_rx(&a, car[0], out) && !nxdn_alias_rx(&a, car[1], out) && !nxdn_alias_rx(&a, car[2], out) &&
+	      !nxdn_alias_rx(&a, bad, out), "alias: a wrong checksum completes nothing");
+	// Big5 comes out as UTF-8
+	memset(&a, 0, sizeof a);
+	for (int i = 0; i < 3; i++)
+		CHECK(!nxdn_alias_rx(&a, big5[i], out), "alias big5: a part completes nothing");
+	CHECK(nxdn_alias_rx(&a, big5[3], out) && strcmp(out, "嘉義市消防局") == 0, "alias big5: \"%s\"", out);
+}
+
 int main(void)
 {
+	testAlias();
 	testScrambler();
 	testSyncs();
 	testLich();

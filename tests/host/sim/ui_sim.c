@@ -1867,6 +1867,7 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	if (group)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
+	view.dmr.alias[RADIO_ALIAS_MAX] = '\0';	// strncpy does not terminate on an exact fit
 	rx_on = true;
 	if (!group) {
 		ui_event_t ev;
@@ -3166,7 +3167,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_P25
 	memset(&view.p25, 0, sizeof view.p25);
-	view.p25.rx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
+	view.p25.rx_nac = 0xF7E;	// the P25 settings' defaults (radio_p25.c): NAC F7E (any), talk group 1
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;

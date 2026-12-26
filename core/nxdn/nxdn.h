@@ -71,6 +71,8 @@
 #define NXDN_MSG_TX_REL_EX	0x07
 #define NXDN_MSG_TX_REL		0x08
 #define NXDN_MSG_IDLE		0x10
+#define NXDN_MSG_PROP_FORM	0x3F	// proprietary form: MFID, then the maker's own message
+#define NXDN_MFID_KENWOOD	0x68
 // Call type (6.5.x)
 #define NXDN_CALL_BROADCAST	0
 #define NXDN_CALL_GROUP		1		// conference group call
@@ -186,6 +188,28 @@ extern const air_mode_t nxdn_air_mode_9600;	// 9600 bit/s (4800 symbols/s, 12.5 
 void nxdn_rx_init(nxdn_rx_t *rx, uint8_t ran, void (*frame)(const nxdn_rx_frame_t *f, void *ctx), void (*lost)(void *ctx),
 		  void *ctx);
 
+// ── The over-the-air alias (nxdn_alias.c) ──
+#define NXDN_ALIAS_RAW		14	// alias bytes, zero padded, then a 16-bit checksum
+#define NXDN_ALIAS_FRAGS	4	// fragments of 4 bytes: 14 alias bytes and the checksum
+#define NXDN_ALIAS_BYTES	43	// as UTF-8: 14 bytes of Big5 are 7 characters of 3 bytes, and the NUL
+
+typedef struct {
+	uint8_t count;		// fragments the message says it has, 0 none in hand
+	uint8_t have;		// bit k: fragment k + 1 is in
+	uint8_t raw[NXDN_ALIAS_FRAGS * 4];
+} nxdn_alias_rx_t;
+
+// A layer 3 message: true when it completes an alias, whose text (UTF-8) is in out (NXDN_ALIAS_BYTES)
+bool nxdn_alias_rx(nxdn_alias_rx_t *a, const uint8_t *msg, char *out);
+
+// Big5 codes of the glyph table's characters, sorted (nxdn_big5.c)
+typedef struct {
+	uint16_t big5, cp;
+} nxdn_big5_t;
+
+extern const nxdn_big5_t nxdn_big5_table[];
+extern const uint16_t nxdn_big5_count;
+
 // ── A call ──
 typedef struct {
 	uint8_t ran;		// of the frame that opened it
@@ -193,6 +217,7 @@ typedef struct {
 	bool have_vcall;	// the fields below are in
 	bool iv;		// a VCALL_IV was seen (DES or AES)
 	nxdn_vcall_t vcall;
+	char alias[NXDN_ALIAS_BYTES];	// the caller's over-the-air alias as UTF-8, "" until heard whole
 	int16_t rssi_dbm;
 } nxdn_call_t;
 
@@ -225,6 +250,7 @@ typedef struct {
 	// at once
 	nxdn_vcall_t sf_vcall;
 	bool sf_vcall_seen;
+	nxdn_alias_rx_t alias_rx;	// the call's alias fragments as they come in
 	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
 	nxdn_call_stats_t stats;

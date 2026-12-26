@@ -27,6 +27,7 @@ typedef enum
 	DMR_PRIVACY_OFF = 0,
 	DMR_PRIVACY_MOTOROLA_BP,  // Motorola Basic Privacy, key 1-255
 	DMR_PRIVACY_ANYTONE_BP,   // Anytone 16-bit Basic Privacy, key 0x0000-0xFFFF
+	DMR_PRIVACY_KENWOOD_15,   // Kenwood 15-bit bit scrambler, key 1-32767
 	DMR_PRIVACY_NUM_TYPES
 } dmrPrivacyType_t;
 
