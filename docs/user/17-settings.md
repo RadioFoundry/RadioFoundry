@@ -41,7 +41,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Tone volume | 0 to 10 | 5 | The loudest the radio's beeps get. Beeps follow the speaker volume up to this level, so turning the volume down makes them quieter too. On some radios beeps stop getting louder above volume step 7, so voice can be turned up without louder beeps. On others, beeps always play at this level unless the volume is all the way down ([Radios](23-radios.md)) | Works |
 | Talk permit tone | On, Off | On | The beep when a DMR, P25, NXDN or YSF transmission starts ([DMR](09-dmr.md#the-talk-permit-tone)) | Works |
 | Call end tone | On, Off | On | The two-note beep when a DMR call you heard ends | Works |
-| TOT warning tone | On, Off | On | The beep a few seconds before the transmit time-out cuts a transmission | Works |
+| TOT warning tone | On, Off | On | The beep a few seconds before the transmit time-out cuts a transmission. Some radios cannot beep while they transmit a digital call, so there only the screen warns you ([Radios](23-radios.md)) | Works |
 | Battery tone | On, Off | On | The beeps for a low and a critical battery | Works |
 | TX denied tone | On, Off | On | The low tone when the radio refuses PTT or the time-out cuts a transmission | Works |
 | Scan stop tone | On, Off | Off | A short beep when a scan stops on a signal | Works |
@@ -285,7 +285,7 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
   other makes of radio may play them differently. Try it with a second radio before you rely on it.
 - An end tone on air counts in the transmit time-out.
 - On a radio that cannot beep while it transmits, the start tone on the speaker plays just before the radio keys, in
-  the digital modes and in FM. The radio stays on the receive frequency while it plays (at most about a second), the carrier
+  the digital modes and in FM (some radios have no start tone in DMR, see [Radios](23-radios.md)). The radio stays on the receive frequency while it plays (at most about a second), the carrier
   follows, and a **PTT** let go meanwhile never keys. Where the radio has a tone sidetone, an FM start tone set to
   Speaker + air is the one that goes on air, heard as it goes, so it keys at once.
 - Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.

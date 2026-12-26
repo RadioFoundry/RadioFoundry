@@ -1248,7 +1248,9 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 
 const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,
-	.mic_settle_ms = 20,	// PTB14 switches to the codec at the key-up when no talk permit plays before it
+	// PTB14 switches to the codec at the key-up when no talk permit plays before it. The core doesn't know which key-ups
+	// those are, so every one is muted this long. Nothing switches on a board that sets the pin by the mode
+	.mic_settle_ms = BOARD_PATH_PIN_BY_MODE ? 0 : 20,
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

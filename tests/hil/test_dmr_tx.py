@@ -501,6 +501,8 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
     v = radio.view()
     if v.get("ch.no_beep") == "1":
         skip("state", f"the channel on {freq} MHz turns its beeps off (no beep): no talk permit to judge")
+    if d.get("dmr.permit_tone") == "0":
+        skip("no_hw", "this radio has no talk permit tone in DMR (dmr.permit_tone=0)")
     own = int(d["dmr.own_id"])
     # A volume at zero drops the beep before it is counted: hold one for the over, then put back what was in force
     f = radio.view(["features"])

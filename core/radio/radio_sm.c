@@ -7796,6 +7796,9 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 				radio_p25_trunk_talk_end();	// released meanwhile
 			} else if (!p25t_tx_ok(hz)) {
 				radio_p25_trunk_talk_end();
+#if PREKEY
+				sm->pre_go = 0;
+#endif
 				deny(sm, TXDENY_BAND);
 			} else {
 				sm->p25_talk = true;
@@ -8129,6 +8132,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 	sm->ptt = false;
 	activity(sm, now_ms);
 #if PREKEY
+	sm->pre_go = 0;		// a trunked grant's tone that no key-up followed: the next PTT plays its own
 	if (sm->pre_ms != 0) {
 		sm->pre_ms = 0;		// let go before it keyed: nothing went on air, so no end tone
 #if CONFIG_P25_TRUNK

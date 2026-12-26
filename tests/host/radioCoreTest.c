@@ -11104,6 +11104,13 @@ static void test_p25_trunk_tx(void)
 	run(2000);
 	CHECK(b1.played == b0.played + 2 && hw.tx_calls == requests && !hw.keyed && sm.view.state == RS_IDLE);
 	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && v->treq == P25_REQ_IDLE);
+	// A tone that ended without a key-up (the receiver owed a retune) isn't the next PTT's
+	req(RREQ_PTT, 1);
+	run(5);
+	sm.pre_go = 1;
+	req(RREQ_PTT, 0);
+	run(2000);
+	CHECK(sm.pre_go == 0 && !hw.keyed && hw.rx_hz == TS_CC1 && v->treq == P25_REQ_IDLE);
 	// The grant lost while the tone plays: denied, and the held PTT asks for no other channel
 	req(RREQ_PTT, 1);
 	for (waited = 0; b1.played == b0.played + 2 && waited < 1000; waited += 5) {
