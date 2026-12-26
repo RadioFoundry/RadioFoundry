@@ -3,6 +3,7 @@
 // Bell 202 AFSK on PCM (afsk.h)
 #include <string.h>
 #include "aprs/afsk.h"
+#include "dsp/fxp.h"
 
 // sin(2 pi i / 256) x 32767
 static const int16_t sine[256] = {
@@ -35,9 +36,16 @@ void afsk_mod_init(afsk_mod_t *m, uint32_t rate)
 	m->rate = rate;
 }
 
+void afsk_mod_mark_gain(afsk_mod_t *m, uint16_t q12)
+{
+	m->mark_q12 = q12;
+}
+
 size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, int16_t *out, size_t max)
 {
 	uint32_t inc_mark = phase_inc(AFSK_MARK_HZ, m->rate), inc_space = phase_inc(AFSK_SPACE_HZ, m->rate);
+	// Full scale: the gain never wraps a sample
+	int32_t amp_mark = m->mark_q12 ? fxp_clamp(((int32_t)amp * m->mark_q12) >> 12, -32767, 32767) : amp;
 	size_t n = 0;
 	while (n < max) {
 		uint32_t bit = (uint32_t)(((uint64_t)m->sample * AFSK_BAUD) / m->rate);
@@ -45,8 +53,9 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 			break;
 		}
 		m->bit = bit;
-		out[n++] = (int16_t)(((int32_t)amp * sine[m->phase >> 24]) / 32767);
-		m->phase += hdlc_tone_bit(tones, bit) ? inc_mark : inc_space;
+		bool mark = hdlc_tone_bit(tones, bit);
+		out[n++] = (int16_t)(((mark ? amp_mark : (int32_t)amp) * sine[m->phase >> 24]) / 32767);
+		m->phase += mark ? inc_mark : inc_space;
 		m->sample++;
 	}
 	return n;
