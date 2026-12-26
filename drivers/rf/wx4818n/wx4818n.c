@@ -205,6 +205,11 @@ void wx4818n_path(wx4818n_t *c, bool tx, bool digital)
 #define R19_BASE	0x0381u
 #define R19_ANALOG	0x0020u
 #define R19_DIGITAL	0x0004u
+// 0x19 for FM voice transmit: bit 5 clear, as the manufacturer's firmware keys the voice (with it set, as the receive
+// path leaves it, the voice is muffled and low; #2279)
+#define R19_TX_VOICE	(R19_BASE & ~(R19_ANALOG | R19_DIGITAL))
+// 0x11 in FM transmit, as the manufacturer's firmware writes it: at 0 the voice over-deviates (#2279)
+#define R11_TX_VOICE	0x041Au
 
 void wx4818n_mode(wx4818n_t *c, bool digital)
 {
@@ -372,7 +377,7 @@ void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word)
 	} else {
 		// 0x11 and 0x18 take their transmit words: the receive words (0x041A, 0x006E) muffle and quiet the voice
 		wr(c, WX4818N_REG_MIC, (uint16_t)(0xA380u | word));
-		wr(c, 0x11, 0x0000);
+		wr(c, 0x11, R11_TX_VOICE);
 		wr(c, 0x18, 0x0068);
 	}
 }
@@ -382,7 +387,7 @@ void wx4818n_line_in(wx4818n_t *c, bool on, const wx4818n_line_t *l)
 	if (on || l->mic_word != 0) {
 		wr(c, WX4818N_REG_MIC, on ? WX4818N_R10_LINE : l->mic_word);
 	}
-	wr(c, 0x11, on ? WX4818N_R11_LINE : 0x0000u);
+	wr(c, 0x11, on ? WX4818N_R11_LINE : R11_TX_VOICE);
 	wr(c, 0x18, on ? WX4818N_R18_LINE : 0x0068u);
 	if (l->digital_bit) {
 		wr(c, 0x19, (uint16_t)(((R19_BASE | R19_ANALOG) & ~R19_DIGITAL) | (on ? R19_DIGITAL : 0u)));
@@ -609,6 +614,7 @@ void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t 
 	if (t->digital) {
 		wx4818n_tx_drive(c, 0, 0);
 	} else {
+		wr(c, 0x19, R19_TX_VOICE);
 		wx4818n_compander(c, false, true);
 		wx4818n_tx_drive(c, drive, level);
 	}

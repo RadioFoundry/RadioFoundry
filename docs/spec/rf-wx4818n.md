@@ -101,9 +101,9 @@ The transmit sequence, in order:
 | 2 | transmit path (`wx4818n_path(tx)`): equalizer rows for analog |
 | 3 | mode words (0x2A, 0x19) and channel words |
 | 4 | 0x5C = 1 |
-| 5 | microphone: analog 0x10 = 0xA380 \| level, 0x11 = 0x0000, 0x18 = 0x0068 (0x041A and 0x006E are the receive words); digital 0x10 = 0xA3E0, 0x11 = 0x0423 |
+| 5 | microphone: analog 0x10 = 0xA380 \| level, 0x11 = 0x041A, 0x18 = 0x0068 (0x006E is the receive word); digital 0x10 = 0xA3E0, 0x11 = 0x0423. The manufacturer's Mic Gain 1 to 5 are levels 0x1F, 0x22, 0x25, 0x2C, 0x2F |
 | 6 | sub-audio (section 6) |
-| 7 | analog: compander off, then the drive: 0x31 = level \| 0x1000 (0 = off) and the sub-audio level 0x2E = level \| 0xC000. Digital: 0x31 = 0 |
+| 7 | analog: 0x19 = 0x0381 (bit 5 clear, the voice key-up's mode word), compander off, then the drive: 0x31 = level \| 0x1000 (0 = off) and the sub-audio level 0x2E = level \| 0xC000. Digital: 0x31 = 0 |
 | 8 | VCO range, 0x2B = 0x708D analog or 0xF08D digital, 0x56 = 2 |
 
 **The drive and the tone level are 16-bit words,** not the QA4818N class's calibration bytes: with bytes that small a second
@@ -177,7 +177,7 @@ The audio input pin (`wx4818n_line_in`) replaces the microphone in FM transmit:
 | Register | Line in | Line out |
 |---|---|---|
 | 0x10 | 0xA0A3, the line's gain at its linear top | kept until the next microphone set-up: the gain settles over hundreds of ms |
-| 0x11 | 0x000A | 0x0000 |
+| 0x11 | 0x000A | 0x041A |
 | 0x18 | 0x2068: bit 13 takes the pin around the voice filters | 0x0068 |
 | 0x19 | 0x03A5, the analog mode word with bit 2 | 0x03A1 |
 
