@@ -65,6 +65,7 @@ static uint32_t last_host_ms;		// the host's last frame taken for the air
 static bool enq_open;			// a call from the host is open on the queue side (no terminator yet)
 static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
+static bool enq_voice;			// ... and there is one since the call's header
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there
 static dmrBurst_t data_store[DMR_DATA_MAX_BURSTS];
@@ -699,6 +700,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			memcpy(enq_lc, info, LC_LEN);
 			enq_open = true;
 			enq_index = 5;	// burst A next
+			enq_voice = false;
 			last_net_ms = last_host_ms = now_ms;
 			return 0;
 		}
@@ -714,7 +716,26 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			enq_open = false;
 			last_net_ms = last_host_ms = now_ms;
 			return 0;
-		case DMR_TYPE_PI_HEADER:
+		case DMR_TYPE_PI_HEADER: {
+			// An encrypted call's algorithm, key ID and MI: sent on, or no receiver can decode it (gotchas 8.2).
+			// Not between two voice bursts: it would push the rest of the superframe back a burst. Not a damaged one:
+			// a chip that makes the CRC itself would send a wrong key ID or MI as a good one
+			if (!enq_open || enq_voice || dmrFecBptcDecode(frame, info) < 0 ||
+			    !dmr_crc16_ok(info, DMR_CRC_MASK_PI)) {
+				return 0;
+			}
+			if (ring_count >= VOICE_RING) {
+				tx_overflow = true;
+				return MMDVM_NAK_FULL;
+			}
+			tx_item_t *it = ring_push();
+			it->kind = DMR_BURST_PI_HEADER;
+			it->voice_index = 0;
+			it->len = sizeof(info);
+			memcpy(it->payload, info, sizeof(info));
+			last_net_ms = last_host_ms = now_ms;
+			return 0;
+		}
 		case DMR_TYPE_IDLE:
 			return 0;		// taken and dropped: the radio makes its own (gotchas 8.2)
 		default: {
@@ -756,6 +777,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 	it->len = DMR_VOICE_BYTES;
 	frame_to_voice(frame, it->payload);
 	enq_index = index;
+	enq_voice = true;
 	last_net_ms = last_host_ms = now_ms;
 	return 0;
 }
@@ -827,7 +849,7 @@ static bool queue_item(const tx_item_t *it)
 
 	b.kind = it->kind;
 	b.voice_index = it->voice_index;
-	b.host_crc = false;
+	b.host_crc = it->kind == DMR_BURST_PI_HEADER;	// its CRC is the host's (an LC goes without its checksum)
 	b.sync_override = DMR_SYNC_NONE;
 	b.len = it->len;
 	memcpy(b.payload, it->payload, it->len);

@@ -272,7 +272,8 @@ never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#y
 **Open File** takes:
 
 - a codeplug file (`.bin`) saved by the editor, `tools/cps_client.py read` or a TFTP read;
-- a backup from the web installer (`.zip`);
+- a backup from the web installer (`.zip`) that includes the radio's data flash;
+- a dump of the radio's data flash. On a radio with NAND storage a dump can't be opened: use **Read from Radio**;
 - a qdmr codeplug (`.yaml`);
 - a channel list saved by CHIRP (`.csv`), or a CHIRP image (`.img`) of a radio the editor can read;
 - CSV files, one table each, or a `.zip` of them;
@@ -308,7 +309,8 @@ tab's settings other than the ARS server and IP gateway in one change, so one **
 Afterwards the editor lists what it changed or left out, such as scan lists, encryption keys and names that were
 shortened. Saving as qdmr YAML lists what qdmr's format can't hold: SFR settings, power levels qdmr has no name for,
 and locations, which are rounded to 6-character grid locators (about 5 km). The Tools page converts between qdmr YAML
-and codeplug files too, and converts an original firmware codeplug to either.
+and codeplug files too, and converts an original firmware codeplug to either. It takes the same codeplug files, dumps
+and backups as the editor.
 
 The Tools page also saves the codeplug in a radio backup as a codeplug file, with its DMR ID database. One conversion
 leaves out the encryption keys. The other, whose file name ends in `-keys`, includes the keys of the codeplug's systems,

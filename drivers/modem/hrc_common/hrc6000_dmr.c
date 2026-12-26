@@ -36,6 +36,7 @@
 #define R_INT_FLAGS	0x82
 #define R_INT_CLEAR	0x83
 #define R_VOICE_ABN	0x98
+#define P2_BURST_F	0x29	// page 2, not a register: voice burst F's embedded field, 4 bytes
 
 // 0x40
 #define L2_PASSIVE	0xC3	// TX + RX enabled, timing follows received bursts
@@ -670,6 +671,10 @@ static void setup_burst(hrc6000_dmr_t *e, const dmr_tx_burst_t *b)
 			len = len < size ? len : size;
 		}
 		write_page2(e, 0x00, b->payload, len, size);
+		uint8_t f[4];
+		if (dmrFecPrivacyFieldOfHeader(kind, b->payload, b->len, f)) {
+			write_page2(e, P2_BURST_F, f, sizeof(f), sizeof(f));
+		}
 		if (kind == DMR_BURST_TERMINATOR_LC) {
 			uint8_t frame[DMR_VOICE_BYTES];
 			memcpy(frame, ambe_silence, sizeof(frame));
@@ -3054,6 +3059,10 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		if (e->dev->chip->tx_begin != NULL) {
 			e->dev->chip->tx_begin(e->dev, hrc6000_dmr_access_reg(access));
 		}
+		// No key in burst F until a PI header is sent (setup_burst): the chip sends TX RAM 0x29-0x2C as it is
+		// (modem-hrc6000.md 6.2)
+		static const uint8_t null_f[4];
+		write_page2(e, P2_BURST_F, null_f, sizeof(null_f), sizeof(null_f));
 		e->reg40 = timing == DMR_TIMING_OWN ? L2_ACTIVE : L2_PASSIVE;
 		if (timing == DMR_TIMING_OWN) {
 			w(e->dev, R_L2_CTL, L2_ACTIVE);

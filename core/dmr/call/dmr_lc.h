@@ -86,16 +86,26 @@ void dmr_lc_encode_full(const uint8_t lc[DMR_LC_BYTES], uint8_t mask, uint8_t ou
 // -1 uncorrectable. lc gets the (corrected) LC either way
 int dmr_lc_decode_full(const uint8_t in[DMR_LC_FULL_BYTES], uint8_t mask, uint8_t lc[DMR_LC_BYTES]);
 
-// --- CRC-CCITT (B.3.7): fec_crc_ccitt (fec/crc16.h), then XOR the data type mask ---
+// --- CRC-CCITT (B.3.7, fec/crc16.h) with the data type's mask (B.3.12) ---
 
 // buf[0..9] -> buf[10..11] = CRC ^ mask, MSB first
-void dmr_crc16_append(uint8_t buf[12], uint16_t mask);
+static inline void dmr_crc16_append(uint8_t buf[12], uint16_t mask)
+{
+	fec_crc_append(buf, 10, mask);
+}
+
 // Its check: buf[10..11] == CRC(buf[0..9]) ^ mask
-bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask);
+static inline bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask)
+{
+	return fec_crc_ok(buf, 10, mask);
+}
+
 #define DMR_CRC_MASK_CSBK		0xA5A5
 #define DMR_CRC_MASK_MBC_HEADER		0xAAAA
 #define DMR_CRC_MASK_DATA_HEADER	0xCCCC
 #define DMR_CRC_MASK_PI			0x6969	// PI header (data type 0)
+#define DMR_CRC_MASK_MBC_HDR	0xAAAA
+#define DMR_CRC_MASK_DATA_HDR	0xCCCC
 
 // BS_Dwn_Act CSBK (CSBKO 0x38, LB = 1, FID 0, any BS) from own_id, with its masked CRC: 12 octets
 void dmr_csbk_bs_activation(uint32_t own_id, uint8_t out[12]);
