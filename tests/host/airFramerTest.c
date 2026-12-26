@@ -237,6 +237,35 @@ static void testFixedFrames(void)
 	}
 }
 
+// Frame times to the microsecond: whole symbols times 1,000,000 / rate, rounded down, at every symbol rate a mode uses
+static void testFrameTimes(void)
+{
+	static const uint16_t rates[] = { 1200, 2400, 4800, 6000 };
+
+	for (uint8_t k = 0; k < sizeof(rates) / sizeof(rates[0]); k++) {
+		uint32_t at;
+
+		mode_p25ish();
+		mode.profile.sym_rate = sym_rate = rates[k];
+		st_reset();
+		st_random(77);
+		at = st_frames(20, 200);
+		begin(200, true);
+		feed(0, st_n, AIR_CHUNK_SYMS_MAX, &CLEAN);
+		CHECK(nseen == 20, "rate %u: %u frames", rates[k], nseen);
+		for (uint16_t i = 0; i < nseen; i++) {
+			// The first frame's time counts back from its sync's last symbol; from then on each frame's first symbol
+			// gives it. A symbol's time is its chunk's plus the symbols before it
+			uint32_t sym = at + 200u * i + (i ? 0 : 23), in = sym % AIR_CHUNK_SYMS_MAX;
+			uint32_t t = T0_US + (uint32_t)((uint64_t)(sym - in) * 1000000 / sym_rate) +
+				(uint32_t)((uint64_t)in * 1000000 / sym_rate) - (i ? 0 : 23u * 1000000 / sym_rate);
+
+			CHECK(seen[i].t_us == t, "rate %u frame %u at %u us, not %u", rates[k], i, (unsigned)seen[i].t_us, (unsigned)t);
+		}
+	}
+	sym_rate = 4800;
+}
+
 // Other deviations, a tuning error and noise: the levels come from the sync
 static void testLevels(void)
 {
@@ -803,6 +832,7 @@ static void testTx(void)
 int main(void)
 {
 	testFixedFrames();
+	testFrameTimes();
 	testLevels();
 	testLowLevel();
 	testFlippedSync();

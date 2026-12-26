@@ -29,7 +29,10 @@ $(error boards/$(BOARD)/board.mk: MCU must name a supported part (gd32f303, at32
 endif
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
 # The link's code generation (LTO) puts every function in its own section too, or text_hot.ld can't place the hot ones
-LTO_LD_EXTRA := -ffunction-sections -fdata-sections
+LTO_LD_EXTRA := -ffunction-sections
+# The task stacks and kernel objects (core/app/rtos_static.h) in a section of their own: common.ld keeps it above the
+# flash stub's copy
+MCU_DEFS += -DRFOUNDRY_RTOS_RAM_SECTION='".rtos_ram"'
 LDSCRIPT ?= boards/$(BOARD)/memory.ld
 
 # The USB device stack, built only with CONFIG_USB. The USBD core is the STM32F103's (stm32f1xx.h here says where)
@@ -40,7 +43,7 @@ TUSB_SRC := $(TUSB)/tusb.c $(TUSB)/common/tusb_fifo.c $(TUSB)/device/usbd.c \
 	$(TUSB)/portable/st/stm32_fsdev/fsdev_common.c \
 	$(if $(filter y,$(CONFIG_USB_NETWORK)),$(TUSB)/class/net/ncm_device.c)
 
-# platform/cortexm: the shared Cortex-M crash log (crash_cm.c) and FOTA flash port (fota_iflash.c)
+# platform/cortexm: the shared Cortex-M crash log (crash_cm.c), clock (dwt_time.c) and FOTA flash port (fota_iflash.c)
 PLATFORM_DIRS := platform/gd32f30x platform/cortexm
 PLATFORM_INC := -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F -I$(TUSB) -Idrivers/usb
 

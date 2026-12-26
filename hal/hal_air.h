@@ -150,12 +150,15 @@ typedef struct {
 typedef struct {
 	uint32_t records;	// receive records the chip gave (a correlator provider)
 	uint32_t synced;	// ... of those, with a sync detection
-	uint32_t halves;	// FM copy halves taken (a tap provider)
-	uint32_t overruns;	// ... dropped: the task was behind
+	uint32_t halves;	// FM copy halves taken (a tap provider); a board's own tap: the reads of it
+	uint32_t overruns;	// ... dropped: the task was behind; a board's own tap: holes in its samples' times
 	uint32_t chunks;	// chunks handed to the framer (AIR_EV_RX)
 	uint32_t copy_restarts;	// the copy set up again after no half came for a while (a tap provider)
 	uint32_t lost_ms;	// ... the first since start-up or a stats reset: its uptime (0: none) and four words the
 	uint32_t lost_regs[4];	// platform took around the poll that found it, as its provider's spec lists them
+	uint32_t tx_slots;	// transmit: slots or sample buffers sent ...
+	uint32_t tx_underruns;	// ... sent idle mid-transmission: nothing came in time
+	uint32_t tx_stalls;	// transmissions ended because the chip's clock stopped
 } air_rx_counts_t;
 
 // A tap provider receiving this long with no copy half (one comes every few tens of ms), in a session or for the

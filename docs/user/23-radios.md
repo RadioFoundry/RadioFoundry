@@ -13,12 +13,12 @@ and what has been checked on it.
 | [Baofeng DM-1701](#baofeng-dm-1701) | Retevis RT84 | FM, DMR voice and data, text messages, alerts, emergency, scan, the hotspot, single frequency repeating, each split duplex half and the USB network services work on air. Open: standalone SFR and a two-radio split duplex pair. |
 | [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro) |  | FM with CTCSS/DCS, DMR voice with the radio's own codec, DMR data and text, the hotspot, single frequency repeating, the PPP network services and each split duplex half work on air. Open: VHF transmit and VOX. |
 | [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73. |
-| [TYT MD-380](#tyt-md-380) | TYT MD-390, Retevis RT3 | FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, and codeplug and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image. |
+| [TYT MD-380](#tyt-md-380) | TYT MD-390, Retevis RT3 | FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, P25 (conventional and trunked), NXDN and YSF voice, and codeplug and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image. |
 | [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, Retevis RT3S, TYT MD-UV390 Plus 5 W, TYT MD-UV390 Plus 10 W | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Broadcast FM receive, analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
-| [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
+| [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked, Phase 1 and 2), NXDN, YSF and DMR Tier III trunking on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
 <!-- end generated -->
 
@@ -36,7 +36,7 @@ The manual names keys by the job they do. Each radio puts those jobs on its own 
 | **\*** | Quick settings / lock or unlock the keys | **\*** | **\*** | **\*** | **\*** | P1 | **\*** |
 | **#** | Actions / Recent | **#** | **#** | **#** | **#** | P2 | **#** |
 | **0** to **9** | Number keys | Number keys | Number keys | Number keys | Number keys | None | Number keys |
-| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
+| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off. P25, NXDN, YSF: pauses a scan or dual watch while held | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
 | **Talk target** | Talk target picker | Hold **#** | Hold **#** | Hold **#** | Hold **#** | Hold **P2** | Hold **#** |
 | **A/B** | Dual watch: the other channel / dual watch on or off | SK2 | SK2 | SK2 | SK2 | TONE/T.SEL | A/B key, SK2 |
 | **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | None | None | None |
@@ -359,15 +359,22 @@ hear the radio.
 
 ### MD-380 power switch
 
-The power switch is on the volume knob. It is believed to switch the supply directly, so RadioFoundry doesn't see the knob
-turn off. When RadioFoundry switches itself off (auto power off), it drops its power latch. Unchecked on a radio.
+The power switch is on the volume knob. RadioFoundry detects that the knob is off from the battery voltage. Whether auto
+power off can cut the power while the knob is still on hasn't been checked.
 
 ### MD-380 display
 
 A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 
+### P25, NXDN and YSF on the MD-380
+
+The MD-380 receives and transmits P25, NXDN and YSF, and follows P25 trunked systems, Phase 2 voice included. All
+of these modes are in the default image. They were checked on a UHF radio against test equipment, and haven't been tried
+on a live system or on the VHF radio yet.
+
 ### What the MD-380 lacks
 
+- P25 Phase 2 is receive only, as on every radio.
 - CTCSS works on air both ways. DCS isn't checked on a radio yet. A build with `CONFIG_SUBTONE=n` ([build switches](../build-config.md)) opens a channel with a tone on any carrier and sends no tone.
 - No roger beep, 1750 Hz burst or APRS on FM (the transmit tone path isn't written). APRS positions over DMR work.
 - No APRS receive.
@@ -389,7 +396,8 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 ## TYT MD-UV380
 
 Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S, the MD-UV390 Plus 5 W and the MD-UV390 Plus 10 W, with or
-without GPS. **In bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
+without GPS. **In bring-up: the radio-side tests pass on a Retevis RT3S GPS; FM and DMR on air are not checked yet.** It is
+the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
 Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
@@ -401,7 +409,7 @@ Follow [Installing](02-installing.md) with these values.
 
 | Item | MD-UV380 |
 |---|---|
-| Stock firmware file | Any supported TYT or Retevis file: 18.11, 18.16, 19.06, 19.26, 19.74, 219.60 or 219.74 ([the list](../spec/codec-mduv380.md#stock-files)). It gives the bootloader key and the voice codec; the codec is the same in all of them, so any of them works on any of these radios |
+| Stock firmware file | Any supported TYT or Retevis file, 16.06 to 219.74 ([the list](../spec/codec-mduv380.md#stock-files)). It gives the bootloader key and the voice codec; the codec is the same in all of them, so any of them works on any of these radios |
 | Bootloader keys | Hold **PTT** and the side key just above it (SK1) while you turn the radio on |
 | Images | Two: 5 W (the MD-UV380, MD-UV390, RT3S and MD-UV390 Plus 5 W) and 10 W (the MD-UV390 Plus 10 W). rfoundry takes `--option POWER=10w`. **Pick by the label on the radio or its box**: the two versions swap the transmitter's band select and the backlight pins, and the radio can't yet tell them apart reliably, so a wrong image isn't caught. Tools > Diagnostics may show "This firmware may be for another version of this radio" when a byte in the radio's flash suggests the other version. That byte is wrong on some 5 W radios, so the radio still transmits: check the label |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
@@ -464,7 +472,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
-- Nothing is checked on a radio yet: treat every function as untested.
+- Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
+  FM and DMR voice on air are not yet: treat those as untested.
 
 ## Baofeng DM-32UV
 
@@ -597,7 +606,7 @@ There is no rfoundry route.
 
 | The radio runs | What the radio programming utility does |
 |---|---|
-| The original firmware (909E.DBB.EARSAB.018 or .020) | Switches the radio to update mode through the original firmware's diagnostic console: about 4 minutes, with no keys and nothing written to the radio's memory. Then it backs up the whole 2 MB program memory (about a minute), installs, and restarts the radio, as for a radio that runs RadioFoundry. The voice codec is taken from the backup when the version is 020 or one of the 018 builds (2024-05-09 or later). For any other version the backup is still complete; the utility says so and asks for a stock 018 file from the manufacturer, whose codec works on every version |
+| The original firmware (909E.DBB.EARSAB.018, .019 or .020) | Switches the radio to update mode through the original firmware's diagnostic console: about 4 minutes, with no keys and nothing written to the radio's memory. Then it backs up the whole 2 MB program memory (about a minute), installs, and restarts the radio, as for a radio that runs RadioFoundry. The voice codec is taken from the backup when the version is 019, 020 or one of the 018 builds (2024-05-09 or later). For any other version the backup is still complete; the utility says so and asks for a stock 018 file from the manufacturer, whose codec works on every version |
 | Another version of the original firmware, or a radio that does not start | Installs through the factory update mode of the original loader: turn the radio off, hold P1 and press power. The red LED lights and the display stays blank. No backup is taken this way. The loader itself is never written |
 | RadioFoundry | Hands over to a loader in RAM over the debug link (no keys, no power cycle), writes only the changed sectors and restarts the radio. The backup of the program memory is optional |
 | RadioFoundry that does not answer | "Recover at Power-On": RadioFoundry's bootloader answers for half a second at every power-on, and the radio programming utility loads the loader then |
@@ -974,7 +983,8 @@ An AT32 radio can still get its original firmware back: `rfoundry restore-stock 
 
 A handheld for 902-928 MHz with a 16-position channel knob, two side keys and no display. FM receive with CTCSS
 and DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, and APRS transmit work on the radio.
-DMR speech to the speaker isn't checked yet ([hardware and bring-up state](../spec/hardware-rt10.md#9-bring-up-state)).
+P25, NXDN, YSF and trunked channels (P25 Phase 1 and 2, and DMR Tier III) work too, on channels programmed from the computer
+([hardware and bring-up state](../spec/hardware-rt10.md#9-bring-up-state)).
 
 ### Installing on the RT10
 
@@ -1005,6 +1015,12 @@ The cable line is stuck low. The radio won't transmit until the line is released
 
 A programming cable can hold the line low by itself. Then the flash starts whenever that cable is in and stops when it is pulled out, and the radio receives nothing from the computer: use another cable ([Installing](02-installing.md#if-something-goes-wrong)).
 
+### Receiving outside 902-928 MHz
+
+The RT10 also receives on channels programmed from 16 to 575 MHz and from 719 to 1000 MHz, except in and next to the
+US cellular bands (824-849 and 869-894 MHz). The radio can't transmit there. Its receiver is built for 902-928 MHz, so
+expect to hear only strong signals elsewhere. The radio has no AM reception, so aircraft on 108-137 MHz can't be heard.
+
 ### What the RT10 lacks today
 
 - The network over the programming cable (PPP) and the services on it. The cable's line latches when the computer
@@ -1014,6 +1030,7 @@ A programming cable can hold the line low by itself. Then the flash starts whene
   The hotspot is off by default in the RT10 build until that is resolved. A custom build can turn it on, at that risk.
 - GPS. The radio has no receiver, so DMR position reports and LRRP location replies are off by default in the RT10
   build.
+- Satellite tracking. The radio has no display to pick a satellite or show a pass.
 - The battery scale.
 
 ## TYT MD-9600
@@ -1042,9 +1059,9 @@ accepted:
 
 | Radio | Original firmware files |
 |---|---|
-| MD-9600 V1-V3 boards | TYT `MD9600-CSV-V06.09.bin` and the rest of the 06.09, 06.24 and 06.03 files; the older `MD9600-REC-D03.28.bin`, `-D03.29.bin` and `-D04.03.bin` |
+| MD-9600 V1-V3 boards | TYT `MD9600-CSV-V06.09.bin` and the rest of the 06.09, 06.24 and 06.03 files; `MD9600-CSV-V06.bin`, `MD9600-CSV-V05.05.bin`, `MD9600-CSV-GPS-P05.05.bin` and `MD9600-REC-D05.05.bin`; the older `MD9600-REC-D03.28.bin`, `-D03.29.bin` and `-D04.03.bin` |
 | MD-9600 V4 | TYT `MD9600-CSV(V4)-V16.45.bin` and the 16.24 and 16.45 files |
-| MD-9600 V5 and Retevis RT90 | the file the radio came with: TYT `MD9600-CSV(2571V5)-V26.45.bin` and the other 26.45 files, `MD9600-REC(2571V4)-D26.57.bin`, or Retevis `RT90-CSV(2571V5)-V26.41.bin`, `RT90-REC(2571V5)-D26.38.bin`, `RT90-CSV-GPS(2571V5)-P26.41.bin` and `RT90-GPS-REC(2571V5)-S26.42.bin`, or TYT `MD9600-AES-GPS-REC(2571V5)-S126.61.bin` |
+| MD-9600 V5 and Retevis RT90 | the file the radio came with: TYT `MD9600-CSV(2571V5)-V26.45.bin` and the other 26.45 files, `MD9600-REC(2571V4)-D26.57.bin`, `MD9600-REC(2571V5)-D26.80.bin`, `MD9600-AES-REC(2571V5)-D126.61.bin`, or Retevis `RT90-CSV(2571V5)-V26.41.bin`, `RT90-REC(2571V5)-D26.38.bin`, `RT90-CSV-GPS(2571V5)-P26.41.bin` and `RT90-GPS-REC(2571V5)-S26.42.bin`, or TYT `MD9600-AES-GPS-REC(2571V5)-S126.61.bin` |
 
 The CSV, CSV-GPS, REC and GPS-REC variants of one version all work. The full list with hashes is in
 [codec-md9600.md](../spec/codec-md9600.md#stock-files). No V5 radio has run these files yet: the checks so far ran their
@@ -1104,8 +1121,8 @@ runs the display, keys, PTT, transmitter, GPS and FM broadcast receiver. The sec
 listens at the same time as the first, so both VFOs can receive at once. **In development:** there is no release for
 this radio yet.
 
-GD-88 units differ in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer.
-RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
+GD-88 units have a 320x240 or a 220x176 screen, and RadioFoundry detects which one is fitted. They also differ
+in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer. RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
 AT1141 has been tested. **Settings > About** lists the RF chips of the main receiver (RF chip lines); the second
 receiver's chips are not shown.
 
@@ -1152,8 +1169,6 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 ## Baofeng DM-36
 
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
-
-On radios with RF set-up B, P25 Phase 1 reception uses a wider filter to reduce dropouts when the signal is slightly off frequency. The radio selects the filter automatically.
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 

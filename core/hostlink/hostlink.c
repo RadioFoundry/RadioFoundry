@@ -53,6 +53,7 @@
 #include "app/watchdog.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define HOSTLINK_TASK_PRIORITY	3	// with input and USB; above the UI (core/app/app.c task table)
 #ifdef HOSTLINK_TASK_STACK
@@ -995,5 +996,5 @@ void hostlink_start(void)
 #if CONFIG_APRS
 	aprs_host_start();	// registers the KISS TNC
 #endif
-	xTaskCreate(hostlink_task, "host", HOSTLINK_TASK_STACK, NULL, HOSTLINK_TASK_PRIORITY, NULL);
+	RTOS_TASK(hostlink_task, "host", HOSTLINK_TASK_STACK, NULL, HOSTLINK_TASK_PRIORITY, NULL);
 }

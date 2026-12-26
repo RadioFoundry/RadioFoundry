@@ -46,6 +46,10 @@ test_nxdn_rx_offset[RATE--500|RATE-500] (the same opt-ins): test_nxdn_rx_from_be
 RX_OFFSET_HZ below and above --nxdn-mhz (the fsk4 transmitter's offset_hz), the same pass criteria. A bench board
 whose done record doesn't give the offset back skips (bench).
 
+test_nxdn_rx_trunked_channel (the same opt-ins): test_nxdn_rx_from_bench's call at 4800 bit/s with every LICH
+marked RTCH (nxdntool.py gen --rtch), as a trunked system's voice channel sends it. On the radio: one reception more
+from that unit to that group.
+
 test_nxdn_rx_after_lost_copy (the same opt-ins; the bench transmits, the radio only receives): a provider that takes
 the receive copy by interrupt (`airp.halves`) must recover when no half comes (modem-hrc7000.md 3.3). With NXDN at
 4800 bit/s on the VFO, the copy's interrupt is turned off through CHIP_REG (debuglink.md 3.24: the interrupt
@@ -300,7 +304,6 @@ def nxdn_decode(job, rate):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.parametrize("rate", list(RATES))
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
     mhz = rig(pytestconfig, "nxdn-mhz")
     hz = round(mhz * 1e6)
@@ -310,19 +313,17 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     old = settings_of(v)
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
         try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
             L.nxdn_settings(rate9600=rate == "9600", rx_ran=0, tx_ran=TEST_RAN, rx_gid=0, unit_call=False,
                             tx_dst=TEST_GROUP, unit_id=TEST_UNIT)
             if radio.core().get("mode") != "nxdn":
                 L.dmr_fields(mode="nxdn")
             v = radio.wait_for(lambda x: x.get("mode") == "nxdn" and x.get("nxdn.on") == "1" and
                                x.get("nxdn.rate") == rate and x.get("nxdn.ready", "1") == "1", READY_S, sections=("core", "nxdn"),
-                               what=f"NXDN at {rate} bit/s on the VFO")
-            assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
+                               what=f"NXDN at {rate} bit/s")
+            assert v.get("tx_hz") == str(hz), f"the radio transmits on {v.get('tx_hz')}, not {hz}"
             radio.lowest_power()
             over = key_over(radio, sdr_bench, mhz, rate, v)
         finally:
@@ -424,18 +425,16 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None,
         skip("no_hw", f"the radio's air interface can't receive NXDN at {rate} bit/s")
     baud, dev = RATES[rate]
     old = settings_of(v)
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
         try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
             L.nxdn_settings(rate9600=rate == "9600", rx_ran=0, tx_ran=TEST_RAN, rx_gid=0, unit_call=False,
                             tx_dst=TEST_GROUP, unit_id=TEST_UNIT + 1)
             if radio.core().get("mode") != "nxdn":
                 L.dmr_fields(mode="nxdn")
             v0 = radio.wait_for(lambda x: x.get("mode") == "nxdn" and x.get("nxdn.on") == "1" and
                                 x.get("nxdn.rate") == rate and x.get("nxdn.ready", "1") == "1", READY_S, sections=("core", "nxdn"),
-                                what=f"NXDN at {rate} bit/s on the VFO")
+                                what=f"NXDN at {rate} bit/s")
             if before is not None:
                 before()
                 v0 = radio.view(["core", "nxdn"])    # before() may reset the counters
@@ -469,7 +468,6 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None,
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("rate", list(RATES))
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_from_bench(radio, sdr_bench, pytestconfig, rate):
     rx_from_bench(radio, sdr_bench, pytestconfig, rate)
 
@@ -480,7 +478,6 @@ def test_nxdn_rx_from_bench(radio, sdr_bench, pytestconfig, rate):
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("offset_hz", [-RX_OFFSET_HZ, RX_OFFSET_HZ])
 @pytest.mark.parametrize("rate", list(RATES))
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_offset(radio, sdr_bench, pytestconfig, rate, offset_hz):
     rx_from_bench(radio, sdr_bench, pytestconfig, rate, offset_hz)
 
@@ -503,7 +500,19 @@ def rx_from_bench(radio, sdr_bench, pytestconfig, rate, offset_hz=0):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
+def test_nxdn_rx_trunked_channel(radio, sdr_bench, pytestconfig):
+    v0, v1 = rx_call(radio, sdr_bench, pytestconfig, "4800", RX_VOICE_FRAMES, extra=["--rtch"])
+    print(f"\nnxdn RTCH call from the bench: rx_calls {v0.get('nxdn.rx_calls')}->{v1.get('nxdn.rx_calls')}, "
+          f"frames {v0.get('nxdn.frames')}->{v1.get('nxdn.frames')}, voice {v0.get('nxdn.voice')}->{v1.get('nxdn.voice')}")
+    assert (as_int(v1.get("nxdn.rx_calls")) or 0) == (as_int(v0.get("nxdn.rx_calls")) or 0) + 1, "no call received"
+    assert v1.get("nxdn.src") == str(TEST_UNIT) and v1.get("nxdn.dst") == str(TEST_GROUP), \
+        f"the call {v1.get('nxdn.src')} -> {v1.get('nxdn.dst')}, sent {TEST_UNIT} -> {TEST_GROUP}"
+
+
+@pytest.mark.feature("nxdn")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
 def test_nxdn_rx_after_lost_copy(radio, sdr_bench, pytestconfig):
     family = radio.link.chip()["family"]
     if family not in LOST_COPY:
@@ -629,7 +638,6 @@ def test_nxdn_rx_after_lost_copy(radio, sdr_bench, pytestconfig):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("rate", list(RATES))
-@pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
     ambe = speech_file(pytestconfig, "--ambe", 9)
     if radio.view(["dmr"]).get("dmr.codec") != "1":

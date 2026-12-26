@@ -12,8 +12,8 @@
 #include "platform.h"
 
 extern hal_display_t gd88_display;
-// The panel variant in use (ili9341.h), what chose it ("read": the ID the panel answered, "rec": the panel record in program flash,
-// "dflt") and the ID the panel answered (the debug page)
+// The panel variant in use (ili9341.h), what chose it ("read": the 0xD3 ID, "dcs": the 0x04 ID, "boot": the radio's build date,
+// "rec": the panel record in program flash, "dflt") and the ID the panel answered (the debug page)
 uint8_t gd88_panel_variant(void);
 const char *gd88_panel_source(void);
 uint16_t gd88_panel_id(void);
@@ -43,13 +43,6 @@ uint64_t gd88_chain_shadow(void);
 #define GD88_ADC_MIC		0u	// VOX / mic level
 #define GD88_ADC_VOLUME		1u	// volume knob
 #define GD88_ADC_BATTERY	2u
-// The knob watch (power_gd88.c), for the diagnostics page
-typedef struct {
-	uint16_t bat_min;		// the battery channel's lowest raw reading
-	uint16_t key_high;		// polls PTB12 read high
-	uint32_t changed[3];		// GPIO A, B, C input bits that changed since start-up
-} gd88_power_watch_t;
-void gd88_power_watch(gd88_power_watch_t *w);
 
 // --- Data flash (flash_gd88.c): the shared NAND store's map and RAM (board.flash is nand_store_flash) ---
 extern const nand_store_cfg_t gd88_store;

@@ -77,15 +77,21 @@ def fm_over(radio, sdr_bench, mhz):
     return r["carrier_hz"], r.get("freq_tol_hz"), f"discriminator mean, first 50 ms steps {r['track'][:8]}"
 
 
-def dmr_over(radio, sdr_bench, mhz):
-    """One PTT_S DMR over watched by the bench board's burst decoder (test_dmr_tx's carrier)"""
+def dmr_watch(radio, sdr_bench, mhz):
+    """One PTT_S DMR over watched by the bench board's burst decoder: (test_dmr_tx's carrier, None without a burst;
+    the watch's result)"""
     from test_dmr_tx import burst_carrier
     with sdr_bench.lease():
         watch = sdr_bench.dmr_watch_start(None, mhz, PTT_S + 6)
         radio.ptt_for(PTT_S)
         radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
         sdr = sdr_bench.dmr_watch_result(watch)
-    hz = burst_carrier(sdr)
+    return burst_carrier(sdr), sdr
+
+
+def dmr_over(radio, sdr_bench, mhz):
+    """One PTT_S DMR over: (carrier Hz, bench tolerance Hz, what else to print)"""
+    hz, sdr = dmr_watch(radio, sdr_bench, mhz)
     assert hz is not None, f"dmr: the bench decoded no burst: {sdr.get('bursts_summary')}"
     cfo = sdr.get("bursts_summary", {}).get("cfo_hz")
     return hz, cfo.get("tol") if isinstance(cfo, dict) else None, f"median of {len(sdr['bursts'])} bursts"
@@ -288,14 +294,8 @@ def test_dmr_after_mode(radio, sdr_bench, pytestconfig, mode):
                 assert v.get("tx_hz") == str(hz), f"{m}: the VFO transmits on {v.get('tx_hz')}, not {hz}"
                 radio.lowest_power()
                 if m == "dmr":
-                    from test_dmr_tx import burst_carrier
-                    with sdr_bench.lease():
-                        watch = sdr_bench.dmr_watch_start(None, mhz, PTT_S + 6)
-                        radio.ptt_for(PTT_S)
-                        radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
-                        sdr = sdr_bench.dmr_watch_result(watch)
+                    c, sdr = dmr_watch(radio, sdr_bench, mhz)
                     n = len(sdr.get("bursts") or [])
-                    c = burst_carrier(sdr)
                     res.append((m, c, n))
                     print(f"\n{m} over {len(res)}: {n} bursts, carrier {c} Hz")
                 else:

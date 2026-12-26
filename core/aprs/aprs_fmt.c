@@ -390,7 +390,7 @@ static bool parse_position(const char *s, size_t n, aprs_parsed_t *p)
 			if (((tv >> 3) & 3u) == 2u) {		// GGA source: cs is the altitude
 				// 1.002^n feet, as meters rounded: 0.3048 m a foot, in Q24 (the float version is within a meter)
 				uint64_t ft = pow_q24(alt_mant, alt_exp, (uint32_t)((c - 33) * 91 + (sp - 33)));
-				q->alt_m = (int32_t)((ft * 3048u + ((uint64_t)5000u << 24)) / ((uint64_t)10000u << 24));
+				q->alt_m = (int32_t)(((ft * 3048u + ((uint64_t)5000u << 24)) >> 24) / 10000u);
 			} else if (c - 33 <= 89) {
 				q->course = (uint16_t)((c - 33) * 4);
 				if (q->course == 0) {
@@ -535,21 +535,27 @@ static void parse_message(const char *s, size_t n, aprs_parsed_t *p)
 	p->addressee[al] = '\0';
 	const char *t = s + 11;
 	size_t tl = n - 11u;
-	// ack / rej
+	// ack / rej: nothing after the number, else it is a text that starts with these letters ("rejoin at 5")
 	if (tl >= 4 && (memcmp(t, "ack", 3) == 0 || memcmp(t, "rej", 3) == 0)) {
 		size_t k = 3;
 		size_t m = 0;
-		while (k < tl && m < APRS_MSGNO_MAX && t[k] != '}' && t[k] != ' ') {
+		while (k < tl && m < APRS_MSGNO_MAX && t[k] != '}' && t[k] != '{' && t[k] != ' ' && t[k] != '\r' &&
+		       t[k] != '\n') {
 			p->msgno[m++] = t[k++];
 		}
 		p->msgno[m] = '\0';
-		if (m > 0) {
+		size_t end = k;
+		while (end < tl && (t[end] == ' ' || t[end] == '\r' || t[end] == '\n')) {
+			end++;
+		}
+		if (m > 0 && (end == tl || t[k] == '}')) {
 			p->ack = t[0] == 'a';
 			p->rej = t[0] == 'r';
 			p->text = t;
 			p->text_len = 0;
 			return;
 		}
+		p->msgno[0] = '\0';
 	}
 	// the message number: after the last '{', up to 5 characters (1.1: "{MM}AA", the part before the '}')
 	const char *brace = NULL;

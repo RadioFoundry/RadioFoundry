@@ -56,7 +56,6 @@ site/static/js/codeplug/stock_baofeng.js per-radio route or stock format data
 site/static/js/codeplug/stock_tyt.js per-radio route or stock format data
 site/static/js/codeplug/transport.js per-radio route or stock format data
 site/static/js/editor/app.js per-radio route or stock format data
-site/static/js/editor/files.js per-radio route or stock format data
 site/static/js/flasher/app.js per-radio route or stock format data
 site/static/js/flasher/backup.js per-radio route or stock format data
 site/static/js/flasher/c7000.js per-radio route or stock format data
@@ -104,7 +103,6 @@ tests/host/hrc7000DmrTest.c uses one radio's recorded data
 tests/host/keymatrixTest.c uses one radio's recorded data
 tests/host/mdnsTest.c uses one radio's recorded data
 tests/host/nandSectorsTest.c uses one radio's recorded data
-tests/host/powerSwitchTest.c uses one radio's recorded data
 tests/host/radioCoreTest.c uses one radio's recorded data
 tests/host/sim/ui_sim.c uses one radio's recorded data
 tests/host/sky72310Test.c uses one radio's recorded data
