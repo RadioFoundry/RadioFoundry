@@ -28,6 +28,7 @@
 // Our own call alert / radio check: the answer is a CSBK in the next frames; tried this many times (docs/ux task flow 8)
 #define SIGNAL_TRIES			3
 #define SIGNAL_ANSWER_MS		1500	// after our CSBK has gone
+#define SIGNAL_HOLDOFF_MS		4500	// assumed response lifetime, not an air-interface limit (dmr-data.md 4)
 // Our SMS with an ACK requested: the TMS ACK comes as a data call of its own after the ETSI part
 #define SMS_TRIES				2
 #define SMS_ACK_MS				8000
@@ -68,7 +69,8 @@ _Static_assert(DMR_DATA_TX_PREAMBLES >= IP_PREAMBLES, "more preambles where they
 // A confirmed packet again from the same radio with the N(S) and the data we last ACKed this soon is a retry (our ACK
 // was lost). The data counts too: some senders (BrandMeister's services) send N(S) 0 on every packet (gotcha 5.6)
 #define CNF_RX_DUPLICATE_MS		20000
-#define CNF_PEERS				4		// radios whose N(S) we keep (ours to them, theirs to us)
+#define CNF_TX_REUSE_MS			DMR_IPC_RESPONSE_MS	// a late response must expire before its N(S) is reused
+#define CNF_PEERS				8		// let several senders use the channel while one waits to retry
 
 static dmrDataEnv_t env;
 static dmrDataSettings_t settings = { .radioCheckReply = true, .callAlertAck = true, .lrrpReply = true,
@@ -150,9 +152,11 @@ static uint32_t tmsAckDst;
 static uint8_t tmsAckSeq;
 #endif
 
-// Call alert ack or radio check answer, sent on its own
-static bool csbkAnswerPending = false;
-static dmrBurst_t csbkAnswer;
+// Two call alert or radio check replies can wait behind the one staged for TX.
+// Kept as the CSBK's 10 octets: the burst is rebuilt at TX (RAM is tight)
+static uint8_t csbkAnswerCount;
+static uint8_t csbkAnswers[2][10];
+static uint32_t csbkAnswerAt[2];			// when each request was last heard
 static uint32_t lastCallAlertSrc = 0;
 static uint32_t lastCallAlertTime;
 static uint32_t lastBlockWindow;		// last header / CSBK / block (gotcha 5.4)
@@ -162,13 +166,29 @@ static bool blockWindowValid;
 static struct
 {
 	uint8_t kind;						// 0 none, DMR_DATA_EV_CALL_ALERT_ACKED (alert), DMR_DATA_EV_RADIO_CHECK_OK (check)
-	uint32_t dst;
 	uint8_t state;						// dmr_req_state_t
 	uint8_t tries;
 	bool waiting;						// sent, waiting for the answer until due
+	bool replySent;						// we sent the peer a reply that could look like its swapped reply
+	uint8_t lastReplyKind;				// the octets together, ahead of the words (RAM is tight)
+	uint32_t dst;
+	uint32_t lastReplyDst;
+	uint32_t lastReplyAt;
 	uint32_t due;
 	uint32_t startedAt;
 } sig;
+
+typedef struct
+{
+	uint32_t dst;
+	uint32_t lastTx;
+} signalHold_t;
+#define SIGNAL_HOLDS			4
+#define SIGNAL_NO_HOLD			0xFF
+// Each hold's kind beside it, not in it, and the hold on air as an index: no padding (RAM is tight)
+static signalHold_t signalHolds[SIGNAL_HOLDS];
+static uint8_t signalHoldKinds[SIGNAL_HOLDS];
+static uint8_t signalTxHold = SIGNAL_NO_HOLD;
 
 // Our own SMS
 static struct
@@ -456,6 +476,8 @@ static struct
 	uint64_t blocks;					// a selective retry's blocks (0: all of them)
 	uint32_t since;						// taken / due
 	uint32_t due;
+	bool aired;							// N(S) went on air: retired when the packet ends
+	uint32_t notBefore;					// a reused N(S) waits out the prior response's lifetime
 	// Unconfirmed packets to the same destination after this one, in the same transmission (SendIPChain)
 	uint8_t more;
 	struct
@@ -504,26 +526,48 @@ static struct
 	uint8_t txUsed : 1;					// ns: our next N(S) to it
 	uint8_t rxUsed : 1;					// rxNs, rxSum: the N(S) and data we last ACKed from it, at rxAt
 	uint8_t rxNs : 3;
-	uint16_t rxSum;						// the data's CRC-32 folded: the entry stays 12 octets (RAM is tight)
+	uint16_t rxSum;						// the data's CRC-32 folded
 	uint32_t rxAt;
+	uint32_t txReuseAt[8];				// when each 3-bit N(S) may identify a new packet again
 } peers[CNF_PEERS];
 static uint8_t peerNext;
 
-static int peerFind(uint32_t id, bool make)
+// A time already passed is a large unsigned distance, so it can't read as due again when the clock's sign turns
+static bool nsHeld(uint32_t reuseAt)
 {
-	for (int i = 0; i < CNF_PEERS; i++)
+	return (reuseAt != 0) && ((uint32_t)(reuseAt - now - 1u) <= CNF_TX_REUSE_MS);
+}
+
+// The peer of our confirmed packet under way: its entry stays, or the packet's ACK would retire N(S) in a new one
+static bool peerInUse(int i)
+{
+	return (ipx.state != IPX_IDLE) && ipx.confirmed && peers[i].txUsed && (peers[i].id == ipx.dst);
+}
+
+static int peerFind(uint32_t id)
+{
+	int reusable = -1;
+	for (int offset = 0; offset < CNF_PEERS; offset++)
 	{
+		int i = (peerNext + offset) % CNF_PEERS;
+		bool txHeld = false;
+
 		if ((peers[i].txUsed || peers[i].rxUsed) && (peers[i].id == id))
 		{
 			return i;
 		}
+		// Keep retired N(S) history until a late response can no longer match it.
+		for (int k = 0; !txHeld && (k < 8); k++)
+		{
+			txHeld = nsHeld(peers[i].txReuseAt[k]);
+		}
+		if ((reusable < 0) && !txHeld && !peerInUse(i) && (!peers[i].rxUsed || (now - peers[i].rxAt >= CNF_RX_DUPLICATE_MS)))
+		{
+			reusable = i;
+		}
 	}
-	if (!make)
-	{
-		return -1;
-	}
-	int i = peerNext;
-	peerNext = (peerNext + 1) % CNF_PEERS;
+	int i = (reusable >= 0) ? reusable : peerInUse(peerNext) ? (peerNext + 1) % CNF_PEERS : peerNext;
+	peerNext = (i + 1) % CNF_PEERS;
 	memset(&peers[i], 0, sizeof(peers[i]));
 	peers[i].id = id;
 	return i;
@@ -533,7 +577,7 @@ static int peerFind(uint32_t id, bool make)
 // still holding our number from before a restart doesn't take the first packet as a duplicate
 static uint8_t nsFor(uint32_t dst)
 {
-	int i = peerFind(dst, true);
+	int i = peerFind(dst);
 
 	if (!peers[i].txUsed)
 	{
@@ -545,10 +589,25 @@ static uint8_t nsFor(uint32_t dst)
 
 static void nsSet(uint32_t dst, uint8_t ns)
 {
-	int i = peerFind(dst, true);
+	int i = peerFind(dst);
 
 	peers[i].txUsed = true;
 	peers[i].ns = ns & 0x07;
+}
+
+static uint32_t nsReuseAt(uint32_t dst, uint8_t ns)
+{
+	uint32_t at = peers[peerFind(dst)].txReuseAt[ns & 0x07];
+
+	return nsHeld(at) ? at : 0;
+}
+
+static void nsRetire(uint32_t dst, uint8_t ns)
+{
+	int i = peerFind(dst);
+	uint32_t due = now + CNF_TX_REUSE_MS;
+
+	peers[i].txReuseAt[ns & 0x07] = (due != 0) ? due : 1;
 }
 
 // Confirmed packet p to us: true when it is the one we ACKed last from its sender (TS 102 361-1 9.3.24 b). The
@@ -557,7 +616,7 @@ static void nsSet(uint32_t dst, uint8_t ns)
 // chain stays one packet
 static bool rxDuplicate(const dmrDataPacket_t *p)
 {
-	int i = peerFind(p->src, true);
+	int i = peerFind(p->src);
 	uint32_t crc = dmrDataCRC32(p->data, p->length);
 	uint16_t sum = (uint16_t)(crc ^ (crc >> 16));
 	bool dup = peers[i].rxUsed && (peers[i].rxNs == (p->sendSeq & 0x07)) && (peers[i].rxSum == sum) &&
@@ -595,6 +654,10 @@ static void smsFinish(uint8_t state);
 
 static void ipFinish(uint8_t result)
 {
+	if (ipx.confirmed && ipx.aired)
+	{
+		nsRetire(ipx.dst, ipx.ns);
+	}
 	if (result != DMR_REQ_OK)
 	{
 		stats.ipCnfFailed += ipx.confirmed ? 1 : 0;
@@ -640,6 +703,10 @@ static uint32_t ipSource(uint32_t srcIp)
 
 static void ipTransmit(void)
 {
+	if ((ipx.notBefore != 0) && ((int32_t)(now - ipx.notBefore) < 0))
+	{
+		return;
+	}
 	const uint8_t *pdu;
 	uint32_t srcIp = ipSource(ipx.srcIp);
 	uint32_t dstIp = (ipx.dstIp != DMR_DATA_IP_OURS) ? ipx.dstIp : dmrDataIdAddress(ipx.group, ipx.dst);
@@ -747,18 +814,21 @@ static void ipStart(bool group, uint32_t dst, uint8_t protocol, const uint8_t *l
 	if (ipx.confirmed)
 	{
 		ipx.ns = nsFor(dst);
+		ipx.notBefore = nsReuseAt(dst, ipx.ns);
 	}
 }
 
-// Our confirmed text known delivered without its link ACK (the TMS ACK came): no more tries, and the next packet to
-// that radio takes the next N(S), as after an ACK
+// Our confirmed text known delivered without its link ACK (the TMS ACK came): no more tries
 static void ipDelivered(void)
 {
 	if (txPending && !txRunning && (txKind == TXK_IP))
 	{
 		txPending = false;
 	}
-	nsSet(ipx.dst, ipx.ns + 1);
+	if (ipx.aired)
+	{
+		nsRetire(ipx.dst, ipx.ns);
+	}
 	ipx.sms = false;// the caller ends the message
 	ipx.state = IPX_IDLE;
 }
@@ -941,13 +1011,13 @@ static void ipRetry(uint64_t blocks)
 
 static void ipTick(void)
 {
-	if ((ipx.state == IPX_QUEUED) && !dmrDataServiceIsBusy() && canTransmit())
-	{
-		ipTransmit();
-	}
-	else if ((ipx.state == IPX_QUEUED) && ((now - ipx.since) > IP_QUEUE_TIMEOUT_MS))
+	if ((ipx.state == IPX_QUEUED) && ((now - ipx.since) >= IP_QUEUE_TIMEOUT_MS))
 	{
 		ipFinish(DMR_REQ_FAILED);// never a clear DMR channel we may send on
+	}
+	else if ((ipx.state == IPX_QUEUED) && !dmrDataServiceIsBusy() && canTransmit())
+	{
+		ipTransmit();
 	}
 	else if ((ipx.state == IPX_WAITING) && ((int32_t)(now - ipx.due) >= 0))
 	{
@@ -979,8 +1049,10 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 	// Also while our next try is queued: a late answer to the try before (through a hotspot and a network it can come
 	// after the wait, while the hotspot's transmission of it holds our retry back), or the stack hasn't reported our
 	// list done yet (we hear nothing while transmitting). The retry not started yet is dropped (dmr-data.md 12.4)
-	bool late = ((ipx.state == IPX_QUEUED) && (ipx.tries > 0)) ||
-				((ipx.state == IPX_SENDING) && (txKind == TXK_IP) && (txRunning || (txPending && (ipx.tries > 1))));
+	// Not after a resynchronization (F set again) until the new N(S) went out: its ACK can only be an older packet's
+	bool late = ((ipx.state == IPX_QUEUED) && (ipx.tries > 0) && !ipx.firstTry) ||
+				((ipx.state == IPX_SENDING) && (txKind == TXK_IP) &&
+				 (txRunning || (txPending && (ipx.tries > 1) && !ipx.firstTry)));
 
 	if (((ipx.state != IPX_WAITING) && !late) || !ipx.confirmed || (packet->src != ipx.dst) || (packet->sap != ipx.sap))
 	{
@@ -1005,7 +1077,6 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			{
 				txPending = false;// the retry it made needless
 			}
-			nsSet(ipx.dst, ipx.ns + 1);
 			ipFinish(DMR_REQ_OK);
 			return true;
 		case 2:
@@ -1027,7 +1098,6 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			if (again == 0)
 			{
 				stats.ipCnfAcks++;// nothing to send again: as an ACK
-				nsSet(ipx.dst, ipx.ns + 1);
 				ipFinish(DMR_REQ_OK);
 			}
 			else
@@ -1041,10 +1111,14 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 			switch (DMR_RESPONSE_TYPE(r))
 			{
 				case DMR_RESPONSE_NACK_SEQUENCE:
-					// The receiver expects VI + 1 (9.3.24): that number, as a new packet
+					// The receiver expects VI + 1 (9.3.24): that number, as a new packet, held while a late ACK of an
+					// older one could carry it
 					stats.ipCnfResyncs++;
+					ipx.notBefore = nsReuseAt(ipx.dst, (status + 1) & 0x07);
+					nsRetire(ipx.dst, ipx.ns);
 					ipx.ns = (status + 1) & 0x07;
 					nsSet(ipx.dst, ipx.ns);
+					ipx.aired = false;
 					ipx.firstTry = true;
 					ipRetry(0);
 					break;
@@ -1146,7 +1220,7 @@ static bool smsTransmit(void)
 		ipStartOwn(sms.dst, smsL4, n, compress);
 		ipx.sms = true;
 		ipTransmit();
-		if (ipx.state != IPX_SENDING)
+		if ((ipx.state != IPX_SENDING) && (ipx.state != IPX_QUEUED))
 		{
 			return false;// failed at once: ipFinish ended the message
 		}
@@ -1307,13 +1381,76 @@ static void smsTxDone(bool ok)
 
 // --- Our call alert / radio check ---
 
+static uint32_t getId(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
+}
+
+// A reply we send in a crossed exchange has the same ID order as the peer's swapped reply.
+static uint8_t signalReplyKind(const uint8_t *csbk, uint32_t *dst)
+{
+	uint8_t opcode = csbk[0] & 0x3F;
+	uint32_t first = getId(&csbk[4]);
+	uint32_t second = getId(&csbk[7]);
+
+	if (opcode == DMR_CSBKO_CALL_ALERT_ACK && second == channel.ownId)
+	{
+		*dst = first;
+		return DMR_DATA_EV_CALL_ALERT_ACKED;
+	}
+	if (opcode == DMR_CSBKO_RADIO_CHECK && csbk[1] == DMR_FID_ETSI && csbk[3] == 0 && first == channel.ownId)
+	{
+		*dst = second;
+		return DMR_DATA_EV_RADIO_CHECK_OK;
+	}
+	return 0;
+}
+
+static bool signalReplyCanEcho(const uint8_t *csbk)
+{
+	uint32_t dst;
+
+	return signalReplyKind(csbk, &dst) == sig.kind && dst == sig.dst;
+}
+
 static bool signalTransmit(void)
 {
 	uint8_t buf[10];
+	uint8_t hold = SIGNAL_NO_HOLD;
 
 	if (dmrDataServiceIsBusy() || !canTransmit())
 	{
 		return false;
+	}
+
+	if (!channel.trunked)
+	{
+		// A reply has no request ID. Don't reuse its key or evict a live entry to make room.
+		for (uint8_t i = 0; i < SIGNAL_HOLDS; i++)
+		{
+			const signalHold_t *entry = &signalHolds[i];
+
+			if ((entry->dst == 0) || ((now - entry->lastTx) >= SIGNAL_HOLDOFF_MS))
+			{
+				if (hold == SIGNAL_NO_HOLD)
+				{
+					hold = i;
+				}
+			}
+			else if ((entry->dst == sig.dst) && (signalHoldKinds[i] == sig.kind))
+			{
+				if (sig.tries == 0)
+				{
+					return false;
+				}
+				hold = i;
+				break;
+			}
+		}
+		if (hold == SIGNAL_NO_HOLD)
+		{
+			return false;
+		}
 	}
 
 	memset(buf, 0, sizeof(buf));
@@ -1334,7 +1471,12 @@ static bool signalTransmit(void)
 		dmrDataBuildRadioCheck(sig.dst, channel.ownId, settings.radioCheckEtsi, buf);// form per the setting
 		stats.radioChecksSent++;
 	}
-	queueTx(dmrDataBuildCSBK(buf, txBursts), TXK_SIGNAL);
+	if (queueTx(dmrDataBuildCSBK(buf, txBursts), TXK_SIGNAL) && (hold != SIGNAL_NO_HOLD))
+	{
+		signalHolds[hold] = (signalHold_t){ .dst = sig.dst, .lastTx = now };
+		signalHoldKinds[hold] = sig.kind;
+		signalTxHold = hold;
+	}
 	sig.tries++;
 	sig.state = DMR_REQ_SENDING;
 	return true;
@@ -1365,7 +1507,9 @@ static bool signalStart(uint8_t kind, uint32_t dst)
 	sig.dst = dst;
 	sig.tries = 0;
 	sig.waiting = false;
+	sig.replySent = sig.lastReplyKind == kind && sig.lastReplyDst == dst && (now - sig.lastReplyAt) <= REPLY_TIMEOUT_MS;
 	sig.startedAt = now;
+	sig.due = now;
 	sig.state = DMR_REQ_QUEUED;
 	if (!canTransmit())
 	{
@@ -1404,22 +1548,22 @@ void dmrDataServiceSignalResult(uint32_t dst, bool ok)
 
 static void signalTick(void)
 {
-	if (sig.state == DMR_REQ_QUEUED)
-	{
-		signalTransmit();
-	}
-	else if ((sig.state == DMR_REQ_SENDING) && sig.waiting && ((int32_t)(now - sig.due) >= 0))
+	if ((sig.state == DMR_REQ_SENDING) && sig.waiting && ((int32_t)(now - sig.due) >= 0))
 	{
 		sig.waiting = false;
 		if (sig.tries < SIGNAL_TRIES)
 		{
 			sig.state = DMR_REQ_QUEUED;
-			signalTransmit();
 		}
 		else
 		{
 			signalFinish(false);
 		}
+	}
+	// TX can be off for a moment (a site search, a trunked voice call): queued since sig.due, it waits that out
+	if ((sig.state == DMR_REQ_QUEUED) && !signalTransmit() && !canTransmit() && ((now - sig.due) >= START_TIMEOUT_MS))
+	{
+		signalFinish(false);
 	}
 }
 
@@ -2105,13 +2249,14 @@ static void txGiveUp(void)
 			smsTxDone(false);
 			break;
 		case TXK_SIGNAL:
+			signalTxHold = SIGNAL_NO_HOLD;
 			signalTxDone(false);
 			break;
 		case TXK_EMERGENCY:
 			emergencyTxDone(false);
 			break;
 		case TXK_IP:
-			ipTxDone(false);
+			ipFinish(DMR_REQ_FAILED);
 			break;
 #if DMR_DATA_UDP_API
 		case TXK_UDP:
@@ -2131,6 +2276,14 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		txEndStamp = false;
 		txEnded = true;
 		txEndedAt = now;
+		if (CONFIG_DMR_SIGNALING && (signalTxHold != SIGNAL_NO_HOLD))
+		{
+			signalHolds[signalTxHold].lastTx = now;
+			if (!txPending || (txKind != TXK_SIGNAL))
+			{
+				signalTxHold = SIGNAL_NO_HOLD;
+			}
+		}
 	}
 	if (ch != NULL)
 	{
@@ -2140,12 +2293,27 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 
 	takeMailbox();
 
-	if (csbkAnswerPending && !dmrDataServiceIsBusy() && canTransmit())
+	while (csbkAnswerCount != 0)
 	{
-		txBursts[0] = csbkAnswer;
-		csbkAnswerPending = false;
-		queueReply(1);
-		stats.csbkAnswersSent++;
+		uint32_t age = now - csbkAnswerAt[0];
+		bool expired = age > REPLY_TIMEOUT_MS;// the caller has given up
+
+		if (!expired)
+		{
+			if (dmrDataServiceIsBusy() || !canTransmit())
+			{
+				break;
+			}
+			dmrDataBuildCSBK(csbkAnswers[0], &txBursts[0]);
+			queueReply(1);
+			txPendingSince = now - age;
+			stats.csbkAnswersSent++;
+		}
+		if (--csbkAnswerCount != 0)
+		{
+			memcpy(csbkAnswers[0], csbkAnswers[1], sizeof(csbkAnswers[0]));
+			csbkAnswerAt[0] = csbkAnswerAt[1];
+		}
 	}
 
 	// The next queued reply, once the last one's TMS ACK has gone
@@ -2220,9 +2388,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 
 	if (txPending && !txRunning)
 	{
+		// Building the IP list does not restart the channel access timer.
+		bool ipExpired = (txKind == TXK_IP) && ((now - ipx.since) >= IP_QUEUE_TIMEOUT_MS);
 		// Replies go at once: the sender waits for them, and they follow its packet, not ours
 		bool guarded = !txIsReply && txEnded && ((now - txEndedAt) < txGuardMs);
-		bool clear = !guarded && canTransmit() && (env.channelClear == NULL || env.channelClear(now, env.ctx));
+		bool clear = !ipExpired && !guarded && canTransmit() && (env.channelClear == NULL || env.channelClear(now, env.ctx));
 
 		if (guarded && !txGuardCounted)
 		{
@@ -2244,6 +2414,26 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		if (started)
 		{
 			txPending = false;
+			if ((txKind == TXK_IP) && ipx.confirmed)
+			{
+				// Reserve the next N(S) even if the ACK is lost. Retries keep ipx.ns.
+				nsSet(ipx.dst, ipx.ns + 1);
+				ipx.aired = true;
+			}
+			if (CONFIG_DMR_SIGNALING && txIsReply && txBurstCount == 1 && txBursts[0].dataType == DMR_TYPE_CSBK)
+			{
+				uint32_t dst;
+				uint8_t kind = signalReplyKind(txBursts[0].payload, &dst);
+
+				if (kind != 0)
+				{
+					sig.lastReplyKind = kind;
+					sig.lastReplyDst = dst;
+					sig.lastReplyAt = now;
+					sig.replySent |= ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING)) &&
+								 kind == sig.kind && dst == sig.dst;
+				}
+			}
 			stats.txLists++;
 			stats.txLastKind = txKind;
 			stats.txLastMs = (now != 0) ? now : 1;
@@ -2252,7 +2442,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 				stats.arsLastMs = stats.txLastMs;
 			}
 		}
-		else if ((now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS))
+		else if (ipExpired || ((now - txPendingSince) > (txIsReply ? REPLY_TIMEOUT_MS : START_TIMEOUT_MS)))
 		{
 			txPending = false;
 			txGiveUp();
@@ -2648,11 +2838,6 @@ void dmrDataServiceInboxAdd(uint32_t src, uint32_t dst, bool group, const char *
 	}
 }
 
-static uint32_t getId(const uint8_t *p)
-{
-	return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
-}
-
 static bool groupIsOurs(uint32_t tg)
 {
 	return (tg == 0xFFFFFFu) || // all call
@@ -2690,6 +2875,30 @@ static bool signalRunning(uint8_t kind)
 	return (sig.kind == kind) && ((sig.state == DMR_REQ_SENDING) || ((sig.state == DMR_REQ_QUEUED) && (sig.tries > 0)));
 }
 
+static void queueCsbkAnswer(const dmrBurst_t *answer)
+{
+	// A request repeated before its answer went out gets one answer, its time from the last one heard
+	if (txPending && txIsReply && (txBursts[0].dataType == DMR_TYPE_CSBK) &&
+			(memcmp(txBursts[0].payload, answer->payload, sizeof(csbkAnswers[0])) == 0))
+	{
+		txPendingSince = now;
+		return;
+	}
+	for (int i = 0; i < csbkAnswerCount; i++)
+	{
+		if (memcmp(csbkAnswers[i], answer->payload, sizeof(csbkAnswers[0])) == 0)
+		{
+			csbkAnswerAt[i] = now;
+			return;
+		}
+	}
+	if (csbkAnswerCount < sizeof(csbkAnswers) / sizeof(csbkAnswers[0]))
+	{
+		csbkAnswerAt[csbkAnswerCount] = now;
+		memcpy(csbkAnswers[csbkAnswerCount++], answer->payload, sizeof(csbkAnswers[0]));
+	}
+}
+
 // A radio check to us (dmrDataRadioCheckKind): the answer to ours, or a request (answered when the setting allows). An
 // answer from anyone else, or after the check ended, is dropped
 static void handleRadioCheck(const uint8_t *csbk)
@@ -2717,11 +2926,7 @@ static void handleRadioCheck(const uint8_t *csbk)
 		return;
 	}
 	post(DMR_DATA_EV_RADIO_CHECK_ANSWERED, peer);
-	if (!csbkAnswerPending)
-	{
-		csbkAnswer = answer;
-		csbkAnswerPending = true;
-	}
+	queueCsbkAnswer(&answer);
 }
 
 // Call alert and radio check: answers to ours, and requests to us (answered, a call alert rings); emergency alarms
@@ -2736,7 +2941,7 @@ static void handleCSBK(const uint8_t *csbk)
 		handleEmergencyAlarm(csbk);
 		return;
 	}
-	if (!CONFIG_DMR_SIGNALING)
+	if (!CONFIG_DMR_SIGNALING || (sig.replySent && signalReplyCanEcho(csbk)))
 	{
 		return;
 	}
@@ -2747,7 +2952,7 @@ static void handleCSBK(const uint8_t *csbk)
 	}
 
 	// The ack's IDs are the other way round from the alert: to the caller (us) from the alerted radio. One with the
-	// alert's order counts too
+	// alert's order counts too unless it could be our own reply.
 	if (signalRunning(DMR_DATA_EV_CALL_ALERT_ACKED) && (opcode == DMR_CSBKO_CALL_ALERT_ACK) &&
 			(((source == channel.ownId) && (target == sig.dst)) || ((target == channel.ownId) && (source == sig.dst))))
 	{
@@ -2776,11 +2981,7 @@ static void handleCSBK(const uint8_t *csbk)
 		return;
 	}
 
-	if (!csbkAnswerPending)
-	{
-		csbkAnswer = answer;
-		csbkAnswerPending = true;
-	}
+	queueCsbkAnswer(&answer);
 }
 
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs)

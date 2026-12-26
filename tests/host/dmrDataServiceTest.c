@@ -734,6 +734,102 @@ static int countCsbk(uint8_t opcode, uint32_t dst)
 	return n;
 }
 
+static void testBusyCsbkReplies(void)
+{
+	reset();
+	settings.callAlertAck = true;
+	settings.radioCheckReply = true;
+	uint32_t alertsBefore = stats.callAlertsReceived;
+	uint32_t checksBefore = stats.radioChecksReceived;
+
+	// A's reply is staged while the channel stays busy. B and C arrive before any reply can go out.
+	channelClear = false;
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_B, RADIO_A);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_B, OUR_ID);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	runMainTask(10);
+	CHECK(sentCount == 0);
+
+	channelClear = true;
+	runMainTask(500);
+	unsigned addressed = (stats.callAlertsReceived - alertsBefore) + (stats.radioChecksReceived - checksBefore);
+	int a = countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_A);
+	int b = countCsbk(DMR_CSBKO_RADIO_CHECK, RADIO_B);
+	int c = countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_C);
+
+	printf("SuppSvc reply: addressed RX=%u A ACKs=%d B check replies=%d C ACKs=%d total TX=%d\n",
+			addressed, a, b, c, sentCount);
+	CHECK(addressed == 3);
+	CHECK(a == 1 && sent[0].dst == RADIO_A);
+	CHECK(b == 1 && sent[1].dst == RADIO_B && sent[1].extra == 0x80);
+	CHECK(c == 1 && sentCount == 3 && sent[2].dst == RADIO_C);
+}
+
+// One answer to a request sent several times, and none once the caller has given up
+static void testRepeatedAndOldRequests(void)
+{
+	reset();
+	settings.callAlertAck = true;
+	settings.radioCheckReply = true;
+	channelClear = false;
+	for (int i = 0; i < 3; i++)
+	{
+		receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+		runMainTask(10);
+	}
+	for (int i = 0; i < 2; i++)
+	{
+		receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	}
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_B, OUR_ID);
+	channelClear = true;
+	runMainTask(500);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_A) == 1);
+	CHECK(countCsbk(DMR_CSBKO_RADIO_CHECK, RADIO_B) == 1);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_C) == 1);
+	CHECK(sentCount == 3);
+
+	// TX off (a receive-only channel) until long after the request
+	reset();
+	ch.canTransmit = false;
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(66000);
+	ch.canTransmit = true;
+	runMainTask(500);
+	CHECK(sentCount == 0);
+
+	// A busy channel: the caller's repeat keeps its answer alive, staged or waiting
+	reset();
+	channelClear = false;
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	runMainTask(REPLY_TIMEOUT_MS - 500);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	runMainTask(1000);
+	channelClear = true;
+	runMainTask(500);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_A) == 1 && countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_C) == 1);
+
+	// A busy channel: the second answer's time runs from its request, not from its turn
+	reset();
+	channelClear = false;
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	uint32_t gaveUp = stats.txGaveUp;
+	runMainTask(REPLY_TIMEOUT_MS + 200);
+	channelClear = true;
+	runMainTask(500);
+	CHECK(sentCount == 0);
+	stats.txGaveUp = gaveUp;
+}
+
 // Call alert and radio check, received and sent
 static void testSignaling(void)
 {
@@ -823,6 +919,83 @@ static void testSignaling(void)
 	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 2);
 	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK);
 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
+}
+
+static void testSignalRxOnly(void)
+{
+	reset();
+	CHECK(dmr_signal_call_alert(RADIO_B));
+	runMainTask(10);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 1);
+	ch.canTransmit = false;
+
+	// RX-only can still hear an answer until the first try's deadline.
+	runMainTask(1490);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+	// The retry waits for TX, 10 s at most
+	runMainTask(START_TIMEOUT_MS);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_QUEUED);
+	runMainTask(20);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+	CHECK(events[DMR_DATA_EV_CALL_ALERT_FAILED] == 1);
+	CHECK(dmr_data_last_event().id == RADIO_B);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 1);
+	ch.canTransmit = true;
+	CHECK(dmr_signal_radio_check(RADIO_A));
+
+	// TX off for a moment only (a site search, a trunked voice call): the retries still go
+	reset();
+	CHECK(dmr_signal_call_alert(RADIO_B));
+	runMainTask(10);
+	ch.canTransmit = false;
+	runMainTask(SIGNAL_ANSWER_MS + 1000);
+	ch.canTransmit = true;
+	runMainTask(10000);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == SIGNAL_TRIES);
+	CHECK(events[DMR_DATA_EV_CALL_ALERT_FAILED] == 1);
+}
+
+static void testStaleSignalAnswer(bool check)
+{
+	bool (*request)(uint32_t) = check ? dmr_signal_radio_check : dmr_signal_call_alert;
+	uint8_t opcode = check ? DMR_CSBKO_RADIO_CHECK : DMR_CSBKO_CALL_ALERT_ACK;
+	uint8_t fid = check ? DMR_FID_MOTOROLA : DMR_FID_ETSI;
+	uint8_t answer = check ? 0x80 : 0;
+	uint8_t event = check ? DMR_DATA_EV_RADIO_CHECK_OK : DMR_DATA_EV_CALL_ALERT_ACKED;
+
+	reset();
+	CHECK(request(RADIO_A));
+	runMainTask(SIGNAL_ANSWER_MS + 200);
+	int first = sentCount;
+	CHECK(first == 2);
+	receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_A);
+	CHECK(events[event] == 1);
+
+	// A different peer can answer a check without making the first peer's old answer safe to accept.
+	if (check)
+	{
+		CHECK(request(RADIO_B));
+		runMainTask(100);
+		CHECK(sentCount == first + 1);
+		receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_B);
+		CHECK(events[event] == 2);
+	}
+
+	int before = sentCount;
+	int answered = events[event];
+	CHECK(request(RADIO_A));
+	runMainTask(100);
+	receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_A);// the other answer to the first request
+	CHECK(events[event] == answered);
+	runMainTask(3000);// past the first try's holdoff, but not the retry's
+	CHECK(sentCount == before);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_QUEUED);
+
+	runMainTask(1200);
+	CHECK(sentCount == before + 1);
+	receiveCSBK(opcode, fid, answer, OUR_ID, RADIO_A);// the new request's answer
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK);
+	CHECK(events[event] == answered + 1);
 }
 
 #if CONFIG_DMR_EMERGENCY
@@ -941,18 +1114,20 @@ static void testRadioCheckForms(void)
 	CHECK(sentCount == 1 && events[DMR_DATA_EV_RADIO_CHECK_ANSWERED] == 0);
 	CHECK(stats.radioChecksAnswered == answered + 1);
 
-	// The answer to the first try while the retry is held back: it still finishes the check, and the retry stays
+	// A reply to another radio holds the TX queue on a busy channel. The answer to our first try still finishes it.
 	reset();
 	CHECK(dmr_signal_radio_check(RC_CHECKED));
 	runMainTask(100);
 	CHECK(sentCount == 1);
-	ch.canTransmit = false;
+	channelClear = false;
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_C, RC_CHECKER);
 	runMainTask(2000);
 	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_QUEUED);
 	receiveRaw(rcMotoAnswer);
-	ch.canTransmit = true;
+	channelClear = true;
 	runMainTask(2000);
-	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_RADIO_CHECK_OK] == 1 && sentCount == 1);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_RADIO_CHECK_OK] == 1);
+	CHECK(countCsbk(DMR_CSBKO_RADIO_CHECK, RC_CHECKER) == 1);
 
 	// The ETSI form: our request (octet 3 0x80, the checked radio in octets 4-6), our own request repeated back, then
 	// the answer with the IDs swapped
@@ -972,6 +1147,65 @@ static void testRadioCheckForms(void)
 
 	ch.ownId = OUR_ID;
 	reset();
+}
+
+// A asks us while our request to A is waiting. Repeat the real reply we sent, with no reply from A.
+static void testSignalingEcho(void)
+{
+	settings.radioCheckEtsi = true;
+	for (int check = 0; check <= 1; check++)
+	{
+		uint8_t request = check ? DMR_CSBKO_RADIO_CHECK : DMR_CSBKO_CALL_ALERT;
+		uint8_t reply = check ? DMR_CSBKO_RADIO_CHECK : DMR_CSBKO_CALL_ALERT_ACK;
+		uint8_t event = check ? DMR_DATA_EV_RADIO_CHECK_OK : DMR_DATA_EV_CALL_ALERT_ACKED;
+		uint32_t first = check ? OUR_ID : RADIO_A;
+		uint32_t second = check ? RADIO_A : OUR_ID;
+		bool (*start)(uint32_t) = check ? dmr_signal_radio_check : dmr_signal_call_alert;
+
+		reset();
+		CHECK(start(RADIO_A));
+		runMainTask(100);
+		CHECK(countCsbk(request, RADIO_A) == 1 && dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+		receiveCSBK(request, DMR_FID_ETSI, check ? 0x80 : 0, OUR_ID, RADIO_A);
+		runMainTask(500);
+		CHECK(sentCount == 2 && lastTxCount == 1 && lastTx[0].dataType == DMR_TYPE_CSBK);
+		CHECK(sent[1].seq == reply && lastTx[0].payload[1] == DMR_FID_ETSI && sent[1].extra == 0 &&
+			  sent[1].dst == first && getId(&lastTx[0].payload[7]) == second);
+		receiveRaw(lastTx[0].payload);
+		receiveRaw(lastTx[0].payload);
+		if (events[event] != 0)
+		{
+			printf("SuppSvc echo: own %s, peer replies=0, %s=%d\n", check ? "FID-0 reply" : "call-alert ACK",
+				   check ? "RADIO_CHECK_OK" : "CALL_ALERT_ACKED", events[event]);
+		}
+		CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING && events[event] == 0);
+		receiveCSBK(reply, DMR_FID_ETSI, 0, second, first);
+		CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[event] == 1);
+
+		// A's swapped reply still counts when we have not sent a matching reply in this exchange.
+		reset();
+		CHECK(start(RADIO_A));
+		runMainTask(100);
+		receiveCSBK(request, DMR_FID_ETSI, check ? 0x80 : 0, OUR_ID, RADIO_B);
+		runMainTask(500);
+		CHECK(sentCount == 2);
+		receiveCSBK(reply, DMR_FID_ETSI, 0, first, second);
+		CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[event] == 1);
+	}
+
+	// A reply sent just before our request can still come back after it starts.
+	reset();
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(500);
+	CHECK(lastTxCount == 1 && (lastTx[0].payload[0] & 0x3F) == DMR_CSBKO_CALL_ALERT_ACK);
+	dmrBurst_t earlierReply = lastTx[0];
+	CHECK(dmr_signal_call_alert(RADIO_A));
+	runMainTask(100);
+	receiveRaw(earlierReply.payload);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING && events[DMR_DATA_EV_CALL_ALERT_ACKED] == 0);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT_ACK, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
+	settings.radioCheckEtsi = false;
 }
 
 #if CONFIG_DMR_EMERGENCY
@@ -1410,6 +1644,30 @@ static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t r
 // Long enough for a list of ours to go, though our previous one ended just before (the post-TX guard)
 #define SEND_MS		(DMR_DATA_TX_GUARD_MS + 100)
 
+static void testIpQueueDeadline(void)
+{
+	reset();
+	channelClear = false;
+	udpDatagram(50000, 161, 60);
+	int lists = txLists;
+
+	CHECK(dmrDataServiceSendUDP(false, RADIO_B, 50000, 161, ipL4 + 8, sizeof(ipL4) - 8));
+	runMainTask(2000);
+	CHECK(dmrDataServiceSendIPDelivery(false, RADIO_A, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4), DMR_IPS_UNCONFIRMED));
+	runMainTask(8020);// the older list expires and the IP request takes its place
+	CHECK(dmrDataServiceIsBusy() && dmrDataServiceIpBusy() && txLists == lists);
+	runMainTask(1970);
+	CHECK(dmrDataServiceIpBusy() && txLists == lists);
+	runMainTask(10);// 10 s since the IP request, not since it took the list
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	CHECK(!dmrDataServiceIsBusy() && txLists == lists);
+
+	runMainTask(1990);
+	channelClear = true;
+	runMainTask(10);// clearing at 12 s must not send the expired list
+	CHECK(txLists == lists && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+}
+
 static void testIpTx(void)
 {
 	dmrDataStats_t st0, st;
@@ -1525,18 +1783,22 @@ static void testIpTx(void)
 	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
 	runMainTask(SEND_MS);
 	CHECK(txHeader()->payload[8] & 0x80);
+	ns = (txHeader()->payload[9] >> 4) & 7;
 	runMainTask(DMR_IPC_RESPONSE_MS);
 	CHECK(!(txHeader()->payload[8] & 0x80) && (txHeader()->payload[8] & 0x7F) == 5);
+	CHECK(((txHeader()->payload[9] >> 4) & 7) == ns);
 	runMainTask(DMR_IPC_TRIES_DEFAULT * DMR_IPC_RESPONSE_MS);
 	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && txLists - lists == DMR_IPC_TRIES_DEFAULT);
 
-	// Tries set to 2, through a repeater (no data terminator)
+	// The next packet to the same radio takes the next N(S), even after failure. Two tries, no data terminator.
 	ipSettings(DMR_UDPC_OFF, DMR_IPC_ALL, 2, 0, 0);
 	ch.rmo = true;
 	lists = txLists;
+	ipL4[8]++;
 	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
 	runMainTask(SEND_MS);
 	CHECK(lastTx[lastTxCount - 1].dataType == DMR_TYPE_RATE_3_4 && (txHeader()->payload[1] >> 4) == DMR_SAP_IP);
+	CHECK(((txHeader()->payload[9] >> 4) & 7) == ((ns + 1) & 7));
 	runMainTask(3 * DMR_IPC_RESPONSE_MS);
 	CHECK(dmrDataServiceIpResult() == DMR_REQ_FAILED && txLists - lists == 2);
 	ch.rmo = false;
@@ -1564,6 +1826,177 @@ static void testIpTx(void)
 	CHECK(st.ipCnfNacks - st0.ipCnfNacks == 1 && st.ipCnfResyncs - st0.ipCnfResyncs == 1 && st.ipCnfTooLong - st0.ipCnfTooLong == 0);
 	CHECK(st.ipCnfTimeouts - st0.ipCnfTimeouts == DMR_IPC_TRIES_DEFAULT + 3 && st.ipCnfFailed - st0.ipCnfFailed == 3);
 	CHECK(st.ipCnfRetries - st0.ipCnfRetries == 2 + (DMR_IPC_TRIES_DEFAULT - 1) + 1);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	decodeTx = true;
+}
+
+static void testIpNsWrap(void)
+{
+	reset();
+	decodeTx = false;
+	dmrDataServiceSetTxSpacing(0, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_ALL, 1, 0, 0);
+	udpDatagram(50000, 161, 60);
+
+	// Message 1 is received, but its ACK is delayed until the same N(S) is used again.
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	uint8_t firstNs = (txHeader()->payload[9] >> 4) & 7;
+	runMainTask(DMR_IPC_RESPONSE_MS + 20);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_ALL, 2, 0, 0);
+
+	// Move through the other seven sequence values. Message 2 has the next N(S) already; the out-of-sequence NACK that
+	// asks for the same number sends it again at once.
+	for (int message = 2; message <= 8; message++)
+	{
+		ipL4[8] = (uint8_t)message;
+		CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+				DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		runMainTask(20);
+		if (message == 2)
+		{
+			if (ipx.state == IPX_QUEUED)
+			{
+				runMainTask(DMR_IPC_RESPONSE_MS + 20);
+			}
+			respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION,
+					0x40 | (DMR_RESPONSE_NACK_SEQUENCE << 3) | firstNs, NULL);
+			runMainTask(20);
+		}
+		uint8_t ns = (uint8_t)((firstNs + message - 1) & 7);
+		CHECK(((txHeader()->payload[9] >> 4) & 7) == ns);
+		respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(ns), NULL);
+		CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+	}
+
+	// Message 9 wraps to message 1's N(S). Its stale ACK must arrive before the new attempt can be outstanding.
+	int lists = txLists;
+	ipL4[8] = 9;
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	CHECK(txLists == lists && ipx.state == IPX_QUEUED && ipx.tries == 0);
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(firstNs), NULL);
+	CHECK(dmrDataServiceIpBusy() && ipx.state == IPX_QUEUED && ipx.tries == 0);
+	runMainTask(DMR_IPC_RESPONSE_MS + 20);
+	CHECK(txLists == lists + 1 && ((txHeader()->payload[9] >> 4) & 7) == firstNs && dmrDataServiceIpBusy());
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(firstNs), NULL);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+
+	dmrDataServiceSetTxSpacing(DMR_DATA_TX_GUARD_MS, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	decodeTx = true;
+}
+
+static void testIpNsPeerEviction(void)
+{
+	const uint32_t dst = RADIO_A;
+
+	reset();
+	memset(peers, 0, sizeof(peers));
+	peerNext = 0;
+	decodeTx = false;
+	dmrDataServiceSetTxSpacing(0, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_ALL, 1, 0, 0);
+	udpDatagram(50000, 161, 60);
+
+	CHECK(dmrDataServiceSendIP(false, dst, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	uint8_t retiredNs = (txHeader()->payload[9] >> 4) & 7;
+	respond(dst, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(retiredNs), NULL);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+	uint32_t reuseAt = nsReuseAt(dst, retiredNs);
+	CHECK((reuseAt != 0) && ((int32_t)(now - reuseAt) < 0));
+	// 25 days later the N(S) is free, not held again
+	uint32_t retiredAt = now;
+	now = reuseAt + 0x80000010u;
+	CHECK(nsReuseAt(dst, retiredNs) == 0);
+	now = retiredAt;
+
+	// Fill every other peer slot; A's retired N(S) must keep its entry from being reused.
+	for (uint32_t id = dst + 1; id <= dst + CNF_PEERS; id++)
+	{
+		(void)nsFor(id);
+	}
+	while ((((now ^ dst ^ (now >> 7)) & 7) != retiredNs) && ((int32_t)(now - reuseAt) < 0))
+	{
+		runMainTask(10);
+	}
+	CHECK((((now ^ dst ^ (now >> 7)) & 7) == retiredNs) && ((int32_t)(now - reuseAt) < 0));
+
+	int lists = txLists;
+	CHECK(dmrDataServiceSendIP(false, dst, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	uint8_t nextNs = (txHeader()->payload[9] >> 4) & 7;
+	CHECK(txLists == lists + 1 && nextNs != retiredNs);
+	respond(dst, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(nextNs), NULL);
+
+	dmrDataServiceSetTxSpacing(DMR_DATA_TX_GUARD_MS, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	decodeTx = true;
+}
+
+// N(S) bookkeeping of a confirmed packet around a resynchronization, a full peer table and a packet never sent
+static void testIpNsHeld(void)
+{
+	reset();
+	memset(peers, 0, sizeof(peers));
+	peerNext = 0;
+	decodeTx = false;
+	dmrDataServiceSetTxSpacing(0, true);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_ALL, 3, 0, 0);
+	udpDatagram(50000, 161, 60);
+
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	uint8_t ns = (txHeader()->payload[9] >> 4) & 7;
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(ns), NULL);
+
+	// The next packet's NACK asks for the N(S) just retired: held, and the first packet's second ACK doesn't end it
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	int lists = txLists;
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, 0x40 | (DMR_RESPONSE_NACK_SEQUENCE << 3) | ((ns - 1) & 7), NULL);
+	runMainTask(20);
+	CHECK(txLists == lists);
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(ns), NULL);
+	CHECK(dmrDataServiceIpBusy());
+	runMainTask(DMR_IPC_RESPONSE_MS + 20);
+	CHECK((txLists == lists + 1) && (((txHeader()->payload[9] >> 4) & 7) == ns));
+
+	// The table is full of radios heard lately: the one we wait for keeps its entry, so its N(S) is held after the ACK
+	for (uint32_t id = RADIO_A + 1; id <= RADIO_A + CNF_PEERS + 2; id++)
+	{
+		int i = peerFind(id);
+
+		peers[i].rxUsed = true;
+		peers[i].rxAt = now;
+	}
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK(ns), NULL);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+	CHECK((nsReuseAt(RADIO_A, ns) != 0) && (nsFor(RADIO_A) == ((ns + 1) & 7)));
+
+	// A packet given up on a busy channel never used its N(S): the next one goes at once
+	channelClear = false;
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(START_TIMEOUT_MS + 20);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	channelClear = true;
+	lists = txLists;
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+			DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(20);
+	CHECK((txLists == lists + 1) && (((txHeader()->payload[9] >> 4) & 7) == ((ns + 1) & 7)));
+	respond(RADIO_A, DMR_SAP_UDPIP_COMPRESSION, DMR_RESPONSE_ACK((ns + 1) & 7), NULL);
+
+	dmrDataServiceSetTxSpacing(DMR_DATA_TX_GUARD_MS, true);
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 	decodeTx = true;
 }
@@ -1908,6 +2341,41 @@ static void testConfirmedRx(void)
 
 	CHECK(st.rxSacksSent - st0.rxSacksSent == 4 && st.rxNacksSent - st0.rxNacksSent == 1 &&
 	      st.rxConfirmedDuplicates - st0.rxConfirmedDuplicates == 1);
+	decodeTx = true;
+}
+
+static void testConfirmedRxPeerEviction(void)
+{
+	const uint32_t first = 3001;
+	const uint8_t pdu[20] = { 0x45 };
+	dmrBurst_t b[3];
+	uint32_t firstAt = 0;
+
+	reset();
+	decodeTx = false;
+	int heard = packetsHeard;
+	for (uint32_t src = first; src < first + 5; src++)
+	{
+		int n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, src, pdu, sizeof(pdu), DMR_TYPE_RATE_3_4, 0, true, 0, 0, b, 3);
+		CHECK(n == 3);
+		rxBursts(b, n);
+		if (src == first)
+		{
+			firstAt = millis;
+		}
+		runMainTask(200);
+	}
+	CHECK(packetsHeard == heard + 5);
+
+	// The first sender missed our ACK and retries after four other senders were served.
+	runMainTask((int)(firstAt + DMR_IPC_RESPONSE_MS - millis));
+	int n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, first, pdu, sizeof(pdu), DMR_TYPE_RATE_3_4, 0, false, ~0ULL, 0, b, 3);
+	CHECK(n == 3);
+	int lists = txLists;
+	rxBursts(b, n);
+	runMainTask(200);
+	CHECK(txLists == lists + 1 && lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_ACK(0));
+	CHECK(packetsHeard == heard + 5);
 	decodeTx = true;
 }
 
@@ -3011,7 +3479,12 @@ int main(void)
 	testArsPowerOff();
 	testLrrp();
 	testSignaling();
+	testBusyCsbkReplies();
+	testRepeatedAndOldRequests();
+	testStaleSignalAnswer(false);
+	testStaleSignalAnswer(true);
 	testRadioCheckForms();
+	testSignalingEcho();
 #if CONFIG_DMR_EMERGENCY
 	testEmergencyHeard();
 #endif
@@ -3022,13 +3495,18 @@ int main(void)
 	testBlockWindow();
 	testNotOnChannel();
 #endif
+	testIpQueueDeadline();
 	testIpTx();
+	testIpNsWrap();
+	testIpNsPeerEviction();
+	testIpNsHeld();
 #if CONFIG_DMR_TMS
 	testTmsConfirmed();
 #endif
 	testIpAirMtu();
 	testIpAddresses();
 	testConfirmedRx();
+	testConfirmedRxPeerEviction();
 	testIpText();
 	testNmeaPosition();
 	testNotForUsIsolation();
@@ -3050,6 +3528,7 @@ int main(void)
 #if !CONFIG_DMR_TMS
 	testTmsOff();
 #endif
+	testSignalRxOnly();
 #if CONFIG_DMR_EMERGENCY
 	testEmergencyAlarmResult();
 #endif
