@@ -16,8 +16,8 @@ import {
 } from "./records.js";
 import { parseTone, nameBytes } from "./fields.js";
 import { readHeader } from "./iddb.js";
-import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
-import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
+import { decodeArea, dedupe, getValue, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
+import { decodeModes, encodeModes, modeEntries, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -218,6 +218,15 @@ export function written(m, want) {
 		c.recAt = c.number;
 	}
 	m.opened = encode(m);
+}
+
+// The entries of a radio's settings area (radio: its image) that the model written over them would leave, such as a key
+// this editor doesn't know. Not from encode(): the area would need room for the radio's keys and the model's at once
+export function overRadio(m, radio) {
+	const was = decodeGeneral(radio.bytes), have = dedupe(decodeArea(radio.bytes).entries);
+	const gone = new Set([...KEYS, ...RECORD_KEYS].filter((row) => was[row.name] != null && m.general[row.name] == null).map((row) => row.key));
+	const left = modeEntries(m, have.filter((e) => !gone.has(e.key)), () => channelNames(radio.bytes), true);
+	return have.filter((e) => getValue(left, e.key));
 }
 
 // The model written onto a copy of the image it was decoded from: the new image

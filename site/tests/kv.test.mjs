@@ -392,11 +392,35 @@ test("settings area: an edit sends only the keys it changed, onto the radio's ar
 	assert.throws(() => areaForWrite(added.bytes, full.bytes, none.bytes), RangeError);
 });
 
+test("settings area: an edit of a system leaves none of the radio's systems, secrets, keys or tags", () => {
+	const radio = withArea([e(KEY.arsServer, 9, 0, 0, 0), e(0x100, 1), e(0x200, 1), e(0x201, 2), e(0x300, 7), e(0x401, 3), e(0x800, 4), e(0x1901, 5), e(0xA02, 6), e(0x7001, 1)]);
+	const base = CodeplugImage.blank();
+	const added = withArea([e(0x100, 2), e(0x200, 9)]);
+	areaForWrite(added.bytes, radio.bytes, base.bytes);
+	assert.deepEqual(decodeArea(added.bytes).entries, [e(KEY.arsServer, 9, 0, 0, 0), e(0x100, 2), e(0x200, 9), e(0xA02, 6), e(0x7001, 1)]);
+	// an edit of another setting leaves them all
+	const tone = withArea([e(3, 1)]);
+	areaForWrite(tone.bytes, radio.bytes, base.bytes);
+	assert.equal(decodeArea(tone.bytes).entries.length, 11);
+});
+
 // The signaling tone records (codeplug-settings.md 3.3): 32 bytes (the first version's 17 are the front), the first record keys
 import { RECORD_KEYS, SIG_REC_LEN, getRecord, recordValue, recordValid } from "../static/js/codeplug/kv.js";
 const [SIG_BEGIN, SIG_END, SIG_IDLE] = RECORD_KEYS;
 const pad = (a) => [...a, ...Array(10 - a.length).fill(0)];
 const rec = (over = {}) => ({ dmr: 4, fm: 2, hz: [1600, 0, 800, 3400, 10, 1060, 0, 0, 0, 2200], ms: [50, 0, 70, 600, 10, 70, 0, 0, 0, 90], ...over });
+
+test("settings area: a system edited to what the radio has already leaves the radio's keys for it", () => {
+	const make = (...entries) => { const b = new Uint8Array(KV_ADDR + KV_SIZE).fill(0xFF); putArea(b, entries); return b; };
+	const base = make(e(0x0100, 1)), file = make(e(0x0100, 2)), radio = make(e(0x0100, 2), e(0x1901, 5));
+	areaForWrite(file, radio, base);
+	assert.deepEqual(decodeArea(file).entries, [e(0x0100, 2), e(0x1901, 5)]);
+	// nor does an edit of another setting touch them
+	const tone = make(e(0x0100, 1), e(3, 1));
+	areaForWrite(tone, radio, base);
+	assert.deepEqual(decodeArea(tone).entries.map((x) => x.key).sort((a, b) => a - b), [3, 0x0100, 0x1901]);
+	assert.deepEqual(getValue(decodeArea(tone).entries, 0x0100), Uint8Array.of(2));
+});
 
 test("signaling tone record: bytes, order and limits", () => {
 	assert.equal(SIG_REC_LEN, 32);

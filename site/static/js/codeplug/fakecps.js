@@ -41,6 +41,7 @@ export class FakeCpsRadio {
 				return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
 			}
 			const ok = (...b) => frame(f.cmd | 0x80, f.seq, new Uint8Array([0, ...b]));
+			if (f?.cmd === 0x0B && this.uid === null) return frame(0x8B, f.seq, new Uint8Array([4]));	// a radio that reports none
 			if (f?.cmd === 0x0B) return ok(...new Uint8Array(28).fill(this.uid));	// INFO_CHIP: the UID's low word 0x11111111 by default
 			if (f?.cmd === 0x0F && this.noMap) return frame(0x8F, f.seq, new Uint8Array([4]));
 			const range = !this.foreign && this.rangeForeign === true;

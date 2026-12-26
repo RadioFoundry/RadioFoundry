@@ -341,18 +341,31 @@ to a radio it sends (`areaForWrite`):
 | Case | What goes to the radio |
 |---|---|
 | The radio's area is of a newer version | The radio's own, untouched |
-| A file or draft was opened, or the destination radio changed | The file's valid area, including its channel tags and systems |
+| A file or draft was opened, or the destination radio changed | The file's valid area, including its channel tags and systems. Without one, or with one of a newer version, the radio's own stays. The codeplug has a valid area after that write, which replaces the next radio's |
 | The codeplug was read from or successfully written to this connection, and the edit changed no key | The radio's own. An unchanged key doesn't put an old menu value back |
 | The edit changed keys and the radio has a valid area | The radio's area with only those keys set or removed. Every other key keeps the radio's value |
+| As above, the codeplug has a system, and the edit set a key of the systems or the channels' tags (0x0100-0x09FF, 0x1900-0x1CFF) to a value the radio doesn't have | All of the codeplug's keys in these ranges and none of the radio's: one left there would attach to another system |
 | The edit changed keys and the radio has no valid area | The file's area |
 
 With **Keep this radio's name, IDs and boot text** on, the area the table gives goes with the radio-wide P25 and NXDN
 unit IDs set to the radio's own (`keepUnitIds`): a unit ID the radio doesn't hold is removed, and one edited since the
-codeplug was opened, read or last written keeps the edit. When the area has no room for the radio's unit IDs, the area goes as the
-table gives it, and the write dialog says so.
+codeplug was opened, read or last written keeps the edit. An undo after a write gives the radio that was written its own
+value back, and a redo sends the edit again. The next radio gets neither. When the area has no room for the radio's unit
+IDs, the area goes as the table gives it, and the write dialog says so.
 
 The merge baseline applies only to the radio connection that supplied it. Opening a file or draft clears that
-association. A successful write establishes a new baseline; a different or unknown chip UID clears it.
+association. A successful write establishes a new baseline; a different or unknown chip UID clears it. Without a chip
+UID there is no baseline: each write is a file's.
+
+After a write the baseline is the codeplug as the editor encodes it, without the settings only the radio has, so those
+don't count as removed. Channel tags are the exception: the baseline has every tag the radio holds, so one left from an
+older codeplug is removed before a channel's new name can bring it back. A unit ID kept from the radio (**Keep this
+radio's name, IDs and boot text**) is in the baseline as the radio's. Undo and redo don't move the baseline: an edit
+undone after a write is a change, and the next write on that connection sends it.
+
+The DMR ID database follows the same rule: an undo or redo that leaves another one than the radio holds is sent with the
+next write on that connection. A codeplug that has none because the read skipped it, or because a file came without one,
+never erases the radio's, unless the user removes it. One in a format the editor can't read is never sent.
 
 ## 8. The native codeplug
 
