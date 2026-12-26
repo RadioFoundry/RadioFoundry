@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { equal, sha256, be32, concat } from "../static/js/flasher/bytes.js";
 import { stubImages, univFits, StubError } from "../static/js/flasher/stub.js";
 import * as c7 from "../static/js/flasher/c7000.js";
-import { Usmart, HIJACK, UsmartError, stockVersion, stockName, BUILDS, STUB_WINDOW, stubTarget, UNKNOWN_BUILD, versionOf, buildsFor } from "../static/js/flasher/usmart.js";
+import { Usmart, HIJACK, UsmartError, stockVersion, stockName, BUILDS, STUB_WINDOW, stubTarget, UNKNOWN_BUILD, HIJACK_OLD, versionOf, buildsFor } from "../static/js/flasher/usmart.js";
 import {
 	Iap, iapPlan, readPacket, checkInstallImage as checkInstall, checkRestoreImage as checkRestore, trimTail, erasePacket,
 	IapError, socPages, telling,
@@ -44,7 +44,9 @@ test("the DB25-D's data in the flasher tables", () => {
 	for (const b of buildsFor(radio.flash.stock_versions).filter((x) => x.stub)) assert.equal(stockName(radio.flash, b.name), `909E.DBB.EARSAB.${b.name}`);
 	for (const b of BUILDS) {
 		assert.ok(b.at >= 0x0300C000 && b.at < 0x03090000 && b.at % 4 === 0, b.date);
-		assert.ok(b.ram === undefined || (b.ram >= 0x18000000 && b.ram < 0x18001000 && b.ram % 4 === 0), b.date);
+		// a build for one RF chip set has no RAM copy: its whole string is in the application, just below "at"
+		const ram = b.ram >= 0x18000000 && b.ram < 0x18001000, app = b.ram < b.at && b.at - b.ram <= 8;
+		assert.ok(b.ram === undefined || ((ram || app) && b.ram % 4 === 0), b.date);
 	}
 	assert.equal(new Set(BUILDS.map((b) => b.date)).size, BUILDS.length);
 	assert.deepEqual(b.stub_board, { id: 3, latch: 45, key: 44, nand: true, led: { red: 33, green: 32 } });
@@ -217,13 +219,73 @@ test("USMART: every command is one framed write; nothing unframed and no write o
 	});
 	const u = new Usmart(pipe);
 	assert.equal(await u.probe(), true);
-	assert.deepEqual(sent, ["@AT read_addr(0x0300c000)\r\n"]);
+	assert.deepEqual(sent, ["@AT=read_addr(0x0300c000)\r\n"]);
 	for (const bad of ["write_addr(0x0300c000,0x00000000)", "write_addr(0x00053ffc,0x00000000)", "write_addr(0x00058000,0x00000000)",
 		"write_addr(0x18000844,0x00054000)", "DMRCALL", "01", "TC58_INTF_BlocksErase(0)", "read_addr(0x0300c000);printk"])
 		await assert.rejects(u.send(bad), UsmartError, bad);
 	await u.send("write_addr(0x00057ffc,0x00000001)");
 	await u.send(`write_addr(0x${HIJACK.toString(16)},0x00054000)`);
 	assert.equal(await new Usmart(new Pipe(() => {})).probe(200), false, "nothing answers");
+});
+
+test("USMART: a console that takes only one of the frame starts is found, and keeps that one", async () => {
+	for (const start of ["@AT=", "@AT "]) {
+		const sent = [];
+		const u = new Usmart(new Pipe((b, p) => {
+			const text = new TextDecoder().decode(b);
+			sent.push(text.slice(0, 4));
+			if (text.startsWith(start)) p.push("\r\nread_addr(0X300C000)=0XC001112C;\r\nclose slot.\r\n");
+		}));
+		assert.equal(await u.probe(100), true, start);
+		assert.equal(await u.readWord(0x0300C000, 100), 0xC001112C);
+		assert.deepEqual(sent, start === "@AT=" ? [start, start] : ["@AT=", start, start]);
+	}
+});
+
+test("USMART: a late reply to the first frame start doesn't leave the console on the other one", async () => {
+	let first = true;
+	const u = new Usmart(new Pipe((b, p) => {
+		if (!new TextDecoder().decode(b).startsWith("@AT=")) return;
+		const answer = () => p.push("\r\nread_addr(0X300C000)=0XC001112C;\r\nclose slot.\r\n");
+		if (first) setTimeout(answer, 130);
+		else answer();
+		first = false;
+	}));
+	assert.equal(await u.readWord(0x0300C000, 100), 0xC001112C, "the late reply");
+	assert.equal(await u.readWordRetry(0x0300C000, 3), 0xC001112C, "a later read");
+	assert.equal(u.frame, "@AT=");
+});
+
+test("USMART: an older build answers, tells its version, and takes the stub at its own table", { timeout: 60000 }, async (t) => {
+	const image = stubImages(json("c7000-stub.json")).image;
+	for (const [known, date] of [[true, "2022-04-04"], [false, "2022-04-04"], [true, "2021-12-23"]]) {
+		const { r } = await stockDb25d(t);
+		const build = BUILDS.find((b) => b.date === date);
+		r.build = build;
+		const version = new TextEncoder().encode(`${versionOf(build)}.\0\0\0\0`);
+		r.progmem.fill(0x20, 0x79F30, 0x79F50);
+		r.progmem.set(version, build.ram - 0x03000000);
+		r.ram.set(0x1800084C, 0x01000008);		// the entry count
+		const u = new Usmart(r.stream, { quiet: 2 });
+		const b = await u.build();
+		assert.equal(b, build);
+		assert.match(await u.version(b), new RegExp(`^${versionOf(build)}`));
+		await u.loadStub(image, { build: known ? build : UNKNOWN_BUILD, untried: true });
+		await new Promise((ok) => setTimeout(ok, 100));
+		assert.equal(r.state, "stub", `${date} ${known}`);
+		assert.equal(r.ram.get(HIJACK_OLD), 0x56000);
+		assert.equal(r.ram.get(HIJACK), undefined, "the newer builds' word untouched");
+	}
+});
+
+test("USMART: an unknown build with the newer table takes the stub at the newer word", { timeout: 60000 }, async (t) => {
+	const { r } = await stockDb25d(t);
+	r.build = { ...BUILDS[0], window: UNKNOWN_BUILD.window };
+	r.ram.set(0x1800084C, 0x0300EA90);
+	await new Usmart(r.stream, { quiet: 2 }).loadStub(stubImages(json("c7000-stub.json")).image, { build: UNKNOWN_BUILD, untried: true });
+	await new Promise((ok) => setTimeout(ok, 100));
+	assert.equal(r.state, "stub");
+	assert.equal(r.ram.get(HIJACK_OLD), undefined);
 });
 
 test("USMART: a write counts only with its echo, and the echo must carry the value", async () => {

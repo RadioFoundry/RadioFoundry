@@ -295,7 +295,7 @@ test("factory update mode: a wait ended by another radio's loader gives no expla
 
 const stockRadio = json("radios.json").radios.find((r) => r.flash.stock_console && r.variants?.length);
 const { FakeC7000, c7000Simulation, fakeC7000Options } = await import("../static/js/flasher/fakec7000.js");
-const { BUILDS, FLASH_BASE } = await import("../static/js/flasher/usmart.js");
+const { BUILDS, FLASH_BASE, versionOf } = await import("../static/js/flasher/usmart.js");
 const { stubImages } = await import("../static/js/flasher/stub.js");
 const diag = await import("../static/js/diag.js");
 
@@ -449,6 +449,29 @@ test("stock console: the try on an untried build loads the stub and marks the se
 	assert.equal(loaded, 1);
 	assert.equal(r.state, "stub");
 	assert.deepEqual(rt.state.c7.stockUntried, { version: "909E.DBB.EARSAB.018" });
+});
+
+test("console: every build made for one hardware variant names a listed one, and its try loads the stub", { timeout: 60000 }, async (t) => {
+	const own = BUILDS.filter((b) => b.ram < b.at);		// no RAM copy: the whole version is in the application
+	assert.ok(own.some((b) => versionOf(b).startsWith("909E.D4.")));
+	for (const build of own) {
+		const { r, rt, seen, parts } = await stockRoute(t, { variant: "DBB" });
+		olderBuild(r);
+		for (const b of BUILDS) r.progmem.fill(0x20, b.at - FLASH_BASE - 16, b.at - FLASH_BASE + 32);
+		r.progmem.set(new TextEncoder().encode(`${versionOf(build)}.\0\0\0\0`), build.ram - FLASH_BASE);
+		Object.assign(r, { usmart: build.name, build });
+		let loaded = 0;
+		parts.onLoaded = async () => { loaded++; };
+		await rt.routes.stockFound(parts);
+		const code = versionOf(build).split(".")[1];
+		assert.equal(rt.state.variant.code, code, build.date);
+		assert.ok(seen.shown.textContent.includes(stockRadio.variants.find((v) => v.code === code).notice), build.date);
+		seen.acts.find((b) => label(b) === "Try Backup Anyway").click();
+		await sleep(50);
+		seen.acts.find((b) => label(b) === "Switch to Update Mode").click();
+		for (let i = 0; i < 400 && !loaded; i++) await sleep(50);
+		assert.equal(r.state, "stub", build.date);
+	}
 });
 
 test("stock console: the try stops before any write when the command table isn't where the known builds keep it", { timeout: 30000 }, async (t) => {

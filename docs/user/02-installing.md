@@ -228,6 +228,18 @@ itself (its name is the radio's model, `_Backup_` and the date), not one of the 
 that is not a backup, Restore says what it is and what to pick instead. An original firmware file goes on to the
 restore of the original firmware where the radio supports that without a backup.
 
+Some manufacturer firmware files run on only some hardware versions of a radio. Your radio's section in the
+[Radio reference](23-radios.md) lists them. Before Restore writes one of these files, the installer checks the radio's
+version:
+
+- If the radio reports a different version, the installer refuses the file and writes nothing.
+- If the radio doesn't report its version, the installer asks for it. Select the version that the radio showed on the
+  manufacturer's firmware. If you don't know the version, the installer writes nothing.
+- If a .zip holds files for different versions, the installer refuses it. Unpack the .zip and select the `.bin` file
+  for your radio's version.
+
+If your radio comes in several hardware versions, write down the version before you install RadioFoundry.
+
 If the backup holds the original firmware's codeplug, open the file in the
 [Codeplug Editor](04-programming.md#the-codeplug-editor). It converts the channels, zones and contacts to the
 RadioFoundry layout.
@@ -486,7 +498,7 @@ Factory Update Mode"), and Restore uses it too.
 
 1. Put the radio in its bootloader.
 2. In the web installer choose **Restore**, load your backup and pick the original firmware, with your stock firmware
-   file (any version for your radio). If the installer backed up the original firmware before the first installation
+   file (any version made for your radio's hardware). If the installer backed up the original firmware before the first installation
    (see your radio's section), load that backup; without one, load the manufacturer's firmware file. Or run the manufacturer's firmware
    upgrade tool and load the stock file.
 3. Write your codeplug backup with the manufacturer's CPS. The stock firmware can't read the codeplug RadioFoundry used.

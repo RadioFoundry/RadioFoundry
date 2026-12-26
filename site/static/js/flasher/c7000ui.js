@@ -720,8 +720,18 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		c.how = "attach";	// whether its flash is complete is read from the radio (committed), not assumed
 		return ready(t("flash.c7.connect.found_stub"), stub);
 	};
+	// A restore's file that isn't for the version just read: the step is drawn again with the refusal, before any loader
+	// is started, so the radio keeps running its firmware and the next file is checked against it again
+	const wrongFile = () => {
+		const made = S().bundle?.meta.made_for;
+		if (!made || !routes.restoreMismatch(made)) return false;
+		ctx.render();
+		return true;
+	};
 	const findOnce = async () => {
 		c.second = null;	// a new search: what the second chip held before may be old
+		c.chips = null;	// read again from the radio that answers (readChips)
+		if (S().bundle?.meta.made_for) S().variant = null;	// the radio read last may be another one
 		// the first chip's stub from its write a moment ago (an install of both): no restart of the first chip in between
 		if (bridged() && c.main && !c.passing) return passThrough(c.main);
 		try {
@@ -735,6 +745,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 				if (!answersAs().includes(p.board))
 					return cableStep({ text: t("flash.err.wrong_board", { board: p.board, name: S().radio.name }) });
 				if (bridged()) return await secondState(link);
+				if (S().bundle?.meta.made_for) await readChips(link);
+				if (wrongFile()) return;
 				const offer = await Stub.rfoundryOffer(link);
 				if (offer) return fromRFoundry(offer);
 				return await restartRFoundry();
@@ -743,6 +755,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			// through such a cable only fails later, with less to go on
 			const next = () => (bridged() ? noFirst() : stockRadio() || stuckMode() ? stockOrNothing() : powerCycle());
 			const trouble = cableTrouble(stub);
+			// a radio can print a steady log on the cable: no fault if its console answers
+			if (trouble?.code === "noise" && !bridged() && await consoleAnswers()) return await consoleFound();
 			if (trouble) return await cableFaulty(trouble, trouble.code === "noise" ? next : null);
 			return await next();
 		} catch (e) {
@@ -859,11 +873,13 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		}
 		return null;
 	};
-	const stockOrNothing = async () => {
+	const consoleAnswers = async () => {
 		const Console = CONSOLES[flash().stock_console];
-		if (Console && await new Console(c.stream, { log: (l) => c.log.add(l) }).probe()) {
-			return routes.stockFound({ show, act, onLoaded: fromStock, onAgain: () => find(), onUpdateMode: toIap });
-		}
+		return !!Console && await new Console(c.stream, { log: (l) => c.log.add(l) }).probe();
+	};
+	const consoleFound = () => routes.stockFound({ show, act, onLoaded: fromStock, onAgain: () => find(), onUpdateMode: toIap, wrongFile });
+	const stockOrNothing = async () => {
+		if (await consoleAnswers()) return consoleFound();
 		// the loader's update mode answers a read-only probe: a radio whose application won't start stays in it
 		c.iapReady = false;
 		// a radio with two SoCs: the read is ended, and the main SoC's NAND pages read through its own application, so the
@@ -874,7 +890,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		// the stock application answered as it answers the vendor software: its console is silent or missing
 		const version = um?.stock ? versionText(S().radio, um.stock) : null;
 		if (um) diag.note(um.stock ? "identify answered" : "update mode loader", { version: um.stock ? version : um.version });
-		if (version) return routes.stockIdentified({ show, act, onUpdateMode: toIap, onAgain: () => find() }, version);
+		if (version) return routes.stockIdentified({ show, act, onUpdateMode: toIap, onAgain: () => find(), wrongFile }, version);
 		if (um && !um.stock) {
 			c.iapReady = true;
 			return routes.alreadyUpdateMode({ show, act, onUpdateMode: toIap, onAgain: () => find() }, um.version);
@@ -2419,7 +2435,15 @@ export function hasC7Backup(bundle) {
 	return !!bundle?.parts.get("c7000-progmem");
 }
 
-// The radio's original firmware file (one the page identified for it: vendorfile.js kind "codec"), or a program
+// The hardware version RadioFoundry read from the RF chips (the support info's hw.board, support-info.md 2), kept for the
+// restore of a file made for certain versions. Firmware without the support info leaves it unknown
+async function readChips(link) {
+	const text = (await link.support().catch(() => null))?.["hw.board"] || "";
+	S().c7.chips = (S().radio.variants || []).find((v) => text.split(/\s+/).includes(v.code))?.code || null;
+	diag.note("radio chips", { variant: S().c7.chips });
+}
+
+// The manufacturer's firmware file (one the page identified for the radio: vendorfile.js kind "codec" or "firmware"), or a program
 // memory backup, as a restore bundle: the restore puts it back as it puts back a backup's program memory, so a radio
 // returns to its original firmware without the backup from before the first installation (c7.progmemFromFile)
 export function vendorBundle(radio, file, c) {
@@ -2429,10 +2453,21 @@ export function vendorBundle(radio, file, c) {
 	// another SoC's file whose codec this one takes (the main SoC's file for a second SoC: vendorfile.js codecFrom): it
 	// is not this SoC's firmware
 	const dump = file.match.kind === "progmem";
-	if ((file.match.kind !== "codec" && !dump) || file.match.board !== radio.flash.board || file.match.codecFrom)
+	// the hardware versions the file runs on, where the registry names them: restoreView holds the radio to them
+	const named = c7.restoreFile(c, file.match.sha);
+	// a file known only by its codec, the codec of a build that runs on certain versions: the file's own versions aren't
+	// known, so it isn't written (a program memory backup goes back to the radio it came from)
+	const backup = [c.progmem_size, c7.totalSize(c, radio.flash.board)].includes(file.data.length);
+	const unsure = !named && !backup && !!c7.restoreFile(c, file.match.codec?.profile?.stock_file?.sha256);
+	if (unsure) {
+		const key = "flash.restore.err.unsure";
+		throw Object.assign(new Error(t(key, { file: name })), { key });
+	}
+	if ((file.match.kind !== "codec" && file.match.kind !== "firmware" && !dump) || file.match.board !== radio.flash.board || file.match.codecFrom)
 		throw new c7.CodecError(`${name} is not identified as the ${radio.name}'s original firmware`, "unmapped");
 	const data = c7.progmemFromFile(c, radio.flash.board, file.data, file.match.codec?.profile?.stock_header);
 	return { meta: { radio: { board: radio.id, name: radio.name }, created: new Date().toISOString(), vendor_file: name,
+		...(named ? { made_for: { variants: named.variants, chips: named.chips || null } } : {}),
 		firmware_now: dump ? { kind: "unknown" } : { kind: "stock", version: file.match.known || null } },
 	parts: new Map([["c7000-progmem", { what: "c7000-progmem", file: name, complete: true, addr: 0, data }]]) };
 }
@@ -2458,6 +2493,13 @@ export function restoreView() {
 		return out;
 	}
 	diag.note("restore bundle", { progmem: true, vendor: !!vendor, parts: [...S().bundle.parts.keys()].join(",") });
+	// a file for certain hardware versions only: refused once the radio told another, asked for while it told none
+	const guard = meta.made_for ? routes.restoreGuard(vendor, meta.made_for) : null;
+	if (guard?.refused) {
+		out.append(guard.refused);
+		S().forward(button(t("flash.c7.restore.pick_file"), () => ctx.reset(), { primary: true }));
+		return out;
+	}
 	// a radio that answers nothing else gets the backup through the vendor update mode
 	if (c.how === "iap" && c.stream) {
 		const after = h("div");
@@ -2466,7 +2508,7 @@ export function restoreView() {
 			c.how = null;
 			fill(after, notice(t("flash.iap.restored_text"), "ok"));
 			S().forward(button(t("flash.nav.finish"), () => ctx.reset(), { primary: true }));
-		}), after);
+		}, guard), after);
 		return out;
 	}
 	if (!c.stub || c.stream?.lost) {
@@ -2478,8 +2520,10 @@ export function restoreView() {
 	const prog = progressBar();
 	const status = h("div");
 	const go = button(t("flash.c7.restore.go"), async () => {
+		if (guard && !guard.allowed()) return;
 		if (await stale(c)) return ctx.render();	// as the backup's
 		go.disabled = true;
+		guard?.lock(true);	// a new answer would enable go again, in the middle of the write
 		holdBack(true);
 		await busy(true);
 		top.set({ led: "busy", screen: "off" });
@@ -2515,6 +2559,7 @@ export function restoreView() {
 			// Try Again with a loader that no longer answers goes to the connect step instead
 			await stale(c, { ask: true });
 			go.disabled = false;
+			guard?.lock(false);
 			holdBack(false);
 			await busy(false);
 			return;
@@ -2552,7 +2597,7 @@ export function restoreView() {
 	};
 	out.append(panel(t("flash.c7.restore.title"), h("div", { class: "c7-grid" },
 		h("div", {}, cableBanner(), h("p", {}, romEntry(C(), boardId()) !== null ? t("flash.c7.restore.lead_rom")
-			: vendor ? t("flash.c7.restore.lead_vendor", { file: vendor }) : t("flash.c7.restore.lead")), prog.el, status, map.el), top.el)));
+			: vendor ? t("flash.c7.restore.lead_vendor", { file: vendor }) : t("flash.c7.restore.lead")), guard?.gate(go), prog.el, status, map.el), top.el)));
 	S().forward(go);
 	return out;
 }

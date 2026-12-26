@@ -101,6 +101,12 @@ under 64 KB. Each remaining file is identified against every radio the flasher k
 | 4 | An STM32 readout, by the codec windows' hashes (`stockfw.fromFlash`) | named, not used: the page asks for the manufacturer's file instead |
 | 5 | A C-SKY radio's whole program flash dump whose bootloader ID string names the chosen radio and whose application area holds code (`c7000.js` `isProgmemDump`), with no codec step 3 knows | kind `progmem`: a restore source, never a codec source. The restore puts it back as a backup's program memory is (application and codec slot, never the bootloader) |
 
+A file that the board registry lists in `restore_files` ([board-registry.md](board-registry.md#restore-files)) runs on
+certain hardware versions only, and [Restore](#files-for-certain-hardware-versions) checks the version first. If the
+file has a codec profile, step 1 identifies it as kind `codec`, and an installation takes its codec on every version. If
+it has none, it is identified right after step 1 as kind `firmware`: a restore source and never a codec source, which an
+installation reports as `unmapped`.
+
 The best file for the chosen radio is used:
 
 1. one with the codec;
@@ -254,6 +260,8 @@ bytes but the first 16 of an answer the page did not recognize):
 |---|---|
 | `file picked` | A vendor file: name, size, SHA-256 prefix, `logId()`, what it matched, its problem and why (`whyNot()`: also for a pick nothing in which serves, and for the restore's file) |
 | `restore bundle` | The restore task's input: whether it holds program memory, whether it is a vendor file, the part names |
+| `radio chips` | The variant RadioFoundry reported for its RF chips, read before a restore of a file for certain hardware versions; null when it reported none |
+| `restore version` | The check of such a file: the versions it is for, the radio's version, where that came from (`console`, `identify`, `chips` or `user`) and whether the restore may go on |
 | `write range` | A cable radio's install or restore write: how many sectors, the first and last address written, and whether the bootloader area (read before and after the write) is `unchanged`, `changed` (the write then fails) or `not checked` (also when the write failed part way) |
 | `codec search at known addresses`, `moved codec search` | The codec search in an open-firmware read: each stage, the profile and address found, or how many code starts were checked and why the nearest failed |
 | `codec decision` | `decideCodec()`: mode, source, why; or why none |
@@ -1005,6 +1013,37 @@ bundle (`vendorRestore`) once `vendorfile.js` identifies it for this radio, mapp
 whole program memory readout as it is. A firmware file it lays out as a program memory read holds it: the application
 after the file's header (256 bytes for a `BFUV32-V2` file, none for a plain one) at the application start, everything
 else erased. The stub or update mode then writes it as it writes a backup. A file larger than the application area is refused as `internal`.
+
+### Files for certain hardware versions
+
+A file from `[[flash.restore_files]]` runs only on some of the radio's hardware versions. `restoreFile()` (`c7000.js`)
+finds it by its SHA-256, and `restoreGuard()` (`iapui.js`) decides whether the write may start, the same way over the
+loader and in factory update mode. The first row that applies decides:
+
+| What the page knows | Result |
+|---|---|
+| The manufacturer's firmware read its version from the RF chips (`console` or `identify`) | The file is accepted if it is for that version. If the version is among the file's `chips` only, the page asks, as in the last row. Any other version is refused |
+| RadioFoundry reported RF chips (`hw.board` in the [support info](../spec/support-info.md)) that aren't among the file's `chips` | Refused. The page names the version those chips belong to, which isn't always the radio's own version |
+| Anything else: factory update mode, manufacturer firmware made for one RF chip set (`fixedVersion()`, `usmart.js`), a loader still running from an earlier visit, RadioFoundry without the support info, or chips that match | The page asks for the version. **Restore** stays disabled until the answer is one of the file's versions. "I don't know the version" keeps it disabled |
+
+- A radio that told its version or its chips is refused before a loader is started (`wrongFile()`, `c7000ui.js`), so the
+  radio keeps running its firmware, and the next file is checked the same way.
+- The answers are disabled while a write runs.
+- Every search for the radio clears the version and the chips read before, so another radio is checked again.
+- `mixedVersions()` refuses a .zip that holds files for different versions, because the page can't tell which one the
+  user means.
+- Two versions with the same RF chips can't be told apart from the chips, so the user's answer decides between them.
+- Later manufacturer firmware can report another version than the radio was sold with, because it reads the chips. The
+  radio's own older files name that version in `chips`, so the page asks.
+- Firmware made for one RF chip set has a fixed version string. It names the installed file, not the radio.
+- The check covers the files in `restore_files` only. A backup, or another file with a codec profile, is restored without
+  a question about the version.
+- A file that isn't listed but holds the codec of a listed file is a codec source only. Its versions aren't known, so
+  `vendorBundle()` refuses to restore it, with a message of its own (`flash.restore.err.unsure`).
+
+`site/tests/restorefiles.test.mjs` runs both routes against the simulated radio with made-up files, and with the real
+files when `RFOUNDRY_RESTORE_FILES` names a folder that holds them. No radio has been restored from one of these files
+yet.
 
 ## STM32F4 radios (the loader route)
 

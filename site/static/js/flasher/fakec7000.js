@@ -25,7 +25,8 @@
 // written. Its version string is in RAM as the firmware fills it in at boot (variant: the hardware code after "909E."),
 // while the program flash holds the placeholder. The same firmware answers the vendor programming software's identify
 // ("Flash Read ...", iap.js probe) with that string, and then stops answering its console until the next power-on;
-// faults.consoleSilent: a console that never answers (the identify still does).
+// faults.consoleSilent: a console that never answers (the identify still does). faults.consoleSpaceOnly: one that
+// takes only "@AT ".
 //
 // faults.nandEcc: byte addresses on the NAND whose 2 KB page has more bit errors than its ECC corrects: the stub's
 // sector reads and sums of it answer status 0x0D, and a page read of it (0x13) leaves the status feature's ECC bits 2
@@ -49,7 +50,7 @@
 // The stock firmware and codec here are random bytes shaped like the real ones: no vendor code is in RadioFoundry.
 
 import { concat, crc32, le32, sha256, sleep, u32le } from "./bytes.js";
-import { frame, parseFrames } from "./link.js";
+import { CMD, frame, parseFrames } from "./link.js";
 import { ACK, CAN, CRC_REQ, STX, EOT, START, ABORT, BLOCK, HEADER_BLOCK, xmodem } from "./bfloader.js";
 import { encodeBlock } from "./lz4.js";
 import { BRIDGE_EXIT, OP_PASS, RX2_HELLO, RX2_HELLO_REQ, RX2_STUB, RX2_STUB_MAGIC, rx2Frame, CRASH_BOOT_SOFT, CRASH_SOFT_MARK, STUB_MAGIC, SSI_PROG, SYS_SOFT_RSTN, TIMER2_VALUE, WDT_EN, ROM_FLAG, hasRomFlag, UCFG_UART, CABLE_UARTS } from "./stub.js";
@@ -329,7 +330,7 @@ export class FakeC7000 {
 	// nand.calibration ({progmem, nand, magic}, the board profile's) where its two calibration copies go
 	constructor({ progmem, dataSize = 0x1000000, board = "DM-1801 Pro", codecId = "dm1801pro-049", stubEntry = true, speed = 1,
 		romWindow = 400, bootTime = 1500, faults = {}, stubSpan = [0x17000, 0x18000], usmart = null, loaderId = null,
-		rx2 = false, nand = null, stubWrite = true, stubPass = true, variant = "DBB", romEntry = null, iap = null, clock = 24e6 } = {}) {
+		rx2 = false, nand = null, stubWrite = true, stubPass = true, variant = "DBB", romEntry = null, iap = null, clock = 24e6, support = null } = {}) {
 		this.clock = clock;			// the APB clock, which timer 2 counts
 		this.rx2 = rx2;
 		this.iap = iap;				// the serial IAP update mode: {} (state "iap", iapSoc "A" or "B")
@@ -341,6 +342,7 @@ export class FakeC7000 {
 		this.usmart = usmart;			// a stock firmware build with the USMART console ("018")
 		this.variant = variant;			// the hardware code the stock firmware reports ("DBB", "D6T")
 		this.cmdRec = 0x0300E9D8;		// what the console's hijack word holds at boot: its command handler
+		this.support = support;			// the support info RadioFoundry answers ("hw.board=..." lines); null: a build without it
 		this.build = null;			// the BUILDS entry it runs, when not the first of its number
 		this.loaderId = loaderId;		// the Baofeng updater's ID ("BFUV32-V2"), or null: no such loader
 		this.ram = new Map();			// the console's view of RAM: words written since power-on
@@ -701,6 +703,8 @@ export class FakeC7000 {
 				reply(0);
 				setTimeout(() => this.startStub("stub (from RadioFoundry)"), 100);
 			}
+		} else if (f.cmd === CMD.SUPPORT && this.support !== null && f.payload[0] === 0) {
+			reply(0, new TextEncoder().encode(this.support));
 		} else if (f.cmd === 0x1E && this.rx2) {
 			const p = f.payload;
 			if (p[0] === 0) return reply(0, new Uint8Array([this.rx2.stock ? 0x0D : 0x0F])), 1;	// present, (up), bridge, restart
@@ -770,8 +774,8 @@ export class FakeC7000 {
 		else this.reply(OK, new Uint8Array([1]));
 	}
 
-	// The original firmware's debug console: "@AT", a filler byte, the text, CR LF. The reply, then the application's
-	// own log line. With the hijack word pointing at the window, any frame but "01" and "DMRCALL" starts what is there.
+	// The debug console: "@AT=", the text, CR LF (the newer builds take any byte for the "="). The reply, then the
+	// application's own log line. With the hijack word pointing at the window, any frame but "01" and "DMRCALL" starts what is there.
 	console() {
 		const text = String.fromCharCode(...this.inb);
 		const fr = text.indexOf("Flash Read ");
@@ -802,6 +806,9 @@ export class FakeC7000 {
 		this.inb = this.inb.slice(end + 2);
 		this.frames.push(cmd);
 		if (this.flashRead || this.faults.consoleSilent) return 1;
+		const build = this.build || buildNamed(this.usmart);
+		if (text[at + 3] !== "=" && build?.date < "2024-09") return 1;
+		if (text[at + 3] !== " " && this.faults.consoleSpaceOnly) return 1;
 		const H = (n) => n.toString(16).toUpperCase();
 		const [load, size] = this.build?.window || STUB_WINDOW, hijack = this.build?.hijack || HIJACK;
 		if (cmd !== "01" && cmd !== "DMRCALL" && this.ram.get(hijack) === load) {

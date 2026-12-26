@@ -30,7 +30,7 @@ radio or in a datasheet.
 | SoC | One HR_C7000 (CK803S core), marked "HR_C7000 D56323MP1" |
 | Boards (PRO) | Control "CDR300UV-MCU-BT-AI-TDA-1.0", display "C7DR300UV-TFT-51M-FD-2.0", RX "C7DR300UV-RX-BT-AD-3.0", TX "C7DR300UV-TX-RD35-BT-AD-3.5" |
 | One image for every board | The firmware identifies both RF chips at boot (section 4.2) and writes two letters after the "D" of its version string |
-| Batch codes | D64, D66, D6T: FD6818 main transceiver (2021-2023), LO 0x7813, FD6818 or AT1141 (4.8). **DBB: two BK4819, the PRO** |
+| Batch codes | D4, D64, D66, D6T: FD6818 main transceiver (2021-2023), LO 0x7813 (D4 and D64), FD6818 or AT1141 (4.8). The Retevis RT73 has been seen as D4, D64 and DBB, and the DB25-D of 2021 as D4 (#395). **DBB: two BK4819, the PRO** |
 | Minimum vendor firmware on a PRO | The 2024-05-09 build is the first that knows the BK4819. Older vendor firmware must never be loaded on a PRO |
 
 ## 2. Memory and image
@@ -637,15 +637,17 @@ the end of the transmission writes 0x028F back if a tail is still on). On the SD
 
 ### 4.8 Older batches: FD6818 main, three LO kinds
 
-D64, D66 and D6T have an FD6818 as the main transceiver and differ in the LO. The architecture is the PRO's (4.1): the
+D4, D64, D66 and D6T have an FD6818 as the main transceiver and differ in the LO. The architecture is the PRO's (4.1): the
 same 51.55 MHz IF, the LO above the signal, the same 3-wire bus and pins (3.1). The values here are what the
 2023-07-06 vendor build writes; the 2022 builds differ only where noted. RadioFoundry drives every batch from one
-image (`drivers/rf/fd6818/fd6818sh.c`, `drivers/rf/at1141/at1141.c`): untested on an FD6818 radio.
+image (`drivers/rf/fd6818/fd6818sh.c`, `drivers/rf/at1141/at1141.c`). Owners report FM and DMR working on a D64 and a
+D66, with low audio. The project has not tested an FD6818 radio, and none of the values below is measured on one.
 
 | Batch | Main | LO |
 |---|---|---|
 | DBB | BK4819 | BK4819 (4.1-4.7) |
 | D64 | FD6818 | 0x7813, a part of the FD6818 family (same bus, page select and state register) |
+| D4 | FD6818 | 0x7813: the chips of a D64, so RadioFoundry reports a D4 as D64 |
 | D66 | FD6818 | FD6818 |
 | D6T | FD6818 | AT1141 PLL synthesizer |
 
@@ -1062,7 +1064,7 @@ The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-16, after the
 | Web flasher | `site/static/js/flasher/usmart.js`, `iap.js` and `iapui.js` load the universal stub through the factory firmware's USMART console (Stub through the factory console, below), then back up and install through the stub as on a radio that runs RadioFoundry. The IAP loader above is the recovery route: a reinstall, or a backup put back, when nothing answers on the cable. The factory firmware has no boot ROM window (that exists only once RadioFoundry's BL2 is installed) (measured) |
 | Hardware batch check | The batch (variant) is the code after `909E.` in the version string the firmware fills in at boot (4.2). Only the RAM copy, the Version screen and the identify reply carry it; the program flash holds the placeholder `909E.D6x`, so a flash read can't tell the batch. Builds, addresses and the routes the web flasher takes: 7.1. The IAP loader can't tell it either (its banner `Read_2M_V1.08B`, Jun 30 2023, carries no batch) (measured on a PRO) |
 | Web flasher profile | `boards/db25d/board.toml`: update family `serial-iap` (the IAP loader above), `stock_console = "usmart"` for the factory builds it knows (018, 019 and 020), a 2 MB program flash, its data memory the NAND (a backup reads the whole NAND through the stub's NAND path), and the calibration's two copies (`calibration`: program flash 0x1FE000, NAND 0x280000 before the stock bad-block remap, which the flasher follows by looking a block later each time, "TUNE"), the BL2's size and signature from `board.mk` (`BOOT_SIZE`, `BOOT_SIGNATURE`). The BL2 is the only way into the stub from a radio that runs RadioFoundry without answering. In the IAP recovery route the page installs the BL2, RadioFoundry and the codec slot (`rfoundry_db25d_install.bin` with the slot merged in), which must start with the BL2's signature, or restores a backup's application area and slot. The site's tests (`site/tests/iap.test.mjs`) run the console stub load and the IAP write against simulated radios (measured on a radio: the sequences in this table) |
-| USMART console | UART1, the same port. A command is one frame in one write: `@AT`, one filler byte (not CR or LF), the text, CR LF; each byte must follow within 20 ms, and an unframed line is ignored. `read_addr(0xADDR)` answers `read_addr(0XADDR)=0XVALUE;`, `write_addr(0xADDR,0xVALUE)` echoes `write_addr(0XADDR,0XVALUE);`; the application's own log lines follow on the same port. The console's command table is copied to RAM 0x18000840 at boot; its `cmd_rec` entry (+8, 0x18000848) is called through the table for every frame except `01` and `DMRCALL`. The version string `EARSAB.0NN` is at 0x03079F3D (018), 0x0307C119 (019) and 0x0307DCCD (020) |
+| USMART console | UART1, the same port. A command is one frame in one write: `@AT=`, the text, CR LF. The builds from 018 of 2024-09-23 on take any byte but CR and LF in place of the `=`; the older ones drop a frame without it; each byte must follow within 20 ms, and an unframed line is ignored. `read_addr(0xADDR)` answers `read_addr(0XADDR)=0XVALUE;`, `write_addr(0xADDR,0xVALUE)` echoes `write_addr(0XADDR,0XVALUE);`; the application's own log lines follow on the same port. The console's command table is copied to RAM 0x18000840 at boot; its `cmd_rec` entry (+8, 0x18000848) is called through the table for every frame except `01` and `DMRCALL`. The version string `EARSAB.0NN` is at 0x03079F3D (018), 0x0307C119 (019) and 0x0307DCCD (020) |
 | Stub at power-on | RadioFoundry's BL2 offers the boot ROM's handshake on UART1 for about 0.5 s at every power-on and takes blocks below 0x4E000. The universal stub loads at 0x10000 there as on the other radios: `stubtool PORT --wait 120 --board db25d --write-app IMAGE`, then a power cycle (older stubs: add `--legacy-stub --load-base 0x30000`). The radio programming utility's Recover at Power-On does the same (boot/README.md) (measured) |
 | Stub from a running RadioFoundry | CONFIG_STUB_ENTRY is on: `stubtool --rfoundry-enter` asks the firmware for its stub span (debug link STUB INFO) and loads the universal stub there (RadioFoundry restores the loader's clocks before the jump, section 2.1). The span is 0x45000-0x57FFF, inside the codec window, with or without DMR (`HRC_STUB_BASE` in `config.mk`). The stub copies itself from the load address to 0x30000 and runs there, so one command (`stub/db25d_update.sh IMAGE PORT`) installs a DMR or a non-DMR image from either kind of build. The tool reads `board=` from VERSION and sends the DB25-D profile in CONFIG (power latch PTB13, power key PTB12, UART1 only, NAND), and checks the echo before writing. `--legacy-stub` and `--rfoundry-stub FILE` load a position-dependent stub instead, refused if linked for another span; the power-on stage catch recovers a hang. `--boot reset` restarts into RadioFoundry: the soft reset leaves the power latch on, and the loader goes through the stage again. No keys or power cycle for an update (measured) |
 | Stub RAM | The universal stub runs at 0x30000-0x37978 on every route (image 7,004 B, `.bss` to 0x36974, 4 KB stack; `stub/README.md`, RAM placement). Deepest stack use measured on this radio: 252 B, NAND reads included. Its SPI NAND reads are read only: `stubtool --nand F --nand-range A:B`, `--verify-nand F` (measured). A sector whose ECC fails answers status 0x0D to a read or checksum; the tools read its pages raw (0x13, 0x0F 0xC0, 0x03) instead. On one radio 96 sectors did, three whole blocks at 0x1740000, 0xC000000 and 0xC020000, reading all 0x00 (measured) |
@@ -1084,7 +1086,12 @@ Only the builds marked "Measured" are checked on a radio:
 | 018 | 2023-07-06 | 0x03075AAC | 0x18000A74 | 0x54990 (interrupt stack top 0x54190) | 0x55000, 12 KB | 0x18000840 | Offered as a try |
 | 018 | 2022-11-23 | 0x030759EC | 0x18000A64 | 0x554A0 | 0x56000, 8 KB | 0x18000840 | Offered as a try |
 | 017 | 2022-10-21 | 0x030759E8 | 0x18000A60 | 0x553C0 | 0x56000, 8 KB | 0x18000840 | Offered as a try |
-| Unknown | | | found in 0x18000A00-0x18000BFF | | 0x56000, 8 KB | 0x18000848 | Offered as a try |
+| Unknown | | | found in 0x18000A00-0x18000BFF | | 0x56000, 8 KB | 0x18000848 when 0x1800084C holds an application address, else 0x18000840 | Offered as a try |
+
+The web flasher also offers three builds from 2021 and 2022 as a try: 010 and 014 for the D4, and 014 for the D66 (`BUILDS` in
+`site/static/js/flasher/usmart.js`). Each serves one RF chip set. Its version string is complete in the program flash and has
+no RAM copy, so the page reads it there. It names the installed file and not the chips, so a restore still asks for the
+radio's version. Where the heap of these three ends isn't known.
 
 The heap is the 2 KB above the interrupt stack, which sits above `.bss`; the RTOS task stacks are static in `.bss`.
 In five builds the heap reaches above 0x54000, so the proven window would overwrite it there: each build has its own
@@ -1097,7 +1104,7 @@ are unverified, and so is whether UART DMA is running at that point.
 |---|---|
 | Version in RAM | The `.data` copy of the version string. The boot code finds its first `.` and writes the main chip's letter 2 bytes after it and the LO's 3 bytes after it (4.2). Six words cover the string and its terminator |
 | Identify | The vendor programming software sends `Flash Read ` + u32 BE 0x3C + u32 BE 0x37 + 12 zero bytes; the IAP probe's 19-byte `Flash Read ` + 0 + 1 has the same prefix. The application answers `  Read_2M_`, a NUL, a few binary bytes, then the RAM version string, its build date and time and `+DRS-300UV+136-480MHZ+`. The loader's answer starts `Read_2M_V1.08B` instead. The screen then shows "Flash Read" and the console stays silent until a power cycle. Read only (measured with the vendor software on a PRO; the reply to the 19-byte form is unverified) |
-| Variants in the registry | `[hardware] variants` in `board.toml`: DBB supported; D64, D66 and D6T run the same image at `testing`: their chips are driven (4.8), untested on a radio |
+| Variants in the registry | `[hardware] variants` in `board.toml`: DBB supported; D4, D64, D66 and D6T run the same image at `testing`: their chips are driven (4.8). Owners report FM and DMR working on a D64 and a D66, with low audio; D4 and D6T are untested on a radio |
 | Web flasher | Console answers on a build with a proven stub load: the variant from `ram`, then the backup and install. Other builds: the variant from `ram`; an unknown build, or a `ram` that doesn't read as a version: found by reading 0x18000A00-0x18000BFF (never the identify, which silences the console). The page then offers three ways: try the stub load anyway (refused before any write unless the build's hijack word, table above, holds an application address; a failure is reported as expected, and a power cycle recovers it), update the vendor firmware to a proven build first, or install through the IAP loader without a backup. A backup made by the try offers its program memory read to the project with a problem report, from the install's check step and the backup task's done screen alike. Console silent: the identify. Only the IAP loader answers: the user picks the variant from the Version screen, or says it can't be read. A variant no image runs stops an install before any write; the backup task goes on, since it only reads |
 
 ## 8. Codec
@@ -1111,10 +1118,18 @@ copies it to the board's codec window at the top of RAM at boot and moves the ad
 ### 8.1 Vendor firmware files
 
 The 2024-05-09 build is the first a PRO can run (1), and older images must never be loaded on one, so no profile exists
-for loading them. The tool only carves the codec out of an older file and never writes the old image, so the
-2023-07-06 file is a codec source (8.4). Four 018 files are supported, all plain images linked at 0x0300C000 (no header,
+for loading them. `tools/hrc7000_codec.py` only carves the codec out of an older file and never writes the old image, so
+the 2023-07-06 file is a codec source for every version (8.4). Four 018 files are supported, all plain images linked at 0x0300C000 (no header,
 no container, no key), and the 019 and 020 builds from a read of the radio's program flash. The four 018 files carry the
 same codec code, built from the same library, with different literal pool words.
+
+A file older than the 2024-05-09 build can also be written back by the web flasher's Restore, but only to the versions it
+runs on: `[[flash.restore_files]]` in `boards/db25d/board.toml` lists every such file, and none of them runs on a DBB. The
+2022 files are for the versions with a 0x7813 or an FD6818 as the LO (D4, D64, D66), the 2023-07-06 file for the AT1141
+(D6T) as well. Nobody has restored one of these files to a radio yet.
+
+Gotcha: a file with a codec profile can be restored without a question about the radio's version. A build that doesn't
+run on every version needs an entry in `[[flash.restore_files]]` before it gets a profile.
 
 | File | Size | sha256 | Profile id |
 |---|---|---|---|
@@ -1292,7 +1307,7 @@ carrier: try `DB25D_DMR_TX_INVERT=1`. Low deviation: compare the page's modulati
 | 13 | Answered: the voice output's speaker route (PTC18 low) plays DMR calls from the SDR bench clean on the speaker (2026-12-11). The level is low: at step 11 of 16 the radio was about 3 dB quieter than a commercial radio at 2 of 10, and quieter than the stock firmware. The decoded level doesn't depend on the modem's AF gain (0x48, 4 or 8: the same peak) | - |
 | 14 | Answered (4.5): single-point modulation on the TCXO, the per-burst sequence, decoded on the SDR bench; deviation 101 % of nominal | - |
 | 15 | The 020 codec's windows, entry points and a RAM layout for its run address (a separate compile at 0x030C142C, 8.1) | A 020 vendor firmware file, or a read of 0x0300C000-0x0300CFFF |
-| 16 | The FD6818 batches (4.8) on a radio: FM receive and transmit, the PTB27 tone-heard flag, the PA gain from 0x09B, DMR | Yes, a D64, D66 or D6T radio |
+| 16 | The FD6818 batches (4.8) on a radio: FM receive and transmit, the PTB27 tone-heard flag, the PA gain from 0x09B, DMR. Owners report FM and DMR working on a D64 and a D66, with low audio; nothing is measured | Yes, a D4, D64, D66 or D6T radio |
 
 ## Receive past the rated bands
 

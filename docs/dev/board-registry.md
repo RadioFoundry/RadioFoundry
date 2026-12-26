@@ -204,6 +204,27 @@ original firmware's or the bootloader's DFU device before an install (`origbacku
 | `loader_interface` | The bootloader's DFU interface string (spaces not counted), which tells it from the original firmware |
 | `loader_spi` | The SPI bytes the bootloader reads |
 
+#### Restore files
+
+`[[flash.restore_files]]` (optional, HR_C7000 boards with `[[hardware.variants]]`): manufacturer firmware files that the
+web flasher's Restore writes only to the hardware variants they run on
+([web-flasher.md](web-flasher.md#files-for-certain-hardware-versions)). One table per file. A file may have a codec
+profile as well (`tools/hrc7000_codec.py`): an installation then takes the codec from it on every variant, because only
+the firmware depends on the RF chips. Without a profile, Restore takes the file and an installation takes no codec from
+it.
+
+| Key | Meaning |
+|---|---|
+| `name` | The file's version, as the page and the log show it |
+| `sha256` | The whole file's SHA-256, 64 lower-case hex digits. It is the only thing that identifies the file, so a changed or cut-off file is not accepted |
+| `variants` | The codes of the variants the file runs on, at least one |
+| `chips` | Optional: the variant codes RadioFoundry reports for the RF chips of those variants. Restore refuses the file when RadioFoundry reports any other code. Variants with the same chips report the same code, so this can rule a file out but never confirms it |
+
+`tools/boards.py check` refuses an entry:
+
+- whose `sha256` is malformed or listed twice
+- that names no variant, or a code the board doesn't have, in `variants` or `chips`
+
 `[flash.anytone]` (`anytone-update`): `models`, the model names the radio's update mode answers, per `[hardware]`
 variants code (any code when the board has no variants); `sets` (optional), per model name, the other model names the
 `.spi` file of that radio's own firmware set carries. Restoring a set needs its `.spi` to name the model or one of these. `hello`
