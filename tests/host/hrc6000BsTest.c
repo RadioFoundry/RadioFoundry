@@ -322,11 +322,30 @@ static void test_embedded_lc(void)
 		}
 	}
 	CHECK(lc_writes == 2);
+
+	// Burst F's field, one place for both slots: written with each burst F, a null message without one
+	static const uint8_t field[9] = { 0x44, 0x42, 0x88, 0x81 };
+	dmr_tx_burst_t f = burst(DMR_BURST_VOICE, 5, 0x57);
+
+	CHECK(hrc6000_bs_queue(&eng, 2, &f, NULL, field) && hrc6000_bs_queue(&eng, 1, &f, NULL, NULL));
+	nx = 0;
+	tick();
+	tick();
+	int nf = 0;
+
+	for (int i = 0; i < nx; i++) {
+		if (!xlog[i].read && xlog[i].page == HRC_PAGE_DATA && xlog[i].reg == 0x29) {
+			CHECK(xlog[i].n == 4 && xlog[i].data[0] == (nf == 0 ? 0x44 : 0) && xlog[i].data[3] == (nf == 0 ? 0x81 : 0));
+			nf++;
+		}
+	}
+	CHECK(nf == 2);
 	hrc6000_bs_stop(&eng);
 }
 
 // The framing experiment: the variant's values at key-up, the operation values back at unkey
 static int raw_built;
+static uint8_t raw_emb[6];	// by voice index: the first byte of the emb_lc given, 0xFF none
 
 static bool fake_raw(const dmr_tx_burst_t *b, const dmr_cach_t *cach, int8_t ts, uint8_t cc, const uint8_t *emb_lc,
 		     uint8_t *out)
@@ -335,7 +354,8 @@ static bool fake_raw(const dmr_tx_burst_t *b, const dmr_cach_t *cach, int8_t ts,
 	out[0] = (uint8_t)(0xA0u | ((cach != NULL) ? cach->tc : 0x0Fu));
 	out[1] = (uint8_t)ts;
 	out[35] = (uint8_t)(b->kind ^ cc);
-	(void)emb_lc;
+	if (b->kind == DMR_BURST_VOICE)
+		raw_emb[b->voice_index % 6] = emb_lc != NULL ? emb_lc[0] : 0xFF;
 	raw_built++;
 	return b->kind != DMR_BURST_RATE_1_DATA;	// stands in for a burst the builder can't code
 }
@@ -439,7 +459,9 @@ static void test_raw_slot(void)
 	dmr_tx_burst_t r1 = burst(DMR_BURST_RATE_1_DATA, 0, 0x33);
 	dmr_cach_t c = { .tc = 1 };
 	CHECK(hrc6000_bs_queue(&eng, 2, &a, &c, lc));
-	CHECK(hrc6000_bs_queue(&eng, 2, &bb, &c, NULL));
+	static const uint8_t field[9] = { 0x44, 0x42, 0x88, 0x81 };
+	bb.voice_index = 5;	// burst F: its own field, not the superframe's LC
+	CHECK(hrc6000_bs_queue(&eng, 2, &bb, &c, field));
 	CHECK(hrc6000_bs_queue(&eng, 2, &r1, &c, NULL));
 	nx = 0;
 	hrc6000_bs_key(&eng, true);
@@ -470,6 +492,7 @@ static void test_raw_slot(void)
 	CHECK(count_writes(HRC_PAGE_SYS, 0x52, -1) == 0 && voice_writes == 0);
 	CHECK(bs.st.uncoded == 1 && bs.st.cach_written == 2);	// the first TS2 slot after the key-up: the default CACH
 	CHECK(bs.lc_valid[1] && memcmp(bs.lc[1], lc, 9) == 0);	// TS2's superframe LC kept for B-E
+	CHECK(raw_emb[0] == lc[0] && raw_emb[5] == field[0]);
 	hrc6000_bs_stop(&eng);
 }
 

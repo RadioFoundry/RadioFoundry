@@ -31,6 +31,12 @@
 #define RFOUNDRY_VOLUME_B	1
 #endif
 
+// A volume knob whose readings move with the knob at rest, from receive audio on it or the transmitter's load: they go
+// through volume_knob_follow (core/radio/volume_pot.h), whose settings a board can change
+#ifndef RFOUNDRY_KNOB_FILTER
+#define RFOUNDRY_KNOB_FILTER	1
+#endif
+
 // Temperature sensors the board lists (board_t.temp): the readings (core/app/temp.c), the debug link's sensors view and
 // SNMP's rfoundryTempTable (docs/spec/temperature.md)
 #ifndef RFOUNDRY_TEMP
@@ -67,6 +73,12 @@
 #define RFOUNDRY_BEEP_ON_AIR		1	// the host tests have both kinds of board
 #else
 #define RFOUNDRY_BEEP_ON_AIR		(!RFOUNDRY_BEEP_BEFORE_KEY)
+#endif
+
+// The RF chip's receiver settles through the first half of a burst heard right after one of ours: the DMR engine slices
+// its first half again once the board sets hrc7000_t.rx_settles (docs/spec/modem-hrc7000.md 5.4)
+#ifndef RFOUNDRY_RX_SETTLES
+#define RFOUNDRY_RX_SETTLES	1
 #endif
 
 // A board whose modem sends P25 and NXDN as samples, with the path measured (hrc_dmr_board_t.tx_path,

@@ -39,6 +39,7 @@
 #include "dmr_glue.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
@@ -482,10 +483,7 @@ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 	}
 	if (task == NULL) {
 		isr_register();
-		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
-			task = NULL;
-			return false;
-		}
+		RTOS_TASK(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task);
 	}
 	uint32_t irq = hrc_irq_save();
 	block_ctx = ctx;

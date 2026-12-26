@@ -31,6 +31,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #define DMR_TASK_STACK		512	// words: the stack's callback runs on it
@@ -254,6 +255,7 @@ HRC_FLASHFUNC static void health(dmr_modem_health_t *h)
 #if CONFIG_DMR
 // The soft combiner (dmr-modem.md 2.2.1), about 2 KB of heap, held only while DMR runs: set and freed by this task,
 // the one that combines
+_Static_assert(sizeof(dmrSoftComb_t) <= RTOS_HEAP_DMR_SOFT, "the heap is sized for one combiner (app/rtos_heap.h)");
 static const dmrSoftHoldOps_t soft_ops = { pvPortMalloc, vPortFree, lock, unlock };
 static dmrSoftHold_t soft_hold = { &eng.soft, &soft_ops, { 0 } };
 #endif
@@ -319,7 +321,7 @@ HRC_FLASHFUNC void hrc_dmr_board_init(hrc7000_t *modem, const hrc_dmr_board_t *h
 		hrc_rfburst_init(modem, hooks->burst);
 	}
 	if (task == NULL) {
-		xTaskCreate(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
+		RTOS_TASK(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
 	}
 }
 
@@ -467,7 +469,6 @@ static int8_t tx_fill(const dmr_tx_burst_t *b) { return AIR_ON() ? -1 : hrc7000_
 static void tx_end(void) { if (!AIR_ON()) hrc7000_dmr_tx_end(&eng); }
 static void tx_abort(void) { if (!AIR_ON()) hrc7000_dmr_tx_abort(&eng); }
 static void set_embedded_lc(const uint8_t lc[9]) { if (!AIR_ON()) hrc7000_dmr_set_embedded_lc(&eng, lc); }
-static void set_burst_f(const uint8_t field[4]) { if (!AIR_ON()) hrc7000_dmr_set_burst_f(&eng, field); }
 static void set_cc_filter(int8_t cc) { if (!AIR_ON()) hrc7000_dmr_set_cc_filter(&eng, cc); }
 static bool is_transmitting(void) { return !AIR_ON() && hrc7000_dmr_is_transmitting(&eng); }
 
@@ -538,7 +539,7 @@ const hal_dmr_modem_t hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_listen = tx_listen, .tx_end = tx_end,
 	.tx_listen_split = tx_listen_split,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_fill = tx_fill, .health = health,
 	.tx_rate34_bad = true,	// modem-hrc7000.md 6.4
 	.tx_listen_gaps = true,	// modem-hrc7000.md 5.4
@@ -834,6 +835,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, "/", m.rx_lost);
 		put_kv(&o, "/", m.rx_stale);
 		put_kv(&o, " h", m.rx_holds);
+		put_kv(&o, " pr", m.rx_call_resets);
 		put_kv(&o, " st", m.stalls);
 		break;
 	case 5:		// last burst: CC, TS; raw RX_TYPE_INFO
@@ -913,6 +915,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " c", ss.combined);
 		put_kv(&o, " x", ss.changed);
 		put_kv(&o, " s", ss.stale);
+		put_kv(&o, " r", m.rx_settle);
 #else
 		put(&o, "soft -");
 #endif

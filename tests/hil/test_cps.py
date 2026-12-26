@@ -163,9 +163,12 @@ def test_settings_saved(radio):
     v = radio.leave_vfo()
     if v.get("vfo") == "1" or as_int(v.get("zone_size"), 0) < 2:
         skip("state", "needs a zone with two channels or more, on a channel")
-    s0 = storage(radio)
-    if s0.get("settings.load") == "ram":
+    if storage(radio).get("settings.load") == "ram":
         skip("no_hw", "no flash settings area on this board")
+    # The test before may have left a change unsaved: the channel change below can undo it, and then nothing is saved
+    radio.wait_for(lambda s: s.get("settings.dirty") == "0", timeout=5.0, sections=("storage",),
+                   what="earlier changes saved")
+    s0 = storage(radio)
     assert as_int(s0["settings.failures"]) == 0, s0
     pos = (as_int(v["zone_pos"]) + 1) % as_int(v["zone_size"])
     radio.link.zone_pos(pos)
@@ -176,6 +179,33 @@ def test_settings_saved(radio):
     assert as_int(s1["settings.seq"]) > as_int(s0["settings.seq"]), (s0, s1)
     assert as_int(s1["settings.failures"]) == 0 and as_int(s1["storage.errors"]) == 0, s1
 
+
+@pytest.mark.feature("settings_store")
+def test_settings_unchanged_not_saved(radio):
+    """Settings that did not change write nothing: not while the radio rests, and not for a channel change put back
+    inside SETTINGS_SAVE_DELAY_MS (2 s)"""
+    v = radio.leave_vfo()
+    if v.get("vfo") == "1" or as_int(v.get("zone_size"), 0) < 2:
+        skip("state", "needs a zone with two channels or more, on a channel")
+    if storage(radio).get("settings.load") == "ram":
+        skip("no_hw", "no flash settings area on this board")
+    radio.wait_for(lambda s: s.get("settings.dirty") == "0", timeout=5.0, sections=("storage",),
+                   what="earlier changes saved")
+    s0 = storage(radio)
+    time.sleep(3.0)
+    s1 = storage(radio)
+    assert (as_int(s1["settings.saves"]), as_int(s1["settings.seq"])) == \
+        (as_int(s0["settings.saves"]), as_int(s0["settings.seq"])) and s1["settings.dirty"] == "0", (s0, s1)
+    here = as_int(v["zone_pos"])
+    there = (here + 1) % as_int(v["zone_size"])
+    radio.link.zone_pos(there)
+    radio.wait_for(lambda c: c.get("zone_pos") == str(there), what="channel change")
+    radio.link.zone_pos(here)
+    radio.wait_for(lambda c: c.get("zone_pos") == str(here), what="channel change back")
+    time.sleep(3.0)
+    s2 = storage(radio)
+    assert (as_int(s2["settings.saves"]), as_int(s2["settings.seq"])) == \
+        (as_int(s0["settings.saves"]), as_int(s0["settings.seq"])) and s2["settings.dirty"] == "0", (s0, s2)
 
 
 

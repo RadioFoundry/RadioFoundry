@@ -234,7 +234,8 @@ BOARD_SCHEMA = {
                                                              # the version a user picks settles the option (exactly one value
                                                              # matches each listed version)
                                                              "stock_pattern": _opt(str)}))})),
-    "ci": _opt({"extra": _req(("list", {"name": _req(str), "make": _req(STR_LIST)}))}),
+    # ram_static: the most static RAM the default build may use, in bytes (docs/dev/ram.md; ci.sh's firmware step)
+    "ci": _opt({"extra": _opt(("list", {"name": _req(str), "make": _req(STR_LIST)})), "ram_static": _opt(int)}),
     "flash": _req({
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
@@ -2515,6 +2516,17 @@ def self_test():
            and cc("needs re-run", "run", "fail at x; changed since: y") == "fail, needs re-run"
            and cc("needs re-run", "seed", "seed: z; changed since: y") == "pass (seed), needs re-run",
            "checked_cell: no record is never a pass; a stale check keeps its old result")
+        import types
+        fb = types.SimpleNamespace(unsupported={"A"}, not_written={"B"}, data={"hardware": {"unconfirmed": {"C": ""}}})
+        fm = registry_docs.feature_mark
+        ok([fm(fb, s, {"D": "y", "E": "y"}, {"E"}) for s in "ABCDEF"] == ["✕", "…", "?", "●", "◐", "○"],
+           "feature_mark: on is ● and, while a radio has yet to confirm the feature, ◐")
+        fe = [{"id": "x", "switch": "X", "confirm": "why", "planned_tests": [], "source": [], "spec": None},
+              {"id": "y", "switch": "Y", "confirm": None, "planned_tests": [], "source": [], "spec": None}]
+        seed = {"b": {"runs": [], "seed": {"source": "s", "features": {"x": {"result": "pass"}}}}}
+        ok(registry_docs.unconfirmed_switches("b", fe, {}) == {"X"}
+           and registry_docs.unconfirmed_switches("b", fe, seed) == set(),
+           "unconfirmed_switches: a feature with confirm, until a record passes it")
         old = ("## Radios and status\n\n| Radio | Builds | Host tests | On the radio | Support |\n"
                "|---|---|---|---|---|\n"
                "| [Maker AB-100](x) | ● | ● | %s | ok |\n| Maker CD-9 | ○ | ○ | ○ | %s |\n")

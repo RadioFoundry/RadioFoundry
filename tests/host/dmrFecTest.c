@@ -386,6 +386,24 @@ static void testReverseChannel(void)
 	CHECK(memcmp(field, onAir, 6) == 0, "RC field: as on air");
 	// Burst F of an AES-256 call, key ID 1, measured on air
 	CHECK(dmrFecPrivacyField(0x25, 1) == 0x44428881u, "privacy burst F field: as on air");
+	bool back = true;
+	for (int v = 0; v < 2048; v++)
+		back = back && dmrFecPrivacyFieldInfo(dmrFecPrivacyField((uint8_t)(v & 7), (uint8_t)(v >> 3))) == v;
+	CHECK(back, "privacy burst F field: info bits back");
+	// From the headers a modem sends: a PI header's algorithm and key ID, none after an LC header
+	uint8_t pi[12] = { 0x25, 0x10, 1 }, f[4] = { 9, 9, 9, 9 };
+	static const uint8_t onAirF[4] = { 0x44, 0x42, 0x88, 0x81 }, nullF[4];
+	CHECK(dmrFecPrivacyFieldOfHeader(0, pi, 12, f) && memcmp(f, onAirF, 4) == 0, "burst F field of a PI header");
+	CHECK(!dmrFecPrivacyFieldOfHeader(3, pi, 12, f) && memcmp(f, onAirF, 4) == 0, "burst F field: a CSBK leaves it");
+	CHECK(dmrFecPrivacyFieldOfHeader(1, pi, 12, f) && memcmp(f, nullF, 4) == 0, "burst F field: none after an LC header");
+	memcpy(f, onAirF, 4);
+	CHECK(dmrFecPrivacyFieldOfHeader(2, pi, 12, f) && memcmp(f, nullF, 4) == 0, "burst F field: none after a terminator");
+	// A PI header we can't read a key from: none, not the last call's
+	memcpy(f, onAirF, 4);
+	CHECK(dmrFecPrivacyFieldOfHeader(0, pi, 2, f) && memcmp(f, nullF, 4) == 0, "burst F field: a short PI header");
+	memcpy(f, onAirF, 4);
+	pi[1] = 0;
+	CHECK(dmrFecPrivacyFieldOfHeader(0, pi, 12, f) && memcmp(f, nullF, 4) == 0, "burst F field: another FID");
 	CHECK(dmrFecRcFromField(field, 2, &got) == 0 && got == DMR_RC_CEASE, "RC field: decode");
 	field[2] ^= 0x41;	// two RC bit errors and one EMB bit error
 	field[0] ^= 0x02;

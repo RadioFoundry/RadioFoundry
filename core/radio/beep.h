@@ -147,11 +147,11 @@ static inline uint8_t beep_tone_lead_ms(void)
 // queue when the route goes off, and a short beep is all in that queue when the tone ends)
 bool beep_mix(int16_t *spk);
 #define BEEP_ROUTE_HOLD_BLOCKS	4	// 80 ms
-// The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after
-// a tone was first played (beep_mix or the own stream) until BEEP_ECHO_BLOCKS after it last was, the stream's delay from the speaker block to
-// the mic block that hears it, plus one. A voice layer that transmits while beeps mix into its stream mutes the mic
-// for these blocks (its mic gate, ambeVoiceSetMicGate), so a beep never goes on air with the voice. The same audio
-// task as beep_mix, before it in the block
+// The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after beep_mix
+// or the beep's own stream first added a tone until BEEP_ECHO_BLOCKS after it last did, the stream's delay from the
+// speaker block to the mic block that hears it, plus one. A voice layer that transmits while beeps mix into its stream
+// mutes the mic for these blocks (its mic gate, ambeVoiceSetMicGate), so a beep never goes on air with the voice. The
+// same audio task as beep_mix, before it in the block
 bool beep_mic_echo(void);
 #define BEEP_ECHO_BLOCKS	3	// 60 ms: the speaker's block is heard in the mic's two blocks later (I2S, on the radio)
 // The speaker is still routed for a beep, its hold included; shared as for beep_play. beep_route_end: the hold ends at the

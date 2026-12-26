@@ -82,7 +82,7 @@ One-line summaries for the site and the generated tables; the facts stay in the 
 | Key | Meaning |
 |---|---|
 | `cpu` | Optional: overrides the platform's CPU in the tables |
-| `bands`, `power`, `display` | Short text. The build reads two values: `display = "none"` (no display; text may follow) and `power = "receive only"` (no transmitter) rule out the parts of other features that need them ([build-config.md](../build-config.md#switches)) |
+| `bands`, `power`, `display` | Short text. The build reads two values: `display = "none"` (no display; text may follow) and `power = "receive only"` (no transmitter) rule out satellite tracking and the parts of other features that need them ([build-config.md](../build-config.md#switches)) |
 | `gallery` | The display class (`160x128`); `check` requires the UI gallery to have it, and the frame buffer in `board.mk` (`GFX_FB_BYTES`, `GFX_MAX_ROWS`, `GFX_INDEXED`) to hold it |
 | `unconfirmed` | Optional: hardware switches (`hardware` in `tests/hil/features.toml`) the board neither builds nor lists in `BOARD_UNSUPPORTED` or `BOARD_NOT_WRITTEN` ([the rule](../build-config.md#unsupported-not-written-unconfirmed)), because no source says yet whether the radio has the part: switch to what is unknown. `check` fails on any other hardware switch that is off by default, and on an entry for a switch the board builds or lists. The feature matrix shows it as ? |
 | `clock` | `{ rtc, note }`: the real-time clock. `rtc` is `backed` (keeps time through power-off), `unbacked` (only while on), `none` or `unknown`; `note` gives the source. The feature matrix and the site show it |
@@ -133,6 +133,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | Key | Meaning |
 |---|---|
 | `extra` | A list of `{ name, make }`: more configurations ci.sh builds for this board, with their make arguments |
+| `ram_static` | The most static RAM the default build may use, in bytes, rounded up to a 512 B step. ci.sh's firmware step needs it ([RAM](ram.md)) |
 
 ### [flash]
 

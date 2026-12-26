@@ -3,9 +3,9 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """Static worst-case stack depth of every FreeRTOS task in a firmware build (docs/dev/stack-check.md).
 
-The firmware is compiled with GCC's -fcallgraph-info=su: next to each object (or each LTO partition, next to the .elf)
+The firmware is compiled with GCC's -fcallgraph-info=su: next to each object (or the LTO partition, next to the .elf)
 a .ci file holds the functions, their frame sizes and their direct calls. This tool merges them into one call graph,
-finds the tasks in the compiled sources (xTaskCreate calls, the stack size evaluated by the compiler's preprocessor)
+finds the tasks in the compiled sources (xTaskCreate and RTOS_TASK calls, the stack size evaluated by the compiler's preprocessor)
 and follows the deepest call chain from each task's entry function:
 
   need = deepest chain (sum of frames) + port overhead (what the RTOS port saves on a task stack) + margin
@@ -43,7 +43,8 @@ IDENT = r'[A-Za-z_]\w*'
 # Member types that hold a number, never a function: stores into such a member are not followed as pointers
 SCALAR_TYPES = {"bool", "char", "int", "unsigned", "short", "long", "float", "double", "int8_t", "uint8_t", "int16_t",
                 "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t", "size_t"}
-TASK_RE = re.compile(r'\bxTaskCreate(?:Static)?\s*\(\s*&?\s*(' + IDENT + r')\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,\s*'
+# A task's creation: FreeRTOS' calls, or core/app/rtos_static.h's RTOS_TASK (the same first three arguments)
+TASK_RE = re.compile(r'\b(?:xTaskCreate(?:Static)?|RTOS_TASK)\s*\(\s*&?\s*(' + IDENT + r')\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,\s*'
                      r'([^,]+?)\s*,')
 # The callee of a call expression: a name, then members and subscripts, maybe as (*p)
 CHAIN = IDENT + r'(?:\s*(?:\.|->)\s*' + IDENT + r'|\s*\[[^\]]*\])*'
@@ -1049,7 +1050,7 @@ def preprocessor_macros(cc, cflags, root, path):
 
 
 def find_tasks(graph, root, files, table, cc, cflags, word):
-    """[(entry title, task name, stack bytes, where, expression)] from the xTaskCreate calls in the compiled sources
+    """[(entry title, task name, stack bytes, where, expression)] from the xTaskCreate and RTOS_TASK calls in the compiled sources
     and the table's `task` lines"""
     tasks = []
     macro_cache = {}
@@ -1069,7 +1070,7 @@ def find_tasks(graph, root, files, table, cc, cflags, word):
                 t = fh.read()
         except OSError:
             continue
-        if "xTaskCreate" not in t:
+        if "xTaskCreate" not in t and "RTOS_TASK" not in t:
             continue
         t = strip_comments(t, keep_strings=True)
         for m in TASK_RE.finditer(t):
@@ -1562,7 +1563,7 @@ void start(void)
 {
 	lock_fn = other;
 	xTaskCreate(task_a, "a", T_STACK, NULL, 1, NULL);
-	xTaskCreate(task_b, "b", 32, NULL, 1, NULL);	/* "c" */
+	RTOS_TASK(task_b, "b", 32, NULL, 1, NULL);	/* "c" */
 }
 static int add(int a, int b) { return a + b; }
 static void task_c(void *p) { add(1, dev.ops->go(2)); }

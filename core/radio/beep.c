@@ -557,10 +557,12 @@ static uint8_t mix_block(int16_t *spk)
 	return tone_mix(spk) ? MIX_TONE : MIX_NONE;
 }
 
+// The mic's echo count after a block on either stream: a key-up right after a beep on the own stream starts the voice
+// stream while the mic can still hear it
 static void echo_count(bool tone)
 {
 	if (tone) {
-		mix_echo = BEEP_ECHO_BLOCKS;
+		mix_echo = BEEP_ECHO_BLOCKS;	// a silent lead-in is nothing for the mic to hear
 	} else if (mix_echo != 0) {
 		mix_echo--;
 	}
@@ -569,7 +571,7 @@ static void echo_count(bool tone)
 bool beep_mix(int16_t *spk)
 {
 	uint8_t got = mix_block(spk);
-	echo_count(got == MIX_TONE);	// a silent lead-in is nothing for the mic to hear
+	echo_count(got == MIX_TONE);
 	bool up = true;
 	if (got != MIX_NONE) {
 		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
@@ -623,7 +625,7 @@ void beep_audio_block(const int16_t *mic, int16_t *spk, void *ctx)
 		tone = tone_mix(spk);
 		on = tone || (cb_idle < ROUTE_HOLD_BLOCKS && !LOAD(route_end));
 	}
-	echo_count(tone);	// the voice stream may take over with the tone's end still in the speaker's queue
+	echo_count(tone);
 	if (!on) {
 		cb_lead = 0;
 	}

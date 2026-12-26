@@ -172,8 +172,9 @@ during a call leaves it: the call's terminator or NEW_EVENT 13 (carrier lost) en
 
 A port whose chip the board keeps in another mode between DMR uses (FM audio through the chip) gives `enter` and
 `leave`. The engine calls `enter` before its first packet of a DMR start, a play, a recording, a PCM stream or a ring
-session, and again after a chip boot; a refused `enter` fails that start with nothing sent. It calls `leave` once
-none of them is left. Both run with the engine's lock held.
+session, and again after a chip boot. A refused `enter` fails that start with nothing sent, except the DMR start
+the engine repeats after a chip boot: that one stands as a fault (section 11). The engine calls `leave` once none
+of them is left. Both run with the engine's lock held.
 
 A chip that drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers, is
 built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem then sets `hal_dmr_modem_t.tx_no_gps_lc`, and the core
@@ -217,6 +218,7 @@ Frame lengths by kind:
 | Kind | Bytes |
 | --- | --- |
 | voice LC header, terminator (LC kinds) | 9 |
+| voice burst F's embedded field (PROP 0x1F) | 2 |
 | PI header, CSBK, MBC header, data header | 10 (9 for a PI header is refused, NAK 06) |
 | MBC continuation, rate 1/2 data, idle | 12 |
 | rate 3/4 data | 18 |
@@ -276,6 +278,15 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    channel change. With it, 1 call of 180 in a run against a repeater in its hang time still took the other slot,
    after a hunt that verified at its 5th report (section 10). On a simplex channel a direct mode sender with base
    station sync has no CACH, never verifies, and a restart cut its call.
+   Voice burst F's embedded field (the ALG and key ID of the PI header sent, for late entry) goes once the headers are
+   answered, before the voice's slot, as `43 1F 02 info`: its 11 information bits, big endian. The chip encodes them
+   and sends them in every superframe. It is no burst of its own: no slot is counted for it, and the voice starts when
+   the chip refuses it or gives no answer in `SCT_DMR_F_WAIT_MS` (20 ms). The first frame answer after that wait is
+   still this packet's, so a late refusal doesn't end the call as a refused voice start does. If the chip never
+   answers this packet and then refuses the voice start, the two can't be told apart, and the call goes on without
+   voice. The next call without a PI header sends 0, until the chip answers that packet in time. Measured on the SDR
+   bench: the chip accepted each packet within 2 ms, the AES overs had the field in every burst F and the clear overs
+   a null message.
 5. `TX_DONE` comes on the first ACK 0x0A at least a slot after the last frame (an earlier one is another frame's),
    also when it comes before the queue has drained, or `SCT_DMR_DONE_MS` (600 ms) after it. Then WORK_MODE
    receive. `tx_abort` goes back to receive without `TX_DONE`.
@@ -329,10 +340,13 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
   after it ended.
 - CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
-  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
-  mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
-  so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
-  such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
+  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so
+  the stack sees 12 bytes as from a burst-level modem. An MBC's CRC is in its last block (LB set) and covers every
+  continuation: a continuation before the last goes up as its 12 data octets, and the last block's CRC is rebuilt over
+  all of them. This assumes the chip passes a middle continuation as 12 data octets. A PI header comes the same way
+  (10 bytes, mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt
+  inverted so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip
+  drops such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
   Accept invalid CRC had nothing to accept. Of the PROP bit 6 frames only a CSBK or MBC block goes up, and only while
   no call plays (on the frame's own slot, with a CACH); the engine drops the rest, as the chip did. A dropped frame
   still takes its NEW_EVENT 1, so the next frame keeps its own check. Framed with base station sync and no CACH, the empty slot
@@ -581,7 +595,7 @@ call's frames all reach the decoder; an AES over carries the PI header and its f
 | Bus | the parallel port is bit-banged on GPIO where the board wires it to plain GPIO: data direction per transfer, strobes with a short settle, reads while HOBIB says data waits |
 | Reset | supply on, strobes idle, boot strap, RSTN pulse, then the chip's start-up time (about 0.7 s) |
 | Boot block | RadioFoundry's own, built into the image (section 2) |
-| Modem task | shared (`sct_board.h`): boots the chip, restarts one that stopped answering (section 11), polls the link every 2 ms under the lock the engine sends under (`sct_link`, each packet to the board's hook, then `sct_dmr_packet`), then calls `sct_dmr_poll` and the identity step. The board gives its link, its port, its stack and priority (its own `xTaskCreate` of `sct_board_task`) and hooks for what only it does: a second image, a step before or after the poll, a step every pass. The port's send, ready, lock and unlock and the field slot are shared too |
+| Modem task | shared (`sct_board.h`): boots the chip, restarts one that stopped answering (section 11), polls the link every 2 ms under the lock the engine sends under (`sct_link`, each packet to the board's hook, then `sct_dmr_packet`), then calls `sct_dmr_poll` and the identity step. The board gives its link, its port, its stack and priority (its own `RTOS_TASK` of `sct_board_task`, [`rtos_static.h`](../../core/app/rtos_static.h)) and hooks for what only it does: a second image, a step before or after the poll, a step every pass. The port's send, ready, lock and unlock and the field slot are shared too |
 | Air task | shared (`sct_board_air_task`, `CONFIG_AIR`): polls the air tap and the soft modem (`sct_air`) every 2 ms while a session is open, else every 20 ms. A frame's receive hooks can take several ms (an NXDN call's start reads the codeplug), too long to hold the chip's link, so the task has a lock of its own (`sct_board_air_lock`), which the board's tap configuration takes too. The symbol ring's reads (`sct_board_ring_*`) go under the link's lock. The board gives the stack and priority |
 | Vocoder task | shared (`sct_board_vocoder_task`, `CONFIG_IMBE`): runs `sct_dmr_pcm_run` when the PCM stream wakes it (`sct_board_pcm_wake`, `pcm_wait`), just below the modem task's priority, so the poll and the air task preempt an encode |
 | `rec_fields`, `rec_end_fields` | control fields sent with `codec_rec` when the PCM stream records the microphone, and their undo after, such as the chip's speaker gain set to 0 where the looped work mode would play the microphone into the modulation |
@@ -741,7 +755,8 @@ the board restarts the chip when they stop.
 | A tap request lost, refused or answered with a stalled fill pointer | One miss: in FM the tap's reads are the only requests, and a chip that answers reads but no longer samples is restarted too |
 
 A start that the chip refuses or never answers, or that comes while the chip boots again, still counts as started:
-the core treats DMR as on and reports the fault, and DMR comes up after the restart. Only a start packet the board's fields make invalid fails the start.
+the core treats DMR as on and reports the fault, and DMR comes up after the restart. Only a start packet the board's
+fields make invalid, or an `enter` the port refuses on the core's own start, fails the start.
 
 While a fault stands:
 
@@ -756,8 +771,8 @@ While a fault stands:
   sooner. A failed boot keeps the back-off's waits.
 - After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot
   went through and the engine was started, the engine starts DMR again with its last configuration and slot lock, and
-  the fault ends when the chip answers. If the engine was stopped (FM), the boot ends the fault: nothing else would be
-  answered.
+  the fault ends when the chip answers. If the port's `enter` refuses, that start is a fault too and the next restart
+  tries again. If the engine was stopped (FM), the boot ends the fault: nothing else would be answered.
 
 A slipped link (section 1) loses packets without a fault:
 

@@ -177,6 +177,10 @@ Set-up used for the data flash, in order:
 Per byte: wait for SR bit 1 (TX not full), write DR, wait for SR bit 2 (TX empty), wait for SR bit 0 to clear (not
 busy), read DR. SER is 1 during the transfer and 0 after it. Chip select is also driven by hand on GPIO 18 (see 8.1).
 
+Bytes out only (a serial display): write DR while SR bit 1 is set, without waiting for each byte, so the clock runs on
+between them. Before chip select or a command/data line changes, wait as above, then read DR until SR bit 3 (RX not
+empty) clears (`hrc_ssi_write`, `hrc_ssi_drain`).
+
 ### 3.3 I2C2 and the internal RTC
 
 The RTC hangs off the internal I2C2 at 7-bit address 0x70 (datasheet: device address 1110000b; TAR = 0x70).
@@ -700,7 +704,7 @@ like an AGC/gain table).
 **Enter FM**: 30=0000, 13=037E, 47=6042, 7E=302E, 2B=C000, 43=3028, 07=0470, 07=21CE, 51=0000, 3F=0000,
 37=1F0F, 30=0000, 30=BFF1, 47=6042, 48=BBBF.
 
-**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B027, 2B=0700, 43=4048, 78=6968,
+**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B037, 2B=0700, 43=4048, 78=6968,
 30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
 
@@ -714,10 +718,48 @@ of 105:
 |---|---|---|---|---|---|---|---|
 | Runs | 85, 83; 80 with bit 7 set | 104, 105 | 104, 103 | 105, 105, 105 | 103, 105 | 104, 105 | 6 |
 
-Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. 120 Hz is the only cutoff with no
-bit error in any run. Bypassed, the modem's DC reached the modulator. These are set-up A's. Set-up B (8.10) takes the same
-7E=B027 in DMR, not measured there. A P25 or NXDN session sets 7E=B03F (15 Hz) on both set-ups: those modes send
-continuously, and their transmit path (8.11) was measured with it.
+Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. Bypassed, the modem's DC reached
+the modulator.
+
+The same word changes what the receiver hears right after one of our own bursts, as a repeater on one frequency does: its
+first outer symbols come out small and are read as inner ones. DM-32UV as the repeater on UHF, three encrypted calls a
+word, with another transmitter near the channel, so the words compare but the counts run high:
+
+| 0x7E | B03F (15 Hz) | B037 (30) | B02F (60) | B027 (120) |
+|---|---|---|---|---|
+| Voice frames lost, of about 600 | 2 | 3 | 20 | 42 |
+| Bit errors in the first voice frame | 131 | 227 | 481 | 490 |
+| Bit errors a call in the repeated copy | 95-103 | 54-73 | 90-93 | 113-161 |
+
+The same test at 15 and 30 Hz on a quiet channel, with a corrected receive level in the repeater, frames lost:
+
+| Signal | B03F (15 Hz) | B037 (30) |
+|---|---|---|
+| Strong, both slots | 1 of 2,466 | 5 of 2,466 |
+| Weak (-92 to -94 dBm), one slot | 26 of 1,188 | 23 of 1,188 |
+
+All of these repeater runs are from builds that also correct how the repeater's receiver settles after its own burst,
+and they hold only with that correction.
+
+Switched with each burst (7E=B027 before the switch to transmit, B03F before the switch to receive), the filter is no
+better than at 30 Hz throughout. DM-32UV as an encrypted repeater on one frequency, 24 strong calls a version on UHF and
+VHF, both slots:
+
+| | B03F / B027 with each burst | B037 (30 Hz) throughout |
+|---|---|---|
+| Voice frames lost, of 4,896 | 28 | 3 |
+| Bit errors, all | 3,629 | 2,587 |
+| Frames lost a weak call (-92 to -95 dBm), median | 30.5 | 24 |
+
+RadioFoundry takes 30 Hz in DMR on set-up A: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about as
+few frames as at 15 Hz. All of these figures are set-up A's, on a DM-32UV. Set-up B (8.10) takes 120 Hz (7E=B027), with
+which DMR transmit had less modulation error than at 15 Hz on one DM-32UV and one DM-36 (user). 30 Hz is untested there,
+in transmit, in receive and as a repeater. A P25, NXDN or YSF session has 7E=B03F (15 Hz) on both set-ups, in transmit
+too: those modes send continuously, and their transmit path (8.11) was measured with it. 0x7E doesn't read back as
+written: bits 10:6 vary from read to read (B037 reads B7F7 or B337), so on set-up A a session's end writes the DMR word
+again, not the one read before it.
+
+Any change to these registers needs the repeater runs in [dmr-bench.md](../testing/dmr-bench.md#5-hotspot-and-sfr).
 
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
 73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
@@ -734,7 +776,7 @@ squelch and CTCSS decode chatter. With the AFC off the harmonics stay at the bar
 |---|---|
 | Frequency | 32-bit value in **10 Hz units**: register 0x39 = high 16 bits, 0x38 = low 16 bits (144.000 MHz = 0x00DBBA00) |
 | Order | mute (0x30 = 0000), band select (0x1A and 0x40), 0x38, 0x39, bandwidth (0x43), state (0x30) |
-| State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Always go through idle between RX and TX |
+| State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Go through idle from RX to TX; after a DMR burst, straight back to RX (8.5) |
 | Bandwidth 0x43 | 0x3028 = 25 kHz FM; 0x4008 = 12.5 kHz FM; **0x4048 = DMR** (12.5 kHz with bit 6 set) |
 | FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only); then 0x24 = 0000 (its receive value back at the next switch to RX) and, with a valid calibration, 0x40 = 0x3400 \| the band's TX deviation byte (calibration +0x1C UHF / +0xAB VHF, the `BF_ROW_REG40` row). 0x50 = 3B18 after the switch to TX, BB18 when the transmission ends |
 
@@ -792,12 +834,30 @@ on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and
 | Enter FM TX | both LNAs off; FD6818 0x3F, 0x40, 0x37 as above; C7000 FM TX mode; audio path 0x2E = 1; 0x30 = 0000, 0x43 = bandwidth, 0x30 = C1FE; then PA select of the TX band high; DAC B = power |
 | Enter DMR TX | both LNAs off; C7000 DMR mode; audio path 0x2E = 0; FD6818 0x43 = 4048, 0x30 = 0000, 0x30 = C1FE. **PA select and DAC B are not set here** |
 | Each DMR burst | at the modem RF TX interrupt: FD6818 0x30 = 0000 then C1FE. A one-shot timer started when the burst is armed (in the TX timeslot interrupt) fires after the DMR PA delay and then raises the band's PA select and writes DAC B (section 8.6) |
-| After each DMR burst | DAC B = 0; both PA selects low; FD6818 0x43 = the RX bandwidth, 0x30 = 0000, 0x30 = BFF1 |
+| After each DMR burst | DAC B = 0; both PA selects low; FD6818 0x43 = the RX bandwidth, 0x30 = BFF1 (no idle state between on one frequency; a split channel's retune goes through it) |
 
 RadioFoundry departs from "Enter DMR TX" in one place: it leaves the FD6818 in RX (0x30 = BFF1) with the RX band's LNA on, and
 turns the LNA off at each burst's RF TX interrupt and back on after the burst. The hotspot keys the transmitter to
 listen (`radio_sm.c`, hotspot_arm); with C1FE and the LNAs off at key-up, the radio heard nothing until its first
 burst. Found on a board with the same chips (measured there); DMR TX off air still passes on the DM-32UV with the change (measured).
+
+**Settling after a burst of ours.** Each change of the FD6818 from transmit to receive starts its receiver again: the
+symbols it gives the modem grow to full size with a time constant of about 6 ms, at every level tried. A repeater
+hears the next slot's burst through that. The first voice frame lost about half its copies, 14 to 16 % of all frames
+repeated, and no PI header heard while keyed got through. With the FD6818 left in receive nothing was lost. The LNA, the PA, the drive
+DAC, the AFC, the IF filter, the DC filter and the AGC make no difference. Two parts recover it:
+
+- Back to receive goes straight to BFF1. Through the idle state the receiver starts to settle later, and more of the
+  second voice frame is lost.
+- The modem driver slices the burst's first half again at a level that grows as the symbols do, with the caller's
+  frequency offset taken off (`BOARD_RX_SETTLES`, [modem-hrc7000.md](modem-hrc7000.md) 5.4).
+
+This was measured on set-up A's RF section, and the slicing runs only there. Set-up B switches straight back to receive
+too (8.10); how its receiver settles is not measured.
+
+An SFR hears an encrypted call's PI header before it keys ([gotchas 14.17](gotchas/14-sfr.md)).
+
+Switching back earlier doesn't help: it cuts into our own burst, and the neighboring channel rises from -48 to -25 dB.
 
 Split channels (RX and TX frequencies differ: a repeater or a duplex hotspot) have one synthesizer for both. RadioFoundry keeps
 it on the RX frequency from key-up on, so the radio hears the downlink's CACH and sync between bursts and can time its
@@ -1332,7 +1392,11 @@ APRS AFSK transmit (measured on the SDR bench, a UHF test frequency, 25 kHz, low
 the microphone on the DMR path (0x2E = 0) and the codec's microphone muted. On the FM path (0x2E = 1) the microphone
 rode on the tones (#828). The FD6818's audio input takes the tones hot, with mark about 4 dB under space: PCM 435
 gives 3.1 kHz peak, 725 gives 4.7 kHz, and 1450 and up limit near 5.2 kHz peak. Level 50 is PCM 450, about 3.2 kHz
-peak with 1.8 / 2.9 kHz mark / space deviation. Receive decodes off air. While AFSK receive runs, the
+peak with 1.8 / 2.9 kHz mark / space deviation at equal PCM. The board plays the mark tone 1.5 times louder
+(`mark_q12` 6129) so both deviate the same. Measured off air (RTL-SDR, 144.39 MHz, 25 kHz), each tone's deviation:
+2.16 / 3.23 kHz at level 50 before (3.5 dB), 2.95 / 3.00 kHz at level 46 after (0.1 to 0.2 dB), frames decoded. That
+was a set-up B radio. On the SDR bench, a set-up A radio on 70 cm: mark 3.7 to 4.2 dB under space before, 0.2 to 0.6 dB
+after, the peak from 3.2 to 3.6 kHz, every frame decoded. Receive decodes off air. While AFSK receive runs, the
 speaker plays FM through the HR_C7000 instead of straight from the FD6818. A flat transmitter at a strong level shows
 320-400 Hz 1-10 dB under the tones: 50-80 % decode with one demodulator path, 12 of 12 with both. Both paths take about
 6 % of the CPU at 8 kHz.
@@ -1796,7 +1860,7 @@ initializer (both are `NOLOAD`: an initial value would be dropped).
 |---|---|
 | `.vectors`, `.ramfunc` | the vector table (512 B) and the RAM code: interrupt entry, clock set-up, the DMR slot engine and the board's DMR glue |
 | `.ram_lo` | the `RFOUNDRY_CPU_RAM` state (radio task, APRS, hotspot rings, DMR data) and the 2 KB interrupt stack |
-| `.data`, `.bss`, `.rtos_heap` | frame buffer 33.3 KB, vocoder states 13 KB, the network buffers (TCP connections, the network personality's packets and frame, the gateway's bursts and frame); then the RTOS heap, 33 KB (every task stack and queue; `boards/dm32/freertos_board.h`), last, with the start-up stack in its top 2 KB until the scheduler runs (`platform/hrc7000/common.ld`) |
+| `.data`, `.bss`, `.rtos_heap` | frame buffer 33.3 KB, vocoder states 13 KB, the network buffers (TCP connections, the network personality's packets and frame, the gateway's bursts and frame); the task stacks and kernel objects (`core/app/rtos_static.h`); then the RTOS heap (the buffers features take while they run: `platform/hrc7000/FreeRTOSConfig.h`), last, with the start-up stack in its top 2 KB until the scheduler runs (`platform/hrc7000/common.ld`) |
 | `.modem_bss` (modem SRAM 0x18004F90..0x18007EF0, 12,128 B) | the `RFOUNDRY_COLD_RAM` state: the storage sector buffer (4 KB) and the open-firmware CPS request (2 KB); 5,984 B left |
 
 `.modem_bss` is a separate region (`MODEM_BSS` in `boards/dm32/memory.ld`) in the SRAM shared with the modem. It holds

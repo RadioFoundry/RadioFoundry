@@ -408,6 +408,8 @@ The configured system identity still has to match; receive-only operation never 
   mode: receive only" at PTT. The radio
   remembers the last such channel until it is switched off, so PTT stays refused when you come back to that channel.
 - Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
+- Calls and control channels on frequencies outside the radio's bands are skipped, so on a system that uses several
+  bands you hear only the calls your radio can tune to.
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
 - Calls to one unit and emergency are not there yet.

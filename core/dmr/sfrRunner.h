@@ -29,6 +29,7 @@
 
 #define SFR_RUNNER_IN_MODEM	2	// bursts kept queued in the modem while keyed (one on air, one waiting)
 #define SFR_RUNNER_ECHO_MS	250U	// a burst heard that went on air less than this long ago is our own echo (gotchas 14.2)
+#define SFR_RUNNER_ECHO_LATE_MS	130U	// in a held call: our copy of a burst is 150 ms old when the same voice can come again
 #define SFR_RUNNER_ECHO_NUM	8
 
 // Every burst heard on the inbound slot, for a host. header_lc: send a voice LC header made from this LC before it
@@ -46,7 +47,7 @@ typedef struct {
 	uint32_t rx_ignored_slot;	// of those, reported on the outbound slot
 	uint32_t rx_ignored_cc;		// of those, with another color code than the inbound one
 	uint32_t rx_bad_crc;		// data bursts whose checksum failed
-	uint32_t rx_duplicate, rx_tot, rx_full;
+	uint32_t rx_duplicate, rx_tot, rx_full;	// rx_duplicate: voice already queued, headers not needed
 	uint32_t rx_echo;		// our own bursts heard back
 	uint32_t rx_late_held;		// a voice A outside a call, waiting for its B
 	uint32_t rx_lc_rebuilt;		// headers / terminators heard while keyed, rebuilt from the call's LC
@@ -86,6 +87,7 @@ typedef struct {
 	sfrBurst_t pending_burst;
 	uint8_t emb_lc[SFR_LC_LENGTH];	// the embedded LC the modem has
 	bool voice_since_header;	// in the inbound call (sfrLcBurstGuess)
+	uint8_t pi[12];		// the last PI header taken (header_again)
 	sfrRunnerSent_t sent[SFR_RUNNER_ECHO_NUM];	// ms 0: queued, not on air yet
 	uint8_t sent_next;
 	uint8_t fifo[4];		// what the modem holds, in order: an index into sent[], 0xFF idle, 0xFE a placeholder

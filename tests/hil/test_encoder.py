@@ -94,7 +94,7 @@ def test_knob_counts_detents(home):
     print(f"    {d}")
     assert d["input.enc_detents"] == -10, f"10 fast clicks back counted as {d['input.enc_detents']}: {d}"
     assert d["input.enc_illegal"] <= 2, f"samples lost on a fast turn: {d}"
-    d, now = _turn(r, 0, "Now rock the knob back and forth around one click without letting it click over, 5 s",
+    d, now = _turn(r, 0, "Now rock the knob for 4 s without letting it click over, then let go of it",
                    timeout=6.0)
     print(f"    {d}")
     assert d["input.enc_detents"] == 0, f"a wobble counted {d['input.enc_detents']}: {d}"

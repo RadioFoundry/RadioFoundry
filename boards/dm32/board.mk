@@ -28,3 +28,4 @@ DISPLAY_INSET_TOP := 5
 DISPLAY_INSET_BOTTOM := 5
 # No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
 BOARD_BEEP_BEFORE_KEY := y
+BOARD_RX_SETTLES := y	# the FD6818's receiver after a DMR burst of ours (docs/spec/hardware-dm32.md 8.5)

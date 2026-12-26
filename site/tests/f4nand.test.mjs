@@ -11,7 +11,7 @@ import { equal } from "../static/js/flasher/bytes.js";
 import { randomBytes, rng } from "../static/js/flasher/fake.js";
 import { F4Stub, GFX, MEM_SPI, OP, SCREEN_FACTORY } from "../static/js/flasher/f4stub.js";
 import { nandSize } from "../static/js/flasher/nandparts.js";
-import { keepWriting } from "../static/js/flasher/stub.js";
+import { FrameError, Stub, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
 import { FakeGd32Stub } from "../static/js/flasher/fakegd32.js";
 import { BackupError, readRadio } from "../static/js/flasher/backup.js";
 
@@ -220,6 +220,27 @@ test("BL2 on the radio: the BL2 first and only when it changed, then the applica
 	assert.equal(sim.word(base + size), 0xFFFFFFFF, "the application not committed");
 	const again = await attached(id, sim);	// a new page: it knows nothing of the install that stopped
 	assert.equal(await again.committed(fs), false, "a new page doesn't take the BL2 for the firmware");
+	// a link check that fails here is no "nothing was erased": the application is missing behind a whole BL2
+	const failing = await attached(id, sim);
+	failing.checkLink = Stub.prototype.checkLink;
+	failing.linkBlocks = async () => { throw new FrameError("frame checksum"); };
+	const err = await keepWriting(failing, () => failing.writeImage(b.owned, [[base, img2]], { bl2: fs })).catch((e) => e);
+	assert.ok(err instanceof UncommittedError && failing.mayBeIncomplete() && !/nothing was erased/.test(err.message), String(err));
+	// the application still cut short and a new BL2: the BL2 committed doesn't make the radio complete, so a link lost
+	// before the application's first erase still says so
+	const bl2c = stage.slice();
+	bl2c.set([9, 9, 9, 9], 0x1100);
+	const late = await attached(id, sim);
+	let stageErased = false;
+	sim.write = async (f) => {
+		if (f[1] === OP.ERASE && stageSectors.includes(f[6])) stageErased = true;
+		if (f[1] === OP.CONFIG && stageErased) throw new Error("cable pulled");
+		return write(f);
+	};
+	await assert.rejects(late.writeImage(b.owned, [[base, image(12, bl2c)]], { bl2: fs }));
+	sim.write = write;
+	assert.ok(stageErased && equal(sim.flash.subarray(o, o + size), bl2c), "the new BL2 in");
+	assert.equal(late.mayBeIncomplete(), true, "the application is still cut short");
 	await again.writeImage(b.owned, [[base, img2]], { bl2: fs });
 	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await again.committed()), "the next run commits");
 });

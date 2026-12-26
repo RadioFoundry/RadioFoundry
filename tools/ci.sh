@@ -39,10 +39,11 @@
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
-#      (tools/check_modes.py); host tools and tests name every debug link and MMDVM command and the names agree with
+#      (tools/check_modes.py); every DMR modem driver has every hook or a reason for leaving it out
+#      (tools/check_modem_hooks.py); host tools and tests name every debug link and MMDVM command and the names agree with
 #      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
-#      pass against rfoundry (site/tests/run.sh, needs Node 20+)
+#      pass against rfoundry (site/tests/run.sh, needs Node 20.10+)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -63,7 +64,9 @@
 #      with that platform's compiler.
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
-#      deepest call chain fits its stack with the margin.
+#      deepest call chain fits its stack with the margin. The default build's static RAM must not be over the board's
+#      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is a warning to lower
+#      the figure.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -88,7 +91,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,69p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,71p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -305,7 +308,7 @@ for f in sys.argv[1:]:
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_skip_kinds.py tests/hil/test_radio_reconnect.py tests/hil/test_bench_line.py \
 			tests/hil/test_bench_envelope.py tests/hil/test_pa_cal.py tests/hil/test_pa_shape.py \
 			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py tests/hil/test_debug_cli.py \
-			tests/hil/test_view_sections.py \
+			tests/hil/test_view_sections.py tests/hil/test_ysftool.py tests/hil/test_ppp_stop.py \
 			> "$OUT/hil-skip-test.log" 2>&1; then
 			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI and view section helper tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
 		else
@@ -390,6 +393,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/modes.log"
 		bad "channel-mode registry (see $OUT/modes.log)"
+	fi
+	if python3 tools/check_modem_hooks.py > "$OUT/modem-hooks.log" 2>&1; then
+		ok "DMR modem hooks: $(tail -1 "$OUT/modem-hooks.log" | sed 's/^check_modem_hooks: //')"
+	else
+		head -20 "$OUT/modem-hooks.log"
+		bad "DMR modem hooks (see $OUT/modem-hooks.log)"
 	fi
 	if python3 tools/check_protocol_ids.py > "$OUT/protocol-ids.log" 2>&1; then
 		ok "protocol command numbers: $(tail -1 "$OUT/protocol-ids.log" | sed 's/^check_protocol_ids: //')"
@@ -548,7 +557,28 @@ build() {
 	fi
 	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
 	ok "$b $name: $bytes bytes, $free bytes free in the app region"
-	# a tree that failed (warnings, stack check) stays for debugging
+	# the RAM ratchet (docs/dev/ram.md): the default build's static RAM against the board's recorded figure. The
+	# figures hold for the pinned toolchain (platform.toml [toolchain] version, major.minor against the compiler's)
+	if [ "$name" = default ]; then
+		limit=$(reg get "$b" ci.ram_static 2>/dev/null) || limit=""
+		pin=$(reg platform "$(reg get "$b" platform 2>/dev/null)" toolchain.version 2>/dev/null) || pin=""
+		have=$("$cc" -dumpfullversion 2>/dev/null) || have=""
+		if [ -z "$REG_PY" ]; then
+			skip "$b $name: static RAM not checked: the board registry can't be read ($(cat "$OUT/rfoundry-python.log"))"
+		elif [ "$(echo "$have" | cut -d. -f1-2)" != "$(echo "$pin" | cut -d. -f1-2)" ]; then
+			skip "$b $name: static RAM not checked: $(basename "$cc") ${have:-?}, the recorded figure is for ${pin:-?} ($(python3 tools/ram_report.py --check 0 "$target.map" | sed 's/, .*//'))"
+		elif [ -z "$limit" ]; then
+			bad "$b $name: no recorded static RAM (boards/$b/board.toml [ci] ram_static, docs/dev/ram.md): $(python3 tools/ram_report.py --check 0 "$target.map")"
+		elif ! ram=$(python3 tools/ram_report.py --check "$limit" "$target.map" 2>&1); then
+			bad "$b $name: $ram (docs/dev/ram.md)"
+		else
+			case "$ram" in
+			*"lower it"*) warn "$b $name: $ram (boards/$b/board.toml [ci] ram_static)" ;;
+			*) ok "$b $name: $ram" ;;
+			esac
+		fi
+	fi
+	# a tree that failed (warnings, stack check, RAM) stays for debugging
 	if [ "${RFOUNDRY_CI_PRUNE:-1}" != 0 ] && [ "$FAILED" = "$failed_before" ]; then
 		cp "$bin" "$dir.bin" && rm -rf "$dir"
 	fi
