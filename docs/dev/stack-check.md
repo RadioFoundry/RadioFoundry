@@ -65,7 +65,8 @@ hide a deeper chain: add it to the table.
 | `file PATH TARGET...` | Pointer calls in PATH the sources don't resolve |
 | `lib FUNCTION BYTES` | A fixed stack for a function without call graph; also cuts the disassembly walk there |
 | `extern NAME BYTES` | Code outside the build, a target written `@NAME` (the codec) |
-| `recursion FUNCTION...` | Recursion known to be bounded |
+| `recursion FUNCTION...` | Recursion reviewed: the cycle runs at most once more and adds no more than half the margin (not reported) |
+| `recursion-charged FUNCTION...` | Recursion reviewed: the cycle runs at most once more. Its deepest way round, each frame once, is added to every chain through it (`recursion:` under a task whose deepest chain has one). The check fails if more than 8 functions lie on its cycles, or if a task gets into one at a function without such a line |
 
 The AMBE+2 codec runs on the audio task's stack: 4046 bytes measured on an STM32F4 radio (`codec-<id>.md`), so
 `stm32_codec_call` counts 4104 with the veneer. The HR_C7000 builds call the same library by address with 4096 bytes
@@ -83,7 +84,6 @@ stack check <b>: port overhead 68 bytes, margin 128 bytes, 10 tasks (bytes)
   ...
   prvIdleTask ok   stack   512  deepest   140  free   176  (prvIdleTask, table)
       prvIdleTask > prvCheckTasksWaitingTermination > vPortFree > xTaskResumeAll > xTaskIncrementTick > vApplicationT...
-  recursion (each cycle counted once): materialize, n_macs, n_receive, n_select, n_selected, n_send, n_tick, n_up, room
   21 functions without a call graph counted as 64 bytes each (-v lists them)
 stack check <b>: every task fits, the least free: prvIdleTask 176 bytes
 ```
@@ -96,8 +96,9 @@ stack check <b>: every task fits, the least free: prvIdleTask 176 bytes
 
 ## Limits
 
-* Recursion is counted once and listed. RadioFoundry has no deep recursion; the cycles found are mutual calls through callbacks
-  (the network stack's `n_*`, the audio mixer).
+* Recursion is counted once. The table's `recursion` lines name the cycles reviewed: a guard that stops a second entry,
+  or a wrapper that only seems to call itself. A `recursion-charged` line counts one more trip as well. The report lists
+  the other cycles, and with `-v` each one's way round. RadioFoundry has no deep recursion.
 * Interrupt handlers on the main stack (STM32) aren't checked: they nest, and the stack has no size of its own (it may
   grow down to the end of `.bss`). Its canary and `tasks.irq_free` watch it on the radio instead. Where they have a stack of their own and run one at a
   time (HR_C7000), the platform's `STACK_IRQ` names that stack (its size, or the two linker symbols at its ends so the

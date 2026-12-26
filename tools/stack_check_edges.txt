@@ -10,7 +10,8 @@
 #   file PATH TARGET...          indirect calls in PATH that the sources don't resolve
 #   lib FUNCTION BYTES           the stack of a function without call graph (assembly, the C library)
 #   extern NAME BYTES            code outside the build, a target written @NAME
-#   recursion FUNCTION...        recursion known to be bounded (not reported)
+#   recursion FUNCTION...        recursion reviewed: at most one more trip, within half the margin (not reported)
+#   recursion-charged FUNCTION... recursion reviewed: at most one more trip, whose frames the check adds to the chains through it
 #
 # A TARGET is a function name, or path/file.c:name for a static one.
 
@@ -33,6 +34,28 @@ call enter_stub @flash_stub
 # A board's second SoC enters its BL2 the same way for an update through the main one (RX2_STUB)
 extern boot_stage 0
 call enter_stage @boot_stage
+
+# Recursion the check counts once (docs/dev/stack-check.md). Each cycle here is reviewed: it runs at most once more, and
+# that trip adds no more than 64 of the margin's 128 bytes. Check the reason when changing the code.
+# An assertion inside the crash capture: the second capture restarts at once (soft_busy): about 40 bytes
+recursion crash_assert
+# ced_changed(CE_COUNT) asks each row once: one more 24-byte frame
+recursion core/ui/ui_menus.c:ced_changed
+# A collection's copies ask room() again, never collecting: one more 32-byte frame
+recursion drivers/flash/nand_sectors/nand_sectors.c:room
+# TinyUSB's NCM receive returns at once when re-entered (its own guard): its 32-byte frame
+recursion tud_network_recv_renew
+# finish leaves the access idle before enter_hunt, which calls finish only for an access that isn't
+recursion core/dmr/trunk/t3_ms.c:finish
+# Not recursion: the held edits it can run (cp_jobs) never include the answer itself
+recursion core/ui/ui_svc_storage.c:cp_answer_job
+# Not recursion: the USB audio and network muxes call the board's driver through the interface they implement
+# themselves, never their own functions
+recursion core/usbaudio/audio_mux.c:block core/usbaudio/audio_mux.c:w_start core/usbaudio/audio_mux.c:w_stop
+recursion core/usbaudio/audio_mux.c:w_speaker_pcm
+recursion core/hostlink/hostlink_ppp.c:n_macs core/hostlink/hostlink_ppp.c:n_receive core/hostlink/hostlink_ppp.c:n_select
+recursion core/hostlink/hostlink_ppp.c:n_selected core/hostlink/hostlink_ppp.c:n_send core/hostlink/hostlink_ppp.c:n_tick
+recursion core/hostlink/hostlink_ppp.c:n_up
 
 # The C library, where its worst path needs arguments RadioFoundry never passes. Each cuts that function out of the disassembly
 # walk: check the reason still holds when adding a call.

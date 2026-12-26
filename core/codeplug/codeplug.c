@@ -1038,6 +1038,9 @@ uint16_t codeplug_zone_size(uint16_t index)
 
 static const uint8_t zero[32];	// what the bitmaps and the quick keys are cleared with
 
+static bool channel_ok(uint16_t number, const channel_t *ch);
+static bool write_channel(uint16_t number, const channel_t *ch, codeplug_tag_t *tag, uint8_t *action);
+
 // A codeplug to edit: the built-in set first becomes a stored one (its channels written, the bitmaps, zones and
 // lists that may hold junk from other firmware cleared). Never over another firmware's codeplug (foreign): only
 // codeplug_start_new clears that
@@ -1063,8 +1066,11 @@ static bool materialize(void)
 	source = CODEPLUG_OPENFW;
 	for (uint16_t n = 1; n <= builtin_count && ok; n++) {
 		channel_t ch;
+		codeplug_tag_t tag;
+		uint8_t action = CODEPLUG_TAG_W_NONE;
 		builtin_channel(n, &ch);
-		ok = codeplug_set_channel(n, &ch);
+		ok = channel_ok(n, &ch) && write_channel(n, &ch, &tag, &action) &&
+		     codeplug_tag_after_write(n, &ch, action, &tag);
 	}
 	if (!ok) {
 		index_all();
@@ -1113,23 +1119,26 @@ uint16_t codeplug_free_channel(void)
 	return n <= CH_MAX ? n : 0;
 }
 
-bool codeplug_set_channel(uint16_t number, const channel_t *ch)
+static bool channel_ok(uint16_t number, const channel_t *ch)
+{
+	return number >= 1 && number <= CH_MAX && ch->rx_hz != 0 && ch->tx_hz != 0 && ch->rx_hz < 1000000000u &&
+	       ch->tx_hz < 1000000000u;
+}
+
+// A channel's record and in-use bit into a stored codeplug, the storage lock held. *action and *tag: what
+// codeplug_tag_after_write does next. Apart from codeplug_set_channel, so that materialize writes its channels without
+// calling back into it (make stack-check)
+static __attribute__((noinline)) bool write_channel(uint16_t number, const channel_t *ch, codeplug_tag_t *tag,
+						    uint8_t *action)
 {
 	uint8_t r[CH_SIZE];
-	if (number < 1 || number > CH_MAX || ch->rx_hz == 0 || ch->tx_hz == 0 || ch->rx_hz >= 1000000000u ||
-	    ch->tx_hz >= 1000000000u) {
-		return false;
-	}
-	codeplug_tag_t tag;
-	uint8_t action = CODEPLUG_TAG_W_NONE;
-	storage_lock();
 	// A channel shown may be rewritten in an unknown bank: its in-use bit is set already, the bitmap isn't written
-	bool ok = materialize() && (is_used(number) || bank_known(number)) &&
+	bool ok = (is_used(number) || bank_known(number)) &&
 		  flash_read(channel_addr(number), r, sizeof(r));
 	if (ok) {
 		// The channel's tag follows it, or goes (docs/spec/channel-modes.md 2.4); a tagged kind keeps its safe base
 		bool safe;
-		action = codeplug_tag_before_write(number, ch, is_used(number), (const char *)&r[CH_NAME], &tag, &safe);
+		*action = codeplug_tag_before_write(number, ch, is_used(number), (const char *)&r[CH_NAME], tag, &safe);
 		if (!is_used(number)) {
 			blank_channel(r);	// a free slot's bytes aren't ours to keep (another firmware's, or deleted)
 		}
@@ -1158,6 +1167,19 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 		find_max();
 		serial++;
 	}
+	return ok;
+}
+
+bool codeplug_set_channel(uint16_t number, const channel_t *ch)
+{
+	codeplug_tag_t tag;
+	uint8_t action = CODEPLUG_TAG_W_NONE;
+
+	if (!channel_ok(number, ch)) {
+		return false;
+	}
+	storage_lock();
+	bool ok = materialize() && write_channel(number, ch, &tag, &action);
 	storage_unlock();
 	// The record first: a cut between the two leaves a harmless record
 	return ok && codeplug_tag_after_write(number, ch, action, &tag);
