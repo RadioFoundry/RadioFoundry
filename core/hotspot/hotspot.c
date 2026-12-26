@@ -61,7 +61,7 @@ static uint8_t ring_head, ring_count;
 static tx_state_t tx_state;
 static bool tx_is_data;
 static uint32_t first_frame_ms, last_net_ms;
-static uint32_t last_host_ms;		// the host's last frame for the air of any kind
+static uint32_t last_host_ms;		// the host's last frame taken for the air
 static bool enq_open;			// a call from the host is open on the queue side (no terminator yet)
 static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
@@ -674,7 +674,6 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 	uint8_t index;
 	bool fresh = (now_ms - last_host_ms) >= NET_FRESH_MS;
 
-	last_host_ms = now_ms;
 	stats.net_frames++;
 	if (c & MMDVM_DMR_SYNC_DATA) {
 		uint8_t dt = c & 0x0F;
@@ -700,7 +699,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			memcpy(enq_lc, info, LC_LEN);
 			enq_open = true;
 			enq_index = 5;	// burst A next
-			last_net_ms = now_ms;
+			last_net_ms = last_host_ms = now_ms;
 			return 0;
 		}
 		case DMR_TYPE_TERMINATOR_LC:
@@ -713,7 +712,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			}
 			push_lc(DMR_BURST_TERMINATOR_LC, enq_lc);
 			enq_open = false;
-			last_net_ms = now_ms;
+			last_net_ms = last_host_ms = now_ms;
 			return 0;
 		case DMR_TYPE_PI_HEADER:
 		case DMR_TYPE_IDLE:
@@ -727,6 +726,8 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 
 			if (r == HOTSPOT_DATA_NAK_FULL) {
 				tx_overflow = true;
+			} else if (r == 0) {
+				last_host_ms = now_ms;
 			}
 			return r;
 		}
@@ -755,7 +756,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 	it->len = DMR_VOICE_BYTES;
 	frame_to_voice(frame, it->payload);
 	enq_index = index;
-	last_net_ms = now_ms;
+	last_net_ms = last_host_ms = now_ms;
 	return 0;
 }
 

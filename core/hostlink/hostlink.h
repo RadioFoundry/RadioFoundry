@@ -47,6 +47,7 @@
 						// Not for a host that doesn't poll (mmdvm_host_quiet)
 #define HOSTLINK_HOTSPOT_OPEN_MS	500	// the trial's two frames come this soon after its 0xE0 (a host sends its
 						// next command about 10 ms after the reply), else it was noise
+#define HOSTLINK_HOTSPOT_GONE_MS	1000	// the port away this long: unplugged. A bus reset or a short suspend isn't
 #define HOSTLINK_CPS_IDLE_MS		10000
 #define HOSTLINK_TNC_IDLE_MS		30000
 
@@ -182,6 +183,8 @@ typedef enum {
 
 typedef struct {
 	bool was_connected;
+	bool absent;			// the port isn't there, since absent_ms of the host's silence
+	uint32_t absent_ms;
 } hostlink_session_t;
 
 // Why hotspot mode was last left (HOSTLINK_STAY = not left yet since boot), for the debug link

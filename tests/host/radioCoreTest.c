@@ -4795,22 +4795,22 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs0);
 	int modes = hw.set_mode_calls;
 	uint32_t t0 = now;
-	// "AB": A .- (5 units), the character gap (3), B -... (9): 17 units, 1020 ms; key down 10 units, 600 ms
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	// "E5T": E . (1 unit), a character gap (3), 5 ..... (9), a gap (3), T - (3): 19 units, 1140 ms; key down 9, 540 ms
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	CHECK(mm_last[2] == MMDVM_ACK && mm_naks == 0);
 	CHECK(hw_mode == RADIO_MODE_FM && hw.set_mode_calls == modes + 1 && hw.tx_hz == 453625000 && tone.hz == 800);
 	CHECK(!sm.dmr_keyed && sm.cw_phase != 0 && hw.led[LED_RED]);
 	mm_cmd(MMDVM_GET_STATUS, NULL, 0);
 	CHECK(mm_last[2] == MMDVM_GET_STATUS && (mm_last[5] & MMDVM_STATUS_TX));	// the TX flag while it keys
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	CHECK(mm_last[2] == MMDVM_NAK);		// not idle meanwhile
-	hs_run(1500);
-	CHECK(tone.changes == 12);		// six elements
+	hs_run(1620);
+	CHECK(tone.changes == 14);		// seven elements
 	CHECK(tone.first_down_ms >= t0 + 150 && tone.first_down_ms <= t0 + 160);
-	CHECK(tone.last_up_ms - tone.first_down_ms >= 1010 && tone.last_up_ms - tone.first_down_ms <= 1030);
-	CHECK(tone.down_ms >= 590 && tone.down_ms <= 610);
+	CHECK(tone.last_up_ms - tone.first_down_ms >= 1130 && tone.last_up_ms - tone.first_down_ms <= 1150);
+	CHECK(tone.down_ms >= 530 && tone.down_ms <= 550);
 	radio_hs_cw_get_stats(&cs);
-	CHECK(cs.sent == cs0.sent + 1 && cs.wpm == 20 && !cs.active && cs.last_ms >= 1300 && cs.last_ms <= 1340);
+	CHECK(cs.sent == cs0.sent + 1 && cs.wpm == 20 && !cs.active && cs.last_ms >= 1420 && cs.last_ms <= 1460);
 	// Back: DMR mode (the modem set up again), the RX frequency, the keying armed, the TX flag clear
 	CHECK(hw_mode == RADIO_MODE_DMR && hw.set_mode_calls == modes + 2 && hw.rx_hz == 453625000 && sm.dmr_keyed);
 	CHECK(sm.cw_phase == 0 && tone.hz == 0 && !hw.led[LED_RED]);
@@ -4824,7 +4824,7 @@ static void test_hotspot_cwid(void)
 	CHECK(!sm.dmr_keyed);
 	int tx0 = hw.tx_calls;
 	radio_hs_cw_get_stats(&cs0);
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	hs_run(300);
 	radio_hs_cw_get_stats(&cs);
 	CHECK(hw.tx_calls == tx0 && tone.hz == 0 && sm.cw_phase == 0 && cs.sent == cs0.sent && !cs.active);
@@ -4837,7 +4837,7 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs0);
 
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST", 4);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST1", 5);
 	hs_run(300);
 	CHECK(sm.cw_phase != 0 && tone.hz == 800);
 	mmdvm_end();

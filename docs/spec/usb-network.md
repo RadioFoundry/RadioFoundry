@@ -26,7 +26,8 @@ adapter (`pid_network`), with their own descriptors. Switching drops the D+ pull
   carry the same byte stream as the serial port (debug link, MMDVM, CPS), and the replies go back to the address and
   port that last sent there, in datagrams of at most 512 bytes. `rfoundry_debug.py --port udp:<radio IP>` uses it, and so
   can MMDVMHost (`Protocol=udp`, `ModemAddress=<radio IP>`, `ModemPort=3334`). The MMDVM session's DTR rule does not
-  apply (there is no DTR); the 20 s idle timeout does.
+  apply (there is no DTR); the 20 s idle timeout does, except for a program that sends nothing between calls
+  ([mmdvm-protocol.md](mmdvm-protocol.md) 5.1).
 - The tools find a radio in network mode by themselves when no serial port (1FC9:0094) is there
   (`tools/rfoundry/rfoundry/debuglink.py` `find_network_radios`): from each of the host's addresses the radio's is
   worked out (individual addressing: the host has 13.<DMR ID>, the radio 12.<DMR ID>; a fixed link: the host's
