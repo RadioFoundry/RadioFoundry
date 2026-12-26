@@ -3166,7 +3166,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_P25
 	memset(&view.p25, 0, sizeof view.p25);
-	view.p25.rx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
+	view.p25.rx_nac = 0xF7E;	// the P25 settings' defaults (radio_p25.c): NAC F7E (any), talk group 1
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;
