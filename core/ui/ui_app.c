@@ -2778,8 +2778,6 @@ void ui_app_set_view(const radio_view_t *v)
 #endif
 }
 
-// noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
-// events' banner text and buffers) sits under every key path as well
 #if CONFIG_FOTA
 // A FOTA update says what it does: a toast on each chunk or verify step, so a transfer that stops stops showing
 static void fota_tick(void)
@@ -2810,6 +2808,8 @@ static void fota_tick(void)
 }
 #endif
 
+// noinline: LTO may inline it into ui_task, and its frame (the events' banner text and buffers) then sits under every
+// key path as well
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint32_t serial_seen;

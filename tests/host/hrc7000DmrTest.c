@@ -407,6 +407,49 @@ static void test_rx_resync(void)
 	count_kind(0xFF, NULL);
 }
 
+// A voice call that stops without a terminator: the restart after it resets the protocol layer, once. A call that ended
+// with one, or no call, doesn't
+static void test_rx_call_left_open(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = false };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_set_cc_filter(&eng, cfg.cc);
+	REG(C7_SYS_SOFT_RSTN) = 0x190;
+	hrc7000_dmr_run(&eng);
+	CHECK(eng.st.rx_call_resets == 0);
+	static const struct { uint8_t bursts; bool numbered, end, crc; uint8_t end_slot; uint32_t resets; } t[] = {
+		{ 12, true, false, false, 0, 1 },	// faded
+		{ 12, true, true, true, 0, 0 },		// ended
+		{ 12, true, true, false, 0, 1 },	// a terminator with a bad CRC
+		{ 12, true, true, true, 1, 1 },		// the other slot's terminator
+		{ 1, false, false, false, 0, 1 },	// a burst A alone, not numbered yet (joined late)
+		{ 0, false, true, true, 0, 0 },		// a terminator alone
+	};
+	for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+		uint32_t was = eng.st.rx_call_resets;
+		for (int i = 0; i < t[k].bursts; i++) {
+			tick(false);
+			uint32_t info = rti(t[k].numbered ? (uint8_t)(i % 6 + 1) : 0, 0, 2, 0, 0, 0);
+			deframe(t[k].numbered ? info : (info & ~3u) | 1u);
+		}
+		if (t[k].end) {
+			tick(false);
+			deframe(rti(0, 2, 2, 0, t[k].end_slot, 0) | (t[k].crc ? 0u : 1u << 25));
+		}
+		CHECK(eng.st.rx_call_resets == was);	// not while the call may go on
+		uint32_t restarts = eng.st.rx_restarts;
+		for (int i = 0; i < 22; i++) {
+			tick(false);
+		}
+		CHECK(eng.st.rx_restarts > restarts);
+		CHECK(eng.st.rx_call_resets == was + t[k].resets);
+		CHECK(REG(C7_SYS_SOFT_RSTN) == 0x190 && REG(C7_WORK_MODE) == C7_WORK_MODE_DMR);
+		CHECK(REG(C7_LAYER2_SLOTON) == 0x05 && REG(C7_LAYER2_TXRX_CTRL) != 0);
+		count_kind(0xFF, NULL);
+	}
+}
+
 static void test_cc_any(void)
 {
 	// No filter: cc_opt 1 deframes every code, with the fixed sync threshold. Nothing steps through the codes
@@ -2153,6 +2196,7 @@ int main(void)
 	test_rx_late_entry_slots();
 	test_bs_mode_cleared();
 	test_rx_resync();
+	test_rx_call_left_open();
 	test_cc_any();
 	test_keyed_voice_status();
 	test_tx_color_code();

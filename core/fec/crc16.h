@@ -12,6 +12,8 @@
 #include <stdint.h>
 
 uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len);
+// The register after len more bytes, from r (0 to start): a CRC over blocks that come apart. ~register = the CRC
+uint16_t fec_crc_ccitt_run(uint16_t r, const uint8_t *p, uint16_t len);
 
 // The ISO 3309 / X.25 FCS, as HDLC and AX.25 (APRS) and D-STAR's radio header append it: the same polynomial reflected
 // (0x8408), the register from 0xFFFF, the bytes least significant bit first, the remainder inverted, sent low byte

@@ -18,6 +18,7 @@
 
 // --- Registers (byte offsets from HRC7000_REG_BASE) ---
 #define C7_SYS_SOFT_RSTN	0x000u
+#define C7_SOFT_PROTOCOL	(1u << 0)	// protocol_soft_rstn
 #define C7_DAC_CONTROL		0x070u
 #define C7_ADC_CONTROL		0x074u
 #define C7_AUDIO_CONTROL	0x080u
@@ -221,6 +222,9 @@ static inline uint32_t hrc7000_mod_bias_dc(uint8_t tx_center, uint16_t modcal)
 // FM (WORK_MODE 0x80) with every DMR register written once, the modem system interrupts enabled at the chip and
 // mic_gain (0..42 dB) in GCR_ADCL
 void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db);
+// The protocol layer's reset bit toggled and put back: clears a voice call the chip still holds (modem-hrc7000.md 5.2).
+// The registers keep their values
+void hrc7000_protocol_reset(hrc7000_t *d);
 // The RF TX interrupt's lead (rf_tx_lead), written to RF_CONTROL at once. Call it after power_on_init, which writes the
 // stored lead again. A plain field write after power_on_init never reached the chip on one board
 void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead);

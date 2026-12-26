@@ -252,8 +252,35 @@ static void set_cc(hrc7000_dmr_t *e, uint8_t cc)
 	}
 }
 
+// The engine runs from RAM (platform/hrc7000/common.ld), which is short: what is off its deadlines or a few
+// instructions a burst goes in flash (.flashfunc) like the task-side code
+#define ENG_FLASHFUNC	__attribute__((section(".flashfunc"), noinline))
+
+// A voice call that stopped without a terminator leaves state in the chip that the restart's writes don't clear: the
+// next call joined late then lost its first 1.7 s (measured, modem-hrc7000.md 5.2)
+ENG_FLASHFUNC static void open_call_clear(hrc7000_dmr_t *e)
+{
+	if (e->voice_open != 0) {
+		e->voice_open = 0;
+		hrc7000_protocol_reset(e->dev);
+		e->st.rx_call_resets++;
+	}
+}
+
+// Every burst taken, on either slot: voice opens its chip slot's call, a good terminator closes it
+ENG_FLASHFUNC static void open_call_track(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s, uint32_t rti)
+{
+	uint8_t bit = (uint8_t)(1u << s->chip_slot);
+	if (s->kind == DMR_BURST_VOICE || (rti & 0x3u) == 1u) {	// 1: a burst A, numbered or not
+		e->voice_open |= bit;
+	} else if (s->kind == DMR_BURST_TERMINATOR_LC && s->crc_ok) {
+		e->voice_open &= (uint8_t)~bit;
+	}
+}
+
 static void chip_rx_restart(hrc7000_dmr_t *e)
 {
+	open_call_clear(e);
 	clear_requests(e);	// the restart discards what they would report; a stale one would keep its source dead
 	if (e->tx_state == TXS_IDLE) {
 		e->cc_cur = e->cc_filter >= 0 ? (uint8_t)e->cc_filter : e->cc_cur;
@@ -484,10 +511,8 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
 #define TAP_HARD_LEN	12u	// the field (6) and as many voice bytes: they change per burst
 #define TAP_SOFT_LEN	96u	// the field's 48 bits and as many voice bits
-// The engine runs from RAM (platform/hrc7000/common.ld); this runs after our burst is armed, off its deadline, so it
-// goes in flash (.flashfunc) like the task-side code: RAM is short
-#define TAP_FLASHFUNC	__attribute__((section(".flashfunc"), noinline))
-TAP_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
+// Read after our burst is armed, off its deadline, so from flash
+ENG_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 {
 	uint32_t sum = 2166136261u;	// FNV-1a
 	for (uint8_t i = 0; i < n; i++) {
@@ -496,7 +521,7 @@ TAP_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 	return sum;
 }
 
-TAP_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
+ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 {
 	if (e->cc_filter < 0) {
 		return;
@@ -774,7 +799,7 @@ static void rx_tick(hrc7000_dmr_t *e)
 // The soft values of a control burst whose CRC failed, for hrc7000_dmr_pop to combine (dmr-modem.md 2.2.1). The tap
 // holds the burst just deframed at RX 0x48 (modem-hrc7000.md 5.4); while we send it reads another way, so not then
 #define TAP_SOFT_0	(C7_RX_RAM + 0x48u + HRC_SOFT_INFO_OFS)
-TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uint8_t *tag)
+ENG_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uint8_t *tag)
 {
 	dmrSoftComb_t *c = e->soft;
 	bool control = b->kind == DMR_BURST_CSBK || b->kind == DMR_BURST_MBC_HEADER || b->kind == DMR_BURST_MBC_CONT ||
@@ -809,6 +834,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 		s.voice_index = e->voice_seq[s.chip_slot].last;
 		s.crc_ok = (rti & RTI_QR) == 0u;
 	}
+	open_call_track(e, &s, rti);
 	if (s.kind == HRC7000_KIND_NONE) {
 		e->st.rx_unusable++;
 		return;

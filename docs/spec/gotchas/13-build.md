@@ -25,8 +25,8 @@ error path restarts it; accept any NMEA talker and an 82-character line plus CR 
 **13.8 Canceled menu edits must re-apply hardware state** (GPS and USB modes) after restoring the old values.
 
 **13.10 Link order changes LTO code.** `$(wildcard)` returns files in an order that depends on the make: GNU make 4.3
-(CI) sorts it, macOS's make 3.81 doesn't. With LTO the object order on the link line steers partitioning and
-inlining, so the same commit and the same Arm GNU Toolchain release gave different code on the two: `make stack-check`
+(CI) sorts it, macOS's make 3.81 doesn't. With LTO the object order on the link line steers inlining and
+code order, so the same commit and the same Arm GNU Toolchain release gave different code on the two: `make stack-check`
 disagreed by 8 to 16 bytes on a task (CI's ui task over its stack while the Mac's passed). Rule: sort every
 `$(wildcard)` that feeds the build (sources, generated tables); `tools/stack_check.py` reads its `.ci` files in name
 order for the same reason. The figures then match CI byte for byte.

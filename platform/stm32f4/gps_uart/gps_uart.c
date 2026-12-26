@@ -55,12 +55,16 @@ static void clock_on(bool on)
 		       u == USART2 ? RCC_APB1ENR_USART2EN : u == USART3 ? RCC_APB1ENR_USART3EN :
 		       u == UART4 ? RCC_APB1ENR_UART4EN : RCC_APB1ENR_UART5EN;
 	volatile uint32_t *en = on_apb2(u) ? &RCC->APB2ENR : &RCC->APB1ENR;
+	// Other tasks switch clocks in the same register: one that came between the read and the write would lose its bit
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
 	if (on) {
 		*en |= bit;
 	} else {
 		*en &= ~bit;
 	}
 	(void)*en;
+	__set_PRIMASK(primask);
 }
 
 static void uart_rate(uint32_t rate)

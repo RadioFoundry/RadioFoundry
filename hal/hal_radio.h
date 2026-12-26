@@ -56,8 +56,9 @@ typedef struct {
 	bool (*dmr_tx_end)(void);
 	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
 	// frequency). true: a repeater wake-up burst has gone, or a key-up waits for the modem's slot_verified: receive on
-	// the last rx() settings; false: back to the transmit set-up of the last tx(), for the next burst. true while not
-	// keyed (just before tx(), through a repeater): that tx() only arms and the receiver stays on until false.
+	// the last rx() settings; false: back to the transmit set-up of the last tx(), for the next burst, and nothing if
+	// that key-up was refused. true while not keyed (just before tx(), through a repeater): that tx() only arms and
+	// the receiver stays on until false.
 	// NULL: the modem switches between bursts by itself.
 	// Called only where board.mk says BOARD_PACKET_MODEM := y (hal_traits.h)
 	void (*dmr_wake_listen)(bool listen);
