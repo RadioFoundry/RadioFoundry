@@ -871,8 +871,9 @@ Dim/Off) carries both in one value: a time T > 0 dims after T and goes off after
 T and never goes off (the "T/dim" choices).
 
 Idle time restarts on input and while `radio_view_wakes(view)` holds: something the user would want to see. With the
-backlight off, a key only wakes it, except the ones `ui_app_key_while_dark` lets through (PTT, Monitor, Emergency).
-Emergency sends only its long press, so it must act on the first event.
+backlight off, a key only turns it on, however long it is held, except PTT, Monitor, Tone burst and Emergency. The input
+layer notes at the press that the backlight was off (`input_event_t.dark`), as the light is on before a held key's event
+comes. Emergency sends only its long press, so it must act on the first event.
 
 | State | Wakes | Why |
 |---|---|---|

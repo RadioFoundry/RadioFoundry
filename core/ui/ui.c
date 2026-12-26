@@ -7,8 +7,9 @@
 // Backlight: full on any key, a banner or an emergency, and while the radio does something the user would want to see
 // (radio_view_wakes: a call that plays, an open FM squelch, their own transmission; never ARS, ACKs or other data the
 // radio sends or takes on its own); dims to a fifth after the time-out (Settings > Display, default 30 s), off after
-// four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
-// sends them to the radio directly).
+// four times that. A key pressed while it is off only turns it on, but PTT, MONITOR, TONE_BURST and Emergency still
+// act. The input layer notes at the press that it was off (input_set_dark), as the light is on before a held key's
+// event comes, and ui_app_key ignores the event.
 #include "board.h"
 #include "app/image_stamp.h"
 #include "hal_time.h"
@@ -97,16 +98,19 @@ static uint8_t brightness(void)
 
 static void set_backlight(uint8_t pct)
 {
+	bool held = false;
 #if CONFIG_BACKLIGHT_TEST
 	int16_t hold = ui_app_backlight_hold();
 	if (hold >= 0)
 		pct = (uint8_t)hold;	// the backlight tests have it
+	held = hold >= 0;
 	if (ui_app_take_backlight_reapply())
 		backlight_now = key_light_now = 0xFF;
 #endif
 	if (pct != backlight_now) {
 		backlight_now = pct;
 		board.display->set_backlight(pct);
+		input_set_dark(pct == 0 && !held);	// while the tests hold it off, keys still act
 	}
 	if (board.display->set_key_light != NULL) {
 		// Lit at the level in effect, override included; it follows the brightness setting too
@@ -212,13 +216,8 @@ static void ui_task(void *arg)
 				ui_app_set_view(&view);	// the key acts on the view as it is now
 		}
 		if (got) {
-			bool was_off = backlight_now == 0;
-#if CONFIG_BACKLIGHT_TEST
-			was_off = was_off && ui_app_backlight_hold() < 0;	// a key wakes the light, but not in the tests
-#endif
 			set_backlight(backlight_wake());
-			if (!was_off || ui_app_key_while_dark(&ev))
-				ui_app_key(&ev);
+			ui_app_key(&ev);
 			dirty = true;
 		}
 		now = hal_millis();
