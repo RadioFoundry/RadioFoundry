@@ -21,6 +21,7 @@
 #include "FreeRTOS.h"
 #if CONFIG_DMR
 #include "modem/sct/sct_board.h"
+#include "modem/sct/sct_key_listen.h"
 #endif
 #include "rf/rfbus/rfbus.h"
 #include "rf/wx4818n/wx4818n.h"
@@ -617,11 +618,31 @@ static void burst_disarm(void)
 	mcu_exti_clear(D168UV_BURST_LINE);
 	burst_pa(false);
 }
+
+static key_listen_t key_listen;	// when dmr_wake_listen keys and when it receives
+static uint32_t dmr_hz;		// the last DMR tx(), for dmr_wake_listen to key again with
+static uint16_t dmr_drive;
+static uint16_t dmr_dac;
+
+static void dmr_key(void)
+{
+	keyed = true;
+	amp_hold = false;
+	audio_route();		// the speaker off
+	mcu_pin_write(PIN_MIC_EN, true);
+	tuned = false;		// rx() sets the receiver up again
+	burst_disarm();
+	chip_tx(dmr_hz, true, dmr_drive, WX4818N_TONE_NONE, 0, 0);
+	burst_arm(dmr_dac);
+}
 #endif
 
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
 	(void)bw;	// the microphone's words are the same at both bandwidths
+#if CONFIG_DMR
+	bool listen_first = key_listen_tx(&key_listen);	// for this tx() only, refused or not
+#endif
 	if (!chip_ok || !in_band(hz)) {
 		return false;
 	}
@@ -645,19 +666,24 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	if (beeping) {
 		beep_tone(0, 0);
 	}
+#if CONFIG_DMR
+	if (dmr) {
+		dmr_hz = hz;
+		dmr_drive = drive;
+		dmr_dac = dac;
+		if (listen_first) {	// still receiving: the first burst keys (dmr_wake_listen)
+			key_listen_arm(&key_listen);
+		} else {
+			dmr_key();
+		}
+		return true;
+	}
+#endif
 	keyed = true;
 	amp_hold = false;
 	audio_route();		// the speaker off
 	mcu_pin_write(PIN_MIC_EN, true);
 	tuned = false;		// rx() sets the receiver up again
-#if CONFIG_DMR
-	if (dmr) {
-		burst_disarm();
-		chip_tx(hz, true, drive, WX4818N_TONE_NONE, 0, 0);
-		burst_arm(dac);
-		return true;
-	}
-#endif
 #if CONFIG_AIR
 	if (air) {
 		// PD1 low: PB9's path into the modulator (high takes the microphone's)
@@ -694,7 +720,13 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 static void tx_off(void)
 {
 #if CONFIG_DMR
+	bool armed = key_listen.armed;
+
+	key_listen_end(&key_listen);
 	burst_disarm();
+	if (armed && !keyed) {
+		return;		// never keyed, or receiving after a wake-up burst: the receiver is as rx() left it
+	}
 #endif
 	d168uv_rf_safe();
 #if CONFIG_DTMF || CONFIG_FM_TX_TONES
@@ -725,6 +757,30 @@ static void tx_off(void)
 		(void)rx(rx_hz, rx_bw, rx_tone_set ? &rx_tone : NULL);
 	}
 }
+
+#if CONFIG_DMR
+#define BURST_END_MS	30u	// a burst's length: the longest wait for the last one's end
+
+// hal_radio_t.dmr_wake_listen: the chip stays on the transmit frequency from tx() on, so between wake-up bursts the
+// radio could not hear the repeater answer
+static void dmr_wake_listen(bool listen)
+{
+	switch (key_listen_set(&key_listen, keyed, listen)) {
+	case KEY_LISTEN_RECEIVE:
+		for (uint32_t i = 0; i < BURST_END_MS && mcu_pin_read(PIN_TX_ACTIVE); i++) {
+			hal_delay_ms(1);
+		}
+		tx_off();
+		key_listen_arm(&key_listen);	// after tx_off(), which ends a pending key-up
+		break;
+	case KEY_LISTEN_KEY:
+		dmr_key();
+		break;
+	case KEY_LISTEN_NONE:
+		break;
+	}
+}
+#endif
 
 // Power saving (hal_radio_t.rx_sleep), FM only: the chip stopped as before a transmission, the whole receive set-up
 // again to wake
@@ -1014,6 +1070,7 @@ const hal_radio_t d168uv_radio = {
 #endif
 #if CONFIG_DMR
 	.mic_gain = d168uv_modem_mic_gain,	// the baseband's codec: none without DMR
+	.dmr_wake_listen = dmr_wake_listen,
 #endif
 	.beep_tone = beep_tone,
 	.beep_lead_ms = BEEP_LEAD_MS,

@@ -28,13 +28,13 @@ level = "bring-up"
 summary = """\
 Bring-up: the screen, keys, knob, LEDs, USB debug link and settings storage run on the radio. FM, DMR voice and \
 data (simplex and on a Tier III site), P25 (conventional and trunked), NXDN, YSF, APRS and the hotspot are checked \
-against the SDR bench. DMR transmit through a duplex repeater or hotspot doesn't work yet. Microphone audio is still \
+against the SDR bench. DMR transmit through a duplex repeater or hotspot is untested. Microphone audio is still \
 open."""
 release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 155136
+ram_static = 155648
 
 # The radio's bootloader (the first 16 KB of flash) is never written; the image goes to 0x08004000 through the factory
 # update mode
