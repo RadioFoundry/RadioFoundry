@@ -6,6 +6,7 @@ the run (watchdog resets, a reboot, crash tests) to another session's radio."""
 from contextlib import nullcontext
 
 import pytest
+from _pytest.outcomes import Skipped
 
 import hil_config
 import rfoundry_hil
@@ -209,7 +210,7 @@ def test_mode_session_without_the_vfo_takes_the_hil_channel(bench, monkeypatch):
     with r.mode_session(438500000):
         assert picked == ["dmr"]
     # The HIL channel is on --dmr-freq only
-    with pytest.raises(pytest.skip.Exception, match="438.5 MHz, not 438.6"):  # hil-skip: catches one
+    with pytest.raises(Skipped, match="438.5 MHz, not 438.6"):
         with r.mode_session(438600000):
             pass
     assert picked == ["dmr"]
