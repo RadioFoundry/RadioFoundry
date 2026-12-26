@@ -37,7 +37,8 @@
 #endif
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
-#define DMR_TASK_STACK		512	// words: the stack's callback runs on it
+// words: the stack's callback runs on it, 1848 bytes deep at worst (make stack-check) with the overhead and margin
+#define DMR_TASK_STACK		532
 #define DMR_POLL_MS		10
 // The three lines (hrc_port.h)
 #define INT_TS		HRC_INT_TS

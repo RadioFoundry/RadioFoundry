@@ -49,6 +49,7 @@ static const mmdvm_io_t io = { .write = io_write, .description = "RadioFoundry T
 static struct {
 	bool started, start_ok, begin_ok;
 	int starts, stops, begins, ends, aborts, restarts, configures;
+	bool stuck;	// on air whatever it is told
 	int8_t cc, cc_filter;
 	uint8_t pending;	// queued and not yet "on air"
 	dmr_tx_burst_t log[LOG_MAX];
@@ -95,7 +96,7 @@ static void f_tx_end(void) { m.ends++; op('E'); }
 static void f_tx_abort(void) { m.aborts++; m.pending = 0; op('A'); }
 static void f_set_embedded_lc(const uint8_t lc[9]) { memcpy(m.elc, lc, 9); }
 static void f_set_cc_filter(int8_t cc) { m.cc_filter = cc; }
-static bool f_is_transmitting(void) { return false; }
+static bool f_is_transmitting(void) { return m.stuck; }
 
 static const hal_dmr_modem_t fake_modem = {
 	.start = f_start, .stop = f_stop, .configure = f_configure, .rx_restart = f_rx_restart,
@@ -1530,23 +1531,393 @@ static void test_hostlink_dtr(void)
 	// Windows MMDVMHost: DTR clear all along, polling: stays
 	hostlink_session_start(&hs, false);
 	for (int i = 0; i < 100; i++) {
-		CHECK(hostlink_session_check(&hs, false, true, false, 250) == HOSTLINK_STAY);
+		CHECK(hostlink_session_check(&hs, false, true, false, 250, false) == HOSTLINK_STAY);
 	}
-	CHECK(hostlink_session_check(&hs, false, true, false, HOSTLINK_HOTSPOT_IDLE_MS + 1) == HOSTLINK_LEAVE_IDLE);
+	CHECK(hostlink_session_check(&hs, false, true, false, HOSTLINK_HOTSPOT_IDLE_MS + 1, false) == HOSTLINK_LEAVE_IDLE);
 	// DTR raised later (a host that sets it after opening): still stays; then dropped: the port was closed
 	hostlink_session_start(&hs, false);
-	CHECK(hostlink_session_check(&hs, true, true, false, 10) == HOSTLINK_STAY);
-	CHECK(hostlink_session_check(&hs, true, true, false, 10) == HOSTLINK_STAY);
-	CHECK(hostlink_session_check(&hs, false, true, false, 10) == HOSTLINK_LEAVE_CLOSED);
+	CHECK(hostlink_session_check(&hs, true, true, false, 10, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, true, true, false, 10, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, true, false, 10, false) == HOSTLINK_LEAVE_CLOSED);
 	// Linux / macOS: DTR set on open, dropped on close
 	hostlink_session_start(&hs, true);
-	CHECK(hostlink_session_check(&hs, true, true, false, 10) == HOSTLINK_STAY);
-	CHECK(hostlink_session_check(&hs, false, true, false, 10) == HOSTLINK_LEAVE_CLOSED);
+	CHECK(hostlink_session_check(&hs, true, true, false, 10, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, true, false, 10, false) == HOSTLINK_LEAVE_CLOSED);
 	// The user's exit, and a port that went away
 	hostlink_session_start(&hs, false);
-	CHECK(hostlink_session_check(&hs, false, true, true, 10) == HOSTLINK_LEAVE_USER);
+	CHECK(hostlink_session_check(&hs, false, true, true, 10, false) == HOSTLINK_LEAVE_USER);
 	hostlink_session_start(&hs, false);
-	CHECK(hostlink_session_check(&hs, false, false, false, 10) == HOSTLINK_LEAVE_GONE);
+	CHECK(hostlink_session_check(&hs, false, false, false, 10, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, false, false, 1009, false) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, false, false, 1010, false) == HOSTLINK_LEAVE_GONE);
+	// Away for a moment only (a bus reset), and away again later
+	hostlink_session_start(&hs, false);
+	CHECK(hostlink_session_check(&hs, false, false, false, 5000, true) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, true, false, 5900, true) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, false, false, 6100, true) == HOSTLINK_STAY);
+	CHECK(hostlink_session_check(&hs, false, false, false, 50, true) == HOSTLINK_STAY);	// a frame came
+	CHECK(hostlink_session_check(&hs, false, false, false, 1050, true) == HOSTLINK_LEAVE_GONE);
+}
+
+// ---- Hosts that send nothing between calls ----
+
+// The host link's pass: the port's bytes, the framer's gap, the modem, the rule for leaving. A serial port that shows a
+// close and an unplug (usb), or neither (a programming cable's UART, always connected and present)
+static struct {
+	mmdvm_framer_t f;
+	hostlink_session_t hs;
+	uint32_t entered, last_byte;
+	bool connected, present;
+	hostlink_leave_t left;
+} link_s;
+
+static void link_enter(bool connected)
+{
+	mmdvm_framer_reset(&link_s.f);
+	hostlink_session_start(&link_s.hs, connected);
+	link_s.entered = link_s.last_byte = now;
+	link_s.connected = connected;
+	link_s.present = true;
+	link_s.left = HOSTLINK_STAY;
+	mmdvm_trial_begin();
+}
+
+static void link_bytes(const uint8_t *b, size_t n)
+{
+	link_s.last_byte = now;
+	for (size_t i = 0; i < n; i++) {
+		uint16_t len = mmdvm_framer_byte(&link_s.f, b[i]);
+
+		if (len > 0) {
+			mmdvm_frame(link_s.f.buf, len, now);
+		}
+	}
+}
+
+static void link_host(uint8_t cmd, const uint8_t *p, uint8_t len)
+{
+	uint8_t f[MMDVM_FRAME_MAX] = { 0xE0, (uint8_t)(len + 3), cmd };
+
+	if (len > 0) memcpy(f + 3, p, len);
+	link_bytes(f, (size_t)len + 3);
+}
+
+static void link_run(uint32_t ms, bool user_exit)
+{
+	for (uint32_t t = 0; (t < ms) && (link_s.left == HOSTLINK_STAY); t += 5) {
+		now += 5;
+		mmdvm_framer_idle(&link_s.f, now - link_s.last_byte);
+		mmdvm_poll(now);
+		uint32_t last = mmdvm_last_frame_ms() != 0 ? mmdvm_last_frame_ms() : link_s.entered;
+
+		link_s.left = hostlink_session_check(&link_s.hs, link_s.connected, link_s.present, user_exit, now - last,
+						     mmdvm_host_quiet());
+		if (link_s.left != HOSTLINK_STAY) {
+			mmdvm_end();
+		}
+	}
+}
+
+static void link_polls(int n)
+{
+	for (int i = 0; i < n; i++) {
+		link_host(MMDVM_GET_STATUS, NULL, 0);
+		link_run(250, false);
+	}
+}
+
+static void app_start(void)
+{
+	uint8_t cfg[23] = { 0x80, 0x02, 10, MMDVM_MODE_IDLE, 128, 128, 2 };
+	uint8_t fr[17] = { 0 };
+
+	for (int i = 0; i < 4; i++) {
+		fr[1 + i] = fr[5 + i] = (uint8_t)(438800000u >> (8 * i));
+	}
+	fr[9] = 255;
+	link_host(MMDVM_GET_VERSION, NULL, 0);
+	link_run(10, false);
+	link_host(MMDVM_SET_FREQ, fr, sizeof(fr));
+	link_run(10, false);
+	link_host(MMDVM_SET_CONFIG, cfg, sizeof(cfg));
+	link_run(10, false);
+}
+
+static void app_call(int voice)
+{
+	uint8_t p[34] = { 0 };
+
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	for (int i = 0; i < voice; i++) {
+		link_run(60, false);
+		air();
+		voice_frame((uint8_t)(i % 6), (uint8_t)i, p + 1);
+		link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	}
+}
+
+static void app_call_end(void)
+{
+	uint8_t p[34] = { 0 };
+
+	link_run(60, false);
+	air();
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	link_run(60, false);
+	air();
+	tx_done();
+	link_run(10, false);
+}
+
+#define HOUR	3600000u
+
+static void test_quiet_host(void)
+{
+	for (int usb = 0; usb < 2; usb++) {
+		// Silent from its set-up on: no time limit, and a call hours later still goes out
+		reset_world();
+		link_enter(true);
+		app_start();
+		CHECK(mmdvm_host_quiet() && hotspot_running());
+		link_run(3 * HOUR, false);
+		CHECK(link_s.left == HOSTLINK_STAY && hotspot_running() && m.begins == 0);
+		app_call(12);
+		app_call_end();
+		CHECK(m.begins == 1 && m.ends == 1);
+		// Polls during calls don't make it a polling host: it was silent before them
+		link_polls(100);
+		link_run(HOUR, false);
+		CHECK(link_s.left == HOSTLINK_STAY && m.begins == 1);
+		if (usb) {
+			link_s.connected = false;	// the program closed the port (DTR dropped)
+			link_run(5, false);
+			CHECK(link_s.left == HOSTLINK_LEAVE_CLOSED);
+		} else {
+			link_run(5, true);		// OK on the radio: a cable shows no close
+			CHECK(link_s.left == HOSTLINK_LEAVE_USER);
+		}
+		CHECK(!hotspot_running());
+	}
+	// A program that never sets DTR: the cable pulled ends it
+	reset_world();
+	link_enter(false);
+	app_start();
+	link_run(HOUR, false);
+	CHECK(link_s.left == HOSTLINK_STAY);
+	link_s.present = false;
+	link_run(900, false);
+	CHECK(link_s.left == HOSTLINK_STAY);
+	link_run(200, false);
+	CHECK(link_s.left == HOSTLINK_LEAVE_GONE);
+#if CONFIG_HOTSPOT_SPLIT
+	// A split duplex host that died: its role's lease ends first, and the time limit still applies
+	reset_world();
+	link_enter(true);
+	app_start();
+	link_host(MMDVM_RFOUNDRY_SPLIT, (const uint8_t *)"\0", 1);
+	link_run(HOSTLINK_HOTSPOT_IDLE_MS + 1000, false);
+	CHECK(link_s.left == HOSTLINK_LEAVE_IDLE);
+#endif
+	// A host that asked for the version and set nothing up isn't a hotspot program: the short limit
+	reset_world();
+	link_enter(true);
+	link_host(MMDVM_GET_VERSION, NULL, 0);
+	link_run(10, false);
+	link_host(MMDVM_GET_VERSION, NULL, 0);
+	link_run(HOSTLINK_HOTSPOT_IDLE_MS + 100, false);
+	CHECK(link_s.left == HOSTLINK_LEAVE_IDLE);
+}
+
+static void test_polling_host(void)
+{
+	// Polls, then gone: the short limit, on a port that shows no close
+	reset_world();
+	link_enter(true);
+	app_start();
+	link_polls(400);
+	CHECK(!mmdvm_host_quiet());
+	link_run(HOSTLINK_HOTSPOT_IDLE_MS - 1000, false);
+	CHECK(link_s.left == HOSTLINK_STAY);
+	link_run(2000, false);
+	CHECK(link_s.left == HOSTLINK_LEAVE_IDLE);
+	// It was only stalled: its next polls and set-up open a session again without help
+	link_enter(true);
+	link_polls(2);
+	CHECK(!mmdvm_in_trial() && hotspot_running());
+	app_start();
+	link_polls(40);
+	CHECK(link_s.left == HOSTLINK_STAY && hotspot_running());
+	// A stall under the limit: it stays, and has shown that its silence doesn't mean it left
+	link_run(12000, false);
+	link_polls(40);
+	CHECK(link_s.left == HOSTLINK_STAY && mmdvm_host_quiet());
+	link_run(HOUR, false);
+	CHECK(link_s.left == HOSTLINK_STAY);
+	// Another program on the same port (GET_VERSION) is judged afresh, both ways
+	app_start();
+	link_polls(40);
+	CHECK(!mmdvm_host_quiet());
+	app_start();
+	CHECK(mmdvm_host_quiet());
+	link_run(HOUR, false);
+	CHECK(link_s.left == HOSTLINK_STAY && m.begins == 0);
+	mmdvm_end();
+	CHECK(!mmdvm_host_quiet());
+}
+
+// Nothing goes on air for a host that is silent: what it left behind, line noise, a call heard
+static void test_quiet_no_tx(void)
+{
+	uint8_t p[34] = { 0 }, f[37] = { 0xE0, 37, MMDVM_DMR_DATA2 };
+
+	// Gone in the middle of a call: ended with our terminator, then nothing
+	reset_world();
+	link_enter(true);
+	app_start();
+	app_call(9);
+	uint32_t gone = 0;
+	while ((m.ends == 0) && (gone < 5000)) {
+		link_run(5, false);
+		gone += 5;
+		if ((gone % 60) == 0) {
+			air();
+		}
+	}
+	CHECK(gone <= 600);	// 500 ms after the last frame, once what it sent is out
+	CHECK(m.begins == 1 && m.ends == 1 && m.log[m.log_count - 1].kind == DMR_BURST_TERMINATOR_LC);
+	tx_done();
+	link_run(HOUR, false);
+	CHECK(m.begins == 1 && m.ends == 1 && link_s.left == HOSTLINK_STAY);
+
+	// Gone in the middle of a call on a modem that never finishes: stopped
+	reset_world();
+	link_enter(true);
+	app_start();
+	app_call(9);
+	link_run(9000, false);
+	CHECK(m.begins == 1 && m.aborts == 0);
+	link_run(2000, false);
+	CHECK(m.aborts == 1 && !hotspot_transmitting());
+	link_run(HOUR, false);
+	CHECK(m.begins == 1 && m.aborts == 1);
+
+	// ... and one that goes on in spite of that: the session's time limit applies, which switches the transmitter off
+	reset_world();
+	link_enter(true);
+	app_start();
+	app_call(9);
+	m.stuck = true;
+	link_run(19000, false);
+	CHECK(m.aborts == 1 && hotspot_transmitting() && link_s.left == HOSTLINK_STAY);
+	link_run(3000, false);
+	CHECK(link_s.left == HOSTLINK_LEAVE_IDLE && !hotspot_running() && r.leaves == 1);
+
+	// Gone after a call's header alone: never keyed
+	reset_world();
+	link_enter(true);
+	app_start();
+	app_call(0);
+	link_run(HOUR, false);
+	CHECK(m.begins == 0 && !hotspot_transmitting());
+
+	// Gone in the middle of a frame: bytes that come later don't complete it
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f + 4);
+	link_bytes(f, 20);
+	link_run(HOUR, false);
+	hotspot_stats_t s0, s1;
+	hotspot_get_stats(&s0);
+	link_bytes(f + 20, 17);
+	link_run(1000, false);
+	hotspot_get_stats(&s1);
+	CHECK(s1.net_frames == s0.net_frames && m.begins == 0);
+
+	// Gone in the middle of a data call: what it announced and sent goes out once, nothing after it
+	reset_world();
+	link_enter(true);
+	app_start();
+	uint8_t hdr[12] = { 0x02, 0x40, 0x00, 0x00, 0x5B, 0x98, 0x8A, 0xD2, 0x83, 0x00 };
+	dmr_crc16_append(hdr, DMR_CRC_MASK_DATA_HEADER);
+	data_frame(DMR_TYPE_DATA_HEADER, hdr, 2, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	link_run(1000, false);
+	air();
+	tx_done();
+	CHECK(m.begins == 1 && m.ends == 1 && m.log_count == 1);
+	link_run(HOUR, false);
+	CHECK(m.begins == 1);
+	// A stray data frame after the silence: only one that starts a list, with a good CRC, goes out
+	hdr[11] ^= 1;
+	data_frame(DMR_TYPE_DATA_HEADER, hdr, 2, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	link_run(HOUR, false);
+	data_frame(DMR_TYPE_RATE_1_2, hdr, 2, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	link_run(HOUR, false);
+	CHECK(m.begins == 1);
+	// ... and one refused doesn't let the next in (a block 60 ms after a header with a bad CRC)
+	data_frame(DMR_TYPE_DATA_HEADER, hdr, 2, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	link_run(60, false);
+	data_frame(DMR_TYPE_RATE_1_2, hdr, 2, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	link_run(HOUR, false);
+	CHECK(m.begins == 1);
+	uint8_t csbk[12] = { 0xBD, 0x00, 0x80, 0x00, 0x00, 0x5B, 0x98, 0x8A, 0xD2, 0x00 };
+	dmr_crc16_append(csbk, DMR_CRC_MASK_CSBK);
+	data_frame(DMR_TYPE_CSBK, csbk, 2, p + 1);
+	link_host(MMDVM_DMR_DATA2, p, sizeof(p));
+	link_run(100, false);
+	CHECK(m.begins == 2 && m.log[m.log_count - 1].kind == DMR_BURST_CSBK);
+	air();
+	tx_done();
+
+	// A call heard goes up to the host; nothing is sent for it
+	link_run(HOUR, false);
+	out_count = 0;
+	rf_lc(DMR_BURST_VOICE_LC_HEADER, LC2);
+	for (int i = 0; i < 12; i++) {
+		rf_voice((uint8_t)(i % 6), (uint8_t)i, NULL);
+	}
+	rf_lc(DMR_BURST_TERMINATOR_LC, LC2);
+	link_run(HOUR, false);
+	CHECK(count_out(MMDVM_DMR_DATA2) == 14 && m.begins == 2 && link_s.left == HOSTLINK_STAY);
+
+	// A CW ID command that isn't text
+	reset_world();
+	hotspot_set_radio(&radio_ops_full);
+	r.cw_ok = true;
+	link_enter(true);
+	app_start();
+	link_host(MMDVM_SEND_CWID, (const uint8_t *)"\x9A\x41\x07", 3);
+	link_host(MMDVM_SEND_CWID, (const uint8_t *)"\0\0", 2);
+	link_host(MMDVM_SEND_CWID, (const uint8_t *)"A", 1);
+	link_host(MMDVM_SEND_CWID, (const uint8_t *)"TEST", 4);
+	link_host(MMDVM_SEND_CWID, (const uint8_t *)"T1~", 3);
+	CHECK(r.cw_calls == 0);
+	link_host(MMDVM_SEND_CWID, (const uint8_t *)"TEST1\0", 6);
+	CHECK(r.cw_calls == 1);
+
+	// Line noise full of 0xE0 for a long time: never on air, never the end of the session
+	reset_world();
+	hotspot_set_radio(&radio_ops_full);
+	link_enter(true);
+	app_start();
+	uint32_t seed = 4711;
+	for (int i = 0; i < 400000; i++) {
+		uint8_t b[16];
+
+		for (size_t k = 0; k < sizeof(b); k++) {
+			seed = seed * 1103515245u + 12345u;
+			b[k] = ((seed >> 28) == 0) ? 0xE0 : (uint8_t)(seed >> 16);
+		}
+		link_bytes(b, 1 + (seed >> 20) % sizeof(b));
+		link_run(5 + 5 * ((seed >> 8) % 8), false);
+		CHECK(hotspot_running());
+	}
+	CHECK(m.begins == 0 && r.cw_calls == 0);
+	mmdvm_end();
 }
 
 static void test_end(void)
@@ -1660,6 +2031,9 @@ int main(void)
 	test_hostlink_side_hold();
 	test_hostlink_dtr();
 	test_trial();
+	test_quiet_host();
+	test_polling_host();
+	test_quiet_no_tx();
 	test_end();
 	if (failures == 0) {
 		printf(SPLIT_SUFFIX_LEN ? "mmdvmTestSplit: all passed\n" : "mmdvmTest: all passed\n");
