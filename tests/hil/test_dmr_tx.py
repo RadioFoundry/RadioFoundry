@@ -87,8 +87,9 @@ from hil_config import rig
 
 PTT_S = 3.0
 # test_dmr_tx_bursts_clean: bits corrected in an LC header or terminator, and the voice bursts' mean bit errors, at
-# most (a clean over at low power on the bench reads 0)
-DATA_BITS_MAX = 2
+# most. A clean over can read 1 in every header and terminator, and a noisy reading 3; a PA switched off early leaves
+# 16 to 25
+DATA_BITS_MAX = 5
 VOICE_BITS_MAX = 1.0
 DEV_HZ = (1750, 2140)     # the outer symbols' deviation, 1944 Hz +-10% (ETSI TS 102 361-1)
 SOUND_S = 1.5    # the over that measures the carrier for the envelope's threshold
