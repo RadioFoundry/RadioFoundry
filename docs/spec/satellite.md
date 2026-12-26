@@ -190,16 +190,30 @@ sync requires `--id` values.
 
 An offline bundle is UTF-8 JSON with a provider URL, an ISO-8601 UTC `fetched_at`, and a `records` array. Schema v1
 contains records only and remains installable. Schema v2 also contains `profile_ids`, an ordered set of 1-10 IDs from
-the firmware's built-in frequency-profile catalog. Schema v3 contains `profile_ids` and a matching `profiles` array
-with `catalog_id`, `rx_hz`, `tx_hz`, and `tx_tone_tenths`. Each record has `catalog_id` (integer), `name`, `line1`, and
-`line2`. The bundle contains no other radio mode settings. The default accepted TLE age is 30 days at the time of validation; the utility allows a
-caller-selected limit. Older elements are shown and require explicit acceptance (or the command is cancelled); a
-future epoch more than one day ahead of the PC's UTC clock is invalid.
+the firmware's built-in frequency-profile catalog. Schema v3 contains `profile_ids` and a matching `profiles` array with
+`catalog_id`, `rx_hz`, `tx_hz`, and `tx_tone_tenths`. Each record has `catalog_id` (integer, 1-339999), `name`, `line1`,
+and `line2`. The bundle contains no other radio mode settings. The default accepted TLE age is 30 days at the time of
+validation; the utility allows a caller-selected limit. Older elements are shown and require explicit acceptance (or the
+command is cancelled); a future epoch more than one day ahead of the PC's UTC clock is invalid.
 
 TLE text is exactly the two 69-character lines, without line endings. Validation checks the standard line number,
-catalog-ID columns, checksum column, epoch syntax and calendar day, and finite/ranged orbital fields used by propagation.
-Every entry is validated before any install begins. Duplicate IDs, malformed entries, or a provider response that
-omits or adds an ID reject the complete batch.
+catalog-ID columns, checksum column, epoch syntax and calendar day, and finite/ranged orbital fields used by
+propagation. Every entry is validated before any install begins. Duplicate IDs, malformed entries, or a provider
+response that omits or adds an ID reject the complete batch.
+
+The catalog-ID columns (3-7 of both lines) hold five digits, or the Alpha-5 form that Space-Track defines for IDs from
+100000 to 339999. In that form a capital letter stands for the ID's leading two digits and four digits follow. The
+letters A-H are 10-17, J-N are 18-22 and P-Z are 23-33; I and O are not used. For example, `A1101` is 101101. The
+host tools, the site and the firmware decode both forms to the integer `catalog_id`, compare it with both lines, and
+keep the lines as supplied. A letter adds nothing to the line checksum. The tools and the radio show the integer ID,
+and the debug link carries it as a `u32`. `--id` takes the decimal or the Alpha-5 form. `fetch` sends the ID in
+decimal in a CelesTrak `CATNR` query, which accepts only integers. CelesTrak's GP endpoint returns IDs above 99999 only
+in its OMM formats (JSON, CSV and XML), not as TLE text, so `fetch` finds no TLE for them there. `sync` and `catalog`
+read the AMSAT or ARISS bulletin, or the `--provider-url` text, and take an Alpha-5 object from it like any other.
+Space-Track's TLE files carry these IDs in the Alpha-5 form.
+
+Firmware that predates Alpha-5 support refuses a record with an ID above 99999. After a downgrade it ignores an
+inventory generation that holds one and falls back to an older valid generation, or to an empty inventory.
 
 Install uses debug-link command `0x26` (`SATELLITE`) and is available only when capability operation `INFO` succeeds.
 Protocol-v7 adds `SYNC_CHANNELS_STATUS=13` to the operations: `INFO=0`, `LIST=1`, `BEGIN=2`, `DATA=3`,

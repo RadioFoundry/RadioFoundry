@@ -39,6 +39,8 @@ const board_t board = { .name = "satellite-test", .bands = &test_band, .band_cou
 
 static uint8_t output[256];
 static bool channel_sync_result = true;
+// Set by a test whose records are valid TLEs the radio must still refuse, so the install expects the refusal.
+static bool expect_refused;
 static satellite_channels_sync_status_t channel_sync_status;
 
 bool satellite_channels_sync(void)
@@ -94,7 +96,8 @@ static void make_line(uint8_t *line, char number, uint32_t id, const char *epoch
 	memset(line, ' ', 69);
 	line[0] = (uint8_t)number;
 	line[1] = ' ';
-	line[2] = (uint8_t)('0' + id / 10000u);
+	// IDs from 100000 take the Alpha-5 form: a letter for the leading two digits, skipping I and O.
+	line[2] = id < 100000u ? (uint8_t)('0' + id / 10000u) : (uint8_t)"ABCDEFGHJKLMNPQRSTUVWXYZ"[id / 10000u - 10u];
 	line[3] = (uint8_t)('0' + id / 1000u % 10u);
 	line[4] = (uint8_t)('0' + id / 100u % 10u);
 	line[5] = (uint8_t)('0' + id / 10u % 10u);
@@ -194,7 +197,7 @@ static bool install_operation(const uint8_t *data, uint16_t data_len, uint16_t c
 	put16(req + 1, transaction);
 	put32(req + 3, crc ^ (bad_crc ? 1u : 0u));
 	command(req, 7);
-	if (bad_crc || bad_tle || bad_orbit) {
+	if (bad_crc || bad_tle || bad_orbit || expect_refused) {
 		CHECK(output[0] == DL_ST_REFUSED);
 		req[0] = DL_SAT_OP_ABORT;
 		put16(req + 1, transaction);
@@ -719,6 +722,68 @@ static void test_first_install_recovery(void)
 	CHECK(command(&info, 1u) == 6u && output[0] == DL_ST_OK && get16(output + 4) == 1u);
 }
 
+static void test_alpha5_catalog_ids(void)
+{
+	// A full inventory at the longest name puts the last record at the highest offset, with the highest Alpha-5 ID.
+	// 131072 is the first ID the 17-bit index entry could not hold, and 27607 keeps its arm flag next to them.
+	static const uint32_t ids[SATELLITE_PROFILE_MAX] = {
+		25544u, 27607u, 99999u, 100000u, 101101u, 101102u, 131071u, 131072u, 230000u, 339999u,
+	};
+	sim_flash_create(FLASH_SIZE, &map);
+	CHECK(storage_init());
+	uint8_t data[10 * TEST_RECORD_MAX];
+	uint16_t length = 0u;
+	for (uint8_t i = 0u; i < SATELLITE_PROFILE_MAX; i++) {
+		char name[49];
+		memset(name, 'A' + i, 48u);
+		name[48] = 0;
+		length = (uint16_t)(length + make_record(data + length, ids[i], name, "26315.50000000"));
+	}
+	CHECK(length == 1910u);
+	CHECK(data[length - 138u + 2u] == 'Z' && memcmp(data + length - 138u + 3u, "9999", 4u) == 0);
+	CHECK(install_replace(data, length, SATELLITE_PROFILE_MAX));
+	for (uint8_t boot = 0u; boot < 2u; boot++) {
+		CHECK(satellite_store_count() == SATELLITE_PROFILE_MAX);
+		uint16_t offset = 0u;
+		for (uint8_t i = 0u; i < SATELLITE_PROFILE_MAX; i++) {
+			satellite_record_t record;
+			CHECK(satellite_store_get(i, &record) && record.catalog_id == ids[i] && record.name_length == 48u);
+			CHECK(memcmp(record.line1, data + offset + 53u, 69u) == 0 &&
+			      memcmp(record.line2, data + offset + 122u, 69u) == 0);
+			CHECK(record.flags == (ids[i] == 27607u ? SATELLITE_RECORD_NEEDS_ARM : 0u));
+			offset = (uint16_t)(offset + 191u);
+		}
+		uint8_t list_req[3] = { DL_SAT_OP_LIST };
+		put16(list_req + 1, 6u);
+		CHECK(command(list_req, 3u) == 34u && output[0] == DL_ST_OK && output[1] == 4u &&
+		      get32(output + 2u) == 131071u && get32(output + 10u) == 131072u &&
+		      get32(output + 18u) == 230000u && get32(output + 26u) == 339999u);
+		// The index is rebuilt from flash at boot, so a power cycle checks the packed entries again.
+		sim_flash_power_on();
+		CHECK(storage_init());
+	}
+	// Keypad replacement keeps the record's Alpha-5 ID, and refuses lines that name another object.
+	char line1[70] = { 0 }, line2[70] = { 0 };
+	make_line((uint8_t *)line1, '1', 339999u, "26316.50000000");
+	make_line((uint8_t *)line2, '2', 339999u, "00000.00000000");
+	CHECK(satellite_store_replace(9u, line1, line2));
+	satellite_record_t record;
+	CHECK(satellite_store_get(9u, &record) && record.catalog_id == 339999u && memcmp(record.line1, line1, 69u) == 0);
+	make_line((uint8_t *)line1, '1', 230000u, "26317.50000000");
+	make_line((uint8_t *)line2, '2', 230000u, "00000.00000000");
+	CHECK(!satellite_store_replace(9u, line1, line2));
+	// An ID the lines don't carry, or above the Alpha-5 range, is refused at install.
+	length = make_record(data, 101101u, "SO-131", "26315.50000000");
+	put32(data, 101102u);
+	expect_refused = true;
+	CHECK(!install_replace(data, length, 1u));
+	length = make_record(data, 339999u, "LAST", "26315.50000000");
+	put32(data, 340000u);
+	CHECK(!install_replace(data, length, 1u));
+	expect_refused = false;
+	CHECK(satellite_store_count() == SATELLITE_PROFILE_MAX);
+}
+
 static void test_cross_band_profiles_install(void)
 {
 	static const satellite_frequency_profile_t profiles[SATELLITE_PROFILE_MAX] = {
@@ -757,6 +822,7 @@ int main(void)
 	test_arm_capability();
 	test_first_install_recovery();
 	test_cross_band_profiles_install();
+	test_alpha5_catalog_ids();
 	CHECK(sim_flash_violations() == 0);
 	sim_flash_free();
 	if (failures != 0) {

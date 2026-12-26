@@ -320,6 +320,135 @@ static void test_orbit_parser_fuzz_loop(void)
 	}
 }
 
+// Written apart from orbit.c from the Alpha-5 definition: the letter's position in this string, plus 10, is the value
+// of the ID's leading two digits.
+static uint32_t reference_catalog_number(const char *text)
+{
+	static const char letters[] = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+	uint32_t lead;
+	if (text[0] >= '0' && text[0] <= '9') {
+		lead = (uint32_t)(text[0] - '0');
+	} else {
+		const char *letter = text[0] != 0 ? strchr(letters, text[0]) : NULL;
+		if (letter == NULL)
+			return 0u;
+		lead = 10u + (uint32_t)(letter - letters);
+	}
+	uint32_t value = 0u;
+	for (uint8_t i = 1u; i < 5u; i++) {
+		if (text[i] < '0' || text[i] > '9')
+			return 0u;
+		value = value * 10u + (uint32_t)(text[i] - '0');
+	}
+	return lead * 10000u + value;
+}
+
+static satellite_record_t record_with_id_columns(const char *line1_id, const char *line2_id, uint32_t catalog_id)
+{
+	satellite_record_t record = test_record();
+	memcpy(record.line1 + 2u, line1_id, 5u);
+	memcpy(record.line2 + 2u, line2_id, 5u);
+	set_checksum(record.line1);
+	set_checksum(record.line2);
+	record.catalog_id = catalog_id;
+	return record;
+}
+
+static void test_alpha5_catalog_ids(void)
+{
+	static const struct {
+		const char *text;
+		uint32_t id;
+	} valid[] = {
+		{ "00001", 1u }, { "99999", 99999u }, { "A0000", 100000u }, { "A1101", 101101u },
+		{ "A1102", 101102u }, { "H9999", 179999u }, { "J0000", 180000u }, { "N9999", 229999u },
+		{ "P0000", 230000u }, { "Z9999", 339999u },
+	};
+	static const char *const invalid[] = {
+		"I0000", "O0000", "a1101", "z9999", " 1101", "-1101", "A11X1", "A 101", "A110 ", "@0000", "[0000",
+	};
+	satellite_orbit_t orbit;
+	for (size_t i = 0u; i < sizeof(valid) / sizeof(valid[0]); i++) {
+		CHECK(reference_catalog_number(valid[i].text) == valid[i].id);
+		satellite_record_t record = record_with_id_columns(valid[i].text, valid[i].text, valid[i].id);
+		CHECK(satellite_orbit_init(&orbit, &record));
+		CHECK(orbit.catalog_id == valid[i].id);
+		record.catalog_id = valid[i].id + 1u;
+		CHECK(!satellite_orbit_init(&orbit, &record));
+	}
+	for (size_t i = 0u; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+		CHECK(reference_catalog_number(invalid[i]) == 0u);
+		for (uint32_t id = 0u; id <= 339999u; id += 113333u) {
+			satellite_record_t record = record_with_id_columns(invalid[i], invalid[i], id);
+			CHECK(!satellite_orbit_init(&orbit, &record));
+		}
+	}
+	// Without its own check, I would decode like J (180000) and O like P (230000).
+	satellite_record_t alias = record_with_id_columns("I0000", "I0000", 180000u);
+	CHECK(!satellite_orbit_init(&orbit, &alias));
+	alias = record_with_id_columns("O0000", "O0000", 230000u);
+	CHECK(!satellite_orbit_init(&orbit, &alias));
+	alias = record_with_id_columns("I9999", "I9999", 189999u);
+	CHECK(!satellite_orbit_init(&orbit, &alias));
+	// "00000" decodes to the 0 that means invalid, and an ID above the Alpha-5 range has no text that matches it.
+	satellite_record_t record = record_with_id_columns("00000", "00000", 0u);
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	record = record_with_id_columns("Z9999", "Z9999", 340000u);
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	// Both lines must name the same object, in either form.
+	record = record_with_id_columns("A1101", "A1102", 101101u);
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	record = record_with_id_columns("A1101", "01101", 101101u);
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	record = record_with_id_columns("01101", "01101", 1101u);
+	CHECK(satellite_orbit_init(&orbit, &record));
+}
+
+static void test_alpha5_published_tle(void)
+{
+	// SO-131 (UNNE-1B, NORAD 101101) as Space-Track distributes it. The letter adds nothing to the checksum.
+	satellite_record_t record = { .catalog_id = 101101u };
+	memcpy(record.line1, "1 A1101U 26227CP  26356.17426110  .00005160  00000-0  24274-3 0  9990", 70u);
+	memcpy(record.line2, "2 A1101  97.4344  64.4063 0000424   9.6168 350.5075 15.19998214 12365", 70u);
+	int64_t epoch_s;
+	uint16_t fraction_q16;
+	CHECK(satellite_tle_epoch(record.line1, &epoch_s, &fraction_q16));
+	record.epoch = (uint32_t)epoch_s;
+	satellite_orbit_t orbit;
+	CHECK(satellite_orbit_init(&orbit, &record));
+	CHECK(orbit.catalog_id == 101101u);
+}
+
+static void test_catalog_id_fuzz_loop(void)
+{
+	// The general fuzz loop never touches columns 3-7. Here they get digits, capitals (I and O among them) and other
+	// printable characters, and an accepted record must carry the ID the reference decoder reads from both lines.
+	static const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZaio -+.@[`{";
+	uint32_t random_state = UINT32_C(0xA1FA5ED5);
+	satellite_orbit_t orbit;
+	for (uint16_t iteration = 0u; iteration < 8192u; iteration++) {
+		char text[2][6] = { "A1101", "A1101" };
+		for (uint8_t line = 0u; line < 2u; line++) {
+			for (uint8_t i = 0u; i < 5u; i++) {
+				random_state = random_state * UINT32_C(1664525) + UINT32_C(1013904223);
+				if ((random_state >> 30) != 0u)
+					text[line][i] = alphabet[(random_state >> 8) % (sizeof(alphabet) - 1u)];
+			}
+		}
+		if ((random_state & 1u) != 0u)
+			memcpy(text[1], text[0], 5u);
+		random_state = random_state * UINT32_C(1664525) + UINT32_C(1013904223);
+		uint32_t expected = reference_catalog_number(text[0]);
+		uint32_t id = (random_state & 3u) == 0u ? random_state >> 13 : expected;
+		satellite_record_t record = record_with_id_columns(text[0], text[1], id);
+		bool accepted = satellite_orbit_init(&orbit, &record);
+		bool should_accept = id != 0u && id == expected && expected == reference_catalog_number(text[1]);
+		CHECK(accepted == should_accept);
+		if (accepted)
+			CHECK(orbit.catalog_id == id && id <= 339999u);
+	}
+}
+
 static void test_pass_summary_order(void)
 {
 	uint32_t summaries[3] = {0};
@@ -535,6 +664,9 @@ int main(void)
 	test_range_rate_matches_range();
 	test_invalid_decimal_field();
 	test_orbit_parser_fuzz_loop();
+	test_alpha5_catalog_ids();
+	test_alpha5_published_tle();
+	test_catalog_id_fuzz_loop();
 	test_pass_summary_order();
 	test_pass_cache_age();
 	test_pass_search();

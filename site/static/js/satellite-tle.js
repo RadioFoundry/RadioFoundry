@@ -25,6 +25,11 @@ export const DEFAULT_SELECTED_IDS = Object.freeze([25544, 27607, 43017]);
 export const AMSAT_BULLETIN = "https://www.amsat.org/tle/daily-bulletin.txt";
 export const MAX_SELECTED_PROFILES = 10;
 
+// The text the page's filter matches: the name, the decimal ID and the ID as the TLE lines carry it (A1101 for 101101).
+export function catalogSearchText(record) {
+	return `${record.name} ${record.catalog_id} ${record.line1?.slice(2, 7) ?? ""}`.toLocaleLowerCase();
+}
+
 export function filterFmSatellites(records) {
 	const fmIds = new Set(SATELLITES.map((satellite) => satellite.id));
 	return records.filter((record) => fmIds.has(record.catalog_id));
@@ -32,6 +37,16 @@ export function filterFmSatellites(records) {
 
 const DAY_MS = 86400000;
 const MAX_AGE_DAYS = 30;
+const ALPHA5_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+export const MAX_CATALOG_ID = 339999;
+
+// Columns 3-7 of a TLE line: five digits, or the Alpha-5 form for IDs 100000-339999 (a capital letter for the
+// leading two digits, skipping I and O, then four digits). Returns null for anything else.
+export function decodeCatalogId(text) {
+	if (!/^[0-9A-HJ-NP-Z]\d{4}$/.test(text)) return null;
+	const lead = text[0] <= "9" ? Number(text[0]) : 10 + ALPHA5_LETTERS.indexOf(text[0]);
+	return lead * 10000 + Number(text.slice(1));
+}
 
 export function parseTleCatalog(text) {
 	if (typeof text !== "string") throw new Error("TLE catalog must be text");
@@ -55,9 +70,8 @@ export function parseTleCatalog(text) {
 		while (line2Index < lines.length && !lines[line2Index].trim()) line2Index++;
 		const line2 = lines[line2Index];
 		if (!line2?.startsWith("2 ")) throw new Error("Catalog contains an incomplete TLE pair");
-		const idText = line.slice(2, 7);
-		if (!/^\d{5}$/.test(idText)) throw new Error("Catalog contains an invalid NORAD catalog ID");
-		const catalogId = Number(idText);
+		const catalogId = decodeCatalogId(line.slice(2, 7));
+		if (catalogId === null) throw new Error("Catalog contains an invalid NORAD catalog ID");
 		if (seen.has(catalogId)) throw new Error(`Catalog contains duplicate ID ${catalogId}`);
 		if (!name) throw new Error(`Catalog ID ${catalogId} has no satellite name`);
 		records.push({ catalog_id: catalogId, name, line1: line, line2 });
@@ -92,11 +106,11 @@ export function tleEpochMilliseconds(line1, id) {
 
 function validateRecord(record, now) {
 	const { catalog_id: id, name, line1, line2 } = record;
-	if (!Number.isInteger(id) || id < 1 || id > 99999 || !name || /[\x00-\x1f\x7f]/.test(name) ||
+	if (!Number.isInteger(id) || id < 1 || id > MAX_CATALOG_ID || !name || /[\x00-\x1f\x7f]/.test(name) ||
 		new TextEncoder().encode(name).length > 48) throw new Error("Invalid satellite ID or name");
 	if (line1.length !== 69 || line2.length !== 69 || !line1.startsWith("1 ") || !line2.startsWith("2 ") ||
 		!checksumValid(line1) || !checksumValid(line2)) throw new Error(`NORAD ${id}: invalid TLE length or checksum`);
-	if (line1.slice(2, 7) !== String(id).padStart(5, "0") || line2.slice(2, 7) !== String(id).padStart(5, "0"))
+	if (decodeCatalogId(line1.slice(2, 7)) !== id || decodeCatalogId(line2.slice(2, 7)) !== id)
 		throw new Error(`NORAD ${id}: TLE catalog IDs do not match`);
 	if (!"UCS".includes(line1[7]) || line1[8] !== " " || line1[17] !== " " || line1[32] !== " " ||
 		!/^[ 0-9A-Za-z]{8}$/.test(line1.slice(9, 17)) || !/^[ +-]\.\d{8}$/.test(line1.slice(33, 43)) ||
