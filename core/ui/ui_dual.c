@@ -70,6 +70,8 @@ typedef struct {
 #if DUAL_CODE
 	bool have_code;		// code was read from the radio in the channel's mode (else the channel's tag has it)
 	uint16_t code;		// P25: the NAC received. NXDN: the RAN sent (CODE_9600). YSF: the DG-ID heard
+	uint8_t code2;		// NXDN: the RAN heard. YSF: the DG-ID sent
+	bool vw;		// YSF: we send VW
 #endif
 #if CONFIG_DMR
 	bool active, rmo, alias_tx, target_private, target_manual, hear_all_latch;
@@ -215,23 +217,33 @@ static uint8_t shown_mode(const channel_t *c)
 }
 
 #if DUAL_CODE
-// The code the radio runs with now (a change for now and a VFO's own settings included). False: not a mode with one
-static bool view_code(const radio_view_t *v, uint16_t *code)
+// The codes the radio runs with now (a change for now and a VFO's own settings included). False, s as it was: not a
+// mode with one, or a stored channel whose engine doesn't run (the view has the VFO's settings then)
+static bool view_code(const radio_view_t *v, snap_t *s)
 {
 	switch (v->ch.mode) {
 #if CONFIG_P25
 	case RADIO_MODE_P25:
-		*code = v->p25.rx_nac;
+		if (!v->vfo && (v->p25.flags & RADIO_P25_ON) == 0)
+			return false;
+		s->code = v->p25.rx_nac;
 		return true;
 #endif
 #if CONFIG_NXDN
 	case RADIO_MODE_NXDN:
-		*code = (uint16_t)(v->nxdn.tx_ran | ((v->nxdn.flags & RADIO_NXDN_9600) != 0 ? CODE_9600 : 0u));
+		if (!v->vfo && (v->nxdn.flags & RADIO_NXDN_ON) == 0)
+			return false;
+		s->code = (uint16_t)(v->nxdn.tx_ran | ((v->nxdn.flags & RADIO_NXDN_9600) != 0 ? CODE_9600 : 0u));
+		s->code2 = v->nxdn.rx_ran;
 		return true;
 #endif
 #if CONFIG_YSF
 	case RADIO_MODE_YSF:
-		*code = v->ysf.rx_dgid;
+		if (!v->vfo && (v->ysf.flags & RADIO_YSF_ON) == 0)
+			return false;
+		s->code = v->ysf.rx_dgid;
+		s->code2 = v->ysf.tx_dgid;
+		s->vw = v->ysf.tx_vw;
 		return true;
 #endif
 	default:
@@ -239,27 +251,62 @@ static bool view_code(const radio_view_t *v, uint16_t *code)
 	}
 }
 
-// The code in channel number's tag (ch its record). False: none for this mode
-static bool stored_code(uint8_t mode, uint16_t number, const channel_t *ch, uint16_t *code)
+// The selected channel's codes in the view, for the quick settings and the channel editor
+static void put_code(const snap_t *s, radio_view_t *v)
+{
+	if (!s->have_code)
+		return;
+	switch (shown_mode(&s->ch)) {
+#if CONFIG_P25
+	case RADIO_MODE_P25:
+		v->p25.rx_nac = s->code;
+		break;
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN:
+		v->nxdn.tx_ran = (uint8_t)s->code;
+		v->nxdn.rx_ran = s->code2;
+		v->nxdn.flags &= (uint8_t)~RADIO_NXDN_9600;
+		if ((s->code & CODE_9600) != 0)
+			v->nxdn.flags |= RADIO_NXDN_9600;
+		break;
+#endif
+#if CONFIG_YSF
+	case RADIO_MODE_YSF:
+		v->ysf.rx_dgid = (uint8_t)s->code;
+		v->ysf.tx_dgid = s->code2;
+		v->ysf.tx_vw = s->vw;
+		break;
+#endif
+	default:
+		break;
+	}
+}
+
+// The codes in channel number's tag (ch its record). False: none for this mode
+static bool stored_code(uint8_t mode, uint16_t number, const channel_t *ch, snap_t *s)
 {
 #if CONFIG_P25
 	p25_conv_t p25;
 	if (mode == RADIO_MODE_P25 && p25_conv_params(number, ch, &p25)) {
-		*code = p25.rx_nac;
+		s->code = p25.rx_nac;
 		return true;
 	}
 #endif
 #if CONFIG_NXDN
 	nxdn_conv_cfg_t nxdn;
 	if (mode == RADIO_MODE_NXDN && nxdn_conv_load(number, ch, &nxdn)) {
-		*code = (uint16_t)(nxdn.conv.tx_ran | (nxdn.conv.rate9600 ? CODE_9600 : 0u));
+		s->code = (uint16_t)(nxdn.conv.tx_ran | (nxdn.conv.rate9600 ? CODE_9600 : 0u));
+		s->code2 = nxdn.conv.rx_ran;
 		return true;
 	}
 #endif
 #if CONFIG_YSF
 	ysf_chan_t ysf;
 	if (mode == RADIO_MODE_YSF && ysf_chan_load(number, ch, &ysf)) {
-		*code = ysf.rx_dgid;
+		s->code = ysf.rx_dgid;
+		s->code2 = ysf.tx_dgid;
+		s->vw = ysf.tx_vw;
 		return true;
 	}
 #endif
@@ -282,7 +329,7 @@ static void sb_code(sbuf_t *b, uint8_t mode, uint16_t code)
 static void pane_fill(uint8_t i)
 {
 	ui_dual_pane_t *p = &dual()->pane[i];
-	const snap_t *s = &snap[i];
+	snap_t *s = &snap[i];
 	// Calls and signal stay: only what the pane is changes
 	bool rx = p->rx, heard = p->heard;
 	int16_t rssi = p->rssi_dbm;
@@ -318,9 +365,8 @@ static void pane_fill(uint8_t i)
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF) {
 #if DUAL_CODE
 		// No tone or slot: the NAC, RAN or DG-ID. A VFO's is known once the radio has run the pane
-		uint16_t code = s->code;
-		if (s->have_code || (!p->vfo && stored_code(p->mode, p->number, &ui_tmp_ch, &code)))
-			sb_code(&b, p->mode, code);
+		if (s->valid ? s->have_code : !p->vfo && stored_code(p->mode, p->number, &ui_tmp_ch, s))
+			sb_code(&b, p->mode, s->code);
 #endif
 		return;
 	}
@@ -392,11 +438,13 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->split = v->split;
 	s->split_ok = v->split_ok;
 #if DUAL_CODE
-	uint16_t code = 0;
-	s->have_code = view_code(v, &code);
-	if (code != s->code)
+	uint16_t code = s->code;
+	bool had = was && s->have_code;
+	uint8_t mode = shown_mode(&v->ch);
+	s->have_code = view_code(v, s) || (had && mode == shown_mode(&ui_tmp_ch)) ||
+		(!v->vfo && stored_code(mode, v->channel_number, &v->ch, s));
+	if (had != s->have_code || code != s->code)
 		refill[i] = true;	// the pane follows a change made on the radio
-	s->code = code;
 #endif
 #if CONFIG_DMR
 	s->active = v->dmr.active;
@@ -446,6 +494,9 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->squelch = s->squelch;
 	v->split = s->split;
 	v->split_ok = s->split_ok;
+#if DUAL_CODE
+	put_code(s, v);
+#endif
 #if CONFIG_DMR
 	v->dmr.active = s->active;
 	v->dmr.rmo = s->rmo;
@@ -482,6 +533,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 		strcpy(s->zone_name, z->name);
 	}
 	s->valid = true;
+	s->ch.mode = shown_mode(&s->ch);	// as the radio core's view has a tagged channel
 	if (radio_listen_band(s->ch.rx_hz))
 		s->ch.mode = RADIO_MODE_FM;	// as the radio core tunes it (pane_fill)
 	s->am = radio_am_channel(&s->ch);	// as the radio core's view has it: Home's chips, the mode tile's refusal
@@ -491,6 +543,9 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	// A stored duplex channel (radio-features.md 6.3), for the key's toast until the receiver visits it; the radio
 	// core has the last word (a trunked channel). No split yet (memset)
 	s->split_ok = !s->vfo && !s->ch.rx_only && s->ch.tx_hz != s->ch.rx_hz;
+#if DUAL_CODE
+	s->have_code = !s->vfo && stored_code(shown_mode(&s->ch), s->channel_number, &s->ch, s);
+#endif
 #if CONFIG_DMR
 	s->active = s->ch.mode == RADIO_MODE_DMR;
 	s->cc = s->ch.color_code;

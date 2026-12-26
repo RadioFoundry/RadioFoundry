@@ -597,12 +597,23 @@ static const flow_t flows[] = {
 	{ "11 dual watch modes: P25 VFO", "dlvfo:438800000 dlmode:p25 quick 7", "",
 	  "dual=1 sel=A shows=VFO_P25 shows=NAC_293 hides=VFO_FM", 0, false },
 	{ "11 dual watch modes: P25 channel", "p25 chkind:3,p25 up down quick 7", "", "dual=1 sel=A shows=P25 shows=NAC_293 hides=FM", 0, false },
+	{ "11 dual watch modes: P25 channel's own NAC", "p25 chkind:3,p25 chcode:3,2A0 up down quick 7", "",
+	  "dual=1 sel=A shows=NAC_2A0 hides=NAC_293", 0, false },
+	{ "11 dual watch modes: another channel, its own NAC",
+	  "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down quick 7 ctx 3 5 ok tune:b", "up",
+	  "dual=1 sel=A uipos=4 shows=NAC_1B7 hides=NAC_2A0", 1, false },
+	{ "11 dual watch modes: another channel, looked at", "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down "
+	  "quick 7 ctx 3 5 ok tune:b up", "tune:a tune:b", "dual=1 sel=A shows=NAC_1B7 hides=NAC_2A0", 0, false },
 	{ "11 dual watch modes: P25 call", "p25 chkind:3,p25 up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=P25_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
 #if CONFIG_YSF
 	{ "11 dual watch modes: YSF VFO's DG-ID", "dlvfo:438800000 dlmode:ysf quick 7", "",
 	  "dual=1 sel=A shows=VFO_YSF shows=DG_00 hides=No_tone", 0, false },
+	{ "11 dual watch modes: a VFO seen after its pane was drawn", "dlvfo:438800000 dlmode:ysf vfokey down up quick 7 "
+	  "ctx 1 vfokey", "tune:a tune:b", "dual=1 sel=B bvfo=1 shows=VFO_YSF shows=DG_00", 0, false },
+	{ "11 dual watch modes: a YSF tile with the receiver on B", "ysf chkind:3,ysf chcode:3,5 chkind:4,ysf chcode:4,12 "
+	  "up down quick 7 tune:b", "quick 8 up ok", "dgid=6 rxdgid=5 dgchan=3", 4, false },
 	{ "11 dual watch modes: YSF channel's DG-ID", "ysf chkind:3,ysf up down quick 7", "",
 	  "dual=1 sel=A shows=YSF shows=DG_00 hides=FM", 0, false },
 #endif
