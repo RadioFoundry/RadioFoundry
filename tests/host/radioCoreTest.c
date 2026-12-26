@@ -5232,6 +5232,7 @@ bool codeplug_set_channel(uint16_t n, const channel_t *ch)
 		bool safe;
 		uint8_t action = codeplug_tag_before_write(n, ch, used[n], chans[n].name, &tag, &safe);
 		chans[n] = *ch;
+		chans[n].kind = CODEPLUG_KIND_NONE;	// the record holds no kind: a reader has it from a live tag only
 		if (safe) {
 			chans[n].mode = RADIO_MODE_DMR;
 			chans[n].rx_only = true;
@@ -13183,14 +13184,10 @@ static void yfar_list(void)
 	run(1500);
 }
 
-// The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
-// channel don't take them
-// A board whose vocoder lends nothing sends DN only, and the view says DN: a DG-ID set from the screen keeps the VW
-// choice set (a VW channel's flag isn't lost to an edit on a radio that can't send VW)
-// The channel in use written by the channel editor (a channel of a kind was receive only after an edit until it was
-// selected again). Its record and its tag are two writes and only the record's makes the radio core read the channel
-// again: reading between the two it kept the tag as the record's write left it, transmit not allowed, or with no tag
-// yet the stand-in, a receive-only DMR channel
+// The channel in use written by the channel editor or by save to channel (a channel of a kind was receive only after
+// an edit until it was selected again). Its record and its tag are two writes and only the record's makes the radio
+// core read the channel again: reading between the two it kept the tag as the record's write left it, transmit not
+// allowed, or with no tag yet the stand-in, a receive-only DMR channel
 static void test_ysf_save_in_use(void)
 {
 	uint8_t tag[CODEPLUG_TAG_HDR] = { CODEPLUG_KIND_YSF, CODEPLUG_SYSTEM_NONE, 0, 0, CODEPLUG_TAG_TX };
@@ -13236,6 +13233,18 @@ static void test_ysf_save_in_use(void)
 	run(200);
 	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
 	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && !sm.view.temporary);
+	// The same from save to channel (save_channel_job), on another plain channel
+	req(RREQ_ZONE, 1);
+	run(100);
+	req(RREQ_MODE, RADIO_MODE_YSF);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_NONE && sm.view.ch.mode == RADIO_MODE_YSF && !sm.view.ch.rx_only);
+	CHECK(radio_ysf_running() && ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && !sm.view.temporary);
 	cp_tags_follow = false;
 
 	kv_t3_clear();
@@ -13244,6 +13253,8 @@ static void test_ysf_save_in_use(void)
 	run(50);
 }
 
+// A board whose vocoder lends nothing sends DN only, and the view says DN: a DG-ID set from the screen keeps the VW
+// choice set (a VW channel's flag isn't lost to an edit on a radio that can't send VW)
 static void test_ysf_no_vw(void)
 {
 	static hal_vocoder_t no_lend;
@@ -13280,6 +13291,8 @@ static void test_ysf_no_vw(void)
 	run(50);
 }
 
+// The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
+// channel don't take them
 static void test_ysf_temp_dgid(void)
 {
 	radio_ysf_settings_t s;
