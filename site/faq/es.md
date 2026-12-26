@@ -2,6 +2,42 @@
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <!-- The FAQ in Spanish: as en.md, which says how to add an item -->
 
+## ¿Puede RadioFoundry dejar mi radio inservible?
+
+No. RadioFoundry nunca toca el gestor de arranque ni la calibración de fábrica. Siempre deberías poder iniciar el gestor de arranque con la secuencia de teclas de tu radio y cargar el firmware de fábrica. [Más](../../docs/user/02-installing.md#going-back-to-the-stock-firmware)
+
+## ¿Tendrá RadioFoundry P25 Fase 2?
+
+No. Los chips de estas radios no pueden emitir ni recibir la modulación de la Fase 2 (H-CPM y H-DQPSK). Manejan los modos FSK de 4 niveles: DMR, P25 Fase 1 y NXDN. Lo mismo vale para TETRA.
+
+## ¿Hará RadioFoundry 700 u 800 MHz?
+
+No. El firmware admite los rangos de TX y RX para los que se construyó cada radio. [Más](../../docs/user/23-radios.md)
+
+## Pero necesito Fase 2 y 700/800 MHz para el sistema de servicio público de mi zona
+
+Estas radios están diseñadas como radios de radioaficionado, y en la mayoría de los países no es legal transmitir con ellas fuera de las bandas de radioaficionado. El escaneo es secundario: nos alegra que ayude a algunos, pero no es el objetivo del proyecto.
+
+## Un fork dice que hace 700/800 MHz o que escanea mucho más rápido
+
+Los filtros pasabanda de cada radio dejan sordo su receptor poco fuera de su rango de diseño, y transmitir fuera de él puede dañar el amplificador de potencia. Para escanear en banda ancha, un SDR es mejor opción.
+
+## ¿Por qué los canales de servicio público deben ser solo RX?
+
+Un sistema troncal puede registrar tu radio sin que lo sepas, y luego la detecta como radio ilegal. Los abusos repetidos podrían llevar a órdenes de retirada contra RadioFoundry. **Nunca programes un canal de servicio público para transmitir.**
+
+## ¿Por qué RadioFoundry escanea más lento que un fork?
+
+Su velocidad de escaneo funciona en todas las radios y en todos los modos, y la estamos ajustando para cada radio en el banco SDR. Algunos escaneos rápidos de los forks se saltan una llamada durante dos o tres pasadas, o solo se detienen cuando empieza la voz. El nuestro se detiene en la primera pasada, en las cabeceras de la llamada, así que no se pierde nada. [Más](../../docs/user/12-scan.md)
+
+## ¿Cómo hago algo en un fork de RadioFoundry?
+
+Pregunta en el sitio de ese fork. Damos soporte al firmware central de RadioFoundry y no tenemos información sobre los forks. Nos alegra que se hagan forks y esperamos que aporten sus mejoras al proyecto.
+
+## ¿Por qué RadioFoundry no añade una función que tiene un fork?
+
+Algunas añadiduras de los forks tienen problemas de patentes, legales o de imagen comercial: códecs, pantallas que imitan productos de empresas conocidas por litigar, herramientas para piratear radios. Cumplimos la ley de EE. UU. y no arriesgaremos órdenes de retirada. [Más](../../docs/user/21-faq.md)
+
 ## La radio está en otro idioma tras una actualización
 
 Pulsa Menú, luego 7 (Ajustes), 2 (Pantalla) y Arriba una vez para llegar a Idioma, la última fila. Pulsa OK y elige Español. La opción Idioma de la radio del instalador web fija el idioma con el que arranca la radio, y un restablecimiento de fábrica vuelve a él. [Más](../../docs/user/17-settings.md#display-key-2)
