@@ -178,7 +178,7 @@ export class BfLoader {
 			if (tell !== told) this.onEcho(told = tell);
 			if (this.echoing) await sleep(Math.min(100, this.poll));	// an echo comes at once: don't flood the line
 		}
-		throw new BfError("the radio did not report update mode");
+		throw Object.assign(new BfError("the radio did not report update mode"), { code: "no-update-mode" });
 	}
 
 	// Is the loader on the cable now? Steps 1-3 for a short time; null when nothing answers as the loader does. A loader
@@ -187,7 +187,7 @@ export class BfLoader {
 		try {
 			return await this.listen(timeout);
 		} catch (e) {
-			if (e instanceof BfError && /did not report/.test(e.message)) return null;
+			if (e instanceof BfError && e.code === "no-update-mode") return null;
 			throw e;
 		}
 	}
@@ -208,11 +208,13 @@ export class BfLoader {
 		this.failed = null;	// the first block that ended a transfer: what the page reports if no later run completes
 		this.log(`   bootloader found (${text(this.id)})`);
 		await this.exchange(4, [0x45, 0, 0, 0, 0], [ACK]);
-		for (let run = 1; ; run++) {
+		// tries counts the writes a block ended; one the radio restarted before (power lost) says nothing of the cable
+		for (let run = 1, tries = 0; ; run++) {
 			try {
 				return await this.transfer(raw, { name, onPage, onPhase, signal, run });
 			} catch (e) {
-				if (!Number.isInteger(e.block) || run >= this.runs) throw Number.isInteger(e.block) ? Object.assign(e, { tries: e.restarted ? run - 1 : run }) : e;
+				if (Number.isInteger(e.block) && !e.restarted) tries++;
+				if (!Number.isInteger(e.block) || run >= this.runs) throw Number.isInteger(e.block) ? Object.assign(e, { tries }) : e;
 				this.log(`   ${e.why}: starting the write again from the erase (${run} of ${this.runs - 1})`);
 				await this.settle();
 				await this.s.write(Uint8Array.of(ABORT));	// ends a transfer that is still open; the loader ignores it otherwise

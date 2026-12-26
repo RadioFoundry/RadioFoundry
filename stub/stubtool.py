@@ -4360,7 +4360,7 @@ def self_test():
             globals()["open_port"] = lambda *_: fp
             sys.modules["serial"] = types.SimpleNamespace(SerialException=OSError)
             with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-                main(["cable", "--wait", "2", "--peek", "0x11000034:0x11000038", *args], raise_errors=True)
+                main(["cable", "--wait", "2", "--peek", "0x11000034:4", *args], raise_errors=True)
         except (DumpError, OSError) as e:
             return e, said.getvalue()
         finally:

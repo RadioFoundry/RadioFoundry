@@ -944,6 +944,7 @@ export class Stub {
 		let why = "";
 		let answered = 0;	// the status of the loader's last answer: it heard something, and still runs
 		let late = false;	// a reply came damaged or in part: the rest may still come, and spoil the next answer
+		let silent = false;	// a try had no answer in its time: that answer may still come, after the one asked again
 		for (let attempt = 0; attempt <= retries; attempt++) {
 			this.s.clear();
 			await this.s.write(frame);
@@ -951,6 +952,7 @@ export class Stub {
 			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) {
 				why = `no or malformed reply header, ${this.came(hdr)}`;
 				late ||= hdr.length > 0;
+				silent ||= hdr.length === 0;
 			} else {
 				const n = (hdr[2] << 8) | hdr[3];
 				const body = await this.readExact(n, 500 + n * 0.2);
@@ -958,7 +960,11 @@ export class Stub {
 				late ||= body.length !== n;
 				if (body.length !== n) why = `reply short (${body.length} of ${n} bytes)`;
 				else if (sum8(body) !== hdr[4]) why = "reply checksum";
-				else if (hdr[1] === OK) return body;
+				else if (hdr[1] === OK) {
+					// a reply names no request: the one taken may be the late one, the other is still on its way
+					if (silent) await this.drain(150, 1500);
+					return body;
+				}
 				else if (hdr[1] === BADSUM) why = "the radio saw a bad request checksum";
 				else if (hdr[1] === TOOLONG) {
 					// no request here is too long: its length came damaged (no checksum covers the header). The loader answered at

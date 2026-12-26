@@ -68,6 +68,11 @@ typedef struct {
 	hrc6000_air_buf_t b;
 } __attribute__((may_alias)) air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
+#if AIR_SOFTMODEM_NXDN_RX
+// ... and the soft modem, with NXDN's filter too big for what is left of the engine, in its own
+static air_softmodem_t air_sm;
+#define AIR_SM		(&air_sm)
+#else
 // ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue and
 // last-header buffer (txq through last_hdr, unused while halted; air_close clears txq_head/txq_tail, and tx_begin
 // clears last_kind before last_hdr can be read; aligned for the state, or the first aligned access faults)
@@ -79,6 +84,7 @@ _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
 	       "the soft modem no longer fits the slot engine's TX state");
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
+#endif
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
 static volatile bool air_on;
 static air_event_cb_t air_cb;
@@ -966,8 +972,8 @@ const hal_dmr_modem_t hrc_glue_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
-	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc,
+	.set_cc_filter = set_cc_filter, .is_transmitting = is_transmitting, .tx_listen = tx_listen,
 	.tx_listen_split = tx_listen_split, .tx_fill = tx_fill, .health = health,
 	SPLIT_OPS
 };
@@ -1073,6 +1079,7 @@ static void air_close(void)
 	air_on = false;
 	eng.txq_head = eng.txq_tail = 0;	// the soft modem's memory is the engine's queue again
 	unlock(NULL);
+	hrc6000_air_own_stop(AIR);
 	air_cb = NULL;
 	if (was_tx) {
 		air_tx_done();

@@ -49,7 +49,7 @@ Screens consume only these. Each board maps physical inputs to them (`boards/<ra
 | `CONTEXT` | Actions for the focused thing; on Home, the last or current caller. Long: the talk target picker on a DMR channel; on a mobile with no key lock, Context on any other | strongly recommended; fallback: first item in Hub |
 | `DIGIT_0` to `DIGIT_9` | Type (numbers, T9 letters). On Home: start Find. In quick settings and Hub: pick item by number. Long on Home: speed-dial slot | optional (keypad radios) |
 | `PTT` | Transmit to the talk target (or the focused target, one-shot) | yes |
-| `MONITOR` | FM: squelch open while held. DMR: digital monitor (hear all) on / off on each press (#19) | recommended |
+| `MONITOR` | FM: squelch open while held. DMR: digital monitor (hear all) on / off on each press (#19). P25, NXDN, YSF: pauses a scan or dual watch while held | recommended |
 | `TALK_TARGET` | Open the talk target picker | assignable |
 | `EMERGENCY` | Hold 1.5 s to start or cancel emergency (if enabled in codeplug) | optional |
 | `CHANNEL_POS(n)` | Absolute channel selector position (1 to 16) | from knob |

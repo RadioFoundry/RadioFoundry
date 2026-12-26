@@ -398,6 +398,15 @@ test("an update of a preset that lost a feature says so in one line, and Edit Bu
 	assert.deepEqual(p.find("Your current features").map((x) => x.attrs["aria-checked"]), ["true"]);
 	await p.press("Build Firmware", 300);
 	assert.deepEqual(sentFeatures(p), [...now, ...gone].sort());
+
+	// opened and left without a change: the update is the one offered before, without the feature
+	({ p, now } = await updatePage({ gone, extra: gone }));
+	await p.press("Edit Build", 300);
+	await p.press("Back", 300);
+	assert.doesNotMatch(p.text(), /Custom/);
+	assert.match(p.text(), /is now optional/);
+	await p.press("Update", 300);
+	assert.deepEqual(sentFeatures(p), now);
 });
 
 test("a long list of features a preset lost is cut to a few, the rest behind a link", async () => {
