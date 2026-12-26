@@ -4,6 +4,7 @@
 #include <string.h>
 #include "dmr_sim_modem.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 sim_modem_t sim;
 
@@ -40,6 +41,7 @@ static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
 	sim.last_timing = t;
 	sim.last_ts = ts;
 	sim.last_access = a;
+	memset(sim.cur_f, 0, 4);
 	if (sim.refuse_tx)
 		return false;
 	sim.tx_active = true;
@@ -47,6 +49,7 @@ static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
 	sim.listening = false;
 	sim.align_found = false;
 	sim.align_wait = 0;
+	sim.start_left = sim.start_wait;
 	sim.q_head = sim.q_count = 0;
 	// Repeater ticks label even slots TS1 and odd slots TS2; aligned TX must honor that clock.
 	sim.tx_parity = t == DMR_TIMING_ALIGNED && sim.repeater && (ts == 1 || ts == 2)
@@ -234,6 +237,7 @@ static void send_one(void)
 		memcpy(a->payload, b.payload, b.len);
 		a->slot = sim.slot;
 		a->ts = sim.last_ts;
+		dmrFecPrivacyFieldOfHeader(b.kind, b.payload, b.len, sim.cur_f);	// as every driver
 		if (b.kind == DMR_BURST_VOICE) {
 			a->lcss = dmr_emb_lcss(b.voice_index);
 			if (b.voice_index >= 1 && b.voice_index <= 4) {
@@ -241,6 +245,9 @@ static void send_one(void)
 
 				dmr_emb_lc_encode(sim.cur_emb_lc, frag);
 				memcpy(a->emb, frag[b.voice_index - 1], 4);
+			}
+			if (b.voice_index == 5) {
+				memcpy(a->emb, sim.cur_f, 4);
 			}
 		}
 	}
@@ -290,6 +297,10 @@ void sim_slot(void)
 		b.crc_ok = true;
 		emit(DMR_EV_BURST_RX, ts, sim.slot, &b);
 	}
+	if (sim.tx_active && sim.start_left != 0) {
+		sim.start_left--;
+		return;
+	}
 	if (!sim.tx_active || (int8_t)(sim.slot & 1) != sim.tx_parity)
 		return;
 	if (sim.reject_next) {
@@ -320,5 +331,9 @@ void sim_slot(void)
 		emit(DMR_EV_TX_DONE, 0, sim.slot, NULL);
 	} else {
 		sim.underflows++;	// a real modem would send silence here
+		if (sim.end_on_underflow) {
+			sim.tx_active = false;
+			emit(DMR_EV_TX_DONE, 0, sim.slot, NULL);
+		}
 	}
 }

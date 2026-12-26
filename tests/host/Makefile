@@ -902,7 +902,8 @@ TESTS   += sctTest
 SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c $(ROOT)/drivers/modem/sct/sct_dmr.c \
 	$(ROOT)/drivers/modem/sct/sct_spi.c $(ROOT)/drivers/modem/sct/sct_health.c $(ROOT)/drivers/modem/sct/sct_tap.c \
 	$(ROOT)/drivers/modem/sct/sct_ring.c $(ROOT)/drivers/modem/sct/sct_air.c \
-	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c
+	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c \
+	$(CORE)/dmr/fec/dmrFec.c
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
 
@@ -1265,7 +1266,7 @@ run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest
 	./paKeyrunTest
 .PHONY: run-ambe
 
-# The DMR voice call stack (core/dmr/call) against a simulated modem; LC coding cross-checked with sfr.c and dmrData.c
+# The DMR voice call stack (core/dmr/call) against a simulated modem; LC coding cross-checked with dmrData.c
 CALL    := dmrCallTest.c sim/dmr_sim_modem.c $(CORE)/dmr/call/dmr_call.c $(RXSEEN) $(CORE)/dmr/fec/dmrCach.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME) \
            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/ambe/ambeFec.c
 TESTS   += dmrCallTest
@@ -1735,7 +1736,7 @@ C7RXCHAIN = hrc7000RxChainTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
 hrc7000RxChainTest: $(C7RXCHAIN) $(wildcard $(HRC7)/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(C7RXCHAIN) $(CRC16)
 hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(HRC7)/hrc7000_dmr.h $(HRCDMR)/hrc_voice_seq.h $(HRC7)/hrc7000.h $(ROOT)/hal/hal_dmr_modem.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/fec/crc16.c
 
 # The HR_C7000 as an air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c) on a simulated
 # chip (the soft modem is the test's own stand-in: airSoftmodemTest covers the real one)
@@ -1746,11 +1747,11 @@ hrc7000AirPcmTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=1
 hrc7000AirPcmTest: $(CORE)/air/air_softmodem_tx.c
 hrc7000AirTest hrc7000AirPcmTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ $(filter %/air_softmodem_tx.c,$^) hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
-		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/fec/crc16.c
 
 # The HR_C7000 BS outbound (drivers/modem/hrc7000/hrc7000_bs.c, split duplex TX half), and the slot engine's suite again
 # with its hooks built in
-HRC7BS  := $(HRC7)/hrc7000_bs.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+HRC7BS  := $(HRC7)/hrc7000_bs.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/fec/crc16.c
 TESTS   += hrc7000BsTest hrc7000DmrTestSplit
 hrc7000BsTest: hrc7000BsTest.c $(HRC7BS) $(wildcard $(HRC7)/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_HOTSPOT_SPLIT=1 -o $@ hrc7000BsTest.c $(HRC7BS)
@@ -1892,11 +1893,17 @@ TESTS   += rfbus3wTest
 rfbus3wTest: rfbus3wTest.c $(RFBUS) $(ROOT)/drivers/rf/rfbus/rfbus.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ rfbus3wTest.c $(RFBUS)
 
-# The GD32F30x clocks' fold (platform/gd32f30x/time_fold.h): 32-bit running counts against a 64-bit reference
-TESTS   += gd32TimeFoldTest
+# The 64-bit division the firmware links in place of the compiler library's
+TESTS   += div64Test
 
-gd32TimeFoldTest: gd32TimeFoldTest.c $(ROOT)/platform/gd32f30x/time_fold.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ gd32TimeFoldTest.c
+div64Test: div64Test.c $(CORE)/support/div64.c
+	$(CC) $(CFLAGS) -Wshadow -o $@ div64Test.c
+
+# The Cortex-M clock's fold (platform/cortexm/time_fold.h): 32-bit running counts against a 64-bit reference
+TESTS   += timeFoldTest
+
+timeFoldTest: timeFoldTest.c $(ROOT)/platform/cortexm/time_fold.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ timeFoldTest.c
 
 # The HR_C7000's small text search (platform/hrc7000/strstr.c) against the computer's own
 TESTS   += hrc7000StrstrTest
@@ -1913,7 +1920,8 @@ hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot
 
 run: run-platform
 run-platform: bk4819Test at1141Test fd6818Test superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
-		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest hrc7000StrstrTest gd32TimeFoldTest rfbus3wTest
+		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest hrc7000StrstrTest timeFoldTest \
+		div64Test rfbus3wTest
 	./bk4819Test
 	./at1141Test
 	./fd6818Test
@@ -1927,7 +1935,8 @@ run-platform: bk4819Test at1141Test fd6818Test superhetTest superhetChipsTest rf
 	./hrc7000IrqStallTest
 	./hrc7000RfburstTest
 	./hrc7000StrstrTest
-	./gd32TimeFoldTest
+	./timeFoldTest
+	./div64Test
 	./rfbus3wTest
 	python3 -I $(ROOT)/tools/hrc7000_codec.py --test-slot hrc7000_test_slot.bin
 	./hrc7000CodecSlotTest hrc7000_test_slot.bin

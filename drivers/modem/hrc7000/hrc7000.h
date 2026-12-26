@@ -166,6 +166,7 @@ typedef struct {
 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
 	uint8_t tx_pre_on;		// here, in the padding before the pointers: no RAM of its own
+	bool rx_settles;		// the board's RF chip settles after each of our DMR bursts (BOARD_RX_SETTLES)
 	bool air_tx;			// an air interface transmission: the chip's tx_pre_on instead (hrc7000_air_tx_pre_on)
 	// Interrupts off around the AUDIO_CONTROL shadow's read-modify-write (hrc7000_set_crit); NULL = none
 	uint32_t (*crit_enter)(void);

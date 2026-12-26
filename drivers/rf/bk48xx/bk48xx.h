@@ -77,6 +77,9 @@ typedef struct {
 	uint16_t bw_c4fm, bw_air;
 	const bk48xx_regval_t *air;
 	uint8_t air_n;
+	// 0x7E in such a session and after it, for a set-up that hasn't it in those words: it doesn't read back as written,
+	// so the word saved before the session isn't the DMR table's. 0 = left alone
+	uint16_t dc_air, dc_dmr;
 } bk48xx_setup_t;
 
 // The set-ups are in rf/bk4819/bk4819_setup.h and rf/bk4829/bk4829_setup.h
@@ -134,6 +137,7 @@ typedef struct {
 #define BK48XX_REG_VOLUME	0x48
 #define BK48XX_REG_AM_4A	0x4A	// BK48XX_AM_4A in AM, else the set-up's init word (if any); meaning not known
 #define BK48XX_REG_AFC		0x73
+#define BK48XX_REG_DC_FILTER	0x7E	// the DC filters; bits 10:6 don't read back as written (hardware-dm32.md 8.2)
 #define BK48XX_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off
 #define BK48XX_REG_SQ_NOISE	0x4F	// squelch noise thresholds: noise_sq_th_out 14:8, noise_sq_th_in 6:0 (squelch)
 #define BK48XX_REG_TX_AUDIO	0x50	// TX audio: b15 mute, b9:0 the limit (bk48xx_tx_audio)
@@ -350,7 +354,7 @@ static inline uint8_t bk48xx_am_noise(uint16_t r65, uint8_t offset) { return bk4
 // DMR 0x1D00); wake = 0x37 back to the receive word (0x1F1F, then 0x1F0F) with the state still idle: the caller
 // retunes and sets the RX state next (bk48xx_set_freq, bk48xx_set_state)
 void bk48xx_rx_sleep(bk48xx_t *dev, bool sleep, bk48xx_mode_t mode);
-// From an interrupt: idle then TX, or idle then RX with the bandwidth (DMR per-burst switching, 8.5); a set-up with
+// From an interrupt: idle then TX, or straight to RX with the bandwidth (DMR per-burst switching, 8.5); a set-up with
 // burst tables writes only those
 void bk48xx_dmr_burst(bk48xx_t *dev, bool tx, uint16_t rx_bw);
 // The same switch for a split channel (RX and TX frequencies differ, a repeater or duplex hotspot): the synthesizer is

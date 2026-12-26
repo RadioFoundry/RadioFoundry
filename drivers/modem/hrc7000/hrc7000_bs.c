@@ -267,7 +267,10 @@ static void setup(hrc7000_dmr_t *e, hrc7000_bs_t *bs, int8_t ts, const dmr_tx_bu
 		memcpy(bs->lc[k], lc, 9);
 		bs->lc_valid[k] = true;
 	}
-	if (!bs->raw_slot(b, cach, ts, bs->cfg.cc, bs->lc_valid[k] ? bs->lc[k] : NULL, raw)) {
+	// Voice F's own field comes with it, the superframe's LC with its burst A
+	const uint8_t *emb = (b->voice_index % 6u) == 5 ? lc : bs->lc_valid[k] ? bs->lc[k] : NULL;
+
+	if (!bs->raw_slot(b, cach, ts, bs->cfg.cc, emb, raw)) {
 		bs->st.uncoded++;
 	}
 	write_slot(e, bs, raw);

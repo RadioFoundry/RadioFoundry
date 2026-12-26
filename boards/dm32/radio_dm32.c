@@ -529,6 +529,9 @@ static void rf_detect(void)
 	uint8_t i = rfchip_detect(&fd, &fd_bus.bus, &BOARD_BK4829_SETUP, &rf_chip);
 	rf_b = i == RFCHIP_B;
 	rf_unlocked = i == RFCHIP_NONE;
+#if RFOUNDRY_RX_SETTLES
+	modem.rx_settles = i == RFCHIP_A;	// measured on the default set-up's section only
+#endif
 	bands_rf_section(rf_b);
 	if (rf_b) {
 		hrc7000_wr(&modem, C7_RF_MODE, hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_RX_INVERT);

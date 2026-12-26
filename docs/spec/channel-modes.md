@@ -339,9 +339,10 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
   it can't count. An export without secrets and a report leave out the whole area.
   A later version's takes no edits: the editor keeps the codeplug as unsaved when a saved file lacks one.
 - The settings ring and the sector journal in a flash dump ([settings-store.md](settings-store.md) 1) can hold privacy
-  keys and a copy of the settings area. When the editor or either conversion opens a file, it blanks both where they are in
-  the flash of a radio whose codeplug starts at address 0. It doesn't look for them elsewhere: the dump of a radio with
-  its codeplug at another address may still hold them. Both conversions refuse a backup with no codeplug at address 0.
+  keys and a copy of the settings area. A radio keeps them inside the codeplug's span, or below the codeplug's
+  address. When the editor or either conversion opens a file, it blanks the ones inside the span and takes nothing
+  from below the codeplug. Both conversions refuse a backup with no codeplug
+  where the radio keeps one.
 - Parts of the codeplug with no field in the layout ([open-firmware-cps.md](open-firmware-cps.md) 7.2-7.5), record
   slots not in use and the bytes after the end of a zone or a list can hold what another firmware left there, its keys
   among it, because RadioFoundry writes only the records it uses. Every file export, report and backup conversion

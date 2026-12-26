@@ -262,7 +262,7 @@ static void test_sequences(void)
 
 	chip.n = 0;
 	bk48xx_dmr_burst(&dev, false, BK48XX_BW_DMR);
-	CHECK(chip.n == 3 && chip.log[0].reg == 0x43 && chip.log[0].val == 0x4048 && chip.log[2].val == BK48XX_STATE_RX);
+	CHECK(chip.n == 2 && chip.log[0].reg == 0x43 && chip.log[0].val == 0x4048 && chip.log[1].val == BK48XX_STATE_RX);
 	chip.n = 0;
 	bk48xx_dmr_burst(&dev, true, BK48XX_BW_DMR);
 	CHECK(chip.n == 2 && chip.log[0].val == 0 && chip.log[1].val == BK48XX_STATE_TX);
@@ -718,8 +718,9 @@ static void test_dmr_af_level(void)
 	}
 }
 
-// The TX DC filter of the default set and the DM-32UV's and DM-36's set-up B (0x7E bits 5:3) in DMR: 120 Hz (100), not 15 Hz (111), which flipped bits of each
-// burst's first voice frame, nor bypassed (000); FM keeps its own word (hardware-dm32.md 8.2)
+// The TX DC filter (0x7E bits 5:3) in DMR, never 15 Hz (111), which flipped bits of each burst's first voice frame, nor
+// bypassed (000). The default set takes 30 Hz (110), as a repeater lost symbols after its own bursts at 120 Hz (100). The
+// two set-up B radios take 120 Hz, not measured there against 30 Hz. FM keeps its own word (hardware-dm32.md 8.2)
 static void test_dmr_tx_dc_filter(void)
 {
 	bk48xx_t dev;
@@ -727,8 +728,8 @@ static void test_dmr_tx_dc_filter(void)
 	bk48xx_attach_setup(&dev, bus(), &bk4819_setup_direct);
 	bk48xx_init(&dev);
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
-	CHECK(((chip.regs[0x7E] >> 3) & 7u) == 4u);
-	CHECK(chip.regs[0x7E] == 0xB027);
+	CHECK(((chip.regs[0x7E] >> 3) & 7u) == 6u);
+	CHECK(chip.regs[0x7E] == 0xB037);
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	CHECK(chip.regs[0x7E] == 0x302E);
 	const bk48xx_setup_t *b[] = { &bk4829_setup_dmr6943, &bk4829_setup_dmr_b2f8 };
@@ -873,13 +874,14 @@ static void test_air_words(void)
 	// Set-up A: the TX DC filter alone, and the DMR receive filter
 	bk48xx_attach_setup(&dev, bus(), &bk4819_setup_direct);
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
-	CHECK(chip.regs[0x7E] == 0xB027);
+	CHECK(chip.regs[0x7E] == 0xB037);
+	chip.regs[0x7E] = 0xB7F7;	// as it reads after 0xB037: the table's word comes back, not this one
 	for (bk48xx_air_t a = BK48XX_AIR_C4FM; a <= BK48XX_AIR_OTHER; a++) {
 		bk48xx_set_air(&dev, a);
 		CHECK(chip.regs[0x7E] == 0xB03F && chip.regs[0x48] == 0xBBB8 && bk48xx_dmr_bw(&dev) == 0x4048);
 	}
 	bk48xx_set_air(&dev, BK48XX_AIR_OFF);
-	CHECK(chip.regs[0x7E] == 0xB027);
+	CHECK(chip.regs[0x7E] == 0xB037);
 	chip.n = 0;
 	// The plain set-up B has no words of its own
 	bk48xx_attach_setup(&dev, bus(), &bk4829_setup);

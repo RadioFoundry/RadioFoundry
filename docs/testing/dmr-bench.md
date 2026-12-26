@@ -111,3 +111,9 @@ call (`voice.rx_peak`, the radio's own over played back to it).
 `test_hotspot` covers the MMDVM protocol and `test_hotspot_sfr` the repeat on air. By hand: `mmdvm_hotspot.py --sfr`
 turns SFR on and logs what the radio sends up, and `mmdvm_hotspot.py --debug` sends our 0xD5 experiment switches and
 prints the SFR counters from GET_STATUS.
+
+**After any change to the RF chip's transmit or receive registers in DMR**, also run the radio as a repeater on one
+frequency: `test_sfr_standalone.py::test_sfr_repeater_quality`, once with each slot inbound, with a strong signal and with
+one near the sensitivity limit. Compare the lost frames, the bit errors by frame place and the repeated copy with a build
+without the change. A register written for transmit can also change what the receiver hears right after our own burst, and
+the hotspot voice, transmit and plain receive tests don't show it: none of them receives in the slot after our own burst.

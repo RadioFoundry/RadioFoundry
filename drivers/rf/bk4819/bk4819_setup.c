@@ -53,9 +53,12 @@ static const regval_t fm_table[] = {
 #endif
 _Static_assert(BK4819_DMR_AF_LEVEL >= 0 && BK4819_DMR_AF_LEVEL <= 15, "BK4819_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
 
-// 0x7E in DMR, bits 5:3 the TX DC filter at 120 Hz (100): at 15 Hz (111) every burst's key-up step was still settling
-// 4-7 ms in and flipped bits of its first voice frame; bypassed (000) the modem's DC went on air (hardware-dm32.md 8.2)
-#define DMR_7E		0xB027u
+// 0x7E, bits 5:3 the TX DC filter. DMR takes 30 Hz: at 15 Hz every burst's key-up step was still settling 4-7 ms in and
+// flipped bits of its first voice frame, and at 60 and 120 Hz a repeater lost symbols early in the burst it heard after
+// each of ours. Bypassed (000) the modem's DC went on air. P25, NXDN and YSF are continuous and take 15 Hz, with which
+// their transmit path was measured (hardware-dm32.md 8.2)
+#define DMR_7E		0xB037u
+#define AIR_7E		0xB03Fu
 
 static const regval_t dmr_table[] = {
 	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x73, AFC_ON },
@@ -99,8 +102,6 @@ static const bk48xx_rx_band_t rx_band_default[] = {
 
 static const regval_t rx_default[] = { { 0x30, BK48XX_STATE_RX } };
 static const regval_t tx_default[] = { { 0x30, BK48XX_STATE_TX } };
-// P25 and NXDN: the TX DC filter back at 15 Hz. They are continuous, and their transmit path was measured with it
-static const bk48xx_regval_t air_default[] = { { 0x7E, 0xB03F } };
 static const regval_t fm_tx_prepare_default[] = { { 0x3F, 0x0000 }, { 0x40, 0x34EA }, { 0x37, 0x1D0F } };
 
 const bk48xx_setup_t bk4819_setup_direct = {
@@ -116,5 +117,5 @@ const bk48xx_setup_t bk4819_setup_direct = {
 	.park_10hz = 14400000u,
 	.r40_tx = 0x3400u,
 	.rx_band = rx_band_default, .rx_band_n = (uint8_t)TBL_N(rx_band_default),
-	.air = air_default, .air_n = TBL_N(air_default),
+	.dc_air = AIR_7E, .dc_dmr = DMR_7E,
 };

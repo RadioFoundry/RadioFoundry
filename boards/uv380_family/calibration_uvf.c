@@ -315,9 +315,11 @@ bool uvf_direct_tx_ref(uint32_t hz, int8_t ref_offset, int32_t rx_offset_hz, int
 	}
 	// The synthesizer holds the receive frequency, rx_offset_hz from hz: a step is UVF_REF_TRIM_PPB_PER_STEP of the
 	// carrier. Whole steps toward zero: mid-band, an offset of -875 Hz is 11.8 steps, and 11 measured about 5 Hz high,
-	// 12 about 85 Hz
-	int64_t step_mhz = (int64_t)hz * UVF_REF_TRIM_PPB_PER_STEP / 1000000;	// millihertz
-	int32_t back = (int32_t)((int64_t)rx_offset_hz * 1000 / step_mhz);
+	// 12 about 85 Hz. In the key-up interrupt, so in 32 bits: hz x ppb / 1e6 as the whole megahertz and the rest, and
+	// an offset under 2 MHz
+	uint32_t ppb = UVF_REF_TRIM_PPB_PER_STEP;
+	int32_t step_mhz = (int32_t)(hz / 1000000u * ppb + hz % 1000000u * ppb / 1000000u);	// millihertz
+	int32_t back = rx_offset_hz * 1000 / step_mhz;
 	int v = ref_offset + UVF_DIRECT_TX_REF_STEPS - back;
 	if (v > 127 || v < -128) {
 		return false;

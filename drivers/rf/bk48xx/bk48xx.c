@@ -299,6 +299,9 @@ void bk48xx_set_air(bk48xx_t *dev, bk48xx_air_t air)
 	if (on == was) {
 		return;
 	}
+	if (v->dc_air != 0u) {
+		bk48xx_write(dev, BK48XX_REG_DC_FILTER, on ? v->dc_air : v->dc_dmr);
+	}
 	for (uint8_t i = 0; i < v->air_n; i++) {
 		if (on) {
 			dev->air_saved[i] = bk48xx_read(dev, v->air[i].reg);
@@ -643,8 +646,8 @@ void bk48xx_dmr_burst(bk48xx_t *dev, bool tx, uint16_t rx_bw)
 		bk48xx_write(dev, BK48XX_REG_STATE, BK48XX_STATE_IDLE);
 		write_table(dev, dev->setup->tx, dev->setup->tx_n);
 	} else {
+		// Straight from transmit: through idle the receiver starts to settle later (hardware-dm32.md 8.5)
 		bk48xx_write(dev, BK48XX_REG_BANDWIDTH, rx_bw);
-		bk48xx_write(dev, BK48XX_REG_STATE, BK48XX_STATE_IDLE);
 		write_table(dev, dev->setup->rx, dev->setup->rx_n);
 	}
 }
