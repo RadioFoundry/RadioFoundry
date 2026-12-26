@@ -5,7 +5,7 @@
 # The release gate: everything CI runs, in one script (docs/testing/README.md).
 #
 #   tools/ci.sh                 host tests, Python checks, every board with its feature matrix, license checks
-#   tools/ci.sh --quick         the same with only each board's default and maximal builds (no matrix)
+#   tools/ci.sh --quick         the same with only each board's default, option value and maximal builds (no matrix)
 #   tools/ci.sh --board dm1701  one board only (or a comma separated list: --board dm1701,md380); an unknown id fails
 #   tools/ci.sh --toolchain arm every board whose platform builds with that toolchain (platform.toml [toolchain] id,
 #                               or a comma separated list), from the registry; what each CI firmware job runs
@@ -67,8 +67,9 @@
 #      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is a warning to lower
 #      the figure.
 #      Every configuration of every board builds in one pool: all are targets of one `make -j$JOBS` (tools/ci_build_one.sh
-#      builds and checks one), so one build's serial tail overlaps the next one's compiles. The results are printed in the
-#      order of the list above, as they come.
+#      builds and checks one), so one build's serial tail overlaps the next one's compiles. The configurations that decide
+#      whether an image fits (default, the option values, the extras, maximal) build first, for every board; then the
+#      feature matrix (no-<FEATURE>, fm-minimal), board by board. The results are printed in that order, as they come.
 #      The no-<FEATURE>, fm-minimal, option value and extra configurations build with DEBUG_INFO=-g0 (the image is the
 #      same at every level); default and maximal keep -g3.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
@@ -95,7 +96,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,76p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,79p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -496,10 +497,11 @@ fi
 #
 # The plan ($OUT/plan.txt) is what the console shows, in order, one line each: "TYPE TEXT"
 #   echo TEXT, skip TEXT, bad TEXT   printed as they are (ci.sh's echo, skip and bad)
-#   board B                          "== firmware: B"; starts the board's size deltas over
+#   board B, matrix B                "== firmware: B", "== feature matrix: B"; the size deltas are against B's default
 #   build N B NAME VARS...           configuration N (the target cN of plan.mk), whose result is $OUT/B-NAME.result
 PLAN="$OUT/plan.txt"
 PLAN_MK="$OUT/plan.mk"
+MATRIX_BUILDS="$OUT/matrix.builds"
 NBUILDS=0
 plan() { printf '%s\n' "$*" >> "$PLAN"; }
 
@@ -521,6 +523,20 @@ build() {
 	} >> "$PLAN_MK"
 }
 
+# later BOARD NAME [make variables...]: a feature matrix configuration, planned (plan_matrix) after the configurations
+# that decide whether an image fits, for every board: an overflow then shows early in a long run, not near its end
+later() { printf '%s\n' "$*" >> "$MATRIX_BUILDS"; }
+plan_matrix() {
+	mboard=""
+	while read -r mb margs <&3; do
+		[ "$mb" = "$mboard" ] || plan "matrix $mb"
+		mboard=$mb
+		# shellcheck disable=SC2086
+		build "$mb" $margs
+	done 3< "$MATRIX_BUILDS"
+	rm -f "$MATRIX_BUILDS"
+}
+
 # builds BOARD [--extra]: each "name VAR=value..." line tools/boards.py builds prints, planned. Read from a file, not a
 # pipe: a pipe's loop runs in a subshell, and NBUILDS would be lost with it
 builds() {
@@ -534,7 +550,7 @@ builds() {
 
 # collect: prints the plan in order. A configuration's lines come once its result is there (the pool is still building
 # the later ones), and its row goes to the size report with the delta against its board's default, which may finish
-# after the others of its board
+# after the others of its board. The matrix comes back to a board, so it reads the default's size from its result again
 collect() {
 	default_bytes=""
 	while IFS= read -r pline <&3; do
@@ -545,6 +561,10 @@ collect() {
 		skip) skip "$prest" ;;
 		bad) bad "$prest" ;;
 		board) echo "== firmware: $prest"; default_bytes="" ;;
+		matrix)
+			echo "== feature matrix: $prest"
+			default_bytes=$(sed -n 's/^size \([0-9]*\) .*/\1/p' "$OUT/$prest-default.result" 2>/dev/null)
+			;;
 		build)
 			set -- $prest
 			pb=$2; pname=$3
@@ -597,6 +617,7 @@ if step firmware; then
 } > "$REPORT"
 rm -f "$OUT"/*.result "$OUT"/*.result.tmp
 : > "$PLAN"
+: > "$MATRIX_BUILDS"
 printf 'all:\n' > "$PLAN_MK"
 
 for bm in boards/*/board.mk boards/*/; do
@@ -629,12 +650,12 @@ for bm in boards/*/board.mk boards/*/; do
 		case "$unsupported" in *" $f "*) ;; *) all_on="$all_on CONFIG_$f=y" ;; esac
 		[ "$QUICK" = 1 ] && continue
 		case "$required" in *" $f "*) continue ;; esac
-		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n" $DBG0
+		[ "${kv#*=}" = y ] && later "$b" "no-$f" "CONFIG_$f=n" $DBG0
 	done
 	if [ "$QUICK" = 0 ]; then
 		# The board's [ci] extra configurations (a diagnostic only one board carries, with what it needs to fit)
 		builds "$b" --extra
-		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n $DBG0
+		later "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n $DBG0
 	fi
 	# A switch whose parent is left out (everything that needs DMR on a board where DMR isn't written) is left out too:
 	# config/features.mk's checks name one such switch per pass, until the set passes them
@@ -653,6 +674,7 @@ for bm in boards/*/board.mk boards/*/; do
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
 done
+plan_matrix
 # Build every planned configuration in one pool, and print their results in plan order as they come. A build's own
 # trees and logs are where they were ($OUT/<board>-<name>*); the pool's own output (make's complaints) is $OUT/pool.log
 POOL_PID=0

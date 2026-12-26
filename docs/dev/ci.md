@@ -44,7 +44,7 @@ push runs only the manual workflow. A newer push cancels the run in progress (`c
 |---|---|
 | `unit tests` | `SANITIZE=1 tools/coverage.sh` (the host tests with the tshark pcap checks, built once with `--coverage` and ASan / UBSan, and gcovr's report), then the bench tools (`tools/ci.sh --steps bench`) and the UI screen gallery (`uiSim --gallery`) |
 | `checks` | `tools/ci.sh --steps registry,python,licenses` (doc links and the strict web site build among the Python checks; the job installs `site/requirements.txt` for the site) |
-| `firmware (Arm)` | `tools/ci.sh --quick --steps firmware --toolchain arm`: every board built with the Arm toolchain, default and maximal (with the stack check), in one job |
+| `firmware (Arm)` | `tools/ci.sh --quick --steps firmware --toolchain arm`: every board built with the Arm toolchain: default and maximal (with the stack check) and the build option values, in one job |
 | `firmware (C-SKY)` | `tools/ci.sh --quick --steps firmware --toolchain csky`, in the csky-elf image (`tools/docker/csky-toolchain/run.sh`) unless the runner has csky-elf GCC; skipped where the image isn't available |
 
 There is one firmware job per toolchain, not one per radio or per platform: a job's checkout and start take longer
@@ -188,7 +188,7 @@ The job summary lists the changed beeps. A video is about 240 KB; a beep's WAV 2
 
 | Job | Command |
 |---|---|
-| `matrix (Arm)` | `tools/ci.sh --matrix --steps firmware --toolchain arm`: for each board, each switch off alone, fm-minimal, maximal |
+| `matrix (Arm)` | `tools/ci.sh --matrix --steps firmware --toolchain arm`: each board's `[ci]` extras and maximal, then for each board each switch off alone and fm-minimal |
 | `matrix (C-SKY)` | the same for every board built with csky-elf GCC, in the csky-elf image unless the runner has csky-elf GCC |
 | `reuse` | `reuse lint`, a warning (the `checks` job fails on it once `RFOUNDRY_CI_REUSE` is `true`) |
 
@@ -210,9 +210,13 @@ The firmware step builds all configurations of all boards as targets of one `mak
 `tools/ci_build_one.sh`, so one build's link and checks overlap the next one's compiles. Results print in plan order;
 the pool's own output is in `build/ci/pool.log`.
 
+The plan puts the builds that decide whether an image fits first, for every board: the default, the build option values,
+the `[ci]` extras and maximal. The switches turned off alone and `fm-minimal` follow, board by board. An image that is too
+big then fails near the start of a long run, and the rest still builds.
+
 The configurations nobody debugs or stack-checks build with `DEBUG_INFO=-g0` instead of the default `-g3`: each switch
 off alone, `fm-minimal`, the build option values and the `[ci]` extras. These are the `--matrix` builds, and the option
-value and extra builds that `--quick` also makes. The image is byte-identical (the debug level doesn't change code
+value builds that `--quick` also makes. The image is byte-identical (the debug level doesn't change code
 generation or diagnostics) and the compile takes about 14 % less CPU. The default and maximal configurations keep `-g3`:
 they carry the static stack check, and their ELF is the one people debug.
 
@@ -261,8 +265,8 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 
 Every step but `host` and `bench` needs Python 3.11 or later for the registry's TOML. `tools/rfoundry_python.sh` finds it:
 `$RFOUNDRY_PYTHON`, else the newest `python3.N` on `PATH`. A board whose compiler is missing is skipped with the command
-that installs it (its platform's `toolchain.build`). `--quick` builds each board's default and maximal configurations,
-`--matrix` the feature matrix.
+that installs it (its platform's `toolchain.build`). `--quick` builds each board's default, build option
+value and maximal configurations, `--matrix` the `[ci]` extras, maximal and the feature matrix.
 
 The `python` step also checks the HIL tests without a radio:
 
