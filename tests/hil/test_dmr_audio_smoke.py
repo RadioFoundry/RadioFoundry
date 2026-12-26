@@ -200,11 +200,9 @@ def check_bursts(d, sent, what, min_in):
 def _bench_lease(request):
     """A bench lease when an SDR bench is configured (the peer transmits on a frequency it may be watching), else
     nothing: the peer test needs no bench, but a configured one must answer."""
-    try:
-        bench = request.getfixturevalue("sdr_bench")
-    except pytest.skip.Exception:       # no bench configured; a configured one that fails stops the run (RigError)
+    if not request.config.getoption("--bench-api"):
         return contextlib.nullcontext()
-    return bench.lease()
+    return request.getfixturevalue("sdr_bench").lease()     # one that doesn't answer stops the run (RigError)
 
 
 def heard(stats):
