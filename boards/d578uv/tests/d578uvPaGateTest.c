@@ -102,8 +102,13 @@ static bool off(const pa_t *p)
 	return !p->pe6 && p->dac == 0 && p->fire == 0;
 }
 
-// The whole ramp in microseconds
+// The ramps in steps and microseconds
+#define RAMP_UP_STEPS	((PA_RAMP_STEPS + PA_RAMP_UP_STRIDE - 1u) / PA_RAMP_UP_STRIDE)
+#define RAMP_UP_US	((RAMP_UP_STEPS - 1u) * PA_RAMP_STEP_US)
 #define RAMP_US		((PA_RAMP_STEPS - 1u) * PA_RAMP_STEP_US)
+// How early the drive must be full: the PA's output lags it by about 0.6 ms (measured on an AT-D878UV, same gate), and
+// should be up 0.10 to 0.45 ms before the first symbol (docs/spec/pa-keyup.md section 5)
+#define FULL_BEFORE_US	700u
 
 // One burst from PD0's rise at t; checks the PA ramps up before the modulation, holds the full drive through it, and
 // ramps off within 1 ms after it
@@ -120,7 +125,7 @@ static void burst(pa_t *p, unsigned long t)
 	CHECK(p->dac == LEVEL);					// full until the modulation's end
 	run_to(p, t + PD0_HIGH_US + 10000u);
 	CHECK(p->on_at <= mod_on - 1000u && p->on_at >= mod_on - 1500u);	// on 1 to 1.5 ms before the burst
-	CHECK(p->full_at <= mod_on - 200u && p->full_at >= p->on_at + RAMP_US);	// ramped, full before it
+	CHECK(p->full_at <= mod_on - FULL_BEFORE_US && p->full_at >= p->on_at + RAMP_UP_US);	// ramped, full early
 	CHECK(p->off_at > mod_off && p->off_at <= mod_off + 1000u);		// off within 1 ms after it
 	CHECK(off(p));
 }
@@ -147,12 +152,14 @@ int main(void)
 	run_to(&p, p.now + 1u);
 	CHECK(p.dac > 0 && p.dac < LEVEL / 2 && p.pe6);	// the ramp's first step
 	unsigned last = p.dac;
-	for (unsigned i = 1; i < PA_RAMP_STEPS; i++) {
+	for (unsigned i = 1; i < RAMP_UP_STEPS; i++) {
 		run_to(&p, p.now + PA_RAMP_STEP_US);
 		CHECK(p.dac > last);
 		last = p.dac;
 	}
 	CHECK(p.dac == LEVEL && p.pe6 && p.fire == 0);
+	CHECK(p.now == 1000000u + PA_ON_DELAY_US + RAMP_UP_US);	// full 0.775 ms before the modulation
+	CHECK(p.now + FULL_BEFORE_US <= 1000000u + MOD_START_US);
 	run_to(&p, 1000000u + PD0_HIGH_US);
 	edge(&p, false);
 	CHECK(p.dac == LEVEL && p.pe6);		// the burst's tail still going out

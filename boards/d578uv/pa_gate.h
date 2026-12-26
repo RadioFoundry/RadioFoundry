@@ -9,8 +9,11 @@
 // one-shot timer: PA_ON_DELAY_US after the rising edge PE6 and the DAC's ramp up, PA_OFF_DELAY_US after the falling edge
 // the DAC's ramp down, and PA_TAIL_US after that PE6 low. The ramp is PA_RAMP_STEPS steps of PA_RAMP_STEP_US on the same
 // timer, each a level of the shared APC ramp (core/radio/apc_ramp.h), since a DAC that steps at once between 0 and its
-// level can splatter into the adjacent channels: up from 1.25 ms to about 0.25 ms before the modulation, down from the
-// modulation's end to 0 within 1 ms of it.
+// level can splatter into the adjacent channels. The ramp down takes every step, from the modulation's end to 0 within
+// 1 ms of it. The ramp up takes every PA_RAMP_UP_STRIDE-th step, from 1.25 ms to about 0.75 ms before the modulation:
+// the PA's output lags its drive (about 0.6 ms, measured on an AT-D878UV, whose baseband and gate are the same), and
+// with the drive full only 0.25 ms before the modulation the output was still rising in the first symbol, which then
+// read one 4FSK level high.
 // Every decision first asks whether a DMR transmission is still keyed: once it has ended nothing turns the PA on
 // again.
 #ifndef D578UV_PA_GATE_H
@@ -24,6 +27,7 @@
 #define PA_TAIL_US		800u	// PE6 after the DAC: TIMER1's 800 us one-shot
 #define PA_RAMP_STEPS		40u
 #define PA_RAMP_STEP_US		25u
+#define PA_RAMP_UP_STRIDE	2u	// the ramp up's steps, in the ramp down's: half its time
 
 typedef enum {
 	PA_GATE_NONE,	// leave the PA as it is
@@ -112,7 +116,8 @@ static inline pa_step_t pa_gate_timer(pa_gate_state_t *g, bool keyed)
 	switch (g->ph) {
 	case PA_RISING:
 	case PA_RAMP_UP:
-		if (++g->ramp < PA_RAMP_STEPS) {
+		g->ramp = (uint8_t)(g->ramp + PA_RAMP_UP_STRIDE);
+		if (g->ramp < PA_RAMP_STEPS) {
 			g->ph = PA_RAMP_UP;
 			return pa_ramp_step(g->ramp);
 		}

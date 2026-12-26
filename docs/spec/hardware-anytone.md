@@ -201,9 +201,14 @@ transport instead of SPI.
 The two PWM outputs (PA6, PB0) are probably the LCD backlight and a tuning voltage; not checked (unverified).
 
 On the AT-D578UV, RadioFoundry follows PD0 late, since a burst's modulation starts 7.0 ms after its rise and ends 4.5 ms
-after its fall (measured). PE6 goes high and DAC channel 1 ramps up in 1 ms from 5.75 ms after the rise. The DAC ramps
-down in 1 ms from 4.5 ms after the fall, and PE6 goes low 0.8 ms after that (`boards/d578uv/pa_gate.h`). The ramps have
-not been measured on a radio (unverified).
+after its fall (measured). PE6 goes high and DAC channel 1 ramps up in 0.5 ms from 5.75 ms after the rise, so the drive
+is full 0.75 ms before the modulation. The DAC ramps down in 1 ms from 4.5 ms after the fall, and PE6 goes low 0.8 ms
+after that (`boards/d578uv/pa_gate.h`).
+
+The ramp up is short because the PA's output lags its drive. On an AT-D878UV, which has the same baseband and gate, the
+lag is about 0.6 ms (measured). With a 1 ms ramp up there, the drive was full 0.25 ms before the modulation, but the
+output reached −3 dB only 0.05 ms after the first symbol started. That symbol then read one 4FSK level high, in 289 of
+302 bursts. With the drive in one step, none did. The ramps have not been measured on an AT-D578UV (unverified).
 
 ### 4.4 Calibration and settings in the NAND
 
