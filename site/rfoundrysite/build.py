@@ -40,10 +40,33 @@ def release_and_beta(versions, beta):
 	none) and the pre-release it offers (beta when it is newer, else "")."""
 	release = release_version.newest(versions) or ""
 	if beta and release_version.parse(beta) is None:
-		raise repo.SourceError("--beta %s is not a release name (tools/release_version.py)" % beta)
+		raise repo.SourceError("beta %s is not a release name (tools/release_version.py)" % beta)
 	if beta and release and release_version.parse(beta) <= release_version.parse(release):
 		beta = ""
 	return release, beta
+
+
+def load_channels(path):
+	"""--channels: {"beta": tag or "", "nightly": {"sha", "date"} or None, "cut": Unix seconds or None}, as
+	site/cloudflare-build.sh writes it (docs/dev/website.md, Channels). {} without a file."""
+	if not path:
+		return {}
+	with open(path, encoding="utf-8") as f:
+		channels = json.load(f)
+	nightly = channels.get("nightly")
+	if nightly and not re.fullmatch(r"[0-9a-f]{40}", nightly.get("sha", "")):
+		raise repo.SourceError("%s: the nightly is not a full commit hash" % path)
+	return channels
+
+
+def newer_nightly(nightly, cut):
+	"""The nightly to offer: {"sha", "date"} of the commit the nightly tag names, None when the release has all of it
+	(the tag wasn't moved since the release's branch left main)."""
+	if not nightly or not cut:
+		return nightly or None
+	date = datetime.datetime.fromisoformat(nightly["date"].replace("Z", "+00:00"))
+	return nightly if date.timestamp() > cut else None
+
 
 # feature-matrix.md groups of developer tools that never ship in a release: not on the visitor pages
 BENCH_ONLY = {"Bench"}
@@ -58,12 +81,15 @@ DOC_ORDER = ("hardware", "install", "codec", "bringup")
 
 
 class Site:
-	def __init__(self, out, repo_url, ref, firmware=None, strict=False, log=print, beta="", i18n_dir=None):
+	def __init__(self, out, repo_url, ref, firmware=None, strict=False, log=print, channels=None, i18n_dir=None):
 		self.out = out
 		self.repo_url = repo_url.rstrip("/")
 		self.ref = ref
 		self.firmware = firmware
-		self.beta = beta	# a pre-release newer than the release in firmware (site/cloudflare-build.sh), or ""
+		channels = channels or {}	# load_channels
+		self.beta = channels.get("beta") or ""	# a pre-release newer than the release in firmware
+		self.cut = channels.get("cut")	# when the release's branch left main
+		self.nightly = newer_nightly(channels.get("nightly"), self.cut)
 		self.strict = strict
 		self.log = log
 		self.warnings = []
@@ -82,7 +108,7 @@ class Site:
 		# (empty on a detached HEAD)
 		self.branch = os.environ.get("CF_PAGES_BRANCH") or repo.git("branch", "--show-current", default="")
 		self.git_dirty = bool(repo.git("status", "--porcelain", "--untracked-files=no"))
-		self.version = repo.git("describe", "--tags", "--always", "--dirty", default=self.git)
+		self.version = repo.git("describe", "--tags", "--match", "v*", "--always", "--dirty", default=self.git)
 		now = datetime.datetime.now(datetime.timezone.utc)
 		self.built = now.strftime("%Y-%m-%d")
 		self.built_at, self.built_iso = now.strftime("%Y-%m-%d %H:%M UTC"), now.strftime("%Y-%m-%dT%H:%MZ")
@@ -185,7 +211,7 @@ class Site:
 			    for f in self.features]
 		return {
 			"site.json": {"format": "rfoundry-site/1", "git": self.git, "version": self.version, "built": self.built,
-				      "release": self.release, "beta": self.beta,
+				      "release": self.release, "beta": self.beta, "nightly": self.nightly,
 				      "branch": self.branch, "repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "languages": self.i18n.languages, "default_language": self.i18n.default,
 				      "reports": {"sentry_dsn": self.sentry_dsn}, "tool": self.tool},
 			"radios.json": {"radios": radios, "planned": planned},
@@ -219,7 +245,7 @@ class Site:
 		out = []
 		for m, img in self.releases:
 			out.append({"board": m["board"], "variant": m.get("variant", "full"), "version": m["version"],
-				    "git": m.get("git"), "git_time": m.get("git_time") or self.commit_time(m.get("git_full")),
+				    "git": m.get("git"), "git_time": m.get("git_time") or self.commit_time(m.get("git_full")), "cut": self.cut,
 				    "features": m.get("features", ""), "off": m.get("off"),
 				    "image": "firmware/%s/%s" % (m["board"], m["image"]["file"]),
 				    "manifest": "firmware/%s/%s" % (m["board"], os.path.basename(img)[:-4] + ".json"),

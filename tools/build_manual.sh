@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$VERSION" ]; then
-	VERSION=$(git describe --tags --always --dirty 2> /dev/null || echo unknown)
+	VERSION=$(git describe --tags --match 'v*' --always --dirty 2> /dev/null || echo unknown)
 fi
 
 need() {
