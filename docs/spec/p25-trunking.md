@@ -169,7 +169,7 @@ Hunting:
 | A candidate with signaling but not yet the system's identity (WACN and system ID, when configured) | 4 s | the next |
 | A block of another NAC or another system | at once | the next |
 | A whole pass without an answer, `cfg.cc_more` | at once | the system's next list of control channels (the `next_list` hook), until it is back at the first; then as the row below |
-| A whole pass without an answer | wait on the last good one (the channel's own frequency too), else the first of the lists that can be tuned to, else the channel's own frequency (`cfg.home_hz`, `view.cc` 255), 2 s, doubled each pass up to 30 s | a new pass |
+| A whole pass without an answer | wait 2 s, doubled each pass up to 30 s, on the channel's own frequency (`cfg.home_hz`, `view.cc` 255) where the list hasn't it, else on the last good candidate (with `cfg.cc_more` it isn't kept from another list), else on the first of the lists that can be tuned to | a new pass, from what answered last |
 | No control channel for `fallback_ms` | once per loss | the `fallback` hook (the caller may move to a fallback channel) |
 
 `cfg.cc` holds 16 control channels at most. A system with more has them in lists of 16 in hunt order, and one is in
@@ -251,7 +251,7 @@ The view (`p25_follow_view`, a consistent copy for another task): state, the con
 WACN, system, RFSS, site, the call followed (group, source, target, encrypted), identifiers known, control channels
 learned, the last grant refused and why, whether the last block taken failed its CRC, and counters: blocks, CRC
 failures, blocks taken with a failed CRC, manufacturer's blocks, packets, grants,
-follows, refusals by reason, wrong system, hunts, control channel losses, voice losses, and blocks by opcode.
+follows, refusals by reason (none for a call that can't be tuned to), wrong system, hunts, control channel losses, voice losses, and blocks by opcode.
 
 ## 5. The transmit side
 

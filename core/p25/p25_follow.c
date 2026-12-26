@@ -187,35 +187,43 @@ static void hunt_next(p25_follow_t *f, uint32_t now)
 	hunt_try(f, now);
 }
 
-// Where a pass begins: the last control channel that answered, else the first of the list in hand (0xFF: the channel's own)
-static uint8_t cc_start(const p25_follow_t *f)
+// Where the channel's own frequency is in the list in hand: 0xFF nowhere
+static uint8_t home_at(const p25_follow_t *f)
 {
-	return f->home ? 0xFF : f->good < cc_count(f) ? f->good : 0;
+	for (uint8_t i = 0; i < cc_count(f); i++)
+		if (f->cfg->home_hz && cc_hz(f, i) == f->cfg->home_hz)
+			return i;
+	return 0xFF;
 }
 
-// A whole pass without an answer: wait on the last good one a while, longer each pass, then try them all again. Without
-// one, on the first of the lists that can be tuned to, else on the channel's own frequency
+// Where a pass begins: what answered last, else the first of the list in hand (0xFF: the channel's own frequency)
+static uint8_t cc_start(const p25_follow_t *f)
+{
+	return f->home ? home_at(f) : f->good < cc_count(f) ? f->good : 0;
+}
+
+// A whole pass without an answer: wait on one a while, longer each pass, then try them all again. That is the channel's
+// own frequency where the list hasn't it, as the pass left it out. Else the last good one, or the first of the lists
+// that can be tuned to
 static void hunt_wait(p25_follow_t *f)
 {
 	uint8_t n = cc_count(f), i = cc_start(f);
 
 	f->phase = PH_BACKOFF;
 	f->tried = 0;
-	f->view.cc = i;
-	f->view.cc_hz = i == 0xFF ? cc_hz(f, i) : 0;
+	f->view.cc = 0xFF;
+	f->view.cc_hz = home_at(f) == 0xFF ? cc_hz(f, 0xFF) : 0;
+	if (i == 0xFF)
+		i = 0;
 	for (uint8_t k = 0; k < n && !f->view.cc_hz; k++) {
 		f->view.cc = i;
 		f->view.cc_hz = cc_hz(f, i);
 		i = (uint8_t)(i + 1 >= n ? 0 : i + 1);
 	}
-	if (!f->view.cc_hz) {
-		if (f->cfg->cc_more && f->hooks->next_list && !(f->waiting && !f->cfg->cc_list)) {
-			f->waiting = true;
-			f->phase = PH_LIST;	// the next list may have one
-			return;
-		}
-		f->view.cc = 0xFF;
-		f->view.cc_hz = cc_hz(f, 0xFF);
+	if (!f->view.cc_hz && f->cfg->cc_more && f->hooks->next_list && !(f->waiting && !f->cfg->cc_list)) {
+		f->waiting = true;
+		f->phase = PH_LIST;	// the next list may have one
+		return;
 	}
 	f->waiting = false;
 	if (f->view.cc_hz)
@@ -287,6 +295,12 @@ static void hunt_start(p25_follow_t *f, uint32_t now)
 	hunt_try(f, now);
 }
 
+// After NO_TX: to register, on a system that takes registrations
+static void reg_again(p25_follow_t *f)
+{
+	f->view.reg = f->cfg->flags & P25_FOLLOW_NO_REG ? P25_REG_OFF : P25_REG_IDLE;
+}
+
 static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 {
 	f->view.state = P25_FOLLOW_CONTROL;
@@ -298,7 +312,7 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 	f->acc.t_cc = now;
 	f->acc.heard = true;
 	if (f->view.reg == P25_REG_NO_TX)
-		f->view.reg = P25_REG_IDLE;	// this one may have an inbound frequency
+		reg_again(f);	// this one may have an inbound frequency
 }
 
 static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
@@ -435,7 +449,7 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 	f->view.cc = f->good;
 	f->view.cc_hz = cc_hz(f, f->good);
 	if (!f->view.cc_hz) {
-		// Held without knowing its frequency (taken while waiting on a candidate that had none): look again
+		// Its identifier changed meanwhile, or the codeplug did: look again
 		hunt_start(f, now);
 		return;
 	}
@@ -625,7 +639,7 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 	if (!tx_on(f) || f->acc.blocked)
 		return;
 	if (f->view.reg == P25_REG_NO_TX && cc_tx_hz(f, f->view.cc))
-		f->view.reg = P25_REG_IDLE;	// its identifier came since
+		reg_again(f);	// its identifier came since
 	if (!(f->cfg->flags & P25_FOLLOW_NO_REG)) {
 		if (f->view.reg == P25_REG_IDLE && f->view.sys_ok && (a->site_heard || elapsed(now, a->t_cc, P25_ACC_SITE_MS))) {
 			reg_start(f, now);

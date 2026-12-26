@@ -1517,6 +1517,32 @@ static void testAccess(void)
 	run_ms(&f, 500);
 	CHECK(view(&f).cc_lost == 0 && nsends == 1 && sends[0].hz == HZ_CC1_IN, "offset learned: registers at %u", nsends ? sends[0].hz : 0);
 	p25_follow_end(&f);
+	// The same found again after a loss; and with no registration, PTT's try must not start one
+	for (int no_reg = 0; no_reg < 2; no_reg++) {
+		p25_tsbk_t im = { .kind = P25_TSBK_IDEN, .u.iden = { .id = 1, .form = P25_OP_IDEN_UP_VU, .base = 851006250u / 5,
+								    .spacing = 50, .tx_off = -7200, .bw_khz8 = 100 } };
+		cfg.flags = (uint8_t)(P25_FOLLOW_TX | (no_reg ? P25_FOLLOW_NO_REG : 0));
+		nsends = 0;
+		p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
+		retune(&f);
+		site_ident(&f, 3);
+		p25_follow_ptt(&f, no_reg, now_ms);
+		run_ms(&f, 1000);
+		CHECK(nsends == 0 && view(&f).reg == P25_REG_NO_TX, "no inbound frequency: %u", view(&f).reg);
+		p25_follow_ptt(&f, false, now_ms);
+		if (!no_reg) {
+			cc_alive = false;
+			run_ms(&f, P25_FOLLOW_CC_LOST_MS + 50);
+			retune(&f);
+			site_ident(&f, 3);
+			CHECK(view(&f).cc_lost == 1 && view(&f).reg == P25_REG_IDLE, "found again: %u", view(&f).reg);
+			cc_alive = true;
+		}
+		answer(&f, &im);
+		run_ms(&f, 500);
+		CHECK(no_reg ? nsends == 0 && view(&f).reg == P25_REG_OFF : nsends == 1, "%u sent, %u", nsends, view(&f).reg);
+		p25_follow_end(&f);
+	}
 	cc_alive = false;
 }
 
@@ -3050,6 +3076,17 @@ static void testUntunable(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).req == P25_REQ_NO_CHAN && view(&f).state == P25_FOLLOW_CONTROL && ntunes == 1,
 	      "our grant refused: %u, %u tunes", view(&f).req, ntunes);
+	p25_follow_end(&f);
+
+	// The first control channel is known by number alone and the second answers nobody: the wait is on the channel's own
+	static const p25_follow_cc_t half[] = { { .chan = 0x3004 }, { .hz = LIST_HZ(0) } };
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 2, .cc = half,
+				       .home_hz = HZ_CC2 };
+	cc_alive = false;
+	ntunes = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 200);
+	CHECK(ntunes == 2 && tunes[0].hz == LIST_HZ(0) && tunes[1].hz == HZ_CC2 && view(&f).cc == 0xFF, "waits on its own: %u", ntunes);
 	p25_follow_end(&f);
 
 	// Several lists by channel number alone, no identifier: nothing to tune, so the receiver is on the channel's own
