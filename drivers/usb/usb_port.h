@@ -29,4 +29,10 @@ typedef struct {
 
 extern const usb_ids_t board_usb_ids;
 
+// Platform, optional (a weak default does nothing): the host raised DTR on the CDC port, with the IN endpoint ep (0x81)
+// idle. The AT32 sends one zero-length packet there: a host whose toggle differs acknowledges and drops it, which moves
+// the sender's toggle on, and a host whose toggle agrees takes an empty read, so both ends agree afterwards whatever the
+// host controller does at open (#291)
+void usb_port_dtr_rise(uint8_t ep);
+
 #endif
