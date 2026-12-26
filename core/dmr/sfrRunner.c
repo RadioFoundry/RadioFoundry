@@ -517,17 +517,30 @@ static bool copy_waits(const sfrRunner_t *r, const sfrBurst_t *b)
 	return false;
 }
 
-// The modem gave up a transmission with the call's header still in it. The copies behind that one were dropped for it, so
-// the call would go on without a header: another goes first
+// The modem gave up a transmission with the call's header or PI header still in it. The header's copies were dropped for
+// it and a PI header comes once, so the call would go on without them: they go first again
 static void header_again(sfrRunner_t *r)
 {
-	sfrBurst_t h;
+	sfrBurst_t h, pi;
 
 	memset(&h, 0, sizeof(h));
 	lc_burst(&h, DMR_TYPE_VOICE_LC_HEADER, r->eng.rfLc);
-	if (sfrLcKnown(r->eng.rfLc) && in_modem(r, &h)) {
-		sfrEngineRfFirst(&r->eng, &h);
+	memset(&pi, 0, sizeof(pi));
+	pi.kind = SFR_BURST_DATA;
+	pi.type = DMR_TYPE_PI_HEADER;
+	pi.length = sizeof(r->pi);
+	pi.flags = SFR_BURST_FLAG_MCU_CRC;
+	memcpy(pi.payload, r->pi, sizeof(r->pi));
+
+	bool pi_lost = in_modem(r, &pi);
+
+	if (!sfrLcKnown(r->eng.rfLc) || (!pi_lost && !in_modem(r, &h))) {
+		return;
 	}
+	if (pi_lost) {
+		sfrEngineRfFirst(&r->eng, &pi);
+	}
+	sfrEngineRfFirst(&r->eng, &h);
 }
 
 static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
@@ -584,6 +597,8 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		r->stats.rx_repeated++;
 		if (s.kind == SFR_BURST_VOICE) {
 			rx_voice_fec(r, &s);
+		} else if (s.type == DMR_TYPE_PI_HEADER) {
+			memcpy(r->pi, s.payload, sizeof(r->pi));
 		}
 		fill_gaps(r, now_ms);
 		break;

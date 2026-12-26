@@ -2063,6 +2063,20 @@ static void test_tx_repeater_lock(void)
 		rejected += count_kind(DMR_EV_TX_REJECTED, NULL);
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
+
+	// The repeater fades in the wait: the receiver restarts, and burst F's field still comes from our RAM
+	setup();
+	hrc7000_dmr_run(&eng);
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	deframe(rti(0, 9, 1, 1, 0, 0));
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+	uint32_t restarts = eng.st.rx_restarts;
+	for (int i = 0; i < 18; i++) {
+		tick(false);
+	}
+	CHECK(eng.st.rx_restarts != restarts);
+	CHECK(hrc7000_dmr_is_transmitting(&eng) && REG(C7_VOICE_EMB_CTRL) == 0x00);
 }
 
 // A direct mode station with BS sync (a simplex hotspot) keys every other slot with no CACH, so the TC the chip reports

@@ -289,7 +289,7 @@ static void chip_rx_restart(hrc7000_dmr_t *e)
 	}
 	w(e, C7_WORK_MODE, C7_WORK_MODE_FM);
 	w(e, C7_WORK_MODE, C7_WORK_MODE_DMR);
-	w(e, C7_VOICE_EMB_CTRL, 0x02);
+	w(e, C7_VOICE_EMB_CTRL, e->tx_state == TXS_LOCK ? 0x00 : 0x02);	// 0: a start waits here for the TC lock (tx_begin)
 	w(e, C7_LAYER2_CONTROL, l2_rx(e));
 	w(e, C7_LAYER2_SLOTON, SLOTON_OFF);
 	// The TX slot sync too, as stock does: kept, the TX slots stayed at the phase of our last transmission (the

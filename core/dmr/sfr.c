@@ -414,9 +414,14 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 void sfrEngineRfFirst(sfrEngine_t *e, const sfrBurst_t *b)
 {
 	// Not for a call that is over, nor before bursts of an earlier one
-	if ((!e->rfCall && (e->count == 0)) || (e->rfTail != 0) || (e->count >= SFR_QUEUE_SIZE))
+	if ((!e->rfCall && (e->count == 0)) || (e->rfTail != 0))
 	{
 		return;
+	}
+
+	if (e->count >= SFR_QUEUE_SIZE)
+	{
+		e->count--;// the newest burst is lost, as any that finds the queue full
 	}
 
 	e->head = (e->head + SFR_QUEUE_SIZE - 1) % SFR_QUEUE_SIZE;

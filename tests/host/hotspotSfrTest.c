@@ -1114,6 +1114,63 @@ static void test_header_kept(void)
 	slots(100);
 }
 
+// The same for an encrypted call, refused with its header and PI header in the modem or the PI header alone, soon or once
+// the queue is full: header, PI header and key go out again
+static void test_pi_header_kept(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 };	// ALG 0x25, key ID 1
+	uint8_t pi[12] = { 0x25, 0x10, 1, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x09 };
+	uint8_t lc[9];
+
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
+	memcpy(lc, LC1, 9);
+	lc[2] = DMR_SVC_PRIVACY;
+	for (int c = 0; c < 3; c++) {
+		int refused = c == 2 ? 20 : 1;	// at this voice burst
+
+		sfr_on();
+		sim.start_wait = c == 1 ? 0 : 60;
+		for (int h = 0; h < 3; h++) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, lc, 1, DMR_SYNC_TS1);
+			rx_then_wait();
+		}
+		dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_TS1, .cc = 1, .ts = 1, .crc_ok = true,
+				  .in_step = true, .len = 12, .rssi_dbm = -80 };
+
+		memcpy(b.payload, pi, 12);
+		sim_rx(&b);
+		if (c == 1) {
+			for (int i = 0; i < 6 && sim.air_count == 0; i++) {
+				slots(1);
+			}
+			refused = 0;
+		} else {
+			rx_then_wait();
+		}
+		unsigned from = 0;
+
+		for (int k = 0; k < 36; k++) {
+			if (k == refused) {
+				from = sim.air_count;
+				CHECK(sim.tx_begins == 1 && from == (c == 1 ? 1 : 0));
+				sim.start_wait = 0;
+				sim.tx_active = false;
+				sim.q_count = 0;
+				sim_event(DMR_EV_TX_REJECTED, 0);
+			}
+			rx_voice((uint8_t)(k % 6), (uint8_t)(k + 1), lc, 1);
+			rx_then_wait();
+		}
+		rx_lc(DMR_BURST_TERMINATOR_LC, lc, 1, DMR_SYNC_TS1);
+		slots(40);
+		CHECK(sim.air[from].kind == DMR_BURST_VOICE_LC_HEADER && sim.air[from + 1].kind == DMR_BURST_PI_HEADER);
+		CHECK(memcmp(sim.air[from + 1].payload, pi, 12) == 0);
+		CHECK(air_count_kind(DMR_BURST_PI_HEADER, from) == 1 && air_count_kind(DMR_BURST_VOICE_LC_HEADER, from) == 1);
+		check_burst_f(from, field);
+		slots(100);
+	}
+}
+
 // The task late in the hang time, and the modem out of bursts: it ends the transmission. The repeater keys again for the
 // rest of the hang, and the next call is repeated
 static void test_late_in_the_hang(void)
@@ -1166,6 +1223,7 @@ int main(void)
 	test_held_call();
 	test_clear_call_delay();
 	test_header_kept();
+	test_pi_header_kept();
 	test_late_in_the_hang();
 	printf("# " SUITE ": %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

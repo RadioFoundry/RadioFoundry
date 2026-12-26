@@ -87,6 +87,7 @@ typedef struct {
 	sfrBurst_t pending_burst;
 	uint8_t emb_lc[SFR_LC_LENGTH];	// the embedded LC the modem has
 	bool voice_since_header;	// in the inbound call (sfrLcBurstGuess)
+	uint8_t pi[12];		// the last PI header taken (header_again)
 	sfrRunnerSent_t sent[SFR_RUNNER_ECHO_NUM];	// ms 0: queued, not on air yet
 	uint8_t sent_next;
 	uint8_t fifo[4];		// what the modem holds, in order: an index into sent[], 0xFF idle, 0xFE a placeholder
