@@ -88,8 +88,6 @@ typedef struct {
 	uint8_t ptt_seq, ptt_done;
 	uint8_t tdma_seen;		// the follower's TDMA refusal count (low byte) last seen
 	uint16_t t_tdma;		// ... when it last moved: hal_millis() in 64 ms steps
-	volatile bool untuned;		// the receiver never went to the channel or a frequency of the system: what it hears
-					// is the last channel's
 #if P25_P2_RX
 	uint8_t slot;			// the last retune's slot on a two-slot carrier, 0xFF none
 #endif
@@ -448,8 +446,6 @@ static void trunk_unit(const p25_rx_unit_t *u, void *ctx)
 	p25_mem_t *m = mem;
 
 	(void)ctx;
-	if (m != NULL && m->trunk.untuned)
-		return;
 	if (m == NULL || !enter(&m->trunk.in_prov, &m->trunk.in_radio)) {
 		stats.trunk_skips++;
 		return;
@@ -559,6 +555,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel
 	c->cc = t->cc;
 	t->cc_next = l->ctl_next;
 	c->cc_more = l->ctl_next != 0;
+	c->home_hz = ch->rx_hz;
 	c->iden_set = l->iden_set;
 	for (uint8_t i = 0; i < P25_FOLLOW_IDENS; i++)
 		t->iden[i] = (p25_follow_iden_t){ .base_hz = l->iden[i].base_hz, .spacing_hz = l->iden[i].spacing_hz,
@@ -856,7 +853,6 @@ static void trunk_service(p25_mem_t *m)
 #endif
 		t->done = want;
 		board.radio->rx(hz, RADIO_BW_12K5, &no_tone);
-		t->untuned = false;
 		stats.trunk_retunes++;
 #if P25_P2_RX
 		if (slot != 0xFF) {
@@ -1114,7 +1110,6 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		t->ptt_seq = t->ptt_done = 0;
 		twhy = RADIO_TRUNK_WHY_NONE;
 		t->owed = false;
-		t->untuned = !radio_trunk_tunes(ch->rx_hz);	// until the follower's first tune
 		t->in_prov = t->in_radio = 0;
 #if P25_P2_RX
 		t->slot = 0xFF;

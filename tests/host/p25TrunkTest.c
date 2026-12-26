@@ -2978,6 +2978,7 @@ static void testManyControl(void)
 // there is refused, the control channel kept
 static bool h_tunes(uint32_t hz) { return hz != HZ_CC1 && hz != HZ_VA; }
 static bool h_tunes_18(uint32_t hz) { return hz == LIST_HZ(18); }
+static bool h_tunes_none(uint32_t hz) { (void)hz; return false; }
 
 static void list_next_same(void *ctx)
 {
@@ -3059,16 +3060,25 @@ static void testUntunable(void)
 	// frequency and the system is found there
 	h.next_list = list_next_same;
 	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 1, .cc = by_number,
-				       .cc_more = true };
+				       .cc_more = true, .home_hz = HZ_CC2 };
 	ntunes = 0;
 	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
 	run_ms(&f, 300);
 	mk_net(b, WACN, SYSID);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
-	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == 0, "found by number alone: %u", view(&f).state);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0xFF && ntunes == 1 && tunes[0].hz == HZ_CC2,
+	      "found by number alone: %u", view(&f).state);
+	// After a call the receiver goes back there
+	mk_iden(b, P25_OP_IDEN_UP, 4, 0, 851006250u, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x4010, 100, 77);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == 2, "a call");
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == 3 && tunes[2].hz == HZ_CC2, "back: %u", view(&f).state);
 	p25_follow_end(&f);
 
-	// Several lists, only one channel of the last in the bands: what is heard in the wait is not the first list's
+	// Several lists, only one channel of the last in the bands: the wait is on it, in its own list
 	h.tunes = h_tunes_18;
 	h.next_list = list_next;
 	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .cc = list_cc, .cc_more = true };
@@ -3077,12 +3087,22 @@ static void testUntunable(void)
 	ntunes = 0;
 	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
 	run_ms(&f, P25_FOLLOW_DWELL_MS + 300);
-	CHECK(ntunes == 1 && tunes[0].hz == LIST_HZ(18) && list_cfg.cc_list == 0, "waiting after the pass: %u tunes", ntunes);
+	CHECK(ntunes == 2 && tunes[0].hz == LIST_HZ(18) && tunes[1].hz == LIST_HZ(18) && list_cfg.cc_list == 18 / LIST_MAX * LIST_MAX,
+	      "waiting after the pass: %u tunes, list %u", ntunes, list_cfg.cc_list);
 	mk_net(b, WACN, SYSID);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
-	CHECK(view(&f).state == P25_FOLLOW_HUNT, "heard in the wait");
-	list_run(&f, P25_FOLLOW_CONTROL, LIST_HZ(18), 10000);
-	CHECK(view(&f).state == P25_FOLLOW_CONTROL && list_cfg.cc_list == 18 / LIST_MAX * LIST_MAX && view(&f).cc == 18 % LIST_MAX, "found in its list");
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 18 % LIST_MAX, "found in the wait");
+	p25_follow_end(&f);
+
+	// None in any list and no frequency of its own: one look through the lists, then a wait that hears nothing
+	h.tunes = h_tunes_none;
+	list_fill(0);
+	ntunes = list_loads = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, 1000);
+	CHECK(ntunes == 0 && list_loads <= 6 && view(&f).state == P25_FOLLOW_HUNT, "%u loads", list_loads);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).blocks == 0, "heard on another channel");
 	p25_follow_end(&f);
 }
 

@@ -168,8 +168,8 @@ Hunting:
 | A candidate with nothing decoded | 600 ms | the next |
 | A candidate with signaling but not yet the system's identity (WACN and system ID, when configured) | 4 s | the next |
 | A block of another NAC or another system | at once | the next |
-| A whole pass without an answer, `cfg.cc_more` | at once | the system's next list of control channels (the `next_list` hook), until it is back at the first; then as the row below, on its first candidate that can be tuned. With none in it, the receiver stays on another list's channel and what it hears is ignored until the new pass |
-| A whole pass without an answer | wait on the last good candidate, or else the first that can be tuned, 2 s, doubled each pass up to 30 s | a new pass |
+| A whole pass without an answer, `cfg.cc_more` | at once | the system's next list of control channels (the `next_list` hook), until it is back at the first; then as the row below |
+| A whole pass without an answer | wait on the last good candidate, else the first of the lists that can be tuned to, else the channel's own frequency (`cfg.home_hz`, `view.cc` 255), 2 s, doubled each pass up to 30 s | a new pass |
 | No control channel for `fallback_ms` | once per loss | the `fallback` hook (the caller may move to a fallback channel) |
 
 `cfg.cc` holds 16 control channels at most. A system with more has them in lists of 16 in hunt order, and one is in
@@ -178,7 +178,9 @@ Each programmed site is tried this way. A lost control channel is looked for fro
 it follow after the first wait.
 
 A candidate without a frequency (a channel number whose identifier is not known yet), or with one the receiver can't
-tune to (the `tunes` hook), is passed over, also as the one to wait on. With WACN and
+tune to (the `tunes` hook), is passed over, also as the one to wait on. A system programmed by number alone, with no
+identifier known, is found on the channel's own frequency. With nothing at all to tune to, what the receiver hears is
+ignored. With WACN and
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any.
 
@@ -287,7 +289,7 @@ PTT (`p25_follow_ptt`, `view.req`, `P25_REQ_*`):
 | Can it ask? | `p25_follow_can_talk`: a control channel held, and READY (or `NO_REG`). Else PTT is refused with the reason (7) |
 | Request | the group voice service request for `talk_group`: WAIT. On a voice channel (following a call) the follower first goes back to the control channel; there is no keying on a channel left over from another call |
 | Queued | a queued response: QUEUED, waiting up to 10 s for the grant |
-| Grant | a group voice grant (`0x00`) whose source is our unit and whose group is ours: TALK. The follower tunes the channel (`P25_FOLLOW_TUNE_TALK`) and gives the transmit frequency (`view.talk_hz`). A channel without an inbound frequency, or on a TDMA identifier: NO_CHAN |
+| Grant | a group voice grant (`0x00`) whose source is our unit and whose group is ours: TALK. The follower tunes the channel (`P25_FOLLOW_TUNE_TALK`) and gives the transmit frequency (`view.talk_hz`). A channel without an inbound frequency, on a TDMA identifier, or one the receiver can't tune to: NO_CHAN |
 | Other grants | while the request waits, no other call is followed |
 | Talk | on our channel the follower ignores voice loss and terminators (the radio is the one talking); after the longest call plus 10 s it goes back regardless |
 | End | `p25_follow_talk_end` (the terminator went out): back to the control channel. Grants of our own call that the site keeps repeating are skipped for 1.5 s |
@@ -313,6 +315,7 @@ caller refused, and waits on a busy inbound channel.
 | `flags`: `BAD_CRC` | the channel record's Accept invalid CRC ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3) |
 | `unit_id`, `talk_group` | `unit_id` (the P25 settings' `unit_id` first, as on a conventional channel), `talk_group` |
 | `cc[]`, `cc_more` | `ctl[]`, `ctl_next` not 0. The `next_list` hook loads the others with `p25_ctl_list` |
+| `home_hz` | the channel's receive frequency |
 | `iden_set`, `iden[]`: base, spacing, slots, TDMA, transmit offset | `iden_set`, `iden[]` (bandwidth is not used) |
 | `hold_ms` | `sys.hold_s` x 1000 (0: no hold) |
 | `fallback_ms` | none yet: 0, never (the fallback channel is read, not used) |
@@ -332,7 +335,7 @@ differences:
 | Begin | `radio_p25_begin` reads the system (`p25_trunk_load`) into the part of the P25 memory the voice path takes next, and makes the follower's configuration (6) and the engine's: `cfg.trunk` set, both NACs the control channel's (or any), our unit ID, the channel's talk group. Then the voice path, the follower (its first tune), the engine. A system that doesn't load: no engine (`p25.begin_fails`) |
 | Units | The engine's `rx_unit` and `rx_call` hooks hand every unit and every call's fields to the follower, in the provider's task |
 | Timers | The radio task ticks the follower at its own tick (10 ms), so its timers run whether the provider delivers or not (a provider that receives only at a sync delivers nothing on a dead channel) |
-| Retune | The `tune` hook only records the request. The radio task carries it out at its next tick: the receiver to the frequency (12.5 kHz, no tone), the engine's selective squelch (`rx_tgid`) to the group for a group call and 0 otherwise (`p25_engine_set`), `p25_engine_retuned`, then `p25_follow_retuned`. The `tunes` hook refuses a frequency outside the board's receive bands or in a listen-only band (counted in `p25t.untuned`). A channel whose own frequency is one of those leaves the receiver on the last channel's, so the engine's units don't reach the follower before its first tune |
+| Retune | The `tune` hook only records the request. The radio task carries it out at its next tick: the receiver to the frequency (12.5 kHz, no tone), the engine's selective squelch (`rx_tgid`) to the group for a group call and 0 otherwise (`p25_engine_set`), `p25_engine_retuned`, then `p25_follow_retuned`. The `tunes` hook refuses a frequency outside the board's receive bands or in a listen-only band (counted in `p25t.untuned`). With no frequency left to tune to, the receiver stays on the last channel's and the follower takes nothing from it |
 | PTT, transmit side off | Refused with "RX only" (`TXDENY_RX_ONLY`): the tag is receive only, the system listen only, or no unit ID or talk group |
 | PTT, transmit side on | `tx_check` as for any channel except the frequency checks, which wait for the grant. `radio_p25_trunk_ptt` asks the follower; while it waits, home says "Wait" or "Queued" and nothing keys. On the grant (`radio_p25_trunk_talk`: GO) the radio core checks the granted transmit frequency against the board's bands and listen-only bands, then keys as a conventional P25 call there (`p25_key`): the channel's power, the TX timer, the engine's call with our unit ID and talk group and the control channel's NAC (the one heard when the system's NAC is any). A refusal says why (`TXDENY_TRUNK`, the view's `p25.twhy`): no control channel, not registered, denied, no answer, voice channel unusable, system blocked |
 | Release | the terminator goes out (`AIR_TX_DONE`), then `radio_p25_trunk_talk_end` sends the follower back. Released before the grant: the request is dropped |

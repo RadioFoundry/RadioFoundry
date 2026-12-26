@@ -42,7 +42,7 @@ static void count8(uint8_t *c)
 
 static void tune(p25_follow_t *f, uint32_t hz, uint8_t what, uint32_t id)
 {
-	f->tuning = f->tuned = true;
+	f->tuning = true;
 	f->acc.heard = false;
 	if (f->hooks->tune)
 		f->hooks->tune(hz, what, id, f->ctx);
@@ -113,12 +113,14 @@ static uint8_t cc_count(const p25_follow_t *f)
 	return (uint8_t)(f->cfg->ncc + f->nlearn);
 }
 
-// 0: none known, or one the receiver can't tune to
+// i: an index, or 0xFF the channel's own (cfg.home_hz). 0: none known, or one the receiver can't tune to
 static uint32_t cc_hz(const p25_follow_t *f, uint8_t i)
 {
 	uint32_t hz;
 
-	if (i < f->cfg->ncc) {
+	if (i == 0xFF) {
+		hz = f->cfg->home_hz;
+	} else if (i < f->cfg->ncc) {
 		const p25_follow_cc_t *c = &f->cfg->cc[i];
 
 		hz = c->hz ? c->hz : c->chan ? chan_hz(f, c->chan) : 0;
@@ -192,8 +194,8 @@ static uint8_t cc_start(const p25_follow_t *f)
 	return f->good < cc_count(f) ? f->good : 0;
 }
 
-// A whole pass without an answer: wait on the last good one (or the first with a frequency) a while, longer each pass,
-// then try them all again
+// A whole pass without an answer: wait on the last good one a while, longer each pass, then try them all again. Without
+// one, on the first of the lists that can be tuned to, else on the channel's own frequency
 static void hunt_wait(p25_follow_t *f)
 {
 	uint8_t n = cc_count(f), i = cc_start(f);
@@ -208,6 +210,16 @@ static void hunt_wait(p25_follow_t *f)
 			f->view.cc = i;
 		i = (uint8_t)(i + 1 >= n ? 0 : i + 1);
 	}
+	if (!f->view.cc_hz) {
+		if (f->cfg->cc_more && f->hooks->next_list && !(f->waiting && !f->cfg->cc_list)) {
+			f->waiting = true;
+			f->phase = PH_LIST;	// the next list may have one
+			return;
+		}
+		f->view.cc = 0xFF;
+		f->view.cc_hz = cc_hz(f, 0xFF);
+	}
+	f->waiting = false;
 	if (f->view.cc_hz)
 		tune(f, f->view.cc_hz, P25_FOLLOW_TUNE_CONTROL, 0);
 }
@@ -242,7 +254,7 @@ static void hunt_list(p25_follow_t *f, uint32_t now)
 {
 	f->hooks->next_list(f->ctx);
 	f->good = 0xFF;		// it was of the list before
-	if (!f->cfg->cc_list) {	// back at the first list: a wait, then the lists from there
+	if (!f->cfg->cc_list || f->waiting) {	// back at the first list: a wait, then the lists from there
 		f->t_state = now;
 		hunt_wait(f);
 		return;
@@ -270,6 +282,7 @@ static void hunt_start(p25_follow_t *f, uint32_t now)
 	count(&f->view.hunts);
 	f->t_nocc = now;
 	f->tried = 0;
+	f->waiting = false;
 	f->backoff = P25_FOLLOW_BACKOFF_MS;
 	f->view.cc = cc_start(f);
 	hunt_try(f, now);
@@ -847,11 +860,6 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 
 	if ((st != P25_FOLLOW_HUNT || f->phase == PH_LIST) && st != P25_FOLLOW_CONTROL)
 		return;
-	// Waiting on nothing (the first list has none the receiver can tune to) after a tune: the receiver is still on
-	// another list's channel, which this list can't name. The next pass finds it there. Never tuned, it is on the
-	// channel's own frequency, where a system programmed by number alone gives its identifiers
-	if (st == P25_FOLLOW_HUNT && f->phase == PH_BACKOFF && !f->view.cc_hz && f->tuned)
-		return;
 	if (c->nac != P25_NAC_ANY && nac != c->nac) {
 		// Another system on the frequency
 		count(&f->view.wrong_sys);
@@ -969,6 +977,12 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 }
 
 // ── Entry points ──
+// What is heard is not the channel's: a tune is not carried out yet, or the hunt has nothing to tune to
+static bool elsewhere(const p25_follow_t *f)
+{
+	return f->tuning || f->view.state == P25_FOLLOW_OFF || (f->view.state == P25_FOLLOW_HUNT && !f->view.cc_hz);
+}
+
 static void view_begin(p25_follow_t *f) { f->seq++; }
 static void view_end(p25_follow_t *f) { f->seq++; }
 
@@ -1044,7 +1058,7 @@ void p25_follow_retuned(p25_follow_t *f, uint32_t now)
 
 void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now)
 {
-	if (f->tuning || f->view.state == P25_FOLLOW_OFF)
+	if (elsewhere(f))
 		return;
 	view_begin(f);
 	f->view.blocks++;
@@ -1095,7 +1109,7 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 {
 	uint8_t blk[P25_TSBK_BYTES];
 
-	if (f->tuning || f->view.state == P25_FOLLOW_OFF)
+	if (elsewhere(f))
 		return;
 	view_begin(f);
 	// A voice channel's link control may carry the network or RFSS status broadcast: a blocked system there blocks

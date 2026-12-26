@@ -27,8 +27,7 @@
 #define P25_FOLLOW_DWELL_MS	600	// a control channel candidate with nothing decoded: the next
 #define P25_FOLLOW_ID_MS	4000	// ... with signaling but not yet the system's identity
 #define P25_FOLLOW_CC_LOST_MS	3000	// nothing decoded on the control channel held: hunt again
-#define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the last good one or the first
-					// that can be tuned, doubled each pass
+#define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on one (hunt_wait), doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_REGROUP_MS	20000	// Tgrp_rgrp, AABH Annex A
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
@@ -90,6 +89,7 @@ typedef struct {
 	const p25_follow_cc_t *cc;
 	bool cc_more;		// the system has more than these: the next_list hook puts others in their place
 	uint8_t cc_list;	// which of its lists cc is; 0 the first
+	uint32_t home_hz;	// waited on when no list has a control channel to tune to, 0 none: the channel's own
 	uint16_t iden_set;	// bit n: iden[n] is programmed
 	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set
 	uint32_t hold_ms;	// after a followed group call's last voice only its talk group is followed for this long,
@@ -160,7 +160,8 @@ enum { P25_TALK_OK, P25_TALK_OFF, P25_TALK_NO_CC, P25_TALK_NOT_REG, P25_TALK_BLO
 
 typedef struct {
 	uint8_t state;		// P25_FOLLOW_*
-	uint8_t cc;		// the control channel tried or held: index into cfg.cc, then the learned ones; 0xFF none
+	uint8_t cc;		// the control channel tried or held: index into cfg.cc, then the learned ones; 0xFF none, or
+				// cfg.home_hz
 	bool fallback;		// the fallback was reported for this loss
 	uint8_t refused;	// P25_REFUSE_* of the last grant not followed
 	uint16_t refused_tg;
@@ -246,7 +247,7 @@ typedef struct {
 	uint8_t left_why;	// why left_ch / left_tg was left (LEAVE_* in p25_follow.c)
 	bool look : 1;			// on the voice channel for a late reply: the first terminator ends it
 	bool tuning : 1;		// a tune was asked: units are of the old channel until p25_follow_retuned
-	bool tuned : 1;			// a tune was asked since the start: the receiver left the channel it began on
+	bool waiting : 1;		// after a pass: looking through the lists for a channel to wait on
 	bool have_id : 1;		// the candidate's system identity matched
 	bool ours : 1;			// the granted call's address was heard on the voice channel
 	volatile uint8_t seq;	// odd while view is written
