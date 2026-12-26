@@ -225,6 +225,9 @@ static const char features[] =
 #if CONFIG_BT_HOSTLINK
 	"BT_HOSTLINK,"
 #endif
+#if CONFIG_BT_TUNNEL
+	"BT_TUNNEL,"
+#endif
 	"HOSTLINK";	// both listeners run on the host link (USB CDC or a UART)
 
 // P25, NXDN and YSF run where the board's air interface carries them: the Codeplug Editor offers their channels only

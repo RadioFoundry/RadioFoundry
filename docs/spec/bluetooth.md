@@ -13,6 +13,7 @@ and one settings menu. Which radios have a module, and which parts each builds:
 | `CONFIG_BT` | The driver, the core service, pairing, the paired list, PTT and keys, the menu |
 | `CONFIG_BT_AUDIO` | Hands-free audio (section 5) |
 | `CONFIG_BT_HOSTLINK` | The host link over the module's serial link (section 6) and the raw AT bring-up tools ([debuglink.md](debuglink.md) 3.32). Off by default |
+| `CONFIG_BT_TUNNEL` | The debug link's tunnel to the module's UART ([debuglink.md](debuglink.md) 3.32). Works without `CONFIG_BT` |
 | `CONFIG_BT01` | The BT01 speaker microphone's protocol (section 8) |
 
 ## 1. Layers
@@ -80,6 +81,10 @@ microphone, the host stream and the raw log. A command set keeps its own state i
 3. Add the parser's host test (`tests/host`), and a `btDevTest` build over the new command set.
 4. A board with the module adds the directory to `BOARD_DIRS` and names the command set in its `bt_port`.
 5. Add a section here for the module's framing, events and session.
+
+A board can give the module's UART and supply to the debug link's tunnel, before or without the steps above: a
+`hal_bt_uart_t` as `board.bt_uart`, and `BOARD_BT_UART := y` in `board.mk`. `open` takes the UART, `close` gives it
+back. A board that runs the device layer too must keep it off the UART between them.
 
 Everything that talks to the module runs in the key scan's task. Other tasks queue a request and read copies taken
 under the port's lock. Commands go out only while no audio path is live, as for the session.
