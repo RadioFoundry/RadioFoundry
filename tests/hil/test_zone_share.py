@@ -173,7 +173,7 @@ def _take_offer(peer, before, what):
 
 
 @pytest.mark.feature("zone_share")
-@pytest.mark.second_radio
+@pytest.mark.peer_radio
 @pytest.mark.rf
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write

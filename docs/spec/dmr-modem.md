@@ -318,6 +318,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   receive after each burst and go back to the transmit set-up before the next one. On a board with the SCT3258,
   `drivers/modem/sct/sct_key_listen.h` decides when to key and when to receive. `dmr_wake_listen(false)` after a
   refused key-up must not key.
+  A burst list that ends while PTT is held (a failed wake-up, a slot verify that ran out) leaves the board on the
+  transmit set-up for the over that follows; with PTT up, the transmitter comes off with the phase. That over starts
+  in the stack poll the list ends in, so the radio task never sees the stack off the air and keeps the board keyed.
 - A modem that must settle the outbound's slot numbering before an aligned start gives `slot_verified`. Through a
   repeater the stack keys only once it returns true, with the receiver still on, and denies the call with
   `DMR_TX_ERR_NO_REPEATER` if it hasn't after `DMR_CALL_SLOT_VERIFY_MS` (1 s). On a board with `dmr_wake_listen` the
