@@ -38,7 +38,7 @@
 // lookup adds 48 bytes under every fill. 516 words (2064 bytes) hold that with the port overhead and the 128 byte margin.
 // Every word here is RAM on all radios: raise it only by what the check shows
 #ifndef UI_TASK_STACK_WORDS		// a board may set more (board.mk) for a deeper chain on its platform
-#define UI_TASK_STACK_WORDS	524
+#define UI_TASK_STACK_WORDS	516
 #endif
 
 #define SPLASH_MS		1000
