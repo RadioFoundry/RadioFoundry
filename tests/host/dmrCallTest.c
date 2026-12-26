@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The DMR voice call stack (core/dmr/call) against a simulated modem (sim/dmr_sim_modem.c), plus its link control
-// coding checked against references written here from the ETSI TS 102 361-1 definitions and against the older
-// clean-tree checkers (sfr.c's RS(12,9) / CRC check, dmrData.c's CSBK builder)
+// coding checked against references written here from the ETSI TS 102 361-1 definitions (ref_rs_parity, ref_rs_eval) and
+// against dmrData.c's CSBK builder
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "modem/sct/sct_key_listen.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/sfr.h"
@@ -183,7 +184,7 @@ static void test_rs129(void)
 	CHECK(full[9] == 0x99 && full[10] == 0x99 && full[11] == 0x99);
 
 	// Group voice TG 9 from 9997030 (the example LC of sfrTest), and random LCs: parity equal to the long-division
-	// reference, syndromes zero, accepted by sfr.c's independent checker with the right mask only
+	// reference, syndromes zero, accepted by sfr.c's check with the right mask only
 	srand(12345);
 	for (int n = 0; n < 300; n++) {
 		uint8_t d[9] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x98, 0x8A, 0xE6 }, p[3], q[3];
@@ -1729,6 +1730,41 @@ static void test_data_slot_verified(void)
 	modem_under_test = &sim_modem;
 }
 
+// A data list that wakes a sleeping repeater on a board keyed deaf (dmr_wake_listen), PTT pressed meanwhile: the list
+// fails unanswered and the held PTT's over goes on with the board keyed from the list. Each wake-up burst of that
+// over goes with the board told to key: left listening, the over showed TX and sent nothing
+static void test_data_wake_ptt_keys(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	sim.repeater = false;
+	run_ms(100);
+	deaf_listening = false;
+	dmr_call_key_listening();	// the radio task keys the board for the list (radio_sm data_send)
+	dlist_done = 0;
+	CHECK(dlist_send());
+	run_ms(50);
+	dmr_call_ptt(true);
+	for (int i = 0; i < 2000 && dlist_done == 0; i++)
+		run_ms(10);
+	CHECK(dlist_err == DMR_TX_ERR_NO_REPEATER);
+
+	uint8_t woken = V()->wake_sent;
+	bool deaf_burst = false;
+
+	for (int i = 0; i < 300 && V()->wake_sent == woken; i++) {
+		run_ms(10);
+		deaf_burst |= V()->wake_sent != woken && deaf_listening;
+	}
+	CHECK(V()->wake_sent != woken && !deaf_burst);
+	dmr_call_ptt(false);
+	run_ms(5000);
+	dmr_call_set_wake_listen(NULL);
+}
+
 // The modem's driver reports a fault (hal_dmr_modem_t.health): a burst list is refused as PTT is, nothing keyed
 static void test_data_modem_fault(void)
 {
@@ -1787,6 +1823,130 @@ static void test_wake_listen(void)
 	dmr_call_ptt(false);
 	run_ms(3000);
 	dmr_call_set_wake_listen(NULL);
+}
+
+// A board deaf while keyed (its RF chip stays on the transmit frequency for the whole call), as the boards with an
+// SCT3258 are, switched by their key/listen rules (sct_key_listen.h). It keys as the radio task does, and the woken
+// repeater's outbound reaches the stack only while the board receives
+static struct {
+	key_listen_t k;
+	bool keyed;
+	unsigned keys;
+} deaf;
+
+static void deaf_board_tx(void)
+{
+	deaf.keyed = !key_listen_tx(&deaf.k);
+	if (deaf.keyed)
+		deaf.keys++;
+	else
+		key_listen_arm(&deaf.k);
+}
+
+static void deaf_board_listen(bool listen)
+{
+	switch (key_listen_set(&deaf.k, deaf.keyed, listen)) {
+	case KEY_LISTEN_RECEIVE:
+		deaf.keyed = false;
+		key_listen_arm(&deaf.k);
+		break;
+	case KEY_LISTEN_KEY:
+		deaf.keyed = true;
+		deaf.keys++;
+		break;
+	case KEY_LISTEN_NONE:
+		break;
+	}
+}
+
+// A key-up with the repeater asleep: it comes up with the first wake-up burst sent with the board keyed. Returns the
+// phase the call ends up in
+static uint8_t deaf_board_call(bool hook)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+	bool up = false;
+
+	c.rmo = true;
+	m.tx_listen = NULL;	// nothing heard between our bursts
+	m.tx_listen_split = NULL;
+	modem_under_test = &m;
+	memset(&deaf, 0, sizeof(deaf));
+	dmr_call_set_wake_listen(hook ? deaf_board_listen : NULL);
+	setup(&c);
+	dmr_call_key_listening();
+	deaf_board_tx();
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < 3000 && V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_DENIED;
+	     t++) {
+		bool keyed = deaf.keyed;	// as the burst goes out: the board can be receiving once run_ms() returns
+		unsigned sent = sim.air_count;
+
+		run_ms(1);
+		up |= keyed && sim.air_count != sent;
+		sim.repeater = up && !deaf.keyed;
+	}
+	uint8_t phase = V()->phase;
+
+	dmr_call_ptt(false);
+	sim.repeater = false;
+	run_ms(3000);
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+	return phase;
+}
+
+static void test_wake_deaf_board(void)
+{
+	// Left keyed after the burst, the board hears no answer though the repeater came up
+	CHECK(deaf_board_call(false) == DMR_CALL_PHASE_TX_DENIED);
+	// Receiving after it, the first wake-up is answered and the voice goes out keyed
+	CHECK(deaf_board_call(true) == DMR_CALL_PHASE_TX_VOICE);
+	CHECK(V()->wake_sent == 1 && deaf.keyed && deaf.keys == 2);
+}
+
+// The key/listen rules one by one
+static void test_key_listen_rules(void)
+{
+	key_listen_t k = { 0 };
+
+	// A plain key-up, and a listen told in the middle of it
+	CHECK(!key_listen_tx(&k));
+	CHECK(key_listen_set(&k, true, true) == KEY_LISTEN_RECEIVE);
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+	key_listen_end(&k);
+
+	// Listen first: tx() arms, a second listen changes nothing, the first burst keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_tx(&k));
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && !k.first);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY && !k.armed);
+
+	// Refused before tx(): nothing keys, and the next tx() does
+	key_listen_end(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_NONE);
+	CHECK(!key_listen_tx(&k));
+
+	// Refused by tx() itself: told to stop listening afterwards, nothing keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_NONE);
+
+	// The board refused the key: armed again, the next burst keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+
+	// Released while armed: the next tx() is a plain one
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	key_listen_arm(&k);
+	key_listen_end(&k);
+	CHECK(!key_listen_tx(&k));
 }
 
 static void test_rmo_wakeup(void)
@@ -3911,6 +4071,8 @@ static void privacy_xor(uint8_t v[27], uint8_t index, bool tx, void *ctx)
 		v[i] ^= (uint8_t)(0x10 + index);
 }
 
+static void check_burst_f(uint32_t want);
+
 static void test_privacy_hook(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3938,6 +4100,7 @@ static void test_privacy_hook(void)
 	CHECK(sim.air[0].payload[0] == 0 && sim.air[0].payload[1] == 0x10 && sim.air[0].payload[2] == DMR_SVC_PRIVACY);
 	CHECK(sim.air[3].kind == DMR_BURST_VOICE && sim.air[3].payload[9] == (2 ^ 0x10));
 	CHECK(privacy_calls > 0);
+	check_burst_f(0);	// no late-entry key: a receiver would take the call for one with a PI header
 }
 
 // A call's superframes with the EMB PI bit set on the bursts in pi_mask (bit i: burst i), the embedded LC on F
@@ -4796,6 +4959,22 @@ static void test_crypt_hook(void)
 	run_ms(500);
 }
 
+// Every voice burst F on air (at least two) carries want (0: a null message)
+static void check_burst_f(uint32_t want)
+{
+	unsigned n = 0;
+
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+
+		if (a->kind != DMR_BURST_VOICE || a->voice_index != 5)
+			continue;
+		CHECK(((uint32_t)a->emb[0] << 24 | (uint32_t)a->emb[1] << 16 | (uint32_t)a->emb[2] << 8 | a->emb[3]) == want);
+		n++;
+	}
+	CHECK(n >= 2);
+}
+
 // An encrypted over: voice LC headers with FID 0x10 and the privacy option, our PI header with the new MI, then every
 // voice burst through the hook with its superframe
 static void test_crypt_tx(void)
@@ -4854,6 +5033,19 @@ static void test_crypt_tx(void)
 	}
 	dmr_call_get_stats(&st);
 	CHECK(st.tx_pi_headers == 1);
+	// The late-entry field in every burst F: a receiver that missed the PI header has the ALG and key ID (issue 864)
+	check_burst_f(dmrFecPrivacyField(0x25, 5));
+
+	// A clear over after it has none
+	dmr_call_config_t clear = base_cfg();
+
+	sim.air_count = 0;
+	dmr_call_configure(&clear);
+	dmr_call_ptt(true);
+	run_ms(1500);
+	dmr_call_ptt(false);
+	run_ms(700);
+	check_burst_f(0);
 
 	// The key gone: the over goes out as silence, never in the clear
 	crypt_key_id = 6;
@@ -5910,12 +6102,15 @@ int main(void)
 	test_rmo_granted();
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
+	test_wake_deaf_board();
+	test_key_listen_rules();
 	test_slot_verified();
 	test_permit_in_slot_verify();
 	test_slot_verify_listens();
 	test_key_listening();
 	test_key_refused();
 	test_data_slot_verified();
+	test_data_wake_ptt_keys();
 	test_data_modem_fault();
 	test_rmo_air_slot_alignment();
 	test_rmo_hang_end();

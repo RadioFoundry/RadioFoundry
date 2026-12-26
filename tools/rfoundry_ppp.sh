@@ -7,7 +7,7 @@
 #
 #   sudo tools/rfoundry_ppp.sh /dev/ttyUSB0                 Linux
 #   sudo tools/rfoundry_ppp.sh /dev/cu.usbserial-XXXX       macOS (/usr/sbin/pppd)
-#   sudo tools/rfoundry_ppp.sh --stop                       hang up (LCP Terminate: the radio goes back to serial)
+#   sudo tools/rfoundry_ppp.sh --stop [PORT]                hang up (LCP Terminate: the radio goes back to serial)
 #
 # pppd's first LCP frame gives the radio's host port to PPP by itself. The radio assigns the addresses (the same
 # pair as on the USB network adapter: the host 13.<DMR ID>, the radio 12.<DMR ID>); this script adds the routes to the
@@ -18,12 +18,32 @@ UNIT=7
 IF=ppp$UNIT
 
 if [ "$1" = "--stop" ]; then
-	# By its command line (below): where pppd keeps its pid file depends on how it was built
-	PIDS=$(pgrep -f "^([^ ]*/)?pppd .* unit $UNIT updetach\$" || true)
-	# shellcheck disable=SC2086  # one argument a pid
-	[ -n "$PIDS" ] && kill $PIDS && echo "rfoundry_ppp: $IF hung up" && exit 0
-	echo "rfoundry_ppp: no $IF running"
-	exit 1
+	# By its command line (below): where pppd keeps its pid file depends on how it was built. ps, since not every host
+	# with pppd has pgrep. A port picks one link
+	PIDS=$(ps -A -o pid= -o args= | awk -v port="$2" -v unit="$UNIT" '{ pid = $1; $1 = ""; sub(/^ +/, "") }
+		$1 ~ /^([^ ]*\/)?pppd$/ && $NF == "updetach" && $(NF - 1) == unit && $(NF - 2) == "unit" &&
+		(port == "" || $2 == port) { print pid }')
+	STOPPED=
+	for P in $PIDS; do
+		if kill "$P" 2>/dev/null; then
+			STOPPED="$STOPPED $P"
+		elif ps -p "$P" >/dev/null 2>&1; then
+			echo "rfoundry_ppp: cannot stop pppd (pid $P): run with sudo"
+			exit 1
+		fi
+	done
+	[ -n "$STOPPED" ] || { echo "rfoundry_ppp: no $IF running"; exit 1; }
+	# Back once pppd has ended the link and freed the port: up to 10 s for the LCP Terminate exchange
+	N=0
+	for P in $STOPPED; do
+		while ps -p "$P" >/dev/null 2>&1; do
+			N=$((N + 1))
+			[ $N -le 100 ] || { echo "rfoundry_ppp: pppd (pid $P) still ending the link"; exit 1; }
+			sleep 0.1
+		done
+	done
+	echo "rfoundry_ppp: $IF hung up"
+	exit 0
 fi
 PORT=$1
 [ -n "$PORT" ] || { sed -n '5,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }

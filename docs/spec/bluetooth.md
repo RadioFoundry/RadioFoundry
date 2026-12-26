@@ -57,7 +57,7 @@ command set's table compile to direct calls.
 | `line_end` | What ends a typed bring-up line (`hal_bt_t.at`) |
 | `reply_end` | What follows a host stream chunk (NULL: nothing) |
 | `init` | The state at start, from the board's detect line |
-| `byte`, `error`, `stall` | The parser: each received byte, a UART error, a payload or line that stopped (`error` and `stall` may be NULL for the shared ones) |
+| `byte`, `error`, `stall` | The parser: each received byte, a UART error, a payload or line that stopped (`error` and `stall` may be NULL for the shared ones; one of its own calls `bt_error`, which lets go of a held PTT) |
 | `ptt` | PTT from the parsed state (NULL: the shared rule) |
 | `tick` | The session, when it may act: the next command and the supply (`bt_do_t`) |
 | `request` | While on: the next request line, one at a time |
@@ -146,6 +146,8 @@ what the menu shows and what Connect and Forget act on.
 
 Every linked device starts with nothing: no audio, no PTT, no host link. The core (`core/bt`) tells the driver what
 each device may do (`hal_bt_t.allow`, `HAL_BT_USE_*`), and the driver ignores the rest.
+
+What ends PTT is in [radio-features.md 3.8](radio-features.md).
 
 | Choice | Lets the device |
 |---|---|

@@ -252,6 +252,7 @@ A platform that uses the file:
 | Brings | Detail |
 |---|---|
 | `platform/cortexm` in `PLATFORM_DIRS` | `platform.mk`; every `.c` there is built |
+| the clock's set-up | `dwt_time.c` there is the platform's clock and SysTick handler, so it has no `time.c`. `main` calls `dwt_time_init` before and again after the CPU clock is set. The clock code defines `SystemCoreClock` and `dwt_ns_q8` and sets both with `dwt_clock_hz` |
 | `hal_crash_reset_flags` | in its own crash file, from its reset flags register (1.3) |
 | `_etext` in the linker script | the end of the code; code addresses run from 0x08000000 to it |
 | a store | the `.kept` section at the top of its SRAM (below), or `CRASH_CM_OWN_STORE` in `platform.h` with its own `hal_crash_store`, `hal_crash_boot` and `hal_crash_ram_addr` |

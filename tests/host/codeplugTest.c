@@ -394,6 +394,12 @@ static void test_no_flash(void)
 	CHECK(codeplug_channel_count() == 3);
 	channel_t ch;
 	CHECK(codeplug_channel(1, &ch) && ch.rx_hz == 433500000 && ch.bw == RADIO_BW_12K5 && ch.rx_only);
+	// A radio that transmits on 902-928 MHz and only receives where the built-ins are: none, not channels it can't
+	// transmit on
+	bands[0] = (band_t){ 902000000, 928000000, true };
+	bands[1] = (band_t){ 16000000, 575000000, false };
+	CHECK(codeplug_init() == CODEPLUG_BUILTIN);
+	CHECK(codeplug_channel_count() == 0 && !codeplug_channel(1, &ch));
 	bands[0] = saved[0];
 	bands[1] = saved[1];
 	flash.size = IMAGE_SIZE;

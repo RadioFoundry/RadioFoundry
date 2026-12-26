@@ -25,8 +25,8 @@ error path restarts it; accept any NMEA talker and an 82-character line plus CR 
 **13.8 Canceled menu edits must re-apply hardware state** (GPS and USB modes) after restoring the old values.
 
 **13.10 Link order changes LTO code.** `$(wildcard)` returns files in an order that depends on the make: GNU make 4.3
-(CI) sorts it, macOS's make 3.81 doesn't. With LTO the object order on the link line steers partitioning and
-inlining, so the same commit and the same Arm GNU Toolchain release gave different code on the two: `make stack-check`
+(CI) sorts it, macOS's make 3.81 doesn't. With LTO the object order on the link line steers inlining and
+code order, so the same commit and the same Arm GNU Toolchain release gave different code on the two: `make stack-check`
 disagreed by 8 to 16 bytes on a task (CI's ui task over its stack while the Mac's passed). Rule: sort every
 `$(wildcard)` that feeds the build (sources, generated tables); `tools/stack_check.py` reads its `.ci` files in name
 order for the same reason. The figures then match CI byte for byte.
@@ -39,9 +39,12 @@ boot, before the display or USB came up: a black screen that only the update mod
 let correctness depend on two interrupts one apart (4 and 5, 6 and 7) preempting each other: on the clone they are
 one level. STM32F4 boards; built, not run on a clone.
 
-**13.12 No double or 64-bit division in firmware code.** No core has a double-precision FPU; the Cortex-M4F's is
-single precision, the C-SKY core has none. A `double` constant, `sqrt()` or `cos()` pulls in soft-float calls and
-libm (several KB) and is slow; LTO only drops it when every caller is dead. A 64-bit division is a library call too,
-on every read of a hot clock. Rule: integer fixed point (1e-7 degree, x10 units, carried remainders); float only where
-a single-precision FPU does it in hardware. `tools/ci.sh` warns when a default or maximal image links double or libm
-code.
+**13.12 No double in firmware code, and no 64-bit division in hot code.** No core has a double-precision FPU; the
+Cortex-M4F's is single precision, the C-SKY core has none. A `double` constant, `sqrt()` or `cos()` pulls in soft-float
+calls and libm (several KB) and is slow; LTO only drops it when every caller is dead. A 64-bit division is a call too
+(`core/support/div64.c`, small in place of the compiler library's): about 100 instructions for a divisor under 2^32,
+several times that for a larger one. That is fine once a call, a retune, a packet or a burst, but not in a clock read
+(`platform/cortexm/time_fold.h`) or a loop over samples or symbols, which use 32-bit math or carry the remainder. Shift
+a power of two out of a larger divisor. Rule: integer fixed point (1e-7 degree, x10 units, carried remainders);
+float only where a single-precision FPU does it in hardware. `tools/ci.sh` warns when a default or maximal image links
+double or libm code.

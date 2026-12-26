@@ -277,6 +277,43 @@ test("the radio's own USB port in a browser that cuts long replies: the install 
 	assert.ok(!sent.includes(OP.READ), "none later");
 });
 
+// A slow USB link: replies come in order, 10 ms apart, and one PEEK reply after its 1 s time-out. The asked-again
+// request's reply then trails behind, and every later request would take the one before's reply
+test("short replies: one late reply is dropped and the read keeps its place", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	const stream = s.s, write = stream.write.bind(stream);
+	let peeks = 0, due = 0;
+	stream.write = async (f) => {
+		const had = stream.buf.length;
+		await write(f);
+		const reply = stream.buf.slice(had);
+		stream.buf = stream.buf.slice(0, had);
+		const late = f[1] === OP.PEEK && ++peeks === 3;
+		due = Math.max(Date.now() + (late ? 1050 : 2), due + 10);
+		setTimeout(() => { stream.buf = new Uint8Array([...stream.buf, ...reply]); }, due - Date.now());
+	};
+	s.pieces = true;
+	const got = await s.readFlash(0x08000000, 0x2000);
+	assert.ok(equal(got, radio.flash.subarray(0, 0x2000)));
+});
+
+test("short replies: a read with nothing asked again takes no checksum pass", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	const sent = ownUsb(s);
+	s.pieces = true;
+	assert.ok(equal(await s.readFlash(0x08000000, 0x2000), radio.flash.subarray(0, 0x2000)));
+	assert.ok(sent.length && sent.every((op) => op === OP.PEEK), "PEEKs alone, no SUMS");
+	// one lost reply: the checksums then check the copy
+	const write = s.s.write;
+	let peeks = 0;
+	s.s.write = async (f) => { await write(f); if (f[1] === OP.PEEK && ++peeks === 3) s.s.clear(); };
+	sent.length = 0;
+	assert.ok(equal(await s.readFlash(0x08000000, 0x2000), radio.flash.subarray(0, 0x2000)));
+	assert.ok(sent.includes(OP.SUMS));
+});
+
 test("the link check on the radio's own USB port: replies that never come whole stop the install, with nothing erased", async () => {
 	const { radio } = await running("dm1701");
 	const s = await enter(radio);

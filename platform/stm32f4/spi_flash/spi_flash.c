@@ -112,9 +112,10 @@ static bool er(uint32_t addr)
 	return ok;
 }
 
+// Also for a chip refused for its size code, so the part can be named; 0 when nothing answered (the probe clears it)
 static uint32_t jedec(void)
 {
-	return ready ? (uint32_t)nor.manufacturer << 16 | nor.device : 0u;
+	return (uint32_t)nor.manufacturer << 16 | nor.device;
 }
 
 hal_flash_t stm32_spi_flash = {

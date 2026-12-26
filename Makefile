@@ -105,12 +105,13 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP APP_UPDATE HELD_STAR_QUICK CHARGE NXDN_MODEM POWER_BUTTON AIR_PCM_TX
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP APP_UPDATE HELD_STAR_QUICK CHARGE NXDN_MODEM RX_SETTLES POWER_BUTTON AIR_PCM_TX
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
 # The HR_C5000's voice is read at the timeslot ticks, the HR_C6000's comes with its reports (hrc_voice_at_ticks): each
-# image builds its own chip's half
-MCU_DEFS += $(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=1)
-MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=0)
+# image builds its own chip's half. The same for receive through a tap of the board's own, which only the
+# HR_C5000 needs (hrc6000_air.c, OWN_TAP)
+MCU_DEFS += $(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=1 -DRFOUNDRY_HRC_OWN_TAP=1)
+MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=0 -DRFOUNDRY_HRC_OWN_TAP=0)
 # APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
 # AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
 # for APRS (its buffers cost about 6.5 KB of RAM)
@@ -234,6 +235,8 @@ APP_SRC := $(filter-out core/fota/fota_keys.c,$(APP_SRC)) $(FOTA_KEYS)
 endif
 APP_SRC += $(filter-out $(APP_SRC),core/support/sha256.c core/support/rsa_verify.c core/cps/cps_lz4.c)
 endif
+# 64-bit division in place of the compiler library's, on every radio
+APP_SRC += $(filter-out $(APP_SRC),core/support/div64.c)
 # The stub entry without the debug link: its listener uses the debug link's framing (dl_frame.c, no RTOS or board)
 ifeq ($(CONFIG_STUB_ENTRY)$(CONFIG_DEBUGLINK),yn)
 APP_SRC += core/debuglink/dl_frame.c
@@ -431,7 +434,7 @@ DEFS += -DBOARD_T_NAME=\"$(BOARD_T_NAME)\"
 endif
 
 OPT ?= -Os
-# Every function's frame size and calls, next to each object (or each LTO partition, next to the .elf), for the stack
+# Every function's frame size and calls, next to each object (or the LTO partition, next to the .elf), for the stack
 # check (make stack-check, tools/stack_check.py). Output files only: the image is the same with or without it
 STACK_INFO := -fcallgraph-info=su
 # Keep bitwise CRC loops as written: GCC 15's -foptimize-crc makes each a 256-entry table, which costs flash. GCC 14 and
@@ -469,19 +472,22 @@ endif
 # default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
 # FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
 # referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out, ours and third-party ones:
-# those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
-# in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
-# the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
-# by alignment, so no RAM goes to padding
+# those with file-scope assembly, the C library's hooks (syscalls.c) and the 64-bit division the compiler calls. The
+# link's code generation puts many functions in one .text, where --gc-sections can't drop the hooks nothing calls. The
+# optimization flags go to the link too, where the code is generated, and -fdata-sections with them: each variable gets
+# its own section, which the linker scripts sort by alignment, so no RAM goes to padding. One partition: 2.8 to 4.7 KB
+# smaller than the default, which splits the program to generate code in parallel
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c core/support/div64.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
-LDFLAGS += $(OPT) -flto=auto -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
+LDFLAGS += $(OPT) -flto=auto -flto-partition=one -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif
+else
+CFLAGS_APP += -DRFOUNDRY_NO_LTO=1
 endif
 # Sections copied into the .bin (one contiguous image from the start of the application)
 BIN_SECTIONS ?= .isr_vector .text .rodata .ARM.extab .ARM .preinit_array .init_array .fini_array .data .ccmdata

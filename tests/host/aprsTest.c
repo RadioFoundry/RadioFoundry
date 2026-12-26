@@ -269,6 +269,39 @@ static int afsk_run(uint32_t mod_rate, uint32_t demod_rate, float snr_db, float 
 	return afsk_run_emph(mod_rate, demod_rate, snr_db, tilt, EMPH_NONE, count);
 }
 
+// The modulator against the direct formula: sample i is in bit i x 1200 / rate, whatever the size of the pieces
+static void test_afsk_bits(void)
+{
+	static const uint32_t rates[] = { 8000, 9600, 22050, 44100, 48000 };
+	static const uint8_t tones[25] = { 0xA7, 0x31, 0x00, 0xFF, 0x5C, 0x92, 0x1E, 0x43, 0xE8, 0x06 };
+	static int16_t pcm[8100];
+
+	for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+		uint32_t rate = rates[r], phase = 0, bad = 0;
+		uint32_t mark = (uint32_t)(((uint64_t)AFSK_MARK_HZ << 32) / rate), space = (uint32_t)(((uint64_t)AFSK_SPACE_HZ << 32) / rate);
+		size_t n = 0, k, chunk = 1;
+		afsk_mod_t m, one;
+
+		afsk_mod_init(&m, rate);
+		while ((k = afsk_mod(&m, tones, 200, 16384, pcm + n, chunk)) != 0) {
+			n += k;
+			chunk = 1 + (chunk * 7) % 83;
+		}
+		CHECK(n == (200 * rate + AFSK_BAUD - 1) / AFSK_BAUD, "%u Hz: %u samples", (unsigned)rate, (unsigned)n);
+		afsk_mod_init(&one, rate);
+		for (size_t i = 0; i < n; i++) {
+			int16_t v = 0;
+
+			one.phase = phase;	// the table's value at the expected phase
+			one.bit = one.frac = 0;
+			afsk_mod(&one, tones, 1, 16384, &v, 1);
+			bad += v != pcm[i];
+			phase += hdlc_tone_bit(tones, (uint32_t)((uint64_t)i * AFSK_BAUD / rate)) ? mark : space;
+		}
+		CHECK(bad == 0, "%u Hz: %u samples differ", (unsigned)rate, (unsigned)bad);
+	}
+}
+
 static void test_afsk(void)
 {
 	int n = afsk_run(8000, 8000, 40.0f, 0.0f, 20);
@@ -305,6 +338,52 @@ static void test_afsk(void)
 	afsk_demod_t d;
 	CHECK(!afsk_demod_init(&d, 6000, NULL, NULL), "rate too low");
 	CHECK(!afsk_demod_init(&d, AFSK_RATE_MAX + AFSK_BAUD, NULL, NULL), "rate over AFSK_RATE_MAX");
+}
+
+// The mark tone's gain (a board evening out a transmitter that sends 2200 Hz louder): each tone's peak, the phase
+// carried across the change of amplitude, and no gain set giving the plain output
+static void test_afsk_mark_gain(void)
+{
+	uint8_t tones[4] = { 0x00, 0xFF, 0x00, 0x00 };	// bits 0-7 space, 8-15 mark, 16-23 space
+	int16_t plain[200], even[200];
+	afsk_mod_t m;
+
+	afsk_mod_init(&m, 8000);
+	size_t n = afsk_mod(&m, tones, 24, 1000, plain, 200);
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 0);
+	CHECK(afsk_mod(&m, tones, 24, 1000, even, 200) == n && !memcmp(plain, even, n * sizeof even[0]),
+	      "gain 0: the plain output");
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 6129);	// 1.5
+	CHECK(afsk_mod(&m, tones, 24, 1000, even, 200) == n, "same length with a gain");
+	int peak_space = 0, peak_mark = 0;
+	bool phase_same = true;
+	for (size_t i = 0; i < n; i++) {
+		int bit = (int)(i * 1200u / 8000u);
+		int v = even[i] < 0 ? -even[i] : even[i];
+		if (bit >= 8 && bit < 16)
+			peak_mark = v > peak_mark ? v : peak_mark;
+		else
+			peak_space = v > peak_space ? v : peak_space;
+		// the oscillator is the same: only the amplitude differs, so every sample keeps its sign
+		phase_same = phase_same && ((even[i] > 0) == (plain[i] > 0) || plain[i] == 0 || even[i] == 0);
+	}
+	CHECK(peak_space >= 990 && peak_space <= 1000, "space peak %d", peak_space);
+	CHECK(peak_mark >= 1480 && peak_mark <= 1500, "mark peak %d (1.5 times)", peak_mark);
+	CHECK(phase_same, "phase continuous across the change of amplitude");
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 0xFFFF);	// 16 times: held at full scale, not wrapped
+	CHECK(afsk_mod(&m, tones, 24, 30000, even, 200) == n, "large gain");
+	int top = 0;
+	bool clipped = true;
+	for (size_t i = 0; i < n; i++) {
+		int v = even[i] < 0 ? -even[i] : even[i];
+		top = v > top ? v : top;
+		clipped = clipped && ((even[i] > 0) == (plain[i] > 0) || plain[i] == 0 || even[i] == 0);
+	}
+	CHECK(top >= 32700 && top <= 32767, "mark held at full scale: %d", top);
+	CHECK(clipped, "no sample wrapped (its sign follows the plain output)");
 }
 
 // --- APRS formats ---
@@ -1534,7 +1613,9 @@ int main(int argc, char **argv)
 	test_fcs();
 	test_addresses();
 	test_hdlc();
+	test_afsk_bits();
 	test_afsk();
+	test_afsk_mark_gain();
 	test_position_build();
 	test_position_parse();
 	test_mice();

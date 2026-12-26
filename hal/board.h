@@ -333,8 +333,15 @@ static inline bool board_has_battery(void)
 	return (board.caps & CAP_NO_BATTERY) == 0;
 }
 
+// How a helper too large for a copy in every file is defined: weak without link-time optimization, so the linker keeps one
+#if defined(RFOUNDRY_NO_LTO)
+#define BOARD_HELPER	__attribute__((weak))
+#else
+#define BOARD_HELPER	static inline
+#endif
+
 // hz is in one of the radio's bands (board_bands()), and one that may transmit when need_tx
-static inline bool board_in_band(uint32_t hz, bool need_tx)
+BOARD_HELPER bool board_in_band(uint32_t hz, bool need_tx)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
 		const band_t *b = &board_bands()[i];

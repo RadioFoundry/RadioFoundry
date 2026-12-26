@@ -519,16 +519,28 @@ export class F4Stub extends Stub {
 
 	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
 
-	// out from addr in the internal flash, in short PEEKs, one at a time (PIECE)
+	// out from addr in the internal flash, in short PEEKs, one at a time (PIECE). A reply of another length answers an
+	// earlier request: dropped, with whatever else is still on its way, and asked again. True when any piece was asked
+	// again: a late reply of the same length could then pass for the next piece
 	async readPieces(out, addr, { progress = () => {}, signal, retries = this.retries } = {}) {
-		for (let o = 0; o < out.length; o += PIECE) {
+		const before = this.retried;
+		let again = false;
+		for (let o = 0, wrong = 0; o < out.length; o += PIECE) {
 			if (signal?.aborted) throw new StubError("stopped");
 			const n = Math.min(PIECE, out.length - o);
 			const r = await this.peek(addr + o, n, { retries });
-			if (r.length !== n) throw new StubError(`PEEK reply is ${r.length} bytes, wanted ${n}`);
+			if (r.length !== n) {
+				if (wrong++ >= retries) throw new StubError(`PEEK reply is ${r.length} bytes, wanted ${n}`);
+				again = true;
+				await this.drain(500);
+				o -= PIECE;
+				continue;
+			}
+			wrong = 0;
 			out.set(r, o);
 			progress(o + n, out.length);
 		}
+		return again || this.retried !== before;
 	}
 
 	// READ requests into out; true when any of them had to be asked again. On the radio's own USB port one reply cut
@@ -543,13 +555,13 @@ export class F4Stub extends Stub {
 			const errors = this.s.lineErrors || 0;
 			try {
 				if (this.pieces && mem === MEM_INTERNAL) {
-					retried = true;		// the caller checks the CRCs
 					const from = a;
-					await this.readPieces(out.subarray(from - addr), from, { signal, progress: (d) => {
+					// each piece is checked by its frame: the caller checks the CRCs only after one was asked again
+					if (await this.readPieces(out.subarray(from - addr), from, { signal, progress: (d) => {
 						a = from + d;
 						fails = 0;
 						progress(a - addr, n);
-					} });
+					} })) retried = true;
 					continue;
 				}
 				const count = Math.min(pack, (addr + n - a) / BLOCK);
@@ -763,7 +775,10 @@ export class F4Stub extends Stub {
 		}
 		let written = 0, same = 0;
 		for (const [n, part] of parts.entries()) {
+			const was = this.touched;
 			const r = await this.writePart(part, plans[n]);
+			// a part committed says nothing of the parts after it: one an earlier install cut short stays so
+			if (n < parts.length - 1) this.touched ||= was;
 			written += r.written;
 			same += r.same;
 		}

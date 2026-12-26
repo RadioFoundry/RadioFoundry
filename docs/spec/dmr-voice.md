@@ -340,10 +340,15 @@ header after the voice LC headers, and every voice burst encrypted from burst A 
 hook, no key, no MI) with `DMR_TX_ERR_CRYPT`, and never sends it in the clear. If the key goes away during an over,
 its voice goes out as silence.
 
-Burst F's field is written by the modem driver (`hal_dmr_modem_t.set_burst_f`, before `tx_begin`). TX to a receiver
+The modem driver writes burst F's field from the PI header it sends (`dmrFecPrivacyFieldOfHeader`). TX to a receiver
 of another make needs it: without it such a receiver played the first superframe and then noise, and through a
 repeater the over played garbled. Between two radios running this firmware it isn't needed, since our RX counts from
-the PI header. Which modems have it: [feature-matrix.md](../feature-matrix.md) (the HR_C6000 is #864).
+the PI header. The terminator, the next voice LC header or the next transmission clears the field, so a clear call
+after it carries no key, also one repeated without its header. Which radios have been seen to send it: the `dmr_aes`
+row of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio). A single frequency repeater or a hotspot
+passes on the PI header, so the call that goes out has the field too. One joined after its PI header goes out with a
+null message: the repeater doesn't read the key from the voice bursts it hears. The split duplex outbound frames its
+own bursts and keeps the field for each slot (`core/dmr/bsOutbound.c`).
 In an [on-air test](https://github.com/RadioFoundry/RadioFoundry/pull/758#issuecomment-7090126707), one repeater
 preserved the PI header and MI fragments but replaced burst F's field on its outbound. A late joiner there can
 receive the MI fragments without receiving the algorithm and key ID from burst F.
@@ -464,6 +469,7 @@ keeps its window centered on the channel. Where a board's window was measured is
 |---|---|
 | `tools/dmr_rx_sweep.py` | Steps a chip register (debug link CHIP_REG), or one bit field of it (`--field HI:LO`), through values while the SDR bench sends speech, over bench levels, deviations and carrier offsets (`--detune` makes the offset by tuning the radio away instead); ranks the values by their worst cell. About three minutes a grid |
 | `test_dmr_audio_rx_strong` | The bench's simplex speech at -75 and -55 dBm at the radio: 95 % of the frames and at most 0.2 corrected bits a frame at each (a level the bench can't reach is left out) |
+| `test_dmr_audio_rx_strong_peer` | A second radio (`--strong-peer-port`) a few meters away sends one call: the radio reads -40 dBm or more (else it fails), plays the call with 95 % of the frames sent decoded without error and its audio peak at least 1000 (with modem voice: 95 % of the voice bursts), and its RSSI in the second half stays within 12 dB of the first second |
 | `test_dmr_audio_rx_deviation` | The bench's speech at 0.85 and 1.15 of the standard deviation, at -100 dBm at the radio: 95 % of the frames and at most 0.8 corrected bits a frame, both ways |
 | `test_dmr_audio_rx_offset_wide` | The bench's speech with its carrier 2.5 kHz below and above the channel, at -100 dBm at the radio: 90 % of the frames and at most 2 corrected bits a frame, both ways |
 

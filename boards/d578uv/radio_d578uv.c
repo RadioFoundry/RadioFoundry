@@ -43,6 +43,7 @@
 // level in its register 8 and values written once at start-up. What a shift register bit does is inferred.
 #include "d578uv.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_key_listen.h"
 #include "config.h"
 #include "pins.h"
 #include "mcu_io.h"
@@ -89,7 +90,7 @@
 #define UHF_FROM_HZ		D578UV_UHF_FROM_HZ
 // Chip GPIO (0x25) at init: chip 0, chip 1
 #define GPIO_A_INIT		0x0001u
-#define GPIO_B_INIT		(0x0033u | GPIO_B_RX_TAP)
+#define GPIO_B_INIT		(0x0031u | GPIO_B_RX_TAP)	// side A's audio gate shut: audio_route() opens it
 // Chip 0 GPIO bits: 3/6 side A's complementary band pair (UHF sets 3, VHF 6), 7/4 side B's (UHF sets 7, VHF 4; both
 // clear with side B off); 5 set while transmitting above 300 MHz, cleared at TX end (inferred); 1 the fan, high = on:
 // while transmitting or while the PA is hot (fan_poll), the radio's "Fan Open" menu setting "Both"; 2 the GPS module's
@@ -341,7 +342,6 @@ static uint8_t rx_threshold;		// RSSI below which a signal counts as lost
 // -114 dBm); with no signal the RSSI read 82-87
 #define DMR_CARRIER_BELOW	10u
 static uint8_t dmr_threshold;
-static volatile uint8_t backlight_reg = 0xFFu;	// the PA5 device's register 8 as last asked (full until the UI sets it)
 
 // ---- The RF bus: shared clock and data, one enable per chip ----
 
@@ -415,8 +415,6 @@ static void aux_write(uint8_t addr, uint8_t val)
 	bus_unlock(s);
 }
 
-#define AUX_BACKLIGHT		0x8u
-
 #if D578UV_RF_WX
 #define PROBE_TRIES		101u	// rounds of both classes: an answering chip answers at once, the rest for a slow start
 #define WX_GPIO_OUTPUTS		0x00FFu	// the outputs this board uses (bits 0-7 of the QA4818N's 0x25 have the same index)
@@ -472,10 +470,10 @@ void d578uv_bus_init(void)
 		rfbus_write(&b.bus, QA4818_REG_ENABLE, QA4818_ENABLE_OFF);
 	}
 	// The RF chips' GPIO set before the baseband's boot, in this order; the boot works only with them (tested on a
-	// radio)
+	// radio). Side A's audio gate (GPIO_B_A_AUDIO) stays shut, so the chips' set-up isn't heard
 	static const struct { uint8_t chip, reg; uint16_t v; } boot_gpio[] = {
 		{ 0, 0x26, 0x0000 }, { 0, 0x27, 0x0000 }, { 0, 0x25, 0x0001 },
-		{ 1, 0x26, 0x0000 }, { 1, 0x27, 0x0000 }, { 1, 0x25, 0x0033 }, { 1, 0x25, 0x00B3 },
+		{ 1, 0x26, 0x0000 }, { 1, 0x27, 0x0000 }, { 1, 0x25, 0x0031 }, { 1, 0x25, 0x00B1 },
 		{ 3, 0x26, 0x1111 }, { 3, 0x27, 0x0011 }, { 3, 0x25, 0x0000 },
 	};
 	for (unsigned i = 0; i < sizeof boot_gpio / sizeof boot_gpio[0]; i++) {
@@ -501,9 +499,13 @@ void d578uv_bus_init(void)
 // The radio's five levels (front_io.h); 0 at the core's power-off. The panel stays awake
 void d578uv_backlight(uint8_t percent)
 {
-	uint8_t code = backlight_code(percent);
-	backlight_reg = code;
-	aux_write(AUX_BACKLIGHT, code);
+	aux_write(AUX_BACKLIGHT, backlight_code(percent));
+}
+
+// Once, at the board's start: again later it would turn the lit screen off
+void d578uv_aux_init(void)
+{
+	aux_start(aux_write);
 }
 
 // ---- Shift register: 8 bits LSB first, PE5 held high (no latch pulse) ----
@@ -553,6 +555,16 @@ void d578uv_status_led(uint8_t which, bool on)
 {
 	uint8_t bit = which == LED_RED ? SR_LED_RED : which == LED_GREEN ? SR_LED_GREEN : SR_LED_BLUE;
 	sr_set(on ? bit : 0, on ? 0 : bit);
+}
+
+// Before the rail comes up: the speaker amplifier muted (its line floats from the reset) and the shift register's
+// outputs off, the receive audio gate among them, but the Bluetooth module's supply on
+void d578uv_audio_off(void)
+{
+	mcu_pin_out(PIN_SPK_MUTE, true, false);
+	mcu_pin_out(PIN_SR_LATCH, true, false);
+	sr = SR_BOOT;
+	sr_shift(sr);
 }
 
 // The standby (power_d578uv.c): every shift register output off
@@ -2358,10 +2370,7 @@ static void init(void)
 	mcu_pin_out(PIN_TX_ENABLE, false, false);
 	mcu_dac_init(0);
 	mcu_pin_out(PIN_RF_SPLIT, false, false);
-	mcu_pin_out(PIN_SPK_MUTE, true, false);
-	mcu_pin_out(PIN_SR_LATCH, true, false);
-	sr = SR_BOOT;
-	sr_shift(sr);
+	sr_shift(sr);	// again with the rail up: whether the register is on it isn't known
 
 	d578uv_bus_init();
 	model = d578uv_model_find((const uint8_t *)MCU_FLASH_START, (uint32_t)(uintptr_t)__app_base - MCU_FLASH_START, model_name);
@@ -2416,16 +2425,6 @@ static void init(void)
 	bus_unlock(s);
 	chip_off(1, c1);
 	chip_off(3, c3);
-
-	// The PA5 device's start-up writes, in this order. Register 8 (the backlight) keeps the level the start-up
-	// already set, so the screen doesn't go dark while the radio starts
-	static const uint8_t aux_init[][2] = {
-		{ 0x9, 0 }, { 0x3, 0xFF }, { 0xF, 0xFF }, { AUX_BACKLIGHT, 0 }, { 0xC, 0 }, { 0x2, 0 }, { 0xA, 0 },
-		{ 0x6, 0 }, { 0xE, 0 }, { 0x1, 0 },
-	};
-	for (size_t i = 0; i < sizeof(aux_init) / sizeof(aux_init[0]); i++) {
-		aux_write(aux_init[i][0], aux_init[i][0] == AUX_BACKLIGHT ? backlight_reg : aux_init[i][1]);
-	}
 
 #if D578UV_LEVEL_IC
 	mcu_pin_out(PIN_LEVEL_DATA, false, false);
@@ -2494,8 +2493,7 @@ static void rx_sleep(bool sleep)
 // The digital TX-on: chips off, chip 0 to hz with the digital set, keyed, band bits, 10 ms, then the
 // PA is the bursts'. Called before the modem's transmission starts (the core's order), held until tx_off()
 static uint16_t dmr_tx_dac;	// the DAC word of the last dmr_tx, for dmr_wake_listen to key again with
-static bool dmr_listen_first;	// dmr_wake_listen(true) before tx(): the next DMR tx() only arms
-static bool dmr_armed;		// that tx() armed: dmr_wake_listen(false) keys, tx_off() has nothing to undo
+static key_listen_t key_listen;	// when dmr_wake_listen keys and when it receives
 
 static bool dmr_tx(uint32_t hz, uint16_t dac)
 {
@@ -2504,7 +2502,6 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 		return false;
 	}
 	transmitting = true;
-	dmr_armed = false;
 	dmr_tx_dac = dac;
 	tx_hz = hz;	// the modem's set-up for this transmission reads it (d578uv_tx_hz)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
@@ -2555,9 +2552,7 @@ static void mic_gain(int8_t db)
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
 #if CONFIG_DMR
-	bool listen_first = dmr_listen_first;	// for this tx() only, refused or not
-
-	dmr_listen_first = false;
+	bool listen_first = key_listen_tx(&key_listen);	// for this tx() only, refused or not
 #endif
 	if (!board_in_band(hz, true)) {
 		return false;
@@ -2598,7 +2593,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		if (listen_first) {	// still receiving: the first burst keys (dmr_wake_listen)
 			dmr_tx_dac = dac;
 			tx_hz = hz;
-			dmr_armed = true;
+			key_listen_arm(&key_listen);
 			return true;
 		}
 		return dmr_tx(hz, dac);
@@ -2860,12 +2855,12 @@ static void tx_off(void)
 	fm_top = 0;
 #if CONFIG_DMR
 	burst_disarm();
-	dmr_listen_first = false;
-	if (dmr_armed && !transmitting) {
-		dmr_armed = false;	// never keyed: the receiver is as rx() left it
-		return;
+	bool armed = key_listen.armed;
+
+	key_listen_end(&key_listen);
+	if (armed && !transmitting) {
+		return;		// never keyed, or receiving after a wake-up burst: the receiver is as rx() left it
 	}
-	dmr_armed = false;
 #endif
 	pa_off();
 	if (aux != AUX_NONE) {
@@ -2896,18 +2891,8 @@ static void tx_off(void)
 // radio could not hear the repeater answer
 static void dmr_wake_listen(bool listen)
 {
-	if (!listen && dmr_listen_first) {
-		dmr_listen_first = false;	// the key-up was refused before tx() (dmr_call_key_refused): nothing to key
-		return;
-	}
-	if (listen && !transmitting && !dmr_armed) {
-		dmr_listen_first = true;	// before tx() (dmr_call_key_listening): that tx() only arms
-		return;
-	}
-	if (listen && !transmitting) {
-		return;	// armed, still receiving
-	}
-	if (listen) {
+	switch (key_listen_set(&key_listen, transmitting, listen)) {
+	case KEY_LISTEN_RECEIVE: {
 		// A lone burst's modulation outlasts the burst line by 4.5 ms and PE6 by 5.8 ms (top of this file): off at the
 		// line's fall would cut the end of every wake-up CSBK
 		uint32_t fall_us = burst_fall_us;
@@ -2915,8 +2900,16 @@ static void dmr_wake_listen(bool listen)
 		while (fall_us != 0 && hal_micros() - fall_us < 6500u)
 			;
 		tx_off();
-	} else {
-		(void)dmr_tx(tx_hz, dmr_tx_dac);	// refused: the burst goes without the PA and the wake-up tries again
+		key_listen_arm(&key_listen);	// after tx_off(), which ends a pending key-up
+		break;
+	}
+	case KEY_LISTEN_KEY:
+		if (!dmr_tx(tx_hz, dmr_tx_dac)) {
+			key_listen_arm(&key_listen);	// refused: the burst goes without the PA and the wake-up tries again
+		}
+		break;
+	case KEY_LISTEN_NONE:
+		break;
 	}
 }
 #endif

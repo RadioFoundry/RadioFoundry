@@ -5,8 +5,8 @@
 #include "sct_dmr.h"
 #include "sct_pkt.h"
 #include "debuglink/dlog.h"
-#include "fec/crc16.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 #define TXQ_DEPTH	8
 #define LC_BYTES	9
@@ -110,6 +110,13 @@ static struct {
 	bool aux_have;
 	uint8_t aux_w[16];
 	uint8_t emb_lc[LC_BYTES];
+	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
+	bool f_due;		// ... to send before its voice starts
+	bool f_wait;		// ... sent at f_ms, not answered yet
+	bool f_owed;		// ... its answer is late: the next frame answer is it
+	bool f_held;		// the chip may hold a field other than 0
+	bool f_was;		// ... before the one sent last: a refused field changes nothing
+	uint32_t f_ms;
 	uint32_t done_ms;	// TX_DRAIN: report TX_DONE by then if the chip stays silent
 	bool drain_heard;	// ... a packet came since the drain began
 
@@ -120,7 +127,7 @@ static struct {
 	bool slot_verified;	// a repeater's outbound: DMR_SLOT_FOUND said its slot numbering is settled, since the last return to receive
 	bool fec_err;		// the last NEW_EVENT was a data sync with an FEC error
 	struct {
-		uint16_t crc;	// over the blocks so far
+		uint16_t crc;	// the register over the blocks so far
 		uint8_t left;	// blocks to come; 0: none open
 		bool ok;	// none of them failed
 	} udt[2];		// each slot's UDT (udt_crc)
@@ -131,6 +138,7 @@ static struct {
 	uint32_t hunt_ms;
 	bool rehunted;			// that hunt was long and has been started over once
 	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
+	bool ticked[2];			// tick_ms holds one
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
@@ -233,6 +241,8 @@ static struct {
 	} field;
 	// The report log (sct_dmr_report_log): the field IDs the bench asked to see, SCT_DMR_LOG_ALL for every one
 	uint8_t log_id[SCT_DMR_LOG_IDS];
+
+	uint16_t mbc_crc[2];	// per slot: CRC register over an MBC's continuations before the last
 
 	sct_dmr_stats_t st;
 } s;
@@ -712,7 +722,7 @@ static __attribute__((noinline)) bool aux_send(void)
 {
 	const uint8_t *x = s.port->tx_aux;
 	sct_pkt_t p;
-	uint8_t k = s.aux_n < 4 ? s.aux_n : 3;
+	uint8_t k = s.aux_n;
 	uint16_t a = (uint16_t)((x[0] << 8 | x[1]) + k * 8);
 
 	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
@@ -722,9 +732,10 @@ static __attribute__((noinline)) bool aux_send(void)
 	return send(&p);
 }
 
+// Four alias LCs leave no room: the alias stays whole
 static bool aux_ok(void)
 {
-	return s.port->tx_aux_ok == NULL || s.port->tx_aux_ok();
+	return s.aux_n < 4 && (s.port->tx_aux_ok == NULL || s.port->tx_aux_ok());
 }
 
 // Whether this LC goes in a voice frame (tx_aux)
@@ -756,12 +767,57 @@ static bool lc_frame(bool first)
 	return true;
 }
 
+// Burst F's field is out and not answered: a wait left from a transmission that ended counts no more
+static bool f_out(void)
+{
+	return s.f_wait && s.tx != TX_IDLE;
+}
+
+// The answer to burst F's field, also one that comes after its voice started: taken for the voice start's, a refusal
+// would end the call. False: nothing was owed, so the answer is a frame's
+static bool f_answered(bool ok)
+{
+	if (s.tx == TX_IDLE || (!s.f_wait && !s.f_owed))
+		return false;
+	// A late answer can be the voice start's, with the field's lost: only one in time says what the chip holds. Else a
+	// key it may hold stays marked, and the next clear call clears it
+	if (s.f_wait)
+		s.f_held = ok ? s.f_info != 0 : s.f_was;
+	s.f_wait = false;
+	s.f_owed = false;
+	return true;
+}
+
+// Burst F's field, before the call's voice starts. No burst of its own: no slot is counted for it, and the call goes on
+// when the chip refuses it
+static bool send_burst_f(void)
+{
+	const uint8_t d[2] = { (uint8_t)(s.f_info >> 8), (uint8_t)s.f_info };
+	sct_pkt_t p;
+
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add_frame(&p, SCT_PROP_BURST_F, d, sizeof(d));
+	if (!send(&p))
+		return false;
+	s.f_due = false;
+	s.f_was = s.f_held;
+	s.f_held = s.f_held || s.f_info != 0;
+	s.f_wait = true;
+	s.f_owed = false;
+	s.f_ms = s.now;
+	return true;
+}
+
 // The next queued burst, when the chip is ready for it
 static void tx_pump(void)
 {
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
-	while (s.q_count != 0 && !s.mode_wait && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
+	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
+	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
+	    !send_burst_f())
+		return;		// the link didn't take it: the next poll tries again, and the voice waits
+	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
 
 		if (b->kind == DMR_BURST_VOICE) {
@@ -800,6 +856,13 @@ static void tx_pump(void)
 		if (n == 0 || b->len < n) {
 			q_pop();	// nothing the chip can send (USBD, EMPTY) or a short payload
 			continue;
+		}
+		uint8_t f[4];
+
+		if (dmrFecPrivacyFieldOfHeader(b->kind, b->payload, b->len, f)) {
+			s.f_info = dmrFecPrivacyFieldInfo((uint32_t)f[0] << 24 | (uint32_t)f[1] << 16 | (uint32_t)f[2] << 8 |
+							  f[3]);
+			s.f_due = s.f_info != 0 || s.f_held;
 		}
 		if (b->kind == DMR_BURST_VOICE_LC_HEADER && !s.lc_new)
 			memcpy(s.emb_lc, b->payload, LC_BYTES);	// the embedded LC is the header's until told otherwise
@@ -906,6 +969,10 @@ static void tx_step(void)
 		s.st.tx_timeouts++;
 		frame_slot();
 	}
+	if (s.f_wait && (int32_t)(s.now - s.f_ms) >= SCT_DMR_F_WAIT_MS) {
+		s.f_wait = false;
+		s.f_owed = true;
+	}
 	tx_pump();
 	if (last_burst_over()) {
 		s.st.tx_early++;
@@ -934,13 +1001,13 @@ static uint16_t crc_mask(uint8_t kind)
 {
 	switch (kind) {
 	case DMR_BURST_PI_HEADER:
-		return 0x6969;
+		return DMR_CRC_MASK_PI;
 	case DMR_BURST_CSBK:
-		return 0xA5A5;
+		return DMR_CRC_MASK_CSBK;
 	case DMR_BURST_MBC_HEADER:
-		return 0xAAAA;
+		return DMR_CRC_MASK_MBC_HDR;
 	case DMR_BURST_DATA_HEADER:
-		return 0xCCCC;
+		return DMR_CRC_MASK_DATA_HDR;
 	default:
 		return 0;
 	}
@@ -1041,9 +1108,10 @@ static void slot_tick(int8_t ts, bool frame)
 	if (ts == 1 || ts == 2) {
 		uint8_t i = ts == 2 ? 1 : 0;
 
-		if (frame && s.tick_ms[i] != 0 && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
+		if (frame && s.ticked[i] && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
 			return;
-		s.tick_ms[i] = s.now | 1u;
+		s.tick_ms[i] = s.now;
+		s.ticked[i] = true;
 	}
 	// DMR_SLOT_FOUND comes for any repeater, whatever its color code, and the stack takes ticks that alternate as ours
 	// being up: another's go with no slot
@@ -1062,7 +1130,7 @@ static void udt_crc(uint8_t slot, dmr_burst_t *b)
 		bool udt = b->crc_ok && b->len >= 10 && (b->payload[0] & 0x0F) == 0;
 
 		s.udt[slot].left = udt ? (uint8_t)((b->payload[8] & 3) + 1) : 0;
-		s.udt[slot].crc = FEC_CRC_CCITT_START;
+		s.udt[slot].crc = 0;
 		s.udt[slot].ok = true;
 		return;
 	}
@@ -1075,9 +1143,9 @@ static void udt_crc(uint8_t slot, dmr_burst_t *b)
 	bool last = --s.udt[slot].left == 0;
 
 	s.udt[slot].ok = s.udt[slot].ok && b->crc_ok;
-	s.udt[slot].crc = fec_crc_ccitt_more(s.udt[slot].crc, b->payload, last ? 10 : 12);
+	s.udt[slot].crc = fec_crc_ccitt_run(s.udt[slot].crc, b->payload, last ? 10 : 12);
 	if (last && b->payload[10] == 0 && b->payload[11] == 0) {
-		uint16_t crc = (uint16_t)(s.udt[slot].crc ^ (s.udt[slot].ok ? 0u : 0xFFFFu));
+		uint16_t crc = (uint16_t)(s.udt[slot].crc ^ (s.udt[slot].ok ? 0xFFFFu : 0u));
 
 		b->payload[10] = (uint8_t)(crc >> 8);
 		b->payload[11] = (uint8_t)crc;
@@ -1197,13 +1265,23 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		uint16_t mask = crc_mask(b.kind);
 
 		// An MBC continuation comes as 12 octets with the CRC zeroed, and its CRC has no mask: left as it came,
-		// every MBC failed the stack's check
+		// every MBC failed the stack's check. That CRC is the last block's (LB set) and covers every
+		// continuation: one before the last keeps its 12 octets, all data
+		uint16_t *run = &s.mbc_crc[b.ts == 2];
 		bool cont = b.kind == DMR_BURST_MBC_CONT && n == 12;
 
-		if ((mask != 0 && n == 10) || cont) {
+		if (b.kind == DMR_BURST_MBC_HEADER)
+			*run = 0;
+		if (cont && !(b.payload[0] & 0x80u)) {
+			*run = fec_crc_ccitt_run(*run, b.payload, 12);
+		} else if ((mask != 0 && n == 10) || cont) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
-			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
+			uint16_t crc = (uint16_t)(~fec_crc_ccitt_run(cont ? *run : 0, b.payload, 10) ^ mask ^
+						  (b.crc_ok ? 0u : 0xFFFFu));
+
+			if (cont)
+				*run = 0;
 
 			b.payload[10] = (uint8_t)(crc >> 8);
 			b.payload[11] = (uint8_t)crc;
@@ -1329,6 +1407,8 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
+	if (f_answered(false))
+		return;
 	s.waiting = false;	// the next one may go
 	if (s.voice_start)
 		tx_reject();
@@ -1351,9 +1431,10 @@ static void x_rx_lock_slot(int8_t ts);
 static void rx_ack(uint8_t id, uint8_t code)
 {
 	if (id == SCT_F_DATA_FRAME) {
-		if (code == SCT_ACK_OK)
-			frame_taken();
-		else
+		if (code == SCT_ACK_OK) {
+			if (!f_answered(true))
+				frame_taken();
+		} else
 			frame_refused(code);
 		return;
 	}
@@ -1382,7 +1463,7 @@ static void rx_status(uint8_t code)
 	case SCT_ACK_OK:
 		break;
 	case SCT_ACK_RESET_READY:
-		if (s.waiting) {	// a frame out: its refusal (a frame the chip can't send is answered so)
+		if (s.waiting || f_out()) {	// a frame out: its refusal (a frame the chip can't send is answered so)
 			frame_refused(code);
 			break;
 		}
@@ -1399,8 +1480,10 @@ static void rx_status(uint8_t code)
 		// the start goes again (resync_step)
 		s.resync = true;
 		s.resync_ms = s.now;
-		if (s.waiting) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
+			if (s.waiting)
+				s.f_owed = false;	// the frame out is lost too
 			frame_refused(code);
 			break;
 		}
@@ -1418,7 +1501,7 @@ static void rx_status(uint8_t code)
 		break;
 	}
 	default:
-		if (s.waiting) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
 			frame_refused(code);
 			break;
@@ -1487,7 +1570,7 @@ static void rx_event(uint8_t code)
 // The engine has a packet of its own out or queued (a frame, the start, WORK_MODE): a general-error ACK may be its
 static bool engine_busy(void)
 {
-	return s.waiting || s.start_wait || s.mode_wait || s.q_count != 0;
+	return s.waiting || f_out() || s.start_wait || s.mode_wait || s.q_count != 0;
 }
 
 // The answer to the field a board asked for. Not the engine's: a refusal isn't counted as a NAK. A general-error ACK
@@ -2482,11 +2565,15 @@ static bool start_failed(const sct_pkt_t *p)
 	return true;
 }
 
-static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+// Starts DMR on the chip. standing is true when the engine itself repeats a start the core already made (after a
+// chip boot, sct_dmr_restarted, or a resync, sct_dmr_poll): the core counts DMR as on, so a failure here must stay a
+// fault that the next chip restart retries, as start_failed does. With standing false (the core's own start) a
+// failure is reported to the core, which then counts DMR as off.
+static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, bool standing)
 {
 	if (s.port == NULL)
 		return false;
-	// A chip booting again after a fault: the start stands like a refused one, and sct_dmr_restarted starts the engine
+	// The chip is still booting: nothing is sent. The start stands, and sct_dmr_restarted starts the engine after the boot
 	bool up = s.port->ready == NULL || s.port->ready(s.port->ctx);
 	sct_pkt_t p;
 
@@ -2532,6 +2619,10 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 		return true;
 	}
 	if (!chip_enter()) {
+		// The port refused enter, so nothing can be sent. A standing start becomes a fault, and the next chip
+		// restart tries again. Without this, started would clear and DMR would stay off with no fault shown
+		if (standing)
+			return start_failed(NULL);
 		s.start_wait = false;
 		s.running = false;
 		s.started = false;
@@ -2566,6 +2657,11 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	if (s.running)
 		send_tx_fields();
 	return s.running;
+}
+
+static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+{
+	return start_engine(cfg, cb, ctx, false);
 }
 
 static void x_stop(void)
@@ -2691,6 +2787,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.paced = false;
 	s.voice_on = false;
 	s.lc_new = false;
+	s.f_info = 0;
+	s.f_due = s.f_held;
+	s.f_wait = false;
+	s.f_owed = false;
 	vf_clear();
 	vf_route();
 	return true;
@@ -2889,11 +2989,14 @@ void sct_dmr_poll(uint32_t now_ms)
 	if (s.restart && s.running && (int32_t)(now_ms - s.restart_ms) >= SCT_DMR_RESTART_MS) {
 		dmr_config_t c = s.cfg;
 		bool retried = s.start_retried;
+		int8_t slot = s.rx_slot;	// the start clears the lock, and the stack sets it only on its own start
 
 		s.restart = false;
 		if (s.tx != TX_IDLE)
 			tx_reject();
-		x_start(&c, s.cb, s.cb_ctx);
+		// Also for a start that stands as a fault, as in sct_dmr_restarted: the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
+			x_rx_lock_slot(slot);
 		s.start_retried = retried;
 	}
 	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip
@@ -3360,10 +3463,11 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		s.running = false;	// nothing goes to a chip that didn't boot; started stays, so the next restart starts
 	} else if (s.started) {
 		dmr_config_t c = s.cfg;
-		int8_t slot = s.rx_slot;	// x_start clears the lock
+		int8_t slot = s.rx_slot;	// the start clears the slot lock, so keep it to lock again
 
 		s.running = false;
-		if (x_start(&c, s.cb, s.cb_ctx) && s.running && slot != 0)
+		// Also for a start that stands as a fault: nothing is sent then, and the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
 			x_rx_lock_slot(slot);
 	} else {
 		// Not started (FM): nothing is asked that the chip could answer, so the boot is its answer. Kept, the fault

@@ -34,6 +34,7 @@
 #include <stdbool.h>
 #include "config.h"
 #include "hrc7000.h"
+#include "hal_traits.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
 #include "modem/hrc_common/hrc_voice_seq.h"
@@ -87,6 +88,7 @@ typedef struct {
 	uint32_t ts_tx_ints, ts_rx_ints, sys_ints, rftx_ints;
 	uint32_t rx_voice, rx_lc_header, rx_terminator, rx_csbk, rx_data, rx_idle;
 	uint32_t rx_crc_err;	// delivered with a bad flag: the receivers check what they take
+	uint32_t rx_settle;	// voice bursts sliced again as the receiver settled after one of ours (BOARD_RX_SETTLES)
 	uint32_t rx_unusable;	// RC or no type: dropped
 	uint32_t late_entry;	// system interrupt bit 2
 	uint32_t slot_abnormal;	// bits 5, 6, 16
@@ -123,6 +125,7 @@ typedef struct {
 	uint8_t txb_deframe_ms;	// rx_deframe_ms when it armed
 	uint16_t txa_rx_us;	// first TX tick of an aligned start: 0.1 ms after the last receive tick
 	uint8_t txa_est;	// ... its TC estimate (repeater) or LAYER2_STATUS b31 (SFR) in b0, the next slot ours in b1
+	uint8_t rx_call_resets;	// receiver restarts with the protocol layer reset: a call had no terminator (wraps)
 } hrc7000_dmr_stats_t;
 
 typedef struct {
@@ -167,6 +170,7 @@ typedef struct {
 	// Each chip slot with a voice call on it (bit n: chip slot n), and its last voice burst or header: each gets the
 	// voice-access flag. Two at once for an SFR user, who hears the talker's copy and the repeat (modem-hrc7000.md 5.3)
 	uint8_t voice_slots;
+	uint8_t voice_open;	// chip slots (bit n) with voice heard and no terminator since: chip_rx_restart clears the chip's call
 	uint32_t voice_slot_tick[2];
 	int8_t tc_slot[2];	// TS (1/2) of each chip slot, learned from BS-sync bursts (TC), 0 unknown
 	bool rx_bs;		// the last burst taken was BS-sourced (a repeater, or a direct mode sender with BS sync)
@@ -196,6 +200,9 @@ typedef struct {
 	bool tx_end_req, tx_abort_req;
 	uint8_t tx_wait;
 	uint32_t tx_last_arm;	// tick of the last burst armed
+#if RFOUNDRY_RX_SETTLES
+	uint32_t tx_prev_arm;	// and of the one before
+#endif
 	bool tx_any;
 	bool tx_listen;		// the other slot is received while we send (an SFR's inbound slot)
 	bool listen_voice;	// a voice call was heard on that slot: receive it with the voice-access flag
@@ -208,8 +215,6 @@ typedef struct {
 	uint8_t next_voice;
 	uint8_t emb_lc[9];
 	bool emb_set;
-	uint8_t burst_f[4];	// burst F's embedded field when burst_f_set, else the chip's RC encoder fills it
-	bool burst_f_set;
 	uint8_t call_lc[9];	// LC of the last voice header sent (embedded LC when none was set)
 	// RF / PA
 	bool rf_tx;
@@ -264,8 +269,6 @@ int8_t hrc7000_dmr_tx_fill(hrc7000_dmr_t *e, const dmr_tx_burst_t *b);
 void hrc7000_dmr_tx_end(hrc7000_dmr_t *e);
 void hrc7000_dmr_tx_abort(hrc7000_dmr_t *e);
 void hrc7000_dmr_set_embedded_lc(hrc7000_dmr_t *e, const uint8_t lc[9]);
-// Burst F's 32-bit embedded field (TX RAM 0x29-0x2C, VOICE_EMB_CTRL b1 off) from the next tx_begin; NULL: the chip's RC filler again
-void hrc7000_dmr_set_burst_f(hrc7000_dmr_t *e, const uint8_t field[4]);
 void hrc7000_dmr_set_cc_filter(hrc7000_dmr_t *e, int8_t cc);
 bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e);
 // The latest slot boundary (hal_dmr_modem_t.slot_clock): its tick and time; ts the outbound slot that started there
