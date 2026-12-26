@@ -880,3 +880,25 @@ def test_brightness_override(radio):
     if stored is not None:
         radio.wait_for(lambda v: as_int(v.get("ui.backlight")) == as_int(stored), sections=("link",),
                        what="the stored brightness back")
+
+
+@pytest.mark.feature("ui_navigation")
+def test_key_on_a_dark_screen_only_wakes_it(home):
+    """A key pressed with the backlight off only turns it on, also when it is held longer than the UI task takes to
+    light the screen (100 ms), and the next press acts (#2308). Waits for the backlight time-out."""
+    r = home
+    r.link.wake()
+    try:
+        r.wait_for(lambda v: v.get("ui.backlight") == "0", timeout=130.0, interval=1.0, sections=("link",),
+                   what="the backlight off")
+    except AssertionError:
+        skip("state", "the backlight stays on for over 2 minutes (Settings > Display > Backlight Dim/Off, or a signal)")
+    r.link.key_hold("ok", 300)
+    r.link.wait_keys_idle()
+    time.sleep(0.5)
+    v = ui(r)
+    assert as_int(v.get("ui.backlight")) > 0, "the key didn't turn the backlight on"
+    assert v.get("ui.screen") == "home", "the key that turned the backlight on also acted"
+    r.link.key_hold("ok", 300)
+    r.link.wait_keys_idle()
+    wait_screen(r, "hub", "the next press opens the Hub")

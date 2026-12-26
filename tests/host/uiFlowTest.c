@@ -1910,6 +1910,18 @@ static const flow_t flows_k[] = {
 	  false },
 	{ "P auto power off", "ok 7 7 down ok long:back", "wait:1801000", "poweroff=1", 0, false },
 	{ "P a key keeps it on", "ok 7 7 down ok long:back wait:1700000", "up wait:200000", "poweroff=0", 1, false },
+	{ "P a key on a dark screen keeps it on too", "ok 7 7 down ok long:back wait:1700000", "dark:up wait:200000",
+	  "poweroff=0 pos=3", 1, false },
+	// A key pressed with the backlight off only turns it on, except PTT, Monitor and Emergency (#2308)
+	{ "B dark: OK opens nothing", "", "dark:ok", "screen=home", 1, false },
+	{ "B dark: the next OK opens the Hub", "dark:ok", "ok", "screen=hub", 1, false },
+	{ "B dark: Up keeps the channel", "", "dark:up", "pos=3 screen=home", 1, false },
+	{ "B dark: the knob keeps the channel", "", "dark:enc+", "pos=3 screen=home", 1, false },
+	{ "B dark: holding * doesn't lock", "", "dark:long:quick", "locked=0 toast=", 1, false },
+	{ "B dark: holding * doesn't unlock", "long:quick wait:4000", "dark:long:quick", "locked=1", 1, false },
+	{ "B dark: Monitor acts", "", "dark:mon", "hearall=1", 1, false },
+	{ "B dark: PTT acts", "ok 7 9 down ok long:back long:quick", "dark:ptt", "toast=PTT_is_off", 1, false },
+	{ "B dark: holding Emergency acts", "", "dark:long:emerg", "toast=EMERGENCY_sent", 1, false },
 	{ "P the knob holds it", "ok 7 7 down ok long:back wait:1801000", "offfailed", "poweroff=0 banner=Couldn't", 0,
 	  false },
 };
@@ -2612,27 +2624,6 @@ static void diag_wrap_checks(void)
 	}
 }
 
-// A key with the backlight off only wakes it, except PTT, Monitor and Emergency, which act at once: Emergency sends
-// only its long press, so waking on it alone would lose the alarm
-static void dark_key_checks(void)
-{
-	static const struct { uint8_t action, gesture; bool acts; } cases[] = {
-		{ ACT_EMERGENCY, GESTURE_LONG, true },
-		{ ACT_PTT, GESTURE_DOWN, true },
-		{ ACT_MONITOR, GESTURE_DOWN, true },
-		{ ACT_SELECT, GESTURE_PRESS, false },
-		{ ACT_BACK, GESTURE_LONG, false },
-	};
-	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-		input_event_t ev = { .action = cases[i].action, .gesture = cases[i].gesture };
-		if (ui_app_key_while_dark(&ev) != cases[i].acts) {
-			printf("FAIL dark key %zu: action %u acts %d, want %d\n", i, cases[i].action, !cases[i].acts,
-			    cases[i].acts);
-			fails++;
-		}
-	}
-}
-
 // The volume bar when the knob turns (#354): over whatever screen is open, 3 s after the last change; never at
 // power-up, for an unchanged level, a radio without a knob or the debug link taking over. A radio that only reads the
 // knob's position ("knobpos") shows it too. EP and BVA cases, then a seeded property run: the bar shows exactly when the
@@ -3003,7 +2994,6 @@ int main(void)
 	fm_duplex_home_checks();
 	no_battery_checks();
 	diag_wrap_checks();
-	dark_key_checks();
 	volume_bar_checks();
 	title_row_checks();
 #if CONFIG_UI_COLOR

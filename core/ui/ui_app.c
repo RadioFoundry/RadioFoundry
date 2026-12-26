@@ -2276,7 +2276,8 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	dirty = true;
 }
 
-bool ui_app_key_while_dark(const input_event_t *ev)
+// A key pressed with the backlight off only turns it on, except these
+static bool acts_in_dark(const input_event_t *ev)
 {
 	// PTT and Monitor are live keys; Emergency sends only its long press, so a dark screen must not eat it
 	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_EMERGENCY;
@@ -2348,6 +2349,8 @@ void ui_app_key(const input_event_t *ev)
 	last_key_ms = now;
 	last_use_ms = now;
 	off_warned = false;
+	if (ev->dark && !acts_in_dark(ev))
+		return;		// after the timers: turning the light on is using the radio
 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN && ui_st.locked && !ui_st.ptt_locked) {
 		// The input layer kept this press from the radio (Settings > Key lock > PTT when locked)
 		ui_svc_beep(UI_BEEP_ERROR);
