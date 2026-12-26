@@ -434,7 +434,14 @@ STACK_INFO := -fcallgraph-info=su
 # Keep bitwise CRC loops as written: GCC 15's -foptimize-crc makes each a 256-entry table, which costs flash. GCC 14 and
 # older reject the option, so it goes only to a compiler that takes it
 NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
-COMMON := $(CPUFLAGS) $(OPT) $(NO_CRC_OPT) -g3 -ffunction-sections -fdata-sections -fno-common -MMD -MP \
+# The debug level never changes the image. tools/ci.sh builds its matrix at -g0: -g3 puts every -DCONFIG_* into the
+# preprocessed text, and nothing there reads debug info
+DEBUG_INFO ?= -g3
+# An optional compiler cache: CCACHE=ccache puts it in front of every compile (not the link, and not the TR scan, which
+# is a preprocess). Empty by default; tools/ci.sh sets it when ccache is installed (docs/dev/building.md). CC itself is
+# left alone: print-cc, command -v and the stack check read it
+CCACHE ?=
+COMMON := $(CPUFLAGS) $(OPT) $(NO_CRC_OPT) $(DEBUG_INFO) -ffunction-sections -fdata-sections -fno-common -MMD -MP \
 	$(STACK_INFO) $(TP_PREFIX_MAP)
 CFLAGS_APP := $(COMMON) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wshadow -Wdouble-promotion -Werror=date-time \
 	$(DEFS) $(INCLUDES)
@@ -475,10 +482,12 @@ LTO ?= 0
 LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
 ifeq ($(LTO),1)
-CFLAGS_APP += -flto=auto
+# The compile writes no .ci under LTO (the partitions do, at the link), and ccache won't cache a compile that leaves
+# the file it expects missing: without this none of an LTO build's compiles would hit
+CFLAGS_APP := $(filter-out $(STACK_INFO),$(CFLAGS_APP)) -flto=auto
 LDFLAGS += $(OPT) -flto=auto -flto-partition=one -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
 ifeq ($(LTO_3P),1)
-CFLAGS_3P += -flto=auto
+CFLAGS_3P := $(filter-out $(STACK_INFO),$(CFLAGS_3P)) -flto=auto
 endif
 else
 CFLAGS_APP += -DRFOUNDRY_NO_LTO=1
@@ -578,8 +587,8 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
 	-DRFOUNDRY_GIT_SOURCE=\"$(RFOUNDRY_GIT_SOURCE)\" \
 	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\"
 ifeq ($(LTO),1)
-$(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
-$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ)): CFLAGS_3P += -fno-lto
+$(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto $(STACK_INFO)
+$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ)): CFLAGS_3P += -fno-lto $(STACK_INFO)
 endif
 
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
@@ -602,7 +611,7 @@ $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
 
 $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_APP) -c $< -o $@
+	$(CCACHE) $(CC) $(CFLAGS_APP) -c $< -o $@
 # The TR_<KEY> names a source holds once preprocessed with the build's flags, one a line: the marks its switches keep.
 # -g0 leaves the macro definitions out of the output (only what the code expands counts), and the lines from
 # tr_keys.h, which names every key, are skipped. Piped, not written to a file: the output is large. A failed
@@ -621,14 +630,14 @@ $(BUILD)/core/ui/i18n.o: $(BUILD)/gen/lang_tables.h
 # A third-party source missing here comes from RFOUNDRY_THIRD_PARTY through vpath (platform/third_party.mk)
 $(BUILD)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_3P) -c $< -o $@
+	$(CCACHE) $(CC) $(CFLAGS_3P) -c $< -o $@
 $(BUILD)/third_party/%.o: third_party/%.s
 	@mkdir -p $(dir $@)
-	$(CC) $(CPUFLAGS) -c $< -o $@
+	$(CCACHE) $(CC) $(CPUFLAGS) -c $< -o $@
 # Platform assembly (start-up, RTOS port), preprocessed (.S)
 $(BUILD)/%.o: %.S
 	@mkdir -p $(dir $@)
-	$(CC) $(CPUFLAGS) $(DEFS) $(INCLUDES) -MMD -MP -c $< -o $@
+	$(CCACHE) $(CC) $(CPUFLAGS) $(DEFS) $(INCLUDES) -MMD -MP -c $< -o $@
 
 size: $(TARGET).elf
 	$(SIZE) -A $< | grep -E '^\.(isr_vector|text|rodata|data|bss|ccmram)'
