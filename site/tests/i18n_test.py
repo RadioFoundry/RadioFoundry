@@ -6,13 +6,18 @@ Needs site/requirements.txt (tools/ci.sh runs it with the site build's Python).
 
     python3 site/tests/i18n_test.py
 """
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from rfoundrysite import build, i18n, repo  # noqa: E402
@@ -99,6 +104,171 @@ class Check(unittest.TestCase):
 	def test_languages_file(self):
 		p = self.problems(languages=[{"code": "en", "name": "English"}, {"code": "Spanish", "name": "Español"}])
 		self.assertTrue(any("needs a code" in x for x in p), p)
+
+	def validate(self, languages, **files):
+		"""Run both checks on small JSON fixtures without filling in missing files."""
+		with tempfile.TemporaryDirectory() as tmp:
+			for name, data in dict(files, languages=languages).items():
+				with open(os.path.join(tmp, name + ".json"), "w", encoding="utf-8") as f:
+					json.dump(data, f)
+			return i18n.check(tmp), i18n.missing(tmp)
+
+	def test_malformed_catalogs(self):
+		en, es = {"code": "en", "name": "English"}, {"code": "es", "name": "Español"}
+		one, two = {"default": "en", "languages": [en]}, {"default": "en", "languages": [en, es]}
+		self.assertEqual(self.validate(one, en={"_about": ["x"], "label": "Hello"}), ([], []))
+		for bad in ([], None, 7, "x"):
+			for name, meta, files in (("languages", bad, {}), ("en", one, {"en": bad}), ("es", two, {"en": {}, "es": bad})):
+				with self.subTest(file=name, value=bad):
+					errors, missing = self.validate(meta, **files)
+					self.assertEqual(len(errors), 1)
+					self.assertIn(name + ".json", errors[0])
+					self.assertIn("object", errors[0])
+					self.assertEqual(missing, [])
+		for bad in (7, None, ["x"], {"x": "y"}):
+			with self.subTest(label=bad):
+				self.assertEqual(self.validate(two, en={"label": bad}, es={"label": "Hola"}),
+						 (["site/i18n/en.json label: not a string"], []))
+
+	def test_malformed_languages(self):
+		en = {"code": "en", "name": "English"}
+		for meta in ({}, {"default": "en"}, {"default": "en", "languages": None}, {"default": "en", "languages": {}}):
+			with self.subTest(meta=meta):
+				errors, missing = self.validate(meta)
+				self.assertEqual(len(errors), 1)
+				self.assertIn("languages.json", errors[0])
+				self.assertIn("array" if meta else "default", errors[0])
+				self.assertEqual(missing, [])
+		for bad in (None, "es", ["es"], {"code": 7}, {"code": ["es"]}, {"name": "x"}, {"code": "es", "name": 7}, {"code": "es", "name": ""},
+			    {"code": "es", "name": "Español", "dir": "down"}):
+			with self.subTest(entry=bad):
+				errors, missing = self.validate({"default": "en", "languages": [en, bad]}, en={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("languages[1]", errors[0])
+				self.assertEqual(missing, [])
+		self.assertEqual(self.validate({"default": "en", "languages": [en, {"code": "ar", "name": "x", "dir": "rtl"}]}, en={}, ar={}), ([], []))
+		for bad in (None, 7, ["en"], "", "fr"):
+			with self.subTest(default=bad):
+				errors, missing = self.validate({"default": bad, "languages": [en]}, en={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("default", errors[0])
+				self.assertEqual(missing, [])
+
+	def test_missing_default(self):
+		errors, _ = self.validate({"default": "en", "languages": []})
+		self.assertEqual(len(errors), 1)
+		self.assertIn("default 'en'", errors[0])
+		# every entry malformed: only those are reported, since one of them may be the default's
+		errors, _ = self.validate({"default": "en", "languages": [{"code": "en"}]})
+		self.assertEqual(len(errors), 1)
+		self.assertIn("languages[0]", errors[0])
+
+	def test_missing_default_with_bad_sibling(self):
+		errors, missing = self.validate({"default": "fr", "languages": [{"code": "en", "name": "English"}, None]})
+		self.assertEqual(len(errors), 2)
+		self.assertIn("languages[1]", errors[0])
+		self.assertIn("default", errors[1])
+		self.assertIn("fr", errors[1])
+		self.assertEqual(missing, [])
+
+	def test_repeated_language_codes(self):
+		en, es = {"code": "en", "name": "English"}, {"code": "es", "name": "Español"}
+		for lang in (en, es):
+			with self.subTest(code=lang["code"]):
+				meta = {"default": "en", "languages": [en, es, lang, lang]}
+				errors, missing = self.validate(meta, en={"title": "Hello"}, es={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("duplicate language code " + lang["code"], errors[0])
+				self.assertEqual(missing, ["site/i18n/es.json: 1 key(s) not translated: title"])
+				errors, missing = self.validate(meta, en={}, es=[])
+				self.assertEqual(len(errors), 2)
+				self.assertIn("es.json", errors[1])
+				self.assertEqual(missing, [])
+
+	def test_command(self):
+		en = [{"code": "en", "name": "English"}]
+		for languages, catalog, problem in ((en, [], "en.json: not an object"), (en, {"label": 7}, "en.json label: not a string"),
+						    (None, {}, "languages.json: languages must be an array"), (en, {"label": "Hello"}, None)):
+			with self.subTest(languages=languages, catalog=catalog), tempfile.TemporaryDirectory() as tmp:
+				for name, data in (("languages", {"default": "en", "languages": languages}), ("en", catalog)):
+					with open(os.path.join(tmp, name + ".json"), "w", encoding="utf-8") as f:
+						json.dump(data, f)
+				p = subprocess.run([sys.executable, "-m", "rfoundrysite.i18n", tmp], cwd=repo.path("site"),
+						   capture_output=True, text=True, timeout=30)
+				self.assertEqual(p.stderr, "")
+				self.assertEqual(p.returncode, 1 if problem else 0)
+				lines = p.stdout.splitlines()
+				self.assertEqual(len(lines), 2 if problem else 1)	# the problem, then the summary
+				if problem:
+					self.assertIn(problem, lines[0])
+
+	def test_bad_source_text_does_not_hide_other_problems(self):
+		meta = {"default": "en", "languages": [{"code": "en", "name": "English"}, {"code": "es", "name": "Español"}]}
+		errors, missing = self.validate(meta, en={"bad": 7, "good": "{n}", "title": "Hello", "x.one": "one", "x.other": None},
+						es={"good": "sin número"})
+		self.assertEqual(len(errors), 3)
+		self.assertIn("en.json bad: not a string", errors[0])
+		self.assertIn("en.json x.other: not a string", errors[1])
+		self.assertIn("es.json good: placeholders", errors[2])
+		self.assertEqual(missing, ["site/i18n/es.json: 1 key(s) not translated: title"])
+
+	def test_unreadable_file_is_reported_once(self):
+		for name in ("languages", "en", "es"):
+			for data in (b"{", b'{"x": "a", "x": "b"}', b'{"x": "\xff"}', None):
+				with self.subTest(file=name, data=data), tempfile.TemporaryDirectory() as tmp:
+					catalogs(tmp, {})
+					path = os.path.join(tmp, name + ".json")
+					os.remove(path)
+					if data is not None:
+						with open(path, "wb") as f:
+							f.write(data)
+					errors = i18n.check(tmp)
+					self.assertEqual(len(errors), 1)
+					self.assertIn(name + ".json", errors[0])
+					self.assertEqual(i18n.missing(tmp), [])
+
+	def test_overrides_and_locale(self):
+		meta = {"default": "en", "languages": [{"code": "en", "name": "English", "locale": "en-US"}, {"code": "es", "name": "Español"}]}
+		self.assertEqual(self.validate(meta, en={}, es={}, **{"es.overrides": {"_about": 1, "feature.FM.title": "FM"}}), ([], []))
+		for bad, problem in (([], "es.overrides.json: not an object"),
+				     ({"feature.FM.title": 7}, "es.overrides.json feature.FM.title: not a string")):
+			with self.subTest(overrides=bad):
+				errors, missing = self.validate(meta, en={}, es={}, **{"es.overrides": bad})
+				self.assertEqual(len(errors), 1)
+				self.assertIn(problem, errors[0])
+				self.assertEqual(missing, [])
+		for bad in (7, None):
+			with self.subTest(locale=bad):
+				errors, missing = self.validate({"default": "en", "languages": [{"code": "en", "name": "English", "locale": bad}]}, en={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("languages[0] locale", errors[0])
+
+	def test_strict_build_stops_at_a_catalog_problem(self):
+		def site(strict, extra):
+			with tempfile.TemporaryDirectory() as tmp:
+				return build.Site(os.path.join(tmp, "site"), "https://github.com/o/r", "main", strict=strict,
+						  log=lambda *a: None, i18n_dir=catalogs(tmp, extra))
+
+		self.assertEqual(site(True, {}).warnings, [])
+		for extra, problem in (([], "es.json: not an object"), ({"nav.radios": 7}, "es.json nav.radios: not a string"),
+				       ({"radio.description": "Una radio"}, "es.json radio.description: placeholders")):
+			with self.subTest(problem=problem), self.assertRaises(repo.SourceError) as e:
+				site(True, extra)
+			self.assertIn(problem, str(e.exception))
+		# without --strict, a catalog the site can be built with only warns
+		warnings = site(False, {"radio.description": "Una radio"}).warnings
+		self.assertEqual(len(warnings), 1)
+		self.assertIn("placeholders", warnings[0])
+
+	def test_strict_build_command(self):
+		spec = importlib.util.spec_from_file_location("site_build", repo.path("site", "build.py"))
+		command = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(command)
+		with tempfile.TemporaryDirectory() as tmp, mock.patch.object(i18n, "check", return_value=["es.json: not an object"]), \
+				contextlib.redirect_stderr(io.StringIO()) as err:
+			self.assertEqual(command.main(["--strict", "--out", os.path.join(tmp, "site")]), 1)
+			self.assertEqual(os.listdir(tmp), [])	# stopped before it wrote anything
+		self.assertIn("es.json: not an object", err.getvalue())
 
 
 class Plurals(unittest.TestCase):

@@ -47,12 +47,16 @@ static void clock_on(bool on)
 	volatile uint32_t *en = u == USART0 ? &RCU_APB2EN : &RCU_APB1EN;
 	uint32_t bit = u == USART0 ? RCU_APB2EN_USART0EN : u == USART1 ? RCU_APB1EN_USART1EN :
 		       u == USART2 ? RCU_APB1EN_USART2EN : u == UART3 ? RCU_APB1EN_UART3EN : RCU_APB1EN_UART4EN;
+	// Other tasks switch clocks in the same register: one that came between the read and the write would lose its bit
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
 	if (on) {
 		*en |= bit;
 	} else {
 		*en &= ~bit;
 	}
 	(void)*en;
+	__set_PRIMASK(primask);
 }
 
 // Polled: the set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h)
