@@ -232,6 +232,7 @@ started by the modem's RF TX interrupt. RadioFoundry runs the bursts from the sh
 | Item | Value |
 | --- | --- |
 | FD6818 digital set | the DMR entry: 0x04 = 0x0300, 0x48 = 0x6C5C, 0x4B = 0xE442, 0x73 = 0x569A (AFC off), 0x7E = 0x349E (TX DC filter bypassed), 0x23 = 0x8F87 (AF DAC level 7), then 0x43 = 0x7E08 and 0x77 = 0xC0FF (the analog set writes 0x80EF). Without the 0x77 word the speaker hisses through a DMR key-up, with a pulse at the burst rate; with it the speaker is silent (listened to). The FD6818 guide's DMR bypass mode lists the same 0x48, 0x4B, 0x73 and 0x7E words ("cic mode"). Leaving DMR, the analog set writes the power-on words back (0x48 = 0x6C4C) |
+| 0x7D | 0x4000 in the digital set, 0x8000 in FM. Bit 15 is an automatic digital gain: with it on, bits 12:8 read back changing. It follows the envelope of a P25 Phase 2 signal, which isn't constant, and holds its signal-to-noise ratio at 15 dB however strong it is. With a fixed gain it is 23.5 dB at -60 dBm and 21.5 dB at -76 dBm, the same for gain 0 and 8 (measured) |
 | 0x4B | 0xE442 puts the demodulated 4FSK on the AF output. With the power-on 0x223C the modem's PHASE_OUT range stays within about ±40 counts of its center during a call (a few millivolts at its AF ADC) and the modem never syncs; with 0xE442 it reaches the ±2432 limit (measured) |
 | AF output (0x47) | receive 0x4140 (to the modem; analog 0x7140); at a burst's TX 0x6740, written before the tune |
 | 0x40 | 0x3AD0: the band select in every tune writes it, so a burst transmits with it |

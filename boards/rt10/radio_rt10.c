@@ -75,7 +75,7 @@ static const rfbus_regval_t rt10_after[] = {
 // the one FM was measured with (hardware-rt10.md 7)
 static const rfbus_regval_t rt10_analog[] = {
 	{ 0x73, 0x4642 }, { 0x04, 0x0300 }, { 0x7E, 0x3425 }, { 0x44, 0x42CC }, { 0x4B, 0x223C }, { 0x48, 0x6C4C },
-	{ 0x35, 0xF008 }, { 0x77, 0x80EF },
+	{ 0x35, 0xF008 }, { 0x77, 0x80EF }, { 0x7D, 0x8000 },
 	{ 0x23, 0x9C0F }, { FD6818SH_REG_PAGE, 1 }, { 0x17, 0x02BE }, { 0x18, 0x8FD8 }, { 0x19, 0x4840 },
 	{ 0x1C, 0x076F }, { 0x1D, 0xB9FD }, { 0x27, 0x18DA }, { FD6818SH_REG_PAGE, 0 },
 };
@@ -83,10 +83,11 @@ static const rfbus_regval_t rt10_analog[] = {
 // The digital set (hardware-rt10.md 7.1), the DMR entry, then the digital bandwidth word and the
 // band select's 0x40, which every tune writes. 0x4B = 0xE442 is what puts the demodulated 4FSK
 // on the AF output: without it the modem's AF ADC sees a few millivolts and never syncs. Receive audio 0x4140 goes to
-// the modem; at a burst's TX 0x6740. 0x77 is the DMR word (0x80EF in FM, the analog set)
+// the modem; at a burst's TX 0x6740. 0x77 is the DMR word (0x80EF in FM, the analog set). 0x7D bit 15 off: the automatic
+// digital gain follows the envelope of a P25 Phase 2 signal and distorts it
 static const rfbus_regval_t rt10_digital[] = {
 	{ 0x04, 0x0300 }, { 0x48, 0x6C5C }, { 0x4B, 0xE442 }, { 0x73, 0x569A }, { 0x7E, 0x349E }, { 0x23, 0x8F87 },
-	{ 0x43, 0x7E08 }, { 0x40, 0x3AD0 }, { 0x77, 0xC0FF },
+	{ 0x43, 0x7E08 }, { 0x40, 0x3AD0 }, { 0x77, 0xC0FF }, { 0x7D, 0x4000 },
 };
 
 #define N(t)	(uint8_t)(sizeof(t) / sizeof(t[0]))
