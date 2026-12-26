@@ -92,10 +92,11 @@ bool hostlink_side_hold_active(hostlink_side_hold_t *h, uint32_t now_ms)
 void hostlink_session_start(hostlink_session_t *s, bool connected)
 {
 	s->was_connected = connected;
+	s->absent = false;
 }
 
 hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, bool present, bool exit_requested,
-				       uint32_t idle_ms)
+				       uint32_t idle_ms, bool quiet)
 {
 	bool dropped = s->was_connected && !connected;
 
@@ -103,13 +104,22 @@ hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, b
 	if (exit_requested) {
 		return HOSTLINK_LEAVE_USER;
 	}
+	if (present || (idle_ms < s->absent_ms)) {	// (a frame came: it is there)
+		s->absent = false;
+	}
 	if (!present) {
-		return HOSTLINK_LEAVE_GONE;
+		if (!s->absent) {
+			s->absent = true;
+			s->absent_ms = idle_ms;
+		}
+		if ((idle_ms - s->absent_ms) >= HOSTLINK_HOTSPOT_GONE_MS) {
+			return HOSTLINK_LEAVE_GONE;
+		}
 	}
 	if (dropped) {
 		return HOSTLINK_LEAVE_CLOSED;
 	}
-	if (idle_ms > HOSTLINK_HOTSPOT_IDLE_MS) {
+	if (!quiet && (idle_ms > HOSTLINK_HOTSPOT_IDLE_MS)) {
 		return HOSTLINK_LEAVE_IDLE;
 	}
 	return HOSTLINK_STAY;

@@ -19,6 +19,14 @@ void mmdvm_framer_reset(mmdvm_framer_t *f)
 	f->skip = 0;
 }
 
+void mmdvm_framer_idle(mmdvm_framer_t *f, uint32_t idle_ms)
+{
+	if (((f->len > 0) || (f->skip > 0)) && (idle_ms > MMDVM_FRAME_GAP_MS)) {
+		f->skipped++;
+		mmdvm_framer_reset(f);
+	}
+}
+
 uint16_t mmdvm_framer_byte(mmdvm_framer_t *f, uint8_t b)
 {
 	if (f->skip > 0) {
@@ -87,6 +95,9 @@ static const mmdvm_ext_t *sfr_ext(void)
 static uint32_t last_frame_ms;
 static bool trial;		// mmdvm_trial_begin: no modem until a second host-like frame
 static bool trial_heard;	// the trial's first host-like frame came (answered, modem not taken)
+static uint8_t polls;		// GET_STATUS frames since GET_VERSION, up to MMDVM_POLLING_MIN
+static bool paused;		// a silence of MMDVM_PAUSE_MS since GET_VERSION, and the host came back
+static bool ext_seen;		// a frame of another mode (SFR, a split role) since GET_VERSION
 static uint8_t state = MMDVM_MODE_IDLE;
 static uint8_t modes = MMDVM_MODE_BIT_DMR;
 static bool simplex = true;
@@ -156,6 +167,9 @@ void mmdvm_end(void)
 	last_frame_ms = 0;
 	trial = false;
 	trial_heard = false;
+	polls = 0;
+	paused = false;
+	ext_seen = false;
 	state = MMDVM_MODE_IDLE;
 	modes = MMDVM_MODE_BIT_DMR;
 	simplex = true;
@@ -202,6 +216,12 @@ static bool host_like(uint8_t command, const uint8_t *p, uint8_t plen)
 uint32_t mmdvm_last_frame_ms(void)
 {
 	return last_frame_ms;
+}
+
+bool mmdvm_host_quiet(void)
+{
+	return (tx_hz != 0) && !trial && !ext_seen && !hotspot_alt_active() && !hotspot_transmitting() &&
+	       ((polls < MMDVM_POLLING_MIN) || paused);
 }
 
 static void get_version(void)
@@ -355,12 +375,38 @@ static void set_mode(const uint8_t *p, uint8_t len)
 	ack(MMDVM_SET_MODE);
 }
 
+// Whether a CW ID's text looks like a callsign, with what may stand around one: noise that framed by chance doesn't
+static bool cwid_text(const uint8_t *p, uint8_t len)
+{
+	bool letter = false, digit = false;
+
+	while ((len > 0) && (p[len - 1] == 0)) {
+		len--;			// a padded callsign
+	}
+	for (uint8_t i = 0; i < len; i++) {
+		uint8_t c = p[i];
+
+		if ((c >= '0') && (c <= '9')) {
+			digit = true;
+		} else if (((c >= 'A') && (c <= 'Z')) || ((c >= 'a') && (c <= 'z'))) {
+			letter = true;
+		} else if ((c != ' ') && (c != '/') && (c != '-') && (c != '.')) {
+			return false;
+		}
+	}
+	return (len >= 3) && letter && digit;
+}
+
 // SEND_CWID (spec 2.11): only in idle with nothing on air, else NAK 5. Accepted requests are ACKed at once (the SDR
 // bench waits 1 s for it and treats a NAK as an error) and handed to the radio core's cw_id op. On a radio without CW keying
 // the ACK still goes out but no ID is sent; hotspot_stats_t counts it (cwid_unsent). An operator who relies on the
 // modem's CW ID for licensing must identify another way there (SDR bench: leave cwid unset)
 static void send_cwid(const uint8_t *p, uint8_t len)
 {
+	if (!cwid_text(p, len)) {
+		nak(MMDVM_SEND_CWID, MMDVM_NAK_INVALID);	// line noise must not key the transmitter
+		return;
+	}
 	if ((state != MMDVM_MODE_IDLE) || hotspot_transmitting()) {
 		nak(MMDVM_SEND_CWID, MMDVM_NAK_FULL);
 		return;
@@ -431,9 +477,22 @@ bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 			trial = false;	// two in a row: a host
 		}
 	}
+	if (command == MMDVM_GET_VERSION) {
+		polls = 0;		// a host's first command: maybe another program on the same port
+		paused = false;
+		ext_seen = false;
+	} else {
+		if ((last_frame_ms != 0) && ((now_ms - last_frame_ms) >= MMDVM_PAUSE_MS)) {
+			paused = true;
+		}
+		if ((command == MMDVM_GET_STATUS) && (polls < MMDVM_POLLING_MIN)) {
+			polls++;
+		}
+	}
 	last_frame_ms = (now_ms != 0) ? now_ms : 1;
 #if CONFIG_HOTSPOT_SPLIT
 	if ((ext_prio != NULL) && (ext_prio->frame != NULL) && ext_prio->frame(command, p, plen, now_ms)) {
+		ext_seen = true;	// its role ends with its lease, before the time limit
 		if (!hold && !hotspot_running()) {
 			hotspot_start(now_ms);
 		}

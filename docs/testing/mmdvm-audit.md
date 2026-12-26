@@ -55,7 +55,8 @@ Found since:
 - **SFR mode**: built behind `CONFIG_SFR` (`docs/spec/sfr.md`): spec 6.1-6.4 answered by `core/hotspot/hotspotSfr.c`,
   host-tested by `hotspotSfrTest`. The on-air repeat needs per-burst RF switching in the driver (sfr.md 3).
 - **Network transport**: MMDVM over UDP 3334 in the USB network personality (`docs/spec/usb-network.md`); the DTR
-  rule does not apply there, the 20 s idle timeout does.
+  rule does not apply there, the 20 s idle timeout does (not for a program that sends nothing between calls:
+  `docs/spec/mmdvm-protocol.md` 5.1).
 
 Updated per-client view: A standard host on Linux and Windows should work for voice and data in
 simplex; CW ID keyed on boards with `tx_tone` (the DM-1701 so far; host-tested only).
