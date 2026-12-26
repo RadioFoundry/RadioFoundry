@@ -64,37 +64,17 @@ static bool all_same(const uint8_t *p, uint32_t n, uint8_t v)
 	return true;
 }
 
-// 2 BCD bytes, least significant first; 0 if a nibble is not a digit
-static uint32_t bcd16(const uint8_t *p)
-{
-	uint32_t v = 0;
-	for (int i = 1; i >= 0; i--) {
-		uint8_t hi = p[i] >> 4, lo = p[i] & 0xFu;
-		if (hi > 9 || lo > 9) {
-			return 0;
-		}
-		v = v * 100u + hi * 10u + lo;
-	}
-	return v;
-}
-
-// The points split the band by halving: the ends, the middle, then the middles between, so they are only as even as
-// integer halves allow. The frequency list's other entries are not used
+// The points split the band by halving between the table's band ends (radio/cal_curve.h); the frequency list's other
+// entries are not used
 static void load_points(void)
 {
-	uint32_t lo = bcd16(&table[BAND_LO]), hi = bcd16(&table[BAND_HI]);
-	points_from_table = lo >= BAND_MIN && hi <= BAND_MAX && lo < hi;
+	uint32_t lo, hi;
+	points_from_table = cal_band_ends(&table[BAND_LO], &table[BAND_HI], BAND_MIN, BAND_MAX, &lo, &hi);
 	if (!points_from_table) {
 		lo = DEFAULT_LO;
 		hi = DEFAULT_HI;
 	}
-	points[0] = lo;
-	points[POINTS - 1] = hi;
-	for (uint32_t step = (POINTS - 1) / 2; step > 0; step /= 2) {
-		for (uint32_t i = step; i < POINTS - 1; i += 2 * step) {
-			points[i] = (points[i - step] + points[i + step]) / 2u;
-		}
-	}
+	cal_halving_points(points, POINTS, lo, hi);
 }
 
 // Only the even points of a row are used: each odd one is the mean of its neighbors, rounded down, whatever the flash
@@ -102,11 +82,8 @@ static void load_points(void)
 static void fill_odd_points(void)
 {
 	for (uint32_t row = ROW_FIRST; row <= ROW_LAST; row += 0x10u) {
-		if (row == ROW_NONE) {
-			continue;
-		}
-		for (uint32_t i = 1; i < POINTS; i += 2) {
-			table[row + i] = (uint8_t)((table[row + i - 1] + table[row + i + 1]) / 2u);
+		if (row != ROW_NONE) {
+			cal_fill_odd_points(&table[row], POINTS);
 		}
 	}
 }
