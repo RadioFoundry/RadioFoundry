@@ -52,8 +52,8 @@ address, the host being the only neighbor and the router.
 Segments to the radio's address are taken from any source, not only the host: replies to the radio's own client
 connections come back through the host when it routes. The checksum is checked; bad segments are counted and dropped.
 
-Debug link view, section `net`: `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum
-tcp.accepted tcp.refused tcp.no_slot tcp.timeouts net.link_up`, and the services' keys below.
+Debug link view, section `net_tcp`: `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum
+tcp.accepted tcp.refused tcp.no_slot tcp.timeouts`; section `net`: `net.link_up` and the services' keys below.
 
 ## 3. The TNC pump
 

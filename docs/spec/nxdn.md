@@ -51,7 +51,8 @@ dibit's high bit).
 
 The LICH (4.5.1, figure 4.5-7): seven bits (RF channel type 2, functional channel 2, steal option 2, direction 1) and
 even parity over the first four, each bit sent as an outer symbol (0 as `01`, 1 as `11`). A conventional voice
-channel's frames are RDCH (`10`).
+channel's frames are RDCH (`10`); a trunked system's voice channel sends RTCH (`01`) with the same functional
+channels, so receive takes both.
 
 | Functional channel (USC) | Meaning |
 |---|---|
@@ -106,7 +107,7 @@ A 10-symbol pattern turns up in noise and in payload, so the head hook decides w
 
 | Case | Result |
 |---|---|
-| LICH parity holds, RDCH, not UDCH, at most one LICH symbol inner | the frame is taken; the SACCH is decoded |
+| LICH parity holds, RDCH or RTCH, not UDCH, at most one LICH symbol inner | the frame is taken; the SACCH is decoded |
 | SACCH CRC holds and its RAN is not ours (unless ours is 0) | refused, counted (`ran_rejects`): another system on the channel |
 | LICH lost inside a call's superframes | up to two frames in a row are placed by the call's order |
 | Five frames without a sync (N7) | the signal is lost |
@@ -135,7 +136,10 @@ Receive:
 
 Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
 and the cipher is clear or scramble with a configured key. Everything else is counted (`voice_held`), not played.
-Scrambled voice requires a valid SACCH to identify its superframe position; frames without it are held.
+Scrambled voice takes its superframe position from the frame's SACCH. A frame whose SACCH fails, and whose LICH was
+read, carries the position on from the last valid one once a valid SACCH has followed the one before it in sequence.
+A SACCH that breaks a sequence known so far is not followed until the next one agrees with it (its CRC has 6 bits).
+Other scrambled voice without a valid SACCH is held.
 
 Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FACCH1), superframe frames (SACCH VCALL
 part 1/4 to 4/4, four VCH), and a release frame (SACCH IDLE, TX_REL in both FACCH1). Frames go out symbol by symbol:
@@ -172,8 +176,9 @@ to the 49 vocoder bits before FEC. The sequence restarts at each four-frame supe
 FACCH1 frames are skipped. The VCALL identifies the scramble cipher and key ID. On an
 NXDN Conventional system channel the receiver selects the system key by those fields, and holds scrambled voice
 when no matching key is available. Transmit uses the channel's selected key and refuses PTT if it is unavailable.
-See [NXDN in the codeplug](nxdn-codeplug.md). RX corrects FEC before descrambling and holds a frame with
-uncorrectable protected bits. TX drops a vocoder frame that fails FEC and uses scrambled silence if the air
+See [NXDN in the codeplug](nxdn-codeplug.md). RX corrects FEC before descrambling and keeps
+the channel errors it corrected, so the vocoder still sees them. A frame whose protected bits can't be corrected is
+held, as the scrambled bits could play as noise. TX drops a vocoder frame that fails FEC and uses scrambled silence if the air
 queue needs a replacement frame. DES and AES remain unsupported. The scrambling is unauthenticated and an
 incorrect key cannot be detected. Scrambled voice was checked on air against another radio running RadioFoundry and a commercial portable. See the [feature matrix](../feature-matrix.md).
 

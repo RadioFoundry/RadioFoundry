@@ -166,7 +166,7 @@ static uint8_t roles_offered(void)
 		return 0;
 	}
 	if ((m->bs_start != NULL) && (m->bs_key != NULL) && (m->bs_queue != NULL) && (m->bs_space != NULL) &&
-	    (m->bs_stop != NULL)) {
+	    (m->bs_pending != NULL) && (m->bs_stop != NULL)) {
 		r |= 1u;
 	}
 	r |= 2u;
@@ -714,7 +714,8 @@ static void tx_poll(uint32_t now_ms)
 		return;
 	}
 	// Unkey: DMR_START 00 once drained, the host silent, the longest key-up (then the cool-down)
-	bool drained = !bsOutboundBusy(&sp.out);
+	bool core_drained = !bsOutboundBusy(&sp.out);
+	bool drained = core_drained && !m->bs_pending();
 
 	if (sp.unkey_req && (drained || ((uint32_t)(now_ms - sp.unkey_ms) >= SPLIT_UNKEY_DRAIN_MS))) {
 		tx_unkey();
@@ -743,7 +744,9 @@ static void tx_poll(uint32_t now_ms)
 		}
 		return;
 	}
-	tx_feed(now_ms);
+	if (!sp.unkey_req || !core_drained) {
+		tx_feed(now_ms);
+	}
 }
 
 // The 32 embedded bits of a voice frame (B-E): between the EMB halves, at frame bits 116-147

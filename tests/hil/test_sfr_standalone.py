@@ -177,7 +177,7 @@ def _call(sdr_bench, radio, freq, cc, tg, ts, superframes=4):
 @pytest.fixture
 def tx_allowed(radio):
     """TX inhibit off for the test, put back after."""
-    old = int(radio.view(["features"]).get("set.tx_inhibit", "0"))
+    old = int(radio.view(["radio_set"]).get("set.tx_inhibit", "0"))
     _setting(radio, "tx_inhibit", 0)
     yield
     _setting(radio, "tx_inhibit", old)
@@ -313,7 +313,7 @@ def _user_radio(port, hz, what):
             skip("not_built", f"the {what} has no vocoder merged (dmr.codec=0)")
         if "voice.rx_repeats" not in d or "voice.tx_test" not in d:
             skip("not_built", f"the {what}'s firmware lacks voice.rx_repeats or the voice test signal (an older build?)")
-        inhibit = int(r.view(["features"]).get("set.tx_inhibit", "0"))
+        inhibit = int(r.view(["radio_set"]).get("set.tx_inhibit", "0"))
         return r, snap, inhibit
     except BaseException:
         r.close()

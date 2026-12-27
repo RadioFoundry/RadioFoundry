@@ -73,7 +73,8 @@ typedef enum {
 	TXDENY_MODEM_FAULT,	// the DMR modem chip stopped answering and is being restarted
 	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
 	TXDENY_NO_PA_CAL,	// the board refused and has no drive for this power level here (hal_radio_t.tx_drive_level 0)
-	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off frequency
+	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off
+				// frequency; or the receive frequency is outside the bands (rx_off_band)
 	TXDENY_NO_CALLSIGN,	// YSF: no callsign set (Settings > My radio > YSF callsign)
 } tx_deny_t;
 
@@ -354,7 +355,9 @@ typedef struct {
 	uint16_t reg_area;	// the area registered in
 	uint8_t dmrla;
 	bool vote_on, hunt_strict;	// sampling an adjacent TSCC; hunting away from a weak one
-	uint8_t nadj;		// adjacent sites known, then each
+	uint8_t ctrl_from;	// the control channels hunted now begin with this entry of the system (0: the first)
+	uint8_t nadj_old;	// adjacent sites pushed out of adj[]
+	uint8_t nadj;		// adjacent sites heard last, then each
 	struct {
 		uint32_t rx_hz;
 		uint16_t sys14;
@@ -511,6 +514,8 @@ typedef struct {
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
 	bool aprs_tx;		// APRS has keyed the FM transmitter; the channel in ch is not the one on air
+	bool rx_off_band;	// the channel's receive frequency is outside the board's bands: silent, and no TX either
+				// (here: a padding hole)
 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet
 	uint16_t tot_s;		// TX time-out, 0 = none
 	uint32_t last_rx_ms;	// hal_millis() at the end of the last reception, 0 = none yet
@@ -689,6 +694,7 @@ void radio_req_zone(uint16_t index);
 void radio_req_vfo(bool on);
 void radio_req_vfo_step(int8_t dir);
 void radio_req_vfo_set(uint32_t hz);		// RX frequency; TX keeps a split's offset where it can transmit, else = RX
+void radio_req_vfo_set_tx(uint32_t rx_hz, uint32_t tx_hz);	// both given; equal is simplex
 void radio_req_vfo_tx(uint32_t hz);		// the VFO's TX frequency (split), 0 = simplex; in the VFO only
 // Copy to VFO: what is in effect on the channel now (temporary changes too) becomes the VFO's own settings and the VFO
 // opens; the channel is unchanged (docs/spec/dmr-voice.md 2.2). Nothing changes when radio_vfo_copy_check refuses
@@ -719,7 +725,8 @@ void radio_req_ptt_host(bool down);
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle
 void radio_req_monitor_held_up(void);
-// The FM monitor latch on (a press on DMR) or off; tune() ends it on another channel or a mode that isn't FM
+// The FM monitor latch on (a press on DMR, nothing on P25, NXDN and YSF) or off; tune() ends it on another channel or
+// a mode that isn't FM
 void radio_req_monitor_latch(bool on);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
@@ -914,7 +921,8 @@ void radio_req_power_off_cancel(void);
 uint8_t radio_backlight_pct(uint8_t brightness, uint32_t idle_ms);
 // The radio does something the user would want to see, so the backlight comes on: a transmission they keyed, a
 // refused PTT, a call that plays (DMR) or an open squelch (FM). Not the radio's own traffic: ARS, ACKs, location
-// answers, roaming probes, APRS beacons, data or calls it receives but doesn't play, a broadcast program, a hotspot.
+// answers, roaming probes, APRS beacons, muted APRS audio, data or calls it receives but doesn't play, a broadcast
+// program, a hotspot.
 // What reaches the user as a message, a call alert or an emergency wakes it through the UI (its banner)
 bool radio_view_wakes(const radio_view_t *v);
 #if CONFIG_HOTSPOT

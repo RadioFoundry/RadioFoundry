@@ -15,7 +15,8 @@ PINNED = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "link", 
           "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp", "sfr", "tasks",
           "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3", "t3_svc",
           "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip", "sensors",
-          "ysf", "ysf_rx", "ysf_rooms", "bt", "fota", "aprs_rx"]
+          "ysf", "ysf_rx", "ysf_rooms", "bt", "fota", "aprs_rx", "dmr_modem", "p25_p2", "radio_set", "net_tcp",
+          "board_more"]
 
 
 def _read(rel):

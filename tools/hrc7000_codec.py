@@ -148,6 +148,15 @@ PROFILES = {
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": ENTRIES_049,
     },
+    # 01.01.041Beta; the released 01.01.041 holds the same codec 0x14 bytes lower, found by content
+    "733801a7173f20801469b73b19d1c24f18e60ab67e4d402d0949460ac7590d0e": {
+        "name": "DM32_041_20250311.bin", "board": "dm32", "tag": 41, "size": 869152,
+        "code": (0x030C6658, 0x14600, 0x00016CDC),
+        "tables": (0x03072468, 0x2F78, 0x18000EA8),
+        "code_sha256": "a8fdf3f72225eb51d4e19f615d45218c45b86db60b7bdf0270d595c3f310d57e",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
     "1930cbe7c8ae173badff868f5e6f1f754f8601956965696d1de4ce48433cbc93": {
         "name": "DM32.01.02.046.bin", "board": "dm32", "tag": 46, "size": 868952,
         "code": (0x030C6590, 0x14600, 0x00016CDC),
@@ -181,6 +190,16 @@ PROFILES = {
         "code": (0x030C72D8, 0x14600, 0x00016CDC),
         "tables": (0x03072810, 0x2F78, 0x18000EC0),
         "code_sha256": "8d7f57eb84147dc6fc85d7ca4dd80fe6f2256cfb2cfe5b822bae07088a642db7",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
+    # DM32.NRF.01.050, known only from a program flash read
+    "4dead8ff1797a423156b901ad8ea162454b249a065725243c68f957e7f7e97f2": {
+        "name": "DM32.NRF.01.050 program flash", "board": "dm32", "kind": "progmem", "tag": 50,
+        "size": 0x100000,
+        "code": (0x030C7C50, 0x14600, 0x00016CDC),
+        "tables": (0x030731E0, 0x2F78, 0x18000EB0),
+        "code_sha256": "4dead8ff1797a423156b901ad8ea162454b249a065725243c68f957e7f7e97f2",
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": ENTRIES_049,
     },
@@ -228,6 +247,16 @@ PROFILES = {
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": {"decode": 0x0, "encode": 0x260, "dec_init": 0xB4, "dec_set": 0x84, "enc_init": 0x314,
                     "enc_set": 0x2E4, "fec_init": 0x1BF8},
+    },
+    # 1801.NRFB.00.003: tables 0x10 below the other DM-1801 Pro build's
+    "987636221fa521ac41650ea673ac0a282461126fd2a82afd7e3f348a0ff98edb": {
+        "name": "DM-1801 Pro program flash (1801.NRFB.00.003)", "board": "dm1801pro", "kind": "progmem", "tag": 3,
+        "size": 0x100000,
+        "code": (0x030A2264, 0x14600, 0x00016CDC),
+        "tables": (0x030686E0, 0x2F78, 0x18000EE0),
+        "code_sha256": "987636221fa521ac41650ea673ac0a282461126fd2a82afd7e3f348a0ff98edb",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
     },
 }
 
@@ -285,6 +314,18 @@ PROFILES.update({
         "tables_sha256": "e1e435822471894c437048396f2ea96bea5803acc08446b8f1073714978e219e",
         "entries": {"decode": 0x0, "encode": 0x294, "dec_init": 0xE8, "dec_set": 0xA4, "enc_init": 0x400,
                     "enc_set": 0x32C, "fec_init": 0x1CE4},
+    },
+})
+# DB25-D PRO 019: the DM-32UV 049 codec at 020's run address, 018's tables at 0x1800153C (hardware-db25d.md 8)
+PROFILES.update({
+    "44fc6fa581b4db161fd716bbf4954dfa14dd5ed5a1bddf9535118d5af1aec2a9": {
+        "name": "DB25-D PRO 909E.D6x.EARSAB.019 (program flash read)", "board": "db25d", "kind": "progmem", "tag": 19,
+        "size": 0x100000,
+        "code": (0x030BF200, 0x1294C, 0x000180B8),
+        "tables": (0x0307CADC, 0x2D50, 0x1800153C),
+        "code_sha256": "44fc6fa581b4db161fd716bbf4954dfa14dd5ed5a1bddf9535118d5af1aec2a9",
+        "tables_sha256": "e1e435822471894c437048396f2ea96bea5803acc08446b8f1073714978e219e",
+        "entries": ENTRIES_049,
     },
 })
 # GD-88: two HR_C7000 SoCs, each with its own plain image linked at 0x0300C000. A is the main

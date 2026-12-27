@@ -67,7 +67,11 @@ class Site:
 		self.strict = strict
 		self.log = log
 		self.warnings = []
-		self.i18n_dir = i18n_dir	# site/i18n unless given (a test's languages)
+		problems = i18n.check(i18n_dir)	# before load(), which can't read a malformed catalog
+		if problems and strict:
+			raise repo.SourceError("the language catalogs have problems:\n" + "\n".join(problems))
+		for problem in problems:
+			self.warn(problem)
 		self.i18n = i18n.load(i18n_dir)
 		self.tpl = tmpl.Templates(repo.path("site", "templates"), self.i18n.t)
 		self.shots = shots.Shots()
@@ -415,8 +419,6 @@ class Site:
 		self.write(".nojekyll", "")
 		self.check_screenshots()
 		self.check_links()
-		for problem in i18n.check(self.i18n_dir):
-			self.warn(problem)
 		missing = self.i18n.unused_check()
 		if missing:
 			self.warn("keys missing from the %s catalog: %s" % (self.i18n.default, ", ".join(missing)))
@@ -501,9 +503,9 @@ class Site:
 
 	def bands(self, lang, b):
 		"""The board's transmit bands, then the receive-only ones its hardware can have: air band AM and broadcast FM
-		unless the board lists the switch unsupported (a part the board's code doesn't drive yet still counts)."""
+		unless the board lists the switch unsupported or its code isn't written yet."""
 		extra = [self.t(lang, "radio.bands_" + k) for sw, k in (("AM_RX", "am"), ("BCAST_FM", "bcast"))
-			 if sw not in b["unsupported"]]
+			 if sw not in b["unsupported"] and sw not in b["not_written"]]
 		return " · ".join([b["bands"]] + extra)
 
 	def modes(self, lang, b):
@@ -766,6 +768,10 @@ class Site:
 		self.page(lang, "features/index.html", self.t(lang, "features.title"),
 			  self.tpl.render("features", ctx, lang), "features", nav="features")
 
+	def load_state(self, lang, loading, failed, more=""):
+		"""What a page shows until its scripts run: that it loads, or, when one of them doesn't arrive, what to do"""
+		return self.tpl.partial("load_state", {"loading": self.t(lang, loading), "failed": self.t(lang, failed), "more": more}, lang)
+
 	def flash_page(self, lang):
 		# the radio's picture with its screen laid over it (static/js/flasher/radiotop.js)
 		for b in self.boards:
@@ -775,10 +781,11 @@ class Site:
 			  if not k.startswith("flash.beta.")}
 		strings = json.dumps(subset, ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
-			   '<script type="module" src="{{root}}static/js/flasher/app.js?v=%s"></script>' % (strings, self.asset_version))
+			   '<script type="module" src="{{root}}static/js/flasher/app.js?v=%s" onerror="loadFailed()"></script>' % (strings, self.asset_version))
 		# the beta notice, opened once per browser session (static/js/flasher/beta.js)
 		beta = self.tpl.partial("beta_notice", {"repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "home": "{{home}}"}, lang)	# page() fills in home
-		self.page(lang, "flash/index.html", self.t(lang, "flash.title"), self.tpl.render("flash", {"beta": beta}, lang),
+		load = self.load_state(lang, "flash.loading", "flash.err.load", "<p>%s</p>" % html.escape(self.t(lang, "flash.load_failed_radio")))
+		self.page(lang, "flash/index.html", self.t(lang, "flash.title"), self.tpl.render("flash", {"beta": beta, "load_state": load}, lang),
 			  "flash", scripts=scripts, nav="flash", footer=self.tpl.partial("flash_log", {"errors": self.errors_paragraph(lang)}, lang))
 
 	def tools_page(self, lang):
@@ -845,10 +852,10 @@ class Site:
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   # the searchable lists (editor/combo.js): a classic script, ahead of the editor's module
 			   '<script src="{{root}}static/vendor/tom-select/tom-select.complete.min.js?v=%s"></script>'
-			   '<script type="module" src="{{root}}static/js/editor/app.js?v=%s"></script>' % (strings, self.asset_version, self.asset_version))
+			   '<script type="module" src="{{root}}static/js/editor/app.js?v=%s" onerror="loadFailed()"></script>' % (strings, self.asset_version, self.asset_version))
 		# ahead of site.css, whose rules give the lists the site's look
 		styles = '<link rel="stylesheet" href="{{root}}static/vendor/tom-select/tom-select.default.css?v=%s">\n' % self.asset_version
-		self.page(lang, "codeplug/index.html", self.t(lang, "editor.title"), self.tpl.render("codeplug", {}, lang),
+		self.page(lang, "codeplug/index.html", self.t(lang, "editor.title"), self.tpl.render("codeplug", {"load_state": self.load_state(lang, "editor.loading", "editor.load_failed")}, lang),
 			  "codeplug", description=self.t(lang, "editor.lead"), scripts=scripts, styles=styles, nav="codeplug", footer=self.reports_footer(lang))
 
 	def errors_paragraph(self, lang):

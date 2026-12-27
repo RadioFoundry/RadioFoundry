@@ -14,6 +14,7 @@ import argparse
 import base64
 import hashlib
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -28,9 +29,12 @@ MAN_DOWNGRADE = 0x01
 NO_STAMP = 0xFFFFFFFF
 MANIFEST = struct.Struct("<BBBBIII16s32s")
 RSA_BYTES = 256
+SLOTS = 2  # FOTA_KEY_SLOTS
 APP_HDR_OFFSET = 0x400
 APP_HDR = struct.Struct("<IHHIIIHH16s")
 APP_MAGIC = 0x48414652  # "RFAH"
+APP_UNSIGNED = 0x0002  # flags: the app takes unsigned updates (core/fota/fota_format.h)
+KEYS_C = os.path.join(HERE, "..", "..", "core", "fota", "fota_keys.c")
 # The DigestInfo of SHA-256 (RFC 8017 9.2 note 1)
 DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
 
@@ -134,6 +138,46 @@ def keys_c(keys):
             "const fota_key_t fota_keys[FOTA_KEY_SLOTS] = {\n" + "\n".join(rows) + "\n};\n")
 
 
+def read_keys(path=KEYS_C):
+    """The public moduli in a key list (keys_c's file), by slot, None for an empty one"""
+    out = []
+    for alg, body in re.findall(r"\{\s*FOTA_ALG_(\w+),\s*\{(.*?)\}\s*\}", open(path).read(), re.S):
+        b = bytes(int(v, 16) for v in re.findall(r"0x([0-9a-fA-F]{2})\b", body))
+        if alg != "NONE" and len(b) != RSA_BYTES:
+            raise SignError(f"{path}: slot {len(out)} holds {len(b)} bytes, not an RSA-2048 modulus")
+        out.append(None if alg == "NONE" else int.from_bytes(b, "big"))
+    if len(out) != SLOTS:
+        raise SignError(f"{path}: {len(out)} key slots, not {SLOTS}")
+    return out
+
+
+def app_header(app):
+    """The app header's fields (APP_HDR), or None without one"""
+    if len(app) < APP_HDR_OFFSET + APP_HDR.size:
+        return None
+    f = APP_HDR.unpack_from(app, APP_HDR_OFFSET)
+    return f if f[0] == APP_MAGIC else None
+
+
+def build_seq(app):
+    """The image's build (its commit's time), None without an app header"""
+    f = app_header(app)
+    return f and f[5]
+
+
+def check_release(app, keys):
+    """Raises SignError for an application no release may be: one that takes unsigned updates, or that holds another
+    key list than keys (read_keys). An image without an app header takes no updates and passes"""
+    f = app_header(app)
+    if f is None:
+        return
+    if f[7] & APP_UNSIGNED:
+        raise SignError("the image takes unsigned updates (CONFIG_FOTA_UNSIGNED=y): a development build")
+    for k, n in enumerate(keys):
+        if n is not None and bytes([ALG_RSA2048]) + n.to_bytes(RSA_BYTES, "big") not in app:
+            raise SignError(f"the image doesn't hold core/fota/fota_keys.c's key {k}: built with another list (FOTA_KEYS=)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -144,7 +188,7 @@ def main(argv=None):
     p.add_argument("-o", "--out", required=True)
     p = sub.add_parser("sign")
     p.add_argument("--key", required=True)
-    p.add_argument("--slot", type=int, default=0)
+    p.add_argument("--slot", type=int, default=0, choices=range(SLOTS))
     p.add_argument("--downgrade", action="store_true", help="the image may replace a newer build")
     p.add_argument("image")
     p.add_argument("-o", "--out", help="default IMAGE.rfsig")

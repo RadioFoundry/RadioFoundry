@@ -4,6 +4,8 @@
 
 在电台上安装 RadioFoundry、更新、备份与恢复，推荐使用项目网站 [radiofoundry.org](https://radiofoundry.org/flash/index.html) 上的**网页安装器**。它运行在基于 Chromium 的浏览器（Chrome、Edge）中，无需安装任何东西。你载入其中的文件不会离开你的电脑。这里的任何操作都不会改动电台的校准。
 
+对于没有 USB 引导程序的电台，也可以使用电脑上的 Firefox 151 或更高版本。[电台参考](23-radios.md)中你的电台一节会说明它的安装方式。在页面使用串口之前，Firefox 会要求你安装一个网站权限附加组件，你需要接受。
+
 命令行工具 **rfoundry** 可在终端中完成同样的工作。它是进阶选项：用于脚本、无法与电台通信的浏览器，或本地构建（[进阶：命令行 rfoundry](#advanced-rfoundry-on-the-command-line)）。
 
 各机型之间的差异（原厂固件文件、进入引导程序的按键、安装路径）见[电台参考](23-radios.md)中你的电台的“安装”一节。仍运行厂商原厂固件、且有迁移章节的电台，见[从原厂固件迁移](README.md#moving-from-the-stock-firmware)。
@@ -13,7 +15,7 @@
 | 项目 | 来源 |
 |---|---|
 | 一台装有 Windows、macOS 或 Linux 的电脑，或一台 Android 手机 / 平板 | Android：Chrome，以及用于线缆的 USB OTG 转接头（[常见问题](21-faq.md)） |
-| 一个基于 Chromium 的浏览器 | 用于网页安装器 |
+| 一个基于 Chromium 的浏览器；对于没有 USB 引导程序的电台，也可以使用电脑上的 Firefox 151 或更高版本 | 用于网页安装器 |
 | 你的电台的原厂固件文件 | 厂商提供的文件，版本需被安装器识别。你的电台的“安装”一节会说明文件名和获取位置 |
 | 电台的 USB 线或编程线 | 随电台附带的线缆 |
 
@@ -112,13 +114,27 @@ Windows 没有适用于通过 USB 刷写的电台 USB 引导程序的驱动，�
 
 使用相同 USB ID 的厂商工具（厂商升级工具或 CPS）需要装回它们自己的驱动。请在设备管理器中卸载该设备，勾选**删除此设备的驱动程序软件**，然后重新插入。
 
+## Windows：FTDI 编程线的延迟计时器
+
+带 FTDI 芯片的编程线会把收到的字节保留一段时间（即延迟计时器，默认 16 毫秒），然后才传给电脑。电脑通过编程线访问电台时，每次应答都可能多出这段等待。在 Windows 上，浏览器无法更改这个计时器。你可以在设备管理器中更改，每条编程线只需一次：
+
+1. 插上编程线，打开**设备管理器**。
+2. 在**端口（COM 和 LPT）**下，右键点击编程线的端口（**USB Serial Port (COMn)**），选择**属性**。
+3. 在 **Port Settings** 选项卡中点击 **Advanced...**。
+4. 把 **Latency Timer (msec)** 设为 **1**，在两个窗口中都点击**确定**。
+5. 拔下编程线，再重新插上。
+
+在一台电台上，用 `tools/cps_client.py` 读取电台频率随后只需 27 秒，而不是 66 秒。
+
+FTDI 的驱动说明不建议使用 1，因为它与一个 USB 帧的长度相同。如果设为 1 后传输失败，请改为 2，或改回 16。这些步骤只适用于带 FTDI 芯片的编程线。在 Linux 上，RadioFoundry 的工具会自行设置该计时器。
+
 ## 用安装包从命令行安装
 
 网页安装器无法安装时，会提供**手动安装包**：一个 zip，包含在这台电脑的终端中用 rfoundry 安装你所选固件所需的一切。照常选择和构建固件；安装包会取用该固件。
 
 | 安装器何时提供 | 位置 |
 |---|---|
-| 浏览器没有 WebUSB 或 Web Serial（Safari、Firefox） | 起始页会说明。需要电台的步骤改为显示安装包，并提供原厂固件文件选择器 |
+| 浏览器没有 WebUSB 和 Web Serial（Safari），或没有 WebUSB（Firefox） | 起始页会说明。安装时需要电台的步骤改为显示安装包，并提供原厂固件文件选择器。仅缺少 WebUSB 时，没有 USB 引导程序的电台仍可在浏览器中安装 |
 | 引导程序连接或写入失败 | 错误信息下方的一行 |
 | 电台在三分钟内未回应线缆，或准备失败 | 错误信息下方的一行 |
 
@@ -185,6 +201,8 @@ rfoundry flash --release latest
 
 开发者用 `make BOARD=<board>` 构建，并用
 `rfoundry flash build/<board>/rfoundry_<board>.bin --board <board>` 刷写（编解码器选择相同）。把原厂文件放进 `codecs/` 后，构建还会生成 `rfoundry_<board>_codec.bin`，其中带有编解码器：`rfoundry flash build/<board>/rfoundry_<board>_codec.bin` 可在不带 `--board` 的情况下刷写，只有引导程序密钥还需要 `--stock`。见[构建](../dev/building.md)。
+
+如果构建还生成了 `rfoundry_<board>_install.bin`，请刷写该文件，而不是 `rfoundry_<board>.bin`。安装文件包含启动 RadioFoundry 的引导程序，缺少引导程序时电台无法启动。
 
 ## 没有编解码器（“无编解码器：语音关闭”）
 

@@ -8,6 +8,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 static const nand_store_cfg_t *cfg;
 static bool ready;
@@ -47,7 +48,7 @@ bool nand_store_init(const nand_store_cfg_t *c)
 	nand_store_flash.map = cfg->small_map != NULL ? cfg->small_map : cfg->map;
 #endif
 	if (lock == NULL) {
-		lock = xSemaphoreCreateRecursiveMutex();
+		lock = RTOS_RECURSIVE_MUTEX();
 	}
 	nand_store_lock();
 	bbt_found = false;

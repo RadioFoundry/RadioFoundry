@@ -43,7 +43,6 @@ def pytest_addoption(parser):
     g.addoption("--usrp-seconds", type=float, default=60.0,
                 help="s: the length of test_usrp's long transmit and receive soaks (up to 175: the radio unkeys a host "
                      "transmission at 180 s)")
-    g.addoption("--rssi-floor", type=int, default=-115, help="dBm: test_fm passes above this")
     g.addoption("--shots", default=None, help="directory for screenshots taken by the tests")
     g.addoption("--bench-wait-max", type=float, default=float(os.environ.get("RFOUNDRY_SDR_BENCH_WAIT_MAX", "900")),
                 help="s: a test that would wait longer for a shared SDR bench (rfoundry-benchd) is skipped")
@@ -123,6 +122,9 @@ def pytest_addoption(parser):
                      "--sfr-freq)")
     g.addoption("--sfr-listen-modes", default="0,1",
                 help="test_sfr_chain_rfoundry_user: the listener's receive modes (setting sfr_rx), one call each")
+    g.addoption("--strong-peer-port", default=os.environ.get("RFOUNDRY_STRONG_PEER_PORT"),
+                help="test_dmr_audio_rx_strong_peer: a second RadioFoundry radio a few meters from the --radio-port "
+                     "radio that sends one DMR call at its lowest power on --dmr-freq (it must read -40 dBm or more)")
     g.addoption("--peer-port", default=os.environ.get("RFOUNDRY_PEER_PORT"),
                 help="a second RadioFoundry radio that receives from the --radio-port radio (test_zone_share's "
                      "receiver; the HIL entries it imports are taken back)")
