@@ -141,7 +141,7 @@ static st7735_t panel = {
 };
 
 static bool ready;
-static int16_t factory = -1;	// the factory panel byte (security register 3, 0x1D), -1: not read
+static int16_t factory = -1;	// the factory panel byte (security register 3, 0x1D), -1: not read or erased
 
 // ---- Backlight: TIM1 paces two one-word DMA writes to the backlight port's BSRR (backlight_uvf.h) ----
 // The update (DMA2 Stream5 channel 6) sets the pin, the CC1 match (DMA2 Stream1 channel 6) clears it: duty = CCR1 /
@@ -255,7 +255,7 @@ static void set_backlight_raw(uint16_t value)
 	}
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
-	bl_drive(value > UVF_BL_PERIOD ? UVF_BL_PERIOD : value);
+	bl_drive(value > UVF_BL_PERIOD || (value != 0 && (bl_tx || bl_rx_open)) ? UVF_BL_PERIOD : value);	// as bl_apply
 	__set_PRIMASK(primask);
 }
 
@@ -306,10 +306,11 @@ static void init(void)
 	fsmc_init();
 	bl_init();
 
-	if (!stm32_spi_flash_read_security(3, 0x1D, &type, 1)) {
-		type = 0;
-	} else {
+	factory = -1;
+	if (stm32_spi_flash_read_security(3, 0x1D, &type, 1) && type != 0xFF) {
 		factory = type;
+	} else {
+		type = 0;	// not read, or erased: says nothing
 	}
 	// hardware-dm1701.md 9.2: what each factory type means is the radio's (the DM-1701 runs its type 2 as type 3 in RGB
 	// order, the MD-UV380 keeps every type and is always RGB)

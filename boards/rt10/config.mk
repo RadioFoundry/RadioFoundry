@@ -77,6 +77,8 @@ BOARD_UNSUPPORTED += GPS	# no GPS module
 BOARD_UNSUPPORTED += GPS_SKY	# no GPS module
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound
+# the RF driver reports a synthesizer without lock: the lock watch, with RX_EXT
+BOARD_SYNTH_LOCK := y
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM
 # Bench knobs (dmr_rt10.c, dmr_rt10.h): RT10_DMR_RF_MODE (the modem's RF_MODE word), RT10_DMR_MIC_DB (its ADC gain in

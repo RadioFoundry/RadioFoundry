@@ -172,14 +172,26 @@ export function unitIds(b) {
 
 const unitKinds = () => KINDS.filter((k) => k.module.settings?.fields.some((f) => f.key === "unitId"));
 
+// The unit IDs a radio (have: its bytes, dmrId: its DMR ID) transmits, by kind name: {id, from: "own" | "dmr" |
+// "default"}. With none set, the kind's fallback: the DMR ID, else a default every such radio shares
+export function unitIdsSent(have, dmrId) {
+	const own = unitIds(have);
+	return Object.fromEntries(unitKinds().map((k) => {
+		if (own[k.token]) return [k.token, { id: own[k.token], from: "own" }];
+		const id = k.module.settings.unitFallback(dmrId);
+		return [k.token, { id, from: dmrId && id === dmrId ? "dmr" : "default" }];
+	}));
+}
+
 // The image's radio-wide unit IDs replaced by those of the radio (have: its bytes). A radio without one gets none:
-// with the file's it would transmit another radio's ID
-export function keepUnitIds(bytes, have) {
-	const area = decodeArea(bytes), own = unitIds(have), now = unitIds(bytes);
+// with the file's it would transmit another radio's ID. base: the bytes the image was opened from; an ID edited since
+// stays
+export function keepUnitIds(bytes, have, base = null) {
+	const area = decodeArea(bytes), own = unitIds(have), now = unitIds(bytes), was = base && unitIds(base);
 	if (area.state !== "valid") return;
 	let entries = area.entries;
 	for (const k of unitKinds()) {
-		if (own[k.token] === now[k.token]) continue;
+		if (own[k.token] === now[k.token] || (was && was[k.token] !== now[k.token])) continue;
 		const key = MODE_KEY.setting + k.id;
 		const v = k.module.settings.encode({ unitId: own[k.token] }, getValue(entries, key));
 		entries = v ? setValue(entries, key, v) : deleteValue(entries, key);
@@ -404,8 +416,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 	}
 	for (const [key, c] of tagged) {
 		const prev = getValue(out, key), here = decodeTag(prev), read = decodeTag(c.tagRaw);
-		// the tag the channel came with: the one at its number, else the one it had where it was read
-		const src = here && here.kind === c.kind ? here : read && read.kind === c.kind ? read : null;
+		// the tag the channel came with, else the one at its number: a moved channel's parameters a module doesn't read
+		// (a kind this editor doesn't know) go with it
+		const src = read && read.kind === c.kind ? read : here && here.kind === c.kind ? here : null;
 		const mod = kindRow(c.kind)?.module;
 		let params = src ? src.params : new Uint8Array(0);
 		if (mod && !(src && sameValue(mod.decode(src.params), c.params))) params = mod.encode(c.params, src?.params ?? null);
@@ -541,7 +554,9 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 	const state = decodeArea(m.base.bytes).state;
 	const any = systems.length || m.channels.some((c) => c.kind);
 	if (state === "newer") {
-		if (any) warn(S, null, null, "mode_area_newer");
+		// the modes' settings read as their defaults from such an area
+		const set = ({ id, module: { settings: st } }) => st && m.modeSettings?.[id] && JSON.stringify(m.modeSettings[id]) !== JSON.stringify(st.decode(null));
+		if (any || KINDS.some(set)) warn(S, null, null, "mode_area_newer");
 		return;
 	}
 	if (!any) return;
@@ -561,11 +576,10 @@ export function countSecrets(b) {
 	return a.state === "valid" ? dedupe(a.entries).filter((e) => isSecret(e.key)).length : 0;
 }
 
-// An image's bytes with every secret taken out of its settings area (a file export without keys)
-export function withoutSecrets(b) {
+// An image's bytes with every secret taken out of its settings area (a file export without keys). keep: the codeplug's
+// own secrets stay, and only old bytes behind the area's entries go
+export function withoutSecrets(b, keep = false) {
 	const a = decodeArea(b);
 	if (a.state !== "valid") return;
-	const entries = dedupe(a.entries);
-	const kept = entries.filter((e) => !isSecret(e.key));
-	if (kept.length !== entries.length) putArea(b, kept);
+	putArea(b, dedupe(a.entries).filter((e) => keep || !isSecret(e.key)));	// always: it blanks what is behind the entries
 }
