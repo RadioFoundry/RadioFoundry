@@ -154,8 +154,8 @@ static const flow_t flows[] = {
 	// A P25 channel (the debug link's mode): named P25 in the strip; FM's tiles say why they are off
 	{ "P25 channel shows its mode", "dlmode:p25", "", "mode=p25 screen=home shows=P25 hides=No_tone hides=12.5k hides=25k hides=SQ5", 0, false },
 #if CONFIG_NXDN
-	// NXDN the same way: the power, the RAN sent and the rate in the chips, the group PTT calls on the talk line
-	{ "NXDN channel shows its mode", "dlmode:nxdn", "", "mode=nxdn screen=home shows=NXDN shows=RAN_1_9600 shows=TG_1 hides=No_tone hides=SQ5", 0, false },
+	// NXDN the same way: the power, the RAN received (0: every RAN) and the rate in the chips, the group PTT calls on the talk line
+	{ "NXDN channel shows its mode", "dlmode:nxdn", "", "mode=nxdn screen=home shows=NXDN shows=RX_RAN_0_9600 shows=TG_1 hides=No_tone hides=SQ5", 0, false },
 	{ "NXDN home: scrambled call on a stored channel",
 	  "chkind:3,nxdn,COUNTY_NXDN dlpos:3 dlmode:nxdn", "nxdnrx:1234,7,p",
 	  "screen=home shows=COUNTY_NXDN shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },

@@ -3161,7 +3161,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
-	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RAN 1, group 1
+	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RX RAN 0 (every RAN), TX RAN 1, group 1
+	view.nxdn.rx_ran = 0;
 	view.nxdn.tx_ran = 1;
 	view.nxdn.talk = 1;
 #endif

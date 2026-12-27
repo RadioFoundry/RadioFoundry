@@ -1355,14 +1355,14 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		return;
 	}
 	if (v->ch.mode == RADIO_MODE_NXDN) {
-		// The same for NXDN: the power, the RAN sent and the rate
+		// The same for NXDN: the power, the RAN received (0: every RAN) and the rate
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_NXDN
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "RAN ");
-		sb_u32(&b, v->nxdn.tx_ran, 1);
+		sb_str(&b, "RX RAN ");
+		sb_u32(&b, v->nxdn.rx_ran, 1);
 		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? " 9600" : " 4800");
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);

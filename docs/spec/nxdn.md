@@ -243,7 +243,7 @@ order ([nxdn-codeplug.md](nxdn-codeplug.md)). The debug settings apply to the VF
 
 | Where | What |
 |---|---|
-| Home screen | the mode name, the group or unit PTT calls on the talk line, the power, transmit RAN and rate in the chips; a call heard: who calls whom, or why it isn't played (encrypted, another group) |
+| Home screen | the mode name, the group or unit PTT calls on the talk line, the power, receive RAN (0: every RAN) and rate in the chips; a call heard: who calls whom, or why it isn't played (encrypted, another group) |
 | Debug link | the `nxdn` view section ([debuglink.md](debuglink.md) 3.7): the call, the settings, the provider's fit at each rate, counters |
 
 ### 6.4 Scan

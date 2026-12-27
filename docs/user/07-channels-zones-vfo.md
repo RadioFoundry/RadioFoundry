@@ -436,7 +436,7 @@ is NXDN conventional voice at 9600 bit/s (12.5 kHz) or 4800 bit/s (6.25 kHz), th
 
 - It hears clear voice calls on every radio access number (RAN), to every group. Encrypted calls stay silent.
 - PTT sends a voice call to group 1 with RAN 1 at 9600 bit/s, as unit 1 until a computer sets another ID.
-- Home shows "NXDN", what PTT calls ("TG 1"), the RAN sent and the rate ("RAN 1 9600"). During a call it shows who
+- Home shows "NXDN", what PTT calls ("TG 1"), the RAN received and the rate ("RX RAN 0 9600": RAN 0 receives every RAN). During a call it shows who
   calls and where, or why the call isn't played. FM's tone and width tiles say "FM only: this is NXDN".
 - The rate, the RANs, the unit ID and the group can be changed only from a computer for now
   (`rfoundry_debug.py radio nxdn`), and the change lasts until the radio is switched off.
