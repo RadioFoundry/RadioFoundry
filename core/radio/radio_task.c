@@ -890,6 +890,8 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
+void radio_req_manual_zone(uint16_t index) { post_pair(RREQ_ZONE, index, 1, 0); }
+
 void radio_req_host_zone_pos(uint16_t pos)
 {
 	post_pair(RREQ_ZONE_POS, pos, 2, 0);

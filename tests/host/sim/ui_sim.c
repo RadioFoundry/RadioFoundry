@@ -1658,6 +1658,7 @@ void radio_req_channel_step(int8_t dir)
 }
 void radio_req_zone_pos(uint16_t pos) { retune(); view.vfo = false; view.zone_pos = pos; load_channel(); }
 void radio_req_zone(uint16_t index) { retune(); view.zone_index = index; view.zone_pos = 0; load_channel(); }
+void radio_req_manual_zone(uint16_t index) { radio_req_zone(index); }
 static void sim_vfo(bool on);
 void radio_req_vfo(bool on)
 {

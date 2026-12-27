@@ -693,6 +693,7 @@ void radio_req_switch_pos(uint16_t pos);
 void radio_req_host_zone_pos(uint16_t pos);
 void radio_req_zone_pos(uint16_t pos);		// jump to a position in the zone
 void radio_req_zone(uint16_t index);
+void radio_req_manual_zone(uint16_t index);	// first programmed channel until the physical selector moves
 void radio_req_vfo(bool on);
 void radio_req_vfo_step(int8_t dir);
 void radio_req_vfo_set(uint32_t hz);		// RX frequency; TX keeps a split's offset where it can transmit, else = RX

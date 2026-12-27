@@ -1331,7 +1331,7 @@ static void chans_select(uint16_t i, bool hold)
 #endif
 	if (v->vfo)
 		radio_req_vfo(false);
-	radio_req_zone(zi);
+	radio_req_manual_zone(zi);
 	ui_go_home();
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (codeplug_zone_name(zi, name)) {

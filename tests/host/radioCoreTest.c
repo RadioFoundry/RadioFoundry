@@ -7984,6 +7984,23 @@ static void test_host_zone_position_hold(void)
 	CHECK(sm.view.zone_pos == 0 && host_hold_zone == sm.view.zone_index);
 }
 
+static void test_manual_zone_hold(void)
+{
+	setup_codeplug();
+	knob_pos = 1;
+	host_hold_zone = -1;
+	start();
+	CHECK(host_hold_zone == -1);
+
+	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_ZONE, .arg = 1, .arg2 = 1 }, now);
+	CHECK(sm.view.zone_index == 1 && sm.view.zone_pos == 0 && host_hold_zone == 1);
+
+	host_hold_zone = -1;
+	req(RREQ_ZONE, 0);
+	CHECK(sm.view.zone_index == 0 && host_hold_zone == -1);
+	knob_pos = -1;
+}
+
 static void test_channel_selector(void)
 {
 	setup_codeplug();
@@ -16896,6 +16913,7 @@ int main(void)
 	test_rx_off_band();
 	test_channel_selector();
 	test_host_zone_position_hold();
+	test_manual_zone_hold();
 	test_error_paths();
 	test_ptt_line_stuck();
 	test_hotspot();

@@ -434,7 +434,7 @@ static void find_select(uint16_t i, bool hold)
 		if (ui_dual_zone_pick((uint16_t)r->ref))	// dual watch: as the Zones list
 			break;
 #endif
-		radio_req_zone((uint16_t)r->ref);
+		radio_req_manual_zone((uint16_t)r->ref);
 		ui_go_home();
 		break;
 	case FR_FREQ:

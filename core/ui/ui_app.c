@@ -1090,7 +1090,7 @@ static void zone_go(uint16_t zi, bool home)
 	static char msg[CODEPLUG_NAME_LEN + 12];
 	if (view->vfo)
 		radio_req_vfo(false);
-	radio_req_zone(zi);
+	radio_req_manual_zone(zi);
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
 	sb_str(&b, home ? TR(ZONE_TOAST_HOME_ZONE, "Home zone: ") : TR(ZONE_TOAST_ZONE, "Zone: "));

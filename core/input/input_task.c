@@ -131,18 +131,20 @@ static void switch_poll(uint32_t now)
 {
 	int8_t pos = board.input->position();
 	switch_pos = pos;
-	int32_t hold;
-	taskENTER_CRITICAL();
-	hold = switch_hold;
-	switch_hold = -1;
-	taskEXIT_CRITICAL();
-	if (hold >= 0) {
-		switch_follow_hold(&sw_follow, (uint16_t)hold, now);
-	}
 	uint16_t zone, at, size;
 	bool detached;
 	bool ready = radio_get_zone_pos(&zone, &at, &size, &detached);
-	switch_follow_mode(&sw_follow, detached || switch_menu, pos, zone, size);
+	detached = detached || switch_menu;
+	switch_follow_mode(&sw_follow, detached, pos, zone, size);
+	if (!detached) {
+		int32_t hold;
+		taskENTER_CRITICAL();
+		hold = switch_hold;
+		switch_hold = -1;
+		taskEXIT_CRITICAL();
+		if (hold >= 0)
+			switch_follow_hold(&sw_follow, (uint16_t)hold, now);
+	}
 	switch_step_t st = switch_follow_step(&sw_follow, pos, now);
 	if (st == SWITCH_CHECK) {
 		st = switch_follow_check(&sw_follow, zone, at, size, ready) ? SWITCH_ASK : SWITCH_IDLE;

@@ -9818,6 +9818,10 @@ static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	if (read_zone((uint16_t)req->arg, &z) && find_channel(&z, 0, 1, &pos, &ch)) {
 		set_zone(sm, (uint16_t)req->arg, &z);
 		set_channel(sm, pos, &ch);
+#if RFOUNDRY_CHANNEL_SWITCH
+		if (req->arg2 != 0 && board_channel_switch())
+			input_switch_hold(sm->view.zone_index);
+#endif
 		sm->have_channels = true;
 		tune(sm, now_ms);
 	}

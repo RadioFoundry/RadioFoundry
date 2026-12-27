@@ -334,7 +334,7 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 | **PTT** | **PTT** |
 | Channel switch | In regular memory mode, the 16-position knob selects slots 1–16 in the current zone. |
 
-On the regular Home screen in memory mode, **Up** and **Down** do not step through channels independently of the knob. **Settings > Keys > Up/Down on Home** defaults to **Zone**. On upgrade, a saved **Channel** setting changes to **Zone** once. Saved **Zone** and **Talk target** settings stay as they are. You can also open Zones with **OK**, **4**.
+On the regular Home screen in memory mode, **Up** and **Down** do not step through channels independently of the knob. **Settings > Keys > Up/Down on Home** defaults to **Zone**. Existing settings keep their saved choice. You can also open Zones with **OK**, **4**. A manual zone change starts on the first programmed channel and holds it until you move the knob. At power-on, the radio follows the knob position.
 
 Keep zones at 16 channels or fewer if you want to reach every channel with the knob.
 Empty slots show **Unprogrammed** and block transmission. When you manually stop a
