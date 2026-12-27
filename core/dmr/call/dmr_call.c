@@ -2266,6 +2266,14 @@ static void tx_finished(uint32_t now)
 	}
 }
 
+// A carrier came up after our wake-up burst and the modem has not decoded it yet: the next burst would go out over the
+// repeater's answer, and take a board keyed deaf off it. Bounded, as a carrier that is no repeater can stay
+static bool wake_acquiring(uint32_t now)
+{
+	return RFOUNDRY_PACKET_MODEM && s.modem->rx_acquiring != NULL && s.modem->rx_acquiring() &&
+	       before(now, s.deadline + (DMR_CALL_WAKEUP_ACQUIRE_MS - DMR_CALL_WAKEUP_LISTEN_MS));
+}
+
 static void tx_poll(uint32_t now)
 {
 	switch (s.tx) {
@@ -2294,7 +2302,7 @@ static void tx_poll(uint32_t now)
 			wake_listen(false);
 			s.tx = TX_ACCESS;
 			tx_access(now);
-		} else if (!before(now, s.deadline))
+		} else if (!before(now, s.deadline) && !wake_acquiring(now))
 			tx_wakeup(now);
 		break;
 	case TX_PERMIT: {
