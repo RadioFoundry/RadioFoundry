@@ -74,7 +74,7 @@ which the stale rule of 1.4a gives after a superframe. The engine also counted t
 chip reports no voice burst. Rule: on the HR_C5000 put the slot's embedded LC together from the receive tap (page 2
 0x30, read with each burst from the voice port) and name A, B, E and F from the tap (a first C or D as C); page 2 only
 when that fails. A talker alias block from the tap still doesn't end the look (1.4a), but page 2 unchanged no longer
-counts at F or A after one, for the rest of the reception. Rules:
+counts at F or A after one, for the rest of the reception or until a voice LC header. Rules:
 [modem-hrc6000.md](../modem-hrc6000.md) 5.2. Radios: HR_C5000.
 
 **1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 3-5 ms after it.**
@@ -194,3 +194,42 @@ nobody talking. Cause: until the receiver's slot timing settles, the chip report
 type 0 (PI header) with no CRC error, about 1 ms after the timeslot interrupt, and the stack counted them as activity on
 the channel. The 12 bytes are the idle message's and fail the PI header's CRC. Rule: check the PI header's own CRC (mask
 0x6969) before it counts for anything (`pi_header_ok`, `dmrCallTest` test_pi_header_activity). Radios: HR_C6000.
+
+**1.18 Before the timing settles, a voice LC header can come as a PI header too.** Symptom: an encrypted direct call
+played nothing. The log shows four data type 0 reports in place of three voice LC headers and the PI header, and only
+one passed the PI header's CRC. With no header the call opened by late entry, 0.8 s after the PI header. Rule: a type 0
+burst that fails the PI CRC and passes the voice LC header's checksum with no error is a voice LC header
+(`hrc6000DmrTest` test_header_as_type_0). Page 2 keeps the last header through the voice and after it, and stale type 0
+reports show it. So the last header seen again does not count unless a terminator came between (test_type_0_old_header,
+test_type_0_stale). Otherwise the stale report would open a call nobody makes, or a superframe on the empty slot (1.19).
+The same caller's next call after a missed terminator, or a call whose receiver restarted between two such headers, is
+then a late entry. A late entry keeps a PI header heard up to 1.1 s before its LC
+([dmr-voice.md](../dmr-voice.md) 5). That the first three bursts were the headers follows from their count and order;
+their octets were not logged. Radios: HR_C6000.
+
+**1.19 A receiver restart must also forget the superframes in progress.** Symptom: on a direct call the radio heard two
+interleaved streams on ticks 30 ms apart, one of them a burst behind. Either the call played and a false call from the
+same caller followed it for about 1 s, or nothing played. Cause: the reports went out of step between two headers, the
+restart moved the call to the other tick, and the superframe the first header had opened on the old tick stayed open. It
+took the stale reports there, and the call's own bursts, less than 28 ms after them, were dropped as repeats (1.2).
+Rule: a restart closes the superframes of both ticks, and voice is taken again from the next voice sync
+(`hrc6000DmrTest` test_resync_between_headers, test_resync_in_voice). The restart also ends the call in the core. A call
+with no header after the restart opens again under the last caller at its next voice bursts, with the PI header it had.
+One whose PI header comes after the restart waits for the embedded LC, which equals the one its headers gave. The driver
+then looks for the LC afresh, and page 2 unchanged counts as the call's once the receive tap shows the same LC
+(test_lc_after_resync, test_lc_after_resync_new_talker). Before that rule, an encrypted call stayed silent although its
+PI header was heard. Radios: HR_C6000.
+
+**1.20 The receiver can keep its timing and lose the call.** Symptom: on a strong direct call the radio took the first
+voice LC header, then played nothing or noise, and the call ended by fade about 1 s after the sender stopped. The
+reports after the header had no voice number, no voice sync and no terminator (0x51 read 0x00: class 0). The delays
+stayed in step, so the out-of-step rule (1.5) did not act, and the one idle restart of the quiet period was already
+spent. Rule: six such reports in a row after a header on its slot, a whole superframe, restart the receiver, but not
+once a voice sync came or a number other than the last one reported, since that is a fade (the same one can be left over
+from the last call), nor while a call or data is decoded on the other slot (`hrc6000DmrTest` test_lost_sync_restart).
+There such reports are stale and dropped, else they would play as a second stream (test_stale_after_header). A report
+with an old number counts as one with none, but not with any color code deframed, where a real call can have it. The
+restart also waits for 390 ms after a good terminator, as an SFR's repeat can go on (test_repeat_after_terminator), and
+after a call seen but not joined yet. A clear call is then joined late. The rule does not cover a call whose headers
+were all missed that way, which was seen once. Why the sync is lost is not known. Diagnostics: `v1 ... d`. Radios:
+HR_C6000.

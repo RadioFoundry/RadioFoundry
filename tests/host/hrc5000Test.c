@@ -1229,6 +1229,7 @@ typedef struct {
 	int gap_ts, gap_from, gap_to;	// steps whose bursts of the call on gap_ts are lost (its burst count moves on)
 	int report2;		// step of a second report (late_flag's, 0 none) ...
 	int report2_lc;		// ... with this slot's call's LC in page 2 and a late entry's flags (0 neither)
+	bool direct;		// direct mode, not a repeater channel
 	int idx_hold;		// while the read searches, its count is held at idx_hold - 1 (a count off; 0 none)
 } two_opts_t;
 
@@ -1374,7 +1375,7 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 	t_us = 1000000;
 	hrc6000_dmr_init(&eng, h, &ops);
 	hrc6000_dmr_run(&eng);
-	dmr_config_t cfg = { .own_id = 0x0A0B0C, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	dmr_config_t cfg = { .own_id = 0x0A0B0C, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = !o->direct };
 	hrc6000_dmr_configure(&eng, &cfg);
 	hrc6000_dmr_rx_lock_slot(&eng, o->lock_ts);
 	drain();
@@ -1629,6 +1630,18 @@ static void test_two_slots(void)
 	two_call_t ts2k = { 50, 60, -1, 60, 240, 0 };
 	r = two_slots(&ts1k, &ts2k, 260, &both);
 	TWO_CHECK("both slots, LC", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
+	// Direct mode, both slots heard: a call fades for a second and comes back by late entry, its first embedded LC
+	// spoiled, beside a call on the other slot with its header heard. The restart in the fade lets neither have the
+	// other's LC
+	for (int i = 0; i < 32; i++) {
+		int back = 122 + i % 8, start = 46 + i / 8 * 12;
+		two_call_t faded = { 20, 30, back + 2, 30, 300, 0 };
+		two_call_t other = { start, start + 8, -1, start + 8, 300, 0 };
+		const two_opts_t direct = { .direct = true, .tap = true, .tap_lost = true,
+					    .tap_lost_sf = (back - 18) / 12, .gap_ts = 1, .gap_from = 90, .gap_to = back };
+		r = two_slots(&faded, &other, 300, &direct);
+		TWO_CHECK("direct mode, both slots, LC", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
+	}
 	// One call: its embedded LC is still handed over (nothing to hold back)
 	r = two_slots(&ts1c, &none, 140, &rpt);
 	TWO_CHECK("late entry, LC", r, r.lc_own[1] > 0);
