@@ -286,8 +286,6 @@ typedef struct {
 	uint8_t bs_tc;		// its CACH TC bit
 	uint8_t bs_run;		// BS-sync bursts in slots in a row with the TC alternating, up to CACH_RUN
 	bool cach_seen;		// a run of CACH_RUN since the timing was acquired: a CACH is on air
-	bool cach_was;		// ... one was before a restart in this reception
-	uint32_t rs_tick;	// tick of the last restart
 
 	// Receive
 	uint32_t rx_tick;	// tick of the last burst taken

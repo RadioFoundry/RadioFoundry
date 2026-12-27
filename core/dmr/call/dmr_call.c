@@ -1326,29 +1326,31 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 	if (!pi_header_ok(b))
 		return;
 	stats.rx_pi_headers++;
+	uint32_t mi = pi_mi(b->payload);
+
 	if (s.rx == RXC_NONE) {
 		// The same MI again is the same header reported again: the keystream runs from the first
-		if (!s.pi_pending || pi_mi(b->payload) != s.pi_pending_mi ||
+		if (!s.pi_pending || mi != s.pi_pending_mi ||
 		    elapsed(now, s.pi_pending_ms, true, DMR_CALL_RESUME_MS))
 			s.pi_pending_ms = now;
 		s.pi_pending = true;
 		s.pi_pending_ts = ts_known(b) ? b->ts : 0;
 		s.pi_pending_alg = b->payload[0];
 		s.pi_pending_key = b->payload[2];
-		s.pi_pending_mi = pi_mi(b->payload);
+		s.pi_pending_mi = mi;
 		return;
 	}
 
 	dmr_caller_t *c = &s.view.caller;
 
-	if (c->pi_header && s.rx_voice_heard && c->pi_mi == pi_mi(b->payload))
+	if (c->pi_header && s.rx_voice_heard && c->pi_mi == mi)
 		return;		// the call's own, reported again in its voice: the keystream runs on
 	if (!c->encrypted)
 		stats.rx_encrypted_calls++;
 	c->pi_header = true;
 	c->pi_alg = b->payload[0];
 	c->pi_key = b->payload[2];
-	c->pi_mi = pi_mi(b->payload);
+	c->pi_mi = mi;
 	c->encrypted = true;
 	s.rx_voice_heard = false;	// a new header: its over's voice is still to come
 #if CONFIG_DMR_AES
@@ -1549,11 +1551,14 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		// The end of an over that never opened: its PI header isn't the next one's. Not a call's on the other slot, nor
 		// one on a slot not known: through a repeater it can be the other slot's, and an SFR user hears the last
 		// over's in the hang time
-		if (s.rx == RXC_NONE && pi_pending_on(b, false) &&
-		    !((s.cfg.rmo || sfr_user()) && (s.pi_pending_ts == 0 || !ts_known(b))) &&
-		    rx_header_lc(b, DMR_RS_MASK_TERMINATOR, lc))
+		if (s.rx == RXC_NONE &&
+		    (!pi_pending_on(b, false) || ((s.cfg.rmo || sfr_user()) && (s.pi_pending_ts == 0 || !slot_known))))
+			break;
+		if (!rx_header_lc(b, DMR_RS_MASK_TERMINATOR, lc))
+			break;
+		if (s.rx == RXC_NONE) {
 			s.pi_pending = false;
-		if (s.rx != RXC_NONE && rx_header_lc(b, DMR_RS_MASK_TERMINATOR, lc)) {
+		} else {
 			dmr_lc_t l;
 
 			dmr_lc_unpack(lc, &l);

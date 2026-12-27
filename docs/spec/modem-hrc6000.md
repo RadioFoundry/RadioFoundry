@@ -362,12 +362,12 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   (digital monitor on or off) keeps the stack's call, so the driver keeps the look too. After a terminator, or a restart
   in a call whose LC was given, while the other slot has voice whose LC isn't known yet, only this slot's own F names
   its call: page 2 read at A or at the post-access interrupt can be the other call's. The driver keeps each slot's LC to
-  tell whose page 2 is. Until the TC gives the slot after a restart, the same holds on a repeater channel, and on a
-  direct channel when a CACH was heard before the restart or the other slot has had voice since. A lone call with BS sync
-  and no CACH (a simplex hotspot) isn't held back: voice on the other slot from before the restart can be its own. In
-  direct mode without TS1 / TS2 sync the slot numbers are guesses, made again after a restart, so until the next LC taken
-  no LC is refused as the other slot's, unless both slots had voice. That doesn't apply where the voice is read at the
-  timeslot interrupts (HR_C5000), which doesn't show whether both slots had voice.
+  tell whose page 2 is. The same holds while the slot isn't known after a restart. The voice on the other slot can then be
+  the call's own, from before the restart: a call joined late right after another one's terminator, and cut by a restart,
+  gets its LC up to a superframe later. In direct mode without TS1 / TS2 sync the slot numbers are guesses, made again
+  after a restart, so until the next LC taken no LC is refused as the other slot's, unless both slots had voice. That
+  doesn't apply where the voice is read at the timeslot interrupts (HR_C5000), which doesn't show whether both slots had
+  voice.
 - The voice header's LC and the terminator's LC are read at their bursts; during voice, the embedded LC appears in
   page 2 once the chip has assembled it from bursts B-E. Working conclusion from HIL 2026-10-10 (c8c9b23): not yet at
   F's first report (the EMB one): a new LC was first seen there at the second F. So until a reception has its LC the

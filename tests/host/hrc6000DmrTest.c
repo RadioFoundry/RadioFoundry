@@ -565,6 +565,34 @@ static bool lc_burst(uint32_t *t, int n, const uint8_t *lc, const uint8_t *pa, c
 	return got;
 }
 
+// A direct call that fades for 26 ticks and comes back, the receiver restarted meanwhile: two post-access reads of its
+// LC a superframe apart name it (modem-hrc6000.md 5.6), with nothing from the tap
+static void test_resume_after_restart(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 3000000;
+	ts_at(t);
+	memcpy(&rd[2][0], hdr, 12);
+	report_at(t + 4000, 0x12, 0x20, 0x00);
+	t += 60000;
+	for (int n = 0; n < 12; n++) {
+		(void)lc_burst(&t, n, a, NULL, a);
+	}
+	uint32_t restarts = eng.st.rx_restarts;
+	for (int n = 0; n < 26; n++, t += 30000) {
+		ts_at(t);
+	}
+	CHECK(eng.st.rx_restarts > restarts);
+	int at = -1;
+	for (int n = 0; n < 12 && at < 0; n++) {
+		at = lc_burst(&t, n, a, n % 6 == 0 ? a : NULL, a) ? n : -1;
+	}
+	CHECK(at >= 6 && at <= 7 && eng.st.lc_resumed == 1);
+}
+
 // The chip has the next caller's LC before the call's first burst is taken, and the idle restart comes between: the LC
 // is still new, not the last call's
 static void test_idle_restart_keeps_new_lc(void)
@@ -1668,8 +1696,11 @@ static void test_late_entry_restart_other_tick(bool echo, int from, bool term, u
 			}
 			nev = 0;
 		}
-		int want = from == 0 && rs == 6 ? 5 : rs == 7 ? 13 : 7;	// 13: burst A at 6 held, and its B cut
-		CHECK(term ? first >= 0 && first <= (rs == 7 ? 13 : sync ? 7 : 11) : first == want);	// 11: only F names it
+		// 13: burst A at 6 held, and its B cut. 11: voice before the restart holds page 2 back, only F names it (none
+		// was yet when B alone came before, nor with the repeats, which count as voice only from burst A on)
+		bool held = term && (from == 0 || rs > (echo ? 5 : 2));
+		int want = from == 0 && rs == 6 ? 5 : rs == 7 ? 13 : held ? 11 : 7;
+		CHECK(first == want);
 	}
 }
 
@@ -4530,6 +4561,7 @@ int main(void)
 	test_rx_unsettled_reads();
 	test_rx_scan_step();
 	test_rx_tap_other_cc();
+	test_resume_after_restart();
 	test_idle_restart_keeps_new_lc();
 	test_call_ended_alias_in_page2();
 	test_out_of_step_resync();
