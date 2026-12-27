@@ -31,12 +31,13 @@ export function missingApi(radio, task, step, { usb, serial, stub = false }) {
 	return null;
 }
 
-// The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, one line with neither. Without
-// WebUSB alone (Firefox has Web Serial) radios on a programming cable still install here, so it is a warning, not a
-// stop: only the radios that install over USB (DFU) need another browser
+// The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, else what is missing and the kit
+// that stands in for it. Without WebUSB alone (Firefox has Web Serial) radios without a USB bootloader still install
+// here, so it is a warning, not a stop, and the kit is only for the radios that have one (DFU)
 export function supportNotices({ usb, serial }) {
-	if (!usb && !serial) return [["flash.support.none", "bad"]];
-	return [!usb && ["flash.support.usb", "warn"], !serial && ["flash.support.serial", "bad"]].filter(Boolean);
+	if (usb && serial) return [];
+	if (serial) return [["flash.support.usb", "warn"], ["flash.kit.start_usb", "info"]];
+	return [[usb ? "flash.support.serial" : "flash.support.none", "bad"], ["flash.kit.start", "info"]];
 }
 
 // The image's file name without .bin: the manifest's, else rfoundry_<board> (a local build's manifest says "local")
@@ -113,7 +114,7 @@ export function kitSetup(route, board) {
 }
 
 // README.txt. o: {radio (radios.json), board (flash-boards.json), base, manifest, stock: file name or null, site (the
-// page's address, ending in /), repo, community (site.json's), git, date}
+// page's address, ending in /), repo, community, discord (site.json's), git, date}
 export function kitReadme(o) {
 	const route = kitRoute(o.radio);
 	if (!route) throw new KitError(`rfoundry does not install the ${o.radio.name}`);
@@ -130,7 +131,7 @@ export function kitReadme(o) {
 	add(`RadioFoundry for the ${name}: manual install kit`, "",
 		`Made ${o.date} by ${o.site}flash/ (RadioFoundry ${o.git || "?"}).`,
 		"This kit installs RadioFoundry from the command line with rfoundry, the tool the web installer is built on.",
-		"Use it where the web installer can't: a browser without WebUSB or Web Serial (Safari, Firefox), or an install",
+		"Use it where the web installer can't: a browser without WebUSB (Firefox, Safari) or Web Serial (Safari), or an install",
 		"that keeps failing.", "",
 		"WHAT'S INSIDE", "",
 		`  ${img.padEnd(40)} the firmware you chose (${[m.version, m.variant].filter(Boolean).join(", ") || "RadioFoundry"})`,
@@ -187,6 +188,7 @@ export function kitReadme(o) {
 		"  - Run the same command again. The radio's update mode is never written, so it can always be reached.",
 		`  - Command line troubleshooting: ${docs("20-troubleshooting", "command-line-installs-advanced")}`,
 		`  - rfoundry on the command line: ${docs("02-installing", "advanced-rfoundry-on-the-command-line")}`);
+	if (o.discord) add(`  - Ask on Discord: ${o.discord}`);
 	if (o.community) add(`  - Ask the community: ${o.community}`);
 	if (o.repo) add(`  - Report a bug: ${o.repo}/issues (paste what rfoundry printed)`);
 	return L.join("\n") + "\n";
@@ -224,7 +226,7 @@ export async function makeKit(o, fetchFn = globalThis.fetch) {
 	const base = kitBase(o.firmware.manifest, o.radio.flash.board);
 	const stock = o.stock?.data ? { name: o.stock.name.split(/[\\/]/).pop(), data: o.stock.data } : null;
 	const text = kitReadme({ radio: o.radio, board: o.board, base, manifest: o.firmware.manifest, stock: stock?.name || null,
-		site: o.url, repo: o.site?.repo, community: o.site?.community, git: o.site?.git, date: day(when) });
+		site: o.url, repo: o.site?.repo, community: o.site?.community, discord: o.site?.discord, git: o.site?.git, date: day(when) });
 	const tool = await toolEntries(o.site, o.root, fetchFn);
 	return { name: kitName(o.radio, when), bytes: await zip(kitEntries(tool, o.firmware, base, stock, text), when) };
 }

@@ -18,7 +18,7 @@
 #define ROAM_SITES_MAX		16
 #define ROAM_SETTLE_MS		400	// after a retune: longer than the call stack's repeater hold (300 ms)
 #define ROAM_LISTEN_MS		1500	// listening per visited site
-#define ROAM_PROBE_MS		2500	// ... when a wake probe was sent (three 600 ms wake-ups and the measurement)
+#define ROAM_PROBE_MS		2500	// ... when a wake probe was sent (includes retries and the measurement)
 #define ROAM_DWELL_MS		30000	// on a site at least this long before an automatic search
 #define ROAM_WEAK_MS		5000	// below the threshold this long ...
 #define ROAM_WEAK_SAMPLES	20	// ... with at least this many readings: the site is weak

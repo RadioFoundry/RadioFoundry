@@ -31,10 +31,10 @@ extern const hal_system_t at32_system;
 // image: the core stages it in the frame buffer (hal_system_t.enter_stub_staged), and this copies it to the SRAM base
 // and jumps; false (nothing changed) when the image or the stack doesn't allow it
 bool at32_enter_stub_staged(const uint8_t *img, uint32_t len, uint32_t entry);
-// With CONFIG_WATCHDOG and the watchdog running: true only for an image whose header (stub/at32f43x/at32stub_header.h)
+// With the watchdog running: true only for an image whose header (stub/at32f43x/at32stub_header.h)
 // says the stub feeds it; without, any AT32F43x stub image
 bool at32_stub_image_ok(const uint8_t *img, uint32_t len);
-// CONFIG_WATCHDOG (watchdog.c): the watchdog can't be stopped, so before the stub entry it gets its longest timeout
+// Watchdog (watchdog.c): the watchdog can't be stopped, so before the stub entry it gets its longest timeout
 // (about 26 s) and a feed. The stub feeds it from then on
 void at32_watchdog_stretch(void);
 

@@ -74,7 +74,7 @@ uint32_t gd88_nand_corrected(void)
 bool gd88_nand_read_factory(uint32_t addr, void *buf, uint32_t len)
 {
 	// Sized for the largest part spi_nand_blocks_of knows: the chip's block count comes from its ID at start-up
-	static uint8_t table[SPI_NAND_LUT_LEN(4096u)];
+	static uint8_t table[SPI_NAND_LUT_LEN(2048u)];
 	const uint32_t block = (uint32_t)gd88_nand.page_size * gd88_nand.pages_per_block;
 	const uint32_t n = SPI_NAND_LUT_LEN(gd88_nand.blocks);
 	uint32_t phys;

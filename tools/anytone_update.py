@@ -22,7 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry"))
-from rfoundry import anytone as at, boards as rfoundryboards  # noqa: E402
+from rfoundry import anytone as at, boards as rfoundryboards, manifest, stamp  # noqa: E402
 
 
 def self_test():
@@ -62,6 +62,8 @@ def main(argv=None):
     ap.add_argument("--board", help="the radio (boards/<id>)")
     ap.add_argument("--restore", metavar="CDD", help="a vendor firmware .CDD to write back (its .CDI and .spi beside it)")
     ap.add_argument("--variant", help="the variant you know the radio is (refused if the radio says otherwise)")
+    ap.add_argument("--model", help="the model the radio shows (docs/spec/image-stamp.md; default: what the radio's "
+                    "identity settles, else the board's own; blank on a board that finds its model itself)")
     ap.add_argument("--port", help="the radio's USB serial port (default: the only one found)")
     ap.add_argument("--probe", action="store_true", help="identify the radio, write nothing")
     ap.add_argument("--dry-run", action="store_true", help="check the image and print the plan, touch nothing")
@@ -86,12 +88,14 @@ def main(argv=None):
             ap.error("give an image, --restore or --probe")
         if not a.probe:
             at.check_fits(board, addr, data, board.restore_end if a.restore else None)
+            if not a.restore:
+                manifest.check_bl2(board, data)
             print("plan     %d bytes to 0x%08X in %d frames, %s" % (len(data), addr, at.frames_needed(len(data)),
                   "stock firmware for %s" % " or ".join(sorted(spi)) if spi else "RadioFoundry"))
             if a.dry_run:
                 print("dry run: nothing was written")
                 return 0
-        radio = at.Radio(at.open_port(a.port))
+        radio = at.Radio(at.open_port(a.port), hello=at.hello_of(board))
         radio.hello()
         model, hw, ver = radio.identify()
         got = at.variant_of(board, model)
@@ -103,12 +107,16 @@ def main(argv=None):
             at.check_restore(board, model, spi, a.variant)
         else:
             at.check_install(board, model, a.variant)
+            name, _ = stamp.choose(board.stamp, stamp.model_arg(board.stamp, a.model), identity=model)
+            if name and (a.model or stamp.find(data) is not None):
+                data = stamp.patch(data, name)
+                print("stamp    model %s" % name)
         if not a.yes and input("Write it now? [y/N] ").strip().lower() != "y":
             print("nothing written")
             return 1
         radio.write(addr, data, progress=progress_bar)
         print("done     the radio installs the image and restarts")
-    except (at.UpdateError, OSError) as e:
+    except (at.UpdateError, manifest.ManifestError, stamp.StampError, OSError) as e:
         print("anytone_update: %s" % e, file=sys.stderr)
         return 1
     return 0

@@ -72,6 +72,7 @@ void sky72310_attach(sky72310_t *dev, const sky72310_bus_t *bus, uint32_t f_osc_
 	dev->ref_div = 0;
 	dev->pd_gain = pd_gain > 31u ? 31u : pd_gain;
 	dev->mux = SKY72310_MUX_OSC;
+	dev->down = false;
 	dev->vco_hz = 0;
 	dev->writes = 0;
 }
@@ -82,6 +83,7 @@ bool sky72310_init(sky72310_t *dev)
 	ok &= wr(dev, SKY72310_REG_DELTA_SIGMA, SKY72310_DS_BASE | SKY72310_DS_SIGNED);	// signed dividend
 	ok &= wr(dev, SKY72310_REG_MOD_CTRL, 0);				// no modulation offset
 	ok &= wr(dev, SKY72310_REG_PD_GAIN, dev->pd_gain);
+	dev->down = false;
 	dev->ref_div = 0;
 	dev->vco_hz = 0;
 	return ok;
@@ -94,6 +96,10 @@ bool sky72310_set_vco(sky72310_t *dev, uint8_t ref_div, uint32_t f_vco_hz)
 		return false;
 	}
 	bool ok = true;
+	if (dev->down) {
+		// A retune during a battery saver sleep: a chip left down has no local oscillator on the new channel
+		ok &= sky72310_power_down(dev, false);
+	}
 	if (ref_div != dev->ref_div) {
 		ok &= wr(dev, SKY72310_REG_REF_DIV, (uint16_t)(ref_div - 1u));
 		dev->ref_div = ok ? ref_div : 0;
@@ -107,7 +113,9 @@ bool sky72310_set_vco(sky72310_t *dev, uint8_t ref_div, uint32_t f_vco_hz)
 
 bool sky72310_power_down(sky72310_t *dev, bool down)
 {
-	return wr(dev, SKY72310_REG_POWER_MUX, power_word(dev, down));
+	bool ok = wr(dev, SKY72310_REG_POWER_MUX, power_word(dev, down));
+	dev->down = down || !ok;
+	return ok;
 }
 
 bool sky72310_wait_lock(sky72310_t *dev, uint32_t timeout_us)

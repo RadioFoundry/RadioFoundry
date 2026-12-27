@@ -20,7 +20,12 @@
 #define DL_SOF2			0x5Au
 #define DL_PROTO_VERSION	1u
 #define DL_HDR			6u	// SOF1 SOF2 cmd seq len(2)
-#define DL_REQ_MAX		64u	// request payload bytes
+// Request payload bytes; a FOTA build takes a DATA chunk in one request (core/fota/fota_xfer.h: 9 + 256)
+#if defined(CONFIG_FOTA) && CONFIG_FOTA
+#define DL_REQ_MAX		272u
+#else
+#define DL_REQ_MAX		64u
+#endif
 #define DL_REPLY_MAX		1024u	// reply payload bytes, status included
 #define DL_FRAME_TIMEOUT_MS	200u	// a frame left incomplete this long is dropped
 #define DL_REPLY_FLAG		0x80u
@@ -33,6 +38,11 @@ enum {
 	DL_CMD_VERSION		= 0x02,
 	DL_CMD_STUB		= 0x1A,	// load and enter the RAM-monitor stub (CONFIG_STUB_ENTRY; core/stubentry, 3.18)
 	DL_CMD_CODEPLUG		= 0x1C,	// the fast codeplug protocol (CONFIG_CPS_FAST; core/cps/cps_fast.c, 3.20, cps-fast.md)
+};
+
+// VERSION's optional request byte: which part of the reply (3.1). Without it, or with another value: all of it
+enum {
+	DL_VERSION_BUILD	= 1,	// start=, preset= and off= alone, for an off= too long to go with the rest
 };
 
 // Reply status (the first payload byte)

@@ -15,8 +15,12 @@ writes the image. The board's `nand_store_cfg_t` sets where its range is.
 
 ## 1. Copies
 
-A logical block is one NAND block of data (64 pages of 2 KB: 128 KB). Each has at most one **current copy**, a
-physical block; a logical block never written has none and reads 0xFF without touching the chip.
+A logical block is one NAND block of usable data: `pages_per_block - tail_reserved` pages of the chip's page size
+(`nand_dev_t.page_size`, 2048 or 4096; anything else fails the mount with `NAND_BLOCKS_BAD_SETUP`). 64 pages of 2 KB
+make 128 KB, 64 of 4 KB 256 KB; with `tail_reserved` 2 and 2 KB pages, 124 KB. A 4 KB sector offered to the core is two
+pages with 2 KB pages, one with 4 KB, so with 2 KB pages the usable page count must be even: a sector never straddles
+a logical block. Each logical block has at most one **current copy**, a physical block; a logical block never written
+has none and reads 0xFF without touching the chip.
 
 A write never changes a copy. It goes into the **open copy**: a fresh block, erased just before, filled in page
 order. Pages the writes pass over are moved from the current copy inside the chip (the chip's internal data move:
@@ -54,8 +58,8 @@ blocks.
 
 ## 2. The tag
 
-Every page programmed carries 16 bytes in its spare area at spare offset 8 (column 2056), as the sector layer's
-pages do: spare bytes 0-7 stay erased (byte 0 is the factory bad-block mark).
+Every page programmed carries 16 bytes in its spare area at spare offset 8 (column page size + 8: 2056 or 4104), as
+the sector layer's pages do: spare bytes 0-7 stay erased (byte 0 is the factory bad-block mark).
 
 | Offset | Size | Field |
 |---|---|---|
@@ -63,11 +67,12 @@ pages do: spare bytes 0-7 stay erased (byte 0 is the factory bad-block mark).
 | 4 | 2 | Logical block |
 | 6 | 1 | Page in the block |
 | 7 | 1 | Kind: 0xB1 |
-| 8 | 4 | CRC-32 of the page's 2048 data bytes |
+| 8 | 4 | CRC-32 of the page's data bytes: the whole main area, 2048 or 4096 |
 | 12 | 4 | CRC-32 of "NBL1" and bytes 0-11. A spare area that doesn't check isn't ours |
 
 CRC-32 is IEEE 802.3, reflected, initial value and final XOR 0xFFFFFFFF. A page moved from the old copy carries a
-new tag with the old page's data CRC.
+new tag with the old page's data CRC. The layout on a 2 KB-page chip is the one the layer has always written, so a
+region written before 4 KB pages were supported mounts unchanged.
 
 ## 3. Mount
 
@@ -78,9 +83,14 @@ The mount programs and erases nothing. For each physical block:
 | Bad | The bad-block mark (`block_bad`): never touched again |
 | Complete | The last page's tag checks and the page's data matches its data CRC: a complete copy of its logical block. Of the complete copies of a logical block, the one with the highest sequence number is current. A last page whose tag checks but whose data doesn't was cut while it was programmed: counted (`torn`), and the copy before it stays current |
 | Ours | A tag on page 0 or the last page: the block is ours, erased when it's next taken |
-| Foreign | Otherwise, page 0 or the last page readable, programmed and without a tag: the mount fails (`NAND_BLOCKS_FOREIGN`, the first such block in the stats) and the board offers no ID database range. The rules are the sector layer's (nand-sectors.md 4), and the check runs again just before a block not known to be ours is erased |
+| Foreign | Otherwise, when `claimed` is false and page 0 or the last page is readable, programmed and without a tag: the mount fails (`NAND_BLOCKS_FOREIGN`, the first such block in the stats) and the board offers no ID database range until a claim (below). The rules are the sector layer's (nand-sectors.md 4), and the check runs again just before a block not known to be ours is erased. When `claimed` is true, blocks without our tag count as free and are erased when first allocated |
 
 Sequence numbers go on after the highest seen.
+
+**Claim.** `nand_blocks_claim`, after a mount that found foreign data: each block that mount found foreign is erased
+(one whose erase fails is retired), then the region is mounted again. Our copies, the bad blocks and the blank blocks
+stay as they are; the board's device can't reach past the region. The board calls `nand_blocks_claim` only on the
+storage claim ([settings-store.md](settings-store.md) 5), never on its own.
 
 ## 4. Failures
 
@@ -95,10 +105,10 @@ Sequence numbers go on after the highest seen.
 
 | | |
 |---|---|
-| RAM | 2 bytes per logical block, 1 per physical block, about 28 bytes of state: 416 bytes for 128 logical blocks (16 MB) in 160 physical; 2 KB more with the page buffer |
+| RAM | 2 bytes per logical block, 1 per physical block, about 28 bytes of state: 416 bytes for 128 logical blocks (16 MB with 2 KB pages) in 160 physical; one page more (2 KB or 4 KB) with the page buffer. With 4 KB pages a logical block holds twice as much, so the same device needs half the blocks |
 | Mount | 2 spare-area reads per block, and one page read per complete copy |
 | A block written whole, in order | One erase and its programmed pages |
-| One 4 KB sector changed | One erase, 2 programs, up to 62 internal moves |
+| One 4 KB sector changed | One erase and, in a 64-page block, 2 programs and up to 62 internal moves with 2 KB pages, 1 program and up to 63 moves with 4 KB |
 
 ## 6. Diagnostics
 
@@ -108,9 +118,15 @@ line), or `off` with the mount's status and the first foreign block.
 
 ## 7. Tests
 
-`tests/host/nandBlocksTest.c`, on the simulated NAND of the sector layer's tests: whole devices written in order,
+`tests/host/nandBlocksTest.c`, on the simulated NAND of the sector layer's tests, every suite on 2 KB and on 4 KB
+pages. The format first: a copy the layer wrote compared byte for byte with section 2, a region built by hand to
+section 2 (an older and a newer copy, a torn commit) mounted and read back, a fixed history whose image must hash to
+a pinned value (on 2 KB pages, the image the layer wrote before it took 4 KB pages), and other page sizes refused.
+Then whole devices written in order,
 random writes, erases and NOR writes against a model, older copies left in the region, blank pages never programmed,
 factory bad blocks, blocks that wear partway through a copy (and the block taking over wearing too), every spare gone,
-unreadable pages, foreign data at the mount and found later, and a power cut at every operation of a script for each
-kind of torn page: after each, every logical block holds what it held after some call, whole, and none older than the
-last sync that returned.
+unreadable pages, foreign data at the mount and found later, its claim (only the foreign blocks erased, the copies
+already there kept, a factory bad block and the blocks past the region untouched, a block worn by the claim's erase
+retired), `tail_reserved` and `claimed` ranges, and a power cut at every operation of a script for each kind of torn
+page: after each, every logical block holds what it held after some call, whole, and none older than the last sync
+that returned.
