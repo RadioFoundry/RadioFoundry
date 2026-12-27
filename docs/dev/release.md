@@ -33,7 +33,7 @@ the release name too.
 
 **Betas.** A tag ending `bN` becomes a GitHub pre-release. GitHub's latest release skips pre-releases, and so does
 the site: the flasher installs the newest release that is not a pre-release by default, and offers a newer beta only as
-an opt-in version link (`?version=<tag>`, [website.md](website.md#flasher-notices)). `?version=main` still builds main.
+an opt-in version link (`?version=<tag>`, [web-flasher.md](web-flasher.md#channels)). `?version=main` still builds main.
 
 **On the site.** The footer shows the firmware release the flasher installs, linked to its GitHub release, and a
 Changelog link to the GitHub releases.
@@ -98,6 +98,27 @@ them (`.github/release.yml`), and the release manager edits the result into a sh
 | `changelog:fix` | Fixes |
 | `changelog:docs`, or no label | Other changes |
 | `changelog:none` | Left out (internal) |
+
+## Nightly
+
+The installer's Nightly channel is the commit of the git tag `nightly`. A maintainer moves the tag to a commit of main
+that passed the nightly CI (Nightly in [ci.md](ci.md)) and then the HIL tests on the bench radios
+([tests/hil/README.md](../../tests/hil/README.md)). No workflow moves it, because GitHub Actions never runs on lab
+hardware. The newest commit with a passing nightly CI run:
+
+```
+sha=$(gh run list --workflow nightly.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha')
+```
+
+Build and test that commit, then move the tag and rebuild the site:
+
+```
+git tag -f nightly "$sha"
+git push -f origin refs/tags/nightly
+gh workflow run site.yml
+```
+
+The site leaves out a nightly that the newest release already has, so move the tag after a release is cut too.
 
 ## Checklist
 

@@ -696,3 +696,196 @@ test("Start Over with nothing running: no question, and the page isn't loaded ag
 	assert.equal(p.step(), null, "the start page");
 	assert.ok(!p.calls.includes("reload"));
 });
+
+// The channels (channel.js): what the build service is asked for, from the page's own choice and the radio's build
+const NIGHTLY_SHA = "0123456789abcdef0123456789abcdef01234567";
+// before the translated builds an update asks the start language of (langsuggest.js)
+const CUT = 1793000000;
+const channelData = (b, release = true) => ({
+	"site.json": { branch: "main", repo: "", release: release ? "v26.12" : "", beta: "v27.1b1", nightly: { sha: NIGHTLY_SHA, date: "2026-12-20T12:00:00Z" } },
+	"releases.json": { releases: release ? [{ board: b.id, variant: "full", version: "v26.12", git_time: 1796083200, cut: CUT, features: "", off: "" }] : [] },
+});
+const refsFor = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b).ref);
+
+test("an update takes the channel of the radio's build, and another one picked on the page", async () => {
+	const cases = [
+		[{ release: "v26.11" }, "Stable v26.12", "v26.12"],
+		[{ release: "v26.12b2" }, "Beta v27.1b1", "v27.1b1"],
+		[{ time: CUT + 3600 }, "Nightly Dec 20, 2026", NIGHTLY_SHA],	// main after the cut, before the release's last fix
+	];
+	for (const [build, label, ref] of cases) {
+		const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, build), data: channelData(OWN) });
+		assert.doesNotMatch(p.text(), /Version:/, "no choice before the radio is connected");
+		await p.press("Connect", 300);
+		await p.until(new RegExp(`→ ${label}`));
+		await p.press("Update", 300);
+		assert.deepEqual(refsFor(p), [ref], label);
+	}
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v26.12b2" }), data: channelData(OWN) });
+	await p.press("Connect", 300);
+	await p.until(/→ Beta/);
+	await p.press("Stable v26.12");
+	await p.until(/→ Stable v26.12/);
+	await p.press("Update", 300);
+	assert.deepEqual(refsFor(p), ["v26.12"], "leaves Beta");
+});
+
+test("an install offers the channels on its first step and names the one picked on the next, without a warning", async () => {
+	const p = await openPage("", { data: channelData(OWN) });
+	await p.press("Install");
+	assert.match(p.text(), /Version: Stable v26\.12 · Beta v27\.1b1 · Nightly Dec 20, 2026Stable is/);
+	await p.press("Nightly");
+	assert.match(p.text(), /Nightly has the newest features/);
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(refsFor(p), [NIGHTLY_SHA], "no question first");
+});
+
+test("before the first release the beta can be picked over the development build", async () => {
+	const p = await openPage("", { data: channelData(OWN, false) });
+	await p.press("Install");
+	assert.match(p.text(), /Version: Development \(main\) · Beta v27\.1b1 · Nightly/);
+	const none = await openPage("");
+	await none.press("Install");
+	assert.doesNotMatch(none.text(), /Version:/, "nothing to pick from");
+});
+
+test("a radio with no release is said to get the development build, after the radio step named the site's release", async () => {
+	const data = channelData(OWN);
+	data["releases.json"].releases[0].board = "another";
+	const p = await openPage("", { data });
+	await p.press("Install");
+	assert.match(p.text(), /Version: Stable v26\.12/);
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	assert.match(p.text(), /Development \(main\)\./);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(refsFor(p), ["main"]);
+});
+
+test("an update from a developer's link that goes back to the release gets it, not the channel of the radio's build", async () => {
+	const p = await openPage("#update", { search: "?version=main", radio: new FakeVersionRadio(OWN.name, { release: "v26.12b2" }), data: channelData(OWN) });
+	await p.press("Connect", 300);
+	await p.until(/→ main/);
+	await p.press("Edit Build", 100);
+	await p.press("Build Version main");
+	await p.press("Install Latest Release Instead", 300);
+	assert.deepEqual(refsFor(p), ["v26.12"]);
+});
+
+test("an update asks for a version when nothing on the radio says which, or all are older", async () => {
+	const cases = [[{ time: CUT - 3600 }, /More than one version here is newer/], [{ release: "v27.2" }, /No version here is a direct update/]];
+	for (const [build, text] of cases) {
+		const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, build), data: channelData(OWN) });
+		await p.press("Connect", 300);
+		await p.until(text);
+		assert.equal(p.find("Select a Version First")[0].disabled, true);
+		await p.press("Nightly");
+		await p.press("Update", 300);
+		assert.deepEqual(refsFor(p), [NIGHTLY_SHA]);
+	}
+});
+
+test("a version picked holds for its task only, and a radio's own link opens on the choice", async () => {
+	const p = await openPage(`#radio=${OWN.id}`, { data: channelData(OWN) });
+	await p.press("Nightly");
+	assert.match(p.text(), /Nightly has the newest features/);
+	await p.press("Start Over");
+	await p.press("Install");
+	assert.match(p.text(), /Stable is the newest release/);
+});
+
+test("another version picked while an image is built: the first build's end doesn't move the page on", async () => {
+	const waiting = [];
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v26.11" }), data: channelData(OWN) });
+	const inner = globalThis.fetch;
+	globalThis.fetch = (url, init = {}) => (init.method === "POST" && /\/builds$/.test(String(url)) ? new Promise((done) => waiting.push(() => done(inner(url, init)))) : inner(url, init));
+	await p.press("Connect", 300);
+	await p.until(/→ Stable/);
+	await p.press("Update");
+	await p.press("Nightly");
+	await p.until(/→ Nightly/);
+	await p.press("Update");
+	assert.equal(waiting.length, 2);
+	waiting[0]();
+	await new Promise((r) => setTimeout(r, 200));
+	assert.doesNotMatch(p.text(), /not in the tests/, "the first request's end says nothing");
+	assert.match(p.text(), /Building/);
+	waiting[1]();
+	await p.until(/not in the tests/);
+});
+
+test("a version to pick first: Edit Build waits for it too", async () => {
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v27.2" }), data: channelData(OWN) });
+	await p.press("Connect", 300);
+	await p.until(/No version here is a direct update/);
+	for (const b of p.find("Edit Build")) {
+		assert.ok(b.disabled || b.tagName === "A");
+		await b.fire("click", { preventDefault() {} });
+	}
+	assert.equal(p.step(), "Update");
+	assert.deepEqual(refsFor(p), []);
+});
+
+// An update of a v26.11 radio, with the build service's answers given by ref; Stable is asked for first
+async function buildingStable(service) {
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v26.11" }), data: channelData(OWN), service });
+	await p.press("Connect", 300);
+	await p.until(/→ Stable/);
+	await p.press("Update");
+	return p;
+}
+
+test("another version picked while an image is built, then the first again: Update is ready, not Building for good", async () => {
+	const p = await buildingStable(() => ({ id: "b", status: "running" }));
+	assert.match(p.text(), /Building/);
+	await p.press("Nightly");
+	await new Promise((r) => setTimeout(r, 3300));	// past the next poll
+	await p.press("Stable");
+	await p.press("Update");
+	assert.deepEqual(refsFor(p), ["v26.12", "v26.12"]);
+	assert.match(p.text(), /Building/);
+});
+
+test("a replaced build ends after the second turned out too big: the page is on Edit Build once", async () => {
+	const p = await buildingStable((url, init) => (init.method !== "POST" ? { id: "s", status: "failed", error: "no" }
+		: JSON.parse(init.body).ref === "v26.12" ? { id: "s", status: "running" }
+		: { id: "n", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" }));
+	await p.press("Nightly");
+	await p.press("Update", 300);
+	assert.equal(p.step(), "Build");
+	await new Promise((r) => setTimeout(r, 3300));
+	assert.equal(p.step(), "Build");
+});
+
+test("another version after an image that left languages out: Update builds and installs it", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+	const board = FB.boards[r.flash.board];
+	const service = (url, init) => (/\/builds$/.test(url) && JSON.parse(init.body).features.some((f) => /^LANG_[A-Z]+$/.test(f))
+		? { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" } : built(r)(url));
+	const p = await openPage("#update", { radio: new FakeVersionRadio(board.debuglink_names[0], { release: "v26.11" }), service, data: channelData(r) });
+	await p.press("Connect", 300);
+	await p.until(/→ Stable/);
+	await p.press("Update", 300);
+	await p.until(/exceeds this radio's memory/);
+	await p.press("Nightly");
+	assert.doesNotMatch(p.text(), /exceeds this radio's memory/);
+	await p.press("Update", 300);
+	await p.until(/exceeds this radio's memory/);
+	assert.equal(refsFor(p).at(-1), NIGHTLY_SHA);
+	await p.press("Update", 300);
+	assert.notEqual(p.step(), "Update");
+});
+
+test("a channel in the address is the pick of the first task only", async () => {
+	const p = await openPage("", { search: "?version=nightly", data: channelData(OWN) });
+	await p.press("Install");
+	assert.match(p.text(), /Nightly has the newest features/);
+	await p.press("Start Over");
+	await p.press("Install");
+	assert.match(p.text(), /Stable is the newest release/);
+	const u = await openPage("#update", { search: "?version=stable", radio: new FakeVersionRadio(OWN.name, { release: "v26.12b2" }), data: channelData(OWN) });
+	await u.press("Connect", 300);
+	await u.until(/→ Stable/);
+});

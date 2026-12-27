@@ -47,11 +47,11 @@ Add `#sim` to the page's address to read and write a simulated radio (`fakecps.j
 reads format C ID databases, `#sim-modes` for one whose features report every channel mode in the registry. Append `&release=vYY.M` for a radio that runs that release, or `&git_time=N` for a build
 of a commit from that time, which brings up the update notice when `releases.json` lists a newer one.
 
-After a read, the radio is offered the newest release for its board from `releases.json` when that is newer
-(`updateFor` in `flasher/version.js`). A radio that runs a release (`release=` in VERSION) is compared by release name,
-and is offered pre-releases only when it runs one. Any other build (a developer's, one from a version link) is
-compared by commit time (`git_time=` against the release's `git_time`) and is offered only final releases. Firmware
-from before `git_time=` that isn't a release gets no offer. The dialog lists what the editor gains (`CPS_FAST`,
+After a read, the radio is offered a newer build by the rule of the installer's update (`channelOffer` in
+`flasher/channel.js`, [web-flasher.md](web-flasher.md#channels)), never one older than its own. Where the installer asks
+the user to pick, the offer names the release if that is newer, else the nightly. Firmware from before `git_time=` that
+isn't a release gets no offer.
+The dialog lists what the editor gains (`CPS_FAST`,
 `IDDB_COMPACT`, when the release has them and the radio doesn't) and opens the installer for the radio. It comes once
 per tab for each radio, running release and new release, after the compact database offer when both apply.
 

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { validRef, refShort, defaultRef, firmwareName, betaLink, releaseKey, updateFor } from "../static/js/flasher/version.js";
+import { validRef, refShort, defaultRef, firmwareName, releaseKey, updateFor } from "../static/js/flasher/version.js";
 
 test("tags, full hashes and branch names are valid refs", () => {
 	for (const ok of ["v0.3.0", "v1.2.3-rc1", "a".repeat(40), "main", "feature/mduv380_bringup", "fix-1.2", "a/b/c/d"])
@@ -33,13 +33,6 @@ test("a preview builds its own branch, main and an unset branch build main", () 
 test("a release names the radio's firmware with its commit, a plain build by its commit", () => {
 	assert.equal(firmwareName({ git: "a1b2c3d4", release: "v26.11" }), "v26.11 (a1b2c3d4)");
 	assert.equal(firmwareName({ git: "a1b2c3d4-dirty" }), "a1b2c3d4-dirty");
-});
-
-test("a beta is offered as a version link on this page, never over one in use", () => {
-	assert.equal(betaLink("v26.12b1", "https://radiofoundry.org/flash/?reporting=0#radio=x", null),
-		"/flash/?reporting=0&version=v26.12b1#radio=x");
-	assert.equal(betaLink("v26.12b1", "https://radiofoundry.org/flash/", "main"), null);
-	for (const none of ["", null, undefined, "bad tag"]) assert.equal(betaLink(none, "https://radiofoundry.org/flash/", null), null);
 });
 
 const NAMES = ["v26.11", "v26.1", "v26.11.1", "v26.12b1", "v26.12b2", "v26.12", "v27.3.2b10", "v27.3.2", "v26.11.12"];
@@ -79,6 +72,7 @@ test("a build that isn't a release is offered the newest final release with a ne
 	assert.equal(updateFor(rels, "board-a", "", 1000)?.version, "v26.11", "an older developer build");
 	assert.equal(updateFor(rels, "board-a", undefined, 2500), null, "newer than the release, a pre-release isn't offered");
 	assert.equal(updateFor(rels, "board-a", "", 2000), null, "the release's own commit");
+	assert.equal(updateFor([{ ...rels[0], cut: 1500 }], "board-a", "", 1700), null, "main after the release's branch left, before its last fix");
 	assert.equal(updateFor([{ board: "board-a", version: "v26.11" }], "board-a", "", 1000), null, "a release without git_time");
 	assert.equal(updateFor(rels, "board-a", "v26.10", 9999)?.version, "v26.11", "a release is compared by name");
 });
