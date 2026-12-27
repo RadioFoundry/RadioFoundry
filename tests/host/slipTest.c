@@ -2,8 +2,10 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // SLIP framing (core/usbaudio/slip.c, RFC 1055): the frame slip_send writes in pieces, and the decoder
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "usbaudio/slip.h"
+#include "fuzz.h"
 
 static int failures;
 static int checks;
@@ -126,10 +128,67 @@ static void test_decode(void)
 	CHECK(!d.open && d.len == 0 && slip_dec_byte(&d, 9) == 0 && d.len == 0);
 }
 
+// Outside input: any byte stream reaches the decoder from the port. Every frame slip_send writes decodes back to its
+// bytes; mutated streams (and random bytes) never write past the caller's buffer, which sits on the heap at exactly
+// its size so ASan sees an overrun, and a frame the decoder returns is never longer than that buffer
+static void test_fuzz(void)
+{
+	fuzz_t f;
+	fuzz_init(&f, 0x511F);
+	enum { CAP = 116 };
+	uint8_t *out = malloc(CAP);
+	uint8_t frame[CAP + 8];
+	uint8_t stream[2 * (CAP + 8) + 2];
+	slip_dec_t d;
+	int roundtrip_ok = 1, bounds_ok = 1;
+	long iters = fuzz_iters(20000);
+	for (long i = 0; i < iters; i++) {
+		size_t n = fuzz_below(&f, CAP + 1);
+		for (size_t k = 0; k < n; k++) {
+			frame[k] = (uint8_t)(fuzz_below(&f, 4) == 0 ? (fuzz_below(&f, 2) ? SLIP_END : SLIP_ESC) : fuzz_next(&f));
+		}
+		clear();
+		if (slip_send(frame, n, put) != slip_len(frame, n) || wire_len > sizeof stream) {
+			roundtrip_ok = 0;
+			continue;
+		}
+		memcpy(stream, wire, wire_len);
+		slip_dec_init(&d, out, CAP);
+		size_t got = 0;
+		for (size_t k = 0; k < wire_len; k++) {
+			size_t r = slip_dec_byte(&d, stream[k]);
+			if (r != 0) {
+				got = r;
+			}
+		}
+		if (n != 0 && (got != n || memcmp(out, frame, n) != 0)) {
+			roundtrip_ok = 0;
+		}
+		// The same stream mutated, then fed as it is: whatever comes out fits the buffer
+		int m = fuzz_mutate(&f, stream, (int)wire_len, (int)sizeof stream);
+		uint8_t *p = fuzz_exact(stream, m);
+		slip_dec_init(&d, out, CAP);
+		for (int k = 0; k < m; k++) {
+			size_t r = slip_dec_byte(&d, p[k]);
+			if (r > CAP || d.len > CAP) {
+				bounds_ok = 0;
+			}
+			if (fuzz_below(&f, 64) == 0) {
+				slip_dec_reset(&d);	// a time-out at any point
+			}
+		}
+		free(p);
+	}
+	free(out);
+	CHECK(roundtrip_ok);
+	CHECK(bounds_ok);
+}
+
 int main(void)
 {
 	test_encode();
 	test_decode();
+	test_fuzz();
 	printf("# slipTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

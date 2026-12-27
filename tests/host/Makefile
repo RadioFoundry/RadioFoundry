@@ -2440,7 +2440,7 @@ run-t3replay: t3ReplayTest
 
 # SLIP framing for USRP on the serial port (core/usbaudio/slip.c)
 TESTS   += slipTest
-slipTest: slipTest.c $(CORE)/usbaudio/slip.c $(CORE)/usbaudio/slip.h
+slipTest: slipTest.c fuzz.h $(CORE)/usbaudio/slip.c $(CORE)/usbaudio/slip.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ slipTest.c $(CORE)/usbaudio/slip.c
 run: run-slip
 run-slip: slipTest
