@@ -9,6 +9,7 @@ import { EE, FL } from "./image.js";
 import {
 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
 } from "./fields.js";
+import { u32, put32 } from "./modebytes.js";
 import { decodeArea, getKey, getRecord, sameRecord, recordValid, putKeys, keyValid, KEYS, RECORD_KEYS } from "./kv.js";
 
 export const LIMITS = {
@@ -248,6 +249,15 @@ export const validDtmf = (code) => /^[0-9A-D*#]{1,16}$/i.test(String(code || "")
 
 export const APRS_SIZE = 0x40;
 const APRS_MAGIC = 0x4153;
+const APRS_TABLES = "/\\";		// symbol table bytes 0 and 1, the CPS's form
+
+// The symbol table byte tells the record's form: 0 or 1 the CPS's (the symbol a number, the position low byte first,
+// the frequency binary), a character our earlier one (a character, high byte first, BCD)
+const cpsForm = (r) => r[0x1D] < APRS_TABLES.length;
+
+function swapPosition(r) {
+	for (const at of [0x09, 0x0C]) r.subarray(at, at + 3).reverse();
+}
 
 function getPath(r, off) {
 	const call = getName(r, off, 6).replace(/ +$/, "");
@@ -258,7 +268,7 @@ function getPath(r, off) {
 
 function putPath(r, off, text) {
 	const [call, ssid] = String(text || "").toUpperCase().split("-");
-	r.fill(0x20, off, off + 6);
+	r.fill(0, off, off + 6);
 	for (let i = 0; i < 6 && i < call.length; i++) r[off + i] = call.charCodeAt(i) & 0x7F;
 	const s = Number(ssid);
 	r[off + 6] = s >= 1 && s <= 15 ? s : 0;
@@ -269,17 +279,21 @@ export function decodeAprs(r) {
 	if (r[0] === 0xFF || r[0] === 0x00 || (magic !== APRS_MAGIC && magic !== APRS_MAGIC - 1)) return null;
 	const flags = r[0x3D];
 	const amb = magic === APRS_MAGIC ? flags >> 5 : (flags >> 4) & 7;
+	const cps = cpsForm(r);
+	const coord = (at) => (cps ? getCoord(r[at + 2], r[at + 1], r[at]) : getCoord(r[at], r[at + 1], r[at + 2]));
+	const freq = u32(r, 0x37);
 	return {
 		name: getName(r, 0, 8),
 		ssid: r[0x08] <= 15 ? r[0x08] : 0,
-		lat: getCoord(r[0x09], r[0x0A], r[0x0B]),
-		lon: getCoord(r[0x0C], r[0x0D], r[0x0E]),
+		lat: coord(0x09),
+		lon: coord(0x0C),
 		path1: getPath(r, 0x0F),
 		path2: getPath(r, 0x16),
-		symTable: String.fromCharCode(r[0x1D]),
-		symCode: String.fromCharCode(r[0x1E]),
+		symTable: cps ? APRS_TABLES[r[0x1D]] : String.fromCharCode(r[0x1D]),
+		symCode: String.fromCharCode((r[0x1E] + (cps ? 0x21 : 0)) & 0xFF),
 		comment: getName(r, 0x1F, 23),
-		txHz: getFreq(r, 0x37) || 0,
+		// above the CPS's maximum it is BCD our earlier versions put in its record
+		txHz: cps && freq <= 99999999 ? freq * 10 : getFreq(r, 0x37) || 0,
 		baud300: (flags & 0x01) !== 0,
 		useFixed: (flags & 0x02) !== 0,
 		qsy: (flags & 0x04) !== 0,
@@ -288,26 +302,47 @@ export function decodeAprs(r) {
 	};
 }
 
-export function encodeAprs(a, r) {
+// earlier: in our earlier form, which holds every value the CPS's does
+export function encodeAprs(a, r, { earlier = false } = {}) {
 	const was = decodeAprs(r);
 	if (!was) r.fill(0);
 	putName(r, 0, 8, a.name);
 	r[0x08] = a.ssid & 0x0F;
+	if (cpsForm(r)) swapPosition(r);	// high byte first here, put in the record's form below
 	if (!was || was.lat !== a.lat || was.lon !== a.lon) {
 		r.set(coordBytes(a.lat), 0x09);
 		r.set(coordBytes(a.lon), 0x0C);
 	}
 	if (!was || was.path1 !== a.path1) putPath(r, 0x0F, a.path1);
 	if (!was || was.path2 !== a.path2) putPath(r, 0x16, a.path2);
-	r[0x1D] = (a.symTable || "/").charCodeAt(0) & 0xFF;
-	r[0x1E] = (a.symCode || ">").charCodeAt(0) & 0xFF;
+	// Our earlier versions padded the callsigns with spaces, which the CPS shows
+	for (const at of [0x0F, 0x16]) for (let i = at + 5; i >= at && r[i] === 0x20; i--) r[i] = 0;
+	// The CPS's form; an overlay, which it doesn't have, keeps the record in ours
+	const symTable = a.symTable || "/", table = earlier ? -1 : APRS_TABLES.indexOf(symTable);
+	r[0x1D] = table >= 0 ? table : symTable.charCodeAt(0);
+	r[0x1E] = (a.symCode || ">").charCodeAt(0) - (cpsForm(r) ? 0x21 : 0);
+	if (cpsForm(r)) swapPosition(r);
 	if (!was || was.comment !== a.comment) putName(r, 0x1F, 24, a.comment);
-	if (a.txHz) putFreq(r, 0x37, a.txHz);
-	else r.fill(0, 0x37, 0x3B);
+	if (cpsForm(r)) put32(r, 0x37, Math.round((a.txHz || 0) / 10));
+	else putFreq(r, 0x37, a.txHz || 0);
 	// Always the current layout: an old (0x4152) record is upgraded, as the firmware does
 	r[0x3D] = (a.baud300 ? 1 : 0) | (a.useFixed ? 2 : 0) | (a.qsy ? 4 : 0) | (a.silent ? 8 : 0) | ((a.ambiguity & 7) << 5);
 	put16(r, 0x3E, APRS_MAGIC);
 	return r;
+}
+
+// want for a radio whose firmware reads only our earlier form: the records in the CPS's form put in the earlier one.
+// One the radio (have) holds in the CPS's form with the same frequency bytes stays: that firmware reads its other
+// fields, and converted, the frequency would suddenly count
+export function aprsForOlder(want, have) {
+	let out = want;
+	for (let at = APRS_BASE; at < APRS_BASE + LIMITS.aprs * APRS_SIZE; at += APRS_SIZE) {
+		const [r, h] = [want, have].map((x) => x.bytes.subarray(at, at + APRS_SIZE)), a = cpsForm(r) && decodeAprs(r);
+		if (!a || (cpsForm(h) && decodeAprs(h) && u32(r, 0x37) === u32(h, 0x37))) continue;
+		if (out === want) out = want.clone();
+		encodeAprs(a, out.bytes.subarray(at, at + APRS_SIZE), { earlier: true });
+	}
+	return out;
 }
 
 // --- General settings, boot text (7.3.2, 7.2), the settings area's keys (codeplug-settings.md) ---

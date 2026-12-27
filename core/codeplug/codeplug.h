@@ -184,7 +184,7 @@ bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS]);
 
 #if CONFIG_APRS_AFSK
 // An open-firmware codeplug APRS configuration (open-firmware-cps.md 7.3.8; qdmr writes them): what the APRS engine
-// takes from it. Not read: the fixed position (its encoding isn't in the interop spec yet)
+// takes from it. Not read: the fixed position
 #define CODEPLUG_APRS_CONFIGS	8
 #define CODEPLUG_APRS_COMMENT	23
 typedef struct {
@@ -199,11 +199,11 @@ typedef struct {
 // Configuration n (1..CODEPLUG_APRS_CONFIGS); false when empty, unknown or no open-firmware codeplug
 bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out);
 // Rewrite configuration n's two path entries ("WIDE1-1", "" for none), the rest of the record kept; false when the
-// record is empty or unknown (a new record isn't made: its other fields' encodings aren't all known)
+// record is empty or unknown (a new record isn't made)
 bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2);
 // Rewrite configuration n's SSID (0-15), the same way
 bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid);
-// Rewrite configuration n's frequency, the same way
+// Rewrite configuration n's frequency (below 1 GHz), the same way
 bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz);
 #endif
 

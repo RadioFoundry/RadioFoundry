@@ -255,16 +255,17 @@ consecutive voice bursts therefore play without an LC when it is known whose the
 
 | Voice without an LC | Taken for | Until |
 |---|---|---|
-| After a call that faded or lost its sync, no terminator heard, the same frequency, slot and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
+| After a call that faded or lost its sync, no terminator heard, the same frequency, slot (an SFR user: either) and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
 | On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; in a group call after a terminator nobody until an LC names one, and the screens show the talkgroup. A terminator names the talker of a call that ends without an LC | the next channel |
 
 The first LC read settles it: the same target plays on without a break, another target ends the presumed call and is
 judged by the listen rules. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
 reported behind it), for a burst whose slot is not known through a repeater, or for a granted target that may be
-encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not
-the last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that target whose
-checksum failed is enough to mark the call encrypted. Nor for
-1.5 s after a PI header (the call it begins is encrypted), nor while our own over may be coming back from a repeater.
+encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not the
+last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that
+target whose checksum failed is enough to mark the call encrypted. Nor for 1.5 s after a PI header that could be this
+call's (section 5: not on the other slot, no terminator since), as the call it begins is encrypted, nor while our own
+over may be coming back from a repeater.
 
 ## 5. Privacy
 
@@ -282,11 +283,18 @@ and loads the active slot at boot (`settings-store.md` 3.1); the open-firmware c
 set it.
 
 PI header (data type 0, CRC-CCITT masked 0x6969): heard between the voice LC header and burst A, it marks the call
-encrypted. Its algorithm ID (octet 0), key ID (octet 2) and MI (octets 3-6) go to the caller info (`pi_alg`,
-`pi_key`, `pi_mi`); octet 1 is not interpreted (0x10 from the radios measured, their FID). A PI header heard just
-before a late entry is attached to that call, and a call that fades and resumes by late entry keeps its PI header. The
-static keystream can't undo an MI-based scheme, so such a call plays only through the crypt hook (`dmr_crypt_fn`,
-5.1) with a key for its algorithm and key ID; otherwise it is dropped as `rx_enc_dropped`. We send PI headers only for our own AES overs (5.1).
+encrypted. Its algorithm ID (octet 0), key ID (octet 2) and MI (octets 3-6) go to the caller info (`pi_alg`, `pi_key`,
+`pi_mi`); octet 1 is not interpreted (0x10 from the radios measured, their FID). A PI header is attached to a late entry
+whose LC comes up to 1.1 s after it (the fade time and two superframes), unless a terminator came in between or the call
+is on the other slot (an SFR user hears one call on both, so there the slot doesn't count). Through a repeater a
+terminator counts only once both slots are known. A longer wait could give a call the header of another over. A call
+that fades and resumes by late entry keeps its PI header. When the next over's voice LC header comes with the last over
+still open (its terminator missed), the last over's PI header is dropped, also for the same caller, but one that came
+after the last voice is the new over's and is kept. An embedded LC with another caller drops none, as it can be a
+corrupted one. The same MI reported again, in the call's voice or before the call is joined, is the same header: the
+keystream's time counts from the first report. The static keystream can't undo an MI-based scheme, so such a call plays
+only through the crypt hook (`dmr_crypt_fn`, 5.1) with a key for its algorithm and key ID; otherwise it is dropped as
+`rx_enc_dropped`. We send PI headers only for our own AES overs (5.1).
 
 ### 5.1 AES-256 with a message indicator
 
