@@ -46,7 +46,9 @@ platforms' `hal_crash_hang`.
 | Record | kind 5, `cause` the ms since the last feed, the registers of the task the tick interrupted, its name in `task` |
 | Then | as every capture: the transmitter off, the fault trace on the HR_C7000 (2.3, vector 0), the store, the restart |
 
-What the record shows is the task that ran when the tick came, which on a hang is the one that kept the idle task out.
+What the record shows is the task that ran when the tick came. On a hang that is the task that kept the idle task out.
+When several tasks together leave no time for the idle task, it is only the one that was running, not necessarily the
+one at fault.
 The tick runs at the kernel's priority, the lowest on the Cortex-M4 platforms, and HR_C7000 interrupts don't nest, so the tick
 never interrupts another handler.
 

@@ -49,6 +49,10 @@ void watchdog_clear_gap(void);
 #define WATCHDOG_REST_FROM_MS	250u
 #define WATCHDOG_REST_MAX_MS	50u
 uint32_t watchdog_rest_ms(uint32_t now_ms);
+// How long the idle task has been out now, in ms: 0 before its first pass. It reads and never feeds, and a long job's
+// watchdog_kick doesn't count as the idle task running. For work that must shed load before the hang check comes
+// (M17 voice receive, m17VoiceSetIdleOut). Any task
+uint32_t watchdog_idle_out_ms(void);
 // The host link's task, on every pass of its loop (5 ms at most apart while it works, 20 ms while idle)
 void watchdog_task_pass(uint32_t now_ms);
 // The stall check's test: true once the host link's task last passed WATCHDOG_STALL_MS ago or more, after its first

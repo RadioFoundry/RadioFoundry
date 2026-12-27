@@ -8,7 +8,7 @@ it. The idle task runs only when every other task waits, so a feed says the whol
 A task that spins, a critical section that never ends, an interrupt storm or a hang with interrupts off stops the
 feeds, and the chip resets within a few seconds.
 
-With the crash log, the hang check in the tick interrupt keeps a record of the task that kept the idle task out, a
+With the crash log, the hang check in the tick interrupt keeps a record of the task running at that moment, a
 quarter of the timeout before the reset would come, and restarts the radio itself ([crash-log.md](crash-log.md) 1.1).
 Only a hang with interrupts off still reaches the hardware reset. The stall check, in the same tick, keeps a record
 and restarts the radio when the host link's task stops passing its loop for a minute while the rest runs on
@@ -154,6 +154,11 @@ FreeRTOS call after the scheduler starts lets the idle task run and needs nothin
 | A CPU fault: the fault trace, then the record and the restart | `platform/hrc7000/irq.c` | one feed before the 3 s trace; the restart is a watchdog reset (3) |
 | A deliberate stop without the crash log (stack overflow or malloc-failed hook, a failed `configASSERT`) | `platform/*/main.c`, `FreeRTOSConfig.h` | none: they spin with interrupts off and the watchdog resets the radio, instead of leaving it stopped |
 
+M17 voice receive isn't in the table because it must not keep the idle task out: from 1,000 ms without the idle task
+(`watchdog_idle_out_ms()`, which only reads) it drops codec frames undecoded until the idle task has run
+([m17.md](m17.md) 9.2). It never feeds. The rule covers that decode load only: any other task that keeps the CPU still
+ends in the hang check's restart.
+
 ## 5. Unverified
 
 - The HR_C7000 counter's clock and load units (2.1): until measured, the real timeout is somewhere between 4 s and
@@ -190,7 +195,7 @@ should reset after about 11 s (2^28 counts at 24 MHz).
 ## 7. Tests
 
 `tests/host/watchdogTest.c`: the idle feed, the longest gap (with the millisecond clock wrapping), the starve and its
-time, the view's keys, and DL_CMD_WATCHDOG's guards (length, kind, token, transmitting, a PTT before the test
+time, how long the idle task has been out (a kick doesn't count, reading it doesn't feed), the view's keys, and DL_CMD_WATCHDOG's guards (length, kind, token, transmitting, a PTT before the test
 starts, LOAD where the platform has none) with the deferred start. `tests/host/nandSectorsTest.c`
 (`test_busy_hook`): the sector layer's mount and garbage collection call the busy hook. `tests/host/f4stubTest.c`
 (`test_feeds`): the STM32 stub's engine feeds at every request, before an erase or a program, and once per block of a

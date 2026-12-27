@@ -214,6 +214,59 @@ static void test_level(void)
 	}
 }
 
+// Received voice skipped for want of CPU (m17VoiceSetIdleOut), with the real decoder: the voice ends on the decoder's
+// own tail, the resumed frame starts from silence, and neither repeats what was played
+static uint32_t idle_out_ms;
+static uint32_t fake_idle_out(void) { return idle_out_ms; }
+
+static void test_shed_seams(const run_t *r)
+{
+	enum { SHED_AT = 40, SHED = 9, FRAMES = 80 };
+	static uint64_t d[(C2FX_DEC_BYTES + 7) / 8];
+	const m17_engine_hooks_t *hk = m17VoiceHooks();
+	int16_t want[C2FX_FRAME_LEN], spk[C2FX_FRAME_LEN], mic[C2FX_FRAME_LEN] = { 0 };
+	int bad = 0, last = 0, cut = 0, in = 0, voice = 0;
+
+	memset(&rx, 0, sizeof rx);
+	rx.type_known = true;
+	rx.lsf[M17_LSF_TYPE_OFFSET + 1] = (uint8_t)(M17_TYPE_STREAM | M17_TYPE_VOICE);
+	m17VoiceBegin(scratch, dec, queues, &rx);
+	m17VoiceSetIdleOut(fake_idle_out);
+	hk->rx_start(&rx, NULL);
+	c2fx_dec_init((c2fx_dec_t *)d);
+	hk->rx_voice_fec(r->bits[0], 0, 0, false, NULL);
+	hk->rx_voice_fec(r->bits[2], 1, 0, false, NULL);
+	m17VoicePoll();
+	m17VoiceAudioBlock(mic, spk, NULL);	// the lead block
+	for (int f = 0; f < FRAMES; f++) {
+		if (f % 2 == 0 && f + 5 < r->n)
+			hk->rx_voice_fec(r->bits[f + 4], (uint16_t)(f / 2 + 2), 0, false, NULL);
+		idle_out_ms = f >= SHED_AT && f < SHED_AT + SHED ? M17_VOICE_SHED_MS : 0;
+		m17VoiceAudioBlock(mic, spk, NULL);
+		if (f == SHED_AT) {
+			c2fx_dec_flush((c2fx_dec_t *)d, want);
+			cut = abs(spk[0] - last);
+		} else if (f > SHED_AT && f < SHED_AT + SHED) {
+			memset(want, 0, sizeof want);
+		} else {
+			c2fx_decode((c2fx_dec_t *)d, r->bits[f], want, (c2fx_scratch_t *)scratch);
+		}
+		if (f == SHED_AT + SHED)
+			in = abs(spk[0]);
+		bad += memcmp(spk, want, sizeof spk) != 0;
+		// The voice's own steps, sample to sample, around the gap
+		if (f >= SHED_AT - 5 && f < SHED_AT)
+			for (int i = 1; i < C2FX_FRAME_LEN; i++)
+				voice = abs(spk[i] - spk[i - 1]) > voice ? abs(spk[i] - spk[i - 1]) : voice;
+		last = spk[C2FX_FRAME_LEN - 1];
+	}
+	m17VoiceSetIdleOut(NULL);
+	m17VoiceEnd();
+	printf("# skipped decodes: step %d into the gap, %d out of it, the voice's own largest %d\n", cut, in, voice);
+	CHECK(bad == 0, "%d blocks differ from a decoder flushed at the gap", bad);
+	CHECK(voice > 100 && cut <= voice && in <= voice, "a click at the gap: %d in, %d out, voice %d", cut, in, voice);
+}
+
 int main(void)
 {
 	static run_t clean, offset;
@@ -270,6 +323,7 @@ int main(void)
 	radio_set_mic_gain(MIC_GAIN_UNITY);
 
 	test_level();
+	test_shed_seams(&settled);
 
 	printf("# m17VoiceHpfTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;

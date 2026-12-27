@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The m17_rx section: the receive FEC of M17 voice, the latest call's (m17v.last_*) and since boot or RESET_COUNTERS
-// (docs/spec/m17.md 9.2). Its own section: the m17 and m17_cal views have no room left in a reply
+// M17 voice receive (docs/spec/m17.md 9.2), in two sections, as neither the m17 and m17_cal views nor one of these has
+// room for the other. m17_rx: the receive FEC, the latest call's (m17v.last_*) and since boot or RESET_COUNTERS.
+// m17_voice: what became of the codec frames, since boot and the latest call's
 #include "config.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_view_m17_rx.h"
@@ -36,5 +37,24 @@ void debuglink_view_m17_rx(dl_text_t *t)
 	debuglink_m17_fec_text(t, &call, &total);
 #else
 	dl_text(t, "m17_rx.built=0\n");
+#endif
+}
+
+void debuglink_view_m17_voice(dl_text_t *t)
+{
+#if CONFIG_M17 && CONFIG_M17_VOICE
+	m17_voice_counts_t c;
+
+	m17VoiceGetCounts(&c);
+	dl_text(t, "m17v.rx_frames=%u\nm17v.rx_lost=%u\nm17v.rx_underruns=%u\nm17v.rx_dropped=%u\n",
+		(unsigned)c.rx_frames, (unsigned)c.rx_lost, (unsigned)c.rx_underruns, (unsigned)c.rx_dropped);
+	dl_text(t, "m17v.rx_discarded=%u\nm17v.rx_own=%u\nm17v.rx_shed=%u\nm17v.spk_reprimes=%u\n",
+		(unsigned)c.rx_discarded, (unsigned)c.rx_own, (unsigned)c.rx_shed, (unsigned)c.spk_reprimes);
+	dl_text(t, "m17v.last_frames=%u\nm17v.last_lost=%u\nm17v.last_underruns=%u\n",
+		(unsigned)c.last.frames, (unsigned)c.last.lost, (unsigned)c.last.underruns);
+	dl_text(t, "m17v.last_dropped=%u\nm17v.last_discarded=%u\nm17v.last_reprimes=%u\n",
+		(unsigned)c.last.dropped, (unsigned)c.last.discarded, (unsigned)c.last.spk_reprimes);
+#else
+	dl_text(t, "m17_voice.built=0\n");
 #endif
 }

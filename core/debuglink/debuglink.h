@@ -80,7 +80,8 @@ void debuglink_start(void);
 	X(M17, 53, "m17")		/* M17 on the channel: the call, CAN, BERT counters (debuglink_view_m17.c) */ \
 	X(M17_CAL, 54, "m17_cal")	/* M17 codec bench calibration and the mic level (debuglink_m17_bench.c) */ \
 	X(TASKS_CPU, 55, "tasks_cpu")	/* task run-time counters and window shares, CONFIG_TASK_CPU (debuglink_view_tasks.c) */ \
-	X(M17_RX, 56, "m17_rx")		/* M17 voice receive FEC: Viterbi corrections, LICH failures, LSFs (debuglink_view_m17_rx.c) */
+	X(M17_RX, 56, "m17_rx")		/* M17 voice receive FEC: Viterbi corrections, LICH failures, LSFs (debuglink_view_m17_rx.c) */ \
+	X(M17_VOICE, 57, "m17_voice")	/* M17 voice receive counters: codec frames decoded, lost, skipped (the same file) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -132,6 +133,8 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
 void debuglink_m17_reset(void);
 // The m17_rx section (debuglink_view_m17_rx.c; "m17_rx.built=0" without CONFIG_M17_VOICE)
 void debuglink_view_m17_rx(dl_text_t *t);
+// The m17_voice section (the same file; "m17_voice.built=0" without CONFIG_M17_VOICE)
+void debuglink_view_m17_voice(dl_text_t *t);
 // The ysf sections (debuglink_view_ysf.c; "ysf.built=0" without CONFIG_YSF) and their counter reset
 void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_ysf_rx(dl_text_t *t);

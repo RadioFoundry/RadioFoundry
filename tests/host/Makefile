@@ -371,14 +371,14 @@ imbeVoiceTest: imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h
 TESTS   += m17VoiceTest m17VoiceTxTest
 M17VOICE_TEST_SRC := m17VoiceTest.c $(CORE)/m17/m17Voice.c $(CORE)/m17/m17_rx.c $(M17FEC) $(CORE)/m17/m17_air.c \
                      $(CORE)/m17/m17_bert.c $(CORE)/air/air_framer.c $(CORE)/debuglink/debuglink_view_m17_rx.c \
-                     $(CORE)/debuglink/dl_fmt.c
+                     $(CORE)/debuglink/dl_fmt.c $(CORE)/app/watchdog.c
 m17VoiceTest: M17VOICE_TEST_FLAGS = -DC2FX_NO_ENCODER
 m17VoiceTxTest: M17VOICE_TEST_FLAGS = -DCONFIG_M17_STATIC_CODEC=1
 m17VoiceTxTest: M17VOICE_TEST_GAIN = $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c
 m17VoiceTxTest: $(CORE)/radio/mic_gain.c $(CORE)/m17/m17_engine.c $(CORE)/radio/mic_gain.h $(CORE)/dsp/miclimit.h \
                 $(CORE)/dsp/hpf1.h
 m17VoiceTest m17VoiceTxTest: $(M17VOICE_TEST_SRC) $(wildcard $(CORE)/m17/*.h) $(M17_CODEC_DIR)/include/c2fx.h \
-                            $(CORE)/air/air_framer.h $(CORE)/debuglink/debuglink_view_m17_rx.h
+                            $(CORE)/air/air_framer.h $(CORE)/debuglink/debuglink_view_m17_rx.h $(CORE)/app/watchdog.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(M17_CODEC_DIR)/include -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_VOICE=1 \
 		-DCONFIG_M17_PACKET=0 $(M17VOICE_TEST_FLAGS) -o $@ $(M17VOICE_TEST_SRC) $(M17VOICE_TEST_GAIN) -lm
 
@@ -739,6 +739,14 @@ m17MessageDebugTest: m17MessageDebugTest.c $(M17DBG) $(wildcard $(CORE)/radio/*.
 m17MessageDebugTestNoPacket: m17MessageDebugTestNoPacket.c $(CORE)/debuglink/debuglink_view_m17.c $(CORE)/debuglink/dl_fmt.c
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DCONFIG_M17=1 -DCONFIG_M17_PACKET=0 -o $@ m17MessageDebugTestNoPacket.c \
 		$(CORE)/debuglink/debuglink_view_m17.c $(CORE)/debuglink/dl_fmt.c
+
+# The M17 view sections at their widest values, voice and packets built, against a debug link reply's room
+TESTS   += m17ViewTest
+M17VIEW := $(CORE)/debuglink/debuglink_view_m17.c $(CORE)/debuglink/debuglink_view_m17_rx.c $(CORE)/debuglink/dl_fmt.c
+m17ViewTest: m17ViewTest.c $(M17VIEW) $(wildcard $(CORE)/m17/*.h) $(CORE)/radio/radio_m17.h $(CORE)/debuglink/debuglink.h \
+             $(CORE)/debuglink/dl_fmt.h $(CORE)/debuglink/dl_frame.h $(M17_CODEC_HEADERS)/c2fx.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -I$(M17_CODEC_HEADERS) -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_PACKET=1 -DCONFIG_M17_VOICE=1 \
+		-o $@ m17ViewTest.c $(M17VIEW)
 
 # Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR
 # included, and the air modes with DMR. With the detour, whose return covers the YSF settings too

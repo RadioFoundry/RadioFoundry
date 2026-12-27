@@ -69,6 +69,7 @@ static uint8_t cb_lead;
 static bool cb_voice_spk, cb_mixing;
 static m17_voice_mixer_t mixer;
 static m17_voice_mic_gate_t mic_gate;
+static m17_voice_idle_out_t idle_out;	// m17VoiceSetIdleOut
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// m17VoiceSetSpkGainQ8
 
@@ -609,6 +610,7 @@ static void rx_totals(m17_voice_rx_counts_t *out)
 	out->dropped = LOAD(rx_tot.dropped);
 	out->discarded = LOAD(rx_tot.discarded);
 	out->own = LOAD(rx_tot.own);
+	out->shed = LOAD(rx_tot.shed);
 	out->spk_reprimes = spk_reprimes();
 	if (q == NULL)
 		return;
@@ -618,6 +620,7 @@ static void rx_totals(m17_voice_rx_counts_t *out)
 	out->dropped += __atomic_load_n(&q->rx_dropped, __ATOMIC_RELAXED);
 	out->discarded += __atomic_load_n(&q->rx_discarded, __ATOMIC_RELAXED);
 	out->own += __atomic_load_n(&q->rx_own, __ATOMIC_RELAXED);
+	out->shed += __atomic_load_n(&q->rx_shed, __ATOMIC_RELAXED);
 }
 
 // Audio task, as a received call's first block is taken: m17v.last_* count from here
@@ -632,6 +635,7 @@ static void mark_last(void)
 	STORE(last_base.dropped, b.dropped);
 	STORE(last_base.discarded, b.discarded);
 	STORE(last_base.own, b.own);
+	STORE(last_base.shed, b.shed);
 	STORE(last_base.spk_reprimes, b.spk_reprimes);
 }
 
@@ -650,6 +654,29 @@ static void fold_rx(void)
 	STORE(rx_tot.dropped, rx_tot.dropped + q->rx_dropped);
 	STORE(rx_tot.discarded, rx_tot.discarded + q->rx_discarded);
 	STORE(rx_tot.own, rx_tot.own + q->rx_own);
+	STORE(rx_tot.shed, rx_tot.shed + q->rx_shed);
+}
+
+// The idle task has been out too long for another decode
+static bool idle_starved(void)
+{
+	m17_voice_idle_out_t f = LOAD(idle_out);
+
+	return f != NULL && f() >= M17_VOICE_SHED_MS;
+}
+
+// A block without its decode. The first of a run plays the 10 ms still inside the decoder, falling to silence: cut
+// there instead, the voice would click, and those 10 ms would sound again before the next frame decoded. That one
+// then fades in as a call's first does, and the background level stays
+static void shed_block(m17_voice_queue_t *q, int16_t *spk)
+{
+	if (cb_dec_dirty) {
+		c2fx_dec_flush(dec, spk);
+		cb_dec_dirty = false;
+	} else {
+		silence(spk);
+	}
+	count_add(&q->rx_shed);
 }
 
 static void rx_block(int16_t *spk)
@@ -741,8 +768,17 @@ static void rx_block(int16_t *spk)
 			return;
 		}
 		count_add(&q->rx_underruns);
+		if (idle_starved()) {
+			shed_block(q, spk);
+			return;
+		}
 		c2fx_decode(dec, NULL, spk, scratch);
 		cb_dec_dirty = true;
+		return;
+	}
+	if (idle_starved()) {
+		STORE(rx_tail, (uint8_t)(t + 1));	// the call keeps its pace: the frame is gone, not late
+		shed_block(q, spk);
 		return;
 	}
 	{
@@ -1017,6 +1053,11 @@ void m17VoiceSetMicGate(m17_voice_mic_gate_t g)
 	STORE(mic_gate, g);
 }
 
+void m17VoiceSetIdleOut(m17_voice_idle_out_t f)
+{
+	STORE(idle_out, f);
+}
+
 const m17_engine_hooks_t *m17VoiceHooks(void)
 {
 	return &hooks;
@@ -1108,6 +1149,7 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->rx_dropped = tot.dropped;
 	out->rx_discarded = tot.discarded;
 	out->rx_own = tot.own;
+	out->rx_shed = tot.shed;
 	out->spk_reprimes = tot.spk_reprimes;
 	// The audio task writes the base field by field as a call begins: a read across that sees a mix for one view
 	out->last.frames = tot.frames - LOAD(last_base.frames);
@@ -1116,6 +1158,7 @@ void m17VoiceGetCounts(m17_voice_counts_t *out)
 	out->last.dropped = tot.dropped - LOAD(last_base.dropped);
 	out->last.discarded = tot.discarded - LOAD(last_base.discarded);
 	out->last.own = tot.own - LOAD(last_base.own);
+	out->last.shed = tot.shed - LOAD(last_base.shed);
 	out->last.spk_reprimes = tot.spk_reprimes - LOAD(last_base.spk_reprimes);
 	m17_voice_queue_t *q = LOAD(qmem);
 

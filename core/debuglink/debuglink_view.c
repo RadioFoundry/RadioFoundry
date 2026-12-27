@@ -972,6 +972,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_M17_RX:
 		debuglink_view_m17_rx(t);
 		break;
+	case DL_VIEW_M17_VOICE:
+		debuglink_view_m17_voice(t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);

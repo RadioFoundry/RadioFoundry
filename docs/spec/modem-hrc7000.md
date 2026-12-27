@@ -1033,7 +1033,7 @@ comes later than the lead costs the queue that lead for the rest of the stream: 
 runs dry at every block edge, as above. So a push that empties the queue mid-stream primes it again: nothing more is
 pushed until two blocks are queued. One block of silence replaces a gap every 20 ms. A stream on time never empties
 the queue, so DMR, P25 and beeps play as before; FM receive audio does not pass through the queue.
-`hal_audio_t.spk_reprimes` counts these since boot (`m17v.spk_reprimes` in the `m17` view).
+`hal_audio_t.spk_reprimes` counts these since boot (`m17v.spk_reprimes` in the `m17_voice` view).
 
 The FIFO is two halves of one push (32 samples, 4 ms) each. b31 clears exactly every 4.00 ms, as the modem moves on to
 play the other half, and the next push sets it again at once (measured). Write the 64 bytes as byte writes: with
