@@ -364,12 +364,13 @@ static unsigned vb_back;	// frames played before the change back (change_at)
 
 // The receive tap as the HR_C6000 filled it on the bench: burst idx (B-F) of a superframe carrying the call's LC, its
 // EMB around the 32 embedded bits after the CACH, each burst of the call in the second area
-static void tap_put(int idx, const uint8_t lc[9])
+// area: the HR_C6000's tap has two, each slot's bursts in its own
+static void tap_put(int idx, const uint8_t lc[9], int area)
 {
 	uint8_t frag[4][4];
 	dmr_emb_lc_encode(lc, frag);
 	uint16_t emb = dmrFecEmbEncode((uint8_t)eng.cc_cur, false, dmr_emb_lcss((uint8_t)idx));
-	uint8_t *f = &rd[2][0x60 + 3];
+	uint8_t *f = &rd[2][(area ? 0x60 : 0x30) + 3];
 	f[0] = (uint8_t)(emb >> 8);
 	memcpy(&f[1], idx <= 4 ? frag[idx - 1] : (const uint8_t[4]){ 0 }, 4);
 	f[5] = (uint8_t)emb;
@@ -453,7 +454,7 @@ static void run_call(const chip_t *c, result_t *res)
 		if (r->r51 != 0xFF) {
 			memcpy(&rd[2][0], r->page2, 12);
 			if (r->voice && r->v > 0) {
-				tap_put(r->v, call_lc);
+				tap_put(r->v, call_lc, 1);
 			}
 			memset(voice_rx, 0, sizeof(voice_rx));
 			if (r->voice) {
@@ -1015,8 +1016,10 @@ static void repeater_channel(int ts, bool monitor)
 	dmr_call_reset_stats();
 }
 
+static const uint8_t *page2_lc;	// page 2 holds this LC, whichever call's burst it is
+
 // A burst as the chip reports it: its type (0x51), and its LC in page 2 or the receive tap
-static void burst_put(const air_burst_t *b)
+static void burst_put(const air_burst_t *b, int area)
 {
 	memset(voice_rx, 0, sizeof(voice_rx));
 	if (b->kind == DMR_BURST_VOICE_LC_HEADER || b->kind == DMR_BURST_TERMINATOR_LC) {
@@ -1030,10 +1033,10 @@ static void burst_put(const air_burst_t *b)
 			voice_rx[i] = (uint8_t)(b->v * 31u + i * 7u);
 		}
 		if (idx != 0) {
-			tap_put((int)idx, b->lc);
+			tap_put((int)idx, b->lc, area);
 		}
-		if (idx == 5) {
-			memcpy(rd[2], b->lc, 9);
+		if (idx == 5 || page2_lc != NULL) {
+			memcpy(rd[2], page2_lc != NULL ? page2_lc : b->lc, 9);
 		}
 	} else {
 		rd[4][0x51] = 0x92;
@@ -1101,7 +1104,7 @@ static void repeater_slots(unsigned n, bool up)
 			if (air.burst != NULL) {
 				b = air.burst(tc + 1, slot / 2u);
 			}
-			burst_put(&b);
+			burst_put(&b, tc);
 			if (!no_voice() || b.kind != DMR_BURST_VOICE) {
 				if (no_voice() && tc_ok) {
 					rd[4][0x52] ^= 4;
@@ -1206,6 +1209,67 @@ static void test_over_other_busy(void)
 	dev.chip = c6000;
 }
 
+// Digital monitor on, a call playing on either slot, and one on the other slot that begins at every point of its superframe,
+// with its headers or already in voice. The first keeps playing under its own name, and the other plays once it ends. The
+// chip reports both calls: in step, two bursts of the same number come one slot apart
+static struct {
+	int first;		// the slot of the call that plays
+	unsigned other;		// the frame the other call starts at
+	bool headers;
+	unsigned page2;		// while both talk: 0 each call's LC, 1 the first call's only (bench), 2 that, then the other's
+	bool lost_end;		// the first call's terminator isn't heard
+} pair;
+#define PAIR_END	150u	// the frame the first call ends at
+
+static air_burst_t second_call(int ts, unsigned frame)
+{
+	bool ours = ts == pair.first;
+	unsigned from = ours ? 20 : pair.other;
+	const uint8_t *lc = ours ? call_lc : other_lc;
+	bool turned = pair.page2 == 2 && frame + !ours > pair.other + 65;
+	page2_lc = pair.page2 == 0 || frame < 46 || frame >= PAIR_END ? NULL : turned ? other_lc : call_lc;
+	if (frame < from || (ours && frame >= PAIR_END + (pair.lost_end ? 0 : 3))) {
+		return (air_burst_t){ .kind = DMR_BURST_IDLE };
+	}
+	if (ours && frame >= PAIR_END) {
+		return (air_burst_t){ DMR_BURST_TERMINATOR_LC, 0, lc };
+	}
+	if (!ours && !pair.headers) {
+		return (air_burst_t){ DMR_BURST_VOICE, frame - from, lc };
+	}
+	return frame < from + 3 ? (air_burst_t){ DMR_BURST_VOICE_LC_HEADER, 0, lc }
+				: (air_burst_t){ DMR_BURST_VOICE, frame - from - 3, lc };
+}
+
+static void test_monitor_second_call(void)
+{
+	for (unsigned i = 0; i < 2 * 2 * 2 * 3 * 6; i++) {
+		pair.first = (int)(i & 1u) + 1;
+		pair.headers = (i & 2u) != 0;
+		pair.lost_end = (i & 4u) != 0;
+		pair.page2 = i / 8 % 3;
+		pair.other = 45 + i / 24;
+		repeater_channel(1, true);
+		air.burst = second_call;
+		repeater_slots(90, true);
+		unsigned frames = sk.frames;
+		repeater_slots(200, true);
+		frames = sk.frames - frames;
+		uint32_t src = dmr_call_view()->caller.src;
+		repeater_slots(80, true);
+		uint32_t next = dmr_call_view()->caller.src;
+		if (sk.begins != 2 || frames != 300 || src != 0x234567 || next != 0x112233) {
+			printf("FAIL second call at %u, %s headers, ours on TS%d, page 2 %u, end %d: %u of 300 frames, %u calls, from %06X, then %06X\n",
+			       pair.other, pair.headers ? "with" : "no", pair.first, pair.page2, !pair.lost_end, frames,
+			       sk.begins, (unsigned)src, (unsigned)next);
+			failures++;
+		}
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+	page2_lc = NULL;
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -1222,6 +1286,7 @@ int main(void)
 	test_short_lc();
 	test_long_over();
 	test_over_other_busy();
+	test_monitor_second_call();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);
 		return 1;

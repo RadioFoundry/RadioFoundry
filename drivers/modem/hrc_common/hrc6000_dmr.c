@@ -1440,8 +1440,9 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 	if (at_f) {
 		e->slot_lc[me].other_reads = 0;
 	}
-	// Neither call's: with one call it is that slot's next talker (no header, a terminator missed)
-	if (!slot_lc_live(e, other)) {
+	// Neither call's: with one call it is that slot's next talker (no header, a terminator missed). Voice on the other
+	// slot is a second call even before its LC is known
+	if (!slot_lc_live(e, other) && !(open && voice_lately(e, (uint8_t)(e->tick & 1u)))) {
 		return true;
 	}
 	// This slot's call goes on: its talker can't change without a gap, and a locked slot never sees the other's voice,
@@ -1772,7 +1773,9 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
 		// The receive tap gives the slot's own embedded LC first (the HR_C5000's tick reads, emb_tap_read on the
 		// HR_C6000); page 2 below serves a superframe whose tap LC was lost
-		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) {
+		// One slot at a time: tr_emb holds one call's fragments
+		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN &&
+		    (uint32_t)(e->tick - e->tap_tick) != 1u) {
 			emb_tap_read(e, s->voice_index);
 		}
 		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
@@ -1841,8 +1844,13 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (b->lc_valid) {
 			b->lc_bad = false;
 		}
+		// Page 2 shows only the LC of the call talking on the other slot: it may not be this one's
+		bool adopted = b->lc_valid && tap != DMR_EMB_LC && (ts == 1 || ts == 2) && !slot_lc_open(e, ts - 1) &&
+			       voice_lately(e, (uint8_t)(tick & 1u)) && memcmp(b->lc, e->slot_lc[2 - ts].lc, sizeof(b->lc)) == 0;
 		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
-		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
+		if (adopted) {
+			// Handed over, but the look goes on: this slot's own LC may still come
+		} else if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
 			lc_slot_set(e, ts, b->lc, true);
@@ -2122,7 +2130,8 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	bool same = e->report_valid && (s.kind == e->last_rx_kind || (hdr && e->last_rx_kind == DMR_BURST_VOICE_LC_HEADER))
 		    && !(s.kind == DMR_BURST_IDLE && s.sync == DMR_SYNC_BS)
 		    && !(s.sync != e->last_rx_sync && (s.sync == DMR_SYNC_TS1 || s.sync == DMR_SYNC_TS2))
-		    && (voice ? s.voice_index == e->last_rx_index : memcmp(nb.payload, e->last_rx_payload, nb.len) == 0);
+		    && (!voice || s.voice_index == e->last_rx_index)
+		    && ((voice && s.sync != DMR_SYNC_BS) || memcmp(nb.payload, e->last_rx_payload, nb.len) == 0);
 	if (same && (uint32_t)(t - e->t_report) < VOICE_DEDUP_US) {
 		e->st.rx_dup++;
 		e->st.rx_dup_repeat++;
