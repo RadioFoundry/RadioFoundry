@@ -2584,6 +2584,12 @@ static void slot_apply(void)
 	s.modem->rx_lock_slot(s.slot_locked);
 }
 
+static void slot_follow(void)
+{
+	if (s.running && play_slot() != s.slot_locked)
+		slot_apply();
+}
+
 static void modem_config(dmr_config_t *mc)
 {
 	mc->own_id = s.cfg.own_id;
@@ -2689,13 +2695,14 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 		rx_end(s.now);
 		dmr_call_moved();	// not heard any more: voice with no LC now is another call's
 	}
+	// Before the slot lock: a call that plays now keeps the modem on its slot
+	if (!rf_change && s.rx == RXC_OTHER)
+		rx_recheck(s.now);
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
 	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
 	if (s.running && (rf_change || narrowed) && s.modem->rx_call_ended)
 		s.modem->rx_call_ended();
-	if (!rf_change && s.rx == RXC_OTHER)
-		rx_recheck(s.now);
 }
 
 #if CONFIG_DMR_TRUNK
@@ -2918,6 +2925,7 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.rx != RXC_NONE && elapsed(now_ms, s.last_rx_ms, true, fade_ms())) {
 		stats.rx_end_fade++;
 		rx_end(now_ms);
+		slot_follow();	// before the receiver starts over
 		if (s.running && s.modem->rx_call_ended)
 			s.modem->rx_call_ended();
 	}
@@ -2926,8 +2934,7 @@ void dmr_call_poll(uint32_t now_ms)
 
 	ptt_check(now_ms);
 	if (s.running) {
-		if (play_slot() != s.slot_locked)
-			slot_apply();
+		slot_follow();
 		tx_poll(now_ms);
 		// A burst list that ended under a held PTT (data_end): its over starts in this poll. Off the air for a poll,
 		// the stack lets the radio task release the board's keying, and that over went out unkeyed
