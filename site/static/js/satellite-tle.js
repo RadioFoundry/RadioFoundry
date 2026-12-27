@@ -87,6 +87,16 @@ export function parseTleCatalog(text) {
 	return records;
 }
 
+// A bundle's provider must use HTTPS and contain no credentials or fragment
+export function isProviderUrl(text) {
+	try {
+		const url = new URL(text);
+		return url.protocol === "https:" && !url.username && !url.password && !url.hash;
+	} catch {
+		return false;
+	}
+}
+
 // The satellites in a file: TLE text, or a JSON bundle of any schema from this page or tools/satellite_tle.py. For a
 // bundle also its provider and its frequency profiles by catalog ID (schema 3; none in the older ones).
 // buildTleBundle() checks the TLEs and frequencies themselves
@@ -100,6 +110,7 @@ export function parseTleFile(text) {
 	}
 	if (![1, 2, 3].includes(file.schema_version) || !Array.isArray(file.records) || typeof file.provider !== "string")
 		throw new Error("The JSON file is not a TLE bundle that this page supports");
+	if (!isProviderUrl(file.provider)) throw new Error("The bundle's TLE source is not an HTTPS address");
 	const byId = (list, valid) => {
 		const map = new Map();
 		for (const item of list) {
@@ -113,7 +124,8 @@ export function parseTleFile(text) {
 	if (!records.size) throw new Error("The bundle contains no satellites");
 	if (file.schema_version < 3) return { bundle: true, provider: file.provider, records: [...records.values()], profiles: new Map() };
 	const profiles = byId(Array.isArray(file.profiles) ? file.profiles : [], () => true);
-	if (profiles.size !== records.size || [...records.keys()].some((id) => !profiles.has(id)))
+	const ids = new Set(Array.isArray(file.profile_ids) ? file.profile_ids : []);
+	if ([profiles, ids].some((set) => set.size !== records.size || [...records.keys()].some((id) => !set.has(id))))
 		throw new Error("The bundle's frequencies do not match its satellites");
 	return { bundle: true, provider: file.provider, records: [...records.values()], profiles };
 }

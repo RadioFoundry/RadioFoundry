@@ -251,16 +251,49 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		const [line1, line2] = [names[0].line1, names[0].line2];
 		await open({ ...plain, schema_version: 1, records: [...plain.records, { catalog_id: 99001, name: "Other", line1, line2 }] });
 		assert.deepEqual(checked(), [27607, 43017]);
-		assert.match(status.children.at(-1), /no frequencies for them: 1\./);
+		assert.match(status.children.at(-1), /not in this page's list: 1\./);
 
 		// a file that isn't a bundle leaves nothing to push, and the saved frequencies go with the next TLE file
 		await open(original);
+		assert.equal(elements["satellite-tle-file"].value, "", "the same file can be chosen again");
 		await open("{\"channels\": []}");
 		assert.match(status.textContent, /not a TLE bundle/);
 		assert.ok(elements["satellite-tle-build"].disabled && elements["satellite-tle-push"].disabled);
+		const shown = () => elements["satellite-tle-options"].children.map(({ children }) => children[2].textContent).join();
+		assert.match(shown(), /436\.795/);
+		assert.doesNotMatch(shown(), /436\.800/);
 		await open(fileText);
 		assert.equal((await saved()).profiles[0].rx_hz, 436795000);
+		await open(names.map((r) => `${r.name}\n${r.line1}\n${r.line2}`).join("\n").replace(/$/, `\nOther\n1 99001${line1.slice(7)}\n2 99001${line2.slice(7)}\n`));
+		assert.equal(status.children.length, 0, "a TLE file's other satellites aren't worth a message");
 		assert.equal(requests.length, requested, "a bundle is used as saved, without a download");
+
+		// nothing can be pushed or saved while a file is read
+		let finish;
+		elements["satellite-tle-file"].files = [{ size: 9, text: () => new Promise((resolve) => { finish = resolve; }) }];
+		const reading = elements["satellite-tle-file"].fire("change");
+		assert.ok(["satellite-tle-push", "satellite-tle-build", "tle-amsat", "satellite-tle-file"].every((id) => elements[id].disabled));
+		finish(JSON.stringify(original));
+		await reading;
+		assert.ok(["satellite-tle-push", "satellite-tle-build", "tle-amsat", "satellite-tle-file"].every((id) => !elements[id].disabled));
+
+		// a push sends the bundle's TLE and frequencies
+		const iss = buildTleBundle(names, [25544], { profiles: [{ catalog_id: 25544, rx_hz: 437805000, tx_hz: 145995000, tx_tone_tenths: 744 }] });
+		await open(iss);
+		const sent = [], request = linkModule.Link.prototype.request;
+		linkModule.Link.prototype.request = async (command, payload) => { sent.push([...payload]); return request(command, payload); };
+		transferred = [];
+		await elements["satellite-tle-push"].fire("click");
+		assert.ok(new TextDecoder().decode(Uint8Array.from(transferred)).includes(names[0].line1));
+		const hz = (value) => [...new Uint8Array(Uint32Array.of(value).buffer)].join();
+		assert.ok(sent.some((payload) => payload.join().includes(`${hz(437805000)},${hz(145995000)},${744 & 255},${744 >> 8}`)));
+
+		// after a bundle, AMSAT brings the page's own frequencies back
+		globalThis.fetch = fetchCatalog;
+		responseText = catalogAt(0);
+		await open(original);
+		await elements["tle-amsat"].fire("click");
+		assert.equal((await saved()).profiles[0].rx_hz, 436795000);
 	} finally {
 		if (savedLink) {
 			linkModule.SerialStream.open = savedLink.open;
@@ -298,12 +331,15 @@ test("a bundle file: every schema opens, a damaged one is refused", () => {
 	const read = (change) => parseTleFile(JSON.stringify({ ...bundle, ...change }));
 	assert.deepEqual(read({}).records, bundle.records);
 	assert.deepEqual([...read({}).profiles.values()], bundle.profiles);
-	for (const schema_version of [1, 2]) assert.equal(read({ schema_version, profiles: undefined }).profiles.size, 0);
+	assert.equal(read({ schema_version: 1, profiles: undefined, profile_ids: undefined }).profiles.size, 0);
+	assert.equal(read({ schema_version: 2, profiles: undefined }).profiles.size, 0);
 	assert.equal(parseTleFile(`\uFEFF\n${JSON.stringify(bundle, null, 2)}\r\n`).records.length, 2);
 	const [a, b] = bundle.records;
 	assert.throws(() => read({ schema_version: 4 }), /not a TLE bundle that this page supports/);
 	assert.throws(() => read({ records: {} }), /not a TLE bundle/);
 	assert.throws(() => read({ provider: undefined }), /not a TLE bundle/);
+	for (const provider of ["http://example.org/tle.txt", "https://", "https://me:pw@example.org/", "https://example.org/#x", "tle.txt"])
+		assert.throws(() => read({ provider }), /not an HTTPS address/, provider);
 	assert.throws(() => read({ records: [] }), /no satellites/);
 	assert.throws(() => read({ records: [a, a] }), /duplicate ID 25544/);
 	assert.throws(() => read({ records: [a, null] }), /invalid entry/);
@@ -311,6 +347,8 @@ test("a bundle file: every schema opens, a damaged one is refused", () => {
 	assert.throws(() => read({ records: [a, { ...b, catalog_id: "43017" }] }), /invalid entry/);
 	assert.throws(() => read({ records: [a] }), /frequencies do not match/);
 	assert.throws(() => read({ profiles: undefined }), /frequencies do not match/);
+	assert.throws(() => read({ profile_ids: [25544] }), /frequencies do not match/);
+	assert.throws(() => read({ profile_ids: undefined }), /frequencies do not match/);
 	assert.throws(() => parseTleFile(JSON.stringify(bundle).slice(0, -20)), /not a complete JSON bundle/);
 	assert.equal(parseTleFile(SAMPLE).bundle, false);
 });

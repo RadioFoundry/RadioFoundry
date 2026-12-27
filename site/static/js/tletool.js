@@ -3,7 +3,7 @@
 
 import {
 	AMSAT_BULLETIN, buildTleBundle, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, filterFmSatellites,
-	parseTleCatalog, parseTleFile, SATELLITES,
+	isProviderUrl, parseTleCatalog, parseTleFile, SATELLITES,
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
@@ -40,10 +40,9 @@ function profileOf(id) {
 }
 
 function makeBundle(source = catalog) {
-	const provider = new URL(providerInput.value.trim());
-	if (provider.protocol !== "https:" || provider.username || provider.password || provider.hash)
+	if (!isProviderUrl(providerInput.value.trim()))
 		throw new Error("Catalog URL must use HTTPS and contain no credentials or fragment");
-	return buildTleBundle(source, selectedIds(), { provider: provider.href, profiles: selectedIds().map(profileOf) });
+	return buildTleBundle(source, selectedIds(), { provider: new URL(providerInput.value.trim()).href, profiles: selectedIds().map(profileOf) });
 }
 
 function showReadyState() {
@@ -163,6 +162,16 @@ async function refreshAmsat() {
 	catalog = refreshed;
 }
 
+// After a source that couldn't be read: nothing to push, and the list shows the page's own frequencies again
+function dropCatalog() {
+	catalog = null;
+	savedProfiles = new Map();
+	options.replaceChildren();
+	renderOptions();
+	buildButton.disabled = true;
+	pushButton.disabled = true;
+}
+
 function setPushProgress(step) {
 	status.textContent = t(`tools.satellite.status.radio_${step}`);
 }
@@ -179,9 +188,7 @@ amsatButton.addEventListener("click", async () => {
 	try {
 		loadText(await fetchAmsatText(), AMSAT_BULLETIN, true);
 	} catch (error) {
-		catalog = null;
-		buildButton.disabled = true;
-		pushButton.disabled = true;
+		dropCatalog();
 		status.textContent = error.message;
 	} finally {
 		setBusy(false);
@@ -195,18 +202,25 @@ fileInput.addEventListener("change", async () => {
 	const file = fileInput.files?.[0];
 	if (!file) return;
 	if (file.size > 1000000) {
-		catalog = null;
-		buildButton.disabled = true;
-		pushButton.disabled = true;
+		dropCatalog();
 		status.textContent = t("tools.satellite.status.too_large");
 		return;
 	}
+	// no push while the file is read: it would mix this file with the last one
+	setBusy(true);
+	let text, failure;
 	try {
-		loadText(await file.text(), providerInput.value.trim() || AMSAT_BULLETIN, false);
+		text = await file.text();
 	} catch (error) {
-		catalog = null;
-		buildButton.disabled = true;
-		pushButton.disabled = true;
+		failure = error;
+	}
+	setBusy(false);
+	fileInput.value = "";	// so that choosing the same file again opens it again
+	try {
+		if (failure) throw failure;
+		loadText(text, providerInput.value.trim() || AMSAT_BULLETIN, false);
+	} catch (error) {
+		dropCatalog();
 		status.textContent = t("tools.satellite.status.read_failed", { error: error.message });
 	}
 });
