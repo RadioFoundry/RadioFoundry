@@ -38,52 +38,34 @@ export class Raw {
 
 // --- Parser ---
 
-// Lines with their indent, comments removed; blank and comment-only lines dropped. A line that holds a block scalar's
-// text keeps its raw form, since # there is text
+// Lines with their indent; blank and comment-only ones have indent -1. A line keeps the comment at its end: only the
+// value it follows says where that starts, since # and quotes inside text are characters
 function lines(text) {
 	const out = [];
 	const src = String(text).replace(/^﻿/, "").split(/\r?\n/);
 	for (let i = 0; i < src.length; i++) {
 		const raw = src[i];
 		if (raw.includes("\t") && /^\s*\t/.test(raw)) throw new YamlError("tab in indentation", i + 1);
-		const body = stripComment(raw);
-		const t = body.trim();
-		if (t === "" ) {
+		const t = raw.trim();
+		if (t === "" || t[0] === "#") {
 			out.push({ indent: -1, text: "", raw, line: i + 1 });
 			continue;
 		}
-		if (/^(---|\.\.\.)(\s|$)/.test(body)) {
+		if (/^(---|\.\.\.)(\s|$)/.test(raw)) {
 			if (t.startsWith("...")) break;
 			if (out.some((l) => l.indent >= 0)) throw new YamlError("more than one document", i + 1);
-			const rest = t.slice(3).trim();
+			const rest = unlessComment(t.slice(3).trim());
 			if (rest) out.push({ indent: 0, text: rest, raw, line: i + 1 });
 			continue;
 		}
 		if (t.startsWith("%")) continue;	// a directive
-		out.push({ indent: body.length - body.trimStart().length, text: t, raw, line: i + 1 });
+		out.push({ indent: raw.length - raw.trimStart().length, text: t, raw, line: i + 1 });
 	}
 	return out;
 }
 
-// The line without its comment: # after whitespace (or at the start) and outside quotes
-function stripComment(s) {
-	let q = null;
-	for (let i = 0; i < s.length; i++) {
-		const c = s[i];
-		if (q) {
-			if (c === "\\" && q === '"') i++;
-			else if (c === q) {
-				if (q === "'" && s[i + 1] === "'") i++;
-				else q = null;
-			}
-		} else if (c === '"' || c === "'") {
-			if (i === 0 || /[\s[{,:-]/.test(s[i - 1])) q = c;
-		} else if (c === "#" && (i === 0 || /\s/.test(s[i - 1]))) {
-			return s.slice(0, i).replace(/\s+$/, "");
-		}
-	}
-	return s.replace(/\s+$/, "");
-}
+// The text after a key, a dash or a tag, or "" if that is a comment
+const unlessComment = (t) => (t[0] === "#" ? "" : t);
 
 export function parse(text) {
 	const p = new BlockParser(lines(text));
@@ -113,13 +95,13 @@ class BlockParser {
 		while (!this.done() && this.cur().indent < 0) this.i++;
 	}
 
-	// The node whose first line is the current one, at this indent
-	node(indent) {
+	// The node whose first line is the current one, at this indent; parent: the indent of the line it belongs to
+	node(indent, parent = -1) {
 		const l = this.cur();
 		if (isSeqItem(l.text)) return this.seq(indent);
 		if (keyOf(l.text, l.line)) return this.map(indent);
 		this.i++;
-		return this.inlineRest(l.text, l, indent);
+		return this.inlineRest(l.text, l, indent, parent + 1);
 	}
 
 	seq(indent) {
@@ -132,7 +114,7 @@ class BlockParser {
 				if (l.indent > indent) throw new YamlError("bad indentation", l.line);
 				break;
 			}
-			const rest = l.text.slice(1).trimStart();
+			const rest = unlessComment(l.text.slice(1).trimStart());
 			if (rest === "") {
 				this.i++;
 				out.push(this.child(indent));
@@ -182,36 +164,41 @@ class BlockParser {
 	child(indent) {
 		this.skipBlank();
 		if (this.done() || this.cur().indent <= indent) return null;
-		return this.node(this.cur().indent);
+		return this.node(this.cur().indent, indent);
 	}
 
-	// An inline value; a block scalar or a flow collection may continue on the following lines
-	inlineRest(text, l, indent) {
+	// An inline value; a block scalar, a flow collection or a quoted scalar may continue on the following lines, a quoted
+	// one only on lines indented by at least quoteIndent: a quote never closed must not take the next keys as its text
+	inlineRest(text, l, indent, quoteIndent = indent + 1) {
 		let tag = null;
 		let m = /^(![\w!-]*)(?:\s+|$)/.exec(text);
 		if (m) {
 			tag = m[1];
-			text = text.slice(m[0].length);
+			text = unlessComment(text.slice(m[0].length));
 		}
 		if (/^[&*]/.test(text)) throw new YamlError("anchors and aliases are not supported", l.line);
 		let v;
-		if (/^[|>][-+0-9]*$/.test(text)) {
-			v = this.blockScalar(text, indent);
+		if ((m = /^([|>][-+0-9]*)(\s+#.*)?$/.exec(text))) {
+			v = this.blockScalar(m[1], indent);
 		} else if (text === "" && tag) {
 			v = this.child(indent);
 		} else {
-			// a flow collection or a quoted scalar left open continues on the next lines; in a plain one
-			// ("Relais [alt") brackets and quotes are text
-			while (/^[[{"']/.test(text) && open(text) && !this.done()) {
-				const n = this.cur();
-				this.i++;
-				if (n.indent >= 0) text += " " + n.text;
-			}
-			const f = new FlowParser(text, l.line);
+			const f = new FlowParser(text, l.line, (quoted) => this.nextLine(quoted ? quoteIndent : null));
 			v = f.value(false);
 			f.end();
 		}
 		return tag ? new Tag(tag, v) : v;
+	}
+
+	// The next line of a value left open, null if there is none. In a quoted scalar (minIndent set) # is text
+	nextLine(minIndent) {
+		while (!this.done()) {
+			const n = this.cur(), t = n.raw.trim();
+			if (minIndent !== null && t !== "" && n.raw.length - n.raw.trimStart().length < minIndent) return null;
+			this.i++;
+			if (minIndent !== null ? t !== "" : n.indent >= 0) return t;
+		}
+		return null;
 	}
 
 	blockScalar(head, indent) {
@@ -261,40 +248,40 @@ function keyOf(text, line) {
 		i = m[0].length;
 	}
 	if (text[i] !== ":" || (i + 1 < text.length && !/\s/.test(text[i + 1]))) return null;
-	return { key: String(key), rest: text.slice(i + 1).trim() };
-}
-
-// True while a flow collection or a quoted scalar in the text isn't closed
-function open(text) {
-	let depth = 0, q = null;
-	for (let i = 0; i < text.length; i++) {
-		const c = text[i];
-		if (q) {
-			if (c === "\\" && q === '"') i++;
-			else if (c === q) {
-				if (q === "'" && text[i + 1] === "'") i++;
-				else q = null;
-			}
-		} else if ((c === '"' || c === "'") && (i === 0 || /[\s[{,:]/.test(text[i - 1]))) q = c;
-		else if (c === "[" || c === "{") depth++;
-		else if (c === "]" || c === "}") depth--;
-	}
-	return q !== null || depth > 0;
+	return { key: String(key), rest: unlessComment(text.slice(i + 1).trim()) };
 }
 
 class FlowParser {
-	constructor(s, line) {
+	// nextLine(quoted): the text of the line after s, null for none
+	constructor(s, line, nextLine = () => null) {
 		this.s = s;
 		this.i = 0;
 		this.line = line;
+		this.nextLine = nextLine;
+	}
+
+	// Appends the next line to a value still open at the end of s; false if there is none
+	more(quoted = false) {
+		const t = this.nextLine(quoted);
+		if (t !== null) this.s += " " + t;
+		return t !== null;
+	}
+
+	// True at a comment: # at the start or after whitespace. It runs to the end of s, as lines are added one at a time
+	comment() {
+		return this.s[this.i] === "#" && (this.i === 0 || /\s/.test(this.s[this.i - 1]));
 	}
 
 	err(msg) {
 		return new YamlError(msg, this.line);
 	}
 
-	ws() {
-		while (this.i < this.s.length && /\s/.test(this.s[this.i])) this.i++;
+	// Skips whitespace and comments; inFlow: over the following lines too
+	ws(inFlow = false) {
+		do {
+			while (this.i < this.s.length && /\s/.test(this.s[this.i])) this.i++;
+			if (this.comment()) this.i = this.s.length;
+		} while (this.i >= this.s.length && inFlow && this.more());
 	}
 
 	end() {
@@ -304,13 +291,13 @@ class FlowParser {
 
 	// One value; inFlow: inside [] or {}, where , ] } end a plain scalar
 	value(inFlow) {
-		this.ws();
+		this.ws(inFlow);
 		let tag = null;
 		const m = /^![\w!-]*/.exec(this.s.slice(this.i));
 		if (m) {
 			tag = m[0];
 			this.i += m[0].length;
-			this.ws();
+			this.ws(inFlow);
 		}
 		const c = this.s[this.i];
 		let v;
@@ -326,13 +313,13 @@ class FlowParser {
 		const out = [];
 		this.i++;
 		for (;;) {
-			this.ws();
+			this.ws(true);
 			if (this.s[this.i] === "]") {
 				this.i++;
 				return out;
 			}
 			out.push(this.value(true));
-			this.ws();
+			this.ws(true);
 			if (this.s[this.i] === ",") this.i++;
 			else if (this.s[this.i] !== "]") throw this.err("expected , or ]");
 		}
@@ -342,20 +329,20 @@ class FlowParser {
 		const out = {};
 		this.i++;
 		for (;;) {
-			this.ws();
+			this.ws(true);
 			if (this.s[this.i] === "}") {
 				this.i++;
 				return out;
 			}
 			const k = this.s[this.i] === '"' || this.s[this.i] === "'" ? this.quoted() : this.plain(true, true);
-			this.ws();
+			this.ws(true);
 			let v = null;
 			if (this.s[this.i] === ":") {
 				this.i++;
 				v = this.value(true);
 			}
 			out[String(k)] = v;
-			this.ws();
+			this.ws(true);
 			if (this.s[this.i] === ",") this.i++;
 			else if (this.s[this.i] !== "}") throw this.err("expected , or }");
 		}
@@ -365,7 +352,7 @@ class FlowParser {
 		const q = this.s[this.i++];
 		let out = "";
 		for (;;) {
-			if (this.i >= this.s.length) throw this.err("unclosed quote");
+			if (this.i >= this.s.length && !this.more(true)) throw this.err("unclosed quote");
 			const c = this.s[this.i++];
 			if (c === q) {
 				if (q === "'" && this.s[this.i] === "'") {
@@ -381,6 +368,11 @@ class FlowParser {
 	}
 
 	escape() {
+		// a line ending in \ joins the next one without a space
+		if (this.i >= this.s.length && this.more(true)) {
+			this.i++;
+			return "";
+		}
 		const c = this.s[this.i++];
 		const simple = { 0: "\0", a: "\x07", b: "\b", t: "\t", "\t": "\t", n: "\n", v: "\v", f: "\f", r: "\r", e: "\x1b",
 			" ": " ", '"': '"', "/": "/", "\\": "\\", N: "\x85", _: "\xa0", L: "\u2028", P: "\u2029" };
@@ -396,8 +388,15 @@ class FlowParser {
 	// A plain scalar, resolved to null, a boolean, a number or a string; asKey: stops at ':' too
 	plain(inFlow, asKey = false) {
 		const start = this.i;
-		while (this.i < this.s.length) {
+		while (this.i < this.s.length || (inFlow && this.more())) {
 			const c = this.s[this.i];
+			if (this.comment()) {
+				this.s = this.s.slice(0, this.i).trimEnd();
+				this.i = this.s.length;
+				continue;
+			}
+			// YAML has no bare bracket inside a flow scalar; qdmr quotes such a name, so one here is a missing , or ]
+			if (inFlow && (c === "[" || c === "{")) throw this.err(`unexpected "${c}"`);
 			if (inFlow && (c === "," || c === "]" || c === "}")) break;
 			if (c === ":" && (asKey || inFlow) && (this.i + 1 >= this.s.length || /[\s,\]}]/.test(this.s[this.i + 1]))) break;
 			this.i++;
