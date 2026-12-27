@@ -183,12 +183,13 @@ export const atOffset = place(places.findLast((r) => r.base));
 export const smallRoom = place(places[0]);
 
 export class SimRadio {
-	// image: its codeplug's bytes. fast: lists CPS_FAST. uid: the byte its chip UID is filled with, null for firmware
-	// that doesn't say. base: where its codeplug sits in the memory chip. flash: the chip's size (null: as cpsSim says);
-	// end: the image's end as the fast protocol's INFO gives it. foreign: its settings region holds another firmware's data
-	constructor({ image = null, fast = true, compact = true, uid = 0x11, board = atStart.board, base = 0, flash = null, end = null, staging = true, foreign = false } = {}) {
+	// image: its codeplug's bytes. fast, compact, aprsCps: lists CPS_FAST, IDDB_COMPACT, APRS_CPS. uid: the byte its
+	// chip UID is filled with, null for firmware that doesn't say. base: where its codeplug sits in the memory chip.
+	// flash: the chip's size (null: as cpsSim says); end: the image's end as the fast protocol's INFO gives it. foreign:
+	// its settings region holds another firmware's data
+	constructor({ image = null, fast = true, compact = true, aprsCps = true, uid = 0x11, board = atStart.board, base = 0, flash = null, end = null, staging = true, foreign = false } = {}) {
 		Object.assign(this, { fast, uid, board, base, flash, end, foreign, requests: [], claims: 0, sink: () => {} });
-		this.features = ["FM", "DMR", ...(fast ? ["CPS_FAST"] : []), ...(compact ? ["IDDB_COMPACT"] : []), "DMR_TRUNK", "P25", "P25_TRUNK", "NXDN"].join(",");
+		this.features = ["FM", "DMR", ...(fast ? ["CPS_FAST"] : []), ...(compact ? ["IDDB_COMPACT"] : []), ...(aprsCps ? ["APRS_CPS"] : []), "DMR_TRUNK", "P25", "P25_TRUNK", "NXDN"].join(",");
 		this.dir = mkdtempSync(join(tmpdir(), "rfoundry-ed-"));
 		const args = ["--features", this.features];
 		if (!staging) args.push("--no-staging");

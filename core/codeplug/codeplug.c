@@ -1454,6 +1454,8 @@ void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_N
 #define APRS_BASE	EE(0x1588u)
 #define APRS_SIZE	0x40u
 #define APRS_MAGIC	0x4153u	// 0x4152: the older layout, ambiguity one bit lower
+#define APRS_FREQ	0x37u
+#define APRS_FREQ_MAX	99999999u	// 999.99999 MHz in 10 Hz units
 
 static void aprs_path(char *out, const uint8_t *p)
 {
@@ -1496,6 +1498,11 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 	out->ssid = b[0x08] <= 15 ? b[0x08] : 0;
 	aprs_path(out->path[0], &b[0x0F]);
 	aprs_path(out->path[1], &b[0x16]);
+	bool cps = b[0x1D] <= 1u;	// the CPS's form; a character there: our earlier one, for the whole record
+	if (cps) {
+		b[0x1D] = b[0x1D] == 0 ? '/' : '\\';
+		b[0x1E] = (uint8_t)(b[0x1E] + '!');
+	}
 	out->sym_table = (char)b[0x1D];
 	out->sym_code = (char)b[0x1E];
 	if (out->sym_code < '!' || out->sym_code > '~') {
@@ -1504,18 +1511,21 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 	copy_name(out->comment, &b[0x1F], CODEPLUG_APRS_COMMENT);
 	uint8_t amb = magic == APRS_MAGIC ? (uint8_t)(b[0x3D] >> 5) : (uint8_t)((b[0x3D] >> 4) & 7u);
 	out->ambiguity = amb <= 4 ? amb : 4;
-	if (!freq(&b[0x37], &out->tx_hz)) {
+	// BCD in our earlier form. The CPS's is binary; above its maximum it is BCD our earlier versions put there
+	uint32_t f = le32(&b[APRS_FREQ]);
+	if (cps && f <= APRS_FREQ_MAX) {
+		out->tx_hz = f * 10u;
+	} else if (!freq(&b[APRS_FREQ], &out->tx_hz)) {
 		out->tx_hz = 0;
 	}
 	return true;
 }
 
-// One path entry from "CALL-N" (or "" for none): the callsign space padded, then the SSID
+// One path entry from "CALL-N" (or "" for none): the callsign, 0x00 padded as the CPS does, then the SSID
 static void put_aprs_path(uint8_t *p, const char *text)
 {
 	unsigned n = 0;
-	memset(p, ' ', 6);
-	p[6] = 0;
+	memset(p, 0, 7);
 	while (n < 6 && text[n] != '\0' && text[n] != '-') {
 		p[n] = (uint8_t)text[n];
 		n++;
@@ -1529,7 +1539,8 @@ static void put_aprs_path(uint8_t *p, const char *text)
 	}
 }
 
-// Rewrite len bytes at off of configuration n's record, after checking it holds a configuration
+// Rewrite len bytes at off of configuration n's record, after checking it holds a configuration. For APRS_FREQ, bytes
+// holds the CPS's form, then our earlier one: the record's own is written
 static bool aprs_patch(uint8_t n, uint8_t off, const uint8_t *bytes, uint8_t len)
 {
 	uint8_t b[APRS_SIZE];
@@ -1540,6 +1551,9 @@ static bool aprs_patch(uint8_t n, uint8_t off, const uint8_t *bytes, uint8_t len
 	storage_lock();
 	bool ok = source == CODEPLUG_OPENFW && flash_read(addr, b, sizeof(b));
 	uint16_t magic = le16(&b[0x3E]);
+	if (ok && off == APRS_FREQ && b[0x1D] > 1u) {
+		bytes += len;
+	}
 	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u) &&
 	     flash_write(addr + off, bytes, len);
 	if (ok) {
@@ -1564,9 +1578,12 @@ bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
 
 bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
 {
-	uint8_t f[4];
-	put_freq(f, hz);
-	return aprs_patch(n, 0x37u, f, sizeof(f));
+	uint8_t f[8];
+	put_freq(&f[4], hz);
+	hz /= 10u;
+	put16(&f[0], (uint16_t)hz);
+	put16(&f[2], (uint16_t)(hz >> 16));
+	return aprs_patch(n, APRS_FREQ, f, 4);
 }
 #endif
 
