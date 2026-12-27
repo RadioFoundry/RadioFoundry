@@ -130,6 +130,10 @@ The ID database is kept as records and written in the format the radio reads: fo
 `IDDB_COMPACT`, else format N. A format N database read from a radio that reads C is offered for conversion; a format
 C database written to a radio that doesn't is converted to N, with a warning when records don't fit.
 
+APRS records are similar: a radio that doesn't list `APRS_CPS` gets them in our earlier form, except one it already has
+in the CPS's form with the same frequency (`aprsForOlder`, [open-firmware-cps.md](../spec/open-firmware-cps.md) 7.3.8).
+Only the bytes sent are converted: the model and saved files hold the record as the editor encodes it for any radio.
+
 ## RadioID.net
 
 RadioID.net's API sends no CORS headers. `radioid.js` tries a request directly, then through a public CORS proxy
