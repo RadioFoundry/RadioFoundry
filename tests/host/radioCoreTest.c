@@ -16542,6 +16542,110 @@ static void test_m17_save_in_use(void)
 	run(50);
 }
 
+static uint64_t m17_destination(const char *name);
+
+// A channel or VFO in M17 for now, saved (Save to channel, New from current, the editor), is a stored M17 channel with
+// the CAN and destination the radio runs it with. former: the channel's stored mode
+static void test_m17_save_for_now(uint8_t former)
+{
+	uint16_t number = former == RADIO_MODE_FM ? 1 : 4;	// zone Local, positions 0 and 3
+	uint8_t pos = former == RADIO_MODE_FM ? 0 : 3;
+	radio_m17_settings_t was, s;
+	ui_air_conv_t air;
+	channel_t ed, got;
+
+	setup_codeplug();
+	kv_t3_clear();
+	strcpy(m17_record_call, "AB1CD");
+	start();
+	radio_m17_settings(&was);
+	s = was;
+	s.can = 7;
+	s.can_squelch = false;
+	s.dst = m17_destination("ECHO");
+	radio_req_m17_settings(&s);
+	cp_tags_follow = true;
+
+	// Save to channel: the CAN set, squelch on (decision 35), and Talk to's choice over the radio's destination
+	req(RREQ_ZONE_POS, pos);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	run(50);
+	CHECK(sm.view.channel_number == number && sm.view.ch.mode == RADIO_MODE_M17 && sm.view.temporary);
+	uint64_t info = m17_destination("INFO");
+	radio_req_t talk = { .type = RREQ_M17_TALK_TO, .arg = (int32_t)(uint32_t)info, .arg2 = (uint32_t)(info >> 32),
+			     .generation = sm.view.m17_selected.generation };
+	radio_sm_request(&sm, &talk, now);
+	run(50);
+	memset(&stored_m17[number], 0, sizeof stored_m17[number]);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(200);
+	CHECK(stored_m17[number].can == 7 && stored_m17[number].can_squelch);
+	CHECK(stored_m17[number].dst == m17_destination("INFO"));
+	CHECK(codeplug_channel(number, &got) && got.kind == CODEPLUG_KIND_M17 && got.mode == RADIO_MODE_DMR);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_M17 && sm.view.ch.mode == RADIO_MODE_M17 && !sm.view.temporary);
+
+	// New from current on the channel in M17 for now, and in an M17 VFO
+	for (int vfo = 0; vfo < 2; vfo++) {
+		setup_codeplug();
+		kv_t3_clear();
+		cp_serial++;
+		req(RREQ_RELOAD, 0);
+		if (vfo) {
+			req(RREQ_VFO, 1);
+			req(RREQ_VFO_SET, 446100000);
+			if (sm.view.ch.mode != former)
+				req(RREQ_MODE, former);
+		} else {
+			req(RREQ_ZONE_POS, pos);
+		}
+		req(RREQ_MODE, RADIO_MODE_M17);
+		run(50);
+		CHECK(sm.view.vfo == (vfo != 0) && sm.view.ch.mode == RADIO_MODE_M17);
+		ed = sm.view.ch;
+		memset(&stored_m17[6], 0, sizeof stored_m17[6]);
+		CHECK(ui_svc_write_channel(6, &ed, 0));
+		storage_job_poll();
+		CHECK(codeplug_channel(6, &got) && got.kind == CODEPLUG_KIND_M17 && got.mode == RADIO_MODE_DMR);
+		CHECK(stored_m17[6].can == 7 && stored_m17[6].can_squelch == (vfo == 0));
+		CHECK(stored_m17[6].dst == m17_destination("ECHO"));
+
+		// The editor's own block
+		memset(&air, 0, sizeof air);
+		air.m17 = (m17_chan_t){ 11, true, m17_destination("UNLINK") };
+		CHECK(ui_svc_write_channel_air(6, &ed, 0, &air));
+		storage_job_poll();
+		CHECK(codeplug_channel(6, &got) && got.kind == CODEPLUG_KIND_M17);
+		CHECK(stored_m17[6].can == 11 && stored_m17[6].dst == m17_destination("UNLINK"));
+		if (vfo)
+			req(RREQ_VFO, 0);
+	}
+
+	// A codeplug that can't be written says so
+	setup_codeplug();
+	kv_t3_clear();
+	cp_serial++;
+	req(RREQ_RELOAD, 0);
+	run(50);
+	req(RREQ_ZONE_POS, pos);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	run(50);
+	cp_write_fails = true;
+	n_ev = 0;
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && sm.view.temporary);
+	cp_write_fails = false;
+
+	cp_tags_follow = false;
+	radio_req_m17_settings(&was);
+	m17_record_call[0] = '\0';
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
 static void m17_view_text(char *buf, size_t cap)
 {
 	dl_text_t t;
@@ -17587,6 +17691,8 @@ int main(void)
 	test_air_ops_m17();
 	test_m17_stored();
 	test_m17_save_in_use();
+	test_m17_save_for_now(RADIO_MODE_FM);
+	test_m17_save_for_now(RADIO_MODE_DMR);
 	test_air_retry(RADIO_MODE_M17);
 	test_m17_vfo_can();
 	test_m17_talk_to_stored();

@@ -1703,10 +1703,10 @@ static bool ced_is_p25(const channel_t *ch)
 }
 
 #if CONFIG_CHANNEL_LIST
-// Whether ch is a stored M17 channel (the channel editor's only callers are under the channel list)
+// The same for M17 (the channel editor's only callers are under the channel list)
 static bool ced_is_m17(const channel_t *ch)
 {
-	return CONFIG_M17 && ch->kind == CODEPLUG_KIND_M17;
+	return CONFIG_M17 && (ch->kind == CODEPLUG_KIND_M17 || (ch->kind == CODEPLUG_KIND_NONE && ch->mode == RADIO_MODE_M17));
 }
 
 // The same for NXDN
@@ -3709,8 +3709,10 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 	ced_keys_available = first.kind == CODEPLUG_KIND_DMR_AES;
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	const radio_view_t *v = ui_view();
+#endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	bool here = ch->kind == CODEPLUG_KIND_NONE && (v->vfo ? number == 0 : v->channel_number == number);
 #endif
 	memset(&ced_air, 0, sizeof ced_air);
@@ -3744,7 +3746,11 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 #if CONFIG_M17
 	strcpy(ced_m17_text, "ALL");
 	if (ced_is_m17(ch)) {
-		if (!m17_chan_load(number, ch, &ced_air.m17)) {
+		// A plain channel in M17 for now: what the radio runs it with, as Save to channel stores it
+		const radio_m17_selected_t *sel = ch->kind == CODEPLUG_KIND_NONE ? ui_m17_selected(v) : NULL;
+		if (sel != NULL) {
+			ced_air.m17 = (m17_chan_t){ .can = sel->can, .can_squelch = sel->can_squelch, .dst = sel->effective_dst };
+		} else if (!m17_chan_load(number, ch, &ced_air.m17)) {
 			ced_air.m17.can = 0;
 			ced_air.m17.can_squelch = true;
 			ced_air.m17.dst = M17_ADDR_BROADCAST;
@@ -4082,6 +4088,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			sb_str(&b, "NXDN");
 		else if (ced_is_ysf(ch))
 			sb_str(&b, "YSF");
+		else if (ced_is_m17(ch))
+			sb_str(&b, "M17");
 		else if (ch->kind != CODEPLUG_KIND_NONE)
 			sb_str(&b, codeplug_kind_name(ch->kind));
 		else if (radio_am_tx_refused(ch->rx_hz))

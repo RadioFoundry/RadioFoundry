@@ -254,6 +254,9 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   ([p25-codeplug.md](p25-codeplug.md) 2.3).
 - An NXDN channel the same way: Mode "NXDN", then RAN and Rate in place of NAC, no Talkaround. Own ID over 65519 is
   refused ("NXDN IDs go up to 65519").
+- An M17 channel: Mode "M17", then CAN, CAN squelch and Talk to. New from current on a channel or VFO in M17 takes the
+  CAN, CAN squelch and destination in force, and Save writes a stored M17 channel
+  ([m17-codeplug.md](m17-codeplug.md) 2.3).
 - A YSF channel: Mode "YSF", then TX DG-ID, RX DG-ID (00 hears every one) and Voice (what PTT sends: DN or VW, OK changes it) in place of NAC; no TX contact,
   Own ID or Talkaround (YSF names the radio by callsign and radio ID). OK opens a row, digits type 0-99, Up and Down
   step through 0-99, and OK sets it.

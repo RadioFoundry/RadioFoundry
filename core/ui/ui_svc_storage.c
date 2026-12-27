@@ -1276,6 +1276,23 @@ static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t 
 }
 #endif
 
+#if CONFIG_M17
+// The block for a plain channel in M17, into job.air (the UI task, before the post): the CAN, squelch and Talk to the
+// radio runs v's channel with, else the radio's M17 settings
+static void take_m17(const radio_view_t *v)
+{
+	m17_chan_t *m = &job.air.m17;
+	const radio_m17_selected_t *sel = &v->m17_selected;
+	if (v->ch.mode == RADIO_MODE_M17 && sel->generation != 0) {
+		*m = (m17_chan_t){ .can = sel->can, .can_squelch = sel->can_squelch, .dst = sel->effective_dst };
+		return;
+	}
+	radio_m17_settings_t s;
+	radio_m17_settings(&s);
+	*m = (m17_chan_t){ .can = s.can, .can_squelch = true, .dst = s.dst };
+}
+#endif
+
 // A plain channel in an air mode written as a stored channel of its kind (the VFO, a mode changed for now); false in
 // *ok's place when it isn't one: the caller writes it as a plain channel
 static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
@@ -1297,6 +1314,12 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 #if CONFIG_YSF
 	if (ch->mode == RADIO_MODE_YSF) {
 		*ok = ysf_save_now(number, ch, NULL);
+		return true;
+	}
+#endif
+#if CONFIG_M17
+	if (ch->mode == RADIO_MODE_M17) {
+		*ok = m17_chan_store(number, ch, &job.air.m17);	// take_m17's
 		return true;
 	}
 #endif
@@ -1415,7 +1438,13 @@ static bool take_channel(const radio_view_t *v)
 
 bool ui_svc_save_channel(void)
 {
-	return take_channel(save_view()) && cp_post(save_channel_job);
+	const radio_view_t *v = save_view();
+	if (!take_channel(v))
+		return false;
+#if CONFIG_M17
+	take_m17(v);
+#endif
+	return cp_post(save_channel_job);
 }
 
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
@@ -1437,7 +1466,7 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 	ysf = plain ? ch->mode == RADIO_MODE_YSF : ch->kind == CODEPLUG_KIND_YSF;
 #endif
 #if CONFIG_M17
-	m17 = ch->kind == CODEPLUG_KIND_M17;
+	m17 = plain ? ch->mode == RADIO_MODE_M17 : ch->kind == CODEPLUG_KIND_M17;
 #endif
 	if (!p25 && !nxdn && !ysf && !m17)
 		return false;
@@ -1515,6 +1544,10 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	job.air_set = conv != NULL;	// before the post: the job may run at once on its own task
 	if (conv != NULL)
 		job.air = *(const ui_air_conv_t *)conv;
+#if CONFIG_M17
+	else
+		take_m17(&ui_svc_view);
+#endif
 #else
 	(void)conv;
 #endif

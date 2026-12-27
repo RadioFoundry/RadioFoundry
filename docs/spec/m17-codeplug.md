@@ -118,6 +118,10 @@ and then the live kind-6 tag with system `0xFF`. A tag already live for that cha
 flag bits the editor does not use and any bytes after the 7-byte block stay. A rewrite that fails leaves the save
 failed. Copying the channel takes the source tag along, then rewrites the block.
 
+A channel or VFO in M17 for now, saved with Save to channel or New from current, becomes a kind-6 channel in the same
+way. It takes the CAN, CAN squelch and destination in force, Talk to's choice included. CAN squelch is on for a
+channel ([m17.md](m17.md) 10).
+
 ## 3. On the radio
 
 | Channel | CAN, CAN squelch and destination | Own callsign |
