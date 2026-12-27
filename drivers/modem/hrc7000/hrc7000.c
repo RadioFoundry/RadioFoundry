@@ -38,6 +38,7 @@ void hrc7000_attach(hrc7000_t *d, volatile uint32_t *regs, volatile uint8_t *buf
 	d->buf = buf;
 	d->audio_ctl = C7_AUDIO_I2S_SLAVE;
 	d->tone_on = false;
+	d->ctcss_back = false;
 	d->crit_enter = NULL;
 	d->crit_exit = NULL;
 	d->dac_gain = 0;
@@ -405,19 +406,6 @@ bool hrc7000_tx_tail(hrc7000_t *d, bool on)
 	}
 	hrc7000_wr(d, C7_FM_PTT, on ? 0u : 1u);
 	tail_mic(d, on);
-	return true;
-}
-
-bool hrc7000_subtone_ok(hrc7000_t *d)
-{
-	uint32_t mod = hrc7000_rd(d, C7_FM_MOD);
-	uint32_t flags = hrc7000_rd(d, C7_FM_DECODE_FLAG2);
-	if (mod & FM_MOD_CTCSS) {
-		return (flags & 0x1u) != 0;
-	}
-	if (mod & FM_MOD_CDCSS) {
-		return (flags & 0x2u) != 0;
-	}
 	return true;
 }
 

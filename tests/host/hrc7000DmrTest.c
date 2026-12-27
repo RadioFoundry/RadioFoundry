@@ -1488,7 +1488,6 @@ static void test_subtone(void)
 	hrc7000_fm_idle(&dev);
 	CHECK((REG(C7_FM_MOD) & 0x8u) && REG(C7_FM_PTT) == 0);
 	setup();				// no CTCSS sent: the bit stays off
-	dev.ctcss_back = false;
 	hrc7000_set_subtone(&dev, true, HRC7000_TONE_NONE, 0);
 	hrc7000_fm_idle(&dev);
 	CHECK((REG(C7_FM_MOD) & 0x8u) == 0);

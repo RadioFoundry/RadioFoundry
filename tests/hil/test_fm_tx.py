@@ -104,13 +104,16 @@ def set_fm(radio, wide, kind, value):
 
 
 def key_briefly(radio, what):
+    """Keys for about 0.5 s; returns when the PTT request was through"""
     radio.link.ptt(True)
+    t = time.monotonic()
     try:
         radio.wait_for(lambda v: v.get("state") == "tx", timeout=2, what=what)
         time.sleep(0.5)
     finally:
         radio.link.ptt(False)
     radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+    return t
 
 
 def key_and_check(radio, sdr_bench, pytestconfig, bw_khz, ctcss=None, dcs=None, key=None, seconds=PTT_S + 5,
@@ -165,20 +168,25 @@ def test_fm_tx_ctcss_then_p25(fm_vfo, then):
     if then == "no_tone":	# at once: the modem may still be ending the tone
         t0 = time.monotonic()
         fm_vfo.link.tone(1, "none", 0)
-        key_briefly(fm_vfo, "keyed without a tone")
-        print(f"the second over ended {time.monotonic() - t0:.2f} s after the first")
+        gap = key_briefly(fm_vfo, "keyed without a tone") - t0
+        tone = fm_vfo.view(["channel"]).get("ch.tx_tone")
+        print(f"keyed again within {gap:.2f} s, TX tone {tone}")
+        assert tone.startswith("none"), f"the second over still had a tone: {tone}"
+    p25_on = lambda v: v.get("p25.on") == "1"
     try:
-        fm_vfo.link.dmr_fields(mode="p25")
-        fm_vfo.wait_for(lambda v: v.get("p25.on") == "1", 3.0, sections=("p25",), what="P25 running on the VFO")
+        fm_vfo._req_until(lambda: fm_vfo.link.dmr_fields(mode="p25"), p25_on, "P25 running on the VFO",
+                          sections=("p25",))
         spans = []
         for _ in range(2):
             time.sleep(1.0)
-            spans.append(fm_vfo.view(["p25"]).get("p25.rx_span_us"))
+            v = fm_vfo.view(["p25"])
+            assert p25_on(v), f"P25 stopped on the VFO: {v}"
+            spans.append(v.get("p25.rx_span_us"))
         if spans[0] is None:
-            return		# the DMR chip receives P25 itself: no samples to count
+            skip("not_built", "the DMR chip receives P25 itself: no samples to count")
         assert int(spans[1]) > int(spans[0]), f"P25 receive has no samples after a CTCSS over: {spans}"
     finally:
-        fm_vfo.link.dmr_fields(mode="fm")
+        fm_vfo._req_until(lambda: fm_vfo.link.dmr_fields(mode="fm"), lambda v: v.get("mode") == "fm", "back to FM")
 
 
 @pytest.mark.feature("subtone")
