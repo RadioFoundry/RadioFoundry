@@ -79,6 +79,19 @@ void sb_hex(sbuf_t *b, uint32_t v, int digits)
 		sb_chr(b, "0123456789ABCDEF"[(v >> sh) & 0xFu]);
 }
 
+void sb_nac(sbuf_t *b, uint16_t nac)
+{
+	sb_str(b, "NAC ");
+	sb_hex(b, nac, 3);
+}
+
+void sb_ran(sbuf_t *b, uint8_t ran, bool rate9600)
+{
+	sb_str(b, "RAN ");
+	sb_u32(b, ran, 1);
+	sb_str(b, rate9600 ? " 9600" : " 4800");
+}
+
 void sb_freq(sbuf_t *b, uint32_t hz)
 {
 	sb_u32(b, hz / 1000000u, 1);
@@ -213,11 +226,11 @@ void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg)
 void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
 {
 	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
-	uint64_t m = (uint64_t)(a % 10000000u) * 60u;	// minutes x 1e7
-	uint32_t s10 = (uint32_t)((m % 10000000u) * 600u / 10000000u);
+	uint32_t m = (a % 10000000u) * 60u;	// minutes x 1e7
+	uint32_t s10 = (m % 10000000u) * 3u / 50000u;	// x 600 / 1e7, reduced to fit 32 bits
 	sb_u32(b, a / 10000000u, 1);
 	sb_chr(b, ' ');
-	sb_u32(b, (uint32_t)(m / 10000000u), 2);
+	sb_u32(b, m / 10000000u, 2);
 	sb_chr(b, '\'');
 	sb_u32(b, s10 / 10u, 2);
 	sb_chr(b, '.');
@@ -231,7 +244,7 @@ void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg)
 	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
 	uint32_t deg = a / 10000000u;
 	// minutes x 1e4, rounded: 59.99996' and up is the next degree
-	uint32_t m4 = (uint32_t)(((uint64_t)(a % 10000000u) * 60u + 500u) / 1000u);
+	uint32_t m4 = ((a % 10000000u) * 60u + 500u) / 1000u;
 	if (m4 >= 600000u) {
 		deg++;
 		m4 -= 600000u;

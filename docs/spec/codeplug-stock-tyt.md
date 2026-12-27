@@ -15,8 +15,8 @@ SPI flash dump of a UV380 family radio that `dmrconf decode` reads as a codeplug
 DfuSe file.
 
 Code: `site/static/js/codeplug/stock_tyt.js` (the records), `site/static/js/codeplug/detect.js` (section 2),
-`site/static/js/editor/files.js` (the editor's Open), `site/static/js/flasher/codeplug.js` (the Tools page), tests in
-`site/tests/stock.test.mjs`.
+`site/static/js/codeplug/open.js` (opening a file, for the editor and the Tools page),
+`site/static/js/flasher/codeplug.js` (the Tools page's conversions), tests in `site/tests/stock.test.mjs`.
 
 ## 1. Where the codeplug is
 
@@ -78,8 +78,9 @@ was programmed keeps stock bytes wherever RadioFoundry hasn't written. The open-
    valid BCD and the name is valid UTF-16 (each character 0x0020 or above and not 0xFFFF, 0x0000 after the first
    0x0000). The UV380 table is checked first, then the 256 KB table. Each needs at least one good record and at
    most one bad one for every four good ones.
-3. **Blank.** No record in use in either layout: an erased or empty codeplug. The editor opens it as an empty
-   open-firmware codeplug.
+3. **Blank.** No record in use in either layout: an erased or empty codeplug. A file of a size the
+   editor saves opens as an empty open-firmware codeplug; an erased chip's dump is refused
+   ([codeplug-editor.md](../dev/codeplug-editor.md#codeplug-files)).
 4. Anything else is a codeplug in a layout the editor doesn't know.
 
 The firmware applies step 1 at start-up and after a CPS write, with the same rule and thresholds, to the channels,

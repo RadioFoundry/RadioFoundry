@@ -70,7 +70,9 @@ HIL.
 those are placeholders, and a burst heard next queued behind them went out 210 ms after the inbound one instead of
 90 ms. Rule: a burst heard while placeholders wait takes the oldest one's place (`tx_fill`). A caller's header run is
 identical copies: the own-echo rule (same kind and payload within 250 ms) dropped 6 of the bench's 8 headers. Rule:
-in an open inbound call, voice headers and terminators are never echo-checked (the SFR glue never did).
+in an open inbound call, voice headers and terminators are never echo-checked (the SFR glue never did). A header copy
+heard while the same one waits to go on air isn't repeated: the HR_C7000's first burst goes out 150 ms after the header, and
+with all three headers queued the whole call ran 150 ms behind the caller, not 90 (measured).
 
 **14.11 HR_C7000 SFR (on the SDR bench).** Four things, each lost the call or part of it:
 - Writing LAYER2_CONTROL to key up (0xC3, or 0xC4 for TX slots that follow the receiver) left the receiver without slot
@@ -116,7 +118,7 @@ decoded. The driver gave the flag to the chip slot of the last voice burst only.
 on both slots in turn, so the flag was always on the other slot, and every burst read the same stale bytes: the
 listener played the call's first decoded burst over and over while every counter looked clean (frames, bursts, no
 loss). That is the hand test (an HR_C7000 repeater and two users, 1 clean call of about
-30). Rule: each chip slot with a voice header or voice burst in the last 390 ms gets the flag; a terminator clears its
+30). Rule: each chip slot with a voice header, PI header or voice burst in the last 390 ms gets the flag; a terminator clears its
 own slot (`hrc7000DmrTest` test_rx_sfr_both_copies). The frame counters can't show this: an HIL check has to look at
 the payloads (or the audio) the listener plays.
 
@@ -130,3 +132,27 @@ then (`HRC7000_RX_NEXT_SLOT_XOR` 0), not the one after it. With the flag on the 
 voice RAM, and every frame of every call reads the same stale bytes: silence (`voice.rx_peak` about 6), exactly 3 bit
 errors a frame, every other counter clean. Two boards found it and set 0 in their board config; a third kept the driver's
 old default of 1 and played every DMR call silent (bench speech: peak 6 with 1, 32768 with 0). Rule: 0 is the driver default; `test_dmr_voice_speech` checks the peak, a frame counter can't.
+
+**14.17 The repeater keys after a PI header, not before.** A repeater that keys 90 ms after the first voice LC header
+hears the PI header while it sends, and the info bytes can come out wrong (14.1). The key ID and MI are nowhere else in
+the repeater, so the repeat had no PI header, burst F named no key, and a receiver hearing only the repeat had to join
+as a late entry. Rule: a voice LC header with the privacy bit in its service options is held, and the repeater keys at
+the PI header, or at the first voice burst if no PI header was read, or 240 ms after the last header if neither came
+(`SFR_PI_HOLD_MS`). A repeater in its hang time stops sending for it. Three things follow:
+
+- The repeater keys 330 ms after the first of three headers, not 150, and the voice runs 210 ms behind the caller, not 90
+  (measured on an HR_C7000). So a lost burst must keep its slot: bursts waiting in the queue would close up, and a
+  receiver counts the superframe on and decrypts with the wrong part of the keystream. A lost burst leaves the queue
+  shorter than before. With a longer queue the burst's number is wrong, and no slot is left empty for it.
+- Our copy is up to 210 ms old when the same voice can come again (silence, a keystream that restarts at each
+  superframe), so the echo rule (14.2) looks back 130 ms in such a call, not 250 ms.
+- The call's first burst A comes in the slot before our first burst. An HR_C7000 that misses it gives no voice for
+  0.8 s, so its driver opens that slot at the key-up ([modem-hrc7000.md](../modem-hrc7000.md) 5.3).
+
+Clear calls, calls heard from the middle and a repeat through a second transmitter (`tx_split`) are not held.
+
+**14.18 A receiver that settles after each of our bursts** costs a repeater about one voice frame in seven of every
+call. Clear voice hides it: the frames are concealed. Rule: check a repeater with the voice frames lost and an encrypted
+call, not only with audio that plays, and with callers off frequency by up to 1 kHz both ways (one caller lost nothing
+where another, 300 Hz lower, lost every third frame); such a board sets `BOARD_RX_SETTLES`, and `hrc7000_t.rx_settles`
+at start-up ([modem-hrc7000.md](../modem-hrc7000.md) 5.4).
