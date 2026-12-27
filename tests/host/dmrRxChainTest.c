@@ -1015,6 +1015,8 @@ static void repeater_channel(int ts, bool monitor)
 	dmr_call_reset_stats();
 }
 
+static bool lc_post_only;	// page 2 has the embedded LC only at the post-access interrupt: idle bursts overwrite it
+
 // A burst as the chip reports it: its type (0x51), and its LC in page 2 or the receive tap
 static void burst_put(const air_burst_t *b)
 {
@@ -1032,10 +1034,13 @@ static void burst_put(const air_burst_t *b)
 		if (idx != 0) {
 			tap_put((int)idx, b->lc);
 		}
-		if (idx == 5) {
+		if (idx == 5 && !lc_post_only) {
 			memcpy(rd[2], b->lc, 9);
 		}
 	} else {
+		if (lc_post_only) {
+			memset(rd[2], 0xFF, 12);
+		}
 		rd[4][0x51] = 0x92;
 	}
 }
@@ -1111,6 +1116,13 @@ static void repeater_slots(unsigned n, bool up)
 				rd[4][0x82] = post_access && b.kind == DMR_BURST_VOICE && b.v % 6u == 5u ? 0x18 : 0x08;
 				hrc6000_dmr_isr_sys(&eng);
 				rd[4][0x82] = 0;
+				if (lc_post_only && b.kind == DMR_BURST_VOICE && b.v % 6u == 5u) {
+					t_us += 9000;
+					memcpy(rd[2], b.lc, 9);
+					rd[4][0x82] = 0x10;
+					hrc6000_dmr_isr_sys(&eng);
+					rd[4][0x82] = 0;
+				}
 			}
 		}
 		if (rx && !up && air.ghosts) {
@@ -1206,6 +1218,43 @@ static void test_over_other_busy(void)
 	dev.chip = c6000;
 }
 
+static unsigned joined_at;
+static air_burst_t call_joined_1(int ts, unsigned frame) { return call_on(ts, 1, frame + joined_at); }
+static air_burst_t call_joined_2(int ts, unsigned frame) { return call_on(ts, 2, frame + joined_at); }
+
+// A repeater's call joined at each burst of its superframe, with digital monitor off, on, and turned on just after. Its
+// first burst can come before the CACH numbers the slots, and its LC is given once: the numbered bursts are still its own
+static void test_join_before_slot_number(void)
+{
+	lc_post_only = true;
+	for (unsigned i = 0; i < 3 * 2 * 2 * 6; i++) {
+		int ts = (int)(i & 1u) + 1;
+		unsigned monitor = i / 24;
+		joined_at = i / 4 % 6;
+		dmr_call_config_t cfg;
+		dmr_call_config_default(&cfg);
+		cfg.own_id = 1234;
+		cfg.cc = 2;
+		cfg.ts = (uint8_t)ts;
+		cfg.rmo = true;
+		cfg.talk_target.id = 9;
+		repeater_channel(ts, false);
+		air.burst = ts == 1 ? call_joined_1 : call_joined_2;
+		air.slot = i >> 1 & 1u;
+		air.search = true;
+		if (monitor == 2) {
+			repeater_slots(3, true);
+		}
+		cfg.listen.both_ts = cfg.listen.any_cc = cfg.listen.hear_all = monitor != 0;
+		dmr_call_configure(&cfg);
+		repeater_slots(200, true);
+		CHECK(sk.begins == 1 && sk.frames > 200);
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+	lc_post_only = false;
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -1222,6 +1271,7 @@ int main(void)
 	test_short_lc();
 	test_long_over();
 	test_over_other_busy();
+	test_join_before_slot_number();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);
 		return 1;

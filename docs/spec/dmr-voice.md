@@ -267,6 +267,10 @@ target whose checksum failed is enough to mark the call encrypted. Nor for 1.5 s
 call's (section 5: not on the other slot, no terminator since), as the call it begins is encrypted, nor while our own
 over may be coming back from a repeater.
 
+With both timeslots heard, the first voice burst picks the slot and bursts numbered as the other one wait. A burst that
+comes before the modem has numbered the slots (after a channel change) is placed by the modem's slot counter, and takes
+its number from the next numbered burst on the same slot. A receiver restart before that starts the count over.
+
 ## 5. Privacy
 
 Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255) and Anytone 16-bit BP (`dmrPrivacy.c`). The keystream

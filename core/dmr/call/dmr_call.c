@@ -1193,6 +1193,7 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 
 	TR_WHAT('n');
 	bool held = false;
+	uint32_t held_slot = s.le_burst_slot;
 	bool next = s.le_active && i == (s.le_last_index + 1) % 6;
 
 	if (!s.le_active || elapsed(now, s.le_last_ms, true, fade_ms())) {
@@ -1200,13 +1201,17 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 		next = false;
 		s.le_active = true;
 		s.le_ts = b->ts;
-	} else if (b->ts != s.le_ts && s.cfg.listen.both_ts && ts_known(b)) {
+	} else if (s.cfg.listen.both_ts && ts_known(b) &&
+		   (s.le_ts != 0 ? b->ts != s.le_ts : ((slot - s.le_burst_slot) & 1u) != 0)) {
 		return;	// both slots heard: the slot counted first, so a pair or a held burst never spans the two calls
 	} else if (next) {
 		s.le_pair = true;
 		held = s.le_held;
 	}
 	s.le_held = false;
+	if (s.le_ts == 0)
+		s.le_ts = s.le_burst.ts = b->ts;	// joined before the modem numbered the slots: both on this one
+	s.le_burst_slot = slot;
 	s.le_last_index = i;
 	s.le_last_ms = now;
 #if CONFIG_DMR_TRUNK
@@ -1244,7 +1249,6 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 	if (!s.le_pair) {
 		s.le_burst = *b;
 		memcpy(s.le_burst.lc, lc, DMR_LC_BYTES);
-		s.le_burst_slot = slot;
 		s.le_held = true;
 		s.rx_presumed = presumed;
 		return;
@@ -1255,7 +1259,7 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 	TR_WHAT('o');
 	if (s.rx == RXC_PLAY) {
 		if (held)
-			rx_play(&s.le_burst, now, s.le_burst_slot);
+			rx_play(&s.le_burst, now, held_slot);
 		rx_play(b, now, slot);
 	}
 #if DMR_RX_TRACE
@@ -2599,6 +2603,8 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		}
 		break;
 	case DMR_EV_SYNC_LOST:
+		if (s.cfg.listen.both_ts && s.le_ts == 0)
+			le_reset();	// placed by the slot counter, which a restart can move to the other slot
 		if (!transmitting()) {
 			bool cut = s.rx != RXC_NONE;
 			bool at_start = cut && !s.rx_voice_heard;
