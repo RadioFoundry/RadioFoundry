@@ -5,7 +5,7 @@
 // nothing when the value was taken.
 
 import { h, button } from "../flasher/dom.js";
-import { parseFreq, parseTone, mhz, TONES } from "../codeplug/fields.js";
+import { nameBytes, parseFreq, parseTone, mhz, TONES } from "../codeplug/fields.js";
 import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
 import { refNumber, listenBand, followListen } from "../codeplug/model.js";
 import { keyValid } from "../codeplug/kv.js";
@@ -19,7 +19,7 @@ import { combo, comboText } from "./combo.js";
 const name = (max) => (t) => (r, k, v) => {
 	v = String(v ?? "").trim();
 	if (!v) return t("editor.err.no_name");
-	if (v.length > max) return t("editor.err.too_long", { max });
+	if (nameBytes(v) > max) return t("editor.err.too_long", { max });
 	r[k] = v;
 };
 
@@ -256,7 +256,7 @@ export function columns(table, m, t, { features = null } = {}) {
 			col("path2", "editor.col.path2", "text", (r, k, v) => setPath(r, k, v, t)),
 			col("comment", "editor.col.comment", "text", (r, k, v) => {
 				v = String(v ?? "");
-				if (v.length > LIMITS.aprsComment) return t("editor.err.too_long", { max: LIMITS.aprsComment });
+				if (nameBytes(v) > LIMITS.aprsComment) return t("editor.err.too_long", { max: LIMITS.aprsComment });
 				r[k] = v;
 			}),
 			col("txHz", "editor.col.aprs_freq", "text", (r, k, v) => {

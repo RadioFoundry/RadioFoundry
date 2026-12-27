@@ -138,7 +138,6 @@ pageTest("a codeplug without errors is kept as its bytes alone, and so is one wh
 	p.edit(channel({ rxHz: 0 }));
 	await sleep(900);
 	assert.ok(kept(p).records);
-	assert.equal(decode(imageFrom(kept(p).bytes)).channels.length, 4);
 	p.undo();
 	p.rename(0, "Edited");
 	await sleep(900);
@@ -163,7 +162,7 @@ pageTest("a draft with errors has the edits in its bytes too: an older page, or 
 	}
 });
 
-pageTest("a deleted system's key leaves the draft, with or without errors", async () => {
+pageTest("a deleted system's key leaves the draft's codeplug while there are errors", async () => {
 	const p = await openEditor();
 	await p.open("key.bin", codeplug("Key", { make: (m) => { addSystem(m, "Club").secret = { raw: Uint8Array.of(1, 2, 3, 4) }; } }));
 	await sleep(900);

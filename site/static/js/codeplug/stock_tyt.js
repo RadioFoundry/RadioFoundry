@@ -4,7 +4,7 @@
 // RT3S, MD-2017) and the MD-380 family, as they sit in the radio's SPI flash. Recognizes one, reads its records, and
 // fills the editing model (model.js) from it the way a qdmr import does (qdmr.js), with the same note codes.
 
-import { getFreq, getTone } from "./fields.js";
+import { fitName, getFreq, getTone } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
 
 const GENERAL = { boot1: 0x2040, boot2: 0x2054, bootLen: 10, dmrId: 0x2084, name: 0x20B0, nameLen: 16 };
@@ -192,9 +192,9 @@ export function importStock(m, bytes, format) {
 	const notes = new Map();
 	const note = (code, n = 1) => notes.set(code, (notes.get(code) || 0) + n);
 	const shorten = (t, max) => {
-		if (t.length <= max) return t;
-		note("shortened");
-		return t.slice(0, max);
+		const fit = fitName(t, max);
+		if (fit !== t) note("shortened");
+		return fit;
 	};
 
 	let stockChannels = s.channels.filter((c) => {

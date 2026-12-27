@@ -6,7 +6,7 @@
 // their references cleared. A file may hold only some columns: the others keep their values. Problems come back as
 // {row, column, code, params}, and the page words them.
 
-import { parseFreq, parseTone, mhz } from "./fields.js";
+import { nameBytes, parseFreq, parseTone, mhz } from "./fields.js";
 import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf } from "./records.js";
 import { newChannel, newContact, remove, assignNumbers } from "./model.js";
 
@@ -150,7 +150,7 @@ const asNum = (lo, hi) => (s) => {
 const asName = (max, required = true) => (s) => {
 	s = s.trim();
 	if (required && !s) throw new Bad("no_name");
-	if (s.length > max) throw new Bad("too_long", { max });
+	if (nameBytes(s) > max) throw new Bad("too_long", { max });
 	return s;
 };
 

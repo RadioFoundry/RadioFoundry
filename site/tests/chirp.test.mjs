@@ -247,3 +247,9 @@ test("an image channel whose TX bytes aren't a frequency is receive only", () =>
 	importChirpImg(m, b);
 	assert.deepEqual([m.channels[0].rxOnly, m.channels[0].txHz], [true, 146520000]);
 });
+
+test("a name too long in bytes is shortened between characters", () => {
+	const m = empty(), { notes } = importChirp(m, `${HEAD}\n0,${"中".repeat(6)},146.94,,0,,88.5,88.5,023,NN,023,Tone->Tone,FM,5,,,,,,,\n`);
+	assert.equal(m.channels[0].name, "中".repeat(5));
+	assert.deepEqual(notes, [{ code: "shortened", n: 1 }]);
+});

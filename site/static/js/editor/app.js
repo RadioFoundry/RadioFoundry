@@ -24,6 +24,7 @@ import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, unitIds, unitIdsSent, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
+import { nameBytes } from "../codeplug/fields.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, areaUnreadable, dropUnreadable, packDraft, unpackDraft, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
@@ -440,7 +441,7 @@ function radioTab() {
 		});
 		return h("div", { class: "form-row" }, h("label", { for: "g-" + key }, label), input, help ? h("span", { class: "small muted" }, help) : null, err);
 	};
-	const text = (max) => (v) => (v.length > max ? { error: t("editor.err.too_long", { max }) } : { value: v });
+	const text = (max) => (v) => (nameBytes(v) > max ? { error: t("editor.err.too_long", { max }) } : { value: v });
 	const num = (lo, hi) => (v) => {
 		const n = Number(v.trim() || 0);
 		return Number.isInteger(n) && n >= lo && n <= hi ? { value: n } : { error: t("editor.err.range", { min: lo, max: hi }) };

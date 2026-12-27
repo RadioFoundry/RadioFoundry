@@ -114,6 +114,8 @@ test("stock anytone: a channel whose offset takes TX to a frequency a record can
 	assert.equal(conv.notes.find((x) => x.code === "bad_frequency")?.n, 2);
 	assert.deepEqual(decode(CodeplugImage.from(conv.image)).channels.map((c) => [c.name, c.rxHz, c.txHz, c.rxOnly]).slice(0, 2),
 		[["Above", 900000000, 900000000, true], ["Below", 140000000, 140000000, true]]);
+	tables.channels[0].rxHz = 1296000000;
+	assert.equal(decode(CodeplugImage.from(convertAnytone(tables).image)).channels[0].name, "Below");
 });
 
 test("stock anytone: an empty radio reads only the zone names and converts to nothing", async () => {

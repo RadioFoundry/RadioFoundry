@@ -15,7 +15,7 @@ import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, validate } from "../static/js/codeplug/model.js";
 import { parse, stringify, flow, Tag, YamlError } from "../static/js/codeplug/yaml.js";
 import { importQdmr, exportQdmr, QdmrError, parseFrequency, parseDuration, fromLocator, toLocator } from "../static/js/codeplug/qdmr.js";
-import { convertersFor } from "../static/js/flasher/codeplug.js";
+import { convertersFor, CONVERTERS } from "../static/js/flasher/codeplug.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const sim = () => decode(CodeplugImage.from(new Uint8Array(readFileSync(join(DIR, "codeplug_sim.bin"))).slice(0, CODEPLUG_SPAN)));
@@ -643,3 +643,48 @@ for (const [file, type] of [["ham-tier3.yaml", 1], ["ham-p25-trunked.yaml", 3]])
 		assert.deepEqual(d.systems[0].fields, s.fields);
 	});
 }
+
+// A trunked system whose control channels are given as rx/tx texts, and its channel
+const trunked = (...entries) => `version: 0.15.1
+channels:
+  - dmr: {id: c, name: C, rxFrequency: 439 MHz, txFrequency: 439 MHz, radioFoundry: {mode: P25T, system: s, transmit: true}}
+radioFoundry:
+  systems:
+    - id: s
+      type: P25T
+      name: ${"中".repeat(6)}
+      transmit: true
+      entries:
+${entries.map(([rx, tx]) => `        - {cls: 0, control: true, rxHz: ${rx}, txHz: ${tx}}\n`).join("")}`;
+
+test("a system's frequency a channel record has no room for: the entry is left out whole, so nothing transmits elsewhere", async () => {
+	const yaml = trunked(["1296 MHz", "0"], ["440 MHz", "1270 MHz"], ["5000 MHz", "0"], ["441 MHz", "446 MHz"]);
+	const m = empty(), { notes } = importQdmr(m, yaml);
+	assert.equal(notes.find((n) => n.code === "bad_frequency")?.n, 3);
+	assert.deepEqual(m.systems[0].entries.map((e) => [e.rxHz, e.txHz]), [[441000000, 446000000]]);
+	assert.deepEqual([m.channels[0].rxHz, m.channels[0].txHz], [441000000, 446000000]);
+	// the Tools page's converter encodes without a check
+	const file = async (...e) => {
+		const { data } = await CONVERTERS.find((c) => c.id === "yaml-to-rfoundry").convert(new TextEncoder().encode(trunked(...e)), "a.yaml");
+		return decode(CodeplugImage.from(data)).channels[0];
+	};
+	const alone = await file(["1296 MHz", "0"]), txOnly = await file(["440 MHz", "1270 MHz"]);
+	for (const c of [alone, txOnly]) assert.deepEqual([c.rxHz, c.txHz], [439000000, 439000000]);
+});
+
+test("names too long in bytes are shortened between characters and counted, so the import makes no errors", () => {
+	const long = "中".repeat(6), cut = "中".repeat(5);
+	const m = empty(), { notes } = importQdmr(m, trunked(["441 MHz", "0"]).replace("channels:", `radioIDs:
+  - dmr: {id: r, name: 中文中, number: 1234567}
+settings: {defaultID: r, boot: {message1: ${long}, message2: ${long}}}
+contacts:
+  - dtmf: {id: t, name: ${long}, number: "12"}
+  - dmr: {id: g, name: ${long}, type: GroupCall, number: 9}
+groupLists:
+  - {id: l, name: ${long}, contacts: [g]}
+channels:`));
+	assert.deepEqual([m.general.radioName, m.general.bootLine1, m.general.bootLine2, m.dtmfContacts[0].name, m.contacts[0].name, m.rxLists[0].name, m.systems[0].name],
+		["中文", cut, cut, cut, cut, cut, cut]);
+	assert.equal(notes.find((n) => n.code === "shortened")?.n, 7);
+	assert.deepEqual(validate(m).filter((p) => p.code === "too_long"), []);
+});

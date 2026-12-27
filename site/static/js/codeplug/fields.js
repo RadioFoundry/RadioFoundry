@@ -158,6 +158,17 @@ export function nameBytes(text) {
 	return n;
 }
 
+// The start of the text that putName has room for: the text itself when all of it fits
+export function fitName(text, max) {
+	let n = 0, out = "";
+	for (const ch of text) {
+		n += nameBytes(ch);
+		if (n > max) return out;
+		out += ch;
+	}
+	return text;
+}
+
 // The text, then 0xFF padding, a character never cut in half: a character the radio can't draw (control, two-byte,
 // above the BMP) becomes '?'
 export function putName(b, off, len, text) {

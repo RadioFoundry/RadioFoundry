@@ -7,7 +7,7 @@
 
 import { parse, stringify, flow, Tag } from "./yaml.js";
 import { LIMITS } from "./records.js";
-import { parseTone, freqFits } from "./fields.js";
+import { parseTone, fitName, freqFits } from "./fields.js";
 import { exportModes, importModes } from "./qdmrmodes.js";
 import { syncModes } from "./channelmodes.js";
 
@@ -171,9 +171,9 @@ export function importQdmr(m, yamlText) {
 	const settings = doc.settings && typeof doc.settings === "object" ? doc.settings : {};
 	const shorten = (s, max) => {
 		s = text(s);
-		if (s.length <= max) return s;
-		note("shortened");
-		return s.slice(0, max);
+		const fit = fitName(s, max);
+		if (fit !== s) note("shortened");
+		return fit;
 	};
 
 	// Radio IDs: the default one is the radio's; another one a channel names becomes that channel's DMR ID
@@ -351,7 +351,7 @@ export function importQdmr(m, yamlText) {
 	}
 	Object.assign(m, tables);
 	// the radioFoundry block: systems and channel modes, once every channel has its number
-	if (importModes(m, doc.radioFoundry, chanBlocks, chById, note, { parseFrequency, untag })) syncModes(m);
+	if (importModes(m, doc.radioFoundry, chanBlocks, chById, note, { parseFrequency, untag, shorten })) syncModes(m);
 	// the VFOs keep their frequencies; references into the old tables can't stay
 	for (const v of m.vfo) if (v) Object.assign(v, { contact: null, rxList: null, aprs: null });
 	const g = m.general;

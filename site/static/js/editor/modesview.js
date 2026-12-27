@@ -6,6 +6,7 @@
 // module (codeplug/mode_*.js); no mode is named here.
 
 import { formDialog, fallbackOptions } from "./views.js";
+import { nameBytes } from "../codeplug/fields.js";
 import { specField, parseSpec, formatSpec, label, liveSystemFields } from "./modefields.js";
 import { SYSTEM_TYPES, typeRow, typeName, offeredTypes, offeredKinds } from "../codeplug/modes.js";
 import { newSystem, newHamSystem, syncModes, systemTx, SHARE, MODE_LIMITS } from "../codeplug/channelmodes.js";
@@ -93,7 +94,7 @@ function hamDialog(api, type) {
 		{ key: "name", label: t("editor.col.name"), type: "text", parse: (r, k, v) => {
 			v = String(v ?? "").trim();
 			if (!v) return t("editor.err.no_name");
-			if (v.length > MODE_LIMITS.name) return t("editor.err.too_long", { max: MODE_LIMITS.name });
+			if (nameBytes(v) > MODE_LIMITS.name) return t("editor.err.too_long", { max: MODE_LIMITS.name });
 			r.name = v;
 		} },
 		specField({ ...freq("rxHz", false), label: "editor.modes.ham_rx", help: "editor.modes.ham_rx_help" }, t, HOLD, "ham"),
@@ -140,7 +141,7 @@ function systemDialog(api, s, isNew) {
 			{ key: "name", label: t("editor.col.name"), type: "text", help: t("editor.modes.name_help"), parse: (r, k, v) => {
 				v = String(v ?? "").trim();
 				if (!v) return t("editor.err.no_name");
-				if (v.length > MODE_LIMITS.name) return t("editor.err.too_long", { max: MODE_LIMITS.name });
+				if (nameBytes(v) > MODE_LIMITS.name) return t("editor.err.too_long", { max: MODE_LIMITS.name });
 				r.name = v;
 			} },
 		],
