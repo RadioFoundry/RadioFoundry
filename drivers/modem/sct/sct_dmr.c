@@ -50,6 +50,8 @@
 // next VF_CATCH_UP_MS, late but not lost
 #define VF_STALL_MS		20
 #define VF_CATCH_UP_MS		(VF_BLOCK_MS / 2)
+// Blocks put in for ones that seemed lost stand after this many more, none of them early: the ones lost aren't only late
+#define VF_SURE_BLOCKS		8
 // A voice burst waits this long past its time for the block with its frames. The chip reports four frames per 80 ms
 // block and a burst takes three per 60 ms, so a burst's last frame comes up to a block after its time, plus the
 // chip's delay: 70 ms measured on a radio (issue 1731). Less, and a burst that gave up took silence, and every
@@ -195,11 +197,13 @@ static struct {
 	// VF_FRAMES (frames received for the voice bursts reported, or queued ones for the modulator), the next block's
 	// time (vf_feed: it is set). In receive a frame's place in the call counts, not only its order: a key's stream
 	// changes with it. vf_owed: places given silence whose frames are still to come, and are dropped then. vf_void:
-	// places at the front whose frames a full ring lost. vf_filled: blocks put in for ones that seemed lost.
-	// vf_stall: when the engine last ran again after a hold-up. vf_sent: the last voice burst's or header's time
+	// places at the front whose frames a full ring lost. vf_filled: blocks put in for ones that seemed lost,
+	// vf_sure: the blocks since. vf_stall: when the engine last ran again after a hold-up. vf_sent: the last voice
+	// burst's or header's time
 	uint8_t vf;		// hal_vf_mode_t
 	bool vf_feed;
-	uint8_t vf_io, vf_head, vf_n, vf_owed, vf_void, vf_filled;
+	uint8_t vf_io, vf_head, vf_n, vf_sure;
+	uint16_t vf_owed, vf_void, vf_filled;
 	uint32_t vf_next, vf_stall, vf_sent;
 	uint8_t vf_buf[VF_FRAMES * PLAY_FRAME_BYTES];
 
@@ -555,6 +559,7 @@ static void vf_clear(void)
 	s.vf_owed = 0;
 	s.vf_void = 0;
 	s.vf_filled = 0;
+	s.vf_sure = 0;
 	s.vf_feed = false;
 	if (s.vf == HAL_VF_CODEC && !s.play && !s.rec)
 		s.play_n = s.rec_n = 0;	// the decoder's part block and the encoder's frames (rec_frame) of a call before
@@ -579,9 +584,9 @@ static void vf_put(const uint8_t *f)
 }
 
 // Places held for the bursts to come
-static uint8_t vf_held(void)
+static int32_t vf_held(void)
 {
-	return (uint8_t)(s.vf_n + s.vf_void);
+	return s.vf_n + s.vf_void;
 }
 
 // The next frame, silence when it isn't in. In receive its place is then taken
@@ -591,7 +596,7 @@ static bool vf_take(uint8_t *f)
 		memcpy(f, play_silence, PLAY_FRAME_BYTES);
 		if (s.vf_void != 0)
 			s.vf_void--;
-		else if (s.tx == TX_IDLE && s.vf_owed != UINT8_MAX)
+		else if (s.tx == TX_IDLE && s.vf_owed != UINT16_MAX)
 			s.vf_owed++;
 		return false;
 	}
@@ -659,7 +664,7 @@ static void vf_pace(void)
 	for (int32_t i = 0; i < PLAY_FRAMES; i++) {
 		// The block with the burst's last frame, from the one just in (0) on: rounded up, also below zero
 		int32_t need = VF_BURST * (i + 1) + s.vf_owed - vf_held();
-		int32_t block = (need + 64 * PLAY_FRAMES + PLAY_FRAMES - 1) / PLAY_FRAMES - 64;
+		int32_t block = (need > 0 ? need + PLAY_FRAMES - 1 : need) / PLAY_FRAMES;
 		int32_t wait = (int32_t)(s.vf_next - *next) + (block - 1) * VF_BLOCK_MS - i * SCT_DMR_SLOT_MS;
 
 		if (wait > most)
@@ -676,10 +681,12 @@ static void vf_pace(void)
 
 // A block the chip reported in receive. Blocks carry no number, so one that never came shows by the time of the next:
 // silence takes its place. Not after a hold-up of the task, when a block is only read late. One the chip gave late
-// shows by a block well before its time after that: that one is dropped, and the blocks after it are in their places
-// again
+// shows by a block well before its time soon after that: that one is dropped, and the blocks after it are in their
+// places again. With no call on there are no places, and a call's start clears the ring
 static void vf_rx_block(const uint8_t *d, uint8_t n)
 {
+	if (n != PLAY_FRAMES * PLAY_FRAME_BYTES || (!s.rv[0].on && !s.rv[1].on))
+		return;
 	if (!s.vf_feed) {
 		s.vf_feed = true;
 		s.vf_next = s.now;
@@ -688,20 +695,23 @@ static void vf_rx_block(const uint8_t *d, uint8_t n)
 
 	if (late <= -VF_RX_SLIP_MS && s.vf_filled != 0) {
 		s.vf_filled--;
-		s.st.vf_lost += n / PLAY_FRAME_BYTES;
+		s.st.vf_lost += PLAY_FRAMES;
 		return;
 	}
 	bool lost = late >= VF_RX_SLIP_MS && !vf_catching_up();
 
-	for (; lost && late >= VF_BLOCK_MS / 2 && s.vf_filled != UINT8_MAX; late -= VF_BLOCK_MS) {
+	for (; lost && late >= VF_BLOCK_MS / 2 && s.vf_filled != UINT16_MAX; late -= VF_BLOCK_MS) {
 		for (uint8_t i = 0; i < PLAY_FRAMES; i++)
 			vf_put(play_silence);
 		s.vf_filled++;
+		s.vf_sure = 0;
 		s.vf_next += VF_BLOCK_MS;
 	}
-	for (uint8_t at = 0; (uint8_t)(n - at) >= PLAY_FRAME_BYTES; at = (uint8_t)(at + PLAY_FRAME_BYTES))
-		vf_put(d + at);
-	s.st.vf_rx += n / PLAY_FRAME_BYTES;
+	for (uint8_t i = 0; i < PLAY_FRAMES; i++)
+		vf_put(d + i * PLAY_FRAME_BYTES);
+	s.st.vf_rx += PLAY_FRAMES;
+	if (s.vf_filled != 0 && s.vf_sure++ == VF_SURE_BLOCKS)
+		s.vf_filled = 0;
 	// The times follow the earliest block, but not while a block put in may still prove to be only late, and move on by
 	// 1 ms a block for a chip whose clock is slower
 	if (late < 0 && s.vf_filled == 0)
@@ -1049,6 +1059,7 @@ static void rx_pi_lead_in(int8_t ts)
 
 	if (!s.rv[slot].on || s.rv[slot].voiced)
 		return;
+	s.vf_sent = s.now;	// the stack holds a call from its PI header on too
 	s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS + SCT_DMR_SLOT_MS / 2;
 	if ((int32_t)(s.rv[slot].hold_ms - s.rv[slot].next_ms) < 0)
 		s.rv[slot].hold_ms = s.rv[slot].next_ms;

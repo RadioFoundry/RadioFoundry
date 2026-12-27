@@ -9,6 +9,7 @@
 #include <string.h>
 #include "config.h"
 #include "dmr/call/dmr_call.h"
+#include "dmr/dmrAes.h"
 #include "dmr/dmrPrivacy.h"
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_pkt.h"
@@ -25,7 +26,7 @@ void dlog(const char *fmt, ...)
 
 #define FRAME		DMR_AMBE_FRAME_BYTES
 #define SF_FRAMES	18		// a superframe's
-#define MAX_FRAMES	600
+#define MAX_FRAMES	3200
 #define POLL_MS		4		// the board's modem task in DMR
 #define TICK_MS		20		// the radio task's
 #define CC		1
@@ -143,16 +144,43 @@ static void voice_frame(int k, uint8_t f[FRAME])
 }
 
 // The frame as it stands at place sf (0-17) of a superframe under the key (its own inverse)
-static void scramble(const dmrPrivacyKey_t *key, int sf, uint8_t f[FRAME])
+static void scramble(const dmrPrivacyKey_t *pk, int sf, uint8_t f[FRAME])
 {
 	uint8_t burst[3 * FRAME];
 
-	if (key->type == DMR_PRIVACY_OFF)
+	if (pk->type == DMR_PRIVACY_OFF)
 		return;
 	for (int i = 0; i < 3; i++)
 		memcpy(&burst[i * FRAME], f, FRAME);
-	dmrPrivacyApplyBurst(key->type, key->key, burst, (uint8_t)(sf / 3), false);
+	dmrPrivacyApplyBurst(pk->type, pk->key, burst, (uint8_t)(sf / 3), false);
 	memcpy(f, &burst[(sf % 3) * FRAME], FRAME);
+}
+
+// AES-256 (dmr-voice.md 5.1), the third kind of key here, beside the core's two of basic privacy
+#define AES		((dmrPrivacyType_t)0x7F)
+#define AES_KEY_ID	7
+#define AES_MI		0x12345678u
+static const uint8_t AES_KEY[DMR_AES_KEY_BYTES] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+static bool aes;
+static dmrPrivacyKey_t key;
+
+// The call's frame k as it is on air under the radio's key
+static void encrypt(int k, uint8_t f[FRAME])
+{
+	uint8_t burst[3 * FRAME], iv[16], ks[DMR_AES_BURST_KS_BYTES];
+	aes256_ctx_t ctx;
+
+	if (!aes) {
+		scramble(&key, k % SF_FRAMES, f);
+		return;
+	}
+	for (int i = 0; i < 3; i++)
+		memcpy(&burst[i * FRAME], f, FRAME);
+	aes256Init(&ctx, AES_KEY);
+	dmrAesIv(AES_MI, (uint32_t)(k / SF_FRAMES), iv);
+	dmrAesBurstKeystream(&ctx, iv, (uint8_t)(k % SF_FRAMES / 3), ks);
+	dmrAesApplyBurst(ks, burst, false);
+	memcpy(f, &burst[(k % 3) * FRAME], FRAME);
 }
 
 // Which made-up frame f is, from k on, -1 none
@@ -246,13 +274,14 @@ static void run(uint32_t ms)
 		step();
 }
 
-static dmrPrivacyKey_t key;
 static dmr_call_config_t cfg;
+static dmrAesState_t aes_keys;
 
 // A DMR channel, its voice through the MCU with a key on, as radio_sm sets it (modem_codec_set)
 static void channel(dmrPrivacyType_t type, uint16_t k)
 {
-	key.type = type;
+	aes = type == AES;
+	key.type = aes ? DMR_PRIVACY_MOTOROLA_BP : type;	// the LC of an AES call reads the same
 	key.key = k;
 	dmr_call_config_default(&cfg);
 	cfg.own_id = 3101234;
@@ -265,8 +294,15 @@ static void channel(dmrPrivacyType_t type, uint16_t k)
 	if (codec) {
 		cfg.privacy = dmrPrivacyCallHook;
 		cfg.privacy_ctx = &key;
-		cfg.tx_svc = dmrPrivacyServiceOptions(type, 0);
-		cfg.tx_fid = dmrPrivacyFID(type, 0);
+		cfg.tx_svc = dmrPrivacyServiceOptions(key.type, 0);
+		cfg.tx_fid = dmrPrivacyFID(key.type, 0);
+	}
+	if (aes) {
+		dmrAesStateInit(&aes_keys);
+		CHECK(dmrAesSetKey(&aes_keys, 0, DMR_AES_ALG_AES256, AES_KEY_ID, AES_KEY));
+		cfg.privacy = NULL;
+		cfg.crypt = dmrAesCallHook;
+		cfg.crypt_ctx = &aes_keys;
 	}
 	if (m->voice_frames != NULL)
 		m->voice_frames(codec ? HAL_VF_CODEC : HAL_VF_OFF);
@@ -301,7 +337,8 @@ static void radio_off(void)
 typedef struct {
 	uint32_t src;
 	int bursts;
-	uint32_t delay;		// the first header to the chip's first block (measured: 60 ms after burst A)
+	uint32_t delay;		// the first header to the chip's first block (measured: 60 ms after burst A), without
+				// the PI header's burst
 	bool terminator;
 	int lose_block;		// this block never comes (-1 none), nor the lose_n - 1 after it
 	int lose_n;
@@ -312,6 +349,7 @@ typedef struct {
 	int event_burst;	// event() runs here (0: never), event_ms later
 	uint32_t event_ms;
 	void (*event)(void);
+	int fast_ppm;		// the chip's clock against the radio's
 } call_t;
 static const call_t CALL = { .src = 3107777, .bursts = 36, .delay = 240, .terminator = true, .lose_block = -1,
 			     .lose_n = 1, .late_block = -1 };
@@ -326,11 +364,27 @@ static void lc_frame(uint8_t kind, uint32_t src)
 	report(SCT_TYPE_READ | SCT_TYPE_FAR, f, 12);
 }
 
+// The PI header of an AES call, after its LC headers. The chip checks its CRC and strips it
+static void pi_frame(void)
+{
+	uint8_t f[13] = { SCT_F_DATA_FRAME, DMR_BURST_PI_HEADER, 10, DMR_AES_ALG_AES256, 0x10, AES_KEY_ID,
+			  (uint8_t)(AES_MI >> 24), (uint8_t)(AES_MI >> 16), (uint8_t)(AES_MI >> 8), (uint8_t)AES_MI };
+
+	report(SCT_TYPE_READ | SCT_TYPE_FAR, f, sizeof(f));
+}
+
+static uint32_t block_due(const call_t *c, uint32_t t0, int block)
+{
+	return t0 + (aes ? 60u : 0u) + c->delay + 80u * (uint32_t)block - (uint32_t)(80ll * block * c->fast_ppm / 1000000) +
+	       (block == c->late_block ? c->late_ms : 0u);
+}
+
 static void hear(const call_t *c)
 {
 	uint32_t t0 = now;
 	int hdr = 0, block = 0, frames = 3 * c->bursts;
-	uint32_t voice0 = t0 + 180;		// burst A, a burst after the third header
+	int hdrs = aes ? 4 : 3;
+	uint32_t voice0 = t0 + 60u * (uint32_t)hdrs;	// burst A, a burst after the last header
 	uint32_t end = voice0 + 60u * (uint32_t)c->bursts;
 	bool event_due = c->event_burst != 0;
 
@@ -340,25 +394,28 @@ static void hear(const call_t *c)
 	}
 	carrier = true;
 	while ((int32_t)(now - end) < 0) {
-		if (hdr < 3 && (int32_t)(now - t0) >= 60 * hdr) {
-			lc_frame(DMR_BURST_VOICE_LC_HEADER, c->src);
+		if (hdr < hdrs && (int32_t)(now - t0) >= 60 * hdr) {
+			if (hdr < 3)
+				lc_frame(DMR_BURST_VOICE_LC_HEADER, c->src);
+			else
+				pi_frame();
 			hdr++;
 		}
-		uint32_t due = t0 + c->delay + 80u * (uint32_t)block + (block == c->late_block ? c->late_ms : 0u);
+		uint32_t due = block_due(c, t0, block);
 
 		while (4 * (block + 1) <= frames && (int32_t)(now - due) >= 0) {
 			uint8_t f[4 * FRAME];
 
 			for (int i = 0; i < 4; i++) {
 				voice_frame(4 * block + i, &f[i * FRAME]);
-				scramble(&key, (4 * block + i) % SF_FRAMES, &f[i * FRAME]);
+				encrypt(4 * block + i, &f[i * FRAME]);
 			}
 			bool lost = c->lose_block >= 0 && block >= c->lose_block && block < c->lose_block + c->lose_n;
 
 			if (!lost && (chip.io & IO_DEC_OUT) && chip.mode == 1)
 				report_block(SCT_TYPE_READ | SCT_TYPE_FAR, f);
 			block++;
-			due = t0 + c->delay + 80u * (uint32_t)block + (block == c->late_block ? c->late_ms : 0u);
+			due = block_due(c, t0, block);
 		}
 		if (event_due && (int32_t)(now - voice0) >= 60 * c->event_burst + (int32_t)c->event_ms) {
 			event_due = false;
@@ -403,7 +460,7 @@ static heard_t decoder(int at)
 }
 
 static const struct { dmrPrivacyType_t type; uint16_t key; } KEYS[] = {
-	{ DMR_PRIVACY_MOTOROLA_BP, 5 }, { DMR_PRIVACY_ANYTONE_BP, 0x1234 },
+	{ DMR_PRIVACY_MOTOROLA_BP, 5 }, { DMR_PRIVACY_ANYTONE_BP, 0x1234 }, { AES, 0 },
 };
 
 // A whole call heard, chips of three delays: every frame descrambled, in order, to the decoder
@@ -492,9 +549,9 @@ static void test_receive_late_start(void)
 			hear(&c);
 			run(500);
 			heard_t h = decoder(0);
-			// 189 frames of 20 ms from the first header to the terminator. Those of the time before the first block are
+			// 189 frames of 20 ms from the first header to the terminator, 192 with a PI header. Those of the time before the first block are
 			// lost twice: silence has their places, and the call ends before as many of its last ones come
-			int least = 189 - 2 * (int)delay / 20 - 12;
+			int least = 189 - 2 * (int)delay / 20 - 12 - (KEYS[k].type == AES ? 3 : 0);
 
 			if (h.voice < least || h.wrong > h.early + 2)
 				printf("# first block %u ms after the header, key %u: voice %d of %d, wrong %d\n", (unsigned)delay,
@@ -621,6 +678,114 @@ static void test_receive_gap(void)
 	}
 }
 
+// ... and for longer than a few seconds, the stack still in the call
+static void test_receive_long_gap(void)
+{
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		for (int n = 60; n <= 180; n += 40) {
+			call_t c = CALL;
+
+			c.lose_block = 6;
+			c.lose_n = n;
+			c.bursts = 36 + 4 * n / 3;
+			radio_on(KEYS[k].type, KEYS[k].key);
+			hear(&c);
+			run(500);
+			int rest = heard_from(3 * c.bursts - 60);
+
+			if (rest < 48)
+				printf("# gap of %d blocks key %u: %d of the last 60 frames\n", n, k, rest);
+			CHECK(rest >= 48);
+			radio_off();
+		}
+	}
+}
+
+// One block lost early in a long call from a chip whose clock is fast (far more than a real one's, for a short test):
+// the blocks after it stay the call's own
+static void test_receive_drift(void)
+{
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		for (int ppm = -1000; ppm <= 2000; ppm += 1000) {
+			call_t c = CALL;
+			sct_dmr_stats_t st;
+
+			c.bursts = 1000;
+			c.lose_block = 5;
+			c.fast_ppm = ppm;
+			radio_on(KEYS[k].type, KEYS[k].key);
+			hear(&c);
+			run(500);
+			sct_dmr_get_stats(&st);
+			int rest = heard_from(3 * c.bursts - 100);
+
+			if (rest < 90 || st.vf_lost > 12)
+				printf("# clock %d ppm key %u: %d of the last 100 frames, dropped %u\n", ppm, k, rest,
+				       (unsigned)st.vf_lost);
+			CHECK(rest >= 90 && st.vf_lost <= 12);
+			radio_off();
+		}
+	}
+}
+
+// CHAN_D reports that are no block of four frames, in a call: nothing moves
+static uint8_t odd_len;
+static void odd_report(void)
+{
+	uint8_t b[2 + 5 * FRAME] = { SCT_F_CHAN_D, odd_len };
+
+	report(SCT_TYPE_READ | SCT_TYPE_FAR, b, (uint8_t)(2 + odd_len));
+}
+static void test_receive_odd_report(void)
+{
+	static const uint8_t LEN[] = { 0, 1, FRAME, 3 * FRAME, 5 * FRAME };
+
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		for (unsigned i = 0; i < sizeof(LEN) / sizeof(LEN[0]); i++) {
+			call_t c = CALL;
+
+			odd_len = LEN[i];
+			c.event_burst = 10;
+			c.event_ms = 5;
+			c.event = odd_report;
+			radio_on(KEYS[k].type, KEYS[k].key);
+			hear(&c);
+			run(500);
+			heard_t h = decoder(0);
+
+			if (h.first != 0 || h.voice != 108 || h.wrong != 0)
+				printf("# report of %u bytes key %u: voice %d, wrong %d\n", odd_len, k, h.voice, h.wrong);
+			CHECK(h.first == 0 && h.voice == 108 && h.wrong == 0);
+			radio_off();
+		}
+	}
+}
+
+// Blocks long after a call, with no call on: none counts as lost, and the next call is right
+static void check_next_call(void);
+static void test_receive_stray(void)
+{
+	uint8_t f[4 * FRAME];
+
+	memset(f, 0x5A, sizeof(f));
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		sct_dmr_stats_t a, b;
+
+		radio_on(KEYS[k].type, KEYS[k].key);
+		hear(&CALL);
+		run(20000);
+		sct_dmr_get_stats(&a);
+		for (int i = 0; i < 3; i++) {
+			report_block(SCT_TYPE_READ | SCT_TYPE_FAR, f);
+			run(80);
+		}
+		sct_dmr_get_stats(&b);
+		CHECK(b.vf_lost == a.vf_lost);
+		check_next_call();
+		radio_off();
+	}
+}
+
 // The decoder's frames of one more whole call are right from its first. A burst of the call before, still on its way
 // through the stack, may come ahead of it
 static void check_next_call(void)
@@ -712,6 +877,10 @@ int main(void)
 	test_receive_stall();
 	test_receive_long_stall();
 	test_receive_gap();
+	test_receive_long_gap();
+	test_receive_drift();
+	test_receive_odd_report();
+	test_receive_stray();
 	test_cut_calls();
 	printf("sctVoiceTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
