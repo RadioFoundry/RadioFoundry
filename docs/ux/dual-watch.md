@@ -65,8 +65,11 @@ Two panes of the same size, A over B: neither channel is second class. Each pane
 | Tag | The letter in a box as tall as the pane; under the letter, an arrow (▶) on the selected pane only |
 | 1 | Channel number and name (the VFO: its frequency); at the right, the PTT pill (selected pane) or TX |
 | 2 | What PTT talks to (DMR: "TG 3100 USA"), or the frequency (FM); the VFO: "VFO" and its mode ("VFO FM", "VFO P25"). While a call comes in, the caller (without one: "FM signal", "AM signal", "P25 call", "NXDN call", "YSF call"), and the RX pill at the right |
-| 3 | Frequency, timeslot and color code, or tone and width; in AM "Air Band AM" (where there is room) |
+| 3 | Frequency, timeslot and color code, or tone and width; P25: the NAC; NXDN: the RAN and rate; YSF: the DG-ID heard; in AM "Air Band AM" (where there is room) |
 | 4 | The zone (where there is room: B may be in another zone than A). Where row 3 has room, the zone sits at its right instead |
+
+On a display with no row 3, the NAC, RAN or DG-ID moves to the right of row 2 and gives up words first, never the
+number ("RAN 1 9600", "RAN 1", "R1"; "NAC 293", "293"; "DG 05", "05").
 
 While a frequency is typed for the selected VFO pane, row 1 shows the digits so far and blanks for the remaining places
 in amber. The other pane keeps its frequency. Large text shows the same entry on the selected line. Back removes a
@@ -140,7 +143,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 | Zone keys (Next / Previous zone, the DM-1701's P1 / P2, Left / Right; Up / Down set to Zone in Settings › Keys) | The selected channel goes to the next / previous zone, on its first channel that isn't the other one or trunked ("A zone: Simplex"). A zone with no such channel is passed over. From the VFO: the zone the radio was last on. The knob still steps the channel |
 | Up / Down set to Talk target (Settings › Keys) | On a selected DMR channel, the next talk target as on the single Home: its default talkgroup, then its listen list ("Talking to ..."). Nothing to step through, the VFO or another mode: the channel steps as above. The knob still steps the channel |
 | Home zone key | The selected channel goes to the first zone, the same way |
-| **Monitor** (held) | Opens the squelch on the selected channel: the receiver goes there and the watch waits while the key is held. On a DMR channel a press is digital monitor, as without dual watch |
+| **Monitor** (held) | The receiver goes to the selected channel. Except on DMR, the watch waits while the key is held. On FM the squelch is open meanwhile; on P25, NXDN and YSF nothing else changes. On a DMR channel a press is digital monitor, as without dual watch |
 | **#** | Dual watch actions: **1** Talk on B (or A), **2** Change A, **3** Change B, **4** Caller (the last caller and how long ago; OK opens their actions; dim until a call was heard), **5** Stop, stay on A (or B). Change A and B open the picker |
 | **\*** | Quick settings of the selected channel |
 | **VFO** key | The selected channel becomes its own VFO ("A: VFO"); again, back to the channel it was ("Back to channels"). Each channel has its own VFO: with the other channel on one, this one gets the second |

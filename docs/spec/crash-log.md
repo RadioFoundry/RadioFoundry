@@ -13,7 +13,7 @@ radio until a power cycle, as before.
 | Kind | `kind` | From | `cause` | `pc` |
 |---|---|---|---|---|
 | Fault | 1 | a CPU exception: the platform's fault entry (2) | the exception number (CM4: 3 HardFault; CK803: the vector, 1 misaligned access, 2 access error, 3 divide by zero, 4 illegal instruction, 7 breakpoint, 8 unrecoverable error) | the faulting instruction |
-| Stack overflow | 2 | FreeRTOS's stack check (`configCHECK_FOR_STACK_OVERFLOW` 2), at a context switch. Also the interrupt stack's canary, at every tick: its lowest 4 words no longer hold the fill (HR_C7000: its own interrupt stack, `platform/hrc7000/irq_stack.h`; STM32F4: the main stack, the handlers' once the scheduler runs, down to the end of `.bss`, `platform/stm32f4/irq_stack.c`; other Cortex-M: the main stack, `platform/cortexm/msp_stack.h`, which also fails when the handlers' stack pointer lies outside that stack) | 0 | in the kernel or the tick; `task` names the task, `irq` for the interrupt stack |
+| Stack overflow | 2 | FreeRTOS's stack check (`configCHECK_FOR_STACK_OVERFLOW` 2), at a context switch. Also the interrupt stack's canary, at every tick: its lowest 4 words no longer hold the fill (HR_C7000: its own interrupt stack, `platform/hrc7000/irq_stack.h`; Cortex-M: the main stack, the handlers' once the scheduler runs, down to the end of `.bss`, `platform/cortexm/msp_stack.h`, which also fails when the handlers' stack pointer lies outside that stack) | 0 | in the kernel or the tick; `task` names the task, `irq` for the interrupt stack |
 | Out of heap | 3 | FreeRTOS's malloc-failed hook | 0 | in the kernel |
 | Assert | 4 | `configASSERT` (the platforms' `FreeRTOSConfig.h`) | the line | the caller of the assertion |
 | Hang | 5 | the hang check in the tick interrupt (1.1) | ms since the last watchdog feed | where the interrupted task was |
@@ -251,6 +251,7 @@ A platform that uses the file:
 | Brings | Detail |
 |---|---|
 | `platform/cortexm` in `PLATFORM_DIRS` | `platform.mk`; every `.c` there is built |
+| the clock's set-up | `dwt_time.c` there is the platform's clock and SysTick handler, so it has no `time.c`. `main` calls `dwt_time_init` before and again after the CPU clock is set. The clock code defines `SystemCoreClock` and `dwt_ns_q8` and sets both with `dwt_clock_hz` |
 | `hal_crash_reset_flags` | in its own crash file, from its reset flags register (1.3) |
 | `_etext` in the linker script | the end of the code; code addresses run from 0x08000000 to it |
 | a store | the `.kept` section at the top of its SRAM (below), or `CRASH_CM_OWN_STORE` in `platform.h` with its own `hal_crash_store`, `hal_crash_boot` and `hal_crash_ram_addr` |
