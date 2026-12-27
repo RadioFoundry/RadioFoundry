@@ -154,6 +154,7 @@ static const sct_field_t rec_end_fields[] = { { SCT_F_DIGI_SPK_GAIN, sizeof(spk_
 #define MIC_GAIN_DIGI	0x0Bu	// with MIC_BOOST: nominal speech at -20 dBov active, peaks -6 dBFS at Mic gain 5
 #define MIC_GAIN_FM	0x1Eu	// nominal speech peaks (99 %) at 1.77 kHz on a 12.5 kHz channel
 #define MIC_CODE_MAX	0x2Du
+#define MIC_BOOST_CODES	40	// MIC_BOOST is 20 dB
 static sct_codec_write_t mic_digi_tx = { 0, CODEC_MIC_GAIN, MIC_BOOST | MIC_GAIN_DIGI };
 static const sct_codec_write_t mic_digi_rx = { 0, CODEC_MIC_GAIN, 0x00 };
 static volatile int8_t mic_codes;	// the Mic gain setting's offset, 2 codes a dB
@@ -168,7 +169,9 @@ static uint8_t mic_code(uint8_t base)
 void d168uv_modem_mic_gain(int8_t db)
 {
 	mic_codes = (int8_t)(2 * db);
-	mic_digi_tx.value = MIC_BOOST | mic_code(MIC_GAIN_DIGI);
+	// Below the PGA's bottom code the boost comes off, or the lowest settings would all be the same level
+	bool boost = (int)MIC_GAIN_DIGI + mic_codes >= 0;
+	mic_digi_tx.value = boost ? (uint8_t)(MIC_BOOST | mic_code(MIC_GAIN_DIGI)) : mic_code(MIC_GAIN_DIGI + MIC_BOOST_CODES);
 }
 
 static uint8_t port_tx_fields(const sct_field_t **fields, void *ctx)
