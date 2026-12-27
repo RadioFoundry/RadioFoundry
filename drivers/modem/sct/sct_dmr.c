@@ -603,10 +603,17 @@ static void vf_route(void)
 		s.vf_io = io;
 }
 
-// A received voice burst's frames, from the blocks the chip reported
-static void vf_burst(dmr_burst_t *b)
+// The chip reports the frames of the one call it plays. Locked to a slot it still reports a call on the other, whose
+// bursts take none of them
+static bool vf_slot(uint8_t slot)
 {
-	if (!s.vf)
+	return s.vf && (!s.cfg.repeater || s.rx_slot == 0 || s.rx_slot == slot + 1);
+}
+
+// A received voice burst's frames, from the blocks the chip reported
+static void vf_burst(dmr_burst_t *b, uint8_t slot)
+{
+	if (!vf_slot(slot))
 		return;
 	for (uint8_t i = 0; i < VF_BURST; i++)
 		if (!vf_take(&b->payload[i * PLAY_FRAME_BYTES]))
@@ -965,7 +972,7 @@ static void rx_voice_clear(void)
 
 static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 {
-	if (!s.rv[0].on && !s.rv[1].on)
+	if (!s.rv[slot].on && !(s.rv[!slot].on && vf_slot(!slot)))
 		vf_clear();	// the frames of a call before
 	s.rv[slot].on = true;
 	s.rv[slot].ts = ts;
@@ -1106,7 +1113,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[slot].index;
 			b.len = DMR_VOICE_BYTES;
-			vf_burst(&b);
+			vf_burst(&b, slot);
 			s.rv[slot].index = (uint8_t)((s.rv[slot].index + 1) % 6);
 			s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS;
 			s.rv[slot].hold_ms = s.now;
@@ -1175,7 +1182,7 @@ static void rx_voice_step(void)
 		for (int n = 0; s.rv[i].on && s.tx == TX_IDLE && (int32_t)(s.now - s.rv[i].next_ms) >= 0 && n < 4; n++) {
 			dmr_burst_t b;
 
-			if (s.vf && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
+			if (vf_slot(i) && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
 				break;
 			memset(&b, 0, sizeof(b));
 			b.kind = DMR_BURST_VOICE;
@@ -1186,7 +1193,7 @@ static void rx_voice_step(void)
 			b.crc_ok = true;
 			b.in_step = true;
 			b.len = DMR_VOICE_BYTES;
-			vf_burst(&b);
+			vf_burst(&b, i);
 			s.rv[i].index = (uint8_t)((s.rv[i].index + 1) % 6);
 			s.rv[i].next_ms += SCT_DMR_SLOT_MS;
 			s.rv[i].slot_n = slot_take(b.ts, s.rv[i].slot_n + 2u);
