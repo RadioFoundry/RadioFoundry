@@ -6,9 +6,10 @@
 
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 import * as diag from "../static/js/diag.js";
-import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, knownRadioPort } from "../static/js/flasher/link.js";
+import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, returnedPorts, knownRadioPort, choosePort, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
 import { CpsSerial, TransportError } from "../static/js/codeplug/transport.js";
 import { Stub, limits as stubLimits } from "../static/js/flasher/stub.js";
 import { openFile, FileError } from "../static/js/editor/files.js";
@@ -53,10 +54,11 @@ class FakePort {
 		this.opens = 0;
 	}
 
-	async open() {
+	async open(opts = {}) {
 		if (this.isOpen) throw Object.assign(new Error("Failed to execute 'open' on 'SerialPort': The port is already open."), { name: "InvalidStateError" });
 		this.isOpen = true;
 		this.opens++;
+		this.baudRate = opts.baudRate;
 		this.readable = new FakeReadable();
 	}
 
@@ -77,6 +79,50 @@ test("a stream closes its port only after the pump lets go of the reader, so the
 	assert.equal(s.lost, false, "closed by the page, not lost");
 	await SerialStream.open(port);
 	assert.equal(port.opens, 2);
+});
+
+test("while a stub passes the cable through, a long write goes out in pieces no faster than the pace", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	const writes = [];
+	port.writable = { getWriter: () => ({ write: async (d) => { writes.push([Date.now(), d.length]); }, releaseLock() {} }) };
+	await s.write(new Uint8Array(1000));
+	assert.deepEqual(writes.map((w) => w[1]), [1000], "no pace: one write");
+	writes.length = 0;
+	s.pace = 108000;
+	const t0 = Date.now();
+	await s.write(new Uint8Array(1000));
+	assert.deepEqual(writes.map((w) => w[1]), [128, 128, 128, 128, 128, 128, 128, 104]);
+	// the last piece starts once the 896 bytes before it had their time at the pace (83 ms)
+	assert.ok(writes[7][0] - t0 >= 80, `paced (${writes[7][0] - t0} ms)`);
+	s.closed = true;
+});
+
+test("another line rate opens the same port again at that rate: what was read stays and reading goes on", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	port.readable.push(new Uint8Array([1, 2]));
+	await new Promise((r) => setTimeout(r, 10));
+	await s.setBaud(112500);
+	assert.equal(port.isOpen, true);
+	assert.equal(port.opens, 2);
+	assert.equal(port.baudRate, 112500);
+	assert.equal(s.baud, 112500);
+	assert.equal(s.lost, false, "a new rate is not a lost device");
+	port.readable.push(new Uint8Array([3]));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual([...s.take(3)], [1, 2, 3]);
+	await s.close();
+	assert.equal(port.isOpen, false);
+});
+
+test("a port that doesn't open again at the new rate is a cable fault, not a silent radio", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	port.open = async () => { throw new Error("NetworkError: Failed to open serial port."); };
+	await assert.rejects(s.setBaud(112500), (e) => e.name === "CableError" && e.code === "dropped" && /112500/.test(e.message));
+	assert.equal(s.lost, true);
+	await assert.rejects(s.write(new Uint8Array([1])), (e) => e.name === "CableError");
 });
 
 // Web Serial on a framing error or a break: the pending read rejects and the port has a new readable
@@ -267,6 +313,50 @@ test("a cable picked before that sends nothing is reported, not passed over as a
 	assert.equal(dead.opens, 1, "checked once");
 });
 
+// Field (#371): an RT Systems USB-K4Y cable (FTDI chip, vendor id 2100) worked for flashing but the editor's chooser
+// left it out, because each page kept its own list of cable vendor ids
+test("a cable under RT Systems' vendor id is offered by the chooser filters and found among the granted ports", async (t) => {
+	assert.ok(CABLES.some((f) => f.usbVendorId === 0x2100 && f.usbProductId === undefined), "the vendor id, any product");
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => { nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
+	class RtCable extends FakePort {
+		getInfo() { return { usbVendorId: 0x2100, usbProductId: 0x9E5D }; }
+	}
+	const rt = new RtCable();
+	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [rt] } }, configurable: true });
+	assert.deepEqual(await grantedPorts([RFOUNDRY_USB, ...CABLES]), [rt]);
+});
+
+test("AIOC (1209:7388) is offered by exact product id, without matching other pid.codes devices", async (t) => {
+	assert.ok(CABLES.some((f) => f.usbVendorId === 0x1209 && f.usbProductId === 0x7388));
+	assert.ok(!CABLES.some((f) => f.usbVendorId === 0x1209 && f.usbProductId === undefined));
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => { nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
+	const aioc = new GrantedPort(0x1209, 0x7388), other = new GrantedPort(0x1209, 0x0001);
+	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [aioc, other] } }, configurable: true });
+	assert.deepEqual(await grantedPorts([RFOUNDRY_USB, ...CABLES]), [aioc]);
+});
+
+test("a cable that came back: its own port first, then the others of its kind, never another kind", async (t) => {
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => { nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
+	const other = new GrantedPort(0x0403, 0x6001), kind = new GrantedPort(0x1209, 0x7388), own = new GrantedPort(0x0403, 0x6001);
+	const info = own.getInfo();
+	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [other, kind, own] } }, configurable: true });
+	assert.deepEqual(await returnedPorts(CABLES, { port: own, info }), [own, other]);
+	assert.deepEqual(await returnedPorts(CABLES, { port: null, info }), [other, own], "enumerated as a new port: each is tried");
+});
+
+test("the cable vendor ids are listed once: no page keeps a copy of its own", () => {
+	// a list typed out in a page is how one chooser came to miss a cable the others offered
+	const root = new URL("../static/js/", import.meta.url).pathname;
+	const files = [];
+	const walk = (dir) => readdirSync(dir, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : e.name.endsWith(".js") && files.push(`${dir}${e.name}`)));
+	walk(root);
+	const copies = files.filter((f) => /0x0403\s*,\s*0x1A86/i.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length));
+	assert.deepEqual(copies, [], "the list lives in flasher/adapter.js (CHIPS), as an ordered Map");
+});
+
 test("a port that never opens ends as a cable fault", async (t) => {
 	const was = { ...limits };
 	Object.assign(limits, { open: 60 });
@@ -285,6 +375,59 @@ test("the line errors of a port are counted, for the page's verdict on a cable t
 	assert.equal(s.lineErrors, 3);
 	assert.equal(s.received, 0);
 	await s.close();
+});
+
+// Field: a connection dropped as its step was left, and the next Connect opened the port before it had closed
+test("a port whose close is under way opens once it has closed", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	const ending = s.close();	// not awaited: the step was left
+	const next = await SerialStream.open(port);
+	await ending;
+	assert.ok(port.isOpen && !next.closed);
+	assert.equal(port.opens, 2);
+	await next.close();
+	assert.equal(port.isOpen, false);
+});
+
+// Field: the checks of the granted ports took longer than the browser lets a click open its chooser, and every further
+// click ran the same checks again
+test("a chooser that came too late for its click: the next click goes straight to it", async (t) => {
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => (nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator));
+	let listed = 0, late = true;
+	const chosen = {};
+	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serial: {
+		getPorts: async () => { listed++; return []; },
+		requestPort: async () => {
+			if (late) throw Object.assign(new Error("Failed to execute 'requestPort' on 'Serial': Must be handling a user gesture to show a permission request."), { name: "SecurityError" });
+			return chosen;
+		} } } });
+	const click = async () => (await knownRadioPort([RFOUNDRY_USB])) || choosePort({});
+	await assert.rejects(click(), { name: "SecurityError" });
+	assert.equal(listed, 1);
+	late = false;
+	assert.equal(await click(), chosen);
+	assert.equal(listed, 1, "no checks before the chooser");
+	await click();
+	assert.equal(listed, 2, "then as before");
+});
+
+test("a button whose handler still runs takes no second click", async () => {
+	globalThis.document ??= { createElement: () => ({ children: [], append() {}, setAttribute() {}, addEventListener(ev, f) { this[ev] = f; } }), getElementById: () => null, body: { dataset: {} } };
+	globalThis.Node ??= class {};
+	const { button } = await import("../static/js/flasher/dom.js");
+	let runs = 0, end;
+	const b = button("Connect", () => { runs++; return new Promise((r) => { end = r; }); });
+	const click = b.click;
+	const first = click({});
+	click({});
+	assert.equal(runs, 1);
+	end();
+	await first;
+	click({});
+	assert.equal(runs, 2);
+	end();
 });
 
 test("a port this page left open is closed and opened again", async () => {
@@ -350,7 +493,11 @@ test("no answer is told apart: nothing at all, another firmware's bytes, debug l
 	const other = new Link(stream(new TextEncoder().encode("\x02PROGRAM\x06")), { timeout: 30 });
 	await probe(other);
 	assert.equal(silence(other).kind, "other");
-	assert.equal(silence(other).first, "0250524f4752414d06");
+	assert.equal(silence(other).first, "0x0250524f4752414d06");
+	// a short answer whose hex is all decimal digits, as an ID would be: scrubbing a report leaves it
+	const short = new Link(stream(new Uint8Array([0x15, 0x02, 0x31, 0x38])), { timeout: 30 });
+	await probe(short);
+	assert.match(diag.scrub(JSON.stringify(silence(short))), /"first":"0x15023138"/);
 	const frames = new Link(stream(new Uint8Array([0xA5, 0x5A, 0x99, 0, 0, 0, 0, 0])), { timeout: 30 });
 	await probe(frames);
 	assert.equal(silence(frames).kind, "link");
@@ -461,6 +608,35 @@ test("a RadioFoundry build without the debug link is told apart right after it w
 	assert.equal(noAnswerKey({ kind: "other" }), "flash.err.not_rfoundry");
 	assert.equal(noAnswerKey({ kind: "silent" }), "flash.err.no_answer");
 	assert.equal(noAnswerKey({ kind: "link" }), "flash.err.no_answer");
+});
+
+// The radio info area answers with its own structure's length, whatever was asked (open-firmware-cps.md 2): a later
+// struct version with more fields is still that radio info
+test("a longer radio info, from a later struct version, is still read", async () => {
+	const info = new Uint8Array([...radioInfo({ version: 4 }), 1, 0]);
+	const link = new Link(openFw(info), { timeout: 30 });
+	assert.equal(await probe(link), null);
+	const why = await whyNoAnswer(link);
+	assert.equal(why.kind, "openfw");
+	assert.equal(why.radioType, 6);
+	assert.equal(await link.flashSize(), 0x1000000);
+});
+
+// A codeplug read that never got its answer in time: the answer comes just after the last try, and must not be taken
+// for the next read's (a backup saved security register 1 as register 2)
+test("a codeplug read's late answer is not the next read's data", async () => {
+	const reg = (a) => new Uint8Array(256).fill(a >> 12);
+	let due = 0, tries = 0;
+	const s = { ...stream(), async write(d) {
+		const a = (d[2] << 24 | d[3] << 16 | d[4] << 8 | d[5]) >>> 0;
+		if (a === 0x1000 && ++tries < 3) return;
+		const answer = new Uint8Array([0x52, 1, 0, ...reg(a)]);
+		due = Math.max(Date.now() + (a === 0x1000 ? 40 : 2), due + 2);
+		setTimeout(() => { this.buf = new Uint8Array([...this.buf, ...answer]); }, due - Date.now());
+	} };
+	const link = new Link(s, { timeout: 30 });
+	await assert.rejects(link.cpsRead(10, 0x1000, 256, 3));
+	assert.deepEqual(await link.cpsRead(10, 0x2000, 256, 3), reg(0x2000));
 });
 
 test("another open firmware is recognized by its refusal and its radio info, with reads only", async () => {

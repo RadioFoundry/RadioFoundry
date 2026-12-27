@@ -9,7 +9,7 @@
 #include "platform.h"
 
 // Analog (ADC1)
-#define PIN_VOLUME		GPIOA, GPIO_PIN_0	// ADC IN0, volume knob position (?: one source has the TX LED here)
+#define PIN_VOLUME		GPIOA, GPIO_PIN_0	// ADC IN0, volume knob position
 #define PIN_BATTERY		GPIOA, GPIO_PIN_1	// ADC IN1
 #define PIN_QT_IN		GPIOA, GPIO_PIN_2	// ADC IN2, sub-audio tone input (stock decodes CTCSS / DCS from it)
 #define PIN_MIC_LEVEL		GPIOA, GPIO_PIN_3	// ADC IN3, VOX
@@ -17,7 +17,6 @@
 #define PIN_REF_DAC		GPIOA, GPIO_PIN_5	// DAC_OUT2: reference oscillator bias (MOD2_BIAS)
 #define PIN_RSSI		GPIOB, GPIO_PIN_0	// ADC IN8, GT3136 RSSI
 #define PIN_BUSY		GPIOB, GPIO_PIN_1	// ADC IN9, GT3136 noise squelch level
-#define PIN_AF_ADC		GPIOC, GPIO_PIN_3	// ADC IN13, FM discriminator audio (unused)
 #define ADC_CH_VOLUME		0
 #define ADC_CH_BATTERY		1
 #define ADC_CH_QT		2
@@ -29,7 +28,9 @@
 #define PIN_VCO_SEL		GPIOA, GPIO_PIN_9	// VCOVCC_SW: RX or TX VCO supply
 #define PIN_DMR_SW		GPIOA, GPIO_PIN_10	// high: receiver IF and audio to the HR_C5000 (low while transmitting)
 #define PIN_WIDE		GPIOA, GPIO_PIN_13	// W/N_SW, IF bandwidth; SWDIO: driving it needs connect-under-reset
-#define PIN_FM_SW		GPIOB, GPIO_PIN_2	// FM receive path select (polarity ?)
+#define PIN_FM_SW		GPIOB, GPIO_PIN_2	// FM receive path select: supplies the discriminator's audio filters
+#define PIN_DISC_AF		GPIOC, GPIO_PIN_3	// 2T/5T: the discriminator's voice band (disc_md380.c)
+#define ADC_CH_DISC		13u
 #define PIN_APC_EN		GPIOC, GPIO_PIN_4	// RF_APC_SW: PA power control loop on
 #define PIN_TX_5V		GPIOC, GPIO_PIN_5	// 5TC: transmitter supply
 #define PIN_RX_5V		GPIOC, GPIO_PIN_9	// 5RC: receiver supply
@@ -51,7 +52,7 @@
 #define PIN_LED_GREEN		GPIOE, GPIO_PIN_0	// RX LED
 #define PIN_LED_RED		GPIOE, GPIO_PIN_1	// TX LED
 #define PIN_CTCSS_PWM		GPIOC, GPIO_PIN_7	// CTC/DCS_OUT, TIM3_CH2 (AF2) PWM while a sub-audio tone is sent (subtone_md380.c), else released
-#define PIN_BEEP_PWM		GPIOC, GPIO_PIN_8	// BEEP, TIM8_CH3 (unused: beeps go through the HR_C5000)
+#define PIN_BEEP_PWM		GPIOC, GPIO_PIN_8	// BEEP, TIM8_CH3: the speaker's second output while DMR is on air (spkaux_md380.c)
 #define PIN_LCD_BACKLIGHT	GPIOC, GPIO_PIN_6	// LAMP, TIM8_CH1 PWM
 
 // HR_C5000: bit-banged configuration port, voice port on SPI2, three interrupt lines (as the HR_C6000 radios, but MOSI and

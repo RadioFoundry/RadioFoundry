@@ -20,10 +20,13 @@ BOARD_UNSUPPORTED += UI_COLOR	# the 128x64 panel is monochrome: no colors to set
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR: 4 KB erase (docs/spec/hardware-dm1801pro.md 6.1)
 CONFIG_GPS ?= n
 BOARD_UNSUPPORTED += GPS	# no GPS receiver, and no room inside for one (owner, 2026-10-22)
+BOARD_UNSUPPORTED += BT	# no Bluetooth module: the SoC's UARTs are unused (docs/spec/hardware-dm1801pro.md 4)
+BOARD_UNSUPPORTED += BT_AUDIO	# no Bluetooth module
+BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
+BOARD_UNSUPPORTED += BT01	# no Bluetooth module
 BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's
 # maximal configuration too
-BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
 
 # Chinese needs a hand-tuned CJK bitmap face shorter than 16 px and a layout that gives its lines that glyph's
 # height: the generated 16x16 face is clipped by the 5x8 words here (core/ui/gfx.c, docs/spec/ui.md 2.5,
@@ -31,3 +34,6 @@ BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't
 # gap, not a build-switch or flash one
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
+# the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
+BOARD_SYNTH_LOCK := y

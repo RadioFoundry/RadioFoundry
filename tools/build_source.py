@@ -7,7 +7,7 @@ fork's, and is a hint only: anyone can set it. The image hash (support-info.md 3
 
   official   our CI (GitHub Actions in our repository, not a pull request): the images the web site installs
   service    our build service (it passes make BUILD_SOURCE=service, which reaches here as --source service)
-  pr         our CI building a pull request
+  pr         our CI building a pull request, in the merge queue too
   local      a build from a clone whose origin is our repository
   fork       a build from another repository, in its CI or a clone of it
   unknown    no git, no origin remote
@@ -57,7 +57,7 @@ def source(env, origin_url):
         repo = clean(env["GITHUB_REPOSITORY"])
         if repo.lower() != UPSTREAM:
             return "fork", repo
-        return ("pr" if env.get("GITHUB_EVENT_NAME", "").startswith("pull_request") else "official"), repo
+        return ("pr" if env.get("GITHUB_EVENT_NAME", "").startswith(("pull_request", "merge_group")) else "official"), repo
     repo = repo_from_url(origin_url)
     if not repo:
         return "unknown", ""
@@ -95,6 +95,7 @@ def self_test():
     ci = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "RadioFoundry/RadioFoundry", "GITHUB_EVENT_NAME": "push"}
     check(source(ci, "")[0], "official", "our CI")
     check(source(dict(ci, GITHUB_EVENT_NAME="pull_request"), "")[0], "pr", "a pull request")
+    check(source(dict(ci, GITHUB_EVENT_NAME="merge_group"), "")[0], "pr", "the merge queue")
     check(source(dict(ci, GITHUB_REPOSITORY="someone/rf"), up), ("fork", "someone/rf"), "a fork's CI")
     print("build_source self-test: %s" % ("passed" if ok else "FAILED"))
     return ok

@@ -17,8 +17,8 @@
 int failures, checks;
 
 #define RADIO_ID	10005u
-#define HOST_IP		(IPGW_INDIVIDUAL_NET | RADIO_ID)	// 12.0.39.21
-#define RADIO_IP	(HOST_IP ^ 1u)
+#define HOST_IP		(IPGW_PERIPHERAL_NET | RADIO_ID)	// 13.0.39.21
+#define RADIO_IP	(IPGW_INDIVIDUAL_NET | RADIO_ID)	// 12.0.39.21
 
 static const uint8_t HOST_MAC[6] = { 0x02, 0x44, 0x01, 0x02, 0x03, 0x04 };
 static const uint8_t RADIO_MAC[6] = { 0x02, 0x44, 0x01, 0x02, 0x03, 0x05 };
@@ -79,8 +79,16 @@ static int8_t fake_encoder(void)
 }
 
 static const hal_input_t fake_input = { .encoder = fake_encoder };	// the web control's hello says it has one
-const board_t board = { .name = "fake", .input = &fake_input, .netif = &fake_netif, .display = &fake_display, .power_count = 2,
-			.power_names = power_names, .bands = bands, .band_count = 6, .keymap = keymap, .keymap_len = 2 };
+bool fake_gps_fitted = true;
+static bool fake_gps_present(void) { return fake_gps_fitted; }
+static const hal_gps_t fake_gps_hal = { .present = fake_gps_present };	// the web control's fixes (webctl.c)
+// A FOTA area (only its presence counts: the engine is faked) and the chip UID for the hello's restart token
+static const hal_fota_t fake_fota;
+static bool fake_chip(hal_chip_t *c) { memset(c, 0, sizeof *c); c->uid[0] = 0x12345678u; return true; }
+static const hal_system_t fake_system = { .chip = fake_chip };
+const board_t board = { .name = "fake", .caps = CAP_GPS, .gps = &fake_gps_hal, .input = &fake_input, .netif = &fake_netif, .display = &fake_display, .power_count = 2,
+			.power_names = power_names, .bands = bands, .band_count = 6, .keymap = keymap, .keymap_len = 2,
+			.system = &fake_system, .fota = &fake_fota };
 
 // ---- what the gateway needs from its user ----
 bool ipGatewaySendFrame(const uint8_t *f, int length) { return board.netif->send(f, length); }
@@ -361,7 +369,7 @@ void peer_clear(peer_t *p)
 
 void net_test_start(void)
 {
-	pcap = fopen("netSvcTest.pcap", "wb");
+	pcap = fopen(USRP_ADPCM ? "netSvcAdpcmTest.pcap" : "netSvcTest.pcap", "wb");
 	uint32_t hdr[6] = { 0xA1B2C3D4u, 0x00040002u, 0, 0, 65535, 1 };
 	fwrite(hdr, sizeof(hdr), 1, pcap);
 	ipGatewayInit(RADIO_MAC, HOST_MAC);

@@ -11,11 +11,15 @@ bool rx_seen(rx_seen_t *s, const uint8_t *d, uint8_t n)
 	while (n--) {
 		h = (uint16_t)(h * 31u + *d++);
 	}
+	// Every entry ahead of it moves back one, up to where it was or the end
+	uint16_t next = h;
 	for (uint8_t i = 0; i < RX_SEEN_N; i++) {
-		if (s->h[i] == h) {
+		uint16_t was = s->h[i];
+		s->h[i] = next;
+		if (was == h) {
 			return true;
 		}
+		next = was;
 	}
-	s->h[s->at++ & (RX_SEEN_N - 1u)] = h;
 	return false;
 }

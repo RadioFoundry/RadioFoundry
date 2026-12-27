@@ -94,7 +94,16 @@ them.
 Read by the trunking follower ([p25-trunking.md](p25-trunking.md) 6).
 
 The generic header ([channel-modes.md](channel-modes.md) 7.1), with identity length 5 and flag bit 1 (transmit side)
-clear by default: a system without it is listen only, and the radio never registers or transmits on it. The own ID is the radio's unit ID on the system, 0 = the radio-wide one (1). The type's block:
+clear by default: a system without it is listen only, and the radio never registers or transmits on it. The own ID is the radio's unit ID on the system, 0 = the radio-wide one (1).
+
+The radio never registers, affiliates or transmits on a system whose WACN is 0xBEE00 through 0xBEEFF (`WACN & 0xFFF00
+== 0xBEE00`) or whose system ID is 0x00A, whatever flag bit 1 says. The values are `P25_WACN_NO_TX`,
+`P25_WACN_NO_TX_MASK` and `P25_SYSID_NO_TX` in `core/p25/p25.h`. The editor shows such a system as listen only: its
+form locks Transmit, hides the own ID, the control channels' TX frequency and the plan's TX offset, and the saved
+record has flag bit 1 clear. Nothing else is erased: the own ID, the TX frequencies, the TX offsets and the
+no-registration bit stay as entered. A test compares the editor's constants with `core/p25/p25.h`.
+
+The type's block:
 
 | Offset | Size | Field |
 |---|---|---|
@@ -116,6 +125,7 @@ in the system (0-254). Body: RFSS (1), site (1), 0xFF = not known. Both are for 
 ### 3.2 Control channels
 
 Entries of class 0, flag bit 0 set, group = the site's. Entry order is the hunt order: the first is the primary.
+The radio tries them all, 16 at a time ([p25-trunking.md](p25-trunking.md) 4).
 Body: the channel number (2: identifier in bits 15-12, channel in bits 11-0; 0 = given by frequency only), RX Hz (4),
 TX Hz (4: the inbound frequency where the radio sends its requests; 0 = from the channel number and the identifier's
 transmit offset).
@@ -134,8 +144,6 @@ control channel. Body:
 | 16 | 1 | Channel type: 0 FDMA, 1 TDMA |
 | 17 | 1 | TDMA: slots per carrier (0 = 2) |
 
-A grant on a TDMA identifier is recognized and reported; its voice is not decoded.
-
 ## 4. Trunked channel (kind 3)
 
 The tag names the system; flag bit 0 (transmit allowed) clear by default, and the transmit side needs it, the
@@ -147,4 +155,6 @@ channel's own fallback, else the system's; kind bit 4: no fallback on this chann
 | 0 | 1 | Bit 0: follow every group of the system; clear: the talk group and the RX group list only. Bits 1-7: 0 |
 
 The talk group is the record's contact, the groups followed its RX group list (group IDs 1-65535). Following every
-group is the channel's choice, so one system can have a channel that follows all and others that follow a few.
+group is the channel's choice, so one system can have a channel that follows all and others that follow a few. In the
+list, the all-call contact is group 65535, and private contacts are skipped. The list is read only with `CONFIG_DMR`;
+without it the channel follows its talk group alone.

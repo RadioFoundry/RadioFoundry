@@ -45,6 +45,7 @@ static void tone_start(void *c, uint16_t hz, uint8_t gain) { fd6818sh_tone_start
 static bool tone_on(void *c) { return ((fd6818sh_t *)c)->tone_hz != 0; }
 static void tone_key(void *c, bool down) { fd6818sh_tone_key(c, down); }
 static void dtmf(void *c, uint16_t lo, uint16_t hi) { fd6818sh_dtmf_start(c, lo, hi); }
+static void mic_off(void *c, bool off) { fd6818sh_mic_off(c, off); }
 
 // The digital set writes the stock's own 0x53 for the modem, so g isn't used: passing it to fd6818sh_set_af_gain() would
 // replace the volume the analog set restores
@@ -62,7 +63,7 @@ static void gpio(void *c, uint8_t pin, bool high) { fd6818sh_gpio(c, pin, high);
 const superhet_main_ops_t fd6818sh_superhet_main = {
 	.idle = idle, .rx = rx, .to_if = to_if, .bandwidth = bandwidth, .rx_tone = rx_tone, .af = af, .af_gain = af_gain,
 	.tx_prepare = tx_prepare, .tx_tune = tx_tune, .tx_end = tx_end, .tail = tail, .tone = tone_start,
-	.tone_on = tone_on, .tone_key = tone_key, .dtmf = dtmf, .dmr_enter = dmr_enter, .dmr_leave = dmr_leave,
+	.tone_on = tone_on, .tone_key = tone_key, .dtmf = dtmf, .mic_off = mic_off, .dmr_enter = dmr_enter, .dmr_leave = dmr_leave,
 	.dmr_tx_prepare = dmr_tx_prepare, .burst = burst, .gpio = gpio,
 };
 

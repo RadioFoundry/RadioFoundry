@@ -46,10 +46,6 @@ RadioFoundry 使用电台的原厂频率校准，而热点对频率非常敏感�
 
 它已在真实的 RadioFoundryGateway Tier III 中继、双工热点和软件模拟器上测试过，协议实现也已与商用 Tier III 系统的数据包抓包进行比对和验证。请提交问题并附上详情：系统、控制信道和业务信道、码表中的系统设置和电台显示的内容，以及“支持”页面下载的支持信息。 [详情](../../docs/user/09-dmr.md#trunked-systems)
 
-## RadioFoundry 会支持 P25 第二阶段吗？
-
-不会。这些电台的射频收发器件无法发送或接收第二阶段的调制方式（H-CPM 和 H-DQPSK）。TETRA 也是如此。 [详情](../../docs/user/07-channels-zones-vfo.md#p25-trunked-channels)
-
 ## 只有 FM 的电台能用 DMR 或其他数字模式吗？
 
 一般不能。它没有所需的芯片。 [详情](../../docs/user/23-radios.md)

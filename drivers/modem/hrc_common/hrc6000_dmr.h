@@ -26,6 +26,8 @@
 #include "hrc.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
+#include "dmr/call/dmr_lc.h"
+#include "hrc_voice_seq.h"
 
 // --- Chip-level helpers (any context that owns the bus; each register write is one atomic transaction) ---
 
@@ -56,7 +58,7 @@ typedef struct {
 } hrc6000_rx_status_t;
 
 #define HRC6000_KIND_NONE	0xFFu
-#define HRC6000_INDEX_UNKNOWN	0xFFu
+#define HRC6000_INDEX_UNKNOWN	HRC_VOICE_INDEX_UNKNOWN
 
 void hrc6000_dmr_decode(uint8_t r51, uint8_t r52, uint8_t r5f, hrc6000_rx_status_t *st);
 // Payload bytes the chip holds in page 2 for a data / control burst kind (12, 18 for rate 3/4, 24 for rate 1)
@@ -82,6 +84,10 @@ typedef struct {
 	// A board whose receiver can't stay on during the wait (one synthesizer for both) switches to TX here
 	void (*tx_slot_found)(void *ctx);
 	void *ctx;
+	// Optional (task level): a carrier on the channel now (the board's noise detector). A bs_by_mode chip on a
+	// direct channel hunts its two sync families only while there is one; without it the hunt runs on a quiet
+	// channel too
+	bool (*carrier)(void *ctx);
 } hrc6000_dmr_ops_t;
 
 // Why the engine restarted the receiver (hrc6000_dmr_stats_t.rs_why)
@@ -107,7 +113,8 @@ typedef struct {
 			// interrupt, p post-access shortly before the reception started, H voice LC header
 	char res;	// n differs from the capture (taken), s same as the capture (held back), v same but taken (more than
 			// STALE_LC_VOICE voice bursts; at A, after a whole superframe), c CRC error flagged, k kept for the next voice burst, o maybe the
-			// other slot's (held back, modem-hrc6000.md 5.2), r an interrupted call's, read twice (5.6), - not used
+			// other slot's (held back, modem-hrc6000.md 5.2), r an interrupted call's, read twice (5.6), e the slot's own,
+			// put together from the receive tap (5.2), - not used
 	uint8_t tk;	// ticks since the capture (255: 255 or more)
 	uint8_t vss;	// voice bursts taken in this reception at the time
 	uint32_t src;	// page 2's source ID (LC octets 6-8)
@@ -123,6 +130,9 @@ typedef struct {
 	uint32_t tr_bursts;	// voice bursts read at the ticks
 	uint32_t tr_miss_same;	// reads on the call's slot lost because the port had not changed since the last tick
 	uint32_t tr_miss_bad;	// ... because the read changed but no frame checked
+	uint32_t tr_emb_lcs;	// embedded LCs put together from the receive tap (modem-hrc6000.md 5.2)
+	uint32_t tr_emb_bd;	// ... from B-D alone, E failing the checks (dmr_emb_lc_decode_bd)
+	uint32_t tr_index_fix;	// bursts whose voice index the tap's EMB corrected (a call joined past its A)
 	uint32_t lc_resumed;	// interrupted calls taken back from two late entry reports with their LC (modem-hrc6000.md 5.6)
 	uint32_t rx_lc_header;	// voice LC headers
 	uint32_t rx_terminator;
@@ -130,9 +140,13 @@ typedef struct {
 	uint32_t rx_data;	// PI header, data headers and rate 1/2, 3/4, 1, USBD blocks
 	uint32_t rx_idle;
 	uint32_t rx_crc_err;	// delivered with a CRC error flagged: the receivers check headers and CSBKs themselves
+	uint32_t rx_crc_voice;	// ... of them voice bursts (the rest: headers, terminators, CSBKs, data, idle)
+	uint8_t crc_voice_idx;	// the last of those: its voice index, and voice bursts since its LC look opened
+	uint8_t crc_voice_n;
 	uint32_t rx_dup;	// second report for one burst (the EMB report, extra reports), dropped
 	uint32_t rx_dup_slot;	// ... of those: a second report in the same tick
 	uint32_t rx_dup_extra;	// ... the same voice number again in the next slot (beyond the 45 ms window)
+	uint32_t rx_echo;	// ... the last slot's report again at the next tick, its type cleared
 	uint32_t rx_dup_repeat;	// ... the same burst again (same kind and number / payload within 45 ms)
 	uint32_t rx_no_call;	// class 0 reports with no superframe in progress on their slot (empty slot, after a call)
 	uint32_t rx_stale;	// class 0 reports repeating the number of the burst just taken on that slot
@@ -203,14 +217,7 @@ typedef struct {
 	hrc6000_lc_trace_t lc_tr[HRC6000_LC_TRACE_N];
 } hrc6000_dmr_stats_t;
 
-typedef struct {
-	bool active;		// a superframe in progress on this slot phase
-	uint8_t last;		// voice number taken last (HRC6000_INDEX_UNKNOWN after a header)
-	uint8_t next;		// the one expected
-	uint8_t cc;		// color code of the superframe (from its header / bursts B-F): burst A has none on air
-	uint16_t sum;		// checksum of the voice taken last (tells a stale report from a new burst)
-	uint32_t tick;		// when
-} hrc6000_dmr_vstate_t;
+typedef hrc_voice_seq_t hrc6000_dmr_vstate_t;
 
 typedef struct {
 	dmr_event_t ev;
@@ -247,7 +254,19 @@ typedef struct {
 	bool hunt_bs;		// bs_by_mode chip on a direct channel: 0x10 now has ISRepeater set to hear BS sync
 	uint32_t t_hunt;	// now_us of the last hunt switch, or of the last burst taken
 	bool hunt_ext;		// this dwell was restarted once by a timeslot interrupt
+	bool hunt_first;	// the first dwell since a carrier came, in the family last heard
+	bool carrier_gaps;	// the carrier since the quiet came and went (a direct-mode sender keys each burst)
+	uint32_t t_carrier;	// the last poll the board's carrier detector saw a signal (ops.carrier)
 	bool bs_last;		// the last burst taken had BS sync: the first dwell after a transmission hears BS sync
+	bool bs_steady;		// the last burst taken on a steady carrier, on any channel, had BS sync (at the start: a simplex
+				// hotspot's)
+	bool hunt_other;	// a carrier with gaps after an MS call: the HUNT_OTHER_US dwell in BS (one burst) after the first one
+	bool hunt_ms;		// a carrier with gaps (a portable's): the HUNT_MS_US dwell in the direct mode after the first one
+	bool hunt_steady;	// this carrier has been steady long enough to be a sender keying up ahead of its header
+	uint32_t t_quiet;	// the last poll the carrier detector read a quiet channel (the carrier came after it)
+	uint32_t t_chan;	// now_us when the channel was set (mode_reset)
+	bool hunt_join_open;	// the first carrier since the channel was set is still to come
+	bool hunt_joined;	// that carrier was on already when the channel was set: a transmission joined, its key-up past
 	bool hunt_tx;		// a transmission began: the first dwell after it and its answer slot is still to choose
 	int8_t phase_ts[2];	// slot number of each phase (tick & 1), 0 unknown
 	uint8_t ctl_next;	// 0x41 written for the slot after the current one
@@ -272,19 +291,28 @@ typedef struct {
 	bool rx_any;		// a burst taken since the last restart
 	uint32_t t_voice;	// now_us of the last voice burst taken
 	bool voice_valid;
+	uint32_t seen_tick;	// tick of the last DMR_EV_ACTIVITY (one per tick)
+	uint8_t seq_index[2];	// per slot phase: the last voice number reported, and its tick (voice_seen)
+	uint32_t seq_tick[2];
+	uint8_t raw_r51, raw_r52;	// the last report read, taken or not, and its tick (the echo at the next tick)
+	uint32_t raw_tick;
 	uint32_t report_tick;	// tick of the last report taken (one per slot)
 	bool report_valid;
 	uint8_t out_of_step_run;
+	bool sys_late;		// this system interrupt is serviced late (hrc6000_dmr_isr_sys_late)
 	uint32_t heard_tick;	// tick of the last burst taken, kept across receiver restarts (stale LC rule)
 	bool heard_any;
-	uint8_t stale_lc[9];
-	uint8_t voice_since_start;	// voice bursts since the reception started (stale LC rule)
+	// The LC look (modem-hrc6000.md 5.2): from a capture of page 2 until a voice LC is handed over. One opens at a
+	// reception's start and again when the stack ends its call (rx_call_ended)
+	uint8_t stale_lc[9];	// the capture (a header's or terminator's LC replaces it)
+	bool cap_pending;	// ... page 2 was being rewritten at the capture: the next settled read is the capture
+	uint8_t voice_since_start;	// voice bursts since the capture
 	uint32_t cap_tick;	// tick of the capture
-	bool lc_given;		// this reception's LC was handed over (a header, a valid embedded LC)
-	bool lc_kept;		// lc_keep holds an LC seen outside a voice report, for the next voice burst taken
+	bool lc_given;		// the look's voice LC was handed over (a header, a valid embedded voice LC)
+	bool lc_kept;		// lc_keep holds a voice LC seen outside a voice report, for the next voice burst taken
 	uint8_t lc_keep[9];
 	bool f_crc_bad;		// the last F taken flagged a CRC error (its LC isn't taken at the next A either)
-	bool f_whole;		// the last F taken closed a superframe all of this reception's (B-E heard after an A),
+	bool f_whole;		// the last F taken closed a superframe all of this look's (B-E heard after an A),
 				// with no CRC error: by the next A page 2 holds that superframe's LC
 	uint8_t scap_lc[9];	// page 2 at the first status report of a quiet period (late entry: before any burst taken)
 	uint32_t scap_tick;
@@ -311,6 +339,7 @@ typedef struct {
 	} slot_lc[2];
 	// CC acquisition (5.4) when the filter is off
 	uint8_t cc_last, cc_matches, cc_cur;
+	uint8_t cc_reg;		// the receive code last written to 0x1F (a transmission's own write not counted)
 	uint32_t t_cc;
 	uint32_t cc_hold_tick;
 	bool cc_held;
@@ -318,6 +347,7 @@ typedef struct {
 	bool restart_pending;
 	uint8_t restart_why;
 	bool idle_restarted;	// the quiet-period restart has been done
+	uint32_t report_any_tick;	// tick of the last report of any kind, taken or not (the idle restart waits for quiet)
 	bool hold_due;		// ... its answer slot is over: the restart once the slot's report is no longer due
 	bool tx_hold;		// a direct transmission ended on our slot timing: restart if nothing comes (tx_hold)
 	// The burst taken last (repeat check)
@@ -342,9 +372,9 @@ typedef struct {
 	bool tx_end_req;
 	bool tx_abort_req;
 	uint32_t tx_wait;	// ticks waited for alignment
-	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick
 	uint32_t tx_go_tick;
 	uint32_t tx_last_setup;	// tick of the last burst set up
+	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick (here: txq word-aligned)
 	bool tx_any_setup;
 	uint8_t reg40;		// shadow of 0x40 while transmitting
 	uint8_t sync_cur;	// sync family in page 1
@@ -372,11 +402,33 @@ typedef struct {
 	uint8_t tr_miss;
 	uint8_t tr_wait;
 	uint8_t tr_last[27];
+	uint8_t tr_port[DMR_VOICE_BYTES];	// the port as read on entry to this tick's interrupt (tr_tick takes it)
+	bool tr_port_ok;	// read, without a bus error
+	volatile bool tr_port_read;	// hrc6000_dmr_isr_tick_port read it for the coming timeslot interrupt
 	// The tick phase of the header that started this read (-1: none yet): the call to lock to. While searching, the
 	// phase whose frames still count A-F (-1 none): every frame after a lock was dropped, else each burst skipped
 	int8_t tr_hdr_ph;
 	int8_t tr_skip_ph;
 	bool tr_skip_all;
+#if CONFIG_DMR
+	// The read slot's embedded LC, put together from the receive tap's EMB fields (modem-hrc6000.md 5.2): completed at
+	// a superframe's E (tr_emb_tick), given with its F
+	dmr_emb_rx_t tr_emb;
+	uint8_t tr_emb_lc[9];
+	bool tr_emb_ok;
+	bool tr_emb_bad;	// ... its checksum failed (the FEC held): for Accept invalid CRC (dmr_burst_t.lc_bad)
+	bool p2_count_ok;	// page 2 unchanged since the capture may be taken by the voice count: until the tap gives
+				// this reception an LC (an alias or GPS block too), then page 2 counts only when it changed
+	bool p2_tap_ok;		// ... and the HR_C6000's tap put the capture's LC together: the same talker (emb_tap_read)
+	uint8_t tap_lc[9];	// ... the last good voice LC it gave this look that isn't the capture's: given when it repeats
+	bool tap_seen;		// ... tap_lc holds one
+	bool tap_two;		// ... both its areas held a burst that could be ours (a call on each slot): none is given
+	uint32_t tap_tick;	// ... the tick of its last read
+	uint8_t tap_cc;		// ... the color code of the LC being put together
+	bool tr_named;		// the tap named a burst of this lock (A, B, E or F): its count is the call's
+	uint32_t tr_emb_tick;
+	uint32_t tr_cont_tick;	// tick of the last read whose EMB was a continuation (C or D)
+#endif
 
 #if CONFIG_DMR
 	// Soft combining of control bursts whose CRC failed (dmr-modem.md 2.2.1): the glue's task sets it while DMR runs,
@@ -397,9 +449,20 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e);
 // Leaving DMR: any transmission dropped at once (PA off), engine off. Task level
 void hrc6000_dmr_halt(hrc6000_dmr_t *e);
 
-// ISR entry points (the three interrupt lines, one priority, never nested in each other)
+// ISR entry points: the three interrupt lines at one priority, never nested in each other. hrc6000_dmr_isr_tick_port
+// alone may preempt them: it reads running, tr_active and tx_state, writes only tr_port, tr_port_ok and tr_port_read,
+// and uses only the chip's voice bus
 void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e);
+// The tick's voice port read alone (chips with rx_voice_read; else nothing): a board may call it at the timeslot line
+// from an interrupt that preempts the system one but never lands inside a bus transfer, then run
+// hrc6000_dmr_isr_timeslot at the modem level, which takes that read. The port holds a burst for only about 1 ms after
+// the tick (hardware-md380.md 4.9), less than the longest system interrupt
+void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e);
+bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e);	// the chip's voice is read at the ticks
 void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e);
+// The system interrupt serviced late, its edge lost (the board pended it): a report's time is then the service's, not
+// the chip's, so the report doesn't count for the step rule (gotchas 1.5)
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e);
 
 // Task side. pop: the next event (ev->burst points at *burst for DMR_EV_BURST_RX); false when none
@@ -413,6 +476,7 @@ void hrc6000_dmr_poll(hrc6000_dmr_t *e);
 void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg);
 void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e);
 void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts);
+void hrc6000_dmr_rx_call_ended(hrc6000_dmr_t *e);
 // The transmission begun last receives in the slots between its bursts (the SFR's inbound slot); ignored when idle
 void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e);
 // b in place of the oldest queued DMR_BURST_EMPTY; the number of entries queued after it, -1 when there is none

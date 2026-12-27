@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT1846S RF transceiver driver (docs/spec/hardware-dm1701.md section 5; AT1846S datasheet and programming guide)
 #include "at1846s.h"
+#include <stddef.h>
 #include "rf/subaudio/subaudio.h"
 
 #define REG_PAGE	0x7F
@@ -45,7 +46,7 @@ static const reg_val_t init_regs[] = {
 	{ 0x5A, 0x06DB },
 	{ 0x63, 0x16AD },	// pre-emphasis bypass threshold
 	{ 0x0F, 0x8A24 },
-	{ 0x05, 0x8763 },
+	{ 0x05, AT1846S_R05_NORMAL },
 	{ 0x30, 0x40A4 },	// prepare calibration
 	{ 0x30, 0x40A6 },	// calibration enable
 };
@@ -63,7 +64,8 @@ static const bw_row_t bw_rows[] = {
 	{ 0, 0x60, { 0x0F17, 0x0F17 } },
 	{ 0, 0x62, { 0x1425, 0x3767 } },
 	{ 0, 0x65, { 0x2494, 0x248A } },
-	{ 0, 0x66, { 0xEB2E, 0xFF2E } },
+	// 0xFF2E at 12.5 kHz too: with 0xEB2E a strong signal collapsed the receiver (hardware-dm1701.md 5.4)
+	{ 0, 0x66, { 0xFF2E, 0xFF2E } },
 	{ 1, 0x06, { 0x0014, 0x0024 } },
 	{ 1, 0x07, { 0x020C, 0x0214 } },
 	{ 1, 0x08, { 0x0214, 0x0224 } },
@@ -187,9 +189,31 @@ void at1846s_cache_clear(at1846s_t *dev)
 	dev->page = -1;
 }
 
+uint16_t at1846s_r05(const at1846s_spur_cfg_t *cfg, uint32_t hz)
+{
+	if (cfg == NULL) {
+		return AT1846S_R05_NORMAL;
+	}
+	for (uint8_t i = 0; i < cfg->spurs_n; i++) {
+		if (cfg->spurs[i].hz == hz) {
+			return cfg->spurs[i].r05;
+		}
+	}
+	if (cfg->step_hz != 0u && hz % cfg->step_hz == 0u) {
+		return cfg->step_r05;
+	}
+	return AT1846S_R05_NORMAL;
+}
+
+void at1846s_set_spurs(at1846s_t *dev, const at1846s_spur_cfg_t *cfg)
+{
+	dev->spur = cfg;
+}
+
 void at1846s_attach(at1846s_t *dev, const at1846s_bus_t *bus)
 {
 	dev->bus = bus;
+	dev->spur = NULL;
 	at1846s_cache_clear(dev);
 	dev->bw = -1;
 	dev->mode = -1;
@@ -263,6 +287,35 @@ static bool write_list(at1846s_t *dev, const reg_val_t *list, uint32_t n)
 	return ok;
 }
 
+static bool in_list(const reg_val_t *list, uint32_t n, uint8_t reg)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		if (list[i].reg == reg) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Back to FM on the same bandwidth: the bandwidth rows that the DMR table overwrote and the FM table doesn't write get
+// the bandwidth's values again (0x32, the DMR AGC setting; at 25 kHz 0x15 and 0x48 too). None after a failed bandwidth
+// change (bw -1): the next one writes every row
+static bool bw_rows_back(at1846s_t *dev)
+{
+	if (dev->bw < 0) {
+		return true;
+	}
+	bool ok = true;
+	for (uint32_t i = 0; i < sizeof(bw_rows) / sizeof(bw_rows[0]); i++) {
+		uint8_t reg = bw_rows[i].reg;
+		if (bw_rows[i].page == 0 && in_list(dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]), reg) &&
+		    !in_list(fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]), reg)) {
+			ok &= at1846s_write(dev, 0, reg, bw_rows[i].val[dev->bw == AT1846S_BW_25K ? 1 : 0]);
+		}
+	}
+	return ok;
+}
+
 // --- Chip operations ---
 
 bool at1846s_init(at1846s_t *dev)
@@ -301,7 +354,8 @@ bool at1846s_set_bandwidth(at1846s_t *dev, at1846s_bw_t bw)
 		ok &= at1846s_write(dev, bw_rows[i].page, bw_rows[i].reg, bw_rows[i].val[col]);
 	}
 	ok &= select_page(dev, 0);
-	ok &= at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(bw, AT1846S_STATE_IDLE));
+	// After a failed row: control register at 12.5 kHz, as cur_bw() reads bw -1 (rows mixed until the next change)
+	ok &= at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(ok ? bw : AT1846S_BW_12K5, AT1846S_STATE_IDLE));
 	dev->state = AT1846S_STATE_IDLE;
 	dev->bw = ok ? (int8_t)bw : -1;
 	dev->mode = -1;		// the table overwrote mode registers (0x15, 0x32, 0x3A, ...)
@@ -314,7 +368,7 @@ bool at1846s_set_mode(at1846s_t *dev, at1846s_mode_t mode)
 		return true;
 	}
 	bool ok = mode == AT1846S_MODE_DMR ? write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]))
-					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]));
+					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0])) && bw_rows_back(dev);
 	dev->mode = ok ? (int8_t)mode : -1;
 	return ok;
 }
@@ -324,12 +378,12 @@ static at1846s_bw_t cur_bw(const at1846s_t *dev)
 	return dev->bw == AT1846S_BW_25K ? AT1846S_BW_25K : AT1846S_BW_12K5;
 }
 
-bool at1846s_set_freq(at1846s_t *dev, uint32_t hz)
+bool at1846s_set_freq(at1846s_t *dev, uint32_t hz, uint32_t ch_hz)
 {
 	uint32_t word = at1846s_freq_word(hz);
 	bool ok = at1846s_write_force(dev, 0, REG_CTRL, at1846s_state_value(cur_bw(dev), AT1846S_STATE_IDLE));
 	dev->state = AT1846S_STATE_IDLE;
-	ok &= at1846s_write_force(dev, 0, 0x05, 0x8763);
+	ok &= at1846s_write_force(dev, 0, 0x05, at1846s_r05(dev->spur, ch_hz));
 	ok &= at1846s_write_force(dev, 0, 0x29, (uint16_t)((word >> 16) & 0x3FFFu));
 	ok &= at1846s_write_force(dev, 0, 0x2A, (uint16_t)(word & 0xFFFFu));
 	ok &= at1846s_write(dev, 0, 0x49, 0x0C15);	// squelch open / shut thresholds
@@ -434,7 +488,13 @@ bool at1846s_read_signal(at1846s_t *dev, uint8_t *rssi_db, uint8_t *noise_db)
 	if (!at1846s_read(dev, 0, 0x1B, &v)) {
 		return false;
 	}
-	*rssi_db = (uint8_t)(v >> 8);
+	uint8_t rssi = (uint8_t)(v >> 8);
+	// 12.5 kHz: the 5 counts that 0x66 = 0xFF2E takes off, so readings stay on the scale the boards' formulas were
+	// measured on (25 kHz reads differently by itself: not corrected)
+	if (cur_bw(dev) == AT1846S_BW_12K5) {
+		rssi = rssi > 255u - AT1846S_RSSI_COMP_12K5 ? 255u : (uint8_t)(rssi + AT1846S_RSSI_COMP_12K5);
+	}
+	*rssi_db = rssi;
 	*noise_db = (uint8_t)(v & 0xFFu);
 	return true;
 }

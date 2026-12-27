@@ -19,9 +19,8 @@
 #include "hrc_afsk.h"
 #endif
 
-static const band_t bands[] = {
-	{ 902000000, 928000000, true },
-};
+#include "bands.h"
+#include "dmr_rt10.h"
 
 // Power levels (hardware-rt10.md 5)
 static const char *const power_names[] = { "L", "H" };
@@ -56,7 +55,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 
 const board_t board = {
 	.name = "RT10",
-	.caps = CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0,
+	.caps = CAP_BEEP_NOT_IN_FM_TX | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
@@ -81,11 +80,14 @@ const board_t board = {
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &hrc_baseband,
+	.baseband = &rt10_copy,
 #endif
 #endif
 #if CONFIG_APRS_AFSK
 	.afsk = &hrc_afsk,	// through the HR_C7000 (hardware-rt10.md 7.2)
+#endif
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap_rx,	// host audio (USRP); FM transmit waits for a measured tap_level
 #endif
 #if CONFIG_HOSTLINK
 	.host_port = &hrc_host_uart_stream,

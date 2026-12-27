@@ -73,6 +73,34 @@ export function crc32(bytes, crc = 0) {
 	return ~crc >>> 0;
 }
 
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// In a background tab the browser runs a page's timers once a second, and after some minutes once a minute: too slow for a
+// radio's loader, which gives up in the middle of a write. A worker's timers keep their pace, so there the wait is the
+// worker's. Without one (Node, a browser that refuses it) it is the page's own
+let clock;
+const waits = new Map();
+function workerClock() {
+	if (clock !== undefined) return clock;
+	clock = null;
+	try {
+		const url = URL.createObjectURL(new Blob(["onmessage = (e) => setTimeout(() => postMessage(e.data[0]), e.data[1]);"], { type: "text/javascript" }));
+		const w = new Worker(url);
+		const wake = (id) => { waits.get(id)?.(); waits.delete(id); };
+		w.onmessage = (e) => wake(e.data);
+		w.onerror = () => {
+			clock = null;
+			for (const id of [...waits.keys()]) wake(id);
+		};
+		clock = w;
+	} catch (e) { /* the page's timers, then */ }
+	return clock;
+}
+
+let waitId = 0;
+export const sleep = (ms) => new Promise((r) => {
+	const w = globalThis.document?.hidden ? workerClock() : null;
+	if (!w) return void setTimeout(r, ms);
+	waits.set(++waitId, r);
+	w.postMessage([waitId, ms]);
+});
 
 export const ascii = (bytes) => new TextDecoder("latin1").decode(bytes);

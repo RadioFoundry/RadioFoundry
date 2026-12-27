@@ -3,10 +3,10 @@
 
 # Hardware watchdog
 
-`CONFIG_WATCHDOG` (default on). The platform starts the SoC's watchdog in `main()` and the FreeRTOS idle task feeds
+Every build has the watchdog (no switch). The platform starts the SoC's watchdog in `main()` and the FreeRTOS idle task feeds
 it. The idle task runs only when every other task waits, so a feed says the whole system still gets through its work.
 A task that spins, a critical section that never ends, an interrupt storm or a hang with interrupts off stops the
-feeds, and the chip resets within a few seconds. Off: no watchdog runs, as before.
+feeds, and the chip resets within a few seconds.
 
 With the crash log, the hang check in the tick interrupt keeps a record of the task that kept the idle task out, a
 quarter of the timeout before the reset would come, and restarts the radio itself ([crash-log.md](crash-log.md) 1.1).
@@ -22,16 +22,19 @@ Code: `hal/hal_watchdog.h`, `core/app/watchdog.c` (the feed), `platform/stm32f4/
 
 ## 1. The feed
 
-`vApplicationIdleHook` (`configUSE_IDLE_HOOK` follows `CONFIG_WATCHDOG` in every platform's `FreeRTOSConfig.h`) calls
+`vApplicationIdleHook` (`configUSE_IDLE_HOOK` is on in every platform's `FreeRTOSConfig.h`) calls
 `watchdog_idle(hal_millis())` on every pass of the idle loop. It feeds the watchdog and notes how long the idle task
 was away since its last pass: the longest such gap since start is `watchdog.max_gap_ms` on the debug link (6). That
-number shows how close legitimate work comes to the timeout.
+number shows how close legitimate work comes to the timeout. Then the hook calls `hal_idle_wait()`, which stops the
+core until the next interrupt (the tick at the latest) on a platform whose clock keeps time through that wait; elsewhere
+the call returns at once and the idle loop spins.
 
 | Phase | Who feeds |
 |---|---|
 | `main()`, before the scheduler | `main()` after the start, after `board_early_init()` and after `app_start()`; `hal_delay_ms()` once a millisecond while it busy-waits before the scheduler runs |
 | Scheduler running | the idle task |
 | A long busy operation that keeps the idle task out on purpose | the operation, once per block or step, by `watchdog_kick()`, so the hang check counts from that feed too (4) |
+| The host link's work, as long as the host asks for it | not fed by it: once the idle task has been out for 250 ms the host link's task sleeps between requests, the longer the longer idle has been out (`watchdog_rest_ms()`, at most 50 ms) |
 | A CPU fault with the fault trace | `hrc_fault` once, before the 3 s trace ([crash-log.md](crash-log.md) 2.3) |
 
 ## 2. Timeout
@@ -140,12 +143,13 @@ FreeRTOS call after the scheduler starts lets the idle task run and needs nothin
 |---|---|---|
 | Start-up before the scheduler (clocks, board early init, display, the radio chips' reset waits) | `platform/*/main.c`, `board_early_init` | `main()` feeds between steps; `hal_delay_ms()`'s busy wait feeds every millisecond before the scheduler runs |
 | SPI NOR erase and program (settings, journal, codeplug, CPS writes, TFTP) | `drivers/flash/spi_nor` | none needed: the busy polls are `hal_delay_ms(1)`, which sleeps once the scheduler runs |
-| SPI NAND mount, garbage collection, wear leveling, and every sector write, replace and erase (boards with SPI NAND storage) | `drivers/flash/nand_sectors` | busy waits of 10 µs: the layer calls `nand_dev_t.busy` once per block or sector, which such a board points at `watchdog_kick()`. A run of plain writes needs it as much as a collection: a zone import's dozens of sector writes in a row kept the idle task out past the hang check before the writes called it |
+| SPI NAND mount, garbage collection, wear leveling, and every sector write, replace and erase (boards with SPI NAND storage) | `drivers/flash/nand_sectors` | busy waits of 10 µs for a page read or program, a sleep of 1 ms between the polls of a block erase: the layer calls `nand_dev_t.busy` once per block or sector, which such a board points at `watchdog_kick()`. A run of plain writes needs it as much as a collection: a zone import's dozens of sector writes in a row kept the idle task out past the hang check before the writes called it |
 | A single NAND page read, program or block erase | `drivers/flash/spi_nand` | at most a few ms each, fed through the above around them |
 | Settings saves, codeplug sector rewrites, CPS sessions, fast codeplug commits | `core/settings`, `core/storage`, `core/cps` | through the flash drivers above |
 | The HR_C7000 codec load into RAM at the first DMR call | `platform/hrc7000/vocoder.c` | a memcpy of tens of KB: milliseconds |
 | Internal flash erase and program | the stubs only (`stub/stm32f4`, the HR_C7000 stubs) | RadioFoundry never writes its own program flash; the stubs run after the exits in 3 |
-| UI work while keys come faster than it (Find, a filtered list of 1024 contacts or channels: about 0.1 s a key on a radio with polled SPI flash) | `core/ui/ui.c` | the UI task runs above the idle task and doesn't wait while keys are queued, so after `BUSY_MAX_MS` (250 ms) without waiting it sleeps a tick; a redraw waits while keys are queued, at most `FRAME_DEFER_MS` (300 ms). The longest gap is then one slice, one key's work and one redraw: fast typing on a full codeplug measured 0.6 s at most; before, 1.8 s |
+| UI work while keys come faster than it (Find, a filtered list of 1024 contacts or channels: about 0.1 s a key on a radio with polled SPI flash) | `core/ui/ui.c` | the UI task runs above the idle task and doesn't wait while keys are queued, so after `BUSY_MAX_MS` (250 ms) without waiting it rests until the idle task has run (at most `REST_MAX_MS`, 100 ms: under load a one-tick sleep often ends before the idle task gets in); a redraw waits while keys are queued, at most `FRAME_DEFER_MS` (300 ms). The longest gap is then one slice, one key's work and one redraw: fast typing on a full codeplug measured 0.6 s at most; before, 1.8 s |
+| A redraw while DMR TX keeps the CPU busy (a full frame of a 320x240 panel on an 8-bit bus costs 30-140 ms of CPU, and the vocoder and the radio leave the UI task about a tenth of the CPU) | `core/ui/gfx.c`, `core/ui/ui.c` | `gfx_flush` sends at most `GFX_SEND_ROWS` (16) rows a call and calls the UI task's rest between calls, so a frame rests after every `BUSY_MAX_MS` too. With a 140 ms frame, one frame kept the idle task out 1.1-1.4 s during a key-up and past the hang check with more load; with the rest, 0.3-0.34 s |
 | Critical sections, `vTaskSuspendAll` | `core/input`, `core/radio`, `core/debuglink/dlog.c`, the audio drivers | microseconds; none loops |
 | A CPU fault: the fault trace, then the record and the restart | `platform/hrc7000/irq.c` | one feed before the 3 s trace; the restart is a watchdog reset (3) |
 | A deliberate stop without the crash log (stack overflow or malloc-failed hook, a failed `configASSERT`) | `platform/*/main.c`, `FreeRTOSConfig.h` | none: they spin with interrupts off and the watchdog resets the radio, instead of leaving it stopped |

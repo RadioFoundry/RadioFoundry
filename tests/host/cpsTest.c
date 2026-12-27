@@ -233,7 +233,9 @@ static void test_info(void)
 	CHECK(out_len == 3 + 46 && out[0] == 'R' && out[2] == 46);
 	CHECK(out[3] == 3 && out[4] == 0 && out[7] == 8);	// struct version 3, radio type 8
 	CHECK(out[3 + 40] == 0x15 && out[3 + 41] == 0x40);	// 2 MB: capacity code 0x15
-	CHECK(out[3 + 24] == '2' && out[3 + 24 + 13] >= '0');	// build date YYYYMMDDhhmmss
+	// Build date: the commit's time the Makefile passes (RFOUNDRY_GIT_STAMP, set for this test), NUL padded to 16;
+	// never the compiler's __DATE__/__TIME__, which would make every build of a commit differ
+	CHECK(memcmp(&out[3 + 24], "20261125093007\0\0", 16) == 0);
 	// Area 5 (MCU ROM) and 10 (security registers); 6, 7, 8 refused
 	uint8_t b[64];
 	rom[100] = 0x5A;
@@ -419,6 +421,27 @@ static void test_assembly(void)
 	cps_feed(NULL, 0, now);
 	CHECK(is_nak());
 	now += 10;
+	// A header cut short at the stall is refused, never run on the zeros behind it: an X 2 cut inside its length (the
+	// length check would wrap and read past the buffer), an X 1 cut inside its sector number. The pending sector is
+	// dropped, so the commit is refused and the flash keeps its data
+	static const struct {
+		uint8_t len;
+		uint8_t b[12];
+	} cut[] = {
+		{ 7, { 'X', 2, 0, 0, 0x50, 0x00, 0x04 } },
+		{ 7, { 'X', 2, 0, 0, 0x50, 0x00, 0xFF } },
+		{ 4, { 'X', 1, 0, 0 } },
+	};
+	for (unsigned i = 0; i < sizeof(cut) / sizeof(cut[0]); i++) {
+		CHECK(x_prepare(0x5));
+		out_len = 0;
+		cps_feed(cut[i].b, cut[i].len, now);
+		now += CPS_STALL_MS;
+		cps_feed(NULL, 0, now);
+		CHECK(is_nak());
+		now += 10;
+		CHECK(!x_commit() && memcmp(sim_flash_data + 0x5000, data, 1024) == 0);
+	}
 	// Two requests in one chunk: two replies
 	uint8_t two[16] = { 'R', 1, 0, 0, 0x50, 0x00, 0, 4, 'R', 1, 0, 0, 0x50, 0x04, 0, 4 };
 	request(two, 16, 0);
@@ -527,6 +550,18 @@ static void test_stray_reboot(void)
 	cps_feed(NULL, 0, now);
 	cps_get_stats(&st);
 	CHECK(reboots == before && st.reboots_ignored == 2);
+	// In programming mode, a C 6 cut short after its sub command is refused at the stall, not read as "save and reboot"
+	CHECK(control(0, 0));
+	{
+		static const uint8_t c6[2] = { 'C', 6 };
+		out_len = 0;
+		cps_feed(c6, 2, now);
+		now += CPS_STALL_MS;
+		cps_feed(NULL, 0, now);
+		CHECK(is_nak() && reboots == before);
+		now += 10;
+	}
+	now += CPS_SESSION_MS + 10;
 	// C 0, then a pause shorter than the session time: taken
 	CHECK(control(0, 0));
 	now += CPS_SESSION_MS - 10;

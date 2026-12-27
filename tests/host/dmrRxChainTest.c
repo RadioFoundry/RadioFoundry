@@ -15,6 +15,7 @@
 #include "dmr/fec/dmrCach.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 static int failures;
 
@@ -95,9 +96,9 @@ static uint32_t fake_now(void *ctx) { return t_us; }
 
 static bool fake_sys_line_low(void *ctx) { return rd[4][0x82] != 0; }
 
-static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, NULL, NULL, NULL, fake_sys_line_low, NULL, NULL };
+static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, NULL, NULL, NULL, fake_sys_line_low, NULL, NULL, NULL };
 
-// --- The board glue (what platform/stm32f4/hrc/dmr_glue.c does): hal_dmr_modem_t over the engine, a draining task ---
+// --- The board glue (what platform/cortexm/hrc/dmr_glue.c does): hal_dmr_modem_t over the engine, a draining task ---
 
 static dmr_event_cb_t stack_cb;
 static void *stack_ctx;
@@ -113,6 +114,8 @@ static void m_stop(void) { stack_cb = NULL; }
 static void m_configure(const dmr_config_t *cfg) { hrc6000_dmr_configure(&eng, cfg); }
 static void m_rx_restart(void) { hrc6000_dmr_rx_restart(&eng); }
 static void m_rx_lock_slot(int8_t ts) { hrc6000_dmr_rx_lock_slot(&eng, ts); }
+static unsigned call_ends;
+static void m_rx_call_ended(void) { call_ends++; hrc6000_dmr_rx_call_ended(&eng); }
 static bool m_tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a) { return hrc6000_dmr_tx_begin(&eng, t, ts, a); }
 static bool m_tx_queue(const dmr_tx_burst_t *b) { return hrc6000_dmr_tx_queue(&eng, b); }
 static uint8_t m_tx_queue_space(void) { return hrc6000_dmr_tx_queue_space(&eng); }
@@ -123,6 +126,13 @@ static void m_set_cc_filter(int8_t cc) { hrc6000_dmr_set_cc_filter(&eng, cc); }
 static bool m_is_transmitting(void) { return hrc6000_dmr_is_transmitting(&eng); }
 
 static const hal_dmr_modem_t modem = {
+	.start = m_start, .stop = m_stop, .configure = m_configure, .rx_restart = m_rx_restart,
+	.rx_lock_slot = m_rx_lock_slot, .rx_call_ended = m_rx_call_ended, .tx_begin = m_tx_begin, .tx_queue = m_tx_queue,
+	.tx_queue_space = m_tx_queue_space, .tx_end = m_tx_end, .tx_abort = m_tx_abort,
+	.set_embedded_lc = m_set_embedded_lc, .set_cc_filter = m_set_cc_filter, .is_transmitting = m_is_transmitting,
+};
+
+static const hal_dmr_modem_t modem_no_end = {
 	.start = m_start, .stop = m_stop, .configure = m_configure, .rx_restart = m_rx_restart,
 	.rx_lock_slot = m_rx_lock_slot, .tx_begin = m_tx_begin, .tx_queue = m_tx_queue,
 	.tx_queue_space = m_tx_queue_space, .tx_end = m_tx_end, .tx_abort = m_tx_abort,
@@ -136,7 +146,7 @@ static void board_task(void)
 	dmr_event_t ev;
 	dmr_burst_t b;
 	if (rd[4][0x82] != 0) {
-		hrc6000_dmr_isr_sys(&eng);	// a flag still holds the line low: no edge will come (the board pends it)
+		hrc6000_dmr_isr_sys_late(&eng);	// a flag still holds the line low: no edge will come (the board pends it)
 	}
 	while (hrc6000_dmr_pop(&eng, &ev, &b)) {
 		if (ev.kind == DMR_EV_BURST_RX && b.kind == DMR_BURST_VOICE) {
@@ -200,7 +210,8 @@ typedef struct {
 	uint32_t poll_ms;	// the stack's poll period
 	bool same_lc_before;	// the previous call heard had the same LC (late entry's stale LC)
 	unsigned voice_lost_at;	// voice burst number whose report also flags voice sync lost on its slot (0 = none)
-	uint32_t late_us;	// reports after the first serviced this long after their timeslot interrupt (0 = 3.5 ms)
+	uint32_t late_us;	// reports after the first serviced this long after their timeslot interrupt until a resync
+				// puts the chip's timing back on the sender's (0 = 3.5 ms)
 	bool late_junk;		// ... and read then: 0x52 holds CC 5 for voice, class 2 types read as 0 (the chip moved on)
 	bool sticky;		// no system interrupt edge: a report waits with the line low until someone looks
 	unsigned late;		// late entry: no headers, the first n voice bursts not sent (the receiver joins at n + 1)
@@ -208,12 +219,19 @@ typedef struct {
 	bool page2_at_f;	// ... and the chip has written the LC to page 2 by the first F's report (else only after it:
 				// the HIL behavior, see test_late_entry)
 	bool post_access;	// the post-access interrupt flagged with the report after that F
+	bool idle_other;	// the other slot carries idle bursts (a repeater's outbound), whose data overwrites page 2
+				// at each report: the call's embedded LC is there only at the report after its F, which
+				// comes with the post-access interrupt
+	unsigned change_at;	// digital monitor on: at the report of this voice burst (0 none) the radio changes to
+	unsigned back_at;	// TS2, and back to TS1 at this one
+	bool no_call_ended;	// the board glue without rx_call_ended
 } chip_t;
 
 typedef struct {
 	uint8_t r51, r52;
 	bool voice;
 	unsigned burst_no;	// voice: 1-based number of the burst on air
+	int8_t v;		// ... its voice index (A 0)
 	uint8_t page2[12];
 	bool post_access;
 } report_t;
@@ -258,6 +276,7 @@ static unsigned build(const chip_t *c, unsigned start)
 			int v = (i - 8) % 6, sf = (i - 8) / 6;
 			r->voice = true;
 			r->burst_no = ++burst_no;
+			r->v = (int8_t)v;
 			if (v == 0) {
 				r->r51 = 0x91;
 				if (c->a_cc_junk) {
@@ -296,6 +315,17 @@ static unsigned build(const chip_t *c, unsigned start)
 			e->r52 = 0x20;
 		}
 		memcpy(e->page2, r->page2, 12);
+		if (c->idle_other && r->voice) {
+			static const uint8_t idle[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0x1C, 0xC1, 0x05, 0x6A, 0x90 };
+			bool after_f = (r->burst_no - 1u) % 6u == 5u;
+			e->r51 = 0x92;	// an idle burst (class 2, data type 9)
+			e->r52 = 0x20;
+			memcpy(e->page2, after_f ? r->page2 : idle, 12);
+			e->post_access = after_f;
+			if (r->burst_no > 1u) {
+				memcpy(r->page2, idle, 12);	// the last idle burst's, as the call's report is read
+			}
+		}
 		if (late_f) {
 			memcpy(e->page2, call_lc, 9);	// written after F's report
 			if (c->post_access) {
@@ -326,6 +356,21 @@ typedef struct {
 	dmr_call_stats_t cs;
 } result_t;
 
+static unsigned vb_back;	// frames played before the change back (change_at)
+
+// The receive tap as the HR_C6000 filled it on the bench: burst idx (B-F) of a superframe carrying the call's LC, its
+// EMB around the 32 embedded bits after the CACH, each burst of the call in the second area
+static void tap_put(int idx)
+{
+	uint8_t frag[4][4];
+	dmr_emb_lc_encode(call_lc, frag);
+	uint16_t emb = dmrFecEmbEncode((uint8_t)eng.cc_cur, false, dmr_emb_lcss((uint8_t)idx));
+	uint8_t *f = &rd[2][0x60 + 3];
+	f[0] = (uint8_t)(emb >> 8);
+	memcpy(&f[1], idx <= 4 ? frag[idx - 1] : (const uint8_t[4]){ 0 }, 4);
+	f[5] = (uint8_t)emb;
+}
+
 static void run_call(const chip_t *c, result_t *res)
 {
 	memset(rd, 0, sizeof(rd));
@@ -336,11 +381,12 @@ static void run_call(const chip_t *c, result_t *res)
 	sk.in_order = true;
 	sk.from_any = c->late != 0;
 	task_voice_events = 0;
+	vb_back = 0;
 	t_us = 1000000;
 	hrc6000_dmr_init(&eng, &dev, &ops);
 	hrc6000_dmr_run(&eng);
 
-	dmr_call_init(&modem);
+	dmr_call_init(c->no_call_ended ? &modem_no_end : &modem);
 	dmr_call_set_voice(&sink, NULL);
 	dmr_call_config_t cfg;
 	dmr_call_config_default(&cfg);
@@ -348,6 +394,7 @@ static void run_call(const chip_t *c, result_t *res)
 	cfg.cc = 2;
 	cfg.ts = 1;
 	cfg.talk_target.id = 9;
+	cfg.listen.both_ts = c->change_at != 0;
 	dmr_call_configure(&cfg);
 	CHECK(dmr_call_start());
 
@@ -401,6 +448,9 @@ static void run_call(const chip_t *c, result_t *res)
 		const report_t *r = &sched[tick];
 		if (r->r51 != 0xFF) {
 			memcpy(&rd[2][0], r->page2, 12);
+			if (r->voice && r->v > 0) {
+				tap_put(r->v);
+			}
 			memset(voice_rx, 0, sizeof(voice_rx));
 			if (r->voice) {
 				for (int f = 0; f < 3; f++) {
@@ -410,7 +460,7 @@ static void run_call(const chip_t *c, result_t *res)
 			}
 			bool first = !r_seen;
 			r_seen = true;
-			uint32_t delay = first || c->late_us == 0 ? 3500 : c->late_us;
+			uint32_t delay = first || c->late_us == 0 || eng.st.rs_why[HRC6000_RS_OOS] != 0 ? 3500 : c->late_us;
 			t_us = tick_t + delay;
 			rd[4][0x82] = r->post_access ? 0x18 : 0x08;
 			if (c->voice_lost_at != 0 && r->voice && r->burst_no == c->voice_lost_at) {
@@ -430,6 +480,14 @@ static void run_call(const chip_t *c, result_t *res)
 			if (!c->sticky || first) {
 				hrc6000_dmr_isr_sys(&eng);
 				rd[4][0x82] = 0;
+			}
+			if (r->voice && (r->burst_no == c->change_at || r->burst_no == c->back_at)) {
+				board_task();
+				cfg.ts = r->burst_no == c->change_at ? 2 : 1;
+				dmr_call_configure(&cfg);
+				if (r->burst_no == c->back_at) {
+					vb_back = sk.frames;
+				}
 			}
 		}
 		tick_t += 30000;
@@ -526,13 +584,18 @@ static void test_lone_voice_sync(void)
 // read when 0x52 held CC 5 and class 2 types had gone to 0. The driver took only every other voice burst (B, D, F:
 // the ones between were "extra reports" by delay alone) and gave them CC 5, which the stack dropped:
 //   drx @16995 F15 B15/4 D15/4 F15/4 ...      crx @16995 F1x B1x/4 D1x/4 ...
-// Every burst must still come through once, with the call's CC
+// Every burst must still come through once, with the call's CC. Those reports were the chip's timing off the sender's
+// (gotchas 1.5): the receiver resyncs at the second, and the chip's reports come in step after it (bench)
 static void test_late_reports(void)
 {
 	chip_t c = base;
 	c.late_us = 15000;
 	c.late_junk = true;
-	CHECK(expect_clean("late reports", &c));
+	// The call starts again at the resync, in its headers: no voice lost
+	result_t r;
+	run_call(&c, &r);
+	CHECK(eng.st.rs_why[HRC6000_RS_OOS] == 1 && r.voice_events == 96 && r.cs.rx_lost_frames == 0 && sk.frames == 288 &&
+	      sk.losts == 0 && sk.in_order && sk.begins == 2);
 	if (getenv("RXCHAIN_TRACE") != NULL) {
 		printf("%s", trace);
 	}
@@ -641,6 +704,171 @@ static void test_late_entry(void)
 	CHECK(eng.st.lc_n == 3 && strcmp(lc_tr(1), "Fs") == 0 && strcmp(lc_tr(2), "Av") == 0);
 }
 
+// A slot change and back mid-call with digital monitor on (HIL test_outbound_voice_monitor_slot_change), on a
+// repeater's outbound: the other slot's idle bursts overwrite page 2, so the call's embedded LC is there only at the
+// post-access interrupt after its F (the bench: every LC after the change came from that read, none at F). The core
+// ends its call at each change and needs the LC again to join the call still on the air. Without rx_call_ended the
+// modem's look stayed closed after the header gave the LC, and the rest of the call stayed silent. (With page 2
+// holding the call's LC throughout, as the other tests model, the LC unchanged at F was taken by count either way.)
+static void monitor_change_run(bool call_ended, result_t *r)
+{
+	chip_t c = base;
+	c.idle_other = true;
+	c.change_at = 40;
+	c.back_at = 64;
+	c.no_call_ended = !call_ended;
+	sink_verbose = false;
+	run_call(&c, r);
+	sink_verbose = true;
+	printf("  monitor slot change%s: %u frames, %u after the change back; calls %u, late %u, resumed %u\n",
+	       call_ended ? "" : ", no rx_call_ended", sk.frames, sk.frames - vb_back, r->cs.rx_calls,
+	       r->cs.rx_late_entries, r->cs.rx_calls_resumed);
+}
+
+static void test_monitor_slot_change(void)
+{
+	result_t r;
+	monitor_change_run(true, &r);
+	CHECK(r.cs.rx_late_entries + r.cs.rx_calls_resumed == 2);	// joined on TS2 and again back on TS1
+	CHECK(sk.frames - vb_back >= 3u * (96u - 64u - 7u));		// played from the second F at the latest
+	CHECK(eng.st.lc_kept >= 2);					// each LC from the post-access read
+	monitor_change_run(false, &r);
+	CHECK(r.cs.rx_late_entries + r.cs.rx_calls_resumed == 0 && sk.frames == 3u * 39u);	// silent from burst 40
+}
+
+// The stack tells the modem when a receive change ended its call (issue 1759): a call still on the air must be
+// reported again with its LC, and with digital monitor on (the slot lock stays open) or a core-only change (own ID,
+// key) nothing else does. A change that keeps the call (digital monitor on or off, a new talk target) doesn't
+static void test_rx_call_ended(void)
+{
+	memset(rd, 0, sizeof(rd));
+	t_us = 1000000;
+	hrc6000_dmr_init(&eng, &dev, &ops);
+	hrc6000_dmr_run(&eng);
+	dmr_call_init(&modem);
+	dmr_call_config_t cfg;
+	dmr_call_config_default(&cfg);
+	cfg.own_id = 1234;
+	cfg.cc = 2;
+	cfg.ts = 1;
+	cfg.rmo = true;
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	CHECK(dmr_call_start());
+	call_ends = 0;
+	cfg.ts = 2;		// a slot change: the lock stays open
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 1);
+	cfg.own_id = 1235;
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 2);
+	cfg.crypt_ctx = &call_ends;	// another key
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 3);
+	cfg.listen.any_cc = true;	// filters only
+	dmr_call_configure(&cfg);
+	cfg.talk_target.id = 91;
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 3);
+	cfg.listen.both_ts = false;	// digital monitor off: the lock closes, the call stays, so does the reception
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 3 && eng.lock_ts == 2);
+	cfg.ts = 1;		// a slot change with the lock closed: the lock alone no longer call_ends
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 4 && eng.lock_ts == 1);
+	cfg.listen.both_ts = true;	// digital monitor on again
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 4 && eng.lock_ts == 0);
+	// A call that fades (a gap, such as a receiver restart on a filter change) may still be on the air: the modem
+	// gives its LC again, or the rest of the call stays silent (bench: digital monitor on mid-call)
+	cfg.rmo = false;
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 5);
+	dmr_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .cc = 2, .ts = 1, .sync = DMR_SYNC_MS, .crc_ok = true,
+		.len = 12 };
+	dmr_lc_encode_full(call_lc, DMR_RS_MASK_VOICE_HEADER, h.payload);
+	dmr_event_t ev = { .kind = DMR_EV_BURST_RX, .burst = &h };
+	dmr_call_reset_stats();
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(5001);
+	dmr_call_stats_t st;
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && call_ends == 5);
+	dmr_call_poll(6000);	// faded out
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 1 && call_ends == 6);
+	// Digital monitor off with the call on the channel's slot: the call stays, nothing to tell
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(7001);
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 2 && call_ends == 6);
+	dmr_call_poll(8000);	// faded out
+	CHECK(call_ends == 7);
+	// ... with the call on the other slot: the stack now drops that slot, so the call ends and the modem is told
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	h.ts = 2;
+	h.sync = DMR_SYNC_TS2;	// direct mode TS2 sync: the slot is known
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(9001);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 3 && call_ends == 7);
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 8);
+	dmr_call_poll(10000);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 2 && call_ends == 8);	// ended at the change, not by a fade
+	// ... with the call in another color code: the same, the code filter now drops it
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	h.ts = 1;
+	h.cc = 3;
+	h.sync = DMR_SYNC_MS;
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(11001);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 4 && call_ends == 8);
+	cfg.listen.any_cc = false;
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 9);
+	dmr_call_poll(12000);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 2 && call_ends == 9);
+	// ... but not a call whose slot label is a guess (direct mode, MS sync): nothing drops it after the change, so
+	// ending it would only cut it and join it again
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	h.ts = 2;
+	h.cc = 2;
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(13001);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 5 && call_ends == 9);
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 9);
+	dmr_call_poll(14000);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 3 && call_ends == 10);	// it went on to its fade
+	// Any color code from the code in force and back (digital monitor on and off) keeps the sync: no restart, whose
+	// gap would end a call heard across it. Only a new code restarts (5.1)
+	eng.restart_pending = false;
+	hrc6000_dmr_set_cc_filter(&eng, -1);
+	hrc6000_dmr_set_cc_filter(&eng, (int8_t)eng.cc_cur);
+	CHECK(!eng.restart_pending);
+	hrc6000_dmr_set_cc_filter(&eng, (int8_t)((eng.cc_cur + 1) & 15));
+	CHECK(eng.restart_pending);
+	dmr_call_stop();
+	cfg.ts = 2;		// not running: nothing to tell
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 10);
+	hrc6000_dmr_halt(&eng);
+}
+
 // The CACH short LC (DMR_EV_SHORT_LC): read from page 2 0x2B-0x2F while both slots of a BS signal are received,
 // reported when it changes, and its CRC checked by the stack
 static void put_slc(uint32_t slc, uint8_t crc)
@@ -715,6 +943,8 @@ int main(void)
 	test_voice_lost();
 	test_late_reports();
 	test_late_entry();
+	test_monitor_slot_change();
+	test_rx_call_ended();
 	test_short_lc();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);

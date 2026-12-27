@@ -87,6 +87,8 @@ export const nxdnKind = {
 		// blank: the RX RAN, RAN 1 when that is every RAN
 		ranField("txRan", "editor.nxdn.tx_ran", { blank: (p) => txDefault(p.rxRan) }),
 	],
+	// a transmit key picked: the channel transmits scrambled (Clear: not)
+	encryptsTx: (c, p) => p?.txKeyId != null,
 	validate(c, p, problem) {
 		targetRange(c, problem);
 		if (p?.txKeyId != null && !this.txKeyOptions(c).includes(p.txKeyId))
@@ -103,6 +105,7 @@ export const nxdnKind = {
 			return v;
 		},
 		fields: [{ key: "unitId", label: "editor.nxdn.unit_id", type: "int", min: 0, max: UNIT_MAX, blank: 0, help: "editor.nxdn.unit_id_help" }],
+		unitFallback,
 		validate() {},
 	},
 };

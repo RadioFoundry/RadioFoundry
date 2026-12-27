@@ -7,10 +7,11 @@ mDNS / DNS-SD (docs/spec/mdns.md) and TFTP (docs/spec/tftp.md). Each test switch
   test_mdns          rfoundry-<id>.local resolves to the radio's address (the system resolver: mDNSResponder on macOS,
                      nss-mdns on Linux), and the _rfoundry-debug._udp instance is browsed and resolved to port 3334 with
                      its TXT record: with dns-sd (macOS) or python zeroconf, whichever is there; skips without both
-  test_tftp_read     info.txt, two reads of codeplug.bin identical, the current channel's record matching the view
-  test_tftp_write    with --allow-codeplug-write too: back up over TFTP, rename one channel, read it back, write the
-                     backup again and verify it byte for byte, as test_cps.py does
-                     over the CPS. The backup also goes to --codeplug-backup-dir
+  test_tftp_read     info.txt, one read of codeplug.bin checked against the fast codeplug protocol's block CRCs,
+                     the current channel's record matching the view
+  test_tftp_write    with --allow-codeplug-write and --full-transfer: codeplug.bin with the HIL zone's DMR channel
+                     renamed written whole and read back; the block CRCs show nothing else changed, and the fast
+                     protocol writes the old name back. No codeplug is saved to a file.
 
 Nothing is transmitted. Firmware with CONFIG_MDNS / CONFIG_TFTP (the features list says)."""
 import contextlib
@@ -28,9 +29,10 @@ import pytest
 
 from rfoundry_hil import as_int, host_network_kind, ppp_network, skip
 import cps_client
+import hil_zone
 import tftp_client
 
-from test_usb_network import INDIVIDUAL_NET, _udp_link
+from test_usb_network import INDIVIDUAL_NET, PERIPHERAL_NET, _udp_link
 
 QDMR = cps_client.REGIONS["qdmr"]
 IMAGE = 0xAEE60
@@ -47,8 +49,8 @@ def network_mode(radio):
         with ppp_network(radio, own_id) as (udp, _, radio_ip):
             yield udp, radio_ip, own_id
         return
-    host_ip = ipaddress.IPv4Address(INDIVIDUAL_NET | own_id)
-    radio_ip = str(ipaddress.IPv4Address(int(host_ip) ^ 1))
+    host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | own_id)
+    radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
     radio.link.usb_network(True)
     radio.link.close()
     udp = None
@@ -225,7 +227,10 @@ def _read_image(radio_ip):
 @pytest.mark.feature("tftp")
 @pytest.mark.usb_switch
 def test_tftp_read(radio):
+    """info.txt, and one GET of codeplug.bin checked against the flash by the fast codeplug protocol's block CRCs
+    (debuglink.md 3.20; a block read only where its CRC differs), back on USB serial after"""
     need(radio, "TFTP")
+    from test_cps import check_against_flash, fast
     core = radio.core()
     with network_mode(radio) as (udp, radio_ip, own_id):
         info = tftp_client.get(radio_ip, "info.txt").decode()
@@ -234,65 +239,66 @@ def test_tftp_read(radio):
         t0 = time.monotonic()
         a = _read_image(radio_ip)
         took = time.monotonic() - t0
-        b = _read_image(radio_ip)
-        d = cps_client.compare(a, b, QDMR, skip=())
-        assert not d, f"two reads differ at {len(d)} bytes, first {d[:4]}"
         v = udp.view(["net_svc"])
-        assert as_int(v.get("tftp.reads"), 0) >= 3 and as_int(v.get("tftp.timeouts"), 0) == 0, v
-        print(f"codeplug.bin: {IMAGE} bytes in {took:.1f} s; info.txt:\n{info}")
+        assert as_int(v.get("tftp.reads"), 0) >= 2 and as_int(v.get("tftp.timeouts"), 0) == 0, v
+    summed, read = fast(radio, lambda link: check_against_flash(link, a, QDMR))
+    print(f"codeplug.bin: {IMAGE} bytes in {took:.1f} s; fast protocol: {summed} block CRCs, {read} blocks read; "
+          f"info.txt:\n{info}")
     if core.get("codeplug") == "open-firmware" and core.get("vfo") != "1" and as_int(core.get("channel_number"), 0):
         ch = cps_client.decode_channel(a, as_int(core["channel_number"]))
         assert ch is not None and ch["name"] == core["channel_name"], (ch, core.get("channel_name"))
 
 
-def _pick_channel(image, core):
-    number = as_int(core.get("channel_number"), 0) if core.get("vfo") != "1" else 0
-    if number == 0 or cps_client.decode_channel(image, number) is None:
-        number = next((n for n in range(1, 1025) if cps_client.decode_channel(image, n)), 0)
-    return number
-
-
 @pytest.mark.feature("tftp")
 @pytest.mark.usb_switch
 @pytest.mark.codeplug_write
-def test_tftp_write(radio, backup_dir):
+@pytest.mark.hil_channels("dmr")
+def test_tftp_write(radio, pytestconfig):
+    """Opt-in (--full-transfer: codeplug.bin is the whole image, so a write is a whole-image round trip): GET
+    codeplug.bin, PUT it with the HIL zone's DMR channel renamed, GET it again and compare, and a wrong file refused.
+    Back on USB serial, the fast protocol's block CRCs, taken before, show only the record changed; it writes the old
+    name back and every block is as before."""
     need(radio, "TFTP")
-    core = radio.core()
-    with network_mode(radio) as (udp, radio_ip, own_id):
-        if as_int(udp.view(["net_svc"]).get("tftp.write_allowed"), 1) == 0:
-            skip("state", "TFTP codeplug writes are off on the radio (Settings > Connections)")
-        backup = _read_image(radio_ip)
-        again = _read_image(radio_ip)
-        d = cps_client.compare(backup, again, QDMR, skip=())
-        assert not d, f"two codeplug reads differ at {len(d)} bytes: not writing (first {d[:4]})"
-        os.makedirs(backup_dir, exist_ok=True)
-        path = os.path.join(str(backup_dir), f"codeplug-tftp-{time.strftime('%Y%m%d-%H%M%S')}.bin")
-        with open(path, "wb") as f:
-            f.write(backup[:IMAGE])
-        print(f"codeplug backup: {path} (restore: tools/tftp_client.py {radio_ip} put {path} codeplug.bin, or "
-              f"tools/cps_client.py write {path} in serial mode)")
-        number = _pick_channel(backup, core)
-        if number == 0:
-            skip("state", "no stored channel to edit")
-        old = cps_client.decode_channel(backup, number)["name"]
-        edited = bytearray(backup)
-        cps_client.set_channel_name(edited, number, "RadioFoundry TFTP" if old != "RadioFoundry TFTP" else "RadioFoundry TFTP 2")
-        changed = cps_client.compare(backup, edited, QDMR, skip=())
-        assert changed
-        try:
-            tftp_client.put(radio_ip, "codeplug.bin", bytes(edited[:IMAGE]), blksize=BLKSIZE)
+    if not pytestconfig.getoption("--full-transfer"):
+        skip("opt_in", "a TFTP codeplug write is a whole-image round trip: run with --full-transfer")
+    from test_cps import fast, fast_before, name_back, only_record_changed
+    radio.hil_channel("dmr")        # the channel renamed: the HIL zone's, never one of the user's
+    number = as_int(radio.core().get("channel_number"), 0)
+    before = fast(radio, lambda link: fast_before(link, number))
+    written = {}
+    # From the write on, the name goes back whatever fails: a channel left renamed would stay outside the HIL zone
+    try:
+        with network_mode(radio) as (udp, radio_ip, own_id):
+            if as_int(udp.view(["net_svc"]).get("tftp.write_allowed"), 1) == 0:
+                skip("state", "TFTP codeplug writes are off on the radio (Settings > Connections)")
+            t0 = time.monotonic()
+            first = _read_image(radio_ip)
+            t_get = time.monotonic() - t0
+            ch = cps_client.decode_channel(first, number)
+            assert ch and ch["name"] in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {ch}"
+            edited = bytearray(first)
+            cps_client.set_channel_name(edited, number, "HIL TFTP")
+            written["old"] = ch["name"]
+            t0 = time.monotonic()
+            try:
+                tftp_client.put(radio_ip, "codeplug.bin", bytes(edited[:IMAGE]), blksize=BLKSIZE)
+            except tftp_client.TftpError as e:
+                # docs/spec/tftp.md: a codeplug.bin write needs a staging area that holds the whole image
+                if "no staging area" in str(e):
+                    skip("no_hw", f"the radio has no staging area for a TFTP codeplug write ({e})")
+                raise
+            t_put = time.monotonic() - t0
             back = _read_image(radio_ip)
             d = cps_client.compare(edited, back, QDMR)
             assert not d, f"read back differs at {len(d)} bytes, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
             v = udp.view(["net_svc"])
             assert as_int(v.get("tftp.writes"), 0) >= 1, v
-        finally:
-            tftp_client.put(radio_ip, "codeplug.bin", bytes(backup[:IMAGE]), blksize=BLKSIZE)
-            restored = _read_image(radio_ip)
-            d = cps_client.compare(backup, restored, QDMR)
-            assert not d, f"RESTORE FAILED at {len(d)} bytes: write {path} back"
-            print(f"codeplug restored and verified ({len(changed)} bytes had been changed)")
-        # a wrong file is refused and changes nothing
-        with pytest.raises(tftp_client.TftpError):
-            tftp_client.put(radio_ip, "codeplug.bin", b"\x00" * 1000, blksize=BLKSIZE)
-        assert not cps_client.compare(backup, _read_image(radio_ip), QDMR)
+            # a wrong file is refused and changes nothing (the block CRCs below)
+            with pytest.raises(tftp_client.TftpError):
+                tftp_client.put(radio_ip, "codeplug.bin", b"\x00" * 1000, blksize=BLKSIZE)
+        fast(radio, lambda link: only_record_changed(link, before, number, edited))
+    finally:
+        if "old" in written:
+            fast(radio, lambda link: name_back(link, number, written["old"], before))
+    print(f"TFTP: GET {IMAGE} bytes in {t_get:.1f} s, PUT {IMAGE} in {t_put:.1f} s, GET again; fast protocol: "
+          f"{3 * len(before[0])} block CRCs and the name back")

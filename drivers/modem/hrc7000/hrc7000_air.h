@@ -25,6 +25,10 @@
 #include "hrc7000_dmr.h"
 #include "hal_air.h"
 #include "hal_baseband.h"
+#include "hal_traits.h"
+
+// P25 and NXDN transmit as samples through the FM transmit buffers (10.3), on a board that gives the measured path
+#define HRC7000_AIR_PCM		(CONFIG_AIR && RFOUNDRY_AIR_PCM_TX && (CONFIG_P25 || CONFIG_NXDN))
 
 #if CONFIG_AIR
 #include "air/air_softmodem.h"
@@ -41,19 +45,40 @@
 #define HRC7000_AIR_TIME_US	2000	// t_us accuracy: interrupt latency; the receive delay through the chips is not measured
 #define HRC7000_AIR_RATE_HZ	8000u
 #define HRC7000_AIR_RX_LO_HZ	0u	// with the band-pass off (10.1: not measured)
-#define HRC7000_AIR_RX_HI_HZ	3000u	// the copy's low-pass (10.1: not measured)
+#define HRC7000_AIR_RX_HI_HZ	2650u	// the copy's -3 dB edge through the RF chip, flat (10.1)
 #define HRC7000_AIR_DMR_DEV_HZ	1820u	// outer deviation the board's DMR modulation bytes give (measured, 10.3), not
 					// DMR's nominal 1944 Hz
 
 // The large buffers. The board hands over memory the DMR slot engine leaves unused while the chip is held (its event
 // queue), so a session costs no RAM of its own: hence may_alias
+#if HRC7000_AIR_PCM
+// A shaped transmission's state
 typedef struct {
-	int16_t ring[HRC7000_AIR_RING];
+	air_softmodem_tx_t filter;
+	uint32_t mask, bw, coef, mod, audio;	// the chip's FM set-up before it
+	int16_t samples[10];	// one symbol's, at 24 kHz: n of them, at the next to send
+	uint8_t at, n;
+	uint16_t pos;		// the next symbol in the queue's first chunk
+	uint8_t idle_at;
+	uint8_t drain;		// ticks left until the filter's rest is out (0: not ending)
+	volatile uint8_t free;	// the TX RAM half to fill (1 or 2), 0 none
+	uint8_t last;		// FM_ADDR_SW's half at the last tick
+} hrc7000_air_pcm_t;
+#endif
+
+typedef struct {
+	union {
+		int16_t ring[HRC7000_AIR_RING];
+#if HRC7000_AIR_PCM
+		hrc7000_air_pcm_t pcm;	// while pcm_on
+#endif
+	};
 	air_tx_chunk_t txq[HRC7000_AIR_TXQ];
 } __attribute__((may_alias)) hrc7000_air_buf_t;
 
 typedef struct {
 	uint8_t kind;		// air_event_kind_t
+	uint8_t arg;		// TX_DONE: 1 after a stall
 	uint32_t t_us;
 } hrc7000_air_ev_t;
 
@@ -84,6 +109,7 @@ typedef struct hrc7000_air {
 	const hrc7000_dmr_ops_t *ops;
 	hrc7000_air_buf_t *buf;
 	air_softmodem_t *sm;
+	const hal_baseband_t *tap_desc;	// the copy's path as the board gives it (rx_hp_hz, rx_eq), NULL: flat
 
 	// The receive copy (a tap or a session's receiver)
 	bool tap;		// the hal_baseband_t tap is open (no session)
@@ -114,6 +140,7 @@ typedef struct hrc7000_air {
 	uint8_t last_half;
 	uint8_t last_byte;
 	volatile uint8_t txq_head, txq_tail;
+	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;
@@ -122,6 +149,13 @@ typedef struct hrc7000_air {
 	uint32_t t_begin;
 	bool mod_saved;
 	uint32_t mod_bias;	// RF_MOD_BIAS before tx_begin
+#if HRC7000_AIR_PCM
+	// The board's measured sample path for a profile on the channel being keyed (its transmit fields); NULL, or a NULL
+	// answer: the physical layer sends it. The board's modem glue sets it after hrc7000_air_init
+	const hal_baseband_t *(*tx_path)(const air_profile_t *p);
+	volatile bool pcm_on;	// the transmission is a shaped one
+	volatile bool pcm_busy;	// the modem task is in its state (the ring's memory)
+#endif
 
 	hrc7000_air_stats_t st;
 } __attribute__((may_alias)) hrc7000_air_t;
@@ -133,9 +167,10 @@ uint32_t hrc7000_air_tx_fit(const air_profile_t *p);
 // HRC7000_AIR_DMR_DEV_HZ (deviation is linear in them, 10.2), the bias bits kept
 uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias);
 
-// buf and sm: memory the board lends while the chip is held (the slot engine's queues)
+// buf and sm: memory the board lends while the chip is held (the slot engine's queues); tap_desc: the board's
+// description of the copy's path (NULL: flat)
 void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t *ops, hrc7000_air_buf_t *buf,
-		      air_softmodem_t *sm);
+		      air_softmodem_t *sm, const hal_baseband_t *tap_desc);
 
 // The tap (hal_baseband_t receive). The chip in DMR with the slot engine halted (task level)
 bool hrc7000_air_tap_start(hrc7000_air_t *a);

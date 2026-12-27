@@ -69,10 +69,10 @@ typedef struct {
 	bool (*dmr_enter)(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain);
 	// Received voice that the chip doesn't announce per burst (the HR_C5000): the engine starts the chip's decoder
 	// when a call begins, reads the voice port at the timeslot ticks and stops the decoder when the call ends.
-	// rx_voice_read gives one burst's three AMBE+2 air frames (27 bytes) and returns how many of them have a C0 code
-	// word with at most one bit error (0-3), -1 if the read failed. Both NULL: voice comes with the per-burst reports
-	// (the HR_C6000)
-	int (*rx_voice_read)(hrc_t *dev, uint8_t out[27]);
+	// rx_voice_read reads the voice port, one burst's three AMBE+2 air frames (27 bytes), and nothing else (it may run
+	// from an interrupt above the modem level); false if the read failed. Both NULL: voice comes with the per-burst
+	// reports (the HR_C6000)
+	bool (*rx_voice_read)(hrc_t *dev, uint8_t out[27]);
 	void (*rx_decode)(hrc_t *dev, bool on);
 	// Page 2 address of the last CACH short LC the chip assembled (36 bits, MSB first: 28 bits then the CRC-8); 0 =
 	// not known for this chip, none reported
@@ -88,10 +88,23 @@ struct hrc {
 	const hrc_bus_t *bus;
 	const hrc_chip_t *chip;
 	bool rx_iq_straight;	// HR_C6000: 4:0x01 bit 6 clear, receive I and Q not swapped (hrc6000_rx_iq_swap)
+	uint8_t mic_in;		// HR_C6000: the 4:0xE0 input bits the microphone is wired to, 0 = LINEIN1 (hrc6000_mic_input)
 };
 
 // Bind a chip driver's description to a bus. Called by hrc6000_attach and hrc5000_attach, not by the boards
 void hrc_attach(hrc_t *dev, const hrc_bus_t *bus, const hrc_chip_t *chip);
+
+// The chip's voice is read at the ticks (rx_voice_read). A build has one chip, so it is a constant there (Makefile,
+// from the driver in BOARD_DIRS) and the other chip's receive code isn't built; host tests run both
+static inline bool hrc_voice_at_ticks(const hrc_t *dev)
+{
+#ifdef RFOUNDRY_HRC_VOICE_AT_TICKS
+	(void)dev;
+	return RFOUNDRY_HRC_VOICE_AT_TICKS;
+#else
+	return dev->chip->rx_voice_read != NULL;
+#endif
+}
 
 // --- Register access (the page is the caller's: HRC_PAGE_SYS is mapped to the chip's configuration page) ---
 bool hrc_write(hrc_t *dev, uint8_t page, uint8_t reg, uint8_t val);
@@ -111,6 +124,9 @@ bool hrc_set_dmr_id(hrc_t *dev, uint32_t id);
 bool hrc_set_mod_gain(hrc_t *dev, uint8_t mod2, uint8_t mod1);
 // The DMR microphone gain, through the chip's own register
 bool hrc_set_mic_gain(hrc_t *dev, uint8_t gain);
+// The codec's microphone input (4:0xE0 bit 6), the register's other bits kept: off while a TX tone or the sub-audio
+// tail goes out, so nothing said reaches the air
+bool hrc_mic(hrc_t *dev, bool on);
 // The vocoder buffer flush (modem-hrc6000.md 3, step 5): 128 bytes of 0x7F to page 3
 bool hrc_flush_vocoder(hrc_t *dev);
 // The prompt tone FIFO (modem-hrc6000.md 8.1): 16-bit samples at 8 kHz to the codec's DAC, 64 deep, drained by the

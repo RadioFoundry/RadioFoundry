@@ -14,6 +14,7 @@ void hrc_attach(hrc_t *dev, const hrc_bus_t *bus, const hrc_chip_t *chip)
 	dev->bus = bus;
 	dev->chip = chip;
 	dev->rx_iq_straight = false;
+	dev->mic_in = 0;
 }
 
 static uint8_t page_of(const hrc_t *dev, uint8_t page)
@@ -79,6 +80,15 @@ bool hrc_set_mod_gain(hrc_t *dev, uint8_t mod2, uint8_t mod1)
 bool hrc_set_mic_gain(hrc_t *dev, uint8_t gain)
 {
 	return dev->chip->set_mic_gain(dev, gain);
+}
+
+bool hrc_mic(hrc_t *dev, bool on)
+{
+	uint8_t e0;
+	if (!hrc_read(dev, HRC_PAGE_SYS, 0xE0, &e0)) {
+		return false;
+	}
+	return hrc_write(dev, HRC_PAGE_SYS, 0xE0, (uint8_t)(on ? (e0 | 0x40u) : (e0 & ~0x40u)));
 }
 
 bool hrc_flush_vocoder(hrc_t *dev)

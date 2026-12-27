@@ -51,6 +51,10 @@ typedef struct {
 	// The signal is gone (no syncs, a gap in the symbols, the head hook's 0 on a unit behind one it took): searching
 	// again. Not called for a sync the head hook never agreed to
 	void (*rx_lost)(void *ctx);
+	// At every lock, the frame_syms symbols before the new frame (a call's first frame whose sync was lost): symbol
+	// k at index k of f->hard for k >= from (below from: the new frame's start); from = frame_syms when none are
+	// held. NULL = not wanted; needs a history buffer (air_framer_prior)
+	void (*rx_prior)(const air_frame_t *f, uint16_t from, void *ctx);
 } air_mode_t;
 
 typedef struct {
@@ -90,6 +94,8 @@ typedef struct {
 	uint32_t t_frame;		// time of the unit's first symbol
 	uint32_t t_sym;			// time of the symbol in hand
 	air_framer_stats_t stats;
+	uint8_t *prior;			// the last frame_syms symbols, a ring (rx_prior), or NULL
+	uint16_t prior_at;
 	// Transmit: the chunk being filled
 	bool tx_double;			// each symbol goes out twice (a profile at half the provider's rate)
 	air_tx_chunk_t txc;
@@ -99,8 +105,12 @@ typedef struct {
 // buf_syms: the mode's longest unit, or less when it takes long units in pieces; never under 2 x AIR_SYNC_SYMS_MAX
 void air_framer_init(air_framer_t *fr, const air_mode_t *mode, void *ctx, uint8_t *hard, int8_t *soft,
 		     uint16_t buf_syms);
+// The history rx_prior reads: (frame_syms + 3) / 4 bytes. After air_framer_init
+void air_framer_prior(air_framer_t *fr, uint8_t *buf);
 // Back to searching with nothing remembered (a retune, the start of a session). Never calls rx_lost
 void air_framer_rx_reset(air_framer_t *fr);
+// The same, and a signal in hand ends: rx_lost (from the task that calls air_framer_rx)
+void air_framer_rx_end(air_framer_t *fr);
 // A received chunk (the provider's AIR_EV_RX). Calls the mode's hooks from inside
 void air_framer_rx(air_framer_t *fr, const air_chunk_t *c);
 // True while frames are being cut (a sync was found and the signal is not lost)

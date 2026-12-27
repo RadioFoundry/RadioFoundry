@@ -151,6 +151,7 @@ Ids are only appended and never reused. A kind and a system type that belong tog
 | 3 | P25 trunked | P25T | `CONFIG_P25_TRUNK` and a board whose air interface receives P25; receive, and transmit where the system allows it ([p25-trunking.md](p25-trunking.md) 5, 7) | [p25-codeplug.md](p25-codeplug.md) |
 | 4 | NXDN conventional | NXDN | `CONFIG_NXDN` and a board whose air interface carries NXDN (`radio_nxdn_fits`) | [nxdn-codeplug.md](nxdn-codeplug.md) |
 | 5 | Conventional DMR AES-256 | AES | `CONFIG_DMR_AES` | See below |
+| 103 | YSF (C4FM), DN and VW voice | YSF | `CONFIG_YSF` and a board whose air interface carries YSF (`radio_ysf_fits`) | [ysf-codeplug.md](ysf-codeplug.md) |
 
 | System type | Name | Short | Built when | Spec |
 |---|---|---|---|---|
@@ -283,6 +284,11 @@ Key 0x0100 + n, n = 0-254 (0xFF is "none" in a tag).
 Listen only is a per-system choice of the user. It is not a sharing rule: a share carries the flag as set (8), and a
 receiver never forces it. A channel's own TX flag (2.1) still applies on a system that allows the transmit side.
 
+A type's mode module may name network IDs the radio refuses to transmit on (`noTx(fields)`). For such a system the
+editor shows listen only, locks the Transmit choice, hides the fields only a transmitter reads (the module marks them
+`txOnly`) and writes the flag clear on save and export. The firmware enforces the rule whatever is stored. The P25
+trunked type's IDs are in [p25-codeplug.md](p25-codeplug.md) 3.
+
 ### 7.2 System entries
 
 Key 0x0200 + n, n = 0-255: the parts of a system that come in numbers. Each entry names its system and a class, so one
@@ -324,7 +330,26 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
 
 - The Codeplug Editor shows a secret only as set or not set until the user asks to see it, and leaves secrets out of
   a file export unless the user turns secrets on for that export and confirms it. Codeplug attachments in diagnostic
-  reports omit secrets.
+  reports omit secrets. The Tools page has two conversions of a backup: one leaves secrets out, and
+  a second one includes them. The second's name says so and warns that anyone with the file can read them; it asks
+  nothing more.
+- Bytes behind the entries of a settings area can hold secrets of an earlier version of it. Every export and report
+  writes the area again from its entries, also when secrets are included, so those bytes are erased.
+- A settings area that the editor can't read (damaged, a later version's, or other firmware's data) may hold secrets
+  it can't count. An export without secrets and a report leave out the whole area.
+  A later version's takes no edits: the editor keeps the codeplug as unsaved when a saved file lacks one.
+- The settings ring and the sector journal in a flash dump ([settings-store.md](settings-store.md) 1) can hold privacy
+  keys and a copy of the settings area. A radio keeps them inside the codeplug's span, or below the codeplug's
+  address. When the editor or either conversion opens a file, it blanks the ones inside the span and takes nothing
+  from below the codeplug. Both conversions refuse a backup with no codeplug
+  where the radio keeps one.
+- Parts of the codeplug with no field in the layout ([open-firmware-cps.md](open-firmware-cps.md) 7.2-7.5), record
+  slots not in use and the bytes after the end of a zone or a list can hold what another firmware left there, its keys
+  among it, because RadioFoundry writes only the records it uses. Every file export, report and backup conversion
+  erases them (`codeplug/unused.js`), also when secrets are included. They erase the programming password, the DTMF
+  kill and wake codes and the boot PIN too, and turn the PIN off. The other fields of the layout stay as they are, also
+  those RadioFoundry doesn't use (device info, the other DTMF signaling fields), and so do the areas of a DMR ID
+  database with a header the editor can't read.
 - Zone and channel sharing carries a system's secrets only at the system's "whole system with key" level, and only
   when the sender turns keys on for that share ([zone-share.md](zone-share.md)).
 - A firmware reads them only for the mode module that uses them; the debug link never shows one.

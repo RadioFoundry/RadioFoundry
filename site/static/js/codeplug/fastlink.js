@@ -12,9 +12,11 @@ import { note } from "../diag.js";
 export const BLOCK = 4096;
 const CMD = 0x1C;
 const OP = { INFO: 0, SUMS: 1, READ: 2, BEGIN: 3, BLOCK: 4, DATA: 5, END: 6, COMMIT: 7, STATUS: 8, ABORT: 9 };
-export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9 };
+export { CMD as FAST_CMD, OP as FAST_OP };
+const LOOKS = new Set([OP.INFO, OP.SUMS, OP.READ, OP.STATUS]);	// change nothing: a lost answer is asked for again
+export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9, BASE: 10 };
 const WINDOW = 8;		// DATA requests in flight (3.6)
-const FORMAT_LZ4 = 1, FORMAT_BLANK = 2;
+const FORMAT_LZ4 = 1, FORMAT_BLANK = 2, FORMAT_PATCH = 3;
 export const BLANK_CRC = 0xF154670A;
 
 export class FastError extends Error {
@@ -27,6 +29,7 @@ export class FastError extends Error {
 
 const u16 = (n) => [n & 0xFF, (n >> 8) & 0xFF];
 const isBlank = (b) => b.every((x) => x === 0xFF);
+const lostAnswer = (e) => e instanceof FastError && e.status === "no answer";
 
 export class FastLink {
 	// link: the debug link client (flasher/link.js Link): its stream, sequence counter and wait
@@ -35,6 +38,8 @@ export class FastLink {
 		this.s = link.s;
 		this.wire = 0;		// bytes sent and received, for the log and the tests
 		this.requests = 0;
+		this.patched = 0;	// blocks sent as patches
+		this.encoded = new WeakMap();	// block bytes -> { base, out }: the plan's encode, used again by the write
 	}
 
 	next() {
@@ -62,7 +67,7 @@ export class FastLink {
 	// commit running) is waited out for a few seconds
 	async op(what, payload, { timeout } = {}) {
 		const until = Date.now() + 5000;
-		for (;;) {
+		for (let lost = 0; ;) {
 			this.s.clear();
 			const seq = this.next();
 			const f = frame(CMD, seq, Uint8Array.from(payload));
@@ -73,6 +78,7 @@ export class FastLink {
 			// a radio that went away while it was asked (unplugged, restarted) is a lost connection, as a write to it
 			// would say (link.js SerialStream.write), not a radio that won't answer
 			if (!r && this.s.lost) throw new DOMException("The device has been lost.", "NetworkError");
+			if (!r && LOOKS.has(payload[0]) && lost++ < 1) continue;
 			if (!r) throw new FastError(what, "no answer");
 			if (r.status === 3 && Date.now() < until) {
 				await sleep(20);
@@ -94,7 +100,7 @@ export class FastLink {
 		}
 		if (d.length < 26 || d[0] !== 1) return null;
 		this.limits = {
-			version: d[0], staging: !!(d[1] & 1), writable: !!(d[1] & 2), block: u16le(d, 2), sums: d[4], data: d[5],
+			version: d[0], staging: !!(d[1] & 1), writable: !!(d[1] & 2), patch: !!(d[1] & 4), block: u16le(d, 2), sums: d[4], data: d[5],
 			read: u16le(d, 6), eeSize: u32le(d, 8), flashStart: u32le(d, 12), end: u32le(d, 16), base: u32le(d, 20),
 			stageMax: u16le(d, 24),
 		};
@@ -137,29 +143,73 @@ export class FastLink {
 		throw new FastError("read", "changing", 0);
 	}
 
+	// A lost answer may mean the session opened, and a second BEGIN would be refused: end it and open it again
 	async begin(staged) {
-		const d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0]);
+		let d;
+		try {
+			d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0]);
+		} catch (e) {
+			if (!lostAnswer(e)) throw e;
+			note("fast write: BEGIN answer lost, session ended and opened again");
+			await this.abort();
+			d = await this.op("begin", [OP.BEGIN, staged ? 1 : 0]);
+		}
 		return u16le(d, 0);
 	}
 
+	// The stream a block goes as: a patch of base (the radio's bytes of the block now) when the radio takes them and
+	// it's shorter, else plain. {format, stream}
+	encode(bytes, base) {
+		const hit = this.encoded.get(bytes);
+		if (hit && hit.base === base) return hit.out;
+		const plain = encodeBlock(bytes);
+		let out = { format: FORMAT_LZ4, stream: plain };
+		if (base && this.limits?.patch) {
+			const patch = encodeBlock(bytes, base);
+			if (patch.length < plain.length) out = { format: FORMAT_PATCH, stream: patch, plain };
+		}
+		this.encoded.set(bytes, { base, out });
+		return out;
+	}
+
 	// One block: BLOCK, its stream in DATA windows of 8, then END. A window that goes wrong sends the block again,
-	// one DATA at a time (3.6)
-	async write(addr, bytes) {
+	// one DATA at a time (3.6), and so does a lost BLOCK or END answer (3.4). base: the radio's bytes of the block as
+	// the host last saw them (CRC checked against SUMS), for a patch; a radio whose block turns out to be another
+	// refuses it and gets the plain stream
+	async write(addr, bytes, base = null) {
 		const crc = crc32(bytes);
-		if (isBlank(bytes)) {
-			await this.op("block", [OP.BLOCK, ...le32(addr), FORMAT_BLANK, 0, 0, ...le32(crc)]);
-			await this.op("end", [OP.END], { timeout: 5000 });
-			return 0;
+		const blank = isBlank(bytes);
+		const enc = blank ? null : this.encode(bytes, base);
+		let format = blank ? FORMAT_BLANK : enc.format, stream = blank ? new Uint8Array(0) : enc.stream;
+		for (let window = WINDOW, lost = 0; ;) {
+			const head = [OP.BLOCK, ...le32(addr), format, ...u16(stream.length), ...le32(crc)];
+			try {
+				await this.op("block", format === FORMAT_PATCH ? [...head, ...le32(crc32(base))] : head);
+				if (!blank && !(await this.data(stream, window))) {
+					if (window === 1) throw new FastError("data", "refused", REASON.STREAM);
+					note("fast write: window failed, block sent again one DATA at a time", { addr });
+					window = 1;
+					continue;
+				}
+				// END writes the flash: a sector erase can take 400 ms, two of them in direct mode
+				await this.op("end", [OP.END], { timeout: 5000 });
+			} catch (e) {
+				// END after a lost answer is refused: the block is sent again. A patch whose block the lost END
+				// wrote no longer matches its base, and BASE sends it whole
+				if (lostAnswer(e) && lost++ < 2) {
+					note(`fast write: ${e.what.toUpperCase()} answer lost, block sent again`, { addr });
+					continue;
+				}
+				// BASE at BLOCK, or at END when the block changed while the patch decoded (the VFO moved)
+				if (!(e instanceof FastError && e.reason === REASON.BASE && format === FORMAT_PATCH)) throw e;
+				note("fast write: the radio's block isn't the one the patch was made against, sent whole", { addr });
+				format = FORMAT_LZ4;
+				stream = enc.plain || encodeBlock(bytes);
+				continue;
+			}
+			break;
 		}
-		const stream = encodeBlock(bytes);
-		for (let window = WINDOW; ; window = 1) {
-			await this.op("block", [OP.BLOCK, ...le32(addr), FORMAT_LZ4, ...u16(stream.length), ...le32(crc)]);
-			if (await this.data(stream, window)) break;
-			if (window === 1) throw new FastError("data", "refused", REASON.STREAM);
-			note("fast write: window failed, block sent again one DATA at a time", { addr });
-		}
-		// END writes the flash: a sector erase can take 400 ms, two of them in direct mode
-		await this.op("end", [OP.END], { timeout: 5000 });
+		if (format === FORMAT_PATCH) this.patched++;
 		return stream.length;
 	}
 
@@ -185,8 +235,21 @@ export class FastLink {
 		return true;
 	}
 
+	// A lost answer: STATUS tells whether the COMMIT came (committing, done or failed) or the session still waits for it
 	async commit() {
-		await this.op("commit", [OP.COMMIT], { timeout: 5000 });
+		for (let lost = 0; ;) {
+			try {
+				await this.op("commit", [OP.COMMIT], { timeout: 5000 });
+				return;
+			} catch (e) {
+				if (!lostAnswer(e) || lost++ >= 2) throw e;
+			}
+			const st = await this.status();
+			if (st.state === 3 || st.state === 4) return;
+			if (st.state === 5) throw new FastError("commit", 7, st.reason);
+			if (st.state !== 1) throw new FastError("commit", "no answer");
+			note("fast write: COMMIT answer lost before it came, sent again");
+		}
 	}
 
 	async status() {

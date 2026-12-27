@@ -6,7 +6,7 @@
 #include "config.h"
 #if CONFIG_DMR
 #include "dmr_md380.h"
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 #endif
 #include "board.h"
 
@@ -59,10 +59,10 @@ bool md380_diag_line(uint8_t i, char *buf, uint8_t len)
 	}
 #if CONFIG_DMR
 	// The DMR modem counters first (bring-up), then the board readings
-	if (i < STM32_HRC_DMR_DIAG_LINES) {
-		return stm32_hrc_dmr_stats_line(i, buf, len);
+	if (i < HRC_GLUE_DMR_DIAG_LINES) {
+		return hrc_glue_dmr_stats_line(i, buf, len);
 	}
-	i -= STM32_HRC_DMR_DIAG_LINES;
+	i -= HRC_GLUE_DMR_DIAG_LINES;
 #endif
 	out_t o = { buf, buf + len - 1 };
 	md380_radio_diag_t d;
@@ -161,8 +161,8 @@ bool md380_diag_line(uint8_t i, char *buf, uint8_t len)
 		break;
 #if CONFIG_DMR
 	case 10: {	// DMR PCM audio: blocks, overruns, blocks dropped
-		stm32_i2s_pcm_stats_t a;
-		stm32_i2s_pcm_stats(&a);
+		hrc_pcm_stats_t a;
+		hrc_pcm_stats(&a);
 		put(&o, "aud blk ");
 		put_u(&o, a.blocks);
 		put(&o, " ov ");
@@ -182,8 +182,8 @@ bool md380_diag_line(uint8_t i, char *buf, uint8_t len)
 void md380_diag_reset(void)
 {
 #if CONFIG_DMR
-	stm32_hrc_dmr_stats_reset();
-	stm32_i2s_pcm_reset_stats();
+	hrc_glue_dmr_stats_reset();
+	hrc_pcm_reset_stats();
 #endif
 }
 

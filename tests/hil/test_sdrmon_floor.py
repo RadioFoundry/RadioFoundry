@@ -7,7 +7,12 @@ key-ups every few ms, 35 ms bursts and 5-40 ms ramps on a radio whose bursts wer
 import os
 import sys
 
-import numpy as np
+from rfoundry_hil import skip
+
+try:
+    import numpy as np
+except ImportError:
+    skip("bench", "numpy is not installed", module=True)
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools", "bench"))
 import sdrmon  # noqa: E402
