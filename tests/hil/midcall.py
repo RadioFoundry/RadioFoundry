@@ -257,19 +257,19 @@ def channels(kind, monitor_last=False, n=1):
     channel into a call and out of it again. monitor_last: the second run with digital monitor on, its calls to a talk
     group the channels don't list"""
     a, b = (next(k for k, v in CHANNELS.items() if v[:2] == (kind, x)) for x in "AB")
-    calls = {"a1": Call(n, kind, "A", 1.5, whole(kind, 450)), "b1": Call(n + 1, kind, "B", 3.0, 360),
-             "b2": Call(n + 2, kind, "B", 13.2, 180)}
+    calls = {"a1": Call(n, kind, "A", 1.5, whole(kind, 414)), "b1": Call(n + 1, kind, "B", 3.0, 360),
+             "b2": Call(n + 2, kind, "B", 12.0, 180)}
     first = Run("channels", calls, (
         Step("on the channel before the call", 0, a, ("a1",)),
-        Step("from a call into another", 4.5, b, ("b1",)),
-        Step("back into the first call, to its end", 7.7, a, ("a1",)),
-        Step("back to the other channel, its call over, then the next call", 12.0, b, ("b2",))), 18.3)
+        Step("from a call into another", 4.0, b, ("b1",)),
+        Step("back into the first call, to its end", 7.0, a, ("a1",)),
+        Step("back to the other channel, its call over, then the next call", 11.0, b, ("b2",))), 17.1)
     m, tg = monitor_last, OTHER_TG if monitor_last else TG
-    calls = {"a2": Call(n + 3, kind, "A", 1.5, 360, tg), "b3": Call(n + 4, kind, "B", 9.6, 180, tg)}
+    calls = {"a2": Call(n + 3, kind, "A", 1.5, 360, tg), "b3": Call(n + 4, kind, "B", 8.0, 180, tg)}
     return [first, Run("channels, idle" + (", monitor on" if m else ""), calls, (
         Step("on an idle channel", 0, b, monitor=m),
-        Step("from an idle channel into a call", 3.5, a, ("a2",), monitor=m),
-        Step("from a call to an idle channel, then a call there", 6.6, b, ("b3",), monitor=m)), 14.7)]
+        Step("from an idle channel into a call", 3.0, a, ("a2",), monitor=m),
+        Step("from a call to an idle channel, then a call there", 6.0, b, ("b3",), monitor=m)), 13.1)]
 
 
 def settings(n=11):
@@ -290,19 +290,19 @@ def settings(n=11):
 def monitor_during(kind, n):
     """Digital monitor turned on and off during calls to talk groups the channel doesn't list, and on before calls"""
     key, chan = ("RB" if kind == "repeater" else "DB"), "B"
-    calls = {"m1": Call(n, kind, chan, 25 * BURST_S, 504, OTHER_TG)}
+    calls = {"m1": Call(n, kind, chan, 25 * BURST_S, 396, OTHER_TG)}
     steps = [Step("monitor off, another talk group's call", 0, key, (), ("m1",)),
-             Step("monitor on during the call", 4.2, key, ("m1",), monitor=True),
-             Step("monitor off during the call, on to its end", 7.6, key, ("m1",), goes_on=True)]
+             Step("monitor on during the call", 3.6, key, ("m1",), monitor=True),
+             Step("monitor off during the call, on to its end", 6.6, key, ("m1",), goes_on=True)]
     if kind == "direct":
-        return Run("monitor during a call", calls, tuple(steps), 13.0)
-    calls.update(m2=Call(n + 1, kind, chan, 232 * BURST_S, 108, OTHER_TG_2),
-                 m3=Call(n + 2, kind, chan, 300 * BURST_S, 180, OTHER_TG, 2),
-                 m4=Call(n + 3, kind, chan, 382 * BURST_S, 180, OTHER_TG_2))
-    steps += [Step("monitor off, the next call", 13.0, key, (), ("m2",)),
-              Step("monitor on before a call on the other slot", 16.8, key, ("m3",), monitor=True),
-              Step("monitor still on, a call on the channel's slot", 22.4, key, ("m4",), monitor=True)]
-    return Run("monitor during calls", calls, tuple(steps), 28.0)
+        return Run("monitor during a call", calls, tuple(steps), 10.9)
+    calls.update(m2=Call(n + 1, kind, chan, 196 * BURST_S, 108, OTHER_TG_2),
+                 m3=Call(n + 2, kind, chan, 264 * BURST_S, 180, OTHER_TG, 2),
+                 m4=Call(n + 3, kind, chan, 346 * BURST_S, 180, OTHER_TG_2))
+    steps += [Step("monitor off, the next call", 10.84, key, (), ("m2",)),
+              Step("monitor on before a call on the other slot", 14.64, key, ("m3",), monitor=True),
+              Step("monitor still on, a call on the channel's slot", 20.24, key, ("m4",), monitor=True)]
+    return Run("monitor during calls", calls, tuple(steps), 25.84)
 
 
 def in_step(name, slot, others, n):
@@ -342,25 +342,25 @@ def monitor(n=21):
     superframe; monitor on and off during a call; two calls at once"""
     def at(burst):
         return burst * BURST_S
-    calls = {"a": Call(n, "repeater", "A", at(17), 918, OTHER_TG),
-             "b": Call(n + 1, "repeater", "B", at(17), 918, OTHER_TG, 2)}
+    calls = {"a": Call(n, "repeater", "A", at(17), 828, OTHER_TG),
+             "b": Call(n + 1, "repeater", "B", at(17), 828, OTHER_TG, 2)}
     # The channel change comes at another point of the superframe each time: 0, 60, 120, 180 and 240 ms into it
     arrive = Run("arriving with monitor on", calls, (
         Step("monitor off, a call on the other slot", 0, "RB"),
         Step("arrive, slot 1 (0 ms)", 3.0, "RA", ("a",), monitor=True),
-        Step("arrive, slot 2 and its talk group (60 ms)", 6.3, "RB2", ("b",), monitor=True, tg=OTHER_TG),
-        Step("arrive, slot 1 and its talk group (120 ms)", 9.6, "RA", ("a",), monitor=True, tg=OTHER_TG),
-        Step("arrive, the other slot (180 ms)", 12.9, "RB", ("b",), monitor=True),
-        Step("arrive, slot 1 (240 ms)", 16.2, "RA", ("a",), monitor=True)), 19.4)
-    calls = {"o": Call(n + 6, "repeater", "B", at(25), 504, OTHER_TG, 2),
-             "own": Call(n + 11, "repeater", "B", at(195), 378)}
+        Step("arrive, slot 2 and its talk group (60 ms)", 5.94, "RB2", ("b",), monitor=True, tg=OTHER_TG),
+        Step("arrive, slot 1 and its talk group (120 ms)", 8.88, "RA", ("a",), monitor=True, tg=OTHER_TG),
+        Step("arrive, the other slot (180 ms)", 11.82, "RB", ("b",), monitor=True),
+        Step("arrive, slot 1 (240 ms)", 14.76, "RA", ("a",), monitor=True)), 17.6)
+    calls = {"o": Call(n + 6, "repeater", "B", at(25), 450, OTHER_TG, 2),
+             "own": Call(n + 11, "repeater", "B", at(177), 378)}
     other = Run("monitor, the other slot and the channel's own calls", calls, (
         Step("monitor off, the other slot's call", 0, "RB"),
-        Step("monitor on during the other slot's call", 4.2, "RB", ("o",), monitor=True),
-        Step("monitor off during the other slot's call", 7.6, "RB"),
-        Step("monitor off, a call to the channel's talk group", 10.4, "RB", ("own",)),
-        Step("monitor on during that call", 14.4, "RB", ("own",), monitor=True, goes_on=True),
-        Step("monitor off during that call, on to its end", 16.9, "RB", ("own",), goes_on=True)), 20.7)
+        Step("monitor on during the other slot's call", 3.12, "RB", ("o",), monitor=True),
+        Step("monitor off during the other slot's call", 6.52, "RB"),
+        Step("monitor off, a call to the channel's talk group", 9.32, "RB", ("own",)),
+        Step("monitor on during that call", 13.32, "RB", ("own",), monitor=True, goes_on=True),
+        Step("monitor off during that call, on to its end", 15.82, "RB", ("own",), goes_on=True)), 19.62)
     return [arrive, monitor_during("repeater", n + 2), other,
             in_step("a call on each slot, first on slot 1", 1, ((30, False), (-30, True)), n + 12),
             in_step("a call on each slot, first on slot 2", 2, ((30, False), (-30, True)), n + 15)]
@@ -386,7 +386,8 @@ def modes(missing=(), n=41):
             nxdn = i > 0 and "nxdn" in (kind, CHANNELS[keys[i - 1]][0])
             stay = STAY_S if i == 0 or not nxdn else STAY_NXDN_S
             if kind != "fm":
-                frames = whole(kind, 216 if i == 0 else 486 if nxdn else 324)
+                last = i == len(keys) - 1       # nothing is left to hear of a call after the run
+                frames = whole(kind, 216 if i == 0 else round((stay + (0.7 if last else 2.2)) / FRAME_S))
                 calls[f"c{i}"] = Call(n, kind, chan, 1.2 if i == 0 else t - 1.0, frames)
                 n += 1
             steps.append(Step(f"on {key}" if i == 0 else f"{keys[i - 1]} to {key}", t, key,
