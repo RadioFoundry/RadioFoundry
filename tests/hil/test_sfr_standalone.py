@@ -85,33 +85,46 @@ def _vfo_role(radio, hz, role, cc, tg=None):
     if "ch.sfr" not in ch:
         skip("not_built", "the firmware has no VFO SFR role (ch.sfr missing)")
     old_cc = ch.get("ch.color_code")
-    role_sent = []      # the role op may have gone through, its answer or not
+    stored = [ch["ch.sfr"] != "0,0"]        # a role found, or one that may have been sent: its answer can be lost
+    old_target = []
 
     def cc_back():
         if old_cc is not None and radio.view(["channel"]).get("ch.color_code") != old_cc:
             radio._req_until(lambda: L.dmr_fields(mode="dmr", cc=int(old_cc)),
-                             lambda v: v.get("mode") == "dmr", "VFO color code back")
+                             lambda v: v.get("mode") == "dmr" and v.get("ch.color_code") == old_cc,
+                             "VFO color code back", sections=("core", "channel"))
+
+    def target_back():
+        if old_target:
+            tg_id, private = old_target
+            radio._req_until(lambda: L.dmr_target(tg_id, private),
+                             lambda v: (v.get("dmr.target_id"), v.get("dmr.target_private")) ==
+                             (str(tg_id), "1" if private else "0"), "VFO talk target back", sections=("dmr",))
 
     def role_off():
         if radio.core().get("vfo") != "1":      # the view's channel is the VFO only in the VFO
             radio._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-        if role_sent:
-            radio.vfo_sfr_clear()
+        if stored[0]:
+            try:
+                radio.vfo_sfr_clear()
+            except DebugLinkError as e:
+                if e.status != ST_UNAVAILABLE:      # built without the SFR: a role found does nothing there
+                    raise
     # Last in, first out, each one run whatever another raises, and all before vfo_session's own (the mode back last)
     stack.callback(cc_back)
+    stack.callback(target_back)
     stack.callback(role_off)
     radio._req_until(lambda: L.vfo_set(int(hz)), lambda v: v.get("rx_hz") == str(int(hz)), "VFO frequency")
     radio._req_until(lambda: L.dmr_fields(mode="dmr", cc=int(cc)), lambda v: v.get("mode") == "dmr", "DMR VFO")
     ch = radio.view(["channel"])
     if ch.get("ch.tx_hz") != ch.get("ch.rx_hz"):
         skip("state", f"the VFO has a split (TX {int(ch['ch.tx_hz']) / 1e6:.5f} MHz): an SFR role needs one frequency")
-    role_sent.append(True)
+    stored[0] = True
     try:
         L.vfo_sfr(role, inbound_ts=1)
     except DebugLinkError as e:
         # The view shows a channel's SFR bytes on every build; the op itself needs CONFIG_SFR
         if e.status == ST_UNAVAILABLE:
-            role_sent.clear()
             skip("not_built", "built without the SFR (VFO SFR op unavailable)")
         raise
     d = radio.wait_for(lambda v: v.get("dmr.sfr_role") == str(role), 5, sections=("dmr",),
@@ -120,9 +133,8 @@ def _vfo_role(radio, hz, role, cc, tg=None):
         # A user plays a group call only to its target (the VFO's is its own, not the bench's): a channel has the
         # bench's talkgroup in its RX group list, the VFO talks to it for the test. In the VFO the target is the VFO's
         # own (kept, not a manual target a clear drops): its old one goes back
-        old_tg, old_private = int(d["dmr.target_id"]), d.get("dmr.target_private") == "1"
-        if old_tg:
-            stack.callback(L.dmr_target, old_tg, old_private)
+        if int(d["dmr.target_id"]):
+            old_target += int(d["dmr.target_id"]), d.get("dmr.target_private") == "1"
         L.dmr_target(tg)
         d = radio.wait_for(lambda v: v.get("dmr.target_id") == str(tg), 5, sections=("dmr",), what=f"target TG {tg}")
     print(f"no channel with the role: the VFO on {hz / 1e6:.5f} MHz, role {role}, CC {cc}, target {tg}")

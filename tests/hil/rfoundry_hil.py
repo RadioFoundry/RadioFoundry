@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -1051,11 +1052,19 @@ class Radio:
     # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
     def vfo_sfr_clear(self, sections=("channel",)):
         """No SFR role on the VFO, which the radio is in. The role is kept with the VFO's settings: one left behind
-        outlives a restart and an update, and the VFO then takes no plain DMR call. Sent until it holds, as a radio
-        that is transmitting (a repeater role after a call) ignores the request. Returns the view of sections, which
-        "channel" is one of"""
-        return self._req_until(lambda: self.link.vfo_sfr_byte(0), lambda x: x.get("ch.sfr") == "0,0",
-                               "no SFR role on the VFO", timeout=10.0, sections=sections)
+        outlives a restart and an update, and the VFO then takes no plain DMR call. Sent until it holds: a radio that is
+        transmitting (a repeater role after a call) ignores the request, or its answer is lost. Returns the view of
+        sections, which "channel" is one of"""
+        end = time.monotonic() + 10.0
+        while True:
+            try:
+                self.link.vfo_sfr_byte(0)
+                return self.wait_for(lambda x: x.get("ch.sfr") == "0,0", 1.5, sections=sections,
+                                     what="no SFR role on the VFO")
+            except (AssertionError, DebugLinkError) as e:
+                if getattr(e, "status", None) is not None or time.monotonic() >= end:
+                    raise
+                time.sleep(0.1)
 
     def _kept(self, state=None, clear=False):
         """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
@@ -1144,7 +1153,8 @@ class Radio:
             try:
                 role = v["ch.sfr"]
                 v = self.vfo_sfr_clear(("core", "dmr", "channel"))
-                print(f"the VFO had an SFR role stored (ch.sfr={role}), left by an earlier run or set by hand: cleared")
+                warnings.warn(f"the VFO had an SFR role stored (ch.sfr={role}), left by an earlier run or set by hand: "
+                              "cleared")
             except DebugLinkError as e:
                 if e.status != ST_UNAVAILABLE:      # built without CONFIG_SFR: the role does nothing there
                     raise
