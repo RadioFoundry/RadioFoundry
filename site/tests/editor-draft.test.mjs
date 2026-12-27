@@ -160,6 +160,11 @@ pageTest("a draft with errors has the edits in its bytes too: an older page, or 
 		p.tab("Channels");
 		assert.deepEqual(p.model.channels.map((c) => c.name), names);
 	}
+	// the images are the page's own, whatever the records say
+	db.stores.get("draft").set("current", { ...draft, records: { ...draft.records, base: null, opened: null } });
+	p = await openEditor(null, { db });
+	assert.equal(p.model.channels.at(-1).rxHz, 1296000000);
+	assert.ok(encode(p.model).bytes.length);
 });
 
 pageTest("a deleted system's key leaves the draft's codeplug while there are errors", async () => {

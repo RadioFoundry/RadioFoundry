@@ -67,7 +67,7 @@ export function unpackDraft({ bytes, records }) {
 	if (!records) return m;
 	const kind = (x) => (Array.isArray(x) ? "array" : typeof x);
 	try {
-		const out = { ...m, ...records };
+		const out = { ...m, ...records, base: m.base, opened: m.opened, iddb: m.iddb };
 		if (Object.keys(m).some((k) => kind(out[k]) !== kind(m[k]))) return m;
 		validate(out);
 		return out;
