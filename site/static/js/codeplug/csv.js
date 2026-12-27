@@ -416,7 +416,7 @@ function path(s) {
 function char(s, dflt) {
 	const v = s.trim();
 	if (!v) return dflt;
-	if (v.length !== 1 || v.charCodeAt(0) > 0x7E) throw new Bad("bad_value", { value: v, allowed: "one character" });
+	if (v.length !== 1 || v < "!" || v > "~") throw new Bad("bad_value", { value: v, allowed: "one character" });
 	return v;
 }
 

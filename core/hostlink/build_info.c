@@ -192,6 +192,7 @@ static const char features[] =
 #if CONFIG_IDDB_COMPACT
 	"IDDB_COMPACT,"
 #endif
+	"APRS_CPS,"	// no switch: a build that reads APRS records reads the CPS's form too
 #if CONFIG_SNMP
 	"SNMP,"
 #endif

@@ -91,7 +91,9 @@ decodes the voice stream of the slot it locked onto. Reports for the other slot 
 (class 0, the same values again and again), not the other copy. So the user modes "First copy" and "Dual-path RX" only fall
 over from one copy to the other between calls or after a loss, never take frames from both. Not timing (the repeat
 sat 0.13 ms off the talker's slot grid) and not the repeat's sync (clean TS2 voice sync); a stronger repeat made it
-worse. Rule: don't count on both copies from an HR_C6000; hearing both needs the raw RX RAM path (sfr.md 3).
+worse. Rule: don't count on both copies from an HR_C6000; hearing both needs the raw RX RAM path (sfr.md 3). Dropping
+the talker's copy, as the mode "Repeater" does on other modems, left the whole call silent wherever the talker was in
+range, clear or encrypted. So a modem with `rx_one_copy` plays the copy it found in every mode.
 
 **14.13 The HR_C7000 repeat carries bit errors (SDR bench).** The repeater's own receiver takes errors while it switches
 TX/RX every burst: on air 212 of 216 repeated voice frames needed Golay corrections and 4 were uncorrectable, where

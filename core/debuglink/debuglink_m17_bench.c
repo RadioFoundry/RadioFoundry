@@ -104,10 +104,10 @@ void debuglink_m17_bench_view(dl_text_t *t)
 	taskENTER_CRITICAL();
 	m17_bench_result_t result = last;
 	taskEXIT_CRITICAL();
-	dl_text(t, "c2.dec_cycles=%u\nc2.dec_crc=0x%08x\nc2.audio_free=%u\nc2.scratch=%u\nc2.dec_bytes=%u\nc2.enc=%u\n"
-		   "c2.dec_mean=%u\nc2.prof_total=%u\nc2.probe_cycles=%u\nc2.cos_cycles=%u\nc2.cos_calls=%u\n"
-		   "c2.exp2_cycles=%u\nc2.exp2_calls=%u\nc2.log2_cycles=%u\nc2.log2_calls=%u\n"
-		   "c2.rfft_cycles=%u\nc2.rfft_calls=%u\nc2.irfft_cycles=%u\nc2.irfft_calls=%u\n",
+	dl_text(t, "c2.\1dec_cycles=%u\ndec_crc=0x%08x\naudio_free=%u\nscratch=%u\ndec_bytes=%u\nenc=%u\n"
+		   "dec_mean=%u\nprof_total=%u\nprobe_cycles=%u\ncos_cycles=%u\ncos_calls=%u\n"
+		   "exp2_cycles=%u\nexp2_calls=%u\nlog2_cycles=%u\nlog2_calls=%u\n"
+		   "rfft_cycles=%u\nrfft_calls=%u\nirfft_cycles=%u\nirfft_calls=%u\n",
 		(unsigned)result.dec_cycles, (unsigned)result.dec_crc, (unsigned)result.audio_free,
 		(unsigned)C2FX_SCRATCH_BYTES, (unsigned)C2FX_DEC_BYTES,
 #ifdef C2FX_NO_ENCODER
@@ -133,14 +133,14 @@ void debuglink_m17_cal_view(dl_text_t *t)
 	unsigned enc_hi = last.enc_frame_hi, enc_lo = last.enc_frame_lo;
 	taskEXIT_CRITICAL();
 	m17VoiceGetCounts(&counts);
-	dl_text(t, "c2.loop_cycles=%u\nc2.dec_nosched=%u\nc2.dec_masked=%u\n"
-		"c2.enc_cycles=%u\nc2.enc_mean=%u\nc2.enc_frame=%08x%08x\n",
+	dl_text(t, "c2.\1loop_cycles=%u\ndec_nosched=%u\ndec_masked=%u\n"
+		"enc_cycles=%u\nenc_mean=%u\nenc_frame=%08x%08x\n",
 		loop_cycles, dec_nosched, dec_masked, enc_cycles, enc_mean, enc_hi, enc_lo);
-	dl_text(t, "m17v.tx_encoded=%u\nm17v.tx_dropped=%u\nm17v.tx_underruns=%u\n",
+	dl_text(t, "m17v.tx_\1encoded=%u\ndropped=%u\nunderruns=%u\n",
 		(unsigned)counts.tx_encoded, (unsigned)counts.tx_dropped, (unsigned)counts.tx_underruns);
 	// The latest transmission's mic, as DMR's voice.tx_mic_*: raw peak (before the high-pass), the encoder's peak
 	// after the gain, and the limiter's lowest gain (- before a transmission)
-	dl_text(t, "m17v.tx_mic_peak=%u\nm17v.tx_enc_peak=%u\n", (unsigned)counts.tx_mic_peak,
+	dl_text(t, "m17v.tx_\1mic_peak=%u\nenc_peak=%u\n", (unsigned)counts.tx_mic_peak,
 		(unsigned)counts.tx_enc_peak);
 	// The gain on the mic PCM now (as DMR's voice.mic_pcm_db): the limiter's lowest gain reads against it
 	dl_text(t, "m17v.mic_pcm_db=%d\n", radio_mic_pcm_db());
@@ -154,8 +154,8 @@ void debuglink_m17_cal_view(dl_text_t *t)
 		dl_text(t, "m17v.tx_mic_rms_db=%d\n", (int)counts.tx_mic_rms_db);
 	else
 		dl_text(t, "m17v.tx_mic_rms_db=-\n");
-	dl_text(t, "m17v.tx_mic_windows=%u\nm17v.tx_mic_dc=%d\nm17v.tx_mic_held=%u\nm17v.tx_mic_hold_peak=%u\n"
-		"m17v.tx_mic_muted=%u\n", (unsigned)counts.tx_mic_windows, (int)counts.tx_mic_dc, (unsigned)counts.tx_mic_held,
+	dl_text(t, "m17v.tx_mic_\1windows=%u\ndc=%d\nheld=%u\nhold_peak=%u\n"
+		"muted=%u\n", (unsigned)counts.tx_mic_windows, (int)counts.tx_mic_dc, (unsigned)counts.tx_mic_held,
 		(unsigned)counts.tx_mic_hold_peak, (unsigned)counts.tx_mic_muted);
 }
 #endif

@@ -119,6 +119,7 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | Spec | Covers |
 |---|---|
 | [codeplug-stock-tyt.md](codeplug-stock-tyt.md) | The vendor codeplug layout of the TYT-family radios in SPI flash: detection and conversion |
+| [codeplug-g77.md](codeplug-g77.md) | The OpenGD77 CPS's codeplug files (`.g77`): the layout the Codeplug Editor reads, and the conversion |
 | [codeplug-port.md](codeplug-port.md) | Stock codeplug to RadioFoundry: the clean-up, contacts, CPS write shared by the migration tools |
 | `<id>-migration.md` | One radio's flashing and migration procedure, where a migration tool exists |
 | `<id>-stock-cps.md` | One radio's vendor programming protocol, for interoperability |

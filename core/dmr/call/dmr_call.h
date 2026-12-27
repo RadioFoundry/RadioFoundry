@@ -55,7 +55,8 @@
 #define DMR_CALL_PERMIT_MAX_MS		400	// the talk permit hold keys after this long whatever permit_busy says
 // SFR user: which copies of a call are heard (dmr_call_config_t.sfr_rx)
 typedef enum {
-	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
+	// the repeat only: the talker's own copy is dropped (of a call, not with hal_dmr_modem_t.rx_one_copy)
+	DMR_SFR_RX_REPEATER,
 	DMR_SFR_RX_FIRST,	// both: each voice burst played once, whichever copy comes first
 	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR)
 	DMR_SFR_RX_NUM
@@ -328,7 +329,7 @@ typedef struct {
 	uint32_t tx_calls;		// transmissions started
 	uint32_t tx_denied;		// PTT refused (any dmr_tx_error_t)
 	uint32_t tx_underruns;		// voice frames sent as silence
-	uint32_t rx_in_tx;		// bursts the modem reported while we transmitted (tx_listen)
+	uint32_t rx_in_tx;		// bursts, or signs of the repeater (DMR_EV_ACTIVITY), from the modem while we transmitted
 	uint32_t rx_bs_in_tx;		// of them, the repeater's (BS sync, our color code)
 	uint32_t tx_rpt_drops;		// overs the repeater dropped under, or before their first burst, woken again
 	uint32_t tx_wake_lost;		// wake-up CSBKs whose transmission ended without going on air (tried again at once)

@@ -169,6 +169,11 @@ test("yaml: block scalars, nested lists, multi-line flow, a list at the key's in
 	assert.deepEqual(d, { lit: "one\ntwo\n", fold: "a b", l: [[1, 2], "x"], f: ["a", "b", { c: "d" }] });
 });
 
+test("yaml: a bracket or quote left open in a plain scalar is text", () => {
+	const d = parse("a: Relais [alt\nb: Rock 'n Roll\nc: x {y\nl:\n- p [q\n- r\n");
+	assert.deepEqual(d, { a: "Relais [alt", b: "Rock 'n Roll", c: "x {y", l: ["p [q", "r"] });
+});
+
 test("yaml: refuses what qdmr files don't use", () => {
 	assert.throws(() => parse("a: &x 1\nb: *x\n"), YamlError);
 	assert.throws(() => parse("a: 1\na: 2\n"), YamlError);
@@ -561,7 +566,7 @@ test("dmrconf encodes the exported YAML to the same channels, contacts, lists an
 		execFileSync("dmrconf", ["encode", "-y", "-R", "openuv380", join(dir, "c.yaml"), join(dir, "c.dfu")], { stdio: "pipe" });
 		const q = decode(fromDfu(new Uint8Array(readFileSync(join(dir, "c.dfu")))));
 		const ours = decode(encode(m));
-		// qdmr's encoder doesn't write squelch, hang times or APRS symbols as characters, and writes no TX contact
+		// qdmr's encoder doesn't write squelch or hang times, and writes no TX contact
 		// when a channel has an RX group list: compare the rest
 		const keys = ["name", "rxHz", "txHz", "mode", "power", "tot", "rxTone", "txTone", "bw", "rxOnly", "allSkip", "zoneSkip", "vox", "colorCode", "timeslot", "dmrId", "noBeep", "noEco", "aliasTs1", "aliasTs2"];
 		const pick = (c) => ({ ...Object.fromEntries(keys.map((k) => [k, c[k]])), rxList: c.rxList?.name ?? null, contact: c.rxList ? null : c.contact?.name ?? null });
@@ -572,8 +577,8 @@ test("dmrconf encodes the exported YAML to the same channels, contacts, lists an
 		assert.deepEqual(q.dtmfContacts.map((d) => [d.name, d.code]), ours.dtmfContacts.map((d) => [d.name, d.code]));
 		assert.deepEqual([q.general.radioName, q.general.dmrId, q.general.bootLine1, q.general.bootLine2],
 			[ours.general.radioName, ours.general.dmrId, ours.general.bootLine1, ours.general.bootLine2]);
-		assert.deepEqual(q.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.comment, a.baud300, a.qsy]),
-			ours.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.comment, a.baud300, a.qsy]));
+		assert.deepEqual(q.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.symTable, a.symCode, a.comment, a.baud300, a.qsy]),
+			ours.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.symTable, a.symCode, a.comment, a.baud300, a.qsy]));
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

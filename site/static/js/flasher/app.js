@@ -28,7 +28,7 @@ import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, keyList, hasNoScreen, offKey } from "./radiotop.js";
 import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
-import { verify, segments, forDevBuild } from "./manifest.js";
+import { verify, segments, forDevBuild, ManifestError } from "./manifest.js";
 import { stampedImage as stampState } from "./stamp.js";
 import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
 import { Link, LinkError, CableError, SerialStream, RFOUNDRY_USB, RFOUNDRY_NET, CABLES, probe, whyNoAnswer, noAnswerKey, serialSupported, serialApi, choosePort, browserErrorKey, noDeviceChosen, knownRadioPort } from "./link.js";
@@ -90,6 +90,7 @@ function errorText(e) {
 	if (e instanceof DecisionError && e.key) return said(e.key, e.args) + (e.hint ? " " + t("flash.codec.why_not.hint") : "");
 	const withRaw = (key) => `${t(key)} (${raw})`;
 	if (e instanceof NetworkModeError) return t("flash.net.found");
+	if (e instanceof ManifestError && e.key) return t(e.key, e.args);
 	// the cable's own fault (a port that never opened, an adapter that stopped taking data): what it is, then what to do
 	if (e instanceof CableError && e.code === "unreliable_usb") return withRaw("flash.cable.unreliable_usb");	// no cable to replace
 	if (e instanceof CableError) return `${withRaw(`flash.cable.${e.code}`)} ${t("flash.cable.fix")}`;
@@ -1081,24 +1082,25 @@ function leftBuild(r) {
 }
 
 // RadioFoundry's USB port or a programming cable, for a step that doesn't know the radio yet (Detect Radio, Update)
-async function openAnyRadioPort() {
+async function openAnyRadioPort(every = false) {
 	await c7ui.dropC7();	// Back from a connect step: the cable it had open
 	practiceStop();
 	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
-	// a port granted before where RadioFoundry answers needs no chooser
-	const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
-	return known?.stream || SerialStream.open(await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] }));
+	// a port granted before where RadioFoundry answers needs no chooser. Every port: the checks have run, and running them
+	// again could use up the click that has to open the chooser
+	const known = every ? null : await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
+	return known?.stream || SerialStream.open(await choosePort(every ? {} : { filters: [RFOUNDRY_USB, ...CABLES] }));
 }
 
 // One port chooser for every radio: RadioFoundry's USB port or a programming cable. Whatever answers names the radio, and
 // the radio's backend takes the connection from there (c7000ui.js adoptCable: no second chooser)
-async function connectForUpdate(status) {
+async function connectForUpdate(status, every = false) {
 	let stream = null, link;
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
 	else if (S.fakeVersion) link = new Link(stream = S.fakeVersion.stream(), { timeout: 1200 });
-	else link = new Link(stream = await openAnyRadioPort(), { timeout: 1200 });
+	else link = new Link(stream = await openAnyRadioPort(every), { timeout: 1200 });
 	status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
 	let p, found, left = null, cableLeft = null;
 	try {
@@ -1219,19 +1221,26 @@ function updateView() {
 	const status = h("div");
 	const draw = () => {
 		if (!S.now?.probe) {
-			S.forward(button(t("flash.update.connect"), async () => {
+			let busy = false;	// the button and the link share one connection
+			const connect = async (every) => {
+				if (busy) return;
+				busy = true;
 				try {
-					await connectForUpdate(status);
+					await connectForUpdate(status, every);
 					status.replaceChildren();
 					render();
 				} catch (e) {
 					await dropSerial();
 					await c7ui.dropC7();
 					// the chooser closed without a pick: no error, only the way on for a radio it couldn't list
-					if (e?.name === "NotFoundError") return status.replaceChildren(serialHelp());
+					if (e?.name === "NotFoundError") return status.replaceChildren(...(every ? [] : [h("p", { class: "small" },
+						h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); connect(true); } }, t("flash.c7.connect.all_ports")))]), serialHelp());
 					status.replaceChildren(connectError(e), connectHelp(e, "flash.update.not_rfoundry"));
+				} finally {
+					busy = false;
 				}
-			}, { primary: true }));
+			};
+			S.forward(button(t("flash.update.connect"), () => connect(false), { primary: true }));
 			out.replaceChildren(panel(t("flash.update.title"), h("p", {}, t("flash.update.lead")),
 				h("ol", { class: "steps" }, h("li", {}, t("flash.update.step_on")), h("li", {}, t("flash.update.step_cable")),
 					h("li", {}, t("flash.update.step_choose"))),

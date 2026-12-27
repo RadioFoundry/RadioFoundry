@@ -1641,6 +1641,9 @@ def check(root=ROOT):
                 cal = stub.get("calibration")
                 if cal is not None and set(cal) not in ({"area", "page_id"}, {"data"}, {"progmem", "nand", "magic"}):
                     bad("flash.stub calibration is {area, page_id} or {data} (a data flash) or {progmem, nand, magic} (a NAND)")
+                spi = b.data["flash"]["backup"]["spi_size"]
+                if cal is not None and "data" in cal and (cal["data"] % 0x1000 or not 0 <= cal["data"] <= spi - 0x1000):
+                    bad("flash.stub calibration data 0x%X is not a 4 KB sector of the data flash (0x%X bytes)" % (cal["data"], spi))
                 if cal is not None and ("nand" in cal) != b.nand:
                     bad("flash.stub calibration names %s, but the data memory is %s" % ("the NAND" if "nand" in cal else "a data flash",
                         "a NAND" if b.nand else "a data flash"))
