@@ -579,10 +579,10 @@ static void slots_pass(hrc7000_dmr_t *e)
 	e->t_tick += slots * SLOT_US;
 }
 
-// What a burst says of a repeater (modem-hrc7000.md 5.3). Its deframe comes near the end of its slot, around the next
-// timeslot interrupt: in the first half of a slot it is the previous slot's burst. Only a burst with a sync shows the
-// repeater up and checks known numbers: once a repeater stops in a call, the chip goes on reporting voice with none, its
-// color code and TC junk
+// What a burst says of a repeater (modem-hrc7000.md 2.5). It is reported about 4 ms after the timeslot interrupt that
+// ends its slot: in the first half of a slot it is the previous slot's burst. Only a burst with a sync shows the repeater
+// up and checks known numbers: once a repeater stops in a call, the chip goes on reporting voice with none, its color
+// code and TC junk
 static void rpt_heard(hrc7000_dmr_t *e, hrc7000_rx_status_t *s, bool with_sync)
 {
 	uint32_t us = now(e) - e->t_tick;
@@ -940,7 +940,8 @@ static void rx_burst(hrc7000_dmr_t *e)
 	}
 	bool with_sync = (rti & 0x3u) != 0u;
 	if (!with_sync && e->tx_state == TXS_LOCK) {
-		return;	// a waiting start takes no such voice at all: it would put off waking the repeater
+		rpt_heard(e, &s, false);
+		return;	// a waiting start takes no more of such voice: it would put off waking the repeater
 	}
 	if (s.kind == DMR_BURST_VOICE) {
 		for (uint8_t i = 0; i < DMR_VOICE_BYTES; i++) {

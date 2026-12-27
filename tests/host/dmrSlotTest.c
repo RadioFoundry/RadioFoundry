@@ -27,7 +27,7 @@ typedef struct { int64_t from, to; uint8_t first; } keying_t;	// the repeater's 
 static keying_t keying[4];
 static int keyings;
 static int64_t fade_from, fade_to;
-static int talk;		// the slot with a call on it, 0 none
+static int talk;		// the slot with a call on it, 0 none, 3 both
 static uint32_t lost_pct;	// bursts lost at random, the repeater up
 static uint32_t misread_pct;	// TCs read wrong at random
 static uint32_t seed, seed_loss;
@@ -62,7 +62,7 @@ bool air_at(int64_t t, int64_t *start, uint8_t *tc)
 
 uint8_t air_voice(int64_t start, uint8_t tc)
 {
-	return tc + 1 == talk ? (uint8_t)(1 + (start - keying[0].from) / (2 * SLOT_US) % 6) : 0;
+	return ((tc + 1) & talk) != 0 ? (uint8_t)(1 + ((start - keying[0].from) / (2 * SLOT_US) + (talk == 3 ? 3 * tc : 0)) % 6) : 0;
 }
 
 // 0-99, the same each time it is asked about a slot
@@ -336,13 +336,15 @@ static void c_wake(tally_t *y, int v)
 static void c_again(tally_t *y, int v)
 {
 	for (int gap = 0; gap <= 10; gap++) {
-		for (int k = 0; k < 4; k++) {
-			one_keying(k >> 1, FOREVER);
+		for (int k = 0; k < 16; k++) {
+			one_keying(k >> 1 & 1, FOREVER);
+			talk = k >> 2;
 			slot_chip.start(T0, v);
 			slots(60);
 			over(y, (int8_t)(1 + (k & 1)), true);
 			slots(gap);
 			over(y, (int8_t)(1 + ((k + gap) & 1)), true);
+			talk = 0;
 		}
 	}
 }

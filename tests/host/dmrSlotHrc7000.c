@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// dmrSlotTest.c's cases on the HR_C7000 slot engine. Bench facts of the model (docs/spec/modem-hrc7000.md 5.3): the
+// dmrSlotTest.c's cases on the HR_C7000 slot engine. Bench facts of the model (docs/spec/modem-hrc7000.md 2.5): the
 // receiver takes the repeater's timing; a burst is reported 3.6 to 4.7 ms after the timeslot interrupt that ends its slot
 // (1 to 10 ms here); the first burst after the receiver starts reads TC 0 in either slot. A repeater that stops in a call
-// leaves voice reports with no sync in about half of the call's slots, color code and TC junk, until the receiver
-// restarts. The first TX-vector interrupt comes a slot after the last receive one, or 5 ms after it in the same slot
+// leaves 4 to 8 voice reports with no sync in the call's slots, color code and TC junk, unless the receiver restarts. The first TX-vector interrupt comes a slot after the last receive one, or 5 ms after it in the same slot
 #include <string.h>
 #include "dmrSlotTest.h"
 #include "modem/hrc7000/hrc7000_dmr.h"
@@ -18,7 +17,8 @@ static uint32_t restarts, tx_bursts;
 static bool hunting, first, feed, tx_vector, same_slot, follows;
 static int32_t deframe_us;
 static int fed;
-static int64_t t_voice;		// the last voice burst's slot, 0 none since the restart
+static int64_t t_voice;		// the last voice burst's slot
+static uint32_t junk;		// voice reports to come if the repeater stops now
 static int8_t air_ts;		// the slot of the burst reported
 static bool miss;		// the next timeslot interrupt is lost
 static int late;		// ... or this late, us
@@ -80,7 +80,8 @@ static void deframe(int64_t t)
 		return;
 	}
 	if (!air_at(t + SLOT_US - 1000, &start, &tc)) {
-		if (t_voice != 0 && (t - t_voice + SLOT_US / 2) / SLOT_US % 2 == 0 && (slot_rand() & 1u) != 0) {
+		if (junk > 0 && (t - t_voice + SLOT_US / 2) / SLOT_US % 2 == 0) {
+			junk--;
 			air_ts = 0;
 			report(t + deframe_us, (1u + slot_rand() % 6u) << 12 | (slot_rand() & 15u) << 4 | 1u << 2 | (slot_rand() & 1u) << 22);
 		}
@@ -93,7 +94,10 @@ static void deframe(int64_t t)
 	}
 	air_ts = (int8_t)(tc + 1);
 	uint8_t nr = air_voice(start, tc);
-	t_voice = nr > 0 ? t : t_voice;
+	if (nr > 0) {
+		t_voice = t;
+		junk = 4u + slot_rand() % 5u;
+	}
 	if (first) {
 		tc = 0;
 		first = false;
@@ -104,25 +108,31 @@ static void deframe(int64_t t)
 	report(t + deframe_us, 1u << 4 | 1u << 2 | (uint32_t)tc << 22 | (nr == 0 ? 9u << 8 | 2u : (uint32_t)nr << 12 | (nr == 1)));
 }
 
+static void restarted(void)
+{
+	if (eng.st.rx_restarts != restarts) {
+		restarts = eng.st.rx_restarts;
+		hunting = true;
+		junk = 0;
+	}
+}
+
 static void tick(int64_t t, bool vector)
 {
 	t_now = t;
 	hrc7000_dmr_isr_timeslot(&eng, vector);
-	hunting |= eng.st.rx_restarts != restarts;
-	restarts = eng.st.rx_restarts;
+	restarted();
 }
 
 static int64_t step(void)
 {
 	int64_t start;
 	uint8_t tc;
-	hunting |= eng.st.rx_restarts != restarts;
-	restarts = eng.st.rx_restarts;
+	restarted();
 	if (hunting && air_at(t_next, &start, &tc)) {
 		t_next = start + 3 * SLOT_US;
 		hunting = false;
 		first = true;
-		t_voice = 0;
 	}
 	// Not measured: a repeater back on another timing before the receiver restarts. The slots move to its first burst, or
 	// nothing is taken from it until then
@@ -171,8 +181,8 @@ static void start(int64_t t, int variant)
 	t_next = t;
 	feed = tx_vector = miss = false;
 	late = 0;
-	t_voice = 0;
-	deframe_us = deframes[variant % 5];
+	junk = 0;
+	deframe_us = variant == 0 ? 29000 : deframes[variant % 5];	// 0: not measured, served before the interrupt
 	same_slot = variant % 10 >= 5;
 	follows = variant >= 10;
 	hrc7000_attach(&dev, regs, buf);
