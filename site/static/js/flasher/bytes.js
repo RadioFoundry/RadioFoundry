@@ -52,6 +52,13 @@ export function startsWith(bytes, ascii) {
 	return true;
 }
 
+export function includes(bytes, ascii) {
+	const first = ascii.charCodeAt(0);
+	for (let i = bytes.indexOf(first); i >= 0; i = bytes.indexOf(first, i + 1))
+		if (startsWith(bytes.subarray(i, i + ascii.length), ascii)) return true;
+	return false;
+}
+
 export function equal(a, b) {
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;

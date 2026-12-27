@@ -258,13 +258,13 @@ transmitting in the slot after the next one, in phase with the bursts being rece
   the checksum held, and never ends its LC look on one.
 - Skip the first two bursts A of a late entry before playing audio, unless the source is already known and isn't us.
 - A call that faded or lost its sync (no terminator) and comes back within 1.5 s (`DMR_CALL_RESUME_MS`) with the same
-  LC, on the same slot, is one call with a hole in it: the sink sees it end and begin, `rx_calls` counts it once and
-  `rx_calls_resumed` counts the return. The return is a late entry, voice whose LC can't be read yet
-  ([dmr-voice.md](dmr-voice.md) 4), or headers only when the modem lost the channel before the call had any voice
-  (`DMR_EV_SYNC_LOST`: a receiver restart at the call's start). Headers after a call
-  that had voice are the same talker's next over: a new call. A burst with no slot number (ts 0, a receiver
-  resynchronizing) matches either slot. The LC reaching the stack is still the driver's to prove: an LC in a sticky
-  buffer doesn't show the same call is on air ([modem-hrc6000.md](modem-hrc6000.md) 5.6).
+  LC, on the same slot (an SFR user: on either), is one call with a hole in it: the sink sees it end and begin,
+  `rx_calls` counts it once and `rx_calls_resumed` counts the return. The return is a late entry, voice whose LC can't
+  be read yet ([dmr-voice.md](dmr-voice.md) 4), or headers only when the modem lost the channel before the call had any
+  voice (`DMR_EV_SYNC_LOST`: a receiver restart at the call's start). Headers after a call that had voice are the same
+  talker's next over: a new call. A burst with no slot number (ts 0, a receiver resynchronizing) matches either slot.
+  The LC reaching the stack is still the driver's to prove: an LC in a sticky buffer doesn't show the same call is on
+  air ([modem-hrc6000.md](modem-hrc6000.md) 5.6).
 - A lone voice burst (noise, a stray) must not start a call: require a B 60 ms after an A (SFR practice). An LC that
   comes with the first burst is held with that burst until the next burst makes the pair, then both are played. The
   HR_C7000 reports voice only once it has the LC, so its first burst carries it (HIL 2026-10-15: dropping that LC cost a
@@ -513,7 +513,7 @@ interrupt.
 | `tx_slot_started` / `tx_slot_ended` | per transmitted burst (RF keyed / unkeyed), for diagnostics and RF switching on boards where the driver doesn't own it | at the RF TX interrupt / PA off |
 | `tx_rejected` | the modem refused to send (channel busy under a polite policy) | |
 | `tx_done` | the last queued burst's slot has ended (terminator included); the driver is back in receive | after the last burst's slot, not before |
-| `sync_lost` | no slot tick for 200 ms while not idle, or the timing was found out of step; the driver has restarted the receiver | |
+| `sync_lost` | no slot tick for 200 ms while not idle, or the timing was found out of step, or the voice sync lost after a call's header; the driver has restarted the receiver | |
 | `short_lc` | a BS's CACH short LC (ETSI TS 102 361-1 7.1.4) as the chip assembled it: 28 bits and the CRC-8 received. The stack checks the CRC (`dmr_call_short_lc`). Optional: only while both slots of a BS signal are received (a trunked control channel), from chips whose short LC location is known | when it changes; a new one every 120 ms |
 
 ### 6.3 Commands (stack to driver)

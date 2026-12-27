@@ -55,7 +55,8 @@
 #define DMR_CALL_PERMIT_MAX_MS		400	// the talk permit hold keys after this long whatever permit_busy says
 // SFR user: which copies of a call are heard (dmr_call_config_t.sfr_rx)
 typedef enum {
-	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
+	// the repeat only: the talker's own copy is dropped (of a call, not with hal_dmr_modem_t.rx_one_copy)
+	DMR_SFR_RX_REPEATER,
 	DMR_SFR_RX_FIRST,	// both: each voice burst played once, whichever copy comes first
 	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR)
 	DMR_SFR_RX_NUM

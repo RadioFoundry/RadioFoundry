@@ -89,6 +89,7 @@ def main(argv=None):
         if not a.probe:
             at.check_fits(board, addr, data, board.restore_end if a.restore else None)
             if not a.restore:
+                manifest.check_names(board, data)
                 manifest.check_bl2(board, data)
             print("plan     %d bytes to 0x%08X in %d frames, %s" % (len(data), addr, at.frames_needed(len(data)),
                   "stock firmware for %s" % " or ".join(sorted(spi)) if spi else "RadioFoundry"))
