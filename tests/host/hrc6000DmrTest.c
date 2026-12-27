@@ -529,6 +529,19 @@ static int stale_lc_entry(const uint8_t *old_lc, const uint8_t *new_lc, int afte
 	return first;
 }
 
+// A voice burst delivered carries want as a valid LC
+static bool got_lc(const uint8_t want[9])
+{
+	bool got = false;
+	for (int i = 0; i < nev; i++) {
+		got |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid &&
+		       memcmp(bursts[i].lc, want, 9) == 0;
+	}
+	return got;
+}
+
+static bool lc_other;	// lc_burst: the LC delivered was another
+
 // One voice burst n of a call (A-F by n % 6), page 2 holding lc for its report. pa: the slot before it reports the
 // late entry flag (the post-access read), page 2 holding pa for that report only. Returns whether a burst delivered
 // carries want as a valid LC
@@ -556,11 +569,12 @@ static bool lc_burst(uint32_t *t, int n, const uint8_t *lc, const uint8_t *pa, c
 	rd[4][0x82] = 0;
 	*t += 30000;
 	drain();
-	bool got = false;
+	bool got = got_lc(want);
+	lc_other = false;
 	for (int i = 0; i < nev; i++) {
-		got |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid &&
-		       memcmp(bursts[i].lc, want, 9) == 0;
+		lc_other |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid;
 	}
+	lc_other = lc_other && !got;
 	nev = 0;
 	return got;
 }
@@ -2376,13 +2390,15 @@ static void test_tx_crc_and_underrun(void)
 // Two direct mode callers, the second on the other tick (slot 2), then our short transmission. The second one, already
 // talking as it ends, is heard as slot 1 in the slot after it, on the held timing: named within two superframes, not
 // refused as slot 2's
-static void test_tx_end_hold_turns_slots(void)
+static void test_tx_end_hold_turns_slots(const uint8_t next[9])
 {
 	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 }, b[9] = { 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 };
+	const bool same = memcmp(next, b, 9) == 0;	// else someone new, page 2 still holding the second caller's LC
 	for (int gap = 1; gap < 3; gap++) {	// 2: the second on the first's tick
 		uint8_t full[12];
 		uint32_t t = 4000000;
 		int r50, r41, at = -1;
+		bool wrong = false;
 		fresh_engine();
 		pending_burst = false;
 		for (int k = 0; k < 4; k++) {
@@ -2407,16 +2423,17 @@ static void test_tx_end_hold_turns_slots(void)
 		nev = 0;
 		for (int n = 1; n < 40 && at < 0; n++) {
 			if (n % 6 != 0) {
-				tap_put(n % 6, b);
+				tap_put(n % 6, next);
 			}
 			memset(voice_rx, 0x10 + n, 27);
-			if (lc_burst(&t, n, b, NULL, b)) {
+			if (lc_burst(&t, n, n < 6 ? b : next, NULL, next)) {
 				at = n;
 			}
+			wrong |= lc_other;
 		}
 		CHECK(eng.st.rx_restarts == rs);
-		if (at < 0 || at > 12) {
-			printf("FAIL held after our over, gap %d: named at burst %d\n", gap, at);
+		if (at < 0 || at > 12 || wrong) {
+			printf("FAIL held after our over, gap %d, same %d: named at burst %d%s\n", gap, same, at, wrong ? ", the wrong caller first" : "");
 			failures++;
 		}
 	}
@@ -4697,7 +4714,8 @@ int main(void)
 	test_tx_fill();
 	test_tx_crc_and_underrun();
 	test_tx_end_hold();
-	test_tx_end_hold_turns_slots();
+	test_tx_end_hold_turns_slots((const uint8_t[9]){ 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 });
+	test_tx_end_hold_turns_slots((const uint8_t[9]){ 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x6A });
 	test_tx_aligned_rmo();
 	test_tx_aligned_listen_holds_timing();
 	test_tx_aligned_deaf();
