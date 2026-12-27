@@ -1,0 +1,62 @@
+{
+ "board": "db25d",
+ "commit": "ef2b35b13c8a51a3852dd18144a11b1d816677cc",
+ "date": "2026-12-27T10:53:51Z",
+ "dirty": false,
+ "features": [
+  "display_flip"
+ ],
+ "firmware": {
+  "board": "DB25-D",
+  "codec": "db25d-020",
+  "display": "160x128x4",
+  "features": "FM,SUBTONE,DMR,DMR_TALKER_ALIAS,DMR_GPS,GPS,APRS,APRS_AFSK,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_SIGNALING,DMR_ROAMING,SFR,DMR_UDP_COMPRESS,IDDB_COMPACT,VFO,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,DEBUGLINK,HOSTLINK",
+  "git": "ef3219ab-dirty",
+  "proto": "1",
+  "view": "10"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "radio",
+  "reboot"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-reboot": true
+ },
+ "sources": {
+  "display_flip": {
+   "core/debuglink/debuglink_view.c": "87bd81d096c7b140b7b703fcbd84d07aef17dd5f",
+   "core/ui/ui.c": "762a00f40a2bed077d7dd6e3a2d7fcbebf283483",
+   "core/ui/ui_app.c": "b7ae108f7e11ae4a1019baf99060663f0f73c6c6",
+   "core/ui/ui_menus.c": "5b595a0a94ee278c095a3a08b65b02bc93da2ddc",
+   "core/ui/ui_svc_storage.c": "496bd723d4e6616033cf80a026b3726dc3bbed0a",
+   "docs/spec/ui.md": "2cd1cb6120dfb8c8003a2a127a90f29bc9483792"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "display_flip"
+   ],
+   "id": "tests/hil/test_ui.py::test_display_flip_capability",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "display_flip"
+   ],
+   "id": "tests/hil/test_ui.py::test_display_flip_survives_restart",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.13.16"
+ }
+}
