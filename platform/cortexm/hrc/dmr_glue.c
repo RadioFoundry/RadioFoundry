@@ -37,7 +37,8 @@
 #endif
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
-#define DMR_TASK_STACK		512	// words: the stack's callback runs on it
+// words: the stack's callback runs on it, 1848 bytes deep at worst (make stack-check) with the overhead and margin
+#define DMR_TASK_STACK		532
 #define DMR_POLL_MS		10
 // The three lines (hrc_port.h)
 #define INT_TS		HRC_INT_TS
@@ -975,6 +976,7 @@ const hal_dmr_modem_t hrc_glue_dmr = {
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc,
 	.set_cc_filter = set_cc_filter, .is_transmitting = is_transmitting, .tx_listen = tx_listen,
 	.tx_listen_split = tx_listen_split, .tx_fill = tx_fill, .health = health,
+	.rx_one_copy = true,
 	SPLIT_OPS
 };
 
@@ -1018,7 +1020,7 @@ static bool air_copy_only(void)
 // The chip's description (the HR_C5000 has no physical layer receive), NULL before hrc_glue_dmr_init
 static const hrc_chip_t *air_chip(void)
 {
-	return eng.dev != NULL ? eng.dev->chip : NULL;
+	return eng.dev != NULL ? hrc_chip(eng.dev) : NULL;
 }
 
 static uint32_t air_fit(const air_profile_t *p)
@@ -1433,10 +1435,11 @@ bool hrc_glue_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " sx", m->rx_seq_fix);
 		break;
 	case 17:	// lone voice syncs dropped (no B after); voice CCs replaced (filter / superframe); system interrupts
-			// serviced at the timeslot interrupt (line still low, no edge)
+			// serviced at the timeslot interrupt (line still low, no edge); restarts for no sync behind the reports
 		put_kv(&o, "v1 lone", m->rx_lone);
 		put_kv(&o, " acc", m->rx_a_cc);
 		put_kv(&o, " at", m->sys_at_tick);
+		put_kv(&o, " d", m->rs_why[HRC6000_RS_DEAF]);
 		break;
 	case 18:	// the sticky LC rule at burst F (no LC yet): new (taken), same as the capture (held back), same
 			// but taken by the voice count, CRC error

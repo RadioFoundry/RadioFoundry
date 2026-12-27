@@ -15,6 +15,8 @@
 #define PREBUFFER_FRAMES	5	// a call keys up with more than 4 frames buffered, or on its terminator
 #define PREBUFFER_MS		240	// or once its first frame has waited this long (a slow host)
 #define NET_LOST_MS		500	// no frame from the host for this long in a call: end it with our terminator
+#define NET_FRESH_MS		5000	// the host sent no frame for this long: what comes next may be line noise
+#define NET_STALE_MS		10000	// on air this long after the host's last frame: stopped (no call or data list lasts it)
 #define EVENT_QUEUE		16	// modem events between the driver's task and ours (480 ms of bursts)
 #define CARRIER_HOLD_MS		200	// carrier detect stays on this long after the last burst heard
 #define SPACE_MARGIN		2	// frames the host may have written while our status was on its way (spec 2.4)
@@ -59,6 +61,7 @@ static uint8_t ring_head, ring_count;
 static tx_state_t tx_state;
 static bool tx_is_data;
 static uint32_t first_frame_ms, last_net_ms;
+static uint32_t last_host_ms;		// the host's last frame taken for the air
 static bool enq_open;			// a call from the host is open on the queue side (no terminator yet)
 static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
@@ -514,6 +517,7 @@ bool hotspot_start(uint32_t now_ms)
 		radio->set_power(LEVEL(rf_level));
 	}
 	running = true;
+	last_host_ms = now_ms;
 	view.running = true;
 	stats.starts++;
 	changed();
@@ -648,10 +652,28 @@ static void push_lc(uint8_t kind, const uint8_t *lc)
 	memcpy(it->payload, lc, LC_LEN);
 }
 
+// After a silence, a frame may only start a data list with a good CRC: noise that framed by chance must not go on air. A
+// receiver drops such a burst anyway
+static bool data_start_ok(uint8_t dt, const uint8_t *frame)
+{
+	dmrBurst_t b;
+	uint16_t mask;
+
+	switch (dt) {
+	case DMR_TYPE_CSBK: mask = DMR_CRC_MASK_CSBK; break;
+	case DMR_TYPE_MBC_HEADER: mask = DMR_CRC_MASK_MBC_HEADER; break;
+	case DMR_TYPE_DATA_HEADER: mask = DMR_CRC_MASK_DATA_HEADER; break;
+	default: return false;		// a block without its header
+	}
+	dmrDataFrameToBurst(dt, frame, &b);
+	return dmr_crc16_ok(b.payload, mask);
+}
+
 uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms)
 {
 	uint8_t c = hotspotNetFrameControl(control, frame);
 	uint8_t index;
+	bool fresh = (now_ms - last_host_ms) >= NET_FRESH_MS;
 
 	stats.net_frames++;
 	if (c & MMDVM_DMR_SYNC_DATA) {
@@ -679,7 +701,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			enq_open = true;
 			enq_index = 5;	// burst A next
 			enq_voice = false;
-			last_net_ms = now_ms;
+			last_net_ms = last_host_ms = now_ms;
 			return 0;
 		}
 		case DMR_TYPE_TERMINATOR_LC:
@@ -692,7 +714,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			}
 			push_lc(DMR_BURST_TERMINATOR_LC, enq_lc);
 			enq_open = false;
-			last_net_ms = now_ms;
+			last_net_ms = last_host_ms = now_ms;
 			return 0;
 		case DMR_TYPE_PI_HEADER: {
 			// An encrypted call's algorithm, key ID and MI: sent on, or no receiver can decode it (gotchas 8.2).
@@ -711,16 +733,22 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			it->voice_index = 0;
 			it->len = sizeof(info);
 			memcpy(it->payload, info, sizeof(info));
-			last_net_ms = now_ms;
+			last_net_ms = last_host_ms = now_ms;
 			return 0;
 		}
 		case DMR_TYPE_IDLE:
 			return 0;		// taken and dropped: the radio makes its own (gotchas 8.2)
 		default: {
+			if (fresh && !data_start_ok(dt, frame)) {
+				stats.net_dropped++;
+				return 0;
+			}
 			uint8_t r = hotspotDataQueue(dt, frame, now_ms);
 
 			if (r == HOTSPOT_DATA_NAK_FULL) {
 				tx_overflow = true;
+			} else if (r == 0) {
+				last_host_ms = now_ms;
 			}
 			return r;
 		}
@@ -750,7 +778,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 	frame_to_voice(frame, it->payload);
 	enq_index = index;
 	enq_voice = true;
-	last_net_ms = now_ms;
+	last_net_ms = last_host_ms = now_ms;
 	return 0;
 }
 
@@ -882,6 +910,14 @@ static void feed(uint32_t now_ms)
 			stats.net_dropped++;
 		}
 		if (ring_count == 0) {
+			return;
+		}
+		if (ring_count == 1) {
+			// A header alone never keys the transmitter: a host's next frame is 60 ms behind it
+			if ((now_ms - last_net_ms) > NET_LOST_MS) {
+				drop_call();
+				stats.net_dropped++;
+			}
 			return;
 		}
 		if ((ring_count < PREBUFFER_FRAMES) && !ring_has_terminator() &&
@@ -1159,6 +1195,10 @@ void hotspot_poll(uint32_t now_ms)
 		}
 	}
 
+	if ((tx_state != TX_IDLE) && ((now_ms - last_host_ms) > NET_STALE_MS)) {
+		modem->tx_abort();
+		reset_tx();
+	}
 	feed(now_ms);
 	hotspotDataTick(now_ms, (tx_state == TX_IDLE) && (ring_count == 0) && !hotspotUplinkCallOpen(&up));
 	feed(now_ms);	// a data list hotspotDataTick just started
