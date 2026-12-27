@@ -91,10 +91,11 @@ export function dm32Tone(b, off) {
 	return tenths >= 300 && tenths <= 3000 ? (tenths / 10).toFixed(1) : null;
 }
 
-// The fields of a channel record (spec 2.2), or null when it holds no name
+// The fields of a channel record (spec 2.2), or null when it holds no name. A name that starts in another character
+// set (0x80 and up) reads as "" with nameOk false
 function readChannel(r) {
 	const nm = asciiName(r, 0, 16);
-	if (!nm.text) return null;
+	if (!nm.text && (nm.ok || r[0] < 0x80)) return null;
 	const dmr = (r[0x18] & 0x10) !== 0;
 	return {
 		name: nm.text, nameOk: nm.ok, rxHz: getFreq(r, 0x10), txHz: getFreq(r, 0x14), mode: dmr ? "dmr" : "fm",
@@ -164,7 +165,7 @@ export function readStock(bytes) {
 		const c = readChannel(tableRecord(blk, TABLE.channels, i));
 		if (!c) continue;
 		const tx = tableRecord(blk, TABLE.txContacts, i);
-		out.channels.push({ index: i + 1, ...c, contact: c.mode === "dmr" ? ((tx[0] >> 4) << 8) | tx[1] : 0 });
+		out.channels.push({ index: i + 1, ...c, name: c.name || `Channel ${i + 1}`, contact: c.mode === "dmr" ? ((tx[0] >> 4) << 8) | tx[1] : 0 });
 	}
 
 	const nContacts = capacity(TABLE.contacts);

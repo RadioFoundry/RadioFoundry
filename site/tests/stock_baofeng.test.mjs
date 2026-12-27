@@ -211,6 +211,15 @@ test("detectStock and classify: records not in use are neither good nor bad, so 
 	assert.deepEqual(convertPagedStock(b).counts, { channels: 5, contacts: 4, rxLists: 1, zones: 2 });
 });
 
+test("a channel whose name starts outside ASCII comes over under its number, and counts against detection", () => {
+	const f = sample();
+	f.channel(5, { name: "\xB1\xB1\xBE\xA9", rx: 145100000 });
+	assert.equal(detectStock(f.read()), DM32_STOCK);
+	assert.equal(readStock(f.read()).channels.find((c) => c.index === 5).name, "Channel 5");
+	for (let n = 6; n < 20; n++) f.channel(n, { name: "\xB1\xB1", rx: 145100000 });
+	assert.equal(detectStock(f.read()), null);
+});
+
 // --- Conversion ---
 
 test("importStock: the editing model with references kept; list members by ID; DCS out of range and polarity noted", () => {
