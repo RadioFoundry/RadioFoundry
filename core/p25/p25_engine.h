@@ -9,6 +9,9 @@
 #define RFOUNDRY_P25_ENGINE_H
 
 #include "p25.h"
+#if CONFIG_BENCH_DIAG
+#include "p25_pattern.h"
+#endif
 #include "../air/air_session.h"
 
 typedef struct {
@@ -58,6 +61,9 @@ typedef struct {
 	air_session_t session;
 	p25_call_rx_t rx;
 	p25_call_tx_t tx;
+#if CONFIG_BENCH_DIAG
+	p25_pattern_t pattern;		// uses tx.unit in place of a call
+#endif
 	p25_engine_cfg_t cfg;
 	p25_engine_hooks_t hooks;
 	void *ctx;
@@ -86,6 +92,10 @@ void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg);
 // operator let go: the LDU on air is finished and a terminator sent. state: AIR_TX_DONE = switch the transmitter
 // off (hal_radio_t.tx_off), then clear
 bool p25_engine_tx_prepare(p25_engine_t *e);
+#if CONFIG_BENCH_DIAG
+// Conventional only. The pattern runs until stop, with no call header or terminator.
+bool p25_engine_tx_pattern(p25_engine_t *e, uint8_t id);
+#endif
 bool p25_engine_tx_go(p25_engine_t *e);
 void p25_engine_tx_stop(p25_engine_t *e);
 void p25_engine_tx_abort(p25_engine_t *e);

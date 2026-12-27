@@ -98,6 +98,10 @@ During a transmission the save waits for its end: the voice encoder leaves a fla
 `settings_flush()` saves at once: at power-off, on the CPS's "save" (`C 6 0` and `C 6 2`), and before a debug link
 restart or boot stub entry (a change still in its save delay would otherwise be lost).
 
+"Changed" is found by a CRC-32 of each page (2.1): the pages' CRCs at `settings_begin`
+say whether this change restarts the wait, and those of the stored records whether there is anything to save (a change
+undone writes nothing). A change within 32 consecutive bits always shows; a wider one is missed once in 2^32.
+
 **Reading**: `settings_read(&copy)` takes the whole record, a few hundred bytes. A caller deep in a task's stack (a menu's
 value getter, the debug link) reads one field instead: `SETTINGS_FIELD(brightness)` is `settings_read_field(offset, size)`
 with the field's own type, a 1, 2 or 4 byte value copied under the same lock. A rule or a mapping the record's readers
@@ -286,6 +290,10 @@ A run of writes (a zone import, a CPS commit) takes and gives `storage_lock` onc
 waiters. A give alone only makes a lower-priority waiter ready, and the writer takes the lock again before it runs, so
 the waiter would wait out the whole run (6 s for a zone import on an SPI NOR radio). The last give therefore yields
 one tick when a task is waiting: each waiter waits one record at most.
+
+The exception is a channel saved on the radio (the channel editor, save to channel). Its record and its tag are written
+under one `storage_lock`, so a waiter waits for both writes, up to about 0.65 s
+([channel-modes.md](channel-modes.md) 2.4).
 
 ## 5. Foreign region guard
 

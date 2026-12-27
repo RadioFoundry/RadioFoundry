@@ -17,7 +17,6 @@
 #define PIN_REF_DAC		GPIOA, GPIO_PIN_5	// DAC_OUT2: reference oscillator bias (MOD2_BIAS)
 #define PIN_RSSI		GPIOB, GPIO_PIN_0	// ADC IN8, GT3136 RSSI
 #define PIN_BUSY		GPIOB, GPIO_PIN_1	// ADC IN9, GT3136 noise squelch level
-#define PIN_AF_ADC		GPIOC, GPIO_PIN_3	// ADC IN13, FM discriminator audio (unused)
 #define ADC_CH_VOLUME		0
 #define ADC_CH_BATTERY		1
 #define ADC_CH_QT		2
@@ -29,7 +28,9 @@
 #define PIN_VCO_SEL		GPIOA, GPIO_PIN_9	// VCOVCC_SW: RX or TX VCO supply
 #define PIN_DMR_SW		GPIOA, GPIO_PIN_10	// high: receiver IF and audio to the HR_C5000 (low while transmitting)
 #define PIN_WIDE		GPIOA, GPIO_PIN_13	// W/N_SW, IF bandwidth; SWDIO: driving it needs connect-under-reset
-#define PIN_FM_SW		GPIOB, GPIO_PIN_2	// FM receive path select (polarity ?)
+#define PIN_FM_SW		GPIOB, GPIO_PIN_2	// FM receive path select: supplies the discriminator's audio filters
+#define PIN_DISC_AF		GPIOC, GPIO_PIN_3	// 2T/5T: the discriminator's voice band (disc_md380.c)
+#define ADC_CH_DISC		13u
 #define PIN_APC_EN		GPIOC, GPIO_PIN_4	// RF_APC_SW: PA power control loop on
 #define PIN_TX_5V		GPIOC, GPIO_PIN_5	// 5TC: transmitter supply
 #define PIN_RX_5V		GPIOC, GPIO_PIN_9	// 5RC: receiver supply

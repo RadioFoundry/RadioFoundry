@@ -74,6 +74,16 @@ static void testReference(void)
 		pn_ok &= ysf_pn(i) == ((pn[i / 8] >> (7 - i % 8)) & 1);
 	CHECK(pn_ok, "the whitening sequence");
 	CHECK(fec_crc_ccitt((const uint8_t *)"123456789", 9) == (uint16_t)~0x31C3, "the CRC-16 check value");
+	uint8_t c[11] = "123456789";
+	fec_crc_append(c, 9, 0);
+	CHECK(c[9] == 0xCE && c[10] == 0x3C && fec_crc_ok(c, 9, 0) && !fec_crc_ok(c, 9, 0xA5A5), "appended high byte first");
+	fec_crc_append(c, 9, 0xA55A);
+	CHECK(c[9] == 0x6B && c[10] == 0x66 && fec_crc_ok(c, 9, 0xA55A) && !fec_crc_ok(c, 9, 0), "with a mask");
+	c[10] ^= 1;
+	CHECK(!fec_crc_ok(c, 9, 0xA55A), "a wrong low byte");
+	c[10] ^= 1;
+	c[9] ^= 0x80;
+	CHECK(!fec_crc_ok(c, 9, 0xA55A), "a wrong high byte");
 
 	for (uint8_t k = 0; k < 2; k++) {
 		memset(frame, 0, sizeof frame);

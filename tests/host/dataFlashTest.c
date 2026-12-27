@@ -14,7 +14,7 @@
 #include "flash/flash_parts.h"
 
 static int lock_depth;
-SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &lock_depth; }
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *buf) { (void)buf; return &lock_depth; }
 int xSemaphoreTake(SemaphoreHandle_t m, TickType_t wait) { (void)m; (void)wait; CHECK(lock_depth == 0); lock_depth++; return 1; }
 int xSemaphoreGive(SemaphoreHandle_t m) { (void)m; CHECK(lock_depth == 1); lock_depth--; return 1; }
 int xTaskGetSchedulerState(void) { return taskSCHEDULER_RUNNING; }
@@ -189,7 +189,8 @@ static void test_accepted(void)
 	}
 }
 
-// Nothing answers, or the size code isn't known: no size, defaults, and not one program, erase or status write
+// Nothing answers, or the size code isn't known: no size, defaults, and not one program, erase or status write. The ID
+// of a chip that answered still reads back
 static void test_refused(void)
 {
 	static const uint8_t ids[][3] = { { 0xFF, 0xFF, 0xFF }, { 0x00, 0x00, 0x00 }, { 0xEF, 0x40, 0x0F }, { 0xBF, 0x25, 0x41 } };
@@ -206,6 +207,9 @@ static void test_refused(void)
 		(void)settings_flush();
 		CHECK(!storage_write(CODEPLUG_AT, a, sizeof(a)) && !flash.write(CODEPLUG_AT, a, 16) && !flash.erase(CODEPLUG_AT));
 		CHECK(chip.programs + chip.erases == ops && chip.sr_writes == 0);
+		// a chip that answered shows its ID, so the part can be named and added
+		bool answered = ids[i][0] != ids[i][1] || (ids[i][0] != 0x00 && ids[i][0] != 0xFF);
+		CHECK(flash.jedec() == (answered ? (uint32_t)ids[i][0] << 16 | (uint32_t)ids[i][1] << 8 | ids[i][2] : 0u));
 	}
 }
 
