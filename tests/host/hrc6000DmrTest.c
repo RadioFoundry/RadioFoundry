@@ -2373,6 +2373,55 @@ static void test_tx_crc_and_underrun(void)
 	CHECK(count_ev(DMR_EV_TX_DONE) == 1 && !hrc6000_dmr_is_transmitting(&eng));
 }
 
+// Two direct mode callers, the second on the other tick (slot 2), then our short transmission. The second one, already
+// talking as it ends, is heard as slot 1 in the slot after it, on the held timing: named within two superframes, not
+// refused as slot 2's
+static void test_tx_end_hold_turns_slots(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 }, b[9] = { 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 };
+	for (int gap = 1; gap < 3; gap++) {	// 2: the second on the first's tick
+		uint8_t full[12];
+		uint32_t t = 4000000;
+		int r50, r41, at = -1;
+		fresh_engine();
+		pending_burst = false;
+		for (int k = 0; k < 4; k++) {
+			dmr_lc_encode_full(k < 2 ? a : b, k & 1 ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, full);
+			for (int n = 0; n < (k == 2 ? 2 + gap : 2); n++) {
+				ts_at(t += 30000);
+			}
+			data_report(t, 4000, k & 1 ? 2 : 1, full);
+			drain();
+		}
+		CHECK(eng.slot_lc[gap == 1 ? 1 : 0].known && memcmp(eng.slot_lc[gap == 1 ? 1 : 0].lc, b, 9) == 0);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		dmr_tx_burst_t hdr = mk(DMR_BURST_DATA_HEADER, 0, true);
+		hrc6000_dmr_tx_queue(&eng, &hdr);
+		hrc6000_dmr_tx_end(&eng);
+		for (int k = 0; k < 8 && hrc6000_dmr_is_transmitting(&eng); k++) {
+			tx_tick(t += 30000, &r50, &r41);
+		}
+		drain();
+		CHECK(eng.st.rx_holds == 1 && !hrc6000_dmr_is_transmitting(&eng));
+		uint32_t rs = eng.st.rx_restarts;
+		nev = 0;
+		for (int n = 1; n < 40 && at < 0; n++) {
+			if (n % 6 != 0) {
+				tap_put(n % 6, b);
+			}
+			memset(voice_rx, 0x10 + n, 27);
+			if (lc_burst(&t, n, b, NULL, b)) {
+				at = n;
+			}
+		}
+		CHECK(eng.st.rx_restarts == rs);
+		if (at < 0 || at > 12) {
+			printf("FAIL held after our over, gap %d: named at burst %d\n", gap, at);
+			failures++;
+		}
+	}
+}
+
 // The end of a direct transmission holds the receiver on our slot timing for the next slot instead of restarting
 // it: an answer that starts as our last burst ends came while the chip searched for the sync again, and was missed.
 // The answer is taken; with none, the restart comes from the poll once that slot's report is no longer due
@@ -4648,6 +4697,7 @@ int main(void)
 	test_tx_fill();
 	test_tx_crc_and_underrun();
 	test_tx_end_hold();
+	test_tx_end_hold_turns_slots();
 	test_tx_aligned_rmo();
 	test_tx_aligned_listen_holds_timing();
 	test_tx_aligned_deaf();

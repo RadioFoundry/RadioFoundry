@@ -603,6 +603,14 @@ static bool voice_lately(const hrc6000_dmr_t *e, uint8_t ph)
 	       (e->seq_moves[ph] && e->tick - e->seq_tick[ph] <= RX_LOST_TICKS);
 }
 
+// The slot numbers were forgotten: in direct mode without TS1 / TS2 sync the next call heard is slot 1 again, whichever it
+// was before. With voice on both slots, a wrong caller would cost more than an LC refused (the tick reads don't tell)
+static void slot_lc_turned(hrc6000_dmr_t *e)
+{
+	e->slot_lc_moved |= !hrc_voice_at_ticks(e->dev) && !rmo(e) && e->last_rx_sync != DMR_SYNC_TS1 &&
+			    e->last_rx_sync != DMR_SYNC_TS2 && !(voice_lately(e, 0) && voice_lately(e, 1));
+}
+
 static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 {
 	if (why < HRC6000_RS_COUNT) {
@@ -633,10 +641,7 @@ static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 			e->voice_since_start = 0;
 		}
 	}
-	// In direct mode without TS1 / TS2 sync the next call heard is slot 1 again, whichever it was before. With voice on
-	// both slots, a wrong caller would cost more than an LC refused (the tick reads don't tell)
-	e->slot_lc_moved |= !hrc_voice_at_ticks(e->dev) && !rmo(e) && e->last_rx_sync != DMR_SYNC_TS1 &&
-			    e->last_rx_sync != DMR_SYNC_TS2 && !(voice_lately(e, 0) && voice_lately(e, 1));
+	slot_lc_turned(e);
 	e->rx_any = false;
 	e->rx_tick = e->tick;
 	runs_clear(e);
@@ -663,6 +668,7 @@ static void tx_hold(hrc6000_dmr_t *e)
 	w(e->dev, R_L2_CTL, L2_PASSIVE);	// passive timing from our active one
 	set_ctl(e, rx_ctl(e));
 	forget_slots(e);
+	slot_lc_turned(e);
 	e->held[0].valid = false;
 	e->held[1].valid = false;
 	e->rx_any = false;
