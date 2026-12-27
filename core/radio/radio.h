@@ -166,7 +166,7 @@ typedef enum { RADIO_BATT_OK, RADIO_BATT_LOW, RADIO_BATT_CRITICAL } radio_batt_t
 #define RADIO_DTMF_SHOWN	8	// digits of this transmission the view keeps (the TX screen shows them)
 
 #if CONFIG_DMR
-#define RADIO_ALIAS_MAX		DMR_TA_TEXT_BYTES_MAX	// talker alias bytes: 31 characters in UTF-8
+#define RADIO_ALIAS_MAX		DMR_TA_TEXT_BYTES_MAX	// talker alias bytes in UTF-8
 
 // What the DMR side is doing, for the screens
 typedef enum {

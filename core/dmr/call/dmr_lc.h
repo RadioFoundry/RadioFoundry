@@ -158,7 +158,7 @@ dmr_emb_result_t dmr_emb_rx_take(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_
 // --- Talker alias (TS 102 361-2 7.1.1.3, 7.1.1.4, 7.2.18) ---
 
 #define DMR_TA_TEXT_MAX			31	// 7-bit format: 7 + 3 x 8 characters
-#define DMR_TA_TEXT_BYTES_MAX		124	// the same 31 characters in UTF-8 bytes: up to 4 bytes each
+#define DMR_TA_TEXT_BYTES_MAX		39	// UTF-8 bytes the air interface can carry: 13 UTF-16 units, 3 bytes each
 #define DMR_TA_ISO8_MAX			27	// 8-bit format: 6 + 3 x 7 characters
 #define DMR_TA_LC_MAX			4	// header and three blocks
 
