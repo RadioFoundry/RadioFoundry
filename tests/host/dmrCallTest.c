@@ -6317,6 +6317,67 @@ static void test_sfr_user(void)
 	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && st.rx_cc_dropped == 1);
 }
 
+// An encrypted call through a single frequency repeater, on a modem that decodes one copy: found as the repeat alone or
+// the talker's copy alone, it is decrypted from its first burst for every receive mode, also with its headers missed
+static void test_sfr_user_crypt(void)
+{
+	static const uint8_t info[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+	static const uint8_t mode[] = { DMR_SFR_RX_REPEATER, DMR_SFR_RX_FIRST, DMR_SFR_RX_DUALPATH };
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(info, 10) ^ DMR_CRC_MASK_PI);
+	hal_dmr_modem_t one = sim_modem;
+
+	one.rx_one_copy = true;
+	modem_under_test = &one;
+	for (unsigned run = 0; run < 3 * 2 * 2; run++) {
+		dmr_call_config_t c = base_cfg();
+		bool repeat = run & 1u, headers = !(run & 2u);
+		int8_t ts = repeat ? 2 : 1;
+		uint8_t sync = repeat ? DMR_SYNC_TS2 : DMR_SYNC_TS1, lc[9];
+		uint32_t slot = repeat ? 1000 : 1001;
+		dmr_call_stats_t st;
+		unsigned f = 1;
+
+		c.sfr_user = true;
+		c.tx_sync = DMR_SYNC_TS1;
+		c.rx_sync = DMR_SYNC_TS2;
+		c.sfr_rx = mode[run / 4];
+		c.crypt = crypt_hook;
+		setup(&c);
+		crypt_n = 0;
+		mk_lc(lc, 0, TG_TALK, 9997030);
+		lc[2] = DMR_SVC_PRIVACY;
+		for (int h = 0; h < 2 && headers; h++, slot += 2) {
+			rx_header_at(lc, 1, ts, sync, false, slot);
+			run_ms(60);
+		}
+		dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = sync, .cc = 1, .crc_ok = true, .in_step = true, .len = 12,
+				  .ts = ts };
+
+		memcpy(b.payload, info, 10);
+		b.payload[10] = (uint8_t)(crc >> 8);
+		b.payload[11] = (uint8_t)crc;
+		sim_rx_at(&b, slot);
+		run_ms(60);
+		for (int i = 0; i < 18; i++) {
+			rx_voice((uint8_t)(i % 6), 1, ts, sync, &f, i % 6 == 5 ? lc : NULL, true);
+			run_ms(60);
+		}
+		dmr_call_get_stats(&st);
+		CHECK(V()->caller.pi_header && st.rx_calls == 1 && st.rx_enc_dropped == 0 && st.rx_sfr_direct == 0);
+		// Headers missed: the call opens at the first burst F, its LC, and the superframes still count from the PI header
+		CHECK(crypt_n == (headers ? 18 : 13));
+		for (unsigned n = 0; n < crypt_n; n++) {
+			unsigned v = n + 18 - crypt_n;
+
+			CHECK(crypt_log[n].voice_index == v % 6 && crypt_log[n].superframe == v / 6 && crypt_log[n].mi == 0xCD6554E0);
+		}
+		rx_header(lc, 1, ts, sync, true);
+		run_ms(500);
+		CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	}
+	modem_under_test = &sim_modem;
+}
+
 static void test_sfr_missed_sync_expires_slot_timing(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -6788,6 +6849,7 @@ int main(void)
 	test_gps_lc();
 	test_gps_call();
 	test_sfr_user();
+	test_sfr_user_crypt();
 	test_sfr_missed_sync_expires_slot_timing();
 #if CONFIG_SFR
 	test_sfr_dualpath_rx();
