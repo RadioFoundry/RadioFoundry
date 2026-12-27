@@ -29,7 +29,7 @@
 #endif
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
-#include "audio_pcm.h"
+#include "hrc_board.h"
 #include "fm_rx_audio.h"
 #endif
 
@@ -37,7 +37,7 @@
 #define FD_REG_ID	0x00u
 #define FD_REG_NOISE	0x65u
 #define FD_REG_RSSI	0x67u
-#define FD_VOLUME	14u	// fd6818sh_volume_word step: the radio's volume is the analog knob after the chip
+#define FD_VOLUME	6u	// fd6818sh_volume_word step (word 0xF6BD): the radio's volume is the analog knob after the chip
 #define TX_TONE_GAIN	48u	// FM TX tone generator level (0..127)
 #define RX_QUIET_MS	150u	// after an FM key-down the chip reads as a carrier for a moment: the squelch stays shut
 #define SPK_SWITCH_MS	10u	// the AF gate before the amplifier on, after it off
@@ -75,23 +75,19 @@ static const rfbus_regval_t rt10_after[] = {
 // the one FM was measured with (hardware-rt10.md 7)
 static const rfbus_regval_t rt10_analog[] = {
 	{ 0x73, 0x4642 }, { 0x04, 0x0300 }, { 0x7E, 0x3425 }, { 0x44, 0x42CC }, { 0x4B, 0x223C }, { 0x48, 0x6C4C },
-	{ 0x35, 0xF008 }, { 0x77, 0x80EF },
+	{ 0x35, 0xF008 }, { 0x77, 0x80EF }, { 0x7D, 0x8000 },
 	{ 0x23, 0x9C0F }, { FD6818SH_REG_PAGE, 1 }, { 0x17, 0x02BE }, { 0x18, 0x8FD8 }, { 0x19, 0x4840 },
 	{ 0x1C, 0x076F }, { 0x1D, 0xB9FD }, { 0x27, 0x18DA }, { FD6818SH_REG_PAGE, 0 },
 };
-// 902-928 MHz is one band, the chip's above 600 MHz: 0x1A and 0x40 as the band select writes them.
-// A band word from the chip's lower bands leaves the receiver deaf (hardware-rt10.md 7, gotchas.md 3.17)
-static const uint16_t rt10_band_edge[] = { 1120 };
-static const uint16_t rt10_band_word[] = { 0x1F80 };
-static const uint8_t rt10_dev_high[] = { 0x3A };
 
 // The digital set (hardware-rt10.md 7.1), the DMR entry, then the digital bandwidth word and the
 // band select's 0x40, which every tune writes. 0x4B = 0xE442 is what puts the demodulated 4FSK
 // on the AF output: without it the modem's AF ADC sees a few millivolts and never syncs. Receive audio 0x4140 goes to
-// the modem; at a burst's TX 0x6740. 0x77 is the DMR word (0x80EF in FM, the analog set)
+// the modem; at a burst's TX 0x6740. 0x77 is the DMR word (0x80EF in FM, the analog set). 0x7D bit 15 off: the automatic
+// digital gain follows the envelope of a P25 Phase 2 signal and distorts it
 static const rfbus_regval_t rt10_digital[] = {
 	{ 0x04, 0x0300 }, { 0x48, 0x6C5C }, { 0x4B, 0xE442 }, { 0x73, 0x569A }, { 0x7E, 0x349E }, { 0x23, 0x8F87 },
-	{ 0x43, 0x7E08 }, { 0x40, 0x3AD0 }, { 0x77, 0xC0FF },
+	{ 0x43, 0x7E08 }, { 0x40, 0x3AD0 }, { 0x77, 0xC0FF }, { 0x7D, 0x4000 },
 };
 
 #define N(t)	(uint8_t)(sizeof(t) / sizeof(t[0]))
@@ -99,7 +95,6 @@ static const fd6818sh_cfg_t rt10_fd = {
 	.page0 = rt10_page0, .page0_n = N(rt10_page0), .page1 = rt10_page1, .page1_n = N(rt10_page1),
 	.agc = rt10_agc, .agc_n = N(rt10_agc), .after = rt10_after, .after_n = N(rt10_after),
 	.park_hz = 915000000u,
-	.band_edge = rt10_band_edge, .band_word = rt10_band_word, .dev_high = rt10_dev_high, .bands = 1,
 	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
 	.page1_or = 0x80,
 	.analog = rt10_analog, .analog_n = N(rt10_analog),
@@ -159,7 +154,7 @@ static void modem_fm(void);
 // PCM amplitude per AFSK level step (level 50 is the nominal 3 kHz peak): the reference's modulation slope, set on the
 // SDR bench (hardware-rt10.md 7.2)
 static const hrc_afsk_board_t afsk_board = {
-	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 55,
+	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 55, .modem_tx = true,
 };
 #endif
 
@@ -203,17 +198,17 @@ static void init(void)
 	hrc7000_attach(&modem, (volatile uint32_t *)HRC7000_REG_BASE, (volatile uint8_t *)HRC7000_BUF_BASE);
 	hrc7000_power_on_init(&modem, rt10_cal_tx_center(), MODEM_MIC_DB);
 	write_bias(RT10_BIAS_DEFAULT_HZ);
-#if CONFIG_DMR
-	rt10_dmr_init(&modem);
+	// Before the FD6818 check: board.afsk is hrc_afsk either way, and its receive start calls these hooks
+	hrc_board_t hb = { 0 };
+#if CONFIG_APRS_AFSK
+	hb.aprs = &afsk_board;
 #endif
+#if CONFIG_DMR
+	rt10_dmr_init(&modem, &hb);
+#endif
+	hrc_board_attach(&modem, &hb);
 	hrc_pin_in(PIN_RF_CSS);
 	hrc_pin_in(PIN_RF_SQ);
-#if CONFIG_APRS_AFSK
-	// Before the FD6818 check: board.afsk is hrc_afsk either way, and its receive start calls these hooks
-	hrc_fm_rx_attach(&modem);
-	modem.fm_tx_limit[0] = modem.fm_tx_limit[1] = 0x0Fu;	// the default 4 caps the tones near 1.65 kHz (modem-hrc7000.md 8.4)
-	hrc_afsk_attach(&modem, &afsk_board);
-#endif
 	hrc_pin_out(PIN_FD_SCL, true);
 	rfbus_i2c_attach(&fd_bus, &fd_i2c, FD_ADDR7, hal_delay_ms);
 	fd_bus.crit_enter = hrc_irq_save;
@@ -440,8 +435,9 @@ void rt10_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // 100 us, the FD6818 back to the receive frequency, 100 us, the RX supply on. The key-down delay
 // counts from its RF RX interrupt; the hold to the burst's end takes its place. Returns how late the ramp down
 // started, in us
-void rt10_burst_off(void)
+void rt10_burst_off(hrc_rfburst_wait_fn wait)
 {
+	(void)wait;
 	apc_ramp(plan.dac, false);
 	DAC_DATA_B = 0;
 	hrc_pin_write(PIN_TX_SUPPLY, false);
@@ -636,14 +632,15 @@ static void status(radio_status_t *st)
 		st->noise = 0xFF;	// back in receive the chip reads as a carrier for a moment: no burst of noise at the unkey
 	}
 	st->carrier = false;
-	// The chip compares the sub-audio set by set_rx_tone and puts the result on its GPIO0 (fd6818sh.h). A match stays
-	// up after the carrier and through the next one, whatever its tone, until the sub-audio set is written again
-	// (hardware-rt10.md 7): with the chip's squelch (GPIO6) closed and the match up, write it again, which clears it
-	bool sq = hrc_pin_read(PIN_RF_SQ), css = hrc_pin_read(PIN_RF_CSS);
-	if (mode != RADIO_MODE_DMR && rx_tone.type != TONE_NONE && !sq && css && !transmitting) {	// 0x51 holds the TX sub-audio while keyed
-		fd6818sh_set_rx_tone(&fd, fd_tone(&rx_tone), rx_tone.value);
-	}
-	st->tone_ok = rx_tone.type == TONE_NONE || mode == RADIO_MODE_DMR || (sq && css);
+	// The chip's compare (GPIO0) and squelch (GPIO6) lines; the driver clears a held match (hardware-rt10.md 7)
+	bool analog = mode != RADIO_MODE_DMR;
+	bool gate = fd6818sh_rx_tone_gate(&fd, hrc_pin_read(PIN_RF_SQ), hrc_pin_read(PIN_RF_CSS), analog && !transmitting);
+	st->tone_ok = rx_tone.type == TONE_NONE || !analog || gate;
+#if CONFIG_SYNTH_LOCK
+	// A burst's TX retunes under this poll: only the receive state says anything
+	st->unlocked = !transmitting && !dmr_armed && fd.state == FD6818SH_STATE_RX &&
+		       (rfbus_read(&fd_bus.bus, FD6818_REG_CSS_STATUS) & FD6818_CSS_PLL_LOCK) == 0u;
+#endif
 }
 
 // may_wait: the radio task's call (hal_radio_t.audio) may take the speaker's 10 ms steps; tx_stop(), on the burst
@@ -674,12 +671,7 @@ static void modem_fm(void)
 	if (mode != RADIO_MODE_FM) {
 		return;
 	}
-	if (aprs_listen) {
-		hrc7000_fm_rx(&modem, rx_bw == RADIO_BW_25K);
-		hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);
-	} else {
-		hrc7000_fm_idle(&modem);
-	}
+	hrc_afsk_modem_fm(aprs_listen, rx_bw == RADIO_BW_25K);
 }
 
 // APRS AFSK (hrc_afsk.c). The FD6818 modulates only its microphone, so the tones go the way DMR's 4FSK does: the
@@ -697,12 +689,9 @@ static bool afsk_tx_route(bool on)
 	afsk_tx = on;
 	if (on) {
 		fd6818sh_mic_off(&fd, true);
-		hrc7000_fm_tx(&modem, tx_wide);
-		hrc7000_codec_dac_to_tx(&modem, true);	// ring play alone sent no tones; the mic's input is zeroed in the mix
-		hrc_audio_pcm_ring(&modem, true);
+		hrc_afsk_modem_tx(true, tx_wide);
 	} else {
-		hrc_audio_pcm_ring(&modem, pcm_on);	// back to what the speaker PCM last asked for
-		hrc7000_codec_dac_to_tx(&modem, false);
+		hrc_afsk_modem_tx(false, tx_wide);
 		modem_fm();
 		fd6818sh_mic_off(&fd, false);
 	}

@@ -54,6 +54,13 @@ void dmrPrivacyApplyBurst(dmrPrivacyType_t type, uint16_t key, uint8_t *ambe, ui
 // The AMBE+2 3600x2450 FEC of one vocoder frame: 49 parameter bits (one per byte) <-> 9 interleaved bytes on air
 void dmrPrivacyAmbeEncode(const uint8_t *bits, uint8_t *frame);
 void dmrPrivacyAmbeExtract(const uint8_t *frame, uint8_t *bits); // no error correction
+// Receive, one frame: the FEC-corrected parameter bits to decrypt, and in err what the channel did to the frame. False
+// when the C0 word failed: decrypt nothing and leave the frame as received, so the voice layer counts it bad and
+// conceals it as in a clear call
+bool dmrPrivacyRxOpen(const uint8_t *frame, uint8_t *bits, uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES]);
+// Then the decrypted bits back into the frame with the same bit errors: the codes are linear, so the voice layer
+// corrects and counts what the channel did, not a clean re-encode
+void dmrPrivacyRxClose(const uint8_t *bits, const uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES], uint8_t *frame);
 
 // A key as the call stack's privacy hook takes it (dmr_call_config_t.privacy_ctx)
 typedef struct

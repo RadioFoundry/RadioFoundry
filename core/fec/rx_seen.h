@@ -12,14 +12,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define RX_SEEN_N	4u	// a power of two
+// A control channel's whole rotation has to fit (Alohas, its broadcasts, one message per adjacent site), or each message
+// is pushed out before its next copy and never taken
+#define RX_SEEN_N	12u
 
 typedef struct {
-	uint16_t h[RX_SEEN_N];	// hashes, not the bytes: 2 octets each
-	uint8_t at;
+	uint16_t h[RX_SEEN_N];	// hashes, not the bytes: 2 octets each. The one heard last comes first
 } rx_seen_t;
 
-// True when the n octets at d failed recently; else they are kept, in place of the oldest
+// True when the n octets at d failed recently. They are kept either way, in place of the ones not heard for longest
 bool rx_seen(rx_seen_t *s, const uint8_t *d, uint8_t n);
 
 #endif

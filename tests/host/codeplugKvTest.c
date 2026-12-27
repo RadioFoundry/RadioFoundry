@@ -369,6 +369,30 @@ static void test_walk(void)
 	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
 	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);		// stays at the end
 
+	// Keys outside the ones met so far skip the walk back; a duplicate inside them is still found, either order
+	len = 0;
+	len += entry(&d[len], 0x7103, "a", 1);
+	len += entry(&d[len], 0x7101, "b", 1);
+	len += entry(&d[len], 0x7104, "c", 1);
+	len += entry(&d[len], 0x7101, "B", 1);	// a duplicate inside 0x7101..0x7104
+	len += entry(&d[len], 0x7102, "d", 1);	// new, inside them
+	len += entry(&d[len], 0x7104, "C", 1);	// a duplicate at the top
+	raw_area(d, len, 1, 16, false);
+	codeplug_kv_begin(&c, 0x7100, 0x71FF);
+	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7103);
+	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7101 && v[0] == 'b');
+	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7104 && v[0] == 'c');
+	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7102 && v[0] == 'd');
+	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
+	len = 0;
+	len += entry(&d[len], 0x7105, "e", 1);
+	len += entry(&d[len], CODEPLUG_KEY_ARS_SERVER, "\x01\x00\x00\x00", 4);
+	len += entry(&d[len], 0x7100, "a", 1);
+	len += entry(&d[len], 0x7105, "E", 1);
+	len += entry(&d[len], 0x7200, "out", 3);
+	len += entry(&d[len], 0x7102, "cc", 2);
+	raw_area(d, len, 1, 16, false);
+
 	// The whole key space: 0x0000 and 0xFFFF are never keys
 	unsigned count = 0;
 	codeplug_kv_begin(&c, 0, 0xFFFF);
@@ -448,6 +472,38 @@ static void test_keep(void)
 	raw_area(d, len, 1, 16, true);
 	memset(file, 0xFF, sizeof(file));
 	CHECK(!codeplug_kv_keep(AREA, file));
+}
+
+// The check is cached: a second lookup at the same serial reads no more than a header and entries; a rewrite through
+// the store, a raw rewrite with a new header, or a move of the codeplug serial checks the area again
+static void test_check_cache(void)
+{
+	uint8_t v[8], d[16];
+	fresh();
+	for (uint16_t k = 0; k < 100; k++) {
+		CHECK(codeplug_kv_set(0x7000 + k, "\x00\x00\x00\x00\x00\x00\x00\x00", 8));
+	}
+	uint32_t at = sim_flash_reads();
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8);
+	uint32_t first = sim_flash_reads() - at;
+	at = sim_flash_reads();
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8);
+	uint32_t again = sim_flash_reads() - at;
+	CHECK(first > 20u * again);		// the first pays for 100 entries' CRC and framing, the second for one lookup
+	CHECK(codeplug_kv_set(0x7000, "\x05", 1));
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 1 && v[0] == 5);
+	uint16_t len = entry(d, CODEPLUG_KEY_ARS_SERVER, "\x07\x00\x00\x00", 4);
+	raw_area(d, len, 1, 16, false);	// another tool's area: a new CRC and length, seen without a serial move
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) < 0);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4 && v[0] == 7);
+	raw_area(d, len, 1, 16, true);	// a bad CRC
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) < 0);
+	raw_area(d, len, 1, 16, false);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4);
+	sim_flash_data[AREA + 16 + 4] ^= 1;	// a flip under the same header: unseen until the serial moves
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4);
+	codeplug_reload();
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) < 0);
 }
 
 // A scalar is 1 to 8 bytes, zero-extended; what a u32 reader can't hold reads as absent (spec 3.1)
@@ -598,6 +654,7 @@ int main(void)
 	test_batch();
 	test_remove();
 	test_walk();
+	test_check_cache();
 	test_keep();
 	test_scalar();
 	test_head();

@@ -16,11 +16,16 @@
 //                           bootloader; stock "file": stock firmware comes back from the user's stock file, "restore":
 //                           from a backup through the restore task. Optional extra(radio, fb): more reinstall choices,
 //                           [{id, title, text, prepare()}] (string keys; prepare() runs once the install task is set up)
+//                           Optional iapSuffix(radio): the update-mode symptom's texts in the radio's own form
+//                           (flash.help.s.iap<suffix>, "_<radio id>")
 //   ownsBundle(bundle)      optional: this backend restores the backup bundle with its own view
 //   ownImage(fb, board, data)  optional: splits a user's own image file into {image, codec} (a merged codec slot)
 //   vendorRestore(radio, file, fb)  optional: a restore bundle from the radio's original firmware file (an
 //                           openVendorFile entry for this radio), so recovery "restore" also takes that file
 //   release()               optional: let go of a port or loader the backend still holds (start over, other radio)
+//   buildGate(redraw)       optional: the hardware variant asked in the build step, {view() (its element), need() (what
+//                           is still to be picked, or null), refused() (no firmware can be built for the variant
+//                           picked)}; made once per visit to the step
 //
 // Bulk memory reads for backups go through readers (readers.js), so a backend that shares a radio family's backup
 // steps can still bring its own way of reading.

@@ -25,6 +25,10 @@ void sb_u32(sbuf_t *b, uint32_t v, int min_digits);
 void sb_i32(sbuf_t *b, int32_t v);
 // Upper-case hex, exactly digits digits (a P25 NAC: 293, F7E)
 void sb_hex(sbuf_t *b, uint32_t v, int digits);
+// A P25 NAC as the chips say it: "NAC 293"
+void sb_nac(sbuf_t *b, uint16_t nac);
+// An NXDN RAN and rate as the chips say it: "RAN 1 9600"
+void sb_ran(sbuf_t *b, uint8_t ran, bool rate9600);
 // MHz with 3 decimals, more (up to 5) when the frequency needs them: 146.520, 446.00625
 void sb_freq(sbuf_t *b, uint32_t hz);
 // CTCSS 100.0, DCS D023N / D023I, empty for none
@@ -40,9 +44,23 @@ void sb_age_long(sbuf_t *b, uint32_t ms);	// "14m ago", no alternates (for wrapp
 void sb_degrees(sbuf_t *b, int32_t e7);
 // A latitude or longitude with 6 decimals (0.1 m) and its hemisphere: "33.990512 N"
 void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg);
+// Degrees, minutes and seconds to a tenth: 42 21'36.4"N
+void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg);
+// Degrees and minutes to 4 decimals (0.2 m): 33 02.4720'S
+void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg);
+// Settings > Location > Position format (settings_t.pos_format), for one latitude or longitude. Grid names a square,
+// not a coordinate: it shows degrees
+enum { POS_FMT_DEGREES, POS_FMT_DMS, POS_FMT_GRID, POS_FMT_DDM, POS_FMT_COUNT };
+void sb_position(sbuf_t *b, int32_t e7, char pos, char neg, uint8_t format);
 // The nearest of the 8 compass points to a bearing in degrees: "NE"
 void sb_compass(sbuf_t *b, uint16_t bearing);
 // A distance and a compass point: "850 m NE", "12.3 km S", "240 km W"
 void sb_range(sbuf_t *b, uint32_t meters, uint16_t bearing);
+// A string's display width in cells, for truncation that never splits a character: a CJK glyph (code point > 0xFF) is
+// two cells, matching the room math ((w - x) / f->w) the talk line uses; ASCII, Latin-1 and font glyph bytes are one
+size_t ui_text_cells(const char *s);
+// Append up to max_cells of s to b, stopping at a character boundary (a CJK character is two cells); the caller adds the
+// ellipsis. Never writes a cut-off character, so a Chinese name stays whole or drops whole
+void sb_cut_text(sbuf_t *b, const char *s, size_t max_cells);
 
 #endif

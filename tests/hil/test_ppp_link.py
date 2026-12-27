@@ -36,6 +36,8 @@ def ppp(radio):
     if own == 0:
         skip("state", "the radio has no DMR ID (dmr.own_id=0): IPCP has no address to give")
     board = radio.version().get("board")      # now: a debug link frame on the port would end PPP (ppp.md 4)
+    held = radio.link._held
+    radio.link.hold(False)                    # a held port stays the debug link's: PPP could not start
     port = radio.link.s
     port.reset_input_buffer()
     client = PppClient(port)
@@ -50,6 +52,8 @@ def ppp(radio):
         hung_up = client.close()
         time.sleep(4.0)           # the radio leaves PPP one restart time after the Terminate-Ack (ppp.md 4)
         port.reset_input_buffer()
+        if held:
+            radio.link.hold(True)
     assert hung_up, "no Terminate-Ack from the radio"
     radio.ping()
     assert radio.view(["net_link"]).get("ppp.running") == "0", "the radio still runs PPP after the hang-up"
@@ -58,9 +62,9 @@ def ppp(radio):
 @pytest.mark.feature("net_ppp")
 def test_ppp_link(ppp):
     c, own = ppp["ppp"], ppp["own"]
-    want = f"12.{(own >> 16) & 0xFF}.{(own >> 8) & 0xFF}.{own & 0xFF}"
-    assert c.local_ip == want, f"IPCP gave the host {c.local_ip}, expected 12.<DMR ID> = {want}"
-    assert c.peer_ip and c.peer_ip != c.local_ip
+    tail = f"{(own >> 16) & 0xFF}.{(own >> 8) & 0xFF}.{own & 0xFF}"
+    assert c.local_ip == "13." + tail, f"IPCP gave the host {c.local_ip}, expected 13.<DMR ID> = 13.{tail}"
+    assert c.peer_ip == "12." + tail, f"the radio is at {c.peer_ip}, expected 12.<DMR ID> = 12.{tail}"
 
     rtts = [c.ping(56, seq=1), c.ping(500, seq=2), c.ping(56, seq=3)]
     print("ping round trips (s):", rtts)

@@ -34,8 +34,10 @@
 #include <stdbool.h>
 #include "config.h"
 #include "hrc7000.h"
+#include "hal_traits.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
+#include "modem/hrc_common/hrc_voice_seq.h"
 
 // --- Pure helpers ---
 
@@ -86,6 +88,7 @@ typedef struct {
 	uint32_t ts_tx_ints, ts_rx_ints, sys_ints, rftx_ints;
 	uint32_t rx_voice, rx_lc_header, rx_terminator, rx_csbk, rx_data, rx_idle;
 	uint32_t rx_crc_err;	// delivered with a bad flag: the receivers check what they take
+	uint32_t rx_settle;	// voice bursts sliced again as the receiver settled after one of ours (BOARD_RX_SETTLES)
 	uint32_t rx_unusable;	// RC or no type: dropped
 	uint32_t late_entry;	// system interrupt bit 2
 	uint32_t slot_abnormal;	// bits 5, 6, 16
@@ -122,6 +125,7 @@ typedef struct {
 	uint8_t txb_deframe_ms;	// rx_deframe_ms when it armed
 	uint16_t txa_rx_us;	// first TX tick of an aligned start: 0.1 ms after the last receive tick
 	uint8_t txa_est;	// ... its TC estimate (repeater) or LAYER2_STATUS b31 (SFR) in b0, the next slot ours in b1
+	uint8_t rx_call_resets;	// receiver restarts with the protocol layer reset: a call had no terminator (wraps)
 } hrc7000_dmr_stats_t;
 
 typedef struct {
@@ -153,20 +157,26 @@ typedef struct {
 	uint32_t rx_tick;	// tick of the last burst taken
 	uint32_t t_rx;		// wall time of the last burst taken (polite access and receive recovery)
 	bool rx_any;
+	bool rx_call_end;	// the last burst taken was a call's terminator: polite access sees a free channel
 	uint32_t t_resync;	// wall time of the last receiver restart or post-TX hold
 	bool resync_pending;	// modem activity or a post-TX hold needs quiet-time recovery
 	uint8_t idle_ticks;	// quiet ticks before the stale restart: RX_IDLE_TICKS, POST_TX_HOLD_TICKS after a hold
 	uint8_t rx_chip_slot;	// chip slot of the last burst taken (an aligned start's reference)
+	int8_t rx_ts;		// its TS as an aligned start counts it: the slot number given, or for a BS burst with no
+				// CACH (none given) the one MS sync would get
 	int8_t voice_chip_slot;	// chip slot of the voice call being received, -1 none
 	uint32_t voice_tick;
+	hrc_voice_seq_t voice_seq[2];	// voice number and RAM checksum by chip slot
 	// Each chip slot with a voice call on it (bit n: chip slot n), and its last voice burst or header: each gets the
 	// voice-access flag. Two at once for an SFR user, who hears the talker's copy and the repeat (modem-hrc7000.md 5.3)
 	uint8_t voice_slots;
+	uint8_t voice_open;	// chip slots (bit n) with voice heard and no terminator since: chip_rx_restart clears the chip's call
 	uint32_t voice_slot_tick[2];
 	int8_t tc_slot[2];	// TS (1/2) of each chip slot, learned from BS-sync bursts (TC), 0 unknown
-	bool rx_bs;		// the last burst taken was BS-sourced (a repeater)
+	bool rx_bs;		// the last burst taken was BS-sourced (a repeater, or a direct mode sender with BS sync)
 	uint8_t tc_agree;	// BS bursts in a row, one per slot, with TC alternating (the lock: TC_LOCK)
 	uint8_t tc_prev;	// TC of the last BS burst, and its tick
+	bool cach_seen;		// a TC lock since the receiver last synced: a CACH is on air (cach_on_air)
 	uint32_t tc_tick;
 	uint8_t tc_est;		// TC estimate of the slot now starting (toggled every tick)
 	// Per TC: the tick the last CACH AT bit naming it was read at and DMR_TICK_AT_* (0 none since the restart)
@@ -177,8 +187,8 @@ typedef struct {
 	uint8_t slc_seen;
 	uint8_t slc_last[5];
 	uint8_t cc_cur;		// receive code; LOCAL_CC uses cfg.cc during TX
-	uint8_t emb_pending;	// bit n: embedded LC waiting for chip slot n
-	uint8_t emb_rx[2][9];
+	uint8_t emb_pending;	// late entry: bit n, an embedded LC waits for the next voice burst of chip slot n
+	uint8_t emb_rx[2][9];	// per chip slot: the next burst after an LC is usually the other slot's
 	// Transmit
 	uint8_t tx_state;
 	uint8_t tx_timing;
@@ -190,6 +200,9 @@ typedef struct {
 	bool tx_end_req, tx_abort_req;
 	uint8_t tx_wait;
 	uint32_t tx_last_arm;	// tick of the last burst armed
+#if RFOUNDRY_RX_SETTLES
+	uint32_t tx_prev_arm;	// and of the one before
+#endif
 	bool tx_any;
 	bool tx_listen;		// the other slot is received while we send (an SFR's inbound slot)
 	bool listen_voice;	// a voice call was heard on that slot: receive it with the voice-access flag

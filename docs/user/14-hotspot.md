@@ -50,6 +50,9 @@ Slot2=1
 - Use the same frequency for receive and transmit, inside the radio's bands ([Radio reference](23-radios.md)).
 - The radio uses timeslot 2 only: enable network slot 2 and disable slot 1.
 - The baud rate is ignored on USB. 115200 works.
+- Transmit power: with `RFLevel` in `[Modem]` left at 100 (the default), the radio transmits at the power set on the
+  radio before the hotspot starts. A lower `RFLevel` picks a power step instead: 0 is the lowest step, and the steps
+  spread evenly up to 99 %.
 - Leave the other modes (D-Star, YSF, P25, NXDN, POCSAG, FM) off. The radio refuses them. POCSAG is accepted but never
   transmitted.
 
@@ -68,7 +71,7 @@ changes to the hotspot screen.
 The hotspot screen shows:
 
 - the state: STARTING, HOTSPOT, RX RF while a radio nearby talks, TX NET while a network call goes out;
-- the frequency, the color code and the power;
+- the frequency, the color code and the power the hotspot transmits at;
 - the current or last call, with its source ("RF" or "Net"), the caller and the talkgroup.
 
 **OK**, **6** (Tools), **3** (Hotspot) shows how to start hotspot mode. While it runs, the page has a "Stop hotspot"
@@ -88,7 +91,14 @@ The radio leaves hotspot mode and returns to its channel when:
 
 - you press **OK** or hold **Back** ("Hotspot stopped");
 - the host closes the port, or the USB cable is unplugged;
-- the host sends nothing for 20 s.
+- a host that checks the radio regularly, as MMDVMHost and Pi-Star do, sends nothing for 20 s.
+
+Some hotspot programs, such as BlueDV, send nothing between calls, so the radio can't tell a quiet program from a closed
+one. The radio then stays in hotspot mode for as long as the program is quiet. It notices when the program closes the
+USB port or the USB cable is unplugged. If the screen still shows hotspot mode after you close the program, press **OK**.
+With a programming cable, always press **OK** after you close such a program. Until then the radio stays on the hotspot
+frequency, doesn't receive on its own channel, and codeplug programs can't connect. The radio doesn't transmit while the
+program is silent.
 
 To stop the radio from entering hotspot mode at all, turn **Settings > Connections > Hotspot allowed** off.
 
@@ -116,7 +126,7 @@ role is off. The VFO's color code is the repeater's on both slots. **Copy to VFO
 
 | Role | What the radio does |
 |---|---|
-| Repeater (Rpt, Rpt Moto) | Repeats every call heard on the inbound slot on the other slot, 90 ms later. PTT is off ("Repeater channel"). The radio shows receiving while it repeats; the red LED lights while it sends. It stays an ordinary channel while transmit is inhibited, the battery is critical or a scan or dual watch runs, and repeats again once that clears. **Settings > Talk & listen > SFR CW ID** makes it send its callsign in Morse every 5 to 30 minutes, after traffic |
+| Repeater (Rpt, Rpt Moto) | Repeats every call heard on the inbound slot on the other slot, 90 ms later. Encrypted speech is repeated about 0.2 s later, because the repeater first receives the call's encryption header. PTT is off ("Repeater channel"). The radio shows receiving while it repeats; the red LED lights while it sends. It stays an ordinary channel while transmit is inhibited, the battery is critical or a scan or dual watch runs, and repeats again once that clears. **Settings > Talk & listen > SFR CW ID** makes it send its callsign in Morse every 5 to 30 minutes, after traffic |
 | User (User, ERDM) | Talks on the inbound slot, in step with the repeater. Plays the repeater's copy of a call. **Settings > Talk & listen > SFR receive** can also take the talker's own copy: the first to arrive, or both, with each damaged frame taken from the other copy (Dual-path RX) |
 
 All radios on the frequency must use the same inbound slot. A user with inbound slot 2 listens on slot 1, so it still

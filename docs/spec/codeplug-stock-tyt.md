@@ -15,8 +15,8 @@ SPI flash dump of a UV380 family radio that `dmrconf decode` reads as a codeplug
 DfuSe file.
 
 Code: `site/static/js/codeplug/stock_tyt.js` (the records), `site/static/js/codeplug/detect.js` (section 2),
-`site/static/js/editor/files.js` (the editor's Open), `site/static/js/flasher/codeplug.js` (the Tools page), tests in
-`site/tests/stock.test.mjs`.
+`site/static/js/codeplug/open.js` (opening a file, for the editor and the Tools page),
+`site/static/js/flasher/codeplug.js` (the Tools page's conversions), tests in `site/tests/stock.test.mjs`.
 
 ## 1. Where the codeplug is
 
@@ -60,8 +60,12 @@ was programmed keeps stock bytes wherever RadioFoundry hasn't written. The open-
    - every zone whose in-use bit is set (7.3.4) and whose record isn't all 0xFF, every contact that decodes (7.3.5), every RX group list whose count is
      set (7.3.6): good when the name is valid and not empty.
 
-   A valid name is Latin-1 text (0x20-0x7E, 0xA0-0xFE) up to the first 0x00 or 0xFF, with only 0x00 or 0xFF after
-   it. A UTF-16 name, as the stock layout stores them, fails: its second byte is 0x00 and printable bytes follow.
+   A valid name is text up to the first 0x00 or 0xFF, with only 0x00 or 0xFF after it: printable ASCII (0x20-0x7E),
+   Latin-1 (0xA0-0xFE) and the font's six glyph bytes (0x80-0x85), one byte each, with a 3-byte UTF-8 sequence
+   (0xE0-0xEF and two continuation bytes) for a Chinese character; Latin-1 and UTF-8 mix freely. A 3-byte lead
+   without its two continuations counts as a Latin-1 byte, so an accented name such as `Café` is valid. A control
+   byte (0x01-0x1F, 0x7F) or a stray continuation byte (0x86-0x9F) is invalid. A UTF-16 name, as the stock layout
+   stores them, fails: its second byte is 0x00 and printable bytes follow.
    The layout is the open-firmware one when there is at least one good record and at most one bad record for every
    four good ones.
 
@@ -74,8 +78,9 @@ was programmed keeps stock bytes wherever RadioFoundry hasn't written. The open-
    valid BCD and the name is valid UTF-16 (each character 0x0020 or above and not 0xFFFF, 0x0000 after the first
    0x0000). The UV380 table is checked first, then the 256 KB table. Each needs at least one good record and at
    most one bad one for every four good ones.
-3. **Blank.** No record in use in either layout: an erased or empty codeplug. The editor opens it as an empty
-   open-firmware codeplug.
+3. **Blank.** No record in use in either layout: an erased or empty codeplug. A file of a size the
+   editor saves opens as an empty open-firmware codeplug; an erased chip's dump is refused
+   ([codeplug-editor.md](../dev/codeplug-editor.md#codeplug-files)).
 4. Anything else is a codeplug in a layout the editor doesn't know.
 
 The firmware applies step 1 at start-up and after a CPS write, with the same rule and thresholds, to the channels,

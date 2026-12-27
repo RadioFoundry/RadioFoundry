@@ -5,13 +5,23 @@
 #include "gfx.h"
 #include "cjk_font.h"
 
-static uint32_t fb_words[GFX_FB_BYTES / 4];
+// Words for the alignment, but rounded up: gfx_init accepts a frame buffer of up to GFX_FB_BYTES, which need not be a
+// multiple of 4 (a board that holds only its safe area sizes it from the insets: 111 B rows x 310 with
+// DISPLAY_INSET_RIGHT=9, say), and GFX_FB_BYTES / 4 would leave its last bytes past the array
+static uint32_t fb_words[(GFX_FB_BYTES + 3u) / 4u];
 static const hal_display_t *display;
-static int width, height, bpp, stride;	// stride in bytes
+static int width, height, bpp, stride;	// the frame buffer's: the panel's, or its safe area's (fb_safe); stride in bytes
+// The panel, and where the frame buffer's top left pixel is on it: 0, 0 unless the frame buffer holds the safe area
+// only (hal_display_t fb_safe_area). Then the insets are never in RAM: margin is their color, the last gfx_clear's,
+// and gfx_flush has the board paint them when it changed (margin_sent)
+static int pw, ph, fx, fy;
+static bool fb_safe, insets_dirty;	// insets_dirty: the first frame, or gfx_invalidate (the panel may have lost them)
+static color_t margin, margin_sent;
 static int clip_x0, clip_y0, clip_x1, clip_y1;	// panel coordinates, x1, y1 exclusive
 // The viewport (the board's safe area): every drawing call takes coordinates relative to it
 static int ox, oy, vw, vh;
-static uint32_t row_hash[GFX_MAX_ROWS];
+#define HASH_ROWS	4	// rows per hash; a divisor of GFX_SEND_ROWS
+static uint32_t row_hash[(GFX_MAX_ROWS + HASH_ROWS - 1u) / HASH_ROWS];	// of each group of rows as last sent (hash_rows)
 static bool all_dirty;
 static volatile uint32_t frames_begun, frames_done;
 #if CONFIG_NET_WEBCTL
@@ -129,16 +139,10 @@ static color_t blend(color_t fg, color_t bg, unsigned a)
 bool gfx_init(const hal_display_t *disp)
 {
 	display = disp;
-	width = disp->width;
-	height = disp->height;
+	pw = width = disp->width;
+	ph = height = disp->height;
+	fx = fy = 0;
 	bpp = disp->bpp;
-	stride = bpp == 1 ? (width + 7) / 8 : bpp == 4 ? (width + 1) / 2 : width * 2;
-	if ((bpp != 1 && bpp != 16 && (bpp != 4 || !GFX_INDEXED || disp->flush_indexed == NULL)) ||
-	    (uint32_t)stride * (uint32_t)height > GFX_FB_BYTES || height > (int)GFX_MAX_ROWS) {
-		width = height = 0;
-		display = NULL;
-		return false;
-	}
 	ox = disp->inset_left;
 	oy = disp->inset_top;
 	vw = width - disp->inset_left - disp->inset_right;
@@ -148,6 +152,28 @@ bool gfx_init(const hal_display_t *disp)
 		vw = width;
 		vh = height;
 	}
+	// The safe area only: every drawing call is clipped to it (gfx_clip, gfx_margins narrow it further), so the
+	// frame buffer's coordinates are the safe area's and the insets are the board's to paint (fill_insets). A
+	// palette's entry 0 is their color (the clear color, held while anything uses it), which captures need: bpp 4 only
+	fb_safe = disp->fb_safe_area && bpp == 4 && disp->fill_insets != NULL && (ox != 0 || oy != 0 || vw != width ||
+		  vh != height);
+	if (fb_safe) {
+		fx = ox;
+		fy = oy;
+		width = vw;
+		height = vh;
+		ox = oy = 0;
+	}
+	stride = bpp == 1 ? (width + 7) / 8 : bpp == 4 ? (width + 1) / 2 : width * 2;
+	if ((bpp != 1 && bpp != 16 && (bpp != 4 || !GFX_INDEXED || disp->flush_indexed == NULL)) ||
+	    (uint32_t)stride * (uint32_t)height > GFX_FB_BYTES || ph > (int)GFX_MAX_ROWS) {
+		width = height = pw = ph = 0;
+		vw = vh = 0;
+		display = NULL;
+		return false;
+	}
+	margin = margin_sent = 0;	// the frame buffer starts as zeros, the palette's entry 0 black
+	insets_dirty = true;
 	gfx_clip_off();
 #if GFX_INDEXED
 	pal_reset(0);		// the frame buffer starts as zeros
@@ -282,6 +308,7 @@ void gfx_clear(color_t c)
 #ifdef GFX_FIT_TRACE
 	trace(GFX_TRACE_CLEAR, 0, 0, vw, vh, NULL);
 #endif
+	margin = c;
 #if GFX_INDEXED
 	if (bpp == 4) {		// nothing drawn before is left: the palette starts over with c
 		pal_reset(c);
@@ -293,15 +320,57 @@ void gfx_clear(color_t c)
 		span(0, width, y, c);
 }
 
+// A panel pixel's frame buffer coordinates: false for one in the insets of a safe-area frame buffer
+static bool on_fb(int *x, int *y)
+{
+	*x -= fx;
+	*y -= fy;
+	return *x >= 0 && *y >= 0 && *x < width && *y < height;
+}
+
 void gfx_read_rgb565(uint32_t off, uint8_t *out, size_t n)
 {
-	uint32_t total = (uint32_t)width * (uint32_t)height * 2u;
+	uint32_t total = (uint32_t)pw * (uint32_t)ph * 2u;
 	for (size_t k = 0; k < n; k++, off++) {
 		color_t c = 0;
-		if (off < total && bpp != 1)
-			c = raw_pixel((int)(off / 2u % (uint32_t)width), (int)(off / 2u / (uint32_t)width));
+		if (off < total && bpp != 1) {
+			int x = (int)(off / 2u % (uint32_t)pw), y = (int)(off / 2u / (uint32_t)pw);
+			c = on_fb(&x, &y) ? raw_pixel(x, y) : margin;
+		}
 		out[k] = (uint8_t)((off & 1u) ? c >> 8 : c);
 	}
+}
+
+void gfx_read_packed(uint32_t off, uint8_t *out, size_t n)
+{
+	if (!fb_safe) {		// the frame buffer is the panel
+		uint32_t total = (uint32_t)stride * (uint32_t)height;
+		for (size_t k = 0; k < n; k++, off++)
+			out[k] = off < total ? ((const uint8_t *)fb_words)[off] : 0;
+		return;
+	}
+	// bpp 4 (gfx_init): two pixels a byte, the insets palette entry 0
+	uint32_t pstride = ((uint32_t)pw + 1u) / 2u, total = pstride * (uint32_t)ph;
+	for (size_t k = 0; k < n; k++, off++) {
+		uint8_t b = 0;
+		for (int h = 0; h < 2 && off < total; h++) {
+			int x = (int)(off % pstride * 2u) + h, y = (int)(off / pstride);
+			if (x < pw && on_fb(&x, &y))
+				b |= (uint8_t)((((const uint8_t *)fb_words)[y * stride + (x >> 1)] >> ((x & 1) ? 0 : 4) & 0x0Fu) <<
+					       (h ? 0 : 4));
+		}
+		out[k] = b;
+	}
+}
+
+void gfx_fb_rect(gfx_fb_rect_t *r)
+{
+	r->x = (uint16_t)fx;
+	r->y = (uint16_t)fy;
+	r->w = (uint16_t)width;
+	r->h = (uint16_t)height;
+	r->stride = (uint32_t)stride;
+	r->safe_area = fb_safe;
 }
 
 color_t gfx_palette(uint8_t i)
@@ -858,6 +927,45 @@ void gfx_icon_battery(int x, int y, int w, int h, uint8_t pct, color_t outline, 
 	gfx_fill(x + 2, y + 2, lit, h - 4, fill);
 }
 
+// Lightning bolts drawn by hand for the status bar's battery heights (5, 7, 10 and 12 px): one byte a row, the leftmost
+// pixel in bit 7; a polygon scaled this small loses its strokes
+static const uint8_t bolt_7[] = { 0x10, 0x30, 0x60, 0xF0, 0x60, 0xC0, 0x80 };
+static const uint8_t bolt_9[] = { 0x18, 0x30, 0x60, 0xF0, 0x78, 0x30, 0x60, 0xC0, 0x80 };
+static const uint8_t bolt_12[] = { 0x06, 0x0C, 0x1C, 0x38, 0x70, 0xFC, 0x1C, 0x38, 0x30, 0x60, 0x40, 0x80 };
+static const uint8_t bolt_14[] = { 0x03, 0x06, 0x0E, 0x1C, 0x38, 0x70, 0xFE, 0x0E, 0x1C, 0x18, 0x30, 0x60, 0x40, 0x80 };
+static const struct { uint8_t h, w; const uint8_t *rows; } bolts[] = {
+	{ 7, 4, bolt_7 }, { 9, 5, bolt_9 }, { 12, 7, bolt_12 }, { 14, 8, bolt_14 },
+};
+
+static bool bolt_px(int k, int i, int j)
+{
+	return i >= 0 && j >= 0 && i < bolts[k].w && j < bolts[k].h && (bolts[k].rows[j] & (0x80 >> i));
+}
+
+void gfx_icon_battery_charging(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill, color_t bg)
+{
+	gfx_icon_battery(x, y, w, h, pct, outline, fill);
+	// The tallest bolt up to 1 px past the battery's top and bottom, centered on the body, a 1 px gap in bg around it
+	int k = 0;
+	for (int n = 1; n < (int)(sizeof bolts / sizeof bolts[0]); n++)
+		if (bolts[n].h <= h + 2)
+			k = n;
+	int nub = h >= 8 ? 2 : 1;
+	int bx = x + (w - nub - bolts[k].w) / 2, by = y + (h - bolts[k].h) / 2;
+	for (int j = -1; j <= bolts[k].h; j++)
+		for (int i = -1; i <= bolts[k].w; i++) {
+			if (bolt_px(k, i, j)) {
+				gfx_pixel(bx + i, by + j, outline);
+				continue;
+			}
+			for (int n = 0; n < 9; n++)
+				if (bolt_px(k, i + n % 3 - 1, j + n / 3 - 1)) {
+					gfx_pixel(bx + i, by + j, bg);
+					break;
+				}
+		}
+}
+
 void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color_t on, color_t off)
 {
 	if (count == 0)
@@ -883,16 +991,28 @@ int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, co
 	return w;
 }
 
-static uint32_t hash_row(int y)
+// One hash for HASH_ROWS rows from y (fewer at the bottom of the panel): a quarter of the table of a hash per row, and
+// still 32 bits, so a change is missed about once in 4 billion. A change to one row of the group sends the whole group
+_Static_assert(GFX_SEND_ROWS % HASH_ROWS == 0, "a send band holds whole groups of hashed rows");
+
+static uint32_t hash_rows(int y)
 {
 	const uint8_t *p = (const uint8_t *)fb_words + y * stride;
+	int n = (y + HASH_ROWS < height ? HASH_ROWS : height - y) * stride;
 	uint32_t h = 2166136261u;	// FNV-1a
-	for (int i = 0; i < stride; i++)
+	for (int i = 0; i < n; i++)
 		h = (h ^ p[i]) * 16777619u;
 	return h;
 }
 
-static void send(int y0, int y1)
+static void (*rest_hook)(void);
+
+void gfx_set_rest(void (*rest)(void))
+{
+	rest_hook = rest;
+}
+
+static void send_rows(int y0, int y1)
 {
 #if GFX_INDEXED
 	if (bpp == 4) {
@@ -901,6 +1021,21 @@ static void send(int y0, int y1)
 	}
 #endif
 	display->flush(fb_words, (uint16_t)y0, (uint16_t)y1);
+}
+
+// In bands that end on a multiple of GFX_SEND_ROWS, so a panel written in 8-row pages never gets a page twice
+static void send(int y0, int y1)
+{
+	while (y0 < y1) {
+		int y = (y0 / GFX_SEND_ROWS + 1) * GFX_SEND_ROWS;
+
+		if (y > y1)
+			y = y1;
+		send_rows(y0, y);
+		y0 = y;
+		if (rest_hook != NULL)
+			rest_hook();
+	}
 }
 
 void gfx_flush(void)
@@ -916,14 +1051,30 @@ void gfx_flush(void)
 		pal_n_sent = pal_n;
 	}
 #endif
+	// The insets of a safe-area frame buffer: painted with the first frame and when the background changed, not with
+	// every frame the palette made all_dirty (entry 0, their color, only changes with the background). Every panel row
+	// has some of them (the left and right ones), so a copy elsewhere gets every row again
+	if (fb_safe && (insets_dirty || margin != margin_sent)) {
+		display->fill_insets(margin);
+		margin_sent = margin;
+		insets_dirty = false;
+#if CONFIG_NET_WEBCTL
+		gfx_rows_mark_all();
+#endif
+	}
 	int band = -1;
 	for (int y = 0; y < height; y++) {
-		uint32_t h = hash_row(y);
-		bool changed = all_dirty || h != row_hash[y];
-		row_hash[y] = h;
+		bool changed;
+		if (y % HASH_ROWS == 0) {
+			uint32_t h = hash_rows(y);
+			changed = all_dirty || h != row_hash[y / HASH_ROWS];
+			row_hash[y / HASH_ROWS] = h;
+		} else {
+			changed = band >= 0;	// as the group's first row
+		}
 #if CONFIG_NET_WEBCTL
 		if (changed)
-			row_new[y >> 3] |= (uint8_t)(1u << (y & 7));
+			row_new[(y + fy) >> 3] |= (uint8_t)(1u << ((y + fy) & 7));
 #endif
 		if (changed && band < 0)
 			band = y;
@@ -953,7 +1104,7 @@ bool gfx_frame_idle(uint32_t *frames)
 #if CONFIG_NET_WEBCTL
 int gfx_row_next(int from)
 {
-	for (int y = from < 0 ? 0 : from; y < height; y++)
+	for (int y = from < 0 ? 0 : from; y < ph; y++)
 		if (row_new[y >> 3] & (1u << (y & 7)))
 			return y;
 	return -1;
@@ -961,7 +1112,7 @@ int gfx_row_next(int from)
 
 void gfx_rows_take(int from, int to)
 {
-	for (int y = from; y <= to && y < height; y++)
+	for (int y = from; y <= to && y < ph; y++)
 		row_new[y >> 3] &= (uint8_t)~(1u << (y & 7));
 }
 
@@ -974,6 +1125,7 @@ void gfx_rows_mark_all(void)
 void gfx_invalidate(void)
 {
 	all_dirty = true;
+	insets_dirty = true;
 }
 
 static volatile uint32_t hold_until;

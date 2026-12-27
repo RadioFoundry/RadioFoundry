@@ -4,7 +4,8 @@
 # Satellite Tracking
 
 Satellite tracking uses TLE records installed from a computer. The radio does not download orbital data. The optional
-`CONFIG_SATELLITE_TLE` feature requires a board build with dedicated satellite storage and debug link support.
+`CONFIG_SATELLITE_TLE` feature requires a radio with a display, and a board build with dedicated satellite storage and
+debug link support.
 
 ## Install orbital data
 
@@ -92,6 +93,9 @@ not from the selected VFO or codeplug channel. A satellite without a stored prof
 tracking, the radio uses FM and 12.5 kHz bandwidth; stopping restores the prior radio settings. TLE providers supply
 orbital elements, not communication frequencies. PC synchronization does not touch the codeplug; editing an existing
 channel does not change the runtime profile used for tracking.
+The radio accepts frequency profiles only when both frequencies are within its supported bands. The TLE tools check
+the connected radio's bands and report when a single-band radio cannot use the selected profiles. To install TLEs
+without frequency profiles for pass prediction, use `tools/satellite_tle.py sync`.
 
 The screen reports receive and transmit Doppler offsets, the current Doppler-adjusted RX and TX frequencies,
 and the next pass's AOS and LOS countdowns. The north-up circular sky plot shows the predicted path from horizon to
@@ -106,7 +110,11 @@ the normal 67.0 Hz profile tone, and the arm signal is never sent automatically 
 The radio retains one pass at a time: the upcoming pass becomes current at AOS, then tracking rolls forward to the next
 pass after LOS. A missing position, altitude, valid UTC, unavailable record or stale TLE leaves the session unavailable
 and does not apply a correction. The radio restores ordinary channel frequencies when tracking stops, the channel/VFO
-context changes, scan or hotspot mode starts, or required inputs become invalid.
+context changes, scan, dual watch or hotspot mode starts, or required inputs become invalid.
+
+If tracking cannot start, the Tracking row shows the reason: `No frequencies` when the radio holds no frequency
+profile for that satellite (add one from the site), and `Scan on`, `Dual watch on` or `Hotspot on` when that mode must
+be turned off first.
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
 the previous channel or VFO settings; leaving the screen shows a "Tracking stopped" notice. Opening the TLE editor or

@@ -154,7 +154,7 @@ const hal_afsk_t md9600_afsk = {
 	.tx_stop = tx_stop,
 #endif
 #if CONFIG_APRS_RX
-	.rx_rate_hz = MD9600_DISC_RATE_HZ,
+	.rx_rate_hz = HAL_AFSK_RX_RATE(MD9600_DISC_RATE_HZ),
 	.rx_start = rx_start,
 	.rx_read = rx_read,
 	.rx_stop = rx_stop,

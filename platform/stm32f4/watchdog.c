@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The STM32F4 independent watchdog, IWDG (hal_watchdog.h, CONFIG_WATCHDOG; docs/spec/watchdog.md 3.1). It runs from the
+// The STM32F4 independent watchdog, IWDG (hal_watchdog.h, docs/spec/watchdog.md 3.1). It runs from the
 // LSI RC oscillator, which starts by itself with it. Once started nothing but a reset stops it: a system reset does
 // (NVIC_SystemReset, the ROM DFU request's path), so main() starts it only after stm32_sysboot_check() has had its
 // chance to jump to the ROM bootloader. The option bytes select the software watchdog (stub-stm32f4.md 3), so the
 // stock bootloader never runs with it.
 #include "config.h"
 
-#if CONFIG_WATCHDOG
 #include "platform.h"
 #include "hal_watchdog.h"
 
@@ -85,4 +84,3 @@ bool hal_watchdog_test_load(const uint32_t arg[3])
 	return false;	// the IWDG's clock is known; nothing to measure
 }
 
-#endif	// CONFIG_WATCHDOG

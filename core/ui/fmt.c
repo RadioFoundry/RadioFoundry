@@ -4,8 +4,10 @@
 #include "fmt.h"
 #include "font.h"
 #include "i18n.h"
+#include "gfx.h"
 
-void sb_init(sbuf_t *b, char *buf, size_t len)
+// noinline: LTO would copy it into its many callers, which costs flash
+void __attribute__((noinline)) sb_init(sbuf_t *b, char *buf, size_t len)
 {
 	b->p = buf;
 	b->end = buf + (len ? len - 1 : 0);
@@ -75,6 +77,19 @@ void sb_hex(sbuf_t *b, uint32_t v, int digits)
 {
 	for (int sh = 4 * (digits - 1); sh >= 0; sh -= 4)
 		sb_chr(b, "0123456789ABCDEF"[(v >> sh) & 0xFu]);
+}
+
+void sb_nac(sbuf_t *b, uint16_t nac)
+{
+	sb_str(b, "NAC ");
+	sb_hex(b, nac, 3);
+}
+
+void sb_ran(sbuf_t *b, uint8_t ran, bool rate9600)
+{
+	sb_str(b, "RAN ");
+	sb_u32(b, ran, 1);
+	sb_str(b, rate9600 ? " 9600" : " 4800");
 }
 
 void sb_freq(sbuf_t *b, uint32_t hz)
@@ -208,6 +223,50 @@ void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg)
 	sb_chr(b, e7 < 0 ? neg : pos);
 }
 
+void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
+{
+	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
+	uint32_t m = (a % 10000000u) * 60u;	// minutes x 1e7
+	uint32_t s10 = (m % 10000000u) * 3u / 50000u;	// x 600 / 1e7, reduced to fit 32 bits
+	sb_u32(b, a / 10000000u, 1);
+	sb_chr(b, ' ');
+	sb_u32(b, m / 10000000u, 2);
+	sb_chr(b, '\'');
+	sb_u32(b, s10 / 10u, 2);
+	sb_chr(b, '.');
+	sb_u32(b, s10 % 10u, 1);
+	sb_str(b, "\"");
+	sb_chr(b, e7 < 0 ? neg : pos);
+}
+
+void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg)
+{
+	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
+	uint32_t deg = a / 10000000u;
+	// minutes x 1e4, rounded: 59.99996' and up is the next degree
+	uint32_t m4 = ((a % 10000000u) * 60u + 500u) / 1000u;
+	if (m4 >= 600000u) {
+		deg++;
+		m4 -= 600000u;
+	}
+	sb_u32(b, deg, 1);
+	sb_chr(b, ' ');
+	sb_u32(b, m4 / 10000u, 2);
+	sb_chr(b, '.');
+	sb_u32(b, m4 % 10000u, 4);
+	sb_chr(b, '\'');
+	sb_chr(b, e7 < 0 ? neg : pos);
+}
+
+void sb_position(sbuf_t *b, int32_t e7, char pos, char neg, uint8_t format)
+{
+	switch (format) {
+	case POS_FMT_DMS: sb_dms(b, e7, pos, neg); break;
+	case POS_FMT_DDM: sb_ddm(b, e7, pos, neg); break;
+	default: sb_coord(b, e7, pos, neg); break;
+	}
+}
+
 void sb_compass(sbuf_t *b, uint16_t bearing)
 {
 	static const char *const points[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -230,4 +289,47 @@ void sb_range(sbuf_t *b, uint32_t meters, uint16_t bearing)
 		sb_str(b, " km ");
 	}
 	sb_compass(b, bearing);
+}
+
+// A string's display width in cells, for truncation that never splits a character: a CJK glyph (code point > 0xFF) is
+// two cells, matching the room math ((w - x) / f->w) the talk line uses; ASCII, Latin-1 and font glyph bytes are one
+size_t ui_text_cells(const char *s)
+{
+	size_t cells = 0;
+	for (const char *p = s; *p; ) {
+		int seq;
+#if CONFIG_LANG_ZH
+		uint32_t cp = gfx_utf8_next(p, &seq);
+		cells += (cp > 0xFF) ? 2 : seq;
+#else
+		seq = 1;
+		cells += 1;
+#endif
+		p += seq;
+	}
+	return cells;
+}
+
+// Append up to max_cells of s to b, stopping at a character boundary (a CJK character is two cells); the caller adds the
+// ellipsis. Never writes a cut-off character, so a Chinese name stays whole or drops whole
+void sb_cut_text(sbuf_t *b, const char *s, size_t max_cells)
+{
+	size_t cells = 0;
+	for (const char *p = s; *p; ) {
+		int seq;
+		size_t cw;
+#if CONFIG_LANG_ZH
+		uint32_t cp = gfx_utf8_next(p, &seq);
+		cw = (cp > 0xFF) ? 2 : seq;
+#else
+		seq = 1;
+		cw = 1;
+#endif
+		if (cells + cw > max_cells)
+			break;
+		cells += cw;
+		for (size_t k = 0; k < (size_t)seq; k++)
+			sb_chr(b, p[k]);
+		p += seq;
+	}
 }

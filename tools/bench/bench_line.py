@@ -9,6 +9,10 @@ transmission unkeys, a session ends.
     bench_line.py HOST[:PORT] info | status            the board's view, as JSON
     bench_line.py HOST[:PORT] run bench_tx ARGS...      a bench_tx job, run on the board
 
+A transmit fault in the job's own keys (the board's transmitter sent zeros or fell behind, its "tx_fault") ends run
+with exit 74; --continue-on-bench-error makes it a warning. A board whose transmitter sent zeros in the last 5 s before
+the job only gets a warning: that may have been another session's key.
+
 Library use: request() for one-line answers, Request for a stream read on its own thread, job_from_args() for a
 bench_tx / bench_repeater command line as the job the board runs (it builds and sends the bursts itself).
 
@@ -25,6 +29,8 @@ import threading
 import time
 
 PORT = 7373
+EX_TX_FAULT = 74        # a transmit fault: what went out wasn't the signal asked for
+STUCK_S = 5.0           # zeros this recent with nothing keyed: the transmit stream is stuck
 
 # bench_tx / bench_repeater options that don't take a value
 FLAGS = {"private", "pi", "emergency", "confirmed", "tms_no_ack", "etsi_no_response", "group", "json", "verbose"}
@@ -46,6 +52,31 @@ class BenchLineError(Exception):
 def exit_code(e):
     """The daemon client's exit code for a BenchLineError: 75 busy or out of time, 77 refused, 3 no signal, 69 else."""
     return {"timeout": 75, "busy": 75, "deadlock": 75, "refused": 77, "no_signal": 3}.get(e.code, 69)
+
+
+def tx_fault_text(f):
+    """What went wrong in a key-up's tx_fault ({"ok", "zeros_ms", "gaps", "dry", "slips"}), or None when the key ran
+    clean or the board doesn't report one (no tx_fault: unknown)."""
+    if not isinstance(f, dict) or f.get("ok", True):
+        return None
+    parts = []
+    if f.get("gaps") or f.get("zeros_ms"):
+        parts.append(f"{float(f.get('zeros_ms') or 0):.0f} ms of zeros in {f.get('gaps', 0)} gaps")
+    if f.get("dry"):
+        parts.append(f"the device queue ran dry {f['dry']} times")
+    if f.get("slips"):
+        parts.append(f"the stream fell behind {f['slips']} times")
+    return ", ".join(parts) or "the board reported a transmit fault"
+
+
+def tx_stuck_text(status):
+    """Why a board's transmitter looks faulty from its status (zeros sent in the last STUCK_S s), or None. The gateway
+    sends zeros only where its stream came late, so recent ones are a fault in the last key or a stuck stream"""
+    t = status.get("transmitter") if isinstance(status, dict) else None
+    ago = t.get("last_zeros_ago_s") if isinstance(t, dict) else None
+    if ago is None or float(ago) > STUCK_S:
+        return None
+    return f"its transmitter sent zeros {float(ago):.1f} s ago (a fault in the last key, or the transmit stream is stuck)"
 
 
 def address(spec):
@@ -143,11 +174,15 @@ class Request:
     .error is the BenchLineError the request ended with, if any; .first is set at the first reply that isn't a wait
     or a note (a ready, started, armed, or an error)."""
 
-    def __init__(self, where, req, on_line=None, log=None):
+    def __init__(self, where, req, on_line=None, log=None, data=None):
+        """data: bytes sent after the request line (a mode's input, such as FM's pcm: int16 LE). The board reads
+        them as its buffer empties, so they go from a thread of their own while the replies are read: a refusal
+        comes back as its error line."""
         self.req, self.on_line = req, on_line
         self.log = log or (lambda s: print(s, file=sys.stderr, flush=True))
         self.replies, self.stamps = [], []
         self.error = None
+        self.tx_fault = None        # the first faulty key-up's {"ok", "zeros_ms", ...}, else the last one the board sent
         self.canceled = False
         self.first = threading.Event()
         self.done = threading.Event()
@@ -159,6 +194,14 @@ class Request:
             raise BenchLineError(f"the bench board stopped answering {req.get('op')}: {e}", "lost")
         self.thread = threading.Thread(target=self._pump, daemon=True)
         self.thread.start()
+        if data:
+            threading.Thread(target=self._feed, args=(data,), daemon=True).start()
+
+    def _feed(self, data):
+        try:
+            self.conn.s.sendall(data)
+        except OSError:
+            pass        # the board ended the request: its reply (an error line, or done) says why
 
     def _pump(self):
         try:
@@ -175,6 +218,9 @@ class Request:
                 if "note" in d and "started" not in d:     # a tx job's started line carries a note of its own
                     self.log(f"rfoundry-bench: {d['note']}")
                     continue
+                f = d.get("tx_fault", (d.get("done") or {}).get("tx_fault") if isinstance(d.get("done"), dict) else None)
+                if f is not None and tx_fault_text(self.tx_fault) is None:     # the first fault stays: a later clean key
+                    self.tx_fault = f                                       # doesn't clear it
                 self.stamps.append(time.monotonic())
                 self.replies.append(d)
                 self.first.set()
@@ -244,14 +290,47 @@ def job_from_args(tool, args):
     return job
 
 
+def self_test():
+    """job_from_args on the command lines the HIL tests build; no board."""
+    j = job_from_args("bench_tx", "--freq 446.05 --cc 1 outbound --seconds 4.5 "
+                                  "--voice '[{\"slot\":2,\"src\":1,\"dst\":2,\"group\":true}]'")
+    assert j == {"tool": "bench_tx", "freq": 446.05, "cc": 1, "cmd": "outbound", "seconds": 4.5,
+                 "voice": [{"slot": 2, "src": 1, "dst": 2, "group": True}]}, j
+    j = job_from_args("bench_tx", ["--fid", "10", "--talker-alias", "N0CALL", "--group", "voice", "--dst", "9"])
+    assert j == {"tool": "bench_tx", "fid": "10", "talker_alias": "N0CALL", "group": True, "cmd": "voice",
+                 "dst": 9}, j
+    for bad in ("outbound --voice '[{'", "outbound --voice", "voice outbound"):
+        try:
+            job_from_args("bench_tx", bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad!r}")
+    print("bench_line self-test passed")
+    return 0
+
+
 def main(argv=None):
     import argparse
+    if (sys.argv[1:] if argv is None else argv) == ["--self-test"]:
+        return self_test()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("board", help="HOST[:PORT]")
     ap.add_argument("op", choices=("info", "status", "run"))
+    ap.add_argument("--continue-on-bench-error", action="store_true",
+                    help="a transmit fault is a warning: exit with the job's own code")
     ap.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     where = address(a.board)
+
+    def fault(why, rc):
+        if why is None:
+            return rc
+        if a.continue_on_bench_error:
+            print(f"rfoundry-bench: warning: transmit fault: {why} (going on: --continue-on-bench-error)",
+                  file=sys.stderr)
+            return rc
+        print(f"rfoundry-bench: transmit fault: {why} (stopping; --continue-on-bench-error goes on)", file=sys.stderr)
+        return EX_TX_FAULT
     try:
         if a.op != "run":
             print(json.dumps(request(where, {"op": a.op}), indent=1))
@@ -259,6 +338,13 @@ def main(argv=None):
         if not a.rest:
             ap.error("run: bench_tx ARGS... or bench_repeater ARGS...")
         job = job_from_args(a.rest[0], a.rest[1:])
+        try:
+            status = request(where, {"op": "status"})
+        except BenchLineError:
+            status = None       # no status: the stuck check is unknown here, as on a board without counters
+        stuck = tx_stuck_text(status)
+        if stuck is not None:   # board-wide, so maybe another session's key: our own keys' faults still stop the run
+            print(f"rfoundry-bench: warning: before the job, {stuck}", file=sys.stderr)
         rc = [1]
 
         def on(d, data):
@@ -272,7 +358,7 @@ def main(argv=None):
         r.wait()
         if r.error:
             raise r.error
-        return rc[0]
+        return fault(tx_fault_text(r.tx_fault), rc[0])
     except BenchLineError as e:
         print(f"rfoundry-bench: {e}", file=sys.stderr)
         return exit_code(e)

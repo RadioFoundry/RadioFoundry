@@ -189,6 +189,10 @@ static void on_frame(const uint8_t *f, size_t n, void *ctx)
 // 5.3 dB under 1200 Hz), or a pre-emphasizing transmitter heard flat (2200 Hz 5.3 dB over)
 enum { EMPH_NONE, EMPH_DE, EMPH_PRE };
 
+// Full scale square wave before the frames (afsk_run_emph): the high passed path's largest values (near twice full
+// scale) through its mixer, then the frames decode as usual
+static bool loud_lead;
+
 // Audio below the tones on the channel (afsk_run_emph): a 350 Hz tone this many dB under the AFSK tones, 0 = none.
 // A radio receiving a flat transmitter heard 320-400 Hz there 1-10 dB under the tones (BENCH)
 static float lf_db;
@@ -210,6 +214,13 @@ static int afsk_run_emph(uint32_t mod_rate, uint32_t demod_rate, float snr_db, f
 	afsk_demod_t d;
 	if (!afsk_demod_init(&d, demod_rate, on_frame, NULL)) {
 		return -1;
+	}
+	if (loud_lead) {
+		static int16_t sq[4000];
+		for (size_t i = 0; i < sizeof(sq) / sizeof(sq[0]); i++) {
+			sq[i] = (i / 4u) & 1u ? -32768 : 32767;
+		}
+		afsk_demod(&d, sq, sizeof(sq) / sizeof(sq[0]));
 	}
 	frames_found = 0;
 	want_frame = frame;
@@ -258,6 +269,39 @@ static int afsk_run(uint32_t mod_rate, uint32_t demod_rate, float snr_db, float 
 	return afsk_run_emph(mod_rate, demod_rate, snr_db, tilt, EMPH_NONE, count);
 }
 
+// The modulator against the direct formula: sample i is in bit i x 1200 / rate, whatever the size of the pieces
+static void test_afsk_bits(void)
+{
+	static const uint32_t rates[] = { 8000, 9600, 22050, 44100, 48000 };
+	static const uint8_t tones[25] = { 0xA7, 0x31, 0x00, 0xFF, 0x5C, 0x92, 0x1E, 0x43, 0xE8, 0x06 };
+	static int16_t pcm[8100];
+
+	for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+		uint32_t rate = rates[r], phase = 0, bad = 0;
+		uint32_t mark = (uint32_t)(((uint64_t)AFSK_MARK_HZ << 32) / rate), space = (uint32_t)(((uint64_t)AFSK_SPACE_HZ << 32) / rate);
+		size_t n = 0, k, chunk = 1;
+		afsk_mod_t m, one;
+
+		afsk_mod_init(&m, rate);
+		while ((k = afsk_mod(&m, tones, 200, 16384, pcm + n, chunk)) != 0) {
+			n += k;
+			chunk = 1 + (chunk * 7) % 83;
+		}
+		CHECK(n == (200 * rate + AFSK_BAUD - 1) / AFSK_BAUD, "%u Hz: %u samples", (unsigned)rate, (unsigned)n);
+		afsk_mod_init(&one, rate);
+		for (size_t i = 0; i < n; i++) {
+			int16_t v = 0;
+
+			one.phase = phase;	// the table's value at the expected phase
+			one.bit = one.frac = 0;
+			afsk_mod(&one, tones, 1, 16384, &v, 1);
+			bad += v != pcm[i];
+			phase += hdlc_tone_bit(tones, (uint32_t)((uint64_t)i * AFSK_BAUD / rate)) ? mark : space;
+		}
+		CHECK(bad == 0, "%u Hz: %u samples differ", (unsigned)rate, (unsigned)bad);
+	}
+}
+
 static void test_afsk(void)
 {
 	int n = afsk_run(8000, 8000, 40.0f, 0.0f, 20);
@@ -287,8 +331,59 @@ static void test_afsk(void)
 	n = afsk_run_emph(8000, 8000, 20.0f, 0.0f, EMPH_DE, 50);
 	CHECK(n >= 47, "350 Hz 3 dB under, de-emphasized: %d of 50", n);
 	lf_db = 0.0f;
+	loud_lead = true;
+	n = afsk_run(48000, 48000, 20.0f, 0.0f, 20);
+	CHECK(n >= 19, "after a full scale square wave: %d of 20", n);
+	loud_lead = false;
 	afsk_demod_t d;
 	CHECK(!afsk_demod_init(&d, 6000, NULL, NULL), "rate too low");
+	CHECK(!afsk_demod_init(&d, AFSK_RATE_MAX + AFSK_BAUD, NULL, NULL), "rate over AFSK_RATE_MAX");
+}
+
+// The mark tone's gain (a board evening out a transmitter that sends 2200 Hz louder): each tone's peak, the phase
+// carried across the change of amplitude, and no gain set giving the plain output
+static void test_afsk_mark_gain(void)
+{
+	uint8_t tones[4] = { 0x00, 0xFF, 0x00, 0x00 };	// bits 0-7 space, 8-15 mark, 16-23 space
+	int16_t plain[200], even[200];
+	afsk_mod_t m;
+
+	afsk_mod_init(&m, 8000);
+	size_t n = afsk_mod(&m, tones, 24, 1000, plain, 200);
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 0);
+	CHECK(afsk_mod(&m, tones, 24, 1000, even, 200) == n && !memcmp(plain, even, n * sizeof even[0]),
+	      "gain 0: the plain output");
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 6129);	// 1.5
+	CHECK(afsk_mod(&m, tones, 24, 1000, even, 200) == n, "same length with a gain");
+	int peak_space = 0, peak_mark = 0;
+	bool phase_same = true;
+	for (size_t i = 0; i < n; i++) {
+		int bit = (int)(i * 1200u / 8000u);
+		int v = even[i] < 0 ? -even[i] : even[i];
+		if (bit >= 8 && bit < 16)
+			peak_mark = v > peak_mark ? v : peak_mark;
+		else
+			peak_space = v > peak_space ? v : peak_space;
+		// the oscillator is the same: only the amplitude differs, so every sample keeps its sign
+		phase_same = phase_same && ((even[i] > 0) == (plain[i] > 0) || plain[i] == 0 || even[i] == 0);
+	}
+	CHECK(peak_space >= 990 && peak_space <= 1000, "space peak %d", peak_space);
+	CHECK(peak_mark >= 1480 && peak_mark <= 1500, "mark peak %d (1.5 times)", peak_mark);
+	CHECK(phase_same, "phase continuous across the change of amplitude");
+	afsk_mod_init(&m, 8000);
+	afsk_mod_mark_gain(&m, 0xFFFF);	// 16 times: held at full scale, not wrapped
+	CHECK(afsk_mod(&m, tones, 24, 30000, even, 200) == n, "large gain");
+	int top = 0;
+	bool clipped = true;
+	for (size_t i = 0; i < n; i++) {
+		int v = even[i] < 0 ? -even[i] : even[i];
+		top = v > top ? v : top;
+		clipped = clipped && ((even[i] > 0) == (plain[i] > 0) || plain[i] == 0 || even[i] == 0);
+	}
+	CHECK(top >= 32700 && top <= 32767, "mark held at full scale: %d", top);
+	CHECK(clipped, "no sample wrapped (its sign follows the plain output)");
 }
 
 // --- APRS formats ---
@@ -427,6 +522,20 @@ static void test_messages(void)
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "123") == 0, "ack");
 	s = ":Q0TEST   :rej7";
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.rej && strcmp(p.msgno, "7") == 0, "rej");
+	s = ":Q0TEST   :ack12}";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "ack of a reply-ack");
+	s = ":Q0TEST   :ack12 \r";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "padded ack");
+	// Texts that start with the same letters
+	s = ":Q0TEST   :acknowledged{12";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "12") == 0 && p.text_len == 12,
+	      "acknowledged %s", p.msgno);
+	s = ":Q0TEST   :acked{15";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "15") == 0 && p.text_len == 5,
+	      "acked %s", p.msgno);
+	s = ":Q0TEST   :rejoin at 5pm";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.rej && p.msgno[0] == '\0' && p.text_len == 13,
+	      "rejoin %s", p.msgno);
 	// 1.1 reply-ack: "{MM}AA"
 	s = ":Q0TEST   :Hi{AB}CD";
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && strcmp(p.msgno, "AB") == 0 && p.text_len == 2,
@@ -1196,6 +1305,34 @@ static void test_igate(void)
 	CHECK(!aprs_igate_is_to_rf(&d, cmt, strlen(cmt), &me, &env, 53000, info, sizeof(info), &len), "comment");
 }
 
+// The dedup table across the clock's wraps (32-bit ms, 16-bit ticks of 256 ms) and at its window's edge
+static void test_dedup(void)
+{
+	static const uint32_t starts[] = { 0u, 0xFFFFF000u, 65535u * 256u - 3000u, 1000000u };
+	for (size_t k = 0; k < sizeof(starts) / sizeof(starts[0]); k++) {
+		aprs_dedup_t d;
+		memset(&d, 0, sizeof(d));
+		uint32_t t = starts[k];
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t, APRS_DEDUP_MS), "first %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 5000u, APRS_DEDUP_MS), "again %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x87654321u, t + 6000u, APRS_DEDUP_MS), "another %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 27000u, APRS_DEDUP_MS), "inside the window %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t + 33000u, APRS_DEDUP_MS), "after the window %zu", k);
+		// Never under 30 s, wherever the tick boundaries fall
+		for (uint32_t off = 0; off < 256u; off += 23u) {
+			memset(&d, 0, sizeof(d));
+			CHECK(!aprs_dedup_seen(&d, 0x5555AAAAu, t + off, APRS_DEDUP_MS), "first %zu/%u", k, (unsigned)off);
+			CHECK(aprs_dedup_seen(&d, 0x5555AAAAu, t + off + APRS_DEDUP_MS - 1u, APRS_DEDUP_MS), "29.999 s %zu/%u", k,
+			      (unsigned)off);
+		}
+		// 16-bit ticks wrap after 65,536 of them: expired first, an old slot doesn't read as new
+		memset(&d, 0, sizeof(d));
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t, APRS_DEDUP_MS), "wrap first %zu", k);
+		aprs_dedup_expire(&d, t + 60000u, APRS_DEDUP_MS);
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t + 65536u * 256u + 2000u, APRS_DEDUP_MS), "wrap %zu", k);
+	}
+}
+
 static void test_digi(void)
 {
 	aprs_dedup_t d;
@@ -1476,7 +1613,9 @@ int main(int argc, char **argv)
 	test_fcs();
 	test_addresses();
 	test_hdlc();
+	test_afsk_bits();
 	test_afsk();
+	test_afsk_mark_gain();
 	test_position_build();
 	test_position_parse();
 	test_mice();
@@ -1497,6 +1636,7 @@ int main(int argc, char **argv)
 	test_kiss();
 	test_beacon();
 	test_igate();
+	test_dedup();
 	test_digi();
 
 	printf("# aprsTest %s\n", failures ? "FAILED" : "PASSED");

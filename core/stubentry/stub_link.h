@@ -18,6 +18,7 @@
 
 typedef struct {
 	const char *board;	// VERSION board= (board.name)
+	const char *model;	// VERSION model= (image_stamp_model); NULL or empty: not sent
 	const char *git;	// VERSION git=
 	uint32_t git_time;	// VERSION git_time= (Unix seconds); 0: not sent
 	const char *release;	// VERSION release=; NULL or empty: not sent

@@ -81,6 +81,12 @@ class FakeRadio:
         self.expected_crc = 0
         self.inject_after_commit = False
         self.replace_inventory = False
+        self.bands = "136000000-174000000,400000000-480000000"
+
+    def view_section(self, section):
+        if section != "board":
+            raise AssertionError(f"unexpected view section {section}")
+        return 0, 1, {"board.bands": self.bands}
 
     def request(self, command, payload):
         self.calls.append((command, bytes(payload)))
@@ -238,20 +244,25 @@ def test_tle_validation():
 
 def test_provider_selection():
     records = [make_record(25544), make_record(20580)]
-    body = "\n".join(part for record in records for part in
-                     (record["name"], record["line1"], record["line2"])) + "\n"
-    seen = {}
+    text = {record["catalog_id"]: "\n".join((record["name"], record["line1"], record["line2"])) + "\n"
+            for record in records}
+    body = "".join(text.values())
+    seen = {"urls": []}
 
     def opener(request, timeout):
-        seen["url"] = request.full_url
+        seen["urls"].append(request.full_url)
         seen["timeout"] = timeout
-        return FakeResponse(body.encode("ascii"), request.full_url)
+        catnr = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["CATNR"][0]
+        reply = body if seen.get("extra") else text[int(catnr)]
+        return FakeResponse(reply.encode("ascii"), request.full_url)
 
     got = tle.fetch_records([20580, 25544], now=dt.datetime.now(dt.timezone.utc), opener=opener)
-    query = urllib.parse.parse_qs(urllib.parse.urlsplit(seen["url"]).query)
+    queries = [urllib.parse.parse_qs(urllib.parse.urlsplit(url).query) for url in seen["urls"]]
     check([item["catalog_id"] for item in got] == [20580, 25544], "batch returns every explicit ID in order")
-    check(query.get("CATNR") == ["20580,25544"] and query.get("FORMAT") == ["TLE"],
-          "provider query contains only explicit IDs")
+    check([q.get("CATNR") for q in queries] == [["20580"], ["25544"]] and
+          all(q.get("FORMAT") == ["TLE"] for q in queries),
+          "one provider query per explicit ID, since the provider takes one catalog number")
+    seen["extra"] = True
     try:
         tle._parse_provider_text("malformed provider text\n" + body, strict=True)
         check(False, "malformed provider response is not silently skipped")
@@ -427,6 +438,15 @@ def test_install_transaction():
     check(all(payload[0] != tle.OP_SYNC_CHANNELS for _, payload in profiles_radio.calls),
           "profile sync does not create codeplug zones or channels")
     check(tle.radio_profile_ids(profiles_radio) == selected_profiles, "profile list reads back through protocol")
+    single_band_radio = FakeRadio()
+    single_band_radio.bands = "400000000-480000000"
+    try:
+        tle.install_records(single_band_radio, [make_record(25544)], [25544])
+        check(False, "schema-v2 profile install rejects a single-band radio")
+    except tle.SatelliteTleError as exc:
+        check("single-band radio" in str(exc) and
+              all(payload[0] != tle.OP_REPLACE_BEGIN for _, payload in single_band_radio.calls),
+              "schema-v2 profile install reports single-band limitation before writing")
     manual = [make_record(99001)]
     manual_profiles = [{"catalog_id": 99001, "rx_hz": 145900000, "tx_hz": 435100000, "tx_tone_tenths": 885}]
     manual_radio = FakeRadio(protocol_version=tle.PROFILE_VALUES_PROTOCOL_VERSION)

@@ -37,13 +37,19 @@ Rules:
   100 ms on the W25Q128). A new record also rewrites its bitmap's sector: the record goes first, then its in-use bit.
 - **Fields the model doesn't own are kept.** An edit reads the stored record, changes the bytes the model knows and
   writes it back. Vendor bytes and flags that no field covers survive a radio-side edit.
+- **Names.** A name field is the text and then 0xFF padding, one byte a character: ASCII, Latin-1 0xA0-0xFE and the
+  fonts' glyph bytes 0x80-0x85 as they are, Chinese as 3-byte UTF-8 ([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 2).
+  A name reads back byte for byte, so one a CPS wrote is not rewritten. U+00FF is the byte 0xFF, which ends the field: a
+  save writes `?` for it, as the CPS does, and the rest of the name stays.
 - **`codeplug_serial()`** goes up on every change. That covers edits and `codeplug_reload()` after the CPS shim
   wrote the image underneath. The radio core polls it and re-reads its zone and channel (`RREQ_RELOAD`). It falls
   back to the saved zone position when the saved channel number is gone. It also forgets the contact names it looked
   up for IDs (a "no name" answer is cached too), so a contact added after its ID was heard or called shows by name.
 - **The built-in set.** With no codeplug stored (blank flash, `codeplug=builtin`), the radio has a small built-in
-  list of channels. The first edit *materializes* it: the built-in channels are written as stored records, the
-  bitmaps and list counts are cleared, and the edit applies on top. After that the source is `open-firmware`.
+  list of channels, those inside its transmit bands (on a radio that only receives, inside any of its bands). A radio
+  with none there has no channels. The first edit *materializes* it: the built-in channels are written as stored
+  records, the bitmaps and list counts are cleared, and the edit applies on top. After that the source is
+  `open-firmware`.
 - **A failed read is not a free slot.** The index (start-up and `codeplug_reload()`) reads each bank's in-use bitmap,
   then every record it marks. A marked record whose frequencies aren't valid BCD is dropped (an erased bank marks
   every slot); the next save in its bank clears its bit in flash. A read that fails, of a bitmap or a record, hides

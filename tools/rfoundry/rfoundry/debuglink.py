@@ -17,9 +17,10 @@ import time
 VID, PID = 0x1FC9, 0x0094
 NET_PID = 0x0096	# the network personality (CDC-NCM, docs/spec/usb-network.md)
 UDP_PORT = 3334		# the serial protocols over UDP at the radio's address in network mode
-INDIVIDUAL_NET = ipaddress.IPv4Network("12.0.0.0/8")	# the host's address is 12.<DMR ID>, the radio's that xor 1
+PERIPHERAL_NET = ipaddress.IPv4Network("13.0.0.0/8")	# the host's address is 13.<DMR ID>, the radio's 12.<DMR ID>
 SOF1, SOF2 = 0xA5, 0x5A
-CMD_VERSION, CMD_INFO_CHIP, CMD_READ_MEM, CMD_HWOPT = 0x02, 0x0B, 0x0C, 0x21
+CMD_VERSION, CMD_INFO_CHIP, CMD_READ_MEM, CMD_REBOOT, CMD_HWOPT = 0x02, 0x0B, 0x0C, 0x0D, 0x21
+REBOOT_LOADER = 2	# REBOOT's mode: the BL2's loader (debuglink.md 3.11)
 HWOPT_LIST, HWOPT_SET = 0, 1
 
 
@@ -172,20 +173,20 @@ def network_adapter_addresses():
 
 def radio_address_candidates(addresses=None, adapter=None):
     """Where a radio in network mode may be, from the host's side of the link (docs/spec/usb-network.md 3, 5.3): the
-    host has 12.<DMR ID> and the radio that address xor 1; on a fixed link the host has the radio's address + 1.
-    Nothing is sent to a network that isn't a radio's: where the system names the radio's adapter (Linux) only its
-    addresses count, so a host without one gets no candidates; elsewhere only a 12.x address does, and a fixed link
-    needs --port udp:ADDR."""
+    host has 13.<DMR ID> and the radio 12.<DMR ID>; on a fixed link the host has the radio's address + 1. Nothing is
+    sent to a network that isn't a radio's: where the system names the radio's adapter (Linux) only its addresses
+    count, so a host without one gets no candidates; elsewhere only a 13.x address does, and a fixed link needs
+    --port udp:ADDR."""
     if adapter is None:
         adapter = network_adapter_addresses()
     if adapter is None:     # the adapter can't be told from the others: the range only a radio's link has
         addresses = host_addresses() if addresses is None else addresses
-        adapter, addresses = [], [a for a in addresses if a in INDIVIDUAL_NET]
+        adapter, addresses = [], [a for a in addresses if a in PERIPHERAL_NET]
     else:
         addresses = adapter
     out = []
     for a in addresses:
-        c = ipaddress.IPv4Address(int(a) ^ 1) if a in INDIVIDUAL_NET else a - 1
+        c = a - (1 << 24) if a in PERIPHERAL_NET else a - 1
         if c not in out:
             out.append(c)
     return out
@@ -286,7 +287,7 @@ class Link:
 
 
 def probe(port=None, log=None):
-    """Ask a running RadioFoundry radio for its identity. Returns a dict (board, git, codec, features, uid, port) or None when
+    """Ask a running RadioFoundry radio for its identity. Returns a dict (board, git, codec, features, model, uid, port) or None when
     no radio answers. Never raises for a missing radio or a missing pyserial."""
     ports = [port] if port else find_ports()
     if not port and not ports:
@@ -310,5 +311,5 @@ def probe(port=None, log=None):
         finally:
             link.close()
         return {"port": p, "board": v.get("board"), "git": v.get("git"), "codec": v.get("codec"),
-                "features": v.get("features", ""), "uid": uid}
+                "features": v.get("features", ""), "model": v.get("model"), "uid": uid}
     return None
