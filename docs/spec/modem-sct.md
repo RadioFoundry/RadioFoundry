@@ -572,7 +572,7 @@ resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
 
 | Mode | Used by | Receive | Transmit |
 | --- | --- | --- | --- |
-| `HAL_VF_RELAY` | the hotspot, for its session | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
+| `HAL_VF_RELAY` | the hotspot, for its session; a test's voice copy (debug link setting 40, [debuglink.md](debuglink.md)) | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
 | `HAL_VF_CODEC` | a channel with privacy or an AES key (`radio_sm`) | 0x0C: the frames go into the voice bursts, and the decoder plays only what `play_frame` gives it | 0x50: the encoder's frames come to the MCU (`rec_frame`), and the queued bursts' frames go to the modulator |
 | `HAL_VF_OFF` | everything else | 0 | 0 |
 

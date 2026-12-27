@@ -5247,6 +5247,9 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_dmr_hear_all(bool on) { req(RREQ_DMR_HEAR_ALL, on); }
+#if RFOUNDRY_PACKET_MODEM
+void radio_req_voice_copy(bool on) { req(RREQ_VOICE_COPY, on); }
+#endif
 static int focus_posts;
 void radio_req_dmr_focus(uint32_t id, bool p)
 {
@@ -8710,6 +8713,23 @@ static void test_modem_voice_codec(void)
 	cv_played = 0;
 	hear_call(true, 201, 3101234, 2, 1, true);
 	CHECK(cv_played == 0);	// the modem plays the call itself
+
+	// The voice copy (debug link setting 40): the frames counted, and still played by the modem
+	ambe_voice_stats_t a;
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_VOICE_COPY, 2, 0 }, 3) ==
+	      DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_VOICE_COPY, 1, 0 }, 3) == DL_ST_OK);
+	CHECK(radio_voice_copy() && cv_vf == HAL_VF_RELAY);
+	ambeVoiceResetStats();
+	hear_call(true, 201, 3101234, 2, 1, true);
+	ambeVoiceGetStats(&a);
+	CHECK(a.rx_in == 18 && a.rx_frames == 0 && cv_played == 0);
+	req(RREQ_DMR_PRIVACY, (int32_t)((1u << 16) | 7u));	// a key's own route wins, and the frames count there too
+	CHECK(cv_vf == HAL_VF_CODEC);
+	req(RREQ_DMR_PRIVACY, 0);
+	CHECK(cv_vf == HAL_VF_RELAY);
+	req(RREQ_VOICE_COPY, 0);
+	CHECK(!radio_voice_copy() && cv_vf == HAL_VF_OFF);
 	board.dmr = &sim_modem;
 }
 #endif
