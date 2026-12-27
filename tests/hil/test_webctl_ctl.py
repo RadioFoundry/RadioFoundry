@@ -144,13 +144,13 @@ def _mic_frames(hz, seconds, peak=9800):
         yield b"T\x00" + pcm
 
 
-@pytest.mark.feature("net_webctl")
+@pytest.mark.feature("net_webctl_mic")
 @pytest.mark.radio_tx
 @pytest.mark.usb_switch
 def test_webctl_mic_tx(ws, radio, sdr_bench, pytestconfig):
     w, link = ws
     if not w.hello.get("mic"):
-        skip("not_built", "hello without \"mic\": built without CONFIG_NET_USRP, or no host transmit audio on this radio")
+        skip("not_built", "hello without \"mic\": built without CONFIG_NET_WEBCTL_MIC, or no host transmit audio on this radio")
     if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     mhz = rig(pytestconfig, "fm-mhz")

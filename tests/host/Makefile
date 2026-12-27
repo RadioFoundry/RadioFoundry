@@ -2478,10 +2478,11 @@ TESTS   += netSvcAdpcmTest
 netSvcAdpcmTest: $(NETSVC_DEPS)
 	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DUSRP_ADPCM=1 -o $@ $(NETSVC) $(CRC16)
 
-# The same for a board that takes no audio into its FM transmitter (board.mk BOARD_FM_TX_TAP := n): no web microphone
+# The same without the web page's microphone (CONFIG_NET_WEBCTL_MIC), on a board that takes no audio into its FM transmitter
+# (board.mk BOARD_FM_TX_TAP := n)
 TESTS   += netSvcNoMicTest
 netSvcNoMicTest: $(NETSVC_DEPS)
-	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DRFOUNDRY_FM_TX_TAP=0 -o $@ $(NETSVC) $(CRC16)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DCONFIG_NET_WEBCTL_MIC=0 -DRFOUNDRY_FM_TX_TAP=0 -o $@ $(NETSVC) $(CRC16)
 
 run: run-netsvc
 run-netsvc: netSvcTest netSvcAdpcmTest netSvcNoMicTest

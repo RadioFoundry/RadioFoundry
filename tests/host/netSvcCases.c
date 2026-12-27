@@ -1202,9 +1202,9 @@ static void test_webctl_screen(void)
 // The computer microphone: m1 keys with host audio, 'T' frames carry it, m0, a closed page and the hold limit end it
 static bool fake_inject(audio_tap_pull_t pull, audio_tap_mode_t mode) { (void)pull; (void)mode; return true; }
 
-#if !WEBCTL_MIC
-// A board that takes no audio into its FM transmitter (board.mk BOARD_FM_TX_TAP := n) builds no microphone: not in the
-// hello whatever the tap says, m1 keys nothing, and a 'T' frame closes 1003 as any other binary frame
+#if !CONFIG_NET_WEBCTL_MIC
+// Built without the microphone: not in the hello whatever the tap says, m1 keys nothing, and a 'T' frame closes 1003 as
+// any other binary frame
 static void test_webctl_mic(void)
 {
 	static peer_t a;

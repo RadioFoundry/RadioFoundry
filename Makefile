@@ -120,7 +120,7 @@ MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VO
 MCU_DEFS += -DRFOUNDRY_YSF_VW_OWN=$(if $(filter y,$(BOARD_YSF_VW_OWN)),1,0)
 MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
 # A board whose FM transmitter takes no audio from the MCU (no hal_audio_tap_t.fm_tx_inject) says BOARD_FM_TX_TAP := n in
-# its board.mk and builds no path for it: the web page's microphone costs about 650 B of RAM
+# its board.mk and builds no path for it, about 0.4 KB of RAM. Its config.mk lists NET_WEBCTL_MIC as not written
 MCU_DEFS += -DRFOUNDRY_FM_TX_TAP=$(if $(filter n,$(BOARD_FM_TX_TAP)),0,1)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
 # (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
@@ -599,9 +599,11 @@ endif
 ifeq ($(CONFIG_NET_HTTP),y)
 HTTP_ASSETS := $(sort $(wildcard core/net/http_assets/*))
 # With web control, its front panel page (core/net/webctl_assets) replaces the files of the same name, and the radio's
-# key map and drawing go with it (tools/gen_webctl_assets.py)
+# key map and drawing go with it (tools/gen_webctl_assets.py). Without CONFIG_NET_WEBCTL_MIC the page is a copy that
+# leaves out the microphone's parts
 ifeq ($(CONFIG_NET_WEBCTL),y)
-WEBCTL_ASSETS := $(sort $(wildcard core/net/webctl_assets/*)) $(shell python3 tools/gen_webctl_assets.py $(BOARD) $(BUILD)/gen/webctl)
+WEBCTL_GEN := $(shell python3 tools/gen_webctl_assets.py $(BOARD) $(BUILD)/gen/webctl $(if $(filter y,$(CONFIG_NET_WEBCTL_MIC)),,--no-mic))
+WEBCTL_ASSETS := $(filter-out $(addprefix core/net/webctl_assets/,$(notdir $(WEBCTL_GEN))),$(sort $(wildcard core/net/webctl_assets/*))) $(WEBCTL_GEN)
 HTTP_ASSETS := $(filter-out $(addprefix core/net/http_assets/,$(notdir $(WEBCTL_ASSETS))),$(HTTP_ASSETS)) $(WEBCTL_ASSETS)
 endif
 $(shell python3 tools/gen_http_assets.py $(BUILD)/gen/http_assets_gen.h \

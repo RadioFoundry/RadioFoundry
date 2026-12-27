@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <!-- The status server's page with web control (CONFIG_NET_WEBCTL, docs/spec/tcp-services.md 5.1): the radio's front
-     panel over /ws; the status alone while another page holds /ws. Every byte is flash: keep it short -->
+     panel over /ws; the status alone while another page holds /ws. Every byte is flash: keep it short. What stands
+     between a <mic> and a </mic> comment is left out without CONFIG_NET_WEBCTL_MIC (tools/gen_webctl_assets.py) -->
 <html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <link rel=icon href="data:,"><title>OpenDigitalRadio</title>
 <style>
@@ -33,9 +34,12 @@ svg .k:focus-visible,svg .k.dn{filter:brightness(1.7) drop-shadow(0 0 4px var(--
 button{font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);border-radius:8px;min-height:42px;min-width:52px;
 padding:6px 12px;cursor:pointer}button:hover{border-color:var(--a)}button:disabled{opacity:.4}
 button.dn,[aria-pressed=true]{background:var(--a);color:#fff}#ptt{min-height:64px;font-size:18px;font-weight:650;background:var(--c)}
-#ptt.dn{background:var(--r)}#mic{min-height:48px;background:linear-gradient(90deg,color-mix(in srgb,var(--r) 65%,transparent) var(--lvl,0%),var(--c) var(--lvl,0%))}
+#ptt.dn{background:var(--r)}#vol{flex:1;accent-color:var(--a)}#note{color:var(--y);margin:0}
+/*<mic>*/
+#mic{min-height:48px;background:linear-gradient(90deg,color-mix(in srgb,var(--r) 65%,transparent) var(--lvl,0%),var(--c) var(--lvl,0%))}
 #mdev{flex:1 1 100%;min-width:0;font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);border-radius:8px;min-height:42px}
-#mic.dn{border-color:var(--r)}#mgl{display:flex;gap:8px;align-items:center;flex:1}#mg{flex:1;accent-color:var(--a)}#vol{flex:1;accent-color:var(--a)}#note{color:var(--y);margin:0}
+#mic.dn{border-color:var(--r)}#mgl{display:flex;gap:8px;align-items:center;flex:1}#mg{flex:1;accent-color:var(--a)}
+/*</mic>*/
 kbd{font:12px ui-monospace,monospace;padding:0 5px;border:1px solid var(--l);border-bottom-width:2px;border-radius:4px;margin-right:3px}
 td{padding:0 12px 0 0;font-size:13px;overflow-wrap:anywhere}
 </style>
@@ -46,9 +50,11 @@ td{padding:0 12px 0 0;font-size:13px;overflow-wrap:anywhere}
 <div class=mt><span>Signal</span><div><i id=sg></i></div><span id=sgt></span></div>
 <div class=mt id=bm hidden><span>Battery</span><div><i id=bt></i></div><span id=btt></span></div></div>
 <button id=ptt hidden>Hold to talk</button>
+<!--<mic>-->
 <button id=mic hidden>Hold to talk with this computer's microphone</button>
 <div class=row id=mrow hidden><select id=mdev aria-label='Microphone'><option value=''>Default microphone</option></select><label><input type=checkbox id=mlatch> Latch</label><button id=mtest aria-pressed=false>Test</button></div>
-<div class=row><button id=ls hidden aria-pressed=false>Listen</button><input id=vol type=range max=2 step=.05 value=1 aria-label=Volume hidden><label id=mgl hidden>Mic <input id=mg type=range min=1 max=10 step=.1 value=3 aria-label='Microphone gain'></label></div>
+<!--</mic>-->
+<div class=row><button id=ls hidden aria-pressed=false>Listen</button><input id=vol type=range max=2 step=.05 value=1 aria-label=Volume hidden><!--<mic>--><label id=mgl hidden>Mic <input id=mg type=range min=1 max=10 step=.1 value=3 aria-label='Microphone gain'></label><!--</mic>--></div>
 <div id=keys></div><p id=note></p><div id=help></div>
 <details><summary>All status</summary><table id=t></table></details></div></main>
 <script>
@@ -59,8 +65,10 @@ const KB = {ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left', 'fn_left']
 	Enter: ['green', 'menu'], Escape: ['red', 'back'], Backspace: ['back', 'red'], m: ['menu', 'green'], v: ['vfo_mr'],
 	a: ['ab'], '*': ['star', 'mic_star'], '#': ['hash', 'mic_hash'], ' ': ['ptt']}, KNOB = {'[': -1, PageUp: -1, ']': 1, PageDown: 1};
 for (let d = 0; d < 10; d++) KB[d] = [d + '', 'mic_' + d];
+/*<mic>*/
 const micText = $('mic').textContent;
 let testing, latchT, mknee = .3, mwide = .06, mgain, mic, mctx, keyed, held, mbuf = new Int16Array(160), mfill = 0, mph = 0, msum = 0, mcnt = 0, mpeak = 0;
+/*</mic>*/
 let ws, hi, names = {}, bits = {}, ctl, scr, shown = -1, busy, ptt = -1, pt, au, gn, next = 0, poll, txAt, live, img, cv, raf;
 const down = new Set(), els = {};
 
@@ -93,7 +101,7 @@ function release(b) {
 	if (b === ptt) clearInterval(pt);
 }
 
-const releaseAll = () => { down.forEach(release); micKey(false); };
+const releaseAll = () => { down.forEach(release); /*<mic>*/micKey(false);/*</mic>*/ };
 
 // e works the key b while held, by pointer or by Enter / Space when focused; dn and up replace pressing the key
 function bind(e, b, name, dn = () => press(b), up = () => release(b)) {
@@ -188,7 +196,7 @@ async function panel() {
 		nofocus(b);
 		b.onclick = () => step(v);
 	}
-	document.querySelectorAll('#side button').forEach(b => b.id !== 'mic' && (b.disabled = !ctl && b.id !== 'ls'));
+	document.querySelectorAll('#side button').forEach(b => /*<mic>*/b.id !== 'mic' && /*</mic>*/(b.disabled = !ctl && b.id !== 'ls'));
 	if (!ctl) return $('note').textContent = 'View only: the keys work from the computer the radio is plugged into.';
 	// The keyboard keys: in each key's aria-keyshortcuts, and listed beside the panel (one per radio key)
 	const help = $('help'), seen = {}, item = (ks, what) => {
@@ -236,8 +244,10 @@ function show(j) {
 	$('name').textContent = j.radio;
 	document.title = j.radio + ' · OpenDigitalRadio';
 	txAt = st === 'tx' ? txAt || Date.now() : 0;
+	/*<mic>*/
 	// The radio takes a moment to key: speech before it is on the air is lost, so the button says when to talk
 	if (keyed) $('mic').textContent = st === 'tx' ? 'ON AIR: talk now' : 'Keying: wait for ON AIR';
+	/*</mic>*/
 	$('bd').className = st === 'idle' ? '' : st;
 	$('bd').textContent = ({idle: 'Idle', rx: 'Receiving', tx: 'Transmitting', tx_denied: 'TX denied'})[st] +
 		(txAt ? ' ' + Math.round((Date.now() - txAt) / 1000) + ' s' : '');
@@ -329,6 +339,7 @@ $('ls').onclick = () => {
 };
 $('vol').oninput = () => gn.gain.value = $('vol').value;
 
+/*<mic>*/
 // The computer's microphone (the radio's own stays out of it): held button, 300-3000 Hz, a fixed gain, 8 kHz PCM16 in 20 ms
 // 'T' frames while the radio is keyed (m1 / m0). Browsers give the microphone to localhost and https pages only
 async function micOpen() {
@@ -452,6 +463,7 @@ $('mdev').onchange = () => {
 	mic = mctx = 0;
 };
 $('mg').oninput = () => mgain && (mgain.gain.value = $('mg').value);
+/*</mic>*/
 
 const status = () => fetch('/status').then(r => r.json()).then(show).catch(() => 0);
 
@@ -470,11 +482,13 @@ function connect() {
 		$('st').textContent = ctl ? 'Connected' : 'View only';
 		document.body.className = 'on';
 		$('ls').hidden = !j.audio;
+		/*<mic>*/
 		$('mic').hidden = $('mgl').hidden = $('mrow').hidden = !(j.mic && j.control);
 		mwide = Math.min(1, (j.micmax || 360) / 1000) / 6;
 		mknee = 5 * mwide;
 		$('mic').disabled = !(window.isSecureContext && navigator.mediaDevices);
 		$('mic').title = $('mic').disabled ? 'The microphone works on localhost or https pages only' : '';
+		/*</mic>*/
 		if (au) send('a1');
 		if (live = !!j.screen) {
 			const [w, h, , , , vw, vh] = j.screen;
@@ -485,7 +499,7 @@ function connect() {
 		if (first) panel();
 	};
 	ws.onclose = () => {
-		keyed = 0;
+		/*<mic>*/keyed = 0;/*</mic>*/
 		releaseAll();
 		live = 0;
 		$('st').textContent = hi ? 'Reconnecting' : 'Status only';

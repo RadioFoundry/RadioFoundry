@@ -27,6 +27,7 @@ BOARD_UNSUPPORTED += NET_HTTP	# B has no host port, only the link to A: SoC A ru
 BOARD_UNSUPPORTED += NET_RIGCTL	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_APRSIS	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_USRP	# B has no host port, only the link to A: SoC A runs the network
+BOARD_UNSUPPORTED += NET_WEBCTL_MIC	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_PPP	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += MDNS	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += TFTP	# B has no host port, only the link to A: SoC A runs the network

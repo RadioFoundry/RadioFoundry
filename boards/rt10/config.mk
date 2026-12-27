@@ -77,6 +77,7 @@ BOARD_UNSUPPORTED += GPS	# no GPS module
 BOARD_UNSUPPORTED += GPS_SKY	# no GPS module
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound
+BOARD_NOT_WRITTEN += NET_WEBCTL_MIC	# its network link is PPP on the programming cable: the page's 16-bit audio is too much for it, and ADPCM isn't written there
 # the RF driver reports a synthesizer without lock: the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs

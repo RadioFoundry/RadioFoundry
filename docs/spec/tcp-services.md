@@ -190,8 +190,8 @@ until it goes. The radio's rules:
 
 | Rule | Value |
 |---|---|
-| Client frames | masked, unfragmented, payload up to 125 bytes (binary frames up to 266 with `CONFIG_FOTA`, 322 with `CONFIG_NET_USRP`); else close 1002 (protocol) or 1009 (too big) |
-| Binary from the client | `'O'` and a FOTA request (up to 266 bytes), with `CONFIG_FOTA` (below). With `CONFIG_NET_USRP`, a microphone frame (`'T'`, a reserved 0, then 160 samples of 8 kHz PCM16 little-endian, 20 ms) while the client holds `m1`: its samples go to the host audio ring that the board's FM transmit path plays (`usb-audio.md`); one sent without `m1` is dropped. Any other: close 1003 |
+| Client frames | masked, unfragmented, payload up to 125 bytes (binary frames up to 266 with `CONFIG_FOTA`, 322 with `CONFIG_NET_WEBCTL_MIC`); else close 1002 (protocol) or 1009 (too big) |
+| Binary from the client | `'O'` and a FOTA request (up to 266 bytes), with `CONFIG_FOTA` (below). With `CONFIG_NET_WEBCTL_MIC`, a microphone frame (`'T'`, a reserved 0, then 160 samples of 8 kHz PCM16 little-endian, 20 ms) while the client holds `m1`: its samples go to the host audio ring that the board's FM transmit path plays (`usb-audio.md`); one sent without `m1` is dropped. Any other: close 1003 |
 | Close | the client's close code is sent back, then the connection closes |
 | Ping | one every 5 s; nothing from the client for 15 s and it is dropped |
 | Status | `/status`'s JSON as a text frame, rendered every 250 ms and sent when it changed; after `status?changes` only when the zone or channel changed (below) |
