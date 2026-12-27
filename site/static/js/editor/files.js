@@ -6,6 +6,8 @@
 import { TFTP_SIZE } from "../codeplug/image.js";
 import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js";
 import { savedSize } from "../codeplug/detect.js";
+import { decode, encode, validate } from "../codeplug/model.js";
+import { imageFrom } from "../codeplug/open.js";
 
 export { openFile, fromBytes, imageFrom, areaUnreadable, dropUnreadable, FileError } from "../codeplug/open.js";
 
@@ -40,6 +42,33 @@ export function tftpBytes(image, end = Infinity) {
 export { recordSize };
 
 // --- The draft: the working codeplug kept in this browser (IndexedDB), so a reload doesn't lose edits ---
+
+// What the draft keeps of model m: its bytes when they hold all of it (whole). A model with errors doesn't fit its
+// records (encode() cuts a value to its field, or throws when the settings area is full), so then the records
+// themselves, and the bytes they were edited on. A copy: the draft is stored later, after more edits
+export function packDraft(m, whole) {
+	if (whole) {
+		try {
+			return { bytes: saveBytes(encode(m)) };
+		} catch { /* a limit only encode() knows */ }
+	}
+	const { base, opened, iddb, ...records } = m;
+	return structuredClone({ bytes: saveBytes(base).slice(), records });
+}
+
+// The model a draft holds. Records this version can't read (another version's, or damaged) are dropped: the page has to
+// open
+export function unpackDraft({ bytes, records }) {
+	const image = imageFrom(bytes);
+	if (records) {
+		try {
+			const m = Object.assign(decode(image), records);
+			validate(m);
+			return m;
+		} catch { /* the bytes alone */ }
+	}
+	return decode(image);
+}
 
 const DB = "rfoundry-codeplug-editor", STORE = "draft", RADIOS = "radios";
 
