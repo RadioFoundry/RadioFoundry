@@ -490,7 +490,8 @@ over that hears none (`DMR_CALL_TX_DROP_MS`). The sign is the color code in 0x52
 ours means up, whether that slot carries a call or idles. The burst reports don't show it. The HR_C5000 has none for
 voice. The HR_C6000 has them, but goes on giving them once the repeater stops. On the bench the color code was right in
 every listened slot of 18 overs on the HR_C6000 and by chance only (about 1 in 12) after the repeater stopped. On the
-HR_C5000 it read 0 in the first listened slots of an over, for at most 150 ms, and was right in every one after them.
+HR_C5000 the first listened slot of an over, at times the first two, still held the code read before the over (mostly
+0); every one after them was right.
 
 In direct mode there is no CACH: lock to the slot of the first good burst (its number is meaningless) and receive one
 slot in two from then on.
