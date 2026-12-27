@@ -25,6 +25,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `codeplug/qdmr.js` | qdmr YAML to the model and back ([qdmr-yaml.md](../spec/qdmr-yaml.md)), with notes on what each side can't hold |
 | `codeplug/detect.js`, `codeplug/stock_tyt.js` | Telling the open-firmware layout from a vendor codeplug, where a dump holds it, and converting a vendor one to the editing model ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
 | `codeplug/stock_baofeng.js` | The same for a paged vendor codeplug in an HR_C7000 radio's data flash (spec in the radio's own `<id>-stock-codeplug.md`) |
+| `codeplug/g77.js` | Reads the OpenGD77 CPS's `.g77` files into the editing model ([codeplug-g77.md](../spec/codeplug-g77.md)) |
 | `codeplug/channelmodes.js` | The channel-mode layer ([channel-modes.md](../spec/channel-modes.md)): channel tags, systems and their entries and secrets, radio-wide mode settings, their validation. Knows no mode: records of a kind, type, class or setting it doesn't know are kept byte for byte |
 | `codeplug/modes.js` | The registry of kinds and system types, the same rows as `core/codeplug/codeplug_modes.h` (`tools/check_modes.py`), each with its mode module and the firmware feature that runs it |
 | `codeplug/mode_t3.js`, `mode_p25.js` | Mode modules: a kind's parameter block, a type's block, entry classes and secret, as fields the forms show ([adding-a-mode.md](adding-a-mode.md)) |
@@ -66,6 +67,7 @@ editor also goes by the extension of a text file (`.csv`, `.yaml`).
 | A saved codeplug (`.bin`), `codeplug.bin` | From 0, the same layout for every radio |
 | A dump of the data flash | At the radio's `codeplug.base` in `data/radios.json`. The file doesn't say which radio it came from, so `locate` (`codeplug/detect.js`) tries every base in the registry and takes the one with the most open-firmware records |
 | A backup bundle | At the base of the board the bundle names, in the part that holds its data flash from 0 (`spi-flash`, `c7000-data`) |
+| A CPS file (`.g77`) | The whole file, 128 KB in a layout of its own. Tried after every other format, and refused when a value doesn't fit ([codeplug-g77.md](../spec/codeplug-g77.md) 3) |
 | A dump of an SPI NAND (`nand.bin`) | Not supported: the firmware's sector map moves the sectors, and a backup bundle's part is refused. Read the radio, or save from the editor |
 
 A data flash can hold a stock codeplug at 0 and RadioFoundry's at another base. A backup gives the one of the firmware
@@ -147,5 +149,5 @@ through the proxy), templates and outputs. `chirp.test.mjs` covers the CHIRP CSV
 can't read, and the CHIRP image reader: a made-up image in the documented layout, other radios, cut short images and
 receive-only channels. `qdmr.test.mjs` covers the YAML parser, the mapping, round trips and the converters; when
 `dmrconf` (qdmr's command line tool) is installed it also encodes an exported file. `codeplugfiles.test.mjs` opens
-every kind of codeplug file for every radio in the registry, in the editor and on the Tools page. Nothing reaches the
-network.
+every kind of codeplug file for every radio in the registry, in the editor and on the Tools page. `g77.test.mjs` covers
+`.g77` files in the editor: every imported field, what is left out and what is refused. Nothing reaches the network.
