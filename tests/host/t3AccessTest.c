@@ -935,6 +935,50 @@ static void test_grant_for_other_tg_not_ours(void)
 	      t3_state_name(ms.state), t3_res_name(ms.ax.result));
 }
 
+// The grant left the TSCC before our cancel got there: it is still our call. Another target's isn't
+static void test_cancel_crosses_grant(void)
+{
+	for (int k = 0; k < 4; k++) {	// 0: group, 1: private, 2: group, another target, 3: a private grant for a group
+		t3_ms_t ms;
+		setup(T3_OPT_PRIVATE, true);
+		camp_registered(&ms);
+		uint32_t dst = k == 1 ? CALLER : TG_A;
+		CHECK(t3_ms_request(&ms, T, dst, k != 1, false) && sent_rand(&ms), "%d: requested", k);
+		t3_ms_cancel(&ms, T);
+		CHECK(ms.ax.svc == T3_SVC_CANCEL && ms.ax.state != T3_AX_IDLE, "%d: canceling", k);
+		t3_csbk_t g = grant(k == 1 || k == 3 ? T3_OP_PV_GRANT : T3_OP_TV_GRANT, 895, 2, k == 2 ? TG_B : dst, OWN);
+		rx(&ms, 1, &g);
+		CHECK((ms.state == T3_FOLLOW && ms.call.ours) == (k < 2), "%d: state %s", k, t3_state_name(ms.state));
+	}
+}
+
+// Packet data: only the grant for its target and kind. A gateway may be granted under its offset timing ID, and an
+// all-call ID is a talkgroup request
+static void test_data_grant_match(void)
+{
+	static const struct { uint32_t dst; bool group; uint8_t op; uint32_t to; bool follow; } c[] = {
+		{ CALLER, false, T3_OP_PD_GRANT, CALLER, true },
+		{ CALLER, false, T3_OP_PD_GRANT, CALLER + 1u, false },
+		{ CALLER, false, T3_OP_PV_GRANT, CALLER, false },
+		{ TG_A, true, T3_OP_TD_GRANT, TG_A, true },
+		{ TG_A, true, T3_OP_TD_GRANT, TG_B, false },
+		{ TG_A, true, T3_OP_TD_GRANT_MI, TG_B, false },
+		{ TG_A, true, T3_OP_TV_GRANT, TG_A, false },
+		{ T3_ID_IPI, false, T3_OP_PD_GRANT, T3_ID_IPDI, true },
+		{ T3_ID_IPI, false, T3_OP_PD_GRANT, T3_ID_DISPATDI, false },
+		{ T3_ID_ALLMSID, false, T3_OP_TD_GRANT, T3_ID_ALLMSID, true },
+	};
+	for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+		t3_ms_t ms;
+		setup(T3_OPT_PRIVATE, true);
+		camp_registered(&ms);
+		CHECK(t3_ms_pdata(&ms, T, c[i].dst, c[i].group) && sent_rand(&ms), "%u: requested", i);
+		t3_csbk_t g = grant(c[i].op, 895, 2, c[i].to, OWN);
+		rx(&ms, 1, &g);
+		CHECK((ms.state == T3_FOLLOW) == c[i].follow, "%u: state %s", i, t3_state_name(ms.state));
+	}
+}
+
 static void test_group_heard(void)
 {
 	t3_ms_t ms;
@@ -1513,6 +1557,14 @@ static void test_stun_pending_access(void)
 	      "stun ends pending status: state %u, result %s", ms.ax.state, t3_res_name(ms.ax.result));
 	CHECK(nsent == 1 && sent[0].op == T3_OP_C_ACKU && sent[0].u.ack.reason == T3_RC_MESSAGE_ACCEPTED &&
 	      sent[0].u.ack.dst == T3_ID_STUNI, "only stun acknowledgement transmitted: %d sent", nsent);
+
+	// A call that rings when the stun comes: no more
+	setup(T3_OPT_PRIVATE | T3_OPT_STUN, true);
+	camp_registered(&ms);
+	ms.ring_src = CALLER;
+	ms.ring_until = T + 20000u;
+	rx(&ms, 1, &h);
+	CHECK(ms.stunned && ms.ring_src == 0, "stun ends the ringing");
 }
 
 // Another channel of the system (t3_ms_groups_changed): with T3_OPT_REG_TG the radio registers again with the new
@@ -2025,10 +2077,12 @@ static void test_acvit(void)
 	CHECK(nsent == 2 && sent[1].op == T3_OP_C_ACKU && sent[1].u.ack.reason == T3_RC_RECIPIENT_REFUSED &&
 	      sent[1].u.ack.dst == T3_ID_STUNI && !ms.stunned && ms.tscc_auth_fails == 1, "a wrong answer refused");
 	a = ack(T3_OP_C_ACKD, T3_RC_AUTH_RESPONSE, OWN, ok);
+	CHECK(t3_ms_status(&ms, T, TG_A, true, 3), "a status waits when the stun comes");
 	rx(&ms, 1, &a);
 	frames(&ms, 1);
 	CHECK(nsent == 3 && sent[2].u.ack.reason == T3_RC_MS_ACCEPTED && sent[2].u.ack.dst == T3_ID_STUNI &&
 	      ms.stunned && ms.stuns == 1, "the right one: stunned");
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_NOT_ALLOWED, "the status ends with it");
 	rx(&ms, 1, &a);
 	frames(&ms, 1);
 	CHECK(nsent == 4 && sent[3].u.ack.reason == T3_RC_MS_ACCEPTED && ms.stuns == 1, "repeated: answered, once");
@@ -3508,6 +3562,8 @@ int main(void)
 	test_group_call();
 	test_grant_for_other_tg_not_ours();
 	test_allcall_private_contact();
+	test_cancel_crosses_grant();
+	test_data_grant_match();
 	test_group_heard();
 	test_private_call();
 	test_cancel();
