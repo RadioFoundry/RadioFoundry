@@ -5,8 +5,8 @@
 
 import assert from "node:assert/strict";
 import { openEditor, codeplug, addSystem, pageTest, sleep } from "./editorpage.mjs";
-import { decode, newChannel, newContact, validate } from "../static/js/codeplug/model.js";
-import { KEYS, KV_ADDR } from "../static/js/codeplug/kv.js";
+import { decode, encode, newChannel, newContact, validate } from "../static/js/codeplug/model.js";
+import { KEYS, KV_ADDR, SIG_STEPS } from "../static/js/codeplug/kv.js";
 
 const BIN = "Codeplug File (.bin)";
 const kept = (p) => p.db.stores.get("draft").get("current");
@@ -93,6 +93,24 @@ pageTest("after a reload with an error, references still follow their records, a
 	const at = 0x20000 + 0x87620 + 24;
 	assert.equal(out.contacts.length, 1);
 	assert.deepEqual(img.bytes.slice(at, at + 24), untouched.slice(at, at + 24));
+});
+
+pageTest("a codeplug encode() refuses though no error says so is there after a reload", async () => {
+	let p = await openEditor();
+	await p.open("one.bin", codeplug("One"));
+	const steps = (v) => Array(SIG_STEPS).fill(v), tone = { dmr: 1, fm: 1, hz: steps(1000), ms: steps(50) };
+	p.edit((m) => {
+		// systems up to the settings area's end, then a tone, which validate() doesn't count
+		for (let n = 1; !errors(m).length; n++) addSystem(m, `System ${n}`, { sysid: n }).number = n;
+		m.systems.pop();
+		m.general.sigBegin = tone;
+	});
+	assert.deepEqual(errors(p.model), []);
+	assert.throws(() => encode(p.model), /settings area full/);
+	const systems = p.model.systems.length;
+	p = await reload(p);
+	assert.equal(p.model.systems.length, systems);
+	assert.deepEqual(p.model.general.sigBegin, tone);
 });
 
 pageTest("a setting beside a newer settings area, which never takes it, is there after a reload", async () => {
