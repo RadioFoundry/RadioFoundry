@@ -271,7 +271,7 @@ def test_failures_outlast_what_ends_the_test(monkeypatch):
     def run(tune, bench, config, r):
         ran.append(r)
         if len(ran) > 1:
-            pytest.skip("the bench is gone")
+            raise Skipped("the bench is gone")
         return {"a": ["deaf"], "b": [None]}
     monkeypatch.setattr(tm, "_run", run)
     monkeypatch.setattr(tm, "_signals", lambda *a: [{"start_s": 1.0, "hex": "00" * 24000}])
