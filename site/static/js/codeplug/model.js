@@ -14,7 +14,7 @@ import {
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
 } from "./records.js";
-import { parseTone, nameBytes } from "./fields.js";
+import { parseTone, nameBytes, freqFits } from "./fields.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
@@ -412,7 +412,7 @@ export function validate(m, { bands = null, features = null } = {}) {
 		if (!c.name) err("channels", c, "name", "no_name");
 		if (nameBytes(c.name) > LIMITS.name) err("channels", c, "name", "too_long", { max: LIMITS.name });
 		for (const f of ["rxHz", "txHz"]) {
-			if (!(c[f] > 0 && c[f] < 1e9)) err("channels", c, f, "bad_freq");
+			if (!freqFits(c[f])) err("channels", c, f, "bad_freq");
 			else if (bands && !bands.some(([lo, hi]) => c[f] >= lo && c[f] <= hi)) warn("channels", c, f, "out_of_band");
 		}
 		for (const f of ["rxTone", "txTone"]) if (parseTone(c[f]) === null) err("channels", c, f, "bad_tone");

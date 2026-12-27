@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { decode, empty, encode, newChannel } from "../static/js/codeplug/model.js";
+import { decode, empty, encode, newChannel, validate } from "../static/js/codeplug/model.js";
 import { parse } from "../static/js/codeplug/csv.js";
 import { importChirp, exportChirp, isChirp, ChirpError } from "../static/js/codeplug/chirp.js";
 import { importChirpImg, isChirpImg } from "../static/js/codeplug/chirp_img.js";
@@ -45,6 +45,18 @@ test("import maps frequencies, offsets, tones, bandwidth and skips, and counts w
 	assert.deepEqual([e.txTone, e.rxTone], ["D047N", "D047I"]);
 	assert.deepEqual([f.txTone, f.rxTone], ["100.0", "D023N"]);
 	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.length]), [["Local", 6]]);
+});
+
+test("a frequency a channel record has no room for is left out, and one only for TX leaves the channel receive only", () => {
+	const row = (n, f, duplex, offset) => `${n},Ch ${n},${f},${duplex},${offset},,88.5,88.5,023,NN,023,Tone->Tone,FM,5.00,,,,,,,`;
+	const m = empty();
+	const { counts, notes } = importChirp(m, [HEAD, row(0, "1296.000000", "", "0"), row(1, "1000.000000", "", "0"), row(2, "999.999990", "", "0"),
+		row(3, "446.000000", "split", "1296.000000"), row(4, "927.000000", "+", "100.000000"), row(5, "439.000000", "-", "5.000000")].join("\n"));
+	assert.equal(counts.channels, 4);
+	assert.deepEqual(notes, [{ code: "bad_frequency", n: 4 }]);
+	const all = [["Ch 2", 999999990, 999999990, false], ["Ch 3", 446000000, 446000000, true], ["Ch 4", 927000000, 927000000, true], ["Ch 5", 439000000, 434000000, false]];
+	for (const model of [m, decode(encode(m))]) assert.deepEqual(model.channels.map((c) => [c.name, c.rxHz, c.txHz, c.rxOnly]), all);
+	assert.deepEqual(validate(m).filter((x) => x.level === "error"), []);
 });
 
 test("air band AM imports as receive only and survives a codeplug round trip", () => {

@@ -448,8 +448,9 @@ them into zones named after the file, with up to 80 channels per zone. For FM an
 Keep **AM** in the CSV for [air band](07-channels-zones-vfo.md#air-band-and-fm-broadcast) channels from 108 MHz
 up to but excluding 137 MHz. The editor makes these channels **RX Only** and ignores offsets and tones. Saving
 as CHIRP CSV writes them as **AM** with **Duplex** set to **off**, including air band channels already in your
-codeplug. The editor skips AM outside this range and other unsupported modes such as DV and SSB. It also reports
-unusable frequencies, unsupported tones and shortened names. CHIRP CSV export omits DMR channels.
+codeplug. The editor skips AM outside this range and other unsupported modes such as DV and SSB. It also leaves out
+channels on 1000 MHz and above, which a codeplug can't store. A message after the import lists these, along with
+unsupported tones and shortened names. CHIRP CSV export omits DMR channels.
 
 A CHIRP image is one radio's memory, so each radio model needs its own reader and the editor reads only the models it
 lists ([CHIRP images the editor reads](../spec/hardware-uv5r-chirp-image.md)). It imports those channels the same

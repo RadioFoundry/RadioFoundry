@@ -283,6 +283,20 @@ test("import: errors and odd input", () => {
 	assert.deepEqual(codes, { shortened: 1, bad_tone: 1, bad_frequency: 1, channel_type: 1 });
 });
 
+test("a channel on a frequency its record has no room for is left out and counted, however it is written", () => {
+	const m = empty();
+	const { notes } = importQdmr(m, `channels:
+  - fm: {id: a, name: A, rxFrequency: 1296 MHz, txFrequency: 1296 MHz}
+  - fm: {id: b, name: B, rxFrequency: 1296}
+  - fm: {id: c, name: C, rxFrequency: 1 GHz}
+  - dmr: {id: d, name: D, rxFrequency: 439 MHz, txFrequency: 1270 MHz}
+  - fm: {id: e, name: E, rxFrequency: 999.99999 MHz}
+`);
+	assert.deepEqual(notes, [{ code: "bad_frequency", n: 4 }]);
+	assert.deepEqual(m.channels.map((c) => [c.name, c.rxHz, c.txHz]), [["E", 999999990, 999999990]]);
+	assert.equal(decode(encode(m)).channels[0].rxHz, 999999990);
+});
+
 // --- Export ---
 
 test("export: model to YAML to model keeps every field qdmr has", () => {

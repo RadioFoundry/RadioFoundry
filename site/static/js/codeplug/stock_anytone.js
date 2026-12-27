@@ -9,7 +9,7 @@
 // itself, so the reader asks for the pair's first. Bitmaps say which zones, channels, lists and contacts exist; only
 // the channels the zones name are read, since reading all 4000 would take minutes.
 
-import { bcd } from "./fields.js";
+import { bcd, freqFits } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
 
 export const BLOCK = 0x20000;
@@ -210,7 +210,7 @@ export function importAnytone(m, s) {
 	};
 
 	let stockChannels = s.channels.filter((c) => {
-		if (c.rxHz && c.txHz) return true;
+		if (freqFits(c.rxHz) && freqFits(c.txHz)) return true;
 		note("bad_frequency");
 		return false;
 	});

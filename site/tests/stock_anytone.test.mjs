@@ -107,6 +107,14 @@ test("stock anytone: the conversion fills a RadioFoundry codeplug, mixed channel
 	assert.equal(m.general.dmrId, 1234567);
 });
 
+test("stock anytone: a channel whose offset takes TX to a frequency a record can't hold is left out", async () => {
+	const { tables } = await read({ channels: { ...SAMPLE_ANYTONE.channels, 0: { name: "Above", rx: 900000000, offset: 200000000, dir: 1 },
+		1: { name: "Below", rx: 140000000, offset: 200000000, dir: 2 } } });
+	const conv = convertAnytone(tables);
+	assert.equal(conv.notes.find((x) => x.code === "bad_frequency")?.n, 2);
+	assert.deepEqual(decode(CodeplugImage.from(conv.image)).channels.map((c) => c.name), ["DMR Local", "DMR TG9"]);
+});
+
 test("stock anytone: an empty radio reads only the zone names and converts to nothing", async () => {
 	const fake = new FakeAnytone({ memory: [], pairs: true });
 	const p = new AnytoneProgram(fake.stream, { timeout: 50 });

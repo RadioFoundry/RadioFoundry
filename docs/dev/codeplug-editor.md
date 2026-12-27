@@ -40,7 +40,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `editor/undo.js` | Snapshots of every table's order and every record's fields |
 | `editor/modesview.js`, `modefields.js` | The Systems tab, its dialogs (system, entries, key) and the Radio tab's mode settings; the fields a mode module declares turned into form fields |
 | `codeplug/open.js` | What an opened file holds and the image in it: the one opener of the editor and the Tools page. It leaves out the radio's settings ring and journal, which can hold keys ([Codeplug files](#codeplug-files)) |
-| `editor/files.js` | What Save writes, `codeplug.bin`, and the draft in IndexedDB |
+| `editor/files.js` | What Save writes, `codeplug.bin`, and the draft in IndexedDB: the codeplug's bytes, or the model's records when it has errors, because `encode` cuts a value to fit its field |
 | `editor/extensions.js`, `parts.js` | Optional parts register their Save items, table actions, text file openers and DMR ID Database views. `parts.js` lists them, so a part is added without touching `app.js` |
 | `editor/csvpart.js`, `qdmrpart.js`, `chirppart.js`, `contactspart.js` | The CSV, qdmr YAML, CHIRP CSV and RadioID parts |
 

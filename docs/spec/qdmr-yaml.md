@@ -306,8 +306,9 @@ chosen.
 The import returns the record counts and a list of notes, each a code and a count, for what it changed or left out:
 names shortened, scan lists, roaming, encryption keys, DMR position reporting, APRS periods, extra path entries,
 unknown icons, lists and zones over their limits, records over the table limits, unknown element types, channels
-without a valid frequency, sub-tones that aren't CTCSS or DCS, channels whose timeout was off, channel modes and
-systems of a kind the editor doesn't know. The editor lists them after the import.
+without a valid frequency (a channel record holds frequencies below 1000 MHz), sub-tones that aren't CTCSS or DCS,
+channels whose timeout was off, channel modes and systems of a kind the editor doesn't know. The editor lists them
+after the import.
 
 The export returns notes for SFR settings, power levels qdmr has no name for, channel locations rounded to a locator,
 APRS frequencies with no FM channel to name, APRS symbols with no icon, the silent and ambiguity flags, systems whose

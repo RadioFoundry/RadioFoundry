@@ -7,7 +7,7 @@
 
 import { parse, stringify, flow, Tag } from "./yaml.js";
 import { LIMITS } from "./records.js";
-import { parseTone } from "./fields.js";
+import { parseTone, freqFits } from "./fields.js";
 import { exportModes, importModes } from "./qdmrmodes.js";
 import { syncModes } from "./channelmodes.js";
 
@@ -262,7 +262,7 @@ export function importQdmr(m, yamlText) {
 		}
 		const v = e.v;
 		const rxHz = parseFrequency(v.rxFrequency), txHz = parseFrequency(v.txFrequency ?? v.rxFrequency);
-		if (!rxHz || !txHz) {
+		if (!freqFits(rxHz) || !freqFits(txHz)) {
 			note("bad_frequency");
 			continue;
 		}
