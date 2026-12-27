@@ -23,6 +23,7 @@
 /tools/release.py @sfowlr
 /tools/release_build.sh @sfowlr
 /tools/build_manual.sh @sfowlr
+/tools/size_change.py @sfowlr
 /tools/ui_gallery_compare.py @sfowlr
 
 # the toolchain pins (version and SHA-256) and the submodules' sources

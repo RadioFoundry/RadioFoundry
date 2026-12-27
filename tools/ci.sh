@@ -550,7 +550,8 @@ build() {
 	elif [ -n "${default_bytes:-}" ]; then
 		delta=$((bytes - default_bytes))
 	fi
-	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
+	ram_used=$(python3 tools/ram_report.py --regions "$target.map" 2>/dev/null)
+	echo "| $b | $name | $bytes | $delta | $free | $pct % | ${ram_used:-?} |" >> "$REPORT"
 	ok "$b $name: $bytes bytes, $free bytes free in the app region"
 	# a tree that failed (warnings) stays for debugging
 	prune=0
@@ -601,10 +602,10 @@ if step firmware; then
 	echo "# Image sizes ($(git rev-parse --short=8 HEAD 2>/dev/null), $(date '+%Y-%m-%d %H:%M'))"
 	echo
 	echo "Bytes of the .bin; delta against the board's default; free = the linker's app FLASH region minus used (the"
-	echo "codec windows are outside that region)."
+	echo "codec windows are outside that region); RAM = static RAM by memory region (docs/dev/ram.md)."
 	echo
-	echo "| Board | Config | Image bytes | Delta | Free | Used |"
-	echo "|---|---|---|---|---|---|"
+	echo "| Board | Config | Image bytes | Delta | Free | Used | RAM |"
+	echo "|---|---|---|---|---|---|---|"
 } > "$REPORT"
 
 for bm in boards/*/board.mk boards/*/; do

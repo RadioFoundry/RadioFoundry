@@ -17,6 +17,7 @@ covers each stack).
 make BOARD=<b> ram-report                            # an LTO=0 build in build/t-ram, then the report
 make BOARD=<b> ram-report RAM_REPORT_ARGS=--all      # every symbol, not the 40 largest
 tools/ram_report.py build/<dir>/rfoundry_<b>.map     # any map
+tools/ram_report.py --regions build/<dir>/rfoundry_<b>.map   # the bytes in each memory region
 tools/ram_report.py --diff before.map after.map      # what changed, largest first
 ```
 

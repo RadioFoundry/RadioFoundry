@@ -5,7 +5,8 @@
 # the pull request's merge commit; `changes` skips the ones its files don't touch, except `checks` (Python and license
 # checks), which runs on every pull request. A branch with a pull request gets its CI only from here (ci.yml runs on
 # main). The last job, `PR checks`, always runs and fails when any job failed or was canceled: it is the one check the
-# main ruleset requires, so a skipped job never holds a pull request up.
+# main ruleset requires, so a skipped job never holds a pull request up. `size change` compares the builds' sizes with
+# main's and is advisory.
 #
 # A plain pull_request run: the pull request's own copy of this file, a read-only token, no secrets, no cache scope of
 # main's, on GitHub's hosted runners only. A fork's run waits for a maintainer's approval (the repository's fork policy
@@ -188,6 +189,31 @@ jobs:
             build/ci/*.log
             build/ci/*/rfoundry_*.bin
           if-no-files-found: ignore
+
+  sizes:
+    # advisory: not in `PR checks`' needs, so a missing build of main never holds a pull request up
+    name: size change
+    needs: firmware
+    # a pull request to another branch (a backport, a stack) has no sizes of its base to compare with
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && needs.firmware.result != 'skipped' && github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # the size reports of this run and of main's
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          fetch-depth: 2   # the merge commit and main, its first parent
+          persist-credentials: false
+          submodules: false
+      - name: Flash and RAM change against main, per radio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 tools/size_change.py --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" \
+            --base "$(git rev-parse HEAD^1)" --summary "$GITHUB_STEP_SUMMARY"
 
   checks:
     name: checks   # every pull request: Python and license checks (doc links among them), the manual when docs change
