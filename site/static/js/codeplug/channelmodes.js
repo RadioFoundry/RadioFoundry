@@ -554,7 +554,9 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 	const state = decodeArea(m.base.bytes).state;
 	const any = systems.length || m.channels.some((c) => c.kind);
 	if (state === "newer") {
-		if (any) warn(S, null, null, "mode_area_newer");
+		// the modes' settings read as their defaults from such an area
+		const set = ({ id, module: { settings: st } }) => st && m.modeSettings?.[id] && JSON.stringify(m.modeSettings[id]) !== JSON.stringify(st.decode(null));
+		if (any || KINDS.some(set)) warn(S, null, null, "mode_area_newer");
 		return;
 	}
 	if (!any) return;
@@ -574,11 +576,10 @@ export function countSecrets(b) {
 	return a.state === "valid" ? dedupe(a.entries).filter((e) => isSecret(e.key)).length : 0;
 }
 
-// An image's bytes with every secret taken out of its settings area (a file export without keys)
-export function withoutSecrets(b) {
+// An image's bytes with every secret taken out of its settings area (a file export without keys). keep: the codeplug's
+// own secrets stay, and only old bytes behind the area's entries go
+export function withoutSecrets(b, keep = false) {
 	const a = decodeArea(b);
 	if (a.state !== "valid") return;
-	const entries = dedupe(a.entries);
-	const kept = entries.filter((e) => !isSecret(e.key));
-	if (kept.length !== entries.length) putArea(b, kept);
+	putArea(b, dedupe(a.entries).filter((e) => keep || !isSecret(e.key)));	// always: it blanks what is behind the entries
 }

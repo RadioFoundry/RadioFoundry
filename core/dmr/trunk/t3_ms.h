@@ -140,6 +140,9 @@ typedef struct {
 	// The system has more control channels than ctrl[]: puts the next of them there, the first again after the last
 	// (true). NULL: ctrl[] has them all. Called from t3_ms_tick only, so it may take its time
 	bool (*next_ctrl)(void);
+	// The receiver tunes to this frequency. The engine never sends the radio to one it doesn't: no hunt, neighbor
+	// site, move or call goes there. NULL: any
+	bool (*tunes)(uint32_t rx_hz);
 	t3_tg_t tg[T3_TG_MAX];
 	uint8_t ntg;
 	uint16_t opts;			// T3_OPT_*
