@@ -260,11 +260,8 @@ export function encode(m) {
 	for (let n = 1; n <= LIMITS.contacts; n++) {
 		const r = b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE);
 		const c = contacts.get(n), have = decodeContact(r);
-		if (c && !same(have, c, ["name", "id", "type", "timeslot"])) {
-			encodeContact(c, r);
-			// without an ID or a name it reads as no contact, so nothing would erase it later
-			if (!decodeContact(r)) r.fill(0xFF);
-		} else if (!c && have) r.fill(0xFF);
+		if (c && !same(have, c, ["name", "id", "type", "timeslot"])) encodeContact(c, r);
+		else if (!c && have) r.fill(0xFF);
 	}
 
 	// RX group lists: the record, then the count that makes it visible

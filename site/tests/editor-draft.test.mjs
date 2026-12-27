@@ -89,22 +89,18 @@ pageTest("after a reload with an error, references still follow their records, a
 	assert.deepEqual(m.zones[0].channels, [m.channels[1], m.channels[0]]);
 	assert.equal(m.zones[0].channels[1], m.channels[0]);
 
-	const untouched = codeplug("One").bytes;
 	p.edit((x) => {
 		Object.assign(x.channels.at(-1), { rxHz: 446000000, txHz: 446000000 });
 		x.contacts.pop();
 	});
 	p.rename(0, "Renamed");
 	p.press(BIN);
-	const img = await p.savedImage(), out = decode(img);
+	const out = decode(await p.savedImage());
 	assert.deepEqual(out.channels.map((c) => [c.name, c.rxHz]).at(-1), ["Bad", 446000000]);
 	assert.equal(out.channels[0].name, "Renamed");
 	assert.equal(out.channels[0].contact, out.contacts[0]);
 	assert.deepEqual(out.zones[0].channels.map((c) => c.name), ["One 2", "Renamed"]);
-	// nothing of the contact that never had an ID
-	const at = 0x20000 + 0x87620 + 24;
 	assert.equal(out.contacts.length, 1);
-	assert.deepEqual(img.bytes.slice(at, at + 24), untouched.slice(at, at + 24));
 });
 
 pageTest("a codeplug encode() refuses though no error says so is there after a reload", async () => {

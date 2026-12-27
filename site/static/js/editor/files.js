@@ -6,7 +6,7 @@
 import { TFTP_SIZE } from "../codeplug/image.js";
 import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js";
 import { savedSize } from "../codeplug/detect.js";
-import { decode, encode, numberAll, validate } from "../codeplug/model.js";
+import { decode, encode, validate } from "../codeplug/model.js";
 import { imageFrom } from "../codeplug/open.js";
 
 export { openFile, fromBytes, imageFrom, areaUnreadable, dropUnreadable, FileError } from "../codeplug/open.js";
@@ -47,7 +47,6 @@ export { recordSize };
 // encode() cuts a value to fit its field. The bytes are also what an older page reads. A copy: the draft is stored later,
 // after more edits
 export function packDraft(m, whole) {
-	numberAll(m);
 	let bytes;
 	try {
 		bytes = saveBytes(encode(m));
