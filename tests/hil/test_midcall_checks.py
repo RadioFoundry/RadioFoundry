@@ -207,6 +207,14 @@ def test_a_step_taken_too_late_fails():
     assert any("too late" in b for b in play(RUNS["repeater: channels"], takes=2.4)["from a call into another"])
 
 
+def test_a_step_done_after_its_call_started_fails():
+    """A step that should be set up before a call starts isn't judged as a late join of it"""
+    run = RUNS["monitor: monitor during calls"]
+    name = "monitor on before a call on the other slot"
+    out = play(run, takes=1.8)
+    assert len(out[name]) == 1 and "had started" in out[name][0], out[name]
+
+
 def test_too_few_samples_fail():
     out = play(RUNS["repeater: channels"], dt=2.0)
     assert any("too few" in b for bad in out.values() for b in bad if b)

@@ -183,6 +183,10 @@ def judge_step(samples, run, i, t0, t1, talkers):
     step = run.steps[i]
     seen = [talkers[n] for n in step.seen]
     settled = t0 + (SETTLE_S if i else 0)
+    late = [n for n in step.plays + step.seen if step.at < run.calls[n].start_s < t0]
+    if late:
+        return [f"the step due at {step.at:.1f} s was done at {t0:.1f} s, after the call from {talkers[late[0]]} had "
+                f"started at {run.calls[late[0]].start_s:.1f} s"]
     if step.once:
         t0 = max(t0, run.calls[step.once].voice_s[1] + ENDS_S)
         settled = t0 + SETTLE_S
@@ -292,7 +296,7 @@ def monitor_during(kind, n):
              Step("monitor off during the call, on to its end", 7.6, key, ("m1",), goes_on=True)]
     if kind == "direct":
         return Run("monitor during a call", calls, tuple(steps), 13.0)
-    calls.update(m2=Call(n + 1, kind, chan, 220 * BURST_S, 108, OTHER_TG_2),
+    calls.update(m2=Call(n + 1, kind, chan, 232 * BURST_S, 108, OTHER_TG_2),
                  m3=Call(n + 2, kind, chan, 300 * BURST_S, 180, OTHER_TG, 2),
                  m4=Call(n + 3, kind, chan, 382 * BURST_S, 180, OTHER_TG_2))
     steps += [Step("monitor off, the next call", 13.0, key, (), ("m2",)),

@@ -21,6 +21,7 @@ test_midcall_checks.py plays the runs on made-up radios.
 
 Calls on two channels, and calls that start late, need a bench transmitter that sends I/Q."""
 import contextlib
+import itertools
 import os
 import tempfile
 import time
@@ -100,6 +101,10 @@ class Tune:
             return
         kind, _, slot = CHANNELS[step.key]
         moved = last is None or step.key != last.key
+        # From another channel: a call's talk group stays the target for some seconds, until a change of channel, and
+        # setting the channel's own again doesn't end that
+        if last is None and step.key != "FM":
+            self.go({"RB": "RA", "RB2": "RA", "RA": "RB", "DA": "DB", "DB": "DA"}.get(step.key, "FM"))
         if moved:
             self.go(step.key)
         if mode_of(kind) != "dmr":
@@ -112,6 +117,19 @@ class Tune:
             self.talk_group(step.tg)
         if v.get("dmr.hear_all") != ("1" if step.monitor else "0"):
             self.monitor(step.monitor)
+        v = self.radio.view(["dmr"])
+        have = v.get("dmr.ts"), v.get("dmr.hear_all")
+        assert have == (str(step.slot or slot), "1" if step.monitor else "0") and \
+            (v.get("dmr.target_id") == str(step.tg) or v.get("dmr.reply_active") == "1"), "its setup didn't hold"
+
+    def state(self):
+        """What a step starts with, for the report"""
+        v = self.radio.view(["core", "dmr"])
+        if v.get("mode") != "dmr" or v.get("vfo") == "1":
+            return f"{'VFO' if v.get('vfo') == '1' else 'channel ' + str(v.get('channel_number'))}, {v.get('mode')}"
+        reply = f" (to reply to, {v.get('dmr.reply_s')} s)" if v.get("dmr.reply_active") == "1" else ""
+        return (f"channel {v.get('channel_number')}, slot {v.get('dmr.ts')}, target {v.get('dmr.target_id')}{reply}, "
+                f"monitor {'on' if v.get('dmr.hear_all') == '1' else 'off'}, {v.get('dmr.state')}")
 
 
 def _missing(radio, pytestconfig, area_ok):
@@ -316,9 +334,14 @@ def _run(tune, bench, pytestconfig, run):
     with vfo, copy as counter, bench.lease():
         sampler = Sampler(radio, used, counter)
         if run.steps[0].key != "VFO":
-            radio.go_home()             # the first step comes from another channel, as the others do
-        tune.take(run.steps[0], None)
-        last = run.steps[0]
+            radio.go_home()
+        try:
+            tune.take(run.steps[0], None)
+        except AssertionError as e:
+            why = f"the radio didn't take the first step, so the run was left out: {_why(e)}; {tune.state()}"
+            print(f"\n{run.name}: {why}")
+            return {run.steps[0].name: [why]}
+        last, states = run.steps[0], [tune.state()]
         length = max(run.end, max(c["start_s"] + 2 * len(c["hex"]) / c.get("baud", 4800) for c in carriers))
         tx = bench.fsk4_carriers_start(carriers, length + 1.5)
         t0, since, todo = time.monotonic(), 0.0, list(run.steps[1:])
@@ -334,7 +357,8 @@ def _run(tune, bench, pytestconfig, run):
                     tune.take(step, last)
                     since, last = time.monotonic() - t0, step
                 except AssertionError as e:
-                    since, last = f"the radio didn't take the step: {str(e).splitlines()[0]}", None
+                    since, last = f"the radio didn't take the step: {_why(e)}", None
+                states.append(tune.state())
             except DebugLinkError as e:
                 lost = f"the radio stopped answering at {time.monotonic() - t0:.1f} s: {e}"
         if lost:
@@ -345,12 +369,18 @@ def _run(tune, bench, pytestconfig, run):
         done = tx.wait(length + 30)
     assert not done.get("cut"), f"{run.name}: the bench cut its transmission: {done}"
     out = midcall.judge(samples, run, taken, talkers)
-    _report(run, samples, taken, talkers, out)
+    _report(run, samples, taken, states, talkers, out)
     return out
 
 
-def _report(run, samples, taken, talkers, out):
-    """A line for each step and each pair of calls on one repeater, and what the radio showed in a run that failed"""
+def _why(e):
+    """An assertion's first line, without the whole view wait_for adds"""
+    return str(e).splitlines()[0].split("; last view")[0]
+
+
+def _report(run, samples, taken, states, talkers, out):
+    """A line for each step with the radio's state at its start, one for each pair of calls on one repeater, and what
+    the radio showed in a run that failed"""
     print(f"\n{run.name}: {len(samples)} samples; calls "
           + ", ".join(f"{talkers[n]} from {c.start_s:.2f} s" for n, c in run.calls.items()))
     calls = sorted((c for c in run.calls.values() if c.kind == "repeater"), key=lambda c: c.start_s)
@@ -360,10 +390,13 @@ def _report(run, samples, taken, talkers, out):
             if (a.chan, 3 - a.slot) == (b.chan, b.slot) and b.start_s < a.voice_s[1]:
                 print(f"  {talkers[names[b]]} on slot {b.slot} starts at {b.start_s:.2f} s, its superframes "
                       f"{midcall.alignment(a, b):+d} ms from {talkers[names[a]]}'s on slot {a.slot}")
-    for step, t in zip(run.steps, taken):
+    for step, t, state in itertools.zip_longest(run.steps, taken, states):
         bad = out[step.name]
         when = "" if isinstance(t, str) else f" ({t[0]:.2f}-{t[1]:.2f} s)"
-        print(f"  {'pass' if not bad else 'NOT JUDGED' if bad == [None] else 'FAIL'}: {step.name}{when}")
+        print(f"  {'pass' if not bad else 'NOT JUDGED' if bad == [None] else 'FAIL'}: {step.name}{when}: {state}")
+        for w in bad:
+            if w:
+                print(f"      {w}")
     if any(out.values()):
         last = None
         for s in samples:
