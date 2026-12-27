@@ -237,6 +237,35 @@ static void testFixedFrames(void)
 	}
 }
 
+// Frame times to the microsecond: whole symbols times 1,000,000 / rate, rounded down, at every symbol rate a mode uses
+static void testFrameTimes(void)
+{
+	static const uint16_t rates[] = { 1200, 2400, 4800, 6000 };
+
+	for (uint8_t k = 0; k < sizeof(rates) / sizeof(rates[0]); k++) {
+		uint32_t at;
+
+		mode_p25ish();
+		mode.profile.sym_rate = sym_rate = rates[k];
+		st_reset();
+		st_random(77);
+		at = st_frames(20, 200);
+		begin(200, true);
+		feed(0, st_n, AIR_CHUNK_SYMS_MAX, &CLEAN);
+		CHECK(nseen == 20, "rate %u: %u frames", rates[k], nseen);
+		for (uint16_t i = 0; i < nseen; i++) {
+			// The first frame's time counts back from its sync's last symbol; from then on each frame's first symbol
+			// gives it. A symbol's time is its chunk's plus the symbols before it
+			uint32_t sym = at + 200u * i + (i ? 0 : 23), in = sym % AIR_CHUNK_SYMS_MAX;
+			uint32_t t = T0_US + (uint32_t)((uint64_t)(sym - in) * 1000000 / sym_rate) +
+				(uint32_t)((uint64_t)in * 1000000 / sym_rate) - (i ? 0 : 23u * 1000000 / sym_rate);
+
+			CHECK(seen[i].t_us == t, "rate %u frame %u at %u us, not %u", rates[k], i, (unsigned)seen[i].t_us, (unsigned)t);
+		}
+	}
+	sym_rate = 4800;
+}
+
 // Other deviations, a tuning error and noise: the levels come from the sync
 static void testLevels(void)
 {
@@ -262,6 +291,54 @@ static void testLevels(void)
 		// Scaled back to nominal: +3 reads 96 whatever came in (within the noise and the fit's rounding)
 		CHECK(soft_err_max <= (ch[k].noise ? 3 * ch[k].noise : 6), "channel %u soft error %d", k, soft_err_max);
 	}
+}
+
+// Symbols read as the opposite outer one, up to the pattern's limit: still that sync, at the level the others give
+static void testFlippedSync(void)
+{
+	static const chan_t ch[] = { { 100, 0, 0, true, 0 }, { 80, 10, 0, true, 0 } };
+
+	for (uint8_t bad = 1; bad <= 5; bad++) {
+		for (uint8_t k = 0; k < 2; k++) {
+			uint32_t at;
+
+			mode_p25ish();
+			st_reset();
+			st_random(200);
+			at = st_frames(8, 200);
+			for (uint8_t i = 0; i < bad; i++)
+				for (uint8_t n = 0; n < 8; n++)
+					st_sym[at + 200u * n + 3u * i + 2] ^= 2;
+			begin(200, true);
+			feed(0, st_n, 0, &ch[k]);
+			CHECK(nseen == (bad <= 4 ? 8 : 0), "%u flipped, channel %u: %u frames", bad, k, nseen);
+			CHECK(bad > 4 || (fr.stats.misses == 0 && soft_err_max <= 4), "%u flipped, channel %u: %u misses, soft error %d",
+			      bad, k, fr.stats.misses, soft_err_max);
+		}
+	}
+}
+
+// A pattern of 10 symbols: random data reads as it with two flipped far more often than as it is, so none may be flipped
+static void testShortSyncInData(void)
+{
+	uint32_t locks = 0;
+
+	mode_p25ish();
+	mode.profile.sync[0].nsyms = 10;
+	mode.profile.sync[0].max_errs = 2;
+	memcpy(mode.profile.sync[0].syms, FSW20, 6);
+	mode.frame_syms = 192;
+	mode.head = on_head;
+	mode.head_syms = 26;
+	head_magic = 0x10;	// never: every match is refused, and the search goes on
+	for (uint8_t k = 0; k < 5; k++) {
+		st_reset();
+		st_random(STREAM_MAX);
+		begin(200, true);
+		feed(0, st_n, 0, &CLEAN);
+		locks += fr.stats.locks;
+	}
+	CHECK(locks <= 15, "%u matches in 200000 symbols of data", (unsigned)locks);
 }
 
 // Under about 0.58 of the nominal deviation a sync is refused: a run of inner symbols looks the same
@@ -755,8 +832,11 @@ static void testTx(void)
 int main(void)
 {
 	testFixedFrames();
+	testFrameTimes();
 	testLevels();
 	testLowLevel();
+	testFlippedSync();
+	testShortSyncInData();
 	testMissedSyncAndLoss();
 	testSlip();
 	testGap();

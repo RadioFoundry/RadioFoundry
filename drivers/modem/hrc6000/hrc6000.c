@@ -170,7 +170,7 @@ static void tx_begin(hrc_t *dev, uint8_t access_reg)
 	hrc_write(dev, 4, 0x22, 0x86);
 }
 
-static const hrc_chip_t chip = {
+const hrc_chip_t hrc6000_chip = {
 	.cfg_page = 4,
 	.id_low_first = false,
 	.mcu_crc = true,
@@ -191,7 +191,7 @@ static const hrc_chip_t chip = {
 
 void hrc6000_attach(hrc_t *dev, const hrc_bus_t *bus)
 {
-	hrc_attach(dev, bus, &chip);
+	hrc_attach(dev, bus, &hrc6000_chip);
 }
 
 static bool write_rows(hrc_t *dev, const hrc_row_t *rows, uint32_t n)

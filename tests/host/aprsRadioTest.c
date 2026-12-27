@@ -1658,6 +1658,71 @@ static void test_gps_status(void)
 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
 }
 
+// A fix long out of date is forgotten. Its time stamp is not compared for good: half the clock's range later
+// (24.8 days) its age would read as negative, and the old position would count as new
+static void test_stale_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	static const uint32_t later[] = { 0x40000000u, 0x80000000u, 0xC0000000u };
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	uint32_t t0 = now;
+	position_nmea(rmc, strlen(rmc), false, now);	// a host on the port for a while, then gone
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST && fx.lat == 481173000);
+	CHECK(position_fix(&fx, now + 61000) == POSITION_SRC_FIXED);	// a look ahead leaves the fix as it is
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST);
+	run(61000);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		now = t0 + later[k];
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	}
+	// The board's GPS, silent since: not heard, at a minute and after
+	t0 = now;
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(position_gps(&g, now) && g.fix);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		CHECK(!position_gps(&g, t0 + 61000));
+		CHECK(!position_gps(&g, t0 + later[k]));
+	}
+	position_nmea(rmc, strlen(rmc), true, t0 + 0xC0000000u);	// until it speaks again
+	CHECK(position_gps(&g, t0 + 0xC0000000u) && g.fix);
+}
+
+// A stamp nothing reads goes out of date for good too (position_tick, from the radio's poll): a host position taken
+// once is not back as new when the board GPS, in use for 30 days since, loses its fix. The same for the GPS last heard,
+// which only the Position screen asks about
+static void test_unread_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	position_nmea(rmc, strlen(rmc), false, now);
+	for (int day = 0; day < 30; day++) {
+		position_nmea(rmc, strlen(rmc), true, now);
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_GPS);
+		now += 86400000u;
+	}
+	run(RADIO_POLL_MS);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (int day = 0; day < 30; day++) {
+		now += 86400000u;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(!position_gps(&g, now));
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+}
+
 // DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
 // 24-bit range (0 and above 16777215 load as the default), PBT random IDs survive store and reload
 static uint32_t dst_after_reload(uint32_t id)
@@ -1974,6 +2039,7 @@ static void test_codeplug_freq_first_take(void)
 	run(200);
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	settings_read(&st);
 	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_EU && st.aprs_cp_freq == 0);
@@ -2010,6 +2076,7 @@ static void test_codeplug_freq_first_take_default(void)
 	run(200);
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	settings_read(&st);
 	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_NA && st.aprs_cp_freq == 0);
@@ -2037,6 +2104,7 @@ static void test_codeplug_freq_first_take_not_ham(void)
 	strcpy(cp_name, "Q1TST");
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	cp_hz = 462562500u;			// ... and a record with a revert channel
 	cp_serial++;
@@ -2050,6 +2118,54 @@ static void test_codeplug_freq_first_take_not_ham(void)
 	run(200);
 	aprs_get_cfg(&c);
 	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u);
+}
+
+// The first start-up with a marker from a build that read the frequency as BCD only (aprs.md 11): the radio keeps its
+// frequency whatever that build read, and a later change of the record is taken
+static void test_codeplug_freq_other_marker(void)
+{
+	static const struct {
+		uint32_t ours, seen, record;	// seen: what that build read, 0 none
+	} t[] = {
+		{ 144390000u, 145570000u, 145570000u },	// marked at the first look, ours kept
+		{ 145570000u, 145570000u, 145570000u },	// taken, or written by the radio
+		{ 144390000u, 0, 144800000u },
+		{ 144390000u, 0, 0 },
+		{ 29023310u, 29023310u, 430006250u },	// binary that is valid BCD too
+		{ 144390000u, 29023310u, 430006250u },	// ... and the radio's frequency picked since
+	};
+	for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		aprs_cfg_t c;
+		settings_t st;
+		reset();
+		strcpy(cp_name, "Q1TST");
+		run(200);
+		aprs_get_cfg(&c);
+		c.region = t[i].ours == 144390000u ? APRS_REGION_NA : APRS_REGION_CUSTOM;
+		c.freq_hz = t[i].ours;
+		aprs_set_cfg(&c, now);
+		run(200);
+		settings_t *s = settings_begin();
+		s->aprs_cp_freq = t[i].seen != 0 ? settings_aprs_freq_mark(t[i].seen) : SETTINGS_APRS_FREQ_EMPTY;
+		s->cp_flags = SETTINGS_CP_ACCEPTED | SETTINGS_CP_RX_EXT;
+		settings_end(now);
+		cp_hz = t[i].record;
+		for (int start = 0; start < 2; start++) {
+			aprs_init(now);
+			run(200);
+			aprs_get_cfg(&c);
+			settings_read(&st);
+			CHECK(aprs_cfg_freq(&c) == t[i].ours);
+			CHECK(st.aprs_cp_freq == (cp_hz != 0 ? settings_aprs_freq_mark(cp_hz) : SETTINGS_APRS_FREQ_EMPTY));
+			CHECK(st.cp_flags == (SETTINGS_CP_ACCEPTED | SETTINGS_CP_RX_EXT | SETTINGS_CP_APRS_FREQ));
+		}
+		CHECK(cp_hz_writes == 0);	// the record itself is left
+		cp_hz = 432500000u;
+		cp_serial++;
+		run(200);
+		aprs_get_cfg(&c);
+		CHECK(c.region == APRS_REGION_CUSTOM && aprs_cfg_freq(&c) == 432500000u);
+	}
 }
 
 // The first take after an upgrade (no SSID marker yet) leaves a codeplug SSID of 0 alone: the radio keeps sending
@@ -2192,6 +2308,7 @@ static void mute_case(bool hook)
 	hw.noise_on_aprs = 30;	// a carrier on 144.390
 	run(200);
 	CHECK(spk_on && !spk_muted && aprs_rx_listening());	// off by default: plays as before
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));	// and lights the screen
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
 	c.mute = true;
@@ -2199,8 +2316,10 @@ static void mute_case(bool hook)
 	run(100);
 	CHECK(aprs_rx_listening());
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
+	CHECK(sm.view.state == RS_RX && !radio_view_wakes(&sm.view));	// nothing to hear: the screen stays as it is
 	req(RREQ_MONITOR, 1);
 	CHECK(spk_on && !spk_muted);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));
 	req(RREQ_MONITOR, 0);
 	run(100);
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
@@ -2224,6 +2343,9 @@ static void mute_case(bool hook)
 	req(RREQ_MONITOR, 1);
 	CHECK(hw.rx_hz == CH2_HZ && spk_on && !spk_muted);
 	req(RREQ_MONITOR, 0);
+	sm.view.state = RS_RX;	// a call there lights the screen
+	CHECK(radio_view_wakes(&sm.view));
+	sm.view.state = RS_IDLE;
 	c.mute = false;
 	aprs_set_cfg(&c, now);
 	fake_tap.caps = 0;
@@ -2672,6 +2794,8 @@ int main(void)
 	test_dmr_position();
 	test_gps_setting();
 	test_gps_status();
+	test_stale_fix_uptime();
+	test_unread_fix_uptime();
 	test_cfg_store();
 	test_dmr_dst();
 	test_codeplug_path();
@@ -2681,6 +2805,7 @@ int main(void)
 	test_codeplug_freq_first_take();
 	test_codeplug_freq_first_take_default();
 	test_codeplug_freq_first_take_not_ham();
+	test_codeplug_freq_other_marker();
 	test_rf_failures();
 #if CONFIG_APRS_RX
 	test_stations_digi_igate();

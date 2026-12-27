@@ -98,6 +98,10 @@ During a transmission the save waits for its end: the voice encoder leaves a fla
 `settings_flush()` saves at once: at power-off, on the CPS's "save" (`C 6 0` and `C 6 2`), and before a debug link
 restart or boot stub entry (a change still in its save delay would otherwise be lost).
 
+"Changed" is found by a CRC-32 of each page (2.1): the pages' CRCs at `settings_begin`
+say whether this change restarts the wait, and those of the stored records whether there is anything to save (a change
+undone writes nothing). A change within 32 consecutive bits always shows; a wider one is missed once in 2^32.
+
 **Reading**: `settings_read(&copy)` takes the whole record, a few hundred bytes. A caller deep in a task's stack (a menu's
 value getter, the debug link) reads one field instead: `SETTINGS_FIELD(brightness)` is `settings_read_field(offset, size)`
 with the field's own type, a 1, 2 or 4 byte value copied under the same lock. A rule or a mapping the record's readers
@@ -106,8 +110,9 @@ share (`settings_theme`, `settings_crash_contact`) has an `_of` form that takes 
 **Who writes what**:
 
 - The radio core (`radio_sm.c` `persist()`): VFO or channel mode, the zone, the channel number and its position,
-  the VFO's frequency and settings, the privacy key in use, and `squelch` when it was changed in the VFO (squelch is
-  radio-wide, so a VFO change is the default; a saved channel writes it the same way).
+  the VFO's frequency and settings, the privacy key in use, and `squelch` when it was changed in the VFO (the VFO
+  has no level of its own, so a change there is the default; saving a channel without its own level writes it the same
+  way).
 - The radio core, for `radio_set_settings()`: the `rs_*` fields (TOT, busy channel lockout, scan, beeps, VOX,
   battery saving, backlight times; `radio-features.md` 1). `rs_stored` 0 means the radio core's defaults.
 - The radio core's data tick, for the DMR data service (`dmr-data.md`; the ARS server and IP gateway follow the
@@ -146,7 +151,7 @@ callsign. The own DMR ID is always the codeplug's.
 | privacy keys | `privacy_key[4]`, `privacy_type[4]`, `privacy_active` (appended for dmr-voice) |
 | radio core settings | `rs_tot_s rs_tot_warn_s rs_bcl rs_flags` (roger beep, TX inhibit, scan priority, scan beep, key beep, no talk permit tone: 0 = on, as before) `rs_scan_resume rs_scan_hold_s rs_beep_level rs_scan_delay_ms rs_scan_dwell_ms rs_vox rs_vox_level rs_vox_tail_ms rs_rx_save rs_stored rs_rx_save_idle_s rs_battery_off_s rs_backlight_dim_s rs_backlight_off_s` (appended for radio-features) |
 | DMR data settings | `ds_ars_server ds_flags` (radio check reply, call alert ACK, LRRP reply, SMS format ETSI short data, radio check ETSI form, UDP compression off, UDP compression all, SMS format ETSI IP text) `ds_stored` (appended for dmr-data; the ETSI bits for dmr-ext and dispatch, 0 = as before: a record with neither SMS format bit sends TMS, while the default without a record is ETSI IP text, `dmr-data.md` 8), `ds_ip_cnf` (in the old reserved4: confirmed IP tries in bits 0-3, 0 = the default 4; bits 4-5 0 rules, 1 off, 2 all; bit 6 set: the radio check reply bit is the user's choice, clear: a record from before the reply default became On, which answers) and `ds_ip_rule[2]` (appended at the end for sap3: 0 unused, a radio ID, or 0x80000000 \| a UDP port); the two compression bits 0 = auto ([dmr-data.md](dmr-data.md) 11, 12). Page 1: `ds_ip_gateway`, the IP gateway's off-net route (`ipGatewayId`: a gateway radio's DMR ID in bits 0-23, 0 = off-net packets dropped; a record without it reads 0, as before; [usb-network.md](usb-network.md) 3.1) |
-| UI settings | `rs_reply_s` (the reply window in s, 0..30; `SETTINGS_UNSET8` = the codeplug's hang times; a radio core setting), `mic_gain` (0..10, default 5 = the board's levels; `radio_set_mic_gain`, radio-features.md 3.6), `auto_lock_s` (0 = off), `long_press_ms`, `repeat_ms` (0 = the input layer's defaults), `gps` (Settings > Location > GPS: `ui_svc_apply` hands it to `board_gps_enable` and `position_gps_enable`, at start-up and on each change, see position.md 2), `pos_format`, `pos_send_s` (stored for a GPS owner, act on nothing yet) (appended for glue) |
+| UI settings | `rs_reply_s` (the reply window in s, 0..30; `SETTINGS_UNSET8` = the codeplug's hang times; a radio core setting), `mic_gain` (0..10, default 5 = the board's levels; `radio_set_mic_gain`, radio-features.md 3.6), `auto_lock_s` (0 = off), `long_press_ms`, `repeat_ms` (0 = the input layer's defaults), `gps` (Settings > Location > GPS: `ui_svc_apply` hands it to `board_gps_enable` and `position_gps_enable`, at start-up and on each change, see position.md 2), `pos_format` (`POS_FMT_*` in ui/fmt.h: degrees, deg min sec, grid, deg min; the GPS screen and Info > Position show our position in it, `sb_position`), `pos_send_s` (stored for a GPS owner, acts on nothing yet) (appended for glue) |
 | DMR emergency | `em_dst em_mode em_flags` (target is a radio, ETSI alarm FID, no alert tone) `em_alarm_tries em_hot_mic_s em_stored` (appended for dmr-ext, `dmr-emergency.md` 5) |
 | hotspot CW ID | `cw_wpm cw_tone_hz` (0 = 20 wpm / 800 Hz; appended for dmr-ext) |
 | DMR roaming | `roam_rssi_dbm roam_hyst_db roam_probe roam_stored roam_check_s` (the radio core's roaming settings, taken when `roam_stored` is 1) and `roam_zones[10]` (bit z: zone z is a roaming zone, zones 0..79; written by the radio core on RREQ_ROAM) (appended for roaming, `dmr-roaming.md` 5.1) |
@@ -166,6 +171,7 @@ callsign. The own DMR ID is always the codeplug's.
 | zone journal | Page 1, appended for the zone editor: `zone_jrn_kind` (0 none, 1 add, 2 delete), `zone_jrn_index` (the index added at or deleted from), `zone_jrn_count` (the stored zone count before it, 0 with only the built-in zone). Written before a zone write that moves zone indexes and cleared in the record that moves `zone_index` and `roam_zones` to match; set at power on, the change is finished from the zone list (`zone_edit_settle`, [ui.md](ui.md) 2.2). 0 (no page 1, an older record) = none |
 | language | Page 1, after the zone journal (was reserved): `lang`, the UI's language as its two ISO 639-1 letters (`es`), English `en`; both 0 = never picked, which reads as the build's default language (`CONFIG_LANG_DEFAULT_<CODE>`, else English). A language this image wasn't built with reads as English ([ui.md](ui.md) 4) |
 | receive past the band table | Page 1: `cp_flags` bit 1 (`SETTINGS_CP_RX_EXT`), [radio-features.md](radio-features.md) 6.2. Cleared by a factory reset. |
+| APRS frequency seen | Page 1: `cp_flags` bit 2 (`SETTINGS_CP_APRS_FREQ`), `aprs_cp_freq` was set by firmware that reads both forms of the APRS record ([aprs.md](aprs.md) 11). 0 (an older record) = the next look at the record is a first look. Cleared by a factory reset, with `aprs_cp_freq` |
 | codeplug acceptance | Page 1, after `lang` (was reserved): `cp_flags` bit 0 (`SETTINGS_CP_ACCEPTED`), the user chose Use anyway for another firmware's codeplug ([codeplug-native.md](codeplug-native.md) 2). Cleared when a CPS or TFTP write of the codeplug commits and by a factory reset. 0 (an older record) = not accepted |
 | zone sharing | Page 1: `zs_offers` (zone shares accepted: 0 the default and what an older record reads as, On; 1 On, as the old Ask; 2 Off. A record from before On became the default reads On whatever it stored), then `ref_trim_ppb` (an int16, the reference trim in ppb, -10000..+10000, `radio-features.md` 6.1; in the old `reserved8`, so an older record reads 0, no trim) and `ds_ip_gateway` (DMR data settings). `zs_import[4]` (appended, after the zone journal): the last four zone imports, newest first, each a key (an FNV-1a hash of the sender's ID and the zone ID; 0 unused), the 16-byte name the zone got (not terminated at 16), `sig` (the XOR of the written channels' hashes) and `count` (how many it wrote), then three reserved bytes. Settings > Connections > Zone offers ([zone-share.md](zone-share.md) 5.1, 5.4) |
 | volume knob | Page 1, appended after `zs_import`: `sound_flags` (was `knob_flags`) bit 0 (`SETTINGS_KNOB_LOCK`) ignores the knob while the keys are locked, bit 1 the hand mic speaker (SETTINGS_SOUND_HANDSET_SPK), bits 2..3 reserved (0), bits 4..7 the Settings > Sound tones (below); then the VFO SFR bytes, `power_levels`, `t3_stun`, `t3_kill` and `satellite_index`. 0 (an older record) = the knob works. Settings > Key lock > Knob when locked, shown inverted (On = bit clear), on a radio whose MCU reads the knob |
@@ -286,6 +292,10 @@ A run of writes (a zone import, a CPS commit) takes and gives `storage_lock` onc
 waiters. A give alone only makes a lower-priority waiter ready, and the writer takes the lock again before it runs, so
 the waiter would wait out the whole run (6 s for a zone import on an SPI NOR radio). The last give therefore yields
 one tick when a task is waiting: each waiter waits one record at most.
+
+The exception is a channel saved on the radio (the channel editor, save to channel). Its record and its tag are written
+under one `storage_lock`, so a waiter waits for both writes, up to about 0.65 s
+([channel-modes.md](channel-modes.md) 2.4).
 
 ## 5. Foreign region guard
 

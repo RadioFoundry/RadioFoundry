@@ -14,6 +14,11 @@ system and receive only, transmit DG-ID STORED_TX_DGID and receive DG-ID STORED_
 erased is made new. The radio must read it back as that kind (`ch.kind=103`), run YSF on it (`mode=ysf`, `ysf.on=1`)
 with the channel's DG-IDs, not the settings' (`ysf.run.*`), and drop it again once the edit is taken back.
 
+test_ysf_channel_saved_in_use (opt-in: --allow-codeplug-write; nothing is sent): the HIL zone's DMR channel made a
+stored YSF channel that may transmit, selected, then saved from the radio's channel editor with a new transmit DG-ID
+(SAVED_TX_DGID). After the save it must still be that kind, run YSF with the new DG-ID and not be receive only
+(`ch.rx_only=0`), without being selected again.
+
 test_ysf_tx_off_air (opt-in: --allow-rf --allow-service-stop --ysf-mhz MHz; the radio transmits, the bench only
 receives): the VFO on --ysf-mhz in YSF at the lowest power, transmit DG-ID TEST_DGID, keys for PTT_S through the
 debug link while the bench's 4FSK receiver (the rx op, mode fsk4: 4800 baud, root raised cosine, the frame sync
@@ -177,6 +182,7 @@ KIND_YSF = 103
 KEY_CH_TAG = 0x0400         # codeplug-settings.md 3: channel tags, 0x0400 + channel - 1
 STORED_TX_DGID = 17
 STORED_RX_DGID = 42
+SAVED_TX_DGID = 21          # typed over it in the channel editor (test_ysf_channel_saved_in_use)
 
 
 def make_ysf(img, number, tx_hz=None):
@@ -228,6 +234,82 @@ def test_ysf_stored_channel(radio):
                    sections=("core", "channel", "ysf"), what="the channel back as it was, YSF stopped")
 
 
+@pytest.mark.hil_channels("dmr")
+@pytest.mark.feature("ysf")
+@pytest.mark.feature("channel_edit")
+@pytest.mark.needs_switch("YSF", "CHANNEL_EDIT")    # each feature without the other's switch: the skip is excused
+@pytest.mark.codeplug_write
+def test_ysf_channel_saved_in_use(radio):
+    """A stored YSF channel that may transmit, saved from the channel editor while it is in use (Channels, OK, held
+    OK): it may still transmit. The save is two writes, the stand-in record and then the tag, and only the record's
+    makes the radio core read its channel again: read between the two, the channel was receive only until it was
+    selected again. Nothing is sent."""
+    ysf_view(radio)
+    if "YSF" not in radio.features():
+        skip("not_built", "YSF isn't in the radio's feature list")
+    if "CHANNEL_LIST" not in radio.features():
+        skip("not_built", "built without CONFIG_CHANNEL_LIST: no Channels list, so no channel editor")
+    import cps_client
+    from rfoundry_debug import LONG
+    from test_cps import stored_channel
+    from test_ui import wait_screen
+    probe = radio.codeplug_read()
+    lo, hi = cps_client.SETTINGS_AREA
+    if cps_client.area_state(probe[lo:hi]) != "valid":
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
+    number = stored_channel(radio, probe)
+    core = radio.core()
+    if core.get("am") == "1" or core.get("bcast") == "1":
+        skip("state", "the channel is in a listen-only band: no YSF there")
+    hz = int(core["rx_hz"])
+    kind0 = radio.view(["channel"]).get("ch.kind")
+    sections = ("core", "channel", "ysf")
+
+    with radio.hil_edit(lambda img: make_ysf(img, number, hz)):
+        v0 = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
+                            sections=sections, what="the stored YSF channel running")
+        assert v0.get("ch.rx_only") == "0", v0
+        try:
+            radio.press("ok")
+            wait_screen(radio, "hub")
+            radio.press("5")
+            wait_screen(radio, "channels")
+            radio.press("ok")
+            wait_screen(radio, "channel")
+            for _ in range(3):      # Name, Number, Mode, then the transmit DG-ID
+                radio.press("down")
+            radio.press("ok")
+            time.sleep(0.5)
+            if radio.screen() == "home":    # the rows are read only there, and OK goes to the channel
+                skip("not_built", "built without CONFIG_CHANNEL_EDIT")
+            for key in str(SAVED_TX_DGID):
+                radio.press(key)
+            radio.press("ok")
+            radio.press("ok", LONG)
+            # The toast first and by itself: it shows for under 2 s, and the write it announces can take longer
+            toast = radio.wait_for(lambda x: "Saved" in x.get("ui.toast", ""), sections=("link",),
+                                   what="the editor's Saved toast")["ui.toast"]
+            assert toast.endswith(f"channel {number}"), f"the editor saved another channel: {toast}"
+            v = radio.wait_for(lambda x: x.get("storage.job_busy") == "0", 8.0, sections=("storage", "link"),
+                               what="the editor's save of a new transmit DG-ID")
+            assert "Couldn't" not in v.get("ui.toast", ""), f"the save failed: {v.get('ui.toast')}"
+        finally:
+            # Long Back is Home from anywhere. Back alone on a channel with unsaved changes (a save that never ran)
+            # asks about them, and Back on that question returns to the channel: go_home would press between the two
+            if radio.screen() not in ("home", "hotspot"):
+                radio.press("back", LONG)
+            radio.go_home()
+        time.sleep(1.0)     # the radio core has read whatever the save left it to read
+        v = radio.view(list(sections))
+        assert v.get("ch.kind") == str(KIND_YSF) and v.get("mode") == "ysf" and v.get("ysf.on") == "1", \
+            f"after the save the channel is kind {v.get('ch.kind')}, mode {v.get('mode')}, ysf.on {v.get('ysf.on')}"
+        assert v.get("ysf.run.tx_dgid") == str(SAVED_TX_DGID), f"the channel sends DG-ID {v.get('ysf.run.tx_dgid')}"
+        assert v.get("ch.rx_only") == "0" and v.get("tx_check") == v0.get("tx_check"), \
+            f"after the save: rx_only {v.get('ch.rx_only')}, tx_check {v.get('tx_check')} (was {v0.get('tx_check')})"
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("ysf.on") != "1", 5.0,
+                   sections=("core", "channel", "ysf"), what="the channel back as it was, YSF stopped")
+
+
 # --- Transmit, decoded off air ---
 
 def ysf_decode(job, done=None):
@@ -254,7 +336,6 @@ def ysf_decode(job, done=None):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-@pytest.mark.needs_switch("VFO")
 @pytest.mark.parametrize("kind", list(TX_KINDS))
 def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig, kind):
     lines, stats, v0, grew = tx_over(radio, sdr_bench, pytestconfig, vw=kind == "vw")
@@ -267,7 +348,6 @@ def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig, kind):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-@pytest.mark.needs_switch("VFO")
 def test_ysf_tx_position(radio, sdr_bench, pytestconfig):
     import rfoundry_gps
     from rfoundry_debug import APRS_POS_SRCS
@@ -311,17 +391,15 @@ def ysf_on_vfo(radio, v, hz, tx_dgid, rx_dgid, vw=False):
     old = settings_of(v)
     want = {"mode": "ysf", "ysf.on": "1", "ysf.run.tx_dgid": str(tx_dgid), "ysf.run.rx_dgid": str(rx_dgid),
             "ysf.run.tx_vw": "1" if vw else "0"}
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
         try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
             L.ysf_settings(tx_dgid=tx_dgid, rx_dgid=rx_dgid, vw=vw)
             if radio.core().get("mode") != "ysf":
                 L.dmr_fields(mode="ysf")
             try:
                 v0 = radio.wait_for(lambda x: all(x.get(k) == w for k, w in want.items()), 3.0,
-                                    sections=("core", "ysf", "ysf_rx"), what="YSF on the VFO")
+                                    sections=("core", "ysf", "ysf_rx"), what="YSF")
             except AssertionError:
                 x = radio.view(["ysf"])
                 if vw and x.get("ysf.tx_vw") == "1" and x.get("ysf.run.tx_vw") == "0" and \
@@ -347,7 +425,7 @@ def tx_over(radio, sdr_bench, pytestconfig, vw, before=None):
     if not sdr_bench.can_fsk4_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     with ysf_on_vfo(radio, v, hz, TEST_DGID, 0, vw) as v0:
-        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        assert v0.get("tx_hz") == str(hz), f"the radio transmits on {v0.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         if before is not None:
             before()
@@ -455,7 +533,6 @@ def rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos=None, voice_
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 @pytest.mark.parametrize("variant", list(RX_KINDS))
 def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
     kind, pos = RX_KINDS[variant]
@@ -551,7 +628,7 @@ def test_ysf_tx_refused_no_codec(radio, pytestconfig):
     # Without a callsign PTT is refused too, but the codec is checked first (radio_sm.c): no_codec either way
     with ysf_on_vfo(radio, v, hz, TEST_DGID, 0, vw=False) as v0:
         # A regression would key: only on the run's YSF frequency, at the lowest power
-        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        assert v0.get("tx_hz") == str(hz), f"the radio transmits on {v0.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         calls0 = as_int(v0.get("ysf.tx_calls")) or 0
         deny = None
@@ -576,7 +653,6 @@ def test_ysf_tx_refused_no_codec(radio, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 def test_ysf_rx_speech(radio, sdr_bench, pytestconfig):
     ambe = speech_file(pytestconfig, "--ambe", 9)
     if radio.view(["dmr"]).get("dmr.codec") != "1":
@@ -727,7 +803,7 @@ def test_ysf_room_command_tx(radio, sdr_bench, pytestconfig):
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     L = radio.link
     with ysf_on_vfo(radio, v, hz, 0, 0) as v0:
-        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        assert v0.get("tx_hz") == str(hz), f"the radio transmits on {v0.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         # Home's # opens Rooms on a YSF channel (user manual, Rooms); its first row, Refresh, asks the node where it is
         L.key("hash")

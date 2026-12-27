@@ -160,9 +160,11 @@ COMMIT                              staged: the copy starts, poll STATUS; direct
   that wrote blocks re-reads the codeplug. ABORT during a commit answers busy: a commit always runs to its end.
 - A session ends by itself 10 s after its last request (not while committing), as an ABORT.
 
-Every operation is safe to repeat after a lost answer: BLOCK starts the block again, DATA takes a repeat as a
-repeat, END after a lost answer is refused (reason 6) and the host sends the block again. A direct rewrite of the same
-bytes is skipped by the journal; a staged one reuses the block's slot.
+Every operation is safe to repeat after a lost answer: BLOCK starts the block again, DATA takes a repeat as a repeat,
+END after a lost answer is refused (reason 6) and the host sends the block again. After a lost COMMIT answer the host
+asks STATUS: committing, done or failed means the COMMIT came, a session between blocks means it didn't and the host
+sends it again. After a lost BEGIN answer the host sends ABORT, then BEGIN. A direct rewrite of the same bytes is
+skipped by the journal; a staged one reuses the block's slot.
 
 ### 3.5 STATUS
 

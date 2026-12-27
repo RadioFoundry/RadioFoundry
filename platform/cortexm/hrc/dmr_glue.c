@@ -25,6 +25,7 @@
 #if CONFIG_DMR	// the whole file: DMR only
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "hal_time.h"
 #include "debuglink/dlog.h"
 #if CONFIG_AIR
@@ -36,7 +37,8 @@
 #endif
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
-#define DMR_TASK_STACK		512	// words: the stack's callback runs on it
+// words: the stack's callback runs on it, 1848 bytes deep at worst (make stack-check) with the overhead and margin
+#define DMR_TASK_STACK		532
 #define DMR_POLL_MS		10
 // The three lines (hrc_port.h)
 #define INT_TS		HRC_INT_TS
@@ -67,6 +69,11 @@ typedef struct {
 	hrc6000_air_buf_t b;
 } __attribute__((may_alias)) air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
+#if AIR_SOFTMODEM_NXDN_RX
+// ... and the soft modem, with NXDN's filter too big for what is left of the engine, in its own
+static air_softmodem_t air_sm;
+#define AIR_SM		(&air_sm)
+#else
 // ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue and
 // last-header buffer (txq through last_hdr, unused while halted; air_close clears txq_head/txq_tail, and tx_begin
 // clears last_kind before last_hdr can be read; aligned for the state, or the first aligned access faults)
@@ -78,6 +85,7 @@ _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
 	       "the soft modem no longer fits the slot engine's TX state");
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
+#endif
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
 static volatile bool air_on;
 static air_event_cb_t air_cb;
@@ -579,6 +587,7 @@ static void sys_line_check(void)
 #if CONFIG_DMR
 // The soft combiner (dmr-modem.md 2.2.1), about 2 KB of heap, held only while DMR runs: set and freed by this task,
 // the one that combines
+_Static_assert(sizeof(dmrSoftComb_t) <= RTOS_HEAP_DMR_SOFT, "the heap is sized for one combiner (app/rtos_heap.h)");
 static const dmrSoftHoldOps_t soft_ops = { pvPortMalloc, vPortFree, lock, unlock };
 static dmrSoftHold_t soft_hold = { &eng.soft, &soft_ops, { 0 } };
 #endif
@@ -649,7 +658,7 @@ void hrc_glue_dmr_init(hrc_t *modem, const hrc_glue_dmr_board_t *b)
 	exti_setup();
 	exti_enable(false);
 	if (task == NULL) {
-		xTaskCreate(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
+		RTOS_TASK(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
 	}
 }
 
@@ -938,6 +947,8 @@ static uint8_t bs_space(int8_t ts)
 	return hrc6000_bs_space(&eng, ts);
 }
 
+static bool bs_pending(void) { return hrc6000_bs_pending(&eng); }
+
 static void bs_stop(void)
 {
 	if (hrc6000_bs_active(&eng)) {
@@ -950,7 +961,8 @@ static bool bs_keyed(void)
 	return hrc6000_bs_keyed(&eng);
 }
 #define SPLIT_OPS	.now_us = split_now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, \
-			.bs_queue = bs_queue, .bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, \
+			.bs_queue = bs_queue, .bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, \
+			.bs_keyed = bs_keyed, \
 			.bs_cach = HRC6000_BS_CACH_METHOD, .bs_queue_at = bs_queue_at, .bs_restart = bs_restart, \
 			.bs_air_delay_us = HRC6000_BS_AIR_DELAY_US,
 #else
@@ -961,9 +973,10 @@ const hal_dmr_modem_t hrc_glue_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
-	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc,
+	.set_cc_filter = set_cc_filter, .is_transmitting = is_transmitting, .tx_listen = tx_listen,
 	.tx_listen_split = tx_listen_split, .tx_fill = tx_fill, .health = health,
+	.rx_one_copy = true,
 	SPLIT_OPS
 };
 
@@ -1007,7 +1020,7 @@ static bool air_copy_only(void)
 // The chip's description (the HR_C5000 has no physical layer receive), NULL before hrc_glue_dmr_init
 static const hrc_chip_t *air_chip(void)
 {
-	return eng.dev != NULL ? eng.dev->chip : NULL;
+	return eng.dev != NULL ? hrc_chip(eng.dev) : NULL;
 }
 
 static uint32_t air_fit(const air_profile_t *p)
@@ -1068,6 +1081,7 @@ static void air_close(void)
 	air_on = false;
 	eng.txq_head = eng.txq_tail = 0;	// the soft modem's memory is the engine's queue again
 	unlock(NULL);
+	hrc6000_air_own_stop(AIR);
 	air_cb = NULL;
 	if (was_tx) {
 		air_tx_done();
@@ -1421,10 +1435,11 @@ bool hrc_glue_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " sx", m->rx_seq_fix);
 		break;
 	case 17:	// lone voice syncs dropped (no B after); voice CCs replaced (filter / superframe); system interrupts
-			// serviced at the timeslot interrupt (line still low, no edge)
+			// serviced at the timeslot interrupt (line still low, no edge); restarts for no sync behind the reports
 		put_kv(&o, "v1 lone", m->rx_lone);
 		put_kv(&o, " acc", m->rx_a_cc);
 		put_kv(&o, " at", m->sys_at_tick);
+		put_kv(&o, " d", m->rs_why[HRC6000_RS_DEAF]);
 		break;
 	case 18:	// the sticky LC rule at burst F (no LC yet): new (taken), same as the capture (held back), same
 			// but taken by the voice count, CRC error
@@ -1463,6 +1478,7 @@ bool hrc_glue_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 	case 24:	// embedded LCs put together from the tap, voice indexes the EMB corrected; voice bursts with a CRC
 			// error, the last one's voice index and its place in the LC look
 		put_kv(&o, "emb", m->tr_emb_lcs);
+		put_kv(&o, " bd", m->tr_emb_bd);
 		put_kv(&o, " fix", m->tr_index_fix);
 		put_kv(&o, " cv", m->rx_crc_voice);
 		put_kv(&o, " i", m->crc_voice_idx);

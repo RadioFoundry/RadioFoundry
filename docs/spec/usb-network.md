@@ -26,7 +26,8 @@ adapter (`pid_network`), with their own descriptors. Switching drops the D+ pull
   carry the same byte stream as the serial port (debug link, MMDVM, CPS), and the replies go back to the address and
   port that last sent there, in datagrams of at most 512 bytes. `rfoundry_debug.py --port udp:<radio IP>` uses it, and so
   can MMDVMHost (`Protocol=udp`, `ModemAddress=<radio IP>`, `ModemPort=3334`). The MMDVM session's DTR rule does not
-  apply (there is no DTR); the 20 s idle timeout does.
+  apply (there is no DTR); the 20 s idle timeout does, except for a program that sends nothing between calls
+  ([mmdvm-protocol.md](mmdvm-protocol.md) 5.1).
 - The tools find a radio in network mode by themselves when no serial port (1FC9:0094) is there
   (`tools/rfoundry/rfoundry/debuglink.py` `find_network_radios`): from each of the host's addresses the radio's is
   worked out (individual addressing: the host has 13.<DMR ID>, the radio 12.<DMR ID>; a fixed link: the host's
@@ -114,8 +115,8 @@ peripherals 13.x.y.z and talkgroups 225.x.y.z. Control station mode can replace 
   destination radio or a UDP port, else unconfirmed (`dmr-data.md` 11, 12). The packet stays at the head of the
   queue until the service is done with it (on air; confirmed: ACKed or failed after its tries); packets the host sends
   meanwhile queue behind it. Unconfirmed IP packets queued back to back for the same destination go in one transmission
-  (chaining, `dmr-data.md` 12.6.2); separate transmissions are spaced by the guard (12.6.3). Raw data is built here as an unconfirmed
-  SAP 10 packet for `dmrDataServiceSendBursts`. A service that can't take the packet (another one going, not a DMR
+  (chaining, `dmr-data.md` 12.6.2); separate transmissions are spaced by the guard (12.6.3). Raw data goes to the service as
+  raw short data (`dmrDataServiceSendShortData`: R_HEAD, SAP 10). A service that can't take the packet (another one going, not a DMR
   channel, receive only) is tried again on every tick for up to 2 s, then the packet is dropped, as is one still queued after 10 s; one it
   took and
   couldn't deliver counts as `net.air_failed`. The host's address follows the radio's DMR ID. Refusals are counted

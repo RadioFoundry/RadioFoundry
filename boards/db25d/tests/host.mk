@@ -16,6 +16,12 @@ TESTS   += bootDb25dTest
 bootDb25dTest: $(HERE)bootDb25dTest.c $(ROOT)/boot/db25d/boot.c $(ROOT)/boot/hrc7000/stage.c
 	$(CC) $(CFLAGS) -Wshadow -o $@ $<
 
-run-boards:: db25dCalTest bootDb25dTest
+# The display bus: SPI2 with its FIFO kept filled, or bit-banged (the test includes both files)
+TESTS   += displayDb25dTest
+displayDb25dTest: $(HERE)displayDb25dTest.c $(ROOT)/drivers/display/st7735/st7735.c $(HERE)../display_db25d.c $(ROOT)/platform/hrc7000/ssi.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/drivers -I$(ROOT)/platform/hrc7000 -I$(dir $<).. -Wshadow -o $@ $< $(word 2,$^)
+
+run-boards:: db25dCalTest bootDb25dTest displayDb25dTest
 	./db25dCalTest
 	./bootDb25dTest
+	./displayDb25dTest

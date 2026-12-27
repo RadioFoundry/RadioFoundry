@@ -624,6 +624,9 @@ static uint32_t channel_hash(uint16_t number, const channel_t *ch)
 	b[n++] = (uint8_t)((ch->rx_only ? 1 : 0) | (ch->dmo ? 2 : 0) | (ch->scan_skip ? 4 : 0) | (ch->vox ? 8 : 0) |
 			   (ch->no_beep ? 16 : 0) | (ch->no_eco ? 32 : 0) | (ch->roam ? 64 : 0) |
 			   (ch->tone_burst ? 128 : 0));
+	if (ch->squelch != 0) {		// only a level of its own: the stored signatures of earlier imports stay valid
+		b[n++] = ch->squelch;
+	}
 	uint32_t h = fnv1a(2166136261u, b, n);
 
 	return fnv1a(h, (const uint8_t *)ch->name, (int)strnlen(ch->name, CODEPLUG_NAME_LEN));
@@ -863,7 +866,8 @@ zone_import_status_t zone_import_channel(const uint8_t *record, int length, uint
 
 // --- Export ---
 
-static void channel_on_air(const channel_t *ch, zsChannel_t *z)
+// noinline: LTO would copy it into both its calls, which costs flash
+static __attribute__((noinline)) void channel_on_air(const channel_t *ch, zsChannel_t *z)
 {
 	memset(z, 0, sizeof(*z));
 	strncpy(z->name, ch->name, ZS_NAME_MAX);

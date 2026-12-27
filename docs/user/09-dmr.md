@@ -51,7 +51,7 @@ through shows that call's caller and talkgroup, never those of a call on the oth
 2. The reply target, while the reply window runs.
 3. A talk target chosen for now.
 4. The channel's talk target from the codeplug. A channel without one talks to the first talkgroup of its RX group
-   list, and uses talkgroup 9 only when it has no list either.
+   list, and uses talkgroup 9 only when it has no talkgroup there either.
 
 Home shows the result after "PTT→".
 
@@ -343,9 +343,11 @@ default. Including keys produces a file that contains the keys.
 For a couple of seconds after power-up, PTT on an AES channel shows "AES: saving, try again": the radio first saves
 where its encryption sequence stands, so it never reuses one after a restart. Press PTT again.
 
-Radios of other makes need a part of the signal that not every radio sends yet. Two radios running RadioFoundry always
-understand each other. Check [Feature matrix](../feature-matrix.md) (the `DMR_AES` row) for which radios can talk AES
-to radios of other makes; on the others another make plays the first moments and then noise.
+Two radios running RadioFoundry always understand each other. Radios of other makes also need the key's number repeated
+during the call. RadioFoundry repeats the number on every radio, but this hasn't been confirmed on each model yet. In
+the [Feature matrix](../feature-matrix.md#built-by-default-on-each-radio), the `DMR_AES` row shows ● for the confirmed
+models and ◐ for the others. If a radio of another make plays the first moments of your call and then noise, please
+report the problem.
 
 What AES does not do:
 
@@ -465,6 +467,9 @@ In the Codeplug Editor ([Programming](04-programming.md#digital-modes-and-system
    call destination and **RX Group List** to the talkgroups you want to follow.
 3. Put the channel in a zone, with any other channels.
 
+For receive-only use, set the system's transmit setting to **Never (listen only)** or tick **RX Only** on the channel.
+You can leave the DMR radio ID blank and still follow talkgroups.
+
 When a Tier III private call rings, you can release **PTT** while the other person answers. If the system grants
 the call while **PTT** is released, press it again to speak. The screen shows **Calling** while the
 other radio rings. Press **Back** to cancel the pending call.
@@ -560,8 +565,12 @@ drops those: a trunked channel stays on **Searching**, and calls on a DMR channe
 a system, turn on **Accept Invalid CRC** for its channels in the Codeplug Editor's channel settings. It works on DMR,
 DMR trunked and P25 trunked channels, and is off on a new channel.
 
+- **Accept Invalid CRC** also lets the radio join a call already in progress on such a system, so scan stops on the
+  call and the voice plays within a second. Some radios hear such a call only from its start. The [Radio Reference](23-radios.md) says which.
 - The radio takes a message that fails its checksum only when the same message failed shortly before. These systems
-  repeat their messages; a message damaged on the air rarely comes out the same twice.
+  repeat their messages; a message damaged on the air rarely comes out the same twice. On a trunked channel, a call to
+  a talkgroup in the channel's list is followed from the first message, unless the radio knows the call's frequency only
+  from the system's fixed channel plan.
 - On a trunked channel the radio doesn't register, answer or call while the last control message it took failed its
   checksum. On a system whose messages all fail, it only listens, and PTT is refused.
 - Leave it off on systems the radio hears normally.

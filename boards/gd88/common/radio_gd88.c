@@ -979,7 +979,8 @@ static void status(radio_status_t *st)
 	uint16_t r0c = 0;
 	bool css = rx_tone.type != TONE_NONE && main_is_bk4819();
 	superhet_chips_status(&rf, &last_rssi_raw, &last_noise_raw, css ? &r0c : NULL);
-	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);	// at the main chip's input, the front end's gain not taken out
+	// The squelch reads the chip's registers; the radio reports the level at the antenna
+	st->rssi_dbm = gd88_rssi_antenna_dbm(bk4819_rssi_dbm(last_rssi_raw));
 	if (main_is_bk4819()) {
 		st->noise = (uint8_t)(last_noise_raw & 0x7Fu);
 	} else {
@@ -1057,7 +1058,7 @@ static void volume_apply(void)
 		}
 		bk4819_set_af_level_db(&rf.m.bk, GD88_FM_DAC, af);
 	} else {
-		rf_main->ops->af_gain(rf_main->chip, aprs_on ? 8u : (uint8_t)(vol_step(vol_pct) * 15u / RADIO_VOLUME_MAX));
+		rf_main->ops->af_gain(rf_main->chip, aprs_on ? 6u : (uint8_t)(vol_step(vol_pct) * 15u / RADIO_VOLUME_MAX));
 	}
 	fm_af();
 }

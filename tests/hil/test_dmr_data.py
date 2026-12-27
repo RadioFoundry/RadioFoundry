@@ -308,7 +308,7 @@ def test_call_alert_rx(radio, sdr_bench, pytestconfig, data_settings):
     freq, cc, own, feats = _setup(radio, pytestconfig)
     _need(feats, "DMR_SIGNALING")
     radio.link.data_settings(0, radio_check_reply=False, call_alert_ack=True)
-    f = radio.view(["features"])
+    f = radio.view(["features", "radio_set"])
     # Tone volume 0 mutes every tone, and so does a volume of 0 on a radio whose beeps follow the volume
     tone = f.get("beep.built") == "1" and f.get("set.beep_level", "0") != "0" and f.get("volume.sent") != "0"
     played = int(f.get("beep.played", 0))

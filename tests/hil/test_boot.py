@@ -7,7 +7,7 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int
-from rfoundry_debug import PING, UNUSED_COMMAND, frame
+from rfoundry_debug import PING, ST_BAD_ARG, UNUSED_COMMAND, VIEW_SECTIONS, frame
 
 
 @pytest.mark.feature("debuglink")
@@ -63,8 +63,9 @@ def test_view_sections(radio):
     for k in ("view", "state", "rx_hz", "ch.name", "dmr.built", "hostlink", "ui.screen", "input.idle_ms"):
         assert k in v, k
     # View 7: bands moved from the core section to board.bands; view 8: YSF's voice, receive option and room keys
-    # moved from the ysf section; view 9: the APRS receiver's keys moved to their own section (debuglink.md 3.7)
-    assert v["view"] == "9"
+    # moved from the ysf section; view 9: the APRS receiver's keys moved to their own section; view 10: the DMR
+    # modem's, P25 Phase 2's and the radio settings' keys moved to their own sections (debuglink.md 3.7)
+    assert v["view"] == "10"
     assert "bands" not in radio.core() and radio.link.view(["board"]).get("board.bands"), "board.bands"
     # Every transmit band is one of the bands
     b = radio.link.view(["board"])
@@ -78,6 +79,24 @@ def test_view_sections(radio):
     # The core section fits one reply: a cut one drops its last keys (hotspot, hs_power, serial) without an error
     core = radio.core()
     assert core.get("truncated") != "1" and "serial" in core, core
+
+
+@pytest.mark.feature("debuglink")
+def test_every_section_fits(radio):
+    """Every view section fits one reply. A cut one ends with truncated=1 and drops its last keys without an error, so
+    a test that reads one of them skips or fails for a reason it can't see (debuglink.md 3.7)."""
+    cut = {}
+    for i, name in enumerate(VIEW_SECTIONS):
+        try:
+            _, _, kv = radio.link.view_section(i)
+        except DebugLinkError as e:
+            if e.status == ST_BAD_ARG:
+                break           # older firmware: no more sections
+            raise
+        if kv.get("truncated") == "1":
+            cut[name] = list(kv)[-1] if len(kv) > 1 else ""
+    assert not cut, "sections cut short (the last key that fit): " + \
+        ", ".join(f"{n} after {k}" for n, k in cut.items())
 
 
 @pytest.mark.feature("debuglink")

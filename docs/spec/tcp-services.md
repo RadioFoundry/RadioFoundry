@@ -52,8 +52,8 @@ address, the host being the only neighbor and the router.
 Segments to the radio's address are taken from any source, not only the host: replies to the radio's own client
 connections come back through the host when it routes. The checksum is checked; bad segments are counted and dropped.
 
-Debug link view, section `net`: `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum
-tcp.accepted tcp.refused tcp.no_slot tcp.timeouts net.link_up`, and the services' keys below.
+Debug link view, section `net_tcp`: `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum
+tcp.accepted tcp.refused tcp.no_slot tcp.timeouts`; section `net`: `net.link_up` and the services' keys below.
 
 ## 3. The TNC pump
 
@@ -121,7 +121,7 @@ Where a request comes from (a browser says so in its headers; tools that send no
 |---|---|
 | `/` and `/<file>` | the static files (below); `/` is `index.html`, the status as a table and the screen, refreshed every 3 s; with `CONFIG_NET_WEBCTL` the front panel page (5.1) |
 | `/ws` | with `CONFIG_NET_WEBCTL`: the WebSocket upgrade (5.1); 400 without a valid key or for HEAD, 403 from another page (`Origin`), 503 while another client has it |
-| `/status` | JSON: `radio version uptime_s state` (idle / rx / tx / tx_denied) `vfo codeplug` (the codeplug's edit count: a change means read the lists again) `zone pos` (the zone's index and the position in it, 0-based) `zone_name channel_number channel rx_hz tx_hz mode` (fm / dmr) `bw` ("12.5" / "25") `power` `rx_tone tx_tone` (the channel's tones as the tone picker writes them: "none", CTCSS "100.0", DCS "D023N" / "D023I"; normally "none" on a digital channel) `rssi_dbm squelch battery_pct battery_mv` (both left out on a radio without a battery) `hotspot`, on a DMR channel `dmr: {own_id cc ts target private heard}`, `tcp_open`, `led_green led_red led_blue` (the radio's LEDs), `backlight` (percent), `draws` (counts screen redraws: fetch the screen when it changes) |
+| `/status` | JSON: `radio version uptime_s state` (idle / rx / tx / tx_denied) `vfo codeplug` (the codeplug's edit count: a change means read the lists again) `zone pos` (the zone's index and the position in it, 0-based) `zone_name channel_number channel rx_hz tx_hz mode` (fm / dmr) `bw` ("12.5" / "25") `power` `rx_tone tx_tone` (the channel's tones as the tone picker writes them: "none", CTCSS "100.0", DCS "D023N" / "D023I"; normally "none" on a digital channel) `rssi_dbm squelch battery_pct battery_mv` (both left out on a radio without a battery) `hotspot`, on a DMR channel `dmr: {own_id cc ts target private heard}`, `tcp_open`, `led_green led_red led_blue` (the radio's LEDs), `backlight` (percent), `draws` (counts screen redraws: fetch the screen when it changes). In a name, a three-byte UTF-8 character (Chinese) is one `\uXXXX` and any other byte from 0x7F up is Latin-1, `\u00XX` |
 | `/api/view` | JSON `{"sections": [...]}`: the debug link's view section names (needs `CONFIG_DEBUGLINK`) |
 | `/api/view?section=<name or number>` | the section's key=value lines as one flat JSON object; values that are decimal integers are numbers, the rest strings (hex values such as `net.host_ip` stay strings) |
 | `/api/screen.bmp` | the frame buffer as a BMP, top-down (negative height), at the panel's depth: 1 bpp with two palette entries (the paper and ink of the UI gallery), 4 bpp with the 16-entry palette (`gfx_palette`), both the frame buffer's rows as they are; 16 bpp as BI_BITFIELDS (RGB565 masks). About 10 KB on a 160 x 128 4 bpp screen, 38 KB on 240 x 320, 1 KB on 128 x 64 1 bpp; UI redraws are held while it goes out (as the debug link's screenshot does), so it is one frame; the hold ends with the last byte, so a page that polls it does not slow the UI |
@@ -306,7 +306,7 @@ port) closes the connection unanswered, so nothing after it runs.
 | `f` `\get_freq` | the receive frequency in Hz; a frequency just set is reported until the radio shows it (at most 1 s) |
 | `F` `\set_freq <Hz>` | the VFO to that frequency (simplex); on a channel the radio moves to the VFO first. Outside the board's bands -1, in hotspot mode -9. Requests go at most every 20 ms: a burst of updates (Doppler tracking) ends at its latest value |
 | `m` `\get_mode` | `FM` and the passband, 12500 or 25000 (a DMR channel answers FM too: DMR is 4FSK on an FM carrier, and Hamlib has no DMR mode) |
-| `M` `\set_mode FM\|FMN <passband>` | FM on the channel (a DMR channel turns FM for now) and the bandwidth: 0 / -1 unchanged, up to 12500 narrow, above wide; FMN narrow. Other modes -1 |
+| `M` `\set_mode FM\|FMN <passband>` | FM on the channel (the VFO leaves any digital mode, a DMR channel turns FM for now; a channel stored as P25, NXDN, YSF or trunked keeps its mode: -9) and the bandwidth: 0 / -1 unchanged, up to 12500 narrow, above wide; FMN narrow. Other modes -1 |
 | `t` `\get_ptt`, `T` `\set_ptt 0-3` | PTT; keyed only from the computer the radio is plugged into (else -9), at most 3 minutes per keying (the radio's own TX time-out may end it sooner), again only 1 s after a release (else -9), released when the connection ends |
 | `\get_dcd` | 1 while the squelch is open |
 | `l STRENGTH` | dB over S9, S9 = -93 dBm (IARU VHF / UHF); `l RFPOWER` 0.00-1.00 from the power level; other levels -11 |
@@ -440,7 +440,7 @@ send a packet from the radio's address to any destination through the host's MAC
   lines to the server and nothing else, server lines to the engine without comments, a silent server dropped and
   tried again, a callsign change, turned off. `netSvcTest.pcap` is checked by tshark.
 - Host, zone, channel and GPS over `/ws` (`netSvcCases.c`, `test_webctl_ctl`): the status's position, zone name
-  (Latin-1 as `\u00XX`) and codeplug count, selects (the VFO left, the knob held), each malformed or out of range
+  (Latin-1 as `\u00XX`, Chinese as `\uXXXX`) and codeplug count, selects (the VFO left, the knob held), each malformed or out of range
   request (400), 409 while transmitting or a hotspot, steps adding up, zone steps wrapping both ways, a channel step
   from the VFO, `status?changes` (nothing for the signal or the clock; a move, a fast knob, the talk target, the
   codeplug count, the VFO's frequency and mode), the fixes (one per GPS second, unknown fields left out, none without

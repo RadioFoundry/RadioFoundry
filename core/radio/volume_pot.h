@@ -46,4 +46,30 @@ int8_t volume_pot_step_percent(volume_pot_t *s, const volume_pot_steps_t *cal, i
 // The knob's position, 0 to 100 % along the turn, before the steps
 int32_t volume_pot_position(const volume_pot_steps_t *cal, int32_t raw);
 
+// The knob's position over time, for noisy readings: a potentiometer in the audio path carries the receive audio (a few
+// percent on single readings), and its supply steps when the transmitter keys. How far the readings are off the
+// position adds up on each side, less VOLUME_KNOB_SLACK a reading, and a sum of VOLUME_KNOB_LIMIT is a turn. The new
+// position is the average of those readings. A steady reading d percent off counts after LIMIT / (d - SLACK) readings:
+// with the values here 20 % off at the first, 6 % after 4, 3 % after 9, 1 % never. An end counts after VOLUME_KNOB_END
+// readings in a row, for the last percent; near an end noise gives several such readings in a row with the knob at rest. The values suit a measured 1.8 % rms of noise. A radio that needs others sets them in its board.mk
+// (radio-features.md 4.2)
+#ifndef VOLUME_KNOB_SLACK
+#define VOLUME_KNOB_SLACK	1	// percent: a steady error up to this is never a turn
+#endif
+#ifndef VOLUME_KNOB_LIMIT
+#define VOLUME_KNOB_LIMIT	18	// percent, summed: higher is steadier and slower
+#endif
+#ifndef VOLUME_KNOB_END
+#define VOLUME_KNOB_END		20	// readings
+#endif
+
+typedef struct {
+	int16_t sum[2];		// readings above the position, and below
+	uint8_t n[2];		// how many readings each sum holds
+	uint8_t end;		// readings in a row at an end
+} volume_knob_t;		// zero it with the position
+
+// The position after the reading percent (0 to 100), with seen the position before it (-1: none yet, taken at once)
+int8_t volume_knob_follow(volume_knob_t *k, int seen, int percent);
+
 #endif
