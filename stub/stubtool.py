@@ -802,17 +802,17 @@ def jedec_size(id_):
 
 
 def image_board_check(image, board):
-    """Why a RadioFoundry image is not for the C7_BOARDS board `board`, or None. Every RadioFoundry build carries its
-    board's name (board_t .name, the debug link's board=) as a C string, so an image without the target's is another
-    radio's. Images that aren't RadioFoundry (a stock firmware being put back) and unknown boards are not judged."""
-    prof = C7_BOARDS.get(board)
-    if prof is None or not prof["names"] or b"RadioFoundry" not in image:
+    """Why a RadioFoundry image is not for the board `board`, or None. Every RadioFoundry build names its board
+    (rfoundry's boards.named_in), so an image that doesn't name the target is another radio's. Images that aren't
+    RadioFoundry (a stock firmware being put back) and unknown boards are not judged."""
+    target = rfoundryboards.BOARDS.get(board)
+    if target is None or b"RadioFoundry" not in image:
         return None
-    if any(n.encode() + b"\0" in image for n in prof["names"]):
+    named = rfoundryboards.named_in(image)
+    if target in named:
         return None
-    other = [b["name"] for k, b in sorted(C7_BOARDS.items()) if k != board and any(n.encode() + b"\0" in image for n in b["names"])]
-    return "this RadioFoundry image is %s, not for the %s" % ("for the " + ", ".join(other) if other else "for another radio",
-                                                              prof["name"])
+    return "this RadioFoundry image is %s, not for the %s" % (
+        "for the " + ", ".join(b.name for b in named) if named else "for another radio", target.name)
 
 
 def c7_board(name):
@@ -5326,11 +5326,11 @@ def nothing_answers_text(kind):
 
 
 def image_board(image, boards):
-    """The one board of `boards` ({id: {"names": ...}}) whose debug link name a RadioFoundry image carries as a C string
-    (board_t .name, image_board_check), or None: not a RadioFoundry image, or no board or more than one named"""
+    """The one board of `boards` (by id) a RadioFoundry image names (rfoundry's boards.named_in), or None: not a
+    RadioFoundry image, or no board or more than one named"""
     if b"RadioFoundry" not in image:
         return None
-    hits = [b for b, p in boards.items() if any(n.encode() + b"\0" in image for n in p["names"])]
+    hits = [b.id for b in rfoundryboards.named_in(image) if b.id in boards]
     return hits[0] if len(hits) == 1 else None
 
 

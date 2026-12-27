@@ -124,7 +124,7 @@ static void view_link(dl_text_t *t)
 	if (link == NULL) {
 		return;
 	}
-	dl_text(t, "rx2.frames=%u\nrx2.bad=%u\nrx2.dl_requests=%u\n", (unsigned)link->frames, (unsigned)link->parser.bad,
+	dl_text(t, "rx2.\1frames=%u\nbad=%u\ndl_requests=%u\n", (unsigned)link->frames, (unsigned)link->parser.bad,
 		(unsigned)link->dl_requests);
 }
 
