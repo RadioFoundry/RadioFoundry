@@ -119,7 +119,7 @@ with the same limits and notes:
 | Power low, mid, high, turbo | Low, Mid, High, High |
 | TX prohibited | RX only |
 | Talkaround, offset direction | the TX frequency |
-| A TX or RX frequency a channel record can't hold (1000 MHz and above, or an offset below 0) | the channel is dropped (note `bad_frequency`) |
+| An offset that takes TX to 1000 MHz and above, or below 0 | RX only, TX on the RX frequency (note `bad_frequency`) |
 | The radio ID most channels use | the radio's DMR ID and name |
 | Scan lists | dropped (note `scan_lists`) |
 | A channel in no zone | not read (note `zone_only`) |

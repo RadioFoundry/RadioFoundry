@@ -210,9 +210,14 @@ export function importAnytone(m, s) {
 	};
 
 	let stockChannels = s.channels.filter((c) => {
-		if (freqFits(c.rxHz) && freqFits(c.txHz)) return true;
+		if (c.rxHz && c.txHz) return true;
 		note("bad_frequency");
 		return false;
+	}).map((c) => {
+		if (freqFits(c.txHz)) return c;
+		// the offset takes TX where a record can't hold it: receive only
+		note("bad_frequency");
+		return { ...c, txHz: c.rxHz, rxOnly: true };
 	});
 	if (stockChannels.length > LIMITS.channels) {
 		note("too_many_channels", stockChannels.length - LIMITS.channels);

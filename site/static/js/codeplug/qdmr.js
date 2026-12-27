@@ -251,7 +251,7 @@ export function importQdmr(m, yamlText) {
 		v = untag(v);
 		return typeof v === "number" ? v > 0 : v === true;
 	};
-	const channels = [], chById = new Map(), chanBlocks = [];
+	const channels = [], chById = new Map(), chanBlocks = [], noTx = new Set();
 	for (const x of list("channels")) {
 		const e = element(x);
 		if (!e) continue;
@@ -261,11 +261,11 @@ export function importQdmr(m, yamlText) {
 			continue;
 		}
 		const v = e.v;
-		const rxHz = parseFrequency(v.rxFrequency), txHz = parseFrequency(v.txFrequency ?? v.rxFrequency);
-		if (!freqFits(rxHz) || !freqFits(txHz)) {
-			note("bad_frequency");
-			continue;
-		}
+		const rxHz = parseFrequency(v.rxFrequency), tx = parseFrequency(v.txFrequency ?? v.rxFrequency), txFits = freqFits(tx);
+		if (!freqFits(rxHz) || !txFits) note("bad_frequency");
+		if (!freqFits(rxHz) || !tx) continue;
+		// TX where the record can't hold it: receive only, as from a CHIRP list
+		const txHz = txFits ? tx : rxHz;
 		const o = v.openGD77 && typeof v.openGD77 === "object" ? v.openGD77 : {};
 		const loc = fromLocator(text(o.location));
 		const tot = parseDuration(v.timeout);
@@ -274,7 +274,7 @@ export function importQdmr(m, yamlText) {
 		const c = {
 			number: null, name: shorten(v.name, LIMITS.name), rxHz, txHz, mode: dmr ? "dmr" : "fm",
 			power: POWER[text(v.power)] ?? 0, tot: tot ? Math.min(Math.ceil(tot / 15000) * 15, 255 * 15) : 0,
-			rxTone: "", txTone: "", bw: 12.5, rxOnly: v.rxOnly === true, allSkip: o.scanAllSkip === true,
+			rxTone: "", txTone: "", bw: 12.5, rxOnly: v.rxOnly === true || !txFits, allSkip: o.scanAllSkip === true,
 			zoneSkip: o.scanZoneSkip === true, vox: voxOn(v.vox), squelch: 0, colorCode: 0, timeslot: 1, contact: null,
 			rxList: null, aprs: null, dmrId: 0, noBeep: o.beep === false, noEco: o.powerSave === false, dmo: false,
 			roam: false, aliasTs1: Math.max(0, ALIAS.indexOf(text(o.talkerAliasTS1))),
@@ -308,11 +308,13 @@ export function importQdmr(m, yamlText) {
 		if (ap) c.aprs = ap;
 		channels.push(c);
 		chById.set(text(v.id), c);
-		chanBlocks.push([c, v.radioFoundry && typeof v.radioFoundry === "object" ? v.radioFoundry : null]);
+		if (!txFits) noTx.add(c);
+		const block = v.radioFoundry && typeof v.radioFoundry === "object" ? v.radioFoundry : null;
+		chanBlocks.push([c, block && !txFits ? { ...block, transmit: false } : block]);
 	}
 	for (const [a, ref] of reverts) {
 		const ch = chById.get(ref);
-		if (ch) a.txHz = ch.txHz;
+		if (ch && !noTx.has(ch)) a.txHz = ch.txHz;
 	}
 
 	// Zones: qdmr's A and B lists; a zone with both becomes two, "<name> A" and "<name> B", as qdmr writes them here

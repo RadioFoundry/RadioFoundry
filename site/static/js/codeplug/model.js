@@ -260,8 +260,11 @@ export function encode(m) {
 	for (let n = 1; n <= LIMITS.contacts; n++) {
 		const r = b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE);
 		const c = contacts.get(n), have = decodeContact(r);
-		if (c && !same(have, c, ["name", "id", "type", "timeslot"])) encodeContact(c, r);
-		else if (!c && have) r.fill(0xFF);
+		if (c && !same(have, c, ["name", "id", "type", "timeslot"])) {
+			encodeContact(c, r);
+			// without an ID or a name it reads as no contact, so nothing would erase it later
+			if (!decodeContact(r)) r.fill(0xFF);
+		} else if (!c && have) r.fill(0xFF);
 	}
 
 	// RX group lists: the record, then the count that makes it visible
@@ -391,7 +394,9 @@ export function validate(m, { bands = null, features = null } = {}) {
 	const g = m.general;
 	if (!g.dmrId) warn("general", null, "dmrId", "no_dmr_id");
 	else if (g.dmrId > 0xFFFFFF) err("general", null, "dmrId", "id_range");
-	if (g.radioName.length > LIMITS.radioName) err("general", null, "radioName", "too_long", { max: LIMITS.radioName });
+	for (const [f, max] of [["radioName", LIMITS.radioName], ["bootLine1", LIMITS.bootText], ["bootLine2", LIMITS.bootText]]) {
+		if (nameBytes(g[f]) > max) err("general", null, f, "too_long", { max });
+	}
 	// the settings area's keys (codeplug-settings.md 3): null is an absent key
 	const areaKeys = KEYS.filter((row) => g[row.name] != null);
 	for (const row of areaKeys) {
@@ -440,10 +445,12 @@ export function validate(m, { bands = null, features = null } = {}) {
 	}
 	for (const l of m.rxLists) {
 		if (!l.name) err("rxLists", l, "name", "no_name");
+		if (nameBytes(l.name) > LIMITS.name) err("rxLists", l, "name", "too_long", { max: LIMITS.name });
 		if (l.contacts.length > LIMITS.rxListContacts) err("rxLists", l, "contacts", "too_many", { max: LIMITS.rxListContacts, count: l.contacts.length });
 	}
 	for (const d of m.dtmfContacts) {
 		if (!d.name) err("dtmfContacts", d, "name", "no_name");
+		if (nameBytes(d.name) > LIMITS.name) err("dtmfContacts", d, "name", "too_long", { max: LIMITS.name });
 		if (!validDtmf(d.code)) err("dtmfContacts", d, "code", "bad_dtmf");
 	}
 	for (const a of m.aprs) {

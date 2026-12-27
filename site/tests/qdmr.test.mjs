@@ -283,7 +283,7 @@ test("import: errors and odd input", () => {
 	assert.deepEqual(codes, { shortened: 1, bad_tone: 1, bad_frequency: 1, channel_type: 1 });
 });
 
-test("a channel on a frequency its record has no room for is left out and counted, however it is written", () => {
+test("a frequency a channel record has no room for: the channel is left out, or receive only when it is the TX one", () => {
 	const m = empty();
 	const { notes } = importQdmr(m, `channels:
   - fm: {id: a, name: A, rxFrequency: 1296 MHz, txFrequency: 1296 MHz}
@@ -291,10 +291,16 @@ test("a channel on a frequency its record has no room for is left out and counte
   - fm: {id: c, name: C, rxFrequency: 1 GHz}
   - dmr: {id: d, name: D, rxFrequency: 439 MHz, txFrequency: 1270 MHz}
   - fm: {id: e, name: E, rxFrequency: 999.99999 MHz}
+  - dmr: {id: f, name: F, rxFrequency: 440 MHz, txFrequency: 1270 MHz, radioFoundry: {mode: P25, transmit: true}}
+positioning:
+  - aprs: {id: p, name: P, source: Q0TST-7, revert: d}
 `);
-	assert.deepEqual(notes, [{ code: "bad_frequency", n: 4 }]);
-	assert.deepEqual(m.channels.map((c) => [c.name, c.rxHz, c.txHz]), [["E", 999999990, 999999990]]);
-	assert.equal(decode(encode(m)).channels[0].rxHz, 999999990);
+	assert.deepEqual(notes, [{ code: "bad_frequency", n: 5 }]);
+	assert.deepEqual(m.channels.map((c) => [c.name, c.rxHz, c.txHz, c.rxOnly]),
+		[["D", 439000000, 439000000, true], ["E", 999999990, 999999990, false], ["F", 440000000, 440000000, true]]);
+	assert.deepEqual([m.channels[2].kind, m.channels[2].tagTx], [2, false]);
+	assert.equal(m.aprs[0].txHz, 0, "never on the channel's RX");
+	assert.deepEqual(decode(encode(m)).channels.map((c) => c.rxHz), [439000000, 999999990, 440000000]);
 });
 
 // --- Export ---

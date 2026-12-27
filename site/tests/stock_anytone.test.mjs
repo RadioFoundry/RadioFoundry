@@ -107,12 +107,13 @@ test("stock anytone: the conversion fills a RadioFoundry codeplug, mixed channel
 	assert.equal(m.general.dmrId, 1234567);
 });
 
-test("stock anytone: a channel whose offset takes TX to a frequency a record can't hold is left out", async () => {
+test("stock anytone: a channel whose offset takes TX to a frequency a record can't hold is receive only", async () => {
 	const { tables } = await read({ channels: { ...SAMPLE_ANYTONE.channels, 0: { name: "Above", rx: 900000000, offset: 200000000, dir: 1 },
 		1: { name: "Below", rx: 140000000, offset: 200000000, dir: 2 } } });
 	const conv = convertAnytone(tables);
 	assert.equal(conv.notes.find((x) => x.code === "bad_frequency")?.n, 2);
-	assert.deepEqual(decode(CodeplugImage.from(conv.image)).channels.map((c) => c.name), ["DMR Local", "DMR TG9"]);
+	assert.deepEqual(decode(CodeplugImage.from(conv.image)).channels.map((c) => [c.name, c.rxHz, c.txHz, c.rxOnly]).slice(0, 2),
+		[["Above", 900000000, 900000000, true], ["Below", 140000000, 140000000, true]]);
 });
 
 test("stock anytone: an empty radio reads only the zone names and converts to nothing", async () => {

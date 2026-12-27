@@ -6,7 +6,7 @@
 
 import * as iddb from "../iddb.js";
 import { LIMITS } from "../records.js";
-import { newContact } from "../model.js";
+import { assignNumbers, newContact } from "../model.js";
 import { format } from "./radioid.js";
 import { foldLetters } from "../fields.js";
 
@@ -98,5 +98,6 @@ export function addContacts(m, users, { template, upper = false }) {
 		have.add(u.id);
 		added++;
 	}
+	assignNumbers(m.contacts, LIMITS.contacts);
 	return { added, existing, full };
 }
