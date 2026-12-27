@@ -28,7 +28,7 @@ import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, keyList, hasNoScreen, offKey } from "./radiotop.js";
 import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
-import { verify, segments, forDevBuild } from "./manifest.js";
+import { verify, segments, forDevBuild, ManifestError } from "./manifest.js";
 import { stampedImage as stampState } from "./stamp.js";
 import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
 import { Link, LinkError, CableError, SerialStream, RFOUNDRY_USB, RFOUNDRY_NET, CABLES, probe, whyNoAnswer, noAnswerKey, serialSupported, serialApi, choosePort, browserErrorKey, noDeviceChosen, knownRadioPort } from "./link.js";
@@ -90,6 +90,7 @@ function errorText(e) {
 	if (e instanceof DecisionError && e.key) return said(e.key, e.args) + (e.hint ? " " + t("flash.codec.why_not.hint") : "");
 	const withRaw = (key) => `${t(key)} (${raw})`;
 	if (e instanceof NetworkModeError) return t("flash.net.found");
+	if (e instanceof ManifestError && e.key) return t(e.key, e.args);
 	// the cable's own fault (a port that never opened, an adapter that stopped taking data): what it is, then what to do
 	if (e instanceof CableError && e.code === "unreliable_usb") return withRaw("flash.cable.unreliable_usb");	// no cable to replace
 	if (e instanceof CableError) return `${withRaw(`flash.cable.${e.code}`)} ${t("flash.cable.fix")}`;
