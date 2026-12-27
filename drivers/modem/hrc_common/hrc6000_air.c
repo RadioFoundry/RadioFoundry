@@ -51,7 +51,7 @@
 #define HALF		HRC6000_AIR_COPY_HALF
 #define OWN_READ	32u	// samples a read of the board's own tap (on the modem task's stack) ...
 #define OWN_READS	16u	// ... and reads a poll at most: 64 ms, all the tap holds
-// The session receives through a tap of the board's own (only a chip with air_tx_only: no other builds the code)
+// The session receives through a tap of the board's own (only with air_tx_only: the link leaves it out of the others)
 #define OWN_TAP(a)	(hrc_chip((a)->dev)->air_tx_only && (a)->own_tap)
 // The copy's sign against the carrier: positive = above it, as hal_baseband.h has it (10.6)
 #define COPY_SIGN	1

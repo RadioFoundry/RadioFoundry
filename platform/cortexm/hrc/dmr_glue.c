@@ -1019,7 +1019,7 @@ static bool air_copy_only(void)
 // The chip's description (the HR_C5000 has no physical layer receive), NULL before hrc_glue_dmr_init
 static const hrc_chip_t *air_chip(void)
 {
-	return eng.dev != NULL ? eng.dev->chip : NULL;
+	return eng.dev != NULL ? hrc_chip(eng.dev) : NULL;
 }
 
 static uint32_t air_fit(const air_profile_t *p)
