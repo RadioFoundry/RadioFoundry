@@ -153,10 +153,12 @@ static struct {
 	uint8_t pi_pending_alg, pi_pending_key;
 	uint32_t pi_pending_mi;
 #if CONFIG_DMR_AES
+	uint32_t pi_pending_slot;	// its slot counter from the modem, 0 = none
 	// where the call's bursts sit in the PI header's keystream (dmr_crypt_fn)
 	bool crypt_have;	// crypt_n is known
 	uint32_t crypt_n;	// the last burst played, counted from burst A of superframe 0
 	uint32_t crypt_pi_ms;	// the PI header heard
+	uint32_t crypt_pi_slot;	// ... its slot counter from the modem, 0 = none
 #endif
 
 	// repeater outbound
@@ -843,6 +845,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 			c->pi_mi = s.pi_pending_mi;
 #if CONFIG_DMR_AES
 			s.crypt_pi_ms = s.pi_pending_ms;
+			s.crypt_pi_slot = s.pi_pending_slot;
 			s.crypt_have = false;
 #endif
 			c->encrypted = true;
@@ -923,15 +926,20 @@ static void rx_recheck(uint32_t now)
 #if CONFIG_DMR_AES
 // The burst number (from burst A of superframe 0, the one after the PI header) of burst i about to play: the next one
 // with that index, plus whole superframes when the slot counter (2 slots a burst) or the time (60 ms a burst) says some
-// went by unheard. The first burst after the PI header is placed by the time since it, to the nearest burst with its
-// index (a late entry starts a superframe or two in)
+// went by unheard. The first burst after the PI header is placed by its distance from it, to the nearest burst with its
+// index (a late entry starts a superframe or two in): by the slot counter up to a superframe, whenever the task gets to
+// the burst (one held up for 240 ms isn't a superframe in), and by the time past that. A receiver restarted after 13
+// quiet slots has no slot interrupts until it finds the sync again, and the counter stands still
 static void crypt_advance(uint8_t i, uint32_t now, uint32_t slot)
 {
 	int32_t est;
 	uint32_t n;
 
 	if (!s.crypt_have) {
-		est = (int32_t)((now - s.crypt_pi_ms) / VOICE_PERIOD_MS) - 1;
+		uint32_t gap = slot - s.crypt_pi_slot;
+
+		est = (slot != 0 && s.crypt_pi_slot != 0 && gap <= SUPERFRAME_SLOTS
+			? (int32_t)(gap / 2) : (int32_t)((now - s.crypt_pi_ms) / VOICE_PERIOD_MS)) - 1;
 		n = i;
 		while ((int32_t)n + 3 <= est)
 			n += 6;
@@ -1276,8 +1284,9 @@ static bool pi_header_ok(const dmr_burst_t *b)
 	return b->len >= 12 ? dmr_crc16_ok(b->payload, DMR_CRC_MASK_PI) : b->crc_ok && b->len >= 10;
 }
 
-static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
+static void rx_pi_header(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
+	(void)slot;	// placing AES voice only
 	if (!pi_header_ok(b))
 		return;
 	stats.rx_pi_headers++;
@@ -1287,6 +1296,9 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 		s.pi_pending_alg = b->payload[0];
 		s.pi_pending_key = b->payload[2];
 		s.pi_pending_mi = pi_mi(b->payload);
+#if CONFIG_DMR_AES
+		s.pi_pending_slot = slot;
+#endif
 		return;
 	}
 
@@ -1302,6 +1314,7 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 #if CONFIG_DMR_AES
 	s.crypt_have = false;	// a new MI: superframe 0 starts at the next burst A
 	s.crypt_pi_ms = now;
+	s.crypt_pi_slot = slot;
 #endif
 	s.dirty = true;
 }
@@ -1534,7 +1547,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		if (s.rx != RXC_NONE && b->kind != DMR_BURST_IDLE)
 			s.last_rx_ms = now;
 		if (b->kind == DMR_BURST_PI_HEADER)
-			rx_pi_header(b, now);
+			rx_pi_header(b, now, slot);
 		if (b->kind >= DMR_BURST_CSBK && b->kind <= DMR_BURST_USBD && b->kind != DMR_BURST_IDLE) {
 			s.last_data_ms = now;	// the view shows RX for it (data_receiving)
 			s.data_seen = true;
