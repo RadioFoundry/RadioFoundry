@@ -2945,6 +2945,8 @@ static void ced_from_view(void)
 	ced_ch = v->ch;
 	if (v->temp & RADIO_TEMP_POWER)
 		ced_ch.power = v->power;
+	if ((v->temp & RADIO_TEMP_SQUELCH) && ced_ch.squelch != 0)
+		ced_ch.squelch = v->squelch != 0 ? v->squelch : 1;	// as Save to channel does (save_channel_job)
 	ced_ch.roam = false;
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (v->vfo) {
