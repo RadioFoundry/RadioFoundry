@@ -1837,6 +1837,23 @@ static void test_copies(void)
 	spec_record(2 * 16, 12, 1, c[1]);
 	CHECK(mount(4, 16, 4) && matches_model());
 	CHECK(nand.violations == 0);
+
+	// Two cuts in a row: sector 2's record in block 1 torn, sectors 0 and 1 copied to block 2, then block 1's erase cut
+	// with every page still readable. Without the torn record nothing in block 1 counts: the copies do
+	nand_create(4, 16);
+	memset(model, 0xFF, sizeof(model));
+	memcpy(model, c, 2 * sizeof(c[0]));
+	for (uint32_t s = 0; s < 3; s++) {
+		spec_record(16u + s * rec(), 10u + s, (uint16_t)s, c[s]);
+	}
+	nand.data[16u + 2u * rec()][100] ^= 0x01;
+	spec_record(2 * 16, 13, 0, c[0]);
+	spec_record(2 * 16 + rec(), 14, 1, c[1]);
+	nand.erase_cut[1] = true;
+	nand.next[1] = 16;
+	CHECK(mount(4, 16, 4) && matches_model() && none_in_cut_erase());
+	CHECK(remount() && matches_model() && none_in_cut_erase());
+	CHECK(nand.violations == 0);
 }
 
 // Only 2 KB and 4 KB pages: anything else is refused before the chip is touched

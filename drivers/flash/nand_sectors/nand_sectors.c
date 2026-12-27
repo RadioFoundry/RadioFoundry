@@ -699,8 +699,9 @@ static bool mount_scan(nand_sectors_t *ns)
 }
 
 // Every current data record read whole: a page whose data doesn't match its CRC was torn by a power cut while it
-// was programmed (or has decayed). It is set aside and the scan runs again, so the record before it counts. True if
-// one was found
+// was programmed (or has decayed). It is set aside and the scan runs again, so the record before it counts, and the
+// copies are judged again without it: a torn record can make the block it is in look still needed. True if one was
+// found
 static bool mount_verify(nand_sectors_t *ns)
 {
 	for (uint16_t s = 0; s < ns->sectors; s++) {
@@ -718,6 +719,9 @@ static bool mount_verify(nand_sectors_t *ns)
 				}
 				ns->excluded[ns->excluded_count++] = (uint16_t)page;
 				ns->stats.torn++;
+				for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+					ns->flags[b] &= (uint8_t)~F_COPIES;	// without this page, copies may count
+				}
 				return true;
 			}
 		}
