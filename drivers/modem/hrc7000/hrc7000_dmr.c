@@ -67,6 +67,7 @@
 #define POST_TX_HOLD_TICKS	5u	// after a direct transmission: an answer is awaited on our slot timing for 150 ms
 #define SLOT_US			30000u
 #define TC_LOCK_WAIT_US		1000000u	// an aligned start through a repeater waits this long for the slot numbers
+#define TC_LOCK_QUIET_US	540000u	// ... or this long with nothing heard: the repeater dropped as we keyed, to be woken
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
 #define SYS_STUCK_US		50000u	// a system request pending this long with no handler run: its interrupt was lost
@@ -635,6 +636,13 @@ static void lock_tick(hrc7000_dmr_t *e)
 		set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_ARMING;
 	}
+}
+
+// Only a burst with a sync counts as heard here (rx_burst): a repeater that stopped in a call leaves voice with none
+static bool lock_wait_over(hrc7000_dmr_t *e)
+{
+	uint32_t t = now(e), waited = t - e->t_begin;
+	return waited > TC_LOCK_WAIT_US || (waited > TC_LOCK_QUIET_US && t - e->t_rx > TC_LOCK_QUIET_US);
 }
 
 static void tx_tick(hrc7000_dmr_t *e)
@@ -1325,7 +1333,7 @@ void hrc7000_dmr_poll(hrc7000_dmr_t *e)
 	// By wall time: with no repeater on air no timeslot interrupt comes either
 	if (e->running && e->tx_state == TXS_LOCK && e->tx_abort_req) {
 		tx_finish(e, false);
-	} else if (e->running && e->tx_state == TXS_LOCK && (uint32_t)(now(e) - e->t_begin) > TC_LOCK_WAIT_US) {
+	} else if (e->running && e->tx_state == TXS_LOCK && lock_wait_over(e)) {
 		e->st.tx_rejected++;
 		ev_simple(e, DMR_EV_TX_REJECTED, e->tx_ts, 1u);	// arg 1: no slot timing to align to
 		tx_finish(e, false);
