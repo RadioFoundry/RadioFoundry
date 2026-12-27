@@ -1529,44 +1529,65 @@ static void put_aprs_path(uint8_t *p, const char *text)
 	}
 }
 
-// Rewrite len bytes at off of configuration n's record, after checking it holds a configuration
-static bool aprs_patch(uint8_t n, uint8_t off, const uint8_t *bytes, uint8_t len)
+bool codeplug_set_aprs(uint8_t n, const codeplug_aprs_t *a)
 {
 	uint8_t b[APRS_SIZE];
-	if (n < 1 || n > CODEPLUG_APRS_CONFIGS) {
+	if (n < 1 || n > CODEPLUG_APRS_CONFIGS || a->ssid > 15) {
 		return false;
 	}
 	uint32_t addr = APRS_BASE + (uint32_t)(n - 1u) * APRS_SIZE;
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && flash_read(addr, b, sizeof(b));
-	uint16_t magic = le16(&b[0x3E]);
-	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u) &&
-	     flash_write(addr + off, bytes, len);
-	if (ok) {
+	bool openfw = source == CODEPLUG_OPENFW;
+	if (openfw && !flash_read(addr, b, sizeof(b))) {
+		storage_unlock();
+		return false;
+	}
+	bool have = openfw && b[0] != 0xFF && b[0] != 0x00;	// the built-in set has none
+	uint16_t magic = have ? le16(&b[0x3E]) : APRS_MAGIC;
+	if ((have && magic != APRS_MAGIC && magic != APRS_MAGIC - 1u) || (!have && a->comment[0] == '\0')) {
+		storage_unlock();
+		return false;	// a layout we don't know is left alone; without a comment no record is made
+	}
+	bool change = !have;
+	if (!have) {
+		// A new record: zeros (1200 baud, no fixed position, no ambiguity), a name the CPS lists, the magic and the
+		// symbol in use; the fields below fill the rest
+		memset(b, 0, sizeof(b));
+		put_name(b, "APRS", 8);
+		b[0x1D] = (uint8_t)a->sym_table;
+		b[0x1E] = (uint8_t)a->sym_code;
+		put16(&b[0x3E], APRS_MAGIC);
+	}
+	// Each field compared as read, so bytes a CPS wrote another way for the same value stay as they are
+	if (b[0x08] != a->ssid) {
+		b[0x08] = a->ssid;
+		change = true;
+	}
+	for (unsigned k = 0; k < 2u; k++) {
+		char t[sizeof(a->path[0])];
+		aprs_path(t, &b[0x0Fu + 7u * k]);
+		if (strcmp(t, a->path[k]) != 0) {
+			put_aprs_path(&b[0x0Fu + 7u * k], a->path[k]);
+			change = true;
+		}
+	}
+	char c[CODEPLUG_APRS_COMMENT + 1];
+	copy_name(c, &b[0x1F], CODEPLUG_APRS_COMMENT);
+	if (strncmp(c, a->comment, CODEPLUG_APRS_COMMENT) != 0) {
+		put_name(&b[0x1F], a->comment, CODEPLUG_APRS_COMMENT);
+		change = true;
+	}
+	uint32_t hz;
+	if (a->tx_hz != 0 && (!freq(&b[0x37], &hz) || hz != a->tx_hz)) {
+		put_freq(&b[0x37], a->tx_hz);
+		change = true;
+	}
+	bool ok = !change || ((have || materialize()) && flash_write(addr, b, sizeof(b)));
+	if (ok && change) {
 		serial++;
 	}
 	storage_unlock();
 	return ok;
-}
-
-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
-{
-	uint8_t p[14];
-	put_aprs_path(&p[0], path1);
-	put_aprs_path(&p[7], path2);
-	return aprs_patch(n, 0x0Fu, p, sizeof(p));
-}
-
-bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
-{
-	return ssid <= 15 && aprs_patch(n, 0x08u, &ssid, 1);
-}
-
-bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
-{
-	uint8_t f[4];
-	put_freq(f, hz);
-	return aprs_patch(n, 0x37u, f, sizeof(f));
 }
 #endif
 

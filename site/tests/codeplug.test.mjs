@@ -15,7 +15,7 @@ import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, moveTo, movePlan, written, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
 import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
-import { blankChannel, channelAddr, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
+import { blankChannel, channelAddr, decodeChannel, encodeChannel, decodeAprs, encodeAprs } from "../static/js/codeplug/records.js";
 import { targets } from "../static/js/flasher/restore.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -211,6 +211,28 @@ test("an edit rewrites only what changed", () => {
 	const diff = [];
 	for (let i = 0; i < out.length; i++) if (out[i] !== img.bytes[i]) diff.push(i);
 	assert.ok(diff.length > 0 && diff.length <= 2, `changed bytes: ${diff.length}`);
+});
+
+// The APRS configuration the radio makes when a comment is typed on a codeplug without one (codeplug_set_aprs): the
+// bytes tests/host/codeplugEditTest.c checks it writes
+test("an APRS record the radio made opens, and is written back unchanged", () => {
+	const made = Uint8Array.from([
+		0x41, 0x50, 0x52, 0x53, 0xFF, 0xFF, 0xFF, 0xFF, 7, 0, 0, 0, 0, 0, 0,
+		0x57, 0x49, 0x44, 0x45, 0x31, 0x20, 1, 0x57, 0x49, 0x44, 0x45, 0x32, 0x20, 1, 0x2F, 0x3E,
+		...new TextEncoder().encode("On the hill"), ...new Array(12).fill(0xFF), 0,
+		0x00, 0x00, 0x48, 0x14, 0, 0, 0, 0x53, 0x41]);
+	assert.equal(made.length, 0x40);
+	const a = decodeAprs(made);
+	assert.ok(a);
+	assert.equal(a.name, "APRS");
+	assert.equal(a.ssid, 7);
+	assert.equal(a.path1, "WIDE1-1");
+	assert.equal(a.path2, "WIDE2-1");
+	assert.equal(a.symTable + a.symCode, "/>");
+	assert.equal(a.comment, "On the hill");
+	assert.equal(a.txHz, 144800000);
+	assert.deepEqual([a.baud300, a.useFixed, a.qsy, a.silent, a.ambiguity], [false, false, false, false, 0]);
+	assert.deepEqual(decodeAprs(encodeAprs(a, made.slice())), a);
 });
 
 test("deleting records clears every reference to them", () => {

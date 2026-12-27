@@ -8,6 +8,7 @@
 #include "ui_svc.h"
 #include "board.h"
 #include "storage/storage.h"
+#include "codeplug/codeplug.h"
 #include "hal_time.h"
 #include <string.h>
 
@@ -22,12 +23,12 @@ void ui_svc_aprs_cfg(aprs_cfg_t *c)
 	aprs_get_cfg(c);
 }
 
-// The path, the SSID and the frequency also live in the codeplug's APRS record (aprs.md 11): written there by the
-// housekeeping task
+// The path, the SSID, the frequency and the comment also live in the codeplug's APRS record (aprs.md 11): written
+// there by the housekeeping task. ctx non-NULL: a comment typed on the page, whose failed write is said
 static void codeplug_job(void *ctx)
 {
-	(void)ctx;
-	(void)aprs_to_codeplug();
+	if (!aprs_to_codeplug() && ctx != NULL)
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 }
 
 void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
@@ -39,6 +40,24 @@ void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
 		(void)storage_job_post(codeplug_job, NULL);	// busy with another job: the codeplug keeps its own
 	}
 }
+
+#if CONFIG_APRS_AFSK
+void ui_svc_aprs_comment(char out[CODEPLUG_APRS_COMMENT + 1])
+{
+	aprs_comment(out);
+}
+
+bool ui_svc_aprs_set_comment(const char *text)
+{
+	if (storage_job_busy())
+		return false;	// before the engine takes it: a running job may be aprs_to_codeplug, holding it
+	aprs_set_comment(text, true);
+	if (storage_job_post(codeplug_job, (void *)1))
+		return true;
+	aprs_set_comment(text, false);	// the record's own comes back with the next look at the codeplug
+	return false;
+}
+#endif
 
 bool ui_svc_aprs_send_now(void)
 {

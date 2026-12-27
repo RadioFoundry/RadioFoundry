@@ -694,32 +694,87 @@ static void test_aprs_path(void)
 	r[0x3F] = 0x41;
 	CHECK(storage_write(EE + 0x1588u, r, sizeof(r)));
 	codeplug_reload();
+	CHECK(codeplug_aprs(1, &a) && a.ssid == 9 && strcmp(a.comment, "Mobile") == 0);
+	uint8_t before[0x40];
+	memcpy(before, &sim_flash_data[EE + 0x1588u], sizeof(before));
+	// The path: the rest of the record kept
 	uint32_t ser = codeplug_serial();
-	CHECK(codeplug_set_aprs_path(1, "WIDE2-2", ""));
+	strcpy(a.path[0], "WIDE2-2");
+	a.path[1][0] = '\0';
+	CHECK(codeplug_set_aprs(1, &a));
 	CHECK(codeplug_serial() == ser + 1u);
 	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x0F], "WIDE2 \x02      \x00", 14) == 0);
+	CHECK(memcmp(&sim_flash_data[EE + 0x1588u], before, 0x0F) == 0 &&
+	      memcmp(&sim_flash_data[EE + 0x1588u + 0x1D], &before[0x1D], 0x40 - 0x1D) == 0);
 	CHECK(codeplug_aprs(1, &a) && strcmp(a.path[0], "WIDE2-2") == 0 && a.path[1][0] == '\0' && a.ssid == 9 &&
 	      strcmp(a.comment, "Mobile") == 0);
-	CHECK(codeplug_set_aprs_path(1, "WIDE1-1", "WIDE2-1") && codeplug_aprs(1, &a) &&
+	strcpy(a.path[0], "WIDE1-1");
+	strcpy(a.path[1], "WIDE2-1");
+	CHECK(codeplug_set_aprs(1, &a) && codeplug_aprs(1, &a) &&
 	      strcmp(a.path[0], "WIDE1-1") == 0 && strcmp(a.path[1], "WIDE2-1") == 0);
-	CHECK(!codeplug_set_aprs_path(2, "WIDE1-1", "") && !codeplug_set_aprs_path(0, "", ""));	// no record: none made
+	// Nothing differs: no write
 	ser = codeplug_serial();
-	CHECK(codeplug_set_aprs_ssid(1, 12) && codeplug_serial() == ser + 1u && codeplug_aprs(1, &a) && a.ssid == 12 &&
-	      strcmp(a.path[0], "WIDE1-1") == 0 && strcmp(a.comment, "Mobile") == 0);
-	CHECK(sim_flash_data[EE + 0x1588u + 0x08] == 12 && sim_flash_data[EE + 0x1588u + 0x07] == 0 &&
-	      sim_flash_data[EE + 0x1588u + 0x09] == 0);	// one byte written
-	CHECK(!codeplug_set_aprs_ssid(1, 16) && !codeplug_set_aprs_ssid(2, 3) && !codeplug_set_aprs_ssid(0, 3));
-	CHECK(sim_flash_data[EE + 0x1588u + 0x40u] == 0xFF);
-	// The frequency at 0x37: BCD of 10 Hz units, LE; none (0) in this record
-	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
-	ser = codeplug_serial();
-	CHECK(codeplug_set_aprs_freq(1, 145570000u) && codeplug_serial() == ser + 1u);
+	CHECK(codeplug_set_aprs(1, &a) && codeplug_serial() == ser);
+	// The SSID, the frequency (BCD of 10 Hz units at 0x37, LE) and the comment (0x1F, 23 bytes, 0xFF padded) in one
+	// write; the symbol before the comment and the byte after it untouched
+	CHECK(a.tx_hz == 0);
+	a.ssid = 12;
+	a.tx_hz = 145570000u;
+	strcpy(a.comment, "On the hill");
+	CHECK(codeplug_set_aprs(1, &a) && codeplug_serial() == ser + 1u);
+	CHECK(sim_flash_data[EE + 0x1588u + 0x08] == 12);
 	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x37], "\x00\x70\x55\x14", 4) == 0);
-	CHECK(sim_flash_data[EE + 0x1588u + 0x36] == 0xFF && sim_flash_data[EE + 0x1588u + 0x3B] == 0);	// 4 bytes written
-	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 145570000u && a.ssid == 12 && strcmp(a.comment, "Mobile") == 0);
-	CHECK(!codeplug_set_aprs_freq(2, 145570000u));	// no record: none made
+	CHECK(sim_flash_data[EE + 0x1588u + 0x1F + 11] == 0xFF && sim_flash_data[EE + 0x1588u + 0x1F + 22] == 0xFF);
+	CHECK(sim_flash_data[EE + 0x1588u + 0x1E] == before[0x1E] && sim_flash_data[EE + 0x1588u + 0x36] == before[0x36]);
+	CHECK(sim_flash_data[EE + 0x1588u + 0x3B] == 0 && sim_flash_data[EE + 0x1588u + 0x40u] == 0xFF);
+	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 145570000u && a.ssid == 12 && strcmp(a.comment, "On the hill") == 0 &&
+	      strcmp(a.path[0], "WIDE1-1") == 0);
+	// 0 keeps the record's frequency; a comment is cut to the field; "" empties it
+	a.tx_hz = 0;
+	strcpy(a.comment, "12345678901234567890123");
+	CHECK(codeplug_set_aprs(1, &a) && codeplug_aprs(1, &a) && a.tx_hz == 145570000u &&
+	      strlen(a.comment) == CODEPLUG_APRS_COMMENT);
+	a.comment[0] = '\0';
+	CHECK(codeplug_set_aprs(1, &a) && codeplug_aprs(1, &a) && a.comment[0] == '\0');
 	sim_flash_data[EE + 0x1588u + 0x37] = 0x0A;	// not BCD: no frequency
 	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
+	// Refused: an SSID past 15, a record number out of range, an unknown layout
+	a.ssid = 16;
+	CHECK(!codeplug_set_aprs(1, &a));
+	a.ssid = 3;
+	CHECK(!codeplug_set_aprs(0, &a) && !codeplug_set_aprs(CODEPLUG_APRS_CONFIGS + 1u, &a));
+	sim_flash_data[EE + 0x1588u + 0x3F] = 0x00;
+	strcpy(a.comment, "x");
+	CHECK(!codeplug_set_aprs(1, &a) && sim_flash_data[EE + 0x1588u + 0x1F] != 'x');
+	sim_flash_data[EE + 0x1588u + 0x3F] = 0x41;
+	// No record 2: without a comment none is made ...
+	codeplug_aprs_t n;
+	memset(&n, 0, sizeof(n));
+	n.ssid = 7;
+	strcpy(n.path[0], "WIDE1-1");
+	strcpy(n.path[1], "WIDE2-1");
+	n.sym_table = '/';
+	n.sym_code = '>';
+	n.tx_hz = 144800000u;
+	ser = codeplug_serial();
+	CHECK(!codeplug_set_aprs(2, &n) && codeplug_serial() == ser && sim_flash_data[EE + 0x1588u + 0x40u] == 0xFF);
+	// ... a comment makes it: zeros, the name "APRS", the magic, then the fields (the Codeplug Editor opens these bytes:
+	// site/tests/codeplug.test.mjs, "a record the radio made")
+	strcpy(n.comment, "On the hill");
+	CHECK(codeplug_set_aprs(2, &n) && codeplug_serial() == ser + 1u);
+	static const uint8_t made[0x40] = {
+		'A', 'P', 'R', 'S', 0xFF, 0xFF, 0xFF, 0xFF, 7, 0, 0, 0, 0, 0, 0,
+		'W', 'I', 'D', 'E', '1', ' ', 1, 'W', 'I', 'D', 'E', '2', ' ', 1, '/', '>',
+		'O', 'n', ' ', 't', 'h', 'e', ' ', 'h', 'i', 'l', 'l', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		0xFF, 0xFF, 0,
+		0x00, 0x00, 0x48, 0x14, 0, 0, 0, 0x53, 0x41 };
+	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x40u], made, sizeof(made)) == 0);
+	CHECK(codeplug_aprs(2, &a) && a.ssid == 7 && strcmp(a.path[0], "WIDE1-1") == 0 && strcmp(a.path[1], "WIDE2-1") == 0 &&
+	      a.sym_table == '/' && a.sym_code == '>' && strcmp(a.comment, "On the hill") == 0 && a.tx_hz == 144800000u &&
+	      a.ambiguity == 0);
+	CHECK(sim_flash_data[EE + 0x1588u + 0x80u] == 0xFF);	// record 3 untouched
+	codeplug_reload();
+	CHECK(codeplug_aprs(2, &a) && strcmp(a.comment, "On the hill") == 0);
 }
 #endif
 
