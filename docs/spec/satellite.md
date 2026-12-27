@@ -176,11 +176,12 @@ the bulletin again without caching before each radio push or bundle download. A 
 local file is used as supplied. Browse also opens a bundle of schema v1, v2 or v3. Its satellites become the selection,
 and the frequencies of a schema-v3 bundle are used instead of the page's own. The page leaves out satellites that aren't
 in the curated catalog and shows how many. For a local file or bundle, it shows the age of the oldest selected TLE from
-14 days on, the age at which the radio warns. Checked selections persist across searches. The daily TLE bulletin itself
-contains no frequency data. The page validates selected IDs, checksums, orbital fields and age, then creates a schema-v3
-bundle or pushes TLE and frequency data over Web Serial/WebUSB. It verifies the installed IDs and epochs against the
-selected TLEs before reporting success, including when a selected ID was already installed. A direct browser connection
-requires a supported browser and a secure context (HTTPS or localhost). TLE IDs and profile IDs must match exactly.
+14 days on, the age at which the radio warns. It names the selected satellites whose frequencies or tone in a bundle
+differ from its own list. Checked selections persist across searches. The daily TLE bulletin itself contains no
+frequency data. The page validates selected IDs, checksums, orbital fields and age, then creates a schema-v3 bundle or
+pushes TLE and frequency data over Web Serial/WebUSB. It verifies the installed IDs and epochs against the selected TLEs
+before reporting success, including when a selected ID was already installed. A direct browser connection requires a
+supported browser and a secure context (HTTPS or localhost). TLE IDs and profile IDs must match exactly.
 `tools/satellite_tle.py install` supports the same schema-v3 bundle. Unselected installed TLEs disappear from the
 radio's satellite-tracking inventory. After a verified install or update, the web flasher offers the page when the
 reported or installed image's feature list includes `SATELLITE_TLE`; it does not send a separate satellite capability

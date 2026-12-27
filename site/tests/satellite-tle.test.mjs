@@ -238,6 +238,15 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		await open(original);
 		assert.deepEqual(checked(), [27607, 43017]);
 		assert.match(status.textContent, /Ready to sync 2/);
+		// frequencies that aren't the page's own are pointed out, by the page's name for the satellite
+		assert.match(status.textContent, /differ from this page's list for: SO-50\. Check them/);
+		const own = { catalog_id: 27607, rx_hz: 436795000, tx_hz: 145850000, tx_tone_tenths: 670 };
+		const renamed = original.records.map((record) => ({ ...record, name: "<b>OTHER</b>" }));
+		for (const change of [{ rx_hz: 436790000 }, { tx_hz: 145855000 }, { tx_tone_tenths: 744 }, {}]) {
+			await open({ ...original, records: renamed, profiles: [{ ...own, ...change }, original.profiles[1]] });
+			assert.equal(/list for: SO-50\./.test(status.textContent), Object.keys(change).length === 1, JSON.stringify(change));
+		}
+		await open(original);
 		const { fetched_at, ...expected } = original;
 		assert.deepEqual(await saved(), expected);
 		assert.match(elements["satellite-tle-options"].children[0].children[2].textContent, /436\.800.*145\.855/);

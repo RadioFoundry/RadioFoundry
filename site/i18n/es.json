@@ -160,6 +160,7 @@
  "tools.satellite.status.done": "Creado {name}.",
  "tools.satellite.status.skipped": "Satélites omitidos porque no están en la lista de esta página: {n}.",
  "tools.satellite.status.old": "El TLE seleccionado más antiguo tiene {days} días. Para obtener los datos más recientes, usa el boletín TLE diario de AMSAT.",
+ "tools.satellite.status.changed": "Las frecuencias o los tonos de este paquete difieren de la lista de esta página para: {names}. Compruébalos antes de transmitir.",
  "tools.satellite.status.push_failed": "Falló la sincronización con la radio: {error}",
  "tools.satellite.status.profile_version": "Para sincronizar más de cuatro satélites se requiere la versión 6 o posterior del protocolo satelital de la radio.",
  "tools.satellite.status.alpha5_version": "Los números de catálogo superiores a 99999 ({ids}) requieren la versión 8 o posterior del protocolo satelital de la radio. Actualiza el firmware de la radio y vuelve a sincronizar.",

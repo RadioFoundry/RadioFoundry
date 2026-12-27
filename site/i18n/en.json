@@ -160,6 +160,7 @@
  "tools.satellite.status.done": "Created {name}.",
  "tools.satellite.status.skipped": "Satellites left out because they are not in this page's list: {n}.",
  "tools.satellite.status.old": "The oldest selected TLE is {days} days old. For the latest data, use the AMSAT daily TLE bulletin.",
+ "tools.satellite.status.changed": "This bundle's frequencies or tones differ from this page's list for: {names}. Check them before you transmit.",
  "tools.satellite.status.push_failed": "Radio sync failed: {error}",
  "tools.satellite.status.profile_version": "Syncing more than four satellites requires radio satellite protocol version 6 or newer.",
  "tools.satellite.status.alpha5_version": "Catalog numbers above 99999 ({ids}) require radio satellite protocol version 8 or newer. Update the radio firmware, then sync again.",

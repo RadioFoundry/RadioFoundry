@@ -34,11 +34,22 @@ function selectedIds() {
 	return [...selected];
 }
 
-function profileOf(id) {
+function builtInProfile(id) {
 	const satellite = profileById.get(id);
 	if (!satellite) throw new Error(`NORAD ${id}: no FM frequency profile is available`);
-	return savedProfiles.get(id) ||
-		{ catalog_id: id, rx_hz: satellite.rxHz, tx_hz: satellite.txHz, tx_tone_tenths: satellite.toneHz };
+	return { catalog_id: id, rx_hz: satellite.rxHz, tx_hz: satellite.txHz, tx_tone_tenths: satellite.toneHz };
+}
+
+function profileOf(id) {
+	return savedProfiles.get(id) || builtInProfile(id);
+}
+
+// The selected satellites, by the page's own names, whose frequencies or tone a bundle changes
+function changedProfiles() {
+	return selectedIds().filter((id) => {
+		const own = builtInProfile(id), used = profileOf(id);
+		return Object.keys(own).some((key) => own[key] !== used[key]);
+	}).map((id) => profileById.get(id).name);
 }
 
 function makeBundle(source = catalog) {
@@ -70,6 +81,8 @@ function showReadyState() {
 		status.textContent = t("tools.satellite.status.ready", { n: selected.length });
 		const days = usingAmsat ? 0 : oldestTleDays(catalog.filter((record) => selected.includes(record.catalog_id)));
 		if (days >= OLD_TLE_DAYS) status.textContent += ` ${t("tools.satellite.status.old", { days })}`;
+		const changed = changedProfiles();
+		if (changed.length) status.textContent += ` ${t("tools.satellite.status.changed", { names: changed.join(", ") })}`;
 	} catch (error) {
 		status.textContent = t("tools.satellite.status.invalid", { error: error.message });
 	}
