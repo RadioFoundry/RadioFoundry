@@ -122,6 +122,8 @@ export function parseTleFile(text) {
 	};
 	const records = byId(file.records, (r) => [r.name, r.line1, r.line2].every((value) => typeof value === "string"));
 	if (!records.size) throw new Error("The bundle contains no satellites");
+	if (file.schema_version < 3 && file.profiles !== undefined)
+		throw new Error("The bundle has frequencies, but its schema version has none");
 	if (file.schema_version < 3) return { bundle: true, provider: file.provider, records: [...records.values()], profiles: new Map() };
 	const profiles = byId(Array.isArray(file.profiles) ? file.profiles : [], () => true);
 	const ids = new Set(Array.isArray(file.profile_ids) ? file.profile_ids : []);

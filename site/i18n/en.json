@@ -133,7 +133,7 @@
  "tools.title": "Tools",
  "tools.lead": "Files stay on your computer.",
  "tools.satellite.title": "Satellite TLE Update",
- "tools.satellite.text": "Choose up to 10 FM satellites from a TLE catalog. Non-FM objects are omitted. Frequencies come from AMSAT's live FM table. Push the selection directly to a connected radio or create a bundle.",
+ "tools.satellite.text": "Choose up to 10 FM satellites from a TLE catalog. Non-FM objects are omitted. Frequencies come from AMSAT's live FM table, or from the bundle you open. Push the selection directly to a connected radio or create a bundle.",
  "tools.satellite.card_text": "Select up to 10 FM satellites and push their TLE and frequency data to a radio.",
  "tools.satellite.amsat": "Use AMSAT daily TLE bulletin",
  "tools.satellite.browse": "Browse for TLE file or bundle",

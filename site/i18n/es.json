@@ -133,7 +133,7 @@
  "tools.title": "Herramientas",
  "tools.lead": "Los archivos se quedan en la computadora.",
  "tools.satellite.title": "Actualizar TLE de satélites",
- "tools.satellite.text": "Elige hasta 10 satélites FM de un catálogo TLE. Se omiten los objetos que no son FM. Las frecuencias proceden de la lista FM activa de AMSAT. Envía la selección a una radio conectada o crea un paquete.",
+ "tools.satellite.text": "Elige hasta 10 satélites FM de un catálogo TLE. Se omiten los objetos que no son FM. Las frecuencias proceden de la lista FM activa de AMSAT o del paquete que abras. Envía la selección a una radio conectada o crea un paquete.",
  "tools.satellite.card_text": "Selecciona hasta 10 satélites FM y envía sus datos TLE y de frecuencia a una radio.",
  "tools.satellite.amsat": "Usar el boletín TLE diario de AMSAT",
  "tools.satellite.browse": "Buscar archivo o paquete TLE",

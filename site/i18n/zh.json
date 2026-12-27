@@ -133,7 +133,7 @@
  "tools.title": "工具",
  "tools.lead": "文件始终留在您的电脑上。",
  "tools.satellite.title": "卫星 TLE 更新",
- "tools.satellite.text": "从 TLE 目录中选择最多 10 颗 FM 卫星。非 FM 目标不会显示。频率来自 AMSAT 当前 FM 频率表。可直接通过 USB/串口发送到电台，也可生成数据包。",
+ "tools.satellite.text": "从 TLE 目录中选择最多 10 颗 FM 卫星。非 FM 目标不会显示。频率来自 AMSAT 当前 FM 频率表，或您打开的数据包。可直接通过 USB/串口发送到电台，也可生成数据包。",
  "tools.satellite.card_text": "选择最多 10 颗 FM 卫星，并将 TLE 和频率数据发送到电台。",
  "tools.satellite.amsat": "使用 AMSAT 每日 TLE 公告",
  "tools.satellite.browse": "浏览 TLE 文件或数据包",

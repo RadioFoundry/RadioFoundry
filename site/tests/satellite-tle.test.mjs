@@ -275,6 +275,8 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		const old = aged(14);
 		await open(old);
 		assert.match(status.textContent, /Ready to sync 2 .*oldest selected TLE is 14 days old/);
+		await open(catalogAt(14));
+		assert.match(status.textContent, /14 days old/, "a TLE file too");
 		await open({ ...old, records: [aged(1).records[0], old.records[1]] });
 		assert.match(status.textContent, /14 days old/);
 		const so50 = elements["satellite-tle-options"].querySelectorAll("input").find(({ value }) => value === "27607");
@@ -295,9 +297,20 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		const iss = buildTleBundle(names, [25544], { profiles: [{ catalog_id: 25544, rx_hz: 437805000, tx_hz: 145995000, tx_tone_tenths: 744 }] });
 		await open(iss);
 		const sent = [], request = linkModule.Link.prototype.request;
-		linkModule.Link.prototype.request = async (command, payload) => { sent.push([...payload]); return request(command, payload); };
+		linkModule.Link.prototype.request = async (command, payload) => {
+			sent.push([...payload]);
+			const reply = await request(command, payload), view = new DataView(reply.buffer);
+			if (command !== 0x09 && payload[0] === 1) view.setUint32(5, view.getUint32(5, true) - 86400, true);
+			if (command !== 0x09 && payload[0] === 11) {
+				view.setUint32(5, 437805000, true);
+				view.setUint32(9, 145995000, true);
+				view.setUint16(13, 744, true);
+			}
+			return reply;
+		};
 		transferred = [];
 		await elements["satellite-tle-push"].fire("click");
+		assert.match(status.textContent, /profiles synced/);
 		assert.ok(new TextDecoder().decode(Uint8Array.from(transferred)).includes(names[0].line1));
 		const hz = (value) => [...new Uint8Array(Uint32Array.of(value).buffer)].join();
 		assert.ok(sent.some((payload) => payload.join().includes(`${hz(437805000)},${hz(145995000)},${744 & 255},${744 >> 8}`)));
@@ -352,6 +365,7 @@ test("a bundle file: every schema opens, a damaged one is refused", () => {
 	assert.deepEqual([...read({}).profiles.values()], bundle.profiles);
 	assert.equal(read({ schema_version: 1, profiles: undefined, profile_ids: undefined }).profiles.size, 0);
 	assert.equal(read({ schema_version: 2, profiles: undefined }).profiles.size, 0);
+	assert.throws(() => read({ schema_version: 1 }), /schema version has none/);
 	assert.equal(parseTleFile(`\uFEFF\n${JSON.stringify(bundle, null, 2)}\r\n`).records.length, 2);
 	const [a, b] = bundle.records;
 	assert.throws(() => read({ schema_version: 4 }), /not a TLE bundle that this page supports/);
