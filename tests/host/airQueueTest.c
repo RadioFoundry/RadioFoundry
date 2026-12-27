@@ -15,7 +15,7 @@
 static int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-#define RING	CONFIG_DMR_AIR_QUEUE_BYTES
+#define RING	DMR_AIR_QUEUE_BYTES
 #define REC(n)	((AIRQ_RECORD_HEADER + (n) + 3) & ~3)
 #define RADIO_ID_FOR_TEST	9991234u
 

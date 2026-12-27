@@ -359,6 +359,31 @@ static uint32_t addr_at(const uint8_t *d, unsigned i)
 
 // Registration with a talkgroup subscription list (6.4.4.1.13.2): two or more listened to go as a list to TATTSI,
 // uploaded as UDT Address Format when the TSCC asks; the acknowledgement says which were taken
+// A dedicated TSCC carries the Aloha on both slots, and the radio sends on TS1. Camped on a TS2 Aloha before the TS1
+// one, the registration still goes on TS1 (on TS2, the radio refused every try)
+static void test_access_slot_learned(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 1, at_known, at_busy);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 2, at_known, at_busy);
+	poll_all(&ms);
+	t3_csbk_t p = { .lb = true, .op = T3_OP_C_ALOHA };
+	p.u.aloha = al;
+	rx(&ms, 2, &p);
+	CHECK(ms.state == T3_CAMPED && ms.ax.svc == T3_SVC_REGISTER && ms.ax.slot == 2, "camped on the TS2 Aloha");
+	for (int i = 0; i < 20 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 1 && sent_act[0].slot == 1, "registration on TS1, sent %d slot %u", nsent,
+	      nsent ? sent_act[0].slot : 0);
+}
+
 static void test_reg_list(void)
 {
 	t3_ms_t ms;
@@ -437,11 +462,13 @@ static void test_no_answer(void)
 {
 	t3_ms_t ms;
 	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = TSCC_LCN + 1u, .rx_hz = RX(TSCC_LCN + 1u),
+				    .tx_hz = RX(TSCC_LCN + 1u) + 5000000u, .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
 	camp(&ms);
 	for (int i = 0; i < 400 && ms.ax.result == T3_RES_PENDING; i++) {
 		frame(&ms);
 	}
-	uint32_t t_end = T;
 	CHECK(nsent == T3_NRAND_NR, "NRand_NR tries, got %d", nsent);
 	bool spaced = true;
 	for (int i = 1; i < nsent; i++) {
@@ -455,13 +482,68 @@ static void test_no_answer(void)
 	}
 	CHECK(spaced, "tries spaced by the wait and the backoff");
 	CHECK(ms.ax.result == T3_RES_NO_ANSWER && ms.reg == T3_REG_NEEDED, "no answer: %s", t3_res_name(ms.ax.result));
-	int n = nsent;
-	while (T - t_end < T3_REG_RETRY_MS - 1000u) {
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == cfg.ctrl[1].rx_hz,
+	      "after %d registration tries: %s, state %s, tuned to %u Hz (expected hunt on %u Hz)",
+	      nsent, t3_res_name(ms.ax.result), t3_state_name(ms.state), tuned.chan.rx_hz, cfg.ctrl[1].rx_hz);
+}
+
+static void test_reg_timeout(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	cfg.ctrl[1] = (t3_chan_t){ .lcn = TSCC_LCN + 1u, .rx_hz = RX(TSCC_LCN + 1u),
+				    .tx_hz = RX(TSCC_LCN + 1u) + 5000000u, .cc = T3_CC_ANY };
+	cfg.nctrl = 2;
+	camp(&ms);
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && sent[0].u.rand.kind == T3_SK_REGISTRATION,
+	      "registration request sent");
+
+	// Keep hearing Alohas, but block retries so TRand_TC expires before NRand_NR can be reached.
+	at_busy = true;
+	for (unsigned i = 0; i <= T3_TRAND_TC_MS / 60u && ms.ax.result == T3_RES_PENDING; i++) {
 		frame(&ms);
 	}
-	CHECK(nsent == n, "quiet until the retry time");
-	frames(&ms, 40);
-	CHECK(nsent > n, "registration tried again later");
+	CHECK(nsent == 1 && ms.ax.result == T3_RES_TIMEOUT, "TRand_TC after %d registration tries: %s",
+	      nsent, t3_res_name(ms.ax.result));
+	CHECK(ms.state == T3_HUNT && tuned.chan.rx_hz == cfg.ctrl[1].rx_hz,
+	      "registration timeout: state %s, tuned to %u Hz (expected hunt on %u Hz)",
+	      t3_state_name(ms.state), tuned.chan.rx_hz, cfg.ctrl[1].rx_hz);
+}
+
+// TRand_TC can make a try the last one even when NRand_NR has not been reached (6.2.1.1.7 b).
+static void test_ra_tc_window(void)
+{
+	for (int reply = 0; reply < 2; reply++) {
+		t3_ms_t ms;
+		setup(0, false);
+		camp(&ms);
+		uint32_t start = T;
+		CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+		T += T3_TRAND_TC_MS - 100u;
+		send_aloha(&ms);
+		t3_ms_slot(&ms, T, 1, true, false);
+		poll_all(&ms);
+		CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && sent_ms[0] - start == 9900u,
+		      "one request sent at 9900 ms");
+		t3_ms_sent(&ms, T, true);
+		for (int i = 1; i <= 7; i++) {
+			T += 60;
+			t3_ms_slot(&ms, T, 1, true, false);
+			send_aloha(&ms);
+			if (i == 2 || i == 7) {
+				CHECK(ms.ax.result == T3_RES_PENDING, "TRand_TC at %u ms, answer frame %d: %s",
+				      T - start, i, t3_res_name(ms.ax.result));
+			}
+		}
+		if (reply) {
+			t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, TG_A);
+			rx(&ms, 1, &a);
+			CHECK(ms.ax.state == T3_AX_ACKED, "ACK in frame 7: %s", t3_res_name(ms.ax.result));
+		} else {
+			frames(&ms, 3);
+			CHECK(ms.ax.result == T3_RES_TIMEOUT && nsent == 1, "timeout after the window, no retry");
+		}
+	}
 }
 
 // The random access log (the debug link's t3.ra*): every burst's time and slot, and what answered it how late
@@ -636,10 +718,10 @@ static void test_permission(void)
 	frames(&ms, 30);
 	CHECK(nsent == 0, "AT unknown: wait");
 	at_known = true;
-	frames(&ms, 2);
+	frames(&ms, 8);
 	CHECK(nsent == 1, "AT free: sent");
 
-	// The Mask (6.2.2): 24 bits naming another radio bars this one; matching the low bits lets it through
+	// The Mask (6.2.1.1.1): 24 bits naming another radio bars this one; matching the low bits lets it through
 	setup(T3_OPT_PRIVATE, true);
 	al.mask = 24;
 	al.ms = OWN + 1u;
@@ -648,7 +730,7 @@ static void test_permission(void)
 	CHECK(nsent == 0, "mask 24, another radio: barred");
 	al.mask = 4;
 	al.ms = (OWN & 0xFu) | 0x100u;
-	frames(&ms, 2);
+	frames(&ms, 9);
 	CHECK(nsent == 1, "mask 4, low bits ours: sent");
 
 	// Service Function 3 lets only registration through
@@ -673,7 +755,7 @@ static void test_permission(void)
 	frames(&ms, 30);
 	CHECK(nsent == 0, "service function 2: no packet data request");
 	al.service_fn = 1;
-	frames(&ms, 2);
+	frames(&ms, 9);
 	CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND, "service function 1: packet data request sent");
 
 	// An Aloha must be heard on this TSCC before the first request
@@ -684,6 +766,52 @@ static void test_permission(void)
 	frames(&ms, 50);
 	CHECK(nsent == 0 && ms.state == T3_HUNT, "no Aloha, nothing sent");
 }
+
+static void test_blocked_backoff(void)
+{
+	static const struct {
+		const char *name;
+		uint8_t mask, service_fn;
+		bool at_known, at_busy;
+	} cases[] = {
+		{ "Mask", 24, 0, true, false },
+		{ "Service Function", 0, 3, true, false },
+		{ "AT busy", 0, 0, true, true },
+		{ "AT unknown", 0, 0, false, false },
+	};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		unsigned first = 0;
+		for (unsigned seed = 1; seed <= 30; seed++) {
+			t3_ms_t ms;
+			setup(0, false);
+			cfg.seed = seed;
+			al.mask = cases[i].mask;
+			al.ms = OWN + 1u;
+			al.service_fn = cases[i].service_fn;
+			at_known = cases[i].at_known;
+			at_busy = cases[i].at_busy;
+			camp(&ms);
+			CHECK(t3_ms_request(&ms, T, TG_A, true, false), "request accepted locally");
+			frame(&ms);
+			CHECK(nsent == 0 && ms.ax.tries == 0, "%s: blocked slot does not spend a try", cases[i].name);
+
+			al.mask = al.service_fn = 0;
+			at_known = true;
+			at_busy = false;
+			send_aloha(&ms);
+			frame(&ms);
+			first += nsent != 0;
+			for (int j = 1; j < 8 && nsent == 0; j++) {
+				frame(&ms);
+			}
+			CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && ms.ax.tries == 1,
+			      "%s: first try within the 8-frame backoff", cases[i].name);
+		}
+		CHECK(first > 0 && first < 30, "%s: sent in the first permitted slot in %u of 30 seeds", cases[i].name, first);
+	}
+}
+
+static bool sent_rand(t3_ms_t *ms);
 
 static void test_group_call(void)
 {
@@ -765,6 +893,90 @@ static void test_group_call(void)
 	CHECK(ok, "P_MAINT DISCON to TSI from us on the call's slot");
 	CHECK(nsent >= 2 && sent_ms[1] - sent_ms[0] == 60u, "consecutive frames");
 	CHECK(ms.state == T3_CAMPED && ntune > t0 && tuned.chan.rx_hz == RX(TSCC_LCN), "back on the TSCC");
+}
+
+// An all-call ID on a private contact is still a talkgroup service: asked for as one, and its TV_GRANT is the answer
+static void test_allcall_private_contact(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, T3_ID_ALLMSID, false, false), "all-call request");
+	CHECK(sent_rand(&ms), "sent");
+	const t3_rand_t *q = &sent[nsent - 1].u.rand;
+	CHECK(q->kind == T3_SK_TG_VOICE && q->options == T3_SO_BROADCAST, "kind %u, options 0x%02x", q->kind, q->options);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 895, 2, T3_ID_ALLMSID, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW && ms.call.ours && ms.ax.result == T3_RES_GRANTED, "followed: state %s, result %s",
+	      t3_state_name(ms.state), t3_res_name(ms.ax.result));
+}
+
+static void test_grant_for_other_tg_not_ours(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+	frames(&ms, 2);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 895, 2, TG_B, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_CAMPED && ms.ax.state != T3_AX_IDLE && ms.ax.dst == TG_A,
+	      "other talkgroup grant ignored: state %s, requested %u, followed %u, result %s",
+	      t3_state_name(ms.state), ms.ax.dst, ms.call.dst, t3_res_name(ms.ax.result));
+
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+	frames(&ms, 2);
+	g = grant(T3_OP_PV_GRANT, 895, 2, TG_A, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_CAMPED && ms.ax.state != T3_AX_IDLE,
+	      "private grant does not answer group request: state %s, result %s",
+	      t3_state_name(ms.state), t3_res_name(ms.ax.result));
+}
+
+// The grant left the TSCC before our cancel got there: it is still our call. Another target's isn't
+static void test_cancel_crosses_grant(void)
+{
+	for (int k = 0; k < 4; k++) {	// 0: group, 1: private, 2: group, another target, 3: a private grant for a group
+		t3_ms_t ms;
+		setup(T3_OPT_PRIVATE, true);
+		camp_registered(&ms);
+		uint32_t dst = k == 1 ? CALLER : TG_A;
+		CHECK(t3_ms_request(&ms, T, dst, k != 1, false) && sent_rand(&ms), "%d: requested", k);
+		t3_ms_cancel(&ms, T);
+		CHECK(ms.ax.svc == T3_SVC_CANCEL && ms.ax.state != T3_AX_IDLE, "%d: canceling", k);
+		t3_csbk_t g = grant(k == 1 || k == 3 ? T3_OP_PV_GRANT : T3_OP_TV_GRANT, 895, 2, k == 2 ? TG_B : dst, OWN);
+		rx(&ms, 1, &g);
+		CHECK((ms.state == T3_FOLLOW && ms.call.ours) == (k < 2), "%d: state %s", k, t3_state_name(ms.state));
+	}
+}
+
+// Packet data: only the grant for its target and kind. A gateway may be granted under its offset timing ID, and an
+// all-call ID is a talkgroup request
+static void test_data_grant_match(void)
+{
+	static const struct { uint32_t dst; bool group; uint8_t op; uint32_t to; bool follow; } c[] = {
+		{ CALLER, false, T3_OP_PD_GRANT, CALLER, true },
+		{ CALLER, false, T3_OP_PD_GRANT, CALLER + 1u, false },
+		{ CALLER, false, T3_OP_PV_GRANT, CALLER, false },
+		{ TG_A, true, T3_OP_TD_GRANT, TG_A, true },
+		{ TG_A, true, T3_OP_TD_GRANT, TG_B, false },
+		{ TG_A, true, T3_OP_TD_GRANT_MI, TG_B, false },
+		{ TG_A, true, T3_OP_TV_GRANT, TG_A, false },
+		{ T3_ID_IPI, false, T3_OP_PD_GRANT, T3_ID_IPDI, true },
+		{ T3_ID_IPI, false, T3_OP_PD_GRANT, T3_ID_DISPATDI, false },
+		{ T3_ID_ALLMSID, false, T3_OP_TD_GRANT, T3_ID_ALLMSID, true },
+	};
+	for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+		t3_ms_t ms;
+		setup(T3_OPT_PRIVATE, true);
+		camp_registered(&ms);
+		CHECK(t3_ms_pdata(&ms, T, c[i].dst, c[i].group) && sent_rand(&ms), "%u: requested", i);
+		t3_csbk_t g = grant(c[i].op, 895, 2, c[i].to, OWN);
+		rx(&ms, 1, &g);
+		CHECK((ms.state == T3_FOLLOW) == c[i].follow, "%u: state %s", i, t3_state_name(ms.state));
+	}
 }
 
 static void test_group_heard(void)
@@ -1021,16 +1233,59 @@ static void test_deregister(void)
 	t3_ms_t ms;
 	setup(T3_OPT_PRIVATE, true);
 	camp_registered(&ms);
-	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	CHECK(t3_ms_status(&ms, T, CALLER, false, 37), "status starts");
 	frames(&ms, 2);
-	CHECK(nsent == 1 && sent[0].u.rand.kind == T3_SK_REGISTRATION && sent[0].u.rand.options == 0,
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_RAND && sent[0].u.rand.kind == T3_SK_STATUS &&
+	      sent[0].u.rand.dst == CALLER, "status request sent");
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	at_busy = true;
+	frames(&ms, 2);
+	CHECK(nsent == 1 && ms.reg == T3_REG_OK && ms.reg_area != 0, "waiting for a slot keeps the registration");
+	at_busy = false;
+	frames(&ms, 2);
+	CHECK(nsent == 2 && sent[1].op == T3_OP_C_RAND && sent[1].u.rand.kind == T3_SK_REGISTRATION &&
+	      sent[1].u.rand.options == 0,
 	      "de-registration C_RAND");
-	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	CHECK(ms.reg == T3_REG_NEEDED && ms.reg_area == 0, "sent: reg %s, reg_area %u", t3_reg_name(ms.reg), ms.reg_area);
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_MS_ACCEPTED, OWN, CALLER);
+	rx(&ms, 1, &a);
+	CHECK(ms.ax.result == T3_RES_PENDING && !ms.deregistered,
+	      "late status ACK: result %s, deregistered %d", t3_res_name(ms.ax.result), ms.deregistered);
+	a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
 	rx(&ms, 1, &a);
 	CHECK(ms.ax.result == T3_RES_DONE && ms.deregistered, "de-registered");
 	frames(&ms, 200);
-	CHECK(nsent == 1, "doesn't register again");
+	CHECK(nsent == 2, "doesn't register again");
 	CHECK(!t3_ms_deregister(&ms, T), "nothing to de-register");
+}
+
+static void test_deregister_no_answer(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	al.nrand_wait = 15;
+	camp_registered(&ms);
+	uint32_t deadline = T + T3_DEREG_MS;
+	CHECK(t3_ms_deregister(&ms, T), "de-registration starts");
+	frames(&ms, 33);
+	T = deadline - 1u;
+	poll_all(&ms);
+	CHECK(nsent > 0 && ms.ax.svc == T3_SVC_DEREGISTER && ms.ax.result == T3_RES_PENDING,
+	      "still waiting for de-registration before T_Dereg");
+	T = deadline;
+	poll_all(&ms);
+	CHECK(ms.ax.svc == T3_SVC_REGISTER && ms.reg == T3_REG_NEEDED && ms.reg_area == 0,
+	      "T_Dereg: reg %s, reg_area %u, result %s", t3_reg_name(ms.reg), ms.reg_area, t3_res_name(ms.ax.result));
+	int n = nsent;
+	for (int i = 0; i < 170 && (nsent == n || !(sent[nsent - 1].u.rand.options & T3_SO_REG_REGISTER)); i++) {
+		frame(&ms);
+	}
+	CHECK(nsent > n && sent[nsent - 1].op == T3_OP_C_RAND && sent[nsent - 1].u.rand.kind == T3_SK_REGISTRATION &&
+	      (sent[nsent - 1].u.rand.options & T3_SO_REG_REGISTER), "no answer: reg %s, reg_area %u, result %s",
+	      t3_reg_name(ms.reg), ms.reg_area, t3_res_name(ms.ax.result));
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &a);
+	CHECK(ms.reg == T3_REG_OK && ms.reg_area != 0, "registered again after the TSCC accepts");
 }
 
 static void test_receive_rules(void)
@@ -1285,6 +1540,31 @@ static void test_stun(void)
 	h = ahoy(T3_SK_SUPPLEMENTARY, false, CALLER, T3_ID_STUNI);
 	rx(&ms, 1, &h);
 	CHECK(!ms.stunned, "another radio's stun");
+}
+
+static void test_stun_pending_access(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE | T3_OPT_STUN, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_status(&ms, T, TG_A, true, 3), "status queued before stun");
+	CHECK(ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.result == T3_RES_PENDING, "status pending");
+	t3_csbk_t h = ahoy(T3_SK_SUPPLEMENTARY, false, OWN, T3_ID_STUNI);
+	h.u.ahoy.kind_flag = false;
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	CHECK(ms.stunned && ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_NOT_ALLOWED,
+	      "stun ends pending status: state %u, result %s", ms.ax.state, t3_res_name(ms.ax.result));
+	CHECK(nsent == 1 && sent[0].op == T3_OP_C_ACKU && sent[0].u.ack.reason == T3_RC_MESSAGE_ACCEPTED &&
+	      sent[0].u.ack.dst == T3_ID_STUNI, "only stun acknowledgement transmitted: %d sent", nsent);
+
+	// A call that rings when the stun comes: no more
+	setup(T3_OPT_PRIVATE | T3_OPT_STUN, true);
+	camp_registered(&ms);
+	ms.ring_src = CALLER;
+	ms.ring_until = T + 20000u;
+	rx(&ms, 1, &h);
+	CHECK(ms.stunned && ms.ring_src == 0, "stun ends the ringing");
 }
 
 // Another channel of the system (t3_ms_groups_changed): with T3_OPT_REG_TG the radio registers again with the new
@@ -1797,10 +2077,12 @@ static void test_acvit(void)
 	CHECK(nsent == 2 && sent[1].op == T3_OP_C_ACKU && sent[1].u.ack.reason == T3_RC_RECIPIENT_REFUSED &&
 	      sent[1].u.ack.dst == T3_ID_STUNI && !ms.stunned && ms.tscc_auth_fails == 1, "a wrong answer refused");
 	a = ack(T3_OP_C_ACKD, T3_RC_AUTH_RESPONSE, OWN, ok);
+	CHECK(t3_ms_status(&ms, T, TG_A, true, 3), "a status waits when the stun comes");
 	rx(&ms, 1, &a);
 	frames(&ms, 1);
 	CHECK(nsent == 3 && sent[2].u.ack.reason == T3_RC_MS_ACCEPTED && sent[2].u.ack.dst == T3_ID_STUNI &&
 	      ms.stunned && ms.stuns == 1, "the right one: stunned");
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_NOT_ALLOWED, "the status ends with it");
 	rx(&ms, 1, &a);
 	frames(&ms, 1);
 	CHECK(nsent == 4 && sent[3].u.ack.reason == T3_RC_MS_ACCEPTED && ms.stuns == 1, "repeated: answered, once");
@@ -2386,7 +2668,7 @@ static void test_fid08_pdata_grant(void)
 	uint8_t crc_data[2 * T3_CSBK_BYTES - 2];
 	memcpy(crc_data, first, sizeof first);
 	memcpy(crc_data + sizeof first, last, sizeof last - 2);
-	uint16_t crc = dmr_crc_ccitt(crc_data, sizeof crc_data);
+	uint16_t crc = fec_crc_ccitt(crc_data, sizeof crc_data);
 	last[10] = (uint8_t)(crc >> 8);
 	last[11] = (uint8_t)crc;
 
@@ -3261,10 +3543,13 @@ static void test_bad_crc_registered(void)
 int main(void)
 {
 	test_register();
+	test_access_slot_learned();
 	test_bad_crc_registered();
 	test_foacsu_pages();
 	test_reg_list();
 	test_no_answer();
+	test_reg_timeout();
+	test_ra_tc_window();
 	test_ra_log();
 	test_ra_on_air();
 	test_composite();
@@ -3273,7 +3558,12 @@ int main(void)
 	test_area_unset();
 	test_refused_denied();
 	test_permission();
+	test_blocked_backoff();
 	test_group_call();
+	test_grant_for_other_tg_not_ours();
+	test_allcall_private_contact();
+	test_cancel_crosses_grant();
+	test_data_grant_match();
 	test_group_heard();
 	test_private_call();
 	test_cancel();
@@ -3281,6 +3571,7 @@ int main(void)
 	test_other_slot();
 	test_broadcast();
 	test_stun();
+	test_stun_pending_access();
 	test_stun_off();
 	test_groups_changed();
 	test_auth();
@@ -3304,6 +3595,7 @@ int main(void)
 	test_pdata_ip();
 	test_ip_advice();
 	test_deregister();
+	test_deregister_no_answer();
 	test_receive_rules();
 	test_one_carrier_site();
 	test_per_slot_lcn();

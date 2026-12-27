@@ -27,7 +27,7 @@ void debuglink_view_tasks_format(const task_stack_t *ts, unsigned n, unsigned un
 	char key[TASK_STACK_NAME_LEN + 1];
 	unsigned least = 0;
 
-	dl_text(t, "tasks.count=%u\ntasks.untracked=%u\n", n, untracked);
+	dl_text(t, "tasks.\1count=%u\nuntracked=%u\n", n, untracked);
 	for (unsigned i = 1; i < n; i++) {
 		if (ts[i].free_bytes < ts[least].free_bytes) {
 			least = i;
@@ -35,7 +35,7 @@ void debuglink_view_tasks_format(const task_stack_t *ts, unsigned n, unsigned un
 	}
 	if (n > 0) {
 		key_name(key, ts[least].name);
-		dl_text(t, "tasks.min_free=%u\ntasks.min_task=%s\n", (unsigned)ts[least].free_bytes, key);
+		dl_text(t, "tasks.min_\1free=%u\ntask=%s\n", (unsigned)ts[least].free_bytes, key);
 	}
 	for (unsigned i = 0; i < n; i++) {
 		key_name(key, ts[i].name);
@@ -51,11 +51,11 @@ void debuglink_view_tasks(dl_text_t *t)
 	unsigned n = task_stack_snapshot(ts, TASK_STACK_MAX, &untracked);
 
 	debuglink_view_tasks_format(ts, n, untracked, t);
-	// The heap the stacks come from: what a radio with little RAM keeps spare (boards/<radio>/freertos_board.h)
+	// The RTOS heap: the buffers features take while they run (app/rtos_heap.h)
 	uint32_t heap_free = 0, heap_least = 0;
 
 	task_stack_heap(&heap_free, &heap_least);
-	dl_text(t, "tasks.heap_free=%u\ntasks.heap_min_free=%u\n", (unsigned)heap_free, (unsigned)heap_least);
+	dl_text(t, "tasks.heap_\1free=%u\nmin_free=%u\n", (unsigned)heap_free, (unsigned)heap_least);
 	// The interrupt handlers' own stack, where the platform has one: measured the same way (its fill never written)
 	uint32_t irq_free;
 

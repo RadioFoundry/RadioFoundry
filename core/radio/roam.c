@@ -386,8 +386,10 @@ void roam_sample(roam_t *r, uint32_t now_ms, bool heard, int16_t rssi_dbm, bool 
 	}
 	if (r->state == ROAM_SURVEY) {
 		if (!before(now_ms, r->valid_ms)) {
-			r->vreadings++;
-			r->vsum += rssi_dbm;
+			if (r->vreadings < UINT8_MAX) {	// a discovery visit hears a whole beacon: enough for the mean
+				r->vreadings++;
+				r->vsum += rssi_dbm;
+			}
 			r->site[r->visit].heard_ms = now_ms;
 		}
 		return;

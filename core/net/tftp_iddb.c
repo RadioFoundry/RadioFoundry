@@ -79,7 +79,7 @@ static bool fl_program(uint32_t addr, const uint8_t *buf, uint32_t len)
 	storage_lock();
 	bool ok = board.flash->write(addr, buf, len);
 	storage_unlock();
-	uint8_t b[64];
+	uint8_t b[32];		// small: on the radio task's stack, under a NAND block write
 	for (uint32_t off = 0; ok && off < len; off += sizeof(b)) {
 		uint32_t n = len - off < sizeof(b) ? len - off : sizeof(b);
 		ok = fl_read(addr + off, b, n) && memcmp(b, buf + off, n) == 0;

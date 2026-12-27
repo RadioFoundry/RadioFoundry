@@ -25,7 +25,7 @@ typedef struct {
 	uint16_t zone_pos;
 	uint16_t channel_number;
 	bool hotspot;
-	uint8_t scan;
+	uint8_t scan;	// scan_kind_t: dual watch is one
 } satellite_service_channel_t;
 
 typedef struct {

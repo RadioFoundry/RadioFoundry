@@ -56,6 +56,9 @@ line, add the user's copyright below ours, never in place of it, and tell the us
    clean with the switch off. `BOARD_UNSUPPORTED` only for what the hardware can't do; code not written yet is
    `BOARD_NOT_WRITTEN`. Written but not yet checked on the radio stays on and in neither list: say "untested" in the
    bring-up records and PRs, never in `config.mk` ([the rule](docs/build-config.md#unsupported-not-written-unconfirmed)).
+   Add no RAM or flash the change doesn't need. Compare the sizes in the PR's CI run with `main`'s latest run;
+   growth over 1 KB of flash or 256 bytes of RAM on a radio is explained in the PR
+   ([Size impact](docs/dev/contributing.md#what-a-pull-request-must-have)).
 6. **Zero warnings** in every configuration `tools/ci.sh` builds.
 7. **US English** in code, comments, docs and commit messages (color, center, behavior).
 8. **No hardware without the owner.** Don't touch a connected radio (debug link, DFU, MMDVM port), the SDR bench or any
@@ -83,11 +86,15 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
 
 ## How to work here
 
-- Read the spec for the subsystem first, and its section of [docs/spec/gotchas.md](docs/spec/gotchas.md).
+- Read the spec for the subsystem first, and its gotchas page: [docs/spec/gotchas.md](docs/spec/gotchas.md) is the
+  index, one page per section. Load only the page you need.
 - New behavior gets a host test. A bug fix gets the test that would have caught it. If a HIL test can check it on
   the radio, add one, opt-in as the README describes. Anything a HIL test needs to see goes in a debug link view key
   (`core/debuglink/debuglink_view*.c`). HIL skips use `rfoundry_hil.skip(kind, reason)`, a new feature gets an entry
   in `tests/hil/features.toml`, and its HIL tests a `@pytest.mark.feature("<id>")` marker.
+- Tests and tools never write a protocol command number. Import it by name: debug link commands from
+  `tools/rfoundry_debug.py`, MMDVM from `tools/bench/mmdvm_cmd.py`. A new command goes in the firmware header and in
+  that module. `tools/check_protocol_ids.py` (in ci.sh) checks both.
 - A behavior change updates its spec in `docs/spec/`. If users see it, it also updates `docs/user/`. Run
   `python3 tools/check_doc_links.py` after editing docs.
 - A UI change regenerates the gallery and commits only the PNGs it meant to change.
@@ -114,7 +121,8 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
   description (`- [ ] translations: es, it`). CI fails on a missing translation, so they are done before the merge.
   English you changed with a translation left the same is a CI warning (`tools/i18n_changes.py`): say in the PR
   whether each language still fits.
-- Docs read like technical documentation: short sentences, tables, no filler.
+- **Writing.** Read [docs/dev/doc-style.md](docs/dev/doc-style.md) before you write docs, text a user reads, comments,
+  commit messages or PR text.
 
 ## Git
 

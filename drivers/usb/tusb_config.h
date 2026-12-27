@@ -42,9 +42,15 @@
 #endif
 
 // An MMDVM DMR frame is 37 bytes and the host can send several back to back; a CPS block read reply is up to about
-// 1 KB. 64-byte endpoints (full speed bulk maximum)
+// 1 KB. A byte stream with flow control, so a board short of RAM may set smaller FIFOs (board.mk MCU_DEFS): a full
+// receive FIFO NAKs the host, and a writer waits a tick each time the transmit FIFO is full (usb_device.c cdc_write),
+// so a smaller one slows large replies. 64-byte endpoints (full speed bulk maximum)
+#ifndef CFG_TUD_CDC_RX_BUFSIZE
 #define CFG_TUD_CDC_RX_BUFSIZE		512
+#endif
+#ifndef CFG_TUD_CDC_TX_BUFSIZE
 #define CFG_TUD_CDC_TX_BUFSIZE		512
+#endif
 #define CFG_TUD_CDC_RX_EPSIZE		64
 #define CFG_TUD_CDC_TX_EPSIZE		64
 

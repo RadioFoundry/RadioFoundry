@@ -13,7 +13,9 @@
 //   - honor dmr_tx_burst_t.sync_override (the outbound sync: MS, BS, or the direct mode sync of the outbound slot);
 //   - send DMR_BURST_IDLE bursts with the payload given (the ETSI idle message) and no CRC of its own;
 //   - DMR_EV_TX_SLOT_STARTED once per burst taken from its queue, DMR_EV_TX_DONE after tx_end has drained it;
-//   - tx_listen (optional, called after every tx_begin): receive the inbound slot between our bursts.
+//   - tx_listen (optional, called after every tx_begin): receive the inbound slot between our bursts;
+//   - tx_split (optional, on at the start, off at the stop): send on a second transmitter, so the receiver never
+//     turns around (sfr.md 3 item 7).
 //
 // No RTOS, no board headers: the host link task (hotspot) or the radio task (repeater role) runs it, and the host
 // tests drive it against the simulated modem.
@@ -27,6 +29,7 @@
 
 #define SFR_RUNNER_IN_MODEM	2	// bursts kept queued in the modem while keyed (one on air, one waiting)
 #define SFR_RUNNER_ECHO_MS	250U	// a burst heard that went on air less than this long ago is our own echo (gotchas 14.2)
+#define SFR_RUNNER_ECHO_LATE_MS	130U	// in a held call: our copy of a burst is 150 ms old when the same voice can come again
 #define SFR_RUNNER_ECHO_NUM	8
 
 // Every burst heard on the inbound slot, for a host. header_lc: send a voice LC header made from this LC before it
@@ -44,7 +47,7 @@ typedef struct {
 	uint32_t rx_ignored_slot;	// of those, reported on the outbound slot
 	uint32_t rx_ignored_cc;		// of those, with another color code than the inbound one
 	uint32_t rx_bad_crc;		// data bursts whose checksum failed
-	uint32_t rx_duplicate, rx_tot, rx_full;
+	uint32_t rx_duplicate, rx_tot, rx_full;	// rx_duplicate: voice already queued, headers not needed
 	uint32_t rx_echo;		// our own bursts heard back
 	uint32_t rx_late_held;		// a voice A outside a call, waiting for its B
 	uint32_t rx_lc_rebuilt;		// headers / terminators heard while keyed, rebuilt from the call's LC
@@ -56,6 +59,7 @@ typedef struct {
 	uint32_t tx_gaps;	// outbound slots left empty in an inbound call's gaps
 	uint32_t tx_filled;	// of those, taken by a burst heard after they were queued (tx_fill)
 	uint32_t tx_beacons;		// idle beacons keyed (sfrRunnerSetBeacon)
+	bool tx_split;			// the repeat goes out on the radio's second transmitter (hal_dmr_modem_t.tx_split)
 	uint32_t up_bursts, up_lost;
 	uint8_t last_rx;		// sync (bits 7-6, sfrSync_t), data type or 0x0F voice (3-0)
 	uint8_t last_rx_cc;		// color code, 0x80 checksum good
@@ -83,6 +87,7 @@ typedef struct {
 	sfrBurst_t pending_burst;
 	uint8_t emb_lc[SFR_LC_LENGTH];	// the embedded LC the modem has
 	bool voice_since_header;	// in the inbound call (sfrLcBurstGuess)
+	uint8_t pi[12];		// the last PI header taken (header_again)
 	sfrRunnerSent_t sent[SFR_RUNNER_ECHO_NUM];	// ms 0: queued, not on air yet
 	uint8_t sent_next;
 	uint8_t fifo[4];		// what the modem holds, in order: an index into sent[], 0xFF idle, 0xFE a placeholder
