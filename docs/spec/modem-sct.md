@@ -333,15 +333,16 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 | NEW_EVENT 14 or 15 | counted (`rx_unsupported`): a call the chip can't play |
 | DIGC_DATA_FRAME | a burst event to the stack |
 
-- LC kinds are reported with `lc_valid` and 9 bytes. A voice burst's LC (PROP bit 4, a superframe's embedded LC)
-  is reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call
-  as a late entry. Reported as a header, the call showed as heard from its start. The chip reports a call's LC once (a
-  header or the first embedded LC), not each superframe, and nothing of a slot it no longer receives, terminators
-  included. On `rx_call_ended` (a slot or channel change, digital monitor off, a fade) while it still plays a call, or
-  cut one within `SCT_DMR_REJOIN_MS` (the chip can answer the new slot lock first), the engine ends the calls it
-  plays and restarts the receiver. A call still on the air comes again with its LC, which the stack takes as a late
-  entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
-  after it ended.
+- LC kinds are reported with `lc_valid` and 9 bytes. A voice burst's LC (PROP bit 4, a superframe's embedded LC) is
+  reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call as a
+  late entry. Reported as a header, the call showed as heard from its start. The chip reports a call's LC once (a header
+  or the first embedded LC), not each superframe, and nothing of a slot it no longer receives, terminators included. So
+  when the slot lock closes to one slot, the engine ends the other slot's call, and when it opens to both, the receiver
+  starts over and the chip reports a call already on either slot. On `rx_call_ended` (a slot or channel change, digital
+  monitor off, a fade) while it still plays a call, or cut one within `SCT_DMR_REJOIN_MS` (the chip can answer the new
+  slot lock first), the engine ends the calls it plays and restarts the receiver. A call still on the air comes again
+  with its LC, which the stack takes as a late entry. Without the restart the rest of the call stayed silent, and a call
+  kept on a slot the channel left played on after it ended.
 - CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
   as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so
   the stack sees 12 bytes as from a burst-level modem. An MBC's CRC is in its last block (LB set) and covers every

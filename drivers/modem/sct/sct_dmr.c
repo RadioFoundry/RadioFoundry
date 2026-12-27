@@ -2731,14 +2731,28 @@ static bool x_slot_verified(void)
 	return s.slot_verified;
 }
 
+// The chip reports nothing of a slot it doesn't hear: neither a call's end there, so the call ends here with the lock,
+// nor, once the slot is heard again, the LC of a call already on it, so the receiver starts over
 static void x_rx_lock_slot(int8_t ts)
 {
+	bool opened = s.cfg.repeater && ts == 0 && s.rx_slot != 0;
+
 	s.rx_slot = ts;
 	// A second DMR_CALL_SLOT before the chip answered the start's is refused, and that refusal fails the start
 	s.slot_due = s.start_wait;
+	if (s.cfg.repeater && ts != 0 && s.rv[ts == 1].on) {
+		s.rv[ts == 1].on = false;
+		s.rv_cut_ms = s.now;
+	}
 	if (s.tx == TX_IDLE && s.running && !s.start_wait) {
 		sct_pkt_t p;
 
+		if (opened) {
+			rx_voice_clear();
+			s.rv_cut_ms = s.now - SCT_DMR_REJOIN_MS;	// rx_call_ended needn't start it over again
+			x_rx_restart();
+			return;
+		}
 		sct_pkt_begin(&p, SCT_TYPE_DMR);
 		sct_pkt_add1(&p, SCT_F_DMR_CALL_SLOT, rx_slot_byte());
 		send(&p);

@@ -2842,6 +2842,52 @@ static void test_dmr_rx_call_ended(void)
 	m->stop();
 }
 
+// The slot lock (digital monitor keeps to a playing call's slot): closed, it ends the other slot's call, whose end the
+// chip won't report. Open again, the receiver starts over once, on both slots, so a call already on either is reported
+static void test_dmr_slot_lock(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			     0x52, 0x5C };
+	uint8_t hdr2[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+
+	sct_dmr_init(&port);
+	nsent = nev = 0;
+	fake_now = 0;
+	CHECK(m->start(&rmo, on_event, NULL));
+	answer_start(10);
+	chip_packet(hdr1, 14, 0x30, 100);
+	chip_packet(hdr2, 12, 0x30, 110);
+	for (uint32_t t = 160; t <= 460; t += 60)
+		sct_dmr_poll(t);
+	CHECK(voice_since(0, 1) > 0 && voice_since(0, 2) > 0);
+
+	m->rx_lock_slot(1);
+	int n = nev, before = nsent;
+	for (uint32_t t = 520; t <= 820; t += 60)
+		sct_dmr_poll(t);
+	CHECK(voice_since(n, 1) > 0 && voice_since(n, 2) == 0);
+
+	m->rx_lock_slot(0);
+	const uint8_t *d = sent_field(before, SCT_F_WORK_MODE, NULL);
+	CHECK(nsent == before + 2 && d != NULL && d[0] == 1);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 3);
+	before = nsent;
+	if (m->rx_call_ended != NULL)
+		m->rx_call_ended();
+	CHECK(nsent == before);		// not twice
+
+	hdr1[1] = 0x84;		// the receiver found the sync again: slot 2's call
+	hdr1[3] |= SCT_PROP_TS2;
+	chip_packet(hdr1, 14, 0x30, 900);
+	n = nev;
+	sct_dmr_poll(1120);
+	sct_dmr_poll(1180);
+	CHECK(voice_since(n, 1) == 0 && voice_since(n, 2) > 0);
+	m->stop();
+}
+
 // A direct mode sender framed with BS sync (a simplex hotspot): one burst every other slot, no CACH, so the chip's
 // DMR_SLOT_FOUND TC and each frame's PROP bit 7 are junk and never verify. On a simplex channel every burst goes up
 // with ts 0, the call's own LC under another junk slot neither starts a second call nor restarts the count, and the
@@ -6998,6 +7044,7 @@ int main(void)
 	test_dmr_rx_outbound();
 	test_dmr_rx_slot_sync();
 	test_dmr_rx_call_ended();
+	test_dmr_slot_lock();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();
 	test_dmr_rx_end_carrier();

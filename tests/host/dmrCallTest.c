@@ -4502,6 +4502,7 @@ static void test_monitor_both_slots(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && sink_log.begins == 0);
 	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;
 	dmr_call_configure(&c);
+	CHECK(RFOUNDRY_PACKET_MODEM ? sim.locked_ts == 1 : sim.locked_ts == 0);	// the lock never opened meanwhile
 	run_ms(30);
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && sink_log.begins == 1 && sink_log.ends == 0);
 	CHECK(sim.locked_ts == 1 && sim.cc_filter == -1);
