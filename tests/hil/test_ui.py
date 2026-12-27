@@ -557,6 +557,12 @@ def ui_flags(r):
     return as_int(storage(r).get("settings.ui_flags"))
 
 
+@pytest.mark.feature("display_flip", gate=True)
+def test_display_flip_capability(radio):
+    if "settings.display_flipped" not in storage(radio):
+        skip("no_hw", "the firmware reports no display rotation hook")
+
+
 @pytest.mark.feature("display_flip")
 @pytest.mark.needs_switch("UI_SETTINGS")
 @pytest.mark.reboot
