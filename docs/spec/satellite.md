@@ -173,8 +173,10 @@ The site Tools page links to a standalone Satellite TLE page. It lists IDs in th
 allows up to 10 profiles. Non-FM TLE objects are omitted. The AMSAT
 button loads the fixed daily bulletin through a same-origin site endpoint; Browse remains available for another local
 source. When AMSAT is selected, the page fetches the bulletin again without caching before each radio push or bundle
-download. A failed refresh stops the operation; a local file is used as supplied. Checked selections persist across
-searches. The daily TLE bulletin itself contains no frequency data. The page validates selected IDs, checksums, orbital
+download. A failed refresh stops the operation; a local file is used as supplied. Browse also opens a bundle of any
+schema version. Its satellites become the selection, and the frequencies of a schema-v3 bundle are used instead of the
+page's own. The page leaves out satellites that aren't in the curated catalog and shows how many. Checked selections
+persist across searches. The daily TLE bulletin itself contains no frequency data. The page validates selected IDs, checksums, orbital
 fields and age, then creates a schema-v3 bundle or
 pushes TLE and frequency data over Web Serial/WebUSB. It verifies the installed IDs and epochs against the selected
 TLEs before reporting success, including when a selected ID was already installed. A direct browser connection requires a supported browser and a

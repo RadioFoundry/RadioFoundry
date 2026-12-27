@@ -3,7 +3,7 @@
 
 import {
 	AMSAT_BULLETIN, buildTleBundle, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, filterFmSatellites,
-	parseTleCatalog, SATELLITES,
+	parseTleCatalog, parseTleFile, SATELLITES,
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
@@ -24,25 +24,26 @@ const profileById = new Map(SATELLITES.map((satellite) => [satellite.id, satelli
 const RADIO_PORT_FILTERS = [RFOUNDRY_USB, ...CABLES];
 let catalog = null;
 let usingAmsat = false;
+// the frequencies saved in an open bundle, by catalog ID; they win over the built-in ones
+let savedProfiles = new Map();
 const selected = new Set(DEFAULT_SELECTED_IDS);
 
 function selectedIds() {
 	return [...selected];
 }
 
-function profileValues(selected) {
-	return selected.map((id) => {
-		const satellite = profileById.get(id);
-		if (!satellite) throw new Error(`NORAD ${id}: no FM frequency profile is available`);
-		return { catalog_id: id, rx_hz: satellite.rxHz, tx_hz: satellite.txHz, tx_tone_tenths: satellite.toneHz };
-	});
+function profileOf(id) {
+	const satellite = profileById.get(id);
+	if (!satellite) throw new Error(`NORAD ${id}: no FM frequency profile is available`);
+	return savedProfiles.get(id) ||
+		{ catalog_id: id, rx_hz: satellite.rxHz, tx_hz: satellite.txHz, tx_tone_tenths: satellite.toneHz };
 }
 
 function makeBundle(source = catalog) {
 	const provider = new URL(providerInput.value.trim());
 	if (provider.protocol !== "https:" || provider.username || provider.password || provider.hash)
 		throw new Error("Catalog URL must use HTTPS and contain no credentials or fragment");
-	return buildTleBundle(source, selectedIds(), { provider: provider.href, profiles: profileValues(selectedIds()) });
+	return buildTleBundle(source, selectedIds(), { provider: provider.href, profiles: selectedIds().map(profileOf) });
 }
 
 function showReadyState() {
@@ -78,7 +79,7 @@ function renderOptions() {
 	const query = searchInput.value.trim().toLocaleLowerCase();
 	const matching = records.filter((record) => `${record.name} ${record.catalog_id}`.toLocaleLowerCase().includes(query));
 	for (const record of matching) {
-		const satellite = profileById.get(record.catalog_id);
+		const profile = profileOf(record.catalog_id);
 		const row = document.createElement("div");
 		row.className = "tle-profile";
 		row.dataset.id = String(record.catalog_id);
@@ -103,8 +104,8 @@ function renderOptions() {
 		name.textContent = record.name;
 		const detail = document.createElement("small");
 		detail.className = "tle-profile-detail";
-		detail.textContent = t("tools.satellite.option", { id: record.catalog_id, rx: (satellite.rxHz / 1e6).toFixed(3),
-			tx: (satellite.txHz / 1e6).toFixed(3) });
+		detail.textContent = t("tools.satellite.option", { id: record.catalog_id, rx: (profile.rx_hz / 1e6).toFixed(3),
+			tx: (profile.tx_hz / 1e6).toFixed(3) });
 		row.append(checkbox, name, detail);
 		options.append(row);
 	}
@@ -117,14 +118,23 @@ function renderOptions() {
 }
 
 function loadText(text, provider, fromAmsat) {
-	catalog = parseTleCatalog(text);
+	const file = parseTleFile(text);
+	catalog = file.records;
+	savedProfiles = file.profiles;
 	usingAmsat = fromAmsat;
-	providerInput.value = provider;
+	providerInput.value = file.provider ?? provider;
 	const available = new Set(filterFmSatellites(catalog).map((record) => record.catalog_id));
-	for (const id of selected) if (!available.has(id)) selected.delete(id);
+	if (file.bundle) {
+		// a bundle is a saved selection
+		selected.clear();
+		for (const id of available) selected.add(id);
+		searchInput.value = "";
+	} else for (const id of selected) if (!available.has(id)) selected.delete(id);
 	options.replaceChildren();
 	renderOptions();
 	showReadyState();
+	const skipped = catalog.length - available.size;
+	if (file.bundle && skipped) status.append(" ", t("tools.satellite.status.skipped", { n: skipped }));
 }
 
 async function fetchAmsatText() {

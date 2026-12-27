@@ -87,6 +87,37 @@ export function parseTleCatalog(text) {
 	return records;
 }
 
+// The satellites in a file: TLE text, or a JSON bundle of any schema from this page or tools/satellite_tle.py. For a
+// bundle also its provider and its frequency profiles by catalog ID (schema 3; none in the older ones).
+// buildTleBundle() checks the TLEs and frequencies themselves
+export function parseTleFile(text) {
+	if (!/^\uFEFF?\s*\{/.test(text)) return { bundle: false, records: parseTleCatalog(text), profiles: new Map() };
+	let file;
+	try {
+		file = JSON.parse(text.replace(/^\uFEFF/, ""));
+	} catch {
+		throw new Error("The file is not a complete JSON bundle");
+	}
+	if (![1, 2, 3].includes(file.schema_version) || !Array.isArray(file.records) || typeof file.provider !== "string")
+		throw new Error("The JSON file is not a TLE bundle that this page supports");
+	const byId = (list, valid) => {
+		const map = new Map();
+		for (const item of list) {
+			if (!item || !Number.isInteger(item.catalog_id) || !valid(item)) throw new Error("The bundle has an invalid entry");
+			if (map.has(item.catalog_id)) throw new Error(`The bundle contains duplicate ID ${item.catalog_id}`);
+			map.set(item.catalog_id, item);
+		}
+		return map;
+	};
+	const records = byId(file.records, (r) => [r.name, r.line1, r.line2].every((value) => typeof value === "string"));
+	if (!records.size) throw new Error("The bundle contains no satellites");
+	if (file.schema_version < 3) return { bundle: true, provider: file.provider, records: [...records.values()], profiles: new Map() };
+	const profiles = byId(Array.isArray(file.profiles) ? file.profiles : [], () => true);
+	if (profiles.size !== records.size || [...records.keys()].some((id) => !profiles.has(id)))
+		throw new Error("The bundle's frequencies do not match its satellites");
+	return { bundle: true, provider: file.provider, records: [...records.values()], profiles };
+}
+
 function checksumValid(line) {
 	if (line.length !== 69 || !/^\d$/.test(line[68])) return false;
 	let sum = 0;

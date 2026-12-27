@@ -10,7 +10,7 @@
 		<button class="btn" type="button" id="tle-amsat">{{t tools.satellite.amsat}}</button>
 		<label class="btn tle-browse">
 			{{t tools.satellite.browse}}
-			<input type="file" id="satellite-tle-file" accept=".txt,.tle,.3le,text/plain">
+			<input type="file" id="satellite-tle-file" accept=".txt,.tle,.3le,.json,text/plain,application/json">
 		</label>
 	</div>
 	<label class="tle-provider">
@@ -30,5 +30,6 @@
 		<button class="btn" type="button" id="satellite-tle-push" disabled>{{t tools.satellite.push}}</button>
 		<button class="btn btn-secondary" type="button" id="satellite-tle-build" disabled>{{t tools.satellite.build}}</button>
 	</div>
+	<p class="small muted">{{t tools.satellite.build_hint}}</p>
 	<p id="satellite-tle-status" class="small muted" role="status" aria-live="polite">{{t tools.satellite.status.pick}}</p>
 </section>

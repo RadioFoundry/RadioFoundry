@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { buildTleBundle, catalogField, catalogNumber, DEFAULT_SELECTED_IDS, filterFmSatellites,
-	MAX_SELECTED_PROFILES, parseTleCatalog, SATELLITES } from "../static/js/satellite-tle.js";
+	MAX_SELECTED_PROFILES, parseTleCatalog, parseTleFile, SATELLITES } from "../static/js/satellite-tle.js";
 
 const SAMPLE = `ISS (ZARYA)\n1 25544U 98067A   26317.20662175  .00008559  00000+0  16132-3 0  9990\n2 25544  51.6325 282.6584 0007349  20.2588 339.8690 15.49346920594859\nSO-50\n1 27607U 02058C   26316.49281663  .00001582  00000+0  20311-3 0  9999\n2 27607  64.5539  30.0380 0068124 235.0518 124.4178 14.83333417286454\nAO-91\n1 43017U 17073E   26317.60524444  .00008151  00000+0  33970-3 0  9990\n2 43017  97.4443 181.7665 0144887 171.0350 189.3523 15.14807395487992\n`;
 
@@ -216,6 +216,51 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		await elements["satellite-tle-build"].fire("click");
 		assert.equal(downloads.length, 2);
 		assert.equal(JSON.parse(await downloads[1].text()).records[0].line1, parseTleCatalog(fileText)[0].line1);
+
+		// the page opens a bundle: its satellites, frequencies and provider, whatever was selected before
+		const requested = requests.length;
+		const open = async (value) => {
+			const text = typeof value === "string" ? value : JSON.stringify(value);
+			elements["satellite-tle-file"].files = [{ size: text.length, text: async () => text }];
+			status.children = [];
+			await elements["satellite-tle-file"].fire("change");
+		};
+		const checked = () => elements["satellite-tle-options"].querySelectorAll("input:checked").map(({ value }) => Number(value));
+		const saved = async () => {
+			await elements["satellite-tle-build"].fire("click");
+			const { fetched_at, ...rest } = JSON.parse(await downloads.at(-1).text());
+			return rest;
+		};
+		const names = parseTleCatalog(fileText);
+		const original = buildTleBundle(names, [27607, 43017], { provider: "https://example.org/tle.txt",
+			profiles: [{ catalog_id: 27607, rx_hz: 436800000, tx_hz: 145855000, tx_tone_tenths: 744 }] });
+		elements["satellite-tle-search"].value = "ISS";
+		await open(original);
+		assert.deepEqual(checked(), [27607, 43017]);
+		assert.match(status.textContent, /Ready to sync 2/);
+		const { fetched_at, ...expected } = original;
+		assert.deepEqual(await saved(), expected);
+		assert.match(elements["satellite-tle-options"].children[0].children[2].textContent, /436\.800.*145\.855/);
+
+		// the PC tool's older schemas have no frequencies: the page's own are used
+		const { profiles, profile_ids, ...plain } = original;
+		await open({ ...plain, schema_version: 1 });
+		assert.deepEqual((await saved()).profiles[0], { catalog_id: 27607, rx_hz: 436795000, tx_hz: 145850000, tx_tone_tenths: 670 });
+
+		// a satellite without frequencies here is left out, and the page says so
+		const [line1, line2] = [names[0].line1, names[0].line2];
+		await open({ ...plain, schema_version: 1, records: [...plain.records, { catalog_id: 99001, name: "Other", line1, line2 }] });
+		assert.deepEqual(checked(), [27607, 43017]);
+		assert.match(status.children.at(-1), /no frequencies for them: 1\./);
+
+		// a file that isn't a bundle leaves nothing to push, and the saved frequencies go with the next TLE file
+		await open(original);
+		await open("{\"channels\": []}");
+		assert.match(status.textContent, /not a TLE bundle/);
+		assert.ok(elements["satellite-tle-build"].disabled && elements["satellite-tle-push"].disabled);
+		await open(fileText);
+		assert.equal((await saved()).profiles[0].rx_hz, 436795000);
+		assert.equal(requests.length, requested, "a bundle is used as saved, without a download");
 	} finally {
 		if (savedLink) {
 			linkModule.SerialStream.open = savedLink.open;
@@ -245,6 +290,36 @@ test("parses a named TLE catalog and builds the selected JSON bundle", () => {
 	assert.deepEqual(bundle.records.map((record) => record.catalog_id), [25544, 43017]);
 	assert.equal(bundle.records[0].name, "ISS (ZARYA)");
 	assert.equal(SATELLITES.find(({ id }) => id === 25544).name, "ISS");
+});
+
+test("a bundle file: every schema opens, a damaged one is refused", () => {
+	const now = new Date("2026-11-14T00:00:00Z");
+	const bundle = buildTleBundle(parseTleCatalog(SAMPLE), [43017, 25544], { now });
+	const read = (change) => parseTleFile(JSON.stringify({ ...bundle, ...change }));
+	assert.deepEqual(read({}).records, bundle.records);
+	assert.deepEqual([...read({}).profiles.values()], bundle.profiles);
+	for (const schema_version of [1, 2]) assert.equal(read({ schema_version, profiles: undefined }).profiles.size, 0);
+	assert.equal(parseTleFile(`\uFEFF\n${JSON.stringify(bundle, null, 2)}\r\n`).records.length, 2);
+	const [a, b] = bundle.records;
+	assert.throws(() => read({ schema_version: 4 }), /not a TLE bundle that this page supports/);
+	assert.throws(() => read({ records: {} }), /not a TLE bundle/);
+	assert.throws(() => read({ provider: undefined }), /not a TLE bundle/);
+	assert.throws(() => read({ records: [] }), /no satellites/);
+	assert.throws(() => read({ records: [a, a] }), /duplicate ID 25544/);
+	assert.throws(() => read({ records: [a, null] }), /invalid entry/);
+	assert.throws(() => read({ records: [a, { ...b, line2: 5 }] }), /invalid entry/);
+	assert.throws(() => read({ records: [a, { ...b, catalog_id: "43017" }] }), /invalid entry/);
+	assert.throws(() => read({ records: [a] }), /frequencies do not match/);
+	assert.throws(() => read({ profiles: undefined }), /frequencies do not match/);
+	assert.throws(() => parseTleFile(JSON.stringify(bundle).slice(0, -20)), /not a complete JSON bundle/);
+	assert.equal(parseTleFile(SAMPLE).bundle, false);
+});
+
+test("the file chooser offers what the page saves", async () => {
+	const page = await readFile(new URL("../templates/satellite_tle.html", import.meta.url), "utf8");
+	const script = await readFile(new URL("../static/js/tletool.js", import.meta.url), "utf8");
+	const extension = /const filename = `[^`]*(\.\w+)`/.exec(script)[1];
+	assert.ok(/id="satellite-tle-file" accept="([^"]*)"/.exec(page)[1].split(",").includes(extension), extension);
 });
 
 test("rejects malformed, stale, and unselected catalog data", () => {
