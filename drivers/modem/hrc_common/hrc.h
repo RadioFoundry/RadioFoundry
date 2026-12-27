@@ -97,7 +97,8 @@ struct hrc {
 void hrc_attach(hrc_t *dev, const hrc_bus_t *bus, const hrc_chip_t *chip);
 
 // The chip's description. An image has one chip (RFOUNDRY_HRC_CHIP, from the driver in the board's BOARD_DIRS): its
-// description is a constant there, and the link (LTO=1) leaves out what only the other chip does. Host tests run both
+// description is a constant there, and the link (LTO=1) leaves out nearly all of what only the other chip does. Host
+// tests run both
 #ifdef RFOUNDRY_HRC_CHIP
 extern const hrc_chip_t RFOUNDRY_HRC_CHIP;
 #endif

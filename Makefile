@@ -107,8 +107,8 @@ MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
 BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM RX_SETTLES POWER_BUTTON AIR_PCM_TX
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
-# The image's one HR_C chip: its description is a constant (hrc_chip in hrc.h), and the link leaves out the shared code
-# for what only the other chip does
+# The image's one HR_C chip: its description is a constant (hrc_chip in hrc.h), and the link leaves out nearly all
+# the shared code for what only the other chip does
 MCU_DEFS += $(foreach c,hrc5000 hrc6000,$(if $(filter drivers/modem/$(c),$(BOARD_DIRS)),-DRFOUNDRY_HRC_CHIP=$(c)_chip))
 MCU_DEFS += $(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=1)
 MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=0)
