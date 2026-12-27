@@ -67,7 +67,8 @@
 #define POST_TX_HOLD_TICKS	5u	// after a direct transmission: an answer is awaited on our slot timing for 150 ms
 #define SLOT_US			30000u
 #define TC_LOCK_WAIT_US		1000000u	// an aligned start through a repeater waits this long for the slot numbers
-#define TC_LOCK_QUIET_US	540000u	// ... or this long with nothing heard: the repeater dropped as we keyed, to be woken
+#define TC_LOCK_QUIET_US	540000u	// ... or until nothing was heard for this long: the repeater dropped, to be woken
+#define TC_LOCK_MIN_US		300000u	// ... but always this long: the receiver can miss a repeater that is up
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
 #define SYS_STUCK_US		50000u	// a system request pending this long with no handler run: its interrupt was lost
@@ -642,7 +643,7 @@ static void lock_tick(hrc7000_dmr_t *e)
 static bool lock_wait_over(hrc7000_dmr_t *e)
 {
 	uint32_t t = now(e), waited = t - e->t_begin;
-	return waited > TC_LOCK_WAIT_US || (waited > TC_LOCK_QUIET_US && t - e->t_rx > TC_LOCK_QUIET_US);
+	return waited > TC_LOCK_WAIT_US || (waited > TC_LOCK_MIN_US && t - e->t_rx > TC_LOCK_QUIET_US);
 }
 
 static void tx_tick(hrc7000_dmr_t *e)

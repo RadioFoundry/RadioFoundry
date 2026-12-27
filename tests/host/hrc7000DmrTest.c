@@ -2082,19 +2082,24 @@ static void test_tx_repeater_lock(void)
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
 
-	// Nothing on air, so no timeslot interrupt either: refused after 540 ms of that, not sent in our own timing. A burst heard 300 ms
-	// into the wait: 540 ms from there
-	for (int heard = 0; heard < 2; heard++) {
+	// Nothing on air, so no timeslot interrupt either: refused, not sent in our own timing, 540 ms after the last burst
+	// heard and at least 300 ms after the start. The last burst 1 s and 200 ms before the start, and 300 ms after it
+	static const struct { uint32_t before, after, wait; } quiet[] = {
+		{ 1000000u, 0, 300000u }, { 200000u, 0, 340000u }, { 0, 300000u, 540000u }
+	};
+	for (unsigned i = 0; i < sizeof quiet / sizeof quiet[0]; i++) {
 		setup();
 		hrc7000_dmr_run(&eng);
 		hrc7000_dmr_configure(&eng, &cfg);
+		deframe(rti(0, 9, 1, 1, 0, 0));
+		now += quiet[i].before;
 		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
-		if (heard) {
-			now += 300000u;
+		if (quiet[i].after != 0) {
+			now += quiet[i].after;
 			deframe(rti(0, 9, 1, 1, 0, 0));
 			hrc7000_dmr_poll(&eng);
 		}
-		now += 540000u;
+		now += quiet[i].wait;
 		hrc7000_dmr_poll(&eng);
 		CHECK(hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_CONTROL) == 0xC4);
 		now++;
