@@ -110,6 +110,8 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		uint8_t sfr_rx, sfr_cwid;
 		radio_get_sfr_settings(&sfr_rx, &sfr_cwid);
 		dl_text(t, "dmr.sfr_role=%u\ndmr.sfr_rpt=%u\ndmr.sfr_rx=%u\n", d->sfr_role, d->sfr_rpt, sfr_rx);
+		// The modem decodes one copy of an SFR's call at a time (hal_dmr_modem_t.rx_one_copy)
+		dl_text(t, "dmr.sfr_one_copy=%u\n", board.dmr != NULL && board.dmr->rx_one_copy ? 1u : 0u);
 		dl_text(t, "dmr.sfr_cwid=%u\ndmr.sfr_cw=%u\ndmr.sfr_cwid_sent=%u\ndmr.sfr_cwid_cut=%u\n", sfr_cwid, d->sfr_cw,
 			d->sfr_cwid_sent, d->sfr_cwid_cut);
 		if (board.radio->dmr_keying != NULL) {	// how the board keyed DMR bursts (hal_radio_t)

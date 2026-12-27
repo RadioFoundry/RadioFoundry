@@ -280,7 +280,7 @@ static const flow_t flows[] = {
 	{ "P25 home: another talk group", "dlmode:p25", "p25rx:3101234,7,o", "shows=Other_TG:_not_played", 0, false },
 	{ "P25 home: the call ends", "dlmode:p25 p25rx:3101234,7", "p25rxend", "screen=home hides=ID_3101234", 0, false },
 	// Dual watch with A on P25: the pane names the mode, no tone or bandwidth for it
-	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 hides=No_tone hides=12.5k", 2, false },
+	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 shows=NAC_293 hides=No_tone hides=12.5k", 2, false },
 #if CONFIG_P25_TRUNK
 	// A trunked channel: the talk line says what the follower does, never what PTT calls (it is receive only)
 	{ "P25 trunked home: finding the system", "dlmode:p25", "p25t:1", "screen=home shows=Finding_system hides=TG_1",
@@ -531,6 +531,11 @@ static const flow_t flows[] = {
 	{ "11 dual watch: talk on B from #", "quick 7 ctx 3 5 ok", "ctx 1", "dual=1 sel=B uipos=5", 2, false },
 	{ "11 dual watch: the A/B key", "quick 7 ctx 3 5 ok", "abkey", "dual=1 sel=B", 1, false },
 	{ "11 dual watch: PTT keeps it on", "quick 7 ctx 3 5 ok ctx 1", "pttdown wait:1000 pttup wait:1000", "dual=1 sel=B pos=5", 2, false },
+	// The selected channel's level before the receiver has been there, which a typed level is counted from (#1310): B's
+	// own over A's default, and the default over A's own
+	{ "11 dual watch: B's own squelch, not visited", "down chsq:4,2 quick 7 ctx 3 4 ok ctx 1", "quick 2 7 back", "dual=1 sel=B sq=7", 4, false },
+	{ "11 dual watch: B on the default squelch, not visited", "down chsq:0,1 up down expect:sq=1 quick 7 ctx 3 4 ok ctx 1", "quick 2 7 back",
+	  "dual=1 sel=B sq=7", 4, false },
 	{ "11 dual watch: Up moves the selected", "quick 7 ctx 3 5 ok", "up", "dual=1 sel=A pos=4", 1, false },
 	{ "11 dual watch: stop stays on B", "quick 7 ctx 3 5 ok ctx 1", "back back", "dual=0 pos=5", 2, false },
 	// One Back press says how to stop it; it goes on. A second one later is a first press again
@@ -595,15 +600,32 @@ static const flow_t flows[] = {
 #endif
 #if CONFIG_P25
 	{ "11 dual watch modes: P25 VFO", "dlvfo:438800000 dlmode:p25 quick 7", "",
-	  "dual=1 sel=A shows=VFO_P25 hides=VFO_FM", 0, false },
-	{ "11 dual watch modes: P25 channel", "p25 chkind:3,p25 up down quick 7", "", "dual=1 sel=A shows=P25 hides=FM", 0, false },
+	  "dual=1 sel=A shows=VFO_P25 shows=NAC_293 hides=VFO_FM", 0, false },
+	{ "11 dual watch modes: P25 channel", "p25 chkind:3,p25 up down quick 7", "", "dual=1 sel=A shows=P25 shows=NAC_293 hides=FM", 0, false },
+	{ "11 dual watch modes: P25 channel's own NAC", "p25 chkind:3,p25 chcode:3,2A0 up down quick 7", "",
+	  "dual=1 sel=A shows=NAC_2A0 hides=NAC_293", 0, false },
+	{ "11 dual watch modes: another channel, its own NAC",
+	  "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down quick 7 ctx 3 5 ok tune:b", "up",
+	  "dual=1 sel=A uipos=4 shows=NAC_1B7 hides=NAC_2A0", 1, false },
+	{ "11 dual watch modes: another channel, looked at", "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down "
+	  "quick 7 ctx 3 5 ok tune:b up", "tune:a tune:b", "dual=1 sel=A shows=NAC_1B7 hides=NAC_2A0", 0, false },
 	{ "11 dual watch modes: P25 call", "p25 chkind:3,p25 up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=P25_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
+#if CONFIG_YSF
+	{ "11 dual watch modes: YSF VFO's DG-ID", "dlvfo:438800000 dlmode:ysf quick 7", "",
+	  "dual=1 sel=A shows=VFO_YSF shows=DG_00 hides=No_tone", 0, false },
+	{ "11 dual watch modes: a VFO seen after its pane was drawn", "dlvfo:438800000 dlmode:ysf vfokey down up quick 7 "
+	  "ctx 1 vfokey", "tune:a tune:b", "dual=1 sel=B bvfo=1 shows=VFO_YSF shows=DG_00", 0, false },
+	{ "11 dual watch modes: a YSF tile with the receiver on B", "ysf chkind:3,ysf chcode:3,5 chkind:4,ysf chcode:4,12 "
+	  "up down quick 7 tune:b", "quick 8 up ok", "dgid=6 rxdgid=5 dgchan=3", 4, false },
+	{ "11 dual watch modes: YSF channel's DG-ID", "ysf chkind:3,ysf up down quick 7", "",
+	  "dual=1 sel=A shows=YSF shows=DG_00 hides=FM", 0, false },
+#endif
 #if CONFIG_NXDN
 	{ "11 dual watch modes: NXDN VFO", "dlvfo:438800000 dlmode:nxdn quick 7", "",
-	  "dual=1 sel=A shows=VFO_NXDN hides=VFO_FM", 0, false },
-	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN hides=FM", 0, false },
+	  "dual=1 sel=A shows=VFO_NXDN shows=RAN_1 hides=VFO_FM", 0, false },
+	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN shows=RAN_1 hides=FM", 0, false },
 	{ "11 dual watch modes: NXDN call", "nxdn chkind:3,nxdn up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=NXDN_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
@@ -875,6 +897,9 @@ static const flow_t flows[] = {
 	{ "21 a held digit types itself", "ok 5 ok ok quick quick quick quick quick quick quick quick quick quick", "long:7", "showsraw=7_", 1, false },
 	{ "22 new from current settings, saved", "", "ok 5 up up up ok long:ok",
 	  "writes=1 toast=Saved_as_channel_41", 7, true },
+	// The copy of a channel with a squelch level of its own has the level changed for now (#1310)
+	{ "22 new from current settings: the squelch in use", "down chsq:0,2 up down expect:sq=2 quick 2 7 back expect:sq=7",
+	  "ok 5 up up ok long:ok", "toast=Saved_as_channel_41 chsq41=7 chsq2=2", 6, true },
 	// The channel editor's rules (ui.md 2.1). Channel 1 is an FM repeater (146.940, TX 600 kHz below), channel 3 DMR
 	// simplex; on channel 3 the own ID is row 12 and the TX time-out row 17
 	{ "E new RX keeps the repeater offset", "ok 5 up up ok down down down", "ok 1 4 7 0 0 ok",

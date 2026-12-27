@@ -307,8 +307,9 @@ The MMDVM protocol itself is public and is specified separately. The switch work
 - **UART (radios without USB).** Bytes are split into frames by the MMDVM length byte, resynchronizing on 0xE0. A host may
   send frames back to back, so gaps can't be used. Bytes that came with the first request are split the same way.
 - **UDP 3334 (network mode).** A datagram is treated like a USB packet.
-- **Leaving.** In MMDVMHost mode the radio leaves after 20 s without traffic from the host. In BlueDV mode the user
-  leaves. The radio then returns to programming mode. While in hotspot mode, `R`, `W`, `X`, `C` and `D` are not
+- **Leaving.** RadioFoundry leaves after 20 s without traffic from a host that polls. For a host that sends nothing
+  between calls there is no time limit: the user leaves, or the port closes ([mmdvm-protocol.md](mmdvm-protocol.md) 5.1).
+  The radio then returns to programming mode. While in hotspot mode, `R`, `W`, `X`, `C` and `D` are not
   answered.
 
 ## 7. The codeplug image
@@ -415,7 +416,9 @@ them unchanged.
 | 0x1E | 2 | Reserved |
 | 0x20 | 8 | Programming password |
 
-Only the callsign and the DMR ID matter to the firmware. The rest is vendor layout and should be kept.
+Only the callsign and the DMR ID matter to the firmware. The rest should be kept, except that a saved file has the
+programming password, the kill and wake codes (7.3.9) and the boot PIN (7.2) erased
+([channel-modes.md](channel-modes.md) 8).
 The group and private hang bytes (0x18, 0x19) have no unit here. Our firmware reads them as the reply window,
 assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that unit is not confirmed.
 
@@ -449,7 +452,7 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x33 | 1 | flag4: bit 7 power (vendor; superseded by 0x19), bit 6 VOX, bit 5 zone scan skip, bit 4 all-channel scan skip, bit 3 talkaround (unused), bit 2 RX only, bit 1 bandwidth 25 kHz (clear = 12.5 kHz), bit 0 squelch (vendor) |
 | 0x34 | 2 | VFO offset frequency (vendor; qdmr uses it as the VFO TX offset) |
 | 0x36 | 1 | VFO flags: bits 4-7 step index (2.5, 5, 6.25, 10, 12.5, 25, 30, 50 kHz); bits 2-3 offset mode (qdmr) |
-| 0x37 | 1 | Squelch: 0 = the radio's default, 1-21 = level. Values above 21 are read as 10 |
+| 0x37 | 1 | Squelch: 0 = the radio's default, 1-21 = level. Values above 21 are read as 10. RadioFoundry's level is (value + 1) / 2, at most 9, in every mode (FM busy channel lockout uses it, and a scan does on digital channels too). The radio writes a changed level as twice the level and otherwise keeps the byte. No value means always open. In the VFO records the byte is kept and not used |
 
 Location: each coordinate is 24 bits, assembled from its high, middle and low bytes. Bit 23 is the sign (1 = south or
 west). Bits 22-15 are whole degrees. Bits 14-0 are the fraction in 1/10000 degree (0..9999). The location is used for
@@ -486,7 +489,8 @@ The repeater's timeout is the channel TOT, or 180 s when the TOT is 0.
 Channel banks in the flash image: banks 1-7 (channels 129-1024) start at flash image 0x7B1B0. Each bank is a 16 byte
 in-use bitmap followed by 128 channels of 56 bytes (0x1C10 bytes per bank), so channel n (n >= 129) is at
 0x7B1C0 + 16 x ((n-129) / 128) + 56 x (n-129). Bitmaps: bit (k % 8) of byte k / 8 marks the bank's channel k (0-based)
-in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware; keep it as read.
+in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware. The editor keeps it as read from the radio,
+and has it erased in a saved file ([channel-modes.md](channel-modes.md) 8).
 
 #### 7.3.4 Zone (EEPROM 0x8030 + 0xB0 x slot)
 

@@ -184,7 +184,7 @@ test("openFile: a stock dump or backup converts; a RadioFoundry image opens; oth
 	// a firmware-only backup: no codeplug, and the report says what the backup held
 	const fw = await makeBundle(meta, [{ file: "internal-flash.bin", what: "internal-flash", addr: 0x0800C000, data: new Uint8Array(64), complete: true }]);
 	await assert.rejects(openFile("backup.zip", fw), (e) => e.code === "backup_no_codeplug" &&
-		JSON.stringify(e.params) === JSON.stringify({ board: "dm1701", parts: ["internal-flash"], spi: 0 }));
+		JSON.stringify(e.params) === JSON.stringify({ board: "dm1701", parts: ["internal-flash"], size: 0 }));
 
 	const md = new Stock("tyt-md380");
 	md.channel(1, { name: "Ch", mode: "fm", rx: 146520000 });

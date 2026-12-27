@@ -219,6 +219,16 @@ static void test_direct_tx_ref(void)
 	CHECK(uvf_direct_tx_ref(461187500u, 80, 0, &v) && v == 80 + UVF_DIRECT_TX_REF_STEPS);
 	v = 5;
 	CHECK(!uvf_direct_tx_ref(461187500u, 80, -875, &v) && v == 5);
+	// The 32-bit math against the exact formula over the band and either side of the receive offsets
+	for (uint32_t hz = 300000001u; hz < 600000000u; hz += 312497u) {
+		for (int32_t off = -5000; off <= 5000; off += 25) {
+			int64_t step = (int64_t)hz * UVF_REF_TRIM_PPB_PER_STEP / 1000000;
+			int64_t want = UVF_DIRECT_TX_REF_STEPS - (int64_t)off * 1000 / step;
+			bool ok = uvf_direct_tx_ref(hz, 0, off, &v);
+
+			CHECK(ok == (want <= 127 && want >= -128) && (!ok || v == want));
+		}
+	}
 }
 
 static void test_dmr_rx_offset(void)

@@ -6,6 +6,8 @@
 // access, underrun fill, abort and the stall watchdog (docs/spec/modem-hrc7000.md 2-6)
 #include <stdio.h>
 #include <string.h>
+#include "dmr/call/dmr_lc.h"
+#include "fec/crc16.h"
 #include "modem/hrc7000/hrc7000_dmr.h"
 #include "dmr/fec/dmrFec.h"
 
@@ -545,6 +547,101 @@ static void test_keyed_voice_status(void)
 	CHECK(eng.voice_tick == voice_tick);
 }
 
+// Voice heard while we send, from a call whose burst A the chip lost: the unnumbered B starts the count as A. The next A
+// the chip finds by its sync puts the count right, on an encrypted call the positions the keystream needs. A burst lost
+// later doesn't move it, and an A's number left over on the B after it doesn't either
+static void test_keyed_voice_number_restarts(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t out = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &out));
+	hrc7000_dmr_tx_listen(&eng);
+	tick(true);
+	tick(true);
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 1);
+	tick(true);
+	tick(true);	// burst A: no report
+	for (uint8_t n = 1; n < 24; n++) {
+		uint8_t index = (uint8_t)(n % 6u), want = n < 6 ? (uint8_t)(index - 1u) : index;
+		dmr_burst_t b;
+
+		tick(true);
+		tick(true);
+		if (n == 15 || n == 16) {	// D and E lost
+			continue;
+		}
+		memset(&buf[C7_VOICE_RAM], 0x40 + n, DMR_VOICE_BYTES);
+		deframe(index == 0 ? rti(1, 0, 1, 2, 0, 0) - 1u :	// found by its voice sync (1)
+			rti(n == 13 || n == 14 ? 1 : 0, 0, 1, 2, 0, 0) & ~3u);	// 13, 14: B and C with A's number
+		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_VOICE && b.payload[0] == 0x40 + n);
+		CHECK(b.voice_index == want);
+	}
+}
+
+// A voice burst reported as a PI header with a bad CRC while we send: the count goes on
+static void test_keyed_voice_misread_pi(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t out = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &out));
+	hrc7000_dmr_tx_listen(&eng);
+	tick(true);
+	tick(true);
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 1);
+	for (uint8_t n = 0; n < 6; n++) {
+		dmr_burst_t b;
+
+		tick(true);
+		tick(true);
+		memset(&buf[C7_VOICE_RAM], 0x40 + n, DMR_VOICE_BYTES);
+		deframe(n == 0 ? rti(1, 0, 1, 2, 0, 0) - 1u : n == 2 ? rti(0, DMR_BURST_PI_HEADER, 1, 2, 0, 0) | (1u << 26) :
+			rti(0, 0, 1, 2, 0, 0) & ~3u);
+		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1);
+		CHECK(b.kind == (n == 2 ? DMR_BURST_PI_HEADER : DMR_BURST_VOICE) && (n == 2 || b.voice_index == n));
+	}
+}
+
+static void put_pi_header(void)
+{
+	uint8_t pi[12] = { 0x25, 0x10, 0xA5, 1, 2, 3, 4, 0, 0, 9 };
+	uint16_t crc = fec_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI;
+
+	pi[10] = (uint8_t)(crc >> 8);
+	pi[11] = (uint8_t)crc;
+	memcpy(&buf[C7_RX_RAM], pi, sizeof pi);
+}
+
+// A PI header heard while we send, good by its own CRC, opens the slot for the call's voice whatever the chip says of it
+static void test_keyed_pi_good(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t out = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &out));
+	hrc7000_dmr_tx_listen(&eng);
+	tick(true);
+	tick(true);
+	for (int bad = 1; bad >= 0; bad--) {
+		put_pi_header();
+		buf[C7_RX_RAM + 4] ^= (uint8_t)bad;
+		deframe(rti(0, DMR_BURST_PI_HEADER, 1, 2, 0, 0) | (1u << 26));
+		CHECK(eng.listen_voice == (bad == 0));
+	}
+}
+
 static void test_tx_color_code(void)
 {
 	setup();
@@ -637,6 +734,55 @@ static void test_cc_restore(void)
 	hrc7000_dmr_tx_abort(&eng);
 	tick(false);
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
+}
+
+// Voice burst F's embedded field, always from the TX RAM: a null message from key-up, the call's ALG and key ID once
+// its PI header is sent, and a null message again with the next LC header
+static void test_tx_burst_f(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];	// ALG 0x25, key ID 1, as measured on air
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+	const dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 12 };
+	const dmr_tx_burst_t p = { .kind = DMR_BURST_PI_HEADER, .len = 12, .payload = { 0x25, 0x10, 1 } };
+	const uint8_t *f = &buf[C7_TX_RAM + 0x29];
+
+	setup();
+	hrc7000_dmr_run(&eng);
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(f, null_f, 4) == 0);
+
+	// The PI header names the key, and the voice after it doesn't touch the field: two superframes
+	CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, &p));
+	for (int i = 0; i < 6 && memcmp(f, field, 4) != 0; i++)
+		tick(true);
+	CHECK(memcmp(f, field, 4) == 0);
+	for (int i = 0; i < 12; i++) {
+		dmr_tx_burst_t v = voice((uint8_t)(i % 6), 0x11);
+
+		CHECK(hrc7000_dmr_tx_queue(&eng, &v));
+		tick(true);
+		tick(true);
+		CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(f, field, 4) == 0);
+	}
+
+	// The next call in the same transmission (a repeater's hang time): its LC header ends the key
+	CHECK(hrc7000_dmr_tx_queue(&eng, &h));
+	for (int i = 0; i < 4; i++)
+		tick(true);
+	CHECK(memcmp(f, null_f, 4) == 0);
+
+	// A new transmission starts without a key, also with no header sent (a repeat of a call joined late)
+	CHECK(hrc7000_dmr_tx_queue(&eng, &p));
+	for (int i = 0; i < 4; i++)
+		tick(true);
+	CHECK(memcmp(f, field, 4) == 0);
+	hrc7000_dmr_tx_abort(&eng);
+	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++)
+		tick(true);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(f, null_f, 4) == 0);
 }
 
 static void test_tx(void)
@@ -1423,6 +1569,46 @@ static void test_prompt_push(void)
 	CHECK(!hrc7000_prompt_push(&dev, s) && buf[C7_PROMPT_FIFO] == 0);
 }
 
+// A call heard before we key (an SFR keys after an AES call's PI header): its voice comes while we send, and its slot has
+// the voice-access flag from our first listen slot on. Not after a call that ended, nor through a repeater
+static void test_listen_to_a_call_heard_before(void)
+{
+	static const struct {
+		uint8_t kind[2];
+		bool repeater;
+		uint32_t ctl;
+	} cases[] = {
+		{ { DMR_BURST_VOICE_LC_HEADER, DMR_BURST_PI_HEADER }, false, 0x8040 },
+		{ { DMR_BURST_CSBK, DMR_BURST_PI_HEADER }, false, 0x8040 },	// its voice headers heard before a restart
+		{ { DMR_BURST_VOICE_LC_HEADER, DMR_BURST_TERMINATOR_LC }, false, 0x40 },
+		{ { DMR_BURST_CSBK, DMR_BURST_CSBK }, false, 0x40 },
+		{ { DMR_BURST_VOICE_LC_HEADER, DMR_BURST_PI_HEADER }, true, 0x40 },
+	};
+
+	for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+		setup();
+		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = cases[c].repeater };
+		hrc7000_dmr_configure(&eng, &cfg);
+		hrc7000_dmr_run(&eng);
+		for (int n = 0; n < 2; n++) {
+			tick(false);
+			tick(false);
+			put_pi_header();
+			deframe(rti(0, cases[c].kind[n], 1, 2, 0, 0));
+		}
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+		dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 9, .sync_override = DMR_SYNC_TS2 };
+		CHECK(hrc7000_dmr_tx_queue(&eng, &h));
+		hrc7000_dmr_tx_listen(&eng);
+		tick(true);
+		tick(true);
+		if (REG(C7_LAYER2_TXRX_CTRL) != cases[c].ctl) {
+			printf("FAIL a call heard before we key, case %u: TXRX_CTRL %x\n", c, (unsigned)REG(C7_LAYER2_TXRX_CTRL));
+			failures++;
+		}
+	}
+}
+
 // An SFR's repeat: the send sync follows each burst's family (MS when none is asked), and with tx_listen the other
 // slot is received between our bursts; without it, nothing is taken while sending
 static void test_tx_sync_and_listen(void)
@@ -1487,6 +1673,178 @@ static void test_tx_sync_and_listen(void)
 	hrc7000_dmr_tx_listen(&eng);	// not sending: ignored
 	CHECK(!eng.tx_listen);
 	count_kind(0xFF, NULL);
+}
+
+// A burst heard right after one of ours, on a board whose receiver settles in it (BOARD_RX_SETTLES, modem-hrc7000.md
+// 5.4): through its first half the symbols grow and the caller's frequency offset fades out of them, so the chip
+// slices some wrong. The tap's second area holds the soft values
+#define SETTLE_SYMS	54	// those before the middle field
+static uint8_t settle_air[27];	// the voice sent
+
+// Symbol k's soft value: an inner one 1.5 growing to 6.4 (8 if the receiver settled before the burst: size under 0), an
+// outer one three times that, all of it size percent; ofs at the burst's start falls to 0 at the middle field. Some of the last bit is noise
+static int settle_value(int k, int size, int ofs, unsigned seed)
+{
+	int dibit = (settle_air[k / 4] >> (6 - 2 * (k % 4))) & 3;
+	int inner = size < 0 ? 8 * 32 * -size / 100 : k >= SETTLE_SYMS ? 8 * 32 : (48 + 3 * k) * size / 100;
+	int x = ((dibit & 1) ? 3 : 1) * inner * ((dibit & 2) ? 1 : -1);
+	if (k < SETTLE_SYMS && size > 0) {
+		x += ofs * 32 * (SETTLE_SYMS - k) / SETTLE_SYMS;
+	}
+	x += (int)((seed * 2654435761u + (unsigned)k * 40503u) >> 16) % 33 - 16;
+	return x < 0 ? -((16 - x) / 32) : (x + 16) / 32;
+}
+
+// Both areas hold those before the middle field, the first with six bits a value; the chip's reading into chip
+static void settle_put(uint8_t chip[27], int size, int ofs, unsigned seed)
+{
+	memcpy(chip, settle_air, 27);
+	for (int k = 0; k < SETTLE_SYMS; k++) {
+		int x = settle_value(k, size, ofs, seed), sh = 6 - 2 * (k % 4);
+		uint8_t v = (uint8_t)(x > 0 ? 0x40 | (-x & 0x3F) : -x);
+		buf[C7_RX_RAM + 0x1C8 + 48 + 2 * k] = v;
+		buf[C7_RX_RAM + 0x48 + 48 + 2 * k] = v & 0x3F;
+		chip[k / 4] = (uint8_t)((chip[k / 4] & ~(3 << sh)) | ((x > 0 ? 2 : 0) | (x > 16 || x < -16)) << sh);
+	}
+}
+
+static int settle_wrong(const uint8_t *voice)
+{
+	int n = 0;
+	for (int i = 0; i < 27; i++) {
+		n += __builtin_popcount((unsigned)(voice[i] ^ settle_air[i]));
+	}
+	return n;
+}
+
+// The engine sending for ticks (0: not), our second burst left empty or not, ready to report a voice burst
+static void settle_setup(int ticks, bool gap)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	tick(false);
+	if (ticks != 0) {
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+		dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 9 };
+		dmr_tx_burst_t empty = { .kind = DMR_BURST_EMPTY };
+		CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, gap ? &empty : &h) &&
+		      hrc7000_dmr_tx_queue(&eng, &h));
+		hrc7000_dmr_tx_listen(&eng);
+		for (int i = 0; i < ticks; i++) {
+			tick(true);
+		}
+	}
+	count_kind(0xFF, NULL);
+}
+
+// The voice reported for the chip's reading, whether it was sliced again
+static bool settle_report(const uint8_t chip[27], dmr_burst_t *b)
+{
+	memcpy(&buf[C7_VOICE_RAM], chip, 27);
+	deframe(rti(1, 0, 1, 2, 1, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, b) == 1 && b->kind == DMR_BURST_VOICE);
+	bool again = eng.st.rx_settle != 0u;
+	hrc7000_dmr_tx_abort(&eng);
+	tick(true);
+	count_kind(0xFF, NULL);
+	return again;
+}
+
+static void test_tx_listen_settle(void)
+{
+	static const struct {
+		const char *what;
+		int ticks;		// since our transmission began: our first burst is on air from tick 1 to 2; 0 not sending
+		// What the second area holds. TAP_GAP: this burst, and the slot after our first burst was left empty
+		enum { TAP_THIS, TAP_OTHER, TAP_OTHER_END, TAP_SETTLED, TAP_STRONG, TAP_EMPTY, TAP_RESIDUE, TAP_GAP } tap;
+		bool again;
+		bool steady;		// dev.rx_settles left off
+	} cases[] = {
+		{ "right after ours", 4, TAP_THIS, true, false },
+		{ "after an empty slot of ours", 4, TAP_GAP, true, false },
+		{ "another burst in the second area", 4, TAP_OTHER, false, false },
+		{ "another burst from the second voice frame on", 4, TAP_OTHER_END, false, false },
+		{ "nothing in the second area", 4, TAP_EMPTY, false, false },
+		{ "only noise in the second area", 4, TAP_RESIDUE, false, false },
+		{ "settled", 4, TAP_SETTLED, false, false },
+		{ "soft values over 31", 4, TAP_STRONG, true, false },
+		{ "before our first burst", 2, TAP_THIS, false, false },
+		{ "nothing being sent", 0, TAP_THIS, false, false },
+		{ "an RF section not known to settle", 4, TAP_THIS, false, true },
+	};
+	uint8_t chip[27];
+	dmr_burst_t b;
+
+	for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+		settle_setup(cases[c].ticks, cases[c].tap == TAP_GAP);
+		dev.rx_settles = !cases[c].steady;
+		for (int i = 0; i < 27; i++) {
+			settle_air[i] = (uint8_t)(0x9Au + 0x47u * (unsigned)i);
+		}
+		settle_put(chip, cases[c].tap == TAP_SETTLED ? -100 : cases[c].tap == TAP_STRONG ? 170 : 100, 0, c);
+		for (int i = 0; i < 9 && cases[c].tap == TAP_OTHER; i++) {
+			chip[i] ^= 0x88u;
+		}
+		if (cases[c].tap == TAP_OTHER_END) {
+			chip[9] ^= 0x88u;
+		}
+		if (cases[c].tap == TAP_EMPTY || cases[c].tap == TAP_RESIDUE) {	// 2: too small to check a sign
+			memset(&buf[C7_RX_RAM + 0x1C8], cases[c].tap == TAP_EMPTY ? 0 : 2, 264);
+		}
+		bool again = settle_report(chip, &b);
+		if (again != cases[c].again || memcmp(b.payload, again ? settle_air : chip, 27) != 0) {
+			printf("FAIL settling receiver, %s: sliced again %d, %d bits wrong\n", cases[c].what, again,
+			       settle_wrong(b.payload));
+			failures++;
+		}
+	}
+
+	// Callers off frequency by up to 1.2 kHz (1 at the burst's start for each 100 Hz) and with less or more deviation:
+	// silence, the same frame three times, and other voice
+	static const int sizes[] = { 75, 90, 100, 110, 133 };
+	static const uint8_t silence[9] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
+	for (int at = 0; at < 25 * 5; at++) {
+		int wrong = 0, most = 0, read = 0, ofs = at / 5 - 12, size = sizes[at % 5];
+		for (unsigned n = 0; n < 40; n++) {
+			settle_setup(4, false);
+			dev.rx_settles = true;
+			for (unsigned i = 0; i < 27; i++) {
+				settle_air[i] = n < 8 ? silence[i % 9] : (uint8_t)(((n * 27u + i + 1u) * 2654435761u) >> 21);
+			}
+			settle_put(chip, size, ofs, n);
+			CHECK(settle_report(chip, &b));
+			int w = settle_wrong(b.payload);
+			wrong += w;
+			most = w > most ? w : most;
+			read += settle_wrong(chip);
+		}
+		if (most > 3 || read < 40 * 8) {
+			printf("FAIL settling receiver, offset %d, size %d: %d bits wrong in 40 bursts, %d in one; the chip's reading "
+			       "%d\n", ofs, size, wrong, most, read);
+			failures++;
+		}
+	}
+	// A receiver that settled before the burst: never worse than the chip's reading, and right with little deviation too,
+	// where the chip reads outer symbols as inner ones
+	static const int settled[] = { 65, 70, 75, 90, 100, 110, 133 };
+	for (unsigned n = 0; n < 7 * 40; n++) {
+		settle_setup(4, false);
+		dev.rx_settles = true;
+		for (unsigned i = 0; i < 27; i++) {
+			settle_air[i] = n < 40 ? silence[i % 9] : (uint8_t)(((n * 27u + i + 1u) * 2654435761u) >> 21);
+		}
+		settle_put(chip, -settled[n % 7], 0, n);
+		(void)settle_report(chip, &b);
+		if (settle_wrong(b.payload) != 0) {
+			printf("FAIL settled receiver, size %d: %d bits wrong, the chip's reading %d\n", settled[n % 7],
+			       settle_wrong(b.payload), settle_wrong(chip));
+			failures++;
+		}
+	}
+	dev.rx_settles = false;
 }
 
 // A BS's outbound RC burst heard while we send (ETSI TS 102 361-1 6.4.2): no sync, so the chip reports nothing. The
@@ -1597,18 +1955,19 @@ static void test_tx_aligned(void)
 		REG(C7_LAYER2_SLOTON) = 0;
 		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, same_ts ? 1 : 2, DMR_ACCESS_IMPOLITE));
 		CHECK(REG(C7_LAYER2_CONTROL) == 0xC0 && REG(C7_LAYER2_SLOTON) == 0x25);
+		CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0);
 		hrc7000_dmr_tx_listen(&eng);
-		CHECK(REG(C7_LAYER2_CONTROL) == 0xC0);
+		CHECK(REG(C7_LAYER2_CONTROL) == 0xC0 && REG(C7_LAYER2_TXRX_CTRL) == 0x8040);	// the next inbound slot is heard
 		dmr_tx_burst_t a = voice(0, 0x11);
 		CHECK(hrc7000_dmr_tx_queue(&eng, &a));
 		REG(C7_LAYER2_STATUS) = 1u << 31;	// the coming slot: chip slot 1, the received one
 		tick(true);
-		CHECK(REG(C7_LAYER2_TXRX_CTRL) == (same_ts ? 0x80u : 0x40u));
+		CHECK(REG(C7_LAYER2_TXRX_CTRL) == (same_ts ? 0x80u : 0x8040u));
 		// What the HIL test reads (diag txh): the first TX tick a slot after the last receive one, b31 and whether
 		// the next slot was ours
 		CHECK(eng.st.txa_rx_us == 300 && eng.st.txa_est == (same_ts ? 3u : 1u));
 		tick(true);
-		CHECK(REG(C7_LAYER2_TXRX_CTRL) == (same_ts ? 0x40u : 0x80u));
+		CHECK(REG(C7_LAYER2_TXRX_CTRL) == (same_ts ? 0x8040u : 0x80u));
 		hrc7000_dmr_tx_abort(&eng);
 		tick(true);
 		count_kind(0xFF, NULL);
@@ -1704,6 +2063,20 @@ static void test_tx_repeater_lock(void)
 		rejected += count_kind(DMR_EV_TX_REJECTED, NULL);
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
+
+	// The repeater fades in the wait: the receiver restarts, and burst F's field still comes from our RAM
+	setup();
+	hrc7000_dmr_run(&eng);
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	deframe(rti(0, 9, 1, 1, 0, 0));
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+	uint32_t restarts = eng.st.rx_restarts;
+	for (int i = 0; i < 18; i++) {
+		tick(false);
+	}
+	CHECK(eng.st.rx_restarts != restarts);
+	CHECK(hrc7000_dmr_is_transmitting(&eng) && REG(C7_VOICE_EMB_CTRL) == 0x00);
 }
 
 // A direct mode station with BS sync (a simplex hotspot) keys every other slot with no CACH, so the TC the chip reports
@@ -2199,13 +2572,19 @@ int main(void)
 	test_rx_call_left_open();
 	test_cc_any();
 	test_keyed_voice_status();
+	test_keyed_voice_number_restarts();
+	test_keyed_voice_misread_pi();
+	test_keyed_pi_good();
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();
+	test_tx_burst_f();
 	test_tx_end_hold();
 	test_tx_edges();
 	test_lost_requests();
 	test_tx_sync_and_listen();
+	test_listen_to_a_call_heard_before();
+	test_tx_listen_settle();
 	test_tx_listen_rc();
 	test_tx_aligned();
 	test_tx_repeater_lock();

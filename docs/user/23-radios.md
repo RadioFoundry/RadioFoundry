@@ -18,7 +18,7 @@ and what has been checked on it.
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Broadcast FM receive, analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
-| [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
+| [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional and trunked, Phase 1 and 2), NXDN, YSF and DMR Tier III trunking on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
 <!-- end generated -->
 
@@ -156,7 +156,7 @@ The Codeplug Editor converts these when you open them ([Files](04-programming.md
 |---|---|---|
 | DM-1701, RT84 | The web installer's backup, a dump of the radio's data flash | The manufacturer's MD-UV380 family CPS file (`.rdt`): `dmrconf decode --manufacturer --radio dm1701 FILE.rdt FILE.yaml`, then open the YAML |
 | MD-380, MD-390, RT3 | The web installer's backup, a dump of the radio's data flash, the manufacturer's CPS file (`.rdt`) | |
-| DM-32UV | The web installer's backup taken on the stock firmware, its `data-memory.bin` or `original-channels.bin` (the first 84 channels) | Past 84 channels, or offline: `tools/backup_codeplug.py BACKUP.zip -o DIR`, then open `DIR/<name>-ported.yaml` ([From a web installer backup](19-moving-from-stock-dm32.md#from-a-web-installer-backup)) |
+| DM-32UV | The web installer's backup taken on the stock firmware, its `data-memory.bin` or `original-channels.bin` (all its channels, up to 1024) | Offline: `tools/backup_codeplug.py BACKUP.zip -o DIR`, then open `DIR/<name>-ported.yaml` ([From a web installer backup](19-moving-from-stock-dm32.md#from-a-web-installer-backup)) |
 
 ## Baofeng DM-1701
 
@@ -287,7 +287,7 @@ Tested on one DM-1701, on air against the SDR bench where RF is involved:
 | DMR data | Text messages, call alert, radio check, emergency, all both ways |
 | Scan | Zone scan (including stopping for DMR calls), VFO band scan, dual watch (the core alternating two channels of one zone; [dual watch](12-scan.md#dual-watch) with any zone and the VFO is not yet) |
 | Hotspot | Voice and data calls both ways. MMDVM SFR repeats a whole call, about 210 ms after the original instead of the intended 90 ms |
-| Standalone SFR | As a user: talks through a DM-32UV repeater and plays its calls whole. It hears one copy of a call at a time, so **SFR receive** "First copy" and "Dual-path RX" only switch to the other copy between calls, never mix them |
+| Standalone SFR | As a user: talks through a DM-32UV repeater and plays its calls whole. The radio hears one copy of a call at a time, the talker's where the talker is in range and the repeater's elsewhere, whatever **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only |
 | APRS | Packets sent on FM and over DMR decode off air |
 | Power | Battery saver: it cycles when idle, and monitor and an incoming call wake it |
 | Programming | Codeplug reads and writes with qdmr's protocol (`tools/cps_client.py`) |
@@ -472,6 +472,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
+  **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
   FM and DMR voice on air are not yet: treat those as untested.
 
@@ -983,7 +985,8 @@ An AT32 radio can still get its original firmware back: `rfoundry restore-stock 
 
 A handheld for 902-928 MHz with a 16-position channel knob, two side keys and no display. FM receive with CTCSS
 and DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, and APRS transmit work on the radio.
-DMR speech to the speaker isn't checked yet ([hardware and bring-up state](../spec/hardware-rt10.md#9-bring-up-state)).
+P25, NXDN, YSF and trunked channels (P25 Phase 1 and 2, and DMR Tier III) work too, on channels programmed from the computer
+([hardware and bring-up state](../spec/hardware-rt10.md#9-bring-up-state)).
 
 ### Installing on the RT10
 
@@ -1014,6 +1017,12 @@ The cable line is stuck low. The radio won't transmit until the line is released
 
 A programming cable can hold the line low by itself. Then the flash starts whenever that cable is in and stops when it is pulled out, and the radio receives nothing from the computer: use another cable ([Installing](02-installing.md#if-something-goes-wrong)).
 
+### Receiving outside 902-928 MHz
+
+The RT10 also receives on channels programmed from 16 to 575 MHz and from 719 to 1000 MHz, except in and next to the
+US cellular bands (824-849 and 869-894 MHz). The radio can't transmit there. Its receiver is built for 902-928 MHz, so
+expect to hear only strong signals elsewhere. The radio has no AM reception, so aircraft on 108-137 MHz can't be heard.
+
 ### What the RT10 lacks today
 
 - The network over the programming cable (PPP) and the services on it. The cable's line latches when the computer
@@ -1031,7 +1040,8 @@ A programming cable can hold the line low by itself. Then the flash starts whene
 Covers the TYT MD-9600 and the Retevis RT90, a mobile radio. **In testing.** One image serves every board revision. V1-V3 boards
 (original firmware V06.xx) have been tested on a radio: FM and DMR receive and transmit on both bands. V4 (V16.xx)
 boards have not. On one V4A/V5 (V26.xx) radio DMR transmit drops out ([#750](https://github.com/RadioFoundry/RadioFoundry/issues/750)),
-so receive or transmit may not work on these boards. SFR is not supported yet.
+so receive or transmit may not work on these boards. SFR is not fully supported yet: a
+V1-V3 radio used as a repeater loses part of the repeated voice.
 
 The radio detects a V4A/V5 board by itself. It can't tell a V1-V3 board from a V4, so on those it asks once: the home
 screen says "Set: Board revision" and the radio won't transmit until you set it under Settings > Advanced > Hardware >
@@ -1106,6 +1116,8 @@ make BOARD=md9600 CONFIG_HOTSPOT_SPLIT=y
 ```
 
 - No air band or broadcast receiver, and no vibration motor.
+- As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
+  **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 
 ## Radioddity GD-88
 
@@ -1114,8 +1126,8 @@ runs the display, keys, PTT, transmitter, GPS and FM broadcast receiver. The sec
 listens at the same time as the first, so both VFOs can receive at once. **In development:** there is no release for
 this radio yet.
 
-GD-88 units differ in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer.
-RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
+GD-88 units have a 320x240 or a 220x176 screen, and RadioFoundry detects which one is fitted. They also differ
+in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer. RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
 AT1141 has been tested. **Settings > About** lists the RF chips of the main receiver (RF chip lines); the second
 receiver's chips are not shown.
 
