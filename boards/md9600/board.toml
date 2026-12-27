@@ -57,6 +57,18 @@ stock_versions = [
 ]
 backup = { stock = "none", rfoundry = "full", spi_size = 0x1000000 }
 
+[[flash.protect]]
+mem = "secreg"
+start = 0x0
+end = 0x200
+what = "factory calibration in security registers 1 and 2 (hardware-md9600.md 11.1)"
+
+[[flash.protect]]
+mem = "secreg"
+start = 0x200
+end = 0x300
+what = "factory option block in security register 3: band edges, backlight type (hardware-md9600.md 11.1)"
+
 [flash.bootloader]
 steps = [
 	"Disconnect the radio's DC power cable (the power key alone is not enough) and connect the USB cable to the mini-USB port on the rear.",
