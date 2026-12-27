@@ -303,11 +303,15 @@ def monitor(n=21):
         Step("arrive, slot 1 and its talk group (120 ms)", 9.6, "RA", ("a",), monitor=True, tg=OTHER_TG),
         Step("arrive, the other slot (180 ms)", 12.9, "RB", ("b",), monitor=True),
         Step("arrive, slot 1 (240 ms)", 16.2, "RA", ("a",), monitor=True)), 19.4)
-    calls = {"o": Call(n + 6, "repeater", "B", at(25), 504, OTHER_TG, 2)}
-    other = Run("monitor and the other slot", calls, (
+    calls = {"o": Call(n + 6, "repeater", "B", at(25), 504, OTHER_TG, 2),
+             "own": Call(n + 11, "repeater", "B", at(195), 378)}
+    other = Run("monitor, the other slot and the channel's own calls", calls, (
         Step("monitor off, the other slot's call", 0, "RB"),
         Step("monitor on during the other slot's call", 4.2, "RB", ("o",), monitor=True),
-        Step("monitor off during the other slot's call", 7.6, "RB")), 10.4)
+        Step("monitor off during the other slot's call", 7.6, "RB"),
+        Step("monitor off, a call to the channel's talk group", 10.4, "RB", ("own",)),
+        Step("monitor on during that call", 14.4, "RB", ("own",), monitor=True, goes_on=True),
+        Step("monitor off during that call, on to its end", 16.9, "RB", ("own",), goes_on=True)), 20.7)
     calls = {"t1": Call(n + 7, "repeater", "B", at(25), 270, OTHER_TG),
              "t2": Call(n + 8, "repeater", "B", at(61), 450, OTHER_TG_2, 2),
              "t3": Call(n + 9, "repeater", "B", at(169), 396, OTHER_TG),
