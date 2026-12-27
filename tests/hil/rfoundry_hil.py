@@ -32,7 +32,8 @@ from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radi
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
                        DATA_OP_RADIO_CHECK, DATA_OP_SMS, DETOUR, DMR_DATA, KEY, OP_CHANNEL_STEP, OP_CLEAR_TEMP,
                        OP_DMR_FIELDS, OP_NXDN, OP_P25, OP_SETTING, OP_TONE_BURST, OP_VFO, OP_VFO_COPY, OP_VFO_SET,
-                       OP_VFO_STEP, OP_YSF, OP_ZONE, OP_ZONE_POS, PTT, RADIO, T3)
+                       OP_VFO_STEP, OP_YSF, OP_ZONE, OP_ZONE_POS, PTT, RADIO, ST_UNAVAILABLE,
+                       T3)
 
 
 # Layer 1 of the TX guard (README.md, "Transmit frequencies"): with --allow-rf, every debug link request that keys the
@@ -1048,6 +1049,14 @@ class Radio:
             yield
 
     # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
+    def vfo_sfr_clear(self, sections=("channel",)):
+        """No SFR role on the VFO, which the radio is in. The role is kept with the VFO's settings: one left behind
+        outlives a restart and an update, and the VFO then takes no plain DMR call. Sent until it holds, as a radio
+        that is transmitting (a repeater role after a call) ignores the request. Returns the view of sections, which
+        "channel" is one of"""
+        return self._req_until(lambda: self.link.vfo_sfr_byte(0), lambda x: x.get("ch.sfr") == "0,0",
+                               "no SFR role on the VFO", timeout=10.0, sections=sections)
+
     def _kept(self, state=None, clear=False):
         """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
         nothing of the radio's to disk. A run killed before its end leaves the VFO on the DMR test channel"""
@@ -1102,7 +1111,8 @@ class Radio:
         One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
         code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
         fixture puts them back at the end of the session (a run killed before then leaves the DMR test channel).
-        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target)."""
+        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target). An SFR role
+        stored on the VFO is cleared for good."""
         import hil_config
         cfg = hil_config.CONFIG
         if hz is None:
@@ -1130,6 +1140,14 @@ class Radio:
                         "ts": as_int(v.get("ch.timeslot")), "power": as_int(v.get("power")),
                         "target": as_int(v.get("dmr.target_id")) if v.get("mode") == "dmr" else None,
                         "private": v.get("dmr.target_private") == "1"})
+        if v.get("ch.sfr", "0,0") != "0,0":
+            try:
+                role = v["ch.sfr"]
+                v = self.vfo_sfr_clear(("core", "dmr", "channel"))
+                print(f"the VFO had an SFR role stored (ch.sfr={role}), left by an earlier run or set by hand: cleared")
+            except DebugLinkError as e:
+                if e.status != ST_UNAVAILABLE:      # built without CONFIG_SFR: the role does nothing there
+                    raise
         if (v.get("rx_hz"), v.get("tx_hz")) != (str(hz), str(hz)):      # simplex, whatever split the VFO had
             v = self._req_until(lambda: L.vfo_set(hz), lambda x: (x.get("rx_hz"), x.get("tx_hz")) == (str(hz), str(hz)),
                                 f"the VFO on {hz / 1e6} MHz, simplex", sections=("core", "dmr"))

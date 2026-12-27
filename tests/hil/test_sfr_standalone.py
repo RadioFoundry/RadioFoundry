@@ -4,8 +4,8 @@
 group call on the channel's timeslot with direct mode sync. The tests judge by the radio's own counters (sfr.*,
 dmr.*, call.*), not the SDR. They take a channel with the role on --sfr-freq (default --dmr-freq) in any zone, set
 in the codeplug. Without one the --radio-port radio's DMR VFO takes the role (RADIO op 38) on that frequency with the
-bench color code, one frequency; its frequency, mode, color code and role are put back after the test (the talker and
-listener of the chain test still need channels). Every setting they change is put back.
+bench color code, one frequency; its frequency, mode and color code are put back after the test and the role is
+cleared (the talker and listener of the chain test still need channels). Every other setting they change is put back.
 
 test_sfr_repeater_quality (rf, radio_tx, bench_service): a repeater-role channel (Rpt or Rpt Moto) repeats a 4
 superframe call. Pass: at least 19 bursts repeated (18 voice and a header); the inbound frames the runner decoded
@@ -75,40 +75,45 @@ def _vfo_restore(radio):
 
 def _vfo_role(radio, hz, role, cc, tg=None):
     """The DMR VFO on hz, one frequency, color code cc, with the SFR role (RADIO op 38, docs/spec/sfr.md 4) and, with
-    tg, talking to that talkgroup; its dmr view, or skip. The VFO's frequency, mode, tones (vfo_session), color code,
-    role and target are put back after the test."""
+    tg, talking to that talkgroup; its dmr view, or skip. The VFO's frequency, mode, tones (vfo_session), color code
+    and target are put back after the test, and the role is always cleared: one found here is what a failed teardown
+    left."""
     L = radio.link
     stack = _vfo_back
     stack.enter_context(radio.vfo_session())       # in the VFO, FM, no tones
     ch = radio.view(["channel"])
     if "ch.sfr" not in ch:
         skip("not_built", "the firmware has no VFO SFR role (ch.sfr missing)")
-    old_sfr, old_cc = ch["ch.sfr"], ch.get("ch.color_code")
-    role_set = []      # the role op went through: only then put the old role back
+    old_cc = ch.get("ch.color_code")
+    role_sent = []      # the role op may have gone through, its answer or not
 
-    def back():
-        if radio.core().get("vfo") != "1":
-            radio._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-        if role_set:
-            L.vfo_sfr_byte(int(old_sfr.split(",")[0]))
-            radio.wait_for(lambda v: v.get("ch.sfr") == old_sfr, 5, sections=("channel",), what="VFO SFR role back")
+    def cc_back():
         if old_cc is not None and radio.view(["channel"]).get("ch.color_code") != old_cc:
             radio._req_until(lambda: L.dmr_fields(mode="dmr", cc=int(old_cc)),
                              lambda v: v.get("mode") == "dmr", "VFO color code back")
-    stack.callback(back)        # before vfo_session's own (the mode back last)
+
+    def role_off():
+        if radio.core().get("vfo") != "1":      # the view's channel is the VFO only in the VFO
+            radio._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
+        if role_sent:
+            radio.vfo_sfr_clear()
+    # Last in, first out, each one run whatever another raises, and all before vfo_session's own (the mode back last)
+    stack.callback(cc_back)
+    stack.callback(role_off)
     radio._req_until(lambda: L.vfo_set(int(hz)), lambda v: v.get("rx_hz") == str(int(hz)), "VFO frequency")
     radio._req_until(lambda: L.dmr_fields(mode="dmr", cc=int(cc)), lambda v: v.get("mode") == "dmr", "DMR VFO")
     ch = radio.view(["channel"])
     if ch.get("ch.tx_hz") != ch.get("ch.rx_hz"):
         skip("state", f"the VFO has a split (TX {int(ch['ch.tx_hz']) / 1e6:.5f} MHz): an SFR role needs one frequency")
+    role_sent.append(True)
     try:
         L.vfo_sfr(role, inbound_ts=1)
     except DebugLinkError as e:
         # The view shows a channel's SFR bytes on every build; the op itself needs CONFIG_SFR
         if e.status == ST_UNAVAILABLE:
+            role_sent.clear()
             skip("not_built", "built without the SFR (VFO SFR op unavailable)")
         raise
-    role_set.append(True)
     d = radio.wait_for(lambda v: v.get("dmr.sfr_role") == str(role), 5, sections=("dmr",),
                        what=f"VFO SFR role {role}")
     if tg is not None:
