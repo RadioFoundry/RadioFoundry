@@ -4398,6 +4398,47 @@ static void rx_two_slots(const uint8_t a[9], uint8_t cc_a, int8_t ts_a, const ui
 }
 
 // Digital monitor through a repeater: either slot and any color code, one call at a time; PTT keeps the channel's
+// Digital monitor turned on mid-call, or a channel tuned to mid-call with it on: a packet modem plays such a call only
+// on its own slot, so the lock follows the call and both slots are heard again after it. A call heard from its header
+// plays with both
+static void test_monitor_late_entry_slot(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 0;
+
+	mk_lc(lc, 0, 4444, 3101001);
+	c.rmo = true;
+	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;
+	for (int8_t ts = 1; ts <= 2; ts++) {
+		for (int header = 0; header < 2; header++) {
+			setup(&c);
+			CHECK(sim.locked_ts == 0);
+			if (header) {
+				rx_header(lc, 1, ts, DMR_SYNC_BS, false);
+				run_ms(60);
+			}
+			for (int i = 0; i < 18; i++) {
+				rx_voice((uint8_t)(i % 6), 1, ts, DMR_SYNC_BS, &frame, i % 6 == 5 ? lc : NULL, false);
+				run_ms(60);
+			}
+			CHECK(sink_log.begins == 1 && V()->rx_ts == ts && V()->caller.late_entry == !header);
+			CHECK(sim.locked_ts == (header ? 0 : ts));
+			rx_header(lc, 1, ts, DMR_SYNC_BS, true);
+			run_ms(60);
+			CHECK(sink_log.ends == 1 && sim.locked_ts == 0);
+		}
+	}
+	// A receiver kept on both slots for another reason stays there
+	c.both_slots = true;
+	setup(&c);
+	for (int i = 0; i < 18; i++) {
+		rx_voice((uint8_t)(i % 6), 1, 2, DMR_SYNC_BS, &frame, i % 6 == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 1 && sim.locked_ts == 0);
+}
+
 static void test_monitor_both_slots(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -6267,6 +6308,7 @@ int main(void)
 	test_modem_color_code();
 	test_reconfigure();
 	test_monitor_both_slots();
+	test_monitor_late_entry_slot();
 	test_tx_alias();
 	test_tx_alias_late_entry();
 	test_alias_formats();
