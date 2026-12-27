@@ -156,7 +156,7 @@ def in_time(changes, calls, lead_s):
     for due, done, chan in changes:
         for c in calls:
             if c.chan == chan and due < c.voice_s(leads[chan])[1] < done + JOIN_S + CLOCK_S + JUDGED_S:
-                bad.append(f"the change to {chan} due at {due:.1f} s was came at {done:.1f} s: too late to hear the "
+                bad.append(f"the change to {chan} due at {due:.1f} s came at {done:.1f} s: too late to hear the "
                            f"call from {c.src}")
     return bad
 
