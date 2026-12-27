@@ -13,7 +13,9 @@ JOIN_S = 1.5        # a call joined after its start plays, and shows its talker,
 SETTLE_S = 0.6      # after leaving a call or its end: the voice queue (160 ms) and the display's last update
 CLOCK_S = 0.3       # how far the bench's clock may be from the host's: from the key-up to the "started" line
 PLAYED_MIN, PLAYED_SLACK = 0.85, 4     # of the voice frames due in a window, less a burst: its ends fall inside one
-REPEATS_MAX = 0.2   # of the frames played, the same as the one before: stale voice bytes, or a modem's filler
+REPEATS_MAX = 0.2   # of the frames played, the same as the one before: stale voice bytes, or a modem's filler. A modem
+                    # that shows a call and decodes none of it hands over one frame again and again, at the full rate
+WHOLE_REPEATS = 35  # ... in a whole call: the test speech has 21 in 540 frames, a call that starts silent many more
 WHOLE_LOST = 18     # frames a call heard from its start may miss (a late sync)
 WHOLE_EXTRA = 12    # ... and frames counted past its end (a radio that waits for its terminators)
 PEAK_MIN = 1000     # decoded speech peaks at thousands, silence under 10
@@ -82,6 +84,9 @@ def plays_whole(samples, call, lead_s, what):
         return [f"{what}: no sample before the call or none after it"]
     got = after[0].voice - before[-1].voice
     bad = plays(samples, t0 + JOIN_S, t1 - CLOCK_S, what, call.src)
+    repeats = after[0].repeats - before[-1].repeats
+    if repeats > WHOLE_REPEATS:
+        bad.append(f"{what}: {repeats} of {got} voice frames repeat the one before")
     if not call.frames - WHOLE_LOST <= got <= call.frames + WHOLE_EXTRA:
         bad.append(f"{what}: {got} voice frames played of the {call.frames} sent")
     return bad

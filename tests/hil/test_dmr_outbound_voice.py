@@ -358,7 +358,7 @@ def _run_change(radio, bench, pytestconfig, radio_ts, change, leave=None, monito
         latch = _hear_all(radio, monitor or not listened)
         try:
             with radio.voice_copy() as played, bench.lease():
-                keys.append(played)
+                keys += [played, "voice.rx_repeats"]
                 job, t0 = _send_outbound(radio, bench, freq, cc, seconds, voice)
                 if leave:
                     leave(radio)
@@ -398,9 +398,9 @@ def _run_change(radio, bench, pytestconfig, radio_ts, change, leave=None, monito
 
 def _voice_played(d):
     """The voice of the bursts counted came out of the decoder (Radio.voice_copy): a call can be shown and its bursts
-    counted while the speaker stays silent"""
-    want = d["call.rx_voice_bursts"] * 3
-    assert d["played"] >= 0.85 * want - 6, f"{d['played']} voice frames played of the {want} in the bursts heard: {d}"
+    counted while the speaker stays silent. A frame that repeats the one before is no voice"""
+    want, new = d["call.rx_voice_bursts"] * 3, d["played"] - d["voice.rx_repeats"]
+    assert new >= 0.8 * want - 6, f"{new} new voice frames played of the {want} in the bursts heard: {d}"
 
 
 def _joins(d):

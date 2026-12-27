@@ -632,8 +632,10 @@ class Radio:
         """Proof of DMR voice for the block, on every radio; yields the counter of the voice frames played. A radio
         whose MCU decodes the voice counts them as they leave the decoder (voice.rx_frames, their loudness in
         voice.rx_peak). One whose modem plays the voice itself counts bursts whether voice comes or not, so its modem
-        copies the frames it demodulated (the voice_copy setting, debuglink.md 3.8) into voice.rx_in: those prove the
-        modem had voice for its decoder, not what the decoder or the speaker did"""
+        copies the frames it demodulated (the voice_copy setting, debuglink.md 3.8) into voice.rx_in. A modem that
+        decodes none of a call still hands over frames at the full rate, the same one again and again: only the new
+        ones, less voice.rx_repeats, prove voice, and the speech sent must not be a tone or silence. They prove what the
+        modem had for its decoder, not what the decoder or the speaker did"""
         v = self.view(["dmr"])
         if v.get("dmr.modem_voice") != "1":
             assert v.get("dmr.codec") == "1", "no vocoder merged in this firmware (dmr.codec=0): DMR voice plays nothing"

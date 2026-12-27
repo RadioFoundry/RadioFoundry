@@ -17,7 +17,8 @@ JOINS = 0.9     # a radio that behaves joins a call this long after it could fir
 
 def run(case, fault=None, step=0.12, peak=9000):
     """(samples, calls, stays, end) of case on a made-up radio. fault: "silent" (every call joined late is shown and
-    never plays), "filler" (it plays the same frame), "zeros" (it decodes silence), "keeps" (the first channel's call
+    never plays), "filler" (it plays the same frame, at the full rate),
+    "starts" (every call starts with 2 s of that), "zeros" (it decodes silence), "keeps" (the first channel's call
     plays on after the change), "shows" (its talker stays on the screen), "deaf" (no call after a change)"""
     calls, moves = midcall.case_calls(case), CASES[case][1]
     end = midcall.end_s(calls)
@@ -45,7 +46,7 @@ def run(case, fault=None, step=0.12, peak=9000):
             plays = fault == "keeps"
         if plays:
             voice += (t - last) / FRAME_S
-            if fault == "filler" and late:
+            if fault == "filler" and late or fault == "starts" and t < on.voice_s(LEAD)[0] + 2:
                 repeats += (t - last) / FRAME_S
         out.append(Sample(t, int(voice), int(repeats), 3 if fault == "zeros" else peak, shown, live))
         last, t = t, t + step
@@ -72,6 +73,12 @@ def test_a_call_shown_but_not_heard_fails(case, fault):
     assert last.live and last.shown == calls[-1].src       # the screen and the state look right
     bad = midcall.judge(samples, calls, stays, LEAD, end)
     assert bad and "voice frames" in bad[0], bad
+
+
+@pytest.mark.parametrize("case", ["idle_idle_active", "away_back_ended"])
+def test_a_call_silent_at_its_start_fails(case):
+    samples, calls, stays, end = run(case, "starts")
+    assert any("repeat" in b for b in midcall.judge(samples, calls, stays, LEAD, end))
 
 
 @pytest.mark.parametrize("case", CASES)

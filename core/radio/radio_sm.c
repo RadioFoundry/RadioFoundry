@@ -2557,8 +2557,10 @@ static bool modem_voice_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 static void modem_voice_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 {
 	(void)ctx;
-	if (VOICE_COPY)
+#if RFOUNDRY_PACKET_MODEM
+	if (voice_copy)
 		ambeVoiceRxCount(ambe72);
+#endif
 	if (MODEM_CODEC)
 		board.dmr->play_frame(ambe72);
 }

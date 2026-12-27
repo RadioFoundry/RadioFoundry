@@ -463,25 +463,26 @@ def test_midcall_dmr_monitor_other_slot(tune, sdr_bench, pytestconfig, change):
 
 @pytest.mark.feature("dmr_voice")
 @pytest.mark.parametrize("repeat", range(REPEATS))
-@pytest.mark.parametrize("how", ["arrive", "on", "on_idle"])
+@pytest.mark.parametrize("how", ["arrive", "arrive_slot_2", "on", "on_idle"])
 def test_midcall_dmr_monitor_repeat(tune, sdr_bench, pytestconfig, how, repeat):
     """The ways into a call with digital monitor that have left it shown and silent, some only now and then: arriving
     on the channel mid-call, then the call's talk group and monitor at once; monitor on mid-call; monitor on before the
     call"""
-    if how != "arrive":
+    if how in MONITOR:
         _monitor(tune, sdr_bench, pytestconfig, "repeater", MONITOR[how])
         return
     tune.need("dmr")
+    key, slot = ("RB2", 2) if how == "arrive_slot_2" else ("RB", 1)
 
     def arrive():
-        tune.go("RB")
+        tune.go(key)
         tune.talk_group(UNLISTED)
         tune.monitor(True)
 
     tune.radio.go_home()
     tune.go("RA")
-    _run(tune, sdr_bench, pytestconfig, [Call("RB", SRC_A, LEAD_S, LONG, UNLISTED)], lambda c: ("repeater", "B"), "RA",
-         [(LEAD_S + 3.0, arrive, "RB")])
+    _run(tune, sdr_bench, pytestconfig, [Call(key, SRC_A, LEAD_S, LONG, UNLISTED, slot)],
+         lambda c: ("repeater", "B"), "RA", [(LEAD_S + 3.0, arrive, key)])
 
 
 # ── from another zone, the VFO and other modes ──
