@@ -2691,7 +2691,7 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 		pa_drop(e, t);
 	}
 	// The count follows time: a slot interrupt lost, or served late, doesn't move our over to the other slot
-	uint32_t step = e->timing ? (t - e->t_tick + 15000u) / 30000u : 1u;
+	uint32_t step = e->timing ? slot_clock_tick(&e->clock, t - e->t_tick) : 1u;
 	e->tick += step;
 	if (step > 2u) {
 		slot_clock_restart(&e->clock, e->tick - 1u);	// a sync found after a search: its burst's report is still to come

@@ -20,7 +20,6 @@ static int fed;
 static int8_t air_ts;		// the slot of the burst reported
 static bool miss;		// the next timeslot interrupt is lost
 static int late;		// ... or this late, us
-static bool offset;		// the last interrupt came 5 ms into its slot
 #define REG(off)	regs[(off) / 4]
 
 static void rf(void *ctx, bool tx) { (void)ctx; (void)tx; }
@@ -105,10 +104,6 @@ static int64_t step(void)
 	}
 	int64_t t = t_next;
 	bursts();
-	if (offset && late > 15000) {
-		late = 15000;	// later, the driver counts a slot short and the over is in the other one (dmr-modem.md)
-	}
-	offset = false;
 	bool after = deframe_us >= SLOT_US + late;
 	if (!after) {
 		deframe(t - SLOT_US);
@@ -123,7 +118,6 @@ static int64_t step(void)
 	bool sending = hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_TXRX_CTRL) != 0x40u;
 	if (sending && !tx_vector && same_slot) {
 		tick(t + (late > 5000 ? late : 5000), true);
-		offset = true;
 	}
 	// Lost: the chip goes on with the last slot control written (not measured; the HR_C6000 does)
 	bool again = miss && tx_vector && REG(C7_LAYER2_TXRX_CTRL) == 0x80u;
@@ -133,7 +127,7 @@ static int64_t step(void)
 	if (eng.st.tx_bursts != tx_bursts || again) {
 		tx_bursts = eng.st.tx_bursts;
 		air_sent(t + SLOT_US);
-		t_now = t + SLOT_US - 3000;
+		t_now = t + SLOT_US - 3000 > t_now ? t + SLOT_US - 3000 : t_now;
 		hrc7000_dmr_isr_rftx(&eng);
 	}
 	hrc7000_dmr_poll(&eng);
@@ -148,7 +142,7 @@ static void start(int64_t t, int variant)
 	memset((void *)regs, 0, sizeof(regs));
 	t_now = t;
 	t_next = t;
-	feed = tx_vector = miss = offset = false;
+	feed = tx_vector = miss = false;
 	late = 0;
 	deframe_us = deframes[variant % 5];
 	same_slot = variant >= 5;

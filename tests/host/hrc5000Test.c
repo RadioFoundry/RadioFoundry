@@ -925,7 +925,7 @@ static void test_terminator_keeps_other_slot(void)
 		eng.tr_active = true;
 		eng.tr_ph = tracked_phase;
 
-		tr_report(0x08, 0x26);		// TS2 terminator
+		tr_report(0x08, 0x22);		// TS2 terminator
 		CHECK(eng.st.rx_terminator == 1 && eng.st.last_ts == 2);
 		CHECK(eng.tr_active == (tracked_phase == 0));
 	}

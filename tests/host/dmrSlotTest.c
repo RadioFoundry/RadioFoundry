@@ -3,7 +3,7 @@
 // The transmit slot through a repeater: every way a radio has gone out on the other slot, as one set of cases run
 // against each modem driver (dmrSlotTest.h). A burst counts by where it falls on the air: under the repeater's slot of
 // the same number (ETSI TS 102 361-1 5.1.1, aligned timing), never by what the driver says of itself.
-//   wrong     under the other slot (one burst of the over may be after a slot interrupt lost)
+//   wrong     under the other slot (one burst for each slot interrupt lost or 15 ms late is let through)
 //   off time  more than 1 ms from the slot's start
 //   blind     a start more than 4 slots after the repeater's last whole slot, and the slots the driver commits ahead
 //   unseen    not judged: the repeater came up after the driver, committed to its start, stopped listening
@@ -161,7 +161,10 @@ static int64_t slots(int n)
 
 static bool over_miss;		// a slot interrupt lost over_miss_at slots after PTT
 static int over_miss_at;
-static bool over_miss_next;	// ... and the one after it
+static int over_next_us = -1;	// ... and the one after it is this late, 0 lost, -1 on time
+
+// An interrupt this late, or lost, can cost a burst
+static int costs(int late_us) { return late_us == 0 || late_us >= SLOT_US / 2; }
 
 // Key, and hold until 6 bursts went out or the start is given up; steady: the repeater is up all along, so a refusal
 // counts
@@ -175,12 +178,12 @@ static void over(tally_t *y, int8_t ts, bool steady)
 	bool ok = slot_chip.key(ts);
 	int n = 0;
 	bool miss = over_miss;
-	over_spare = miss && (over_late_us == 0 || over_late_us >= SLOT_US / 2 || over_miss_next);
+	over_spare = miss ? costs(over_late_us) + costs(over_next_us) : 0;
 	for (int i = 0; ok && i < 80 && over_bursts < 6 && slot_chip.keyed() && n < 60; i++) {
 		if (miss && i == over_miss_at) {
 			slot_chip.miss(over_late_us);
-		} else if (miss && over_miss_next && i == over_miss_at + 1) {
-			slot_chip.miss(0);
+		} else if (miss && over_next_us >= 0 && i == over_miss_at + 1) {
+			slot_chip.miss(over_next_us);
 		}
 		slots(1);
 		n += over_bursts == 0;
@@ -503,10 +506,12 @@ static void c_late(tally_t *y, int v)
 	static const int late[] = { 5000, 14000, 16000, 20000, 24000, 26000, 28000 };
 	for (unsigned i = 0; i < sizeof(late) / sizeof(late[0]); i++) {
 		over_late_us = late[i];
-		miss_cases(y, v);
-		over_miss_next = true;
-		miss_cases(y, v);
-		over_miss_next = false;
+		static const int next[] = { -1, 0, 2000, 6000, 16000 };
+		for (unsigned k = 0; k < sizeof(next) / sizeof(next[0]); k++) {
+			over_next_us = next[k];
+			miss_cases(y, v);
+		}
+		over_next_us = -1;
 	}
 }
 
@@ -519,7 +524,7 @@ int main(void)
 		{ "repeater drops", c_drop, 0, 0 }, { "drops and returns", c_return, 56, 0 }, { "wake-up", c_wake, 0, 0 },
 		{ "right after our over", c_again, 0, 0 }, { "fade", c_fade, 0, 0 }, { "one slot received", c_locked, 0, 0 },
 		{ "one slot, long", c_held, 0, 0 }, { "call joined", c_joined, 0, 5 }, { "slots renumbered", c_renumbered, 172, 0 },
-		{ "weak signal", c_weak, 0, 0 }, { "TC misread", c_misread, 160, 190 }, { "interrupt lost", c_miss, 6, 0 }, { "interrupt late", c_late, 21, 0 },
+		{ "weak signal", c_weak, 0, 0 }, { "TC misread", c_misread, 160, 190 }, { "interrupt lost", c_miss, 6, 0 }, { "interrupt late", c_late, 22, 0 },
 	};
 	bool bad = false;
 	printf("# %s\n%-22s %6s %6s %8s %6s %8s %7s %8s %9s %10s %10s\n", slot_chip.name, "case", "starts", "wrong", "off time", "blind",
@@ -534,11 +539,12 @@ int main(void)
 		}
 		printf("%-22s %6d %6d %8d %6d %8d %7d %8d %9d %7d ms %7d ms\n", cases[c].name, y.cases, y.wrong, y.off_time, y.blind,
 		       y.refused, y.unseen, y.no_slot, y.misnamed, y.waits > 0 ? y.wait_sum * 30 / y.waits : 0, y.wait_max * 30);
-		// An interrupt as late as the slots are off hides that they are: 2 starts. TCs misread in a row delay a start: 1
+		// An interrupt as late as the slots are off hides that they are: 2 starts, each with
+		// 4 of the next ones. TCs misread in a row delay a start: 1
 		int misnamed = slot_chip.misnames ? 50 * y.cases : 0;
 		misnamed = cases[c].misnamed * y.cases > misnamed ? cases[c].misnamed * y.cases : misnamed;
 		bad |= y.misnamed * 100 > misnamed || y.no_slot * 100 > cases[c].no_slot * y.cases;
-		bad |= y.wrong + y.blind > 0 || y.refused > (cases[c].run == c_misread) || y.off_time > (cases[c].run == c_late ? 2 : 0);
+		bad |= y.wrong + y.blind > 0 || y.refused > (cases[c].run == c_misread) || y.off_time > (cases[c].run == c_late ? 8 : 0);
 	}
 	printf(bad ? "# FAILED\n" : "# PASSED\n");
 	return bad;

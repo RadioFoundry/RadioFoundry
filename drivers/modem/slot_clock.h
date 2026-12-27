@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define SLOT_CLOCK_US		30000u
 #define SLOT_CLOCK_LOCK		2u
 #define SLOT_CLOCK_SURE		(SLOT_CLOCK_LOCK + 2u)	// run once a burst agreed with known numbers
 #define SLOT_CLOCK_UP_SLOTS	4u	// not heard for longer: the repeater may have dropped, so no start
@@ -22,6 +23,7 @@ typedef struct {
 	uint8_t tc;	// ... and its TC: 0 TS1, 1 TS2
 	uint8_t ok;	// bursts in a row that agreed since the receiver last restarted, up to SLOT_CLOCK_LOCK
 	uint8_t run;	// 0 none heard, then 1 more for each burst that agreed: known above SLOT_CLOCK_LOCK
+	int8_t late;	// the last slot interrupt after its time, in 128 us
 } slot_clock_t;
 
 static inline void slot_clock_clear(slot_clock_t *c)
@@ -54,6 +56,7 @@ static inline void slot_clock_burst(slot_clock_t *c, uint32_t slot, uint8_t tc)
 static inline void slot_clock_restart(slot_clock_t *c, uint32_t slot)
 {
 	c->ok = 0;
+	c->late = 0;
 	c->heard = slot;	// the search begins
 }
 
@@ -61,6 +64,17 @@ static inline void slot_clock_restart(slot_clock_t *c, uint32_t slot)
 static inline void slot_clock_heard(slot_clock_t *c, uint32_t slot)
 {
 	c->heard = slot;
+}
+
+// Slots gone by at a slot interrupt, us after the one before. Known slots stay where they are: an interrupt off its time was
+// served late and moves them only a quarter of that, or two late ones in a row would count a slot too many
+static inline uint32_t slot_clock_tick(slot_clock_t *c, uint32_t us)
+{
+	bool known = c->run > SLOT_CLOCK_LOCK;
+	uint32_t t = us + (uint32_t)(known ? c->late * 128 : 0);
+	uint32_t n = (t + SLOT_CLOCK_US / 2u) / SLOT_CLOCK_US;
+	c->late = known ? (int8_t)((int32_t)(t - n * SLOT_CLOCK_US) * 3 / 512) : 0;
+	return n;
 }
 
 // 1, 2, or 0 not known. It says nothing of whether the repeater is still up (slot_clock_next)
