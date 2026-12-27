@@ -53,6 +53,13 @@ enum { MD380_ADC_VOLUME, MD380_ADC_BATTERY, MD380_ADC_MIC, MD380_ADC_RSSI, MD380
 uint16_t md380_adc_raw(uint8_t ch);
 bool md380_adc_peek(uint8_t ch, uint16_t *raw);
 
+#if CONFIG_AIR
+// The discriminator as the soft modem's receive tap (disc_md380.c). Its filters' supply (radio_md380.c): on only in
+// DMR, where the FM audio gate then stays shut; false in another mode
+extern const hal_baseband_t md380_baseband;
+bool md380_disc_power(bool on);
+#endif
+
 // Sub-audio (subtone_md380.c, docs/spec/hardware-md380.md 6.4): software CTCSS / DCS decode from the ADC and PWM encode
 #if CONFIG_SUBTONE
 // Called from the ADC DMA interrupt (power_md380.c) with each raw QT_DQT_IN sample, at md380_adc_scan_rate_hz()
@@ -62,8 +69,9 @@ uint32_t md380_adc_scan_rate_hz(void);
 // for none)
 void md380_subtone_rx_set(const subtone_t *tone);
 bool md380_subtone_rx_match(void);
-// Transmit: send the tone or code as PWM on PC7 until stopped; a none tone sends nothing
-void md380_subtone_tx_start(const subtone_t *tone);
+// Transmit: send the tone or code as PWM on PC7 until stopped, at twice the swing on a wide channel; a none tone sends
+// nothing
+void md380_subtone_tx_start(const subtone_t *tone, bool wide);
 void md380_subtone_tx_stop(void);
 // The DCS turn-off tail in place of the code (on) or the code again (off); false when no DCS is sent
 bool md380_subtone_tx_tail(bool on);
@@ -99,6 +107,8 @@ typedef struct {
 bool md380_cal_load(void);
 // Calibration values at a frequency (Hz); false if no usable calibration is loaded (safe defaults filled)
 bool md380_cal_at(uint32_t hz, md380_cal_point_t *out);
+// A power level's DAC1 drive from a point's two power rows (hardware-md380.md 5.6); levels past the top are the top
+uint16_t md380_cal_level_drive(const md380_cal_point_t *cal, uint8_t level);
 const char *md380_cal_source(void);	// "factory", "factory/grid" (band ends unreadable) or "none"
 const char *md380_cal_why(void);	// why the table was refused, for the diagnostics page
 uint8_t md380_cal_byte(uint16_t offset);

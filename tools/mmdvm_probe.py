@@ -7,10 +7,12 @@
                    [--order mmdvmhost|mode-first] [--quiet-commands]
 
 Sends GET_VERSION and GET_STATUS and prints the answers. The first MMDVM frame puts the radio in hotspot mode (it
-takes the DMR modem from the call stack); it goes back to normal 20 s after the last frame. With --config it also
-sends SET_CONFIG (simplex, DMR, the color code), with --freq SET_FREQ (RX = TX), then SET_MODE DMR, and checks each
-is ACKed. --status N polls GET_STATUS N times, 250 ms apart, as a standard host does; after a configuration every status
-must still show the DMR state (the configuration stuck). Exit status 0 when every request was answered as expected.
+takes the DMR modem from the call stack); it goes back to normal when the port closes, or 20 s after the last frame.
+With --freq and fewer than 20 status polls it stays in hotspot mode where the port shows no close (a programming cable,
+--no-dtr): press OK on the radio. With --config it also sends SET_CONFIG (simplex, DMR, the color code), with --freq
+SET_FREQ (RX = TX), then SET_MODE DMR, and checks each is ACKed. --status N polls GET_STATUS N times, 250 ms apart, as a
+standard host does; after a configuration every status must still show the DMR state (the configuration stuck). Exit
+status 0 when every request was answered as expected.
 
 --no-dtr opens the port with DTR cleared, as a host on Windows may (docs/spec/mmdvm-protocol.md 5.1, test
 T-USB-2): the radio must answer and keep its configuration all the same.
@@ -28,6 +30,7 @@ Needs pyserial (pip install pyserial). Without --port it takes the only /dev/cu.
 """
 import argparse
 import glob
+import os
 import sys
 import time
 
@@ -36,10 +39,9 @@ try:
 except ImportError:
     sys.exit("needs pyserial: pip install pyserial")
 
-START = 0xE0
-GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ = 0x00, 0x01, 0x02, 0x03, 0x04
-DMR_SHORTLC, DMR_START, FM_PARAMS1, SERIAL, TRANSPARENT = 0x1C, 0x1D, 0x60, 0x80, 0x90
-ACK, NAK = 0x70, 0x7F
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
+from mmdvm_cmd import (FRAME_START as START, GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ,  # noqa: E402
+                       DMR_SHORTLC, DMR_START, FM_PARAMS1, SERIAL, TRANSPARENT, ACK, NAK)
 MODE_DMR = 2
 MODES = {0: "idle", 1: "D-Star", 2: "DMR", 3: "YSF", 4: "P25", 5: "NXDN", 6: "POCSAG", 10: "FM", 99: "lockout"}
 

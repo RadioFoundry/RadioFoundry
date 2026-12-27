@@ -6,7 +6,7 @@
 // Some receive chips sit behind a narrow IF filter, so their own noise reading stays low with no signal and doesn't
 // tell an empty channel from a carrier on the core's scale: the squelch stays open. Such a board reports, as
 // radio_status_t.noise, the signal strength turned onto the core's scale so that the reading crosses each level's line
-// (radio_sm_squelch_open_below) exactly at that level's threshold: the core's one squelch opens where the calibration
+// (radio_squelch_open_below) exactly at that level's threshold: the core's one squelch opens where the calibration
 // says.
 //
 // The core closes a level RADIO_SQL_HYST_DB over its line, which is the next lower level's line: a level closes where

@@ -50,7 +50,7 @@ platform. `make -C tests/host check-run` (part of `run`) fails when a test in `T
 group; a program a test script drives (a simulated peer) goes in `HELPERS` instead. Build without warnings; ci.sh
 fails on any. A parser of bytes from outside (USB, the air, the network) also gets a fuzz loop with `fuzz.h`.
 
-A test of one board's own code (its calibration reader, its pin tables, its first stage) lives with the board, in
+A test of one board's own code (its calibration reader, its pin tables, its BL2) lives with the board, in
 `boards/<b>/tests/`. Its `host.mk` adds the test to `TESTS` and to the `run-boards::` target. `tests/host` includes
 every `boards/*/tests/host.mk`; a fragment names its own files through `HERE := $(dir $(lastword $(MAKEFILE_LIST)))`
 in its prerequisites, and its recipes use `$<` and `$^`, since `HERE` changes with the next fragment. The binaries are built in `tests/host/` like the rest.
@@ -71,7 +71,7 @@ The UI runs unchanged on the host. Three tools use it:
 
 The display classes are `160x120i5` (160x120 with 5 px hidden left and right), `160x128`,
 `240x320i10x5` (16 colors, anti-aliased fonts one size up, 10 px hidden left and right and 5 px top and bottom),
-`128x64` and `240x320`; [the wireframes README](../ux/wireframes/README.md) says which radio uses which.
+`128x64`, `240x320` and `320x240` (landscape); [the wireframes README](../ux/wireframes/README.md) says which radio uses which.
 The user manual uses the `160x120i5` images.
 
 After a UI change, run `ui-gallery` and commit the PNGs with the change, so the review shows the difference. The
@@ -84,7 +84,11 @@ entry in the `gallery[]` table at the top of `tests/host/uiSim.c`.
 The HIL tests drive a radio through the [debug link](debug-link.md): they press keys, read the radio's state and take
 screenshots. Each test leaves the radio as it found it. Without a radio they all skip.
 
-Opt-in flags allow what changes the radio or the air around it:
+Every run that reaches a test about stored channels, with no flag, writes the HIL zone to the radio's codeplug: a
+zone named `HIL` after the user's zones, with channels of its own. The zone stays there for later runs, which write
+nothing when it is already in place. `--keep-codeplug` turns this off, and those tests skip.
+
+Opt-in flags allow what else changes the radio or the air around it:
 
 | Flag | Allows |
 |---|---|
@@ -92,7 +96,7 @@ Opt-in flags allow what changes the radio or the air around it:
 | `--allow-rf` | Transmitting, from the radio or the SDR bench |
 | `--allow-service-stop` | Accepted and ignored: a bench board stops nothing |
 | `--allow-usb-switch` | Switching the radio to USB network mode and back |
-| `--allow-codeplug-write` | Writing the codeplug over CPS (backed up and restored) |
+| `--allow-codeplug-write` | Editing the HIL zone's channels for one test, taken back afterwards (no backup). The ID database tests replace the radio's DMR ID database with a test list and leave it there |
 | `--allow-reboot` | Restarting the radio |
 
 The full list, the options and the rig assumptions are in [tests/hil/README.md](../../tests/hil/README.md);

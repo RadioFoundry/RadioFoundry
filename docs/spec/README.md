@@ -6,7 +6,7 @@ What the firmware does and what the hardware needs: one page per subsystem, writ
 it. Behavior specs are radio-independent. A radio's own facts (pins, chips, quirks, measurements) are on its pages,
 named by the board id: `hardware-<id>.md`, `codec-<id>.md` and, for some, `<id>-migration.md`. The radios and their
 chips are in [radios.md](radios.md); which radio has which feature is in [feature-matrix.md](../feature-matrix.md).
-Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](../dev/README.md) for process.
+Past bugs, one page per subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](../dev/README.md) for process.
 
 ## Radio features and the user interface
 
@@ -33,6 +33,14 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [sfr.md](sfr.md) | Single frequency repeater |
 | [split-duplex.md](split-duplex.md) | Two radios as one duplex MMDVM modem |
 
+## YSF
+
+| Spec | Covers |
+|---|---|
+| [ysf.md](ysf.md) | YSF (C4FM) in RadioFoundry: DN calls, the radio core, the radio ID, rooms |
+| [ysf-air.md](ysf-air.md) | YSF on the air: every data type (DN, VW, V/D mode 1, data), the standard and what was measured |
+| [ysf-app.md](ysf-app.md) | What YSF carries: the voice codecs, positions, Group Monitor, text messages, rooms |
+
 ## DMR modem chips
 
 | Spec | Covers |
@@ -43,6 +51,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [modem-hrc7000.md](modem-hrc7000.md) | HR_C7000 as a DMR modem |
 | [pa-keyup.md](pa-keyup.md) | DMR PA key-up per burst from the power cal table |
 | [rx2-link.md](rx2-link.md) | The link to a second receiver on another SoC: frames, messages, timing |
+| [rf-wx4818n.md](rf-wx4818n.md) | WX4818N-class RF transceiver: bus format, probe, registers, superhet plan |
 
 ## Host link and network
 
@@ -60,6 +69,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [mdns.md](mdns.md) | mDNS and DNS-SD |
 | [snmp.md](snmp.md) | SNMP agent ([RFOUNDRY-MIB.txt](RFOUNDRY-MIB.txt)) |
 | [usb-audio.md](usb-audio.md) | Analog and DMR voice over USB: design |
+| [usrp-adpcm.md](usrp-adpcm.md) | USRP ADPCM voice for subscribers and AllStarLink: design |
 
 ## Codeplug and storage
 
@@ -71,11 +81,17 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [codeplug-settings.md](codeplug-settings.md) | The codeplug settings area: keyed settings the open-firmware layout has no field for (ARS server, IP gateway) |
 | [channel-modes.md](channel-modes.md) | Channel modes: how a channel, system, target or key of any digital mode is stored beside the open-firmware record |
 | [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) | DMR Tier III systems and trunked channels in the codeplug |
+| [p25-phase2.md](p25-phase2.md) | P25 Phase 2 (TDMA) outbound receive: bursts, codes, scrambling, MAC PDUs, the engine |
 | [p25-codeplug.md](p25-codeplug.md) | P25 conventional and trunked channels and systems in the codeplug |
 | [ham-trunking.md](ham-trunking.md) | The recommended ham Tier III and P25 trunked systems, and their templates |
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
+| [ysf-codeplug.md](ysf-codeplug.md) | YSF (C4FM) channels in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
+| [flash-parts.md](flash-parts.md) | The one table of the external flash parts every radio accepts, NOR and NAND |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
+| [nand-blocks.md](nand-blocks.md) | A large block-mapped device over NAND, for the ID database: copies in address order, 2 bytes of RAM per 128 KB |
+| [spi-nand-lut.md](spi-nand-lut.md) | The factory block map over an SPI NAND, for reading factory data |
+| [spi-nand-bbt.md](spi-nand-bbt.md) | A per-block bad-block substitution table over an SPI NAND, for reading factory data |
 
 ## Codecs
 
@@ -106,6 +122,8 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | Spec | Covers |
 |---|---|
 | [stub-entry.md](stub-entry.md) | The stub entry: loading the flashing tools' RAM monitor at run time, with or without the debug link |
+| [fota.md](fota.md) | FOTA updates: staging, the transfer engine, deltas, the BL2's install and rollback, the host tool |
+| [image-stamp.md](image-stamp.md) | The record an installer fills in the image: a model the radio can't read |
 | [stub-stm32f4.md](stub-stm32f4.md) | The STM32F4 flash stub: entry from RadioFoundry, USB, protocol, safety rules, update order |
 
 ## Reliability
@@ -114,12 +132,15 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 |---|---|
 | [crash-log.md](crash-log.md) | The crash log: fault capture on each platform, the record kept across the restart, the fault trace, the packed report |
 | [watchdog.md](watchdog.md) | The hardware watchdog: the idle task's feed, timeouts, long operations, leaving the application, bench tests |
-| [gotchas.md](gotchas.md) | Past bugs and traps, by subsystem |
+| [gotchas.md](gotchas.md) | Past bugs and traps: the index of the per-subsystem pages in `gotchas/` |
 
 ## Radios
 
 | Spec | Covers |
 |---|---|
+| [platform-hrc7000.md](platform-hrc7000.md) | HR_C7000 CPU, microphone level, data flash layout and factory serial loader |
+| [rf-fd6818.md](rf-fd6818.md) | FD6818 three-wire register bus |
+| [display-st7789.md](display-st7789.md) | ST7789-class panel reset and i8080 initialization |
 | [radios.md](radios.md) | The hardware survey: every radio's chips and the port order |
 | `hardware-<id>.md` | One radio: MCU and memory map, pins, chips, keys, display, power, bootloader and image format, calibration |
 

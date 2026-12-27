@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
 import { releaseMatch, supportReport } from "../static/js/support.js";
 import { readFileSync } from "node:fs";
 
-import { Link, LinkError, CMD, CABLES } from "../static/js/flasher/link.js";
+import { Link, LinkError, CMD, CABLES, probe } from "../static/js/flasher/link.js";
+import { crashLines, VIEW_CRASH } from "../static/js/flasher/crash.js";
+import * as diag from "../static/js/diag.js";
 
 const SHA = "ab".repeat(32);
 const releases = [
@@ -95,4 +97,85 @@ test("the download's port chooser offers the programming cables, from the one li
 	const list = py.slice(py.indexOf("USB_SERIAL = ["), py.indexOf("]", py.indexOf("USB_SERIAL = [")));
 	const vendors = new Set([...list.matchAll(/\(0x([0-9A-Fa-f]{4}),/g)].map((m) => parseInt(m[1], 16)));
 	assert.deepEqual([...vendors].sort(), CABLES.map((c) => c.usbVendorId).sort());
+});
+
+// ---- the crash record
+
+const REGS = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`crash.r${i}`, "0x4b374142"]));
+const CRASH = { "crash.built": "1", "crash.valid": "1", "crash.arch": "2", "crash.kind": "1", "crash.cause": "4", "crash.flags": "0x4", "crash.count": "6",
+	"crash.pc": "0x00012345", "crash.lr": "0x00012300", "crash.sp": "0x00201000", "crash.psr": "0x80000140", "crash.status": "0x80040140,0x00000000,0x00000000,0x00000000",
+	"crash.task": "audio", "crash.uptime_ms": "1234567", "crash.build": "12345678", ...REGS, "crash.stack": "4b374142,00012345", "crash.tasks": "2", "crash.t0": "radi,00023457", "crash.t1": "Tmr ,00034567" };
+const view = (kv) => Object.entries(kv).map(([k, v]) => `${k}=${v}`).join("\n");
+
+test("crash record: where and in which task, never the registers or the stack; readable after the scrub", () => {
+	const lines = crashLines(CRASH, { board: "Radio-1", git: "5277f73a", codec: "abc" });
+	const text = lines.map((l) => diag.scrub(l)).join("\n");
+	assert.match(text, /fault in audio at 0x00012345, build 0x12345678, ran 1235s; now runs Radio-1 5277f73a codec abc/);
+	assert.match(text, /cause=4 .*pc=0x00012345 lr=0x00012300/);
+	assert.match(text, /radi=0x00023457 Tmr=0x00034567/);
+	assert.doesNotMatch(text, /4b374142|\[id\]|\[call\]/);
+	assert.ok(lines.every((l) => l.length <= 300));
+	assert.deepEqual(crashLines({ "crash.built": "1", "crash.valid": "0" }), []);
+	assert.deepEqual(crashLines(null), []);
+	assert.match(supportReport(data({ crash: lines }), releases), /^\[crash\]\nradio crash record: fault in audio/m);
+	assert.doesNotMatch(supportReport(data(), releases), /\[crash\]/);
+});
+
+test("crash record: a lost link's packed cause is readable after the scrub", () => {
+	const lines = crashLines({ ...CRASH, "crash.kind": "7", "crash.cause": String(0x01020304) }).map((l) => diag.scrub(l));
+	assert.match(lines[0], /link lost/);
+	assert.match(lines[1], /cause=0x01020304 /);
+});
+
+test("crash record: both pages that send it say so", () => {
+	const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+	for (const key of ["report.text_backend", "report.text_backend_editor"]) assert.match(en[key], /last crashed/, key);
+});
+
+test("crash record: read with the probe, only from a build that has the crash log; in the user's report, not in the trail", async () => {
+	diag.reset();
+	// uid: the chip ID's first byte (null: a build that doesn't give it)
+	const radio = (features, reply, uid = 1) => {
+		const link = new Link({}), asked = [];
+		link.request = async (cmd, payload) => {
+			asked.push([cmd, ...(payload || [])]);
+			if (cmd === CMD.VERSION) return new TextEncoder().encode(`board=Radio-1\ngit=5277f73a\nfeatures=${features}\n`);
+			if (cmd === CMD.GET_VIEW) return reply();
+			if (cmd === CMD.INFO_CHIP && uid !== null) return Uint8Array.from({ length: 29 }, (_, i) => (i === 6 ? uid : 0));
+			throw new LinkError("not here");
+		};
+		return { link, views: () => asked.filter((a) => a[0] === CMD.GET_VIEW) };
+	};
+	const without = radio("FM,DMR", () => assert.fail("not asked"));
+	assert.equal((await probe(without.link)).board, "Radio-1");
+	assert.deepEqual(diag.crashRecord(), []);
+	assert.equal(diag.report().crash, undefined);
+	const crashed = radio("FM,CRASH_LOG", () => new TextEncoder().encode(view(CRASH)));
+	await probe(crashed.link);
+	assert.deepEqual(crashed.views(), [[CMD.GET_VIEW, VIEW_CRASH]]);
+	assert.equal(diag.report().crash.length, 3);
+	assert.ok(!diag.trail(200).some((l) => /crash/.test(l)));
+	// restarted since, no record any more, or no answer: the one read before stays, and the probe still succeeds
+	for (const reply of [() => new TextEncoder().encode("crash.built=1\ncrash.valid=0"), () => { throw new LinkError("no answer"); }]) {
+		assert.equal((await probe(radio("CRASH_LOG", reply).link)).git, "5277f73a");
+		assert.equal(diag.crashRecord().length, 3);
+	}
+	// another radio, read without a reload: the first one's record is not its own
+	const other = radio("CRASH_LOG", () => new TextEncoder().encode("crash.built=1\ncrash.valid=0"));
+	const req = other.link.request;
+	other.link.request = async (cmd, payload) => (cmd === CMD.VERSION
+		? new TextEncoder().encode("board=Radio-2\ngit=5277f73a\nfeatures=CRASH_LOG\n") : req(cmd, payload));
+	assert.equal((await probe(other.link)).board, "Radio-2");
+	assert.deepEqual(diag.crashRecord(), []);
+	assert.equal(diag.report().crash, undefined);
+	// the same model: told apart by the chip ID, and one without a chip ID is never taken for the radio read before
+	const none = () => new TextEncoder().encode("crash.built=1\ncrash.valid=0");
+	await probe(radio("CRASH_LOG", () => new TextEncoder().encode(view(CRASH))).link);
+	await probe(radio("CRASH_LOG", none, 2).link);
+	assert.deepEqual(diag.crashRecord(), [], "another chip ID");
+	for (const [uid, kept] of [[null, 3], [null, 0]]) {
+		await probe(radio("CRASH_LOG", kept ? () => new TextEncoder().encode(view(CRASH)) : none, uid).link);
+		assert.equal(diag.crashRecord().length, kept, "no chip ID: only its own record");
+	}
+	diag.reset();
 });

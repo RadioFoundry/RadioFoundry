@@ -171,8 +171,8 @@ void http_status_json(dl_text_t *t)
 	ui_app_status_t ui;
 
 	ui_get_status(&ui);
-	dl_text(t, ",\"led_green\":%s,\"led_red\":%s,\"backlight\":%u,\"draws\":%u", bool_s((v->leds & RADIO_LED_GREEN) != 0),
-		bool_s((v->leds & RADIO_LED_RED) != 0), ui_backlight(), (unsigned)ui.draws);
+	dl_text(t, ",\"led_green\":%s,\"led_red\":%s,\"led_blue\":%s,\"backlight\":%u,\"draws\":%u", bool_s((v->leds & RADIO_LED_GREEN) != 0),
+		bool_s((v->leds & RADIO_LED_RED) != 0), bool_s((v->leds & RADIO_LED_BLUE) != 0), ui_backlight(), (unsigned)ui.draws);
 	dl_text(t, ",\"tcp_open\":%u}\n", (unsigned)tcp_open_count());
 }
 
@@ -490,7 +490,7 @@ static void dispatch(int c)
 	if (query != NULL) {
 		*query++ = '\0';
 	}
-	// The static files, gzip compressed with CONFIG_NET_HTTP_GZIP: sent so whatever the request's Accept-Encoding
+	// The static files, gzip compressed: sent so whatever the request's Accept-Encoding
 	// (without one any coding is acceptable, RFC 9110 12.5.3; every browser takes gzip; curl needs --compressed)
 	for (int i = 0; i < HTTP_ASSET_COUNT; i++) {
 		if (strcmp(path, http_assets[i].path) == 0) {

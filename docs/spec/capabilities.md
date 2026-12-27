@@ -53,7 +53,7 @@ areas and says nothing about menus, screens or keys: the UI is designed in `docs
 |---|---|---|
 | Codeplug programming with qdmr (open-firmware CPS) and the Codeplug Editor | `CPS_OPENFW`, `CPS_FAST` | [cps-protocol.md](cps-protocol.md), [cps-fast.md](cps-fast.md) |
 | Firmware update and backup from the web installer or `rfoundry` | `STUB_ENTRY` | [../user/02-installing.md](../user/02-installing.md) |
-| Debug link, crash log and report, watchdog | `DEBUGLINK`, `CRASH_LOG`, `WATCHDOG` | [debuglink.md](debuglink.md), [crash-log.md](crash-log.md), [watchdog.md](watchdog.md) |
+| Debug link, crash log and report, watchdog | `DEBUGLINK`, `CRASH_LOG` (the watchdog is always on) | [debuglink.md](debuglink.md), [crash-log.md](crash-log.md), [watchdog.md](watchdog.md) |
 
 ## Not built
 

@@ -55,13 +55,13 @@ uint8_t fec_gf64_inv(uint8_t a)
 // the erasure positions never cost a syndrome of correction power twice.
 int fec_gf64_bm(const uint8_t *syn, uint8_t nsyn, uint8_t *lambda, uint8_t nerase)
 {
-	uint8_t b[24];	// previous locator; nsyn <= 23 for every code here
-	uint8_t t[24];
+	uint8_t b[FEC_GF64_NSYN_MAX + 1];	// previous locator
+	uint8_t t[FEC_GF64_NSYN_MAX + 1];
 	uint8_t last = 1;	// discrepancy at the last length change
 	unsigned shift = 1;
 	unsigned len = nerase;
 
-	if (nsyn > 23) {
+	if (nsyn > FEC_GF64_NSYN_MAX) {
 		return -1;
 	}
 	for (unsigned i = 0; i <= nsyn; i++) {
