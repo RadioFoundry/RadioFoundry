@@ -44,7 +44,7 @@ const seen = (m) => ({
 });
 const short = { radio: 8, aprs: 8 };
 
-test("round trip: the editor's own file, each text in each field, nothing else touched", () => {
+test("round trip: the editor's own file, each text in each field, every row and reference kept", () => {
 	for (const at of PLACES) {
 		for (const s of NAMES.map((n) => n.slice(0, short[at] ?? 16).trim())) {
 			const m = model(at, s);
@@ -83,6 +83,10 @@ test("comments: at a line's end, on their own line, after a key, a dash, a tag a
 test("values over several lines: quoted text with a #, flow collections closed at the key's indent", () => {
 	assert.deepEqual(parse("a: \"one\n  # two\n  three\"\nb: 'it''s\n  # x'\nc: x\n"), { a: "one # two three", b: "it's # x", c: "x" });
 	assert.deepEqual(parse("a: \"one\\\n  \\ two\"\nb: x\n"), { a: "one two", b: "x" });
+	assert.deepEqual(parse("a: 'one\n two'\nb: x\n"), { a: "one two", b: "x" }, "one more space is enough");
+	assert.deepEqual(parse("a: [b\n  c, d]\nm: {'k'\n  : v,\n  # it's\n  n: !t\n  'w'}\n"), { a: ["b c", "d"], m: { k: "v", n: new Tag("!t", "w") } });
+	assert.deepEqual(parse("a: !t # it's\n  k: 1\nb: x\n"), { a: new Tag("!t", { k: 1 }), b: "x" });
+	assert.throws(() => parse('a: "one\\\ntwo"\n'), /unclosed quote/);
 	// a value on its own line continues on lines deeper than its key, not than itself
 	assert.deepEqual(parse("a:\n    !!str \"one\n  two\"\nb:\n    [\"one\n  two\"]\n"), { a: new Tag("!!str", "one two"), b: ["one two"] });
 	assert.throws(() => parse("a:\n  [\"one\ntwo\"]\n"), YamlError);

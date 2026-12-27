@@ -369,7 +369,8 @@ class FlowParser {
 
 	escape() {
 		// a line ending in \ joins the next one without a space
-		if (this.i >= this.s.length && this.more(true)) {
+		if (this.i >= this.s.length) {
+			if (!this.more(true)) throw this.err("unclosed quote");
 			this.i++;
 			return "";
 		}
