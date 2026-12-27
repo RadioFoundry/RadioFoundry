@@ -89,10 +89,10 @@ CONFIG_NET_APRSIS ?= $(if $(and $(filter y,$(CONFIG_NET_TCP)),$(filter y,$(CONFI
 # (docs/feature-matrix.md) (needs DMR_IP_GATEWAY; core/usbaudio, docs/spec/usb-audio.md)
 CONFIG_NET_USRP ?= $(CONFIG_DMR_IP_GATEWAY)
 # the same USRP voice in SLIP frames on the serial host port, for a host with the cable and no IP link (a bridge
-# board), on the radios whose host port is a UART: told apart from KISS by content, no setup (needs NET_USRP and
-# HOSTLINK, not USB_NETWORK: a USB radio has USRP over its network personality; core/usbaudio/usrp_serial.c,
-# docs/spec/usb-audio.md 9.3)
-CONFIG_USRP_SERIAL ?= $(if $(and $(filter y,$(CONFIG_NET_USRP)),$(filter y,$(CONFIG_HOSTLINK)),$(filter-out y,$(CONFIG_USB_NETWORK))),y,n)
+# board), on the radios whose host port is a UART: told apart from KISS by content, no setup (needs NET_USRP,
+# HOSTLINK and a UART host port, HOST_PORT_UART from the platform's config.mk, whose ADPCM frame fits the line; not
+# USB_NETWORK: a USB radio has USRP over its network personality; core/usbaudio/usrp_serial.c, docs/spec/usb-audio.md 9.3)
+CONFIG_USRP_SERIAL ?= $(if $(and $(filter y,$(CONFIG_NET_USRP)),$(filter y,$(CONFIG_HOSTLINK)),$(filter y,$(HOST_PORT_UART)),$(filter-out y,$(CONFIG_USB_NETWORK))),y,n)
 # mDNS / DNS-SD responder on the USB network link: <host>.local and the radio's services (needs DMR_IP_GATEWAY, the
 # IP stack it runs on; core/net/mdns.c, docs/spec/mdns.md)
 CONFIG_MDNS ?= $(CONFIG_DMR_IP_GATEWAY)
@@ -537,6 +537,9 @@ $(foreach f,MDNS TFTP NET_USRP,$(if $(and $(call feature_on,$(f)),$(if $(call fe
 ifneq ($(call feature_on,USRP_SERIAL),)
   ifeq ($(and $(call feature_on,NET_USRP),$(call feature_on,HOSTLINK)),)
     $(error CONFIG_USRP_SERIAL=y needs CONFIG_NET_USRP=y and CONFIG_HOSTLINK=y)
+  endif
+  ifneq ($(HOST_PORT_UART),y)
+    $(error CONFIG_USRP_SERIAL=y needs a UART host port (the HR_C7000 radios): elsewhere USRP isn't ADPCM, and its frames don't fit the serial transport)
   endif
   ifneq ($(call feature_on,USB_NETWORK),)
     $(error CONFIG_USRP_SERIAL=y needs CONFIG_USB_NETWORK=n: USB radios carry USRP over the network personality)

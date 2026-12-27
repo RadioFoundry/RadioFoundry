@@ -11,6 +11,10 @@
 #include "hostlink/hostlink.h"
 #include "hal_time.h"
 
+#if !USRP_ADPCM
+#error "CONFIG_USRP_SERIAL carries ADPCM datagrams (USRP_ADPCM_LEN): it needs the UART host port (HAL_HOST_PORT_UART)"
+#endif
+
 static const hostlink_tnc_t *kiss;	// the TNC the bytes are passed on to, NULL when none is built
 static usrp_serial_stats_t st;
 static uint32_t last_rx_ms;	// the host's last valid datagram
