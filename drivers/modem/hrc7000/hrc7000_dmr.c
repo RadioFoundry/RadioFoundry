@@ -639,6 +639,9 @@ static void tx_tick(hrc7000_dmr_t *e)
 	}
 	// The slot just listened to ends now, ours starts: its tap is read once ours is set up (the decode is flash code)
 	bool tap = e->tx_listen && e->tx_state == TXS_RUN && e->tx_our_next;
+	if (e->tx_bs) {
+		e->tx_our_next = slot_clock_ts(&e->clock, e->tick + 1u) == e->tx_ts;	// every tick: one can be lost or late
+	}
 	switch (e->tx_state) {
 	case TXS_ARMING:
 		// Own timing: the first slot is ours. Aligned to an SFR or a direct-mode station (no CACH): the slot whose
@@ -647,7 +650,6 @@ static void tx_tick(hrc7000_dmr_t *e)
 		if (e->tx_timing != DMR_TIMING_ALIGNED) {
 			e->tx_our_next = true;
 		} else if (e->tx_bs) {
-			e->tx_our_next = slot_clock_ts(&e->clock, e->tick + 1u) == e->tx_ts;
 			e->st.txa_est = (uint8_t)((e->tx_ts & 1) | (e->tx_our_next ? 2u : 0u));
 		} else {
 			uint32_t b31 = (r(e, C7_LAYER2_STATUS) >> 31) & 1u;

@@ -1990,7 +1990,7 @@ static void test_tx_aligned(void)
 	}
 }
 
-// Through a repeater (BS-sourced bursts): the TX slot comes from the CACH TC, locked over TC_LOCK bursts that
+// Through a repeater (BS-sourced bursts): the TX slot comes from the CACH TC, locked over SLOT_CLOCK_LOCK + 1 bursts that
 // alternate; an aligned start before the lock keeps receiving and arms once locked, and is refused (nothing sent)
 // when the lock never comes. A single burst's TC is not trusted (issue 72)
 static void deframe_at(uint32_t info, uint32_t us)	// us after the last timeslot interrupt

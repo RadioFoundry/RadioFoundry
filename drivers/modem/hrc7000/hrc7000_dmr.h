@@ -116,8 +116,8 @@ typedef struct {
 	uint8_t txb_timing, txb_chip_slot, txb_rx_chip_slot, txb_rx_age;
 	int8_t txb_ts, txb_last_ts;
 	uint32_t txb_rx_type_info;
-	// The last 8 bursts received, 4 bits each, newest in b3:0: b3 CACH TC, b2 chip slot (RX_TYPE_INFO b19), b1:0
-	// LAYER2_STATUS b31:30 read as the burst was taken
+	// The last 8 bursts received, 4 bits each, newest in b3:0: b3 slot (0 TS1; its TC until known), b2 chip slot
+	// (RX_TYPE_INFO b19), b1:0 LAYER2_STATUS b31:30 read as the burst was taken
 	uint32_t rx_hist;
 	uint32_t txb_rx_hist;	// rx_hist at the last tx_begin
 	uint8_t txb_tc_agree;	// bursts that agreed on the slot numbers when it armed (slot_clock.h run)

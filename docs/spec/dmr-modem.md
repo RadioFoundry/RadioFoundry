@@ -245,7 +245,8 @@ slot it is about to use (the SCT modems pick the slot themselves):
 
 The numbers don't say whether the repeater is still up; the last burst's age does. The slot count follows time, also across
 a lost or late slot interrupt and a receiver restart, so the numbers hold through each. An
-interrupt more than 15 ms late can cost one burst of an over, sent in the other slot.
+interrupt more than 15 ms late can cost one burst of an over, sent in the other slot. On a chip whose first transmit
+interrupt comes 5 ms into its slot, a second one that late can put the whole over there.
 Once an over has its slot, that count alone holds it. A board whose synthesizer needs time to get to the transmit
 frequency gives the receiver up two slots before the first burst. A repeater that drops or comes back on new timing in
 those 60 ms isn't seen.

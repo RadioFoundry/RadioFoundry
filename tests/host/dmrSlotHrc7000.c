@@ -18,6 +18,9 @@ static bool hunting, first, feed, tx_vector, same_slot;
 static int32_t deframe_us;
 static int fed;
 static int8_t air_ts;		// the slot of the burst reported
+static bool miss;		// the next timeslot interrupt is lost
+static int late;		// ... or this late, us
+static bool offset;		// the last interrupt came 5 ms into its slot
 #define REG(off)	regs[(off) / 4]
 
 static void rf(void *ctx, bool tx) { (void)ctx; (void)tx; }
@@ -102,20 +105,32 @@ static int64_t step(void)
 	}
 	int64_t t = t_next;
 	bursts();
-	if (deframe_us >= SLOT_US) {
-		tick(t, tx_vector);
+	if (offset && late > 15000) {
+		late = 15000;	// later, the driver counts a slot short and the over is in the other one (dmr-modem.md)
+	}
+	offset = false;
+	bool after = deframe_us >= SLOT_US + late;
+	if (!after) {
 		deframe(t - SLOT_US);
-	} else {
+	}
+	if (!miss) {
+		tick(t + late, tx_vector);
+	}
+	if (after) {
 		deframe(t - SLOT_US);
-		tick(t, tx_vector);
 	}
 	// A driver's transmit states after the lock wait tick on the TX vector
 	bool sending = hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_TXRX_CTRL) != 0x40u;
 	if (sending && !tx_vector && same_slot) {
-		tick(t + 5000, true);
+		tick(t + (late > 5000 ? late : 5000), true);
+		offset = true;
 	}
+	// Lost: the chip goes on with the last slot control written (not measured; the HR_C6000 does)
+	bool again = miss && tx_vector && REG(C7_LAYER2_TXRX_CTRL) == 0x80u;
+	miss = false;
+	late = 0;
 	tx_vector = sending;
-	if (eng.st.tx_bursts != tx_bursts) {
+	if (eng.st.tx_bursts != tx_bursts || again) {
 		tx_bursts = eng.st.tx_bursts;
 		air_sent(t + SLOT_US);
 		t_now = t + SLOT_US - 3000;
@@ -129,12 +144,13 @@ static int64_t step(void)
 
 static void start(int64_t t, int variant)
 {
-	static const int32_t late[] = { 22000, 27000, 29000, 31000, 33000 };
+	static const int32_t deframes[] = { 22000, 27000, 29000, 31000, 33000 };
 	memset((void *)regs, 0, sizeof(regs));
 	t_now = t;
 	t_next = t;
-	feed = tx_vector = false;
-	deframe_us = late[variant % 5];
+	feed = tx_vector = miss = offset = false;
+	late = 0;
+	deframe_us = deframes[variant % 5];
 	same_slot = variant >= 5;
 	hrc7000_attach(&dev, regs, buf);
 	hrc7000_dmr_init(&eng, &dev, &ops);
@@ -178,4 +194,10 @@ static bool keyed(void) { return hrc7000_dmr_is_transmitting(&eng); }
 static void retune(void) { hrc7000_dmr_rx_restart(&eng); }
 static void lock(int8_t ts) { hrc7000_dmr_rx_lock_slot(&eng, ts); }
 
-const slot_chip_t slot_chip = { "HR_C7000", 10, start, step, retune, lock, key, wake, unkey, keyed, NULL, 1, true };
+static void miss_next(int late_us)
+{
+	miss = late_us == 0;
+	late = late_us;
+}
+
+const slot_chip_t slot_chip = { "HR_C7000", 10, start, step, retune, lock, key, wake, unkey, keyed, miss_next, 1, true };
