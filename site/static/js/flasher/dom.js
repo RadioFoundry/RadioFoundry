@@ -68,9 +68,44 @@ export function partNames(parts) {
 	}).join(", ");
 }
 
+// A File as the pickers hand it on: its name and its bytes
+const fileData = async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+
 export async function readFile(input) {
 	const f = input.files?.[0];
-	return f ? { name: f.name, data: new Uint8Array(await f.arrayBuffer()) } : null;
+	return f ? fileData(f) : null;
+}
+
+// Makes el a target for a file dragged from the desktop: the dropped file goes to onFile as readFile() gives it. While a
+// file is over el it has the class drop-over. Only drags that carry files count, so text or a link dragged across the
+// page neither lights it up nor is taken. A file dropped on a file picker inside el is that picker's (its own change
+// event), not el's. depth counts the dragenter of el and of its children against their dragleave:
+// moving onto a child is a dragleave of el, not the end of the drag
+export function dropZone(el, onFile) {
+	let depth = 0;
+	const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+	const off = () => { depth = 0; el.classList.remove("drop-over"); };
+	el.addEventListener("dragenter", (e) => {
+		if (!hasFiles(e)) return;
+		e.preventDefault();
+		depth++;
+		el.classList.add("drop-over");
+	});
+	el.addEventListener("dragover", (e) => {
+		if (!hasFiles(e)) return;
+		e.preventDefault();
+		e.dataTransfer.dropEffect = "copy";
+	});
+	el.addEventListener("dragleave", () => { if (depth && !--depth) off(); });
+	el.addEventListener("drop", async (e) => {
+		if (!hasFiles(e)) return;
+		off();
+		if (e.target?.closest?.('input[type="file"]')) return;
+		e.preventDefault();
+		const f = e.dataTransfer.files?.[0];
+		if (f) onFile(await fileData(f));
+	});
+	return el;
 }
 
 export function filePicker(label, accept, onFile) {
