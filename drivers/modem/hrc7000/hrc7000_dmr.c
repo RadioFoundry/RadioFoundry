@@ -67,7 +67,7 @@
 #define POST_TX_HOLD_TICKS	5u	// after a direct transmission: an answer is awaited on our slot timing for 150 ms
 #define SLOT_US			30000u
 #define TC_LOCK_WAIT_US		1000000u	// an aligned start through a repeater waits this long for the slot numbers
-#define TC_LOCK_QUIET_US	540000u	// ... or until nothing was heard for this long: the repeater dropped, to be woken
+#define TC_LOCK_QUIET_US	390000u	// ... or until nothing was heard for this long, a superframe and a slot: it dropped
 #define TC_LOCK_MIN_US		300000u	// ... but always this long: the receiver can miss a repeater that is up
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u

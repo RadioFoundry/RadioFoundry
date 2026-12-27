@@ -225,7 +225,7 @@ LAYER2_CONTROL 0xC4 (TX slots follow the receiver) from every receive restart on
 releases **both** slot syncs (TXRX b23 and b22) and is also the end of every transmission. A start waits in receive until
 the slots are numbered and a burst with a sync type came in the last 4 slots, then writes only TXRX (no LAYER2_CONTROL or
 SLOTON write at the key-up); the first TX tick sends in the next slot when the clock gives it our number. A first TX-vector interrupt less than half a slot after the last receive
-one is the same slot. With no numbers after 1 s, or 540 ms after the last burst heard but
+one is the same slot. With no numbers after 1 s, or 390 ms after the last burst heard but
 not before the start has waited 300 ms, it is refused (TX_REJECTED, nothing sent), and the call layer wakes the repeater ([dmr-modem.md](dmr-modem.md) 2.7). On a channel that isn't a repeater channel this path needs a CACH on air (5.3): after BS bursts with no CACH, an
 aligned start keys in step with the bursts heard.
 
