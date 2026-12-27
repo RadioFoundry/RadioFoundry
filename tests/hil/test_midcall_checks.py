@@ -44,12 +44,13 @@ def fault_of(fault, step, call, late, fresh):
 
 def play(run, fault=None, dt=0.12, peak=9000, takes=TAKES, joins=JOINS):
     """judge()'s result for run on a made-up radio. fault, beside fault_of's: "zeros" (it decodes silence), "keeps" (the
-    call left plays on), "shows" (its talker stays on the screen), "in step" (with monitor on, a call that starts on
-    the other slot in step with the one playing takes over)"""
+    call left plays on), "shows" (its talker stays on the screen), "takes over" (with monitor on, a call that starts on
+    the other slot 30 ms ahead of the one playing cuts it off), "wrong name" (one 30 ms after it and without headers
+    only takes the screen)"""
     moves = [0.0] + [s.at + takes for s in run.steps[1:]]
     taken = list(zip(moves, [s.at for s in run.steps[1:]] + [run.end]))
     samples, voice, repeats, t, on, was, i = [], 0.0, 0.0, 0.0, None, None, 0
-    how = joined = None
+    how = joined = named = None
     while t < run.end + 0.5:
         if i + 1 < len(moves) and t >= moves[i + 1]:
             i += 1
@@ -58,19 +59,22 @@ def play(run, fault=None, dt=0.12, peak=9000, takes=TAKES, joins=JOINS):
                 was, on = on, None
         step = run.steps[i]
         if on and t >= run.calls[on].voice_s[1]:
-            on = None
+            on = named = None
         for n, c in run.calls.items():
-            takes_over = on and n != on and fault == "in step" and step.monitor and \
-                0 <= t - c.start_s < dt and midcall.alignment(run.calls[on], c) == 0
+            beside = on and n != on and step.monitor and c.kind == "repeater" and 0 <= t - c.start_s < dt and \
+                midcall.alignment(run.calls[on], c)
+            takes_over = fault == "takes over" and beside == -30
+            if fault == "wrong name" and beside == 30 and not c.headers:
+                named = n
             if (on is None or takes_over) and heard(step, c) and c.start_s <= t < c.voice_s[1]:
-                late = c.start_s < moves[i] or takes_over is None and t - c.start_s > 2 * dt
+                late = c.start_s < moves[i] or not takes_over and t - c.start_s > 2 * dt
                 on, how = n, fault_of(fault, step, c, late, i == 0 or run.steps[i].key != run.steps[i - 1].key)
                 joined = max(t, c.voice_s[0]) + (joins if late else 0)
                 playing = False
         shown, live = None, False
         if on and t >= joined and how != "deaf":
             c = run.calls[on]
-            shown = c.n
+            shown = run.calls[named].n if named else c.n
             playing = playing or step.monitor or c.tg == step.tg or mode_of(c.kind) != "dmr"
             live = playing
             if live and how != "silent":
@@ -107,6 +111,21 @@ def test_a_late_entry_that_fails_is_found_each_time(name, fault):
 
 
 @pytest.mark.parametrize("name", RUNS)
+def test_a_gap_in_the_voice_fails(name):
+    """0.8 s without voice in a call that plays on"""
+    run = RUNS[name]
+    step = next((s for s in run.steps if s.plays and s.at == 0), None)
+    if step is None:
+        return
+    c = run.calls[step.plays[0]]
+    t = [i * 0.08 for i in range(int(run.end / 0.08))]
+    for gap in (0.0, 0.8):
+        at = c.voice_s[0] + 1.7
+        samples = [Sample(x, int((x - max(0, min(x - at, gap))) / FRAME_S), 0, None, c.n, True) for x in t]
+        assert bool(midcall.plays(samples, at - 0.1, at + 6, "a call", c.n)) == bool(gap)
+
+
+@pytest.mark.parametrize("name", RUNS)
 def test_silence_out_of_the_decoder_fails(name):
     run = RUNS[name]
     assert failed(run, "zeros") == [s.name for s in run.steps
@@ -138,22 +157,41 @@ def test_the_faults_found_on_radios():
     silent = all_failed("monitor silent")
     assert slot_1 < silent and "arrive, the other slot (180 ms)" in silent
     assert "monitor on during the other slot's call" in silent
-    assert all_failed("in step") == {"slot 1 plays on when a slot 2 call starts in step",
-                                     "slot 2 plays on when a slot 1 call starts in step"}
+    assert all_failed("takes over") == {f"slot {a} plays on when a slot {b} call starts -30 ms with headers"
+                                        for a, b in ((1, 2), (2, 1))}
+    assert all_failed("wrong name") == {f"slot {a} plays on when a slot {b} call starts +30 ms without headers"
+                                        for a, b in ((1, 2), (2, 1))}
 
 
 def test_calls_on_both_slots_line_up_as_named():
-    c = midcall.monitor()[-1].calls
-    assert [midcall.alignment(c[a], c[b]) for a, b in (("t1", "t2"), ("t2", "t3"), ("t3", "t4"))] == [0, 0, 3]
+    """... and the call playing goes on for 5 s after the other starts"""
+    for run in midcall.monitor()[-2:]:
+        a, b, c = run.calls.values()
+        assert [midcall.alignment(a, b), midcall.alignment(b, c)] == [30, -30]
+        assert [a.headers, b.headers, c.headers] == [True, False, True] and a.slot == c.slot != b.slot
+        assert a.voice_s[1] - b.start_s > 5 and b.voice_s[1] - c.start_s > 5
     s = midcall.settings()[0].calls
-    assert midcall.alignment(s["s1"], s["s2"]) == 0
+    assert midcall.alignment(s["s1"], s["s2"]) == 30
+
+
+def test_both_slots_as_sent():
+    """The voice syncs in the bursts dmr_burst.outbound() makes: slot 1 first, and the alignment midcall works out"""
+    import dmr_burst as d
+    ambe = d.AMBE_SILENCE * 36
+    a, b = midcall.Call(1, "repeater", "B", 0.6, 36), midcall.Call(2, "repeater", "B", 0.78, 36, 9, 2, False)
+    air = d.outbound(1, 3, [{"slot": c.slot, "dst": c.tg, "src": c.n, "start_s": c.start_s, "ambe": ambe,
+                             "headers": 3 if c.headers else 0} for c in (a, b)])
+    size = 3 + 33       # the CACH and a burst
+    voice = [i for i in range(len(air) // size)
+             if int.from_bytes(air[size * i + 3:size * (i + 1)], "big") >> 108 & (1 << 48) - 1 == d.BS_VOICE_SYNC]
+    assert voice == [26, 27, 38, 39] and midcall.alignment(a, b) == 30
 
 
 def test_a_step_that_only_goes_on_is_not_blamed():
     """The step after a failed one is judged only when it doesn't need the call that failed"""
-    out = play(RUNS["monitor: a call on each slot, monitor on"], "filler")
-    assert out["slot 2 plays on when a slot 1 call starts in step"] == [None]
-    assert out["slot 1 plays on when a slot 2 call starts in step"] == []
+    out = play(RUNS["monitor: a call on each slot, first on slot 1"], "filler")
+    assert out["slot 2 plays on when a slot 1 call starts -30 ms with headers"] == [None]
+    assert out["slot 1 plays on when a slot 2 call starts +30 ms without headers"] == []
 
 
 def test_a_step_not_taken_fails_alone():

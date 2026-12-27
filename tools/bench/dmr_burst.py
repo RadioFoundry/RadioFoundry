@@ -213,8 +213,8 @@ def voice_bursts(lc, cc, superframes, cs=None):
     return [voice_burst(k, cc, frags[k - 1] if k else None) for _ in range(superframes) for k in range(6)]
 
 
-def call_bursts(lc, cc, ambe, bs=False):
-    """A whole voice call: CALL_HEADERS headers, the speech (9-octet AMBE+2 frames, filled with silence to a whole
+def call_bursts(lc, cc, ambe, bs=False, headers=CALL_HEADERS):
+    """A whole voice call: its headers, the speech (9-octet AMBE+2 frames, filled with silence to a whole
     superframe) and CALL_TERMINATORS terminators, with the base station's sync (bs) or a radio's"""
     data, voice = (BS_DATA_SYNC, BS_VOICE_SYNC) if bs else (MS_DATA_SYNC, MS_VOICE_SYNC)
     frames = len(ambe) // 9
@@ -222,7 +222,7 @@ def call_bursts(lc, cc, ambe, bs=False):
     ambe = bytes(ambe) + AMBE_SILENCE * (18 * superframes - frames)
     e = embedded_lc(lc)
     frags = [None] + [e[32 * i:32 * i + 32] for i in range(4)] + [None]
-    return [burst(full_lc(lc, DT_VOICE_HEADER), DT_VOICE_HEADER, cc, data)] * CALL_HEADERS + \
+    return [burst(full_lc(lc, DT_VOICE_HEADER), DT_VOICE_HEADER, cc, data)] * headers + \
         [voice_burst(k % 6, cc, frags[k % 6], ambe[27 * k:27 * k + 27], sync=voice) for k in range(6 * superframes)] + \
         [burst(full_lc(lc, DT_TERMINATOR), DT_TERMINATOR, cc, data)] * CALL_TERMINATORS
 
@@ -234,8 +234,8 @@ def call_seconds(frames):
 
 def outbound(cc, seconds, calls):
     """A repeater's outbound (4.5, 5.1.1): a CACH and a burst every 30 ms, slots 1 and 2 in turn, idle bursts where no
-    call is. calls: {slot, dst, src, start_s, ambe}, group calls, two on one slot never overlapping. The CACH says
-    which slot follows and whether the other slot has a call, with the null short LC. Whole short LCs (240 ms), so
+    call is. calls: {slot, dst, src, start_s, ambe, headers (3)}, group calls, two on one slot never overlapping.
+    The CACH says which slot follows and whether the other slot has a call, with the null short LC. Whole short LCs (240 ms), so
     it can be played on repeat."""
     import dmr_cach
     n = -(-round(seconds / SLOT_S) // 8) * 8
@@ -243,7 +243,8 @@ def outbound(cc, seconds, calls):
     slots = [None] * n
     for c in calls:
         at = 2 * round(c["start_s"] / (2 * SLOT_S)) + c["slot"] - 1
-        for k, b in enumerate(call_bursts(voice_lc(c["dst"], c["src"]), cc, c["ambe"], bs=True)):
+        for k, b in enumerate(call_bursts(voice_lc(c["dst"], c["src"]), cc, c["ambe"], bs=True,
+                                          headers=c.get("headers", CALL_HEADERS))):
             if at + 2 * k >= n or slots[at + 2 * k] is not None:
                 raise ValueError(f"the call at {c['start_s']} s on slot {c['slot']} doesn't fit")
             slots[at + 2 * k] = b

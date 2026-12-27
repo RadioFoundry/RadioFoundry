@@ -247,7 +247,7 @@ def _signals(tune, pytestconfig, run, talkers):
             at = c.start_s - REPEATER_S if run.brief else 0
             repeaters.setdefault((mhz, at), []).append(
                 {"slot": c.slot, "dst": c.tg, "src": src, "start_s": c.start_s - at,
-                 "ambe": _speech(pytestconfig, "dmr", c.frames)})
+                 "ambe": _speech(pytestconfig, "dmr", c.frames), **({} if c.headers else {"headers": 0})})
         elif c.kind == "direct":
             data = dmr_burst.direct(tune.cc, c.tg, src, _speech(pytestconfig, "dmr", c.frames))
             out.append(dict(dmr, freq=mhz, start_s=c.start_s, hex=data.hex()))
@@ -356,8 +356,8 @@ def _report(run, samples, taken, talkers, out):
     for i, a in enumerate(calls):
         for b in calls[i + 1:]:
             if (a.chan, 3 - a.slot) == (b.chan, b.slot) and b.start_s < a.voice_s[1]:
-                print(f"  {talkers[names[b]]} on slot {b.slot} starts {midcall.alignment(a, b)} bursts into "
-                      f"{talkers[names[a]]}'s superframe on slot {a.slot}")
+                print(f"  {talkers[names[b]]} on slot {b.slot} starts at {b.start_s:.2f} s, its superframes "
+                      f"{midcall.alignment(a, b):+d} ms from {talkers[names[a]]}'s on slot {a.slot}")
     for step, t in zip(run.steps, taken):
         bad = out[step.name]
         when = "" if isinstance(t, str) else f" ({t[0]:.2f}-{t[1]:.2f} s)"

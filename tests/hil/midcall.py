@@ -12,6 +12,7 @@ FRAME_S = 0.020
 JOIN_S = 1.5        # a call joined after its start plays, and shows its talker, within this
 SETTLE_S = 0.6      # after leaving a call or its end: the voice queue (160 ms) and the display's last update
 CLOCK_S = 0.3       # how far the bench's clock may be from the host's: from the key-up to the "started" line
+GAP_S = 0.5         # the longest time without a new voice frame while a call plays
 JUDGED_S = 0.5      # the least of a call that is judged
 PLAYED_MIN, PLAYED_SLACK = 0.85, 4     # of the voice frames due in a window, less a burst: its ends fall inside one
 REPEATS_MAX = 0.2   # of the frames played, the same as the one before: stale voice bytes, or a modem's filler. A modem
@@ -25,7 +26,8 @@ PEAK_MIN = 1000     # decoded speech peaks at thousands, silence under 10
 # From a call's first symbol to its speech: the DMR headers; P25's lead and header; NXDN's and YSF's lead and header
 SPEECH_AFTER_S = {"dmr": 0.18, "p25": 0.10, "nxdn": 0.33, "ysf": 0.20}
 ENDS_S = 0.2        # from a call's speech to the last of its terminators
-BURST_S = 0.060     # a DMR slot's bursts; six are a voice superframe
+BURST_S, SLOT_S = 0.060, 0.030      # a DMR slot's bursts, six a voice superframe; one burst
+KEEPS_S = 5.2       # how long a call must play on once another starts on the other slot
 TG, OTHER_TG, OTHER_TG_2 = 9, 91, 92    # the channels' talk group, and two none of them lists
 
 # A scratch channel's name: (kind, the bench's channel, timeslot). RZ is in another zone
@@ -50,11 +52,12 @@ class Call:
     frames: int
     tg: int = TG
     slot: int = 1
+    headers: bool = True     # DMR: False goes straight into voice
 
     @property
     def voice_s(self):
         """(first, last) second of its speech"""
-        t = self.start_s + SPEECH_AFTER_S[mode_of(self.kind)]
+        t = self.start_s + (SPEECH_AFTER_S[mode_of(self.kind)] if self.headers else 0)
         return t, t + self.frames * FRAME_S
 
 
@@ -118,6 +121,14 @@ def plays(samples, t0, t1, what, src=None):
                    f"(the radio showed {', '.join(shown)})")
     elif w[-1].repeats - w[0].repeats > REPEATS_MAX * got:
         bad.append(f"{what}: {w[-1].repeats - w[0].repeats} of {got} voice frames repeat the one before: no speech")
+    still = w[0]        # since when no new frame has come
+    longest = 0
+    for s in w[1:]:
+        if s.voice - s.repeats > still.voice - still.repeats:
+            still = s
+        longest = max(longest, s.t - still.t)
+    if longest > GAP_S and not bad:
+        bad.append(f"{what}: {longest:.1f} s without a new voice frame")
     if w[-1].peak is not None and w[-1].peak < PEAK_MIN:
         bad.append(f"{what}: the decoded audio peaks at {w[-1].peak}, under {PEAK_MIN}: silence")
     if src is not None:
@@ -218,9 +229,11 @@ def judge(samples, run, taken, talkers):
 
 
 def alignment(a, b):
-    """How many bursts b's voice superframes start after a's, 0 to 5, for two calls on one repeater. 0: in step, both
-    slots' burst A in the same 60 ms"""
-    return (round(b.start_s / BURST_S) - round(a.start_s / BURST_S)) % 6
+    """How many ms b's voice superframes start after a's, -150 to 180, for two calls on one repeater: burst A to burst
+    A, slot 2's being sent 30 ms after slot 1's"""
+    def half(c):
+        return round(c.voice_s[0] / BURST_S) * 2 + c.slot - 1
+    return ((half(b) - half(a) + 5) % 12 - 5) * 30
 
 
 # ── the runs ──
@@ -288,6 +301,38 @@ def monitor_during(kind, n):
     return Run("monitor during calls", calls, tuple(steps), 28.0)
 
 
+def in_step(name, slot, others, n):
+    """Digital monitor on, and while a call plays another starts on the other slot, others = ((ms, headers), ...) in
+    turn: its voice superframes that long after the playing call's (30 ms: burst A right after its burst A, -30 right
+    before), with headers or straight into voice. The first plays on, whole and with its talker shown, for KEEPS_S
+    more; when it ends the other is joined, and is the one that plays for the next"""
+    calls, steps, headers, once = {}, [], True, None
+    first = 1.5 + SPEECH_AFTER_S["dmr"]
+    playing = first + JOIN_S                            # from when on the call surely plays
+    half = round(first / BURST_S) * 2 + slot - 1        # its burst A, in slots of 30 ms from the key-up
+    for i, (ms, heads) in enumerate(others + ((None, None),)):
+        me, start = "abcdefgh"[i], half * SLOT_S - (SPEECH_AFTER_S["dmr"] if headers else 0) - (slot - 1) * SLOT_S
+        if ms is None:
+            ends, nxt = playing + 1.0, None
+        else:
+            nxt = half + ms // 30
+            while nxt * SLOT_S < playing + 0.3:
+                nxt += 12
+            ends = nxt * SLOT_S + KEEPS_S
+        frames = whole("repeater", -int(-(ends - half * SLOT_S) // FRAME_S))
+        calls[me] = Call(n + i, "repeater", "B", round(start, 3), frames, (OTHER_TG, OTHER_TG_2)[i % 2], slot, headers)
+        ended = calls[me].voice_s[1]
+        if once:
+            steps.append(Step(f"then the slot {slot} call", once[1], "RB", (me,), monitor=True, once=once[0]))
+        if nxt is not None:
+            steps.append(Step(f"slot {slot} plays on when a slot {3 - slot} call starts {ms:+d} ms "
+                              f"{'with' if heads else 'without'} headers", playing if once else 0, "RB", (me,),
+                              monitor=True, goes_on=bool(once)))
+            once, playing = (me, ended - 0.35), ended + ENDS_S + JOIN_S + 0.7
+            half, slot, headers = nxt, 3 - slot, heads
+    return Run(name, calls, tuple(steps), ended + 1.3)
+
+
 def monitor(n=21):
     """A repeater with digital monitor on: arriving during a call on either slot, at several points of its voice
     superframe; monitor on and off during a call; two calls at once"""
@@ -312,19 +357,9 @@ def monitor(n=21):
         Step("monitor off, a call to the channel's talk group", 10.4, "RB", ("own",)),
         Step("monitor on during that call", 14.4, "RB", ("own",), monitor=True, goes_on=True),
         Step("monitor off during that call, on to its end", 16.9, "RB", ("own",), goes_on=True)), 20.7)
-    calls = {"t1": Call(n + 7, "repeater", "B", at(25), 270, OTHER_TG),
-             "t2": Call(n + 8, "repeater", "B", at(61), 450, OTHER_TG_2, 2),
-             "t3": Call(n + 9, "repeater", "B", at(169), 396, OTHER_TG),
-             "t4": Call(n + 10, "repeater", "B", at(268), 270, OTHER_TG_2, 2)}
-    # A step that ends with the call playing comes just before that end: the radio may join the other call at once
-    both = Run("a call on each slot, monitor on", calls, (
-        Step("slot 1 plays on when a slot 2 call starts in step", 0, "RB", ("t1",), monitor=True),
-        Step("then the slot 2 call", 6.7, "RB", ("t2",), monitor=True, once="t1"),
-        Step("slot 2 plays on when a slot 1 call starts in step", 9.9, "RB", ("t2",), monitor=True, goes_on=True),
-        Step("then the slot 1 call", 12.4, "RB", ("t3",), monitor=True, once="t2"),
-        Step("slot 1 plays on when a slot 2 call starts 3 bursts off", 15.9, "RB", ("t3",), monitor=True, goes_on=True),
-        Step("then the slot 2 call, to its end", 17.8, "RB", ("t4",), monitor=True, once="t3")), 23.0)
-    return [arrive, monitor_during("repeater", n + 2), other, both]
+    return [arrive, monitor_during("repeater", n + 2), other,
+            in_step("a call on each slot, first on slot 1", 1, ((30, False), (-30, True)), n + 12),
+            in_step("a call on each slot, first on slot 2", 2, ((30, False), (-30, True)), n + 15)]
 
 
 # From one mode to another during calls: every order of two modes that the radio can take, a zone and the VFO
