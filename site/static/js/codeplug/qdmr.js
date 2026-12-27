@@ -57,7 +57,7 @@ export function parseFrequency(v) {
 	if (!m) return null;
 	const scale = { ghz: 1e9, mhz: 1e6, khz: 1e3, hz: 1 }[(m[2] || "MHz").toLowerCase()];
 	const hz = Math.round((Number(m[1]) * scale) / 10) * 10;
-	return hz > 0 && hz < 1e10 ? hz : null;
+	return hz > 0 ? hz : null;
 }
 
 export function frequencyText(hz) {

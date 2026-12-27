@@ -43,11 +43,12 @@ function hexIn(v) {
 }
 
 // Fields as read, onto a fresh set: only its keys (and the module's optional ones), each in its type. A key left out
-// keeps its default
+// keeps its default, and so do all the frequencies when one doesn't fit a record (bad() is called): they belong together
 function fieldsIn(fresh, given, fields, { parseFrequency, untag, bad }, optional = []) {
 	const types = typesOf(fields);
 	const out = { ...fresh };
 	if (!given || typeof given !== "object") return out;
+	let fits = true;
 	for (const k of [...Object.keys(fresh), ...optional]) {
 		if (!(k in given)) continue;
 		const v = untag(given[k]), d = fresh[k], type = types.get(k)?.type;
@@ -56,13 +57,17 @@ function fieldsIn(fresh, given, fields, { parseFrequency, untag, bad }, optional
 			if (Number.isInteger(Number(v)) && v !== null && v !== "") out[k] = Number(v);
 		} else if (type === "freq") {
 			const hz = v === 0 ? 0 : parseFrequency(v) ?? d;
-			if (hz && !freqFits(hz)) bad();
-			else out[k] = hz;
+			if (hz && !freqFits(hz)) fits = false;
+			out[k] = hz;
 		} else if (type === "hex") out[k] = v === null ? d : hexIn(v) ?? d;
 		else if (typeof d === "boolean") out[k] = v === true;
 		else if (Array.isArray(d)) out[k] = Array.isArray(v) ? v.map((x) => Number(untag(x))).filter(Number.isFinite) : d;
 		else if (typeof d === "number" || d === null) out[k] = v === null ? null : Number.isFinite(Number(v)) && v !== "" ? Number(v) : d;
 		else out[k] = v == null ? d : String(v);
+	}
+	if (!fits) {
+		bad();
+		for (const k of Object.keys(fresh)) if (types.get(k)?.type === "freq") out[k] = fresh[k];
 	}
 	return out;
 }
@@ -176,7 +181,7 @@ export function importModes(m, top, chans, chById, note, values) {
 				note("mode_unknown");
 				continue;
 			}
-			// left out whole: with only its TX gone it would transmit on its RX frequency
+			// left out whole: with only its TX gone the radio would work one out itself
 			let fits = true;
 			const entry = fieldsIn(freshEntry(cls), e, [...list(cls.fields), ...ENTRY_FREQS], { ...values, bad: () => (fits = false) });
 			if (fits) s.entries.push({ ...entry, cls: cls.cls, raw: null });

@@ -291,7 +291,7 @@ test("a frequency a channel record has no room for: the channel is left out, or 
   - fm: {id: c, name: C, rxFrequency: 1 GHz}
   - dmr: {id: d, name: D, rxFrequency: 439 MHz, txFrequency: 1270 MHz}
   - fm: {id: e, name: E, rxFrequency: 999.99999 MHz}
-  - dmr: {id: f, name: F, rxFrequency: 440 MHz, txFrequency: 1270 MHz, radioFoundry: {mode: P25, transmit: true}}
+  - dmr: {id: f, name: F, rxFrequency: 440 MHz, txFrequency: 10368 MHz, radioFoundry: {mode: P25, transmit: true}}
 positioning:
   - aprs: {id: p, name: P, source: Q0TST-7, revert: d}
 `);
@@ -658,9 +658,9 @@ radioFoundry:
 ${entries.map(([rx, tx]) => `        - {cls: 0, control: true, rxHz: ${rx}, txHz: ${tx}}\n`).join("")}`;
 
 test("a system's frequency a channel record has no room for: the entry is left out whole, so nothing transmits elsewhere", async () => {
-	const yaml = trunked(["1296 MHz", "0"], ["440 MHz", "1270 MHz"], ["5000 MHz", "0"], ["441 MHz", "446 MHz"]);
+	const yaml = trunked(["1296 MHz", "0"], ["440 MHz", "1270 MHz"], ["5000 MHz", "0"], ["440 MHz", "10368 MHz"], ["10.368 GHz", "0"], ["441 MHz", "446 MHz"]);
 	const m = empty(), { notes } = importQdmr(m, yaml);
-	assert.equal(notes.find((n) => n.code === "bad_frequency")?.n, 3);
+	assert.equal(notes.find((n) => n.code === "bad_frequency")?.n, 5);
 	assert.deepEqual(m.systems[0].entries.map((e) => [e.rxHz, e.txHz]), [[441000000, 446000000]]);
 	assert.deepEqual([m.channels[0].rxHz, m.channels[0].txHz], [441000000, 446000000]);
 	// the Tools page's converter encodes without a check
@@ -670,6 +670,19 @@ test("a system's frequency a channel record has no room for: the entry is left o
 	};
 	const alone = await file(["1296 MHz", "0"]), txOnly = await file(["440 MHz", "1270 MHz"]);
 	for (const c of [alone, txOnly]) assert.deepEqual([c.rxHz, c.txHz], [439000000, 439000000]);
+});
+
+test("a Tier III band plan with a frequency that doesn't fit is off, never half of it", () => {
+	const m = empty(), { notes } = importQdmr(m, `version: 0.15.1
+contacts:
+  - dmr: {id: g, name: G, type: GroupCall, number: 9}
+radioFoundry:
+  systems:
+    - {id: s, type: T3, name: Net, settings: {planBaseHz: 440 MHz, planSplitHz: 1270 MHz, planFirstLcn: 1}}
+`);
+	const f = m.systems[0].fields;
+	assert.deepEqual([f.planBaseHz, f.planSplitHz, f.planFirstLcn], [0, 0, 1]);
+	assert.deepEqual(notes, [{ code: "bad_frequency", n: 1 }]);
 });
 
 test("names too long in bytes are shortened between characters and counted, so the import makes no errors", () => {

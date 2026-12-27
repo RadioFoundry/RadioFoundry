@@ -225,3 +225,11 @@ test("Tools page: a stock dump and an MD-380 file convert to a RadioFoundry code
 	const fromBackup = await convertersFor("rfoundry-backup")[0].convert(zipped);
 	assert.equal(classify(fromBackup.data).layout, "openfw");
 });
+
+test("importStock: a name too long in bytes is shortened between characters", () => {
+	const s = new Stock("tyt-uv380"), m = empty();
+	s.channel(1, { name: "中".repeat(16), mode: "fm", rx: 446006250 });
+	const { notes } = importStock(m, s.b, "tyt-uv380");
+	assert.equal(m.channels[0].name, "中".repeat(5));
+	assert.ok(notes.some((n) => n.code === "shortened" && n.n === 1));
+});
