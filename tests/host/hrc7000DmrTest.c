@@ -951,17 +951,23 @@ static void test_tx_last_out(void)
 		CHECK(hrc7000_dmr_tx_last_out(&eng));
 	}
 
-	// A voice call with an empty queue goes on (silence for the missing burst), until it is aborted
-	setup();
-	hrc7000_dmr_run(&eng);
-	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	dmr_tx_burst_t v = voice(0, 1);
-	CHECK(hrc7000_dmr_tx_queue(&eng, &v));
-	tick(true);
-	tick(true);
-	CHECK(!hrc7000_dmr_tx_last_out(&eng));
-	hrc7000_dmr_tx_abort(&eng);
-	CHECK(hrc7000_dmr_tx_last_out(&eng));
+	// A voice call with an empty queue goes on (silence for the missing burst, or its PI header again), until it is
+	// aborted
+	const dmr_tx_burst_t alone[] = {
+		voice(0, 1),
+		{ .kind = DMR_BURST_PI_HEADER, .len = 12, .payload = { 0x25, 0x10, 1 } },
+	};
+	for (int i = 0; i < 2; i++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		CHECK(hrc7000_dmr_tx_queue(&eng, &alone[i]));
+		tick(true);
+		tick(true);
+		CHECK(!hrc7000_dmr_tx_last_out(&eng));
+		hrc7000_dmr_tx_abort(&eng);
+		CHECK(hrc7000_dmr_tx_last_out(&eng));
+	}
 }
 
 static void test_tx_edges(void)

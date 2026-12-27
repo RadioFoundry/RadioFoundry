@@ -100,7 +100,7 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 // measured here. The other FD6818 board needed 1.1 ms
 #define TX_PRE_ON		4u
 // Modem DAC_CONTROL in DMR: both baseband DACs on at full power, as the radio's own firmware writes it (hardware-dm32.md
-// 3.8). FM, P25 and NXDN keep the driver's HRC7000_DAC_CONTROL_DEF, which powers DAC B down (dac_control)
+// 3.8). FM, P25, NXDN and YSF keep the driver's HRC7000_DAC_CONTROL_DEF, which powers DAC B down (dac_control)
 #define DAC_CONTROL_DMR	0x80000000u
 // FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: for audio through the modem's codec ADC
 // (modem-hrc7000.md 8.4). In FM the microphone goes to the FD6818 (PIN_MIC_PATH), whose 0x7D sets its level; these
@@ -370,8 +370,8 @@ static void fd_tune(uint32_t hz)
 
 #define R40_KEEP	(-1)	// fd_switch: 0x40 stays as it is
 
-// A P25 or NXDN session is open on the DMR set-up. It transmits through the same burst hooks as DMR, and gets none of
-// DMR's DAC_CONTROL, 0x40 TX word, muted 0x50 or LNA rule
+// A P25, NXDN or YSF session is open on the DMR set-up. It transmits through the same burst hooks as DMR, and gets none
+// of DMR's DAC_CONTROL, 0x40 TX word, muted 0x50 or LNA rule
 static bool air_session(void)
 {
 #if CONFIG_AIR
@@ -425,7 +425,7 @@ static void rx_band(void)
 
 // The LNA off and the FD6818 to TX. In DMR, 0x40's TX word is on simplex one more frame ahead of the PA, the first
 // burst only (its time against SWITCH_AHEAD_US is not measured): it is written once, unless the transmission listens
-// between its bursts or moves the synthesizer, which put the band word back. Set-up B, and P25 and NXDN on either
+// between its bursts or moves the synthesizer, which put the band word back. Set-up B, and P25, NXDN and YSF on either
 // set-up, unmute 0x50's TX audio at every burst; set-up A keeps it muted through a DMR transmission (tx)
 static void burst_switch(void)
 {
@@ -493,12 +493,13 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 }
 
 // The burst's TX off, after the task's hold to its last symbol: the drive to 0 and the loop's own fall (power_levels.h),
-// then the PA off and the FD6818 back to RX. In P25 and NXDN the LNA comes back on at once; in DMR only when the
-// transmission listens between its bursts (an SFR's inbound slot, a repeater's outbound): otherwise the slot engine ignores what it hears, and the LNA
-// stays off to the transmission's end, as the radio's own firmware keeps it (hardware-dm32.md 8.5). Switched at every
-// burst, its supply step came inside every burst's start. After the last burst it comes on here, before the engine has
-// ended the transmission: an answer can start at once, 25 ms before that end (modem-hrc7000.md 5.2a). dmr_tx_done has
-// the ends not known here (an abort, a stall): a simplex hotspot stays keyed, so no rx_tune follows
+// then the PA off and the FD6818 back to RX. In P25, NXDN and YSF the LNA comes back on at once; in DMR only when the
+// transmission listens between its bursts (an SFR's inbound slot, a repeater's outbound): otherwise the slot engine
+// ignores what it hears, and the LNA stays off to the transmission's end, as the radio's own firmware keeps it
+// (hardware-dm32.md 8.5). Switched at every burst, its supply step came inside every burst's start. After the last burst
+// it comes on here, before the engine has ended the transmission: an answer can start at once, 25 ms before that end
+// (modem-hrc7000.md 5.2a). dmr_tx_done has the ends not known here (an abort, a stall): a simplex hotspot stays keyed,
+// so no rx_tune follows
 static void burst_off(hrc_rfburst_wait_fn wait)
 {
 	(void)wait;

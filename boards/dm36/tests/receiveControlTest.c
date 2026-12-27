@@ -109,7 +109,9 @@ void hrc_pin_write(uint8_t pin, bool level)
 		note("lna=", level);
 	}
 }
-// Writing the state the chip is in already enters nothing, so 0x40 doesn't act (gotchas 3.17)
+// Writing the state the chip is in already enters nothing, so 0x40 doesn't act (gotchas 3.17). This model assumes that a
+// direct switch from TX to RX is a state entry, so that 0x40 acts there. That isn't measured on a radio, and a normal
+// end on one frequency relies on it (hardware-dm32.md 8.3)
 static void enter_state(uint16_t state)
 {
 	bool tx = state == FD6818_STATE_TX;
@@ -169,7 +171,8 @@ uint16_t hrc_adc_read(uint8_t ch) { assert(ch == KNOB_ADC_CH); return adc; }
 // What tx() and rx_tune() call and these tests don't look at
 static const band_t test_bands[] = { { .lo_hz = 400000000, .hi_hz = 480000000, .tx = true } };
 const board_t board = { .bands = test_bands, .band_count = 1, .power_count = 1 };
-bool bf_cal_valid(void) { return true; }
+static bool cal_valid = true;
+bool bf_cal_valid(void) { return cal_valid; }
 uint8_t bf_cal_tx_byte(uint32_t hz, bf_cal_row_t row) { return 0; }
 uint16_t bf_cal_power_level(uint32_t hz, uint8_t level) { return 1000; }
 void pa_keyup_select(const pa_keyup_cfg_t *defaults) {}
@@ -431,7 +434,7 @@ static void keyed(uint32_t hz)
 static void burst(bool last)
 {
 	burst_on(no_wait, no_wait);
-	assert(!lna_uhf && chip.tx && chip.taken == (rf_b ? BAND_WORD : TX_WORD));
+	assert(!lna_uhf && chip.tx && chip.taken == (rf_b || !cal_valid ? BAND_WORD : TX_WORD));
 	tx_last = last;
 	bandwidth = 0;
 	burst_off(no_wait);
@@ -503,6 +506,15 @@ static void test_burst_band_word(void)
 	tx_off();
 	assert(RECEIVING());
 
+	// Without a valid calibration 0x40 keeps its band word
+	cal_valid = false;
+	keyed(ch);
+	burst(false);
+	burst(true);
+	assert(chip.r40_writes == 0 && RECEIVING());
+	dmr_board.tx_end();
+	cal_valid = true;
+
 	// Set-up B: no TX word
 	rf_b = true;
 	keyed(ch);
@@ -514,7 +526,7 @@ static void test_burst_band_word(void)
 }
 
 #define DAC_CTL		regs[C7_DAC_CONTROL / 4u]
-#define DAC_MAIN	0x8000001Bu	// power-on's, kept by FM, P25 and NXDN
+#define DAC_MAIN	0x8000001Bu	// power-on's, kept by FM, P25, NXDN and YSF
 #define DAC_DMR		0x80000000u
 
 // One keyed DMR transmission of two bursts on set-up A or B: the TX word, the muted TX audio and the LNA off between
@@ -536,7 +548,7 @@ static void dmr_transmission(uint32_t ch)
 	dmr_board.tx_end();
 }
 
-// The same in a P25 or NXDN session: the calls plain upstream makes, in its order
+// The same in a P25, NXDN or YSF session: the calls plain upstream makes, in its order
 static void session_transmission(uint32_t ch, uint16_t bw)
 {
 	char want[128];
@@ -565,13 +577,13 @@ static void session_transmission(uint32_t ch, uint16_t bw)
 	}
 }
 
-// DMR's DAC_CONTROL, 0x40 TX word, muted 0x50 and LNA rule are DMR's alone: not FM's, P25's or NXDN's
+// DMR's DAC_CONTROL, 0x40 TX word, muted 0x50 and LNA rule are DMR's alone: not FM's, P25's, NXDN's or YSF's
 static void test_dmr_only(void)
 {
 	static const fd6818_variant_t setup_a = { .bw_dmr = 0x4048 };
 	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048, .bw_c4fm = 0x3028 };
 	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
-	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
+	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };	// YSF: the same shape
 	static const air_profile_t *const profiles[] = { &p25, &nxdn };
 	const uint32_t ch = 438800000;
 

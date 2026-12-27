@@ -101,8 +101,11 @@ without the modem. Radios: HR_C7000 boards without DMR.
 received left the receiver as deaf as before; the same word written before the chip went through idle and back to
 receive worked. Rule: change the chip's settings with the state at idle and enter the state after, as
 `fd6818sh` does (`FD6818SH_STATE_IDLE`, then the new state). The band word is the chip's band, not the radio's: a
-word from another of the chip's bands leaves the receiver deaf with every other register right. Radios: boards with
-the FD6818 as the transceiver.
+word from another of the chip's bands leaves the receiver deaf with every other register right. Not measured: whether a
+direct switch from transmit to receive, with no idle state between, counts as a state entry. A DMR transmission's normal
+end on one frequency relies on it: 0x40's band word is written in transmit, just before that switch. If it doesn't
+count, receive is worse after a transmission until the next retune, which goes through idle. Radios: boards with the
+FD6818 as the transceiver.
 
 **3.18 Test DMR receive with strong simplex bursts, not only near sensitivity.** Symptom: about a bit a frame
 corrected on every DMR call from -85 to -40 dBm, and none near sensitivity. Cause: the AT1846S AGC with reg 0x32
