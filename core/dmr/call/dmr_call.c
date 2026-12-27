@@ -110,6 +110,7 @@ static struct {
 	bool any_seen;
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
 	bool slots_seen;
+	int8_t slot_locked;	// the modem's last rx_lock_slot (slot_apply)
 	uint32_t slot_rx_ms;	// last burst of ours with a known slot, sync or inherited: SFR start timing
 	bool slot_rx_seen;
 #if CONFIG_SFR
@@ -2568,6 +2569,22 @@ static int8_t lock_slot(void)
 	return s.cfg.rmo && !s.cfg.listen.both_ts && !s.cfg.both_slots ? (int8_t)s.cfg.ts : 0;
 }
 
+// A packet modem hearing both slots plays no voice of a call joined midway: it keeps to that call's slot until the
+// call ends
+static int8_t play_slot(void)
+{
+	if (RFOUNDRY_PACKET_MODEM && s.cfg.rmo && s.cfg.listen.both_ts && !s.cfg.both_slots && s.rx == RXC_PLAY &&
+	    s.view.caller.late_entry)
+		return (int8_t)s.view.rx_ts;
+	return lock_slot();
+}
+
+static void slot_apply(void)
+{
+	s.slot_locked = play_slot();
+	s.modem->rx_lock_slot(s.slot_locked);
+}
+
 static void modem_config(dmr_config_t *mc)
 {
 	mc->own_id = s.cfg.own_id;
@@ -2597,7 +2614,7 @@ static void modem_apply(void)
 		s.mc_ok = true;
 	}
 	s.modem->set_cc_filter(modem_cc_filter());
-	s.modem->rx_lock_slot(lock_slot());
+	slot_apply();
 }
 
 static void view_update(uint32_t now);
@@ -2716,7 +2733,7 @@ bool dmr_call_start(void)
 	s.mc = mc;
 	s.mc_ok = true;
 	s.modem->set_cc_filter(modem_cc_filter());
-	s.modem->rx_lock_slot(lock_slot());
+	slot_apply();
 	s.dirty = true;
 	return true;
 }
@@ -2910,6 +2927,8 @@ void dmr_call_poll(uint32_t now_ms)
 
 	ptt_check(now_ms);
 	if (s.running) {
+		if (play_slot() != s.slot_locked)
+			slot_apply();
 		tx_poll(now_ms);
 		// A burst list that ended under a held PTT (data_end): its over starts in this poll. Off the air for a poll,
 		// the stack lets the radio task release the board's keying, and that over went out unkeyed
