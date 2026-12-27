@@ -291,6 +291,10 @@ waiters. A give alone only makes a lower-priority waiter ready, and the writer t
 the waiter would wait out the whole run (6 s for a zone import on an SPI NOR radio). The last give therefore yields
 one tick when a task is waiting: each waiter waits one record at most.
 
+The exception is a channel saved on the radio (the channel editor, save to channel). Its record and its tag are written
+under one `storage_lock`, so a waiter waits for both writes, up to about 0.65 s
+([channel-modes.md](channel-modes.md) 2.4).
+
 ## 5. Foreign region guard
 
 The flash of a radio that ran other firmware may hold that firmware's data where our settings ring and journal go.
