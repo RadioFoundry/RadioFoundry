@@ -228,7 +228,7 @@ it had them, and the other five follow):
 
 | Call | |
 |---|---|
-| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), or -1 when the key is absent or the area invalid. Checks the whole area (its CRC) each call |
+| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), or -1 when the key is absent or the area invalid. Checks the whole area (its CRC) only when the header or `codeplug_kv_serial()` changed since the last check |
 | `codeplug_kv_begin(&c, lo, hi)`, `codeplug_kv_next(&c, &key, buf, max)` | A walk over the keys `lo`..`hi` in the area's order, a later entry of a key skipped. The area is checked once, at the first `next`; each later one reads the header again and ends the walk if the area changed. The cursor is on the caller's stack |
 | `codeplug_kv_uint`, `codeplug_kv_int`, `codeplug_kv_id` | A scalar from a value already read (3.1); false for one the reader can't take |
 | `codeplug_kv_write(ops, n)` | Applies `n` sets and removes (`len` = `CODEPLUG_KV_REMOVE`) in order, then one journaled rewrite through the shared sector buffer. `len \| CODEPLUG_KV_HEAD` sets a record from the front (4). All or nothing. Moves `codeplug_kv_serial()` when a byte changed, not `codeplug_serial()`, so a key written doesn't reload the whole codeplug; a batch that changes nothing writes nothing |
@@ -236,10 +236,12 @@ it had them, and the other five follow):
 | `codeplug_kv_commit(addr, sector)` | A raw sector write at flash address `addr` under the transfer rule (6): the sector is written unless the radio's must stay (`codeplug_kv_keep`), which counts as written |
 | `codeplug_kv_serial()` | Moves whenever the keys may read differently: a key written, and every change of `codeplug_serial()` (a CPS commit, a TFTP write, another firmware's codeplug found, accepted or replaced). The one thing an owner of keyed settings watches |
 
-Reads keep nothing of the area in RAM. A cache of the checked state was left out: it would cost RAM on every radio,
-every path that writes the sector raw (CPS shim, fast protocol, TFTP) and every change of the foreign-codeplug state
-would have to drop it, and a write made outside the running firmware (the stub, the bootloader) can't. A walk gives
-the same saving for keys read together.
+The firmware keeps the last valid check in RAM (12 bytes): the header's CRC, data and header lengths, the entry count
+and `codeplug_kv_serial()` at the time. A later read that finds the same header at the same serial skips the CRC and
+framing walks and reads only the header and the entries up to its key. Any rewrite through the store, a CPS or TFTP
+commit and every foreign-codeplug change move the serial or the CRC. A flip under an unchanged header goes unseen
+until the serial moves. A restart clears the RAM, so the first read after a start checks a write made outside the
+running firmware (the stub, the bootloader). A walk still saves the per-key lookups for keys read together.
 
 The writes need no built-in codeplug to be stored first. The area is apart from the channel records, so it
 doesn't materialize the built-in set ([codeplug-native.md](codeplug-native.md) 2). It fails while a CPS session holds
@@ -343,6 +345,11 @@ to a radio it sends (`areaForWrite`):
 | The codeplug was read from or successfully written to this connection, and the edit changed no key | The radio's own. An unchanged key doesn't put an old menu value back |
 | The edit changed keys and the radio has a valid area | The radio's area with only those keys set or removed. Every other key keeps the radio's value |
 | The edit changed keys and the radio has no valid area | The file's area |
+
+With **Keep this radio's name, IDs and boot text** on, the area the table gives goes with the radio-wide P25 and NXDN
+unit IDs set to the radio's own (`keepUnitIds`): a unit ID the radio doesn't hold is removed, and one edited since the
+codeplug was opened, read or last written keeps the edit. When the area has no room for the radio's unit IDs, the area goes as the
+table gives it, and the write dialog says so.
 
 The merge baseline applies only to the radio connection that supplied it. Opening a file or draft clears that
 association. A successful write establishes a new baseline; a different or unknown chip UID clears it.

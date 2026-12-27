@@ -103,6 +103,12 @@
    "group": "home",
    "needs": []
   },
+  "home_vfo_entry_large_text": {
+   "group": "home",
+   "needs": [
+    "VFO"
+   ]
+  },
   "home_monitor": {
    "group": "home",
    "needs": []
@@ -658,6 +664,21 @@
    "group": "home",
    "needs": [
     "DUAL_WATCH"
+   ]
+  },
+  "home_dual_p25": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "P25"
+   ]
+  },
+  "home_dual_nxdn": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "P25",
+    "NXDN"
    ]
   },
   "home_dual_large_text": {

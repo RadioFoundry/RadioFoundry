@@ -31,6 +31,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 // Measured TX carrier correction for the sequence above, per bandwidth (Hz, added to the TX frequency)
 #define UVF_TX_OFFSET_HZ_12K5	0
@@ -745,10 +746,10 @@ void uvf_speaker_pcm(bool on)
 static void init(void)
 {
 	if (speaker_lock == NULL) {
-		speaker_lock = xSemaphoreCreateMutex();
+		speaker_lock = RTOS_MUTEX();
 	}
 	if (i2c_lock == NULL) {
-		i2c_lock = xSemaphoreCreateMutex();
+		i2c_lock = RTOS_MUTEX();
 	}
 	PIN_WRITE(PIN_MIC_POWER, true);		// kept on in RX and TX (4.5: some speaker-mics see false PTT without bias)
 	rx_supply(false, false);

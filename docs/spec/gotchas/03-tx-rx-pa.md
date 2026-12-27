@@ -109,8 +109,10 @@ corrected on every DMR call from -85 to -40 dBm, and none near sensitivity. Caus
 bits 2:0 at 2 or more (undocumented bits) overloads the start of every simplex burst, as the carrier comes and goes
 every 30 ms; a repeater's continuous carrier showed nothing. Sweeps near sensitivity, where receive settings are
 usually tuned, never saw it. Rule: the AT1846S DMR mode table writes 0x32 bits 2:0 clear (`drivers/rf/at1846s`);
-judge a receiver setting at strong simplex levels as well (`dmr-voice.md` 7.1). Radios: AT1846S boards. Test:
-`test_dmr_audio_rx_strong` (tests/hil).
+judge a receiver setting at strong simplex levels as well (`dmr-voice.md` 7.1). Up close the 12.5 kHz table's reg 0x66
+= 0xEB2E failed again: from about -37 dBm the receiver collapsed a second into the call (RSSI down by tens of dB, call
+lost), out of reach of an SDR bench over the air. The table now writes 0xFF2E, as at 25 kHz. Radios: AT1846S boards.
+Tests: `test_dmr_audio_rx_strong`, and `test_dmr_audio_rx_strong_peer` with a second radio as the sender (tests/hil).
 
 **3.19 Leave no FM sub-audio on in DMR.** Symptom: after a visit to an FM channel with a receive CTCSS tone, every DMR
 over counted as sent (tx_voice reached, call.tx_calls + 1) and the SDR bench decoded none of the bursts. An FM channel

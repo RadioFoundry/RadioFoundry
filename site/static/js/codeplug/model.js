@@ -28,6 +28,7 @@ export function decode(image) {
 		channels: [], vfo: [], zones: [], contacts: [], rxLists: [], dtmfContacts: [], aprs: [], systems: [],
 		iddb: readHeader(b),
 		base: image,
+		opened: image,	// what the user's edits are counted from: as opened or read, then as the last write left the model
 	};
 	for (let n = 1; n <= LIMITS.contacts; n++) {
 		const c = decodeContact(b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE));
@@ -49,8 +50,9 @@ export function decode(image) {
 	}
 	for (let n = 1; n <= LIMITS.channels; n++) {
 		if (!channelUsed(b, n)) continue;
-		const c = decodeChannel(b.subarray(channelAddr(n), channelAddr(n) + CH_SIZE));
-		if (c) m.channels.push(followListen(linkRefs(m, { number: n, ...c })));
+		const r = b.subarray(channelAddr(n), channelAddr(n) + CH_SIZE), c = decodeChannel(r);
+		// the record as read goes with the channel to another number: bytes the model doesn't hold move with it
+		if (c) m.channels.push(followListen(linkRefs(m, { number: n, ...c, rec: r.slice(), recAt: n })));
 	}
 	decodeModes(m, b);
 	for (const a of VFO) {
@@ -64,7 +66,9 @@ export function decode(image) {
 		const r = b.subarray(ZONE_DATA + slot * rec, ZONE_DATA + (slot + 1) * rec);
 		if (r[0] === 0x00 || r[0] === 0xFF) continue;
 		const z = decodeZone(r, per);
-		m.zones.push({ name: z.name, channels: z.channels.map((x) => find(m.channels, x)), slot });
+		// the zone's last used channel (7.3.10) moves with the zone
+		const last = String.fromCharCode(...b.subarray(LUCZ, LUCZ + 4)) === "LUCZ" ? b[LUCZ + 4 + slot] : 0;
+		m.zones.push({ name: z.name, channels: z.channels.map((x) => find(m.channels, x)), slot, last });
 	}
 	return m;
 }
@@ -121,6 +125,56 @@ export function assignNumbers(list, max) {
 	}
 }
 
+// Records of a table moved, as one block in the order given (the order shown), so the first of them is number at (a
+// zone: at its place at). A number no record holds: the block takes it and the free numbers after it, and no other
+// record moves. Otherwise the table keeps the numbers it uses, gaps included, and the records between shift; past the
+// end is the end. Records without a number stay last
+export function moveTo(m, table, items, at) {
+	const numbered = table !== "zones";
+	const moving = new Set(items), block = [...moving];
+	if (numbered && !m[table].some((x) => x.number === at)) {
+		const held = new Set(m[table].filter((x) => !moving.has(x)).map((x) => x.number));
+		const free = [];
+		for (let n = at; free.length < block.length && n <= tableMax(table); n++) if (!held.has(n)) free.push(n);
+		if (free.length === block.length) {
+			block.forEach((x, j) => (x.number = free[j]));
+			m[table] = [...m[table]].sort(byNumber);
+			return;
+		}
+	}
+	const list = numbered ? [...m[table]].sort(byNumber) : m[table];
+	const numbers = list.map((x, i) => (numbered ? x.number : i + 1));
+	const rest = list.filter((x) => !moving.has(x));
+	const i = numbers.findIndex((n) => n >= at);
+	rest.splice(i < 0 ? rest.length : Math.min(i, rest.length), 0, ...block);
+	if (numbered) rest.forEach((x, j) => (x.number = numbers[j]));
+	m[table] = rest;
+}
+
+// What moveTo(m, table, items, at) would do, with nothing moved: lands, the number of the block's first record after it
+// (a zone: its place); moves, whether any record changes; last, when the block can't start at at, the nearest place
+// below at that it can start at
+export function movePlan(m, table, items, at) {
+	const zones = table === "zones";
+	const trial = (n) => {
+		const copies = new Map(m[table].map((r) => [r, { ...r }]));
+		const t = { [table]: [...copies.values()] };
+		moveTo(t, table, items.map((r) => copies.get(r)), n);
+		const first = copies.get(items[0]);
+		return { lands: zones ? t[table].indexOf(first) + 1 : first.number,
+			moves: zones ? t[table].some((c, i) => c !== copies.get(m[table][i])) : [...copies].some(([r, c]) => r.number !== c.number) };
+	};
+	const plan = trial(at);
+	// downward one place at a time: with gaps in the numbers, a block that fits at a place may not fit at one below it
+	if (plan.lands !== at) for (let n = at - 1; n >= 1 && !plan.last; n--) if (trial(n).lands === n) plan.last = n;
+	return plan;
+}
+
+// Number order, records without a number last
+const numberKey = (x) => (Number.isInteger(x.number) && x.number >= 1 ? x.number : Infinity);
+const byNumber = (a, b) => (numberKey(a) === numberKey(b) ? 0 : numberKey(a) - numberKey(b));
+const tableMax = (table) => (table === "systems" ? MODE_LIMITS.systems : LIMITS[table]);
+
 export function numberAll(m) {
 	assignNumbers(m.channels, LIMITS.channels);
 	assignNumbers(m.contacts, LIMITS.contacts);
@@ -153,6 +207,19 @@ function putChannel(r, c) {
 	if (!same(decodeChannel(r), flat, CHANNEL_KEYS)) encodeChannel(flat, r);
 }
 
+// After a write of want (the model's image, a radio's identity kept or not): the radio's bytes are the base, each
+// channel's record is the one now at its number, and nothing counts as edited until the next edit, so a name or ID
+// edited for one radio is not written into the next one that keeps its own
+export function written(m, want) {
+	m.base = want;
+	for (const c of m.channels) {
+		if (!c.number) continue;
+		c.rec = want.bytes.slice(channelAddr(c.number), channelAddr(c.number) + CH_SIZE);
+		c.recAt = c.number;
+	}
+	m.opened = encode(m);
+}
+
 // The model written onto a copy of the image it was decoded from: the new image
 export function encode(m) {
 	numberAll(m);
@@ -165,7 +232,9 @@ export function encode(m) {
 	for (const c of m.channels) {
 		if (!c.number) continue;
 		bits[(c.number - 1) >> 3] |= 1 << ((c.number - 1) & 7);
-		putChannel(b.subarray(channelAddr(c.number), channelAddr(c.number) + CH_SIZE), c);
+		const r = b.subarray(channelAddr(c.number), channelAddr(c.number) + CH_SIZE);
+		if (c.rec && c.recAt !== c.number) r.set(c.rec);
+		putChannel(r, c);
 	}
 	for (let bank = 0; bank < 8; bank++) b.set(bits.subarray(bank * 16, bank * 16 + 16), bankBitmap(bank));
 	m.vfo.forEach((c, i) => c && putChannel(b.subarray(VFO[i], VFO[i] + CH_SIZE), c));
@@ -240,8 +309,9 @@ export function encode(m) {
 // The last used channel of each zone (7.3.10) must stay inside the zone; All Channels' must be a stored channel
 function fixLucz(b, m) {
 	if (String.fromCharCode(...b.subarray(LUCZ, LUCZ + 4)) !== "LUCZ") return;
-	m.zones.forEach((z, slot) => {
-		if (b[LUCZ + 4 + slot] >= z.channels.length) b[LUCZ + 4 + slot] = 0;
+	m.zones.slice(0, LIMITS.zones).forEach((z, slot) => {
+		const last = z.last ?? 0;
+		b[LUCZ + 4 + slot] = last < z.channels.length ? last : 0;
 	});
 	const all = b[LUCZ + 72] | (b[LUCZ + 73] << 8);
 	if (!m.channels.some((c) => c.number === all + 1)) {

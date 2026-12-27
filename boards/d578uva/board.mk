@@ -15,12 +15,12 @@ D578UV_DEFS ?=
 MCU_DEFS   += $(D578UV_DEFS)
 # The deepest chains here end in a NAND read's lock, under which a kernel assert would capture the crash
 # (crash_assert: its 88 bytes and the kernel's 136). The radio task's (a DMR data receive into the IP gateway's TFTP
-# write, down to a NAND page move) is 3028 bytes, the host task's (a debug link key store) 2248, the UI's 1772, the
-# start task's (a codeplug import's zone write) 2408, input (the Bluetooth module's sends) 472 and USB 568, the default and maximal builds alike.
-# With make stack-check's overhead and margin (336 bytes) that's 842, 648, 528, 688, 202 and 228 words, 0 to 16
+# write, down to a NAND page move) is 3028 bytes, the host task's (a debug link key store) 2248, the UI's 1844, the
+# start task's (a codeplug import's zone write, with the codeplug's second materialize trip) 2660, input (the Bluetooth module's sends) 472 and USB 568, the default and maximal builds alike.
+# With make stack-check's overhead and margin (336 bytes then, 280 now) that's 842, 648, 532, 736, 202 and 228 words, 0 to 16
 # bytes to spare. The UI task's depth moves with link-time optimization: inlining across the whole image put
 # 8 more bytes in a codeplug read's frame when unrelated code changed elsewhere, so its 0 spare is that margin
-MCU_DEFS   += -DRADIO_TASK_STACK=842 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=528 -DSTART_TASK_STACK=688
+MCU_DEFS   += -DRADIO_TASK_STACK=842 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=532 -DSTART_TASK_STACK=736
 MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=228
 # The debug log ring (core/debuglink/dlog.h): 1 KB, about 15 lines, for RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=1024
@@ -36,6 +36,8 @@ ifeq ($(BOARD_RF_WX),y)
 BOARD_DIRS += drivers/rf/wx4818n
 endif
 MCU_DEFS   += -DD578UV_RF_WX=$(if $(filter y,$(BOARD_RF_WX)),1,0)
+# The processor, for the RF values that differ by it (boards/d578uv/rf_plan.h qa_set)
+MCU_DEFS   += -DD578UV_AT32=1
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
 # The GD32 builds' FOTA BL2 steps (boards/d578uv/stage_d578uv.c) stay out of the application; FOTA here waits for
@@ -48,4 +50,5 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
 BOARD_PACKET_MODEM := y
 BOARD_SLOPE_TAP := y
 BOARD_VOLUME_B := y
+BOARD_POWER_BUTTON := y
 BOARD_TEMP := y

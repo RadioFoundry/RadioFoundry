@@ -10,12 +10,14 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
 | Step | Page | What it covers |
 |---|---|---|
 | 1. Rules | [Contributing](contributing.md) | Branches, pull requests, clean-room rules, code, tests and docs a change needs |
+| | [Writing style](doc-style.md) | How to write docs, text on the radio and the site, comments, commits and pull requests |
 | 2. Layout | [Architecture](architecture.md) | The layers (core, hal, drivers, platform, boards), the tasks, where each feature lives |
 | 3. Build | [Building](building.md) | Toolchains, make targets, feature switches, build options, image size, flashing your own build |
 | 4. Test | [Testing](testing.md) | Host tests, the UI simulator and gallery, sanitizers, fuzzing, HIL and the SDR bench |
 | 5. CI | [CI](ci.md) | The workflows per push, per pull request and nightly; running each piece locally; coverage |
 | | [CI runners and images](ci-runners.md) | The Gitea and GitHub runners, the csky-elf image, the HIL runner |
 | | [Stack check](stack-check.md) | The static worst-case stack depth of every task |
+| | [Static RAM](ram.md) | RAM by owner, and the figure per board that CI holds it to |
 | 6. Add a radio | [Adding a radio](adding-a-radio.md) | The files a board needs, `board_t`, the key map, bring-up order and records |
 | | [The board registry](board-registry.md) | `board.toml` and `platform.toml` field by field, what is derived, `tools/boards.py` |
 | | [Adding a mode](adding-a-mode.md) | A digital mode in the codeplug, the firmware, the Codeplug Editor and zone sharing |

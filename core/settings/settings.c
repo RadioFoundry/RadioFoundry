@@ -32,8 +32,12 @@ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is ali
 _Static_assert(sizeof(settings_t) == 412, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
-static settings_t saved;		// what the newest record holds (or the defaults)
-static settings_t before;		// live at settings_begin
+// Changes are found by a CRC-32 of each page: a change within 32 consecutive bits always shows, a wider one is
+// missed once in 2^32
+static uint32_t saved_crc[SETTINGS_PAGES];	// of what the newest records hold (or the defaults)
+static uint32_t begin_crc[SETTINGS_PAGES];	// of live at settings_begin
+static uint8_t saved_power_levels;		// what the newest record held (for settings_power_levels_loaded)
+static bool unstored;			// a claimed area: nothing stored yet, so dirty whatever the CRCs say
 static bool have_flash;
 static bool dirty;
 static uint32_t changed_ms;
@@ -42,6 +46,7 @@ static bool inited;			// live holds the defaults or a loaded record
 static uint16_t sectors;		// ring length
 #if CONFIG_RADIO_DETOUR
 static bool held;			// settings_hold: nothing is saved until settings_release
+static settings_t held_live;		// live as the hold began, which equals what is stored: what a discarding release restores
 #else
 #define held	false
 #endif
@@ -93,6 +98,33 @@ static uint16_t page_len(unsigned k)
 	size_t off = k * SETTINGS_PAGE_BYTES;
 	size_t n = sizeof(settings_t) - off;
 	return (uint16_t)(n < SETTINGS_PAGE_BYTES ? n : SETTINGS_PAGE_BYTES);
+}
+
+static void page_crcs(const settings_t *s, uint32_t crc[SETTINGS_PAGES])
+{
+	for (unsigned k = 0; k < SETTINGS_PAGES; k++) {
+		crc[k] = storage_crc32(0, (const uint8_t *)s + k * SETTINGS_PAGE_BYTES, page_len(k));
+	}
+}
+
+static bool same_crcs(const uint32_t a[SETTINGS_PAGES], const uint32_t b[SETTINGS_PAGES])
+{
+	return memcmp(a, b, SETTINGS_PAGES * sizeof(a[0])) == 0;
+}
+
+// What `s` holds is what is stored
+static void mark_saved(const settings_t *s)
+{
+	page_crcs(s, saved_crc);
+	saved_power_levels = s->power_levels;
+	unstored = false;
+}
+
+// Whether live differs from what the newest records hold; crc gets live's page CRCs
+static bool live_unsaved(uint32_t crc[SETTINGS_PAGES])
+{
+	page_crcs(&live, crc);
+	return unstored || !same_crcs(crc, saved_crc);
 }
 
 static void put32(uint8_t *p, uint32_t v)
@@ -157,7 +189,7 @@ settings_load_t settings_init(void)
 	valid_mask = 0;
 	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
 	if (!have_flash) {
-		saved = live;
+		mark_saved(&live);
 		stats.load = storage_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN : SETTINGS_RAM;
 		return (settings_load_t)stats.load;
 	}
@@ -237,29 +269,32 @@ settings_load_t settings_init(void)
 		}
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
 	}
-	uint8_t levels = live.power_levels;	// as loaded (settings_power_levels_loaded reads it from saved)
+	uint8_t levels = live.power_levels;	// as loaded (settings_power_levels_loaded reads it from saved_power_levels)
 	power_levels_check(&live);	// the defaults hold the board's count: nothing to do
 	storage_unlock();
-	saved = live;
+	uint8_t cur_levels = live.power_levels;
 	// The board's count goes into the next save: until then each start would read the record as of the old count
-	saved.power_levels = levels;
-	dirty = levels != live.power_levels;
+	live.power_levels = levels;
+	mark_saved(&live);
+	live.power_levels = cur_levels;
+	dirty = levels != cur_levels;
 	return (settings_load_t)stats.load;
 }
 
 uint8_t settings_power_levels_loaded(void)
 {
 	storage_quick_lock();
-	uint8_t n = saved.power_levels;	// the stored record's until a save writes the board's
+	uint8_t n = saved_power_levels;	// the stored record's until a save writes the board's
 	storage_quick_unlock();
 	return n;
 }
 
 void settings_power_levels_keep_loaded(void)
 {
+	uint32_t crc[SETTINGS_PAGES];
 	storage_quick_lock();
-	live.power_levels = saved.power_levels;	// saves keep the old count, so the next start migrates again
-	dirty = memcmp(&live, &saved, sizeof(live)) != 0;
+	live.power_levels = saved_power_levels;	// saves keep the old count, so the next start migrates again
+	dirty = live_unsaved(crc);
 	storage_quick_unlock();
 }
 
@@ -268,7 +303,7 @@ static void ensure(void)
 {
 	if (!inited) {
 		settings_defaults(&live);
-		saved = live;
+		mark_saved(&live);
 		inited = true;
 	}
 }
@@ -281,7 +316,8 @@ void settings_read(settings_t *out)
 	storage_quick_unlock();
 }
 
-uint32_t settings_read_field(size_t offset, size_t size)
+// noinline: LTO would copy it into its callers, which costs flash
+uint32_t __attribute__((noinline)) settings_read_field(size_t offset, size_t size)
 {
 	uint32_t v = 0;
 	if ((size != 1 && size != 2 && size != 4) || offset > sizeof(live) || size > sizeof(live) - offset) {
@@ -303,16 +339,22 @@ uint32_t settings_read_field(size_t offset, size_t size)
 	return v;
 }
 
+// A field is stored when live holds `value` there and the page of live that holds it has the CRC of what the newest
+// records hold: a change to any other field of that page keeps it unstored until the save
 bool settings_u32_is_saved(size_t offset, uint32_t value)
 {
 	if (offset > sizeof(live) - sizeof(value)) {
 		return false;
 	}
+	unsigned k = (unsigned)(offset / SETTINGS_PAGE_BYTES);
+	if ((offset + sizeof(value) - 1u) / SETTINGS_PAGE_BYTES != k) {
+		return false;	// across two pages: no one record holds it
+	}
 	storage_quick_lock();
 	ensure();
-	bool match = have_flash &&
+	bool match = have_flash && !unstored &&
 		memcmp((const uint8_t *)&live + offset, &value, sizeof(value)) == 0 &&
-		memcmp((const uint8_t *)&saved + offset, &value, sizeof(value)) == 0;
+		storage_crc32(0, (const uint8_t *)&live + k * SETTINGS_PAGE_BYTES, page_len(k)) == saved_crc[k];
 	storage_quick_unlock();
 	return match;
 }
@@ -321,16 +363,19 @@ settings_t *settings_begin(void)
 {
 	storage_quick_lock();
 	ensure();
-	before = live;
+	page_crcs(&live, begin_crc);
 	return &live;
 }
 
 void settings_end(uint32_t now_ms)
 {
-	if (memcmp(&live, &before, sizeof(live)) != 0) {
+	uint32_t crc[SETTINGS_PAGES];
+	bool unsaved = live_unsaved(crc);	// false when changed back to what is stored
+	if (!same_crcs(crc, begin_crc)) {
 		changed_ms = now_ms;	// the save waits until changes rest
 	}
-	dirty = memcmp(&live, &saved, sizeof(live)) != 0;	// false when changed back to what is stored
+	// Last: settings_poll reads both without the lock, and must not see the new dirty with the old time
+	dirty = unsaved;
 	storage_quick_unlock();
 }
 
@@ -450,9 +495,10 @@ static bool save_now(void)
 	if (!save(&copy)) {
 		return false;
 	}
+	uint32_t crc[SETTINGS_PAGES];
 	storage_quick_lock();
-	saved = copy;
-	dirty = memcmp(&live, &saved, sizeof(live)) != 0;	// changed again meanwhile: saved later
+	mark_saved(&copy);
+	dirty = live_unsaved(crc);	// changed again meanwhile: saved later
 	storage_quick_unlock();
 	return true;
 }
@@ -478,11 +524,9 @@ static void attach(uint32_t now_ms)
 	stats.slot = 0;
 	stats.skipped = 0;
 	stats.load = SETTINGS_DEFAULTS;
-	// Nothing stored: unlike anything live holds, so the first poll saves. Under a hold, saved is the state the
-	// release goes back to: kept, and the release leaves the blank area to be saved (settings_release)
-	if (!held) {
-		memset(&saved, 0xFF, sizeof(saved));
-	}
+	// Nothing stored: unlike anything live holds, so the first poll saves. Under a hold the stored state is kept
+	// (saved_crc, and the snapshot the release goes back to), and the release leaves the blank area to be saved
+	unstored = true;
 	dirty = true;
 	changed_ms = now_ms - SETTINGS_SAVE_DELAY_MS;
 	have_flash = true;
@@ -520,9 +564,10 @@ bool settings_hold(void)
 	bool ok = !dirty || !have_flash;
 	if (ok) {
 		if (!have_flash) {
-			saved = live;
+			mark_saved(&live);
 			dirty = false;
 		}
+		held_live = live;
 		held = true;
 	}
 	storage_quick_unlock();
@@ -533,7 +578,7 @@ void settings_release(bool discard)
 {
 	storage_quick_lock();
 	if (held && discard) {
-		live = saved;
+		live = held_live;
 		dirty = have_flash && !have_newest;	// an area claimed during the hold holds no record yet
 	}
 	held = false;

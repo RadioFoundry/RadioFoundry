@@ -16,14 +16,17 @@
 #include "bus/spi_gpio/spi_gpio.h"
 #include "lcd_d578uv.h"
 
-#define AUX_BACKLIGHT	0x8u	// the serial device's backlight register (radio_d578uv.c)
 #define RAIL_SETTLE_MS	150u	// as board_init waits
 
-// The transmitter off: PE6 (TX enable) and the PA's DAC pin low
+// The transmitter off: PE6 (TX enable) and the PA's DAC pin low. Then the baseband off: its supply enable floats from
+// the reset and could leave the chip running. The application turns the chip on. The speaker amplifier muted: its line
+// floats too, and an unmuted amplifier pops when the rail comes up
 static void safe(void)
 {
 	mcu_pin_out(PIN_TX_ENABLE, false, false);
 	mcu_pin_out(PIN_PA_DAC, false, false);
+	mcu_pin_out(PIN_SCT_ENABLE, false, false);
+	mcu_pin_out(PIN_SPK_MUTE, true, false);
 }
 
 static uint32_t clock(void)
@@ -31,10 +34,17 @@ static uint32_t clock(void)
 	return mcu_clock_init(D578UV_CRYSTAL_HZ, D578UV_CORE_HZ) ? D578UV_CORE_HZ : 0u;
 }
 
-// The switched rail down, then the hold released. A mobile's supply stays on: the stage carries on when this returns
+// The switched rail down, the chip selects on it low, then the hold released. The baseband is off since safe, and the
+// speaker stays muted, as in the application's standby. A mobile's supply stays on: the stage carries on when this
+// returns
 static void power_off(void)
 {
 	mcu_pin_out(PIN_RAIL, false, false);
+	mcu_pin_out(PIN_RF_CS0, false, false);
+	mcu_pin_out(PIN_RF_CS1, false, false);
+	mcu_pin_out(PIN_RF_CS2, false, false);
+	mcu_pin_out(PIN_RF_CS3, false, false);
+	mcu_pin_out(PIN_AUX_CS, false, false);
 	mcu_pin_out(PIN_POWER_LATCH, false, false);
 }
 
@@ -112,12 +122,11 @@ static void usb_attach(void)
 	mcu_pin_out(PIN_USB_PULLUP, true, false);
 }
 
-// The speaker muted and every RF chip deselected (the transmitter is off since safe), then the rail up for the panel's
+// Every RF chip deselected (the transmitter is off and the speaker muted since safe), then the rail up for the panel's
 // backlight. The chips power up idle on it
 static void panel_start(void)
 {
 	mcu_jtag_release();
-	mcu_pin_out(PIN_SPK_MUTE, true, false);
 	mcu_pin_out(PIN_RF_CS0, true, false);
 	mcu_pin_out(PIN_RF_CS1, true, false);
 	mcu_pin_out(PIN_RF_CS2, true, false);
@@ -129,6 +138,7 @@ static void panel_start(void)
 	mcu_pin_out(PIN_RAIL, true, false);
 	wait_ms(RAIL_SETTLE_MS);
 	d578uv_lcd_pins();
+	aux_start(aux_write);
 	st7735_restart(&d578uv_panel);	// no reset pulse: no white between the application's screen and ours
 	panel_light(true);
 }
