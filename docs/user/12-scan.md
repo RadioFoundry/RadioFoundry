@@ -113,8 +113,8 @@ Each channel has a letter, its name, what **PTT** talks to (the talkgroup, or th
 its zone. The selected channel has an arrow under its letter.
 
 Digital channels show their code where an FM channel shows its tone: the NAC on P25 (**NAC 293**), the RAN and the rate on
-NXDN (**RAN 1 9600**) and the receive DG-ID on YSF (**DG 05**). Small displays shorten the code to **293**, **R1** or
-**05**.
+NXDN (**RAN 1 9600**), the receive DG-ID on YSF (**DG 05**) and the CAN on M17 (**CAN 3**). Small displays shorten the
+code to **293**, **R1** or **05**.
 
 DMR AES-256 channels show **DMR**, with their timeslot and color code. When caller details are not available, an
 incoming call says **DMR call**. For AES reception, the radio must hear the opening privacy header; alternating

@@ -542,6 +542,12 @@ static const flow_t flows[] = {
 	{ "M17 receive: BERT activity", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,bert",
 	  "", "screen=home shows=dBm hides=AB1CD hides=Voice", 0, false },
 #if CONFIG_DUAL_WATCH
+	{ "M17 dual watch: A, an FM channel in M17", "m17 dlpos:1 dlmode:m17", "quick 7",
+	  "dual=1 sel=A shows=M17 shows=CAN_0 hides=No_tone hides=12.5k", 2, false },
+	{ "M17 dual watch: a call on A, talking on B", "m17 dlpos:1 dlmode:m17 quick 7 ctx 1 tune:a",
+	  "m17rx:AB1CD,REF001,0,voice", "screen=home dual=1 sel=B shows=M17_call hides=FM_signal", 0, false },
+	{ "M17 dual watch: A, a DMR channel in M17", "m17 dlmode:m17", "quick 7",
+	  "dual=1 sel=A shows=M17 shows=CAN_0 hides=TS1 hides=CC1", 2, false },
 	{ "M17 receive: tuned watch pane", SIM_M17_STORED_ECHO " m17stored:5,UNLINK quick 7 ctx 3 5 ok ctx 1 tune:a",
 	  "m17rx:AB1CD,REF001,3,voice",
 	  "screen=home dual=1 sel=B shows=AB1CD shows=REF001 draws=CAN_3 draws=Voice", 4, false },

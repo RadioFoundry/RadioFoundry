@@ -1502,6 +1502,11 @@ msgctxt "BT_HINT_OK_CHOOSE_BACK_NO"
 msgid "OK choose  Back no"
 msgstr "OK choix  Ret non"
 
+#: core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "M17_LABEL_CAN"
+msgid "CAN"
+msgstr "CAN"
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
@@ -1636,6 +1641,11 @@ msgstr "Appel NXDN"
 msgctxt "DUAL_VALUE_YSF_CALL"
 msgid "YSF call"
 msgstr "Appel YSF"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_M17_CALL"
+msgid "M17 call"
+msgstr "Appel M17"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -2716,11 +2726,6 @@ msgstr "Voix"
 msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"
 msgstr "Débit"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "M17_LABEL_CAN"
-msgid "CAN"
-msgstr "CAN"
 
 #: core/ui/ui_menus.c
 msgctxt "M17_LABEL_CAN_SQUELCH"
