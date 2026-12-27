@@ -775,7 +775,7 @@ squelch and CTCSS decode chatter. With the AFC off the harmonics stay at the bar
 | Item | Value |
 |---|---|
 | Frequency | 32-bit value in **10 Hz units**: register 0x39 = high 16 bits, 0x38 = low 16 bits (144.000 MHz = 0x00DBBA00) |
-| Order | mute (0x30 = 0000), band select (0x1A and 0x40), 0x38, 0x39, bandwidth (0x43), state (0x30) |
+| Order | mute (0x30 = 0000), band select (0x40), 0x38, 0x39, bandwidth (0x43), state (0x30) |
 | State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Go through idle from RX to TX; after a DMR burst, straight back to RX (8.5) |
 | Bandwidth 0x43 | 0x3028 = 25 kHz FM; 0x4008 = 12.5 kHz FM; **0x4048 = DMR** (12.5 kHz with bit 6 set) |
 | FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only); then 0x24 = 0000 (its receive value back at the next switch to RX) and, with a valid calibration, 0x40 = 0x3400 \| the band's TX deviation byte (calibration +0x1C UHF / +0xAB VHF, the `BF_ROW_REG40` row). 0x50 = 3B18 after the switch to TX, BB18 when the transmission ends |

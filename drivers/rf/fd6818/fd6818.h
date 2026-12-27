@@ -161,7 +161,7 @@ void fd6818_lo_resume(fd6818_t *dev);
 void fd6818_gpio(fd6818_t *dev, uint8_t pin, bool high);
 
 // The debug link's CHIP_REG (board_t.chip_reg) for a board whose chip 0 is this FD6818: pages 0 and 1, registers
-// 0x00-0x7F, page 1 through the page select and back to page 0
+// 0x00-0x7E, page 1 through the page select and back to page 0
 bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 
 #endif

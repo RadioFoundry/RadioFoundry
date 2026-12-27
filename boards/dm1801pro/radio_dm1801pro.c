@@ -327,21 +327,24 @@ static void init(void)
 	hrc_pin_out(PIN_RF_CLK, false);
 	rfbus_3w_attach(&rf_bus, &rf_bus_pins);
 	rf_chip = bk48xx_id_start(&rf_bus.bus);
-	rf_ok = bk48xx_id_accepted(rf_chip.id);
 	const bk48xx_setup_t *setup = &bk4829_setup;	// receive on an unlisted chip too
+	if (!bk48xx_id_answered(rf_chip.id)) {
+		// No sign of another part: the set-up's own chip is assumed, and its synthesizer lock allows transmit. A chip
+		// that was only slow to start answers by now: its ID decides
+		rf_ok = bk48xx_detect(&fd, &rf_bus.bus, &setup, 1, RF_PROBE_HZ, RF_LOCK_MS) == 0;
+		bk48xx_set_state(&fd, BK48XX_STATE_IDLE);
+		rf_chip = bk48xx_id_read(&rf_bus.bus);
+	}
 #if RFOUNDRY_RF_BK4819
 	if (rf_chip.id == BK48XX_ID_BK4819) {
 		setup = &bk4819_setup_direct;	// untested
 	}
 #endif
 	if (bk48xx_id_answered(rf_chip.id)) {
+		rf_ok = bk48xx_id_accepted(rf_chip.id);
 		bk48xx_attach_setup(&fd, &rf_bus.bus, setup);
 		bk48xx_init(&fd);
 		bk48xx_set_mode(&fd, BK48XX_MODE_FM);
-	} else {
-		// No sign of another part: the set-up's own chip is assumed, and its synthesizer lock allows transmit
-		rf_ok = bk48xx_detect(&fd, &rf_bus.bus, &setup, 1, RF_PROBE_HZ, RF_LOCK_MS) == 0;
-		bk48xx_set_state(&fd, BK48XX_STATE_IDLE);
 	}
 	mode = RADIO_MODE_FM;
 

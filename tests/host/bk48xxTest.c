@@ -792,6 +792,9 @@ static void test_setup_b(void)
 	CHECK(!bk48xx_pll_locked(&dev, 3));
 	chip.regs[0x0C] = 0x0200;
 	CHECK(bk48xx_pll_locked(&dev, 3));
+	chip.regs[0x0C] = 0xFFFF;		// an idle bus, not a lock
+	CHECK(!bk48xx_pll_locked(&dev, 3));
+	chip.regs[0x0C] = 0x0200;
 
 	// 0x48's AF level nibble at its top: at B2FD a hotspot's MS bursts gave the modem no sync (bk4829_setup.c)
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);

@@ -290,7 +290,13 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in, bool
 	rx_tone = rx_tone_in != NULL ? *rx_tone_in : (subtone_t){ TONE_NONE, 0 };
 	have_rx = true;
 	asleep = false;
-	if (!fd_ok || back) {
+	if (!fd_ok) {
+		return true;
+	}
+	if (back) {
+		if (mode == RADIO_MODE_DMR) {
+			rt10_rf_air(air_rx);	// receiving already, maybe on the transmission's bandwidth
+		}
 		return true;
 	}
 	tuned_ppb = trim_ppb;

@@ -82,6 +82,7 @@ static bool dmr;		// the digital set is in effect
 static uint16_t bk_tone_hz;	// a tone or DTMF pair running (BK4829), 0 = none
 static bool bk_tx_dcs;		// the transmission sends DCS, the only sub-audio with a tail
 static bool bk_tx_ctcss;	// the transmission sends CTCSS
+static subtone_t bk_tx_sub;	// its code, sent again when PTT cancels the tail
 static rt10_bk_cal_t bk_cal;	// the transmission's calibrated words
 static bool bk_mic_off;		// rt10_rf_mic_off(), which the tail's end keeps
 static bool bk_fm_tx;		// an FM transmission is on: a tone's end puts its 0x40 back
@@ -299,6 +300,7 @@ void rt10_rf_tx_prepare(const subtone_t *tone, uint32_t hz, uint8_t pa_gain)
 			bk48xx_fm_tx_prepare(&bk);	// 0x36 stays: DAC B sets the power
 		}
 		bk_tx_dcs = bk4829_setup_tx_tone(&bk, bk_tone(tone), tone_value(tone));
+		bk_tx_sub = tone != NULL ? *tone : (subtone_t){ TONE_NONE, 0 };
 		bk_tx_ctcss = tone != NULL && tone->type == TONE_CTCSS;
 		bk48xx_af_mute(&bk, true);
 	}
@@ -389,6 +391,10 @@ bool rt10_rf_tx_tail(bool on)
 		return false;	// the BK4829's tail follows DCS only
 	}
 	bk4829_setup_tx_tail(&bk, on);
+	if (!on) {	// PTT again: the transmission goes on with its DCS
+		(void)bk4829_setup_tx_tone(&bk, bk_tone(&bk_tx_sub), tone_value(&bk_tx_sub));
+		bk_tx_cal_apply();
+	}
 	bk48xx_tx_audio(&bk, !on && !bk_mic_off);	// PTT is up: the microphone off for the tail
 	return true;
 }
@@ -419,6 +425,9 @@ void rt10_rf_dmr_tx_prepare(uint8_t pa_gain)
 	} else if (chip == RT10_RF_BK48XX) {
 		// The 4FSK goes on the reference (hardware-rt10.md 7.1): the chip's microphone path stays muted
 		bk48xx_tx_audio(&bk, false);
+		if (bk.bw_reg != bk.setup->bw_dmr) {	// a P25 session's receive filter; the next tune puts it back
+			bk48xx_set_bandwidth(&bk, bk.setup->bw_dmr);
+		}
 		bk_pa_gain(pa_gain);
 	}
 }

@@ -281,7 +281,10 @@ static void test_bk4829(void)
 	// The DCS tail: the 134.4 Hz tone, then off
 	CHECK(rt10_rf_tx_tail(true) && regs[0x07] == subaudio_ctcss_word(1344, true));
 	CHECK(regs[0x50] == 0xBB18);		// the microphone off: PTT is up
-	CHECK(rt10_rf_tx_tail(false) && regs[0x51] == 0 && regs[0x50] == 0x3B18);
+	// PTT again during it: the DCS code goes on at its calibrated level
+	regs[0x07] = 0;
+	CHECK(rt10_rf_tx_tail(false) && (regs[0x51] & 0x9000) == 0x8000 && (regs[0x51] & 0x7F) == 0x19 && regs[0x07] != 0 &&
+	      regs[0x50] == 0x3B18);
 	rt10_rf_mic_off(true);
 	CHECK(rt10_rf_tx_tail(true) && rt10_rf_tx_tail(false) && regs[0x50] == 0xBB18);	// held off before the tail
 	rt10_rf_mic_off(false);
@@ -320,6 +323,14 @@ static void test_bk4829(void)
 	rt10_rf_air(BK48XX_AIR_C4FM);
 	rt10_rf_air(BK48XX_AIR_OFF);
 	CHECK(regs[0x43] == v->bw_dmr);
+	// Transmit in a P25 session keeps the DMR bandwidth; receiving again on it puts the session's back
+	rt10_rf_air(BK48XX_AIR_C4FM);
+	CHECK(regs[0x43] == v->bw_c4fm);
+	rt10_rf_dmr_tx_prepare(4);
+	CHECK(regs[0x43] == v->bw_dmr);
+	rt10_rf_air(BK48XX_AIR_C4FM);
+	CHECK(regs[0x43] == v->bw_c4fm);
+	rt10_rf_air(BK48XX_AIR_OFF);
 	rt10_rf_rx(920000000u, false, NULL, true);
 	rt10_rf_dmr_tx_prepare(4);
 	CHECK(regs[0x50] == 0xBB18 && regs[0x36] == 0x80 + 4 + (4 << 3));
