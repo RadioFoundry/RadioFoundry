@@ -115,3 +115,9 @@ repeater, both slots; the radio must be built with `CONFIG_HOTSPOT_MS=y`), and `
 
 For an MS repeater split use `--rx` (the repeater's output) and `--tx` (its input); `--freq` sets both when neither is
 given, and `--sfr` requires them equal.
+
+**After any change to the RF chip's transmit or receive registers in DMR**, also run the radio as a repeater on one
+frequency: `test_sfr_standalone.py::test_sfr_repeater_quality`, once with each slot inbound, with a strong signal and with
+one near the sensitivity limit. Compare the lost frames, the bit errors by frame place and the repeated copy with a build
+without the change. A register written for transmit can also change what the receiver hears right after our own burst, and
+the hotspot voice, transmit and plain receive tests don't show it: none of them receives in the slot after our own burst.

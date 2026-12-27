@@ -36,6 +36,7 @@
 #define R_INT_FLAGS	0x82
 #define R_INT_CLEAR	0x83
 #define R_VOICE_ABN	0x98
+#define P2_BURST_F	0x29	// page 2, not a register: voice burst F's embedded field, 4 bytes
 
 // 0x40
 #define L2_PASSIVE	0xC3	// TX + RX enabled, timing follows received bursts
@@ -568,6 +569,18 @@ static bool tx_waiting(const hrc6000_dmr_t *e)
 	return e->tx_state == TXS_START && e->tx_timing == DMR_TIMING_ALIGNED && rmo(e) && !e->tx_found;
 }
 
+// The color code our bursts carry
+static uint8_t tx_cc(const hrc6000_dmr_t *e)
+{
+	return e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur;
+}
+
+// An over through a repeater, from its first burst on (not a wake-up, which has its own timing)
+static bool rpt_over(const hrc6000_dmr_t *e)
+{
+	return e->cfg.repeater && e->tx_timing == DMR_TIMING_ALIGNED && (e->tx_state == TXS_RUN || e->tx_state == TXS_ENDING);
+}
+
 // A restart at the next timeslot interrupt. One already pending keeps its reason (a requested one, or the color code
 // follow that rewrote 0x1F): a later ask in the same slot only asks for what that restart does anyway
 static void restart_ask(hrc6000_dmr_t *e, uint8_t why)
@@ -707,6 +720,10 @@ static void setup_burst(hrc6000_dmr_t *e, const dmr_tx_burst_t *b)
 			len = len < size ? len : size;
 		}
 		write_page2(e, 0x00, b->payload, len, size);
+		uint8_t f[4];
+		if (dmrFecPrivacyFieldOfHeader(kind, b->payload, b->len, f)) {
+			write_page2(e, P2_BURST_F, f, sizeof(f), sizeof(f));
+		}
 		if (kind == DMR_BURST_TERMINATOR_LC) {
 			uint8_t frame[DMR_VOICE_BYTES];
 			memcpy(frame, ambe_silence, sizeof(frame));
@@ -1020,7 +1037,7 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 			e->tx_ts = e->phase_ts[next_phase];
 		}
 		// Our bursts' code: cc_reg keeps the receive code, which tx_finish writes back
-		hrc6000_dmr_set_cc(e->dev, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
+		hrc6000_dmr_set_cc(e->dev, tx_cc(e));
 		e->tx_state = TXS_RUN;
 		tx_slot(e);
 		return;
@@ -2038,6 +2055,10 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	e->raw_r51 = r51;
 	e->raw_r52 = r52;
 	e->raw_tick = e->tick;
+	// A repeater's bursts between ours: the sign that it is up is read at the ticks (rpt_over)
+	if (s.sync == DMR_SYNC_BS && rpt_over(e)) {
+		return false;
+	}
 	if (s.kind == HRC6000_KIND_NONE) {
 		e->st.rx_rc++;
 		return false;
@@ -2587,6 +2608,12 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 	if (idle && (tc_ctl & CTL_RX) != 0 && (tc_prev & CTL_RX) != 0 && cach_on_air(e)) {
 		track_tc(e);
 	}
+	// The other slot heard between our bursts: the repeater is up if 0x52 holds its color code. A report isn't asked: the
+	// HR_C5000 gives none for voice, and the HR_C6000 goes on giving them once the repeater stops, its color code
+	// then right by chance only (modem-hrc6000.md 5.3)
+	if (rpt_over(e) && (ctl_ended & CTL_RX) != 0 && r(e->dev, R_RX_CC) >> 4 == tx_cc(e)) {
+		push(e, DMR_EV_ACTIVITY, 0, e->tick);
+	}
 	uint8_t ph = (uint8_t)(e->tick & 1u);
 	if (idle && (ctl_ended & CTL_RX) != 0) {
 		cc_tick_follow(e, ph);
@@ -2940,6 +2967,9 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 				e->t_quiet = t - CARRIER_LONG_US;	// past every test against it, and no wrap (take())
 			}
 		} else if ((uint32_t)(t - e->t_carrier) < CARRIER_HOLD_US) {
+			if (!e->carrier_gaps && e->hunt_first && e->hunt_steady) {
+				e->t_hunt = t;	// the key-up is over: a superframe from its first gap (below)
+			}
 			e->carrier_gaps = true;
 		} else {
 			quiet = true;
@@ -3006,11 +3036,13 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		}
 		return;
 	}
-	// A carrier seen steady first stays a steady sender's when gaps come later (a hotspot keying per burst after its
-	// key-up): the long dwell in its family
+	// A carrier seen steady first, then with gaps, is a sender keying per burst after its key-up: a hotspot's late
+	// entry (BS) or a portable's call with a lead (MS). Its family's dwell goes on for a superframe from the first gap,
+	// so a late entry's voice A comes in it, then the direct mode. The steady dwell kept to its end lost a portable's
+	// call after a hotspot's whole; moving the dwell at the gaps lost a hotspot's late entries
 	bool to_other = e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs;
 	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_other ? HUNT_OTHER_US :
-			 e->hunt_first && e->hunt_steady ? (e->hunt_joined ? HUNT_US : HUNT_STEADY_US) :
+			 e->hunt_first && e->hunt_steady ? (e->hunt_joined || e->carrier_gaps ? HUNT_US : HUNT_STEADY_US) :
 			 !e->hunt_first ? HUNT_US :
 			 to_other ? HUNT_FIRST_MS_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
 	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on && !to_other)) {
@@ -3026,7 +3058,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		hunt_switch(e, t, true);
 		return;
 	}
-	if ((e->hunt_first && e->carrier_gaps && !e->hunt_steady) || e->hunt_other) {
+	if ((e->hunt_first && e->carrier_gaps && (!e->hunt_steady || e->hunt_bs)) || e->hunt_other) {
 		// A carrier with gaps is most often a direct-mode portable's, MS framed: the first dwells over, the direct
 		// mode for HUNT_MS_US, restarted with a burst on air, so a late entry is heard from its next voice A. Back
 		// and forth every HUNT_US, a third to most late entries lost a superframe (bench runs); a dwell back in
@@ -3200,6 +3232,10 @@ static bool tx_start(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_acces
 		if (e->dev->chip->tx_begin != NULL) {
 			e->dev->chip->tx_begin(e->dev, hrc6000_dmr_access_reg(access));
 		}
+		// No key in burst F until a PI header is sent (setup_burst): the chip sends TX RAM 0x29-0x2C as it is
+		// (modem-hrc6000.md 6.2)
+		static const uint8_t null_f[4];
+		write_page2(e, P2_BURST_F, null_f, sizeof(null_f), sizeof(null_f));
 		e->reg40 = timing == DMR_TIMING_OWN ? L2_ACTIVE : L2_PASSIVE;
 		if (timing == DMR_TIMING_OWN) {
 			w(e->dev, R_L2_CTL, L2_ACTIVE);

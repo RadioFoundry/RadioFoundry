@@ -30,8 +30,7 @@ int p25_block_get(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES]);
 int p25_block_decode(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES]);
 // blk (its CRC set) to block k of a unit begun with p25_unit_begin
 void p25_block_put(uint8_t *unit, uint8_t k, const uint8_t blk[P25_TSBK_BYTES]);
-// The CRC of a block's first ten octets; p25_tsbk_seal sets it in octets 10 and 11
-uint16_t p25_tsbk_crc(const uint8_t blk[P25_TSBK_BYTES]);
+// Sets the CRC of a block's first ten octets in octets 10 and 11
 void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 
 // ── Messages (outbound trunking signaling blocks) ──
