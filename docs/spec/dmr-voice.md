@@ -12,8 +12,8 @@ references are ETSI TS 102 361-1 and -2.
 A voice call on our timeslot and color code starts from a voice LC header or by late entry (section 4). It is played
 when it passes the filters, and shown either way. Digital monitor (hear all, below) also takes calls on any color code
 and either timeslot (`dmr_listen_filter_t.any_cc`, `.both_ts`; the modem gets no color code filter and, through a
-repeater, no slot lock, except on a packet modem during a call joined midway: such a modem plays that call only when
-locked to its slot, so it is, until the call ends). The first call heard keeps the voice until it ends: bursts on the other slot meanwhile are
+repeater, no slot lock, except on a packet modem while a call plays: hearing both slots, such a modem can report a call
+and play no voice, so it is locked to the call's slot until the call ends). The first call heard keeps the voice until it ends: bursts on the other slot meanwhile are
 dropped. On a TDMA direct-mode channel, voice bursts B-F keep the slot established by burst A's TS1 or TS2 sync, even
 though their center field carries embedded signaling instead of sync. Once a call is active, the modem's slot-counter
 phase keeps that slot if a later burst's slot label changes; a burst on the intervening phase is still dropped. The
