@@ -2868,6 +2868,11 @@ msgid "Give it a name first"
 msgstr "Dê um nome antes"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_WHY_M17_COPY_HERE"
+msgid "M17: use New from current"
+msgstr "M17: use Novo a partir do atual"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_WHY_RX_OUTSIDE_BANDS"
 msgid "RX is outside the radio's bands"
 msgstr "RX fora das bandas do rádio"

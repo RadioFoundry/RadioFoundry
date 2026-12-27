@@ -2870,6 +2870,11 @@ msgid "Give it a name first"
 msgstr "请先命名"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_WHY_M17_COPY_HERE"
+msgid "M17: use New from current"
+msgstr "M17：请用“用当前新建”"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_WHY_RX_OUTSIDE_BANDS"
 msgid "RX is outside the radio's bands"
 msgstr "接收超出本机频段"

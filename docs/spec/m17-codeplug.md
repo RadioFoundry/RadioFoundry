@@ -120,7 +120,7 @@ failed. Copying the channel takes the source tag along, then rewrites the block.
 
 A channel or VFO in M17 for now, saved with Save to channel or New from current, becomes a kind-6 channel in the same
 way. It takes the CAN, CAN squelch and destination in force, Talk to's choice included. CAN squelch is on for a
-channel ([m17.md](m17.md) 10).
+channel ([m17.md](m17.md) 10). Copy here refuses a plain channel in M17, because the zone write has no M17 block.
 
 ## 3. On the radio
 

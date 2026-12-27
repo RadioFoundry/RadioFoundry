@@ -440,6 +440,8 @@ static const flow_t flows[] = {
 	  "writes=1 toast=Saved_as_channel_41 shows=M17", 4, true },
 	{ "M17 new from current: an FM channel in M17", "m17 dlpos:1 dlmode:m17", "ok 5 up ok",
 	  "screen=channel shows=M17 shows=CAN hides=Color_code hides=Bandwidth", 4, false },
+	{ "M17 copy here: a channel in M17 is refused", "m17 dlmode:m17", "ok 4 ctx ctx 3 long:ok",
+	  "screen=channel writes=0 toast=M17:_use_New_from_current", 6, true },
 	{ "M17 new from current: a DMR channel in M17", "m17 dlmode:m17", "ok 5 up up up ok",
 	  "screen=channel shows=M17 shows=CAN hides=Color_code hides=TX_contact", 6, false },
 	{ "M17 channel: saved and reopened",

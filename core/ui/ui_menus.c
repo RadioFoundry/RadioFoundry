@@ -4281,6 +4281,11 @@ static const char *ced_problem(void)
 	const channel_t *c = &ced_ch;
 	if (c->name[0] == 0)
 		return TR(TOAST_NAME_FIRST, "Give it a name first");
+#if CONFIG_M17 && CONFIG_ZONE_EDIT
+	// Copy here writes through the zone job, which can't write an M17 block: a plain channel in M17 would be FM
+	if (ced_into && ced_new && c->kind == CODEPLUG_KIND_NONE && ced_is_m17(c))
+		return TR(CHAN_WHY_M17_COPY_HERE, "M17: use New from current");
+#endif
 	if (!board_in_band(c->rx_hz, false))
 		return TR(CHAN_WHY_RX_OUTSIDE_BANDS, "RX is outside the radio's bands");
 	if (!c->rx_only && !board_in_band(c->tx_hz, true))
