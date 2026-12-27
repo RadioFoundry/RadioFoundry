@@ -78,6 +78,9 @@ def pytest_addoption(parser):
     g.addoption("--full-transfer", action="store_true",
                 help="run the slow protocols' whole-image tests (test_cps_full_image, test_tftp_write): the codeplug "
                      "read and written whole over CPS or TFTP; the default tests move one sector")
+    g.addoption("--midcall", nargs="?", type=int, const=1, default=0, metavar="TIMES",
+                help="run test_midcall, tuning during calls (README.md, Mid-call tuning); TIMES over for a fault that "
+                     "comes and goes (default once)")
     g.addoption("--iddb-whole-room", action="store_true",
                 help="run test_iddb_whole_room: the ID database's whole room written and read back (long: about 40 "
                      "minutes on a radio with a NAND range); with --allow-codeplug-write")
@@ -209,5 +212,6 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "manual: asks a person at the radio to do something (needs --manual and -s)")
     config.addinivalue_line("markers", "by_ear: a manual test that asks whether the speaker plays a sound; without "
                             "--manual the microphone (--microphone) listens instead")
+    config.addinivalue_line("markers", "midcall: tunes the radio during calls (needs --midcall)")
     config.addinivalue_line("markers", "audio_smoke: the DMR audio smoke tests (test_dmr_audio_smoke.py), part of every "
                             "bench pass")

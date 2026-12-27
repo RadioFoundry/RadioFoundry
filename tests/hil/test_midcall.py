@@ -1,26 +1,25 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""Tuning during calls (opt-in RF: --allow-rf, --allow-codeplug-write, a bench board, --tune-a-mhz, --tune-b-mhz). The
-radio is on channel A and changes to channel B, timeslot, talk group or digital monitor while the bench sends calls on
-either channel, both or none. The radio never transmits: its channels are scratch ones, receive only.
+"""Tuning during calls (opt-in: --midcall; RF: --allow-rf, --allow-codeplug-write, a bench board, --tune-a-mhz,
+--tune-b-mhz). A test is a few long runs. In each the bench sends calls on two channels in one keying, while the radio
+goes from step to step: into a call, out of it, back, to another timeslot, talk group or mode, digital monitor on and
+off. The radio never transmits: its channels are scratch ones, receive only.
 
-A call passes only when its voice plays: the frames that leave the decoder are counted (Radio.voice_copy on a radio
-whose modem plays DMR voice), so a call that is shown, with its talker and its bursts counted, and stays silent fails.
-midcall.py has the cases and the checks, test_midcall_checks.py runs those checks on made-up radios.
+Every step checks all of it: the right talker shown, new voice frames out of the decoder, nothing left of the call
+before, and quiet where no call is. A call that is shown with its talker and bursts counted, and stays silent, fails
+(Radio.voice_copy counts the voice on a radio whose modem plays it). A step sets everything it depends on itself, so a
+failed one doesn't fail the next; a test names each step that failed. midcall.py has the runs and the checks,
+test_midcall_checks.py plays the runs on made-up radios.
 
-| Case | On channel A | On channel B | The radio |
-|---|---|---|---|
-| active_active | a call | a call | plays B's from the change on, shows nothing of A's |
-| idle_active | - | a call | the same: a late entry |
-| active_idle | a call | - | stops playing, shows no call |
-| idle_idle_active | - | a call, after the change | plays all of it |
-| active_idle_active | a call | a call, after the change | quiet, then plays all of B's |
-| away_back | a call | - | changes to B and back in the same call: plays the rest |
-| away_back_ended | a call, then another | - | back after the first call ended: plays all of the next |
+| Test | Runs |
+|---|---|
+| test_midcall_repeater | channel to channel, timeslot, talk group; monitor off |
+| test_midcall_monitor | digital monitor: arriving during a call on either slot, on and off, a call on each slot |
+| test_midcall_direct | channel to channel with monitor off and on, monitor during a call |
+| test_midcall_digital | P25, NXDN and YSF, channel to channel |
+| test_midcall_modes | from one mode to another, a change of zone, from the VFO |
 
-The bench sends every call of a run in one keying: a repeater's channel is on the air all the time, a direct, P25,
-NXDN or YSF call only while it lasts. Calls on two channels, and calls that start late, need a bench transmitter that
-sends I/Q."""
+Calls on two channels, and calls that start late, need a bench transmitter that sends I/Q."""
 import contextlib
 import os
 import tempfile
@@ -30,22 +29,17 @@ import pytest
 
 import midcall
 from hil_config import rig
-from midcall import CASES, CHANGE_AT, LEAD_S, LONG, SHORT, SRC_A, SRC_B, Call
+from midcall import CHANNELS, TG, mode_of
 from rfoundry_hil import DebugLinkError, as_int, skip, speech_file
 from test_dmr_outbound_voice import _hear_all
 
 ZONE, ZONE_2 = "HIL tune", "HIL tune 2"
 SPLIT_HZ = 1000000          # a repeater channel's TX offset (never keyed: the channels are receive only)
-TG = 9                      # a channel with no contact talks to it
-UNLISTED, UNLISTED_2 = 91, 92   # talk groups no tuning channel lists: shown, and played with digital monitor only
 NXDN_READY_S = 20.0         # a modem that restarts its chip for NXDN takes seconds
-DMR_KINDS = {"repeater": "R", "direct": "D"}
 DIGITAL = ("p25", "nxdn", "ysf")
-# From a call's first symbol to its speech: the DMR headers; P25's lead and header; NXDN's and YSF's lead and header
-SPEECH_AFTER_S = {"dmr": 0.18, "p25": 0.10, "nxdn": 0.33, "ysf": 0.20}
 
-pytestmark = [pytest.mark.rf, pytest.mark.codeplug_write, pytest.mark.bench_service, pytest.mark.bench_modem,
-              pytest.mark.hil_channels("dmr")]
+pytestmark = [pytest.mark.midcall, pytest.mark.rf, pytest.mark.codeplug_write, pytest.mark.bench_service,
+              pytest.mark.bench_modem, pytest.mark.hil_channels("dmr")]
 
 
 # ── the channels ──
@@ -95,6 +89,27 @@ class Tune:
         """Digital monitor on or off, checked: only a release of the monitor key toggles it in DMR"""
         _hear_all(self.radio, on)
         assert self.radio.view(["dmr"]).get("dmr.hear_all") == ("1" if on else "0"), "digital monitor didn't change"
+
+    def take(self, step, now):
+        """The radio as step wants it, whatever the steps before left: now is the channel it is known to be on, None
+        when unknown. A change of channel gives the channel's own slot and talk group, monitor off"""
+        if step.key == "VFO":
+            r = self.radio
+            r.link.vfo_set(self.hz["A"])
+            r.wait_for(lambda v: v.get("vfo") == "1" and v.get("rx_hz") == str(self.hz["A"]), what="VFO tuned")
+            return
+        kind, _, slot = CHANNELS[step.key]
+        if step.key != now:
+            self.go(step.key)
+        if mode_of(kind) != "dmr":
+            return
+        v = self.radio.view(["dmr"])
+        if v.get("dmr.ts") != str(step.slot or slot):
+            self.slot(step.slot or slot)
+        if v.get("dmr.target_id") != str(step.tg):
+            self.talk_group(step.tg)
+        if v.get("dmr.hear_all") != ("1" if step.monitor else "0"):
+            self.monitor(step.monitor)
 
 
 def _missing(radio, pytestconfig, area_ok):
@@ -175,12 +190,11 @@ def tune(radio, hil_zone, pytestconfig):
 
 # ── the signals ──
 
-def _talkers(mode, pytestconfig):
-    """The talkers of a run's first, second and next call, as the radio shows them"""
-    if mode == "ysf":
-        return tuple(f"{pytestconfig.getoption('--callsign')}-{x}" for x in "ABC")
-    base = 1300 if mode == "nxdn" else 9990300
-    return base + 1, base + 2, base + 3
+def _talker(pytestconfig, call):
+    """The call's talker as the radio shows it"""
+    if call.kind == "ysf":
+        return f"{pytestconfig.getoption('--callsign')}-{call.n}"
+    return (1300 if call.kind == "nxdn" else 9990300) + call.n
 
 
 def _speech(pytestconfig, mode, frames):
@@ -191,7 +205,7 @@ def _speech(pytestconfig, mode, frames):
     return (data * -(-frames * size // len(data)))[:frames * size]
 
 
-def _digital_call(pytestconfig, mode, call):
+def _digital_call(pytestconfig, mode, call, src):
     """One P25, NXDN or YSF call to what the stored test channel hears, as a carrier's fields"""
     with tempfile.TemporaryDirectory() as tmp:
         path, exp, voice = (os.path.join(tmp, n) for n in ("call.dibits", "call.json", "voice"))
@@ -200,45 +214,51 @@ def _digital_call(pytestconfig, mode, call):
         if mode == "p25":
             import p25tool
             from test_p25 import RX_TG, STORED_NAC
-            p25tool.run(["gen", path, exp, "--nac", f"{STORED_NAC:x}", "--tg", RX_TG, "--src", call.src,
+            p25tool.run(["gen", path, exp, "--nac", f"{STORED_NAC:x}", "--tg", RX_TG, "--src", src,
                          "--pairs", call.frames // 18, "--lead", 96, "--tail", 48, "--voice-file", voice])
             fields = {"shape": "c4fm"}
         elif mode == "nxdn":
             import nxdntool
             from test_nxdn import RATES, SHAPE, STORED_RAN
             baud, dev = RATES["4800"]
-            nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", 1, "--src", call.src,
+            nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", 1, "--src", src,
                           "--voice-frames", call.frames, "--lead", baud // 4, "--voice-file", voice])
             fields = {"shape": SHAPE, "baud": baud, "dev_hz": dev}
         else:
             import ysftool
             from test_ysf import BAUD, DEV_HZ, STORED_RX_DGID
-            ysftool.gen(path, call.src, STORED_RX_DGID, call.frames, "dn", None, voice)
+            ysftool.gen(path, src, STORED_RX_DGID, call.frames, "dn", None, voice)
             fields = {"shape": "rrc", "baud": BAUD, "dev_hz": DEV_HZ}
         with open(path, "rb") as f:
             return dict(fields, hex=f.read().hex(), clip_hz=4064, start_s=call.start_s)
 
 
-def _signals(tune, pytestconfig, calls, on, seconds):
-    """The carriers of a run: on gives each call's (kind, "A" or "B"), kind repeater, direct or a digital mode. A
-    repeater with a call is on the air for all of it"""
+REPEATER_S = 0.3    # a brief repeater is on the air this long before its call, and after it
+
+
+def _signals(tune, pytestconfig, run, talkers):
+    """The carriers of a run. A repeater is on the air for all of it, or with run.brief only around each call"""
     import dmr_burst
     dmr = {"shape": "rrc", "dev_hz": 1944, "clip_hz": 4064}
     out, repeaters = [], {}
-    for c in calls:
-        kind, chan = on(c)
-        mhz = tune.hz[chan] / 1e6
-        if kind == "repeater":
-            repeaters.setdefault(mhz, []).append(
-                {"slot": c.slot, "dst": c.tg, "src": c.src, "start_s": c.start_s,
+    for name, c in run.calls.items():
+        mhz, src = tune.hz[c.chan] / 1e6, talkers[name]
+        if c.kind == "repeater":
+            at = c.start_s - REPEATER_S if run.brief else 0
+            repeaters.setdefault((mhz, at), []).append(
+                {"slot": c.slot, "dst": c.tg, "src": src, "start_s": c.start_s - at,
                  "ambe": _speech(pytestconfig, "dmr", c.frames)})
-        elif kind == "direct":
-            data = dmr_burst.direct(tune.cc, c.tg, c.src, _speech(pytestconfig, "dmr", c.frames))
+        elif c.kind == "direct":
+            data = dmr_burst.direct(tune.cc, c.tg, src, _speech(pytestconfig, "dmr", c.frames))
             out.append(dict(dmr, freq=mhz, start_s=c.start_s, hex=data.hex()))
         else:
-            out.append(dict(_digital_call(pytestconfig, kind, c), freq=mhz))
-    return [dict(dmr, freq=mhz, start_s=0, hex=dmr_burst.outbound(tune.cc, seconds, cs).hex())
-            for mhz, cs in repeaters.items()] + out
+            out.append(dict(_digital_call(pytestconfig, c.kind, c, src), freq=mhz))
+    for (mhz, at), cs in repeaters.items():
+        seconds = max(c["start_s"] + dmr_burst.call_seconds(len(c["ambe"]) // 9) for c in cs) + REPEATER_S
+        data = dmr_burst.outbound(tune.cc, seconds if run.brief else max(seconds, run.end), cs)
+        out.append(dict(dmr, freq=mhz, start_s=at, hex=data.hex()))
+    out.sort(key=lambda c: c["start_s"])
+    return out
 
 
 # ── a run ──
@@ -282,45 +302,86 @@ class Sampler:
         return midcall.Sample(t, voice, as_int(v.get("voice.rx_repeats")) or 0, peak, shown, live)
 
 
-def _run(tune, bench, pytestconfig, calls, on, start, actions, modes=("dmr",), lead=None, seen=()):
-    """The bench sends calls (on: _signals) while the radio, already set up, does actions, [(second, function, what it
-    hears then)], and is sampled; then midcall.judge. start and an action's third field name the calls the radio plays
-    from there on (Call.chan), None: not judged; the same name again goes on with the same stay"""
-    end = midcall.end_s(calls)
-    lead = lead or SPEECH_AFTER_S[modes[0]]
-    carriers = _signals(tune, pytestconfig, calls, on, end + 0.2)
-    samples, stays, changes, now, since = [], [], [], start, 0.0
-    with tune.radio.voice_copy() if "dmr" in modes else contextlib.nullcontext(_counter(tune.radio)) as counter, \
-            bench.lease():
-        sampler = Sampler(tune.radio, modes, counter)
-        tx = bench.fsk4_carriers_start(carriers, end + 2)
-        t0 = time.monotonic()
-        todo = list(actions)
-        while time.monotonic() - t0 < end + 0.5:
-            samples.append(sampler.read(t0))
-            if todo and samples[-1].t >= todo[0][0]:
-                due, act, hears = todo.pop(0)
+def _run(tune, bench, pytestconfig, run):
+    """One keying: the radio takes the run's steps at their times and is sampled all along, then midcall.judge. A step
+    the radio doesn't take fails, and the next one starts afresh. {step name: its failures}"""
+    talkers = {n: _talker(pytestconfig, c) for n, c in run.calls.items()}
+    carriers = _signals(tune, pytestconfig, run, talkers)
+    used = {mode_of(c.kind) for c in run.calls.values()}
+    radio, samples, taken, now, lost = tune.radio, [], [], None, None
+    vfo = radio.vfo_session() if any(s.key == "VFO" for s in run.steps) else contextlib.nullcontext()
+    copy = radio.voice_copy() if "dmr" in used else contextlib.nullcontext(_counter(radio))
+    with vfo, copy as counter, bench.lease():
+        sampler = Sampler(radio, used, counter)
+        if run.steps[0].key != "VFO":
+            radio.go_home()             # the first step comes from another channel, as the others do
+        tune.take(run.steps[0], None)
+        now = run.steps[0].key
+        length = max(run.end, max(c["start_s"] + 2 * len(c["hex"]) / c.get("baud", 4800) for c in carriers))
+        tx = bench.fsk4_carriers_start(carriers, length + 1.5)
+        t0, since, todo = time.monotonic(), 0.0, list(run.steps[1:])
+        while time.monotonic() - t0 < run.end and lost is None:
+            try:
+                samples.append(sampler.read(t0))
+                if not todo or samples[-1].t < todo[0].at:
+                    continue
                 left = time.monotonic() - t0
-                act()
-                changes.append((due, time.monotonic() - t0, hears))
-                if hears != now:
-                    stays.append((since, left, now))
-                    now, since = hears, time.monotonic() - t0
-        stays.append((since, end + 0.5, now))
-        done = tx.wait(end + 30)
-    assert not done.get("cut"), f"the bench cut its transmission: {done}"
-    assert not todo, f"the changes took so long that {len(todo)} never ran: {changes}"
-    print(f"\n{len(samples)} samples; " + "; ".join(f"{a:.2f}-{b:.2f} s: {c}" for a, b, c in stays) + "; calls "
-          + ", ".join(f"{c.src} on {c.chan} at {c.start_s} s" for c in calls))
-    bad = midcall.in_time(changes, calls, lead) + midcall.judge(samples, calls, stays, lead, end, seen)
-    if bad:
+                taken.append((since, left) if not isinstance(since, str) else since)
+                step = todo.pop(0)
+                try:
+                    tune.take(step, now)
+                    since, now = time.monotonic() - t0, step.key
+                except AssertionError as e:
+                    since, now = f"the radio didn't take the step: {str(e).splitlines()[0]}", None
+            except DebugLinkError as e:
+                lost = f"the radio stopped answering at {time.monotonic() - t0:.1f} s: {e}"
+        if lost:
+            taken += [lost] * (len(run.steps) - len(taken))
+        else:
+            taken.append((since, run.end) if not isinstance(since, str) else since)
+            taken += ["not reached: the steps before took too long"] * len(todo)
+        done = tx.wait(length + 30)
+    assert not done.get("cut"), f"{run.name}: the bench cut its transmission: {done}"
+    out = midcall.judge(samples, run, taken, talkers)
+    _report(run, samples, taken, talkers, out)
+    return out
+
+
+def _report(run, samples, taken, talkers, out):
+    """A line for each step and each pair of calls on one repeater, and what the radio showed in a run that failed"""
+    print(f"\n{run.name}: {len(samples)} samples; calls "
+          + ", ".join(f"{talkers[n]} from {c.start_s:.2f} s" for n, c in run.calls.items()))
+    calls = sorted((c for c in run.calls.values() if c.kind == "repeater"), key=lambda c: c.start_s)
+    names = {c: n for n, c in run.calls.items()}
+    for i, a in enumerate(calls):
+        for b in calls[i + 1:]:
+            if (a.chan, 3 - a.slot) == (b.chan, b.slot) and b.start_s < a.voice_s[1]:
+                print(f"  {talkers[names[b]]} on slot {b.slot} starts {midcall.alignment(a, b)} bursts into "
+                      f"{talkers[names[a]]}'s superframe on slot {a.slot}")
+    for step, t in zip(run.steps, taken):
+        bad = out[step.name]
+        when = "" if isinstance(t, str) else f" ({t[0]:.2f}-{t[1]:.2f} s)"
+        print(f"  {'pass' if not bad else 'NOT JUDGED' if bad == [None] else 'FAIL'}: {step.name}{when}")
+    if any(out.values()):
         last = None
-        for s in samples:       # what the radio showed, at each change, with the voice frames by then
+        for s in samples:
             if (s.shown, s.live) != last:
-                print(f"  {s.t:6.2f} s: {'plays' if s.live else 'shows'} {s.shown}, "
-                      f"{s.voice - samples[0].voice} frames")
+                print(f"    {s.t:6.2f} s: {'plays' if s.live else 'shows'} {s.shown}, "
+                      f"{s.voice - samples[0].voice} frames, {s.repeats - samples[0].repeats} repeats")
                 last = (s.shown, s.live)
-    assert not bad, "\n".join(bad)
+
+
+def _test(tune, bench, pytestconfig, runs):
+    """Every run, --midcall times over, then all the steps that failed, by name"""
+    times = pytestconfig.getoption("--midcall")
+    bad = []
+    for i in range(times):
+        for run in runs:
+            for step, why in _run(tune, bench, pytestconfig, run).items():
+                again = f" (time {i + 1})" if times > 1 else ""
+                bad += [f"{run.name}, {step}{again}: " +
+                        ("not judged, as the step before it failed" if w is None else w) for w in why]
+    assert not bad, f"{len(bad)} failures\n" + "\n".join(bad)
 
 
 def _counter(radio):
@@ -337,236 +398,45 @@ def _monitor_off(radio, tune):
     radio.link.clear_temporary()
 
 
-def _tune(tune, bench, pytestconfig, case, a, b, on, mode="dmr", monitor=False, tg=TG, slot_b=1):
-    """The matrix case between channels a and b"""
-    calls = midcall.case_calls(case, tg, slot_b, (a, b), _talkers(mode, pytestconfig))
+# ── the tests ──
 
-    def change(key):
-        def act():
-            tune.go(key)
-            if monitor:             # a channel change turns it off
-                tune.monitor(True)
-        return act
-
-    tune.radio.go_home()
-    change(a)()
-    _run(tune, bench, pytestconfig, calls, lambda c: (on, "A" if c.chan == a else "B"), a,
-         [(at, change({"a": a, "b": b}[c]), {"a": a, "b": b}[c]) for at, c in CASES[case][1]], modes=(mode,))
-
-
-# ── DMR ──
-
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("case", list(CASES))
-@pytest.mark.parametrize("monitor", [False, True], ids=["monitor_off", "monitor_on"])
-@pytest.mark.parametrize("kind", list(DMR_KINDS))
-def test_midcall_dmr_channel(tune, sdr_bench, pytestconfig, kind, monitor, case):
-    """The matrix between two DMR channels. With digital monitor on, on both channels, the calls are to a talk group
-    neither lists, so only the monitor makes them play."""
+@pytest.mark.feature("dmr_voice", optional=True)
+def test_midcall_repeater(tune, sdr_bench, pytestconfig):
+    """Repeater channels with digital monitor off: from channel to channel, timeslot to timeslot, and to a call's talk
+    group and away from it"""
     tune.need("dmr")
-    k = DMR_KINDS[kind]
-    _tune(tune, sdr_bench, pytestconfig, case, k + "A", k + "B", kind, monitor=monitor, tg=UNLISTED if monitor else TG)
+    _test(tune, sdr_bench, pytestconfig, midcall.channels("repeater") + midcall.settings())
 
 
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("case", list(CASES))
-def test_midcall_dmr_channel_slot_2(tune, sdr_bench, pytestconfig, case):
-    """The matrix from timeslot 1 of one repeater to timeslot 2 of another"""
+@pytest.mark.feature("dmr_voice", optional=True)
+def test_midcall_monitor(tune, sdr_bench, pytestconfig):
+    """Repeater channels with digital monitor: arriving during a call on either timeslot, monitor turned on and off
+    during a call and between calls, and a call on each timeslot at once"""
     tune.need("dmr")
-    _tune(tune, sdr_bench, pytestconfig, case, "RA", "RB2", "repeater", slot_b=2)
+    _test(tune, sdr_bench, pytestconfig, midcall.monitor())
 
 
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("case", list(CASES))
-def test_midcall_dmr_slot(tune, sdr_bench, pytestconfig, case):
-    """The matrix between the two timeslots of one repeater: the slot changes, the channel doesn't"""
+@pytest.mark.feature("dmr_voice", optional=True)
+def test_midcall_direct(tune, sdr_bench, pytestconfig):
+    """Direct mode channels, the second run with digital monitor on, then monitor turned on and off during a call"""
     tune.need("dmr")
-    calls = midcall.case_calls(case, TG, 2, ("ts1", "ts2"))
-    tune.radio.go_home()
-    tune.go("RB")
-    changes = [(at, 1 if c == "a" else 2) for at, c in CASES[case][1]]
-    _run(tune, sdr_bench, pytestconfig, calls, lambda c: ("repeater", "B"), "ts1",
-         [(at, lambda ts=ts: tune.slot(ts), f"ts{ts}") for at, ts in changes])
+    _test(tune, sdr_bench, pytestconfig,
+          midcall.channels("direct", monitor_last=True) + [midcall.monitor_during("direct", 6)])
 
 
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("kind", list(DMR_KINDS))
-@pytest.mark.parametrize("how", ["onto", "away", "onto_idle"])
-def test_midcall_dmr_talk_group(tune, sdr_bench, pytestconfig, kind, how):
-    """The talk group changes onto a call's, mid-call or before it: the call plays from there on. Away from a call's
-    mid-call: a call already playing keeps playing (dmr-voice.md 1)."""
+@pytest.mark.parametrize("mode", [pytest.param(m, marks=pytest.mark.feature(m, optional=True)) for m in DIGITAL])
+def test_midcall_digital(tune, sdr_bench, pytestconfig, mode):
+    """P25, NXDN and YSF, from channel to channel. On a radio whose modem plays the voice, only the YSF frames decoded
+    for it are counted"""
+    tune.need(mode)
+    _test(tune, sdr_bench, pytestconfig, midcall.channels(mode))
+
+
+@pytest.mark.feature("dmr_voice", optional=True)
+def test_midcall_modes(tune, sdr_bench, pytestconfig):
+    """From one mode to another during calls, to another zone, and from the VFO; without the modes this radio lacks"""
     tune.need("dmr")
-    call = Call("heard", SRC_A, LEAD_S, LONG, UNLISTED)
-    tune.radio.go_home()
-    tune.go(DMR_KINDS[kind] + "B")
-    if how == "away":
-        tune.talk_group(UNLISTED)
-        start, actions = "heard", [(CHANGE_AT, lambda: tune.talk_group(TG), "heard")]
-    else:
-        at = CHANGE_AT if how == "onto" else 2.0
-        start, actions = "deaf", [(at, lambda: tune.talk_group(UNLISTED), "heard")]
-    _run(tune, sdr_bench, pytestconfig, [call], lambda c: (kind, "B"), start, actions, seen=(SRC_A,))
-
-
-# Digital monitor during calls to talk groups the channel doesn't list, but in "listed": the calls, monitor at the
-# start, what the radio plays then ("heard" the calls, "deaf" none), its changes [(second, on, plays then)] and the
-# talkers shown and not played. Off mid-call, a call on the channel's own slot goes on to its end (dmr-voice.md 1)
-_U1 = Call("heard", SRC_A, LEAD_S, LONG, UNLISTED)
-_U2 = Call("heard", SRC_A, LEAD_S, LONG, UNLISTED, slot=2)
-MONITOR = {
-    "on": ([_U1], False, "deaf", [(CHANGE_AT, True, "heard")], (SRC_A,)),
-    "off": ([_U1], True, "heard", [(CHANGE_AT, False, "heard")], ()),
-    "on_idle": ([_U1], False, "deaf", [(2.0, True, "heard")], ()),
-    "on_off_idle": ([_U1], False, "deaf", [(1.0, True, "heard"), (2.5, False, "deaf")], (SRC_A,)),
-    "off_then_call": ([Call("heard", SRC_A, LEAD_S, SHORT, UNLISTED), Call("heard", SRC_B, 9.5, SHORT, UNLISTED_2)],
-                      True, "heard", [(8.6, False, "deaf")], (SRC_B,)),
-    "listed": ([Call("heard", SRC_A, LEAD_S, LONG, TG)], False, "heard",
-               [(CHANGE_AT, True, "heard"), (8.5, False, "heard")], ()),
-}
-MONITOR_SLOT = {
-    "on": ([_U2], False, "deaf", [(CHANGE_AT, True, "heard")], ()),
-    "off": ([_U2], True, "heard", [(CHANGE_AT, False, "deaf")], ()),
-    "on_idle": ([_U2], False, "deaf", [(2.0, True, "heard")], ()),
-    "on_off_idle": ([_U2], False, "deaf", [(1.0, True, "heard"), (2.5, False, "deaf")], ()),
-    # Monitor stays on: once a call has ended, one on the other slot is heard
-    "then_slot_2": ([Call("heard", SRC_A, LEAD_S, SHORT, UNLISTED), Call("heard", SRC_B, 9.0, SHORT, UNLISTED, 2)],
-                    True, "heard", [], ()),
-    "then_slot_1": ([Call("heard", SRC_A, LEAD_S, SHORT, UNLISTED, 2), Call("heard", SRC_B, 9.0, SHORT, UNLISTED)],
-                    True, "heard", [], ()),
-    # ... and one that started meanwhile is joined: the first call heard keeps the voice until it ends
-    "beside_slot_2": ([Call("first", SRC_A, LEAD_S, SHORT, UNLISTED), Call("next", SRC_B, 5.0, LONG, UNLISTED, 2)],
-                      True, "first", [(7.8, None, "next")], ()),
-    "beside_slot_1": ([Call("first", SRC_A, LEAD_S, SHORT, UNLISTED, 2), Call("next", SRC_B, 5.0, LONG, UNLISTED)],
-                      True, "first", [(7.8, None, "next")], ()),
-}
-REPEATS = 5         # runs of the changes that left a call silent only now and then
-
-
-def _monitor(tune, bench, pytestconfig, kind, spec):
-    calls, first, start, changes, seen = spec
-    tune.need("dmr")
-    tune.radio.go_home()
-    tune.go(DMR_KINDS[kind] + "B")
-    tune.monitor(first)
-    _run(tune, bench, pytestconfig, calls, lambda c: (kind, "B"), start,
-         [(at, lambda on=on: on is None or tune.monitor(on), hears) for at, on, hears in changes], seen=seen)
-
-
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("kind", list(DMR_KINDS))
-@pytest.mark.parametrize("change", list(MONITOR))
-def test_midcall_dmr_monitor(tune, sdr_bench, pytestconfig, kind, change):
-    """Digital monitor turned on or off during a call, or before one, with the radio set to another talk group"""
-    _monitor(tune, sdr_bench, pytestconfig, kind, MONITOR[change])
-
-
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("change", list(MONITOR_SLOT))
-def test_midcall_dmr_monitor_other_slot(tune, sdr_bench, pytestconfig, change):
-    """The same with the call on the repeater's other timeslot, which the radio hears with digital monitor only"""
-    _monitor(tune, sdr_bench, pytestconfig, "repeater", MONITOR_SLOT[change])
-
-
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("repeat", range(REPEATS))
-@pytest.mark.parametrize("how", ["arrive", "arrive_slot_2", "on", "on_idle"])
-def test_midcall_dmr_monitor_repeat(tune, sdr_bench, pytestconfig, how, repeat):
-    """The ways into a call with digital monitor that have left it shown and silent, some only now and then: arriving
-    on the channel mid-call, then the call's talk group and monitor at once; monitor on mid-call; monitor on before the
-    call"""
-    if how in MONITOR:
-        _monitor(tune, sdr_bench, pytestconfig, "repeater", MONITOR[how])
-        return
-    tune.need("dmr")
-    key, slot = ("RB2", 2) if how == "arrive_slot_2" else ("RB", 1)
-
-    def arrive():
-        tune.go(key)
-        tune.talk_group(UNLISTED)
-        tune.monitor(True)
-
-    tune.radio.go_home()
-    tune.go("RA")
-    _run(tune, sdr_bench, pytestconfig, [Call(key, SRC_A, LEAD_S, LONG, UNLISTED, slot)],
-         lambda c: ("repeater", "B"), "RA", [(LEAD_S + 3.0, arrive, key)])
-
-
-# ── from another zone, the VFO and other modes ──
-
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("place", ["zone", "vfo"])
-def test_midcall_dmr_from(tune, sdr_bench, pytestconfig, place):
-    """Onto a repeater's call from the VFO, or by a change of zone"""
-    tune.need("dmr")
-    calls = [Call("here", SRC_B, LEAD_S, LONG, TG)]
-    r = tune.radio
-    r.go_home()
-
-    def run(key):
-        _run(tune, sdr_bench, pytestconfig, calls, lambda c: ("repeater", "B"), "away",
-             [(CHANGE_AT, lambda: tune.go(key), "here")])
-
-    if place == "zone":
-        tune.go("RA")
-        run("RZ")
-        return
-    if "VFO" not in r.features():
-        skip("not_built", "built without the VFO")
-    with r.vfo_session():
-        r.link.vfo_set(tune.hz["A"])
-        r.wait_for(lambda v: v.get("rx_hz") == str(tune.hz["A"]), what="VFO tuned")
-        run("RB")
-
-
-PAIRS = ("fm-dmr", "dmr-fm", "p25-dmr", "dmr-p25", "nxdn-dmr", "dmr-nxdn", "ysf-dmr", "dmr-ysf", "p25-nxdn", "nxdn-ysf",
-         "ysf-p25")
-
-
-def _key(mode, x):
-    return "FM" if mode == "fm" else {"dmr": "R"}.get(mode, mode[0].upper()) + x
-
-
-@pytest.mark.feature("dmr_voice")
-@pytest.mark.parametrize("pair", [
-    pytest.param(p, marks=[pytest.mark.needs_switch(m.upper()) for m in p.split("-") if m in DIGITAL]) for p in PAIRS])
-def test_midcall_mode(tune, sdr_bench, pytestconfig, pair):
-    """From a channel in one mode to one in another, a call on both: the second channel's plays, nothing of the first
-    is heard or shown. The FM channel has no signal on it."""
-    a, b = pair.split("-")
-    modes = [m for m in (a, b) if m != "fm"]
-    tune.need(*modes)
-    calls = [Call(key, _talkers(m, pytestconfig)[i], LEAD_S + 0.3 * i, LONG)
-             for i, (m, key) in enumerate(((a, _key(a, "A")), (b, _key(b, "B")))) if m != "fm"]
-    lead = {_key(m, x): SPEECH_AFTER_S[m] for m, x in ((a, "A"), (b, "B")) if m != "fm"}
-    kinds = {_key(m, x): ("repeater" if m == "dmr" else m, x) for m, x in ((a, "A"), (b, "B"))}
-    tune.radio.go_home()
-    tune.go(_key(a, "A"))
-    _run(tune, sdr_bench, pytestconfig, calls, lambda c: kinds[c.chan], _key(a, "A"),
-         [(CHANGE_AT, lambda: tune.go(_key(b, "B")), _key(b, "B"))], modes=modes, lead=lead)
-
-
-# ── P25, NXDN and YSF ──
-
-@pytest.mark.feature("p25")
-@pytest.mark.parametrize("case", list(CASES))
-def test_midcall_p25_channel(tune, sdr_bench, pytestconfig, case):
-    """The matrix between two P25 channels"""
-    tune.need("p25")
-    _tune(tune, sdr_bench, pytestconfig, case, "PA", "PB", "p25", mode="p25")
-
-
-@pytest.mark.feature("nxdn")
-@pytest.mark.parametrize("case", list(CASES))
-def test_midcall_nxdn_channel(tune, sdr_bench, pytestconfig, case):
-    """The matrix between two NXDN channels"""
-    tune.need("nxdn")
-    _tune(tune, sdr_bench, pytestconfig, case, "NA", "NB", "nxdn", mode="nxdn")
-
-
-@pytest.mark.feature("ysf")
-@pytest.mark.parametrize("case", list(CASES))
-def test_midcall_ysf_channel(tune, sdr_bench, pytestconfig, case):
-    """The matrix between two YSF channels. On a radio whose modem plays the voice, only the frames decoded for it are
-    counted"""
-    tune.need("ysf")
-    _tune(tune, sdr_bench, pytestconfig, case, "YA", "YB", "ysf", mode="ysf")
+    missing = set(tune.missing) | (set() if "VFO" in tune.radio.features() else {"VFO"})
+    for m in sorted(missing):
+        print(f"\nwithout {m.upper()}: {tune.missing.get(m, ('', 'built without the VFO'))[1]}")
+    _test(tune, sdr_bench, pytestconfig, midcall.modes(missing))

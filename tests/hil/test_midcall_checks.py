@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""midcall.py's checks on made-up radios (no radio, no bench): each case of the tuning matrix passes on a radio that
-behaves, and fails on the faults the matrix is for, a call shown with no voice above all."""
+"""midcall.py's runs and checks on made-up radios (no radio, no bench): every run passes on a radio that behaves, and a
+fault fails the steps it is in, by name, and no other. A call shown with no voice above all."""
 import os
 import sys
 
@@ -9,110 +9,184 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import midcall
-from midcall import CASES, FRAME_S, Sample
+from midcall import CHANNELS, FRAME_S, Sample, mode_of
 
-LEAD = 0.18
+TAKES = 0.25    # a step this long after its time
 JOINS = 0.9     # a radio that behaves joins a call this long after it could first hear it
 
+RUNS = {f"{group}: {r.name}": r for group, runs in {
+    "repeater": midcall.channels("repeater") + midcall.settings(), "monitor": midcall.monitor(),
+    "direct": midcall.channels("direct", monitor_last=True) + [midcall.monitor_during("direct", 6)],
+    "p25": midcall.channels("p25"), "nxdn": midcall.channels("nxdn"), "ysf": midcall.channels("ysf"),
+    "modes": midcall.modes(), "no digital": midcall.modes(("p25", "nxdn", "ysf")),
+}.items() for r in runs}
 
-def run(case, fault=None, step=0.12, peak=9000):
-    """(samples, calls, stays, end) of case on a made-up radio. fault: "silent" (every call joined late is shown and
-    never plays), "filler" (it plays the same frame, at the full rate),
-    "starts" (every call starts with 2 s of that), "zeros" (it decodes silence), "keeps" (the first channel's call
-    plays on after the change), "shows" (its talker stays on the screen), "deaf" (no call after a change)"""
-    calls, moves = midcall.case_calls(case), CASES[case][1]
-    end = midcall.end_s(calls)
-    edges = [0.0] + [t for t, _ in moves] + [end]
-    chans = ["a"] + [c for _, c in moves]
-    stays = list(zip(edges, edges[1:], chans))
-    out, voice, repeats, t, last = [], 0.0, 0.0, 0.0, 0.0
-    while t < end + 1:
-        i = next((k for k, (a, b, _) in enumerate(stays) if a <= t < b), len(stays) - 1)
-        since, _, chan = stays[i]
-        on, late = None, False
-        for c in calls:
-            v0, v1 = c.voice_s(LEAD)
-            joined = max(c.start_s, since) + (JOINS if since > c.start_s else 0)
-            if c.chan == chan and joined <= t < v1:
-                on, late = c, since > c.start_s
-        if i and fault == "deaf":
+
+def heard(step, call):
+    """The radio in step can hear call"""
+    kind, chan, slot = CHANNELS[step.key]
+    return (kind, chan) == (call.kind, call.chan) and (kind != "repeater" or step.monitor or
+                                                       call.slot == (step.slot or slot))
+
+
+def fault_of(fault, step, call, late, fresh):
+    """What is wrong with call on the faulty radio: "deaf" (not shown), "silent", "filler" (one frame over and over)"""
+    if fault in ("silent", "filler", "deaf"):
+        return fault if late else None
+    if fault == "starts":           # a call heard from its start has none of its first 2 s
+        return None if late else fault
+    if fault == "monitor deaf":     # onto a channel during a slot 1 call with monitor on
+        return "deaf" if late and fresh and step.monitor and call.slot == 1 and call.kind == "repeater" else None
+    if fault == "monitor silent":   # monitor on: slot 2, and slot 1 when the call was joined
+        return "filler" if step.monitor and call.kind == "repeater" and (late or call.slot == 2) else None
+    return None
+
+
+def play(run, fault=None, dt=0.12, peak=9000, takes=TAKES, joins=JOINS):
+    """judge()'s result for run on a made-up radio. fault, beside fault_of's: "zeros" (it decodes silence), "keeps" (the
+    call left plays on), "shows" (its talker stays on the screen), "in step" (with monitor on, a call that starts on
+    the other slot in step with the one playing takes over)"""
+    moves = [0.0] + [s.at + takes for s in run.steps[1:]]
+    taken = list(zip(moves, [s.at for s in run.steps[1:]] + [run.end]))
+    samples, voice, repeats, t, on, was, i = [], 0.0, 0.0, 0.0, None, None, 0
+    how = joined = None
+    while t < run.end + 0.5:
+        if i + 1 < len(moves) and t >= moves[i + 1]:
+            i += 1
+            fresh = run.steps[i].key != run.steps[i - 1].key
+            if on and (fresh or not heard(run.steps[i], run.calls[on])):
+                was, on = on, None
+        step = run.steps[i]
+        if on and t >= run.calls[on].voice_s[1]:
             on = None
-        shown, live = on and on.src, on is not None
-        plays = on is not None and t >= on.voice_s(LEAD)[0]
-        if fault == "silent" and late:
-            plays = False
-        if i and fault in ("keeps", "shows") and calls[0].chan == "a" and chan == "b" and t < calls[0].voice_s(LEAD)[1]:
-            shown, live = calls[0].src, True
-            plays = fault == "keeps"
-        if plays:
-            voice += (t - last) / FRAME_S
-            if fault == "filler" and late or fault == "starts" and t < on.voice_s(LEAD)[0] + 2:
-                repeats += (t - last) / FRAME_S
-        out.append(Sample(t, int(voice), int(repeats), 3 if fault == "zeros" else peak, shown, live))
-        last, t = t, t + step
-    return out, calls, stays, end
+        for n, c in run.calls.items():
+            takes_over = on and n != on and fault == "in step" and step.monitor and \
+                0 <= t - c.start_s < dt and midcall.alignment(run.calls[on], c) == 0
+            if (on is None or takes_over) and heard(step, c) and c.start_s <= t < c.voice_s[1]:
+                late = c.start_s < moves[i] or takes_over is None and t - c.start_s > 2 * dt
+                on, how = n, fault_of(fault, step, c, late, i == 0 or run.steps[i].key != run.steps[i - 1].key)
+                joined = max(t, c.voice_s[0]) + (joins if late else 0)
+                playing = False
+        shown, live = None, False
+        if on and t >= joined and how != "deaf":
+            c = run.calls[on]
+            shown = c.n
+            playing = playing or step.monitor or c.tg == step.tg or mode_of(c.kind) != "dmr"
+            live = playing
+            if live and how != "silent":
+                voice += dt / FRAME_S
+                if how == "filler" or how == "starts" and t < c.voice_s[0] + 2:
+                    repeats += dt / FRAME_S
+        elif fault in ("keeps", "shows") and on is None and was and t < run.calls[was].voice_s[1]:
+            shown, live = run.calls[was].n, fault == "keeps"
+            voice += dt / FRAME_S if live else 0
+        samples.append(Sample(t, int(voice), int(repeats), 3 if fault == "zeros" else peak, shown, live))
+        t += dt
+    return midcall.judge(samples, run, taken, {n: c.n for n, c in run.calls.items()})
 
 
-@pytest.mark.parametrize("case", CASES)
-def test_a_radio_that_behaves_passes(case):
-    samples, calls, stays, end = run(case)
-    assert midcall.judge(samples, calls, stays, LEAD, end) == []
+def failed(run, fault=None, **how):
+    return [step for step, bad in play(run, fault, **how).items() if bad and bad != [None]]
 
 
-@pytest.mark.parametrize("case", CASES)
-def test_a_radio_that_cannot_say_the_peak_passes(case):
-    samples, calls, stays, end = run(case, peak=None)
-    assert midcall.judge(samples, calls, stays, LEAD, end) == []
+@pytest.mark.parametrize("name", RUNS)
+def test_a_radio_that_behaves_passes(name):
+    assert not any(play(RUNS[name]).values()), play(RUNS[name])
+    assert not any(play(RUNS[name], joins=0.1).values())
+    assert not any(play(RUNS[name], peak=None).values())        # a radio that can't say the peak
 
 
-@pytest.mark.parametrize("case", ["active_active", "idle_active", "away_back"])
-@pytest.mark.parametrize("fault", ["silent", "filler"])
-def test_a_call_shown_but_not_heard_fails(case, fault):
-    samples, calls, stays, end = run(case, fault)
-    last = [s for s in samples if s.shown is not None][-1]
-    assert last.live and last.shown == calls[-1].src       # the screen and the state look right
-    bad = midcall.judge(samples, calls, stays, LEAD, end)
-    assert bad and "voice frames" in bad[0], bad
+@pytest.mark.parametrize("fault", ["silent", "filler", "deaf"])
+@pytest.mark.parametrize("name", RUNS)
+def test_a_late_entry_that_fails_is_found_each_time(name, fault):
+    """Each step that joins a call the radio didn't show before fails, and each other one passes or isn't judged"""
+    run = RUNS[name]
+    joins = [s.name for prev, s in zip(run.steps, run.steps[1:])
+             if not s.goes_on and any(run.calls[n].start_s < s.at and n not in prev.seen for n in s.plays)]
+    assert failed(run, fault) == joins
 
 
-@pytest.mark.parametrize("case", ["idle_idle_active", "away_back_ended"])
-def test_a_call_silent_at_its_start_fails(case):
-    samples, calls, stays, end = run(case, "starts")
-    assert any("repeat" in b for b in midcall.judge(samples, calls, stays, LEAD, end))
+@pytest.mark.parametrize("name", RUNS)
+def test_silence_out_of_the_decoder_fails(name):
+    run = RUNS[name]
+    assert failed(run, "zeros") == [s.name for s in run.steps
+                                    if s.plays and play(run, "zeros")[s.name] != [None]]
 
 
-@pytest.mark.parametrize("case", CASES)
-def test_silence_out_of_the_decoder_fails(case):
-    samples, calls, stays, end = run(case, "zeros")
-    assert any("silence" in b for b in midcall.judge(samples, calls, stays, LEAD, end))
-
-
+@pytest.mark.parametrize("name", RUNS)
 @pytest.mark.parametrize("fault", ["keeps", "shows"])
-@pytest.mark.parametrize("case", ["active_active", "active_idle", "active_idle_active", "away_back"])
-def test_the_call_left_behind_fails(case, fault):
-    samples, calls, stays, end = run(case, fault)
-    assert any(str(midcall.SRC_A) in b for b in midcall.judge(samples, calls, stays, LEAD, end))
+def test_the_call_left_behind_fails(name, fault):
+    """Wherever a change leaves a call for a channel with none, or one that starts later"""
+    run = RUNS[name]
+    left = [s.name for prev, s in zip(run.steps, run.steps[1:]) if prev.plays and prev.key != s.key and not any(
+        run.calls[n].start_s < s.at for n in s.plays) and run.calls[prev.plays[-1]].voice_s[1] > s.at + 1]
+    assert set(left) <= set(failed(run, fault))
 
 
-@pytest.mark.parametrize("case", [c for c in CASES if c != "active_idle"])
-def test_a_call_never_heard_fails(case):
-    samples, calls, stays, end = run(case, "deaf")
-    assert midcall.judge(samples, calls, stays, LEAD, end)
+def test_a_call_silent_at_its_start_fails():
+    assert failed(RUNS["repeater: channels"], "starts")
+    assert "monitor on before a call on the other slot" in failed(RUNS["monitor: monitor during calls"], "starts")
 
 
-def test_a_change_confirmed_too_late_fails():
-    """judge() finds nothing to check when the call is over by the time the radio got there"""
-    calls = midcall.case_calls("idle_active")
-    assert midcall.in_time([(6.5, 6.9, "b")], calls, LEAD) == []
-    assert midcall.in_time([(6.5, 14.0, "b")], calls, LEAD)
-    assert midcall.in_time([(6.5, 14.0, "a")], calls, LEAD) == []       # no call there
-    ended = midcall.case_calls("away_back_ended")
-    assert midcall.in_time([(8.5, 8.9, "a")], ended, LEAD) == []        # the first call ended before the change
+def test_the_faults_found_on_radios():
+    """Those with digital monitor on: a call on slot 1 missed after a channel change, a call that is shown and silent,
+    and one that the other slot's call cuts off when it starts in step"""
+    def all_failed(fault):
+        return {s for name, r in RUNS.items() if name.startswith(("repeater", "monitor")) for s in failed(r, fault)}
+    slot_1 = {"arrive, slot 1 (0 ms)", "arrive, slot 1 and its talk group (120 ms)", "arrive, slot 1 (240 ms)"}
+    assert all_failed("monitor deaf") == slot_1
+    silent = all_failed("monitor silent")
+    assert slot_1 < silent and "arrive, the other slot (180 ms)" in silent
+    assert "monitor on during the other slot's call" in silent
+    assert all_failed("in step") == {"slot 1 plays on when a slot 2 call starts in step",
+                                     "slot 2 plays on when a slot 1 call starts in step"}
+
+
+def test_calls_on_both_slots_line_up_as_named():
+    c = midcall.monitor()[-1].calls
+    assert [midcall.alignment(c[a], c[b]) for a, b in (("t1", "t2"), ("t2", "t3"), ("t3", "t4"))] == [0, 0, 3]
+    s = midcall.settings()[0].calls
+    assert midcall.alignment(s["s1"], s["s2"]) == 0
+
+
+def test_a_step_that_only_goes_on_is_not_blamed():
+    """The step after a failed one is judged only when it doesn't need the call that failed"""
+    out = play(RUNS["monitor: a call on each slot, monitor on"], "filler")
+    assert out["slot 2 plays on when a slot 1 call starts in step"] == [None]
+    assert out["slot 1 plays on when a slot 2 call starts in step"] == []
+
+
+def test_a_step_not_taken_fails_alone():
+    run = RUNS["repeater: channels"]
+    good = play(run)
+    assert not any(good.values())
+    taken = [(0.0, 4.5), "the radio didn't take the step: channel RB", (7.9, 12.0), (12.2, run.end)]
+    out = midcall.judge([], run, taken, {n: c.n for n, c in run.calls.items()})
+    assert out["from a call into another"] == [taken[1]]
+
+
+def test_a_step_taken_too_late_fails():
+    assert any("too late" in b for b in play(RUNS["repeater: channels"], takes=2.4)["from a call into another"])
 
 
 def test_too_few_samples_fail():
-    samples, calls, stays, end = run("active_active", step=2.0)
-    assert any("too few" in b for b in midcall.judge(samples, calls, stays, LEAD, end))
+    out = play(RUNS["repeater: channels"], dt=2.0)
+    assert any("too few" in b for bad in out.values() for b in bad if b)
+
+
+@pytest.mark.parametrize("name", RUNS)
+def test_the_bench_can_send_it(name):
+    """At most a minute in one keying and 8 carriers, no two calls on one slot or in one digital channel at once"""
+    run = RUNS[name]
+    assert run.end <= 40 and len(run.calls) <= 8 and [s.at for s in run.steps] == sorted(s.at for s in run.steps)
+    assert len({s.name for s in run.steps}) == len(run.steps)
+    assert all(c.frames % midcall.WHOLE[c.kind] == 0 for c in run.calls.values())
+    calls = sorted(run.calls.values(), key=lambda c: c.start_s)
+    for i, a in enumerate(calls):
+        for b in calls[i + 1:]:
+            if a.chan == b.chan and (a.slot == b.slot or a.kind != "repeater" or b.kind != "repeater"):
+                gap = 0.6 if run.brief else 0.2         # a brief repeater is on the air before and after its call
+                assert a.voice_s[1] + gap <= b.start_s, (a, b)
 
 
 def test_dmr_signals():

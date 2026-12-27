@@ -30,7 +30,9 @@ def marked(item, name):
 
 def pytest_collection_modifyitems(config, items):
     for item in items:
-        if (marked(item, "rf") or marked(item, "radio_tx")) and not config.getoption("--allow-rf"):
+        if marked(item, "midcall") and not config.getoption("--midcall"):
+            item.add_marker(skip_mark("opt_in", "tunes during calls: run with --midcall (README.md, Mid-call tuning)"))
+        elif (marked(item, "rf") or marked(item, "radio_tx")) and not config.getoption("--allow-rf"):
             if marked(item, "audio_smoke"):
                 item.add_marker(skip_mark("opt_in", "DMR AUDIO NOT CHECKED: transmits; run the bench pass with "
                                                     "--allow-rf (README.md, Default bench pass)"))

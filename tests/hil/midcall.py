@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""What test_midcall.py's cases are made of, with no radio or bench in it: the calls a case sends, the samples taken
-from the radio while they are on the air, and the checks on those samples. test_midcall_checks.py runs the checks on
-made-up samples, a silent call among them.
+"""What test_midcall.py's runs are made of, with no radio or bench in it: the calls the bench sends in a run, the steps
+the radio takes meanwhile, and the checks on the samples taken from the radio. test_midcall_checks.py plays every run
+on made-up radios, good and faulty.
 
 A call counts as played only when voice came out of the decoder: a radio can show the caller, the talk group and the
 talker alias and count voice bursts while the speaker stays silent, so none of those is ever taken as proof."""
@@ -22,19 +22,69 @@ WHOLE_EXTRA = 12    # ... and frames counted past its end (a radio that waits fo
 PEAK_MIN = 1000     # decoded speech peaks at thousands, silence under 10
 
 
+# From a call's first symbol to its speech: the DMR headers; P25's lead and header; NXDN's and YSF's lead and header
+SPEECH_AFTER_S = {"dmr": 0.18, "p25": 0.10, "nxdn": 0.33, "ysf": 0.20}
+ENDS_S = 0.2        # from a call's speech to the last of its terminators
+BURST_S = 0.060     # a DMR slot's bursts; six are a voice superframe
+TG, OTHER_TG, OTHER_TG_2 = 9, 91, 92    # the channels' talk group, and two none of them lists
+
+# A scratch channel's name: (kind, the bench's channel, timeslot). RZ is in another zone
+CHANNELS = {"RA": ("repeater", "A", 1), "RB": ("repeater", "B", 1), "RB2": ("repeater", "B", 2),
+            "RZ": ("repeater", "B", 1), "DA": ("direct", "A", 1), "DB": ("direct", "B", 1),
+            "PA": ("p25", "A", 1), "PB": ("p25", "B", 1), "NA": ("nxdn", "A", 1), "NB": ("nxdn", "B", 1),
+            "YA": ("ysf", "A", 1), "YB": ("ysf", "B", 1), "FM": ("fm", "A", 1), "VFO": ("fm", "A", 1)}
+
+
+def mode_of(kind):
+    return "dmr" if kind in ("repeater", "direct") else kind
+
+
 @dataclasses.dataclass(frozen=True)
 class Call:
-    """One call the bench sends: on channel chan, from start_s (from the key-up), its speech lasting frames"""
+    """One call the bench sends: the n-th of its test (its talker), a kind of call on the bench's channel A or B, from
+    start_s (from the key-up), its speech lasting frames"""
+    n: int
+    kind: str
     chan: str
-    src: object             # the talker as the radio shows it
     start_s: float
     frames: int
-    tg: int = 9
+    tg: int = TG
     slot: int = 1
 
-    def voice_s(self, lead_s):
-        """(first, last) second of its speech, lead_s after its first burst"""
-        return self.start_s + lead_s, self.start_s + lead_s + self.frames * FRAME_S
+    @property
+    def voice_s(self):
+        """(first, last) second of its speech"""
+        t = self.start_s + SPEECH_AFTER_S[mode_of(self.kind)]
+        return t, t + self.frames * FRAME_S
+
+
+@dataclasses.dataclass(frozen=True)
+class Step:
+    """From second at on the radio is on channel key, on its timeslot or slot, with talk group tg and digital monitor on
+    or off. It plays the calls plays, by their names in the run, and no other; it may show those of seen. goes_on: it
+    was playing the call before the step, which must not interrupt it. once: the call that plays first, to its end just
+    after the step's time"""
+    name: str
+    at: float
+    key: str
+    plays: tuple = ()
+    seen: tuple = ()
+    monitor: bool = False
+    tg: int = TG
+    slot: int = 0
+    goes_on: bool = False
+    once: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
+class Run:
+    """One keying of the bench: calls {name: Call}, and the radio's steps, the first from before the key-up. A repeater
+    with a call is on the air for all of it, or with brief only around the call"""
+    name: str
+    calls: dict
+    steps: tuple
+    end: float
+    brief: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -77,14 +127,14 @@ def plays(samples, t0, t1, what, src=None):
     return bad
 
 
-def plays_whole(samples, call, lead_s, what):
-    """All of call plays, from its start: the failures. Judged with plays() on its middle, which takes the talker"""
-    t0, t1 = call.voice_s(lead_s)
+def plays_whole(samples, call, src, what):
+    """All of call, from src, plays from its start: the failures. Judged with plays() on its middle"""
+    t0, t1 = call.voice_s
     before, after = between(samples, 0, call.start_s - CLOCK_S), between(samples, t1 + SETTLE_S, 1e9)
     if not before or not after:
         return [f"{what}: no sample before the call or none after it"]
     got = after[0].voice - before[-1].voice
-    bad = plays(samples, t0 + JOIN_S, t1 - CLOCK_S, what, call.src)
+    bad = plays(samples, t0 + JOIN_S, t1 - CLOCK_S, what, src)
     repeats = after[0].repeats - before[-1].repeats
     if repeats > WHOLE_REPEATS:
         bad.append(f"{what}: {repeats} of {got} voice frames repeat the one before")
@@ -115,83 +165,189 @@ def never_shown(samples, t0, src, what):
     return [f"{what}: the radio still showed {src} at {at[0]:.1f} s"] if at else []
 
 
-# ── the tuning matrix: channel "a" is left for channel "b" ──
-
-LEAD_S = 4.0        # the radio is on channel a, hearing it, well before the first call
-CHANGE_AT = 6.5     # the channel change: 2.5 s into channel a's call
-BACK_AT = 8.0       # away_back: back on channel a
-BACK_ENDED_AT = 8.5  # away_back_ended: back after channel a's call ended
-LONG, SHORT = 450, 180     # frames: 9 s and 3.6 s, whole DMR superframes, P25 LDU pairs and YSF frames
-SRC_A, SRC_B, SRC_NEXT = 9990301, 9990302, 9990303
-
-# case: the calls (channel, talker, start, frames), the changes of channel (second, channel)
-CASES = {
-    "active_active": ([("a", SRC_A, LEAD_S, LONG), ("b", SRC_B, LEAD_S + 0.3, LONG)], [(CHANGE_AT, "b")]),
-    "idle_active": ([("b", SRC_B, LEAD_S, LONG)], [(CHANGE_AT, "b")]),
-    "active_idle": ([("a", SRC_A, LEAD_S, LONG)], [(CHANGE_AT, "b")]),
-    "idle_idle_active": ([("b", SRC_B, 9.0, SHORT)], [(CHANGE_AT, "b")]),
-    "active_idle_active": ([("a", SRC_A, LEAD_S, LONG), ("b", SRC_B, 9.0, SHORT)], [(CHANGE_AT, "b")]),
-    "away_back": ([("a", SRC_A, LEAD_S, LONG)], [(CHANGE_AT, "b"), (BACK_AT, "a")]),
-    "away_back_ended": ([("a", SRC_A, LEAD_S, SHORT), ("a", SRC_NEXT, 10.0, SHORT)],
-                        [(CHANGE_AT, "b"), (BACK_ENDED_AT, "a")]),
-}
-
-
-def case_calls(case, tg=9, slot_b=1, chans=("a", "b"), talkers=(SRC_A, SRC_B, SRC_NEXT)):
-    """The case's calls, its channels a and b named chans, its talkers talkers"""
-    chan, src = dict(zip("ab", chans)), dict(zip((SRC_A, SRC_B, SRC_NEXT), talkers))
-    return [Call(chan[c], src[s], at, n, tg, 1 if c == "a" else slot_b) for c, s, at, n in CASES[case][0]]
-
-
-def end_s(calls):
-    """When every call has ended and the radio has settled, headers and terminators of any mode included"""
-    return max(c.start_s + c.frames * FRAME_S for c in calls) + 1.0
-
-
-def in_time(changes, calls, lead_s):
-    """changes, [(due, confirmed, channel)]: each was confirmed early enough to hear a call that was still on the air
-    when it was due. Else judge() would find that call over and nothing to check. The failures"""
-    leads = lead_s if isinstance(lead_s, dict) else {c.chan: lead_s for c in calls}
+def judge_step(samples, run, i, t0, t1, talkers):
+    """The checks on step i of run, which the radio had taken at t0 and left at t1: every call it plays is heard, joined
+    or from its start, the times between are quiet, and no other call's talker shows. talkers: {call name: as the radio
+    shows it}. The failures"""
+    step = run.steps[i]
+    seen = [talkers[n] for n in step.seen]
+    settled = t0 + (SETTLE_S if i else 0)
+    if step.once:
+        t0 = max(t0, run.calls[step.once].voice_s[1] + ENDS_S)
+        settled = t0 + SETTLE_S
     bad = []
-    for due, done, chan in changes:
-        for c in calls:
-            if c.chan == chan and due < c.voice_s(leads[chan])[1] < done + JOIN_S + CLOCK_S + JUDGED_S:
-                bad.append(f"the change to {chan} due at {due:.1f} s came at {done:.1f} s: too late to hear the "
-                           f"call from {c.src}")
-    return bad
-
-
-def judge(samples, calls, stays, lead_s, end, seen=()):
-    """The checks on a run: stays, [(from, to, channel)], is where the radio was, from when it was there (a change
-    confirmed) until it was told to leave; channel None: not judged. On each stay: a call that started on its channel
-    before is joined, one that starts there plays whole, the times between calls are quiet, and no other channel's
-    talker shows. A channel may as well be a slot, a talk group or digital monitor on: what makes the radio play a
-    call. seen: the talkers a radio may show while it doesn't play them (a call to another talk group). lead_s: from a
-    call's first burst to its speech, or a dict of them by channel. The failures"""
-    leads = lead_s if isinstance(lead_s, dict) else {c.chan: lead_s for c in calls}
-    bad = []
-    for i, (t0, t1, chan) in enumerate(stays):
-        if chan is None:
-            continue
-        t1 = min(t1, end)
-        name = f"channel {chan} from {t0:.1f} s"
-        mine = sorted((c for c in calls if c.chan == chan), key=lambda c: c.start_s)
-        for c in calls:
-            if c.chan != chan and c.src not in [m.src for m in mine] and c.src not in seen:
-                bad += never_shown(between(samples, 0, t1), t0 + (SETTLE_S if i else 0), c.src, name)
-        free = t0 + (SETTLE_S if i else 0)       # quiet from here to the next call
-        for c in mine:
-            v0, v1 = c.voice_s(leads[chan])
-            if v1 + SETTLE_S <= t0 or c.start_s >= t1:
-                continue
-            what = f"{name}, the call from {c.src}"
-            if c.start_s - CLOCK_S > free + 0.4:
-                bad += quiet(samples, free, c.start_s - CLOCK_S, f"{name}, before the call from {c.src}", seen)
-            if c.start_s - CLOCK_S > t0 and v1 + SETTLE_S < t1:
-                bad += plays_whole(samples, c, leads[chan], what)
+    for n in run.calls:
+        if n not in step.plays + step.seen:
+            bad += never_shown(between(samples, 0, t1), settled, talkers[n], "the call on another channel, slot or "
+                               "talk group")
+    free = settled      # quiet from here to the next call
+    for n in step.plays:
+        c, src = run.calls[n], talkers[n]
+        v0, v1 = c.voice_s
+        what = f"the call from {src}"
+        if c.start_s - CLOCK_S > free + 0.4:
+            bad += quiet(samples, free, c.start_s - CLOCK_S, f"before {what}", seen)
+        if c.start_s - CLOCK_S > t0 and v1 + SETTLE_S < t1:
+            bad += plays_whole(samples, c, src, what)
+        else:
+            a, b = max(t0, v0) + (0 if step.goes_on else JOIN_S), min(t1, v1 - CLOCK_S)
+            if b - a < JUDGED_S:
+                bad.append(f"{what}: the step due at {step.at:.1f} s was done at {t0:.1f} s, too late to hear it")
             else:
-                bad += plays(samples, max(t0, v0) + JOIN_S, min(t1, v1 - CLOCK_S), what, c.src)
-            free = v1 + SETTLE_S + CLOCK_S
-        if t1 - free > 0.5:
-            bad += quiet(samples, free, t1, f"{name}, no call on it", seen)
+                bad += plays(samples, a, b, what, src)
+        free = v1 + SETTLE_S + CLOCK_S
+    if t1 - free > 0.5:
+        bad += quiet(samples, free, t1, "after the call" if step.plays else "no call to play", seen)
     return bad
+
+
+def judge(samples, run, taken, talkers):
+    """{step name: its failures} of a run. taken: for each step (from, to), when the radio had taken it and when it was
+    told to leave, or why it didn't take it. A step that only goes on with a call isn't judged ([None]) when the step
+    before it failed: that call wasn't playing"""
+    out, before = {}, []
+    for i, (step, t) in enumerate(zip(run.steps, taken)):
+        if isinstance(t, str):
+            bad = [t]
+        elif step.goes_on and before:
+            bad = [None]
+        else:
+            bad = judge_step(samples, run, i, *t, talkers)
+        out[step.name] = before = bad
+    return out
+
+
+def alignment(a, b):
+    """How many bursts b's voice superframes start after a's, 0 to 5, for two calls on one repeater. 0: in step, both
+    slots' burst A in the same 60 ms"""
+    return (round(b.start_s / BURST_S) - round(a.start_s / BURST_S)) % 6
+
+
+# ── the runs ──
+# A call lasts past the step that leaves it, so what is left of it shows
+
+WHOLE = {"repeater": 18, "direct": 18, "p25": 18, "nxdn": 4, "ysf": 5}     # voice frames in a DMR superframe, a P25
+                                                                            # LDU pair, an NXDN and a YSF frame
+
+
+def whole(kind, frames):
+    """frames made up to a whole number of the kind's frames"""
+    return -(-frames // WHOLE[kind]) * WHOLE[kind]
+
+
+def channels(kind, monitor_last=False, n=1):
+    """Two channels of a kind: from one call into another and back, to a channel whose call has ended, from an idle
+    channel into a call and out of it again. monitor_last: the second run with digital monitor on, its calls to a talk
+    group the channels don't list"""
+    a, b = (next(k for k, v in CHANNELS.items() if v[:2] == (kind, x)) for x in "AB")
+    calls = {"a1": Call(n, kind, "A", 1.5, whole(kind, 450)), "b1": Call(n + 1, kind, "B", 3.0, 360),
+             "b2": Call(n + 2, kind, "B", 13.2, 180)}
+    first = Run("channels", calls, (
+        Step("on the channel before the call", 0, a, ("a1",)),
+        Step("from a call into another", 4.5, b, ("b1",)),
+        Step("back into the first call, to its end", 7.7, a, ("a1",)),
+        Step("back to the other channel, its call over, then the next call", 12.0, b, ("b2",))), 18.3)
+    m, tg = monitor_last, OTHER_TG if monitor_last else TG
+    calls = {"a2": Call(n + 3, kind, "A", 1.5, 360, tg), "b3": Call(n + 4, kind, "B", 9.6, 180, tg)}
+    return [first, Run("channels, idle" + (", monitor on" if m else ""), calls, (
+        Step("on an idle channel", 0, b, monitor=m),
+        Step("from an idle channel into a call", 3.5, a, ("a2",), monitor=m),
+        Step("from a call to an idle channel, then a call there", 6.6, b, ("b3",), monitor=m)), 14.7)]
+
+
+def settings(n=11):
+    """One repeater channel, digital monitor off: the timeslot and the talk group change during calls"""
+    def at(burst):
+        return burst * BURST_S
+    calls = {"s1": Call(n, "repeater", "B", at(25), 504), "s2": Call(n + 1, "repeater", "B", at(43), 360, slot=2),
+             "s2b": Call(n + 2, "repeater", "B", at(230), 432, OTHER_TG, 2)}
+    return [Run("timeslot and talk group", calls, (
+        Step("a call on the other slot starts in step", 0, "RB", ("s1",)),
+        Step("to the other slot's call", 5.0, "RB", ("s2",), slot=2),
+        Step("back to the first slot's call, to its end", 8.0, "RB", ("s1",), slot=1),
+        Step("another talk group's call", 13.0, "RB", (), ("s2b",), slot=2),
+        Step("to its talk group", 16.5, "RB", ("s2b",), tg=OTHER_TG, slot=2),
+        Step("away from its talk group", 19.5, "RB", ("s2b",), slot=2, goes_on=True)), 23.9)]
+
+
+def monitor_during(kind, n):
+    """Digital monitor turned on and off during calls to talk groups the channel doesn't list, and on before calls"""
+    key, chan = ("RB" if kind == "repeater" else "DB"), "B"
+    calls = {"m1": Call(n, kind, chan, 25 * BURST_S, 504, OTHER_TG)}
+    steps = [Step("monitor off, another talk group's call", 0, key, (), ("m1",)),
+             Step("monitor on during the call", 4.2, key, ("m1",), monitor=True),
+             Step("monitor off during the call, on to its end", 7.6, key, ("m1",), goes_on=True)]
+    if kind == "direct":
+        return Run("monitor during a call", calls, tuple(steps), 13.0)
+    calls.update(m2=Call(n + 1, kind, chan, 220 * BURST_S, 108, OTHER_TG_2),
+                 m3=Call(n + 2, kind, chan, 300 * BURST_S, 180, OTHER_TG, 2),
+                 m4=Call(n + 3, kind, chan, 382 * BURST_S, 180, OTHER_TG_2))
+    steps += [Step("monitor off, the next call", 13.0, key, (), ("m2",)),
+              Step("monitor on before a call on the other slot", 16.8, key, ("m3",), monitor=True),
+              Step("monitor still on, a call on the channel's slot", 22.4, key, ("m4",), monitor=True)]
+    return Run("monitor during calls", calls, tuple(steps), 28.0)
+
+
+def monitor(n=21):
+    """A repeater with digital monitor on: arriving during a call on either slot, at several points of its voice
+    superframe; monitor on and off during a call; two calls at once"""
+    def at(burst):
+        return burst * BURST_S
+    calls = {"a": Call(n, "repeater", "A", at(17), 918, OTHER_TG),
+             "b": Call(n + 1, "repeater", "B", at(17), 918, OTHER_TG, 2)}
+    # The channel change comes at another point of the superframe each time: 0, 60, 120, 180 and 240 ms into it
+    arrive = Run("arriving with monitor on", calls, (
+        Step("monitor off, a call on the other slot", 0, "RB"),
+        Step("arrive, slot 1 (0 ms)", 3.0, "RA", ("a",), monitor=True),
+        Step("arrive, slot 2 and its talk group (60 ms)", 6.3, "RB2", ("b",), monitor=True, tg=OTHER_TG),
+        Step("arrive, slot 1 and its talk group (120 ms)", 9.6, "RA", ("a",), monitor=True, tg=OTHER_TG),
+        Step("arrive, the other slot (180 ms)", 12.9, "RB", ("b",), monitor=True),
+        Step("arrive, slot 1 (240 ms)", 16.2, "RA", ("a",), monitor=True)), 19.4)
+    calls = {"o": Call(n + 6, "repeater", "B", at(25), 504, OTHER_TG, 2)}
+    other = Run("monitor and the other slot", calls, (
+        Step("monitor off, the other slot's call", 0, "RB"),
+        Step("monitor on during the other slot's call", 4.2, "RB", ("o",), monitor=True),
+        Step("monitor off during the other slot's call", 7.6, "RB")), 10.4)
+    calls = {"t1": Call(n + 7, "repeater", "B", at(25), 270, OTHER_TG),
+             "t2": Call(n + 8, "repeater", "B", at(61), 450, OTHER_TG_2, 2),
+             "t3": Call(n + 9, "repeater", "B", at(169), 396, OTHER_TG),
+             "t4": Call(n + 10, "repeater", "B", at(268), 270, OTHER_TG_2, 2)}
+    # A step that ends with the call playing comes just before that end: the radio may join the other call at once
+    both = Run("a call on each slot, monitor on", calls, (
+        Step("slot 1 plays on when a slot 2 call starts in step", 0, "RB", ("t1",), monitor=True),
+        Step("then the slot 2 call", 6.7, "RB", ("t2",), monitor=True, once="t1"),
+        Step("slot 2 plays on when a slot 1 call starts in step", 9.9, "RB", ("t2",), monitor=True, goes_on=True),
+        Step("then the slot 1 call", 12.4, "RB", ("t3",), monitor=True, once="t2"),
+        Step("slot 1 plays on when a slot 2 call starts 3 bursts off", 15.9, "RB", ("t3",), monitor=True, goes_on=True),
+        Step("then the slot 2 call, to its end", 17.8, "RB", ("t4",), monitor=True, once="t3")), 23.0)
+    return [arrive, monitor_during("repeater", n + 2), other, both]
+
+
+# From one mode to another during calls: every order of two modes that the radio can take, a zone and the VFO
+MODES = (("FM", "RB", "PA", "NB"), ("NB", "YA", "PB", "RA"), ("RA", "YB", "RA", "NB"), ("NB", "RA", "RZ", "FM"),
+         ("VFO", "RB"))
+STAY_S, STAY_NXDN_S = 4.0, 7.5      # a modem that restarts its chip for NXDN takes seconds, in and out
+
+
+def modes(missing=(), n=41):
+    """MODES as runs, without the modes a radio lacks"""
+    out = []
+    for keys in MODES:
+        keys = [k for k in keys if k not in missing and mode_of(CHANNELS[k][0]) not in missing]
+        keys = [k for i, k in enumerate(keys) if not i or k != keys[i - 1]]
+        if len(keys) < 2:
+            continue
+        calls, steps, t = {}, [], 0.0
+        for i, key in enumerate(keys):
+            kind, chan, _ = CHANNELS[key]
+            nxdn = i > 0 and "nxdn" in (kind, CHANNELS[keys[i - 1]][0])
+            stay = STAY_S if i == 0 or not nxdn else STAY_NXDN_S
+            if kind != "fm":
+                frames = whole(kind, 216 if i == 0 else 486 if nxdn else 324)
+                calls[f"c{i}"] = Call(n, kind, chan, 1.2 if i == 0 else t - 1.0, frames)
+                n += 1
+            steps.append(Step(f"on {key}" if i == 0 else f"{keys[i - 1]} to {key}", t, key,
+                              (f"c{i}",) if kind != "fm" else ()))
+            t += stay
+        out.append(Run(" ".join(keys), calls, tuple(steps), t, brief=True))
+    return out
