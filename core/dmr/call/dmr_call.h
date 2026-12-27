@@ -47,6 +47,7 @@
 #define DMR_CALL_RESUME_MS		1500	// the same LC this soon after a call faded is that call, not a new one
 #define DMR_CALL_WAKEUP_ATTEMPTS	3
 #define DMR_CALL_WAKEUP_LISTEN_MS	360	// T_SyncWu after BS_Dwn_Act (TS 102 361-1 F.1)
+#define DMR_CALL_WAKEUP_ACQUIRE_MS	1000	// ... at most, with a carrier there not decoded yet (rx_acquiring)
 #define DMR_CALL_REPEATER_HOLD_MS	300	// the repeater counts as up this long after its outbound was last seen
 #define DMR_CALL_SLOT_VERIFY_MS		1000	// an aligned key-up waits this long for hal_dmr_modem_t.slot_verified, then is denied
 #define DMR_CALL_LBT_DMO_MS		120	// machine traffic: quiet needed before sending (gotcha 3.6)
