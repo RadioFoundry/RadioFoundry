@@ -40,7 +40,7 @@ void dl_text_kv_str(dl_text_t *t, const char *key, const char *value);
 const char *dl_deg(char buf[DL_DEG_LEN], int32_t e7);
 // key=<degrees>\n, as dl_deg writes them
 void dl_text_deg(dl_text_t *t, const char *key, int32_t e7);
-// s as a JSON string, read as the screen reads it (support/name_utf8.h): a three-byte UTF-8 character is one \uXXXX,
+// s as a JSON string, read as a name (support/name_utf8.h): a three-byte UTF-8 character is one \uXXXX,
 // any other byte from 0x7F up is Latin-1, \u00XX. The text stays ASCII and valid JSON (RFC 8259 8.1)
 void dl_json_str(dl_text_t *t, const char *s);
 

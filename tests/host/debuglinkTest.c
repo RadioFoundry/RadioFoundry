@@ -129,6 +129,9 @@ static void test_json_name(void)
 		{"\xe4\xb8", "\"\\u00e4\\u00b8\""},
 		{"\xe0\x80\xaf", "\"\\u00e0\\u0080\\u00af\""},
 		{"\xe4X", "\"\\u00e4X\""},
+		{"\xed\xa0\x80", "\"\\u00ed\\u00a0\\u0080\""},	// U+D800-U+DFFF: half a pair, not a character
+		{"\xed\xbf\xbf", "\"\\u00ed\\u00bf\\u00bf\""},
+		{"\xed\x9f\xbf\xee\x80\x80", "\"\\ud7ff\\ue000\""},	// the characters on either side
 		{"\"\\\n\x7f", "\"\\\"\\\\\\u000a\\u007f\""},
 	};
 	char b[256];
