@@ -110,11 +110,13 @@ class Tune:
         if mode_of(kind) != "dmr":
             return
         v = self.radio.view(["dmr"])
-        if v.get("dmr.ts") != str(step.slot or slot):
-            self.slot(step.slot or slot)
         # On the same channel the view's target can be the last call's, to reply to: no reason to change it
         if v.get("dmr.target_id") != str(step.tg) if moved else step.tg != last.tg:
             self.talk_group(step.tg)
+            v = self.radio.view(["dmr"])
+        # After the talk group: one that is a contact with a timeslot of its own brings that slot
+        if v.get("dmr.ts") != str(step.slot or slot):
+            self.slot(step.slot or slot)
         if v.get("dmr.hear_all") != ("1" if step.monitor else "0"):
             self.monitor(step.monitor)
         v = self.radio.view(["dmr"])
