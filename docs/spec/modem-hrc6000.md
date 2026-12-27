@@ -491,7 +491,8 @@ ours means up, whether that slot carries a call or idles. The burst reports don'
 voice. The HR_C6000 has them, but goes on giving them once the repeater stops. On the bench the color code was right in
 every listened slot of 18 overs on the HR_C6000 and by chance only (about 1 in 12) after the repeater stopped. On the
 HR_C5000 the first listened slot of an over, at times the first two, still held the code read before the over (mostly
-0); every one after them was right.
+0); every one after them was right, and after each of 20 stops the code was random,
+ours twice in a row at most.
 
 In direct mode there is no CACH: lock to the slot of the first good burst (its number is meaningless) and receive one
 slot in two from then on.
