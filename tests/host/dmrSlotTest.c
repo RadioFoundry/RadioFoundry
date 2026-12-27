@@ -262,17 +262,19 @@ static void c_channel(tally_t *y, int v)
 	}
 }
 
-// The repeater drops 1-9 slots before PTT and stays off
+// The repeater drops 1-9 slots before PTT and stays off, with no call, one on ours or one on the other slot
 static void c_drop(tally_t *y, int v)
 {
 	for (int gone = 1; gone < 10; gone++) {
-		for (int k = 0; k < 4; k++) {
-			one_keying(k >> 1, FOREVER);
+		for (int k = 0; k < 12; k++) {
+			one_keying((k >> 1) & 1, FOREVER);
+			talk = k < 4 ? 0 : k < 8 ? 1 + (k & 1) : 2 - (k & 1);
 			slot_chip.start(T0, v);
 			slot_chip.lock((int8_t)(1 + (k & 1)));
 			keying[0].to = slots(60) + (int64_t)(slot_rand() % SLOT_US);
 			slots(gone);
 			over(y, (int8_t)(1 + (k & 1)), false);
+			talk = 0;
 		}
 	}
 }

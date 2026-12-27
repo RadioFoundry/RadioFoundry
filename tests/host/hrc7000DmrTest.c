@@ -2095,6 +2095,28 @@ static void test_tx_repeater_lock(void)
 	CHECK(count_kind(DMR_EV_TX_REJECTED, NULL) == 1);
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.stalls == 0 && rf_on_calls == 0);
 
+	// The repeater stops in a call: voice reports with no sync type go on, color code and TC junk. A key-up finds no
+	// repeater up, and the slot numbers stay
+	setup();
+	hrc7000_dmr_run(&eng);
+	hrc7000_dmr_configure(&eng, &cfg);
+	for (int k = 0; k < 6; k++) {
+		tick(false);
+		deframe_at(rti(0, 9, 1, 1, 0, (uint8_t)((k - 1) & 1)), 4500);
+	}
+	slot_clock_t known = eng.clock;
+	for (int k = 0; k < 11; k++) {
+		if (k == 6) {
+			CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+		}
+		tick(false);
+		if (k & 1) {
+			deframe_at(rti((uint8_t)(1 + k / 2), 0, 3, 1, 0, (uint8_t)(k >> 1 & 1)) & ~3u, 3700);
+		}
+	}
+	CHECK(memcmp(&known, &eng.clock, sizeof known) == 0);
+	CHECK(eng.tx_state == 1 && hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_bursts == 0);	// waits, nothing armed
+
 	// The repeater fades in the wait: the receiver restarts, and burst F's field still comes from our RAM
 	setup();
 	hrc7000_dmr_run(&eng);

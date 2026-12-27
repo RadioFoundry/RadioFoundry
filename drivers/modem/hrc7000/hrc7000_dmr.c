@@ -580,8 +580,10 @@ static void slots_pass(hrc7000_dmr_t *e)
 }
 
 // What a burst says of a repeater (modem-hrc7000.md 5.3). Its deframe comes near the end of its slot, around the next
-// timeslot interrupt: in the first half of a slot it is the previous slot's burst
-static void rpt_heard(hrc7000_dmr_t *e, hrc7000_rx_status_t *s)
+// timeslot interrupt: in the first half of a slot it is the previous slot's burst. Only a burst with a sync shows the
+// repeater up and checks known numbers: once a repeater stops in a call, the chip goes on reporting voice with none, its
+// color code and TC junk
+static void rpt_heard(hrc7000_dmr_t *e, hrc7000_rx_status_t *s, bool with_sync)
 {
 	uint32_t us = now(e) - e->t_tick;
 	uint32_t slot = e->tick - (us < SLOT_US / 2u ? 1u : 0u);
@@ -594,8 +596,12 @@ static void rpt_heard(hrc7000_dmr_t *e, hrc7000_rx_status_t *s)
 		slot_clock_clear(&e->clock);
 		return;
 	}
-	slot_clock_burst(&e->clock, slot, s->tc);
-	slot_clock_heard(&e->clock, slot);
+	if (with_sync || slot_clock_ts(&e->clock, slot) == 0) {
+		slot_clock_burst(&e->clock, slot, s->tc);
+	}
+	if (with_sync) {
+		slot_clock_heard(&e->clock, slot);
+	}
 	int8_t ts = slot_clock_ts(&e->clock, slot);
 	if (ts != 0) {
 		s->tc = (uint8_t)(ts - 1);	// one TC can be misread: the number the bursts before it gave
@@ -932,6 +938,10 @@ static void rx_burst(hrc7000_dmr_t *e)
 		e->st.rx_unusable++;
 		return;
 	}
+	bool with_sync = (rti & 0x3u) != 0u;
+	if (!with_sync && e->tx_state == TXS_LOCK) {
+		return;	// a waiting start takes no such voice at all: it would put off waking the repeater
+	}
 	if (s.kind == DMR_BURST_VOICE) {
 		for (uint8_t i = 0; i < DMR_VOICE_BYTES; i++) {
 			voice_payload[i] = e->dev->buf[C7_VOICE_RAM + i];
@@ -952,7 +962,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 		seq->sum = sum;
 		seq->tick = e->tick;
 	}
-	rpt_heard(e, &s);	// first: the burst that completes the numbers gets its own
+	rpt_heard(e, &s, with_sync);	// first: the burst that completes the numbers gets its own
 	int8_t dmo = 0;
 	int8_t ts = slot_ts(e, &s, &dmo);
 	e->rx_ts = dmo;

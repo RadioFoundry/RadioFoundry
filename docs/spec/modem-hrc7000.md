@@ -261,8 +261,11 @@ Timing rules the chip follows (what the bench showed; the data sheet doesn't say
   restart and leave it.
 - **A TX-vector tick right after an RX-vector one is the same slot.** The two interrupts of one slot came about 5 ms
   apart in some runs; counting both as slots put the slot numbers one off.
-- **A deframe near a tick belongs to the previous slot.** A burst is deframed late in its slot, around the next
-  timeslot interrupt: in the first half of a slot count it to the one before.
+- **A burst is reported after its slot's end**: 4.4-4.7 ms after the next timeslot interrupt (data), 3.6-3.8 ms (voice).
+  In the first half of a slot count it to the one before.
+- **Reports go on after a repeater stops in a call**: voice numbers 1-6 with no sync type, in about half of the call's
+  slots, with a junk color code and TC, until the receiver restarts. So only a burst with a sync type shows the repeater
+  up or checks known slot numbers, and a waiting start takes no other.
 - **One TC proves nothing.** The first burst after the receiver syncs reads TC 0 in either slot; the driver waits
   for three bursts that agree.
 
