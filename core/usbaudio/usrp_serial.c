@@ -15,6 +15,8 @@ static const hostlink_tnc_t *kiss;	// the TNC the bytes are passed on to, NULL w
 static usrp_serial_stats_t st;
 static uint32_t last_rx_ms;	// the host's last valid datagram
 static uint32_t last_byte_ms;
+static bool dropping;		// a frame stopped half way: its rest is dropped until an END (cut_ms + USRP_SERIAL_CUT_MS)
+static uint32_t cut_ms;
 static slip_dec_t dec;
 static uint8_t in_buf[USRP_ADPCM_LEN];	// the largest datagram that fits the port's rate (usrp-adpcm.md)
 
@@ -30,10 +32,32 @@ static bool kiss_on(void)
 	return kiss != NULL && (kiss->claims(SLIP_END) || kiss->claims('$'));
 }
 
-// Our decoder holds part of a frame whose bytes are still coming
+// A frame stopped half way (no byte for USRP_SERIAL_GAP_MS): dropped, counted when it was a USRP datagram. Its rest
+// may still come; it is dropped as well, so a 0xE0 or a letter in it never reaches the hotspot probe or CPS
+static void cut_frame(void)
+{
+	if (is_usrp(dec.len)) {
+		st.cut++;
+	}
+	slip_dec_reset(&dec);
+	dropping = true;
+	cut_ms = last_byte_ms;
+}
+
+static bool still_dropping(uint32_t now_ms)
+{
+	if (dropping && usrp_since(now_ms, cut_ms) >= USRP_SERIAL_CUT_MS) {
+		dropping = false;
+	}
+	return dropping;
+}
+
+// Our decoder holds part of a frame whose bytes are still coming, or drops the rest of one that stopped half way
 static bool ours_in_frame(void)
 {
-	return dec.open && dec.len != 0 && usrp_since(hal_millis(), last_byte_ms) < USRP_SERIAL_GAP_MS;
+	uint32_t now_ms = hal_millis();
+	return (dec.open && dec.len != 0 && usrp_since(now_ms, last_byte_ms) < USRP_SERIAL_GAP_MS) ||
+	       still_dropping(now_ms);
 }
 
 static bool tnc_claims(uint8_t b)
@@ -55,13 +79,14 @@ static void tnc_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 		return;		// UDP serial bytes (the port is PPP's or the network's): KISS's only, never a USRP host's
 	}
 	if (dec.open && dec.len != 0 && usrp_since(now_ms, last_byte_ms) >= USRP_SERIAL_GAP_MS) {
-		if (is_usrp(dec.len)) {
-			st.cut++;
-		}
-		slip_dec_reset(&dec);		// a frame that stopped half way
+		cut_frame();
 	}
+	(void)still_dropping(now_ms);
 	for (size_t i = 0; i < len; i++) {
 		last_byte_ms = now_ms;
+		if (buf[i] == SLIP_END) {
+			dropping = false;	// the line is back in step: this END closes the cut frame's rest or opens one
+		}
 		size_t had = dec.len;
 		uint32_t dropped = dec.dropped;
 		size_t n = slip_dec_byte(&dec, buf[i]);
@@ -165,6 +190,12 @@ bool usrp_serial_poll(uint32_t now_ms, bool up)
 	if (usrp_since(now_ms, last_byte_ms) < USRP_SERIAL_GAP_MS) {
 		return false;
 	}
+	if (dec.open && dec.len != 0) {
+		cut_frame();		// it stopped half way, and no byte has come since
+	}
+	if (still_dropping(now_ms)) {
+		return false;		// the rest of a cut frame may still come: it mustn't reach CPS or PPP
+	}
 	if (!kiss_on()) {
 		return true;
 	}
@@ -186,6 +217,8 @@ void usrp_serial_reset(void)
 	memset(&st, 0, sizeof st);
 	last_rx_ms = 0;
 	last_byte_ms = 0;
+	dropping = false;
+	cut_ms = 0;
 	kiss = NULL;
 	slip_dec_init(&dec, in_buf, sizeof in_buf);
 }

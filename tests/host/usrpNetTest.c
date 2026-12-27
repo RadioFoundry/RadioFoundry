@@ -1062,14 +1062,54 @@ static void test_usrp_serial_port(void)
 	uint32_t seq = 500;
 	uint8_t ob[8];
 
-	// KISS off: a stray 0xC0 took the port; once the line is quiet for a gap it goes back to idle (CPS, PPP)
+	// KISS off: a stray 0xC0 frame took the port; once the line is quiet for a gap it goes back to idle (CPS, PPP)
 	ser_start(&fake_kiss);
 	kiss_enabled = false;
-	static const uint8_t stray[] = { 0xC0, 0x41, 0x42 };
+	static const uint8_t stray[] = { 0xC0, 0x41, 0x42, 0xC0 };
 	tnc_slot->feed(stray, sizeof stray, now);
-	CHECK(!usrp_serial_poll(now, true) && usrp_serial_in_frame());
+	CHECK(!usrp_serial_poll(now, true) && !usrp_serial_in_frame());
 	now += USRP_SERIAL_GAP_MS;
 	CHECK(usrp_serial_poll(now, true) && !usrp_serial_in_frame() && kiss_bytes == 0);
+	// A frame that stops half way: the port stays the TNC's, and its rest, which may still come, is dropped (the frame
+	// rule keeps it from the hotspot probe and CPS) until an END puts the line back in step
+	ser_start(&fake_kiss);
+	kiss_enabled = false;
+	static const uint8_t head[] = { 0xC0, 'U', 'S', 'R', 'P', 0x00 };
+	tnc_slot->feed(head, sizeof head, now);
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(!usrp_serial_poll(now, true) && usrp_serial_in_frame());
+	usrp_serial_stats_t cs;
+	usrp_serial_stats(&cs);
+	CHECK(cs.cut == 1);
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(!usrp_serial_poll(now, true) && usrp_serial_in_frame());
+	static const uint8_t tail[] = { 0xE0, 'W', 0x7E, 0x01, 0xC0 };
+	tnc_slot->feed(tail, sizeof tail, now);
+	CHECK(!usrp_serial_in_frame() && kiss_bytes == 0);
+	usrp_serial_stats(&cs);
+	CHECK(cs.frames == 0 && cs.cut == 1 && !serving());
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(usrp_serial_poll(now, true));
+	// ... and if its rest never comes, the port goes back to idle USRP_SERIAL_CUT_MS after the frame stopped
+	tnc_slot->feed(head, sizeof head, now);
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(!usrp_serial_poll(now, true));
+	now += USRP_SERIAL_CUT_MS - 2u * USRP_SERIAL_GAP_MS;
+	CHECK(!usrp_serial_poll(now, true) && usrp_serial_in_frame());
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(usrp_serial_poll(now, true) && !usrp_serial_in_frame());
+	// ... also when bytes without an END keep coming: the drop is bounded
+	tnc_slot->feed(head, sizeof head, now);
+	now += USRP_SERIAL_GAP_MS;
+	for (uint32_t t = 0; t < USRP_SERIAL_CUT_MS; t += 20u) {
+		tnc_slot->feed(&head[1], 1, now);
+		now += 20u;
+	}
+	CHECK(!usrp_serial_in_frame());
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(usrp_serial_poll(now, true));
+	usrp_serial_stats(&cs);
+	CHECK(cs.frames == 0);
 	// ... and after a USRP host, as soon as serving ends and the line is quiet
 	ser_peer(false, seq++, 0);
 	CHECK(serving() && !usrp_serial_poll(now, true));
