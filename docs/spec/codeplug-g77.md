@@ -14,22 +14,6 @@ The layout was worked out from files that a script made with the CPS (version E2
 exports and windows, and its public guide to the CSV files. No OpenGD77 source code and no codeplug from a user was
 used. This was done in a closed container without web access, and a script finds the layout again from the files.
 
-- [The plan](https://github.com/Jamyn/RadioFoundry/blob/69b9aa56247f1c35de1ddc52c6779f9f5f6c812f/PLAN.md),
-  fixed before the 4271 files were made, and
-  [what was done differently](https://github.com/Jamyn/RadioFoundry/blob/179b3c78c18b0d64b9aade15e6af2b97e3b2e18f/DEVIATIONS.md)
-- [The files' hashes](https://github.com/Jamyn/RadioFoundry/blob/179b3c78c18b0d64b9aade15e6af2b97e3b2e18f/RESULTS.md),
-  signed by GitHub, and how to make the files again
-- [The complete layout](https://github.com/Jamyn/RadioFoundry/blob/cb79ce8cb5477112f7f7e9d98cee79f6617c63f1/layout/layout.md),
-  with the files that show each field
-- [The check](https://github.com/Jamyn/RadioFoundry/blob/179b3c78c18b0d64b9aade15e6af2b97e3b2e18f/check/RESULT.md)
-  on 46 files kept aside until the layout was finished
-- [An audit](https://github.com/Jamyn/RadioFoundry/blob/179b3c78c18b0d64b9aade15e6af2b97e3b2e18f/AUDIT.md), and
-  [a comparison](https://github.com/Jamyn/RadioFoundry/blob/179b3c78c18b0d64b9aade15e6af2b97e3b2e18f/comparison/COMPARISON.md)
-  with an older reader and [open-firmware-cps.md](open-firmware-cps.md)
-
-In the check, 349,322 of 349,771 CSV cells were equal. The CPS adds a tab to 448 of the others, and it exported one APRS
-frequency differently from what was entered.
-
 Not covered: files from other versions of the CPS, and what a radio may add to a codeplug read from it.
 
 ## 2. Layout
