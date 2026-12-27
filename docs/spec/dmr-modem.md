@@ -244,8 +244,9 @@ slot it is about to use (the SCT modems pick the slot themselves):
 | An aligned start | goes out on a known slot, when 2 bursts agreed since the last receiver restart and since the last TC that didn't fit, and the last burst was at most 4 slots ago and on its time; else it listens on, up to its timeout |
 
 The numbers don't say whether the repeater is still up; the last burst's age does. The slot count follows time, also across
-a lost or late slot interrupt and a receiver restart, so the numbers hold through each. An
-interrupt 20 ms late or more can cost one burst of an over, sent in the other slot; the bursts after it are in ours.
+a lost or late slot interrupt and a receiver restart, so the numbers hold through each. The
+count takes each time to the nearest slot, so it is exact as long as no interrupt is served 15 ms late or more. The handlers
+are held off for a few ms at most.
 Once an over has its slot, that count alone holds it. A board whose synthesizer needs time to get to the transmit
 frequency gives the receiver up two slots before the first burst. A repeater that drops or comes back on new timing in
 those 60 ms isn't seen.

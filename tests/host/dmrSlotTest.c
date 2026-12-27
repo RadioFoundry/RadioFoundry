@@ -3,7 +3,7 @@
 // The transmit slot through a repeater: every way a radio has gone out on the other slot, as one set of cases run
 // against each modem driver (dmrSlotTest.h). A burst counts by where it falls on the air: under the repeater's slot of
 // the same number (ETSI TS 102 361-1 5.1.1, aligned timing), never by what the driver says of itself.
-//   wrong     under the other slot (one burst for each slot interrupt lost or 20 ms late is let through)
+//   wrong     under the other slot (one burst for each slot interrupt lost is let through)
 //   off time  more than 1 ms from the slot's start
 //   blind     a start more than 4 slots after the repeater's last whole slot, and the slots the driver commits ahead
 //   unseen    not judged: the repeater came up after the driver, committed to its start, stopped listening
@@ -163,9 +163,6 @@ static bool over_miss;		// a slot interrupt lost over_miss_at slots after PTT
 static int over_miss_at;
 static int over_next_us[2] = { -1, -1 };	// ... and the two after it are this late, 0 lost, -1 on time
 
-// An interrupt this late, or lost, can cost a burst
-static int costs(int late_us) { return late_us == 0 || late_us >= 20000; }
-
 // Key, and hold until 6 bursts went out or the start is given up; steady: the repeater is up all along, so a refusal
 // counts
 static void over(tally_t *y, int8_t ts, bool steady)
@@ -178,7 +175,7 @@ static void over(tally_t *y, int8_t ts, bool steady)
 	bool ok = slot_chip.key(ts);
 	int n = 0;
 	bool miss = over_miss;
-	over_spare = miss ? costs(over_late_us) + costs(over_next_us[0]) : 0;
+	over_spare = miss ? (over_late_us == 0) + (over_next_us[0] == 0) : 0;
 	for (int i = 0; ok && i < 80 && over_bursts < 6 && slot_chip.keyed() && n < 60; i++) {
 		if (miss && i == over_miss_at) {
 			slot_chip.miss(over_late_us);
@@ -479,15 +476,16 @@ static void c_misread(tally_t *y, int v)
 	misread_pct = 0;
 }
 
-// A slot interrupt lost, or served late, 0-11 slots after PTT, before or during the over
+// A slot interrupt lost, or served late, 0-11 slots after PTT, before or during the over. PTT with the slots known for
+// long, then while the receiver starts
 static void miss_cases(tally_t *y, int v)
 {
 	for (over_miss_at = 0; slot_chip.miss != NULL && over_miss_at < 12; over_miss_at++) {
-		for (int k = 0; k < 4; k++) {
-			one_keying(k >> 1, FOREVER);
+		for (int k = 0; k < 8; k++) {
+			one_keying((k >> 1) & 1, FOREVER);
 			slot_chip.start(T0, v);
 			slot_chip.lock((int8_t)(1 + (k & 1)));
-			slots(60 + (k & 1));
+			slots(k < 4 ? 60 + (k & 1) : k - 2);
 			over_miss = true;
 			over(y, (int8_t)(1 + (k & 1)), true);
 			over_miss = false;
@@ -503,10 +501,11 @@ static void c_miss(tally_t *y, int v)
 
 static void c_late(tally_t *y, int v)
 {
-	static const int late[] = { 0, 5000, 14000, 16000, 20000, 24000, 26000, 28000 };
+	// Under half a slot, later than any handler is held off: 15 ms late can count for the next slot
+	static const int late[] = { 0, 5000, 10000, 14000 };
 	for (unsigned i = 0; i < sizeof(late) / sizeof(late[0]); i++) {
 		over_late_us = late[i];
-		static const int next[][2] = { { -1, -1 }, { 0, -1 }, { 2000, -1 }, { 6000, -1 }, { 14000, -1 }, { 16000, -1 }, { 16000, 2000 } };
+		static const int next[][2] = { { -1, -1 }, { 0, -1 }, { 2000, -1 }, { 6000, -1 }, { 14000, -1 }, { 14000, 2000 }, { 14000, 14000 } };
 		for (unsigned k = 0; k < sizeof(next) / sizeof(next[0]); k++) {
 			memcpy(over_next_us, next[k], sizeof(over_next_us));
 			miss_cases(y, v);
@@ -524,7 +523,7 @@ int main(void)
 		{ "repeater drops", c_drop, 0, 0 }, { "drops and returns", c_return, 56, 0 }, { "wake-up", c_wake, 0, 0 },
 		{ "right after our over", c_again, 0, 0 }, { "fade", c_fade, 0, 0 }, { "one slot received", c_locked, 0, 0 },
 		{ "one slot, long", c_held, 0, 0 }, { "call joined", c_joined, 0, 5 }, { "slots renumbered", c_renumbered, 172, 0 },
-		{ "weak signal", c_weak, 0, 0 }, { "TC misread", c_misread, 160, 190 }, { "interrupt lost", c_miss, 6, 0 }, { "interrupt late", c_late, 12, 0 },
+		{ "weak signal", c_weak, 0, 0 }, { "TC misread", c_misread, 160, 190 }, { "interrupt lost", c_miss, 4, 0 }, { "interrupt late", c_late, 2, 0 },
 	};
 	bool bad = false;
 	printf("# %s\n%-22s %6s %6s %8s %6s %8s %7s %8s %9s %10s %10s\n", slot_chip.name, "case", "starts", "wrong", "off time", "blind",

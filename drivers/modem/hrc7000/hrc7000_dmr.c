@@ -1188,7 +1188,7 @@ void hrc7000_dmr_isr_timeslot(hrc7000_dmr_t *e, bool tx_vector)
 	if (e->tx_state == TXS_ARMING) {
 		e->st.txa_rx_us = (uint16_t)(us / 100u > 65535u ? 65535u : us / 100u);
 	}
-	e->tick += slot_clock_tick(&e->clock, us);
+	e->tick += (us + SLOT_US / 2u) / SLOT_US;
 	e->st.ticks++;
 	e->t_tick = t;
 	e->timing = true;
