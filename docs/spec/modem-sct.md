@@ -218,6 +218,7 @@ Frame lengths by kind:
 | Kind | Bytes |
 | --- | --- |
 | voice LC header, terminator (LC kinds) | 9 |
+| voice burst F's embedded field (PROP 0x1F) | 2 |
 | PI header, CSBK, MBC header, data header | 10 (9 for a PI header is refused, NAK 06) |
 | MBC continuation, rate 1/2 data, idle | 12 |
 | rate 3/4 data | 18 |
@@ -277,6 +278,15 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    channel change. With it, 1 call of 180 in a run against a repeater in its hang time still took the other slot,
    after a hunt that verified at its 5th report (section 10). On a simplex channel a direct mode sender with base
    station sync has no CACH, never verifies, and a restart cut its call.
+   Voice burst F's embedded field (the ALG and key ID of the PI header sent, for late entry) goes once the headers are
+   answered, before the voice's slot, as `43 1F 02 info`: its 11 information bits, big endian. The chip encodes them
+   and sends them in every superframe. It is no burst of its own: no slot is counted for it, and the voice starts when
+   the chip refuses it or gives no answer in `SCT_DMR_F_WAIT_MS` (20 ms). The first frame answer after that wait is
+   still this packet's, so a late refusal doesn't end the call as a refused voice start does. If the chip never
+   answers this packet and then refuses the voice start, the two can't be told apart, and the call goes on without
+   voice. The next call without a PI header sends 0, until the chip answers that packet in time. Measured on the SDR
+   bench: the chip accepted each packet within 2 ms, the AES overs had the field in every burst F and the clear overs
+   a null message.
 5. `TX_DONE` comes on the first ACK 0x0A at least a slot after the last frame (an earlier one is another frame's),
    also when it comes before the queue has drained, or `SCT_DMR_DONE_MS` (600 ms) after it. Then WORK_MODE
    receive. `tx_abort` goes back to receive without `TX_DONE`.
@@ -330,10 +340,13 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
   after it ended.
 - CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
-  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
-  mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
-  so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
-  such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
+  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so
+  the stack sees 12 bytes as from a burst-level modem. An MBC's CRC is in its last block (LB set) and covers every
+  continuation: a continuation before the last goes up as its 12 data octets, and the last block's CRC is rebuilt over
+  all of them. This assumes the chip passes a middle continuation as 12 data octets. A PI header comes the same way
+  (10 bytes, mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt
+  inverted so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip
+  drops such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
   Accept invalid CRC had nothing to accept. Of the PROP bit 6 frames only a CSBK or MBC block goes up, and only while
   no call plays (on the frame's own slot, with a CACH); the engine drops the rest, as the chip did. A dropped frame
   still takes its NEW_EVENT 1, so the next frame keeps its own check. Framed with base station sync and no CACH, the empty slot

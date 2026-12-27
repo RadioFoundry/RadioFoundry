@@ -110,8 +110,9 @@ share (`settings_theme`, `settings_crash_contact`) has an `_of` form that takes 
 **Who writes what**:
 
 - The radio core (`radio_sm.c` `persist()`): VFO or channel mode, the zone, the channel number and its position,
-  the VFO's frequency and settings, the privacy key in use, and `squelch` when it was changed in the VFO (squelch is
-  radio-wide, so a VFO change is the default; a saved channel writes it the same way).
+  the VFO's frequency and settings, the privacy key in use, and `squelch` when it was changed in the VFO (the VFO
+  has no level of its own, so a change there is the default; saving a channel without its own level writes it the same
+  way).
 - The radio core, for `radio_set_settings()`: the `rs_*` fields (TOT, busy channel lockout, scan, beeps, VOX,
   battery saving, backlight times; `radio-features.md` 1). `rs_stored` 0 means the radio core's defaults.
 - The radio core's data tick, for the DMR data service (`dmr-data.md`; the ARS server and IP gateway follow the
@@ -290,6 +291,10 @@ A run of writes (a zone import, a CPS commit) takes and gives `storage_lock` onc
 waiters. A give alone only makes a lower-priority waiter ready, and the writer takes the lock again before it runs, so
 the waiter would wait out the whole run (6 s for a zone import on an SPI NOR radio). The last give therefore yields
 one tick when a task is waiting: each waiter waits one record at most.
+
+The exception is a channel saved on the radio (the channel editor, save to channel). Its record and its tag are written
+under one `storage_lock`, so a waiter waits for both writes, up to about 0.65 s
+([channel-modes.md](channel-modes.md) 2.4).
 
 ## 5. Foreign region guard
 

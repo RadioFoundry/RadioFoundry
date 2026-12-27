@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The DMR voice call stack (core/dmr/call) against a simulated modem (sim/dmr_sim_modem.c), plus its link control
-// coding checked against references written here from the ETSI TS 102 361-1 definitions and against the older
-// clean-tree checkers (sfr.c's RS(12,9) / CRC check, dmrData.c's CSBK builder)
+// coding checked against references written here from the ETSI TS 102 361-1 definitions (ref_rs_parity, ref_rs_eval) and
+// against dmrData.c's CSBK builder
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -184,7 +184,7 @@ static void test_rs129(void)
 	CHECK(full[9] == 0x99 && full[10] == 0x99 && full[11] == 0x99);
 
 	// Group voice TG 9 from 9997030 (the example LC of sfrTest), and random LCs: parity equal to the long-division
-	// reference, syndromes zero, accepted by sfr.c's independent checker with the right mask only
+	// reference, syndromes zero, accepted by sfr.c's check with the right mask only
 	srand(12345);
 	for (int n = 0; n < 300; n++) {
 		uint8_t d[9] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x98, 0x8A, 0xE6 }, p[3], q[3];
@@ -1728,6 +1728,41 @@ static void test_data_slot_verified(void)
 	run_ms(4000);
 
 	modem_under_test = &sim_modem;
+}
+
+// A data list that wakes a sleeping repeater on a board keyed deaf (dmr_wake_listen), PTT pressed meanwhile: the list
+// fails unanswered and the held PTT's over goes on with the board keyed from the list. Each wake-up burst of that
+// over goes with the board told to key: left listening, the over showed TX and sent nothing
+static void test_data_wake_ptt_keys(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	sim.repeater = false;
+	run_ms(100);
+	deaf_listening = false;
+	dmr_call_key_listening();	// the radio task keys the board for the list (radio_sm data_send)
+	dlist_done = 0;
+	CHECK(dlist_send());
+	run_ms(50);
+	dmr_call_ptt(true);
+	for (int i = 0; i < 2000 && dlist_done == 0; i++)
+		run_ms(10);
+	CHECK(dlist_err == DMR_TX_ERR_NO_REPEATER);
+
+	uint8_t woken = V()->wake_sent;
+	bool deaf_burst = false;
+
+	for (int i = 0; i < 300 && V()->wake_sent == woken; i++) {
+		run_ms(10);
+		deaf_burst |= V()->wake_sent != woken && deaf_listening;
+	}
+	CHECK(V()->wake_sent != woken && !deaf_burst);
+	dmr_call_ptt(false);
+	run_ms(5000);
+	dmr_call_set_wake_listen(NULL);
 }
 
 // The modem's driver reports a fault (hal_dmr_modem_t.health): a burst list is refused as PTT is, nothing keyed
@@ -4004,6 +4039,8 @@ static void privacy_xor(uint8_t v[27], uint8_t index, bool tx, void *ctx)
 		v[i] ^= (uint8_t)(0x10 + index);
 }
 
+static void check_burst_f(uint32_t want);
+
 static void test_privacy_hook(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -4031,6 +4068,7 @@ static void test_privacy_hook(void)
 	CHECK(sim.air[0].payload[0] == 0 && sim.air[0].payload[1] == 0x10 && sim.air[0].payload[2] == DMR_SVC_PRIVACY);
 	CHECK(sim.air[3].kind == DMR_BURST_VOICE && sim.air[3].payload[9] == (2 ^ 0x10));
 	CHECK(privacy_calls > 0);
+	check_burst_f(0);	// no late-entry key: a receiver would take the call for one with a PI header
 }
 
 // A call's superframes with the EMB PI bit set on the bursts in pi_mask (bit i: burst i), the embedded LC on F
@@ -4889,6 +4927,22 @@ static void test_crypt_hook(void)
 	run_ms(500);
 }
 
+// Every voice burst F on air (at least two) carries want (0: a null message)
+static void check_burst_f(uint32_t want)
+{
+	unsigned n = 0;
+
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+
+		if (a->kind != DMR_BURST_VOICE || a->voice_index != 5)
+			continue;
+		CHECK(((uint32_t)a->emb[0] << 24 | (uint32_t)a->emb[1] << 16 | (uint32_t)a->emb[2] << 8 | a->emb[3]) == want);
+		n++;
+	}
+	CHECK(n >= 2);
+}
+
 // An encrypted over: voice LC headers with FID 0x10 and the privacy option, our PI header with the new MI, then every
 // voice burst through the hook with its superframe
 static void test_crypt_tx(void)
@@ -4947,6 +5001,19 @@ static void test_crypt_tx(void)
 	}
 	dmr_call_get_stats(&st);
 	CHECK(st.tx_pi_headers == 1);
+	// The late-entry field in every burst F: a receiver that missed the PI header has the ALG and key ID (issue 864)
+	check_burst_f(dmrFecPrivacyField(0x25, 5));
+
+	// A clear over after it has none
+	dmr_call_config_t clear = base_cfg();
+
+	sim.air_count = 0;
+	dmr_call_configure(&clear);
+	dmr_call_ptt(true);
+	run_ms(1500);
+	dmr_call_ptt(false);
+	run_ms(700);
+	check_burst_f(0);
 
 	// The key gone: the over goes out as silence, never in the clear
 	crypt_key_id = 6;
@@ -6010,6 +6077,7 @@ int main(void)
 	test_key_listening();
 	test_key_refused();
 	test_data_slot_verified();
+	test_data_wake_ptt_keys();
 	test_data_modem_fault();
 	test_rmo_air_slot_alignment();
 	test_rmo_hang_end();
