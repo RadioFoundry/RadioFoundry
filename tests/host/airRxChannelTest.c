@@ -9,8 +9,8 @@
 // Each point sends calls of about 1.6 s with 0.4 s of no carrier between them, so every call starts from noise, as on
 // the air: a receiver that settles slowly on an offset or a level loses each call's first frames. The frames carry each
 // mode's frame sync and random symbols, and the framer runs without the modes' head hooks, so no unit's content is
-// needed. Floating point contraction is off for this test (Makefile), so the counts are the
-// same on every host.
+// needed. Floating point contraction is off for this test (Makefile); a C library whose math functions round
+// differently can still move a count by a frame or two, which the limits' margins cover.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -295,6 +295,10 @@ static double run_point(const air_mode_t *mode, const point_t *pt, uint64_t seed
 			air[air_n] = 0;
 			carrier[air_n] = false;
 		}
+		if (air_n + LEAD_SYMS + per_call * frame_len + gap > SYMS_MAX) {	// this call and the gap after the last
+			CHECK(0, "%s: %d calls don't fit in the symbol buffer", mode->name, CALLS);
+			break;
+		}
 		for (uint32_t i = 0; i < LEAD_SYMS + per_call * frame_len; i++, air_n++) {
 			air[air_n] = (uint8_t)(rng() & 3);
 			carrier[air_n] = true;
@@ -340,16 +344,20 @@ int main(void)
 {
 	printf("Frames lost, %%, through the modeled radio (limit in brackets):\n");
 	for (unsigned c = 0; c < sizeof CASES / sizeof CASES[0]; c++) {
+		double lost[NPOINTS];
+
 		printf("%-10s", CASES[c].name);
 		for (unsigned i = 0; i < NPOINTS; i++) {
-			double lost = run_point(CASES[c].mode, &POINTS[i], 0x5EED0000ull + 16 * c + i);
-
-			printf(" | %s %.1f (%.1f)", POINTS[i].name, lost, CASES[c].lost_pct[i]);
-			CHECK(lost <= CASES[c].lost_pct[i], "%s, %s: %.1f %% of frames lost, limit %.1f", CASES[c].name,
-			      POINTS[i].name, lost, CASES[c].lost_pct[i]);
+			lost[i] = run_point(CASES[c].mode, &POINTS[i], 0x5EED0000ull + 16 * c + i);
+			printf(" | %s %.1f (%.1f)", POINTS[i].name, lost[i], CASES[c].lost_pct[i]);
 			fflush(stdout);
 		}
 		printf("\n");
+		// A limit of 100 % is a point shown for the record, not checked: the mode is past its range there
+		for (unsigned i = 0; i < NPOINTS; i++)
+			if (CASES[c].lost_pct[i] < 100)
+				CHECK(lost[i] <= CASES[c].lost_pct[i], "%s, %s: %.1f %% of frames lost, limit %.1f",
+				      CASES[c].name, POINTS[i].name, lost[i], CASES[c].lost_pct[i]);
 	}
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
