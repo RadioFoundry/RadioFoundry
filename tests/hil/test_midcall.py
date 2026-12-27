@@ -90,23 +90,25 @@ class Tune:
         _hear_all(self.radio, on)
         assert self.radio.view(["dmr"]).get("dmr.hear_all") == ("1" if on else "0"), "digital monitor didn't change"
 
-    def take(self, step, now):
-        """The radio as step wants it, whatever the steps before left: now is the channel it is known to be on, None
-        when unknown. A change of channel gives the channel's own slot and talk group, monitor off"""
+    def take(self, step, last):
+        """The radio as step wants it, whatever the steps before left: last is the step it took before, None when that
+        is unknown. A change of channel gives the channel's own slot and talk group, monitor off"""
         if step.key == "VFO":
             r = self.radio
             r.link.vfo_set(self.hz["A"])
             r.wait_for(lambda v: v.get("vfo") == "1" and v.get("rx_hz") == str(self.hz["A"]), what="VFO tuned")
             return
         kind, _, slot = CHANNELS[step.key]
-        if step.key != now:
+        moved = last is None or step.key != last.key
+        if moved:
             self.go(step.key)
         if mode_of(kind) != "dmr":
             return
         v = self.radio.view(["dmr"])
         if v.get("dmr.ts") != str(step.slot or slot):
             self.slot(step.slot or slot)
-        if v.get("dmr.target_id") != str(step.tg):
+        # On the same channel the view's target can be the last call's, to reply to: no reason to change it
+        if v.get("dmr.target_id") != str(step.tg) if moved else step.tg != last.tg:
             self.talk_group(step.tg)
         if v.get("dmr.hear_all") != ("1" if step.monitor else "0"):
             self.monitor(step.monitor)
@@ -308,7 +310,7 @@ def _run(tune, bench, pytestconfig, run):
     talkers = {n: _talker(pytestconfig, c) for n, c in run.calls.items()}
     carriers = _signals(tune, pytestconfig, run, talkers)
     used = {mode_of(c.kind) for c in run.calls.values()}
-    radio, samples, taken, now, lost = tune.radio, [], [], None, None
+    radio, samples, taken, last, lost = tune.radio, [], [], None, None
     vfo = radio.vfo_session() if any(s.key == "VFO" for s in run.steps) else contextlib.nullcontext()
     copy = radio.voice_copy() if "dmr" in used else contextlib.nullcontext(_counter(radio))
     with vfo, copy as counter, bench.lease():
@@ -316,7 +318,7 @@ def _run(tune, bench, pytestconfig, run):
         if run.steps[0].key != "VFO":
             radio.go_home()             # the first step comes from another channel, as the others do
         tune.take(run.steps[0], None)
-        now = run.steps[0].key
+        last = run.steps[0]
         length = max(run.end, max(c["start_s"] + 2 * len(c["hex"]) / c.get("baud", 4800) for c in carriers))
         tx = bench.fsk4_carriers_start(carriers, length + 1.5)
         t0, since, todo = time.monotonic(), 0.0, list(run.steps[1:])
@@ -329,10 +331,10 @@ def _run(tune, bench, pytestconfig, run):
                 taken.append((since, left) if not isinstance(since, str) else since)
                 step = todo.pop(0)
                 try:
-                    tune.take(step, now)
-                    since, now = time.monotonic() - t0, step.key
+                    tune.take(step, last)
+                    since, last = time.monotonic() - t0, step
                 except AssertionError as e:
-                    since, now = f"the radio didn't take the step: {str(e).splitlines()[0]}", None
+                    since, last = f"the radio didn't take the step: {str(e).splitlines()[0]}", None
             except DebugLinkError as e:
                 lost = f"the radio stopped answering at {time.monotonic() - t0:.1f} s: {e}"
         if lost:
