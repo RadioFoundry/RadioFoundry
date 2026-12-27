@@ -15,11 +15,14 @@
 #include "radio/ref_trim.h"
 #include "radio/radio_cwid.h"
 #include "radio/radio_bcast.h"
-#include "codeplug/codeplug_modes.h"	// channel kinds: a trunked one is never watched
+#include "radio/radio_bands.h"	// radio_dual_takes
 #include "input/input.h"
 #include "settings/settings.h"
 #include <string.h>
 #include "config.h"
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_POSITION
 #include "position/position.h"
 #endif
@@ -39,6 +42,10 @@
 #include "radio/radio_p25.h"
 #endif
 
+
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+void ui_svc_p25_pattern(uint8_t id) { radio_p25_set_pattern(id); }
+#endif
 
 uint32_t ui_svc_feat_voice(void)
 {
@@ -81,7 +88,7 @@ static void rs_send(const radio_settings_t *was)
 // FM monitor latch: the squelch held open until off (a press of the MONITOR key ends it too)
 bool ui_svc_monitor(bool on)
 {
-	radio_req_monitor(on);
+	radio_req_monitor_latch(on);
 	return true;
 }
 #endif
@@ -307,14 +314,13 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
 	switch (life) {
 	case UI_TALK_TEMPORARY:
-		radio_req_dmr_target(id, private_call);
+		radio_req_dmr_target(id, private_call, false);
 		return true;
 	case UI_TALK_DEFAULT:
 		radio_req_dmr_target_clear();
 		return true;
 	case UI_TALK_PERMANENT:
-		// In effect at once as a temporary target; the housekeeping job writes it into the channel and then
-		// clears the temporary one (or tells the UI it stays for now only)
+		// The radio uses this choice until it reads the saved contact or the user picks another target.
 		return ui_svc_save_talk_target(id, private_call);
 	default:
 		return false;
@@ -342,6 +348,7 @@ bool ui_svc_scan_skip(void)
 // The radio core alternates the one receiver between the two channels (radio-features.md 2.1). The same pair again
 // only changes the selection there, so this is cheap to call on every change. Refused here, where the answer is
 // needed now (the request itself is queued): the same channel twice, a channel that can't be read
+// or that dual watch can't take (radio_dual_takes)
 bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 {
 	if (ref == NULL) {
@@ -358,8 +365,8 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 			if (!CONFIG_VFO)
 				return false;
 		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
-			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {
-			return false;	// a trunked channel (P25 or Tier III) follows its system: not one to watch
+			   !codeplug_channel(z.channels[r[i].pos], &ch) || !radio_dual_takes(&ch)) {
+			return false;
 		}
 	}
 	if (sel > 1 || (r[0].vfo == r[1].vfo && r[0].zone == r[1].zone && r[0].pos == r[1].pos))
@@ -612,8 +619,15 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
-	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
-		board_bt_enable(value != 0);
+	case UI_SET_BLUETOOTH:		// the Bluetooth settings, now (not radio core settings)
+	case UI_SET_BT_PTT_TOGGLE:
+	case UI_SET_BT_LOCAL_SPK:
+	case UI_SET_BT_MIC_GAIN:
+	case UI_SET_BT_SPK_GAIN:
+	case UI_SET_BT_HOST_LINK:
+#if CONFIG_BT
+		bt_apply();
+#endif
 		return;
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)
 		board_gps_enable(value != 0);

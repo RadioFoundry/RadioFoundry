@@ -115,6 +115,11 @@ bool hal_crash_code_addr(uint32_t addr);
 uint32_t hal_crash_task_where(const void *task);
 // Restart the radio after a capture: interrupts are off; does not return
 void hal_crash_restart(void) __attribute__((noreturn));
+// The debug link's stack test: write a word into the running task's stack guard, where the MPU set it
+// (docs/dev/stack-check.md, Stack guard), which faults. Returns at once on a platform without the guard
+void hal_crash_stack_probe(void);
+// Whether the stack guards are on (the debug link's crash.guard): false on a platform or part without them
+bool hal_crash_stack_guarded(void);
 // The hang and stall checks (core/app/watchdog.c), from the RTOS tick interrupt: the transmitter off, the interrupted
 // task's registers into a record of kind (CRASH_KIND_HANG: cause the ms since the last feed; CRASH_KIND_STALL: since
 // the watched task's last pass; CRASH_KIND_LINK: the port's state), then crash_commit. Does not return
@@ -136,7 +141,8 @@ enum {
 	CRASH_WHY_CRASH = 'C',		// a crash capture's restart (the record says more)
 	CRASH_WHY_CAPTURE_FAULT = 'N',	// a fault inside a capture: no record
 	CRASH_WHY_POWER_KEY = 'W',	// the power key after a standby
-	CRASH_WHY_POWER_OFF = 'O',	// the reset into a standby
+	CRASH_WHY_POWER_OFF = 'O',	// the reset into a standby, or into and out of the charging screen
+	CRASH_WHY_LOADER = 'L',		// HAL_REBOOT_LOADER: the BL2 runs its loader, then clears this
 };
 
 static inline bool crash_soft_tagged(uint32_t soft)
@@ -151,6 +157,16 @@ static inline void hal_crash_soft_mark(void)
 	crash_boot_t *b = hal_crash_boot();
 	if (!crash_soft_tagged(b->soft))
 		b->soft = CRASH_BOOT_SOFT;
+}
+
+// The BL2, after any install: true once when the application asked for the loader (HAL_REBOOT_LOADER). The
+// word goes back to a plain software restart first, so the next start runs the application again
+static inline bool crash_loader_asked(volatile uint32_t *soft)
+{
+	if (*soft != (CRASH_BOOT_SOFT_TAG | CRASH_WHY_LOADER))
+		return false;
+	*soft = CRASH_BOOT_SOFT;
+	return true;
 }
 
 #endif

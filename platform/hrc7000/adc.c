@@ -6,6 +6,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define ADC_CTRL		REG32(ADC_BASE + 0x00)
 #define ADC_INTR		REG32(ADC_BASE + 0x08)
@@ -24,7 +25,7 @@ static uint16_t raw_last[ADC_CHANNELS];
 void hrc_adc_init(void)
 {
 	if (lock == NULL) {
-		lock = xSemaphoreCreateMutex();
+		lock = RTOS_MUTEX();
 	}
 	ADC_CTRL = 0;		// single scan, no glitch filter, not low power
 }

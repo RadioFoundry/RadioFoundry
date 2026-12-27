@@ -20,6 +20,8 @@ void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "nxdn.built=1\nnxdn.on=%u\nnxdn.rx=%u\nnxdn.played=%u\nnxdn.enc=%u\nnxdn.unit=%u\nnxdn.late=%u\n",
 		(n->flags & RADIO_NXDN_ON) != 0, (n->flags & RADIO_NXDN_RX) != 0, (n->flags & RADIO_NXDN_PLAYED) != 0,
 		(n->flags & RADIO_NXDN_ENC) != 0, (n->flags & RADIO_NXDN_UNIT) != 0, (n->flags & RADIO_NXDN_LATE) != 0);
+	// ready=0 while the modem is still getting ready after the begin: a transmission is refused
+	dl_text(t, "nxdn.ready=%u\n", radio_nxdn_ready());
 	dl_text(t, "nxdn.ran=%u\nnxdn.src=%u\nnxdn.dst=%u\nnxdn.emergency=%u\nnxdn.tx=%u\nnxdn.deny=%u\n", n->ran, n->src,
 		n->dst, n->emergency, n->tx, v->tx_deny);
 	// What the board's provider gives the rate in force (AIR_FIT_*: 1 receive, 2 transmit, 4 soft values, 32 rate

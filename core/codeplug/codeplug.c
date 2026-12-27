@@ -130,7 +130,7 @@ static uint8_t zone_channels;		// 80 or 16
 static uint16_t zone_written;		// the index codeplug_set_zone wrote last
 static uint16_t zone_record;		// 0xB0 or 0x30
 
-// Built-in channels: common simplex calling and working frequencies, kept if they fall in one of the board's bands
+// Built-in channels: common simplex calling and working frequencies, kept where the radio transmits (index_builtin)
 typedef struct {
 	const char *name;
 	uint32_t hz;
@@ -525,9 +525,12 @@ static void index_evidence(void)
 
 static void index_builtin(void)
 {
+	// A radio that transmits takes the calling channels of its transmit bands: one it only receives on is no use in an
+	// empty radio, and on one without a screen it hides that the codeplug is missing
+	bool tx = board_can_tx();
 	builtin_count = 0;
 	for (unsigned i = 0; i < BUILTIN_COUNT; i++) {
-		if (board_band_count() == 0 || board_in_band(builtin[i].hz, false)) {
+		if (board_band_count() == 0 || board_in_band(builtin[i].hz, tx)) {
 			builtin_map[builtin_count++] = (uint8_t)i;
 		}
 	}
@@ -1002,6 +1005,34 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 	storage_unlock();
 	return ok;
 }
+
+#if CONFIG_BT01
+uint16_t codeplug_zone_size(uint16_t index)
+{
+	uint16_t count = 0;
+	storage_lock();
+	if (index >= codeplug_zone_count()) {
+		count = 0;
+	} else if (zone_count == 0) {
+		for (uint16_t n = 1; n <= codeplug_channel_count() && count < CODEPLUG_ZONE_MAX; n++) {
+			count += source == CODEPLUG_BUILTIN || is_used(n) ? 1u : 0u;
+		}
+	} else {
+		uint8_t r[16];	// a few entries a read: the caller's stack is small
+		bool end = false;
+		for (unsigned i = 0; !end && i < zone_channels && count < CODEPLUG_ZONE_MAX; i += sizeof(r) / 2u) {
+			end = !flash_read(ZONE_DATA + zone_slot[index] * zone_record + ZONE_NAME_LEN + 2u * i, r, sizeof(r));
+			for (unsigned k = 0; !end && k < sizeof(r) / 2u && i + k < zone_channels; k++) {
+				uint16_t n = le16(&r[2u * k]);
+				end = n == 0;
+				count += !end && is_used(n) && count < CODEPLUG_ZONE_MAX ? 1u : 0u;
+			}
+		}
+	}
+	storage_unlock();
+	return count;
+}
+#endif
 
 // --- Editing ---
 

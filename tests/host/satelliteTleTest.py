@@ -244,20 +244,25 @@ def test_tle_validation():
 
 def test_provider_selection():
     records = [make_record(25544), make_record(20580)]
-    body = "\n".join(part for record in records for part in
-                     (record["name"], record["line1"], record["line2"])) + "\n"
-    seen = {}
+    text = {record["catalog_id"]: "\n".join((record["name"], record["line1"], record["line2"])) + "\n"
+            for record in records}
+    body = "".join(text.values())
+    seen = {"urls": []}
 
     def opener(request, timeout):
-        seen["url"] = request.full_url
+        seen["urls"].append(request.full_url)
         seen["timeout"] = timeout
-        return FakeResponse(body.encode("ascii"), request.full_url)
+        catnr = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["CATNR"][0]
+        reply = body if seen.get("extra") else text[int(catnr)]
+        return FakeResponse(reply.encode("ascii"), request.full_url)
 
     got = tle.fetch_records([20580, 25544], now=dt.datetime.now(dt.timezone.utc), opener=opener)
-    query = urllib.parse.parse_qs(urllib.parse.urlsplit(seen["url"]).query)
+    queries = [urllib.parse.parse_qs(urllib.parse.urlsplit(url).query) for url in seen["urls"]]
     check([item["catalog_id"] for item in got] == [20580, 25544], "batch returns every explicit ID in order")
-    check(query.get("CATNR") == ["20580,25544"] and query.get("FORMAT") == ["TLE"],
-          "provider query contains only explicit IDs")
+    check([q.get("CATNR") for q in queries] == [["20580"], ["25544"]] and
+          all(q.get("FORMAT") == ["TLE"] for q in queries),
+          "one provider query per explicit ID, since the provider takes one catalog number")
+    seen["extra"] = True
     try:
         tle._parse_provider_text("malformed provider text\n" + body, strict=True)
         check(False, "malformed provider response is not silently skipped")

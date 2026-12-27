@@ -91,8 +91,8 @@ void ambeVoiceSetMixer(ambe_voice_mixer_t mixer);
 // While transmitting, asked before each mic block is encoded: true sends the block as silence. The speaker's sound
 // reaches the mic, so a beep the mixer plays during a transmission would go on air with the voice (issue 532); the
 // gate (radio/beep.h beep_mic_echo) covers the beep and its way back. The test signal and signaling tones go out as
-// they are. NULL = none
-typedef bool (*ambe_voice_mic_gate_t)(void);
+// they are. tx_start: the first ask of a transmission. NULL = none
+typedef bool (*ambe_voice_mic_gate_t)(bool tx_start);
 void ambeVoiceSetMicGate(ambe_voice_mic_gate_t gate);
 // Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
 // limiter before beeps are mixed in. MICLIMIT_UNITY (the default): as decoded. Any task; from the next block
@@ -123,6 +123,12 @@ void ambeVoiceSetEncodeOptions(uint32_t opts);
 // The options in force (those set that the vocoder takes), and the ones the vocoder takes (0: none, or no vocoder)
 uint32_t ambeVoiceEncodeOptions(void);
 uint32_t ambeVoiceEncodeOptionsSupported(void);
+// The transmit audio comes from a host (USRP), not the microphone: it needs no noise reduction, and the encoder's
+// options cost CPU a serial-linked radio is short of while the host's stream arrives. While on, every frame is encoded
+// with no options and without the microphone's gain (the host's audio is at line level; raised by the mic gain it ran
+// into the limiter, and the encoder took half as long again per frame). The options and gain set stay as they are for
+// the next microphone transmission. Any task. Built with CONFIG_NET_USRP
+void ambeVoiceHostAudio(bool on);
 void ambeVoiceGetStats(ambe_voice_stats_t *out);
 // Zero the counters (the debug link's RESET_COUNTERS). Counters only: no state changes. From any task; an increment
 // racing the reset may survive it

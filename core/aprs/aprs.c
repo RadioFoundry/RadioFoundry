@@ -42,7 +42,8 @@ void aprs_cfg_default(aprs_cfg_t *c)
 	c->rx_on = c->messaging;
 }
 
-static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 {
 	aprs_cfg_default(c);
 	if (s->aprs_stored != 1) {
@@ -186,6 +187,8 @@ static bool beacon(uint8_t why, const position_fix_t *f)
 	bool any = aprs_ax25_beacon(f, via != APRS_VIA_DMR);
 #if CONFIG_APRS && CONFIG_DMR
 	if (via != APRS_VIA_RF) {
+		if (!aprs_s.dmr_due)
+			aprs_s.dmr_due_ms = aprs_s.now;
 		aprs_s.dmr_due = true;
 		any = true;
 	}
@@ -279,8 +282,12 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 	}
 	aprs_s.v.next_s = aprs_beacon_next_s(&aprs_s.bc, &aprs_s.bcfg, &bp, now_ms);
 #if CONFIG_APRS && CONFIG_DMR
-	bool dmr_due = aprs_s.dmr_due;
-	aprs_s.dmr_due = false;
+	// A digital beacon goes out once the radio is on its DMR channel with the call stack running. Dual watch looks at
+	// the other channel and scan hops between channels, so it waits for that up to APRS_DMR_WAIT_MS before it counts
+	// as failed, rather than being lost to whichever channel the receiver happened to be on (aprs.md 8)
+	bool dmr_due = aprs_s.dmr_due && (r->on_dmr || now_ms - aprs_s.dmr_due_ms >= APRS_DMR_WAIT_MS);
+	if (dmr_due)
+		aprs_s.dmr_due = false;
 	aprs_dmr_pos_t dp;
 	memset(&dp, 0, sizeof(dp));
 	if (dmr_due && f != NULL) {
