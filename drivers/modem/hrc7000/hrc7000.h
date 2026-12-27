@@ -288,7 +288,8 @@ uint32_t hrc7000_user_ctcss(uint16_t hz_x10);
 
 typedef enum { HRC7000_TONE_NONE, HRC7000_TONE_CTCSS, HRC7000_TONE_DCS, HRC7000_TONE_DCS_INV } hrc7000_tone_t;
 // TX and RX sub-audio; value = Hz x 10 for CTCSS, the 9-bit code for DCS (octal digits as written: 023 -> 19). Set the
-// TX tone before hrc7000_fm_tx(): the modem takes the DCS code when FM_PTT goes on
+// TX tone before hrc7000_fm_tx(): the modem takes the DCS code when FM_PTT goes on. Don't clear CTCSS as a transmission
+// ends (receive doesn't need it off): the modem is still ending the tone, and its FM receive copy stops (8.2)
 void hrc7000_set_subtone(hrc7000_t *d, bool tx, hrc7000_tone_t type, uint16_t value);
 // The DCS turn-off tail (8.2), while transmitting DCS with the RF still keyed: on drops FM_PTT, and the modem sends the
 // 134.4 Hz turn-off tone (FM_MOD b9) before its modulation stops; off raises FM_PTT again, back to the code. False

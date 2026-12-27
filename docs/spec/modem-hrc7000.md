@@ -989,6 +989,11 @@ modulation until the core unkeys (measured). Unkeying together with FM_PTT, as b
 (SYS_INTERP_LIST b13) and FM_DECODE_FLAG2 b0 (CTCSS) or b1 (CDCSS) goes 1, back to 0 at the end. CDCSS tail
 detection uses FM_FUNCTION_COEF1 = 0x7F499D (134.4 Hz).
 
+FM_MOD's CTCSS bit (b3) stays on after a transmission. Cleared just before or right after FM_PTT drops, the FM receive
+copy (8.5) stops: no interrupt, FM_ADDR_SW at 0, and setting the copy up again doesn't bring it back, so P25 and NXDN
+hear nothing. Setting the bit again does. Cleared 0.5 s after FM_PTT, or left on, the copy runs (measured, 5 of 5 each).
+The next transmission sets the bits it needs.
+
 ### 8.3 DTMF and single tones
 
 | Item | Value |

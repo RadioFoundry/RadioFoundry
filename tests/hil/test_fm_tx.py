@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """Analog FM transmit checked off air by the SDR bench (opt-in: --allow-rf --allow-service-stop; the radio and the
-bench's receive board only, the bench never transmits here).
+bench's receive board only, the bench never transmits here; test_fm_tx_ctcss_then_p25 needs --allow-rf and the radio
+only).
 
 The radio's FM VFO is tuned to --fm-mhz (the rig's FM test frequency) on its lowest power, with a
 sub-audio tone and a bandwidth set through debug-link radio requests; it keys for 3 s with no audio while the receive
@@ -14,6 +15,7 @@ Pass criteria:
 - test_fm_tx_ctcss: at least one keyed segment; CTCSS 100.0 Hz decoded within 0.5 Hz; tone deviation 200-900 Hz at
   12.5 kHz; |carrier offset| < --max-foff Hz (default 500; the board takes its crystal out itself and the limit adds
   its correction's tolerance at the frequency, freq_tol_hz).
+- test_fm_tx_ctcss_then_p25: after a 1 s over with CTCSS 100.0 Hz, the VFO goes to P25, and its receive has samples.
 - test_fm_tx_dcs: DCS D023N decoded with the right polarity (an inverted code fails); deviation 150-900 Hz at 12.5 kHz;
   the board heard the 134.4 Hz turn-off tail after PTT release (its analysis needs about 125 ms of it, so this no
   longer times the tail).
@@ -138,6 +140,34 @@ def test_fm_tx_ctcss(fm_vfo, sdr_bench, pytestconfig):
     set_fm(fm_vfo, False, "ctcss", 1000)
     r = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, ctcss=100.0)
     assert 200 <= r["ctcss_dev_hz"] <= 900, f"CTCSS deviation {r['ctcss_dev_hz']} Hz at 12.5 kHz: {r}"
+
+
+@pytest.mark.feature("p25", "subtone")
+@pytest.mark.radio_tx
+@pytest.mark.needs_switch("VFO", "FM", "SUBTONE", "P25")
+def test_fm_tx_ctcss_then_p25(fm_vfo):
+    if "P25" not in fm_vfo.features():
+        skip("not_built", "built without CONFIG_P25")
+    set_fm(fm_vfo, False, "ctcss", 1000)
+    fm_vfo.link.ptt(True)
+    try:
+        fm_vfo.wait_for(lambda v: v.get("state") == "tx", timeout=2, what="keyed with CTCSS")
+        time.sleep(0.5)
+    finally:
+        fm_vfo.link.ptt(False)
+    fm_vfo.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+    try:
+        fm_vfo.link.dmr_fields(mode="p25")
+        fm_vfo.wait_for(lambda v: v.get("p25.on") == "1", 3.0, sections=("p25",), what="P25 running on the VFO")
+        spans = []
+        for _ in range(2):
+            time.sleep(1.0)
+            spans.append(fm_vfo.view(["p25"]).get("p25.rx_span_us"))
+        if spans[0] is None:
+            return		# the DMR chip receives P25 itself: no samples to count
+        assert int(spans[1]) > int(spans[0]), f"P25 receive has no samples after a CTCSS over: {spans}"
+    finally:
+        fm_vfo.link.dmr_fields(mode="fm")
 
 
 @pytest.mark.feature("subtone")
