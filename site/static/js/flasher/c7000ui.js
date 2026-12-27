@@ -1348,8 +1348,8 @@ async function codecKnown(slot) {
 // names (c.calArea keeps that area for a backup without the whole data memory), or the sector its profile names, saved
 // as found and taken for the calibration unless it is blank; a NAND radio's are the two
 // sectors its profile names, each a copy when it starts with the profile's magic.
-async function readCalibration(c, prog) {
-	const progress = (d, n) => prog.set(d, n, t("flash.c7.check.cal"));
+async function readCalibration(c, prog, { signal, onRetry } = {}) {
+	const opts = { signal, onRetry, progress: (d, n) => prog.set(d, n, t("flash.c7.check.cal")) };
 	const lay = calLayout();
 	if (!lay) {
 		c.calFound = false;
@@ -1357,19 +1357,19 @@ async function readCalibration(c, prog) {
 		return;
 	}
 	if (lay.area) {
-		c.calArea = c.q128 ? c.q128.subarray(0, lay.area) : await c.stub.dump("q128", 0, lay.area, { progress });
+		c.calArea = c.q128 ? c.q128.subarray(0, lay.area) : await c.stub.dump("q128", 0, lay.area, opts);
 		const at = c7.findCalibration(c.calArea, lay);
 		c.calFound = at >= 0;
 		c.calCopies = c.calFound ? [{ file: "calibration.bin", what: "c7000-calibration", addr: at, data: c.calArea.slice(at, at + 0x1000) }] : [];
 		return;
 	}
 	if (lay.data !== undefined) {
-		const data = c.q128 ? c.q128.slice(lay.data, lay.data + 0x1000) : await c.stub.dump("q128", lay.data, lay.data + 0x1000, { progress });
+		const data = c.q128 ? c.q128.slice(lay.data, lay.data + 0x1000) : await c.stub.dump("q128", lay.data, lay.data + 0x1000, opts);
 		c.calFound = data.some((b) => b !== 0xFF);
 		c.calCopies = [{ file: "calibration.bin", what: "c7000-calibration", addr: lay.data, data }];
 		return;
 	}
-	const sector = async (mem, addr, whole) => (whole ? whole.slice(addr, addr + 0x1000) : await c.stub.dump(mem, addr, addr + 0x1000, { progress }));
+	const sector = async (mem, addr, whole) => (whole ? whole.slice(addr, addr + 0x1000) : await c.stub.dump(mem, addr, addr + 0x1000, opts));
 	const inNand = await c7.findNandCalibration((a) => sector("nand", a, c.q128), lay);
 	const copies = [
 		{ where: "nand", file: "calibration.bin", what: "c7000-calibration-nand", ...inNand },
@@ -1626,8 +1626,9 @@ export function checkView() {
 			let calFailed = null;
 			if (want.cal || want.q128 || (half && !c.progmem && hasCal())) {
 				say("cal", "run", t("flash.c7.check.reading"));
+				last = [0, 1];
 				try {
-					await readCalibration(c, prog);
+					await readCalibration(c, prog, { signal: left.signal, onRetry: retrying });
 				} catch (e) {
 					if (!(await goesOn())) throw e;
 					calFailed = e;
@@ -1659,7 +1660,7 @@ export function checkView() {
 				if (c.analysis.codec) await putBlob(store("slot"), c7.slotBytes(C(), boardId(), c.analysis.codec));
 				await saveBundle();
 				say("saved", "ok", t(kept ? "flash.c7.check.saved_both" : "flash.c7.check.saved_download", { name: c.backupName }));
-			} else if (c.q128 || ((c.analysis.notRead || half) && c.calCopies?.length)) {
+			} else if (c.q128 || ((c.analysis.notRead || half || want.cal) && c.calCopies?.length)) {
 				// what was read is saved even without the program memory: the data memory chosen, or the calibration
 				await saveBundle();
 				say("saved", "ok", t("flash.c7.check.saved_as", { name: c.backupName }));
@@ -1801,7 +1802,7 @@ async function saveBundle() {
 	const fwNow = c.rfoundry ? { kind: "rfoundry", git: c.rfoundry.git, codec: c.rfoundry.codec, features: c.rfoundry.features } : { kind: c.analysis?.firmware === "stock" ? "stock" : "unknown",
 		version: c.analysis?.codec ? `with the ${String(c.analysis.codec.profile.tag).padStart(3, "0")} codec` : null };
 	const meta = { radio: { board: S().radio.id, name: S().radio.name, model: S().radio.model, chip: null, jedec: c.jedec }, firmware_now: fwNow, contents: parts.map((p) => p.what).join("+"),
-		notes: [t(dataMem() === "nand" ? "flash.c7.bundle_note_nand" : "flash.c7.bundle_note", { progmem: `${progSize() / 0x100000} MB`, data: `${dataSize() / 0x100000} MB` })],
+		notes: [t(dataMem() === "nand" ? "flash.c7.bundle_note_nand" : calLayout()?.data !== undefined ? "flash.c7.bundle_note_alone" : "flash.c7.bundle_note", { progmem: `${progSize() / 0x100000} MB`, data: `${dataSize() / 0x100000} MB` })],
 		// the NAND sectors whose ECC failed: nand.bin holds them as the chip does, uncorrected (Stub.dump)
 		...(c.q128 && c.nandEcc?.length ? { nand_ecc: c.nandEcc.map((a) => `0x${a.toString(16)}`) } : {}) };
 	const bytes = await makeBundle(meta, parts, { git: S().data.site.git, url: location.origin });

@@ -1231,6 +1231,7 @@
  "flash.c7.retry_safe_rom": "Il codice di avvio è integrato nel chip e non può essere sovrascritto, quindi la radio si può sempre ricollegare.",
  "flash.c7.retry_how": "Riprova. Se l'utility di programmazione non raggiunge la radio, spegnila, scegli Indietro e accendila quando richiesto. Un'installazione interrotta riprende da dove si è fermata.",
  "flash.c7.bundle_note": "program-memory.bin contiene il firmware e il codec della radio ({progmem}). data-memory.bin contiene canali, contatti, impostazioni e calibrazione di fabbrica ({data}). Senza di esso, original-channels.bin contiene l'inizio di quella memoria con i canali originali e calibration.bin è la pagina di calibrazione di fabbrica.",
+ "flash.c7.bundle_note_alone": "program-memory.bin contiene il firmware e il codec della radio ({progmem}). data-memory.bin contiene canali, contatti, impostazioni e calibrazione di fabbrica ({data}). calibration.bin è la sola calibrazione di fabbrica.",
  "flash.keys.hold": "Tieni premuto {keys}",
  "flash.key.ptt": "PTT",
  "flash.key.sk1": "SK1",

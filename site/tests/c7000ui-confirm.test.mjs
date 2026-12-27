@@ -229,26 +229,27 @@ test("a receiver whose installation stopped part way: a backup that can't be rea
 });
 
 // The backup reads what each board's profile names and nothing else: a data memory the radio has, inside its size
-test("the factory calibration is saved from where each board keeps it, by itself and with the whole data memory", async (t) => {
+test("the factory calibration is saved from where each board keeps it, by itself, with the whole data memory and blank", async (t) => {
 	const made = URL.createObjectURL;
 	URL.createObjectURL = () => "blob:test";
 	t.after(() => { URL.createObjectURL = made; });
 	globalThis.location ??= { origin: "http://localhost" };
-	for (const [id, lay] of Object.entries(fb.c7000.boards)) for (const whole of [false, true]) {
+	for (const [id, lay] of Object.entries(fb.c7000.boards)) for (const [whole, blank] of [[false, false], [true, false], [false, true]]) {
 		if (whole && lay.data_flash === false) continue;	// 256 MB
 		const { state, session } = twoChipHost();
 		c7ui.writeView();
 		state.chain = null;
-		state.task = "backup";
+		state.task = "update";
+		state.updateBackup = true;
 		state.radio = { ...radio, id, flash: { ...radio.flash, board: id, second: undefined }, backup: { ...radio.backup, spi_size: 0x200000 } };
-		state.c7 = { ...session(), analysis: null, decision: null, replaced: true };
+		state.c7 = { ...session(), analysis: null, decision: null, rfoundry: { git: "t" } };
 		state.c7want = { progmem: false, cal: true, q128: whole };
 		state.data.site = { git: "t" };
 		const cal = lay.calibration, reads = [];
 		const at = cal.data ?? cal.nand ?? 0x7C000;
 		const mem = (m, a) => {		// one 4 KB sector as the radio holds it
 			const d = new Uint8Array(0x1000).fill(0xFF);
-			if (a === at && m === (cal.nand === undefined ? "q128" : "nand") || (m === "progmem" && a === cal.progmem)) {
+			if (!blank && a === at && m === (cal.nand === undefined ? "q128" : "nand") || (!blank && m === "progmem" && a === cal.progmem)) {
 				d.fill(0x33);
 				if (cal.magic) d.set(new TextEncoder().encode(cal.magic));
 				if (cal.page_id !== undefined) d[0xFFF] = cal.page_id;
@@ -257,9 +258,9 @@ test("the factory calibration is saved from where each board keeps it, by itself
 		};
 		Object.assign(state.c7.stub, { size: { q128: 0x200000 }, sums: async () => ({}), committed: async () => true, attach: async () => ({}), drain: async () => true,
 			dump: async (m, a, b) => {
-				assert.ok(a >= 0 && a < b, `${id}: a read of ${m} from ${a} to ${b}`);
+				assert.ok(a >= 0 && a < b && b <= (m === "q128" ? 0x200000 : m === "nand" ? 0x10000000 : lay.progmem_size), `${id}: a read of ${m} from ${a} to ${b}`);
 				assert.equal(m === "nand", m !== "progmem" && lay.data_flash === false, `${id}: a read of ${m}`);
-				reads.push(m);
+				if (b - a !== lay.slot[1] - lay.slot[0]) reads.push([m, a, b]);	// the codec slot is read every time
 				const out = new Uint8Array(b - a);
 				for (let o = 0; o < b - a; o += 0x1000) out.set(mem(m, a + o), o);
 				return out;
@@ -270,7 +271,14 @@ test("the factory calibration is saved from where each board keeps it, by itself
 		[forwards.at(-1)].flat()[0].click();
 		await until(() => `${id}: ${box.textContent}`, () => (/Reading stopped/.test(box.textContent) || state.c7.calCopies) && !state.c7.reading);
 		assert.doesNotMatch(box.textContent, /Reading stopped/, id);
-		assert.ok(state.c7.calFound, `${id}: found`);
+		assert.equal(state.c7.calFound, !blank, `${id}: found`);
+		if (cal.nand === undefined) assert.deepEqual(reads, [["q128", ...(whole ? [0, 0x200000] : cal.area ? [0, cal.area] : [at, at + 0x1000])]], id);
+		if (blank) {	// said, and a sector of its own is saved as it is
+			assert.match(box.textContent, /not found at the expected location/, id);
+			assert.equal(state.c7.calCopies.length, cal.area ? 0 : cal.nand === undefined ? 1 : 2, id);
+			continue;
+		}
+		assert.ok(state.c7.backupSaved, `${id}: the calibration is in a backup file`);
 		assert.equal(state.c7.calCopies.length, cal.nand === undefined ? 1 : 2, id);
 		assert.equal(state.c7.calCopies[0].addr, at, id);
 		assert.ok(state.c7.calCopies.every((p) => p.data.length === 0x1000 && p.data[0x100] === 0x33), `${id}: the calibration's own bytes`);
