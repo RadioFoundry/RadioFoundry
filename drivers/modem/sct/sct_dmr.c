@@ -180,7 +180,7 @@ static struct {
 	bool cr_late;		// a carrier came up SCT_DMR_CR_LATE_MS or more after it: lost, then ready
 	uint32_t cr_due;
 	uint32_t cr_heard;	// the chip last reported something that proves reception (cr_proof), or CARRIER_READY last said ready
-	bool cr_cc_ours;	// the last color code reported was ours
+	bool cr_cc_ours;	// the last color code reported was the channel's
 	uint32_t cc_ms;		// when rx_cc was reported
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
@@ -1343,15 +1343,16 @@ static void cr_proof(bool sure)
 		s.cr_heard = s.now;
 }
 
-// A color code reported (rx_cc). One in 16 random ones is ours, so only two in a row are proof
+// A color code reported (rx_cc). One in 16 random ones is the channel's, so only two in a row are proof. The
+// channel's, not the stack's filter: digital monitor opens that to all 16, and then any noise was proof
 static void rx_cc_heard(void)
 {
-	bool ours = cc_heard(s.rx_cc);
+	bool ours = s.cfg.cc >= 0 && s.rx_cc == (uint8_t)(s.cfg.cc & 0x0F);
 
 	s.cc_ms = s.now | 1u;
-	if (ours) {
+	if (cc_heard(s.rx_cc)) {
 		s.cr_decoded = s.now;
-		cr_proof(s.cr_cc_ours);
+		cr_proof(ours && s.cr_cc_ours);
 	}
 	s.cr_cc_ours = ours;
 }
@@ -3046,6 +3047,11 @@ void sct_dmr_carrier(uint8_t ready)
 			if (s.cfg.repeater && !was && s.cr_sent != 0 && s.cr_sent != CR_UNSENT && !s.rv[0].on && !s.rv[1].on &&
 			    (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
 				s.cr_late = true;
+			// The first reading after a transmission, a carrier already there: back now, for rx_acquiring
+			if (s.cr_blind && was) {
+				s.cr_back = s.now;
+				s.cr_back_kicked = true;
+			}
 			s.cr_blind = false;
 			s.cr_seen = s.now;
 		}

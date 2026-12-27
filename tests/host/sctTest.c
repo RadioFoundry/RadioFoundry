@@ -3167,14 +3167,19 @@ static void test_dmr_carrier_false_lock(void)
 		uint8_t cc;		// the color code reported, 0xFF: 13 others and ours in turn, 0xFE none
 		uint8_t frame;		// a CSBK's flags, 0xFF none
 		bool restarts;
+		bool monitor;		// digital monitor: the stack's filter takes any color code
 	} c[] = {
-		{ "unverified slots", true, SCT_SLOT_BS, 0xFE, 0xFF, true },
-		{ "unverified slots, random color codes", true, SCT_SLOT_BS, 0xFF, 0xFF, true },
-		{ "failed frames after our color code", true, SCT_SLOT_BS, 0xFF, SCT_PROP_BAD, true },
-		{ "our color code", true, SCT_SLOT_BS, 2, 0xFF, false },
-		{ "good frames", true, 0, 0xFE, 0, false },
-		{ "verified slots", true, SCT_SLOT_BS | SCT_SLOT_VERIFIED, 0xFE, 0xFF, false },
-		{ "direct mode, BS sync", false, SCT_SLOT_BS, 0xFE, 0xFF, false },
+		{ "unverified slots", true, SCT_SLOT_BS, 0xFE, 0xFF, true, false },
+		{ "unverified slots, random color codes", true, SCT_SLOT_BS, 0xFF, 0xFF, true, false },
+		{ "failed frames after our color code", true, SCT_SLOT_BS, 0xFF, SCT_PROP_BAD, true, false },
+		{ "our color code", true, SCT_SLOT_BS, 2, 0xFF, false, false },
+		{ "good frames", true, 0, 0xFE, 0, false, false },
+		{ "verified slots", true, SCT_SLOT_BS | SCT_SLOT_VERIFIED, 0xFE, 0xFF, false, false },
+		{ "monitor: random color codes", true, SCT_SLOT_BS, 0xFF, 0xFF, true, true },
+		{ "monitor: failed frames", true, SCT_SLOT_BS, 0xFF, SCT_PROP_BAD, true, true },
+		{ "monitor: our color code", true, SCT_SLOT_BS, 2, 0xFF, false, true },
+		{ "monitor: another repeater", true, SCT_SLOT_BS | SCT_SLOT_VERIFIED, 5, 0, false, true },
+		{ "direct mode, BS sync", false, SCT_SLOT_BS, 0xFE, 0xFF, false, false },
 	};
 
 	for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
@@ -3187,7 +3192,7 @@ static void test_dmr_carrier_false_lock(void)
 		fake_now = 0;
 		CHECK(m->start(&cfg, on_event, NULL));
 		answer_start(10);
-		m->set_cc_filter(2);
+		m->set_cc_filter(c[i].monitor ? -1 : 2);
 		sct_dmr_poll(1000);
 		sct_dmr_carrier(2);
 		for (uint32_t t = 1005; t < 21000; t += 5) {
@@ -4473,6 +4478,34 @@ static void test_dmr_rx_acquiring(void)
 	CHECK(!m->rx_acquiring());
 	m->stop();
 	CHECK(!m->rx_acquiring());
+}
+
+// After a transmission the receiver is told ready before the board has read its carrier: a carrier there at the first
+// reading is back then, as one that comes later is (a repeater quick to answer a wake-up burst)
+static void test_dmr_rx_acquiring_after_tx(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_carrier(0);
+	sct_dmr_poll(t += 2000);
+	CHECK(m->tx_begin(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	sct_dmr_poll(t += 10);
+	m->tx_abort();
+	for (unsigned i = 0; i < 200 && m->is_transmitting(); i++)
+		sct_dmr_poll(t += 10);
+	CHECK(!m->is_transmitting() && !m->rx_acquiring());
+	sct_dmr_poll(t += 100);		// settled: ready went out on no reading
+	CHECK(!m->rx_acquiring());
+	sct_dmr_carrier(2);
+	CHECK(m->rx_acquiring());
+	sct_dmr_poll(t += SCT_DMR_CR_ACQUIRE_MS);
+	CHECK(!m->rx_acquiring());
+	m->stop();
 }
 
 // A repeater hunt that stops reporting before a verified slot (SCT_DMR_HUNT_STALL_MS): lost, then ready; then
@@ -7066,6 +7099,7 @@ int main(void)
 	test_dmr_carrier_rehunt();
 	test_dmr_carrier_gap();
 	test_dmr_rx_acquiring();
+	test_dmr_rx_acquiring_after_tx();
 	test_dmr_hunt_stall();
 	test_dmr_carrier_deaf();
 	test_dmr_carrier_late_keep();

@@ -157,9 +157,10 @@ transmitting counts as lost. Once ready has stood for `SCT_DMR_CR_REARM_MS` (2 s
 and no call playing, the engine sends lost and then ready again: the chip seems to set itself up on what it hears
 when ready goes out (below), and a ready sent on noise left it deaf to a later call until a transmission. In direct
 mode any slot, frame or color code counts as heard. On a repeater channel a chip locked to noise reports those too, so
-only these do: a frame of our color code that passed its check, our color code twice in a row, or a verified slot. The
-chip says nothing during a call it plays, so only the board's loss ends one, and a board
-still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
+only these do: a frame that passed its check, the channel's color code twice in a row, or a verified slot. Digital
+monitor lets every color code through to the stack, but only the channel's own counts here: with all of them counted,
+the noise kept the receiver from ever starting over. The chip says nothing during a call it plays, so only the board's
+loss ends one, and a board still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
 works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
 A port whose carrier reading stays steady while the chip squelches itself sets `cr_steady`. The engine then never
