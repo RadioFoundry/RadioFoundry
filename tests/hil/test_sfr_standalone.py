@@ -22,8 +22,9 @@ the first repeated call once the channel has been quiet 2 s. Pass: dmr.sfr_cwid_
 name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR: skipped.
 
 test_sfr_user_modes (rf, bench_service): a user-role channel (User or User ERDM) hears the talker's direct copy only.
-Receive mode 0 (repeater only) drops it (call.rx_sfr_direct counts its voice bursts, nothing plays); mode 1 (first
-copy) plays it. The radio doesn't transmit.
+Receive mode 0 (repeater only) drops it (call.rx_sfr_direct counts its voice bursts, nothing plays), except on a modem
+that decodes one copy at a time (dmr.sfr_one_copy 1), which plays it; mode 1 (first copy) plays it. The radio doesn't
+transmit.
 
 test_sfr_chain_rfoundry_user (rf, radio_tx: also --sfr-talker-port, --sfr-listener-port): the whole chain with RadioFoundry radios
 only, the thing the bench talker can't show. The --radio-port radio is on a repeater-role channel, the talker and the
@@ -277,8 +278,12 @@ def test_sfr_user_modes(radio, sdr_bench, pytestconfig):
             v1 = radio.view(["dmr_stats"])
             got[mode] = {k: int(v1.get(k, 0)) - int(v0.get(k, 0)) for k in keys}
             print(f"receive mode {mode}: {got[mode]}")
-        assert got[0]["call.rx_sfr_direct"] >= 10, f"repeater only: the talker's copy wasn't dropped: {got[0]}"
-        assert got[0]["call.rx_voice_bursts"] == 0, f"repeater only: the talker's copy played: {got[0]}"
+        if d.get("dmr.sfr_one_copy") == "1":
+            assert got[0]["call.rx_sfr_direct"] == 0 and got[0]["call.rx_voice_bursts"] >= 10, \
+                f"one-copy modem: the talker's copy didn't play: {got[0]}"
+        else:
+            assert got[0]["call.rx_sfr_direct"] >= 10, f"repeater only: the talker's copy wasn't dropped: {got[0]}"
+            assert got[0]["call.rx_voice_bursts"] == 0, f"repeater only: the talker's copy played: {got[0]}"
         assert got[1]["call.rx_sfr_direct"] == 0 and got[1]["call.rx_voice_bursts"] >= 10, \
             f"first copy: the talker's copy didn't play: {got[1]}"
     finally:

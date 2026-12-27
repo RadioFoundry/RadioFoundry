@@ -48,6 +48,7 @@ typedef struct {
 	uint32_t last_push_ms;
 	uint8_t lc[9];		// the stream's LC (from its header): silence A and the closing terminator
 	bool lc_valid;
+	uint8_t f[9];		// voice burst F's embedded field in the first 4: the key of the stream's PI header, or zeros
 	uint32_t n;		// bursts produced for this slot
 	uint16_t underruns;
 } bsSlot_t;
@@ -98,15 +99,17 @@ uint8_t bsOutboundAtMask(const bsOutbound_t *o, uint32_t now_ms);	// the host's 
 // A new short LC as four CACH payload rows (dmrShortLcEncode), from the next multiple of 4
 void bsOutboundSetShortLc(bsOutbound_t *o, const uint32_t rows[4]);
 
-// What goes out in the next outbound slot ts: the burst, its CACH and for voice A the embedded LC (else NULL)
+// What goes out in the next outbound slot ts: the burst, its CACH and what bs_queue takes as emb_lc, for voice A the
+// embedded LC and for voice F its field (else NULL)
 void bsOutboundNext(bsOutbound_t *o, int8_t ts, uint32_t now_ms, dmr_tx_burst_t *out, dmr_cach_t *cach,
 		    const uint8_t **emb_lc);
 
 // The slot as sent, for a modem that only modulates (the HR_C6000's physical layer mode, modem-hrc6000.md 9.1): the
 // CACH (24 bits) then the 264-bit burst, most significant bit of byte 0 first. Voice with BS voice sync on A, the EMB
-// and emb_lc's fragments on B-E (emb_lc: the superframe's embedded LC, NULL: null fragments); data and control bursts
-// coded by rate with BS data sync, a voice LC header / terminator without parity (host_crc false) given its RS(12,9).
-// cach NULL: TC from ts, AT 0. Returns false when the burst couldn't be coded and the idle message went out instead.
+// and emb_lc's fragments on B-E (emb_lc: the superframe's embedded LC, NULL: null fragments), emb_lc's first 4 bytes
+// on F; data and control bursts coded by rate with BS data sync, a voice LC header / terminator without parity
+// (host_crc false) given its RS(12,9). cach NULL: TC from ts, AT 0. Returns false when the burst couldn't be coded
+// and the idle message went out instead.
 #define BS_RAW_SLOT_BYTES	36
 bool bsOutboundRawSlot(const dmr_tx_burst_t *b, const dmr_cach_t *cach, int8_t ts, uint8_t cc, const uint8_t *emb_lc,
 		       uint8_t *out);

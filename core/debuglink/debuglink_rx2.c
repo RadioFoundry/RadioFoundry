@@ -80,7 +80,7 @@ size_t debuglink_cmd_rx2(const uint8_t *req, uint16_t len, uint8_t *out, size_t 
 	}
 	if (req[0] == DL_RX2_OP_RESTART) {
 		dlog("debuglink: second receiver restart");
-		op();
+		r->restart();
 	} else {
 		dlog("debuglink: bridging the cable to the second receiver in %u ms", (unsigned)RX2_BRIDGE_DELAY_MS);
 		bridge_pending = true;

@@ -43,6 +43,16 @@ bool hal_crash_code_addr(uint32_t a)
 		(a >= (uint32_t)(uintptr_t)__ramfunc_start && a < (uint32_t)(uintptr_t)__ramfunc_end);
 }
 
+// No stack guard on this core: the test's assertion follows
+void hal_crash_stack_probe(void)
+{
+}
+
+bool hal_crash_stack_guarded(void)
+{
+	return false;
+}
+
 void hal_crash_restart(void)
 {
 	hrc_restart();

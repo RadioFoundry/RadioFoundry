@@ -394,6 +394,12 @@ static void test_no_flash(void)
 	CHECK(codeplug_channel_count() == 3);
 	channel_t ch;
 	CHECK(codeplug_channel(1, &ch) && ch.rx_hz == 433500000 && ch.bw == RADIO_BW_12K5 && ch.rx_only);
+	// A radio that transmits on 902-928 MHz and only receives where the built-ins are: none, not channels it can't
+	// transmit on
+	bands[0] = (band_t){ 902000000, 928000000, true };
+	bands[1] = (band_t){ 16000000, 575000000, false };
+	CHECK(codeplug_init() == CODEPLUG_BUILTIN);
+	CHECK(codeplug_channel_count() == 0 && !codeplug_channel(1, &ch));
 	bands[0] = saved[0];
 	bands[1] = saved[1];
 	flash.size = IMAGE_SIZE;
@@ -868,6 +874,49 @@ static void test_aprs_records(void)
 	      a.path[0][0] == '\0');
 	CHECK(!codeplug_aprs(4, &a) && !codeplug_aprs(5, &a) && !codeplug_aprs(6, &a));	// 6: erased
 	CHECK(!codeplug_aprs(0, &a) && !codeplug_aprs(CODEPLUG_APRS_CONFIGS + 1, &a));
+
+	// The symbol's two forms: table 0 or 1 with the character - 0x21 (the CPS, qdmr), or two characters (our earlier
+	// records, and an overlay)
+	static const struct {
+		uint8_t table, code;
+		char sym_table, sym_code;
+	} sym[] = {
+		{ 0, 0, '/', '!' }, { 0, 58, '/', '[' }, { 0, 93, '/', '~' }, { 1, 29, '\\', '>' },
+		{ 0, 94, 0, 0 }, { 0, 0xFF, 0, 0 }, { 1, 0xDF, 0, 0 },	// no such symbol
+		{ '/', '[', '/', '[' }, { '\\', 'k', '\\', 'k' }, { '3', '#', '3', '#' }, { 'A', 'k', 'A', 'k' },
+	};
+	for (unsigned i = 0; i < sizeof(sym) / sizeof(sym[0]); i++) {
+		aprs_rec(1)[0x1D] = sym[i].table;
+		aprs_rec(1)[0x1E] = sym[i].code;
+		CHECK(codeplug_aprs(1, &a) && a.sym_table == sym[i].sym_table && a.sym_code == sym[i].sym_code);
+	}
+	// The path 0x00 padded, as the CPS writes it (put_aprs pads with spaces, as our earlier versions did), and an empty one
+	memcpy(&aprs_rec(1)[0x0F], "WIDE1\0\x01Q0TEST\x0F", 14);
+	CHECK(codeplug_aprs(1, &a) && strcmp(a.path[0], "WIDE1-1") == 0 && strcmp(a.path[1], "Q0TEST-15") == 0);
+	memset(&aprs_rec(1)[0x16], 0, 7);
+	CHECK(codeplug_aprs(1, &a) && strcmp(a.path[0], "WIDE1-1") == 0 && a.path[1][0] == '\0');
+	// The frequency's form follows the symbol table byte: BCD in our earlier form, an overlay's too; binary in the CPS's,
+	// where a word above 999.99999 MHz is BCD an earlier version put there
+	static const struct {
+		uint8_t b[4];
+		uint32_t cps, ours;
+	} f[] = {
+		{ { 0x58, 0x52, 0xDC, 0x00 }, 144390000u, 0 }, { { 0x80, 0xF2, 0xDC, 0x00 }, 144800000u, 0 },
+		{ { 0x31, 0x23, 0x90, 0x02 }, 430006250u, 29023310u },
+		{ { 0x00, 0x00, 0x96, 0x02 }, 433848320u, 29600000u },
+		{ { 0xFF, 0xE0, 0xF5, 0x05 }, 999999990u, 0 }, { { 0x00, 0xE1, 0xF5, 0x05 }, 0, 0 },
+		{ { 0x00, 0x90, 0x43, 0x14 }, 144390000u, 144390000u }, { { 0x00, 0x00, 0x00, 0x06 }, 60000000u, 60000000u },
+		{ { 0x99, 0x99, 0x99, 0x99 }, 999999990u, 999999990u }, { { 0x0A, 0x70, 0x55, 0x14 }, 0, 0 },	// not BCD
+		{ { 0, 0, 0, 0 }, 0, 0 }, { { 0xFF, 0xFF, 0xFF, 0xFF }, 0, 0 },
+	};
+	static const uint8_t tables[] = { 0, 1, 2, 0x20, 0xFF, '/', '\\', '3', 'A' };
+	for (unsigned i = 0; i < sizeof(f) / sizeof(f[0]); i++) {
+		memcpy(&aprs_rec(1)[0x37], f[i].b, 4);
+		for (unsigned t = 0; t < sizeof(tables); t++) {
+			aprs_rec(1)[0x1D] = tables[t];
+			CHECK(codeplug_aprs(1, &a) && a.tx_hz == (tables[t] <= 1 ? f[i].cps : f[i].ours));
+		}
+	}
 	// The boot text (two 16-byte lines at EEPROM 0x7540), padding dropped
 	put_name(&image[EE + 0x7540], "Welcome");
 	put_name(&image[EE + 0x7550], "Q0TEST");
