@@ -134,12 +134,14 @@ test("crash record: both pages that send it say so", () => {
 
 test("crash record: read with the probe, only from a build that has the crash log; in the user's report, not in the trail", async () => {
 	diag.reset();
-	const radio = (features, reply) => {
+	// uid: the chip ID's first byte (null: a build that doesn't give it)
+	const radio = (features, reply, uid = 1) => {
 		const link = new Link({}), asked = [];
 		link.request = async (cmd, payload) => {
 			asked.push([cmd, ...(payload || [])]);
 			if (cmd === CMD.VERSION) return new TextEncoder().encode(`board=Radio-1\ngit=5277f73a\nfeatures=${features}\n`);
 			if (cmd === CMD.GET_VIEW) return reply();
+			if (cmd === CMD.INFO_CHIP && uid !== null) return Uint8Array.from({ length: 29 }, (_, i) => (i === 6 ? uid : 0));
 			throw new LinkError("not here");
 		};
 		return { link, views: () => asked.filter((a) => a[0] === CMD.GET_VIEW) };
@@ -157,6 +159,23 @@ test("crash record: read with the probe, only from a build that has the crash lo
 	for (const reply of [() => new TextEncoder().encode("crash.built=1\ncrash.valid=0"), () => { throw new LinkError("no answer"); }]) {
 		assert.equal((await probe(radio("CRASH_LOG", reply).link)).git, "5277f73a");
 		assert.equal(diag.crashRecord().length, 3);
+	}
+	// another radio, read without a reload: the first one's record is not its own
+	const other = radio("CRASH_LOG", () => new TextEncoder().encode("crash.built=1\ncrash.valid=0"));
+	const req = other.link.request;
+	other.link.request = async (cmd, payload) => (cmd === CMD.VERSION
+		? new TextEncoder().encode("board=Radio-2\ngit=5277f73a\nfeatures=CRASH_LOG\n") : req(cmd, payload));
+	assert.equal((await probe(other.link)).board, "Radio-2");
+	assert.deepEqual(diag.crashRecord(), []);
+	assert.equal(diag.report().crash, undefined);
+	// the same model: told apart by the chip ID, and one without a chip ID is never taken for the radio read before
+	const none = () => new TextEncoder().encode("crash.built=1\ncrash.valid=0");
+	await probe(radio("CRASH_LOG", () => new TextEncoder().encode(view(CRASH))).link);
+	await probe(radio("CRASH_LOG", none, 2).link);
+	assert.deepEqual(diag.crashRecord(), [], "another chip ID");
+	for (const [uid, kept] of [[null, 3], [null, 0]]) {
+		await probe(radio("CRASH_LOG", kept ? () => new TextEncoder().encode(view(CRASH)) : none, uid).link);
+		assert.equal(diag.crashRecord().length, kept, "no chip ID: only its own record");
 	}
 	diag.reset();
 });

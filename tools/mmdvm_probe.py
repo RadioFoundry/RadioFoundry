@@ -7,10 +7,12 @@
                    [--order mmdvmhost|mode-first] [--quiet-commands]
 
 Sends GET_VERSION and GET_STATUS and prints the answers. The first MMDVM frame puts the radio in hotspot mode (it
-takes the DMR modem from the call stack); it goes back to normal 20 s after the last frame. With --config it also
-sends SET_CONFIG (simplex, DMR, the color code), with --freq SET_FREQ (RX = TX), then SET_MODE DMR, and checks each
-is ACKed. --status N polls GET_STATUS N times, 250 ms apart, as a standard host does; after a configuration every status
-must still show the DMR state (the configuration stuck). Exit status 0 when every request was answered as expected.
+takes the DMR modem from the call stack); it goes back to normal when the port closes, or 20 s after the last frame.
+With --freq and fewer than 20 status polls it stays in hotspot mode where the port shows no close (a programming cable,
+--no-dtr): press OK on the radio. With --config it also sends SET_CONFIG (simplex, DMR, the color code), with --freq
+SET_FREQ (RX = TX), then SET_MODE DMR, and checks each is ACKed. --status N polls GET_STATUS N times, 250 ms apart, as a
+standard host does; after a configuration every status must still show the DMR state (the configuration stuck). Exit
+status 0 when every request was answered as expected.
 
 --no-dtr opens the port with DTR cleared, as a host on Windows may (docs/spec/mmdvm-protocol.md 5.1, test
 T-USB-2): the radio must answer and keep its configuration all the same.

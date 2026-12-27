@@ -1896,7 +1896,7 @@ static void testConfirmedRx(void)
 	{
 		b[0].payload[10] = crc >> 8;
 		b[0].payload[11] = crc & 0xFF;
-		if (dmrDataCheckCRC16(b[0].payload, 0xCC)) break;
+		if (dmr_crc16_ok(b[0].payload, DMR_CRC_MASK_DATA_HDR)) break;
 	}
 	dmrDataServiceGetStats(&st);
 	uint32_t errors = st.rxCrcErrors;
