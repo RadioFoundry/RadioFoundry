@@ -85,7 +85,7 @@ def test_m17_voice_rx(radio, sdr_bench, pytestconfig):
         radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
         radio.link.dmr_fields(mode="m17")
         v0 = radio.wait_for(lambda x: x.get("mode") == "m17" and x.get("m17.on") == "1", 3.0,
-                            sections=("core", "m17"), what="M17 on the VFO")
+                            sections=("core", "m17", "m17_voice"), what="M17 on the VFO")
         if (as_int(v0.get("m17.fit")) or 0) & AIR_FIT_RX == 0:
             skip("no_hw", "the radio's air interface can't receive M17")
         if v0.get("m17.voice_mem") != "1":
@@ -97,7 +97,7 @@ def test_m17_voice_rx(radio, sdr_bench, pytestconfig):
             done = tx.wait(n / BAUD + 30)
             assert not done.get("cut"), done
         v1 = radio.wait_for(lambda x: (as_int(x.get("m17v.rx_frames")) or 0) >= c0["m17v.rx_frames"] + MIN_RX_FRAMES
-                            and x.get("state") == "idle", 5.0, sections=("core", "m17"),
+                            and x.get("state") == "idle", 5.0, sections=("core", "m17", "m17_voice"),
                             what="M17 voice received and the radio back to idle")
         c1 = m17v_counts(v1)
         print(f"\nm17 voice rx from {path}: symbols {n}, m17v {c0} -> {c1}")

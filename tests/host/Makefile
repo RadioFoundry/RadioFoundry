@@ -729,6 +729,14 @@ m17MessageDebugTestNoPacket: m17MessageDebugTestNoPacket.c $(CORE)/debuglink/deb
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DCONFIG_M17=1 -DCONFIG_M17_PACKET=0 -o $@ m17MessageDebugTestNoPacket.c \
 		$(CORE)/debuglink/debuglink_view_m17.c $(CORE)/debuglink/dl_fmt.c
 
+# The M17 view sections at their widest values, voice and packets built, against a debug link reply's room
+TESTS   += m17ViewTest
+M17VIEW := $(CORE)/debuglink/debuglink_view_m17.c $(CORE)/debuglink/debuglink_view_m17_rx.c $(CORE)/debuglink/dl_fmt.c
+m17ViewTest: m17ViewTest.c $(M17VIEW) $(wildcard $(CORE)/m17/*.h) $(CORE)/radio/radio_m17.h $(CORE)/debuglink/debuglink.h \
+             $(CORE)/debuglink/dl_fmt.h $(CORE)/debuglink/dl_frame.h $(M17_CODEC_HEADERS)/c2fx.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -I$(M17_CODEC_HEADERS) -Wshadow -DCONFIG_M17=1 -DCONFIG_M17_PACKET=1 -DCONFIG_M17_VOICE=1 \
+		-o $@ m17ViewTest.c $(M17VIEW)
+
 # Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR
 # included, and the air modes with DMR. With the detour, whose return covers the YSF settings too
 TESTS   += radioCoreTestAir

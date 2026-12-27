@@ -235,7 +235,7 @@ Known limits, both under investigation:
 
 Practical notes: the programming cable kills the microphone, and the debug link runs over it. Polling the debug
 link during a call blocks PTT, so read counters after the call. `view` keeps the M17 receive counters after the
-call (`m17v.rx_*`, `m17v.last_*`, `rx_own`, `spk_reprimes`).
+call (section `m17_voice`: `m17v.rx_*`, `m17v.last_*`, `rx_own`, `spk_reprimes`).
 
 ## NXDN Scrambler interoperability
 
