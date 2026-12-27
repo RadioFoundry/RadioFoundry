@@ -110,7 +110,8 @@ MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_
 # The image's one HR_C chip: its description is a constant (hrc_chip in hrc.h), and the link leaves out the shared code
 # for what only the other chip does
 MCU_DEFS += $(foreach c,hrc5000 hrc6000,$(if $(filter drivers/modem/$(c),$(BOARD_DIRS)),-DRFOUNDRY_HRC_CHIP=$(c)_chip))
-MCU_DEFS += -DRFOUNDRY_HRC_VOICE_AT_TICKS=$(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),1,0)
+MCU_DEFS += $(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=1)
+MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=0)
 # APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
 # AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
 # for APRS (its buffers cost about 6.5 KB of RAM)
