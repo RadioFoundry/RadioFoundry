@@ -14,6 +14,7 @@
 #include "board.h"
 #include "hal_time.h"
 #include "radio/radio.h"
+#include "codeplug/codeplug_modes.h"
 #include "dmr/ipGateway.h"
 #include "debuglink/dl_fmt.h"
 
@@ -143,7 +144,11 @@ static int set_mode(const char *mode, const char *pb)
 		return -RIG_EINVAL;	// FM is all the radio's analog side does
 	}
 #if CONFIG_DMR
-	if (view->ch.mode == RADIO_MODE_DMR) {
+	if (view->ch.mode != RADIO_MODE_FM) {
+		// A channel stored as P25, NXDN, YSF or trunked keeps its mode, unless a frequency just set leaves it for the VFO
+		if ((view->ch.kind != CODEPLUG_KIND_NONE) && ((hal_millis() - pending_ms) >= FREQ_HOLD_MS)) {
+			return -RIG_ERJCTED;
+		}
 		radio_req_mode(RADIO_MODE_FM);
 	}
 #endif
