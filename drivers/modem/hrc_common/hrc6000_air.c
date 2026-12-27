@@ -49,6 +49,10 @@
 #define COPY_HALF_BYTES	(2u * HRC6000_AIR_COPY_HALF)
 #define SAMPLE_US	125u	// 8 kHz
 #define HALF		HRC6000_AIR_COPY_HALF
+#define OWN_READ	32u	// samples a read of the board's own tap (on the modem task's stack) ...
+#define OWN_READS	16u	// ... and reads a poll at most: 64 ms, all the tap holds
+// The session receives through a tap of the board's own (only with air_tx_only: the link leaves it out of the others)
+#define OWN_TAP(a)	(hrc_chip((a)->dev)->air_tx_only && (a)->own_tap)
 // The copy's sign against the carrier: positive = above it, as hal_baseband.h has it (10.6)
 #define COPY_SIGN	1
 
@@ -193,8 +197,10 @@ uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, con
 	uint32_t f = chip_fit(p, chip, copy_only);
 
 	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing,
-	// unless no provider sends it (a receive-only shape)
-	if ((f != 0 || (p != NULL && air_shape_rx_only(p->shape))) && (f & AIR_FIT_RX) == 0 && tap != NULL) {
+	// unless no provider sends it (a receive-only shape).
+	// A board's own tap must run at the copy's rate, 8 kHz: a tap at another gives no receive
+	if ((f != 0 || (p != NULL && air_shape_rx_only(p->shape))) && (f & AIR_FIT_RX) == 0 && tap != NULL &&
+	    tap->rx_rate_hz == HRC6000_AIR_COPY_HZ) {
 		f |= air_softmodem_rx_fit(p, tap);
 	}
 	return f;
@@ -396,7 +402,7 @@ static void copy_restore(hrc6000_air_t *a, bool chip)
 static void dmr_setup(hrc6000_air_t *a)
 {
 	w(a, R_SLOT_CTL, CTL_NONE);
-	w(a, R_MODE, a->dev->chip->dmr_mode(false));
+	w(a, R_MODE, hrc_chip(a->dev)->dmr_mode(false));
 	write_pattern(a, hrc_ms_data_sync);
 	w(a, R_L2_CTL, L2_PASSIVE);
 }
@@ -455,16 +461,17 @@ static void take_half(hrc6000_air_t *a, uint32_t t)
 // Receive (10.2). The timing starts again: the next chunk is a gap, FREE_RUN until a sync
 static void rx_setup(hrc6000_air_t *a)
 {
-	if (a->rx_copy) {
+	if (a->rx_copy && !OWN_TAP(a)) {
 		copy_on(a);	// receive through the FM copy (10.6); the soft modem starts over at its gap
 		return;
 	}
+	a->own_flush = OWN_TAP(a);
 	w(a, R_SLOT_CTL, CTL_NONE);
 	w(a, R_MODE, MODE_PHY_RX);
 	if (a->rx_on) {
 		write_pattern(a, a->p->sync[a->sync_id].syms);
 	}
-	if (a->dev->chip->sync_reg) {
+	if (hrc_chip(a->dev)->sync_reg) {
 		w(a, R_SYNC_TYPE, SYNC_CMP_ALL);	// a chip without 0x5F runs its comparators as reset left them
 	}
 	w(a, R_L2_CTL, L2_PHY_RX);
@@ -756,11 +763,12 @@ void hrc6000_air_init(hrc6000_air_t *a, hrc_t *dev, const hrc6000_dmr_ops_t *ops
 	a->sm = sm;
 	a->tap_desc = sm != NULL ? tap : NULL;
 	a->copy_only = copy_only;
+	a->own_tap = a->tap_desc != NULL && hrc_chip(dev)->air_tx_only;
 }
 
 bool hrc6000_air_tap_start(hrc6000_air_t *a)
 {
-	if (a->open || a->tap || a->tap_desc == NULL) {
+	if (a->open || a->tap || a->tap_desc == NULL || OWN_TAP(a)) {
 		return false;
 	}
 	lock(a);
@@ -822,6 +830,57 @@ static void sm_out(const air_chunk_t *c, void *ctx)
 	}
 }
 
+// The board's own tap runs while the session receives; each start is a new signal to the soft modem. The poll's task is
+// above every task that closes a session, so no close runs inside a start (one that waits for a lock lends its holder
+// the priority): hrc6000_air_own_stop sees own_run as it is
+static void own_tap_run(hrc6000_air_t *a, bool on)
+{
+	if (on == a->own_run) {
+		return;
+	}
+	if (on) {
+		a->own_flush = a->own_timed = false;
+		air_softmodem_rx_reset(a->sm);
+		a->own_run = a->tap_desc->rx_start();
+	} else {
+		a->tap_desc->rx_stop();
+		a->own_run = false;
+	}
+}
+
+// What the board's tap holds, through the soft modem. The soft modem sees a hole by the samples' times
+static void own_tap_samples(hrc6000_air_t *a)
+{
+	int16_t s[OWN_READ];
+
+	if (a->own_flush && a->own_run) {
+		// After a retune: what the tap holds is the old channel's, and so is the soft modem's lock
+		a->own_flush = a->own_timed = false;
+		for (uint8_t i = 0; i < OWN_READS; i++) {
+			(void)a->tap_desc->rx_read(s, OWN_READ);	// 0 past a hole too, with more behind it
+		}
+		air_softmodem_rx_reset(a->sm);
+		return;
+	}
+	for (uint8_t i = 0; i < OWN_READS && a->open && a->own_run; i++) {
+		uint32_t t0 = now(a), t = a->tap_desc->rx_time_us();	// before the read: a hole can follow it
+		uint16_t n = a->tap_desc->rx_read(s, OWN_READ);
+		if (n == 0) {
+			return;
+		}
+		int32_t miss = (int32_t)(t - a->own_next);
+		if (a->own_timed && (miss >= (int32_t)SAMPLE_US || miss <= -(int32_t)SAMPLE_US)) {
+			a->st.overruns++;	// the tap lost samples; the soft modem sees it too
+		}
+		a->own_next = t + (uint32_t)n * SAMPLE_US;
+		a->own_timed = true;
+		air_softmodem_rx(a->sm, s, n, t);
+		a->st.halves++;
+		a->st.modem_us += now(a) - t0;
+		a->st.modem_span_us += (uint32_t)n * SAMPLE_US;
+	}
+}
+
 // Copy samples the interrupt put in the ring, through the soft modem a half at a time (each has its own time stamp
 // and gap flag)
 static void rx_samples(hrc6000_air_t *a)
@@ -854,12 +913,12 @@ static void rx_samples(hrc6000_air_t *a)
 
 bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
-	uint32_t f = hrc6000_air_fit_tap(p, a->dev->chip, a->tap_desc, a->copy_only);
+	uint32_t f = hrc6000_air_fit_tap(p, hrc_chip(a->dev), a->tap_desc, a->copy_only);
 
 	if (f == 0 || cb == NULL || a->open || a->tap) {
 		return false;
 	}
-	bool copy = (chip_fit(p, a->dev->chip, a->copy_only) & AIR_FIT_RX) == 0 && (f & AIR_FIT_RX) != 0;
+	bool copy = (chip_fit(p, hrc_chip(a->dev), a->copy_only) & AIR_FIT_RX) == 0 && (f & AIR_FIT_RX) != 0;
 	if (copy && (!air_softmodem_rx_open(a->sm, p, HRC6000_AIR_COPY_HZ, a->tap_desc->rx_counts_per_khz,
 					       a->tap_desc->rx_slope_hz, sm_out, a) ||
 		     !air_softmodem_rx_path(a->sm, a->tap_desc))) {
@@ -905,7 +964,9 @@ void hrc6000_air_close(hrc6000_air_t *a, bool chip)
 		if (a->tx != HRC6000_AIR_RX) {
 			tx_stop(a, now(a), chip);	// its TX_DONE goes nowhere: the session ends
 		}
-		copy_restore(a, chip);
+		if (!OWN_TAP(a)) {
+			copy_restore(a, chip);
+		}
 		if (chip) {
 			dmr_setup(a);
 		}
@@ -915,6 +976,13 @@ void hrc6000_air_close(hrc6000_air_t *a, bool chip)
 		a->rec_tail = a->rec_head;
 	}
 	unlock(a);
+}
+
+void hrc6000_air_own_stop(hrc6000_air_t *a)
+{
+	if (!a->open && OWN_TAP(a)) {
+		own_tap_run(a, false);
+	}
 }
 
 void hrc6000_air_rx_restart(hrc6000_air_t *a)
@@ -980,7 +1048,11 @@ void hrc6000_air_poll(hrc6000_air_t *a)
 		}
 	}
 	unlock(a);
-	if (a->open && a->rx_copy && !a->rx_paused && a->tx == HRC6000_AIR_RX) {
+	if (a->open && a->rx_copy && OWN_TAP(a)) {
+		// Off from the first chunk queued, as the copy's halves are dropped then (rx_samples)
+		own_tap_run(a, !a->rx_paused && a->tx == HRC6000_AIR_RX && txq_count(a) == 0);
+		own_tap_samples(a);
+	} else if (a->open && a->rx_copy && !a->rx_paused && a->tx == HRC6000_AIR_RX) {
 		rx_samples(a);
 	}
 	while (a->open && a->ev_tail != a->ev_head) {
@@ -1047,8 +1119,8 @@ bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 		w(a, R_MODE, MODE_PHY_TX);
 		// The chip's own transmission start (the HR_C6000's: the access policy and its encoder start, 0x22 = 0x86);
 		// a chip whose vocoder runs on the MCU (the HR_C5000) has none, and gets the access policy alone
-		if (a->dev->chip->tx_begin != NULL) {
-			a->dev->chip->tx_begin(a->dev, ACCESS_IMPOLITE);
+		if (hrc_chip(a->dev)->tx_begin != NULL) {
+			hrc_chip(a->dev)->tx_begin(a->dev, ACCESS_IMPOLITE);
 		} else {
 			w(a, R_ACCESS0, 0x00);
 			w(a, R_ACCESS1, ACCESS_IMPOLITE);

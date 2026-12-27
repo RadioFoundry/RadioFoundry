@@ -155,7 +155,8 @@ python3 tools/rfoundry_snmp.py get 12.0.39.21 sysName.0
 python3 tools/tftp_client.py ...                     # tftp.md
 ```
 
-`sudo tools/rfoundry_ppp.sh --stop` hangs up (LCP Terminate); the radio goes back to the serial protocols.
+`sudo tools/rfoundry_ppp.sh --stop [PORT]` hangs up (LCP Terminate), only the link on PORT when given, and returns once
+pppd has let go of the port (up to 10 s); the radio goes back to the serial protocols.
 
 ## 6. Throughput at 115200 baud
 

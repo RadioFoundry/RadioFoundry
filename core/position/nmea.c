@@ -72,8 +72,8 @@ static bool coord(const char *s, size_t n, char hemi, bool lon, int32_t *out)
 	if (min_e5 >= 6000000u || deg > (lon ? 180u : 90u)) {
 		return false;
 	}
-	int64_t e7 = (int64_t)deg * 10000000 + ((int64_t)min_e5 * 10000000) / 6000000;
-	if (e7 > (lon ? 1800000000 : 900000000)) {
+	uint32_t e7 = deg * 10000000u + min_e5 * 5u / 3u;	// min_e5 x 1e7 / 6e6, reduced to fit 32 bits
+	if (e7 > (lon ? 1800000000u : 900000000u)) {
 		return false;	// 90 degrees and some minutes
 	}
 	bool neg;
@@ -84,7 +84,7 @@ static bool coord(const char *s, size_t n, char hemi, bool lon, int32_t *out)
 	} else {
 		return false;
 	}
-	*out = (int32_t)(neg ? -e7 : e7);
+	*out = neg ? -(int32_t)e7 : (int32_t)e7;
 	return true;
 }
 

@@ -67,7 +67,11 @@ class Site:
 		self.strict = strict
 		self.log = log
 		self.warnings = []
-		self.i18n_dir = i18n_dir	# site/i18n unless given (a test's languages)
+		problems = i18n.check(i18n_dir)	# before load(), which can't read a malformed catalog
+		if problems and strict:
+			raise repo.SourceError("the language catalogs have problems:\n" + "\n".join(problems))
+		for problem in problems:
+			self.warn(problem)
 		self.i18n = i18n.load(i18n_dir)
 		self.tpl = tmpl.Templates(repo.path("site", "templates"), self.i18n.t)
 		self.shots = shots.Shots()
@@ -415,8 +419,6 @@ class Site:
 		self.write(".nojekyll", "")
 		self.check_screenshots()
 		self.check_links()
-		for problem in i18n.check(self.i18n_dir):
-			self.warn(problem)
 		missing = self.i18n.unused_check()
 		if missing:
 			self.warn("keys missing from the %s catalog: %s" % (self.i18n.default, ", ".join(missing)))
@@ -795,7 +797,7 @@ class Site:
 			  "tools", scripts=scripts, nav="tools")
 
 	def satellite_tle_page(self, lang):
-		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.satellite.", "flash.err.no_serial")), ensure_ascii=False).replace("</", "<\\/")
+		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.satellite.", "flash.err.", "flash.c7.connect.all_ports")), ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/tletool.js?v=%s"></script>' % (strings, self.asset_version))
 		self.page(lang, "tools/satellite/index.html", self.t(lang, "tools.satellite.title"),
@@ -804,7 +806,7 @@ class Site:
 	def support_pages(self, lang):
 		"""Support: the FAQ, the reminder to update, and the support download (static/js/supportpage.js) with the About
 		page as the way without a computer (docs/spec/support-info.md)."""
-		strings = json.dumps(self.i18n.subset(lang, ("support.dl.", "flash.err.", "flash.net.", "flash.part.incomplete", "flash.progress.", "flash.stay_on_page", "flash.stop")),
+		strings = json.dumps(self.i18n.subset(lang, ("support.dl.", "flash.err.", "flash.c7.connect.all_ports", "flash.net.", "flash.part.incomplete", "flash.progress.", "flash.stay_on_page", "flash.stop")),
 				     ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/supportpage.js?v=%s"></script>' % (strings, self.asset_version))
@@ -846,7 +848,7 @@ class Site:
 		return href
 
 	def codeplug_page(self, lang):
-		strings = json.dumps(self.i18n.subset(lang, ("editor.", "flash.part.", "flash.net.", "report.", "flash.progress.", "flash.stay_on_page", "flash.stop")), ensure_ascii=False).replace("</", "<\\/")
+		strings = json.dumps(self.i18n.subset(lang, ("editor.", "flash.c7.connect.all_ports", "flash.part.", "flash.net.", "report.", "flash.progress.", "flash.stay_on_page", "flash.stop")), ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   # the searchable lists (editor/combo.js): a classic script, ahead of the editor's module
 			   '<script src="{{root}}static/vendor/tom-select/tom-select.complete.min.js?v=%s"></script>'

@@ -8,12 +8,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
+import { concat, fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
 import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
 import { verify, segments, forDevBuild, ManifestError } from "../static/js/flasher/manifest.js";
 import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
-import { Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
+import { CMD, Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
 import { zip, unzip } from "../static/js/flasher/zip.js";
 import * as vendorfile from "../static/js/flasher/vendorfile.js";
@@ -863,6 +863,89 @@ test("big reads: 32 KB from RadioFoundry, and whatever an older build gives (204
 	assert.deepEqual(r.data, radio.spi.subarray(0x1000, 0x11000));
 });
 
+// READ_MEM changes nothing on the radio: a reply lost once is asked for again (the codec read back came out empty)
+test("a flash read over the debug link goes on after one lost reply", async () => {
+	const { radio } = await simulated("rfoundry");
+	const s = radio.serialStream(), write = s.write.bind(s);
+	let reads = 0;
+	s.write = async (f) => {
+		await write(f);
+		if (f[2] === CMD.READ_MEM && ++reads === 2) s.clear();
+	};
+	const link = new Link(s, { timeout: 50 });
+	assert.deepEqual(await link.readMem(0x08000000, 0x1000), radio.flash.slice(0, 0x1000));
+	assert.equal(reads, 6, "the lost piece asked again once");
+});
+
+// A failed codeplug read waits out a late answer, but a port that never goes quiet (another device's output) doesn't hold
+// a probe for long, however many tries it takes
+test("a codeplug probe on a port that never goes quiet fails within seconds", async () => {
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {} };
+	const noise = setInterval(() => (s.buf = concat(s.buf, new Uint8Array(8))), 50);
+	try {
+		const link = new Link(s, { timeout: 100 }), t0 = Date.now();
+		await assert.rejects(link.cpsRead(1, 0, 16, 3, { probe: true }), LinkError);
+		assert.ok(Date.now() - t0 < 6000, `${Date.now() - t0} ms`);	// three tries with their waits, then 1.5 s
+	} finally {
+		clearInterval(noise);
+	}
+});
+
+// A probe refused on a later try drains what the earlier tries may still bring as briefly as one never answered
+test("a codeplug probe refused on a later try on a noisy port ends within seconds", async () => {
+	let writes = 0, noise = null;
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {
+			if (++writes < 2) return;
+			s.buf = new Uint8Array([0x2D]);	// refused, then a port that never goes quiet
+			noise ??= setInterval(() => (s.buf = concat(s.buf, new Uint8Array(8))), 50);
+		} };
+	try {
+		const link = new Link(s, { timeout: 100 }), t0 = Date.now();
+		assert.equal(await link.cpsRead(1, 0, 16, 3, { probe: true }), null);
+		assert.ok(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);	// one retry wait, then 1.5 s
+	} finally {
+		clearInterval(noise);
+	}
+});
+
+// A probe a radio answered on a later try, on a port that goes on sending, still ends within seconds
+test("a codeplug probe answered on a later try on a noisy port ends within seconds", async () => {
+	let writes = 0, noise = null;
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {
+			if (++writes < 2) return;
+			s.buf = new Uint8Array([0x52, 0, 4, 1, 2, 3, 4]);
+			noise ??= setInterval(() => (s.buf = concat(s.buf, new Uint8Array(8))), 50);
+		} };
+	try {
+		const link = new Link(s, { timeout: 100 }), t0 = Date.now();
+		assert.deepEqual([...await link.cpsRead(1, 0, 4, 3, { probe: true })], [1, 2, 3, 4]);
+		assert.ok(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);	// one retry wait, then 1.5 s
+	} finally {
+		clearInterval(noise);
+	}
+});
+
+
+// A read of more than one try (a backup that goes on after it) waits for the late answer to end however long it runs,
+// so the next read doesn't take its tail
+test("a codeplug read that goes on after a failure waits out a long late answer", async () => {
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {} };
+	const t0 = Date.now(), until = t0 + 3500;
+	const noise = setInterval(() => { if (Date.now() < until) s.buf = concat(s.buf, new Uint8Array(8)); }, 50);
+	try {
+		const link = new Link(s, { timeout: 100 });
+		await assert.rejects(link.cpsRead(1, 0, 16, 2), LinkError);
+		assert.ok(Date.now() >= until, `ended ${until - Date.now()} ms before the answer did`);
+		assert.equal(s.buf.length, 0);
+	} finally {
+		clearInterval(noise);
+	}
+});
+
 // adapter.js SHORT_REPLY: what a reply has past the 1024 bytes of the port's input queue, where every 0xFF takes two, is lost
 test("the radio's own USB port in a browser that cuts long replies: codeplug and flash reads go on in short ones", async () => {
 	const { radio } = await simulated("rfoundry");
@@ -1203,10 +1286,12 @@ test("a codeplug read outlasts a radio that goes quiet for a few seconds", async
 	const dead = stream(Infinity);
 	await assert.rejects(new Link(dead, { timeout: 1 }).cpsRead(1, 0x870000, 4, 2), /no answer to a codeplug read at 0x870000/);
 	assert.equal(dead.sent, 2);
-	// a probe asks once: a radio that isn't there is not waited for
-	const probeOnce = stream(Infinity);
-	await assert.rejects(new Link(probeOnce, { timeout: 1 }).cpsRead(9, 0, 4, 1));
-	assert.equal(probeOnce.sent, 1);
+	// one try asks once: a radio that isn't there is asked no more, probe or not
+	for (const opts of [undefined, { probe: true }]) {
+		const once = stream(Infinity);
+		await assert.rejects(new Link(once, { timeout: 1 }).cpsRead(9, 0, 4, 1, opts));
+		assert.equal(once.sent, 1);
+	}
 });
 
 // app.js needs the DOM, so its source is checked: the backup after a first install hands over to the loader that the

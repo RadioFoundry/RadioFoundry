@@ -415,7 +415,7 @@ static void fm_poll(void)
 	}
 }
 
-static void task_fn(void *arg)
+static void rx2b_task(void *arg)
 {
 	(void)arg;
 #if CONFIG_CRASH_LOG
@@ -486,7 +486,7 @@ static void task_fn(void *arg)
 
 void app_start(void)
 {
-	RTOS_TASK(task_fn, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
+	RTOS_TASK(rx2b_task, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
 }
 
 // FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK): the watchdog is fed while the receiver task

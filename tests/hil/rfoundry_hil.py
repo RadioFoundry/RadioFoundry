@@ -1032,6 +1032,21 @@ class Radio:
             if self.core().get("mode") != mode:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
 
+    @contextlib.contextmanager
+    def mode_session(self, hz):
+        """The radio on hz, simplex, for a test that sets a digital mode itself (link.dmr_fields): the VFO
+        (vfo_session), or on a radio without one the HIL zone's DMR channel, where the mode is a temporary change that
+        restore() undoes."""
+        hz = int(hz)
+        if "VFO" not in self.features():
+            self._no_vfo_channel(hz)
+            yield
+            return
+        with self.vfo_session():
+            self.link.vfo_set(hz)
+            self.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
+            yield
+
     # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
     def _kept(self, state=None, clear=False):
         """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
@@ -1141,10 +1156,9 @@ class Radio:
                      "call.rx_late_entries", "voice.rx_in", "voice.rx_frames", "modem.voice", "modem.headers",
                      "modem.terminators", "modem.crc")
 
-    def _dmr_hil(self, hz, cc, ts, tg, private, note):
-        """dmr_vfo on a radio without the VFO: the HIL zone's DMR channel (set up here when no test of the session
-        declared it), its color code, slot and talk target set as temporary changes where they differ, which restore()
-        undoes. Skips when that channel isn't on hz (it is on --dmr-freq), or the HIL zone can't be made"""
+    def _no_vfo_channel(self, hz, note=""):
+        """A radio without the VFO on hz: the HIL zone's DMR channel selected (set up here when no test of the session
+        declared it). Skips when that channel isn't on hz (it is on --dmr-freq), or the HIL zone can't be made"""
         import hil_config
         import hil_zone
         cfg = hil_config.CONFIG
@@ -1161,6 +1175,11 @@ class Radio:
             wanted["dmr"] = spec
             self.hil_zone_ensure(wanted)
         self.hil_channel("dmr")
+
+    def _dmr_hil(self, hz, cc, ts, tg, private, note):
+        """dmr_vfo on a radio without the VFO: the HIL zone's DMR channel, its color code, slot and talk target set as
+        temporary changes where they differ, which restore() undoes"""
+        self._no_vfo_channel(hz, note)
         L = self.link
         v = first = self.view(["core", "dmr"])
         if (v.get("dmr.cc"), v.get("dmr.ts")) != (str(cc), str(ts)):
@@ -1655,7 +1674,7 @@ def ppp_network(radio, own_id, timeout=30.0):
         if udp is not None:
             udp.close()
         if up:
-            subprocess.run(sudo + ["sh", script, "--stop"], capture_output=True, timeout=10)
+            subprocess.run(sudo + ["sh", script, "--stop", port], capture_output=True, timeout=15)
         # pppd waits for the radio's Terminate-Ack before it lets go of the port; the debug link's first frame also
         # takes the port back from PPP (ppp.md 4)
         for _ in range(80):
@@ -2099,14 +2118,18 @@ class SdrBench:
             with open(ambe, "rb") as f:
                 req["air_ambe_hex"] = f.read().hex()
         try:
-            L.request(L.address(self.api), req, timeout=30)
-        except L.BenchLineError as e:
-            self._api_fail(e, f"a {kind} site on {carriers}")
-        st = self._site_wait(lambda s: s.get("running") and not s.get("starting")
-                             and all(m.get("registered") for m in s.get("air") or []), wait_s)
-        if st is None:
-            raise RigError(f"the bench board's {kind} site isn't running {wait_s:g} s after its start: "
-                           f"{self.site_status()}")
+            try:
+                L.request(L.address(self.api), req, timeout=30)
+            except L.BenchLineError as e:
+                self._api_fail(e, f"a {kind} site on {carriers}")
+            st = self._site_wait(lambda s: s.get("running") and not s.get("starting")
+                                 and all(m.get("registered") for m in s.get("air") or []), wait_s)
+            if st is None:
+                raise RigError(f"the bench board's {kind} site isn't running {wait_s:g} s after its start: "
+                               f"{self.site_status()}")
+        except BaseException:
+            self.site_stop()    # a site the board took but that never got ready would key for `seconds`
+            raise
         self._api_info_tx = self._api_info_rx = None      # the board started again
         return st
 
