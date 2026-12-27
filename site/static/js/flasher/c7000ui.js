@@ -66,8 +66,8 @@ let routes = null;
 const flash = () => S().radio.flash;
 // The radio's data memory, from its board profile: the SPI NOR data flash (q128), or an SPI NAND (nand) on the same bus.
 // Where the factory calibration sits is the profile's too (board.toml [flash.stub] calibration): a page of the data
-// flash's stock codeplug area ({area, page_id}), or two 4 KB copies, in the program memory and the NAND ({progmem,
-// nand, magic})
+// flash's stock codeplug area ({area, page_id}), one 4 KB sector of the data flash ({data}), or two 4 KB copies, in the
+// program memory and the NAND ({progmem, nand, magic})
 const dataMem = () => (C().boards[boardId()].data_flash === false ? "nand" : "q128");
 const calLayout = () => C().boards[boardId()].calibration || null;
 const hasCal = () => !!calLayout();
@@ -562,7 +562,9 @@ async function reopenCable(c) {
 	c.stuck = 0;
 	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
 	c.cablePort ??= c.stream?.port;		// the radio's own, not another one a try opened
-	const ports = await returnedPorts(CABLES, { port: c.cablePort, info: c.portInfo || {} });
+	// one picked from every serial port may not be in CABLES
+	const filters = c.portInfo?.usbVendorId ? [c.portInfo] : CABLES;
+	const ports = await returnedPorts(filters, { port: c.cablePort, info: c.portInfo || {} });
 	if (!ports.length) throw new Error("the cable's port is not back yet");
 	c.reopens = (c.reopens ?? -1) + 1;
 	c.stream = await SerialStream.open(ports[c.reopens % ports.length]);
@@ -1345,10 +1347,11 @@ async function codecKnown(slot) {
 
 // The factory calibration, from what was read already where it can be, else read by itself. c.calCopies: the bundle
 // parts it gives; c.calFound: whether a copy is the calibration. A data flash radio's is the page the stock codeplug area
-// names (c.calArea keeps that area for a backup without the whole data memory); a NAND radio's are the two sectors its
-// profile names, each a copy when it starts with the profile's magic.
-async function readCalibration(c, prog) {
-	const progress = (d, n) => prog.set(d, n, t("flash.c7.check.cal"));
+// names (c.calArea keeps that area for a backup without the whole data memory), or the sector its profile names, saved
+// as found and taken for the calibration unless it is blank; a NAND radio's are the two
+// sectors its profile names, each a copy when it starts with the profile's magic.
+async function readCalibration(c, prog, { signal, onRetry } = {}) {
+	const opts = { signal, onRetry, progress: (d, n) => prog.set(d, n, t("flash.c7.check.cal")) };
 	const lay = calLayout();
 	if (!lay) {
 		c.calFound = false;
@@ -1356,13 +1359,19 @@ async function readCalibration(c, prog) {
 		return;
 	}
 	if (lay.area) {
-		c.calArea = c.q128 ? c.q128.subarray(0, lay.area) : await c.stub.dump("q128", 0, lay.area, { progress });
+		c.calArea = c.q128 ? c.q128.subarray(0, lay.area) : await c.stub.dump("q128", 0, lay.area, opts);
 		const at = c7.findCalibration(c.calArea, lay);
 		c.calFound = at >= 0;
 		c.calCopies = c.calFound ? [{ file: "calibration.bin", what: "c7000-calibration", addr: at, data: c.calArea.slice(at, at + 0x1000) }] : [];
 		return;
 	}
-	const sector = async (mem, addr, whole) => (whole ? whole.slice(addr, addr + 0x1000) : await c.stub.dump(mem, addr, addr + 0x1000, { progress }));
+	if (lay.data !== undefined) {
+		const data = c.q128 ? c.q128.slice(lay.data, lay.data + 0x1000) : await c.stub.dump("q128", lay.data, lay.data + 0x1000, opts);
+		c.calFound = data.some((b) => b !== 0xFF);
+		c.calCopies = [{ file: "calibration.bin", what: "c7000-calibration", addr: lay.data, data }];
+		return;
+	}
+	const sector = async (mem, addr, whole) => (whole ? whole.slice(addr, addr + 0x1000) : await c.stub.dump(mem, addr, addr + 0x1000, opts));
 	const inNand = await c7.findNandCalibration((a) => sector("nand", a, c.q128), lay);
 	const copies = [
 		{ where: "nand", file: "calibration.bin", what: "c7000-calibration-nand", ...inNand },
@@ -1395,14 +1404,15 @@ function backupOptions(want, { firstInstall = false, text = (k) => t(`flash.c7.b
 		} }),
 		h("span", {}, h("b", {}, title), h("span", { class: "why" }, why, " ", times[k] = h("span", { "data-time": k }))), h("span"));
 	const mb = (n) => `${n / 0x100000} MB`;
-	const calSpan = calLayout()?.area || 0x2000;	// the codeplug area, or the two copies
+	const calAlone = calLayout()?.data !== undefined;
+	const calSpan = calLayout()?.area || (calAlone ? 0x1000 : 0x2000);	// the codeplug area, the one sector, or the two copies
 	const spans = { progmem: ["progmem", progSize()], cal: [dataMem(), calSpan], q128: [dataMem(), dataSize()] };
 	const refresh = () => { for (const [k, el] of Object.entries(times)) el.textContent = readTime(...spans[k]); };
 	const calInProgmem = calLayout()?.progmem !== undefined;
 	const el = h("div", {},
 		calInProgmem ? opt("progmem", t("flash.c7.check.opt_progmem_whole", { size: mb(progSize()) }), t("flash.c7.check.opt_progmem_whole_text"), firstInstall)
 			: opt("progmem", t("flash.c7.check.opt_progmem", { size: mb(progSize()) }), text("progmem"), firstInstall),
-		hasCal() ? opt("cal", t("flash.c7.check.opt_cal"), t(calInProgmem ? "flash.c7.check.opt_cal_copies_text" : "flash.c7.check.opt_cal_text"), want.q128) : null,
+		hasCal() ? opt("cal", t("flash.c7.check.opt_cal"), t(calInProgmem ? "flash.c7.check.opt_cal_copies_text" : calAlone ? "flash.c7.check.opt_cal_alone_text" : "flash.c7.check.opt_cal_text"), want.q128) : null,
 		opt("q128", t("flash.c7.check.opt_q128", { size: mb(dataSize()) }), text("q128")), noProgmem);
 	if (box.cal) box.cal.checked = want.cal || want.q128;
 	showNote();
@@ -1618,8 +1628,9 @@ export function checkView() {
 			let calFailed = null;
 			if (want.cal || want.q128 || (half && !c.progmem && hasCal())) {
 				say("cal", "run", t("flash.c7.check.reading"));
+				last = [0, 1];
 				try {
-					await readCalibration(c, prog);
+					await readCalibration(c, prog, { signal: left.signal, onRetry: retrying });
 				} catch (e) {
 					if (!(await goesOn())) throw e;
 					calFailed = e;
@@ -1651,7 +1662,7 @@ export function checkView() {
 				if (c.analysis.codec) await putBlob(store("slot"), c7.slotBytes(C(), boardId(), c.analysis.codec));
 				await saveBundle();
 				say("saved", "ok", t(kept ? "flash.c7.check.saved_both" : "flash.c7.check.saved_download", { name: c.backupName }));
-			} else if (c.q128 || ((c.analysis.notRead || half) && c.calCopies?.length)) {
+			} else if (c.q128 || ((c.analysis.notRead || half || want.cal) && c.calCopies?.length)) {
 				// what was read is saved even without the program memory: the data memory chosen, or the calibration
 				await saveBundle();
 				say("saved", "ok", t("flash.c7.check.saved_as", { name: c.backupName }));
@@ -1793,7 +1804,7 @@ async function saveBundle() {
 	const fwNow = c.rfoundry ? { kind: "rfoundry", git: c.rfoundry.git, codec: c.rfoundry.codec, features: c.rfoundry.features } : { kind: c.analysis?.firmware === "stock" ? "stock" : "unknown",
 		version: c.analysis?.codec ? `with the ${String(c.analysis.codec.profile.tag).padStart(3, "0")} codec` : null };
 	const meta = { radio: { board: S().radio.id, name: S().radio.name, model: S().radio.model, chip: null, jedec: c.jedec }, firmware_now: fwNow, contents: parts.map((p) => p.what).join("+"),
-		notes: [t(dataMem() === "nand" ? "flash.c7.bundle_note_nand" : "flash.c7.bundle_note", { progmem: `${progSize() / 0x100000} MB`, data: `${dataSize() / 0x100000} MB` })],
+		notes: [t(dataMem() === "nand" ? "flash.c7.bundle_note_nand" : calLayout()?.data !== undefined ? "flash.c7.bundle_note_alone" : "flash.c7.bundle_note", { progmem: `${progSize() / 0x100000} MB`, data: `${dataSize() / 0x100000} MB` })],
 		// the NAND sectors whose ECC failed: nand.bin holds them as the chip does, uncorrected (Stub.dump)
 		...(c.q128 && c.nandEcc?.length ? { nand_ecc: c.nandEcc.map((a) => `0x${a.toString(16)}`) } : {}) };
 	const bytes = await makeBundle(meta, parts, { git: S().data.site.git, url: location.origin });

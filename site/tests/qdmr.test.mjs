@@ -169,6 +169,11 @@ test("yaml: block scalars, nested lists, multi-line flow, a list at the key's in
 	assert.deepEqual(d, { lit: "one\ntwo\n", fold: "a b", l: [[1, 2], "x"], f: ["a", "b", { c: "d" }] });
 });
 
+test("yaml: a bracket or quote left open in a plain scalar is text", () => {
+	const d = parse("a: Relais [alt\nb: Rock 'n Roll\nc: x {y\nl:\n- p [q\n- r\n");
+	assert.deepEqual(d, { a: "Relais [alt", b: "Rock 'n Roll", c: "x {y", l: ["p [q", "r"] });
+});
+
 test("yaml: refuses what qdmr files don't use", () => {
 	assert.throws(() => parse("a: &x 1\nb: *x\n"), YamlError);
 	assert.throws(() => parse("a: 1\na: 2\n"), YamlError);

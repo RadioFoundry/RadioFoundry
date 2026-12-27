@@ -3138,6 +3138,25 @@ def self_test():
         except F4Error as e:
             check("protected region" in str(e) and fake.sreg_writes == [], "a protected security register %d: refused, "
                   "nothing sent (%s)" % (reg, e))
+    # Every board whose data flash the stub reaches keeps its calibration in registers 1 and 2
+    for name in sorted(b for b in BOARDS if BOARDS[b].get("spi")):
+        fake = FakeF4(stock(5), spi=spi)
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure(name)
+        for reg in (1, 2):
+            new = bytearray(regs)
+            new[(reg - 1) * 256] ^= 0xFF
+            try:
+                r.sreg_write(bytes(new), tmp)
+                check(False, "%s: the calibration in security register %d: refused" % (name, reg))
+            except F4Error as e:
+                check("protected region" in str(e) and fake.sreg_writes == [], "%s: the calibration in security register "
+                      "%d: refused, nothing sent (%s)" % (name, reg, e))
+    fake = FakeF4(stock(5), spi=spi)
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
     keep = BOARDS["dm1701"]["protect"]
     BOARDS["dm1701"]["protect"] = keep + [{"mem": "data", "start": 0x2000, "end": 0x4000, "what": "test (x.md 1)"},
                                           {"mem": "progmem", "start": 0x60000, "end": 0x80000, "what": "test (x.md 1)"}]
