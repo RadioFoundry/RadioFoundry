@@ -59,6 +59,7 @@ SUBSCRIPT = r'\[(?:[^\[\]]|\[[^\[\]]*\])*\]'		# [i], and one subscript inside: t
 CHAIN = IDENT + r'(?:\s*(?:\.|->)\s*' + IDENT + r'|\s*' + SUBSCRIPT + r')*'
 CALLEE_RE = re.compile(r'\(?\s*\*?\s*(' + CHAIN + r')\s*\)?\s*\(')
 CALLBASE_RE = re.compile(r'\(?\s*(' + IDENT + r')\s*\([^()]*\)\s*\)?\s*(?:\.|->)\s*(' + CHAIN + r')\s*\(')
+COMPOUND_RE = re.compile(r'\(\s*(?:const\s+)?(?:struct\s+)?(' + IDENT + r')\s*\)\s*\{')
 ASSIGN_RE = re.compile(r'(?<![\w.>\]])(' + CHAIN + r')\s*=(?!=)\s*([^;{}]+?)\s*;')
 ASSIGN_LHS_RE = re.compile(r'(?<![\w.>\]])(' + CHAIN + r')\s*\Z')	# the chain that ends where a string does
 ASSIGN_EQ_RE = re.compile(r'[\w\]]\s*(=)(?!=)')				# an = a chain can end before
@@ -105,6 +106,8 @@ CALL_RE = re.compile(r'\b(' + IDENT + r')\s*\(')
 # A declaration: type, qualifiers, pointers, the name, array bounds (ident_type)
 DECL_RE = re.compile(r"\b(?:struct\s+|union\s+)?(" + IDENT + r")\s+(?:const\s+|volatile\s+)*(?:\*\s*(?:const\s+)?)*(" +
                      IDENT + r")\s*(?:\[[^\]]*\]\s*)*[;=,)]")
+# The next name in a declaration's list, after its comma
+LIST_RE = re.compile(r"\s*(?:\*\s*(?:const\s+)?)*(" + IDENT + r")\s*(?:\[[^\]]*\]\s*)*[;=,)]")
 VIA_RE = re.compile(r"(" + CHAIN + r")\s*\($")	# the chain a call is made through: aud->start(
 ATOMIC_STORE_RE = re.compile(r'__atomic_store_n\s*\(\s*&?\s*\(?\s*(' + CHAIN + r')\s*\)?\s*,\s*([^,]+?)\s*,')
 DEFINE_RE = re.compile(r'^[ \t]*#[ \t]*define[ \t]+(' + IDENT + r')(\([^)]*\))?[ \t]*(.*)$', re.M)
@@ -723,6 +726,8 @@ class CModel:
 
     @staticmethod
     def decl_end(t, i):
+        """The end of the statement or declaration from i: its semicolon, or the bracket closing one i is inside (a
+        macro call in an if's condition ends there, not at a later semicolon in another function)"""
         depth = 0
         for j in range(i, len(t)):
             c = t[j]
@@ -730,6 +735,8 @@ class CModel:
                 depth += 1
             elif c in ")]}":
                 depth -= 1
+                if depth < 0:
+                    return j
             elif c == ";" and depth == 0:
                 return j
         return len(t)
@@ -778,8 +785,8 @@ class CModel:
         return ("key", key)
 
     def value_refs(self, ft, off, val):
-        """What an expression stored into a pointer may refer to. A plain name chain (maybe cast, maybe &) exactly;
-        anything else (a conditional, a macro, an atomic load) by every name in it that isn't called"""
+        """What an expression stored into a pointer may refer to. Resolve plain name chains and conditional branches
+        directly. Compound literals bind through their fields. Approximate other expressions by their names."""
         v = val.strip()
         v = re.sub(r"^\(\s*[\w\s\*]+\)\s*(?=[&\w(])", "", v)	# a cast
         v = v.lstrip("&").strip()
@@ -794,6 +801,11 @@ class CModel:
             return []
         if re.fullmatch(CHAIN, v):
             return [self.name_ref(ft, off, v)]
+        literal = COMPOUND_RE.match(v)
+        if literal and match_close(v, literal.end() - 1) == len(v) - 1:
+            # The expression produces a struct value or its address. scan_values binds its callbacks to their
+            # own fields. Following them from the aggregate would mix unrelated data and callback pointers.
+            return []
         refs = []
         for m in re.finditer(r"(?<![\w.>])(" + CHAIN + r")(?![\w\s]*\()", v):
             if m.group(1) not in KEYWORDS and m.group(1) not in QUALIFIERS:
@@ -852,7 +864,7 @@ class CModel:
             self.parse_init(ft, t[b + 1:match_close(t, b)], m.group(1), bool(m.group(3)), m.start())
             if ft.enclosing(m.start()) is None:
                 self.file_vars.setdefault((ft.path, m.group(2)), m.group(1))
-        for m in re.finditer(r"\(\s*(?:const\s+)?(?:struct\s+)?(" + IDENT + r")\s*\)\s*\{", t):
+        for m in COMPOUND_RE.finditer(t):
             if self.struct(m.group(1)) is not None:
                 b = m.end() - 1
                 self.parse_init(ft, t[b + 1:match_close(t, b)], m.group(1), False, m.start())
@@ -934,6 +946,12 @@ class CModel:
                 index.setdefault(m.group(2), ([], []))
                 index[m.group(2)][0].append(m.start())
                 index[m.group(2)][1].append((m.start(), m.end(), m.group(1)))
+                # ... and the names later in a list of them (static counts_t total, base;)
+                last = m
+                while last.group().endswith(",") and (last := LIST_RE.match(ft.code, last.end())):
+                    index.setdefault(last.group(1), ([], []))
+                    index[last.group(1)][0].append(m.start())
+                    index[last.group(1)][1].append((m.start(), last.end(), m.group(1)))
         # The last declaration of a struct type before off, in the function first, then in the file: matches don't
         # overlap, so walking back from off finds the function's before the file's
         starts, found = index.get(name, ((), ()))
@@ -2406,6 +2424,11 @@ static void wire(void) { irq_install(3, isr_x); irq_install(4, &deep_isr); }
 static const ops_t *const tab[2] = { &ops, &ops2 };
 static struct { int scr; } st[2];
 static void task_d(void *p) { int i = 0; tab[st[i].scr]->go(1); }
+typedef struct { void (*each)(cb_t cb); } iter_t;
+typedef struct { const iter_t *iter; } screen_t;
+static void iterate(cb_t cb) { cb(); }
+static const screen_t screen = { .iter = &(const iter_t){ .each = iterate } };
+static void filter(void) { screen.iter->each(leaf); }
 """
 
 SELF_CI = """\
@@ -2428,6 +2451,7 @@ edge: { sourcename: "t.c:task_b" targetname: "__indirect_call" label: "t.c:15:45
 node: { title: "start" label: "start\\nt.c:16:6\\n8 bytes (dynamic,bounded)" }
 node: { title: "xTaskCreate" label: "xTaskCreate\\nt.h:1:6" shape : ellipse }
 node: { title: "t.c:isr_x" label: "isr_x\\nt.c:25:13\\n12 bytes (static)" }
+node: { title: "t.c:iterate" label: "iterate\\nt.c:30:13\\n8 bytes (static)" }
 edge: { sourcename: "start" targetname: "xTaskCreate" label: "t.c:19:2" }
 }
 """
@@ -2517,6 +2541,11 @@ def self_test():
         b, path = an.depth("t.c:task_b")
         check(b == 16 + 8 and [t for t, _l in path] == ["t.c:task_b", "t.c:run_cb"],
               "a callback parameter and a macro call: %d" % b)
+        check(not model.targets(("m", model.resolve_type("screen_t"), "iter")),
+              "a pointer to a compound literal has no callback targets")
+        check(model.targets(("m", model.resolve_type("iter_t"), "each")) == {"t.c:iterate"} and
+              model.targets(("p", "t.c:iterate", 0)) == {"t.c:leaf"},
+              "a compound literal's callback member binds both the iterator and its visitor")
         model.binds.clear()
         an2 = Analysis(g, model, Table(), DEFAULT_LIB_BYTES)
         an2.depth("t.c:task_a")
@@ -2546,6 +2575,14 @@ def self_test():
         check(stored("a == b") == [] and stored("a->x < b->y") == [] and stored("a && b") == [] and stored("!a") == [],
               "a comparison or a logical operator stores a number, not a pointer")
         check(stored("a->go") == ["go"] and stored("(cb_t)a") == ["a"], "a plain chain or a cast is stored as before")
+        # a variable's type when it isn't first in its declaration
+        fl = FileText("l.c", "static ops_t one, two;\nvoid f(void)\n{\n\ttwo.go = 0;\n}\n")
+        check(model.ident_type(fl, fl.code.index("two.go"), "two") == "ops_t",
+              "a variable declared later in a list has the list's type")
+        # a macro call in an if's condition: the statement ends at the condition's bracket, not at a semicolon after it
+        tc = "if (M(x)) {\n\ta = 1;\n}\nb = 2;"
+        check(CModel.decl_end(tc, tc.index("M(")) == tc.index(") {"),
+              "a macro call in a condition ends at the condition: %d" % CModel.decl_end(tc, tc.index("M(")))
         # a type named by a macro, a number member between two pointers, and a call through what looks like a number
         fm = FileText("m.c", "typedef struct {\n\tvoid (*power)(void);\n} a_gps_t;\n#define gps_t a_gps_t\n"
                       "typedef struct {\n\tuint8_t level;\n} view_t;\nvoid f(const gps_t *g)\n{\n\tg->power();\n}\n")

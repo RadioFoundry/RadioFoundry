@@ -26,6 +26,7 @@
 #include "hrc_port.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/audio_job.h"
 #include "app/rtos_static.h"
 #include "debuglink/dlog.h"
 #include "dmr_glue.h"
@@ -257,6 +258,9 @@ static void audio_task(void *arg)
 	(void)arg;
 	for (;;) {
 		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+		audio_job_service();
+#endif
 		for (;;) {
 			taskENTER_CRITICAL();
 			uint8_t p = pending;
@@ -282,6 +286,22 @@ static void audio_task(void *arg)
 	}
 }
 
+// The one place that creates the task, while its handle is NULL: its memory is static (app/rtos_static.h)
+static void create_audio_task(void)
+{
+	RTOS_TASK(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task);
+}
+
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+bool hrc_pcm_defer(void (*job)(void))
+{
+	if (task == NULL) {
+		create_audio_task();
+	}
+	return audio_job_submit(task, job);
+}
+#endif
+
 // --- hal_audio_t ---
 
 static void clock(bool on)
@@ -293,11 +313,21 @@ static void clock(bool on)
 
 bool hrc_pcm_start(const hrc_pcm_cfg_t *c, audio_block_cb_t cb, void *ctx)
 {
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+	if (task == NULL) {
+		create_audio_task();
+	}
+	if (cfg == NULL) {
+		cfg = c;
+		hw_setup();
+	}
+#else
 	if (task == NULL) {
 		cfg = c;
 		hw_setup();
-		RTOS_TASK(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task);
+		create_audio_task();
 	}
+#endif
 	block_ctx = ctx;
 	block_cb = cb;
 	if (running) {
@@ -320,8 +350,8 @@ bool hrc_pcm_start(const hrc_pcm_cfg_t *c, audio_block_cb_t cb, void *ctx)
 void hrc_pcm_stop(void)
 {
 	running = false;
-	if (task == NULL) {
-		return;		// never started: nothing set up
+	if (task == NULL || (CONFIG_M17_VOICE && CONFIG_DEBUGLINK && cfg == NULL)) {
+		return;		// hardware never set up
 	}
 	fifo_off();
 	hw_stop();

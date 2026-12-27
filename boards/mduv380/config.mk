@@ -7,6 +7,20 @@
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
+# Left out of an M17 build: its flash and RAM have no room for M17 contacts beside M17. Builds, and
+# the maximal image keeps it
+CONFIG_M17_CONTACTS ?= n
+BOARD_DEFAULT_OFF += M17_CONTACTS	# Off by default on this radio (with M17 on) for lack of flash and RAM: M17 stations in the contact list and the Talk to picker built on them. M17 itself stays. Turn it on in a custom build if you need it.
+# M17 voice runs the CPU at 144 MHz: the codec's decode doesn't keep up at 72 (docs/spec/hardware-mduv380.md 2).
+# Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its default; STM32_SYSCLK_MHZ=72 on the command
+# line still wins
+STM32_SYSCLK_MHZ ?= $(if $(filter y,$(CONFIG_M17_VOICE)),144,72)
+# The over-temperature monitor (about 2.3 KB) follows the clock: on in a 144 MHz build, which must have it
+# (platform/stm32f4/platform.mk), and out of the 72 MHz images, the default and the maximal one, for lack of flash
+CONFIG_THERMAL ?= $(if $(filter 144,$(STM32_SYSCLK_MHZ)),y,n)
+BOARD_DEFAULT_OFF += THERMAL	# Off by default on this radio for lack of flash: the warning when the processor runs hot, and the switch-off when the processor gets hotter still. M17 voice needs this feature, because the processor then runs at 144 MHz instead of 72 MHz. Leave another feature out to make room.
+# The same rule for the web flasher, which sets every switch itself: M17 voice selects 144 MHz (above)
+BOARD_NEEDS := M17_VOICE:THERMAL
 # SNMP (about 7 KB), rig control over the network (rigctld, about 4 KB) and the split duplex repeater (about 18 KB) are
 # off by default: since P25 trunking and Phase 2 came in, the app region holds YSF, the soft modem's receive options and
 # the single frequency repeater only without them. Web control stays. A build that wants one turns it on and makes room
@@ -14,13 +28,21 @@ CONFIG_APRS_IGATE ?= n
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
-MAXIMAL_VARS := LTO=1
+# The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
+MAXIMAL_VARS := LTO=1 LTO_3P=1
+# The decoder fits with the existing lend and conventional P25 retained (split duplex is off by default, above). YSF
+# (about 26 KB here) is out of this build: with it, the maximal M17 image was 16 KB over the app region. Phase 2 needs
+# P25 trunking, so it goes with it. This build has M17 voice, so it runs at 144 MHz with the over-temperature monitor
+# (above), which put it 1 KB over. DMR trunked calls through a system's telephone and dispatcher gateways (1.6 KB) make
+# room: they have nothing to do with M17, and the maximal image without M17 still builds them
+MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n CONFIG_YSF=n CONFIG_DMR_TRUNK_GW=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
-# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
+# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too, and the
+# over-temperature monitor (above)
+MAXIMAL_SKIP := THERMAL NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
 	HOTSPOT_SPLIT FONT_AA
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;

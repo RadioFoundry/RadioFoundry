@@ -36,6 +36,13 @@
 // Encoded frames waiting for the engine at most (320 ms), power of two; a mode takes fewer (imbeVoiceBegin). A YSF VW
 // transmission has 260 ms of air (preamble, header, the CSD3 in the first frame) ahead of the first block's speech
 #define IMBE_VOICE_TX_QUEUE	16
+// The full-rate codec's input gain, on top of the board's mic gain (imbeVoiceSetMicGainQ8) and under the same limiter
+// (docs/spec/radio-features.md 3.6, "Level per mode"). The board's gain is set for DMR, whose AMBE+2 codec decodes
+// about 14 dB over its input; the full-rate codec decodes about 1 dB under its input on speech, so without this an
+// over decodes 15 dB under DMR's for the same mic. 11, not 15: single overs put P25 8 to 16 dB under DMR depending on
+// the radio, so the middle keeps the radio with the smallest gap out of the limiter (2026-12-02; to be settled by
+// overs of the same recorded speech). YSF VW takes the same codec and the same gain
+#define IMBE_VOICE_CODEC_DB	11
 
 typedef struct {
 	uint8_t seq;		// the call it belongs to
@@ -99,11 +106,14 @@ void imbeVoicePoll(void);
 // A transmission starts (the stream starts if it was not running; from the next block the mic is encoded) or ends.
 // Radio task, around the engine's transmit calls
 void imbeVoiceTx(bool on);
+// Radio task, once the board has keyed for the transmission on (hal_radio_t.tx() returned): its mic route is set, so
+// the mic goes live MICLIMIT_KEYUP_BLOCKS blocks later. Until then the encoder gets silence
+void imbeVoiceTxKeyed(void);
 // Before imbeVoiceTx(true): the next transmission's first ms of microphone are encoded (the encoder's history) and
 // not queued, the air time before its first symbol (hal_air_t.tx_settle_ms). Radio task
 void imbeVoiceTxSkip(uint16_t ms);
 // Microphone gain for its transmissions, Q8 (256 = as the board delivers it), through the same peak limiter as DMR's
-// (core/dsp/miclimit.h). Any task; a transmission starts at the gain set then and follows a change from its next
+// (core/dsp/miclimit.h), raised by IMBE_VOICE_CODEC_DB. Any task; a transmission starts at the gain set then and follows a change from its next
 // block. Set through radio_set_mic_gain (radio/mic_gain.h), with the same gain DMR gets: the Mic gain step where the
 // board doesn't take it, plus the board's hal_radio_t.mic_pcm_db
 void imbeVoiceSetMicGainQ8(uint16_t q8);

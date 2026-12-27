@@ -148,6 +148,9 @@
 #ifndef CONFIG_TASK_STACKS
 #define CONFIG_TASK_STACKS		CONFIG_DEBUGLINK
 #endif
+#ifndef CONFIG_TASK_CPU
+#define CONFIG_TASK_CPU			0
+#endif
 // A second SoC's own debug link server, answering through the main SoC (core/rx2/rx2_dl.c, rx2-link.md 2.3). Only a
 // second SoC's board.mk turns it on; it has no host port, so it is that SoC's debug link
 #ifndef CONFIG_RX2_DL_SERVER
@@ -298,6 +301,9 @@
 #ifndef CONFIG_VIBRATE
 #define CONFIG_VIBRATE			1
 #endif
+#ifndef CONFIG_THERMAL
+#define CONFIG_THERMAL			1
+#endif
 #ifndef CONFIG_BT
 #define CONFIG_BT			0
 #endif
@@ -394,12 +400,28 @@
 #ifndef CONFIG_NXDN_SCRAMBLER
 #define CONFIG_NXDN_SCRAMBLER		0
 #endif
+// M17 conventional (core/m17, docs/spec/m17.md)
+#ifndef CONFIG_M17
+#define CONFIG_M17			0
+#endif
+#ifndef CONFIG_M17_PACKET
+#define CONFIG_M17_PACKET		CONFIG_M17
+#endif
+#ifndef CONFIG_M17_VOICE
+#define CONFIG_M17_VOICE		0
+#endif
+#ifndef CONFIG_M17_CONTACTS
+#define CONFIG_M17_CONTACTS		CONFIG_M17
+#endif
+#ifndef CONFIG_M17_STATIC_CODEC
+#define CONFIG_M17_STATIC_CODEC	0
+#endif
 // YSF (C4FM) voice, DN and VW (core/ysf, docs/spec/ysf.md)
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
 #endif
 #ifndef CONFIG_AIR
-#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
+#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 #endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
@@ -435,7 +457,7 @@
 // Derived: zone sharing carries channels of a kind and their systems (docs/spec/zone-share.md 4.2) in a build with a
 // mode's codec. Without it a share leaves channels of a kind out and refuses a record that has them
 #ifndef CONFIG_ZONE_SHARE_MODES
-#define CONFIG_ZONE_SHARE_MODES		(CONFIG_ZONE_SHARE && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DMR_TRUNK))
+#define CONFIG_ZONE_SHARE_MODES		(CONFIG_ZONE_SHARE && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DMR_TRUNK || CONFIG_M17))
 #endif
 // The GPS status screen: the satellites (NMEA GSV / GSA) on a sky plot and signal bars, the fix's quality, the grid
 // locator (core/position/nmea_sky.c, core/ui/ui_gps.c). Needs GPS
@@ -561,6 +583,9 @@
 #if CONFIG_TASK_STACKS && !CONFIG_DEBUGLINK
 #error "CONFIG_TASK_STACKS needs CONFIG_DEBUGLINK"
 #endif
+#if CONFIG_TASK_CPU && !CONFIG_DEBUGLINK
+#error "CONFIG_TASK_CPU needs CONFIG_DEBUGLINK"
+#endif
 #if CONFIG_DEBUG_MEM && !(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
 #error "CONFIG_DEBUG_MEM needs CONFIG_DEBUGLINK or CONFIG_RX2_DL_SERVER"
 #endif
@@ -580,7 +605,7 @@
 #error "CONFIG_NET_PPP needs CONFIG_HOSTLINK and CONFIG_DMR_IP_GATEWAY"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_AIR
-#error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
+#error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN, CONFIG_YSF or CONFIG_M17 (an air-framed mode)"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_DEBUGLINK
 #error "CONFIG_AIR_RAW needs CONFIG_DEBUGLINK"
@@ -671,6 +696,21 @@
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_M17_PACKET && !CONFIG_M17
+#error "CONFIG_M17_PACKET needs CONFIG_M17"
+#endif
+#if CONFIG_M17_VOICE && !CONFIG_M17
+#error "CONFIG_M17_VOICE needs CONFIG_M17"
+#endif
+#if CONFIG_M17_CONTACTS && !CONFIG_M17
+#error "CONFIG_M17_CONTACTS needs CONFIG_M17"
+#endif
+#if CONFIG_M17_STATIC_CODEC && !CONFIG_M17_VOICE
+#error "CONFIG_M17_STATIC_CODEC needs CONFIG_M17_VOICE"
+#endif
+#if CONFIG_M17 && !CONFIG_DMR
+#error "CONFIG_M17 needs CONFIG_DMR (its voice is the DMR vocoder's)"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"

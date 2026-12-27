@@ -23,7 +23,7 @@ line tools as alternatives.
 1. [Introduction](01-introduction.md): what RadioFoundry is, project status, conventions
 2. [Installing](02-installing.md): the web installer first, then the advanced rfoundry command line; updating, backups, going back
 3. [First boot](03-first-boot.md): built-in channels, the first checks
-4. [Programming the radio](04-programming.md): the Codeplug Editor (P25, NXDN and YSF channels, trunked systems), qdmr, RadioID contacts
+4. [Programming the radio](04-programming.md): the Codeplug Editor (P25, NXDN, YSF and M17 channels, trunked systems), qdmr, RadioID contacts
 
 ### Use the radio
 
@@ -40,6 +40,7 @@ line tools as alternatives.
 15. [USB network mode](15-usb-network.md): IP over DMR, the status page, rig control, KISS, TFTP, SNMP, control station
 16. [Battery and power](16-battery-and-power.md)
 18. [Satellite tracking](18-satellite.md): install selected TLE records on a PC, then track from the radio
+24. [M17](24-m17.md): callsign, VFO and channels, CAN squelch, temporary destinations, and incoming calls
 
 ### Reference
 

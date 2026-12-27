@@ -30,8 +30,10 @@ static bool cfg_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const u
 	const hrc_ports_cfg_t *c = ctx;
 	UBaseType_t mask = portSET_INTERRUPT_MASK_FROM_ISR();
 	hrc_port_pin_set(c->port, c->clk, true);
+	hrc_port_bus_select_delay();
 	hrc_port_pin_set(c->port, c->cs, false);
 	hrc_port_bus_delay();
+	hrc_port_bus_select_delay();
 	for (uint8_t i = 0; i < hdr_len; i++) {
 		cfg_byte(c, hdr[i]);
 	}

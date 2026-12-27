@@ -418,6 +418,8 @@ static const hrc_glue_dmr_board_t dmr_board = {
 #if CONFIG_AIR
 	// the chip demodulates the IF itself, so its FM copy is the discriminator (hardware-md9600.md 19.11)
 	.air_tap = &md9600_copy,
+	// P25 and NXDN receive checked on air; transmit not yet (hardware-md9600.md 19.11)
+	.air_verified_rx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96),
 #endif
 };
 
@@ -587,7 +589,11 @@ static void speaker_warm(bool on)
 // a supply: the amplifier stays up for 30 s after the last key, PTT, reception or beep, so those play at once
 const hal_audio_t md9600_audio = { .start = audio_start, .stop = audio_stop, .speaker_pcm = speaker_pcm,
 				   .speaker_lead_ms = 80, .speaker_warm = speaker_warm, .speaker_hang_s = 30,
-				   .stream_stats = hrc_pcm_stream_stats };
+				   .stream_stats = hrc_pcm_stream_stats,
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+	.defer = hrc_pcm_defer,
+#endif
+};
 #endif
 
 #if CONFIG_DMR && (CONFIG_AUDIO_PROBE || MD9600_FM_RX_TAP)

@@ -10,7 +10,8 @@ import { h } from "../flasher/dom.js";
 let listN = 0;
 
 // spec: { values: [text], accept(text) -> normalized text or null, none: label of the empty value, use: (v) => label
-// of the "use this value" row, noMatch: text shown when nothing matches and the text isn't a valid value }
+// of the "use this value" row, noMatch: text shown when nothing matches and the text isn't a valid value, label?: (v)
+// => the text a value shows in the list when it isn't the value itself (a contact's name) }
 // opts.floating: the list is placed in <body> (a grid cell clips anything inside it)
 export function combo(input, spec, opts = {}) {
 	const TS = globalThis.TomSelect;
@@ -18,7 +19,7 @@ export function combo(input, spec, opts = {}) {
 		const id = `combo-${++listN}`;
 		input.setAttribute("list", id);
 		input.autocomplete = "off";
-		const list = h("datalist", { id }, ...spec.values.map((v) => h("option", { value: v })));
+		const list = h("datalist", { id }, ...spec.values.map((v) => h("option", { value: v, label: spec.label?.(v) ?? v })));
 		if (input.parentNode) input.after(list);
 		return { list, ts: null };
 	}
@@ -28,7 +29,7 @@ export function combo(input, spec, opts = {}) {
 	const shown = (v, text) => (v === "" || values.includes(v)) && (v || spec.none).toLowerCase().includes(text.trim().toLowerCase());
 	const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 	const ts = new TS(input, {
-		options: [{ value: "", text: spec.none }, ...values.map((v) => ({ value: v, text: v }))],
+		options: [{ value: "", text: spec.none }, ...values.map((v) => ({ value: v, text: spec.label?.(v) ?? v }))],
 		items: opts.typed != null ? [] : [current],
 		maxItems: 1,
 		maxOptions: null,

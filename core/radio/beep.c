@@ -38,6 +38,9 @@ static const beep_seg_t p_emergency[] = { { 1500, 160 }, { 900, 160 }, { 1500, 1
 static const beep_seg_t p_message[] = { { 1000, 60 }, { 0, 30 }, { 1300, 60 }, { 0, 30 }, { 1700, 90 } };
 // Two rising notes: back on the trunked system
 static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 } };
+// Three falling notes, twice over: the radio is too hot
+static const beep_seg_t p_overheat[] = { { 1400, 120 }, { 1000, 120 }, { 700, 200 }, { 0, 150 }, { 1400, 120 },
+					 { 700, 200 } };
 // A fast 1400 / 1100 Hz trill, rung twice like a phone: a call alert paged this radio. Unlike the slow, wide
 // emergency warble
 static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
@@ -67,6 +70,7 @@ static const struct {
 	[BEEP_SWEEP] = PAT(p_sweep),
 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
 	[BEEP_CALL_ALERT] = PAT(p_call_alert),
+	[BEEP_OVERHEAT] = PAT(p_overheat),
 };
 
 // One period of a sine, Q15

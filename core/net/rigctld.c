@@ -145,7 +145,7 @@ static int set_mode(const char *mode, const char *pb)
 	}
 #if CONFIG_DMR
 	if (view->ch.mode != RADIO_MODE_FM) {
-		// A channel stored as P25, NXDN, YSF or trunked keeps its mode, unless a frequency just set leaves it for the VFO
+		// A channel stored as P25, NXDN, YSF, M17 or trunked keeps its mode, unless a frequency just set leaves it for the VFO
 		if ((view->ch.kind != CODEPLUG_KIND_NONE) && ((hal_millis() - pending_ms) >= FREQ_HOLD_MS)) {
 			return -RIG_ERJCTED;
 		}

@@ -54,3 +54,9 @@ BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and 
 # without it. Chinese must not build here (the 720 KB and 880 KB radios carry it)
 BOARD_UNSUPPORTED += LANG_ZH	# the CJK glyphs won't fit beside the default build in 464 KB
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
+# M17 receive needs no more than the other modes' soft modem path, but M17 isn't set up or checked here, and its
+# 144 MHz clock profile (M17 voice) isn't written for this board: board.c builds 72 MHz only
+BOARD_NOT_WRITTEN += M17	# not set up or checked here; the 144 MHz clock profile neither (board.c)
+BOARD_NOT_WRITTEN += M17_PACKET	# needs M17
+BOARD_NOT_WRITTEN += M17_VOICE	# needs M17
+BOARD_NOT_WRITTEN += M17_CONTACTS	# needs M17

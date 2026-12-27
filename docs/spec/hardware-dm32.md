@@ -486,7 +486,7 @@ ground. Whether F1/F2 are routed anywhere on the DM-32UV board is unknown (3.11)
 | 0x28 | PTB8 | Keypad backlight | out | high = on |
 | 0x2B | PTB11 | PTT | in | low = pressed |
 | 0x2C | PTB12 | GPS power | out | **low = GPS on**, high = off |
-| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR; set at each TX start, and 0 while APRS tones play in FM TX (9.1) |
+| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR in the stock firmware; set at each TX start, and 0 while APRS tones play in FM TX (9.1). RadioFoundry drives 0 for digital TX, as stock (`DIGITAL_TX_MIC_PATH`, `radio_dm32.c`). 1, as the DM-1801 Pro does, was tried on air on 2026-11-29 and put the mic on the carrier (9.1) |
 | 0x2F | PTB15 | FD6818 audio switch | out | 1 = the FD6818's audio output to the speaker and away from the C7000's ADC; 0 = the audio into the C7000 (DMR receive needs this) and the speaker on the codec (measured) |
 | 0x31–0x34 | PTB17–20 | Keypad columns 1–4 | in | low = key closed |
 | 0x35 | PTB21 | Audio power amplifier enable | out | high = on |
@@ -1300,6 +1300,19 @@ section, one with these words decoded 38 calls to its 42 and 7074 voice frames t
 RadioFoundry test radio. The 0x7E word is for transmit, and set-up A takes it too (8.2). A transmission keeps
 0x43 = 0x3048, and the session's word returns with receive.
 
+**M17 sessions.** An M17 session takes the same words. What that changes against M17's bench checks, which were made
+with the DMR words of that time (0x7E = 0xB03F, 0x43 = 0x3048 on set-up B, DAC C = 0x06E2) and the set-up A inverse on
+the receive copy:
+
+| | Set-up A | Set-up B |
+|---|---|---|
+| Transmit | nothing: 0x7E is 0xB03F in a session, as then, and M17 stays on the physical layer | nothing, as set-up A |
+| Receive, RF chip | nothing | the filter, AF level, gain, noise thresholds and AFC of the table above |
+| Receive, AF bias (DAC C) | 0x0728 on UHF, 0x06E2 on VHF | nothing (0x06E2) |
+| Receive copy | nothing | flat, without the inverse (below) |
+
+M17 receive has not been checked on a radio since.
+
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
 and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured
 there. `make BOARD=dm32 DM32_RF_B_COPY_EQ=1` applies that inverse to set-up B too, for comparing the two. One comparison
@@ -1344,7 +1357,7 @@ in a DM-32UV.
 | Element | Detail |
 |---|---|
 | Mic | DMR: into the C7000 codec ADC (MIC input 2: CR_MIC2 bit 6 = 1). FM transmit: to the FD6818 (below) |
-| Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path |
+| Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path (the stock firmware's level for DMR TX). With 0 the vocoders got the mic about 24 dB under the 19 Nov DMR level, on a standing offset of about 2750 (M17, cable out, 2026-11-29). The DM-1801 Pro keeps 1 for DMR. Here 1 for digital TX (`DIGITAL_TX_MIC_PATH`, tried 2026-11-29) took the speech off the codec ADC and put the mic on the FM input, modulating the 4FSK carrier (M17 eye 0.61 to 0.07, BER 0.6 %; DMR the same), so RadioFoundry keeps 0 and makes up the level on the PCM (9.1) |
 | FM transmit mic level | The FD6818's 0x7D low bits (8.10). Measured on set-up A, 1 kHz at the microphone, 12.5 kHz: 0xE36C is 9.0 dB under the driver's 0xE35E, and 0xE37E (bit 5 set) the same as it within 0.2 dB. That fits a field of bits 4:0 at 0.5 dB a step, so 0x1E is 0.5 dB from its top |
 | FM transmit deviation limit | About 2.3 kHz peak at 12.5 kHz and 4.7 kHz at 25 kHz (set-up A). The C7000's limiter doesn't seem to set it: with `fm_tx_limit` at 1 instead of 5 the 12.5 kHz limit stayed at 2.3 kHz (the register was not read back during the transmission) |
 | Programming cable's host-to-radio line | Reaches the codec ADC on the DMR path: a 3 kHz square (0x55 at 6000 baud) reads 18 dB over a quiet over. FM transmit shows almost nothing: squares of 500 Hz to 3 kHz on the line add at most about 25 Hz of deviation with 0x2E = 1, and nothing with 0x2E = 0 during APRS tones, the codec's microphone muted or not. The line is the PTT line too: the 6000-baud square reads as framing errors only, and the 10 ms key scan, in step with the square, can see the pin low on every scan. That made a PTT press before the shared PTT gate counted flagged characters (issue #877, 6.2) |
@@ -1384,9 +1397,12 @@ Mic level at the vocoder (measured 2026-11-19, a person at the mic, an over thro
 captured on an SDR and decoded in software): speech at -31 dBFS (rms of the loudest 30 % of 100 ms blocks), 13 dB
 under another maker's handheld's digital voice decoded the same way (-18 dBFS); clear, only quiet. The encoder reaches
 full scale (the bench's speech clip on DMR), so the level is lost in the mic path: GCR_ADCL's 11 dB, with no other
-gain. The board leaves the register as it is (it also feeds the VOX meter) and asks for 12 dB on the PCM before the
-AMBE+2 encoder, with the core's peak limiter (`hal_radio_t.mic_pcm_db`, [radio-features.md](radio-features.md) 3.6).
-Expected: about -19 dBFS; not yet measured on air.
+gain. The board leaves the register as it is (it also feeds the VOX meter) and asks for gain on the PCM before the
+vocoders' encoders (DMR, NXDN, P25, YSF and M17; P25, YSF VW and M17 add their codec's own gain), with the core's high-pass and peak limiter (`hal_radio_t.mic_pcm_db`,
+[radio-features.md](radio-features.md) 3.6). It was 12 dB. On air with M17 (2026-11-29, cable out, PTB14 low) +12
+decoded at -46 dBFS RMS at step 5 and -37 dBFS RMS / -19 peak at step 10 (+22, the top of the setting, the limiter
+never cutting), against about -16 / -1.5 for a normal M17 radio. It is now **24 dB** (step 5 near what step 10 gave,
+step 10 +34 dB): a provisional figure, pending a bench sweep of the levels against the setting, in every digital mode.
 
 APRS AFSK transmit (measured on the SDR bench, a UHF test frequency, 25 kHz, lowest power): the tones go out with
 the microphone on the DMR path (0x2E = 0) and the codec's microphone muted. On the FM path (0x2E = 1) the microphone

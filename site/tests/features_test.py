@@ -7,7 +7,9 @@
 import glob
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 
@@ -52,6 +54,67 @@ class Dependencies(unittest.TestCase):
 		for name, default in defaults:
 			used = packs & set(re.findall(r"CONFIG_(\w+)", default))
 			self.assertFalse(used, "%s defaults from %s" % (name, sorted(used)))
+
+
+class BoardNeeds(unittest.TestCase):
+	def test_pairs(self):
+		names = ("A", "B", "C")
+		self.assertEqual(repo.board_needs("b", "A:B A:C", names), {"A": ["B", "C"]})
+		self.assertEqual(repo.board_needs("b", "", names), {})
+		for bad in ("A", "A:X", "X:B"):
+			with self.assertRaises(repo.SourceError):
+				repo.board_needs("b", bad, names)
+
+	@staticmethod
+	def make(board, target, *args):
+		return subprocess.run(["make", "-s", "BOARD=" + board, target, *args], cwd=repo.ROOT, capture_output=True, text=True)
+
+	def boards(self):
+		return sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(repo.path("boards", "*", "board.mk")))
+
+	def test_the_build_holds_to_it(self):
+		# the page's pairs and the build agree: the switch brings its need by default and can't be built without it
+		feats, pairs = {f["name"]: f for f in repo.features()}, 0
+		for board in self.boards():
+			for name, needs in repo.board_needs(board, self.make(board, "print-needs").stdout, feats).items():
+				on, todo = set(), [name]
+				while todo:
+					n = todo.pop()
+					if n not in on:
+						on.add(n)
+						todo += feats[n]["needs"]["all"]
+				args = ["CONFIG_%s=y" % n for n in sorted(on)]
+				for need in needs:
+					pairs += 1
+					with self.subTest(board=board, switch=name, need=need):
+						self.assertIn(need + "=y", self.make(board, "print-config", *args).stdout.split())
+						r = self.make(board, "print-config", *args, "CONFIG_%s=n" % need)
+						self.assertNotEqual(r.returncode, 0)
+						self.assertIn("needs CONFIG_%s=y" % need, r.stderr)
+		self.assertTrue(pairs, "a board has BOARD_NEEDS")
+
+	def test_the_page_gets_them(self):
+		# the published radios.json (the flasher's fixtures are written past Site.json_data)
+		with tempfile.TemporaryDirectory() as out:
+			site = Site(out, "https://example.org/repo", "main", log=lambda msg: None)
+			site.load()
+			for b in site.boards:
+				b["frame_geometry"] = None	# the drawings' part, which build() fills in
+			radios = site.json_data()["radios.json"]["radios"]
+		feats = repo.feature_names()
+		want = {r["id"]: repo.board_needs(r["id"], self.make(r["id"], "print-needs").stdout, feats) for r in radios}
+		self.assertTrue(any(want.values()))
+		self.assertEqual({r["id"]: r.get("needs") for r in radios}, want)
+
+	def test_the_fast_clock_needs_the_temperature_monitor(self):
+		# every board with the clock profiles, whether the page can select one or not
+		clocked = [b for b in self.boards() if self.make(b, "print-vars", "VARS=STM32_SYSCLK_MHZ").stdout.strip() != "STM32_SYSCLK_MHZ="]
+		self.assertTrue(clocked)
+		for board in clocked:
+			with self.subTest(board=board):
+				r = self.make(board, "print-config", "STM32_SYSCLK_MHZ=144", "CONFIG_THERMAL=n")
+				self.assertNotEqual(r.returncode, 0)
+				self.assertIn("STM32_SYSCLK_MHZ=144 needs CONFIG_THERMAL=y", r.stderr)
 
 
 class Reported(unittest.TestCase):

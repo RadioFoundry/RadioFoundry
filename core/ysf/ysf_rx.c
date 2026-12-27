@@ -58,6 +58,7 @@ static void rx_lost(void *ctx)
 const air_mode_t ysf_air_mode = {
 	.name = "YSF",
 	.profile = {
+		.id = AIR_PROFILE_YSF,
 		.sym_rate = 4800,
 		.levels = 4,
 		.shape = AIR_SHAPE_RRC,		// ysf.md 2: root raised cosine 0.2

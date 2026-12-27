@@ -68,11 +68,15 @@ BOARD_REQUIRED := FM
 # (docs/spec/ppp.md), and this one has the adapter. The all-feature image exceeds app FLASH with satellite tracking
 # enabled, so only the maximal build turns it off; the default build keeps it on.
 MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_PT LANG_DEFAULT_PT LANG_ZH
+# M17's family (about 33 KB of flash) leaves the maximal set too: it overflows the app region beside YSF and P25
+# Phase 2 (the static Codec 2 workspace is in the family)
+MAXIMAL_SKIP += M17 M17_PACKET M17_VOICE M17_CONTACTS M17_STATIC_CODEC
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n
 # English only (the owner's choice, 2026-11-03)
 CONFIG_LANG_ES ?= n
 # The maximal configuration leaves the other languages and their fonts (about 110 KB) out of its flash check.
 CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
+BOARD_NOT_WRITTEN += THERMAL	# the ADC code doesn't sample the MCU's temperature sensor (no TEMP_KIND_MCU in board_t.temp)
 BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host link's second port
 BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module

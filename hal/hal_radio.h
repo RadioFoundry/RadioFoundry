@@ -9,10 +9,11 @@
 #include <stdbool.h>
 #include "hal_traits.h"
 
-// RADIO_MODE_P25, RADIO_MODE_NXDN and RADIO_MODE_YSF are a channel's modes only (the radio core runs them with the
-// board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6, docs/spec/ysf.md
-// 5): set_mode never gets them
-typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF } radio_mode_t;
+// RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF and RADIO_MODE_M17 are a channel's modes only (the radio core runs
+// them with the board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6,
+// docs/spec/ysf.md 5, docs/spec/m17.md 10): set_mode never gets them. The values are the debug link's mode byte:
+// append, never insert
+typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17 } radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
 
 typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
@@ -143,11 +144,10 @@ typedef struct {
 	// stores it and applies it at the next transmission start, so any task may call it. NULL = no gain in the board's
 	// audio path: the digital modes then scale the samples before the vocoder and FM stays as it is
 	void (*mic_gain)(int8_t db);
-	// Optional: dB of gain on the mic PCM before DMR's vocoder encoder, at the setting's middle step, for a board
+	// Optional: dB of gain on the mic PCM before the digital modes' vocoder encoders, at the setting's middle step, for a board
 	// whose mic reaches the PCM quieter than other radios send it: one radio's digital voice decoded 13 dB under
 	// another maker's handheld's (measured off air), so the far end heard it faint. The core applies it with a peak
-	// limiter (radio/mic_gain.h), so a shout isn't clipped by it. 0 = as the board gives it. Not P25's yet: its voice
-	// path keeps the step alone
+	// limiter (radio/mic_gain.h), so a shout isn't clipped by it. 0 = as the board gives it
 	int8_t mic_pcm_db;
 	// Optional: dB of gain on decoded digital voice (DMR, NXDN, YSF, P25) before it reaches the speaker, for a board whose
 	// speaker path plays it quieter than its FM: a call's speech decodes well under full scale. The core applies it with

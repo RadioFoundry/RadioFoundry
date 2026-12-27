@@ -5,6 +5,7 @@
 // nothing when the value was taken.
 
 import { h, button } from "../flasher/dom.js";
+import { contactCall as contactCallsign } from "../codeplug/mode_m17.js";
 import { parseFreq, parseTone, mhz, TONES } from "../codeplug/fields.js";
 import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
 import { refNumber, listenBand, followListen } from "../codeplug/model.js";
@@ -27,6 +28,13 @@ const int = (lo, hi) => (t) => (r, k, v) => {
 	const n = Number(String(v).trim());
 	if (!Number.isInteger(n) || n < lo || n > hi) return t("editor.err.range", { min: lo, max: hi });
 	r[k] = n;
+};
+
+// An M17 contact's callsign (m17-codeplug.md 5.2)
+const contactCall = (t) => (r, k, v) => {
+	const call = contactCallsign(v);
+	if (call === null) return t("editor.err.bad_callsign");
+	r[k] = call;
 };
 
 const freq = (t) => (r, k, v) => {
@@ -211,7 +219,7 @@ export function columns(table, m, t, { features = null } = {}) {
 			tx(only("fm", col("txTone", "editor.col.tx_tone", "text", tone(t), { format: (v) => toneText(v, t), editValue: (v) => v, combo: toneCombo(t) }))),
 			only("dmr", col("colorCode", "editor.col.cc", "select", pick, { options: () => [...Array(16).keys()].map((n) => [n, String(n)]) })),
 			only("dmr", col("timeslot", "editor.col.ts", "select", pick, { options: () => [[1, "1"], [2, "2"]] })),
-			only("dmr", col("contact", "editor.col.contact", "select", pick, { options: () => refOptions(m.contacts, t), format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.contact, t) })),
+			only("dmr", col("contact", "editor.col.contact", "select", pick, { options: () => refOptions(m.contacts.filter((c) => c.type !== "m17"), t), format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.contact, t) })),
 			only("dmr", col("rxList", "editor.col.rx_list", "select", pick, { options: () => refOptions(m.rxLists, t), format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.rxList, t) })),
 			{ ...col("rxOnly", "editor.col.rx_only", "bool", bool), get: rxOnlyGet, set: (r, v) => rxOnlySet(r, v) },
 			col("zoneSkip", "editor.col.zone_skip", "bool", bool),
@@ -226,9 +234,10 @@ export function columns(table, m, t, { features = null } = {}) {
 		return [
 			num,
 			col("name", "editor.col.name", "text", name(LIMITS.name)(t)),
-			col("id", "editor.col.id", "text", int(1, 0xFFFFFF)(t), { numeric: true, readOnly: false }),
-			col("type", "editor.col.call_type", "select", pick, { options: () => [["group", t("editor.call.group")], ["private", t("editor.call.private")], ["all", t("editor.call.all")]] }),
-			col("timeslot", "editor.col.ts_override", "select", pick, { options: () => [[0, t("editor.none")], [1, "1"], [2, "2"]] }),
+			col("id", "editor.col.id", "text", int(1, 0xFFFFFF)(t), { numeric: true, readOnly: (r) => r.type === "m17", format: (v, r) => (r.type === "m17" ? "" : v) }),
+			col("type", "editor.col.call_type", "select", pick, { options: () => [["group", t("editor.call.group")], ["private", t("editor.call.private")], ["all", t("editor.call.all")], ["m17", "M17"]] }),
+			col("callsign", "editor.col.callsign", "text", contactCall(t), { readOnly: (r) => r.type !== "m17", format: (v, r) => (r.type === "m17" ? v ?? "" : "") }),
+			col("timeslot", "editor.col.ts_override", "select", pick, { options: () => [[0, t("editor.none")], [1, "1"], [2, "2"]], readOnly: (r) => r.type === "m17" }),
 		];
 	case "rxLists":
 		return [
@@ -344,7 +353,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		if (mod.fallback) {
 			kindFields.push({ ...sel(`k${k.id}.fallback`, "editor.modes.fallback", (r) => fallbackOptions(m, t, r.fallback, r)), get: (r) => r.fallback, set: (r, v) => on(r) && (r.fallback = v), show: (r) => on(r) && !r.noFallback });
 		}
-		for (const spec of mod.fields()) kindFields.push(specField(spec, t, holder, `k${k.id}`));
+		for (const spec of mod.fields({ contacts: () => m.contacts })) kindFields.push(specField(spec, t, holder, `k${k.id}`));
 	}
 	return [
 		{ group: t("editor.form.basic") },
@@ -378,7 +387,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		dmr({ group: t("editor.form.digital") }),
 		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]))),
 		dmr(sel("timeslot", "editor.col.ts", () => [[1, "1"], [2, "2"]])),
-		dmr(sel("contact", "editor.col.contact", () => refOptions(m.contacts, t))),
+		dmr(sel("contact", "editor.col.contact", () => refOptions(m.contacts.filter((c) => c.type !== "m17"), t))),
 		dmr(sel("rxList", "editor.col.rx_list", () => refOptions(m.rxLists, t))),
 		dmr(txt("dmrId", "editor.col.channel_id", dmrId(t), (v) => (v ? String(v) : ""))),
 		dmr(chk("dmo", "editor.col.dmo")),

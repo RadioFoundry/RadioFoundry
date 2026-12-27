@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { PRESET_SINCE, START_KEEP, addedPacks, currentBuild, dropPresetPacks, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
 import { Selection } from "../static/js/flasher/select.js";
 import { START_SINCE, startKnownAt } from "../static/js/flasher/langsuggest.js";
-import { hasTime, knownAt } from "../static/js/flasher/switchsince.js";
+import { M17_SINCE, hasTime, knownAt } from "../static/js/flasher/switchsince.js";
 import { readFileSync } from "node:fs";
 import { openPage } from "./flasherpage.mjs";
 
@@ -491,6 +491,21 @@ test("a custom build without off= starts from the closest variant with what feat
 	assert.deepEqual(run("1794890000", "FM"), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "a feature newer than the build");
 	assert.deepEqual(run("1797206400", ""), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "no features= at all");
 	assert.deepEqual(run("1797206400", "FM,NET_WEBCTL", null), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "only a build that says custom");
+});
+
+test("a custom build from before features= named CHANNEL_EDIT keeps the channel, zone and contact editors", () => {
+	const feats = ["FM", "CHANNEL_EDIT", "ZONE_EDIT", "CONTACT_EDIT"].map((name) => ({ name, group: "Radio",
+		needs: { all: name === "ZONE_EDIT" || name === "CONTACT_EDIT" ? ["CHANNEL_EDIT"] : [], any: [] } }));
+	const radio = { ...RRADIO, unsupported: [], config: { full: feats.map((f) => f.name) } };
+	const run = (git_time, features) => {
+		const cur = currentBuild(probe({ git: "abc", git_time, preset: "custom" }, features), radio, [], ["FM", "CHANNEL_EDIT"], null, feats);
+		const s = new Selection(radio, feats, [{ id: "full" }]);
+		planUpdate(cur, s);
+		return [...s.on].sort().join();
+	};
+	assert.equal(run(String(M17_SINCE - 1), "FM"), "CHANNEL_EDIT,CONTACT_EDIT,FM,ZONE_EDIT", "a build that couldn't name it yet");
+	assert.equal(run(String(M17_SINCE), "FM"), "FM", "a build that would name it: it has it off");
+	assert.equal(run(String(M17_SINCE), "FM,CHANNEL_EDIT"), "CHANNEL_EDIT,CONTACT_EDIT,FM,ZONE_EDIT");
 });
 
 test("a feature the board couldn't have when a custom build was made follows Full, not the build", () => {

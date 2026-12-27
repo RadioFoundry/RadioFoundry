@@ -16,6 +16,7 @@
 //   17 kHz sidebands in the adjacent channel. A beep alone has no carrier, so the PWM stays on for it. From about
 //   18 kHz up the stage never turns off, so a dimmed level is fully lit anyway, and the shortest pulse (one count at
 //   40 kHz) left the panel dark on some radios (#759). A steady pin is clean on every radio.
+// TIM1's count clock: its prescaler divides the APB2 timer clock (72 MHz at 72, 144 MHz at 144) down to this
 #define UVF_BL_TIMER_HZ		72000000u
 #define UVF_BL_PWM_HZ		2000u
 #define UVF_BL_PERIOD		(UVF_BL_TIMER_HZ / UVF_BL_PWM_HZ)	// timer counts per cycle (36000)

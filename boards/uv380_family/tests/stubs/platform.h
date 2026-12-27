@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "clock_math.h"
 
 typedef struct { volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR, BSRR, AFR[2]; } GPIO_TypeDef;
 typedef struct { volatile uint32_t CR1, DIER, EGR, CCMR1, PSC, ARR, CCR1; } TIM_TypeDef;
@@ -52,6 +53,10 @@ enum {
 #define __HAL_RCC_DMA2_CLK_ENABLE()	((void)0)
 #define __HAL_RCC_TIM1_CLK_ENABLE()	((void)0)
 #define __DSB()				((void)0)
+// The M17 profile: the timers' source clock is twice the 72 MHz they count at
+#define STM32_SYSCLK_MHZ		144
+#define SystemCoreClock			144000000u
+static inline uint32_t stm32_tim_apb2_hz(void) { return 144000000u; }
 
 uint32_t __get_PRIMASK(void);
 void __set_PRIMASK(uint32_t primask);

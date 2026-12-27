@@ -49,6 +49,11 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "hostlink/build_info.h"
 #include "radio/tx_limit.h"
 #include "radio/battery.h"
+#if CONFIG_M17
+#include "m17/m17.h"
+#include "m17/m17_codeplug.h"
+#include "m17/m17_engine.h"
+#endif
 #if CONFIG_DMR_TRUNK_TX
 #include "radio/radio_trunk.h"
 #include "codeplug/codeplug_tag.h"
@@ -571,7 +576,7 @@ static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].a
 // The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
 static void air_path_fail(uint8_t i)
 {
-	air_event_t e = { .kind = AIR_EV_TX_DONE, .t_us = fair[i].now_us, .arg = 1 };
+	air_event_t e = { .kind = AIR_EV_TX_DONE, .t_us = fair[i].now_us, .arg = AIR_TX_END_STALLED };
 
 	fair[i].qn = 0;
 	fair[i].on = false;
@@ -597,7 +602,9 @@ static void air_path_fail(uint8_t i)
 					       AIR_CHUNK, \
 					       AIR_DEPTH, 60, 100 };
 FAKE_AIR(0)
-FAKE_AIR(1)
+#if CONFIG_P25 || CONFIG_NXDN
+FAKE_AIR(1)		// the far radio; an M17-only build has no second engine
+#endif
 static void air_step(void);	// with the far radio's engine, below
 #else
 static bool far_on_air(void) { return false; }
@@ -685,9 +692,9 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 // DMR records: the radio's ID, contacts, RX group lists
 static uint32_t own_dmr_id = 9996543;
 static const contact_t contacts[] = {
-	{ "Main Ops", 201, CONTACT_GROUP, 0 },
-	{ "Joe", 9991234, CONTACT_PRIVATE, 0 },
-	{ "Local", 9, CONTACT_GROUP, 0 },
+	{ "Main Ops", 201, CONTACT_GROUP, 0, 0 },
+	{ "Joe", 9991234, CONTACT_PRIVATE, 0, 0 },
+	{ "Local", 9, CONTACT_GROUP, 0, 0 },
 };
 uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
 
@@ -938,7 +945,7 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 		}
 	}
 	if (group && id == 3100) {
-		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0 };
+		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0, 0 };
 		return true;
 	}
 	return false;
@@ -1034,13 +1041,13 @@ static radio_sm_t sm;
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { type, arg, 0 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 
 static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 {
-	radio_req_t r = { type, arg, arg2 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -2879,7 +2886,7 @@ static void test_vfo_dmr(void)
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 1, 0xFF, 0 }, 3) == DL_ST_OK);
 	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sim.started);
 #endif
-	// NXDN (3) the same; past NXDN: a bad argument
+	// NXDN (3) the same; M17 (4) the same; past M17: a bad argument
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 3, 0xFF, 0 }, 3) ==
 	      (CONFIG_NXDN ? DL_ST_OK : DL_ST_UNAVAILABLE));
 #if CONFIG_NXDN
@@ -2890,7 +2897,14 @@ static void test_vfo_dmr(void)
 #if !CONFIG_YSF
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF, 0xFF, 0 }, 3) == DL_ST_UNAVAILABLE);
 #endif
-	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_M17, 0xFF, 0 }, 3) ==
+	      (CONFIG_M17 ? DL_ST_OK : DL_ST_UNAVAILABLE));
+#if CONFIG_M17
+	CHECK(sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running() && !sim.started);
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 1, 0xFF, 0 }, 3) == DL_ST_OK);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sim.started && !radio_m17_running());
+#endif
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_M17 + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 16, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF, 3 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF }, 2) == DL_ST_BAD_ARG);
@@ -3442,7 +3456,7 @@ static void test_hotspot(void)
 	req(RREQ_HS_ENTER, 0);
 	CHECK(sm.hotspot && sm.view.hotspot && !sim.started && sim.cb == NULL && !sm.view.dmr.active);
 	CHECK(hw.set_mode_calls == modes);	// already in DMR
-	radio_req_t r = { RREQ_HS_FREQ, 438800000, 438800000 };
+	radio_req_t r = { .type = RREQ_HS_FREQ, .arg = 438800000, .arg2 = 438800000 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(hw.rx_hz == 438800000 && hw.tx_hz == 438800000 && hw.tx_calls == tx0 + 1 &&
 		hw.tx_power == 1);
@@ -3478,7 +3492,7 @@ static void test_hotspot(void)
 	CHECK(!sm.hs_power_due);
 	sim.tx_active = false;
 	req(RREQ_HS_POWER, 254);
-	radio_req_t f = { RREQ_HS_FREQ, 438800000, 438800000 };
+	radio_req_t f = { .type = RREQ_HS_FREQ, .arg = 438800000, .arg2 = 438800000 };
 	radio_sm_request(&sm, &f, now);
 	CHECK(!sm.dmr_keyed && hw.tx_calls == tx0 + 3);
 	set.tx_inhibit = false;
@@ -4110,7 +4124,7 @@ static void test_dmr_voice_features(void)
 
 	// A target that is a contact with a timeslot override uses it, picked by its ID as the screens do (issue 394); the
 	// channel is on slot 1. A talkgroup with no override, and one that is no contact, keep the channel's slot
-	added_contact = (contact_t){ "Net TS2", 3200, CONTACT_GROUP, 2 };
+	added_contact = (contact_t){ "Net TS2", 3200, CONTACT_GROUP, 2, 0 };
 	req(RREQ_DMR_TARGET, 3200);
 	run(20);
 	CHECK(d->target_manual && d->target_id == 3200 && d->ts == 2);
@@ -4457,7 +4471,7 @@ static void test_dmr_contact_added(void)
 	req(RREQ_DMR_TARGET, (int32_t)(9996001u | (1u << 24)));
 	run(20);
 	CHECK(d->target_manual && d->target_id == 9996001 && d->target_private && d->target_name[0] == '\0');
-	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0 };
+	added_contact = (contact_t){ "Charlie Harper", 9996001, CONTACT_PRIVATE, 0, 0 };
 	cp_serial++;
 	poll_for(RADIO_POLL_MS);
 	run(20);
@@ -5166,6 +5180,35 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 	req(RREQ_NXDN_SET, 0);
 }
 #endif
+#if CONFIG_M17
+void radio_req_m17_settings(const radio_m17_settings_t *s)
+{
+	radio_m17_set_settings(s);
+	req(RREQ_M17_SET, 0);
+}
+void radio_req_m17_bert(uint8_t cmd) { req(RREQ_M17_BERT, cmd); }
+#if CONFIG_M17_PACKET
+uint64_t test_m17_msg_send_serial;
+uint64_t radio_req_m17_msg_send(uint32_t generation, uint64_t destination, const char *text, size_t length)
+{
+	(void)generation;
+	(void)destination;
+	(void)text;
+	(void)length;
+	return test_m17_msg_send_serial;
+}
+uint64_t radio_req_m17_msg_send_display(uint32_t generation, uint64_t destination, const char *text)
+{
+	return radio_req_m17_msg_send(generation, destination, text, text != NULL ? strlen(text) : 0);
+}
+bool radio_get_m17_msg_tx_result(radio_m17_msg_tx_result_t *out)
+{
+	if (out)
+		*out = (radio_m17_msg_tx_result_t){ 0 };
+	return false;
+}
+#endif
+#endif
 #if CONFIG_YSF
 void radio_req_ysf_settings(const radio_ysf_settings_t *s)
 {
@@ -5192,7 +5235,7 @@ void radio_req_scan(uint8_t cmd) { req(RREQ_SCAN, cmd); }
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
-	radio_req_t r = { RREQ_DUAL, 0, 0 };
+	radio_req_t r = { .type = RREQ_DUAL, .arg = 0, .arg2 = 0 };
 	if (ref != NULL) {
 		r.arg = (int32_t)radio_dual_arg(&ref[0], sel == 0);
 		r.arg2 = radio_dual_arg(&ref[1], sel != 0);
@@ -5220,10 +5263,11 @@ void radio_req_roam(uint8_t cmd) { req(RREQ_ROAM, cmd); }
 void radio_req_beep(uint8_t b) { req(RREQ_BEEP, b); }
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 {
-	radio_req_t r = { RREQ_BEEP, b, delay_ms };
+	radio_req_t r = { .type = RREQ_BEEP, .arg = b, .arg2 = delay_ms };
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
+void radio_req_thermal_test(int16_t c10) { req(RREQ_THERMAL_TEST, c10); }
 void radio_req_dmr_target(uint32_t id, bool p, bool saving)
 {
 	req(RREQ_DMR_TARGET, radio_dmr_target_arg(id, p, saving));
@@ -7881,7 +7925,7 @@ static void test_rx_off_band(void)
 	CHECK(sm.dmr_running && sim.started && hw.rx_hz == 438500000 && sm.view.dmr.cc != 7);
 	bool rmo = sm.view.dmr.rmo;
 	chans[3].dmo = rmo;		// the other kind of channel than the last one
-	radio_req_t target = { RREQ_DMR_TARGET, 4321, 0 };
+	radio_req_t target = { .type = RREQ_DMR_TARGET, .arg = 4321 };
 	radio_sm_request(&sm, &target, now);
 	CHECK(sm.view.dmr.target_id == 4321);
 	req(RREQ_ZONE_POS, 2);
@@ -8740,6 +8784,26 @@ static void test_tx_limit_op(void)
 	CHECK(!l.on && tx_limit_allows(461475000u));
 }
 
+// RADIO op 47, the over-temperature test hook: a value in place of the sensor (here the board has none) until cleared,
+// (radio-features.md 5.8)
+static void test_thermal_op(void)
+{
+	setup_codeplug();
+	start();
+	CHECK(debuglink_is_feature_op(DL_OP_THERMAL_TEST));
+	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, (const uint8_t[]){ 1 }, 1) == DL_ST_BAD_ARG);
+	run(1100);
+	CHECK(sm.view.temp_c10 == INT16_MIN && sm.view.thermal == RADIO_THERM_OK);	// no sensor: no reading
+	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, (const uint8_t[]){ 0x8A, 0x02 }, 2) == DL_ST_OK);	// 65.0 C
+	run(1100);
+	CHECK(sm.view.thermal_test && sm.view.temp_c10 == 650);
+	run(3000);
+	CHECK(sm.view.thermal == RADIO_THERM_WARN && sm.view.thermal_warnings == 1);
+	CHECK(debuglink_radio_feature_op(DL_OP_THERMAL_TEST, NULL, 0) == DL_ST_OK);	// the sensor again
+	run(1100);
+	CHECK(!sm.view.thermal_test && sm.view.thermal == RADIO_THERM_WARN);	// no sensor: nothing reads it back down
+}
+
 // The knob's percent as a step of the volume scale (the bar the UI shows when the knob turns): 0 only when silent,
 // the ends exact, every step round-trips, and never a step back as the knob goes up
 static void test_volume_step_of(void)
@@ -8758,7 +8822,7 @@ static void test_volume_step_of(void)
 	}
 }
 
-#if CONFIG_AIR && CONFIG_SCAN
+#if CONFIG_AIR && CONFIG_SCAN && (CONFIG_P25 || CONFIG_NXDN)
 // Run the scan (or dual watch) for up to ms: the stops it makes on channel number (visits), and whether it holds there.
 // Returns at the hold
 static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
@@ -9591,7 +9655,7 @@ static void test_air_bench(void)
 	start();
 	req(RREQ_ZONE_POS, 3);			// DMR rptr, power 2
 	CHECK(sm.dmr_running);
-	radio_req_t r = { RREQ_AIR_BENCH, 1 | (5 << 8), 0 };
+	radio_req_t r = { .type = RREQ_AIR_BENCH, .arg = 1 | (5 << 8), .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(sm.air_bench && sm.bench_seq == 5 && !sm.dmr_running && hw_mode == RADIO_MODE_DMR && hw.rx_bw == RADIO_BW_12K5);
 	req(RREQ_PTT, 1);			// PTT gives way to the bench
@@ -9605,7 +9669,7 @@ static void test_air_bench(void)
 	for (int i = 0; i < AIR_DEPTH; i++) {
 		CHECK(fake_air0.tx_queue(&c));
 	}
-	r = (radio_req_t){ RREQ_AIR_TX, 1 | (6 << 8), 200 };
+	r = (radio_req_t){ .type = RREQ_AIR_TX, .arg = 1 | (6 << 8), .arg2 = 200 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(sm.bench_keyed && hw.keyed && fair[0].on && sm.view.state == RS_TX && sm.view.tx_auto);
 	CHECK(hw.tx_hz == 438500000 && hw.tx_bw == RADIO_BW_12K5 && hw.tx_tone.type == TONE_NONE);
@@ -9620,16 +9684,16 @@ static void test_air_bench(void)
 	sm.set.tx_inhibit = false;
 	fake_air0.close();
 	// Leave: the channel again, DMR takes the modem back
-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(!sm.air_bench && sm.dmr_running);
 	// From a P25 channel: the engine stops for the bench and comes back after
 	req(RREQ_ZONE_POS, 2);
 	CHECK(radio_p25_running());
-	r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 1, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(sm.air_bench && !radio_p25_running());
-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(!sm.air_bench && radio_p25_running());
 }
@@ -14793,7 +14857,7 @@ static void test_t3_dial(void)
 	radio_t3_dial_args("0123456789*#01234567", w);	// the first 16
 	CHECK(w[0] == 0x01234567u && w[1] == 0x89AB0123u);
 	radio_t3_dial_args("5551234", w);
-	radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_req_t r = { .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
 	unsigned from = sim.air_count;
@@ -14833,7 +14897,7 @@ static void test_t3_dial(void)
 
 	// No digits: refused, nothing asked for
 	radio_t3_dial_args("", w);
-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	from = sim.air_count;
 	req(RREQ_PTT, 1);
@@ -16375,13 +16439,757 @@ static void test_t3_stun(void)
 }
 #endif
 
-#if CONFIG_RADIO_DETOUR
-static void detour_req(uint8_t op, uint32_t backstop_ms)
+#if CONFIG_M17
+static m17_chan_t stored_m17[NCH + 1];
+static char m17_record_call[M17_CP_CALL_LEN];
+static char m17_name_seen[CODEPLUG_RADIO_NAME_LEN + 1];
+
+bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 {
-	radio_req_t r = { RREQ_DETOUR, op, backstop_ms };
+	if (ch->kind != CODEPLUG_KIND_M17 || number < 1 || number > NCH)
+		return false;
+	*out = stored_m17[number];
+	return true;
+}
+
+bool m17_chan_store(uint16_t number, const channel_t *ch, const m17_chan_t *m)
+{
+	if (number < 1 || number > NCH)
+		return false;
+	if (cp_tags_follow) {
+		// The two writes of m17_codeplug.c: the stand-in record, then the tag and its block
+		channel_t base = *ch;
+		uint8_t blk[1] = { m->can };
+		codeplug_tag_t t = { .kind = CODEPLUG_KIND_M17, .system = CODEPLUG_SYSTEM_NONE,
+				     .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
+		base.kind = CODEPLUG_KIND_M17;
+		base.system = CODEPLUG_SYSTEM_NONE;
+		base.mode = RADIO_MODE_DMR;
+		if (!codeplug_set_channel(number, &base))
+			return false;
+		stored_m17[number] = *m;
+		return codeplug_tag_rewrite(number, base.name, &t, blk, sizeof blk) ||
+		       codeplug_tag_write(number, base.name, &t, blk, sizeof blk);
+	}
+	stored_m17[number] = *m;
+	return true;
+}
+
+bool m17_callsign_load(const char *radio_name, char out[M17_CP_CALL_LEN])
+{
+	strcpy(m17_name_seen, radio_name);
+	memcpy(out, m17_record_call, M17_CP_CALL_LEN);
+	return out[0] != '\0';
+}
+
+bool m17_callsign_stored(char out[M17_CP_CALL_LEN])
+{
+	memcpy(out, m17_record_call, M17_CP_CALL_LEN);
+	return out[0] != '\0';
+}
+
+bool m17_callsign_pick(const uint8_t *b, int len, const char *radio_name, char out[M17_CP_CALL_LEN])
+{
+	(void)b;
+	(void)len;
+	return m17_callsign_load(radio_name, out);
+}
+
+bool m17_callsign_store(const char *text)
+{
+	(void)text;
+	return true;
+}
+
+// As test_ysf_save_in_use: the editor's save of the M17 channel in use holds the storage lock over the record and the
+// block, so the radio core reads neither between the two
+static void test_m17_save_in_use(void)
+{
+	uint8_t tag[CODEPLUG_TAG_HDR] = { CODEPLUG_KIND_M17, CODEPLUG_SYSTEM_NONE, 0, 0, CODEPLUG_TAG_TX };
+	ui_air_conv_t air;
+	channel_t ed;
+	uint16_t check;
+
+	setup_codeplug();
+	kv_t3_clear();
+	add(3, "M17 rptr", 446100000, RADIO_MODE_DMR, true, 2);	// the stand-in under a live tag
+	check = codeplug_name_check(chans[3].name);
+	tag[2] = (uint8_t)check;
+	tag[3] = (uint8_t)(check >> 8);
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_CH_TAG + 3 - 1), tag, sizeof tag);
+	stored_m17[3] = (m17_chan_t){ 3, false, M17_ADDR_BROADCAST };
+	strcpy(m17_record_call, "AB1CD");
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_M17 && radio_m17_running() && sm.view.m17.can == 3);
+	ed = sm.view.ch;
+	memset(&air, 0, sizeof air);
+	air.m17 = (m17_chan_t){ 9, false, M17_ADDR_BROADCAST };
+	cp_tags_follow = true;
+	CHECK(lock_depth == 0 && ui_svc_write_channel_air(3, &ed, 3, &air));
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	cp_tags_follow = false;
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_M17 && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && sm.view.m17.can == 9);
+
+	m17_record_call[0] = '\0';
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+static uint64_t m17_destination(const char *name);
+
+// A channel or VFO in M17 for now, saved (Save to channel, New from current, the editor), is a stored M17 channel with
+// the CAN and destination the radio runs it with. former: the channel's stored mode
+static void test_m17_save_for_now(uint8_t former)
+{
+	uint16_t number = former == RADIO_MODE_FM ? 1 : 4;	// zone Local, positions 0 and 3
+	uint8_t pos = former == RADIO_MODE_FM ? 0 : 3;
+	radio_m17_settings_t was, s;
+	ui_air_conv_t air;
+	channel_t ed, got;
+
+	setup_codeplug();
+	kv_t3_clear();
+	strcpy(m17_record_call, "AB1CD");
+	start();
+	radio_m17_settings(&was);
+	s = was;
+	s.can = 7;
+	s.can_squelch = false;
+	s.dst = m17_destination("ECHO");
+	radio_req_m17_settings(&s);
+	cp_tags_follow = true;
+
+	// Save to channel: the CAN set, squelch on (decision 35), and Talk to's choice over the radio's destination
+	req(RREQ_ZONE_POS, pos);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	run(50);
+	CHECK(sm.view.channel_number == number && sm.view.ch.mode == RADIO_MODE_M17 && sm.view.temporary);
+	uint64_t info = m17_destination("INFO");
+	radio_req_t talk = { .type = RREQ_M17_TALK_TO, .arg = (int32_t)(uint32_t)info, .arg2 = (uint32_t)(info >> 32),
+			     .generation = sm.view.m17_selected.generation };
+	radio_sm_request(&sm, &talk, now);
+	run(50);
+	memset(&stored_m17[number], 0, sizeof stored_m17[number]);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(200);
+	CHECK(stored_m17[number].can == 7 && stored_m17[number].can_squelch);
+	CHECK(stored_m17[number].dst == m17_destination("INFO"));
+	CHECK(codeplug_channel(number, &got) && got.kind == CODEPLUG_KIND_M17 && got.mode == RADIO_MODE_DMR);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_M17 && sm.view.ch.mode == RADIO_MODE_M17 && !sm.view.temporary);
+
+	// New from current on the channel in M17 for now, and in an M17 VFO
+	for (int vfo = 0; vfo < 2; vfo++) {
+		setup_codeplug();
+		kv_t3_clear();
+		cp_serial++;
+		req(RREQ_RELOAD, 0);
+		if (vfo) {
+			req(RREQ_VFO, 1);
+			req(RREQ_VFO_SET, 446100000);
+			if (sm.view.ch.mode != former)
+				req(RREQ_MODE, former);
+		} else {
+			req(RREQ_ZONE_POS, pos);
+		}
+		req(RREQ_MODE, RADIO_MODE_M17);
+		run(50);
+		CHECK(sm.view.vfo == (vfo != 0) && sm.view.ch.mode == RADIO_MODE_M17);
+		ed = sm.view.ch;
+		memset(&stored_m17[6], 0, sizeof stored_m17[6]);
+		CHECK(ui_svc_write_channel(6, &ed, 0));
+		storage_job_poll();
+		CHECK(codeplug_channel(6, &got) && got.kind == CODEPLUG_KIND_M17 && got.mode == RADIO_MODE_DMR);
+		CHECK(stored_m17[6].can == 7 && stored_m17[6].can_squelch == (vfo == 0));
+		CHECK(stored_m17[6].dst == m17_destination("ECHO"));
+
+		// The editor's own block
+		memset(&air, 0, sizeof air);
+		air.m17 = (m17_chan_t){ 11, true, m17_destination("UNLINK") };
+		CHECK(ui_svc_write_channel_air(6, &ed, 0, &air));
+		storage_job_poll();
+		CHECK(codeplug_channel(6, &got) && got.kind == CODEPLUG_KIND_M17);
+		CHECK(stored_m17[6].can == 11 && stored_m17[6].dst == m17_destination("UNLINK"));
+		if (vfo)
+			req(RREQ_VFO, 0);
+	}
+
+	// A codeplug that can't be written says so
+	setup_codeplug();
+	kv_t3_clear();
+	cp_serial++;
+	req(RREQ_RELOAD, 0);
+	run(50);
+	req(RREQ_ZONE_POS, pos);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	run(50);
+	cp_write_fails = true;
+	n_ev = 0;
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && sm.view.temporary);
+	cp_write_fails = false;
+
+	cp_tags_follow = false;
+	radio_req_m17_settings(&was);
+	m17_record_call[0] = '\0';
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+static void m17_view_text(char *buf, size_t cap)
+{
+	dl_text_t t;
+	dl_text_init(&t, buf, cap);
+	debuglink_view_m17(&sm.view, &t);
+}
+
+// The air-mode table selects M17, and PTT is not the NXDN codec check: a blank callsign refuses, the engine stays
+static void test_air_ops_m17(void)
+{
+	bool was = codec_present;
+
+	codec_present = false;
+	air_nofit = false;
+	setup_codeplug();
+	start();
+	CHECK(!sm.codec);
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running() && hw_mode == RADIO_MODE_DMR);
+	CHECK((sm.view.m17.flags & RADIO_M17_ON) != 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny != TXDENY_NO_CODEC);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_M17_CALL && radio_m17_running());
+	req(RREQ_PTT, 0);
+	CHECK(!hw.keyed);
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 2 }, 1) == DL_ST_OK);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 3 }, 1) == DL_ST_OK);
+	run(800);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	// Op 46: settings, then BERT. A blank callsign still refuses voice and still sends BERT
+	CHECK(debuglink_is_feature_op(DL_OP_M17));
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 0, 16 }, 2) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){
+		0, 7, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 'T', 'E', 'S', 'T', 0, 0, 0, 0, 0 }, 18) == DL_ST_OK);
+	{
+		radio_m17_settings_t s;
+		radio_m17_settings(&s);
+		CHECK(s.can == 7 && s.can_squelch && strcmp(s.callsign, "TEST") == 0);
+	}
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 1 }, 1) == DL_ST_OK);
+	CHECK(radio_m17_bert_on() && sm.view.state != RS_TX);
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 2 }, 1) == DL_ST_OK);
+	CHECK(sm.view.state == RS_TX && sm.view.tx_deny != TXDENY_NO_CODEC && radio_m17_bert_on());
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 3 }, 1) == DL_ST_OK);
+	CHECK(!radio_m17_bert_on());
+	run(800);		// the end frame finishes; the state stays TX until it does
+	CHECK(sm.view.state == RS_IDLE);
+	air_fit4800 = AIR_FIT_RX | AIR_FIT_SOFT;
+	start();
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed);
+	req(RREQ_PTT, 0);
+	air_fit4800 = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+	codec_present = was;
+}
+
+static void test_m17_stored(void)
+{
+	char buf[512];
+	radio_m17_settings_t s;
+
+	setup_codeplug();
+	add(3, "M17 rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_M17;
+	chans[3].system = 0xFF;
+	stored_m17[3] = (m17_chan_t){ 3, false, 0x0000000ED87Dull };	// ECHO
+	strcpy(m17_record_call, "AB1CD");
+	start();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	CHECK(radio_m17_in_force(&s) && s.can == 3 && !s.can_squelch && s.dst == 0xED87Dull &&
+	      strcmp(s.callsign, "AB1CD") == 0);
+	CHECK(sm.view.m17.can == 3 && strcmp(sm.view.m17.tx_dst, "ECHO") == 0);
+	CHECK(strcmp(m17_name_seen, "Q0TEST") == 0);
+	m17_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "m17.run.can=3\nm17.run.squelch=0\nm17.run.dst=ECHO\nm17.run.call=AB1CD\n") != NULL);
+
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 0);
+	run(800);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 0, 7, 1 }, 3) == DL_ST_OK);
+	radio_m17_settings(&s);
+	CHECK(s.can == 7 && s.can_squelch);
+	CHECK(radio_m17_in_force(&s) && s.can == 3 && !s.can_squelch && s.dst == 0xED87Dull);
+	CHECK(sm.view.m17.can == 3 && strcmp(sm.view.m17.tx_dst, "ECHO") == 0);
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){
+		0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 'T', 'E', 'S', 'T', 0, 0, 0, 0, 0 }, 18) == DL_ST_OK);
+	CHECK(radio_m17_in_force(&s) && strcmp(s.callsign, "TEST") == 0);
+
+	m17_record_call[0] = '\0';
+	start();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_m17_in_force(&s) && s.callsign[0] == '\0');
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_M17_CALL);
+	req(RREQ_PTT, 0);
+
+	stored_m17[3] = (m17_chan_t){ 0, true, M17_ADDR_BROADCAST };
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.m17.can == 0 && strcmp(sm.view.m17.tx_dst, "ALL") == 0);
+	m17_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "m17.run.can=0\nm17.run.squelch=1\nm17.run.dst=ALL\nm17.run.call=\n") != NULL);
+
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, (const uint8_t[]){ 0, 7, 0 }, 3) == DL_ST_OK);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_M17 && (sm.view.temp & RADIO_TEMP_MODE));
+	CHECK(radio_m17_in_force(&s) && s.can == 7 && s.can_squelch);
+
+	CHECK(strstr(build_modes_now(), "M17,") != NULL);
+	air_nofit = true;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !radio_m17_running());
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE);
+	req(RREQ_PTT, 0);
+	CHECK(strstr(build_modes_now(), "M17,") == NULL);
+	air_nofit = false;
+}
+static uint64_t m17_destination(const char *name)
+{
+	if (strcmp(name, "ALL") == 0)
+		return M17_ADDR_BROADCAST;
+	uint8_t raw[M17_ADDR_BYTES];
+	uint64_t dst = 0;
+
+	if (!m17_addr_encode(name, raw)) {
+		CHECK(false);
+		return 0;
+	}
+	for (size_t i = 0; i < sizeof raw; i++)
+		dst = (dst << 8) | raw[i];
+	return dst;
+}
+
+static void m17_talk_to(uint32_t generation, uint64_t dst)
+{
+	const radio_req_t r = {
+		.type = RREQ_M17_TALK_TO, .arg = (int32_t)(uint32_t)dst, .arg2 = (uint32_t)(dst >> 32),
+		.generation = generation,
+	};
 	radio_sm_request(&sm, &r, now);
 }
 
+static void check_m17_dst(const char *name)
+{
+	char view[512], field[48];
+	radio_m17_settings_t s;
+	CHECK(radio_m17_in_force(&s) && s.dst == m17_destination(name));
+	CHECK(strcmp(sm.view.m17.tx_dst, name) == 0);
+	m17_view_text(view, sizeof view);
+	snprintf(field, sizeof field, "m17.run.dst=%s\n", name);
+	CHECK(strstr(view, field) != NULL);
+}
+
+static void check_m17_tx(const char *name)
+{
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	run(120);
+	const m17_engine_t *engine = radio_m17_engine_mem();
+	CHECK(engine != NULL && engine->active);
+	if (engine != NULL) {
+		CHECK(m17_crc16(engine->lsf, sizeof engine->lsf) == 0);
+		uint64_t dst = 0;
+		for (size_t i = 0; i < M17_ADDR_BYTES; i++)
+			dst = (dst << 8) | engine->lsf[i];
+		CHECK(dst == m17_destination(name));
+	}
+}
+
+static void setup_m17_talk_to(void)
+{
+	setup_codeplug();
+	add(3, "M17 A", 446100000, RADIO_MODE_DMR, false, 2);
+	add(6, "M17 B", 446200000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = chans[6].kind = CODEPLUG_KIND_M17;
+	chans[3].system = chans[6].system = 0xFF;
+	stored_m17[3] = (m17_chan_t){ 3, false, m17_destination("ECHO") };
+	stored_m17[6] = (m17_chan_t){ 9, true, m17_destination("ALL") };
+	strcpy(m17_record_call, "AB1CD");
+	start();
+	req(RREQ_ZONE_POS, 2);
+}
+
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+static void m17_wait_for_pane(uint8_t pane)
+{
+	for (int i = 0; i < 400 && sm.dual_at != pane; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.dual_at == pane);
+}
+#endif
+
+static void test_m17_vfo_can(void)
+{
+	setup_m17_talk_to();
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	const radio_m17_selected_t *v = &sm.view.m17_selected;
+	CHECK(v->context.is_vfo && v->generation != 0 && v->can == 0 && !v->can_squelch);
+
+	m17_talk_to(v->generation, m17_destination("INFO"));
+	radio_req_t edit = { .type = RREQ_M17_VFO_CAN, .arg = 15, .generation = v->generation };
+	radio_sm_request(&sm, &edit, now);
+	edit.arg = 1;
+	edit.arg2 = 1;
+	radio_sm_request(&sm, &edit, now);
+	radio_m17_settings_t s;
+	CHECK(radio_m17_in_force(&s) && s.can == 15 && s.can_squelch && s.dst == m17_destination("INFO"));
+	CHECK(v->can == 15 && v->can_squelch && v->effective_dst == m17_destination("INFO"));
+
+	req(RREQ_VFO_SET, 446200000);
+	edit.arg = 0;
+	radio_sm_request(&sm, &edit, now);	// stale after the retune
+	CHECK(radio_m17_in_force(&s) && s.can == 15 && s.can_squelch && s.dst == M17_ADDR_BROADCAST);
+
+	edit.generation = v->generation;
+	radio_sm_request(&sm, &edit, now);
+	CHECK(radio_m17_in_force(&s) && s.can == 15 && !s.can_squelch);
+	edit.arg = 16;
+	edit.arg2 = 0;
+	radio_sm_request(&sm, &edit, now);
+	CHECK(v->can == 15);
+
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!v->context.is_vfo && radio_m17_in_force(&s) && s.can == 3 && !s.can_squelch);
+	edit.generation = v->generation;
+	edit.arg = 7;
+	radio_sm_request(&sm, &edit, now);
+	radio_m17_settings(&s);
+	CHECK(s.can == 15 && !s.can_squelch);	// stored channels cannot edit the VFO
+}
+
+static void test_m17_talk_to_stored(void)
+{
+	setup_m17_talk_to();
+	const radio_m17_selected_t *v = &sm.view.m17_selected;
+	uint32_t generation = v->generation;
+	CHECK(generation != 0 && !v->context.is_vfo && v->context.stored.number == 3);
+	CHECK(v->base_dst == m17_destination("ECHO") && v->effective_dst == v->base_dst && v->can == 3);
+	check_m17_dst("ECHO");
+
+	m17_talk_to(generation, m17_destination("INFO"));
+	CHECK(v->effective_dst == m17_destination("INFO"));
+	check_m17_dst("INFO");
+	req(RREQ_PTT, 1);
+	check_m17_tx("INFO");
+	req(RREQ_PTT, 0);
+	run(800);
+
+	m17_talk_to(generation, 0);
+	CHECK(v->effective_dst == v->base_dst);
+	check_m17_dst("ECHO");
+	m17_talk_to(generation, m17_destination("UNLINK"));
+	check_m17_dst("UNLINK");
+	CHECK(stored_m17[3].dst == m17_destination("ECHO") && stored_m17[3].can == 3 &&
+	      !stored_m17[3].can_squelch);
+
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	const radio_dual_ref_t pair[2] = { { false, 0, 2 }, { false, 1, 0 } };
+	radio_req_dual(pair, 0);
+	CHECK(v->generation == generation);
+	m17_wait_for_pane(1);
+	check_m17_dst("ALL");
+	CHECK(sm.view.m17.can == 9 && v->can == 3 && v->context.stored.number == 3);
+	CHECK(v->generation == generation && v->effective_dst == m17_destination("UNLINK"));
+	m17_wait_for_pane(0);
+	check_m17_dst("UNLINK");
+
+	// Selecting the other zone without a tune reloads the running side's base and previews the selected side.
+	radio_req_dual(pair, 1);
+	CHECK(sm.dual_at == 0 && v->context.stored.number == 6 && v->context.stored.zone == 1);
+	CHECK(v->base_dst == M17_ADDR_BROADCAST && v->can == 9);
+	check_m17_dst("ECHO");
+	radio_req_dual(NULL, 0);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 6);
+#else
+	req(RREQ_ZONE, 1);
+#endif
+	CHECK(sm.view.m17.can == 9 && v->generation != generation);
+	check_m17_dst("ALL");
+	CHECK(stored_m17[6].dst == M17_ADDR_BROADCAST && stored_m17[6].can == 9 && stored_m17[6].can_squelch);
+
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 2);
+	check_m17_dst("ECHO");
+	CHECK(stored_m17[3].dst == m17_destination("ECHO"));
+
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	generation = v->generation;
+	m17_talk_to(generation, m17_destination("INFO"));
+	radio_req_dual(pair, 0);
+	m17_wait_for_pane(1);
+	stored_m17[3].dst = m17_destination("UNLINK");
+	req(RREQ_RELOAD, 0);
+	CHECK(v->generation != generation && v->base_dst == m17_destination("UNLINK"));
+	CHECK(v->effective_dst == m17_destination("INFO"));
+	check_m17_dst("ALL");
+
+	generation = v->generation;
+	zones[0].channels[2] = 0;	// the off-receiver ref disappeared
+	req(RREQ_RELOAD, 0);
+	CHECK(v->generation == 0 && sm.view.channel_number == 6);
+	m17_talk_to(generation, m17_destination("INFO"));
+	radio_req_dual(NULL, 0);	// restoration fails, so the tuned channel becomes selected
+	CHECK(sm.view.scan == SCAN_OFF && v->generation != 0 && v->generation != generation);
+	CHECK(v->context.stored.number == 6);
+	check_m17_dst("ALL");
+#endif
+}
+
+static void test_m17_talk_to_deferred(void)
+{
+	setup_m17_talk_to();
+	const radio_m17_selected_t *v = &sm.view.m17_selected;
+	radio_m17_settings_t s;
+
+	req(RREQ_PTT, 1);
+	check_m17_tx("ECHO");
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	uint32_t serial = sm.serial;
+	m17_talk_to(v->generation, m17_destination("INFO"));
+	CHECK(sm.serial == serial && sm.view.state == RS_TX && hw.keyed);
+	CHECK(v->effective_dst == m17_destination("ECHO"));
+	check_m17_dst("ECHO");
+	CHECK(radio_m17_in_force(&s) && s.can == 3 && !s.can_squelch && strcmp(s.callsign, "AB1CD") == 0);
+
+	// A new key-down during drain must use the pending destination as soon as the first TX ends.
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(v->effective_dst == m17_destination("INFO"));
+	check_m17_dst("INFO");
+	check_m17_tx("INFO");
+	CHECK(radio_m17_in_force(&s) && s.can == 3 && !s.can_squelch && strcmp(s.callsign, "AB1CD") == 0);
+	req(RREQ_PTT, 0);
+	run(800);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	req(RREQ_M17_BERT, 1);
+	CHECK(radio_m17_bert_on());
+	m17_talk_to(v->generation, M17_ADDR_BROADCAST);
+	CHECK(v->effective_dst == M17_ADDR_BROADCAST && radio_m17_bert_on());
+	check_m17_dst("ALL");
+	req(RREQ_M17_BERT, 3);
+	req(RREQ_PTT, 1);
+	check_m17_tx("ALL");
+	req(RREQ_PTT, 0);
+	run(800);
+}
+
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+static void test_m17_talk_to_dual_vfos(void)
+{
+	setup_m17_talk_to();
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	const radio_dual_ref_t pair[2] = { { true, 0, 0 }, { true, 0, 1 } };
+	radio_req_dual(pair, 1);
+	radio_req_dual(NULL, 0);
+	CHECK(sm.view.vfo_index == 1);
+	req(RREQ_VFO_SET, 446200000);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	radio_req_dual(pair, 0);
+	CHECK(sm.dual_at == 1 && sm.view.channel_number == 0);
+	const radio_m17_selected_t *v = &sm.view.m17_selected;
+	uint32_t generation = v->generation;
+	CHECK(generation != 0 && v->context.is_vfo && v->context.vfo_index == 0);
+	CHECK(v->context.vfo.rx_hz == 446100000 && v->context.vfo.tx_hz == 446100000);
+
+	m17_talk_to(generation, m17_destination("INFO"));
+	CHECK(v->base_dst == M17_ADDR_BROADCAST && v->effective_dst == m17_destination("INFO"));
+	check_m17_dst("ALL");
+
+	// Settings refresh the off-receiver preview and the running side's own base.
+	radio_m17_settings_t s;
+	radio_m17_settings(&s);
+	s.dst = m17_destination("UNLINK");
+	radio_req_m17_settings(&s);
+	CHECK(sm.dual_at == 1 && v->generation != generation && v->base_dst == s.dst);
+	CHECK(v->effective_dst == m17_destination("INFO"));
+	m17_talk_to(generation, 0);
+	CHECK(v->effective_dst == m17_destination("INFO"));
+	generation = v->generation;
+	check_m17_dst("UNLINK");
+	m17_wait_for_pane(0);
+	CHECK(sm.view.vfo_index == 0 && sm.view.channel_number == 0);
+	check_m17_dst("INFO");
+	m17_wait_for_pane(1);
+	check_m17_dst("UNLINK");
+	radio_req_dual(NULL, 0);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.vfo_index == 0 && v->generation == generation);
+	check_m17_dst("INFO");
+	radio_req_dual(pair, 0);
+	CHECK(v->generation == generation);
+	m17_wait_for_pane(1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.dual_at == 0 && hw.tx_hz == 446100000 && sm.view.scan == SCAN_DUAL);
+	check_m17_tx("INFO");
+	req(RREQ_PTT, 0);
+	run(800);
+	m17_wait_for_pane(0);
+
+	radio_req_dual(pair, 1);
+	CHECK(sm.dual_at == 0 && sm.view.scan == SCAN_DUAL && v->context.vfo_index == 1);
+	check_m17_dst("UNLINK");
+	radio_req_dual(pair, 0);
+	CHECK(sm.dual_at == 0 && sm.view.scan == SCAN_DUAL && v->generation != generation);
+	uint32_t serial = sm.serial;
+	m17_talk_to(generation, m17_destination("UNLINK"));
+	CHECK(sm.serial == serial && v->effective_dst == s.dst && sm.view.scan == SCAN_DUAL);
+	check_m17_dst("UNLINK");
+}
+#endif
+
+static void test_m17_talk_to_context(void)
+{
+	setup_m17_talk_to();
+	const radio_m17_selected_t *v = &sm.view.m17_selected;
+	const uint64_t info = m17_destination("INFO");
+	const uint64_t unlink = m17_destination("UNLINK");
+	uint32_t old = v->generation;
+	m17_talk_to(old, info);
+	req(RREQ_ZONE, 1);
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(v->generation != old && v->context.stored.number == 3);
+	uint32_t serial = sm.serial;
+	m17_talk_to(old, unlink);
+	m17_talk_to(v->generation, 1ull << 48);
+	CHECK(sm.serial == serial);
+	check_m17_dst("ECHO");
+
+	m17_talk_to(v->generation, info);
+	old = v->generation;
+	stored_m17[3].dst = unlink;
+	req(RREQ_RELOAD, 0);
+	CHECK(v->generation != old && v->base_dst == unlink && v->effective_dst == info);
+	check_m17_dst("INFO");
+	m17_talk_to(old, 0);
+	check_m17_dst("INFO");
+
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	old = v->generation;
+	m17_talk_to(old, info);
+	req(RREQ_RETUNE, 0);
+	run(500);
+	CHECK(v->generation == old && v->effective_dst == info);
+	check_m17_dst("INFO");
+
+	req(RREQ_VFO_SET, 446200000);
+	CHECK(v->generation != old && v->context.vfo.rx_hz == 446200000);
+	m17_talk_to(old, unlink);
+	check_m17_dst("ALL");
+
+	old = v->generation;
+	m17_talk_to(old, info);
+	req(RREQ_VFO_TX, 446300000);
+	CHECK(v->generation != old && v->context.vfo.tx_hz == 446300000);
+	m17_talk_to(old, unlink);
+	check_m17_dst("ALL");
+
+	old = v->generation;
+	m17_talk_to(old, info);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	CHECK(v->generation == 0);
+	m17_talk_to(old, unlink);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	CHECK(v->generation != old);
+	m17_talk_to(old, unlink);
+	check_m17_dst("ALL");
+
+	m17_talk_to(v->generation, info);
+	old = v->generation;
+	radio_m17_settings_t set;
+	radio_m17_settings(&set);
+	set.dst = unlink;
+	set.can = 11;
+	radio_req_m17_settings(&set);
+	CHECK(v->generation != old && v->base_dst == unlink && v->effective_dst == info && v->can == 11);
+	check_m17_dst("INFO");
+
+	req(RREQ_VFO, 0);
+	req(RREQ_ZONE_POS, 2);
+	old = v->generation;
+	m17_talk_to(old, info);
+	check_m17_dst("INFO");
+	boot();
+	CHECK(v->generation != 0 && v->generation != old && v->context.stored.number == 3);
+	m17_talk_to(old, info);
+	check_m17_dst("UNLINK");
+	m17_talk_to(v->generation, info);
+	check_m17_dst("INFO");
+}
+#endif
+
+#if CONFIG_RADIO_DETOUR
+static void detour_req(uint8_t op, uint32_t backstop_ms)
+{
+	radio_req_t r = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
+	radio_sm_request(&sm, &r, now);
+}
+
+#if CONFIG_M17
+// The return puts the RAM-only M17 settings back too, as P25's and NXDN's (debuglink.md 7.4): the debug link's M17 op
+// changes them during a detour
+static void test_detour_m17(void)
+{
+	sim_flash_create(0x40000u, &reset_map);
+	CHECK(storage_init());
+	settings_init();
+	dmr_start(true);
+	settings_poll(now + SETTINGS_SAVE_DELAY_MS);	// nothing waits for its save: the mark holds them
+	radio_m17_settings_t home, s;
+	radio_m17_settings(&home);
+	detour_req(RADIO_DETOUR_MARK, 3000);
+	CHECK(sm.view.detour.armed);
+	s = home;
+	s.can = (uint8_t)((home.can + 5u) % (RADIO_M17_CAN_MAX + 1u));
+	s.can_squelch = !home.can_squelch;
+	strcpy(s.callsign, "DETOUR");
+	radio_req_m17_settings(&s);
+	radio_m17_settings(&s);
+	CHECK(s.can != home.can && strcmp(s.callsign, "DETOUR") == 0);
+	run(3200);				// the backstop
+	CHECK(!sm.view.detour.armed && sm.view.detour.why == RADIO_DETOUR_WHY_BACKSTOP);
+	radio_m17_settings(&s);
+	CHECK(s.can == home.can && s.can_squelch == home.can_squelch && s.dst == home.dst &&
+	      strcmp(s.callsign, home.callsign) == 0);
+}
+#endif
+
+#if CONFIG_P25 && CONFIG_NXDN
 // A detour (docs/spec/debuglink.md 7.4): every setting the debug link can change while one runs is back after the
 // deadline, and nothing of it was stored, not by the save timer, not by a power-off's flush
 static void test_detour(void)
@@ -16577,6 +17385,7 @@ static void test_detour(void)
 	sim_flash_free();
 }
 #endif
+#endif
 
 #if CONFIG_AIR
 // ---- An air mode's engine refused at the tune: tried again without a retune (air_retry) ----
@@ -16591,6 +17400,9 @@ static bool air_now_running(uint8_t mode)
 #endif
 #if CONFIG_P25
 	case RADIO_MODE_P25: return radio_p25_running();
+#endif
+#if CONFIG_M17
+	case RADIO_MODE_M17: return radio_m17_running();
 #endif
 	default: return false;
 	}
@@ -16609,6 +17421,15 @@ static void test_air_retry(uint8_t mode)
 		chans[3].system = 0xFF;
 		stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
 		snprintf(stored_ysf_call, sizeof(stored_ysf_call), "N0CALL");
+	}
+#endif
+#if CONFIG_M17
+	if (mode == RADIO_MODE_M17) {
+		add(3, "Air", 446100000, RADIO_MODE_DMR, false, 2);
+		chans[3].kind = CODEPLUG_KIND_M17;
+		chans[3].system = 0xFF;
+		stored_m17[3] = (m17_chan_t){ 0, false, M17_ADDR_BROADCAST };
+		strcpy(m17_record_call, "AB1CD");
 	}
 #endif
 	air_nofit = false;
@@ -16642,16 +17463,20 @@ static void test_air_retry(uint8_t mode)
 	run(10000);
 	CHECK(air_open_fails == 100 && !air_now_running(mode));
 
+#if CONFIG_AIR_RAW
 	// The bench holds the modem: none, and the engine is back after it
 	req(RREQ_ZONE_POS, 2);
-	r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 1 };
 	radio_sm_request(&sm, &r, now);
 	air_open_fails = 0;
 	run(10000);
 	CHECK(sm.air_bench && !air_now_running(mode) && !fair[0].open);
-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(air_now_running(mode));
+#else
+	(void)r;
+#endif
 
 	// The provider can't carry the mode: never tried again
 	req(RREQ_ZONE_POS, 0);
@@ -16702,6 +17527,7 @@ int main(void)
 	return failures != 0;
 #endif
 	test_tx_limit_op();
+	test_thermal_op();
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
@@ -16861,6 +17687,21 @@ int main(void)
 	test_nxdn();
 	test_air_retry(RADIO_MODE_NXDN);
 #endif
+#if CONFIG_M17
+	test_air_ops_m17();
+	test_m17_stored();
+	test_m17_save_in_use();
+	test_m17_save_for_now(RADIO_MODE_FM);
+	test_m17_save_for_now(RADIO_MODE_DMR);
+	test_air_retry(RADIO_MODE_M17);
+	test_m17_vfo_can();
+	test_m17_talk_to_stored();
+	test_m17_talk_to_deferred();
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	test_m17_talk_to_dual_vfos();
+#endif
+	test_m17_talk_to_context();
+#endif
 #if CONFIG_YSF
 	test_ysf_wx();
 	test_ysf_no_callsign();
@@ -16885,8 +17726,11 @@ int main(void)
 	test_dmr_data_chosen_target();
 	test_dmr_data_glue();	// (last: the data service's state carries over)
 	test_factory_reset();
-#if CONFIG_RADIO_DETOUR
+#if CONFIG_RADIO_DETOUR && CONFIG_P25 && CONFIG_NXDN
 	test_detour();
+#endif
+#if CONFIG_RADIO_DETOUR && CONFIG_M17
+	test_detour_m17();
 #endif
 	test_volume_step_of();
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next

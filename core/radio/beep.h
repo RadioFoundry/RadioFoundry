@@ -3,10 +3,10 @@
 // Beeps and alert tones (docs/spec/radio-features.md 4): short tone patterns synthesized as 8 kHz PCM and played
 // through the board's PCM audio (hal_audio_t), so they follow the volume knob like received audio does.
 //
-// Ownership of the PCM stream: while DMR voice streams (core/dmr/ambe), its audio callback mixes the beep in
-// (beep_mix). Otherwise beep_play starts the stream with the beep's own callback and beep_service, in the radio task,
-// stops it once the pattern has played. Both the DMR voice start and beep_service run in the radio task, so the two
-// never race over hal_audio_t.start / stop.
+// Ownership of the PCM stream: while a voice stream runs (DMR core/dmr/ambe, P25 core/p25, M17 core/m17), its audio
+// callback mixes the beep in (beep_mix). Otherwise beep_play starts the stream with the beep's own callback and
+// beep_service, in the radio task, stops it once the pattern has played. The voice starts and beep_service all run in
+// the radio task, so they never race over hal_audio_t.start / stop.
 //
 // Threading: beep_play and beep_service in the radio task; beep_mix and the own callback in the board's audio task.
 // A pattern is handed over with a sequence counter (single producer, single consumer).
@@ -35,6 +35,7 @@ typedef enum {
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ; PCM route only
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
+	BEEP_OVERHEAT,		// the radio is too hot (radio/thermal.h): the warning, once as it starts
 	BEEP_COUNT
 } beep_t;
 

@@ -9,6 +9,7 @@ nxdntool) in units of the symbol rate:
 - C4FM (TIA-102.BAAA-A 9.3): raised cosine, roll-off 0.2, times the shaper (pi f T) / sin(pi f T)
 - NXDN (TS 1-A 3.4): root raised cosine, roll-off 0.2, times the shaper sin(pi f T) / (pi f T)
 - RRC (YSF, ysf.md 2): root raised cosine, roll-off 0.2, no shaper
+- RRC 0.5 (M17, m17.md 1): root raised cosine, roll-off 0.5, no shaper
 
 Usage: python3 tools/air_pulses.py
 """
@@ -20,8 +21,8 @@ ALPHA = 0.2
 STEP = 1 / 960          # frequency step, in units of the symbol rate
 
 
-def pulse(root, shaper):
-    f1, f2 = (1 - ALPHA) / 2, (1 + ALPHA) / 2
+def pulse(root, shaper, alpha=ALPHA):
+    f1, f2 = (1 - alpha) / 2, (1 + alpha) / 2
     taps = []
     for i in range(2 * SPAN * OSR + 1):
         t = (i - SPAN * OSR) / OSR          # in symbols
@@ -47,6 +48,7 @@ def main():
     print(table("pulse_c4fm", pulse(False, lambda x: x / math.sin(x))))
     print(table("pulse_nxdn", pulse(True, lambda x: math.sin(x) / x)))
     print(table("pulse_rrc", pulse(True, lambda x: 1.0)))
+    print(table("pulse_rrc50", pulse(True, lambda x: 1.0, 0.5)))
 
 
 if __name__ == "__main__":

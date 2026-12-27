@@ -13,12 +13,20 @@ void *radio_air_engine_mem(size_t *len)
 {
 	return radio_p25_idle_mem(len);
 }
+
+void *radio_air_idle_mem(size_t *len)
+{
+	*len = 0;
+	return NULL;
+}
 #else
 #if CONFIG_NXDN
 #include "nxdn/nxdn_engine.h"
+#include "radio/radio_nxdn.h"
 #endif
 #if CONFIG_YSF
 #include "ysf/ysf_engine.h"
+#include "radio/radio_ysf.h"
 #endif
 
 // One block for whichever of them runs, 8-aligned as their users check (a uint64_t member is 4-aligned on some
@@ -40,6 +48,24 @@ _Static_assert(_Alignof(engine_mem_t) <= 8, "the block is aligned to 8 below its
 
 void *radio_air_engine_mem(size_t *len)
 {
+	*len = sizeof mem;
+	return &mem;
+}
+
+void *radio_air_idle_mem(size_t *len)
+{
+#if CONFIG_NXDN
+	if (radio_nxdn_running()) {
+		*len = 0;
+		return NULL;
+	}
+#endif
+#if CONFIG_YSF
+	if (radio_ysf_running()) {
+		*len = 0;
+		return NULL;
+	}
+#endif
 	*len = sizeof mem;
 	return &mem;
 }

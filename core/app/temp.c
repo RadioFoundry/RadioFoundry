@@ -61,4 +61,16 @@ bool temp_read(const hal_temp_t *t, uint8_t i, temp_reading_t *r)
 	return true;
 }
 
+bool temp_kind_dc(const hal_temp_t *t, temp_kind_t kind, int16_t *dc)
+{
+	temp_reading_t r;
+	for (uint8_t i = 0; temp_read(t, i, &r); i++) {
+		if (r.kind == kind && r.has_dc) {
+			*dc = r.dc;
+			return true;
+		}
+	}
+	return false;
+}
+
 #endif

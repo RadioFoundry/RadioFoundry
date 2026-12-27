@@ -40,6 +40,10 @@ typedef struct {
 bool hrc_pcm_start(const hrc_pcm_cfg_t *cfg, audio_block_cb_t cb, void *ctx);
 // hal_audio_t.stop. Safe from the block callback itself: streaming stops, the task stays for the next start
 void hrc_pcm_stop(void);
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+// hal_audio_t.defer: a job for the audio task, its stack and priority, whether the stream runs or not
+bool hrc_pcm_defer(void (*job)(void));
+#endif
 bool hrc_pcm_running(void);
 void hrc_pcm_stats(hrc_pcm_stats_t *out);
 void hrc_pcm_reset_stats(void);

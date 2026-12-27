@@ -11,9 +11,10 @@
 // from the sums before and after them there (TWO_K, below).
 //
 // The cost is per filtered sample (24,000 a second at 4800 symbols), so that path is kept short (../dsp/fxp.h has
-// the rules and the kernels): the fit runs only where a gate of one bit per symbol says a pattern can be there, the
+// the rules and the kernels): the fit runs where the step and sign gates allow a pattern or a candidate needs it, the
 // input history is laid out twice so the interpolator reads one run, and nothing in it divides or needs 64 bits.
 #include "air_softmodem.h"
+#include "air_rx_work.h"
 
 #include <string.h>
 
@@ -50,8 +51,25 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 #define OFF_MAX		(LINE_LVL * 3 / 2 * 256)	// half the outer level
 #define TRACK_SHIFT_MIN	4
 #define TRACK_SHIFT_MAX	10
+// The fast magnitude average (a step in the level) and the tracking's start span this many symbols, as 16 samples are
+// at 8 kHz
+#define TRACK_SYMS	10
+
+// The shift of a window of TRACK_SYMS symbols at rate_hz: 2^k samples nearest by ratio, TRACK_SHIFT_MIN at least. In
+// samples the window would be 1.6 symbols at 48 kHz, short enough for two inner symbols to look like a step in the
+// level, and the lock dropped each time
+static uint8_t track_shift_for(const air_profile_t *p, uint32_t rate_hz)
+{
+	uint8_t k = TRACK_SHIFT_MIN;
+
+	// 2^(k+1) x sym_rate <= rate x TRACK_SYMS x sqrt 2 (1.41), the next k being nearer
+	while (k < TRACK_SHIFT_MAX && ((uint64_t)p->sym_rate << (k + 1)) * 100u <= (uint64_t)rate_hz * TRACK_SYMS * 141u)
+		k++;
+	return k;
+}
 #define HOLE_US		2000			// input time off by more: samples were lost
 #define GAIN_MAX	(1u << 20)		// 16 line units per summed count
+
 // A slope tap: the leak's range (the sum stays in 32 bits: 2^16 x 2^LEAK_MAX), the offset average ahead of the
 // integrator (2^10 samples: an offset left in is multiplied by up to 2^leak; from an open its window starts at 2^4
 // and doubles every 256 samples, so a signal from the first sample is not lost to a 1 s settling), the baseline's
@@ -88,11 +106,9 @@ _Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when o
 #define TWO_Q		14852
 #define TWO_MIX		12
 // The gate (filtered, below): the steps of four levels or more between a pattern's neighboring symbols, as bits.
-// A fit with two of them missing (a step the wrong way, or none) is over Q_MAX whatever the rest does: the two cost
-// 10.7 levels squared at least, 256 x 10.7 / 24 symbols = 113. So a pattern is fitted only with one missing at most.
-// Under Q_MAX_TONE such a fit could pass: there the gate is the stricter of the two
-// (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
-// in 28, one with 11 one time in 170)
+// Require all but one of the pattern's large steps in the newest 17 symbols. Short all-outer patterns
+// with few steps use an exact sign history instead.
+// (Under Q_MAX_TONE a fit with two missing steps could pass; the gate is the stricter of the two there.)
 
 #if AIR_SOFTMODEM_NXDN_RX
 #define NXDN_TAPS	AIR_SOFTMODEM_NXDN_TAPS
@@ -319,13 +335,14 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->acc = 0;
 	m->in_at = m->sum_at = 0;
 	m->pos = 0;
-	m->ph = 0;
-	m->ph_r = 0;
 	m->line_at = m->line_n = 0;
 	memset(m->steps, 0, sizeof m->steps);
+#if AIR_SOFTMODEM_SHORT_SYNC
+	memset(m->short_signs, 0, sizeof m->short_signs);
+#endif
 	m->phase = 0;
-	m->track_shift = TRACK_SHIFT_MIN;
-	m->track_n = 1u << TRACK_SHIFT_MIN;
+	m->track_shift = m->fast_shift;
+	m->track_n = 1u << m->fast_shift;
 	m->locked = false;
 	m->running = false;
 	m->cand_q = m->cand_prev_q = Q_NONE;
@@ -363,6 +380,7 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->out = out;
 	m->ctx = ctx;
 	m->rate_hz = (uint16_t)rate_hz;
+	m->fast_shift = track_shift_for(p, rate_hz);
 	m->step = step;
 	m->den = den;
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
@@ -396,6 +414,8 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	for (uint8_t i = 0; i < p->nsyncs && i < AIR_SYNCS_MAX; i++) {
 		const air_sync_t *s = &p->sync[i];
 		int16_t s1 = 0, s2 = 0;
+		unsigned large_steps = 0;
+		uint32_t positive = 0;
 
 		if (s->nsyms < 8 || s->nsyms > AIR_SYNC_SYMS_MAX)
 			continue;
@@ -404,6 +424,7 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 
 			s1 = (int16_t)(s1 + e);
 			s2 = (int16_t)(s2 + e * e);
+			positive = (positive << 1) | (uint32_t)(e > 0);
 		}
 		if (s->nsyms * s2 - s1 * s1 <= 0)
 			continue;	// one level only: nothing to fit
@@ -415,9 +436,38 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 
 			if (d >= 4)
 				m->gate_up[i] |= (uint16_t)(1u << j);
-			if (d >= 4 || d <= -4)
+			if (d >= 4 || d <= -4) {
 				m->gate_mask[i] |= (uint16_t)(1u << j);
+				large_steps++;
+			}
 		}
+		if (large_steps < 4 && s2 == 9 * s->nsyms) {
+			// With exact signs, opposite-sign neighbors already give the correct step direction.
+#if AIR_SOFTMODEM_SHORT_SYNC
+			if (s->nsyms == 8) {
+				m->short_gate |= (uint8_t)(1u << i);
+				m->short_hash |= 1u << (positive & 31u);
+				m->gate_up[i] = (uint16_t)(((positive ^ 0xFFu) << 8) | positive);
+			} else
+#endif
+			{
+				m->sign_gate |= (uint8_t)(1u << i);
+				m->gate_up[i] = (uint16_t)positive;
+				m->gate_mask[i] = (uint16_t)(positive >> 16);
+			}
+		}
+#if AIR_SOFTMODEM_PAIR_GATE
+		// For a long all-outer step-gated word, choose disjoint equal-level neighbors. Store their
+		// positions in the bits the direction check ignores.
+		if (!(m->sign_gate & (1u << i)) && s2 == 9 * s->nsyms && s->nsyms >= 17) {
+			for (unsigned j = 0; j < 16; j++) {
+				if (!(m->gate_mask[i] & (1u << j))) {
+					m->gate_up[i] |= (uint16_t)(1u << j);
+					j++;
+				}
+			}
+		}
+#endif
 	}
 #if CONFIG_AIR_RX_ADAPT
 	adapt_open(m);
@@ -1076,6 +1126,28 @@ RFOUNDRY_HOT_CODE static int32_t equalize(air_softmodem_t *m, int32_t v)
 }
 #endif
 
+#if AIR_SOFTMODEM_SHORT_SYNC
+static unsigned short_sign(int x)
+{
+	return x > 0 ? 1u : x < 0 ? 0x100u : 0;
+}
+
+// The sign gate uses the current offset, including for the samples that were already in the line.
+static void rebuild_short_signs(air_softmodem_t *m)
+{
+	unsigned ph = m->phase;
+
+	for (unsigned back = 0; back < SPS; back++) {
+		unsigned signs = 0;
+
+		for (unsigned k = 0; k < 8; k++)
+			signs |= short_sign(line_back(m, back + k * SPS) * 256 - m->off) << k;
+		ph = ph ? ph - 1 : SPS - 1;
+		m->short_signs[ph] = (uint16_t)signs;
+	}
+}
+#endif
+
 SM_HOT static void flush(air_softmodem_t *m)
 {
 	uint8_t hard[AIR_SOFTMODEM_CHUNK / 4];
@@ -1210,6 +1282,12 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 	if (m->ad && m->ad->quiet != 0xFFFF && ++m->ad->quiet == (uint32_t)m->p->sym_rate * ADAPT_FORGET_S)
 		adapt_reset(m->ad, true);
 #endif
+	if (m->locked) {
+		unsigned spacing = sync_spacing(m->p);
+
+		if (m->since_sync > (spacing ? 2 * spacing : 4800u) + 2 * AIR_SYNC_SYMS_MAX)
+			m->locked = false;	// the syncs stopped coming: the averages follow the input again
+	}
 	if (m->n == AIR_SOFTMODEM_CHUNK)
 		flush(m);
 }
@@ -1245,6 +1323,10 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->scale = (uint16_t)(((AIR_SOFT_OUTER / 3) * 65536) / lvl);
 	m->off = (int16_t)off;
 	m->base = 0;		// the sync's offset is the baseline now
+#if AIR_SOFTMODEM_SHORT_SYNC
+	if (m->short_gate)
+		rebuild_short_signs(m);
+#endif
 	// Where between the samples the error was least: a parabola through the candidate and its two neighbors
 	if (m->cand_prev_q != Q_NONE && q_next != Q_NONE) {
 		int32_t a = m->cand_prev_q, b = m->cand_q, c = q_next, curv = a - 2 * b + c;
@@ -1286,102 +1368,233 @@ static uint16_t q_max(const air_softmodem_t *m)
 	return Q_MAX;
 }
 
-// Fit the symbol-spaced samples that end `back` samples before the line's newest to the patterns of set (bit i: sync i);
-// returns the least error (past Q_MAX too: the sides of a peak place its bottom), Q_NONE when no pattern's slope is
-// there. The most work a sample can cost: the samples are read off the line in one pass, the pattern's dibits in place
-SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned set, uint8_t *which, int16_t *lvl,
-			      int16_t *off)
+SM_HOT static bool fit_pattern(int32_t n, int32_t sxe, int32_t s1, int32_t det, int32_t num, int32_t sx, int32_t sxx,
+			int32_t lvl_min, uint16_t *best, int16_t *lvl, int16_t *off)
+{
+	int32_t a, b, r, a2;
+	uint32_t q;
+
+	if (det <= 0 || num * 256 < lvl_min * det)
+		return false;
+	a = (num * 256) / det;
+	b = (sx * 256 - a * s1) / n;
+	if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX)
+		return false;
+	r = sxx - (a * sxe + b * sx) / 256;
+	if (r < 0)
+		r = 0;
+	a2 = ((a * a) >> 16) * n;
+	q = ((uint32_t)r << 8) / (uint32_t)a2;
+	if (q >= Q_NONE)
+		q = Q_NONE - 1;
+	if (q >= *best)
+		return false;
+	*best = (uint16_t)q;
+	*lvl = (int16_t)a;
+	*off = (int16_t)b;
+	return true;
+}
+
+// Return the least error among the requested patterns (above Q_MAX too, for the sides of a peak).
+SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned mask, uint8_t *which,
+		       int16_t *lvl, int16_t *off)
 {
 	int32_t lvl_min = m->gain_known ? LVL_MIN_KNOWN : LVL_MIN_TRACKED;
 	uint16_t best = Q_NONE;
 
-	for (unsigned i = 0; set >> i; i++) {
+	AIR_RX_ADD(search, 1);
+	while (mask) {
+		unsigned i = (unsigned)__builtin_ctz(mask);
 		const air_sync_t *s = &m->p->sync[i];
-		int32_t n = s->nsyms, sx = 0, sxx = 0, sxe = 0, s1 = 0, s2 = 0, det, num, a, b, r, a2;
-		const uint8_t *sy = s->syms;
-		const int8_t *x0, *x;
-		unsigned bits = 0;
-		uint32_t q;
-		int at;
+		int32_t n = s->nsyms, sx = 0, sxx = 0, sxe = 0, s1 = 0, s2 = 0;
+		int at = (int)m->line_at - 1 - (int)back - (n - 1) * SPS;
 
-		if (!(set >> i & 1))
-			continue;
-		at = (int)m->line_at - 1 - (int)back - (n - 1) * SPS;	// the pattern's first symbol
-		x = x0 = &m->line[at < 0 ? at + LINE : at];
-		for (int k = 0; k < n; k++, bits <<= 2) {
-			int v = *x, e;
+		mask &= mask - 1;
+		if (at < 0)
+			at += LINE;
+		int k = 0;
 
-			x += SPS;
-			if (x >= m->line + LINE)
-				x -= LINE;
-			if (!(k & 3))
-				bits = *sy++;
-			e = bits & 0x40u ? 3 : 1;	// air_sym_level
-			if (bits & 0x80u)
-				e = -e;
-			sx += v;
-			sxe += v * e;
+		// Four samples share a packed pattern byte and normally one contiguous run of the delay line.
+		for (; k + 4 <= n; k += 4) {
+			unsigned word = s->syms[k >> 2];
+			int e0 = air_sym_level((uint8_t)(word >> 6)), e1 = air_sym_level((uint8_t)(word >> 4));
+			int e2 = air_sym_level((uint8_t)(word >> 2)), e3 = air_sym_level((uint8_t)word);
+			int x0 = m->line[at], x1, x2, x3;
+
+			if (at + 3 * SPS < LINE) {
+				x1 = m->line[at + SPS];
+				x2 = m->line[at + 2 * SPS];
+				x3 = m->line[at + 3 * SPS];
+				at += 4 * SPS;
+				if (at >= LINE)
+					at -= LINE;
+			} else {
+				int a1 = at + SPS, a2 = at + 2 * SPS, a3 = at + 3 * SPS;
+
+				x1 = m->line[a1 < LINE ? a1 : a1 - LINE];
+				x2 = m->line[a2 < LINE ? a2 : a2 - LINE];
+				x3 = m->line[a3 < LINE ? a3 : a3 - LINE];
+				at += 4 * SPS - LINE;
+			}
+			sx += x0 + x1 + x2 + x3;
+			sxx += x0 * x0 + x1 * x1 + x2 * x2 + x3 * x3;
+			sxe += x0 * e0 + x1 * e1 + x2 * e2 + x3 * e3;
+			s1 += e0 + e1 + e2 + e3;
+			s2 += e0 * e0 + e1 * e1 + e2 * e2 + e3 * e3;
+		}
+		for (; k < n; k++) {
+			int x = m->line[at];
+			int e = air_sym_level(air_sym_get(s->syms, (uint16_t)k));
+
+			sx += x;
+			sxx += x * x;
+			sxe += x * e;
 			s1 += e;
 			s2 += e * e;
+			at += SPS;
+			if (at >= LINE)
+				at -= LINE;
 		}
-		det = n * s2 - s1 * s1;
-		num = n * sxe - s1 * sx;
-		// Most samples stop here: no slope of the pattern's sign and size
-		if (num * 256 < lvl_min * det)
-			continue;
-		a = (num * 256) / det;				// level, line units x 256
-		b = (sx * 256 - a * s1) / n;			// offset, x 256
-		if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX)
-			continue;
-		x = x0;
-		for (int k = 0; k < n; k++) {
-			sxx += *x * *x;
-			x += SPS;
-			if (x >= m->line + LINE)
-				x -= LINE;
-		}
-		r = sxx - (a * sxe + b * sx) / 256;		// what the line leaves: the sum of squared errors
-		if (r < 0)
-			r = 0;
-		a2 = ((a * a) >> 16) * n;
-		q = ((uint32_t)r << 8) / (uint32_t)a2;
-		if (q >= Q_NONE)
-			q = Q_NONE - 1;
-		if (q >= best)
-			continue;
-		best = (uint16_t)q;
-		*which = (uint8_t)i;
-		*lvl = (int16_t)a;
-		*off = (int16_t)b;
+		AIR_RX_ADD(fits, 1);
+		if (fit_pattern(n, sxe, s1, n * s2 - s1 * s1, n * sxe - s1 * sx,
+				sx, sxx, lvl_min, &best, lvl, off))
+			*which = (uint8_t)i;
 	}
 	return best;
 }
 
-// The patterns that can end at the newest sample, a bit each: all their large steps there but one (steps: the sample's
-// phase's bits)
-static inline __attribute__((always_inline)) unsigned gate(const air_softmodem_t *m, unsigned steps)
+// Locked profiles with a fixed period: fit only near the next expected sync
+static bool search_window(const air_softmodem_t *m)
 {
-	unsigned set = 0;
+	return !m->locked || m->since_sync + 2 >= m->p->sync_period_syms;
+}
 
-	for (unsigned i = 0, valid = m->valid; valid; i++, valid >>= 1) {
-		unsigned v = (steps ^ m->gate_up[i]) & m->gate_mask[i];
+#if AIR_SOFTMODEM_PAIR_GATE
+// Each disjoint equal-level pair contributes at least d*d/2 to the ideal least-squares residual. A fit
+// that starts a peak has r <= (Q_MAX + 1) * (LVL_MAX/256)^2 * n / 256. Truncating the fitted slope can only
+// raise r. Truncating the offset can lower it by at most n/2, plus one for rounding the dot product.
+// Together this bounds twice the ideal residual by 422*n. The peak's sides still use the full fit.
+SM_HOT static bool equal_pairs_fit(const air_softmodem_t *m, unsigned pairs, unsigned n)
+{
+	unsigned sum = 0, limit = 422u * n * (q_max(m) + 1u) / (Q_MAX + 1u);	// (the bound scales with the worst fit taken)
 
-		if ((valid & 1) && !(v & (v - 1)))
-			set |= 1u << i;
+	while (pairs) {
+		unsigned j = (unsigned)__builtin_ctz(pairs);
+		int d = line_back(m, j * SPS) - line_back(m, (j + 1) * SPS);
+
+		sum += (unsigned)(d * d);
+		if (sum >= limit)
+			return false;
+		pairs &= pairs - 1;
 	}
-	return set;
+	return true;
+}
+#endif
+
+// Can a pattern end at the newest sample: allow one missing step, and check signs when there are too few steps.
+SM_HOT static unsigned gate(const air_softmodem_t *m, unsigned steps, unsigned signs)
+{
+	uint32_t positive = 0, zero = 0;
+	unsigned gathered = 0, mask_out = 0;
+	int at = (int)m->line_at - 1;
+
+#if AIR_SOFTMODEM_SHORT_SYNC
+	unsigned short_gate = m->short_gate;
+	unsigned short_hits = (m->short_hash >> (signs & 31u)) & 1u ? short_gate : 0;
+	for (unsigned pending = short_hits; pending; pending &= pending - 1) {
+		unsigned i = (unsigned)__builtin_ctz(pending);
+		if (signs == m->gate_up[i])
+			mask_out |= 1u << i;
+	}
+#else
+	const unsigned short_gate = 0;
+
+	(void)signs;
+#endif
+
+	for (unsigned pending = m->valid & ~short_gate; pending; pending &= pending - 1) {
+		unsigned i = (unsigned)__builtin_ctz(pending);
+		uint32_t expected = m->gate_up[i];
+		unsigned mask = m->gate_mask[i];
+		unsigned n = 0, v;
+
+		if (m->sign_gate & (1u << i)) {
+			n = m->p->sync[i].nsyms;
+			expected |= (uint32_t)mask << 16;
+			// A sign change is a large step. Its direction is the sign of the newer symbol.
+			mask = (uint16_t)((expected ^ (expected >> 1)) & ((1u << (n - 1)) - 1u));
+		}
+		v = (steps ^ expected) & mask;
+		if (v & (v - 1))
+			continue;
+		if (!n) {
+#if AIR_SOFTMODEM_PAIR_GATE
+			unsigned pairs = expected & ~mask;
+
+			if (mask && pairs && !equal_pairs_fit(m, pairs, m->p->sync[i].nsyms))
+				continue;
+#endif
+			mask_out |= 1u << i;
+			continue;
+		}
+		// Gather each symbol-spaced sample only once, even when several patterns need it.
+		for (; gathered < n; gathered++) {
+			int x;
+
+			if (at < 0)
+				at += LINE;
+			x = m->line[at] * 256 - m->off;
+			positive |= (uint32_t)(x > 0) << gathered;
+			zero |= (uint32_t)(x == 0) << gathered;
+			at -= SPS;
+		}
+		if ((((positive ^ expected) | zero) & ((1u << n) - 1u)) == 0)
+			mask_out |= 1u << i;
+	}
+	return mask_out;
+}
+
+// Only entered when the gate admitted a pattern or a candidate's peak is being tracked.
+SM_HOT static void fit_sync(air_softmodem_t *m, unsigned mask)
+{
+	uint8_t which = 0;
+	int16_t lvl = 0, off = 0;
+	uint16_t q = search(m, 0, mask, &which, &lvl, &off);
+
+	if (m->cand_q != Q_NONE) {
+		if (q >= m->cand_q) {
+			commit(m, 1, q);
+			return;
+		}
+		m->cand_prev_q = m->cand_q;
+	} else {
+		if (q > q_max(m))
+			return;
+		uint8_t prev;
+		int16_t prev_lvl, prev_off;
+
+		// The gate opens a candidate. Its neighbors still use all patterns to place the timing minimum.
+		m->cand_prev_q = search(m, 1, m->valid, &prev, &prev_lvl, &prev_off);
+	}
+	m->cand_q = q;
+	m->cand_sync = which;
+	m->cand_lvl = lvl;
+	m->cand_off = off;
 }
 
 // One filtered sample v (summed input counts, before the gain) into the line; t_us as emit's
 SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 {
 	int32_t y = fxp_clamp(fxp_scale16(v, m->gain), -127, 127);
-	unsigned at = m->line_at, ph = m->phase;
+	unsigned at = m->line_at, ph = m->phase, signs = 0;
 	unsigned steps = ((unsigned)m->steps[ph] << 1 | (unsigned)(y > m->line[at >= SPS ? at - SPS : at + LINE - SPS])) & 0xFFFFu;
-	uint16_t q = Q_NONE;
-	uint8_t which = 0;
-	int16_t lvl = 0, off = 0;
 
+#if AIR_SOFTMODEM_SHORT_SYNC
+	if (m->short_gate) {
+		signs = ((unsigned)m->short_signs[ph] << 1 & 0xFEFEu) | short_sign(y * 256 - m->off);
+		m->short_signs[ph] = (uint16_t)signs;
+	}
+#endif
 	m->line[at] = (int8_t)y;
 	m->line_at = (uint8_t)(at + 1 == LINE ? 0 : at + 1);
 	m->steps[ph] = (uint16_t)steps;
@@ -1391,44 +1604,20 @@ SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		return;
 	}
 	m->due++;
-	// The fit, where it can matter: of the patterns the gate lets through, and of all on a peak being climbed and at the
-	// sample before it (rare, and its two sides place the peak between the samples)
-	if (!m->hold) {
-		unsigned set = m->cand_q != Q_NONE ? m->valid : gate(m, steps);
 
-		if (set)
-			q = search(m, 0, set, &which, &lvl, &off);
-	}
 	if (m->hold) {
 		m->hold--;
-	} else if (m->cand_q != Q_NONE) {
-		// Climbing a peak: on while the error still falls, taken as soon as it rises
-		if (q < m->cand_q) {	// (a candidate is q_max() or better)
-			m->cand_prev_q = m->cand_q;
-			m->cand_q = q;
-			m->cand_sync = which;
-			m->cand_lvl = lvl;
-			m->cand_off = off;
-		} else {
-			commit(m, 1, q);
-		}
-	} else if (q <= q_max(m)) {
-		uint8_t w;
-		int16_t l, o;
+	} else if (search_window(m)) {
+		unsigned mask = m->cand_q != Q_NONE ? m->valid : gate(m, steps, signs);
 
-		m->cand_prev_q = search(m, 1, m->valid, &w, &l, &o);	// the peak's near side: the sample before
-		m->cand_q = q;
-		m->cand_sync = which;
-		m->cand_lvl = lvl;
-		m->cand_off = off;
+		if (mask)
+			fit_sync(m, mask);
+	} else {
+		m->cand_q = Q_NONE;	// a peak started near the period must not coast through the frame middle
 	}
 	while (m->due >= EMIT_AT) {
 		emit(m, t_us);
 		m->due = (uint8_t)(m->due - SPS);
-		// A lock ends when the syncs stop coming: the averages follow the input again (since_sync counts here only)
-		if (m->locked
-		    && m->since_sync > (sync_spacing(m->p) ? 2u * sync_spacing(m->p) : 4800u) + 2 * AIR_SYNC_SYMS_MAX)
-			m->locked = false;
 	}
 }
 
@@ -1457,6 +1646,8 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			air_softmodem_rx_reset(m);
 	}
 	m->running = true;
+	// The interpolator's phase and its remainder are kept in locals, from the position: the state has no room for them
+	unsigned ph = m->pos * PHASES / den, ph_r = m->pos * PHASES % den;
 	unsigned leak = RFOUNDRY_SLOPE_TAP ? m->leak : 0, hp_leak = m->hp_leak, ishift = 0;
 
 	// The sum of a derivative is the deviation times about the samples a symbol takes: shifted back by as many bits,
@@ -1512,7 +1703,7 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				int32_t mag = v < 0 ? -v : v;
 
 				m->env += (mag * 1024 - m->env) >> m->track_shift;
-				m->env_fast += (mag * 1024 - m->env_fast) >> TRACK_SHIFT_MIN;
+				m->env_fast += (mag * 1024 - m->env_fast) >> m->fast_shift;
 				if (m->env < 1024)
 					m->env = 1024;
 				// The level stepped by half or double (a signal after a quiet carrier, or the other way): the
@@ -1520,8 +1711,8 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				// meanwhile. They start over at their fastest
 				if (m->env_fast > 2 * m->env || 2 * m->env_fast < m->env) {
 					m->env = m->env_fast < 1024 ? 1024 : m->env_fast;
-					m->track_shift = TRACK_SHIFT_MIN;
-					m->track_n = 1u << TRACK_SHIFT_MIN;
+					m->track_shift = m->fast_shift;
+					m->track_n = 1u << m->fast_shift;
 				}
 				m->gain = (((uint32_t)target << 26) / (uint32_t)m->env) / box;
 			}
@@ -1529,14 +1720,39 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				m->track_shift++;
 				m->track_n = (uint16_t)(1u << m->track_shift);
 			}
+		} else if (!m->gain_known) {
+			// The lock's level is held, but a fast average still watches the magnitude. A chance sync in
+			// discriminator noise must not keep that level when the carrier comes: the line clips or
+			// starves, and a long sync whose gate needs real steps (an M17 link setup) is never fitted.
+			int32_t mag = v < 0 ? -v : v;
+
+			// Twice the window of the unlocked average: a lock is held on a sync's evidence, and a run of inner
+			// symbols mid-frame must not read as a step (at 16 kHz the 10-symbol window dropped it and cost a voice frame)
+			m->env_fast += (mag * 1024 - m->env_fast) >> (m->fast_shift + 1);
+			if (m->env_fast > 2 * m->env || 2 * m->env_fast < m->env) {
+				m->env = m->env_fast < 1024 ? 1024 : m->env_fast;
+				m->track_shift = m->fast_shift;
+				m->track_n = 1u << m->fast_shift;
+				m->locked = false;
+				m->gain = (((uint32_t)target << 26) / (uint32_t)m->env) / box;
+			}
 		}
-		// Twice, TAPS apart: the last TAPS samples are in[at + 1 ..], oldest first, whatever at is
-		m->in[at] = m->in[at + TAPS] = fxp_sat16(v);
+		// The ring holds the last TAPS samples, in[at + 1] the oldest. The interpolator reads it in place, a tap at a
+		// time: a ring written twice would be one run for the dot product, at 16 bytes more of the state (the slot
+		// engine's span has none to spare on the hrc7000 boards)
+		m->in[at] = fxp_sat16(v);
 		m->in_at = (uint8_t)at;
 		while (m->pos < den) {
 			// (a row read backward is the mirror phase's row: the table is symmetric)
-			int32_t y = fxp_sat16(fxp_dot16_8(interp[PHASES - 1 - m->ph], &m->in[at + 1]) >> 14);
-			unsigned sa = m->sum_at, r = m->ph_r + ph_rstep;
+			const int16_t *row = interp[PHASES - 1 - ph];
+			uint32_t dot = 0;	// (wraps as fxp_dot16_8 does; the taps keep it in range)
+
+			for (unsigned k = 0; k < TAPS; k++)
+				dot += FXP_P(row[k], m->in[(at + 1u + k) & (TAPS - 1u)]);
+			int32_t y = fxp_sat16((int32_t)dot >> 14);
+			unsigned sa = m->sum_at, r = ph_r + ph_rstep;
+
+			AIR_RX_ADD(filter_macs, TAPS);
 
 #if AIR_SOFTMODEM_NXDN_RX
 			if (m->fir) {
@@ -1552,15 +1768,15 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			}
 			filtered(m, m->acc, t_us - delay_us);
 			m->pos = (uint16_t)(m->pos + m->step);
-			m->ph = (uint8_t)(m->ph + ph_step);
+			ph += ph_step;
 			if (r >= den) {
 				r -= den;
-				m->ph++;
+				ph++;
 			}
-			m->ph_r = (uint16_t)r;
+			ph_r = r;
 		}
 		m->pos = (uint16_t)(m->pos - den);
-		m->ph = (uint8_t)(m->ph - PHASES);
+		ph -= PHASES;
 		t_us += us_q;
 		us_acc += us_r;
 		if (us_acc >= m->rate_hz) {

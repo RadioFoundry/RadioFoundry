@@ -8,6 +8,7 @@
 
 #if CONFIG_DMR || UVF_PWM_AUDIO
 #include "pins.h"
+#include "timing_uvf.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -20,6 +21,8 @@
 #if CONFIG_NET_USRP
 #include "usbaudio/audio_mux.h"
 #endif
+
+#define PWM_COUNT_HZ		UVF_PWM_COUNT_HZ	// timing_uvf.h: 72 MHz counts at any clock profile
 
 #if CONFIG_DMR
 
@@ -85,7 +88,11 @@ static bool start(audio_block_cb_t cb, void *ctx)
 }
 
 const hal_audio_t uvf_audio = { .start = start, .stop = hrc_pcm_stop, .speaker_pcm = speaker_pcm,
-				.stream_stats = hrc_pcm_stream_stats };
+				.stream_stats = hrc_pcm_stream_stats,
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+	.defer = hrc_pcm_defer,
+#endif
+};
 
 #endif	// CONFIG_DMR
 
@@ -178,7 +185,7 @@ void uvf_pwm_audio(audio_tap_pull_t pull)
 	pwm_pull = pull;
 	__HAL_RCC_TIM8_CLK_ENABLE();
 	__HAL_RCC_DMA2_CLK_ENABLE();
-	TIM8->PSC = 0;					// 72 MHz counts
+	TIM8->PSC = stm32_timer_psc(stm32_tim_apb2_hz(), PWM_COUNT_HZ);	// 72 MHz counts
 	TIM8->ARR = PWM_TOP;
 	TIM8->CCR3 = pwm_buf[0];
 	TIM8->CCMR2 = (6u << TIM_CCMR2_OC3M_Pos) | TIM_CCMR2_OC3PE;	// PWM mode 1, preload: a new duty each period
@@ -233,7 +240,7 @@ static void probe_pin_tone(uint16_t hz)
 	}
 	__HAL_RCC_TIM8_CLK_ENABLE();
 	TIM8->CR1 = 0;
-	TIM8->PSC = 72 - 1;				// APB2 timer clock 72 MHz -> 1 MHz
+	TIM8->PSC = stm32_timer_psc(stm32_tim_apb2_hz(), 1000000u);	// the APB2 timer clock -> 1 MHz
 	TIM8->ARR = 1000000u / hz - 1u;
 	TIM8->CCR3 = 500000u / hz;
 	TIM8->CCMR2 = 6u << TIM_CCMR2_OC3M_Pos;		// PWM mode 1
@@ -258,7 +265,7 @@ static uint32_t probe_pin_pwm(uint16_t top, uint16_t hz, uint16_t amp_permille)
 		probe_pin_tone(0);
 		return 0;
 	}
-	uint32_t fs = 72000000u / (top + 1u);
+	uint32_t fs = PWM_COUNT_HZ / (top + 1u);
 	uint32_t k = (PWM_TABLE_MAX * hz) / fs;		// whole tone periods that fit the table
 	if (k == 0) {
 		k = 1;
@@ -276,7 +283,7 @@ static uint32_t probe_pin_pwm(uint16_t top, uint16_t hz, uint16_t amp_permille)
 	__HAL_RCC_DMA2_CLK_ENABLE();
 	TIM8->CR1 = 0;
 	TIM8->DIER = 0;
-	TIM8->PSC = 0;					// 72 MHz counts
+	TIM8->PSC = stm32_timer_psc(stm32_tim_apb2_hz(), PWM_COUNT_HZ);	// 72 MHz counts
 	TIM8->ARR = top;
 	TIM8->CCR3 = pwm_table[0];
 	TIM8->CCMR2 = (6u << TIM_CCMR2_OC3M_Pos) | TIM_CCMR2_OC3PE;	// PWM mode 1, preload: a new duty each period

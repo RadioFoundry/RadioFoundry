@@ -59,6 +59,8 @@ typedef struct {
 #endif
 
 void *radio_air_engine_mem(size_t *len);
+// The same block while neither NXDN nor YSF runs (radio_lend.c lends it to M17); NULL where it is P25's (P25 lends it)
+void *radio_air_idle_mem(size_t *len);
 // That memory for an engine of `need` bytes; NULL: none, too small or not 8-aligned
 void *radio_air_engine_get(size_t need);
 

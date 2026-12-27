@@ -4,7 +4,7 @@
 // File takes either back. An import is one undoable change, and its problems are listed by row and column.
 
 import { register } from "./extensions.js";
-import { exportTable, exportAll, importTable, importAll, TABLES, CsvError } from "../codeplug/csv.js";
+import { exportTable, leftOut, exportAll, importTable, importAll, TABLES, CsvError } from "../codeplug/csv.js";
 import { zip } from "../flasher/zip.js";
 import { datedName } from "./files.js";
 
@@ -43,6 +43,8 @@ const base = (api) => datedName(api.fileName);
 function saveTable(api, table) {
 	// a byte order mark, so spreadsheet programs read the names as UTF-8
 	api.download(`${base(api)}-${TABLES[table].file}`, new TextEncoder().encode("﻿" + exportTable(api.model, table)));
+	const left = leftOut(api.model, table);
+	if (left) api.say(api.t("editor.csv.m17_left", { n: left }), "info");
 }
 
 async function saveAll(api) {

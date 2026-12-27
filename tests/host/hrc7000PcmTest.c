@@ -279,6 +279,41 @@ static void test_callback_edges(void)
 		CHECK(!irq_off, "callback edge %u restores interrupt state", edge);
 	}
 }
+static unsigned queued_blocks(void)
+{
+	return (unsigned)((spk_head + SPK_BLOCKS - spk_tail) % SPK_BLOCKS);
+}
+// A block lost mid-stream (an overrun): the queue runs out once, primes again, and keeps its lead from then on. Without
+// the re-prime it played on at no lead and the FIFO ran dry at every block edge (modem-hrc7000.md 8.4)
+static void test_reprime(void)
+{
+	reset(); prime(2);
+	uint32_t r0 = hrc_audio_pcm_spk_reprimes();
+	unsigned t0 = now_us, step = 1;
+	for (; step <= 5; step++) {
+		advance(t0 + step * 20000u);
+		produce();
+	}
+	CHECK(hrc_audio_pcm_spk_reprimes() == r0 && spk_primed, "a stream on time never re-primes");
+	advance(t0 + step++ * 20000u);	// this block is lost: nothing produced
+	advance(t0 + step * 20000u);
+	CHECK(hrc_audio_pcm_spk_reprimes() == r0 + 1u && !spk_primed, "the run-out re-primes once (%u)",
+	      (unsigned)(hrc_audio_pcm_spk_reprimes() - r0));
+	unsigned min_lead = SPK_BLOCKS, gaps_from = 0;
+	for (; step <= 25; step++) {
+		advance(t0 + step * 20000u);
+		if (step >= 10) {
+			unsigned q = queued_blocks();
+			if (q < min_lead) min_lead = q;
+		}
+		if (step == 10) gaps_from = gaps;
+		produce();
+	}
+	CHECK(min_lead >= 1u, "the queue keeps its lead after the re-prime (least %u blocks before a new one)", min_lead);
+	CHECK(gaps == gaps_from, "no FIFO run-out after the re-prime (%u samples missing)", gaps - gaps_from);
+	CHECK(hrc_audio_pcm_spk_reprimes() == r0 + 1u, "one re-prime for one lost block (%u)",
+	      (unsigned)(hrc_audio_pcm_spk_reprimes() - r0));
+}
 // APRS AFSK's tones hold ring play: a beep ending mid-frame (the board's speaker PCM off) left the tones without it
 static void test_ring_tones(hrc7000_t *m)
 {
@@ -333,7 +368,7 @@ int main(void)
 	hrc_audio_pcm_speaker(false);
 	CHECK(!timer_on && !running, "no modem attached: nothing runs");
 	hrc_audio_pcm_attach(&m, NULL);
-	test_timer(); test_decoder(); test_cancel(); test_callback_edges(); test_ring_tones(&m);
+	test_timer(); test_decoder(); test_cancel(); test_callback_edges(); test_reprime(); test_ring_tones(&m);
 #if HRC_FM_RX_HOST
 	test_fm_take();
 #endif

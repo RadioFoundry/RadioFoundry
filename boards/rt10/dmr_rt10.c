@@ -37,9 +37,13 @@ static const int16_t copy_eq[8] = { -971, 2339, -6191, 25629, -8920, 3921, -842,
 const hal_baseband_t rt10_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #endif
 
-// air_verified: P25 and NXDN at 4800 bit/s checked both ways on air (hardware-rt10.md 7.3)
+// air_verified_*: P25 and NXDN at both rates, YSF, and P25 Phase 2 receive checked on air (hardware-rt10.md 7.3)
 static const hrc_dmr_board_t dmr_board = {
-	.burst = &rf_board, .tx_end = rt10_dmr_tx_end, .air_verified = true,
+	.burst = &rf_board, .tx_end = rt10_dmr_tx_end,
+	.air_verified_rx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96) |
+			   (1u << AIR_PROFILE_YSF) | (1u << AIR_PROFILE_P25P2),
+	.air_verified_tx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96) |
+			   (1u << AIR_PROFILE_YSF),
 #if CONFIG_AIR
 	.copy = &rt10_copy,
 #endif

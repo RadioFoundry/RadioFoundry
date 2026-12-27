@@ -1065,7 +1065,7 @@ engine restarts the receiver (5.1). Host test: `tests/host/hrc6000AirTest.c`. Th
 | transmit deviation outside 1050-2400 Hz (C4FM: of the target below) by more than a tenth | DEV_APPROX |
 | TDMA, 1200 symbols/s, 3 levels | none |
 
-The board adds UNTESTED until its `hrc_glue_dmr_board_t.air_verified` is set.
+The board adds UNTESTED until its `hrc_glue_dmr_board_t.air_verified_rx` and `air_verified_tx` have the profile's bit, per direction.
 
 ### 10.2 Receive
 

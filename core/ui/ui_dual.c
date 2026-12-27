@@ -26,10 +26,13 @@
 #if CONFIG_YSF
 #include "ysf/ysf_codeplug.h"
 #endif
+#if CONFIG_M17
+#include "m17/m17_codeplug.h"
+#endif
 #include "radio/radio_bands.h"
 
 // The modes with a squelch code of their own in a pane, where FM has the tone and DMR the slot
-#define DUAL_CODE	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
+#define DUAL_CODE	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 #define CODE_9600	0x100u	// an NXDN code: the RAN sent, and this at 9600 bit/s
 
 #define START_GRACE_MS	500	// the radio view may still show no watch this soon after asking for one
@@ -69,7 +72,7 @@ typedef struct {
 	uint8_t power, temp, squelch, split;	// split: talkaround or reverse (RADIO_SPLIT_*), the key's next step
 #if DUAL_CODE
 	bool have_code;		// code was read from the radio in the channel's mode (else the channel's tag has it)
-	uint16_t code;		// P25: the NAC received. NXDN: the RAN sent (CODE_9600). YSF: the DG-ID heard
+	uint16_t code;		// P25: the NAC received. NXDN: the RAN sent (CODE_9600). YSF: the DG-ID heard. M17: the CAN
 	uint8_t code2;		// NXDN: the RAN heard. YSF: the DG-ID sent
 	bool vw;		// YSF: we send VW
 #endif
@@ -209,6 +212,8 @@ static uint8_t shown_mode(const channel_t *c)
 		return RADIO_MODE_P25;
 	case CODEPLUG_KIND_NXDN:
 		return RADIO_MODE_NXDN;
+	case CODEPLUG_KIND_M17:
+		return RADIO_MODE_M17;
 	case CODEPLUG_KIND_YSF:
 		return RADIO_MODE_YSF;
 	default:
@@ -244,6 +249,13 @@ static bool view_code(const radio_view_t *v, snap_t *s)
 		s->code = v->ysf.rx_dgid;
 		s->code2 = v->ysf.tx_dgid;
 		s->vw = v->ysf.tx_vw;
+		return true;
+#endif
+#if CONFIG_M17
+	case RADIO_MODE_M17:
+		if (!v->vfo && (v->m17.flags & RADIO_M17_ON) == 0)
+			return false;
+		s->code = v->m17.can;
 		return true;
 #endif
 	default:
@@ -310,6 +322,13 @@ static bool stored_code(uint8_t mode, uint16_t number, const channel_t *ch, snap
 		return true;
 	}
 #endif
+#if CONFIG_M17
+	m17_chan_t m17;
+	if (mode == RADIO_MODE_M17 && m17_chan_load(number, ch, &m17)) {
+		s->code = m17.can;
+		return true;
+	}
+#endif
 	return false;
 }
 
@@ -319,6 +338,10 @@ static void sb_code(sbuf_t *b, uint8_t mode, uint16_t code)
 		sb_nac(b, code);
 	} else if (mode == RADIO_MODE_NXDN) {
 		sb_ran(b, (uint8_t)code, (code & CODE_9600) != 0);
+	} else if (mode == RADIO_MODE_M17) {
+		sb_str(b, TR(M17_LABEL_CAN, "CAN"));
+		sb_chr(b, ' ');
+		sb_u32(b, code, 1);
 	} else {
 		sb_str(b, "DG ");
 		sb_u32(b, code, 2);
@@ -362,9 +385,9 @@ static void pane_fill(uint8_t i)
 	p->rx_hz = ui_tmp_ch.rx_hz;
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF) {
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17) {
 #if DUAL_CODE
-		// No tone or slot: the NAC, RAN or DG-ID. A VFO's is known once the radio has run the pane
+		// No tone or slot: the NAC, RAN, DG-ID or CAN. A VFO's is known once the radio has run the pane
 		if (s->valid ? s->have_code : !p->vfo && stored_code(p->mode, p->number, &ui_tmp_ch, s))
 			sb_code(&b, p->mode, s->code);
 #endif
@@ -479,6 +502,8 @@ static void snap_put(uint8_t i, radio_view_t *v)
 {
 	const snap_t *s = &snap[i];
 	v->vfo = s->vfo;
+	if (s->vfo)
+		v->vfo_index = (uint8_t)ref[i].pos;
 	v->temporary = s->temporary;
 	v->am = s->am;
 	v->vox_on = s->vox_on;
@@ -572,15 +597,23 @@ const radio_view_t *ui_dual_view(const radio_view_t *v)
 	uint8_t t = tuned_pane(v);
 	if (t != UI_DUAL_NONE)
 		snap_take(t, v);
-	if (t == d->sel || t == UI_DUAL_NONE)
+	if (t == d->sel)
 		return v;
-	if (!snap[d->sel].valid)
+	if (t != UI_DUAL_NONE && !snap[d->sel].valid)
 		snap_seed(d->sel, v);
-	if (!snap[d->sel].valid)
-		return v;
-	mixed = *v;
-	snap_put(d->sel, &mixed);
-	return &mixed;
+	if (t != UI_DUAL_NONE && snap[d->sel].valid) {
+		mixed = *v;
+		snap_put(d->sel, &mixed);
+		return &mixed;
+	}
+#if CONFIG_M17
+	if (v->ch.mode == RADIO_MODE_M17) {
+		mixed = *v;
+		mixed.m17_selected.generation = 0;	// no selected pane settings to match against the radio's preview
+		return &mixed;
+	}
+#endif
+	return v;
 }
 
 // Ask the radio for the watch as ref[] and sel say; false (and a toast saying what to do) when it can't
@@ -1053,6 +1086,8 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
 	if (p->mode == RADIO_MODE_YSF)
 		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
+	if (p->mode == RADIO_MODE_M17)
+		return TR(DUAL_VALUE_M17_CALL, "M17 call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 

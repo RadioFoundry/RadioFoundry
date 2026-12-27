@@ -78,6 +78,8 @@ export function specField(spec, t, holder, id) {
 	}
 	return {
 		...f, type: "text",
+		// a searchable list over the text (combo.js), for a field with usual values
+		...(spec.combo ? { combo: () => spec.combo(t) } : {}),
 		format: (v) => formatSpec(spec, v === "" ? null : v, t),
 		parse: (r, k, raw) => {
 			if (!on(r)) return;

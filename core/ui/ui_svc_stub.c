@@ -16,6 +16,15 @@ WEAK uint32_t ui_svc_feat_voice(void) { return 0; }
 WEAK void ui_svc_boot_text(char line1[17], char line2[17]) { line1[0] = line2[0] = '\0'; }
 WEAK void ui_svc_name_get(uint8_t which, char out[17]) { (void)which; out[0] = '\0'; }
 WEAK bool ui_svc_name_set(uint8_t which, const char *text) { (void)which; (void)text; return false; }
+#if CONFIG_M17
+WEAK bool ui_svc_m17_call_show(char out[10], bool *stored)
+{
+	(void)stored;
+	out[0] = '\0';
+	return false;
+}
+WEAK bool ui_svc_m17_call_set(const char *text) { (void)text; return false; }
+#endif
 WEAK uint32_t ui_svc_feat_data(void) { return 0; }
 WEAK uint32_t ui_svc_feat_storage(void) { return 0; }
 WEAK uint32_t ui_svc_feat_radio(void) { return 0; }
@@ -55,7 +64,7 @@ WEAK void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]) { out[0] = '\0';
 WEAK bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan) { (void)tx; (void)rx; (void)vw; (void)chan; return false; }
 WEAK bool ui_svc_ysf_vw_can(void) { return true; }
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 WEAK bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	(void)conv;
@@ -122,6 +131,13 @@ WEAK uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out) { (void)i; (void)out; re
 WEAK int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 { (void)id; (void)out; (void)mark_read; return -1; }
 WEAK bool ui_svc_msg_delete(uint16_t id) { (void)id; return false; }
+WEAK void ui_svc_m17_msg_summary(ui_m17_msg_summary_t *out) { memset(out, 0, sizeof *out); }
+WEAK bool ui_svc_m17_msg_get_at(uint16_t i, uint32_t *id, ui_msg_t *out) { (void)i; (void)id; (void)out; return false; }
+WEAK bool ui_svc_m17_msg_get(uint32_t id, ui_msg_t *out) { (void)id; (void)out; return false; }
+WEAK bool ui_svc_m17_msg_read(uint32_t id) { (void)id; return false; }
+WEAK bool ui_svc_m17_msg_delete(uint32_t id) { (void)id; return false; }
+WEAK bool ui_svc_m17_msg_send(const char *call, const char *text) { (void)call; (void)text; return false; }
+WEAK void ui_svc_m17_msg_poll(void) {}
 WEAK bool ui_svc_msg_send(uint32_t dst, bool group, const char *text) { (void)dst; (void)group; (void)text; return false; }
 WEAK bool ui_svc_msg_reply(uint16_t id, const char *text) { (void)id; (void)text; return false; }
 WEAK bool ui_svc_radio_check(uint32_t id) { (void)id; return false; }

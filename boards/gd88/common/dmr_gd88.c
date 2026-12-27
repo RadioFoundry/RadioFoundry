@@ -41,10 +41,15 @@ static const int16_t copy_eq[8] = { -670, 2117, -7779, 29690, -8398, 2015, -404,
 const hal_baseband_t gd88_copy = HRC_BASEBAND(3250u, copy_eq, 8, 3);
 #endif
 
-// air_verified: P25 conventional and NXDN at both rates checked both ways
+// air_verified_*: P25 conventional and NXDN at both rates checked both ways; YSF and P25 Phase 2 keep the verified
+// state upstream's single flag gave them
 static const hrc_dmr_board_t dmr_board = {
 #if GD88_DMR_TX
-	.burst = &rf_board, .tx_end = gd88_dmr_tx_end, .air_verified = true,
+	.burst = &rf_board, .tx_end = gd88_dmr_tx_end,
+	.air_verified_rx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96) |
+			   (1u << AIR_PROFILE_YSF) | (1u << AIR_PROFILE_P25P2),
+	.air_verified_tx = (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) | (1u << AIR_PROFILE_NXDN96) |
+			   (1u << AIR_PROFILE_YSF),
 #endif
 #if CONFIG_AIR
 	.copy = &gd88_copy,

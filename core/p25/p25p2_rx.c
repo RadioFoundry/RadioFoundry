@@ -303,6 +303,7 @@ static void rx_lost(void *ctx)
 const air_mode_t p25p2_air_mode = {
 	.name = "P25 Phase 2",
 	.profile = {
+		.id = AIR_PROFILE_P25P2,
 		.sym_rate = P25P2_SYM_RATE,
 		.levels = 4,
 		.shape = AIR_SHAPE_HDQPSK,	// BBAB 4.2: pi/4 steps, raised cosine IQ filter, roll-off 1

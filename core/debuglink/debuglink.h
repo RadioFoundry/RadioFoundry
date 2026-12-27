@@ -76,7 +76,12 @@ void debuglink_start(void);
 	X(P25_P2, 49, "p25_p2")	/* the P25 Phase 2 slot receiver's counters (in DL_VIEW_P25_TRUNK until view version 9) */ \
 	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */ \
 	X(NET_TCP, 51, "net_tcp")	/* the TCP and network link counters (in DL_VIEW_NET until view version 9) */ \
-	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */
+	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */ \
+	X(M17, 53, "m17")		/* M17 on the channel: the call, CAN, BERT counters (debuglink_view_m17.c) */ \
+	X(M17_CAL, 54, "m17_cal")	/* M17 codec bench calibration and the mic level (debuglink_m17_bench.c) */ \
+	X(TASKS_CPU, 55, "tasks_cpu")	/* task run-time counters and window shares, CONFIG_TASK_CPU (debuglink_view_tasks.c) */ \
+	X(M17_RX, 56, "m17_rx")		/* M17 voice receive FEC: Viterbi corrections, LICH failures, LSFs (debuglink_view_m17_rx.c) */ \
+	X(M17_VOICE, 57, "m17_voice")	/* M17 voice receive counters: codec frames decoded, lost, skipped (the same file) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -107,7 +112,8 @@ void debuglink_dmr_reset(void);
 
 // The radio features (debuglink_view_radio.c): the "features" section, and the RADIO operations for scan, beeps, the
 // tone burst, one setting, roaming, vibration, volume, the DMR voice test signal, DTMF keys, the test TX limit, the PA
-// drive, the DMR PA key-up constants, the VFO's SFR role, the P25, NXDN and YSF settings (DL_OP_*;
+// drive, the DMR PA key-up constants, the VFO's SFR role, the P25, NXDN and YSF settings, the over-temperature test
+// value (DL_OP_*;
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_radio_set(dl_text_t *t);	// the radio_set section
@@ -122,6 +128,13 @@ void debuglink_p25_reset(void);
 // The nxdn section (debuglink_view_nxdn.c; "nxdn.built=0" without CONFIG_NXDN) and its counter reset
 void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
 void debuglink_nxdn_reset(void);
+// The m17 section (debuglink_view_m17.c; "m17.built=0" without CONFIG_M17) and its counter reset
+void debuglink_view_m17(const radio_view_t *v, dl_text_t *t);
+void debuglink_m17_reset(void);
+// The m17_rx section (debuglink_view_m17_rx.c; "m17_rx.built=0" without CONFIG_M17_VOICE)
+void debuglink_view_m17_rx(dl_text_t *t);
+// The m17_voice section (the same file; "m17_voice.built=0" without CONFIG_M17_VOICE)
+void debuglink_view_m17_voice(dl_text_t *t);
 // The ysf sections (debuglink_view_ysf.c; "ysf.built=0" without CONFIG_YSF) and their counter reset
 void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_ysf_rx(dl_text_t *t);
@@ -163,6 +176,8 @@ enum {
 	DL_OP_NXDN = 43,
 	DL_OP_DMR_FOCUS = 44,	// target u32: the focused row's target, which PTT calls once (dmr-voice.md)
 	DL_OP_YSF = 45,
+	DL_OP_M17 = 46,
+	DL_OP_THERMAL_TEST = 47,
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -174,7 +189,8 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_DMR_FIELDS || op == DL_OP_VFO_COPY || op == DL_OP_VOICE_TEST || op == DL_OP_DTMF ||
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
-	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_DMR_FOCUS || op == DL_OP_YSF;
+	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_DMR_FOCUS || op == DL_OP_YSF || op == DL_OP_M17 ||
+	       op == DL_OP_THERMAL_TEST;
 }
 // VERSION's codec= for a vocoder (hal_vocoder_id; the name the host tests use); the board's is board_codec_id()
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)
@@ -239,6 +255,9 @@ uint32_t debuglink_reply_gen(void);
 // apart from the snapshot (task_stack_snapshot) so the host tests can feed it
 void debuglink_view_tasks(dl_text_t *t);
 void debuglink_view_tasks_format(const task_stack_t *ts, unsigned n, unsigned untracked, dl_text_t *t);
+#if CONFIG_TASK_CPU
+void debuglink_view_tasks_cpu(dl_text_t *t);
+#endif
 
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 // The split duplex command SPLIT and its view text (debuglink_split.c, docs/spec/debuglink.md 3.15)

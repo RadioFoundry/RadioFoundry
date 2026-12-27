@@ -10,8 +10,10 @@
 #if CONFIG_NXDN
 #include "radio/radio_nxdn.h"
 #endif
+#if CONFIG_M17
+#include "radio/radio_m17.h"
+#endif
 #if CONFIG_YSF
-#include <string.h>
 #include "radio/radio_ysf.h"
 #endif
 
@@ -30,13 +32,44 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 
 // The air-framed modes, each only where the board runs it (build_modes_now)
 #if CONFIG_P25_TRUNK
-#define P25_FEATURES	"P25,P25_TRUNK,"
+#define P25_F	"P25,P25_TRUNK,"
 #elif CONFIG_P25
-#define P25_FEATURES	"P25,"
+#define P25_F	"P25,"
+#else
+#define P25_F	""
 #endif
-#if CONFIG_P25 && CONFIG_NXDN && !CONFIG_YSF
-static const char modes_both[] = P25_FEATURES "NXDN,";
+#if CONFIG_NXDN
+#define NXDN_F	"NXDN,"
+#else
+#define NXDN_F	""
 #endif
+#if CONFIG_YSF
+#define YSF_F	"YSF,"
+#else
+#define YSF_F	""
+#endif
+#if CONFIG_M17_PACKET
+#define M17_PACKET_F	"M17_PACKET,"
+#else
+#define M17_PACKET_F	""
+#endif
+#if CONFIG_M17_CONTACTS
+#define M17_CONTACTS_F	"M17_CONTACTS,"
+#else
+#define M17_CONTACTS_F	""
+#endif
+#if CONFIG_M17
+#define M17_F	"M17," M17_CONTACTS_F M17_PACKET_F
+#else
+#define M17_F	""
+#endif
+// Indexed by the modes the board runs: bit 0 P25, 1 NXDN, 2 YSF, 3 M17
+static const char *const modes[16] = {
+	"", P25_F, NXDN_F, P25_F NXDN_F,
+	YSF_F, P25_F YSF_F, NXDN_F YSF_F, P25_F NXDN_F YSF_F,
+	M17_F, P25_F M17_F, NXDN_F M17_F, P25_F NXDN_F M17_F,
+	YSF_F M17_F, P25_F YSF_F M17_F, NXDN_F YSF_F M17_F, P25_F NXDN_F YSF_F M17_F,
+};
 
 static const char features[] =
 #if CONFIG_NXDN_SCRAMBLER
@@ -187,6 +220,9 @@ static const char features[] =
 #if CONFIG_CHANNEL_LIST
 	"CHANNEL_LIST,"
 #endif
+#if CONFIG_CHANNEL_EDIT
+	"CHANNEL_EDIT,"
+#endif
 #if CONFIG_KEY_ASSIGN
 	"KEY_ASSIGN,"
 #endif
@@ -228,37 +264,29 @@ static const char features[] =
 #endif
 	"HOSTLINK";	// both listeners run on the host link (USB CDC or a UART)
 
-// P25, NXDN and YSF run where the board's air interface carries them: the Codeplug Editor offers their channels only
-// there
+// P25, NXDN, YSF and M17 run where the board's air interface carries them: the Codeplug Editor offers their channels
+// only there
 const char *build_modes_now(void)
 {
-#if CONFIG_YSF
-	// One buffer, rebuilt at each call: its callers copy it into their reply at once
-	static char modes[sizeof("P25,P25_TRUNK,NXDN,YSF,")];
+	unsigned i = 0;
 
-	modes[0] = '\0';
 #if CONFIG_P25
 	if (radio_p25_fits())
-		strcat(modes, P25_FEATURES);
+		i |= 1u;
 #endif
 #if CONFIG_NXDN
 	if (radio_nxdn_fits())
-		strcat(modes, "NXDN,");
+		i |= 2u;
 #endif
+#if CONFIG_YSF
 	if (radio_ysf_fits())
-		strcat(modes, "YSF,");
-	return modes;
-#elif CONFIG_P25 && CONFIG_NXDN
-	bool p25 = radio_p25_fits(), nxdn = radio_nxdn_fits();
-
-	return p25 && nxdn ? modes_both : p25 ? P25_FEATURES : nxdn ? "NXDN," : "";
-#elif CONFIG_P25
-	return radio_p25_fits() ? P25_FEATURES : "";
-#elif CONFIG_NXDN
-	return radio_nxdn_fits() ? "NXDN," : "";
-#else
-	return "";
+		i |= 4u;
 #endif
+#if CONFIG_M17
+	if (radio_m17_fits())
+		i |= 8u;
+#endif
+	return modes[i];
 }
 
 const char *build_features_now(void)

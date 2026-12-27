@@ -23,8 +23,21 @@ typedef enum { AIR_SHAPE_RRC, AIR_SHAPE_C4FM, AIR_SHAPE_GAUSS, AIR_SHAPE_NRZ, AI
 static inline bool air_shape_rx_only(uint8_t shape) { return shape == AIR_SHAPE_HDQPSK; }
 typedef enum { AIR_TIMING_CONTINUOUS, AIR_TIMING_TDMA } air_timing_t;
 
+typedef enum {
+	AIR_PROFILE_BENCH = 0,
+	AIR_PROFILE_P25 = 1,
+	AIR_PROFILE_NXDN48 = 2,
+	AIR_PROFILE_NXDN96 = 3,
+	AIR_PROFILE_M17 = 4,
+	AIR_PROFILE_YSF = 5,
+	AIR_PROFILE_P25P2 = 6,	// P25 Phase 2, receive only
+} air_profile_id_t;
+
 // air_sync_t.flags
 #define AIR_SYNC_START_ONLY	0x01	// on air only at the start of a transmission (a preamble's tail + the first sync)
+// The framer's level fit takes every symbol, wrong signs too. For patterns that differ from one another in no more symbols
+// than max_errs allows: only the fit tells them apart (docs/spec/air-interface.md 5)
+#define AIR_SYNC_FIT_ALL	0x02
 
 // One fixed pattern a mode puts on air. A provider with a correlator of its own takes the first ones it can use (a
 // modem chip: 24 symbols, all outer, not START_ONLY), as many as it holds, so a mode lists its patterns most useful
@@ -57,6 +70,8 @@ typedef struct {
 	// The longest run of symbols between two syncs of any length inside a transmission (a mode whose recurring
 	// sync is shorter than 24 symbols); 0 = sync_every_syms. The soft modem holds its timing this long
 	uint16_t sync_any_syms;
+	uint16_t sync_period_syms;	// symbols from one sync to the next when every unit is that long; 0 = none
+	uint8_t id;			// air_profile_id_t; 0 = a bench or debug-link profile
 	uint8_t idle;			// four dibits a provider sends when a continuous transmission runs dry
 	// What a soft modem receiving the profile adds (AIR_RX_*): a mode's own choice, 0 for the plain receiver. Only
 	// where the build has them (CONFIG_AIR_RX_ADAPT) and the session lent their memory (air_softmodem_lend)
@@ -117,11 +132,18 @@ typedef enum {
 	AIR_EV_RX,		// chunk
 	AIR_EV_TX_STARTED,	// t_us = the first queued symbol on air
 	AIR_EV_TX_UNDERRUN,	// the queue ran dry before an AIR_TX_LAST chunk: idle symbols went out
-	AIR_EV_TX_DONE,		// the AIR_TX_LAST chunk has left the air (or tx_abort is through); receiving again. arg 1:
-				// the provider's path failed and ended the transmission early
+	AIR_EV_TX_DONE,		// transmit stopped: the AIR_TX_LAST chunk has left the air, tx_abort is through, or the
+				// provider's path failed; receiving again. arg = air_tx_end_reason_t (AIR_TX_END_STALLED: failed)
 	AIR_EV_TX_SPACE,	// a chunk left the queue for the air: tx_space grew
 	AIR_EV_SLOT,		// TDMA: a slot boundary, arg = its counter, t_us = its time
 } air_event_kind_t;
+
+typedef enum {
+	AIR_TX_END_UNKNOWN = 0,	// provider supplied no reason
+	AIR_TX_END_DRAINED = 1,	// the provider confirmed the tail after the last chunk
+	AIR_TX_END_ABORTED = 2,	// stopped by the owner (abort, suspend, or close)
+	AIR_TX_END_STALLED = 3,	// stopped by a watchdog or a missed key
+} air_tx_end_reason_t;
 
 typedef struct {
 	uint8_t kind;			// air_event_kind_t
@@ -212,7 +234,7 @@ typedef struct {
 	// Transmit: queue at least one chunk, hal_radio_t.tx(), then tx_begin. Modulation starts with the oldest queued chunk
 	// (AIR_EV_TX_STARTED) and runs until the AIR_TX_LAST one. tx_queue is false when the queue is full; tx_space is the
 	// number of chunks it takes now. tx_end: no more will come: as AIR_TX_LAST on the newest queued chunk. tx_abort:
-	// stop at once, drop the queue; AIR_EV_TX_DONE follows
+	// stop at once and drop the queue. An active transmission reports AIR_EV_TX_DONE
 	bool (*tx_begin)(void);
 	bool (*tx_queue)(const air_tx_chunk_t *c);
 	uint8_t (*tx_space)(void);

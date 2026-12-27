@@ -13,7 +13,7 @@
 // heap_4's cost of a block: its 8-byte header, the size rounded up to 8
 #define RTOS_HEAP_BLOCK(n)		((((n) + 7u) & ~7u) + 8u)
 #define RTOS_HEAP_ZONE_SHARE		1024u	// core/ui/ui_svc_zone.c: the record being sent (ZS_RECORD_MAX)
-#define RTOS_HEAP_AIR_RAW		1396u	// core/debuglink/debuglink_air.c: a bench session's receive ring
+#define RTOS_HEAP_AIR_RAW		1400u	// core/debuglink/debuglink_air.c: a bench session's receive ring
 #define RTOS_HEAP_DMR_SOFT		1996u	// core/dmr/fec/dmrSoftComb.h: a combiner the modem glue holds while DMR runs
 #define RTOS_HEAP_COUNT_MAX		4u	// the blocks RTOS_HEAP_SIZE is checked for
 

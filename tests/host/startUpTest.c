@@ -25,6 +25,7 @@ static step_t off_in;		// the knob is turned off during this step
 static bool knob_off, latched, dirty, locked, deregistered;
 static bool on_again;		// the knob is turned on again once the latch has dropped
 static bool flat;		// the battery is critical once the radio runs
+static bool hot;		// the radio core halts for heat once the radio runs
 static uint32_t now;
 
 enum { RAN = 0, DIED, STAYED, RESTARTED };	// how a run ended
@@ -102,6 +103,7 @@ void radio_req_power_off(void) { deregistered = true; }
 bool radio_power_off_busy(void) { return false; }
 void radio_req_power_off_cancel(void) { }
 bool radio_power_off_wanted(void) { return flat; }
+bool radio_thermal_off_wanted(void) { return hot; }
 void ui_boot_splash(void) { }
 bool ui_notify(const ui_event_t *ev) { (void)ev; return true; }
 bool ui_app_power_off_due(void) { return false; }
@@ -159,6 +161,10 @@ int main(void)
 	flat = true;
 	CHECK(run_to_end(STEPS) == STAYED && !latched && deregistered);
 	flat = false;
+	// Too hot: the latch drops, under the storage lock as always, and a radio the knob keeps running stays as it is
+	hot = true;
+	CHECK(run_to_end(STEPS) == STAYED && !latched && !locked);
+	hot = false;
 	printf("startUpTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

@@ -214,7 +214,7 @@ static void populate(void)
 	z.count = 3;
 	z.channels[0] = 1; z.channels[1] = 8; z.channels[2] = 295;
 	CHECK(codeplug_set_zone(0, &z));
-	contact_t ct = { "TG 9", 9, CONTACT_GROUP, 0 };
+	contact_t ct = { "TG 9", 9, CONTACT_GROUP, 0, 0 };
 	CHECK(codeplug_set_contact(1, &ct));
 	// Quick keys and a calibration table in place, as on a radio that ran the aftermarket firmware
 	for (unsigned i = 0; i < 20; i++) {

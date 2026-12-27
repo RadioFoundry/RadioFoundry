@@ -8,8 +8,11 @@
 export class Selection {
 	constructor(radio, features, variants) {
 		this.radio = radio;
-		this.features = features;
-		this.byName = Object.fromEntries(features.map((f) => [f.name, f]));
+		// with what a switch needs on this radio alone (config.mk BOARD_NEEDS) beside what it needs everywhere
+		const own = radio.needs || {};
+		this.features = features.map((f) => (own[f.name]
+			? { ...f, needs: { any: [], ...f.needs, all: [...(f.needs?.all || []), ...own[f.name]] } } : f));
+		this.byName = Object.fromEntries(this.features.map((f) => [f.name, f]));
 		this.variants = variants;
 		this.on = new Set();
 		this.base = "full";

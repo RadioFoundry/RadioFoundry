@@ -603,7 +603,8 @@ static void test_rigctl(void)
 	CHECK(strcmp(rig(&a, "M FMN 0\n"), "RPRT 0\n") == 0 && req_bw == RADIO_BW_12K5);
 	CHECK(strcmp(rig(&a, "M USB 2400\n"), "RPRT -1\n") == 0);
 	CHECK(req_mode == -1);	// FM already
-	static const uint8_t digital[] = { RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
+	static const uint8_t digital[] = { RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF,
+					  RADIO_MODE_M17 };
 	for (size_t i = 0; i < sizeof(digital); i++) {
 		fake_view.ch.mode = digital[i];
 		req_mode = -1;
@@ -618,6 +619,11 @@ static void test_rigctl(void)
 	CHECK(strcmp(rig(&a, "F 146520000\n"), "RPRT 0\n") == 0);
 	CHECK(strcmp(rig(&a, "M FM 0\n"), "RPRT 0\n") == 0 && req_mode == RADIO_MODE_FM);
 	run_for(1100);
+	// A stored M17 channel keeps its mode too
+	fake_view.ch.mode = RADIO_MODE_M17;
+	fake_view.ch.kind = CODEPLUG_KIND_M17;
+	req_mode = -1;
+	CHECK(strcmp(rig(&a, "M FM 0\n"), "RPRT -9\n") == 0 && req_mode == -1);
 	fake_view.vfo = true;
 	fake_view.ch.kind = CODEPLUG_KIND_NONE;
 	fake_view.ch.mode = RADIO_MODE_FM;

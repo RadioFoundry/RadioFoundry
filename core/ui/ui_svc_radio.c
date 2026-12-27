@@ -41,6 +41,9 @@
 #if CONFIG_P25
 #include "radio/radio_p25.h"
 #endif
+#if CONFIG_M17
+#include "radio/radio_m17.h"
+#endif
 
 
 #if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
@@ -228,7 +231,8 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
-	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF)) {
+	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF) &&
+	    !(mode == RADIO_MODE_M17 && CONFIG_M17)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -302,6 +306,12 @@ uint32_t ui_svc_feat_radio(void)
 #endif
 #if CONFIG_NXDN
 	       (radio_nxdn_fits() ? UI_FEAT_NXDN : 0) |
+#endif
+#if CONFIG_M17
+	       (radio_m17_fits() ? UI_FEAT_M17 : 0) |
+#if CONFIG_M17_PACKET
+	       ((radio_m17_fit() & AIR_FIT_RX) ? UI_FEAT_M17_PACKET : 0) |
+#endif
 #endif
 #if CONFIG_YSF
 	       (radio_ysf_fits() ? UI_FEAT_YSF : 0) |

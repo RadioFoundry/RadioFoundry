@@ -10,8 +10,18 @@ CC := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 SIZE := $(CROSS)size
 
-# Little endian, no FPU, no DSP, no high registers (r16-r31): the context switch saves r0-r13 and r15 only
+# Little endian, no FPU, no DSP (but for the c2fx objects, below), no high registers (r16-r31): the context switch saves
+# r0-r13 and r15 only
 CPUFLAGS := -mcpu=ck803s -mlittle-endian -mno-high-registers -msoft-float
+# The c2fx objects alone build with the HI/LO multiply unit (-mdsp: 32 x 32 -> 64 products inline, not __muldi3) and
+# -O2: encode -65 %, decode -50 % for 8.5 KB of flash, bit for bit the same output. Scoped to them because the context
+# switch and the interrupt entry don't save HI and LO (freertos/portasm.S), so the unit is safe only in code that runs
+# in one task with no handler using it: c2fx runs in the audio task alone (the M17 voice block callback and the bench
+# deferred to it). Not the MBE glue (core/mbe): it has no 64-bit products, so -mdsp changes none of its code, and P25
+# shares it. ELF_CHECK fails a link with a HI/LO instruction anywhere else (tools/csky_hilo_check.py, gotchas.md 13.13)
+M17_CODEC_PLATFORM_FLAGS := -mdsp -O2
+ELF_CHECK = python3 tools/csky_hilo_check.py --objdump $(CROSS)objdump --objcopy $(OBJCOPY) --map $(TARGET).map \
+	$(addprefix --allow ,$(M17_CODEC_OBJ)) $(TARGET).elf
 # Bytes a task's stack holds beyond its call chain (make stack-check): an interrupt or a yield saves 17 words there
 # (freertos/portasm.S), then a handler runs on the interrupt stack with interrupts off, so frames never nest
 STACK_OVERHEAD := 68

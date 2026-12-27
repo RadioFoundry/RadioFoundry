@@ -7,6 +7,17 @@
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
+# M17 voice runs the CPU at 144 MHz: the codec's decode doesn't keep up at 72 (docs/spec/hardware-dm1701.md 1.2.1).
+# Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its default; STM32_SYSCLK_MHZ=72 on the
+# command line still wins
+STM32_SYSCLK_MHZ ?= $(if $(filter y,$(CONFIG_M17_VOICE)),144,72)
+# The over-temperature monitor (about 2.3 KB) follows the clock: on in a 144 MHz build, which must have it
+# (platform/stm32f4/platform.mk), and off at the standard 72 MHz to save flash, where a custom build can turn it on.
+# ci's maximal image, a 72 MHz one, has it on. Recursive, as the clock above
+CONFIG_THERMAL ?= $(if $(filter 144,$(STM32_SYSCLK_MHZ)),y,n)
+BOARD_DEFAULT_OFF += THERMAL	# Off by default on this radio to save flash: the warning when the processor runs hot, and the switch-off when the processor gets hotter still. M17 voice needs this feature, because the processor then runs at 144 MHz instead of 72 MHz.
+# The same rule for the web flasher, which sets every switch itself: M17 voice selects 144 MHz (above)
+BOARD_NEEDS := M17_VOICE:THERMAL
 # SNMP (about 7 KB), rig control over the network (rigctld, about 4 KB) and the split duplex repeater (about 18 KB) are
 # off by default: since P25 trunking and Phase 2 came in, the app region holds YSF, the soft modem's receive options and
 # the single frequency repeater only without them. Web control stays. A build that wants one turns it on and makes room
@@ -14,7 +25,12 @@ CONFIG_APRS_IGATE ?= n
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
-MAXIMAL_VARS := LTO=1
+# The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
+MAXIMAL_VARS := LTO=1 LTO_3P=1
+# The decoder fits with the existing lend and conventional P25 retained (split duplex is off by default, above). YSF
+# (about 26 KB here) is out of this build: with it, the maximal M17 image was 16 KB over the app region. Phase 2 needs
+# P25 trunking, so it goes with it
+MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n CONFIG_YSF=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default, so
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
@@ -48,8 +64,8 @@ BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and 
 # panel (docs/spec/ui.md 2.5). Off by default like on every radio. Its glyph table (about 27 KB, docs/feature-matrix.md)
 # is far smaller than the old GB2312 one: the `chinese` CI extra builds it beside the default build
 #
-#	make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n CONFIG_SNMP=n
+#	make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n CONFIG_SNMP=n CONFIG_P25_PHASE2=n CONFIG_NET_USRP=n
 #
 # board.toml's "chinese" ci extra builds exactly that. The web flasher offers Chinese to a browser that asks for it
-# (docs/user/02-installing.md); the build keeps Spanish, and leaves out satellite tracking, NXDN and SNMP to make room for
-# the glyph table beside YSF (docs/user/23-radios.md)
+# (docs/user/02-installing.md); the build keeps Spanish, and leaves out satellite tracking, NXDN,
+# P25 Phase 2, audio linking and SNMP to make room for the glyph table beside YSF (docs/user/23-radios.md)

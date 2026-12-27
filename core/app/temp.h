@@ -23,5 +23,8 @@ typedef struct {
 bool temp_curve_dc(const temp_point_t *curve, uint8_t len, uint16_t mv, int16_t *dc);
 // Sensor i of t (NULL: none), read now; false past the last sensor
 bool temp_read(const hal_temp_t *t, uint8_t i, temp_reading_t *r);
+// The temperature, 0.1 degree C, of the first sensor of this kind that has one now; false for none (no such sensor,
+// or no reading yet). What a consumer of one sensor asks (the over-temperature monitor, core/radio/thermal.c)
+bool temp_kind_dc(const hal_temp_t *t, temp_kind_t kind, int16_t *dc);
 
 #endif

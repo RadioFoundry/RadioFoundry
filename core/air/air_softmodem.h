@@ -43,6 +43,16 @@
 #undef AIR_SOFTMODEM_NXDN_RX
 #define AIR_SOFTMODEM_NXDN_RX	0	// no NXDN in the build: not its memory either
 #endif
+// An 8-symbol pattern's own gate: its signs kept as the samples come, one compare to rule it out. M17's are the only ones
+// that short. Without it (about 0.4 KB) such a pattern takes the general sign gate, which finds the same syncs more slowly
+#ifndef AIR_SOFTMODEM_SHORT_SYNC
+#define AIR_SOFTMODEM_SHORT_SYNC	CONFIG_M17
+#endif
+// Equal-level pairs rule out a long all-outer pattern before its fit. The syncs found are the same without it (about
+// 0.2 KB), with more fits: it is there for the processor time M17's voice codec needs
+#ifndef AIR_SOFTMODEM_PAIR_GATE
+#define AIR_SOFTMODEM_PAIR_GATE	CONFIG_M17
+#endif
 #define AIR_SOFTMODEM_NXDN_TAPS	31			// its taps: three symbols each side at five samples a symbol
 
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
@@ -133,19 +143,19 @@ typedef struct {
 	// Input: offset, level, the interpolator
 	int32_t dc;				// slow average of the input, x 1024: the tap's own offset
 	int32_t env;				// slow average of its magnitude, x 1024 (a tap of unknown scale only)
-	int32_t env_fast;			// the same over 2^TRACK_SHIFT_MIN samples: a step in the level
+	int32_t env_fast;			// the same over 2^fast_shift samples: a step in the level
 	uint32_t gain;				// summed input counts to line units, x 65536 (GAIN_MAX at most)
-	uint8_t track_shift;			// their time constant: 2^shift samples
+	uint8_t track_shift : 4;		// their time constant: 2^shift samples (at most TRACK_SHIFT_MAX, 10)
+	uint8_t fast_shift : 4;			// the fast one's, and the tracking's start: about 10 symbols (from the open). One byte
+						// with the other: the state's slot in a modem engine has no byte to spare
 	bool gain_known;			// the tap gave counts_per_khz: the level is not tracked, only fitted on syncs
 	bool running;				// samples have come since the open or the last reset
 	bool locked;				// a sync set the timing and levels not long ago: the averages hold
-	int16_t in[2 * AIR_SOFTMODEM_TAPS];	// the newest input samples, each written twice, TAPS apart: the last TAPS
-	uint8_t in_at;				// are always one run, in[in_at + 1] the oldest
+	int16_t in[AIR_SOFTMODEM_TAPS];		// the newest input samples, a ring: in[in_at] the newest, in[in_at + 1] the
+	uint8_t in_at;				// oldest (a single ring: the interpolator reads it a tap at a time)
 	uint8_t slope_shift;			// the slope tap offset's window, 2^shift samples, from an open ...
 	uint16_t step, den;			// input samples per filtered sample, as a fraction
 	uint16_t pos;				// the next filtered sample's place between two input samples, in 1/den
-	uint16_t ph_r;				// pos x phases / den, kept without a divide: its remainder ...
-	uint8_t ph;				// ... and its whole part, the interpolator phase
 	uint8_t slope_n;			// ... which doubles each time this wraps (256 samples), to 2^10
 	// The receive filter (an integrate and dump over box samples, or NXDN's, fir) and its output, the line
 #if AIR_SOFTMODEM_NXDN_RX
@@ -168,9 +178,17 @@ typedef struct {
 	// the one a symbol before it. A pattern is fitted only where the large steps of its last 17 symbols are all
 	// there but one
 	uint16_t steps[AIR_SOFTMODEM_SPS];
-	uint16_t gate_up[AIR_SYNCS_MAX];	// per pattern: the bits of its steps up ...
-	uint16_t gate_mask[AIR_SYNCS_MAX];	// ... and which bits are steps of four levels or more (0: no gate)
+#if AIR_SOFTMODEM_SHORT_SYNC
+	uint32_t short_hash;			// which low five sign bits can begin an 8-symbol fit
+	uint16_t short_signs[AIR_SOFTMODEM_SPS];	// 8 negative and 8 positive bits, newest in each low bit
+#endif
+	uint16_t gate_up[AIR_SYNCS_MAX];	// steps up with equal pairs in unused bits, or packed signs
+	uint16_t gate_mask[AIR_SYNCS_MAX];	// per pattern: large steps, or remaining sign bits
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
+#if AIR_SOFTMODEM_SHORT_SYNC
+	uint8_t short_gate;			// bit i: an 8-symbol sign-gated pattern
+#endif
+	uint8_t sign_gate;			// bit i: pattern i is all outer and has too few large steps
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
 	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
 	uint8_t eq_n;				// the receive equalizer's taps (below), here to fill a gap
@@ -182,7 +200,7 @@ typedef struct {
 	const int16_t *eq;
 	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
-	uint16_t cand_q, cand_prev_q;		// fit errors (0xFFFF none): the candidate's, the sample's before it
+	uint16_t cand_q, cand_prev_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
 	int16_t cand_lvl, cand_off;		// x 256
 	uint8_t cand_sync;
 	uint8_t hold;				// samples before a new candidate may start (the far side of a peak)

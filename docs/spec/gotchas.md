@@ -38,6 +38,7 @@ Numbering:
 | 15 | [Testing practice](#15-testing-practice) (below) |
 | 16 | [Input](gotchas/16-input.md) |
 | 17 | [Scan](gotchas/17-scan.md) |
+| 18 | [Air interface](gotchas/18-air-interface.md) |
 
 ## 15. Testing practice
 

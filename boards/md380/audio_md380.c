@@ -43,6 +43,10 @@ const hal_audio_t md380_audio = { .start = start, .stop = hrc_pcm_stop, .speaker
 #if CONFIG_BEEP
 				  .spk_aux = &md380_spk_aux,
 #endif
-				  .stream_stats = hrc_pcm_stream_stats };
+				  .stream_stats = hrc_pcm_stream_stats,
+#if CONFIG_M17_VOICE && CONFIG_DEBUGLINK
+	.defer = hrc_pcm_defer,
+#endif
+};
 
 #endif	// CONFIG_DMR

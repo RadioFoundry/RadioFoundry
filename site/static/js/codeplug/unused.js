@@ -8,7 +8,7 @@
 import { EE, FL, SETTINGS_AREA } from "./image.js";
 import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, GENERAL, GENERAL_SIZE, LUCZ, VFO, BOOT_TEXT, zoneLayout, ZONE_BITMAP,
-	ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, LIST_COUNTS, LISTS, LIST_SIZE, DTMF_CONTACTS, decodeDtmf,
+	ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, M17_CONTACT, LIST_COUNTS, LISTS, LIST_SIZE, DTMF_CONTACTS, decodeDtmf,
 	APRS_BASE, APRS_SIZE, decodeAprs,
 } from "./records.js";
 import { AREA1, AREA1_SIZE, AREA2, HEADER, readHeader, unreadable } from "./iddb.js";
@@ -83,6 +83,14 @@ function endNumbers(r, max, top) {
 	r.fill(0, 16 + 2 * n);
 }
 
+// A mode's contact the page can't read (m17-codeplug.md 5) is the radio's, so never erased: an M17 one whatever its
+// address, or another kind (1-0x7E) whose last byte is as a contact record has it. Anything else in a free slot is
+// another firmware's leftovers, a key perhaps
+function kindContact(r) {
+	const kind = r[0x14] & 0x7F;
+	return r[0] !== 0xFF && (r[0x14] & 0x80) !== 0 && kind !== 0 && kind !== 0x7F && (r[0x14] === M17_CONTACT || (r[0x17] & 0xFE) === 0);
+}
+
 function clearSlots(b) {
 	const slots = (n, base, size, used, blank = 0xFF) => {
 		for (let i = 0; i < n; i++) {
@@ -105,7 +113,7 @@ function clearSlots(b) {
 	b.fill(0xFF, ZONE_DATA + LIMITS.zones * size, ZONE_DATA + LIMITS.zones * ZONE_RECORD);
 	b[ZONE_BITMAP + (LIMITS.zones >> 3)] &= (1 << (LIMITS.zones & 7)) - 1;
 	b.fill(0, ZONE_BITMAP + (LIMITS.zones >> 3) + 1, ZONE_DATA);
-	slots(LIMITS.contacts, CONTACTS, CONTACT_SIZE, decodeContact);
+	slots(LIMITS.contacts, CONTACTS, CONTACT_SIZE, (r) => decodeContact(r) || kindContact(r));
 	slots(LIMITS.rxLists, LISTS, LIST_SIZE, (r, i) => {
 		const count = b[LIST_COUNTS + i];
 		if (count === 0 || count === 0xFF) return false;

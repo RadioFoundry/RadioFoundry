@@ -14,7 +14,7 @@
 #include "config.h"
 #if CONFIG_APRS_AFSK
 #include "uvf.h"
-#include "stm32f4xx_hal.h"
+#include "platform.h"
 
 #define AFSK_IRQ_PRIORITY	5	// hardware-dm1701.md 3.1 (no RTOS calls from the handler)
 
@@ -42,8 +42,7 @@ static void timer_stop(void)
 static void timer_start(uint16_t baud)
 {
 	__HAL_RCC_TIM6_CLK_ENABLE();
-	uint32_t pclk = HAL_RCC_GetPCLK1Freq();
-	uint32_t clk = ((RCC->CFGR & RCC_CFGR_PPRE1) == RCC_CFGR_PPRE1_DIV1) ? pclk : 2u * pclk;	// APB1 timer clock
+	uint32_t clk = stm32_tim_apb1_hz();		// 72 MHz at either clock profile
 	TIM6->CR1 = 0;
 	TIM6->PSC = 1;					// 72 MHz / 2
 	TIM6->ARR = clk / 2u / baud - 1u;		// 29999 at 1200 baud

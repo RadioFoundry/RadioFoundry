@@ -742,6 +742,10 @@ static bool ysf_tx_prepare(void)
 
 static bool ysf_tx_go(void)
 {
+#if CONFIG_IMBE
+	if (path == PATH_VW)
+		imbeVoiceTxKeyed();	// the board keyed before this call: its mic route is set
+#endif
 	return eng != NULL && ysf_engine_tx_go(eng);
 }
 

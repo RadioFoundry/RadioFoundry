@@ -635,7 +635,11 @@ static const hrc_glue_dmr_board_t dmr_board = {
 	.listen_split = true,
 #if CONFIG_AIR
 	.air_tap = &md380_baseband,
-	.air_verified = !RFOUNDRY_BAND_VHF,	// P25, NXDN and YSF checked both ways on air at UHF (hardware-md380.md 4.11)
+	// P25, NXDN and YSF checked both ways on air at UHF, P25 Phase 2 receive too (hardware-md380.md 4.11)
+	.air_verified_rx = RFOUNDRY_BAND_VHF ? 0 : (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) |
+			   (1u << AIR_PROFILE_NXDN96) | (1u << AIR_PROFILE_YSF) | (1u << AIR_PROFILE_P25P2),
+	.air_verified_tx = RFOUNDRY_BAND_VHF ? 0 : (1u << AIR_PROFILE_P25) | (1u << AIR_PROFILE_NXDN48) |
+			   (1u << AIR_PROFILE_NXDN96) | (1u << AIR_PROFILE_YSF),
 #endif
 };
 
