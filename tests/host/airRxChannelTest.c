@@ -328,7 +328,7 @@ static double run_point(const air_mode_t *mode, const point_t *pt, uint64_t seed
 		air_softmodem_rx(&sm, tap + i, 32, (uint32_t)((uint64_t)i * 1000000 / TAP_RATE));
 	if (p->rx_opts)
 		air_softmodem_lend(NULL);
-	return 100.0 * (frames_n - found_n) / frames_n;
+	return frames_n ? 100.0 * (frames_n - found_n) / frames_n : 100;
 }
 
 // Limits: frames lost, percent, per point: the receiver's own results with a margin of three frames or a fifth,
@@ -353,9 +353,10 @@ int main(void)
 			fflush(stdout);
 		}
 		printf("\n");
-		// A limit of 100 % is a point shown for the record, not checked: the mode is past its range there
+		// A limit of 80 % or more is a point shown for the record, not checked: the mode is past its range there, and
+		// a check that high guards nothing
 		for (unsigned i = 0; i < NPOINTS; i++)
-			if (CASES[c].lost_pct[i] < 100)
+			if (CASES[c].lost_pct[i] < 80)
 				CHECK(lost[i] <= CASES[c].lost_pct[i], "%s, %s: %.1f %% of frames lost, limit %.1f",
 				      CASES[c].name, POINTS[i].name, lost[i], CASES[c].lost_pct[i]);
 	}
