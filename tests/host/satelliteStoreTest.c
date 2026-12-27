@@ -623,8 +623,6 @@ static void test_custom_frequency_profiles(void)
 	CHECK(satellite_frequency_profile(99001u, &readback) && readback.rx_hz == profile.rx_hz);
 }
 
-// The command's working arrays are one static buffer (debuglink_satellite.c: one debug link command runs at a time): what
-// an earlier command left in it, longer or of another kind, never reaches the next
 // #1158: Alpha-5 catalog numbers up to Z9999 = 339999, kept beside each record's offset in the compact entry
 static void test_alpha5_ids(void)
 {
@@ -650,6 +648,8 @@ static void test_alpha5_ids(void)
 	}
 }
 
+// The command's working arrays are one static buffer (debuglink_satellite.c: one debug link command runs at a time): what
+// an earlier command left in it, longer or of another kind, never reaches the next
 static void test_working_buffer_reuse(void)
 {
 	sim_flash_create(FLASH_SIZE, &map);

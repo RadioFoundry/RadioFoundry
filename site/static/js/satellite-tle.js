@@ -75,7 +75,7 @@ export function parseTleCatalog(text) {
 		const line2 = lines[line2Index];
 		if (!line2?.startsWith("2 ")) throw new Error("Catalog contains an incomplete TLE pair");
 		const catalogId = catalogNumber(line.slice(2, 7));
-		if (!catalogId) throw new Error("Catalog contains an invalid NORAD catalog ID");
+		if (catalogId === null) throw new Error("Catalog contains an invalid NORAD catalog ID");
 		if (seen.has(catalogId)) throw new Error(`Catalog contains duplicate ID ${catalogId}`);
 		if (!name) throw new Error(`Catalog ID ${catalogId} has no satellite name`);
 		records.push({ catalog_id: catalogId, name, line1: line, line2 });

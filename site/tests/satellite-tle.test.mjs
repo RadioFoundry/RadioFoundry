@@ -255,6 +255,9 @@ test("reads and writes Alpha-5 catalog numbers", () => {
 	const line2 = withChecksum("2 A1101  51.6325 282.6584 0007349  20.2588 339.8690 15.4934692059485");
 	const catalog = parseTleCatalog(`New satellite\n${line1}\n${line2}\n`);
 	assert.equal(catalog[0].catalog_id, 101101);
+	// an object without a number yet doesn't cost the rest of the file
+	const unnumbered = [line1, line2].map((line) => withChecksum(line.replace("A1101", "00000"))).join("\n");
+	assert.deepEqual(parseTleCatalog(`Unnumbered\n${unnumbered}\nNew satellite\n${line1}\n${line2}\n`).map((r) => r.catalog_id), [0, 101101]);
 	const profile = { catalog_id: 101101, rx_hz: 145900000, tx_hz: 435100000, tx_tone_tenths: 885 };
 	const bundle = buildTleBundle(catalog, [101101], { now: new Date("2026-11-14T00:00:00Z"), profiles: [profile] });
 	assert.deepEqual(bundle.records.map(({ catalog_id }) => catalog_id), [101101]);

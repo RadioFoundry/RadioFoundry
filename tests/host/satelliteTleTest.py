@@ -263,6 +263,12 @@ def test_provider_selection():
     check([q.get("CATNR") for q in queries] == [["20580"], ["25544"]] and
           all(q.get("FORMAT") == ["TLE"] for q in queries),
           "one provider query per explicit ID, since the provider takes one catalog number")
+    asked = len(seen["urls"])
+    try:
+        tle.fetch_records([25544, 101101], opener=opener)
+        check(False, "CelesTrak refused for an ID above 99999")
+    except tle.SatelliteTleError as exc:
+        check("101101" in str(exc) and len(seen["urls"]) == asked, "CelesTrak refused for an ID above 99999")
     seen["extra"] = True
     try:
         tle._parse_provider_text("malformed provider text\n" + body, strict=True)

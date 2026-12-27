@@ -603,6 +603,10 @@ def fetch_records(catalog_ids, provider_url=DEFAULT_PROVIDER_URL, now=None,
                   max_age_days=DEFAULT_MAX_AGE_DAYS, opener=None):
     ids = parse_catalog_ids([str(i) for i in catalog_ids])
     parsed = _https_url(provider_url)
+    newer = [str(i) for i in ids if i > 99999]
+    if newer and (parsed.hostname or "").lower().endswith("celestrak.org"):
+        # it publishes these in other formats only
+        raise SatelliteTleError("CelesTrak has no TLEs for catalog IDs above 99999 (%s); use sync" % ", ".join(newer))
     query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
     query = [(key, value) for key, value in query if key.upper() not in {"CATNR", "FORMAT"}]
     records = []
@@ -980,7 +984,7 @@ def main(argv=None):
                      63218: "TEVEL2-3", 63219: "TEVEL2-2", 63237: "TEVEL2-9",
                      63238: "TEVEL2-7", 63239: "TEVEL2-8", 67291: "RS95S"}
             for catalog_id in actual:
-                print(f"{names[catalog_id]} ({catalog_id})")
+                print(f"{names.get(catalog_id, 'Custom')} ({catalog_id})")
             print(f"frequency profiles: {len(actual)}/{MAX_PROFILES}; read-back verified")
             return 0
 
@@ -1066,8 +1070,8 @@ def validate_pair(name, line1, line2):
         raise TleError("TLE lines must begin with 1 and 2")
     _legacy_checksum(line1, 1)
     _legacy_checksum(line2, 2)
-    catalog1 = catalog_number(line1[2:7].replace(" ", "0"))
-    catalog2 = catalog_number(line2[2:7].replace(" ", "0"))
+    catalog1 = catalog_number(line1[2:7].lstrip().rjust(5, "0"))
+    catalog2 = catalog_number(line2[2:7].lstrip().rjust(5, "0"))
     if not catalog1 or catalog1 != catalog2:
         raise TleError("TLE catalog IDs are invalid or do not match")
     if line1[7] not in "UCS" or not line1[18:32].strip():
@@ -1211,7 +1215,7 @@ def _legacy_main(argv=None):
             records = bundle["satellites"]
         for record in records:
             epoch = record["epoch"]
-            print("%5d  %-24s epoch %s" % (record["catalog_id"], record["name"][:24], epoch))
+            print("%6d  %-24s epoch %s" % (record["catalog_id"], record["name"][:24], epoch))
         print("Validated %d satellite TLE(s)." % len(records))
         return 0
     except (TleError, OSError) as exc:
