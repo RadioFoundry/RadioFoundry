@@ -35,8 +35,8 @@ void debuglink_view_air(dl_text_t *t)
 	// The air interface provider's receive side in the open P25 / NXDN / YSF session (hal_air.h air_rx_counts_t):
 	// airp.open=0 while none is open or the provider doesn't count
 	if (board.air != NULL && board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
-		dl_text(t, "airp.open=1\nairp.records=%u\nairp.synced=%u\nairp.halves=%u\nairp.overruns=%u\nairp.chunks=%u\n"
-			"airp.copy_restarts=%u\nairp.tx_slots=%u\nairp.tx_underruns=%u\nairp.tx_stalls=%u\n",
+		dl_text(t, "airp.\1open=1\nrecords=%u\nsynced=%u\nhalves=%u\noverruns=%u\nchunks=%u\n"
+			"copy_restarts=%u\ntx_slots=%u\ntx_underruns=%u\ntx_stalls=%u\n",
 			(unsigned)rc.records, (unsigned)rc.synced, (unsigned)rc.halves, (unsigned)rc.overruns,
 			(unsigned)rc.chunks, (unsigned)rc.copy_restarts, (unsigned)rc.tx_slots,
 			(unsigned)rc.tx_underruns, (unsigned)rc.tx_stalls);
@@ -45,10 +45,10 @@ void debuglink_view_air(dl_text_t *t)
 
 			// What receive costs the MCU since the session opened: work / span is the share of the CPU
 			if (board.air->rx_load(&work, &span))
-				dl_text(t, "airp.rx_work_us=%u\nairp.rx_span_us=%u\n", (unsigned)work, (unsigned)span);
+				dl_text(t, "airp.rx_\1work_us=%u\nspan_us=%u\n", (unsigned)work, (unsigned)span);
 		}
 		if (rc.lost_ms != 0) {
-			dl_text(t, "airp.copy_lost_ms=%u\nairp.copy_lost_regs=%x,%x,%x,%x\n", (unsigned)rc.lost_ms,
+			dl_text(t, "airp.copy_lost_\1ms=%u\nregs=%x,%x,%x,%x\n", (unsigned)rc.lost_ms,
 				(unsigned)rc.lost_regs[0], (unsigned)rc.lost_regs[1], (unsigned)rc.lost_regs[2],
 				(unsigned)rc.lost_regs[3]);
 		}
@@ -62,9 +62,9 @@ void debuglink_view_air(dl_text_t *t)
 		// The soft modem's adaptive receive options (air-interface.md 6.3): which run, the equalizer's center tap
 		// (x 16384), the tone notched (Hz x 10), the DCS code taken off (octal digits as 9 bits, 0x8000 inverted)
 		air_softmodem_adapt_get(&v);
-		dl_text(t, "airx.opts=%u\nairx.off=%u\nairx.eq_center=%d\nairx.eq_resets=%u\nairx.tone_dhz=%u\n"
-			"airx.tone_blocks=%u\nairx.tone_picks=%u\nairx.dcs=%03u\nairx.dcs_inverted=%u\nairx.dcs_amp=%u\n"
-			"airx.dcs_locks=%u\n", v.opts, air_softmodem_adapt_off, v.eq_center, v.eq_resets, v.tone_dhz,
+		dl_text(t, "airx.\1opts=%u\noff=%u\neq_center=%d\neq_resets=%u\ntone_dhz=%u\n"
+			"tone_blocks=%u\ntone_picks=%u\ndcs=%03u\ndcs_inverted=%u\ndcs_amp=%u\n"
+			"dcs_locks=%u\n", v.opts, air_softmodem_adapt_off, v.eq_center, v.eq_resets, v.tone_dhz,
 			v.tone_blocks, v.tone_picks, dcs_octal(v.dcs_code), (v.dcs_code & 0x8000u) != 0, v.dcs_amp, v.dcs_locks);
 	}
 #endif
@@ -74,11 +74,11 @@ void debuglink_view_air(dl_text_t *t)
 
 	airqGetStats(&q);
 	// Depth in packets and in octets now, and the most of each since start: what sizes DMR_AIR_QUEUE_BYTES
-	dl_text(t, "airq.built=1\nairq.depth=%u\nairq.bytes=%u\nairq.high=%u\nairq.high_bytes=%u\nairq.capacity=%u\n",
+	dl_text(t, "airq.\1built=1\ndepth=%u\nbytes=%u\nhigh=%u\nhigh_bytes=%u\ncapacity=%u\n",
 		q.depth, q.bytes, q.highWater, q.highWaterBytes, q.capacity);
-	dl_text(t, "airq.queued=%u\nairq.full=%u\nairq.sent=%u\nairq.failed=%u\n", (unsigned)q.queued,
+	dl_text(t, "airq.\1queued=%u\nfull=%u\nsent=%u\nfailed=%u\n", (unsigned)q.queued,
 		(unsigned)q.refusedFull, (unsigned)q.sent, (unsigned)q.failed);
-	dl_text(t, "airq.gave_up=%u\nairq.aged=%u\nairq.other=%u\nairq.waits=%u\nairq.chained=%u\n", (unsigned)q.gaveUp,
+	dl_text(t, "airq.\1gave_up=%u\naged=%u\nother=%u\nwaits=%u\nchained=%u\n", (unsigned)q.gaveUp,
 		(unsigned)q.aged, (unsigned)q.other, (unsigned)q.serviceBusy, (unsigned)q.chained);
 #else
 	dl_text(t, "airq.built=0\n");
@@ -87,12 +87,12 @@ void debuglink_view_air(dl_text_t *t)
 	dmrDataStats_t d;
 
 	dmrDataServiceGetStats(&d);
-	dl_text(t, "data.tx_guarded=%u\ndata.tx_guard_ms=%u\ndata.tx_chain=%u\n", (unsigned)d.txGuarded,
+	dl_text(t, "data.tx_\1guarded=%u\nguard_ms=%u\nchain=%u\n", (unsigned)d.txGuarded,
 		dmrDataServiceTxGuardMs(), dmrDataServiceTxChain());
 	dl_text(t, "data.ip_cnf_rate=%s\n", dmrDataServiceIpConfirmedRate() == DMR_TYPE_RATE_1_2 ? "1/2" :
 		dmrDataServiceIpConfirmedRate() == DMR_TYPE_RATE_1 ? "1" : "3/4");
 	// Transmissions that carried more than one IP packet, and the packets after the first in them
-	dl_text(t, "ip.chains=%u\nip.chained=%u\n", (unsigned)d.ipChains, (unsigned)d.ipChained);
+	dl_text(t, "ip.\1chains=%u\nchained=%u\n", (unsigned)d.ipChains, (unsigned)d.ipChained);
 #endif
 #if CONFIG_ZONE_SHARE
 	zone_share_stats_t z;
@@ -100,13 +100,13 @@ void debuglink_view_air(dl_text_t *t)
 
 	zone_share_get_stats(&z);
 	bool pending = zone_share_offer(&o, NULL);
-	dl_text(t, "zs.built=1\nzs.offers=%u\nzs.send_state=%u\nzs.offer_pending=%u\nzs.offer_src=%u\n",
+	dl_text(t, "zs.\1built=1\noffers=%u\nsend_state=%u\noffer_pending=%u\noffer_src=%u\n",
 		zone_share_offers(), (unsigned)zone_share_send_state(), pending, pending ? (unsigned)o.src : 0u);
-	dl_text(t, "zs.rx_messages=%u\nzs.rx_bad=%u\nzs.rx_busy=%u\nzs.rx_off=%u\n", (unsigned)z.rxMessages,
+	dl_text(t, "zs.rx_\1messages=%u\nbad=%u\nbusy=%u\noff=%u\n", (unsigned)z.rxMessages,
 		(unsigned)z.rxBad, (unsigned)z.rxBusy, (unsigned)z.rxOff);
-	dl_text(t, "zs.offered=%u\nzs.rate_limited=%u\nzs.expired=%u\n", (unsigned)z.offers, (unsigned)z.rateLimited,
+	dl_text(t, "zs.\1offered=%u\nrate_limited=%u\nexpired=%u\n", (unsigned)z.offers, (unsigned)z.rateLimited,
 		(unsigned)z.expired);
-	dl_text(t, "zs.sends=%u\nzs.sent=%u\nzs.send_failed=%u\nzs.requests=%u\nzs.refusals=%u\nzs.last_refusal=%u\n",
+	dl_text(t, "zs.\1sends=%u\nsent=%u\nsend_failed=%u\nrequests=%u\nrefusals=%u\nlast_refusal=%u\n",
 		(unsigned)z.sends, (unsigned)z.sent, (unsigned)z.sendFailed, (unsigned)z.requests, (unsigned)z.refusals,
 		zone_share_last_refusal());
 #else
