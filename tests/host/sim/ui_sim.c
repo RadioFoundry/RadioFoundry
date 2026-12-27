@@ -38,8 +38,11 @@
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
+//   chsq:<n>,<level>    channel n's own squelch level (0 = current), for the next time it is loaded
 //   chkind:<n>,p25|p25tr|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
 //                       optional name (_ = space)
+//   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
+//                       DG-ID, both ways
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
 //                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
 //                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
@@ -59,6 +62,7 @@
 //   fota:<pct>|verify|install|none   a FOTA update (CONFIG_FOTA builds): pct received, verifying, restarting to install
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
+//   offband:on|off      the receive frequency is outside the radio's bands (view.rx_off_band); PTT is refused
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
@@ -89,6 +93,7 @@
 #include "ui_sim.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
+#include "satellite/tracking.h"
 #endif
 // The board is changed at run time here (display, key map): this file defines it writable, the UI sees it const
 #define board board_as_declared
@@ -1035,6 +1040,7 @@ static radio_view_t view;	// (defined again below: one object)
 // The DG-IDs set (quick settings): the view shows them at once; dgid (transmit), rxdgid and dgchan
 // in the results
 static int sim_dgid = -1, sim_rxdgid = -1, sim_dgchan = -1;
+static ysf_chan_t sim_ysf_vfo;	// the VFO's own
 bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 {
 	if (tx > RADIO_YSF_DGID_MAX || rx > RADIO_YSF_DGID_MAX)
@@ -1045,6 +1051,8 @@ bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 	view.ysf.tx_dgid = tx;
 	view.ysf.rx_dgid = rx;
 	view.ysf.tx_vw = vw;
+	if (chan == 0)
+		sim_ysf_vfo = (ysf_chan_t){ .rx_dgid = rx, .tx_dgid = tx, .tx_vw = vw };
 	return true;
 }
 // Rooms: a command is recorded (wxcmd, wxarg in the results); the node's replies come from the wxdx and wxrooms
@@ -1533,6 +1541,41 @@ static void t3_view(void)
 }
 #endif
 
+// The mode settings in force, as the radio core's view has them: the stored channel's tag, or the VFO's own
+static void view_codes(void)
+{
+#if CONFIG_P25
+	p25_conv_t p25;
+	view.p25.rx_nac = !view.vfo && p25_conv_params(view.channel_number, &view.ch, &p25) ? p25.rx_nac : P25_NAC_DEFAULT;
+	view.p25.flags &= (uint8_t)~RADIO_P25_ON;
+	if (view.ch.mode == RADIO_MODE_P25)
+		view.p25.flags |= RADIO_P25_ON;
+#endif
+#if CONFIG_NXDN
+	nxdn_conv_cfg_t nxdn = { .conv = { .rate9600 = true, .tx_ran = 1 } };
+	view.nxdn.flags &= (uint8_t)~(RADIO_NXDN_ON | RADIO_NXDN_9600);
+	if (!view.vfo)
+		nxdn_conv_load(view.channel_number, &view.ch, &nxdn);
+	if (view.ch.mode == RADIO_MODE_NXDN)
+		view.nxdn.flags |= RADIO_NXDN_ON;
+	view.nxdn.tx_ran = nxdn.conv.tx_ran;
+	view.nxdn.rx_ran = nxdn.conv.rx_ran;
+	if (nxdn.conv.rate9600)
+		view.nxdn.flags |= RADIO_NXDN_9600;
+#endif
+#if CONFIG_YSF
+	ysf_chan_t ysf = sim_ysf_vfo;
+	view.ysf.flags &= (uint8_t)~RADIO_YSF_ON;
+	if (!view.vfo)
+		ysf_chan_load(view.channel_number, &view.ch, &ysf);
+	if (view.ch.mode == RADIO_MODE_YSF)
+		view.ysf.flags |= RADIO_YSF_ON;
+	view.ysf.rx_dgid = ysf.rx_dgid;
+	view.ysf.tx_dgid = ysf.tx_dgid;
+	view.ysf.tx_vw = ysf.tx_vw;
+#endif
+}
+
 static void load_channel(void)
 {
 	zone_t z;
@@ -1549,13 +1592,26 @@ static void load_channel(void)
 	view.temporary = false;
 	view.split = RADIO_SPLIT_OFF;
 	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
-	view.squelch = 5;
+	view.squelch = ch_saved.squelch != 0 ? ch_saved.squelch : 5;
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
 	view.dmr.hear_all = view.monitor;
 #if CONFIG_DMR_TRUNK
 	t3_view();
 #endif
+#if CONFIG_P25
+	if (view.ch.kind == CODEPLUG_KIND_P25 && radio_p25_fits())
+		view.ch.mode = RADIO_MODE_P25;	// a tag's mode, as the radio core's view has it
+#endif
+#if CONFIG_NXDN
+	if (view.ch.kind == CODEPLUG_KIND_NXDN && radio_nxdn_fits())
+		view.ch.mode = RADIO_MODE_NXDN;
+#endif
+#if CONFIG_YSF
+	if (view.ch.kind == CODEPLUG_KIND_YSF && radio_ysf_fits())
+		view.ch.mode = RADIO_MODE_YSF;
+#endif
+	view_codes();
 	view.dmr.active = view.ch.mode == RADIO_MODE_DMR;
 	view.dmr.codec = true;
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
@@ -1641,6 +1697,7 @@ static void sim_vfo(bool on)
 		view.split = RADIO_SPLIT_OFF;
 		view.split_ok = false;
 		temp_target = 0;
+		view_codes();
 		default_target();
 		changed();
 	} else {
@@ -1760,7 +1817,7 @@ void radio_req_clear_temporary(void)
 		return;
 	view.ch = ch_saved;
 	view.power = board.power_default;
-	view.squelch = 5;
+	view.squelch = ch_saved.squelch != 0 ? ch_saved.squelch : 5;
 	view.temp = 0;
 	view.temporary = false;
 	view.split = RADIO_SPLIT_OFF;
@@ -1811,9 +1868,9 @@ static void ptt(bool down)
 {
 	if (down) {
 		to_selected();	// the radio core transmits on the selected channel
-		if (view.ch.rx_only || view.rx_unlocked) {
+		if (view.ch.rx_only || view.rx_unlocked || view.rx_off_band) {
 			view.state = RS_TX_DENIED;
-			view.tx_deny = view.ch.rx_only ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
+			view.tx_deny = view.ch.rx_only && !view.rx_off_band ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
 			changed();
 			return;
 		}
@@ -2146,6 +2203,7 @@ bool ui_svc_mode(uint8_t mode)
 	} else {
 		set_temp(0x80);
 	}
+	view_codes();
 	return true;
 }
 bool ui_svc_hear_all(bool on)
@@ -2343,6 +2401,11 @@ static void sim_tune(int pane)
 		view.temporary = k->temporary;
 		view.split = k->split;
 		view.dmr.hear_all_latch = k->dmr.hear_all_latch;
+#if CONFIG_YSF
+		view.ysf.rx_dgid = k->ysf.rx_dgid;
+		view.ysf.tx_dgid = k->ysf.tx_dgid;
+		view.ysf.tx_vw = k->ysf.tx_vw;
+#endif
 		temp_target = sim_keep_target[pane];
 		default_target();
 		changed();
@@ -2784,6 +2847,11 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 		return false;
 	if (enabled)
 		sim_satellite_selected = index;
+	if (enabled && view.scan != 0) {	// as the satellite service: refused, and the reason stays until the next request
+		satellite_view.tracking = (radio_satellite_tracking_view_t){ .index = index,
+			.status = view.scan == 3 ? SATELLITE_TRACKING_DUAL_WATCH_ON : SATELLITE_TRACKING_SCAN_ON };
+		return true;
+	}
 	satellite_view.tracking.tracking = enabled;
 	satellite_view.tracking.index = index;
 	satellite_view.tracking.status = enabled ? (sim_satellite_path_pending || sim_satellite_future_pass ? 2u : 3u) : 0u;
@@ -3173,6 +3241,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_wx.asked_cmd = YSF_WX_NONE;
 	sim_wx_cmd = -1;
 	sim_dgid = sim_rxdgid = sim_dgchan = -1;
+	memset(&sim_ysf_vfo, 0, sizeof sim_ysf_vfo);
 	sim_wx_arg = 0;
 #endif
 #if CONFIG_NXDN
@@ -3199,6 +3268,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_HINTS, 1);
 	ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
 	ui_svc_setting_set(UI_SET_BRIGHTNESS, 100);
+	ui_svc_setting_set(UI_SET_SQUELCH, 5);
 	ui_svc_setting_set(UI_SET_TOT_S, 180);
 	ui_svc_setting_set(UI_SET_BACKLIGHT_S, 30);
 	ui_svc_setting_set(UI_SET_REF_TRIM, 0);
@@ -3380,7 +3450,7 @@ static bool check(const char *kv, char *err, size_t len)
 	key[eq - kv] = 0;
 	snprintf(want, sizeof want, "%s", eq + 1);
 	for (char *p = want; *p; p++)
-		if (*p == '_' && strcmp(key, "showsraw") != 0)
+		if (*p == '_' && strcmp(key, "showsraw") != 0 && strcmp(key, "hidesraw") != 0)
 			*p = ' ';
 	ui_app_status_t s;
 	ui_app_status(&s);
@@ -3400,6 +3470,10 @@ static bool check(const char *kv, char *err, size_t len)
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
 								     view.ch.mode == RADIO_MODE_YSF ? "ysf" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
+	else if (strncmp(key, "chsq", 4) == 0) {	// chsq41: stored channel 41's own squelch level
+		channel_t c;
+		snprintf(got, sizeof got, "%d", codeplug_channel((uint16_t)atoi(key + 4), &c) ? c.squelch : -1);
+	}
 #if CONFIG_YSF
 	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
 	else if (strcmp(key, "dgid") == 0) snprintf(got, sizeof got, "%d", sim_dgid);
@@ -3518,7 +3592,7 @@ static bool check(const char *kv, char *err, size_t len)
 			snprintf(got, sizeof got, "%d px off center", off);
 		}
 	}
-	else if (strcmp(key, "hides") == 0) {	// no text on the screen contains the value
+	else if (strcmp(key, "hides") == 0 || strcmp(key, "hidesraw") == 0) {	// no text on the screen contains the value
 		snprintf(got, sizeof got, "%s", want);
 		for (int i = 0; i < live_n; i++)
 			if (strstr(live[i].s, want) != NULL)
@@ -3646,6 +3720,12 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "unlocked") == 0 && arg != NULL) {	// the synthesizer can't lock on the frequency
 		view.rx_unlocked = strcmp(arg, "on") == 0;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "offband") == 0 && arg != NULL) {	// a channel outside the radio's bands
+		view.rx_off_band = strcmp(arg, "on") == 0;
 		changed();
 		advance(200);
 		return true;
@@ -3968,6 +4048,55 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
+	if (strcmp(t, "chsq") == 0) {
+		unsigned n = 0, level = 0;
+		channel_t c;
+		bool parsed = arg != NULL && sscanf(arg, "%u,%u", &n, &level) == 2 && level <= 9;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.squelch = (uint8_t)level;
+		if (sim_write((uint16_t)n, &c) < 0) {
+			snprintf(err, len, "no room for %s", t);
+			return false;
+		}
+		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+	if (strcmp(t, "chcode") == 0) {		// stored channel n's NAC, RAN or DG-ID
+		unsigned n = 0;
+		char k[8] = "";
+		channel_t c;
+		int e = -1;
+		int writes = sim_rec.codeplug_writes;
+		if (arg == NULL || sscanf(arg, "%u,%7s", &n, k) != 2 || !codeplug_channel((uint16_t)n, &c) ||
+		    (e = sim_write((uint16_t)n, &c)) < 0) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		unsigned code = (unsigned)strtoul(k, NULL, c.kind == CODEPLUG_KIND_P25 ? 16 : 10);
+		memset(&sim_edits[e].air, 0, sizeof sim_edits[e].air);
+#if CONFIG_P25
+		if (c.kind == CODEPLUG_KIND_P25)
+			sim_edits[e].air.p25 = (p25_conv_t){ .rx_nac = (uint16_t)code, .tx_nac = (uint16_t)code };
+#endif
+#if CONFIG_NXDN
+		if (c.kind == CODEPLUG_KIND_NXDN)
+			sim_edits[e].air.nxdn = (nxdn_conv_t){ .rx_ran = (uint8_t)code, .tx_ran = (uint8_t)code };
+#endif
+#if CONFIG_YSF
+		if (c.kind == CODEPLUG_KIND_YSF)
+			sim_edits[e].air.ysf = (ysf_chan_t){ .rx_dgid = (uint8_t)code, .tx_dgid = (uint8_t)code };
+#endif
+		sim_edits[e].air_set = true;
+		sim_rec.codeplug_writes = writes;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+#endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_AES || CONFIG_YSF
 	if (strcmp(t, "chkind") == 0) {		// stored channel n's tag, over a stand-in DMR record
 		unsigned n = 0;
@@ -3977,6 +4106,8 @@ static bool run_token(char *t, char *err, size_t len)
 		bool parsed = arg != NULL && sscanf(arg, "%u,%7[^,]%n", &n, k, &end) == 2;
 		if (n == 0)
 			n = view.channel_number;
+		else if (worst && n < WORST_FIRST)
+			n += WORST_FIRST - 1u;	// channel n's worst-case twin
 		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;

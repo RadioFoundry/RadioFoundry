@@ -1482,7 +1482,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B è il canale attuale: scegline un altro"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "Doppio ascolto on"
@@ -5035,7 +5035,7 @@ msgstr "Codeplug precedente in uso: rifai la modifica"
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
 msgid "Back up first. Start new erases contacts, callsign and DMR ID."
-msgstr "Fai prima una copia. Crea nuovo cancella contatti e ID DMR."
+msgstr "Copia prima. Crea nuovo cancella contatti, nominativo e ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5208,14 +5208,14 @@ msgid "No frequencies"
 msgstr "Nessuna frequenza"
 
 #: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_SCAN_ON"
-msgid "Scan on"
-msgstr "Scansione attiva"
-
-#: core/ui/ui_satellite.c
 msgctxt "SATELLITE_STATE_HOTSPOT_ON"
 msgid "Hotspot on"
 msgstr "Hotspot attivo"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Scansione attiva"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"

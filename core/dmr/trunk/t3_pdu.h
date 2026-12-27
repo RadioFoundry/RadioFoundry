@@ -15,11 +15,12 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "dmr/call/dmr_lc.h"
 
 #define T3_CSBK_BYTES		12
-#define T3_CRC_MASK_CSBK	0xA5A5u
-#define T3_CRC_MASK_MBC_HDR	0xAAAAu
-#define T3_CRC_MASK_DATA_HDR	0xCCCCu	// the UDT header (a data header)
+#define T3_CRC_MASK_CSBK	DMR_CRC_MASK_CSBK
+#define T3_CRC_MASK_MBC_HDR	DMR_CRC_MASK_MBC_HDR
+#define T3_CRC_MASK_DATA_HDR	DMR_CRC_MASK_DATA_HDR	// the UDT header (a data header)
 
 // CSBK opcodes (Annex B.1)
 #define T3_OP_C_ALOHA		25
@@ -69,6 +70,7 @@
 #define T3_ID_GPI		0xFFFECEu	// call diversion to a talkgroup
 #define T3_ID_KILLI		0xFFFECFu
 #define T3_ID_ALLMSI		0xFFFED4u
+#define T3_ID_IPDI		0xFFFED5u
 #define T3_ID_TATTSI		0xFFFED7u
 #define T3_ID_ALLMSIDL		0xFFFFFDu
 #define T3_ID_ALLMSIDZ		0xFFFFFEu

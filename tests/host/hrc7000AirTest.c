@@ -591,6 +591,48 @@ static void test_underrun_and_end(void)
 	hrc7000_air_close(A, true);
 }
 
+// The modem task preempts an abort from another task: lock() masks only the modem interrupts. The poll inside the
+// abort's chip writes must not take the half-stopped transmission for a stall (TX_DONE twice, the first as failed)
+static bool crit_poll;
+static uint32_t crit_enter(void)
+{
+	if (crit_poll) {
+		int depth = lock_depth;	// the modem task's own context: it holds no lock
+		crit_poll = false;
+		lock_depth = 0;
+		hrc7000_air_poll(A);
+		lock_depth = depth;
+	}
+	return 0;
+}
+static void crit_exit(uint32_t s) { (void)s; }
+
+static void test_abort_preempted(void)
+{
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
+	hrc7000_air_isr_rftx(A);
+	for (int i = 0; i < 8; i++) {	// keyed past the no-key limit, the slot clock running
+		CHECK(hrc7000_air_tx_queue(A, &c0));
+		slot();
+		hrc7000_air_poll(A);
+	}
+	CHECK(rf_state && hrc7000_air_tx_active(A));
+	int done = count_ev(AIR_EV_TX_DONE);
+	uint32_t stalls = A->st.stalls;
+	hrc7000_set_crit(&dev, crit_enter, crit_exit);
+	crit_poll = true;
+	hrc7000_air_tx_abort(A);
+	CHECK(!crit_poll);	// the poll ran inside the abort
+	hrc7000_set_crit(&dev, NULL, NULL);
+	hrc7000_air_poll(A);
+	CHECK(!rf_state && !hrc7000_air_tx_active(A) && A->st.stalls == stalls);
+	CHECK(count_ev(AIR_EV_TX_DONE) == done + 1 && evs[nevs - 1].kind == AIR_EV_TX_DONE && evs[nevs - 1].arg == 0);
+	hrc7000_air_close(A, true);
+}
+
 static void test_abort_watchdog_suspend(void)
 {
 	setup();
@@ -1120,6 +1162,7 @@ int main(void)
 	test_tx();
 	test_underrun_and_end();
 	test_abort_watchdog_suspend();
+	test_abort_preempted();
 	test_copy_watchdog();
 	test_open_close_dmr();
 	test_fuzz();

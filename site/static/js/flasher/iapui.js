@@ -40,6 +40,8 @@ function eraseBar(prog, text) {
 }
 const LISTEN_MS = 180000;	// how long the page waits for update mode
 const QUIET_HINT_MS = 8000;	// silence on the cable this long while waiting: the page says what to check
+const UNREAD_HINT = 3;	// update mode answered, its pages not read whole this many times in a row: the page says so
+const UNREAD_GONE = 2;	// then this many asks in a row without update mode: what the page said is out of date
 
 // The main SoC's NAND pages (Iap.whose) of radios installed from this browser, per board: a radio whose main SoC was
 // left without an application (a write that stopped) can't answer through it again, and is still known by them. Only
@@ -538,6 +540,9 @@ export function makeStockRoutes(host) {
 				};
 				let until = Date.now() + LISTEN_MS;
 				let quietSince = Date.now();
+				// unread: update mode answered this many times in a row, but no read of its pages arrived whole (the cable);
+				// missed: then this many asks in a row without update mode
+				let unread = 0, missed = 0;
 				// nothing sent until the user selects Continue (or stops); the wait starts again after it
 				const pause = async (key) => {
 					await new Promise((resolve) => {
@@ -548,10 +553,11 @@ export function makeStockRoutes(host) {
 					say(null);
 					until = Date.now() + LISTEN_MS;
 					quietSince = Date.now();
+					unread = missed = 0;
 				};
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
-					if (Date.now() > until) throw new Error(t("flash.iap.no_update_mode"));
+					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
 					if (c.stream?.lost) {
 						// pulled out: the port is gone, and only the user's click may open it again
 						await new Promise((resolve) => {
@@ -564,6 +570,7 @@ export function makeStockRoutes(host) {
 							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
 							quietSince = Date.now();
+							unread = missed = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
 							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });
@@ -582,16 +589,21 @@ export function makeStockRoutes(host) {
 					}
 					if (um?.version) {
 						quietSince = Date.now();
+						missed = 0;
 						// update mode answered: a hint about the radio not answering, or running its normal firmware, is
 						// out of date
-						if (said) {
+						if (said && said !== "flash.both.unreadable") {
 							said = null;
 							fill(status, waitLine());
 						}
 						status.querySelector(".wait-line")?.replaceWith(waitLine("flash.both.checking"));
 						const who = await loader.whose(pages);
 						status.querySelector(".wait-line")?.replaceWith(waitLine());
-						if (!who) continue;
+						if (!who) {
+							if (++unread >= UNREAD_HINT) say("flash.both.unreadable");
+							continue;
+						}
+						unread = 0;
 						if (i === 0 && !telling(who)) throw new Error(t("flash.both.same"));
 						const mine = i === 0 ? (p.print ? who === p.print : known.includes(who) || confirmed) : who !== other.print;
 						if (mine) {
@@ -612,7 +624,14 @@ export function makeStockRoutes(host) {
 						// requests doesn't see the long key press
 						await pause(own(i === 0 ? "flash.both.not_a" : "flash.both.not_b"));
 						continue;
-					} else if (um?.stock) {
+					}
+					// update mode gone (one lost reply says nothing on a cable that drops bytes), or the normal firmware
+					// answering: what the page said of its pages is out of date
+					if (unread && (um?.stock || ++missed >= UNREAD_GONE)) {
+						unread = missed = 0;
+						if (said === "flash.both.unreadable") say(null);
+					}
+					if (um?.stock) {
 						quietSince = Date.now();
 						say("flash.iap.not_update_mode");
 					} else if (Date.now() - quietSince > QUIET_HINT_MS) {
@@ -751,7 +770,7 @@ export function makeStockRoutes(host) {
 				}
 				await sleep(500);
 			}
-			throw new Error(t("flash.iap.no_update_mode"));
+			throw Object.assign(new Error(t("flash.iap.no_update_mode")), { code: "no-update-mode" });
 		}
 
 		// What the wait for update mode heard since `from`, as the likely reason it ended without one; null for a port that
@@ -844,7 +863,8 @@ export function makeStockRoutes(host) {
 				const cableLoses = c.blockFails >= 2 ? h("div", { class: "notice bad" }, h("p", {}, h("b", {}, t("flash.cable.fault_title"))),
 					h("p", {}, t("flash.cable.blocks_lost", { tries: c.blockFails })), h("p", {}, t("flash.cable.blocks_fix"))) : null;
 				if (cableLoses) diag.note("cable fault", { code: "blocks_lost", tries: c.blockFails, block: e.block });
-				const why = waited && !stopped ? noUpdateMode(from) : null;
+				// what the cable carried explains only a wait that ran out, not one ended for a reason it names
+				const why = waited && e?.code === "no-update-mode" ? noUpdateMode(from) : null;
 				// one notice and one line on what to do: the error notice carries the help links already
 				careful.hidden = true;
 				fill(status, (stopped ? notice(t("flash.iap.cancelled"), "info") : errorNotice(t("flash.iap.failed", { error: ctx.errorText(e) }))), cableLoses, why ? h("p", {}, why) : null,

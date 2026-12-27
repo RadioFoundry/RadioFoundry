@@ -13,6 +13,7 @@
 #include "platform.h"
 #include "board.h"
 #include "crash/crash.h"
+#include "../cortexm/stack_guard.h"
 
 #define FAULT_STACK_WORDS	256
 #define FAULT_STACK_BYTES	1024		// the same, for the entry's assembly
@@ -115,6 +116,16 @@ uint8_t hal_crash_reset_flags(uint32_t *raw)
 	if (csr & RCC_CSR_PINRSTF)
 		return CRASH_RESET_PIN;
 	return CRASH_RESET_UNKNOWN;
+}
+
+void hal_crash_stack_probe(void)
+{
+	stack_guard_probe();
+}
+
+bool hal_crash_stack_guarded(void)
+{
+	return stack_guard_on();
 }
 
 void hal_crash_restart(void)

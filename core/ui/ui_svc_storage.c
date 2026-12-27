@@ -1294,9 +1294,9 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 	return false;
 }
 
-// Power, bandwidth, tones, mode, color code and timeslot go into the channel; the squelch is radio-wide (the default
-// squelch preference). The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
-// flags follow the new values
+// Power, bandwidth, tones, mode, color code and timeslot go into the channel, and the squelch when the channel has a
+// level of its own; else it becomes the default squelch preference. The radio core re-reads the channel
+// (codeplug_serial), and the clear makes the remaining flags follow the new values
 static void save_channel_job(void *ctx)
 {
 	(void)ctx;
@@ -1318,8 +1318,14 @@ static void save_channel_job(void *ctx)
 		job_ch.color_code = job.now.color_code;
 	if (job.temp & RADIO_TEMP_TS)
 		job_ch.timeslot = job.now.timeslot;
+	bool own_squelch = job_ch.squelch != 0;
+	if ((job.temp & RADIO_TEMP_SQUELCH) && own_squelch)
+		job_ch.squelch = job.squelch != 0 ? job.squelch : 1;	// a stored 0 is the radio's default, not open: the loosest
 	bool ok;
-	if (!air_save_now(job.channel, &job_ch, &ok)) {
+	storage_lock();		// the radio core never reads between the record's write and its tag's (write_channel_job)
+	bool air = air_save_now(job.channel, &job_ch, &ok);
+	storage_unlock();
+	if (!air) {
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 		// Publish the channel with the write. A clear request here would follow a later A/B selection.
 		if (job.dual_power) {
@@ -1338,7 +1344,7 @@ static void save_channel_job(void *ctx)
 		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
 	}
-	if (job.temp & RADIO_TEMP_SQUELCH) {
+	if ((job.temp & RADIO_TEMP_SQUELCH) && !own_squelch) {
 		settings_t *st = settings_begin();
 		st->squelch = job.squelch;
 		settings_end(hal_millis());
@@ -1450,6 +1456,11 @@ static void write_channel_job(void *ctx)
 	bool ok = false;
 	uint16_t from = (uint16_t)job.id;
 	bool done = false;
+	// A channel of a kind takes two writes, the record and then its tag, and only the record's write moves
+	// codeplug_serial(). The radio core reads a channel under the storage lock, so the lock is held over both writes.
+	// Without it the radio core could read the channel in use between them, as a receive-only stand-in or with a tag
+	// that doesn't allow transmit yet, and keep that until the channel was selected again
+	storage_lock();
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
@@ -1461,6 +1472,7 @@ static void write_channel_job(void *ctx)
 #endif
 		      from == 0 || from == job.channel ||
 		      codeplug_tag_copy(from, job.channel, &job.now));
+	storage_unlock();
 	if (!ok) {
 		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;

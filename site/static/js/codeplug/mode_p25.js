@@ -98,6 +98,7 @@ export const p25Kind = {
 			return v;
 		},
 		fields: [{ key: "unitId", label: "editor.p25.unit_id", type: "int", min: 0, max: UNIT_MAX, blank: 0, help: "editor.p25.unit_id_help" }],
+		unitFallback: (dmrId) => dmrId,	// the radio's own DMR ID with no unit ID set (p25_unit_id_decode)
 		validate(s, problem) {
 			if (s.unitId > UNIT_WARN) problem.warn("unitId", "p25_unit_long", { max: UNIT_WARN });
 		},
