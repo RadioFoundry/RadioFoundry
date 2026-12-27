@@ -42,7 +42,7 @@ release = "stable"
 # the most static RAM the default build may use (docs/dev/ram.md)
 ram_static = 169472
 extra = [
-	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y", "CONFIG_APRS_RX=n", "CONFIG_SNMP=n", "CONFIG_CONTACT_SCOPE=n", "LTO=1"] },
+	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y", "CONFIG_APRS_RX=n", "CONFIG_SNMP=n", "CONFIG_LANG_ES=n", "LTO=1"] },
 	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },
 	{ name = "debuglink-dmrip", make = ["CONFIG_DEBUGLINK_DMRIP=y", "CONFIG_APRS_RX=n", "CONFIG_SNMP=n"] },
 ]
