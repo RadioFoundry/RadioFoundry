@@ -165,7 +165,7 @@ function renderToolbar(errors) {
 	save.addEventListener("click", (e) => {
 		if (e.target.closest(".ed-menu-list button")) save.open = false;
 	});
-	const input = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt", hidden: true, onchange: async () => {
+	const input = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt,.g77", hidden: true, onchange: async () => {
 		const f = input.files?.[0];
 		input.value = "";
 		if (f) await openPicked(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -641,7 +641,7 @@ async function openPicked(name, bytes) {
 			replaceWith(f.image, name, () => {
 				const c = f.counts;
 				diag.note("codeplug converted", { from: f.from, ...c, notes: f.notes });
-				say(t("editor.converted", { name, format: t(`editor.format.${f.from}`), channels: c.channels, zones: c.zones, contacts: c.contacts, rxLists: c.rxLists }),
+				say(f.from === "g77" ? t("editor.converted_g77", { name, ...c }) : t("editor.converted", { name, format: t(`editor.format.${f.from}`), ...c }),
 					f.notes.length ? "warn" : "ok");
 				if (f.notes.length) {
 					dialog(t("editor.converted_left_out"), [h("ul", {}, ...f.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n }))))],
