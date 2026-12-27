@@ -702,7 +702,7 @@ static void test_edit_cuts(void)
 }
 
 #if CONFIG_APRS
-// The APRS path written back into a record a CPS made (aprs.md 11): the callsigns space padded, the SSID after each,
+// The APRS path written back into a record a CPS made (aprs.md 11): the callsigns 0x00 padded, the SSID after each,
 // the rest of the record kept; no record is made where there is none
 static void test_aprs_path(void)
 {
@@ -723,7 +723,7 @@ static void test_aprs_path(void)
 	uint32_t ser = codeplug_serial();
 	CHECK(codeplug_set_aprs_path(1, "WIDE2-2", ""));
 	CHECK(codeplug_serial() == ser + 1u);
-	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x0F], "WIDE2 \x02      \x00", 14) == 0);
+	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x0F], "WIDE2\0\x02\0\0\0\0\0\0\0", 14) == 0);
 	CHECK(codeplug_aprs(1, &a) && strcmp(a.path[0], "WIDE2-2") == 0 && a.path[1][0] == '\0' && a.ssid == 9 &&
 	      strcmp(a.comment, "Mobile") == 0);
 	CHECK(codeplug_set_aprs_path(1, "WIDE1-1", "WIDE2-1") && codeplug_aprs(1, &a) &&
@@ -736,16 +736,44 @@ static void test_aprs_path(void)
 	      sim_flash_data[EE + 0x1588u + 0x09] == 0);	// one byte written
 	CHECK(!codeplug_set_aprs_ssid(1, 16) && !codeplug_set_aprs_ssid(2, 3) && !codeplug_set_aprs_ssid(0, 3));
 	CHECK(sim_flash_data[EE + 0x1588u + 0x40u] == 0xFF);
-	// The frequency at 0x37: BCD of 10 Hz units, LE; none (0) in this record
+	// The frequency at 0x37 in a record of the CPS's form (table byte 0): binary 10 Hz units, LE; none (0) so far
 	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
 	ser = codeplug_serial();
 	CHECK(codeplug_set_aprs_freq(1, 145570000u) && codeplug_serial() == ser + 1u);
-	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x37], "\x00\x70\x55\x14", 4) == 0);
+	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x37], "\x48\x1F\xDE\x00", 4) == 0);
 	CHECK(sim_flash_data[EE + 0x1588u + 0x36] == 0xFF && sim_flash_data[EE + 0x1588u + 0x3B] == 0);	// 4 bytes written
 	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 145570000u && a.ssid == 12 && strcmp(a.comment, "Mobile") == 0);
 	CHECK(!codeplug_set_aprs_freq(2, 145570000u));	// no record: none made
-	sim_flash_data[EE + 0x1588u + 0x37] = 0x0A;	// not BCD: no frequency
-	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
+	// A path change leaves a BCD frequency's bytes; a new frequency replaces those four only, in the record's own form:
+	// the CPS's (here with BCD an earlier version put there), our earlier one, an overlay in it, any other table byte
+	static const struct {
+		uint8_t sym[2], bcd[4], hz432[4];
+		uint32_t hz;
+	} rec[] = {
+		{ { 1, 58 }, { 0x00, 0x90, 0x43, 0x14 }, { 0x50, 0xF1, 0x93, 0x02 }, 144390000u },
+		{ { '/', '[' }, { 0x00, 0x00, 0x96, 0x02 }, { 0x00, 0x00, 0x25, 0x43 }, 29600000u },
+		{ { '3', '[' }, { 0x00, 0x90, 0x43, 0x14 }, { 0x00, 0x00, 0x25, 0x43 }, 144390000u },
+		{ { 2, '[' }, { 0x00, 0x00, 0x96, 0x02 }, { 0x00, 0x00, 0x25, 0x43 }, 29600000u },
+		{ { 0x20, '[' }, { 0x00, 0x00, 0x96, 0x02 }, { 0x00, 0x00, 0x25, 0x43 }, 29600000u },
+		{ { 0xFF, '[' }, { 0x00, 0x00, 0x96, 0x02 }, { 0x00, 0x00, 0x25, 0x43 }, 29600000u },
+	};
+	for (unsigned i = 0; i < sizeof(rec) / sizeof(rec[0]); i++) {
+		uint8_t old[0x40];
+		memcpy(old, &sim_flash_data[EE + 0x1588u], sizeof(old));
+		memcpy(&old[0x09], "\x1B\x12\x34\xA5\x56\x78", 6);
+		memcpy(&old[0x0F], "WIDE1\0\x01WIDE2\0\x01", 14);
+		memcpy(&old[0x1D], rec[i].sym, 2);
+		memcpy(&old[0x37], rec[i].bcd, 4);
+		memcpy(&sim_flash_data[EE + 0x1588u], old, sizeof(old));
+		CHECK(codeplug_aprs(1, &a) && a.tx_hz == rec[i].hz && a.sym_code == '[');
+		CHECK(codeplug_set_aprs_path(1, "WIDE2-2", "WIDE1-1"));
+		memcpy(&old[0x0F], "WIDE2\0\x02WIDE1\0\x01", 14);
+		CHECK(memcmp(&sim_flash_data[EE + 0x1588u], old, sizeof(old)) == 0);
+		CHECK(codeplug_set_aprs_freq(1, 432500000u) && codeplug_aprs(1, &a) && a.tx_hz == 432500000u);
+		memcpy(&old[0x37], rec[i].hz432, 4);
+		CHECK(memcmp(&sim_flash_data[EE + 0x1588u], old, sizeof(old)) == 0);
+		CHECK(codeplug_set_aprs_freq(1, 999999990u) && codeplug_aprs(1, &a) && a.tx_hz == 999999990u);
+	}
 }
 #endif
 

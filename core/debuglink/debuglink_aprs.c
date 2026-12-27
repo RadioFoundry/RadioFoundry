@@ -26,34 +26,34 @@ static void view_settings(dl_text_t *t)
 	aprs_cfg_t c;
 
 	aprs_get_cfg(&c);
-	dl_text(t, "aprs.built=1\naprs.tocall=%s\n", APRS_TOCALL);
-	dl_text(t, "set.aprs_tx=%u\nset.aprs_region=%u\nset.aprs_ssid=%u\nset.aprs_symbol=%c%c\nset.aprs_path=%s\n",
+	dl_text(t, "aprs.\1built=1\ntocall=%s\n", APRS_TOCALL);
+	dl_text(t, "set.aprs_\1tx=%u\nregion=%u\nssid=%u\nsymbol=%c%c\npath=%s\n",
 		c.tx_on, c.region, c.ssid, c.sym_table, c.sym_code, aprs_path_text(c.path));
-	dl_text(t, "set.aprs_interval_s=%u\nset.aprs_smart=%u\nset.aprs_distance_m=%u\nset.aprs_after_ptt=%u\n",
+	dl_text(t, "set.aprs_\1interval_s=%u\nsmart=%u\ndistance_m=%u\nafter_ptt=%u\n",
 		c.interval_s, c.smart, c.distance_m, c.after_ptt);
-	dl_text(t, "set.aprs_boot=%u\nset.aprs_level=%u\nset.aprs_txdelay=%u\nset.aprs_via=%s\nset.aprs_dmr_dst=%u\n"
-		"set.aprs_power=%u\n", c.boot, c.level, c.txdelay, word(c.via, vias, 3), (unsigned)c.dmr_dst, c.power);
-	dl_text(t, "set.aprs_dmr_udt=%u\nset.aprs_kiss=%u\nset.aprs_rx=%u\nset.aprs_igate=%u\n",
+	dl_text(t, "set.aprs_\1boot=%u\nlevel=%u\ntxdelay=%u\nvia=%s\ndmr_dst=%u\n"
+		"power=%u\n", c.boot, c.level, c.txdelay, word(c.via, vias, 3), (unsigned)c.dmr_dst, c.power);
+	dl_text(t, "set.aprs_\1dmr_udt=%u\nkiss=%u\nrx=%u\nigate=%u\n",
 		c.dmr_udt, c.kiss, c.rx_on, c.igate);
-	dl_text(t, "set.aprs_igate_tx=%u\nset.aprs_digi=%u\nset.aprs_to_is=%u\nset.aprs_mute=%u\n", c.igate_tx, c.digi, c.to_is,
+	dl_text(t, "set.aprs_\1igate_tx=%u\ndigi=%u\nto_is=%u\nmute=%u\n", c.igate_tx, c.digi, c.to_is,
 		c.mute);
 }
 
 // The receiver's counters and the newest message, in a section of their own: in the aprs section they outgrew a reply
 static void view_rx(dl_text_t *t)
 {
-	dl_text(t, "aprs.built=1\naprs.rx_built=%u\n", CONFIG_APRS_RX);
+	dl_text(t, "aprs.\1built=1\nrx_built=%u\n", CONFIG_APRS_RX);
 #if CONFIG_APRS_RX
 	aprs_rx_stats_t rs;
 	aprs_rx_stats(&rs);
-	dl_text(t, "aprs.rx_peak=%u\naprs.rx_bits=%u\naprs.rx_hdlc_frames=%u\naprs.rx_fcs_errors=%u\naprs.rx_aborts=%u\n"
-		"aprs.rx_start_fails=%u\n", rs.peak, (unsigned)rs.bits, (unsigned)rs.frames, (unsigned)rs.fcs_errors,
+	dl_text(t, "aprs.rx_\1peak=%u\nbits=%u\nhdlc_frames=%u\nfcs_errors=%u\naborts=%u\n"
+		"start_fails=%u\n", rs.peak, (unsigned)rs.bits, (unsigned)rs.frames, (unsigned)rs.fcs_errors,
 		(unsigned)rs.aborts, (unsigned)rs.start_fails);
 	uint32_t src_blocks = 0, src_lost = 0;	// the board's receive audio (hal_afsk_t.rx_stats), 0 where not counted
 	if (board.afsk != NULL && board.afsk->rx_stats != NULL) {
 		board.afsk->rx_stats(&src_blocks, &src_lost);
 	}
-	dl_text(t, "aprs.rx_src_blocks=%u\naprs.rx_src_lost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
+	dl_text(t, "aprs.rx_src_\1blocks=%u\nlost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
 	aprs_msg_t m;	// the newest message received (the inbox is small: its count stops at full)
 	if (aprs_msg_peek(0, &m)) {
 		dl_text_kv_str(t, "aprs.msg_from", m.from);
@@ -80,28 +80,28 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 		return;
 	}
 	aprs_get_view(&v);
-	dl_text(t, "aprs.built=1\naprs.afsk_built=%u\naprs.dmr_built=%u\naprs.rx_built=%u\naprs.igate_built=%u\n",
+	dl_text(t, "aprs.\1built=1\nafsk_built=%u\ndmr_built=%u\nrx_built=%u\nigate_built=%u\n",
 		CONFIG_APRS_AFSK, (CONFIG_APRS && CONFIG_DMR), CONFIG_APRS_RX, CONFIG_APRS_IGATE);
-	dl_text(t, "aprs.call=%s\naprs.block=%s\naprs.freq_hz=%u\n", v.call, word(v.block, blocks, 7),
+	dl_text(t, "aprs.\1call=%s\nblock=%s\nfreq_hz=%u\n", v.call, word(v.block, blocks, 7),
 		(unsigned)v.freq_hz);
-	dl_text(t, "aprs.pos_src=%s\naprs.pos_valid=%u\n", word(v.pos_src, srcs, 4), v.pos_valid);
+	dl_text(t, "aprs.pos_\1src=%s\nvalid=%u\n", word(v.pos_src, srcs, 4), v.pos_valid);
 	if (v.pos_valid) {
 		dl_text_deg(t, "aprs.lat", v.lat);
 		dl_text_deg(t, "aprs.lon", v.lon);
 		dl_text(t, "aprs.pos_age_s=%u\n", (unsigned)v.pos_age_s);
 	}
-	dl_text(t, "aprs.next_s=%d\naprs.last_why=%s\naprs.last_ms=%u\naprs.rf_active=%u\n",
+	dl_text(t, "aprs.\1next_s=%d\nlast_why=%s\nlast_ms=%u\nrf_active=%u\n",
 		v.next_s == 0xFFFFu ? -1 : (int)v.next_s, word(v.last_why, whys, 8), (unsigned)v.last_ms, v.rf_active);
 	dl_text_kv_str(t, "aprs.last_info", v.last_info);
-	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
-		"aprs.dmr_failed=%u\n", (unsigned)v.rf_sent, (unsigned)v.rf_failed, word(v.rf_fail, fails, 6),
+	dl_text(t, "aprs.\1rf_sent=%u\nrf_failed=%u\nrf_fail=%s\nrf_busy=%u\ndmr_sent=%u\n"
+		"dmr_failed=%u\n", (unsigned)v.rf_sent, (unsigned)v.rf_failed, word(v.rf_fail, fails, 6),
 		(unsigned)v.rf_busy, (unsigned)v.dmr_sent, (unsigned)v.dmr_failed);
-	dl_text(t, "aprs.rx_frames=%u\naprs.rx_bad=%u\naprs.host_in=%u\naprs.host_out=%u\naprs.host_dropped=%u\n"
-		"aprs.txq_dropped=%u\n", (unsigned)v.rx_frames, (unsigned)v.rx_bad, (unsigned)v.host_in,
+	dl_text(t, "aprs.\1rx_frames=%u\nrx_bad=%u\nhost_in=%u\nhost_out=%u\nhost_dropped=%u\n"
+		"txq_dropped=%u\n", (unsigned)v.rx_frames, (unsigned)v.rx_bad, (unsigned)v.host_in,
 		(unsigned)v.host_out, (unsigned)v.host_dropped, (unsigned)v.txq_dropped);
-	dl_text(t, "aprs.igated=%u\naprs.is_to_rf=%u\naprs.digi_sent=%u\naprs.stations=%u\naprs.messages=%u\n",
+	dl_text(t, "aprs.\1igated=%u\nis_to_rf=%u\ndigi_sent=%u\nstations=%u\nmessages=%u\n",
 		(unsigned)v.igated, (unsigned)v.is_to_rf, (unsigned)v.digi_sent, v.stations, v.messages);
-	dl_text(t, "aprs.msg_pending=%u\naprs.msg_tries=%u\naprs.msg_acked=%u\naprs.rx_listening=%u\n", v.msg_pending,
+	dl_text(t, "aprs.\1msg_pending=%u\nmsg_tries=%u\nmsg_acked=%u\nrx_listening=%u\n", v.msg_pending,
 		v.msg_tries, v.msg_acked, aprs_rx_listening() ? 1u : 0u);
 }
 

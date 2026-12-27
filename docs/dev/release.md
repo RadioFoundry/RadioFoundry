@@ -195,8 +195,9 @@ script. The sectors are the platform's default geometry (`default_sectors` in `p
 start up, or `app+slot` on the HR_C7000; a board's `[flash] sectors` overrides that. The protected range is the flash
 from the platform's `flash_base` to the application. `tools/boards.py json --for rfoundry` writes them to
 `tools/rfoundry/rfoundry/registry.json`, which rfoundry, `tools/release.py` and the stub tools read; `tools/ci.sh`
-fails when it is out of date. The STM32 codec windows come from the codec profile (`stockfw.PROFILES`), which rfoundry reads when it loads the
-registry.
+fails when it is out of date. An image names its radio (`board_t.name`): rfoundry, the web flasher and
+`stub/stubtool.py` refuse one that names another radio, also a local build without a manifest. The STM32 codec windows
+come from the codec profile (`stockfw.PROFILES`), which rfoundry reads when it loads the registry.
 
 A flash sector can only be erased whole, so each board's linker script keeps the application out of the sectors that
 hold the codec. Whether an update can leave the codec alone (keep) depends on that map:
