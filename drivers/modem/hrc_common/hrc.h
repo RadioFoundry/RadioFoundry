@@ -53,9 +53,6 @@ typedef struct {
 	// Page 2 address of the receive tap's soft values for the burst just deframed (modem-hrc6000.md 5.8): the middle
 	// 68 values, then the 196 info bits; 0: none known (no soft combining, dmr-modem.md 2.2.1)
 	uint16_t soft_tap;
-	// 4:0x52 bit 2 is the TC of the last burst received, 1 = TS2 starting, and changes only in slots opened for
-	// receive: the repeater slot lock keeps both slots open
-	bool tc_last_rx;
 	// Bytes of a data / control burst's page 2 payload the MCU writes when the chip adds the CRC itself (kind is a
 	// DMR_BURST_*); 0: the burst goes as given
 	uint8_t (*crc_len)(uint8_t kind);
@@ -72,7 +69,8 @@ typedef struct {
 	// when a call begins, reads the voice port at the timeslot ticks and stops the decoder when the call ends.
 	// rx_voice_read reads the voice port, one burst's three AMBE+2 air frames (27 bytes), and nothing else (it may run
 	// from an interrupt above the modem level); false if the read failed. Both NULL: voice comes with the per-burst
-	// reports (the HR_C6000)
+	// reports (the HR_C6000). At the tick, 4:0x52 bit 2 of such a chip is the TC of the last burst received, 1 = TS2
+	// starting, and changes only in slots opened for receive: the repeater slot lock keeps both slots open
 	bool (*rx_voice_read)(hrc_t *dev, uint8_t out[27]);
 	void (*rx_decode)(hrc_t *dev, bool on);
 	// Page 2 address of the last CACH short LC the chip assembled (36 bits, MSB first: 28 bits then the CRC-8); 0 =

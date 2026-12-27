@@ -591,7 +591,7 @@ static void test_resume_after_restart(void)
 	ts_at(t);
 	memcpy(&rd[2][0], hdr, 12);
 	report_at(t + 4000, 0x12, 0x20, 0x00);
-	t += 60000;
+	t += 30000;
 	for (int n = 0; n < 12; n++) {
 		(void)lc_burst(&t, n, a, NULL, a);
 	}
@@ -834,11 +834,11 @@ static void test_out_of_step_resync(void)
 	CHECK(count_ev(DMR_EV_SYNC_LOST) >= 1);
 	// 15 ms: off too, and the TC read at the tick names the wrong slot (bench, a restart from FM)
 	CHECK(late_reports(15000) > 0 && eng.st.rs_why[HRC6000_RS_OOS] >= 1);
-	// 8 ms, the first late one
-	CHECK(late_reports(8000) > 0);
-	// The chip's normal 3-5 ms, and 7 ms: in step
+	// 9 ms, the first late one
+	CHECK(late_reports(9000) > 0);
+	// The chip's normal 3-5 ms, and 5.9 ms: in step
 	CHECK(late_reports(4000) == 0 && eng.st.rx_out_of_step == 0);
-	CHECK(late_reports(7900) == 0 && eng.st.rx_out_of_step == 0);
+	CHECK(late_reports(5900) == 0 && eng.st.rx_out_of_step == 0);
 }
 
 // One data burst's report (type nibble type) with info in the receive buffer, dt after a tick at t
@@ -1671,7 +1671,7 @@ static void test_late_entry_restart_other_tick(bool echo, int from, bool term, u
 			nev = 0;
 		}
 		if (sync == 2) {
-			CHECK(eng.cach_seen);
+			CHECK(slot_clock_ts(&eng.clock, eng.tick) != 0);
 			hrc6000_dmr_rx_restart(&eng);
 			ts_at(t += 30000);
 		}
@@ -1789,8 +1789,7 @@ static void test_other_slot_lc_in_look(int start, int next, int rs, int lost, bo
 	uint32_t t = 4000000;
 	bool wrong = false, named = false;
 	ts_at(t);
-	eng.phase_ts[eng.tick & 1] = 1;
-	eng.phase_ts[(eng.tick & 1) ^ 1] = 2;
+	eng.direct_ts = (eng.tick & 1) ? 2 : 1;	// this slot is 1
 	for (int k = 0; before && k < 2; k++) {	// a call on slot 2 before
 		ts_at(t += 30000);
 		ts_at(t += 30000);
@@ -1847,8 +1846,8 @@ static void test_other_slot_lc_in_look(int start, int next, int rs, int lost, bo
 // A call on each slot of a repeater, slot 2's superframe off frames after slot 1's, and a restart at tick rs: no burst
 // has the other slot's LC, also before the TC numbers the slots again. ch: the channel is the repeater's, else a direct
 // one on its output. end: slot 1's burst with a terminator in its place (0 none); its next over comes next frames later,
-// its header missed. hdr2: slot 2's header is heard
-static void test_restart_both_slots(int off, int rs, bool ch, int end, int next, bool hdr2)
+// its header missed. hdr2: slot 2's header is heard. lock: the channel's slot, 0 both
+static void test_restart_both_slots(int8_t lock, int off, int rs, bool ch, int end, int next, bool hdr2)
 {
 	static const uint8_t lc[3][9] = { { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, { 0, 0, 0, 0, 0, 8, 0x23, 0x45, 0x68 },
 					  { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x6A } };
@@ -1857,11 +1856,11 @@ static void test_restart_both_slots(int off, int rs, bool ch, int end, int next,
 	bool wrong = false;
 	fresh_engine();
 	hrc6000_dmr_configure(&eng, &cfg);
-	hrc6000_dmr_rx_lock_slot(&eng, 0);
+	hrc6000_dmr_rx_lock_slot(&eng, lock);
 	for (int k = 0; k < 160; k++) {
 		if (k == rs) {
 			eng.restart_pending = true;
-			eng.restart_why = HRC6000_RS_OOS;
+			eng.restart_why = lock != 0 && (rs & 1) ? HRC6000_RS_DEAF : HRC6000_RS_OOS;
 		}
 		rd[4][0x52] = ((eng.tick + 1) & 1) ? 0x04 : 0x00;
 		ts_at(t += 30000);
@@ -1890,6 +1889,100 @@ static void test_restart_both_slots(int off, int rs, bool ch, int end, int next,
 		nev = 0;
 	}
 	CHECK(!wrong);
+}
+
+// A repeater channel locked to slot 1, both slots numbered from its idles. Returns the time of the last tick, after which
+// slot 2's report comes
+static uint32_t locked_to_1(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	uint32_t t = 4000000;
+	fresh_engine();
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	hrc6000_dmr_rx_lock_slot(&eng, 1);
+	memset(&rd[2][0], 0xFF, 12);
+	for (int k = 0; k < 12; k++) {
+		ts_at(t += 30000);
+		report_at(t + 4000, 0x92, (k & 1) ? 0x24 : 0x20, 1);
+	}
+	CHECK(slot_clock_ts(&eng.clock, eng.tick - 1u) == 2);
+	drain();
+	nev = 0;
+	return t;
+}
+
+// The other slot's header and last voice number, left in the chip, on a channel locked to one slot: no call of ours
+static void test_locked_stale_of_other(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, b[9] = { 0, 0, 0, 0, 0, 8, 0x23, 0x45, 0x68 };
+	uint8_t full[12];
+	uint32_t t = locked_to_1();
+	dmr_lc_encode_full(b, DMR_RS_MASK_VOICE_HEADER, full);
+	memcpy(&rd[2][0], full, 12);
+	for (int k = 0; k < 2; k++) {
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		report_at(t + 4000, 0x12, 0x24, 1);	// slot 2's header, then the type 0 report on slot 1
+		ts_at(t += 30000);
+		report_at(t + 4000, 0x02, 0x20, 1);
+		t += 30000;
+		ts_at(t);
+	}
+	drain();
+	for (int i = 0; i < nev; i++) {
+		CHECK(!(evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE_LC_HEADER));
+	}
+
+	// Slot 2's voice stops at number 4. After slot 1's header the chip lost the sync: that number, over and
+	// over, is no sync, and the restart comes after a superframe
+	t = locked_to_1();
+	uint32_t deaf = eng.st.rs_why[HRC6000_RS_DEAF];
+	for (int n = 0; n < 4; n++) {
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		report_at(t + 4000, (uint8_t)((8 | (n + 1)) << 4 | (n == 0)), 0x24, 1);
+	}
+	memset(&rd[2][0], 0xFF, 12);
+	for (int n = 0; n < 16; n++) {	// beyond a call's gap: idles again
+		ts_at(t += 30000);
+		report_at(t + 4000, 0x92, (n & 1) ? 0x24 : 0x20, 1);
+	}
+	ts_at(t += 30000);
+	dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, full);
+	memcpy(&rd[2][0], full, 12);
+	report_at(t + 4000, 0x12, 0x20, 1);
+	int voice = 0, unnamed = 0;
+	drain();
+	nev = 0;
+	for (int n = 0; n < 7; n++) {
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, 0x40, 0x20, 1);
+	}
+	drain();
+	for (int i = 0; i < nev; i++) {
+		voice += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE;
+	}
+	CHECK(voice <= 6 && eng.st.rs_why[HRC6000_RS_DEAF] == deaf + 1u);
+	// That restart keeps the slot numbers
+	nev = 0;
+	for (int n = 0; n < 4; n++) {
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		memset(voice_rx, 0x30 + n, 27);
+		report_at(t + 4000, (uint8_t)((8 | (n + 1)) << 4 | (n == 0)), 0x20, 1);
+	}
+	drain();
+	voice = 0;
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE) {
+			voice++;
+			unnamed += bursts[i].ts != 1;
+		}
+	}
+	CHECK(voice > 0 && unnamed == 0);
 }
 
 // Three calls on alternating slot phases, whose last numbers are F, then D. In the third, only D and F come with a
@@ -2561,6 +2654,13 @@ static void test_tx_end_hold(void)
 	CHECK(eng.st.rx_restarts == rs + 1 && eng.st.rs_why[HRC6000_RS_TX_END] == 1);
 }
 
+// A repeater's idle burst in the slot that ended at the tick at t, reported in step: TS1 starts at the odd ticks. 0x52's
+// TC is that burst's
+static void rep_idle(uint32_t t)
+{
+	report_at(t + 4000, 0x92, (eng.tick & 1u) ? 0x14 : 0x10, 0xF1);
+}
+
 static void test_tx_aligned_rmo(void)
 {
 	fresh_engine();
@@ -2570,16 +2670,13 @@ static void test_tx_aligned_rmo(void)
 	hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
 	CHECK(last_write(4, 0x14) == (9990001 >> 16) && last_write(4, 0x16) == (9990001 & 0xFF));
 	CHECK(last_write(4, 0x1F) == 0x10);
-	// The repeater's CACH: the slot starting at tick k is TS1 on odd ticks, TS2 on even ones; 0x52 bit 2 at the
-	// interrupt is the TC of the slot that just ended (HRC6000_DMR_TC_IS_SLOT_NOW 0)
 	uint32_t t = 7000000;
 	for (int k = 0; k < 8; k++) {
-		uint32_t next = eng.tick + 1;
-		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
 		ts_at(t);
+		rep_idle(t);
 		t += 30000;
 	}
-	CHECK(eng.phase_ts[1] == 1 && eng.phase_ts[0] == 2);
+	CHECK(slot_clock_ts(&eng.clock, eng.tick) == ((eng.tick & 1u) ? 1 : 2));
 	log_reset();
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
 	CHECK(last_write(4, 0x40) == -1);	// passive timing kept
@@ -2588,10 +2685,11 @@ static void test_tx_aligned_rmo(void)
 	hrc6000_dmr_tx_end(&eng);
 	int setup_tick = -1;
 	for (int k = 0; k < 4 && setup_tick < 0; k++) {
-		uint32_t next = eng.tick + 1;
-		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
+		if (eng.tx_state <= 1) {	// not sending: the repeater is heard
+			rep_idle(t);
+		}
 		if (r41 == 0x80) {
 			setup_tick = (int)eng.tick;
 		}
@@ -2622,9 +2720,8 @@ static void test_tx_aligned_listen_holds_timing(void)
 	hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
 	uint32_t t = 7000000;
 	for (int k = 0; k < 8; k++) {
-		uint32_t next = eng.tick + 1;
-		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
 		ts_at(t);
+		rep_idle(t);
 		t += 30000;
 	}
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
@@ -2638,10 +2735,11 @@ static void test_tx_aligned_listen_holds_timing(void)
 	uint8_t r40[8];
 	int n40 = 0, set_up = 0, before = -1;
 	for (int k = 0; k < 12; k++) {	// the transmission and a few slots after it
-		uint32_t next = eng.tick + 1;
-		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
+		if (eng.tx_state <= 1) {	// not sending: the repeater is heard
+			rep_idle(t);
+		}
 		uint8_t v[4];
 		int n = writes_of(0x40, v, 4);
 		for (int i = 0; i < n && n40 < 8; i++) {
@@ -2665,10 +2763,11 @@ static void test_tx_aligned_listen_holds_timing(void)
 	dmr_tx_burst_t hb = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
 	CHECK(hrc6000_dmr_tx_queue(&eng, &hb));
 	for (int k = 0; k < 4 && !eng.tx_master; k++) {
-		uint32_t next = eng.tick + 1;
-		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
+		if (eng.tx_state <= 1) {	// not sending: the repeater is heard
+			rep_idle(t);
+		}
 		drain();
 		t += 30000;
 	}
@@ -2695,30 +2794,18 @@ static void test_tx_aligned_out_of_step(void)
 		dmr_config_t cfg = { .own_id = 9990001, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
 		hrc6000_dmr_configure(&eng, &cfg);
 		hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
-		for (int k = 0; k < 8; k++) {	// the wrong TC at every tick: the chip's slots are off the repeater's
-			uint32_t next = eng.tick + 1;
-			rd[4][0x52] = (next & 1) ? 0x00 : 0x04;
-			ts_at(t);
-			t += 30000;
-		}
-		CHECK(eng.phase_ts[1] == 2 && eng.phase_ts[0] == 1);
 		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
 		hrc6000_dmr_tx_queue(&eng, &h);
 		hrc6000_dmr_tx_end(&eng);
 		int setup_tick = -1;
 		for (int k = 0; k < 40 && setup_tick < 0; k++) {
-			uint32_t next = eng.tick + 1;
-			bool locked = eng.st.rs_why[HRC6000_RS_OOS] == 0;
-			if (locked && (k & 1) == par) {
-				report_at(t - 15000, 0x32, 0x20, 0x00);	// 15 ms after the tick before: out of step
-			}
-			if (locked) {
-				rd[4][0x52] = (next & 1) ? 0x00 : 0x04;
-			} else {
-				rd[4][0x52] = (next & 1) ? 0x04 : 0x00;	// the repeater's timing after the restart
-			}
 			int r50, r41;
 			tx_tick(t, &r50, &r41);
+			if (eng.st.rs_why[HRC6000_RS_OOS] > 0) {
+				rep_idle(t);	// the repeater's timing after the restart
+			} else if ((k & 1) == par) {
+				report_at(t + 15000, 0x92, (k & 2) ? 0x14 : 0x10, 0xF1);	// out of step
+			}
 			if (r41 == 0x80) {
 				setup_tick = (int)eng.tick;
 			}
@@ -2755,8 +2842,16 @@ static void test_tx_aligned_out_of_step(void)
 // An aligned start whose receiver hears nothing (issue 524: after the restart that ends a wake-up, the receiver at
 // times raised no interrupts and read a constant 0x52 while the repeater was on the air): it searches again every
 // ALIGN_DEAF_TICKS, and keys once the repeater's timing comes back. A wait that hears bursts doesn't restart
+static bool no_voice_port(hrc_t *d, uint8_t out[27]) { (void)d; (void)out; return false; }
+static void no_decode(hrc_t *d, bool on) { (void)d; (void)on; }
+
 static void test_tx_aligned_deaf(void)
 {
+	const hrc_chip_t *c6 = dev.chip;
+	hrc_chip_t c5 = *c6;
+	c5.rx_voice_read = no_voice_port;
+	c5.rx_decode = no_decode;
+	dev.chip = &c5;
 	fresh_engine();
 	pending_burst = false;
 	dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
@@ -2779,7 +2874,7 @@ static void test_tx_aligned_deaf(void)
 		}
 		drain();
 	}
-	CHECK(eng.st.rs_why[HRC6000_RS_ALIGN] == 6 && restarts == 7);	// at 8, 16, .. 48 ticks, and the end's
+	CHECK(eng.st.rs_why[HRC6000_RS_ALIGN] == 5 && restarts == 6);	// every 9 ticks (two within the call layer's 540 ms), and the end's
 	CHECK(count_ev(DMR_EV_TX_REJECTED) == 1 && count_ev(DMR_EV_TX_DONE) == 1);
 	CHECK(eng.st.tx_bursts == 0);
 
@@ -2787,19 +2882,21 @@ static void test_tx_aligned_deaf(void)
 	fresh_engine();
 	pending_burst = false;
 	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
 	rd[4][0x52] = 0x73;
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
 	hrc6000_dmr_tx_queue(&eng, &h);
 	hrc6000_dmr_tx_end(&eng);
 	int sent = -1;
 	for (int k = 0; k < 40 && sent < 0; k++) {
-		uint32_t next = eng.tick + 1;
 		if (eng.st.rs_why[HRC6000_RS_ALIGN] > 0) {
-			rd[4][0x52] = 0x20 | ((next & 1) ? 0x04 : 0x00);
+			rd[4][0x52] = (eng.tick & 1u) ? 0x24 : 0x20;	// this chip's TC, read at the ticks
 		}
 		tx_tick(t += 30000, &r50, &r41);
 		if (r41 == 0x80) {
 			sent = k;
+		} else if (eng.st.rs_why[HRC6000_RS_ALIGN] > 0) {
+			report_at(t + 3850, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
 		}
 		drain();
 	}
@@ -2810,6 +2907,59 @@ static void test_tx_aligned_deaf(void)
 	CHECK(eng.st.rs_why[HRC6000_RS_ALIGN] == 1);
 	CHECK(sent > 8 && sent < 20);
 	CHECK(count_ev(DMR_EV_TX_REJECTED) == 0 && count_ev(DMR_EV_TX_DONE) == 1 && eng.st.tx_bursts == 1);
+
+	// A call on each slot, which this chip doesn't report: the ticks alone give the slot, whether or not the repeater was
+	// idle before. No restart, and the voice goes on its next slot
+	for (int idle = 0; idle <= 20; idle += 20) {
+		for (int busy = 10; busy <= 40; busy++) {
+			fresh_engine();
+			pending_burst = false;
+			hrc6000_dmr_configure(&eng, &cfg);
+			hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+			for (int k = 0; k < idle + busy; k++) {
+				rd[4][0x52] = (eng.tick & 1u) ? 0x24 : 0x20;
+				ts_at(t += 30000);
+				if (k < idle) {
+					report_at(t + 3850, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+				}
+				drain();
+			}
+			CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+			hrc6000_dmr_tx_queue(&eng, &h);
+			sent = -1;
+			for (int k = 0; k < 10 && sent < 0; k++) {
+				rd[4][0x52] = (eng.tick & 1u) ? 0x24 : 0x20;
+				tx_tick(t += 30000, &r50, &r41);
+				sent = r41 == 0x80 ? k : -1;
+			}
+			CHECK(sent >= 0 && sent < 3 && eng.st.rs_why[HRC6000_RS_ALIGN] == 0);
+		}
+	}
+
+	// The HR_C6000 deaf after it heard the repeater: it searches again too, and keys once the bursts come back
+	dev.chip = c6;
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_configure(&eng, &cfg);
+	for (int k = 0; k < 20; k++) {
+		ts_at(t += 30000);
+		if (k < 10) {
+			report_at(t + 4300, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+		}
+		drain();
+	}
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
+	hrc6000_dmr_tx_queue(&eng, &h);
+	sent = -1;
+	for (int k = 0; k < 20 && sent < 0; k++) {
+		tx_tick(t += 30000, &r50, &r41);
+		sent = r41 == 0x80 ? k : -1;
+		if (sent < 0 && eng.st.rs_why[HRC6000_RS_ALIGN] > 0) {
+			report_at(t + 4300, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+		}
+		drain();
+	}
+	CHECK(sent > 0 && eng.st.rs_why[HRC6000_RS_ALIGN] == 1);
 
 	// Bursts heard while waiting (a busy channel, no slot timing yet): no restart
 	fresh_engine();
@@ -2854,16 +3004,139 @@ static void test_tx_aligned_deaf(void)
 	fresh_engine();
 	pending_burst = false;
 	hrc6000_dmr_configure(&eng, &dmo);
-	eng.phase_ts[0] = 1;
-	eng.phase_ts[1] = 2;
+	eng.direct_ts = 1;
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
 	CHECK(eng.tx_timing == DMR_TIMING_ALIGNED && eng.tx_ts == 2);
 	hrc6000_dmr_tx_abort(&eng);
 }
 
-// Locked to one slot of a repeater: the other slot is closed, so the TC read after our slot follows a slot not
-// received and is junk (bench 2026-10-28: such reads agreed 43% of the time). The slot numbers must hold: toggled per
-// compare, a TS2 call moved to TS1 mid-call (2026-10-27); resynced on junk, a good lock flipped
+// A voice burst's report as the HR_C6000 gives it: 3.4 ms after the tick, burst A with a sync
+static void voice_report(uint32_t t, int nr, uint8_t r52)
+{
+	memset(rd[2], 0x10 + (int)(eng.tick * 7u & 0x7fu), 64);
+	report_at(t + 3400, (uint8_t)((nr % 6 + 1) << 4 | (nr % 6 == 0)), r52, 0x01);
+}
+
+// A call on each slot of a repeater, in step: a sync only in two slots of twelve. A start that waits for the next one,
+// whatever its place in the superframe, doesn't restart the receiver
+static void test_tx_both_slots_busy(void)
+{
+	dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
+	int r50, r41;
+	for (int from = 48; from < 60; from++) {
+		fresh_engine();
+		pending_burst = false;
+		uint32_t t = 7000000;
+		hrc6000_dmr_configure(&eng, &cfg);
+		hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+		int sent = -1;
+		for (int k = 0; k < from + 20 && sent < 0; k++) {
+			if (k == from) {
+				CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+				hrc6000_dmr_tx_queue(&eng, &h);
+			}
+			t += 30000;
+			if (k < from) {
+				ts_at(t);
+			} else {
+				tx_tick(t, &r50, &r41);
+				sent = r41 == 0x80 ? k - from : -1;
+			}
+			if (sent < 0) {
+				voice_report(t, k / 2, (k & 1) ? 0x24 : 0x20);
+			}
+			drain();
+		}
+		CHECK(sent >= 0 && sent <= 12 && eng.st.rs_why[HRC6000_RS_ALIGN] == 0);
+	}
+}
+
+// Tuned to a repeater in mid-call: one late report, whichever it is, doesn't restart the receiver
+static void test_rx_join_late_report(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .repeater = true };
+	for (int slots = 1; slots <= 2; slots++) {
+		for (int late = 0; late < 14; late++) {
+			fresh_engine();
+			uint32_t t = 7000000;
+			hrc6000_dmr_configure(&eng, &cfg);
+			hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+			for (int k = 0; k < 24; k++) {
+				ts_at(t += 30000);
+				if (slots == 2 || (k & 1) == 0) {
+					voice_report(t + (k == late ? 5000 : 0), k / 2 + (k & 1) * 3, (k & 1) ? 0x24 : 0x20);
+				}
+				drain();
+			}
+			CHECK(eng.st.rs_why[HRC6000_RS_OOS] == 0);
+		}
+	}
+}
+
+// A simplex hotspot on a repeater channel: BS sync in one slot, no CACH, so its TC is junk. The chip may report voice with no
+// sync in the empty slot too: that doesn't number the slots, and every burst is taken
+static void test_rx_hotspot_empty_slot(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .repeater = true };
+	for (unsigned run = 1; run <= 100; run++) {
+		srand(run);
+		fresh_engine();
+		uint32_t t = 7000000;
+		hrc6000_dmr_configure(&eng, &cfg);
+		hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+		eng.lock_ts = 1;
+		bool numbered = false;
+		int taken = 0;
+		for (int k = 0; k < 200; k++) {
+			ts_at(t += 30000);
+			uint8_t r52 = (uint8_t)(0x20 | ((rand() & 1) << 2));
+			if (k & 1) {
+				voice_report(t, k / 2, r52);
+			} else {
+				report_at(t + 3400, (uint8_t)((rand() % 6 + 1) << 4), r52, 0x01);
+			}
+			numbered |= slot_clock_ts(&eng.clock, eng.tick) != 0;
+			drain();
+			taken += count_ev(DMR_EV_BURST_RX);
+			nev = 0;
+		}
+		CHECK(!numbered && taken >= 100);
+	}
+}
+
+// The HR_C5000 on a direct channel, its reports as late as they may come: they show no timing, so no restart
+static void test_rx_direct_report_time(void)
+{
+	const hrc_chip_t *c6 = dev.chip;
+	hrc_chip_t c5 = *c6;
+	c5.rx_voice_read = no_voice_port;
+	c5.rx_decode = no_decode;
+	dev.chip = &c5;
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .repeater = false };
+	for (uint32_t us = 3000; us <= 25000; us += 1000) {
+		fresh_engine();
+		uint32_t t = 7000000;
+		hrc6000_dmr_configure(&eng, &cfg);
+		hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+		for (int k = 0; k < 4; k++) {	// the channel's own restart
+			ts_at(t += 30000);
+		}
+		uint32_t restarts = eng.st.rx_restarts;
+		for (int k = 0; k < 20; k++) {
+			ts_at(t += 30000);
+			if (k & 1) {
+				report_at(t + us, 0x12, 0x20, 0x00);
+			}
+			drain();
+		}
+		CHECK(eng.st.rx_restarts == restarts && count_ev(DMR_EV_BURST_RX) == 10);
+	}
+	dev.chip = c6;
+}
+
+// Locked to one slot of a repeater, with a call on it: the other slot is closed, so the TC read after our slot follows a slot not
+// received and is junk. Only our slot's own bursts count, one every other slot, and the slot numbers must hold
 static void test_tc_locked_one_in_two(void)
 {
 	fresh_engine();
@@ -2874,27 +3147,308 @@ static void test_tc_locked_one_in_two(void)
 	uint32_t t = 7000000, junk = 12345;
 	int closed = 0, wrong = 0, locked = 0;
 	for (int k = 0; k < 400; k++) {
-		uint32_t next = eng.tick + 1;
-		if ((eng.ctl_now & 0x50) == 0x50 && (eng.ctl_ended & 0x50) == 0x50) {	// two slots received: fresh
-			rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
-		} else {
-			junk = junk * 1103515245u + 12345u;
-			rd[4][0x52] = (junk >> 16) & 0x04;
-		}
+		junk = junk * 1103515245u + 12345u;
+		rd[4][0x52] = (junk >> 16) & 0x04;
 		log_reset();
+		eng.vs[0].active = true;
+		eng.vs[0].tick = eng.tick;
 		ts_at(t);
-		t += 30000;
 		closed += last_write(4, 0x41) == 0x00;
-		if (eng.phase_ts[0] != 0) {
-			locked++;
-			if (!(eng.phase_ts[1] == 1 && eng.phase_ts[0] == 2)) {
-				wrong++;	// (an idle restart, no bursts heard, may forget them: not wrong)
-			}
+		if ((eng.ctl_ended & 0x50) == 0x50) {
+			rep_idle(t);
 		}
+		t += 30000;
+		int8_t ts = slot_clock_ts(&eng.clock, eng.tick);
+		locked += ts != 0;
+		wrong += ts != 0 && ts != ((eng.tick & 1u) ? 1 : 2);
 	}
 	CHECK(closed > 0);	// the lock closed the other slot
 	CHECK(locked > 0);
 	CHECK(wrong == 0);
+}
+
+// ... and with no call on it: both slots are open, the other for its TC only. A call there raises no event
+static void test_locked_other_slot_silent(void)
+{
+	fresh_engine();
+	pending_burst = false;
+	dmr_config_t cfg = { .own_id = 9990001, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_rx_lock_slot(&eng, 2);
+	uint32_t t = 7000000;
+	int closed = 0, ours = 0, other = 0;
+	for (int k = 0; k < 40; k++) {
+		log_reset();
+		ts_at(t);
+		closed += k < 38 && last_write(4, 0x41) == 0x00;	// until a header on ours
+		bool ts2 = (eng.tick & 1u) != 0;
+		report_at(t + 4000, k < 20 || (ts2 && k < 38) ? 0x92 : 0x12, ts2 ? 0x14 : 0x10, 0xF1);
+		t += 30000;
+		dmr_event_t ev;
+		dmr_burst_t b;
+		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+			if (k >= 20 && (ev.kind == DMR_EV_BURST_RX || ev.kind == DMR_EV_ACTIVITY)) {
+				ours += ev.ts == 2;
+				other += ev.ts != 2;
+			}
+		}
+	}
+	CHECK(closed == 0);
+	CHECK(ours > 0);
+	CHECK(other == 0);
+}
+
+// A repeater that stops: the chip then reports voice with no sync in every slot, 3.5 ms after the tick, its color code and
+// TC junk (0x51 and 0x52 as the bench recorded them). They say nothing of the slots, and no start goes out on them
+static void test_rx_repeater_stops(void)
+{
+	static const uint8_t rec[][2] = {
+		{ 0x60, 0x11 }, { 0x90, 0x90 }, { 0x68, 0xB1 }, { 0xA8, 0xF0 }, { 0x10, 0xA1 }, { 0xE0, 0xB0 }, { 0x60, 0x91 },
+	};
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_configure(&eng, &cfg);
+	uint32_t t = 7000000;
+	for (int k = 0; k < 20; k++, t += 30000) {
+		ts_at(t);
+		report_at(t + 4300, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+	}
+	int8_t ts = slot_clock_ts(&eng.clock, eng.tick);
+	CHECK(ts != 0);
+	dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
+	for (unsigned k = 0; k < sizeof(rec) / sizeof(rec[0]); k++, t += 30000) {
+		if (k == 5) {
+			CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_POLITE_CC));
+			hrc6000_dmr_tx_queue(&eng, &h);
+		}
+		ts_at(t);
+		report_at(t + 3500, rec[k][0], rec[k][1], 0x01);
+		drain();
+		CHECK(slot_clock_ts(&eng.clock, eng.tick) == ((k & 1u) != 0 ? ts : 3 - ts));
+	}
+	CHECK(count_ev(DMR_EV_ACTIVITY) == 0 && eng.st.tx_bursts == 0);
+	hrc6000_dmr_tx_abort(&eng);
+	ts_at(t);
+}
+
+// One slot of a repeater's outbound with a call: its voice at the even k, idles at the odd, off_us after their time
+static void rep_call(uint32_t t, int k, uint32_t off_us, uint8_t cc)
+{
+	int nr = k / 2 % 6;
+	for (int i = 0; i < 27; i++) {
+		voice_rx[i] = (uint8_t)(k * 7 + i);
+	}
+	ts_at(t);
+	uint8_t r52 = (uint8_t)(cc << 4 | ((eng.tick & 1u) ? 0x04 : 0x00));
+	if (k % 2 == 0) {
+		report_at(t + 3400 + off_us, (uint8_t)((nr + 1) << 4 | (nr == 0)), r52, 0x01);
+	} else {
+		report_at(t + 4300 + off_us, 0x92, r52, 0x01);
+	}
+}
+
+// A call through a repeater, its slot timing 1.5 ms off: not cut, not by one report served late either, and its slots still
+// known
+static void test_rx_call_off_time(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint32_t t = 7000000, n = 0;
+	int lost = 0, no_ts = 0;
+	for (int k = 0; k < 60; k++, t += 30000) {
+		if (k == 20) {
+			n = eng.st.rx_restarts;
+			lost = count_ev(DMR_EV_SYNC_LOST);
+		}
+		if (k == 32 || k == 34 || k == 46) {
+			ts_at(t);	// bursts of the call lost: the other slot's idles follow each other
+			continue;
+		}
+		rep_call(t, k, k < 20 ? 0 : k == 48 ? 7000 : 1500, 2);
+		no_ts += k >= 20 && slot_clock_ts(&eng.clock, eng.tick) == 0;
+		drain();
+	}
+	CHECK(eng.st.rx_restarts == n && count_ev(DMR_EV_SYNC_LOST) == lost);
+	CHECK(eng.st.rx_voice > 20 && no_ts == 0);
+}
+
+// A repeater 1.5 ms off, its data and idles: the slots stay known through the restarts, and a key-up doesn't go out on that
+// timing
+static void test_rx_data_off_time(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_configure(&eng, &cfg);
+	uint32_t t = 7000000;
+	int k = 0;
+	for (; k < 20; k++, t += 30000) {
+		ts_at(t);
+		report_at(t + 5800, k % 2 == 0 ? 0x72 : 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+		drain();
+	}
+	CHECK(slot_clock_ts(&eng.clock, eng.tick) != 0);
+	dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
+	hrc6000_dmr_tx_queue(&eng, &h);
+	for (int e = k + 3; k < e; k++, t += 30000) {
+		ts_at(t);
+		report_at(t + 5800, k % 2 == 0 ? 0x72 : 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+		drain();
+	}
+	CHECK(eng.st.tx_bursts == 0 && eng.st.rs_why[HRC6000_RS_OOS] >= 1);
+	hrc6000_dmr_tx_abort(&eng);
+	ts_at(t);
+}
+
+// A key-up on a timing 1.5 ms off, after a report that says nothing of the timing: one serviced late, or a voice report
+// with no sync, which can be a false one. No start goes out on it
+static void test_tx_off_time_kept(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	for (int late = 0; late < 2; late++) {
+		fresh_engine();
+		pending_burst = false;
+		hrc6000_dmr_configure(&eng, &cfg);
+		uint32_t t = 7000000;
+		for (int k = 0; k < 6; k++, t += 30000) {
+			ts_at(t);
+			report_at(t + 5800, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+			drain();
+		}
+		ts_at(t);
+		eng.sys_late = late != 0;
+		report_at(t + (late ? 9000 : 3400), late ? 0x92 : 0x20, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+		eng.sys_late = false;
+		drain();
+		CHECK(eng.rx_off > 800u && slot_clock_ts(&eng.clock, eng.tick) != 0);
+		dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
+		hrc6000_dmr_tx_queue(&eng, &h);
+		int r50, r41;
+		for (int k = 0; k < 3; k++) {
+			tx_tick(t += 30000, &r50, &r41);
+			CHECK(r41 != 0x80);
+			drain();
+		}
+		hrc6000_dmr_tx_abort(&eng);
+		ts_at(t += 30000);
+	}
+}
+
+// A direct channel, a hotspot with BS sync heard 1.5 ms off, one burst every other slot: the aligned answer goes out
+static void test_tx_hotspot_off_time(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC };
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_configure(&eng, &cfg);
+	uint32_t t = 7000000;
+	int r50, r41;
+	for (int k = 0; k < 6; k++, t += 30000) {
+		ts_at(t);
+		if (k % 2 == 0) {
+			report_at(t + 5800, 0x72, 0x20, 0x01);
+		}
+		drain();
+	}
+	CHECK(slot_clock_ts(&eng.clock, eng.tick) == 0);
+	dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_POLITE_CC));
+	hrc6000_dmr_tx_queue(&eng, &h);
+	hrc6000_dmr_tx_end(&eng);
+	for (int k = 0; k < 8; k++) {
+		tx_tick(t += 30000, &r50, &r41);
+		drain();
+	}
+	CHECK(eng.st.tx_bursts == 1 && count_ev(DMR_EV_TX_REJECTED) == 0);
+}
+
+// Digital monitor, a call through a repeater with another color code after a quiet time: taken from its first header on,
+// with no restart. A color code read wrong in a burst that failed its check costs no slot number
+static void test_rx_other_cc(void)
+{
+	const dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_set_cc_filter(&eng, -1);
+	uint32_t t = 7000000;
+	for (int k = 0; k < 60; k++, t += 30000) {
+		ts_at(t);
+		drain();
+	}
+	uint32_t n = eng.st.rx_restarts;
+	int heard = count_ev(DMR_EV_BURST_RX);
+	for (int k = 0; k < 4; k++, t += 30000) {
+		ts_at(t);
+		report_at(t + 4300, k % 2 == 0 ? 0x12 : 0x92, (eng.tick & 1u) ? 0x74 : 0x70, 0x01);
+		drain();
+	}
+	CHECK(count_ev(DMR_EV_BURST_RX) == heard + 4);
+	uint32_t taken = eng.st.rx_voice;
+	for (int k = 0; k < 24; k++, t += 30000) {
+		rep_call(t, k, 0, 7);
+		drain();
+	}
+	CHECK(eng.st.rx_restarts == n && eng.st.rx_voice == taken + 12);
+
+	// Another repeater, a call joined in its voice and voice in the other slot too: its code is followed by the voice alone
+	taken = eng.st.rx_voice;
+	for (int k = 0; k < 48; k++, t += 30000) {
+		int nr = (k / 2 + 2) % 6;
+		for (int i = 0; i < 27; i++) {
+			voice_rx[i] = (uint8_t)(k * 5 + i);
+		}
+		ts_at(t);
+		report_at(t + 3400, (uint8_t)((nr + 1) << 4 | (nr == 0)), (eng.tick & 1u) ? 0xB4 : 0xB0, 0x01);
+		drain();
+	}
+	CHECK(eng.cc_cur == 11 && eng.st.rx_voice > taken + 15);
+
+	// One joined exactly at burst A, idles on the other slot lost: played from that A on
+	taken = eng.st.rx_voice;
+	for (int k = 0; k < 20; k++, t += 30000) {
+		ts_at(t);
+		drain();
+	}
+	for (int k = 0; k < 12; k += 2, t += 60000) {
+		rep_call(t, k, 0, 5);
+		ts_at(t + 30000);
+		drain();
+	}
+	CHECK(eng.st.rx_voice == taken + 6);
+
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	for (int k = 0; k < 24; k++, t += 30000) {
+		rep_call(t, k, 0, 2);
+		drain();
+	}
+	// Its reports serviced late, with another color code: still the call's voice
+	taken = eng.st.rx_voice;
+	for (int k = 0; k < 12; k++, t += 30000) {
+		eng.sys_late = true;
+		rep_call(t, k, 5600, 9);
+		eng.sys_late = false;
+		drain();
+	}
+	CHECK(eng.st.rx_voice == taken + 6);
+
+	for (int k = 0; k < 24; k++, t += 30000) {
+		rep_call(t, k, 0, 2);
+		drain();
+	}
+	CHECK(slot_clock_ts(&eng.clock, eng.tick) != 0);
+	for (int k = 0; k < 12; k++, t += 30000) {
+		ts_at(t);
+		report_at(t + 3400, (uint8_t)((k / 2 % 6 + 1) << 4 | 0x04), (eng.tick & 1u) ? 0x94 : 0x90, 0x01);
+		drain();
+		CHECK(slot_clock_ts(&eng.clock, eng.tick) != 0);
+	}
 }
 
 // An HR_C5000-type chip (bs_by_mode) hears BS sync only with ISRepeater set in 0x10, MS sync only without. On a
@@ -3734,6 +4288,73 @@ static void test_tx_rejected_and_stall(void)
 	CHECK(locks == unlocks);
 }
 
+// The slot numbers (slot_clock.h): one burst reported twice counts once, and one misread TC stops a start, not the numbers
+static void test_slot_clock(void)
+{
+	slot_clock_t c = { 0 };
+	slot_clock_burst(&c, 10, 0);
+	slot_clock_burst(&c, 11, 1);
+	CHECK(slot_clock_ts(&c, 12) == 0);
+	slot_clock_burst(&c, 12, 0);
+	slot_clock_burst(&c, 13, 1);
+	slot_clock_heard(&c, 13);
+	CHECK(slot_clock_ts(&c, 13) == 2 && slot_clock_next(&c, 13) == 1);
+	slot_clock_burst(&c, 14, 1);
+	slot_clock_burst(&c, 14, 1);
+	slot_clock_heard(&c, 14);
+	CHECK(slot_clock_ts(&c, 14) == 1 && slot_clock_next(&c, 14) == 0);
+	slot_clock_burst(&c, 15, 1);
+	slot_clock_burst(&c, 16, 0);
+	slot_clock_heard(&c, 16);
+	CHECK(slot_clock_next(&c, 16) == 2);
+	slot_clock_burst(&c, 17, 0);
+	slot_clock_burst(&c, 18, 1);
+	CHECK(slot_clock_ts(&c, 18) == 0);	// two in a row: numbered anew
+	slot_clock_burst(&c, 19, 0);
+	slot_clock_burst(&c, 20, 1);
+	slot_clock_burst(&c, 21, 0);
+
+	// After a restart the first burst reads TC 0 in either slot
+	slot_clock_restart(&c, 21);
+	slot_clock_burst(&c, 24, 0);
+	slot_clock_burst(&c, 25, 0);
+	slot_clock_burst(&c, 25, 0);
+	slot_clock_heard(&c, 25);
+	CHECK(slot_clock_ts(&c, 25) == 1 && slot_clock_next(&c, 25) == 0);
+	slot_clock_burst(&c, 26, 1);
+	slot_clock_heard(&c, 26);
+	CHECK(slot_clock_next(&c, 26) == 1);
+}
+
+// A start that waits for the repeater's slot isn't given up while a restarted receiver looks for a sync, a superframe in a
+// call, and is once the timing stays away
+static void test_wait_without_ticks(void)
+{
+	dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	fresh_engine();
+	hrc6000_dmr_configure(&eng, &cfg);
+	uint32_t t = 2000000;
+	int r50, r41;
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+	tx_tick(t += 30000, &r50, &r41);
+	t_us = t + 370000;
+	hrc6000_dmr_poll(&eng);
+	CHECK(hrc6000_dmr_is_transmitting(&eng));
+	t_us = t + 410000;
+	hrc6000_dmr_poll(&eng);
+	CHECK(!hrc6000_dmr_is_transmitting(&eng));
+	drain();
+
+	// The timing comes back with that sync: its burst's report counts, no new search drops it
+	fresh_engine();
+	hrc6000_dmr_configure(&eng, &cfg);
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+	tx_tick(t += 1000000, &r50, &r41);
+	tx_tick(t += 390000, &r50, &r41);
+	CHECK(eng.st.rs_why[HRC6000_RS_ALIGN] == 0 && hrc6000_dmr_is_transmitting(&eng));
+	drain();
+}
+
 // Timing stops mid-reception: a stall, but not a transmission's (health() counts only those as lost interrupts)
 static void test_rx_stall(void)
 {
@@ -3963,7 +4584,7 @@ static void test_rx_bs_idles(void)
 		uint8_t tc = (uint8_t)(((eng.tick + 1u) & 1u) ? 0x04 : 0x00);
 		rd[4][0x52] = tc;
 		ts_at(t);
-		report_at(t + 3000, 0x92, (uint8_t)(0x10 | tc), 0x01);	// idle (type 9, class 2), CC 1, BS sync
+		report_at(t + 4000, 0x92, (uint8_t)(0x10 | tc), 0x01);	// idle (type 9, class 2), CC 1, BS sync
 		t += 30000;
 	}
 	CHECK(eng.st.rx_idle == idle0 + 20);
@@ -4135,11 +4756,11 @@ static void test_rx_bs_direct_call(void)
 			ms_voices++;
 		}
 	}
-	if (!(ms_voices == 96 && changes == 0 && !eng.cach_seen)) {
-		printf("repeated bs idles then ms call: voices %d label changes %d cach %d\n", ms_voices, changes,
-		       eng.cach_seen);
+	if (!(ms_voices == 96 && changes == 0 && eng.clock.run < SLOT_CLOCK_LOCK)) {
+		printf("repeated bs idles then ms call: voices %d label changes %d run %d\n", ms_voices, changes,
+		       eng.clock.run);
 	}
-	CHECK(ms_voices == 96 && changes == 0 && !eng.cach_seen);
+	CHECK(ms_voices == 96 && changes == 0 && eng.clock.run < SLOT_CLOCK_LOCK);
 
 	// The same simplex channel hearing a base station on both slots: its idles carry the CACH, so they are numbered
 	fresh_engine();
@@ -4150,12 +4771,13 @@ static void test_rx_bs_direct_call(void)
 		uint8_t tc2 = (uint8_t)(((eng.tick + 1u) & 1u) ? 0x04 : 0x00);
 		rd[4][0x52] = (uint8_t)(0x20 | tc2);
 		ts_at(t);
-		report_at(t + 3000, 0x92, (uint8_t)(0x20 | tc2), 0x01);	// idle, CC 2, BS sync
+		report_at(t + 4000, 0x92, (uint8_t)(0x20 | tc2), 0x01);	// idle, CC 2, BS sync
 		t += 30000;
 		drain();
 	}
 	const dmr_burst_t *b = last_burst();
 	CHECK(b != NULL && b->sync == DMR_SYNC_BS && b->ts != 0);
+	CHECK(eng.direct_ts == 0);	// ... and the number a direct call gave the slot is gone
 }
 
 // The quiet-period restart happens once, not every 20 ticks (each one drops the sync)
@@ -4614,6 +5236,109 @@ static void test_halt(void)
 	CHECK(eng.st.ticks == ticks);	// ISRs ignored when off
 }
 
+// A reply on a direct channel to a sender with BS sync (a simplex hotspot, a data message: the ACK comes up to
+// DMR_CALL_DATA_ALIGN_MS after it): no CACH, so the clock has no number, and the start must go by the slot heard, with
+// the sender long quiet too. A search for the repeater's slot lost it, and the start was refused 1.5 s later
+static void test_bs_direct_reply_late(void)
+{
+	for (int quiet = 0; quiet <= 12; quiet++) {
+		fresh_engine();
+		dmr_config_t cfg = { .own_id = 1, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = false };
+		hrc6000_dmr_configure(&eng, &cfg);
+		drain();
+		nev = 0;
+		uint32_t t = 14000000, junk = 4321;
+		int own = 0;	// the parity of the sender's slots
+		for (int i = 0; i < 2 * 8 + quiet; i++) {
+			junk = junk * 1103515245u + 12345u;
+			uint8_t r52 = (uint8_t)(0x20 | ((junk >> 16) & 0x04));
+			rd[4][0x52] = r52;
+			ts_at(t);
+			if (i < 2 * 8 && (i & 1) == 0) {
+				own = (int)(eng.tick & 1u);
+				report_at(t + 4300, 0x72, r52, 0xF1);	// a rate 1/2 data block
+			} else if (i >= 2 * 8) {
+				report_at(t + 3500, 0x00, (uint8_t)(junk >> 24 & 0xF4), 0xF1);	// the chip's own, no burst
+			}
+			t += 30000;
+			drain();
+		}
+		CHECK(count_ev(DMR_EV_BURST_RX) == 8 && eng.direct_ts != 0);
+		dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
+		int r50, r41, sent = -1, slot = -1;
+		pending_burst = false;
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+		hrc6000_dmr_tx_queue(&eng, &h);
+		hrc6000_dmr_tx_end(&eng);
+		for (int k = 0; k < 60 && sent < 0; k++) {
+			tx_tick(t, &r50, &r41);
+			t += 30000;
+			if (r41 == 0x80) {
+				sent = k;
+				slot = (int)(eng.tick & 1u);	// the slot after this tick, as the reports are for the one before
+			}
+			drain();
+		}
+		if (sent < 0 || sent > 3 || count_ev(DMR_EV_TX_REJECTED) != 0 || slot != own) {
+			printf("FAIL reply %d ms after a direct BS sender: sent %d, %d refusals, slot %d (the sender's %d)\n",
+			       quiet * 30, sent, count_ev(DMR_EV_TX_REJECTED), slot, own);
+			failures++;
+		}
+	}
+}
+
+// A direct channel on which a repeater was heard once, then a direct sender (MS sync): the sender's slot is TS1, whatever
+// numbers the repeater had, and the reply goes out in it
+static void test_direct_after_repeater(void)
+{
+	for (uint32_t odd = 0; odd < 2; odd++) {
+		const dmr_config_t cfg = { .own_id = 1, .cc = 2, .access = DMR_ACCESS_POLITE_CC };
+		fresh_engine();
+		pending_burst = false;
+		hrc6000_dmr_configure(&eng, &cfg);
+		uint32_t t = 7000000, own = 9, sent = 9;
+		for (int k = 0; k < 8; k++, t += 30000) {
+			ts_at(t);
+			report_at(t + 4300, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
+			drain();
+		}
+		for (uint32_t k = 0; k < 200 + odd; k++, t += 30000) {
+			ts_at(t);
+			hrc6000_dmr_poll(&eng);
+			drain();
+		}
+		int ts = -9;
+		for (int k = 0; k < 8; k++, t += 30000) {
+			ts_at(t);
+			if (k % 2 == 0) {
+				own = eng.tick & 1u;
+				report_at(t + 4300, 0x12, 0x20, 0x00);
+			}
+			dmr_event_t ev;
+			dmr_burst_t b;
+			while (hrc6000_dmr_pop(&eng, &ev, &b)) {
+				ts = ev.kind == DMR_EV_BURST_RX ? ev.ts : ts;
+			}
+		}
+		dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_POLITE_CC));
+		hrc6000_dmr_tx_queue(&eng, &h);
+		for (int k = 0; k < 40 && sent > 1; k++, t += 30000) {
+			int r50, r41;
+			tx_tick(t, &r50, &r41);
+			if (r41 == 0x80) {
+				sent = eng.tick & 1u;	// the slot after this tick, as the reports are for the one before
+			}
+		}
+		if (ts != 1 || sent != own) {
+			printf("FAIL direct sender after a repeater, parity %u: TS%d, reply in slot %u (the sender's %u)\n",
+			       (unsigned)odd, ts, (unsigned)sent, (unsigned)own);
+			failures++;
+		}
+		hrc6000_dmr_tx_abort(&eng);
+	}
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -4665,16 +5390,17 @@ int main(void)
 	test_restart_turns_slots();
 	for (int off = 2; off < 6; off++) {	// in step, the repeat check drops the second call's voice
 		for (int rs = 40; rs < 64; rs++) {
-			test_restart_both_slots(off, rs, true, 0, 0, true);
-			test_restart_both_slots(off, rs, false, 0, 0, true);
+			test_restart_both_slots(0, off, rs, true, 0, 0, true);
+			test_restart_both_slots(1, off, rs, true, 0, 0, true);
+			test_restart_both_slots(0, off, rs, false, 0, 0, true);
 		}
 	}
 	for (int off = -7; off < 0; off++) {	// slot 2's call joined in its voice, slot 1's header at tick 11
 		for (int rs = 11; -off % 6 % 5 != 0 && rs < 26; rs++) {
-			test_restart_both_slots(off, rs, false, 0, 0, false);
+			test_restart_both_slots(0, off, rs, false, 0, 0, false);
 			for (int next = 1; next < 7; next++) {
 				if ((1 + next - off) % 6 % 5 != 0) {
-					test_restart_both_slots(off, rs, false, 1, next, false);
+					test_restart_both_slots(0, off, rs, false, 1, next, false);
 				}
 			}
 		}
@@ -4683,8 +5409,10 @@ int main(void)
 		for (int rs = 52; rs < 66; rs++) {	// the terminator is at tick 54
 			for (int next = 1; next < 7; next++) {
 				if ((21 + next - off) % 6 % 5 != 0) {	// not in step
-					test_restart_both_slots(off, rs, true, 21, next, true);
-					test_restart_both_slots(off, rs, true, 21, next, false);
+					test_restart_both_slots(0, off, rs, true, 21, next, true);
+					test_restart_both_slots(1, off, rs, true, 21, next, true);
+					test_restart_both_slots(0, off, rs, true, 21, next, false);
+					test_restart_both_slots(1, off, rs, true, 21, next, false);
 				}
 			}
 		}
@@ -4706,6 +5434,7 @@ int main(void)
 	}
 
 	test_old_number_expires();
+	test_locked_stale_of_other();
 	test_tx_voice_dmo();
 	test_tx_burst_f();
 	test_tx_listen();
@@ -4719,15 +5448,30 @@ int main(void)
 	test_tx_aligned_rmo();
 	test_tx_aligned_listen_holds_timing();
 	test_tx_aligned_deaf();
+	test_tx_both_slots_busy();
+	test_rx_join_late_report();
+	test_rx_hotspot_empty_slot();
+	test_rx_direct_report_time();
 	test_tx_aligned_out_of_step();
 	test_tc_locked_one_in_two();
+	test_locked_other_slot_silent();
+	test_rx_repeater_stops();
+	test_rx_call_off_time();
+	test_rx_data_off_time();
+	test_tx_off_time_kept();
+	test_tx_hotspot_off_time();
+	test_rx_other_cc();
 	test_rx_bs_direct_call();
+	test_direct_after_repeater();
+	test_bs_direct_reply_late();
 	test_rx_bs_direct_hunt();
 	test_rx_bs_direct_hunt_carrier();
 	test_rx_bs_direct_hunt_ms_lead();
 	test_rx_bs_direct_hunt_joined();
 	test_tx_rejected_and_stall();
 	test_rx_stall();
+	test_slot_clock();
+	test_wait_without_ticks();
 	test_cc_any_rx();
 	test_cc_follow();
 	test_cc_tick_follow();

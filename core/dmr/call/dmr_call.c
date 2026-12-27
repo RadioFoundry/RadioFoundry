@@ -2421,7 +2421,7 @@ static void tx_poll(uint32_t now)
 		// The same before our first burst: an aligned start waits for the repeater's slot, and a repeater that dropped
 		// as we keyed (its last bursts taken as the answer to our wake-up) gives none. Wake it again then, not at the
 		// modem's own timeout (1.5 s, longer than a short key-up). Later than under the over: after our wake-up the
-		// HR_C5000 at times hears nothing of a repeater that is up until the modem searches again (every 240 ms), and
+		// HR_C5000 at times hears nothing of a repeater that is up until the modem searches again (every 270 ms), and
 		// woken again at 240 ms, the repeater that had answered got a second wake-up and our voice came 0.7 s late
 		if (s.tx_listening && s.started == 0 && !s.rewoken && s.ptt &&
 		    elapsed(now, s.tx_heard_ms, true, DMR_CALL_TX_START_DROP_MS)) {

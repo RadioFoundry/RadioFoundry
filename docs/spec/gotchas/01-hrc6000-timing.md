@@ -78,11 +78,13 @@ counts at F or A after one, for the rest of the reception or until a voice LC he
 [modem-hrc6000.md](../modem-hrc6000.md) 5.2. Radios: HR_C5000.
 
 **1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 3-5 ms after it.**
-A received burst is reported 3-5 ms after the timeslot interrupt when the chip's slot timing matches the call, and
-later when it doesn't (locked to noise before the call, or started from FM: 1-29 ms). From 9 ms on, the TC read at
-the interrupt names the wrong slot, so a call is heard on the other slot. Rule: time every RX report against the timeslot
-interrupt; if it is 8 ms or later, resynchronize the receiver instead of transmitting on that timing (repeats came out
-68 ms instead of 90 ms after the inbound burst, over the next one). Radios: HR_C6000.
+A received burst is reported 3.4 ms (voice) or 4.3 ms (data) after the timeslot interrupt when the chip's slot timing
+matches the call, and at another time when it doesn't (locked to noise before the call, or started from FM: 1-29 ms). From
+9 ms on, the TC read at the interrupt names the wrong slot, so a call is heard on the other slot. Our bursts go out as far
+off the repeater's slots as its reports come (repeats came out 68 ms instead of 90 ms after the inbound burst, over the
+next one). Rule: time every RX report against the timeslot interrupt; if a repeater's is more than 0.8 ms off,
+resynchronize the receiver before transmitting. Don't do it before a start needs it, since a restart cuts a call being received; up to
+4.5 ms off its TCs are right. Limits: [modem-hrc6000.md](../modem-hrc6000.md) 4.2. Radios: HR_C6000.
 
 **1.6 The DMO receiver locks to one slot.**
 Symptom: whole header runs and data calls lost (only 8 bursts of a call reported). Cause: in direct mode the driver
@@ -106,9 +108,14 @@ Symptom: through a duplex repeater, the slot lock built from the TC (0x52 bit 2)
 outbound was steady, and a lock that was right was thrown away. Cause: once locked, the driver closes the other slot,
 so every later compare reads the TC after a slot not received. On the HR_C6000 those reads agreed with the lock 43% of
 the time (5485 reads), against 557 of 557 for reads after two received slots (bench). The HR_C5000 has
-the same weakness in another form: its TC stops changing while a slot is closed (`tc_last_rx`). Rule: compare only
-when the slot that ended and the one before it were both opened for receive; after our own transmission, a closed
-slot or a lock, skip the first read. Radios: HR_C6000, HR_C5000.
+the same weakness in another form: its TC stops changing while a slot is closed. A burst's own
+report on the HR_C6000 is no better: 464 of 752 wrong after a closed slot, none of 1,714 after a received one. Rule: take a
+TC only when the slot that ended and the one before it were both opened for receive, and hold the number by the slot's own
+bursts in between ([modem-hrc6000.md](../modem-hrc6000.md) 5.3). The HR_C5000 reports no voice burst, so its TC is read at
+the tick, by the same rule.
+Nor does every report come from the repeater: when it stops, the HR_C6000 goes on reporting a voice burst with no sync
+in each slot, on time and with BS sync, its color code and TC junk. They gave the slots the wrong numbers, and the next
+key-up went out there. Rule: take the TC and the timing only from a burst with a sync. Radios: HR_C6000, HR_C5000.
 
 **1.11 The HR_C5000 lost every silent burst.**
 Symptom: bench calls played 2-17 of 120 voice bursts, in a trace with the headers, one burst A, then nothing. Cause: a
@@ -138,11 +145,11 @@ repeater answered at once and stayed on the air. Cause: the wake-up's CSBK ends 
 and the aligned voice start follows a slot later. On some key-ups the chip then raised no receive interrupt and read
 the same 0x52 (0x73) at every tick for the whole 1.5 s wait, so no slot timing was found. The RF path was ruled out
 (the synthesizer was back on receive, no PA). What leaves the chip in that state isn't known. Any restart cleared it,
-and the repeater's timing came on the next slot. Rule: an aligned start that hears nothing for 8 ticks restarts the
-receiver (reason `a`), every 8 ticks until it aligns or times out. Each restart costs up to about 0.5 s of the
+and the repeater's timing came on the next slot. Rule: an aligned start that hears nothing for 9 ticks restarts the
+receiver (reason `a`), every 9 ticks until it aligns or times out. Each restart costs up to about 0.5 s of the
 key-up's first voice. On the SDR bench, with the wake-up rules of [dmr-modem.md](../dmr-modem.md) 2.7, this took the
 key-ups that failed from 3-9 of 16-24 to 0 of 60. Radios: HR_C5000
-measured; the rule is in the shared engine, so the HR_C6000 has it too.
+measured. The HR_C6000 has the rule too, but waits 13 ticks: its voice shows the repeater only once a superframe.
 
 **1.14 NXDN calls were decoded but the speaker stayed silent.**
 Symptom: every voice frame of a received NXDN call reached the vocoder, with a normal PCM peak, and nothing came out

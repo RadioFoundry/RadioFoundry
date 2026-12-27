@@ -145,6 +145,8 @@ def pytest_addoption(parser):
     g.addoption("--repeater-keyups", type=int, default=14,
                 help="test_dmr_repeater_keyup: key-ups timed around the repeater's hang end, after the two that wake "
                      "it and measure the hang")
+    g.addoption("--slot-keyups", type=int, default=20,
+                help="test_dmr_repeater_start: key-ups a case (300 with none wrong: under 1 %% wrong, at 95 %%)")
     g.addoption("--outbound-mhz", type=float, default=None,
                 help="MHz: test_dmr_outbound_voice, a repeater's output the bench board sends BS bursts on; the radio "
                      "needs a duplex DMR channel receiving it (TX differs from RX); no default: one you may transmit on")

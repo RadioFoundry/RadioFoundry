@@ -62,7 +62,6 @@ static int trace_entries(char what)
 
 static uint8_t rd[8][256];
 static uint8_t voice_rx[DMR_VOICE_BYTES];
-
 static uint8_t slot_ctl;	// the slot control last written (0x41)
 
 static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len)
@@ -362,7 +361,7 @@ typedef struct {
 
 static unsigned vb_back;	// frames played before the change back (change_at)
 
-// The receive tap as the HR_C6000 filled it on the bench: burst idx (B-F) of a superframe carrying the call's LC, its
+// The receive tap as the HR_C6000 filled it on the bench: burst idx (B-F) of a superframe carrying lc, its
 // EMB around the 32 embedded bits after the CACH, each burst of the call in the second area
 static void tap_put(int idx, const uint8_t lc[9])
 {
@@ -1206,6 +1205,248 @@ static void test_over_other_busy(void)
 	dev.chip = c6000;
 }
 
+// Answers joined late (headers missed) after our 3 s over: from the station heard before it, and from one that talked on
+// the other slot during it. What the receiver knew of either is from before our over, and must not keep the answer quiet
+static struct {
+	unsigned call, other, reply;	// the frames they start at (0: none); the call lasts 28, the other's call 60
+	const uint8_t *reply_lc;
+} talk;
+
+static air_burst_t answers(int ts, unsigned frame)
+{
+	unsigned from = ts == 1 ? talk.call : talk.other, len = ts == 1 ? 28 : 60;
+	const uint8_t *lc = ts == 1 ? call_lc : other_lc;
+	if (from != 0 && frame >= from && frame < from + len) {
+		unsigned k = frame - from;
+		return (air_burst_t){ k < 3 ? DMR_BURST_VOICE_LC_HEADER : k == len - 1 ? DMR_BURST_TERMINATOR_LC : DMR_BURST_VOICE,
+				      k - 3u, lc };
+	}
+	if (ts == 1 && talk.reply != 0 && frame >= talk.reply) {
+		return (air_burst_t){ DMR_BURST_VOICE, frame - talk.reply, talk.reply_lc };
+	}
+	return (air_burst_t){ .kind = DMR_BURST_IDLE };
+}
+
+static void test_answer_after_over(void)
+{
+	static const struct {
+		const char *name;
+		unsigned call, other;
+		const uint8_t *reply_lc;
+	} cases[] = {
+		{ "the station before our over", 20, 0, call_lc },
+		{ "another station", 20, 0, other_lc },
+		{ "no call before", 0, 0, call_lc },
+		{ "the other slot's talker", 0, 70, other_lc },
+		{ "another, the other slot busy", 0, 70, call_lc },
+	};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		repeater_channel(1, false);
+		talk.call = cases[i].call;
+		talk.other = cases[i].other;
+		talk.reply = 0;
+		talk.reply_lc = cases[i].reply_lc;
+		air.burst = answers;
+		repeater_slots(100, true);
+		dmr_call_ptt(true);
+		repeater_slots(100, true);
+		dmr_call_ptt(false);
+		repeater_slots(80, true);	// the other slot's call ends unheard, frame 129
+		CHECK(air.sent > 40 && air.sent_ts == 1);
+		unsigned begins = sk.begins, n = 0;
+		talk.reply = air.slot / 2u + 1u;
+		while (n < 90 && sk.begins == begins) {
+			repeater_slots(2, true);
+			n++;
+		}
+		uint32_t src = dmr_call_view()->caller.src;
+		uint32_t want = cases[i].reply_lc == call_lc ? 0x234567 : 0x112233;
+		printf("  answer after our over, %s: heard after %u bursts\n", cases[i].name, n);
+		if (n > 14 || src != want) {
+			printf("FAIL answer from %s: %u bursts, from %06X\n", cases[i].name, n, (unsigned)src);
+			failures++;
+		}
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+}
+
+static unsigned other_from, ours_from;	// the frames the two slots' calls start at, 0 never
+
+static air_burst_t two_calls(int ts, unsigned frame)
+{
+	unsigned from = ts == 1 ? ours_from : other_from;
+	if (from == 0 || frame < from) {
+		return (air_burst_t){ .kind = DMR_BURST_IDLE };
+	}
+	if (ts == 2 && frame - from < 3u) {
+		return (air_burst_t){ DMR_BURST_VOICE_LC_HEADER, 0, other_lc };
+	}
+	return (air_burst_t){ DMR_BURST_VOICE, frame - from + (ts == 1 ? 2u : 3u), ts == 1 ? call_lc : other_lc };
+}
+
+// A call on the other slot all along, ours joined late: it opens with its own caller
+static void test_joined_caller(void)
+{
+	for (unsigned at = 60; at < 84; at++) {
+		repeater_channel(1, false);
+		other_from = 20;
+		ours_from = at;
+		air.burst = two_calls;
+		post_access = true;
+		repeater_slots(2 * at, true);
+		unsigned begins = sk.begins;
+		for (int n = 0; n < 60 && sk.begins == begins; n++) {
+			repeater_slots(2, true);
+		}
+		CHECK(sk.begins != begins && dmr_call_view()->caller.src == 0x234567);
+		post_access = false;
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+}
+
+// An over of 200 slots on a board that hears nothing between its bursts, and a call that starts on the other slot around its
+// end: not ours
+static void test_other_call_after_over(void)
+{
+	static hal_dmr_modem_t deaf;
+	static const dmr_voice_source_t source = { .next = src_next };
+	for (unsigned d = 0; d < 26; d++) {
+		repeater_channel(1, false);
+		deaf = *split_modem();
+		deaf.tx_listen_split = NULL;
+		dmr_call_stop();
+		dmr_call_init(&deaf);
+		dmr_call_set_voice(&sink, &source);
+		dmr_call_config_t cfg;
+		dmr_call_config_default(&cfg);
+		cfg.own_id = 1234;
+		cfg.cc = 2;
+		cfg.ts = 1;
+		cfg.rmo = true;
+		cfg.talk_target.id = 9;
+		dmr_call_configure(&cfg);
+		(void)dmr_call_start();
+		other_from = ours_from = 0;
+		air.burst = two_calls;
+		repeater_slots(100 + (d & 1u), true);
+		dmr_call_ptt(true);
+		repeater_slots(200, true);
+		dmr_call_ptt(false);
+		other_from = air.slot / 2u + d / 2u;
+		unsigned begins = sk.begins;
+		bool shown = false;
+		for (int i = 0; i < 30; i++) {
+			repeater_slots(1, true);
+			shown |= dmr_call_view()->caller.src == 0x112233;
+		}
+		CHECK(sk.begins == begins && !shown);
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+}
+
+static unsigned other_ahead;
+
+static air_burst_t both_talk(int ts, unsigned frame)
+{
+	return (air_burst_t){ DMR_BURST_VOICE, frame + (ts == 1 ? 0 : other_ahead), ts == 1 ? call_lc : other_lc };
+}
+
+// Tuned to a repeater with a call on each slot, both joined in mid-voice. known: heard until 1.2 s before. The
+// voice is our slot's from the start, but the other slot's caller can show with it: its LC is in the chip before the slots
+// have their numbers. A known limit, counted
+static void test_joined_both_busy(void)
+{
+	int others = 0, never[2] = { 0, 0 };
+	for (unsigned i = 0; i < 6 * 12 * 2; i++) {
+		bool known = i % 2 != 0;
+		other_ahead = i / 24;
+		repeater_channel(1, false);
+		if (known) {
+			repeater_slots(60, true);
+			repeater_slots(40, false);
+		}
+		air.slot += i / 2 % 12;
+		air.burst = both_talk;
+		bool other = false, own = false;
+		unsigned frames = sk.frames;
+		for (int k = 0; k < 120; k++) {
+			repeater_slots(1, true);
+			uint32_t src = dmr_call_view()->caller.src;
+			other |= src == 0x112233;
+			own |= src != 0 && src != 0x112233;
+		}
+		others += other;
+		never[known] += !own;
+		CHECK(sk.frames - frames >= 120);	// of up to 180: the voice plays, whoever's name shows
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+	printf("  joined with both slots busy: our caller never shown in %d and %d of 72, the other slot's shown in %d of 144\n",
+	       never[0], never[1], others);
+	CHECK(others <= 39 && never[0] == 0 && never[1] <= 2);
+}
+
+// A simplex hotspot on a channel with an offset: BS sync, one slot, no CACH, so the TC read is junk. Its calls are heard
+static void test_hotspot_on_repeater_channel(void)
+{
+	for (int i = 0; i < 4; i++) {
+		repeater_channel(1, false);
+		air.one_slot = true;
+		air.tc = (uint8_t)(i & 1);
+		air.slot += (unsigned)i >> 1;
+		air.burst = call_on_1;
+		other_from = 0;
+		repeater_slots(40, true);
+		CHECK(sk.begins == 1 && sk.frames > 40);
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+}
+
+// A repeater that stops just after a call was joined, the chip then reporting junk in every slot, and PTT at once: no over in
+// the other slot, and the repeater is woken within a second
+static void test_ptt_after_joined_stops(void)
+{
+	int wrong = 0, late = 0;
+	unsigned longest = 0;
+	for (unsigned i = 0; i < 40 * 12; i++) {
+		repeater_channel(1, false);
+		dmr_call_config_t cfg;
+		dmr_call_config_default(&cfg);
+		cfg.own_id = 1234;
+		cfg.cc = 2;
+		cfg.ts = 1;
+		cfg.rmo = true;
+		cfg.access = DMR_ACCESS_IMPOLITE;	// keyed over the call
+		cfg.talk_target.id = 9;
+		dmr_call_configure(&cfg);
+		air.tick += i * 30000u * 7u;	// other junk
+		air.slot += i % 12;
+		air.ghosts = true;
+		air.burst = call_on_1;
+		repeater_slots(i / 12, true);
+		repeater_slots(2, false);
+		dmr_call_ptt(true);
+		unsigned n = 0;
+		for (; n < 90 && dmr_call_view()->wake_sent == 0; n++) {
+			repeater_slots(1, false);
+		}
+		late += n > 33;
+		longest = n > longest ? n : longest;
+		wrong += air.sent > 6 && air.sent_ts != 1;	// fewer: our wake-up, before any slot
+		air.ghosts = false;
+		dmr_call_ptt(false);
+		repeater_slots(4, false);
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+	printf("  PTT as the repeater of a call stops: woken after %u ms at most, %d of 480 later than 1 s\n", longest * 30, late);
+	CHECK(wrong == 0 && late == 0);
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -1222,6 +1463,12 @@ int main(void)
 	test_short_lc();
 	test_long_over();
 	test_over_other_busy();
+	test_answer_after_over();
+	test_joined_caller();
+	test_other_call_after_over();
+	test_joined_both_busy();
+	test_hotspot_on_repeater_channel();
+	test_ptt_after_joined_stops();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);
 		return 1;
