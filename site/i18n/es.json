@@ -1089,6 +1089,7 @@
  "flash.err.unknown_board": "La radio se identifica como “{board}”, que esta página no conoce. Vuelve a cargar la página para obtener la última versión. Si la radio sigue sin reconocerse, informa del problema.",
  "flash.err.unsupported_radio": "Esta página todavía no es compatible con la {radio}.",
  "flash.err.wrong_board": "La radio indica que es una {board}, no una {name}. Vuelve al primer paso y selecciona la radio que está conectada.",
+ "flash.err.other_image": "Este archivo es para la {other}, no para la {name}. No se ha escrito nada.",
  "flash.err.not_in_bootloader": "La radio no está en modo de actualización. Apágala, ponla en modo de actualización como indican los pasos y vuelve a intentarlo.",
  "flash.err.normal_mode": "La radio está encendida en modo normal, no en modo de actualización. Escribir ahora podría dañar su bootloader, así que no se ha enviado nada. Apágala, ponla en modo de actualización como indican los pasos y vuelve a intentarlo.",
  "flash.err.need_stock_for_key": "Selecciona primero tu archivo de firmware original. La utilidad de programación de radios lo necesita para desbloquear el modo de actualización.",
