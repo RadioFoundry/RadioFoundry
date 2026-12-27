@@ -66,8 +66,8 @@ let routes = null;
 const flash = () => S().radio.flash;
 // The radio's data memory, from its board profile: the SPI NOR data flash (q128), or an SPI NAND (nand) on the same bus.
 // Where the factory calibration sits is the profile's too (board.toml [flash.stub] calibration): a page of the data
-// flash's stock codeplug area ({area, page_id}), or two 4 KB copies, in the program memory and the NAND ({progmem,
-// nand, magic})
+// flash's stock codeplug area ({area, page_id}), one 4 KB sector of the data flash ({data}), or two 4 KB copies, in the
+// program memory and the NAND ({progmem, nand, magic})
 const dataMem = () => (C().boards[boardId()].data_flash === false ? "nand" : "q128");
 const calLayout = () => C().boards[boardId()].calibration || null;
 const hasCal = () => !!calLayout();
@@ -1345,8 +1345,9 @@ async function codecKnown(slot) {
 
 // The factory calibration, from what was read already where it can be, else read by itself. c.calCopies: the bundle
 // parts it gives; c.calFound: whether a copy is the calibration. A data flash radio's is the page the stock codeplug area
-// names (c.calArea keeps that area for a backup without the whole data memory); a NAND radio's are the two sectors its
-// profile names, each a copy when it starts with the profile's magic.
+// names (c.calArea keeps that area for a backup without the whole data memory), or the sector its profile names, saved
+// as found and taken for the calibration unless it is blank; a NAND radio's are the two
+// sectors its profile names, each a copy when it starts with the profile's magic.
 async function readCalibration(c, prog) {
 	const progress = (d, n) => prog.set(d, n, t("flash.c7.check.cal"));
 	const lay = calLayout();
@@ -1360,6 +1361,12 @@ async function readCalibration(c, prog) {
 		const at = c7.findCalibration(c.calArea, lay);
 		c.calFound = at >= 0;
 		c.calCopies = c.calFound ? [{ file: "calibration.bin", what: "c7000-calibration", addr: at, data: c.calArea.slice(at, at + 0x1000) }] : [];
+		return;
+	}
+	if (lay.data !== undefined) {
+		const data = c.q128 ? c.q128.slice(lay.data, lay.data + 0x1000) : await c.stub.dump("q128", lay.data, lay.data + 0x1000, { progress });
+		c.calFound = data.some((b) => b !== 0xFF);
+		c.calCopies = [{ file: "calibration.bin", what: "c7000-calibration", addr: lay.data, data }];
 		return;
 	}
 	const sector = async (mem, addr, whole) => (whole ? whole.slice(addr, addr + 0x1000) : await c.stub.dump(mem, addr, addr + 0x1000, { progress }));
@@ -1395,14 +1402,15 @@ function backupOptions(want, { firstInstall = false, text = (k) => t(`flash.c7.b
 		} }),
 		h("span", {}, h("b", {}, title), h("span", { class: "why" }, why, " ", times[k] = h("span", { "data-time": k }))), h("span"));
 	const mb = (n) => `${n / 0x100000} MB`;
-	const calSpan = calLayout()?.area || 0x2000;	// the codeplug area, or the two copies
+	const calAlone = calLayout()?.data !== undefined;
+	const calSpan = calLayout()?.area || (calAlone ? 0x1000 : 0x2000);	// the codeplug area, the one sector, or the two copies
 	const spans = { progmem: ["progmem", progSize()], cal: [dataMem(), calSpan], q128: [dataMem(), dataSize()] };
 	const refresh = () => { for (const [k, el] of Object.entries(times)) el.textContent = readTime(...spans[k]); };
 	const calInProgmem = calLayout()?.progmem !== undefined;
 	const el = h("div", {},
 		calInProgmem ? opt("progmem", t("flash.c7.check.opt_progmem_whole", { size: mb(progSize()) }), t("flash.c7.check.opt_progmem_whole_text"), firstInstall)
 			: opt("progmem", t("flash.c7.check.opt_progmem", { size: mb(progSize()) }), text("progmem"), firstInstall),
-		hasCal() ? opt("cal", t("flash.c7.check.opt_cal"), t(calInProgmem ? "flash.c7.check.opt_cal_copies_text" : "flash.c7.check.opt_cal_text"), want.q128) : null,
+		hasCal() ? opt("cal", t("flash.c7.check.opt_cal"), t(calInProgmem ? "flash.c7.check.opt_cal_copies_text" : calAlone ? "flash.c7.check.opt_cal_alone_text" : "flash.c7.check.opt_cal_text"), want.q128) : null,
 		opt("q128", t("flash.c7.check.opt_q128", { size: mb(dataSize()) }), text("q128")), noProgmem);
 	if (box.cal) box.cal.checked = want.cal || want.q128;
 	showNote();

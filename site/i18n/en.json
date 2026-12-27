@@ -1331,6 +1331,7 @@
  "flash.c7.check.opt_cal": "Factory calibration",
  "flash.c7.check.opt_cal_text": "The radio's factory tuning, read together with the original channels stored next to it. Together with the program memory, this restores the radio to its factory state.",
  "flash.c7.check.opt_cal_copies_text": "Both copies of the radio's factory tuning. Together with the program memory, they restore the radio to its factory state.",
+ "flash.c7.check.opt_cal_alone_text": "The radio's factory tuning. Together with the program memory, this restores the radio to its factory state.",
  "flash.c7.check.cal": "Factory calibration",
  "flash.c7.check.cal_done": "saved and verified",
  "flash.c7.check.cal_missing": "not found at the expected location. The area that should contain it was saved.",

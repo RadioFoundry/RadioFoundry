@@ -1331,6 +1331,7 @@
  "flash.c7.check.opt_cal": "出厂校准",
  "flash.c7.check.opt_cal_text": "电台的出厂调校数据，与存放在其旁的原始信道一起读取。与程序存储一起，可将电台恢复到出厂状态。",
  "flash.c7.check.opt_cal_copies_text": "电台出厂调校的两份副本。与程序存储一起，可将电台恢复到出厂状态。",
+ "flash.c7.check.opt_cal_alone_text": "电台的出厂调校数据。与程序存储一起，可将电台恢复到出厂状态。",
  "flash.c7.check.cal": "出厂校准",
  "flash.c7.check.cal_done": "已保存并校验",
  "flash.c7.check.cal_missing": "未在预期位置找到。本应包含它的区域已被保存。",

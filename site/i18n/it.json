@@ -1331,6 +1331,7 @@
  "flash.c7.check.opt_cal": "Calibrazione di fabbrica",
  "flash.c7.check.opt_cal_text": "La taratura di fabbrica della radio, letta insieme ai canali originali memorizzati accanto. Insieme alla memoria del programma, ripristina la radio allo stato di fabbrica.",
  "flash.c7.check.opt_cal_copies_text": "Entrambe le copie della taratura di fabbrica della radio. Insieme alla memoria del programma, riportano la radio allo stato di fabbrica.",
+ "flash.c7.check.opt_cal_alone_text": "La taratura di fabbrica della radio. Insieme alla memoria del programma, ripristina la radio allo stato di fabbrica.",
  "flash.c7.check.cal": "Calibrazione di fabbrica",
  "flash.c7.check.cal_done": "salvata e verificata",
  "flash.c7.check.cal_missing": "non trovata nella posizione prevista. L'area che dovrebbe contenerla è stata salvata.",
