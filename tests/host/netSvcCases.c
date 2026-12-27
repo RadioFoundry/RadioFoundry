@@ -523,14 +523,14 @@ static void test_http(void)
 
 // ---- fake radio core requests ----
 static int req_vfo_on, req_vfo_off, req_vfo_set, req_bw = -1, req_mode = -1;
-static uint32_t req_hz;
+static uint32_t req_hz, req_mode_hz;
 static bool req_ptt;
 static int ptt_downs;
 void radio_req_vfo(bool on) { req_vfo_on += on; req_vfo_off += !on; }
 void radio_req_vfo_set(uint32_t hz) { req_vfo_set++; req_hz = hz; }
 void radio_req_ptt(bool down) { ptt_downs += down && !req_ptt; req_ptt = down; }
 void radio_req_bandwidth(radio_bw_t bw) { req_bw = bw; }
-void radio_req_mode(uint8_t mode) { req_mode = mode; }
+void radio_req_mode(uint8_t mode) { req_mode = mode; req_mode_hz = req_hz; }
 
 // ---- zone and channel control (radio_ctl.c) ----
 // Three zones; the control reads only their count and the codeplug's change count
@@ -617,6 +617,14 @@ static void test_rigctl(void)
 	CHECK(strcmp(rig(&a, "M FM 0\n"), "RPRT -9\n") == 0 && req_mode == -1);
 	CHECK(strcmp(rig(&a, "F 146520000\n"), "RPRT 0\n") == 0);
 	CHECK(strcmp(rig(&a, "M FM 0\n"), "RPRT 0\n") == 0 && req_mode == RADIO_MODE_FM);
+	// A frequency still waiting out the request gap goes before the mode
+	run_for(50);
+	req_mode = -1;
+	peer_clear(&a);
+	peer_send(&a, "F 146530000\nF 146540000\nM FM 0\n", 31);
+	a.rx[a.rxn] = 0;
+	CHECK(strcmp((char *)a.rx, "RPRT 0\nRPRT 0\nRPRT 0\n") == 0);
+	CHECK(req_mode == RADIO_MODE_FM && req_mode_hz == 146540000u);
 	run_for(1100);
 	fake_view.vfo = true;
 	fake_view.ch.kind = CODEPLUG_KIND_NONE;

@@ -149,6 +149,9 @@ static int set_mode(const char *mode, const char *pb)
 		if ((view->ch.kind != CODEPLUG_KIND_NONE) && ((hal_millis() - pending_ms) >= FREQ_HOLD_MS)) {
 			return -RIG_ERJCTED;
 		}
+		if (pending_apply) {
+			apply_freq(hal_millis());	// the frequency first: it is what moves a stored channel to the VFO
+		}
 		radio_req_mode(RADIO_MODE_FM);
 	}
 #endif
