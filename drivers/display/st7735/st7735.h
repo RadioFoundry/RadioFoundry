@@ -20,6 +20,12 @@ typedef struct {
 	void (*delay_ms)(uint32_t ms);
 } st7735_bus_t;
 
+// Panel-specific analog settings for ST7735-class types 0 and 1.
+typedef struct {
+	uint8_t vcom;
+	uint8_t gamma_positive[16];
+} st7735_color_init_t;
+
 // Panel types as the factory stores them (low two bits):
 //   0: ST7735-class, normal          1: ST7735-class, rotated 180 degrees
 //   2: unlock variant, flipped, RGB   3: unlock variant, normal, BGR
@@ -30,6 +36,7 @@ typedef struct {
 	uint16_t col_offset, row_offset;	// panel address of visible pixel (0, 0)
 	uint8_t madctl_xor;			// board correction applied on top of the type's MADCTL (0x40: flip vertically in landscape, 0x80: horizontally)
 	bool force_rgb;				// RGB order even for type 3 (which is BGR by default)
+	const st7735_color_init_t *color_init;	// NULL uses the driver's defaults
 } st7735_t;
 
 // Reset the panel, run the init table for its type, clear the whole panel (hidden rows included) and turn it on
