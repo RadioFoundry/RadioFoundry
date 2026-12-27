@@ -41,6 +41,7 @@ static void finish(m17_rx_t *rx)
 	rx->bert_have = false;
 	rx->meta_mask = 0;
 	rx->meta_have = 0;
+	rx->origin_known = false;
 	rx->lich_next = 0;
 	rx->lich_run = 0;
 #if CONFIG_M17_PACKET
@@ -92,19 +93,36 @@ void m17_rx_reset(m17_rx_t *rx)
 	m17_rx_set_can(rx, can, squelch);
 }
 
+// The originator a relay names in extended callsign META, kept for the rest of the call: the sender's later
+// superframes hold other kinds. An absent or invalid callsign changes nothing
+static void accept_origin(m17_rx_t *rx, const uint8_t *raw)
+{
+	char call[M17_ADDR_CHARS_MAX + 1];
+	uint8_t encoded[M17_ADDR_BYTES];
+
+	if (m17_addr_category(raw) != M17_ADDR_CAT_STANDARD || !m17_addr_decode(raw, call, sizeof call) ||
+	    call[0] == '\0' || strcmp(call, "ALL") == 0 || !m17_addr_encode(call, encoded) ||
+	    memcmp(raw, encoded, sizeof encoded) != 0)
+		return;
+	memcpy(rx->origin, raw, M17_ADDR_BYTES);
+	rx->origin_known = true;
+}
+
 static void accept_meta(m17_rx_t *rx)
 {
 	const uint8_t *meta = rx->lsf + M17_LSF_META_OFFSET;
 	uint16_t type = m17_rx_type(rx);
 
-	if ((type & (M17_TYPE_ENC_MASK | M17_TYPE_SUB_MASK)) != M17_TYPE_META_TEXT)
+	if (type & M17_TYPE_ENC_MASK)
 		return;
-	uint8_t control = meta[0], mask = control >> 4, block = control & 0x0f;
-	if (control == 0) {
-		rx->meta_have = 0;
-		rx->meta_mask = 0;
+	if ((type & M17_TYPE_SUB_MASK) == M17_TYPE_META_CALL) {
+		accept_origin(rx, meta);
 		return;
 	}
+	if ((type & M17_TYPE_SUB_MASK) != M17_TYPE_META_TEXT)
+		return;
+	uint8_t control = meta[0], mask = control >> 4, block = control & 0x0f;
+	// A zero control byte (mask 0) is no text, as in an empty META between two text blocks: keep what came
 	if (!(type & M17_TYPE_STREAM) && control != 0x11)
 		return;
 	if (mask != 1 && mask != 3 && mask != 7 && mask != 15)
@@ -138,14 +156,26 @@ void m17_rx_on_lsf(m17_rx_t *rx, const uint8_t lsf[M17_LSF_BYTES])
 	call_start(rx);
 }
 
-// counter is 0..5 and the chunk's reserved bits are already checked. A chunk 2 whose TYPE bytes differ from the
-// call in hand ends it and starts the next (design: one call at a time).
+// With no encryption TYPE bits 5-6 name the META kind, which may change within a stream (spec 3.5). Every other
+// difference is another call
+static bool type_is_new_call(uint16_t had, const uint8_t now[2])
+{
+	uint16_t type = (uint16_t)((now[0] << 8) | now[1]);
+	uint16_t diff = had ^ type;
+
+	if (!(type & M17_TYPE_ENC_MASK))
+		diff &= (uint16_t)~M17_TYPE_SUB_MASK;
+	return diff != 0;
+}
+
+// counter is 0..5 and the chunk's reserved bits are already checked. A chunk 2 whose TYPE says another call than
+// the one in hand ends that one and starts the next (design: one call at a time).
 void m17_rx_on_lich(m17_rx_t *rx, uint8_t counter, const uint8_t chunk[5])
 {
 	const size_t offset = (size_t)counter * 5;
 
 	if (counter == 2 && rx->type_known &&
-	    memcmp(chunk + (M17_LSF_TYPE_OFFSET - offset), rx->lsf + M17_LSF_TYPE_OFFSET, 2) != 0) {
+	    type_is_new_call(m17_rx_type(rx), chunk + (M17_LSF_TYPE_OFFSET - offset))) {
 		uint8_t next = rx->lich_next, run = rx->lich_run;
 
 		finish(rx);

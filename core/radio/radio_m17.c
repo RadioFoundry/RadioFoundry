@@ -985,20 +985,15 @@ static void received_meta(const m17_rx_t *rx, uint16_t type, radio_m17_view_t *v
 {
 	if (type & M17_TYPE_ENC_MASK)
 		return;
-	if ((type & M17_TYPE_SUB_MASK) == M17_TYPE_META_CALL) {
+	// The originator and the text stay whatever kind the latest superframe holds
+	if (rx->origin_known) {
 		char origin[RADIO_M17_CALL_LEN];
-		uint8_t encoded[M17_ADDR_BYTES];
-		const uint8_t *raw = rx->lsf + M17_LSF_META_OFFSET;
 
-		show_addr(raw, origin);
-		if (m17_addr_category(raw) == M17_ADDR_CAT_STANDARD && origin[0] && strcmp(origin, "ALL") != 0 &&
-		    m17_addr_encode(origin, encoded) &&
-		    memcmp(raw, encoded, sizeof encoded) == 0 &&
-		    strcmp(origin, v->caller) != 0) {
+		show_addr(rx->origin, origin);
+		if (strcmp(origin, v->caller) != 0) {
 			strcpy(v->via, v->caller);
 			strcpy(v->caller, origin);
 		}
-		return;
 	}
 	char *out = v->meta;
 	for (unsigned i = 0; i < 4;) {

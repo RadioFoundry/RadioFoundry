@@ -438,6 +438,81 @@ static void test_new_lsf_ends_call(void)
 	CHECK(rx.in_call && !memcmp(rx.lsf + 6, b + 6, 6), "second call is AB2CD");
 }
 
+static void make_typed(uint8_t lsf[M17_LSF_BYTES], uint16_t type)
+{
+	uint8_t pay[M17_PAYLOAD_BYTES];
+
+	make_lsf(lsf, "AB1CD", 0);
+	lsf[M17_LSF_TYPE_OFFSET] = (uint8_t)(type >> 8);
+	lsf[M17_LSF_TYPE_OFFSET + 1] = (uint8_t)type;
+	m17_lsf_encode(lsf, pay);	// fills in the CRC
+}
+
+static void emit_superframe(const uint8_t lsf[M17_LSF_BYTES], uint16_t *fn)
+{
+	for (uint8_t n = 0; n < 6; n++)
+		emit_stream(lsf, n, (*fn)++);
+}
+
+// With no encryption TYPE bits 5-6 say what META holds, and a sender may change that every superframe (spec 3.5)
+static void test_meta_kind_changes_in_one_call(void)
+{
+	const uint16_t voice = M17_TYPE_STREAM | M17_TYPE_VOICE;
+	const uint16_t kind[] = { M17_TYPE_META_CALL, M17_TYPE_META_TEXT, 1u << M17_TYPE_SUB_SHIFT,
+				  M17_TYPE_META_CALL, M17_TYPE_META_TEXT, M17_TYPE_META_CALL };
+	uint8_t lsf[M17_LSF_BYTES], pay[M17_PAYLOAD_BYTES];
+
+	for (unsigned late = 0; late < 2; late++) {
+		uint16_t fn = 0;
+
+		begin_hooks();
+		if (!late) {
+			make_typed(lsf, voice | kind[0]);
+			m17_lsf_encode(lsf, pay);
+			emit_frame(M17_SYNC_ID_LSF, pay);
+		}
+		for (unsigned i = 0; i < sizeof kind / sizeof kind[0]; i++) {
+			make_typed(lsf, voice | kind[i]);
+			emit_superframe(lsf, &fn);
+		}
+		feed();
+		CHECK(hk_start == 1 && hk_end == 0, "late %u: %d starts, %d ends", late, hk_start, hk_end);
+		CHECK(rx.crc_ok && !memcmp(rx.lsf, lsf, M17_LSF_BYTES), "late %u: the last LSF", late);
+		emit_eot();
+		feed();
+		CHECK(hk_start == 1 && hk_end == 1, "late %u: %d starts, %d ends", late, hk_start, hk_end);
+	}
+}
+
+// Any other TYPE field is a different call, and so are bits 5-6 of an encrypted one (the key length)
+static void test_type_change_new_call(void)
+{
+	const uint16_t voice = M17_TYPE_STREAM | M17_TYPE_VOICE, aes = 2u << M17_TYPE_ENC_SHIFT;
+	const uint16_t change[][2] = {
+		{ voice, M17_TYPE_VOICE },						// stream to packet
+		{ voice, M17_TYPE_STREAM | M17_TYPE_VOICE_DATA },			// data type
+		{ voice, voice | aes },							// encryption on
+		{ voice | aes, voice },							// and off
+		{ voice, voice | (1u << M17_TYPE_CAN_SHIFT) },				// CAN
+		{ voice, voice | (1u << M17_TYPE_SIGNED_SHIFT) },
+		{ voice | aes, voice | aes | (1u << M17_TYPE_SUB_SHIFT) },		// key length
+		{ voice | aes, voice | (1u << M17_TYPE_ENC_SHIFT) },			// AES to scrambler
+	};
+
+	for (unsigned i = 0; i < sizeof change / sizeof change[0]; i++) {
+		uint8_t lsf[M17_LSF_BYTES];
+		uint16_t fn = 0;
+
+		begin_hooks();
+		make_typed(lsf, change[i][0]);
+		emit_superframe(lsf, &fn);
+		make_typed(lsf, change[i][1]);
+		emit_superframe(lsf, &fn);
+		feed();
+		CHECK(hk_start == 2 && hk_end == 1, "change %u: %d starts, %d ends", i, hk_start, hk_end);
+	}
+}
+
 static void test_eot_while_locked(void)
 {
 	uint8_t lsf[M17_LSF_BYTES], pay[M17_PAYLOAD_BYTES];
@@ -1409,6 +1484,8 @@ int main(void)
 	test_late_entry();
 	test_late_entry_wrap();
 	test_new_lsf_ends_call();
+	test_meta_kind_changes_in_one_call();
+	test_type_change_new_call();
 	test_eot_while_locked();
 	test_stream_order();
 	test_stop_drain();
