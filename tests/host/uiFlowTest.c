@@ -897,6 +897,9 @@ static const flow_t flows[] = {
 	{ "21 a held digit types itself", "ok 5 ok ok quick quick quick quick quick quick quick quick quick quick", "long:7", "showsraw=7_", 1, false },
 	{ "22 new from current settings, saved", "", "ok 5 up up up ok long:ok",
 	  "writes=1 toast=Saved_as_channel_41", 7, true },
+	// The copy of a channel with a squelch level of its own has the level changed for now (#1310)
+	{ "22 new from current settings: the squelch in use", "down chsq:0,2 up down expect:sq=2 quick 2 7 back expect:sq=7",
+	  "ok 5 up up ok long:ok", "toast=Saved_as_channel_41 chsq41=7 chsq2=2", 6, true },
 	// The channel editor's rules (ui.md 2.1). Channel 1 is an FM repeater (146.940, TX 600 kHz below), channel 3 DMR
 	// simplex; on channel 3 the own ID is row 12 and the TX time-out row 17
 	{ "E new RX keeps the repeater offset", "ok 5 up up ok down down down", "ok 1 4 7 0 0 ok",
