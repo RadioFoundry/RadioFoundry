@@ -124,7 +124,8 @@ share the carrier. A match is used under the LPCN the grant named, so calls and 
 
 A grant whose channel nothing resolves is not followed. The engine counts it (`unmapped`) and keeps the last such
 LPCN, so the user can see which channel is missing from the plan. When it is the radio's own call
-(`T3_RES_UNMAPPED`), the request ends at once, not at TP_Timer, and PTT says which channel.
+(`T3_RES_UNMAPPED`), the request ends at once, not at TP_Timer, and PTT says which channel. A channel the receiver can't
+tune to (`cfg.tunes`: outside the bands, [radio-features.md](radio-features.md) 6.2.2) counts as unmapped too.
 
 ## 6. The receive engine
 
@@ -170,7 +171,7 @@ then the adjacent sites the latest four pushed out. Programmed control channels 
 4 at a time, read from the codeplug by the tick (`cfg.next_ctrl`), and after the last the hunt starts over. A later list
 that reads empty (the codeplug changed while the radio runs) starts the first again at once. A strict pass (7.18) covers
 them all. Each gets a dwell (700 ms: at least 12 TSCC slots and two short LCs). After a loss, the lost TSCC is tried
-first.
+first. A channel the receiver can't tune to (`cfg.tunes`) is left out, and so are adjacent sites and moves there.
 
 - An authorized C_ALOHA confirms the channel: the radio camps, and keeps the color code it was heard with.
 - An Aloha of another system moves the hunt to the next candidate at once.

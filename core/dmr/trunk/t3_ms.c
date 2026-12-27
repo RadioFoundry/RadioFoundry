@@ -136,6 +136,12 @@ static void send_udt(t3_ms_t *ms, uint8_t slot)
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r);
 static bool is_voice(t3_svc_t s);
 
+// The radio can be sent to this receive frequency
+static bool tunable(const t3_ms_t *ms, uint32_t rx_hz)
+{
+	return rx_hz != 0 && (ms->cfg->tunes == NULL || ms->cfg->tunes(rx_hz));
+}
+
 // A programmed row numbered n: the plan table's (table false: t3_plan_lookup looked there already), else a control
 // channel's
 static bool row_lookup(const t3_cfg_t *c, uint16_t n, bool table, t3_chan_t *out)
@@ -265,7 +271,7 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 				strict_end(ms);
 			}
 		}
-		if (hunt_candidate(ms, i, &c)) {
+		if (hunt_candidate(ms, i, &c) && tunable(ms, c.rx_hz)) {
 			tune(ms, now, &c, 0, false);
 			return;
 		}
@@ -314,7 +320,7 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 	ms->massreg = false;	// another TSCC cancels it (6.4.5.1)
 	ms->tscc_slots = 0;
 	ms->csc_valid = false;
-	ms->retry_tscc = retry && ms->tscc.rx_hz != 0;
+	ms->retry_tscc = retry && tunable(ms, ms->tscc.rx_hz);
 	ms->hunt_strict = false;
 	ms->weak_failed = false;
 	ms->weak_hold_until = 0;	// the hold was on the TSCC left (lost, or let go once the hold was over); the backoff stays
@@ -564,10 +570,13 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 		return;
 	}
 	t3_chan_t c;
-	if (chan != NULL) {
+	bool known = chan != NULL;
+	if (known) {
 		c = *chan;
-	} else if (p->u.grant.lpcn == T3_LPCN_ABSOLUTE ||
-		   !chan_lookup(ms, p->u.grant.lpcn, &c)) {
+	} else {
+		known = p->u.grant.lpcn != T3_LPCN_ABSOLUTE && chan_lookup(ms, p->u.grant.lpcn, &c);
+	}
+	if (!known || !tunable(ms, c.rx_hz)) {
 		ms->st.unmapped++;
 		ms->st.last_unmapped = p->u.grant.lpcn;
 		if (ms->ax.state != T3_AX_IDLE && is_me(ms, p->u.grant.src)) {
@@ -1886,7 +1895,7 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 	if (c.cc == T3_CC_ANY) {
 		c.cc = ms->tscc.cc;
 	}
-	if (c.rx_hz == ms->tscc.rx_hz && c.tx_hz == ms->tscc.tx_hz) {
+	if (!tunable(ms, c.rx_hz) || (c.rx_hz == ms->tscc.rx_hz && c.tx_hz == ms->tscc.tx_hz)) {
 		return;
 	}
 	if (ms->ax.state != T3_AX_IDLE) {
@@ -1943,7 +1952,7 @@ static int adj_note(t3_ms_t *ms, const t3_bcast_t *b, const t3_cdef_t *cdef)
 		return -1;
 	}
 	uint16_t sys14 = (uint16_t)(b->parms1 & 0x3FFFu);
-	if (c.rx_hz == 0 || c.rx_hz == ms->tscc.rx_hz) {
+	if (!tunable(ms, c.rx_hz) || c.rx_hz == ms->tscc.rx_hz) {
 		return -1;
 	}
 	if (!authorized(ms, (uint16_t)((uint16_t)(sys14 << 2) | (ms->syscode & 3u)))) {
@@ -2198,7 +2207,7 @@ static void on_payload(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_csbk_t 
 				   p->u.clear.lpcn != ms->tscc.lcn) {
 				to = chan_lookup(ms, p->u.clear.lpcn, &c);
 			}
-			if (to) {
+			if (to && tunable(ms, c.rx_hz)) {
 				// Go to another TSCC (7.1.1.1.4): it must still confirm with an Aloha before T_Nosig
 				if (c.cc == T3_CC_ANY) {
 					c.cc = ms->tscc.cc;

@@ -317,7 +317,7 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 // The monitor opens FM's audio only: on P25, NXDN and YSF the held key just pauses a scan or dual watch
 static bool squelch_held_open(const radio_view_t *v)
 {
-	return v->monitor && v->ch.mode == RADIO_MODE_FM;
+	return v->monitor && v->ch.mode == RADIO_MODE_FM && !v->rx_off_band;
 }
 
 // Status strip (P2): state pill, mode, monitor, lock, unread messages, signal, battery.
@@ -1333,8 +1333,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "NAC ");
-		sb_hex(&b, v->p25.rx_nac, 3);
+		sb_nac(&b, v->p25.rx_nac);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -1361,9 +1360,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_NXDN
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "RAN ");
-		sb_u32(&b, v->nxdn.tx_ran, 1);
-		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? " 9600" : " 4800");
+		sb_ran(&b, v->nxdn.tx_ran, (v->nxdn.flags & RADIO_NXDN_9600) != 0);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -1516,9 +1513,7 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	case TXDENY_HWOPT: hwopt_needed(&b); break;
 	case TXDENY_REFUSED: sb_str(&b, TR(DENY_WHY_RADIO_REFUSED, "Radio refused to send")); break;
 	case TXDENY_NO_PA_CAL: sb_str(&b, TR(DENY_WHY_POWER_NOT_CALIBRATED, "Power level not calibrated")); break;
-#if CONFIG_SYNTH_LOCK
 	case TXDENY_UNLOCKED: sb_str(&b, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency")); break;
-#endif
 	case TXDENY_BENCH: sb_str(&b, TR(DENY_WHY_AIR_BENCH, "Air bench: PTT off")); break;
 	case TXDENY_AIR_NO_TX: sb_str(&b, TR(DENY_WHY_AIR_NO_TX, "This mode: receive only")); break;
 	case TXDENY_NOT_DMR: sb_str(&b, TR(SHARE_BANNER_TRY_ON_DMR, "Try again on a DMR channel")); break;
@@ -1823,7 +1818,7 @@ static bool dmr_talk_state(const radio_view_t *v, sbuf_t *b, color_t *c)
 		// the channel's repeater role has the modem
 		sb_str(b, d->sfr_cw ? TR(HOME_STATE_SFR_SENDING_ID, "Sending ID") : d->sfr_busy ?
 			TR(HOME_STATE_SFR_REPEATING, "Repeating") : TR(HOME_STATE_SFR_REPEATER, "SFR repeater"));
-	} else if (!d->active && ui_st_dmr_off) {
+	} else if (!d->active && ui_st_dmr_off && !v->rx_off_band) {
 		sb_str(b, TR(HOME_STATE_DMR_MODEM_OFF, "DMR modem off"));
 		*c = ui_col.warn;
 	} else {
@@ -2472,13 +2467,15 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v));
+	bool cant_tune = v->rx_off_band && v->ch.rx_hz != 0;	// 0: no channel to tune
 #if CONFIG_SYNTH_LOCK
-	if (v->rx_unlocked && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
+	cant_tune = cant_tune || v->rx_unlocked;
+#endif
+	if (cant_tune && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
 		gfx_text_fit(sm, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency"), w, fit, sizeof fit);
 		gfx_text(sm, 0, y + (L->activity_h - sm->h) / 2, fit, ui_col.warn);
 		return;
 	}
-#endif
 	switch (meter ? RS_RX : v->state) {
 	case RS_RX: {
 #if CONFIG_AIR
@@ -2786,6 +2783,36 @@ static int dual_pane_h(const dual_fit_t *ft)
 	return h;
 }
 
+// A pane's detail for the right of row 2 (the displays with no row 3): P25's NAC, NXDN's RAN and rate and YSF's
+// DG-ID give up words, never the number: "NAC 293" then "293", "RAN 1 9600" then "RAN 1" then "R1"
+static void dual_detail_alts(sbuf_t *b, const ui_dual_pane_t *p)
+{
+	const char *num = strchr(p->detail, ' ');
+	if ((p->mode != RADIO_MODE_P25 && p->mode != RADIO_MODE_NXDN && p->mode != RADIO_MODE_YSF) || num == NULL) {
+		sb_str(b, p->detail);
+		return;
+	}
+	num++;
+	sb_str(b, TEXT_ALT_OPEN);
+	sb_str(b, p->detail);
+	if (p->mode == RADIO_MODE_NXDN) {	// the rate goes first
+		const char *rate = strchr(num, ' ');
+		if (rate != NULL) {
+			sb_str(b, TEXT_ALT_NEXT);
+			for (const char *c = p->detail; c < rate; c++)
+				sb_chr(b, *c);
+		}
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_chr(b, 'R');
+		for (; *num != 0 && *num != ' '; num++)
+			sb_chr(b, *num);
+	} else {
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_str(b, num);
+	}
+	sb_str(b, TEXT_ALT_CLOSE);
+}
+
 // Text right-aligned at x_end on a row of font rf that starts at y with height row_h, whole (or one of its
 // alternates) or not at all: returns its left edge, or x_end when it doesn't fit right of min_x
 static int dual_right(const font_t *rf, int x_end, int y, int row_h, int min_x, const char *text, color_t c)
@@ -2868,7 +2895,7 @@ static void dual_row3(const ui_dual_pane_t *p, char *buf, size_t len)
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	if (p->mode != RADIO_MODE_DMR || p->vfo) {
-		sb_str(&b, p->detail);
+		dual_detail_alts(&b, p);
 		return;
 	}
 	static const char *const sep[] = { " MHz  ", " MHz ", " " };
@@ -3034,17 +3061,17 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		if (ft->detail == NULL && !p->vfo)
 			sb_freq(&rb, p->rx_hz);
 		else if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	} else if (p->vfo) {
 		sb_str(&b, "VFO ");
 		sb_str(&b, dual_mode_word(p));
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	} else {
 		sb_freq(&b, p->rx_hz);
 		sb_str(&b, " MHz");
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	}
 	// No list of calls under the panes (the smallest displays): the last call's pane says how long ago instead
 	color_t rc = rx ? ui_col.fg : ui_col.dim;

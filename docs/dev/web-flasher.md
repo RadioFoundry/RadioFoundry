@@ -640,7 +640,7 @@ A bundle can hold both codeplugs, the stock one and RadioFoundry's:
 
 | Codeplug | Where the page reads it |
 |---|---|
-| RadioFoundry's | The Tools page's `backup-to-image` (`codeplug.js`) and the Codeplug Editor's open (`editor/files.js`): the `spi-flash` part, from address 0 |
+| RadioFoundry's | The Tools page's `backup-to-image` and `backup-to-image-keys` (`codeplug.js`) and the Codeplug Editor's open, both through `codeplug/open.js`: the `spi-flash` or `c7000-data` part, at the board's `codeplug.base` ([codeplug-editor.md](codeplug-editor.md#codeplug-files)). Not from an SPI NAND's part |
 | A stock TYT-family codeplug | The same, converted by `codeplug/stock_tyt.js` ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
 | A stock Baofeng codeplug with a spec in `docs/spec/` | The same, converted by `codeplug/stock_baofeng.js` (all its channels) |
 | A stock AnyTone codeplug (SPI NAND) | Not in a bundle: read in the radio's PC mode before the install (above) |
@@ -976,6 +976,7 @@ the program memory, the calibration and the whole data memory, each with its siz
 | `calibration` | Where | What the calibration choice reads |
 |---|---|---|
 | `{area, page_id}` | A data flash: the 4 KB page of the stock codeplug area [0, `area`) whose last byte is `page_id` | The whole area (about 10 seconds), kept as `original-channels.bin` |
+| `{data}` | A data flash: the 4 KB sector at `data`, taken for the calibration unless it is blank | The sector |
 | `{progmem, nand, magic}` | A NAND radio: a copy in a 4 KB sector of the program memory and one in the NAND, each starting with `magic` | Both sectors. The NAND copy is looked for at `nand`, then a block later each time (`findNandCalibration`): the stock firmware skips its bad blocks, so a bad block at or below the copy moves it up. The bundle keeps the copies starting with `magic` and names a blank one (`calibrationCopies`). The program memory choice is then "Program Memory & Calibration" |
 
 The NAND is read through the stub's NAND path (`stub.js` `MEM.nand`: flags bit 2 on op 07 and 09, the stub configured

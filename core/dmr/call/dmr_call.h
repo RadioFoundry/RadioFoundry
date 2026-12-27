@@ -328,7 +328,7 @@ typedef struct {
 	uint32_t tx_calls;		// transmissions started
 	uint32_t tx_denied;		// PTT refused (any dmr_tx_error_t)
 	uint32_t tx_underruns;		// voice frames sent as silence
-	uint32_t rx_in_tx;		// bursts the modem reported while we transmitted (tx_listen)
+	uint32_t rx_in_tx;		// bursts, or signs of the repeater (DMR_EV_ACTIVITY), from the modem while we transmitted
 	uint32_t rx_bs_in_tx;		// of them, the repeater's (BS sync, our color code)
 	uint32_t tx_rpt_drops;		// overs the repeater dropped under, or before their first burst, woken again
 	uint32_t tx_wake_lost;		// wake-up CSBKs whose transmission ended without going on air (tried again at once)
@@ -388,6 +388,9 @@ bool dmr_call_last_heard(uint32_t *ms);
 // receiver's: headers and CSBKs come with crc_ok as the modem said, blocks have no CRC of their own (gotcha 5.4)
 typedef void (*dmr_data_rx_fn)(const dmr_burst_t *b, uint32_t now_ms, void *ctx);
 void dmr_call_set_data_rx(dmr_data_rx_fn fn, void *ctx);
+// The group is the talk target (picked for now, one-shot or the emergency's) or the one a one-shot stands in for: its
+// alarms and texts are ours too. The reply window's isn't: with digital monitor on that is any call overheard
+bool dmr_call_talks_to_group(uint32_t tg);
 
 // A burst list to send (dmr_call_data_tx): next() gives the bursts in order (false: the list is over), done() is
 // called once from dmr_call_poll() with a dmr_tx_error_t when the last burst has left the antenna (DMR_TX_OK) or the

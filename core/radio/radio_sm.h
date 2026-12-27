@@ -75,6 +75,7 @@
 
 // RSSI moves smaller than this don't bump the view serial (the snapshot still carries the latest value)
 #define RADIO_RSSI_DEADBAND_DB	2
+#define RADIO_OFF_BAND_DBM	(-130)	// the reading shown on a channel outside the board's bands: no signal
 
 // DMR is TDMA: a call puts RF on one 30 ms slot of each 60 ms frame, so an instantaneous reading lands in the empty
 // slot about half the time and shows the noise floor. While the DMR path is running the published RSSI is the peak of

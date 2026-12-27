@@ -591,15 +591,17 @@ static void le_reset(void)
 	s.le_held = false;
 }
 
+bool dmr_call_talks_to_group(uint32_t tg)
+{
+	return (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id) ||
+		(s.cfg.listen.base_group != 0 && tg == s.cfg.listen.base_group);
+}
+
 static bool group_listened(uint32_t tg, uint32_t now)
 {
 	const dmr_listen_filter_t *f = &s.cfg.listen;
 
-	if (f->hear_all || tg == DMR_ID_ALL_CALL)
-		return true;
-	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
-		return true;
-	if (f->base_group != 0 && tg == f->base_group)
+	if (f->hear_all || tg == DMR_ID_ALL_CALL || dmr_call_talks_to_group(tg))
 		return true;
 	if (reply_running(now) && !s.reply.private_call && tg == s.reply.id)
 		return true;
@@ -1368,6 +1370,15 @@ static void activity(uint32_t now, bool slot_known, bool terminator)
 	}
 }
 
+// Our repeater heard between our bursts
+static void tx_repeater_heard(uint32_t now)
+{
+	stats.rx_bs_in_tx++;
+	s.tx_heard_ms = now;
+	s.rpt_last_ms = now;
+	s.rpt_seen = s.rpt_bursts = true;
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	// Digital monitor widens RX, not the evidence that our repeater is up.
@@ -1376,12 +1387,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 
 	if (transmitting()) {
 		stats.rx_in_tx++;
-		if (own_bs) {
-			stats.rx_bs_in_tx++;
-			s.tx_heard_ms = now;
-			s.rpt_last_ms = now;	// listening: the repeater heard between our bursts
-			s.rpt_seen = s.rpt_bursts = true;
-		}
+		if (own_bs)
+			tx_repeater_heard(now);
 		TR_WHAT('t');
 		return;
 	}
@@ -1866,17 +1873,6 @@ static void tx_start_voice(uint32_t now)
 		tx_deny(DMR_TX_ERR_CRYPT);
 		return;
 	}
-#if CONFIG_DMR_AES
-	if (s.modem->set_burst_f != NULL) {
-		// An encrypted over repeats its ALG / key ID in every burst F, as measured on air: a receiver reads it there
-		// (a receiver of another make played the first superframe and then noise without it). Given before
-		// tx_begin, which sets it up
-		uint32_t f = dmrFecPrivacyField(s.cfg.tx_crypt_alg, s.cfg.tx_crypt_key_id);
-		uint8_t field[4] = { (uint8_t)(f >> 24), (uint8_t)(f >> 16), (uint8_t)(f >> 8), (uint8_t)f };
-
-		s.modem->set_burst_f(crypt ? field : NULL);
-	}
-#endif
 	if (!s.modem->tx_begin(timing, (int8_t)s.cfg.ts, access)) {
 		tx_deny(DMR_TX_ERR_REJECTED);
 		return;
@@ -1962,7 +1958,8 @@ static void tx_wakeup(uint32_t now)
 
 	s.slot_waiting = false;
 	if (s.wake_tries >= tries) {
-		s.wake_listening = false;	// as when the repeater answers a short press
+		if (!s.data_active)	// a list's end decides (data_end)
+			s.wake_listening = false;	// as when the repeater answers a short press
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 		return;
 	}
@@ -2035,7 +2032,8 @@ static bool slot_unverified(uint32_t now)
 	}
 	if (elapsed(now, s.slot_wait_ms, true, DMR_CALL_SLOT_VERIFY_MS)) {
 		s.slot_waiting = false;
-		s.wake_listening = false;
+		if (!s.data_active)	// a list's end decides (data_end)
+			s.wake_listening = false;
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 	} else if (!s.wake_listening && RFOUNDRY_PACKET_MODEM && wake_listen_fn != NULL) {
 		wake_listen(true);
@@ -2114,13 +2112,18 @@ static void data_end(uint8_t err)
 	s.data_active = false;
 	s.data_staged = false;
 	s.tx = TX_NONE;
-	s.wake_listening = false;
+	// PTT pressed during the list: its over goes on with the board the list keyed, so a board left listening after a
+	// wake-up is keyed again; otherwise the transmitter comes off with the phase (radio_sm)
+	if (s.ptt)
+		wake_listen(false);
+	else
+		s.wake_listening = false;
 	s.dirty = true;
 	TR_TX(d.tag, true, err, s.now - s.tx_since);
 	if (d.done)
 		d.done(err, d.ctx);
 	if (s.ptt)
-		s.ptt_seen = false;	// PTT pressed during the list: handled at this poll's PTT check
+		s.ptt_seen = false;	// handled at the poll's PTT check
 }
 
 static void tx_data_fill(uint32_t now)
@@ -2467,7 +2470,13 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		// A burst the driver keeps (a call not joined yet) counts as one delivered of our color code
 		s.cc_heard_ms = now;
 		s.cc_heard = true;
-		if (!transmitting() && (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user())) {
+		if (transmitting()) {
+			stats.rx_in_tx++;
+			if (s.cfg.rmo)
+				tx_repeater_heard(now);
+			break;
+		}
+		if (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user()) {
 			activity(now, it->ts != 0, false);
 		}
 		break;
@@ -2830,6 +2839,17 @@ static void view_update(uint32_t now)
 	}
 }
 
+static void ptt_check(uint32_t now_ms)
+{
+	if (s.ptt != s.ptt_seen) {
+		s.ptt_seen = s.ptt;
+		if (s.ptt)
+			tx_ptt_pressed(now_ms);
+		else
+			tx_ptt_released();
+	}
+}
+
 void dmr_call_poll(uint32_t now_ms)
 {
 	s.now = now_ms;
@@ -2891,15 +2911,13 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.le_active && elapsed(now_ms, s.le_last_ms, true, fade_ms()))
 		le_reset();
 
-	if (s.ptt != s.ptt_seen) {
-		s.ptt_seen = s.ptt;
-		if (s.ptt)
-			tx_ptt_pressed(now_ms);
-		else
-			tx_ptt_released();
-	}
-	if (s.running)
+	ptt_check(now_ms);
+	if (s.running) {
 		tx_poll(now_ms);
+		// A burst list that ended under a held PTT (data_end): its over starts in this poll. Off the air for a poll,
+		// the stack lets the radio task release the board's keying, and that over went out unkeyed
+		ptt_check(now_ms);
+	}
 	view_update(now_ms);
 }
 

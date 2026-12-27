@@ -8,6 +8,8 @@
 
 #define CMD_SLPOUT	0x11
 #define CMD_RDID4	0xD3
+#define CMD_RDDID	0x04
+#define CMD_RDID1	0xDA
 #define RDID_BYTES	4u
 #define RDID_GAP_MS	1u
 #define CMD_DISPOFF	0x28
@@ -235,6 +237,32 @@ uint16_t ili9341_read_id(const ili9341_t *p)
 	}
 	b->end();
 	return (uint16_t)((r[2] << 8) | r[3]);
+}
+
+static void read_dcs(const ili9341_bus_t *b, uint8_t c, uint8_t *out, uint32_t n)
+{
+	b->begin();
+	b->cmd(c);
+	b->delay_ms(RDID_GAP_MS);
+	(void)b->read();	// dummy
+	for (uint32_t i = 0; i < n; i++) {
+		b->delay_ms(RDID_GAP_MS);
+		out[i] = b->read();
+	}
+	b->end();
+}
+
+bool ili9341_read_dcs_ids(const ili9341_t *p, uint8_t id[3], uint8_t id_reg[3])
+{
+	const ili9341_bus_t *b = p->bus;
+	if (b->read == NULL) {
+		return false;
+	}
+	read_dcs(b, CMD_RDDID, id, 3);
+	for (uint8_t i = 0; i < 3; i++) {
+		read_dcs(b, (uint8_t)(CMD_RDID1 + i), &id_reg[i], 1);
+	}
+	return true;
 }
 
 void ili9341_init(const ili9341_t *p)

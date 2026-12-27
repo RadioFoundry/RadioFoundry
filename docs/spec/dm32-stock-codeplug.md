@@ -129,7 +129,8 @@ the first block's channels are checked. At least one good record and at most one
 for the TYT layouts ([codeplug-stock-tyt.md](codeplug-stock-tyt.md) 2).
 
 Inputs: the whole data flash (16 MB, `data-memory.bin` in a backup), or its start (`original-channels.bin`, up to the
-end of the area).
+end of the area). The whole data flash can also hold RadioFoundry's codeplug at 0x700000. It wins in a plain dump
+when it holds any records; a backup taken on the stock firmware gives the stock one ([codeplug-editor.md](../dev/codeplug-editor.md#codeplug-files)).
 
 ## 4. Conversion
 
