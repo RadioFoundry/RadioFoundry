@@ -532,6 +532,18 @@ static bool tx_waiting(const hrc6000_dmr_t *e)
 	return e->tx_state == TXS_START && e->tx_timing == DMR_TIMING_ALIGNED && rmo(e) && !e->tx_found;
 }
 
+// The color code our bursts carry
+static uint8_t tx_cc(const hrc6000_dmr_t *e)
+{
+	return e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur;
+}
+
+// An over through a repeater, from its first burst on (not a wake-up, which has its own timing)
+static bool rpt_over(const hrc6000_dmr_t *e)
+{
+	return e->cfg.repeater && e->tx_timing == DMR_TIMING_ALIGNED && (e->tx_state == TXS_RUN || e->tx_state == TXS_ENDING);
+}
+
 // A restart at the next timeslot interrupt. One already pending keeps its reason (a requested one, or the color code
 // follow that rewrote 0x1F): a later ask in the same slot only asks for what that restart does anyway
 static void restart_ask(hrc6000_dmr_t *e, uint8_t why)
@@ -899,7 +911,7 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 			e->tx_ts = e->phase_ts[next_phase];
 		}
 		// Our bursts' code: cc_reg keeps the receive code, which tx_finish writes back
-		hrc6000_dmr_set_cc(e->dev, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
+		hrc6000_dmr_set_cc(e->dev, tx_cc(e));
 		e->tx_state = TXS_RUN;
 		tx_slot(e);
 		return;
@@ -1917,6 +1929,10 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	e->raw_r51 = r51;
 	e->raw_r52 = r52;
 	e->raw_tick = e->tick;
+	// A repeater's bursts between ours: the sign that it is up is read at the ticks (rpt_over)
+	if (s.sync == DMR_SYNC_BS && rpt_over(e)) {
+		return false;
+	}
 	if (s.kind == HRC6000_KIND_NONE) {
 		e->st.rx_rc++;
 		return false;
@@ -2465,6 +2481,12 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 	uint8_t tc_prev = ended ? ctl_before : ctl_ended;
 	if (idle && (tc_ctl & CTL_RX) != 0 && (tc_prev & CTL_RX) != 0 && cach_on_air(e)) {
 		track_tc(e);
+	}
+	// The other slot heard between our bursts: the repeater is up if 0x52 holds its color code. A report isn't asked: the
+	// HR_C5000 gives none for voice, and the HR_C6000 goes on giving them once the repeater stops, its color code
+	// then right by chance only (modem-hrc6000.md 5.3)
+	if (rpt_over(e) && (ctl_ended & CTL_RX) != 0 && r(e->dev, R_RX_CC) >> 4 == tx_cc(e)) {
+		push(e, DMR_EV_ACTIVITY, 0, e->tick);
 	}
 	uint8_t ph = (uint8_t)(e->tick & 1u);
 	if (idle && (ctl_ended & CTL_RX) != 0) {
