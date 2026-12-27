@@ -90,7 +90,8 @@ typedef enum {
 	// (dmrFecRcInfoDecode); flags DMR_RC_EMBEDDED when it was in place of a voice burst F's LC fragment. Optional
 	DMR_EV_RC,
 	// A non-idle burst of the channel's color code that the driver doesn't deliver as DMR_EV_BURST_RX, such as voice of
-	// a call it hasn't joined yet: ts = its slot, 0 if unknown. Optional: a driver that delivers every burst sends none
+	// a call it hasn't joined yet: ts = its slot, 0 if unknown. During an over through a repeater, any sign of the
+	// repeater between our bursts, idle or not. Optional: a driver that delivers every burst sends none
 	DMR_EV_ACTIVITY,
 } dmr_event_kind_t;
 

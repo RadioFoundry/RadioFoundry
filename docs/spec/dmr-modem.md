@@ -377,8 +377,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   its hang to predict that is not general (hangs differ per repeater and per call type), so the stack reacts instead.
   Where the radio's RF can receive the repeater's outbound between our bursts on a split channel (the modem's
   `tx_listen_split`; `DMR_CALL_TX_LISTEN`, `dmr_call_set_tx_listen`), a voice over through a repeater listens there.
-  A repeater burst is BS sync on our color code: a neighbor's on another one (heard where the modem doesn't filter
-  the color code) is not ours. No repeater burst for `DMR_CALL_TX_DROP_MS` (240 ms) once our bursts are on the air
+  A repeater burst is BS sync on our color code, or a driver's `DMR_EV_ACTIVITY` where the chip shows the color code
+  without reporting the burst ([modem-hrc6000.md](modem-hrc6000.md) 5.3): a neighbor's on another one is not ours. No
+  repeater burst for `DMR_CALL_TX_DROP_MS` (240 ms) once our bursts are on the air
   means it dropped (`call.tx_rpt_drops`). The over ends with a terminator, not an abort (an abort mid-voice left the
   next CSBK undecodable on the HR_C5000). If the key-up has not already used its re-wake (2.7), the radio wakes the
   repeater and restarts voice. Only the repeater's own bursts count as its answer. If the re-wake has already been
