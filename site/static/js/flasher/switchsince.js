@@ -12,7 +12,7 @@ import { startKnownAt } from "./langsuggest.js";
 
 // The M17 pull request's last update (Unix seconds): set it again at each push until the merge. Its switches came then,
 // and features= names CHANNEL_EDIT from then on
-export const M17_SINCE = 1798393782;
+export const M17_SINCE = 1798401438;
 
 // [merge on main (Unix seconds), switches]; 0: before the first firmware that said off= (#283). The start-language
 // switches are in langsuggest.js START_SINCE
