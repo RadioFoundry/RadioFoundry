@@ -485,6 +485,15 @@ other slot, so the TC compare is only meaningful before the lock. The driver com
 received (gotchas 1.10): after a slot not received the TC read is junk (43% agreement on the bench), and those reads
 used to resync a good lock. Once locked, the number is kept by the toggle alone until the reception ends (5.5).
 
+The other slot, heard between our bursts, is the only sign that the repeater is still up, and the call layer ends an
+over that hears none (`DMR_CALL_TX_DROP_MS`). The sign is the color code in 0x52 at the tick after each listened slot:
+ours means up, whether that slot carries a call or idles. The burst reports don't show it. The HR_C5000 has none for
+voice. The HR_C6000 has them, but goes on giving them once the repeater stops. On the bench the color code was right in
+every listened slot of 18 overs on the HR_C6000 and by chance only (about 1 in 12) after the repeater stopped. On the
+HR_C5000 the first listened slot of an over, at times the first two, still held the code read before the over (mostly
+0); every one after them was right, and after each of 20 stops the code was random,
+ours twice in a row at most.
+
 In direct mode there is no CACH: lock to the slot of the first good burst (its number is meaningless) and receive one
 slot in two from then on.
 
