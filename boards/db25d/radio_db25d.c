@@ -73,6 +73,10 @@
 #define DB25D_VOL_GAIN_TOP	15u
 #endif
 #define DB25D_VOL_GAIN_DEFAULT	3u
+// Trim normal FM receive relative to the stock BK4819 AF gain, without changing the volume steps.
+#ifndef DB25D_FM_RX_TRIM_DB
+#define DB25D_FM_RX_TRIM_DB	(-24)
+#endif
 // The same steps on the PCM path (DMR voice, beeps), which leaves the modem's codec line out and never passes the
 // main chip's AF gain (4.5): the line out gain, 0 dB at the default step as before the volume reached it, 3 dB a step
 // below and up to this many dB at the top step (hrc7000_volume_db). Not measured at the speaker (INF)
@@ -951,7 +955,8 @@ static void volume_apply(void)
 	if (!supported || mode == RADIO_MODE_DMR || transmitting) {
 		return;		// during a transmission nothing here moves: tx_stop() runs audio(), and the gain is in place
 	}
-	db25d_main_af_gain(fm_listen() ? DB25D_APRS_AF_GAIN : vol_gain);
+	bool aprs = fm_listen();
+	db25d_main_af_gain(aprs ? DB25D_APRS_AF_GAIN : vol_gain, aprs ? 0 : DB25D_FM_RX_TRIM_DB);
 	db25d_main_af(fm_af_on() ? DB25D_AF_FM : DB25D_AF_MUTE);
 }
 

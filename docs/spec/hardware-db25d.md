@@ -132,8 +132,15 @@ the radio stopped before the display was lit, until a power cycle; that fault is
 
 **Speaker volume.** The BK4819 init (table in 4.3) writes register 0x48 as 0xB3BF and then 0xB3B3 near the end, so the AF
 DAC gain nibble ends at 3. Neither ADC 0 nor ADC 7 is a volume knob, and the VOL/SQL key may be a squelch key rather than
-volume (unverified). RadioFoundry gives the radio a volume of its own: 16 steps (`RADIO_VOLUME_MAX`) on the AF DAC gain nibble (bits 3:0, the public BK4819 meaning), with the other fields of 0x48 left at 0xB3B3's upper bits. Step 0 is mute (register 0x47 to its mute word, and the chip's output off); steps 1..16 give nibble 0..15, the table being `nibble = (step - 1) * DB25D_VOL_GAIN_TOP / 15` in `radio_db25d.c` (`DB25D_VOL_GAIN_TOP` is 15; lower it if the top steps distort). Nibble 3 is step 4; the default step 8 gives nibble 7. The dB per nibble step, and whether the top steps distort the speaker, are not measured (unverified). The debug link can set a step (`radio-features.md` 4.2). In DMR the chip's
-output is the modem's input (4.5): it gets the digital gain word 0xB174 (nibble 4) and the volume step comes back when the radio
+volume (unverified). RadioFoundry gives the radio a volume of its own: 16 steps (`RADIO_VOLUME_MAX`) on the AF DAC gain
+nibble (bits 3:0). Step 0 mutes the output through register 0x47. Steps 1–16 map to nibble 0–15 with the default
+`DB25D_VOL_GAIN_TOP` of 15, so step 4 gives nibble 3 and the default step 8 gives nibble 7. The dB per nibble step and
+the speaker's distortion at high steps are unverified. For ordinary FM on the BK4819, `DB25D_FM_RX_TRIM_DB` defaults
+to −24 dB for listening calibration. It reduces AF Rx Gain2 from 0x3B to 0x0B at every volume step.
+Use `make BOARD=db25d DB25D_FM_RX_TRIM_DB=0` for the previous FM level. APRS receive uses the original gain with its own
+DAC code (4.10). The FD6818 batches keep their existing gain map. The debug link can set a step
+(`radio-features.md` 4.2). In DMR the chip's output is the modem's input (4.5): it uses the digital gain setting and
+the volume step comes back when the radio
 returns to FM. DMR voice and beeps leave the modem's codec line out instead (4.5), so the same step also sets the HR_C7000 line out
 gain (GCR_DACL, `hrc7000_volume_db`): 0 dB at the default step 8, 3 dB less a step below it (step 1 is -21 dB) and up to
 `DB25D_PCM_VOL_TOP_DB` (12 dB) at step 16; step 0 keeps the amplifier off. The radio sets `volume_pcm`, so beeps play at
