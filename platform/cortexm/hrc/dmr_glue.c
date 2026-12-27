@@ -37,7 +37,8 @@
 #endif
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
-#define DMR_TASK_STACK		512	// words: the stack's callback runs on it
+// words: the stack's callback runs on it, 1848 bytes deep at worst (make stack-check) with the overhead and margin
+#define DMR_TASK_STACK		532
 #define DMR_POLL_MS		10
 // The three lines (hrc_port.h)
 #define INT_TS		HRC_INT_TS
@@ -972,8 +973,8 @@ const hal_dmr_modem_t hrc_glue_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
-	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc,
+	.set_cc_filter = set_cc_filter, .is_transmitting = is_transmitting, .tx_listen = tx_listen,
 	.tx_listen_split = tx_listen_split, .tx_fill = tx_fill, .health = health,
 	SPLIT_OPS
 };
