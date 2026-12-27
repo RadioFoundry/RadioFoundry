@@ -1508,6 +1508,8 @@ SM_HOT static unsigned gate(const air_softmodem_t *m, unsigned steps, unsigned s
 	}
 #else
 	const unsigned short_gate = 0;
+
+	(void)signs;
 #endif
 
 	for (unsigned pending = m->valid & ~short_gate; pending; pending &= pending - 1) {
