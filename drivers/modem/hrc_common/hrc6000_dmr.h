@@ -100,6 +100,7 @@ enum {
 	HRC6000_RS_STALL,	// timing stopped while busy
 	HRC6000_RS_TX_END,	// end of a direct mode transmission
 	HRC6000_RS_ALIGN,	// an aligned start's wait heard nothing for ALIGN_DEAF_TICKS
+	HRC6000_RS_DEAF,	// a call's voice reports after its header with no sync behind them
 	HRC6000_RS_COUNT
 };
 
@@ -293,12 +294,17 @@ typedef struct {
 	bool voice_valid;
 	uint32_t seen_tick;	// tick of the last DMR_EV_ACTIVITY (one per tick)
 	uint8_t seq_index[2];	// per slot phase: the last voice number reported, and its tick (voice_seen)
+	bool seq_moves[2];	// ... and it was a new one: this phase has voice, not an old number or an echo
 	uint32_t seq_tick[2];
 	uint8_t raw_r51, raw_r52;	// the last report read, taken or not, and its tick (the echo at the next tick)
 	uint32_t raw_tick;
 	uint32_t report_tick;	// tick of the last report taken (one per slot)
 	bool report_valid;
 	uint8_t out_of_step_run;
+	uint32_t sync_tick[2];	// per slot phase: tick of the last burst decoded: voice with a number or sync, or data
+	uint8_t last_num[2];	// per slot phase: the last voice number reported, taken or not
+	uint8_t any_num;	// ... and on either
+	uint8_t blank_run[2];	// per slot phase: voice reports in a row with no new number since the header; BLANK_OFF: in sync
 	bool sys_late;		// this system interrupt is serviced late (hrc6000_dmr_isr_sys_late)
 	uint32_t heard_tick;	// tick of the last burst taken, kept across receiver restarts (stale LC rule)
 	bool heard_any;
@@ -309,6 +315,8 @@ typedef struct {
 	uint8_t voice_since_start;	// voice bursts since the capture
 	uint32_t cap_tick;	// tick of the capture
 	bool lc_given;		// the look's voice LC was handed over (a header, a valid embedded voice LC)
+	uint8_t look_ts;	// the slot whose terminator opened the look, 7 when it had no slot number; 3 for a restart
+				// in a call already named; 0 otherwise
 	bool lc_kept;		// lc_keep holds a voice LC seen outside a voice report, for the next voice burst taken
 	uint8_t lc_keep[9];
 	bool f_crc_bad;		// the last F taken flagged a CRC error (its LC isn't taken at the next A either)
@@ -337,6 +345,7 @@ typedef struct {
 		bool cand_ok;
 		uint32_t cand_tick;
 	} slot_lc[2];
+	bool slot_lc_moved;	// a restart forgot slot numbers that were guesses: slot_lc's may be the other way around
 	// CC acquisition (5.4) when the filter is off
 	uint8_t cc_last, cc_matches, cc_cur;
 	uint8_t cc_reg;		// the receive code last written to 0x1F (a transmission's own write not counted)
@@ -417,9 +426,12 @@ typedef struct {
 	uint8_t tr_emb_lc[9];
 	bool tr_emb_ok;
 	bool tr_emb_bad;	// ... its checksum failed (the FEC held): for Accept invalid CRC (dmr_burst_t.lc_bad)
+	uint8_t hdr_lc[9];	// the last voice LC header in page 2, counted as one or not (header_seen)
 	bool p2_count_ok;	// page 2 unchanged since the capture may be taken by the voice count: until the tap gives
-				// this reception an LC (an alias or GPS block too), then page 2 counts only when it changed
+				// this reception an LC (an alias or GPS block too), then page 2 counts only when it changed. A
+				// voice LC header, or the capture's LC from the tap, sets it again
 	bool p2_tap_ok;		// ... and the HR_C6000's tap put the capture's LC together: the same talker (emb_tap_read)
+	bool hdr_seen;		// hdr_lc holds one, and no terminator came since
 	uint8_t tap_lc[9];	// ... the last good voice LC it gave this look that isn't the capture's: given when it repeats
 	bool tap_seen;		// ... tap_lc holds one
 	bool tap_two;		// ... both its areas held a burst that could be ours (a call on each slot): none is given

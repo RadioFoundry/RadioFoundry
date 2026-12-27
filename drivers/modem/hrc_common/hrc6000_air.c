@@ -51,12 +51,8 @@
 #define HALF		HRC6000_AIR_COPY_HALF
 #define OWN_READ	32u	// samples a read of the board's own tap (on the modem task's stack) ...
 #define OWN_READS	16u	// ... and reads a poll at most: 64 ms, all the tap holds
-// The session receives through a tap of the board's own. The Makefile leaves the code out for the chip that has the
-// copy; a build for either chip (the host tests) goes by the description
-#ifndef RFOUNDRY_HRC_OWN_TAP
-#define RFOUNDRY_HRC_OWN_TAP	1
-#endif
-#define OWN_TAP(a)	(RFOUNDRY_HRC_OWN_TAP && (a)->own_tap)
+// The session receives through a tap of the board's own (only with air_tx_only: the link leaves it out of the others)
+#define OWN_TAP(a)	(hrc_chip((a)->dev)->air_tx_only && (a)->own_tap)
 // The copy's sign against the carrier: positive = above it, as hal_baseband.h has it (10.6)
 #define COPY_SIGN	1
 
@@ -406,7 +402,7 @@ static void copy_restore(hrc6000_air_t *a, bool chip)
 static void dmr_setup(hrc6000_air_t *a)
 {
 	w(a, R_SLOT_CTL, CTL_NONE);
-	w(a, R_MODE, a->dev->chip->dmr_mode(false));
+	w(a, R_MODE, hrc_chip(a->dev)->dmr_mode(false));
 	write_pattern(a, hrc_ms_data_sync);
 	w(a, R_L2_CTL, L2_PASSIVE);
 }
@@ -475,7 +471,7 @@ static void rx_setup(hrc6000_air_t *a)
 	if (a->rx_on) {
 		write_pattern(a, a->p->sync[a->sync_id].syms);
 	}
-	if (a->dev->chip->sync_reg) {
+	if (hrc_chip(a->dev)->sync_reg) {
 		w(a, R_SYNC_TYPE, SYNC_CMP_ALL);	// a chip without 0x5F runs its comparators as reset left them
 	}
 	w(a, R_L2_CTL, L2_PHY_RX);
@@ -767,7 +763,7 @@ void hrc6000_air_init(hrc6000_air_t *a, hrc_t *dev, const hrc6000_dmr_ops_t *ops
 	a->sm = sm;
 	a->tap_desc = sm != NULL ? tap : NULL;
 	a->copy_only = copy_only;
-	a->own_tap = a->tap_desc != NULL && dev->chip->air_tx_only;
+	a->own_tap = a->tap_desc != NULL && hrc_chip(dev)->air_tx_only;
 }
 
 bool hrc6000_air_tap_start(hrc6000_air_t *a)
@@ -917,12 +913,12 @@ static void rx_samples(hrc6000_air_t *a)
 
 bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
-	uint32_t f = hrc6000_air_fit_tap(p, a->dev->chip, a->tap_desc, a->copy_only);
+	uint32_t f = hrc6000_air_fit_tap(p, hrc_chip(a->dev), a->tap_desc, a->copy_only);
 
 	if (f == 0 || cb == NULL || a->open || a->tap) {
 		return false;
 	}
-	bool copy = (chip_fit(p, a->dev->chip, a->copy_only) & AIR_FIT_RX) == 0 && (f & AIR_FIT_RX) != 0;
+	bool copy = (chip_fit(p, hrc_chip(a->dev), a->copy_only) & AIR_FIT_RX) == 0 && (f & AIR_FIT_RX) != 0;
 	if (copy && (!air_softmodem_rx_open(a->sm, p, HRC6000_AIR_COPY_HZ, a->tap_desc->rx_counts_per_khz,
 					       a->tap_desc->rx_slope_hz, sm_out, a) ||
 		     !air_softmodem_rx_path(a->sm, a->tap_desc))) {
@@ -1123,8 +1119,8 @@ bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 		w(a, R_MODE, MODE_PHY_TX);
 		// The chip's own transmission start (the HR_C6000's: the access policy and its encoder start, 0x22 = 0x86);
 		// a chip whose vocoder runs on the MCU (the HR_C5000) has none, and gets the access policy alone
-		if (a->dev->chip->tx_begin != NULL) {
-			a->dev->chip->tx_begin(a->dev, ACCESS_IMPOLITE);
+		if (hrc_chip(a->dev)->tx_begin != NULL) {
+			hrc_chip(a->dev)->tx_begin(a->dev, ACCESS_IMPOLITE);
 		} else {
 			w(a, R_ACCESS0, 0x00);
 			w(a, R_ACCESS1, ACCESS_IMPOLITE);
