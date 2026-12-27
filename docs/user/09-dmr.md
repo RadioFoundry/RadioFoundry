@@ -183,6 +183,10 @@ names everyone else.
 A contact can be for every mode, for some modes, or for one of the codeplug's systems. DMR, P25 and NXDN number their talkgroups and
 radios separately, so the same number can be a different talkgroup or person on each of them.
 
+Not every radio's image has this: see the `CONTACT_SCOPE` row of the
+[feature matrix](../feature-matrix.md#built-by-default-on-each-radio). Without it, the lists show every contact and the
+contact editor has no Mode row.
+
 On a DMR, P25 or NXDN channel, Contacts, Find and the talk target picker show the contacts for that mode and the contacts
 for every mode. The TX contact list in a channel's settings follows the mode of the channel you are editing. On any other
 channel, the lists show every contact.

@@ -80,7 +80,7 @@ is `tools/bringup.py list --radio <id>`.
 | `channel_list` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `channel_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `zone_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
-| `contact_scope` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+| `contact_scope` | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `contact_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `volume_bar` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `talkaround` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -317,7 +317,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `ZONE_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CONTACT_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `CONTACT_SCOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
+| `CONTACT_SCOPE` | ● | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● |
 | `P25` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TRUNK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `P25_PHASE2` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
