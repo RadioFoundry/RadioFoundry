@@ -9,7 +9,7 @@ import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
-import { LIMITS, decodeGeneral } from "../codeplug/records.js";
+import { LIMITS, aprsForOlder, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
@@ -1150,10 +1150,15 @@ async function planWrite() {
 		// radio's unit IDs: the rest of its identity is still kept, and the dialog says so
 		const { kept, unitsFull } = keepFor(file, c.image, S.model.opened ?? null);
 		const differs = identityDiffers(file, kept);
-		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
-		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
+		// want: the bytes for this radio, its APRS records in a form its firmware reads; img stays the model's
+		const plan = async (img) => {
+			const want = c.transport.aprsCps ? img : aprsForOlder(img, c.image);
+			return { img, want, ...await c.transport.plan(want, c.image, { iddb, cache: c.cache }) };
+		};
+		const plans = { file: await plan(file) };
+		plans.kept = differs ? await plan(kept) : plans.file;
 		let keep = keepPref() && differs;
-		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
+		const choice = () => (keep ? plans.kept : plans.file);
 		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
@@ -1243,7 +1248,7 @@ function keepPref(v) {
 	return !!v;
 }
 
-function writeChosen(c, { want }, iddb, prepared) {
+function writeChosen(c, { img, want }, iddb, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1261,7 +1266,7 @@ function writeChosen(c, { want }, iddb, prepared) {
 			if (iddb) c.dbKnown = true;
 			keepRadioImage(c);
 			S.iddbChanged = false;
-			written(S.model, want);
+			written(S.model, img);
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;

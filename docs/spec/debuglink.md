@@ -164,7 +164,9 @@ local changes (`-dirty`) carries its build time instead, since its code is newer
 `CONFIG_P25` on a board whose air interface receives it, [p25.md](p25.md) 7.1), so the Codeplug Editor offers P25
 channels only for such a radio. `NXDN` likewise: a build with `CONFIG_NXDN` on a board whose air interface carries
 it at either rate ([nxdn.md](nxdn.md) 6). `YSF` too: a build with `CONFIG_YSF` on a board whose air interface
-carries it ([ysf.md](ysf.md) 5). `BT_HOSTLINK` is in it when the debug link runs over Bluetooth (`CONFIG_BT_HOSTLINK`), so
+carries it ([ysf.md](ysf.md) 5). `APRS_CPS` is no switch: every build lists it, since firmware that reads
+APRS records now reads the CPS's form too ([open-firmware-cps.md](open-firmware-cps.md) 7.3.8).
+`BT_HOSTLINK` is in it when the debug link runs over Bluetooth (`CONFIG_BT_HOSTLINK`), so
 `tools/fota/fota_push.py` can keep that way in ([fota.md](fota.md) 9). `off=` lists every switch in `config/features.mk` `FEATURES`
 that the build left off, except those the board can't have or hasn't written (`BOARD_UNSUPPORTED`,
 `BOARD_NOT_WRITTEN`). With it a host knows the whole build: the web installer's update keeps a custom build's choices
@@ -1306,6 +1308,10 @@ Add the number to `debuglink_proto.h`, a handler in `core/debuglink/debuglink.c`
 `tools/rfoundry/rfoundry` if the installable tool sends it). Tests import the number by name, never write it:
 `tools/check_protocol_ids.py` checks that every copy matches the header. New view keys need only the renderer and the
 table in 3.7.
+
+A format whose lines share a key prefix stores the prefix once, ended by `\1`: `dl_text(t, "tcp.\1open=%u\nrefused=%u\n", ...)`
+writes `tcp.open=` and `tcp.refused=` (`core/debuglink/dl_fmt.h`). To find such a key in the source, search for the part
+after its prefix.
 
 ## 7. Over the air
 
