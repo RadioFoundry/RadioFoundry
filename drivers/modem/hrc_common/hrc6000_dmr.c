@@ -137,10 +137,12 @@
 #define CARRIER_LONG_US		1000000u	// a carrier on this long is a long one: t_quiet goes no further back
 #define STEADY_DEFER_US		90000u	// three slots: a sync found takes its first report before the steady restart
 #define ALIGN_TIMEOUT_TICKS	50u	// 1.5 s for a slot to align to
-// An aligned start's wait searches again after this long with no sign of the repeater: a superframe on the HR_C6000,
-// whose voice shows it only with a sync. The HR_C5000 can stay deaf after a wake-up, and two searches must fit in the
-// call layer's wait (DMR_CALL_TX_START_DROP_MS)
-#define ALIGN_DEAF_TICKS(e)	(hrc_voice_at_ticks((e)->dev) ? 8u : 12u)
+// An aligned start's wait takes the repeater for gone after this long with no sign of it: a superframe, since voice shows
+// it to the HR_C6000 only with a sync
+#define ALIGN_DROP_TICKS	12u
+// ... and with nothing heard since a receiver restart it searches again instead. The HR_C5000 can stay deaf after a
+// wake-up, and two searches must fit in the call layer's wait (DMR_CALL_TX_START_DROP_MS)
+#define ALIGN_DEAF_TICKS(e)	(hrc_voice_at_ticks((e)->dev) ? 8u : ALIGN_DROP_TICKS)
 #define TC_RUN_TICKS		4u	// TC reads that alternate beside our color code before one counts (HR_C5000)
 #define DONE_FALLBACK_TICKS	4u
 #define STALE_LC_VOICE		6u	// voice bursts after which the embedded LC is trusted even if unchanged
@@ -809,6 +811,7 @@ static void tx_finish(hrc6000_dmr_t *e)
 		w(e->dev, R_L2_CTL, L2_PASSIVE);	// passive timing again, CRC_MCU_Control clear
 		set_ctl(e, rx_ctl(e));
 		e->rx_tick = e->tick;
+		slot_clock_restart(&e->clock, e->tick);	// not heard under our over: a start waits for its bursts again
 	} else if (!rmo(e) && e->tx_any_setup && !e->restart_pending) {
 		// direct: an answer comes on our timing; then follow whoever talks next. A restart asked for during TX (a
 		// color code or frequency change) goes first: the hold would drop it
@@ -960,14 +963,18 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 			go = (int32_t)(e->tick - e->tx_go_tick) >= 0 && next_ts == e->tx_ts;
 		}
 		if (!go) {
-			// Off its time, or nothing heard: after the restart that ends our wake-up the HR_C5000 at times hears nothing of
-			// the outbound that follows until the next restart (gotchas 1.13). Not with the slot heard: a restart
-			// forgets a direct channel's
-			if (++e->tx_wait > ALIGN_TIMEOUT_TICKS) {
+			// Quiet after bursts that gave its slots: the repeater dropped, and the call layer wakes it. Searched for first, it
+			// was woken 0.4 s later. Off its time, or nothing heard since a restart: after the one that ends our wake-up the
+			// HR_C5000 at times hears nothing of the outbound that follows until the next (gotchas 1.13). Not with the slot
+			// heard: a restart forgets a direct channel's
+			bool sure = e->clock.ok >= SLOT_CLOCK_LOCK;
+			bool quiet = tx_waiting(e) && start_ts == 0
+				     && e->tick - e->clock.heard > (sure ? ALIGN_DROP_TICKS : ALIGN_DEAF_TICKS(e)) + 1u;
+			if (++e->tx_wait > ALIGN_TIMEOUT_TICKS || (quiet && sure)) {
 				e->st.tx_rejected++;
 				push(e, DMR_EV_TX_REJECTED, e->tx_ts, 1);	// arg 1: no slot timing to align to
 				tx_finish(e);
-			} else if (tx_waiting(e) && (e->restart_pending || (start_ts == 0 && e->tick - e->clock.heard > ALIGN_DEAF_TICKS(e) + 1u))) {
+			} else if (quiet || (tx_waiting(e) && e->restart_pending)) {
 				do_restart(e, e->restart_pending ? e->restart_why : HRC6000_RS_ALIGN);
 			} else {
 				set_ctl(e, rx_ctl(e));	// keep listening while waiting for our slot

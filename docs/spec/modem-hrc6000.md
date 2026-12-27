@@ -493,7 +493,7 @@ When a repeater stops, the chip goes on reporting a burst in every slot until th
 the bench): class 0 (voice, no sync), BS sync in 0x5F, on time, the CRC error bit clear, with junk in 0x51 bits 7-3 and
 0x52. None had a sync: of 14,310 reports of class 1 or 2, taken around the starts and stops of a repeater, all had the
 right color code and all but 3 came on time. The driver therefore takes the TC and the timing only from those. While an aligned
-start waits it takes no others at all, so a repeater that stopped is searched for and woken without delay. An idle slot gives one
+start waits it takes no others at all, so junk does not put off waking a repeater that stopped. An idle slot gives one
 every 60 ms, a voice call one a superframe (burst A).
 
 The driver keeps three facts apart, and each has its own evidence:
@@ -502,13 +502,18 @@ The driver keeps three facts apart, and each has its own evidence:
 |---|---|---|---|
 | Slot numbers (`clock`) | TC of a burst with a sync, after two received slots | The same, and the TC read at the tick | Every slot number. A start needs two that agreed since the last receiver restart |
 | How far off the timing is (`rx_off`) | Delay of the last burst with a sync, unknown after a restart | None: its slots follow the sender's | A start needs 0.8 ms or less; two measured in a row over the limit restart the receiver |
-| Last sign of the repeater (`clock.heard`) | A burst with a sync | The same, and the TC read at the tick | A start needs one in the last 4 slots; a waiting start searches again after 13 slots without one (more than a superframe), on the HR_C5000 after 9 |
+| Last sign of the repeater (`clock.heard`) | A burst with a sync | The same, and the TC read at the tick | A start needs one in the last 4 slots; a waiting start is refused after 13 slots without one (more than a superframe), and the call layer wakes the repeater. With no burst since the last receiver restart it searches again instead, on the HR_C5000 after 9 slots |
 
 Until the slots are known, voice with no sync numbers them too, once both slots have given a sync since the restart: with
 one sync a superframe, a call joined next to one on the other slot otherwise went without a number, both slots
 stayed open and it was never heard (bench, 9 of 10 joins). A simplex hotspot's empty slot never gives one, so its junk TC
 doesn't number the slots. After a restart in mid-call the timeslot interrupts come back only at the next voice sync, up to
 360 ms later.
+
+A start refused for a quiet repeater is not searched for first: with no repeater the restarted chip gives no timeslot
+interrupt, and the wake-up went out only when the 400 ms wait for one ran out, 0.8 s after the repeater's last burst
+(measured). After our own over the numbers stay, but a start waits for two bursts again: nothing was heard
+under it, so the time since the last one says nothing.
 
 After any restart the TC of the first burst reads 0 in either slot (bench: 31 of 33 TS2 bursts). A restart keeps the slot
 numbers on a repeater channel, to name what is received, but a repeater that comes back may number its slots the other way,

@@ -2936,7 +2936,8 @@ static void test_tx_aligned_deaf(void)
 		}
 	}
 
-	// The HR_C6000 deaf after it heard the repeater: it searches again too, and keys once the bursts come back
+	// The HR_C6000 heard the repeater, then nothing for 14 slots: it dropped. The start is given up at once, with no search
+	// first, so that the call layer wakes it
 	dev.chip = c6;
 	fresh_engine();
 	pending_burst = false;
@@ -2951,15 +2952,15 @@ static void test_tx_aligned_deaf(void)
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
 	hrc6000_dmr_tx_queue(&eng, &h);
 	sent = -1;
-	for (int k = 0; k < 20 && sent < 0; k++) {
+	int given_up = -1;
+	for (int k = 0; k < 20 && given_up < 0; k++) {
 		tx_tick(t += 30000, &r50, &r41);
-		sent = r41 == 0x80 ? k : -1;
-		if (sent < 0 && eng.st.rs_why[HRC6000_RS_ALIGN] > 0) {
-			report_at(t + 4300, 0x92, (eng.tick & 1u) ? 0x24 : 0x20, 0x01);
-		}
+		CHECK(r41 != 0x80);
 		drain();
+		given_up = count_ev(DMR_EV_TX_REJECTED) > 0 ? k : -1;
 	}
-	CHECK(sent > 0 && eng.st.rs_why[HRC6000_RS_ALIGN] == 1);
+	CHECK(given_up == 2 && eng.st.rs_why[HRC6000_RS_ALIGN] == 0 && count_ev(DMR_EV_TX_DONE) == 1);
+	CHECK(!hrc6000_dmr_is_transmitting(&eng));
 
 	// Bursts heard while waiting (a busy channel, no slot timing yet): no restart
 	fresh_engine();
