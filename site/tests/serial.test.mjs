@@ -610,6 +610,35 @@ test("a RadioFoundry build without the debug link is told apart right after it w
 	assert.equal(noAnswerKey({ kind: "link" }), "flash.err.no_answer");
 });
 
+// The radio info area answers with its own structure's length, whatever was asked (open-firmware-cps.md 2): a later
+// struct version with more fields is still that radio info
+test("a longer radio info, from a later struct version, is still read", async () => {
+	const info = new Uint8Array([...radioInfo({ version: 4 }), 1, 0]);
+	const link = new Link(openFw(info), { timeout: 30 });
+	assert.equal(await probe(link), null);
+	const why = await whyNoAnswer(link);
+	assert.equal(why.kind, "openfw");
+	assert.equal(why.radioType, 6);
+	assert.equal(await link.flashSize(), 0x1000000);
+});
+
+// A codeplug read that never got its answer in time: the answer comes just after the last try, and must not be taken
+// for the next read's (a backup saved security register 1 as register 2)
+test("a codeplug read's late answer is not the next read's data", async () => {
+	const reg = (a) => new Uint8Array(256).fill(a >> 12);
+	let due = 0, tries = 0;
+	const s = { ...stream(), async write(d) {
+		const a = (d[2] << 24 | d[3] << 16 | d[4] << 8 | d[5]) >>> 0;
+		if (a === 0x1000 && ++tries < 3) return;
+		const answer = new Uint8Array([0x52, 1, 0, ...reg(a)]);
+		due = Math.max(Date.now() + (a === 0x1000 ? 40 : 2), due + 2);
+		setTimeout(() => { this.buf = new Uint8Array([...this.buf, ...answer]); }, due - Date.now());
+	} };
+	const link = new Link(s, { timeout: 30 });
+	await assert.rejects(link.cpsRead(10, 0x1000, 256, 3));
+	assert.deepEqual(await link.cpsRead(10, 0x2000, 256, 3), reg(0x2000));
+});
+
 test("another open firmware is recognized by its refusal and its radio info, with reads only", async () => {
 	const s = openFw();
 	const link = new Link(s, { timeout: 30 });

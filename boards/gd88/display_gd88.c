@@ -5,9 +5,12 @@
 // hardware-dm32.md: the core's frame buffer holds a palette index per pixel (37.5 KB at 320x240) and each row goes out
 // as RGB565.
 //
-// Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); else
-// the panel record in program flash at 0x031FD000 gives the type ("lcd" and 0..3), else type 3.
+// Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); one
+// that answers 63E300 to command 0x04 is the full 320x240 one (type 3), whatever the record says; else a radio whose
+// build date is the small panel's has the 220x176 type 0 panel; else the panel record in program flash at 0x031FD000
+// gives the type ("lcd" and 0..3), else type 3 (panel_gd88.h).
 #include "gd88.h"
+#include "panel_gd88.h"
 #include "config.h"
 #include "pins.h"
 #include "platform.h"
@@ -20,9 +23,11 @@
 // The largest glass, until init reads which one is fitted
 #define PANEL_W			320u
 #define PANEL_H			240u
-#define PANEL_RECORD		0x031FD000u
 // The record is four bytes, "lcd" and the type 0..3 (an ASCII digit is taken too)
-#define PANEL_DEFAULT		ILI9341_VARIANT_3
+#define PANEL_RECORD		0x031FD000u
+// The build date of the radios with the type 0 panel
+#define BUILD_DATE		0x0300642Cu
+static const char build_date_t0[] = "Oct 11 2022";
 
 static bool ready;
 static ili9341_t panel;
@@ -49,28 +54,28 @@ static const ili9341_bus_t bus = {
 };
 
 static const char *source = "dflt";
+static const char *support_source = "default";	// the same in the support info's words (hal_display.h)
 static uint16_t panel_id;
+static int16_t record = -1;	// the panel record's type byte as stored, -1: no record
+static hal_display_panel_t dcs;	// the MIPI IDs, for the support info
 
 static uint8_t panel_variant(void)
 {
 	panel_id = ili9341_read_id(&panel);
-	if (panel_id == ILI9341_ID_REG) {
-		source = "read";
-		return ILI9341_VARIANT_REG;
-	}
+	dcs.id_read = ili9341_read_dcs_ids(&panel, dcs.id, dcs.id_reg);
 	const volatile uint8_t *r = (const volatile uint8_t *)PANEL_RECORD;
-	if (r[0] != 'l' || r[1] != 'c' || r[2] != 'd') {
-		return PANEL_DEFAULT;
+	if (r[0] == 'l' && r[1] == 'c' && r[2] == 'd') {
+		record = r[3];
 	}
-	uint8_t t = r[3];
-	if (t >= '0' && t <= '9') {
-		t = (uint8_t)(t - '0');
+	const volatile char *d = (const volatile char *)BUILD_DATE;
+	bool date_match = true;
+	for (unsigned i = 0; i < sizeof build_date_t0 - 1u; i++) {
+		date_match = date_match && d[i] == build_date_t0[i];
 	}
-	if (t >= ILI9341_VARIANTS) {
-		return PANEL_DEFAULT;
-	}
-	source = "rec";
-	return t;
+	gd88_panel_t t = gd88_panel_pick(panel_id, dcs.id_read ? dcs.id : NULL, date_match, record);
+	source = t.source;
+	support_source = t.support;
+	return t.variant;
 }
 
 uint8_t gd88_panel_variant(void)
@@ -86,6 +91,17 @@ const char *gd88_panel_source(void)
 uint16_t gd88_panel_id(void)
 {
 	return panel_id;
+}
+
+// The support info's display line: which init set runs, what chose it, the record byte and the controller's IDs, so a
+// report from a radio with a panel no set fits names the controller
+static void panel_info(hal_display_panel_t *p)
+{
+	*p = dcs;
+	p->factory = record;
+	p->type = panel.variant;
+	p->controller = panel.variant == ILI9341_VARIANT_REG ? "ili932x" : "ili9341";
+	p->source = support_source;
 }
 
 static void lcdc_init(void)
@@ -150,4 +166,5 @@ hal_display_t gd88_display = {	// not const: the panel found at init sets the si
 	.backlight_raw = hrc_backlight_raw_get,
 #endif
 	.set_key_light = set_key_light,
+	.panel = panel_info,
 };

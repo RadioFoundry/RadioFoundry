@@ -2945,6 +2945,8 @@ static void ced_from_view(void)
 	ced_ch = v->ch;
 	if (v->temp & RADIO_TEMP_POWER)
 		ced_ch.power = v->power;
+	if ((v->temp & RADIO_TEMP_SQUELCH) && ced_ch.squelch != 0)
+		ced_ch.squelch = v->squelch != 0 ? v->squelch : 1;	// as Save to channel does (save_channel_job)
 	ced_ch.roam = false;
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (v->vfo) {
@@ -3362,7 +3364,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		const subtone_t *t = r == CE_RX_TONE ? &ch->rx_tone : &ch->tx_tone;
 #if CONFIG_CHANNEL_EDIT
 		if (editing) {
-			static subtone_t typed;	// static: the UI task's stack has 8 bytes to spare
+			static subtone_t typed;	// static: off the UI task's stack, sized close to its deepest chain
 			t = &ced_tone;
 			if (ced_typed_tone(&typed)) {
 				t = &typed;
