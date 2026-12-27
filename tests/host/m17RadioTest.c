@@ -310,6 +310,9 @@ static void test_receive_snapshot(void)
 	CHECK(radio_m17_poll(&v) && strcmp(v.meta, "First and second block") == 0);
 	inject_stream(b, 0, 6, &fn);
 	CHECK(!radio_m17_poll(&v));
+	make_lsf(a, type, 0x11, "Short");	// a new text of one block: nothing of the longer one stays behind it
+	inject_stream(a, 0, 6, &fn);
+	CHECK(radio_m17_poll(&v) && strcmp(v.meta, "Short") == 0);
 	make_lsf(b, type, 0x34, "Out of mask");
 	inject_stream(b, 0, 6, &fn);
 	CHECK(!radio_m17_poll(&v));

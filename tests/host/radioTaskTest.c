@@ -129,7 +129,7 @@ void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t no
 	note('S');
 }
 void radio_sm_poll(radio_sm_t *m, uint32_t now_ms) {}
-// The modes' settings as each engine took them in ('p' P25, 'n' NXDN, 'y' YSF)
+// The modes' settings as each engine took them in ('p' P25, 'n' NXDN, 'y' YSF, 'm' M17)
 #if CONFIG_P25
 static radio_p25_settings_t got_p25;
 void radio_p25_set_settings(const radio_p25_settings_t *s) { got_p25 = *s; note('p'); }
@@ -142,6 +142,10 @@ void radio_nxdn_set_settings(const radio_nxdn_settings_t *s) { got_nxdn = *s; no
 static radio_ysf_settings_t got_ysf;
 void radio_ysf_set_settings(const radio_ysf_settings_t *s) { got_ysf = *s; note('y'); }
 bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text) { return false; }
+#endif
+#if CONFIG_M17
+static radio_m17_settings_t got_m17;
+void radio_m17_set_settings(const radio_m17_settings_t *s) { got_m17 = *s; note('m'); }
 #endif
 void radio_sm_tick(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_shown_view(const radio_sm_t *m, radio_view_t *v) { *v = m->view; }
@@ -269,6 +273,26 @@ int main(void)
 	const char *ptt = strchr(order, 'T');
 	CHECK(ptt && strchr(order, 'p') && strchr(order, 'n') && strchr(order, 'y') && strchr(order, 'p') < ptt &&
 	      strchr(order, 'n') < ptt && strchr(order, 'y') < ptt);
+#endif
+#if CONFIG_M17
+	// M17's, the last of the pending bits: the same behind a full queue, and once in its place with room
+	radio_m17_settings_t m17 = { .can = 5, .can_squelch = true, .dst = 0x123456789ABCu, .callsign = "AB1CD" };
+	start();
+	fill();
+	radio_req_m17_settings(&m17);
+	q_len--;
+	radio_req_ptt(true);
+	run(RADIO_POLL_MS);
+	CHECK(got_m17.can == 5 && got_m17.can_squelch && got_m17.dst == m17.dst && strcmp(got_m17.callsign, "AB1CD") == 0);
+	const char *key = strchr(order, 'T');
+	CHECK(key && strchr(order, 'm') && strchr(order, 'm') < key);
+	start();
+	m17.can = 6;
+	radio_req_power(1);
+	radio_req_m17_settings(&m17);
+	radio_req_power(1);
+	run(RADIO_POLL_MS);
+	CHECK(strcmp(order, "PmP") == 0 && got_m17.can == 6);
 #endif
 #if CONFIG_DMR_PRIVACY
 	// A key change behind a full queue, with an older one still queued: the radio ends on the newer key

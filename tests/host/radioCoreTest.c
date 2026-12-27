@@ -7836,7 +7836,7 @@ static void test_rx_off_band(void)
 	CHECK(sm.dmr_running && sim.started && hw.rx_hz == 438500000 && sm.view.dmr.cc != 7);
 	bool rmo = sm.view.dmr.rmo;
 	chans[3].dmo = rmo;		// the other kind of channel than the last one
-	radio_req_t target = { RREQ_DMR_TARGET, 4321, 0 };
+	radio_req_t target = { .type = RREQ_DMR_TARGET, .arg = 4321 };
 	radio_sm_request(&sm, &target, now);
 	CHECK(sm.view.dmr.target_id == 4321);
 	req(RREQ_ZONE_POS, 2);

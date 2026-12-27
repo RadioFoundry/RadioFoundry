@@ -791,6 +791,21 @@ test("M17 contacts: clearUnused keeps the records the page can't read", () => {
 	kept.forEach((r, i) => assert.deepEqual([...img.bytes.subarray(at(3 + i), at(3 + i) + CONTACT_SIZE)], [...r]));
 });
 
+test("M17 contacts: clearUnused erases a slot whose last byte no contact record has", () => {
+	const img = encode(m17Contacts());
+	const at = (n) => CONTACTS + CONTACT_SIZE * (n - 1);
+	// bit 7 of byte 0x14 as a mode's contact has it, but byte 0x17 above 1: another firmware's leftovers
+	[0x02, 0x42].forEach((last, i) => {
+		const r = new Uint8Array(CONTACT_SIZE).fill(0x5A);
+		r[0x14] = 0x85;
+		r[0x17] = last;
+		assert.equal(decodeContact(r), null);
+		img.bytes.set(r, at(3 + i));
+	});
+	clearUnused(img.bytes);
+	for (const n of [3, 4]) assert.ok(img.bytes.subarray(at(n), at(n) + CONTACT_SIZE).every((x) => x === 0xFF), `slot ${n}`);
+});
+
 test("M17 contacts: left out of the CSV and the qdmr file, and counted", () => {
 	const m = m17Contacts();
 	assert.equal(leftOut(m, "contacts"), 1);
