@@ -281,7 +281,7 @@ static const flow_t flows[] = {
 	{ "P25 home: another talk group", "dlmode:p25", "p25rx:3101234,7,o", "shows=Other_TG:_not_played", 0, false },
 	{ "P25 home: the call ends", "dlmode:p25 p25rx:3101234,7", "p25rxend", "screen=home hides=ID_3101234", 0, false },
 	// Dual watch with A on P25: the pane names the mode, no tone or bandwidth for it
-	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 hides=No_tone hides=12.5k", 2, false },
+	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 shows=NAC_293 hides=No_tone hides=12.5k", 2, false },
 #if CONFIG_P25_TRUNK
 	// A trunked channel: the talk line says what the follower does, never what PTT calls (it is receive only)
 	{ "P25 trunked home: finding the system", "dlmode:p25", "p25t:1", "screen=home shows=Finding_system hides=TG_1",
@@ -596,15 +596,32 @@ static const flow_t flows[] = {
 #endif
 #if CONFIG_P25
 	{ "11 dual watch modes: P25 VFO", "dlvfo:438800000 dlmode:p25 quick 7", "",
-	  "dual=1 sel=A shows=VFO_P25 hides=VFO_FM", 0, false },
-	{ "11 dual watch modes: P25 channel", "p25 chkind:3,p25 up down quick 7", "", "dual=1 sel=A shows=P25 hides=FM", 0, false },
+	  "dual=1 sel=A shows=VFO_P25 shows=NAC_293 hides=VFO_FM", 0, false },
+	{ "11 dual watch modes: P25 channel", "p25 chkind:3,p25 up down quick 7", "", "dual=1 sel=A shows=P25 shows=NAC_293 hides=FM", 0, false },
+	{ "11 dual watch modes: P25 channel's own NAC", "p25 chkind:3,p25 chcode:3,2A0 up down quick 7", "",
+	  "dual=1 sel=A shows=NAC_2A0 hides=NAC_293", 0, false },
+	{ "11 dual watch modes: another channel, its own NAC",
+	  "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down quick 7 ctx 3 5 ok tune:b", "up",
+	  "dual=1 sel=A uipos=4 shows=NAC_1B7 hides=NAC_2A0", 1, false },
+	{ "11 dual watch modes: another channel, looked at", "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down "
+	  "quick 7 ctx 3 5 ok tune:b up", "tune:a tune:b", "dual=1 sel=A shows=NAC_1B7 hides=NAC_2A0", 0, false },
 	{ "11 dual watch modes: P25 call", "p25 chkind:3,p25 up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=P25_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
+#if CONFIG_YSF
+	{ "11 dual watch modes: YSF VFO's DG-ID", "dlvfo:438800000 dlmode:ysf quick 7", "",
+	  "dual=1 sel=A shows=VFO_YSF shows=DG_00 hides=No_tone", 0, false },
+	{ "11 dual watch modes: a VFO seen after its pane was drawn", "dlvfo:438800000 dlmode:ysf vfokey down up quick 7 "
+	  "ctx 1 vfokey", "tune:a tune:b", "dual=1 sel=B bvfo=1 shows=VFO_YSF shows=DG_00", 0, false },
+	{ "11 dual watch modes: a YSF tile with the receiver on B", "ysf chkind:3,ysf chcode:3,5 chkind:4,ysf chcode:4,12 "
+	  "up down quick 7 tune:b", "quick 8 up ok", "dgid=6 rxdgid=5 dgchan=3", 4, false },
+	{ "11 dual watch modes: YSF channel's DG-ID", "ysf chkind:3,ysf up down quick 7", "",
+	  "dual=1 sel=A shows=YSF shows=DG_00 hides=FM", 0, false },
+#endif
 #if CONFIG_NXDN
 	{ "11 dual watch modes: NXDN VFO", "dlvfo:438800000 dlmode:nxdn quick 7", "",
-	  "dual=1 sel=A shows=VFO_NXDN hides=VFO_FM", 0, false },
-	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN hides=FM", 0, false },
+	  "dual=1 sel=A shows=VFO_NXDN shows=RAN_1 hides=VFO_FM", 0, false },
+	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN shows=RAN_1 hides=FM", 0, false },
 	{ "11 dual watch modes: NXDN call", "nxdn chkind:3,nxdn up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=NXDN_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
@@ -724,6 +741,23 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
 	{ "12 Large text shows the typed VFO frequency", "large:on vfokey", "4 3 8",
 	  "vfo=1 entry=438 showsraw=438.___ shows=FM_1W hides=No_tone", 3, false },
+	// PTT before the entry ends: the frequency transmitted on, in place of the digits typed
+	{ "12 Large text: PTT with a typed frequency", "large:on vfokey", "4 3 8 pttdown", "tx=1 hidesraw=438.___", 4, false },
+	// The second line says what the standard talk line says: why PTT was refused or the radio can't tune, RX only,
+	// then where PTT goes in every digital mode
+	{ "12 Large text: PTT refused says why", "large:on", "pttdown timeout", "shows=NO_TX shows=TX_time", 2, false },
+	{ "12 Large text: can't tune", "large:on unlocked:on", "", "shows=Can't_tun hides=TG_3100", 0, false },
+	{ "12 Large text: RX-only DMR channel", "large:on ok 4 down ok up up up up up up up up dlmode:dmr", "",
+	  "zone=1 pos=9 mode=dmr shows=RX_only hides=TG_3100", 0, false },
+#if CONFIG_P25
+	{ "12 Large text: P25 talk group", "large:on dlmode:p25", "", "mode=p25 shows=TG_1", 0, false },
+#endif
+#if CONFIG_NXDN
+	{ "12 Large text: NXDN talk group", "large:on dlmode:nxdn", "", "mode=nxdn shows=TG_1", 0, false },
+#endif
+#if CONFIG_YSF
+	{ "12 Large text: YSF DG-ID", "large:on ysf dlmode:ysf long:ok", "", "mode=ysf shows=DG_00", 0, false },
+#endif
 	{ "11 dual watch: Large text shows typed B VFO frequency", "large:on quick 7 ctx 1 vfokey",
 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	// Up / Down with nothing to step to says why
@@ -1301,6 +1335,10 @@ static const flow_t flows[] = {
 	  "shows=Can't_tune_this_frequency", 0, false },
 	{ "The warning goes once the radio tunes", "unlocked:on unlocked:off", "",
 	  "screen=home hides=Can't_tune_this_frequency", 0, false },
+	{ "Home says when a channel is outside the radio's bands", "offband:on", "",
+	  "screen=home shows=Can't_tune_this_frequency", 0, false },
+	{ "PTT refused on a channel outside the radio's bands", "offband:on ptt", "",
+	  "shows=Can't_tune_this_frequency", 0, false },
 	{ "T Home hearing another system says so", "t3 dlpos:3 t3state:other", "",
 	  "screen=home shows=Other_system hides=Searching", 0, false },
 	{ "T PTT refused for another system says so", "t3 dlpos:3 t3state:denyother", "",
@@ -1994,6 +2032,8 @@ static const flow_t ysf_dual_flows[] = {
 #define FIRST_OF_1_TRUNKED	"chkind:17,p25tr "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
 static const flow_t trunked_dual_flows[] = {
+	{ "11 dual watch: the zone's third channel is trunked", "zonesize:0,3 chkind:3,p25tr dlpos:1 wait:1000 quick 7 ctx 1", "up",
+	  "dual=1 sel=B apos=1 bpos=2 toast=Can't_watch_that_channel", 1, false },
 	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
 	  2, false },
 	{ "11 dual watch: the next channel is conventional P25", "chkind:4,p25 expect:pos=3", "quick 7",

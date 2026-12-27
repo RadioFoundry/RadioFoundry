@@ -25,7 +25,8 @@
 //                          own: +PTT=P (press), +PTT=R (release), +KEY=NN (a key event, two decimal digits), +BT MIC
 //                          (it asks whether a radio is there)
 // A link dropped (+DISC=, or +CONN= with the all-zero address) or the module restarting (+READY) clears every PTT
-// source and the Monitor key, so a link lost mid-transmission doesn't hold the transmitter on.
+// source and the Monitor key, so a link lost mid-transmission doesn't hold the transmitter on. Lost bytes let go of what
+// is held (bt_error).
 //
 // A payload is the data link's (bt_state.h bt_data_byte, bt_data_end): +ADATA a speaker mic's or a classic host's,
 // +DATA a Low Energy host's. An answer goes back in the tunnel the last payload came in (bt_at_reply_header).

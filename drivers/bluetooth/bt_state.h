@@ -226,9 +226,16 @@ static inline int8_t bt_detents(bt_t *b)
 	return d;
 }
 
-// A UART error (overrun, framing, noise): the line or payload under way is lost
+// Bytes are lost (a UART error, or a payload that stopped short), and the line or payload under way with them. They may
+// have held a release, which a module sends once: what is held is let go. A press that latches stays, as the press meant
+// to end it would key again
 static inline void bt_error(bt_t *b)
 {
+	if (!b->fob_toggle) {
+		b->fob_ptt = false;
+	}
+	b->mic_ptt = false;
+	b->monitor = false;
 	b->n = 0;
 	b->in = BT_IN_LINE;
 	b->errors++;
@@ -484,9 +491,7 @@ static inline bool bt_stalled(bt_t *b, uint32_t now, uint32_t ms)
 static inline void bt_stall(bt_t *b, uint32_t now)
 {
 	if (bt_stalled(b, now, BT_STALL_MS)) {
-		b->errors++;
-		b->n = 0;
-		b->in = BT_IN_LINE;
+		bt_error(b);
 	}
 }
 

@@ -36,6 +36,7 @@
 #define R_INT_FLAGS	0x82
 #define R_INT_CLEAR	0x83
 #define R_VOICE_ABN	0x98
+#define P2_BURST_F	0x29	// page 2, not a register: voice burst F's embedded field, 4 bytes
 
 // 0x40
 #define L2_PASSIVE	0xC3	// TX + RX enabled, timing follows received bursts
@@ -525,6 +526,12 @@ static void forget_slots(hrc6000_dmr_t *e)
 	e->cach_seen = false;
 }
 
+// An aligned start through a repeater still looking for its slot: the receiver runs on the chip's timing
+static bool tx_waiting(const hrc6000_dmr_t *e)
+{
+	return e->tx_state == TXS_START && e->tx_timing == DMR_TIMING_ALIGNED && rmo(e) && !e->tx_found;
+}
+
 // A restart at the next timeslot interrupt. One already pending keeps its reason (a requested one, or the color code
 // follow that rewrote 0x1F): a later ask in the same slot only asks for what that restart does anyway
 static void restart_ask(hrc6000_dmr_t *e, uint8_t why)
@@ -664,6 +671,10 @@ static void setup_burst(hrc6000_dmr_t *e, const dmr_tx_burst_t *b)
 			len = len < size ? len : size;
 		}
 		write_page2(e, 0x00, b->payload, len, size);
+		uint8_t f[4];
+		if (dmrFecPrivacyFieldOfHeader(kind, b->payload, b->len, f)) {
+			write_page2(e, P2_BURST_F, f, sizeof(f), sizeof(f));
+		}
 		if (kind == DMR_BURST_TERMINATOR_LC) {
 			uint8_t frame[DMR_VOICE_BYTES];
 			memcpy(frame, ambe_silence, sizeof(frame));
@@ -824,11 +835,32 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 	}
 }
 
+// One more tick of an aligned start's wait: refused once it found no slot in ALIGN_TIMEOUT_TICKS
+static bool tx_wait_over(hrc6000_dmr_t *e)
+{
+	if (++e->tx_wait <= ALIGN_TIMEOUT_TICKS) {
+		return false;
+	}
+	e->st.tx_rejected++;
+	push(e, DMR_EV_TX_REJECTED, e->tx_ts, 1);	// arg 1: no slot timing to align to
+	tx_finish(e);
+	return true;
+}
+
 static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 {
 	uint8_t next_phase = (uint8_t)((e->tick + 1u) & 1u);
 	switch (e->tx_state) {
 	case TXS_START: {
+		if (e->tx_abort_req) {
+			tx_finish(e);
+			return;
+		}
+		if (e->restart_pending && tx_waiting(e)) {
+			do_restart(e, e->restart_why);	// out of step (rx_report): the slots heard were the noise's
+			(void)tx_wait_over(e);		// a sender out of step at every tick still ends in the refusal
+			return;
+		}
 		bool go;
 		if (e->tx_timing == DMR_TIMING_ALIGNED) {
 			go = e->phase_ts[next_phase] != 0 && e->phase_ts[next_phase] == e->tx_ts;
@@ -844,10 +876,6 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 		} else {
 			go = true;	// own timing just started, or the timing we have: the next slot is ours
 		}
-		if (e->tx_abort_req) {
-			tx_finish(e);
-			return;
-		}
 		if (!go) {
 			// Nothing heard while waiting for a repeater's slot: after the restart that ends our wake-up, the HR_C5000
 			// at times hears nothing of the outbound that follows (no interrupts, 0x52 frozen) until the next restart,
@@ -860,10 +888,7 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 				e->tx_wait++;
 				return;
 			}
-			if (++e->tx_wait > ALIGN_TIMEOUT_TICKS) {
-				e->st.tx_rejected++;
-				push(e, DMR_EV_TX_REJECTED, e->tx_ts, 1);	// arg 1: no slot timing to align to
-				tx_finish(e);
+			if (tx_wait_over(e)) {
 				return;
 			}
 			set_ctl(e, rx_ctl(e));	// keep listening while waiting for our slot
@@ -1908,8 +1933,9 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	// The HR_C5000 reports data 25 ms after the tick as a rule, so its reports never count as out of step
 	if (e->timing && !at_tick && !e->sys_late && dt >= RESYNC_US && !hrc_voice_at_ticks(e->dev)) {
 		e->st.rx_out_of_step++;
-		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5)
-		if (!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) {
+		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5). At once
+		// while waiting for a repeater's slot: the wait is a slot or two, and that timing keys in the wrong one
+		if ((!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) || tx_waiting(e)) {
 			restart_ask(e, HRC6000_RS_OOS);
 			e->out_of_step_run = 0;
 		}
@@ -2783,6 +2809,9 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 				e->t_quiet = t - CARRIER_LONG_US;	// past every test against it, and no wrap (take())
 			}
 		} else if ((uint32_t)(t - e->t_carrier) < CARRIER_HOLD_US) {
+			if (!e->carrier_gaps && e->hunt_first && e->hunt_steady) {
+				e->t_hunt = t;	// the key-up is over: a superframe from its first gap (below)
+			}
 			e->carrier_gaps = true;
 		} else {
 			quiet = true;
@@ -2849,11 +2878,13 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		}
 		return;
 	}
-	// A carrier seen steady first stays a steady sender's when gaps come later (a hotspot keying per burst after its
-	// key-up): the long dwell in its family
+	// A carrier seen steady first, then with gaps, is a sender keying per burst after its key-up: a hotspot's late
+	// entry (BS) or a portable's call with a lead (MS). Its family's dwell goes on for a superframe from the first gap,
+	// so a late entry's voice A comes in it, then the direct mode. The steady dwell kept to its end lost a portable's
+	// call after a hotspot's whole; moving the dwell at the gaps lost a hotspot's late entries
 	bool to_other = e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs;
 	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_other ? HUNT_OTHER_US :
-			 e->hunt_first && e->hunt_steady ? (e->hunt_joined ? HUNT_US : HUNT_STEADY_US) :
+			 e->hunt_first && e->hunt_steady ? (e->hunt_joined || e->carrier_gaps ? HUNT_US : HUNT_STEADY_US) :
 			 !e->hunt_first ? HUNT_US :
 			 to_other ? HUNT_FIRST_MS_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
 	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on && !to_other)) {
@@ -2869,7 +2900,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		hunt_switch(e, t, true);
 		return;
 	}
-	if ((e->hunt_first && e->carrier_gaps && !e->hunt_steady) || e->hunt_other) {
+	if ((e->hunt_first && e->carrier_gaps && (!e->hunt_steady || e->hunt_bs)) || e->hunt_other) {
 		// A carrier with gaps is most often a direct-mode portable's, MS framed: the first dwells over, the direct
 		// mode for HUNT_MS_US, restarted with a burst on air, so a late entry is heard from its next voice A. Back
 		// and forth every HUNT_US, a third to most late entries lost a superframe (bench runs); a dwell back in
@@ -3028,6 +3059,10 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		if (e->dev->chip->tx_begin != NULL) {
 			e->dev->chip->tx_begin(e->dev, hrc6000_dmr_access_reg(access));
 		}
+		// No key in burst F until a PI header is sent (setup_burst): the chip sends TX RAM 0x29-0x2C as it is
+		// (modem-hrc6000.md 6.2)
+		static const uint8_t null_f[4];
+		write_page2(e, P2_BURST_F, null_f, sizeof(null_f), sizeof(null_f));
 		e->reg40 = timing == DMR_TIMING_OWN ? L2_ACTIVE : L2_PASSIVE;
 		if (timing == DMR_TIMING_OWN) {
 			w(e->dev, R_L2_CTL, L2_ACTIVE);

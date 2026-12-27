@@ -27,16 +27,16 @@
 #if CONFIG_DMR
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
-// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1656 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 500 words, 8 bytes to spare. With YSF the check finds a
-// deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
-// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1820 bytes at worst with VW. This board plays
-// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 542 words, 12 bytes to
-// spare
+// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, and the framer may search
+// its buffer once more inside that: 1712 bytes at worst (make stack-check). With the margin and AT32F43x's FPU port
+// overhead (the larger of the two this file builds on), 514 words, 8 bytes to spare. With YSF the check finds a deeper
+// chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM path
+// (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1988 bytes at worst. This board plays the frames
+// on the baseband instead (voice_play_modem), but the check can't rule the sink out: 568 words
 #if CONFIG_YSF
-#define MODEM_TASK_STACK	542
+#define MODEM_TASK_STACK	568
 #elif CONFIG_AIR
-#define MODEM_TASK_STACK	500
+#define MODEM_TASK_STACK	514
 #else
 #define MODEM_TASK_STACK	352
 #endif
@@ -144,13 +144,9 @@ __attribute__((hot)) static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *
 	return n;
 }
 
-// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
-// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
-static void hpi_reset(void *ctx)
+// Supply off and every line low: before a power-up, and for the standby (power_d578uv.c)
+void d578uv_modem_off(void)
 {
-	(void)ctx;
-	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
-	// (the GPIO reset state floats the supply enable and may leave it on)
 	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_HPI_CS, false, false);
 	mcu_pin_out(PIN_HPI_WR, false, false);
@@ -161,8 +157,19 @@ static void hpi_reset(void *ctx)
 	mcu_pin_out(PIN_SCT_PIO1, false, false);
 	mcu_pin_out(PIN_SCT_PC7, false, false);
 	mcu_pin_out(PIN_SCT_PC6, false, false);
+	mcu_pin_in(PIN_HPI_HOBI, MCU_PULL_DOWN);
 	data_dir(true);
 	mcu_port_put(HPI_DATA_PORT, 0, (uint16_t)(0xFFu << HPI_DATA_SHIFT));
+}
+
+// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
+// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
+static void hpi_reset(void *ctx)
+{
+	(void)ctx;
+	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
+	// (the GPIO reset state floats the supply enable and may leave it on)
+	d578uv_modem_off();
 	hal_delay_ms(SUPPLY_OFF_MS);
 	data_dir(false);
 	mcu_pin_out(PIN_SCT_ENABLE, true, false);

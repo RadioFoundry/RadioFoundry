@@ -640,7 +640,7 @@ A bundle can hold both codeplugs, the stock one and RadioFoundry's:
 
 | Codeplug | Where the page reads it |
 |---|---|
-| RadioFoundry's | The Tools page's `backup-to-image` (`codeplug.js`) and the Codeplug Editor's open (`editor/files.js`): the `spi-flash` part, from address 0 |
+| RadioFoundry's | The Tools page's `backup-to-image` and `backup-to-image-keys` (`codeplug.js`) and the Codeplug Editor's open, both through `codeplug/open.js`: the `spi-flash` or `c7000-data` part, at the board's `codeplug.base` ([codeplug-editor.md](codeplug-editor.md#codeplug-files)). Not from an SPI NAND's part |
 | A stock TYT-family codeplug | The same, converted by `codeplug/stock_tyt.js` ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
 | A stock Baofeng codeplug with a spec in `docs/spec/` | The same, converted by `codeplug/stock_baofeng.js` (the first 84 channels) |
 | A stock AnyTone codeplug (SPI NAND) | Not in a bundle: read in the radio's PC mode before the install (above) |
@@ -1188,8 +1188,9 @@ steps ([installing](../user/02-installing.md#windows-the-bootloader-driver)), op
 bootloader once, and again with any failed connect: without the driver Chrome either doesn't list the bootloader or
 can't open it. The device name comes from `[flash.dfu] product` in the board's `board.toml`.
 
-Firefox has Web Serial but no WebUSB: radios that install over the programming cable install as in Chrome, and the
-start page warns (`flash.support.usb`, a warning, not an error) that radios installing over USB (DFU) need another
-browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and
-that step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in
+Firefox has Web Serial (from version 151, on a computer) but no WebUSB: radios without a USB bootloader install as in
+Chrome, after the user accepts the site permission add-on Firefox generates for the page. The start page warns
+(`flash.support.usb`, a warning, not an error) that writing firmware through a USB bootloader (DFU) needs another
+browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and an
+installation step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in
 `manual.js`; each step checks its own API with `missingApi`.

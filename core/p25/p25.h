@@ -108,6 +108,11 @@ uint16_t p25_ldu_voice_sym(uint8_t n);
 #define P25_LCF_UNIT		0x03
 #define P25_LCF_RELEASE		0x4F	// call termination / cancellation (TIA-102.AABF 7.3.8): the channel is released
 #define P25_TGID_EVERYONE	0xFFFFu	// the talk group every radio takes
+// Whether a call to group address addr belongs to a receiver on tg (alias: a supergroup it also takes, or 0)
+static inline bool p25_group_match(uint32_t addr, uint16_t tg, uint16_t alias)
+{
+	return addr == tg || addr == P25_TGID_EVERYONE || (alias && addr == alias);
+}
 typedef struct {
 	uint8_t lcf;
 	uint8_t mfid;
