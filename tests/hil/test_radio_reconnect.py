@@ -139,7 +139,8 @@ def test_reconnect_waits_for_first_draw(bench, monkeypatch):
 @pytest.mark.parametrize("reopen,interrupted", [(False, False), (True, False), (True, True)],
                          ids=["same-link", "reopened-link", "interrupted-after-reopen"])
 @pytest.mark.parametrize("rx_tone,tx_tone", [("dcs:23", "ctcss:1000"), ("none:0", "none:0")])
-def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrupted, rx_tone, tx_tone):
+@pytest.mark.parametrize("digital", [False, True], ids=["left-in-fm", "left-in-p25"])
+def test_vfo_session_restores_the_frequency(bench, monkeypatch, digital, reopen, interrupted, rx_tone, tx_tone):
     saved = {"vfo": "1", "mode": "dmr", "rx_hz": "446500000", "ch.tx_tone": tx_tone, "ch.rx_tone": rx_tone}
     state = saved.copy()
 
@@ -161,8 +162,9 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             self.write("mode", mode)
 
         def tone(self, which, kind, value):
-            key = {1: "ch.tx_tone", 2: "ch.rx_tone"}[which]
-            self.write(key, f"{kind}:{value}")
+            if state["mode"] == "fm":       # the radio takes a tone only in FM
+                key = {1: "ch.tx_tone", 2: "ch.rx_tone"}[which]
+                self.write(key, f"{kind}:{value}")
 
         def vfo(self, on):
             self.write("vfo", "1" if on else "0")
@@ -174,6 +176,8 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             assert state["mode"] == "fm" and state["ch.tx_tone"] == state["ch.rx_tone"] == "none:0"
             r.link.vfo_set(hz + 12500)
             r.link.tone(2, "ctcss", 1000)
+            if digital:
+                r.link.dmr_fields(mode="p25")
             r.link.vfo(False)
             if reopen:
                 r.reconnect(timeout=1)
