@@ -4,8 +4,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fakeC7000Options } from "../static/js/flasher/fakec7000.js";
 import { El, c7ui, json, fb, radio, Stub, twoChip, installImage, twoChipHost, TWO, BOARDS, secondCard, twoChips,
-	buttons, until, bothComplete } from "./c7000uihost.mjs";
+	buttons, until, bothComplete, FakeC7000, c7000Simulation, stubImage } from "./c7000uihost.mjs";
 
 test("done step: what the backup holds, by what was on the radio before the install", async (t) => {
 	const { FakeVersionRadio } = await import("../static/js/flasher/fake.js");
@@ -225,6 +226,106 @@ test("a receiver whose installation stopped part way: a backup that can't be rea
 		assert.ok(reads.some(([, a, b]) => b - a === 0x1000), "the calibration is read by itself");
 		assert.equal(/does not change the calibration on the radio/.test(box.textContent), !cal);
 	}
+});
+
+// The backup reads what each board's profile names and nothing else: a data memory the radio has, inside its size
+test("the factory calibration is saved from where each board keeps it, by itself, with the whole data memory and blank", async (t) => {
+	const made = URL.createObjectURL;
+	URL.createObjectURL = () => "blob:test";
+	t.after(() => { URL.createObjectURL = made; });
+	globalThis.location ??= { origin: "http://localhost" };
+	for (const [id, lay] of Object.entries(fb.c7000.boards)) for (const [whole, blank] of [[false, false], [true, false], [false, true]]) {
+		if (whole && lay.data_flash === false) continue;	// 256 MB
+		const { state, session } = twoChipHost();
+		c7ui.writeView();
+		state.chain = null;
+		state.task = "update";
+		state.updateBackup = true;
+		state.radio = { ...radio, id, flash: { ...radio.flash, board: id, second: undefined }, backup: { ...radio.backup, spi_size: 0x200000 } };
+		state.c7 = { ...session(), analysis: null, decision: null, rfoundry: { git: "t" } };
+		state.c7want = { progmem: false, cal: true, q128: whole };
+		state.data.site = { git: "t" };
+		const cal = lay.calibration, reads = [];
+		const at = cal.data ?? cal.nand ?? 0x7C000;
+		const mem = (m, a) => {		// one 4 KB sector as the radio holds it
+			const d = new Uint8Array(0x1000).fill(0xFF);
+			if (!blank && a === at && m === (cal.nand === undefined ? "q128" : "nand") || (!blank && m === "progmem" && a === cal.progmem)) {
+				d.fill(0x33);
+				if (cal.magic) d.set(new TextEncoder().encode(cal.magic));
+				if (cal.page_id !== undefined) d[0xFFF] = cal.page_id;
+			}
+			return d;
+		};
+		Object.assign(state.c7.stub, { size: { q128: 0x200000 }, sums: async () => ({}), committed: async () => true, attach: async () => ({}), drain: async () => true,
+			dump: async (m, a, b) => {
+				assert.ok(a >= 0 && a < b && b <= (m === "q128" ? 0x200000 : m === "nand" ? 0x10000000 : lay.progmem_size), `${id}: a read of ${m} from ${a} to ${b}`);
+				assert.equal(m === "nand", m !== "progmem" && lay.data_flash === false, `${id}: a read of ${m}`);
+				if (b - a !== lay.slot[1] - lay.slot[0]) reads.push([m, a, b]);	// the codec slot is read every time
+				const out = new Uint8Array(b - a);
+				for (let o = 0; o < b - a; o += 0x1000) out.set(mem(m, a + o), o);
+				return out;
+			} });
+		const forwards = [];
+		state.forward = (b) => forwards.push(b);
+		const box = c7ui.checkView();
+		[forwards.at(-1)].flat()[0].click();
+		await until(() => `${id}: ${box.textContent}`, () => (/Reading stopped/.test(box.textContent) || state.c7.calCopies) && !state.c7.reading);
+		assert.doesNotMatch(box.textContent, /Reading stopped/, id);
+		assert.equal(state.c7.calFound, !blank, `${id}: found`);
+		if (cal.nand === undefined) assert.deepEqual(reads, [["q128", ...(whole ? [0, 0x200000] : cal.area ? [0, cal.area] : [at, at + 0x1000])]], id);
+		if (blank) {	// said, and a sector of its own is saved as it is
+			assert.match(box.textContent, /not found at the expected location/, id);
+			assert.equal(state.c7.calCopies.length, cal.area ? 0 : cal.nand === undefined ? 1 : 2, id);
+			continue;
+		}
+		assert.ok(state.c7.backupSaved, `${id}: the calibration is in a backup file`);
+		assert.equal(state.c7.calCopies.length, cal.nand === undefined ? 1 : 2, id);
+		assert.equal(state.c7.calCopies[0].addr, at, id);
+		assert.ok(state.c7.calCopies.every((p) => p.data.length === 0x1000 && p.data[0x100] === 0x33), `${id}: the calibration's own bytes`);
+	}
+});
+
+// A first install's backup through the real loader code, on a simulated radio with the board's own memories
+const alone = json("radios.json").radios.filter((r) => fb.c7000.boards[r.id]?.calibration.data !== undefined);
+for (const card of alone) for (const broken of [false, true]) test(`first install, ${card.id}: ${broken ? "a calibration that can't be read stops it before any write" : "the calibration's sector is in the backup, and nothing is written"}`, async (t) => {
+	const made = URL.createObjectURL;
+	URL.createObjectURL = () => "blob:test";
+	t.after(() => { URL.createObjectURL = made; });
+	globalThis.location ??= { origin: "http://localhost" };
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	const lay = fb.c7000.boards[card.id], at = lay.calibration.data;
+	const sim = await c7000Simulation(fb.c7000, card.id, 7000, card);
+	const r = new FakeC7000({ ...fakeC7000Options(card, fb), progmem: sim.progmem.slice(), speed: 2000, romWindow: 400, bootTime: 200 });
+	t.after(() => { r.powerOff(); r.stop(); });
+	setTimeout(() => r.powerOn(), 20);
+	const st = new Stub(r.stream, { log() {} });
+	await st.waitForRom(5000);
+	await st.loadThroughRom(c7ui.stubFor(fb.c7000, card.id, stubImage.image), stubImage.load);
+	await st.configure({ ...lay.stub_board, protect: lay.protect || [], rom_entry: lay.rom_entry }, c7ui.ledFor(fb.c7000, card.id));
+	Object.assign(st.size, { progmem: lay.progmem_size, q128: card.backup.spi_size });	// as the connect step sets them
+	const progmem = r.progmem.slice(), data = r.q128.slice();
+	if (broken) {
+		const dump = st.dump.bind(st);
+		st.dump = (mem, a, ...rest) => (mem === "q128" ? Promise.reject(new Error("no clean read after 7 tries")) : dump(mem, a, ...rest));
+	}
+	const forwards = [];
+	const state = { radio: card, task: "install", step: 3, forward: (b) => forwards.push(b), data: { fb, radios: [card], site: { git: "t" } }, fakeC7: r,
+		firmware: { image: new Uint8Array(8192), source: "t", manifest: { version: "t" } } };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, next() {}, back() {}, flashStarted: () => 0, flashFinished() {},
+		flashMark() {}, noteReadout: async () => {}, errorText: (e) => e.message, stepName: () => "check" });
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: r.stream, stub: st, how: "rom", replaced: false, rfoundry: null };
+	const box = c7ui.checkView();
+	[forwards.at(-1)].flat()[0].click();
+	const c = state.c7;
+	await until(() => box.textContent, () => !c.reading && (/Reading stopped/.test(box.textContent) || c.analysis), 60000);
+	assert.equal(/Reading stopped: no clean read/.test(box.textContent), broken, box.textContent);
+	assert.ok(!/NAND/.test(box.textContent), box.textContent);
+	assert.deepEqual(buttons(forwards).includes("Continue"), false, "nothing goes on by itself");
+	if (broken) assert.ok(!c.analysis && !c.backupSaved);
+	else assert.deepEqual([c.calFound, c.calCopies.map((p) => [p.what, p.addr]), Buffer.compare(c.calCopies[0].data, data.subarray(at, at + 0x1000))],
+		[true, [["c7000-calibration", at]], 0]);
+	assert.equal(r.writes || 0, 0);
+	assert.ok(Buffer.compare(r.progmem, progmem) === 0 && Buffer.compare(r.q128, data) === 0, "the radio is as it was");
 });
 
 test("original firmware is never taken for a stopped installation: its backup still has to work", async () => {
