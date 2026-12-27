@@ -247,8 +247,9 @@ class Site:
 		many = len(self.i18n.languages) > 1
 		# a compact menu (details: works without script). Each link carries its language's own words for the
 		# first-visit hint (static/js/langhint.js), which offers that language in that language
-		langs = ('<details class="lang-switch"><summary aria-label="%s" title="%s">%s</summary><nav aria-label="%s">%s</nav>'
-			 '</details>' % (html.escape(self.t(lang, "nav.languages")), html.escape(self.t(lang, "nav.languages")),
+		langs = ('<details class="lang-switch"><summary aria-label="%s: %s" title="%s">%s</summary><nav aria-label="%s">%s</nav>'
+			 '</details>' % (html.escape(self.t(lang, "nav.languages")), html.escape(meta["code"].upper()),
+					 html.escape(self.t(lang, "nav.languages")),
 					 html.escape(meta["code"].upper()), html.escape(self.t(lang, "nav.languages")), "".join(
 			'<a href="%s%s%s"%s lang="%s" hreflang="%s" data-hint="%s" data-go="%s" data-no="%s">%s</a>' % (
 				root, self.i18n.prefix(l["code"]), rel, ' aria-current="true"' if l["code"] == lang else "",

@@ -143,3 +143,23 @@ test("another codeplug gets a table of its own: no selection or sorting of the l
 	assert.notEqual(p.S.grid, first);
 	assert.notEqual(p.S.grid.g, first.g);
 });
+
+// What a screen reader says for each row's checkbox and edit button: the row's own name
+const rowNames = (p) => p.root.querySelectorAll("tbody tr").filter((r) => r.querySelector("td.grid-check")).map((r) => [
+	r.querySelector("td.grid-check input").attrs["aria-label"], r.querySelector("td.grid-open button").attrs["aria-label"]]);
+
+test("each row's checkbox and edit button name the row", async () => {
+	const p = await openEditor();
+	await p.open("a.bin", A());
+	p.tab("Channels");
+	const names = p.model.channels.map((c) => c.name);
+	assert.ok(names.length > 1);
+	assert.deepEqual(rowNames(p), names.map((n) => [`Select ${n}`, `Edit ${n}`]));
+	assert.equal(new Set(rowNames(p).flat()).size, 2 * names.length, "no two alike");
+	p.set(p.model.channels[0], "name", "Renamed");
+	assert.deepEqual(rowNames(p)[0], ["Select Renamed", "Edit Renamed"]);
+	p.model.channels[1].name = "";
+	p.tab("Zones");
+	p.tab("Channels");
+	assert.deepEqual(rowNames(p)[1], ["Select #2", "Edit #2"]);
+});

@@ -87,6 +87,13 @@ export class Grid {
 		return v == null ? "" : String(v);
 	}
 
+	// What a row's checkbox and edit button are called: its name, else its place in the table ("#3"). Every row having
+	// the same "Select row" and "Edit" told a screen reader user nothing about which one they were on
+	rowName(r, i) {
+		const c = this.columns.find((x) => x.key === "name");
+		return (c && this.text(c, r).trim()) || `#${i + 1}`;
+	}
+
 	render() {
 		this.view = this.shown();
 		const all = h("input", {
@@ -105,8 +112,9 @@ export class Grid {
 		}));
 		const body = h("tbody");
 		this.view.forEach((r, i) => {
+			const name = this.rowName(r, i), open = this.t("editor.grid.open", { name });
 			const check = h("input", {
-				type: "checkbox", "aria-label": this.t("editor.grid.select_row"),
+				type: "checkbox", "aria-label": this.t("editor.grid.select_row", { name }),
 				onchange: (e) => {
 					e.target.checked ? this.selected.add(r) : this.selected.delete(r);
 					tr.classList.toggle("selected", e.target.checked);
@@ -115,7 +123,7 @@ export class Grid {
 			});
 			check.checked = this.selected.has(r);
 			const tr = h("tr", { "data-i": i, class: this.selected.has(r) ? "selected" : "" }, h("td", { class: "grid-check" }, check));
-			if (this.onOpen) tr.append(h("td", { class: "grid-open" }, h("button", { type: "button", class: "btn-quiet", "aria-label": this.t("editor.grid.open"), title: this.t("editor.grid.open"), onclick: () => this.onOpen(r) }, pencil())));
+			if (this.onOpen) tr.append(h("td", { class: "grid-open" }, h("button", { type: "button", class: "btn-quiet", "aria-label": open, title: open, onclick: () => this.onOpen(r) }, pencil())));
 			this.columns.forEach((c, j) => {
 				// locked for this row only (another mode's field, a system's frequencies): grayed as not applying
 				const na = typeof c.readOnly === "function" && c.readOnly(r);
