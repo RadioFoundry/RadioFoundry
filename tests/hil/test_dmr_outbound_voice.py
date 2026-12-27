@@ -358,7 +358,7 @@ def _run_change(radio, bench, pytestconfig, radio_ts, change, leave=None, monito
         latch = _hear_all(radio, monitor or not listened)
         try:
             with radio.voice_copy() as played, bench.lease():
-                keys += [played, "voice.rx_repeats"]
+                keys += [played, "voice.rx_repeats", "voice.rx_bad"]
                 job, t0 = _send_outbound(radio, bench, freq, cc, seconds, voice)
                 if leave:
                     leave(radio)
@@ -390,7 +390,7 @@ def _run_change(radio, bench, pytestconfig, radio_ts, change, leave=None, monito
             skip("bench", "the bench board can't push voice on an outbound (unsupported)")
         raise AssertionError(f"the bench job ended with {job.returncode}: {text[-400:]}")
     d = counter_deltas(before, after, keys)
-    d["played"] = d.pop(played)
+    d["played"] = d.pop(played) - (d["voice.rx_bad"] if played == "voice.rx_in" else 0)
     print(f"after the change: {d}; joined {'%.2f s' % joined if joined is not None else 'never'}; "
           f"{left:.0f} bursts left")
     return d, joined, left, calls, _records(job)

@@ -12,6 +12,7 @@ FRAME_S = 0.020
 JOIN_S = 1.5        # a call joined after its start plays, and shows its talker, within this
 SETTLE_S = 0.6      # after leaving a call or its end: the voice queue (160 ms) and the display's last update
 CLOCK_S = 0.3       # how far the bench's clock may be from the host's: from the key-up to the "started" line
+JUDGED_S = 0.5      # the least of a call that is judged
 PLAYED_MIN, PLAYED_SLACK = 0.85, 4     # of the voice frames due in a window, less a burst: its ends fall inside one
 REPEATS_MAX = 0.2   # of the frames played, the same as the one before: stale voice bytes, or a modem's filler. A modem
                     # that shows a call and decodes none of it hands over one frame again and again, at the full rate
@@ -145,6 +146,19 @@ def case_calls(case, tg=9, slot_b=1, chans=("a", "b"), talkers=(SRC_A, SRC_B, SR
 def end_s(calls):
     """When every call has ended and the radio has settled, headers and terminators of any mode included"""
     return max(c.start_s + c.frames * FRAME_S for c in calls) + 1.0
+
+
+def in_time(changes, calls, lead_s):
+    """changes, [(due, confirmed, channel)]: each was confirmed early enough to hear a call that was still on the air
+    when it was due. Else judge() would find that call over and nothing to check. The failures"""
+    leads = lead_s if isinstance(lead_s, dict) else {c.chan: lead_s for c in calls}
+    bad = []
+    for due, done, chan in changes:
+        for c in calls:
+            if c.chan == chan and due < c.voice_s(leads[chan])[1] < done + JOIN_S + CLOCK_S + JUDGED_S:
+                bad.append(f"the change to {chan} due at {due:.1f} s was came at {done:.1f} s: too late to hear the "
+                           f"call from {c.src}")
+    return bad
 
 
 def judge(samples, calls, stays, lead_s, end, seen=()):

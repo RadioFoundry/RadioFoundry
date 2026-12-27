@@ -140,6 +140,8 @@ def radio(pytestconfig):
         run.firmware_seen(dict(r.version()))
     if r.auto_lock_off():
         print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
+    if r.voice_copy_left():
+        print("rfoundry-hil: the modem's voice copy was on (a run cut short): set back to off")
     lang = r.language_english()
     if lang:
         print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")

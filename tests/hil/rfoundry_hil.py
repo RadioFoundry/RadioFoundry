@@ -634,20 +634,33 @@ class Radio:
         voice.rx_peak). One whose modem plays the voice itself counts bursts whether voice comes or not, so its modem
         copies the frames it demodulated (the voice_copy setting, debuglink.md 3.8) into voice.rx_in. A modem that
         decodes none of a call still hands over frames at the full rate, the same one again and again: only the new
-        ones, less voice.rx_repeats, prove voice, and the speech sent must not be a tone or silence. They prove what the
+        ones, less voice.rx_repeats and voice.rx_bad (past correction), prove voice, and the speech sent must not be a tone or silence. They prove what the
         modem had for its decoder, not what the decoder or the speaker did"""
         v = self.view(["dmr"])
         if v.get("dmr.modem_voice") != "1":
-            assert v.get("dmr.codec") == "1", "no vocoder merged in this firmware (dmr.codec=0): DMR voice plays nothing"
+            if v.get("dmr.codec") != "1":
+                skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): DMR voice plays nothing")
             yield "voice.rx_frames"
             return
         assert "dmr.voice_copy" in v, "the modem plays the voice, and this firmware has no voice copy to check it with"
-        self.link.setting("voice_copy", 1)
         try:
-            self.wait_for(lambda x: x.get("dmr.voice_copy") == "1", sections=("dmr",), what="the modem's voice copy")
+            self._voice_copy_set(True)
             yield "voice.rx_in"
         finally:
-            self.link.setting("voice_copy", 0)
+            self._voice_copy_set(False)
+
+    def _voice_copy_set(self, on):
+        self._req_until(lambda: self.link.setting("voice_copy", int(on)),
+                        lambda x: x.get("dmr.voice_copy") == ("1" if on else "0"), "the modem's voice copy " +
+                        ("on" if on else "off"), sections=("dmr",))
+
+    def voice_copy_left(self):
+        """Turn off a voice copy that a run cut short left on: the radio's own calls carry no speech with it. True
+        when there was one"""
+        left = self.view(["dmr"]).get("dmr.voice_copy") == "1"
+        if left:
+            self._voice_copy_set(False)
+        return left
 
     def data_view(self):
         """The dmr_data and dmr_data_stats view sections, numbers as ints (state names stay strings)."""
@@ -2060,6 +2073,9 @@ class SdrBench:
         key-up, "hex": its symbols, and its shape, baud, dev_hz, clip_hz}: calls on two channels at once, or one that
         starts later. tx_start's job, each frequency checked and claimed as its own. One signal from the key-up on goes
         out on any board that sends FSK4 symbols; more need one that sends I/Q (skip otherwise)."""
+        lasts = max(c.get("start_s", 0) + 2 * len(c["hex"]) / c.get("baud", 4800) for c in carriers)
+        if lasts > self.max_key_s(lasts):
+            skip("bench", f"the signals last {lasts:.1f} s, and the bench board keys for {self.max_key_s(lasts):.1f} s")
         max_s = self.max_key_s(max_s)
         first = carriers[0]["freq"]
         if len(carriers) == 1 and not carriers[0].get("start_s"):

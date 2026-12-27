@@ -135,7 +135,7 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out);
 // racing the reset may survive it
 void ambeVoiceResetStats(void);
 #if RFOUNDRY_PACKET_MODEM
-// Count a frame the modem plays itself (radio_set_voice_copy) in rx_in, rx_bad, rx_bit_errors and rx_repeats, without
+// Count a frame the modem plays itself (radio_req_voice_copy) in rx_in, rx_bad, rx_bit_errors and rx_repeats, without
 // queuing it. Call task, in place of the sink
 void ambeVoiceRxCount(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES]);
 #endif

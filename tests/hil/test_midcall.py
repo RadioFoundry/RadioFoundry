@@ -275,7 +275,10 @@ class Sampler:
                 shown = v.get(src) if m == "ysf" else as_int(v.get(src))
                 live = played
                 peak = as_int(v.get(self.peaks[m])) if self.peaks[m] else None
-        voice = sum(as_int(v.get(k)) or 0 for k in {self.keys[m] for m in self.modes})
+        counts = {self.keys[m] for m in self.modes}
+        voice = sum(as_int(v.get(k)) or 0 for k in counts)
+        if "voice.rx_in" in counts:         # the modem's copy counts the frames past correction too: no voice
+            voice -= as_int(v.get("voice.rx_bad")) or 0
         return midcall.Sample(t, voice, as_int(v.get("voice.rx_repeats")) or 0, peak, shown, live)
 
 
@@ -286,7 +289,7 @@ def _run(tune, bench, pytestconfig, calls, on, start, actions, modes=("dmr",), l
     end = midcall.end_s(calls)
     lead = lead or SPEECH_AFTER_S[modes[0]]
     carriers = _signals(tune, pytestconfig, calls, on, end + 0.2)
-    samples, stays, now, since = [], [], start, 0.0
+    samples, stays, changes, now, since = [], [], [], start, 0.0
     with tune.radio.voice_copy() if "dmr" in modes else contextlib.nullcontext(_counter(tune.radio)) as counter, \
             bench.lease():
         sampler = Sampler(tune.radio, modes, counter)
@@ -296,17 +299,20 @@ def _run(tune, bench, pytestconfig, calls, on, start, actions, modes=("dmr",), l
         while time.monotonic() - t0 < end + 0.5:
             samples.append(sampler.read(t0))
             if todo and samples[-1].t >= todo[0][0]:
-                _, act, hears = todo.pop(0)
+                due, act, hears = todo.pop(0)
                 left = time.monotonic() - t0
                 act()
+                changes.append((due, time.monotonic() - t0, hears))
                 if hears != now:
                     stays.append((since, left, now))
                     now, since = hears, time.monotonic() - t0
         stays.append((since, end + 0.5, now))
-        tx.wait(end + 30)
+        done = tx.wait(end + 30)
+    assert not done.get("cut"), f"the bench cut its transmission: {done}"
+    assert not todo, f"the changes took so long that {len(todo)} never ran: {changes}"
     print(f"\n{len(samples)} samples; " + "; ".join(f"{a:.2f}-{b:.2f} s: {c}" for a, b, c in stays) + "; calls "
           + ", ".join(f"{c.src} on {c.chan} at {c.start_s} s" for c in calls))
-    bad = midcall.judge(samples, calls, stays, lead, end, seen)
+    bad = midcall.in_time(changes, calls, lead) + midcall.judge(samples, calls, stays, lead, end, seen)
     if bad:
         last = None
         for s in samples:       # what the radio showed, at each change, with the voice frames by then

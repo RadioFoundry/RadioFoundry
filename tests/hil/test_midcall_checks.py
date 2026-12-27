@@ -100,6 +100,16 @@ def test_a_call_never_heard_fails(case):
     assert midcall.judge(samples, calls, stays, LEAD, end)
 
 
+def test_a_change_confirmed_too_late_fails():
+    """judge() finds nothing to check when the call is over by the time the radio got there"""
+    calls = midcall.case_calls("idle_active")
+    assert midcall.in_time([(6.5, 6.9, "b")], calls, LEAD) == []
+    assert midcall.in_time([(6.5, 14.0, "b")], calls, LEAD)
+    assert midcall.in_time([(6.5, 14.0, "a")], calls, LEAD) == []       # no call there
+    ended = midcall.case_calls("away_back_ended")
+    assert midcall.in_time([(8.5, 8.9, "a")], ended, LEAD) == []        # the first call ended before the change
+
+
 def test_too_few_samples_fail():
     samples, calls, stays, end = run("active_active", step=2.0)
     assert any("too few" in b for b in midcall.judge(samples, calls, stays, LEAD, end))
