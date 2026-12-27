@@ -183,6 +183,7 @@ int main(void)
 	test_start_muted();
 	test_stays_off();
 	test_chips_off();
+	CHECK(d578uv_power.remember_off);	// "off" is a standby, so the core keeps it across the supply
 	test_wake();
 	if (failures) {
 		printf("%d failures\n", failures);

@@ -336,6 +336,9 @@ switched rail (PE0) carries the RF chips, the backlight and part of the audio. T
    The shift register's latch line stays high, which keeps its outputs off. The hand microphone's lines keep their
    levels: whether the microphone keeps its supply in the standby isn't known.
 
+The switch-off is remembered ([radio-features.md](radio-features.md) 5.5): when the supply goes and comes back, the
+radio starts, reads that and goes back to standby.
+
 The second-stage bootloader (GD32 builds) keeps the baseband's supply off from its first step, because the enable floats
 after a reset. Its own switch-off, with no application to start, turns the rail off and drives the chip selects low. It
 ends when a USB cable is plugged in, not with the power button ([fota.md](fota.md)).
