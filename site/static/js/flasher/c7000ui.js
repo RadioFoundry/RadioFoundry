@@ -562,7 +562,9 @@ async function reopenCable(c) {
 	c.stuck = 0;
 	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
 	c.cablePort ??= c.stream?.port;		// the radio's own, not another one a try opened
-	const ports = await returnedPorts(CABLES, { port: c.cablePort, info: c.portInfo || {} });
+	// one picked from every serial port may not be in CABLES
+	const filters = c.portInfo?.usbVendorId ? [c.portInfo] : CABLES;
+	const ports = await returnedPorts(filters, { port: c.cablePort, info: c.portInfo || {} });
 	if (!ports.length) throw new Error("the cable's port is not back yet");
 	c.reopens = (c.reopens ?? -1) + 1;
 	c.stream = await SerialStream.open(ports[c.reopens % ports.length]);
