@@ -332,6 +332,9 @@ void hrc7000_fm_idle(hrc7000_t *d)
 	}
 	hrc7000_tx_tone(d, 0, 0);
 	hrc7000_wr(d, C7_FM_PTT, 0);
+	if (d->ctcss_back) {	// the receive copy may have stopped as the bit went off (8.2): on again, it runs
+		hrc7000_wr(d, C7_FM_MOD, hrc7000_rd(d, C7_FM_MOD) | FM_MOD_CTCSS);
+	}
 	hrc7000_audio_bits(d, 0, C7_AUDIO_FM_PLAY);
 }
 
@@ -370,7 +373,11 @@ uint32_t hrc7000_user_ctcss(uint16_t hz_x10)
 
 void hrc7000_set_subtone(hrc7000_t *d, bool tx, hrc7000_tone_t type, uint16_t value)
 {
-	uint32_t mod = hrc7000_rd(d, C7_FM_MOD) & ~(FM_MOD_CTCSS | FM_MOD_CDCSS | FM_MOD_CDCSS_TX_INV | FM_MOD_CDCSS_RX_INV);
+	uint32_t mod = hrc7000_rd(d, C7_FM_MOD);
+	if (mod & FM_MOD_CTCSS) {
+		d->ctcss_back = true;	// cleared here, maybe while the modem still ends the last tone
+	}
+	mod &= ~(FM_MOD_CTCSS | FM_MOD_CDCSS | FM_MOD_CDCSS_TX_INV | FM_MOD_CDCSS_RX_INV);
 	if (type == HRC7000_TONE_CTCSS) {
 		uint8_t addr = hrc7000_ctcss_addr(value);
 		uint32_t a = hrc7000_rd(d, C7_CTCSS_ADDR);

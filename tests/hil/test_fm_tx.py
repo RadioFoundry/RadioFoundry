@@ -15,7 +15,8 @@ Pass criteria:
 - test_fm_tx_ctcss: at least one keyed segment; CTCSS 100.0 Hz decoded within 0.5 Hz; tone deviation 200-900 Hz at
   12.5 kHz; |carrier offset| < --max-foff Hz (default 500; the board takes its crystal out itself and the limit adds
   its correction's tolerance at the frequency, freq_tol_hz).
-- test_fm_tx_ctcss_then_p25: after a 1 s over with CTCSS 100.0 Hz, the VFO goes to P25, and its receive has samples.
+- test_fm_tx_ctcss_then_p25: after a short over with CTCSS 100.0 Hz, or that and one without a tone right after it,
+  the VFO goes to P25, and its receive has samples.
 - test_fm_tx_dcs: DCS D023N decoded with the right polarity (an inverted code fails); deviation 150-900 Hz at 12.5 kHz;
   the board heard the 134.4 Hz turn-off tail after PTT release (its analysis needs about 125 ms of it, so this no
   longer times the tail).
@@ -102,6 +103,16 @@ def set_fm(radio, wide, kind, value):
                    what=f"bandwidth {want_bw}, TX tone {want_tone}")
 
 
+def key_briefly(radio, what):
+    radio.link.ptt(True)
+    try:
+        radio.wait_for(lambda v: v.get("state") == "tx", timeout=2, what=what)
+        time.sleep(0.5)
+    finally:
+        radio.link.ptt(False)
+    radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+
+
 def key_and_check(radio, sdr_bench, pytestconfig, bw_khz, ctcss=None, dcs=None, key=None, seconds=PTT_S + 5,
                   tones=False, dtmf=False):
     """The board measures while key() keys the radio (default: PTT for PTT_S); one segment and the carrier checked.
@@ -145,17 +156,17 @@ def test_fm_tx_ctcss(fm_vfo, sdr_bench, pytestconfig):
 @pytest.mark.feature("p25", "subtone")
 @pytest.mark.radio_tx
 @pytest.mark.needs_switch("VFO", "FM", "SUBTONE", "P25")
-def test_fm_tx_ctcss_then_p25(fm_vfo):
+@pytest.mark.parametrize("then", ["nothing", "no_tone"])
+def test_fm_tx_ctcss_then_p25(fm_vfo, then):
     if "P25" not in fm_vfo.features():
         skip("not_built", "built without CONFIG_P25")
     set_fm(fm_vfo, False, "ctcss", 1000)
-    fm_vfo.link.ptt(True)
-    try:
-        fm_vfo.wait_for(lambda v: v.get("state") == "tx", timeout=2, what="keyed with CTCSS")
-        time.sleep(0.5)
-    finally:
-        fm_vfo.link.ptt(False)
-    fm_vfo.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+    key_briefly(fm_vfo, "keyed with CTCSS")
+    if then == "no_tone":	# at once: the modem may still be ending the tone
+        t0 = time.monotonic()
+        fm_vfo.link.tone(1, "none", 0)
+        key_briefly(fm_vfo, "keyed without a tone")
+        print(f"the second over ended {time.monotonic() - t0:.2f} s after the first")
     try:
         fm_vfo.link.dmr_fields(mode="p25")
         fm_vfo.wait_for(lambda v: v.get("p25.on") == "1", 3.0, sections=("p25",), what="P25 running on the VFO")
