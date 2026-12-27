@@ -2,6 +2,7 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """midcall.py's runs and checks on made-up radios (no radio, no bench): every run passes on a radio that behaves, and a
 fault fails the steps it is in, by name, and no other. A call shown with no voice above all."""
+import itertools
 import os
 import sys
 
@@ -225,6 +226,19 @@ def test_the_bench_can_send_it(name):
     """At most a minute in one keying and 8 carriers, no two calls on one slot or in one digital channel at once"""
     run = RUNS[name]
     assert run.end <= 40 and len(run.calls) <= 8 and [s.at for s in run.steps] == sorted(s.at for s in run.steps)
+    _sendable(run)
+
+
+def test_the_bench_can_send_the_modes_a_radio_has():
+    """... whichever modes the radio lacks"""
+    for n in range(5):
+        for missing in itertools.combinations(("p25", "nxdn", "ysf", "VFO"), n):
+            for run in midcall.modes(missing):
+                _sendable(run)
+                assert not any(play(run).values()), (missing, run.name)
+
+
+def _sendable(run):
     assert len({s.name for s in run.steps}) == len(run.steps)
     assert all(c.frames % midcall.WHOLE[c.kind] == 0 for c in run.calls.values())
     calls = sorted(run.calls.values(), key=lambda c: c.start_s)
@@ -239,3 +253,52 @@ def test_dmr_signals():
     """The repeater and direct mode signals test_midcall.py sends (tools/bench/dmr_burst.py)"""
     import dmr_burst
     dmr_burst._self_test()
+
+
+def test_failures_outlast_what_ends_the_test(monkeypatch):
+    """The steps that failed are reported when a later run skips or raises, and a signal too long for the bench skips
+    before the first run"""
+    from types import SimpleNamespace
+
+    from _pytest.outcomes import Skipped
+
+    import test_midcall as tm
+    runs = midcall.monitor()[:2]
+    config = SimpleNamespace(getoption=lambda o: 1)
+    tune = SimpleNamespace(hz={"A": 438500000, "B": 438537500}, cc=1)
+    ran = []
+
+    def run(tune, bench, config, r):
+        ran.append(r)
+        if len(ran) > 1:
+            pytest.skip("the bench is gone")
+        return {"a": ["deaf"], "b": [None]}
+    monkeypatch.setattr(tm, "_run", run)
+    monkeypatch.setattr(tm, "_signals", lambda *a: [{"start_s": 1.0, "hex": "00" * 24000}])
+    with pytest.raises(Skipped):
+        tm._test(tune, SimpleNamespace(max_key_s=lambda s: min(s, 10.0)), config, runs)
+    assert not ran
+    with pytest.raises(AssertionError) as e:
+        tm._test(tune, SimpleNamespace(max_key_s=lambda s: s), config, runs)
+    said = str(e.value)
+    assert said.startswith("1 failures") and "a: deaf" in said and "b: not judged" in said and "is gone" in said
+
+
+def test_one_unanswered_request_is_no_fault():
+    from rfoundry_debug import DebugLinkError
+
+    import test_midcall as tm
+
+    def fails(*errors):
+        left = list(errors)
+
+        def do():
+            if left:
+                raise left.pop(0)
+            return "done"
+        return do
+    assert tm._again(fails(DebugLinkError("no answer"))) == "done"
+    with pytest.raises(DebugLinkError):
+        tm._again(fails(DebugLinkError("no answer"), DebugLinkError("no answer")))
+    with pytest.raises(AssertionError, match="refused"):
+        tm._again(fails(DebugLinkError("busy", status=3)))

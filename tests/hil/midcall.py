@@ -377,6 +377,10 @@ def modes(missing=(), n=41):
     out = []
     for keys in MODES:
         keys = [k for k in keys if k not in missing and mode_of(CHANNELS[k][0]) not in missing]
+        for i in range(1, len(keys)):       # a mode left out can bring two calls together on one of the bench's
+            was, k = keys[i - 1], keys[i]   # channels, where they would overlap: the second goes to the other one
+            if k != was and "fm" not in (CHANNELS[was][0], CHANNELS[k][0]) and CHANNELS[was][1] == CHANNELS[k][1]:
+                keys[i] = k[0] + ("B" if k[1] == "A" else "A")
         keys = [k for i, k in enumerate(keys) if not i or k != keys[i - 1]]
         if len(keys) < 2:
             continue

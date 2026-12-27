@@ -27,6 +27,7 @@ import tempfile
 import time
 
 import pytest
+from _pytest.outcomes import Skipped
 
 import midcall
 from hil_config import rig
@@ -126,7 +127,7 @@ class Tune:
 
     def state(self):
         """What a step starts with, for the report"""
-        v = self.radio.view(["core", "dmr"])
+        v = _again(lambda: self.radio.view(["core", "dmr"]))
         if v.get("mode") != "dmr" or v.get("vfo") == "1":
             return f"{'VFO' if v.get('vfo') == '1' else 'channel ' + str(v.get('channel_number'))}, {v.get('mode')}"
         reply = f" (to reply to, {v.get('dmr.reply_s')} s)" if v.get("dmr.reply_active") == "1" else ""
@@ -157,7 +158,7 @@ def _missing(radio, pytestconfig, area_ok):
 
 
 @pytest.fixture(scope="module")
-def tune(radio, hil_zone, pytestconfig):
+def tune(radio, hil_zone, sdr_bench, pytestconfig):
     """The scratch zones for the module, taken back after it: ZONE with the pairs of channels the radio can receive,
     ZONE_2 with one more channel on B, for a change of zone"""
     import cps_client
@@ -165,6 +166,7 @@ def tune(radio, hil_zone, pytestconfig):
     from test_nxdn import make_nxdn
     from test_p25 import make_p25
     from test_ysf import make_ysf
+    sdr_bench.need_tx_mode("iq")            # before the codeplug is written
     a, b = (round(rig(pytestconfig, f"tune-{x}-mhz") * 1e6) for x in "ab")
     assert 25000 <= abs(a - b) <= 50000, "--tune-a-mhz and --tune-b-mhz: 25 to 50 kHz apart"
     for hz in (a, b):
@@ -338,13 +340,13 @@ def _run(tune, bench, pytestconfig, run):
         if run.steps[0].key != "VFO":
             radio.go_home()
         try:
-            tune.take(run.steps[0], None)
+            _again(lambda: tune.take(run.steps[0], None))
         except AssertionError as e:
             why = f"the radio didn't take the first step, so the run was left out: {_why(e)}; {tune.state()}"
             print(f"\n{run.name}: {why}")
             return {run.steps[0].name: [why]}
         last, states = run.steps[0], [tune.state()]
-        length = max(run.end, max(c["start_s"] + 2 * len(c["hex"]) / c.get("baud", 4800) for c in carriers))
+        length = max(run.end, _seconds(carriers))
         tx = bench.fsk4_carriers_start(carriers, length + 1.5)
         t0, since, todo = time.monotonic(), 0.0, list(run.steps[1:])
         while time.monotonic() - t0 < run.end and lost is None:
@@ -356,7 +358,7 @@ def _run(tune, bench, pytestconfig, run):
                 taken.append((since, left) if not isinstance(since, str) else since)
                 step = todo.pop(0)
                 try:
-                    tune.take(step, last)
+                    _again(lambda: tune.take(step, last))
                     since, last = time.monotonic() - t0, step
                 except AssertionError as e:
                     since, last = f"the radio didn't take the step: {_why(e)}", None
@@ -375,9 +377,27 @@ def _run(tune, bench, pytestconfig, run):
     return out
 
 
+def _again(do):
+    """do(), once more after an unanswered request, which is no fault (Radio.wait_for). A request the radio refuses is
+    a step it didn't take"""
+    for more in (True, False):
+        try:
+            return do()
+        except DebugLinkError as e:
+            if e.status is not None:
+                raise AssertionError(f"the radio refused a request: {e}") from e
+            if not more:
+                raise
+
+
+def _seconds(carriers):
+    """How long a run's carriers are on the air"""
+    return max(c["start_s"] + 2 * len(c["hex"]) / c.get("baud", 4800) for c in carriers)
+
+
 def _why(e):
     """An assertion's first line, without the whole view wait_for adds"""
-    return str(e).splitlines()[0].split("; last view")[0]
+    return (str(e).splitlines() or [type(e).__name__])[0].split("; last view")[0]
 
 
 def _report(run, samples, taken, states, talkers, out):
@@ -409,16 +429,30 @@ def _report(run, samples, taken, states, talkers, out):
 
 
 def _test(tune, bench, pytestconfig, runs):
-    """Every run, --midcall times over, then all the steps that failed, by name"""
+    """Every run, --midcall times over, then all the steps that failed, by name. Skips before the first when the bench
+    can't send them all"""
+    longest = max(_seconds(_signals(tune, pytestconfig, r, {n: _talker(pytestconfig, c) for n, c in r.calls.items()}))
+                  for r in runs)
+    if longest > bench.max_key_s(longest):
+        skip("bench", f"a run lasts {longest:.1f} s, and the bench board keys for {bench.max_key_s(longest):.1f} s")
     times = pytestconfig.getoption("--midcall")
-    bad = []
-    for i in range(times):
-        for run in runs:
-            for step, why in _run(tune, bench, pytestconfig, run).items():
-                again = f" (time {i + 1})" if times > 1 else ""
-                bad += [f"{run.name}, {step}{again}: " +
-                        ("not judged, as the step before it failed" if w is None else w) for w in why]
-    assert not bad, f"{len(bad)} failures\n" + "\n".join(bad)
+    bad, unjudged, stopped = [], [], None
+    for i, run in itertools.product(range(times), runs):
+        again = f" (time {i + 1})" if times > 1 else ""
+        try:
+            out = _run(tune, bench, pytestconfig, run)
+        except (Exception, Skipped) as e:       # the failures so far are reported whatever ends the test
+            if not bad:
+                raise
+            stopped = e
+            break
+        for step, why in out.items():
+            bad += [f"{run.name}, {step}{again}: {w}" for w in why if w is not None]
+            if None in why:
+                unjudged.append(f"{run.name}, {step}{again}: not judged, as the step before it failed")
+    if bad:
+        end = [f"{run.name}{again}: ended the test: {_why(stopped)}"] if stopped else []
+        raise AssertionError("\n".join([f"{len(bad)} failures"] + bad + unjudged + end)) from stopped
 
 
 def _counter(radio):
