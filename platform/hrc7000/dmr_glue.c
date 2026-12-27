@@ -55,7 +55,7 @@ typedef struct {
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
 // The soft modem lives in the engine's transmit queue and last-header buffer (txq through last_hdr, unused while
 // halted; air_give clears txq_head/txq_tail, and tx_begin clears last_kind before last_hdr can be read; aligned for
-// the state, or the first word store faults because the queue sits at an odd offset in the engine)
+// the state, or the first word store can fault: the queue is bytes, so its offset in the engine can be any)
 #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
 #define AIR_SM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, txq))
 _Static_assert(offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
@@ -290,6 +290,9 @@ HRC_FLASHFUNC static void dmr_task(void *arg)
 		}
 #endif
 		while (hrc7000_dmr_pop(&eng, &ev, &burst)) {
+			if (ev.kind == DMR_EV_TX_DONE && brd->tx_done != NULL) {
+				brd->tx_done();	// before the stack, which may start its next transmission from the event
+			}
 			dmr_event_cb_t cb = stack_cb;
 			if (cb != NULL) {
 				cb(&ev, stack_ctx);
@@ -389,6 +392,21 @@ void hrc_dmr_rx_restart(void)
 	}
 #endif
 	hrc7000_dmr_rx_restart(&eng);
+}
+
+// These two need no test for an air interface session or for DMR being off: the engine is halted then, so it is idle
+// and doesn't listen. A session's transmission keys once, and its TX off is its end
+bool hrc_dmr_tx_listening(void)
+{
+	return hrc7000_dmr_tx_listening(&eng);
+}
+
+bool hrc_dmr_tx_last_out(void)
+{
+	uint32_t s = hrc_irq_save();	// against a slot tick
+	bool last = hrc7000_dmr_tx_last_out(&eng);
+	hrc_irq_restore(s);
+	return last;
 }
 
 bool hrc_dmr_tx_active(void)

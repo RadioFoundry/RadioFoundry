@@ -184,6 +184,9 @@ typedef struct {
 
 #define HRC7000_RF_TX_LEAD_DEF	31u	// 3.1 ms (gotchas 2.4)
 #define HRC7000_TX_PRE_ON_DEF	4u	// 0.4 ms, the chip's reset value
+// DAC_CONTROL as power_on_init writes it (modem-hrc7000.md 4, step 14): b31 offset code, b4 powers down DAC B, b1 puts
+// it in low power, b3 / b0 not documented
+#define HRC7000_DAC_CONTROL_DEF	0x8000001Bu
 
 static inline void hrc7000_wr(hrc7000_t *d, uint32_t off, uint32_t v) { d->regs[off / 4u] = v; }
 static inline uint32_t hrc7000_rd(hrc7000_t *d, uint32_t off) { return d->regs[off / 4u]; }

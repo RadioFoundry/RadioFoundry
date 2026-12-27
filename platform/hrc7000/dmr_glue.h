@@ -33,6 +33,10 @@ typedef struct {
 	// receive. End it as tx_off() does, but leave the RF receiving as it is when it is on the last rx() settings (same
 	// frequency, trim, awake); else set receive up again as tx_off() does. NULL: the glue leaves it to tx_off()
 	void (*tx_end)(void);
+	// Optional (the glue's event task): the modem's transmission has ended, however it ended (DMR_EV_TX_DONE), before
+	// the stack hears of it. The radio may stay keyed for the next one (a simplex hotspot), so neither tx_off() nor
+	// tx_end need follow. The last burst's TX off can still be to come or under way
+	void (*tx_done)(void);
 	// The RF is back on the receive frequency after every burst, so a transmission can listen between its bursts on
 	// a split channel too (the modem's tx_listen_split)
 	bool listen_split;
@@ -59,6 +63,12 @@ void hrc_dmr_rx_restart(void);
 // or left since), the board's tx_end ends the transmission and true; else false (the core calls tx_off())
 bool hrc_dmr_tx_end(void);
 bool hrc_dmr_tx_active(void);
+// The transmission receives between its bursts (the modem's tx_listen: an SFR's inbound slot, a repeater's outbound
+// on a split channel). Without it the slot engine ignores what it hears while it sends
+bool hrc_dmr_tx_listening(void);
+// No burst is left to send, though the engine may stay active for another slot (hrc_dmr_tx_active). For a board's TX
+// off: that burst was the transmission's last. An abort or a stall after the TX off comes by tx_done only
+bool hrc_dmr_tx_last_out(void);
 void hrc_dmr_tx_drop(void);
 // FM receive audio (fm_rx_audio.c): fn runs from the modem's system interrupt for each half the modem fills; NULL
 // stops it. The system interrupt stays on for it outside DMR
@@ -102,6 +112,8 @@ static inline void hrc_dmr_leave(void) {}
 static inline void hrc_dmr_rx_restart(void) {}
 static inline bool hrc_dmr_tx_end(void) { return false; }
 static inline bool hrc_dmr_tx_active(void) { return false; }
+static inline bool hrc_dmr_tx_listening(void) { return false; }
+static inline bool hrc_dmr_tx_last_out(void) { return true; }
 static inline void hrc_dmr_tx_drop(void) {}
 static inline bool hrc_dmr_fm_rx_hook(void (*fn)(void)) { (void)fn; return false; }
 #endif

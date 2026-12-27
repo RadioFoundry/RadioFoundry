@@ -119,6 +119,7 @@ const fd6818_variant_t fd6818_variant_default = {
 	.band_words = fd6818_band_words,
 	.park_10hz = 14400000u,
 	.r40_tx = 0x3400u,
+	.r40_dmr_tx = 0x3480u,	// the radio's own firmware at digital PTT (hardware-dm32.md 8.3)
 	.rx_band = rx_band_default, .rx_band_n = (uint8_t)TBL_N(rx_band_default),
 	.dc_air = AIR_7E, .dc_dmr = DMR_7E,
 };
@@ -416,6 +417,20 @@ void fd6818_fm_tx_prepare(fd6818_t *dev)
 void fd6818_fm_tx_cal(fd6818_t *dev, uint8_t cal)
 {
 	fd6818_write(dev, FD6818_REG_BAND_B, (uint16_t)(dev->variant->r40_tx + cal));
+}
+
+uint16_t fd6818_dmr_tx_cal(const fd6818_t *dev, uint8_t cal)
+{
+	uint16_t base = dev->variant->r40_dmr_tx;
+	return base != 0u ? (uint16_t)(base + cal) : 0u;
+}
+
+void fd6818_band_word(fd6818_t *dev)
+{
+	uint16_t r1a, r40;
+	if (dev->variant->band_words(dev->freq_10hz, &r1a, &r40)) {
+		fd6818_write(dev, FD6818_REG_BAND_B, r40);
+	}
 }
 
 #define TX_AUDIO_ON	0x3B18u

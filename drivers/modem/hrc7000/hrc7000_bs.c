@@ -42,9 +42,10 @@ static uint32_t txrx_send(const hrc7000_bs_t *bs)
 static void pa_off(hrc7000_dmr_t *e, hrc7000_bs_t *bs)
 {
 	if (bs->pa) {
-		e->ops->rf(e->ops->ctx, false);
+		// First: from a task, the board's TX off can run inside ops->rf, and it asks whether we still send
 		bs->pa = false;
 		e->rf_tx = false;
+		e->ops->rf(e->ops->ctx, false);
 	}
 }
 

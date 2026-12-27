@@ -22,7 +22,7 @@ static hrc7000_bs_t bs;
 
 static uint32_t now;
 static int rf_on_calls, rf_off_calls, pa_arms;
-static bool rf_state;
+static bool rf_state, off_last;	// off_last: hrc7000_dmr_tx_last_out at the last switch off
 
 #define REG(off)	regs[(off) / 4]
 
@@ -33,6 +33,7 @@ static void op_rf(void *ctx, bool tx)
 		rf_on_calls++;
 	} else {
 		rf_off_calls++;
+		off_last = hrc7000_dmr_tx_last_out(&eng);
 	}
 	rf_state = tx;
 }
@@ -66,7 +67,7 @@ static void setup(void)
 	memset(buf, 0, sizeof buf);
 	now = 1000000;
 	rf_on_calls = rf_off_calls = pa_arms = built = 0;
-	rf_state = false;
+	rf_state = off_last = false;
 	hrc7000_attach(&dev, regs, buf);
 	hrc7000_dmr_init(&eng, &dev, &ops);
 	hrc7000_dmr_run(&eng);
@@ -212,8 +213,9 @@ static void test_keyed_outbound(void)
 	CHECK(hrc7000_bs_space(&eng, 2) == HRC7000_BS_Q);
 	slot();
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0 && rf_state && built == 3);
+	CHECK(!hrc7000_dmr_tx_last_out(&eng));
 	slot();
-	CHECK(!rf_state && rf_off_calls == 1 && !hrc7000_bs_keyed(&eng));
+	CHECK(!rf_state && rf_off_calls == 1 && !hrc7000_bs_keyed(&eng) && off_last);
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
 	// A second key-up waits for a TS1 slot again
 	hrc7000_bs_key(&eng, true);
@@ -295,7 +297,7 @@ static void test_stall_and_release(void)
 	CHECK(rf_state);
 	now += 150000;		// 220 ms without a boundary
 	hrc7000_dmr_poll(&eng);
-	CHECK(!rf_state && bs.st.stalls == 1 && !bs.keyed && REG(C7_LAYER2_TXRX_CTRL) == 0);
+	CHECK(!rf_state && bs.st.stalls == 1 && !bs.keyed && REG(C7_LAYER2_TXRX_CTRL) == 0 && off_last);
 	uint32_t cnt, t;
 	int8_t ts;
 	CHECK(!hrc7000_dmr_slot_clock(&eng, &cnt, &t, &ts));
@@ -319,6 +321,9 @@ static void test_stall_and_release(void)
 	hrc7000_dmr_isr_rftx(&eng);
 	hrc7000_bs_stop(&eng);
 	CHECK(!hrc7000_bs_active(&eng) && !rf_state);
+	// Stopped while keyed, from a task: the board's TX off can run at once, inside the switch, and nothing calls it
+	// again. It must hear there that the outbound is over, to turn its receiver on
+	CHECK(rf_off_calls == 1 && off_last);
 	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_DMR && REG(C7_LAYER2_SLOTON) == 0x05u && REG(C7_LAYER2_TXRX_CTRL) == 0x40u);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 	hrc7000_dmr_tx_abort(&eng);
@@ -344,7 +349,7 @@ static void test_stall_and_release(void)
 	slot();
 	hrc7000_dmr_isr_rftx(&eng);
 	hrc7000_dmr_halt(&eng);
-	CHECK(!hrc7000_bs_active(&eng) && !rf_state && REG(C7_WORK_MODE) == C7_WORK_MODE_DMR);
+	CHECK(!hrc7000_bs_active(&eng) && !rf_state && off_last && REG(C7_WORK_MODE) == C7_WORK_MODE_DMR);
 	hrc7000_bs_stop(&eng);		// the hotspot's own stop afterwards does nothing more
 	CHECK(!hrc7000_bs_active(&eng));
 }

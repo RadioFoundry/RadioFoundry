@@ -914,6 +914,63 @@ static void test_tx_end_hold(void)
 	}
 }
 
+// hrc7000_dmr_tx_last_out at each burst's TX off, which comes just before or just after the slot tick that ends it
+// (after: with that tick's decision made). A board turns its receiver back on there, a slot before TX_DONE
+static void test_tx_last_out(void)
+{
+	static const uint8_t voice_call[] = { DMR_BURST_VOICE_LC_HEADER, DMR_BURST_VOICE, DMR_BURST_TERMINATOR_LC };
+	static const uint8_t data_list[] = { DMR_BURST_DATA_HEADER, DMR_BURST_RATE_12_DATA, DMR_BURST_RATE_12_DATA };
+	for (int end = 0; end < 2; end++) {	// tx_end after the terminator; the data list runs out
+		const uint8_t *kinds = end ? data_list : voice_call;
+		setup();
+		hrc7000_dmr_run(&eng);
+		CHECK(hrc7000_dmr_tx_last_out(&eng));
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		CHECK(!hrc7000_dmr_tx_last_out(&eng));	// the first burst is still to come
+		for (int i = 0; i < 3; i++) {
+			dmr_tx_burst_t b = { .kind = kinds[i], .len = 9 };
+			CHECK(hrc7000_dmr_tx_queue(&eng, &b));
+		}
+		if (!end) {
+			hrc7000_dmr_tx_end(&eng);	// asked for early: the queue goes out first
+		}
+		tick(true);
+		for (int i = 0; i < 3; i++) {
+			CHECK(!hrc7000_dmr_tx_last_out(&eng));	// armed, not on air yet
+			now += 27000;
+			hrc7000_dmr_isr_rftx(&eng);
+			now -= 27000;
+			tick(true);
+			bool last = i == 2;
+			CHECK(rf_state && hrc7000_dmr_tx_last_out(&eng) == last);	// a TX off just before the tick
+			tick(true);
+			CHECK(!rf_state && hrc7000_dmr_tx_last_out(&eng) == last);	// ... and just after it
+		}
+		CHECK(hrc7000_dmr_is_transmitting(&eng) && count_kind(DMR_EV_TX_DONE, NULL) == 0);
+		tick(true);
+		CHECK(!hrc7000_dmr_is_transmitting(&eng) && count_kind(DMR_EV_TX_DONE, NULL) == 1);
+		CHECK(hrc7000_dmr_tx_last_out(&eng));
+	}
+
+	// A voice call with an empty queue goes on (silence for the missing burst, or its PI header again), until it is
+	// aborted
+	const dmr_tx_burst_t alone[] = {
+		voice(0, 1),
+		{ .kind = DMR_BURST_PI_HEADER, .len = 12, .payload = { 0x25, 0x10, 1 } },
+	};
+	for (int i = 0; i < 2; i++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		CHECK(hrc7000_dmr_tx_queue(&eng, &alone[i]));
+		tick(true);
+		tick(true);
+		CHECK(!hrc7000_dmr_tx_last_out(&eng));
+		hrc7000_dmr_tx_abort(&eng);
+		CHECK(hrc7000_dmr_tx_last_out(&eng));
+	}
+}
+
 static void test_tx_edges(void)
 {
 	// tx_end with nothing queued and nothing sent finishes at once
@@ -956,8 +1013,11 @@ static void test_tx_edges(void)
 	hrc7000_dmr_tx_queue(&eng, &a);
 	tick(true);
 	hrc7000_dmr_isr_rftx(&eng);
-	CHECK(rf_state);
+	hrc7000_dmr_tx_listen(&eng);
+	CHECK(rf_state && hrc7000_dmr_tx_listening(&eng) && !hrc7000_dmr_tx_last_out(&eng));
 	hrc7000_dmr_halt(&eng);
+	// The board asks these two in a burst's TX off, also when the engine was halted under it
+	CHECK(!hrc7000_dmr_tx_listening(&eng) && hrc7000_dmr_tx_last_out(&eng));
 	CHECK(!rf_state && REG(C7_LAYER2_TXRX_CTRL) == 0 && count_kind(DMR_EV_TX_DONE, NULL) == 1);
 	// Halted: interrupts do nothing
 	{
@@ -1372,6 +1432,16 @@ static void test_fm_tx_limit(void)
 	dev.fm_tx_limit[0] = dev.fm_tx_limit[1] = 0;
 }
 
+// DAC_CONTROL: power-on writes the driver's value (DAC B powered down). A board that changes it writes the register
+// itself, and HRC7000_DAC_CONTROL_DEF is what it puts back
+static void test_dac_control(void)
+{
+	setup();
+	hrc7000_power_on_init(&dev, 128, 20);
+	CHECK(REG(C7_DAC_CONTROL) == 0x8000001Bu);
+	CHECK(HRC7000_DAC_CONTROL_DEF == 0x8000001Bu);
+}
+
 // RF_CONTROL: the RF TX interrupt 3.1 ms ahead unless the board set its lead, the other fields unchanged. The setter
 // reaches the chip after power-on (a board once set the field after it, and kept 3.1 ms), and power-on keeps it
 static void test_rf_tx_lead(void)
@@ -1637,8 +1707,10 @@ static void test_tx_sync_and_listen(void)
 	CHECK(REG(C7_SEND_DATA_SYNC_H) == 0xD5D7F7 && REG(C7_SEND_DATA_SYNC_L) == 0x7FD757);
 
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xC3);	// aligned with nothing received: our own timing
+	CHECK(!hrc7000_dmr_tx_listening(&eng));	// a board keeps its receiver off between bursts
 	hrc7000_dmr_tx_listen(&eng);
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xCB);	// the receiver follows the other station's slot edges
+	CHECK(hrc7000_dmr_tx_listening(&eng));
 	tick(true);
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x40);
 	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
@@ -1671,8 +1743,9 @@ static void test_tx_sync_and_listen(void)
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xCB);	// own timing: the receiver follows the other station's slot edges
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
+	CHECK(!hrc7000_dmr_tx_listening(&eng));	// per transmission
 	hrc7000_dmr_tx_listen(&eng);	// not sending: ignored
-	CHECK(!eng.tx_listen);
+	CHECK(!eng.tx_listen && !hrc7000_dmr_tx_listening(&eng));
 	count_kind(0xFF, NULL);
 }
 
@@ -2581,6 +2654,7 @@ int main(void)
 	test_tx();
 	test_tx_burst_f();
 	test_tx_end_hold();
+	test_tx_last_out();
 	test_tx_edges();
 	test_lost_requests();
 	test_tx_sync_and_listen();
@@ -2606,6 +2680,7 @@ int main(void)
 	test_codec_dac_to_tx();
 	test_audio_lock();
 	test_fm_tx_limit();
+	test_dac_control();
 	test_rf_tx_lead();
 	test_tx_pre_on();
 	test_tx_tone();
