@@ -2570,12 +2570,11 @@ static int8_t lock_slot(void)
 	return s.cfg.rmo && !s.cfg.listen.both_ts && !s.cfg.both_slots ? (int8_t)s.cfg.ts : 0;
 }
 
-// A packet modem hearing both slots plays no voice of a call joined midway: it keeps to that call's slot until the
-// call ends
+// A packet modem hearing both slots can play no voice of a call it reports, most often one joined midway: it keeps to
+// the slot of the call played until the call ends
 static int8_t play_slot(void)
 {
-	if (RFOUNDRY_PACKET_MODEM && s.cfg.rmo && s.cfg.listen.both_ts && !s.cfg.both_slots && s.rx == RXC_PLAY &&
-	    s.view.caller.late_entry)
+	if (RFOUNDRY_PACKET_MODEM && s.cfg.rmo && s.cfg.listen.both_ts && !s.cfg.both_slots && s.rx == RXC_PLAY)
 		return (int8_t)s.view.rx_ts;
 	return lock_slot();
 }
