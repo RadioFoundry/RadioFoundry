@@ -287,7 +287,7 @@ Tested on one DM-1701, on air against the SDR bench where RF is involved:
 | DMR data | Text messages, call alert, radio check, emergency, all both ways |
 | Scan | Zone scan (including stopping for DMR calls), VFO band scan, dual watch (the core alternating two channels of one zone; [dual watch](12-scan.md#dual-watch) with any zone and the VFO is not yet) |
 | Hotspot | Voice and data calls both ways. MMDVM SFR repeats a whole call, about 210 ms after the original instead of the intended 90 ms |
-| Standalone SFR | As a user: talks through a DM-32UV repeater and plays its calls whole. It hears one copy of a call at a time, so **SFR receive** "First copy" and "Dual-path RX" only switch to the other copy between calls, never mix them |
+| Standalone SFR | As a user: talks through a DM-32UV repeater and plays its calls whole. The radio hears one copy of a call at a time, the talker's where the talker is in range and the repeater's elsewhere, whatever **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only |
 | APRS | Packets sent on FM and over DMR decode off air |
 | Power | Battery saver: it cycles when idle, and monitor and an incoming call wake it |
 | Programming | Codeplug reads and writes with qdmr's protocol (`tools/cps_client.py`) |
@@ -472,6 +472,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
+  **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
   FM and DMR voice on air are not yet: treat those as untested.
 
@@ -1038,7 +1040,8 @@ expect to hear only strong signals elsewhere. The radio has no AM reception, so 
 Covers the TYT MD-9600 and the Retevis RT90, a mobile radio. **In testing.** One image serves every board revision. V1-V3 boards
 (original firmware V06.xx) have been tested on a radio: FM and DMR receive and transmit on both bands. V4 (V16.xx)
 boards have not. On one V4A/V5 (V26.xx) radio DMR transmit drops out ([#750](https://github.com/RadioFoundry/RadioFoundry/issues/750)),
-so receive or transmit may not work on these boards. SFR is not supported yet.
+so receive or transmit may not work on these boards. SFR is not fully supported yet: a
+V1-V3 radio used as a repeater loses part of the repeated voice.
 
 The radio detects a V4A/V5 board by itself. It can't tell a V1-V3 board from a V4, so on those it asks once: the home
 screen says "Set: Board revision" and the radio won't transmit until you set it under Settings > Advanced > Hardware >
@@ -1113,6 +1116,8 @@ make BOARD=md9600 CONFIG_HOTSPOT_SPLIT=y
 ```
 
 - No air band or broadcast receiver, and no vibration motor.
+- As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
+  **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 
 ## Radioddity GD-88
 
