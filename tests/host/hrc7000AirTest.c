@@ -629,7 +629,7 @@ static void test_abort_preempted(void)
 	hrc7000_set_crit(&dev, NULL, NULL);
 	hrc7000_air_poll(A);
 	CHECK(!rf_state && !hrc7000_air_tx_active(A) && A->st.stalls == stalls);
-	CHECK(count_ev(AIR_EV_TX_DONE) == done + 1 && evs[nevs - 1].kind == AIR_EV_TX_DONE && evs[nevs - 1].arg == 0);
+	CHECK(count_ev(AIR_EV_TX_DONE) == done + 1 && evs[nevs - 1].kind == AIR_EV_TX_DONE && evs[nevs - 1].arg == AIR_TX_END_ABORTED);
 	hrc7000_air_close(A, true);
 }
 
