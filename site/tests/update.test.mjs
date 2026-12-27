@@ -631,3 +631,21 @@ test("the Update page: no port picked offers every serial port, for a cable the 
 	assert.deepEqual(asked[1], {});
 	assert.equal(page.find("Show All Serial Ports").length, 0, "every port was listed already");
 });
+
+test("the Update page: a double click on Show All Serial Ports opens one chooser, with no port check before it", async () => {
+	const page = await openPage("#update");
+	let checks = 0, choosers = 0, close = null;
+	const none = () => Object.assign(new Error("No port selected by the user."), { name: "NotFoundError" });
+	Object.assign(navigator.serial, { getPorts: async () => (checks++, []), requestPort: () => {
+		choosers++;
+		return choosers === 1 ? Promise.reject(none()) : new Promise((_, no) => { close = () => no(none()); });
+	} });
+	await page.press("Connect");
+	const before = checks, [link] = page.find("Show All Serial Ports");
+	const ev = { preventDefault() {} };
+	link.onclick ? (link.onclick(ev), link.onclick(ev)) : (link.click(), link.click());
+	for (let i = 0; i < 50 && !close; i++) await new Promise((ok) => setTimeout(ok, 5));
+	assert.equal(choosers, 2);
+	assert.equal(checks, before);
+	close();
+});

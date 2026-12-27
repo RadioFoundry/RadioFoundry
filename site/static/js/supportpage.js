@@ -38,6 +38,7 @@ async function collect(link) {
 
 // every: every serial port in the chooser, for a cable whose USB ID isn't in CABLES
 async function read(every) {
+	if (go.disabled) return;	// a read is running
 	if (!serialSupported()) return say(t("support.dl.no_serial"), "notice bad");
 	go.disabled = true;
 	let stream = null;
@@ -45,7 +46,7 @@ async function read(every) {
 		// a radio in USB network mode is asked for its serial port first; the wait is short, the chooser below must
 		// still open in this click
 		await toSerial({ http: false, ms: CLICK_WAIT_MS });
-		const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
+		const known = every ? null : await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
 		stream = known?.stream || await SerialStream.open(await serialApi().requestPort(every ? {} : { filters: [RFOUNDRY_USB, ...CABLES] }));
 		say(t("support.dl.reading"));
 		const data = await collect(new Link(stream));

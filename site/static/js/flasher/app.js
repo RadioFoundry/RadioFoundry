@@ -1086,8 +1086,9 @@ async function openAnyRadioPort(every = false) {
 	practiceStop();
 	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
-	// a port granted before where RadioFoundry answers needs no chooser
-	const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
+	// a port granted before where RadioFoundry answers needs no chooser. Every port: the checks have run, and running them
+	// again could use up the click that has to open the chooser
+	const known = every ? null : await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
 	return known?.stream || SerialStream.open(await choosePort(every ? {} : { filters: [RFOUNDRY_USB, ...CABLES] }));
 }
 
@@ -1219,7 +1220,10 @@ function updateView() {
 	const status = h("div");
 	const draw = () => {
 		if (!S.now?.probe) {
+			let busy = false;	// the button and the link share one connection
 			const connect = async (every) => {
+				if (busy) return;
+				busy = true;
 				try {
 					await connectForUpdate(status, every);
 					status.replaceChildren();
@@ -1231,6 +1235,8 @@ function updateView() {
 					if (e?.name === "NotFoundError") return status.replaceChildren(...(every ? [] : [h("p", { class: "small" },
 						h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); connect(true); } }, t("flash.c7.connect.all_ports")))]), serialHelp());
 					status.replaceChildren(connectError(e), connectHelp(e, "flash.update.not_rfoundry"));
+				} finally {
+					busy = false;
 				}
 			};
 			S.forward(button(t("flash.update.connect"), () => connect(false), { primary: true }));
