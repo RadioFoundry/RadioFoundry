@@ -4091,6 +4091,19 @@ static void test_dmr_voice_features(void)
 	run(2000);
 	hear_call(true, 201, 9995555, 2, 1, true);
 	CHECK(contact_finds == finds && iddb_lookups == looks);
+	// Digital monitor: the target, the caller and the last caller are five names, each looked up once. One too many for
+	// the cache and every change of the view reads the whole contact list for each of them
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	hear_call(true, 71, 9991111, 2, 1, true);
+	run(11000);		// past the reply window: the target is the channel's again
+	hear_call(true, 72, 9992222, 2, 4, false);
+	CHECK(d->state == RDMR_RX && d->call.src == 9992222 && d->last.src == 9991111 && d->target_id == 9995555);
+	finds = contact_finds;
+	hear_call(true, 72, 9992222, 2, 6, true);
+	CHECK(contact_finds == finds);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
 	// Back to the channel's target
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	run(20);
