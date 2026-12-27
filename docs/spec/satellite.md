@@ -296,12 +296,14 @@ capability as unavailable, and the PC tool must not attempt a raw flash fallback
 ## 7. Configuration and feature switch
 
 Satellite support is behind `CONFIG_SATELLITE_TLE` in `config/features.mk` and `core/config.h`. It is enabled by default
-in full and amateur builds on boards with enough program flash and disabled in commercial builds. A board may default
-it off when the feature does not fit. It is unsupported on a board without a display, since tracking is started and
-shown on the Satellite screens. Persistent inventory transfer also needs a dedicated satellite-data flash range
-in the board map. With the switch off, no satellite parser, propagator, pass service or tracking UI is included, and
-the normal build remains clean. The append-only settings record retains a single unused selection byte so its layout
-stays consistent across feature configurations.
+in full and amateur builds on boards with enough program flash and disabled in commercial builds. A board may default it
+off when the feature does not fit. It is unsupported on a board without a display, since tracking is started and shown
+on the Satellite screens. Persistent inventory transfer also needs a dedicated satellite-data flash range in the board
+map. Every board that can build the feature needs that range, even one that leaves it off by default, because a custom
+build can turn it on. `tools/boards.py check` verifies the range's size and alignment, and that it doesn't overlap
+another area. With the switch off, no satellite parser, propagator, pass service or tracking UI is included, and the
+normal build remains clean. The append-only settings record retains a single unused selection byte so its layout stays
+consistent across feature configurations.
 
 Persist the user's selected TLE index using RadioFoundry's settings interface. The nominal frequency pair comes from
 the persisted satellite frequency profile, not the current channel or VFO configuration. Treat TLE data as replaceable
