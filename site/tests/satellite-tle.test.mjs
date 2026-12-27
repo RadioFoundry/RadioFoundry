@@ -268,6 +268,20 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		assert.equal(status.children.length, 0, "a TLE file's other satellites aren't worth a message");
 		assert.equal(requests.length, requested, "a bundle is used as saved, without a download");
 
+		// a file's TLEs show their age from 7 days on, for the selected satellites only
+		const aged = (days) => buildTleBundle(parseTleCatalog(catalogAt(days)), [25544, 27607]);
+		await open(aged(6));
+		assert.doesNotMatch(status.textContent, /days old/);
+		const week = aged(7);
+		await open(week);
+		assert.match(status.textContent, /Ready to sync 2 .*oldest selected TLE is 7 days old/);
+		await open({ ...week, records: [aged(1).records[0], week.records[1]] });
+		assert.match(status.textContent, /7 days old/);
+		const so50 = elements["satellite-tle-options"].querySelectorAll("input").find(({ value }) => value === "27607");
+		so50.checked = false;
+		await so50.fire("change");
+		assert.doesNotMatch(status.textContent, /days old/);
+
 		// nothing can be pushed or saved while a file is read
 		let finish;
 		elements["satellite-tle-file"].files = [{ size: 9, text: () => new Promise((resolve) => { finish = resolve; }) }];
@@ -294,6 +308,11 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		await open(original);
 		await elements["tle-amsat"].fire("click");
 		assert.equal((await saved()).profiles[0].rx_hz, 436795000);
+		responseText = catalogAt(8);
+		await elements["tle-amsat"].fire("click");
+		await elements["satellite-tle-search"].fire("input");
+		assert.match(status.textContent, /Ready to sync/);
+		assert.doesNotMatch(status.textContent, /days old/, "the bulletin is the latest there is");
 	} finally {
 		if (savedLink) {
 			linkModule.SerialStream.open = savedLink.open;

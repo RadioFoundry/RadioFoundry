@@ -22,7 +22,8 @@ before each push or bundle download; a selected file is used as supplied. A push
 TLEs and verifies their epochs. The page can push directly over USB/serial or save the selection as a JSON bundle. To
 use a bundle later, open it on the page with **Browse for TLE file or bundle**, or install it with the PC utility. The
 page selects the bundle's satellites and uses the frequencies saved in it, or its own if the bundle has none, as with
-bundles from `fetch`. It refuses TLEs more than 30 days old.
+bundles from `fetch`. Predictions get less accurate as TLEs age, so the page shows the age of a file's TLEs from 7 days
+on. It refuses TLEs more than 30 days old.
 Direct push requires a supported browser and a secure context (HTTPS or localhost). If the browser's list doesn't show
 your cable, close the list and choose **Show All Serial Ports**.
 After an install or update, the web flasher offers this page when the installed build reports satellite support.

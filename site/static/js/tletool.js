@@ -3,7 +3,7 @@
 
 import {
 	AMSAT_BULLETIN, buildTleBundle, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, filterFmSatellites,
-	isProviderUrl, parseTleCatalog, parseTleFile, SATELLITES,
+	isProviderUrl, oldestTleDays, parseTleCatalog, parseTleFile, SATELLITES,
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
@@ -22,6 +22,8 @@ const providerInput = document.getElementById("tle-provider");
 const searchInput = document.getElementById("satellite-tle-search");
 const profileById = new Map(SATELLITES.map((satellite) => [satellite.id, satellite]));
 const RADIO_PORT_FILTERS = [RFOUNDRY_USB, ...CABLES];
+// a file's TLEs this old get a hint to load newer ones: passes drift by the day
+const OLD_TLE_DAYS = 7;
 let catalog = null;
 let usingAmsat = false;
 // the frequencies saved in an open bundle, by catalog ID; they win over the built-in ones
@@ -66,6 +68,8 @@ function showReadyState() {
 		buildButton.disabled = false;
 		pushButton.disabled = false;
 		status.textContent = t("tools.satellite.status.ready", { n: selected.length });
+		const days = usingAmsat ? 0 : oldestTleDays(catalog.filter((record) => selected.includes(record.catalog_id)));
+		if (days >= OLD_TLE_DAYS) status.textContent += ` ${t("tools.satellite.status.old", { days })}`;
 	} catch (error) {
 		status.textContent = t("tools.satellite.status.invalid", { error: error.message });
 	}

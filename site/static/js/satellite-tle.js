@@ -151,6 +151,11 @@ export function tleEpochMilliseconds(line1, id) {
 	return Date.UTC(year, 0, 1) + (dayOfYear - 1 + Number(`0.${match[3]}`)) * DAY_MS;
 }
 
+// The age in whole days of the oldest TLE in these records
+export function oldestTleDays(records, now = Date.now()) {
+	return Math.floor((now - Math.min(...records.map((r) => tleEpochMilliseconds(r.line1, r.catalog_id)))) / DAY_MS);
+}
+
 function validateRecord(record, now) {
 	const { catalog_id: id, name, line1, line2 } = record;
 	if (!Number.isInteger(id) || id < 1 || id > CATALOG_ID_MAX || !name || /[\x00-\x1f\x7f]/.test(name) ||
