@@ -1370,6 +1370,15 @@ static void activity(uint32_t now, bool slot_known, bool terminator)
 	}
 }
 
+// Our repeater heard between our bursts
+static void tx_repeater_heard(uint32_t now)
+{
+	stats.rx_bs_in_tx++;
+	s.tx_heard_ms = now;
+	s.rpt_last_ms = now;
+	s.rpt_seen = s.rpt_bursts = true;
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	// Digital monitor widens RX, not the evidence that our repeater is up.
@@ -1378,12 +1387,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 
 	if (transmitting()) {
 		stats.rx_in_tx++;
-		if (own_bs) {
-			stats.rx_bs_in_tx++;
-			s.tx_heard_ms = now;
-			s.rpt_last_ms = now;	// listening: the repeater heard between our bursts
-			s.rpt_seen = s.rpt_bursts = true;
-		}
+		if (own_bs)
+			tx_repeater_heard(now);
 		TR_WHAT('t');
 		return;
 	}
@@ -2465,7 +2470,13 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		// A burst the driver keeps (a call not joined yet) counts as one delivered of our color code
 		s.cc_heard_ms = now;
 		s.cc_heard = true;
-		if (!transmitting() && (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user())) {
+		if (transmitting()) {
+			stats.rx_in_tx++;
+			if (s.cfg.rmo)
+				tx_repeater_heard(now);
+			break;
+		}
+		if (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user()) {
 			activity(now, it->ts != 0, false);
 		}
 		break;
