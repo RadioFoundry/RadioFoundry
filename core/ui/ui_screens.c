@@ -1333,8 +1333,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "NAC ");
-		sb_hex(&b, v->p25.rx_nac, 3);
+		sb_nac(&b, v->p25.rx_nac);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -1355,15 +1354,13 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		return;
 	}
 	if (v->ch.mode == RADIO_MODE_NXDN) {
-		// The same for NXDN: the power, the RAN received (0: every RAN) and the rate
+		// The same for NXDN: the power, the RAN sent and the rate
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_NXDN
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "RX RAN ");
-		sb_u32(&b, v->nxdn.rx_ran, 1);
-		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? " 9600" : " 4800");
+		sb_ran(&b, v->nxdn.tx_ran, (v->nxdn.flags & RADIO_NXDN_9600) != 0);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -2190,7 +2187,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	const ui_layout_t *L = &ui_layout;
 	const radio_dmr_view_t *d = &v->dmr;
 	int w = gfx_width();
-	char buf[128], title[40];	// a full UTF-8 alias is 124 bytes plus quotes
+	char buf[48], title[40];
 	sbuf_t b;
 
 	sb_init(&b, title, sizeof title);
@@ -2336,7 +2333,6 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 typedef struct {
 	bool played, enc, unit;
 	uint32_t src, dst;
-	const char *alias;	// NXDN: the caller's over-the-air alias, "" or NULL until heard whole
 #if CONFIG_YSF
 	bool not_dn, data;
 	uint8_t sub;		// RADIO_YSF_SUB_*
@@ -2385,7 +2381,6 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->unit = (n->flags & RADIO_NXDN_UNIT) != 0;
 		c->src = n->src;
 		c->dst = n->dst;
-		c->alias = n->alias;
 		return true;
 	}
 #endif
@@ -2432,16 +2427,12 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 		return;
 	}
 #endif
-	// Too wide: keep the marker and destination, then cut the destination if needed. An over-the-air alias
-	// names the caller in the ID's place
-	for (int with_id = c->src != 0 || (c->alias != NULL && c->alias[0] != '\0'); with_id >= 0; with_id--) {
+	// Too wide: keep the marker and destination, then cut the destination if needed
+	for (int with_id = c->src != 0; with_id >= 0; with_id--) {
 		sb_init(&b, buf, sizeof buf);
 		if (c->enc)
 			sb_str(&b, "ENC ");
-		if (with_id && c->alias != NULL && c->alias[0] != '\0') {
-			sb_str(&b, c->alias);
-			sb_str(&b, " " GLYPH_ARROW " ");
-		} else if (with_id) {
+		if (with_id) {
 			sb_str(&b, "ID ");
 			sb_u32(&b, c->src, 1);
 			sb_str(&b, " " GLYPH_ARROW " ");
@@ -2792,6 +2783,36 @@ static int dual_pane_h(const dual_fit_t *ft)
 	return h;
 }
 
+// A pane's detail for the right of row 2 (the displays with no row 3): P25's NAC, NXDN's RAN and rate and YSF's
+// DG-ID give up words, never the number: "NAC 293" then "293", "RAN 1 9600" then "RAN 1" then "R1"
+static void dual_detail_alts(sbuf_t *b, const ui_dual_pane_t *p)
+{
+	const char *num = strchr(p->detail, ' ');
+	if ((p->mode != RADIO_MODE_P25 && p->mode != RADIO_MODE_NXDN && p->mode != RADIO_MODE_YSF) || num == NULL) {
+		sb_str(b, p->detail);
+		return;
+	}
+	num++;
+	sb_str(b, TEXT_ALT_OPEN);
+	sb_str(b, p->detail);
+	if (p->mode == RADIO_MODE_NXDN) {	// the rate goes first
+		const char *rate = strchr(num, ' ');
+		if (rate != NULL) {
+			sb_str(b, TEXT_ALT_NEXT);
+			for (const char *c = p->detail; c < rate; c++)
+				sb_chr(b, *c);
+		}
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_chr(b, 'R');
+		for (; *num != 0 && *num != ' '; num++)
+			sb_chr(b, *num);
+	} else {
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_str(b, num);
+	}
+	sb_str(b, TEXT_ALT_CLOSE);
+}
+
 // Text right-aligned at x_end on a row of font rf that starts at y with height row_h, whole (or one of its
 // alternates) or not at all: returns its left edge, or x_end when it doesn't fit right of min_x
 static int dual_right(const font_t *rf, int x_end, int y, int row_h, int min_x, const char *text, color_t c)
@@ -2874,7 +2895,7 @@ static void dual_row3(const ui_dual_pane_t *p, char *buf, size_t len)
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	if (p->mode != RADIO_MODE_DMR || p->vfo) {
-		sb_str(&b, p->detail);
+		dual_detail_alts(&b, p);
 		return;
 	}
 	static const char *const sep[] = { " MHz  ", " MHz ", " " };
@@ -3040,17 +3061,17 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		if (ft->detail == NULL && !p->vfo)
 			sb_freq(&rb, p->rx_hz);
 		else if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	} else if (p->vfo) {
 		sb_str(&b, "VFO ");
 		sb_str(&b, dual_mode_word(p));
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	} else {
 		sb_freq(&b, p->rx_hz);
 		sb_str(&b, " MHz");
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	}
 	// No list of calls under the panes (the smallest displays): the last call's pane says how long ago instead
 	color_t rc = rx ? ui_col.fg : ui_col.dim;
