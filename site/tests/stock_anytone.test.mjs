@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as sa from "../static/js/codeplug/stock_anytone.js";
+import { CTCSS } from "../static/js/codeplug/fields.js";
 import { decode, empty } from "../static/js/codeplug/model.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { AnytoneProgram } from "../static/js/flasher/anytone.js";
@@ -37,7 +38,9 @@ test("stock anytone: tones by index, the custom tone and DCS codes", () => {
 	assert.equal(sa.tone(2, 0, 0x1FF, 0), "D777N");
 	assert.equal(sa.tone(2, 0, 0x200 | 0x013, 0), "D023I");
 	assert.equal(sa.tone(1, 60, 0, 0), null);
-	assert.equal(sa.CTCSS.length, 51);
+	assert.equal(sa.tone(1, 25, 0, 0), "151.4");
+	// 62.5, then the standard tones in order
+	assert.deepEqual(sa.CTCSS, [625, ...CTCSS.map((f) => Math.round(f * 10))]);
 });
 
 const read = async (opts = {}) => {
