@@ -760,7 +760,14 @@ static void handle_event(const ui_event_t *ev)
 	case UI_EV_PRIVATE_CALL:
 		sb_str(&b, TR(CALL_BANNER_PRIVATE_FROM, "Private call from "));
 		station(&b, ev);
-		banner(UI_BANNER_PRIVATE, false, ev->id, title, TR(HINT_PTT_REPLIES, "PTT replies"));
+		{
+			const char *hint = TR(HINT_PTT_REPLIES, "PTT replies");
+#if CONFIG_DMR_TRUNK
+			if (view->t3.in_private)	// a trunked private or telephone call: Back on Home hangs up
+				hint = TR(HOME_HINT_END_CALL, "Back end call");
+#endif
+			banner(UI_BANNER_PRIVATE, false, ev->id, title, hint);
+		}
 		vibrate(UI_VIBE_CALL);
 		break;
 	case UI_EV_RADIO_CHECK:

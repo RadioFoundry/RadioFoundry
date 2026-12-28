@@ -2375,8 +2375,13 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
 		draw_signal_line(L->small, y, w, dbm);
 	}
-	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
-		TR(HINT_PTT_REPLIES, "PTT replies"), false);
+	const char *hint = d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
+		TR(HINT_PTT_REPLIES, "PTT replies");
+#if CONFIG_DMR_TRUNK
+	if (v->t3.in_private)	// a private or telephone call: Back on Home hangs up, also while the far end talks
+		hint = TR(HOME_HINT_END_CALL, "Back end call");
+#endif
+	ui_draw_hint(hint, false);
 }
 #endif
 
