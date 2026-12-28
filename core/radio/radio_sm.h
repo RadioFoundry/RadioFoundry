@@ -619,6 +619,7 @@ typedef struct {
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
 	bool t3_talking;		// PTT went to the stack for a trunked call
+	bool t3_leave_ptt;		// PTT left a followed call for the chosen target: ask once back on the TSCC
 	uint32_t t3_ticks;		// the stack's tick count handed to the engine
 	uint32_t t3_slc_n;		// the stack's short LC count handed to the engine
 	uint32_t t3_pick;		// the picked talkgroup t3s.cfg.tg holds first (t3_pick_tg), 0 none

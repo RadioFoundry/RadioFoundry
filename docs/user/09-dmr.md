@@ -301,7 +301,9 @@ repeater for voice or data if it has not heard it.
 
 On a [Tier III trunked channel](#setting-one-up) digital monitor follows calls on every talkgroup of the system, not
 only the channel's RX group list. It still plays only the system's calls, on their own timeslot. While it plays one,
-**PTT** talks on that call, as on any call the radio follows (not on a broadcast or an all-call someone else made).
+**PTT** talks on that call, as on any call the radio follows (not on a broadcast or an all-call someone else made). If
+you pick another contact or ID first, **PTT** leaves the call and calls the one you picked. Turning digital monitor
+off, or picking another talkgroup, leaves at once a call the radio no longer listens to.
 
 ## Privacy
 

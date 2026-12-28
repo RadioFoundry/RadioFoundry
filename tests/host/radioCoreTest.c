@@ -15124,6 +15124,101 @@ static void test_t3_target_slot(void)
 	sim.repeater = false;
 }
 
+// A talkgroup call the radio no longer wants is left at once (digital monitor off, another talkgroup picked), and its
+// late-entry grants don't bring it back; a talkgroup the radio listens to plays on
+static void test_t3_unwanted_leaves(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	req(RREQ_DMR_HEAR_ALL, 1);
+	t3_site_run(120);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = 77;	// not in the system's list
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 1);
+	req(RREQ_DMR_HEAR_ALL, 0);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.returns == 1);
+	g.u.grant.late_entry = true;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.followed == 1);
+
+	// A listed talkgroup's call followed with monitor on stays when it goes off
+	req(RREQ_DMR_HEAR_ALL, 1);
+	t3_site_run(120);
+	g.u.grant.late_entry = false;
+	g.u.grant.dst = T3_TG;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 2);
+	req(RREQ_DMR_HEAR_ALL, 0);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	sim.ticks_only = true;	// the call ends: nothing heard on its slot
+	run(4000);
+	sim.ticks_only = false;
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+#if CONFIG_DMR_TRUNK_TX
+// PTT during a talkgroup call heard talks into it; with another target chosen, PTT leaves the call and asks for that one
+static void test_t3_ptt_chosen_target(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.can_talk);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | 1000002u));	// a private call, picked during the call
+	unsigned from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t q;
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == 1000002u);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.state != RS_TX);
+	req(RREQ_PTT, 0);
+	t3_site_run(4000);
+
+	// From a private call to the radio: the disconnect first, then the request
+	t3_csbk_t p = { .lb = true, .op = T3_OP_PV_GRANT };
+	p.u.grant.lpcn = 1;
+	p.u.grant.slot = 2;
+	p.u.grant.dst = T3_OWN;
+	p.u.grant.src = 1000001u;
+	t3_csbk_rx(&p, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.can_talk);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(900);
+	CHECK(t3_sent(T3_OP_P_MAINT) > maints);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == 1000002u);
+	req(RREQ_PTT, 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	t3_site_run(4000);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+#endif
+
 // A selective clear on a payload slot of the TSCC's own carrier (6.6.2.3.2.7): the P_ACKU goes out on that slot before
 // the radio returns, and once back on the TSCC the radio ignores the clear's repeats on the payload slot
 static void test_t3_clear_slot(void)
@@ -15834,6 +15929,20 @@ static void test_t3_pick(void)
 	if (radio_t3v.reg != T3_REG_OK) {
 		t3_reg_accept();
 	}
+
+	// Another talkgroup picked during a call of the pick: that call is left at once, as the user ending it
+	t3_grant_tg(T3_PICK);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned returns = radio_t3v.returns;
+	req(RREQ_DMR_TARGET, 4242);
+	run(100);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.returns == returns + 1u);
+	CHECK(t3_reg_within(3000) == 4242);
+	t3_reg_accept();
+	req(RREQ_DMR_TARGET, (int32_t)T3_PICK);
+	CHECK(t3_reg_within(3000) == T3_PICK);
+	t3_reg_accept();
 
 	// A private target: the picked talkgroup stays registered
 	req(RREQ_DMR_TARGET, (int32_t)(9991234u | (1u << 24)));
@@ -17143,6 +17252,10 @@ int main(void)
 	test_t3_radio_check();
 	test_t3_inhibit();
 	test_t3_target_slot();
+	test_t3_unwanted_leaves();
+#if CONFIG_DMR_TRUNK_TX
+	test_t3_ptt_chosen_target();
+#endif
 	test_t3_clear_slot();
 #if CONFIG_DMR_TRUNK_GW
 	test_t3_dial();

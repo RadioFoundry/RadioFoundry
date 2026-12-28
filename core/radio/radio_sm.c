@@ -3957,8 +3957,9 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		return;
 	}
 	// PTT held while waiting for our grant is the request itself, not talking; nor is a PTT refused (the registration
-	// that press started goes out while it is held)
-	if ((sm->ptt && !sm->t3_ptt_wait && sm->view.state != RS_TX_DENIED) || sm->view.state == RS_TX) {
+	// that press started goes out while it is held), nor one leaving a call for another target (its disconnect)
+	if ((sm->ptt && !sm->t3_ptt_wait && !sm->t3_leave_ptt && sm->view.state != RS_TX_DENIED) ||
+	    sm->view.state == RS_TX) {
 		t3_send_refused(&radio_t3v.send_talk, now_ms);
 		return;
 	}
@@ -4376,8 +4377,7 @@ static void t3_keep_kill(radio_sm_t *sm, uint32_t now_ms)
 
 // Digital monitor on a trunked channel follows every talkgroup's grant (T3_OPT_MONITOR), as it hears every talkgroup
 // on a conventional one; off, the system's own setting again (t3_monitor_set, taken where t3s is loaded: t3s keeps
-// monitor's bit while the engine stops for the fallback and starts again). The engine reads the option at each grant:
-// a call already followed plays to its end
+// monitor's bit while the engine stops for the fallback and starts again). The engine reads the option at each grant
 static void t3_monitor(radio_sm_t *sm)
 {
 	if (sm->t3_monitor_set || hear_all_on(sm)) {
@@ -4387,6 +4387,17 @@ static void t3_monitor(radio_sm_t *sm)
 	}
 }
 
+// A talkgroup call followed that the radio no longer wants (digital monitor off, another talkgroup picked): left at
+// once, as the user ending it, so its late-entry grants don't bring it back. Played to its end, a busy talkgroup's
+// hang and next overs kept the radio there long after
+static void t3_unwanted(uint32_t now_ms)
+{
+	const t3_call_t *c = &t3m.call;
+	if (t3m.state == T3_FOLLOW && c->group && !c->ours && !c->data && !c->als &&
+	    !t3_ms_wants_group(&t3m, c->dst, c->emergency)) {
+		t3_ms_end_call(&t3m, now_ms);
+	}
+}
 // Start the engine on t3s
 static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -4442,6 +4453,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_als_keyed = false;
 	sm->t3_als_quiet_ms = 0;
 	sm->t3_talking = false;
+	sm->t3_leave_ptt = false;
 	sm->t3_ticks = dmr_call_ticks(NULL);
 	sm->t3_slot = 0;
 	sm->t3_hunt_ms = now_ms | 1u;	// hunting from now (the fallback's clock)
@@ -4819,6 +4831,30 @@ static uint8_t t3_why_now(uint32_t now_ms, uint8_t result)
 }
 #endif
 
+#if CONFIG_DMR_TRUNK_TX
+// A target the user chose (the focused row, a picked or typed one) other than the followed call's: PTT is for it, not
+// for the call (a busy talkgroup's call otherwise took every press)
+static bool t3_chosen_elsewhere(const radio_sm_t *sm)
+{
+	uint32_t id;
+	bool group;
+	if (sm->focus_id != 0) {
+		id = sm->focus_id;
+		group = !sm->focus_private;
+	} else if (sm->manual) {
+		id = sm->manual_id;
+		group = !sm->manual_private;
+	} else {
+		return false;
+	}
+	const t3_call_t *c = &t3m.call;
+	uint32_t talk = c->group || c->src == t3s.cfg.own_id ? c->dst : c->src;
+	return id != talk || group != c->group;
+}
+
+static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 // PTT on a trunked system. True: handled here (a request on the control channel; PTT stays held while it runs)
 static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -4826,6 +4862,21 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return false;
 	}
 	if (t3_ms_can_talk(&t3m)) {
+#if CONFIG_DMR_TRUNK_TX
+		if (t3_chosen_elsewhere(sm)) {
+			// Leave the call, then ask for the chosen target: at once from a talkgroup call heard, after the
+			// disconnect from a call of the radio's own or a private one
+			t3_ms_end_call(&t3m, now_ms);
+			sm->ptt = true;
+			if (t3m.state == T3_FOLLOW) {
+				sm->t3_leave_ptt = true;
+				changed(sm);
+				return true;
+			}
+			t3_ptt_request(sm, now_ms);
+			return true;
+		}
+#endif
 		sm->t3_talking = true;
 		return false;	// on the payload channel: the stack sends the voice
 	}
@@ -4840,6 +4891,17 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		sm->ptt = true;	// PTT pressed again while the called user is ringing
 		return true;
 	}
+	t3_ptt_request(sm, now_ms);
+#else
+	t3_deny(sm, RADIO_TRUNK_WHY_OFF);	// a build that never transmits on a trunked system
+#endif
+	return true;
+}
+
+#if CONFIG_DMR_TRUNK_TX
+// PTT asks the control channel for a call to the talk target, or is refused with why
+static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms)
+{
 	bool group;
 	uint32_t dst = t3_talk_id(sm, &group);
 	bool emergency = false;
@@ -4850,7 +4912,7 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		sm->t3_ptt_wait = true;
 		sm->ptt = true;
 		changed(sm);
-		return true;
+		return;
 	}
 	if (t3m.state == T3_CAMPED && t3_ms_register_now(&t3m, now_ms)) {
 		changed(sm);	// not registered: the press registers at once, whatever the wait after a failed attempt
@@ -4860,11 +4922,8 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t res = t3m.state != T3_CAMPED ? T3_RES_NOT_ALLOWED
 					      : t3m.ax.state == T3_AX_IDLE ? t3m.ax.result : T3_RES_PENDING;
 	t3_deny(sm, dst == 0 && t3m.state == T3_CAMPED ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res));
-#else
-	t3_deny(sm, RADIO_TRUNK_WHY_OFF);	// a build that never transmits on a trunked system
-#endif
-	return true;
 }
+#endif
 
 static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -4881,6 +4940,7 @@ static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	sm->t3_talking = false;
+	sm->t3_leave_ptt = false;
 	(void)now_ms;
 }
 
@@ -4942,6 +5002,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 	t3_monitor(sm);
 	t3_pick_tick(sm);
+	t3_unwanted(now_ms);
 	uint32_t tc = dmr_call_ticks(NULL);
 	uint32_t n = tc - sm->t3_ticks;
 	if (n > 8u) {
@@ -5043,6 +5104,13 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_DMR_TRUNK_TX
 	t3_als_tick(sm, now_ms);
+	// Back on the TSCC after the disconnect PTT asked for: the request for the chosen target, if PTT is still held
+	if (sm->t3_leave_ptt && t3m.state != T3_FOLLOW) {
+		sm->t3_leave_ptt = false;
+		if (sm->ptt && t3m.state == T3_CAMPED) {
+			t3_ptt_request(sm, now_ms);
+		}
+	}
 	if (t3m.ring_src == 0) {
 		t3_ring_next = 0;
 	} else if (t3_ring_next == 0 || (int32_t)(now_ms - t3_ring_next) >= 0) {
