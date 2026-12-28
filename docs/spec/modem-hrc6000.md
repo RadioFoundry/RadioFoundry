@@ -641,6 +641,9 @@ On the HR_C6000, on the bench (a call joined at burst C of its second superframe
 in most runs and the LC was taken there; on a weak signal it came one superframe later in 2 of 9 runs, page 2
 still held the old LC at F, and the call played from the superframe after that.
 
+It can also come just after a channel change, with the LC of the last channel's call (bench). An embedded LC takes bursts
+B to E, so one read less than 6 ticks after the change's restart, with no burst taken since, names no call.
+
 **Joining at burst A.** With no header and no superframe in progress on its slot, a voice sync report (burst A) is
 held, not played: it can be noise or the tail of another slot's call. It is taken when the next frame (2 ticks later)
 brings a class 0 report for burst B; otherwise it is dropped (counter `rx_lone`) and the class 0 reports that follow
