@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """Analog FM transmit checked off air by the SDR bench (opt-in: --allow-rf --allow-service-stop; the radio and the
-bench's receive board only, the bench never transmits here).
+bench's receive board only, the bench never transmits here; test_fm_tx_ctcss_then_p25 needs --allow-rf and the radio
+only).
 
 The radio's FM VFO is tuned to --fm-mhz (the rig's FM test frequency) on its lowest power, with a
 sub-audio tone and a bandwidth set through debug-link radio requests; it keys for 3 s with no audio while the receive
@@ -14,6 +15,8 @@ Pass criteria:
 - test_fm_tx_ctcss: at least one keyed segment; CTCSS 100.0 Hz decoded within 0.5 Hz; tone deviation 200-900 Hz at
   12.5 kHz; |carrier offset| < --max-foff Hz (default 500; the board takes its crystal out itself and the limit adds
   its correction's tolerance at the frequency, freq_tol_hz).
+- test_fm_tx_ctcss_then_p25: after a short over with CTCSS 100.0 Hz, or that and one without a tone right after it,
+  the VFO goes to P25, and its receive has samples.
 - test_fm_tx_dcs: DCS D023N decoded with the right polarity (an inverted code fails); deviation 150-900 Hz at 12.5 kHz;
   the board heard the 134.4 Hz turn-off tail after PTT release (its analysis needs about 125 ms of it, so this no
   longer times the tail).
@@ -100,6 +103,19 @@ def set_fm(radio, wide, kind, value):
                    what=f"bandwidth {want_bw}, TX tone {want_tone}")
 
 
+def key_briefly(radio, what):
+    """Keys for about 0.5 s; returns when the PTT request was through"""
+    radio.link.ptt(True)
+    t = time.monotonic()
+    try:
+        radio.wait_for(lambda v: v.get("state") == "tx", timeout=2, what=what)
+        time.sleep(0.5)
+    finally:
+        radio.link.ptt(False)
+    radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+    return t
+
+
 def key_and_check(radio, sdr_bench, pytestconfig, bw_khz, ctcss=None, dcs=None, key=None, seconds=PTT_S + 5,
                   tones=False, dtmf=False):
     """The board measures while key() keys the radio (default: PTT for PTT_S); one segment and the carrier checked.
@@ -138,6 +154,39 @@ def test_fm_tx_ctcss(fm_vfo, sdr_bench, pytestconfig):
     set_fm(fm_vfo, False, "ctcss", 1000)
     r = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, ctcss=100.0)
     assert 200 <= r["ctcss_dev_hz"] <= 900, f"CTCSS deviation {r['ctcss_dev_hz']} Hz at 12.5 kHz: {r}"
+
+
+@pytest.mark.feature("p25", "subtone")
+@pytest.mark.radio_tx
+@pytest.mark.needs_switch("VFO", "FM", "SUBTONE", "P25")
+@pytest.mark.parametrize("then", ["nothing", "no_tone"])
+def test_fm_tx_ctcss_then_p25(fm_vfo, then):
+    if "P25" not in fm_vfo.features():
+        skip("not_built", "built without CONFIG_P25")
+    set_fm(fm_vfo, False, "ctcss", 1000)
+    key_briefly(fm_vfo, "keyed with CTCSS")
+    if then == "no_tone":	# at once: the modem may still be ending the tone
+        t0 = time.monotonic()
+        fm_vfo.link.tone(1, "none", 0)
+        gap = key_briefly(fm_vfo, "keyed without a tone") - t0
+        tone = fm_vfo.view(["channel"]).get("ch.tx_tone")
+        print(f"keyed again within {gap:.2f} s, TX tone {tone}")
+        assert tone.startswith("none"), f"the second over still had a tone: {tone}"
+    p25_on = lambda v: v.get("p25.on") == "1"
+    try:
+        fm_vfo._req_until(lambda: fm_vfo.link.dmr_fields(mode="p25"), p25_on, "P25 running on the VFO",
+                          sections=("p25",))
+        spans = []
+        for _ in range(2):
+            time.sleep(1.0)
+            v = fm_vfo.view(["p25"])
+            assert p25_on(v), f"P25 stopped on the VFO: {v}"
+            spans.append(v.get("p25.rx_span_us"))
+        if spans[0] is None:
+            skip("not_built", "the DMR chip receives P25 itself: no samples to count")
+        assert int(spans[1]) > int(spans[0]), f"P25 receive has no samples after a CTCSS over: {spans}"
+    finally:
+        fm_vfo._req_until(lambda: fm_vfo.link.dmr_fields(mode="fm"), lambda v: v.get("mode") == "fm", "back to FM")
 
 
 @pytest.mark.feature("subtone")
