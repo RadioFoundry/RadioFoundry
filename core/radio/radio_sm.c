@@ -4879,6 +4879,9 @@ static uint8_t t3_why_now(uint32_t now_ms, uint8_t result)
 		return t3m.reg == T3_REG_LISTEN ? RADIO_TRUNK_WHY_OFF : RADIO_TRUNK_WHY_NOT_REG;
 	}
 	if (result == T3_RES_REFUSED && t3m.ax.svc == T3_SVC_IND_VOICE) {
+		if (t3m.ax.rang && (t3m.ax.reason == T3_RC_MS_AWAY || t3m.ax.reason == T3_RC_NOREG_MS_AWAY)) {
+			return RADIO_TRUNK_WHY_UNANSWERED;	// away after it rang: no "no answer" code, so the site sends this
+		}
 		switch (t3m.ax.reason) {	// the C_NACKD reason (table 7.41)
 		case T3_RC_CALLED_BUSY:
 		case T3_RC_EQUIP_BUSY: return RADIO_TRUNK_WHY_CALLED_BUSY;

@@ -15242,6 +15242,21 @@ static void test_t3_phone_call(void)
 	radio_sm_t3_brief(&sm);
 	CHECK(sm.view.t3.why == RADIO_TRUNK_WHY_UNANSWERED && sm.view.t3.fails != fails);
 	CHECK(sm.view.state != RS_TX_DENIED);	// PTT was let go: a notice, nothing to release
+	// A far end that rang out: MS away after MS_Alerting is no answer too
+	t3_site_run(3000);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q));
+	req(RREQ_PTT, 0);
+	t3_csbk_rx(&ring, 1);
+	t3_site_run(2000);
+	t3_csbk_t away = ring;
+	away.u.ack.reason = T3_RC_MS_AWAY;
+	t3_csbk_rx(&away, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.why == RADIO_TRUNK_WHY_UNANSWERED);
 
 	// A group call followed isn't one to end that way
 	g.op = T3_OP_TV_GRANT;
