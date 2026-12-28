@@ -1724,7 +1724,7 @@ class DebugLink:
         """The frames captured: (want, [9-byte frame or None for a lost one, ...])"""
         v = self.view(["voice_cap"])
         if v.get("vcap.built") != "1":
-            raise DebugLinkError("unavailable: built without CONFIG_VOICE_CAPTURE")
+            raise DebugLinkError("unavailable: built without CONFIG_VOICE_CAPTURE, or the modem plays the voice")
         text = v.get("vcap.frames", "")
         frames = [None if f == "L" else bytes.fromhex(f) for f in text.split(",") if f]
         return int(v.get("vcap.want", 0)), frames
