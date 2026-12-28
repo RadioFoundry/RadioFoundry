@@ -13,7 +13,8 @@ times set live. Needs a bench build (CONFIG_SCAN_BENCH): docs/dev/scan-timing.md
    (tx_mhz, as the HIL) within --band, or the part of the radio's band the bench transmits on. Takes the zone
    back and restores the squelch and the scan settings at the end.
 2. The squelch: the loosest level shut on the band's noise, read on every FM channel (the strictest of them), set for
-   the run as test_scan_every_mode does. Recommended as the board's least default squelch.
+   the run as test_scan_every_mode does. Recommended as the board's least default squelch. A zone with no FM
+   channel runs at the default level.
 3. --park: each channel's decode time with no scan, the floor under any scan's latency.
 4. --check: the board's own times as built, and main's defaults beside them (no search). --set name=v1,v2: the
    cartesian product of the lists.
@@ -37,6 +38,7 @@ Transmits: only with --allow-rf, only on the zone's frequencies, at --power-dbm.
 """
 
 import argparse
+import contextlib
 import itertools
 import json
 import os
@@ -51,7 +53,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, ".."), os.path.join(HERE, "..", "..", "
 import cps_client                   # noqa: E402
 import scan_bench as sb             # noqa: E402
 from rfoundry_hil import Radio, SdrBench   # noqa: E402
-from rfoundry_debug import as_int   # noqa: E402
+from rfoundry_debug import as_int, pick_port   # noqa: E402
 
 # Each lever's search runs from main's default (core/radio/radio_sm.h, scan.h: known to catch calls) toward its
 # floor, the fastest it could be (one 25 ms status poll; CTCSS decodes in 100 ms at best; a DMR voice superframe is
@@ -65,6 +67,7 @@ CEIL = {"fm_probe": 1400, "dmr_probe": 2800, "air_probe": 2800}
 SEARCH = (("settle", ("fm", "ctcss", "dmr", "dmr_rpt", "p25", "nxdn", "ysf")),
           ("dwell", ("fm", "ctcss", "dmr", "dmr_rpt", "p25", "nxdn", "ysf")), ("fm_probe", ("ctcss",)),
           ("dmr_probe", ("dmr", "dmr_rpt")), ("air_probe", ("p25", "nxdn", "ysf")))
+SQUELCH = 5             # the default squelch level, for a zone with no FM channel to read the noise on
 RES_MS = 5              # no finer: the scan reads the receiver every 25 ms poll
 MAX_SETS = 20           # sets per lever, mode and pass, at most (a safety stop, not a resolution)
 MAX_PASSES = 4
@@ -76,7 +79,8 @@ def label_of(levers):
 
 
 def zone_squelch(radio, plan):
-    """The strictest of the FM channels' quiet levels (each: the loosest level shut on its noise), with the noise"""
+    """The strictest of the FM channels' quiet levels (each: the loosest level shut on its noise), with the noise.
+    None with no FM channel in the zone"""
     worst, noise = 0, []
     for pos, (_, m, hz) in enumerate(plan):
         if m not in ("fm", "ctcss"):
@@ -88,7 +92,7 @@ def zone_squelch(radio, plan):
         print(f"  {hz / 1e6:.4f}: noise {min(n)}-{max(n)}, quiet at squelch {level}")
         worst, noise = max(worst, level), noise + n
     radio.link.zone_pos(0)
-    return worst, noise
+    return worst if noise else None, noise
 
 
 def home(bench, name, mode, reps, base, step, say, check_start=False):
@@ -98,6 +102,9 @@ def home(bench, name, mode, reps, base, step, say, check_start=False):
     it is tried first, and on a miss the lever climbs, doubling, up to CEIL; nothing caught there leaves it where it
     began. Returns (least, [(ms, passed)])"""
     tried = []
+    # The radio stretches a dwell under the settle to the settle: a value under it was never run, and as a board's
+    # define doesn't build
+    floor = max(FLOOR[name], base["settle"]) if name == "dwell" else FLOOR[name]
 
     def ok(v):
         passed = sb.clean(bench.timing(f"{name}={v} on {mode}", [mode], reps, levers=dict(base, **{name: v})))
@@ -117,8 +124,8 @@ def home(bench, name, mode, reps, base, step, say, check_start=False):
                 return base[name], tried
         if bad >= good:
             return base[name], tried
-    while bad is None and good > FLOOR[name] and len(tried) < MAX_SETS:
-        v = max(FLOOR[name], (good - step) // RES_MS * RES_MS)
+    while bad is None and good > floor and len(tried) < MAX_SETS:
+        v = max(floor, (good - step) // RES_MS * RES_MS)
         if not ok(v):
             bad = v
             break
@@ -184,6 +191,8 @@ def hardened(max_minutes):
     """Signals and a watchdog that end the run through its cleanup; a cleanup that hangs (a dead link) is cut off
     after 2 minutes, so the process never holds the port"""
     def stop(signum, _frame):
+        for s in (signal.SIGTERM, signal.SIGHUP):       # a second one would cut the cleanup short
+            signal.signal(s, signal.SIG_IGN)
         signal.signal(signal.SIGALRM, lambda *_: os._exit(3))
         signal.alarm(120)
         raise Abort(f"stopped by {signal.Signals(signum).name}")
@@ -262,12 +271,26 @@ def main(argv=None):
     hardened(args.max_minutes)
     sb.FIRST_VISIT = args.first_visit
     try:
-        with sb.port_lock(args.radio_port):
+        with sb.port_lock(pick_port(args.radio_port)):
             run_tool(args)
     except sb.SetupError as e:
         sys.exit(str(e))
     except Abort as e:
         sys.exit(f"{e}: the codeplug, squelch and scan settings were put back")
+
+
+@contextlib.contextmanager
+def put_back(radio):
+    """The radio on the zone and channel (or in the VFO) it was found on, after the block: a test's fixture does it
+    for the HIL"""
+    snap = radio.snapshot()
+    try:
+        yield
+    finally:
+        try:
+            radio.restore(snap)
+        except Exception as e:      # the link is gone: the run's own error says more
+            print(f"the radio wasn't put back on its channel: {e}")
 
 
 def run_tool(args):
@@ -278,6 +301,11 @@ def run_tool(args):
         if not args.check or args.set:
             sys.exit("a default build (no scan bench keys): only --check runs on it; flash a bench build to search")
         print("a default build: the board's own times only, timed on the host's clock")
+    with put_back(radio):
+        tune(args, radio)
+
+
+def tune(args, radio):
     bench = SdrBench(allow_rf=True, api=args.bench_api, lease_max=1800, wait_max=120)
     bench.power_dbm = args.power_dbm
     span = tuple(float(x) for x in args.band.split(":")) if args.band else sb.bench_span(radio, bench)
@@ -311,8 +339,11 @@ def run_tool(args):
     if not args.keep_freqs:
         print("clear frequencies, the bench silent:")
         hzs, _ = sb.clear_frequencies(radio, hzs, allowed=tx)
-        if len(hzs) < len(modes):
-            sys.exit(f"{len(hzs)} clear frequencies, {len(modes)} modes")
+    # A mode with no channel gets no calls, and a set with no calls passes: its times would end at the floor
+    if len(hzs) < len(modes):
+        sys.exit(f"{len(hzs)} frequencies for {len(modes)} modes: leave some out (--modes) or give more")
+    if not tested_modes(args, modes):
+        sys.exit(f"none of --test-modes {args.test_modes} is in the zone ({', '.join(modes)})")
     bad = set()
     for attempt in range(REPLANS + 1):
         try:
@@ -340,10 +371,14 @@ class Replan(Exception):
         self.missed = missed
 
 
+def tested_modes(args, modes):
+    return [m for m in dict.fromkeys(modes) if not args.test_modes or m in args.test_modes.split(",")]
+
+
 def zone_run(args, radio, bench, probe, hzs, modes):
     plan = sb.bench_plan(probe, hzs, modes)
     print("zone:", ", ".join(f"{m} {hz / 1e6:.4f}" for _, m, hz in plan))
-    tested = [m for m in dict.fromkeys(modes) if not args.test_modes or m in args.test_modes.split(",")]
+    tested = tested_modes(args, modes)
 
     out = args.out or f"scan-tune-{time.strftime('%Y%m%d-%H%M%S')}"
     os.makedirs(out, exist_ok=True)
@@ -357,15 +392,16 @@ def zone_run(args, radio, bench, probe, hzs, modes):
         assert size == len(plan), f"the bench zone shows {size} channels, {len(plan)} written"
         print("squelch, the bench off:")
         quiet, noise = zone_squelch(radio, plan)
-        sql = args.squelch or quiet
-        rec["squelch"] = quiet
+        sql = next(x for x in (args.squelch, quiet, SQUELCH) if x is not None)
+        if quiet is not None:
+            rec["squelch"] = quiet
         log.write(json.dumps({"squelch": quiet, "noise": [min(noise), max(noise)] if noise else None}) + "\n")
         signals = sb.Signals(bench, args.call_s, tmp, args.fm_signal, args.fm_level)
         signals.callsign = args.callsign
         run = sb.Bench(radio, bench, signals, plan, call_s=args.call_s, idle_s=args.idle_s, hear=args.bench_hears,
                        log=log)
         try:
-            with sb.squelch_at(radio, sql):
+            with sb.scan_settings(radio), sb.squelch_at(radio, sql):
                 print("the bench's calls, the radio parked in FM:")
                 run.onsets(tested, sql)
                 if args.park:

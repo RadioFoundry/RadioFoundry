@@ -76,10 +76,12 @@ zone and its channels are the harness's own entries, taken back at the end of ev
      floor (the fastest it could be) in steps doubling while calls are caught; at the first miss the edge is halved
      down to 5 ms. A probe that misses at its start climbs, doubling, until calls are caught, then halves down. Passes
      repeat, each from the last answer, until no time moves more than 10 ms: the times interact (a shorter settle
-     leaves the dwell more of the stop).
+     leaves the dwell more of the stop). The dwell is never tried under the settle in force: the radio would stretch
+     it to the settle.
    - **Check**: the recommended set, twice the calls.
 
-   A call the bench failed to send is sent again and never counted as a miss.
+   A call the bench failed to send is sent again and never counted as a miss. The run sets the radio's scan resume to
+   carrier and the priority channel off, and puts the user's back at the end.
 
    Three calls per set (`--reps`) is a coarse sieve: one call decides a set. Use 5 or more for the modes that matter
    most, and let step 5 decide.
@@ -104,8 +106,9 @@ zone and its channels are the harness's own entries, taken back at the end of ev
    span, the clear ones: at least two. With fewer than one per mode the modes take turns, a zone at a time. Record it
    with `tools/bringup.py run --radio <b> --feature scan_timing -- <the same options>`.
 
-   On a default build the scan is watched from `zone_pos` and `scan_phase` on the host's clock: catches, wrong stops
-   and first visits are exact, the trip is to a poll (10 to 20 ms) and the stop rate is a lower bound.
+   On a default build the scan is watched from `zone_pos` and `scan_phase` on the host's clock: catches and wrong
+   stops are exact, the trip is to a poll and the stop rate is a lower bound. A stop shorter than a poll is told from
+   the positions passed over, so a visit that missed the call still counts against the first-visit share.
 
 ## The pull request
 

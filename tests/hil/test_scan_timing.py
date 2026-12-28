@@ -9,6 +9,7 @@ The sweep that finds the values is tools/bench/scan_tune.py; this checks them.
 Writes the codeplug (a bench zone, put back and checked after) and transmits on the bench: --allow-rf. With fewer
 clear transmit frequencies than modes the modes take turns, a zone at a time (two frequencies at least)."""
 
+import contextlib
 import tempfile
 
 import pytest
@@ -42,6 +43,15 @@ def scan_modes(radio, callsign):
     return modes
 
 
+@contextlib.contextmanager
+def setup_skips():
+    """A radio or codeplug that can't take the test (scan_bench.SetupError) skips it, once the zone is taken back"""
+    try:
+        yield
+    except sb.SetupError as e:
+        skip("state", str(e))
+
+
 @pytest.mark.feature("scan_timing")
 @pytest.mark.rf
 @pytest.mark.codeplug_write
@@ -55,7 +65,7 @@ def test_scan_timing(radio, sdr_bench, pytestconfig):
         skip("bench", "the bench transmits on none of the radio's bands")
     callsign = pytestconfig.getoption("callsign")
     rows, bad = [], {}
-    with sb.port_lock(radio.link.port):        # one scan bench run on the radio at a time (the sweep, this test)
+    with setup_skips(), sb.port_lock(radio.link.port):     # one scan bench run at a time (the sweep, this test)
         modes = scan_modes(radio, callsign)
         probe = radio.codeplug_read()
         lo, hi = cps_client.SETTINGS_AREA
@@ -79,16 +89,16 @@ def test_scan_timing(radio, sdr_bench, pytestconfig):
                 signals = sb.Signals(sdr_bench, 4.0, tmp)
                 signals.callsign = callsign
                 run = sb.Bench(radio, sdr_bench, signals, plan)
-                with sb.squelch_at(radio, SQUELCH):
+                with sb.scan_settings(radio), sb.squelch_at(radio, SQUELCH):
                     run.onsets(part, SQUELCH)
                     if sb.has_bench_view(radio):    # parked first: a channel the radio can't hear isn't a timing fault
                         bad.update(run.gate(part, SQUELCH))
                         if bad:
                             break
                     rows += run.timing("board", part, REPS)
-    if bad:
-        skip("bench", "channels failed parked (bench or RF): " +
-             ", ".join(f"{h / 1e6:.4f} {why}" for h, why in bad.items()))
     print("\n" + sb.table(rows))
     assert sb.clean(rows), "the board's scan timing missed calls, stopped wrongly or caught too few on the first " \
                            "visit:\n" + sb.table(rows)
+    if bad:         # after the check: a zone timed before this one keeps its result
+        skip("bench", "channels failed parked (bench or RF): " +
+             ", ".join(f"{h / 1e6:.4f} {why}" for h, why in bad.items()))

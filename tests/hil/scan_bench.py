@@ -23,6 +23,7 @@ import time
 import rfoundry_hil  # noqa: F401  (tools/ on the path)
 import cps_client
 import hil_zone
+from hil_run import RigError
 from rfoundry_debug import as_int
 
 
@@ -31,7 +32,7 @@ class SetupError(Exception):
     test skips on it, the tool stops"""
 
 
-class BenchCallError(Exception):
+class BenchCallError(RigError):
     """The bench didn't send a call (a refused or failed job): the call is sent again, not counted"""
 
 
@@ -41,6 +42,13 @@ class BenchCallError(Exception):
 # squelch set for a block (in the VFO, so a scan's stops keep it)
 from test_radio_features import _quiet_squelch as quiet_squelch, squelch_at  # noqa: E402,F401
 from test_radio_features import SQL_OPEN_L1, SQL_PER_LEVEL, SQL_LEVELS  # noqa: E402
+from test_radio_features import settings  # noqa: E402
+
+
+def scan_settings(radio):
+    """The user's scan settings out of the way for a block: resume after the carrier (resume "stop" ends the scan on
+    the first call), no priority channel (its extra visits change the round)"""
+    return settings(radio, scan_resume=1, scan_priority=0)
 
 
 def open_below(level):
@@ -188,21 +196,34 @@ def scan_stop(radio):
     radio.wait_for(lambda x: x.get("scan") == "off", 3.0, sections=("features",), what="scan off")
 
 
+def unseen_stops(prev, v, size):
+    """The stops the scan made between two polls (Watcher.latest) of a zone of size channels, as listen events: a stop
+    shorter than a poll shows only in the count of steps, or in the positions passed over (a default build). Without
+    them a call passed by on such a stop would count as held on its first visit. Their times are spread evenly between
+    the polls"""
+    if not size:
+        return []
+    k = v[4] - prev[4]
+    if (prev[0] + k - v[0]) % size:     # the count and the position from two moments, or no count (a default build)
+        k = (v[0] - prev[0]) % size
+    return [((prev[0] + j) % size, "listen", round(prev[3] + (v[2] - prev[3]) * j / k), v[3]) for j in range(1, k)]
+
+
 class Watcher(threading.Thread):
     """Watches the scan from a thread: polls the channel section as fast as the link answers and keeps every change of
     stop or phase as an event (zone position, phase, the phase's start and the poll's time, radio ms). The only reader
-    of the link while it runs"""
+    of the link while it runs. size: the zone's channels, for the stops too short for a poll (unseen_stops)"""
 
-    def __init__(self, radio):
+    def __init__(self, radio, size=None):
         super().__init__(daemon=True)
-        self.radio = radio
+        self.radio, self.size = radio, size
         # A default build (no bench keys): the scan's position and phase from the view, timed on the host's clock (to a
         # poll), stops counted as the positions seen change (some missed at short dwells: a lower bound)
         self.default_build = not has_bench_view(radio)
         self._seen, self._since, self._steps, self._holds = None, 0, 0, 0
         self.events = []            # (pos, phase, since_ms, seen_ms)
         self.latest = None          # (pos, phase, since_ms, now_ms, steps, holds)
-        self.rx_ms = 0              # bench.rx_ms: when the radio last began to hear a signal (its clock)
+        self.rx_starts = []         # bench.rx_ms, each value seen: when the radio began to hear a signal (its clock)
         self.pairs = []             # (round trip s, host monotonic at the poll's middle, radio ms)
         self.polls = 0
         self.error = None
@@ -213,13 +234,17 @@ class Watcher(threading.Thread):
         if self.default_build:
             return self._read_default_build()
         x = self.radio.link.view(["channel"])
-        self.rx_ms = as_int(x.get("bench.rx_ms"), 0)
+        rx = as_int(x.get("bench.rx_ms"), 0)
+        if rx and self.rx_starts[-1:] != [rx]:
+            self.rx_starts.append(rx)
         b = [as_int(v, 0) for v in (x.get("scan.bench") or "0,0,0,0,0,0").split(",")]
         phase = SCAN_PHASES[b[2]] if b[2] < len(SCAN_PHASES) else str(b[2])
         return b[5], phase, b[3], b[4], as_int(x.get("scan.steps"), 0), b[0]
 
     def _read_default_build(self):
-        x = self.radio.link.view(["core", "features"])     # zone_pos; scan_phase
+        # A request each, the phase first: a hold stays on its position, so the position read after it is the hold's.
+        # The other way round a step between the two gives the last stop the next one's hold (a wrong stop)
+        x = self.radio.link.view(["features", "core"])     # scan_phase; zone_pos
         now = round(time.monotonic() * 1000)
         pos, phase = as_int(x.get("zone_pos"), 0), x.get("scan_phase") or "listen"
         if (pos, phase) != self._seen:
@@ -231,7 +256,7 @@ class Watcher(threading.Thread):
         return pos, phase, self._since, now, self._steps, self._holds
 
     def run(self):
-        last = None
+        last = prev = None
         try:
             while not self.stopping.is_set():
                 a = time.monotonic()
@@ -242,8 +267,11 @@ class Watcher(threading.Thread):
                     self.polls += 1
                     self.pairs = (self.pairs + [(b - a, (a + b) / 2, v[3])])[-40:]
                     if (v[0], v[1], v[2]) != last:
+                        if prev is not None:
+                            self.events += unseen_stops(prev, v, self.size)
                         self.events.append((v[0], v[1], v[2], v[3]))
                         last = (v[0], v[1], v[2])
+                    prev = v
         except Exception as e:      # the link failed: the trials stop on it
             self.error = e
 
@@ -376,7 +404,7 @@ class Signals:
                 with open(path, "rb") as f:
                     self.p25 = (n, f.read())
             n, data = self.p25
-            return self.bench.tx_start("fsk4", mhz, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
+            return self.bench.tx_start("fsk4", mhz, None, air="p25", max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
                                        shape="c4fm", clip_hz=4064, power_dbm=dbm)
         if mode == "nxdn":      # 4800 bit/s: 2400 symbols/s, 20 ms voice frames, as long as the request holds
             import test_nxdn
@@ -395,8 +423,9 @@ class Signals:
                     frames = frames * NXDN_SYMS_MAX // (len(data) * 4) - 1
                 self.nxdn = (len(data) * 4, data)
             n, data = self.nxdn
-            return self.bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(),
-                                       shape="rrc", baud=baud, dev_hz=dev, clip_hz=4064, power_dbm=dbm)
+            return self.bench.tx_start("fsk4", mhz, None, air="nxdn", max_s=n / baud + 2, symbols=n,
+                                       hex=data.hex(), shape=test_nxdn.SHAPE, baud=baud, dev_hz=dev, clip_hz=4064,
+                                       power_dbm=dbm)
         if mode == "ysf":       # the call repeats for the call's length (test_ysf_scan_from_bench)
             import test_ysf
             if not self.callsign:
@@ -437,6 +466,14 @@ def _done(job):
     return req.done.is_set() if req is not None else job.poll() is not None
 
 
+def finish(job, timeout):
+    """Wait for a call's job to end. A tx op's wait raises when it failed; a bench_tx job's only returns its exit code"""
+    job.wait(timeout)
+    code = getattr(job, "returncode", None)
+    if code:
+        raise RigError(f"the bench's job failed ({code}): {''.join(job.lines)[-400:]}")
+
+
 def carrier_key(signals, mode, job, t_started, bench_t, rx):
     """key_time moved to the carrier the radio hears (signals.onset, Bench.onsets): the board's count starts at the
     job, some 100 ms before its RF"""
@@ -454,14 +491,21 @@ def trial(watch, signals, pos, mode, hz, call_s, hear=None):
         with contextlib.suppress(Exception):
             rx = hear.fm_rx_start(hz / 1e6, call_s + 3.0, block_s=0.01)
     t_req = time.monotonic()
-    job, t_started, bench_t = signals.key(mode, hz / 1e6)
+    try:
+        job, t_started, bench_t = signals.key(mode, hz / 1e6)
+    except SetupError:
+        raise
+    except Exception as e:      # refused, or it never started
+        if rx is not None:
+            rx.kill()
+        raise BenchCallError(f"{mode} call on {hz / 1e6:.4f}: {e}") from e
     floor_ms = watch.radio_ms(t_req)        # holds from the request on count
     while not _done(job) and time.monotonic() - t_req < call_s + 15:
         if any(e[1] == "hold" and e[0] == pos for e in watch.since(floor_ms)):
             break
         time.sleep(0.02)
     try:
-        job.wait(call_s + 30)
+        finish(job, call_s + 30)
         signals.ended(mode, hz / 1e6)
     except Exception as e:      # the call didn't go out as asked: no result, never a miss of the radio's
         watch.wait(lambda v: v[1] in ("listen", "probe"), 20.0, "the scan moving on")
@@ -540,7 +584,7 @@ class Bench:
                         while heard is None and not _done(job):
                             if as_int(radio.core().get("noise"), 255) < open_below(sql):
                                 heard = time.monotonic()
-                        job.wait(self.call_s + 30)
+                        finish(job, self.call_s + 30)
                         self.signals.ended(m, hz / 1e6)
                     if heard is None:
                         raise SetupError(f"the radio, parked in FM, hears no carrier of a {m} call on {hz / 1e6:.4f}")
@@ -563,7 +607,7 @@ class Bench:
         radio = self.radio
         set_levers(radio, levers or {})
         scan_start(radio)
-        watch = Watcher(radio)
+        watch = Watcher(radio, len(self.plan))
         watch.start()
         by_mode = {m: [] for m in modes}
         try:
@@ -636,7 +680,7 @@ class Bench:
                             x = radio.core()
                             reads.append((as_int(x.get("noise"), 255), x.get("state") == "rx"))
                         time.sleep(0.05)
-                    job.wait(self.call_s + 30)
+                    finish(job, self.call_s + 30)
                     self.signals.ended(m, hz / 1e6)
                 if not reads:
                     bad[hz] = f"{m}: no readings"
@@ -679,14 +723,15 @@ class Bench:
                         t_req = time.monotonic()
                         floor_ms = watch.radio_ms(t_req)
                         job, t_started, bench_t = self.signals.key(m, hz / 1e6)
-                        job.wait(self.call_s + 30)
+                        finish(job, self.call_s + 30)
                         self.signals.ended(m, hz / 1e6)
                         if rx is not None:
                             with contextlib.suppress(Exception):
                                 rx.wait(self.call_s + 15)
                     t_key, how = carrier_key(self.signals, m, job, t_started, bench_t, rx)
                     key_ms = watch.radio_ms(t_key)
-                    got = watch.rx_ms if watch.rx_ms and watch.rx_ms >= floor_ms else None
+                    # The first of the call: a squelch that drops out within it begins to hear it again
+                    got = next((ms for ms in watch.rx_starts if ms >= floor_ms), None)
                 finally:
                     watch.stop()
                 ms = round(got - key_ms) if got is not None else None
@@ -769,10 +814,10 @@ def table(rows):
     return "\n".join(lines)
 
 
-def bench_span(radio, bench, most_mhz=10.0):
+def bench_span(radio, bench):
     """(lo, hi) MHz where the bench transmits and the radio receives: the bench's window (info: tx_lo/tx_hi, else
-    lo/hi) against the radio's bands (Radio.bands), the widest overlap, at most most_mhz wide around its middle.
-    None when they share nothing"""
+    lo/hi) against the radio's bands (Radio.bands), the widest overlap, all of it: the rig's transmit list says where
+    in it the zone goes. None when they share nothing"""
     w = bench._api_info().get("window") or {}
     blo, bhi = w.get("tx_lo") or w.get("lo"), w.get("tx_hi") or w.get("hi")     # tx_*: 0 while the TX is idle
     if not blo or not bhi:
@@ -783,10 +828,7 @@ def bench_span(radio, bench, most_mhz=10.0):
         a, b = max(blo, int(lo) / 1e6), min(bhi, int(hi) / 1e6)
         if b - a > 0 and (best is None or b - a > best[1] - best[0]):
             best = (a, b)
-    if best is None:
-        return None
-    mid, half = (best[0] + best[1]) / 2, min(most_mhz, best[1] - best[0]) / 2
-    return mid - half, mid + half
+    return best
 
 
 def alternate(mhz):
@@ -879,9 +921,11 @@ def clear_frequencies(radio, hzs, allowed, say=print):
 @contextlib.contextmanager
 def port_lock(port):
     """Only one scan bench run on a radio's port at a time: a second (another sweep, the HIL test) would take the
-    first's replies. Raises SetupError when one holds it"""
+    first's replies. port: the one the radio is on (rfoundry_debug.pick_port), by any of its names. Raises SetupError
+    when one holds it"""
     import fcntl
-    name = os.path.basename(str(port or "default")).replace("/", "_")
+    port = str(port)
+    name = os.path.basename(os.path.realpath(port) if port.startswith("/") else port)
     path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"rfoundry-scan-bench-{name}.lock")
     f = open(path, "w")
     try:
