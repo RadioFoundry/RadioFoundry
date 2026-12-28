@@ -2764,9 +2764,9 @@ static int lcs_since(int from)
 }
 
 // A slot or channel change mid-call: the stack ends its call and tells the modem (rx_call_ended). The chip reports a
-// call's LC once and after a slot change perhaps nothing more of the call, so the call played ends and the receiver starts over: the
-// chip reports a call still on the air again with its LC (a late entry), and nothing of one that ended meanwhile. A
-// receiver restart (a new frequency) ends the calls played too
+// call's LC once and after a slot change perhaps nothing more of the call, so the call played ends and the receiver
+// starts over: the chip reports a call still on the air again with its LC (a late entry), and nothing of one that ended
+// meanwhile. A receiver restart (a new frequency) ends the calls played too
 static void test_dmr_rx_call_ended(void)
 {
 	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
