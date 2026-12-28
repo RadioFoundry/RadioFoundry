@@ -503,7 +503,12 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 	const uint8_t fend = KISS_FEND_BYTE;
 
 	if (sniff.fend_held) {
+#if CONFIG_USRP_SERIAL
+		// A datagram split after its 0xC0 is one frame while its pieces come under USRP_SERIAL_GAP_MS apart
+		bool fresh = (now - sniff.fend_ms) < USRP_SERIAL_GAP_MS;
+#else
 		bool fresh = (now - sniff.fend_ms) <= HOSTLINK_PROBE_MS;
+#endif
 
 		sniff.fend_held = false;
 		if (!fresh || !hostlink_tnc_second(buf[0])) {

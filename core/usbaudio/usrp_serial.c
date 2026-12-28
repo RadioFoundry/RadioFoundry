@@ -20,6 +20,7 @@ static usrp_serial_stats_t st;
 static uint32_t last_rx_ms;	// the host's last valid datagram
 static uint32_t last_byte_ms;
 static bool dropping;		// a frame stopped half way: its rest is dropped until an END (cut_ms + USRP_SERIAL_CUT_MS)
+static bool release;		// serving ended: the port goes back to idle once the line lets it
 static uint32_t cut_ms;
 static slip_dec_t dec;
 static uint8_t in_buf[USRP_ADPCM_LEN];	// the largest datagram that fits the port's rate (usrp-adpcm.md)
@@ -56,11 +57,13 @@ static bool still_dropping(uint32_t now_ms)
 	return dropping;
 }
 
-// Our decoder holds part of a frame whose bytes are still coming, or drops the rest of one that stopped half way
+// Our decoder holds part of a frame, or drops the rest of one that stopped half way. A frame whose bytes stopped a gap
+// ago is cut by the next feed or poll, whichever comes first; until then it holds the port as the cut would, so a
+// rest that arrives first still comes here and is dropped (never the hotspot probe's or CPS's)
 static bool ours_in_frame(void)
 {
 	uint32_t now_ms = hal_millis();
-	return (dec.open && dec.len != 0 && usrp_since(now_ms, last_byte_ms) < USRP_SERIAL_GAP_MS) ||
+	return (dec.open && dec.len != 0 && usrp_since(now_ms, last_byte_ms) < USRP_SERIAL_CUT_MS) ||
 	       still_dropping(now_ms);
 }
 
@@ -115,6 +118,7 @@ static void tnc_feed(const uint8_t *buf, size_t len, uint32_t now_ms)
 			if (!st.host) {
 				st.host = true;	// the first valid datagram: the port serves a USRP host
 				st.starts++;
+				release = false;
 			}
 		}
 	}
@@ -173,7 +177,6 @@ bool usrp_serial_send(const uint8_t *datagram, size_t n)
 
 bool usrp_serial_poll(uint32_t now_ms, bool up)
 {
-	bool ended = false;
 	if (st.host) {
 		if (up && usrp_since(now_ms, last_rx_ms) >= USRP_SERIAL_IDLE_MS) {
 			st.idle_ends++;
@@ -181,7 +184,7 @@ bool usrp_serial_poll(uint32_t now_ms, bool up)
 		}
 		if (!up) {
 			st.host = false;
-			ended = true;
+			release = true;	// kept until the port can go: a quiet line, no rest to drop, KISS not in a frame
 			usrp_net_serial_poll(now_ms, false);	// unkeys, stops the receive audio
 		} else {
 			usrp_net_serial_poll(now_ms, true);
@@ -201,9 +204,14 @@ bool usrp_serial_poll(uint32_t now_ms, bool up)
 		return false;		// the rest of a cut frame may still come: it mustn't reach CPS or PPP
 	}
 	if (!kiss_on()) {
+		release = false;
 		return true;
 	}
-	return ended && !kiss->in_frame();
+	if (release && !kiss->in_frame()) {
+		release = false;
+		return true;
+	}
+	return false;
 }
 
 #if CONFIG_DEBUGLINK
@@ -222,6 +230,7 @@ void usrp_serial_reset(void)
 	last_rx_ms = 0;
 	last_byte_ms = 0;
 	dropping = false;
+	release = false;
 	cut_ms = 0;
 	kiss = NULL;
 	slip_dec_init(&dec, in_buf, sizeof in_buf);

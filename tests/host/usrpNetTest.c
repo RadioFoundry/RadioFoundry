@@ -974,7 +974,7 @@ static void test_usrp_serial(void)
 	tnc_slot->feed(host_buf, 10, now);
 	CHECK(tnc_slot->in_frame());
 	now += USRP_SERIAL_GAP_MS;
-	CHECK(!tnc_slot->in_frame());
+	CHECK(tnc_slot->in_frame());	// cut, its rest still the slot's (until an END or USRP_SERIAL_CUT_MS)
 	usrp_serial_stats(&ss);
 	uint32_t fr = ss.frames;
 	tnc_slot->feed(host_buf, fl, now);
@@ -1090,6 +1090,15 @@ static void test_usrp_serial_port(void)
 	CHECK(cs.frames == 0 && cs.cut == 1 && !serving());
 	now += USRP_SERIAL_GAP_MS;
 	CHECK(usrp_serial_poll(now, true));
+	// ... also when the rest comes after a gap but before any poll has cut the frame: still held, then dropped
+	tnc_slot->feed(head, sizeof head, now);
+	now += USRP_SERIAL_GAP_MS + 5u;
+	CHECK(usrp_serial_in_frame());
+	tnc_slot->feed(tail, sizeof tail, now);
+	usrp_serial_stats(&cs);
+	CHECK(!usrp_serial_in_frame() && kiss_bytes == 0 && cs.frames == 0 && cs.cut == 2 && !serving());
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(usrp_serial_poll(now, true));
 	// ... and if its rest never comes, the port goes back to idle USRP_SERIAL_CUT_MS after the frame stopped
 	tnc_slot->feed(head, sizeof head, now);
 	now += USRP_SERIAL_GAP_MS;
@@ -1138,6 +1147,29 @@ static void test_usrp_serial_port(void)
 	CHECK(tnc_slot->in_frame() && !usrp_serial_in_frame());
 	kiss_mid = false;
 	CHECK(!tnc_slot->in_frame());
+	// ... and once KISS's frame is done, the ended host's release still comes (not the TNC's 30 s timeout)
+	CHECK(usrp_serial_poll(now, true));
+	CHECK(!usrp_serial_poll(now, true));	// once
+	// A host ending while a cut frame's rest is dropped: released when the drop ends
+	ser_peer(false, seq++, 0);
+	now += USRP_SERIAL_IDLE_MS - 100u;
+	tnc_slot->feed(head, sizeof head, now);
+	now += USRP_SERIAL_GAP_MS;
+	CHECK(serving() && !usrp_serial_poll(now, true));
+	now += 100u;
+	CHECK(!usrp_serial_poll(now, true) && !serving() && usrp_serial_in_frame());
+	now += USRP_SERIAL_CUT_MS;
+	CHECK(usrp_serial_poll(now, true));
+	// A pending release is dropped when a new host starts: it is served, not released
+	ser_peer(false, seq++, 0);
+	kiss_mid = true;
+	now += USRP_SERIAL_IDLE_MS;
+	CHECK(!usrp_serial_poll(now, true) && !serving());
+	kiss_mid = false;
+	ser_peer(false, seq++, 0);
+	CHECK(serving() && !usrp_serial_poll(now, true));
+	now += USRP_SERIAL_IDLE_MS;
+	CHECK(usrp_serial_poll(now, true) && !serving());
 
 	// UDP serial (network mode, PPP up): the bytes reach KISS and never a USRP host
 	ser_start(&fake_kiss);
