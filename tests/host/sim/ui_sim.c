@@ -38,6 +38,7 @@
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
+//   chsq:<n>,<level>    channel n's own squelch level (0 = current), for the next time it is loaded
 //   chkind:<n>,p25|p25tr|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
 //                       optional name (_ = space)
 //   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
@@ -1585,7 +1586,7 @@ static void load_channel(void)
 	view.temporary = false;
 	view.split = RADIO_SPLIT_OFF;
 	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
-	view.squelch = 5;
+	view.squelch = ch_saved.squelch != 0 ? ch_saved.squelch : 5;
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
 	view.dmr.hear_all = view.monitor;
@@ -1810,7 +1811,7 @@ void radio_req_clear_temporary(void)
 		return;
 	view.ch = ch_saved;
 	view.power = board.power_default;
-	view.squelch = 5;
+	view.squelch = ch_saved.squelch != 0 ? ch_saved.squelch : 5;
 	view.temp = 0;
 	view.temporary = false;
 	view.split = RADIO_SPLIT_OFF;
@@ -3243,6 +3244,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_HINTS, 1);
 	ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
 	ui_svc_setting_set(UI_SET_BRIGHTNESS, 100);
+	ui_svc_setting_set(UI_SET_SQUELCH, 5);
 	ui_svc_setting_set(UI_SET_TOT_S, 180);
 	ui_svc_setting_set(UI_SET_BACKLIGHT_S, 30);
 	ui_svc_setting_set(UI_SET_REF_TRIM, 0);
@@ -3267,6 +3269,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	for (uint8_t k = UI_SET_KEY_FIRST; k <= UI_SET_KEY_LAST; k++)
 		ui_svc_setting_set(k, 0);	// the side keys as the board has them
 	ui_svc_setting_set(UI_SET_AUTO_OFF_MIN, 0);
+	ui_svc_setting_set(UI_SET_BATTERY_SAVER, 0);
 	ui_svc_setting_set(UI_SET_LOW_BATTERY, 15);
 	ui_svc_setting_set(UI_SET_THEME, 0);
 	ui_svc_setting_set(UI_SET_ACCENT, 0);
@@ -3444,6 +3447,10 @@ static bool check(const char *kv, char *err, size_t len)
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
 								     view.ch.mode == RADIO_MODE_YSF ? "ysf" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
+	else if (strncmp(key, "chsq", 4) == 0) {	// chsq41: stored channel 41's own squelch level
+		channel_t c;
+		snprintf(got, sizeof got, "%d", codeplug_channel((uint16_t)atoi(key + 4), &c) ? c.squelch : -1);
+	}
 #if CONFIG_YSF
 	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
 	else if (strcmp(key, "dgid") == 0) snprintf(got, sizeof got, "%d", sim_dgid);
@@ -4004,6 +4011,24 @@ static bool run_token(char *t, char *err, size_t len)
 		c.kind = CODEPLUG_KIND_NONE;	// a plain FM channel, whatever chkind made it
 		c.mode = RADIO_MODE_FM;
 		c.rx_hz = c.tx_hz = hz;
+		if (sim_write((uint16_t)n, &c) < 0) {
+			snprintf(err, len, "no room for %s", t);
+			return false;
+		}
+		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+	if (strcmp(t, "chsq") == 0) {
+		unsigned n = 0, level = 0;
+		channel_t c;
+		bool parsed = arg != NULL && sscanf(arg, "%u,%u", &n, &level) == 2 && level <= 9;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.squelch = (uint8_t)level;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);
 			return false;

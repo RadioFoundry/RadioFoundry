@@ -82,7 +82,7 @@ typedef enum {
 	DMR_EV_TX_SLOT_ENDED,
 	DMR_EV_TX_REJECTED,	// polite access refused
 	DMR_EV_TX_DONE,		// the last queued burst's slot has ended
-	DMR_EV_SYNC_LOST,	// receiver restarted after a stall
+	DMR_EV_SYNC_LOST,	// receiver restarted: a stall, timing out of step, or no sync behind a call's header
 	// A CACH short LC from a BS (ETSI TS 102 361-1 7.1.4), as the chip assembled it, when it changes: arg = its 28
 	// bits (SLCO, then 3 octets), flags = the CRC-8 received (unchecked). Optional: drivers that can't read it don't
 	DMR_EV_SHORT_LC,
@@ -292,6 +292,9 @@ typedef struct {
 	// Its DMR_EV_SLOT_TICKs are CACHs heard (a repeater's idle outbound gives it no frames), never slot numbers kept
 	// running on the timing it last had: they keep a repeater up even where its bursts are reported too
 	bool cach_ticks;
+	// Decodes one slot's voice at a time in direct mode: a single frequency repeater's user hears either the talker or
+	// the repeat, whichever the receiver found first, never both (gotchas 14.12)
+	bool rx_one_copy;
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 	// Split duplex (docs/spec/split-duplex.md), all optional (NULL: the driver can't; the role is not offered).
 	// The modem clock: free-running microseconds (wraps), the clock slot_clock is stamped in. RX half and TIME
