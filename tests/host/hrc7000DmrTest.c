@@ -1479,6 +1479,18 @@ static void test_subtone(void)
 	CHECK(hrc7000_tx_tail(&dev, false) && REG(C7_FM_PTT) == 1);
 	hrc7000_set_subtone(&dev, true, HRC7000_TONE_CTCSS, 1000);
 	CHECK(!hrc7000_tx_tail(&dev, true) && REG(C7_FM_PTT) == 1);
+	hrc7000_fm_idle(&dev);			// the end and receive leave CTCSS on: cleared here, the receive copy stops
+	hrc7000_fm_rx(&dev, false);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && REG(C7_FM_PTT) == 0);
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_NONE, 0);	// off for a transmission without a tone, on after it
+	hrc7000_fm_tx(&dev, false);
+	CHECK((REG(C7_FM_MOD) & 0x8u) == 0 && REG(C7_FM_PTT) == 1);
+	hrc7000_fm_idle(&dev);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && REG(C7_FM_PTT) == 0);
+	setup();				// no CTCSS sent: the bit stays off
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_NONE, 0);
+	hrc7000_fm_idle(&dev);
+	CHECK((REG(C7_FM_MOD) & 0x8u) == 0);
 	hrc7000_set_subtone(&dev, true, HRC7000_TONE_DCS_INV, 0023);
 	// DCS gets three times the CTCSS value (the field sends it at a third of the deviation, 100 Hz at 0x28), up to
 	// 0x7F: DCS reads the field as signed, and 0xF0 sent the code inverted
