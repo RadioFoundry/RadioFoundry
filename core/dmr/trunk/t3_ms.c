@@ -575,6 +575,7 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->last_act_ms = now;
 	ms->idle_ms = 0;
 	ms->talked = false;
+	ms->voiced = false;
 	ms->asleep = false;
 	ms->st.followed++;
 	tune(ms, now, &ch, g->slot, true);
@@ -2871,12 +2872,14 @@ void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot)
 
 // Idles keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS that cleared the call while the radio talked
 // (its P_CLEAR not heard) may send them on that slot for good. A gateway's call (a telephone call) keeps its slot
-// busy between overs, so idles alone for T3_GW_IDLE_MAX_MS say it was cleared, whoever talked last
+// busy between overs once answered, so idles alone for T3_GW_IDLE_MAX_MS after anyone talked say it was cleared;
+// before that the far end may still ring
 void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
 		ms->last_act_ms = now;
-		if (ms->idle_ms == 0 && (ms->talked || t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst))) {
+		if (ms->idle_ms == 0 &&
+		    (ms->talked || (ms->voiced && (t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst))))) {
 			ms->idle_ms = now != 0 ? now : 1u;
 		}
 	}
@@ -2888,6 +2891,7 @@ void t3_ms_talking(t3_ms_t *ms, uint32_t now)
 		ms->last_act_ms = now;
 		ms->idle_ms = 0;
 		ms->talked = true;
+		ms->voiced = true;
 	}
 }
 
@@ -2896,6 +2900,7 @@ void t3_ms_heard(t3_ms_t *ms)
 {
 	if (ms->state == T3_FOLLOW) {
 		ms->talked = false;
+		ms->voiced = true;
 		ms->idle_ms = 0;
 	}
 }
@@ -3020,13 +3025,20 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (ms->protect_other_ms != 0 && since(now, ms->protect_other_ms, T3_PROTECT_ONE_MS)) {
 			ms->protect_other_ms = 0;
 		}
+		bool phone = t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst);
 		// A gateway's call (a telephone call) lasts until either end hangs up: the TS clears it, not a timer of ours
-		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) ||
-		    (since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !t3_is_phone_gw(ms->call.src) &&
-		     !t3_is_phone_gw(ms->call.dst)) ||
-		    (ms->idle_ms != 0 && since(now, ms->idle_ms, t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst) ?
-								       T3_GW_IDLE_MAX_MS : T3_IDLE_MAX_MS))) {
+		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) || (since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !phone)) {
 			return_to_tscc(ms, now);
+		} else if (ms->idle_ms != 0 && since(now, ms->idle_ms, phone ? T3_GW_IDLE_MAX_MS : T3_IDLE_MAX_MS)) {
+			// Idles alone: most likely cleared. A call of the radio's or a private one ends with the disconnect
+			// all the same, so a TS that only held it in its hang hears the radio go (a later answer comes as a
+			// new call); a talkgroup call heard is left quietly
+			ms->idle_ms = 0;
+			if (ms->tx.count == 0 && may_send(ms) && (ms->call.ours || !ms->call.group)) {
+				t3_ms_end_call(ms, now);
+			} else {
+				return_to_tscc(ms, now);
+			}
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;
 			t3_ms_end_call(ms, now);

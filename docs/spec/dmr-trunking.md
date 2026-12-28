@@ -238,8 +238,8 @@ timeslot (a contact's override, a chosen target's) and a slot change asked for d
 |---|---|
 | voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
-| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since, not in a call to or from a telephone gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long |
-| idle bursts alone for `T3_GW_IDLE_MAX_MS` (60 s) in a call to or from a telephone gateway (PSTN, PABX or line), whoever talked last | return: a telephone call has no hang and keeps its slot busy between overs, so idles alone that long mean its P_CLEAR was missed |
+| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since, not in a call to or from a telephone gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long. A call of the radio's or a private one ends with N_Maint P_MAINT (DISCON) first, so a TS that only held it in a longer hang hears the radio go and sends a later answer as a new call; a talkgroup call heard is left quietly |
+| idle bursts alone for `T3_GW_IDLE_MAX_MS` (60 s) in a call to or from a telephone gateway (PSTN, PABX or line), once anyone talked in it, whoever last | as the row above: a telephone call has no hang and keeps its slot busy between overs once answered, so idles alone that long mean its P_CLEAR was missed, or a line gone quiet. Before anyone talks the far end may still ring: idles then are kept however long |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |
 | P_PROTECT DIS_PTT / EN_PTT to the radio, the talkgroup of its grant or ALLMSID (not to the other party of a private call) | PTT off / on |
@@ -570,7 +570,8 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 
 Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused and a caller's number is
 dropped unanswered. Two places set the digits of the system in use: the debug link (DIAL,
-[debuglink.md](debuglink.md)) and Find (`radio_req_t3_dial`, up to 16 digits; a new start drops them).
+[debuglink.md](debuglink.md)) and Find (`radio_req_t3_dial`, up to 16 digits; a new start drops them). Digits staged while a request to a dialing
+gateway is out are dropped: the request's stay (Find restages its focused row as its query changes).
 
 | On screen | |
 |---|---|

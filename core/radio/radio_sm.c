@@ -4411,9 +4411,13 @@ static uint8_t t3_stun_word(uint8_t sys, uint8_t model, uint16_t net)
 
 #if CONFIG_DMR_TRUNK_GW
 // RREQ_T3_DIAL: the 16 BCD nibbles radio_req_t3_dial packs, into the system in use (the engine reads cfg.dial when
-// the gateway asks); a new start copies the staged system's digits again
+// the gateway asks); a new start copies the staged system's digits again. Not while a call to a dialing gateway is
+// asked for: those digits are the call's (Find restages its focused row as its query changes)
 static void t3_dial(int32_t a, uint32_t b)
 {
+	if (t3m.ax.state != T3_AX_IDLE && !t3m.ax.answering && t3_dial_gw(t3m.ax.dst)) {
+		return;
+	}
 	uint32_t w[2] = { (uint32_t)a, b };
 	uint8_t n = 0;
 	memset(t3s.dial, 0xFF, sizeof t3s.dial);

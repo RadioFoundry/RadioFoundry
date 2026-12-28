@@ -15636,6 +15636,19 @@ static void test_t3_dial(void)
 		CHECK(memcmp(sim.air[hdr + 1].payload, "\x55\x51\x23\x4f", 4) == 0);
 	}
 	req(RREQ_PTT, 0);
+	// Other digits staged while the call is asked for (Find's query edited): the call's stay, asked again
+	radio_t3_dial_args("555", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	from = sim.air_count;
+	t3_csbk_rx(&h, 1);
+	t3_site_run(400);
+	hdr = -1;
+	for (unsigned i = from; i < sim.air_count && hdr < 0; i++) {
+		hdr = sim.air[i].kind == DMR_BURST_DATA_HEADER ? (int)i : -1;
+	}
+	CHECK(hdr >= 0 && (unsigned)hdr + 1u < sim.air_count &&
+	      memcmp(sim.air[hdr + 1].payload, "\x55\x51\x23\x4f", 4) == 0);
 	req(RREQ_T3, RADIO_T3_CANCEL);	// a telephone call goes on without PTT: Back ends it
 	t3_site_run(4000);	// unanswered: NRand_NR tries of NWait + 2 frames and the backoff, then free again
 

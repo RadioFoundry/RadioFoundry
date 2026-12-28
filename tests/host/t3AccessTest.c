@@ -3453,7 +3453,7 @@ static void test_dial(void)
 	CHECK(ms.state == T3_FOLLOW && ms.ax.result == T3_RES_GRANTED, "granted");
 	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
 	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts until hung up, past T3_CALL_MAX_MS");
-	// Its clear missed: idles alone on its slot for T3_GW_IDLE_MAX_MS, whoever talked last, end it
+	// Idles before anyone talked: the far end may still ring, however long
 	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
 		T += 30;
 		t3_ms_slot(&ms, T, 1, at_known, at_busy);
@@ -3463,7 +3463,25 @@ static void test_dial(void)
 		poll_all(&ms);
 		t3_ms_idle(&ms, T, ms.call.slot);
 	}
-	CHECK(ms.state == T3_CAMPED, "a telephone call with only idles heard ends");
+	CHECK(ms.state == T3_FOLLOW, "idles before an answer: still ringing");
+	// Its clear missed after the far end talked: idles alone on its slot for T3_GW_IDLE_MAX_MS end it, with the
+	// disconnect in case it was only quiet
+	t3_ms_heard(&ms);
+	nsent = 0;
+	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
+		T += 30;
+		t3_ms_slot(&ms, T, 1, at_known, at_busy);
+		poll_all(&ms);
+		T += 30;
+		t3_ms_slot(&ms, T, 2, at_known, at_busy);
+		poll_all(&ms);
+		t3_ms_idle(&ms, T, ms.call.slot);
+	}
+	bool gw_discon = false;
+	for (int i = 0; i < nsent; i++) {
+		gw_discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
+	}
+	CHECK(ms.state == T3_CAMPED && gw_discon, "a telephone call with only idles heard ends, disconnected");
 	frames(&ms, 20);
 	// Another special address's call (an all-call) isn't a telephone call: the ceiling holds
 	cfg.opts |= T3_OPT_ALLCALL;

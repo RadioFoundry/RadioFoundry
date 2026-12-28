@@ -348,6 +348,7 @@ typedef struct {
 	uint32_t last_act_ms;	// last activity on the followed slot
 	uint32_t idle_ms;	// since the radio talked, the followed slot has carried only idle bursts since, 0 not
 	bool talked;		// the radio has talked in the call followed (t3_ms_talking), no one since (t3_ms_heard)
+	bool voiced;		// someone has talked in the call followed, the radio or another party
 	uint32_t data_end_ms;	// not 0: the radio's single data item is over, the call ends then (t3_ms_data_done)
 
 	// MBC assembly, per slot
