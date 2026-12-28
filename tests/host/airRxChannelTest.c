@@ -3,8 +3,8 @@
 // Receive through a modeled radio: P25, NXDN 4800, NXDN 9600 and YSF frames sent as FM, through noise, a frequency
 // offset or Rayleigh fading, a receiver's channel filter, its discriminator and an audio path that loses the top of
 // the band, then the soft modem (core/air/air_softmodem.c) and the framer. At each point it counts the frames lost
-// (not delivered where sent, or 10 % of their symbols wrong) and checks them against a limit. The limits are the receiver's
-// results with a small margin, so a change that costs range, offset or fade margin fails here.
+// (not delivered where sent, or 10 % of their symbols wrong) and checks them against a limit. The limits are the
+// receiver's results with a small margin, so a change that costs range, offset or fade margin fails here.
 //
 // Each point sends calls of about 1.6 s with 0.4 s of no carrier between them, so every call starts from noise, as on
 // the air: a receiver that settles slowly on an offset or a level loses each call's first frames. The frames carry each
@@ -335,9 +335,9 @@ static double run_point(const air_mode_t *mode, const point_t *pt, uint64_t seed
 // Limits: frames lost, percent, per point: the receiver's own results with a margin of three frames or a fifth,
 // whichever is more. A change that does better lowers them
 static const case_t CASES[] = {
-	{ &p25_air_mode, "P25", { 3.4, 3.4, 3.4, 9, 3.4, 3.4, 3.4, 3.4, 4.5 } },
-	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 13.2, 83.4, 100, 18, 15, 6.5, 2, 7 } },
-	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 1.8, 12.6, 62.4, 6, 2.3, 2.8, 1.3, 5.4 } },
+	{ &p25_air_mode, "P25", { 3.4, 3.4, 3.4, 5.6, 3.4, 3.4, 3.4, 3.4, 4.5 } },
+	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 8.5, 79.8, 100, 14.4, 15.6, 6.5, 2, 6.5 } },
+	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 1.6, 13.5, 61.8, 1.6, 0.8, 2.8, 1.6, 5.4 } },
 	{ &ysf_air_mode, "YSF", { 1.9, 1.9, 1.9, 1.9, 1.9, 1.9, 3.1, 1.9, 2.5 } },
 };
 

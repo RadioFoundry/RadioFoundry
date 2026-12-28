@@ -218,8 +218,8 @@ On a DMR channel, **\*** opens these tiles:
 | Key | Tile | What it does |
 |---|---|---|
 | **1** | Power | Steps through the radio's lowest level, its default and its highest ([power levels](16-battery-and-power.md#transmit-power)) |
-| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set |
-| **3** | Color | Opens the color code editor |
+| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set. On a trunked channel it shows Auto and is off: the system sets the slot |
+| **3** | Color | Opens the color code editor. On a trunked channel it shows Auto and is off, as Slot |
 | **4** | Mode | Shows DMR. Press it to listen and talk in FM on the same frequencies, for now |
 | **5** | DMon | Digital monitor on or off |
 | **6** | Privacy | Privacy on or off. In the VFO this tile is TX freq ([Split](07-channels-zones-vfo.md#split-repeater-offset)) |
@@ -454,6 +454,11 @@ A DMR Tier III trunked system gives out a channel for each call. The radio stays
 registers there, and goes to the channel the system grants. The system sets the frequency, slot and color code of each
 call, so a trunked channel has none of its own.
 
+A conventional DMR channel can't transmit on a frequency that carries a trunked system's control channel, because the
+system drops conventional calls there. When the radio hears the control channel, **PTT** gives the deny tone and the
+screen says **Trunked system heard**. Use a trunked channel for that system instead. In an emergency the radio
+transmits anyway.
+
 What has been checked on each radio is in the
 [feature matrix](../feature-matrix.md#checked-on-each-radio).
 
@@ -501,6 +506,10 @@ the reasons for each are in [Recommended ham trunked systems](../spec/ham-trunki
 - On the **Systems** tab pick DMR Tier III Trunking and press **Add Recommended Ham System**. Enter a name, the
   control channel's frequencies and the site's number from the site's operator. The system form opens with the rest
   filled in: network model Huge, NET 1, category A, color code 1, registration on.
+- Nothing is filled in for the site: the frequencies and the site's number come from its operator. A site's number
+  differs from its neighbors', so radios can tell the sites apart.
+- One system covers every ham site. To roam, add each nearby site's control channel to the same system (up to 4);
+  don't add a system per site.
 - Or open the template
   [ham-tier3.yaml](https://github.com/radiofoundry/radiofoundry/blob/main/docs/examples/ham-tier3.yaml) with **Open
   File** in the Codeplug Editor, change the radio ID, name and frequencies, and write the codeplug. The template holds
@@ -514,16 +523,18 @@ Select the channel. Home shows the system's name and what the radio is doing the
 |---|---|
 | Searching | Looking for the system's control channel |
 | Other system | Looking for the system, and hearing only another one. The line below names what was heard ("Heard: Huge, net 0, site 83"): compare that with the system's network model and network number in the editor. "Incompatible system" means the channel carries another kind of trunking system, which this radio cannot join. No setting changes that |
-| Registering | Found; registering with the system |
+| Registering | Found; registering with the system. **PTT** here registers at once (and is refused, "Not registered yet": the radio can't call until it is registered); release and press again once Home says Ready |
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
 | Ready | On the control channel. Hold **PTT** to call |
+| TX Request | **PTT** is held and the radio is asking the system for a channel. Keep holding **PTT**: the radio starts transmitting once the system grants one, or shows why not. Releasing **PTT** cancels the request |
 | In call | On a channel the system granted, in a call |
 | Refused | The system refused the registration. PTT is refused |
 | Fallback | No control channel found: on the fallback channel |
 | System not set up | The channel's system is missing, has no control channel or lacks its key. The channel is receive only |
 
 If none of the six registration requests gets an answer, or if the registration timer expires first, the radio
-resumes searching for a control channel.
+resumes searching for a control channel and registers again as soon as it finds one. After a second such attempt in a
+row it waits 30 s before the next, or less if you press **PTT**.
 
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The
@@ -535,6 +546,12 @@ doesn't answer, PTT is refused, and the screen says why: no control channel, ano
 denied by the system, or no answer. If the system temporarily bars the request, the radio picks a later slot at
 random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
 DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
+
+A talkgroup you pick for now (Find, or **\***, **8** Talk to) also changes what the radio listens to: when the system
+takes talkgroups with the registration, the radio registers again with that talkgroup first (Home says Registering for
+a moment), and it hears that talkgroup's calls, not only talks to it. The pick lasts through calls, a return to the
+control channel and a search for the same system. **Back** on Home or another channel ends it, and the radio registers
+again with the channel's own talkgroups. A private call target picked for now leaves the registration as it was.
 
 Zone and channel lists name a trunked channel's system where the frequency would be. A channel whose system isn't set
 up is dimmed, and channel stepping passes it. Scan passes trunked channels by.
