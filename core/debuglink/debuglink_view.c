@@ -76,9 +76,9 @@ static const char *deny_key(uint8_t d)
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
 					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
-					     "unlocked", "no_callsign" };
+					     "unlocked", "no_callsign", "trunked_site" };
 	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both
-	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_NO_CALLSIGN + 1, "a name for each tx_deny_t");
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_TRUNKED_SITE + 1, "a name for each tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 

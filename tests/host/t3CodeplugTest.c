@@ -259,37 +259,37 @@ static void test_talk(void)
 	radio_t3_reset(&s);
 	ch.contact = 2;
 	ch.listen_list = 1;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK(s.cfg.ntg == 2 && s.cfg.tg[0].id == 91 && s.cfg.tg[0].flags == T3_TG_LISTEN);
 	CHECK(s.cfg.tg[1].id == 92 && s.cfg.tg[1].flags == (T3_TG_LISTEN | T3_TG_TALK));
 	CHECK(s.talk_id == 0 && (s.cfg.opts & T3_OPT_ALLCALL) != 0);	// all-call from the list's contact
 	ch.contact = 3;			// PTT calls a private contact
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK(s.talk_id == 3100001 && s.talk_private);
 	CHECK(s.cfg.ntg == 2 && s.cfg.tg[0].flags == T3_TG_LISTEN && s.cfg.tg[1].flags == T3_TG_LISTEN);
 	ch.contact = 4;			// the all-call contact, no list
 	ch.listen_list = 0;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK(s.talk_id == 0xFFFFFF && !s.talk_private && s.cfg.ntg == 0);
 	ch.contact = 0;			// no contact: the list's first talkgroup
 	ch.listen_list = 1;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK(s.cfg.tg[0].id == 91 && (s.cfg.tg[0].flags & T3_TG_TALK) != 0 && (s.cfg.tg[1].flags & T3_TG_TALK) == 0);
 	ch.contact = 9;			// a contact and a list that aren't there
 	ch.listen_list = 7;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK(s.cfg.ntg == 0 && s.talk_id == 0);
 
 	// All-call from a channel's RX list goes with the channel; the system record's own stays
 	ch.contact = 1;
 	ch.listen_list = 1;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK((s.cfg.opts & T3_OPT_ALLCALL) != 0);
 	ch.listen_list = 0;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK((s.cfg.opts & T3_OPT_ALLCALL) == 0);
 	s.allcall = true;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK((s.cfg.opts & T3_OPT_ALLCALL) != 0);
 	s.allcall = false;
 
@@ -306,9 +306,27 @@ static void test_talk(void)
 	contact(10 + CODEPLUG_LIST_LEN, "Talk", 5000, CONTACT_GROUP);
 	ch.contact = 10 + CODEPLUG_LIST_LEN;
 	ch.listen_list = 2;
-	radio_t3_talk(&ch, &s);
+	radio_t3_talk(&ch, &s, 0);
 	CHECK(s.cfg.ntg == T3_TG_MAX && s.cfg.tg[T3_TG_MAX - 1].id == 5000 &&
 	      (s.cfg.tg[T3_TG_MAX - 1].flags & T3_TG_TALK) != 0 && (s.cfg.tg[0].flags & T3_TG_TALK) == 0);
+	// A picked talkgroup goes first, listened to and the only one talked to; a full table loses its last
+	radio_t3_talk(&ch, &s, 777);
+	CHECK(s.cfg.ntg == T3_TG_MAX && s.cfg.tg[0].id == 777 && s.cfg.tg[0].flags == (T3_TG_LISTEN | T3_TG_TALK));
+	CHECK(s.cfg.tg[1].id == 1000 && s.cfg.tg[1].flags == T3_TG_LISTEN);
+	bool talks = false;
+	for (uint8_t i = 1; i < s.cfg.ntg; i++) {
+		talks = talks || (s.cfg.tg[i].flags & T3_TG_TALK) != 0;
+	}
+	CHECK(!talks);
+	// One already in the list moves to the front, the rest keep their order
+	ch.contact = 2;
+	ch.listen_list = 1;
+	radio_t3_talk(&ch, &s, 92);
+	CHECK(s.cfg.ntg == 2 && s.cfg.tg[0].id == 92 && s.cfg.tg[0].flags == (T3_TG_LISTEN | T3_TG_TALK));
+	CHECK(s.cfg.tg[1].id == 91 && s.cfg.tg[1].flags == T3_TG_LISTEN);
+	radio_t3_talk(&ch, &s, 9);
+	CHECK(s.cfg.ntg == 3 && s.cfg.tg[0].id == 9 && s.cfg.tg[1].id == 91 && s.cfg.tg[2].id == 92 &&
+	      s.cfg.tg[2].flags == T3_TG_LISTEN);
 }
 
 // A control channel past the channels of the plan table (RADIO_T3_CHANS) is hunted on as any other
