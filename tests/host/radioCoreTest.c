@@ -837,7 +837,13 @@ bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
 	return (cp_tags_follow || (key == CODEPLUG_KEY_APRS_DMR_DST && !kv_held)) && kv_set(key, value, len);
 }
-bool codeplug_kv_remove(uint16_t key) { kv_t3_del(key); return true; }
+bool codeplug_kv_remove(uint16_t key)
+{
+	if (kv_held)
+		return false;
+	kv_t3_del(key);
+	return true;
+}
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
@@ -8256,6 +8262,13 @@ static void test_factory_reset(void)
 #if CONFIG_APRS && CONFIG_DMR
 	const uint32_t old_dst = 5057;		// the radio's own start-up write (aprs_dst_publish): it mustn't undo the reset
 	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &old_dst, sizeof(old_dst));
+	kv_held = true;				// a CPS has the sector: nothing is reset, and the toast says so
+	CHECK(ui_svc_factory_reset());
+	storage_job_poll();
+	kv_held = false;
+	settings_read(&sv);
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && sv.squelch == 2);
+	n_ev = 0;
 #endif
 	CHECK(ui_svc_factory_reset());
 	storage_job_poll();

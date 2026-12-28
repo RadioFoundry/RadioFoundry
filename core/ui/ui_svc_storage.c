@@ -1666,6 +1666,16 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 static void factory_reset_job(void *ctx)
 {
 	(void)ctx;
+#if CONFIG_APRS && CONFIG_DMR
+	// The radio wrote this key itself (aprs_dst_publish): left there, it would undo the reset. First, while a codeplug
+	// kept by "Use anyway" still takes writes
+	uint32_t dst;
+	if (codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &dst, sizeof(dst)) >= 0 &&
+	    !codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST)) {
+		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
+		return;
+	}
+#endif
 	settings_t *st = settings_begin();
 	settings_defaults(st);	// cp_flags too: "Use anyway" doesn't outlive a reset
 	board_rx_ext_set(false);
@@ -1682,9 +1692,6 @@ static void factory_reset_job(void *ctx)
 		save_failed(TRN(STORE_ERR_RESET_ERASE, "Reset: native area couldn't be erased"));
 		return;
 	}
-#if CONFIG_APRS && CONFIG_DMR
-	(void)codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST);	// the radio wrote it itself (aprs_dst_publish): it would undo the reset
-#endif
 	if (board.system != NULL && board.system->reboot != NULL) {
 		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
