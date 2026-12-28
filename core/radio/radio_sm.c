@@ -2452,6 +2452,47 @@ static void dmr_set_timeslot(radio_sm_t *sm, int32_t ts, bool busy)
 
 #if CONFIG_SFR
 
+// A modem that receives through its own transmissions (HAL_VF_REPEAT) needs a receiver that stays on: the repeater role
+// hears its inbound slot on the second one, while the main side's transmitter stays armed. The role never runs with dual
+// watch, whose receiver it is otherwise (sfr_rpt_wait). True too for a modem whose radio turns its one receiver around
+// for each burst
+static bool sfr_rx2_begin(radio_sm_t *sm)
+{
+	if (!board_modem_voice()) {
+		return true;
+	}
+#if CONFIG_DUAL_WATCH && RFOUNDRY_PACKET_MODEM
+	static const subtone_t none = { TONE_NONE, 0 };
+	const channel_t *ch = &sm->view.ch;
+	const rx2_tune_t t = { .rx_hz = ch->rx_hz, .mode = RADIO_MODE_DMR, .bw = RADIO_BW_12K5, .color_code = ch->color_code };
+
+	if (board.dmr->voice_ahead == 0 || board.rx2 == NULL || board.rx2->duplex == NULL || !board.rx2->tune(&t)) {
+		return false;
+	}
+	// The main receiver tuned again to the second one's channel: the modem goes over to that one
+	sm->sfr_rx2 = board.radio->rx(ch->rx_hz, RADIO_BW_12K5, &none) && board.rx2->duplex(true);
+	if (!sm->sfr_rx2) {
+		board.rx2->stop();
+	}
+	return sm->sfr_rx2;
+#else
+	return false;		// nothing would hear the inbound slot while the transmitter is armed
+#endif
+}
+
+static void sfr_rx2_end(radio_sm_t *sm)
+{
+#if CONFIG_DUAL_WATCH && RFOUNDRY_PACKET_MODEM
+	if (sm->sfr_rx2) {
+		sm->sfr_rx2 = false;
+		board.rx2->duplex(false);
+		board.rx2->stop();	// the modem hears the main receiver again
+	}
+#else
+	(void)sm;
+#endif
+}
+
 // The repeater role lets go of the modem and the keying
 static void sfr_rpt_end(radio_sm_t *sm)
 {
@@ -2463,6 +2504,7 @@ static void sfr_rpt_end(radio_sm_t *sm)
 		sm->dmr_keyed = false;
 		board.radio->tx_off();
 	}
+	sfr_rx2_end(sm);
 	sm->sfr_rpt = false;
 	sm->view.dmr.sfr_rpt = false;
 	sm->view.dmr.sfr_keyed = false;
@@ -2513,13 +2555,18 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 		ambeVoiceStop();
 		sm->dmr_running = false;
 	}
+	if (!sfr_rx2_begin(sm)) {
+		return false;
+	}
 	if (!radio_sfr_start(board.dmr, &sc, sm->set.rpt_beacon ? sm->set.roam_beacon_s : 0, sm->set.roam_beacon_len_s,
 			     SFR_RPT_RESUMING(sm), 0)) {	// the beacon schedule starts at the first poll
+		sfr_rx2_end(sm);
 		return false;
 	}
 	sm->dmr_keyed = key_tx(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none);
 	if (!sm->dmr_keyed) {
 		radio_sfr_stop();	// the board refused the keying: no repeater that can't send
+		sfr_rx2_end(sm);
 		return false;
 	}
 #if CONFIG_SFR
@@ -8416,6 +8463,9 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 		sm->dmr_keyed = false;
 		board.radio->tx_off();
 	}
+#if CONFIG_SFR
+	sfr_rx2_end(sm);	// the repeater's own ID: its role takes the second receiver again behind it (cw_restore)
+#endif
 	sm->board_mode = RADIO_MODE_FM;
 	board.radio->set_mode(RADIO_MODE_FM);
 	sm->cw_phase = CW_KEYING;	// before tx(): cw_restore and outputs see it

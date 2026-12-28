@@ -68,6 +68,7 @@ void d578uv_pa_counts(uint32_t *bursts, uint32_t *refused);
 void d578uv_pa_counts_reset(void);
 // From the last DMR burst's line fall to tx_off() and to the receiver set up again, in us (0 before any)
 void d578uv_rx_back(uint32_t *off_us, uint32_t *rx_us);
+int32_t d578uv_duplex_late(void);	// as a repeater: the longest a step of its frames has waited, us; -1 not one now
 #endif
 #if CONFIG_APRS_RX || CONFIG_AIR
 // Side A is receiving in mode (tuned, not transmitting, not in AM, the baseband not on side B): what PC0 carries is

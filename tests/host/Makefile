@@ -911,6 +911,13 @@ SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c 
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
 
+# A repeater role on the SCT baseband in full duplex: the driver and the repeater's runner on a simulated chip
+TESTS   += sctRepeatTest
+SCTREP := $(filter-out $(CORE)/dmr/fec/dmrFec.c,$(SCT)) $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c \
+	$(CORE)/dmr/ambe/ambeFec.c $(DATA) $(FRAME)
+sctRepeatTest: sctRepeatTest.c $(SCTREP) $(wildcard $(ROOT)/drivers/modem/sct/*.h $(CORE)/dmr/sfr*.h) $(ROOT)/hal/hal_dmr_modem.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -DCONFIG_SFR=1 -o $@ sctRepeatTest.c $(SCTREP) -lm $(CRC16)
+
 # The SCT3288 NXDN image driver on a fake chip: bring-up, reports, the paced transmit
 TESTS   += sctNxdnTest
 sctNxdnTest: sctNxdnTest.c $(ROOT)/drivers/modem/sct/sct_nxdn.c $(ROOT)/drivers/modem/sct/sct_pkt.c $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_nxdn_modem.h
@@ -957,10 +964,11 @@ adckeysTest: adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c $(ROOT)/drive
 	$(CC) $(CFLAGS) -Wshadow -o $@ adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c
 
 run: run-chips
-run-chips: sky72310Test hrc5000Test sctTest sctNxdnTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
+run-chips: sky72310Test hrc5000Test sctTest sctRepeatTest sctNxdnTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
 	./sky72310Test
 	./hrc5000Test
 	./sctTest
+	./sctRepeatTest
 	./sctNxdnTest
 	./nmeaLineTest
 	./gpsRxTest

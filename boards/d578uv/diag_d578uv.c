@@ -189,7 +189,8 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 	}
 	case 5: {
 		// Bursts the gate switched the PA on for, key-ups refused with the burst line already high, and from the last
-		// burst's line fall to tx_off() and to the receiver back, in 0.1 ms
+		// burst's line fall to tx_off() and to the receiver back, in 0.1 ms. As a single frequency repeater, the
+		// longest a step of its frames has waited, in us
 		put(&o, "burst ");
 #if CONFIG_DMR
 		uint32_t bursts, refused, off_us, rx_us;
@@ -202,6 +203,11 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, off_us / 100u);
 		put(&o, "/");
 		put_u(&o, rx_us / 100u);
+		int32_t late = d578uv_duplex_late();
+		if (late >= 0) {
+			put(&o, " dup ");
+			put_u(&o, (uint32_t)late);
+		}
 #else
 		put(&o, "-");
 #endif

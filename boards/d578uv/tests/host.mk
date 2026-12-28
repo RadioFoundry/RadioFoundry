@@ -12,6 +12,14 @@ d578uvPaGateTest: $(HERE)d578uvPaGateTest.c $(HERE)../pa_gate.h
 run-boards:: d578uvPaGateTest
 	./d578uvPaGateTest
 
+# What is switched per frame as a single frequency repeater, beside the PA's gate (duplex_frame.h)
+TESTS   += d578uvDuplexFrameTest
+d578uvDuplexFrameTest: $(HERE)d578uvDuplexFrameTest.c $(HERE)../duplex_frame.h $(HERE)../pa_gate.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+
+run-boards:: d578uvDuplexFrameTest
+	./d578uvDuplexFrameTest
+
 # The plain microphone's key lines, the backlight levels and the speaker amplifier (front_io.h)
 TESTS   += d578uvFrontIoTest
 d578uvFrontIoTest: $(HERE)d578uvFrontIoTest.c $(HERE)../front_io.h

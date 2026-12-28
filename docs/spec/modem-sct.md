@@ -117,7 +117,7 @@ Fields the driver uses:
 | --- | --- | --- |
 | 0x10 | VOCODER_SEL | the vocoder: 4 AMBE+2 (the chip's default), 16 analog |
 | 0x17 | ACK_MESSAGE | status code (0x00 OK, 0x01 reset ready, 0x02-0x06 errors, 0x0A far-end message sent, 0x0C-0x0E not activated / unsupported / not loaded) |
-| 0x18 | WORK_MODE | 0x01 receive, 0x02 transmit |
+| 0x18 | WORK_MODE | 0x01 receive, 0x02 transmit, 0x03 both (full duplex, section 7.6) |
 | 0x1A | PROCESS_MODE | 0x02 layer 2 |
 | 0x1B | NEW_EVENT | 1 data sync with FEC error, 4 data sync, 5 voice sync, 8 sync lost, 12 carrier, 13 carrier lost, 14 unsupported call, 15 wrong vocoder, 17 sync lost on slot 2 (a port with `slot_sync`) |
 | 0x19 | CARRIER_READY | bits 1-0: 0 carrier lost (the default), 1 carrier ready, 2 ready with the demodulated phase reversed; bit 2 mute on a code mismatch (never set by the driver) |
@@ -600,6 +600,7 @@ resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
 | --- | --- | --- | --- |
 | `HAL_VF_RELAY` | the hotspot, for its session | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
 | `HAL_VF_CODEC` | a channel with privacy or an AES key (`radio_sm`) | 0x0C: the frames go into the voice bursts, and the decoder plays only what `play_frame` gives it | 0x50: the encoder's frames come to the MCU (`rec_frame`), and the queued bursts' frames go to the modulator |
+| `HAL_VF_REPEAT` | a single frequency repeater's role ([sfr.md](sfr.md) 4), section 7.6 | 0x44, as while it transmits: the frames go into the received voice bursts | 0x44: the queued bursts' frames go to the modulator |
 | `HAL_VF_OFF` | everything else | 0 | 0 |
 
 | Step | What the driver does |
@@ -612,6 +613,36 @@ Checked on a radio. Relay: a bench call's frames reached the host bit for bit in
 heard on air bit for bit in order. Codec: a basic privacy over, descrambled, matches a clear over; a received privacy
 call's frames all reach the decoder; an AES over carries the PI header and its frames. Debug link:
 `sct_vf=io,rx,rx_short,tx_blocks,tx_short,lost` and `play=blocks,lost,late` (section 8).
+
+### 7.6 Repeater role: both ways at once (`HAL_VF_REPEAT`)
+
+The chip runs in full duplex (WORK_MODE 3) from the start of the role to its stop, so a transmission changes nothing
+for the receiver. A second receiver of the board stays on for it ([sfr.md](sfr.md) 3 item 8). Measured on a radio, with
+a recording of what went on the air:
+
+| What the chip does | What the driver does |
+| --- | --- |
+| One slot clock serves both ways. DMR_CALL_SLOT 0xC2 (transmit, aligned, slot 2) puts a burst 30.5 ms after the talker's. 0x82 leaves it on the chip's own clock | aligned while a talker is heard (`DMR_TIMING_ALIGNED`), else its own clock. No WORK_MODE at a key-up: the frames go once the slot is answered |
+| The modulator takes the MCU's voice frames only behind a voice LC header. Behind a voice start alone it takes none and sends silence for the whole call | a call that comes without its header (joined late) gets one, made from its embedded LC |
+| It wants the voice in blocks of four frames, ahead of the bursts, and puts one silent frame before a call's first | `voice_ahead` 3: the runner has three voice bursts in before the call's header goes out. The first voice burst waits until its two blocks are queued. Every frame goes out one place later in the superframe, so a call encrypted frame by frame isn't repeated ([sfr.md](sfr.md) 3 item 8) |
+| It ends a call's voice with the superframe, then sends the terminator. With no more frames it sends silence | the end of one call and the start of the next are kept apart in the ring of frames, so a block never takes the next call's. Calls and gaps follow each other in one transmission, so its bursts aren't counted (section 5, step 5): the terminator goes in its slot, 115 to 141 ms before the end of its burst (measured) |
+| It looks for a talker once CARRIER_READY goes from lost to ready, and after a call not again until then | lost goes out with the call's terminator, not after `SCT_DMR_CR_HOLD_MS`: a reply can come sooner |
+| It reports each burst of a data call, but a voice call's LC only once | while ours go out, the board reads the carrier only in between: a gap of 125 ms, more than `SCT_DMR_CR_LATE_MS`, was no new talker, but the search for one lost five bursts of a data call. So the bursts reported count as the carrier too, for the late carrier and for the hold |
+| Each new search stops what it sends for 180 to 240 ms and starts the superframe again. A frame it holds by then stays in it, and from there on each frame goes out in the next one's place | the search waits until the chip holds no frame. Two terminators end a voice call, and the rest of a hang time passes without a burst, after data as well. A beacon's idle bursts stop once a carrier is there |
+
+So a reply within about half a second is joined late: its first 0.3 to 0.7 s are lost, the rest is repeated. A call is
+repeated about 0.45 s behind the talker. Its voice frames go out as they were heard, bit for bit.
+
+Every burst goes out with the mobile station sync (`ms_sync_only`): the role's framing is that one whatever the
+channel asks for.
+
+In full duplex the codec's left channel plays the received voice and its right one carries the modulation. A board
+whose left output reaches the RF chip's modulation mutes it for the role (`codec_repeat`, section 8).
+
+The first voice call after the chip's start begins with one or two garbled frames (20 to 40 ms), the later ones don't.
+
+Not checked on a radio: confirmed data and its answers, an inbound slot 2, the idle beacon, a talker that uses the
+direct mode sync of a TDMA slot.
 
 ## 8. Board glue
 
@@ -633,6 +664,7 @@ call's frames all reach the decoder; an AES over carries the PI header and its f
 | `codec_tx`, `codec_rx` | a codec write at the start of a transmission and its undo on the return to receive, such as an output muted while transmitting |
 | `codec_mic_off`, `codec_mic_on` | a codec write that silences the microphone when the call is ending (`tx_release`) and its undo on the return to receive |
 | `tx_fields` | control fields sent at each start and before each transmission, such as a modulator gain by band or a two-point modulation delay (section 5) |
+| `codec_repeat`, `codec_repeat_end` | codec writes for `HAL_VF_REPEAT` at the role's start and their undo at its stop, such as an output of the left channel muted (section 7.6) |
 | `codec_start` | codec writes sent at each start, after the start packet: a codec setting the chip's own set-up doesn't make, such as a DAC filter with less delay (section 5) |
 | Voice set-up | `sct_voice_t`: CODEC_SELECT and VOCODER_SEL for the board's chips, control `fields` (the digital mode microphone and speaker gains), then the codec writes (gains and routing for the board's audio wiring). Calibrated values where the radio's calibration has them |
 
@@ -752,8 +784,7 @@ stalls during a play.
   - how much the decoder buffers in playback (section 7.1), and whether its answers to the blocks should pace them;
   - whether a block lines up with a burst and its place in the superframe (A-F);
   - with the modulator fed by the MCU: how many blocks the chip buffers and what it sends when a block is late. The
-    hotspot paces blocks by its own timer (7.5); the store-and-forward repeater needs the frames of a burst on air in
-    that burst's slot;
+    driver paces blocks by its own timer (7.5, 7.6);
   - the encoder's latency from the microphone to the first frame reported (section 7.2).
   Each needs the chip and the SDR bench, through the debug link's raw field access (section 8).
 - Timing of `TX_DONE` against the last burst on air; checked against a fake chip only.

@@ -53,6 +53,18 @@ static void hash_payload(const uint8_t *p, uint8_t len, uint8_t out[4])
 	out[3] = (uint8_t)(h >> 24);
 }
 
+// A modem that receives through its own transmissions and takes the voice ahead of its bursts (HAL_VF_REPEAT,
+// hal_dmr_modem_t.voice_ahead). It checks what it hears itself, as well while it sends
+static bool duplex_modem(const sfrRunner_t *r)
+{
+#if RFOUNDRY_PACKET_MODEM
+	return r->modem->voice_ahead != 0;
+#else
+	(void)r;
+	return false;
+#endif
+}
+
 #define FIFO_IDLE	0xFF	// fifo[]: an idle burst
 #define FIFO_EMPTY	0xFE	// fifo[]: a placeholder (DMR_BURST_EMPTY) a burst may take (tx_fill)
 
@@ -127,6 +139,17 @@ void sfrRunnerStart(sfrRunner_t *r, const hal_dmr_modem_t *modem, const sfrConfi
 		r->up_ops = *up;
 	}
 	r->state = SFR_RUN_IDLE;
+	r->in_modem_max = SFR_RUNNER_IN_MODEM;
+#if RFOUNDRY_PACKET_MODEM
+	if (duplex_modem(r)) {
+		r->eng.holdBursts = modem->voice_ahead;
+		r->eng.voiceMoves = true;	// its blocks don't line up with the bursts
+		r->in_modem_max = (uint8_t)(modem->voice_ahead + 1u);
+		if (r->in_modem_max > sizeof(r->fifo)) {
+			r->in_modem_max = sizeof(r->fifo);
+		}
+	}
+#endif
 	r->stats.tx_split = (modem->tx_split != NULL) && modem->tx_split(true);
 }
 
@@ -180,8 +203,10 @@ static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst
 
 	memset(&t, 0, sizeof(t));
 	t.sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
-	if (idle && sfrEngineRfBusy(&r->eng)) {
-		t.kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
+	if (idle && (sfrEngineRfBusy(&r->eng) || (duplex_modem(r) && !r->beaconing))) {
+		// A gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4). A duplex modem sends none
+		// in the hang time either: it can't look for the next call while it has something to send
+		t.kind = DMR_BURST_EMPTY;
 		r->stats.tx_gaps++;
 	} else if (idle) {
 		t.kind = DMR_BURST_IDLE;
@@ -356,7 +381,7 @@ void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 	if (r->state == SFR_RUN_OFF) {
 		return;
 	}
-	r->eng.rfClean = split_now(r);
+	r->eng.rfClean = split_now(r) || duplex_modem(r);
 	if ((r->beacon_ms != 0U) && (r->beacon_next == 0U)) {
 		r->beacon_next = now_ms + r->beacon_ms;
 	}
@@ -367,9 +392,14 @@ void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 	// One less in the hang time: the repeater is then off in time for a call it holds (rfHold, rfPiHold). Not with a
 	// second transmitter, which has nothing to be off for
 	while ((r->state == SFR_RUN_KEYED) &&
-	       (r->in_modem < SFR_RUNNER_IN_MODEM - (!r->eng.rfClean && sfrEngineInHang(&r->eng))) && (r->modem->tx_queue_space() > 0)) {
+	       (r->in_modem < r->in_modem_max - (!r->eng.rfClean && sfrEngineInHang(&r->eng))) && (r->modem->tx_queue_space() > 0)) {
 		uint8_t before = r->in_modem;
 
+		// Its voice runs on by itself, so a gap in a call or in the host's stream needs no empty or idle slot: the next
+		// burst may still come in time
+		if (duplex_modem(r) && (before != 0) && (r->eng.count == 0) && (sfrEngineRfBusy(&r->eng) || r->eng.netStream)) {
+			break;
+		}
 		next_slot(r, now_ms);
 		if ((r->state == SFR_RUN_KEYED) && (r->in_modem == before)) {
 			break;	// the modem refused it
@@ -561,7 +591,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		r->stats.rx_ignored_slot++;
 		return;
 	}
-	if (!to_sfr_burst(r, b, keyed, &s)) {
+	if (!to_sfr_burst(r, b, keyed && !duplex_modem(r), &s)) {
 		return;
 	}
 	// A call's header run and its terminators are identical copies: in an open inbound call they are the caller's,
@@ -583,7 +613,10 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	// A voice burst outside a voice call starts one only as A then B 60 ms later (a lone A is noise; gotchas 14.5)
 	if ((s.kind == SFR_BURST_VOICE) &&
 	    (!sfrEngineRfVoiceCall(&r->eng) || ((now_ms - r->eng.rfLastMs) > SFR_RF_LOSS_MS))) {
-		if (!sfrLateEntryVoice(&r->late, s.type, now_ms)) {
+		// Such a modem reports a call it joins late only once it has the call's LC: that is no noise
+		bool known = duplex_modem(r) && b->lc_valid;
+
+		if (!known && !sfrLateEntryVoice(&r->late, s.type, now_ms)) {
 			r->stats.rx_late_held++;
 			return;
 		}

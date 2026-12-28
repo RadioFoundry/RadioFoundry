@@ -548,7 +548,9 @@ interrupt.
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |
 | `is_transmitting` | slot-state based (6.1 point 5) |
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
-| `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. A call on the slot the modem isn't locked to is reported with silence frames. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_OFF`: the modem's vocoder alone |
+| `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. A call on the slot the modem isn't locked to is reported with silence frames. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_REPEAT`: a repeater role; as `HAL_VF_RELAY`, and the modem receives through its own transmissions ([sfr.md](sfr.md) 3 item 8). `HAL_VF_OFF`: the modem's vocoder alone |
+| `voice_ahead` | with `HAL_VF_REPEAT`, the voice bursts the modem takes ahead of the one on the air; 0: no `HAL_VF_REPEAT` |
+| `ms_sync_only` | `sync_override` isn't read: every burst goes out with the MS sync |
 | `power(on/off)` | chip power down / up with its init sequence |
 
 The optional split-duplex BS interface has the same ownership rule. `bs_pending` stays true while a non-idle burst

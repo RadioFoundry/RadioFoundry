@@ -387,7 +387,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | LRRP location | `DMR_LRRP` | 2,496 | 2,044 |  |
 | Compressed UDP/IP headers on transmit (SAP 3) | `DMR_UDP_COMPRESS` | 752 | 756 | Auto: not for ports 4000-4099 or ETSI IP text |
 | Zone and channel sharing: send a zone or a channel, import an offered one | `ZONE_SHARE` | 17,276 | 16,860 | Includes its screens and the import; about 4 KB of RAM. Received shares are offered by default, imported only when the user says so ([zone-share.md](spec/zone-share.md)). |
-| Single frequency repeater: MMDVM SFR, and the standalone SFR (experimental) with dual-path RX and the CW ID | `SFR` | 13,664 | — | MD-380: HR_C5000 lacks what the SFR glue uses |
+| Single frequency repeater: MMDVM SFR, and the standalone SFR (experimental) with dual-path RX and the CW ID | `SFR` | 13,664 | — | MD-380: HR_C5000 lacks what the SFR glue uses. AT-D578UV: in the AT32 image alone, on radios with WX4818N chips; it hears with the second receiver, so it needs `DUAL_WATCH` |
 | APRS: AFSK positions, status, messages; DMR positions; KISS TNC | `APRS` | 32,600 | 19,768 | Includes APRS receive, KISS over TCP and APRS-IS where built. MD-380: AFSK TX needs the tone path (not written), DMR positions work |
 | APRS on FM: AX.25 / AFSK packets, messages, KISS TNC | `APRS_AFSK` | 23,956 | 12,124 | Needs APRS and FM. Includes APRS receive, KISS over TCP and APRS-IS where built. Off, APRS sends positions over DMR only |
 | APRS receive: demodulator, station list, digipeater | `APRS_RX` | 10,012 | — | DM-1701: FM receive audio on the I2S stream, squelch gated ([aprs](spec/aprs.md) 5.3). MD-380: not written |

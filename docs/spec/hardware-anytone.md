@@ -369,3 +369,41 @@ the same worked on 2 m. Deviation is not measured.
 The drive word is a calibration, not a level: at `0x360` the voice was gone while the tone still opened a second radio.
 The analog microphone word (`0x10` low bits) is `0x25` at the default gain; the gain steps are `0x1F`, `0x22`, `0x25`,
 `0x2C` and `0x2F`.
+
+### Single frequency repeater (AT-D578UV with WX4818N chips)
+
+Side B hears the talker, and chip 0, the only transmitter, repeats on the same frequency between the talker's bursts
+([sfr.md](sfr.md) 3 item 8, [modem-sct.md](modem-sct.md) 7.6). The baseband runs in step with the talker, so in a frame
+counted from the rise of its burst line (PD0) our symbols go from 7.0 to 34.5 ms, the talker's last one is at 4.0 ms
+and the first of the next burst at 36.5 ms. In the 2 ms between, side B has to hear again. What is switched, in
+`boards/d578uv/duplex_frame.h`, on TIM3 beside the PA's gate (`pa_gate.h`):
+
+| At (ms) | Step | Why |
+|---|---|---|
+| 3.5 | chip 0's run state (0x56) to transmit | 2.25 ms ahead of the PA (5.75 ms): the burst goes out on frequency and whole |
+| 4.5 | side B's front end off (chip 0 output 4 on VHF, 7 on UHF) | with it on, our own signal at side B (-11 dBm at 1 W) costs it 5 ms to get over |
+| 6.2 | the baseband to chip 0's demodulator (shift register bit 0x04) | chip 0 is silent while it transmits. Side B gives noise with its front end off, and the baseband lost 0.2 s (VHF) to 0.4 s (UHF) of the talker each time we began to send |
+| 34.6 | the PA's level to 0 | ahead of the PA's gate, which ends a burst 0.4 ms later |
+| 34.7 | the PA off (PE6) | |
+| 34.75 | chip 0's run state to off | with the PA off, chip 0 alone still covered the talker's first 2 ms on VHF: with speech every third voice frame was lost. Its output stage off (0x5C) wasn't enough |
+| 35.0 | side B's front end on | |
+| 37.0 | the baseband back to side B | earlier it hears the noise before the talker's carrier, later it misses the first symbols: 36.5 to 37.5 ms gave the fewest errors |
+
+After the key-up chip 0 rests until the first burst. A step whose lines a task is using (a register write, the status
+LED) comes again 15 µs later: 0.13 ms at most on the radio (`dup` in the diagnostics' `burst` line, in µs). A level reading between a rise and 37 ms isn't the
+talker's, so the last one stands. The fan runs while the repeater sends and for 10 s after, then by the PA's
+temperature.
+
+Measured on an AT-D578UVIII PLUS at 1 W, a handheld with a dummy load beside it (about -60 dBm at side B), with a test
+build of the same steps:
+
+| | 2 m | 70 cm |
+|---|---|---|
+| Three calls of speech | 1170 voice frames: none lost, no bit wrong | 1170 voice frames: none lost, 140 bits corrected |
+| Our own bursts on the air | bit for bit, full level to the last symbol | the same |
+
+The repeater's role itself, in the same place: ten calls of a test tone, 1128 voice frames, none lost; four text
+messages of 19 to 30 bursts, their text whole.
+
+Open: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
+registers: the role refuses there, and the channel is an ordinary one), calls longer than 15 s.

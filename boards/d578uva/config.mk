@@ -8,9 +8,8 @@
 # (CAP_MODEM_VOICE). Its driver (drivers/modem/sct), the voice set-up and the RF side (receive,
 # the transmit keying and the PA per burst) are written
 CONFIG_DMR ?= y
-# What needs the voice frames on the MCU is not written (below)
+# The baseband's driver passes the MCU the voice frames for the repeater role alone (CONFIG_SFR), not for a hotspot (below)
 CONFIG_HOTSPOT ?= n
-CONFIG_SFR ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
 # modem makes them (boards/d578uv/rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the
 # RF chip's line input (boards/d578uv/tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone:
@@ -56,8 +55,7 @@ MAXIMAL_SKIP := NET_PPP NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRS
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n CONFIG_MDNS=n
 # What the hardware can do but this radio's driver or glue doesn't yet
 BOARD_NOT_WRITTEN += BT_AUDIO	# where the module's microphone enters the radio's audio path isn't known
-BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's frame bypass isn't written
+BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's driver passes them for the repeater role alone
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
-BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
 BOARD_REQUIRED := FM
