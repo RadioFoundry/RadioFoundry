@@ -9,7 +9,7 @@
 // itself, so the reader asks for the pair's first. Bitmaps say which zones, channels, lists and contacts exist; only
 // the channels the zones name are read, since reading all 4000 would take minutes.
 
-import { bcd } from "./fields.js";
+import { bcd, CTCSS as STANDARD } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
 
 export const BLOCK = 0x20000;
@@ -32,9 +32,7 @@ const NONE = 0xFF;		// no RX group list, no scan list
 // The contact's type byte (offset 0): the call type (section 3.6)
 export const CONTACT_TYPES = { 0: "private", 1: "group", 2: "all" };
 // CTCSS tones by index (0x33: the channel's own tone at 0x10), in 0.1 Hz
-export const CTCSS = [625, 670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148,
-	1188, 1230, 1273, 1318, 1365, 1413, 1462, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835, 1862,
-	1899, 1928, 1966, 1995, 2035, 2065, 2107, 2181, 2257, 2291, 2336, 2418, 2503, 2541];
+export const CTCSS = [625, ...STANDARD.map((f) => Math.round(f * 10))];
 const CUSTOM_TONE = 0x33;
 
 const HIGH = Number(Object.keys(POWER_NAMES).find((k) => POWER_NAMES[k] === "High"));
@@ -96,10 +94,12 @@ export function readChannel(r) {
 		tone: tone((r[9] >> 2) & 3, r[0xA], u16(r, 0xC), u16(r, 0x10)),
 	};
 	// the channel as the radio uses it with talkaround or reverse on (spec section 4)
-	const reverse = (r[9] & 0x10) !== 0 && (type === 0 || type === 2);
+	const analog = type === 0 || type === 2;
+	const reverse = (r[9] & 0x10) !== 0 && analog;
 	const [a, b] = talkaround ? [recv, recv] : reverse ? [send, recv] : [recv, send];
 	return {
 		name: text(r, 0x23, 17), rxHz: a.hz, txHz: b.hz, rxTone: a.tone, txTone: b.tone, type,
+		sideLost: talkaround && (send.hz !== recv.hz || (analog && send.tone !== recv.tone)),
 		power: (r[8] >> 2) & 3, wide: ((r[8] >> 4) & 3) !== 0,
 		rxOnly: (r[9] & 0x20) !== 0, contact: u32(r, 0x14), radioId: r[0x18], rxList: r[0x1C], scanList: r[0x1B],
 		colorCode: r[0x20] & 0x0F, timeslot: r[0x21] & 1 ? 2 : 1,
@@ -228,6 +228,8 @@ export function importAnytone(m, s) {
 	}
 	const mixed = stockChannels.filter((c) => c.type >= 2).length;
 	if (mixed) note("mixed_mode", mixed);
+	const sidesLost = stockChannels.filter((c) => c.sideLost).length;
+	if (sidesLost) note("talkaround", sidesLost);
 	if (stockChannels.some((c) => c.scanList !== NONE)) note("scan_lists");
 	const badTones = stockChannels.filter((c) => c.rxTone === null || c.txTone === null).length;
 	if (badTones) note("bad_tone", badTones);

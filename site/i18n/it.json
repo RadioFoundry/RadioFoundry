@@ -1801,6 +1801,7 @@
  "editor.qdmr.note.power_level": "Livelli di potenza di {n} canali che qdmr non nomina; sono stati salvati come potenza predefinita della radio.",
  "editor.qdmr.note.aprs_no_channel": "{n} frequenze APRS senza un canale FM su quella frequenza da indicare come canale APRS.",
  "editor.qdmr.note.mixed_mode": "{n} canali impostati sia analogici sia digitali; ognuno mantiene il modo in cui trasmette.",
+ "editor.qdmr.note.talkaround": "{n} canali avevano il modo diretto (talkaround) attivo, quindi trasmettono sulla frequenza e con il tono di ricezione. La frequenza e il tono di trasmissione del ripetitore sono stati scartati: impostali nell'Editor codeplug per usare il ripetitore.",
  "editor.qdmr.note.zone_only": "Sono stati letti solo i canali in una zona: la radio non tiene un elenco degli altri.",
  "editor.qdmr.note.settings_area": "Zone e liste gruppi RX che il firmware originale conservava dove ora RadioFoundry conserva le impostazioni; non sono più nella radio. Il backup fatto all'installazione di RadioFoundry le contiene ancora.",
  "editor.qdmr.note.aprs_flags": "Impostazioni di beacon silenzioso e ambiguità di posizione di {n} configurazioni APRS.",

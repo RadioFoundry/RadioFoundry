@@ -1802,6 +1802,7 @@
  "editor.qdmr.note.aprs_no_channel": "{n} frecuencias APRS sin un canal FM en esa frecuencia que designar como canal APRS.",
  "editor.qdmr.note.settings_area": "Zonas y listas de grupos RX que el firmware original guardaba donde RadioFoundry guarda ahora los ajustes; ya no están en la radio. La copia de seguridad hecha al instalar RadioFoundry aún las contiene.",
  "editor.qdmr.note.mixed_mode": "{n} canales configurados como analógicos y digitales a la vez; cada uno conserva el modo en el que transmite.",
+ "editor.qdmr.note.talkaround": "{n} canales tenían activado el modo directo (talkaround), así que transmiten en su frecuencia y tono de recepción. Se descartaron la frecuencia y el tono de transmisión del repetidor: configúralos en el Editor de codeplug para usar el repetidor.",
  "editor.qdmr.note.zone_only": "Solo se leyeron los canales que están en una zona: la radio no guarda una lista de los demás.",
  "editor.qdmr.note.aprs_flags": "Ajustes de baliza silenciosa y ambigüedad de posición de {n} configuraciones APRS.",
  "editor.qdmr.note.contact_id.one": "{n} contacto con un ID que no es un ID DMR (de 1 a 16777215).",

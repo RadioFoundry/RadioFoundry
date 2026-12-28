@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as sa from "../static/js/codeplug/stock_anytone.js";
-import { CTCSS, getTone, putTone } from "../static/js/codeplug/fields.js";
+import { getTone, putTone } from "../static/js/codeplug/fields.js";
 import { decode, empty } from "../static/js/codeplug/model.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { AnytoneProgram } from "../static/js/flasher/anytone.js";
@@ -39,8 +39,7 @@ test("stock anytone: tones by index, the custom tone and DCS codes", () => {
 	assert.equal(sa.tone(2, 0, 0x200 | 0x013, 0), "D023I");
 	assert.equal(sa.tone(1, 60, 0, 0), null);
 	assert.equal(sa.tone(1, 25, 0, 0), "151.4");
-	// 62.5, then the standard tones in order
-	assert.deepEqual(sa.CTCSS, [625, ...CTCSS.map((f) => Math.round(f * 10))]);
+	assert.equal(sa.CTCSS.length, 51);
 	// every tone and every DCS code, normal and inverted, is read as itself and stored as itself
 	const stored = (t) => {
 		const b = new Uint8Array(2);
@@ -140,9 +139,16 @@ test("anytone conversion: talkaround sends the receive frequency and tone, rever
 	];
 	const channels = Object.fromEntries(cases.map(([c], i) => [i, { ...base, name: `C${i}`, ...c }]));
 	const { tables } = await read({ zones: [{ name: "Z", channels: cases.map((_, i) => i) }], channels });
-	const m = decode(CodeplugImage.from(convertAnytone(tables).image));
+	const conv = convertAnytone(tables);
+	const m = decode(CodeplugImage.from(conv.image));
 	assert.deepEqual(m.channels.map((c) => [c.rxHz, c.txHz, c.rxTone, c.txTone, c.rxOnly]),
 		cases.map(([c, ...want]) => [...want, !!c.rxOnly]));
+	// noted: each talkaround channel that had another TX side, not a simplex one with one tone
+	assert.equal(conv.notes.find((x) => x.code === "talkaround").n, cases.filter(([c]) => c.talkaround).length);
+	const simplex = { name: "S", rx: 438500000, talkaround: true };
+	const same = await read({ zones: [{ name: "Z", channels: [0, 1] }],
+		channels: { 0: { ...simplex, rxTone: 88.5, txTone: 88.5 }, 1: { ...simplex, type: 1, txTone: 88.5 } } });
+	assert.ok(!convertAnytone(same.tables).notes.some((x) => x.code === "talkaround"));
 });
 
 test("stock anytone: an empty radio reads only the zone names and converts to nothing", async () => {
