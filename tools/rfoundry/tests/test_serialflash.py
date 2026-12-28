@@ -7,6 +7,7 @@ No serial port: the tools' own simulated radios stand in for the cable.
     python3 -m unittest discover -s tools/rfoundry/tests -v        (tools/ci.sh runs this)
 """
 import contextlib
+import copy
 import functools
 import hashlib
 import io
@@ -24,7 +25,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 sys.path.insert(0, HERE)
 import home  # noqa: E402,F401 (the settings folder in a temporary folder)
-from rfoundry import boards, cli, manifest as mf, serialflash as sf  # noqa: E402
+from rfoundry import boards, cli, manifest as mf, serialflash as sf, stamp  # noqa: E402
 
 B = boards.get("dm1801pro")
 SLOT_OFF = 0x030E8000 - 0x0300C000		# the codec slot, from the application base
@@ -32,9 +33,16 @@ FLASH_OFF = 0xC000				# the application base in the program flash (stubtool's AP
 GIT = "e" * 40
 
 
+def with_stamp(img, at=0x100):
+    """img with a blank image stamp record at `at`, as every build carries one (docs/spec/image-stamp.md)"""
+    if len(img) < at + stamp.SIZE:
+        return img
+    return img[:at] + stamp.MAGIC + bytes([stamp.VERSION]) + bytes(19) + img[at + stamp.SIZE:]
+
+
 def app_image(n, seed=1):
     rng = random.Random(seed)
-    return struct.pack("<II", 0x0300C0C1, 0x12345678) + bytes(rng.getrandbits(8) for _ in range(n - 8))
+    return with_stamp(struct.pack("<II", 0x0300C0C1, 0x12345678) + bytes(rng.getrandbits(8) for _ in range(n - 8)))
 
 
 def slot_image(n=0x2000, seed=9):
@@ -142,6 +150,35 @@ class Images(unittest.TestCase):
         self.assertIn(code, slot)
         self.assertIn(tables, slot)
         self.assertEqual(name, real["name"])
+
+
+class NoCodecWindow(unittest.TestCase):
+    """A serial-loader board with no codec in flash: no window, so no slot, on every path that used to read one."""
+
+    def setUp(self):
+        self.b = copy.copy(B)
+        self.b.codec = copy.copy(B.codec)
+        self.b.codec.windows = []
+
+    def test_no_slot(self):
+        app = app_image(5000)
+        self.assertIsNone(sf.slot_offset(self.b))
+        self.assertEqual(sf.split_slot(self.b, app), (app, None))
+        self.assertEqual(sf.contiguous(self.b, app), app)
+        with self.assertRaises(sf.SerialError):
+            sf.contiguous(self.b, app, slot_image())
+        with self.assertRaises(sf.SerialError):
+            sf.contiguous(self.b, b"\x01" * (self.b.flash_end - self.b.app_base + 1))
+
+    def test_plan_and_codec(self):
+        app = app_image(5000)
+        for route in (sf.STUB, sf.BOOTLOADER):
+            mode, why, risk, _, source = sf.decide_codec(self.b, route, None, False, False, None)
+            self.assertEqual((mode, risk, source), ("keep", None, None))
+            lines = sf.describe(self.b, route, app, mode)
+            self.assertFalse(any("codec slot" in l and "not written" in l for l in lines))
+        with self.assertRaises(sf.SerialError):
+            sf.decide_codec(self.b, sf.STUB, "merge", False, True, None)
 
 
 class LowLatency(unittest.TestCase):

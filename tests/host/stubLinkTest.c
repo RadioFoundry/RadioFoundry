@@ -281,6 +281,10 @@ static void test_own_listener(void)
 	      "VERSION with the build's keys: %s", (char *)out + 1);
 	size_t cut = n - strlen("off=APRS_IGATE,FONT_AA\n") + 4u;
 	CHECK(stub_link_handle(&full, DL_CMD_VERSION, NULL, 0, out, cut) == cut - 4u, "a list that doesn't fit is left out");
+	n = stub_link_handle(&full, DL_CMD_VERSION, (const uint8_t[]){ DL_VERSION_BUILD }, 1, out, sizeof(out));
+	out[n] = '\0';
+	CHECK(strcmp((char *)out + 1, "start=es\npreset=custom\noff=APRS_IGATE,FONT_AA\n") == 0, "the build's keys alone: %s",
+	      (char *)out + 1);
 
 	// A reply buffer too short for INFO is never written past
 	CHECK(stub_load_request(&stub, &info, 1, out, STUB_REPLY_MAX - 1u, &(bool){ false }, &(uint32_t){ 0 }) == 1 &&

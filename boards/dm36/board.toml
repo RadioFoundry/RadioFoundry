@@ -23,12 +23,16 @@ display = "2.0 inch 240x320 color, ST7789-class"
 # Shared renderer; bezel-safe insets remain unverified.
 gallery = "240x320i10x5"
 clock = { rtc = "backed", note = "RTC coin cell visible in the board photo; wiring unverified" }
-unconfirmed = { BT_PTT = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)" }
+unconfirmed = { BT = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)", BT01 = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)" }
 
 [status]
 level = "bring-up"
 summary = "Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build."
 release = "testing"
+
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 190976
 
 # The codec source is the handset backup. There is no release container.
 [flash]

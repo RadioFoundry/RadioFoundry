@@ -13,7 +13,7 @@ side (time sync, epoch relay, AT relay) and repeats every burst heard into the T
   the output) and the RX half's residual are printed.
 
 - test_split_pair_handheld (radio_tx, codeplug_write: also --split-ms-port): a RadioFoundry radio as the subscriber, the one
-  thing the bench can't be. Its current DMR channel is edited for the run (codeplug_edited puts it back) to receive
+  thing the bench can't be. Its HIL zone's DMR channel is edited for the run (Radio.hil_edit takes it back) to receive
   the outbound and transmit on the input, on TS1 and then TS2 (--split-ms-ts). It hears the outbound, takes its slot
   from the CACH and keys 4 s. Asserted per slot: the RX half sends the call up under that slot's label only, every
   burst is repeated, and the outbound carries the call on the same slot (the CACH TC of its bursts). The RX half's
@@ -161,7 +161,7 @@ def set_ms_channel(number, rx_hz, tx_hz, ts, cc):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.codeplug_write
-def test_split_pair_handheld(radio, sdr_bench, pytestconfig, backup_dir):
+def test_split_pair_handheld(radio, sdr_bench, pytestconfig):
     rx_port, ms_port = pytestconfig.getoption("--split-rx-port"), pytestconfig.getoption("--split-ms-port")
     fout = pytestconfig.getoption("--split-out-mhz")
     if not (rx_port and ms_port and fout):
@@ -171,7 +171,6 @@ def test_split_pair_handheld(radio, sdr_bench, pytestconfig, backup_dir):
         skip("not_built", "built without the split duplex extension (make CONFIG_HOTSPOT_SPLIT=y)")
     import split_duplex_host as sdh
     from rfoundry_hil import Radio
-    from test_cps import codeplug_edited
     fin, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     slots = [int(x) for x in pytestconfig.getoption("--split-ms-ts").split(",")]
     ms = Radio(ms_port)
@@ -180,12 +179,14 @@ def test_split_pair_handheld(radio, sdr_bench, pytestconfig, backup_dir):
             skip("state", "the subscriber's TX inhibit is on (set.tx_inhibit=1)")
         own = int(ms.view(["dmr"])["dmr.own_id"])
         ms.go_home()
-        ms.find_channel(round(fin * 1e6), "dmr")
+        import hil_zone
+        ms.hil_zone_ensure({"dmr": hil_zone.specs(pytestconfig.getoption)["dmr"]})   # the subscriber's own HIL zone
+        ms.hil_channel("dmr")
         number = int(ms.core()["channel_number"])
         failed = []
         for ts in slots:
             edit = set_ms_channel(number, round(fout * 1e6), round(fin * 1e6), ts, cc)
-            with codeplug_edited(ms, backup_dir, edit, f"split_ms_ts{ts}"):
+            with ms.hil_edit(edit):
                 ms.wait_for(lambda x: x.get("rx_hz") == str(round(fout * 1e6)), timeout=5, what="the edited channel")
                 try:
                     handheld_call(radio, ms, sdr_bench, rx_port, fin, fout, cc, ts, own)

@@ -25,7 +25,9 @@ Code: `hal/hal_watchdog.h`, `core/app/watchdog.c` (the feed), `platform/stm32f4/
 `vApplicationIdleHook` (`configUSE_IDLE_HOOK` is on in every platform's `FreeRTOSConfig.h`) calls
 `watchdog_idle(hal_millis())` on every pass of the idle loop. It feeds the watchdog and notes how long the idle task
 was away since its last pass: the longest such gap since start is `watchdog.max_gap_ms` on the debug link (6). That
-number shows how close legitimate work comes to the timeout.
+number shows how close legitimate work comes to the timeout. Then the hook calls `hal_idle_wait()`, which stops the
+core until the next interrupt (the tick at the latest) on a platform whose clock keeps time through that wait; elsewhere
+the call returns at once and the idle loop spins.
 
 | Phase | Who feeds |
 |---|---|
@@ -141,7 +143,7 @@ FreeRTOS call after the scheduler starts lets the idle task run and needs nothin
 |---|---|---|
 | Start-up before the scheduler (clocks, board early init, display, the radio chips' reset waits) | `platform/*/main.c`, `board_early_init` | `main()` feeds between steps; `hal_delay_ms()`'s busy wait feeds every millisecond before the scheduler runs |
 | SPI NOR erase and program (settings, journal, codeplug, CPS writes, TFTP) | `drivers/flash/spi_nor` | none needed: the busy polls are `hal_delay_ms(1)`, which sleeps once the scheduler runs |
-| SPI NAND mount, garbage collection, wear leveling, and every sector write, replace and erase (boards with SPI NAND storage) | `drivers/flash/nand_sectors` | busy waits of 10 µs: the layer calls `nand_dev_t.busy` once per block or sector, which such a board points at `watchdog_kick()`. A run of plain writes needs it as much as a collection: a zone import's dozens of sector writes in a row kept the idle task out past the hang check before the writes called it |
+| SPI NAND mount, garbage collection, wear leveling, and every sector write, replace and erase (boards with SPI NAND storage) | `drivers/flash/nand_sectors` | busy waits of 10 µs for a page read or program, a sleep of 1 ms between the polls of a block erase: the layer calls `nand_dev_t.busy` once per block or sector, which such a board points at `watchdog_kick()`. A run of plain writes needs it as much as a collection: a zone import's dozens of sector writes in a row kept the idle task out past the hang check before the writes called it |
 | A single NAND page read, program or block erase | `drivers/flash/spi_nand` | at most a few ms each, fed through the above around them |
 | Settings saves, codeplug sector rewrites, CPS sessions, fast codeplug commits | `core/settings`, `core/storage`, `core/cps` | through the flash drivers above |
 | The HR_C7000 codec load into RAM at the first DMR call | `platform/hrc7000/vocoder.c` | a memcpy of tens of KB: milliseconds |

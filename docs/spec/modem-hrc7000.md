@@ -74,6 +74,14 @@ Document 1 says the AF bias is set through SIG_CENTER instead. A DC step on eith
 which the DMR receiver reads as a frequency offset. AF mode has no frequency offset compensation: RX_IF_FREQ applies
 to IF mode only.
 
+**AF bias and the end of a burst.** With no carrier the AF input rests at a level the bias sets, and the receive filter
+pulls the last 3-4 symbols of a burst followed by no carrier toward it. An on-channel carrier half a symbol step from
+that level puts those symbols a level wrong in most bursts from a sender in direct mode; a continuous carrier is not
+affected. Moving the bias moves the carrier's level against the rest level: on one board about 0.12 per bias count in
+the receive tap's soft values (5.4), where the symbol levels are 16 apart. A board sets its bias in DMR where the burst
+ends come out level. A carrier off frequency still pulls them in proportion to its offset, less with the RF chip's
+AFC on. Which radios set their own level: the boards' hardware pages.
+
 **Offset headroom.** A carrier off frequency adds DC to the AF, on top of the 4FSK's ±1944 Hz outer symbols. Every gain
 ahead of a limit in the RF chip's audio path must leave room for both: a 6 dB gain right after the RF chip's FM
 demodulator clipped the outer symbols about 1 kHz off, and the modem lost sync on every burst. Put the gain after the
@@ -329,7 +337,8 @@ burst: the sender marks privacy only in the service options and the PI header.
 **TX RAM (0x16000000)**, datasheet table 52: 0x00–0x0B the current control burst (PI header 10 + 2 CRC, LC header / terminator
 9 + 3 RS, CSBK / MBC header / data header 10 + 2 CRC, MBC block 12, rate ½ 12, rate ¾ 18, rate 1 24); 0x00–0x09 also
 embedded LC (72 bits + 5-bit checksum in byte 9, "prepared when voice burst A is about to be sent"); 0x29–0x2C burst F
-EMB filler (or key ID / algorithm ID for privacy); 0x30–0x4A voice burst when voice comes from TX RAM (layer-2 BS
+EMB filler (or key ID / algorithm ID for privacy), sent when VOICE_EMB_CTRL b1 = 0, as our driver sets it for every
+transmission; 0x30–0x4A voice burst when voice comes from TX RAM (layer-2 BS
 mode, AUDIO_CONTROL b0 = 1); 0x4B–0x50 embedded RC; 0x495–0x4AF send voice key (27 bytes).
 
 **RX RAM (0x160004B0)**, datasheet table 53: the deframed control burst at 0x00 (LC header / terminator 9 + 3, CSBK / headers
@@ -518,8 +527,8 @@ Slewing (`split-duplex.md` 3.8, capability bit 2), 2026-10-22, no RF. (measured)
 | Vector (PIC source) | Name | Fires | What it means / what to do | Clear |
 |---|---|---|---|---|
 | 61 (29) | System_inter | after the chip deframes a burst (bit 3), on late entry (bit 2), slot abnormalities, FM signaling | read SYS_INTERP_LIST, act, write it back to SYS_INTERP_CLEAR until 0 | SYS_INTERP_CLEAR |
-| 62 (30) | Time_slot_inter_tx | every 30 ms on the TX slot clock | **decide the next slot**: write TX RAM / voice RAM, SEND_TYPE, then TXRX_CTRL (0x80 = send in the coming slot, 0x00 / 0x40 otherwise). Start the PA one-shot whenever 0x80 is written | INTERP_CLEAR b0 and b1 |
-| 63 (31) | Time_slot_inter_rx | every 30 ms on the RX slot clock | same decision while receiving (and for the last repeater-wake wait state) | INTERP_CLEAR b0 and b1 |
+| 62 (30) | Time_slot_inter_tx | every 30 ms on the TX slot clock | **decide the next slot**: write TX RAM / voice RAM, SEND_TYPE, then TXRX_CTRL (0x80 = send in the coming slot, 0x00 / 0x40 otherwise). Start the PA one-shot whenever 0x80 is written | INTERP_CLEAR b0 |
+| 63 (31) | Time_slot_inter_rx | every 30 ms on the RX slot clock | same decision while receiving (and for the last repeater-wake wait state) | INTERP_CLEAR b1 |
 | 64 (32) | Rf_tx_inter | rf_pre_on_tx × 100 us (**3.1 ms** with RF_CONTROL 0x41F1A) before each TX burst | put the RF chip into TX (first burst: full TX set-up; later bursts: idle → TX); note the time | INTERP_CLEAR b2 (first thing) |
 | 65 (33) | Rf_rx_inter | rf_pre_on_rx before an RX slot | not used; TX is turned off from the next timeslot interrupt once the burst has run ≥ 20 ms | INTERP_CLEAR b3 |
 | 59 (27) | PCM_rd_data_interp | every 10 ms while AUDIO_CONTROL b5 is set | speaker buffer consumed: write the next 160 bytes of PCM to 0x180000A0 | INTERP_CLEAR b5 |
@@ -681,6 +690,19 @@ Used at DMR entry, after TX through a repeater (direct: 5.2a), after a stalled t
 | 6 | LAYER2_TXRX_CTRL | 0x40 | receive in the next slot |
 | 7 | LAYER2_SLOTON | 0x05 | dll_rx_slot_on and dll_tx_slot_on |
 
+**A voice call that stopped without a terminator** (a fade, or a sender cut off) leaves state in the chip that the
+writes above do not clear. The next call joined late (no header heard) then goes without voice burst numbers until about
+its seventh superframe. So about 1.7 s of the call is lost, and every second such call was affected (measured). A
+terminator clears the state. So does toggling SYS_SOFT_RSTN b0 (protocol_soft_rstn) and putting the bit back, after which
+the DMR registers still hold their values. A restart does that first when a voice burst came on a chip slot with no good
+terminator on the slot since. Toggling b1 (phy_soft_rstn), FM mode for 100 ms, receive enable, SLOTON or the voice-access
+flag off and on, and our own slot timing for 300 ms do not clear the state. Diagnostics: `pr` on the `rs` line counts
+these resets (it wraps at 256).
+
+The reset comes with a restart only. Bursts on the other timeslot, or a repeater's idle bursts, keep the receiver from
+restarting, so a call cut off beside them can still cost the next late-joined call its start. A call that fades between
+its voice LC header and its first voice burst was not measured and does not cause a reset.
+
 A sequence of TXRX 0xC00000, 0, 0xC00000, 0x8040 with no SLOTON writes, or a busy wait in the color code probe, does not acquire sync reliably. Use this one everywhere.
 
 A restart also forgets what was heard: the polite-access busy window (`dmr-modem.md`) starts again with the next burst taken. Polite access ages the last decoded activity by `now_us`, with a 360 ms window, independently of timeslot interrupts. Every usable burst refreshes the window, including one later dropped by the slot or CRC filter; unusable deframes do not. In direct mode a terminator with a good CRC, as the last burst taken, closes the window: the call is over and the channel free, as the call stack's own check has it, so a reply keyed within `DMR_CALL_ALIGN_MS` (300 ms) of the terminator, aligned to that call, is not refused. Any later burst opens the window again. Through a repeater a terminator is part of its hang and keeps the channel busy. The own-color-code and all-activity policies retain their existing color-code checks.
@@ -702,7 +724,8 @@ a direct transmission ends without the restart:
 The software state is reset as at a restart (the polite busy window too). A burst taken holds the receiver as any
 reception does; with none, the 5.2 restart comes once 5 slots (150 ms) have passed with nothing taken, so a station
 on a timing of its own is taken after that. Through a repeater the restart stays at once: the next transmission
-needs a new TC lock (issue 72). Diagnostics: `rs restarts/lost/stale h holds`.
+needs a new TC lock (issue 72). Diagnostics: `rs restarts/lost/stale h holds pr resets`
+(`pr`: 5.2).
 
 The RF has the same window. An answer in our own timeslot comes one frame later, 60 ms after the start of our
 terminator (a MOTOTRBO portable's link ACK to confirmed data), and a receive set-up by the board then (idle,
@@ -725,11 +748,11 @@ On the SDR bench (an MS simulator answering a confirmed packet with MS sync, 4-6
 |---|---|
 | System interrupt, bit 3 (deframe) while idle, good CRC, wanted CC | start following: TXRX_CTRL = 0x40 for the next slot (0x8040 here does not work) |
 | Each TX/RX timeslot interrupt while following one slot | alternate: our slot → TXRX = 0x8040 (receive, voice-access flag) for the next; other slot → 0x00 |
-| RadioFoundry: each RX timeslot interrupt | TXRX = 0x8040 for the coming chip slot when a voice header or voice burst came on it in the last 390 ms (no terminator since), else 0x40. Both slots can have it: an SFR user hears the talker and the repeat. Without the flag the chip leaves the voice RAM as it was, and the burst reads the last one decoded (gotchas 14.15) |
+| RadioFoundry: each RX timeslot interrupt | TXRX = 0x8040 for the coming chip slot when a voice header, a PI header or a voice burst came on it in the last 390 ms (no terminator since), else 0x40. Both slots can have it: an SFR user hears the talker and the repeat. Without the flag the chip leaves the voice RAM as it was, and the burst reads the last one decoded (gotchas 14.15) |
 | Voice deframe | read RX_TYPE_INFO and 27 bytes from the voice RAM. Normally bits 14:12 give A-F. While sending and listening on the other slot, number voice from that slot's 60 ms cadence: the chip can report a fresh A with F's number, then fresh B-F with no number or sync type. A report with the last voice RAM checksum is stale and is dropped |
 | BS sync received (recv_sync_type 1) | the other side is a repeater: track the TC bit (RX_TYPE_INFO b22) to find which slot is ours. Locked after 4 bursts in a row, one per slot, with TC alternating; held while a burst came in the last 390 ms. RX_TYPE_INFO b19 and LAYER2_STATUS b30/b31 are not usable for this. BS sync alone doesn't prove a CACH: a direct mode sender may frame its bursts with BS sync (a simplex hotspot does), one burst every other slot, and the TC then is junk. On a channel that isn't a repeater channel, BS bursts go up with no slot number (`ts` 0) and the short LC isn't read until the first TC lock; an aligned reply keys as after MS sync. The slot numbers then hold while BS bursts come (390 ms), through a missed burst that breaks the lock, until the receiver restarts. Numbered from the junk TC, a TS1 call was labeled TS2 and dropped as the other slot's |
 | Any color code | no CC filter: LOCAL_CC cc_opt = 1 deframes every code, RX_TYPE_INFO b7:4 gives the code heard, and RF_MODE b12 is 0 (fixed sync threshold, as cc_opt 1 requires). The receiver restarts at the end of a reception as with a filter. A scan stepping LOCAL_CC through the codes heard nothing on the SDR bench: it stepped at timeslot interrupts, and they stop while the chip hears a code it doesn't deframe |
-| Late entry (bit 2) | embedded LC is in the RX RAM; voice reception should start at the next burst A |
+| Late entry (bit 2) | embedded LC is in the RX RAM; voice reception should start at the next burst A. It doesn't come for a call whose embedded LCs all fail their checksum, though the chip still reports voice bursts of the call (bench), so Accept invalid CRC has nothing to accept there ([dmr-voice.md](dmr-voice.md) 1): such a call plays only from its header |
 | End | terminator (data type 2) or loss of bursts; TXRX_CTRL = 0 |
 | Reception over (nothing taken for 390 ms) | the 5.2 restart: the chip drops the sender's slot timing and its timeslot interrupts stop |
 | Slot timing with nothing usable for 600 ms | the 5.2 restart, again every 600 ms while it lasts. Without it the chip kept a departed sender's timing, reported only unusable and abnormal slots and took no later call (measured) |
@@ -742,6 +765,18 @@ Measured on air in the SFR repeater role, while keyed, the HR_C7000 can stop upd
 about 1.3 s into a repeated over. Reports continue with the same stale RAM and checksum, so up to about nine inbound
 voice bursts are not repeated. The cause is
 not known; the driver drops the stale reports, and the SFR runner can rejoin the open call when fresh RAM returns.
+
+**A call's first burst A must be heard.** In a trace of an SFR that missed it, the chip reported nothing up to the next
+burst A, then voice with no burst number and no voice RAM until it had a whole embedded LC, and numbered voice from the
+burst A after that: 0.8 s lost. So the listen slots are open from the key-up on:
+
+- `tx_listen` opens the slot before our first burst. The slot interrupts change over there, and no tick comes for it.
+- TXRX is 0x8040 in the listen slots from a voice header or PI header on, also one heard before the transmission began,
+  until its terminator. A PI header counts by its own CRC, not the chip's flag, and a bad one doesn't
+  touch the voice count: a voice burst can be misread as one while we send.
+
+A burst A the chip reports by its sync restarts the count (`rx_burst`). Without that, a count that went wrong in a gap
+stays one burst off for the rest of the over: clear voice still plays, encrypted voice is noise.
 
 ### 5.4 The receive tap
 
@@ -770,6 +805,28 @@ decoded none of our voice bursts: set once, it took the header only; set for eac
 nothing at all. 0x05, set once or per slot, changed nothing. While we send, the second area's
 soft values are 7-bit signed, a dibit's first bit in the sign (b6); a BS sync read that way matched in all 24 first
 bits.
+
+**A receiver that settles.** With an RF chip that needs part of a burst to settle after one of ours,
+the soft values of the burst heard next start small and reach full size about
+halfway through it (measured, one repeater, both levels tried). The caller's frequency offset is in them as well: about
+1 for each 100 Hz at the start of the burst, gone at the middle field. The chip tells an outer symbol from an inner one
+at a fixed size of 16, so it reads the first outer symbols as inner ones: a bit error in most of them, enough to lose
+the first voice frame, and some in the start of the second. A caller 300 Hz low also has the wrong sign in some of the
+first inner symbols. With `BOARD_RX_SETTLES` the driver slices the burst's first half again from RX 0x1C8 (`rx_settle`),
+once the board has set `hrc7000_t.rx_settles` for the RF section it found. Control bursts are left as the chip read them: an SFR hears a
+call's PI header before it keys (gotchas 14.17).
+
+| What | How |
+|---|---|
+| Which bursts | a voice burst heard in the slot right after ours, also when our next slot was left empty: its 54 symbols before the middle field (the first voice frame and half the second) |
+| A symbol's two bits | the offset, s (54 - k) / 64 at symbol k, is taken off first. The first bit is then the sign, the second 1 for a size over g (16 + k) / 64. Inner symbols are expected at half that level, outer ones at one and a half times it |
+| s and g | the two that leave the soft values nearest to those symbols (least sum of distances). s is -12 to 12 in steps of 4, then the 3 on each side of the best: about 1.2 kHz either way. g is 12, as recorded, 9 or 16, for callers with less or more deviation |
+| When settled | a level that doesn't rise fits better than any g: 16, and the chip's reading stays, or 13.5 or 11.5 for callers with less deviation, and the half is sliced at that. Of the 24 bursts recorded with the RF chip left in receive, 21 took 16 and 3 a lower one, with no voice frame lost |
+| Not when empty | the sizes of all 54 add up to less than 128: over 300 in every burst recorded |
+| Checks | the sign (b6) of every symbol over size 2, before the offset is taken off, must match the chip's payload, or the area holds another burst. All did in every burst recorded |
+
+The `soft` diagnostics line counts them as `r`. Both areas held the same burst in every recording made while sending,
+all on chip slot 1.
 
 ---
 
@@ -842,9 +899,9 @@ No layer-3 BS activation: LAYER2_BS_MODE, BS_* registers and WORK_MODE values 0x
 |---|---|---|
 | 1 | PTT on a repeater channel with no repeater heard | codec reset; LAYER2_CONTROL = 0xC3 |
 | 2 | timeslot interrupt | TX RAM bytes 0–11: 0xB8 (last block, CSBKO 0x38 BS_Dwn_Act), FID 0, bytes 2–6 = 0 (BS address 0), bytes 7–9 = own ID big endian, bytes 10–11 = 0; SEND_TYPE = 0x30; TXRX_CTRL = 0x80; **start the PA one-shot**; red LED |
-| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot; wake response timeout 600 ms |
+| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot |
 | 4 | next | go to receive (5.2), count TC toggles |
-| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; otherwise retry from step 2 after 600 ms, give up after a few tries |
+| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; the [call stack](dmr-modem.md#27-bs-activation-repeater-wake-up) handles the response timeout and retries |
 
 One CSBK without keying the PA gives only an unmodulated carrier. The PA one-shot and the second consecutive CSBK
 make repeater wake work (which of the two matters is not known).
@@ -932,6 +989,15 @@ modulation until the core unkeys (measured). Unkeying together with FM_PTT, as b
 (SYS_INTERP_LIST b13) and FM_DECODE_FLAG2 b0 (CTCSS) or b1 (CDCSS) goes 1, back to 0 at the end. CDCSS tail
 detection uses FM_FUNCTION_COEF1 = 0x7F499D (134.4 Hz).
 
+FM_MOD's CTCSS bit (b3) stays on after a transmission. Cleared just before or right after FM_PTT drops, the FM receive
+copy (8.5) stops: no interrupt, FM_ADDR_SW at 0, and setting the copy up again doesn't bring it back, so P25 and NXDN
+hear nothing. Setting the bit again does. Cleared 0.5 s after FM_PTT, or left on, the copy runs (measured, 5 of 5 each).
+The CDCSS bit (b2) cleared the same way doesn't stop it (measured).
+
+A transmission without a tone has to clear the bit. Right after a CTCSS one that stops the copy too, when FM_PTT is
+switched by register writes; with key-ups 0.1 s apart or more it didn't (measured). `hrc7000_fm_idle()` turns the bit on
+again at its end, once CTCSS has been sent, which brings the copy back in either case.
+
 ### 8.3 DTMF and single tones
 
 | Item | Value |
@@ -952,8 +1018,8 @@ to 0x16000980..0x160009BF; clear b7 when done (measured). High byte first (16 sa
 
 RadioFoundry plays all speaker PCM through this FIFO (`platform/hrc7000/audio_pcm.c`). The CPU-fed speaker buffer at
 0x180000A0 (AUDIO_CONTROL b5, section 3) gave rough, choppy beeps on one board with every sample layout tried,
-with no queue underruns (measured). Boards attach the modem to the PCM path (`hrc_audio_pcm_attach`) before the first
-beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
+with no queue underruns (measured). Boards attach the modem to the PCM path, with the DMR glue, the FM receive copy
+and APRS, in one call (`hrc_board_attach`, `platform/hrc7000/hrc_board.h`) before the first beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
 hasn't attached the modem gets no stream: `hrc_audio_pcm_start` returns false, and the beep counts in `beep.no_stream`.
 
 The FIFO takes two pushes from empty (64 samples, 8 ms) before b31 sets (measured), less than one 20 ms PCM block.
@@ -1073,7 +1139,10 @@ The audio is not squelched: it carries noise while no signal is present, so a de
 Receiver noise reaches full scale (peak 32767) with the reset AF gain (measured).
 
 RadioFoundry reads it in the system interrupt (`platform/hrc7000/fm_rx_audio.c`): the DMR glue owns that interrupt and calls
-an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring for the APRS demodulator.
+an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring. The ring has a reader each for the
+APRS demodulator and the host audio stream ([usb-audio.md](usb-audio.md) 9.1), each with its own read position: the
+first reader to start turns the copy on, the last to stop turns it off. A half is dropped when it would overwrite
+samples a reader hasn't taken.
 
 ---
 
@@ -1119,6 +1188,10 @@ air (10.4; [feature-matrix.md](../feature-matrix.md) has which radios).
 | Interrupts | System (bit 14 copy half, bit 12 PHY_RDY), both timeslot vectors, RF TX. Their handlers run from RAM (9 #15) |
 | Mode changes | Leaving DMR under a session ends any transmission (PA off, `AIR_EV_TX_DONE`) and stops receive; the next DMR entry sets the copy up again |
 | Events | From the interrupts through an 8-entry queue to the modem task, which calls the session's callback. TX_SPACE events in a row merge into one; the last entry is kept for TX_DONE |
+
+A board with a receive filter for a particular waveform can select it in the optional `rx_profile` hook.
+The provider passes the profile after a successful open and NULL on close, with modem interrupts masked.
+The raw receive tap does not open a waveform session.
 
 ### 10.1 Receive: the FM receive copy
 
@@ -1188,6 +1261,32 @@ bench's I/Q, which leaves an MMDVM hotspot little room for its own offset. Devia
 25 Hz per step through zero, and 0x118 and FM_DEV_COEF don't move it (measured on one HR_C7000 radio).
 Outside 100-6000 Hz the fit says `AIR_FIT_DEV_APPROX`. The pulse filter is the chip's own (raised cosine for DMR), so
 every shape but RRC 0.2 is `AIR_FIT_SHAPE_APPROX`.
+
+#### Shaped transmit
+
+The chip's DMR pulse is not the pulse of P25 or NXDN, and at 2400 symbols/s it sends each symbol twice. Scaling the
+modulation bytes corrects the level only: the interference between neighboring symbols stays, and the outer deviation
+comes out differently for each mode. A board with a measured sample path (`BOARD_AIR_PCM_TX`, `hrc_dmr_board_t.tx_path`)
+sends P25 and NXDN as samples through the FM modulator instead. Everything else keeps the path of 10.2: DMR the slot
+engine, YSF the physical layer, whose pulse is its own, and any profile the board gives no path for.
+
+| Step | What happens |
+|---|---|
+| Filter | The soft modem's transmit filter (`air_softmodem_tx_filter_open`) at 24 kHz, 5 or 10 samples a symbol, the board's inverse of its transmit response folded into the pulse table once at `tx_begin`. Every third sample goes to the chip (8 kHz): the pulses end below 3 kHz |
+| Chip | WORK_MODE 0x80, AUDIO_CONTROL b0 (the modulator plays TX RAM), FM_BANDWIDTH 0 (no pre-emphasis, no band-pass), FM_DEV_COEF 0x0F0A25, FM_MOD b4:0 off, FM_PTT 1. The modulation bytes stay as the board wrote them, so its deviation calibration applies |
+| Buffers | Two halves of 256 samples (32 ms) from TX RAM 0x30, signed 16 bit, high byte first. SYS_INTERP b15 comes each time the chip takes up a half; FM_ADDR_SW b1:0 (1 or 2) names the free one |
+| Key | The first interrupt can be the chip's initial request. The RF is keyed at the first one 32 ms after another with the other half named. One idle half goes out before the first chunk |
+| Fill | The interrupt writes silence into the free half and the modem task fills it from the queue. An empty queue sends the profile's idle symbols and counts an underrun |
+| Late task | A half the task did not fill in its 32 ms goes out as silence and counts an underrun. The call goes on with the next symbol: a busy moment costs one half, not the call |
+| End | After the last symbol the filter runs out and the last half plays to its end, then the RF off, the registers back and the copy set up again |
+| Watchdog | No interrupt for 128 ms, or the wrong half named, while on air; no key 160 ms after `tx_begin`. The transmission ends as `tx_abort` does |
+
+The state (about 600 B) lives in the receive ring, which is idle while the chip sends, so the path takes no RAM of its
+own. Another task can end the transmission while the modem task is filling a half: the receive copy drops the halves
+that come until the task is out of that memory.
+
+`airp.tx_slots`, `airp.tx_underruns` and `airp.tx_stalls` (debug link view `air`) count for both transmit paths.
+The datasheet has the modulator's source in 7.2.2.1.2, the half selector in 11.2.2.28 and the sample format in table 57.
 
 ### 10.4 Checked on a radio, and open
 

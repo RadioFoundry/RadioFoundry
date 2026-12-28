@@ -19,7 +19,15 @@ static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-void storage_lock(void) {}
+// Another task's key write at the write_at-th lock from now (0: none)
+static unsigned write_at;
+void storage_lock(void)
+{
+	if (write_at != 0 && --write_at == 0) {
+		static uint32_t v;
+		(void)codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, ++v);
+	}
+}
 void storage_unlock(void) {}
 
 // The board's air interface (core/radio/radio_p25.c in the firmware): whether the radio runs kind 2 here
@@ -346,6 +354,27 @@ static void test_trunk_load(void)
 	fb.rx_only = false;
 	CHECK(codeplug_set_channel(20, &fb));
 	channel_t c = make("County TG", 851012500, 806012500);
+	contact_t tx = { .name = "County Dispatch", .id = 500, .type = CONTACT_GROUP };
+	contact_t rx[] = {
+		{ .name = "County A", .id = 200, .type = CONTACT_GROUP },
+		{ .name = "Private", .id = 55, .type = CONTACT_PRIVATE },
+		{ .name = "All call", .id = 0xFFFFFF, .type = CONTACT_ALL_CALL },
+		{ .name = "County A again", .id = 200, .type = CONTACT_GROUP },
+		{ .name = "County B", .id = 300, .type = CONTACT_GROUP },
+		{ .name = "Too large", .id = 65536, .type = CONTACT_GROUP },
+	};
+	listen_list_t list = { .name = "County", .count = 6, .contacts = { 30, 31, 32, 33, 34, 35 } };
+
+	CHECK(codeplug_set_contact(30, &rx[0]));
+	CHECK(codeplug_set_contact(31, &rx[1]));
+	CHECK(codeplug_set_contact(32, &rx[2]));
+	CHECK(codeplug_set_contact(33, &rx[3]));
+	CHECK(codeplug_set_contact(34, &rx[4]));
+	CHECK(codeplug_set_contact(35, &rx[5]));
+	CHECK(codeplug_set_contact(40, &tx));
+	CHECK(codeplug_set_listen_list(1, &list));
+	c.contact = 40;
+	c.listen_list = 1;
 	CHECK(codeplug_set_channel(21, &c));
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25_TRUNK, .system = 2 };
 	uint8_t p = P25_TCH_FOLLOW_ALL;
@@ -356,11 +385,22 @@ static void test_trunk_load(void)
 	CHECK(p25_trunk_load(21, &c, &cfg));
 	CHECK(cfg.sys.wacn == 0xBEE00 && cfg.sys.sysid == 0x3A1 && cfg.sys.cc_nac == P25_NAC_ANY && cfg.sys.hold_s == 3);
 	CHECK(cfg.sys.options == P25_TSYS_SKIP_ENC && cfg.sys.roam_dbm == -95 && cfg.listen_only && cfg.unit_id == 0x115);
-	CHECK(cfg.ctl_count == 3 && cfg.ctl[0].rx_hz == 851012500 && cfg.ctl[1].rx_hz == 851025000 &&
-	      cfg.ctl[2].rx_hz == 851500000 && cfg.ctl_site[2] == 1);
+	CHECK(cfg.ctl_count == 3 && cfg.ctl[0].hz == 851012500 && cfg.ctl[1].hz == 851025000 &&
+	      cfg.ctl[2].hz == 851500000 && cfg.ctl[2].site == 1);
 	CHECK(cfg.iden_set == 0x0009 && cfg.iden[0].tx_offset_hz == -45000000 && cfg.iden[3].type == P25_IDEN_TDMA &&
 	      cfg.iden[3].slots == 2);
-	CHECK(cfg.follow_all && cfg.talk_group == P25_CP_TG_DEFAULT && cfg.fallback == 20);
+	CHECK(cfg.follow_all && cfg.talk_group == 500 && cfg.fallback == 20);
+	uint16_t groups[CODEPLUG_LIST_LEN], small[2];
+	CHECK(p25_trunk_rx_groups(&c, groups, CODEPLUG_LIST_LEN) == 3 && groups[0] == 200 &&
+	      groups[1] == P25_CP_TG_ALL && groups[2] == 300);
+	CHECK(p25_trunk_rx_groups(&c, small, 2) == 2 && small[0] == 200 && small[1] == P25_CP_TG_ALL);
+	channel_t no_contact = c, no_list = c;
+	no_contact.contact = 0;
+	no_list.listen_list = 0;
+	CHECK(p25_trunk_load(21, &no_contact, &cfg) && cfg.talk_group == 200);	// the list's first group
+	no_contact.listen_list = 0;
+	CHECK(p25_trunk_load(21, &no_contact, &cfg) && cfg.talk_group == P25_CP_TG_DEFAULT);
+	CHECK(p25_trunk_rx_groups(&no_list, groups, CODEPLUG_LIST_LEN) == 0);
 
 	// The channel's own "no fallback"; a fallback renamed under the system: none
 	t.flags = P25_TAG_NO_FALLBACK;
@@ -383,6 +423,86 @@ static void test_trunk_load(void)
 	CHECK(codeplug_kv_remove(CODEPLUG_KEY_SYSTEM + 2));
 	CHECK(!p25_trunk_load(21, &c, &cfg));
 }
+
+// A system with more control channels than the set-up holds, stored highest number first, beside other systems' entries
+// and many channels: the lowest numbers in hunt order, the lowest-numbered plan row of a group, and one walk of the area
+// for the entries (a walk per entry held the radio task past its watchdog, #1214)
+static void test_trunk_load_many(void)
+{
+	fresh();
+	uint8_t hd[CODEPLUG_SYS_HDR];
+	memset(hd, 0, sizeof hd);
+	hd[0] = CODEPLUG_SYSTYPE_P25_TRUNK;
+	memset(&hd[12], 0xFF, CODEPLUG_NAME_LEN);
+	p25_tsys_t s = { 0xBEE00, 0x3A1, P25_NAC_ANY, 0, 3, -95 };
+	uint8_t blk[P25_CP_TSYS_LEN];
+	p25_tsys_encode(&s, blk);
+	p25_iden_t id = { 851006250, 6250, -45000000, 12500, P25_IDEN_FDMA, 1 };
+	uint8_t ib[P25_CP_IDEN_LEN];
+	uint8_t key = 0;
+	for (uint8_t sy = 1; sy <= 4; sy++) {
+		memcpy(&hd[12], "Sys", 3);
+		put((uint16_t)(CODEPLUG_KEY_SYSTEM + sy), hd, sizeof hd, blk, sizeof blk);
+		if (sy == 2) {
+			continue;	// written below, out of order
+		}
+		for (int i = 0; i < 14; i++) {
+			uint8_t eh[4] = { sy, CODEPLUG_ENTRY_CHANNEL, 0, CODEPLUG_ENTRY_CONTROL };
+			uint8_t b[10] = { 0 };
+			put((uint16_t)(CODEPLUG_KEY_SYS_CHAN + key++), eh, 4, b, sizeof b);
+		}
+	}
+	for (int i = 0; i < 20; i++) {
+		put_ctl((uint8_t)(219 - i), (uint8_t)(i & 1), 851000000u + (uint32_t)(19 - i) * 12500u);
+	}
+	uint8_t ph[4] = { 2, CODEPLUG_ENTRY_PLAN, 3, 0 };
+	p25_iden_encode(&id, ib);
+	put(CODEPLUG_KEY_SYS_CHAN + 231, ph, 4, ib, sizeof ib);
+	id.tx_offset_hz = 5000000;
+	p25_iden_encode(&id, ib);
+	put(CODEPLUG_KEY_SYS_CHAN + 230, ph, 4, ib, sizeof ib);
+
+	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25_TRUNK, .system = 2 };
+	channel_t c;
+	char nm[CODEPLUG_NAME_LEN + 1];
+	for (uint16_t n = 1; n <= 150; n++) {
+		snprintf(nm, sizeof nm, "TG %u", (unsigned)n);
+		c = make(nm, 851012500, 806012500);
+		CHECK(codeplug_set_channel(n, &c));
+		CHECK(codeplug_tag_write(n, nm, &t, NULL, 0));
+	}
+	CHECK(codeplug_channel(150, &c));
+	uint16_t len, entries;
+	CHECK(codeplug_kv_info(&len, &entries) == CODEPLUG_KV_VALID);
+	static p25_trunk_cfg_t cfg;
+	uint32_t r0 = sim_flash_reads();
+	CHECK(p25_trunk_load(150, &c, &cfg));
+	uint32_t reads = sim_flash_reads() - r0, check = len / CODEPLUG_KV_HDR + entries;
+	CHECK(cfg.ctl_count == P25_CP_CTL_MAX);
+	for (unsigned i = 0; i < P25_CP_CTL_MAX; i++) {
+		CHECK(cfg.ctl[i].hz == 851000000u + i * 12500u && cfg.ctl[i].site == ((19 - i) & 1));
+	}
+	// The rest is the system's second list, and nothing follows it
+	uint8_t next;
+	CHECK(cfg.ctl_next == 216);
+	p25_follow_cc_t l2[P25_CP_CTL_MAX];
+	CHECK(p25_ctl_list(2, cfg.ctl_next, l2, &next) == 4 && next == 0);
+	for (unsigned i = 0; i < 4; i++) {
+		CHECK(l2[i].hz == 851000000u + (16 + i) * 12500u && l2[i].site == ((3 - i) & 1));
+	}
+	CHECK(p25_ctl_list(2, 0, l2, &next) == P25_CP_CTL_MAX && next == 216 && l2[0].hz == 851000000u);
+	CHECK(cfg.iden_set == 0x0008 && cfg.iden[3].tx_offset_hz == 5000000);
+	// One walk of the entries, and lookups that skip the area's check: under 6 checks' worth of reads here
+	CHECK(reads < 8 * check);
+	// A key written during the load, at any point of it, leaves out no entry
+	for (unsigned n = 1; n <= 200; n++) {
+		write_at = n;
+		memset(&cfg, 0, sizeof cfg);
+		CHECK(p25_trunk_load(150, &c, &cfg) && cfg.ctl_count == P25_CP_CTL_MAX && cfg.iden_set == 0x0008);
+		CHECK(cfg.ctl[0].hz == 851000000u && cfg.iden[3].tx_offset_hz == 5000000);
+		write_at = 0;
+	}
+}
 #endif
 
 int main(void)
@@ -392,6 +512,7 @@ int main(void)
 	test_conv_save();
 #if CONFIG_P25_TRUNK
 	test_trunk_load();
+	test_trunk_load_many();
 #endif
 	sim_flash_free();
 	if (failures) {

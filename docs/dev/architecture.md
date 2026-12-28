@@ -39,6 +39,11 @@ platform calls `board_rf_safe` first in `main()`, in its fault handlers and befo
 of the application; the crash capture in `core/crash` calls it too. It must work with interrupts off, without the
 RTOS and before the clocks are set up ([crash-log.md](../spec/crash-log.md) 8).
 
+Start-up order in the first task: `board_init`, then the display and the boot splash, then `hal_flash_t.init` when the
+board sets `late_init` (a NAND mount reads every block of its ranges and takes seconds), then `storage_init`. A board with such a flash only sets it up in `board_init`
+(`nand_store_init` probes the chip) and does not mount there. A flash with a quick probe (SPI NOR) runs its init in
+`board_init` and leaves `late_init` off.
+
 RF chip drivers share three interfaces in `drivers/rf`:
 
 | Interface | What it is |
@@ -103,5 +108,5 @@ Features that cost flash sit behind `CONFIG_` switches (`config/features.mk`, `c
 
 ## Gotchas
 
-[docs/spec/gotchas.md](../spec/gotchas.md) collects the lessons from earlier firmware work, by subsystem: modem
-timing, hotspot buffering, data retries, storage. Read the section for the subsystem you touch.
+The gotchas collect the lessons from earlier firmware work, one page per subsystem: modem timing, hotspot buffering,
+data retries, storage. Read the page for the subsystem you touch; [the index](../spec/gotchas.md) lists them.
