@@ -1212,7 +1212,8 @@ static void test_over_other_busy(void)
 }
 
 // A repeater channel left during a call on slot 2 for one with another talker, digital monitor on: joined at each point of
-// the superframe, with up to three bursts still queued, and the old call's LC reported just after the receiver's restart
+// the superframe, with up to three bursts still queued, and the old call's LC reported just after the receiver's restart, before
+// or after the first two slots
 static unsigned change_at;
 static int change_ts;
 static air_burst_t channel_change(int ts, unsigned frame)
@@ -1225,12 +1226,12 @@ static air_burst_t channel_change(int ts, unsigned frame)
 
 static void test_channel_change(void)
 {
-	for (unsigned i = 0; i < 2 * 2 * 4 * 6; i++) {
+	for (unsigned i = 0; i < 2 * 3 * 4 * 6; i++) {
 		change_ts = (int)(i & 1u) + 1;
-		change_at = 40 + i / 16;
+		change_at = 40 + i / 24;
 		repeater_channel(2, true);
 		air.burst = channel_change;
-		unsigned queued = i >> 2 & 3u;
+		unsigned queued = i / 6 % 4;
 		repeater_slots(2 * change_at - 2 * queued, true);
 		air.no_poll = true;
 		repeater_slots(2 * queued, true);
@@ -1245,18 +1246,23 @@ static void test_channel_change(void)
 		cfg.rmo = cfg.listen.both_ts = true;
 		cfg.talk_target.id = 9;
 		dmr_call_configure(&cfg);
-		if ((i & 2u) != 0) {
+		unsigned late = i / 2 % 3;
+		sk.frames = sk.begins = 0;
+		if (late == 2) {
+			memset(rd[2], 0xFF, 12);
+			repeater_slots(2, true);
+		}
+		if (late != 0) {
 			memcpy(rd[2], call_lc, 9);
 			rd[4][0x82] = 0x10;
 			hrc6000_dmr_isr_sys(&eng);
 			rd[4][0x82] = 0;
 		}
-		sk.frames = sk.begins = 0;
 		repeater_slots(100, true);
 		uint32_t src = dmr_call_view()->caller.src;
 		if (sk.begins != 1 || sk.frames < 60 || src != 0x112233) {
 			printf("FAIL channel change at %u, %u queued, old LC %u, to TS%d: %u frames, %u calls, from %06X\n", change_at,
-			       queued, i >> 1 & 1u, change_ts, sk.frames, sk.begins, (unsigned)src);
+			       queued, late, change_ts, sk.frames, sk.begins, (unsigned)src);
 			failures++;
 		}
 		dmr_call_stop();

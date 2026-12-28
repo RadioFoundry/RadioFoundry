@@ -94,7 +94,7 @@
 #define HOLD_NO_TICK_US		35000u	// a hold after our transmission whose slot ticks stopped
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
-#define EMB_LC_TICKS		6u	// bursts B to E, which carry an embedded LC, take at least this long
+#define EMB_LC_US		180000u	// bursts B to E, which carry an embedded LC, take at least this long
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
 #define RX_IDLE_HEARD_TICKS	40u	// ... put off while the chip reports anything, at most this long (past a scan probe)
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
@@ -1520,15 +1520,17 @@ static void lc_post_access(hrc6000_dmr_t *e)
 		cap_settled(e, lc);
 		return;
 	}
+	if (now(e) - e->t_chan < EMB_LC_US) {
+		memcpy(e->stale_lc, lc, sizeof(e->stale_lc));	// the last channel's call's
+		return;
+	}
 	e->pa_tick = e->tick;
 	e->pa_any = true;
 	e->pa_src = lc_src(lc);
 	e->pa_new = false;
 	bool resumed = lc_resume_look(e, lc);
 	if (!lc_in_reception(e)) {
-		// So soon after a channel change it is the last channel's call's
-		e->pa_new = dmr_lc_is_voice(lc) && memcmp(lc, e->stale_lc, 9) != 0 &&
-			    (e->heard_any || e->tick - e->rx_tick >= EMB_LC_TICKS);
+		e->pa_new = dmr_lc_is_voice(lc) && memcmp(lc, e->stale_lc, 9) != 0;
 		memcpy(e->pa_lc, lc, sizeof(e->pa_lc));
 		return;
 	}
