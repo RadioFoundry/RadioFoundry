@@ -3,7 +3,7 @@
 // The soft modem's receiver (air_softmodem.h, docs/spec/air-interface.md 6).
 //
 // Input samples (a slope tap's integrated first) -> minus the tap's offset -> polyphase interpolator to five samples
-// per symbol -> integrate and dump -> the line (a ring of the last 28 symbols of filtered samples). On every filtered
+// per symbol -> the receive filter -> the line (a ring of the last 28 symbols of filtered samples). On every filtered
 // sample the newest symbol spaced samples in the line are fitted to each sync pattern (sample = offset + level x
 // pattern); where the fit's error passes through a minimum, that sample is a symbol center, and the fit's level and
 // offset are the signal's.
@@ -94,7 +94,6 @@ _Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when o
 // (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
 // in 28, one with 11 one time in 170)
 
-#if AIR_SOFTMODEM_NXDN_RX
 #define NXDN_TAPS	AIR_SOFTMODEM_NXDN_TAPS
 // NXDN's receive filter at five samples a symbol, Q14, summing to 16384 (a held level passes as it is). TS 1-A 3.5 gives
 // root raised cosine 0.2 times the inverse of the transmit shaper; these taps are the least squares fit, over 31
@@ -118,7 +117,6 @@ SM_HOT static int32_t nxdn_filter(const int16_t *x, unsigned at)
 		acc += nxdn_rx[k++] * x[i];
 	return (acc + (1 << 13)) >> 14;
 }
-#endif
 
 // The interpolator: a windowed sinc low-pass at 0.45 of the input rate, 12 phases x 8 taps, each phase summing to
 // 16384. Row p, tap t weighs the input sample t back from the newest; the output sits (47.5 - p) / 12 samples back
@@ -255,6 +253,13 @@ bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uin
 	m->eq_n = n;
 	m->eq_at = at;
 	m->eq_pos = 0;
+	// NXDN's receive filter behind the boards' tables costs 9600 bit/s up to 3 dB of range, simulated on their measured
+	// paths: with a table it keeps the short integrate and dump
+	if (m->fir && m->p->sym_rate > 2400) {
+		m->fir = false;
+		m->box = 3;
+		m->gain /= 3;		// for a sum over box samples (rx_open)
+	}
 	return true;
 }
 
@@ -369,12 +374,10 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	// one for a 2-level square pulse. For a differential phase pulse it sums the frequency over the symbol, which is
 	// the symbol's phase step. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
 	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ || p->shape == AIR_SHAPE_HDQPSK) ? SPS : 3;
-#if AIR_SOFTMODEM_NXDN_RX
 	// NXDN's pulse gets its own filter, which gives the level itself
-	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
+	m->fir = CONFIG_NXDN && p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
 	if (m->fir)
 		m->box = 1;
-#endif
 	if (leak) {
 		m->leak = leak;
 		m->slope_shift = SLOPE_DC_SHIFT_MIN;	// the tap's offset is learned once a session: a hole keeps it
@@ -1104,7 +1107,7 @@ SM_HOT static void flush(air_softmodem_t *m)
 
 // A slope tap's leak over a symbol, x 2^14: e^-a, a = (input samples a symbol) / 2^leak, by its series to the cube
 // (a is 0.32 at most: rx_fit keeps the leak's corner to a twentieth of the symbol rate). Once a symbol, not kept:
-// the state has no room to spare (air_softmodem_t)
+// the state's memory is lent and short (air_softmodem_t)
 static int32_t two_rs(const air_softmodem_t *m)
 {
 	int32_t a = (int32_t)(((uint32_t)m->rate_hz << 14) / ((uint32_t)m->p->sym_rate << m->leak));
@@ -1438,11 +1441,7 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	uint32_t out_rate = (uint32_t)m->p->sym_rate * SPS;
 	// From the newest input sample back to the newest filtered one: the interpolator's 47.5 / 12 input samples
 	// (less the phase, below), half the receive filter and the equalizer's time 0
-#if AIR_SOFTMODEM_NXDN_RX
-	unsigned span = m->fir ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
-#else
-	unsigned span = m->box;
-#endif
+	unsigned span = CONFIG_NXDN && m->fir ? NXDN_TAPS : m->box;
 	uint32_t delay_us = (uint32_t)((47500000ull / 12) / m->rate_hz) + (uint32_t)(span - 1) * 500000u / out_rate +
 			    (m->eq ? (uint32_t)m->eq_at * 1000000u / m->rate_hz : 0);
 	int32_t target = (m->p->levels == 4 ? 2 : 3) * LINE_LVL;
@@ -1538,14 +1537,11 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			int32_t y = fxp_sat16(fxp_dot16_8(interp[PHASES - 1 - m->ph], &m->in[at + 1]) >> 14);
 			unsigned sa = m->sum_at, r = m->ph_r + ph_rstep;
 
-#if AIR_SOFTMODEM_NXDN_RX
-			if (m->fir) {
+			if (CONFIG_NXDN && m->fir) {
 				m->sum[sa] = (int16_t)y;
 				m->acc = nxdn_filter(m->sum, sa);
 				m->sum_at = (uint8_t)(sa + 1 == NXDN_TAPS ? 0 : sa + 1);
-			} else
-#endif
-			{
+			} else {
 				m->acc += y - m->sum[sa];
 				m->sum[sa] = (int16_t)y;
 				m->sum_at = (uint8_t)(sa + 1 == box ? 0 : sa + 1);
