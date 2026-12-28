@@ -1641,8 +1641,8 @@ static const flow_t flows[] = {
 	// Copy here writes through the zone job, which has no dPMR block to give a plain channel: it would be stored as FM
 	{ "24 copy here: a channel in dPMR for now is refused", "dpmr dlmode:dpmr", "ok 4 ctx ctx 3 long:ok",
 	  "screen=channel writes=0 toast=For_dPMR,_use_New_from_current", 6, false },
-	// A stored dPMR channel is copied with its source's tag
-	{ "24 copy here: a stored dPMR channel", "dpmr chkind:0,dpmr", "ok 4 ctx ctx 3 long:ok",
+	// A stored dPMR channel is copied with its source's tag (dlmode: its view mode is dPMR, as on the radio)
+	{ "24 copy here: a stored dPMR channel", "dpmr chkind:3,dpmr up down dlmode:dpmr", "ok 4 ctx ctx 3 long:ok",
 	  "writes=2 toast=Saved_as_channel_41", 6, true },
 #endif
 	{ "24 edit channel opens the editor", "ok 4 ctx ctx", "4", "screen=channel shows=COUNTY_DMR depth=4", 1, false },
