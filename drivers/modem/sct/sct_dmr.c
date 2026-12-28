@@ -104,6 +104,7 @@ static struct {
 	bool tx_off, tx_heard;
 	uint16_t tx_owed;
 	bool tx_free;		// the last item queued was a superframe's last voice burst, which takes no frame
+	uint8_t voice_n;	// voice bursts since the voice's start, modulo a superframe (a host's can skip an index)
 	uint32_t tx_hold;	// since when a terminator waits for a burst it is sure to reach (0: none does)
 	uint32_t tx_first;	// when the first frame went
 	uint32_t voice_ms;	// when the voice's start went
@@ -835,6 +836,7 @@ static void tx_pump(void)
 			if (lc) {
 				s.lc_new = false;
 				q_pop();
+				s.voice_n = first ? 1u : (uint8_t)((s.voice_n + 1u) % 6u);
 				s.voice_start = first;
 				if (first)
 					s.voice_ms = s.now;
@@ -847,8 +849,8 @@ static void tx_pump(void)
 				}
 				return;
 			}
-			s.voice_start = false;
-			s.tx_free = b->voice_index % 6 == 5;
+			s.voice_n = (uint8_t)((s.voice_n + 1u) % 6u);
+			s.tx_free = s.voice_n == 0;
 			q_pop();
 			s.st.tx_paced++;
 			s.sent_ms = s.now;
@@ -1345,15 +1347,12 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
-	if (f_answered(false)) {
-		if (s.tx_owed != 0)
-			s.tx_owed--;	// burst F's field: it has no burst, so the count stands
-		return;
-	}
-	s.tx_off = true;
-	s.waiting = false;	// the next one may go
 	if (s.tx_owed != 0)
 		s.tx_owed--;
+	if (f_answered(false))
+		return;		// burst F's field: it has no burst, so the count stands
+	s.tx_off = true;
+	s.waiting = false;	// the next one may go
 	if (s.voice_start)
 		tx_reject();
 }
@@ -1410,7 +1409,7 @@ static void rx_status(uint8_t code)
 	case SCT_ACK_OK:
 		break;
 	case SCT_ACK_RESET_READY:
-		if (s.waiting || s.voice_start || f_out()) {	// a frame out: its refusal (a frame the chip can't send is answered so)
+		if (s.waiting || f_out()) {	// a frame out: its refusal (a frame the chip can't send is answered so)
 			frame_refused(code);
 			break;
 		}
@@ -1427,7 +1426,7 @@ static void rx_status(uint8_t code)
 		// the start goes again (resync_step)
 		s.resync = true;
 		s.resync_ms = s.now;
-		if (s.waiting || s.voice_start || f_out()) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
 			s.tx_off = true;	// what was out is lost
 			if (s.waiting)
@@ -1451,7 +1450,7 @@ static void rx_status(uint8_t code)
 		break;
 	}
 	default:
-		if (s.waiting || s.voice_start || f_out() || (s.f_owed && s.tx != TX_IDLE)) {
+		if (s.waiting || f_out() || (s.f_owed && s.tx != TX_IDLE)) {
 			s.st.tx_timeouts++;
 			frame_refused(code);
 			break;

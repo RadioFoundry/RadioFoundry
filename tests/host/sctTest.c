@@ -4983,6 +4983,31 @@ static void test_dmr_tx_early_end(void)
 		CHECK(count_ev(DMR_EV_TX_DONE) == 1 && !m->is_transmitting());
 	}
 
+	// A host's voice with a repeated index: its last burst F opens a superframe of the chip's, so the terminator waits for
+	// its slot
+	nsent = nev = 0;
+	sct_dmr_poll(t += 1000);
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	uint32_t e1 = t_edges;
+	w = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
+	CHECK(m->tx_queue(&w));
+	frame_ok(t + 2);
+	sct_dmr_poll(t += SCT_DMR_SLOT_MS);
+	for (int i = 0; i < 7; i++) {
+		w = burst(DMR_BURST_VOICE, (uint8_t)(i < 6 ? i : 5), 27);
+		CHECK(m->tx_queue(&w));
+		if (i == 0)
+			frame_ok(t + 2);
+		if (i < 6)
+			sct_dmr_poll(t += SCT_DMR_SLOT_MS);
+	}
+	t_edges = e1 + 2 * 4;
+	w = burst(DMR_BURST_TERMINATOR_LC, 0, 12);
+	CHECK(m->tx_queue(&w));
+	sct_dmr_poll(t += 10);
+	CHECK(frames_sent() == 2);
+	m->tx_abort();
+
 	// A refused terminator after voice: the voice's falls don't end the call, the chip does
 	nsent = nev = 0;
 	sct_dmr_poll(t += 1000);
