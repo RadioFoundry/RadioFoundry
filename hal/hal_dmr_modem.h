@@ -205,7 +205,7 @@ typedef struct {
 	bool (*tx_queue)(const dmr_tx_burst_t *b);
 	uint8_t (*tx_queue_space)(void);
 	void (*tx_end)(void);		// send what is queued, then DMR_EV_TX_DONE
-	void (*tx_abort)(void);		// drop what is queued, then DMR_EV_TX_DONE
+	void (*tx_abort)(void);		// drop what is queued; a start still waiting for its slot ends at once, so tx_begin can follow
 	// Optional. The call is ending but runs to its superframe boundary: a modem that takes the voice from the
 	// microphone itself sends silence from here on (the stack does that for the voice it gives the modem)
 	void (*tx_release)(void);

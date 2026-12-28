@@ -1312,9 +1312,7 @@ void hrc7000_dmr_poll(hrc7000_dmr_t *e)
 	}
 #endif
 	// By wall time: with no repeater on air no timeslot interrupt comes either
-	if (e->running && e->tx_state == TXS_LOCK && e->tx_abort_req) {
-		tx_finish(e, false);
-	} else if (e->running && e->tx_state == TXS_LOCK && (uint32_t)(now(e) - e->t_begin) > TC_LOCK_WAIT_US) {
+	if (e->running && e->tx_state == TXS_LOCK && (uint32_t)(now(e) - e->t_begin) > TC_LOCK_WAIT_US) {
 		e->st.tx_rejected++;
 		ev_simple(e, DMR_EV_TX_REJECTED, e->tx_ts, 1u);	// arg 1: no slot timing to align to
 		tx_finish(e, false);
@@ -1512,7 +1510,9 @@ void hrc7000_dmr_tx_end(hrc7000_dmr_t *e)
 void hrc7000_dmr_tx_abort(hrc7000_dmr_t *e)
 {
 	lock(e);
-	if (e->tx_state != TXS_IDLE) {
+	if (e->tx_state == TXS_LOCK) {
+		tx_finish(e, false);	// nothing armed yet: at once, so that a wake-up can follow
+	} else if (e->tx_state != TXS_IDLE) {
 		e->tx_abort_req = true;
 	}
 	unlock(e);

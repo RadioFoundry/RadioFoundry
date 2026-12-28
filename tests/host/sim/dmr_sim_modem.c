@@ -95,7 +95,7 @@ static void tx_abort(void)
 	sim.tx_active = false;
 	sim.q_count = 0;
 	if (was)
-		emit(DMR_EV_TX_DONE, sim.last_ts, sim.slot, NULL);	// as the drivers do
+		emit(DMR_EV_TX_DONE, sim.last_ts, sim.slot, NULL);	// as the HR_C5000, HR_C6000 and HR_C7000 drivers do
 }
 
 static void set_embedded_lc(const uint8_t lc[9])
@@ -278,7 +278,7 @@ void sim_slot(void)
 		if (sim.repeater && (sim.last_ts == 1 || sim.last_ts == 2)) {
 			sim.align_found = true;
 			sim.tx_parity = (int8_t)(sim.last_ts - 1);
-		} else if (++sim.align_wait > 50) {	// the 51st slot, as the HR_C6000 engine (ALIGN_TIMEOUT_TICKS)
+		} else if (++sim.align_wait > 24) {	// the 25th slot, as the HR_C6000 engine (ALIGN_TIMEOUT_TICKS)
 			sim.align_rejects++;
 			sim.tx_active = false;
 			sim.q_count = 0;
