@@ -96,10 +96,11 @@ export function readChannel(r) {
 	// the channel as the radio uses it with talkaround or reverse on (spec section 4)
 	const analog = type === 0 || type === 2;
 	const reverse = (r[9] & 0x10) !== 0 && analog;
+	const differ = send.hz !== recv.hz || (analog && send.tone !== recv.tone);
 	const [a, b] = talkaround ? [recv, recv] : reverse ? [send, recv] : [recv, send];
 	return {
 		name: text(r, 0x23, 17), rxHz: a.hz, txHz: b.hz, rxTone: a.tone, txTone: b.tone, type,
-		sideLost: talkaround && (send.hz !== recv.hz || (analog && send.tone !== recv.tone)),
+		changed: !differ ? "" : talkaround ? "talkaround" : reverse ? "reverse" : "",
 		power: (r[8] >> 2) & 3, wide: ((r[8] >> 4) & 3) !== 0,
 		rxOnly: (r[9] & 0x20) !== 0, contact: u32(r, 0x14), radioId: r[0x18], rxList: r[0x1C], scanList: r[0x1B],
 		colorCode: r[0x20] & 0x0F, timeslot: r[0x21] & 1 ? 2 : 1,
@@ -228,8 +229,7 @@ export function importAnytone(m, s) {
 	}
 	const mixed = stockChannels.filter((c) => c.type >= 2).length;
 	if (mixed) note("mixed_mode", mixed);
-	const sidesLost = stockChannels.filter((c) => c.sideLost).length;
-	if (sidesLost) note("talkaround", sidesLost);
+	for (const c of stockChannels) if (c.changed) note(c.changed);
 	if (stockChannels.some((c) => c.scanList !== NONE)) note("scan_lists");
 	const badTones = stockChannels.filter((c) => c.rxTone === null || c.txTone === null).length;
 	if (badTones) note("bad_tone", badTones);

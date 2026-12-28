@@ -120,7 +120,7 @@ with the same limits and notes:
 | TX prohibited | RX only |
 | Offset direction | the TX frequency |
 | Talkaround | the RX frequency and tone for TX too, on every type; with no RX tone, no TX tone. The channel's own TX frequency and tone are dropped (note `talkaround` when they differ) |
-| Reverse | types 0 and 2: the RX and TX frequencies and tones swapped; types 1 and 3, or with talkaround on: nothing |
+| Reverse | types 0 and 2: the RX and TX frequencies and tones swapped (note `reverse` when they differ); types 1 and 3, or with talkaround on: nothing |
 | The radio ID most channels use | the radio's DMR ID and name |
 | Scan lists | dropped (note `scan_lists`) |
 | A channel in no zone | not read (note `zone_only`) |

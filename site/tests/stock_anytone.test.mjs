@@ -149,12 +149,13 @@ test("anytone conversion: talkaround sends the receive frequency and tone, rever
 	const m = decode(CodeplugImage.from(conv.image));
 	assert.deepEqual(m.channels.map((c) => [c.rxHz, c.txHz, c.rxTone, c.txTone, c.rxOnly]),
 		cases.map(([c, ...want]) => [...want, !!c.rxOnly]));
-	// noted: each talkaround channel that had another TX side, not a simplex one with one tone
-	assert.equal(conv.notes.find((x) => x.code === "talkaround").n, cases.filter(([c]) => c.talkaround).length);
-	const simplex = { name: "S", rx: 438500000, talkaround: true };
-	const same = await read({ zones: [{ name: "Z", channels: [0, 1] }],
-		channels: { 0: { ...simplex, rxTone: 88.5, txTone: 88.5 }, 1: { ...simplex, type: 1, txTone: 88.5 } } });
-	assert.ok(!convertAnytone(same.tables).notes.some((x) => x.code === "talkaround"));
+	// noted: each channel talkaround or reverse changed, not a simplex one with one tone
+	const count = (c, code) => c.notes.find((x) => x.code === code)?.n ?? 0;
+	assert.deepEqual([count(conv, "talkaround"), count(conv, "reverse")], [5, 4]);
+	const simplex = { name: "S", rx: 438500000, rxTone: 88.5, txTone: 88.5 };
+	const same = convertAnytone((await read({ zones: [{ name: "Z", channels: [0, 1, 2] }],
+		channels: { 0: { ...simplex, talkaround: true }, 1: { ...simplex, reverse: true }, 2: { ...simplex, type: 1, rxTone: null, talkaround: true } } })).tables);
+	assert.deepEqual([count(same, "talkaround"), count(same, "reverse")], [0, 0]);
 });
 
 test("stock anytone: an empty radio reads only the zone names and converts to nothing", async () => {
