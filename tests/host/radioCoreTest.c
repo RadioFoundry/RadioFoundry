@@ -17706,7 +17706,7 @@ static void test_air_retry(uint8_t mode)
 	air_fit4800 = air_fit2400[0] = air_fit2400[1] = 0;
 	air_open_fails = 100;
 	run(10000);
-	CHECK(!air_now_running(mode) && air_open_fails == 100);
+	CHECK(!air_now_running(mode) && air_open_fails == 100 && sm.air_retry_ms == 0);
 	air_open_fails = 0;
 	air_fit4800 = air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
 
