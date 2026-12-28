@@ -1521,7 +1521,7 @@ static void lc_post_access(hrc6000_dmr_t *e)
 	if (!p2_read(e, 0x00, lc, sizeof(lc))) {
 		return;		// being rewritten: nothing to learn from this interrupt
 	}
-	if (e->cap_pending) {
+	if (e->cap_pending && lc_in_reception(e)) {
 		cap_settled(e, lc);
 		return;
 	}
