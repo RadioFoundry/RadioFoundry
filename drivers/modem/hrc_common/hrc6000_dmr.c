@@ -1334,14 +1334,22 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	e->heard_any = true;
 }
 
+// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the reception an LC: then
+// it is the last call's (modem-hrc6000.md 5.2), at F and at A alike. On the HR_C6000 only once its tap showed the
+// capture's LC (emb_tap_read)
+static bool lc_counted(const hrc6000_dmr_t *e)
+{
+	return e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok && e->p2_tap_ok;
+}
+
 // Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): a voice LC that differs from the
-// capture is kept for the next voice burst taken. Only a voice LC: an alias or GPS block kept would end nothing
+// capture, or counts unchanged, is kept for the next voice burst taken. Only a voice LC: an alias or GPS block kept would end nothing
 static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32_t *counter)
 {
 	if (e->lc_given || !lc_in_reception(e)) {
 		return;
 	}
-	bool changed = memcmp(lc, e->stale_lc, 9) != 0;
+	bool changed = memcmp(lc, e->stale_lc, 9) != 0 || lc_counted(e);
 	bool voice = dmr_lc_is_voice(lc);
 	bool keep = changed && !e->f_crc_bad && voice;
 	if (keep && !e->lc_kept) {
@@ -1782,10 +1790,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) {
 			emb_tap_read(e, s->voice_index);
 		}
-		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
-		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike. On the HR_C6000
-		// only once its tap showed the capture's LC (emb_tap_read)
-		bool counted = e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok && e->p2_tap_ok;
+		bool counted = lc_counted(e);
 		dmr_emb_result_t tap = tr_emb_take(e, s->voice_index, b->lc);
 		if (tap == DMR_EMB_LC) {
 			// The tick reads take the locked slot's bursts only; the HR_C6000's areas aren't per slot

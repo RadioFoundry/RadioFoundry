@@ -643,6 +643,8 @@ still held the old LC at F, and the call played from the superframe after that.
 
 It can also come just after a channel change, with the LC of the last channel's call (bench). An embedded LC takes bursts
 B to E, so one reported less than 6 ticks after the change names no call.
+The same caller may talk on both channels, so once the receive tap has shown that LC on the new one, the interrupt's LC
+counts even unchanged, as at F.
 
 **Joining at burst A.** With no header and no superframe in progress on its slot, a voice sync report (burst A) is
 held, not played: it can be noise or the tail of another slot's call. It is taken when the next frame (2 ticks later)
