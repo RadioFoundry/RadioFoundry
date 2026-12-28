@@ -201,6 +201,7 @@ typedef struct {
 	uint8_t cc;			// our channel code number
 	bool active;
 	bool cc_seen;			// in this run of frames: ours (a pair's first frame is held until then)
+	uint8_t foreign;		// pairs of another channel code in a row, inside a call
 	dpmr_call_t call;
 	// The addresses as a superframe's four control channel fields bring them, and a set that differs from the
 	// call's, kept until the next superframe says the same: a field has a 7-bit CRC only

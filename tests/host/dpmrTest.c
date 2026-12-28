@@ -454,6 +454,16 @@ static uint32_t air_call(uint8_t cc, uint32_t called, uint32_t own, uint16_t nvo
 
 static dpmr_call_rx_t crx;
 
+// The channel code at symbol `at` of air[] made code cc's
+static void air_code(uint32_t at, uint8_t cc)
+{
+	uint8_t syms[3];	// a channel code is 12 symbols (6.1.5)
+
+	dpmr_cc_put(syms, 0, cc);
+	for (uint16_t i = 0; i < 12; i++)
+		air[at + i] = air_sym_get(syms, i);
+}
+
 // air[from..] through the framer in chunks of 72 symbols, with soft values
 static void receive(uint8_t cc, uint32_t from)
 {
@@ -523,6 +533,34 @@ static void testCalls(void)
 	receive(5, start + 192 + 192 + 20);
 	CHECK(got.starts == 1 && got.call.late && got.call.called == 0x1B91FD && got.wrong == 0 && got.voice >= 8,
 	      "late entry at a superframe's second half: %u voice frames", got.voice);
+
+	// Another channel code on the second frame of one pair of a call, as noise or a moment's capture would give:
+	// that frame and the next pair's first are not played, and the call goes on
+	air_n = 0;
+	air_noise(300);
+	start = air_n;
+	air_call(5, 0x1B91FD, 0x68BF08, 48, true);
+	air_code(start + 192 + 2 * 384 + 192, 6);
+	air_noise(600);
+	receive(5, 0);
+	CHECK(got.starts == 1 && got.ends == 1 && got.voice == 40 && crx.stats.cc_rejects == 1 && crx.stats.calls == 1,
+	      "one pair of another code: starts %u ends %u voice %u rejects %u", got.starts, got.ends, got.voice,
+	      crx.stats.cc_rejects);
+
+	// Another station with another code takes over, its header unheard: two such pairs end the call. Only the first
+	// pair's first frame, which carries no code, is played before that is known
+	air_n = 0;
+	air_noise(300);
+	air_call(5, 0x1B91FD, 0x68BF08, 16, false);
+	start = air_n;
+	air_call(6, 0x123456, 0x68BF08, 32, true);
+	memmove(&air[start], &air[start + 192], air_n - start - 192);
+	air_n -= 192;
+	air_noise(600);
+	receive(5, 0);
+	CHECK(got.starts == 1 && got.ends == 1 && got.voice == 20 && got.call.called == 0x1B91FD && crx.stats.cc_rejects >= 2,
+	      "a takeover by another code: starts %u ends %u voice %u rejects %u", got.starts, got.ends, got.voice,
+	      crx.stats.cc_rejects);
 
 	// The operator lets go inside a superframe: it is filled with silence to its end (9.1, 4.2.3)
 	air_n = 0;

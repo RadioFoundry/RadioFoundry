@@ -85,6 +85,7 @@ hook takes it when the field behind it reads.
   signal is given up until the next FS2.
 - A frame is taken into a call only with the receiver's channel code: the header's, or the code at the start of a
   pair's second frame (two symbols may differ). Frames of another code count in `cc_rejects`.
+- A pair's first frame carries no code, so a call takes it on the strength of the header or the pair before.
 
 ## 4. The call layer (`core/dpmr/dpmr_call.c`)
 
@@ -93,6 +94,7 @@ hook takes it when the field behind it reads.
 | A header with our channel code, one of its two information blocks reading | the call starts with its addresses, mode and format |
 | A payload frame with our channel code and no call | late entry: the call starts without addresses; the voice is held (`voice_held`) until a superframe's four control channel fields have given both |
 | Addresses in a superframe that differ from the call's | taken when the next superframe says the same: a field has only a 7-bit CRC |
+| A second frame with another channel code, during a call | the frame is not played and counts in `cc_rejects`; nothing more is played until our code reads again. Two such pairs in a row end the call (one can be noise). A station that takes over without a header is heard for one frame (80 ms) before its code arrives |
 | A control channel field that fails | its frame's voice is still handed on within a call |
 | A mode other than voice, voice with slow data or voice with appended data | the call is shown, its payload not handed on (`voice_held`) |
 | An end frame, the signal lost | the call ends |

@@ -11,6 +11,7 @@
 #include "../air/air_syms.h"
 
 #define CC_ERRS_MAX	2	// symbols of a channel code read wrong and still ours: the codes differ in three or more
+#define FOREIGN_PAIRS	2	// pairs of another code in a row that end a call: one can be noise
 
 // ── Receive ──
 static bool voice_mode(uint8_t mode)
@@ -25,6 +26,7 @@ static void call_start(dpmr_call_rx_t *c, const dpmr_rx_frame_t *f, bool late)
 	c->call.format = DPMR_FMT_P2P;
 	c->call.rssi_dbm = f->rssi_dbm;
 	c->pend = false;
+	c->foreign = 0;
 	c->active = true;
 	c->stats.calls++;
 }
@@ -109,7 +111,17 @@ static void on_payload(dpmr_call_rx_t *c, const dpmr_rx_frame_t *f)
 	if (f->second) {
 		if (dpmr_cc_errs(f->hard, 0, c->cc) <= CC_ERRS_MAX) {
 			c->cc_seen = true;
-		} else if (!c->active) {
+			c->foreign = 0;
+		} else if (c->active) {
+			// Another code inside a call: noise, or another station that took the channel over. This frame is not
+			// played, nor what follows until our code is read again, and a second such pair ends the call
+			c->stats.cc_rejects++;
+			c->cc_seen = false;
+			c->parts = 0;
+			if (++c->foreign >= FOREIGN_PAIRS)
+				call_end(c);
+			return;
+		} else {
 			// Another system's frames, or noise where the code belongs: nothing of ours to join
 			if (!c->cc_seen)
 				c->stats.cc_rejects++;
@@ -119,6 +131,10 @@ static void on_payload(dpmr_call_rx_t *c, const dpmr_rx_frame_t *f)
 	}
 	if (f->rssi_dbm)
 		c->call.rssi_dbm = f->rssi_dbm;
+	if (c->active && !c->cc_seen) {
+		c->stats.voice_held += DPMR_VOICE_FRAMES;	// after a pair of another code: whose frame this is isn't known
+		return;
+	}
 	if (f->cch_errs < 0) {
 		c->stats.cch_fail++;
 		c->parts = 0;
