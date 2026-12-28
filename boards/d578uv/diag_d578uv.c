@@ -20,9 +20,6 @@
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
 #endif
-#if CONFIG_DEBUGLINK
-#include "debuglink/dl_fmt.h"
-#endif
 
 #if CONFIG_DIAG
 
@@ -408,18 +405,4 @@ void d578uv_diag_reset(void)
 #endif
 }
 
-#endif
-
-#if CONFIG_DEBUGLINK && CONFIG_DMR
-// sct_tx_early: transmissions ended at the baseband's last burst, not by its report (the key of sct_board_view.c)
-bool d578uv_view_line(uint8_t i, char *buf, uint8_t len)
-{
-	sct_dmr_stats_t st;
-
-	if (i != 0)
-		return false;
-	sct_dmr_get_stats(&st);
-	dl_fmt(buf, len, "sct_tx_early=%lu", (unsigned long)st.tx_early);
-	return true;
-}
 #endif

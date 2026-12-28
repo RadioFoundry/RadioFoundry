@@ -106,6 +106,7 @@ static struct {
 	bool tx_free;		// the last item queued was a superframe's last voice burst, which takes no frame
 	uint32_t tx_hold;	// since when a terminator waits for a burst it is sure to reach (0: none does)
 	uint32_t tx_first;	// when the first frame went
+	uint32_t voice_ms;	// when the voice's start went
 	uint32_t tx_lead;	// the frames before the voice
 	uint32_t tx_last;	// after voice: the terminator's burst, counted from the key-up (0: not known)
 	uint32_t tx_edges;	// the port's burst_edges() at the key-up
@@ -753,6 +754,12 @@ static bool send_burst_f(void)
 	return true;
 }
 
+// The bursts of a transmission with voice can be counted: no frame lost or late, none of those out unanswered
+static bool count_sure(void)
+{
+	return !s.tx_off && !(s.tx_heard && s.tx_owed != 0);
+}
+
 // The burst a terminator sent now goes out in, counted from the key-up: the chip sends it only after a whole superframe.
 // 0: too close to that burst for the chip to be sure to take it, and it could go a superframe later
 static uint32_t term_burst(void)
@@ -779,7 +786,7 @@ static void tx_pump(void)
 		uint32_t last = 0;
 
 		// A terminator after voice goes by the burst line, not in its slot: the voice burst before it took no frame
-		if (b->kind == DMR_BURST_TERMINATOR_LC && s.voice_on && s.port->burst_edges != NULL &&
+		if (b->kind == DMR_BURST_TERMINATOR_LC && s.voice_on && s.port->burst_edges != NULL && count_sure() &&
 		    (s.tx_free || due >= 0)) {
 			last = term_burst();
 			if (last == 0) {
@@ -815,8 +822,12 @@ static void tx_pump(void)
 				s.lc_new = false;
 				q_pop();
 				s.voice_start = first;
-				if (!send_frame(SCT_PROP_VOICE_LC, s.emb_lc, LC_BYTES))
+				if (!send_frame(SCT_PROP_VOICE_LC, s.emb_lc, LC_BYTES)) {
 					s.waiting = false;
+					s.tx_off = true;	// a voice start lost: the chip runs no voice
+				} else if (first) {
+					s.voice_ms = s.now;
+				}
 				return;
 			}
 			s.tx_free = b->voice_index % 6 == 5;
@@ -917,20 +928,9 @@ static bool last_burst_over(void)
 
 	if (s.port->burst_edges == NULL || last == 0 || s.q_count != 0 || (s.tx != TX_ENDING && s.tx != TX_DRAIN))
 		return false;
-	if (s.tx_voice && (s.tx_off || (s.tx_heard && s.tx_owed != 0)))
+	if (s.tx_voice && !count_sure())
 		return false;
 	return s.port->burst_edges() - s.tx_edges >= 2u * last;
-}
-
-// The terminator's burst is more than three bursts away, so an ACK 0x0A now is the voice's start's. Closer, or with a count
-// or a burst line that can't be trusted, it may be the end
-static bool term_ahead(void)
-{
-	if (s.port->burst_edges == NULL || !s.tx_voice || s.tx_off)
-		return false;
-	uint32_t e = s.port->burst_edges() - s.tx_edges;
-
-	return e != 0 && e + 6u < 2u * s.tx_last;
 }
 
 // The first harm the health keys count keeps its moment
@@ -1414,11 +1414,12 @@ static void rx_status(uint8_t code)
 		break;
 	case SCT_ACK_FAR_DONE: {
 		// The frames sent have gone on the air. After the last one (a slot after it at the soonest, so not an
-		// earlier frame's) that ends the transmission, also when it comes before the drain
+		// earlier frame's, and not the voice start's own) that ends the transmission, also when it comes before the drain
 		bool last = s.tx == TX_DRAIN || (s.tx == TX_ENDING && s.q_count == 0);
 
 		frame_taken();
-		if (last && (int32_t)(s.now - s.sent_ms) >= SCT_DMR_SLOT_MS && !term_ahead())
+		if (last && (int32_t)(s.now - s.sent_ms) >= SCT_DMR_SLOT_MS &&
+		    (int32_t)(s.now - s.voice_ms) > SCT_DMR_VOICE_DONE_MS)
 			tx_finish();
 		break;
 	}
@@ -2708,6 +2709,7 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.tx_off = s.tx_heard = s.tx_free = false;
 	s.tx_owed = 0;
 	s.tx_hold = 0;
+	s.voice_ms = s.now - SCT_DMR_VOICE_DONE_MS - 1u;	// none yet
 	s.tx_sent = 0;
 	s.tx_last = 0;
 	s.tx_edges = s.port->burst_edges != NULL ? s.port->burst_edges() : 0;

@@ -219,6 +219,9 @@ typedef struct {
 #define SCT_DMR_LATE_MS		30
 // A terminator waits no longer than this for the next superframe (120 ms at most), should the burst line stand still
 #define SCT_DMR_TERM_HOLD_MS	180
+// The voice's start gets an ACK 0x0A of its own up to this long after it, and the terminator's comes a superframe later at
+// the soonest: one in this time doesn't end the call
+#define SCT_DMR_VOICE_DONE_MS	150
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600
 #define SCT_DMR_F_WAIT_MS	20	// burst F's field unanswered: the voice starts without its answer

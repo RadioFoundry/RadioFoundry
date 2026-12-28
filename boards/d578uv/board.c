@@ -12,6 +12,7 @@
 #if CONFIG_DMR
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
+#include "modem/sct/sct_board.h"
 #endif
 #if CONFIG_AIR
 #include "air/air_tap.h"
@@ -147,6 +148,16 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	return false;
 }
 
+#if CONFIG_DEBUGLINK && CONFIG_DMR
+static bool view_line(uint8_t i, char *buf, uint8_t len)
+{
+	if (i != 0)
+		return false;
+	sct_board_view_tx_early(buf, len);
+	return true;
+}
+#endif
+
 const board_t board = {
 	.name = BOARD_T_NAME,	// board.mk: the GD32 and Artery builds report their own
 #if CONFIG_DMR
@@ -227,7 +238,7 @@ const board_t board = {
 	.diag_reset = d578uv_diag_reset,
 #endif
 #if CONFIG_DEBUGLINK && CONFIG_DMR
-	.view_line = d578uv_view_line,
+	.view_line = view_line,
 #endif
 };
 

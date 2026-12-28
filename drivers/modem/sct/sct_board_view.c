@@ -52,6 +52,22 @@ static void line_ring(char *buf, uint8_t len, const sct_ring_t *r)
 }
 #endif
 
+// Out of line, as below
+__attribute__((noinline)) void sct_board_view_tx_early(char *buf, uint8_t len)
+{
+#if CONFIG_DMR
+	const sct_board_t *b = sct_board_get();
+	sct_dmr_stats_t st;
+
+	if (b != NULL && b->port->burst_edges != NULL) {
+		sct_dmr_get_stats(&st);
+		dl_fmt(buf, len, "sct_tx_early=%lu", (unsigned long)st.tx_early);
+		return;
+	}
+#endif
+	dl_fmt(buf, len, "sct_tx_early=none");
+}
+
 // Out of line: its stats frame would stack on the board's line table and its pointer calls
 __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t len)
 {
@@ -106,7 +122,7 @@ __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t
 #endif
 		break;
 	case 8:		// transmissions ended at the burst line's last fall, not by the chip's report
-		dl_fmt(buf, len, "sct_tx_early=%lu", (unsigned long)st.tx_early);
+		sct_board_view_tx_early(buf, len);
 		break;
 	default:	// the NXDN image (sct_nxdn.h): frames, SACCH messages, bad packets, refused writes, frames sent, the
 			// chip's requests, signals lost, boots, state, transmit state, unanswered

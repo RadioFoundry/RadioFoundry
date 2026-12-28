@@ -4862,6 +4862,36 @@ static void test_dmr_tx_early_end(void)
 		ends++;
 	}
 
+	// Where the count is off the terminator keeps its slot, also with its burst too close to be sure of. Where the voice's
+	// start never went, or the burst line stops under way, the chip's ACK 0x0A ends the call at once
+	for (int lost = 0; lost < 3; lost++) {
+		nsent = nev = 0;
+		sct_dmr_poll(t += 1000);
+		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		uint32_t e0 = t_edges;
+		for (int i = 0; i < 9; i++) {
+			w = i < 3 ? burst(DMR_BURST_VOICE_LC_HEADER, 0, 12) : burst(DMR_BURST_VOICE, (uint8_t)(i - 3), 27);
+			if (lost == 1 && i == 3)
+				bus_refuses = nsent;
+			CHECK(m->tx_queue(&w));
+			bus_refuses = -1;
+			if (i < 3 || (i == 3 && lost != 1))
+				frame_ok(t + 2);
+			sct_dmr_poll(t += SCT_DMR_SLOT_MS + (lost == 0 && i == 0 ? SCT_DMR_LATE_MS + 5 : 0));
+		}
+		t_edges = e0 + 2 * (lost == 0 ? 8 : lost == 1 ? 3 : 5);
+		w = burst(DMR_BURST_TERMINATOR_LC, 0, 12);
+		CHECK(m->tx_queue(&w));
+		m->tx_end();
+		CHECK(frames_sent() == (lost == 1 ? 4 : 5));
+		frame_ok(t + 2);
+		if (lost == 1)
+			t_edges = e0 + 2 * 4;
+		sct_dmr_poll(t += 100);
+		far_done(t);
+		CHECK(count_ev(DMR_EV_TX_DONE) == 1 && !m->is_transmitting());
+	}
+
 	// A terminator queued long after its slot (a stalled task), its burst too close: it waits for the next superframe all
 	// the same, and that one's end is known. Then a second call in the same transmission: the chip ends that
 	for (int second = 0; second < 2; second++) {

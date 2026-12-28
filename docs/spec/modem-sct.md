@@ -304,11 +304,11 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    `SCT_DMR_TERM_HOLD_MS`. Its burst is then known, and that burst's fall ends the call. The count can be off when a
    frame with a burst of its own was refused, when a frame before the voice, or the voice's start, went more than
    `SCT_DMR_LATE_MS` behind the first frame's 60 ms grid, or when a chip that answers frames with 43 00 still owes one
-   (ACK 0x0A for a frame doesn't count): ACK 0x0A then ends the call (`tx_early` counts the early ends). A late answer
-   counts too: the chip answers an LC header 36 to 84 ms after it came, often once the next one went, the voice's start
-   within 6 ms and the terminator 94 to 144 ms after it came, a burst before its own (measured, 24 calls). The voice's
-   start gets an ACK 0x0A of its own up to 150 ms after it: one that comes more than three bursts before the
-   terminator's doesn't end the call.
+   (ACK 0x0A for a frame doesn't count): the terminator then goes in its slot, and ACK 0x0A ends the call (`tx_early`
+   counts the early ends). A late answer counts too: the chip answers an LC header 36 to 84 ms after it came, often once
+   the next one went, the voice's start within 6 ms and the terminator 94 to 144 ms after it came, a burst before its
+   own (measured, 24 calls). The voice's start gets an ACK 0x0A of its own up to 150 ms after it
+   (`SCT_DMR_VOICE_DONE_MS`), which doesn't end the call.
 6. After `codec_tx`, the return to receive (`TX_DONE`, `tx_abort`, `stop`) sends the board's `codec_rx` once,
    after WORK_MODE. A board whose codec is the chip's own (CODEC_SELECT 4) sets `codec_internal`: each of its codec
    writes (`codec_tx`, `codec_rx`, `codec_rec`, `codec_rec_end`) then goes as a TYPE 0x40 packet with a two-byte body,

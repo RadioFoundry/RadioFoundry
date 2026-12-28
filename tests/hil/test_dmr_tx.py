@@ -130,8 +130,8 @@ def talker_alias_on_air(bursts):
 def ended_on_last_burst(radio):
     """How many transmissions the driver ended at their last burst instead of waiting for the modem's report
     (board.sct_tx_early), None on a radio whose modem driver doesn't do that"""
-    n = radio.view(["board"]).get("board.sct_tx_early")
-    return None if n is None else int(n)
+    n = radio.view(["board"]).get("board.sct_tx_early", "")
+    return int(n) if n.isdigit() else None
 
 
 @pytest.mark.feature("dmr_voice")
