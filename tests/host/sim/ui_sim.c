@@ -1545,7 +1545,7 @@ static void view_codes(void)
 {
 #if CONFIG_P25
 	p25_conv_t p25;
-	view.p25.rx_nac = !view.vfo && p25_conv_params(view.channel_number, &view.ch, &p25) ? p25.rx_nac : P25_NAC_DEFAULT;
+	view.p25.rx_nac = !view.vfo && p25_conv_params(view.channel_number, &view.ch, &p25) ? p25.rx_nac : P25_NAC_ANY; // test branch: VFO receives every NAC
 	view.p25.flags &= (uint8_t)~RADIO_P25_ON;
 	if (view.ch.mode == RADIO_MODE_P25)
 		view.p25.flags |= RADIO_P25_ON;
@@ -1933,6 +1933,7 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	if (group)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
+	view.dmr.alias[RADIO_ALIAS_MAX] = '\0';	// strncpy does not terminate on an exact fit
 	rx_on = true;
 	if (!group) {
 		ui_event_t ev;
@@ -3240,13 +3241,14 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
-	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RAN 1, group 1
+	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RX RAN 0 (every RAN), TX RAN 1, group 1
+	view.nxdn.rx_ran = 0;
 	view.nxdn.tx_ran = 1;
 	view.nxdn.talk = 1;
 #endif
 #if CONFIG_P25
 	memset(&view.p25, 0, sizeof view.p25);
-	view.p25.rx_nac = 0x293;	// the P25 settings' defaults (radio_p25.c): NAC 293, talk group 1
+	view.p25.rx_nac = 0xF7E;	// the P25 settings' defaults (radio_p25.c): NAC F7E (any), talk group 1
 	view.p25.talk = 1;
 #endif
 	board.radio = NULL;
