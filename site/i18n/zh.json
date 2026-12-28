@@ -1961,6 +1961,7 @@
  "editor.form.advanced": "高级",
  "editor.empty.systems": "没有系统。系统保存集群模式各信道共用的内容：系统标识、站点和控制信道。",
  "editor.modes.intro": "集群系统是为每次呼叫分配信道的网络。在此添加系统，然后在每个集群信道中选择它：电台会在系统的控制信道上找到它。",
+ "editor.modes.none_offered": "此电台的固件不运行任何使用系统的模式。请安装包含 Tier III 集群、P25 集群、NXDN 或 DMR AES 加密的版本后再添加系统。",
  "editor.modes.type": "类型",
  "editor.mode_name.DMR_TRUNK": "DMR Tier III 集群",
  "editor.mode_name.P25": "P25",
