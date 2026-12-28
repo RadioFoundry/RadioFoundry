@@ -1384,14 +1384,16 @@ uint8_t t3_dial_pack(const char *digits, uint8_t bcd[T3_DIAL_MAX / 2])
 // gateway): a UDT with SF 1, BCD (B.3.3), to the gateway, in the inbound slots that follow
 static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h)
 {
-	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst)) {
+	// Only while our own call to that gateway waits: otherwise a C_AHOY from it is a call from the line (its
+	// availability check, answered below), never to be swallowed here
+	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst) || ms->ax.dst != h->src ||
+	    (ms->ax.svc != T3_SVC_IND_VOICE && ms->ax.svc != T3_SVC_SDATA && ms->ax.svc != T3_SVC_PDATA) ||
+	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED)) {
 		return false;
 	}
 #if CONFIG_DMR_TRUNK_GW
 	const t3_cfg_t *c = ms->cfg;
-	if (!may_send(ms) || ms->ax.dst != h->src || c->dial == NULL || c->dial_n == 0 ||
-	    (ms->ax.svc != T3_SVC_IND_VOICE && ms->ax.svc != T3_SVC_SDATA && ms->ax.svc != T3_SVC_PDATA) ||
-	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED)) {
+	if (!may_send(ms) || c->dial == NULL || c->dial_n == 0) {
 		return true;
 	}
 	t3_udt_t u;
@@ -1801,8 +1803,8 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 		ms->als_until = (now + T3_ALS_REQUEST_MS) | 1u;
 		answer(ms, slot, false, T3_RC_MESSAGE_ACCEPTED, h->src, false);
 	} else if (to_me && !payload && h->kind == T3_SK_IND_VOICE && h->kind_flag) {
-		if (h->src == 0 || h->src > T3_ID_USER_MAX) {
-			return;
+		if (h->src == 0 || (h->src > T3_ID_USER_MAX && !t3_dial_gw(h->src))) {
+			return;		// a call from the telephone line rings too
 		}
 		uint8_t reason;
 		if (!(ms->cfg->opts & T3_OPT_PRIVATE)) {

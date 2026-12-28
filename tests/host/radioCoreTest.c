@@ -15101,6 +15101,30 @@ static void test_t3_phone_call(void)
 	dmr_start(true);
 	sim.repeater = true;
 	t3_stage_start();
+	// A call from the telephone line: its availability check is answered (never taken for the gateway asking for
+	// our digits), and one that rings first (FOACSU) rings
+	t3_csbk_t h = { .lb = true, .op = T3_OP_C_AHOY };
+	h.u.ahoy.kind = T3_SK_IND_VOICE;
+	h.u.ahoy.dst = T3_OWN;
+	h.u.ahoy.src = T3_ID_PSTNI;
+	unsigned acks = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	CHECK(t3_sent(T3_OP_C_ACKU) > acks);
+	h.u.ahoy.kind_flag = true;
+	acks = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(t3_sent(T3_OP_C_ACKU) > acks && sm.view.t3.ring_src == T3_ID_PSTNI);
+	h.u.ahoy.kind = T3_SK_CANCEL;	// the line gave up
+	h.u.ahoy.kind_flag = false;
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == 0);
+	h.u.ahoy.kind = T3_SK_IND_VOICE;
+
 	uint32_t w[2];
 	radio_t3_dial_args("*43", w);
 	radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
@@ -15119,10 +15143,6 @@ static void test_t3_phone_call(void)
 	run(100);
 	radio_sm_t3_brief(&sm);
 	CHECK(sm.view.t3.requesting);
-	t3_csbk_t h = { .lb = true, .op = T3_OP_C_AHOY };
-	h.u.ahoy.kind = T3_SK_IND_VOICE;
-	h.u.ahoy.dst = T3_OWN;
-	h.u.ahoy.src = T3_ID_PSTNI;
 	from = sim.air_count;
 	t3_csbk_rx(&h, 1);
 	t3_site_run(400);
