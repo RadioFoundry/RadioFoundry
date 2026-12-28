@@ -1368,6 +1368,10 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 // lately (a header's LC counts: the same 9 octets). Only the FLCOs taken here go through the table
 static bool rx_emb_lc_ok(const dmr_burst_t *b)
 {
+	// The all-zero LC passes the embedded LC's checksum but names nobody: taken, the caller became 0 to 0
+	static const uint8_t zero[DMR_LC_BYTES];
+	if (memcmp(b->lc, zero, DMR_LC_BYTES) == 0)
+		return false;
 	if (b->lc_valid)
 		return true;
 	if (!b->lc_bad || !s.cfg.listen.accept_bad_crc ||
