@@ -47,7 +47,11 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 #define LVL_MAX		(LVL_NOM * 3 / 2)
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
 #define LVL_MIN_TRACKED	(LVL_NOM / 4)		// the tracked level sits low after noise: the fit corrects it
-#define OFF_MAX		(LINE_LVL * 3 / 2 * 256)	// half the outer level
+// A sync's offset, x 256: up to the outer level, both in line units (a +3 symbol at the most level, LVL_MAX, plus this
+// stays under the line's 127) and in the fitted level's (commit's rescale keeps it in 16 bits). A call starts with the
+// input's offset average far from the carrier's: a P25 or YSF carrier 1.5 kHz off is two and a half levels off, and a
+// limit of half the outer level held every sync off until the average caught up, a quarter of a second into the call
+#define OFF_MAX		(LINE_LVL * 3 * 256)
 #define TRACK_SHIFT_MIN	4
 #define TRACK_SHIFT_MAX	10
 #define HOLE_US		2000			// input time off by more: samples were lost
@@ -1331,7 +1335,7 @@ SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned 
 			continue;
 		a = (num * 256) / det;				// level, line units x 256
 		b = (sx * 256 - a * s1) / n;			// offset, x 256
-		if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX)
+		if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX || b > 3 * a || b < -3 * a)
 			continue;
 		x = x0;
 		for (int k = 0; k < n; k++) {

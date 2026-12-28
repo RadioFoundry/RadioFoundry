@@ -334,10 +334,10 @@ static double run_point(const air_mode_t *mode, const point_t *pt, uint64_t seed
 // Limits: frames lost, percent, per point: the receiver's own results with a margin of three frames or a fifth,
 // whichever is more. A change that does better lowers them
 static const case_t CASES[] = {
-	{ &p25_air_mode, "P25", { 3.4, 4.5, 3.4, 17.8, 32.1, 40, 4.5, 3.4, 7.8 } },
-	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 33.6, 93.6, 100, 27.6, 30, 7, 6, 18 } },
-	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 42, 58.8, 89.4, 36, 35.4, 8.7, 6.3, 25.5 } },
-	{ &ysf_air_mode, "YSF", { 1.9, 1.9, 1.9, 3.8, 2.5, 8.1, 3.1, 3.1, 5.7 } },
+	{ &p25_air_mode, "P25", { 3.4, 4.5, 3.4, 17.8, 3.4, 3.4, 4.5, 3.4, 7.8 } },
+	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 33.6, 93.6, 100, 25.8, 26.4, 7, 6, 18 } },
+	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 42, 58.8, 89.4, 26.2, 28.2, 8.7, 6.3, 25.5 } },
+	{ &ysf_air_mode, "YSF", { 1.9, 1.9, 1.9, 3.8, 1.9, 1.9, 3.1, 3.1, 5.7 } },
 };
 
 int main(void)
