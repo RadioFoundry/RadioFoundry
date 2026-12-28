@@ -862,9 +862,14 @@ void radio_req_dmr_color_code(uint8_t cc) { post(RREQ_DMR_CC, cc, 0); }
 void radio_req_vfo_sfr(uint8_t a) { post(RREQ_VFO_SFR, a, 0); }
 void radio_req_dmr_hear_all(bool on) { post(RREQ_DMR_HEAR_ALL, on, 0); }
 // A lost focus change would send the next PTT to the wrong target: wait a little for room in the queue
-void radio_req_dmr_focus(uint32_t id, bool private_call)
+void radio_req_dmr_focus(uint32_t id, bool private_call, uint16_t contact)
 {
-	post(RREQ_DMR_FOCUS, (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u)), pdMS_TO_TICKS(20));
+	if (requests == NULL) {
+		return;
+	}
+	radio_req_t req = { .type = RREQ_DMR_FOCUS,
+		.arg = (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u)), .arg2 = contact };
+	send(&req, pdMS_TO_TICKS(20));
 }
 #if CONFIG_DMR_PRIVACY
 void radio_req_dmr_privacy(uint8_t type, uint16_t key)

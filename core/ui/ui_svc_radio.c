@@ -123,17 +123,19 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 
 #if CONFIG_DMR
 // Only changes go to the radio core (the UI calls this on every redraw of a list's focus)
-void ui_svc_focus_target(uint32_t id, bool private_call)
+void ui_svc_focus_target(uint32_t id, bool private_call, uint16_t contact)
 {
 	static uint32_t last_id;
+	static uint16_t last_contact;
 	static bool last_private, sent;
-	if (sent && id == last_id && private_call == last_private) {
+	if (sent && id == last_id && private_call == last_private && contact == last_contact) {
 		return;
 	}
 	sent = true;
 	last_id = id;
 	last_private = private_call;
-	radio_req_dmr_focus(id, private_call);
+	last_contact = contact;
+	radio_req_dmr_focus(id, private_call, contact);
 }
 
 bool ui_svc_dmr_timeslot(uint8_t ts)

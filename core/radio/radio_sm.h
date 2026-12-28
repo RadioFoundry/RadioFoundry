@@ -576,8 +576,11 @@ typedef struct {
 	// one_shot_until (0 = while the call goes on), on channel one_shot_ch
 	uint32_t focus_id;
 	bool focus_private;
+	uint16_t focus_contact;	// the row's contact (0: none)
 	bool one_shot;
 	uint32_t one_shot_id;
+	uint16_t one_shot_contact;	// the focused row's contact and its timeslot override (0: the channel's)
+	uint8_t one_shot_ts;
 	bool one_shot_private;
 	uint16_t one_shot_ch;
 	uint32_t one_shot_until;

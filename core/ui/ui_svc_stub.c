@@ -30,7 +30,7 @@ WEAK bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life, uint16_t 
 #if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
 WEAK void ui_svc_p25_pattern(uint8_t id) { (void)id; }
 #endif
-WEAK void ui_svc_focus_target(uint32_t id, bool private_call) { (void)id; (void)private_call; }
+WEAK void ui_svc_focus_target(uint32_t id, bool private_call, uint16_t contact) { (void)id; (void)private_call; (void)contact; }
 
 WEAK bool ui_svc_dmr_timeslot(uint8_t ts) { (void)ts; return false; }
 WEAK bool ui_svc_dmr_color_code(uint8_t cc) { (void)cc; return false; }

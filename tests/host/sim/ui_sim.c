@@ -1391,6 +1391,7 @@ void ui_svc_p25_pattern(uint8_t id) { p25_pattern = id; }
 #endif
 static uint32_t focus_id;
 static bool focus_private;
+static uint16_t focus_contact;
 // The VFO's own mode, color code, slot and talk target: kept while on a channel (core/radio/radio_sm.c vfo_ch)
 static uint8_t vfo_mode = RADIO_MODE_FM, vfo_cc = 1, vfo_ts = 1, vfo_bw = RADIO_BW_25K;
 static uint32_t vfo_rx_hz = 146520000, vfo_tx_hz = 146520000;
@@ -1904,6 +1905,13 @@ static void ptt(bool down)
 				view.dmr.target_id = focus_id;
 				view.dmr.target_private = focus_private;
 				strcpy(view.dmr.target_name, contact_name(focus_id, !focus_private));
+				// the focused contact and its name, as the radio core's one_shot_start
+				contact_t c;
+				view.dmr.target_contact = 0;
+				if (codeplug_contact_match(focus_contact, focus_id, !focus_private, &c)) {
+					view.dmr.target_contact = focus_contact;
+					strcpy(view.dmr.target_name, c.name);
+				}
 				view.dmr.reply_active = true;
 			}
 			view.dmr.state = RDMR_TX;
@@ -2166,8 +2174,9 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call, uint16_t contact)
 {
 	return view.vfo && ui_svc_talk_to(id, private_call, UI_TALK_TEMPORARY, contact);	// the VFO has no channel to write
 }
-void ui_svc_focus_target(uint32_t id, bool private_call)
+void ui_svc_focus_target(uint32_t id, bool private_call, uint16_t contact)
 {
+	focus_contact = contact;
 	focus_id = id;
 	focus_private = private_call;
 	view.dmr.focus_id = id;
@@ -3225,6 +3234,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	p25_pattern = 0;
 #endif
 	focus_id = 0;
+	focus_contact = 0;
 	check_due = 0;
 	ptt_up_at = 0;
 	battery = 84;
@@ -3492,6 +3502,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
 	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
+	else if (strcmp(key, "txct") == 0) snprintf(got, sizeof got, "%u", view.dmr.target_contact);
 	else if (strcmp(key, "talkct") == 0) snprintf(got, sizeof got, "%u", view.dmr.target_contact);
 	else if (strcmp(key, "chct") == 0) snprintf(got, sizeof got, "%u", view.ch.contact);
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));

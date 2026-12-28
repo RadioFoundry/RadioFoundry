@@ -443,6 +443,8 @@ static const flow_t flows[] = {
 	{ "3 twin contacts: the other slot's row", "twin", "tt down", "focus=TG_3100_USA_TS2 shows=TS2", 2, false },
 	{ "3 twin contacts: OK on the second", "twin", "tt down ok", "talk=3100 talkct=2 shows=USA_TS2", 3, false },
 	{ "3 twin contacts: hold OK saves the second", "twin", "tt down long:ok", "chct=2 writes=1", 3, true },
+	{ "3 twin contacts: PTT on the second calls it once", "twin", "tt down ptt", "txid=3100 txct=2", 3, false },
+	{ "3 twin contacts: PTT follows the focus back", "twin tt down", "up ptt", "txid=3100 txct=1", 2, false },
 	{ "3 one contact, one row", "", "tt down", "focus=TG_91", 2, false },
 	{ "3 twin contacts: Contacts rows send their own", "twin ok 1", "down down ok", "talk=3100 talkct=2", 3, false },
 	{ "3 twin contacts: Up/Down reaches the second", "twin ok 7 8 down down ok ok long:back", "up",

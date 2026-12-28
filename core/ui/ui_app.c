@@ -162,9 +162,9 @@ static void update_focus_target(void)
 	ui_svc_p25_pattern(stack[sp].scr == SCR_P25_TEST ? stack[sp].focus + 1 : 0);
 #endif
 	if (d->target != NULL && d->count != NULL && stack[sp].focus < d->count() && d->target(stack[sp].focus, &t))
-		ui_svc_focus_target(t.id, !t.group);
+		ui_svc_focus_target(t.id, !t.group, t.contact);
 	else
-		ui_svc_focus_target(0, false);
+		ui_svc_focus_target(0, false, 0);
 }
 
 #if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE

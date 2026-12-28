@@ -2363,11 +2363,14 @@ static void mk_lc(uint8_t lc[9], bool group, uint32_t dst, uint32_t src)
 	dmr_lc_pack(&l, lc);
 }
 
+static int8_t burst_ts;		// the slot the next bursts name (0: not known)
+
 static void burst_lc(const uint8_t lc[9], uint8_t cc, bool terminator)
 {
 	dmr_burst_t b;
 	memset(&b, 0, sizeof(b));
 	b.kind = terminator ? DMR_BURST_TERMINATOR_LC : DMR_BURST_VOICE_LC_HEADER;
+	b.ts = burst_ts;
 	b.sync = DMR_SYNC_MS;
 	b.cc = cc;
 	b.crc_ok = true;
@@ -2377,7 +2380,6 @@ static void burst_lc(const uint8_t lc[9], uint8_t cc, bool terminator)
 	sim_rx(&b);
 }
 
-static int8_t burst_ts;		// the slot the next voice bursts name (0: not known)
 
 static void burst_voice(uint8_t index, uint8_t cc, const uint8_t *lc)
 {
@@ -4653,6 +4655,126 @@ static void test_dmr_picked_contact(void)
 	memset(extra, 0, sizeof(extra));
 }
 
+static void focus_net(uint16_t index)
+{
+	req2(RREQ_DMR_FOCUS, 4000, index);
+}
+
+// The slot of the group call to id that PTT just sent
+static bool sent_to(uint32_t id, uint8_t ts)
+{
+	unsigned first = sim.air_count;
+	uint8_t at = sm.view.dmr.ts;
+	req(RREQ_PTT, 1);
+	run(600);
+	at = sm.view.dmr.ts;
+	req(RREQ_PTT, 0);
+	run(1000);
+	dmr_lc_t l;
+	air_lc(first, &l);
+	return sim.air_count > first && l.dst == id && at == ts;
+}
+
+static void one_shot_over(void)
+{
+	req(RREQ_DMR_FOCUS, 0);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(20);
+}
+
+// A one-shot PTT uses the focused contact's timeslot
+static void test_dmr_one_shot_slot(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	net_contacts();
+	dmr_start(true);
+	// The second contact of two with one ID: its slot, name and index, and the channel's target after the window
+	focus_net(NET2);
+	CHECK(sent_to(4000, 2) && d->one_shot && target_is(NET2, "Net TS2", 2));
+	req(RREQ_DMR_FOCUS, 0);
+	run(12000);
+	CHECK(!d->one_shot && d->target_id == 201 && d->target_contact == 1 && d->ts == 1);
+	// The same talkgroup on the other slot than the chosen target starts one, and the chosen one comes back
+	pick_net(NET1);
+	focus_net(NET2);
+	CHECK(sent_to(4000, 2) && d->one_shot && target_is(NET2, "Net TS2", 2));
+	// Moving the focus between the two rows: the next PTT goes where the focus is
+	focus_net(NET1);
+	CHECK(sent_to(4000, 1) && target_is(NET1, "Net TS1", 1));
+	focus_net(NET2);
+	CHECK(sent_to(4000, 2) && d->one_shot && target_is(NET2, "Net TS2", 2));
+	one_shot_over();
+	CHECK(d->target_manual && target_is(NET1, "Net TS1", 1));
+	// The chosen target's own row: an ordinary transmission
+	focus_net(NET1);
+	CHECK(sent_to(4000, 1) && !d->one_shot);
+	// No override: the channel's slot
+	pick_net(NET2);
+	focus_net(NETANY);
+	CHECK(sent_to(4000, 1) && d->one_shot && target_is(NETANY, "Net any", 1));
+	one_shot_over();
+	CHECK(target_is(NET2, "Net TS2", 2));
+	// A focus without a contact compares the ID and kind alone
+	req(RREQ_DMR_FOCUS, 4000);
+	CHECK(sent_to(4000, 2) && !d->one_shot);
+	one_shot_over();
+	// Edited between the focus and PTT: the channel's slot
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	focus_net(NET2);
+	extra[1].id = 4001;
+	CHECK(sent_to(4000, 1) && d->one_shot && d->target_contact == 0);
+	one_shot_over();
+	net_contacts();
+	// The Quick settings slot wins
+	req(RREQ_DMR_TS, 2);
+	run(20);
+	focus_net(NET1);
+	CHECK(sent_to(4000, 2) && d->one_shot && d->target_contact == NET1);
+	one_shot_over();
+	req(RREQ_CLEAR_TEMP, 0);
+	run(20);
+	CHECK(d->target_id == 201 && d->ts == 1);
+#if CONFIG_VFO
+	// Copy to VFO during a one-shot copies the channel's target with its own slot, not the one-shot's
+	focus_net(NET2);
+	CHECK(sent_to(4000, 2) && d->one_shot);
+	req(RREQ_DMR_FOCUS, 0);
+	req(RREQ_VFO_COPY, 0);
+	run(50);
+	CHECK(sm.view.vfo && d->target_id == 201 && sm.view.ch.timeslot == 1);
+	// The VFO ignores a contact's override
+	focus_net(NET2);
+	CHECK(sent_to(4000, 1) && d->ts == 1);
+	req(RREQ_DMR_FOCUS, 0);
+#endif
+	// The stood-in talkgroup is heard on the one-shot's slot only (#1814): through a repeater, a call to it on slot 1
+	// isn't heard while a one-shot runs on slot 2
+	dmr_start(true);
+	chans[4].tx_hz = chans[4].rx_hz + 5000000u;
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	run(20);
+	req(RREQ_DMR_TARGET, 3100);
+	focus_net(NET2);
+	req(RREQ_PTT, 1);
+	run(600);
+	req(RREQ_PTT, 0);
+	run(1000);
+	req(RREQ_DMR_FOCUS, 0);
+	CHECK(d->rmo && d->one_shot && d->ts == 2);
+	burst_ts = 1;
+	hear_call(true, 3100, 9993001, 2, 1, true);
+	CHECK(d->last.src != 9993001);
+	run(500);
+	burst_ts = 2;
+	hear_call(true, 3100, 9993002, 2, 1, true);
+	CHECK(d->last.src == 9993002 && d->last.dst == 3100);
+	burst_ts = 0;
+	one_shot_over();
+	memset(extra, 0, sizeof(extra));
+}
+
 #if CONFIG_APRS && CONFIG_DMR
 // APRS over DMR (docs/spec/aprs.md 8): a beacon goes to the data service as a position report, from a build with
 // the AX.25 backend and from one without it (radioCoreTestAprsDmr: no callsign, no APRS frequency, nothing of FM
@@ -5449,10 +5571,10 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 }
 void radio_req_dmr_hear_all(bool on) { req(RREQ_DMR_HEAR_ALL, on); }
 static int focus_posts;
-void radio_req_dmr_focus(uint32_t id, bool p)
+void radio_req_dmr_focus(uint32_t id, bool p, uint16_t contact)
 {
 	focus_posts++;
-	req(RREQ_DMR_FOCUS, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0)));
+	req2(RREQ_DMR_FOCUS, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0)), contact);
 }
 void radio_req_dmr_privacy(uint8_t type, uint16_t key) { req(RREQ_DMR_PRIVACY, (int32_t)(((uint32_t)type << 16) | key)); }
 static uint16_t input_long, input_repeat;
@@ -6076,10 +6198,13 @@ static void test_ui_glue(void)
 	CHECK(ui_svc_feat_storage() & UI_FEAT_FACTORY_RESET);
 	// The focus goes to the radio only when it changes
 	int posts = focus_posts;
-	ui_svc_focus_target(9991234, true);
-	ui_svc_focus_target(9991234, true);
+	ui_svc_focus_target(9991234, true, 0);
+	ui_svc_focus_target(9991234, true, 0);
 	CHECK(focus_posts == posts + 1 && d->focus_id == 9991234 && d->focus_private);
-	ui_svc_focus_target(0, false);
+	ui_svc_focus_target(9991234, true, 2);	// the same ID as a contact's row: told apart
+	ui_svc_focus_target(9991234, true, 2);
+	CHECK(focus_posts == posts + 2 && sm.focus_contact == 2);
+	ui_svc_focus_target(0, false, 0);
 	CHECK(d->focus_id == 0);
 	// Temporary channel changes and latches
 	CHECK(ui_svc_dmr_timeslot(2) && !ui_svc_dmr_timeslot(3));
@@ -17328,6 +17453,7 @@ int main(void)
 	test_dmr_voice_features();
 	test_dmr_contact_added();
 	test_dmr_picked_contact();
+	test_dmr_one_shot_slot();
 	test_ui_requests();
 	test_pending_talk_target();
 	test_ui_glue();

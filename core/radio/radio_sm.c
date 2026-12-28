@@ -1621,7 +1621,8 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 	v->power = sm->temp_power ? sm->view.power : c->power;
 	if (c->mode == RADIO_MODE_DMR) {
 #if CONFIG_VFO && CONFIG_DMR
-		uint8_t over = sm->one_shot ? 0 : sm->manual ? sm->manual_ts : sm->talk_ts;
+		// The slot of the target copied below: a one-shot's doesn't count
+		uint8_t over = sm->manual ? sm->manual_ts : sm->talk_ts;
 		if (sm->temp_ts != 0) {
 			over = sm->temp_ts;
 		}
@@ -2018,11 +2019,10 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
 }
 
 // view.dmr.target_contact and target_name for the target id. The contact is the one the target was chosen as, or the
-// channel's own, while PTT still goes to that ID and kind (not a one-shot, which carries no contact, or a reply to
-// someone else)
+// channel's own, or a one-shot's row, while PTT still goes to that ID and kind (not a reply to someone else)
 static void name_target(radio_sm_t *sm, uint32_t id, bool private_call)
 {
-	uint16_t index = sm->one_shot ? 0 : sm->manual ? sm->manual_contact : sm->talk_contact;
+	uint16_t index = sm->one_shot ? sm->one_shot_contact : sm->manual ? sm->manual_contact : sm->talk_contact;
 	if (index != 0 && index != sm->named_contact) {
 		sm->named_contact = index;
 		if (!codeplug_contact(index, &sm->named)) {
@@ -2200,7 +2200,7 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.cc = ch->color_code & 0x0Fu;
 	// The talk target: a one-shot target (the focused row PTT went to), else one chosen for now, else the channel's.
 	// A timeslot chosen for now beats a contact's timeslot override
-	uint8_t ts_override = sm->one_shot ? 0 : sm->manual ? sm->manual_ts : sm->talk_ts;
+	uint8_t ts_override = sm->one_shot ? sm->one_shot_ts : sm->manual ? sm->manual_ts : sm->talk_ts;
 	if (sm->temp_ts != 0) {
 		ts_override = sm->temp_ts;
 	}
@@ -2455,7 +2455,7 @@ static void dmr_set_timeslot(radio_sm_t *sm, int32_t ts, bool busy)
 		}
 		return;
 	}
-	uint8_t over = sm->one_shot ? 0 : sm->manual ? sm->manual_ts : sm->talk_ts;
+	uint8_t over = sm->one_shot ? sm->one_shot_ts : sm->manual ? sm->manual_ts : sm->talk_ts;
 	uint8_t natural = over != 0 ? over : (sm->base_ts == 2 ? 2 : 1);
 	uint8_t want = ts == natural ? 0 : (uint8_t)ts;
 	if (want == sm->temp_ts) {
@@ -2982,7 +2982,16 @@ static bool same_dmr_target(uint32_t id_a, bool priv_a, uint32_t id_b, bool priv
 	return id_a == id_b && priv_a == priv_b;
 }
 
-// At PTT down: the focused target, if it isn't where PTT goes already
+// The slot a target with this override goes out on
+static uint8_t slot_with(const radio_sm_t *sm, uint8_t over)
+{
+	if (sm->temp_ts != 0) {
+		over = sm->temp_ts;
+	}
+	return over != 0 ? over : (sm->view.ch.timeslot == 2 ? 2 : 1);
+}
+
+// At PTT down: the focused target, if it isn't where PTT goes already (for a row that is a contact, on its slot too)
 static void one_shot_start(radio_sm_t *sm)
 {
 	if (sm->focus_id == 0 || !sm->dmr_running) {
@@ -2992,7 +3001,21 @@ static void one_shot_start(radio_sm_t *sm)
 		return;
 	}
 	const dmr_call_view_t *cv = dmr_call_view();
-	if (same_dmr_target(cv->tx_target.id, cv->tx_target.private_call, sm->focus_id, sm->focus_private)) {
+	// The focused contact, read once. The VFO ignores a contact's override (dmr-voice.md 2.1)
+	uint16_t contact = 0;
+	uint8_t ts = 0;
+	if (sm->focus_contact != 0) {
+		sm->named_contact = 0;	// sm->named is written here
+		if (codeplug_contact_match(sm->focus_contact, sm->focus_id, !sm->focus_private, &sm->named)) {
+			contact = sm->named_contact = sm->focus_contact;
+			if (!sm->view.vfo && (sm->named.timeslot == 1 || sm->named.timeslot == 2)) {
+				ts = sm->named.timeslot;
+			}
+		}
+	}
+	uint8_t now_ts = slot_with(sm, sm->one_shot ? sm->one_shot_ts : sm->manual ? sm->manual_ts : sm->talk_ts);
+	if (same_dmr_target(cv->tx_target.id, cv->tx_target.private_call, sm->focus_id, sm->focus_private) &&
+			(sm->focus_contact == 0 || slot_with(sm, ts) == now_ts)) {
 		if (sm->one_shot) {
 			sm->one_shot_until = 0;
 		}
@@ -3003,6 +3026,8 @@ static void one_shot_start(radio_sm_t *sm)
 	sm->one_shot = true;
 	sm->one_shot_id = sm->focus_id;
 	sm->one_shot_private = sm->focus_private;
+	sm->one_shot_contact = contact;
+	sm->one_shot_ts = ts;
 	sm->one_shot_ch = sm->view.channel_number;
 	sm->one_shot_until = 0;
 	dmr_configure(sm);
@@ -10288,9 +10313,11 @@ static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
 	bool priv = (((uint32_t)req->arg >> 24) & 1u) != 0;
-	if (id == sm->focus_id && priv == sm->focus_private) {
+	uint16_t contact = id != 0 ? (uint16_t)req->arg2 : 0;
+	if (id == sm->focus_id && priv == sm->focus_private && contact == sm->focus_contact) {
 		return;
 	}
+	sm->focus_contact = contact;	// two rows can share an ID
 	sm->focus_id = id;
 	sm->focus_private = id != 0 && priv;
 	sm->view.dmr.focus_id = id;

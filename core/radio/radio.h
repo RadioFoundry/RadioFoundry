@@ -793,8 +793,9 @@ void radio_req_vfo_sfr(uint8_t a);
 void radio_req_dmr_hear_all(bool on);
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
 // focused transmits to it once (one-shot) and keeps it as the talk target for the reply window, then the channel's
-// (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once
-void radio_req_dmr_focus(uint32_t id, bool private_call);
+// (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once. contact is the codeplug contact
+// the row is (0: none): the one-shot then uses its timeslot override, while it still holds this ID and kind
+void radio_req_dmr_focus(uint32_t id, bool private_call, uint16_t contact);
 #if CONFIG_DMR_PRIVACY
 // Load a basic privacy key (type dmrPrivacyType_t, 0 = off). Held in RAM until changed or the radio restarts
 void radio_req_dmr_privacy(uint8_t type, uint16_t key);
