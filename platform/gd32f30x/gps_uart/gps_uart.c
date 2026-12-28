@@ -61,11 +61,13 @@ static void clock_on(bool on)
 	__set_PRIMASK(primask);
 }
 
-// Polled: the set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h)
+// The set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h). The task sleeps
+// between them: a character takes 1 ms at 9600 baud
 static void tx_byte(uint8_t c)
 {
 	gd32_usart_t *u = cfg->uart;
 	while ((u->STAT0 & USART_STAT0_TBE) == 0) {
+		vTaskDelay(1);
 	}
 	u->DATA = c;
 }
@@ -98,6 +100,7 @@ static void gps_on(bool on)
 		if (cfg->setup_n != 0) {
 			// After the last character has left (TC): a set-up sent just before would otherwise be cut off
 			while ((u->STAT0 & USART_STAT0_TC) == 0) {
+				vTaskDelay(1);
 			}
 			gd32_pin_in(cfg->tx_port, cfg->tx_pin, GD32_PULL_NONE);
 		}
