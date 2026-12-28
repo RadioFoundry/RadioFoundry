@@ -2890,7 +2890,10 @@ static void test_vfo_dmr(void)
 #if !CONFIG_YSF
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF, 0xFF, 0 }, 3) == DL_ST_UNAVAILABLE);
 #endif
-	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
+#if !CONFIG_DPMR
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_DPMR, 0xFF, 0 }, 3) == DL_ST_UNAVAILABLE);
+#endif
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_DPMR + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 16, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF, 3 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF }, 2) == DL_ST_BAD_ARG);
@@ -5210,6 +5213,13 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 {
 	radio_nxdn_set_settings(s);
 	req(RREQ_NXDN_SET, 0);
+}
+#endif
+#if CONFIG_DPMR
+void radio_req_dpmr_settings(const radio_dpmr_settings_t *s)
+{
+	radio_dpmr_set_settings(s);
+	req(RREQ_DPMR_SET, 0);
 }
 #endif
 #if CONFIG_YSF
@@ -11520,7 +11530,7 @@ static void test_p25(void)
 }
 #endif
 
-#if FAKE_MODEM_VOICE && (CONFIG_NXDN || CONFIG_YSF)
+#if FAKE_MODEM_VOICE && (CONFIG_NXDN || CONFIG_YSF || CONFIG_DPMR)
 // A modem that plays the voice itself and can take frames from the MCU (play hooks), for the air modes' tests
 // (test_modem_voice_nxdn, test_modem_voice_ysf)
 static hal_dmr_modem_t mv_modem;
@@ -12766,6 +12776,557 @@ static void test_nxdn(void)
 	}
 }
 
+#endif
+
+#if CONFIG_DPMR
+// ---- dPMR in the radio core (docs/spec/dpmr.md 6): the far radio is a dPMR engine on the other fake provider.
+// Voice is made-up 72-bit frames through the fake vocoder, as NXDN's above ----
+#include "dpmr/dpmr_engine.h"
+#include "dpmr/dpmr_codeplug.h"
+
+// The codeplug's side (core/dpmr/dpmr_codeplug.c, tested in dpmrCodeplugTest): a stored channel's block by number,
+// and the radio-wide own ID record (zeros: none). Their bytes are decoded by the real codec (dpmr_chan.c)
+static uint8_t stored_dpmr[NCH + 1][DPMR_CP_CHAN_LEN];
+static uint8_t stored_dpmr_own[DPMR_CP_OWN_LEN];
+bool dpmr_chan_load(uint16_t number, const channel_t *ch, dpmr_chan_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_DPMR || number < 1 || number > NCH)
+		return false;
+	dpmr_chan_decode(stored_dpmr[number], DPMR_CP_CHAN_LEN, out);
+	return true;
+}
+uint32_t dpmr_own_load(void)
+{
+	return dpmr_own_decode(stored_dpmr_own, DPMR_CP_OWN_LEN, own_dmr_id);
+}
+bool dpmr_chan_save(uint16_t number, const channel_t *ch, const dpmr_chan_t *c)
+{
+	if (number < 1 || number > NCH)
+		return false;
+	chans[number] = *ch;
+	chans[number].kind = CODEPLUG_KIND_DPMR;
+	chans[number].mode = RADIO_MODE_DMR;
+	dpmr_chan_encode(c, stored_dpmr[number]);
+	return true;
+}
+
+static dpmr_engine_t dfar;
+static bool dfar_running, dfar_tx;
+static struct {
+	uint8_t starts, ends;
+	dpmr_call_t call;
+	uint16_t voice;		// voice frames heard
+	uint16_t enc;		// ... that are what the radio's encoder made (the fake encoder's all-zero bits)
+} dfar_heard;
+
+static void df_start(const dpmr_call_t *c, void *ctx) { (void)ctx; dfar_heard.starts++; dfar_heard.call = *c; }
+static void df_update(const dpmr_call_t *c, void *ctx) { (void)ctx; dfar_heard.call = *c; }
+static void df_voice(const uint8_t v[DPMR_VOICE_BYTES], void *ctx)
+{
+	(void)ctx;
+	dfar_heard.voice++;
+	if (!memcmp(v, zero_frame, DPMR_VOICE_BYTES))
+		dfar_heard.enc++;
+}
+static void df_end(void *ctx) { (void)ctx; dfar_heard.ends++; }
+static bool df_tx(uint8_t v[DPMR_VOICE_BYTES], void *ctx)
+{
+	uint8_t bits[VOCODER_BITS];
+
+	(void)ctx;
+	made_up_bits(nfar_next++, bits);
+	ambeFecEncode(bits, v);
+	return true;
+}
+static const dpmr_engine_hooks_t dfar_hooks = { df_start, df_update, df_voice, df_end, df_tx };
+
+static void dfar_step(void)
+{
+	if (dfar_tx && dpmr_engine_tx_state(&dfar) == AIR_TX_DONE) {
+		dpmr_engine_tx_clear(&dfar);
+		dfar_tx = false;
+	}
+}
+
+// The far radio on the channel: it sends with channel code cc from own to called, and hears every call of the code
+static void dfar_begin(uint8_t cc, bool csf, uint32_t own, uint32_t called)
+{
+	dpmr_engine_cfg_t c = { .cc = cc, .csf = csf, .open = true, .own = own, .called = called, .silence = dmr_ambe_silence };
+	uint8_t zero[VOCODER_BITS] = { 0 };
+
+	ambeFecEncode(zero, zero_frame);
+	if (dfar_running)
+		dpmr_engine_end(&dfar);
+	memset(&dfar_heard, 0, sizeof(dfar_heard));
+	dfar_tx = false;
+	dfar_running = dpmr_engine_begin(&dfar, &fake_air1, &c, &dfar_hooks, NULL);
+	CHECK(dfar_running);
+}
+
+static void dfar_stop(void)
+{
+	if (dfar_running) {
+		dpmr_engine_end(&dfar);
+		dfar_running = dfar_tx = false;
+	}
+}
+
+static void dfar_key(void)
+{
+	CHECK(dpmr_engine_tx_prepare(&dfar) && dpmr_engine_tx_go(&dfar));
+	dfar_tx = true;
+}
+
+// The far radio lets go and runs until its end frame is out, and the radio is idle again
+static void dfar_unkey(void)
+{
+	dpmr_engine_tx_stop(&dfar);
+	for (int i = 0; i < 200 && (dfar_tx || sm.view.state != RS_IDLE || (sm.view.dpmr.flags & RADIO_DPMR_RX)); i++)
+		run(5);
+	CHECK(!dfar_tx);
+}
+
+static void dpmr_view_text(char *buf, size_t cap)
+{
+	dl_text_t t;
+	dl_text_init(&t, buf, cap);
+	debuglink_view_dpmr(&sm.view, &t);
+}
+
+#define DPMR_TEST_HZ	446100000u
+static const radio_dpmr_settings_t dpmr_default_set = { .cid = 1 };
+
+static void setup_codeplug_dpmr(void)
+{
+	setup_codeplug();
+	add(3, "dPMR", DPMR_TEST_HZ, RADIO_MODE_DPMR, false, 2);	// zone Local, position 2
+	radio_dpmr_reset_stats();
+	air_nofit = false;
+	air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+	memset(fair, 0, sizeof(fair));
+	memset(stored_dpmr, 0, sizeof(stored_dpmr));
+	memset(stored_dpmr_own, 0, sizeof(stored_dpmr_own));
+	v_decode_hook = NULL;
+	radio_req_dpmr_settings(&dpmr_default_set);
+}
+
+static void test_dpmr_rx(void)
+{
+	static char buf[4096];
+	radio_dpmr_stats_t st;
+	const radio_dpmr_view_t *v = &sm.view.dpmr;
+	radio_dpmr_settings_t s = dpmr_default_set;
+	const uint8_t cc = dpmr_cc_auto(DPMR_TEST_HZ, false);
+
+	setup_codeplug_dpmr();
+	start();
+	radio_req_dpmr_settings(&dpmr_default_set);
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DPMR && sm.view.channel_number == 3);
+	// The board in its digital mode at 12.5 kHz without a tone, the DMR stack stopped, the engine on board.air, the
+	// DMR side's audio stream running for its voice
+	CHECK(hw_mode == RADIO_MODE_DMR && hw.rx_hz == DPMR_TEST_HZ && hw.rx_bw == RADIO_BW_12K5 && hw.rx_tone.type == TONE_NONE);
+	CHECK(!sm.dmr_running && !sim.started && aud.started);
+	CHECK(radio_dpmr_running() && fair[0].open);
+	// A Common ID channel: its address both ways, the channel code from the frequency
+	CHECK(v->flags == (RADIO_DPMR_ON | RADIO_DPMR_CC_AUTO) && v->tx == AIR_TX_IDLE && v->cc == cc);
+	CHECK(v->fit == (AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT) && v->talk == DPMR_ISF_ID(1) && v->own == DPMR_ISF_ID(1));
+	radio_dpmr_stats(&st);
+	CHECK(st.begins == 1 && st.begin_fails == 0);
+	dpmr_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "dpmr.built=1\ndpmr.on=1\ndpmr.rx=0\n") != NULL && strstr(buf, "dpmr.fit=7\n") != NULL);
+	CHECK(strstr(buf, "dpmr.run.csf=0\n") != NULL && strstr(buf, "dpmr.run.cc_auto=1\n") != NULL &&
+	      strstr(buf, "dpmr.run.cid=1\n") != NULL);
+	run(300);				// noise: no call
+	CHECK(sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
+
+	// A call on our Common ID: received and played; its voice frames reach the decoder in order through the DMR
+	// side's voice path
+	dec_next = 0;
+	dec_in_order = 0;
+	v_decode_hook = dec_hook;
+	nfar_next = 0;
+	dfar_begin(cc, false, DPMR_ISF_ID(1), DPMR_ISF_ID(1));
+	dfar_key();
+	run(1500);
+	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
+	CHECK((v->flags & (RADIO_DPMR_RX | RADIO_DPMR_PLAYED | RADIO_DPMR_IDS | RADIO_DPMR_LATE)) ==
+	      (RADIO_DPMR_RX | RADIO_DPMR_PLAYED | RADIO_DPMR_IDS));
+	CHECK(v->src == DPMR_ISF_ID(1) && v->dst == DPMR_ISF_ID(1) && v->mode == DPMR_MODE_VOICE);
+	CHECK(dec_in_order >= 30);
+	dfar_unkey();
+	CHECK(sm.view.state == RS_IDLE && !(v->flags & RADIO_DPMR_RX) && v->src == DPMR_ISF_ID(1));	// the last call stays
+	radio_dpmr_stats(&st);
+	CHECK(st.air.rx_calls == 1 && st.voice >= 40 && st.hi_fail == 0 && st.cch_fail == 0 && st.ends == 1);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && !(v->flags & RADIO_DPMR_RX));
+	v_decode_hook = NULL;
+	dpmr_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "dpmr.rx_calls=1\n") != NULL && strstr(buf, "dpmr.src=131071\ndpmr.dst=131071\n") != NULL);
+
+	// Another Common ID on our channel code: shown, not played
+	dfar_begin(cc, false, DPMR_ISF_ID(9), DPMR_ISF_ID(9));
+	dfar_key();
+	run(800);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_DPMR_RX) && !(v->flags & RADIO_DPMR_PLAYED) && !hw.led[LED_GREEN]);
+	CHECK(v->dst == DPMR_ISF_ID(9));
+	dfar_unkey();
+	// ... and plays with the squelch open
+	s.open = true;
+	radio_req_dpmr_settings(&s);
+	CHECK(v->flags & RADIO_DPMR_OPEN);
+	dfar_key();
+	run(800);
+	CHECK((v->flags & RADIO_DPMR_PLAYED) && hw.led[LED_GREEN]);
+	dfar_unkey();
+	// The all call Common ID plays without it
+	s.open = false;
+	radio_req_dpmr_settings(&s);
+	dfar_begin(cc, false, DPMR_ISF_ID(9), DPMR_ISF_ID(DPMR_CID_ALL));
+	dfar_key();
+	run(800);
+	CHECK((v->flags & RADIO_DPMR_PLAYED) && v->dst == DPMR_ISF_ID(DPMR_CID_ALL));
+	dfar_unkey();
+
+	// Another channel code: not taken, counted
+	radio_dpmr_stats(&st);
+	uint32_t calls = st.air.rx_calls;
+	dfar_begin((uint8_t)((cc + 1) % 64), false, DPMR_ISF_ID(1), DPMR_ISF_ID(1));
+	dfar_key();
+	run(800);
+	CHECK(sm.view.state == RS_IDLE);
+	dfar_unkey();
+	radio_dpmr_stats(&st);
+	CHECK(st.air.rx_calls == calls && st.cc_rejects > 0);
+	// ... until the channel code is set to it
+	s.cc_set = true;
+	s.cc = (uint8_t)((cc + 1) % 64);
+	radio_req_dpmr_settings(&s);
+	CHECK(v->cc == s.cc && !(v->flags & RADIO_DPMR_CC_AUTO));
+	dfar_key();
+	run(800);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_DPMR_PLAYED));
+	dfar_unkey();
+	dfar_stop();
+	radio_req_dpmr_settings(&dpmr_default_set);
+}
+
+static void test_dpmr_tx(void)
+{
+	radio_dpmr_stats_t st;
+	const radio_dpmr_view_t *v = &sm.view.dpmr;
+	radio_dpmr_settings_t s = dpmr_default_set;
+	const uint8_t cc = dpmr_cc_auto(DPMR_TEST_HZ, false), cc_b = dpmr_cc_auto(DPMR_TEST_HZ, true);
+	uint32_t own = dpmr_own_decode(NULL, -1, own_dmr_id);
+
+	setup_codeplug_dpmr();
+	start();
+	radio_req_dpmr_settings(&dpmr_default_set);
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	dfar_begin(cc, false, DPMR_ISF_ID(1), DPMR_ISF_ID(1));
+	run(100);
+
+	// PTT: keyed on the channel's TX frequency at 12.5 kHz, its power, no tone; the provider starts inside the key
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.keyed && fair[0].on && fair[0].begins == 1);
+	CHECK(hw.tx_hz == DPMR_TEST_HZ && hw.tx_bw == RADIO_BW_12K5 && hw.tx_tone.type == TONE_NONE && hw.tx_power == 2);
+	CHECK(hw.led[LED_RED] && v->tx != AIR_TX_IDLE);
+	run(1500);
+	CHECK(sm.view.state == RS_TX && fair[0].underruns == 0);
+	// The far radio hears the call from its header: the Common ID's address both ways; its voice is the encoder's
+	CHECK(dfar_heard.starts == 1 && dfar_heard.ends == 0 && !dfar_heard.call.late && dfar_heard.call.have_ids);
+	CHECK(dfar_heard.call.own == DPMR_ISF_ID(1) && dfar_heard.call.called == DPMR_ISF_ID(1) &&
+	      dfar_heard.call.mode == DPMR_MODE_VOICE);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_TX && hw.keyed);	// the superframe on air is finished first, then the end frame
+	run(800);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_off_calls == 1 && !hw.led[LED_RED]);
+	CHECK(v->tx == AIR_TX_IDLE && dfar_heard.ends == 1 && dfar_heard.voice >= 60 && dfar_heard.enc >= 40);
+	CHECK(dfar_heard.voice % 16 == 0);	// whole superframes: 4 frames of 4 voice frames
+	CHECK(fair[0].keyed_violations == 0 && fair[0].underruns == 0);
+	radio_dpmr_stats(&st);
+	CHECK(st.air.tx_calls == 1 && st.air.tx_underruns == 0 && st.air.tx_syms > 0);
+
+	// 24-bit addresses: the radio's own (the DMR ID as a dialed number) calls every station on the group B code;
+	// settings sent while transmitting are in force for the next transmission
+	req(RREQ_PTT, 1);
+	run(100);
+	s.csf = true;
+	radio_req_dpmr_settings(&s);
+	run(600);
+	CHECK(dfar_heard.call.own == DPMR_ISF_ID(1));	// this one goes on as it began
+	req(RREQ_PTT, 0);
+	run(800);
+	CHECK(sm.view.state == RS_IDLE && (v->flags & RADIO_DPMR_CSF) && v->cc == cc_b && v->own == own && v->talk == DPMR_ID_ALL);
+	dfar_begin(cc_b, true, 0x1B91FDu, own);
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(dfar_heard.starts == 1 && dfar_heard.call.own == own && dfar_heard.call.called == DPMR_ID_ALL);
+	req(RREQ_PTT, 0);
+	run(800);
+	// ... and a called and an own ID of the settings
+	s.called = 0x1B91FDu;
+	s.own = 0xAAFDBBu;
+	radio_req_dpmr_settings(&s);
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(dfar_heard.starts == 2 && dfar_heard.call.own == 0xAAFDBBu && dfar_heard.call.called == 0x1B91FDu);
+	req(RREQ_PTT, 0);
+	run(800);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	// A call to our own ID plays, one to another station does not
+	dfar_begin(cc_b, true, 0x1B91FDu, 0xAAFDBBu);
+	dfar_key();
+	run(800);
+	CHECK((v->flags & RADIO_DPMR_PLAYED) && v->src == 0x1B91FDu && v->dst == 0xAAFDBBu);
+	dfar_unkey();
+	dfar_begin(cc_b, true, 0x1B91FDu, 0x123456u);
+	dfar_key();
+	run(800);
+	CHECK((v->flags & RADIO_DPMR_RX) && !(v->flags & RADIO_DPMR_PLAYED));
+	dfar_unkey();
+	radio_req_dpmr_settings(&dpmr_default_set);
+
+	// A provider that receives dPMR only: PTT refused before anything is queued
+	air_fit2400[0] = AIR_FIT_RX | AIR_FIT_SOFT;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 2);
+	uint32_t keyed = (uint32_t)hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed &&
+	      hw.tx_calls == (int)keyed && fair[0].qn == 0);
+	req(RREQ_PTT, 0);
+	run(50);
+	// ... and one that gives it nothing: no engine, refused
+	air_fit2400[0] = 0;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!radio_dpmr_running() && v->fit == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(50);
+	air_fit2400[0] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_dpmr_running());
+
+	// The time-out: cut at once, the transmitter off, denied until PTT is released
+	uint32_t offs = (uint32_t)hw.tx_off_calls;
+	req(RREQ_PTT, 1);
+	run(181000);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT && !hw.keyed && hw.tx_off_calls == (int)offs + 1);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && v->tx == AIR_TX_IDLE && fair[0].keyed_violations == 0);
+	dfar_stop();
+}
+
+static void test_dpmr_mode(void)
+{
+	settings_t set;
+	radio_dpmr_settings_t s;
+
+	setup_codeplug_dpmr();
+	start();
+	radio_req_dpmr_settings(&dpmr_default_set);
+	// The VFO in dPMR through the mode request: its own mode, the engine running
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, DPMR_TEST_HZ);
+	req(RREQ_MODE, RADIO_MODE_DPMR);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DPMR && radio_dpmr_running() && hw_mode == RADIO_MODE_DMR);
+	CHECK(!(sm.view.temp & RADIO_TEMP_MODE));
+	// The settings from the debug link, as a channel's block: 24-bit addresses, code 23, squelch open, called
+	// 0x1B91FD, own 0xAAFDBB
+	static const uint8_t op[] = { 0x07, 23, 5, 0xFD, 0x91, 0x1B, 0xBB, 0xFD, 0xAA };
+	CHECK(debuglink_radio_feature_op(DL_OP_DPMR, op, sizeof op) == DL_ST_OK);
+	radio_dpmr_settings(&s);
+	CHECK(s.csf && s.cc_set && s.cc == 23 && s.open && s.cid == 5 && s.called == 0x1B91FDu && s.own == 0xAAFDBBu);
+	CHECK(radio_dpmr_running() && sm.view.dpmr.cc == 23 && sm.view.dpmr.talk == 0x1B91FDu && sm.view.dpmr.own == 0xAAFDBBu);
+	static const uint8_t bad_cc[] = { 0x02, 64, 1, 0, 0, 0, 0, 0, 0 }, bad_cid[] = { 0x00, 0, 0, 0, 0, 0, 0, 0, 0 },
+			     bad_flag[] = { 0x08, 0, 1, 0, 0, 0, 0, 0, 0 };
+	CHECK(debuglink_radio_feature_op(DL_OP_DPMR, bad_cc, sizeof bad_cc) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_DPMR, bad_cid, sizeof bad_cid) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_DPMR, bad_flag, sizeof bad_flag) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_DPMR, op, 8) == DL_ST_BAD_ARG);
+	CHECK(debuglink_is_feature_op(DL_OP_DPMR));
+	radio_req_dpmr_settings(&dpmr_default_set);
+	// The debug link's mode request takes dPMR too
+	static const uint8_t to_fm[] = { RADIO_MODE_FM, 0xFF, 0 }, to_dpmr[] = { RADIO_MODE_DPMR, 0xFF, 0 },
+			     past[] = { RADIO_MODE_DPMR + 1, 0xFF, 0 };
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, to_fm, sizeof to_fm) == DL_ST_OK);
+	run(20);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !radio_dpmr_running());
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, to_dpmr, sizeof to_dpmr) == DL_ST_OK);
+	run(20);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DPMR && radio_dpmr_running());
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, past, sizeof past) == DL_ST_BAD_ARG);
+	CHECK(strstr(build_modes_now(), "DPMR_ADDR,") != NULL && strstr(build_modes_now(), "DPMR,") == NULL);
+	// Saved with the VFO, back after a restart
+	run(5000);
+	settings_read(&set);
+	CHECK(settings_vfo_mode(&set) == RADIO_MODE_DPMR);
+	boot();
+	if (!sm.view.vfo)
+		req(RREQ_VFO, 1);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DPMR && radio_dpmr_running() && sm.view.vfo_drop == 0);
+	// To NXDN and back: one engine at a time in the same memory
+	req(RREQ_MODE, RADIO_MODE_NXDN);
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running() && !radio_dpmr_running());
+	req(RREQ_MODE, RADIO_MODE_DPMR);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DPMR && radio_dpmr_running() && !radio_nxdn_running());
+	// To FM: the engine closes, the audio stream stops
+	req(RREQ_MODE, RADIO_MODE_FM);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !radio_dpmr_running() && hw_mode == RADIO_MODE_FM && !aud.started);
+	CHECK(!(sm.view.dpmr.flags & RADIO_DPMR_ON));
+	// A board whose air interface carries no dPMR: the mode is refused, and the editor is not offered it
+	air_nofit = true;
+	req(RREQ_MODE, RADIO_MODE_DPMR);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !radio_dpmr_running());
+	CHECK(strstr(build_modes_now(), "DPMR_ADDR,") == NULL);
+	air_nofit = false;
+	// On a channel: a temporary change
+	req(RREQ_VFO, 0);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_MODE, RADIO_MODE_DPMR);
+	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DPMR && (sm.view.temp & RADIO_TEMP_MODE) && radio_dpmr_running());
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !radio_dpmr_running());
+}
+
+// A stored dPMR channel (kind 7): the safe stand-in becomes dPMR and runs on its tag's block, not on the settings
+static void test_dpmr_stored(void)
+{
+	static char buf[4096];
+	const radio_dpmr_view_t *v = &sm.view.dpmr;
+	const dpmr_chan_t dc = { .csf = true, .cc_set = true, .cc = 41, .cid = 1, .called = 0x1B91FDu, .own = 0xAAFDBBu };
+
+	setup_codeplug_dpmr();
+	add(3, "dPMR chan", DPMR_TEST_HZ, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_DPMR;
+	chans[3].system = 0xFF;
+	dpmr_chan_encode(&dc, stored_dpmr[3]);
+	start();
+	radio_req_dpmr_settings(&dpmr_default_set);
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_DPMR && sm.view.ch.kind == CODEPLUG_KIND_DPMR);
+	CHECK(hw_mode == RADIO_MODE_DMR && hw.rx_bw == RADIO_BW_12K5 && radio_dpmr_running() && !sm.dmr_running);
+	CHECK((v->flags & (RADIO_DPMR_CSF | RADIO_DPMR_CC_AUTO | RADIO_DPMR_OPEN)) == RADIO_DPMR_CSF && v->cc == 41 &&
+	      v->talk == 0x1B91FDu && v->own == 0xAAFDBBu);
+	dpmr_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "dpmr.csf=0\n") != NULL);	// the settings are not what runs
+	CHECK(strstr(buf, "dpmr.run.csf=1\ndpmr.run.cc=41\ndpmr.run.cc_auto=0\n") != NULL);
+	// PTT calls the channel's called ID from its own
+	dfar_begin(41, true, 0x1B91FDu, 0xAAFDBBu);
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(dfar_heard.starts == 1 && dfar_heard.call.own == 0xAAFDBBu && dfar_heard.call.called == 0x1B91FDu);
+	req(RREQ_PTT, 0);
+	run(800);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	// The radio-wide own ID where the channel names none
+	chans[3].name[0] = 'D';
+	stored_dpmr[3][6] = stored_dpmr[3][7] = stored_dpmr[3][8] = 0;
+	stored_dpmr_own[0] = 0x56;
+	stored_dpmr_own[1] = 0x34;
+	stored_dpmr_own[2] = 0x12;
+	req(RREQ_RELOAD, 0);
+	run(50);
+	CHECK(radio_dpmr_running() && v->own == 0x123456u);
+	// A board without dPMR: the channel stays the stand-in, parked: no engine, PTT refused
+	dfar_stop();
+	air_nofit = true;
+	req(RREQ_RELOAD, 0);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.kind == CODEPLUG_KIND_DPMR && !radio_dpmr_running());
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(50);
+	air_nofit = false;
+}
+
+#if FAKE_MODEM_VOICE
+// A modem that plays the voice itself and can take frames from the MCU (play hooks, mv_* above; the vocoder inside a
+// baseband chip): a dPMR call's frames go to it, and on transmit every voice frame on air is its encoder's
+static void test_modem_voice_dpmr(void)
+{
+	const radio_dpmr_view_t *v = &sm.view.dpmr;
+	radio_dpmr_stats_t st;
+	const uint8_t cc = dpmr_cc_auto(DPMR_TEST_HZ, false);
+	int begins0, ends0;
+
+	mv_modem = sim_modem;
+	mv_modem.play_begin = mv_begin;
+	mv_modem.play_frame = mv_frame;
+	mv_modem.play_end = mv_end;
+	board.dmr = &mv_modem;
+	setup_codeplug_dpmr();
+	start();
+	radio_req_dpmr_settings(&dpmr_default_set);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DPMR && radio_dpmr_running() && !hw.audio);
+	run(300);
+	begins0 = mv_begins;
+	ends0 = mv_ends;
+	mv_frames = 0;
+	nfar_next = 0;
+	dfar_begin(cc, false, DPMR_ISF_ID(1), DPMR_ISF_ID(1));
+	dfar_key();
+	run(1500);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_DPMR_PLAYED) && hw.led[LED_GREEN] && hw.audio);
+	CHECK(mv_begins == begins0 + 1 && mv_ends == ends0 && mv_frames >= 30);
+	dfar_unkey();
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && mv_ends == ends0 + 1);
+	radio_dpmr_stats(&st);
+	CHECK(st.modem_frames == (uint32_t)mv_frames && st.modem_refused == 0);
+
+	// Transmit: the modem's encoder runs from the key-up to the end, and every voice frame on air is its
+	mv_modem.rec_begin = mv_rec_begin;
+	mv_modem.rec_frame = mv_rec_frame;
+	mv_modem.rec_end = mv_rec_end;
+	run(300);
+	radio_dpmr_stats(&st);
+	uint32_t filler0 = st.air.tx_filler;
+	int rec_begins0 = mv_rec_begins, rec_ends0 = mv_rec_ends, rec_frames0 = mv_rec_frames;
+	mv_rec_end_keyed = false;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && mv_rec_begins == rec_begins0 + 1 && mv_rec_ends == rec_ends0 &&
+	      mv_rec_frames >= rec_frames0 + 30);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state != RS_IDLE; i++)
+		run(5);
+	radio_dpmr_stats(&st);
+	CHECK(sm.view.state == RS_IDLE && mv_rec_ends == rec_ends0 + 1 && !mv_rec_end_keyed &&
+	      st.modem_tx_frames == (uint32_t)(mv_rec_frames - rec_frames0) && st.air.tx_filler == filler0);
+	CHECK(dfar_heard.starts == 1 && dfar_heard.ends == 1 && dfar_heard.voice >= 30);
+	dfar_stop();
+	mv_modem.rec_begin = NULL;
+	mv_modem.rec_frame = NULL;
+	mv_modem.rec_end = NULL;
+	board.dmr = &sim_modem;
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
+static void test_dpmr(void)
+{
+	test_dpmr_rx();
+	test_dpmr_tx();
+	test_dpmr_mode();
+	test_dpmr_stored();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+	if (radio_dpmr_running())
+		radio_dpmr_end();
+}
 #endif
 
 #if CONFIG_YSF
@@ -14029,6 +14590,9 @@ static void air_step(void)
 #endif
 #if CONFIG_NXDN
 	nfar_step();
+#endif
+#if CONFIG_DPMR
+	dfar_step();
 #endif
 #if CONFIG_YSF
 	yfar_step();
@@ -16948,6 +17512,9 @@ static bool air_now_running(uint8_t mode)
 #if CONFIG_YSF
 	case RADIO_MODE_YSF: return radio_ysf_running();
 #endif
+#if CONFIG_DPMR
+	case RADIO_MODE_DPMR: return radio_dpmr_running();
+#endif
 #if CONFIG_NXDN
 	case RADIO_MODE_NXDN: return radio_nxdn_running();
 #endif
@@ -17040,6 +17607,9 @@ int main(void)
 	test_modem_voice();
 #if CONFIG_NXDN
 	test_modem_voice_nxdn();
+#endif
+#if CONFIG_DPMR
+	test_modem_voice_dpmr();
 #endif
 #if CONFIG_YSF
 	test_modem_voice_ysf();
@@ -17228,6 +17798,10 @@ int main(void)
 #if CONFIG_NXDN
 	test_nxdn();
 	test_air_retry(RADIO_MODE_NXDN);
+#endif
+#if CONFIG_DPMR
+	test_dpmr();
+	test_air_retry(RADIO_MODE_DPMR);
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();

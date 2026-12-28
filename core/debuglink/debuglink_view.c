@@ -65,7 +65,7 @@ static const char *state_key(uint8_t s)
 // The channel's mode (radio_mode_t) as the view names it
 static const char *mode_key(uint8_t m)
 {
-	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf" };
+	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf", "dpmr" };
 	return m < sizeof(names) / sizeof(names[0]) ? names[m] : "?";
 }
 
@@ -907,6 +907,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_YSF_ROOMS:
 		debuglink_view_ysf_rooms(t);
+		break;
+	case DL_VIEW_DPMR:
+		debuglink_view_dpmr(v, t);
 		break;
 	case DL_VIEW_DMRIP:
 #if CONFIG_DEBUGLINK_DMRIP

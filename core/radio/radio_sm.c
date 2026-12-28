@@ -133,6 +133,16 @@ static inline bool nxdn_ok(void)
 #endif
 }
 
+// dPMR on this board: built, and the air interface receives or transmits it
+static inline bool dpmr_ok(void)
+{
+#if CONFIG_DPMR
+	return radio_dpmr_fits();
+#else
+	return false;
+#endif
+}
+
 // YSF on this board: built, and the air interface receives or transmits it
 static inline bool ysf_ok(void)
 {
@@ -147,7 +157,7 @@ static inline bool ysf_ok(void)
 static inline bool air_mode(uint8_t mode)
 {
 	return (CONFIG_P25 && mode == RADIO_MODE_P25) || (CONFIG_NXDN && mode == RADIO_MODE_NXDN) ||
-	       (CONFIG_YSF && mode == RADIO_MODE_YSF);
+	       (CONFIG_YSF && mode == RADIO_MODE_YSF) || (CONFIG_DPMR && mode == RADIO_MODE_DPMR);
 }
 // What a scan stop hears of an air mode's call (air_heard)
 enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
@@ -499,6 +509,11 @@ bool radio_view_wakes(const radio_view_t *v)
 			return (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
 		}
 #endif
+#if CONFIG_DPMR
+		if (v->ch.mode == RADIO_MODE_DPMR) {
+			return (v->dpmr.flags & RADIO_DPMR_PLAYED) != 0;
+		}
+#endif
 #if CONFIG_APRS_RX
 		if (aprs_muted(v)) {
 			return false;
@@ -837,7 +852,7 @@ static bool parked(const channel_t *ch)
 	if (ch->kind == CODEPLUG_KIND_DMR_AES)
 		return ch->mode != RADIO_MODE_DMR;
 	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
-	       ch->mode != RADIO_MODE_YSF;
+	       ch->mode != RADIO_MODE_YSF && ch->mode != RADIO_MODE_DPMR;
 }
 
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
@@ -854,6 +869,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
 #endif
 #if CONFIG_YSF
 	radio_ysf_take(ch);
+#endif
+#if CONFIG_DPMR
+	radio_dpmr_take(ch);
 #endif
 	return true;
 }
@@ -895,6 +913,14 @@ static void outputs(radio_sm_t *sm)
 #if CONFIG_YSF
 	if (sm->view.ch.mode == RADIO_MODE_YSF && !tx && sm->view.state == RS_RX &&
 	    (sm->view.ysf.flags & RADIO_YSF_PLAYED) != 0) {
+		green = true;
+		digital_rx = true;
+		open = radio_air_voice_modem();	// the modem's voice reaches the speaker through the board's path
+	}
+#endif
+#if CONFIG_DPMR
+	if (sm->view.ch.mode == RADIO_MODE_DPMR && !tx && sm->view.state == RS_RX &&
+	    (sm->view.dpmr.flags & RADIO_DPMR_PLAYED) != 0) {
 		green = true;
 		digital_rx = true;
 		open = radio_air_voice_modem();	// the modem's voice reaches the speaker through the board's path
@@ -1861,7 +1887,8 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_RX_ONLY;
 	}
 	if (ch->mode == RADIO_MODE_DMR ? !CONFIG_DMR : ch->mode == RADIO_MODE_P25 ? !CONFIG_P25 :
-	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : ch->mode == RADIO_MODE_YSF ? !CONFIG_YSF : !CONFIG_FM) {
+	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : ch->mode == RADIO_MODE_YSF ? !CONFIG_YSF :
+	    ch->mode == RADIO_MODE_DPMR ? !CONFIG_DPMR : !CONFIG_FM) {
 		return TXDENY_MODE;
 	}
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
@@ -7300,10 +7327,36 @@ static uint16_t air_number(const radio_sm_t *sm)
 // --- Air-framed modes (P25, NXDN, YSF): their modules (radio_p25.c, radio_nxdn.c, radio_ysf.c) run the engine and the voice; here, when
 // it runs and the transmitter, the same for each (radio_air.h). One runs at a time ---
 
+#if CONFIG_DPMR
+// dPMR is the mode whose engine runs, or the channel's when none runs
+static bool dpmr_now(const radio_sm_t *sm)
+{
+#if CONFIG_P25
+	if (radio_p25_running()) {
+		return false;
+	}
+#endif
+#if CONFIG_YSF
+	if (radio_ysf_running()) {
+		return false;
+	}
+#endif
+	if (radio_nxdn_running()) {
+		return false;
+	}
+	return radio_dpmr_running() || sm->view.ch.mode == RADIO_MODE_DPMR;
+}
+#endif
+
 #if CONFIG_NXDN
 // NXDN is the mode whose engine runs, or the channel's when none runs
 static bool nxdn_now(const radio_sm_t *sm)
 {
+#if CONFIG_DPMR
+	if (radio_dpmr_running()) {
+		return false;
+	}
+#endif
 #if CONFIG_P25
 	if (radio_p25_running()) {
 		return false;
@@ -7322,6 +7375,11 @@ static bool nxdn_now(const radio_sm_t *sm)
 // YSF is the mode whose engine runs, or the channel's when none runs
 static bool ysf_now(const radio_sm_t *sm)
 {
+#if CONFIG_DPMR
+	if (radio_dpmr_running()) {
+		return false;
+	}
+#endif
 #if CONFIG_P25
 	if (radio_p25_running()) {
 		return false;
@@ -7339,6 +7397,11 @@ static bool ysf_now(const radio_sm_t *sm)
 static const radio_air_ops_t *air_ops(const radio_sm_t *sm)
 {
 	(void)sm;
+#if CONFIG_DPMR
+	if (dpmr_now(sm)) {
+		return &radio_dpmr_air;
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		return &radio_ysf_air;
@@ -7370,12 +7433,20 @@ static bool air_running(void)
 #if CONFIG_YSF
 	on = on || radio_ysf_running();
 #endif
+#if CONFIG_DPMR
+	on = on || radio_dpmr_running();
+#endif
 	return on;
 }
 
 // The engine's view into the radio view. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
+#if CONFIG_DPMR
+	if (dpmr_now(sm)) {
+		return radio_dpmr_poll(&sm->view.dpmr);
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		return radio_ysf_poll(&sm->view.ysf);
@@ -7396,6 +7467,11 @@ static bool air_poll(radio_sm_t *sm)
 // A call on the channel (our NAC or RAN): it shows as a reception, whether or not it plays
 static bool air_rx(const radio_sm_t *sm)
 {
+#if CONFIG_DPMR
+	if (dpmr_now(sm)) {
+		return (sm->view.dpmr.flags & RADIO_DPMR_RX) != 0;
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		return (sm->view.ysf.flags & RADIO_YSF_RX) != 0;
@@ -7420,6 +7496,14 @@ static bool air_rx(const radio_sm_t *sm)
 static uint8_t air_heard(const radio_sm_t *sm)
 {
 	bool rx = false, played = false, pending = false;
+#if CONFIG_DPMR
+	if (dpmr_now(sm)) {
+		const radio_dpmr_view_t *v = &sm->view.dpmr;
+		rx = (v->flags & RADIO_DPMR_RX) != 0;
+		played = (v->flags & RADIO_DPMR_PLAYED) != 0;
+		pending = (v->flags & RADIO_DPMR_IDS) == 0;	// a late entry: its addresses come with the superframe
+	} else
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		const radio_ysf_view_t *v = &sm->view.ysf;
@@ -7460,6 +7544,13 @@ static void air_begin(radio_sm_t *sm, uint32_t now_ms)
 		sm->air_retry_ms = 0;
 		return;		// the receiver is on another channel's frequency
 	}
+#if CONFIG_DPMR
+	if (sm->view.ch.mode == RADIO_MODE_DPMR) {
+		ok = radio_dpmr_begin(&sm->view.ch, air_number(sm));
+		fits = radio_dpmr_fits();
+		radio_dpmr_poll(&sm->view.dpmr);
+	} else
+#endif
 #if CONFIG_YSF
 	if (sm->view.ch.mode == RADIO_MODE_YSF) {
 		ok = radio_ysf_begin(&sm->view.ch, air_number(sm));
@@ -7513,6 +7604,9 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_YSF
 	radio_ysf_end();
 #endif
+#if CONFIG_DPMR
+	radio_dpmr_end();
+#endif
 	if (sm->air_keyed) {
 		sm->air_keyed = false;
 		board.radio->tx_off();
@@ -7533,6 +7627,10 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_YSF
 	sm->view.ysf.flags &= (uint8_t)~(RADIO_YSF_ON | RADIO_YSF_RX | RADIO_YSF_PLAYED);
 	sm->view.ysf.tx = AIR_TX_IDLE;
+#endif
+#if CONFIG_DPMR
+	sm->view.dpmr.flags &= (uint8_t)~(RADIO_DPMR_ON | RADIO_DPMR_RX | RADIO_DPMR_PLAYED);
+	sm->view.dpmr.tx = AIR_TX_IDLE;
 #endif
 }
 
@@ -7591,6 +7689,12 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 // The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET, RREQ_YSF_SET): the engine takes them now
 static void air_apply(radio_sm_t *sm)
 {
+#if CONFIG_DPMR
+	if (dpmr_now(sm)) {
+		radio_dpmr_apply(&sm->view.ch, air_number(sm));
+		return;
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		radio_ysf_apply(&sm->view.ch, air_number(sm));
@@ -7867,6 +7971,12 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_NXDN
 	if (sm->view.ch.mode == RADIO_MODE_NXDN && !sm->codec) {
+		deny(sm, TXDENY_NO_CODEC);	// its voice is the DMR vocoder's
+		return;
+	}
+#endif
+#if CONFIG_DPMR
+	if (sm->view.ch.mode == RADIO_MODE_DPMR && !sm->codec) {
 		deny(sm, TXDENY_NO_CODEC);	// its voice is the DMR vocoder's
 		return;
 	}
@@ -8651,7 +8761,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 		v.mode == RADIO_MODE_FM && (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM :
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
 		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN :
-		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF : VFO_MODE_DEFAULT;
+		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF :
+		v.mode == RADIO_MODE_DPMR && dpmr_ok() ? RADIO_MODE_DPMR : VFO_MODE_DEFAULT;
 	if (sm->vfo_ch.mode != v.mode) {
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
 	}
@@ -9254,6 +9365,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 #if CONFIG_YSF
 	radio_ysf_settings(&h->ysf);
 #endif
+#if CONFIG_DPMR
+	radio_dpmr_settings(&h->dpmr);
+#endif
 	uint16_t count = d->count;
 	memset(d, 0, sizeof(*d));
 	d->count = count;
@@ -9330,6 +9444,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 #if CONFIG_YSF
 	radio_ysf_set_settings(&h->ysf);
 #endif
+#if CONFIG_DPMR
+	radio_dpmr_set_settings(&h->dpmr);
+#endif
 	if ((st->vfo && VFO_AVAILABLE) || !sm->have_channels) {
 		if (VFO_AVAILABLE) {
 			enter_vfo(sm, now_ms);
@@ -9356,6 +9473,12 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		radio_ysf_apply(&sm->view.ch, air_number(sm));
 	}
 	radio_ysf_poll(&sm->view.ysf);
+#endif
+#if CONFIG_DPMR
+	if (radio_dpmr_running()) {
+		radio_dpmr_apply(&sm->view.ch, air_number(sm));
+	}
+	radio_dpmr_poll(&sm->view.dpmr);
 #endif
 	persist(sm, now_ms);
 	settings_stats_t ss;
@@ -9621,6 +9744,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_YSF
 	radio_ysf_init();
+#endif
+#if CONFIG_DPMR
+	radio_dpmr_init();
 #endif
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
@@ -10225,6 +10351,8 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 		return nxdn_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_YSF:
 		return ysf_ok() && !radio_listen_band(sm->view.ch.rx_hz);
+	case RADIO_MODE_DPMR:
+		return dpmr_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	default:
 		return false;
 	}
@@ -10392,6 +10520,18 @@ static void nxdn_set_request(radio_sm_t *sm, uint32_t now_ms)
 		air_begin(sm, now_ms);		// not running at the old rate: perhaps at the new one
 	}
 	radio_nxdn_poll(&sm->view.nxdn);	// the settings in the view now, running or not
+	changed(sm);
+}
+#endif
+
+#if CONFIG_DPMR
+// The same for dPMR
+static void dpmr_set_request(radio_sm_t *sm)
+{
+	if (radio_dpmr_running()) {
+		radio_dpmr_apply(&sm->view.ch, air_number(sm));
+	}
+	radio_dpmr_poll(&sm->view.dpmr);	// the settings in the view now, running or not
 	changed(sm);
 }
 #endif
@@ -10639,6 +10779,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_NXDN
 	case RREQ_NXDN_SET: nxdn_set_request(sm, now_ms); break;
+#endif
+#if CONFIG_DPMR
+	case RREQ_DPMR_SET: dpmr_set_request(sm); break;
 #endif
 #if CONFIG_YSF
 	case RREQ_YSF_SET: ysf_set_request(sm, now_ms); break;

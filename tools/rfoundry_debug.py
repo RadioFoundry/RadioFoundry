@@ -15,12 +15,14 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ [TX_MHZ], power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf the channel's mode for now (the VFO's own in the VFO)
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf|dpmr  the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
                                  [unit_id=N] [emergency=0|1]
                                                 the NXDN settings (CONFIG_NXDN; RAM only, view section nxdn)
+    rfoundry_debug.py radio dpmr [cc=N|auto] [addr=cid|24] [cid=N] [called=N] [own=N] [squelch=id|cc]
+                                                the dPMR settings (CONFIG_DPMR; RAM only, view section dpmr)
     rfoundry_debug.py radio ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [vw=on|off] [eq=on|off] [tone=on|off]
                                 [dcs=on|off]    the YSF DG-IDs and voice sent, VW or DN (CONFIG_YSF; RAM only, view section ysf)
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
@@ -260,7 +262,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
                  "ysf_rooms", "bt", "fota", "aprs_rx", "dmr_modem", "p25_p2", "radio_set",
-                 "net_tcp", "board_more"]
+                 "net_tcp", "board_more", "dpmr"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -287,8 +289,9 @@ OP_P25 = 42
 OP_NXDN = 43
 OP_DMR_FOCUS = 44
 OP_YSF = 45
+OP_DPMR = 47
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "dpmr": 5}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
 OP_PA_SWEEP = 39
@@ -1611,7 +1614,7 @@ class DebugLink:
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf" / "dpmr"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -1665,6 +1668,28 @@ class DebugLink:
                "emergency": v["nxdn.tx_emergency"] == "1"}
         cur.update(kw)
         self.nxdn_settings(**cur)
+
+    def dpmr_settings(self, csf=False, cc=None, open=False, cid=1, called=0, own=0):
+        """The dPMR settings (RADIO op 47; debuglink.md 3.8; RAM only, the dpmr view section shows them), as a
+        channel's block (dpmr-codeplug.md 2): csf 24-bit addresses (else a Common ID), cc the channel code 0..63
+        (None: from the frequency), open plays every call of the channel code, cid the Common ID 1..255, called and
+        own the 24-bit addresses (0: every station, the radio's own)."""
+        if not ((cc is None or 0 <= cc <= 63) and 1 <= cid <= 255 and 0 <= called <= 0xFFFFFF and 0 <= own <= 0xFFFFFF):
+            raise ValueError("dpmr_settings: cc 0..63, cid 1..255, addresses 24 bits")
+        flags = (1 if csf else 0) | (0 if cc is None else 2) | (4 if open else 0)
+        self.radio(OP_DPMR, struct.pack("<BBB", flags, cc or 0, cid) + called.to_bytes(3, "little") +
+                   own.to_bytes(3, "little"))
+
+    def dpmr_settings_update(self, **kw):
+        """dpmr_settings with the RAM settings (the dpmr view section) changed only where kw says."""
+        v = self.view(["dpmr"])
+        if v.get("dpmr.built") != "1":
+            raise DebugLinkError("unavailable")
+        cur = {"csf": v["dpmr.csf"] == "1", "cc": int(v["dpmr.cc"]) if v["dpmr.cc_set"] == "1" else None,
+               "open": v["dpmr.open"] == "1", "cid": int(v["dpmr.cid"]), "called": int(v["dpmr.called"]),
+               "own": int(v["dpmr.own"])}
+        cur.update(kw)
+        self.dpmr_settings(**cur)
 
     def ysf_settings(self, tx_dgid=0, rx_dgid=0, bench=None, vw=None):
         """The YSF DG-IDs (RADIO op 45; debuglink.md 3.8; RAM only, the ysf view section shows them): sent and heard,
@@ -2249,6 +2274,9 @@ class ItemRecorder(DebugLink):
     def nxdn_settings_update(self, **kw):
         self.nxdn_settings(**kw)
 
+    def dpmr_settings_update(self, **kw):
+        self.dpmr_settings(**kw)
+
     def ysf_settings_update(self, **kw):
         if kw.get("bench") is not None:
             raise DebugLinkError("a detour can't change the soft modem's bench options (eq, tone, dcs)")
@@ -2432,7 +2460,7 @@ def cmd_radio(link, a):
         link.vibrate(args[0] if args else "message")
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
-    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf (the VFO's own in the VFO, else temporary)
+    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf|dpmr (the VFO's own in the VFO, else temporary)
         if not args or args[0] not in CHANNEL_MODES:
             raise SystemExit("mode " + "|".join(CHANNEL_MODES))
         link.dmr_fields(mode=args[0])
@@ -2473,6 +2501,21 @@ def cmd_radio(link, a):
             else:
                 raise SystemExit(usage)
         link.nxdn_settings_update(**kw)
+    elif op == "dpmr":                # dpmr [cc=N|auto] [addr=cid|24] [cid=N] [called=N] [own=N] [squelch=id|cc]
+        kw = {}
+        for a in args:
+            k, _, val = a.partition("=")
+            if k == "cc":
+                kw["cc"] = None if val == "auto" else int(val, 0)
+            elif k == "addr" and val in ("cid", "24"):
+                kw["csf"] = val == "24"
+            elif k in ("cid", "called", "own"):
+                kw[k] = int(val, 0)
+            elif k == "squelch" and val in ("id", "cc"):
+                kw["open"] = val == "cc"
+            else:
+                raise SystemExit("dpmr [cc=N|auto] [addr=cid|24] [cid=N] [called=N] [own=N] [squelch=id|cc]")
+        link.dpmr_settings_update(**kw)
     elif op == "ysf":                 # ysf [dgid=N] [tx_dgid=N] [rx_dgid=N]
         kw = {}
         for a in args:
@@ -3766,7 +3809,7 @@ def main(argv=None):
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
                                   "target-clear", "focus", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
-                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
+                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf", "dpmr",
                                   "roam"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")

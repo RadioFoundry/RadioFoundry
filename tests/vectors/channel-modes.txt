@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Test vectors of docs/spec/channel-modes.md, p25-codeplug.md, nxdn-codeplug.md and ysf-codeplug.md, read by the host tests (C) and the Codeplug
+# Test vectors of docs/spec/channel-modes.md, p25-codeplug.md, nxdn-codeplug.md, ysf-codeplug.md and dpmr-codeplug.md, read by the host tests (C) and the Codeplug
 # Editor's tests (JS). One vector a line, fields split on spaces; "-" is no bytes; numbers are hex without 0x.
 #
 # check <name check> <name: the rest of the line>
@@ -125,3 +125,32 @@ ysfcall 5350352F50 SP5/P
 ysfcall 6E3063616C6C -
 ysfcall 4E3043414C4C21 -
 ysfcall 4E3043414C4C2D3132 N0CALL-12
+
+# dpmrchan <block> <1 configured addressing> <1 channel code set> <channel code> <1 squelch open> <Common ID>
+# <called ID> <own ID>: decoding a dPMR channel's block (dpmr-codeplug.md 2)
+dpmrchan - 0 0 0 0 1 0 0
+dpmrchan 00 0 0 0 0 1 0 0
+dpmrchan 000007 0 0 0 0 7 0 0
+dpmrchan 02170A 0 1 17 0 A 0 0
+dpmrchan 0017FF 0 0 0 0 FF 0 0
+dpmrchan 0340 1 0 0 0 1 0 0
+dpmrchan 033F 1 1 3F 0 1 0 0
+dpmrchan 04 0 0 0 1 1 0 0
+dpmrchan F90002 1 0 0 0 2 0 0
+dpmrchan 010001A633 1 0 0 0 1 0 0
+dpmrchan 010001A633F8 1 0 0 0 1 F833A6 0
+dpmrchan 070C0540E201563412 1 1 C 1 5 1E240 123456
+dpmrchan 070C0540E201563412AABB 1 1 C 1 5 1E240 123456
+# dpmrenc <1 configured> <1 code set> <code> <1 open> <Common ID> <called ID> <own ID> <block>: encoding
+dpmrenc 0 0 0 0 1 0 0 000001000000000000
+dpmrenc 0 0 17 0 FF 0 0 0000FF000000000000
+dpmrenc 0 1 40 0 0 0 0 000001000000000000
+dpmrenc 1 1 C 1 5 1E240 123456 070C0540E201563412
+dpmrenc 1 0 0 1 2 F833A6 0 050002A633F8000000
+# dpmrown <record> <DMR ID, decimal> <own ID>: the radio-wide record (dpmr-codeplug.md 1)
+dpmrown - 0 1
+dpmrown - 1234567 1B91FD
+dpmrown - 31234567 1B91FD
+dpmrown 000000 9999999 DF61AF
+dpmrown 5634 7654321 AAFDBB
+dpmrown 563412 1234567 123456

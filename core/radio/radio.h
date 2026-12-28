@@ -42,6 +42,7 @@ typedef struct {
 #include "radio/radio_p25.h"
 #include "radio/radio_nxdn.h"
 #include "radio/radio_ysf.h"
+#include "radio/radio_dpmr.h"
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -593,6 +594,9 @@ typedef struct {
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
 #endif
+#if CONFIG_DPMR
+	radio_dpmr_view_t dpmr;	// dPMR peer to peer (docs/spec/dpmr.md 6): the same
+#endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
 #endif
@@ -756,6 +760,10 @@ void radio_req_p25_settings(const radio_p25_settings_t *s);
 #if CONFIG_NXDN
 // The NXDN settings (RAM only, radio_nxdn.h): the same
 void radio_req_nxdn_settings(const radio_nxdn_settings_t *s);
+#endif
+#if CONFIG_DPMR
+// The dPMR settings (RAM only, radio_dpmr.h): the same
+void radio_req_dpmr_settings(const radio_dpmr_settings_t *s);
 #endif
 #if CONFIG_YSF
 // The YSF settings (RAM only, radio_ysf.h): the same
