@@ -174,6 +174,22 @@ run-dtmf-synth: dtmfSynthTest
 	./dtmfSynthTest
 .PHONY: run-dtmf-synth
 
+# dPMR frames, their FEC and calls through the framer (core/dpmr); the engine on two made-up providers and through
+# the soft modem. CONFIG_NXDN=1 as in every build with dPMR: it gives the soft modem the receive filter for the shaped
+# pulse
+DPMR    := $(CORE)/dpmr/dpmr_frame.c $(CORE)/dpmr/dpmr_rx.c $(CORE)/dpmr/dpmr_call.c
+DPMRENG := $(CORE)/dpmr/dpmr_engine.c $(CORE)/air/air_voice.c $(DPMR) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c
+TESTS   += dpmrTest dpmrEngineTest
+dpmrTest: dpmrTest.c $(DPMR) $(wildcard $(CORE)/dpmr/*.h) $(CORE)/air/air_framer.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dpmrTest.c $(DPMR) $(CORE)/air/air_framer.c
+dpmrEngineTest: dpmrEngineTest.c $(DPMRENG) $(wildcard $(CORE)/dpmr/*.h)
+	$(CC) $(CFLAGS) -DCONFIG_NXDN=1 -I$(ROOT)/hal -Wshadow -o $@ dpmrEngineTest.c $(DPMRENG) -lm
+run: run-dpmr
+run-dpmr: dpmrTest dpmrEngineTest
+	./dpmrTest
+	./dpmrEngineTest > dpmrEngineTest.out || { cat dpmrEngineTest.out; exit 1; }; tail -1 dpmrEngineTest.out
+.PHONY: run-dpmr
+
 # NXDN frames, their FEC and calls through the framer (core/nxdn); the engine on two made-up providers
 NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c
 TESTS   += nxdnTest nxdnEngineTest
