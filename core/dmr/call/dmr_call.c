@@ -2772,6 +2772,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	// A trunked system off a call on the same channel and slot (a lent TSCC slot): that call isn't heard any more
 	bool silenced = cfg->listen.none && !s.cfg.listen.none && s.rx != RXC_NONE;
 	bool target_change = !same_target(cfg->talk_target, s.cfg.talk_target);
+	bool monitor_off = s.cfg.listen.hear_all && !cfg->listen.hear_all;
 
 	if (rf_change && s.configured) {
 		if (s.data_active && s.modem)
@@ -2825,6 +2826,21 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
 	if (s.running && (rf_change || narrowed) && s.modem->rx_call_ended)
 		s.modem->rx_call_ended();
+	if (monitor_off) {
+		s.reply_set = false;
+		if (s.rx == RXC_PLAY) {
+			dmr_lc_t lc;
+			dmr_lc_unpack(s.call_lc, &lc);
+			if (!rx_accept(&lc, s.now)) {
+				dual_flush();
+				if (s.sink && s.sink->end)
+					s.sink->end(s.sink->ctx);
+				// Keep tracking the call without playing it or granting a reply on teardown.
+				s.rx = RXC_OTHER;
+				s.have_index = false;
+			}
+		}
+	}
 	if (!rf_change && s.rx == RXC_OTHER)
 		rx_recheck(s.now);
 }
