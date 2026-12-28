@@ -208,6 +208,9 @@ typedef struct {
 	bool listen_voice;	// a voice call was heard on that slot: receive it with the voice-access flag
 	uint32_t tap_sum[2];	// a checksum of each receive tap area at its last read: only a changed one is decoded
 	uint8_t send_sync;	// dmr_sync_family_t in SEND_DATA_SYNC now, DMR_SYNC_NONE = not known
+	volatile uint8_t evq_head, evq_tail;	// (they fill the gap before evq)
+	// evq (the events, receive's) through last_hdr lend an air session their memory (platform/hrc7000/dmr_glue.c)
+	hrc7000_dmr_evslot_t evq[HRC7000_DMR_EVQ_DEPTH];
 	dmr_tx_burst_t txq[HRC7000_DMR_TXQ_DEPTH];
 	volatile uint8_t txq_head, txq_tail;
 	dmr_tx_burst_t last_hdr;
@@ -229,8 +232,6 @@ typedef struct {
 	// NULL otherwise. The receive interrupt stages, hrc7000_dmr_pop combines
 	dmrSoftComb_t *volatile soft;
 #endif
-	hrc7000_dmr_evslot_t evq[HRC7000_DMR_EVQ_DEPTH];
-	volatile uint8_t evq_head, evq_tail;
 
 	hrc7000_dmr_stats_t st;
 } hrc7000_dmr_t;

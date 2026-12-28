@@ -127,6 +127,13 @@ def talker_alias_on_air(bursts):
     return bytes(chars).decode("latin-1")
 
 
+def ended_on_last_burst(radio):
+    """How many transmissions the driver ended at their last burst instead of waiting for the modem's report
+    (board.sct_tx_early), None on a radio whose modem driver doesn't do that"""
+    n = radio.view(["board", "board_more"]).get("board.sct_tx_early", "")
+    return int(n) if n.isdigit() else None
+
+
 @pytest.mark.feature("dmr_voice")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -151,6 +158,7 @@ def test_dmr_tx_off_air(radio, sdr_bench, pytestconfig):
     radio.reset_counters()
     _, before = radio.counters()
     k0 = radio.view(["dmr"])
+    ended = ended_on_last_burst(radio)
     # waveform: check_tx judges burst on-time, keying ramps, power steps, overlaps and clipping
     with sdr_bench.lease():
         watch = sdr_bench.dmr_watch_start(rdir, freq, PTT_S + 8, cc, waveform=True, floor_db=floor_db)
@@ -161,6 +169,7 @@ def test_dmr_tx_off_air(radio, sdr_bench, pytestconfig):
         sdr_bench.dmr_watch_wait(watch)
     sdr = sdr_bench.dmr_watch_result(watch)
     _, after = radio.counters()
+    now_ended = ended_on_last_burst(radio)
     # An ordinary call keys every burst through idle, never straight from RX (hal_radio_t.dmr_keying; boards
     # without it don't report the key)
     k = radio.view(["dmr"])
@@ -171,6 +180,16 @@ def test_dmr_tx_off_air(radio, sdr_bench, pytestconfig):
         assert direct == 0 and idle > 0, f"ordinary call: {direct} bursts keyed straight from RX, {idle} through idle"
     _report(_tx_checks(sdr, heard, own, target, private, cc, before, after, d.get("dmr.tx_alias", ""), pytestconfig,
                        _limits(radio)), sdr_bench, rdir)
+    # Left to the modem, a call can end with an empty burst after its terminator. The driver does so when a frame was late
+    # or unanswered, which is rare: not in three calls in a row
+    for _ in range(2):
+        if ended is None or now_ended > ended:
+            break
+        with sdr_bench.lease():
+            radio.ptt_for(SOUND_S)
+            radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+        now_ended = ended_on_last_burst(radio)
+    assert ended is None or now_ended > ended, "the driver left three calls' ends to the modem (board.sct_tx_early)"
 
 
 def _sound_carrier(radio, sdr_bench, rdir, freq, cc):
@@ -185,6 +204,13 @@ def _sound_carrier(radio, sdr_bench, rdir, freq, cc):
 def _limits(radio):
     """The radio's board's pass limit overrides (board.toml [hil.limits]), {} for none."""
     return rfoundry_hil.board_hil(rfoundry_hil.board_id(radio.version().get("board"))).get("limits", {})
+
+
+def burst_carrier(sdr):
+    """The bursts' carrier offset in a dmr_watch_result() (median, Hz; corrected by the ppm the capture recorded), None
+    without a burst"""
+    fo = sorted(b["foff_hz"] for b in sdr.get("bursts", []))
+    return fo[len(fo) // 2] if fo else None
 
 
 def _tx_checks(sdr, heard, own, target, private, cc, before, after, alias, pytestconfig, limits=None):
@@ -204,9 +230,8 @@ def _tx_checks(sdr, heard, own, target, private, cc, before, after, alias, pytes
         if fixed:
             warnings.warn(f"the bench modem corrected {fixed} AMBE bits in {frames} frames (overloaded?)")
     max_foff = pytestconfig.getoption("--max-foff")
-    fo = sorted(b["foff_hz"] for b in sdr.get("bursts", []))     # corrected by the ppm the capture recorded
-    if fo:
-        med = fo[len(fo) // 2]
+    med = burst_carrier(sdr)
+    if med is not None:
         c.add(f"|carrier offset| < {max_foff} Hz", abs(med) < max_foff, f"median {med:.0f} Hz")
     tx_calls = after.get("call.tx_calls", 0) - before.get("call.tx_calls", 0)
     c.add("radio: one TX call", tx_calls == 1, f"{tx_calls}")

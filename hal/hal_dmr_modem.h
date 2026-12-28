@@ -82,7 +82,7 @@ typedef enum {
 	DMR_EV_TX_SLOT_ENDED,
 	DMR_EV_TX_REJECTED,	// polite access refused
 	DMR_EV_TX_DONE,		// the last queued burst's slot has ended
-	DMR_EV_SYNC_LOST,	// receiver restarted after a stall
+	DMR_EV_SYNC_LOST,	// receiver restarted: a stall, timing out of step, or no sync behind a call's header
 	// A CACH short LC from a BS (ETSI TS 102 361-1 7.1.4), as the chip assembled it, when it changes: arg = its 28
 	// bits (SLCO, then 3 octets), flags = the CRC-8 received (unchecked). Optional: drivers that can't read it don't
 	DMR_EV_SHORT_LC,
@@ -90,7 +90,8 @@ typedef enum {
 	// (dmrFecRcInfoDecode); flags DMR_RC_EMBEDDED when it was in place of a voice burst F's LC fragment. Optional
 	DMR_EV_RC,
 	// A non-idle burst of the channel's color code that the driver doesn't deliver as DMR_EV_BURST_RX, such as voice of
-	// a call it hasn't joined yet: ts = its slot, 0 if unknown. Optional: a driver that delivers every burst sends none
+	// a call it hasn't joined yet: ts = its slot, 0 if unknown. During an over through a repeater, any sign of the
+	// repeater between our bursts, idle or not. Optional: a driver that delivers every burst sends none
 	DMR_EV_ACTIVITY,
 } dmr_event_kind_t;
 
@@ -236,9 +237,10 @@ typedef struct {
 	void (*pcm_tx)(bool on);
 	// Optional (NULL: can't), a modem with its own vocoder (CAP_MODEM_VOICE): the voice through the MCU (hal_vf_mode_t).
 	// HAL_VF_RELAY, for a role that relays it (the hotspot): the voice bursts it reports carry the frames heard, as a
-	// burst modem's do, and the voice bursts queued go out with their frames, not the encoder's. HAL_VF_CODEC, for
-	// a stack that changes the frames (privacy): the same, and in a call the decoder plays only the frames given to
-	// play_frame, and from tx_begin rec_frame gives the encoder's. HAL_VF_OFF (at start): its own vocoder alone
+	// burst modem's do (silence frames for a call on the slot it isn't locked to, whose voice it doesn't decode), and
+	// the voice bursts queued go out with their frames, not the encoder's. HAL_VF_CODEC, for a stack that changes the
+	// frames (privacy): the same, and in a call the decoder plays only the frames given to play_frame, and from
+	// tx_begin rec_frame gives the encoder's. HAL_VF_OFF (at start): its own vocoder alone
 	void (*voice_frames)(uint8_t mode);
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
 	// The receive filter: -1 = any, else the configured code (the call layer passes nothing else, so a driver that
@@ -280,6 +282,9 @@ typedef struct {
 	// Its DMR_EV_SLOT_TICKs are CACHs heard (a repeater's idle outbound gives it no frames), never slot numbers kept
 	// running on the timing it last had: they keep a repeater up even where its bursts are reported too
 	bool cach_ticks;
+	// Decodes one slot's voice at a time in direct mode: a single frequency repeater's user hears either the talker or
+	// the repeat, whichever the receiver found first, never both (gotchas 14.12)
+	bool rx_one_copy;
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 	// Split duplex (docs/spec/split-duplex.md), all optional (NULL: the driver can't; the role is not offered).
 	// The modem clock: free-running microseconds (wraps), the clock slot_clock is stamped in. RX half and TIME

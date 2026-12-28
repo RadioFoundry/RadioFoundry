@@ -30,8 +30,10 @@ op's disc stream). tools/bench/nxdntool.py disc (the firmware's own soft modem, 
 host) decodes it, the stream averaged down to the modem's rate first (at most 10 samples a symbol). The bench's 4FSK
 slicer (mode fsk4) is not used: at 2400 baud it loses frames of an over the discriminator decodes clean. Pass criteria:
 - one call, RAN TEST_RAN, from TEST_UNIT to group TEST_GROUP;
-- at least as many frames as the over's length gives, less MISSING_FRAMES (80 ms a frame at both rates);
-- voice frames handed on; at most MAX_CRC_FAIL SACCH and FACCH1 CRC failures;
+- at least as many frames as the over's length gives, less MISSING_MS (a frame is 80 ms at 4800 bit/s, 40 ms at 9600);
+- voice frames handed on; the call's release heard; at most MAX_CRC_FAIL SACCH and FACCH1 CRC failures from the call's
+  first frame to its release. The recording is longer than the call, and the decoder takes some of the static around it
+  for frames: those are printed, not counted;
 - on the radio: nxdn.tx_calls one more, no nxdn.tx_underruns.
 Skipped where the radio's air interface can't transmit the rate (`nxdn.fit4800` / `nxdn.fit9600` without TX).
 
@@ -41,6 +43,10 @@ RAN and group, while the bench's fsk4 transmitter plays a call nxdntool.py gen w
 TEST_GROUP, RX_VOICE_FRAMES voice frames). On the radio: one reception more (nxdn.rx_calls) from that unit to that
 group (nxdn.src, nxdn.dst) with that RAN. Skipped where the radio's air interface can't receive the rate (the fit
 without RX: a provider whose receiver needs a 24-symbol sync has none for NXDN's 10-symbol FSW).
+
+test_nxdn_rx_offset[RATE--500|RATE-500] (the same opt-ins): test_nxdn_rx_from_bench's call with the bench's carrier
+RX_OFFSET_HZ below and above --nxdn-mhz (the fsk4 transmitter's offset_hz), the same pass criteria. A bench board
+whose done record doesn't give the offset back skips (bench).
 
 test_nxdn_rx_trunked_channel (the same opt-ins): test_nxdn_rx_from_bench's call at 4800 bit/s with every LICH
 marked RTCH (nxdntool.py gen --rtch), as a trunked system's voice channel sends it. On the radio: one reception more
@@ -85,14 +91,15 @@ import hil_zone
 
 AIR_FIT_RX, AIR_FIT_TX = 0x1, 0x2
 RX_VOICE_FRAMES = 40
+RX_OFFSET_HZ = 500      # the bench's carrier off the channel, as test_dmr_audio_rx_offset's
 FSK4_HEX_MAX = 8192     # symbols the bench takes in the request itself (fsk4_bench.py)
 PTT_S = 3.0
 READY_S = 20.0          # NXDN running and its modem ready (nxdn.ready): a modem that restarts its chip for NXDN takes seconds
 SPEECH_FRAMES = {"9600": 64, "4800": 136}   # voice frames of the recording that fit FSK4_HEX_MAX symbols with the lead
 SPEECH_LATE = 8         # voice frames of a call's start a receiver may miss before its VCALL is in
 PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py)
-FRAME_MS = 80.0
-MISSING_FRAMES = 4      # the decoder's sync takes a frame or two to find the carrier, the release frame ends it
+FRAME_SYMS = 192
+MISSING_MS = 320        # the decoder's sync takes a frame or two to find the carrier, the release frame ends it
 MAX_CRC_FAIL = 1
 MODEM_LATE = 12         # voice frames of an over a modem's encoder may miss: the header ahead of the voice, its start
 TEST_RAN = 5
@@ -351,20 +358,28 @@ def check_over(over, rate, ran, src, dst):
     job, grew = over
     m = nxdntool.summary(nxdn_decode(job, rate))
     print(f"\nnxdn off air at {rate} bit/s: {nxdntool.summary_text(m)}")
-    assert m["calls"] == 1, f"{m['calls']} calls"
-    assert m["ran"] == ran, f"RAN {m['ran']}, the radio's {ran}"
-    assert m["src"] == src and m["dst"] == dst and m["type"] == "group", \
-        f"call {m['type']} {m['src']} -> {m['dst']}, the radio's group {src} -> {dst}"
-    want = PTT_S * 1000 / FRAME_MS
-    assert m["frames"] >= want - MISSING_FRAMES, f"{m['frames']} frames in a {PTT_S} s over (about {want:.0f})"
-    assert m["voice"] > 0, "no voice frames handed on"
-    assert m["crc_fail"] <= MAX_CRC_FAIL, f"{m['crc_fail']} SACCH / FACCH1 CRC failures"
+    check_call(m, rate, ran, src, dst)
     assert grew[0] == 1, f"the radio counted {grew[0]} NXDN calls"
     assert grew[1] == 0, "the air ran dry during the call"
     if grew[4]:
         # The modem's encoder gives the voice (modem-sct.md 7.2): one frame each 20 ms, silence only before the first
         assert grew[2] >= PTT_S * 1000 / 20 - MODEM_LATE, f"the modem gave {grew[2]} voice frames in a {PTT_S} s over"
         assert grew[3] <= MODEM_LATE, f"{grew[3]} silence frames stood in for the modem's"
+
+
+def check_call(m, rate, ran, src, dst):
+    """The decoded side of check_over, on nxdntool's summary m (test_nxdn_count.py runs it without a radio)"""
+    assert m["calls"] == 1, f"{m['calls']} calls"
+    assert m["ran"] == ran, f"RAN {m['ran']}, the radio's {ran}"
+    assert m["src"] == src and m["dst"] == dst and m["type"] == "group", \
+        f"call {m['type']} {m['src']} -> {m['dst']}, the radio's group {src} -> {dst}"
+    frame_ms = FRAME_SYMS * 1000 / RATES[rate][0]
+    want = PTT_S * 1000 / frame_ms
+    assert m["call_frames"] >= want - MISSING_MS / frame_ms, \
+        f"{m['call_frames']} frames in a {PTT_S} s over (about {want:.0f})"
+    assert m["voice"] > 0, "no voice frames handed on"
+    assert m["released"], "the call's release frame was not heard"
+    assert len(m["call_fails"]) <= MAX_CRC_FAIL, f"CRC failures in the call: {', '.join(m['call_fails'])}"
 
 
 @pytest.mark.hil_channels("dmr")
@@ -406,10 +421,10 @@ def test_nxdn_stored_channel_tx(radio, sdr_bench, pytestconfig):
     check_over(over, "4800", STORED_TX_RAN, STORED_UNIT, 1)
 
 
-def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None):
+def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None, offset_hz=0):
     """The VFO on --nxdn-mhz in NXDN at rate while the bench plays one call nxdntool.py gen writes (frames voice
-    frames, extra its other options). before(), when given, runs once the radio is in NXDN, ahead of the call.
-    Returns the view's core and nxdn sections before and after."""
+    frames, extra its other options), its carrier offset_hz from the frequency. before(), when given, runs once the
+    radio is in NXDN, ahead of the call. Returns the view's core and nxdn sections before and after."""
     import nxdntool
     if "--voice-file" not in extra:     # speech, so a listener hears words
         extra = list(extra) + ["--voice-file", speech_file(pytestconfig, "--ambe", 9)]
@@ -447,8 +462,12 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the 9600 bit/s shape's overshoot passes
                 tx = sdr_bench.tx_start("fsk4", mhz, None, air="nxdn", max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
-                                        baud=baud, dev_hz=dev, clip_hz=4064)
-                tx.wait(n / baud + 30)
+                                        baud=baud, dev_hz=dev, clip_hz=4064, offset_hz=offset_hz or None)
+                done = tx.wait(n / baud + 30)
+            if float(done.get("offset_hz") or 0) != offset_hz:
+                skip("bench", f"the bench board sent no carrier offset (its done record: {done})")
+            if offset_hz:       # clip_hz limits the offset and the deviation together: one side is cut first
+                print(f"\nthe bench cut {done.get('clipped')} samples to {done.get('clip_hz')} Hz")
             time.sleep(0.6)
             v1 = radio.view(["core", "nxdn"])
         finally:
@@ -462,10 +481,25 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("rate", list(RATES))
 def test_nxdn_rx_from_bench(radio, sdr_bench, pytestconfig, rate):
-    v0, v1 = rx_call(radio, sdr_bench, pytestconfig, rate, RX_VOICE_FRAMES)
+    rx_from_bench(radio, sdr_bench, pytestconfig, rate)
+
+
+@pytest.mark.feature("nxdn")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.parametrize("offset_hz", [-RX_OFFSET_HZ, RX_OFFSET_HZ])
+@pytest.mark.parametrize("rate", list(RATES))
+def test_nxdn_rx_offset(radio, sdr_bench, pytestconfig, rate, offset_hz):
+    rx_from_bench(radio, sdr_bench, pytestconfig, rate, offset_hz)
+
+
+def rx_from_bench(radio, sdr_bench, pytestconfig, rate, offset_hz=0):
+    """test_nxdn_rx_from_bench's call and pass criteria, the bench's carrier offset_hz from --nxdn-mhz"""
+    v0, v1 = rx_call(radio, sdr_bench, pytestconfig, rate, RX_VOICE_FRAMES, offset_hz=offset_hz)
     keys = ("rx_calls", "frames", "voice", "played", "voice_held", "sacch_fail", "facch_fail", "lich_fail", "fec_bits",
             "ran_rejects", "rx_chunks")
-    print(f"\nnxdn from the bench at {rate} bit/s: "
+    print(f"\nnxdn from the bench at {rate} bit/s, carrier {offset_hz:+d} Hz: "
           + ", ".join(f"{k} {v0.get('nxdn.' + k)}->{v1.get('nxdn.' + k)}" for k in keys
                       if v0.get("nxdn." + k) != v1.get("nxdn." + k)))
     assert (as_int(v1.get("nxdn.rx_calls")) or 0) == (as_int(v0.get("nxdn.rx_calls")) or 0) + 1, "no call received"
