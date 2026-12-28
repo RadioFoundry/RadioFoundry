@@ -2865,7 +2865,7 @@ static void test_tx_aligned_deaf(void)
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
 	hrc6000_dmr_tx_queue(&eng, &h);
 	int restarts = 0;
-	for (int k = 0; k < 60; k++) {
+	for (int k = 0; k < 30; k++) {
 		uint8_t v[8];
 		tx_tick(t += 30000, &r50, &r41);
 		int n = writes_of(0x41, v, 8);
@@ -2874,7 +2874,7 @@ static void test_tx_aligned_deaf(void)
 		}
 		drain();
 	}
-	CHECK(eng.st.rs_why[HRC6000_RS_ALIGN] == 5 && restarts == 6);	// every 9 ticks (two within the call layer's 540 ms), and the end's
+	CHECK(eng.st.rs_why[HRC6000_RS_ALIGN] == 2 && restarts == 3);	// every 9 ticks (two within the call layer's 540 ms), and the end's
 	CHECK(count_ev(DMR_EV_TX_REJECTED) == 1 && count_ev(DMR_EV_TX_DONE) == 1);
 	CHECK(eng.st.tx_bursts == 0);
 

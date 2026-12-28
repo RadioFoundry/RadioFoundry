@@ -539,11 +539,11 @@ int main(void)
 		printf("%-22s %6d %6d %8d %6d %8d %7d %8d %9d %7d ms %7d ms\n", cases[c].name, y.cases, y.wrong, y.off_time, y.blind,
 		       y.refused, y.unseen, y.no_slot, y.misnamed, y.waits > 0 ? y.wait_sum * 30 / y.waits : 0, y.wait_max * 30);
 		// An interrupt as late as the slots are off hides that they are: 2 starts, each with
-		// 6 of the next ones. TCs misread in a row delay a start: 1
+		// 6 of the next ones. TCs misread in a row delay a start past the 720 ms it may wait (the call layer then wakes the repeater): 2
 		int misnamed = slot_chip.misnames ? 50 * y.cases : 0;
 		misnamed = cases[c].misnamed * y.cases > misnamed ? cases[c].misnamed * y.cases : misnamed;
 		bad |= y.misnamed * 100 > misnamed || y.no_slot * 100 > cases[c].no_slot * y.cases;
-		bad |= y.wrong + y.blind > 0 || y.refused > (cases[c].run == c_misread) || y.off_time > (cases[c].run == c_late ? 12 : 0);
+		bad |= y.wrong + y.blind > 0 || y.refused > (cases[c].run == c_misread ? 2 : 0) || y.off_time > (cases[c].run == c_late ? 12 : 0);
 	}
 	printf(bad ? "# FAILED\n" : "# PASSED\n");
 	return bad;

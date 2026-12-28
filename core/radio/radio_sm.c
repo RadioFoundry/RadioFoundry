@@ -11157,6 +11157,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		st.rssi_dbm = RADIO_OFF_BAND_DBM;	// the readings are the last channel's: no signal here
 		st.noise = UINT8_MAX;
 	}
+#if CONFIG_DMR
+	if (sm->dmr_running && own_rx && !RFOUNDRY_PACKET_MODEM) {	// those boards can be deaf while keyed
+		dmr_call_rf(st.rssi_dbm > RADIO_DMR_SQL_L1_DBM, now_ms);
+	}
+#endif
 	int16_t level = rssi_service(sm, st.rssi_dbm, now_ms);	// the receiver's, whatever channel it is on
 	(void)level;	// only DMR and roaming read it
 	sm->view.noise = st.noise;

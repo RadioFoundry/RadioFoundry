@@ -2082,12 +2082,12 @@ static void test_tx_repeater_lock(void)
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
 
-	// Nothing on air, so no timeslot interrupt either: refused after the same second, not sent in our own timing
+	// Nothing on air, so no timeslot interrupt either: refused after the same 720 ms, not sent in our own timing
 	setup();
 	hrc7000_dmr_run(&eng);
 	hrc7000_dmr_configure(&eng, &cfg);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
-	now += 1000000u;
+	now += 720000u;
 	hrc7000_dmr_poll(&eng);
 	CHECK(hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_CONTROL) == 0xC4);
 	now++;

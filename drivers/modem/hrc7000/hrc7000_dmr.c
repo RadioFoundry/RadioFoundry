@@ -66,7 +66,7 @@
 #define RX_IDLE_TICKS		20u	// slot timing but nothing taken for 600 ms: the timing is stale
 #define POST_TX_HOLD_TICKS	5u	// after a direct transmission: an answer is awaited on our slot timing for 150 ms
 #define SLOT_US			30000u
-#define TC_LOCK_WAIT_US		1000000u	// an aligned start through a repeater waits this long for the slot numbers
+#define TC_LOCK_WAIT_US		720000u	// an aligned start through a repeater waits this long for the slot numbers (T_TxCCSlot)
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
 #define SYS_STUCK_US		50000u	// a system request pending this long with no handler run: its interrupt was lost

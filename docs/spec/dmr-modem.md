@@ -324,6 +324,23 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 
 ### 2.7 BS activation (repeater wake-up)
 
+- When it is needed: a radio that hears no outbound takes the repeater as inactive (ETSI TS 102 361-1 5.2.1.3) and
+  activates it before sending anything else (4.4.1). A repeater that lets radios start on their own timing (4.4.2)
+  answers an activation too (TS 102 361-2 5.1.1.1), so the stack always sends one.
+- How a repeater is known to be down (TS 102 361-1 5.2.1.1, F.1). The radio task gives each signal strength reading to
+  `dmr_call_rf()`: over -112 dBm
+  (`N_RssiLo`) or not. F.2 recommends -113 dBm over 300 MHz and -107 dBm below it, both within 4 dB. One level for
+  both bands is 1 dB more sensitive than that at VHF, so there a weak repeater is taken as present sooner.
+
+  | On the channel | The repeater |
+  |---|---|
+  | No signal for 40 ms (`T_ChMonTo`), and no burst of its for 120 ms (one too weak for the threshold is still decoded) | Down: woken at once, also when it drops while an aligned start waits for its slot |
+  | A signal, no burst of its for 300 ms | Down |
+  | A signal, receiving here for less than 390 ms (`T_ChSyncTo`), none of its bursts yet | Not known: the key-up waits for the sync |
+
+  A board that can't read the strength while a start waits (its reading stays the last one), or gives no readings (a
+  packet modem), knows a drop from the bursts alone.
+- An aligned start waits at most 720 ms for its slot (`T_TxCCSlot`, F.1), in the modem's driver.
 - Send a BS_Dwn_Act CSBK (CSBKO 0x38, LB=1, FID 0, BS address 0 = any, source = own ID). Octets: B8 00 00 00 00 00 00
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
@@ -368,7 +385,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   kept a repeater that had dropped "up". A repeater that dropped as the hang ended then got no wake-up.
 - A voice start through a repeater that the modem gives up before its first burst (`DMR_EV_TX_REJECTED` or
   `DMR_EV_TX_DONE` with nothing sent: no slot timing to align to) wakes the repeater again instead of being refused:
-  once per key-up, and only while PTT is held, with the whole wake-up's attempts. A second such start is refused. The
+  once per key-up, and only while PTT is held, with the attempts it has left (the count starts at the key-up,
+  TS 102 361-1 5.2.2.2). A second such start is refused. The
   refused start's own `DMR_EV_TX_DONE` comes after its rejection, so a wake-up waits for its CSBK's
   `DMR_EV_TX_SLOT_STARTED` before taking a `DMR_EV_TX_DONE` as its own.
 - Where the modem reports the repeater's bursts (received, or heard between ours), only those say it is up; its slot
@@ -409,7 +427,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   Before our first burst, an aligned start waits for the repeater's slot. A repeater that dropped as we keyed
   (its last bursts taken as up, or as the answer to our wake-up) gives none. If the re-wake is still available and
   no repeater burst arrives for `DMR_CALL_TX_START_DROP_MS` (540 ms), the start is aborted and the repeater woken
-  without waiting for the modem's own 1.5 s timeout.
+  without waiting for the modem's own 720 ms timeout. With no signal on the channel either, it is woken sooner (2.7).
   Longer than under the over: after our wake-up the HR_C5000 at times hears nothing of a repeater that is up until
   the modem searches again (every 270 ms, [modem-hrc6000.md](modem-hrc6000.md) 5), so the modem gets two searches
   first. `call.rx_in_tx` and `call.rx_bs_in_tx` count what was heard while sending. A radio whose RF can't (the
