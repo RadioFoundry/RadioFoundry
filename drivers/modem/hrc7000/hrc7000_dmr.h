@@ -155,6 +155,7 @@ typedef struct {
 	// Receive
 	uint32_t rx_tick;	// tick of the last burst taken
 	uint32_t t_rx;		// wall time of the last burst taken (polite access and receive recovery)
+	uint32_t t_rpt;		// wall time of the last burst that showed the repeater up, or of the restart after it
 	bool rx_any;
 	bool rx_call_end;	// the last burst taken was a call's terminator: polite access sees a free channel
 	uint32_t t_resync;	// wall time of the last receiver restart or post-TX hold

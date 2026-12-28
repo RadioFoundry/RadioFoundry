@@ -310,7 +310,10 @@ static void chip_rx_restart(hrc7000_dmr_t *e)
 	// channel gives no timeslot interrupts after the restart, so rx_resync never aged it out, and every PTT after a
 	// data response was refused until the radio left DMR (on the SDR bench, 2026-11-03)
 	e->rx_any = false;
-	e->t_rx = e->t_resync = now(e);	// t_rx: a start's wait for the repeater counts from here too (lock_wait_over)
+	e->t_resync = now(e);
+	if (e->tx_state != TXS_LOCK) {
+		e->t_rpt = e->t_resync;	// deaf until here: the repeater may be up
+	}
 	e->resync_pending = false;
 	e->idle_ticks = RX_IDLE_TICKS;
 	e->st.rx_restarts++;
@@ -581,9 +584,9 @@ static void slots_pass(hrc7000_dmr_t *e)
 }
 
 // What a burst says of a repeater (modem-hrc7000.md 2.5). It is reported about 4 ms after the timeslot interrupt that
-// ends its slot: in the first half of a slot it is the previous slot's burst. Only a burst with a sync shows the repeater
-// up and checks known numbers: once a repeater stops in a call, the chip goes on reporting voice with none, its color
-// code and TC junk
+// ends its slot: in the first half of a slot it is the previous slot's burst. Once a repeater stops in a call, the chip
+// goes on reporting voice with no sync, its color code and TC junk. So only a burst with a sync allows a start and checks
+// known numbers. Voice with none keeps a start waiting for one if its color code and TC are the repeater's
 static void rpt_heard(hrc7000_dmr_t *e, hrc7000_rx_status_t *s, bool with_sync)
 {
 	uint32_t us = now(e) - e->t_tick;
@@ -604,9 +607,14 @@ static void rpt_heard(hrc7000_dmr_t *e, hrc7000_rx_status_t *s, bool with_sync)
 		slot_clock_heard(&e->clock, slot);
 	}
 	int8_t ts = slot_clock_ts(&e->clock, slot);
+	bool ours = with_sync || (s->cc == e->cfg.cc && (ts == 0 || ts == s->tc + 1));
 	if (ts != 0) {
 		s->tc = (uint8_t)(ts - 1);	// one TC can be misread: the number the bursts before it gave
 	}
+	if (!ours) {
+		return;
+	}
+	e->t_rpt = now(e);
 	// The same CACH's AT bit, for the slot its TC names (DMR_TICK_AT_*): a BS signal's inbound busy state
 	e->at_tick[s->tc] = e->tick;
 	e->at_flags[s->tc] = (uint8_t)(DMR_TICK_AT_KNOWN | (s->at ? DMR_TICK_AT_BUSY : 0u));
@@ -638,11 +646,10 @@ static void lock_tick(hrc7000_dmr_t *e)
 	}
 }
 
-// Only a burst with a sync counts as heard here (rx_burst): a repeater that stopped in a call leaves voice with none
 static bool lock_wait_over(hrc7000_dmr_t *e)
 {
 	uint32_t t = now(e);
-	return t - e->t_begin > TC_LOCK_WAIT_US || t - e->t_rx > TC_LOCK_QUIET_US;
+	return t - e->t_begin > TC_LOCK_WAIT_US || t - e->t_rpt > TC_LOCK_QUIET_US;
 }
 
 static void tx_tick(hrc7000_dmr_t *e)
@@ -946,11 +953,6 @@ static void rx_burst(hrc7000_dmr_t *e)
 		e->st.rx_unusable++;
 		return;
 	}
-	bool with_sync = (rti & 0x3u) != 0u;
-	if (!with_sync && e->tx_state == TXS_LOCK) {
-		rpt_heard(e, &s, false);
-		return;	// a waiting start takes no more of such voice: it would put off waking the repeater
-	}
 	if (s.kind == DMR_BURST_VOICE) {
 		for (uint8_t i = 0; i < DMR_VOICE_BYTES; i++) {
 			voice_payload[i] = e->dev->buf[C7_VOICE_RAM + i];
@@ -971,7 +973,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 		seq->sum = sum;
 		seq->tick = e->tick;
 	}
-	rpt_heard(e, &s, with_sync);	// first: the burst that completes the numbers gets its own
+	rpt_heard(e, &s, (rti & 0x3u) != 0u);	// first: the burst that completes the numbers gets its own
 	int8_t dmo = 0;
 	int8_t ts = slot_ts(e, &s, &dmo);
 	e->rx_ts = dmo;

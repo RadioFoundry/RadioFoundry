@@ -233,4 +233,4 @@ static void miss_next(int late_us)
 	late = late_us;
 }
 
-const slot_chip_t slot_chip = { "HR_C7000", 20, start, step, retune, lock, key, wake, unkey, keyed, miss_next, 1, true };
+const slot_chip_t slot_chip = { "HR_C7000", 20, start, step, retune, lock, key, wake, unkey, keyed, miss_next, 1, true, 0 };

@@ -28,6 +28,7 @@ static keying_t keying[4];
 static int keyings;
 static int64_t fade_from, fade_to;
 static int talk;		// the slot with a call on it, 0 none, 3 both
+static int talk_apart = 3;	// two calls' superframes, this many bursts apart
 static uint32_t lost_pct;	// bursts lost at random, the repeater up
 static uint32_t misread_pct;	// TCs read wrong at random
 static uint32_t seed, seed_loss;
@@ -62,7 +63,7 @@ bool air_at(int64_t t, int64_t *start, uint8_t *tc)
 
 uint8_t air_voice(int64_t start, uint8_t tc)
 {
-	return ((tc + 1) & talk) != 0 ? (uint8_t)(1 + ((start - keying[0].from) / (2 * SLOT_US) + (talk == 3 ? 3 * tc : 0)) % 6) : 0;
+	return ((tc + 1) & talk) != 0 ? (uint8_t)(1 + ((start - keying[0].from) / (2 * SLOT_US) + (talk == 3 ? talk_apart * tc : 0)) % 6) : 0;
 }
 
 // 0-99, the same each time it is asked about a slot
@@ -333,10 +334,10 @@ static void c_wake(tally_t *y, int v)
 }
 
 // PTT 0-10 slots after our own over, the repeater up all along
-static void c_again(tally_t *y, int v)
+static void again(tally_t *y, int v, int from)
 {
 	for (int gap = 0; gap <= 10; gap++) {
-		for (int k = 0; k < 16; k++) {
+		for (int k = from; k < 16; k++) {
 			one_keying(k >> 1 & 1, FOREVER);
 			talk = k >> 2;
 			slot_chip.start(T0, v);
@@ -347,6 +348,24 @@ static void c_again(tally_t *y, int v)
 			talk = 0;
 		}
 	}
+}
+
+static void c_again(tally_t *y, int v)
+{
+	again(y, v, 0);
+}
+
+// ... keyed over calls on both slots, their syncs together once a superframe, and one burst in ten lost. The HR_C6000
+// refuses some: voice with no sync tells it nothing, so it takes the repeater as dropped, and the call layer wakes it
+static void c_again_weak(tally_t *y, int v)
+{
+	talk_apart = 0;
+	lost_pct = 10;
+	for (seed_loss = 1; seed_loss <= 8; seed_loss++) {
+		again(y, v, 12);
+	}
+	talk_apart = 3;
+	lost_pct = 0;
 }
 
 // A fade of 1-12 slots ends 0-6 slots before PTT, the repeater up and on the same timing. After 9 or more the driver may
@@ -525,7 +544,7 @@ int main(void)
 	static const struct { const char *name; void (*run)(tally_t *y, int v); int misnamed, no_slot; } cases[] = {
 		{ "receiver starts", c_start, 0, 0 }, { "... in a call", c_start_busy, 0, 0 }, { "channel change", c_channel, 0, 0 },
 		{ "repeater drops", c_drop, 0, 0 }, { "drops and returns", c_return, 56, 0 }, { "wake-up", c_wake, 0, 0 },
-		{ "right after our over", c_again, 0, 0 }, { "fade", c_fade, 0, 0 }, { "one slot received", c_locked, 0, 0 },
+		{ "right after our over", c_again, 0, 0 }, { "... weak", c_again_weak, 0, 0 }, { "fade", c_fade, 0, 0 }, { "one slot received", c_locked, 0, 0 },
 		{ "one slot, long", c_held, 0, 0 }, { "call joined", c_joined, 0, 5 }, { "slots renumbered", c_renumbered, 172, 0 },
 		{ "weak signal", c_weak, 0, 0 }, { "TC misread", c_misread, 160, 190 }, { "interrupt lost", c_miss, 4, 0 }, { "interrupt late", c_late, 2, 0 },
 	};
@@ -546,8 +565,9 @@ int main(void)
 		// 6 of the next ones. TCs misread in a row delay a start: 1
 		int misnamed = slot_chip.misnames ? 50 * y.cases : 0;
 		misnamed = cases[c].misnamed * y.cases > misnamed ? cases[c].misnamed * y.cases : misnamed;
+		int refused = cases[c].run == c_again_weak ? slot_chip.refused * y.cases / 100 : cases[c].run == c_misread;
 		bad |= y.misnamed * 100 > misnamed || y.no_slot * 100 > cases[c].no_slot * y.cases;
-		bad |= y.wrong + y.blind > 0 || y.refused > (cases[c].run == c_misread) || y.off_time > (cases[c].run == c_late ? 12 : 0);
+		bad |= y.wrong + y.blind > 0 || y.refused > refused || y.off_time > (cases[c].run == c_late ? 12 : 0);
 	}
 	printf(bad ? "# FAILED\n" : "# PASSED\n");
 	return bad;

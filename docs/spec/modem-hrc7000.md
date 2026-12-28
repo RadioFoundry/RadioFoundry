@@ -225,8 +225,10 @@ LAYER2_CONTROL 0xC4 (TX slots follow the receiver) from every receive restart on
 releases **both** slot syncs (TXRX b23 and b22) and is also the end of every transmission. A start waits in receive until
 the slots are numbered and a burst with a sync type came in the last 4 slots, then writes only TXRX (no LAYER2_CONTROL or
 SLOTON write at the key-up); the first TX tick sends in the next slot when the clock gives it our number. A first TX-vector interrupt less than half a slot after the last receive
-one is the same slot. With no numbers after 1 s, or 390 ms after the last burst heard
-or the last receiver restart (every transmission ends in one), it is refused (TX_REJECTED, nothing sent), and the call layer wakes the repeater ([dmr-modem.md](dmr-modem.md) 2.7). On a channel that isn't a repeater channel this path needs a CACH on air (5.3): after BS bursts with no CACH, an
+one is the same slot. With no numbers after 1 s, or 390 ms after the last burst that
+showed the repeater up or the last receiver restart (every transmission ends in one), it is refused (TX_REJECTED, nothing
+sent). For voice the call layer then wakes the repeater ([dmr-modem.md](dmr-modem.md) 2.7). A refused data list is sent
+again only if its sender retries. On a channel that isn't a repeater channel this path needs a CACH on air (5.3): after BS bursts with no CACH, an
 aligned start keys in step with the bursts heard.
 
 The clock numbers the slot ticks on a BS signal too: once the slots are known, each `DMR_EV_SLOT_TICK` carries the TS
@@ -264,8 +266,8 @@ Timing rules the chip follows (what the bench showed; the data sheet doesn't say
 - **A burst is reported after its slot's end**: 4.4-4.7 ms after the next timeslot interrupt (data), 3.6-3.8 ms (voice).
   In the first half of a slot count it to the one before.
 - **Reports go on after a repeater stops in a call**: voice numbers 1-6 with no sync type, a junk color code, TC and AT
-  bit, one in each of the call's slots for 0.2-0.45 s. So only a burst with a sync type shows the repeater up or checks
-  known slot numbers.
+  bit, one in each of the call's slots for 0.2-0.45 s. So only a burst with a sync type allows a start or checks
+  known slot numbers. Voice with none, but with our color code and the TC its slot should have, only keeps a start waiting.
 - **One TC proves nothing.** The first burst after the receiver syncs reads TC 0 in either slot; the driver waits
   for three bursts that agree.
 
