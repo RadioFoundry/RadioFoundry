@@ -821,7 +821,6 @@ static void trunk_service(p25_mem_t *m)
 {
 	static const subtone_t no_tone = { TONE_NONE, 0 };
 	p25_trunk_t *t = &m->trunk;
-	uint32_t now = hal_millis();
 	p25_engine_cfg_t c;
 
 #if P25_P2_RX
@@ -872,6 +871,9 @@ static void trunk_service(p25_mem_t *m)
 	}
 	if (!enter(&t->in_radio, &t->in_prov))
 		return;
+	// Sample inside the guard so the provider cannot timestamp a good block later than this tick.
+	uint32_t now = hal_millis();
+
 	if (t->owed) {
 		t->owed = false;
 		p25_follow_retuned(&t->f, now);
