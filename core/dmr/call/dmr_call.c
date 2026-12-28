@@ -1196,8 +1196,9 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 	uint32_t held_slot = s.le_burst_slot;
 	bool next = s.le_active && i == (s.le_last_index + 1) % 6;
 
-	if (!s.le_active || elapsed(now, s.le_last_ms, true, fade_ms())) {
-		le_reset();
+	if (!s.le_active || elapsed(now, s.le_last_ms, true, fade_ms()) ||
+	    (s.cfg.listen.both_ts && ts_known(b) && s.le_ts == 0 && s.le_burst_slot == 0)) {
+		le_reset();	// ... or no telling whether the burst before was on this slot
 		next = false;
 		s.le_active = true;
 		s.le_ts = b->ts;
@@ -2603,8 +2604,7 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		}
 		break;
 	case DMR_EV_SYNC_LOST:
-		if (s.cfg.listen.both_ts && s.cfg.rmo && s.le_ts == 0)
-			le_reset();	// placed by the slot counter, which a restart can move to the other slot
+		s.le_burst_slot = 0;	// a restart can move the slot counter to the other slot: it places nothing before it
 		if (!transmitting()) {
 			bool cut = s.rx != RXC_NONE;
 			bool at_start = cut && !s.rx_voice_heard;

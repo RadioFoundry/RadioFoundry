@@ -269,8 +269,8 @@ over may be coming back from a repeater.
 
 With both timeslots heard, the first voice burst picks the slot and bursts numbered as the other one wait. A burst that
 comes before the modem has numbered the slots (after a channel change) is placed by the modem's slot counter, and takes
-its number from the next numbered burst on the same slot. On a repeater channel, a
-receiver restart before that starts the count over.
+its number from the next numbered burst on the same slot. A receiver restart
+before that takes its place away: a burst still without a number goes on with it, a numbered one starts over.
 
 ## 5. Privacy
 
