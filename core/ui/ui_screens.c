@@ -1139,7 +1139,7 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	if (gfx_text_width(nf, v->ch.name) > avail)
 		nf = L->small;
 	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
-	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
+	x = gfx_text_latin_metrics(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
 	if (v->temporary)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
@@ -2698,7 +2698,10 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 		sb_str(&b, v->ch.name);
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
-	gfx_text(f, 0, y, fit, entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
+	if (!entry && !v->vfo)
+		gfx_text_latin_metrics(f, 0, y, fit, ui_col.fg);
+	else
+		gfx_text(f, 0, y, fit, entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
 	// As the standard layout says it: why PTT was refused or the radio can't tune, then the talk line, else the mode
@@ -3038,7 +3041,9 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		sb_freq(&b, v->ch.tx_hz);
 	}
 	gfx_text_fit(f, buf, rx_end - x, fit, sizeof fit);
-	x = gfx_text(f, x, base - f->ascent, fit, entry ? ui_col.warn : tx && p->vfo ? ui_col.tx : rx ? ui_col.rx : fg);
+	color_t nfg = entry ? ui_col.warn : tx && p->vfo ? ui_col.tx : rx ? ui_col.rx : fg;
+	x = p->vfo ? gfx_text(f, x, base - f->ascent, fit, nfg) :
+		gfx_text_latin_metrics(f, x, base - f->ascent, fit, nfg);
 	if (p->vfo && x + sm->w / 2 + gfx_text_width(sm, "MHz") <= rx_end) {
 		gfx_text(sm, x + sm->w / 2, base - sm->ascent, "MHz", ui_col.dim);
 		x += sm->w / 2 + gfx_text_width(sm, "MHz");

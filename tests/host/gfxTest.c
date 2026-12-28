@@ -828,6 +828,41 @@ static void test_pass_wait(void)
 }
 
 #if CONFIG_LANG_ZH
+// The top and bottom inked rows of a text drawn at the frame's top left
+static void cjk_ink_rows(const font_t *f, const char *s, bool latin_metrics, int *top, int *bot)
+{
+	gfx_clear(0);
+	if (latin_metrics)
+		gfx_text_latin_metrics(f, 0, 0, s, 1);
+	else
+		gfx_text(f, 0, 0, s, 1);
+	*top = -1;
+	*bot = -1;
+	for (int y = 0; y < f->h; y++)
+		for (int x = 0; x < gfx_width(); x++)
+			if (gfx_get_pixel(x, y) != 0) {
+				if (*top < 0)
+					*top = y;
+				*bot = y;
+			}
+}
+
+// Home channel name (docs/spec/ui.md 2.5): gfx_text_latin_metrics gives a Chinese character the ink height and the top
+// and bottom margins of the font's digits and capitals, where gfx_text leaves it at the cell's bottom
+static void test_cjk_latin_metrics(void)
+{
+	const font_t *fonts[] = { &font_12x24, &font_8x16 };
+	for (size_t i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
+		const font_t *f = fonts[i];
+		int dtop, dbot, ctop, cbot, utop, ubot;
+		cjk_ink_rows(f, "0", false, &dtop, &dbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", true, &ctop, &cbot);	// 信: ink fills its 16 rows
+		CHECK(dtop >= 0 && ctop == dtop && cbot == dbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &utop, &ubot);
+		CHECK(ubot == f->h - 1 && utop > ctop);		// gfx_text: bottom of the cell, as before
+	}
+}
+
 // A CJK catalog's text (CONFIG_LANG_ZH): UTF-8 decoded one character at a time, 16 px a character, widths in pixels, and
 // a cut that keeps whole characters (docs/spec/ui.md 2.5, core/ui/cjk_font.h)
 static void test_cjk_text(void)
@@ -1161,6 +1196,7 @@ int main(void)
 	render_set("128x64");
 #if CONFIG_LANG_ZH
 	test_cjk_text();
+	test_cjk_latin_metrics();
 	test_cjk_layout();
 #endif
 
