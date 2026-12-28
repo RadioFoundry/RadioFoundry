@@ -1216,7 +1216,8 @@ static struct {
 	int first;		// the slot of the call that plays
 	unsigned other;		// the frame the other call starts at
 	bool headers;
-	unsigned page2;		// while both talk: 0 each call's LC, 1 the first call's only (bench), 2 that, then the other's
+	unsigned page2;		// while both talk: 0 each call's LC, 1 the first call's only (bench), 2 that, then the other's,
+				// 3 the first call's, and the other's talker alias in every other superframe
 	bool lost_end;		// the first call's terminator isn't heard
 } pair;
 #define PAIR_END	150u	// the frame the first call ends at
@@ -1227,7 +1228,10 @@ static air_burst_t second_call(int ts, unsigned frame)
 	unsigned from = ours ? 20 : pair.other;
 	const uint8_t *lc = ours ? call_lc : other_lc;
 	bool turned = pair.page2 == 2 && frame + !ours > pair.other + 65;
+	static const uint8_t alias[9] = { 0x04, 0x00, 0x4E, 0x34, 0x4E, 0x51, 0x56, 0x20, 0x20 };
 	page2_lc = pair.page2 == 0 || frame < 46 || frame >= PAIR_END ? NULL : turned ? other_lc : call_lc;
+	if (pair.page2 == 3 && page2_lc != NULL && frame >= pair.other + 3 && frame / 6u % 2u != 0)
+		page2_lc = alias;
 	if (frame < from || (ours && frame >= PAIR_END + (pair.lost_end ? 0 : 3))) {
 		return (air_burst_t){ .kind = DMR_BURST_IDLE };
 	}
@@ -1243,12 +1247,12 @@ static air_burst_t second_call(int ts, unsigned frame)
 
 static void test_monitor_second_call(void)
 {
-	for (unsigned i = 0; i < 2 * 2 * 2 * 3 * 6; i++) {
+	for (unsigned i = 0; i < 2 * 2 * 2 * 4 * 6; i++) {
 		pair.first = (int)(i & 1u) + 1;
 		pair.headers = (i & 2u) != 0;
 		pair.lost_end = (i & 4u) != 0;
-		pair.page2 = i / 8 % 3;
-		pair.other = 45 + i / 24;
+		pair.page2 = i / 8 % 4;
+		pair.other = 45 + i / 32;
 		repeater_channel(1, true);
 		air.burst = second_call;
 		repeater_slots(90, true);
@@ -1256,12 +1260,13 @@ static void test_monitor_second_call(void)
 		repeater_slots(200, true);
 		frames = sk.frames - frames;
 		uint32_t src = dmr_call_view()->caller.src;
+		bool alias = dmr_call_view()->caller.alias[0] != '\0';
 		repeater_slots(80, true);
 		uint32_t next = dmr_call_view()->caller.src;
-		if (sk.begins != 2 || frames != 300 || src != 0x234567 || next != 0x112233) {
-			printf("FAIL second call at %u, %s headers, ours on TS%d, page 2 %u, end %d: %u of 300 frames, %u calls, from %06X, then %06X\n",
+		if (sk.begins != 2 || frames != 300 || src != 0x234567 || next != 0x112233 || alias) {
+			printf("FAIL second call at %u, %s headers, ours on TS%d, page 2 %u, end %d: %u of 300 frames, %u calls, from %06X%s, then %06X\n",
 			       pair.other, pair.headers ? "with" : "no", pair.first, pair.page2, !pair.lost_end, frames,
-			       sk.begins, (unsigned)src, (unsigned)next);
+			       sk.begins, (unsigned)src, alias ? " with the other's alias" : "", (unsigned)next);
 			failures++;
 		}
 		dmr_call_stop();
