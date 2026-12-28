@@ -2175,6 +2175,13 @@ static void dmr_configure(radio_sm_t *sm)
 	if (sm->temp_ts != 0) {
 		ts_override = sm->temp_ts;
 	}
+#if CONFIG_DMR_TRUNK
+	// On a trunked system the engine picks the slot (t3_retune): a target's own slot would keep the radio off a
+	// grant's slot, and it would never hear the call
+	if (sm->t3_on) {
+		ts_override = 0;
+	}
+#endif
 	cfg.ts = ts_override != 0 ? ts_override : (ch->timeslot == 2 ? 2 : 1);
 	cfg.rmo = ch->tx_hz != 0 && ch->rx_hz != ch->tx_hz && !ch->dmo;
 #if CONFIG_SFR

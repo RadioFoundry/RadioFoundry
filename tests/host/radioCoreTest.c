@@ -15094,6 +15094,36 @@ static void test_t3_dial(void)
 }
 #endif
 
+// A chosen target whose contact names slot 1: a grant on slot 2 still moves the stack to slot 2, where the call is
+static void test_t3_target_slot(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	added_contact = (contact_t){ "Ops TS1", T3_TG, CONTACT_GROUP, 1 };
+	req(RREQ_DMR_TARGET, T3_TG);
+	CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_TG);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.ch.timeslot == 2);
+	CHECK(sm.view.dmr.ts == 2);
+	sim.ticks_only = true;	// nothing heard: the inactivity timer ends the call
+	run(4000);
+	sim.ticks_only = false;
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.ts == 1);
+	memset(&added_contact, 0, sizeof(added_contact));
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
 // A selective clear on a payload slot of the TSCC's own carrier (6.6.2.3.2.7): the P_ACKU goes out on that slot before
 // the radio returns, and once back on the TSCC the radio ignores the clear's repeats on the payload slot
 static void test_t3_clear_slot(void)
@@ -17112,6 +17142,7 @@ int main(void)
 	test_t3_udt_sms();
 	test_t3_radio_check();
 	test_t3_inhibit();
+	test_t3_target_slot();
 	test_t3_clear_slot();
 #if CONFIG_DMR_TRUNK_GW
 	test_t3_dial();

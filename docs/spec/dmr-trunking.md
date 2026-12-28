@@ -231,7 +231,8 @@ grant while its call lasts, for late entry. A Late_Entry grant for the call just
 2 s; a grant with Late_Entry 0 is a new call set-up and is always followed (6.6.2.4.1).
 
 **Follow.** The engine asks for the payload channel and slot. The payload color code is CG_AP's when the grant had
-one, else the TSCC's. On the payload channel:
+one, else the TSCC's. The engine's slot is the stack's, on a payload channel and on the TSCC alike: a talk target's
+timeslot (a contact's override, a chosen target's) doesn't apply on a trunked system. On the payload channel:
 
 | Heard on the call's slot | Result |
 |---|---|
