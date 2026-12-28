@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import * as sa from "../static/js/codeplug/stock_anytone.js";
-import { CTCSS } from "../static/js/codeplug/fields.js";
+import { CTCSS, getTone, putTone } from "../static/js/codeplug/fields.js";
 import { decode, empty } from "../static/js/codeplug/model.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { AnytoneProgram } from "../static/js/flasher/anytone.js";
@@ -41,6 +41,18 @@ test("stock anytone: tones by index, the custom tone and DCS codes", () => {
 	assert.equal(sa.tone(1, 25, 0, 0), "151.4");
 	// 62.5, then the standard tones in order
 	assert.deepEqual(sa.CTCSS, [625, ...CTCSS.map((f) => Math.round(f * 10))]);
+	// every tone and every DCS code, normal and inverted, is read as itself and stored as itself
+	const stored = (t) => {
+		const b = new Uint8Array(2);
+		putTone(b, 0, t);
+		return getTone(b, 0);
+	};
+	sa.CTCSS.forEach((f, i) => assert.equal(stored(sa.tone(1, i, 0, 0)), (f / 10).toFixed(1)));
+	for (let v = 0; v < 512; v++) {
+		const code = `D${v.toString(8).padStart(3, "0")}`;
+		assert.equal(stored(sa.tone(2, 0, v, 0)), `${code}N`);
+		assert.equal(stored(sa.tone(2, 0, 0x200 | v, 0)), `${code}I`);
+	}
 });
 
 const read = async (opts = {}) => {
@@ -108,6 +120,27 @@ test("stock anytone: the conversion fills a RadioFoundry codeplug, mixed channel
 	assert.equal(m.channels[3].rxList?.name, "Local");
 	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.map((c) => c.name)]), [["Local", ["Mixed", "Repeater", "DMR Local"]], ["DMR", ["DMR Local", "DMR TG9"]]]);
 	assert.equal(m.general.dmrId, 1234567);
+});
+
+test("stock anytone: talkaround sends the receive frequency and tone, reverse swaps the sides of an analog channel", async () => {
+	const base = { rx: 438750000, offset: 500000, dir: 2, rxTone: 88.5, txTone: 151.4 };
+	const cases = [
+		[{}, 438750000, 438250000, "88.5", "151.4"],
+		[{ talkaround: true }, 438750000, 438750000, "88.5", "88.5"],
+		[{ reverse: true }, 438250000, 438750000, "151.4", "88.5"],
+		[{ reverse: true, type: 2 }, 438250000, 438750000, "151.4", "88.5"],
+		[{ reverse: true, rxOnly: true }, 438250000, 438750000, "151.4", "88.5"],
+		[{ reverse: true, talkaround: true }, 438750000, 438750000, "88.5", "88.5"],
+		// a channel that transmits digital: talkaround only, and it has no tones
+		[{ type: 1, reverse: true }, 438750000, 438250000, "", ""],
+		[{ type: 3, reverse: true }, 438750000, 438250000, "", ""],
+		[{ type: 1, talkaround: true }, 438750000, 438750000, "", ""],
+	];
+	const channels = Object.fromEntries(cases.map(([c], i) => [i, { ...base, name: `C${i}`, ...c }]));
+	const { tables } = await read({ zones: [{ name: "Z", channels: cases.map((_, i) => i) }], channels });
+	const m = decode(CodeplugImage.from(convertAnytone(tables).image));
+	assert.deepEqual(m.channels.map((c) => [c.rxHz, c.txHz, c.rxTone, c.txTone, c.rxOnly]),
+		cases.map(([c, ...want]) => [...want, !!c.rxOnly]));
 });
 
 test("stock anytone: an empty radio reads only the zone names and converts to nothing", async () => {

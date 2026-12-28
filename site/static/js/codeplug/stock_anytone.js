@@ -88,11 +88,20 @@ export function readChannel(r) {
 	const off = bcdBe(r, 4) ?? 0;
 	const dir = (r[8] >> 6) & 3;
 	const talkaround = (r[9] & 0x80) !== 0;
+	const type = r[8] & 3;
 	const rxHz = rx * 10;
-	const txHz = talkaround || dir === 0 ? rxHz : dir === 1 ? rxHz + off * 10 : dir === 2 ? rxHz - off * 10 : 0;
+	const recv = { hz: rxHz, tone: tone(r[9] & 3, r[0xB], u16(r, 0xE), u16(r, 0x10)) };
+	const send = {
+		hz: dir === 0 ? rxHz : dir === 1 ? rxHz + off * 10 : dir === 2 ? rxHz - off * 10 : 0,
+		tone: tone((r[9] >> 2) & 3, r[0xA], u16(r, 0xC), u16(r, 0x10)),
+	};
+	// talkaround sends the receive frequency and tone; reverse swaps the two sides of a channel that transmits analog,
+	// and does nothing with talkaround on
+	const reverse = (r[9] & 0x10) !== 0 && (type === 0 || type === 2);
+	const [a, b] = talkaround ? [recv, recv] : reverse ? [send, recv] : [recv, send];
 	return {
-		name: text(r, 0x23, 17), rxHz, txHz, type: r[8] & 3, power: (r[8] >> 2) & 3, wide: ((r[8] >> 4) & 3) !== 0,
-		rxTone: tone(r[9] & 3, r[0xB], u16(r, 0xE), u16(r, 0x10)), txTone: tone((r[9] >> 2) & 3, r[0xA], u16(r, 0xC), u16(r, 0x10)),
+		name: text(r, 0x23, 17), rxHz: a.hz, txHz: b.hz, rxTone: a.tone, txTone: b.tone, type,
+		power: (r[8] >> 2) & 3, wide: ((r[8] >> 4) & 3) !== 0,
 		rxOnly: (r[9] & 0x20) !== 0, contact: u32(r, 0x14), radioId: r[0x18], rxList: r[0x1C], scanList: r[0x1B],
 		colorCode: r[0x20] & 0x0F, timeslot: r[0x21] & 1 ? 2 : 1,
 	};
