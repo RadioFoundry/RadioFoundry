@@ -13343,7 +13343,7 @@ static void dfar_call(uint8_t cc, bool csf, uint32_t to)
 }
 
 // A zone scan stops on the channel, holds on a call that plays and moves on from one for another address or with
-// another channel code
+// another channel code; a board that can't receive dPMR leaves the channel out
 static void test_dpmr_scan(bool csf)
 {
 	const radio_dpmr_view_t *v = &sm.view.dpmr;
@@ -13372,6 +13372,12 @@ static void test_dpmr_scan(bool csf)
 	req(RREQ_SCAN, RSCAN_STOP);
 	CHECK(sm.view.scan == SCAN_OFF);
 
+	air_fit2400[0] = AIR_FIT_TX;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits == 0);
+	req(RREQ_SCAN, RSCAN_STOP);
+	air_fit2400[0] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
 	req(RREQ_ZONE_POS, 0);
 	CHECK(!radio_dpmr_running());
 	far_hz = 0;
@@ -13405,6 +13411,13 @@ static void test_dpmr_dual(bool csf)
 	dpmr_engine_tx_stop(&dfar);
 	run(600);
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+
+	// A board that can't receive dPMR: refused by the radio core
+	air_fit2400[0] = AIR_FIT_TX;
+	req(RREQ_ZONE_POS, 0);
+	ui_svc_dual(pair, 0);
+	CHECK(sm.view.scan == SCAN_OFF);
+	air_fit2400[0] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
 	far_hz = 0;
 	dfar_stop();
 }

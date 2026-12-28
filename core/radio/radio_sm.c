@@ -5116,7 +5116,7 @@ static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (v
 // A channel scan and dual watch can listen to (number: where it is stored, 0 the VFO): not parked, and one a stop can
 // judge. A P25 trunked channel is left out: it follows its system's control channel, nothing a stop of a few hundred
 // milliseconds decides, and so is a Tier III one. An NXDN channel at a rate the board's air interface can't receive
-// hears nothing
+// hears nothing, nor does a dPMR channel where the interface only transmits dPMR
 static bool scan_listens(const channel_t *ch, uint16_t number)
 {
 	(void)number;
@@ -5125,6 +5125,11 @@ static bool scan_listens(const channel_t *ch, uint16_t number)
 	}
 #if CONFIG_NXDN
 	if (ch->mode == RADIO_MODE_NXDN && !radio_nxdn_receives(ch, number)) {
+		return false;
+	}
+#endif
+#if CONFIG_DPMR
+	if (ch->mode == RADIO_MODE_DPMR && !(radio_dpmr_fit() & AIR_FIT_RX)) {
 		return false;
 	}
 #endif
