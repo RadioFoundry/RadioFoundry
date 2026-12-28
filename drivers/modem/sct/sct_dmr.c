@@ -5,7 +5,8 @@
 #include "sct_dmr.h"
 #include "sct_pkt.h"
 #include "debuglink/dlog.h"
-#include "fec/crc16.h"
+#include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 #define TXQ_DEPTH	8
 #define LC_BYTES	9
@@ -97,13 +98,31 @@ static struct {
 	uint32_t next_ms;	// the next burst goes no earlier than this
 	bool paced;		// next_ms is set
 	bool voice_on;		// the chip runs the voice of this transmission
-	bool tx_voice;		// ... and has, at some point: the end waits for the chip
+	bool tx_voice;		// ... and has, at some point: its bursts don't go by frames
+	// The count of bursts may be off: a frame was refused or went late (tx_off), or the chip answers frames (tx_heard)
+	// and owes some answers (tx_owed). With voice the chip then ends the transmission
+	bool tx_off, tx_heard;
+	uint16_t tx_owed;
+	bool tx_free;		// the last item queued was a superframe's last voice burst, which takes no frame
+	uint8_t voice_n;	// voice bursts since the voice's start, modulo a superframe (a host's can skip an index)
+	uint32_t tx_hold;	// since when a terminator waits for a burst it is sure to reach (0: none does)
+	uint32_t tx_first;	// when the first frame went
+	uint32_t voice_ms;	// when the voice's start went
+	uint32_t tx_lead;	// the frames before the voice
+	uint32_t tx_last;	// after voice: the terminator's burst, counted from the key-up (0: not known)
 	uint32_t tx_edges;	// the port's burst_edges() at the key-up
 	uint32_t tx_sent;	// frames sent since
 	bool audio_tx;		// codec_tx went: codec_rx is due at the return to receive
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
 	uint8_t emb_lc[LC_BYTES];
+	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
+	bool f_due;		// ... to send before its voice starts
+	bool f_wait;		// ... sent at f_ms, not answered yet
+	bool f_owed;		// ... its answer is late: the next frame answer is it
+	bool f_held;		// the chip may hold a field other than 0
+	bool f_was;		// ... before the one sent last: a refused field changes nothing
+	uint32_t f_ms;
 	uint32_t done_ms;	// TX_DRAIN: report TX_DONE by then if the chip stays silent
 	bool drain_heard;	// ... a packet came since the drain began
 
@@ -120,6 +139,7 @@ static struct {
 	uint32_t hunt_ms;
 	bool rehunted;			// that hunt was long and has been started over once
 	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
+	bool ticked[2];			// tick_ms holds one
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
@@ -142,6 +162,8 @@ static struct {
 		uint32_t next_ms;
 		uint32_t hold_ms;	// none reported before this: after a header, until the next one is clearly not coming
 		uint32_t slot_n;	// the slot count of its last burst to the stack
+		bool lost;		// its sync lost beside a call on the other slot, at lost_ms (slot_lost)
+		uint32_t lost_ms;
 	} rv[2];
 	uint32_t counter;	// event counter for event args other than DMR_EV_BURST_RX, never 0
 	uint32_t slot_last[2];	// the last DMR_EV_BURST_RX slot count given on each parity (TS1/none, TS2), 0 none
@@ -202,6 +224,8 @@ static struct {
 	volatile bool pcm_mic, pcm_busy;
 	uint32_t pcm_heard_ms;	// the last microphone block, speaker request or prime (PCM_STALL_MS)
 	bool pcm_timed;		// pcm_heard_ms set since the start (else by the next poll)
+	uint32_t spk_ms;	// the board's speaker feed: its last block taken, or its start (SCT_DMR_SPK_STALL_MS)
+	uint8_t spk_run;	// ... stalls since its last block taken (spk_watch)
 	uint8_t pcm_stall_run;	// stalls since the last block or request: the setup's acks don't end the run
 	int16_t *pcm_buf;
 	audio_block_cb_t pcm_cb;
@@ -218,6 +242,8 @@ static struct {
 	} field;
 	// The report log (sct_dmr_report_log): the field IDs the bench asked to see, SCT_DMR_LOG_ALL for every one
 	uint8_t log_id[SCT_DMR_LOG_IDS];
+
+	uint16_t mbc_crc[2];	// per slot: CRC register over an MBC's continuations before the last
 
 	sct_dmr_stats_t st;
 } s;
@@ -590,14 +616,27 @@ static void vf_route(void)
 		s.vf_io = io;
 }
 
-// A received voice burst's frames, from the blocks the chip reported
-static void vf_burst(dmr_burst_t *b)
+// The chip reports the frames of the one call it plays. Locked to a slot it still reports a call on the other, whose
+// bursts take none of them. A call with no slot number yet (in rv[0]) is the one played while the locked slot has none
+static bool vf_slot(uint8_t slot)
+{
+	return s.vf && (!s.cfg.repeater || s.rx_slot == 0 || s.rx_slot == slot + 1 ||
+			(s.rv[slot].ts == 0 && !s.rv[!slot].on));
+}
+
+// A received voice burst's frames, from the blocks the chip reported; silence for a call that has none
+static void vf_burst(dmr_burst_t *b, uint8_t slot)
 {
 	if (!s.vf)
 		return;
-	for (uint8_t i = 0; i < VF_BURST; i++)
-		if (!vf_take(&b->payload[i * PLAY_FRAME_BYTES]))
+	for (uint8_t i = 0; i < VF_BURST; i++) {
+		uint8_t *f = &b->payload[i * PLAY_FRAME_BYTES];
+
+		if (!vf_slot(slot))
+			memcpy(f, play_silence, PLAY_FRAME_BYTES);
+		else if (!vf_take(f))
 			s.st.vf_rx_short++;
+	}
 }
 
 // One block of four frames to the modulator, silence for any the stack hasn't queued
@@ -682,8 +721,80 @@ static bool send_frame(uint8_t prop, const uint8_t *data, uint8_t len)
 	s.st.tx_frames++;
 	s.waiting = true;
 	s.sent_ms = s.now;
-	s.tx_sent++;
+	if (s.tx_sent++ == 0)
+		s.tx_first = s.now;
+	s.tx_owed++;
+	s.tx_last = 0;
 	return true;
+}
+
+static void tx_reject(void);
+
+// The link didn't take the frame that starts or ends the voice: the call can't go on, and the chip may not hear that it
+// is over either, so the start runs again once the link is back
+static void link_lost(void)
+{
+	tx_reject();
+	s.restart = true;
+}
+
+// Burst F's field is out and not answered: a wait left from a transmission that ended counts no more
+static bool f_out(void)
+{
+	return s.f_wait && s.tx != TX_IDLE;
+}
+
+// The answer to burst F's field, also one that comes after its voice started: taken for the voice start's, a refusal
+// would end the call. False: nothing was owed, so the answer is a frame's
+static bool f_answered(bool ok)
+{
+	if (s.tx == TX_IDLE || (!s.f_wait && !s.f_owed))
+		return false;
+	// A late answer can be the voice start's, with the field's lost: only one in time says what the chip holds. Else a
+	// key it may hold stays marked, and the next clear call clears it
+	if (s.f_wait)
+		s.f_held = ok ? s.f_info != 0 : s.f_was;
+	s.f_wait = false;
+	s.f_owed = false;
+	return true;
+}
+
+// Burst F's field, before the call's voice starts. No burst of its own: no slot is counted for it, and the call goes on
+// when the chip refuses it
+static bool send_burst_f(void)
+{
+	const uint8_t d[2] = { (uint8_t)(s.f_info >> 8), (uint8_t)s.f_info };
+	sct_pkt_t p;
+
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add_frame(&p, SCT_PROP_BURST_F, d, sizeof(d));
+	if (!send(&p))
+		return false;
+	s.f_due = false;
+	s.f_was = s.f_held;
+	s.f_held = s.f_held || s.f_info != 0;
+	s.f_wait = true;
+	s.f_owed = false;
+	s.tx_owed++;
+	s.f_ms = s.now;
+	return true;
+}
+
+// The bursts of a transmission with voice can be counted: no frame lost or late, none of those out unanswered
+static bool count_sure(void)
+{
+	return !s.tx_off && !(s.tx_heard && s.tx_owed != 0);
+}
+
+// The burst a terminator sent now goes out in, counted from the key-up: the chip sends it only after a whole superframe.
+// 0: too close to that burst for the chip to be sure to take it, and it could go a superframe later
+static uint32_t term_burst(void)
+{
+	uint32_t over = (s.port->burst_edges() - s.tx_edges) / 2u;
+	uint32_t voice = over > s.tx_lead ? over - s.tx_lead : 1u;	// the voice's bursts over, or its first to come
+	uint32_t last = s.tx_lead + (voice - 1u) / 6u * 6u + 7u;
+
+	return last - over >= SCT_DMR_TERM_BURSTS ? last : 0;
 }
 
 // The next queued burst, when the chip is ready for it
@@ -691,8 +802,38 @@ static void tx_pump(void)
 {
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
-	while (s.q_count != 0 && !s.mode_wait && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
+	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
+	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
+	    !send_burst_f()) {
+		// The link didn't take it: the next poll tries again, and the voice waits, a slot at most
+		if (s.paced && (int32_t)(s.now - s.next_ms) >= SCT_DMR_SLOT_MS)
+			link_lost();
+		return;
+	}
+	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
+		int32_t due = s.paced ? (int32_t)(s.now - s.next_ms) : 0;
+		uint32_t last = 0;
+
+		// A terminator after voice goes by the burst line, not in its slot: the voice burst before it took no frame
+		if (b->kind == DMR_BURST_TERMINATOR_LC && s.voice_on && s.port->burst_edges != NULL && count_sure() &&
+		    (s.tx_free || due >= 0)) {
+			last = term_burst();
+			if (last == 0) {
+				if (s.tx_hold == 0)
+					s.tx_hold = s.now | 1u;
+				if ((int32_t)(s.now - s.tx_hold) < SCT_DMR_TERM_HOLD_MS)
+					return;
+			}
+		} else if (due < 0) {
+			return;
+		}
+		// By the first frame, not the one before: the chip's bursts keep 60 ms, and small delays add up
+		if (!s.voice_on && s.tx_sent != 0 &&
+		    (int32_t)(s.now - s.tx_first - s.tx_sent * SCT_DMR_SLOT_MS) > SCT_DMR_LATE_MS)
+			s.tx_off = true;	// the chip may have sent a burst without a frame meanwhile
+		s.tx_free = false;
+		s.tx_hold = 0;
 
 		if (b->kind == DMR_BURST_VOICE) {
 			// The LC for the embedded signaling goes with the call's first voice burst, and again at a burst A
@@ -700,17 +841,31 @@ static void tx_pump(void)
 			bool first = !s.voice_on;
 			bool lc = first || (s.lc_new && b->voice_index % 6 == 0);
 
+			if (!s.tx_voice)
+				s.tx_lead = s.tx_sent;
+			else if (first)
+				s.tx_off = true;	// a second call: its bursts aren't counted from tx_lead
 			s.voice_on = true;
 			s.tx_voice = true;
 			vf_feed_start();
 			if (lc) {
 				s.lc_new = false;
 				q_pop();
+				s.voice_n = first ? 1u : (uint8_t)((s.voice_n + 1u) % 6u);
 				s.voice_start = first;
-				if (!send_frame(SCT_PROP_VOICE_LC, s.emb_lc, LC_BYTES))
+				if (first)
+					s.voice_ms = s.now;
+				if (!send_frame(SCT_PROP_VOICE_LC, s.emb_lc, LC_BYTES)) {
 					s.waiting = false;
+					if (first)
+						link_lost();
+					else
+						s.lc_new = true;	// goes at the next burst A
+				}
 				return;
 			}
+			s.voice_n = (uint8_t)((s.voice_n + 1u) % 6u);
+			s.tx_free = s.voice_n == 0;
 			q_pop();
 			s.st.tx_paced++;
 			s.sent_ms = s.now;
@@ -725,16 +880,30 @@ static void tx_pump(void)
 			q_pop();	// nothing the chip can send (USBD, EMPTY) or a short payload
 			continue;
 		}
+		uint8_t f[4];
+
+		if (dmrFecPrivacyFieldOfHeader(b->kind, b->payload, b->len, f)) {
+			s.f_info = dmrFecPrivacyFieldInfo((uint32_t)f[0] << 24 | (uint32_t)f[1] << 16 | (uint32_t)f[2] << 8 |
+							  f[3]);
+			s.f_due = s.f_info != 0 || s.f_held;
+		}
 		if (b->kind == DMR_BURST_VOICE_LC_HEADER && !s.lc_new)
 			memcpy(s.emb_lc, b->payload, LC_BYTES);	// the embedded LC is the header's until told otherwise
-		if (b->kind == DMR_BURST_TERMINATOR_LC)
+		bool ends = b->kind == DMR_BURST_TERMINATOR_LC && s.voice_on;
+
+		if (ends)
 			s.voice_on = false;
 		uint8_t data[24];
 
 		memcpy(data, b->payload, n);
 		q_pop();
-		if (!send_frame(b->kind & SCT_PROP_TYPE, data, n))
+		if (send_frame(b->kind & SCT_PROP_TYPE, data, n)) {
+			s.tx_last = last;
+		} else {
 			s.waiting = false;
+			if (ends)
+				link_lost();
+		}
 		return;
 	}
 }
@@ -790,15 +959,18 @@ static void frame_taken(void)
 	frame_slot();
 }
 
-// The transmission's last burst has ended, by the port's burst line: each frame goes out in a burst of its own, in
-// order, so once nothing is left to send, the end is the fall that completes as many bursts as frames went. Not with
-// voice: the chip's own voice bursts don't go by frames
+// The transmission's last burst has ended, by the port's burst line. Without voice each frame goes out in a burst of its
+// own, in order: the end is the fall that completes as many bursts as frames went. The chip's own voice bursts don't go
+// by frames: after voice the end is the fall of the burst the terminator was sent for (term_burst)
 static bool last_burst_over(void)
 {
-	if (s.port->burst_edges == NULL || s.tx_voice || s.tx_sent == 0 || s.q_count != 0 ||
-	    (s.tx != TX_ENDING && s.tx != TX_DRAIN))
+	uint32_t last = s.tx_voice ? s.tx_last : s.tx_sent;
+
+	if (s.port->burst_edges == NULL || last == 0 || s.q_count != 0 || (s.tx != TX_ENDING && s.tx != TX_DRAIN))
 		return false;
-	return s.port->burst_edges() - s.tx_edges >= 2u * s.tx_sent;
+	if (s.tx_voice && !count_sure())
+		return false;
+	return s.port->burst_edges() - s.tx_edges >= 2u * last;
 }
 
 // The first harm the health keys count keeps its moment
@@ -830,6 +1002,10 @@ static void tx_step(void)
 		s.st.tx_timeouts++;
 		frame_slot();
 	}
+	if (s.f_wait && (int32_t)(s.now - s.f_ms) >= SCT_DMR_F_WAIT_MS) {
+		s.f_wait = false;
+		s.f_owed = true;
+	}
 	tx_pump();
 	if (last_burst_over()) {
 		s.st.tx_early++;
@@ -858,13 +1034,13 @@ static uint16_t crc_mask(uint8_t kind)
 {
 	switch (kind) {
 	case DMR_BURST_PI_HEADER:
-		return 0x6969;
+		return DMR_CRC_MASK_PI;
 	case DMR_BURST_CSBK:
-		return 0xA5A5;
+		return DMR_CRC_MASK_CSBK;
 	case DMR_BURST_MBC_HEADER:
-		return 0xAAAA;
+		return DMR_CRC_MASK_MBC_HDR;
 	case DMR_BURST_DATA_HEADER:
-		return 0xCCCC;
+		return DMR_CRC_MASK_DATA_HDR;
 	default:
 		return 0;
 	}
@@ -894,12 +1070,23 @@ static void rx_voice_clear(void)
 	s.rv[1].on = false;
 }
 
+// Slot i lost its sync within SCT_DMR_OTHER_LC_MS: its call's LC under the other slot's label is its own
+static bool rv_lost(uint8_t i)
+{
+	if (s.rv[i].lost && (int32_t)(s.now - s.rv[i].lost_ms) >= SCT_DMR_OTHER_LC_MS)
+		s.rv[i].lost = false;
+	return s.rv[i].lost;
+}
+
 static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 {
-	if (!s.rv[0].on && !s.rv[1].on)
-		vf_clear();	// the frames of a call before
+	bool was = s.rv[slot].on;
+
 	s.rv[slot].on = true;
+	s.rv[slot].lost = false;	// its call again, from a frame of its own: nothing to take from the other slot
 	s.rv[slot].ts = ts;
+	if (!was && !(s.rv[!slot].on && vf_slot(!slot)))	// which of the two has the frames from here on
+		vf_clear();	// the frames of a call before
 	s.rv[slot].cc = s.rx_cc;
 	s.rv[slot].index = 0;
 	// Burst A is on air a slot after the header, but its count comes half a slot later: the terminator is on air 61
@@ -956,9 +1143,10 @@ static void slot_tick(int8_t ts, bool frame)
 	if (ts == 1 || ts == 2) {
 		uint8_t i = ts == 2 ? 1 : 0;
 
-		if (frame && s.tick_ms[i] != 0 && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
+		if (frame && s.ticked[i] && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
 			return;
-		s.tick_ms[i] = s.now | 1u;
+		s.tick_ms[i] = s.now;
+		s.ticked[i] = true;
 	}
 	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
 }
@@ -971,6 +1159,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	dmr_burst_t b;
 	uint32_t slot_n = 0;	// its slot count when not the air time's
 	bool slotted = s.sync == DMR_SYNC_BS && cach_on_air();
+	bool moved = false;	// labeled with the other slot: its time says nothing of either slot's
 
 	(void)flen;
 	memset(&b, 0, sizeof(b));
@@ -1001,6 +1190,26 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			return;
 		uint8_t slot = b.ts == 2 ? 1 : 0;
 
+		// Through a repeater, after a slot's sync loss beside a call on this slot, the lost call's terminators (its
+		// LC, not this slot's call's) can come under this slot's label (measured), also once this slot's call ended.
+		// They go to their own slot and keep the window open through the hang. Its other LCs so labeled start no call
+		// here in the window, nor keep it open: a call with that LC on this slot comes once the window is over
+		uint8_t o = slot ^ 1u;
+		bool term = !embedded && (prop & SCT_PROP_TYPE) == DMR_BURST_TERMINATOR_LC;
+		if (slotted && s.cfg.repeater && rv_lost(o) && memcmp(data, s.rv[o].lc, LC_BYTES) == 0) {
+			if (s.rv[slot].on && memcmp(data, s.rv[slot].lc, LC_BYTES) == 0) {
+				// This slot's own call has the same LC (one talkgroup on both slots): no telling them apart
+				if (term)
+					s.rv[o].lost = false;
+			} else if (!term) {
+				return;
+			} else {
+				s.rv[o].lost_ms = s.now;
+				slot = o;
+				b.ts = slot != 0 ? 2 : 1;
+				moved = true;
+			}
+		}
 		if (embedded && s.rv[slot].on && memcmp(data, s.rv[slot].lc, LC_BYTES) == 0)
 			return;	// the running call's own LC from a superframe: nothing new
 		// An LC after an FEC error event (with PROP bit 6 it was dropped above) starts no call and isn't kept as the
@@ -1020,7 +1229,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		}
 		memcpy(b.lc, data, LC_BYTES);
 		b.lc_valid = b.crc_ok;
-		memcpy(s.rv[slot].lc, data, LC_BYTES);
+		if (b.crc_ok)
+			memcpy(s.rv[slot].lc, data, LC_BYTES);	// a failed terminator's isn't the call's
 		if (embedded) {
 			// To the stack the next voice burst, with the LC embedded as a burst modem reports it, so the call is
 			// taken as a late entry (a header here was a call heard from its start). A late entry's LC came with
@@ -1036,7 +1246,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[slot].index;
 			b.len = DMR_VOICE_BYTES;
-			vf_burst(&b);
+			vf_burst(&b, slot);
 			s.rv[slot].index = (uint8_t)((s.rv[slot].index + 1) % 6);
 			s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS;
 			s.rv[slot].hold_ms = s.now;
@@ -1067,13 +1277,23 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		uint16_t mask = crc_mask(b.kind);
 
 		// An MBC continuation comes as 12 octets with the CRC zeroed, and its CRC has no mask: left as it came,
-		// every MBC failed the stack's check
+		// every MBC failed the stack's check. That CRC is the last block's (LB set) and covers every
+		// continuation: one before the last keeps its 12 octets, all data
+		uint16_t *run = &s.mbc_crc[b.ts == 2];
 		bool cont = b.kind == DMR_BURST_MBC_CONT && n == 12;
 
-		if ((mask != 0 && n == 10) || cont) {
+		if (b.kind == DMR_BURST_MBC_HEADER)
+			*run = 0;
+		if (cont && !(b.payload[0] & 0x80u)) {
+			*run = fec_crc_ccitt_run(*run, b.payload, 12);
+		} else if ((mask != 0 && n == 10) || cont) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
-			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
+			uint16_t crc = (uint16_t)(~fec_crc_ccitt_run(cont ? *run : 0, b.payload, 10) ^ mask ^
+						  (b.crc_ok ? 0u : 0xFFFFu));
+
+			if (cont)
+				*run = 0;
 
 			b.payload[10] = (uint8_t)(crc >> 8);
 			b.payload[11] = (uint8_t)crc;
@@ -1081,7 +1301,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		}
 	}
 	emit(DMR_EV_BURST_RX, b.ts, slot_n != 0 ? slot_n : air_slot_take(b.ts), &b);
-	if (slotted)
+	if (slotted && !moved)
 		slot_tick(b.ts, true);
 }
 
@@ -1095,7 +1315,7 @@ static void rx_voice_step(void)
 		for (int n = 0; s.rv[i].on && s.tx == TX_IDLE && (int32_t)(s.now - s.rv[i].next_ms) >= 0 && n < 4; n++) {
 			dmr_burst_t b;
 
-			if (s.vf && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
+			if (vf_slot(i) && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
 				break;
 			memset(&b, 0, sizeof(b));
 			b.kind = DMR_BURST_VOICE;
@@ -1106,7 +1326,7 @@ static void rx_voice_step(void)
 			b.crc_ok = true;
 			b.in_step = true;
 			b.len = DMR_VOICE_BYTES;
-			vf_burst(&b);
+			vf_burst(&b, i);
 			s.rv[i].index = (uint8_t)((s.rv[i].index + 1) % 6);
 			s.rv[i].next_ms += SCT_DMR_SLOT_MS;
 			s.rv[i].slot_n = slot_take(b.ts, s.rv[i].slot_n + 2u);
@@ -1114,7 +1334,7 @@ static void rx_voice_step(void)
 			s.st.rx_voice++;
 			emit(DMR_EV_BURST_RX, b.ts, s.rv[i].slot_n, &b);
 		}
-		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (s.vf ? VF_RX_WAIT_MS : 0)) {
+		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (vf_slot(i) ? VF_RX_WAIT_MS : 0)) {
 			s.rv[i].next_ms = s.now + SCT_DMR_SLOT_MS;	// fell behind (a stalled task): no burst storm
 			if (s.tx == TX_IDLE) {	// four bursts caught up and still late (keyed, none are due)
 				health_mark();
@@ -1175,6 +1395,11 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
+	if (s.tx_owed != 0)
+		s.tx_owed--;
+	if (f_answered(false))
+		return;		// burst F's field: it has no burst, so the count stands
+	s.tx_off = true;
 	s.waiting = false;	// the next one may go
 	if (s.voice_start)
 		tx_reject();
@@ -1197,9 +1422,13 @@ static void x_rx_lock_slot(int8_t ts);
 static void rx_ack(uint8_t id, uint8_t code)
 {
 	if (id == SCT_F_DATA_FRAME) {
-		if (code == SCT_ACK_OK)
-			frame_taken();
-		else
+		if (code == SCT_ACK_OK) {
+			s.tx_heard = true;
+			if (s.tx_owed != 0)
+				s.tx_owed--;	// also one that comes after its slot
+			if (!f_answered(true))
+				frame_taken();
+		} else
 			frame_refused(code);
 		return;
 	}
@@ -1228,7 +1457,7 @@ static void rx_status(uint8_t code)
 	case SCT_ACK_OK:
 		break;
 	case SCT_ACK_RESET_READY:
-		if (s.waiting) {	// a frame out: its refusal (a frame the chip can't send is answered so)
+		if (s.waiting || f_out()) {	// a frame out: its refusal (a frame the chip can't send is answered so)
 			frame_refused(code);
 			break;
 		}
@@ -1245,32 +1474,38 @@ static void rx_status(uint8_t code)
 		// the start goes again (resync_step)
 		s.resync = true;
 		s.resync_ms = s.now;
-		if (s.waiting) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
+			s.tx_off = true;	// what was out is lost
+			if (s.waiting)
+				s.f_owed = false;	// the frame out is lost too
 			frame_refused(code);
 			break;
 		}
 		s.st.naks++;
 		s.st.last_nak = code;
+		s.tx_off = true;	// may be a refusal of a frame sent before
 		break;
 	case SCT_ACK_FAR_DONE: {
 		// The frames sent have gone on the air. After the last one (a slot after it at the soonest, so not an
-		// earlier frame's) that ends the transmission, also when it comes before the drain
+		// earlier frame's, and not the voice start's own) that ends the transmission, also when it comes before the drain
 		bool last = s.tx == TX_DRAIN || (s.tx == TX_ENDING && s.q_count == 0);
 
 		frame_taken();
-		if (last && (int32_t)(s.now - s.sent_ms) >= SCT_DMR_SLOT_MS)
+		if (last && (int32_t)(s.now - s.sent_ms) >= SCT_DMR_SLOT_MS &&
+		    (int32_t)(s.now - s.voice_ms) > SCT_DMR_VOICE_DONE_MS)
 			tx_finish();
 		break;
 	}
 	default:
-		if (s.waiting) {
+		if (s.waiting || f_out() || (s.f_owed && s.tx != TX_IDLE)) {
 			s.st.tx_timeouts++;
 			frame_refused(code);
 			break;
 		}
 		s.st.naks++;
 		s.st.last_nak = code;
+		s.tx_off = true;	// may be a refusal of a frame sent before
 		if (s.start_wait)
 			start_refused();
 		break;
@@ -1285,6 +1520,8 @@ static bool slot_lost(uint8_t k)
 		return false;
 	if (s.rv[k].on) {
 		s.rv[k].on = false;
+		s.rv[k].lost = true;
+		s.rv[k].lost_ms = s.now;
 		s.rv_cut_ms = s.now;
 	}
 	return true;
@@ -1333,7 +1570,7 @@ static void rx_event(uint8_t code)
 // The engine has a packet of its own out or queued (a frame, the start, WORK_MODE): a general-error ACK may be its
 static bool engine_busy(void)
 {
-	return s.waiting || s.start_wait || s.mode_wait || s.q_count != 0;
+	return s.waiting || f_out() || s.start_wait || s.mode_wait || s.q_count != 0;
 }
 
 // The answer to the field a board asked for. Not the engine's: a refusal isn't counted as a NAK. A general-error ACK
@@ -1524,6 +1761,8 @@ static bool pcm_report(const sct_fields_t *it)
 		if (spk_feed()) {
 			if (spk_due(it->p[1]))
 				spk_answer();
+			else
+				s.st.spk_held++;
 		} else if (s.port->pcm_ctl != 0 && !spk_due(it->p[1])) {
 			s.pcm_want = false;
 		} else if (s.pcm_ready) {
@@ -1627,6 +1866,8 @@ static bool spk_request(const sct_fields_t *it)
 		return false;
 	if (spk_due(it->p[1]))
 		spk_answer();
+	else
+		s.st.spk_held++;
 	return true;
 }
 
@@ -1641,6 +1882,8 @@ static void spk_answer(void)
 	uint8_t *pkt = (uint8_t *)w;
 	int16_t *blk = w + (PCM_HDR + 1) / 2;
 
+	s.spk_ms = s.now;
+	s.spk_run = 0;
 	uint16_t n = s.port->spk_pull(blk, AUDIO_BLOCK_SAMPLES, s.port->ctx);
 
 	memcpy(pkt, hdr, PCM_HDR);
@@ -2117,6 +2360,7 @@ static bool pcm_switch(uint8_t bits)
 			s.spk_session = 1;
 		s.spk_half = -1;
 		s.spk_stale = 0;
+		s.spk_ms = s.now;
 	}
 	const uint8_t w[5] = { 0x3F, (uint8_t)(s.port->pcm_ctl >> 8), (uint8_t)s.port->pcm_ctl,
 			       (bits & PCM_CTL_SPK) ? s.spk_session : 0, bits };
@@ -2236,7 +2480,8 @@ static void x_pcm_tx(bool on)
 	s.pcm_tx = on;
 	if (!s.pcm)
 		return;
-	s.pcm_heard_ms = s.now;	// the direction that starts here has the whole stall time
+	s.pcm_heard_ms = s.spk_ms = s.now;	// the direction that starts here has the whole stall time
+	s.spk_run = 0;
 	pcm_mute(&p, on);
 	if (pcm_io() != was) {	// playback and the recorder share the chip's buffer: one at a time
 		s.pcm_ready = s.pcm_want = false;
@@ -2326,11 +2571,15 @@ static bool start_failed(const sct_pkt_t *p)
 	return true;
 }
 
-static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+// Starts DMR on the chip. standing is true when the engine itself repeats a start the core already made (after a
+// chip boot, sct_dmr_restarted, or a resync, sct_dmr_poll): the core counts DMR as on, so a failure here must stay a
+// fault that the next chip restart retries, as start_failed does. With standing false (the core's own start) a
+// failure is reported to the core, which then counts DMR as off.
+static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, bool standing)
 {
 	if (s.port == NULL)
 		return false;
-	// A chip booting again after a fault: the start stands like a refused one, and sct_dmr_restarted starts the engine
+	// The chip is still booting: nothing is sent. The start stands, and sct_dmr_restarted starts the engine after the boot
 	bool up = s.port->ready == NULL || s.port->ready(s.port->ctx);
 	sct_pkt_t p;
 
@@ -2342,6 +2591,7 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 		x_pcm_stop();
 	s.pcm_tx = false;
 	s.cfg = *cfg;
+	s.rv[0].lost = s.rv[1].lost = false;
 	s.resync = false;
 	s.cb = cb;
 	s.cb_ctx = ctx;
@@ -2376,6 +2626,10 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 		return true;
 	}
 	if (!chip_enter()) {
+		// The port refused enter, so nothing can be sent. A standing start becomes a fault, and the next chip
+		// restart tries again. Without this, started would clear and DMR would stay off with no fault shown
+		if (standing)
+			return start_failed(NULL);
 		s.start_wait = false;
 		s.running = false;
 		s.started = false;
@@ -2412,6 +2666,11 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	return s.running;
 }
 
+static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+{
+	return start_engine(cfg, cb, ctx, false);
+}
+
 static void x_stop(void)
 {
 	sct_pkt_t p;
@@ -2442,6 +2701,8 @@ static void x_configure(const dmr_config_t *cfg)
 
 	s.cfg = *cfg;
 	s.restart_ms = s.now;	// the chip answers these with ACK 0x01 too: not a restart
+	s.rv[0].lost = s.rv[1].lost = false;	// another channel or slot: what was lost there means nothing here
+						// (a slot's loss outlives anything else on the same channel)
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
 	send_config(&p, cfg);
 	send(&p);
@@ -2455,23 +2716,28 @@ static void x_rx_restart(void)
 	s.rehunted = false;
 	s.sync = DMR_SYNC_NONE;
 	s.fec_err = false;
+	s.rv[0].lost = s.rv[1].lost = false;	// as x_configure
 	if (s.tx == TX_IDLE)
 		send_rx_mode();
 }
 
 // The stack ended its call (a slot or channel change, digital monitor off, a fade) while the engine plays one, or cut
 // one within SCT_DMR_REJOIN_MS (the chip can answer the new slot lock first). The chip reports a call's LC once, and
-// nothing of a slot it no longer receives, so the calls played end and the receiver starts over: a call still on the
-// air comes again with its LC, which the stack takes as a late entry. Otherwise the receiver and its verified slot stay
-// as they are
+// after a slot change perhaps nothing more of a call (modem-sct.md 6), so the calls played end and the receiver starts
+// over: a call still on the air comes again with its LC, which the stack takes as a late entry. Otherwise the receiver
+// and its verified slot stay as they are
 static void x_rx_call_ended(void)
 {
 	if (!s.running || s.start_wait || s.tx != TX_IDLE)
 		return;
 	if (!s.rv[0].on && !s.rv[1].on && (uint32_t)(s.now - s.rv_cut_ms) >= SCT_DMR_REJOIN_MS)
 		return;
+	// The same channel: a slot's loss stays known, as its call's terminators may still come under the other's label
+	bool lost0 = s.rv[0].lost, lost1 = s.rv[1].lost;
 	rx_voice_clear();
 	x_rx_restart();
+	s.rv[0].lost = lost0;
+	s.rv[1].lost = lost1;
 }
 
 static bool x_slot_verified(void)
@@ -2525,7 +2791,12 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.tx = TX_ON;
 	s.tx_voice = false;
 	s.voice_start = false;
+	s.tx_off = s.tx_heard = s.tx_free = false;
+	s.tx_owed = 0;
+	s.tx_hold = 0;
+	s.voice_ms = s.now - SCT_DMR_VOICE_DONE_MS - 1u;	// none yet
 	s.tx_sent = 0;
+	s.tx_last = 0;
 	s.tx_edges = s.port->burst_edges != NULL ? s.port->burst_edges() : 0;
 	rx_voice_clear();
 	s.cr_want = 0;	// the board's next reading after the transmission says what is there
@@ -2535,6 +2806,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.paced = false;
 	s.voice_on = false;
 	s.lc_new = false;
+	s.f_info = 0;
+	s.f_due = s.f_held;
+	s.f_wait = false;
+	s.f_owed = false;
 	vf_clear();
 	vf_route();
 	return true;
@@ -2702,6 +2977,28 @@ static void pcm_watch(void)
 		pcm_setup(false);
 }
 
+// The chip stopped taking the board's speaker blocks in a transmission while the microphone's still come, so pcm_watch
+// sees a live stream. The switch again first (pcm_switch); a stop that outlasts SCT_DMR_SPK_SWITCHES of
+// those gets the stream's whole setup: on the radio a stop that the switch alone didn't end had ended the transmission.
+// The carrier has no modulation until then
+static void spk_watch(void)
+{
+	if (s.pcm && s.pcm_stall_run >= SCT_HEALTH_MISSES)
+		return;		// left to the restart (pcm_watch)
+	if (s.port->pcm_ctl == 0 || !((s.pcm && spk_feed()) || (s.rec && s.port->spk_pull != NULL)) ||
+	    (s.port->ready != NULL && !s.port->ready(s.port->ctx)) || (int32_t)(s.now - s.spk_ms) < SCT_DMR_SPK_STALL_MS)
+		return;
+	s.st.spk_stalls++;
+	if (++s.spk_run > SCT_DMR_SPK_SWITCHES && s.pcm) {
+		s.st.spk_setups++;
+		s.spk_run = 0;
+		pcm_setup(false);
+		s.spk_ms = s.now;
+		return;
+	}
+	pcm_switch(s.pcm ? PCM_CTL_MIC | PCM_CTL_SPK : PCM_CTL_SPK);
+}
+
 void sct_dmr_poll(uint32_t now_ms)
 {
 	lock();
@@ -2711,11 +3008,14 @@ void sct_dmr_poll(uint32_t now_ms)
 	if (s.restart && s.running && (int32_t)(now_ms - s.restart_ms) >= SCT_DMR_RESTART_MS) {
 		dmr_config_t c = s.cfg;
 		bool retried = s.start_retried;
+		int8_t slot = s.rx_slot;	// the start clears the lock, and the stack sets it only on its own start
 
 		s.restart = false;
 		if (s.tx != TX_IDLE)
 			tx_reject();
-		x_start(&c, s.cb, s.cb_ctx);
+		// Also for a start that stands as a fault, as in sct_dmr_restarted: the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
+			x_rx_lock_slot(slot);
 		s.start_retried = retried;
 	}
 	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip
@@ -2732,6 +3032,7 @@ void sct_dmr_poll(uint32_t now_ms)
 		s.raw_ms = now_ms;
 	}
 	pcm_watch();
+	spk_watch();
 	play_step();
 	tx_step();
 	rx_voice_step();
@@ -3181,10 +3482,11 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		s.running = false;	// nothing goes to a chip that didn't boot; started stays, so the next restart starts
 	} else if (s.started) {
 		dmr_config_t c = s.cfg;
-		int8_t slot = s.rx_slot;	// x_start clears the lock
+		int8_t slot = s.rx_slot;	// the start clears the slot lock, so keep it to lock again
 
 		s.running = false;
-		if (x_start(&c, s.cb, s.cb_ctx) && s.running && slot != 0)
+		// Also for a start that stands as a fault: nothing is sent then, and the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
 			x_rx_lock_slot(slot);
 	} else {
 		// Not started (FM): nothing is asked that the chip could answer, so the boot is its answer. Kept, the fault

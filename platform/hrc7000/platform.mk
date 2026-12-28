@@ -20,16 +20,15 @@ STACK_OVERHEAD := 68
 # catches what slips past)
 STACK_IRQ := --irq-stack-symbols __irq_stack_bottom,__irq_stack_top --irq-register hrc_irq_register
 # main() runs on the top of the RTOS heap until the scheduler starts (common.ld): checked against that size too, since
-# below it lie the first tasks' stacks rather than free RAM
+# only the heap's start, then the data and bss, lie below it
 STACK_IRQ += --startup-stack-symbols __startup_stack_bottom,__stack_top
 
 RTOS := third_party/FreeRTOS-Kernel
 
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
-# The low SRAM below the codec window (common.ld .ram_lo, zeroed by crt0) holds the state the core marks RFOUNDRY_CPU_RAM. A
-# board whose linker script has no such section sets CPU_RAM_SECTION empty
-CPU_RAM_SECTION ?= .ram_lo
-MCU_DEFS += $(if $(CPU_RAM_SECTION),-DRFOUNDRY_CPU_RAM_SECTION='"$(CPU_RAM_SECTION)"')
+# The low SRAM below the codec window (common.ld .ram_lo, zeroed by crt0) holds the state the core marks
+# RFOUNDRY_CPU_RAM
+MCU_DEFS += -DRFOUNDRY_CPU_RAM_SECTION='".ram_lo"'
 # The cold state the core marks RFOUNDRY_COLD_RAM (common.ld .modem_bss, zeroed by crt0): in the board's part of the
 # modem SRAM when its memory.ld gives one, else in RAM after bss
 MCU_DEFS += -DRFOUNDRY_COLD_RAM_SECTION='".modem_bss"'

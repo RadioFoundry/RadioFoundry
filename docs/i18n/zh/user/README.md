@@ -4,7 +4,7 @@
 
 如何在电台上安装并使用 RadioFoundry。各章描述 RadioFoundry 在每款电台上的行为。[电台参考](23-radios.md) 列出各机型之间的差异：按键、功率档位、电池、电源开关和显示屏，以及每款电台已经验证过的项目。每个发行版还附带由这些文件生成的 PDF 手册（`tools/build_manual.sh`，按文件名顺序）。
 
-从网站 [radiofoundry.org](https://radiofoundry.org) 开始：**网页安装器**可以安装、更新、备份和恢复电台，**电台频率编辑器**可以编辑信道、区域和联系人。两者都在 Chromium 浏览器中运行。下文各章把命令行工具作为替代方式。
+从网站 [radiofoundry.org](https://radiofoundry.org) 开始：**网页安装器**可以安装、更新、备份和恢复电台，**电台频率编辑器**可以编辑信道、区域和联系人。两者都在 Chromium 浏览器中运行。对于没有 USB 引导程序的电台，也可以使用电脑上的 Firefox 151 或更高版本安装。下文各章把命令行工具作为替代方式。
 
 <img src="../ux/screens/160x120i5/home_dmr.png" width="200" alt="DMR 信道上的主屏幕">
 <img src="../ux/screens/160x120i5/quick_dmr.png" width="200" alt="快速设置">

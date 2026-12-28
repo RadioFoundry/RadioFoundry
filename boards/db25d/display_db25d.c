@@ -51,13 +51,22 @@ static void bitbang_byte(uint8_t v)
 	hrc_irq_restore(s);
 }
 
-// SPI2 waits for the byte to leave the shifter, so D/C can change right after
-static void send_byte(uint8_t v)
+// SPI2 returns with bytes still in its FIFO: bus_sync before D/C or CS changes
+static void send(const uint8_t *d, uint32_t n)
 {
 	if (spi2) {
-		hrc_ssi_xfer(SPI2_BASE, &v, NULL, 1);
-	} else {
-		bitbang_byte(v);
+		hrc_ssi_write(SPI2_BASE, d, n);
+		return;
+	}
+	for (uint32_t i = 0; i < n; i++) {
+		bitbang_byte(d[i]);
+	}
+}
+
+static void bus_sync(void)
+{
+	if (spi2) {
+		hrc_ssi_drain(SPI2_BASE);
 	}
 }
 
@@ -71,6 +80,7 @@ static void bus_begin(void)
 
 static void bus_end(void)
 {
+	bus_sync();
 	if (spi2) {
 		hrc_ssi_select(SPI2_BASE, false);
 	}
@@ -79,27 +89,29 @@ static void bus_end(void)
 
 static void bus_cmd(uint8_t c)
 {
+	bus_sync();
 	hrc_pin_write(PIN_LCD_DC, false);
-	send_byte(c);
+	send(&c, 1);
+	bus_sync();
 	hrc_pin_write(PIN_LCD_DC, true);
-}
-
-static void bus_data(const uint8_t *d, uint32_t n)
-{
-	for (uint32_t i = 0; i < n; i++) {
-		send_byte(d[i]);
-	}
 }
 
 static void bus_pixels(const uint16_t *px, uint32_t n, bool swap_rb)
 {
+	uint8_t out[16];	// small: it is on the UI task's stack
+	uint32_t k = 0;
+
 	for (uint32_t i = 0; i < n; i++) {
 		uint16_t v = px[i];
 		if (swap_rb) {
 			v = (uint16_t)((v & 0x07E0) | (v >> 11) | (v << 11));
 		}
-		send_byte((uint8_t)(v >> 8));
-		send_byte((uint8_t)v);
+		out[k++] = (uint8_t)(v >> 8);
+		out[k++] = (uint8_t)v;
+		if (k == sizeof(out) || i + 1u == n) {
+			send(out, k);
+			k = 0;
+		}
 	}
 }
 
@@ -112,7 +124,7 @@ static const st7735_bus_t bus = {
 	.begin = bus_begin,
 	.end = bus_end,
 	.cmd = bus_cmd,
-	.data = bus_data,
+	.data = send,
 	.pixels = bus_pixels,
 	.reset = bus_reset,
 	.delay_ms = hal_delay_ms,

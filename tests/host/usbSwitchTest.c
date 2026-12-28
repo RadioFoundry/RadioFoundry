@@ -34,12 +34,12 @@ void usb_port_init(void) { }
 void usb_port_soft_disconnect(bool d) { (void)d; }
 void vTaskDelay(TickType_t t) { now += t; }
 TickType_t xTaskGetTickCount(void) { return now; }
-SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &lock_held; }
-SemaphoreHandle_t xSemaphoreCreateBinary(void) { return &done; }
-BaseType_t xTaskCreate(void (*t)(void *), const char *n, uint32_t s, void *a, int p, void *h)
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *b) { (void)b; return &lock_held; }
+SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t *b) { (void)b; return &done; }
+void rtos_task_create(TaskFunction_t t, const char *n, configSTACK_DEPTH_TYPE s, void *a, UBaseType_t p, StackType_t *st,
+		      StaticTask_t *tcb, TaskHandle_t *h)
 {
-	(void)t, (void)n, (void)s, (void)a, (void)p, (void)h;
-	return pdPASS;
+	(void)t, (void)n, (void)s, (void)a, (void)p, (void)st, (void)tcb, (void)h;
 }
 
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)

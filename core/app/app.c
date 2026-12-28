@@ -3,20 +3,20 @@
 // The application: the start-up task brings up the board and starts the core tasks, then stays on as housekeeping
 // (power switch watch).
 //
-// Tasks (FreeRTOS, configMAX_PRIORITIES 7, heap 28 KB on the STM32F405 radios, shared by stacks and queues; stack sizes in
-// words):
-//   timer service   6   256   FreeRTOS
-//   start / house   5,1 512   this file: start-up at 5, then at 1 a power switch poll, the settings saves and the
-//                             UI's codeplug writes (storage_job_poll; sleeps nearly always)
-//   audio           5   1280  board (DMR): PCM blocks, the vocoder runs here (created at the first DMR call)
-//   dmr             5   512   board (DMR): modem events to the DMR call stack's queue or the hotspot's
-//   radio           4   768   core/radio: requests, 25 ms status poll, squelch, PTT, TX time-out; 10 ms DMR call
-//                             stack poll (512 without DMR); the voice sink / source and the hotspot radio ops
-//   input           3   256   core/input: 10 ms key scan, gestures, PTT / monitor straight to the radio core
-//   host            3   512   core/hostlink: the host port (USB CDC or a UART): MMDVM hotspot, CPS
-//   usb             3   256   drivers/usb: TinyUSB device stack (tud_task)
-//   ui              2   -     core/ui: chosen there (keep it at or below 2 and within about 1024 words)
-//   idle            0   128   FreeRTOS
+// The core's tasks and the boards' common ones (FreeRTOS, configMAX_PRIORITIES 7). Stacks and queues are
+// statics (app/rtos_static.h); make stack-check lists the stack sizes:
+//   timer service   6     FreeRTOS, on a platform with software timers
+//   start / house   5,1   this file: start-up at 5, then at 1 a power switch poll, the settings saves and the UI's
+//                         codeplug writes (storage_job_poll; sleeps nearly always)
+//   audio           5     board (DMR): PCM blocks, the vocoder runs here (created at the first DMR call)
+//   dmr             5     board (DMR): modem events to the DMR call stack's queue or the hotspot's
+//   radio           4     core/radio: requests, 25 ms status poll, squelch, PTT, TX time-out; 10 ms DMR call stack
+//                         poll; the voice sink / source and the hotspot radio ops
+//   input           3     core/input: 10 ms key scan, gestures, PTT / monitor straight to the radio core
+//   host            3     core/hostlink: the host port (USB CDC or a UART): MMDVM hotspot, CPS
+//   usb             3     drivers/usb: TinyUSB device stack (tud_task)
+//   ui              1     core/ui (keep it at or below 2)
+//   idle            0     FreeRTOS
 // The radio task is above input so a PTT edge is acted on as soon as it is queued; input is above the UI so a busy
 // redraw never delays a key scan.
 #include "board.h"
@@ -42,12 +42,15 @@
 #if CONFIG_CPS_OPENFW
 #include "cps/cps_openfw.h"
 #endif
+#include "app/power_off.h"
+#include "radio/power_switch.h"
 #include "crash/crash.h"		// crash_reboot, with or without the log
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define START_TASK_PRIORITY	5
 #define HOUSE_TASK_PRIORITY	(tskIDLE_PRIORITY + 1)	// below the voice tasks: a flash write can keep the CPU for 100 ms
@@ -57,16 +60,16 @@
 #ifndef START_TASK_STACK
 #define START_TASK_STACK	640
 #endif
-#define HOUSEKEEPING_MS		100
+#define HOUSEKEEPING_MS		PWRSW_POLL_MS
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
 #define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
-#define POWER_OFF_STAY_MS	2000	// auto power off: still running this long after the latch dropped = the knob holds it
 
 // knob: the user switched off (or the battery is flat), so the supply is going away whatever happens; otherwise this
-// is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so
-static void power_off(bool knob)
+// is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so.
+// switched: the knob itself, by the debounced rule (a sagging pack can read as off on a radio that senses the knob
+// through the battery line)
+static void power_off(bool knob, bool switched)
 {
-	const bool switched = knob && !board.power->switch_on();	// the switch, not a critical battery
 	vTaskPrioritySet(NULL, START_TASK_PRIORITY);	// the last save before anything else
 	radio_req_ptt(false);		// stop any transmission first
 	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
@@ -76,16 +79,11 @@ static void power_off(bool knob)
 	}
 	settings_flush();		// unsaved changes (the debounce hadn't run out yet)
 	board.display->set_backlight(0);
-	board.power->latch(false);
-	for (uint32_t t = 0; knob || t < POWER_OFF_STAY_MS; t += 100) {	// the supply goes away; nothing more to do
-		hal_delay_ms(100);
-		// External power keeps the radio running: a fresh start shows the charging screen with the switch still off,
-		// or starts the radio again when it was switched back on (else the radio stays up, dark, for good)
-		if (RFOUNDRY_CHARGE && board.power->switch_at_start && t >= POWER_OFF_STAY_MS &&
-		    (!board.power->switch_on() ? knob : switched)) {
-			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);
-		}
+	if (knob) {
+		power_latch_off(switched && !RFOUNDRY_POWER_BUTTON);
 	}
+	power_latch_drop();
+	hal_delay_ms(POWER_OFF_STAY_MS);
 	board.power->latch(true);	// still here: the knob is on
 	vTaskPrioritySet(NULL, HOUSE_TASK_PRIORITY);
 	radio_req_power_off_cancel();
@@ -126,21 +124,13 @@ static void startup_task(void *arg)
 			board.power->led(LED_RED, (i & 1) == 0);
 			hal_delay_ms(100);
 		}
-		board.power->latch(false);
-		for (uint32_t off_ms = 0;;) {
-			hal_delay_ms(100);
-			// Switched off and still running: external power holds the supply, so restart into the charging screen
-			// (as power_off; else the radio stays up, dark, for good)
-			off_ms = board.power->switch_on() ? 0 : off_ms + 100;
-			if (RFOUNDRY_CHARGE && board.power->switch_at_start && off_ms >= POWER_OFF_STAY_MS) {
-				(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);
-			}
-		}
+		power_latch_off(false);
 	}
 	board.display->init();
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
+	power_start_check();		// before the mount, seconds on some radios
 	if (board.flash != NULL && board.flash->late_init && board.flash->init != NULL) {
 		board.flash->init();	// a slow mount (NAND): now, with the splash up, not in board_init
 	}
@@ -170,6 +160,7 @@ static void startup_task(void *arg)
 		// The record stays dirty, so the periodic save retries the new count. Until it lands, a start reruns the
 		// migration, which leaves the bytes this pass wrote as they are
 	}
+	power_start_check();		// every write above is done, and the radio is not set up yet
 	board.radio->init();
 	radio_core_start();
 	input_start();
@@ -208,10 +199,11 @@ static void startup_task(void *arg)
 		}
 #endif
 		accept_sync();
-		if (!board.power->switch_on() || radio_power_off_wanted()) {
-			power_off(true);	// the knob, or the radio core after a long critical battery (battery_off_s)
+		const bool switched = power_switched_off();
+		if (switched || radio_power_off_wanted()) {
+			power_off(true, switched);	// the knob, or the radio core after a long critical battery (battery_off_s)
 		} else if (ui_app_power_off_due()) {
-			power_off(false);	// Settings > Power saving > Auto power off
+			power_off(false, false);	// Settings > Power saving > Auto power off
 		}
 	}
 }
@@ -221,5 +213,5 @@ void app_start(void)
 #if CONFIG_CRASH_LOG
 	crash_init();			// the record of a crash before this start, before anything can crash again
 #endif
-	xTaskCreate(startup_task, "start", START_TASK_STACK, NULL, START_TASK_PRIORITY, NULL);
+	RTOS_TASK(startup_task, "start", START_TASK_STACK, NULL, START_TASK_PRIORITY, NULL);
 }

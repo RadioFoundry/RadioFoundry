@@ -96,13 +96,14 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | No codec: voice off | DMR voice without the codec | "Add codec with rfoundry" ([Installing](02-installing.md#no-codec-no-codec-voice-off)) |
 | Channel busy | Someone else is talking on the slot | Wait for the call to end |
 | No repeater answered | The repeater didn't wake up | "Check CC and range" |
+| Trunked system heard | The channel is a conventional DMR channel, and its frequency carries a trunked (Tier III) system's control channel, which conventional calls can't use | "Pick a trunked channel" set up for that system |
 | Hotspot mode: PTT off | The radio is a hotspot | Press **OK** to leave hotspot mode |
 | No DMR ID in codeplug | The codeplug has no DMR ID | Set your ID in the codeplug |
 | DMR modem not running | The DMR chip didn't start | Restart the radio. See [Troubleshooting](20-troubleshooting.md) |
 | Set: Board revision (or another hardware option) | The radio can't detect it and won't transmit until it knows | Settings > Advanced > Hardware ([Radios](23-radios.md) says what to pick) |
 | Restart to apply | A hardware option was changed and applies from the next start | Switch the radio off and on |
 | Power level not calibrated | The radio's calibration has no setting for this power level at this frequency | Pick another power level |
-| Can't tune this frequency | The radio can't tune to this frequency, so the radio can't receive or transmit there. This can happen near the edge of a frequency range, especially when the radio is very hot or cold | Pick another channel, or tune the VFO to a nearby frequency |
+| Can't tune this frequency | The radio can't tune to this frequency, so the radio can't receive or transmit there. The channel may be for a radio with other bands, or in a range that Settings > Advanced > RX past bands turns on. This can also happen near the edge of a frequency range, especially when the radio is very hot or cold | Pick another channel, or tune the VFO to a nearby frequency |
 | Radio refused to send | The radio's transmitter refused this transmission, or a P25, NXDN or YSF transmission stopped because the radio's audio path to the transmitter stopped | "Release PTT, try again". If it repeats, restart the radio |
 | Modem refused to send | The DMR chip refused the call, or took it and sent nothing for 1.5 s | "Release PTT, try again". If it repeats, restart the radio |
 | DMR modem is restarting | The DMR chip stopped answering, and the radio restarts the chip | "Release PTT, try again" after a few seconds |
@@ -112,7 +113,10 @@ The low and critical battery levels also limit transmitting. See [Battery and po
 
 ## Large text
 
-**Settings > Display > Large text** shows only the status line, the channel name and the talk target, each as large as
-it fits. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
+**Settings > Display > Large text** shows only the status line, the channel name and a second line, each as large as
+it fits. The second line shows what the standard layout's talk line shows: the talk target, or why the radio can't
+transmit (TX refused, a frequency the radio can't tune, an RX-only channel). On a plain analog channel, the second line
+shows the mode and power. On a VFO, the large frequency shows the digits typed so far while you type, and the TX frequency while you
+transmit. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">

@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256, sleep } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
+import { CABLE_UARTS, Stub, clockLimits, clockGrain, clockMhz, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
@@ -150,11 +150,10 @@ async function mainStub(r) {
 }
 
 test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose BL2 takes the stub", async (t) => {
-	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88" });
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });	// the UARTs make 112500, not 115200
 	t.after(() => r.stop());
 	const main = await mainStub(r);
 	const bridge = C.boards.gd88b.stub_board.bridge;
-	main.uartHz = 36e6;	// the loader's APB clock: the UARTs make 112500, not 115200
 	await main.passTo(bridge);
 	assert.equal(r.ram.get(bridge.mux[0]) & bridge.mux[1], bridge.mux[1], "the UART's pins routed first");
 	assert.equal(r.stream.baud, 112500, "the cable at the UARTs' rate while it passes");
@@ -178,6 +177,140 @@ test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose BL2 ta
 	await main.resetChip();
 	await sleep(800);
 	assert.equal((await probe(new Link(r.stream, { timeout: 1000 })))?.board, "GD-88", "A's RadioFoundry answers again");
+});
+
+// Samples of a clock of mhz through a computer and cable with these delays (ms): out(i) before the request reaches the
+// radio, back(i) before the page has the reply
+const samples = (mhz, n, out, back, t0 = 5000) => {
+	const at = [];
+	for (let i = 0, t = 0; i < n; i++) {
+		const s = t, there = s + out(i), r = there + back(i);
+		at.push({ s, r, v: (0x10000 - Math.floor((t0 + there) * mhz * 1000)) >>> 0 });
+		t = r + 30;
+	}
+	return at;
+};
+
+test("the radio's clock: a late request never gives a wrong one", () => {
+	for (const mhz of [24, 36, 84]) {
+		assert.equal(clockMhz(samples(mhz, 12, () => 1, () => 16)), mhz, "a cable that holds every reply 16 ms");
+		for (const k of [0, 5, 11]) {
+			const got = clockMhz(samples(mhz, 12, (i) => (i === k ? 18 : 1), () => 3));
+			assert.ok(got === mhz || got === null, `request ${k} of 12 was 17 ms late: ${got}, not ${mhz}`);
+		}
+		assert.equal(clockMhz(samples(mhz, 24, (i) => (i === 0 ? 18 : 1), () => 3)), mhz, "the first request late: found with more samples");
+		// every request late by another amount: no answer, or the right one
+		let seed = 7;
+		const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+		for (let run = 0; run < 200; run++) {
+			const got = clockMhz(samples(mhz, 8 + (run % 40), () => 1 + 40 * rnd(), () => 1 + 40 * rnd()));
+			assert.ok(got === mhz || got === null, `run ${run}: ${got}, not ${mhz}`);
+		}
+	}
+	assert.equal(clockMhz(samples(36, 3, () => 1, () => 3)), null, "too few samples");
+});
+
+test("GD-88 receiver B with requests held up by the computer: the right cable rate, measured for every pass", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	const write = r.stream.write.bind(r.stream);
+	let n = 0;
+	r.stream.write = async (d) => {	// one request in five leaves 17 ms late, the first one included
+		if (n++ % 5 === 0) await sleep(17);
+		return write(d);
+	};
+	const bridge = C.boards.gd88b.stub_board.bridge;
+	// a clock measured wrong before: the next pass measures again, and the loader gets the right one
+	main.uartHz = 34e6;
+	const configs = r.configs.length;
+	await main.passTo(bridge);
+	assert.equal(r.stream.baud, 112500);
+	assert.equal(main.uartHz, 36e6);
+	assert.equal(r.configs.length, configs + 1, "the loader configured again");
+	assert.equal(new DataView(r.configs.at(-1).slice().buffer).getUint32(0), 36e6);
+	assert.ok(await main.passExit());
+	assert.equal(r.stream.baud, 115200);
+});
+
+// Firefox steps its clock coarsely when set to resist fingerprinting
+test("the radio's clock, measured with a coarse computer clock", async (t) => {
+	const now = performance.now.bind(performance);
+	t.after(() => { delete performance.now; });
+	assert.equal(clockGrain(), 1, "an ordinary clock");
+	for (const [step, mhz] of [[16.67, 36], [100, 36], [100, 24]]) {
+		// each step's end moves about within the step, as Firefox does it
+		const edge = (k) => ((k * 7919) % 97) / 97;
+		performance.now = () => { const k = Math.floor(now() / step); return step * (k + (now() / step - k >= edge(k) ? 1 : 0)); };
+		const s = new Stub({ clear() {} }, { log: quiet });
+		s.peek = async () => { await sleep(1); const v = (-Math.floor(now() * mhz * 1000)) >>> 0; await sleep(2); return new Uint8Array(Uint32Array.of(v).buffer); };
+		assert.equal(await s.timerHz(), mhz * 1e6, `${step} ms steps`);
+	}
+});
+
+test("a request whose header arrived damaged is sent again, never taken for a refusal", async (t) => {
+	const { r } = await radio("rfoundry");
+	t.after(() => r.stop());
+	const s = await mainStub(r), write = r.stream.write.bind(r.stream), lines = [];
+	s.log = (l) => lines.push(l);
+	const answer = (status) => r.reply(status, new Uint8Array(0));
+	let hurt = [];
+	r.stream.write = async (d) => (hurt.length ? answer(hurt.shift()) : write(d));
+	const sector = new Uint8Array(4096).fill(0x33);
+	hurt = [0x0E, 0x0B];
+	assert.equal((await s.peek(s.v6.run, 4)).length, 4);
+	assert.match(lines.join(), /damaged request header, again \(1 of/);
+	assert.match(lines.join(), /did not know the request, again \(2 of/);
+	hurt = [0x0E, 0x0B];		// the streamed read, whose request goes out on its own
+	assert.equal((await s.dump("progmem", 0xC000, 0xD000)).length, 4096);
+	hurt = [0x0E];
+	await s.request(0x0E, new Uint8Array([...new Uint8Array(4), 1, 0, 0, 0, 0xD0, 0, ...sector])).catch((e) => assert.equal(e.status, 0x0F));	// got through
+	hurt = Array(20).fill(0x0B);	// within the limit only: a loader that keeps refusing is a refusal
+	await assert.rejects(s.peek(0, 4), (e) => e.status === 0x0B && hurt.length === 20 - 1 - s.retries);
+	hurt = Array(20).fill(0x0E);
+	await assert.rejects(s.peek(0, 4), (e) => e.transport === true && hurt.length === 20 - 1 - s.retries);
+});
+
+test("a clock that can't be measured is an error, never a guess", async (t) => {
+	const { r } = await radio("rfoundry");
+	t.after(() => r.stop());
+	r.powerOn();
+	await sleep(800);
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	const most = clockLimits.most;
+	t.after(() => { clockLimits.most = most; });
+	clockLimits.most = 400;
+	s.peek = async () => { await sleep(5 + 60 * Math.random()); return crypto.getRandomValues(new Uint8Array(4)); };
+	await assert.rejects(s.timerHz(), /clock could not be measured/);
+	await assert.rejects(s.configure(C.boards.dm1801pro.stub_board), /clock could not be measured/);
+	assert.equal(s.configured, null, "nothing configured from a guess");
+});
+
+test("GD-88 receiver B: a load that broke off after B took the answer goes in at the next try, without a greeting", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	const bridge = C.boards.gd88b.stub_board.bridge, image = stubFor(C, "gd88b", stubs.image);
+	assert.equal(await main.listensOn(), CABLE_UARTS[1], "the first SoC's loader");
+	await main.passTo(bridge);
+	let s = new Stub(r.stream, { log: quiet });
+	assert.equal(await s.tookAnswer(image, stubs.load), false, "B's BL2 before the answer: no block is taken");
+	await main.passExit();
+	await main.passTo(bridge);
+	await s.waitForRom(3000);
+	await r.stream.write(new Uint8Array([0x02, 0x14, 0x00, 0x03]));	// the answer, then nothing more
+	await sleep(50);
+	assert.equal(r.state, "romload");
+	assert.ok(await main.passExit());
+	await main.passTo(bridge);
+	s = new Stub(r.stream, { log: quiet });
+	await assert.rejects(s.waitForRom(500), /did not answer/, "it greets no more");
+	assert.equal(await s.attach(), null);
+	assert.equal(await s.tookAnswer(image, stubs.load), true);
+	await s.loadThroughRom(image, stubs.load, () => {}, { answered: true });
+	assert.ok(equal(r.loaded.subarray(0, image.length), image), "the whole loader, block 0 once");
+	assert.equal(await s.listensOn(), C.boards.gd88b.stub_board.uart, "it runs on B");
 });
 
 test("PASS ends on the exit sequence alone, with quiet around it", async (t) => {
@@ -845,6 +978,23 @@ test("a link check stopped mid-stream waits for the rest, so the restart's repli
 	assert.deepEqual(steps, ["drain"]);
 });
 
+test("the link check on the radio's own USB port: one damaged read is repeated, a second one stops it without blaming a cable", async () => {
+	for (const [bad, code] of [[1, null], [2, "unreliable_usb"]]) {
+		const port = { getInfo: () => ({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }) };
+		const s = new Stub({ buf: new Uint8Array(0), clear() {}, port }, { log: quiet });
+		let reads = 0;
+		s.probeLen = () => 64;
+		s.request = async () => { throw Object.assign(new StubError("refused"), { status: BADOP }); };
+		s.linkBlocks = async () => {
+			if (++reads <= bad) throw new FrameError("frame short (3863 of 4103 bytes)");
+			return 64 * 1024;
+		};
+		s.drain = async () => true;
+		if (code) await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === code && /nothing was erased/.test(e.message));
+		else await s.checkLink();
+	}
+});
+
 test("the link check reads the bootloader area below the application, full sectors on a rerun too", async (t) => {
 	const { r } = await radio("rfoundry", { stubWrite: true });
 	t.after(() => r.stop());
@@ -1439,4 +1589,36 @@ test("committed on a board the boot ROM starts: two plain SPI reads (the first p
 	assert.equal(await s.committed(C.app_start), true);
 	assert.deepEqual(reads[1], ["progmem", [0x03, 0, 0, 0], 8], "the flag's 8 bytes from address 0");
 	assert.equal(reads.length, 2);
+});
+
+test("a missing header says whether the line was dead or carried something else", async () => {
+	const s = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); },
+		take(n) { const r = this.buf.slice(0, n); this.buf = this.buf.slice(n); return r; }, async write() {} };
+	const st = new Stub(s, { log: quiet });
+	await assert.rejects(st.readFrame(5), (e) => e instanceof FrameError && /no or malformed frame header, nothing came$/.test(e.message));
+	s.buf = new Uint8Array([0xA5, 0x5A, 1, 2, 3, 4, 5, 6]);
+	await assert.rejects(st.readFrame(5), /no or malformed frame header, 8 bytes came: a5 5a 01 02 03 04$/);
+	await assert.rejects(st.request(0x01, new Uint8Array(0), { retries: 0, timeout: 5 }), /\(no or malformed reply header, nothing came\)$/);
+});
+
+test("a read whose line stalls again and again, for longer than the first quiet wait: it goes on after a few tries", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const lines = [], s = await mainStub(r);
+	s.log = (l) => lines.push(l);
+	r.faults.stall = [3800, 900];	// two in one frame: the halves of the first half stall again
+	const got = await s.dump("progmem", 0x1000, 0x4000);
+	assert.ok(equal(got, r.progmem.subarray(0x1000, 0x4000)));
+	assert.ok(lines.filter((l) => /resuming here/.test(l)).length <= 3, lines.join("\n"));
+});
+
+test("a read whose line goes silent in mid-frame: the late rest never passes for the next answer", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const lines = [], s = await mainStub(r);
+	s.log = (l) => lines.push(l);
+	r.faults.stall = [2600];	// longer than a frame's time limit and the pause that once counted as quiet
+	const got = await s.dump("progmem", 0x1000, 0x9000);
+	assert.ok(equal(got, r.progmem.subarray(0x1000, 0x9000)));
+	assert.equal(lines.filter((l) => /resuming here/.test(l)).length, 1, lines.join("\n"));
 });

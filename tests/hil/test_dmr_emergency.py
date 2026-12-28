@@ -210,3 +210,38 @@ def test_emergency_key_hold(radio, pytestconfig, em_settings):
     radio.press("emergency", LONG)
     radio.wait_for(lambda x: x.get("em.state") == "idle" and "canceled" in x.get("ui.toast", ""),
                    sections=("dmr_ext", "link"), what="canceled by the key")
+
+
+@pytest.mark.feature("dmr_emergency")
+@pytest.mark.radio_tx
+@pytest.mark.hil_channels("dmr", "off_band_tx")
+def test_emergency_refused_off_band(radio, em_settings):
+    """A channel whose receive frequency is outside the radio's bands, its transmit frequency inside (radio-features.md
+    6.2.2): PTT and the emergency are refused, the emergency reports failed, and nothing keys. A build without the
+    refusal keys the DMR test frequency at the lowest power and fails here. The next channel works again."""
+    if _ext(radio).get("em.built") != 1:
+        skip("not_built", "built without CONFIG_DMR_EMERGENCY")
+    radio.link.emergency_settings("alarm_call", 0, tries=2, hot_mic_s=2)
+    radio.wait_for(lambda x: x.get("em.mode") == "alarm_call" and x.get("em.tries") == "2", sections=("dmr_ext",),
+                   what="emergency settings applied")
+    radio.hil_channel("off_band_tx")
+    radio.lowest_power()
+    before = radio.core()
+    states = set()
+    radio.link.emergency("start")
+    end = time.time() + 8       # two tries about a second apart, then the hot mic
+    while time.time() < end:
+        v = radio.view(["core", "dmr_ext"])
+        states.add((v["state"], v["em.state"]))
+    after = radio.view(["core", "channel"])
+    print(f"emergency: {sorted(states)}, tx_check {after['tx_check']}, power {after['power_name']}")
+    radio.link.emergency("cancel")
+    radio.wait_for(lambda x: x.get("em.state") == "idle", sections=("dmr_ext",), what="emergency canceled")
+    assert after["last_tx_ms"] == before["last_tx_ms"] and all(s != "tx" for s, _ in states), "the emergency keyed"
+    assert {e for _, e in states} <= {"idle", "failed"} and ("idle", "failed") in states, "not reported as failed"
+    assert after.get("rx_off_band") == "1" and after["tx_check"] == "unlocked"
+    radio.ptt_for(1.0)
+    v = radio.wait_for(lambda x: x.get("state") == "idle", 3.0, what="idle after PTT")
+    assert v["last_tx_ms"] == before["last_tx_ms"], "PTT keyed"
+    radio.hil_channel("dmr")
+    radio.wait_for(lambda x: x.get("tx_check") == "none", 3.0, what="the DMR channel can transmit")

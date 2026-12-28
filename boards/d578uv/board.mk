@@ -13,16 +13,15 @@ BOARD_T_NAME := AT-D578UV
 D578UV_DEFS ?=
 MCU_DEFS   += $(D578UV_DEFS)
 # Task stacks sized to their deepest chains (make stack-check, the default and maximal builds alike), not the core's
-# defaults, for the RTOS heap's spare (freertos_board.h). Radio: a scan step's DMR set-up looking up the talk target's
-# name, down to a NAND read, 2300 bytes. Host: a debug link key store down to a NAND page move, 2100. UI: 1604. Input
-# (the Bluetooth module's sends) 472, USB 520. With make stack-check's overhead and margin (336 bytes): 668, 612, 487, 202
-# and 216 words. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words
-MCU_DEFS   += -DRADIO_TASK_STACK=668 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=487 -DSTART_TASK_STACK=660
+# defaults, for the RAM. Radio: a scan step's DMR set-up looking up the talk target's
+# name, down to a NAND read, 2420 bytes. Host: a debug link key store down to a NAND page move, 2100. UI: 1604. Input
+# (the Bluetooth module's sends) 472, USB 520. With make stack-check's overhead and margin (336 bytes then, 280 now): 696, 612, 487, 202
+# and 216 words. Start: a zone edit's write-back down to a NAND sector write with the codeplug's second materialize
+# trip and an assertion's second capture, 2568, 712 words
+MCU_DEFS   += -DRADIO_TASK_STACK=696 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=487 -DSTART_TASK_STACK=712
 MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=216
 # The debug log ring (core/debuglink/dlog.h): 576 B, about 8 lines, so Bluetooth and DMR privacy both fit the RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=576
-# NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
-MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
 BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/flash/nand_store drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \
               drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line drivers/gps/gps_rx \
               platform/gd32f30x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio drivers/bluetooth drivers/bluetooth/cmd_at
@@ -58,4 +57,5 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
 BOARD_PACKET_MODEM := y
 BOARD_SLOPE_TAP := y
 BOARD_VOLUME_B := y
+BOARD_POWER_BUTTON := y
 BOARD_TEMP := y

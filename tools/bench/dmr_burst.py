@@ -139,6 +139,22 @@ def embedded_lc(lc, cs=None):
     return [m[127 if k == 127 else (16 * k) % 127] for k in range(128)]
 
 
+def privacy_field(alg, key_id):
+    """Voice burst F's 32 embedded bits on an encrypted over (docs/spec/dmr-voice.md 5.1), the first one sent in bit
+    31: 11 information bits (the key ID, then the algorithm's low 3 bits), B.2.2.1's single burst BPTC, both rows alike."""
+    cw = _hamming((key_id << 3) | (alg & 7), _H15113)
+    row = (cw << 1) | (bin(cw).count("1") & 1)
+    field = 0
+    for i in range(32):
+        field |= ((row >> (15 - i // 2)) & 1) << (31 - (i * 17) % 32)
+    return field
+
+
+def embedded_bits(burst33):
+    """A 33-byte voice burst's 32 embedded signaling bits (burst bits 116-147), the first one sent in bit 31."""
+    return (int.from_bytes(burst33, "big") >> (264 - 148)) & 0xFFFFFFFF
+
+
 def voice_burst(index, cc, frag=None, ambe=AMBE_SILENCE * 3, pi=False):
     """Voice burst A-F (index 0-5) of a superframe: three AMBE frames (27 octets) around the voice sync (A) or the EMB
     and 32 embedded signaling bits (B-F; frag, else null)."""
