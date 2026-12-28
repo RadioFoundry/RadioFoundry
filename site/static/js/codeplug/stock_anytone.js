@@ -95,8 +95,7 @@ export function readChannel(r) {
 		hz: dir === 0 ? rxHz : dir === 1 ? rxHz + off * 10 : dir === 2 ? rxHz - off * 10 : 0,
 		tone: tone((r[9] >> 2) & 3, r[0xA], u16(r, 0xC), u16(r, 0x10)),
 	};
-	// talkaround sends the receive frequency and tone; reverse swaps the two sides of a channel that transmits analog,
-	// and does nothing with talkaround on
+	// the channel as the radio uses it with talkaround or reverse on (spec section 4)
 	const reverse = (r[9] & 0x10) !== 0 && (type === 0 || type === 2);
 	const [a, b] = talkaround ? [recv, recv] : reverse ? [send, recv] : [recv, send];
 	return {

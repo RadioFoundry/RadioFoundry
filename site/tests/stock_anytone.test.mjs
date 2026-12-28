@@ -127,7 +127,9 @@ test("anytone conversion: talkaround sends the receive frequency and tone, rever
 	const cases = [
 		[{}, 438750000, 438250000, "88.5", "151.4"],
 		[{ talkaround: true }, 438750000, 438750000, "88.5", "88.5"],
+		[{ talkaround: true, rxTone: null }, 438750000, 438750000, "", ""],
 		[{ reverse: true }, 438250000, 438750000, "151.4", "88.5"],
+		[{ reverse: true, rxTone: null }, 438250000, 438750000, "151.4", ""],
 		[{ reverse: true, type: 2 }, 438250000, 438750000, "151.4", "88.5"],
 		[{ reverse: true, rxOnly: true }, 438250000, 438750000, "151.4", "88.5"],
 		[{ reverse: true, talkaround: true }, 438750000, 438750000, "88.5", "88.5"],
