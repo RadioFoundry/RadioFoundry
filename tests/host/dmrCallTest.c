@@ -2342,30 +2342,34 @@ static void test_rmo_signal(void)
 	dmr_call_ptt(false);
 	run_ms(800);
 
-	// Dropped as we keyed: the start is given up and the repeater woken, before the modem or the bursts tell
-	setup(&c);
-	sim.listen_bursts = true;
-	sim.held_slot_numbers = true;
-	sim.align_needs_repeater = true;
-	sim.repeater = true;
-	rf_on = 1;
-	run_ms(600);
-	dmr_call_get_stats(&st);
-	unsigned d0 = st.tx_rpt_drops;
-	sim.repeater = false;
-	sim.wake_repeater_on_csbk = true;
-	rf_on = 0;
-	dmr_call_ptt(true);
-	run_ms(10);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
-	run_ms(DMR_CALL_RPT_GONE_MS + 90);
-	dmr_call_get_stats(&st);
-	CHECK(sim.tx_aborts == 1 && csbks_on_air() == 1 && sim.align_rejects == 0 && st.tx_rpt_drops == d0 + 1);
-	rf_on = 1;
-	run_ms(500);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && csbks_on_air() == 1 && air_of(DMR_BURST_VOICE) > 0);
-	dmr_call_ptt(false);
-	run_ms(800);
+	// Dropped as we keyed: the start is given up and the repeater woken, before the modem or the bursts tell. The same
+	// with a modem that ends a start a slot later
+	for (int late = 0; late < 2; late++) {
+		setup(&c);
+		sim.late_abort = late;
+		sim.listen_bursts = true;
+		sim.held_slot_numbers = true;
+		sim.align_needs_repeater = true;
+		sim.repeater = true;
+		rf_on = 1;
+		run_ms(600);
+		dmr_call_get_stats(&st);
+		unsigned d0 = st.tx_rpt_drops;
+		sim.repeater = false;
+		sim.wake_repeater_on_csbk = true;
+		rf_on = 0;
+		dmr_call_ptt(true);
+		run_ms(10);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+		run_ms(DMR_CALL_RPT_GONE_MS + 90);
+		dmr_call_get_stats(&st);
+		CHECK(sim.tx_aborts >= 1 && csbks_on_air() == 1 && sim.align_rejects == 0 && st.tx_rpt_drops == d0 + 1);
+		rf_on = 1;
+		run_ms(500);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && csbks_on_air() == 1 && air_of(DMR_BURST_VOICE) > 0);
+		dmr_call_ptt(false);
+		run_ms(800);
+	}
 
 	// Too weak for the threshold, its bursts still heard: up, no wake-up
 	setup(&c);
@@ -2399,6 +2403,26 @@ static void test_rmo_signal(void)
 		dmr_call_ptt(false);
 		run_ms(800);
 	}
+
+	// ... with the odd reading over the threshold: still too weak for its signal to tell
+	setup(&c);
+	sim.listen_bursts = true;
+	sim.held_slot_numbers = true;
+	sim.align_needs_repeater = true;
+	sim.repeater = true;
+	rf_on = 0;
+	run_ms(600);
+	rf_on = 1;
+	run_ms(10);
+	sim.repeater = false;
+	rf_on = 0;
+	dmr_call_ptt(true);
+	run_ms(200);
+	sim.repeater = true;
+	run_ms(500);
+	CHECK(sim.tx_aborts == 0 && csbks_on_air() == 0 && air_of(DMR_BURST_VOICE_LC_HEADER) > 0);
+	dmr_call_ptt(false);
+	run_ms(800);
 
 	// PTT just after tuning. A signal not decoded yet: no wake-up until DMR_CALL_SYNC_MS, or not at all once the
 	// repeater is heard. No signal: woken after DMR_CALL_RF_QUIET_MS

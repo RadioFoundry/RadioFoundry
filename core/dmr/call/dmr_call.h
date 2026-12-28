@@ -49,6 +49,7 @@
 #define DMR_CALL_WAKEUP_LISTEN_MS	360	// T_SyncWu after BS_Dwn_Act (TS 102 361-1 F.1)
 #define DMR_CALL_REPEATER_HOLD_MS	300	// the repeater counts as up this long after its outbound was last seen
 #define DMR_CALL_RPT_GONE_MS	120	// ... or this long once its signal is gone
+#define DMR_CALL_RPT_WEAK_MS	1000	// ... unless a burst of its came without a signal this shortly before its last one
 #define DMR_CALL_RF_QUIET_MS	40	// no signal this long: no activity on the channel (T_ChMonTo, TS 102 361-1 F.1)
 #define DMR_CALL_SYNC_MS		390	// a signal this long with no sync isn't our repeater (T_ChSyncTo)
 #define DMR_CALL_SLOT_VERIFY_MS		1000	// an aligned key-up waits this long for hal_dmr_modem_t.slot_verified, then is denied
