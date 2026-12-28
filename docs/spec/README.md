@@ -86,6 +86,7 @@ Past bugs, one page per subsystem: [gotchas.md](gotchas.md). Contributors read [
 | [ham-trunking.md](ham-trunking.md) | The recommended ham Tier III and P25 trunked systems, and their templates |
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
 | [ysf-codeplug.md](ysf-codeplug.md) | YSF (C4FM) channels in the codeplug |
+| [dpmr-codeplug.md](dpmr-codeplug.md) | dPMR channels in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
 | [flash-parts.md](flash-parts.md) | The one table of the external flash parts every radio accepts, NOR and NAND |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
