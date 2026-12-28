@@ -14,6 +14,8 @@ view sections of every build with a position service.
   APRS as on one with it.
 - test_gps_power_switch: Settings > Location > GPS (debug link SETTING 37) switches the module and its receive path off
   and on again: pos.gps_on follows, no bytes arrive while off, sentences come back once on. Skips without a module.
+- test_gps_satellites: the module sends GSA and GSV, which the satellite view (CONFIG_GPS_SKY) is drawn from: GSA's fix
+  mode arrives without a fix, so this runs indoors. Skips without a module.
 - test_gps_start_clean: no bytes lost to a full receive buffer since the start. Skips on a build without
   CONFIG_BENCH_DIAG and on boards that don't report it.
 - test_gps_fix (--manual: the owner takes the radio where it sees the sky): the board GPS is heard and gets a fix.
@@ -164,6 +166,22 @@ def test_gps_power_switch(radio):
         good = _nmea(v)[0]
         radio.wait_for(lambda x: _nmea(x)[0] > good, timeout=5.0, sections=("aprs", "aprs_set"),
                        what="new valid sentences")
+    finally:
+        radio.link.setting("gps", 1 if was_on else 0)
+
+
+@pytest.mark.feature("gps_sky")
+def test_gps_satellites(radio):
+    """The module's GSA reaches the satellite table: a fix mode of 1 to 3, with or without a fix. The setting is put
+    back."""
+    v = _heard(radio)
+    if "pos.gps_sky" not in v:
+        skip("not_built", "built without CONFIG_GPS_SKY")
+    was_on = v["pos.gps_on"] == "1"
+    try:
+        radio.link.setting("gps", 1)
+        radio.wait_for(lambda x: x["pos.gps_sky"].split("/")[0] in ("1", "2", "3"), timeout=10.0,
+                       sections=("aprs", "aprs_set"), what="a GSA fix mode")
     finally:
         radio.link.setting("gps", 1 if was_on else 0)
 

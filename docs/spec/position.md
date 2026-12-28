@@ -175,6 +175,7 @@ APRS or not:
 | `pos.lat`, `pos.lon`, `pos.err_m`, `pos.age_s` | the position a DMR report would carry now |
 | `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.ysf_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
 | `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive and a fix): the board GPS (`CONFIG_GPS`) |
+| `pos.gps_sky` | in `aprs_set`, with `CONFIG_GPS_SKY`: the fix mode of the last GSA round (0 no GSA heard, 1 no fix, 2 2D, 3 3D) / the satellites in view (GSV) |
 | `pos.gps_present`, `pos.gps_on` | in `aprs_set`: the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
 | `pos.gps_errs` | in `aprs_set`, with `CONFIG_BENCH_DIAG`, on boards that report it: the bad ones by kind: bad lines / characters the UART flagged / bytes lost to a full buffer |
 | `pos.gps_nmea`, `pos.gps_baud` | in `aprs_set`: valid / bad sentences / bytes received; the rate listened at; 0 while off, once given up, or unknown |

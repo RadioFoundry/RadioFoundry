@@ -33,6 +33,9 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 		position_gps_t g;
 		bool heard = position_gps(&g, now_ms);
 		dl_text(t, "pos.gps_\1heard=%u\nfix=%u\nsats=%u\n", heard, heard && g.fix, heard ? g.sats : 0u);
+#if CONFIG_GPS_SKY
+		dl_text(t, "pos.gps_sky=%u/%u\n", heard ? g.mode : 0u, heard ? g.in_view : 0u);
+#endif
 		board_gps_counts(&good, &bad, &bytes, &baud);
 		dl_text(t, "pos.gps_\1present=%u\non=%u\nnmea=%u/%u/%u\nbaud=%u\n", board_has_gps(),
 			board_gps_running(), (unsigned)good, (unsigned)bad, (unsigned)bytes, (unsigned)baud);
