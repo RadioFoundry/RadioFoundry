@@ -456,6 +456,8 @@ static const flow_t flows[] = {
 	{ "3 Reply beside a TS1 contact alone: no index", "twin:1 " HEARD "rxts:2", "tt ptt", "txid=3100 txct=0", 2, false },
 	{ "3 Reply beside a TS1 contact alone: that row stays", "twin:1 " HEARD "rxts:2", "tt up",
 	  "focus=TG_3100_USA_TS1 shows=TS1", 2, false },
+	{ "3 Reply takes no later contact on the other slot", "ctslot:3,1 call:9991234,93,g wait:11000 rxts:2", "tt ptt",
+	  "txid=93 txct=0", 2, false },
 	{ "3 Reply takes a contact without an override", "call:9991234,93,g wait:11000 rxts:2", "tt ptt", "txid=93 txct=3",
 	  2, false },
 	{ "3 twin contacts: Contacts rows send their own", "twin ok 1", "down down ok", "talk=3100 talkct=2", 3, false },

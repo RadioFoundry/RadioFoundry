@@ -3835,6 +3835,22 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		return true;
 	}
+	if (strcmp(t, "ctslot") == 0 && arg != NULL) {	// ctslot:<contact>,<timeslot>
+		unsigned index = 0, ts = 0;
+		contact_t c;
+		if (sscanf(arg, "%u,%u", &index, &ts) != 2 || n_ct_edits >= SIM_CONTACT_EDITS ||
+		    !codeplug_contact((uint16_t)index, &c)) {
+			snprintf(err, len, "bad ctslot");
+			return false;
+		}
+		c.timeslot = (uint8_t)ts;
+		sim_ct_edits[n_ct_edits].index = (uint16_t)index;
+		sim_ct_edits[n_ct_edits].c = c;
+		n_ct_edits++;
+		changed();
+		advance(200);
+		return true;
+	}
 	if (strcmp(t, "rxts") == 0 && arg != NULL) {	// the slot the last call was heard on
 		view.dmr.rx_ts = (uint8_t)atoi(arg);
 		changed();
