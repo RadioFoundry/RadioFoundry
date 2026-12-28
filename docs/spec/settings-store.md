@@ -202,7 +202,8 @@ storage jobs: `storage_job_post(fn, ctx)` hands a function to the housekeeping t
 (the UI says so), and `storage.job_busy` on the debug link shows a pending job. A job runs with no UI lock held, so
 the UI keeps drawing during the flash write; the job reports back through `ui_notify`.
 
-Factory reset (a job): `settings_defaults` into the live copy and save it at once, then `storage_native_erase`.
+Factory reset (a job): `settings_defaults` into the live copy and save it at once, then `storage_native_erase`,
+then the APRS DMR destination's codeplug key is removed, since the radio writes that key itself.
 That erases the native area only when its first word is the native magic `STORAGE_NATIVE_MAGIC` (0x4E52444F, bytes 4F 44 52 4E)
 or when it is blank already; anything else is reported as foreign and left alone. The open-firmware codeplug, the
 calibration and the foreign-guarded regions (section 5) are never touched; a reset of those would need its own

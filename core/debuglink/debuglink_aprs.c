@@ -123,6 +123,9 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 	aprs_cfg_t c;
 
 	aprs_get_cfg(&c);
+#if CONFIG_APRS && CONFIG_DMR
+	const aprs_cfg_t was = c;	// not read again below: a key a CPS writes meanwhile isn't this change
+#endif
 	switch (field) {
 	case DL_APRS_F_TX: c.tx_on = val != 0; break;
 	case DL_APRS_F_REGION:
@@ -190,8 +193,6 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 		return DL_ST_BAD_ARG;
 	}
 #if CONFIG_APRS && CONFIG_DMR
-	aprs_cfg_t was;
-	aprs_get_cfg(&was);
 	if (!aprs_dst_store(&was, &c)) {
 		return DL_ST_BUSY;
 	}

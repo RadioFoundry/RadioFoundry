@@ -26,7 +26,8 @@ Why there:
   left for that, so the area isn't the first thing a longer zone table meets. 0xF000-0xFFFF is left for the area's
   first continuation (2.4).
 - The settings store, the journal, the calibration and the native area are elsewhere on every board.
-- Factory reset doesn't touch the open-firmware image, so it keeps the area too.
+- Factory reset doesn't touch the open-firmware image, so it keeps the area too, except the APRS DMR
+  destination's key (section 3).
 - One sector: an edit is one journaled sector rewrite ([settings-store.md](settings-store.md) 4). A power cut leaves
   the old area or the new one, never a mix.
 
@@ -291,6 +292,7 @@ owner with `codeplug_kv_get` and a `CODEPLUG_KV_HEAD` set.
   own, and the "Old codeplug" question isn't asked for it. Start new erases the area with the rest: keys from before
   the other firmware don't come back in the clean codeplug. Use anyway makes the area live again as it is stored.
 - **A factory reset** resets the radio's own copies and leaves the codeplug, so a key that is present still holds.
+  The APRS DMR destination's key is removed: the radio writes that one itself, so it would undo the reset.
 
 - **The APRS DMR destination is also written at start-up** (`aprs_dst_publish`), when the radio's own copy isn't the
   default and the key is absent, so a CPS read shows it without a change on the radio first. A key removed by a CPS

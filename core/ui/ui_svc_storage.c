@@ -1682,6 +1682,9 @@ static void factory_reset_job(void *ctx)
 		save_failed(TRN(STORE_ERR_RESET_ERASE, "Reset: native area couldn't be erased"));
 		return;
 	}
+#if CONFIG_APRS && CONFIG_DMR
+	(void)codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST);	// the radio wrote it itself (aprs_dst_publish): it would undo the reset
+#endif
 	if (board.system != NULL && board.system->reboot != NULL) {
 		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
