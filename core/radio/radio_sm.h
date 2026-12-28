@@ -539,6 +539,7 @@ typedef struct {
 	bool dmr_killed;		// settings t3_kill: no DMR at all (dmr-trunking.md 7.9)
 	bool dmr_keyed;			// board.radio->tx() armed the per-burst keying (until tx_off)
 	bool sfr_rpt;			// the channel's SFR repeater role has the modem (radio_sfr.c), not the call stack
+	bool sfr_rx2;			// ... and hears its inbound slot on the second receiver
 	bool sfr_denied;		// a repeater channel kept ordinary because the radio may not transmit or a scan
 					// runs: the role starts once it may (TX inhibit cleared, the scan stopped)
 	uint32_t dmr_rx_hz;		// the frequency the call stack's receiver searched for slot timing on
