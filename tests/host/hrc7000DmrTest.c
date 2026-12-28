@@ -2093,18 +2093,79 @@ static void test_tx_repeater_lock(void)
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
 
-	// Nothing on air, so no timeslot interrupt either: refused after the same 720 ms, not sent in our own timing
+	// Nothing on air, so no timeslot interrupt either: refused, not sent in our own timing, 390 ms after the last burst
+	// heard. That burst 300 ms and 50 ms before the start, and 300 ms after it
+	static const struct { uint32_t before, after, wait; } quiet[] = {
+		{ 300000u, 0, 90000u }, { 50000u, 0, 340000u }, { 0, 300000u, 390000u }
+	};
+	for (unsigned i = 0; i < sizeof quiet / sizeof quiet[0]; i++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		hrc7000_dmr_configure(&eng, &cfg);
+		deframe(rti(0, 9, 1, 1, 0, 0));
+		now += quiet[i].before;
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+		if (quiet[i].after != 0) {
+			now += quiet[i].after;
+			deframe(rti(0, 9, 1, 1, 0, 0));
+			hrc7000_dmr_poll(&eng);
+		}
+		now += quiet[i].wait;
+		hrc7000_dmr_poll(&eng);
+		CHECK(hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_CONTROL) == 0xC4);
+		now++;
+		hrc7000_dmr_poll(&eng);
+		CHECK(count_kind(DMR_EV_TX_REJECTED, NULL) == 1);
+		CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.stalls == 0 && rf_on_calls == 0);
+	}
+
+	// The repeater stops in a call: voice reports with no sync type go on, color code and TC junk. A key-up finds no
+	// repeater up, and the slot numbers stay
 	setup();
 	hrc7000_dmr_run(&eng);
 	hrc7000_dmr_configure(&eng, &cfg);
-	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
-	now += 720000u;
-	hrc7000_dmr_poll(&eng);
-	CHECK(hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_CONTROL) == 0xC4);
-	now++;
-	hrc7000_dmr_poll(&eng);
-	CHECK(count_kind(DMR_EV_TX_REJECTED, NULL) == 1);
-	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.stalls == 0 && rf_on_calls == 0);
+	for (int k = 0; k < 6; k++) {
+		tick(false);
+		deframe_at(rti(0, 9, 1, 1, 0, (uint8_t)((k - 1) & 1)), 4500);
+	}
+	slot_clock_t known = eng.clock;
+	for (int k = 0; k < 11; k++) {
+		if (k == 6) {
+			CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+		}
+		tick(false);
+		if (k & 1) {
+			deframe_at(rti((uint8_t)(1 + k / 2), 0, 3, 1, 0, (uint8_t)(k >> 1 & 1)) & ~3u, 3700);
+		}
+	}
+	CHECK(memcmp(&known, &eng.clock, sizeof known) == 0);
+	CHECK(eng.tx_state == 1 && hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_bursts == 0);	// waits, nothing armed
+
+	// Voice with no sync in the wait: it keeps the start waiting only with the repeater's color code and TC, as a repeater
+	// that is up sends between its syncs. Junk gives no inbound busy state either
+	for (int k = 0; k < 4; k++) {
+		uint8_t cc = k & 1 ? 3 : 1, tc = (uint8_t)(k >> 1);
+		setup();
+		hrc7000_dmr_run(&eng);
+		hrc7000_dmr_configure(&eng, &cfg);
+		for (int i = 0; i < 6; i++) {
+			tick(false);
+			deframe_at(rti(0, 9, 1, 1, 0, (uint8_t)((i - 1) & 1)), 4500);
+		}
+		tick(false);	// ends a TS1 slot
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+		uint8_t at[2] = { eng.at_flags[0], eng.at_flags[1] };
+		uint32_t heard = eng.t_rpt;
+		eng.tick += 8;		// the last sync too long ago for a start
+		eng.t_tick = now += 240000;
+		deframe_at((rti(2, 0, cc, 1, 0, (uint8_t)(slot_clock_ts(&eng.clock, eng.tick - 1u) - 1) ^ tc) & ~3u) | 1u << 23, 3700);
+		bool ours = k == 0;
+		CHECK((eng.t_rpt != heard) == ours);
+		CHECK((memcmp(at, eng.at_flags, sizeof at) != 0) == ours);
+		now = heard + 390001u;
+		hrc7000_dmr_poll(&eng);
+		CHECK(hrc7000_dmr_is_transmitting(&eng) == ours);
+	}
 
 	// The repeater fades in the wait: the receiver restarts, and burst F's field still comes from our RAM
 	setup();

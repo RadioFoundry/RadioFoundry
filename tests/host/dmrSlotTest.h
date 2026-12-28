@@ -43,6 +43,7 @@ typedef struct {
 	void (*miss)(int late_us);	// the next slot interrupt is served this late, 0 lost; NULL: not modeled
 	int commit;			// slots before its first burst the driver stops listening
 	bool misnames;			// names the first burst after a restart by its TC
+	int refused;			// starts it may refuse, per 100, with calls on both slots and bursts lost
 } slot_chip_t;
 
 extern const slot_chip_t slot_chip;
