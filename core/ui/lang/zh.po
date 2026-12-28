@@ -6350,6 +6350,11 @@ msgid "  OK sets"
 msgstr "  OK 设定"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_HINT_SCAN_STOP"
+msgid "OK toggle  # Scan Stop"
+msgstr "OK 开关  # 扫描停止"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_TITLE"
 msgid "Quick"
 msgstr "快捷"

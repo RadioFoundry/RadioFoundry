@@ -165,12 +165,24 @@ enum {
 	QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_PRIVACY, QT_TALK_TO,
 	QT_TO_VFO,		// on a channel, in place of QT_MODE: copy the channel to the VFO
 	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
+	QT_TALKAROUND,		// FM tile 6 in builds without VOX
+	QT_TO_MEMORY,		// VFO: open the New from current channel editor
+	QT_SWEEP,		// zone or VFO scan, independent of Dual watch
 	QT_YSF_ROOMS,		// YSF, in place of FM's Tone: the Rooms page
 	QT_DGID,		// YSF, in place of FM's Width: the transmit DG-ID
 	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
 	QT_YSF_VOICE,		// YSF, in place of VOX: whether PTT sends DN or VW
 	QT_YSF_GPS,		// YSF, in place of the monitor: our position in DN calls
 };
+static inline bool ui_quick_is_scan(uint8_t kind)
+{
+#ifdef MD380_FIXED_QUICK
+	return kind == QT_SWEEP;
+#else
+	return kind == QT_SWEEP || (!CONFIG_DUAL_WATCH && kind == QT_SCAN);
+#endif
+}
+
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
 // A trunked channel: its system sets the slot and color code, so their tiles are off

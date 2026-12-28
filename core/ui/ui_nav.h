@@ -57,6 +57,13 @@ typedef enum {
 #if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
 	SCR_P25_TEST,
 #endif
+#if CONFIG_UI_SETTINGS
+#if CONFIG_SCAN
+	SCR_QUICK_SCAN_STOP,
+#endif
+#endif
+#if CONFIG_ZONE_EDIT
+#endif
 	SCR_COUNT
 } ui_scr_t;
 

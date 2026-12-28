@@ -7982,6 +7982,59 @@ static void set_store(const set_item_t *s, int32_t v)
 	}
 }
 
+#if CONFIG_UI_SETTINGS && CONFIG_SCAN
+static bool quick_scan_has_knob(void)
+{
+	return !ui_view()->vfo && board_channel_switch();
+}
+
+static uint16_t quick_scan_stop_count(void)
+{
+	return quick_scan_has_knob() ? 3 : 2;
+}
+
+static uint16_t quick_scan_stop_index(uint16_t row)
+{
+	return !quick_scan_has_knob() && row == 1 ? 2 : row;
+}
+
+static void quick_scan_stop_enter(void)
+{
+	int32_t value = ui_svc_setting_get(UI_SET_SCAN_STOP);
+	for (uint16_t row = 0; row < quick_scan_stop_count(); row++) {
+		if (v_scan_stop[quick_scan_stop_index(row)] == value) {
+			ui_frame()->focus = row;
+			break;
+		}
+	}
+}
+
+static void quick_scan_stop_item(uint16_t row, ui_item_t *it)
+{
+	uint16_t i = quick_scan_stop_index(row);
+	str_copy(it->label, sizeof it->label, tr(n_scan_stop[i]));
+}
+
+static void quick_scan_stop_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	int32_t value = v_scan_stop[quick_scan_stop_index(row)];
+	if (!ui_svc_setting_set(UI_SET_SCAN_STOP, value)) {
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		return;
+	}
+	ui_svc_apply(UI_SET_SCAN_STOP, value);
+	ui_pop();
+}
+
+static const ui_scr_def_t quick_scan_stop_screen = {
+	.name = "quick-scan-stop", .flags = SF_LIST, .prefix = TRN(SET_LABEL_SCAN_STOP, "Scan Stop"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.enter = quick_scan_stop_enter, .count = quick_scan_stop_count, .item = quick_scan_stop_item,
+	.select = quick_scan_stop_select,
+};
+#endif
+
 static void group_select(uint16_t i, bool hold)
 {
 	const set_item_t *s = set_item_at(i);
@@ -8601,6 +8654,11 @@ static const ui_scr_def_t cpf_screen = {
 };
 
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+#if CONFIG_UI_SETTINGS
+#if CONFIG_SCAN
+	[SCR_QUICK_SCAN_STOP] = &quick_scan_stop_screen,
+#endif
+#endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,

@@ -1536,6 +1536,7 @@ static void quick_unavailable(uint8_t kind)
 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
 		break;
 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
+	case QT_SWEEP:
 	case QT_SCAN: ui_toast(TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build")); break;
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
@@ -1670,6 +1671,9 @@ static void quick_activate(int tile)
 				TR(QUICK_TOAST_VOX_ON, "VOX on: speak to transmit"));
 		else
 			quick_unavailable(kind);
+		break;
+	case QT_SWEEP:
+		ui_scan_toggle();
 		break;
 	case QT_SCAN:
 #if CONFIG_DUAL_WATCH
@@ -1811,6 +1815,12 @@ bool ui_quick_key(const input_event_t *ev)
 	}
 	switch (ev->action) {
 	case ACT_CONTEXT:
+#if CONFIG_UI_SETTINGS && CONFIG_SCAN
+		if (press && !ui_st.quick_edit && ui_quick_is_scan(kind) && (ui_svc_features() & UI_FEAT_SCAN)) {
+			ui_push(SCR_QUICK_SCAN_STOP, 0);
+			return true;
+		}
+#endif
 		if (press && ui_st.quick_edit && kind == QT_TONE) {
 			// Tone (both) -> TX -> RX -> both; the editor starts from that direction's tone
 			ui_st.tone_target = ui_st.tone_target == RADIO_TONE_BOTH ? RADIO_TONE_TX :

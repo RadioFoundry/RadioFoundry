@@ -6348,6 +6348,11 @@ msgid "  OK sets"
 msgstr "  OK valide"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_HINT_SCAN_STOP"
+msgid "OK toggle  # Scan Stop"
+msgstr "OK bascule  # Arrêt du balayage"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_TITLE"
 msgid "Quick"
 msgstr "Rapide"
