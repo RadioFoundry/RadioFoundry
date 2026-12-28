@@ -2603,7 +2603,7 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		}
 		break;
 	case DMR_EV_SYNC_LOST:
-		if (s.cfg.listen.both_ts && s.le_ts == 0)
+		if (s.cfg.listen.both_ts && s.cfg.rmo && s.le_ts == 0)
 			le_reset();	// placed by the slot counter, which a restart can move to the other slot
 		if (!transmitting()) {
 			bool cut = s.rx != RXC_NONE;

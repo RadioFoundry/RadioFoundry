@@ -4720,6 +4720,17 @@ static void test_monitor_unnumbered_burst(void)
 	CHECK(sink_log.begins == 1 && V()->caller.src == 3101001);
 	c.listen.both_ts = true;
 
+	// Nor does it on a direct channel, where a hotspot's bursts have no slot number at all
+	c.rmo = false;
+	setup(&c);
+	rx_voice_at(5, 1, 0, DMR_SYNC_BS, &frame, lc, false, 100);
+	run_ms(60);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	rx_voice_at(0, 1, 0, DMR_SYNC_BS, &frame, NULL, false, 103);
+	run_ms(60);
+	CHECK(sink_log.begins == 1 && V()->caller.src == 3101001);
+	c.rmo = true;
+
 	lc[2] |= DMR_SVC_PRIVACY;
 	for (int8_t ts = 1; ts <= 2; ts++) {
 		dmr_burst_t b;
