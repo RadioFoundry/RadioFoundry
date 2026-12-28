@@ -2229,7 +2229,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// A telephone call: the far end's voice comes down the outbound only, the inbound is ours, so PTT talks over it
 	// as on a telephone (another radio's call shares our inbound: polite there)
 	if (sm->t3_on && t3m.state == T3_FOLLOW && !t3m.call.group &&
-	    (t3_is_gateway(t3m.call.src) || t3_is_gateway(t3m.call.dst))) {
+	    (t3_is_phone_gw(t3m.call.src) || t3_is_phone_gw(t3m.call.dst))) {
 		cfg.access = DMR_ACCESS_IMPOLITE;
 	}
 #endif
@@ -2862,7 +2862,9 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 		d->rssi_dbm = cv->rssi_dbm;	// an RX call without a modem level gets the held one at the next poll
 	}
 	d->call_ms = cv->call_ms;
-	if (cv->last_heard_ms != 0) {
+	// Named as it was heard: a number dialed since, or another call followed, doesn't rename a telephone call there
+	if (cv->last_heard_ms != 0 && (cv->last_heard_ms != d->last_ms || cv->last_heard.src != d->last.src ||
+				       cv->last_heard.dst != d->last.dst || cv->last_heard.group != d->last.group)) {
 		copy_call(sm, &cv->last_heard, &d->last, now_ms);
 		d->last_ms = cv->last_heard_ms;
 	}
@@ -4640,9 +4642,11 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	T3_BRIEF(refused, x->refused);
 	T3_BRIEF(alerting, t3m.ax.alerting);
 #if CONFIG_DMR_TRUNK_TX
-	// A telephone call (a gateway at either end) stays up until hung up; a call between radios ends with its hang time
-	T3_BRIEF(in_phone, x->on && t3m.state == T3_FOLLOW && !t3m.call.group && !t3m.call.data && !t3m.call.als &&
-			   (t3_is_gateway(t3m.call.src) || t3_is_gateway(t3m.call.dst)));
+	// A telephone call stays up until hung up, also while the radio is away on the TSCC for a status sent from it; a
+	// call between radios or with a dispatcher ends with its hang time
+	T3_BRIEF(in_phone, x->on && (t3m.state == T3_FOLLOW || (t3m.ax.resume && t3m.ax.state != T3_AX_IDLE)) &&
+			   !t3m.call.group && !t3m.call.data && !t3m.call.als &&
+			   (t3_is_phone_gw(t3m.call.src) || t3_is_phone_gw(t3m.call.dst)));
 	T3_BRIEF(requesting, (sm->t3_ptt_wait || t3_leaving(sm)) && !t3m.ax.alerting);
 #endif
 	T3_BRIEF(unmapped, x->last_unmapped);

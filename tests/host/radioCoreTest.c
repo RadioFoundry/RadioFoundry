@@ -15743,6 +15743,15 @@ static void test_t3_phone_call(void)
 	req(RREQ_PTT, 0);
 	burst_ts = 0;
 	run(1000);
+	// A status sent from the call: away on the TSCC for it, still the telephone call (no Call ended meanwhile)
+	req(RREQ_T3, RADIO_T3_INTERRUPT);
+	run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.t3.in_phone);
+	for (int i = 0; i < 100 && radio_t3v.state != T3_FOLLOW; i++) {
+		t3_site_run(100);	// the status unanswered: its tries run out, then back to the call
+	}
+	CHECK(radio_t3v.state == T3_FOLLOW);
 	unsigned maints = t3_sent(T3_OP_P_MAINT);
 	req(RREQ_T3, RADIO_T3_END);
 	run(600);
@@ -15750,6 +15759,18 @@ static void test_t3_phone_call(void)
 	radio_sm_t3_brief(&sm);
 	CHECK(!sm.view.t3.in_phone);
 	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// back on the TSCC: still the number PTT dials
+	// Last heard keeps the number the call had, whatever is dialed next
+	CHECK(sm.view.dmr.last.src == T3_ID_PSTNI && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	radio_t3_dial_args("555", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+	run(300);
+	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0 && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	radio_t3_dial_args("*43", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	run(100);
 
 	// Back cancels a call still dialing
 	t3_site_run(3000);
@@ -15763,6 +15784,10 @@ static void test_t3_phone_call(void)
 	run(100);
 	radio_sm_t3_brief(&sm);
 	CHECK(!sm.view.t3.requesting);
+	acks = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&h, 1);	// the gateway's ask for the digits while the cancel goes out: not a call to accept
+	t3_site_run(300);
+	CHECK(t3_sent(T3_OP_C_ACKU) == acks);
 	t3_site_run(4000);	// the cancel unanswered: its tries run out
 	CHECK(radio_t3v.ax_state == T3_AX_IDLE);
 	// The gateway's ask for the digits, late: no call from the line, no ring
@@ -15816,6 +15841,43 @@ static void test_t3_phone_call(void)
 		req(RREQ_PTT, 0);
 		run(100);
 	}
+
+	// Asking for a talkgroup call: a private call to the radio from an individual with that number isn't its grant
+	t3_site_run(3000);
+	req(RREQ_DMR_TARGET, (int32_t)T3_TG);
+	run(100);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.ax_state != T3_AX_IDLE);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_TG;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state != T3_FOLLOW && radio_t3v.ax_state != T3_AX_IDLE);
+	req(RREQ_PTT, 0);
+	t3_site_run(4000);
+	// A dispatcher's private call: no telephone call, so no Back end call
+	g.u.grant.src = T3_ID_DISPATI;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_phone);
+	burst_ts = 2;	// PTT while the dispatcher talks: waits for the channel, as in a call between radios
+	hear_call(false, T3_OWN, T3_ID_DISPATI, 2, 1, false);
+	CHECK(sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY);
+	req(RREQ_PTT, 0);
+	burst_ts = 0;
+	run(1000);
+	req(RREQ_T3, RADIO_T3_END);
+	t3_site_run(1500);
+	g.u.grant.dst = T3_ID_PSTNI;
+	g.u.grant.src = T3_OWN;
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+	run(100);
+
 	t3_site_run(3000);
 	from = sim.air_count;
 	req(RREQ_PTT, 1);

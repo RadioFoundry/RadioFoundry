@@ -594,7 +594,8 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	// stands (the radio left a call the site kept, as a telephone line's when the radio lost the payload channel)
 	const bool answered = ms->ax.state != T3_AX_IDLE && p->op == T3_OP_PV_GRANT && is_me(ms, p->u.grant.dst) &&
 	                      (ms->ax.answering ? p->u.grant.src == ms->ax.dst :
-	                       is_voice(ms->ax.svc) && t3_ms_gw_aligned(p->u.grant.src) == t3_ms_gw_aligned(ms->ax.dst));
+	                       ms->ax.svc == T3_SVC_IND_VOICE && !ms->ax.als &&
+	                       t3_ms_gw_aligned(p->u.grant.src) == t3_ms_gw_aligned(ms->ax.dst));
 	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
 	    !grant_matches_access(ms, p, group)) {
 		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
@@ -1403,9 +1404,10 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 {
 #if CONFIG_DMR_TRUNK_GW
 	// Its ask for our call's digits after that call ended (cancelled, timed out): late, not a call from the line, and
-	// nothing more to answer
-	if (ms->ax.state == T3_AX_IDLE && ms->dial_end_ms != 0 && !since(now, ms->dial_end_ms, T3_REPEAT_MS) &&
-	    t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
+	// nothing more to answer; also while that call is being cancelled
+	bool late = ms->ax.state == T3_AX_IDLE ? ms->dial_end_ms != 0 && !since(now, ms->dial_end_ms, T3_REPEAT_MS)
+					       : ms->ax.svc == T3_SVC_CANCEL;
+	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
 		return true;
 	}
 #endif
