@@ -194,6 +194,11 @@ msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
 msgstr "个呼来自 "
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "返回 挂断"
+
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
 msgid "answered ("
@@ -6078,11 +6083,6 @@ msgstr "OK 调谐  返回 删除"
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# 跳过  返回 停止扫描"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_HINT_END_CALL"
-msgid "Back end call"
-msgstr "返回 挂断"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_CANCEL_CALL"

@@ -192,6 +192,11 @@ msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
 msgstr "Chiamata privata da "
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "Indietro chiudi"
+
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
 msgid "answered ("
@@ -6076,11 +6081,6 @@ msgstr "OK sintonizza  Indietro canc."
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# salta  Indietro ferma scan."
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_HINT_END_CALL"
-msgid "Back end call"
-msgstr "Indietro chiudi"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_CANCEL_CALL"

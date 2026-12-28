@@ -1988,9 +1988,11 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	}
 #if CONFIG_DMR_TRUNK_GW
 	// A gateway the radio dials through is named by the digits it dials: as the talk target, and as the party of a
-	// call it made. A call from the line isn't (the gateway's CLI names that one), during it or after it
+	// call it made. A call from the line isn't (the gateway's CLI names that one), during it or after it, nor the
+	// target during it (the line's call, not the number PTT dials once back on the TSCC)
 	bool line = t3m.state == T3_FOLLOW ? !t3m.call.ours : sm->t3_gw_line;
-	if (!group && sm->t3_on && t3_dial_gw(id) && t3s.cfg.dial_n != 0 && !(heard && line)) {
+	if (!group && sm->t3_on && t3_dial_gw(id) && t3s.cfg.dial_n != 0 &&
+	    !(line && (heard || t3m.state == T3_FOLLOW))) {
 		char d[T3_DIAL_MAX + 1];
 		t3_bcd_text(t3s.dial, t3s.cfg.dial_n, d);
 		size_t n = strlen(d) < CODEPLUG_NAME_LEN ? strlen(d) : CODEPLUG_NAME_LEN;
@@ -4156,9 +4158,12 @@ static uint32_t t3_kept(const radio_sm_t *sm)
 #endif
 
 // PTT leaving a call for the chosen target, not yet asking: shown as the request it is
+static bool t3_leave_dials(const radio_sm_t *sm);
+
+// Leaving a call to ask for another: with PTT held, or dialing a telephone number (that goes on with PTT let go)
 static bool t3_leaving(const radio_sm_t *sm)
 {
-	return sm->ptt && sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3;
+	return (sm->ptt || t3_leave_dials(sm)) && sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3;
 }
 
 static void t3_publish(radio_sm_t *sm)
@@ -4575,8 +4580,10 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	T3_BRIEF(other_fid, x->other_fid);
 	T3_BRIEF(refused, x->refused);
 	T3_BRIEF(alerting, t3m.ax.alerting);
-	T3_BRIEF(in_private, x->on && t3m.state == T3_FOLLOW && !t3m.call.group && !t3m.call.data && !t3m.call.als);
 #if CONFIG_DMR_TRUNK_TX
+	// A telephone call (a gateway at either end) stays up until hung up; a call between radios ends with its hang time
+	T3_BRIEF(in_phone, x->on && t3m.state == T3_FOLLOW && !t3m.call.group && !t3m.call.data && !t3m.call.als &&
+			   (t3_is_gateway(t3m.call.src) || t3_is_gateway(t3m.call.dst)));
 	T3_BRIEF(requesting, (sm->t3_ptt_wait || t3_leaving(sm)) && !t3m.ax.alerting);
 #endif
 	T3_BRIEF(unmapped, x->last_unmapped);
@@ -4804,7 +4811,9 @@ static void t3_request(radio_sm_t *sm, uint8_t cmd, uint32_t now_ms)
 		(void)t3_ms_reject_call(&t3m, now_ms);
 		break;
 	case RADIO_T3_CANCEL:
-		if (t3m.ax.alerting || (sm->t3_ptt_wait && t3m.ax.state != T3_AX_IDLE)) {
+		if (t3_leaving(sm)) {
+			sm->t3_leave_ptt = 4;	// a number dialed on leaving a call: nothing more is asked
+		} else if (t3m.ax.alerting || (sm->t3_ptt_wait && t3m.ax.state != T3_AX_IDLE)) {
 			sm->t3_ptt_wait = false;
 			t3_ms_cancel(&t3m, now_ms);
 		}
@@ -4869,6 +4878,20 @@ static void t3_deny(radio_sm_t *sm, uint8_t why)
 }
 
 #if CONFIG_DMR_TRUNK_TX
+// A call that failed with PTT let go (a request waited on, a telephone number dialed with a tap): a notice (UI) and
+// the refusal's beep, not a denial left standing with nothing held to release
+static void t3_refuse(radio_sm_t *sm, uint8_t why, bool held)
+{
+	if (held) {
+		t3_deny(sm, why);
+		return;
+	}
+	radio_t3v.why = why;
+	sm->t3_fails++;
+	beep(sm, BEEP_TX_DENY);
+	changed(sm);
+}
+
 // Why the engine can't ask for a channel now (PTT pressed, or a request that ended without one). ended: the request
 // just ended, so its reason code and whether it rang are its own, not a call before
 static uint8_t t3_why_now(uint32_t now_ms, uint8_t result, bool ended)
@@ -5011,7 +5034,7 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 
 #if CONFIG_DMR_TRUNK_TX
 // PTT asks the control channel for a call to dst, or is refused with why
-static void t3_ptt_request_to(radio_sm_t *sm, uint32_t now_ms, uint32_t dst, bool group)
+static void t3_ptt_request_to(radio_sm_t *sm, uint32_t now_ms, uint32_t dst, bool group, bool held)
 {
 	bool emergency = false;
 #if CONFIG_DMR_EMERGENCY
@@ -5031,14 +5054,14 @@ static void t3_ptt_request_to(radio_sm_t *sm, uint32_t now_ms, uint32_t dst, boo
 	// Following a call the radio may not talk on (a broadcast, P_PROTECT): the system's rule
 	uint8_t res = t3m.state != T3_CAMPED ? T3_RES_NOT_ALLOWED
 					      : t3m.ax.state == T3_AX_IDLE ? t3m.ax.result : T3_RES_PENDING;
-	t3_deny(sm, dst == 0 && t3m.state == T3_CAMPED ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res, false));
+	t3_refuse(sm, dst == 0 && t3m.state == T3_CAMPED ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res, false), held);
 }
 
 static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms)
 {
 	bool group;
 	uint32_t dst = t3_talk_id(sm, &group);
-	t3_ptt_request_to(sm, now_ms, dst, group);
+	t3_ptt_request_to(sm, now_ms, dst, group, true);
 }
 #endif
 
@@ -5255,12 +5278,13 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->t3_leave_ptt = 2;	// registered, the talkgroups changed meanwhile: again with them
 		} else if (reg && idle && sm->t3_leave_ptt == 3) {
 			sm->t3_leave_ptt = 4;	// the registration failed: its reason, no second attempt at once
-			t3_deny(sm, t3_why_now(now_ms, t3m.ax.result, false));
+			t3_refuse(sm, t3_why_now(now_ms, t3m.ax.result, false), sm->ptt);
 		} else if (t3m.state == T3_FOLLOW || (idle && (!reg || sm->t3_leave_ptt == 3 || t3m.aloha_here))) {
 			sm->t3_leave_ptt = 4;
 			// Not camped (the TSCC lost, another call followed): denied, with why
 			bool held = sm->ptt;
-			t3_ptt_request_to(sm, now_ms, sm->t3_leave_to & ~T3_LEAVE_GROUP, (sm->t3_leave_to & T3_LEAVE_GROUP) != 0);
+			t3_ptt_request_to(sm, now_ms, sm->t3_leave_to & ~T3_LEAVE_GROUP, (sm->t3_leave_to & T3_LEAVE_GROUP) != 0,
+					  held);
 			sm->ptt = sm->ptt && held;	// a telephone number dialed with PTT let go: the mic waits for a press
 		}
 	}
@@ -5294,16 +5318,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		} else if (t3m.ax.state == T3_AX_IDLE && t3m.ax.result != T3_RES_PENDING &&
 			   t3m.ax.result != T3_RES_GRANTED) {
 			sm->t3_ptt_wait = false;	// refused, no answer, timed out
-			uint8_t why = t3_why_now(now_ms, t3m.ax.result, true);
-			if (sm->ptt) {
-				t3_deny(sm, why);
-			} else {
-				// Nothing held to release: a notice (UI) and the refusal's beep, not a denial left standing
-				radio_t3v.why = why;
-				sm->t3_fails++;
-				beep(sm, BEEP_TX_DENY);
-				changed(sm);
-			}
+			t3_refuse(sm, t3_why_now(now_ms, t3m.ax.result, true), sm->ptt);
 		}
 	}
 #endif

@@ -763,7 +763,7 @@ static void handle_event(const ui_event_t *ev)
 		{
 			const char *hint = TR(HINT_PTT_REPLIES, "PTT replies");
 #if CONFIG_DMR_TRUNK
-			if (view->t3.in_private)	// a trunked private or telephone call: Back on Home hangs up
+			if (view->t3.in_phone)	// a telephone call: Back on Home hangs up
 				hint = TR(HOME_HINT_END_CALL, "Back end call");
 #endif
 			banner(UI_BANNER_PRIVATE, false, ev->id, title, hint);
@@ -2593,7 +2593,7 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	// A private call (a telephone call too) stays up between overs: Back on Home ends it, as Home's hint says
-	if (!typing && stack[sp].scr == SCR_HOME && view->t3.in_private && view->state != RS_TX &&
+	if (!typing && stack[sp].scr == SCR_HOME && view->t3.in_phone && view->state != RS_TX &&
 			ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 		ui_svc_t3_end();
 		return;
@@ -2866,10 +2866,10 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			ui_toast(ui_deny_text(v, TXDENY_TRUNK, why, sizeof why));
 	}
 	// A private call ends, whoever ended it (the user, the other party, the line or the system)
-	static bool in_private;
-	if (in_private && !v->t3.in_private && v->t3.on)
+	static bool in_phone;
+	if (in_phone && !v->t3.in_phone && v->t3.on)
 		ui_toast(TR(TRUNK_TOAST_CALL_ENDED, "Call ended"));
-	in_private = v->t3.in_private;
+	in_phone = v->t3.in_phone;
 	// A short data poll from the menus that got no answer (dmr-trunking.md 7.6); an answer shows as a message
 	static uint16_t poll_fails_seen;
 	if (v->t3.poll_fails != poll_fails_seen) {

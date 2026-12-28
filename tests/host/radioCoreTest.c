@@ -14860,7 +14860,10 @@ static void test_t3_parrot(void)
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
 	run(1000);
 	req(RREQ_PTT, 0);
-	run(3000);
+	run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_phone);	// between radios: no Back end call
+	run(2700);
 	t3_site_run(600);
 	g.u.grant.dst = T3_OWN;
 	g.u.grant.src = parrot;
@@ -15163,12 +15166,12 @@ static void test_t3_phone_call(void)
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_TX);	// answered: the mic waits for a press
 	radio_sm_t3_brief(&sm);
-	CHECK(!sm.view.t3.requesting && sm.view.t3.in_private);	// Back on Home ends it, not a cancel
+	CHECK(!sm.view.t3.requesting && sm.view.t3.in_phone);	// Back on Home ends it, not a cancel
 	req(RREQ_PTT, 1);
 	run(300);
 	CHECK(sm.view.state == RS_TX);
 	radio_sm_t3_brief(&sm);
-	CHECK(sm.view.t3.in_private);
+	CHECK(sm.view.t3.in_phone);
 	req(RREQ_PTT, 0);
 	run(1000);
 	// The far end talks: the gateway's voice to the radio, in the call it made, plays and names the number
@@ -15197,7 +15200,7 @@ static void test_t3_phone_call(void)
 	run(600);
 	CHECK(t3_sent(T3_OP_P_MAINT) > maints && radio_t3v.state != T3_FOLLOW);
 	radio_sm_t3_brief(&sm);
-	CHECK(!sm.view.t3.in_private);
+	CHECK(!sm.view.t3.in_phone);
 	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// back on the TSCC: still the number PTT dials
 
 	// Back cancels a call still dialing
@@ -15214,6 +15217,13 @@ static void test_t3_phone_call(void)
 	CHECK(!sm.view.t3.requesting);
 	t3_site_run(4000);	// the cancel unanswered: its tries run out
 	CHECK(radio_t3v.ax_state == T3_AX_IDLE);
+	// The gateway's ask for the digits, late: no call from the line, no ring
+	h.u.ahoy.kind_flag = true;
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == 0);
+	h.u.ahoy.kind_flag = false;
 
 	// The radio lost its call while the site kept it: asked again, the site grants it back as it stands (the line's
 	// call to the radio), and PTT held talks in it
@@ -15299,7 +15309,7 @@ static void test_t3_phone_call(void)
 	t3_csbk_rx(&g, 1);
 	run(200);
 	radio_sm_t3_brief(&sm);
-	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_private);
+	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_phone);
 	t3_csbk_t gc = { .lb = true, .op = T3_OP_P_CLEAR };
 	gc.u.clear.dst = T3_TG;
 	gc.u.clear.src = 1000001u;
@@ -15346,6 +15356,12 @@ static void test_t3_phone_call(void)
 	}
 	radio_sm_t3_brief(&sm);
 	CHECK(sm.view.t3.ring_src == T3_ID_PSTNI && radio_t3v.call_cli);
+	// Another call's number while it rings: the ring keeps its own
+	static const uint8_t other[5] = { 0x20, 0x25, 0x55, 0x01, 0x99 };
+	uint32_t cli_count = radio_t3v.cli_count;
+	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, other, sizeof other);
+	t3_site_run(300);
+	CHECK(radio_t3v.cli_count == cli_count && radio_t3v.call_cli);
 	unsigned from2 = sim.air_count;
 	req(RREQ_PTT, 1);	// answer, PTT held
 	t3_site_run(600);
@@ -15361,6 +15377,7 @@ static void test_t3_phone_call(void)
 	t3_csbk_rx(&g, 1);
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_cli);
+	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && strcmp(sm.view.dmr.target_name, "*43") != 0);	// the line's call
 	req(RREQ_PTT, 0);
 	run(300);
 	gc.u.clear.dst = T3_OWN;
@@ -15395,6 +15412,45 @@ static void test_t3_phone_call(void)
 	t3_csbk_rx(&g, 1);
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_TX);	// answered: the mic waits for a press
+
+	// Back cancels a dial on leaving a call, PTT let go: nothing is asked
+	req(RREQ_T3, RADIO_T3_END);
+	t3_site_run(1500);
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.requesting);	// still leaving: the request comes once back on the TSCC
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	from2 = sim.air_count;
+	for (int i = 0; i < 30 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(100);
+	}
+	t3_site_run(1500);
+	radio_sm_t3_brief(&sm);
+	CHECK(!t3_rand_since(from2, T3_SK_IND_VOICE, &q2) && !sm.view.t3.requesting);
+
+	// A dial on leaving a call refused with PTT let go: a notice, not a denial left standing
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);
+	uint32_t w0[2];
+	radio_t3_dial_args("", w0);
+	radio_req_t r0 = { RREQ_T3_DIAL, (int32_t)w0[0], w0[1] };
+	radio_sm_request(&sm, &r0, now);	// the digits gone meanwhile: the request can't be made
+	unsigned fails0 = sm.t3_fails;
+	for (int i = 0; i < 30 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(100);
+	}
+	t3_site_run(1500);
+	CHECK(sm.view.state != RS_TX_DENIED && sm.t3_fails > fails0);
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
@@ -16195,7 +16251,7 @@ static void test_t3_als(void)
 	run(600);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_als && radio_t3v.als_calls == 1);
 	radio_sm_t3_brief(&sm);
-	CHECK(!sm.view.t3.in_private);	// not a private call Back ends with a disconnect
+	CHECK(!sm.view.t3.in_phone);	// not a private call Back ends with a disconnect
 	CHECK(sm.view.state == RS_TX);
 	unsigned maints = t3_sent(T3_OP_P_MAINT);
 	run(2200);

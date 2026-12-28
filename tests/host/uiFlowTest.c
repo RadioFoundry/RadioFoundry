@@ -1408,14 +1408,14 @@ static const flow_t flows[] = {
 	{ "T a gateway call without a number", "t3 dlpos:3 t3state:follow", "rx:16776896,1,p",
 	  "shows=Phone_line hides=16776896", 0, false },
 #endif
-	// A private call stays up between overs (a telephone call too): Home says how to end it, Back ends it
-	{ "T Home in a private call says Back ends it", "t3 dlpos:3 t3state:private", "",
+	// A telephone call stays up between overs: Home says how to end it, Back ends it
+	{ "T Home in a phone call says Back ends it", "t3 dlpos:3 t3state:phone", "",
 	  "screen=home shows=In_call shows=Back_end_call", 0, false },
-	{ "T Back on Home ends a private call", "t3 dlpos:3 t3state:private", "back",
+	{ "T Back on Home ends a phone call", "t3 dlpos:3 t3state:phone", "back",
 	  "screen=home toast=Call_ended hides=Back_end_call shows=Ready", 1, false },
-	{ "T the far end talking in a phone call says Back ends it", "t3 dlpos:3 t3state:private", "rx:16776896,1,p",
+	{ "T the far end talking in a phone call says Back ends it", "t3 dlpos:3 t3state:phone", "rx:16776896,1,p",
 	  "shows=Back_end_call hides=PTT_replies", 0, false },
-	{ "T Back while the far end talks ends the call", "t3 dlpos:3 t3state:private rx:16776896,1,p", "back",
+	{ "T Back while the far end talks ends the call", "t3 dlpos:3 t3state:phone rx:16776896,1,p", "back",
 	  "toast=Call_ended", 1, false },
 	{ "T a call failing after PTT was let go says why", "t3 dlpos:3 t3state:failbusy", "",
 	  "screen=home toast=System_busy", 0, false },
@@ -1426,7 +1426,7 @@ static const flow_t flows[] = {
 	{ "T Back in Find while a call is asked for is Find's", "t3 dlpos:3 t3state:requesting 5 5 5", "back",
 	  "screen=find shows=Phone_call_55 hides=Phone_call_555", 1, false },
 #if CONFIG_ZONE_SHARE
-	{ "T Back in a call hides a waiting banner first", "t3 dlpos:3 t3state:private zoneoffer:9991234", "back",
+	{ "T Back in a call hides a waiting banner first", "t3 dlpos:3 t3state:phone zoneoffer:9991234", "back",
 	  "screen=home banner=none shows=In_call shows=Back_end_call", 1, false },
 #endif
 	{ "T a call from the line rings with the caller's number", "t3 dlpos:3 t3cli:8005551212", "t3ring:16776896",

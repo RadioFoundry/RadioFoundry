@@ -391,7 +391,9 @@ not talk on (not a data call), and, back on the TSCC with PTT still held, asks f
   refused or listen-only), for a target the system takes calls to (`t3_ms_may_dial`), and with no answer waiting to go
   out on the call's slot: otherwise the press is refused and the call kept.
 - PTT released before the disconnect is out still leaves the call: nothing is asked, and a talkgroup call left that
-  is still wanted may take the radio back. Pressed again meanwhile, the leave goes on with PTT held.
+  is still wanted may take the radio back. Pressed again meanwhile, the leave goes on with PTT held. A telephone
+  number (a dialing gateway) is still dialed with PTT released: the leave shows as requesting, RADIO_T3_CANCEL (Back
+  on Home) ends it with nothing asked, and a refusal is a notice with its reason, not a denial left standing.
 - The press is refused with its reason if the TSCC is lost meanwhile, or another call's grant takes the radio first.
 - The target asked for is the one chosen at the press, whatever the focus does meanwhile, and its grant is talked on.
   A registration for it that fails refuses the press with its reason; the engine's own retry rules apply after. One
@@ -545,6 +547,8 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | C_AHOY from SDMI or SUPLI | as without a gateway: the message, the supplementary data |
 | C_UDTHD from a dialing gateway, SF 1, BCD, to the radio | the caller's number (CLI, table 6.33): kept in `cli`, answered C_ACKU Message_Accepted to the gateway when A is set |
 | the same to a talkgroup the radio listens to | kept, not answered |
+| C_AHOY from that gateway to the radio for `T3_REPEAT_MS` after the radio's request to it ended ungranted (cancelled, timed out) | the late ask for the digits: no call from the line, unanswered |
+| a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's |
 | PV_GRANT from the called party to the radio, while the request waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted |
 
 Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused and a caller's number is
@@ -556,7 +560,7 @@ dropped unanswered. Two places set the digits of the system in use: the debug li
 | Find, digits typed on a trunked system | a last row "Phone call 5551234": the digits go to the radio at once, PTT on the row calls PSTNI privately (one call), OK makes PSTNI the talk target for now. No actions, never the channel's own target. * types a star there (not Quick), # a hash once the query has a * or # (not the actions: this row has none), and a query with either offers only this row. The picker's "Type a number..." opens Find empty, so a number can start with * |
 | a call from a dialing gateway | the caller's number in place of the gateway's ID, on the call screen, the incoming call screen while it rings (a number sent within `T3_CLI_CALL_MS` before the first page stays the ring's and the answered call's, however long it rings; never a later call's) and in the private call notice; "Phone line" when the gateway gave none. Never the digits the radio dialed, during the call or in Last heard after it. Answering it uploads no digits and sets no Proxy flag |
 | a telephone gateway as the target or in a call the radio made | "Phone" and the digits dialed: the radio names a dialing gateway by its digits (`find_name`) unless it follows a call it didn't make, and the UI shows a private PSTN, PABX or line gateway as "Phone" with that name (`ui_sb_phone`) |
-| following a private call (`radio_t3_brief_t.in_private`, a telephone call's included; not an Ambient Listening call, which ends as 7.17 says) | Home's hint "Back end call"; Back on Home sends RADIO_T3_END (`t3_ms_end_call`: P_MAINT disconnect, then return). "Call ended" when any such call ends |
+| following a telephone call (`radio_t3_brief_t.in_phone`: a private voice call with a gateway at either end, in a build that transmits; not an Ambient Listening call, which ends as 7.17 says). A call between radios ends with its hang time | Home's hint "Back end call", on the call screen and the private call banner too while the far end talks; Back on Home sends RADIO_T3_END (`t3_ms_end_call`: P_MAINT disconnect, then return). "Call ended" when such a call ends |
 
 The number belongs to a call when the grant from that gateway to the same destination comes within `T3_CLI_CALL_MS`
 (10 s) of it (`t3_call_t.cli`): the TSCC downloads it in the call set-up (figure 6.45).

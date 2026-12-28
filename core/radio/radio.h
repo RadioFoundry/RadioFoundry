@@ -301,7 +301,7 @@ typedef struct {
 	uint8_t reg;		// t3_reg_t
 	uint16_t polls, poll_fails;	// short data polls from the menus, and those refused or unanswered
 	bool ringing;		// an incoming private call awaits PTT to answer
-	bool in_private;	// following a private voice call, a telephone call's included: Back on Home ends it
+	bool in_phone;		// following a telephone call (a gateway at either end): Back on Home ends it
 	uint16_t other;		// searching: C_SYScode of another system heard (t3_ms_other), 0 none
 	uint8_t other_fid;	// searching: the FID of a non-ETSI trunking system heard (t3_ms_other_fid), 0 none
 	uint8_t why;		// RADIO_TRUNK_WHY_* of the last PTT refused (TXDENY_TRUNK)

@@ -402,6 +402,10 @@ typedef struct {
 	uint32_t ring_src;		// caller of an incoming FOACSU page, or zero
 	uint32_t ring_until;
 	bool cli_ring;			// the gateway's caller number (cli) came with that page: the ring's, and its call's
+#if CONFIG_DMR_TRUNK_GW
+	uint32_t dial_end_ms;		// a request to a dialing gateway ended ungranted then (0: none): its late ask for the
+					// digits is no call from the line
+#endif
 	struct {
 		t3_ax_state_t state;
 		t3_svc_t svc;

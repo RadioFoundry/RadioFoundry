@@ -822,6 +822,12 @@ static void resume_call(t3_ms_t *ms, uint32_t now)
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 {
 	t3_svc_t svc = ms->ax.svc;
+#if CONFIG_DMR_TRUNK_GW
+	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && r != T3_RES_GRANTED &&
+	    (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA || svc == T3_SVC_CANCEL)) {
+		ms->dial_end_ms = now | 1u;
+	}
+#endif
 	ms->ax.state = T3_AX_IDLE;
 	ms->ax.result = r;
 	ms->ax.alerting = false;
@@ -1392,6 +1398,14 @@ uint8_t t3_dial_pack(const char *digits, uint8_t bcd[T3_DIAL_MAX / 2])
 // gateway): a UDT with SF 1, BCD (B.3.3), to the gateway, in the inbound slots that follow
 static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h)
 {
+#if CONFIG_DMR_TRUNK_GW
+	// Its ask for our call's digits after that call ended (cancelled, timed out): late, not a call from the line, and
+	// nothing more to answer
+	if (ms->ax.state == T3_AX_IDLE && ms->dial_end_ms != 0 && !since(now, ms->dial_end_ms, T3_REPEAT_MS) &&
+	    t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
+		return true;
+	}
+#endif
 	// Only while our own call to that gateway waits: otherwise a C_AHOY from it is a call from the line (its
 	// availability check, answered below), never to be swallowed here
 	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst) || ms->ax.dst != h->src || ms->ax.answering ||
@@ -1435,7 +1449,10 @@ static bool cli_heard(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_udt_t *h
 		ms->st.crc_bad++;
 		return true;
 	}
-	if (h->format == T3_UDTF_BCD) {
+	// The number of a call followed or ringing stays its own: a later one (another call's) isn't kept meanwhile
+	bool held = (ms->state == T3_FOLLOW && ms->call.cli) ||
+		    (ms->cli_ring && (ms->ring_src != 0 || (ms->ax.state != T3_AX_IDLE && ms->ax.answering)));
+	if (h->format == T3_UDTF_BCD && !held) {
 		uint8_t room = (uint8_t)((h->blocks * T3_UDT_BLOCK - 2u) * 2u);
 		uint8_t n = h->pad < room ? (uint8_t)(room - h->pad) : 0u;
 		n = n < T3_DIAL_MAX ? n : (uint8_t)T3_DIAL_MAX;
@@ -1827,7 +1844,7 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 #if CONFIG_DMR_TRUNK_GW
 				// A caller's number just before the first page (figure 6.45) is this call's, however long it rings
 				ms->cli_ring = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == h->src &&
-					       !ms->cli.group;
+					       !ms->cli.group && is_me(ms, ms->cli.dst);
 #endif
 			}
 			ms->ring_src = h->src;
