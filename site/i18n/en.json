@@ -394,6 +394,8 @@
  "screen.rx_group": "Receiving a group call",
  "screen.rx_private": "Receiving a private call",
  "screen.incoming-call": "Incoming call",
+ "screen.home_t3_requesting": "Home, trunked: TX Request while PTT waits for the system",
+ "screen.tx_denied_trunked": "PTT refused: a trunked system on a conventional channel",
  "screen.scan_actions": "Scan",
  "screen.home_dual": "Dual watch: A and B, PTT on A",
  "screen.home_dual_aes": "Dual watch on a DMR AES-256 channel",

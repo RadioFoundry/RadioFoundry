@@ -394,6 +394,8 @@
  "screen.rx_group": "Recibir una llamada de grupo",
  "screen.rx_private": "Recibir una llamada privada",
  "screen.incoming-call": "Llamada entrante",
+ "screen.home_t3_requesting": "Inicio, troncal: Solicitud TX mientras PTT espera al sistema",
+ "screen.tx_denied_trunked": "PTT rechazado: un sistema troncal en un canal convencional",
  "screen.scan_actions": "Escaneo",
  "screen.home_dual": "Doble escucha: A y B, PTT en A",
  "screen.home_dual_aes": "Doble escucha en un canal DMR AES-256",
