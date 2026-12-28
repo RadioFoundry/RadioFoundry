@@ -189,6 +189,13 @@ void ui_find_run(void)
 	n_results = 0;
 	if (len == 0)
 		return;
+#if CONFIG_DMR_TRUNK_GW
+	if (strpbrk(query, "*#") != NULL) {	// * or # typed (find_key): only a telephone number
+		if (v->t3.on)
+			add(FR_PHONE, 0);
+		return;
+	}
+#endif
 
 	bool have_zone = codeplug_zone(v->zone_index, &zone);
 	// 1. Channel by position in the zone
@@ -492,6 +499,18 @@ static bool find_key(const input_event_t *ev)
 		}
 		return true;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	// On a trunked system * is a telephone number's digit too ("*43"): not Quick here
+	if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS && ui_view()->t3.on) {
+		size_t len = strlen(query);
+		if (len < FIND_KEYS) {
+			query[len] = '*';
+			query[len + 1] = 0;
+			ui_find_set(query);
+		}
+		return true;
+	}
+#endif
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 		size_t len = strlen(query);
 		if (len <= 1) {

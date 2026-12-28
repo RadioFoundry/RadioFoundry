@@ -2592,8 +2592,12 @@ void ui_app_key(const input_event_t *ev)
 	}
 	// QUICK opens quick settings from any screen; BACK returns to where the user was
 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
+	bool star_digit = false;	// Find on a trunked system: * types a telephone number's digit (find_key)
+#if CONFIG_DMR_TRUNK_GW
+	star_digit = stack[sp].scr == SCR_FIND && view->t3.on;
+#endif
 	if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS && stack[sp].scr != SCR_QUICK &&
-			stack[sp].scr != SCR_DIAG && stack[sp].scr != SCR_HOME && !typing &&
+			stack[sp].scr != SCR_DIAG && stack[sp].scr != SCR_HOME && !typing && !star_digit &&
 			!ON_BL_TEST()) {	// * steps the rate in the backlight tests
 		ui_push(SCR_QUICK, 0);
 		return;
