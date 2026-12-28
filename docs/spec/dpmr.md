@@ -19,8 +19,8 @@ State:
 | The radio core: mode, settings, PTT, debug link, home screen (6) | written, host tested |
 | Codeplug channels, the site's Codeplug Editor ([dpmr-codeplug.md](dpmr-codeplug.md)) | written, host tested |
 | Channel editor on the radio | written, host tested: channel code, addressing, Common ID or called number, own number, squelch ([ui.md](ui.md) 2.1) |
-| Dual watch | a stored dPMR channel on either side, the receiver alternating onto it; host tested with the other air modes' code, not checked on a radio |
-| Scan | through the probe the air modes share ([nxdn.md](nxdn.md) 6.4): a carrier probes for a call of the channel code, one that plays holds, a late entry waits for its addresses. No host test of its own, not checked on a radio |
+| Dual watch | a stored dPMR channel on either side, the receiver alternating onto it: a call that plays holds, one for another address or code doesn't. Host tested, not checked on a radio |
+| Scan | through the probe the air modes share ([nxdn.md](nxdn.md) 6.4): a carrier probes for a call of the channel code, one that plays holds, a late entry waits for its addresses. Host tested, not checked on a radio |
 | On air | voice calls between RadioFoundry radios have been made. `tests/hil/test_dpmr.py` holds the bench checks: an over decoded off air by the SDR bench, a call from the bench's transmitter received. No call with a dPMR radio of another make has been tried (9) |
 | Data, status and short data messages, slow user data, appended data, acknowledgements, packet data (FS4), Tier 2, encryption | not written (10) |
 

@@ -13315,8 +13315,111 @@ static void test_modem_voice_dpmr(void)
 }
 #endif
 
+#if CONFIG_SCAN
+// A stored dPMR channel for scan and dual watch (docs/spec/dpmr.md): position 2 of zone Local, channel code 41, with a
+// Common ID or with 24-bit addresses. to is the address a call for it names, other one it doesn't
+static void setup_dpmr_watch(bool csf, uint32_t *to, uint32_t *other)
+{
+	const dpmr_chan_t dc = { .csf = csf, .cc_set = true, .cc = 41, .cid = 7, .called = csf ? 0x1B91FDu : 0,
+				 .own = csf ? 0xAAFDBBu : 0 };
+
+	*to = csf ? 0x1B91FDu : DPMR_ISF_ID(7);
+	*other = csf ? 0x123456u : DPMR_ISF_ID(9);
+	setup_codeplug_dpmr();
+	add(3, "dPMR chan", DPMR_TEST_HZ, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_DPMR;
+	chans[3].system = 0xFF;
+	dpmr_chan_encode(&dc, stored_dpmr[3]);
+	start();
+	radio_req_dpmr_settings(&dpmr_default_set);
+	far_hz = DPMR_TEST_HZ;
+}
+
+// The far station calls `to` on channel code cc, from its own address in the form the channel uses
+static void dfar_call(uint8_t cc, bool csf, uint32_t to)
+{
+	dfar_begin(cc, csf, csf ? 0x00ABCDu : to, to);
+	dfar_key();
+}
+
+// A zone scan stops on the channel, holds on a call that plays and moves on from one for another address or with
+// another channel code
+static void test_dpmr_scan(bool csf)
+{
+	const radio_dpmr_view_t *v = &sm.view.dpmr;
+	uint32_t to, other;
+	uint16_t visits;
+
+	setup_dpmr_watch(csf, &to, &other);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
+	dfar_call(41, csf, to);
+	CHECK(scan_holds_on(3, 4000, &visits));
+	CHECK(radio_dpmr_running() && (v->flags & RADIO_DPMR_PLAYED) && v->dst == to);
+	run(1500);
+	CHECK(sm.view.channel_number == 3 && sm.view.scan_phase == SCAN_PH_HOLD);
+	dpmr_engine_tx_stop(&dfar);
+	run(600 + RADIO_SCAN_DELAY_MS + 900);
+	CHECK(!dfar_tx && sm.view.scan == SCAN_ZONE);
+	dfar_call(41, csf, other);
+	CHECK(!scan_holds_on(3, 4000, &visits) && visits >= 1 && sm.view.scan == SCAN_ZONE);
+	dfar_call(42, csf, to);
+	CHECK(!scan_holds_on(3, 4000, &visits) && visits >= 1 && sm.view.scan == SCAN_ZONE);
+	dpmr_engine_tx_stop(&dfar);
+	run(600);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == SCAN_OFF);
+
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!radio_dpmr_running());
+	far_hz = 0;
+	dfar_stop();
+}
+#endif
+#if CONFIG_DUAL_WATCH
+// Dual watch with the dPMR channel on one side: the receiver alternates onto it and a call that plays holds the watch
+static void test_dpmr_dual(bool csf)
+{
+	const radio_dpmr_view_t *v = &sm.view.dpmr;
+	const ui_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 2 }, pair[2] = { a, b };
+	uint32_t to, other;
+	uint16_t visits;
+
+	setup_dpmr_watch(csf, &to, &other);
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_DUAL);
+	dfar_call(41, csf, to);
+	CHECK(scan_holds_on(3, 4000, &visits));
+	CHECK(radio_dpmr_running() && (v->flags & RADIO_DPMR_PLAYED) && v->dst == to);
+	run(1500);
+	CHECK(sm.view.channel_number == 3 && sm.view.scan_phase == SCAN_PH_HOLD);
+	dpmr_engine_tx_stop(&dfar);
+	run(600 + RADIO_DUAL_DELAY_MS + 900);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 1);
+	dfar_call(41, csf, other);
+	CHECK(!scan_holds_on(3, 4000, &visits) && visits >= 1 && sm.view.scan == SCAN_DUAL);
+	dfar_call(42, csf, to);
+	CHECK(!scan_holds_on(3, 4000, &visits) && visits >= 1 && sm.view.scan == SCAN_DUAL);
+	dpmr_engine_tx_stop(&dfar);
+	run(600);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	far_hz = 0;
+	dfar_stop();
+}
+#endif
+
 static void test_dpmr(void)
 {
+#if CONFIG_SCAN
+	test_dpmr_scan(false);
+	test_dpmr_scan(true);
+#endif
+#if CONFIG_DUAL_WATCH
+	test_dpmr_dual(false);
+	test_dpmr_dual(true);
+#endif
 	test_dpmr_rx();
 	test_dpmr_tx();
 	test_dpmr_mode();
