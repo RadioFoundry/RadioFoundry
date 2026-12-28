@@ -29,6 +29,7 @@ BOARD_DIRS := boards/md9600 drivers/display/st7567 drivers/flash/spi_nor drivers
 BOARD_APRS_TAP := y
 # Scan: the software tone decoder opens on a narrow-band tone up to 0.7 s into the probe (measured on the SDR bench)
 MCU_DEFS   += -DRADIO_SCAN_FM_PROBE_MS=800
-# ... and the dwell from 150: a DMR repeater near the squelch edge sets it (at 125 ms every call is held on the scan's
-# first visit, as at 150; at 100 one in eight waits a round). FM and DMR simplex pass at 50 ms
+# The dwell, from 150 (ER #356): measured on one V1-V3 radio, UHF, squelch 5; VHF, V4 and V4A/V5 untested. A DMR
+# repeater near the squelch edge sets it: at 125 ms every call is held on the scan's first visit, as at 150; at 100
+# about one in eight waits a round. FM, CTCSS and DMR simplex pass at 50 ms
 MCU_DEFS   += -DRADIO_SCAN_DWELL_MS=125
