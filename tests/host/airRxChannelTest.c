@@ -3,8 +3,8 @@
 // Receive through a modeled radio: P25, NXDN 4800, NXDN 9600 and YSF frames sent as FM, through noise, a frequency
 // offset or Rayleigh fading, a receiver's channel filter, its discriminator and an audio path that loses the top of
 // the band, then the soft modem (core/air/air_softmodem.c) and the framer. At each point it counts the frames lost
-// (not delivered where sent, or 10 % of their symbols wrong) and checks them against a limit. The limits are the receiver's
-// results with a small margin, so a change that costs range, offset or fade margin fails here.
+// (not delivered where sent, or 10 % of their symbols wrong) and checks them against a limit. The limits are the
+// receiver's results with a small margin, so a change that costs range, offset or fade margin fails here.
 //
 // Each point sends calls of about 1.6 s with 0.4 s of no carrier between them, so every call starts from noise, as on
 // the air: a receiver that settles slowly on an offset or a level loses each call's first frames. The frames carry each
