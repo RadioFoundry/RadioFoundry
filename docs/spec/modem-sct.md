@@ -292,11 +292,21 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    receive. `tx_abort` goes back to receive without `TX_DONE`.
    A port with `burst_edges` (the count of the chip's burst line edges, from the board's interrupt; a board whose RF
    outlasts the line's fall counts that fall once the burst is off the air) ends a
-   transmission without voice sooner: each frame goes out in a burst of its own, in order, so once the queue is
+   transmission sooner: each frame goes out in a burst of its own, in order, so once the queue is
    empty the fall that brings the edges since `tx_begin` to twice the frames sent is the end of the last burst. ACK
    0x0A comes about 17 ms after that fall (measured), so the receiver is back that much sooner for a reply 30 ms
-   after it. Not with voice: the chip's own voice bursts carry no frame. A refused frame has no burst, so its
-   transmission ends the usual way (`tx_early` counts the early ends).
+   after it. The chip's own voice bursts carry no frame, and it sends the terminator only after a whole
+   superframe. Waiting for ACK 0x0A after voice sometimes let one more burst with nothing in it out, 30 ms after the
+   terminator. A terminator that comes too late for its burst goes six bursts later (measured). How late is too late
+   differs between calls: 65 to 95 ms before the burst's fall. So the engine sends the terminator by the burst line, not
+   in its slot: at once when `SCT_DMR_TERM_BURSTS` (3) or more falls are left to the end of its burst, which is more
+   than 120 ms before it. With fewer left it waits for the next superframe, at most `SCT_DMR_TERM_HOLD_MS` past its slot.
+   Its burst is then known, and that burst's fall ends the call. The count can be off when a frame with a burst of its
+   own was refused, when a frame before the voice, or the voice's start, went more than `SCT_DMR_LATE_MS` behind the
+   first frame's 60 ms grid, or when a chip that answers frames still owes an answer: ACK 0x0A then ends the call
+   (`tx_early` counts the early ends). A late answer counts too: the chip answers an LC header 36 to 84 ms after it
+   came, often once the next one went, the voice's start within 6 ms and the terminator 94 to 144 ms after it came, a
+   burst before its own (measured, 24 calls).
 6. After `codec_tx`, the return to receive (`TX_DONE`, `tx_abort`, `stop`) sends the board's `codec_rx` once,
    after WORK_MODE. A board whose codec is the chip's own (CODEC_SELECT 4) sets `codec_internal`: each of its codec
    writes (`codec_tx`, `codec_rx`, `codec_rec`, `codec_rec_end`) then goes as a TYPE 0x40 packet with a two-byte body,

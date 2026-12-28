@@ -98,7 +98,15 @@ static struct {
 	uint32_t next_ms;	// the next burst goes no earlier than this
 	bool paced;		// next_ms is set
 	bool voice_on;		// the chip runs the voice of this transmission
-	bool tx_voice;		// ... and has, at some point: the end waits for the chip
+	bool tx_voice;		// ... and has, at some point: its bursts don't go by frames
+	// The count of bursts may be off: a frame was refused or went late (tx_off), or the chip answers frames (tx_heard)
+	// and owes some answers (tx_owed). With voice the chip then ends the transmission
+	bool tx_off, tx_heard;
+	uint16_t tx_owed;
+	bool tx_free;		// the last item queued was a voice burst without a frame
+	uint32_t tx_first;	// when the first frame went
+	uint32_t tx_lead;	// the frames before the voice
+	uint32_t tx_last;	// after voice: the terminator's burst, counted from the key-up (0: not known)
 	uint32_t tx_edges;	// the port's burst_edges() at the key-up
 	uint32_t tx_sent;	// frames sent since
 	bool audio_tx;		// codec_tx went: codec_rx is due at the return to receive
@@ -695,7 +703,10 @@ static bool send_frame(uint8_t prop, const uint8_t *data, uint8_t len)
 	s.st.tx_frames++;
 	s.waiting = true;
 	s.sent_ms = s.now;
-	s.tx_sent++;
+	if (s.tx_sent++ == 0)
+		s.tx_first = s.now;
+	s.tx_owed++;
+	s.tx_last = 0;
 	return true;
 }
 
@@ -736,8 +747,20 @@ static bool send_burst_f(void)
 	s.f_held = s.f_held || s.f_info != 0;
 	s.f_wait = true;
 	s.f_owed = false;
+	s.tx_owed++;
 	s.f_ms = s.now;
 	return true;
+}
+
+// The burst a terminator sent now goes out in, counted from the key-up: the chip sends it only after a whole superframe.
+// 0: too close to that burst for the chip to be sure to take it, and it could go a superframe later
+static uint32_t term_burst(void)
+{
+	uint32_t over = (s.port->burst_edges() - s.tx_edges) / 2u;
+	uint32_t voice = over > s.tx_lead ? over - s.tx_lead : 1u;	// the voice's bursts over, or its first to come
+	uint32_t last = s.tx_lead + (voice - 1u) / 6u * 6u + 7u;
+
+	return last - over >= SCT_DMR_TERM_BURSTS ? last : 0;
 }
 
 // The next queued burst, when the chip is ready for it
@@ -749,8 +772,25 @@ static void tx_pump(void)
 	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
 	    !send_burst_f())
 		return;		// the link didn't take it: the next poll tries again, and the voice waits
-	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
+	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
+		int32_t due = s.paced ? (int32_t)(s.now - s.next_ms) : 0;
+		uint32_t last = 0;
+
+		// A terminator after voice goes by the burst line, not in its slot: the voice burst before it took no frame
+		if (b->kind == DMR_BURST_TERMINATOR_LC && s.voice_on && s.port->burst_edges != NULL &&
+		    (s.tx_free || due >= 0)) {
+			last = term_burst();
+			if (last == 0 && due < SCT_DMR_TERM_HOLD_MS)
+				return;
+		} else if (due < 0) {
+			return;
+		}
+		// By the first frame, not the one before: the chip's bursts keep 60 ms, and small delays add up
+		if (!s.voice_on && s.tx_sent != 0 &&
+		    (int32_t)(s.now - s.tx_first - s.tx_sent * SCT_DMR_SLOT_MS) > SCT_DMR_LATE_MS)
+			s.tx_off = true;	// the chip may have sent a burst without a frame meanwhile
+		s.tx_free = false;
 
 		if (b->kind == DMR_BURST_VOICE) {
 			// The LC for the embedded signaling goes with the call's first voice burst, and again at a burst A
@@ -758,6 +798,8 @@ static void tx_pump(void)
 			bool first = !s.voice_on;
 			bool lc = first || (s.lc_new && b->voice_index % 6 == 0);
 
+			if (!s.tx_voice)
+				s.tx_lead = s.tx_sent;
 			s.voice_on = true;
 			s.tx_voice = true;
 			vf_feed_start();
@@ -771,6 +813,7 @@ static void tx_pump(void)
 			}
 			q_pop();
 			s.st.tx_paced++;
+			s.tx_free = true;
 			s.sent_ms = s.now;
 			s.next_ms = s.now + SCT_DMR_SLOT_MS;
 			s.paced = true;
@@ -800,6 +843,8 @@ static void tx_pump(void)
 		q_pop();
 		if (!send_frame(b->kind & SCT_PROP_TYPE, data, n))
 			s.waiting = false;
+		else
+			s.tx_last = last;
 		return;
 	}
 }
@@ -855,15 +900,18 @@ static void frame_taken(void)
 	frame_slot();
 }
 
-// The transmission's last burst has ended, by the port's burst line: each frame goes out in a burst of its own, in
-// order, so once nothing is left to send, the end is the fall that completes as many bursts as frames went. Not with
-// voice: the chip's own voice bursts don't go by frames
+// The transmission's last burst has ended, by the port's burst line. Without voice each frame goes out in a burst of its
+// own, in order: the end is the fall that completes as many bursts as frames went. The chip's own voice bursts don't go
+// by frames: after voice the end is the fall of the burst the terminator was sent for (term_burst)
 static bool last_burst_over(void)
 {
-	if (s.port->burst_edges == NULL || s.tx_voice || s.tx_sent == 0 || s.q_count != 0 ||
-	    (s.tx != TX_ENDING && s.tx != TX_DRAIN))
+	uint32_t last = s.tx_voice ? s.tx_last : s.tx_sent;
+
+	if (s.port->burst_edges == NULL || last == 0 || s.q_count != 0 || (s.tx != TX_ENDING && s.tx != TX_DRAIN))
 		return false;
-	return s.port->burst_edges() - s.tx_edges >= 2u * s.tx_sent;
+	if (s.tx_voice && (s.tx_off || (s.tx_heard && s.tx_owed != 0)))
+		return false;
+	return s.port->burst_edges() - s.tx_edges >= 2u * last;
 }
 
 // The first harm the health keys count keeps its moment
@@ -1255,6 +1303,10 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
+	if (f_out() && s.tx_owed != 0)
+		s.tx_owed--;	// burst F's field: it has no burst, so the count stands
+	else
+		s.tx_off = true;
 	if (f_answered(false))
 		return;
 	s.waiting = false;	// the next one may go
@@ -1280,6 +1332,9 @@ static void rx_ack(uint8_t id, uint8_t code)
 {
 	if (id == SCT_F_DATA_FRAME) {
 		if (code == SCT_ACK_OK) {
+			s.tx_heard = true;
+			if (s.tx_owed != 0)
+				s.tx_owed--;	// also one that comes after its slot
 			if (!f_answered(true))
 				frame_taken();
 		} else
@@ -2631,7 +2686,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.tx = TX_ON;
 	s.tx_voice = false;
 	s.voice_start = false;
+	s.tx_off = s.tx_heard = s.tx_free = false;
+	s.tx_owed = 0;
 	s.tx_sent = 0;
+	s.tx_last = 0;
 	s.tx_edges = s.port->burst_edges != NULL ? s.port->burst_edges() : 0;
 	rx_voice_clear();
 	s.cr_want = 0;	// the board's next reading after the transmission says what is there
