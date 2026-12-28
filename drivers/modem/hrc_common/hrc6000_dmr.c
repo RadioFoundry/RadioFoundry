@@ -487,7 +487,6 @@ static void chan_set(hrc6000_dmr_t *e, uint32_t t)
 	e->hunt_ext = false;
 	carrier_reset(e, t);
 	e->t_chan = t;
-	e->chan_tick = e->tick;
 	e->hunt_join_open = true;
 }
 
@@ -1334,22 +1333,14 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	e->heard_any = true;
 }
 
-// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the reception an LC: then
-// it is the last call's (modem-hrc6000.md 5.2), at F and at A alike. On the HR_C6000 only once its tap showed the
-// capture's LC (emb_tap_read)
-static bool lc_counted(const hrc6000_dmr_t *e)
-{
-	return e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok && e->p2_tap_ok;
-}
-
 // Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): a voice LC that differs from the
-// capture, or counts unchanged, is kept for the next voice burst taken. Only a voice LC: an alias or GPS block kept would end nothing
+// capture is kept for the next voice burst taken. Only a voice LC: an alias or GPS block kept would end nothing
 static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32_t *counter)
 {
 	if (e->lc_given || !lc_in_reception(e)) {
 		return;
 	}
-	bool changed = memcmp(lc, e->stale_lc, 9) != 0 || lc_counted(e);
+	bool changed = memcmp(lc, e->stale_lc, 9) != 0;
 	bool voice = dmr_lc_is_voice(lc);
 	bool keep = changed && !e->f_crc_bad && voice;
 	if (keep && !e->lc_kept) {
@@ -1522,16 +1513,16 @@ static bool lc_resume_look(hrc6000_dmr_t *e, const uint8_t lc[9])
 static void lc_post_access(hrc6000_dmr_t *e)
 {
 	uint8_t lc[9];
+	if (e->tick - e->chan_tick < EMB_LC_TICKS) {	// the last channel's call's: the capture to tell the next one's from
+		e->cap_pending = !p2_read(e, 0x00, e->stale_lc, sizeof(e->stale_lc));
+		e->scap_valid = false;
+		return;
+	}
 	if (!p2_read(e, 0x00, lc, sizeof(lc))) {
 		return;		// being rewritten: nothing to learn from this interrupt
 	}
 	if (e->cap_pending && lc_in_reception(e)) {
 		cap_settled(e, lc);
-		return;
-	}
-	if (e->tick - e->chan_tick < EMB_LC_TICKS) {
-		memcpy(e->stale_lc, lc, sizeof(e->stale_lc));	// the last channel's call's
-		e->scap_valid = false;
 		return;
 	}
 	e->pa_tick = e->tick;
@@ -1629,13 +1620,14 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 	}
 	e->tap_cc = code;
 	dmr_emb_result_t r = tr_emb_put(e, frag, lcss);
+	if (r == DMR_EMB_LC && !e->cap_pending && memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
+		e->p2_tap_ok = true;
+		e->p2_count_ok = true;	// a bad checksum before it said nothing about the talker
+	}
 	if (r == DMR_EMB_LC_BAD_CS) {
 		e->tr_emb_ok = !e->tap_two;
 		e->tr_emb_bad = true;
 		e->tr_emb_tick = e->tick;
-	} else if (r == DMR_EMB_LC && !e->cap_pending && memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
-		e->p2_tap_ok = true;
-		e->p2_count_ok = true;	// a bad checksum before it said nothing about the talker
 	} else if (r == DMR_EMB_LC && dmr_lc_is_voice(e->tr_emb_lc)) {
 		if (e->tap_seen && !e->tap_two && memcmp(e->tr_emb_lc, e->tap_lc, sizeof(e->tap_lc)) == 0) {
 			e->tr_emb_ok = true;
@@ -1790,7 +1782,10 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) {
 			emb_tap_read(e, s->voice_index);
 		}
-		bool counted = lc_counted(e);
+		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
+		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike. On the HR_C6000
+		// only once its tap showed the capture's LC (emb_tap_read)
+		bool counted = e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok && e->p2_tap_ok;
 		dmr_emb_result_t tap = tr_emb_take(e, s->voice_index, b->lc);
 		if (tap == DMR_EMB_LC) {
 			// The tick reads take the locked slot's bursts only; the HR_C6000's areas aren't per slot
@@ -3198,6 +3193,7 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 	lock(e);
 	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
 	reception_end(e);
+	e->chan_tick = e->tick;
 	if (e->running) {
 		// A scan step between channels alike (no configure): the hunt's carrier is the new frequency's
 		chan_set(e, now(e));
