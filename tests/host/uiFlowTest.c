@@ -1328,6 +1328,13 @@ static const flow_t flows[] = {
 	  "screen=zone focus=05_Metro_DMR toast=System_not_set_up", 3, false },
 	{ "T Home on a trunked channel: the system and Ready", "t3 dlpos:3", "", "screen=home shows=County shows=Ready hides=CC",
 	  0, false },
+	// A talkgroup picked on a trunked channel is registered with (dmr-trunking.md 11): Home says Registering
+	{ "T Quick > Talk: a picked talkgroup registers", "t3 dlpos:3", "quick 8 down ok",
+	  "screen=home talk=91 shows=Registering", 4, false },
+	{ "T Find: a typed talkgroup registers", "t3 dlpos:3", "7 7 7 down ok", "screen=home talk=777 shows=Registering", 5,
+	  false },
+	{ "T a private target leaves the registration", "t3 dlpos:3", "9 9 9 1 2 3 4 down down ok",
+	  "screen=home talk=9991234 shows=Ready", 10, false },
 	{ "T incoming private call shows caller and answer prompt", "t3 dlpos:3", "t3ring:101125",
 	  "screen=incoming-call shows=101125 shows=Press_PTT", 0, false },
 	{ "T a cleared incoming call restores the menu", "t3 dlpos:3 ok t3ring:101125", "down t3ring:0",

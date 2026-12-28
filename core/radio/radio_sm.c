@@ -4553,6 +4553,43 @@ static void t3_off(radio_sm_t *sm)
 
 static bool t3_next_ctrl(void) { return radio_t3_next_ctrl(&t3s); }
 
+// The talkgroup the user picked on channel number (Find, Quick > Talk), 0 none: the system follows it and registers
+// with it until the pick is cleared (Back) or the channel changes. A private target leaves the registration alone
+static uint32_t t3_pick_tg(const radio_sm_t *sm, uint16_t number)
+{
+	return sm->manual && !sm->manual_private && !sm->manual_vfo && sm->manual_ch == number ? sm->manual_id : 0u;
+}
+
+// The channel's talkgroups into t3s, with the pick; a change registers again with them (T3_OPT_REG_TG)
+static void t3_talkgroups(radio_sm_t *sm, uint16_t number, const channel_t *ch, bool running)
+{
+	uint8_t ntg = t3s.cfg.ntg;
+	t3_tg_t tg[T3_TG_MAX];
+	memcpy(tg, t3s.cfg.tg, sizeof(tg));
+	sm->t3_pick = t3_pick_tg(sm, number);
+	radio_t3_talk(ch, &t3s, sm->t3_pick);
+	if (running && (ntg != t3s.cfg.ntg || memcmp(tg, t3s.cfg.tg, ntg * sizeof(tg[0])) != 0)) {
+		t3_ms_groups_changed(&t3m, sm->t3_now);
+	}
+}
+
+// Every tick: a talkgroup picked or cleared since. A private target over a picked talkgroup leaves it registered.
+// noinline: the channel read's frame stays out of the tick's
+static void __attribute__((noinline)) t3_pick_tick(radio_sm_t *sm)
+{
+	uint16_t number = sm->view.channel_number;
+	if (t3_pick_tg(sm, number) == sm->t3_pick || sm->view.vfo || sm->t3_fb != 0 ||
+	    (sm->manual && sm->manual_private)) {
+		return;
+	}
+	channel_t ch;
+	if (codeplug_channel(number, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK) {
+		t3_talkgroups(sm, number, &ch, true);
+	} else {
+		sm->t3_pick = t3_pick_tg(sm, number);
+	}
+}
+
 // A channel selected (docs/spec/dmr-trunking-codeplug.md 4): a trunked one starts its system, or on the system running
 // takes the channel's talk target and talkgroups; an unavailable one leaves any; a conventional one leaves it. True:
 // the system running kept its engine and channel
@@ -4568,14 +4605,8 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	sm->t3_tagged = true;
 	if (sm->t3_on && t3s.sys == ch->system && sm->t3_ch_rx == ch->rx_only && sm->t3_kv == codeplug_kv_serial()) {
 		// Another channel of the system running: the same TSCC, the new channel's talkgroups
-		uint8_t ntg = t3s.cfg.ntg;
-		t3_tg_t tg[T3_TG_MAX];
-		memcpy(tg, t3s.cfg.tg, sizeof(tg));
-		radio_t3_talk(ch, &t3s);
+		t3_talkgroups(sm, number, ch, true);
 		sm->t3_fb_number = radio_t3_fallback(number, &t3s, &sm->t3_fb_ch);
-		if (ntg != t3s.cfg.ntg || memcmp(tg, t3s.cfg.tg, ntg * sizeof(tg[0])) != 0) {
-			t3_ms_groups_changed(&t3m, sm->t3_now);
-		}
 		return true;
 	}
 	t3_leave(sm);
@@ -4608,7 +4639,7 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	if (ch->accept_bad_crc) {
 		t3s.cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;	// for this channel only: the system record's opts don't carry it
 	}
-	radio_t3_talk(ch, &t3s);
+	t3_talkgroups(sm, number, ch, false);
 	sm->t3_fb_number = radio_t3_fallback(number, &t3s, &sm->t3_fb_ch);
 	sm->t3_pending = true;		// started by t3_tick, which has the clock
 	return false;
@@ -4903,6 +4934,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 	t3_monitor(sm);
+	t3_pick_tick(sm);
 	uint32_t tc = dmr_call_ticks(NULL);
 	uint32_t n = tc - sm->t3_ticks;
 	if (n > 8u) {

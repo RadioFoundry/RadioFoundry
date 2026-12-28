@@ -14815,6 +14815,51 @@ static void test_t3_incoming_foacsu(void)
 	sim.repeater = false;
 }
 
+// A private call to a parrot: our over on its grant, then the parrot's reply on its own grant, heard with no header or
+// LC (a weak start). Home's last heard is the parrot's call to us, never an empty talkgroup
+static void test_t3_parrot(void)
+{
+	const uint32_t parrot = 9990u;
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | parrot));
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = parrot;
+	g.u.grant.src = T3_OWN;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(3000);
+	t3_site_run(600);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = parrot;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	burst_ts = 2;
+	for (int sf = 0; sf < 4; sf++) {	// the reply's headers and LCs missed: the voice alone
+		for (int i = 0; i < 6; i++) {
+			burst_voice((uint8_t)i, 2, NULL);
+			run(60);
+		}
+	}
+	burst_ts = 0;
+	run(3000);
+	t3_site_run(600);
+	CHECK(sm.view.dmr.last_ms != 0 && !sm.view.dmr.last.group && sm.view.dmr.last.src == parrot);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
 static void test_t3_foacsu_ptt_release(void)
 {
 	const uint32_t called = 1000001u;
@@ -15632,6 +15677,43 @@ static void test_t3_channels(void)
 	t3_cp_done();
 }
 
+// The target of the last registration request the radio sent since sim.air was cleared; false: none
+static bool t3_last_reg(uint32_t *dst)
+{
+	bool found = false;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		t3_csbk_t p;
+		if (sim.air[i].kind == DMR_BURST_CSBK && (sim.air[i].payload[0] & 0x3Fu) == T3_OP_C_RAND &&
+		    t3_csbk_parse(sim.air[i].payload, &p) && p.u.rand.kind == T3_SK_REGISTRATION) {
+			*dst = p.u.rand.dst;
+			found = true;
+		}
+	}
+	return found;
+}
+
+static void t3_reg_accept(void)
+{
+	t3_site_run(120);	// the request on air: its answer window open
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };
+	a.u.ack.reason = T3_RC_REG_ACCEPTED;
+	a.u.ack.dst = radio_t3v.own_id;	// the system record's, else the radio's
+	a.u.ack.src = T3_ID_REGI;
+	t3_csbk_rx(&a, 1);
+	run(100);
+}
+
+// Site time until the radio asks to register (at most ms): the registration's target, 0 when none went
+static uint32_t t3_reg_within(uint32_t ms)
+{
+	sim.air_count = 0;
+	uint32_t dst = 0;
+	for (uint32_t t = 0; t < ms && !t3_last_reg(&dst); t += 60) {
+		t3_site_run(60);
+	}
+	return t3_last_reg(&dst) ? dst : 0u;
+}
+
 // A grant on the TSCC for talkgroup tg, on the carrier's TS2
 static void t3_grant_tg(uint32_t tg)
 {
@@ -15644,6 +15726,83 @@ static void t3_grant_tg(uint32_t tg)
 	run(300);
 }
 
+#define T3_PICK	777u
+
+// A talkgroup picked on a trunked channel (Find, Quick > Talk: RREQ_DMR_TARGET) is followed and registered, first in
+// the list, until Back or a channel change; through calls, a return to the TSCC and a hunt for the same system. A
+// private target leaves the registration alone
+static void test_t3_pick(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE | T3_OPT_REG_TG, 0, 0, NULL);
+	chans[7].contact = 2;	// a private contact: the channel subscribes no talkgroup
+	t3_site_reg = true;
+	req(RREQ_ZONE, 2);
+	uint32_t dst = t3_reg_within(1500);
+	CHECK(radio_t3v.state == T3_CAMPED && dst != 0 && dst != T3_PICK);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	req(RREQ_DMR_TARGET, (int32_t)T3_PICK);
+	CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
+	CHECK(t3_reg_within(3000) == T3_PICK);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	// Its calls are followed, and after one the pick stays, with no registration again
+	sim.air_count = 0;
+	t3_grant_tg(T3_PICK);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	t3_site_run(3000);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && !t3_last_reg(&dst));
+	// A call made to it
+	unsigned before = t3_sent(T3_OP_C_RAND);
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(radio_t3v.ptt_wait && t3_sent(T3_OP_C_RAND) > before && radio_t3v.ax_svc == T3_SVC_GROUP_VOICE);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_PICK;
+	g.u.grant.src = radio_t3v.own_id;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	t3_site_run(3000);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
+	// The TSCC lost and found again
+	run(6000);
+	CHECK(radio_t3v.state == T3_HUNT);
+	sim.air_count = 0;
+	t3_site_run(1500);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && (!t3_last_reg(&dst) || dst == T3_PICK));
+	if (radio_t3v.reg != T3_REG_OK) {
+		t3_reg_accept();
+	}
+
+	// A private target: the picked talkgroup stays registered
+	req(RREQ_DMR_TARGET, (int32_t)(9991234u | (1u << 24)));
+	CHECK(sm.view.dmr.target_manual && t3_reg_within(3000) == 0);
+	req(RREQ_DMR_TARGET, (int32_t)T3_PICK);
+	CHECK(sm.view.dmr.target_id == T3_PICK && t3_reg_within(3000) == 0);	// the list as before the private one
+	// Back: the channel's own again
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	CHECK(!sm.view.dmr.target_manual);
+	dst = t3_reg_within(3000);
+	CHECK(dst != 0 && dst != T3_PICK);
+	t3_reg_accept();
+	// Picked again, then another channel of the system: its talkgroup (TG 9)
+	req(RREQ_DMR_TARGET, (int32_t)T3_PICK);
+	CHECK(t3_reg_within(3000) == T3_PICK);
+	t3_reg_accept();
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.channel_number == 8 && !sm.view.dmr.target_manual);
+	CHECK(t3_reg_within(3000) == 9);
+	t3_site_reg = false;
+	chans[7].contact = 1;
+	t3_cp_done();
+}
 
 // Digital monitor on a trunked channel follows every talkgroup's grant (dmr-trunking.md 6), as the system's own
 // "follow every talkgroup" does; off again, only the channel's talkgroups. The call plays on its own slot and color
@@ -16919,6 +17078,7 @@ int main(void)
 	test_t3_talk();
 	test_t3_requesting_release();
 	test_t3_registering();
+	test_t3_parrot();
 	test_t3_no_answer();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
@@ -16950,6 +17110,7 @@ int main(void)
 	test_t3_short_lc();
 	test_t3_power_save();
 	test_t3_channels();
+	test_t3_pick();
 	test_t3_never_keys();
 	test_t3_boot();
 	test_t3_no_id();

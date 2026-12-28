@@ -543,6 +543,12 @@ denied by the system, or no answer. If the system temporarily bars the request, 
 random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
 DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
 
+A talkgroup you pick for now (Find, or **\***, **8** Talk to) also changes what the radio listens to: when the system
+takes talkgroups with the registration, the radio registers again with that talkgroup first (Home says Registering for
+a moment), and it hears that talkgroup's calls, not only talks to it. The pick lasts through calls, a return to the
+control channel and a search for the same system. **Back** on Home or another channel ends it, and the radio registers
+again with the channel's own talkgroups. A private call target picked for now leaves the registration as it was.
+
 Zone and channel lists name a trunked channel's system where the frequency would be. A channel whose system isn't set
 up is dimmed, and channel stepping passes it. Scan passes trunked channels by.
 

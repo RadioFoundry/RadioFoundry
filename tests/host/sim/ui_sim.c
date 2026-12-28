@@ -2143,6 +2143,12 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 	view.dmr.reply_active = false;
 	reply_until = 0;
 	default_target();
+#if CONFIG_DMR_TRUNK
+	// As the radio core: a talkgroup picked or the pick cleared on a trunked channel registers again with it
+	// (dmr-trunking.md 11); a private target leaves the registration alone
+	if (view.t3.on && view.t3.reg == T3_REG_OK && (life == UI_TALK_DEFAULT || !private_call))
+		view.t3.reg = T3_REG_NEEDED;
+#endif
 	changed();
 	return true;
 }

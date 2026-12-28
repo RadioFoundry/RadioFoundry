@@ -984,6 +984,15 @@ Leaving sends nothing: a site drops a radio that has gone quiet. Zone scan passe
 a frequency is not what the radio follows there. The talkgroups' re-registration waits until the user has rested on a
 channel for `T3_REG_TG_DELAY_MS` (1 s), so turning the knob through channels registers once.
 
+**A talkgroup picked for now** (RREQ_DMR_TARGET from Find or Quick > Talk to, `sm->manual`) on a trunked channel goes
+first in the system's talkgroup list, listened to and the only one talked to (`radio_t3_talk`'s `pick`); a table
+already full loses its last entry. A change of the pick (`t3_pick_tick`, each tick) re-registers like a channel change
+(`t3_ms_groups_changed`, the same delay), so the registration's list (6.4.4.1.13.2) or its single talkgroup is the pick
+first, and grants for it are followed. The pick is the radio core's, not the engine's: it outlives calls, a return to
+the TSCC and a hunt that finds the same system, and ends with Back (RREQ_DMR_TARGET_CLEAR) or a channel change, after
+which the channel's own talkgroups are registered again. A private target picked over it leaves the talkgroup list and
+the registration as they were.
+
 **On screen.** A zone or channel list names a trunked channel's system after its name, in place of the frequency.
 An unavailable one is dimmed: OK on it says "System not set up" and stays, and channel stepping passes it. On a
 trunked channel Home's chips row shows the system's name and its state in place of slot and color code: Ready,
