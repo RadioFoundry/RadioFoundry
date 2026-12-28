@@ -197,6 +197,7 @@ static const sct_dmr_port_t port = {
 	.send = port_send,
 	.call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },	// byte 0 bit 6 clear: the board reports its carrier
 	.report_field = 0xFF,
+	.slot_sync = true,	// NEW_EVENT 8 and 17: sync lost per slot
 	.no_own_id = true,
 	.rx_ready = CR_READY,
 	.rx_settle_ms = 14,
