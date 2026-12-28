@@ -109,6 +109,10 @@ static struct {
 	bool dmo_own_data_seen;
 	uint32_t last_any_ms;	// last burst of any kind / CC (polite to all)
 	bool any_seen;
+	bool tscc_seen;		// a trunked control channel's PDU heard (tscc_pdu), last at tscc_ms
+	bool slc_trunk;		// the last short LC heard here names a trunked site's carrier
+	uint32_t tscc_ms;
+	uint32_t slc_n;		// short LCs counted (dmr_call_short_lc) when slc_trunk was last decided
 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
 	bool slots_seen;
 	uint32_t slot_rx_ms;	// last burst of ours with a known slot, sync or inherited: SFR start timing
@@ -1448,6 +1452,21 @@ static void tx_repeater_heard(uint32_t now)
 	rpt_burst(now);
 }
 
+// A PDU only a trunked site's control channel sends (TS 102 361-4): an Aloha or a broadcast from a BS, its CRC good.
+// No conventional mode transmits onto a TSCC, and the site drops what does (docs/spec/dmr-modem.md 1.7)
+static bool tscc_pdu(const dmr_burst_t *b)
+{
+	if (b->sync != DMR_SYNC_BS || b->len < 12 || b->payload[1] != 0)	// FID 0
+		return false;
+	uint8_t op = b->payload[0] & 0x3F;
+
+	if (op != DMR_CSBKO_C_ALOHA && op != DMR_CSBKO_C_BCAST)
+		return false;
+	if (b->kind == DMR_BURST_CSBK)
+		return dmr_crc16_ok(b->payload, DMR_CRC_MASK_CSBK);
+	return b->kind == DMR_BURST_MBC_HEADER && dmr_crc16_ok(b->payload, DMR_CRC_MASK_MBC_HEADER);
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	// Digital monitor widens RX, not the evidence that our repeater is up.
@@ -1463,6 +1482,11 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	}
 	s.last_any_ms = now;
 	s.any_seen = true;
+	// Before the slot and color code filters: a control channel on the other slot counts where the modem passes it
+	if (tscc_pdu(b) && (b->cc == s.cfg.cc || s.cfg.access == DMR_ACCESS_POLITE_ALL)) {
+		s.tscc_ms = now;
+		s.tscc_seen = true;
+	}
 	if (b->sync == DMR_SYNC_BS && cc_known(b))
 		s.rpt_other = !own_bs;
 	if (s.rpt_other)
@@ -1729,6 +1753,22 @@ static bool repeater_up(uint32_t now)
 {
 	return !elapsed(now, s.rpt_last_ms, s.rpt_seen,
 			rpt_signal_gone() ? DMR_CALL_RPT_GONE_MS : DMR_CALL_REPEATER_HOLD_MS);
+}
+
+// A trunked site's control channel on this frequency: one of its PDUs heard lately, or, while its outbound is up, the
+// carrier's short LC naming a trunked site. The CACH is the carrier's, so the short LC also covers the slot the modem
+// doesn't pass. Never on the trunked system's own channel
+static bool tscc_heard(uint32_t now)
+{
+	if (s.cfg.trunked)
+		return false;
+	return !elapsed(now, s.tscc_ms, s.tscc_seen, DMR_CALL_TSCC_HOLD_MS) || (s.slc_trunk && repeater_up(now));
+}
+
+// Conventional access onto a trunked control channel: refused, except impolite (an emergency)
+static bool tscc_refuses(uint32_t now)
+{
+	return s.cfg.access != DMR_ACCESS_IMPOLITE && tscc_heard(now);
 }
 
 // Our own over echoed by the repeater (the voice restarted after it dropped under us) doesn't make the channel busy
@@ -2193,6 +2233,10 @@ static void permit_begin(uint32_t now)
 
 static void tx_access(uint32_t now)
 {
+	if (tscc_refuses(now)) {	// at once: a control channel doesn't end like a call
+		tx_deny(DMR_TX_ERR_TRUNKED);
+		return;
+	}
 	if (s.data_active) {	// the list's owner did the listen before talk
 		if (s.cfg.rmo && !access_repeater_up(now)) {
 			if (rf_unknown(now))
@@ -2434,7 +2478,7 @@ static void tx_poll(uint32_t now)
 	case TX_PERMIT: {
 		uint32_t held = now - s.permit_ms;
 
-		if (voice_channel_busy(now) || (s.cfg.rmo && !repeater_up(now))) {
+		if (voice_channel_busy(now) || tscc_refuses(now) || (s.cfg.rmo && !repeater_up(now))) {
 			// A call began in the hold: access again, as if it had been there at PTT (through a repeater the key-up
 			// is impolite, so it would go over the call). A new permit plays once the channel is free. The hold can
 			// outlast DMR_CALL_REPEATER_HOLD_MS: a repeater that dropped in it is woken again, not keyed blind
@@ -2684,6 +2728,7 @@ void dmr_call_init(const hal_dmr_modem_t *modem)
 	memset(&stats, 0, sizeof(stats));
 	evq_drops_base = tx_underruns_base = 0;
 	tick_count = 0;
+	s.slc_n = slc_good;	// a short LC from before is no carrier of ours
 	s.modem = modem;
 	dmr_call_config_default(&s.cfg);
 	s.view.cc = s.cfg.cc;
@@ -2744,6 +2789,9 @@ void dmr_call_moved(void)
 	s.rf_read = s.rf_none = s.rf_quiet = false;
 	s.rx_left = true;
 	s.pi_pending = false;
+	s.tscc_seen = s.slc_trunk = false;	// the carrier there is another one
+	uint32_t slc, bad;
+	s.slc_n = dmr_call_short_lc(&slc, &bad);
 	le_reset();	// nor is a burst held there the first half of a pair here
 	view_update(s.now);
 }
@@ -2950,13 +2998,15 @@ static void view_update(uint32_t now)
 	uint8_t reply_s = reply ? (uint8_t)((s.reply_until - now + 999u) / 1000u) : 0;
 	dmr_target_t target = effective_target(now);
 	bool rpt = s.cfg.rmo && !elapsed(now, s.rpt_last_ms, s.rpt_seen, DMR_CALL_REPEATER_HOLD_MS);
+	bool tscc = tscc_heard(now);
 	uint32_t call_ms = 0;
 
 	if ((state != DMR_CALL_STATE_IDLE) && (s.rx != RXC_NONE || s.tx == TX_ON || s.tx == TX_END))
 		call_ms = now - v->call_start_ms;
 
 	if (state != v->state || phase != v->phase || reply != v->reply_active || reply_s != v->reply_s ||
-	    !same_target(target, v->tx_target) || rpt != v->repeater_up || call_ms / 1000u != v->call_ms / 1000u ||
+	    !same_target(target, v->tx_target) || rpt != v->repeater_up || tscc != v->tscc ||
+	    call_ms / 1000u != v->call_ms / 1000u ||
 	    evq_drops != v->evq_overflows)
 		s.dirty = true;
 	v->state = state;
@@ -2965,6 +3015,7 @@ static void view_update(uint32_t now)
 	v->reply_s = reply_s;
 	v->tx_target = target;
 	v->repeater_up = rpt;
+	v->tscc = tscc;
 	v->call_ms = call_ms;
 	v->evq_overflows = evq_drops;
 	if (s.dirty) {
@@ -3038,6 +3089,15 @@ void dmr_call_poll(uint32_t now_ms)
 				s.rpt_last_ms = now_ms;
 				s.rpt_seen = true;
 			}
+		}
+		// A new short LC (modems that report it): whether this carrier is a trunked site's (tscc_heard)
+		uint32_t slc, bad, n = dmr_call_short_lc(&slc, &bad);
+
+		if (n != s.slc_n) {
+			uint8_t slco = (uint8_t)((slc >> 24) & 0x0Fu);
+
+			s.slc_n = n;
+			s.slc_trunk = slco == DMR_SLCO_C_SYS_PARMS || slco == DMR_SLCO_P_SYS_PARMS;
 		}
 	}
 
