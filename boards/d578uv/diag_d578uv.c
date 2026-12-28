@@ -382,17 +382,22 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 #endif
 		break;
 	}
-	default:
-		// Its customer ID and serial number
+	default: {
+		// Its customer ID and serial number, and the transmissions ended at the burst line's last fall
 		put(&o, "sct id ");
 #if CONFIG_DMR
+		sct_dmr_stats_t st;
+		sct_dmr_get_stats(&st);
 		put_bcd(&o, 0, 3);
 		put(&o, " sn ");
 		put_bcd(&o, 3, 8);
+		put(&o, " end ");
+		put_u(&o, st.tx_early);
 #else
 		put(&o, "-");
 #endif
 		break;
+	}
 	}
 	*o.p = '\0';
 	return true;

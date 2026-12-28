@@ -216,7 +216,7 @@ typedef struct {
 // A frame before the voice, or the voice's start, this much behind the first frame's 60 ms grid may have missed its
 // burst. The chip took each frame 36 ms or more after it came (measured), so one 30 ms behind is still in time
 #define SCT_DMR_LATE_MS		30
-// A terminator held for the next superframe goes no later than this after its slot, should the burst line stand still
+// A terminator waits no longer than this for the next superframe (120 ms at most), should the burst line stand still
 #define SCT_DMR_TERM_HOLD_MS	180
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600

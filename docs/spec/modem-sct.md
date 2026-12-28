@@ -300,13 +300,13 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    terminator. A terminator that comes too late for its burst goes six bursts later (measured). How late is too late
    differs between calls: 65 to 95 ms before the burst's fall. So the engine sends the terminator by the burst line, not
    in its slot: at once when `SCT_DMR_TERM_BURSTS` (3) or more falls are left to the end of its burst, which is more
-   than 120 ms before it. With fewer left it waits for the next superframe, at most `SCT_DMR_TERM_HOLD_MS` past its slot.
+   than 120 ms before it. With fewer left it waits for the next superframe, at most `SCT_DMR_TERM_HOLD_MS`.
    Its burst is then known, and that burst's fall ends the call. The count can be off when a frame with a burst of its
    own was refused, when a frame before the voice, or the voice's start, went more than `SCT_DMR_LATE_MS` behind the
-   first frame's 60 ms grid, or when a chip that answers frames still owes an answer: ACK 0x0A then ends the call
-   (`tx_early` counts the early ends). A late answer counts too: the chip answers an LC header 36 to 84 ms after it
-   came, often once the next one went, the voice's start within 6 ms and the terminator 94 to 144 ms after it came, a
-   burst before its own (measured, 24 calls).
+   first frame's 60 ms grid, or when a chip that answers frames with 43 00 still owes one (ACK 0x0A for a frame doesn't
+   count): ACK 0x0A then ends the call (`tx_early` counts the early ends). A late answer counts too: the chip answers an
+   LC header 36 to 84 ms after it came, often once the next one went, the voice's start within 6 ms and the terminator
+   94 to 144 ms after it came, a burst before its own (measured, 24 calls).
 6. After `codec_tx`, the return to receive (`TX_DONE`, `tx_abort`, `stop`) sends the board's `codec_rx` once,
    after WORK_MODE. A board whose codec is the chip's own (CODEC_SELECT 4) sets `codec_internal`: each of its codec
    writes (`codec_tx`, `codec_rx`, `codec_rec`, `codec_rec_end`) then goes as a TYPE 0x40 packet with a two-byte body,
