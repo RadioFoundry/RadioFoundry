@@ -817,7 +817,8 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   (no override counts as a value) each get a row, and such rows show their slot ("TS2"; none for no override). A row
   with no contact of its own (Current, Reply) takes the first contact listed with its ID and kind.
 - One-shot PTT: the row with the focus in the picker or a list is handed to the radio core (`radio_req_dmr_focus`);
-  PTT then talks to it once, and the radio follows it for a reply window (the reply time setting, else the
+  with the row's contact where it has one (its timeslot override then applies, `dmr-voice.md` 2); PTT then talks to it
+  once, and the radio follows it for a reply window (the reply time setting, else the
   codeplug's hang time) before going back to the channel's talk target. A channel change, the call ending outside
   the window, Reply cancel or a new manual target end it. When Recent changes while open, it hands the radio the
   target now at the focused row, even if the row number stayed the same.
