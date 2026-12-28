@@ -546,6 +546,35 @@ static void test_ra_tc_window(void)
 	}
 }
 
+// A request sent, then no slot ticks though the TSCC is still heard (the modem's slot timing gone after the burst):
+// the answer window counts ticks, so TRand_TC by the clock ends the access, not before
+static void test_ra_tc_no_ticks(void)
+{
+	t3_ms_t ms;
+	setup(0, false);
+	camp(&ms);
+	uint32_t start = T;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+	for (int i = 0; i < 10 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 1 && ms.ax.state == T3_AX_WAIT_RESP, "request sent");
+	t3_ms_sent(&ms, T, true);
+	while (T - start < T3_TRAND_TC_MS - 60u) {
+		T += 60;
+		send_aloha(&ms);	// the TSCC still heard
+		poll_all(&ms);
+	}
+	CHECK(ms.ax.result == T3_RES_PENDING, "pending before TRand_TC: %s", t3_res_name(ms.ax.result));
+	while (T - start < T3_TRAND_TC_MS + 2000u && ms.ax.result == T3_RES_PENDING) {
+		T += 60;
+		send_aloha(&ms);
+		poll_all(&ms);
+	}
+	CHECK(ms.ax.result == T3_RES_TIMEOUT && ms.ax.state == T3_AX_IDLE && nsent == 1,
+	      "TRand_TC with no ticks: %s after %u ms", t3_res_name(ms.ax.result), T - start);
+}
+
 // The random access log (the debug link's t3.ra*): every burst's time and slot, and what answered it how late
 static void test_ra_log(void)
 {
@@ -3550,6 +3579,7 @@ int main(void)
 	test_no_answer();
 	test_reg_timeout();
 	test_ra_tc_window();
+	test_ra_tc_no_ticks();
 	test_ra_log();
 	test_ra_on_air();
 	test_composite();

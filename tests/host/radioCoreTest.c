@@ -14022,6 +14022,7 @@ static uint16_t t3_code(void)
 }
 
 static bool t3_site_offset;	// the TSCC's Aloha says offset timing
+static uint8_t t3_site_svc;	// the Aloha's Service Function (table 7.36): 2 lets no voice call ask
 
 // The TSCC for ms: an Aloha on TS1 every frame
 static void t3_site_run(uint32_t ms)
@@ -14033,6 +14034,7 @@ static void t3_site_run(uint32_t ms)
 		a.u.aloha.backoff = 1;
 		a.u.aloha.version = 2;
 		a.u.aloha.offset = t3_site_offset;
+		a.u.aloha.service_fn = t3_site_svc;
 		t3_csbk_rx(&a, 1);
 		run(60);
 	}
@@ -14229,6 +14231,69 @@ static void test_t3_requesting_release(void)
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
+}
+
+// PTT held and the site never grants: the radio gives up after NRand_NR tries, or at TRand_TC when no try can go,
+// and refuses the call with the deny tone and "No answer from system" while PTT is still held
+enum { T3NA_PLAIN, T3NA_REFUSED, T3NA_DROPPED, T3NA_BARRED, T3NA_STALLED };
+
+static void t3_no_answer_case(int mode)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	unsigned rand0 = t3_sent(T3_OP_C_RAND), lost0 = sim.lost_tx;
+	tx_fail = mode == T3NA_REFUSED;			// the board won't key for any try
+	sim.lose_next = mode == T3NA_DROPPED ? 100u : 0u;	// every burst list handed over, none on air
+	t3_site_svc = mode == T3NA_BARRED ? 2u : 0u;	// the Alohas let no voice call ask
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.ptt_wait && sm.view.t3.requesting && sm.view.state != RS_TX_DENIED);
+	sim.stalled = mode == T3NA_STALLED;	// the modem's slot timing stops after the first try
+	uint32_t t = 0;
+	while (sm.view.state != RS_TX_DENIED && t < 12000) {
+		t3_site_run(60);
+		t += 60;
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK);
+	CHECK(radio_t3v.why == RADIO_TRUNK_WHY_NO_ANSWER && t <= T3_TRAND_TC_MS);
+	beep_get_stats(&b1);
+	CHECK(b1.played > b0.played && b1.last == BEEP_TX_DENY);
+	radio_sm_t3_brief(&sm);
+	CHECK(!radio_t3v.ptt_wait && !sm.view.t3.requesting && sm.view.t3.why == RADIO_TRUNK_WHY_NO_ANSWER);
+	if (mode == T3NA_REFUSED) {
+		CHECK(radio_t3v.send_fail >= 1 && t3_sent(T3_OP_C_RAND) == rand0);
+	} else if (mode == T3NA_DROPPED) {
+		CHECK(sim.lost_tx > lost0 && t3_sent(T3_OP_C_RAND) == rand0);
+	} else if (mode == T3NA_BARRED) {
+		CHECK(t3_sent(T3_OP_C_RAND) == rand0);
+	} else {
+		CHECK(t3_sent(T3_OP_C_RAND) > rand0);
+	}
+	sim.stalled = false;
+	t3_site_run(1000);
+	CHECK(sm.view.state == RS_TX_DENIED);	// held: no new request until PTT is pressed again
+	req(RREQ_PTT, 0);
+	t3_site_run(300);
+	CHECK(sm.view.state != RS_TX_DENIED);
+	tx_fail = false;
+	sim.lose_next = 0;
+	t3_site_svc = 0;
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+static void test_t3_no_answer(void)
+{
+	t3_no_answer_case(T3NA_PLAIN);
+	t3_no_answer_case(T3NA_REFUSED);
+	t3_no_answer_case(T3NA_DROPPED);
+	t3_no_answer_case(T3NA_BARRED);
+	t3_no_answer_case(T3NA_STALLED);
 }
 
 // Voice bursts the radio sent on TS2 (the payload slot of a one-carrier site)
@@ -16762,6 +16827,7 @@ int main(void)
 	test_t3_at();
 	test_t3_talk();
 	test_t3_requesting_release();
+	test_t3_no_answer();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
 	test_t3_incoming_foacsu();

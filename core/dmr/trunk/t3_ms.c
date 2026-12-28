@@ -1049,6 +1049,13 @@ static uint16_t ra_window(const t3_ms_t *ms)
 	return (uint16_t)(t3_nwait_frames(ms->aloha.nrand_wait) + 2u);
 }
 
+// When the last burst's answer window ends by the clock: from the radio's report when it came, else the hand-over
+static uint32_t ra_answer_by(const t3_ms_t *ms)
+{
+	const uint8_t k = (uint8_t)((ms->st.ra_tries - 1u) % T3_RA_LOG);
+	return ms->st.ra_log[k].tx_ms + ms->st.ra_log[k].air_ms + (uint32_t)ra_window(ms) * T3_FRAME_MS;
+}
+
 static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
 {
 	return ms->ax.svc == T3_SVC_DEREGISTER && !before(now, ms->ax.tc_deadline);
@@ -2892,6 +2899,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			finish(ms, now, T3_RES_TIMEOUT);	// TP_Timer / TNP_Timer
 		} else if (ms->ax.state == T3_AX_WAIT_SLOT && !before(now, ms->ax.tc_deadline)) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC
+		} else if (ms->ax.state == T3_AX_WAIT_RESP && !before(now, ms->ax.tc_deadline) &&
+			   !before(now, ra_answer_by(ms))) {
+			// TRand_TC by the clock: the answer window counts slot ticks, and with none (the modem's timing
+			// gone after the burst, or the TSCC lent) the access would never end
+			finish(ms, now, T3_RES_TIMEOUT);
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
