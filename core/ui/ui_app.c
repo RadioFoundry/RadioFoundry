@@ -2579,7 +2579,8 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 #if CONFIG_DMR_TRUNK
-	if (!typing && (view->t3.alerting || view->t3.requesting) && ev->action == ACT_BACK &&
+	// Back cancels a call asked for on Home, as its hint says; elsewhere Back is that screen's
+	if (!typing && stack[sp].scr == SCR_HOME && (view->t3.alerting || view->t3.requesting) && ev->action == ACT_BACK &&
 			ev->gesture == GESTURE_PRESS) {
 		ui_svc_t3_cancel();
 		return;

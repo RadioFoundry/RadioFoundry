@@ -401,6 +401,7 @@ typedef struct {
 	// Access (CONFIG_DMR_TRUNK_TX)
 	uint32_t ring_src;		// caller of an incoming FOACSU page, or zero
 	uint32_t ring_until;
+	bool cli_ring;			// the gateway's caller number (cli) came with that page: the ring's, and its call's
 	struct {
 		t3_ax_state_t state;
 		t3_svc_t svc;

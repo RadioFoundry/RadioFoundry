@@ -88,7 +88,8 @@
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
 //                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
-//                          centered=<text>: a text that contains it is centered on the screen, to a character cell
+//                          centered=<text>: a text that contains it is centered on the screen, to a character cell;
+//                          inside=<text>: a text that contains it is shown, and none such runs off the screen
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1516,7 +1517,7 @@ void ui_svc_t3_poll(uint32_t id)
 	view.t3.polls++;
 }
 // The digits staged for a gateway call ("dial" check), and the caller's number "t3cli:" gives the gateway 0xFFFEC0
-static char t3_dial_digits[17], t3_cli_digits[17];
+static char t3_dial_digits[17], t3_cli_digits[45];	// RREQ_T3_DIAL stages up to 16; a CLI is up to T3_DIAL_MAX
 void ui_svc_t3_dial(const char *digits)
 {
 	snprintf(t3_dial_digits, sizeof t3_dial_digits, "%s", digits);
@@ -3590,6 +3591,15 @@ static bool check(const char *kv, char *err, size_t len)
 			}
 			snprintf(got, sizeof got, "%d px off center", off);
 		}
+	}
+	else if (strcmp(key, "inside") == 0) {	// a text that contains the value is shown, none of them off the screen
+		snprintf(got, sizeof got, "not shown");
+		for (int i = 0; i < live_n; i++)
+			if (strstr(live[i].s, want) != NULL)
+				snprintf(got, sizeof got, "%s", want);
+		for (int i = 0; i < issue_n; i++)
+			if (strncmp(issues[i], "outside the screen", 18) == 0 && strstr(issues[i], want) != NULL)
+				snprintf(got, sizeof got, "%.*s", (int)sizeof got - 1, issues[i]);
 	}
 	else if (strcmp(key, "hides") == 0 || strcmp(key, "hidesraw") == 0) {	// no text on the screen contains the value
 		snprintf(got, sizeof got, "%s", want);

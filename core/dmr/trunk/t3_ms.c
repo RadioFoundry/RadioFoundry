@@ -546,8 +546,10 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->call.ours = is_me(ms, g->src);
 #if CONFIG_DMR_TRUNK_GW
 	// The CLI download comes in the call set-up, just before the grant (6.6.4.2, figure 6.45)
-	ms->call.cli = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == g->src &&
-		       ms->cli.dst == g->dst && ms->cli.group == group;
+	ms->call.cli = (ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == g->src &&
+			ms->cli.dst == g->dst && ms->cli.group == group) ||
+		       (ms->ax.state != T3_AX_IDLE && ms->ax.answering && ms->ax.dst == g->src && ms->cli_ring &&
+			ms->cli.gw == g->src);	// a ring answered: the number that came with its page
 #endif
 	ms->call.data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
 			p->op == T3_OP_TD_GRANT_MI;
@@ -1812,10 +1814,19 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 		uint8_t reason;
 		if (!(ms->cfg->opts & T3_OPT_PRIVATE)) {
 			reason = T3_RC_MS_NOT_SUPPORTED;
+		} else if (ms->ax.state != T3_AX_IDLE && ms->ax.answering && ms->ax.dst == h->src) {
+			reason = T3_RC_MS_ALERTING;	// the page repeated while our answer goes out: still that call
 		} else if (ms->state != T3_CAMPED || ms->ax.state != T3_AX_IDLE ||
 			   (ms->ring_src != 0 && ms->ring_src != h->src)) {
 			reason = T3_RC_EQUIP_BUSY;
 		} else {
+			if (ms->ring_src != h->src) {
+#if CONFIG_DMR_TRUNK_GW
+				// A caller's number just before the first page (figure 6.45) is this call's, however long it rings
+				ms->cli_ring = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == h->src &&
+					       !ms->cli.group;
+#endif
+			}
 			ms->ring_src = h->src;
 			ms->ring_until = now + T3_ANSWER_CALL_MS;
 			reason = T3_RC_MS_ALERTING;

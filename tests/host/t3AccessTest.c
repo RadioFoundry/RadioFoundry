@@ -3531,9 +3531,16 @@ static void test_dial(void)
 	CHECK(t3_ms_answer_call(&ms, T) && sent_rand(&ms) && sent[nsent - 1].u.rand.dst == T3_ID_PSTNI &&
 	      !sent[nsent - 1].u.rand.proxy, "answered, proxy %u", sent[nsent - 1].u.rand.proxy);
 	int up1 = nup;
+	nsent = 0;
 	rx(&ms, 1, &h);
 	frames(&ms, 2);
 	CHECK(nup == up1, "no digits uploaded to the line's call");
+	bool alerting = false, busy = false;
+	for (int i = 0; i < nsent; i++) {
+		alerting |= sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.reason == T3_RC_MS_ALERTING;
+		busy |= sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.reason == T3_RC_EQUIP_BUSY;
+	}
+	CHECK(alerting && !busy, "the repeated page while answering: still alerting");
 	cfg.dial = NULL;
 	cfg.dial_n = 0;
 }

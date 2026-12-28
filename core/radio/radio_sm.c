@@ -3989,9 +3989,10 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		return;
 	}
 	// PTT held while waiting for our grant is the request itself, not talking; nor is a PTT refused (the registration
-	// that press started goes out while it is held), nor one leaving a call for another target (its disconnect)
+	// that press started goes out while it is held), nor one leaving a call for another target (its disconnect), nor
+	// the press that answers a ringing call
 	if ((sm->ptt && !sm->t3_ptt_wait && (sm->t3_leave_ptt == 0 || sm->t3_leave_ptt == 4) &&
-	     sm->view.state != RS_TX_DENIED) ||
+	     sm->view.state != RS_TX_DENIED && !(t3m.ax.answering && t3m.ax.state != T3_AX_IDLE)) ||
 	    sm->view.state == RS_TX) {
 		t3_send_refused(&radio_t3v.send_talk, now_ms);
 		return;
@@ -4247,10 +4248,8 @@ static void t3_publish(radio_sm_t *sm)
 #if CONFIG_DMR_TRUNK_GW
 	v->cli_count = m->cli.count;
 	v->cli_gw = m->cli.gw;
-	// The number belongs to the call followed, or to the gateway's call ringing now: it came just before the page
-	// (T_AnswerCall back from the ring's end is the last page)
-	v->call_cli = m->call.cli || (m->ring_src != 0 && m->ring_src == m->cli.gw && !m->cli.group && m->cli.ms != 0 &&
-				      (uint32_t)(m->ring_until - T3_ANSWER_CALL_MS - m->cli.ms) < T3_CLI_CALL_MS);
+	// The number belongs to the call followed (not one that ended), or to the gateway's call ringing now
+	v->call_cli = (m->state == T3_FOLLOW && m->call.cli) || (m->ring_src != 0 && m->ring_src == m->cli.gw && m->cli_ring);
 	v->cli_dst = m->cli.dst;
 	v->cli_group = m->cli.group;
 	v->cli_n = m->cli.n;
@@ -4568,7 +4567,7 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	T3_BRIEF(other_fid, x->other_fid);
 	T3_BRIEF(refused, x->refused);
 	T3_BRIEF(alerting, t3m.ax.alerting);
-	T3_BRIEF(in_private, x->on && t3m.state == T3_FOLLOW && !t3m.call.group && !t3m.call.data);
+	T3_BRIEF(in_private, x->on && t3m.state == T3_FOLLOW && !t3m.call.group && !t3m.call.data && !t3m.call.als);
 #if CONFIG_DMR_TRUNK_TX
 	T3_BRIEF(requesting, (sm->t3_ptt_wait || t3_leaving(sm)) && !t3m.ax.alerting);
 #endif
@@ -5035,6 +5034,17 @@ static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+// PTT left a call to dial a telephone number: that goes on with PTT let go, as a tap on the phone row does
+static bool t3_leave_dials(const radio_sm_t *sm)
+{
+#if CONFIG_DMR_TRUNK_GW
+	return (sm->t3_leave_to & T3_LEAVE_GROUP) == 0 && t3_dial_gw(sm->t3_leave_to);
+#else
+	(void)sm;
+	return false;
+#endif
+}
+
 static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->t3_on) {
@@ -5051,7 +5061,7 @@ static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	sm->t3_talking = false;
-	if (sm->t3_leave_ptt >= 2) {
+	if (sm->t3_leave_ptt >= 2 && !t3_leave_dials(sm)) {
 		sm->t3_leave_ptt = 4;	// released while leaving: nothing more is asked, the call left may come back
 	}
 	(void)now_ms;
@@ -5227,7 +5237,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->t3_leave_ptt == 2 || sm->t3_leave_ptt == 3) {
 		bool reg = t3m.state == T3_CAMPED && t3m.reg == T3_REG_NEEDED;
 		bool idle = t3m.ax.state == T3_AX_IDLE;
-		if (!sm->ptt) {
+		if (!sm->ptt && !t3_leave_dials(sm)) {
 			sm->t3_leave_ptt = 4;
 		} else if (reg && !idle && t3m.ax.svc == T3_SVC_REGISTER) {
 			sm->t3_leave_ptt = 3;
@@ -5241,7 +5251,9 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		} else if (t3m.state == T3_FOLLOW || (idle && (!reg || sm->t3_leave_ptt == 3 || t3m.aloha_here))) {
 			sm->t3_leave_ptt = 4;
 			// Not camped (the TSCC lost, another call followed): denied, with why
+			bool held = sm->ptt;
 			t3_ptt_request_to(sm, now_ms, sm->t3_leave_to & ~T3_LEAVE_GROUP, (sm->t3_leave_to & T3_LEAVE_GROUP) != 0);
+			sm->ptt = sm->ptt && held;	// a telephone number dialed with PTT let go: the mic waits for a press
 		}
 	}
 	// No call came of it: the talkgroup call left, still wanted, may take the radio back (a call followed forgot it)
