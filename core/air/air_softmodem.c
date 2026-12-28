@@ -43,6 +43,11 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 // and the tones near a multiple of the frame rate come to every sync at the same place, so a call stayed unlocked for
 // seconds. A profile that asks for the tone notch takes a sync up to here (no false one in a minute of noise)
 #define Q_MAX_TONE	160
+// Q_MAX is the error at the peak, between the samples (peak). At the nearest sample, up to a tenth of a symbol from it, a
+// clean sync of ten symbols already has 30 to 90, so where a sync can come a candidate is taken at this much more, and its
+// peak decides. Noise then gives about twice the false syncs, 1 to 2 a minute at 8 kHz, and no call in 80
+// minutes of it
+#define Q_OFF_PEAK	48
 #define LVL_NOM		(LINE_LVL * 256)
 #define LVL_MAX		(LVL_NOM * 3 / 2)
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
@@ -90,7 +95,7 @@ _Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when o
 // The gate (filtered, below): the steps of four levels or more between a pattern's neighboring symbols, as bits.
 // A fit with two of them missing (a step the wrong way, or none) is over Q_MAX whatever the rest does: the two cost
 // 10.7 levels squared at least, 256 x 10.7 / 24 symbols = 113. So a pattern is fitted only with one missing at most.
-// Under Q_MAX_TONE such a fit could pass: there the gate is the stricter of the two
+// Under Q_MAX_TONE, or between the samples, such a fit could pass: there the gate is the stricter of the two
 // (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
 // in 28, one with 11 one time in 170)
 
@@ -150,6 +155,14 @@ static uint32_t gcd32(uint32_t a, uint32_t b)
 static uint16_t sync_spacing(const air_profile_t *p)
 {
 	return p->sync_any_syms ? p->sync_any_syms : p->sync_every_syms;
+}
+
+// The newest symbol is whole sync spacings after the last sync
+static bool at_spacing(const air_softmodem_t *m)
+{
+	uint16_t n = sync_spacing(m->p);
+
+	return n && (m->since_sync + 2u) % n <= 4;
 }
 
 static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, uint16_t *den)
@@ -1218,12 +1231,11 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 }
 
 // A sync's last symbol center is `back` samples back: take its timing, level and offset
-SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
+SM_HOT static void commit(air_softmodem_t *m, uint8_t back, int8_t sub)
 {
 	const air_sync_t *s = &m->p->sync[m->cand_sync];
 	int32_t lvl = m->cand_lvl, off = m->cand_off;
 	uint8_t first = (uint8_t)(back + (s->nsyms - 1) * SPS), d;
-	int8_t sub = 0;
 
 #if CONFIG_AIR_RX_ADAPT
 	if (m->ad && !fresh(m))
@@ -1248,16 +1260,6 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->scale = (uint16_t)(((AIR_SOFT_OUTER / 3) * 65536) / lvl);
 	m->off = (int16_t)off;
 	m->base = 0;		// the sync's offset is the baseline now
-	// Where between the samples the error was least: a parabola through the candidate and its two neighbors
-	if (m->cand_prev_q != Q_NONE && q_next != Q_NONE) {
-		int32_t a = m->cand_prev_q, b = m->cand_q, c = q_next, curv = a - 2 * b + c;
-
-		if (curv > 0) {
-			int32_t x = (8 * (a - c)) / curv;
-
-			sub = (int8_t)(x > 8 ? 8 : x < -8 ? -8 : x);
-		}
-	}
 	// The next symbol to leave moves to the nearest center of the new timing: no symbol is lost or sent twice,
 	// whatever the old timing was. It is still ahead of the sync's first symbol (EMIT_AT is past a sync's length)
 	d = (uint8_t)((m->due + 5 * SPS - first % SPS) % SPS);
@@ -1267,6 +1269,7 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->due = (uint8_t)(d <= SPS / 2 ? m->due - d : m->due + SPS - d);
 	m->sync_wait = (uint8_t)((m->due - first) / SPS + 1);
 	m->sync_wait_id = s->id;
+	m->on_grid = m->locked && at_spacing(m);
 	m->since_sync = 0;
 #if CONFIG_AIR_RX_ADAPT
 	if (m->ad)
@@ -1287,6 +1290,16 @@ static uint16_t q_max(const air_softmodem_t *m)
 	(void)m;
 #endif
 	return Q_MAX;
+}
+
+// ... and the worst at its nearest sample: more, but not where only a call's data can match, off the places its syncs
+// come at (one missed changes nothing), or anywhere in a lock when the profile gives no spacing. A lone sync proves no
+// call: noise ahead of one gives them too
+static uint16_t q_max_sample(const air_softmodem_t *m)
+{
+	uint16_t q = q_max(m);
+
+	return q != Q_MAX || (m->locked && (m->on_grid || !sync_spacing(m->p)) && !at_spacing(m)) ? q : Q_MAX + Q_OFF_PEAK;
 }
 
 // Fit the symbol-spaced samples that end `back` samples before the line's newest to the patterns of set (bit i: sync i);
@@ -1360,6 +1373,31 @@ SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned 
 	return best;
 }
 
+// One pattern's error at the sample back (a peak is one pattern's: its sides must be too)
+SM_HOT static uint16_t pattern_q(const air_softmodem_t *m, unsigned back, unsigned which)
+{
+	uint8_t w;
+	int16_t l, o;
+
+	return search(m, back, 1u << which, &w, &l, &o);
+}
+
+// The candidate's error where it was least between the samples, sub 16ths of a sample from it: a parabola through it and
+// its two neighbors
+static int32_t peak(const air_softmodem_t *m, uint16_t q_next, int8_t *sub)
+{
+	int32_t a = m->cand_prev_q, b = m->cand_q, c = q_next, curv = a - 2 * b + c, x;
+
+	*sub = 0;
+	if (a == Q_NONE || c == Q_NONE || curv <= 0)
+		return b;
+	x = (8 * (a - c)) / curv;
+	x = x > 8 ? 8 : x < -8 ? -8 : x;
+	*sub = (int8_t)x;
+	x = (a - c) * x / 64;		// off the error at the sample: no more than a sample that far from a center costs
+	return a < b ? b : b - (x > Q_OFF_PEAK ? Q_OFF_PEAK : x);
+}
+
 // The patterns that can end at the newest sample, a bit each: all their large steps there but one (steps: the sample's
 // phase's bits)
 static inline __attribute__((always_inline)) unsigned gate(const air_softmodem_t *m, unsigned steps)
@@ -1406,20 +1444,22 @@ SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		m->hold--;
 	} else if (m->cand_q != Q_NONE) {
 		// Climbing a peak: on while the error still falls, taken as soon as it rises
-		if (q < m->cand_q) {	// (a candidate is q_max() or better)
-			m->cand_prev_q = m->cand_q;
+		int8_t sub;
+
+		if (q < m->cand_q) {
+			m->cand_prev_q = pattern_q(m, 1, which);
 			m->cand_q = q;
 			m->cand_sync = which;
 			m->cand_lvl = lvl;
 			m->cand_off = off;
 		} else {
-			commit(m, 1, q);
+			if (peak(m, pattern_q(m, 0, m->cand_sync), &sub) <= q_max(m))
+				commit(m, 1, sub);
+			else
+				m->cand_q = Q_NONE;
 		}
-	} else if (q <= q_max(m)) {
-		uint8_t w;
-		int16_t l, o;
-
-		m->cand_prev_q = search(m, 1, m->valid, &w, &l, &o);	// the peak's near side: the sample before
+	} else if (q != Q_NONE && q <= q_max_sample(m)) {
+		m->cand_prev_q = pattern_q(m, 1, which);
 		m->cand_q = q;
 		m->cand_sync = which;
 		m->cand_lvl = lvl;

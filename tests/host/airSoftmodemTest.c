@@ -425,7 +425,8 @@ static void testNoise(void)
 	}
 }
 
-// The gate only saves work: with it, and with every sample fitted, the same symbols, soft values and syncs come out
+// The gate only saves work: with it, and with every sample fitted, the same symbols, soft values and syncs come out (of
+// these streams: a match with two steps missing is so rare that none turns up)
 static void testGate(void)
 {
 	static uint8_t ref_hard[OUT_MAX];
