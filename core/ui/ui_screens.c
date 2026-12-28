@@ -2750,7 +2750,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 #endif
 #if CONFIG_DMR
 	ui_st_dmr_off = s->dmr_off;
-	if (dmr_call_screen(v)) {
+	if (dmr_call_screen(v) && (!s->channel_preview || v->state == RS_TX)) {
 		draw_dmr_call(v, s);
 		ui_draw_banner(s);
 		if (s->toast != NULL)

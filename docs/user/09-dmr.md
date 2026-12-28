@@ -298,7 +298,9 @@ the other timeslot, the channel counts as busy.
 
 On a duplex hotspot or repeater, you can transmit to the programmed talkgroup with color-code polite access
 while an unrelated clear talkgroup is muted on the receive side. This also lets you select and transmit to
-a programmed disconnect talkgroup while the previous group is still active.
+a programmed disconnect talkgroup while the previous group is still active. On radios with a
+channel knob that has end stops, the Home screen shows the newly selected preset for one second
+when you turn the knob during reception.
 
 A repeater heard on another color code does not count as the channel's repeater. The radio still wakes the channel's
 repeater for voice or data if it has not heard it.
