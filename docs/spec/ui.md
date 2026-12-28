@@ -819,7 +819,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   last call was heard on: its override, or with none the channel's own timeslot. The heard slot is the call's own while
   the view still holds it, else the slot in force. In the VFO and with a Quick settings timeslot no contact changes the
   slot, so Reply takes any. This way PTT on the focused Reply row does not move the answer to another contact's slot.
-  Otherwise Reply is a row of its own, with no contact and no slot shown.
+  Otherwise Reply is a row of its own, with no contact and no slot shown. It then stands in for a listed contact without
+  an override that has its ID and kind, unless that contact is the channel's default. If a contact listed later takes
+  the Reply row, the one without an override has no row in the picker.
 - One-shot PTT: the row with the focus in the picker or a list is handed to the radio core (`radio_req_dmr_focus`);
   with the row's contact where it has one (its timeslot override then applies, `dmr-voice.md` 2); PTT then talks to it
   once, and the radio follows it for a reply window (the reply time setting, else the
