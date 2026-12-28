@@ -1671,7 +1671,7 @@ static void factory_reset_job(void *ctx)
 	// kept by "Use anyway" still takes writes
 	uint32_t dst;
 	if (codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &dst, sizeof(dst)) >= 0 &&
-	    !codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST)) {
+	    !codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST) && storage_ready()) {
 		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
 		return;
 	}

@@ -837,6 +837,13 @@ bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
 	return (cp_tags_follow || (key == CODEPLUG_KEY_APRS_DMR_DST && !kv_held)) && kv_set(key, value, len);
 }
+static codeplug_kv_state_t kv_state = CODEPLUG_KV_VALID;	// what the area's sector holds, for codeplug_kv_info
+codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries)
+{
+	*length = 0;
+	*entries = kv_t3_n;
+	return kv_state;
+}
 bool codeplug_kv_remove(uint16_t key)
 {
 	if (kv_held)
@@ -4514,7 +4521,17 @@ static void test_aprs_dst_key(void)
 	aprs_dst_publish();	// the area can't be written: nothing, tried again at the next start
 	CHECK(aprs_dst_key() == 0);
 	kv_held = false;
+	// Something else in the sector, or erased in a codeplug kept by "Use anyway": a start writes nothing over it
+	kv_state = CODEPLUG_KV_BAD;
 	aprs_dst_publish();
+	CHECK(aprs_dst_key() == 0);
+	kv_state = CODEPLUG_KV_EMPTY;
+	codeplug_accept(true);
+	aprs_dst_publish();
+	CHECK(aprs_dst_key() == 0);
+	codeplug_accept(false);
+	aprs_dst_publish();
+	kv_state = CODEPLUG_KV_VALID;
 	boot();
 	CHECK(aprs_dst_key() == 5057 && aprs_dst() == 5057);
 	// A CPS sets another one: taken without a restart, the radio's own copy follows, and a start leaves the key alone
@@ -5388,6 +5405,7 @@ static bool cp_write_fails;
 static bool cp_foreign, cp_accepted;
 static int cp_new, cp_reloads;
 bool codeplug_foreign(void) { return cp_foreign && !cp_accepted; }
+codeplug_accept_t codeplug_acceptance(void) { return cp_accepted ? CODEPLUG_ACCEPT_YES : CODEPLUG_ACCEPT_NO; }
 bool codeplug_start_new(void) { cp_new++; cp_foreign = false; return true; }
 void codeplug_accept(bool on) { cp_accepted = on; }
 codeplug_source_t codeplug_reload(void) { cp_reloads++; cp_serial++; return source; }
