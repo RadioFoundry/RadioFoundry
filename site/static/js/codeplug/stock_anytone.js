@@ -51,14 +51,14 @@ export const bit = (b, i) => ((b[i >> 3] >> (i & 7)) & 1) === 1;
 const GBK = (() => { try { return new TextDecoder("gbk"); } catch { return null; } })();
 
 // Text up to the first NUL (or n bytes), decoded as GBK; "" for an erased field, one with control bytes or one that is
-// not valid GBK
+// not valid GBK. 0xFF is no GBK byte, but some decoders give a character for it
 export function text(b, off, n) {
 	let end = 0;
 	while (end < n && b[off + end] !== 0) end++;
 	const raw = b.subarray(off, off + end);
 	let ascii = true;
 	for (const c of raw) {
-		if (c < 0x20 || c === 0x7F) return "";
+		if (c < 0x20 || c === 0x7F || c === 0xFF) return "";
 		if (c > 0x7E) ascii = false;
 	}
 	if (ascii) return String.fromCharCode(...raw).trim();

@@ -9,7 +9,8 @@ therefore reads them before the install, through the radio's PC mode, and writes
 through RadioFoundry's CPS afterwards ([web-flasher.md](../dev/web-flasher.md), "Channels after an install"). Which
 radios have this layout: [feature-matrix.md](../feature-matrix.md) and each radio's hardware page.
 
-Everything here is untested on a radio. (I) marks an inferred value.
+The tables, their bitmaps, and the block pair rule are checked against the codeplug of one radio; section 5 lists what
+is not. (I) marks an inferred value.
 
 Code: `site/static/js/codeplug/stock_anytone.js` (the tables), `site/static/js/flasher/anytone.js` (`AnytoneProgram`,
 the PC mode), `site/static/js/flasher/migrate.js` (`readAnytone`, `convertAnytone`), `tools/rfoundry/rfoundry/anytone.py`
@@ -147,8 +148,7 @@ and the radio's own zones last. The other notes count only what was kept.
 
 ## 5. Open
 
-- Every address, marker and bitmap polarity is untested; a dump of a real radio would confirm them.
 - Which radio ID is the default; the reader takes the one most digital channels use.
 - Bandwidth values 2 and 3; the squelch level and the channel's remaining bytes.
-- The scan list's record is known for part of the radios with this layout and inferred for the rest.
+- One radio's codeplug was checked: other radios with this layout, Chinese names, and more than 60 channels were not.
 - The radio ID bitmap is not read.
