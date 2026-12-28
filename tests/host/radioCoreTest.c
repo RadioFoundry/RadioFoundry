@@ -3254,6 +3254,25 @@ static void test_dmr_trunked_site(void)
 	run(600);
 }
 
+// Last heard follows the contacts: a name added after the call shows there
+static void test_dmr_last_heard_name(void)
+{
+	dmr_start(true);
+	hear_call(true, 201, 9997771, 2, 1, true);
+	run(300);
+	CHECK(sm.view.dmr.last.src == 9997771 && sm.view.dmr.last.src_name[0] == '\0');
+	CHECK(sm.name_count < RADIO_NAMES_MAX);
+	radio_name_t *n = &sm.names[sm.name_count++];
+	n->id = 9997771;
+	n->group = false;
+	strcpy(n->name, "Joe");
+	req(RREQ_DMR_TARGET, 202);
+	run(300);
+	CHECK(strcmp(sm.view.dmr.last.src_name, "Joe") == 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	sm.name_count--;
+}
+
 static void test_dmr_denied(void)
 {
 	// Polite access: a call on our slot and color code refuses PTT, and the arming is released
@@ -15809,6 +15828,7 @@ static void test_t3_phone_call(void)
 	t3_csbk_rx(&g, 1);
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.ax_state == T3_AX_IDLE && sm.view.state == RS_TX);
+	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// the radio's own dial, not a call from the line
 	req(RREQ_PTT, 0);
 	run(300);
 	req(RREQ_T3, RADIO_T3_END);
@@ -17226,6 +17246,21 @@ static void test_t3_reply_channel(void)
 	CHECK(!t3_rand_since(from, T3_SK_IND_VOICE, &q));
 	req(RREQ_PTT, 0);
 	run(300);
+
+	// The channel changed during the call: no window when it ends either
+	t3_site_run(3000);
+	t3_csbk_rx(&g, 1);
+	run(200);
+	burst_ts = 2;
+	hear_call(false, own, 1000002u, 2, 2, true);
+	burst_ts = 0;
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_ZONE_POS, 0);
+	run(300);
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !sm.view.dmr.reply_active && sm.view.dmr.target_id != 1000002u);
 	t3_cp_done();
 }
 
@@ -19138,6 +19173,7 @@ int main(void)
 	test_vfo_copy();
 	test_vfo_copy_dmr();
 	test_dmr_narrow_filter();
+	test_dmr_last_heard_name();
 	test_dmr_denied();
 	test_dmr_trunked_site();
 	test_dmr_data_ptt_held();

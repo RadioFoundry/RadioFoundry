@@ -258,6 +258,7 @@ typedef struct {
 	uint8_t slot;
 	uint32_t start_ms;
 	bool ours;		// the radio asked for it (it may talk at once, and ends it with P_MAINT)
+	bool back;		// granted back as it stands to the radio asking for a call with its party (on_grant)
 	bool data;		// a packet data call (PD_GRANT, TD_GRANT): the data service has the slot, PTT doesn't
 	bool als;		// an Ambient Listening call to the radio: it transmits until als_end (6.6.2.6.3)
 	bool als_ours;		// an Ambient Listening call the radio asked for: it listens

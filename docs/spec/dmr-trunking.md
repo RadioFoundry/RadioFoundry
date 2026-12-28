@@ -565,7 +565,7 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | the same to a talkgroup the radio listens to | kept, not answered |
 | C_AHOY from that gateway to the radio while the radio cancels its request to it, or for `T3_REPEAT_MS` after that request ended ungranted (cancelled, timed out) | the late ask for the digits: no call from the line, unanswered |
 | a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's |
-| PV_GRANT from the called party to the radio, while the request (an individual voice call) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted |
+| PV_GRANT from the called party to the radio, while the request (an individual voice call) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. Named as the call the radio had with that gateway, its own dial or the line's (`t3_call_t.back`) |
 
 Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused and a caller's number is
 dropped unanswered. Two places set the digits of the system in use: the debug link (DIAL,
@@ -869,7 +869,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | Hunt dwell | 700 ms | |
 | Settle after a retune | 60 ms: what is heard sooner belongs to the old channel | |
 | TV_Inactive | 2.5 s | 0-20 s |
-| Call ceiling | 300 s | |
+| Call ceiling | 300 s; none for a gateway's call (a telephone call lasts until hung up, the TS clears it) | |
 | Re-grant hold | 2 s | |
 | MBC continuation gap | 130 ms: one TDMA frame, one lost | |
 | TRand_TC | 10 s | 2-60 s |

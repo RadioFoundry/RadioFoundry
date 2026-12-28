@@ -2708,6 +2708,17 @@ static void test_dmr_rx_voice_ticks(void)
 		ticks += evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == 1;
 	}
 	CHECK(voice >= 4 && ticks >= voice / 2);	// bursts played together share a tick
+	// A stalled task: the bursts caught up after it are late, no slot's time, so no tick
+	nev = 0;
+	keep_ticks = true;
+	sct_dmr_poll(790);
+	keep_ticks = false;
+	voice = ticks = 0;
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		voice += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE;
+		ticks += evs[i].kind == DMR_EV_SLOT_TICK;
+	}
+	CHECK(voice >= 2 && ticks == 0);
 }
 
 // Voice bursts in slot ts the stack got from event from on

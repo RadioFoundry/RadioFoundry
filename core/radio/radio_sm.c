@@ -2019,7 +2019,8 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	// A gateway the radio dials through is named by the digits it dials: as the talk target, and as the party of a
 	// call it made. A call from the line isn't (the gateway's CLI names that one), during it or after it, nor the
 	// target during it (the line's call, not the number PTT dials once back on the TSCC)
-	bool line = t3m.state == T3_FOLLOW ? !t3m.call.ours : sm->t3_gw_line;
+	// A call granted back is whichever the radio had with that gateway: its own dial, or the line's
+	bool line = t3m.state == T3_FOLLOW && !t3m.call.back ? !t3m.call.ours : sm->t3_gw_line;
 	if (!group && sm->t3_on && t3_dial_gw(id) && t3s.cfg.dial_n != 0 &&
 	    !(line && (heard || t3m.state == T3_FOLLOW))) {
 		char d[T3_DIAL_MAX + 1];
@@ -2862,10 +2863,25 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 		d->rssi_dbm = cv->rssi_dbm;	// an RX call without a modem level gets the held one at the next poll
 	}
 	d->call_ms = cv->call_ms;
-	// Named as it was heard: a number dialed since, or another call followed, doesn't rename a telephone call there
-	if (cv->last_heard_ms != 0 && (cv->last_heard_ms != d->last_ms || cv->last_heard.src != d->last.src ||
-				       cv->last_heard.dst != d->last.dst || cv->last_heard.group != d->last.group)) {
+	if (cv->last_heard_ms != 0) {
+#if CONFIG_DMR_TRUNK_GW
+		// A dialing gateway keeps the name the call had when heard: a number dialed since, or another call
+		// followed, doesn't rename it there (contacts and the rest follow their changes)
+		bool same = cv->last_heard_ms == d->last_ms && cv->last_heard.src == d->last.src &&
+			    cv->last_heard.dst == d->last.dst && cv->last_heard.group == d->last.group;
+		char src_name[sizeof d->last.src_name], dst_name[sizeof d->last.dst_name];
+		memcpy(src_name, d->last.src_name, sizeof src_name);
+		memcpy(dst_name, d->last.dst_name, sizeof dst_name);
+#endif
 		copy_call(sm, &cv->last_heard, &d->last, now_ms);
+#if CONFIG_DMR_TRUNK_GW
+		if (same && t3_dial_gw(d->last.src)) {
+			memcpy(d->last.src_name, src_name, sizeof src_name);
+		}
+		if (same && !d->last.group && t3_dial_gw(d->last.dst)) {
+			memcpy(d->last.dst_name, dst_name, sizeof dst_name);
+		}
+#endif
 		d->last_ms = cv->last_heard_ms;
 	}
 	d->underruns = cv->tx_underruns;
@@ -4767,6 +4783,7 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 			sm->t3_reply = 0;
 			sm->dmr_serial = dmr_call_view()->serial - 1u;
 		}
+		t3_reply_skip_now(sm);	// the call followed now isn't answered either, during it as after it
 		t3_talkgroups(sm, number, ch, true);
 		sm->t3_fb_number = radio_t3_fallback(number, &t3s, &sm->t3_fb_ch);
 		return true;
@@ -5517,7 +5534,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_DMR_TRUNK_GW
-	if (t3m.state == T3_FOLLOW && (t3_dial_gw(t3m.call.src) || t3_dial_gw(t3m.call.dst))) {
+	if (t3m.state == T3_FOLLOW && !t3m.call.back && (t3_dial_gw(t3m.call.src) || t3_dial_gw(t3m.call.dst))) {
 		sm->t3_gw_line = !t3m.call.ours;	// kept after the call: Last heard names its party by it (find_name)
 	}
 #endif

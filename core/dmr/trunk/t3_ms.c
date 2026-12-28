@@ -544,6 +544,7 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->call.slot = g->slot;
 	ms->call.start_ms = now;
 	ms->call.ours = is_me(ms, g->src);
+	ms->call.back = false;
 #if CONFIG_DMR_TRUNK_GW
 	// The CLI download comes in the call set-up, just before the grant (6.6.4.2, figure 6.45)
 	ms->call.cli = (ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == g->src &&
@@ -634,7 +635,9 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 		return;
 	}
 	ms->ring_src = 0;
+	const bool back = answered && !ms->ax.answering;
 	follow(ms, now, p, &c, group);
+	ms->call.back = back;
 	if (answered || (ms->call.ours && ms->ax.state != T3_AX_IDLE &&
 	    (ms->call.data ? ms->ax.svc == T3_SVC_PDATA : is_voice(ms->ax.svc)))) {
 		finish(ms, now, T3_RES_GRANTED);
@@ -1415,7 +1418,8 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	// availability check, answered below), never to be swallowed here
 	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst) || ms->ax.dst != h->src || ms->ax.answering ||
 	    ms->ax.rejecting || (ms->ax.svc != T3_SVC_IND_VOICE && ms->ax.svc != T3_SVC_SDATA && ms->ax.svc != T3_SVC_PDATA) ||
-	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED)) {
+	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED &&
+	     !(ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries > 0))) {	// a try the TSCC may have, waiting for the next
 		return false;
 	}
 #if CONFIG_DMR_TRUNK_GW
@@ -3002,8 +3006,10 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (ms->protect_other_ms != 0 && since(now, ms->protect_other_ms, T3_PROTECT_ONE_MS)) {
 			ms->protect_other_ms = 0;
 		}
+		// A gateway's call (a telephone call) lasts until either end hangs up: the TS clears it, not a timer of ours
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) ||
-		    since(now, ms->call.start_ms, T3_CALL_MAX_MS) ||
+		    (since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !t3_is_gateway(ms->call.src) &&
+		     !t3_is_gateway(ms->call.dst)) ||
 		    (ms->idle_ms != 0 && since(now, ms->idle_ms, T3_IDLE_MAX_MS))) {
 			return_to_tscc(ms, now);
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {

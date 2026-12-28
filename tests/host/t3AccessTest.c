@@ -3451,9 +3451,29 @@ static void test_dial(void)
 	t3_csbk_t g = grant(T3_OP_PV_GRANT, 895, 1, T3_ID_PSTNI, OWN);
 	rx(&ms, 1, &g);
 	CHECK(ms.state == T3_FOLLOW && ms.ax.result == T3_RES_GRANTED, "granted");
+	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
+	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts until hung up, past T3_CALL_MAX_MS");
 	t3_ms_end_call(&ms, T);
 	frames(&ms, 6);
 	CHECK(ms.state == T3_CAMPED, "back");
+	frames(&ms, 20);
+
+	// The ask for the digits while the request waits for its next try (the TSCC had an earlier one): the digits go
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "asked again");
+	for (int i = 0; i < 300 && !(ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.tries > 0); i++) {
+		frame(&ms);
+	}
+	CHECK(ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.tries > 0, "waiting for the next try: %d %u", ms.ax.state,
+	      ms.ax.tries);
+	up0 = nup;
+	h = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &h);
+	frames(&ms, 1);
+	CHECK(nup == up0 + 1, "digits uploaded between tries");
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW && ms.ax.result == T3_RES_GRANTED, "granted");
+	t3_ms_end_call(&ms, T);
+	frames(&ms, 6);
 	frames(&ms, 20);
 
 	// 21-44 digits: Proxy 1, two blocks

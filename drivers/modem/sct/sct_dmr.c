@@ -1317,6 +1317,8 @@ static void rx_voice_step(void)
 
 			if (vf_slot(i) && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
 				break;
+			// Played within its slot (not caught up after a stall, nor held for its voice frames): its time is the slot's
+			bool on_time = n == 0 && (int32_t)(s.now - s.rv[i].next_ms) < SCT_DMR_SLOT_MS;
 			memset(&b, 0, sizeof(b));
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[i].index;
@@ -1335,7 +1337,7 @@ static void rx_voice_step(void)
 			emit(DMR_EV_BURST_RX, b.ts, s.rv[i].slot_n, &b);
 			// The chip reports no slot while it plays a call, and its voice isn't frames: each burst is its slot's
 			// tick, or what waits for that slot (a Tier III disconnect sent mid call) waits for the call's end
-			if (s.sync == DMR_SYNC_BS && cach_on_air())
+			if (on_time && s.sync == DMR_SYNC_BS && cach_on_air())
 				slot_tick(b.ts, true);
 		}
 		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (vf_slot(i) ? VF_RX_WAIT_MS : 0)) {
