@@ -76,7 +76,7 @@ typedef struct {
 	// start value: the engine takes differences within a transmission); a board whose RF outlasts the line's fall
 	// counts that fall only once the burst is off the air. With it, a transmission ends at the fall of its last
 	// burst, not at the chip's "far end done" about 17 ms later, and the receiver is back that much sooner; a voice
-	// call whose last fall can't be told ends at "far end done" (modem-sct.md 3)
+	// call whose last fall can't be told ends at "far end done" (modem-sct.md 5)
 	uint32_t (*burst_edges)(void);
 	// Optional: more fields for the start packet (TYPE 0x05), sent in order after the driver's: settings the
 	// board takes from its calibration, for example. A field whose length is wrong fails start

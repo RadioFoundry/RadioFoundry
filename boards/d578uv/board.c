@@ -151,9 +151,12 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 #if CONFIG_DEBUGLINK && CONFIG_DMR
 static bool view_line(uint8_t i, char *buf, uint8_t len)
 {
+	sct_dmr_stats_t st;
+
 	if (i != 0)
 		return false;
-	sct_board_view_tx_early(buf, len);
+	sct_dmr_get_stats(&st);
+	sct_board_view_tx_early(buf, len, sct_board_get(), &st);
 	return true;
 }
 #endif
