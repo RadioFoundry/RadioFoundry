@@ -359,6 +359,9 @@ decoder after the voice LC header or late entry interrupt by writing 0x22 bit 5 
 terminator or loss of sync (bit 4, DecodeStop). Without DecodeStart the voice RAM never holds received voice (0 of 324
 frames checked at any bit offset); with it, the read at the tick after the call's slot holds that slot's burst.
 
+The slot engine keeps the decoder running when a voice terminator belongs to a different known timeslot than the
+tracked voice stream. A terminator on the tracked slot, or one received when either slot is unknown, stops the decoder.
+
 The slot engine does this for chips with `rx_voice_read` (`hrc_chip_t`): a header, late entry or information report
 starts the decoder (0x22 = 0x27, bits 2-0 keeping the 0x11 block's 0x07), the voice port is read at every tick, the
 first read whose frames check (two of three C0 words with at most one error) locks the slot, and that slot's reads go to
@@ -546,7 +549,7 @@ modem ([air-interface.md](air-interface.md) 6) on the discriminator, which the M
 |---|---|---|
 | P25 Phase 1, conventional and trunked | soft modem | TX RAM (10.3) |
 | P25 Phase 2 | soft modem | no: the firmware receives Phase 2 only |
-| NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter (`AIR_SOFTMODEM_NXDN_RX`) | TX RAM (10.3) |
+| NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter | TX RAM (10.3) |
 | YSF (DN, VW, V/D mode 1 receive) | soft modem, with its adaptive options | TX RAM (10.3) |
 
 All of them are checked on air both ways against the SDR bench on a UHF radio (`air_verified`, set at UHF alone), and
@@ -1333,7 +1336,7 @@ configuration registers, audio routing), and [gotchas.md](gotchas.md) 2.6, 3.3, 
 ## 19. Sizes
 
 Flash: the table in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380) and the per-feature figures in
-[feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 697,808 B of 868,352 B (848 KB), maximal 817,672 B.
+[feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 694,344 B of 868,352 B (848 KB), maximal 814,144 B.
 
 ## 20. Facts moved from the shared specs
 

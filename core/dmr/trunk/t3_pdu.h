@@ -70,6 +70,7 @@
 #define T3_ID_GPI		0xFFFECEu	// call diversion to a talkgroup
 #define T3_ID_KILLI		0xFFFECFu
 #define T3_ID_ALLMSI		0xFFFED4u
+#define T3_ID_IPDI		0xFFFED5u
 #define T3_ID_TATTSI		0xFFFED7u
 #define T3_ID_ALLMSIDL		0xFFFFFDu
 #define T3_ID_ALLMSIDZ		0xFFFFFEu

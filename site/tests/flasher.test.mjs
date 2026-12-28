@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { concat, fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
 import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
-import { verify, segments, forDevBuild, ManifestError } from "../static/js/flasher/manifest.js";
+import { verify, segments, forDevBuild, checkNames, ManifestError } from "../static/js/flasher/manifest.js";
 import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
 import { CMD, Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
@@ -597,6 +597,22 @@ test("manifest from rfoundry verifies; tampering is refused", async () => {
 	const bad = image.slice();
 	bad[100] ^= 1;
 	await assert.rejects(verify(fx.manifest, bad, fb), ManifestError);
+});
+
+test("an image that names another radio is refused, one that names its own or none is not", async () => {
+	const [own, other] = [fb.boards.dm1701, fb.boards.md380];
+	const check = async (text) => {
+		const img = concat(new Uint8Array(4096).fill(0x55), new TextEncoder().encode(text), new Uint8Array(64));
+		return verify(await forDevBuild(own, img), img, fb, own.id);
+	};
+	const name = (b) => `${b.debuglink_names[0]}\0`;
+	await assert.rejects(check(name(other)), (e) => e instanceof ManifestError && e.message.includes(other.name));
+	assert.equal(fb.boards.d578uva.debuglink_names[0].startsWith(fb.boards.d578uv.debuglink_names[0]), true);
+	const both = new TextEncoder().encode(name(fb.boards.d578uv) + name(fb.boards.d578uva));
+	assert.throws(() => checkNames(fb.boards.d578uv, both, fb), ManifestError, "the longer name says which radio");
+	checkNames(fb.boards.d578uva, both, fb);
+	for (const text of [name(own), name(own) + name(other), `${other.debuglink_names[0]}X`, ""])
+		assert.equal((await check(text)).id, own.id);
 });
 
 test("the application alone is refused on a radio whose install image starts with the BL2", async () => {

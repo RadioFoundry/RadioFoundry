@@ -1527,6 +1527,7 @@ def cmd_merge(args):
     man_path = os.path.splitext(os.path.expanduser(args.image))[0] + ".json"
     if os.path.exists(man_path):
         mf.verify(mf.load(man_path), image, board.id)
+    mf.check_names(board, image)
     prof, segs = stock_codec(stock, key, board.id)
     try:
         merged = stockfw.merge(image, prof, segs)
