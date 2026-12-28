@@ -1322,7 +1322,7 @@ msgstr "正在断开"
 #: core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_position.c
 msgctxt "HINT_OK_CHANGE_BACK"
 msgid "OK change  Back"
-msgstr "OK 改  返回"
+msgstr "OK 编辑  返回"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_VALUE_CONNECTED"
@@ -1652,12 +1652,12 @@ msgstr "在 A 通话"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CHANGE_A"
 msgid "Change A"
-msgstr "改 A"
+msgstr "编辑 A"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CHANGE_B"
 msgid "Change B"
-msgstr "改 B"
+msgstr "编辑 B"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CALLER"
@@ -2877,7 +2877,7 @@ msgstr "空信道"
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHANGE_HOLD_OK_SAVE"
 msgid "{OK change  hold OK save  Back|OK change  hold OK save}"
-msgstr "{OK 改  长按 OK 保存  返回|OK 改  长按 OK 保存}"
+msgstr "{OK 编辑  长按 OK 保存  返回|OK 编辑  长按OK保存}"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_HINT_TUNE"
@@ -6332,7 +6332,7 @@ msgstr "快捷"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT"
 msgid "1-9 change  Hold OK save"
-msgstr "1-9 更改  长按 OK 保存"
+msgstr "1-9 编辑  长按OK保存"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_ALL_SETTINGS"
