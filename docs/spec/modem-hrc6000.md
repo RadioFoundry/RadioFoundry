@@ -342,7 +342,8 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   from that capture, or after more than one superframe of voice. The driver takes an unchanged LC at the burst A after
   the reception's first whole superframe (A-F of this reception, F with no CRC error), by then written to page 2 (next
   item): the same talker again. HIL 2026-11-14 on the HR_C5000: waiting for the second F, a late entry with the last
-  call's LC played 8 bursts instead of 12.
+  call's LC played 8 bursts instead of 12. Once page 2 has held another voice LC since the capture, the captured one
+  counts too: the chip has put it together again (two calls taking turns in page 2).
   The driver captures page 2 at the first report of a quiet period (a status report before any burst is taken, for a
   late entry), else at the first burst.
   **Reception and look.** A reception is the bursts taken from a capture of page 2 on, with a voice burst count. A
@@ -426,6 +427,11 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   locked to one slot, or the slot closed on a repeater channel), so its call may go on unseen: it counts as going on
   up to 60 s after its header or LC was last taken. A start, an `rx_restart` (a new frequency) or another color code
   or repeater setting forgets both slots.
+
+  Joined midway beside a second call on a repeater, neither named yet, a slot takes page 2's LC only at its own F. Not
+  recorded as the slot's: its own LC still replaces it, once read twice a superframe apart, so a page 2 that changes
+  between the two calls doesn't change the caller each time. Bursts from before a start or an `rx_restart` don't count
+  as the other slot's voice.
 
   While the other slot has a call, a slot with no LC of its own keeps looking at the next burst A. There an unchanged
   page 2 counts as at F once the reception has had more than one superframe of voice or a header (on either slot):
