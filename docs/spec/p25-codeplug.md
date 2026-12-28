@@ -129,10 +129,16 @@ the radio uses the NAC received at the site ([p25-trunking.md](p25-trunking.md) 
 
 ### 3.2 Control channels
 
-Entries of class 0, flag bit 0 set, group = the site's local number. The broadcast site ID does not
-select the row. Entry order is the hunt order, primary first. Body: channel number (2: identifier in bits
-15–12, channel in bits 11–0, 0 = frequency only), RX Hz (4), TX Hz (4: inbound frequency for requests,
-0 = from the channel number and the identifier's transmit offset). The channel carries no NAC.
+A control channel is a class 0 entry with flag bit 0 set. The group gives the site's local number.
+The radio tries every control channel in entry order, starting with the primary. Each list holds up to
+16 channels ([p25-trunking.md](p25-trunking.md) 4). Each channel takes the NAC of its linked site,
+regardless of the site ID broadcast over the air.
+
+| Offset | Bytes | Field |
+|---|---|---|
+| 0 | 2 | Channel number. Bits 15–12 give the identifier and bits 11–0 give the channel. Zero selects the frequency alone. |
+| 2 | 4 | Receive frequency in Hz |
+| 6 | 4 | Inbound frequency in Hz for requests. Zero selects the frequency calculated from the channel number and transmit offset. |
 
 **Older codeplugs.** Firmware can still read the old system field at offset 5 for channels without a
 programmed site NAC. Bit 15 marks a fixed NAC in bits 11–0. Firmware reports `P25_SITE_NAC` when it
@@ -174,4 +180,6 @@ channel's own fallback, else the system's; kind bit 4: no fallback on this chann
 | 0 | 1 | Bit 0: follow every group of the system; clear: the talk group and the RX group list only. Bits 1-7: 0 |
 
 The talk group is the record's contact, the groups followed its RX group list (group IDs 1-65535). Following every
-group is the channel's choice, so one system can have a channel that follows all and others that follow a few.
+group is the channel's choice, so one system can have a channel that follows all and others that follow a few. In the
+list, the all-call contact is group 65535, and private contacts are skipped. The list is read only with `CONFIG_DMR`;
+without it the channel follows its talk group alone.

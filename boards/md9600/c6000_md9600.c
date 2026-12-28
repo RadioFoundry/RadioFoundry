@@ -43,6 +43,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 #define C6000_PWD_WAIT_MS	12	// at least 10 ms after PWD low before the first access (as the other HR_C6000 radios)
 #define DMR_MIC_GAIN		7	// at Mic gain step 5, the other HR_C6000 radios' value (unverified here)
@@ -440,7 +441,7 @@ void md9600_c6000_dmr_tx(void)
 void md9600_c6000_init(void)
 {
 	if (speaker_lock == NULL) {
-		speaker_lock = xSemaphoreCreateMutex();
+		speaker_lock = RTOS_MUTEX();
 	}
 	stm32_pin_af(GPIOB, VOICE_SPI_PINS, GPIO_AF5_SPI1, false, GPIO_NOPULL);
 	hrc_ports_init(&modem_cfg, &modem_bus);

@@ -93,9 +93,9 @@ test("kit: offered at the step that needs the API the browser lacks", () => {
 test("kit: the start page's banner says what this browser lacks, and how much that matters", () => {
 	const firefox = { usb: false, serial: true };
 	assert.deepEqual(kit.supportNotices({ usb: true, serial: true }), []);
-	assert.deepEqual(kit.supportNotices({ usb: false, serial: false }), [["flash.support.none", "bad"]]);
-	assert.deepEqual(kit.supportNotices(firefox), [["flash.support.usb", "warn"]]);
-	assert.deepEqual(kit.supportNotices({ usb: true, serial: false }), [["flash.support.serial", "bad"]]);
+	assert.deepEqual(kit.supportNotices({ usb: false, serial: false }), [["flash.support.none", "bad"], ["flash.kit.start", "info"]]);
+	assert.deepEqual(kit.supportNotices(firefox), [["flash.support.usb", "warn"], ["flash.kit.start_usb", "info"]]);
+	assert.deepEqual(kit.supportNotices({ usb: true, serial: false }), [["flash.support.serial", "bad"], ["flash.kit.start", "info"]]);
 	// and in Firefox the serial radio's install runs in the browser, the USB radio's write offers the kit
 	assert.equal(kit.missingApi(radios[SERIAL], "install", "connect", firefox), null);
 	assert.equal(kit.missingApi(radios[DFU], "install", "write", firefox), "usb");

@@ -118,8 +118,8 @@ of the usual "Last activity Xm ago".
 - Battery saving pauses while the radio listens for APRS: a sleeping receiver misses packets.
 - Receiving is on by default. Turn it off with `tools/rfoundry_debug.py aprs set rx 0` (FM only).
 - **Mute APRS audio** (the APRS page, above SSID): the speaker stays off on the APRS frequency, so packets and
-  noise there aren't heard; decoding, Stations heard and the green LED go on. Hold the monitor key to listen anyway.
-  Other channels play as usual.
+  noise there aren't heard and don't turn the backlight on; decoding, Stations heard and the green LED go on. Hold
+  the monitor key to listen anyway. Other channels play as usual.
 
 On a DMR channel, a DMR APRS position another radio sends (some makes send it as an NMEA position) also goes into
 **Stations heard**, whoever it is addressed to: usually the APRS gateway, as on FM every station heard is listed. It
@@ -171,10 +171,10 @@ seconds, so there are three pages.
 
 | Page | What it shows |
 |---|---|
-| 1 Status | 3D Fix, 2D Fix (Fix when the receiver doesn't say which) or Searching; satellites used and seen; position, altitude, speed, HDOP (accuracy: good, fair, poor) and the UTC time of the fix |
+| 1 Status | 3D Fix, 2D Fix (Fix when the receiver doesn't say which) or Searching; satellites used and seen; position (in the **Settings > Location > Position format** you pick), altitude, speed, HDOP (accuracy: good, fair, poor) and the UTC time of the fix |
 | 2 Sky | where each satellite is: the outer ring is the horizon, the middle ring 45 degrees up, north at the top. A filled dot is used in the fix. The colors and the legend show the system: GPS, GLONASS, Galileo, BeiDou, QZSS |
 | 3 Signal | each satellite's signal strength as a bar; filled bars are used in the fix |
-| 4 Grid | your Maidenhead grid locator (FN42li), and the position in degrees, minutes and seconds |
+| 4 Grid | your Maidenhead grid locator (FN42li), and the position in degrees, minutes and seconds, then in decimal degrees (or degrees and decimal minutes when that is the format picked) |
 
 "No GPS, or it is off" means the radio has no GPS or **Settings > Location > GPS** is off. A first fix outdoors takes
 from a few seconds to a few minutes; indoors there may be none.
@@ -185,6 +185,9 @@ Turn on **KISS on USB**, then run `tools/aprs_gate.py --port <radio port>`:
 
 - `--kiss-tcp 8001`: APRS programs (APRSdroid, Xastir, YAAC) connect to TCP port 8001 and send through the radio. The
   radio sends only packets from your own callsign, at most one every 10 seconds after a burst of three.
+  Only programs on the same computer can connect. To let a phone or another computer connect, add
+  `--kiss-host 0.0.0.0`, or this computer's address on that network. There is no login, so anyone who can reach the
+  port can transmit through the radio. Use this option only on a network you trust.
 - `--call <your call>`: connects to APRS-IS. A radio that can receive APRS is then an iGate. It passes what it hears
   to APRS-IS. If you allow it, it also passes messages from APRS-IS to local stations back on the air.
 - In USB network mode use `--port udp:<radio address>`.

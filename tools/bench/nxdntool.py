@@ -7,7 +7,7 @@ built for the host from tools/bench/nxdn: `make -C tools/bench/nxdn`, done here 
 than its sources).
 
     nxdntool.py gen OUT.dibits --expect EXP.json [--9600] [--ran 1] [--group N | --unit N] [--src N]
-               [--voice-frames 48] [--voice HEX18 | --random-voice SEED | --voice-file FILE] [--emergency]
+               [--voice-frames 48] [--voice HEX18 | --random-voice SEED | --voice-file FILE] [--emergency] [--rtch]
                [--lead N] [--tail N]
                [--ber P --seed S] [--unpacked]
     nxdntool.py decode IN.dibits [--9600] [--expect EXP.json] [--ran N] [--unpacked | --records | --air-jsonl]
@@ -22,7 +22,7 @@ preamble, the header frame, superframes of voice, the release frame, a tail. Voi
 (--voice, or random with --random-voice), or the 72-bit frames of a file as they came off the air (--voice-file, 9
 bytes each; from its start again past its end): the VCH is opaque to this tool either way. The dibit file is the air
 interface's packing (four a byte, the first in bits 7-6; 01 +3, 00 +1, 10 -1, 11 -3). --ber flips bits after the
-expect file was written. The expect file (JSON) lists every frame with its LICH, symbols, position and VCH.
+expect file was written, --rtch marks every LICH RTCH after it (a trunked system's voice channel). The expect file (JSON) lists every frame with its LICH, symbols, position and VCH.
 
 decode reads symbols through the framer and the call layer and prints every frame (LICH, SACCH, FACCH1 messages, the
 four VCH as on air) and the call's start, updates and end. The input is what p25tool.py decode reads: a dibit file
@@ -232,7 +232,7 @@ def pass_opts(a, names):
 
 GEN_OPTS = ["--9600", "--ran", "--group", "--unit", "--src", "--voice-frames", "--voice", "--random-voice",
             "--voice-file",
-            "--emergency", "--lead", "--tail", "--ber", "--seed", "--unpacked"]
+            "--emergency", "--rtch", "--lead", "--tail", "--ber", "--seed", "--unpacked"]
 MOD_OPTS = ["--9600", "--rate", "--full", "--dev-scale", "--offset", "--noise", "--invert", "--carrier-gap", "--seed",
             "--unpacked"]
 
@@ -356,6 +356,7 @@ def main(argv=None):
     s.add_argument("--voice-file")
     s.add_argument("--ber", type=float)
     s.add_argument("--emergency", action="store_true")
+    s.add_argument("--rtch", action="store_true", help="every LICH marked RTCH, as a trunked system's voice channel")
     s.add_argument("--unpacked", action="store_true")
     s.set_defaults(fn=cmd_gen)
 

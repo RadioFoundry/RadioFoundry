@@ -185,12 +185,13 @@ void p25_site_decode(const uint8_t *b, int len, p25_site_t *out)
 		out->nac = UINT16_MAX;
 }
 
-void p25_ctl_decode(const uint8_t *b, int len, p25_ctl_t *out)
+void p25_ctl_decode(const uint8_t *b, int len, p25_follow_cc_t *out)
 {
 	out->chan = rd16(b, len, 0);
-	out->rx_hz = rd32(b, len, 2);
+	out->hz = rd32(b, len, 2);
 	out->tx_hz = rd32(b, len, 6);
-	out->site_nac = P25_NAC_ANY;
+	out->site = P25_CP_UNKNOWN;
+	out->nac = P25_NAC_ANY;
 }
 
 void p25_iden_decode(const uint8_t *b, int len, p25_iden_t *out)
@@ -213,35 +214,23 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 	out[17] = i->type == P25_IDEN_TDMA ? i->slots : 0u;
 }
 
-static void apply_site(p25_trunk_cfg_t *out, uint8_t group, uint16_t nac)
+static void apply_site(p25_follow_cc_t *ctl, uint8_t count, uint8_t group, uint16_t nac)
 {
-	for (uint8_t i = 0; i < out->ctl_count; i++)
-		if (out->ctl_site[i] == group)
-			out->ctl[i].site_nac = nac;
+	for (uint8_t i = 0; i < count; i++)
+		if (ctl[i].site == group)
+			ctl[i].nac = nac;
 }
 
-bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
+// Walk the area once for a page of control channels, their sites and (on the first page) the identifier plan.
+// A walk per entry could trip the watchdog. Entries can arrive in any order, so keep the lowest numbers first.
+static uint8_t entries_load(uint8_t system, uint8_t from, p25_follow_cc_t *ctl, uint8_t *next, uint16_t legacy_nac,
+			    p25_trunk_cfg_t *plan)
 {
-	uint8_t b[P25_CP_TSYS_LEN + CODEPLUG_SYS_HDR];
-	codeplug_system_t sy;
-	codeplug_tag_t t;
-	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || !codeplug_tag_read(number, &t) || t.kind != ch->kind) {
-		return false;
-	}
-	int len = codeplug_system(ch->system, &sy, b, P25_CP_TSYS_LEN);
-	if (len < 0 || sy.type != CODEPLUG_SYSTYPE_P25_TRUNK) {
-		return false;
-	}
-	memset(out, 0, sizeof *out);
-	uint16_t legacy_nac = p25_tsys_decode(b, len < (int)P25_CP_TSYS_LEN ? len : (int)P25_CP_TSYS_LEN, &out->sys);
-	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
-	out->unit_id = unit_id(ch, sy.own_id);
-
-	// Scanning the area for each entry could trip the watchdog on a large system. Read the plan, sites and
-	// control channels together. Entries can arrive in any order, so keep the lowest numbers first.
+	uint8_t b[P25_CP_IDEN_LEN];	// a plan row is the longest entry we read
 	codeplug_sys_entry_t e;
 	codeplug_kv_cursor_t c;
 	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
+	codeplug_page_t pg;
 	uint8_t serial, walks = 0;
 	int num;
 	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
@@ -250,33 +239,24 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		uint16_t nacs[P25_CP_CTL_MAX];
 		bool more = false;
 		serial = codeplug_kv_serial();
-		out->ctl_count = 0;
-		out->iden_set = 0;
+		pg = (codeplug_page_t){ .num = ctl_n, .max = P25_CP_CTL_MAX, .from = from };
+		if (plan != NULL) {
+			plan->iden_set = 0;
+		}
 		codeplug_sys_entries_begin(&c);
-		while ((num = codeplug_sys_entries_next(&c, ch->system, &e, b, 24)) >= 0) {
+		while ((num = codeplug_sys_entries_next(&c, system, &e, b, sizeof b)) >= 0) {
 			if (e.cls == CODEPLUG_ENTRY_CHANNEL && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-				uint8_t i = out->ctl_count;
-				if (i == P25_CP_CTL_MAX && num > ctl_n[i - 1]) {
-					continue;
+				int i = codeplug_page_slot(&pg, num, ctl, sizeof ctl[0]);
+				if (i >= 0) {
+					p25_ctl_decode(b, e.len, &ctl[i]);
+					ctl[i].site = e.group;
+					ctl[i].nac = legacy_nac;
 				}
-				i -= i == P25_CP_CTL_MAX;	// full: the highest number makes room
-				for (; i > 0 && ctl_n[i - 1] > num; i--) {
-					ctl_n[i] = ctl_n[i - 1];
-					out->ctl_site[i] = out->ctl_site[i - 1];
-					out->ctl[i] = out->ctl[i - 1];
-				}
-				ctl_n[i] = (uint8_t)num;
-				out->ctl_site[i] = e.group;
-				p25_ctl_decode(b, e.len, &out->ctl[i]);
-				out->ctl[i].site_nac = legacy_nac;
-				if (out->ctl_count < P25_CP_CTL_MAX) {
-					out->ctl_count++;
-				}
-			} else if (e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
-				   ((out->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
-				out->iden_set |= (uint16_t)(1u << e.group);
+			} else if (plan != NULL && e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
+				   ((plan->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
+				plan->iden_set |= (uint16_t)(1u << e.group);
 				iden_n[e.group] = (uint8_t)num;
-				p25_iden_decode(b, e.len, &out->iden[e.group]);
+				p25_iden_decode(b, e.len, &plan->iden[e.group]);
 			} else if (e.cls == CODEPLUG_ENTRY_SITE && e.group != CODEPLUG_GROUP_NONE) {
 				p25_site_t site;
 				p25_site_decode(b, e.len, &site);
@@ -292,20 +272,48 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		}
 		if (!more) {
 			for (uint8_t i = 0; i < sites; i++)
-				apply_site(out, groups[i], nacs[i]);
+				apply_site(ctl, pg.count, groups[i], nacs[i]);
 		} else {
 			// Only an oversized list of filtered sites needs a second walk. Never rescan for each site.
 			codeplug_sys_entries_begin(&c);
-			while (codeplug_sys_entries_next(&c, ch->system, &e, b, 4) >= 0) {
+			while (codeplug_sys_entries_next(&c, system, &e, b, 4) >= 0) {
 				if (e.cls != CODEPLUG_ENTRY_SITE || e.group == CODEPLUG_GROUP_NONE)
 					continue;
 				p25_site_t site;
 				p25_site_decode(b, e.len, &site);
 				if (site.nac != UINT16_MAX)
-					apply_site(out, e.group, site.nac);
+					apply_site(ctl, pg.count, e.group, site.nac);
 			}
 		}
 	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
+	*next = pg.next;
+	return pg.count;
+}
+
+uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next,
+		     uint16_t legacy_nac)
+{
+	return entries_load(system, from, ctl, next, legacy_nac, NULL);
+}
+
+bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
+{
+	uint8_t b[P25_CP_TSYS_LEN + CODEPLUG_SYS_HDR];
+	codeplug_system_t sy;
+	codeplug_tag_t t;
+	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || !codeplug_tag_read(number, &t) || t.kind != ch->kind) {
+		return false;
+	}
+	int len = codeplug_system(ch->system, &sy, b, P25_CP_TSYS_LEN);
+	if (len < 0 || sy.type != CODEPLUG_SYSTYPE_P25_TRUNK) {
+		return false;
+	}
+	memset(out, 0, sizeof *out);
+	out->legacy_nac = p25_tsys_decode(b, len < (int)P25_CP_TSYS_LEN ? len : (int)P25_CP_TSYS_LEN, &out->sys);
+	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
+	out->unit_id = unit_id(ch, sy.own_id);
+
+	out->ctl_count = entries_load(ch->system, 0, out->ctl, &out->ctl_next, out->legacy_nac, out);
 
 	uint32_t tg;
 	bool unit;
@@ -326,6 +334,53 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		}
 	}
 	return true;
+}
+
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
+{
+#if CONFIG_DMR
+	listen_list_t list;
+	uint8_t count = 0;
+
+	if (ch == NULL || groups == NULL || cap == 0u || ch->listen_list == 0u ||
+	    !codeplug_listen_list(ch->listen_list, &list)) {
+		return 0;
+	}
+	for (uint8_t i = 0; i < list.count; i++) {
+		contact_t c;
+		uint32_t tg;
+		bool duplicate = false;
+
+		if (!codeplug_contact(list.contacts[i], &c)) {
+			continue;
+		}
+		if (c.type == CONTACT_GROUP && c.id >= 1u && c.id <= 0xFFFFu) {
+			tg = c.id;
+		} else if (c.type == CONTACT_ALL_CALL) {
+			tg = P25_CP_TG_ALL;
+		} else {
+			continue;
+		}
+		for (uint8_t j = 0; j < count; j++) {
+			if (groups[j] == tg) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (!duplicate) {
+			if (count >= cap) {
+				break;
+			}
+			groups[count++] = (uint16_t)tg;
+		}
+	}
+	return count;
+#else
+	(void)ch;
+	(void)groups;
+	(void)cap;
+	return 0;
+#endif
 }
 #endif
 #endif

@@ -26,6 +26,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry"))
 from rfoundry import boards  # noqa: E402
 from rfoundry import dfu as rfdfu  # noqa: E402  (the normal-mode check, shared with rfoundry)
+from rfoundry import manifest  # noqa: E402  (the radio an image names)
 from rfoundry import protect  # noqa: E402  (protected flash regions, board.toml [[flash.protect]])
 
 RFOUNDRY_BOARDS = [b for b in boards.BOARDS.values() if b.key_sha256]
@@ -163,6 +164,11 @@ def check_image(data, model):
         if not (APP_BASE <= (reset & ~1) < FLASH_END) or not (reset & 1):
             warnings.append("reset vector 0x%08X is not a Thumb address inside 0x%08X..0x%08X"
                             % (reset, APP_BASE, FLASH_END))
+    if model in boards.BOARDS:
+        try:
+            manifest.check_names(boards.BOARDS[model], data)
+        except manifest.ManifestError as e:
+            warnings.append(str(e).split(". ")[0])
     windows = CODEC_WINDOWS.get(model, [])
     hit = [(a, b) for a, b in windows if end > a]
     if hit:

@@ -9,6 +9,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -39,7 +40,10 @@ def git(*args, default=""):
 
 def make(board, target, variant=None):
 	"""Output of a make query target (print-config, print-unsupported, ...) for a board and variant."""
-	cmd = ["make", "-s", "--no-print-directory", "BOARD=" + board, target]
+	make_bin = shutil.which("make")
+	if not make_bin:
+		raise SourceError("make not found on PATH (needed for board feature queries; on Windows: winget install ezwinports.make)")
+	cmd = [make_bin, "-s", "--no-print-directory", "BOARD=" + board, target]
 	if variant:
 		cmd.insert(3, "VARIANT=" + variant)
 
@@ -214,15 +218,23 @@ def variants():
 # ---------------------------------------------------------------------------------------------------------------
 # radios: the board registry (tools/boards.py json --for site) and the radio survey's rows without a board
 
+def rfoundry_python():
+	"""Python 3.11 or later for tools/boards.py: $RFOUNDRY_PYTHON, this interpreter when new enough, else
+	tools/rfoundry_python.sh (Unix). On Windows, tools/winbin/env.ps1 sets RFOUNDRY_PYTHON."""
+	if os.environ.get("RFOUNDRY_PYTHON") or sys.version_info < (3, 11):
+		py = subprocess.run(["sh", path("tools", "rfoundry_python.sh")], cwd=ROOT, capture_output=True, text=True)
+		if py.returncode:
+			raise SourceError(py.stderr.strip())
+		return py.stdout.strip()
+	return sys.executable
+
+
 def registry(view="site"):
-	"""tools/boards.py's view for the site. boards.py needs Python 3.11 or later: tools/rfoundry_python.sh finds one
-	($RFOUNDRY_PYTHON first)."""
-	py = subprocess.run(["sh", path("tools", "rfoundry_python.sh")], cwd=ROOT, capture_output=True, text=True)
-	if py.returncode:
-		raise SourceError(py.stderr.strip())
+	"""tools/boards.py's view for the site. boards.py needs Python 3.11 or later: rfoundry_python finds one."""
+	py = rfoundry_python()
 
 	def run():
-		r = subprocess.run([py.stdout.strip(), path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
+		r = subprocess.run([py, path("tools", "boards.py"), "json", "--for", view], cwd=ROOT,
 				   capture_output=True, text=True)
 		if r.returncode:
 			raise SourceError("tools/boards.py json --for %s failed: %s" % (view, r.stderr.strip()[-400:]))
@@ -333,7 +345,10 @@ def flash_boards():
 			"original_backup": b.original_backup,
 			"protected": [list(p) for p in b.protected], "protect": b.protect,
 			# for a backup over another open firmware's CPS (openfw.js): area 5's base and the radio types
-			"rom_base": b.rom_base, "cps_radio_types": list(b.cps_radio_types),
+			"rom_base": b.rom_base,
+			# the BL2 the install image starts with (manifest.js checkBl2), or null
+			"bl2": {"size": b.bl2[0], "head": b.bl2[1].hex()} if b.bl2 else None,
+			"cps_radio_types": list(b.cps_radio_types),
 			# the anytone-update family (anytone.js): the model names its update mode answers, per [hardware]
 			# variants code
 			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()},

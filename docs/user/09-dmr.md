@@ -343,9 +343,11 @@ default. Including keys produces a file that contains the keys.
 For a couple of seconds after power-up, PTT on an AES channel shows "AES: saving, try again": the radio first saves
 where its encryption sequence stands, so it never reuses one after a restart. Press PTT again.
 
-Radios of other makes need a part of the signal that not every radio sends yet. Two radios running RadioFoundry always
-understand each other. Check [Feature matrix](../feature-matrix.md) (the `DMR_AES` row) for which radios can talk AES
-to radios of other makes; on the others another make plays the first moments and then noise.
+Two radios running RadioFoundry always understand each other. Radios of other makes also need the key's number repeated
+during the call. RadioFoundry repeats the number on every radio, but this hasn't been confirmed on each model yet. In
+the [Feature matrix](../feature-matrix.md#built-by-default-on-each-radio), the `DMR_AES` row shows ● for the confirmed
+models and ◐ for the others. If a radio of another make plays the first moments of your call and then noise, please
+report the problem.
 
 What AES does not do:
 
@@ -464,6 +466,9 @@ In the Codeplug Editor ([Programming](04-programming.md#digital-modes-and-system
 2. Make a channel, set its **Mode** to DMR Tier III Trunking and pick the system. Set **TX Contact** to the default
    call destination and **RX Group List** to the talkgroups you want to follow.
 3. Put the channel in a zone, with any other channels.
+
+For receive-only use, set the system's transmit setting to **Never (listen only)** or tick **RX Only** on the channel.
+You can leave the DMR radio ID blank and still follow talkgroups.
 
 When a Tier III private call rings, you can release **PTT** while the other person answers. If the system grants
 the call while **PTT** is released, press it again to speak. The screen shows **Calling** while the

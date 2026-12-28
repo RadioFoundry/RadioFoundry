@@ -152,8 +152,21 @@ export const spinner = () => {
 	const period = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 2400 : 800;	// as in site.css
 	return h("span", { class: "spinner", "aria-hidden": "true", style: `animation-delay: -${Date.now() % period}ms` });
 };
+// A handler that waits (a connection, a file) takes no second click until it is done: on Connect, the second one opened
+// the port the first was still opening
+const oneAtATime = (f) => {
+	let running = false;
+	return f && ((ev) => {
+		if (running) return undefined;
+		const r = f(ev);
+		if (typeof r?.then !== "function") return r;
+		running = true;
+		return r.finally(() => { running = false; });
+	});
+};
+
 export const button = (label, onclick, { primary = false, disabled = false, danger = false, quiet = false } = {}) =>
-	h("button", { class: `btn${primary ? " btn-primary" : ""}${danger ? " btn-danger" : ""}${quiet ? " btn-quiet" : ""}`, type: "button", onclick, disabled }, label);
+	h("button", { class: `btn${primary ? " btn-primary" : ""}${danger ? " btn-danger" : ""}${quiet ? " btn-quiet" : ""}`, type: "button", onclick: oneAtATime(onclick), disabled }, label);
 
 export function panel(title, ...children) {
 	return h("section", { class: "panel" }, h("h2", {}, title), ...children);

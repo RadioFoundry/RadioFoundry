@@ -12,6 +12,7 @@ import { Selection } from "../static/js/flasher/select.js";
 import { START_SINCE, startKnownAt } from "../static/js/flasher/langsuggest.js";
 import { hasTime, knownAt } from "../static/js/flasher/switchsince.js";
 import { readFileSync } from "node:fs";
+import { openPage } from "./flasherpage.mjs";
 
 // A radio with five switches: B needs A; NEW came in the second release
 const FEATURES = ["A", "B", "C", "D", "NEW"].map((name) => ({ name, needs: name === "B" ? { all: ["A"], any: [] } : { all: [], any: [] } }));
@@ -148,6 +149,16 @@ test("every start-language switch in config/features.mk has its START_SINCE", ()
 	const names = [...new Set([...mk.matchAll(/^CONFIG_(LANG_DEFAULT_[A-Z]{2,3})\b/gm)].map((m) => m[1]))];
 	assert.ok(names.length > 0);
 	assert.deepEqual(names.filter((n) => START_SINCE[n] === undefined), []);
+});
+
+// A switch's time is never later than its merge: a build made between the two would read as older than the switch. The
+// merge isn't known before it happens, but it is never before this check runs, so a time in the future is always wrong
+test("no switch's time in switchsince.js or START_SINCE lies in the future", () => {
+	const mk = readFileSync(new URL("../../config/features.mk", import.meta.url), "utf8");
+	const names = [...new Set([...mk.matchAll(/^CONFIG_([A-Z0-9_]+)\s*[?:]?=/gm)].map((m) => m[1]))].filter(hasTime);
+	assert.ok(names.length > 100);
+	const now = knownAt(names, Math.floor(Date.now() / 1000));
+	assert.deepEqual(names.filter((n) => !now.has(n)), []);
 });
 
 // A switch without its time reads as newer than every build, so an update could turn it on, or leave it out, against the user
@@ -604,4 +615,37 @@ test("a preset too big for the radio gives up its own languages before the ones 
 	assert.deepEqual(dropPresetPacks(bsel("LANG_IT"), "full"), ["LANG_ES"]);
 	assert.deepEqual(dropPresetPacks(bsel("LANG_DEFAULT_ES", "LANG_IT"), "full"), []);
 	assert.deepEqual(addedPacks(bsel("LANG_IT"), "full"), ["LANG_IT"]);
+});
+
+test("the Update page: no port picked offers every serial port, for a cable the chooser didn't list", async () => {
+	const page = await openPage("#update");
+	const asked = [];
+	Object.assign(navigator.serial, { getPorts: async () => [], requestPort: async (options) => {
+		asked.push(options);
+		throw Object.assign(new Error("No port selected by the user."), { name: "NotFoundError" });
+	} });
+	await page.press("Connect");
+	assert.equal(asked.length, 1);
+	assert.ok(asked[0].filters.length > 1);
+	await page.press("Show All Serial Ports");
+	assert.deepEqual(asked[1], {});
+	assert.equal(page.find("Show All Serial Ports").length, 0, "every port was listed already");
+});
+
+test("the Update page: a double click on Show All Serial Ports opens one chooser, with no port check before it", async () => {
+	const page = await openPage("#update");
+	let checks = 0, choosers = 0, close = null;
+	const none = () => Object.assign(new Error("No port selected by the user."), { name: "NotFoundError" });
+	Object.assign(navigator.serial, { getPorts: async () => (checks++, []), requestPort: () => {
+		choosers++;
+		return choosers === 1 ? Promise.reject(none()) : new Promise((_, no) => { close = () => no(none()); });
+	} });
+	await page.press("Connect");
+	const before = checks, [link] = page.find("Show All Serial Ports");
+	const ev = { preventDefault() {} };
+	link.onclick ? (link.onclick(ev), link.onclick(ev)) : (link.click(), link.click());
+	for (let i = 0; i < 50 && !close; i++) await new Promise((ok) => setTimeout(ok, 5));
+	assert.equal(choosers, 2);
+	assert.equal(checks, before);
+	close();
 });

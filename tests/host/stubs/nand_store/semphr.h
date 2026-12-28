@@ -6,7 +6,7 @@
 
 #include "FreeRTOS.h"
 
-SemaphoreHandle_t xSemaphoreCreateRecursiveMutex(void);
+SemaphoreHandle_t xSemaphoreCreateRecursiveMutexStatic(StaticSemaphore_t *buf);
 int xSemaphoreTakeRecursive(SemaphoreHandle_t m, TickType_t wait);
 int xSemaphoreGiveRecursive(SemaphoreHandle_t m);
 
