@@ -36,6 +36,13 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 #if CONFIG_GPS_SKY
 		dl_text(t, "pos.gps_sky=%u/%u\n", heard ? g.mode : 0u, heard ? g.in_view : 0u);
 #endif
+#if CONFIG_BENCH_DIAG
+		if (heard) {
+			// The first fix's timing (position_start_t), 65535 not yet: now / heard / signal / fix, satellites / signal
+			dl_text(t, "pos.gps_start=%u/%u/%u/%u/%u/%u\n", g.on_s, g.start.heard_s, g.start.signal_s, g.start.fix_s,
+				g.start.sats, g.start.snr);
+		}
+#endif
 		board_gps_counts(&good, &bad, &bytes, &baud);
 		dl_text(t, "pos.gps_\1present=%u\non=%u\nnmea=%u/%u/%u\nbaud=%u\n", board_has_gps(),
 			board_gps_running(), (unsigned)good, (unsigned)bad, (unsigned)bytes, (unsigned)baud);

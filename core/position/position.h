@@ -87,14 +87,27 @@ void position_blur(int32_t *lat, int32_t *lon, uint8_t src, uint32_t *err_m);
 // even when false)
 bool position_now(int32_t *lat, int32_t *lon, uint32_t *err_m, bool *dmr_gps, uint32_t now_ms);
 #if CONFIG_GPS
-// Settings > Location > GPS: off drops the board GPS fix and ignores its sentences, so the position falls back at once
-void position_gps_enable(bool on);
+// Settings > Location > GPS: off drops the board GPS fix and ignores its sentences, so the position falls back at once.
+// Turning it on starts the timing of the first fix again (position_start_t, CONFIG_BENCH_DIAG)
+void position_gps_enable(bool on, uint32_t now_ms);
 #if CONFIG_SATELLITE_TLE
 // Copy the current fresh board GPS fix into the fixed-position settings for later Auto fallback
 bool position_save_gps(uint32_t now_ms);
 #endif
 // Settings > Location > GPS as last applied, by whichever path (the menu, the debug link, start-up)
 bool position_gps_enabled(void);
+#if CONFIG_BENCH_DIAG
+// How the board GPS started, in whole seconds since it was turned on (the radio's start, or the setting going on):
+// each step's first time, POSITION_START_NONE until then. Kept until the GPS is turned off
+#define POSITION_START_NONE	0xFFFFu
+typedef struct {
+	uint16_t heard_s;	// the first sentence read
+	uint16_t signal_s;	// the first satellite with a signal (CONFIG_GPS_SKY)
+	uint16_t fix_s;		// the first position
+	uint8_t sats;		// at the first position: satellites used (GGA) ...
+	uint8_t snr;		// ... and the mean of the four strongest signals, dB-Hz (CONFIG_GPS_SKY, else 0)
+} position_start_t;
+#endif
 // The board GPS as it is now, for the Position screen: false when it is off or has sent nothing for a minute
 typedef struct {
 	bool fix;		// a position under a minute old
@@ -106,6 +119,10 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss of the last fix, 0xFFFFFFFF
 	uint8_t mode;		// GSA (CONFIG_GPS_SKY): 1 no fix, 2 2D, 3 3D, 0 unknown
 	uint8_t in_view;	// satellites in the table (position_gps_sat)
+#if CONFIG_BENCH_DIAG
+	uint16_t on_s;		// seconds since the GPS was turned on
+	position_start_t start;
+#endif
 } position_gps_t;
 bool position_gps(position_gps_t *out, uint32_t now_ms);
 #if CONFIG_GPS_SKY

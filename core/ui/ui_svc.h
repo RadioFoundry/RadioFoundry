@@ -274,6 +274,12 @@ typedef struct {
 	uint16_t hdop10;	// horizontal dilution x 10, 0xFFFF unknown
 	uint16_t speed_kmh, course;	// 0xFFFF unknown
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
+#if CONFIG_BENCH_DIAG
+	// How the GPS started: seconds since it was turned on, now and at the first sentence, the first satellite with a
+	// signal and the first position (0xFFFF not yet), then the satellites used and the signal in dB-Hz (0 unknown) there
+	uint16_t on_s, heard_s, signal_s, fix_s;
+	uint8_t fix_sats, fix_snr;
+#endif
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
 #if CONFIG_FOTA

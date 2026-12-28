@@ -1617,7 +1617,7 @@ static void test_gps_setting(void)
 	run(100);
 	aprs_get_view(&v);
 	CHECK(v.pos_valid && v.pos_src == POSITION_SRC_GPS && v.lat == 481173000);
-	position_gps_enable(false);
+	position_gps_enable(false, now);
 	run(100);
 	aprs_get_view(&v);
 	CHECK(v.pos_src == POSITION_SRC_FIXED);		// the fixed position, not the GPS fix
@@ -1625,7 +1625,7 @@ static void test_gps_setting(void)
 	run(100);
 	aprs_get_view(&v);
 	CHECK(v.pos_src == POSITION_SRC_FIXED);
-	position_gps_enable(true);
+	position_gps_enable(true, now);
 	position_nmea(rmc, strlen(rmc), true, now);
 	run(100);
 	aprs_get_view(&v);
@@ -1650,9 +1650,9 @@ static void test_gps_status(void)
 	position_nmea(fix, strlen(fix), true, now);
 	CHECK(position_gps(&g, now) && g.fix && g.sats == 8 && g.lat == 481173000 && g.lon == 115166666 && g.alt_m == 545);
 	CHECK(!position_gps(&g, now + 61000));		// silent for a minute
-	position_gps_enable(false);
+	position_gps_enable(false, now);
 	CHECK(!position_gps(&g, now));
-	position_gps_enable(true);
+	position_gps_enable(true, now);
 	CHECK(!position_gps(&g, now));			// until the module speaks again
 	position_nmea(nofix, strlen(nofix), true, now);
 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
@@ -1660,13 +1660,13 @@ static void test_gps_status(void)
 	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
 	position_nmea(fix, strlen(fix), true, now);
 	CHECK(position_gps(&g, now) && g.sats == 8 && g.hdop10 == 9);
-	position_gps_enable(false);
-	position_gps_enable(true);
+	position_gps_enable(false, now);
+	position_gps_enable(true, now);
 	position_nmea(rmc, strlen(rmc), true, now);
 	CHECK(position_gps(&g, now) && g.fix && g.sats == 0 && g.hdop10 == 0xFFFFu);
 	CHECK(g.alt_m == POSITION_ALT_NONE && g.speed_kmh == 41 && g.course == 84);	// nor an altitude
-	position_gps_enable(false);
-	position_gps_enable(true);
+	position_gps_enable(false, now);
+	position_gps_enable(true, now);
 	position_nmea(fix, strlen(fix), true, now);	// GGA first: no speed or course yet
 	CHECK(position_gps(&g, now) && g.fix && g.alt_m == 545 && g.speed_kmh == 0xFFFFu && g.course == 0xFFFFu);
 }

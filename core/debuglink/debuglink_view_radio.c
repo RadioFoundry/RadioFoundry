@@ -823,7 +823,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			settings_end(hal_millis());
 			board_gps_enable(v != 0);
 #if CONFIG_GPS
-			position_gps_enable(v != 0);
+			position_gps_enable(v != 0, hal_millis());
 #endif
 			return DL_ST_OK;
 		}

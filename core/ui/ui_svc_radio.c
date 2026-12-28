@@ -632,7 +632,7 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)
 		board_gps_enable(value != 0);
 #if CONFIG_GPS
-		position_gps_enable(value != 0);
+		position_gps_enable(value != 0, hal_millis());
 #endif
 		return;
 	case UI_SET_LONG_PRESS_MS:	// the input layer's gesture timing (not a radio core setting)

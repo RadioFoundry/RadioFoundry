@@ -2727,8 +2727,8 @@ bool bt_pair_answer(bool accept)
 
 // "gps:none" / "gps:off" / "gps:search" / "gps:fix": the board has no GPS or one (CAP_GPS and its hooks), the GPS
 // setting off or on, so the status strip shows the GPS icon hollow, solid, or solid with a fix. Without the token the board has none and the strip
-// none, but the Position screens still read the fix below
-enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX };
+// none, but the Position screens still read the fix below. "gps:nosignal": a fix that came before any satellite's signal
+enum { SIM_GPS_NONE, SIM_GPS_SEARCH, SIM_GPS_FIX, SIM_GPS_NOSIGNAL };
 static uint8_t sim_gps;
 static const hal_gps_t sim_gps_hal;	// every hook NULL: fitted, always on
 
@@ -2747,6 +2747,18 @@ bool ui_svc_position(ui_position_t *out)
 	out->speed_kmh = 4;
 	out->course = 45;
 	out->utc_hms = 123519;
+#if CONFIG_BENCH_DIAG
+	out->on_s = 97;
+	out->heard_s = 1;
+	out->signal_s = 14;
+	out->fix_s = out->fix ? 45 : 0xFFFF;
+	out->fix_sats = out->fix ? 6 : 0;
+	out->fix_snr = out->fix ? 38 : 0;
+	if (sim_gps == SIM_GPS_NOSIGNAL) {
+		out->signal_s = 0xFFFF;
+		out->fix_snr = 0;
+	}
+#endif
 	return true;
 }
 
@@ -4545,11 +4557,12 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
-	if (strcmp(t, "gps") == 0 && arg != NULL) {	// gps:none, gps:off, gps:search, gps:fix (above ui_svc_position)
+	if (strcmp(t, "gps") == 0 && arg != NULL) {	// gps:none, gps:off, gps:search, gps:fix, gps:nosignal (above ui_svc_position)
 		// Settings > Location > GPS: flows share the store
 		ui_svc_setting_set(UI_SET_GPS, strcmp(arg, "off") != 0);
 		if (strcmp(arg, "none") != 0) {
-			sim_gps = strcmp(arg, "fix") == 0 ? SIM_GPS_FIX : SIM_GPS_SEARCH;
+			sim_gps = strcmp(arg, "fix") == 0 ? SIM_GPS_FIX :
+				  strcmp(arg, "nosignal") == 0 ? SIM_GPS_NOSIGNAL : SIM_GPS_SEARCH;
 			board.caps |= CAP_GPS;
 			board.gps = &sim_gps_hal;
 		}

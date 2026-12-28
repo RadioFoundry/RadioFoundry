@@ -16,6 +16,8 @@ view sections of every build with a position service.
   and on again: pos.gps_on follows, no bytes arrive while off, sentences come back once on. Skips without a module.
 - test_gps_satellites: the module sends GSA and GSV, which the satellite view (CONFIG_GPS_SKY) is drawn from: GSA's fix
   mode arrives without a fix, so this runs indoors. Skips without a module.
+- test_gps_start_timing: turning the GPS off and on starts the timing of its first fix again (pos.gps_start). Skips
+  on a build without CONFIG_BENCH_DIAG. The setting is put back.
 - test_gps_start_clean: no bytes lost to a full receive buffer since the start. Skips on a build without
   CONFIG_BENCH_DIAG and on boards that don't report it.
 - test_gps_fix (--manual: the owner takes the radio where it sees the sky): the board GPS is heard and gets a fix.
@@ -134,7 +136,7 @@ def _nmea(v):
 
 
 def _heard(radio):
-    """The view with a module heard and on, or a skip."""
+    """The view on a radio whose module was heard, whatever the setting is now, or a skip."""
     v = _pos(radio)
     if "pos.gps_present" not in v:
         skip("not_built", "built without CONFIG_GPS")
@@ -182,6 +184,26 @@ def test_gps_satellites(radio):
         radio.link.setting("gps", 1)
         radio.wait_for(lambda x: x["pos.gps_sky"].split("/")[0] in ("1", "2", "3"), timeout=10.0,
                        sections=("aprs", "aprs_set"), what="a GSA fix mode")
+    finally:
+        radio.link.setting("gps", 1 if was_on else 0)
+
+
+@pytest.mark.feature("gps")
+def test_gps_start_timing(radio):
+    """Turning the GPS off and on starts the timing of the first fix again, and the module is heard within 10 s. The steps
+    come in order. The setting is put back. On a board that can't cut the module's supply a fix may be there at once."""
+    was_on = _heard(radio)["pos.gps_on"] == "1"
+    try:
+        radio.link.setting("gps", 0)
+        time.sleep(2)
+        radio.link.setting("gps", 1)
+        v = radio.wait_for(lambda x: x["pos.gps_heard"] == "1", timeout=10.0, sections=("aprs", "aprs_set"),
+                           what="the GPS heard again")
+        if "pos.gps_start" not in v:  # the key is there only once the GPS was heard
+            skip("not_built", "built without CONFIG_BENCH_DIAG")
+        now, heard, signal, fix, _sats, _snr = (int(x) for x in v["pos.gps_start"].split("/"))
+        assert heard <= now <= 12, v["pos.gps_start"]
+        assert heard <= signal and heard <= fix, v["pos.gps_start"]
     finally:
         radio.link.setting("gps", 1 if was_on else 0)
 

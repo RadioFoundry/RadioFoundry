@@ -28,6 +28,14 @@ bool ui_svc_position(ui_position_t *out)
 	out->speed_kmh = g.speed_kmh;
 	out->course = g.course;
 	out->utc_hms = g.utc_hms;
+#if CONFIG_BENCH_DIAG
+	out->on_s = g.on_s;
+	out->heard_s = g.start.heard_s;
+	out->signal_s = g.start.signal_s;
+	out->fix_s = g.start.fix_s;
+	out->fix_sats = g.start.sats;
+	out->fix_snr = g.start.snr;
+#endif
 	return true;
 }
 

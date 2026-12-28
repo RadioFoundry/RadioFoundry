@@ -3,8 +3,9 @@
 // Tools > Position with CONFIG_GPS_SKY (docs/spec/ui.md 2.3): the board GPS on four pages, Up / Down (the knob, the
 // digits 1-4) to turn them. Status: the fix, satellites, position, altitude, speed, dilution, time. Sky: where each
 // satellite is (a polar plot, north up), filled when the fix uses it. Signal: each satellite with a signal as a bar. Grid:
-// the Maidenhead locator large, the position in degrees, minutes and seconds. Nothing is kept: every draw reads the
-// service again, the satellites one at a time.
+// the Maidenhead locator large, the position in degrees, minutes and seconds. With CONFIG_BENCH_DIAG a
+// fifth page, Start: how long the GPS took to its first position. Nothing is kept: every draw reads the service again,
+// the satellites one at a time.
 #include "config.h"
 #if CONFIG_GPS_SKY
 #include <string.h>
@@ -12,9 +13,17 @@
 #include "fmt.h"
 #include "i18n.h"
 
-enum { PG_STATUS, PG_SKY, PG_SIGNAL, PG_GRID, PG_COUNT };
+enum { PG_STATUS, PG_SKY, PG_SIGNAL, PG_GRID,
+#if CONFIG_BENCH_DIAG
+	PG_START,	// English only, as every bench diagnostic
+#endif
+	PG_COUNT };
 static const tr_id_t page_names[PG_COUNT] = { TRN(GPS_TITLE_STATUS, "Status"), TRN(GPS_TITLE_SKY, "Sky"),
-	TRN(GPS_TITLE_SIGNAL, "Signal"), TRN(WORD_GRID, "Grid") };
+	TRN(GPS_TITLE_SIGNAL, "Signal"), TRN(WORD_GRID, "Grid"),
+#if CONFIG_BENCH_DIAG
+	TRX(GPS_TITLE_START, "Start"),
+#endif
+};
 static const char sys_letter[UI_GNSS_COUNT] = { 'G', 'R', 'E', 'C', 'J' };
 static const char *const sys_names[UI_GNSS_COUNT] = { "GPS", "GLONASS", "Galileo", "BeiDou", "QZSS" };
 static const char *const sys_short[UI_GNSS_COUNT] = { "GPS", "GLO", "GAL", "BDS", "QZS" };
@@ -22,10 +31,15 @@ static const char *const sys_short[UI_GNSS_COUNT] = { "GPS", "GLO", "GAL", "BDS"
 
 static uint8_t page;
 
-// A tall panel has room for the grid on Status: three pages, no Grid page
-static uint8_t page_count(void)
+// A tall panel has room for the grid on Status: no Grid page there (the others keep their digits)
+static bool tall(void)
 {
-	return gfx_height() >= UI_TALL_PX ? PG_GRID : PG_COUNT;
+	return gfx_height() >= UI_TALL_PX;
+}
+
+static bool page_absent(uint8_t pg)
+{
+	return pg == PG_GRID && tall();
 }
 
 // A system's color; every one is also named in the legend (P5). Ink on a monochrome panel, the text color in the
@@ -165,7 +179,7 @@ static void draw_status(const ui_position_t *p, int y)
 	char buf[32];
 	sbuf_t b;
 	const font_t *big = gfx_width() >= 200 ? ui_layout.large : ui_layout.medium;
-	bool grid = page_count() == PG_GRID && p->fix;	// the Grid page's facts here too
+	bool grid = tall() && p->fix;	// the Grid page's facts here too
 	gfx_text(big, 0, y, fix_word(p), p->fix ? ui_col.rx : ui_col.warn);
 	if (grid) {
 		char loc[7];
@@ -461,6 +475,43 @@ static void draw_grid(const ui_position_t *p, int y)
 	row(&y, "", buf, ui_col.dim);
 }
 
+#if CONFIG_BENCH_DIAG
+// How the GPS started: the seconds from turning it on to the first position, to the first sentence and to the first
+// satellite with a signal, "> 37 s" and counting until it is there; then the satellites and the signal the first position
+// had
+static void draw_start(const ui_position_t *p, int y)
+{
+	char buf[32];
+	sbuf_t b;
+	bool done = p->fix_s != 0xFFFFu;
+	const struct { const char *label; uint16_t s; } step[] = {
+		{ "First fix", p->fix_s },
+		{ "Receiver", p->heard_s },
+		{ "Signal", p->signal_s },
+	};
+	for (uint8_t i = 0; i < sizeof step / sizeof step[0]; i++) {
+		bool there = step[i].s != 0xFFFFu;
+		sb_init(&b, buf, sizeof buf);
+		if (!there)
+			sb_str(&b, "> ");
+		sb_u32(&b, there ? step[i].s : p->on_s, 1);
+		sb_str(&b, " s");
+		if (!row(&y, step[i].label, buf, there ? ui_col.fg : ui_col.warn))
+			return;
+	}
+	if (!done)
+		return;
+	sb_init(&b, buf, sizeof buf);
+	sb_u32(&b, p->fix_sats, 1);
+	if (p->fix_snr != 0) {	// 0: unknown
+		sb_str(&b, ", ");
+		sb_u32(&b, p->fix_snr, 1);
+		sb_str(&b, " dB-Hz");
+	}
+	row(&y, "Sats", buf, ui_col.fg);
+}
+#endif
+
 static void gps_draw(void)
 {
 	ui_position_t p;
@@ -475,6 +526,9 @@ static void gps_draw(void)
 		case PG_SKY: draw_sky(&p, y); break;
 		case PG_SIGNAL: draw_signal(&p, y); break;
 		case PG_GRID: draw_grid(&p, y); break;
+#if CONFIG_BENCH_DIAG
+		case PG_START: draw_start(&p, y); break;
+#endif
 		default: draw_status(&p, y); break;
 		}
 	}
@@ -492,16 +546,20 @@ static bool gps_key(const input_event_t *ev)
 			dir = 1;
 		else if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_LEFT)
 			dir = -1;
-		else if (ev->gesture == GESTURE_PRESS && ev->action >= ACT_DIGIT_1 && ev->action < ACT_DIGIT_1 + page_count()) {
-			page = (uint8_t)(ev->action - ACT_DIGIT_1);
+		else if (ev->gesture == GESTURE_PRESS && ev->action >= ACT_DIGIT_1 && ev->action < ACT_DIGIT_1 + PG_COUNT) {
+			uint8_t pg = (uint8_t)(ev->action - ACT_DIGIT_1);
+			if (page_absent(pg))
+				return false;
+			page = pg;
 			ui_dirty();
 			return true;
 		}
 	}
 	if (dir == 0)
 		return false;
-	uint8_t n = page_count();
-	page = (uint8_t)((page + n + dir) % n);
+	do {
+		page = (uint8_t)((page + PG_COUNT + dir) % PG_COUNT);
+	} while (page_absent(page));
 	ui_dirty();
 	return true;
 }

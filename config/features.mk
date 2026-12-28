@@ -155,8 +155,9 @@ CONFIG_DIAG ?= y
 # bench diagnostics, never for a release: the audio path probe (debug link command 0x10: the audio chip's registers and
 # the PCM stream's levels, with DEBUGLINK and DMR; a board without an audio tap answers unavailable), raw air interface
 # sessions (debug link, with P25, NXDN or YSF; docs/spec/debuglink.md), Settings > Advanced > Backlight tests (raw PWM
-# duty, brightness and rate, on a radio with a display; docs/testing/backlight-curve.md) and P25 test patterns
-# (with P25 and the settings menu; docs/spec/p25.md). Untranslated
+# duty, brightness and rate, on a radio with a display; docs/testing/backlight-curve.md), the time to the GPS's
+# first fix (with GPS; docs/spec/position.md 4) and P25 test patterns (with P25 and the settings menu; docs/spec/p25.md).
+# Untranslated
 CONFIG_BENCH_DIAG ?= n
 # 16x32 font, only useful on 240 px and wider displays
 CONFIG_FONT_XL ?= n

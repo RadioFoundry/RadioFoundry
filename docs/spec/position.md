@@ -115,6 +115,21 @@ satellite out, so a reader needs no table of its own. Turning the GPS setting of
 A receiver set to fewer systems stops sending the others' rounds. So a system's satellites go once 16 rounds of the other
 systems passed without one of its own (`SKY_ROUNDS_GONE`, 16 s with one system left).
 
+With `CONFIG_BENCH_DIAG` the service times how the GPS starts (`position_start_t`, in `position_gps_t`), in whole seconds
+from the radio's start, or from Settings > Location > GPS going on:
+
+| Field | The first |
+|---|---|
+| `heard_s` | sentence the service reads |
+| `signal_s` | satellite with a signal in a GSV (`CONFIG_GPS_SKY`) |
+| `fix_s` | position. With it, `sats` (of the first GGA with a position) and `snr`, the mean of the four strongest signals, rounded up (`CONFIG_GPS_SKY`) |
+
+A module that has a position at once gives it before its first GSV. Then `signal_s` is `fix_s`, and `snr` comes from the
+first round of GSV, at the position sentence after it.
+
+Each is kept until the setting goes off. On a board that can't cut the module's supply the module keeps running, so turning
+the setting off and on doesn't time a start.
+
 ## 5. Settings
 
 The service owns its settings (`position_cfg_t`): `position_load` at start-up and when the settings are replaced,
@@ -176,6 +191,7 @@ APRS or not:
 | `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.ysf_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
 | `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive and a fix): the board GPS (`CONFIG_GPS`) |
 | `pos.gps_sky` | in `aprs_set`, with `CONFIG_GPS_SKY`: the fix mode of the last GSA round (0 no GSA heard, 1 no fix, 2 2D, 3 3D) / the satellites in view (GSV) |
+| `pos.gps_start` | in `aprs_set` with `CONFIG_BENCH_DIAG`, once the GPS was heard: seconds since it went on, then `heard_s` / `signal_s` / `fix_s` (65535: not yet), `sats` / `snr` (section 4) |
 | `pos.gps_present`, `pos.gps_on` | in `aprs_set`: the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
 | `pos.gps_errs` | in `aprs_set`, with `CONFIG_BENCH_DIAG`, on boards that report it: the bad ones by kind: bad lines / characters the UART flagged / bytes lost to a full buffer |
 | `pos.gps_nmea`, `pos.gps_baud` | in `aprs_set`: valid / bad sentences / bytes received; the rate listened at; 0 while off, once given up, or unknown |

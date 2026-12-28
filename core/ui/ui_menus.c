@@ -4865,6 +4865,13 @@ static const char *info_body(void)
 				sb_i32(&b, p.alt_m);
 				sb_str(&b, " m");
 			}
+#if CONFIG_BENCH_DIAG
+			if (p.fix_s != 0xFFFFu) {	// English only, as every bench diagnostic
+				sb_str(&b, "\nFirst fix after ");
+				sb_u32(&b, p.fix_s, 1);
+				sb_str(&b, " s");
+			}
+#endif
 		}
 		break;
 	}
