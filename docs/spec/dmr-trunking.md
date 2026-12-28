@@ -1000,7 +1000,8 @@ Registering, Searching, Other system, Reg. refused, Calling, TX Request, In call
 the power. TX Request shows from PTT until the system answers the request (`radio_t3_brief_t.requesting`), so a
 press always changes the screen; a refusal or no answer then shows the PTT refusal, and releasing PTT first cancels
 the request. Any change to the brief (`radio_sm_t3_brief` returns true) moves the view's serial, so the screens
-redraw when a registration ends, not at the next key press.
+redraw when a registration ends, not at the next key press. Quick settings' Slot and Color tiles read Auto and are off
+there (`ui_quick_trunked`): the system sets both, and pressing one says so.
 
 **Other system.** Searching while the hunt hears only another system's control channel (`t3_ms_other`, 6.1). Home's
 activity area names it in place of the last call: "Heard: Huge, net 0" and "site 83", with ", category A only" or

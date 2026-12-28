@@ -520,6 +520,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX：本机尚未支持"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_SYSTEM_SETS_IT"
+msgid "The trunked system sets it"
+msgstr "由集群系统设定"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
 msgstr "此处未使用"
@@ -839,7 +844,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "两者"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "自动"

@@ -4024,6 +4024,16 @@ static bool feat(uint32_t f)
 	return (ui_svc_features() & f) != 0;
 }
 
+bool ui_quick_trunked(const radio_view_t *v)
+{
+#if CONFIG_DMR_TRUNK
+	return v->t3.sys != 0 || v->t3.on;
+#else
+	(void)v;
+	return false;
+#endif
+}
+
 bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
 	char *value, size_t value_len)
 {
@@ -4167,10 +4177,18 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 #endif
 #if CONFIG_DMR
 	case QT_TIMESLOT:
+		if (ui_quick_trunked(v)) {	// the system sets both
+			sb_str(&b, TR(VALUE_AUTO, "Auto"));
+			return false;
+		}
 		sb_str(&b, "TS");
 		sb_u32(&b, v->dmr.ts ? v->dmr.ts : v->ch.timeslot, 1);
 		return feat(UI_FEAT_TIMESLOT);
 	case QT_CC:
+		if (ui_quick_trunked(v)) {
+			sb_str(&b, TR(VALUE_AUTO, "Auto"));
+			return false;
+		}
 		sb_str(&b, "CC");
 		sb_u32(&b, editing ? s->cc_edit : v->dmr.active ? v->dmr.cc : v->ch.color_code, 1);
 		return feat(UI_FEAT_COLOR_CODE);
