@@ -2875,7 +2875,7 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	txq_flush(e);
 	e->tick = 0;
-	e->chan_tick = 0;
+	e->chan_tick = 0u - EMB_LC_TICKS;	// a start is no change: no old call to tell from
 	e->seen_tick = UINT32_MAX;
 	seq_forget(e);
 	e->timing = false;
