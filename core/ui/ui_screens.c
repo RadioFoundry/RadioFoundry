@@ -4021,6 +4021,47 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 	};
 	if (pos < 0 || pos >= UI_QUICK_TILES)
 		return QT_POWER;
+#ifdef MD380_FIXED_QUICK
+	if (pos == 6 && !v->vfo && v->split_ok &&
+	    (v->ch.mode == RADIO_MODE_FM || v->ch.mode == RADIO_MODE_DMR ||
+	     v->ch.mode == RADIO_MODE_P25 || v->ch.mode == RADIO_MODE_NXDN || v->ch.mode == RADIO_MODE_YSF))
+		return QT_TALKAROUND;
+	static const uint8_t fixed_fm[UI_QUICK_TILES] = {
+		QT_POWER, QT_MONITOR, QT_SCAN, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP,
+	};
+	static const uint8_t fixed_dmr[UI_QUICK_TILES] = {
+		QT_POWER, QT_HEAR_ALL, QT_SCAN, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP,
+	};
+	if (v->ch.mode == RADIO_MODE_FM || v->ch.mode == RADIO_MODE_DMR) {
+		if (v->vfo) {
+			switch (pos) {
+			case 2: return QT_MODE;
+			case 6: return QT_SPLIT;
+			case 7: return QT_TO_MEMORY;
+			}
+		}
+		return v->ch.mode == RADIO_MODE_DMR ? fixed_dmr[pos] : fixed_fm[pos];
+	}
+	if (v->ch.mode == RADIO_MODE_P25 || v->ch.mode == RADIO_MODE_NXDN || v->ch.mode == RADIO_MODE_YSF) {
+		static const uint8_t memory[UI_QUICK_TILES] = {
+			QT_POWER, QT_UNUSED, QT_SCAN, QT_UNUSED, QT_UNUSED, QT_UNUSED, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP,
+		};
+		static const uint8_t air_vfo[UI_QUICK_TILES] = {
+			QT_POWER, QT_AIR_RX_GROUP, QT_MODE, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
+			QT_SPLIT, QT_TO_MEMORY, QT_SWEEP,
+		};
+		static const uint8_t ysf_vfo[UI_QUICK_TILES] = {
+			QT_POWER, QT_RX_DGID, QT_MODE, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS,
+			QT_SPLIT, QT_TO_MEMORY, QT_SWEEP,
+		};
+		bool ysf = v->ch.mode == RADIO_MODE_YSF;
+		if (v->vfo)
+			return ysf ? ysf_vfo[pos] : air_vfo[pos];
+		if (!ysf && v->ch.kind != CODEPLUG_KIND_P25_TRUNK && memory[pos] == QT_UNUSED)
+			return air_vfo[pos];
+		return ysf && pos == 5 ? QT_YSF_ROOMS : memory[pos];
+	}
+#endif
 	if (!v->vfo && pos == 3)
 		return QT_TO_VFO;	// a channel's tile 4 copies it to the VFO; the VFO's stays Mode
 	uint8_t kind = v->ch.mode == RADIO_MODE_DMR ? dmr[pos] : fm[pos];
@@ -4055,8 +4096,7 @@ bool ui_quick_trunked(const radio_view_t *v)
 #endif
 }
 
-bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
-	char *value, size_t value_len)
+static const char *ui_quick_name(uint8_t kind)
 {
 	// The whole word, and an abbreviation of 6 characters at most for a tile (font.h alternates), so a tile's name
 	// never runs into the next tile's digit in the label font. Written out (no macro): tools/i18n.py reads the marks
@@ -4066,12 +4106,13 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_TONE] = TRN(QUICK_LABEL_TONE, "Tone"), [QT_MODE] = TRN(LABEL_MODE, "Mode"),
 		[QT_MONITOR] = TRN(QUICK_LABEL_MONITOR, TEXT_ALT_OPEN "Monitor" TEXT_ALT_NEXT "MON" TEXT_ALT_CLOSE),
 		[QT_VOX] = TRX(WORD_VOX, "VOX"),
-#if CONFIG_DUAL_WATCH
+#if CONFIG_DUAL_WATCH || defined(MD380_FIXED_QUICK)
 		// tile 7 is Dual watch; a zone scan is in Tools > Scan
 		[QT_SCAN] = TRN(QUICK_LABEL_DUAL_WATCH, TEXT_ALT_OPEN "Dual watch" TEXT_ALT_NEXT "Dual" TEXT_ALT_CLOSE),
 #else
 		[QT_SCAN] = TRN(WORD_SCAN, "Scan"),
 #endif
+		[QT_SWEEP] = TRN(WORD_SCAN, "Scan"),
 		[QT_BANDWIDTH] = TRN(QUICK_LABEL_WIDTH, "Width"), [QT_BRIGHTNESS] = TRN(QUICK_LABEL_BRIGHT, "Bright"),
 		[QT_TIMESLOT] = TRN(QUICK_LABEL_TIMESLOT, TEXT_ALT_OPEN "Timeslot" TEXT_ALT_NEXT "Slot" TEXT_ALT_CLOSE),
 		[QT_CC] = TRN(QUICK_LABEL_COLOR, "Color"),
@@ -4087,15 +4128,64 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_RX_DGID] = TRX(QUICK_LABEL_RX_DGID, TEXT_ALT_OPEN "RX DG-ID" TEXT_ALT_NEXT "RX DG" TEXT_ALT_CLOSE),
 		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
 		[QT_YSF_GPS] = TRN(QUICK_LABEL_SEND_GPS, TEXT_ALT_OPEN "Send GPS" TEXT_ALT_NEXT "GPS TX" TEXT_ALT_CLOSE),
+		[QT_TALKAROUND] = TRN(QUICK_LABEL_TALKAROUND, TEXT_ALT_OPEN "Talkaround" TEXT_ALT_NEXT "TLKRND" TEXT_ALT_CLOSE),
+		[QT_TO_MEMORY] = TRN(QUICK_LABEL_COPY_TO_MEMORY, TEXT_ALT_OPEN "Copy to Memory"
+			TEXT_ALT_NEXT "To Mem" TEXT_ALT_CLOSE),
 	};
+
+	return tr(names[kind]);
+}
+
+bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
+	char *value, size_t value_len)
+{
 	uint8_t kind = ui_quick_kind(tile, v);
 	bool editing = s->quick_edit && s->quick_focus == tile;
 	sbuf_t b;
 	sb_init(&b, label, label_len);
 	sb_chr(&b, (char)('1' + tile));
-	sb_str(&b, tr(names[kind]));
+#ifdef MD380_FIXED_QUICK
+	bool p25 = v->ch.mode == RADIO_MODE_P25;
+	switch (kind) {
+	case QT_UNUSED: break;
+	case QT_AIR_RX_GROUP: sb_str(&b, TR(QUICK_AIR_RX_GROUP, "RX TG")); break;
+	case QT_AIR_TX_GROUP: sb_str(&b, TR(QUICK_AIR_TX_GROUP, "TX TG")); break;
+	case QT_AIR_RX_CODE:
+		sb_str(&b, p25 ? TR(QUICK_RX_NAC, "RX NAC") : TR(QUICK_RX_RAN, "RX RAN"));
+		break;
+	case QT_AIR_TX_CODE:
+		sb_str(&b, p25 ? TR(QUICK_TX_NAC, "TX NAC") : TR(QUICK_TX_RAN, "TX RAN"));
+		break;
+	case QT_EDIT_MEMORY: sb_str(&b, TR(QUICK_EDIT_MEMORY, "Edit CH")); break;
+	default: sb_str(&b, ui_quick_name(kind)); break;
+	}
+#else
+	sb_str(&b, ui_quick_name(kind));
+#endif
 	sb_init(&b, value, value_len);
 	switch (kind) {
+#ifdef MD380_FIXED_QUICK
+	case QT_UNUSED: return false;
+	case QT_EDIT_MEMORY:
+		return CONFIG_CHANNEL_EDIT && v->channel_number != 0;
+	case QT_AIR_RX_GROUP:
+	case QT_AIR_RX_CODE:
+	case QT_AIR_TX_CODE:
+	case QT_AIR_TX_GROUP: {
+		uint16_t n;
+		if (!ui_svc_quick_air(v, kind - QT_AIR_RX_GROUP, &n, false))
+			return false;
+		if (editing)
+			sb_u32(&b, s->air_quick_edit, 1);
+		else if (kind == QT_AIR_RX_GROUP && n == 0)
+			sb_str(&b, TR(QUICK_AIR_ANY, "Any"));
+		else if (p25 && (kind == QT_AIR_RX_CODE || kind == QT_AIR_TX_CODE))
+			sb_hex(&b, n, 3);
+		else
+			sb_u32(&b, n, 1);
+		return true;
+	}
+#endif
 	case QT_POWER:
 		if (v->temp & RADIO_TEMP_POWER)
 			sb_str(&b, GLYPH_DOT);
@@ -4146,9 +4236,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		// Only in the VFO (a channel's tile 4 is QT_TO_VFO), in a build with both VFO kinds; it keeps the mode like
 		// its other settings
 		return feat(UI_FEAT_MODE) && v->vfo && CONFIG_VFO && CONFIG_FM && CONFIG_DMR;
+	case QT_TO_MEMORY:
 	case QT_TO_VFO:
 		sb_str(&b, TR(QUICK_VALUE_COPY, "Copy"));
-		return CONFIG_VFO;	// a channel the VFO can't hold is refused on the press, with the reason
+		return kind == QT_TO_MEMORY ? v->vfo && CONFIG_CHANNEL_EDIT : CONFIG_VFO;	// a channel the VFO can't hold is refused on the press, with the reason
 	case QT_SPLIT:
 		if (editing && s->entry_len > 0) {
 			sb_str(&b, "TX");	// the typed frequency is too wide for a tile: the hint row has it whole
@@ -4162,13 +4253,23 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_VOX:
 		sb_str(&b, v->vox_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return feat(UI_FEAT_VOX) && v->ch.mode == RADIO_MODE_FM;
+	case QT_SWEEP:
+		sb_str(&b, s->scanning ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		return CONFIG_SCAN && feat(UI_FEAT_SCAN);
 	case QT_SCAN:
 #if CONFIG_DUAL_WATCH
 		sb_str(&b, s->dual.on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+#elif defined(MD380_FIXED_QUICK)
+		return false;
 #else
 		sb_str(&b, s->scanning ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 #endif
 		return feat(UI_FEAT_SCAN);
+	case QT_TALKAROUND:
+		if (!v->split_ok)
+			return false;
+		sb_str(&b, ui_split_word(v->split));
+		return true;
 	case QT_BANDWIDTH:
 		if (v->temp & RADIO_TEMP_BW)
 			sb_str(&b, GLYPH_DOT);
@@ -4298,7 +4399,11 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
 	ui_list_t l = { TR(QUICK_TITLE, "Quick"), v->vfo ? "VFO" : v->ch.name, NULL, NULL, UI_QUICK_TILES,
 		quick_list_focus, &top,
 			quick_list_item, NULL, split_hint != NULL ? split_hint :
+#ifdef MD380_FIXED_QUICK
+				TR(QUICK_HINT_FIXED, "1-9 change  0 Settings") };
+#else
 				TR(QUICK_HINT, "1-9 change  Hold OK save") };
+#endif
 	ui_draw_list(v, s, &l);
 }
 
@@ -4393,6 +4498,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		ui_draw_hint(TR(QUICK_HINT_FIXED_SETTINGS, "0 All settings"), false);
 #else
 		ui_draw_hint(TR(QUICK_HINT_ALL_SETTINGS, "0 All settings  Hold OK save"), false);
+#endif
 }
 
 void ui_draw_quick(const radio_view_t *v, const ui_state_t *s)

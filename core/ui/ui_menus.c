@@ -171,7 +171,9 @@ static uint8_t act_list(uint8_t *out)
 	uint8_t n = 0;
 	if (ui_target.group) {
 		out[n++] = A_TALK;
+#ifndef MD380_FIXED_QUICK
 		out[n++] = A_MAKE_DEFAULT;
+#endif
 		out[n++] = A_MESSAGE;
 		if (CONFIG_CONTACT_EDIT && !ui_target.saved && ui_target.id != 0xFFFFFFu)
 			out[n++] = A_SAVE_CONTACT;
@@ -185,8 +187,10 @@ static uint8_t act_list(uint8_t *out)
 			out[n++] = A_POLL;	// short data polling: a trunked system's service (dmr-trunking.md 7.6)
 #endif
 	}
+#ifndef MD380_FIXED_QUICK
 	if (ui_view()->temp != 0)	// talkaround and reverse are never saved: alone, nothing to save
 		out[n++] = A_SAVE_CHANNEL;
+#endif
 	return n;
 }
 
@@ -2512,7 +2516,9 @@ static const ui_scr_def_t message_text_screen = {
 // row is the channel number); empty slots have no label, so the filter leaves them out
 #define CHLIST_NEW	(CONFIG_CHANNEL_EDIT ? 1u : 0u)
 #define CHLIST_NUM(raw)	((uint16_t)((raw) + 1u - CHLIST_NEW))
+#define CHZ_DONE_HOME 0x8000u
 #if CONFIG_CHANNEL_EDIT
+static bool ced_zones_after_save;	// Copy to Memory offers zone placement after saving
 static bool ced_from_current;		// the next push of the channel opens a copy of what the radio uses now
 #endif
 #if CONFIG_ZONE_EDIT
@@ -2656,18 +2662,26 @@ static bool chlist_tune(uint16_t num)
 	return false;
 }
 
+#if CONFIG_CHANNEL_EDIT
+void ui_channel_new_from_current(bool place_in_zones)
+{
+	uint16_t num = codeplug_free_channel();
+	if (num == 0) {
+		ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
+		return;
+	}
+	ced_from_current = true;
+	ced_zones_after_save = place_in_zones;
+	ui_push(SCR_CHANNEL, num);
+}
+#endif
+
 static void chlist_select(uint16_t i, bool hold)
 {
 	(void)hold;
 #if CONFIG_CHANNEL_EDIT
 	if (ui_filter_raw(i) == 0) {
-		uint16_t num = codeplug_free_channel();
-		if (num == 0) {
-			ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
-			return;
-		}
-		ced_from_current = true;
-		ui_push(SCR_CHANNEL, num);
+		ui_channel_new_from_current(false);
 		return;
 	}
 #endif
@@ -2981,6 +2995,10 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 			// The view has the NAC received only: one NAC both ways (any NAC: the default sent)
 			c->rx_nac = v->p25.rx_nac;
 			c->tx_nac = c->rx_nac == P25_NAC_ANY ? P25_NAC_DEFAULT : c->rx_nac;
+#ifdef MD380_FIXED_QUICK
+			if (v->vfo)
+				(void)ui_svc_quick_air(v, UI_AIR_TX_CODE, &c->tx_nac, false);
+#endif
 		} else if (!p25_conv_params(number, ch, c)) {
 			ced_air_default(RADIO_MODE_P25);
 		}
@@ -3076,6 +3094,7 @@ static void chinfo_enter(void)
 #if CONFIG_CHANNEL_EDIT
 	ced_edit = CE_NONE;
 	ced_new = ced_from_current;
+	ced_zones_after_save = ced_from_current && ced_zones_after_save;
 	ced_from_current = false;
 #if CONFIG_ZONE_EDIT
 	// Copy here: the channel in use with its temporary changes, as New from current; another one as stored
@@ -3562,6 +3581,17 @@ static void ced_save(bool as_new)
 		TR(CHAN_TOAST_SAVED, "Saved channel "));
 	sb_u32(&b, num, 1);
 	ced_new = false;
+#if CONFIG_ZONE_EDIT
+	if (ced_zones_after_save) {
+		uint16_t zone = ui_view()->zone_index;
+		ced_zones_after_save = false;
+		ui_push(SCR_CHZONES, num | CHZ_DONE_HOME);
+		if (zone < codeplug_zone_count()) {
+			ui_frame()->focus = zone;
+			ui_focus_changed();
+		}
+	}
+#endif
 	ui_toast(msg);
 }
 
@@ -3864,7 +3894,7 @@ static void chinfo_select(uint16_t i, bool hold)
 	if (i >= ced_n)
 		return;
 	if (hold) {
-		ced_save(false);	// long OK saves, as it makes a quick setting permanent
+		ced_save(false);	// long OK saves the editor draft
 		return;
 	}
 	channel_t *c = &ced_ch;
@@ -4497,11 +4527,16 @@ static const ui_scr_def_t zpick_screen = {
 
 // --- The channel editor's Zones: every zone, and whether the channel is in it; OK puts it in or takes it out ---
 // chz_pos reads the zone into ui_tmp_zone (ui_nav.h); its callers use it before anything else reads one
+static uint16_t chz_channel(void)
+{
+	return (uint16_t)(ui_frame()->arg & ~CHZ_DONE_HOME);
+}
+
 static int chz_pos(uint16_t zi)
 {
 	if (!codeplug_zone(zi, &ui_tmp_zone))
 		return -2;
-	return zone_list_find(&ui_tmp_zone, ui_frame()->arg);
+	return zone_list_find(&ui_tmp_zone, chz_channel());
 }
 
 static uint16_t chz_count(void) { return codeplug_zone_count(); }
@@ -4528,15 +4563,30 @@ static void chz_select(uint16_t i, bool hold)
 	// The zone screens' op, for this zone (ze_zone stays the open zone's: this editor may sit on its list)
 	zone_op_t *op = ze_op_new(at >= 0 ? ZONE_OP_REMOVE : ZONE_OP_INSERT, at >= 0 ? (uint16_t)at : ui_tmp_zone.count);
 	op->zone = i;
-	op->channel = ui_frame()->arg;
+	op->channel = chz_channel();
 	if (ze_post())
 		ze_toast(at >= 0 ? TR(ZONE_TOAST_REMOVED_FROM, "Removed from ") : TR(ZONE_TOAST_ADDED_TO, "Added to "),
 			ui_tmp_zone.name);
 }
 
+static bool chz_key(const input_event_t *ev)
+{
+	if ((ui_frame()->arg & CHZ_DONE_HOME) && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		ui_go_home();
+		return true;
+	}
+	return false;
+}
+
+static const char *chz_hint(void)
+{
+	return (ui_frame()->arg & CHZ_DONE_HOME) ? TR(ZONE_HINT_IN_ZONES_DONE, "OK in/out  Done") :
+		tr(TRX(ZONE_HINT_IN_ZONES, "OK in/out  Back"));
+}
+
 static const ui_scr_def_t chz_screen = {
-	.name = "chzones", .flags = SF_LIST, .prefix = TRX(ZONE_TITLE_IN_ZONES, "In Zones"),
-	.hint = TRX(ZONE_HINT_IN_ZONES, "OK in/out  Back"),
+	.name = "chzones", .flags = SF_LIST | SF_HINT_FN, .prefix = TRX(ZONE_TITLE_IN_ZONES, "In Zones"),
+	.hint_fn = chz_hint, .key = chz_key,
 	.empty = TRN(ZONE_EMPTY_NO_ZONES, "No zones"),
 	.count = chz_count, .item = chz_item, .select = chz_select,
 };

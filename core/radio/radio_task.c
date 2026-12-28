@@ -938,6 +938,14 @@ void radio_get_detour(radio_detour_view_t *d)
 	xSemaphoreGive(view_lock);
 }
 #endif
+#if defined(MD380_FIXED_QUICK) && (CONFIG_P25 || CONFIG_NXDN)
+void radio_req_air_quick(uint8_t mode, uint16_t memory, uint8_t field, uint16_t value)
+{
+	post_pair(RREQ_AIR_QUICK, (int32_t)((uint32_t)mode << 8 | field),
+		  (uint32_t)memory << 16 | value, 0);
+}
+#endif
+
 #if CONFIG_P25
 void radio_req_p25_settings(const radio_p25_settings_t *s)
 {

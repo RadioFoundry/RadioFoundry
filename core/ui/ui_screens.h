@@ -109,6 +109,9 @@ typedef struct {
 	char entry_digits[UI_ENTRY_MAX + 1];
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
+#ifdef MD380_FIXED_QUICK
+	uint16_t air_quick_edit;
+#endif
 	bool quick_edit;		// the focused tile's value editor is open
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
@@ -172,6 +175,7 @@ enum {
 	QT_DGID,		// YSF, in place of FM's Width: the transmit DG-ID
 	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
 	QT_YSF_VOICE,		// YSF, in place of VOX: whether PTT sends DN or VW
+	QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP, QT_EDIT_MEMORY, QT_UNUSED,
 	QT_YSF_GPS,		// YSF, in place of the monitor: our position in DN calls
 };
 static inline bool ui_quick_is_scan(uint8_t kind)

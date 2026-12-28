@@ -1046,6 +1046,13 @@ static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 	radio_sm_request(&sm, &r, now);
 }
 
+#if defined(MD380_FIXED_QUICK) && (CONFIG_P25 || CONFIG_NXDN)
+void radio_req_air_quick(uint8_t mode, uint16_t memory, uint8_t field, uint16_t value)
+{
+	req2(RREQ_AIR_QUICK, (int32_t)((uint32_t)mode << 8 | field), (uint32_t)memory << 16 | value);
+}
+#endif
+
 static void poll_for(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
@@ -10106,6 +10113,19 @@ static void test_p25_stored(void)
 	CHECK(strstr(buf, "p25.run.rx_nac=672\np25.run.tx_nac=673\np25.run.rx_tgid=201\np25.run.talkaround=2\n") != NULL);
 	CHECK(strstr(buf, "p25.run.unit_call=0\np25.run.tx_dst=201\np25.run.unit_id=1234567\n") != NULL);
 
+#ifdef MD380_FIXED_QUICK
+	static const uint16_t overrides[] = { 39, 23, 24, 40 };
+	for (uint8_t field = 0; field < RADIO_AIR_FIELD_COUNT; field++) {
+		radio_req_air_quick(RADIO_MODE_P25, 3, field, overrides[field]);
+	}
+	CHECK(v->rx_tgid == 39 && v->rx_nac == 23 && v->tx_nac == 24 && v->talk == 40);
+	radio_req_air_quick(RADIO_MODE_P25, 1, RADIO_AIR_TX_GROUP, 99);
+	CHECK(v->talk == 40);	// a request for another memory cannot edit this one
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(v->rx_tgid == 201 && v->rx_nac == 672 && v->tx_nac == 673 && v->talk == 201);
+#endif
+
 	// Selective: the channel's talk group plays, another is shown and not, everyone and a unit call to us play
 	far_begin(0x2A0, 1001, false, 201);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
@@ -12691,6 +12711,19 @@ static void test_nxdn_stored(void)
 	CHECK(strstr(buf, "nxdn.rx_ran=0\n") != NULL);	// the settings are not what runs
 	CHECK(strstr(buf, "nxdn.run.rate=9600\nnxdn.run.rx_ran=7\nnxdn.run.tx_ran=8\nnxdn.run.rx_gid=20\n") != NULL);
 	CHECK(strstr(buf, "nxdn.run.unit_id=4321\nnxdn.run.unit_call=0\nnxdn.run.tx_dst=20\n") != NULL);
+
+#ifdef MD380_FIXED_QUICK
+	static const uint16_t overrides[] = { 39, 23, 24, 40 };
+	for (uint8_t field = 0; field < RADIO_AIR_FIELD_COUNT; field++) {
+		radio_req_air_quick(RADIO_MODE_NXDN, 3, field, overrides[field]);
+	}
+	CHECK(v->rx_gid == 39 && v->rx_ran == 23 && v->tx_ran == 24 && v->talk == 40);
+	radio_req_air_quick(RADIO_MODE_NXDN, 1, RADIO_AIR_TX_GROUP, 99);
+	CHECK(v->talk == 40);	// a request for another memory cannot edit this one
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(v->rx_gid == 20 && v->rx_ran == 7 && v->tx_ran == 8 && v->talk == 20);
+#endif
 
 	// RAN squelch first: another RAN is not taken
 	nfar_begin(true, 9, 2001, false, 20);

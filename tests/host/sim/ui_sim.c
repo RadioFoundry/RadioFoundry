@@ -3110,8 +3110,40 @@ void ui_svc_next_aes_key(channel_t *c)
 }
 #endif
 
+#ifdef MD380_FIXED_QUICK
+static uint16_t quick_air[2][4];
+static uint16_t quick_memory[2][4];
+static uint16_t quick_memory_channel;
+
+bool ui_svc_quick_air(const radio_view_t *v, uint8_t field, uint16_t *value, bool write)
+{
+	uint8_t mode = v->ch.mode;
+	if ((mode != RADIO_MODE_P25 && mode != RADIO_MODE_NXDN) || field > UI_AIR_TX_GROUP)
+		return false;
+	uint16_t *setting = &quick_air[mode == RADIO_MODE_NXDN][field];
+	if (!v->vfo) {
+		if (quick_memory_channel != v->channel_number) {
+			memcpy(quick_memory, quick_air, sizeof quick_memory);
+			quick_memory_channel = v->channel_number;
+		}
+		setting = &quick_memory[mode == RADIO_MODE_NXDN][field];
+	}
+	if (write)
+		*setting = *value;
+	else
+		*value = *setting;
+	return true;
+}
+#endif
+
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+#ifdef MD380_FIXED_QUICK
+	memset(quick_air, 0, sizeof quick_air);
+	quick_air[0][UI_AIR_RX_CODE] = quick_air[0][UI_AIR_TX_CODE] = 0x293;
+	quick_air[1][UI_AIR_RX_CODE] = quick_air[1][UI_AIR_TX_CODE] = 1;
+	quick_memory_channel = 0;
+#endif
 	emergency_on = false;
 	sim_foreign = sim_held = false;
 	disp.width = g->w;

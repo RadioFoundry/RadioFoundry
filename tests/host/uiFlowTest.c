@@ -3004,8 +3004,91 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+#ifdef MD380_FIXED_QUICK
+static int test_md380_quick(void)
+{
+	static const uint8_t expected[][9] = {
+		{QT_POWER, QT_MONITOR, QT_SCAN, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_MONITOR, QT_MODE, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+		{QT_POWER, QT_HEAR_ALL, QT_SCAN, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_HEAR_ALL, QT_MODE, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+	};
+	static const uint8_t digital_expected[][9] = {
+		{QT_POWER, QT_AIR_RX_GROUP, QT_SCAN, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
+		 QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_AIR_RX_GROUP, QT_MODE, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
+		 QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+		{QT_POWER, QT_UNUSED, QT_SCAN, QT_UNUSED, QT_UNUSED, QT_YSF_ROOMS, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_RX_DGID, QT_MODE, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+	};
+	static const uint8_t digital_modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
+	static const flow_t fixed_flows[] = {
+		{ "P25 VFO edit TX NAC uses decimal input", "ok 4 up ok dlmode:p25 quick",
+		  "5 6 6 0 ok", "screen=quick shows=294 writes=0", 5, false },
+		{ "NXDN VFO edit RX RAN", "ok 4 up ok dlmode:nxdn quick",
+		  "4 2 3 ok", "screen=quick shows=23 writes=0", 4, false },
+		{ "P25 memory edits TX NAC without saving", "dlmode:p25 quick",
+		  "5 6 6 0 ok", "screen=quick shows=294 writes=0", 5, false },
+		{ "NXDN memory edits RX RAN without saving", "dlmode:nxdn quick",
+		  "4 2 3 ok", "screen=quick shows=23 writes=0", 4, false },
+		{ "P25 memory opens its channel editor", "dlmode:p25 quick",
+		  "7", "screen=channel writes=0", 1, false },
+		{ "Quick changes do not save", "quick 4", "long:ok", "writes=0 screen=quick", 1, false },
+		{ "Home does not save Quick changes", "quick 4 back", "long:ok", "writes=0 screen=home", 1, false },
+		{ "Fixed Scan opens Scan Stop", "quick 9", "ctx", "screen=quick-scan-stop scanning=1", 1, false },
+		{ "Copy to Memory opens without writing", "ok 4 up ok quick", "8", "screen=channel writes=0", 1, false },
+		{ "Copy to Memory saves and opens Zones", "ok 4 up ok quick 8", "long:ok",
+		  "screen=chzones writes=1 toast=Saved_as_channel_41", 1, true },
+	};
+	radio_view_t view = {0};
+
+	for (size_t layout = 0; layout < sizeof expected / sizeof expected[0]; layout++) {
+		view.ch.mode = layout < 2 ? RADIO_MODE_FM : RADIO_MODE_DMR;
+		view.vfo = (layout & 1u) != 0;
+		for (int tile = 0; tile < UI_QUICK_TILES; tile++) {
+			if (ui_quick_kind(tile, &view) != expected[layout][tile]) {
+				printf("FAIL MD-380 Quick layout %zu tile %d\n", layout, tile + 1);
+				return 1;
+			}
+		}
+	}
+	for (size_t mode = 0; mode < sizeof digital_modes; mode++) {
+		view.ch.mode = digital_modes[mode];
+		for (int vfo = 0; vfo < 2; vfo++) {
+			view.vfo = vfo != 0;
+			for (int tile = 0; tile < UI_QUICK_TILES; tile++) {
+				if (ui_quick_kind(tile, &view) != digital_expected[(mode == 2 ? 2 : 0) + vfo][tile]) {
+					printf("FAIL MD-380 digital Quick mode %u VFO %d tile %d\n",
+					       view.ch.mode, vfo, tile + 1);
+					return 1;
+				}
+			}
+		}
+	}
+	view.vfo = false;
+	view.split_ok = true;
+	static const uint8_t repeater_modes[] = {
+		RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF,
+	};
+	for (size_t i = 0; i < sizeof repeater_modes; i++) {
+		view.ch.mode = repeater_modes[i];
+		if (ui_quick_kind(6, &view) != QT_TALKAROUND) {
+			printf("FAIL MD-380 repeater mode %u missing Talkaround\n", view.ch.mode);
+			return 1;
+		}
+	}
+	for (size_t i = 0; i < sizeof fixed_flows / sizeof fixed_flows[0]; i++)
+		run_flow(&fixed_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "MD-380 fixed Quick");
+	printf("# MD-380 fixed Quick: 95 tile checks, %d flows\n", flows_run);
+	return fails != 0;
+}
+#endif
+
 int main(void)
 {
+#ifdef MD380_FIXED_QUICK
+	return test_md380_quick();
+#endif
 	if (check_name_is_id() != 0)
 		return 1;
 #if CONFIG_SATELLITE_TLE

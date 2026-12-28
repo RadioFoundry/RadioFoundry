@@ -605,6 +605,12 @@ static bool clear_temporary(radio_sm_t *sm)
 {
 	bool retune = (sm->view.temp & (RADIO_TEMP_BW | RADIO_TEMP_RX_TONE | RADIO_TEMP_MODE | RADIO_TEMP_CC |
 					RADIO_TEMP_TS)) != 0 || sm->view.split != RADIO_SPLIT_OFF;
+#if defined(MD380_FIXED_QUICK) && CONFIG_P25
+	retune |= radio_p25_quick_clear();
+#endif
+#if defined(MD380_FIXED_QUICK) && CONFIG_NXDN
+	retune |= radio_nxdn_quick_clear();
+#endif
 	if (sm->view.split != RADIO_SPLIT_OFF) {
 		sm->view.split = RADIO_SPLIT_OFF;
 		if (!sm->view.vfo) {	// the VFO just loaded has its own
@@ -10318,10 +10324,17 @@ static void squelch_request(radio_sm_t *sm, const radio_req_t *req)
 
 static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 {
-	if (!sm->view.temporary) {
+	bool retune = false;
+#if defined(MD380_FIXED_QUICK) && CONFIG_P25
+	retune |= radio_p25_quick_clear();
+#endif
+#if defined(MD380_FIXED_QUICK) && CONFIG_NXDN
+	retune |= radio_nxdn_quick_clear();
+#endif
+	if (!sm->view.temporary && !retune) {
 		return;
 	}
-	if (clear_temporary(sm)) {
+	if (clear_temporary(sm) || retune) {
 		if (busy) {
 			sm->retune_pending = true;
 		} else {
@@ -10656,6 +10669,31 @@ static void nxdn_set_request(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if defined(MD380_FIXED_QUICK) && (CONFIG_P25 || CONFIG_NXDN)
+static void air_quick_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+{
+	uint8_t mode = (uint8_t)((uint32_t)req->arg >> 8);
+	uint8_t field = (uint8_t)req->arg;
+	uint16_t memory = (uint16_t)(req->arg2 >> 16);
+	uint16_t value = (uint16_t)req->arg2;
+	if (busy || !memory || sm->view.vfo || sm->view.channel_number != memory || sm->view.ch.mode != mode)
+		return;
+#if CONFIG_P25
+	if (mode == RADIO_MODE_P25 && sm->view.ch.kind == CODEPLUG_KIND_P25 &&
+	    radio_p25_running() && !radio_p25_trunked() && radio_p25_quick_override(memory, field, value)) {
+		p25_set_request(sm);
+		radio_p25_poll(&sm->view.p25);
+	}
+#endif
+#if CONFIG_NXDN
+	if (mode == RADIO_MODE_NXDN && sm->view.ch.kind == CODEPLUG_KIND_NXDN &&
+	    radio_nxdn_running() && radio_nxdn_quick_override(memory, field, value))
+		nxdn_set_request(sm, now_ms);
+#endif
+	(void)now_ms;
+}
+#endif
+
 #if CONFIG_YSF
 // The same for YSF (the DG-IDs)
 static void ysf_set_request(radio_sm_t *sm, uint32_t now_ms)
@@ -10903,6 +10941,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_DTMF
 	case RREQ_DTMF: dtmf_key(sm, (char)(req->arg & 0xFF), (req->arg & 0x100) != 0, now_ms); break;
+#endif
+#if defined(MD380_FIXED_QUICK) && (CONFIG_P25 || CONFIG_NXDN)
+	case RREQ_AIR_QUICK: air_quick_request(sm, req, busy, now_ms); break;
 #endif
 #if CONFIG_P25
 	case RREQ_P25_SET: p25_set_request(sm); break;

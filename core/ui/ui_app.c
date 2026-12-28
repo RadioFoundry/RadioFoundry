@@ -1291,8 +1291,10 @@ bool ui_home_key(const input_event_t *ev)
 		if (ev->action == ACT_SELECT) {
 			if (!has_quick_key)
 				ui_push(SCR_QUICK, 0);	// few-key boards: long SELECT is QUICK
+#ifndef MD380_FIXED_QUICK
 			else
 				ui_try_save_channel();
+#endif
 			return true;
 		}
 		return false;
@@ -1450,8 +1452,32 @@ static bool split_commit(void)
 	return true;
 }
 
+#ifdef MD380_FIXED_QUICK
+static bool quick_air_kind(uint8_t kind)
+{
+	return kind >= QT_AIR_RX_GROUP && kind <= QT_AIR_TX_GROUP;
+}
+
+static uint16_t quick_air_max(uint8_t kind)
+{
+	if (kind == QT_AIR_RX_CODE || kind == QT_AIR_TX_CODE)
+		return view->ch.mode == RADIO_MODE_P25 ? 0xFFFu : 63u;
+	return UINT16_MAX;
+}
+#endif
+
 static void quick_change(uint8_t kind, int8_t dir)
 {
+#ifdef MD380_FIXED_QUICK
+	if (quick_air_kind(kind)) {
+		int32_t n = (int32_t)ui_st.air_quick_edit + dir;
+		uint16_t max = quick_air_max(kind);
+		ui_st.air_quick_edit = (uint16_t)(n < 0 ? max : n > max ? 0 : n);
+		entry_cancel();
+		dirty = true;
+		return;
+	}
+#endif
 	switch (kind) {
 	case QT_POWER:
 		radio_req_power(dir);
@@ -1511,6 +1537,15 @@ static void quick_close_editor(void)
 		return;		// the editor stays open on what was typed
 	if (kind == QT_CC && ui_st.quick_edit && !ui_svc_dmr_color_code(ui_st.cc_edit))
 		ui_toast(TR(WHY_COLOR_CODE_NOT_IN_BUILD, "Color code: not in this build"));
+#ifdef MD380_FIXED_QUICK
+	if (quick_air_kind(kind) && ui_st.quick_edit) {
+		if (!ui_svc_quick_air(view, kind - QT_AIR_RX_GROUP, &ui_st.air_quick_edit, true)) {
+			ui_toast(TR(QUICK_AIR_INVALID, "Invalid value"));
+			return;
+		}
+		entry_cancel();
+	}
+#endif
 	if (kind == QT_BRIGHTNESS)
 		ui_svc_setting_set(UI_SET_BRIGHTNESS, ui_st.brightness);
 #if CONFIG_YSF
@@ -1539,6 +1574,9 @@ static void quick_unavailable(uint8_t kind)
 	case QT_SWEEP:
 	case QT_SCAN: ui_toast(TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build")); break;
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
+	case QT_TALKAROUND:
+		ui_split_key();
+		break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
 	case QT_TIMESLOT:
@@ -1602,6 +1640,10 @@ static void quick_activate(int tile)
 	char label[20], value[16];
 	ui_st.quick_focus = (uint8_t)tile;
 	uint8_t kind = ui_quick_kind(tile, view);
+#ifdef MD380_FIXED_QUICK
+	if (kind == QT_UNUSED)
+		return;
+#endif
 	if (!ui_quick_tile(tile, view, &ui_st, label, sizeof label, value, sizeof value)) {
 		quick_unavailable(kind);
 		return;
@@ -1622,9 +1664,31 @@ static void quick_activate(int tile)
 		ui_toast(TR(QUICK_TOAST_TONE_KEYS, "Up/Dn tone  # TX/RX"));
 		break;
 	}
+#ifdef MD380_FIXED_QUICK
+	case QT_EDIT_MEMORY:
+		ui_push(SCR_CHANNEL, view->channel_number);
+		return;
+	case QT_AIR_RX_GROUP:
+	case QT_AIR_RX_CODE:
+	case QT_AIR_TX_CODE:
+	case QT_AIR_TX_GROUP:
+		entry_cancel();
+		ui_st.quick_edit = ui_svc_quick_air(view, kind - QT_AIR_RX_GROUP, &ui_st.air_quick_edit, false);
+		if (ui_st.quick_edit)
+			ui_toast(TR(QUICK_AIR_ENTRY, "Enter decimal  OK sets"));
+		break;
+#endif
+	case QT_TALKAROUND:
+		ui_split_key();
+		break;
 	case QT_TO_VFO:
 		copy_to_vfo();
 		break;
+#if CONFIG_CHANNEL_EDIT
+	case QT_TO_MEMORY:
+		ui_channel_new_from_current(true);
+		return;
+#endif
 #if CONFIG_YSF
 	case QT_YSF_ROOMS:
 		ui_rooms_open();
@@ -1779,6 +1843,17 @@ bool ui_quick_key(const input_event_t *ev)
 		return true;
 	}
 	if (d >= 0 && (press || ev->gesture == GESTURE_LONG)) {
+#ifdef MD380_FIXED_QUICK
+		if (ui_st.quick_edit && quick_air_kind(kind)) {
+			uint32_t n = (ui_st.entry_len ? (uint32_t)ui_st.air_quick_edit * 10u : 0u) + (unsigned)d;
+			if (n <= quick_air_max(kind) && ui_st.entry_len < 5u) {
+				ui_st.air_quick_edit = (uint16_t)n;
+				ui_st.entry_len++;
+			}
+			dirty = true;
+			return true;
+		}
+#endif
 		if (ui_st.quick_edit && kind == QT_SQUELCH) {
 			for (int n = d - view->squelch; n != 0; n += n > 0 ? -1 : 1)
 				radio_req_squelch(n > 0 ? 1 : -1);
@@ -1838,8 +1913,10 @@ bool ui_quick_key(const input_event_t *ev)
 		if (ev->gesture == GESTURE_LONG) {
 			if (ui_st.quick_edit)
 				quick_close_editor();
+#ifndef MD380_FIXED_QUICK
 			if (!ui_st.quick_edit)	// a value the editor refused (Split's TX) keeps it open, unsaved
 				ui_try_save_channel();
+#endif
 		} else if (press && ui_st.quick_edit) {
 			quick_close_editor();
 		} else if (press) {
@@ -1847,6 +1924,14 @@ bool ui_quick_key(const input_event_t *ev)
 		}
 		return true;
 	case ACT_BACK:
+#ifdef MD380_FIXED_QUICK
+		if (press && ui_st.quick_edit && quick_air_kind(kind)) {
+			entry_cancel();
+			ui_st.quick_edit = false;
+			dirty = true;
+			return true;
+		}
+#endif
 		// BACK closes quick settings, an open editor included (its value is already in effect); in Split it first
 		// takes back the TX digits typed
 		if (press && ui_st.quick_edit && kind == QT_SPLIT && ui_st.entry_len > 0) {
