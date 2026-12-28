@@ -52,14 +52,14 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 #define LVL_MAX		(LVL_NOM * 3 / 2)
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
 #define LVL_MIN_TRACKED	(LVL_NOM / 4)		// the tracked level sits low after noise: the fit corrects it
-// A sync's offset, x 256: up to the outer level in line units (a +3 symbol at the most level, LVL_MAX, plus this stays
-// under the line's 127), and up to OFF_LEVELS of the fitted level, which commit's rescale keeps in 16 bits (an offset
-// half the outer level, the limit before, is under it at every level the fit takes). A call starts with the input's
-// offset average far from the carrier's: a P25 carrier 1.5 kHz off is two and a half levels off, and a limit of half
-// the outer level held every sync off until the average caught up, a quarter of a second into the call
-#define OFF_MAX		(LINE_LVL * 3 * 256)
-#define OFF_LEVELS	7			// x LVL_NOM: 28672 after the rescale
-_Static_assert(OFF_LEVELS * LVL_NOM <= 32767, "commit's rescaled offset in 16 bits");
+// A sync's offset, x 256: a +3 symbol plus the offset at most SYM_TOP in the line, at the fitted level and at the
+// level the lock keeps (commit's rescale brings a fitted level far from nominal to nominal, the offset with it, and the
+// input's offset average stops at the lock: a +3 past 127 would clip with the +1 for the whole call). At the nominal
+// level that is four and a half levels. A call starts with that average far from the carrier's: a carrier 1.5 kHz off
+// is two and a half levels off in P25, over four in NXDN 4800, and a limit of half the outer level held every sync off
+// until the average caught up, a quarter of a second into the call
+#define SYM_TOP		(120 * 256)		// x 256: 7 line units under 127 for an overshoot
+_Static_assert(SYM_TOP - 3 * LVL_NOM <= 32767, "commit's rescaled offset in 16 bits");
 #define TRACK_SHIFT_MIN	4
 #define TRACK_SHIFT_MAX	10
 #define HOLE_US		2000			// input time off by more: samples were lost
@@ -1320,7 +1320,7 @@ SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned 
 
 	for (unsigned i = 0; set >> i; i++) {
 		const air_sync_t *s = &m->p->sync[i];
-		int32_t n = s->nsyms, sx = 0, sxx = 0, sxe = 0, s1 = 0, s2 = 0, det, num, a, b, r, a2;
+		int32_t n = s->nsyms, sx = 0, sxx = 0, sxe = 0, s1 = 0, s2 = 0, det, num, a, b, ab, r, a2;
 		const uint8_t *sy = s->syms;
 		const int8_t *x0, *x;
 		unsigned bits = 0;
@@ -1354,7 +1354,8 @@ SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned 
 			continue;
 		a = (num * 256) / det;				// level, line units x 256
 		b = (sx * 256 - a * s1) / n;			// offset, x 256
-		if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX || b > OFF_LEVELS * a || b < -OFF_LEVELS * a)
+		ab = b < 0 ? -b : b;
+		if (a > LVL_MAX || 3 * a + ab > SYM_TOP || ab * LVL_NOM > (SYM_TOP - 3 * LVL_NOM) * a)
 			continue;
 		x = x0;
 		for (int k = 0; k < n; k++) {

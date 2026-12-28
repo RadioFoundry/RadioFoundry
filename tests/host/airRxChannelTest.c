@@ -336,7 +336,7 @@ static double run_point(const air_mode_t *mode, const point_t *pt, uint64_t seed
 // whichever is more. A change that does better lowers them
 static const case_t CASES[] = {
 	{ &p25_air_mode, "P25", { 3.4, 3.4, 3.4, 5.6, 3.4, 3.4, 3.4, 3.4, 4.5 } },
-	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 8.5, 79.8, 100, 14.4, 15.6, 6.5, 2, 6.5 } },
+	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 8.5, 79.8, 100, 6, 8, 6.5, 2, 6.5 } },
 	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 1.6, 13.5, 61.8, 1.6, 0.8, 2.8, 1.6, 5.4 } },
 	{ &ysf_air_mode, "YSF", { 1.9, 1.9, 1.9, 1.9, 1.9, 1.9, 3.1, 1.9, 2.5 } },
 };
