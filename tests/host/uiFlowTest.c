@@ -1630,6 +1630,14 @@ static const flow_t flows[] = {
 	{ "24 copy here opens an unsaved copy", "ok 4 ctx ctx 3", "", "screen=channel shows=COUNTY_DMR_2 writes=0", 0,
 	  false },
 	{ "24 copy here asks before discarding", "ok 4 ctx ctx 3", "back", "screen=discard writes=0", 1, false },
+#if CONFIG_DPMR
+	// Copy here writes through the zone job, which has no dPMR block to give a plain channel: it would be stored as FM
+	{ "24 copy here: a channel in dPMR for now is refused", "dpmr dlmode:dpmr", "ok 4 ctx ctx 3 long:ok",
+	  "screen=channel writes=0 toast=For_dPMR,_use_New_from_current", 6, false },
+	// A stored dPMR channel is copied with its source's tag
+	{ "24 copy here: a stored dPMR channel", "dpmr chkind:0,dpmr", "ok 4 ctx ctx 3 long:ok",
+	  "writes=2 toast=Saved_as_channel_41", 6, true },
+#endif
 	{ "24 edit channel opens the editor", "ok 4 ctx ctx", "4", "screen=channel shows=COUNTY_DMR depth=4", 1, false },
 	{ "25 add channel 20 after the channel in use", "", "ok 4 ctx 2 ok 2 0 ok",
 	  "screen=zone writes=1 toast=Added_to focus=04_", 8, true },

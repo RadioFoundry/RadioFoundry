@@ -3612,6 +3612,11 @@ static const char *ced_problem(void)
 	if (ced_is_nxdn(c) && c->dmr_id > NXDN_CP_UNIT_MAX)
 		return TR(CHAN_TOAST_NXDN_ID_MAX, "NXDN IDs go up to 65519");
 #endif
+#if CONFIG_DPMR && CONFIG_ZONE_EDIT
+	// Copy here writes through the zone job, which has no dPMR block to give a plain channel: it would be stored as FM
+	if (ced_into && c->kind == CODEPLUG_KIND_NONE && c->mode == RADIO_MODE_DPMR)
+		return TR(CHAN_TOAST_DPMR_NEW_FROM_CURRENT, "For dPMR, use New from current");
+#endif
 	return NULL;
 }
 

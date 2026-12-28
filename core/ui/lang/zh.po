@@ -2845,6 +2845,11 @@ msgid "NXDN IDs go up to 65519"
 msgstr "NXDN ID 最大 65519"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_DPMR_NEW_FROM_CURRENT"
+msgid "For dPMR, use New from current"
+msgstr "dPMR 请用“用当前新建”"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NO_CHANGES"
 msgid "No changes to save"
 msgstr "无更改可保存"
