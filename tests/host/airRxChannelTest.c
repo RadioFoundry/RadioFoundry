@@ -3,7 +3,7 @@
 // Receive through a modeled radio: P25, NXDN 4800, NXDN 9600 and YSF frames sent as FM, through noise, a frequency
 // offset or Rayleigh fading, a receiver's channel filter, its discriminator and an audio path that loses the top of
 // the band, then the soft modem (core/air/air_softmodem.c) and the framer. At each point it counts the frames lost
-// (not found where sent, or 10 % of their symbols wrong) and checks them against a limit. The limits are the receiver's
+// (not delivered where sent, or 10 % of their symbols wrong) and checks them against a limit. The limits are the receiver's
 // results with a small margin, so a change that costs range, offset or fade margin fails here.
 //
 // Each point sends calls of about 1.6 s with 0.4 s of no carrier between them, so every call starts from noise, as on
@@ -243,11 +243,12 @@ static air_framer_t fr;
 static uint8_t fr_hard[(YSF_FRAME_SYMS > P25_LDU_SYMS ? YSF_FRAME_SYMS : P25_LDU_SYMS) / 4 + 1];
 static int8_t fr_soft[P25_LDU_SYMS > YSF_FRAME_SYMS ? P25_LDU_SYMS : YSF_FRAME_SYMS];
 
-// A frame from the framer: the frame sent at that time, its symbols against those sent
+// A frame from the framer: the frame sent at that time, its symbols against those sent. A frame placed by counting from
+// the last sync (AIR_FRAME_NO_SYNC) counts too: the modes' engines decode it, and a fade often takes only the sync
 static void on_frame(const air_frame_t *f, void *ctx)
 {
 	(void)ctx;
-	if ((f->flags & (AIR_FRAME_NO_SYNC | AIR_FRAME_MORE | AIR_FRAME_HEAD)) || f->offset || f->nsyms != frame_len)
+	if ((f->flags & (AIR_FRAME_MORE | AIR_FRAME_HEAD)) || f->offset || f->nsyms != frame_len)
 		return;
 	// tap sample 0 is model sample 0; the audio path's delay is far under a frame
 	double at = (double)f->t_us * 1e-6 * FS / osr;
@@ -334,10 +335,10 @@ static double run_point(const air_mode_t *mode, const point_t *pt, uint64_t seed
 // Limits: frames lost, percent, per point: the receiver's own results with a margin of three frames or a fifth,
 // whichever is more. A change that does better lowers them
 static const case_t CASES[] = {
-	{ &p25_air_mode, "P25", { 3.4, 4.5, 3.4, 17.8, 32.1, 40, 4.5, 3.4, 7.8 } },
-	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 33.6, 93.6, 100, 27.6, 30, 7, 6, 18 } },
-	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 42, 58.8, 89.4, 36, 35.4, 8.7, 6.3, 25.5 } },
-	{ &ysf_air_mode, "YSF", { 1.9, 1.9, 1.9, 3.8, 2.5, 8.1, 3.1, 3.1, 5.7 } },
+	{ &p25_air_mode, "P25", { 3.4, 3.4, 3.4, 9, 32.1, 40, 3.4, 3.4, 4.5 } },
+	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 13.2, 83.4, 100, 22.8, 26.4, 6.5, 2, 7 } },
+	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 1.8, 12.6, 62.4, 14.7, 13.2, 2.8, 1.3, 5.4 } },
+	{ &ysf_air_mode, "YSF", { 1.9, 1.9, 1.9, 1.9, 2.5, 5, 3.1, 1.9, 2.5 } },
 };
 
 int main(void)
