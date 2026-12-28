@@ -3632,9 +3632,9 @@ static bool ced_write(uint16_t num, bool as_new)
 #endif
 	(void)as_new;
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-	// A changed NAC, RAN, DG-ID, YSF voice or rate goes with the channel, as does the whole block of one the Mode row
-	// made P25, NXDN or YSF; unchanged, the tag is written as without the editor (a plain channel in P25, NXDN or YSF
-	// takes the radio's settings, a copy its source's tag)
+	// A changed NAC, RAN, DG-ID, YSF voice, rate or dPMR setting goes with the channel, as does the whole block of one
+	// the Mode row made P25, NXDN, YSF or dPMR; unchanged, the tag is written as without the editor (a plain channel in
+	// one of those modes takes the radio's settings, a copy its source's tag)
 	bool block = false;
 	for (uint8_t r = CE_CODE; r <= CE_DP_SQL; r++)
 		block = block || ced_air_changed(r);

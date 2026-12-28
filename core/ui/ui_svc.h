@@ -140,8 +140,8 @@ uint32_t ui_svc_dpmr_own(void);
 void ui_svc_dpmr_settings(dpmr_chan_t *out);
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
-// ysf-codeplug.md 2)
+// A P25, NXDN, YSF or dPMR channel's own settings, its tag's parameter block (p25-codeplug.md 2,
+// nxdn-codeplug.md 2, ysf-codeplug.md 2, dpmr-codeplug.md 2)
 typedef union {
 #if CONFIG_P25
 	p25_conv_t p25;
@@ -156,7 +156,7 @@ typedef union {
 	dpmr_chan_t dpmr;
 #endif
 } ui_air_conv_t;
-// ui_svc_write_channel for a P25, NXDN or YSF channel (ch's kind, or a plain one in that mode) with conv as its block: the
+// ui_svc_write_channel for a P25, NXDN, YSF or dPMR channel (ch's kind, or a plain one in that mode) with conv as its block: the
 // channel editor's NAC, RAN and rate. A plain channel takes its talk target and talkaround from the radio's settings
 // as it does without conv
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv);
