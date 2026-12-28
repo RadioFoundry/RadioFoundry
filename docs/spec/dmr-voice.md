@@ -329,9 +329,10 @@ minutes of LFSR steps. The first burst after the PI header goes to the nearest b
 counter while that says it is within a superframe (12 slots) of the PI header, so a call whose first bursts are
 handled late still starts at superframe 0, and otherwise by the time since the PI header (a late entry a superframe or
 two in). Past a superframe the counter isn't used: a receiver restarted after 13 quiet slots has no slot interrupts
-until it finds the sync again, and the counter stands still. A PI header is attached to a late entry only when that
-call's LC has the privacy option. A call whose PI header was missed has no MI and is not played until the next over
-(reading the MI from the late-entry field is #863).
+until it finds the sync again, and the counter stands still. Nor is it used across a receiver restart the modem
+reports sooner (`DMR_EV_SYNC_LOST`). A PI header is attached to a late entry only when that call's LC has the privacy
+option. A call whose PI header was missed has no MI and is not played until the next over (reading the MI from the
+late-entry field is #863).
 
 A conventional AES channel selects its own persistent system and PI key ID
 ([channel-modes.md](channel-modes.md) section 4). A missing or invalid traffic key inhibits transmit (`aes_key`).

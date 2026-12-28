@@ -36,7 +36,7 @@ enum { TX_NONE, TX_ACCESS, TX_WAKE, TX_WAKE_LISTEN, TX_PERMIT, TX_ON, TX_END, TX
 
 #define VOICE_PERIOD_MS		60	// one burst per frame on our slot
 #define DUPLICATE_MS		40	// no slot counter from the modem: the same burst index again within this is a repeat
-#define SUPERFRAME_SLOTS	12	// with the slot counter: the same index again sooner than this is a repeat
+#define SUPERFRAME_SLOTS	12	// a superframe by the slot counter: 6 bursts, 2 slots each
 
 // --- Event queue: the modem callback is the only producer, dmr_call_poll() the only consumer ---
 
@@ -937,9 +937,9 @@ static void crypt_advance(uint8_t i, uint32_t now, uint32_t slot)
 
 	if (!s.crypt_have) {
 		uint32_t gap = slot - s.crypt_pi_slot;
+		bool by_slot = slot != 0 && s.crypt_pi_slot != 0 && gap <= SUPERFRAME_SLOTS;
 
-		est = (slot != 0 && s.crypt_pi_slot != 0 && gap <= SUPERFRAME_SLOTS
-			? (int32_t)(gap / 2) : (int32_t)((now - s.crypt_pi_ms) / VOICE_PERIOD_MS)) - 1;
+		est = (int32_t)(by_slot ? gap / 2 : (now - s.crypt_pi_ms) / VOICE_PERIOD_MS) - 1;
 		n = i;
 		while ((int32_t)n + 3 <= est)
 			n += 6;
@@ -2512,6 +2512,11 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		}
 		break;
 	case DMR_EV_SYNC_LOST:
+#if CONFIG_DMR_AES
+		// The slot counter stood still from the loss until the sync is found again: a PI header from before it is
+		// no longer a place to count slots from (crypt_advance)
+		s.crypt_pi_slot = s.pi_pending_slot = 0;
+#endif
 		if (!transmitting()) {
 			bool cut = s.rx != RXC_NONE;
 			bool at_start = cut && !s.rx_voice_heard;
