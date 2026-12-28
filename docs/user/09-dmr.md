@@ -218,7 +218,7 @@ On a DMR channel, **\*** opens these tiles:
 | Key | Tile | What it does |
 |---|---|---|
 | **1** | Power | Steps through the radio's lowest level, its default and its highest ([power levels](16-battery-and-power.md#transmit-power)) |
-| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set |
+| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set. |
 | **3** | Color | Opens the color code editor |
 | **4** | Mode | Shows DMR. Press it to listen and talk in FM on the same frequencies, for now |
 | **5** | DMon | Digital monitor on or off |
@@ -519,7 +519,7 @@ Select the channel. Home shows the system's name and what the radio is doing the
 |---|---|
 | Searching | Looking for the system's control channel |
 | Other system | Looking for the system, and hearing only another one. The line below names what was heard ("Heard: Huge, net 0, site 83"): compare that with the system's network model and network number in the editor. "Incompatible system" means the channel carries another kind of trunking system, which this radio cannot join. No setting changes that |
-| Registering | Found; registering with the system |
+| Registering | Found; registering with the system. **PTT** here registers at once (and is refused, "Not registered yet": the radio can't call until it is registered); release and press again once Home says Ready |
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
 | Ready | On the control channel. Hold **PTT** to call |
 | TX Request | **PTT** is held and the radio is asking the system for a channel. Keep holding **PTT**: the radio starts transmitting once the system grants one, or shows why not. Releasing **PTT** cancels the request |
@@ -529,7 +529,8 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | System not set up | The channel's system is missing, has no control channel or lacks its key. The channel is receive only |
 
 If none of the six registration requests gets an answer, or if the registration timer expires first, the radio
-resumes searching for a control channel.
+resumes searching for a control channel and registers again as soon as it finds one. After a second such attempt in a
+row it waits 30 s before the next, or less if you press **PTT**.
 
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The

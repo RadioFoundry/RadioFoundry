@@ -700,7 +700,7 @@ typedef struct {
 #if CONFIG_DMR_TRUNK
 // The whole trunking view; view.t3 is its brief, made by radio_sm_t3_brief before the view is published
 extern radio_t3_view_t radio_t3v;
-void radio_sm_t3_brief(radio_sm_t *sm);
+bool radio_sm_t3_brief(radio_sm_t *sm);	// true: the brief changed
 #endif
 #if CONFIG_DMR_ROAMING
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief

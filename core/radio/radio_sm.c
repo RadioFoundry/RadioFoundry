@@ -3949,8 +3949,9 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		t3_send_refused(&radio_t3v.send_slot, now_ms);
 		return;
 	}
-	// PTT held while waiting for our grant is the request itself, not talking
-	if ((sm->ptt && !sm->t3_ptt_wait) || sm->view.state == RS_TX) {
+	// PTT held while waiting for our grant is the request itself, not talking; nor is a PTT refused (the registration
+	// that press started goes out while it is held)
+	if ((sm->ptt && !sm->t3_ptt_wait && sm->view.state != RS_TX_DENIED) || sm->view.state == RS_TX) {
 		t3_send_refused(&radio_t3v.send_talk, now_ms);
 		return;
 	}
@@ -4469,30 +4470,34 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	changed(sm);
 }
 
-void radio_sm_t3_brief(radio_sm_t *sm)
+bool radio_sm_t3_brief(radio_sm_t *sm)
 {
 	const radio_t3_view_t *x = &radio_t3v;
 	radio_t3_brief_t *b = &sm->view.t3;
-	b->on = x->on;
-	b->ring_src = x->on ? t3m.ring_src : 0;
-	b->sys = x->sys;
-	b->unavail = x->unavail;
-	b->fallback = x->fallback;
-	b->fallbacks = x->fallbacks;
-	b->backs = x->backs;
-	b->state = x->state;
-	b->reg = x->reg;
-	b->polls = x->polls;
-	b->poll_fails = x->poll_fails;
-	b->other = x->other;
-	b->other_fid = x->other_fid;
-	b->refused = x->refused;
-	b->alerting = t3m.ax.alerting;
+	bool diff = false;
+#define T3_BRIEF(f, val) do { if (b->f != (val)) { b->f = (val); diff = true; } } while (0)
+	T3_BRIEF(on, x->on);
+	T3_BRIEF(ring_src, x->on ? t3m.ring_src : 0);
+	T3_BRIEF(sys, x->sys);
+	T3_BRIEF(unavail, x->unavail);
+	T3_BRIEF(fallback, x->fallback);
+	T3_BRIEF(fallbacks, x->fallbacks);
+	T3_BRIEF(backs, x->backs);
+	T3_BRIEF(state, x->state);
+	T3_BRIEF(reg, x->reg);
+	T3_BRIEF(polls, x->polls);
+	T3_BRIEF(poll_fails, x->poll_fails);
+	T3_BRIEF(other, x->other);
+	T3_BRIEF(other_fid, x->other_fid);
+	T3_BRIEF(refused, x->refused);
+	T3_BRIEF(alerting, t3m.ax.alerting);
 #if CONFIG_DMR_TRUNK_TX
-	b->requesting = sm->t3_ptt_wait && !t3m.ax.alerting;
+	T3_BRIEF(requesting, sm->t3_ptt_wait && !t3m.ax.alerting);
 #endif
-	b->unmapped = x->last_unmapped;
-	b->why = x->why;
+	T3_BRIEF(unmapped, x->last_unmapped);
+	T3_BRIEF(why, x->why);
+#undef T3_BRIEF
+	return diff;
 }
 
 // RADIO_T3_START: the debug link's staged system, on whatever channel the radio is on
@@ -4809,6 +4814,9 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 		return true;
 	}
+	if (t3m.state == T3_CAMPED && t3_ms_register_now(&t3m, now_ms)) {
+		changed(sm);	// not registered: the press registers at once, whatever the wait after a failed attempt
+	}
 	// Only a result this refusal set: an earlier request's (granted, unmapped, lost) says nothing of this PTT.
 	// Following a call the radio may not talk on (a broadcast, P_PROTECT): the system's rule
 	uint8_t res = t3m.state != T3_CAMPED ? T3_RES_NOT_ALLOWED
@@ -5027,6 +5035,9 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	radio_t3v.other_fid = t3_ms_other_fid(&t3m, now_ms, &fid) ? fid : 0u;
 	radio_t3v.refused = t3_ms_reg_refused(&t3m);
 	t3_publish(sm);
+	if (radio_sm_t3_brief(sm)) {
+		changed(sm);	// the screens copy the view only when the serial moves: a registration ending redraws them
+	}
 }
 #endif
 

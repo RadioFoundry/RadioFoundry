@@ -304,7 +304,9 @@ The C_BCAST Backoff replaces the Aloha's.
 ### 7.2 Registration (6.4.4.1)
 
 The engine registers by itself when the state is "needed" and nothing else is in progress. Until registered it asks
-for nothing else. The C_RAND (kind registration) targets the system code (Trg_Adr_Cnts 0), or with `T3_OPT_REG_TG`
+for nothing else. PTT then registers at once (`t3_ms_register_now`), whatever the wait after a failed attempt, and is
+refused with "not registered"; its sends go out while PTT is held. The standard sets no least time between
+registrations: the 30 s waits here only keep a radio the site doesn't answer, or refuses, from loading it (6.4.4.1). The C_RAND (kind registration) targets the system code (Trg_Adr_Cnts 0), or with `T3_OPT_REG_TG`
 subscribes to talkgroups. Sending it drops the old record. On a system whose C_ALOHA has Reg 0 the radio never
 registers, and so subscribes to nothing: a subscription is part of a registration (6.4.4.1.13), and there the MS
 creates no registration record (6.4.3 a).
@@ -330,7 +332,7 @@ list when none was sent, or for a list since changed, gets nothing.
 | another ACK-class reason | not a registration answer (table 7.41): ignored |
 | C_NACKD Reg_Refused | hunt; registers again on returning, after 30 s at the earliest |
 | C_NACKD Reg_Denied | the area is denied; hunt |
-| NRand_NR tries exhausted or TRand_TC expires | resume the hunt at the next candidate (6.3.3.1 h); no further change to the registration record, and the next attempt waits at least 30 s |
+| NRand_NR tries exhausted or TRand_TC expires | resume the hunt at the next candidate (6.3.3.1 h); no further change to the registration record (6.4.4.1.8). The first such attempt goes again once a TSCC is confirmed (6.4.3 c); after a second in a row the next waits at least 30 s |
 
 C_NACKD MS_Not_Registered to a request other than registration or de-registration (6.4.4.1.12) means the TSCC has no
 record of the radio: it registers again before asking for anything else.
@@ -812,7 +814,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | TNP_Timer | 10 s | |
 | NRand_NR, NRand_NE | 6, 10 | |
 | N_Maint | 4 | |
-| Registration retry | 30 s | |
+| Registration retry | at once after the first unanswered; 30 s after a refusal or a second unanswered in a row | |
 | Vote Now sample | 360 ms | VOTE_BLK: 2-10 frames |
 | Vote margin | 6 dB | |
 | Sample again | 30 s | |
@@ -988,7 +990,8 @@ trunked channel Home's chips row shows the system's name and its state in place 
 Registering, Searching, Other system, Reg. refused, Calling, TX Request, In call, Refused, Fallback (12.5) or System not set up, then
 the power. TX Request shows from PTT until the system answers the request (`radio_t3_brief_t.requesting`), so a
 press always changes the screen; a refusal or no answer then shows the PTT refusal, and releasing PTT first cancels
-the request.
+the request. Any change to the brief (`radio_sm_t3_brief` returns true) moves the view's serial, so the screens
+redraw when a registration ends, not at the next key press.
 
 **Other system.** Searching while the hunt hears only another system's control channel (`t3_ms_other`, 6.1). Home's
 activity area names it in place of the last call: "Heard: Huge, net 0" and "site 83", with ", category A only" or

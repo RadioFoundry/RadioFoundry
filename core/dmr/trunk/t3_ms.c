@@ -826,12 +826,18 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 			resume_call(ms, now);
 		}
 	}
-	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED) {
-		// No record was made: delay the next registration attempt
+	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
+	if (svc == T3_SVC_REGISTER) {
+		ms->ax.reg_misses = unanswered && ms->ax.reg_misses < 255u ? (uint8_t)(ms->ax.reg_misses + 1u) : 0u;
+	}
+	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED &&
+	    (!unanswered || ms->ax.reg_misses > 1u)) {
+		// No record was made: delay the next registration attempt. The first one nobody answered goes again once the
+		// TSCC is confirmed again (6.4.3 c); a site that keeps not answering is asked less often
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
-	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
+	if (svc == T3_SVC_REGISTER && unanswered) {
 		enter_hunt(ms, now, false);
 	}
 }
@@ -3258,6 +3264,16 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 	}
 	// The knob turned through several channels registers once, with the last
 	ms->ax.retry_ms = (now + T3_REG_TG_DELAY_MS) | 1u;
+}
+
+bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
+{
+	if (!may_send(ms) || ms->state != T3_CAMPED || !ms->confirmed || ms->reg != T3_REG_NEEDED || ms->deregistered ||
+	    !ms->aloha_here || ms->ax.state != T3_AX_IDLE) {
+		return false;
+	}
+	start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	return true;
 }
 
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)

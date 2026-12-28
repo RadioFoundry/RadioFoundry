@@ -14056,6 +14056,7 @@ static uint16_t t3_code(void)
 
 static bool t3_site_offset;	// the TSCC's Aloha says offset timing
 static uint8_t t3_site_svc;	// the Aloha's Service Function (table 7.36): 2 lets no voice call ask
+static bool t3_site_reg;	// the Aloha's Reg: the site wants radios registered
 
 // The TSCC for ms: an Aloha on TS1 every frame
 static void t3_site_run(uint32_t ms)
@@ -14068,6 +14069,7 @@ static void t3_site_run(uint32_t ms)
 		a.u.aloha.version = 2;
 		a.u.aloha.offset = t3_site_offset;
 		a.u.aloha.service_fn = t3_site_svc;
+		a.u.aloha.reg = t3_site_reg;
 		t3_csbk_rx(&a, 1);
 		run(60);
 	}
@@ -14264,6 +14266,61 @@ static void test_t3_requesting_release(void)
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
+}
+
+// Site time until the radio sends another C_RAND (at most ms); true when one went
+static bool t3_rand_within(uint32_t ms)
+{
+	unsigned n = t3_sent(T3_OP_C_RAND);
+	for (uint32_t t = 0; t < ms && t3_sent(T3_OP_C_RAND) == n; t += 60) {
+		t3_site_run(60);
+	}
+	return t3_sent(T3_OP_C_RAND) > n;
+}
+
+// A site that wants registration and doesn't answer: after two unanswered attempts the radio waits, and the home screen
+// says "Registering". PTT then registers at once (and is refused: no call before registration, 6.4.3). The answer
+// changes the view's serial, so the screens redraw with "Ready" without a key press
+static void test_t3_registering(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_site_reg = true;
+	t3_stage_start();
+	CHECK(t3_rand_within(1000) && sm.view.t3.reg == T3_REG_NEEDED && radio_t3v.ax_svc == T3_SVC_REGISTER);
+	uint32_t t = 0, quiet = 0;
+	unsigned n = t3_sent(T3_OP_C_RAND);
+	while (t < 40000 && quiet < 6000) {	// two attempts unanswered, then the wait
+		t3_site_run(60);
+		t += 60;
+		quiet = t3_sent(T3_OP_C_RAND) != n ? 0 : quiet + 60;
+		n = t3_sent(T3_OP_C_RAND);
+	}
+	CHECK(t < 40000 && radio_t3v.state == T3_CAMPED && radio_t3v.ax_state == T3_AX_IDLE);
+	CHECK(sm.view.t3.reg == T3_REG_NEEDED && !t3_rand_within(3000));
+	uint32_t serial = sm.serial;
+	t3_site_run(600);
+	CHECK(sm.serial == serial);	// nothing changed, no redraw
+	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK && sm.view.t3.why == RADIO_TRUNK_WHY_NOT_REG);
+	CHECK(radio_t3v.ax_svc == T3_SVC_REGISTER && radio_t3v.ax_state != T3_AX_IDLE);
+	CHECK(t3_rand_within(1000));
+	req(RREQ_PTT, 0);
+	t3_site_run(120);
+	CHECK(sm.view.state != RS_TX_DENIED && sm.view.t3.reg == T3_REG_NEEDED);
+	serial = sm.serial;
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };
+	a.u.ack.reason = T3_RC_REG_ACCEPTED;
+	a.u.ack.dst = T3_OWN;
+	a.u.ack.src = T3_ID_REGI;
+	t3_csbk_rx(&a, 1);
+	run(100);
+	CHECK(radio_t3v.reg == T3_REG_OK && sm.view.t3.reg == T3_REG_OK && sm.serial != serial);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+	t3_site_reg = false;
 }
 
 // PTT held and the site never grants: the radio gives up after NRand_NR tries, or at TRand_TC when no try can go,
@@ -15587,6 +15644,7 @@ static void t3_grant_tg(uint32_t tg)
 	run(300);
 }
 
+
 // Digital monitor on a trunked channel follows every talkgroup's grant (dmr-trunking.md 6), as the system's own
 // "follow every talkgroup" does; off again, only the channel's talkgroups. The call plays on its own slot and color
 // code: monitor's any color code and both slots stay conventional DMR's
@@ -16860,6 +16918,7 @@ int main(void)
 	test_t3_at();
 	test_t3_talk();
 	test_t3_requesting_release();
+	test_t3_registering();
 	test_t3_no_answer();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
