@@ -15,7 +15,7 @@
 #define HAL_DMR_PCM_WORDS	(AUDIO_BLOCK_SAMPLES + 8)
 
 // hal_dmr_modem_t.voice_frames
-typedef enum { HAL_VF_OFF, HAL_VF_RELAY, HAL_VF_CODEC } hal_vf_mode_t;
+typedef enum { HAL_VF_OFF, HAL_VF_RELAY, HAL_VF_CODEC, HAL_VF_REPEAT } hal_vf_mode_t;
 
 typedef enum { DMR_SYNC_NONE, DMR_SYNC_MS, DMR_SYNC_BS, DMR_SYNC_TS1, DMR_SYNC_TS2 } dmr_sync_family_t;
 
@@ -178,8 +178,8 @@ typedef struct {
 	uint32_t fallbacks;	// splits given up (never ready): this modem transmitted instead
 } dmr_split_stats_t;
 
-// tx_release, play_*, voice_frames, slot_verified, clears_crc9 and cach_ticks are read only where board.mk says
-// BOARD_PACKET_MODEM := y (hal_traits.h)
+// tx_release, play_*, voice_frames, voice_ahead, ms_sync_only, slot_verified, clears_crc9 and cach_ticks are read only
+// where board.mk says BOARD_PACKET_MODEM := y (hal_traits.h)
 typedef struct {
 	// Chip on and in DMR mode (after the board's RF side is in DMR mode); events start flowing to cb
 	bool (*start)(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx);
@@ -239,8 +239,14 @@ typedef struct {
 	// burst modem's do (silence frames for a call on the slot it isn't locked to, whose voice it doesn't decode), and
 	// the voice bursts queued go out with their frames, not the encoder's. HAL_VF_CODEC, for a stack that changes the
 	// frames (privacy): the same, and in a call the decoder plays only the frames given to play_frame, and from
-	// tx_begin rec_frame gives the encoder's. HAL_VF_OFF (at start): its own vocoder alone
+	// tx_begin rec_frame gives the encoder's. HAL_VF_REPEAT, for a repeater role: as HAL_VF_RELAY, and both ways at
+	// once: the modem receives through its own transmissions (tx_listen has nothing left to do), so the board keeps a
+	// receiver on for it (hal_rx2_t.duplex). Set before start(). HAL_VF_OFF (at start): its own vocoder alone
 	void (*voice_frames)(uint8_t mode);
+	// With HAL_VF_REPEAT, the voice bursts the modem takes ahead of the one on the air: it wants the voice in blocks, so
+	// a role that repeats a call has this many before the call's first goes out. 0: no HAL_VF_REPEAT
+	uint8_t voice_ahead;
+	bool ms_sync_only;	// sync_override isn't read: every burst goes out with the MS sync
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
 	// The receive filter: -1 = any, else the configured code (the call layer passes nothing else, so a driver that
 	// writes it to the chip's one CC register leaves the TX code as configured). configure() keeps any-CC listening:

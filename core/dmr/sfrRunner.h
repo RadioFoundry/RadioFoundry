@@ -83,6 +83,7 @@ typedef struct {
 	sfrLateEntry_t late;
 	uint8_t state;			// sfrRunState_t
 	uint8_t in_modem;		// bursts queued in the modem, not yet on air
+	uint8_t in_modem_max;		// ... at most: SFR_RUNNER_IN_MODEM, or a header and the voice the modem takes ahead of its bursts
 	bool pending;			// a burst the modem refused to start with: tried again at the next poll
 	sfrBurst_t pending_burst;
 	uint8_t emb_lc[SFR_LC_LENGTH];	// the embedded LC the modem has
