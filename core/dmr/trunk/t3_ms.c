@@ -1411,12 +1411,19 @@ uint8_t t3_dial_pack(const char *digits, uint8_t bcd[T3_DIAL_MAX / 2])
 // gateway): a UDT with SF 1, BCD (B.3.3), to the gateway, in the inbound slots that follow
 static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h)
 {
+	// The ask names the call's service (tables 6.41, 6.54); a cancel or another service from the gateway isn't one
+	if (h->kind != T3_SK_IND_VOICE && h->kind != T3_SK_IND_UDT && h->kind != T3_SK_IND_DATA) {
+		return false;
+	}
 #if CONFIG_DMR_TRUNK_GW
 	// Its ask for our call's digits after that call ended (cancelled, timed out): late, not a call from the line, and
-	// nothing more to answer; also while that call is being cancelled
-	bool late = ms->ax.state == T3_AX_IDLE ? ms->dial_end_ms != 0 && !since(now, ms->dial_end_ms, T3_REPEAT_MS)
+	// nothing more to answer; also while that call is being cancelled. A page (Service_Kind_Flag 1) is a call from the
+	// line all the same
+	bool late = ms->ax.state == T3_AX_IDLE ? ms->dial_end_ms != 0 && (before(now, ms->dial_end_ms) ||	// now | 1
+									  !since(now, ms->dial_end_ms, T3_REPEAT_MS))
 					       : ms->ax.svc == T3_SVC_CANCEL;
-	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
+	if (late && !h->kind_flag && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src &&
+	    !ms->ax.answering) {
 		return true;
 	}
 #endif
@@ -2869,7 +2876,7 @@ void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
 		ms->last_act_ms = now;
-		if (ms->idle_ms == 0 && (ms->talked || t3_is_gateway(ms->call.src) || t3_is_gateway(ms->call.dst))) {
+		if (ms->idle_ms == 0 && (ms->talked || t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst))) {
 			ms->idle_ms = now != 0 ? now : 1u;
 		}
 	}
@@ -3015,9 +3022,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		}
 		// A gateway's call (a telephone call) lasts until either end hangs up: the TS clears it, not a timer of ours
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) ||
-		    (since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !t3_is_gateway(ms->call.src) &&
-		     !t3_is_gateway(ms->call.dst)) ||
-		    (ms->idle_ms != 0 && since(now, ms->idle_ms, t3_is_gateway(ms->call.src) || t3_is_gateway(ms->call.dst) ?
+		    (since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !t3_is_phone_gw(ms->call.src) &&
+		     !t3_is_phone_gw(ms->call.dst)) ||
+		    (ms->idle_ms != 0 && since(now, ms->idle_ms, t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst) ?
 								       T3_GW_IDLE_MAX_MS : T3_IDLE_MAX_MS))) {
 			return_to_tscc(ms, now);
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {

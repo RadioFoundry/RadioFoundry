@@ -238,8 +238,8 @@ timeslot (a contact's override, a chosen target's) and a slot change asked for d
 |---|---|
 | voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
-| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since, not in a call to or from a gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long |
-| idle bursts alone for `T3_GW_IDLE_MAX_MS` (60 s) in a call to or from a gateway, whoever talked last | return: a telephone call has no hang and keeps its slot busy between overs, so idles alone that long mean its P_CLEAR was missed |
+| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since, not in a call to or from a telephone gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long |
+| idle bursts alone for `T3_GW_IDLE_MAX_MS` (60 s) in a call to or from a telephone gateway (PSTN, PABX or line), whoever talked last | return: a telephone call has no hang and keeps its slot busy between overs, so idles alone that long mean its P_CLEAR was missed |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |
 | P_PROTECT DIS_PTT / EN_PTT to the radio, the talkgroup of its grant or ALLMSID (not to the other party of a private call) | PTT off / on |
@@ -564,7 +564,7 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | C_AHOY from SDMI or SUPLI | as without a gateway: the message, the supplementary data |
 | C_UDTHD from a dialing gateway, SF 1, BCD, to the radio | the caller's number (CLI, table 6.33): kept in `cli`, answered C_ACKU Message_Accepted to the gateway when A is set |
 | the same to a talkgroup the radio listens to | kept, not answered |
-| C_AHOY from that gateway to the radio while the radio cancels its request to it, or for `T3_REPEAT_MS` after that request ended ungranted (cancelled, timed out) | the late ask for the digits: no call from the line, unanswered |
+| C_AHOY from that gateway to the radio while the radio cancels its request to it, or for `T3_REPEAT_MS` after that request ended ungranted (cancelled, timed out) | the late ask for the digits (the call's Service_Kind, Service_Kind_Flag 0): no call from the line, unanswered. A page (Service_Kind_Flag 1) or a cancel from it is the line's, handled as ever |
 | a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's |
 | PV_GRANT from the called gateway to the radio, while the request (an individual voice call to a dialing gateway, not a rejection) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. From another radio it is that radio's call (both called at once): the request waits for its own answer. Named as the call the radio had with that gateway, its own dial or the line's (`t3_call_t.back`) |
 
@@ -872,7 +872,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | Hunt dwell | 700 ms | |
 | Settle after a retune | 60 ms: what is heard sooner belongs to the old channel | |
 | TV_Inactive | 2.5 s | 0-20 s |
-| Call ceiling | 300 s; none for a gateway's call (a telephone call lasts until hung up, the TS clears it) | |
+| Call ceiling | 300 s; none for a telephone gateway's call (PSTN, PABX or line: it lasts until hung up, the TS clears it) | |
 | Re-grant hold | 2 s | |
 | MBC continuation gap | 130 ms: one TDMA frame, one lost | |
 | TRand_TC | 10 s | 2-60 s |

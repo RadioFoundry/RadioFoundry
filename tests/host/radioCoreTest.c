@@ -15809,13 +15809,12 @@ static void test_t3_phone_call(void)
 	CHECK(t3_sent(T3_OP_C_ACKU) == acks);
 	t3_site_run(4000);	// the cancel unanswered: its tries run out
 	CHECK(radio_t3v.ax_state == T3_AX_IDLE);
-	// The gateway's ask for the digits, late: no call from the line, no ring
-	h.u.ahoy.kind_flag = true;
+	// The gateway's ask for the digits (table 6.41: Service_Kind_Flag 0), late: no call from the line, unanswered
+	acks = t3_sent(T3_OP_C_ACKU);
 	t3_csbk_rx(&h, 1);
 	t3_site_run(300);
 	radio_sm_t3_brief(&sm);
-	CHECK(sm.view.t3.ring_src == 0);
-	h.u.ahoy.kind_flag = false;
+	CHECK(sm.view.t3.ring_src == 0 && t3_sent(T3_OP_C_ACKU) == acks);
 
 	// The radio lost its call while the site kept it: asked again, the site grants it back as it stands (the line's
 	// call to the radio), and PTT held talks in it

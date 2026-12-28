@@ -3465,6 +3465,27 @@ static void test_dial(void)
 	}
 	CHECK(ms.state == T3_CAMPED, "a telephone call with only idles heard ends");
 	frames(&ms, 20);
+	// Another special address's call (an all-call) isn't a telephone call: the ceiling holds
+	cfg.opts |= T3_OPT_ALLCALL;
+	t3_csbk_t ac = grant(T3_OP_TV_GRANT, 969, 1, T3_ID_ALLMSID, CALLER);
+	rx(&ms, 1, &ac);
+	frames(&ms, 2);
+	CHECK(ms.state == T3_FOLLOW, "an all-call followed");
+	// Idles alone before the radio talks are a hang however long, as in any call not a telephone call
+	for (uint32_t t0 = T; T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
+		T += 30;
+		t3_ms_slot(&ms, T, 1, at_known, at_busy);
+		poll_all(&ms);
+		T += 30;
+		t3_ms_slot(&ms, T, 2, at_known, at_busy);
+		poll_all(&ms);
+		t3_ms_idle(&ms, T, ms.call.slot);
+	}
+	CHECK(ms.state == T3_FOLLOW, "an all-call's hang isn't a telephone call's idles");
+	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
+	CHECK(ms.state == T3_CAMPED, "an all-call ends by T3_CALL_MAX_MS");
+	cfg.opts &= ~T3_OPT_ALLCALL;
+	frames(&ms, 20);
 
 	// A call to another radio while it calls us: its grant is its call, not ours granted back
 	CHECK(t3_ms_request(&ms, T, CALLER, false, false), "a call to another radio");
@@ -3547,6 +3568,20 @@ static void test_dial(void)
 	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, T3_ID_PABXI);
 	rx(&ms, 1, &a);
 	CHECK(ms.ax.state == T3_AX_IDLE, "idle again: %d", ms.ax.state);
+	// Right after: the gateway's late ask is swallowed, but its page is a call from the line and rings
+	nsent = 0;
+	h = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PABXI);
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	CHECK(nsent == 0 && ms.ring_src == 0, "late ask: unanswered");
+	h.u.ahoy.kind_flag = true;
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	CHECK(ms.ring_src == T3_ID_PABXI && nsent >= 1, "a page from the line rings");
+	t3_csbk_t cx = ahoy(T3_SK_CANCEL, false, OWN, T3_ID_PABXI);
+	rx(&ms, 1, &cx);
+	frames(&ms, 20);
+	CHECK(ms.ring_src == 0, "the caller gave up");
 
 	// Short data to the dispatcher: the digits when DISPATI asks, then the message when SDMI does
 	cfg.dial_n = t3_dial_pack("42", digits);
