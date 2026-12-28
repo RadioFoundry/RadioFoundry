@@ -211,6 +211,8 @@ static uint8_t shown_mode(const channel_t *c)
 		return RADIO_MODE_NXDN;
 	case CODEPLUG_KIND_YSF:
 		return RADIO_MODE_YSF;
+	case CODEPLUG_KIND_DPMR:
+		return RADIO_MODE_DPMR;
 	default:
 		return c->mode;
 	}
@@ -370,6 +372,10 @@ static void pane_fill(uint8_t i)
 #endif
 		return;
 	}
+#if CONFIG_DPMR
+	if (p->mode == RADIO_MODE_DPMR)
+		return;		// no tone or slot
+#endif
 	if (p->am) {
 		sb_str(&b, TR(HOME_CHIP_AIR_BAND_AM, "Air Band AM"));	// no tone or width: the receiver is fixed (Home's chip)
 		return;
@@ -1053,6 +1059,8 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
 	if (p->mode == RADIO_MODE_YSF)
 		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
+	if (CONFIG_DPMR && p->mode == RADIO_MODE_DPMR)
+		return TR(DUAL_VALUE_DPMR_CALL, "dPMR call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 

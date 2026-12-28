@@ -38,9 +38,11 @@
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
+//   dpmrrx:<src>,<dst>[,x]     a dPMR call between two dialed numbers ("1234567"); x: for another address, not
+//   dpmrrx:<cid>,0,c           played. c: a Common ID call
 //   chsq:<n>,<level>    channel n's own squelch level (0 = current), for the next time it is loaded
-//   chkind:<n>,p25|p25tr|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
-//                       optional name (_ = space)
+//   chkind:<n>,p25|p25tr|nxdn|aes|ysf|dpmr[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one),
+//                       with an optional name (_ = space)
 //   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
 //                       DG-ID, both ways
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
@@ -114,6 +116,9 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#if CONFIG_DPMR
+#include "dpmr/dpmr.h"
+#endif
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -869,7 +874,7 @@ bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t fro
 	channel_t c = *ch;
 	if (c.kind == CODEPLUG_KIND_NONE) {
 		c.kind = c.mode == RADIO_MODE_P25 ? CODEPLUG_KIND_P25 : c.mode == RADIO_MODE_YSF ? CODEPLUG_KIND_YSF :
-			 CODEPLUG_KIND_NXDN;
+			 c.mode == RADIO_MODE_DPMR ? CODEPLUG_KIND_DPMR : CODEPLUG_KIND_NXDN;
 		c.mode = RADIO_MODE_DMR;	// the stand-in record
 	}
 	int i = sim_write(number, &c);
@@ -1004,6 +1009,24 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 	out->target = 1;
 	return true;
 }
+#endif
+
+#if CONFIG_DPMR
+static bool dpmr_radio;		// below: the "dpmr" token
+bool radio_dpmr_fits(void) { return dpmr_radio; }
+// A stored dPMR channel's set-up (dpmr_codeplug.c): Common ID 1, the channel code from the frequency, unless the
+// editor saved a block
+bool dpmr_chan_load(uint16_t number, const channel_t *ch, dpmr_chan_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_DPMR)
+		return false;
+	*out = (dpmr_chan_t){ .cid = 1 };
+	if (sim_air(number) != NULL)
+		*out = sim_air(number)->dpmr;
+	return true;
+}
+uint32_t ui_svc_dpmr_own(void) { return 0x1E240u; }	// some address: the screens show what its dialed number is
+void ui_svc_dpmr_settings(dpmr_chan_t *out) { *out = (dpmr_chan_t){ .cid = 1 }; }
 #endif
 
 #if CONFIG_YSF
@@ -1981,6 +2004,11 @@ static bool bcast_rx;
 static bool p25_radio;
 static bool nxdn_radio;
 static bool ysf_radio;
+#if CONFIG_DPMR
+static bool dpmr_radio;
+#else
+#define dpmr_radio	false
+#endif
 // Hardware options (Settings > Advanced > Hardware, hal_hwopt.h) only with the "hwopt" token: a revision that starts
 // unset and a plain option
 static int8_t hwopt_val[2];
@@ -2005,7 +2033,7 @@ uint32_t ui_svc_features(void)
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
-	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF);
+	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) & ~(dpmr_radio ? 0 : UI_FEAT_DPMR);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -3238,6 +3266,13 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&sim_ysf_vfo, 0, sizeof sim_ysf_vfo);
 	sim_wx_arg = 0;
 #endif
+#if CONFIG_DPMR
+	dpmr_radio = false;
+	memset(&view.dpmr, 0, sizeof view.dpmr);
+	view.dpmr.flags = RADIO_DPMR_CC_AUTO;	// the dPMR settings' defaults (radio_dpmr.c): Common ID 1
+	view.dpmr.cc = 12;
+	view.dpmr.talk = view.dpmr.own = DPMR_ISF_ID(1);
+#endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
 	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RAN 1, group 1
@@ -3463,7 +3498,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "mode") == 0) snprintf(got, sizeof got, "%s", view.ch.mode == RADIO_MODE_DMR ? "dmr" :
 								     view.ch.mode == RADIO_MODE_P25 ? "p25" :
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
-								     view.ch.mode == RADIO_MODE_YSF ? "ysf" : "fm");
+								     view.ch.mode == RADIO_MODE_YSF ? "ysf" :
+								     view.ch.mode == RADIO_MODE_DPMR ? "dpmr" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
 	else if (strncmp(key, "chsq", 4) == 0) {	// chsq41: stored channel 41's own squelch level
 		channel_t c;
@@ -4005,7 +4041,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// the debug link sets the mode (DMR_FIELDS): fm, dmr, p25 or nxdn
 		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
-			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
+			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF : strcmp(arg, "dpmr") == 0 ? RADIO_MODE_DPMR :
 			    strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
 		advance(100);
 		return true;
@@ -4114,6 +4150,7 @@ static bool run_token(char *t, char *err, size_t len)
 					*ch = ' ';
 		}
 		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
+			strcmp(k, "dpmr") == 0 ? CODEPLUG_KIND_DPMR :
 			strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN :
 			strcmp(k, "p25tr") == 0 ? CODEPLUG_KIND_P25_TRUNK : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
@@ -4122,6 +4159,34 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+#endif
+#if CONFIG_DPMR
+	if (strcmp(t, "dpmrrx") == 0) {
+		char from[8] = "", to[8] = "", kind = 'a';
+		uint32_t src = 0, dst = 0;
+		bool ok = arg != NULL && sscanf(arg, "%7[^,],%7[^,],%c", from, to, &kind) >= 2;
+		if (ok && kind == 'c')
+			src = (uint32_t)atoi(from);
+		else
+			ok = ok && dpmr_dial_to_id(from, &src) && dpmr_dial_to_id(to, &dst);
+		if (!ok) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.dpmr.flags = (uint8_t)(RADIO_DPMR_ON | RADIO_DPMR_RX | RADIO_DPMR_IDS | (kind == 'c' ? 0 : RADIO_DPMR_CSF) |
+			(kind == 'x' ? 0 : RADIO_DPMR_PLAYED));
+		view.dpmr.src = kind == 'c' ? DPMR_ISF_ID(src) : src;
+		view.dpmr.dst = kind == 'c' ? DPMR_ISF_ID(src) : dst;
+		view.state = RS_RX;
+		view.rssi_dbm = -84;
+		changed();
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "dpmr") == 0) {		// this radio runs dPMR
+		dpmr_radio = true;
 		return true;
 	}
 #endif

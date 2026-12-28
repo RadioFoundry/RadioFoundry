@@ -189,6 +189,38 @@ static const flow_t flows[] = {
 	{ "YSF home: a VW call", "dlmode:ysf", "ysfrx:N1ABC,12,w", "screen=home shows=VW:_N1ABC", 0, false },
 	{ "YSF home: another DG-ID", "dlmode:ysf", "ysfrx:N1ABC,12,o", "screen=home shows=Other_DG-ID:_not_played hides=N1ABC", 0, false },
 	{ "YSF home: not DN voice", "dlmode:ysf", "ysfrx:N1ABC,0,v", "screen=home shows=Not_DN_voice:_not_played", 0, false },
+#if CONFIG_DPMR
+	// dPMR: the power and channel code in the chips, the Common ID PTT calls on the talk line; a call names its
+	// addresses by their dialed numbers, a Common ID call its Common ID
+	{ "dPMR channel shows its mode", "dpmr dlmode:dpmr", "", "mode=dpmr screen=home shows=dPMR shows=CC_12 shows=CID_1 hides=No_tone hides=SQ5",
+	  0, false },
+	{ "dPMR home: a call between two numbers", "dpmr dlmode:dpmr", "dpmrrx:1234567,7654321",
+	  "screen=home shows=1234567 shows=7654321", 0, false },
+	{ "dPMR home: a Common ID call", "dpmr dlmode:dpmr", "dpmrrx:7,0,c", "screen=home shows=CID_7", 0, false },
+	{ "dPMR home: a call for another address", "dpmr dlmode:dpmr", "dpmrrx:1234567,7654321,x",
+	  "screen=home shows=Other_ID:_not_played hides=1234567", 0, false },
+	{ "dPMR channel: bandwidth is FM only", "dpmr dlmode:dpmr", "quick 8", "mode=dpmr toast=FM_only:_this_is_dPMR", 2, false },
+	// The channel editor: Mode steps on from YSF to dPMR where the radio runs it (a Common ID, the channel code
+	// from the frequency), then FM; 24-bit addressing brings the own ID's row, and a call ID is typed as a number
+	{ "E Mode: YSF to dPMR", "p25 nxdn ysf dpmr ok 5 ok down down", "ok ok ok ok",
+	  "focus=Mode shows=dPMR shows=Ch_code shows=Auto hides=DG-ID hides=Contact", 4, false },
+	{ "E Mode: dPMR to FM", "p25 nxdn ysf dpmr ok 5 ok down down", "ok ok ok ok ok", "focus=Mode shows=FM hides=Ch_code", 5, false },
+	{ "E Mode: no dPMR where the radio doesn't run it", "p25 nxdn ysf ok 5 ok down down", "ok ok ok ok", "focus=Mode shows=FM hides=dPMR",
+	  4, false },
+	{ "dPMR channel code: typed", "dpmr ok 5 ok down down ok down", "ok 2 3 ok", "focus=Ch_code shows=23 hides=Auto", 4, false },
+	{ "dPMR addressing: 24-bit has an own ID", "dpmr ok 5 ok down down ok down down", "ok down down",
+	  "focus=Own_ID hides=Common_ID", 3, false },
+	{ "dPMR addressing: a Common ID has none", "dpmr ok 5 ok down down ok down down", "down down",
+	  "focus=Squelch shows=By_ID hides=Own_ID", 2, false },
+	{ "dPMR call ID: typed", "dpmr ok 5 ok down down ok down down ok down", "ok 1 2 3 4 5 6 7 ok", "focus=Call_ID shows=1234567", 9,
+	  false },
+	{ "dPMR call ID: too short is refused", "dpmr ok 5 ok down down ok down down ok down", "ok 1 2 ok",
+	  "toast=dPMR_numbers_have_7_digits", 4, false },
+	{ "dPMR channel: saved with its block", "dpmr ok 5 ok down down ok down down ok", "long:ok", "writes=1 toast=Saved_channel_3", 1,
+	  true },
+	{ "dPMR channel: the saved one opens as it was saved", "dpmr ok 5 ok down down ok down down ok long:ok back back back", "ok 5 ok down down down down",
+	  "screen=channel focus=Addressing shows=24-bit hides=Color_code", 7, false },
+#endif
 	// The channel editor: Mode steps on from NXDN to YSF (DG-ID 00), then FM; a YSF channel has a DG-ID row and no
 	// contact or ID row (it names us by callsign)
 	{ "E Mode: NXDN to YSF", "p25 nxdn ysf ok 5 ok down down", "ok ok ok", "focus=Mode shows=YSF shows=DG-ID hides=RAN hides=Contact",

@@ -334,6 +334,11 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
 
+#if CONFIG_DPMR
+// A dPMR address as the screens show it: a Common ID's as "CID 7" ("CID all" for 255), a configured one as its dialed
+// number ("1234567", "123456*"), "All" for every station, or six hex digits where no dialed number has it
+void sb_dpmr_addr(sbuf_t *b, uint32_t id, bool csf);
+#endif
 #if CONFIG_YSF
 // A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
 // has the callsign alone)
