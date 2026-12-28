@@ -6947,6 +6947,30 @@ static void test_sfr_dualpath_rx(void)
 }
 #endif
 
+static void test_duplex_other_group_ptt(void)
+{
+	for (unsigned i = 0; i < 3; i++) {
+		dmr_call_config_t c = base_cfg();
+		c.rmo = i != 2;
+		c.tx_other_group = true;
+		setup(&c);
+		sim.repeater = c.rmo;
+		uint8_t lc[9];
+		mk_lc(lc, 0, i == 1 ? TG_TALK : 1234, 9997030);
+		rx_header(lc, 1, 1, c.rmo ? DMR_SYNC_BS : DMR_SYNC_MS, false);
+		run_ms(60);
+		CHECK(V()->phase == (i == 1 ? DMR_CALL_PHASE_RX_VOICE : DMR_CALL_PHASE_RX_BUSY));
+		dmr_call_ptt(true);
+		run_ms(10);
+		if (i == 0) {
+			CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.last_timing == DMR_TIMING_ALIGNED);
+			CHECK(V()->tx_target.id == TG_TALK);
+		} else {
+			CHECK(sim.tx_begins == 0);
+		}
+	}
+}
+
 int main(void)
 {
 	test_lc_pack();
@@ -6995,6 +7019,7 @@ int main(void)
 	test_rmo_start_stalled();
 	test_rx_call();
 	test_reply_window_uptime();
+	test_duplex_other_group_ptt();
 	test_rx_filters();
 	test_pi_header_activity();
 	test_activity_event();

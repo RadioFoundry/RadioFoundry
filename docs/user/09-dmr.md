@@ -296,6 +296,10 @@ is on, the reply window lets you answer any call you heard with **PTT**. **PTT**
 timeslot and color code, so a call heard on another one doesn't hear the reply. While digital monitor plays a call on
 the other timeslot, the channel counts as busy.
 
+On a duplex hotspot or repeater, you can transmit to the programmed talkgroup with color-code polite access
+while an unrelated clear talkgroup is muted on the receive side. This also lets you select and transmit to
+a programmed disconnect talkgroup while the previous group is still active.
+
 A repeater heard on another color code does not count as the channel's repeater. The radio still wakes the channel's
 repeater for voice or data if it has not heard it.
 

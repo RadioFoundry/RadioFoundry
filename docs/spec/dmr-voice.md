@@ -32,6 +32,10 @@ A) beside the channel's (`cc`, `ts`), which PTT always uses.
 
 A call that doesn't pass is shown as busy ("not played") while it lasts, and counts for polite channel access.
 
+On a programmed conventional repeater channel, color-code polite access allows a preset group call when the
+only received call is a clear group outside the channel's listen rules. The transmission stays aligned to the
+selected slot. Other polite-access restrictions, including recent repeater data, still apply.
+
 A voice LC header or terminator whose RS(12,9) check fails is not taken. With the channel's Accept invalid CRC
 (`dmr_listen_filter_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md) 7.3.3) it is taken when the same
 9 LC octets are among the last 12 different ones that failed (`core/fec/rx_seen.h`): a system that sends every LC that
