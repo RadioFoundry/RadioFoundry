@@ -4708,8 +4708,9 @@ static void test_dmr_one_shot_slot(void)
 	// The chosen target's own row: an ordinary transmission
 	focus_net(NET1);
 	CHECK(sent_to(4000, 1) && !d->one_shot);
-	// No override: the channel's slot
+	// No override: the channel's slot, outside a reply window
 	pick_net(NET2);
+	CHECK(!d->reply_active);
 	focus_net(NETANY);
 	CHECK(sent_to(4000, 1) && d->one_shot && target_is(NETANY, "Net any", 1));
 	one_shot_over();
@@ -4748,6 +4749,29 @@ static void test_dmr_one_shot_slot(void)
 	CHECK(sent_to(4000, 1) && d->ts == 1);
 	req(RREQ_DMR_FOCUS, 0);
 #endif
+	// Answering through a contact without an override stays on the slot the call was heard on: the channel is on
+	// timeslot 1 and its default contact on 2, where TG 201 (no override) and a private caller are heard
+	dmr_start(true);
+	net_contacts();
+	extra[2] = (contact_t){ "Net any", 5000, CONTACT_PRIVATE, 0 };
+	chans[4].contact = NET2;
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	run(20);
+	CHECK(d->target_id == 4000 && d->ts == 2);
+	for (int priv = 0; priv < 2; priv++) {
+		uint32_t id = priv ? 5000 : 201;
+		burst_ts = 2;
+		hear_call(!priv, priv ? d->own_id : 201, priv ? 5000 : 9993001, 2, 1, true);
+		burst_ts = 0;
+		run(200);
+		CHECK(d->reply_active && d->target_id == id && d->ts == 2);
+		req2(RREQ_DMR_FOCUS, (int32_t)(id | (priv ? 1u << 24 : 0)), priv ? NETANY : 1);
+		CHECK(sent_to(id, 2) && !d->one_shot);
+		one_shot_over();
+	}
+	chans[4].contact = 1;
+	net_contacts();
 	// The stood-in talkgroup is heard on the one-shot's slot only (#1814): through a repeater, a call to it on slot 1
 	// isn't heard while a one-shot runs on slot 2
 	dmr_start(true);

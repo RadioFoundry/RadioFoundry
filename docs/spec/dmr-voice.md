@@ -73,7 +73,8 @@ PTT sends to, in order:
    (`radio_req_dmr_focus` carries its index) uses that contact's timeslot override, read at PTT down while the index
    still holds the same ID and kind; otherwise the one-shot uses the channel's slot. The Quick settings timeslot beats
    the override, and the VFO ignores it. For such a row, "where PTT goes already" means the same ID, kind and slot, so
-   the same talkgroup on the other slot starts a one-shot. The target the one-shot stands
+   the same talkgroup on the other slot starts a one-shot. The exception is a contact without an override while a
+   reply window runs for its ID and kind: PTT is not a new one-shot and answers on the slot in force. The target the one-shot stands
    in for (the chosen or the channel's talk target, never a reply target), when a talkgroup, is still heard meanwhile
    on the one-shot's timeslot only (#1814). When the contact's override puts the one-shot on the other slot, that
    talkgroup is not heard until the reply window ends: the radio does not receive both slots. A call played meanwhile starts its own reply window (item 1),

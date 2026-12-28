@@ -3014,8 +3014,9 @@ static void one_shot_start(radio_sm_t *sm)
 		}
 	}
 	uint8_t now_ts = slot_with(sm, sm->one_shot ? sm->one_shot_ts : sm->manual ? sm->manual_ts : sm->talk_ts);
+	// An answer stays on the slot in force, as for a row without a contact, unless the contact has an override
 	if (same_dmr_target(cv->tx_target.id, cv->tx_target.private_call, sm->focus_id, sm->focus_private) &&
-			(sm->focus_contact == 0 || slot_with(sm, ts) == now_ts)) {
+			(sm->focus_contact == 0 || (ts == 0 && cv->reply_active) || slot_with(sm, ts) == now_ts)) {
 		if (sm->one_shot) {
 			sm->one_shot_until = 0;
 		}
