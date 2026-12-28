@@ -269,7 +269,7 @@ bool dmrDataUdpCompress(uint16_t srcPort, uint16_t dstPort);
 #define DMR_UDPC_ID_GROUP			2
 #define DMR_UDPC_IDS(said, daid)	((uint8_t)(((said) << 4) | (daid)))
 int dmrDataCompressUDPHeader(uint16_t ipId, uint8_t ids, uint16_t srcPort, uint16_t dstPort, uint8_t out[DMR_UDPC_HEADER_MAX]);
-// The user data of an IP packet (layer 4 from l4) in the module's IP buffer, from DMR ID src to dst (group: a
+// The user data of an IP packet (layer 4 from l4) in the module's packet buffer, from DMR ID src to dst (group: a
 // talkgroup) with the IP addresses srcIp and dstIp. With the compressed header (SAP 3) when compress is set, it is UDP
 // with a consistent length, and both addresses are ones a receiver rebuilds from the IDs (dmrDataIdAddress(false, src)
 // or dmrDataPeripheralAddress(src); dmrDataIdAddress(group, dst) or, to a radio, dmrDataPeripheralAddress(dst)); else

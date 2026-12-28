@@ -24,8 +24,8 @@
 DMR_DATA_BUFFER dmrDataPacket_t dmrDataRxPacket;
 
 static uint16_t ipIdentification = 0;
-// The packet being built, in the radio task: encodeUDP and dmrDataEncodeIP put the user data here, and the burst builders
-// pad, encrypt and check it where it is, then copy it into the bursts
+// The packet being built, in the radio task: encodeUDP, dmrDataEncodeIP, dmrDataBuildTMS and dmrDataBuildEtsiText put the
+// user data here, and the burst builders pad, encrypt and check it where it is, then copy it into the bursts
 DMR_DATA_BUFFER static uint8_t txPacket[DMR_DATA_MAX_PACKET];
 
 // RX reassembly state
@@ -856,6 +856,8 @@ int dmrDataBuildUDP(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, ui
 }
 
 #if CONFIG_DMR_TMS
+_Static_assert(20 + DMR_TMS_UDP_MAX <= IP_PDU_MAX, "the longest text's packet fits the packet buffer");
+
 // Motorola TMS simple text message: length, header (0xA0, or 0xE0 to request an ACK), no address,
 // sequence number, encoding, then the text as UTF-16LE
 static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tms)
@@ -883,7 +885,7 @@ static int tmsUdp(uint8_t *l4, int length)
 int dmrDataBuildTMS(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t seq, bool ackRequested,
 						uint8_t blockType, int preambles, dmrBurst_t *out, int maxBursts)
 {
-	DMR_DATA_BUFFER static uint8_t tms[6 + (2 * 140)];
+	uint8_t *tms = &txPacket[20 + 8];// where encodeUDP puts it with the full header, or moves it down from
 	int length = tmsText(text, seq, ackRequested, tms);
 
 	return dmrDataBuildUDP(group, dst, src, DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS, tms, length, blockType, preambles, out, maxBursts);

@@ -181,6 +181,30 @@ static void testTMSRates(void)
 	}
 }
 
+// The text is encoded where the packet is built: the longest one arrives whole behind the full header, where it stays
+// put, and behind the compressed one, where it moves down over itself
+static void testTMSInPlace(void)
+{
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	char text[141];
+
+	for (int i = 0; i < 140; i++) text[i] = (char)('!' + (i * 7) % 90);
+	text[140] = 0;
+	for (int c = 0; c < 2; c++)
+	{
+		dmrDataUDP_t udp;
+		dmrDataTMS_t tms;
+
+		dmrDataSetUdpCompression(c ? DMR_UDPC_ALL : DMR_UDPC_OFF);
+		int n = dmrDataBuildTMS(false, 235, 9997008, text, 3, false, DMR_TYPE_RATE_3_4, 0, bursts, DMR_DATA_MAX_BURSTS);
+		CHECK(n > 0 && feed(bursts, n) == DMR_DATA_RX_PACKET);
+		CHECK(dmrDataRxPacket.sap == (c ? DMR_SAP_UDPIP_COMPRESSION : DMR_SAP_IP));
+		CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && udp.length == 6 + 2 * 140);
+		CHECK(dmrDataDecodeTMS(udp.payload, udp.length, &tms) && strcmp(tms.text, text) == 0);
+	}
+	dmrDataSetUdpCompression(DMR_UDPC_AUTO);
+}
+
 // Any IP protocol: built from layer 4, received back unchanged; a UDP checksum is right for the CAI addresses
 static void testIPPackets(void)
 {
@@ -1875,6 +1899,7 @@ int main(void)
 	testPadding(DMR_TYPE_RATE_3_4);
 	testPadding(DMR_TYPE_RATE_1);
 	testTMSRates();
+	testTMSInPlace();
 	testIPPackets();
 	testRawPacket();
 	testTMSAck();
