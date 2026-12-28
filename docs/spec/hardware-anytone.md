@@ -319,6 +319,8 @@ after it (`578UV2AV100`). A name counts only at the start of a string, and names
 With no name found, a side goes by its RF chips. A QA4818N behind a WX4818N LO is set up as a PLUS, with the PLUS's IF
 and values; any other side as the other models, so a WX4818N transceiver has 49.95 / 46.35 and a QA4818N 38.85 / 38.55.
 The diagnostics' last line and the support info show the name and the IFs in use (`578UV2A IF 49.95/46.35`).
+The debug link's `board` section has one key of the radio's own, `board.sct_tx_early`: transmissions ended by the
+baseband's burst line ([modem-sct.md](modem-sct.md) section 5).
 
 ### Standby (AT-D578UV)
 
