@@ -1333,6 +1333,10 @@ static void rx_voice_step(void)
 			s.rv[i].voiced = true;
 			s.st.rx_voice++;
 			emit(DMR_EV_BURST_RX, b.ts, s.rv[i].slot_n, &b);
+			// The chip reports no slot while it plays a call, and its voice isn't frames: each burst is its slot's
+			// tick, or what waits for that slot (a Tier III disconnect sent mid call) waits for the call's end
+			if (s.sync == DMR_SYNC_BS && cach_on_air())
+				slot_tick(b.ts, true);
 		}
 		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (vf_slot(i) ? VF_RX_WAIT_MS : 0)) {
 			s.rv[i].next_ms = s.now + SCT_DMR_SLOT_MS;	// fell behind (a stalled task): no burst storm

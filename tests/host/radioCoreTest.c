@@ -15162,6 +15162,8 @@ static void test_t3_phone_call(void)
 	t3_csbk_rx(&g, 1);
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_TX);	// answered: the mic waits for a press
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.requesting && sm.view.t3.in_private);	// Back on Home ends it, not a cancel
 	req(RREQ_PTT, 1);
 	run(300);
 	CHECK(sm.view.state == RS_TX);
@@ -15180,6 +15182,16 @@ static void test_t3_phone_call(void)
 	burst_ts = 0;
 	run(500);
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_RX);
+	// PTT while the far end talks: keyed over it, as on a telephone (the inbound is the radio's)
+	burst_ts = 2;
+	hear_call(false, T3_OWN, T3_ID_PSTNI, 2, 1, false);
+	CHECK(sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	burst_ts = 0;
+	run(1000);
 	unsigned maints = t3_sent(T3_OP_P_MAINT);
 	req(RREQ_T3, RADIO_T3_END);
 	run(600);

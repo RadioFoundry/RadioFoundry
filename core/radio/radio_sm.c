@@ -2194,6 +2194,14 @@ static void dmr_configure(radio_sm_t *sm)
 	if (sm->t3_on) {
 		ts_override = 0;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	// A telephone call: the far end's voice comes down the outbound only, the inbound is ours, so PTT talks over it
+	// as on a telephone (another radio's call shares our inbound: polite there)
+	if (sm->t3_on && t3m.state == T3_FOLLOW && !t3m.call.group &&
+	    (t3_is_gateway(t3m.call.src) || t3_is_gateway(t3m.call.dst))) {
+		cfg.access = DMR_ACCESS_IMPOLITE;
+	}
+#endif
 #endif
 	cfg.ts = ts_override != 0 ? ts_override : (ch->timeslot == 2 ? 2 : 1);
 	cfg.rmo = ch->tx_hz != 0 && ch->rx_hz != ch->tx_hz && !ch->dmo;
