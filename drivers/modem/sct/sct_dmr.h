@@ -252,6 +252,9 @@ typedef struct {
 #define SCT_DMR_SPK_SWITCHES	2
 // A call cut this soon before the stack ends its own still has the receiver restarted (rx_call_ended)
 #define SCT_DMR_REJOIN_MS	1000
+// After a slot's sync loss beside a call on the other slot (slot_sync), this long the lost call's terminators under the
+// other slot's label are taken as its own (rx_frame); each one starts it again
+#define SCT_DMR_OTHER_LC_MS	2000
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
 // about 120 ms
 #define SCT_DMR_START_WAIT_MS	1000

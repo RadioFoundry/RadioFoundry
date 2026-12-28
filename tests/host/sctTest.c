@@ -2753,6 +2753,213 @@ static void test_dmr_rx_slot_sync(void)
 	m->stop();
 }
 
+// The slot of the first terminator the stack got from event from on, -1 none
+// Bursts with an LC among the events since nev = 0
+static int lc_events(void)
+{
+	int n = 0;
+
+	for (int i = 0; i < nev && i < EV_MAX; i++)
+		n += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].lc_valid;
+	return n;
+}
+
+static int term_ts_since(int from)
+{
+	for (int i = from; i < nev && i < EV_MAX; i++)
+		if (evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_TERMINATOR_LC)
+			return ev_bursts[i].ts;
+	return -1;
+}
+
+// Through a repeater with slot_sync, after slot 1's sync loss beside slot 2's call, slot 1's call's terminators can come
+// labeled slot 2: they go up in slot 1 and slot 2's call goes on, through the repeats; its other LCs so labeled are
+// dropped. Without the loss, once its window is over, after slot 1's call comes back or a restart, such a terminator is
+// slot 2's, as labeled
+static void test_dmr_rx_other_term(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 3, 0, 0, 0x00, 0x27, 0x06,
+			     0x00, 0x27, 0x0F };
+	uint8_t hdr2[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+	// Slot 1's call's terminator and superframe LC, labeled slot 2
+	uint8_t term1[16] = { 0x43, DMR_BURST_TERMINATOR_LC | SCT_PROP_TS2, 9, 3, 0, 0, 0x00, 0x27, 0x06, 0x00, 0x27,
+			      0x0F };
+	uint8_t emb1[16] = { 0x43, SCT_PROP_VOICE | SCT_PROP_TS2, 9, 3, 0, 0, 0x00, 0x27, 0x06, 0x00, 0x27, 0x0F };
+	static const uint8_t lost1[] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST };
+	sct_dmr_port_t ps = port;
+	ps.slot_sync = true;
+
+	for (int lost = 0; lost < 2; lost++) {
+		sct_dmr_init(&ps);
+		nsent = nev = 0;
+		fake_now = 0;
+		CHECK(m->start(&cfg, on_event, NULL));
+		m->configure(&rmo);
+		chip_packet(hdr1, 14, 0x30, 100);
+		chip_packet(hdr2, 12, 0x30, 200);
+		sct_dmr_poll(250);
+		sct_dmr_poll(310);
+		if (lost)
+			chip_packet(lost1, sizeof(lost1), 0x30, 320);	// the same ms as the first terminator
+		int from = nev;
+		chip_packet(term1, 12, 0x30, 320);
+		CHECK(term_ts_since(from) == (lost ? 1 : 2));
+		int n = nev;
+		uint32_t t = 350;
+		for (; t <= 700; t += 60)
+			sct_dmr_poll(t);
+		CHECK(lost ? voice_since(n, 2) > 0 : voice_since(n, 2) == 0);
+		if (!lost) {
+			m->stop();
+			continue;
+		}
+		// Its repeats through the hang, past the window from the loss: each one counts as the loss again. A
+		// moved one gives neither slot a tick: its time is no slot's
+		for (int i = 0; i < 40; i++, t += 60) {
+			nev = 0;
+			keep_ticks = true;
+			chip_packet(term1, 12, 0x30, t);
+			keep_ticks = false;
+			CHECK(term_ts_since(0) == 1 && count_ev(DMR_EV_SLOT_TICK) == 0);
+			sct_dmr_poll(t + 30);
+		}
+		// Its superframe LCs so labeled are dropped, and its terminators still go to slot 1
+		for (int i = 0; i < 4; i++) {
+			nev = 0;
+			chip_packet(emb1, 12, 0x30, t);
+			CHECK(lc_events() == 0);
+			for (uint32_t e = t + 360; t < e; t += 60)
+				sct_dmr_poll(t);
+		}
+		CHECK(voice_since(0, 1) == 0 && voice_since(0, 2) > 0);
+		nev = 0;
+		chip_packet(term1, 12, 0x30, t);
+		CHECK(term_ts_since(0) == 1);
+		// Slot 2's call ends on its own terminator: the lost call's terminators still go to slot 1, and its
+		// superframe LC starts no call on slot 2
+		static const uint8_t term2[16] = { 0x43, DMR_BURST_TERMINATOR_LC | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09,
+						   0x2F, 0x60, 0x5C };
+		nev = 0;
+		chip_packet(term2, 12, 0x30, t);
+		CHECK(term_ts_since(0) == 2);
+		for (int i = 0; i < 5; i++, t += 60) {
+			nev = 0;
+			chip_packet(term1, 12, 0x30, t);
+			CHECK(term_ts_since(0) == 1);
+			sct_dmr_poll(t + 30);
+		}
+		nev = 0;
+		chip_packet(emb1, 12, 0x30, t);
+		CHECK(lc_events() == 0);
+		for (int i = 0; i < 4; i++, t += 60)
+			sct_dmr_poll(t);
+		CHECK(voice_since(0, 1) == 0 && voice_since(0, 2) == 0);
+		// The window over: as labeled, slot 2's
+		for (uint32_t end = t + SCT_DMR_OTHER_LC_MS; t <= end; t += 60) {
+			nev = 0;
+			sct_dmr_poll(t);
+		}
+		nev = 0;
+		chip_packet(term1, 12, 0x30, t);
+		CHECK(term_ts_since(0) == 2);
+		for (t += 30; t <= 30000; t += 60) {
+			nev = 0;
+			sct_dmr_poll(t);
+		}
+		CHECK(voice_since(0, 2) == 0);
+		// A loss again, and the stack ending its call on slot 1 (rx_call_ended: the receiver starts over): slot 2's
+		// call comes back, and slot 1's terminators labeled slot 2 still go to slot 1
+		chip_packet(hdr1, 14, 0x30, t);
+		chip_packet(hdr2, 12, 0x30, t + 30);
+		t += 60;
+		sct_dmr_poll(t);
+		chip_packet(lost1, sizeof(lost1), 0x30, t);
+		t += 390;
+		sct_dmr_poll(t);
+		m->rx_call_ended();
+		static const uint8_t hdr2s[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2,
+						   9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+		t += 60;
+		chip_packet(hdr2s, 14, 0x30, t);
+		t += 120;
+		nev = 0;
+		chip_packet(term1, 12, 0x30, t);
+		CHECK(term_ts_since(0) == 1);
+		for (uint32_t e = t + 6000; t < e; t += 60) {
+			nev = 0;
+			sct_dmr_poll(t);
+		}
+		// A loss again; slot 2's call ends, then the whole receiver's sync is lost and found again: still slot 1's
+		chip_packet(hdr1, 14, 0x30, t);
+		chip_packet(hdr2, 12, 0x30, t + 30);
+		t += 60;
+		sct_dmr_poll(t);
+		chip_packet(lost1, sizeof(lost1), 0x30, t);
+		t += 60;
+		chip_packet(term2, 12, 0x30, t);
+		t += 60;
+		chip_packet(lost1, sizeof(lost1), 0x30, t);
+		t += 60;
+		chip_packet(hdr2s, 14, 0x30, t);
+		t += 60;
+		nev = 0;
+		chip_packet(term1, 12, 0x30, t);
+		CHECK(term_ts_since(0) == 1);
+		for (uint32_t e = t + 6000; t < e; t += 60) {
+			nev = 0;
+			sct_dmr_poll(t);
+		}
+		// Slot 2 carrying the same call as slot 1 (one talkgroup on both): slot 2's own terminator ends it, and ends
+		// the window, as the two can't be told apart
+		static const uint8_t hdr2same[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 3, 0, 0, 0x00,
+						      0x27, 0x06, 0x00, 0x27, 0x0F };
+		chip_packet(hdr1, 14, 0x30, t);
+		chip_packet(hdr2same, 12, 0x30, t + 30);
+		t += 60;
+		sct_dmr_poll(t);
+		chip_packet(lost1, sizeof(lost1), 0x30, t);
+		t += 60;
+		nev = 0;
+		chip_packet(term1, 12, 0x30, t);
+		CHECK(term_ts_since(0) == 2);
+		t += 60;
+		nev = 0;
+		chip_packet(term1, 12, 0x30, t);
+		CHECK(term_ts_since(0) == 2);
+		for (uint32_t e = t + 6000; t < e; t += 60) {
+			nev = 0;
+			sct_dmr_poll(t);
+		}
+		// A loss again; slot 1's call coming back on its own label ends the window, and so does a receiver restart
+		for (int r = 0; r < 2; r++) {
+			chip_packet(hdr1, 14, 0x30, t);
+			chip_packet(hdr2, 12, 0x30, t + 30);
+			t += 60;
+			sct_dmr_poll(t);
+			chip_packet(lost1, sizeof(lost1), 0x30, t);
+			if (r == 0)
+				chip_packet(hdr1, 14, 0x30, t + 30);
+			else
+				m->rx_restart();
+			t += 60;
+			if (r == 1) {
+				chip_packet(hdr2s, 14, 0x30, t);	// in sync again, slot 2's call
+				t += 60;
+			}
+			nev = 0;
+			chip_packet(term1, 12, 0x30, t);
+			CHECK(term_ts_since(0) == 2);
+			for (uint32_t e = t + 6000; t < e; t += 60) {
+				nev = 0;
+				sct_dmr_poll(t);
+			}
+		}
+		m->stop();
+	}
+}
+
 // LCs among the bursts the stack got from event from on
 static int lcs_since(int from)
 {
@@ -7099,6 +7306,7 @@ int main(void)
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_slot_sync();
+	test_dmr_rx_other_term();
 	test_dmr_rx_call_ended();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();
