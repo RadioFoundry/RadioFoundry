@@ -303,7 +303,8 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    burst's fall. So the engine sends the terminator by the burst line, not in its slot: at once when
    `SCT_DMR_TERM_BURSTS` (3) or more falls are left to the end of its burst, which is 120 ms or more before it, less the
    few ms by which a board's count runs behind the line. With fewer left it waits for the next superframe, at most
-   `SCT_DMR_TERM_HOLD_MS`. Its burst is then known, and that burst's fall ends the call. The count can be off when a
+   `SCT_DMR_TERM_HOLD_MS`. When the voice bursts taken since the voice's start don't fill a whole superframe, it waits
+   for its slot first. Its burst is then known, and that burst's fall ends the call. The count can be off when a
    frame with a burst of its own was refused, when a frame before the voice, or the voice's start, went more than
    `SCT_DMR_LATE_MS` behind the first frame's 60 ms grid, or when a chip that answers frames with 43 00 still owes one
    (ACK 0x0A for a frame doesn't count): the terminator then goes in its slot, and ACK 0x0A ends the call (`tx_early`
