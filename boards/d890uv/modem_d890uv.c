@@ -245,6 +245,7 @@ static const sct_dmr_port_t port = {
 	.tx_aux_ok = sct3288_tx_aux_ok,
 	.call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },	// bytes 2-3: every header repeat reported (the voice count starts from the last)
 	.report_field = 0xFF,
+	.slot_sync = true,	// NEW_EVENT 8 and 17: sync lost per slot (byte 1 bit 6 of call_option)
 	.no_own_id = true,
 	.rx_ready = CR_READY,
 	.rx_settle_ms = 14,
