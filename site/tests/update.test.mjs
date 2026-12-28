@@ -464,6 +464,13 @@ test("a reply without off= (too long for it) still names the preset and the star
 	assert.ok(s.on.has("LANG_DEFAULT_ES"));
 });
 
+test("dPMR's token in features= counts as its switch, DPMR", () => {
+	const rels = [{ version: "1", variant: "full", git: "aaaa111", git_time: 900, features: "A,DPMR" }];
+	const radio = { ...RADIO, config: { full: ["A", "DPMR"] } };
+	const cur = currentBuild(probe({ git: "aaaa111" }, "A,DPMR_ADDR"), radio, rels, ["A", "DPMR"]);
+	assert.deepEqual([cur.kind, cur.preset, [...cur.on].sort()], ["preset", "full", ["A", "DPMR"]]);
+});
+
 test("a custom build whose off= didn't fit is never taken for a preset, however well features= fits one", () => {
 	const version = { git: "aaaa111", git_time: "1000", preset: "custom" };
 	for (const rels of [RELEASES, []]) {
