@@ -3221,6 +3221,39 @@ static void test_dmr_data_ptt_held(void)
 	req(RREQ_ZONE_POS, 0);
 }
 
+// A conventional repeater channel on a trunked site's carrier, the CACH short LC naming it (docs/spec/dmr-modem.md
+// 1.7): PTT refused with its own reason and the deny tone, the arming released; data is refused too
+static void test_dmr_trunked_site(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = 433500000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	sim.repeater = true;
+	run(300);
+	CHECK(sm.view.dmr.rmo && sm.view.dmr.repeater_up && sm.view.data_deny == TXDENY_NONE);
+	uint32_t slc = ((uint32_t)DMR_SLCO_C_SYS_PARMS << 24) | 0x123456u;
+	sim_short_lc(slc, dmrShortLcCrc8(slc));
+	run(100);
+	CHECK(sm.view.data_deny == TXDENY_TRUNKED_SITE);
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	int off0 = hw.tx_off_calls;
+	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNKED_SITE && sim.tx_begins == 0);
+	CHECK(hw.tx_off_calls == off0 + 1 && !hw.keyed);
+	beep_get_stats(&b1);
+	CHECK(b1.played > b0.played && b1.last == BEEP_TX_DENY);	// not quiet like a busy channel: nothing to hear
+	req(RREQ_PTT, 0);
+	run(20);
+	CHECK(sm.view.state != RS_TX_DENIED);
+	sim.repeater = false;
+	chans[4].tx_hz = chans[4].rx_hz;
+	req(RREQ_ZONE_POS, 0);
+	run(600);
+}
+
 static void test_dmr_denied(void)
 {
 	// Polite access: a call on our slot and color code refuses PTT, and the arming is released
@@ -16888,6 +16921,7 @@ int main(void)
 	test_vfo_copy_dmr();
 	test_dmr_narrow_filter();
 	test_dmr_denied();
+	test_dmr_trunked_site();
 	test_dmr_data_ptt_held();
 	test_dmr_rpt_ticks_alone();
 	test_dmr_wake_leds();

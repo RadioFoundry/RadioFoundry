@@ -34,6 +34,8 @@ TS 102 361-2 (voice and generic services). Section and table numbers below are T
   that sends its control channel with another CRC or framing fails the standard CRC checks and is never confirmed as
   a TSCC (section 9.2 checks this on recordings).
 - On a trunked system the radio transmits only the access side (section 7) and the calls it is granted.
+- No conventional call keys onto a TSCC: a conventional channel that hears one refuses PTT, built with or without this
+  engine ([dmr-modem.md 1.7](dmr-modem.md#17-channel-access-ts-102-361-1-clauses-5216-and-52225)).
 - Authentication only as section 7.10 gives it: with a key K, the radio answers a challenge and checks the TSCC's
   answer to its own; without one, a challenge is answered "not supported".
 

@@ -2269,6 +2269,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// A trunked system: both slots on the control channel; on a payload channel the engine chose the call, so it
 	// plays whatever its talkgroup, and PTT talks to it
 	if (sm->t3_on) {
+		cfg.trunked = true;		// its control channel is ours to use, not a busy channel
 		cfg.own_id = t3s.cfg.own_id;	// the system's ID: calls to it, and the source of ours
 		cfg.both_slots = sm->t3_both;
 		// Digital monitor follows every grant (t3_monitor), not every burst: the call plays on its own slot and the
@@ -2643,6 +2644,7 @@ static uint8_t dmr_deny_reason(uint8_t err)
 	case DMR_TX_ERR_CEASED: return TXDENY_CEASED;
 	case DMR_TX_ERR_CRYPT: return TXDENY_AES_KEY;
 	case DMR_TX_ERR_MODEM_FAULT: return TXDENY_MODEM_FAULT;
+	case DMR_TX_ERR_TRUNKED: return TXDENY_TRUNKED_SITE;
 	default: return TXDENY_NO_DMR;
 	}
 }
@@ -3208,6 +3210,13 @@ static uint8_t data_deny(const radio_sm_t *sm)
 	}
 	if (sm->view.dmr.own_id == 0) {
 		return TXDENY_NO_ID;
+	}
+	bool impolite = false;
+#if CONFIG_DMR_EMERGENCY
+	impolite = dmr_emergency_in_progress();
+#endif
+	if (dmr_call_view()->tscc && !impolite) {
+		return TXDENY_TRUNKED_SITE;	// as PTT: a trunked site's control channel on a conventional channel
 	}
 #if CONFIG_DMR_ROAMING
 	if (roam_searching(&sm->roam)) {
