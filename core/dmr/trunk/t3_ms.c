@@ -573,6 +573,7 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
 	ms->idle_ms = 0;
+	ms->talked = false;
 	ms->asleep = false;
 	ms->st.followed++;
 	tune(ms, now, &ch, g->slot, true);
@@ -2849,15 +2850,24 @@ void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot)
 	}
 }
 
-// Idles keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS whose P_CLEAR the radio missed (it was
-// talking) may send them on that slot for good
+// Idles keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS that cleared the call while the radio talked
+// (its P_CLEAR not heard) may send them on that slot for good. A telephone call has no hang: idles between overs
 void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
 		ms->last_act_ms = now;
-		if (ms->idle_ms == 0) {
+		if (ms->idle_ms == 0 && ms->talked && !t3_is_gateway(ms->call.src) && !t3_is_gateway(ms->call.dst)) {
 			ms->idle_ms = now != 0 ? now : 1u;
 		}
+	}
+}
+
+void t3_ms_talking(t3_ms_t *ms, uint32_t now)
+{
+	if (ms->state == T3_FOLLOW) {
+		ms->last_act_ms = now;
+		ms->idle_ms = 0;
+		ms->talked = true;
 	}
 }
 

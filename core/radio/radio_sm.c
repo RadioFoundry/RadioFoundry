@@ -1021,6 +1021,7 @@ static void reply_cancel(radio_sm_t *sm)
 {
 	dmr_call_reply_cancel();
 #if CONFIG_DMR_TRUNK
+	sm->t3_reply_skip = true;	// a call followed now doesn't open it again (t3_reply_tick)
 	if (sm->t3_reply != 0) {
 		sm->t3_reply = 0;
 		sm->dmr_serial = dmr_call_view()->serial - 1u;
@@ -5032,6 +5033,8 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		}
 		sm->t3_leave_to = to | (group ? T3_LEAVE_GROUP : 0u);
 		sm->t3_leave_ret = (uint8_t)t3m.st.returns;
+		sm->t3_reply = 0;	// the call left is no reply target
+		sm->t3_reply_skip = true;
 		uint32_t left = t3m.call.group ? t3m.call.dst : 0u;
 		t3_ms_end_call(&t3m, now_ms);
 		t3m.left_dst = left != 0 ? left : t3m.left_dst;	// its late-entry grants don't take the radio back meanwhile
@@ -5176,6 +5179,13 @@ static void t3_emergency_tick(uint32_t now_ms)
 
 // Each radio tick while a system is selected: the slots since the last tick, then the engine's actions
 #if CONFIG_DMR_TRUNK_TX
+// Whole seconds left in the window, rounded up; 0 once it ran out (held while PTT's request is out)
+static uint8_t t3_reply_left_s(const radio_sm_t *sm, uint32_t now_ms)
+{
+	int32_t left = (int32_t)(sm->t3_reply_until - now_ms);
+	return left > 0 ? (uint8_t)((uint32_t)(left + 999) / 1000u) : 0u;
+}
+
 // Home shows the trunked reply window as the stack's: its target and the seconds left
 static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -5187,21 +5197,27 @@ static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
 	d->target_private = (sm->t3_reply & T3_LEAVE_GROUP) == 0;
 	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
 	d->reply_active = true;
-	d->reply_s = (uint8_t)((sm->t3_reply_until - now_ms + 999u) / 1000u);
+	d->reply_s = t3_reply_left_s(sm, now_ms);
 }
 
 // The reply window on a trunked system: the stack's is off (PTT in a call talks to that call), so the other party of
 // a call followed (to the radio, or a talkgroup's) is PTT's target for the window after the call. Our own call to
-// that target starts it again; ours to another ends it
+// that target starts it again; ours to another ends it. Not a broadcast or all-unit call (no reply goes there), nor
+// a gateway's (a call back would dial the last digits), nor a call whose window was ended or that PTT left
 static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	const t3_call_t *c = &t3m.call;
 	if (t3m.state == T3_FOLLOW) {
-		if (c->data || c->als) {
+		if (c->data || c->als || sm->t3_reply_skip) {
 			return;
 		}
 		bool mine = c->src == t3s.cfg.own_id || (t3s.cfg.reg_id != 0 && c->src == t3s.cfg.reg_id);
-		uint32_t party = (c->group || mine ? c->dst : c->src) | (c->group ? T3_LEAVE_GROUP : 0u);
+		uint32_t id = c->group || mine ? c->dst : c->src;
+		uint32_t party = id | (c->group ? T3_LEAVE_GROUP : 0u);
+		bool answerable = c->op != T3_OP_BTV_GRANT && !(c->group && id >= T3_ID_ALLMSIDL) && !t3_is_gateway(id);
+		if (!c->ours && !answerable) {
+			return;
+		}
 		if (!c->ours || party == sm->t3_reply) {
 			if (sm->t3_reply_until != 0) {
 				sm->dmr_serial = dmr_call_view()->serial - 1u;	// the window shown waits for the call's end
@@ -5215,6 +5231,7 @@ static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 		}
 		return;
 	}
+	sm->t3_reply_skip = false;
 	if (sm->t3_reply == 0) {
 		return;
 	}
@@ -5225,13 +5242,13 @@ static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 		if (w == 0) {
 			sm->t3_reply = 0;
 		}
-	} else if ((int32_t)(now_ms - sm->t3_reply_until) >= 0) {
-		sm->t3_reply = 0;
+	} else if ((int32_t)(now_ms - sm->t3_reply_until) >= 0 && !sm->t3_ptt_wait && t3m.ax.state == T3_AX_IDLE) {
+		sm->t3_reply = 0;	// not while PTT's request is out: its grant starts the window again
 		sm->dmr_serial = dmr_call_view()->serial - 1u;	// the stack's target again at the next tick
 		changed(sm);
 		return;
 	}
-	uint8_t left = (uint8_t)((sm->t3_reply_until - now_ms + 999u) / 1000u);
+	uint8_t left = t3_reply_left_s(sm, now_ms);
 	if (sm->t3_reply != 0 && (!sm->view.dmr.reply_active || sm->view.dmr.reply_s != left)) {
 		t3_reply_view(sm, now_ms);
 		changed(sm);
@@ -5301,7 +5318,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	// call's activity (TV_Inactive would otherwise pull it back to the control channel mid-sentence). Not only on a
 	// tick: a modem whose slot timing comes from received frames gives none while it transmits
 	if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
-		t3_ms_activity(&t3m, now_ms, sm->view.ch.timeslot);
+		t3_ms_talking(&t3m, now_ms);
 	}
 
 	if (n != 0 && t3m.state != T3_FOLLOW) {

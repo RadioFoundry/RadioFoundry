@@ -14954,42 +14954,174 @@ static void test_t3_reply_window(void)
 	CHECK(t3_rand_since(from, T3_SK_TG_VOICE, &q) && q.u.rand.dst == T3_TG);
 	req(RREQ_PTT, 0);
 	t3_site_run(6000);
-	req(RREQ_T3, RADIO_T3_STOP);
-	run(100);
-	sim.repeater = false;
-}
 
-// A P_CLEAR missed while the radio talked: the slot then carries only idle bursts. They keep the call through a hang,
-// but only idles for T3_IDLE_MAX_MS take the radio back to the TSCC, not the call's 5 minute ceiling
-static void test_t3_idle_slot(void)
-{
-	const uint32_t caller = 1000002u;
-	dmr_start(true);
-	sim.repeater = true;
-	t3_stage_start();
-	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
-	g.u.grant.lpcn = 1;
-	g.u.grant.slot = 2;
+	// A talk target picked during the call ends the window before it opens: PTT goes to the pick
+	t3_site_run(600);
 	g.u.grant.dst = T3_OWN;
 	g.u.grant.src = caller;
 	t3_csbk_rx(&g, 1);
 	run(200);
 	CHECK(radio_t3v.state == T3_FOLLOW);
-	burst_ts = 2;
-	hear_call(false, T3_OWN, caller, 2, 1, true);
-	burst_ts = 0;
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | 1000003u));
+	run(200);
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = caller;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(!d->reply_active && sm.t3_reply == 0);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == 1000003u);
+	req(RREQ_PTT, 0);
+	t3_site_run(6000);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+
+	// A broadcast call opens no window: nobody answers one
+	g.op = T3_OP_BTV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = caller;
+	t3_site_run(600);
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	c.u.clear.group = true;
+	c.u.clear.dst = T3_TG;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active && sm.t3_reply == 0);
+	c.u.clear.group = false;
+	g.op = T3_OP_PV_GRANT;
+
+	// A 2 s window held while the call back rings: its grant starts the window again
+	ui_svc_apply(UI_SET_REPLY_S, 2);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = caller;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = caller;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(300);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == caller);
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };	// the called radio rings
+	a.u.ack.reason = T3_RC_MS_ALERTING;
+	a.u.ack.dst = T3_OWN;
+	a.u.ack.src = caller;
+	t3_csbk_rx(&a, 1);
+	t3_site_run(3000);
+	CHECK(sm.t3_reply == (caller & 0xFFFFFFu));
+	g.u.grant.dst = caller;
+	g.u.grant.src = T3_OWN;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	c.u.clear.dst = caller;
+	c.u.clear.src = T3_OWN;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(d->reply_active && d->target_id == caller);
+	ui_svc_apply(UI_SET_REPLY_S, RADIO_REPLY_CODEPLUG);
+	t3_site_run(3000);
+
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// PTT leaving a followed call for a focused row, released before it asks: the call left is no reply target
+static void test_t3_reply_not_left_call(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_DMR_FOCUS, (int32_t)((1u << 24) | 1000003u));
+	run(50);
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_PTT, 0);
+	req(RREQ_DMR_FOCUS, 0);
+	t3_site_run(1500);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.t3_reply == 0 && !sm.view.dmr.reply_active);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// A P_CLEAR missed while the radio talked: the slot then carries only idle bursts. Idles alone keep a call (a hang,
+// however long), but after the radio's own over only idles for T3_IDLE_MAX_MS take it back to the TSCC, not the
+// call's 5 minute ceiling. A telephone call has no hang: idles between its overs keep it
+static void t3_idles(uint32_t ms)
+{
 	static const uint8_t idle[T3_CSBK_BYTES];
-	uint32_t ms = 0;
-	for (; ms < T3_IDLE_MAX_MS - 1000u; ms += 60u) {
+	for (uint32_t t = 0; t < ms; t += 60u) {
 		t3_data_rx(DMR_BURST_IDLE, idle, 2);
 		run(60);
 	}
-	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == 0);
-	for (; ms < T3_IDLE_MAX_MS + 1000u; ms += 60u) {
-		t3_data_rx(DMR_BURST_IDLE, idle, 2);
-		run(60);
+}
+
+static void test_t3_idle_slot(void)
+{
+	const uint32_t callers[2] = { 1000002u, T3_ID_PSTNI };
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	for (int k = 0; k < 2; k++) {
+		unsigned returns = radio_t3v.returns;
+		t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+		g.u.grant.lpcn = 1;
+		g.u.grant.slot = 2;
+		g.u.grant.dst = T3_OWN;
+		g.u.grant.src = callers[k];
+		t3_site_run(600);
+		t3_csbk_rx(&g, 1);
+		run(200);
+		CHECK(radio_t3v.state == T3_FOLLOW);
+		burst_ts = 2;
+		hear_call(false, T3_OWN, callers[k], 2, 1, true);
+		burst_ts = 0;
+		t3_idles(T3_IDLE_MAX_MS + 2000u);	// the radio hasn't talked: a hang
+		CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+		req(RREQ_PTT, 1);
+		run(1000);
+		CHECK(sm.view.state == RS_TX);
+		req(RREQ_PTT, 0);
+		for (int i = 0; i < 40 && sm.view.state == RS_TX; i++) {
+			run(60);
+		}
+		t3_idles(T3_IDLE_MAX_MS - 1000u);
+		CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+		t3_idles(2000u);
+		if (k == 0) {
+			CHECK(radio_t3v.state != T3_FOLLOW && radio_t3v.returns == returns + 1u);
+		} else {
+			CHECK(radio_t3v.state == T3_FOLLOW);	// a telephone call: up until cleared
+			t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+			c.u.clear.dst = T3_OWN;
+			c.u.clear.src = T3_ID_PSTNI;
+			t3_csbk_rx(&c, 2);
+			run(300);
+			CHECK(radio_t3v.state != T3_FOLLOW);
+		}
 	}
-	CHECK(radio_t3v.state != T3_FOLLOW && radio_t3v.returns == 1);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
@@ -18524,6 +18656,7 @@ int main(void)
 	test_t3_registering();
 	test_t3_parrot();
 	test_t3_reply_window();
+	test_t3_reply_not_left_call();
 	test_t3_idle_slot();
 	test_t3_no_answer();
 	test_t3_send_refused();
