@@ -94,7 +94,7 @@
 #define HOLD_NO_TICK_US		35000u	// a hold after our transmission whose slot ticks stopped
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
-#define EMB_LC_US		180000u	// bursts B to E, which carry an embedded LC, take at least this long
+#define EMB_LC_TICKS		6u	// bursts B to E, which carry an embedded LC, take at least this long
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
 #define RX_IDLE_HEARD_TICKS	40u	// ... put off while the chip reports anything, at most this long (past a scan probe)
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
@@ -487,6 +487,7 @@ static void chan_set(hrc6000_dmr_t *e, uint32_t t)
 	e->hunt_ext = false;
 	carrier_reset(e, t);
 	e->t_chan = t;
+	e->chan_tick = e->tick;
 	e->hunt_join_open = true;
 }
 
@@ -1520,8 +1521,9 @@ static void lc_post_access(hrc6000_dmr_t *e)
 		cap_settled(e, lc);
 		return;
 	}
-	if (now(e) - e->t_chan < EMB_LC_US) {
+	if (e->tick - e->chan_tick < EMB_LC_TICKS) {
 		memcpy(e->stale_lc, lc, sizeof(e->stale_lc));	// the last channel's call's
+		e->scap_valid = false;
 		return;
 	}
 	e->pa_tick = e->tick;

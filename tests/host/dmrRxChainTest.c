@@ -1226,12 +1226,13 @@ static air_burst_t channel_change(int ts, unsigned frame)
 
 static void test_channel_change(void)
 {
-	for (unsigned i = 0; i < 2 * 3 * 4 * 6; i++) {
-		change_ts = (int)(i & 1u) + 1;
-		change_at = 40 + i / 24;
+	for (unsigned i = 0; i < 3 * 3 * 4 * 6; i++) {
+		bool direct = i % 3 == 2;	// to a direct channel, a call with BS sync
+		change_ts = direct ? 1 : (int)(i % 3) + 1;
+		change_at = 40 + i / 36;
 		repeater_channel(2, true);
 		air.burst = channel_change;
-		unsigned queued = i / 6 % 4;
+		unsigned queued = i / 9 % 4;
 		repeater_slots(2 * change_at - 2 * queued, true);
 		air.no_poll = true;
 		repeater_slots(2 * queued, true);
@@ -1243,10 +1244,12 @@ static void test_channel_change(void)
 		cfg.own_id = 1234;
 		cfg.cc = 2;
 		cfg.ts = 1;
-		cfg.rmo = cfg.listen.both_ts = true;
+		cfg.rmo = !direct;
+		cfg.listen.both_ts = true;
 		cfg.talk_target.id = 9;
 		dmr_call_configure(&cfg);
-		unsigned late = i / 2 % 3;
+		air.one_slot = direct;
+		unsigned late = i / 3 % 3;
 		sk.frames = sk.begins = 0;
 		if (late == 2) {
 			memset(rd[2], 0xFF, 12);
@@ -1259,10 +1262,11 @@ static void test_channel_change(void)
 			rd[4][0x82] = 0;
 		}
 		repeater_slots(100, true);
+		air.one_slot = false;
 		uint32_t src = dmr_call_view()->caller.src;
 		if (sk.begins != 1 || sk.frames < 60 || src != 0x112233) {
-			printf("FAIL channel change at %u, %u queued, old LC %u, to TS%d: %u frames, %u calls, from %06X\n", change_at,
-			       queued, late, change_ts, sk.frames, sk.begins, (unsigned)src);
+			printf("FAIL channel change at %u, %u queued, old LC %u, to %s%d: %u frames, %u calls, from %06X\n", change_at,
+			       queued, late, direct ? "direct " : "TS", change_ts, sk.frames, sk.begins, (unsigned)src);
 			failures++;
 		}
 		dmr_call_stop();
