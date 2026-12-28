@@ -185,8 +185,9 @@ def test_dmr_tx_off_air(radio, sdr_bench, pytestconfig):
     for _ in range(2):
         if ended is None or now_ended > ended:
             break
-        radio.ptt_for(SOUND_S)
-        radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+        with sdr_bench.lease():
+            radio.ptt_for(SOUND_S)
+            radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
         now_ended = ended_on_last_burst(radio)
     assert ended is None or now_ended > ended, "the driver left three calls' ends to the modem (board.sct_tx_early)"
 

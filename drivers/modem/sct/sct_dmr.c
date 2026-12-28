@@ -842,6 +842,8 @@ static void tx_pump(void)
 					s.waiting = false;
 					if (first)
 						link_lost();
+					else
+						s.lc_new = true;	// goes at the next burst A
 				}
 				return;
 			}
@@ -1352,8 +1354,7 @@ static void frame_refused(uint8_t code)
 	s.waiting = false;	// the next one may go
 	if (s.tx_owed != 0)
 		s.tx_owed--;
-	// A chip that answers each frame does so in order: with answers still owed, this one is an earlier frame's
-	if (s.voice_start && !(s.tx_heard && s.tx_owed != 0))
+	if (s.voice_start)
 		tx_reject();
 }
 
@@ -1378,12 +1379,8 @@ static void rx_ack(uint8_t id, uint8_t code)
 			s.tx_heard = true;
 			if (s.tx_owed != 0)
 				s.tx_owed--;	// also one that comes after its slot
-			if (!f_answered(true)) {
-				bool start = s.voice_start && s.tx_owed != 0;	// an earlier frame's: the start's is to come
-
+			if (!f_answered(true))
 				frame_taken();
-				s.voice_start = start;
-			}
 		} else
 			frame_refused(code);
 		return;
@@ -1432,7 +1429,7 @@ static void rx_status(uint8_t code)
 		s.resync_ms = s.now;
 		if (s.waiting || s.voice_start || f_out()) {
 			s.st.tx_timeouts++;
-			s.tx_owed = 0;	// no answer comes for what was out
+			s.tx_off = true;	// what was out is lost
 			if (s.waiting)
 				s.f_owed = false;	// the frame out is lost too
 			frame_refused(code);
