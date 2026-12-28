@@ -32,8 +32,13 @@ The tag ([channel-modes.md](channel-modes.md) 2): optional system of type 4, fla
 | 0 | 1 | Bits 0-1 squelch: 0 RAN (every call of the RX RAN), 1 selective (2.1); 2 and 3 read as RAN. Bit 2: 4800 bit/s; clear: 9600 bit/s. Bits 3-7: 0 |
 | 1 | 1 | RX RAN, 0 to 63; 0 = every RAN (TS 1-B 4.1.7.1). Above 63 reads as 0 |
 | 2 | 1 | TX RAN: bit 7 set = bits 5-0 hold it (0 to 63); clear = the RX RAN, 1 when the RX RAN is 0. Bit 6: 0, set reads as clear |
-| 3 | 1 | Transmit cipher: 0 or absent = clear, 1 = NXDN Scrambler. Other values refuse PTT |
+| 3 | 1 | Transmit cipher. 0 or absent selects clear, 1 selects NXDN Scrambler, and 3 selects AES-256. An unavailable cipher refuses PTT |
 | 4 | 1 | Transmit key ID, 0 to 63, from the channel's system (3). Absent with a nonzero cipher refuses PTT |
+
+NXDN's tag header flag bit 4 records the CPS transmit preference when the target does not report support
+for the selected cipher. The CPS clears the ordinary TX bit and sets the base record to receive only in
+that case, including portable binary and TFTP exports. Firmware uses the ordinary TX bit. When the CPS
+writes to a compatible target, it applies the stored preference to that bit and clears bit 4.
 
 A zeroed block, or none, is 9600 bit/s, RAN squelch, every RAN received and RAN 1 sent; with the tag's flag bit 0
 clear, receive only. Both rates use 12.5 kHz channel settings ([nxdn.md](nxdn.md) 9).
@@ -90,9 +95,10 @@ System type 4 has an empty parameter block and no identity bytes for matching du
 Its common radio ID field overrides the radio-wide NXDN unit ID when the channel supplies no valid unit ID.
 NXDN Conventional has no fallback channel. Each scrambler key uses the generic traffic-key record
 ([channel-modes.md](channel-modes.md) 5.4), with algorithm 1, a key ID from 0 to 63, and a two-byte little-endian
-seed from 1 to 32767. Key IDs are unique within a system. On receive the radio looks up the key in the assigned
-system using the cipher and key ID from the VCALL. Transmit uses the channel's
-configured key and puts its cipher and ID in the VCALL. A listen-only system still supplies receive keys.
+seed from 1 to 32767. AES-256 uses algorithm 3 and 32 key bytes in wire order. Key IDs are unique within each
+system and cipher. Receive uses the assigned system and the cipher and Key ID in VCALL.
+Transmit uses the channel's configured cipher and Key ID in the same fields. A listen-only system supplies
+receive keys.
 
 ## 4. Sharing
 

@@ -27,6 +27,10 @@
 #include "ysf/ysf_codeplug.h"
 #endif
 #include "radio/radio_bands.h"
+#if CONFIG_NXDN_AES
+#include "nxdn/nxdn.h"
+#include "nxdn/nxdn_codeplug.h"
+#endif
 
 // The modes with a squelch code of their own in a pane, where FM has the tone and DMR the slot
 #define DUAL_CODE	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
@@ -360,6 +364,12 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
+#if CONFIG_NXDN_AES
+	if (p->mode == RADIO_MODE_NXDN && p->number) {
+		nxdn_conv_cfg_t cfg;
+		p->aes_tx = nxdn_conv_load(p->number, &ui_tmp_ch, &cfg) && cfg.tx_cipher == NXDN_CIPHER_AES;
+	}
+#endif
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF) {

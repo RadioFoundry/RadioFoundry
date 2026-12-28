@@ -48,9 +48,10 @@ BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # TCP and the services on it, and the zone and channel control over UDP (about 100 bytes, built by default: the maximal
 # set's languages and fonts take that RAM); satellite tracking and signaling tones (off by default, above); voice capture (off by default, a
 # bench tool; about 330 bytes); mDNS (about 430 bytes, which the maximal set's P25 and NXDN take); and PPP, which
-# stands in for the USB network adapter on radios without one; the Bluetooth host link (off by default; about 2.9 KB)
+# stands in for the USB network adapter on radios without one; the Bluetooth host link (off by default; about 2.9 KB).
+# NXDN AES takes the maximal build's UI task over its stack budget.
 MAXIMAL_SKIP := NET_PPP NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS SATELLITE_TLE \
-	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK
+	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK NXDN_AES
 # (they follow the USB network, the IP gateway, the debug link and beeps by default, so the maximal configuration
 # turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n CONFIG_MDNS=n

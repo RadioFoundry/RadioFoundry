@@ -122,18 +122,33 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id)
 	return (s.flags & CODEPLUG_SYS_TX) != 0;
 }
 
+#if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
+static bool system_key_bytes(uint8_t system, uint8_t cipher, uint8_t id, uint8_t *key, uint16_t size)
+{
+	codeplug_system_t s;
+	uint8_t header[CODEPLUG_SYS_HDR];
+
+	return id < NXDN_KEY_IDS && codeplug_system(system, &s, header, 0) >= 0 &&
+		s.type == CODEPLUG_SYSTYPE_NXDN && codeplug_traffic_key(system, cipher, id, key, size) == size;
+}
+#endif
+
 #if CONFIG_NXDN_SCRAMBLER
 uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 {
-	codeplug_system_t s;
-	uint8_t header[CODEPLUG_SYS_HDR], key[2];
+	uint8_t key[2];
 
-	if (cipher != NXDN_CIPHER_SCRAMBLE || id >= NXDN_KEY_IDS ||
-	    codeplug_system(system, &s, header, 0) < 0 || s.type != CODEPLUG_SYSTYPE_NXDN ||
-	    codeplug_traffic_key(system, cipher, id, key, sizeof key) != sizeof key)
+	if (cipher != NXDN_CIPHER_SCRAMBLE || !system_key_bytes(system, cipher, id, key, sizeof key))
 		return 0;
 	uint16_t seed = (uint16_t)(key[0] | (key[1] << 8));
 	return seed <= NXDN_SCRAMBLE_KEY_MAX ? seed : 0;
+}
+#endif
+
+#if CONFIG_NXDN_AES
+bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES])
+{
+	return system_key_bytes(system, NXDN_CIPHER_AES, id, key, AES256_KEY_BYTES);
 }
 #endif
 

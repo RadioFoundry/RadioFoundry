@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
+#include "crypto/aes256.h"
 
 #define NXDN_CP_RAN_MAX		63u
 #define NXDN_CP_TX_RAN_SET	0x80u	// a stored TX RAN holds a value (clear: the default)
@@ -53,6 +54,7 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id);
 #if CONFIG_NXDN_SCRAMBLER
 // Read the matching system key. Zero means missing or invalid.
 uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id);
+bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES]);
 #endif
 // Write ch at number as an NXDN channel (channel-modes.md 2.4): the base record in its safe stand-in shape,
 // then the tag with conv's block, transmit allowed unless ch->rx_only. A channel that is NXDN already keeps its tag's

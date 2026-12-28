@@ -35,6 +35,9 @@
 // on the baseband instead (voice_play_modem), but the check can't rule the sink out: 568 words
 #if CONFIG_YSF
 #define MODEM_TASK_STACK	568
+#elif CONFIG_NXDN_AES
+// An AES call expands its key on this task after looking it up in the codeplug.
+#define MODEM_TASK_STACK	516
 #elif CONFIG_AIR
 #define MODEM_TASK_STACK	514
 #else

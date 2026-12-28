@@ -27,6 +27,10 @@ typedef struct {
 	// Resolve a key when a call needs it. Zero means unavailable.
 	uint16_t (*traffic_key)(uint8_t system, uint8_t cipher, uint8_t id, void *ctx);
 #endif
+#if CONFIG_NXDN_AES
+	bool (*aes_key)(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES], void *ctx);
+	uint64_t (*aes_tx_seed)(void *ctx);
+#endif
 } nxdn_engine_hooks_t;
 
 typedef struct {
@@ -43,7 +47,7 @@ typedef struct {
 	bool tx_inhibit;
 	uint8_t tx_cipher;
 	uint8_t tx_key_id;
-#if CONFIG_NXDN_SCRAMBLER
+#if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 	uint8_t system;		// traffic-key system for this channel
 #endif
 	const uint8_t *silence;	// a voice frame of silence (NXDN_EHR_BYTES), from the vocoder
@@ -69,6 +73,9 @@ typedef struct {
 	nxdn_call_t heard;		// the call heard as published with av's view
 	uint8_t frame[NXDN_FRAME_BYTES];	// the framer's frame buffer ...
 	int8_t soft[NXDN_FRAME_SYMS];		// ... and its soft values, for the Viterbi decoder
+#if CONFIG_NXDN_AES
+	aes256_ctx_t tx_aes_key;
+#endif
 	uint8_t prior[NXDN_FRAME_BYTES];	// the framer's history: the frame before a lock
 } nxdn_engine_t;
 

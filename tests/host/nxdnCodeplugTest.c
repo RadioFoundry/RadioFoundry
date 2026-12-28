@@ -337,6 +337,21 @@ static void test_traffic_keys(void)
 	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, system, sizeof system));
 	CHECK(!nxdn_system_load(2, &own_id) && own_id == 0x1337);
 	CHECK(nxdn_system_key(2, NXDN_CIPHER_SCRAMBLE, 63) == 0x1234);
+#if CONFIG_NXDN_AES
+	uint8_t record[CODEPLUG_TRAFFIC_HDR + AES256_KEY_BYTES] = { 2, NXDN_CIPHER_AES, 63, 0, 0 };
+	uint8_t aes_key[AES256_KEY_BYTES];
+
+	for (unsigned i = 0; i < sizeof aes_key; i++)
+		record[CODEPLUG_TRAFFIC_HDR + i] = (uint8_t)i;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 5, record, sizeof record));
+	CHECK(nxdn_system_aes_key(2, 63, aes_key) &&
+	      !memcmp(aes_key, record + CODEPLUG_TRAFFIC_HDR, sizeof aes_key));
+	CHECK(!nxdn_system_aes_key(1, 63, aes_key) && !nxdn_system_aes_key(2, 64, aes_key));
+	CHECK(nxdn_system_key(2, NXDN_CIPHER_SCRAMBLE, 63) == 0x1234);
+	record[2] = 61;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 6, record, sizeof record - 1));
+	CHECK(!nxdn_system_aes_key(2, 61, aes_key));
+#endif
 }
 
 int main(void)

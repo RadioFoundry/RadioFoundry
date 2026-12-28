@@ -48,7 +48,12 @@ typedef struct {
 	uint8_t ran;		// the RAN of the call heard
 	uint8_t rx_ran;		// the settings' (0: any)
 	uint8_t tx_ran;
+#if CONFIG_NXDN_AES
+	bool emergency : 1;	// the call heard has the emergency bit
+	bool aes_tx : 1;		// the channel selects AES-256 for transmit
+#else
 	bool emergency;		// the call heard has the emergency bit
+#endif
 	uint16_t fit;		// what the board's provider gives this rate (AIR_FIT_*), 0: nothing
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called
@@ -71,6 +76,10 @@ typedef struct {
 extern const radio_air_ops_t radio_nxdn_air;
 
 void radio_nxdn_init(void);
+#if CONFIG_NXDN_AES
+void radio_nxdn_aes_start(uint64_t saved);
+void radio_nxdn_aes_poll(uint32_t now_ms);
+#endif
 // The board's provider gives NXDN something (receive or transmit) at either rate (any task): what the UI and the
 // mode request offer NXDN on
 bool radio_nxdn_fits(void);
