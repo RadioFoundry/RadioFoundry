@@ -29,7 +29,8 @@
 #define APRS_TOCALL		"APRDF" APRS_TOCALL_ID
 #define APRS_SSID_DEFAULT	7		// handheld
 #define APRS_DMR_WAIT_MS	30000u		// a digital beacon waits this long for the DMR channel (aprs.md 8)
-#define APRS_DMR_DST_DEFAULT	310999u		// BrandMeister's APRS gateway, <master MCC>999 (310999 for US masters); 5057 retired 2019-03-01
+#define APRS_DMR_DST_DEFAULT	310999u		// BrandMeister's APRS gateway, <master MCC>999 (310999 for US masters)
+#define APRS_DMR_DST_RETIRED	5057u		// BrandMeister's old GPS destination, no longer served: loads as the default
 #define APRS_LEVEL_DEFAULT	50
 #define APRS_TXDELAY_DEFAULT	30		// 300 ms of flags
 #define APRS_INTERVAL_DEFAULT	600		// s, when automatic beacons are turned on without SmartBeaconing

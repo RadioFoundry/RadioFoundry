@@ -1723,7 +1723,7 @@ static void test_unread_fix_uptime(void)
 	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
 }
 
-// DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
+// DMR destination: EP the default and stored values (the retired 5057 loads as the default), BVA at the ends of the
 // 24-bit range (0 and above 16777215 load as the default), PBT random IDs survive store and reload
 static uint32_t dst_after_reload(uint32_t id)
 {
@@ -1743,7 +1743,20 @@ static void test_dmr_dst(void)
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
 	CHECK(c.dmr_dst == 310999u && APRS_DMR_DST_DEFAULT == 310999u);	// EP: never saved
-	CHECK(dst_after_reload(5057) == 5057 && dst_after_reload(204999) == 204999);	// EP: stored values are kept
+	CHECK(dst_after_reload(204999) == 204999);			// EP: stored values are kept
+	CHECK(dst_after_reload(APRS_DMR_DST_RETIRED) == APRS_DMR_DST_DEFAULT);	// EP: the retired one is not
+	// An earlier build's record, its default 5057 stored with other settings: the default now, the rest kept
+	settings_t *st = settings_begin();
+	st->aprs_dmr_dst = 5057u;
+	st->aprs_interval_s = 600;
+	settings_end(now);
+	aprs_reload();
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.dmr_dst == APRS_DMR_DST_DEFAULT && c.interval_s == 600);
+	// The default is stored as 0, so a later default reaches every radio that kept it
+	CHECK(dst_after_reload(APRS_DMR_DST_DEFAULT) == APRS_DMR_DST_DEFAULT && SETTINGS_FIELD(aprs_dmr_dst) == 0u);
+	CHECK(dst_after_reload(204999) == 204999 && SETTINGS_FIELD(aprs_dmr_dst) == 204999u);
 	CHECK(dst_after_reload(0) == APRS_DMR_DST_DEFAULT);			// BVA
 	CHECK(dst_after_reload(1) == 1 && dst_after_reload(16777215u) == 16777215u);
 	CHECK(dst_after_reload(16777216u) == APRS_DMR_DST_DEFAULT);
@@ -1778,7 +1791,7 @@ static void test_cfg_store(void)
 	c.level = 63;
 	c.txdelay = 45;
 	c.via = APRS_VIA_BOTH;
-	c.dmr_dst = 5057;
+	c.dmr_dst = 204999;
 	c.digi = 2;
 	aprs_set_cfg(&c, now);
 	reload_settings();
@@ -1790,7 +1803,7 @@ static void test_cfg_store(void)
 	CHECK(b.region == APRS_REGION_CUSTOM && b.freq_hz == 145825000 && b.ssid == 9 && b.sym_table == '\\' &&
 	      b.sym_code == 'k' && b.path == APRS_PATH_WIDE2_2 && pb.ambiguity == 3 && pb.pref == POSITION_FIXED);
 	CHECK(pb.fix_lat == -337000000 && pb.fix_lon == 1512000000 && pb.fix_alt_m == -12 && b.interval_s == 900 &&
-	      b.distance_m == 2500 && b.level == 63 && b.txdelay == 45 && b.via == APRS_VIA_BOTH && b.dmr_dst == 5057 &&
+	      b.distance_m == 2500 && b.level == 63 && b.txdelay == 45 && b.via == APRS_VIA_BOTH && b.dmr_dst == 204999 &&
 	      b.digi == 2);
 	// Out of range on the way in: kept in range
 	c.ssid = 40;

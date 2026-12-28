@@ -349,10 +349,10 @@ selected channel (or a second receiver holds the other one). A beacon due elsewh
 channel, a scan hop, an FM channel) waits for that up to `APRS_DMR_WAIT_MS` (30 s) and goes out as soon as the
 receiver is back; only then does it count as failed. BrandMeister's APRS gateway is a private ID
 "MCC999", with MCC replaced by the master's MCC (310999 for US masters, 204999 for a Dutch one). 310999 works from any master; your own master's prefix
-(`<MCC>999`) is recommended. The old 5057 was
-retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>,
-<https://wiki.brandmeister.network/index.php/APRS>). A radio that already saved its APRS settings keeps the stored
-value: run `aprs set dmr_dst <MCC>999` (US: `aprs set dmr_dst 310999`).
+(`<MCC>999`) is recommended. The old 5057 is retired (<https://news.brandmeister.network/gps-5057-destination/>,
+<https://wiki.brandmeister.network/index.php/APRS>). The default is stored as 0 (`aprs_dmr_dst`), so a radio that kept
+it follows a later default; an ID set by hand is stored as it is. A stored 5057, the default of earlier builds, loads as
+the default (`APRS_DMR_DST_RETIRED`). To use your master's prefix: `aprs set dmr_dst <MCC>999`.
 
 - Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
 - ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola

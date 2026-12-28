@@ -67,7 +67,9 @@ static __attribute__((noinline)) void cfg_from_settings(const settings_t *s, apr
 	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_NA;
 	c->ssid = s->aprs_ssid <= 15 ? s->aprs_ssid : APRS_SSID_DEFAULT;
 	c->freq_hz = s->aprs_freq_hz;
-	c->dmr_dst = s->aprs_dmr_dst != 0 && s->aprs_dmr_dst <= 0xFFFFFFu ? s->aprs_dmr_dst : APRS_DMR_DST_DEFAULT;
+	// 0 is the default; a 5057 is the old default an earlier build stored, retired and never a choice
+	uint32_t dst = s->aprs_dmr_dst;
+	c->dmr_dst = dst != 0 && dst <= 0xFFFFFFu && dst != APRS_DMR_DST_RETIRED ? dst : APRS_DMR_DST_DEFAULT;
 	c->interval_s = s->aprs_interval_s;
 	c->distance_m = s->aprs_distance_m;
 	if (s->aprs_symbol[1] >= '!' && s->aprs_symbol[1] <= '~') {
@@ -104,7 +106,7 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 	s->aprs_region = c->region;
 	s->aprs_ssid = c->ssid;
 	s->aprs_freq_hz = c->freq_hz;
-	s->aprs_dmr_dst = c->dmr_dst;
+	s->aprs_dmr_dst = c->dmr_dst != APRS_DMR_DST_DEFAULT ? c->dmr_dst : 0u;	// the default stays the default
 	s->aprs_interval_s = c->interval_s;
 	s->aprs_distance_m = c->distance_m;
 	s->aprs_symbol[0] = c->sym_table;
