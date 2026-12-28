@@ -270,6 +270,16 @@ int main(void)
 	CHECK(ptt && strchr(order, 'p') && strchr(order, 'n') && strchr(order, 'y') && strchr(order, 'p') < ptt &&
 	      strchr(order, 'n') < ptt && strchr(order, 'y') < ptt);
 #endif
+#if CONFIG_DMR
+	// The contact a target or a focused row was picked as reaches the radio
+	start();
+	q_len = 0;
+	radio_req_dmr_target(4000, false, false, 7);
+	radio_req_dmr_focus(4000, false, 9);
+	CHECK(q_len == 2 && q[0].type == RREQ_DMR_TARGET && q[0].arg2 == 7 && q[1].type == RREQ_DMR_FOCUS &&
+	      q[1].arg2 == 9);
+	q_len = 0;
+#endif
 #if CONFIG_DMR_PRIVACY
 	// A key change behind a full queue, with an older one still queued: the radio ends on the newer key
 	start();

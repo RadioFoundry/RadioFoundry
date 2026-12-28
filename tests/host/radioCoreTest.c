@@ -4583,6 +4583,11 @@ static void test_dmr_picked_contact(void)
 	req(RREQ_DMR_TARGET, radio_dmr_target_arg(4000, false, false));
 	run(20);
 	CHECK(d->target_contact == 0 && d->ts == 1 && strcmp(d->target_name, "Net TS1") == 0);
+	// The same choice through the UI service
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	CHECK(ui_svc_talk_to(4000, false, UI_TALK_TEMPORARY, NET2));
+	run(20);
+	CHECK(target_is(NET2, "Net TS2", 2));
 	// The Quick settings timeslot wins
 	pick_net(NET2);
 	req(RREQ_DMR_TS, 1);
