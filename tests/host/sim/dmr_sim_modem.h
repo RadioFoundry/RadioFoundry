@@ -55,6 +55,7 @@ typedef struct {
 
 	// Behavior knobs
 	bool refuse_tx;		// tx_begin returns false
+	bool late_abort, aborting;	// tx_abort ends the transmission at the next slot, not at once
 	bool refuse_start;	// start returns false (a board whose modem is not in DMR mode)
 	uint8_t start_wait;	// slots a start takes before the first burst, on top of the wait for our slot
 	bool reject_next;	// send DMR_EV_TX_REJECTED at the next slot

@@ -335,7 +335,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   | On the channel | The repeater |
   |---|---|
   | Its signal gone for 40 ms (`T_ChMonTo`), and no burst of its for 120 ms | Down: woken at once, also when it drops while an aligned start waits for its slot |
-  | No burst of its for 300 ms, whatever the signal | Down. The only rule for a repeater too weak for the threshold, whose bursts still decode |
+  | No burst of its for 300 ms, whatever the signal | Down. The only rule for a repeater too weak for the threshold: one with a burst that came with no signal for 40 ms, in the second before its last burst |
   | A signal, receiving here for less than 390 ms (`T_ChSyncTo`), none of its bursts yet | Not known: the key-up waits for the sync. A PTT let go meanwhile still sends the wake-up if one is needed |
 
   A board whose reading isn't the receive channel's while a start waits (the last one kept, or the RF already on the
@@ -387,9 +387,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - A voice start through a repeater that the modem gives up before its first burst (`DMR_EV_TX_REJECTED` or
   `DMR_EV_TX_DONE` with nothing sent: no slot timing to align to) wakes the repeater again instead of being refused:
   once per key-up, and only while PTT is held, with the attempts it has left (the count starts at the key-up,
-  TS 102 361-1 5.2.2.2). A repeater that drops under an over already on the air gets the whole count. A second such start is refused. The
-  refused start's own `DMR_EV_TX_DONE` comes after its rejection, so a wake-up waits for its CSBK's
-  `DMR_EV_TX_SLOT_STARTED` before taking a `DMR_EV_TX_DONE` as its own.
+  TS 102 361-1 5.2.2.2). A second such start is refused. A repeater that drops under an over already on the air gets
+  the whole count. The refused start's own `DMR_EV_TX_DONE` comes after its rejection, so a wake-up waits for its
+  CSBK's `DMR_EV_TX_SLOT_STARTED` before taking a `DMR_EV_TX_DONE` as its own.
 - Where the modem reports the repeater's bursts (received, or heard between ours), only those say it is up; its slot
   numbers don't. They run on from the timing it last had, so a repeater that had dropped counted as up for a key-up
   0.6 s later, and a second wake-up counted as answered by them. Not on a modem whose slot ticks are CACHs it heard
@@ -568,7 +568,7 @@ interrupt.
 | `tx_begin(timing)` | start a transmission: own timing (DMO), aligned to the received signal on the next slot carrying a given TS (RMO, SFR user), or as soon as possible; with the access policy for this transmission |
 | `tx_queue_burst` | one burst: type (voice header, voice A-F with 27-byte AMBE, terminator, PI header, CSBK, data header / block, idle, raw DT), payload, "host supplied CRC" flag, embedded LC for B-E (voice), sync family override (SFR outbound). A PI header sets the 32-bit embedded field of every voice burst F after it to the call's algorithm and key ID, and a voice LC header, a terminator or a new transmission sets a null message ([dmr-voice.md](dmr-voice.md) 5.1). `tools/check_modem_hooks.py` checks that each driver does it |
 | `tx_end` | no more bursts: finish the queued ones (a voice call ends at the superframe boundary with its terminator, which the stack has queued), then `tx_done` |
-| `tx_abort` | stop at the next slot (emergency, timeout) |
+| `tx_abort` | stop at the next slot (emergency, timeout), at once while a start waits for its slot |
 | `tx_release` | optional: the call is ending and runs to its superframe boundary. A modem that takes the voice from the microphone itself sends silence from here on |
 | `set_embedded_lc` | the LC (or talker alias / GPS embedded LC) the modem spreads over B-E from the next superframe |
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |

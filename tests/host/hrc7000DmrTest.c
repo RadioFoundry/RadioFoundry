@@ -731,9 +731,9 @@ static void test_cc_restore(void)
 		tick(false);
 		CHECK((REG(C7_LOCAL_CC) & 0xFu) == 1);
 	}
-	hrc7000_dmr_tx_abort(&eng);
-	hrc7000_dmr_poll(&eng);	// no timeslot interrupt needed: an empty channel gives none
+	hrc7000_dmr_tx_abort(&eng);	// at once, before any interrupt or poll: a wake-up follows in the same pass
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 }
 
 // Voice burst F's embedded field, always from the TX RAM: a null message from key-up, the call's ALG and key ID once
@@ -1089,8 +1089,7 @@ static void test_polite_and_repeater(void)
 	}
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_POLITE_CC));	// quiet for 390 ms
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) != 0);	// the TC lock went stale with the quiet: still receiving, waiting
-	hrc7000_dmr_tx_abort(&eng);
-	hrc7000_dmr_poll(&eng);	// no timeslot interrupt needed: an empty channel gives none
+	hrc7000_dmr_tx_abort(&eng);	// at once: an empty channel gives no interrupt
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
 
 	// Repeater end of transmission: the receiver restarts as stock does (both slot syncs released, 0xC4, receive), and

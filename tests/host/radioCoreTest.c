@@ -3311,6 +3311,25 @@ static void test_dmr_rpt_ticks_alone(void)
 	CHECK(sm.view.dmr.state == RDMR_TX && sim.air_count > air && sim.air[air].kind == DMR_BURST_VOICE_LC_HEADER);
 	req(RREQ_PTT, 0);
 	run(600);
+
+	// It drops, PTT 200 ms on: its signal gone tells, so it is woken. Not where the board says the reading isn't the
+	// receive channel's: only the bursts tell then, and it still counts as up
+	for (int held = 0; held < 2; held++) {
+		sim.repeater = true;
+		hw.st.rssi_dbm = -80;
+		run(DMR_CALL_RPT_WEAK_MS + 500);
+		sim.repeater = false;
+		hw.st.rssi_dbm = -125;
+		hw.st.held = held;
+		run(200);
+		air = sim.air_count;
+		req(RREQ_PTT, 1);
+		run(60);
+		CHECK((sm.view.dmr.state == RDMR_TX_WAIT) == !held);
+		req(RREQ_PTT, 0);
+		run(4000);
+	}
+	hw.st.held = false;
 	sim.repeater = false;
 	chans[4].tx_hz = chans[4].rx_hz;
 }

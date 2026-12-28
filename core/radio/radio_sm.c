@@ -11159,7 +11159,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		st.noise = UINT8_MAX;
 	}
 #if CONFIG_DMR
-	if (sm->dmr_running && !RFOUNDRY_PACKET_MODEM) {	// those boards can be deaf while keyed
+	if (sm->dmr_running && !board_modem_voice()) {	// those boards can be deaf while keyed
 		dmr_call_rf(st.held || !own_rx ? DMR_CALL_RF_UNKNOWN :
 			    st.rssi_dbm > RADIO_DMR_SQL_L1_DBM ? DMR_CALL_RF_SIGNAL : DMR_CALL_RF_NONE, now_ms);
 	}
