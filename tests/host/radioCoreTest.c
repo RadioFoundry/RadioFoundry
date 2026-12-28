@@ -6897,6 +6897,12 @@ static void test_ui_settings(void)
 		settings_end(0);
 		CHECK(ui_svc_setting_get(UI_SET_VFO_STEP) == 2500 && ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 1);
 		CHECK(ui_svc_setting_get(UI_SET_HANDSET_SPK) == 0);
+		// Keys when dark: off in an older record, its own bit beside the two above
+		CHECK(ui_svc_setting_get(UI_SET_KEYS_WHEN_DARK) == 0);
+		CHECK(ui_svc_setting_set(UI_SET_KEYS_WHEN_DARK, 1) && ui_svc_setting_get(UI_SET_KEYS_WHEN_DARK) == 1);
+		settings_read(&stored);
+		CHECK(stored.sound_flags == SETTINGS_KEYS_WHEN_DARK);
+		CHECK(ui_svc_setting_set(UI_SET_KEYS_WHEN_DARK, 0) && ui_svc_setting_get(UI_SET_KEYS_WHEN_DARK) == 0);
 #if CONFIG_SPEAKER_SELECT
 		// The fake radio has no speaker besides its own: no Sound row, and the debug link's switch answers unavailable
 		CHECK(speaker_out_available() == 0 && !(ui_svc_feat_radio() & UI_FEAT_SPEAKER_SELECT));
