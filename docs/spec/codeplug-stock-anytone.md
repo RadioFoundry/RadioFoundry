@@ -59,18 +59,19 @@ block is current itself.
 | Contacts | 0x02680000 + (n / 1000) x 0x40000 | 100 bytes at n % 1000 x 100 | 10000 |
 | Scan lists | 0x01080000 + (n / 16) x 0x40000 | 0xB6 bytes at n % 16 x 0x200: the name at 0x0F, 50 channel numbers at 0x20 | 250 |
 
-Names are 17 bytes, NUL ended, in GBK. The reader decodes them; a name with control bytes or invalid GBK reads as no
-name and gets a default. Half a character at the end of a name is dropped.
+Names are 17 bytes, NUL ended, in GBK. The reader decodes them; a name with control bytes, invalid GBK, or
+characters a RadioFoundry name can't hold (Greek, Cyrillic) reads as no name and gets a default. Half a character at
+the end of a name is dropped.
 
 The scan list's 50 channel numbers are u16 LE at 0x20-0x83; 0xFFFF is empty and gaps are allowed. The bytes before the
 name hold the list's priority channels (u16 LE at 0x02 and 0x04), its times, and its modes, which are not converted.
 Nothing after 0x83 is used.
 
 The reader takes every channel, RX group list, contact, and scan list the bitmaps say exists, up to what RadioFoundry
-holds (1024 channels, 76 RX group lists, 1024 contacts), the ones a zone or a channel refers to first and the rest in
-number order. A radio ID is read when a channel uses it. An erased radio has every zone's bit set and no zone name
-written (0xFF); the reader then stops at the zone names. The RX group lists have a block of their own, so a list
-without a name and without contacts doesn't count as one.
+holds (1024 channels, 76 RX group lists, 1024 contacts): the ones a zone refers to first, then a scan list's, a
+channel's, and the rest in number order. A radio ID is read when a channel uses it. An erased radio has every zone's
+bit set and no zone name written (0xFF); the reader then stops at the zone names. The RX group lists have a block of
+their own, so a list without a name and without contacts doesn't count as one.
 
 ### 3.3 Bitmaps
 
@@ -140,6 +141,7 @@ with the same limits and notes:
 | A channel in no zone | a channel, in a zone called Other; the zones are numbered (Other 2, Other 3) when a zone already has that name or there are more than 80 (note `unzoned`) |
 | A zone of more than 80 channels | zones of up to 80, the later ones numbered (note `zone_split`) |
 | A contact or RX group list no channel uses | kept, up to the limits above (notes `too_many_contacts`, `too_many_rxLists`) |
+| A private or group contact whose ID is not 1 to 16777215 | left out (note `contact_id`) |
 | A name in GBK | the text, cut to the 16 bytes the field holds (Chinese takes three) |
 
 A zone name is never used twice: a second one is numbered, with a number none of the radio's own zones has. Past 68

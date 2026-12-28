@@ -263,6 +263,8 @@ test("stock anytone: names are GBK: Chinese comes through, cut by the bytes the 
 	assert.equal(sa.text(Uint8Array.of(0x41, 0x42, 0, 0x43), 0, 17), "AB");
 	assert.equal(sa.text(Uint8Array.of(0x41, 0x01, 0), 0, 17), "");
 	assert.equal(sa.text(Uint8Array.of(0xFF, 0xFF, 0xFF), 0, 17), "");
+	// Cyrillic is in GBK, but not in a RadioFoundry name
+	assert.equal(sa.text(Uint8Array.of(0xA7, 0xAE, 0xA7, 0xE0, 0), 0, 17), "");
 	const m = empty();
 	const t = tablesOf(1);
 	t.channels[0].name = "中文中文中文";
@@ -347,4 +349,24 @@ test("stock anytone: hidden zones come across as ordinary ones and are counted",
 test("stock anytone: a name cut in the middle of a Chinese character keeps the characters before it", () => {
 	assert.equal(sa.text(Uint8Array.of(0x41, 0xD6, 0xD0, 0xCE, 0), 0, 5), "A中");
 	assert.equal(sa.text(Uint8Array.of(0xCE, 0), 0, 2), "");
+});
+
+test("stock anytone: a contact with no DMR ID is left out and said, so the radio holds what the page counted", () => {
+	const contacts = [[1, "group"], [0, "group"], [99999999, "private"], [0, "all"]].map(([id, type], index) => ({ index, name: `T${index}`, type, id }));
+	const conv = convertAnytone(tablesOf(1, { contacts }));
+	assert.equal(conv.counts.contacts, 2);
+	assert.deepEqual(imageCounts(conv.image), conv.counts);
+	assert.deepEqual(conv.notes.filter((x) => x.code === "contact_id"), [{ code: "contact_id", n: 2 }]);
+});
+
+test("stock anytone: past 1024 channels a scan list's come before the loose ones, and a list cut short repeats no zone", async () => {
+	const channels = Object.fromEntries(Array.from({ length: 1030 }, (_, i) => [i, { name: `C${i}`, rx: 146000000 + i * 12500 }]));
+	const { tables } = await read({ zones: [{ name: "Local", channels: [0, 1] }], channels, lists: [], contacts: [],
+		scanLists: [{ index: 0, name: "Scan", channels: [0, 1, 1029] }] });
+	assert.equal(tables.channels.length, 1024);
+	assert.equal(tables.channels.at(-1).index, 1029);
+	const m = empty();
+	const r = importAnytone(m, tablesOf(2, { zones: [{ index: 0, name: "Local", channels: [0, 1] }], scanLists: [{ index: 0, name: "Scan", channels: [0, 1, 1029] }] }));
+	assert.deepEqual(m.zones.map((z) => z.name), ["Local", "Scan"]);
+	assert.deepEqual(r.notes, [{ code: "scan_zones", n: 1 }]);
 });

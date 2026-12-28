@@ -172,7 +172,8 @@ the model the radio reports.
 Between **Build** and **Connect**, the installer offers to read the codeplug from the original firmware. RadioFoundry
 can't read that codeplug after the installation, so this is the time to do it. Turn the radio on as usual, connect the
 USB cable, and choose **Read Codeplug**. This step writes nothing to the radio. When the installation is complete and
-the radio shows RadioFoundry, choose **Write Codeplug**.
+the radio shows RadioFoundry, choose **Check Radio**. The installer offers a backup of the original data, then writes
+your codeplug. If the button says **Write Codeplug** instead, there is no backup step.
 
 The installer converts the channels, zones, scan lists, contacts, and RX group lists, and lists what it changed or left
 out:
@@ -183,7 +184,9 @@ out:
 - Channels that are in no zone go into a zone called Other.
 - A zone of more than 80 channels is split into several zones.
 - RadioFoundry holds up to 1024 channels, 1024 contacts, 76 RX group lists, and 68 zones. If the radio has more, the
-  channels in a zone, and the contacts and lists your channels use, are kept first.
+  channels in a zone or scan list, and the contacts and lists your channels use, are kept first.
+- A contact whose ID is not a DMR ID (1 to 16777215) is left out.
+- A name in letters the radio can't show, such as Greek or Cyrillic, is replaced with a default name.
 
 The contact list of DMR IDs and names, the radio's settings, and its APRS settings are not converted.
 

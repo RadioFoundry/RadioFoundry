@@ -2624,6 +2624,7 @@
  "flash.at.ch_have": "已读取并转换：{counts}。RadioFoundry 运行后会写入它们。",
  "flash.at.ch_failed": "无法读取电台频率（{why}）。请确认电台已开机、运行原始固件并已连接，然后重新读取，或跳过。",
  "flash.at.ch_after": "电台显示 RadioFoundry 后，选择“写入电台频率”以写入 {counts}。",
+ "flash.at.ch_after_check": "备份步骤之后，本页面会将您的电台频率写入电台：{counts}。",
  "flash.at.ch_write": "写入电台频率",
  "flash.at.check": "检查电台",
  "flash.at.connect_title": "在更新模式下连接",

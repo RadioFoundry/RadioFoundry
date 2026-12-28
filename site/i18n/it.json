@@ -2624,6 +2624,7 @@
  "flash.at.ch_have": "Letti e convertiti: {counts}. Vengono scritti quando RadioFoundry è in funzione.",
  "flash.at.ch_failed": "Impossibile leggere il codeplug ({why}). Controlla che la radio sia accesa con il firmware originale e collegata, poi leggi di nuovo, oppure salta.",
  "flash.at.ch_after": "Quando la radio mostra RadioFoundry, premi Scrivi codeplug per scrivere {counts}.",
+ "flash.at.ch_after_check": "Dopo il passaggio del backup, la pagina scrive il tuo codeplug nella radio: {counts}.",
  "flash.at.ch_write": "Scrivi codeplug",
  "flash.at.check": "Controlla radio",
  "flash.at.connect_title": "Collega in modalità aggiornamento",

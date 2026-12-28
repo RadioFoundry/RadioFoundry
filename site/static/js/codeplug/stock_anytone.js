@@ -11,7 +11,7 @@
 // whole would take minutes, a record that exists takes a few reads. An erased radio has every bit set and no zone name
 // written: it holds nothing, and nothing more is read.
 
-import { bcd, CTCSS as STANDARD, nameBytes } from "./fields.js";
+import { bcd, canStore, CTCSS as STANDARD, nameBytes } from "./fields.js";
 import { LIMITS, POWER_NAMES } from "./records.js";
 
 export const BLOCK = 0x20000;
@@ -51,7 +51,8 @@ export const bit = (b, i) => ((b[i >> 3] >> (i & 7)) & 1) === 1;
 const GBK = (() => { try { return new TextDecoder("gbk"); } catch { return null; } })();
 
 // Text up to the first NUL (or n bytes), decoded as GBK; "" for an erased field, one with control bytes or one that is
-// not valid GBK. 0xFF is no GBK byte, but some decoders give a character for it
+// not valid GBK (0xFF is no GBK byte, but some decoders give a character for it), and for one with characters a
+// RadioFoundry name can't hold (Greek, Cyrillic)
 export function text(b, off, n) {
 	let end = 0;
 	while (end < n && b[off + end] !== 0) end++;
@@ -64,7 +65,7 @@ export function text(b, off, n) {
 	if (ascii) return String.fromCharCode(...raw).trim();
 	// a name cut to the field by bytes can end in half a character: that one goes, the rest is the name
 	const s = GBK ? GBK.decode(raw).replace(/(?<=[^\uFFFD])\uFFFD$/, "") : "\uFFFD";
-	return s.includes("\uFFFD") ? "" : s.trim();
+	return s.includes("\uFFFD") || !canStore(s) ? "" : s.trim();
 }
 
 // The current block of a pair from the 16 bytes at the end of its first block: the first when it carries the valid
@@ -124,8 +125,8 @@ export function readContact(r) {
 }
 
 // Every zone, channel, RX group list, contact, scan list, and radio ID the radio holds, read through read(addr, n) (bytes
-// from the radio's memory; the PC mode reads them), up to what RadioFoundry holds of each: the ones a zone or a channel
-// refers to first, then the rest in number order. onBytes(done, total): total grows as the tables are found.
+// from the radio's memory; the PC mode reads them), up to what RadioFoundry holds of each: the ones a zone, a scan list,
+// or a channel refers to first, then the rest in number order. onBytes(done, total): total grows as the tables are found.
 // found: how many channels, contacts, and lists the radio has, so a conversion can say what it leaves out
 export async function readAnytone(read, onBytes = () => {}) {
 	let done = 0, total = 0;
@@ -175,9 +176,27 @@ export async function readAnytone(read, onBytes = () => {}) {
 		for (const z of zones) z.hidden = bit(hidden, z.index);
 	}
 
+	// A scan list is a set of channels; RadioFoundry scans a zone's, so the conversion makes zones of them
+	plan(Math.ceil(AT.nScan / 8));
+	const scanSet = await get(MAP.scan, Math.ceil(AT.nScan / 8));
+	const scanIdx = erased ? [] : set(scanSet, AT.nScan);
+	const scanLists = [];
+	plan(scanIdx.length * AT.scanUsed);
+	for (const i of scanIdx) {
+		const base = AT.scan + Math.floor(i / AT.scanPerPair) * PAIR;
+		const r = await get(base + (i % AT.scanPerPair) * AT.scanRec, AT.scanUsed);
+		const members = [];
+		for (let k = 0; k < AT.scanSlots; k++) {
+			const n = u16(r, AT.scanMembers + 2 * k);
+			if (n < AT.nChannels && bit(chSet, n)) members.push(n);
+		}
+		const name = text(r, AT.scanName, 17);
+		if (members.length) scanLists.push({ index: i, name: name || `Scan List ${i + 1}`, channels: members });
+	}
+
 	const present = erased ? [] : set(chSet, AT.nChannels);
-	const zoned = [...new Set(zones.flatMap((z) => z.channels))].sort((a, b) => a - b);
-	const wanted = choose(zoned, present, LIMITS.channels);
+	const channelsOf = (rows) => rows.flatMap((x) => x.channels).sort((a, b) => a - b);
+	const wanted = choose([...new Set([...channelsOf(zones), ...channelsOf(scanLists)])], present, LIMITS.channels);
 	plan(wanted.length * AT.chHalf);
 	const channels = [];
 	for (const n of wanted) {
@@ -224,24 +243,6 @@ export async function readAnytone(read, onBytes = () => {}) {
 		const base = AT.contacts + Math.floor(i / AT.perSlot) * PAIR;
 		const c = readContact(await get(base + (i % AT.perSlot) * AT.contactRec, AT.contactUsed));
 		if (c) contacts.push({ index: i, ...c });
-	}
-
-	// A scan list is a set of channels; RadioFoundry scans a zone's, so the conversion makes zones of them
-	plan(Math.ceil(AT.nScan / 8));
-	const scanSet = await get(MAP.scan, Math.ceil(AT.nScan / 8));
-	const scanIdx = erased ? [] : set(scanSet, AT.nScan);
-	const scanLists = [];
-	plan(scanIdx.length * AT.scanUsed);
-	for (const i of scanIdx) {
-		const base = AT.scan + Math.floor(i / AT.scanPerPair) * PAIR;
-		const r = await get(base + (i % AT.scanPerPair) * AT.scanRec, AT.scanUsed);
-		const members = [];
-		for (let k = 0; k < AT.scanSlots; k++) {
-			const n = u16(r, AT.scanMembers + 2 * k);
-			if (n < AT.nChannels && bit(chSet, n)) members.push(n);
-		}
-		const name = text(r, AT.scanName, 17);
-		if (members.length) scanLists.push({ index: i, name: name || `Scan List ${i + 1}`, channels: members });
 	}
 
 	// The radio IDs the channels use. The radio's is the one most digital channels use: an analog channel has a number
@@ -321,7 +322,9 @@ export function importAnytone(m, s) {
 	if (listsLost > 0) note("too_many_rxLists", listsLost);
 	const contactRefs = new Set(stockChannels.filter(dmrOf).map((c) => c.contact));
 	for (const l of stockLists) for (const x of l.contacts) contactRefs.add(x);
-	const stockContacts = keep(s.contacts, LIMITS.contacts, contactRefs);
+	const validContacts = s.contacts.filter((c) => c.type === "all" || (c.id >= 1 && c.id <= 0xFFFFFF));
+	if (validContacts.length < s.contacts.length) note("contact_id", s.contacts.length - validContacts.length);
+	const stockContacts = keep(validContacts, LIMITS.contacts, contactRefs);
 	const contactsLost = left(s.found?.contacts, s.contacts.length, LIMITS.contacts);
 	if (contactsLost > 0) note("too_many_contacts", contactsLost);
 
@@ -378,10 +381,9 @@ export function importAnytone(m, s) {
 	const loose = stockChannels.filter((c) => !inZone.has(c.index)).map((c) => c.index);
 	addZone(loose, "Other", loose, 2);
 	// a scan list with exactly the channels of a zone the codeplug has room for adds nothing
-	const key = (rows) => rows.map((c) => c.number).sort((a, b) => a - b).join();
-	const zoneKeys = new Set(made.filter((z) => z.rank === 0).slice(0, LIMITS.zones).map((z) => key(z.channels)));
-	const listKey = (l) => key([...new Set(l.channels.map((n) => channelOf.get(n)).filter(Boolean))]);
-	const scanLists = (s.scanLists ?? []).filter((l) => !zoneKeys.has(listKey(l)));
+	const key = (x) => [...new Set(x.channels)].sort((a, b) => a - b).join();
+	const zoneKeys = new Set(made.filter((z) => z.rank === 0).slice(0, LIMITS.zones).map((z) => key(z.from)));
+	const scanLists = (s.scanLists ?? []).filter((l) => !zoneKeys.has(key(l)));
 	const repeats = (s.scanLists ?? []).length - scanLists.length;
 	if (repeats) note("scan_repeats", repeats);
 	for (const l of scanLists) addZone(l, l.name, l.channels, 3);

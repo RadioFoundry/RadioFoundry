@@ -141,38 +141,33 @@ export function getName(b, off, len) {
 	return s;
 }
 
+// A character's bytes in a name field, null for one the radio can't draw (control, two-byte, above the BMP)
+function charBytes(ch) {
+	if (TEXT_TO_BYTE[ch] !== undefined) return [TEXT_TO_BYTE[ch]];
+	const cp = ch.codePointAt(0);
+	if (cp === 0x81 || cp === 0x83) return [cp];	// font glyph bytes (middle dot, degree): keep as-is
+	if ((cp >= 0x20 && cp < 0x7F) || (cp >= 0xA0 && cp < 0xFF)) return [cp];
+	if (cp >= 0x800 && cp <= 0xFFFF) return [0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)];
+	return null;
+}
+
+// Whether a name field holds every character of the text
+export const canStore = (text) => [...text].every((ch) => charBytes(ch) !== null);
+
 // The bytes a name field takes, by putName's rules: a character the radio draws is one byte, Chinese is three
 export function nameBytes(text) {
 	let n = 0;
-	for (const ch of String(text ?? "")) {
-		if (TEXT_TO_BYTE[ch] !== undefined) n += 1;
-		else {
-			const cp = ch.codePointAt(0);
-			n += ((cp >= 0x20 && cp < 0x7F) || (cp >= 0xA0 && cp <= 0xFF)) ? 1
-			   : (cp >= 0x800 && cp <= 0xFFFF) ? 3 : 1;
-		}
-	}
+	for (const ch of String(text ?? "")) n += charBytes(ch)?.length ?? 1;
 	return n;
 }
 
-// The text, then 0xFF padding, a character never cut in half: a character the radio can't draw (control, two-byte,
-// above the BMP) becomes '?'
+// The text, then 0xFF padding, a character never cut in half: a character the radio can't draw becomes '?'
 export function putName(b, off, len, text) {
 	b.fill(0xFF, off, off + len);
 	const s = String(text ?? "");
 	let i = 0;
 	for (const ch of s) {
-		let bytes;
-		if (TEXT_TO_BYTE[ch] !== undefined) {
-			bytes = [TEXT_TO_BYTE[ch]];
-		} else {
-			const cp = ch.codePointAt(0);
-			if (cp === 0x81 || cp === 0x83) bytes = [cp];	// font glyph bytes (middle dot, degree): keep as-is
-			else if (cp >= 0x20 && cp < 0x7F) bytes = [cp];
-			else if (cp >= 0xA0 && cp < 0xFF) bytes = [cp];
-			else if (cp >= 0x800 && cp <= 0xFFFF) bytes = [0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)];
-			else bytes = [0x3F];
-		}
+		const bytes = charBytes(ch) ?? [0x3F];
 		if (i + bytes.length > len) break;
 		for (const by of bytes) b[off + i++] = by;
 	}
