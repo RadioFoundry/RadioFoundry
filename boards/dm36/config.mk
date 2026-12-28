@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# dPMR is on in the configuration included below; here it waits for a build and a radio to check it on
+CONFIG_DPMR ?= n
 include boards/dm32/config.mk
 # No GPS leaves room for French, which the shared settings leave out
 MAXIMAL_SKIP := $(filter-out LANG_FR LANG_DEFAULT_FR,$(MAXIMAL_SKIP))
+# With French back in, the maximal image has no room for dPMR (about 10 KB)
+MAXIMAL_SKIP += DPMR
 CONFIG_VIBRATE ?= n
 BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot
 CONFIG_GPS ?= n

@@ -21,6 +21,9 @@ CONFIG_FONT_BIG ?= $(CONFIG_FONT_AA)
 DM32_FB_BYTES := $(shell echo $$(( (240 - $(DISPLAY_INSET_LEFT) - $(DISPLAY_INSET_RIGHT) + 1) / 2 * \
 	(320 - $(DISPLAY_INSET_TOP) - $(DISPLAY_INSET_BOTTOM)) )))
 MCU_DEFS += -DGFX_FB_BYTES=$(DM32_FB_BYTES)u
+# dPMR (docs/spec/dpmr.md): sent by the modem as NXDN at 4800 bit/s is, received by the soft modem on the receive
+# copy. It follows NXDN, which it builds on, and runs in NXDN's memory
+CONFIG_DPMR ?= $(CONFIG_NXDN)
 # VOX reads the microphone level through hal_power_t.mic_level, which this board doesn't have yet
 CONFIG_VOX ?= n
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
