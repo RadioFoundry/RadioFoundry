@@ -384,6 +384,7 @@ static void air_ev(fake_air_t *p, uint8_t kind, const air_chunk_t *c)
 static struct {
 	bool on, preempt;
 	uint32_t cc_hz, voice_hz;
+	uint16_t nac;
 	bool regroup_grant;
 	uint16_t grant_tg, grant_ch;	// a group voice grant sent, 0: none
 	bool grant_enc;
@@ -10129,7 +10130,7 @@ static void site_unit(void)
 					      (uint8_t)((site.lc_wacn & 0x0F) << 4 | sysid >> 8), (uint8_t)sysid, 0x10, 0x01,
 					      0x70 };
 		site.unit_syms = P25_TDULC_SYMS;
-		p25_unit_begin(site.unit, site.unit_syms, TS_NAC, P25_DUID_TDULC, P25_SS_IDLE);
+		p25_unit_begin(site.unit, site.unit_syms, site.nac, P25_DUID_TDULC, P25_SS_IDLE);
 		p25_tdulc_put(site.unit, raw);
 		site.unit_at = 0;
 		return;
@@ -10199,7 +10200,7 @@ static void site_unit(void)
 		p25_tsbk_seal(b[k]);
 	}
 	site.unit_syms = p25_blocks_syms((uint8_t)n);
-	p25_unit_begin(site.unit, site.unit_syms, TS_NAC, P25_DUID_TSDU, P25_SS_IDLE);
+	p25_unit_begin(site.unit, site.unit_syms, site.nac, P25_DUID_TSDU, P25_SS_IDLE);
 	for (unsigned k = 0; k < n; k++) {
 		p25_block_put(site.unit, (uint8_t)k, b[k]);
 	}
@@ -10226,7 +10227,7 @@ static void site_inbound(const uint8_t *syms, uint16_t n, bool last)
 	uint16_t nac;
 	uint8_t duid;
 	p25_isp_t q;
-	if (got < 180 || p25_nid_get(site.in, &nac, &duid) < 0 || duid != P25_DUID_TSDU || nac != TS_NAC ||
+	if (got < 180 || p25_nid_get(site.in, &nac, &duid) < 0 || duid != P25_DUID_TSDU || nac != site.nac ||
 	    p25_block_get(site.in, 0, blk) < 0 || !p25_isp_parse(blk, &q)) {
 		site.bad_rx++;
 		return;
@@ -10304,8 +10305,10 @@ uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
 
 // The system's second list, when stored_trunk says there is one (ctl_next)
 static int ctl_list_loads;
-uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next)
+uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next,
+		     uint16_t legacy_nac)
 {
+	CHECK(legacy_nac == stored_trunk.legacy_nac);
 	CHECK(system == chans[3].system && (from == 0 || from == stored_trunk.ctl_next || stored_trunk.ctl_next == 0));
 	ctl_list_loads++;
 	if (from != 0 && stored_trunk.ctl_next == 0) {	// the codeplug lost its later control channels: nothing there now
@@ -10317,7 +10320,7 @@ uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CT
 		*next = stored_trunk.ctl_next;
 		return stored_trunk.ctl_count;
 	}
-	ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1, .site = 9 };
+	ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1, .site = 9, .nac = 0x345 };
 	*next = 0;
 	return 1;
 }
@@ -10344,23 +10347,25 @@ static void test_p25_trunk(void)
 	chans[3].system = 0;
 	test_rx_group_count = 0;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
-	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.legacy_nac = P25_NAC_ANY;
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 2;
-	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
-	stored_trunk.ctl[1] = (p25_follow_cc_t){ .chan = 0x1002 };
-	stored_trunk.ctl[0].site = stored_trunk.ctl[1].site = 7;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1, .site = 7, .nac = TS_NAC };
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .chan = 0x1002, .site = 8, .nac = 0 };
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
 	stored_trunk.talk_group = 201;
 	memset(&site, 0, sizeof site);
 	site.cc_hz = TS_CC1;
+	site.nac = TS_NAC;
 	site.voice_hz = TS_VOICE;
 	site.on = true;
 	start();
 	p25_defaults();
 	aud.feed = true;
-	CHECK(strncmp(build_modes_now(), "P25,P25_TRUNK,", 14) == 0);
+	CHECK(strstr(build_modes_now(), "P25,P25_TRUNK,") != NULL);
+	CHECK(strstr(build_features_now(), "P25_SITE_NAC,") != NULL);
 
 	// The channel runs P25, receive only; the follower finds the system on the primary
 	req(RREQ_ZONE_POS, 2);
@@ -10446,7 +10451,7 @@ static void test_p25_trunk(void)
 	// A grant for our talk group: the receiver goes to the voice channel, the call plays, then back
 	radio_p25_reset_stats();
 	imbeVoiceResetStats();
-	far_begin(TS_NAC, 1001, false, 201);
+	far_begin(site.nac, 1001, false, 201);
 	site.grant_tg = 201;
 	site.grant_ch = 0x100A;
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
@@ -10527,10 +10532,13 @@ static void test_p25_trunk(void)
 	site.grant_tg = 0;
 	stored_trunk.iden_set &= (uint16_t)~(1u << 3);
 
-	// The primary goes quiet and the site moves to its other control channel (programmed by number): found
+	// The primary goes quiet. The next site uses NAC 000 on a control channel programmed by number.
 	site.cc_hz = TS_CC2;
+	site.nac = 0;
 	run(5000);
 	CHECK(hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	radio_p25_settings_t active;
+	CHECK(radio_p25_in_force(&active) && active.rx_nac == 0 && active.tx_nac == 0);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.cc=1\n") != NULL && strstr(buf, "p25t.cc_lost=0\n") == NULL);
 
@@ -10544,9 +10552,16 @@ static void test_p25_trunk(void)
 	run(3000);
 	CHECK(radio_p25_trunked() && hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 
+	// A wrong NID on a held control channel reaches the follower, even with the receiver's fixed NAC filter.
+	radio_p25_trunk_view_t tv;
+	site.nac = TS_NAC;
+	run(500);
+	radio_p25_trunk_view(&tv);
+	CHECK(tv.v.state == P25_FOLLOW_HUNT && tv.v.wrong_sys && !tv.v.sys_ok);
+
 	// More control channels than one list holds: none of the first list answers, one of the second does
 	stored_trunk.ctl[0].hz = TS_CC1 + 1000000;
-	stored_trunk.ctl[1] = (p25_follow_cc_t){ .hz = TS_CC1 + 2000000 };
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .hz = TS_CC1 + 2000000, .nac = TS_NAC };
 	stored_trunk.ctl_next = 40;
 	site.cc_hz = 0;
 	ctl_list_loads = 0;
@@ -10555,8 +10570,13 @@ static void test_p25_trunk(void)
 	run(4500);
 	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && ctl_list_loads == 2);	// the second list, then the first again
 	site.cc_hz = TS_CC1;
+	// The second list has its own site filter. The first site's NAC must not acquire this channel.
 	run(6000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT);
+	site.nac = 0x345;
+	run(12000);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);
+	CHECK(radio_p25_in_force(&active) && active.rx_nac == site.nac && active.tx_nac == site.nac);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.cc=0\np25t.cc_list=40\n") != NULL);
 	// The codeplug is cut to one list and the site goes quiet: back on the first list, the hunt stays on it
@@ -10609,13 +10629,15 @@ static void test_p25_trunk_off_band(void)
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
-	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.legacy_nac = P25_NAC_ANY;
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 1;
-	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_OFF_BAND };
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_OFF_BAND, .nac = TS_NAC };
 	stored_trunk.talk_group = 201;
 	memset(&site, 0, sizeof site);
 	site.cc_hz = TS_CC1;
+	site.nac = TS_NAC;
 	site.voice_hz = TS_VOICE;
 	site.on = true;
 	start();
@@ -10642,7 +10664,7 @@ static void test_p25_trunk_off_band(void)
 
 	// A second control channel in band: the hunt waits on it between passes, so the site is found when it comes up
 	stored_trunk.ctl_count = 2;
-	stored_trunk.ctl[1] = (p25_follow_cc_t){ .hz = TS_CC2 };
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .hz = TS_CC2, .nac = TS_NAC };
 	site.cc_hz = 0;
 	req(RREQ_ZONE_POS, 0);
 	req(RREQ_ZONE_POS, 2);
@@ -10739,8 +10761,8 @@ static void p2_pdu(uint8_t *pdu, uint8_t type)
 		}
 	} else if (type == P2_END) {
 		pdu[0] = P25P2_MAC_END_PTT << 5 | P25P2_OFFSET_NONE << 2;
-		pdu[2] = (uint8_t)(TS_NAC >> 8);
-		pdu[3] = (uint8_t)TS_NAC;
+		pdu[2] = (uint8_t)(site.nac >> 8);
+		pdu[3] = (uint8_t)site.nac;
 		memset(pdu + 13, 0xFF, 3);
 		pdu[17] = p2s.tg;
 	} else {
@@ -10848,22 +10870,23 @@ static void test_p25_phase2(void)
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
-	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.legacy_nac = P25_NAC_ANY;
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 1;
-	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
-	stored_trunk.ctl[0].site = 7;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1, .site = 7, .nac = P25_NAC_ANY };
 	stored_trunk.iden_set = 1u << 1 | 1u << 3;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
 	stored_trunk.iden[3] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_TDMA, .slots = 2 };
 	stored_trunk.talk_group = 201;
 	memset(&site, 0, sizeof site);
 	site.cc_hz = TS_CC1;
+	site.nac = 0;	// Even zero is a known NAC for the slot receiver.
 	site.voice_hz = TS_VOICE;
 	site.on = true;
 	memset(&p2s, 0, sizeof p2s);
 	p2s.rng = 0x2F2F2F;
-	p2s.seed = p25p2_seed(TS_WACN, TS_SYSID, TS_NAC);
+	p2s.seed = p25p2_seed(TS_WACN, TS_SYSID, site.nac);
 	p2_hz = TS_P2;
 	air_fit6000 = AIR_FIT_RX | AIR_FIT_SOFT;
 	codec_present = true;
@@ -10907,7 +10930,7 @@ static void test_p25_phase2(void)
 	CHECK(strstr(buf, "p25t.slot=255\n") != NULL && strstr(buf, "p25t.p2_calls=1\n") != NULL);
 	CHECK(strstr(buf, "p25t.p2_rs_fail=0\np25t.p2_crc_fail=0\n") != NULL && strstr(buf, "p25t.follows=1\n") != NULL);
 	// The control channel's engine runs again: the next Phase 1 grant is followed as before
-	far_begin(TS_NAC, 1001, false, 201);
+	far_begin(site.nac, 1001, false, 201);
 	site.grant_tg = 201;
 	site.grant_ch = 0x100A;
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
@@ -11027,17 +11050,19 @@ static void test_p25_trunk_tx(void)
 	chans[3].system = 0;
 	chans[3].tx_hz = TS_CC1 + TS_OFFSET;	// the record names the control channel's inbound too
 	memset(&stored_trunk, 0, sizeof stored_trunk);
-	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.legacy_nac = P25_NAC_ANY;
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID };
 	stored_trunk.unit_id = 4321;
-	stored_trunk.ctl_count = 1;
-	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
-	stored_trunk.ctl[0].site = 7;
+	stored_trunk.ctl_count = 2;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1, .site = 7, .nac = P25_NAC_ANY };
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .chan = 0x1002, .hz = TS_CC2, .site = 8, .nac = P25_NAC_ANY };
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
 					     .type = P25_IDEN_FDMA };
 	stored_trunk.talk_group = 201;
 	memset(&site, 0, sizeof site);
 	site.cc_hz = TS_CC1;
+	site.nac = TS_NAC;
 	site.cc_in_hz = TS_CC1 + TS_OFFSET;
 	site.voice_hz = TS_VOICE;
 	site.ans_reg = site.ans_aff = SITE_ANS_NONE;
@@ -11059,6 +11084,8 @@ static void test_p25_trunk_tx(void)
 	req(RREQ_PTT, 0);
 	// Registration, unanswered: sent on the control channel's inbound frequency, retried
 	run(4000);
+	radio_p25_settings_t active;
+	CHECK(radio_p25_in_force(&active) && active.rx_nac == TS_NAC && active.tx_nac == TS_NAC);
 	CHECK(site.reg_rx >= 2 && site.bad_rx == 0 && site.last.src == 4321 && site.last.wacn == TS_WACN && hw.tx_hz == TS_CC1 + TS_OFFSET);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_RETRY && v->tsys_ok && !hw.keyed && hw.rx_hz == TS_CC1);
 	CHECK(sm.view.state == RS_IDLE && fair[0].keyed_violations == 0);
@@ -11093,6 +11120,13 @@ static void test_p25_trunk_tx(void)
 	CHECK(st.tx_calls == 1);
 	run(1500);
 
+	// A different wildcard candidate: both the next request and the granted call use the new observed NAC.
+	site.cc_hz = TS_CC2;
+	site.cc_in_hz = TS_CC2 + TS_OFFSET;
+	site.nac = 0;
+	run(5000);	// control loss, then the first candidate's dwell
+	CHECK(hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	CHECK(radio_p25_in_force(&active) && active.rx_nac == 0 && active.tx_nac == 0);
 	// Queued, then granted
 	site.ans_req = SITE_ANS_QUEUE;
 	req(RREQ_PTT, 1);
@@ -11100,9 +11134,10 @@ static void test_p25_trunk_tx(void)
 	CHECK(v->treq == P25_REQ_QUEUED && sm.view.state == RS_IDLE && !hw.keyed);
 	run(2500);
 	CHECK(sm.view.state == RS_TX && hw.tx_hz == TS_VOICE + TS_OFFSET && site.req_rx == 2);
+	CHECK(site.bad_rx == 0 && far_heard.starts == 2 && far_heard.call.nac == 0);
 	req(RREQ_PTT, 0);
 	run(1500);
-	CHECK(!hw.keyed && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	CHECK(!hw.keyed && hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 
 	// Denied
 	site.ans_req = SITE_ANS_DENY;
@@ -11167,17 +11202,18 @@ static void test_p25_trunk_wacn_nogo(void)
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
-	stored_trunk.sys = (p25_tsys_t){ .wacn = P25_CP_WACN_ANY, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.legacy_nac = P25_NAC_ANY;
+	stored_trunk.sys = (p25_tsys_t){ .wacn = P25_CP_WACN_ANY, .sysid = TS_SYSID };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 1;
-	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
-	stored_trunk.ctl[0].site = 7;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1, .site = 7, .nac = TS_NAC };
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
 					     .type = P25_IDEN_FDMA };
 	stored_trunk.talk_group = 201;
 	memset(&site, 0, sizeof site);
 	site.cc_hz = TS_CC1;
+	site.nac = TS_NAC;
 	site.cc_in_hz = TS_CC1 + TS_OFFSET;
 	site.voice_hz = TS_VOICE;
 	site.ans_reg = site.ans_aff = site.ans_req = SITE_ANS_ACCEPT;
@@ -11226,6 +11262,7 @@ static void test_p25_conv_wacn_nogo(void)
 	stored_p25[3] = (p25_conv_cfg_t){ .conv = { TS_NAC, TS_NAC, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567 };
 	memset(&site, 0, sizeof site);
 	site.cc_hz = TS_CC1;
+	site.nac = TS_NAC;
 	site.voice_hz = TS_VOICE;
 	site.lc_wacn = TS_WACN;
 	site.on = true;
@@ -11302,18 +11339,20 @@ static void test_p25_block_scope(void)
 	add(5, "P25 rpt2", NF_RPT, RADIO_MODE_P25, false, 2);
 	stored_p25[5] = stored_p25[4];
 	memset(&stored_trunk, 0, sizeof stored_trunk);
-	stored_trunk.sys = (p25_tsys_t){ .wacn = P25_CP_WACN_ANY, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.legacy_nac = P25_NAC_ANY;
+	stored_trunk.sys = (p25_tsys_t){ .wacn = P25_CP_WACN_ANY, .sysid = TS_SYSID };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 9;
 	for (uint8_t i = 0; i < 9; i++) {
-		stored_trunk.ctl[i] = (p25_follow_cc_t){ .chan = (uint16_t)(0x1001 + i), .hz = TS_CC1 + i * 12500u };
-		stored_trunk.ctl[i].site = 7;
+		stored_trunk.ctl[i] = (p25_follow_cc_t){ .chan = (uint16_t)(0x1001 + i), .hz = TS_CC1 + i * 12500u,
+							 .site = 7, .nac = TS_NAC };
 	}
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
 					     .type = P25_IDEN_FDMA };
 	stored_trunk.talk_group = 201;
 	memset(&site, 0, sizeof site);
+	site.nac = TS_NAC;
 	site.cc_hz = TS_CC1;
 	site.cc_in_hz = TS_CC1 + TS_OFFSET;
 	site.voice_hz = TS_VOICE;

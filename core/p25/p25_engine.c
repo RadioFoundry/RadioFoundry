@@ -245,6 +245,14 @@ void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg)
 	e->recheck = true;
 }
 
+#if CONFIG_P25_TRUNK
+void p25_engine_lock_nac(p25_engine_t *e, uint16_t nac)
+{
+	e->cfg.rx_nac = e->cfg.tx_nac = e->rx.rx.nac = nac;
+	e->recheck = true;
+}
+#endif
+
 bool p25_engine_tx_prepare(p25_engine_t *e)
 {
 	p25_lc_t lc = e->cfg.tx_lc;

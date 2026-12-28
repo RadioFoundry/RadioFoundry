@@ -64,7 +64,8 @@ typedef struct {
 	uint32_t hz;		// 0: from chan
 	uint32_t tx_hz;		// the inbound frequency; 0: hz (or chan's) plus the identifier's transmit offset
 	uint16_t chan;		// identifier << 12 | channel; 0 none
-	uint8_t site;		// for the view (0xFF none)
+	uint8_t site;		// site group in the codeplug (0xFF none)
+	uint16_t nac;		// the site's search NAC, including 0; P25_NAC_ANY: discover
 } p25_follow_cc_t;
 
 // A programmed channel identifier
@@ -79,26 +80,26 @@ typedef struct {
 typedef struct {
 	uint32_t wacn;		// P25_FOLLOW_WACN_ANY: any
 	uint16_t sysid;		// P25_FOLLOW_SYSID_ANY: any
-	uint16_t nac;		// of the control channel; P25_NAC_ANY: any
 	uint8_t flags;		// P25_FOLLOW_*
+	bool phase2;		// the caller receives two-slot (Phase 2) voice channels: their grants are followed
+				// (view.slot says which slot), else refused (P25_REFUSE_TDMA)
 	uint32_t unit_id;	// ours; 0 none
 	uint16_t talk_group;	// 0 none
 	uint8_t ngroups;	// more talk groups followed
-	const uint16_t *groups;
 	uint8_t ncc;		// control channels in hunt order, the first the primary
+	const uint16_t *groups;
 	const p25_follow_cc_t *cc;
-	bool cc_more;		// the system has more than these: the next_list hook puts others in their place
+	bool cc_more;		// another list follows this one, false on the last
 	uint8_t cc_list;	// which of its lists cc is; 0 the first
+	uint16_t home_nac;	// legacy filter with no programmed control channels, otherwise P25_NAC_ANY
 	uint32_t home_hz;	// the channel's own frequency, 0 none: used where no list gives one to tune to, or it answered last
 	uint16_t iden_set;	// bit n: iden[n] is programmed
-	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set
+	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set, read only by p25_follow_begin
 	uint32_t hold_ms;	// after a followed group call's last voice only its talk group is followed for this long,
 				// on its voice channel while terminators come; 0 none
 	uint32_t voice_lost_ms;	// no voice for this long on a voice channel: back; 0 default
 	uint32_t call_max_ms;	// on a voice channel at most; 0 default
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
-	bool phase2;		// the caller receives two-slot (Phase 2) voice channels: their grants are followed
-				// (view.slot says which slot), else refused (P25_REFUSE_TDMA)
 } p25_follow_cfg_t;
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
@@ -118,8 +119,8 @@ typedef struct {
 	// Send blk (a sealed inbound block) on hz, the control channel's inbound frequency, as soon as it can, then
 	// receive on the control channel again. False: it can't transmit now (counted; the request is sent again later)
 	bool (*send)(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx);
-	// cfg.cc_more: no control channel of cfg.cc answered. The caller puts the list after it in cfg (ncc, cc, cc_more,
-	// cc_list), the first again after the last. From p25_follow_tick only, so it may take its time
+	// With multiple lists, load the next one into cfg (ncc, cc, cc_more, cc_list) when none of the current
+	// channels answer. Wrap to the first after the last. Only p25_follow_tick calls this hook.
 	void (*next_list)(void *ctx);
 } p25_follow_hooks_t;
 
@@ -239,17 +240,19 @@ typedef struct {
 	uint16_t supergroup;	// receive only, for cfg->talk_group
 	uint16_t hold_tg, left_tg, left_ch;
 	uint16_t learn[P25_FOLLOW_LEARN];
-	uint8_t nlearn;
+	uint16_t common_nac : 12;	// common search filter of the lists seen, P25_NAC_ANY if they differ
+	uint16_t skip_learn : 4;	// learned frequencies covered by programmed channels
+	uint8_t phase : 2;	// in a hunt: dwell, identity wait, backoff, next list
+	uint8_t left_why : 3;	// why left_ch / left_tg was left (LEAVE_* in p25_follow.c)
 	uint8_t good;		// the last control channel that answered, of the list in cfg; 0xFF none
 	uint8_t tried;		// candidates tried in this pass
-	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	uint8_t regroup_opts;	// A4 options including SSN, zero for MFID 90
-	uint8_t left_why;	// why left_ch / left_tg was left (LEAVE_* in p25_follow.c)
+	uint8_t wrong_nacs : 2;	// consecutive foreign control units on the held channel
 	bool look : 1;			// on the voice channel for a late reply: the first terminator ends it
 	bool tuning : 1;		// a tune was asked: units are of the old channel until p25_follow_retuned
+	bool have_net : 1;		// verified network on this control channel, even if transmit is blocked
 	bool home : 1;			// cfg.home_hz was the last to answer (good is then none)
 	bool waiting : 1;		// after a pass: looking through the lists for a channel to wait on
-	bool have_id : 1;		// the candidate's system identity matched
 	bool ours : 1;			// the granted call's address was heard on the voice channel
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
@@ -262,6 +265,8 @@ typedef struct {
 void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_follow_hooks_t *hooks, void *ctx,
 		      uint32_t now);
 void p25_follow_end(p25_follow_t *f);
+// Search by the site filter, then use the acquired NAC throughout a control/voice cycle.
+uint16_t p25_follow_nac(const p25_follow_t *f);
 // The receiver is on the frequency of the last tune
 void p25_follow_retuned(p25_follow_t *f, uint32_t now);
 // An additional group accepted on a member grant during simulselect.

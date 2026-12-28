@@ -20,7 +20,10 @@ function el(tag, text, cls) {
 	return e;
 }
 
-const errorNote = (e) => el("p", e.code ? t(`tools.convert.err.${e.code}`, e.params || {}) : e.message, "notice bad");
+function errorNote(e) {
+	const key = page.has(`editor.problem.${e.code}`) ? `editor.problem.${e.code}` : `tools.convert.err.${e.code}`;
+	return el("p", e.code ? t(key, e.params || {}) : e.message, "notice bad");
+}
 
 // Choosing the file already chosen is a change too, so a file that failed can be tried again
 input?.addEventListener("click", () => {

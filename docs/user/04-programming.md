@@ -229,15 +229,28 @@ transmit.
 | Field | Meaning |
 |---|---|
 | WACN, System ID | The system's identity, hex. Blank: any |
-| Control channel NAC | Blank: any |
-| Control channels | RX in MHz, tried top to bottom. The radio tries all of them, so put the sites you use most at the top. TX, identifier and channel number can stay 0 when the control channel announces them |
+| NAC (hex) | Enter one NAC per site under **Sites**. All control and voice channels at that site share the NAC. |
+| Control channels | Enter receive frequencies in MHz. The radio tries every channel from top to bottom, so list the sites you use most first. Leave TX, identifier and channel number at 0 if the control channel announces those values. |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
 | Hold after a call | Seconds the radio waits for a reply after a call's last voice. Calls to other talk groups are not followed meanwhile. With **Follow every group of the system** on, 0 returns to the control channel at once, so a quick reply can be missed |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |
 | Change site below (sites and roaming) | Kept in the codeplug; the radio doesn't change site on signal level yet |
 
-**Sites** and **Channel plan** (per identifier: base frequency, spacing, TX offset, bandwidth) are optional. Without a
-plan entry the radio uses the plan the control channel sends.
+The editor starts a new system with one site. Choose a **Site** number from 0 through 254 and use
+the same number for each control channel at that site. Add a site for each additional tower that
+uses a different NAC. Enter **000** to match NAC 000. A blank NAC or **F7E** lets the radio search
+for any NAC. After finding a site, the radio uses the NAC received there until the next search.
+
+**Older codeplugs.** Keep a copy of your original file. The editor moves system and control channel
+NACs to the sites when you open the file. A control channel without a site or a NAC still works
+without an extra site entry. If a site has conflicting values, check **Problems** and
+enter the correct NAC for that site. Saving a new file or writing the radio makes the conversion
+permanent in that copy. Update older firmware before writing. A firmware update alone leaves the
+codeplug unchanged. If you used per-channel NACs, convert the codeplug in the editor before switching
+to the new firmware. Conventional P25 channels keep their own receive and transmit NACs.
+
+**Channel plan** is optional. For each identifier you can enter the base frequency, spacing, TX offset
+and bandwidth. Without a plan entry the radio uses the plan the control channel sends.
 
 **P25 trunked channel:** pick the **System** and the talk group (**TX contact**). To hear more talk groups on the same
 channel, put them in an **RX group list** and select the list on the channel. The TX contact is heard too, so replies

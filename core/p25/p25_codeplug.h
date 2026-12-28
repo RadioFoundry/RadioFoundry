@@ -77,18 +77,19 @@ bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 typedef struct {
 	uint32_t wacn;		// P25_CP_WACN_ANY: any
 	uint16_t sysid;		// P25_CP_SYSID_ANY: any
-	uint16_t cc_nac;	// P25_NAC_ANY: any
 	uint8_t options;
 	uint8_t hold_s;		// 0 = no hold
 	int8_t roam_dbm;	// 0 = the radio's
 } p25_tsys_t;
-void p25_tsys_decode(const uint8_t *b, int len, p25_tsys_t *out);
+// Returns the old system NAC for unmigrated codeplugs. New records leave those two bytes clear.
+uint16_t p25_tsys_decode(const uint8_t *b, int len, p25_tsys_t *out);
 void p25_tsys_encode(const p25_tsys_t *s, uint8_t out[P25_CP_TSYS_LEN]);
 
 // A site entry's body (3.1), a control channel's (3.2) and an identifier plan row's (3.3)
 #define P25_CP_UNKNOWN		0xFFu
 typedef struct {
 	uint8_t rfss, site;	// P25_CP_UNKNOWN: not known
+	uint16_t nac;		// UINT16_MAX: inherit
 } p25_site_t;
 #define P25_CP_IDEN_LEN		18u
 enum { P25_IDEN_FDMA, P25_IDEN_TDMA };
@@ -120,6 +121,7 @@ typedef struct {
 	bool listen_only;		// the system's transmit side off (channel-modes.md 7.1)
 	uint8_t ctl_count, ctl_next;	// ctl_next: where the next list begins (p25_ctl_list), 0 = no more
 	p25_follow_cc_t ctl[P25_CP_CTL_MAX];	// site: its site group
+	uint16_t legacy_nac;		// old system NAC, P25_NAC_ANY if absent
 	uint16_t iden_set;		// bit n: identifier n programmed
 	p25_iden_t iden[P25_CP_IDEN_MAX];
 	uint16_t talk_group;
@@ -132,8 +134,9 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out);
 // The channel's RX group list, as P25 talk group IDs (all-call maps to 65535); private and invalid contacts are skipped
 uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap);
 // The system's control channels from entry number from on, in hunt order: the count, and in *next where the following
-// list begins (0 = no more). Reads the whole settings area once: for the radio task, between two hunts
-uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next);
+// list begins (0 = no more). Between hunts, the radio task passes the same legacy NAC as on the first list.
+uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next,
+		     uint16_t legacy_nac);
 #endif
 
 #endif

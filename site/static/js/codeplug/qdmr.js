@@ -9,7 +9,7 @@ import { parse, stringify, flow, Tag } from "./yaml.js";
 import { LIMITS } from "./records.js";
 import { parseTone } from "./fields.js";
 import { exportModes, importModes } from "./qdmrmodes.js";
-import { syncModes } from "./channelmodes.js";
+import { syncModes, migrationIssue } from "./channelmodes.js";
 
 export class QdmrError extends Error {
 	constructor(code, params = {}) {
@@ -376,6 +376,8 @@ export function importQdmr(m, yamlText) {
 
 // qdmr YAML for the model: {text, notes}
 export function exportQdmr(m) {
+	const issue = migrationIssue(m);
+	if (issue) throw new QdmrError(issue.code, issue.params);
 	const notes = new Map();
 	const note = (code, n = 1) => notes.set(code, (notes.get(code) || 0) + n);
 	const g = m.general;

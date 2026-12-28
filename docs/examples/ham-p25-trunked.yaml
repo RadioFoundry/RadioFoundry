@@ -40,9 +40,10 @@ radioFoundry:
       transmit: true
       authenticates: false
       sharing: identity
-      # WACN 0x32350 on every ham system; any system ID, so any ham site will do; control channel NAC 0x293
-      settings: {wacn: 0x32350, sysid: ~, ccNac: 0x293, skipEnc: true, noReg: false}
+      # WACN 0x32350 on every ham system; any system ID, so any ham site will do; site NAC 0x293
+      settings: {wacn: 0x32350, sysid: ~, skipEnc: true, noReg: false}
       entries:
+        - {cls: 1, group: 0, nac: 0x293}
         # the site's control channel; the channel plan comes from the control channel
         - {cls: 0, group: 0, control: true, rxHz: 442.0375 MHz, txHz: 447.0375 MHz}
 ...

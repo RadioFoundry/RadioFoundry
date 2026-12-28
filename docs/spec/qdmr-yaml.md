@@ -255,7 +255,7 @@ option flags `allCalls`, `emergencyAny`, `followAll`, `learnSystem`, `privateCal
 `planFirstLcn`, `planSep` (the separation code, 0-7), `planTxLow`, `planNoLearn`, `planSplitHz`, `leaveDbm`,
 `powerSave` and `sites`.
 
-P25 trunked `settings`: `wacn`, `sysid`, `ccNac` (each `~` for any), `skipEnc`, `planOnly`, `noReg`, `holdS`,
+P25 trunked `settings`: `wacn`, `sysid` (each `~` for any), `skipEnc`, `planOnly`, `noReg`, `holdS`,
 `roamDbm`.
 
 An entry: `cls` (the class; left out, 0), `group` (only for a class with groups), `control`, `flags` (the other flag
@@ -265,8 +265,12 @@ bits, only when set), then the class's fields:
 |---|---|---|
 | Tier III | 0 channel | `chan` (LCN), `rxHz`, `txHz`, `cc` (`~`: the system's) |
 | P25 trunked | 0 control channel | `group` (the site), `iden`, `chanNo`, `rxHz`, `txHz` |
-| P25 trunked | 1 site | `group`, `rfss`, `site` (`~`: not known) |
+| P25 trunked | 1 site | `group`, `rfss`, `site` (`~`: not known), `nac` (`~` or `0xF7E` searches for any NAC) |
 | P25 trunked | 2 identifier plan row | `group` (the identifier), `baseHz`, `spacingHz`, `txOffsetHz`, `bwHz`, `tdma`, `slots` |
+
+The editor imports older P25 trunked `settings.ccNac` and control channel `nac` into the site rows
+([p25-codeplug.md](p25-codeplug.md) 3.2). It exports the trunked NAC only on site rows.
+Conventional channels keep their own `rxNac` and `txNac`.
 
 **A channel's block.**
 

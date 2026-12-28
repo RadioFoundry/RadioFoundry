@@ -7,8 +7,10 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel } from "../static/js/codeplug/model.js";
-import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
-import { areaForWrite, decodeArea, putKeys } from "../static/js/codeplug/kv.js";
+import { newSystem, setKind, MODE_KEY, countSecrets, migrationIssue, withoutSecrets } from "../static/js/codeplug/channelmodes.js";
+import { clearUnused } from "../static/js/codeplug/unused.js";
+import { dropUnreadable } from "../static/js/codeplug/open.js";
+import { areaForWrite, decodeArea, putArea, putKeys } from "../static/js/codeplug/kv.js";
 
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 const load = app.slice(app.indexOf("function load("), app.indexOf("// Run fn as one undoable change"));
@@ -75,14 +77,18 @@ test("multisite roaming survives file import and write preparation with receive-
 		system.ownId = 0;
 		system.fields.roamDbm = roamDbm;
 		system.fields.planOnly = false;
-		system.entries = Array.from({ length: 6 }, (_, i) => ({ cls: 1, group: i, rfss: 1, site: i + 1 }));
+		const nacs = [0, 0x293, 0x5A5, 0xF7E, 0xFFF, null];
+		system.entries = nacs.map((nac, i) => ({ cls: 1, group: i, rfss: 1, site: i + 1, nac }));
 		for (let i = 0; i < 32; i++) system.entries.push({
-			cls: 0, group: i % 6, control: true, rxHz: 440000000 + i * 12500, txHz: 0, iden: 0, chanNo: 0,
+			cls: 0, group: i % nacs.length, control: true, rxHz: 440000000 + i * 12500, txHz: 0, iden: 0, chanNo: 0,
 		});
 		const base = encode(model), expected = decode(base);
 		const actual = decode(send(base, CodeplugImage.blank(), false).file);
 		assert.deepEqual(actual.systems, expected.systems);
-		assert.equal(actual.systems[0].entries.length, 38);
+		const entries = actual.systems[0].entries;
+		assert.equal(entries.length, 38);
+		assert.deepEqual(entries.filter((e) => e.cls === 1).map((e) => e.nac), nacs);
+		assert.deepEqual(entries.filter((e) => e.control).map((e) => e.group), Array.from({ length: 32 }, (_, i) => i % nacs.length));
 		assert.equal(actual.systems[0].fields.roamDbm, roamDbm);
 		assert.equal(actual.systems[0].fields.planOnly, false);
 		assert.equal(actual.systems[0].tx, false);
@@ -92,6 +98,35 @@ test("multisite roaming survives file import and write preparation with receive-
 		assert.equal(actual.channels[0].tagTx, false);
 	}
 });
+
+test("a NAC conflict can be reported without rewriting the original or attaching an unrelated YAML base", () => {
+	const img = fixture(), entries = decodeArea(img.bytes).entries;
+	entries.push({ key: MODE_KEY.secret + 7, value: Uint8Array.of(1, 2, 3) },
+		{ key: MODE_KEY.entry, value: Uint8Array.of(0, 1, 0, 0, 1, 7, 0x93, 0x82) },
+		{ key: MODE_KEY.entry + 1, value: Uint8Array.of(0, 0, 0, 1, ...new Uint8Array(11), 0x80) });
+	putArea(img.bytes, entries);
+	const model = decode(img), system = model.systems[0], raw = system.raw;
+	const code = app.slice(app.indexOf("function reportCodeplug("), app.indexOf("async function start("));
+	const file = () => runInNewContext(code + "reportFiles()[0]", {
+		S: { model }, migrationIssue, withoutSecrets, dropUnreadable, clearUnused, encode, TextEncoder, saveBytes: (image) => image.bytes,
+		t: (key, p) => p ? key + " " + p.values : key,
+	});
+	assert.throws(() => encode(model), /p25_nac_conflict/);
+	assert.equal(file().name, "codeplug-original.bin");
+	const expected = img.bytes.slice();
+	withoutSecrets(expected);
+	clearUnused(expected);
+	assert.deepEqual(file().data(), expected);
+	assert.equal(countSecrets(img.bytes), 1);
+	system.raw = null;
+	assert.equal(file().name, "codeplug-problem.txt");
+	assert.equal(new TextDecoder().decode(file().data()), "editor.problem.p25_nac_conflict 293, 000");
+	system.raw = raw;
+	system.entries[0].nac = 0;
+	assert.equal(file().name, "codeplug-edited.bin");
+	assert.equal(countSecrets(file().data()), 0);
+});
+
 // A write moves the keep baseline (model.js written): the draft is saved again with it, or a reload brings back edits
 // the write already sent
 test("a write saves the draft with the baseline it moved", () => {

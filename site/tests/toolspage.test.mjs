@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { importQdmr } from "../static/js/codeplug/qdmr.js";
+import { MODE_KEY } from "../static/js/codeplug/channelmodes.js";
+import { decodeArea, putArea } from "../static/js/codeplug/kv.js";
 import { empty, encode, newChannel } from "../static/js/codeplug/model.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -106,4 +109,23 @@ test("the same file can be chosen again: the choice is cleared when the file dia
 	await first;
 	assert.equal(out.textContent, shown);
 	assert.ok(shown.includes(en["tools.conv.rfoundry-to-yaml"]));
+});
+
+test("both conversion directions explain conflicting P25 NACs and show the values", async () => {
+	const yaml = readFileSync(new URL("../../docs/examples/ham-p25-trunked.yaml", import.meta.url), "utf8");
+	const m = empty();
+	importQdmr(m, yaml);
+	const { bytes } = encode(m), { entries } = decodeArea(bytes);
+	// Site NAC 293, legacy control channel override 000.
+	const ctl = entries.find((e) => e.key === MODE_KEY.entry + 1);
+	ctl.value = Uint8Array.of(...ctl.value, 0, 0x80);
+	putArea(bytes, entries);
+	const old = yaml.replace("control: true,", "control: true, nac: 0x000,");
+	for (const f of [file("old.yaml", new TextEncoder().encode(old)), file("old.bin", bytes)]) {
+		await pick(f);
+		const li = out.children.at(-1).children[0];
+		await li.children[0].listeners.click();
+		assert.equal(li.children.at(-1).textContent,
+			en["editor.problem.p25_nac_conflict"].replace("{site}", "0").replace("{values}", "293, 000"), f.name);
+	}
 });

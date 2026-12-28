@@ -63,14 +63,14 @@ individual and group addresses (up to 16776415), so both carry over as they are.
 ## 3. P25 trunked
 
 No P25 trunked identity is in common use among hams; conventional P25 repeaters on the ham bands use NAC 0x293. The
-recommendation keeps 0x293 on the control channel and takes a WACN of its own.
+recommendation uses 0x293 for the site and takes a WACN of its own.
 
 | Item | Site | Radio | Why |
 |---|---|---|---|
 | WACN | 0x32350 | 0x32350 | HAM in the Radix-50 code (0x3235), in the upper 16 bits as WACN names are written. Not 0xBEE00, the default many systems keep, nor another value of the 0xBEExx block. A radio set for a system of another service never takes a ham site, and a radio set for the ham WACN never takes a site of another service |
 | System ID | 0x001-0xFFE, chosen with the neighbors | Any | Each operator's system differs from its neighbors'. The radio takes any ham system |
 | RFSS, site | The operator's | | For display and roaming |
-| Control channel NAC | 0x293 | 0x293 | The NAC ham P25 radios and hotspots already use |
+| Site NAC | 0x293 | 0x293 | The NAC ham P25 radios and hotspots already use |
 | Unit ID | | The DMR ID (the radio-wide unit ID left at 0) | Unit IDs are 24 bits, so every DMR ID fits |
 | Talkgroups | BrandMeister's numbers 1-65534 | | P25 talkgroups are 16 bits, and 65535 calls everyone. A BrandMeister talkgroup above 65535 has no P25 number: the system doesn't carry that talkgroup. A P25 channel with one calls talkgroup 1 instead, and the Codeplug Editor warns ([p25-codeplug.md](p25-codeplug.md)) |
 | Encrypted calls | None sent | Skipped | Section 1 |
