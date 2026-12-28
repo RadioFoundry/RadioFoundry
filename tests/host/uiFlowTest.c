@@ -216,6 +216,9 @@ static const flow_t flows[] = {
 	  false },
 	{ "dPMR call ID: too short is refused", "dpmr ok 5 ok down down ok down down ok down", "ok 1 2 ok",
 	  "toast=dPMR_numbers_have_7_digits", 4, false },
+	// New from current with dPMR for now: a plain channel in that mode, and the Mode row says so
+	{ "dPMR new from current: its Mode row", "dpmr dlmode:dpmr", "ok 5 up up up ok down down",
+	  "screen=channel focus=Mode shows=dPMR", 8, false },
 	{ "dPMR channel: saved with its block", "dpmr ok 5 ok down down ok down down ok", "long:ok", "writes=1 toast=Saved_channel_3", 1,
 	  true },
 	{ "dPMR channel: the saved one opens as it was saved", "dpmr ok 5 ok down down ok down down ok long:ok back back back", "ok 5 ok down down down down",
@@ -661,6 +664,10 @@ static const flow_t flows[] = {
 	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN shows=RAN_1 hides=FM", 0, false },
 	{ "11 dual watch modes: NXDN call", "nxdn chkind:3,nxdn up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=NXDN_call hides=FM_signal hides=DMR_call", 0, false },
+#endif
+#if CONFIG_DPMR
+	{ "11 dual watch modes: dPMR call", "dpmr chkind:3,dpmr up down quick 7 tune:a", "fmrx",
+	  "dual=1 shows=dPMR_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
 	// Settings > Advanced > Hardware (last row): OK steps a choice without storing ("*"), holding OK stores it
 	{ "S hardware options open", "hwopt", "ok 7 up ok up ok", "screen=hwopt shows=Not_set", 6, false },

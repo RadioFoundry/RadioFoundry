@@ -13423,6 +13423,35 @@ static void test_dpmr_dual(bool csf)
 }
 #endif
 
+// dPMR for now, written whole (New from current) and saved to its channel: each is a stored dPMR channel with the
+// radio's settings
+static void test_dpmr_save(void)
+{
+	radio_dpmr_settings_t s = dpmr_default_set;
+	dpmr_chan_t dc;
+
+	s.cc_set = true;
+	s.cc = 23;
+	s.cid = 5;
+	setup_codeplug_dpmr();
+	start();
+	radio_req_dpmr_settings(&s);
+	req(RREQ_ZONE_POS, 0);
+	uint16_t plain = sm.view.channel_number;
+	CHECK(plain != 0 && sm.view.ch.kind == CODEPLUG_KIND_NONE);
+	req(RREQ_MODE, RADIO_MODE_DPMR);
+	channel_t ed = sm.view.ch;
+	CHECK(ui_svc_write_channel(7, &ed, 0));
+	storage_job_poll();
+	CHECK(chans[7].kind == CODEPLUG_KIND_DPMR && dpmr_chan_load(7, &chans[7], &dc) && dc.cc_set && dc.cc == 23 &&
+	      dc.cid == 5);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(chans[plain].kind == CODEPLUG_KIND_DPMR && dpmr_chan_load(plain, &chans[plain], &dc) && dc.cc_set &&
+	      dc.cc == 23 && dc.cid == 5);
+	CHECK(lock_depth == 0);
+}
+
 static void test_dpmr(void)
 {
 #if CONFIG_SCAN
@@ -13437,6 +13466,7 @@ static void test_dpmr(void)
 	test_dpmr_tx();
 	test_dpmr_mode();
 	test_dpmr_stored();
+	test_dpmr_save();
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
 	run(50);
