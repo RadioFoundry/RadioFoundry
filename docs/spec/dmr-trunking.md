@@ -238,7 +238,7 @@ timeslot (a contact's override, a chosen target's) and a slot change asked for d
 |---|---|
 | voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
-| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own over, not in a call to or from a gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long; a telephone call has no hang and stays up between overs |
+| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), not in a call to or from a gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long; a telephone call has no hang and stays up between overs |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |
 | P_PROTECT DIS_PTT / EN_PTT to the radio, the talkgroup of its grant or ALLMSID (not to the other party of a private call) | PTT off / on |
@@ -400,7 +400,10 @@ typed target, and Home shows it as it shows the stack's. The radio's own call to
 at its end; the window doesn't run out while PTT's request for it is out (a called radio ringing). A call it makes to
 another target, a new talk target, Back on Home or a channel change ends the window, during the call as after it. No
 window opens for a broadcast or all-unit call, a call from a gateway (a call back would dial the last digits) or a
-call PTT left.
+call PTT left. Another access (a registration, a status) doesn't hold the window. A call followed while it runs (data,
+a broadcast, a gateway's) shows itself on Home, and the window again after it if time is left. A call ended or left
+stays unanswered through a move to another channel and a payload interrupt (the radio camps for the status, then goes
+back): the call is known by its parties, not by the follow.
 - PTT released before the disconnect is out still leaves the call: nothing is asked, and a talkgroup call left that
   is still wanted may take the radio back. Pressed again meanwhile, the leave goes on with PTT held. A telephone
   number (a dialing gateway) is still dialed with PTT released: the leave shows as requesting, RADIO_T3_CANCEL (Back

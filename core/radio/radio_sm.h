@@ -627,7 +627,7 @@ typedef struct {
 	uint32_t t3_ask_kept;		// the kept target when the radio last asked for a call (t3_kept), 0 none
 	uint32_t t3_reply;		// the reply target after a call followed: its ID, T3_LEAVE_GROUP for a talkgroup; 0 none
 	uint32_t t3_reply_until;	// the reply window's end, 0 while that call lasts
-	bool t3_reply_skip;		// the call followed now isn't to be answered: the window was ended or the call left
+	uint32_t t3_reply_skip;		// a call not to be answered (the window ended in it, or PTT left it): t3_call_key, 0 none
 	uint32_t t3_ticks;		// the stack's tick count handed to the engine
 	uint32_t t3_slc_n;		// the stack's short LC count handed to the engine
 	uint32_t t3_pick;		// the picked talkgroup t3s.cfg.tg holds first (t3_pick_tg), 0 none

@@ -15040,6 +15040,141 @@ static void test_t3_reply_window(void)
 }
 
 // PTT leaving a followed call for a focused row, released before it asks: the call left is no reply target
+static void t3_idles(uint32_t ms);
+
+// A private call from caller followed on lpcn 1 slot 2, then cleared: its reply window opens
+static void t3_private_from(uint32_t caller)
+{
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = caller;
+	t3_csbk_rx(&g, radio_t3v.state == T3_FOLLOW ? 2 : 1);
+	run(200);
+	burst_ts = 2;
+	hear_call(false, T3_OWN, caller, 2, 2, true);
+	burst_ts = 0;
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = caller;
+	t3_csbk_rx(&c, 2);
+	run(300);
+}
+
+// The window and the calls around it: a call followed meanwhile shows itself, a skip is that call's only, a payload
+// interrupt isn't the call's end, another access doesn't hold the window, and an answer sent isn't an over
+static void test_t3_reply_around(void)
+{
+	const uint32_t x = 1000002u, y = 1000003u;
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_private_from(x);
+	t3_site_run(600);
+	CHECK(d->reply_active && d->target_id == x);
+
+	// A telephone call meanwhile: Home shows it, not the window; after it the window to x again
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && !d->reply_active);
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = T3_ID_PSTNI;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(d->reply_active && d->target_id == x);
+
+	// Back in a talkgroup call that then moves to another slot: still that call, so still no window after it
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000004u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(100);
+	unsigned followed = radio_t3v.followed;
+	t3_csbk_t mv = g;
+	mv.u.grant.slot = 1;
+	t3_csbk_rx(&mv, 2);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == followed + 1u);
+	c.u.clear.dst = T3_TG;
+	c.u.clear.src = 1000004u;
+	c.u.clear.group = true;
+	t3_csbk_rx(&c, 1);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active);
+	(void)y;
+
+	// Back in a talkgroup call and a payload interrupt in it: the call it ended stays unanswered
+	t3_site_run(3000);
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(100);
+	req(RREQ_T3, RADIO_T3_INTERRUPT);
+	run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.ax_state != T3_AX_IDLE && !d->reply_active);
+	for (int i = 0; i < 100 && radio_t3v.state != T3_FOLLOW; i++) {
+		t3_site_run(100);	// the status unanswered: its tries run out, then back to the call
+	}
+	CHECK(radio_t3v.state == T3_FOLLOW && !d->reply_active);
+	run(500);
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active);
+
+	// Another access (a radio check) doesn't hold the window open past its end
+	t3_site_run(3000);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	t3_site_run(7000);
+	CHECK(dmr_signal_radio_check(1000005u));
+	t3_site_run(300);
+	t3_csbk_t on = { .lb = true, .op = T3_OP_C_AHOY };	// the check under way: its answer waits (TNP_Timer)
+	on.u.ahoy.kind = T3_SK_STATUS;
+	on.u.ahoy.dst = 1000005u;
+	on.u.ahoy.src = T3_OWN;
+	t3_csbk_rx(&on, 1);
+	t3_site_run(4000);
+	CHECK(radio_t3v.ax_state != T3_AX_IDLE);	// past the window's end while the check waits
+	CHECK(!d->reply_active && d->target_id != x);
+	t3_site_run(8000);
+
+	// An answer sent on the call's slot (a radio check there) isn't an over: a long hang keeps the call
+	t3_site_run(8000);
+	g.u.grant.dst = T3_TG;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	unsigned returns = radio_t3v.returns;
+	t3_csbk_t h = { .lb = true, .op = T3_OP_C_AHOY };
+	h.u.ahoy.kind = T3_SK_REGISTRATION;
+	h.u.ahoy.dst = T3_OWN;
+	h.u.ahoy.src = T3_ID_TSI;
+	unsigned sent = radio_t3v.sent;
+	t3_csbk_rx(&h, 2);
+	run(500);
+	CHECK(radio_t3v.sent > sent);
+	t3_idles(T3_IDLE_MAX_MS + 2000u);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
 static void test_t3_reply_not_left_call(void)
 {
 	dmr_start(true);
@@ -18657,6 +18792,7 @@ int main(void)
 	test_t3_parrot();
 	test_t3_reply_window();
 	test_t3_reply_not_left_call();
+	test_t3_reply_around();
 	test_t3_idle_slot();
 	test_t3_no_answer();
 	test_t3_send_refused();
