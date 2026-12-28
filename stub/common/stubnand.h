@@ -2,9 +2,10 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The stubs' SPI NAND reader (docs/spec/stub-gd32f30x.md 5): a bit-banged mode 0 bus on
 // any four GPIO pins a board record names, read only. A page is read to the chip's cache (0x13), then its main area
-// out of the cache (0x03, or 0x3B in dual SPI with IO0 turned input for the data). The chip's ECC result is not
-// checked: a page that fails ECC is passed on as read, as a backup wants it. Kioxia and the other vendors take the
-// cache read with a two-byte column; GigaDevice with a three-byte address (the column in the low 16 bits).
+// out of the cache (0x03, or 0x3B in dual SPI with IO0 turned input for the data). A page that fails the chip's ECC is
+// passed on as read, as a backup wants it; a target built with STUBNAND_COUNT_BAD counts such page reads. Kioxia and
+// the other vendors take the cache read with a two-byte column; GigaDevice with a three-byte address (the column in
+// the low 16 bits).
 //
 // Portable: the target gives the four pin functions below; the host tests give a simulated chip.
 #ifndef STUBNAND_H
@@ -51,5 +52,11 @@ void stubnand_io0_input(bool input);
 bool stubnand_init(const stubnand_cfg_t *c, uint8_t id[3]);
 // n bytes of main area from addr (pages of main area only, one after another); false on a chip that stays busy
 bool stubnand_read(uint32_t addr, void *dst, uint32_t n);
+
+#ifdef STUBNAND_COUNT_BAD
+// Page reads with more bit errors than the chip's ECC corrects, since the stub started. The target defines it, where the
+// host can read it
+extern volatile uint32_t stubnand_bad_pages;
+#endif
 
 #endif

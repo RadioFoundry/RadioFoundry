@@ -236,7 +236,7 @@ A third target of the same engine, for the GD32F30x radios behind a vendor bootl
 
 | File | What |
 |---|---|
-| `gd32f30x/` | entry, the USBD core (polled CDC-ACM, adopts RadioFoundry's device when it can), the FMC (both banks, 4 KB logical sectors over the first 1 MB), the board record check (the bootloader's end only), linker script and Makefile: `make -C stub/gd32f30x` writes `build/stub-gd32f30x/gd32stub.bin` (about 7.2 KB, at most 8 KB); `make check` fails while the copy `f4stub.py` embeds differs |
+| `gd32f30x/` | entry, the USBD core (polled CDC-ACM, adopts RadioFoundry's device when it can), the FMC (both banks, 4 KB logical sectors over the first 1 MB), the board record check (the bootloader's end only), linker script and Makefile: `make -C stub/gd32f30x` writes `build/stub-gd32f30x/gd32stub.bin` (8,100 bytes, at most 8 KB); `make check` fails while the copy `f4stub.py` embeds differs |
 | `f4stub.py` | the host side of every target. The target is the chip's: an image names it by its header's magic, a running stub by HELLO's name (`GDSTUB`), a board by its platform's stub (`platform.toml` `stubs`). The board record is 8 bytes (board id, layout, the bootloader's end); everything else is the STM32F4 flow: install with the interlock on the sector at the application base, backup, verify, the protect list |
 
 The RadioFoundry side (`platform/gd32f30x/stub_entry.c`) stages the image in the display's frame buffer, copies it to the

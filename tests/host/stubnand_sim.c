@@ -21,7 +21,13 @@ static struct {
 	unsigned busy;				// status polls left with OIP set
 	uint32_t col;
 	bool data;				// in a cache read's data phase
+	uint32_t bad_page;			// stubnand_sim_bad_page()
+	uint8_t bad_status;
 } c;
+
+#ifdef STUBNAND_COUNT_BAD
+volatile uint32_t stubnand_bad_pages;
+#endif
 
 uint8_t stubnand_sim_byte(uint32_t addr)
 {
@@ -36,8 +42,15 @@ void stubnand_sim_reset(uint32_t page_size, bool gigadevice, uint8_t mfr)
 	c.mfr = mfr;
 	c.dev = (uint8_t)(mfr + 1u);
 	c.page = 0xFFFFFFFFu;
+	c.bad_page = 0xFFFFFFFFu;
 	stubnand_sim_stats.page_reads = 0;
 	stubnand_sim_stats.busy_polls = 0;
+}
+
+void stubnand_sim_bad_page(uint32_t page, uint8_t status)
+{
+	c.bad_page = page;
+	c.bad_status = status;
 }
 
 stubnand_sim_stats_t stubnand_sim_stats;
@@ -64,7 +77,7 @@ static uint8_t reply(unsigned pos)
 				c.busy--;
 				return 0x01u;
 			}
-			return 0x00u;
+			return c.page == c.bad_page ? c.bad_status : 0x00u;
 		}
 		return 0xFFu;
 	default:
