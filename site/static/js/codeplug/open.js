@@ -11,6 +11,7 @@ import { startsWith, toHex } from "../flasher/bytes.js";
 import { classify, locate, codeplugPlaces, lacksPlaces, isStock, savedSize, isEmptySave } from "./detect.js";
 import { importStock, STOCK } from "./stock_tyt.js";
 import { importStock as importDm32 } from "./stock_baofeng.js";
+import { importG77, BadG77, G77_SIZE } from "./g77.js";
 import { empty, encode } from "./model.js";
 import { decodeArea } from "./kv.js";
 import { extent, AREA1, HEADER } from "./iddb.js";
@@ -55,8 +56,8 @@ export function dropUnreadable(bytes) {
 // What a codeplug image or data flash dump holds, as openFile returns it. at: where it is (locate)
 //   {kind: "image", image, board, cut}: the open-firmware layout, or blank. cut: bytes end inside its DMR ID database,
 //     and the image has none
-//   {kind: "converted", from, model, image, counts, notes, board}: a stock codeplug, converted. model is the editing
-//     model (on a blank image), image its encoding; notes are {code, n} with qdmr.js's note codes
+//   {kind: "converted", from, model, image, counts, notes, board}: a stock codeplug or a .g77 file, converted.
+//     model is the editing model (on a blank image), image its encoding; notes are {code, n} with qdmr.js's note codes
 //   {kind: "foreign", format, board}: a layout the editor can't read ("tyt-uv380-rdt" or "unknown")
 export function fromBytes(bytes, board = null, at = locate(bytes)) {
 	const { layout, base, end } = at;
@@ -132,6 +133,17 @@ export async function openFile(name, bytes, { radios = null } = {}) {
 	if (bytes.length >= 0x40000) {
 		const at = locate(bytes);
 		if (STOCK[at.layout]) return fromBytes(bytes, null, at);
+	}
+	const named = /\.g77$/i.test(name);
+	if (named || bytes.length === G77_SIZE) {
+		const model = empty();
+		try {
+			const { counts, notes } = importG77(model, bytes);
+			return { kind: "converted", from: "g77", model, image: encode(model), counts, notes, board: null };
+		} catch (e) {
+			if (!(e instanceof BadG77)) throw e;
+			throw new FileError(named ? "bad_g77" : "unknown_file", fileFacts(name, bytes, { g77: e.message }));
+		}
 	}
 	throw new FileError("unknown_file", fileFacts(name, bytes));
 }

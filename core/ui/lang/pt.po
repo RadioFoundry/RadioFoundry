@@ -518,6 +518,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX: ainda não neste rádio"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_SYSTEM_SETS_IT"
+msgid "The trunked system sets it"
+msgstr "Definido pelo sistema trunking"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
 msgstr "Sem uso aqui"
@@ -837,7 +842,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Ambos"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -5328,6 +5333,11 @@ msgid "IDLE"
 msgstr "IDLE"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_STATE_WAIT"
+msgid "WAIT"
+msgstr "ESPERA"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
@@ -5488,6 +5498,11 @@ msgid "No repeater answered"
 msgstr "Nenhuma repetidora respondeu"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "Sistema trunking ouvido"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "O modem recusou enviar"
@@ -5638,6 +5653,11 @@ msgid "Check CC and range"
 msgstr "Confira CC e alcance"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "Escolha um canal trunking"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"
 msgid "Release PTT, try again"
 msgstr "Solte o PTT, tente de novo"
@@ -5766,6 +5786,11 @@ msgstr "Em chamada"
 msgctxt "TRUNK_STATE_CALLING"
 msgid "Calling"
 msgstr "Chamando"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_TX_REQUEST"
+msgid "TX Request"
+msgstr "Pedido TX"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"

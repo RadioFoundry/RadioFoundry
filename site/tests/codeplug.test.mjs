@@ -15,7 +15,7 @@ import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, moveTo, movePlan, written, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
 import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
-import { blankChannel, channelAddr, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
+import { APRS_BASE, APRS_SIZE, blankChannel, channelAddr, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
 import { targets } from "../static/js/flasher/restore.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -201,6 +201,113 @@ test("a channel's Accept invalid CRC is bits 5-4 of byte 0x2A = 2; 0xFF and 0xBF
 	assert.equal(decodeChannel(on).toneBurst, false);
 	c.acceptBadCrc = false;
 	assert.equal(encodeChannel(c, on.slice())[0x2A], 0x8F);
+});
+
+// APRS records (open-firmware-cps.md 7.3.8) as bytes: a CPS's form (symbol 29 of the alternate table, the position low
+// byte first, 144.390 MHz in binary, callsigns 0x00 padded) and an earlier one of ours (characters, high byte first,
+// BCD, space padded), the same settings
+const aprsBytes = ({ pos, sym, freq, pad = 0 }) => Uint8Array.from([
+	...Buffer.from("Car\xFF\xFF\xFF\xFF\xFF", "latin1"), 9, ...pos,
+	...Buffer.from("WIDE1"), pad, 1, ...Buffer.from("WIDE2"), pad, 2, ...sym,
+	...Buffer.from("Mobile".padEnd(24, "\xFF"), "latin1"), ...freq, 0x11, 0x22, 0x62, 0x53, 0x41,
+]);
+const CPS_APRS = { pos: [0xD3, 0x82, 0x19, 0xB9, 0x08, 0xCD], sym: [1, 29], freq: [0x58, 0x52, 0xDC, 0x00] };
+const OLD_APRS = { pos: [0x19, 0x82, 0xD3, 0xCD, 0x08, 0xB9], sym: [0x5C, 0x3E], freq: [0x00, 0x90, 0x43, 0x14], pad: 0x20 };
+const aprsImage = (bytes) => {
+	const img = encode(empty());
+	img.bytes.set(bytes, APRS_BASE);
+	return img;
+};
+const aprsOut = (m) => encode(m).bytes.slice(APRS_BASE, APRS_BASE + APRS_SIZE);
+
+test("an APRS record reads the same in the CPS's form and in our earlier one, and unchanged keeps its bytes", () => {
+	for (const form of [CPS_APRS, OLD_APRS]) {
+		const m = decode(aprsImage(aprsBytes(form)));
+		const { name, ssid, lat, lon, symTable, symCode, comment, txHz, useFixed, ambiguity } = m.aprs[0];
+		assert.deepEqual({ name, ssid, lat, lon, symTable, symCode, comment, txHz, useFixed, ambiguity }, { name: "Car", ssid: 9,
+			lat: 51.0723, lon: -154.2233, symTable: "\\", symCode: ">", comment: "Mobile", txHz: 144390000, useFixed: true, ambiguity: 3 });
+		assert.deepEqual(aprsOut(m), aprsBytes(form));
+	}
+	const read = (o) => decode(aprsImage(aprsBytes({ ...CPS_APRS, ...o }))).aprs[0];
+	assert.deepEqual([read({ sym: [0, 58] }).symTable, read({ sym: [0, 58] }).symCode], ["/", "["]);
+	// binary to 999.99999 MHz, above it BCD an earlier version of ours put there; the second is valid BCD too
+	for (const [freq, hz] of [[[0, 0, 0, 0], 0], [[0x31, 0x23, 0x90, 0x02], 430006250], [[0xFF, 0xE0, 0xF5, 0x05], 999999990],
+		[[0x00, 0xE1, 0xF5, 0x05], 0], [[0x00, 0x00, 0x00, 0x06], 60000000], [[0xFF, 0xFF, 0xFF, 0xFF], 0]]) assert.equal(read({ freq }).txHz, hz);
+	// in our earlier form always BCD: 29.600 MHz, which as binary would be 433.84832 MHz, stays until an edit converts it
+	const low = decode(aprsImage(aprsBytes({ ...OLD_APRS, freq: [0x00, 0x00, 0x96, 0x02] })));
+	assert.equal(low.aprs[0].txHz, 29600000);
+	assert.deepEqual(aprsOut(low), aprsBytes({ ...OLD_APRS, freq: [0x00, 0x00, 0x96, 0x02] }));
+	low.aprs[0].ssid = 5;
+	const converted = aprsBytes({ ...CPS_APRS, freq: [0x80, 0x2A, 0x2D, 0x00] });
+	converted[0x08] = 5;
+	assert.deepEqual(aprsOut(low), converted);
+	assert.equal(decode(aprsImage(converted)).aprs[0].txHz, 29600000);
+});
+
+test("an edited APRS record is written in the CPS's form, an earlier one of ours upgraded", () => {
+	for (const form of [CPS_APRS, OLD_APRS]) {
+		const edit = (f) => {
+			const m = decode(aprsImage(aprsBytes(form)));
+			f(m.aprs[0]);
+			return aprsOut(m);
+		};
+		const want = aprsBytes(CPS_APRS);
+		want[0x08] = 5;
+		assert.deepEqual(edit((a) => { a.ssid = 5; }), want);
+		assert.deepEqual(edit((a) => { a.txHz = 432500000; }), aprsBytes({ ...CPS_APRS, freq: [0x50, 0xF1, 0x93, 0x02] }));
+		assert.deepEqual(edit((a) => { a.txHz = 0; }), aprsBytes({ ...CPS_APRS, freq: [0, 0, 0, 0] }));
+		assert.deepEqual(edit((a) => { a.lat = -1.5; a.lon = 2.0001; }), aprsBytes({ ...CPS_APRS, pos: [0x88, 0x93, 0x80, 0x01, 0x00, 0x01] }));
+		assert.deepEqual(edit((a) => { a.symTable = "/"; a.symCode = "["; }), aprsBytes({ ...CPS_APRS, sym: [0, 58] }));
+	}
+	// a position no decimal value gives back (a fraction above 9999) keeps its bits, in the other order
+	const m = decode(aprsImage(aprsBytes({ ...OLD_APRS, pos: [0x19, 0xFF, 0xFE, 0x80, 0x00, 0x00] })));
+	m.aprs[0].comment = "Mobil";
+	assert.deepEqual([...aprsOut(m).slice(0x09, 0x0F)], [0xFE, 0xFF, 0x19, 0x00, 0x00, 0x80]);
+	// a path taken out, and one an earlier version left as spaces: 0x00 in both
+	const p = decode(aprsImage(aprsBytes(OLD_APRS)));
+	p.aprs[0].path2 = "";
+	const one = aprsBytes(CPS_APRS);
+	one.fill(0, 0x16, 0x1D);
+	assert.deepEqual(aprsOut(p), one);
+	const blank = aprsBytes(OLD_APRS);
+	blank.set([0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0], 0x16);
+	const q = decode(aprsImage(blank));
+	assert.deepEqual(aprsOut(q), blank);
+	q.aprs[0].ssid = 5;
+	one[0x08] = 5;
+	assert.deepEqual(aprsOut(q), one);
+	// a new record
+	const n = empty();
+	n.aprs.push({ ...decode(aprsImage(aprsBytes(OLD_APRS))).aprs[0], number: null });
+	const made = aprsBytes(CPS_APRS);
+	made.fill(0, 0x3B, 0x3D);
+	assert.deepEqual(aprsOut(n), made);
+});
+
+test("an APRS record with an overlay symbol stays in our earlier form", () => {
+	const overlay = { ...OLD_APRS, sym: [0x33, 0x23] };	// '3' on '#'
+	const m = decode(aprsImage(aprsBytes(overlay)));
+	assert.deepEqual([m.aprs[0].symTable, m.aprs[0].symCode, m.aprs[0].lat], ["3", "#", 51.0723]);
+	assert.deepEqual(aprsOut(m), aprsBytes(overlay));
+	m.aprs[0].txHz = 432500000;
+	const edited = aprsBytes({ ...overlay, freq: [0x00, 0x00, 0x25, 0x43], pad: 0 });
+	assert.deepEqual(aprsOut(m), edited);
+	assert.deepEqual([decode(aprsImage(edited)).aprs[0].lon, decode(aprsImage(edited)).aprs[0].txHz], [-154.2233, 432500000]);
+	// an overlay put on a CPS's record, and taken off again
+	const c = decode(aprsImage(aprsBytes(CPS_APRS)));
+	Object.assign(c.aprs[0], { symTable: "3", symCode: "#" });
+	assert.deepEqual(aprsOut(c), aprsBytes({ ...overlay, pad: 0 }));
+	// so does any other table byte that isn't the CPS's 0 or 1
+	for (const table of [0x02, 0x20, 0xFF]) {
+		const other = { ...OLD_APRS, sym: [table, 0x3E], freq: [0x00, 0x00, 0x96, 0x02] };
+		const o = decode(aprsImage(aprsBytes(other)));
+		assert.deepEqual([o.aprs[0].lat, o.aprs[0].txHz], [51.0723, 29600000]);
+		o.aprs[0].txHz = 432500000;
+		assert.deepEqual(aprsOut(o), aprsBytes({ ...other, freq: [0x00, 0x00, 0x25, 0x43], pad: 0 }));
+	}
+	m.aprs[0].symTable = "\\";
+	m.aprs[0].symCode = ">";
+	assert.deepEqual(aprsOut(m), aprsBytes({ ...CPS_APRS, freq: [0x50, 0xF1, 0x93, 0x02] }));
 });
 
 test("an edit rewrites only what changed", () => {

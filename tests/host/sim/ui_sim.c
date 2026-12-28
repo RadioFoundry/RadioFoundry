@@ -38,6 +38,7 @@
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
+//   chsq:<n>,<level>    channel n's own squelch level (0 = current), for the next time it is loaded
 //   chkind:<n>,p25|p25tr|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
 //                       optional name (_ = space)
 //   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
@@ -62,6 +63,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
 //   offband:on|off      the receive frequency is outside the radio's bands (view.rx_off_band); PTT is refused
+//   tscc                a trunked site's control channel is on the frequency (dmr_call_view_t.tscc): PTT on a
+//                       DMR channel is refused with TXDENY_TRUNKED_SITE, until the next reset
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
@@ -969,6 +972,7 @@ bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch)
 	return true;
 }
 
+static bool sim_tscc;		// below: the "tscc" token
 #if CONFIG_P25
 static bool p25_radio;		// below: the "p25" token
 // A stored P25 channel's block (p25_codeplug.c): the defaults (NAC 293, normal squelch)
@@ -1477,6 +1481,8 @@ static bool t3_tagged;
 int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable)
 {
 	(void)ch;
+	if (worst && num > 984)
+		num -= 984;	// the worst-case codeplug numbers the same positions from 985
 	if (!t3_tagged || (num != 3 && num != 5))
 		return -1;
 	if (usable != NULL)
@@ -1585,7 +1591,7 @@ static void load_channel(void)
 	view.temporary = false;
 	view.split = RADIO_SPLIT_OFF;
 	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
-	view.squelch = 5;
+	view.squelch = ch_saved.squelch != 0 ? ch_saved.squelch : 5;
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
 	view.dmr.hear_all = view.monitor;
@@ -1810,7 +1816,7 @@ void radio_req_clear_temporary(void)
 		return;
 	view.ch = ch_saved;
 	view.power = board.power_default;
-	view.squelch = 5;
+	view.squelch = ch_saved.squelch != 0 ? ch_saved.squelch : 5;
 	view.temp = 0;
 	view.temporary = false;
 	view.split = RADIO_SPLIT_OFF;
@@ -1875,6 +1881,12 @@ static void ptt(bool down)
 			return;
 		}
 #endif
+		if (view.ch.mode == RADIO_MODE_DMR && sim_tscc) {
+			view.state = RS_TX_DENIED;	// as the DMR stack: a conventional channel on a trunked site's carrier
+			view.tx_deny = TXDENY_TRUNKED_SITE;
+			changed();
+			return;
+		}
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
 		if (view.scan != 3)
@@ -2131,6 +2143,12 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 	view.dmr.reply_active = false;
 	reply_until = 0;
 	default_target();
+#if CONFIG_DMR_TRUNK
+	// As the radio core: a talkgroup picked or the pick cleared on a trunked channel registers again with it
+	// (dmr-trunking.md 11); a private target leaves the registration alone
+	if (view.t3.on && view.t3.reg == T3_REG_OK && (life == UI_TALK_DEFAULT || !private_call))
+		view.t3.reg = T3_REG_NEEDED;
+#endif
 	changed();
 	return true;
 }
@@ -3211,6 +3229,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_YSF
 	sim_no_ysf_call = false;
 #endif
+	sim_tscc = false;
 #if CONFIG_YSF
 	memset(&sim_wx, 0, sizeof sim_wx);
 	sim_wx.asked_cmd = YSF_WX_NONE;
@@ -3243,6 +3262,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_HINTS, 1);
 	ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
 	ui_svc_setting_set(UI_SET_BRIGHTNESS, 100);
+	ui_svc_setting_set(UI_SET_SQUELCH, 5);
 	ui_svc_setting_set(UI_SET_TOT_S, 180);
 	ui_svc_setting_set(UI_SET_BACKLIGHT_S, 30);
 	ui_svc_setting_set(UI_SET_REF_TRIM, 0);
@@ -3267,6 +3287,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	for (uint8_t k = UI_SET_KEY_FIRST; k <= UI_SET_KEY_LAST; k++)
 		ui_svc_setting_set(k, 0);	// the side keys as the board has them
 	ui_svc_setting_set(UI_SET_AUTO_OFF_MIN, 0);
+	ui_svc_setting_set(UI_SET_BATTERY_SAVER, 0);
 	ui_svc_setting_set(UI_SET_LOW_BATTERY, 15);
 	ui_svc_setting_set(UI_SET_THEME, 0);
 	ui_svc_setting_set(UI_SET_ACCENT, 0);
@@ -3444,6 +3465,10 @@ static bool check(const char *kv, char *err, size_t len)
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
 								     view.ch.mode == RADIO_MODE_YSF ? "ysf" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
+	else if (strncmp(key, "chsq", 4) == 0) {	// chsq41: stored channel 41's own squelch level
+		channel_t c;
+		snprintf(got, sizeof got, "%d", codeplug_channel((uint16_t)atoi(key + 4), &c) ? c.squelch : -1);
+	}
 #if CONFIG_YSF
 	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
 	else if (strcmp(key, "dgid") == 0) snprintf(got, sizeof got, "%d", sim_dgid);
@@ -3691,6 +3716,10 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "tscc") == 0) {	// a trunked site's control channel on the frequency
+		sim_tscc = true;
+		return true;
+	}
 	if (strcmp(t, "offband") == 0 && arg != NULL) {	// a channel outside the radio's bands
 		view.rx_off_band = strcmp(arg, "on") == 0;
 		changed();
@@ -3864,7 +3893,7 @@ static bool run_token(char *t, char *err, size_t len)
 	// hunt, other (hunting, another system heard), otherkind (one of another kind: FID 0x06), denyother /
 	// denyotherkind (PTT refused for either), regrefused,
 	// denyreg (PTT refused for it), denyunmapped (PTT: the grant named channel 311, which no row lists), follow,
-	// refused, fallback, back
+	// refused, fallback, back, requesting (PTT held, no answer yet)
 	if (strcmp(t, "t3state") == 0 && arg != NULL && view.t3.sys != 0) {
 		view.t3.on = true;
 		view.t3.fallback = 0;
@@ -3873,6 +3902,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.t3.other = 0;
 		view.t3.other_fid = 0;
 		view.t3.refused = false;
+		view.t3.requesting = false;
 		if (strcmp(arg, "hunt") == 0) {
 			view.t3.state = T3_HUNT;
 		} else if (strcmp(arg, "otherkind") == 0 || strcmp(arg, "denyotherkind") == 0) {
@@ -3907,6 +3937,8 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.unmapped = 311;
 		} else if (strcmp(arg, "follow") == 0) {
 			view.t3.state = T3_FOLLOW;
+		} else if (strcmp(arg, "requesting") == 0) {
+			view.t3.requesting = true;
 		} else if (strcmp(arg, "refused") == 0) {
 			view.t3.reg = T3_REG_DENIED;
 		} else if (strcmp(arg, "fallback") == 0) {
@@ -4004,6 +4036,24 @@ static bool run_token(char *t, char *err, size_t len)
 		c.kind = CODEPLUG_KIND_NONE;	// a plain FM channel, whatever chkind made it
 		c.mode = RADIO_MODE_FM;
 		c.rx_hz = c.tx_hz = hz;
+		if (sim_write((uint16_t)n, &c) < 0) {
+			snprintf(err, len, "no room for %s", t);
+			return false;
+		}
+		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+	if (strcmp(t, "chsq") == 0) {
+		unsigned n = 0, level = 0;
+		channel_t c;
+		bool parsed = arg != NULL && sscanf(arg, "%u,%u", &n, &level) == 2 && level <= 9;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.squelch = (uint8_t)level;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);
 			return false;
