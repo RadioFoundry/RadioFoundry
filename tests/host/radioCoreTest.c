@@ -15170,6 +15170,54 @@ static void test_t3_reply_around(void)
 	CHECK(radio_t3v.sent > sent);
 	t3_idles(T3_IDLE_MAX_MS + 2000u);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+	// Two calls to one talkgroup, neighboring callers: Back in the first, the second's window opens after it
+	c.u.clear.dst = T3_TG;
+	c.u.clear.src = 1000004u;
+	c.u.clear.group = true;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(3000);
+	g.u.grant.src = 1000004u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(100);
+	t3_csbk_t g2 = g;
+	g2.u.grant.src = 1000005u;
+	g2.u.grant.slot = 1;
+	t3_csbk_rx(&g2, 2);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_src == 1000005u);
+	c.u.clear.src = 1000005u;
+	t3_csbk_rx(&c, 1);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && d->reply_active && d->target_id == T3_TG && !d->target_private);
+
+	// A window that ran out during a call that opens none (a broadcast): PTT there leaves for the talkgroup picked
+	// before, not the window's old target
+	t3_site_run(15000);
+	req(RREQ_DMR_TARGET, 2);
+	run(100);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	t3_csbk_t b = g;
+	b.op = T3_OP_BTV_GRANT;
+	b.u.grant.dst = T3_TG;
+	b.u.grant.src = 1000006u;
+	t3_csbk_rx(&b, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	t3_idles(15000u);	// the window's end passes in the broadcast
+	unsigned from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t q;
+	CHECK(t3_rand_since(from, T3_SK_TG_VOICE, &q) && q.u.rand.dst == 2u);
+	req(RREQ_PTT, 0);
+	run(300);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
