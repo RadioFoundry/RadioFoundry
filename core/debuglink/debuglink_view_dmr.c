@@ -33,7 +33,7 @@ static const char *phase_key(uint8_t p)
 static const char *tx_error_key(uint8_t e)
 {
 	static const char *const names[] = { "ok", "no_modem", "busy", "no_repeater", "rejected", "timeout",
-					     "stalled", "ceased", "crypt", "modem_fault" };
+					     "stalled", "ceased", "crypt", "modem_fault", "trunked" };
 	return e < sizeof(names) / sizeof(names[0]) ? names[e] : "?";
 }
 
@@ -105,7 +105,10 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dmr_call_tx_alias(alias);
 		dl_text(t, "dmr.tx_alias=%s\n", alias);
 		dl_text(t, "dmr.tx_released=%u\n", (unsigned)d->tx_released);
-		dl_text(t, "dmr.\1rmo=%u\nrepeater_up=%u\n", d->rmo, d->repeater_up);
+		uint32_t slc, slc_bad;
+		uint32_t slcs = dmr_call_short_lc(&slc, &slc_bad);
+		dl_text(t, "dmr.\1rmo=%u\nrepeater_up=%u\ntscc=%u\nshort_lcs=%u\n", d->rmo, d->repeater_up, cv->tscc,
+			(unsigned)slcs);
 		// The channel's SFR role (sfrRole_t; sfr.md 4) and whether its repeater role has the modem
 		uint8_t sfr_rx, sfr_cwid;
 		radio_get_sfr_settings(&sfr_rx, &sfr_cwid);
