@@ -651,6 +651,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->manual_private = sm->manual_private;
 	k->manual_saving = sm->manual_saving;
 	k->manual_ts = sm->manual_ts;
+	k->manual_contact = sm->manual_contact;
 	k->hear_all_latch = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
 			    sm->latch_vfo == sm->view.vfo;
 #endif
@@ -692,6 +693,7 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	sm->manual_private = k->manual_private;
 	sm->manual_saving = k->manual_saving;
 	sm->manual_ts = k->manual_ts;
+	sm->manual_contact = k->manual_contact;
 	sm->manual_ch = sm->view.channel_number;
 	sm->manual_vfo = sm->view.vfo;
 	sm->hear_all_latch = k->hear_all_latch;
@@ -2015,6 +2017,27 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
 	memcpy(out, n->name, CODEPLUG_NAME_LEN + 1);
 }
 
+// view.dmr.target_contact and target_name for the target id. The contact is the one the target was chosen as, or the
+// channel's own, while PTT still goes to that ID and kind (not a one-shot, which carries no contact, or a reply to
+// someone else)
+static void name_target(radio_sm_t *sm, uint32_t id, bool private_call)
+{
+	uint16_t index = sm->one_shot ? 0 : sm->manual ? sm->manual_contact : sm->talk_contact;
+	if (index != 0 && index != sm->named_contact) {
+		sm->named_contact = index;
+		if (!codeplug_contact(index, &sm->named)) {
+			sm->named.id = 0;
+		}
+	}
+	if (index != 0 && sm->named.id == id && (sm->named.type == CONTACT_PRIVATE) == private_call) {
+		memcpy(sm->view.dmr.target_name, sm->named.name, CODEPLUG_NAME_LEN + 1);
+	} else {
+		index = 0;
+		find_name(sm, id, !private_call, sm->view.dmr.target_name);
+	}
+	sm->view.dmr.target_contact = index;
+}
+
 // The channel's talk target and listen list from the codeplug contacts, with their names for the screens
 static void dmr_load_channel(radio_sm_t *sm)
 {
@@ -2025,6 +2048,8 @@ static void dmr_load_channel(radio_sm_t *sm)
 	sm->talk_id = 9;		// no contact: local talkgroup 9, the usual default
 	sm->talk_private = false;
 	sm->talk_ts = 0;
+	sm->talk_contact = 0;
+	sm->named_contact = 0;		// read again: a codeplug write may have changed it
 	if (sm->manual && (sm->manual_vfo != sm->view.vfo || sm->manual_ch != sm->view.channel_number)) {
 		sm->manual = false;	// a chosen target lasts as long as its channel (temporary state, docs/ux)
 	}
@@ -2048,8 +2073,12 @@ static void dmr_load_channel(radio_sm_t *sm)
 		sm->talk_id = c.id;
 		sm->talk_private = c.type == CONTACT_PRIVATE;
 		sm->talk_ts = c.timeslot;
+		sm->talk_contact = talk;
+		sm->named = c;
+		sm->named_contact = talk;
 		// Only retire the provisional target once this channel has it. A later choice belongs to the user.
-		if (sm->manual && sm->manual_saving && sm->manual_id == c.id && sm->manual_private == sm->talk_private)
+		if (sm->manual && sm->manual_saving && sm->manual_id == c.id && sm->manual_private == sm->talk_private &&
+				(sm->manual_contact == 0 || sm->manual_contact == talk))
 			sm->manual = false;
 		add_name(sm, &c);
 	}
@@ -2320,7 +2349,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// sees the new manual / one-shot flag beside the old target
 	sm->view.dmr.target_id = cfg.talk_target.id;
 	sm->view.dmr.target_private = cfg.talk_target.private_call;
-	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, sm->view.dmr.target_name);
+	name_target(sm, cfg.talk_target.id, cfg.talk_target.private_call);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
 #if CONFIG_DMR_PRIVACY
@@ -2353,7 +2382,8 @@ static void vfo_set_talk(radio_sm_t *sm, uint32_t id, bool private_call)
 
 // A talk target (typed, a contact, a call back): reconfigures the stack, which ends the reply window. On a channel
 // it is for now; in the VFO a typed or picked one (keep) is the VFO's own target, a call back is for now
-static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep, bool saving)
+static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, uint16_t contact, bool keep,
+	bool saving)
 {
 	if (id == 0 || id > DMR_ID_MAX) {
 		return;
@@ -2373,6 +2403,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 	sm->manual_id = id;
 	sm->manual_private = private_call;
 	sm->manual_ts = ts;
+	sm->manual_contact = contact;
 	sm->manual_ch = sm->view.channel_number;
 	sm->manual_vfo = sm->view.vfo;
 	dmr_reconfigure(sm);
@@ -2761,7 +2792,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->repeater_up = cv->repeater_up;
 	d->target_id = cv->tx_target.id;
 	d->target_private = cv->tx_target.private_call;
-	find_name(sm, d->target_id, !d->target_private, d->target_name);
+	name_target(sm, d->target_id, d->target_private);
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
 	d->one_shot = sm->one_shot;
@@ -10142,19 +10173,24 @@ static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	contact_t c;
 	if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
-		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true, false);
+		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, (uint16_t)req->arg, true, false);
 	}
 }
 
 // A typed or picked ID or talkgroup. One that is a codeplug contact takes the contact's timeslot override, as a contact
-// picked by its index does (RREQ_DMR_CONTACT): the screens name a target by its ID only
+// picked by its index does (RREQ_DMR_CONTACT): the contact it was picked as (arg2), else the first with its ID and kind
 static void dmr_target_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
 	bool private_call = ((uint32_t)req->arg >> 24) & 1u;
 	contact_t c;
-	uint8_t ts = id != 0 && codeplug_contact_find(id, !private_call, &c) ? c.timeslot : 0;
-	dmr_set_manual(sm, id, private_call, ts == 2 ? 2 : ts == 1 ? 1 : 0, true, ((uint32_t)req->arg >> 25) & 1u);
+	uint16_t index = (uint16_t)req->arg2;
+	if (!codeplug_contact_match(index, id, !private_call, &c)) {
+		index = 0;
+	}
+	uint8_t ts = index != 0 || (id != 0 && codeplug_contact_find(id, !private_call, &c)) ? c.timeslot : 0;
+	dmr_set_manual(sm, id, private_call, ts == 2 ? 2 : ts == 1 ? 1 : 0, index, true,
+		((uint32_t)req->arg >> 25) & 1u);
 }
 
 static void dmr_call_back_request(radio_sm_t *sm)
@@ -10162,7 +10198,7 @@ static void dmr_call_back_request(radio_sm_t *sm)
 	const dmr_call_view_t *cv = dmr_call_view();
 	if (sm->dmr_running && cv->last_heard_ms != 0) {
 		const dmr_caller_t *l = &cv->last_heard;
-		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false, false);
+		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, 0, false, false);
 	}
 }
 

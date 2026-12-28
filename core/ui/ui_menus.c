@@ -207,6 +207,7 @@ static bool act_target(uint16_t i, ui_target_t *t)
 		// Talk to: the talkgroup they were heard on
 		t->id = t->heard_tg;
 		t->group = true;
+		t->contact = 0;
 		t->name[0] = 0;
 	}
 	return true;
@@ -617,6 +618,7 @@ static bool contact_target_raw(uint16_t raw, ui_target_t *t)
 	t->id = c.id;
 	t->group = c.type != CONTACT_PRIVATE;
 	t->saved = true;
+	t->contact = (uint16_t)(raw + 1u);
 	strcpy(t->name, c.name);
 	return true;
 }
@@ -8301,21 +8303,45 @@ static const ui_scr_def_t settings_screen = {
 typedef struct {
 	ui_target_t t;
 	tr_id_t tag;
+	uint8_t ts;	// the contact's timeslot override (0: none)
 } pick_t;
 static pick_t picks[PICK_MAX];
 static uint8_t n_picks;
 
 #if CONFIG_DMR
-static void pick_add(const ui_target_t *t, tr_id_t tag)
+// One row per ID and kind, but contacts with them on different timeslots each get one. A row without a contact
+// (Current, Reply) takes the first contact listed with its ID
+static void pick_add(const ui_target_t *t, uint8_t ts, tr_id_t tag)
 {
-	if (n_picks >= PICK_MAX - 1 || t->id == 0)
+	if (t->id == 0)
 		return;
-	for (uint8_t i = 0; i < n_picks; i++)
-		if (picks[i].t.id == t->id && picks[i].t.group == t->group)
+	for (uint8_t i = 0; i < n_picks; i++) {
+		if (picks[i].t.id != t->id || picks[i].t.group != t->group)
+			continue;
+		if (t->contact != 0 && picks[i].t.contact == 0) {
+			picks[i].t = *t;
+			picks[i].ts = ts;
+		}
+		if (t->contact == 0 || picks[i].ts == ts)
 			return;
+	}
+	if (n_picks >= PICK_MAX - 1)
+		return;
 	picks[n_picks].t = *t;
 	picks[n_picks].tag = tag;
+	picks[n_picks].ts = ts;
 	n_picks++;
+}
+
+// A contact's row; t is the caller's, to spare the stack a second one
+static void pick_contact(ui_target_t *t, const contact_t *c, uint16_t index, tr_id_t tag)
+{
+	memset(t, 0, sizeof *t);
+	t->id = c->id;
+	t->group = c->type != CONTACT_PRIVATE;
+	t->contact = index;
+	strcpy(t->name, c->name);
+	pick_add(t, c->timeslot, tag);
 }
 #endif
 
@@ -8333,17 +8359,12 @@ static void picker_enter(void)
 		t.id = v->dmr.target_id;
 		t.group = !v->dmr.target_private;
 		strcpy(t.name, v->dmr.target_name);
-		pick_add(&t, TRN(PICKER_CHIP_CURRENT, "Current"));
+		pick_add(&t, 0, TRN(PICKER_CHIP_CURRENT, "Current"));
 	}
 	// The channel's default
 	uint16_t def = codeplug_channel_talk_contact(&v->ch);
-	if (def && codeplug_contact(def, &c)) {
-		memset(&t, 0, sizeof t);
-		t.id = c.id;
-		t.group = c.type != CONTACT_PRIVATE;
-		strcpy(t.name, c.name);
-		pick_add(&t, TRN(VALUE_DEFAULT, "Default"));
-	}
+	if (def && codeplug_contact(def, &c))
+		pick_contact(&t, &c, def, TRN(VALUE_DEFAULT, "Default"));
 	// Reply to the last heard
 	if (v->dmr.last_ms != 0 && v->dmr.last.src != 0) {
 		memset(&t, 0, sizeof t);
@@ -8356,7 +8377,7 @@ static void picker_enter(void)
 			strcpy(t.name, v->dmr.last.src_name);
 		}
 		reply = n_picks;
-		pick_add(&t, TRN(PICKER_CHIP_REPLY, "Reply"));
+		pick_add(&t, 0, TRN(PICKER_CHIP_REPLY, "Reply"));
 		if (reply >= n_picks)
 			reply = PICK_MAX;	// already there under another tag
 	}
@@ -8364,13 +8385,8 @@ static void picker_enter(void)
 	listen_list_t l;
 	if (v->ch.listen_list && codeplug_listen_list(v->ch.listen_list, &l)) {
 		for (uint8_t i = 0; i < l.count; i++) {
-			if (codeplug_contact(l.contacts[i], &c)) {
-				memset(&t, 0, sizeof t);
-				t.id = c.id;
-				t.group = c.type != CONTACT_PRIVATE;
-				strcpy(t.name, c.name);
-				pick_add(&t, TRN(PICKER_CHIP_LISTEN, "Listen"));
-			}
+			if (codeplug_contact(l.contacts[i], &c))
+				pick_contact(&t, &c, l.contacts[i], TRN(PICKER_CHIP_LISTEN, "Listen"));
 		}
 	}
 	// Recent talkgroups
@@ -8380,7 +8396,7 @@ static void picker_enter(void)
 			memset(&t, 0, sizeof t);
 			t.id = r->dst;
 			t.group = true;
-			pick_add(&t, TRN(TITLE_RECENT, "Recent"));
+			pick_add(&t, 0, TRN(TITLE_RECENT, "Recent"));
 		}
 	}
 	// Focus the reply target when there is one (task-flows.md 3: "TG 91 Reply" second)
@@ -8402,11 +8418,26 @@ static void picker_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 	ui_sb_target(it->label, sizeof it->label, &picks[i].t);
-	sbuf_t b;	// the tag, left out where the target needs the room
+	// Rows that share an ID and kind also show their slot
+	uint8_t ts = 0;
+	for (uint8_t j = 0; j < n_picks; j++)
+		if (j != i && picks[j].t.id == picks[i].t.id && picks[j].t.group == picks[i].t.group)
+			ts = picks[i].ts;
+	sbuf_t b;	// the tag, left out where the target needs the room (the slot stays)
 	sb_init(&b, it->value, sizeof it->value);
 	sb_str(&b, TEXT_ALT_OPEN);
+	if (ts) {
+		sb_str(&b, "TS");
+		sb_u32(&b, ts, 1);
+		sb_chr(&b, ' ');
+	}
 	sb_str(&b, tr(picks[i].tag));
-	sb_str(&b, TEXT_ALT_NEXT TEXT_ALT_CLOSE);
+	sb_str(&b, TEXT_ALT_NEXT);
+	if (ts) {
+		sb_str(&b, "TS");
+		sb_u32(&b, ts, 1);
+	}
+	sb_str(&b, TEXT_ALT_CLOSE);
 }
 
 static bool picker_target(uint16_t i, ui_target_t *t)

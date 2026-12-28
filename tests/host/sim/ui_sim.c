@@ -1383,6 +1383,7 @@ static radio_satellite_view_t satellite_view;
 #endif
 static channel_t ch_saved;	// the channel as stored (temporary changes are on view.ch)
 static uint32_t temp_target;	// temporary talk target (0 = channel default)
+static uint16_t temp_contact;	// ... and the contact it was picked as (0: none)
 static bool temp_private;
 #if CONFIG_BENCH_DIAG && CONFIG_P25
 static uint8_t p25_pattern;
@@ -1459,6 +1460,7 @@ static void default_target(void)
 {
 	contact_t c;
 	view.dmr.target_manual = temp_target != 0;
+	view.dmr.target_contact = 0;
 	if (view.vfo && !temp_target) {
 		view.dmr.target_id = vfo_talk != 0 ? vfo_talk : 9;
 		view.dmr.target_private = vfo_talk != 0 && vfo_talk_private;
@@ -1467,7 +1469,12 @@ static void default_target(void)
 		view.dmr.target_id = temp_target;
 		view.dmr.target_private = temp_private;
 		strcpy(view.dmr.target_name, contact_name(temp_target, !temp_private));
+		if (!view.vfo && codeplug_contact_match(temp_contact, temp_target, !temp_private, &c)) {
+			view.dmr.target_contact = temp_contact;
+			strcpy(view.dmr.target_name, c.name);
+		}
 	} else if (codeplug_contact(view.ch.contact, &c)) {
+		view.dmr.target_contact = view.ch.contact;
 		view.dmr.target_id = c.id;
 		view.dmr.target_private = c.type == CONTACT_PRIVATE;
 		strcpy(view.dmr.target_name, c.name);
@@ -2114,7 +2121,7 @@ bool ui_svc_zone_offer_import(uint32_t which, uint16_t zone)
 }
 bool ui_svc_zone_event(uint8_t kind, uint32_t id, ui_event_t *ev) { (void)kind; (void)id; (void)ev; return false; }
 
-bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
+bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life, uint16_t contact)
 {
 	to_selected();
 	if (view.vfo && life != UI_TALK_DEFAULT) {
@@ -2129,13 +2136,16 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 	} else {
 		temp_target = id;
 		temp_private = private_call;
+		temp_contact = contact;
 		if (life == UI_TALK_PERMANENT) {
 			sim_rec.codeplug_writes++;
 			temp_target = 0;
-			for (uint16_t i = 0; i < N_CONTACTS; i++)
-				if (contacts[i].id == id && (contacts[i].type == CONTACT_PRIVATE) == private_call)
-					ch_saved.contact = view.ch.contact = (uint16_t)(i + 1);
-			if (!view.ch.contact || contacts[view.ch.contact - 1].id != id) {
+			contact_t c;
+			uint16_t found = codeplug_contact_match(contact, id, !private_call, &c) ? contact :
+				codeplug_contact_find_index(id, !private_call, &c);
+			if (found)
+				ch_saved.contact = view.ch.contact = found;
+			if (!found) {
 				temp_target = id;	// not in the contacts: stays temporary in this model
 			}
 		}
@@ -2152,9 +2162,9 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 	changed();
 	return true;
 }
-bool ui_svc_save_talk_target(uint32_t id, bool private_call)
+bool ui_svc_save_talk_target(uint32_t id, bool private_call, uint16_t contact)
 {
-	return view.vfo && ui_svc_talk_to(id, private_call, UI_TALK_TEMPORARY);	// the VFO has no channel to write
+	return view.vfo && ui_svc_talk_to(id, private_call, UI_TALK_TEMPORARY, contact);	// the VFO has no channel to write
 }
 void ui_svc_focus_target(uint32_t id, bool private_call)
 {
@@ -2325,6 +2335,7 @@ static int8_t hop_next = -1;		// hop:a|b: the pane the receiver moves to just be
 static void sim_tune(int pane);
 static radio_view_t sim_keep[2];
 static uint32_t sim_keep_target[2];
+static uint16_t sim_keep_contact[2];
 static bool sim_keep_ok[2];
 static bool sim_same(const ui_dual_ref_t *a, const ui_dual_ref_t *b)
 {
@@ -2389,6 +2400,7 @@ static void sim_tune(int pane)
 	if (sim_at < 2 && view.scan == 3) {
 		sim_keep[sim_at] = view;
 		sim_keep_target[sim_at] = temp_target;
+		sim_keep_contact[sim_at] = temp_contact;
 		sim_keep_ok[sim_at] = true;
 	}
 	sim_at = (uint8_t)pane;
@@ -2416,6 +2428,7 @@ static void sim_tune(int pane)
 		view.ysf.tx_vw = k->ysf.tx_vw;
 #endif
 		temp_target = sim_keep_target[pane];
+		temp_contact = sim_keep_contact[pane];
 		default_target();
 		changed();
 	}
@@ -3479,6 +3492,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
 	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
+	else if (strcmp(key, "talkct") == 0) snprintf(got, sizeof got, "%u", view.dmr.target_contact);
+	else if (strcmp(key, "chct") == 0) snprintf(got, sizeof got, "%u", view.ch.contact);
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon
@@ -4629,6 +4644,19 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
 		board.hwopts = sim_hwopts;
 		board.hwopt_count = 2;
+		return true;
+	}
+	if (strcmp(t, "twin") == 0) {		// contacts 1 and 2 are one talkgroup, on timeslot 1 and on timeslot 2
+		for (uint16_t i = 1; i <= 2 && n_ct_edits < SIM_CONTACT_EDITS; i++) {
+			contact_t c = { .id = 3100, .type = CONTACT_GROUP, .timeslot = (uint8_t)i };
+			snprintf(c.name, sizeof c.name, "USA TS%u", (unsigned)i);
+			sim_ct_edits[n_ct_edits].index = i;
+			sim_ct_edits[n_ct_edits].c = c;
+			n_ct_edits++;
+		}
+		default_target();
+		changed();
+		advance(200);
 		return true;
 	}
 	if (strcmp(t, "trim") == 0) {		// this radio has a reference trim (hal_radio_t.ref_trim)

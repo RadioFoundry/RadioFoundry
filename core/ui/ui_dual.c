@@ -77,6 +77,7 @@ typedef struct {
 	bool active, rmo, alias_tx, target_private, target_manual, hear_all_latch;
 	uint8_t cc, ts;
 	uint32_t target_id;
+	uint16_t target_contact;
 	char target_name[CODEPLUG_NAME_LEN + 1];
 #endif
 } snap_t;
@@ -418,6 +419,7 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	ui_tmp_ch = s->ch;
 #if CONFIG_DMR
 	uint32_t target = s->target_id;
+	uint16_t contact = s->target_contact;
 	uint8_t ts = s->ts;
 #endif
 	s->valid = true;
@@ -456,19 +458,22 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->cc = v->dmr.cc;
 	s->ts = v->dmr.ts;
 	s->target_id = v->dmr.target_id;
+	s->target_contact = v->dmr.target_contact;
 	memcpy(s->target_name, v->dmr.target_name, sizeof s->target_name);
 	if (v->dmr.reply_active && !v->dmr.target_manual) {
 		// A reply target lapses with its window, which runs out while the receiver is away: keep the channel's own
 		uint16_t talk = codeplug_channel_talk_contact(&v->ch);
 		s->target_id = 0;
+		s->target_contact = 0;
 		s->target_name[0] = '\0';
 		if (talk && codeplug_contact(talk, &tmp_c)) {
+			s->target_contact = talk;
 			s->target_id = tmp_c.id;
 			s->target_private = tmp_c.type == CONTACT_PRIVATE;
 			strcpy(s->target_name, tmp_c.name);
 		}
 	}
-	if (target != s->target_id || ts != s->ts)
+	if (target != s->target_id || contact != s->target_contact || ts != s->ts)
 		refill[i] = true;
 #endif
 	if (!was || power != s->power || memcmp(&ui_tmp_ch, &s->ch, sizeof ui_tmp_ch) != 0)
@@ -507,6 +512,7 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->dmr.cc = s->cc;
 	v->dmr.ts = s->ts;
 	v->dmr.target_id = s->target_id;
+	v->dmr.target_contact = s->target_contact;
 	memcpy(v->dmr.target_name, s->target_name, sizeof v->dmr.target_name);
 	v->dmr.reply_active = false;	// the reply window is the tuned channel's
 #endif
@@ -553,6 +559,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	s->ts = s->ch.timeslot ? s->ch.timeslot : 1u;
 	uint16_t talk = codeplug_channel_talk_contact(&s->ch);
 	if (talk && codeplug_contact(talk, &tmp_c)) {
+		s->target_contact = talk;
 		s->target_id = tmp_c.id;
 		s->target_private = tmp_c.type == CONTACT_PRIVATE;
 		strcpy(s->target_name, tmp_c.name);

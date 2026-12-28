@@ -310,18 +310,18 @@ uint32_t ui_svc_feat_radio(void)
 }
 
 #if CONFIG_DMR
-bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
+bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life, uint16_t contact)
 {
 	switch (life) {
 	case UI_TALK_TEMPORARY:
-		radio_req_dmr_target(id, private_call, false);
+		radio_req_dmr_target(id, private_call, false, contact);
 		return true;
 	case UI_TALK_DEFAULT:
 		radio_req_dmr_target_clear();
 		return true;
 	case UI_TALK_PERMANENT:
 		// The radio uses this choice until it reads the saved contact or the user picks another target.
-		return ui_svc_save_talk_target(id, private_call);
+		return ui_svc_save_talk_target(id, private_call, contact);
 	default:
 		return false;
 	}

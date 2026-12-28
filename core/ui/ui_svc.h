@@ -76,7 +76,7 @@ typedef enum {
 	UI_TALK_PERMANENT,	// written to the channel (the codeplug)
 	UI_TALK_DEFAULT,	// back to the channel's default (clears a temporary target)
 } ui_talk_life_t;
-bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life);
+bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life, uint16_t contact);
 // The target focused in a list now (0 = none): a PTT press while it is focused transmits to it once (one-shot) and
 // keeps it for the reply window. The radio reads this at PTT down; the UI calls it on every focus change
 void ui_svc_focus_target(uint32_t id, bool private_call);
@@ -161,7 +161,7 @@ bool ui_svc_zone_edit(const zone_op_t *op);
 void ui_svc_zone_poll(void);
 bool ui_svc_zone_pending(void);
 // Write the talk target into the channel (UI_TALK_PERMANENT): false if it isn't a stored contact or can't be written
-bool ui_svc_save_talk_target(uint32_t id, bool private_call);
+bool ui_svc_save_talk_target(uint32_t id, bool private_call, uint16_t contact);
 
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is

@@ -893,8 +893,17 @@ void hostlink_set_tnc(const hostlink_tnc_t *tnc) { (void)tnc; }
 #endif
 bool codeplug_set_radio_name(const char *name) { (void)name; return false; }
 bool codeplug_set_boot_text(const char *line1, const char *line2) { (void)line1; (void)line2; return false; }
+// Contacts a test adds after the fixed ones, at indices EXTRA.. (id 0 = the slot is empty)
+#define EXTRA	((uint16_t)(sizeof(contacts) / sizeof(contacts[0]) + 1u))
+static contact_t extra[3];
+static uint32_t contact_reads;
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
+	contact_reads++;
+	if (index >= EXTRA && index < EXTRA + 3u && extra[index - EXTRA].id != 0) {
+		*out = extra[index - EXTRA];
+		return true;
+	}
 	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
 		return false;
 	}
@@ -920,6 +929,13 @@ uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 			return (uint16_t)(i + 1u);
 		}
 	}
+	for (unsigned i = 0; i < 3; i++) {
+		if (extra[i].id == id && id != 0 && (extra[i].type != CONTACT_PRIVATE) == group) {
+			if (out != NULL)
+				*out = extra[i];
+			return (uint16_t)(EXTRA + i);
+		}
+	}
 	return 0;
 }
 static uint32_t contact_finds, iddb_lookups;
@@ -934,6 +950,12 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 	for (unsigned i = 0; i < sizeof(contacts) / sizeof(contacts[0]); i++) {
 		if (contacts[i].id == id && (contacts[i].type != CONTACT_PRIVATE) == group) {
 			*out = contacts[i];
+			return true;
+		}
+	}
+	for (unsigned i = 0; i < 3; i++) {
+		if (extra[i].id == id && id != 0 && (extra[i].type != CONTACT_PRIVATE) == group) {
+			*out = extra[i];
 			return true;
 		}
 	}
@@ -2795,7 +2817,7 @@ static void test_vfo_no_dmr(void)
 	run(50);
 	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && !sim.started && hw_mode == RADIO_MODE_FM);
 	CHECK(sm.vfo_ch.color_code == 1 && sm.vfo_ch.timeslot == 1 && sm.vfo_talk_id == 0 && !sm.view.temporary);
-	CHECK(!ui_svc_save_talk_target(3100, false));
+	CHECK(!ui_svc_save_talk_target(3100, false, 0));
 	boot();				// a record that says DMR (another build wrote it): this one starts analog
 	settings_t *st = settings_begin();
 	st->vfo_mode = RADIO_MODE_DMR;
@@ -4498,6 +4520,139 @@ static void test_dmr_contact_added(void)
 	memset(&added_contact, 0, sizeof(added_contact));
 }
 
+// One talkgroup as three contacts: on timeslot 1, on timeslot 2 and with no override (channel 4 is on slot 1)
+#define NET1	EXTRA
+#define NET2	((uint16_t)(EXTRA + 1u))
+#define NETANY	((uint16_t)(EXTRA + 2u))
+
+static void net_contacts(void)
+{
+	extra[0] = (contact_t){ "Net TS1", 4000, CONTACT_GROUP, 1 };
+	extra[1] = (contact_t){ "Net TS2", 4000, CONTACT_GROUP, 2 };
+	extra[2] = (contact_t){ "Net any", 4000, CONTACT_GROUP, 0 };
+}
+
+static void pick_net(uint16_t index)
+{
+	req2(RREQ_DMR_TARGET, radio_dmr_target_arg(4000, false, false), index);
+	run(20);
+}
+
+static bool target_is(uint16_t index, const char *name, uint8_t ts)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	return d->target_id == 4000 && !d->target_private && d->target_contact == index &&
+		strcmp(d->target_name, name) == 0 && d->ts == ts;
+}
+
+// The contact a talk target was picked as keeps its timeslot and name, not the first contact with its ID
+static void test_dmr_picked_contact(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	net_contacts();
+	dmr_start(true);
+	CHECK(d->target_contact == 1 && d->target_id == 201);	// the channel's own
+	pick_net(NET2);
+	CHECK(d->target_manual && target_is(NET2, "Net TS2", 2));
+	pick_net(NET1);
+	CHECK(target_is(NET1, "Net TS1", 1));
+	pick_net(NET2);
+	pick_net(NETANY);
+	CHECK(target_is(NETANY, "Net any", 1));
+	req(RREQ_DMR_CONTACT, NET2);
+	run(20);
+	CHECK(target_is(NET2, "Net TS2", 2));
+	// Publishes don't read the flash
+	uint32_t reads = contact_reads;
+	run(2000);
+	hear_call(true, 4000, 9995555, 2, 2, true);
+	CHECK(contact_reads == reads);
+	// After our own call the target is still that contact
+	unsigned first = sim.air_count;
+	tx_once();
+	dmr_lc_t l;
+	air_lc(first, &l);
+	CHECK(l.dst == 4000 && target_is(NET2, "Net TS2", 2));
+	// A reply to someone else is no contact's
+	hear_call(false, 9996543, 9995555, 2, 2, true);
+	CHECK(d->reply_active && d->target_id == 9995555 && d->target_contact == 0);
+	// A typed ID or talkgroup takes the first contact with it; its target is not tied to one
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	req(RREQ_DMR_TARGET, radio_dmr_target_arg(4000, false, false));
+	run(20);
+	CHECK(d->target_contact == 0 && d->ts == 1 && strcmp(d->target_name, "Net TS1") == 0);
+	// The Quick settings timeslot wins
+	pick_net(NET2);
+	req(RREQ_DMR_TS, 1);
+	run(20);
+	CHECK(target_is(NET2, "Net TS2", 1));
+	// A call heard on the same talkgroup opens no reply window: the target is still the chosen one
+	hear_call(true, 4000, 9995555, 2, 2, true);
+	CHECK(d->last.dst == 4000 && !d->reply_active && target_is(NET2, "Net TS2", 1));
+	req(RREQ_CLEAR_TEMP, 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(!d->target_manual && d->target_contact == 1);
+	// A rename shows after the codeplug is read again
+	pick_net(NET2);
+	strcpy(extra[1].name, "Net renamed");
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	run(20);
+	CHECK(target_is(NET2, "Net renamed", 2));
+	// Edited or deleted between the pick and its use: the first contact with the ID and kind
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	net_contacts();
+	extra[1].id = 4001;
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	pick_net(NET2);
+	CHECK(d->target_contact == 0 && d->ts == 1 && strcmp(d->target_name, "Net TS1") == 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	extra[1].id = 0;
+	pick_net(NET2);
+	CHECK(d->target_contact == 0 && d->target_id == 4000 && d->ts == 1);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+
+	// Saving: the picked contact becomes the channel's, and the other one there doesn't end the choice early
+	net_contacts();
+	chans[4].contact = NET1;
+	reload_channel();
+	CHECK(target_is(NET1, "Net TS1", 1));
+	CHECK(ui_svc_talk_to(4000, false, UI_TALK_PERMANENT, NET2));
+	cp_serial++;		// the channel is read again before the job runs
+	poll_for(RADIO_POLL_MS);
+	run(20);
+	CHECK(d->target_manual && target_is(NET2, "Net TS2", 2));
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].contact == NET2 && !d->target_manual && target_is(NET2, "Net TS2", 2));
+	// An index that no longer matches saves the first contact with the ID
+	chans[4].contact = 1;
+	reload_channel();
+	CHECK(ui_svc_talk_to(4000, false, UI_TALK_PERMANENT, 2));	// contact 2 is Joe
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].contact == NET1);
+#if CONFIG_DUAL_WATCH
+	// Dual watch: the choice goes away with its channel and comes back with it
+	chans[4].contact = 1;
+	reload_channel();
+	pick_net(NET2);
+	const ui_dual_ref_t pair[2] = { { false, 0, 3 }, { false, 0, 0 } };
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	for (int i = 0; i < 4000 && sm.dual_at != 1; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.dual_at == 1);
+	for (int i = 0; i < 4000 && sm.dual_at != 0; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.dual_at == 0 && target_is(NET2, "Net TS2", 2));
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+#endif
+	chans[4].contact = 1;
+	memset(extra, 0, sizeof(extra));
+}
+
 #if CONFIG_APRS && CONFIG_DMR
 // APRS over DMR (docs/spec/aprs.md 8): a beacon goes to the data service as a position report, from a build with
 // the AX.25 backend and from one without it (radioCoreTestAprsDmr: no callsign, no APRS frequency, nothing of FM
@@ -5270,9 +5425,9 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
-void radio_req_dmr_target(uint32_t id, bool p, bool saving)
+void radio_req_dmr_target(uint32_t id, bool p, bool saving, uint16_t contact)
 {
-	req(RREQ_DMR_TARGET, radio_dmr_target_arg(id, p, saving));
+	req2(RREQ_DMR_TARGET, radio_dmr_target_arg(id, p, saving), contact);
 }
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
 void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
@@ -5433,7 +5588,7 @@ static void test_ui_dual_save(void)
 	b = sm.view;
 	req(RREQ_ZONE_POS, 0);
 	CHECK(ui_svc_dual(pair, 1) && sm.dual_sel == 1 && sm.view.channel_number == 1);
-	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT, 0));
 	storage_job_poll();
 	CHECK(chans[4].contact == 3 && chans[1].contact == 0);
 
@@ -5448,7 +5603,7 @@ static void test_ui_dual_save(void)
 	CHECK(!ui_svc_save_channel());
 	storage_job_poll();
 	ui_svc_selected_view(&b);
-	CHECK(ui_svc_save_talk_target(9, false) == (CONFIG_VFO && CONFIG_DMR));
+	CHECK(ui_svc_save_talk_target(9, false, 0) == (CONFIG_VFO && CONFIG_DMR));
 	CHECK(!storage_job_busy());
 	storage_job_poll();
 	ui_svc_selected_view(NULL);
@@ -5880,14 +6035,14 @@ static void test_pending_talk_target(void)
 	for (int other = 0; other < 2; other++) {
 		dmr_start(true);
 		chans[1] = chans[4];
-		CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+		CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT, 0));
 		if (other) {
 			req(RREQ_ZONE_POS, 0);
 			run(50);
 		}
 		// Same number, different call type on the original channel, another contact on a second channel.
 		uint32_t id = other ? 9991234 : 9;
-		CHECK(ui_svc_talk_to(id, true, UI_TALK_TEMPORARY));
+		CHECK(ui_svc_talk_to(id, true, UI_TALK_TEMPORARY, 0));
 		run(20);
 		CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == id && sm.view.dmr.target_private);
 		storage_job_poll();
@@ -5902,8 +6057,8 @@ static void test_pending_talk_target(void)
 	}
 	// Choosing the same group again for now still overrides the new default.
 	dmr_start(true);
-	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
-	CHECK(ui_svc_talk_to(9, false, UI_TALK_TEMPORARY));
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT, 0));
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_TEMPORARY, 0));
 	storage_job_poll();
 	run(100);
 	CHECK(chans[4].contact == 3 && sm.view.dmr.target_manual && sm.view.dmr.target_id == 9);
@@ -6024,7 +6179,7 @@ static void test_ui_glue(void)
 	cp_write_fails = false;
 	req(RREQ_CLEAR_TEMP, 0);
 	// The permanent talk target: at once for now, then the channel's contact once the job ran
-	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT, 0));
 	run(20);
 	CHECK(d->target_id == 9);
 	storage_job_poll();
@@ -6032,7 +6187,7 @@ static void test_ui_glue(void)
 	run(100);
 	CHECK(d->target_id == 9 && !d->target_manual);
 	n_ev = 0;
-	CHECK(ui_svc_talk_to(9999999, true, UI_TALK_PERMANENT));	// not a stored contact: stays for now
+	CHECK(ui_svc_talk_to(9999999, true, UI_TALK_PERMANENT, 0));	// not a stored contact: stays for now
 	storage_job_poll();
 	run(20);
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "for now only") != NULL && d->target_manual && d->target_id == 9999999);
@@ -6050,7 +6205,7 @@ static void test_ui_glue(void)
 		b.temp = RADIO_TEMP_POWER;
 		b.power = (uint8_t)(chans[6].power == 0 ? 1 : 0);
 		ui_svc_selected_view(&b);
-		CHECK(ui_svc_save_talk_target(9, false));
+		CHECK(ui_svc_save_talk_target(9, false, 0));
 		storage_job_poll();
 		CHECK(chans[6].contact == 3 && chans[4].contact == a4.contact);
 		CHECK(ui_svc_save_channel());
@@ -7028,19 +7183,19 @@ static void test_ui_settings(void)
 	run(50);
 	CHECK(sm.view.vfo && !ui_svc_save_channel());
 #if CONFIG_VFO && CONFIG_DMR
-	CHECK(ui_svc_save_talk_target(3100, false) && cp_writes == w);	// the VFO's own target: nothing to write
+	CHECK(ui_svc_save_talk_target(3100, false, 0) && cp_writes == w);	// the VFO's own target: nothing to write
 	run(20);
 	CHECK(sm.vfo_talk_id == 3100 && !sm.vfo_talk_private);
 #else
-	CHECK(!ui_svc_save_talk_target(3100, false));
+	CHECK(!ui_svc_save_talk_target(3100, false, 0));
 #endif
 	sm.vfo_talk_id = 0;
 	req(RREQ_VFO, 0);
 	run(50);
 	CHECK(!sm.view.vfo && sm.view.channel_number == 4);
-	CHECK(!ui_svc_save_talk_target(0, false));
+	CHECK(!ui_svc_save_talk_target(0, false, 0));
 	CHECK(storage_job_post(test_job, NULL));
-	CHECK(!ui_svc_save_channel() && !ui_svc_save_talk_target(9, false) && !ui_svc_factory_reset());
+	CHECK(!ui_svc_save_channel() && !ui_svc_save_talk_target(9, false, 0) && !ui_svc_factory_reset());
 	storage_job_poll();
 	used[4] = false;			// the channel is gone from the codeplug before the job runs
 	n_ev = 0;
@@ -7048,13 +7203,13 @@ static void test_ui_settings(void)
 	storage_job_poll();
 	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && strstr(tr_en(last_ev.why), "read the channel") != NULL);
 	n_ev = 0;
-	CHECK(ui_svc_save_talk_target(9, false));
+	CHECK(ui_svc_save_talk_target(9, false, 0));
 	storage_job_poll();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "for now only") != NULL);
 	used[4] = true;
 	cp_write_fails = true;			// the contact found, the write fails
 	n_ev = 0;
-	CHECK(ui_svc_save_talk_target(9, false));
+	CHECK(ui_svc_save_talk_target(9, false, 0));
 	storage_job_poll();
 	CHECK(n_ev == 1 && strcmp(tr_en(last_ev.why), "Codeplug not written: for now only") == 0);
 	cp_write_fails = false;
@@ -17172,6 +17327,7 @@ int main(void)
 	test_dmr_reply_channel_change();
 	test_dmr_voice_features();
 	test_dmr_contact_added();
+	test_dmr_picked_contact();
 	test_ui_requests();
 	test_pending_talk_target();
 	test_ui_glue();

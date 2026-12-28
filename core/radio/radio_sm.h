@@ -287,6 +287,7 @@ typedef struct {
 	uint8_t split;			// talkaround or reverse
 	bool manual, manual_private, manual_saving, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
+	uint16_t manual_contact;
 	uint32_t manual_id;
 } radio_dual_keep_t;
 #endif
@@ -551,6 +552,10 @@ typedef struct {
 	uint16_t listen_count;
 	radio_name_t names[RADIO_NAMES_MAX];
 	uint8_t name_count;
+	uint16_t talk_contact;	// the channel's talk contact (0: none, or the VFO)
+	// The contact view.dmr.target_contact named last and its record, so a publish doesn't read the flash
+	uint16_t named_contact;
+	contact_t named;	// read into directly: no contact_t on the stack
 	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
 	uint8_t lookup_next;
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
@@ -558,6 +563,7 @@ typedef struct {
 	uint32_t manual_id;
 	bool manual_private, manual_saving;
 	uint8_t manual_ts;
+	uint16_t manual_contact;	// the contact it was picked as (0: none)
 	uint16_t manual_ch;
 	bool manual_vfo;
 	// Hear all latched (RREQ_DMR_HEAR_ALL) on channel latch_ch

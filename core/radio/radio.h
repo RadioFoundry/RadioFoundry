@@ -210,6 +210,8 @@ typedef struct {
 	uint32_t target_id;
 	bool target_private;
 	char target_name[CODEPLUG_NAME_LEN + 1];
+	// The contact that target came from (0: typed, heard, a reply to someone else, none); target_name is its name
+	uint16_t target_contact;
 	bool reply_active;
 	uint8_t reply_s;	// reply window seconds left
 	bool target_manual;	// a talk target chosen for now (contact, typed ID, call back), until the channel changes
@@ -770,8 +772,10 @@ void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window
 // a codeplug contact, or back to whoever was heard last (their ID for a private call, the talkgroup for a group call).
 // In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO with CONFIG_DMR); the call
 // back is for now as on a channel
-// saving is true only for the provisional choice made while writing a channel's default contact.
-void radio_req_dmr_target(uint32_t id, bool private_call, bool saving);
+// saving is true only for the provisional choice made while writing a channel's default contact. contact is the codeplug
+// contact the target was picked as (0: none): its timeslot override applies while it still holds this ID and kind,
+// else that of the first contact with them.
+void radio_req_dmr_target(uint32_t id, bool private_call, bool saving, uint16_t contact);
 void radio_req_dmr_contact(uint16_t index);
 void radio_req_dmr_call_back(void);
 void radio_req_dmr_target_clear(void);

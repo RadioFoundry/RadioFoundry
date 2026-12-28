@@ -575,9 +575,9 @@ void ui_talk(const ui_target_t *t, bool permanent)
 	static char msg[48];
 	char name[32];
 	ui_sb_target(name, sizeof name, t);
-	if (permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_PERMANENT)) {
+	if (permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_PERMANENT, t->contact)) {
 		// No codeplug writer yet: use it for now and say so
-		if (ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY)) {
+		if (ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY, t->contact)) {
 			ui_go_home();
 			ui_toast(TR(TALK_TOAST_FOR_NOW_ONLY, "For now only: save it in qdmr"));
 		} else {
@@ -585,7 +585,7 @@ void ui_talk(const ui_target_t *t, bool permanent)
 		}
 		return;
 	}
-	if (!permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY)) {
+	if (!permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY, t->contact)) {
 		ui_toast(TR(WHY_TALK_TARGET_NOT_IN_BUILD, "Talk target: not in this build"));
 		return;
 	}
@@ -1207,6 +1207,11 @@ bool ui_talk_step(int dir)
 			if (codeplug_contact(idx[i], &c) && c.id == view->dmr.target_id &&
 					(c.type == CONTACT_PRIVATE) == view->dmr.target_private)
 				cur = i;
+		// The contact the target came from beats the last one with its ID. Not told by the slot: a Quick settings
+		// timeslot puts every contact on the same one
+		for (uint8_t i = 0; i < n; i++)
+			if (idx[i] == view->dmr.target_contact)
+				cur = i;
 	}
 	uint8_t next = (uint8_t)((cur + n + dir) % n);
 	if (!codeplug_contact(idx[next], &c))
@@ -1216,7 +1221,7 @@ bool ui_talk_step(int dir)
 	t.id = c.id;
 	t.group = c.type != CONTACT_PRIVATE;
 	strcpy(t.name, c.name);
-	ui_svc_talk_to(next == 0 ? 0 : t.id, !t.group, next == 0 ? UI_TALK_DEFAULT : UI_TALK_TEMPORARY);
+	ui_svc_talk_to(next == 0 ? 0 : t.id, !t.group, next == 0 ? UI_TALK_DEFAULT : UI_TALK_TEMPORARY, idx[next]);
 	char name[32];
 	ui_sb_target(name, sizeof name, &t);
 	sbuf_t b;
@@ -1324,7 +1329,7 @@ bool ui_home_key(const input_event_t *ev)
 #endif
 		} else if (view->temporary || ui_st.privacy || (CONFIG_DMR && target_manual())) {
 			radio_req_clear_temporary();
-			ui_svc_talk_to(0, false, UI_TALK_DEFAULT);
+			ui_svc_talk_to(0, false, UI_TALK_DEFAULT, 0);
 			if (ui_st.privacy && ui_svc_privacy(false))
 				ui_st.privacy = false;
 			ui_toast(TR(HOME_TOAST_CHANGES_UNDONE, "Changes undone"));

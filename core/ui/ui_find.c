@@ -294,6 +294,7 @@ static bool find_target(uint16_t i, ui_target_t *t)
 		t->id = c.id;
 		t->group = c.type != CONTACT_PRIVATE;
 		t->saved = true;
+		t->contact = (uint16_t)r->ref;
 		strcpy(t->name, c.name);
 		return true;
 	}

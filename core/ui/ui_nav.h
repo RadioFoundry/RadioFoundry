@@ -81,6 +81,7 @@ typedef struct {
 	bool group;		// a talkgroup (else a person)
 	uint32_t heard_tg;	// a person heard on this talkgroup (0 = privately / unknown)
 	bool saved;		// in the contacts
+	uint16_t contact;	// the codeplug contact it was picked as (1-based, 0: none)
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
 
