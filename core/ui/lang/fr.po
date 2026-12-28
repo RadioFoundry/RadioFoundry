@@ -4398,6 +4398,21 @@ msgid "Language"
 msgstr "Langue / Language"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_STAY"
+msgid "Scan Position"
+msgstr "Position du balayage"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_RETURN_KNOB"
+msgid "Knob Position"
+msgstr "Position du sélecteur"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_LAST_HIT"
+msgid "Last Hit"
+msgstr "Dernière activité"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
 msgid "Reply window"
 msgstr "Fenêtre de réponse"
@@ -4461,6 +4476,11 @@ msgstr "Rép. dble écoute"
 msgctxt "SET_LABEL_DUAL_DELAY"
 msgid "Dual watch delay"
 msgstr "Délai dble écoute"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_STOP"
+msgid "Scan Stop"
+msgstr "Arrêt du balayage"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SFR_RECEIVE"

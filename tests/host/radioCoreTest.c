@@ -8078,7 +8078,99 @@ static void test_channel_selector(void)
 	knob_pos = knob_pos == 0 ? 1 : 0;
 	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_ZONE_POS, .arg = knob_pos, .arg2 = 1 }, now);
 	CHECK(sm.view.zone_pos == (uint16_t)knob_pos && sm.view.channel_number == (uint16_t)knob_pos + 1);
+
+	radio_settings_t settings = sm.set;
+	settings.scan_stop_mode = RADIO_SCAN_STOP_KNOB;
+	radio_sm_set_settings(&sm, &settings, now);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	scanned = sm.view.zone_pos;
+	knob_pos = scanned == 0 ? 1 : 0;
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == (uint16_t)knob_pos);
+
+	req(RREQ_SCAN, RSCAN_ZONE);
+	scanned = sm.view.zone_pos;
+	knob_pos = scanned == 0 ? 1 : 0;
+	req(RREQ_SCAN, RSCAN_STAY);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == scanned);
+
+	for (unsigned return_to_knob = 0; return_to_knob <= 1; return_to_knob++) {
+		settings.scan_stop_mode = return_to_knob ? RADIO_SCAN_STOP_KNOB : RADIO_SCAN_STOP_STAY;
+		radio_sm_set_settings(&sm, &settings, now);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		CHECK(sm.view.scan == SCAN_ZONE);
+		scanned = sm.view.zone_pos;
+		knob_pos = scanned == 0 ? 1 : 0;
+		req(RREQ_VFO, 1);
+		CHECK(sm.view.vfo && sm.view.scan == 0);
+		req(RREQ_VFO, 0);
+		CHECK(!sm.view.vfo && sm.view.zone_pos == (return_to_knob ? (uint16_t)knob_pos : scanned));
+	}
+
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	knob_pos = (int8_t)zones[0].count;
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.vfo && sm.view.scan == 0);
+	req(RREQ_VFO, 0);
+	CHECK(!sm.view.vfo && sm.view.zone_pos == (uint16_t)knob_pos && sm.view.channel_number == 0);
+	// Last hit: a real FM hold, then let the sweep move on before stopping.
+	add(2, "Scan hit", 146550000, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	zones[0].count = 2;
+	req(RREQ_RELOAD, 0);
+	req(RREQ_ZONE_POS, 0);
+	settings.scan_stop_mode = RADIO_SCAN_STOP_LAST_HIT;
+	radio_sm_set_settings(&sm, &settings, now);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (unsigned i = 0; i < 300 && sm.view.channel_number != 2; i++)
+		poll_for(RADIO_POLL_MS);
+	rx_signal(1, true);
+	poll_for(100);
+	CHECK(sm.view.channel_number == 2 && sm.view.scan_phase == SCAN_PH_HOLD);
+	rx_signal(120, false);
+	for (unsigned i = 0; i < 1000 && sm.view.channel_number != 1; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 1);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.channel_number == 2);
+
+	// A new scan starts with no remembered hit.
+	req(RREQ_SCAN, RSCAN_ZONE);
+	scanned = sm.view.zone_pos;
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == scanned);
 	knob_pos = -1;
+}
+
+static void test_vfo_scan_last_hit(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	radio_settings_t settings = sm.set;
+	settings.scan_stop_mode = RADIO_SCAN_STOP_LAST_HIT;
+	radio_sm_set_settings(&sm, &settings, now);
+	req(RREQ_SCAN, RSCAN_VFO);
+	poll_for(100);
+	uint32_t hit = sm.view.ch.rx_hz;
+	rx_signal(1, true);
+	poll_for(100);
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD);
+	rx_signal(120, false);
+	for (unsigned i = 0; i < 1000 && sm.view.ch.rx_hz == hit; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz != hit);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.ch.rx_hz == hit);
+
+	// A fresh sweep with no hit stops at the frequency it has reached.
+	req(RREQ_SCAN, RSCAN_VFO);
+	poll_for(500);
+	uint32_t current = sm.view.ch.rx_hz;
+	CHECK(current != hit && sm.view.scan == SCAN_VFO);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.ch.rx_hz == current);
 }
 
 static void test_error_paths(void)
@@ -18233,6 +18325,7 @@ int main(void)
 	test_rx_ext();
 	test_rx_off_band();
 	test_channel_selector();
+	test_vfo_scan_last_hit();
 	test_host_zone_position_hold();
 	test_manual_zone_hold();
 	test_error_paths();

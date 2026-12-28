@@ -164,7 +164,8 @@ bool ui_svc_zone_pending(void);
 bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
-bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
+bool ui_svc_scan(bool on);			// on: start zone or VFO scan; off: use Scan Stop preference
+void ui_svc_scan_stay(void);			// explicitly stay on the scanned channel
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
@@ -525,6 +526,7 @@ typedef enum {
 	// The fixed position's altitude in meters, POSITION_ALT_NONE = not set (Settings > Location > Fixed position;
 	// position_cfg_t.fix_alt_m). Satellite passes need it
 	UI_SET_POS_FIXED_ALT,
+	UI_SET_SCAN_STOP,	// RADIO_SCAN_STOP_*
 	UI_SET_COUNT
 } ui_setting_t;
 

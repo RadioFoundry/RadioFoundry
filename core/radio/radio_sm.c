@@ -1667,6 +1667,13 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 
 static void leave_vfo(radio_sm_t *sm, uint32_t now_ms)
 {
+#if RFOUNDRY_CHANNEL_SWITCH
+	if (board_channel_switch() && sm->have_channels && sm->view.zone_pos >= sm->zone.count) {
+		sm->view.vfo = false;
+		select_switch_position(sm, sm->view.zone_pos, now_ms);
+		return;
+	}
+#endif
 	uint16_t pos;
 	channel_t ch;
 	if (!sm->have_channels || !find_channel(&sm->zone, sm->view.zone_pos, 1, &pos, &ch)) {
@@ -6289,6 +6296,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_publish(sm);
 		return;
 	}
+	if (sc->kind == SCAN_ZONE && sc->phase == SCAN_PH_HOLD)
+		sc->last_hit = sm->view.zone_pos + 1u;
+	else if (sc->kind == SCAN_VFO && sc->phase == SCAN_PH_HOLD)
+		sc->last_hit_hz = sm->view.ch.rx_hz;
 	switch (act) {
 	case SCAN_ACT_NEXT:
 		scan_step(sm, now_ms);
@@ -6307,7 +6318,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 
 // A scan stop asked for (the debug link): dual watch stops on the selected channel, as the UI's stop does, and the
 // view counts it so the UI knows it was asked for and doesn't start the watch again
-static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+static void scan_stop_asked(radio_sm_t *sm, bool cancel, bool use_preference, uint32_t now_ms)
 {
 	if (dual_running(sm)) {
 		cancel = true;
@@ -6317,7 +6328,26 @@ static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 		sm->dual_keep[0].valid = sm->dual_keep[1].valid = false;
 #endif
 	}
+	bool use = !cancel && use_preference && scan_on(&sm->scan) && sm->scan.kind == SCAN_ZONE;
+	uint32_t last_hit_hz = !cancel && use_preference && sm->scan.kind == SCAN_VFO &&
+		sm->set.scan_stop_mode == RADIO_SCAN_STOP_LAST_HIT ? sm->scan.last_hit_hz : 0;
+	uint16_t last_hit = sm->scan.last_hit;
 	scan_stop(sm, cancel, now_ms);
+	if (last_hit_hz != 0 && last_hit_hz != sm->view.ch.rx_hz) {
+		vfo_set_hz(sm, last_hit_hz);
+		tune(sm, now_ms);
+	}
+	if (use && sm->set.scan_stop_mode == RADIO_SCAN_STOP_LAST_HIT && last_hit != 0 &&
+	    last_hit - 1u != sm->view.zone_pos) {
+		scan_tune_pos(sm, (uint16_t)(last_hit - 1u), now_ms);
+	}
+#if RFOUNDRY_CHANNEL_SWITCH
+	if (use && board_channel_switch() && sm->set.scan_stop_mode == RADIO_SCAN_STOP_KNOB) {
+		int8_t pos = board.input->position();
+		if (pos >= 0 && (uint16_t)pos != sm->view.zone_pos)
+			select_switch_position(sm, (uint16_t)pos, now_ms);
+	}
+#endif
 }
 
 static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
@@ -6327,10 +6357,13 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	}
 	switch (req->arg) {
 	case RSCAN_STOP:
-		scan_stop_asked(sm, false, now_ms);
+		scan_stop_asked(sm, false, true, now_ms);
+		break;
+	case RSCAN_STAY:
+		scan_stop_asked(sm, false, false, now_ms);
 		break;
 	case RSCAN_CANCEL:
-		scan_stop_asked(sm, true, now_ms);
+		scan_stop_asked(sm, true, false, now_ms);
 		break;
 	case RSCAN_ZONE:
 		scan_start(sm, SCAN_ZONE, 0, 0, now_ms);
@@ -6349,7 +6382,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 	}
 	case RSCAN_TOGGLE:
 		if (scan_on(&sm->scan)) {
-			scan_stop_asked(sm, false, now_ms);
+			scan_stop_asked(sm, false, true, now_ms);
 		} else {
 			scan_start(sm, sm->view.vfo ? SCAN_VFO : SCAN_ZONE, 0, 0, now_ms);
 		}
@@ -9152,6 +9185,8 @@ static __attribute__((noinline)) void settings_to_radio(const settings_t *st, ra
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
+	s->scan_stop_mode = (st->rs_flags & SETTINGS_RS_SCAN_LAST_HIT) ? RADIO_SCAN_STOP_LAST_HIT :
+		(st->rs_flags & SETTINGS_RS_SCAN_RETURN_KNOB) ? RADIO_SCAN_STOP_KNOB : RADIO_SCAN_STOP_STAY;
 	s->scan_resume = st->rs_scan_resume;
 	s->scan_hold_s = st->rs_scan_hold_s;
 	s->scan_delay_ms = st->rs_scan_delay_ms;
@@ -9178,7 +9213,9 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
-				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
+				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT) |
+				 (s->scan_stop_mode == RADIO_SCAN_STOP_KNOB ? SETTINGS_RS_SCAN_RETURN_KNOB : 0) |
+				 (s->scan_stop_mode == RADIO_SCAN_STOP_LAST_HIT ? SETTINGS_RS_SCAN_LAST_HIT : 0));
 	st->rs_scan_resume = s->scan_resume;
 	st->rs_scan_hold_s = s->scan_hold_s;
 	st->rs_scan_delay_ms = s->scan_delay_ms;
@@ -10722,6 +10759,12 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	if ((flags & (RQ_ALERT | RQ_KEEP_ROAM)) == 0) {
 		roam_cancel(sm, now_ms);	// the user does something: back to the site a roaming search started from
 	}
+#if CONFIG_SCAN
+	if (req->type == RREQ_VFO && req->arg != 0 && !busy && VFO_AVAILABLE && !sm->view.vfo &&
+	    sm->scan.kind == SCAN_ZONE)
+		scan_stop_asked(sm, false, true, now_ms);
+#endif
+
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// The selected channel goes into a VFO the other channel isn't on: the one last used, else the other one. Chosen
 	// while the pair is known, used once the stop has the receiver back on the selected channel
