@@ -4498,6 +4498,11 @@ msgid "Knob when locked"
 msgstr "Bouton si verrouillé"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CHANNEL_WHEN_LOCKED"
+msgid "Channel when locked"
+msgstr "Canal si verrouillé"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_POSITION_FORMAT"
 msgid "Position format"
 msgstr "Format de position"

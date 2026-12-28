@@ -4498,6 +4498,11 @@ msgid "Knob when locked"
 msgstr "Manopola da bloccata"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CHANNEL_WHEN_LOCKED"
+msgid "Channel when locked"
+msgstr "Canale da bloccata"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_POSITION_FORMAT"
 msgid "Position format"
 msgstr "Formato posiz."

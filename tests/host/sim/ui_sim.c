@@ -3254,6 +3254,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	knob_radio = false;
 	vol_held = false;
 	ui_svc_setting_set(UI_SET_KNOB_WHEN_LOCKED, 1);
+	ui_svc_setting_set(UI_SET_CHANNEL_WHEN_LOCKED, 0);
 	board.hwopts = NULL;
 	board.hwopt_count = 0;
 	hwopt_val[0] = HWOPT_NONE;

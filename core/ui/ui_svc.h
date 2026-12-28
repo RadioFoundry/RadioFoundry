@@ -524,6 +524,9 @@ typedef enum {
 	// The fixed position's altitude in meters, POSITION_ALT_NONE = not set (Settings > Location > Fixed position;
 	// position_cfg_t.fix_alt_m). Satellite passes need it
 	UI_SET_POS_FIXED_ALT,
+	// Channel when locked: 1 the channel knob changes channels while the keys are locked, 0 it doesn't (the default;
+	// CAP_ENCODER; settings_t.sound_flags bit SETTINGS_CHANNEL_KNOB_LOCKED)
+	UI_SET_CHANNEL_WHEN_LOCKED,
 	UI_SET_COUNT
 } ui_setting_t;
 
