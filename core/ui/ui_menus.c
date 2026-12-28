@@ -8311,8 +8311,15 @@ static uint8_t n_picks;
 #if CONFIG_DMR
 static uint8_t reply_row, heard_ts;	// Reply's own row (PICK_MAX: none) and the slot the last call was heard on
 
-// A contact on this override answers the last call where it was heard
-static bool answers(uint8_t ts) { return ts == 0 || ts == heard_ts; }
+// A contact on this override answers the last call where it was heard: the slot it goes out on, its override or else
+// the channel's, is that one. In the VFO and with a Quick settings slot no contact changes the slot
+static bool answers(uint8_t ts)
+{
+	const radio_view_t *v = ui_view();
+	if (v->vfo || (v->temp & RADIO_TEMP_TS))
+		return true;
+	return (ts != 0 ? ts : v->ch.timeslot == 2 ? 2 : 1) == heard_ts;
+}
 
 // One row per ID and kind, but contacts with them on different timeslots each get one. A row without a contact
 // (Current, Reply) takes the first contact listed with its ID; Reply only one that answers on the heard slot

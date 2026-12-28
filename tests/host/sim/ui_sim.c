@@ -3844,11 +3844,20 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		c.timeslot = (uint8_t)ts;
-		sim_ct_edits[n_ct_edits].index = (uint16_t)index;
-		sim_ct_edits[n_ct_edits].c = c;
-		n_ct_edits++;
+		uint16_t e = 0;		// the lookup takes the first edit of a contact: change that one
+		while (e < n_ct_edits && sim_ct_edits[e].index != index)
+			e++;
+		sim_ct_edits[e].index = (uint16_t)index;
+		sim_ct_edits[e].c = c;
+		if (e == n_ct_edits)
+			n_ct_edits++;
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "chts") == 0 && arg != NULL) {	// the channel's own timeslot
+		view.ch.timeslot = view.dmr.ts = (uint8_t)atoi(arg);
+		changed();
 		return true;
 	}
 	if (strcmp(t, "rxts") == 0 && arg != NULL) {	// the slot the last call was heard on
