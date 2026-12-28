@@ -5328,6 +5328,11 @@ msgid "IDLE"
 msgstr "IDLE"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_STATE_WAIT"
+msgid "WAIT"
+msgstr "ESPERA"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
@@ -5766,6 +5771,11 @@ msgstr "Em chamada"
 msgctxt "TRUNK_STATE_CALLING"
 msgid "Calling"
 msgstr "Chamando"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_TX_REQUEST"
+msgid "TX Request"
+msgstr "Pedido TX"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"

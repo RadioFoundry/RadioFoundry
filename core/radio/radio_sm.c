@@ -4479,6 +4479,9 @@ void radio_sm_t3_brief(radio_sm_t *sm)
 	b->other_fid = x->other_fid;
 	b->refused = x->refused;
 	b->alerting = t3m.ax.alerting;
+#if CONFIG_DMR_TRUNK_TX
+	b->requesting = sm->t3_ptt_wait && !t3m.ax.alerting;
+#endif
 	b->unmapped = x->last_unmapped;
 	b->why = x->why;
 }

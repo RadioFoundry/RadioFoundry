@@ -1478,6 +1478,8 @@ static bool t3_tagged;
 int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable)
 {
 	(void)ch;
+	if (worst && num > 984)
+		num -= 984;	// the worst-case codeplug numbers the same positions from 985
 	if (!t3_tagged || (num != 3 && num != 5))
 		return -1;
 	if (usable != NULL)
@@ -3871,7 +3873,7 @@ static bool run_token(char *t, char *err, size_t len)
 	// hunt, other (hunting, another system heard), otherkind (one of another kind: FID 0x06), denyother /
 	// denyotherkind (PTT refused for either), regrefused,
 	// denyreg (PTT refused for it), denyunmapped (PTT: the grant named channel 311, which no row lists), follow,
-	// refused, fallback, back
+	// refused, fallback, back, requesting (PTT held, no answer yet)
 	if (strcmp(t, "t3state") == 0 && arg != NULL && view.t3.sys != 0) {
 		view.t3.on = true;
 		view.t3.fallback = 0;
@@ -3880,6 +3882,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.t3.other = 0;
 		view.t3.other_fid = 0;
 		view.t3.refused = false;
+		view.t3.requesting = false;
 		if (strcmp(arg, "hunt") == 0) {
 			view.t3.state = T3_HUNT;
 		} else if (strcmp(arg, "otherkind") == 0 || strcmp(arg, "denyotherkind") == 0) {
@@ -3914,6 +3917,8 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.unmapped = 311;
 		} else if (strcmp(arg, "follow") == 0) {
 			view.t3.state = T3_FOLLOW;
+		} else if (strcmp(arg, "requesting") == 0) {
+			view.t3.requesting = true;
 		} else if (strcmp(arg, "refused") == 0) {
 			view.t3.reg = T3_REG_DENIED;
 		} else if (strcmp(arg, "fallback") == 0) {

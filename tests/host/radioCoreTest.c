@@ -14168,6 +14168,8 @@ static void test_t3_talk(void)
 	t3_site_run(600);
 	CHECK(radio_t3v.ptt_wait && t3_sent(T3_OP_C_RAND) > before);
 	CHECK(radio_t3v.send_fail == 0);
+	radio_sm_t3_brief(&sm);	// the screen shows the press before any answer comes
+	CHECK(sm.view.t3.requesting);
 	// The site's bursts go on after our C_RAND: the turnaround is measured, short on the simulated modem
 	CHECK(radio_t3v.turns >= 1 && radio_t3v.turn_ms <= 90 && radio_t3v.turn_max_ms >= radio_t3v.turn_ms &&
 	      radio_t3v.turn_slow == 0);
@@ -14181,6 +14183,8 @@ static void test_t3_talk(void)
 	run(200);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.can_talk);
 	CHECK(sm.view.state == RS_TX && sm.view.ch.timeslot == 2);
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.requesting);
 
 	run(4000);		// longer than TV_Inactive, nothing heard
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
@@ -14206,6 +14210,25 @@ static void test_t3_talk(void)
 	run(100);
 	sim.repeater = false;
 	sim.ticks_only = false;
+}
+
+// PTT released before the site answers: the request is cancelled and the screen stops showing it
+static void test_t3_requesting_release(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.ptt_wait && sm.view.t3.requesting);
+	req(RREQ_PTT, 0);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(!radio_t3v.ptt_wait && !sm.view.t3.requesting);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
 }
 
 // Voice bursts the radio sent on TS2 (the payload slot of a one-carrier site)
@@ -16738,6 +16761,7 @@ int main(void)
 #if CONFIG_DMR_TRUNK_TX
 	test_t3_at();
 	test_t3_talk();
+	test_t3_requesting_release();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
 	test_t3_incoming_foacsu();

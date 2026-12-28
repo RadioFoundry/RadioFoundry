@@ -517,6 +517,7 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | Registering | Found; registering with the system |
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
 | Ready | On the control channel. Hold **PTT** to call |
+| TX Request | **PTT** is held and the radio is asking the system for a channel. Keep holding **PTT**: the radio starts transmitting once the system grants one, or shows why not. Releasing **PTT** cancels the request |
 | In call | On a channel the system granted, in a call |
 | Refused | The system refused the registration. PTT is refused |
 | Fallback | No control channel found: on the fallback channel |

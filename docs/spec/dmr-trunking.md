@@ -983,7 +983,10 @@ channel for `T3_REG_TG_DELAY_MS` (1 s), so turning the knob through channels reg
 **On screen.** A zone or channel list names a trunked channel's system after its name, in place of the frequency.
 An unavailable one is dimmed: OK on it says "System not set up" and stays, and channel stepping passes it. On a
 trunked channel Home's chips row shows the system's name and its state in place of slot and color code: Ready,
-Registering, Searching, Other system, Reg. refused, Calling, In call, Refused, Fallback (12.5) or System not set up, then the power.
+Registering, Searching, Other system, Reg. refused, Calling, TX Request, In call, Refused, Fallback (12.5) or System not set up, then
+the power. TX Request shows from PTT until the system answers the request (`radio_t3_brief_t.requesting`), so a
+press always changes the screen; a refusal or no answer then shows the PTT refusal, and releasing PTT first cancels
+the request.
 
 **Other system.** Searching while the hunt hears only another system's control channel (`t3_ms_other`, 6.1). Home's
 activity area names it in place of the last call: "Heard: Huge, net 0" and "site 83", with ", category A only" or

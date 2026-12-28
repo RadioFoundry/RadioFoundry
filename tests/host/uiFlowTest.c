@@ -1337,6 +1337,8 @@ static const flow_t flows[] = {
 	{ "T a known incoming caller is identified by name", "t3 dlpos:3", "t3ring:9991234",
 	  "screen=incoming-call shows=9991234 shows=Joe", 0, false },
 	{ "T Home while hunting", "t3 dlpos:3 t3state:hunt", "", "screen=home shows=Searching", 0, false },
+	{ "T Home while PTT waits for a channel", "t3 dlpos:3 t3state:requesting", "", "screen=home shows=TX_Request shows=WAIT", 0,
+	  false },
 	{ "Home says when the radio can't tune a channel", "unlocked:on", "",
 	  "screen=home shows=Can't_tune_this_frequency", 0, false },
 	{ "PTT refused on a frequency the radio can't tune", "unlocked:on ptt", "",
