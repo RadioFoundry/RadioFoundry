@@ -245,7 +245,7 @@ static t3_tg_t *tg_add(t3_cfg_t *c, uint32_t id, uint8_t flags)
 	return &c->tg[c->ntg++];
 }
 
-void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s)
+void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s, uint32_t pick)
 {
 	t3_cfg_t *c = &s->cfg;
 	c->ntg = 0;
@@ -281,6 +281,21 @@ void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s)
 	} else if (c->ntg > 0) {
 		c->tg[0].flags |= T3_TG_TALK;
 	}
+	if (pick == 0 || pick >= T3_ID_GATEWAY_FIRST) {
+		return;
+	}
+	uint8_t at = c->ntg < T3_TG_MAX ? c->ntg : (uint8_t)(T3_TG_MAX - 1u);	// a full table loses its last
+	for (uint8_t i = 0; i < c->ntg; i++) {
+		c->tg[i].flags &= (uint8_t)~T3_TG_TALK;
+		if (c->tg[i].id == pick) {
+			at = i;
+		}
+	}
+	if (at == c->ntg) {
+		c->ntg++;
+	}
+	memmove(&c->tg[1], &c->tg[0], at * sizeof(c->tg[0]));
+	c->tg[0] = (t3_tg_t){ .id = pick, .flags = T3_TG_TALK | T3_TG_LISTEN };
 }
 
 uint16_t radio_t3_fallback(uint16_t number, const radio_t3_setup_t *s, channel_t *out)

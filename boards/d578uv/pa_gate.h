@@ -99,7 +99,7 @@ static inline pa_step_t pa_gate_timer(pa_phase_t *ph, bool keyed)
 
 // The burst line's edges the driver may count as done (the modem port's burst_edges): every one, but a fall whose
 // burst is still on the air. The modulation runs 4.5 ms past PD0's fall and the PA with it (PA_FALLING, PA_TAIL);
-// the driver ends a data transmission at the fall that completes its last burst, and ending at PD0's fall cut that
+// the driver ends a transmission at the fall that completes its last burst, and ending at PD0's fall cut that
 // burst's end off (bit errors in the last block)
 static inline uint32_t pa_gate_edges_done(uint32_t edges, pa_phase_t ph, bool level)
 {
