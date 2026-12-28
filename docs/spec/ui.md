@@ -814,8 +814,11 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   once and the job then says "Not a stored contact: for now only". The channel reload retires only the provisional
   target for that save. A later choice on either channel stays in effect.
 - The talk target picker lists one row per ID and kind. Contacts that share both but differ in their timeslot override
-  (no override counts as a value) each get a row, and such rows show their slot ("TS2"; none for no override). A row
-  with no contact of its own (Current, Reply) takes the first contact listed with its ID and kind.
+  (no override counts as a value) each get a row, and such rows show their slot ("TS2"; none for no override). Current
+  takes the first contact listed with its ID and kind. Reply takes one only if the contact has no override or its
+  override is the slot the last call was heard on (the call's own slot while the view still holds it, else the slot in
+  force), so PTT on the focused Reply row does not move the answer to another contact's slot. Otherwise Reply is a row
+  of its own, with no contact and no slot shown.
 - One-shot PTT: the row with the focus in the picker or a list is handed to the radio core (`radio_req_dmr_focus`);
   with the row's contact where it has one (its timeslot override then applies, `dmr-voice.md` 2); PTT then talks to it
   once, and the radio follows it for a reply window (the reply time setting, else the

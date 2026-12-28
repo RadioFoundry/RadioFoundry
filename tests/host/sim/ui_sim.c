@@ -3835,6 +3835,11 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		return true;
 	}
+	if (strcmp(t, "rxts") == 0 && arg != NULL) {	// the slot the last call was heard on
+		view.dmr.rx_ts = (uint8_t)atoi(arg);
+		changed();
+		return true;
+	}
 	if (strcmp(t, "receivers") == 0 && arg != NULL) {
 		sim_receivers = (uint8_t)atoi(arg);
 		return true;
@@ -4657,8 +4662,10 @@ static bool run_token(char *t, char *err, size_t len)
 		board.hwopt_count = 2;
 		return true;
 	}
-	if (strcmp(t, "twin") == 0) {		// contacts 1 and 2 are one talkgroup, on timeslot 1 and on timeslot 2
-		for (uint16_t i = 1; i <= 2 && n_ct_edits < SIM_CONTACT_EDITS; i++) {
+	// contacts 1 and 2 are one talkgroup, on timeslot 1 and on timeslot 2; "twin:1" changes contact 1 only
+	if (strcmp(t, "twin") == 0) {
+		uint16_t last = arg != NULL ? (uint16_t)atoi(arg) : 2;
+		for (uint16_t i = 1; i <= last && n_ct_edits < SIM_CONTACT_EDITS; i++) {
 			contact_t c = { .id = 3100, .type = CONTACT_GROUP, .timeslot = (uint8_t)i };
 			snprintf(c.name, sizeof c.name, "USA TS%u", (unsigned)i);
 			sim_ct_edits[n_ct_edits].index = i;

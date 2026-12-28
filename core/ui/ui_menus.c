@@ -8309,24 +8309,31 @@ static pick_t picks[PICK_MAX];
 static uint8_t n_picks;
 
 #if CONFIG_DMR
+static uint8_t reply_row, heard_ts;	// Reply's own row (PICK_MAX: none) and the slot the last call was heard on
+
+// A contact on this override answers the last call where it was heard
+static bool answers(uint8_t ts) { return ts == 0 || ts == heard_ts; }
+
 // One row per ID and kind, but contacts with them on different timeslots each get one. A row without a contact
-// (Current, Reply) takes the first contact listed with its ID
-static void pick_add(const ui_target_t *t, uint8_t ts, tr_id_t tag)
+// (Current, Reply) takes the first contact listed with its ID; Reply only one that answers on the heard slot
+static void pick_add(const ui_target_t *t, uint8_t ts, tr_id_t tag, bool reply)
 {
 	if (t->id == 0)
 		return;
 	for (uint8_t i = 0; i < n_picks; i++) {
 		if (picks[i].t.id != t->id || picks[i].t.group != t->group)
 			continue;
-		if (t->contact != 0 && picks[i].t.contact == 0) {
+		if (t->contact != 0 && picks[i].t.contact == 0 && (i != reply_row || answers(ts))) {
 			picks[i].t = *t;
 			picks[i].ts = ts;
 		}
-		if (t->contact == 0 || picks[i].ts == ts)
+		if (t->contact == 0 ? !reply || answers(picks[i].ts) : picks[i].ts == ts)
 			return;
 	}
 	if (n_picks >= PICK_MAX - 1)
 		return;
+	if (reply)
+		reply_row = n_picks;
 	picks[n_picks].t = *t;
 	picks[n_picks].tag = tag;
 	picks[n_picks].ts = ts;
@@ -8341,7 +8348,7 @@ static void pick_contact(ui_target_t *t, const contact_t *c, uint16_t index, tr_
 	t->group = c->type != CONTACT_PRIVATE;
 	t->contact = index;
 	strcpy(t->name, c->name);
-	pick_add(t, c->timeslot, tag);
+	pick_add(t, c->timeslot, tag, false);
 }
 #endif
 
@@ -8352,14 +8359,14 @@ static void picker_enter(void)
 	const radio_view_t *v = ui_view();
 	ui_target_t t;
 	contact_t c;
-	uint8_t reply = PICK_MAX;	// the reply target's row
+	reply_row = PICK_MAX;
 	// The VFO's own target (it has no channel to take one from)
 	if (v->vfo && v->dmr.target_id != 0) {
 		memset(&t, 0, sizeof t);
 		t.id = v->dmr.target_id;
 		t.group = !v->dmr.target_private;
 		strcpy(t.name, v->dmr.target_name);
-		pick_add(&t, 0, TRN(PICKER_CHIP_CURRENT, "Current"));
+		pick_add(&t, 0, TRN(PICKER_CHIP_CURRENT, "Current"), false);
 	}
 	// The channel's default
 	uint16_t def = codeplug_channel_talk_contact(&v->ch);
@@ -8376,10 +8383,10 @@ static void picker_enter(void)
 			t.id = v->dmr.last.src;
 			strcpy(t.name, v->dmr.last.src_name);
 		}
-		reply = n_picks;
-		pick_add(&t, 0, TRN(PICKER_CHIP_REPLY, "Reply"));
-		if (reply >= n_picks)
-			reply = PICK_MAX;	// already there under another tag
+		// The call's slot, while the view's call and rx_ts are still the last heard's; else the slot in force
+		heard_ts = v->dmr.rx_ts != 0 && v->dmr.call.src == v->dmr.last.src && v->dmr.call.dst == v->dmr.last.dst &&
+			v->dmr.call.group == v->dmr.last.group ? v->dmr.rx_ts : v->dmr.ts;
+		pick_add(&t, 0, TRN(PICKER_CHIP_REPLY, "Reply"), true);	// no row of its own: under another tag
 	}
 	// The channel's listen list
 	listen_list_t l;
@@ -8396,12 +8403,12 @@ static void picker_enter(void)
 			memset(&t, 0, sizeof t);
 			t.id = r->dst;
 			t.group = true;
-			pick_add(&t, 0, TRN(TITLE_RECENT, "Recent"));
+			pick_add(&t, 0, TRN(TITLE_RECENT, "Recent"), false);
 		}
 	}
 	// Focus the reply target when there is one (task-flows.md 3: "TG 91 Reply" second)
-	if (reply < n_picks)
-		ui_frame()->focus = reply;
+	if (reply_row < n_picks)
+		ui_frame()->focus = reply_row;
 #endif
 }
 
