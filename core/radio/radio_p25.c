@@ -68,7 +68,6 @@ typedef struct {
 	p25_follow_cfg_t cfg;
 	p25_follow_cc_t cc[P25_CP_CTL_MAX];
 	uint8_t system, cc_next;	// the channel's system, and where its next control channel list begins (0 none)
-	p25_follow_iden_t iden[P25_FOLLOW_IDENS];
 #if CONFIG_DMR
 	uint16_t groups[CODEPLUG_LIST_LEN];
 #endif
@@ -108,7 +107,11 @@ typedef struct {
 #if CONFIG_P25_TRUNK
 	union {
 		struct {
-			p25_engine_t eng;
+			// The follower copies the temporary channel plan before the engine starts.
+			union {
+				p25_engine_t eng;
+				p25_follow_iden_t plan[P25_FOLLOW_IDENS];
+			};
 			union {
 #if CONFIG_IMBE
 				imbe_voice_mem_t voice;
@@ -521,9 +524,10 @@ static const p25_follow_hooks_t follow_hooks = {	// no fallback yet (p25-trunkin
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
 // and a missing unit ID or talk group keep the transmit side off. bad_crc: the channel's Accept invalid CRC
-static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel_t *ch, bool tx, bool bad_crc,
-			 p25_engine_cfg_t *cfg)
+static void trunk_params(p25_mem_t *m, const channel_t *ch, bool tx, bool bad_crc, p25_engine_cfg_t *cfg)
 {
+	p25_trunk_t *t = &m->trunk;
+	const p25_trunk_cfg_t *l = &m->load;
 	p25_follow_cfg_t *c = &t->cfg;
 
 	memset(c, 0, sizeof(*c));
@@ -558,10 +562,10 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel
 	c->home_nac = l->legacy_nac;
 	c->iden_set = l->iden_set;
 	for (uint8_t i = 0; i < P25_FOLLOW_IDENS; i++)
-		t->iden[i] = (p25_follow_iden_t){ .base_hz = l->iden[i].base_hz, .spacing_hz = l->iden[i].spacing_hz,
+		m->plan[i] = (p25_follow_iden_t){ .base_hz = l->iden[i].base_hz, .spacing_hz = l->iden[i].spacing_hz,
 						  .tx_off_hz = l->iden[i].tx_offset_hz, .slots = l->iden[i].slots,
 						  .tdma = l->iden[i].type == P25_IDEN_TDMA };
-	c->iden = t->iden;
+	c->iden = m->plan;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
 	c->phase2 = radio_p25_p2_able() == RADIO_P25_P2_NONE;
 	t->tdma_seen = 0;	// the follower's counts start again
@@ -815,9 +819,8 @@ const p25p2_stats_t *radio_p25_p2_stats(void)
 }
 #endif
 
-// Radio task: a retune the follower asked is carried out (the receiver, the engine's squelch for a group call, the
-// engine told), then the follower is told and ticked. From begin and every tick
-static void trunk_service(p25_mem_t *m)
+// Keep the retune settings off the stack while the follower loads the next list of control channels.
+static void __attribute__((noinline)) trunk_retune(p25_mem_t *m)
 {
 	static const subtone_t no_tone = { TONE_NONE, 0 };
 	p25_trunk_t *t = &m->trunk;
@@ -869,6 +872,12 @@ static void trunk_service(p25_mem_t *m)
 		}
 		t->owed = true;
 	}
+}
+
+static void __attribute__((noinline)) trunk_tick(p25_mem_t *m)
+{
+	p25_trunk_t *t = &m->trunk;
+
 	if (!enter(&t->in_radio, &t->in_prov))
 		return;
 	// Sample inside the guard so the provider cannot timestamp a good block later than this tick.
@@ -892,12 +901,8 @@ static void trunk_service(p25_mem_t *m)
 #endif
 	p25_follow_tick(&t->f, now);
 	// A wildcard acquires without a retune. Lock both directions before sending any control burst.
-	if (!t->f.tuning && t->f.view.state == P25_FOLLOW_CONTROL && m->eng.cfg.rx_nac == P25_NAC_ANY) {
-		c = m->eng.cfg;
-
-		c.rx_nac = c.tx_nac = t->f.view.nac;
-		p25_engine_set(&m->eng, &c);
-	}
+	if (!t->f.tuning && t->f.view.state == P25_FOLLOW_CONTROL && m->eng.cfg.rx_nac == P25_NAC_ANY)
+		p25_engine_lock_nac(&m->eng, t->f.view.nac);
 	leave(&t->in_radio);
 	// The copy other tasks read (radio_p25_trunk_view); the provider's task may be writing the follower's view, which
 	// p25_follow_view waits out
@@ -914,6 +919,13 @@ static void trunk_service(p25_mem_t *m)
 		// Expired: held half the range back, so the 16-bit stamp never wraps round to look recent (every 70 min)
 		t->t_tdma = (uint16_t)((now >> 6) - 0x8000u);
 	}
+}
+
+// The radio task carries out the requested retune before ticking the follower.
+static inline void trunk_service(p25_mem_t *m)
+{
+	trunk_retune(m);
+	trunk_tick(m);
 }
 
 // noinline: LTO would copy it into its one caller as a load and a store per field, which costs flash
@@ -1080,7 +1092,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			return false;
 		}
 		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
-		trunk_params(&mem->trunk, &mem->load, ch,
+		trunk_params(mem, ch,
 			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
 			     ch->accept_bad_crc, &cfg);
 		mem->trunk.system = ch->system;
@@ -1118,6 +1130,8 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		memset(&tview, 0, sizeof(tview));
 		// Before the engine: its first unit may come at once. Its first tune is carried out below
 		p25_follow_begin(&t->f, &t->cfg, &follow_hooks, t, hal_millis());
+		t->cfg.iden = NULL;
+		t->cfg.iden_set = 0;
 		cfg.rx_nac = cfg.tx_nac = p25_follow_nac(&t->f);
 	}
 #endif

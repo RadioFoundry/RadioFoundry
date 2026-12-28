@@ -176,13 +176,18 @@ void p25_tsys_encode(const p25_tsys_t *s, uint8_t out[P25_CP_TSYS_LEN])
 	out[9] = (uint8_t)s->roam_dbm;
 }
 
+static uint16_t site_nac(const uint8_t *b, int len)
+{
+	uint16_t nac = nac_field(rd16(b, len, 2), UINT16_MAX);
+
+	return nac == P25_NAC_REPEAT_ANY ? UINT16_MAX : nac;
+}
+
 void p25_site_decode(const uint8_t *b, int len, p25_site_t *out)
 {
 	out->rfss = len >= 1 ? b[0] : P25_CP_UNKNOWN;
 	out->site = len >= 2 ? b[1] : P25_CP_UNKNOWN;
-	out->nac = nac_field(rd16(b, len, 2), UINT16_MAX);
-	if (out->nac == P25_NAC_REPEAT_ANY)
-		out->nac = UINT16_MAX;
+	out->nac = site_nac(b, len);
 }
 
 void p25_ctl_decode(const uint8_t *b, int len, p25_follow_cc_t *out)
@@ -212,6 +217,13 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 	wr32(&out[12], i->bw_hz);
 	out[16] = i->type;
 	out[17] = i->type == P25_IDEN_TDMA ? i->slots : 0u;
+}
+
+static uint16_t entry_nac(const codeplug_sys_entry_t *e, const uint8_t *b)
+{
+	if (e->cls != CODEPLUG_ENTRY_SITE || e->group == CODEPLUG_GROUP_NONE)
+		return UINT16_MAX;
+	return site_nac(b, e->len);
 }
 
 static void apply_site(p25_follow_cc_t *ctl, uint8_t count, uint8_t group, uint16_t nac)
@@ -257,17 +269,17 @@ static uint8_t entries_load(uint8_t system, uint8_t from, p25_follow_cc_t *ctl, 
 				plan->iden_set |= (uint16_t)(1u << e.group);
 				iden_n[e.group] = (uint8_t)num;
 				p25_iden_decode(b, e.len, &plan->iden[e.group]);
-			} else if (e.cls == CODEPLUG_ENTRY_SITE && e.group != CODEPLUG_GROUP_NONE) {
-				p25_site_t site;
-				p25_site_decode(b, e.len, &site);
-				if (site.nac == UINT16_MAX)
+			} else {
+				uint16_t nac = entry_nac(&e, b);
+
+				if (nac == UINT16_MAX)
 					continue;
 				if (sites == P25_CP_CTL_MAX) {
 					more = true;
 					continue;
 				}
 				groups[sites] = e.group;
-				nacs[sites++] = site.nac;
+				nacs[sites++] = nac;
 			}
 		}
 		if (!more) {
@@ -277,12 +289,10 @@ static uint8_t entries_load(uint8_t system, uint8_t from, p25_follow_cc_t *ctl, 
 			// Only an oversized list of filtered sites needs a second walk. Never rescan for each site.
 			codeplug_sys_entries_begin(&c);
 			while (codeplug_sys_entries_next(&c, system, &e, b, 4) >= 0) {
-				if (e.cls != CODEPLUG_ENTRY_SITE || e.group == CODEPLUG_GROUP_NONE)
-					continue;
-				p25_site_t site;
-				p25_site_decode(b, e.len, &site);
-				if (site.nac != UINT16_MAX)
-					apply_site(ctl, pg.count, e.group, site.nac);
+				uint16_t nac = entry_nac(&e, b);
+
+				if (nac != UINT16_MAX)
+					apply_site(ctl, pg.count, e.group, nac);
 			}
 		}
 	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
@@ -294,6 +304,14 @@ uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CT
 		     uint16_t legacy_nac)
 {
 	return entries_load(system, from, ctl, next, legacy_nac, NULL);
+}
+
+// Keep the fallback channel off the stack while loading the system's control channels and sites.
+static bool __attribute__((noinline)) fallback_matches(uint16_t number, uint16_t check)
+{
+	channel_t f;
+
+	return codeplug_channel(number, &f) && f.kind == CODEPLUG_KIND_NONE && codeplug_name_check(f.name) == check;
 }
 
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
@@ -327,9 +345,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		uint16_t fb = own ? t.fb_chan : sy.fb_chan;
 		uint16_t check = own ? t.fb_check : sy.fb_check;
 		// the fallback is a plain channel of that name still
-		channel_t f;
-		if (fb != 0u && codeplug_channel(fb, &f) && f.kind == CODEPLUG_KIND_NONE &&
-		    codeplug_name_check(f.name) == check) {
+		if (fb != 0u && fallback_matches(fb, check)) {
 			out->fallback = fb;
 		}
 	}

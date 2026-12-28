@@ -2013,6 +2013,10 @@ static void testFollowOptions(void)
 	ntunes = 0;
 	now_ms = 0;
 	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	// Starting the engine overwrites the temporary plan. Later grants still need the programmed frequencies.
+	memset(idens, 0, sizeof idens);
+	cfg.iden = NULL;
+	cfg.iden_set = 0;
 	CHECK(ntunes == 1 && tunes[0].hz == HZ_CC1, "control channel by number: %u", tunes[0].hz);
 	retune(&f);
 	// Any system: the first block decoded holds it
@@ -3223,7 +3227,7 @@ static void testUntunable(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).learned == 1, "one in them");
 	// Neighbors heard before their identifier, which then puts them off the bands: a usable one takes a place of theirs
-	for (uint16_t ch = 0x200A; f.nlearn < P25_FOLLOW_LEARN; ch += 0x1000) {
+	for (uint16_t ch = 0x200A; f.view.learned < P25_FOLLOW_LEARN; ch += 0x1000) {
 		mk_rfss(b, P25_TSBK_ADJ, SYSID, 6, ch);
 		p25_follow_tsbk(&f, b, NAC, now_ms);
 	}
@@ -3234,7 +3238,7 @@ static void testUntunable(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	mk_rfss(b, P25_TSBK_ADJ, SYSID, 7, 0x1020);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
-	CHECK(f.learn[1] == 0x1020 && f.nlearn == P25_FOLLOW_LEARN, "its place taken: %x", f.learn[1]);
+	CHECK(f.learn[1] == 0x1020 && f.view.learned == P25_FOLLOW_LEARN, "its place taken: %x", f.learn[1]);
 	p25_follow_end(&f);
 
 	// The grant that answers our request

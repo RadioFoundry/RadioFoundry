@@ -87,6 +87,10 @@ void p25_engine_retuned(p25_engine_t *e);
 // Change what is received and sent while running (a talk group or NAC change that needs no retune). Not while
 // transmitting
 void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg);
+#if CONFIG_P25_TRUNK
+// A wildcard control channel has acquired a NAC. Use the same NAC for replies.
+void p25_engine_lock_nac(p25_engine_t *e, uint16_t nac);
+#endif
 
 // Transmit (the radio core's task). prepare: the header is queued; then hal_radio_t.tx(), then go. stop: the
 // operator let go: the LDU on air is finished and a terminator sent. state: AIR_TX_DONE = switch the transmitter

@@ -381,10 +381,10 @@ first one's flag, so the two are never inside together. The provider's task then
 clock after entering the follower. Otherwise a newer control block can make the unsigned time since the last good
 block look like a timeout.
 
-Memory: the follower, its configuration and its control channel and identifier tables sit beside the engine in the
-memory the board places for P25 (the vocoder's, where it lends it); the system read from the codeplug shares the voice
-path's part, which it needs only until the voice path starts. The radio task keeps a copy of the follower's view for
-other tasks (about 150 bytes).
+The follower keeps the active channel plan and control channels beside the engine in the board's P25 memory.
+Some boards borrow this memory from the vocoder. At startup the decoded system uses the voice buffer and the
+temporary channel plan uses the engine buffer. The follower copies the plan before the engine starts. The radio
+task keeps a copy of the follower's view for other tasks (about 150 bytes).
 
 While hunting or holding a control channel, the call layer passes units to the follower but ignores voice
 headers and voice frames. Only a tune to a granted voice channel enables call reception. A stray voice unit

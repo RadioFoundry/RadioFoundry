@@ -81,25 +81,25 @@ typedef struct {
 	uint32_t wacn;		// P25_FOLLOW_WACN_ANY: any
 	uint16_t sysid;		// P25_FOLLOW_SYSID_ANY: any
 	uint8_t flags;		// P25_FOLLOW_*
+	bool phase2;		// the caller receives two-slot (Phase 2) voice channels: their grants are followed
+				// (view.slot says which slot), else refused (P25_REFUSE_TDMA)
 	uint32_t unit_id;	// ours; 0 none
 	uint16_t talk_group;	// 0 none
 	uint8_t ngroups;	// more talk groups followed
-	const uint16_t *groups;
 	uint8_t ncc;		// control channels in hunt order, the first the primary
+	const uint16_t *groups;
 	const p25_follow_cc_t *cc;
 	bool cc_more;		// another list follows this one, false on the last
 	uint8_t cc_list;	// which of its lists cc is; 0 the first
 	uint16_t home_nac;	// legacy filter with no programmed control channels, otherwise P25_NAC_ANY
 	uint32_t home_hz;	// the channel's own frequency, 0 none: used where no list gives one to tune to, or it answered last
 	uint16_t iden_set;	// bit n: iden[n] is programmed
-	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set
+	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set, read only by p25_follow_begin
 	uint32_t hold_ms;	// after a followed group call's last voice only its talk group is followed for this long,
 				// on its voice channel while terminators come; 0 none
 	uint32_t voice_lost_ms;	// no voice for this long on a voice channel: back; 0 default
 	uint32_t call_max_ms;	// on a voice channel at most; 0 default
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
-	bool phase2;		// the caller receives two-slot (Phase 2) voice channels: their grants are followed
-				// (view.slot says which slot), else refused (P25_REFUSE_TDMA)
 } p25_follow_cfg_t;
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
@@ -242,7 +242,6 @@ typedef struct {
 	uint16_t learn[P25_FOLLOW_LEARN];
 	uint16_t common_nac : 12;	// common search filter of the lists seen, P25_NAC_ANY if they differ
 	uint16_t skip_learn : 4;	// learned frequencies covered by programmed channels
-	uint8_t nlearn : 3;
 	uint8_t phase : 2;	// in a hunt: dwell, identity wait, backoff, next list
 	uint8_t left_why : 3;	// why left_ch / left_tg was left (LEAVE_* in p25_follow.c)
 	uint8_t good;		// the last control channel that answered, of the list in cfg; 0xFF none

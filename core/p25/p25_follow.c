@@ -110,7 +110,7 @@ static bool tunes(const p25_follow_t *f, uint32_t hz)
 // ── The control channel list: the programmed ones, then the ones learned off air ──
 static uint8_t cc_count(const p25_follow_t *f)
 {
-	return (uint8_t)(f->cfg->ncc + (f->cfg->cc_more ? 0 : f->nlearn));
+	return (uint8_t)(f->cfg->ncc + (f->cfg->cc_more ? 0 : f->view.learned));
 }
 
 static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
@@ -149,21 +149,25 @@ static uint32_t cc_known_hz(const p25_follow_t *f, uint8_t i)
 static void check_learned(p25_follow_t *f)
 {
 	const p25_follow_cfg_t *c = f->cfg;
+	uint16_t common = f->common_nac;
+	uint8_t skip = f->skip_learn;
 
 	if (!c->cc_list) {
 		// When waiting on the channel's own frequency, keep the result across all lists.
 		if (!c->cc_more || (!f->waiting && !f->home))
-			f->common_nac = c->ncc ? c->cc[0].nac : c->home_nac;
-		f->skip_learn = 0;
+			common = c->ncc ? c->cc[0].nac : c->home_nac;
+		skip = 0;
 	}
 	for (uint8_t i = 0; i < c->ncc; i++) {
-		if (c->cc[i].nac != f->common_nac)
-			f->common_nac = P25_NAC_ANY;
+		if (c->cc[i].nac != common)
+			common = P25_NAC_ANY;
 		uint32_t hz = cc_known_hz(f, i);
-		for (uint8_t j = 0; hz && j < f->nlearn; j++)
+		for (uint8_t j = 0; hz && j < f->view.learned; j++)
 			if (chan_hz(f, f->learn[j]) == hz)
-				f->skip_learn |= 1u << j;
+				skip |= 1u << j;
 	}
+	f->common_nac = common;
+	f->skip_learn = skip;
 }
 
 // ... that the receiver can tune to, else 0
@@ -207,20 +211,20 @@ static void cc_learn(p25_follow_t *f, uint16_t ch)
 	for (uint8_t i = 0; i < f->cfg->ncc; i++)
 		if (f->cfg->cc[i].chan == ch)
 			return;
-	for (uint8_t i = 0; i < f->nlearn; i++)
+	for (uint8_t i = 0; i < f->view.learned; i++)
 		if (f->learn[i] == ch)
 			return;
 	// A free place, or one learned before its identifier said that the receiver can't tune there (never the one held)
 	uint8_t at = 0;
-	for (; at < f->nlearn; at++) {
+	for (; at < f->view.learned; at++) {
 		hz = chan_hz(f, f->learn[at]);
 		if (hz && !tunes(f, hz) && f->cfg->ncc + at != f->view.cc)
 			break;
 	}
 	if (at < P25_FOLLOW_LEARN) {
 		f->learn[at] = ch;
-		if (at == f->nlearn)
-			f->view.learned = ++f->nlearn;
+		if (at == f->view.learned)
+			f->view.learned++;
 	}
 }
 
@@ -265,7 +269,7 @@ static void hunt_wait(p25_follow_t *f, uint32_t now)
 		f->view.cc_hz = cc_hz(f, i);
 	}
 	if (!f->view.cc_hz) {
-		if ((f->cfg->cc_more || f->cfg->cc_list) && f->hooks->next_list && !(f->waiting && !f->cfg->cc_list)) {
+		if ((f->cfg->cc_list || (f->cfg->cc_more && !f->waiting)) && f->hooks->next_list) {
 			f->waiting = true;
 			f->phase = PH_LIST;
 			return;
