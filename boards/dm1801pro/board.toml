@@ -91,6 +91,9 @@ tool = "hrc7000_codec"
 profile = "dm1801pro-049"
 sources = ["a program memory backup of this radio"]
 
+[hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the HR_C7000 reports no late entry when every embedded LC fails its checksum; modem-hrc7000.md 5.3" }
+
 # How the site draws the radio
 [frame]
 shape = "handheld-tall"
