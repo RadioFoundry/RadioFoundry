@@ -39,6 +39,7 @@ BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
 BOARD_UNSUPPORTED += BT01	# no Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the G models' GPS line
+BOARD_UNSUPPORTED += CROSSBAND	# one receiver: it can't hear one channel while it transmits on the other
 
 # Chinese (CONFIG_LANG_ZH): a 160x128 panel is the 160 px class, whose layout moves its words up to the 8x16 font while
 # a wide language is in use (core/ui/ui_screens.c, docs/spec/ui.md 2.5), so a 16 px CJK glyph fits; Home then has no

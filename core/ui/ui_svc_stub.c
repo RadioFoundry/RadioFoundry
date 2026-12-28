@@ -90,6 +90,9 @@ WEAK void ui_svc_selected_view(const radio_view_t *v) { (void)v; }
 WEAK bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel) { (void)ref; (void)sel; return false; }
 WEAK bool ui_svc_vfo_get(uint8_t index, channel_t *out) { (void)index; (void)out; return false; }
 WEAK uint8_t ui_svc_receivers(void) { return 1; }
+WEAK bool ui_svc_xband_can(void) { return false; }
+WEAK void ui_svc_xband(uint8_t mode) { (void)mode; }
+WEAK bool ui_svc_xband_id_ok(void) { return true; }
 WEAK bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
 	(void)v;

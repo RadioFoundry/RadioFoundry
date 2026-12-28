@@ -181,6 +181,11 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel);
 void ui_svc_selected_view(const radio_view_t *v);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
+// Crossband repeat in dual watch (CONFIG_CROSSBAND): whether this radio can, and its mode (radio_xband_mode_t; the view's
+// xband_on says the one in force)
+bool ui_svc_xband_can(void);
+void ui_svc_xband(uint8_t mode);
+bool ui_svc_xband_id_ok(void);	// the radio name holds a callsign its ID can send
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can
 // receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates). v is
 // the radio's view the UI task holds (radio_get_view, not the dual watch mix): the selected pane's call is read from it
