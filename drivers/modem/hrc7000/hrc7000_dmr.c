@@ -68,7 +68,6 @@
 #define SLOT_US			30000u
 #define TC_LOCK_WAIT_US		1000000u	// an aligned start through a repeater waits this long for the slot numbers
 #define TC_LOCK_QUIET_US	390000u	// ... or until nothing was heard for this long, a superframe and a slot: it dropped
-#define TC_LOCK_MIN_US		300000u	// ... but always this long: the receiver can miss a repeater that is up
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
 #define SYS_STUCK_US		50000u	// a system request pending this long with no handler run: its interrupt was lost
@@ -311,7 +310,7 @@ static void chip_rx_restart(hrc7000_dmr_t *e)
 	// channel gives no timeslot interrupts after the restart, so rx_resync never aged it out, and every PTT after a
 	// data response was refused until the radio left DMR (on the SDR bench, 2026-11-03)
 	e->rx_any = false;
-	e->t_resync = now(e);
+	e->t_rx = e->t_resync = now(e);	// t_rx: a start's wait for the repeater counts from here too (lock_wait_over)
 	e->resync_pending = false;
 	e->idle_ticks = RX_IDLE_TICKS;
 	e->st.rx_restarts++;
@@ -642,8 +641,8 @@ static void lock_tick(hrc7000_dmr_t *e)
 // Only a burst with a sync counts as heard here (rx_burst): a repeater that stopped in a call leaves voice with none
 static bool lock_wait_over(hrc7000_dmr_t *e)
 {
-	uint32_t t = now(e), waited = t - e->t_begin;
-	return waited > TC_LOCK_WAIT_US || (waited > TC_LOCK_MIN_US && t - e->t_rx > TC_LOCK_QUIET_US);
+	uint32_t t = now(e);
+	return t - e->t_begin > TC_LOCK_WAIT_US || t - e->t_rx > TC_LOCK_QUIET_US;
 }
 
 static void tx_tick(hrc7000_dmr_t *e)

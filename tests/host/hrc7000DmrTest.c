@@ -2083,9 +2083,9 @@ static void test_tx_repeater_lock(void)
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
 
 	// Nothing on air, so no timeslot interrupt either: refused, not sent in our own timing, 390 ms after the last burst
-	// heard and at least 300 ms after the start. The last burst 1 s and 200 ms before the start, and 300 ms after it
+	// heard. That burst 300 ms and 50 ms before the start, and 300 ms after it
 	static const struct { uint32_t before, after, wait; } quiet[] = {
-		{ 1000000u, 0, 300000u }, { 50000u, 0, 340000u }, { 0, 300000u, 390000u }
+		{ 300000u, 0, 90000u }, { 50000u, 0, 340000u }, { 0, 300000u, 390000u }
 	};
 	for (unsigned i = 0; i < sizeof quiet / sizeof quiet[0]; i++) {
 		setup();
