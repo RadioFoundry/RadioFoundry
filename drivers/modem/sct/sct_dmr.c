@@ -129,6 +129,7 @@ static struct {
 	bool rehunted;			// that hunt was long and has been started over once
 	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
 	bool ticked[2];			// tick_ms holds one
+	uint8_t at[2];			// the AT bit of the last CACH naming TS1, TS2 (DMR_TICK_AT_*, 0 none since lock_reset)
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
@@ -237,13 +238,18 @@ static struct {
 
 enum { FIELD_IDLE, FIELD_WAIT, FIELD_DONE, FIELD_REFUSED };
 
-static void emit(uint8_t kind, int8_t ts, uint32_t arg, const dmr_burst_t *b)
+static void emit_flags(uint8_t kind, int8_t ts, uint8_t flags, uint32_t arg, const dmr_burst_t *b)
 {
 	if (s.cb == NULL)
 		return;
-	dmr_event_t ev = { .kind = kind, .ts = ts, .arg = arg, .burst = b };
+	dmr_event_t ev = { .kind = kind, .ts = ts, .flags = flags, .arg = arg, .burst = b };
 
 	s.cb(&ev, s.cb_ctx);
+}
+
+static void emit(uint8_t kind, int8_t ts, uint32_t arg, const dmr_burst_t *b)
+{
+	emit_flags(kind, ts, 0, arg, b);
 }
 
 // Received bursts' slot counts (DMR_EV_BURST_RX's arg). The chip counts no slots, and the stack reads a count's parity
@@ -340,13 +346,20 @@ static bool send_rx_mode(void)
 	return send(&p);
 }
 
-// Receive again after a transmission: with rx_ready, CARRIER_READY waits for the receiver to settle
-static void rx_after_tx(void)
+// The chip starts its slot lock over: no slot verified, no hunt, no CACH read
+static void lock_reset(void)
 {
 	s.slot_verified = false;
 	s.slot_hunt = 0;
 	s.hunting = false;
 	s.rehunted = false;
+	s.at[0] = s.at[1] = 0;
+}
+
+// Receive again after a transmission: with rx_ready, CARRIER_READY waits for the receiver to settle
+static void rx_after_tx(void)
+{
+	lock_reset();
 	send_rx_mode();
 	s.cr_settling = s.port->rx_ready != 0;
 	s.cr_due = s.now + s.port->rx_settle_ms;
@@ -383,10 +396,7 @@ static bool carrier_restart(void)
 		return false;
 	s.cr_sent = 0;
 	s.cr_heard = s.now;
-	s.slot_verified = false;
-	s.slot_hunt = 0;
-	s.hunting = false;
-	s.rehunted = false;
+	lock_reset();
 	s.st.carrier_rearms++;
 	return true;
 }
@@ -449,15 +459,11 @@ static void carrier_step(void)
 	sct_pkt_add1(&p, SCT_F_CARRIER_READY, s.cr_want);
 	if (send(&p)) {
 		s.cr_sent = s.cr_want;
-		if (s.cr_want != 0)
+		if (s.cr_want != 0) {
 			s.cr_heard = s.now;
-		else
+		} else {
 			s.cr_blind = false;
-		if (s.cr_want == 0) {
-			s.slot_verified = false;
-			s.slot_hunt = 0;
-			s.hunting = false;
-			s.rehunted = false;
+			lock_reset();
 		}
 		s.st.carrier = s.cr_want;
 		s.st.carrier_sent++;
@@ -1020,6 +1026,7 @@ static bool bad_frame_wanted(uint8_t prop, bool slotted, int8_t ts)
 // A slot tick: from each DMR_SLOT_FOUND, and from a frame received on a slot with a CACH when no DMR_SLOT_FOUND gave
 // that slot's. Once locked, the chip stops reporting DMR_SLOT_FOUND on a channel that keeps sending (a Tier III
 // control channel), so its frames are the only ticks there: without them a Tier III access never reached its slot
+// Each carries the AT bit of the last CACH naming its slot (at_heard)
 static void slot_tick(int8_t ts, bool frame)
 {
 	if (ts == 1 || ts == 2) {
@@ -1030,7 +1037,9 @@ static void slot_tick(int8_t ts, bool frame)
 		s.tick_ms[i] = s.now;
 		s.ticked[i] = true;
 	}
-	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
+	uint8_t at = (ts == 1 || ts == 2) && cach_on_air() ? s.at[ts - 1] : 0;
+
+	emit_flags(DMR_EV_SLOT_TICK, ts, at, air_slot(ts), NULL);	// the received bursts' count space
 }
 
 static void rx_frame(const uint8_t *f, uint8_t flen)
@@ -1204,6 +1213,28 @@ static void rx_voice_step(void)
 	}
 }
 
+// A CACH's AT bit, for the slot its TC names (ETSI TS 102 361-1 4.5). Once the slot is verified the chip reports a CACH
+// only when it differs from one reported before (Packet Interface 1.2.88), so a reading stands until the next report.
+// Which earlier report it is compared with isn't documented: an idle report also ends the other slot's busy, so a
+// withdrawn slot (TS 102 361-4 6.2.1.1.3) never stays busy whichever it is
+static void at_heard(uint8_t v)
+{
+	uint8_t i = (v & SCT_SLOT_TC) ? 1 : 0;
+
+	if (v & SCT_SLOT_INVERTED) {	// the earlier reports had the slots swapped
+		uint8_t t = s.at[0];
+
+		s.at[0] = s.at[1];
+		s.at[1] = t;
+	}
+	if (v & SCT_SLOT_AT) {
+		s.at[i] = DMR_TICK_AT_KNOWN | DMR_TICK_AT_BUSY;
+	} else {
+		s.at[i] = DMR_TICK_AT_KNOWN;
+		s.at[i ^ 1u] &= (uint8_t)~DMR_TICK_AT_BUSY;
+	}
+}
+
 static void rx_slot_found(uint8_t v)
 {
 	s.st.last_slot_found = v;
@@ -1219,6 +1250,7 @@ static void rx_slot_found(uint8_t v)
 			s.rehunted = true;
 			s.slot_hunt = 0;
 			s.hunting = false;
+			s.at[0] = s.at[1] = 0;
 			s.st.rehunts++;
 			send_rx_mode();
 			return;
@@ -1228,7 +1260,9 @@ static void rx_slot_found(uint8_t v)
 		s.hunting = s.cfg.repeater && !s.slot_verified && s.tx == TX_IDLE;
 		s.hunt_ms = s.now;
 		s.sync = DMR_SYNC_BS;
-		s.ts = cach_on_air() ? (int8_t)((v & 0x04) ? 2 : 1) : 0;	// TC: the outbound burst after the CACH
+		s.ts = cach_on_air() ? (int8_t)((v & SCT_SLOT_TC) ? 2 : 1) : 0;	// TC: the outbound burst after the CACH
+		if (s.ts != 0)
+			at_heard(v);
 		// A repeater's idle output reports no frames: the stack sees its CACH this way, or it would wake a
 		// repeater that is up while a key-up waits for the verified report
 		slot_tick(s.ts, false);
@@ -1397,10 +1431,7 @@ static void rx_event(uint8_t code)
 			break;
 		if (code != SCT_EV_CARRIER_LOST && s.port->slot_sync && slot_lost(code == SCT_EV_SYNC_LOST_TS2))
 			break;
-		s.slot_verified = false;
-		s.slot_hunt = 0;
-		s.hunting = false;
-		s.rehunted = false;
+		lock_reset();
 		rx_voice_clear();
 		if (s.tx == TX_IDLE)
 			emit(DMR_EV_SYNC_LOST, s.ts, next_counter(), NULL);
@@ -2456,10 +2487,7 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): the poll times it
 	s.started = true;
 	s.sync = DMR_SYNC_NONE;
-	s.slot_verified = false;
-	s.slot_hunt = 0;
-	s.hunting = false;
-	s.rehunted = false;
+	lock_reset();
 	s.ts = 0;
 	s.rx_slot = 0;
 	s.slot_due = false;
@@ -2555,10 +2583,7 @@ static void x_configure(const dmr_config_t *cfg)
 
 static void x_rx_restart(void)
 {
-	s.slot_verified = false;
-	s.slot_hunt = 0;
-	s.hunting = false;
-	s.rehunted = false;
+	lock_reset();
 	s.sync = DMR_SYNC_NONE;
 	s.fec_err = false;
 	if (s.tx == TX_IDLE)
