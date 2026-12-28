@@ -106,7 +106,6 @@ static struct {
 	bool tx_free;		// the last item queued was a superframe's last voice burst, which takes no frame
 	uint32_t tx_hold;	// since when a terminator waits for a burst it is sure to reach (0: none does)
 	uint32_t tx_first;	// when the first frame went
-	uint32_t tx_try;	// since when the link takes no frame (0: it does)
 	uint32_t voice_ms;	// when the voice's start went
 	uint32_t tx_lead;	// the frames before the voice
 	uint32_t tx_last;	// after voice: the terminator's burst, counted from the key-up (0: not known)
@@ -710,22 +709,18 @@ static bool send_frame(uint8_t prop, const uint8_t *data, uint8_t len)
 		s.tx_first = s.now;
 	s.tx_owed++;
 	s.tx_last = 0;
-	s.tx_try = 0;
-	return true;
-}
-
-// The link didn't take a frame: it stays queued and the next polls try again, for a slot. True: give it up
-static bool frame_lost(void)
-{
-	if (s.tx_try == 0)
-		s.tx_try = s.now | 1u;
-	if ((int32_t)(s.now - s.tx_try) < SCT_DMR_SLOT_MS)
-		return false;
-	s.tx_try = 0;
 	return true;
 }
 
 static void tx_reject(void);
+
+// The link didn't take the frame that starts or ends the voice: the call can't go on, and the chip may not hear that it
+// is over either, so the start runs again once the link is back
+static void link_lost(void)
+{
+	tx_reject();
+	s.restart = true;
+}
 
 // Burst F's field is out and not answered: a wait left from a transmission that ended counts no more
 static bool f_out(void)
@@ -793,8 +788,12 @@ static void tx_pump(void)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
 	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
 	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
-	    !send_burst_f())
-		return;		// the link didn't take it: the next poll tries again, and the voice waits
+	    !send_burst_f()) {
+		// The link didn't take it: the next poll tries again, and the voice waits, a slot at most
+		if (s.paced && (int32_t)(s.now - s.next_ms) >= SCT_DMR_SLOT_MS)
+			link_lost();
+		return;
+	}
 	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
 		int32_t due = s.paced ? (int32_t)(s.now - s.next_ms) : 0;
@@ -826,28 +825,27 @@ static void tx_pump(void)
 			bool first = !s.voice_on;
 			bool lc = first || (s.lc_new && b->voice_index % 6 == 0);
 
+			if (!s.tx_voice)
+				s.tx_lead = s.tx_sent;
+			else if (first)
+				s.tx_off = true;	// a second call: its bursts aren't counted from tx_lead
+			s.voice_on = true;
+			s.tx_voice = true;
 			vf_feed_start();
-			if (lc && send_frame(SCT_PROP_VOICE_LC, s.emb_lc, LC_BYTES)) {
-				if (first) {
-					if (s.tx_voice)
-						s.tx_off = true;	// a second call: its bursts aren't counted from tx_lead
-					else
-						s.tx_lead = s.tx_sent - 1u;
-					s.voice_ms = s.now;
-				}
-				s.voice_on = true;
-				s.tx_voice = true;
-				s.voice_start = first;
+			if (lc) {
 				s.lc_new = false;
 				q_pop();
+				s.voice_start = first;
+				if (first)
+					s.voice_ms = s.now;
+				if (!send_frame(SCT_PROP_VOICE_LC, s.emb_lc, LC_BYTES)) {
+					s.waiting = false;
+					if (first)
+						link_lost();
+				}
 				return;
 			}
-			if (first) {	// without its start the chip runs no voice: the call can't go on
-				if (frame_lost())
-					tx_reject();
-				return;
-			}
-			s.voice_start = false;	// (a new LC not taken goes at the next burst A)
+			s.voice_start = false;
 			s.tx_free = b->voice_index % 6 == 5;
 			q_pop();
 			s.st.tx_paced++;
@@ -872,13 +870,21 @@ static void tx_pump(void)
 		}
 		if (b->kind == DMR_BURST_VOICE_LC_HEADER && !s.lc_new)
 			memcpy(s.emb_lc, b->payload, LC_BYTES);	// the embedded LC is the header's until told otherwise
-		if (send_frame(b->kind & SCT_PROP_TYPE, b->payload, n))
-			s.tx_last = last;
-		else if (!frame_lost())
-			return;
-		if (b->kind == DMR_BURST_TERMINATOR_LC)
+		bool ends = b->kind == DMR_BURST_TERMINATOR_LC && s.voice_on;
+
+		if (ends)
 			s.voice_on = false;
+		uint8_t data[24];
+
+		memcpy(data, b->payload, n);
 		q_pop();
+		if (send_frame(b->kind & SCT_PROP_TYPE, data, n)) {
+			s.tx_last = last;
+		} else {
+			s.waiting = false;
+			if (ends)
+				link_lost();
+		}
 		return;
 	}
 }
@@ -1344,7 +1350,10 @@ static void frame_refused(uint8_t code)
 	}
 	s.tx_off = true;
 	s.waiting = false;	// the next one may go
-	if (s.voice_start)
+	if (s.tx_owed != 0)
+		s.tx_owed--;
+	// A chip that answers each frame does so in order: with answers still owed, this one is an earlier frame's
+	if (s.voice_start && !(s.tx_heard && s.tx_owed != 0))
 		tx_reject();
 }
 
@@ -1423,6 +1432,7 @@ static void rx_status(uint8_t code)
 		s.resync_ms = s.now;
 		if (s.waiting || s.voice_start || f_out()) {
 			s.st.tx_timeouts++;
+			s.tx_owed = 0;	// no answer comes for what was out
 			if (s.waiting)
 				s.f_owed = false;	// the frame out is lost too
 			frame_refused(code);
@@ -2729,7 +2739,7 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.voice_start = false;
 	s.tx_off = s.tx_heard = s.tx_free = false;
 	s.tx_owed = 0;
-	s.tx_hold = s.tx_try = 0;
+	s.tx_hold = 0;
 	s.voice_ms = s.now - SCT_DMR_VOICE_DONE_MS - 1u;	// none yet
 	s.tx_sent = 0;
 	s.tx_last = 0;

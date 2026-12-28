@@ -266,8 +266,9 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    Each frame is one burst on air: the three LC headers the stack queues arrive as three, the chip adds none.
 3. A frame unanswered within its slot is counted (`tx_timeouts`); a NAK frees the slot at once. A NAK of the frame
    that starts the call's voice ends the transmission with `TX_REJECTED`: none of the call would go out.
-   A frame the link doesn't take stays queued and is tried again at each poll for a slot. After that it is dropped, or,
-   for the frame that starts the voice, the transmission ends the same way.
+   A NAK that comes late, with the voice's start out and more than one answer owed, is an earlier frame's.
+   When the link doesn't take the frame that starts or ends the voice, the transmission ends the same way and the start
+   packets go again.
 4. Voice: the first voice burst of a call (and burst A after `set_embedded_lc`) sends `43 11 09 LC`. Later voice
    bursts carry nothing for the chip; they are taken one per 60 ms and reported as sent. The PROP must be 0x11 (a
    voice burst, data type 1): the chip answers 0x10 with ACK 0x01 and then sends no traffic at all, though it keys its
