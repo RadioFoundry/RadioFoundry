@@ -79,7 +79,8 @@
 #define T3_SETTLE_MS		60	// after a retune: what is heard before this belongs to the old channel
 #define T3_FRAME_MS		60	// a TDMA frame: both slots
 #define T3_INACTIVE_MS		2500	// TV_Inactive, 0-20 s: nothing on the followed slot this long, return
-#define T3_CALL_MAX_MS		300000	// a followed call ends by this at the latest
+#define T3_CALL_MAX_MS		300000	// a followed call ends by this at the latest (not a gateway's)
+#define T3_GW_IDLE_MAX_MS	60000	// a gateway's call followed with only idles heard this long was cleared
 #define T3_IDLE_MAX_MS		20000	// after the radio talked: only idle bursts this long, the call is over (a P_CLEAR missed)
 #define T3_REGRANT_MS		2000	// a call just left isn't followed again this soon
 #define T3_DATA_LINGER_MS	3000	// the radio's data item went through: a reply may come this long before it leaves
@@ -446,6 +447,7 @@ typedef struct {
 		bool als;		// T3_SVC_IND_VOICE: Ambient Listening asked for
 		bool supl;		// supplementary user data offered (SUPED_SV), uploaded when SUPLI asks
 		bool resume;		// T3_SVC_STATUS: back to the call left for it once answered (a payload interrupt)
+		bool hang_up;		// with resume: the call ended meanwhile (t3_ms_end_call), so ended once back
 	} ax;
 	// The last status heard for the radio, from a C_AHOY to it or to a talkgroup it listens to (6.6.6)
 	struct {

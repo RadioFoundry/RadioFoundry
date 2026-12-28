@@ -1639,17 +1639,18 @@ bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits)
 }
 
 // Outside the DMR block: the event banners call it in every build
-bool ui_sb_gw_caller(sbuf_t *b, uint32_t src)
+bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring)
 {
 #if CONFIG_DMR_TRUNK_GW
 	char num[24];
-	if (ui_svc_t3_cli(src, num, sizeof num)) {
+	if (ui_svc_t3_cli(src, ring, num, sizeof num)) {
 		sb_str(b, num[0] != '\0' ? num : TR(TRUNK_WORD_PHONE_LINE, "Phone line"));
 		return true;
 	}
 #else
 	(void)b;
 	(void)src;
+	(void)ring;
 #endif
 	return false;
 }
@@ -1807,7 +1808,7 @@ static void sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
 		sb_call_dst(b, c);
 		return;
 	}
-	if (c->src_name[0] == '\0' && ui_sb_gw_caller(b, c->src))
+	if (c->src_name[0] == '\0' && ui_sb_gw_caller(b, c->src, false))
 		return;
 	if (c->src_name[0] != '\0')
 		sb_str(b, c->src_name);
@@ -1915,7 +1916,7 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 	bool named = name[0] != 0;
 	sbuf_t b;
 	sb_init(&b, id, sizeof id);
-	if (!ui_sb_gw_caller(&b, v->t3.ring_src))	// a call from the telephone line: its caller's number
+	if (!ui_sb_gw_caller(&b, v->t3.ring_src, true))	// a call from the telephone line: its caller's number
 		sb_u32(&b, v->t3.ring_src, 1);
 	const char *title = TR(TRUNK_TITLE_INCOMING_CALL, "Incoming private call");
 	const font_t *title_font = gfx_text_width(L->medium, title) <= w - 4 ? L->medium : L->small;

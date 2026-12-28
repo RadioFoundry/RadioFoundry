@@ -3453,9 +3453,62 @@ static void test_dial(void)
 	CHECK(ms.state == T3_FOLLOW && ms.ax.result == T3_RES_GRANTED, "granted");
 	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
 	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts until hung up, past T3_CALL_MAX_MS");
+	// Its clear missed: idles alone on its slot for T3_GW_IDLE_MAX_MS, whoever talked last, end it
+	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
+		T += 30;
+		t3_ms_slot(&ms, T, 1, at_known, at_busy);
+		poll_all(&ms);
+		T += 30;
+		t3_ms_slot(&ms, T, 2, at_known, at_busy);
+		poll_all(&ms);
+		t3_ms_idle(&ms, T, ms.call.slot);
+	}
+	CHECK(ms.state == T3_CAMPED, "a telephone call with only idles heard ends");
+	frames(&ms, 20);
+
+	// A call to another radio while it calls us: its grant is its call, not ours granted back
+	CHECK(t3_ms_request(&ms, T, CALLER, false, false), "a call to another radio");
+	t3_csbk_t x = grant(T3_OP_PV_GRANT, 895, 1, OWN, CALLER);
+	rx(&ms, 1, &x);
+	CHECK(ms.state != T3_FOLLOW && ms.ax.state != T3_AX_IDLE, "its own call not taken for ours");
+	t3_ms_cancel(&ms, T);
+	t3_csbk_t ca = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, CALLER);
+	rx(&ms, 1, &ca);
+	frames(&ms, 20);
+	// A call from the line rejected: its grant before the rejection is heard isn't followed
+	t3_csbk_t pg = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	pg.u.ahoy.kind_flag = true;
+	rx(&ms, 1, &pg);
+	frames(&ms, 1);
+	CHECK(ms.ring_src == T3_ID_PSTNI && t3_ms_reject_call(&ms, T), "ringing, rejected");
+	x = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &x);
+	CHECK(ms.state != T3_FOLLOW, "the rejected call not followed");
+	frames(&ms, 100);
+
+	// Hung up while away for a status (a payload interrupt): ended once back on it
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "called again");
+	h = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &h);
+	frames(&ms, 1);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "in the call");
+	frames(&ms, 20);
+	nsent = 0;
+	CHECK(t3_ms_interrupt(&ms, T, false) && ms.ax.resume && sent_rand(&ms) && ms.state == T3_CAMPED,
+	      "a payload interrupt from the call, asked on the TSCC");
 	t3_ms_end_call(&ms, T);
-	frames(&ms, 6);
-	CHECK(ms.state == T3_CAMPED, "back");
+	CHECK(ms.ax.hang_up, "hang-up kept");
+	nsent = 0;
+	t3_csbk_t sa = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &sa);
+	frames(&ms, 10);
+	bool discon = false;
+	for (int i = 0; i < nsent; i++) {
+		discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
+	}
+	CHECK(discon && ms.state == T3_CAMPED && !ms.ax.hang_up, "back on the call, hung up: discon %d state %d",
+	      discon, ms.state);
 	frames(&ms, 20);
 
 	// The ask for the digits while the request waits for its next try (the TSCC had an earlier one): the digits go

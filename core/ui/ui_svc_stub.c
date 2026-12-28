@@ -80,7 +80,7 @@ WEAK void ui_svc_t3_end(void) {}
 WEAK void ui_svc_t3_reject(void) {}
 WEAK void ui_svc_t3_poll(uint32_t id) { (void)id; }
 WEAK void ui_svc_t3_dial(const char *digits) { (void)digits; }
-WEAK bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len) { (void)gw; (void)out; (void)len; return false; }
+WEAK bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len) { (void)gw; (void)ring; (void)out; (void)len; return false; }
 #endif
 WEAK bool ui_svc_scan_skip(void) { return false; }
 #if CONFIG_FOTA

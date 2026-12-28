@@ -2719,6 +2719,22 @@ static void test_dmr_rx_voice_ticks(void)
 		ticks += evs[i].kind == DMR_EV_SLOT_TICK;
 	}
 	CHECK(voice >= 2 && ticks == 0);
+	// Played half a slot late (a burst held for its voice frames comes up to VF_RX_WAIT_MS late): no slot's time
+	// either; one on time ticks again
+	int t1 = 0, v1 = 0, t2 = 0;
+	nev = 0;
+	keep_ticks = true;
+	sct_dmr_poll(875);
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		v1 += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE;
+		t1 += evs[i].kind == DMR_EV_SLOT_TICK;
+	}
+	int from = nev;
+	sct_dmr_poll(910);
+	for (int i = from; i < nev && i < EV_MAX; i++)
+		t2 += evs[i].kind == DMR_EV_SLOT_TICK;
+	keep_ticks = false;
+	CHECK(v1 == 1 && t1 == 0 && t2 == 1);
 }
 
 // Voice bursts in slot ts the stack got from event from on

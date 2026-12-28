@@ -591,12 +591,13 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	if (!wants_grant(ms, p, &group)) {
 		return;
 	}
-	// Answering the caller; or asking for a call to a party already in one with us, which the site grants back as it
-	// stands (the radio left a call the site kept, as a telephone line's when the radio lost the payload channel)
+	// Answering the caller; or asking for a call to a gateway already in one with us, which the site grants back as
+	// it stands (the radio left a call the site kept, as a telephone line's when the radio lost the payload channel).
+	// Not another radio's: two radios calling each other at once each wait for their own grant
 	const bool answered = ms->ax.state != T3_AX_IDLE && p->op == T3_OP_PV_GRANT && is_me(ms, p->u.grant.dst) &&
 	                      (ms->ax.answering ? p->u.grant.src == ms->ax.dst :
-	                       ms->ax.svc == T3_SVC_IND_VOICE && !ms->ax.als &&
-	                       t3_ms_gw_aligned(p->u.grant.src) == t3_ms_gw_aligned(ms->ax.dst));
+	                       ms->ax.svc == T3_SVC_IND_VOICE && !ms->ax.als && !ms->ax.rejecting &&
+	                       t3_dial_gw(ms->ax.dst) && t3_ms_gw_aligned(p->u.grant.src) == t3_ms_gw_aligned(ms->ax.dst));
 	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
 	    !grant_matches_access(ms, p, group)) {
 		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
@@ -838,12 +839,17 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 	ms->ax.state = T3_AX_IDLE;
 	ms->ax.result = r;
 	ms->ax.alerting = false;
+	bool hang_up = ms->ax.hang_up;
+	ms->ax.hang_up = false;
 	if (ms->ax.resume) {
 		// 6.4.14.3.3.2: back to the payload channel whatever the answer; not when the TSCC was lost or an
 		// emergency grant took the radio elsewhere
 		ms->ax.resume = false;
 		if (ms->state == T3_CAMPED) {
 			resume_call(ms, now);
+			if (hang_up) {
+				t3_ms_end_call(ms, now);
+			}
 		}
 	}
 	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
@@ -2857,12 +2863,13 @@ void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot)
 }
 
 // Idles keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS that cleared the call while the radio talked
-// (its P_CLEAR not heard) may send them on that slot for good. A telephone call has no hang: idles between overs
+// (its P_CLEAR not heard) may send them on that slot for good. A gateway's call (a telephone call) keeps its slot
+// busy between overs, so idles alone for T3_GW_IDLE_MAX_MS say it was cleared, whoever talked last
 void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
 		ms->last_act_ms = now;
-		if (ms->idle_ms == 0 && ms->talked && !t3_is_gateway(ms->call.src) && !t3_is_gateway(ms->call.dst)) {
+		if (ms->idle_ms == 0 && (ms->talked || t3_is_gateway(ms->call.src) || t3_is_gateway(ms->call.dst))) {
 			ms->idle_ms = now != 0 ? now : 1u;
 		}
 	}
@@ -3010,7 +3017,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) ||
 		    (since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !t3_is_gateway(ms->call.src) &&
 		     !t3_is_gateway(ms->call.dst)) ||
-		    (ms->idle_ms != 0 && since(now, ms->idle_ms, T3_IDLE_MAX_MS))) {
+		    (ms->idle_ms != 0 && since(now, ms->idle_ms, t3_is_gateway(ms->call.src) || t3_is_gateway(ms->call.dst) ?
+								       T3_GW_IDLE_MAX_MS : T3_IDLE_MAX_MS))) {
 			return_to_tscc(ms, now);
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;
@@ -3319,6 +3327,9 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 void t3_ms_end_call(t3_ms_t *ms, uint32_t now)
 {
 	if (ms->state != T3_FOLLOW) {
+		if (ms->ax.resume && ms->ax.state != T3_AX_IDLE) {
+			ms->ax.hang_up = true;	// away for a payload interrupt: ended once back (P_MAINT goes on its slot)
+		}
 		return;
 	}
 	if (may_send(ms) && (ms->call.ours || !ms->call.group)) {

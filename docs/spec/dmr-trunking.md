@@ -238,7 +238,8 @@ timeslot (a contact's override, a chosen target's) and a slot change asked for d
 |---|---|
 | voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
-| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since, not in a call to or from a gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long; a telephone call has no hang and stays up between overs |
+| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since, not in a call to or from a gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long |
+| idle bursts alone for `T3_GW_IDLE_MAX_MS` (60 s) in a call to or from a gateway, whoever talked last | return: a telephone call has no hang and keeps its slot busy between overs, so idles alone that long mean its P_CLEAR was missed |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |
 | P_PROTECT DIS_PTT / EN_PTT to the radio, the talkgroup of its grant or ALLMSID (not to the other party of a private call) | PTT off / on |
@@ -565,7 +566,7 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | the same to a talkgroup the radio listens to | kept, not answered |
 | C_AHOY from that gateway to the radio while the radio cancels its request to it, or for `T3_REPEAT_MS` after that request ended ungranted (cancelled, timed out) | the late ask for the digits: no call from the line, unanswered |
 | a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's |
-| PV_GRANT from the called party to the radio, while the request (an individual voice call) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. Named as the call the radio had with that gateway, its own dial or the line's (`t3_call_t.back`) |
+| PV_GRANT from the called gateway to the radio, while the request (an individual voice call to a dialing gateway, not a rejection) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. From another radio it is that radio's call (both called at once): the request waits for its own answer. Named as the call the radio had with that gateway, its own dial or the line's (`t3_call_t.back`) |
 
 Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused and a caller's number is
 dropped unanswered. Two places set the digits of the system in use: the debug link (DIAL,
@@ -812,6 +813,8 @@ channel and sends a status on the TSCC; the TS answers, then stops the talker wi
 
 - C_ACKD Message_Accepted: accepted (`done`). C_NACKD Not_Supported or Perm_User_Refused: `refused`. No answer ends
   as for any request (`no-answer`, `timeout`), and a payload interrupt goes back to the call all the same.
+- The call ended meanwhile (`t3_ms_end_call`, Back in a telephone call): the radio goes back to it and disconnects
+  there at once (`ax.hang_up`).
 - Other calls' grants don't take the radio while it asks. An emergency grant does, and the radio stays in that call.
 - 6.4.14.3.4.1 also says the ALS initiator goes back to the payload channel; the MS procedure (6.4.14.3.4.3) says it
   stays on the TSCC, and the radio follows that. The TS clears the call with P_CLEAR.

@@ -219,7 +219,7 @@ void ui_svc_t3_poll(uint32_t id);	// poll an MS for its short data (radio_req_t3
 // and whether src is a dialing gateway on the system in use (false: no, or not this build); out: the caller's number
 // it gave for its call being followed now, "" when it gave none
 void ui_svc_t3_dial(const char *digits);
-bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
+bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len);
 #endif
 
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---

@@ -698,7 +698,7 @@ static void station(sbuf_t *b, const ui_event_t *ev)
 	name_mark = b->p;
 	if (ev->name[0])
 		sb_str(b, ev->name);
-	else if (!ui_sb_gw_caller(b, ev->id))
+	else if (!ui_sb_gw_caller(b, ev->id, true))
 		sb_u32(b, ev->id, 1);
 }
 

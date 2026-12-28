@@ -1522,11 +1522,11 @@ void ui_svc_t3_dial(const char *digits)
 {
 	snprintf(t3_dial_digits, sizeof t3_dial_digits, "%s", digits);
 }
-bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len)
+bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len)
 {
 	if (gw != 0xFFFEC0u || len == 0 || !view.t3.on)
 		return false;
-	snprintf(out, len, "%s", view.t3.state == T3_FOLLOW || view.t3.ring_src == gw ? t3_cli_digits : "");
+	snprintf(out, len, "%s", view.t3.state == T3_FOLLOW || (ring && view.t3.ring_src == gw) ? t3_cli_digits : "");
 	return true;
 }
 static void t3_view(void)

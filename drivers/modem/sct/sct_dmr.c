@@ -1317,8 +1317,9 @@ static void rx_voice_step(void)
 
 			if (vf_slot(i) && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
 				break;
-			// Played within its slot (not caught up after a stall, nor held for its voice frames): its time is the slot's
-			bool on_time = n == 0 && (int32_t)(s.now - s.rv[i].next_ms) < SCT_DMR_SLOT_MS;
+			// Played on time (not caught up after a stall, nor held long for its voice frames): its time is its slot's,
+			// within a quarter of the frame, so a tick never falls in the other slot's time
+			bool on_time = n == 0 && (int32_t)(s.now - s.rv[i].next_ms) < SCT_DMR_SLOT_MS / 4;
 			memset(&b, 0, sizeof(b));
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[i].index;
