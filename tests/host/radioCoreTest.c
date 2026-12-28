@@ -16678,6 +16678,13 @@ static void test_detour(void)
 	const uint32_t aprs_dst_new = 234999;	// a CPS writes the APRS destination meanwhile: it lasts past the return
 	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &aprs_dst_new, sizeof(aprs_dst_new));
 	run(50);
+	aprs_cfg_t aprs_was, aprs_now;		// set by the debug link it wouldn't go back with the rest: refused
+	aprs_get_cfg(&aprs_was);
+	aprs_now = aprs_was;
+	aprs_now.dmr_dst = 9057;
+	CHECK(!aprs_dst_store(&aprs_was, &aprs_now) && aprs_dst_key() == 234999);
+	aprs_now.dmr_dst = APRS_DMR_DST_DEFAULT;
+	CHECK(!aprs_dst_store(&aprs_was, &aprs_now) && aprs_dst_key() == 234999);
 #endif
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	CHECK(!sm.view.detour.armed && sm.view.detour.why == RADIO_DETOUR_WHY_ASKED && sm.view.channel_number == 4);

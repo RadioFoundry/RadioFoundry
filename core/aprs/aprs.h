@@ -223,8 +223,8 @@ void aprs_get_cfg(aprs_cfg_t *c);
 // Settings in effect now and saved (core/settings)
 void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms);
 #if CONFIG_APRS && CONFIG_DMR
-// Before aprs_set_cfg with another dmr_dst: writes the codeplug's key of it. False: the key is there and couldn't be
-// written, so the change must be refused (codeplug_keys_store)
+// Before aprs_set_cfg with another dmr_dst: writes the codeplug's key of it. False: the change must be refused, as the
+// key is there and couldn't be written (codeplug_keys_store) or a detour holds the settings
 bool aprs_dst_store(const aprs_cfg_t *was, const aprs_cfg_t *now);
 // The start-up task, once the settings and the codeplug are loaded and before the radio core starts
 void aprs_dst_publish(void);

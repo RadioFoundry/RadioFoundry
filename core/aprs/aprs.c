@@ -186,7 +186,13 @@ static const codeplug_key_row_t aprs_keys[] = {
 bool aprs_dst_store(const aprs_cfg_t *was, const aprs_cfg_t *now)
 {
 	uint8_t v[1];
-	if (now->dmr_dst == was->dmr_dst || now->dmr_dst != APRS_DMR_DST_DEFAULT) {
+	if (now->dmr_dst == was->dmr_dst) {
+		return true;
+	}
+	if (settings_held()) {
+		return false;	// a detour: the key would outlast it, the setting wouldn't
+	}
+	if (now->dmr_dst != APRS_DMR_DST_DEFAULT) {
 		return codeplug_keys_store(aprs_keys, 1, was, now);
 	}
 	// Back to the default: no key, so a later default is followed
