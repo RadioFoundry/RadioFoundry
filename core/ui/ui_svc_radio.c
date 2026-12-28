@@ -635,6 +635,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		position_gps_enable(value != 0, hal_millis());
 #endif
 		return;
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	case UI_SET_GPS_SYSTEMS:	// as stored: a user who never picked leaves the module its own choice
+		board_gps_systems(settings_gps_systems_of(SETTINGS_FIELD(gps)));
+		return;
+#endif
 	case UI_SET_LONG_PRESS_MS:	// the input layer's gesture timing (not a radio core setting)
 	case UI_SET_REPEAT_MS: {
 		static uint16_t long_ms, repeat_ms;

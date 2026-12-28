@@ -148,6 +148,15 @@ static const flow_t flows[] = {
 	{ "GPS icon: off", "gps:off", "", "gps=1 screen=home", 0, false },
 	{ "GPS icon: searching", "gps:search", "", "gps=2 screen=home", 0, false },
 	{ "GPS icon: fix", "gps:fix", "", "gps=3 screen=home", 0, false },
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	{ "Satellites: GPS and BeiDou", "gps:fix ok 7 5", "up", "focus=Satellites shows=GPS_+_BeiDou gps_systems=2", 1, false },
+	{ "Satellites: GPS only", "gps:fix ok 7 5 up", "ok", "focus=Satellites gps_systems=1", 1, false },
+	{ "Satellites: All", "gps:all ok 7 5", "up", "focus=Satellites shows=All hides=BeiDou gps_systems=2", 1, false },
+	{ "Satellites: All to GPS only", "gps:all ok 7 5 up", "ok", "focus=Satellites shows=GPS_only gps_systems=1", 1, false },
+	{ "Satellites: GPS only back to All", "gps:all ok 7 5 up ok", "ok", "focus=Satellites shows=All gps_systems=2", 1, false },
+#else
+	{ "Satellites: not without the bench diagnostics", "gps:fix ok 7 5", "up", "screen=group hides=Satellites", 1, false },
+#endif
 	{ "GPS icon: setting off hollows it", "gps:fix ok 7 5", "ok wait:1100", "gps=1 focus=GPS", 1, false },
 #endif
 	{ "1 next channel", "", "up", "pos=4", 1, false },

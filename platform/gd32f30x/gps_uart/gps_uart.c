@@ -25,6 +25,10 @@ static volatile bool present;
 static volatile bool want = true;	// the setting, as gd32_gps_enable last had it; on until the UI says otherwise
 static volatile bool running;		// the module is powered and the USART listening (the task's own state)
 static bool set_up;			// the set-up went out since the module was last powered on (task only)
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+static volatile uint8_t systems;	// Settings > Location > Satellites (GPS_SYSTEMS_*)
+#endif
+static gps_systems_t sys;		// what the module has of it (task only); its line is ours with a set-up too
 static TaskHandle_t starter;		// the start-up task, which calls gd32_gps_init
 static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
@@ -62,7 +66,8 @@ static void clock_on(bool on)
 }
 
 // The set-up is a few dozen characters, sent once per power-on from the task (gps_setup.h). The task sleeps
-// between them: a character takes 1 ms at 9600 baud
+// between them: a character takes 1 ms at 9600 baud, and during the start the task is above the audio's and level with
+// the modem's
 static void tx_byte(uint8_t c)
 {
 	gd32_usart_t *u = cfg->uart;
@@ -70,6 +75,12 @@ static void tx_byte(uint8_t c)
 		vTaskDelay(1);
 	}
 	u->DATA = c;
+}
+
+static void tx_on(void)
+{
+	cfg->uart->CTL0 |= USART_CTL0_TEN;
+	gd32_pin_af(cfg->tx_port, cfg->tx_pin, false);
 }
 
 // The supply and the receive path together. The RX pin stays a floating input: the USART takes an input pin as is, and
@@ -89,15 +100,16 @@ static void gps_on(bool on)
 		u->CTL2 = 0;
 		(void)u->STAT0;
 		(void)u->DATA;
-		u->CTL0 = USART_CTL0_UEN | USART_CTL0_REN | USART_CTL0_RBNEIE | (cfg->setup_n != 0 ? USART_CTL0_TEN : 0u);
-		if (cfg->setup_n != 0) {
-			gd32_pin_af(cfg->tx_port, cfg->tx_pin, false);
+		u->CTL0 = USART_CTL0_UEN | USART_CTL0_REN | USART_CTL0_RBNEIE;
+		sys.line = cfg->setup_n != 0;
+		if (sys.line) {
+			tx_on();
 		}
 		NVIC_SetPriority(cfg->irq, GPS_IRQ_PRIORITY);
 		NVIC_EnableIRQ(cfg->irq);
 	} else {
 		NVIC_DisableIRQ(cfg->irq);
-		if (cfg->setup_n != 0) {
+		if (sys.line) {
 			// After the last character has left (TC): a set-up sent just before would otherwise be cut off
 			while ((u->STAT0 & USART_STAT0_TC) == 0) {
 				vTaskDelay(1);
@@ -105,6 +117,7 @@ static void gps_on(bool on)
 			gd32_pin_in(cfg->tx_port, cfg->tx_pin, GD32_PULL_NONE);
 		}
 		set_up = false;		// the module forgets an unsaved set-up with its supply
+		sys = (gps_systems_t){ 0 };
 		u->CTL0 = 0;
 		clock_on(false);
 		if (cfg->power != NULL) {
@@ -122,6 +135,14 @@ static void sentence(const char *s, uint8_t len, uint32_t now_ms)
 			gps_setup_send(m->send, tx_byte);
 		}
 	}
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	uint8_t which = systems;
+	switch (gps_systems_step(&sys, cfg->systems, which, s, len)) {
+	case GPS_SYSTEMS_LINE: tx_on(); break;
+	case GPS_SYSTEMS_SEND: gps_setup_send(cfg->systems[which - 1u].send, tx_byte); break;
+	default: break;
+	}
+#endif
 #if CONFIG_GPS
 	position_nmea(s, len, true, now_ms);
 #else
@@ -211,12 +232,23 @@ static void gps_errors(uint32_t *lines, uint32_t *uart, uint32_t *dropped)
 }
 #endif
 
+#define GPS_HOOKS \
+	.present = gd32_gps_present, \
+	.enable = gd32_gps_enable, \
+	.running = gd32_gps_running, \
+	.counts = gd32_gps_counts
+
 const hal_gps_t gd32_gps = {
-	.present = gd32_gps_present,
-	.enable = gd32_gps_enable,
-	.running = gd32_gps_running,
-	.counts = gd32_gps_counts,
+	GPS_HOOKS,
 #if CONFIG_BENCH_DIAG
 	.errors = gps_errors,
 #endif
 };
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+static void gps_systems(uint8_t which)
+{
+	systems = which;
+}
+
+const hal_gps_t gd32_gps_systems = { GPS_HOOKS, .errors = gps_errors, .systems = gps_systems };
+#endif

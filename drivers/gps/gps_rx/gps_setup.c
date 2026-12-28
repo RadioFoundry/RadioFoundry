@@ -42,3 +42,17 @@ void gps_setup_send(const char *send, void (*put)(uint8_t c))
 		put('\n');
 	}
 }
+
+gps_systems_do_t gps_systems_step(gps_systems_t *g, const gps_setup_t *list, uint8_t want, const char *s, uint32_t len)
+{
+	if (list == NULL || want == GPS_SYSTEMS_DEFAULT || want >= GPS_SYSTEMS_COUNT || want == g->sent ||
+	    gps_setup_find(&list[want - 1u], 1, s, len) == NULL) {
+		return GPS_SYSTEMS_IDLE;
+	}
+	if (!g->line) {
+		g->line = true;
+		return GPS_SYSTEMS_LINE;
+	}
+	g->sent = want;
+	return GPS_SYSTEMS_SEND;
+}

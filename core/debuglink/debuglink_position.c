@@ -42,6 +42,9 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 			dl_text(t, "pos.gps_start=%u/%u/%u/%u/%u/%u\n", g.on_s, g.start.heard_s, g.start.signal_s, g.start.fix_s,
 				g.start.sats, g.start.snr);
 		}
+		if (board_gps_has_systems()) {
+			dl_text(t, "set.gps_systems=%u\n", settings_gps_systems_of(SETTINGS_FIELD(gps)));
+		}
 #endif
 		board_gps_counts(&good, &bad, &bytes, &baud);
 		dl_text(t, "pos.gps_\1present=%u\non=%u\nnmea=%u/%u/%u\nbaud=%u\n", board_has_gps(),

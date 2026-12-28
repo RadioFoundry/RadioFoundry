@@ -330,7 +330,9 @@ static void fake_gps_enable(bool on)
 	gps_enable_calls++;
 	gps_enabled = on;
 }
-static const hal_gps_t fake_gps = { .present = fake_gps_present, .enable = fake_gps_enable };
+static int gps_systems = -1;	// the last choice the board was given
+static void fake_gps_systems(uint8_t which) { gps_systems = which; }
+static const hal_gps_t fake_gps = { .present = fake_gps_present, .enable = fake_gps_enable, .systems = fake_gps_systems };
 
 static int brightness_set = -1;	// the debug link's last ui_brightness_override (the UI task isn't linked here)
 void ui_brightness_override(uint8_t pct) { brightness_set = pct; }
@@ -6483,6 +6485,42 @@ static void test_ui_glue(void)
 		CHECK(gps_enable_calls == 5 && gps_enabled && ui_svc_setting_get(UI_SET_GPS) == 1 &&
 		      ui_svc_gps_power() == UI_GPS_POWER_ON);
 	}
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	// Settings > Location > Satellites (DL_SETTING_GPS_SYSTEMS): never picked, the board is told so and the menu shows
+	// both systems; a pick is stored beside GPS on / off, each leaving the other alone
+	ui_svc_apply(UI_SET_GPS_SYSTEMS, ui_svc_setting_get(UI_SET_GPS_SYSTEMS));
+	CHECK(gps_systems == GPS_SYSTEMS_DEFAULT && ui_svc_setting_get(UI_SET_GPS_SYSTEMS) == GPS_SYSTEMS_GPS_BEIDOU);
+	CHECK(GPS_SYSTEMS_ALL == 2 && GPS_SYSTEMS_GPS_BEIDOU == 2);	// stored: a radio that had GPS + BeiDou reads as All
+	CHECK(!ui_svc_setting_set(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_DEFAULT) && !ui_svc_setting_set(UI_SET_GPS_SYSTEMS, 3));
+	CHECK(ui_svc_setting_set(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS));
+	ui_svc_apply(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS);
+	CHECK(gps_systems == GPS_SYSTEMS_GPS && ui_svc_setting_get(UI_SET_GPS_SYSTEMS) == GPS_SYSTEMS_GPS &&
+	      ui_svc_setting_get(UI_SET_GPS) == 1);
+	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0 &&
+	      ui_svc_setting_get(UI_SET_GPS_SYSTEMS) == GPS_SYSTEMS_GPS && ui_svc_setting_set(UI_SET_GPS, 1));
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 3, 0 }, 3) ==
+	      DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 2, 0 }, 3) == DL_ST_OK &&
+	      gps_systems == GPS_SYSTEMS_GPS_BEIDOU);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 0, 0 }, 3) == DL_ST_OK &&
+	      gps_systems == GPS_SYSTEMS_DEFAULT && ui_svc_setting_get(UI_SET_GPS) == 1);
+	gps_here = false;
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 1, 0 }, 3) == DL_ST_UNAVAILABLE);
+	CHECK(ui_svc_setting_set(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS_BEIDOU));
+	gps_here = true;
+#else
+	// Without the bench diagnostics there is no such setting. A choice stored by a build with them stays, and doesn't
+	// turn the GPS on
+	settings_set_gps_systems(settings_begin(), GPS_SYSTEMS_GPS);
+	settings_end(hal_millis());
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_GPS_SYSTEMS, 2, 0 }, 3) == DL_ST_BAD_ARG);
+	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0 && ui_svc_setting_set(UI_SET_GPS, 1));
+	ui_svc_apply(UI_SET_GPS_SYSTEMS, GPS_SYSTEMS_GPS);
+	settings_read(&sv);
+	CHECK(gps_systems == -1 && settings_gps_on_of(sv.gps) && settings_gps_systems_of(sv.gps) == GPS_SYSTEMS_GPS);
+	settings_set_gps_systems(settings_begin(), GPS_SYSTEMS_DEFAULT);
+	settings_end(hal_millis());
+#endif
 	gps_here = false;
 	CHECK(ui_svc_gps_power() == UI_GPS_POWER_NONE);	// no module: no icon, whatever the setting
 	// SETTING 38: the brightness over the stored one, in RAM; 0 ends it, 1-9 and over 100 are refused

@@ -18,6 +18,9 @@ view sections of every build with a position service.
   mode arrives without a fix, so this runs indoors. Skips without a module.
 - test_gps_start_timing: turning the GPS off and on starts the timing of its first fix again (pos.gps_start). Skips
   on a build without CONFIG_BENCH_DIAG. The setting is put back.
+- test_gps_systems: Settings > Location > Satellites (debug link SETTING 41) is stored and read back, and the module
+  keeps sending after each choice. Skips on a build without CONFIG_BENCH_DIAG and on a radio without
+  the setting. The setting is put back.
 - test_gps_start_clean: no bytes lost to a full receive buffer since the start. Skips on a build without
   CONFIG_BENCH_DIAG and on boards that don't report it.
 - test_gps_fix (--manual: the owner takes the radio where it sees the sky): the board GPS is heard and gets a fix.
@@ -205,6 +208,32 @@ def test_gps_start_timing(radio):
         assert heard <= now <= 12, v["pos.gps_start"]
         assert heard <= signal and heard <= fix, v["pos.gps_start"]
     finally:
+        radio.link.setting("gps", 1 if was_on else 0)
+
+
+@pytest.mark.feature("gps")
+def test_gps_systems(radio):
+    """Settings > Location > Satellites is stored and read back, and the module keeps talking after each choice. Whether
+    it obeys shows only under the sky (Tools > Position, Sky). The setting is put back, "never picked" too."""
+    v = _heard(radio)
+    if "set.gps_systems" not in v:
+        skip("not_built", "built without CONFIG_BENCH_DIAG, or this board's GPS has no choice of satellite systems")
+    was, was_on = int(v["set.gps_systems"]), v["pos.gps_on"] == "1"
+    try:
+        radio.link.setting("gps", 1)
+        radio.wait_for(lambda x: x["pos.gps_heard"] == "1", timeout=10.0, sections=("aprs", "aprs_set"),
+                       what="the GPS heard")
+        for which in (1, 2):
+            radio.link.setting("gps_systems", which)
+            time.sleep(4)  # the choice goes out on the second of the sentences the board names
+            before = _pos(radio)
+            assert before["set.gps_systems"] == str(which), before
+            good, bad, _ = _nmea(before)
+            time.sleep(3)
+            good2, bad2, _ = _nmea(_pos(radio))
+            assert good2 > good and bad2 == bad, f"{good}/{bad} then {good2}/{bad2} sentences"
+    finally:
+        radio.link.setting("gps_systems", was)
         radio.link.setting("gps", 1 if was_on else 0)
 
 

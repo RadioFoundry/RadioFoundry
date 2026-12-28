@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hal_gps.h"
 
 typedef struct {
 	const char *match;	// a prefix of a sentence this module sends; '?' matches any character ("$??TXT")
@@ -21,5 +22,16 @@ typedef struct {
 const gps_setup_t *gps_setup_find(const gps_setup_t *list, uint8_t n, const char *s, uint32_t len);
 // Each body of send as "$" body "*hh\r\n", one character at a time to put
 void gps_setup_send(const char *send, void (*put)(uint8_t c));
+
+// Settings > Location > Satellites (hal_gps_t.systems) on a module whose line rests until it is needed: what to do about
+// the choice want (GPS_SYSTEMS_*) on a received sentence. list[want - 1] has the sentence to answer and the bodies to send.
+// The first match drives the line, the next one sends: the module's input has to rest high for a while first. Each choice
+// goes out once per power-on (zero the state when the module is powered off), GPS_SYSTEMS_DEFAULT never
+typedef struct {
+	bool line;		// our transmit line is driven
+	uint8_t sent;		// the choice the module has
+} gps_systems_t;
+typedef enum { GPS_SYSTEMS_IDLE, GPS_SYSTEMS_LINE, GPS_SYSTEMS_SEND } gps_systems_do_t;
+gps_systems_do_t gps_systems_step(gps_systems_t *g, const gps_setup_t *list, uint8_t want, const char *s, uint32_t len);
 
 #endif

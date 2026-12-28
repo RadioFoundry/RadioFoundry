@@ -311,7 +311,12 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return ms != 0 ? ms : ui_svc_ram_get(id);
 	}
 	case UI_SET_GPS:
-		return SETTINGS_FIELD(gps) != 0;
+		return settings_gps_on_of(SETTINGS_FIELD(gps));
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	case UI_SET_GPS_SYSTEMS:
+		return settings_gps_systems_of(SETTINGS_FIELD(gps)) == GPS_SYSTEMS_GPS ? GPS_SYSTEMS_GPS :
+			GPS_SYSTEMS_GPS_BEIDOU;
+#endif
 	case UI_SET_BLUETOOTH:
 		return SETTINGS_FIELD(bt_off) == 0;
 #if CONFIG_BT
@@ -617,7 +622,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		} else if (id == UI_SET_REPEAT_MS) {
 			st->repeat_ms = clamp16(value, 40, 1000);
 		} else if (id == UI_SET_GPS) {
-			st->gps = value != 0;
+			settings_set_gps_on(st, value != 0);
 		} else if (id == UI_SET_POS_FORMAT) {
 			st->pos_format = (uint8_t)clamp16(value, 0, POS_FMT_COUNT - 1);
 		} else {
@@ -625,6 +630,15 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		}
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	case UI_SET_GPS_SYSTEMS:
+		if (value != GPS_SYSTEMS_GPS && value != GPS_SYSTEMS_GPS_BEIDOU)
+			return false;
+		st = settings_begin();
+		settings_set_gps_systems(st, (uint8_t)value);
+		settings_end(hal_millis());
+		return true;
+#endif
 	case UI_SET_LANGUAGE:
 		if (value < 0 || value > 0xFFFF)
 			return false;

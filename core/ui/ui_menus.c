@@ -6888,6 +6888,13 @@ static const int16_t v_posfmt[] = { POS_FMT_DEGREES, POS_FMT_DDM, POS_FMT_DMS, P
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
 	TRN(SET_VALUE_POSFMT_DEG_MIN, "Deg min"), TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"),
 	TRN(WORD_GRID, "Grid") };
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+// Settings > Location > Satellites: English only, as every bench diagnostic
+static const int16_t v_gpssys[] = { GPS_SYSTEMS_GPS_BEIDOU, GPS_SYSTEMS_GPS };
+static const tr_id_t n_gpssys[] = { TRX(SET_VALUE_GPS_BEIDOU, "GPS + BeiDou"), TRX(SET_VALUE_GPS_ONLY, "GPS only") };
+static const int16_t v_gpssys_all[] = { GPS_SYSTEMS_ALL, GPS_SYSTEMS_GPS };
+static const tr_id_t n_gpssys_all[] = { TRX(SET_VALUE_SATELLITES_ALL, "All"), TRX(SET_VALUE_GPS_ONLY, "GPS only") };
+#endif
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
 static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
 	TRN(VALUE_15_MIN, "15 min") };
@@ -7221,6 +7228,10 @@ static const set_item_t s_location[] = {
 #if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	ACTION(TRN(SAVE_GPS_POSITION, "Save GPS position"), "save current GPS fix as fixed fallback", SA_SAVE_GPS_POS),
 #endif
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	LIST(TRX(SET_LABEL_SATELLITES, "Satellites"), "GPS BeiDou systems", UI_SET_GPS_SYSTEMS, v_gpssys, n_gpssys),
+	LIST(TRX(SET_LABEL_SATELLITES, "Satellites"), "GPS GLONASS GNSS systems", UI_SET_GPS_SYSTEMS, v_gpssys_all, n_gpssys_all),
+#endif
 #endif
 };
 static const set_item_t s_connections[] = {
@@ -7435,6 +7446,10 @@ static bool set_hidden(const set_item_t *s)
 #if CONFIG_SPEAKER_SELECT
 	if (s->type != ST_ACTION && s->id == UI_SET_HANDSET_SPK)
 		return !(feats() & UI_FEAT_SPEAKER_SELECT);	// only a radio with a speaker besides its own
+#endif
+#if CONFIG_GPS && CONFIG_BENCH_DIAG
+	if (s->type == ST_LIST && s->id == UI_SET_GPS_SYSTEMS)	// only a radio whose receiver can be told, and its row of the two
+		return !board_gps_has_systems() || (s->names == n_gpssys_all) != board_gps_systems_all();
 #endif
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
 		return !(feats() & UI_FEAT_BCAST);
@@ -7919,6 +7934,7 @@ static const char *set_why_not(const set_item_t *s)
 		return s->id == UI_SET_PRIVACY_KEY && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0 ?
 			TR(SET_WHY_PICK_KEY_TYPE_FIRST, "Pick a key type first") : NULL;
 	case UI_SET_GPS:
+	case UI_SET_GPS_SYSTEMS:
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
