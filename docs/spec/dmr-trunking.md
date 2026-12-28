@@ -34,6 +34,8 @@ TS 102 361-2 (voice and generic services). Section and table numbers below are T
   that sends its control channel with another CRC or framing fails the standard CRC checks and is never confirmed as
   a TSCC (section 9.2 checks this on recordings).
 - On a trunked system the radio transmits only the access side (section 7) and the calls it is granted.
+- No conventional call keys onto a TSCC: a conventional channel that hears one refuses PTT, built with or without this
+  engine ([dmr-modem.md 1.7](dmr-modem.md#17-channel-access-ts-102-361-1-clauses-5216-and-52225)).
 - Authentication only as section 7.10 gives it: with a key K, the radio answers a challenge and checks the TSCC's
   answer to its own; without one, a challenge is answered "not supported".
 
@@ -229,7 +231,8 @@ grant while its call lasts, for late entry. A Late_Entry grant for the call just
 2 s; a grant with Late_Entry 0 is a new call set-up and is always followed (6.6.2.4.1).
 
 **Follow.** The engine asks for the payload channel and slot. The payload color code is CG_AP's when the grant had
-one, else the TSCC's. On the payload channel:
+one, else the TSCC's. The engine's slot is the stack's, on a payload channel and on the TSCC alike: a talk target's
+timeslot (a contact's override, a chosen target's) and a slot change asked for don't apply on a trunked system. On the payload channel:
 
 | Heard on the call's slot | Result |
 |---|---|
@@ -243,6 +246,17 @@ one, else the TSCC's. On the payload channel:
 | P_AHOY | section 7.4 |
 | a grant for the same call to another channel or slot | move there |
 | a grant for another call | ignored |
+
+A talkgroup call followed that the radio no longer wants (digital monitor turned off, another talkgroup picked, not
+the radio's own call) is left at once, as `t3_ms_end_call` leaves it; while the user talks into it, once PTT is
+released. Unlike a call the user ended, its late-entry grants bring the radio back once it is wanted again.
+
+Off a call (camped or hunting) the radio plays and shows no call heard on the carrier, a lent TSCC slot's included,
+whatever the channel's own targets: a call comes only by a grant the engine follows (`listen.none` in the stack's
+filter). On a lent slot, a call left stops at once though the radio stays on that slot. Hunting is included because
+a TSCC lent for long sends no Aloha and answers nothing, so the radio hunts on that carrier while its calls go on. A
+site gone to conventional operation is heard once the radio goes to its fallback channel (section 12.5), and during a
+probe from there.
 
 Bursts on the other slot are ignored: it carries another call, or the TSCC on a composite channel. Nothing on the
 call's slot for TV_Inactive, or a call longer than the ceiling, also returns. After a return the TSCC has T_Nosig to
@@ -281,7 +295,7 @@ One request at a time, on the TSCC's first slot (TS1 on a dedicated TSCC).
 | A selected slot is barred or withdrawn | if Mask or Service Function bars the request, or the AT bit is busy or not decoded, pick another slot at random 1 to Backoff frames later without counting a try (6.2.1.1.6, table 6.3) |
 | After a try | the answer may come in any of the NWait + 1 frames after the try's own (6.2.1.1.5, figure 6.7); no new try before the last of them has passed. The wait runs from the burst on air: the radio's stack reports it sent, and a burst it dropped goes to the backoff at once |
 | No answer | try again 1 to Backoff frames later, at random (table 6.3); NRand_NR tries (NRand_NE for an emergency), then no answer |
-| Overall | TRand_TC from the request. At expiry, no new try starts. If an answer window is open, wait through its last frame before timing out (6.2.1.1.7 b) |
+| Overall | TRand_TC from the request. At expiry, no new try starts. If an answer window is open, wait through its last frame before timing out (6.2.1.1.7 b). The window counts slot ticks, so it also ends by the clock (NWait + 2 frames from the stack's report, else from the hand-over): a modem whose slot timing stops after a burst still times out |
 | C_WACKD, C_QACKD | stop retrying; TP_Timer for a call, TNP_Timer for the rest; a further one restarts it |
 
 Which CACH's AT bit describes the TSCC's inbound depends on the Aloha's Offset bit. A CACH describes the inbound slot
@@ -302,7 +316,9 @@ The C_BCAST Backoff replaces the Aloha's.
 ### 7.2 Registration (6.4.4.1)
 
 The engine registers by itself when the state is "needed" and nothing else is in progress. Until registered it asks
-for nothing else. The C_RAND (kind registration) targets the system code (Trg_Adr_Cnts 0), or with `T3_OPT_REG_TG`
+for nothing else. PTT then registers at once (`t3_ms_register_now`), whatever the wait after a failed attempt, and is
+refused with "not registered"; its sends go out while PTT is held. The standard sets no least time between
+registrations: the 30 s waits here only keep a radio the site doesn't answer, or refuses, from loading it (6.4.4.1). The C_RAND (kind registration) targets the system code (Trg_Adr_Cnts 0), or with `T3_OPT_REG_TG`
 subscribes to talkgroups. Sending it drops the old record. On a system whose C_ALOHA has Reg 0 the radio never
 registers, and so subscribes to nothing: a subscription is part of a registration (6.4.4.1.13), and there the MS
 creates no registration record (6.4.3 a).
@@ -328,7 +344,7 @@ list when none was sent, or for a list since changed, gets nothing.
 | another ACK-class reason | not a registration answer (table 7.41): ignored |
 | C_NACKD Reg_Refused | hunt; registers again on returning, after 30 s at the earliest |
 | C_NACKD Reg_Denied | the area is denied; hunt |
-| NRand_NR tries exhausted or TRand_TC expires | resume the hunt at the next candidate (6.3.3.1 h); no further change to the registration record, and the next attempt waits at least 30 s |
+| NRand_NR tries exhausted or TRand_TC expires | resume the hunt at the next candidate (6.3.3.1 h); no further change to the registration record (6.4.4.1.8). The first such attempt goes again once a TSCC is confirmed (6.4.3 c); after a second in a row the next waits at least 30 s |
 
 C_NACKD MS_Not_Registered to a request other than registration or de-registration (6.4.4.1.12) means the TSCC has no
 record of the radio: it registers again before asking for anything else.
@@ -359,6 +375,34 @@ PTT on the payload channel (`t3_ms_can_talk`): following, not disabled by P_PROT
 all-call someone else made. At the end of a call the radio made, or of any private call, `t3_ms_end_call` sends N_Maint
 P_MAINT (DISCON, to TSI) in consecutive frames on the call's slot, then returns. A talkgroup call's recipient returns
 without sending, and the call's late-entry grants don't bring it back.
+
+PTT with a target the user chose other than the followed call's leaves the call that way, also a call the radio may
+not talk on (not a data call), and, back on the TSCC with PTT still held, asks for a call to the chosen target:
+- The choice: an emergency's target before anything else, then the focused row, then a picked or typed target. A
+  talkgroup kept as the target counts only against a group call, and a kept private target or an emergency's only
+  against a group call or a private call the radio made: in a private call to the radio PTT answers. In a call the
+  radio made, a kept target counts only if it changed since the radio asked for that call (one made from a focused
+  row is talked on once the row is left).
+- The same target: an all-unit ID as the talkgroup it is asked for as, a gateway in either timing form (PSTNDI+n as
+  PSTNI+n), and a private call the radio made under its registration ID as its own.
+- A talkgroup picked during the call that still needs registering (`T3_OPT_REG_TG`) is registered first, PTT held
+  through that attempt, made once nothing else is asked and an Aloha allows it.
+- Only where the radio may ask (`t3_ms_may_request`: not stunned, killed or deregistered, its registration not
+  refused or listen-only), for a target the system takes calls to (`t3_ms_may_dial`), and with no answer waiting to go
+  out on the call's slot: otherwise the press is refused and the call kept.
+- PTT released before the disconnect is out still leaves the call: nothing is asked, and a talkgroup call left that
+  is still wanted may take the radio back. Pressed again meanwhile, the leave goes on with PTT held.
+- The press is refused with its reason if the TSCC is lost meanwhile, or another call's grant takes the radio first.
+- The target asked for is the one chosen at the press, whatever the focus does meanwhile, and its grant is talked on.
+  A registration for it that fails refuses the press with its reason; the engine's own retry rules apply after. One
+  that succeeds while the talkgroups changed is made again with them.
+- A talkgroup call left, the radio's own included, doesn't take the radio back on its late-entry grants meanwhile,
+  unless the radio asks for it again: then it is followed as any call, moves included.
+- PTT held through the leave shows the request (`ptt_wait`) from the press, until the system stops or falls back.
+- A talkgroup call left that is still wanted (an emergency one by its emergency), or the radio's own, takes the radio
+  back on its late-entry grants once the call asked for is over or never came (refused, unanswered, PTT released). A
+  call the user ends meanwhile stays left.
+- An Ambient Listening call keys by itself and is never left that way.
 
 ### 7.4 Answers (6.4.8, 6.6.1.2.2, 6.6.2.3)
 
@@ -810,7 +854,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | TNP_Timer | 10 s | |
 | NRand_NR, NRand_NE | 6, 10 | |
 | N_Maint | 4 | |
-| Registration retry | 30 s | |
+| Registration retry | at once after the first unanswered; 30 s after a refusal or a second unanswered in a row | |
 | Vote Now sample | 360 ms | VOTE_BLK: 2-10 frames |
 | Vote margin | 6 dB | |
 | Sample again | 30 s | |
@@ -884,7 +928,7 @@ field at its widest. `radioCoreTest` runs the radio core with the engine: start,
 | Receive | The stack's receive tap hands CSBKs and MBC blocks to `t3_ms_rx`. Any other burst on a known slot, idle ones excepted, is activity on that slot (`t3_ms_activity`). |
 | Send | A `T3_ACT_SEND` keys one CSBK as a data list, on the action's slot only, and not while the radio is talking. A `T3_ACT_TUNE` that comes while the list is still with the stack waits until it has gone out (at most 500 ms): a new slot or channel would drop it, and an answer before leaving a payload channel (a selective clear's P_ACKU) would never be sent. |
 | PTT | Camped, PTT asks for a call to the system's talk target (the first talkgroup with `T3_TG_TALK` when none is set) and waits with PTT held. The grant puts the radio on the payload slot and keys it. A refusal, no answer or timeout denies TX (`TXDENY_NO_DMR`). Releasing PTT before a grant cancels the request unless the called user is already ringing. Once ringing, the request stays pending and a grant with PTT released leaves the mic closed until the next press. The state word shows Calling and Back sends C_RAND Cancel before the grant. |
-| Following | The stack takes the system's ID as its own, hears every call on the slot, and talks to the call's group or to the other party. The radio's own transmission counts as the call's activity: it never hears its own slot, so TV_Inactive would otherwise end the call while it talks. |
+| Following | The stack takes the system's ID as its own, hears every call on the slot, and talks to the call's group or to the other party; a chosen target other than the call's makes PTT leave the call and ask for that target (section 7.3). The radio's own transmission counts as the call's activity: it never hears its own slot, so TV_Inactive would otherwise end the call while it talks. |
 | Status | `RADIO_T3_STATUS` sends the staged status (section 7.5). The last status heard is in the view. |
 | Short data poll | `RADIO_T3_SDPOLL` polls the staged MS (section 7.6). The reply to a poll is staged with the system (`DL_T3_POLL_REPLY`). |
 | Interrupt | `RADIO_T3_INTERRUPT` and `RADIO_T3_ALS_END` call `t3_ms_interrupt` (section 7.17), not while the radio's PTT is held. |
@@ -980,10 +1024,24 @@ Leaving sends nothing: a site drops a radio that has gone quiet. Zone scan passe
 a frequency is not what the radio follows there. The talkgroups' re-registration waits until the user has rested on a
 channel for `T3_REG_TG_DELAY_MS` (1 s), so turning the knob through channels registers once.
 
+**A talkgroup picked for now** (RREQ_DMR_TARGET from Find or Quick > Talk to, `sm->manual`) on a trunked channel goes
+first in the system's talkgroup list, listened to and the only one talked to (`radio_t3_talk`'s `pick`); a table
+already full loses its last entry. A change of the pick (`t3_pick_tick`, each tick) re-registers like a channel change
+(`t3_ms_groups_changed`, the same delay), so the registration's list (6.4.4.1.13.2) or its single talkgroup is the pick
+first, and grants for it are followed. The pick is the radio core's, not the engine's: it outlives calls, a return to
+the TSCC and a hunt that finds the same system, and ends with Back (RREQ_DMR_TARGET_CLEAR) or a channel change, after
+which the channel's own talkgroups are registered again. A private target picked over it leaves the talkgroup list and
+the registration as they were.
+
 **On screen.** A zone or channel list names a trunked channel's system after its name, in place of the frequency.
 An unavailable one is dimmed: OK on it says "System not set up" and stays, and channel stepping passes it. On a
 trunked channel Home's chips row shows the system's name and its state in place of slot and color code: Ready,
-Registering, Searching, Other system, Reg. refused, Calling, In call, Refused, Fallback (12.5) or System not set up, then the power.
+Registering, Searching, Other system, Reg. refused, Calling, TX Request, In call, Refused, Fallback (12.5) or System not set up, then
+the power. TX Request shows from PTT until the system answers the request (`radio_t3_brief_t.requesting`), so a
+press always changes the screen; a refusal or no answer then shows the PTT refusal, and releasing PTT first cancels
+the request. Any change to the brief (`radio_sm_t3_brief` returns true) moves the view's serial, so the screens
+redraw when a registration ends, not at the next key press. Quick settings' Slot and Color tiles read Auto and are off
+there (`ui_quick_trunked`): the system sets both, and pressing one says so.
 
 **Other system.** Searching while the hunt hears only another system's control channel (`t3_ms_other`, 6.1). Home's
 activity area names it in place of the last call: "Heard: Huge, net 0" and "site 83", with ", category A only" or

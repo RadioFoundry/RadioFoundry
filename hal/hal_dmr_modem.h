@@ -242,9 +242,10 @@ typedef struct {
 	void (*pcm_tx)(bool on);
 	// Optional (NULL: can't), a modem with its own vocoder (CAP_MODEM_VOICE): the voice through the MCU (hal_vf_mode_t).
 	// HAL_VF_RELAY, for a role that relays it (the hotspot): the voice bursts it reports carry the frames heard, as a
-	// burst modem's do, and the voice bursts queued go out with their frames, not the encoder's. HAL_VF_CODEC, for
-	// a stack that changes the frames (privacy): the same, and in a call the decoder plays only the frames given to
-	// play_frame, and from tx_begin rec_frame gives the encoder's. HAL_VF_OFF (at start): its own vocoder alone
+	// burst modem's do (silence frames for a call on the slot it isn't locked to, whose voice it doesn't decode), and
+	// the voice bursts queued go out with their frames, not the encoder's. HAL_VF_CODEC, for a stack that changes the
+	// frames (privacy): the same, and in a call the decoder plays only the frames given to play_frame, and from
+	// tx_begin rec_frame gives the encoder's. HAL_VF_OFF (at start): its own vocoder alone
 	void (*voice_frames)(uint8_t mode);
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
 	// The receive filter: -1 = any, else the configured code (the call layer passes nothing else, so a driver that

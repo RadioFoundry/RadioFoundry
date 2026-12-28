@@ -366,7 +366,6 @@ typedef struct {
 	uint8_t last_rx_kind, last_rx_index, last_rx_sync;
 	uint8_t last_rx_payload[DMR_PAYLOAD_MAX];
 	hrc6000_dmr_vstate_t vs[2];	// per slot phase (tick & 1 of the slot)
-	hrc6000_dmr_held_t held[2];	// per slot phase: a lone burst A waiting for its B
 
 	// Transmit
 	uint8_t tx_state;
@@ -383,10 +382,12 @@ typedef struct {
 	uint32_t tx_wait;	// ticks waited for alignment
 	uint32_t tx_go_tick;
 	uint32_t tx_last_setup;	// tick of the last burst set up
-	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick (here: txq word-aligned)
+	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick
 	bool tx_any_setup;
 	uint8_t reg40;		// shadow of 0x40 while transmitting
 	uint8_t sync_cur;	// sync family in page 1
+	hrc6000_dmr_held_t held[2];	// receive, per slot phase: a lone burst A waiting for its B (here: held through last_hdr
+				// lend an air session their memory, platform/cortexm/hrc/dmr_glue.c)
 	dmr_tx_burst_t txq[HRC6000_DMR_TXQ_DEPTH];
 	volatile uint8_t txq_head, txq_tail;
 	dmr_tx_burst_t last_hdr;	// repeated when the queue runs dry in the header phase
