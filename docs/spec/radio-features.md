@@ -979,7 +979,7 @@ or dual watch runs (`CONFIG_SCAN`). The **heartbeat** is two flashes of that len
 apart, while the radio is on and not transmitting; it also covers a scan when the pulse is off. While a scan runs and
 the pulse is set, the pulse is what shows. Either shows only where no other signal lights an LED: a reception (green), a
 transmission (red), a stuck PTT line, a TX deny and a repeater wake-up always win, and neither runs during a
-transmission. The pattern is taken from the clock (`now` modulo the interval, from the start of the first flash), and
+transmission. The pattern is taken from the clock (`now` modulo the interval, from the start of the first flash).
 While either setting is on, `outputs()` runs on every tick, as during a deny flash; with both off nothing is added. A board whose `led` does nothing
 (no status LED) shows nothing. Stored in `settings_t.led_scan_pulse` and `led_heartbeat` (appended after `aes_mi_res`, settings-store.md
 3; an older record reads 0 = off). Debug link settings 40 and 41. Host test `radioCoreTest` `test_led_blink`. On a radio with `CAP_LED_SCAN_FLASH` the board's own scan flash (above) shows during a zone or VFO scan and these two show when it doesn't.
