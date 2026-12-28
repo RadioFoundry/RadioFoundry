@@ -1209,7 +1209,7 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 		held = s.le_held;
 	}
 	s.le_held = false;
-	if (s.le_ts == 0)
+	if (s.le_ts == 0 && ts_known(b))
 		s.le_ts = s.le_burst.ts = b->ts;	// joined before the modem numbered the slots: both on this one
 	s.le_burst_slot = slot;
 	s.le_last_index = i;
