@@ -1197,8 +1197,9 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 	bool next = s.le_active && i == (s.le_last_index + 1) % 6;
 
 	if (!s.le_active || elapsed(now, s.le_last_ms, true, fade_ms()) ||
-	    (s.cfg.listen.both_ts && ts_known(b) && s.le_ts == 0 && s.le_burst_slot == 0)) {
-		le_reset();	// ... or no telling whether the burst before was on this slot
+	    (s.cfg.listen.both_ts && ts_known(b) && s.le_ts == 0 && (s.le_burst_slot == 0 || MODEM_CACH_TICKS))) {
+		// ... or no telling whether the burst before was on this slot. A count made from the CACHs places none
+		le_reset();
 		next = false;
 		s.le_active = true;
 		s.le_ts = b->ts;
@@ -2807,6 +2808,7 @@ bool dmr_call_start(void)
 	if (s.running)
 		return true;
 	evq_reset();
+	le_reset();	// the slot count starts over
 	modem_config(&mc);
 	if (!s.modem->start(&mc, on_event, NULL))
 		return false;
