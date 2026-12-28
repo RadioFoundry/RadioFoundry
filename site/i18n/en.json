@@ -2183,7 +2183,7 @@
  "editor.dpmr.addressing": "Addressing",
  "editor.dpmr.addr_cid": "Common ID",
  "editor.dpmr.addr_24": "24-bit addresses",
- "editor.dpmr.addressing_help": "Common ID: every radio with the same Common ID talks together, as licence-free dPMR446 radios do out of the box. 24-bit addresses: each radio has its own number and calls a number or a talkgroup.",
+ "editor.dpmr.addressing_help": "Common ID: every radio with the same Common ID talks together, as license-free dPMR446 radios do out of the box. 24-bit addresses: each radio has its own number and calls a number or a talkgroup.",
  "editor.dpmr.cid": "Common ID",
  "editor.dpmr.cid_help": "1 to 254. 255 calls every Common ID.",
  "editor.dpmr.called": "Call ID",
