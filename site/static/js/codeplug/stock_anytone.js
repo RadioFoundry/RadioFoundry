@@ -96,7 +96,7 @@ export function readChannel(r) {
 	// the channel as the radio uses it with talkaround or reverse on (spec section 4)
 	const analog = type === 0 || type === 2;
 	const reverse = (r[9] & 0x10) !== 0 && analog;
-	const differ = send.hz !== recv.hz || (analog && send.tone !== recv.tone);
+	const differ = (send.hz !== 0 && send.hz !== recv.hz) || (analog && send.tone !== recv.tone);
 	const [a, b] = talkaround ? [recv, recv] : reverse ? [send, recv] : [recv, send];
 	return {
 		name: text(r, 0x23, 17), rxHz: a.hz, txHz: b.hz, rxTone: a.tone, txTone: b.tone, type,
@@ -219,7 +219,8 @@ export function importAnytone(m, s) {
 	};
 
 	let stockChannels = s.channels.filter((c) => {
-		if (c.rxHz && c.txHz) return true;
+		// a corrupt offset can put either side below 0 or past the 8 digits a codeplug holds
+		if ([c.rxHz, c.txHz].every((hz) => hz > 0 && hz < 1e9)) return true;
 		note("bad_frequency");
 		return false;
 	});

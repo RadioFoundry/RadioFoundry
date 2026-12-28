@@ -156,6 +156,11 @@ test("anytone conversion: talkaround sends the receive frequency and tone, rever
 	const same = convertAnytone((await read({ zones: [{ name: "Z", channels: [0, 1, 2] }],
 		channels: { 0: { ...simplex, talkaround: true }, 1: { ...simplex, reverse: true }, 2: { ...simplex, type: 1, rxTone: null, talkaround: true } } })).tables);
 	assert.deepEqual([count(same, "talkaround"), count(same, "reverse")], [0, 0]);
+	// a corrupt offset drops the channel, whichever side it lands on
+	const corrupt = [{ dir: 2, offset: 500000000 }, { dir: 1, offset: 600000000 }].flatMap((c) => [c, { ...c, reverse: true }]);
+	const dropped = convertAnytone((await read({ zones: [{ name: "Z", channels: [0, 1, 2, 3] }],
+		channels: Object.fromEntries(corrupt.map((c, i) => [i, { ...simplex, ...c }])) })).tables);
+	assert.deepEqual([dropped.counts.channels, count(dropped, "bad_frequency"), count(dropped, "reverse")], [0, 4, 0]);
 });
 
 test("stock anytone: an empty radio reads only the zone names and converts to nothing", async () => {
