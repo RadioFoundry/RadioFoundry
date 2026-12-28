@@ -1961,6 +1961,7 @@
  "editor.form.advanced": "Avanzate",
  "editor.empty.systems": "Nessun sistema. Un sistema contiene ciò che i canali di un modo trunking hanno in comune: identità, siti e canali di controllo.",
  "editor.modes.intro": "Un sistema trunking è una rete che assegna un canale a ogni chiamata. Aggiungi qui il sistema, poi sceglilo in ogni canale trunking: la radio trova il sistema sui suoi canali di controllo.",
+ "editor.modes.none_offered": "Il firmware di questa radio non esegue alcun modo che usi sistemi. Installa una build con trunking Tier III, trunking P25, NXDN o crittografia AES DMR per aggiungerne uno.",
  "editor.modes.type": "Tipo",
  "editor.mode_name.DMR_TRUNK": "DMR Tier III Trunking",
  "editor.mode_name.P25": "P25",

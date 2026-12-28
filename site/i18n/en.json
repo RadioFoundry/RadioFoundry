@@ -1961,6 +1961,7 @@
  "editor.form.advanced": "Advanced",
  "editor.empty.systems": "No systems. A system holds what the channels of a trunked mode share: its identity, sites and control channels.",
  "editor.modes.intro": "A trunked system is a network that assigns a channel for each call. Add the system here, then pick it on each trunked channel: the radio finds the system on its control channels.",
+ "editor.modes.none_offered": "This radio's firmware runs no mode that uses systems. Install a build with Tier III trunking, P25 trunking, NXDN or DMR AES encryption to add one.",
  "editor.modes.type": "Type",
  "editor.mode_name.DMR_TRUNK": "DMR Tier III Trunking",
  "editor.mode_name.P25": "P25",

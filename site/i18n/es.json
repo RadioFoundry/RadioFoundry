@@ -1961,6 +1961,7 @@
  "editor.form.advanced": "Avanzado",
  "editor.empty.systems": "No hay sistemas. Un sistema guarda lo que comparten los canales de un modo troncalizado: su identidad, sitios y canales de control.",
  "editor.modes.intro": "Un sistema troncalizado es una red que asigna un canal a cada llamada. Agregue el sistema aquí y elíjalo en cada canal troncalizado: la radio encuentra el sistema en sus canales de control.",
+ "editor.modes.none_offered": "El firmware de esta radio no ejecuta ningún modo que use sistemas. Instale una compilación con troncalización Tier III, troncalización P25, NXDN o cifrado AES de DMR para agregar uno.",
  "editor.modes.type": "Tipo",
  "editor.mode_name.DMR_TRUNK": "DMR Tier III troncalizado",
  "editor.mode_name.P25": "P25",
