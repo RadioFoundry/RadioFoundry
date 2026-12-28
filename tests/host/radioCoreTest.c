@@ -15148,6 +15148,16 @@ static void test_t3_unwanted_leaves(void)
 	t3_csbk_rx(&g, 1);
 	run(300);
 	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.followed == 1);
+	// Wanted again (monitor on, or the talkgroup picked), its late-entry grant takes the radio back: the user didn't
+	// leave the call itself (past T3_REGRANT_MS, which holds off any call just left)
+	req(RREQ_DMR_HEAR_ALL, 1);
+	t3_site_run(T3_REGRANT_MS);
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 2);
+	req(RREQ_DMR_HEAR_ALL, 0);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.returns == 2);
 
 	// A listed talkgroup's call followed with monitor on stays when it goes off
 	req(RREQ_DMR_HEAR_ALL, 1);
@@ -15156,7 +15166,7 @@ static void test_t3_unwanted_leaves(void)
 	g.u.grant.dst = T3_TG;
 	t3_csbk_rx(&g, 1);
 	run(300);
-	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 2);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 3);
 	req(RREQ_DMR_HEAR_ALL, 0);
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW);

@@ -4388,16 +4388,18 @@ static void t3_monitor(radio_sm_t *sm)
 }
 
 // A talkgroup call followed that the radio no longer wants (digital monitor off, another talkgroup picked): left at
-// once, as the user ending it, so its late-entry grants don't bring it back. Played to its end, a busy talkgroup's
-// hang and next overs kept the radio there long after
+// once. Played to its end, a busy talkgroup's hang and next overs kept the radio there long after. Its late-entry
+// grants bring the radio back only once it is wanted again
 static void t3_unwanted(uint32_t now_ms)
 {
 	const t3_call_t *c = &t3m.call;
 	if (t3m.state == T3_FOLLOW && c->group && !c->ours && !c->data && !c->als &&
 	    !t3_ms_wants_group(&t3m, c->dst, c->emergency)) {
 		t3_ms_end_call(&t3m, now_ms);
+		t3m.left_dst = 0;	// not left by the user: wanted again, its late-entry grants take the radio back
 	}
 }
+
 // Start the engine on t3s
 static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 {
