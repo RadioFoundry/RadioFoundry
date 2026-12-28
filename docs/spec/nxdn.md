@@ -299,24 +299,27 @@ refused. A frame of another RAN is dropped as in section 3.
 | `tests/host/fecTest.c` (`test_conv`) | the Viterbi decoder: clean, punctured, soft against hard in noise |
 | `tests/host/nxdnTest.c` | the scrambler against its register, the syncs, the LICH and its parity, SACCH and FACCH1 round trips through errors and CRC checks, VCH places, the 7.2.1 FEC frames, messages; calls through the framer: clear, RAN squelch, RAN 0, late entry, a superframe VCALL that one superframe alone does not change, a RAN that one SACCH alone does not change, LICH coasting, symbol errors, a header sync with an error, encrypted, 9600 bit/s |
 | `tests/host/nxdnScrambleTest.c` | the complete TS 1-D v1.3 scramble vectors for EHR voice (7.2.1.1) and UDCH user data (7.2.2.1), plus FEC correction and invalid inputs |
-| `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; a call through a modeled discriminator tap and the soft modem at both rates, with the 3.4 pulse and the HR_C6000's, behind a high-pass and with a 2 kHz tone on the tap, eight calls per noise level; on a made-up modem (7.1): a call from decoded frames played and ended, another RAN, another group, a lost signal, late entry from a SACCH VCALL, a transmission refused before the modem is ready, the VCALL and TX_REL it gets, a cipher refused |
+| `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; a call through a modeled discriminator tap and the soft modem at both rates, with the 3.4 pulse and the HR_C6000's, behind a high-pass and with a 2 kHz tone on the tap, eight calls per noise level, false syncs in noise and in random data; on a made-up modem (7.1): a call from decoded frames played and ended, another RAN, another group, a lost signal, late entry from a SACCH VCALL, a transmission refused before the modem is ready, the VCALL and TX_REL it gets, a cipher refused |
 | `tests/host/radioCoreTest.c` (`radioCoreTestNxdn`, `radioCoreTestP25Nxdn`) | the radio core against an NXDN engine on a fake provider: a call heard, its voice in order to the vocoder, another RAN, group squelch; PTT heard by the far engine with the settings, settings sent mid-transmission, 4800 bit/s, a TX-only and an RX-only fit, no fit, the time-out; the mode by request, the debug link and the VFO saved; P25 and NXDN in turn in the same memory; a zone scan over a stored NXDN channel: a stop with nothing on air, held on a late entry to its group, not on another group or RAN, never a stop at a rate the provider can't receive (`test_nxdn_scan`); dual watch with it as B: a hold on its group's call, not on another group, refused at such a rate, and with P25 on A one engine at a time (`test_nxdn_dual`) |
 | `tests/host/uiFlowTest.c` | the mode tile's order, the home screen in NXDN, the FM-only tiles |
 | `tests/hil/test_nxdn.py` | on the radio: the mode switch, the settings, a stored channel written over CPS; opt-in, an over decoded off air by the SDR bench's 4FSK receiver and `nxdntool` (one HR_C6000 radio: 9600 bit/s 78 frames, outer deviation 2399 Hz; 4800 bit/s 40 frames, 1012 Hz; no CRC failure), a stored channel that transmits keyed and decoded the same way with the channel's RAN, unit and group (`test_nxdn_stored_channel_tx`), a call the bench plays received (`test_nxdn_rx_from_bench`), and one whose voice frames are a speech recording's, decoded by the vocoder: every frame into the voice path, none silent, bad or lost, the decoded PCM peaking as speech does (`test_nxdn_rx_speech`, the speech of `tests/data/voice`; on a board with a speaker FIFO also its chunks, gaps and refused blocks), and a zone scan or dual watch that holds on a stored NXDN channel when the bench calls there (`test_nxdn_scan_from_bench`, with `--allow-codeplug-write`; not yet run on a radio). They skip where the fit has no RX. Nothing measures the sound at the speaker itself |
+| `tests/hil/test_nxdn_count.py` (no radio) | what the off-air tests count, on calls decoded on the host: static after the call that decodes as frames, one and two failures in the call, a damaged header, a lost end frame |
 | `tools/bench/nxdntool.py selftest` | the bench tool (below) both ways at both rates, with bit errors and through the soft modem, from bench receiver records, the summary line |
 
 The soft modem test (8 kHz tap, 2000 counts per kHz, so the outer level is 2100 counts and the step between levels
-1400): every call whole up to 400 counts of noise; at 500 three calls in eight miss their header and are joined late, at
-600 half; every call is still found at 800. The HR_C6000's own pulse gives every call whole up to 300. With a 2 kHz tone
-of 370 Hz deviation on the tap both pulses still give every call whole at 300 and find every call at 800. Another noise
-sequence moves these limits by a step or two of 100 counts. The voice bits there are raw channel bits: their own FEC is
-the vocoder's.
+1400): every call whole up to 400 counts of noise; at 500 and 600 two calls in eight miss their header and
+are joined late; every call is still found at 800. The HR_C6000's own pulse gives every call whole up to 300. With a
+2 kHz tone of 370 Hz deviation on the tap both pulses still give every call whole at 400 and find every call at 800.
+Another noise sequence moves these limits by a step or two of 100 counts. The voice bits there are raw channel bits:
+their own FEC is the vocoder's.
 
 `tools/bench/nxdntool.py` (built from `tools/bench/nxdn/`) runs the firmware's code on the host: `gen` writes a call as
 symbols with an expect file, `mod` turns symbols into discriminator samples, `decode` and `disc` read them back
 through the framer (and the soft modem) and compare. `decode` reads what `p25tool.py decode` reads: a dibit file, the
 bench receiver's records (`--records`) or `rfoundry_debug.py air rx` records (`--air-jsonl`), and ends with a summary:
-RAN, source, destination, call type, frames, voice frames, CRC failures. Voice is made-up patterns, or with
+RAN, source, destination, call type, frames, voice frames, CRC failures. The receiver takes some static for frames, so
+the summary also gives the frames and failures inside the call, where each of those failures is, and whether the call's
+release was heard; the off-air tests check these. Voice is made-up patterns, or with
 `gen --voice-file FILE` the 72-bit frames of a recording as they came off the air (9 bytes each): the tool never looks
 inside a voice frame.
 
