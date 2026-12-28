@@ -572,6 +572,7 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	}
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
+	ms->idle_ms = 0;
 	ms->asleep = false;
 	ms->st.followed++;
 	tune(ms, now, &ch, g->slot, true);
@@ -814,6 +815,7 @@ static void resume_call(t3_ms_t *ms, uint32_t now)
 {
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
+	ms->idle_ms = 0;
 	ms->asleep = false;
 	ms->left_dst = 0;
 	tune(ms, now, &ms->call.chan, ms->call.slot, true);
@@ -2843,6 +2845,19 @@ void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
 		ms->last_act_ms = now;
+		ms->idle_ms = 0;
+	}
+}
+
+// Idles keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS whose P_CLEAR the radio missed (it was
+// talking) may send them on that slot for good
+void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
+{
+	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
+		ms->last_act_ms = now;
+		if (ms->idle_ms == 0) {
+			ms->idle_ms = now != 0 ? now : 1u;
+		}
 	}
 }
 
@@ -2967,7 +2982,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			ms->protect_other_ms = 0;
 		}
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) ||
-		    since(now, ms->call.start_ms, T3_CALL_MAX_MS)) {
+		    since(now, ms->call.start_ms, T3_CALL_MAX_MS) ||
+		    (ms->idle_ms != 0 && since(now, ms->idle_ms, T3_IDLE_MAX_MS))) {
 			return_to_tscc(ms, now);
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;

@@ -568,6 +568,11 @@ denied by the system, or no answer. If the system temporarily bars the request, 
 random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
 DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
 
+During a call, **PTT** talks in that call. Once the system ends the call, the [reply window](#replying) works as on a
+conventional channel: **PTT** asks the system for a call back to the caller, or to the talkgroup you heard, until the
+window ends. If the system ends a call while you are still talking, the radio goes back to the control channel within
+about 10 s.
+
 A talkgroup you pick for now (Find, or **\***, **8** Talk to) also changes what the radio listens to: when the system
 takes talkgroups with the registration, the radio registers again with that talkgroup first (Home says Registering for
 a moment), and it hears that talkgroup's calls, not only talks to it. The pick lasts through calls, a return to the

@@ -1016,6 +1016,22 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 static void dmr_begin(radio_sm_t *sm);
 #if CONFIG_DMR
 static void dmr_publish(radio_sm_t *sm, uint32_t now_ms);
+// The reply window ends: the stack's, and a trunked system's (t3_reply_tick)
+static void reply_cancel(radio_sm_t *sm)
+{
+	dmr_call_reply_cancel();
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_reply != 0) {
+		sm->t3_reply = 0;
+		sm->dmr_serial = dmr_call_view()->serial - 1u;
+	}
+#else
+	(void)sm;
+#endif
+}
+#if CONFIG_DMR_TRUNK_TX
+static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms);
+#endif
 #endif
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
@@ -2380,6 +2396,7 @@ static void vfo_set_talk(radio_sm_t *sm, uint32_t id, bool private_call)
 	sm->talk_id = id;
 	sm->talk_private = private_call;
 	sm->one_shot = false;		// an explicit choice replaces a one-shot or call back target
+	reply_cancel(sm);
 	sm->manual = false;
 	dmr_reconfigure(sm);
 }
@@ -2401,6 +2418,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 		return;
 	}
 	sm->one_shot = false;		// an explicit choice replaces a one-shot target
+	reply_cancel(sm);		// as the stack's own ends with a new talk target
 	sm->manual = true;
 	sm->manual_saving = saving;
 	sm->manual_id = id;
@@ -2813,6 +2831,9 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
+#if CONFIG_DMR_TRUNK_TX
+	t3_reply_view(sm, now_ms);
+#endif
 	d->one_shot = sm->one_shot;
 	if (d->state != RDMR_IDLE) {
 		copy_call(sm, &cv->caller, &d->call, now_ms);
@@ -3017,7 +3038,7 @@ static void one_shot_start(radio_sm_t *sm)
 		return;
 	}
 	// Reasserting the configured target leaves the call layer's reply window intact. Focus wins here too.
-	dmr_call_reply_cancel();
+	reply_cancel(sm);
 	sm->one_shot = true;
 	sm->one_shot_id = sm->focus_id;
 	sm->one_shot_private = sm->focus_private;
@@ -4050,7 +4071,11 @@ static bool t3_tap(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 	uint8_t slot = (b->ts == 1 || b->ts == 2) ? (uint8_t)b->ts : 0;
 	// TV_Inactive measures signal quality (6.6.2.3.2.9 a): every burst with a sync counts, a hang's idles included
 	if (slot != 0) {
-		t3_ms_activity(&t3m, now_ms, slot);
+		if (b->kind == DMR_BURST_IDLE) {
+			t3_ms_idle(&t3m, now_ms, slot);
+		} else {
+			t3_ms_activity(&t3m, now_ms, slot);
+		}
 		if (b->kind == DMR_BURST_VOICE || b->kind == DMR_BURST_VOICE_LC_HEADER || b->kind == DMR_BURST_TERMINATOR_LC) {
 			t3_ms_call_burst(&t3m, now_ms, slot, b->cc);
 		}
@@ -4096,6 +4121,8 @@ static bool t3_tap(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 	return true;
 }
 
+#define T3_LEAVE_GROUP	0x80000000u	// t3_leave_to: the target is a talkgroup (IDs are 24 bits)
+
 #if CONFIG_DMR_TRUNK_TX
 // The system's talk target, as the emergency module's channel target too
 static uint32_t t3_base_talk_id(bool *group)
@@ -4117,8 +4144,8 @@ static uint32_t t3_base_talk_id(bool *group)
 	return s->cfg.ntg != 0 ? s->cfg.tg[0].id : 0;
 }
 
-// PTT's target: in emergency, the emergency target; else the focused row's (one call), the one chosen for now, the
-// system's own, as on a conventional channel
+// PTT's target: in emergency, the emergency target; else the focused row's (one call), the reply window's, the one
+// chosen for now, the system's own, as on a conventional channel
 static uint32_t t3_talk_id(const radio_sm_t *sm, bool *group)
 {
 #if CONFIG_DMR_EMERGENCY
@@ -4136,6 +4163,10 @@ static uint32_t t3_talk_id(const radio_sm_t *sm, bool *group)
 		*group = !sm->focus_private;
 		return sm->focus_id;
 	}
+	if (sm->t3_reply != 0 && sm->t3_reply_until != 0) {
+		*group = (sm->t3_reply & T3_LEAVE_GROUP) != 0;
+		return sm->t3_reply & ~T3_LEAVE_GROUP;
+	}
 	if (sm->manual) {
 		*group = !sm->manual_private;
 		return sm->manual_id;
@@ -4147,7 +4178,6 @@ static uint32_t t3_talk_id(const radio_sm_t *sm, bool *group)
 #if CONFIG_DMR_TRUNK_TX
 static bool t3_granted;		// ptt_down for the grant PTT waited for
 #endif
-#define T3_LEAVE_GROUP	0x80000000u	// t3_leave_to: the target is a talkgroup (IDs are 24 bits)
 
 #if CONFIG_DMR_TRUNK_TX
 // The kept (picked or typed) target as t3_leave_to holds one, 0 none
@@ -4471,6 +4501,7 @@ static void t3_unwanted(const radio_sm_t *sm, uint32_t now_ms)
 // Start the engine on t3s
 static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 {
+	sm->t3_reply = 0;	// a new system or channel: no call to answer
 	if (sm->t3_on) {
 		t3_ms_stop(&t3m);
 		sm->t3_on = false;
@@ -5144,6 +5175,70 @@ static void t3_emergency_tick(uint32_t now_ms)
 #endif
 
 // Each radio tick while a system is selected: the slots since the last tick, then the engine's actions
+#if CONFIG_DMR_TRUNK_TX
+// Home shows the trunked reply window as the stack's: its target and the seconds left
+static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->t3_on || sm->t3_reply == 0 || sm->t3_reply_until == 0) {
+		return;
+	}
+	radio_dmr_view_t *d = &sm->view.dmr;
+	d->target_id = sm->t3_reply & ~T3_LEAVE_GROUP;
+	d->target_private = (sm->t3_reply & T3_LEAVE_GROUP) == 0;
+	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
+	d->reply_active = true;
+	d->reply_s = (uint8_t)((sm->t3_reply_until - now_ms + 999u) / 1000u);
+}
+
+// The reply window on a trunked system: the stack's is off (PTT in a call talks to that call), so the other party of
+// a call followed (to the radio, or a talkgroup's) is PTT's target for the window after the call. Our own call to
+// that target starts it again; ours to another ends it
+static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	const t3_call_t *c = &t3m.call;
+	if (t3m.state == T3_FOLLOW) {
+		if (c->data || c->als) {
+			return;
+		}
+		bool mine = c->src == t3s.cfg.own_id || (t3s.cfg.reg_id != 0 && c->src == t3s.cfg.reg_id);
+		uint32_t party = (c->group || mine ? c->dst : c->src) | (c->group ? T3_LEAVE_GROUP : 0u);
+		if (!c->ours || party == sm->t3_reply) {
+			if (sm->t3_reply_until != 0) {
+				sm->dmr_serial = dmr_call_view()->serial - 1u;	// the window shown waits for the call's end
+			}
+			sm->t3_reply = party;
+			sm->t3_reply_until = 0;
+		} else if (sm->t3_reply != 0) {
+			sm->t3_reply = 0;
+			sm->dmr_serial = dmr_call_view()->serial - 1u;
+			changed(sm);
+		}
+		return;
+	}
+	if (sm->t3_reply == 0) {
+		return;
+	}
+	if (sm->t3_reply_until == 0) {
+		uint8_t w = (sm->t3_reply & T3_LEAVE_GROUP) != 0 ? sm->win_group_s : sm->win_private_s;
+		uint32_t until = now_ms + (uint32_t)w * 1000u;
+		sm->t3_reply_until = until != 0 ? until : 1u;
+		if (w == 0) {
+			sm->t3_reply = 0;
+		}
+	} else if ((int32_t)(now_ms - sm->t3_reply_until) >= 0) {
+		sm->t3_reply = 0;
+		sm->dmr_serial = dmr_call_view()->serial - 1u;	// the stack's target again at the next tick
+		changed(sm);
+		return;
+	}
+	uint8_t left = (uint8_t)((sm->t3_reply_until - now_ms + 999u) / 1000u);
+	if (sm->t3_reply != 0 && (!sm->view.dmr.reply_active || sm->view.dmr.reply_s != left)) {
+		t3_reply_view(sm, now_ms);
+		changed(sm);
+	}
+}
+#endif
+
 static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->t3_pending) {
@@ -5157,6 +5252,9 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	t3_monitor(sm);
 	t3_pick_tick(sm);
 	t3_unwanted(sm, now_ms);
+#if CONFIG_DMR_TRUNK_TX
+	t3_reply_tick(sm, now_ms);
+#endif
 	uint32_t tc = dmr_call_ticks(NULL);
 	uint32_t n = tc - sm->t3_ticks;
 	if (n > 8u) {
@@ -5863,7 +5961,7 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 	// on the same repeater would hear the left call's talkgroup and hold for the whole resume delay (#1515). Dual
 	// watch keeps it: the reply window holds its selected channel
 	if (sc->kind != SCAN_DUAL) {
-		dmr_call_reply_cancel();
+		reply_cancel(sm);
 	}
 #endif
 	if (sc->kind == SCAN_DUAL) {
@@ -10821,7 +10919,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
 #if CONFIG_DMR
 	case RREQ_REPLY_CANCEL:
-		dmr_call_reply_cancel();
+		reply_cancel(sm);
 		one_shot_end(sm);
 		break;
 	case RREQ_DMR_TARGET:

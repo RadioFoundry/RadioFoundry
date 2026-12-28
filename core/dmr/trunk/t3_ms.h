@@ -11,6 +11,7 @@
 //   t3_ms_rx()        every data burst heard (CSBK, MBC header, MBC continuation) with its slot and color code
 //   t3_ms_slc()       every short LC the CACH carried (CRC-8 good)
 //   t3_ms_activity()  any sync on the slot being followed (voice or data), for the inactivity timer
+//   t3_ms_idle()      an idle burst there instead: activity, but only idles for T3_IDLE_MAX_MS end the call
 //   t3_ms_call_burst() a call's burst (voice, its header or terminator) on a slot, with its color code
 //   t3_ms_level()     the signal level of the channel tuned, for leaving a weak TSCC and sampling an adjacent one
 //   t3_ms_poll()      every 10-30 ms: T3_ACT_TUNE means retune to act->chan and listen to act->slot (0: both)
@@ -76,6 +77,7 @@
 #define T3_FRAME_MS		60	// a TDMA frame: both slots
 #define T3_INACTIVE_MS		2500	// TV_Inactive, 0-20 s: nothing on the followed slot this long, return
 #define T3_CALL_MAX_MS		300000	// a followed call ends by this at the latest
+#define T3_IDLE_MAX_MS		10000	// a followed slot carrying only idle bursts this long holds no call (a missed P_CLEAR)
 #define T3_REGRANT_MS		2000	// a call just left isn't followed again this soon
 #define T3_DATA_LINGER_MS	3000	// the radio's data item went through: a reply may come this long before it leaves
 #define T3_PROTECT_ONE_MS	1000	// EN_PTT_ONE_MS for another radio holds PTT off this long after the last one
@@ -339,6 +341,7 @@ typedef struct {
 	uint32_t last_valid_ms;	// last PDU from our system on the TSCC
 	uint32_t lent_ms;	// last P_SYS_Parms "composite" while camped (0: none since the TSCC was heard)
 	uint32_t last_act_ms;	// last activity on the followed slot
+	uint32_t idle_ms;	// the followed slot has carried only idle bursts since, 0 not
 	uint32_t data_end_ms;	// not 0: the radio's single data item is over, the call ends then (t3_ms_data_done)
 
 	// MBC assembly, per slot
@@ -557,6 +560,7 @@ void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES]);
 void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc);
 void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot);
+void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot);
 void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc);
 // The radio's report on the last burst list the engine handed it (T3_ACT_SEND): sent (ok), or dropped. Optional; a
 // random access burst's answer window (NRand_Wait) then runs from the burst on air, not from the hand-over
