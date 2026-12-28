@@ -450,6 +450,8 @@ static const flow_t flows[] = {
 	{ "3 twin contacts: Up/Down reaches the second", "twin ok 7 8 down down ok ok long:back", "up",
 	  "talk=3100 talkct=2", 1, false },
 	{ "3 twin contacts: Up/Down goes on from it", "twin ok 7 8 down down ok ok long:back up", "up", "talk=93", 1, false },
+	{ "3 twin contacts: Up/Down from the chosen first one", "twin ok 7 8 down down ok ok long:back tt ok", "up",
+	  "talk=3100 talkct=2", 1, false },
 	{ "3 twin contacts: Up/Down goes back to the first", "twin ok 7 8 down down ok ok long:back up", "down", "talk=3100 talkct=1", 1, false },
 	{ "3 twin contacts: Up/Down wraps over both", "twin ok 7 8 down down ok ok long:back up up up up up", "up", "talk=3100 talkct=2", 1, false },
 	{ "3 twin contacts: Up/Down with a Quick settings slot", "twin ok 7 8 down down ok ok long:back quick 2 back up", "up",
