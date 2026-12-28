@@ -545,6 +545,7 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | C_AHOY from SDMI or SUPLI | as without a gateway: the message, the supplementary data |
 | C_UDTHD from a dialing gateway, SF 1, BCD, to the radio | the caller's number (CLI, table 6.33): kept in `cli`, answered C_ACKU Message_Accepted to the gateway when A is set |
 | the same to a talkgroup the radio listens to | kept, not answered |
+| PV_GRANT from the called party to the radio, while the request waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted |
 
 Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused and a caller's number is
 dropped unanswered. Two places set the digits of the system in use: the debug link (DIAL,

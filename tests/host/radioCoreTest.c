@@ -15215,6 +15215,25 @@ static void test_t3_phone_call(void)
 	t3_site_run(4000);	// the cancel unanswered: its tries run out
 	CHECK(radio_t3v.ax_state == T3_AX_IDLE);
 
+	// The radio lost its call while the site kept it: asked again, the site grants it back as it stands (the line's
+	// call to the radio), and PTT held talks in it
+	t3_site_run(3000);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.ax_state != T3_AX_IDLE);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.ax_state == T3_AX_IDLE && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(300);
+	req(RREQ_T3, RADIO_T3_END);
+	run(600);
+	CHECK(radio_t3v.state != T3_FOLLOW);
+	g.u.grant.dst = T3_ID_PSTNI;
+	g.u.grant.src = T3_OWN;
+
 	// A refusal says why: a telephone line not reached (Sys_Busy), a radio away, a call that rang unanswered
 	static const struct { uint8_t reason; uint8_t why; } refusals[] = {
 		{ T3_RC_SYS_BUSY, RADIO_TRUNK_WHY_SYS_BUSY },
