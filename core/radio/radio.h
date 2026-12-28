@@ -731,8 +731,8 @@ void radio_req_ptt_host(bool down);
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle
 void radio_req_monitor_held_up(void);
-// The FM monitor latch on (a press on DMR, nothing on P25, NXDN, YSF and dPMR) or off; tune() ends it on another channel or
-// a mode that isn't FM
+// The FM monitor latch on (a press on DMR, nothing on P25, NXDN, YSF and dPMR) or off; tune() ends it on another
+// channel or a mode that isn't FM
 void radio_req_monitor_latch(bool on);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
@@ -749,9 +749,8 @@ void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RAD
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN), YSF
 // (CONFIG_YSF) or dPMR (CONFIG_DPMR). On a channel a temporary change; in the VFO its own, kept with it (a saved P25,
-// NXDN, YSF or dPMR VFO comes back in its default
-// mode where the build or the board doesn't run that mode). Refused while transmitting, in hotspot mode, in a listen
-// band, and for a mode the build, the board or the VFO doesn't have
+// NXDN, YSF or dPMR VFO comes back in its default mode where the build or the board doesn't run that mode). Refused
+// while transmitting, in hotspot mode, in a listen band, and for a mode the build, the board or the VFO doesn't have
 void radio_req_mode(uint8_t mode);
 #endif
 #if CONFIG_P25

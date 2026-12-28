@@ -562,6 +562,29 @@ static void testCalls(void)
 	      "a takeover by another code: starts %u ends %u voice %u rejects %u", got.starts, got.ends, got.voice,
 	      crx.stats.cc_rejects);
 
+	// Two pairs of another code in a row end the call. Ours comes back, and the call is taken up again as late entry
+	air_n = 0;
+	air_noise(300);
+	start = air_n;
+	air_call(5, 0x1B91FD, 0x68BF08, 64, true);
+	for (uint32_t pair = 2; pair <= 4; pair++)
+		air_code(start + 192 + pair * 384 + 192, 6);
+	air_noise(600);
+	receive(5, 0);
+	CHECK(got.starts == 2 && got.ends == 2, "three pairs of another code: starts %u ends %u", got.starts, got.ends);
+
+	// A pair of our own code between two of another starts the count again: the call goes on
+	air_n = 0;
+	air_noise(300);
+	start = air_n;
+	air_call(5, 0x1B91FD, 0x68BF08, 64, true);
+	air_code(start + 192 + 2 * 384 + 192, 6);
+	air_code(start + 192 + 4 * 384 + 192, 6);
+	air_noise(600);
+	receive(5, 0);
+	CHECK(got.starts == 1 && got.ends == 1 && got.voice == 48, "two pairs of another code apart: starts %u ends %u voice %u",
+	      got.starts, got.ends, got.voice);
+
 	// The operator lets go inside a superframe: it is filled with silence to its end (9.1, 4.2.3)
 	air_n = 0;
 	air_noise(100);
