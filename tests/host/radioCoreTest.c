@@ -4546,7 +4546,18 @@ static void test_aprs_dst_key(void)
 	kv_held = true;
 	aprs_get_cfg(&was);
 	CHECK(!aprs_dst_store(&was, &c));
+	c.dmr_dst = APRS_DMR_DST_DEFAULT;
+	CHECK(!aprs_dst_store(&was, &c));
 	kv_held = false;
+	// Back to the default: the key goes, so the codeplug doesn't pin today's default
+	CHECK(aprs_dst_store(&was, &c));
+	aprs_set_cfg(&c, now);
+	CHECK(aprs_dst() == APRS_DMR_DST_DEFAULT && aprs_dst_key() == 0 && SETTINGS_FIELD(aprs_dmr_dst) == 0);
+	c.dmr_dst = 5057;
+	aprs_get_cfg(&was);
+	CHECK(aprs_dst_store(&was, &c) && aprs_dst_key() == 5057);
+	aprs_set_cfg(&c, now);
+	CHECK(aprs_dst() == 5057);
 	// A value no radio ID can have reads as no key; the key gone, the radio keeps the ID it had
 	id = 0;
 	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &id, sizeof(id));
@@ -16663,9 +16674,21 @@ static void test_detour(void)
 	CHECK(sm.view.detour.armed);		// past the first deadline
 	req(RREQ_ZONE, 1);
 	run(50);
+#if CONFIG_APRS && CONFIG_DMR
+	const uint32_t aprs_dst_new = 234999;	// a CPS writes the APRS destination meanwhile: it lasts past the return
+	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &aprs_dst_new, sizeof(aprs_dst_new));
+	run(50);
+#endif
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	CHECK(!sm.view.detour.armed && sm.view.detour.why == RADIO_DETOUR_WHY_ASKED && sm.view.channel_number == 4);
 	CHECK(sm.view.detour.restored);
+#if CONFIG_APRS && CONFIG_DMR
+	run(50);
+	CHECK(SETTINGS_FIELD(aprs_dmr_dst) == 234999);
+	codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST);
+	run(50);
+	CHECK(settings_flush() && SETTINGS_FIELD(aprs_dmr_dst) == 234999);
+#endif
 	detour_req(RADIO_DETOUR_RETURN, 0);	// nothing armed: nothing happens
 	CHECK(sm.view.detour.count == 1);	// (counted since boot)
 

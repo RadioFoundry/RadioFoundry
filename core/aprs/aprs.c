@@ -185,7 +185,13 @@ static const codeplug_key_row_t aprs_keys[] = {
 
 bool aprs_dst_store(const aprs_cfg_t *was, const aprs_cfg_t *now)
 {
-	return codeplug_keys_store(aprs_keys, 1, was, now);
+	uint8_t v[1];
+	if (now->dmr_dst == was->dmr_dst || now->dmr_dst != APRS_DMR_DST_DEFAULT) {
+		return codeplug_keys_store(aprs_keys, 1, was, now);
+	}
+	// Back to the default: no key, so a later default is followed
+	return codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, v, sizeof(v)) < 0 ||
+	       codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST);
 }
 
 // Start-up: a destination the radio holds that isn't the default gets its key, so a CPS read shows it (and the
