@@ -74,9 +74,9 @@ typedef struct {
 	bool cr_late_keep;
 	// Optional: a running count of the chip's burst line edges, rising and falling, from the board's interrupt (any
 	// start value: the engine takes differences within a transmission); a board whose RF outlasts the line's fall
-	// counts that fall only once the burst is off the air. With it, a transmission without voice ends at the fall of
-	// its last burst, not at the chip's "far end done" about 17 ms later, and the receiver is back
-	// that much sooner (modem-sct.md 3)
+	// counts that fall only once the burst is off the air. With it, a transmission ends at the fall of its last
+	// burst, not at the chip's "far end done" about 17 ms later, and the receiver is back that much sooner; a voice
+	// call whose last fall can't be told ends at "far end done" (modem-sct.md 5)
 	uint32_t (*burst_edges)(void);
 	// Optional: more fields for the start packet (TYPE 0x05), sent in order after the driver's: settings the
 	// board takes from its calibration, for example. A field whose length is wrong fails start
@@ -210,6 +210,18 @@ typedef struct {
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;
 
+// A terminator after voice goes at least this many burst falls before the one that ends its burst: 120 ms or more before
+// it, less the few ms by which a board's count runs behind the line (burst_edges). Sent less than about 95 ms before the
+// line's fall (measured; from 65 ms on in some calls), it goes a superframe later
+#define SCT_DMR_TERM_BURSTS	3
+// A frame before the voice, or the voice's start, this much behind the first frame's 60 ms grid may have missed its
+// burst. The chip took each frame 36 ms or more after it came (measured), so one 30 ms behind is still in time
+#define SCT_DMR_LATE_MS		30
+// A terminator waits no longer than this for the next superframe (120 ms at most), should the burst line stand still
+#define SCT_DMR_TERM_HOLD_MS	180
+// The voice's start gets an ACK 0x0A of its own up to this long after it, and the terminator's comes a superframe later at
+// the soonest: one in this time doesn't end the call
+#define SCT_DMR_VOICE_DONE_MS	150
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600
 #define SCT_DMR_F_WAIT_MS	20	// burst F's field unanswered: the voice starts without its answer

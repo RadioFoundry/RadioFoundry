@@ -826,12 +826,18 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 			resume_call(ms, now);
 		}
 	}
-	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED) {
-		// No record was made: delay the next registration attempt
+	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
+	if (svc == T3_SVC_REGISTER) {
+		ms->ax.reg_misses = unanswered && ms->ax.reg_misses < 255u ? (uint8_t)(ms->ax.reg_misses + 1u) : 0u;
+	}
+	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED &&
+	    (!unanswered || ms->ax.reg_misses > 1u)) {
+		// No record was made: delay the next registration attempt. The first one nobody answered goes again once the
+		// TSCC is confirmed again (6.4.3 c); a site that keeps not answering is asked less often
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
-	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
+	if (svc == T3_SVC_REGISTER && unanswered) {
 		enter_hunt(ms, now, false);
 	}
 }
@@ -1047,6 +1053,13 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 static uint16_t ra_window(const t3_ms_t *ms)
 {
 	return (uint16_t)(t3_nwait_frames(ms->aloha.nrand_wait) + 2u);
+}
+
+// When the last burst's answer window ends by the clock: from the radio's report when it came, else the hand-over
+static uint32_t ra_answer_by(const t3_ms_t *ms)
+{
+	const uint8_t k = (uint8_t)((ms->st.ra_tries - 1u) % T3_RA_LOG);
+	return ms->st.ra_log[k].tx_ms + ms->st.ra_log[k].air_ms + (uint32_t)ra_window(ms) * T3_FRAME_MS;
 }
 
 static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
@@ -2892,6 +2905,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			finish(ms, now, T3_RES_TIMEOUT);	// TP_Timer / TNP_Timer
 		} else if (ms->ax.state == T3_AX_WAIT_SLOT && !before(now, ms->ax.tc_deadline)) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC
+		} else if (ms->ax.state == T3_AX_WAIT_RESP && !before(now, ms->ax.tc_deadline) &&
+			   !before(now, ra_answer_by(ms))) {
+			// TRand_TC by the clock: the answer window counts slot ticks, and with none (the modem's timing
+			// gone after the burst, or the TSCC lent) the access would never end
+			finish(ms, now, T3_RES_TIMEOUT);
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
@@ -3246,6 +3264,16 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 	}
 	// The knob turned through several channels registers once, with the last
 	ms->ax.retry_ms = (now + T3_REG_TG_DELAY_MS) | 1u;
+}
+
+bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
+{
+	if (!may_send(ms) || ms->state != T3_CAMPED || !ms->confirmed || ms->reg != T3_REG_NEEDED || ms->deregistered ||
+	    !ms->aloha_here || ms->ax.state != T3_AX_IDLE) {
+		return false;
+	}
+	start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	return true;
 }
 
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)

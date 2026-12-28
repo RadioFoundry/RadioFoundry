@@ -253,6 +253,18 @@ static void render_set(const char *cls)
 	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
+#if CONFIG_DMR_TRUNK
+	// A trunked channel's system sets the slot and color code; its fallback channel is a conventional one
+	{
+		radio_view_t t = v;
+		t.t3.sys = 1;
+		CHECK(ui_quick_trunked(&t));
+		t.t3.fallback = 1;
+		CHECK(!ui_quick_trunked(&t));
+		t.t3.on = true;
+		CHECK(ui_quick_trunked(&t));
+	}
+#endif
 	s.quick_focus = 0;
 	ui_draw_quick(&v, &s);
 	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);

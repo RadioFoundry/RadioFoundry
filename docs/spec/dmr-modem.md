@@ -118,6 +118,21 @@ admit check to other color codes.
 A data or voice transmission that waits for the channel must time out (a few seconds, configurable) rather than wait
 forever.
 
+**A trunked site's carrier.** No conventional mode transmits onto a Tier III control channel (TSCC, TS 102 361-4), and
+the site drops such a call. A conventional channel that hears one refuses PTT and conventional data at once, without
+the busy wait, with `DMR_TX_ERR_TRUNKED` (`tx_deny` `trunked_site`); impolite access (an emergency) still transmits.
+The stack hears a TSCC in two ways:
+
+| Evidence | Holds | Where |
+|---|---|---|
+| A C_ALOHA or C_BCAST (CSBK or MBC header, FID 0, BS sync, CRC good) in the transmit color code, or any color code under polite to all | `DMR_CALL_TSCC_HOLD_MS` (2 s) after the last one | the slots the modem passes: through a repeater, the channel's slot only |
+| The CACH short LC C_SYS_Parms or P_SYS_Parms (SLCO 2 or 3, CRC good), the last new short LC heard | while the outbound is up (`repeater_up`), until a short LC of another kind or another frequency | the carrier: either slot |
+
+The short LC comes only from modems that report it (`DMR_EV_SHORT_LC`): HR_C7000 on any channel, HR_C6000 only while
+both slots are received, so not on a conventional repeater channel. A modem without it hears the TSCC only on the
+channel's own slot. A trunked system's own channel (`dmr_call_config_t.trunked`) is never refused for its control
+channel. The debug link shows the state as `dmr.tscc`.
+
 ### 1.8 Soft decision decoding of BPTC(196,96) (`core/dmr/fec/dmrSoftBptc.h`)
 
 A receiver that has a reliability for each bit (a sample tap through the soft modem, or a modem's soft symbols) can
@@ -533,7 +548,7 @@ interrupt.
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |
 | `is_transmitting` | slot-state based (6.1 point 5) |
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
-| `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_OFF`: the modem's vocoder alone |
+| `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. A call on the slot the modem isn't locked to is reported with silence frames. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_OFF`: the modem's vocoder alone |
 | `power(on/off)` | chip power down / up with its init sequence |
 
 The optional split-duplex BS interface has the same ownership rule. `bs_pending` stays true while a non-idle burst

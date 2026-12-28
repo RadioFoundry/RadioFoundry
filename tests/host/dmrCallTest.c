@@ -15,6 +15,7 @@
 #include "dmr/dmrPrivacy.h"
 #include "dmr/ambe/ambeFec.h"
 #include "dmr/fec/dmrFec.h"
+#include "dmr/fec/dmrCach.h"
 
 static int failures;
 static int checks;
@@ -3268,6 +3269,161 @@ static void setup_repeater(const dmr_call_config_t *c)
 	sim.wake_repeater_on_csbk = true;
 	run_ms(180);
 	CHECK(V()->repeater_up);
+}
+
+// A trunked site's control channel PDU from the BS (TS 102 361-4): an Aloha (CSBK) on slot ts in color code cc
+static void rx_tscc_aloha(uint8_t cc, int8_t ts, uint8_t op)
+{
+	dmr_burst_t b;
+
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_CSBK;
+	b.sync = DMR_SYNC_BS;
+	b.cc = cc;
+	b.ts = ts;
+	b.crc_ok = true;
+	b.in_step = true;
+	b.len = 12;
+	b.payload[0] = (uint8_t)(0x80u | op);	// LB, the opcode
+	b.payload[1] = 0;			// FID 0
+	b.payload[2] = 0x12;
+	dmr_crc16_append(b.payload, DMR_CRC_MASK_CSBK);
+	sim_rx(&b);
+}
+
+static void rx_short_lc(uint8_t slco)
+{
+	uint32_t slc = ((uint32_t)slco << 24) | 0x123456u;
+
+	sim_short_lc(slc, dmrShortLcCrc8(slc));
+}
+
+// A conventional channel on a trunked site's carrier (docs/spec/dmr-modem.md 1.7): no conventional mode keys onto a
+// TSCC, so PTT is refused at once with its own reason. Heard from its PDUs on the channel's slot, or from the
+// carrier's short LC on the other slot, which the modem doesn't pass through a repeater
+static void test_tscc_refuses_conventional(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.access_wait_ms = 1000;
+	// The TSCC on the channel's slot: denied at once, not after the busy wait
+	setup_repeater(&c);
+	for (int i = 0; i < 4; i++) {
+		rx_tscc_aloha(1, 1, DMR_CSBKO_C_ALOHA);
+		run_ms(60);
+	}
+	CHECK(V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED && sim.tx_begins == 0);
+	dmr_call_ptt(false);
+	run_ms(100);
+
+	// The other slot (the field report: TS2 on a carrier whose TS1 is the TSCC): only the short LC tells
+	c.ts = 2;
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(60);
+	CHECK(V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED && sim.tx_begins == 0);
+	dmr_call_ptt(false);
+	run_ms(100);
+	// A payload channel's carrier too
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_P_SYS_PARMS);
+	run_ms(60);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED);
+	dmr_call_ptt(false);
+	run_ms(100);
+	// A bad CRC names nothing
+	setup_repeater(&c);
+	uint32_t bad = ((uint32_t)DMR_SLCO_C_SYS_PARMS << 24) | 0x123456u;
+	sim_short_lc(bad, (uint8_t)(dmrShortLcCrc8(bad) ^ 1u));
+	run_ms(60);
+	CHECK(!V()->tscc);
+
+	// A conventional repeater's short LC and CSBKs refuse nothing
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_ACTIVITY);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_PREAMBLE);
+	run_ms(60);
+	CHECK(!V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(300);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+	// ... nor does a new short LC of a conventional carrier after a trunked one
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(30);
+	rx_short_lc(DMR_SLCO_NULL);
+	run_ms(30);
+	CHECK(!V()->tscc);
+
+	// The carrier's state goes with the channel: another frequency is another carrier
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(60);
+	CHECK(V()->tscc);
+	dmr_call_moved();
+	run_ms(20);
+	CHECK(!V()->tscc);
+	// ... and with the outbound: the short LC holds only while the repeater is up
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(60);
+	CHECK(V()->tscc);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 60);
+	CHECK(!V()->tscc);
+
+	// The PDUs hold it DMR_CALL_TSCC_HOLD_MS. Polite to own color code: another color code's TSCC doesn't count
+	c.ts = 1;
+	setup_repeater(&c);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_C_BCAST);
+	run_ms(DMR_CALL_TSCC_HOLD_MS - 100);
+	CHECK(V()->tscc);
+	run_ms(200);
+	CHECK(!V()->tscc);
+	rx_tscc_aloha(2, 1, DMR_CSBKO_C_ALOHA);
+	run_ms(20);
+	CHECK(!V()->tscc);
+
+	// The trunked system's own channel: its control channel is no reason to refuse
+	c.trunked = true;
+	setup_repeater(&c);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_C_ALOHA);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(20);
+	CHECK(!V()->tscc);
+	c.trunked = false;
+
+	// Impolite access (an emergency) transmits regardless, as the standard has it
+	c.access = DMR_ACCESS_IMPOLITE;
+	setup_repeater(&c);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_C_ALOHA);
+	run_ms(20);
+	CHECK(V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(300);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Direct mode on the TSCC's frequency hears it too
+	c.access = DMR_ACCESS_POLITE_CC;
+	setup(&c);
+	rx_tscc_aloha(1, 0, DMR_CSBKO_C_ALOHA);
+	run_ms(20);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED && sim.tx_begins == 0);
+	dmr_call_ptt(false);
+	run_ms(100);
 }
 
 static void test_rmo_polite_cc_over_data(void)
@@ -6808,6 +6964,7 @@ int main(void)
 	test_cach_ticks_other_cc();
 	test_rmo_data_after_listened_over();
 	test_rmo_polite_cc_over_data();
+	test_tscc_refuses_conventional();
 	test_rmo_start_stalled();
 	test_rx_call();
 	test_reply_window_uptime();
