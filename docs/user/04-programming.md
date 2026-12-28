@@ -268,6 +268,29 @@ Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Usin
 There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
 never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
 
+### dPMR
+
+Pick **dPMR** in the channel form's **Mode** on a radio built with dPMR. Using it on the radio, and what it is:
+[Channels, zones and the VFO](07-channels-zones-vfo.md#dpmr). A dPMR channel has no contact: its addresses are its
+own fields.
+
+**dPMR channel:**
+
+| Field | Meaning |
+|---|---|
+| Channel code | 0 to 63. Blank: the radio works it out from the frequency, as dPMR radios do |
+| Addressing | Common ID: every radio with the same Common ID talks together, as dPMR446 radios do out of the box. 24-bit addresses: each radio has its own number |
+| Common ID | 1 to 254. 255 calls every Common ID |
+| Call ID | The number PTT calls: seven digits, with `*` in the last four places for a talkgroup (123456*). Blank calls every station |
+| Own ID | This radio's number on the channel, seven digits. Blank: the radio's dPMR ID |
+| Squelch | By ID: calls for you. Channel code only: every call with the channel code |
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| dPMR ID | This radio's own dPMR number, seven digits. Blank: the last seven digits of the DMR ID |
+
 ### Files
 
 **Open File** takes:

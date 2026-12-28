@@ -38,6 +38,7 @@ Past bugs, one page per subsystem: [gotchas.md](gotchas.md). Contributors read [
 | Spec | Covers |
 |---|---|
 | [ysf.md](ysf.md) | YSF (C4FM) in RadioFoundry: DN calls, the radio core, the radio ID, rooms |
+| [dpmr.md](dpmr.md) | dPMR peer to peer voice (ETSI TS 102 490): frames, FEC, the call layer, the engine, what is unconfirmed |
 | [ysf-air.md](ysf-air.md) | YSF on the air: every data type (DN, VW, V/D mode 1, data), the standard and what was measured |
 | [ysf-app.md](ysf-app.md) | What YSF carries: the voice codecs, positions, Group Monitor, text messages, rooms |
 
