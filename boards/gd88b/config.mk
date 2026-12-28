@@ -83,15 +83,11 @@ BOARD_NOT_WRITTEN += AIR_RX_ADAPT	# the soft modem's receive options: for a mode
 $(foreach f,$(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN),$(eval CONFIG_$(f) ?= n))
 # The receiver is the board: FM always (a configuration without DMR is still a receiver)
 BOARD_REQUIRED := FM
-# With DMR: the platform's linker script with the codec window at the top of SRAM and the modem SRAM table window
-# (memory.ld) and its codec host (profile ids gd88b-<version>). Without DMR: A's FM-only script (the same layout)
+# The platform's linker script with the codec window at the top of SRAM and the modem SRAM table window (memory.ld),
+# with or without DMR. With DMR: its codec host (profile ids gd88b-<version>)
+MCU_DEFS += -DHRC_STUB_BASE=0x00045000u -DHRC_STUB_SIZE=0x00013000u
 ifeq ($(CONFIG_DMR),y)
-MCU_DEFS += -DHRC_STUB_BASE=0x00045000u -DHRC_STUB_SIZE=0x00013000u
 MCU_DEFS += -DHRC7000_RX_NEXT_SLOT_XOR=0u
-else
-LDSCRIPT := boards/gd88/fm_only.ld
-CPU_RAM_SECTION :=
-MCU_DEFS += -DHRC_STUB_BASE=0x00045000u -DHRC_STUB_SIZE=0x00013000u
 endif
 # No transmitter of its own for the user: the shared radio code refuses tx() in FM. In DMR it keys its own chip per
 # burst as A's second transmitter (core/rx2/rx2_dmr.h: an SFR's repeat while A receives)

@@ -175,6 +175,8 @@ enum {
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
+// A trunked channel: its system sets the slot and color code, so their tiles are off
+bool ui_quick_trunked(const radio_view_t *v);
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 

@@ -48,7 +48,8 @@ function page(model, task = "install", extra = {}, more = {}) {
 	const S = { radio: RADIO, task, sim: true, fakeAnytone: new FakeAnytone({ model }), forward: (b) => fwd.push(b), ...extra };
 	const done = { next: 0, flashes: [] };
 	ui.init({ S, fb: () => FB, next: () => { done.next++; }, reset() {}, errorText: (e) => String(e?.message || e),
-		flashStarted: (w) => { done.flashes.push(w); return w; }, flashFinished: async () => {}, flashMark: () => {}, ...more });
+		flashStarted: (w) => { done.flashes.push(w); return w; }, flashFinished: async () => {}, flashMark: () => {},
+		whileWriting: async (run) => { done.writes = (done.writes || 0) + 1; return run(); }, ...more });
 	return { S, fwd, done, last: () => fwd.at(-1) };
 }
 const press = async (btn) => { for (const f of btn.listeners.click || []) await f({ preventDefault() {} }); await sleep(30); };

@@ -18,6 +18,7 @@
 
 // --- Registers (byte offsets from HRC7000_REG_BASE) ---
 #define C7_SYS_SOFT_RSTN	0x000u
+#define C7_SOFT_PROTOCOL	(1u << 0)	// protocol_soft_rstn
 #define C7_DAC_CONTROL		0x070u
 #define C7_ADC_CONTROL		0x074u
 #define C7_AUDIO_CONTROL	0x080u
@@ -161,10 +162,12 @@ typedef struct {
 	bool tone_on;
 	bool tail_mic_off : 1;		// the sub-audio tail muted the microphone (radio task, as tone_dcs)
 	bool tone_dcs : 1;		// DCS was on before the tone (hrc7000_tx_pair): back on after it
+	bool ctcss_back : 1;		// CTCSS was sent before: hrc7000_fm_idle() turns its bit on again (8.2)
 	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (SUBAUDIO_DEV_NARROW, set by power_on_init)
 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
 	uint8_t tx_pre_on;		// here, in the padding before the pointers: no RAM of its own
+	bool rx_settles;		// the board's RF chip settles after each of our DMR bursts (BOARD_RX_SETTLES)
 	bool air_tx;			// an air interface transmission: the chip's tx_pre_on instead (hrc7000_air_tx_pre_on)
 	// Interrupts off around the AUDIO_CONTROL shadow's read-modify-write (hrc7000_set_crit); NULL = none
 	uint32_t (*crit_enter)(void);
@@ -221,6 +224,9 @@ static inline uint32_t hrc7000_mod_bias_dc(uint8_t tx_center, uint16_t modcal)
 // FM (WORK_MODE 0x80) with every DMR register written once, the modem system interrupts enabled at the chip and
 // mic_gain (0..42 dB) in GCR_ADCL
 void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db);
+// The protocol layer's reset bit toggled and put back: clears a voice call the chip still holds (modem-hrc7000.md 5.2).
+// The registers keep their values
+void hrc7000_protocol_reset(hrc7000_t *d);
 // The RF TX interrupt's lead (rf_tx_lead), written to RF_CONTROL at once. Call it after power_on_init, which writes the
 // stored lead again. A plain field write after power_on_init never reached the chip on one board
 void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead);
@@ -283,14 +289,14 @@ uint32_t hrc7000_user_ctcss(uint16_t hz_x10);
 
 typedef enum { HRC7000_TONE_NONE, HRC7000_TONE_CTCSS, HRC7000_TONE_DCS, HRC7000_TONE_DCS_INV } hrc7000_tone_t;
 // TX and RX sub-audio; value = Hz x 10 for CTCSS, the 9-bit code for DCS (octal digits as written: 023 -> 19). Set the
-// TX tone before hrc7000_fm_tx(): the modem takes the DCS code when FM_PTT goes on
+// TX tone before hrc7000_fm_tx(): the modem takes the DCS code when FM_PTT goes on. Don't clear CTCSS as a transmission
+// ends (receive doesn't need it off): the modem is still ending the tone, and its FM receive copy stops (8.2).
+// Cleared for a transmission without a tone, it is on again after hrc7000_fm_idle()
 void hrc7000_set_subtone(hrc7000_t *d, bool tx, hrc7000_tone_t type, uint16_t value);
 // The DCS turn-off tail (8.2), while transmitting DCS with the RF still keyed: on drops FM_PTT, and the modem sends the
 // 134.4 Hz turn-off tone (FM_MOD b9) before its modulation stops; off raises FM_PTT again, back to the code. False
 // without DCS (nothing written)
 bool hrc7000_tx_tail(hrc7000_t *d, bool on);
-// The received tone or code matches (FM_DECODE_FLAG2 b0 CTCSS / b1 CDCSS); true when no RX tone is set
-bool hrc7000_subtone_ok(hrc7000_t *d);
 // A single FM TX tone instead of the microphone (8.3): DTMF digit "1" with both of its tones at hz, at the DTMF
 // deviation dev (SUBVOICE_COEF b15:8, which the sub-audio shares while the tone plays). hz = 0: the microphone, the
 // sub-audio deviation and the default DTMF steps back. tx_tone_key: the tone off (a silent carrier) and on again

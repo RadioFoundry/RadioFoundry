@@ -41,6 +41,15 @@ bit or more a frame however strong the signal (a repeater's continuous carrier h
 frames and at most BITS_STRONG corrected a frame at every level. A level the bench can't bring the radio near is left
 out, and the test skips when none is reached (a bench coupled too loosely for strong signals).
 
+test_dmr_audio_rx_strong_peer: a second radio (--strong-peer-port) a few meters away sends the voice test signal as one
+PEER_S call at its lowest power, the call the radio plays, as from a nearby simplex radio. An SDR bench seldom reaches
+such levels at the radio. A receiver whose gain or frequency control runs off on the bursts plays the first second, then
+its signal strength falls by tens of dB and the call is lost. Pass: the radio reads PEER_STRONG_DBM or more in the call
+(else it fails: move the peer closer), plays the call with at least 95 % of the frames sent decoded without error and
+its audio peak at least PEAK_MIN (a radio whose modem plays the voice: 95 % of the voice bursts), and the signal
+strength in the call's second half stays within PEER_FALL_DB of its first second. Opt-in: skips without
+--strong-peer-port, or when the peer's TX inhibit is on or it can't send the voice test signal.
+
 test_dmr_audio_rx_offset_wide: the same call with the bench carrier OFFSET_WIDE_HZ below and above the channel at
 RSSI_DBM, as from a handheld or repeater that far off frequency, and the pass criteria of test_dmr_audio_rx. They are
 loose on purpose: a receiver whose window is centered on its channel has room to spare there, and one tuned off center
@@ -62,13 +71,14 @@ test_dmr_audio_rx: the radio's own decoder must find audio in what it sent (rx_p
 the board delivered during the over (voice.tx_mic_peak) is printed: with a speaker-mic cable that cuts the mic it is
 0, and that alone doesn't fail. The test signal is turned off in a finally block (it is RAM only).
 """
+import contextlib
 import os
 import time
 import warnings
 
 import pytest
 
-from rfoundry_hil import counter_deltas, skip, speech_file
+from rfoundry_hil import DebugLinkError, counter_deltas, skip, speech_file
 from hil_config import rig
 
 PRIME = 3                   # AMBE_VOICE_PRIME in core/dmr/ambe/ambeVoice.h
@@ -86,6 +96,9 @@ DEV_LOW, DEV_HIGH = 0.85, 1.15  # transmitters 15 % under and over the standard'
 RSSI_DBM = -100             # the level the deviation and wide offset tests aim for: some 20 dB over the sensitivity of a DMR radio
 BITS_DEV = 0.8              # FEC corrections a frame near sensitivity: 0.6 or less inside the window, 1-1.5 past its edge
 STRONG_DBM = (-75, -55)     # strong simplex signals at the radio
+PEER_STRONG_DBM = -40       # the peer test's level at the radio: a radio a few meters away at its lowest power
+PEER_S = 8.0                # the peer's call
+PEER_FALL_DB = 12           # the signal strength's fall in a steady call, first second to second half, at most
 BITS_STRONG = 0.2           # a settled AGC: 0.01 or less a frame; a slow one 1-1.5 (DM-1701)
 EXTRA_BURSTS = 3            # modem-voice radios: bursts counted past those sent (80 of 78 seen at -2500 Hz, -103 dBm)
 STATS_KEYS = ("voice.rx_peak", "voice.rx_repeats", "voice.tx_repeats", "voice.tx_mic_peak", "voice.tx_test")
@@ -182,6 +195,14 @@ def check_bursts(d, sent, what, min_in):
     if bursts > want + EXTRA_BURSTS:
         bad.append(f"{what}: voice bursts {bursts}, {want} sent: the call's end missed?")
     return bad
+
+
+def _bench_lease(request):
+    """A bench lease when an SDR bench is configured (the peer transmits on a frequency it may be watching), else
+    nothing: the peer test needs no bench, but a configured one must answer."""
+    if not request.config.getoption("--bench-api"):
+        return contextlib.nullcontext()
+    return request.getfixturevalue("sdr_bench").lease()     # one that doesn't answer stops the run (RigError)
 
 
 def heard(stats):
@@ -368,6 +389,112 @@ def test_dmr_audio_rx_strong(radio, sdr_bench, pytestconfig):
         assert not bad, "; ".join(bad)
     finally:
         sdr_bench.power_dbm = saved
+
+
+@pytest.mark.rf
+@pytest.mark.strong_peer
+@pytest.mark.feature("dmr_voice", optional=True)
+def test_dmr_audio_rx_strong_peer(radio, pytestconfig, request):
+    peer_port = pytestconfig.getoption("--strong-peer-port")
+    if not peer_port:
+        skip("opt_in", "DMR RX STRONG PEER NOT CHECKED: needs a second radio a few meters away (--strong-peer-port)")
+    from rfoundry_hil import Radio
+    from hil_config import tx_allowed
+    freq, cc, dst, private, _ = dmr_channel(radio, pytestconfig, modem_ok=True)
+    if not tx_allowed(pytestconfig, freq):
+        pytest.fail(f"{freq} MHz is not one of the rig's transmit frequencies (tx_mhz): the peer can't send there")
+    modem = radio.view(["dmr"]).get("dmr.modem_voice") == "1"
+    peer = Radio(peer_port)
+    try:
+        p = peer.view(["dmr", "dmr_stats", "radio_set"])
+        if p.get("set.tx_inhibit", "0") != "0":
+            skip("state", "DMR RX STRONG PEER NOT CHECKED: the peer's TX inhibit is on (set.tx_inhibit=1)")
+        if p.get("dmr.modem_voice") == "1" or p.get("dmr.codec") != "1" or "voice.tx_test" not in p:
+            skip("state", "DMR RX STRONG PEER NOT CHECKED: the peer can't send the voice test signal (its modem plays "
+                          "the voice, no vocoder merged, or an older build)")
+        snap = peer.snapshot()
+        try:
+            _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem)
+        finally:
+            for step in (lambda: peer.link.ptt(False), lambda: peer.link.voice_test(False),
+                         peer.tx_gate_end, lambda: peer.restore(snap), peer.dmr_vfo_put_back):
+                with contextlib.suppress(Exception):
+                    step()
+    finally:
+        peer.close()
+
+
+def _strong_peer_call(radio, peer, request, freq, cc, dst, private, modem):
+    """test_dmr_audio_rx_strong_peer's call and checks"""
+    peer.go_home()
+    peer.dmr_vfo(round(freq * 1e6), cc, tg=dst, private=private, note="DMR RX STRONG PEER NOT CHECKED: ")
+    peer.lowest_power(absolute=True)
+    peer.tx_gate(True)
+    peer.link.voice_test(True)
+    assert peer.view(["dmr"]).get("voice.tx_test") == "1", "the peer's voice test signal didn't turn on"
+    quiet(radio)
+    radio.reset_counters()
+    _, before = radio.counters()
+    _, p_before = peer.counters()
+    samples = []                        # (seconds since the radio first heard the call, RSSI dBm)
+    with _bench_lease(request):
+        t0 = time.monotonic()
+        heard_at = None
+        try:
+            peer.link.ptt(True)
+        except DebugLinkError as e:     # a key-up can lose the reply on a cable line shared with the PTT: keyed anyway
+            if e.status is not None:    # a refusal, not a lost reply
+                raise
+        try:
+            while time.monotonic() - t0 < PEER_S:
+                time.sleep(0.2)
+                c = radio.core()
+                if heard_at is None and c.get("state") == "rx":
+                    heard_at = time.monotonic()
+                if heard_at is not None:
+                    if "rssi_dbm" not in c:
+                        pytest.fail("the radio's core view has no rssi_dbm (an older build?)")
+                    samples.append((time.monotonic() - heard_at, int(c["rssi_dbm"])))
+        finally:
+            with contextlib.suppress(DebugLinkError):
+                peer.link.ptt(False)
+        peer.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="the peer's TX ended")
+    time.sleep(2.0)                     # playback drains
+    _, after = radio.counters()
+    _, p_after = peer.counters()
+    keys = ["voice.rx_in", "voice.rx_bad", "call.rx_calls", "call.rx_calls_played", "call.rx_voice_bursts"]
+    d = counter_deltas(before, after, keys)
+    sent = counter_deltas(p_before, p_after, ["voice.tx_frames"])["voice.tx_frames"]
+    first = [r for t, r in samples if t <= 1.0]
+    late = sorted(r for t, r in samples if t >= (PEER_S - 1.0) / 2)
+    print(f"peer sent {sent} frames; radio {d}; RSSI {samples}")
+    if sent < 30 * (PEER_S - 1.0):
+        pytest.fail(f"the peer sent {sent} frames, not a call of {PEER_S:g} s")
+    if not first:
+        pytest.fail(f"the radio never heard the peer's call: {d}")
+    top = max(first)
+    if top < PEER_STRONG_DBM:
+        pytest.fail(f"DMR RX STRONG PEER NOT REACHED: the radio reads {top} dBm at most, under {PEER_STRONG_DBM} "
+                    "dBm. Move the peer closer: a weaker signal can't show this fault")
+    what = f"the peer's call at {top} dBm"
+    bad = []
+    if modem:
+        bad += check_bursts(d, sent, what, 0.95)
+    else:
+        if d["call.rx_calls_played"] != 1:
+            bad.append(f"{what}: {d['call.rx_calls_played']} calls played of {d['call.rx_calls']} heard (one expected)")
+        good = d["voice.rx_in"] - d["voice.rx_bad"]
+        if good < 0.95 * sent:
+            bad.append(f"{what}: good frames into the voice layer {good} of {sent} sent (at least 95 %)")
+        peak = int(after.get("voice.rx_peak", 0))
+        if peak < PEAK_MIN:
+            bad.append(f"{what}: decoded audio peaks at {peak} < {PEAK_MIN}: silent output")
+    if not late:
+        bad.append(f"{what}: no signal strength reading in the call's second half (heard {samples[0][0]:.1f} s late?)")
+    elif late[len(late) // 2] < top - PEER_FALL_DB:
+        bad.append(f"{what}: the signal strength fell to {late[len(late) // 2]} dBm in the call's second half "
+                   f"(more than {PEER_FALL_DB} dB): the receiver's gain or frequency ran off")
+    assert not bad, "; ".join(bad)
 
 
 @pytest.mark.rf

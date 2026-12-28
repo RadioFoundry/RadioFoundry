@@ -624,7 +624,7 @@ static void test_gpio_status(void)
 // --- Jobs ---
 
 static const rfbus_regval_t job_band[] = { { 0x53, 0x773F }, { 0x43, 0x1A40 } };
-static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x09EE, 0x9826, 0x25, NULL };
+static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x9826, 0x09EE, 0x25, NULL };
 
 static void test_jobs(void)
 {
@@ -637,13 +637,13 @@ static void test_jobs(void)
 	superhet_rx_t r = { 49950000u, SUPERHET_TONE_NONE, 0, true, false, true, 0x52 };
 	wx4818n_rx_run(&c, &job_board, &r);
 	CHECK(f.log[0].reg == 0x56 && f.log[0].val == 0);
-	CHECK(f.regs[0x69] == (uint16_t)(49950000u >> 16) && f.regs[0x48] == 0x9826 && f.regs[0x49] == 0x52);
+	CHECK(f.regs[0x69] == (uint16_t)(49950000u >> 16) && f.regs[0x48] == 0x09EE && f.regs[0x49] == 0x52);
 	CHECK(f.regs[0x2A] == 0x108C && f.regs[0x29] == WX4818N_POL_INVERTED && f.regs[0x56] == WX4818N_RUN_RX);
 	// Analog: the normal polarity whatever the plan, the channel's 0x48 by bandwidth, the gain code as the squelch
 	f.n = 0;
 	superhet_rx_t ra = { 49950000u, SUPERHET_TONE_CTCSS, 1000, false, true, true, 0x60 };
 	wx4818n_rx_run(&c, &job_board, &ra);
-	CHECK(f.regs[0x29] == WX4818N_POL_NORMAL && f.regs[0x48] == 0x09EE && f.regs[0x2A] == 0x1081);
+	CHECK(f.regs[0x29] == WX4818N_POL_NORMAL && f.regs[0x48] == 0x9826 && f.regs[0x2A] == 0x1081);
 	bool sq = false;
 	for (int i = 0; i < f.n; i++) {
 		sq |= f.log[i].reg == WX4818N_REG_SQ && f.log[i].val == 0x60;
@@ -665,7 +665,7 @@ static void test_jobs(void)
 	f.n = 0;
 	superhet_tx_t d = { 446000000u, 446000000u, SUPERHET_TONE_NONE, 0, true, true, 0x41, 0x2C, 0x33, 4, 0x1E };
 	wx4818n_tx_run(&c, &job_board, &d);
-	CHECK(f.regs[WX4818N_REG_DRIVE] == 0 && f.regs[0x48] == 0x9826 && f.regs[0x2B] == 0xF08D);
+	CHECK(f.regs[WX4818N_REG_DRIVE] == 0 && f.regs[0x48] == 0x09EE && f.regs[0x2B] == 0xF08D);
 	CHECK(f.regs[WX4818N_REG_MIC] == 0xA3E0 && f.regs[0x56] == WX4818N_RUN_TX);
 
 	// The factory's own 16-bit transmit words (the chip's calibration block) replace the calibration bytes: drive by

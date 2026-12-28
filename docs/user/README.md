@@ -9,7 +9,8 @@ and display, and what has been checked on each. Each release also carries this m
 
 Start on the web site, [radiofoundry.org](https://radiofoundry.org): the **web installer** installs, updates, backs up
 and restores a radio, and the **Codeplug Editor** edits channels, zones and contacts. Both run in a Chromium browser.
-The chapters below name the command line tools as alternatives.
+Firefox 151 or later on a computer also installs radios without a USB bootloader. The chapters below name the command
+line tools as alternatives.
 
 <img src="../ux/screens/160x120i5/home_dmr.png" width="200" alt="Home screen on a DMR channel">
 <img src="../ux/screens/160x120i5/quick_dmr.png" width="200" alt="Quick settings">
