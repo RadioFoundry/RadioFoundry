@@ -1521,7 +1521,7 @@ static void lc_post_access(hrc6000_dmr_t *e)
 	if (!p2_read(e, 0x00, lc, sizeof(lc))) {
 		return;		// being rewritten: nothing to learn from this interrupt
 	}
-	if (e->cap_pending && lc_in_reception(e)) {
+	if (e->cap_pending) {
 		cap_settled(e, lc);
 		return;
 	}
@@ -1789,7 +1789,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		dmr_emb_result_t tap = tr_emb_take(e, s->voice_index, b->lc);
 		if (tap == DMR_EMB_LC) {
 			// The tick reads take the locked slot's bursts only; the HR_C6000's areas aren't per slot
-			b->lc_valid = hrc_voice_at_ticks(e->dev) || lc_slot_ok(e, ts, b->lc, false);
+			b->lc_valid = hrc_voice_at_ticks(e->dev) || lc_slot_ok(e, ts, b->lc, true);
 			// An alias or GPS block leaves the look open: the A reread trusts page 2 only after a good F
 			e->f_crc_bad = !dmr_lc_is_voice(b->lc) && !s->crc_ok;
 			e->f_whole = e->voice_since_start >= 6u;
@@ -2875,6 +2875,7 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	txq_flush(e);
 	e->tick = 0;
+	e->chan_tick = 0;
 	e->seen_tick = UINT32_MAX;
 	seq_forget(e);
 	e->timing = false;
