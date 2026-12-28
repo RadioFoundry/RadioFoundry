@@ -4,7 +4,8 @@
 # Satellite Tracking
 
 Satellite tracking uses TLE records installed from a computer. The radio does not download orbital data. The optional
-`CONFIG_SATELLITE_TLE` feature requires a board build with dedicated satellite storage and debug link support.
+`CONFIG_SATELLITE_TLE` feature requires a radio with a display, and a board build with dedicated satellite storage and
+debug link support.
 
 ## Install orbital data
 
@@ -19,10 +20,13 @@ or browse for a TLE file, then choose up to 10 FM satellites by name. Non-FM obj
 AO-91 start selected when present. Search does not clear checked selections. The page refreshes the AMSAT bulletin
 before each push or bundle download; a selected file is used as supplied. A push replaces checked satellites' existing
 TLEs and verifies their epochs. The page can push directly over USB/serial or create a JSON bundle for the PC utility.
-Direct push requires a supported browser and a secure context (HTTPS or localhost).
+Direct push requires a supported browser and a secure context (HTTPS or localhost). If the browser's list doesn't show
+your cable, close the list and choose **Show All Serial Ports**.
 After an install or update, the web flasher offers this page when the installed build reports satellite support.
 
-Install only the catalog IDs you choose. Repeat `--id` or separate IDs with commas:
+Install only the catalog IDs you choose. Repeat `--id` or separate IDs with commas. Newer satellites have six-digit
+numbers, which TLE files write in the Alpha-5 form (`A1101` for 101101); either form works with `--id`. `fetch` can't
+get those from CelesTrak, which has no TLEs for them, so use `sync`:
 
 ```sh
 python tools/satellite_tle.py sync --source amsat --id 25544,43017
@@ -61,7 +65,9 @@ python tools/satellite_tle.py profiles --id 25544,27607,43017
 
 The PC utility requires protocol v4 or later for replacement. Schema-v3 frequency bundles require protocol v5.
 Protocol v5 supports up to four selected frequency profiles;
-protocol v6 supports the full ten. Profile-only ID changes require protocol v3 or newer.
+protocol v6 supports the full ten. Profile-only ID changes require protocol v3 or newer. Catalog numbers above 99999
+(Alpha-5) require protocol v8: on older firmware the utility and the site refuse the selection before writing
+anything; update the radio's firmware first.
 
 ## Enter a TLE on the radio
 
@@ -109,7 +115,11 @@ the normal 67.0 Hz profile tone, and the arm signal is never sent automatically 
 The radio retains one pass at a time: the upcoming pass becomes current at AOS, then tracking rolls forward to the next
 pass after LOS. A missing position, altitude, valid UTC, unavailable record or stale TLE leaves the session unavailable
 and does not apply a correction. The radio restores ordinary channel frequencies when tracking stops, the channel/VFO
-context changes, scan or hotspot mode starts, or required inputs become invalid.
+context changes, scan, dual watch or hotspot mode starts, or required inputs become invalid.
+
+If tracking cannot start, the Tracking row shows the reason: `No frequencies` when the radio holds no frequency
+profile for that satellite (add one from the site), and `Scan on`, `Dual watch on` or `Hotspot on` when that mode must
+be turned off first.
 
 Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
 the previous channel or VFO settings; leaving the screen shows a "Tracking stopped" notice. Opening the TLE editor or

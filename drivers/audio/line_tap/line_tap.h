@@ -28,6 +28,7 @@ typedef struct {
 	bool (*air_keyed)(void);	// the core's tx() keyed the transmitter for the air path
 	bool (*afsk_line)(bool on);	// APRS: the line input into the modulator, and back; false refuses
 	uint8_t afsk_amp;		// APRS's tones' peak at the core's level 50, in level steps
+	bool pcm_preemph;		// PCM voice: the line input has no pre-emphasis of its own, so add it
 	uint16_t dark_ms;		// the PA's dark time after an air key-up
 	void (*pa_on)(uint16_t level);
 	uint32_t (*lock)(void);		// masks every context that calls the PA functions
@@ -37,6 +38,8 @@ typedef struct {
 void line_tap_setup(const line_tap_cfg_t *c);
 // Everything off: the samples stopped, the pin back to analog
 void line_tap_stop(void);
+// The pin on the line's PWM (any user, until line_tap_stop): the board's beeps share the timer and leave it alone
+bool line_tap_pin_taken(void);
 // FM transmit's tones: f2 or a2 0 for one tone, both peaks 0 for a silent carrier with the phases kept. A call while
 // tones play follows on phase continuous. False while another user has the line
 bool line_tap_tones(uint16_t f1, uint8_t a1, uint16_t f2, uint8_t a2);
@@ -45,6 +48,11 @@ bool line_tap_afsk_start(const uint8_t *tones, uint16_t nbits, uint16_t baud, ui
 			 uint8_t level);
 bool line_tap_afsk_busy(void);
 void line_tap_afsk_stop(void);
+// hal_audio_tap_t.fm_tx_inject's path: pull's 8 kHz samples, 3x interpolated (line->hz must be 24 kHz), from the
+// timer's interrupt. The board has keyed FM and switched the line input in (afsk_line). VOICE adds pre-emphasis when
+// pcm_preemph; FLAT never. A sample of 256 is one level step. False while another user has the line
+bool line_tap_pcm_start(void (*pull)(int16_t *pcm, uint16_t n), bool voice);
+void line_tap_pcm_stop(void);
 // hal_baseband_t's transmit side
 bool line_tap_tx_start(void);
 uint16_t line_tap_tx_write(const int16_t *buf, uint16_t n);

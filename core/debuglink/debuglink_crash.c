@@ -37,12 +37,8 @@ size_t debuglink_cmd_crash(const uint8_t *req, uint16_t len, uint8_t *out, size_
 	}
 	if (req[0] == DL_CRASH_OP_TEST && len == 6) {
 		uint32_t token = (uint32_t)req[2] | (uint32_t)req[3] << 8 | (uint32_t)req[4] << 16 | (uint32_t)req[5] << 24;
-		if (req[1] < DL_CRASH_TEST_TRAP || req[1] > DL_CRASH_TEST_STALL) {
+		if (req[1] < DL_CRASH_TEST_TRAP || req[1] > DL_CRASH_TEST_STACK) {
 			out[0] = DL_ST_BAD_ARG;
-			return 1;
-		}
-		if ((req[1] == DL_CRASH_TEST_HANG || req[1] == DL_CRASH_TEST_STALL) && !CONFIG_WATCHDOG) {
-			out[0] = DL_ST_UNAVAILABLE;	// nothing would end the spin or the wait but a power cycle
 			return 1;
 		}
 		if (token != DL_CRASH_TOKEN || on_air()) {
@@ -73,6 +69,8 @@ void debuglink_crash_service(void)
 		for (;;) {	// the idle task stops running: the tick's hang check ends it
 		}
 	}
+	if (kind == DL_CRASH_TEST_STACK)
+		hal_crash_stack_probe();	// a guard faults here; without one, the assert below
 	if (kind == DL_CRASH_TEST_STALL) {
 		for (;;) {	// the host link's task waits for good, the idle task feeds: the stall check ends it
 			hal_delay_ms(1000);

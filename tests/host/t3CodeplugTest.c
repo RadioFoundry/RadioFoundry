@@ -311,7 +311,7 @@ static void test_talk(void)
 	      (s.cfg.tg[T3_TG_MAX - 1].flags & T3_TG_TALK) != 0 && (s.cfg.tg[0].flags & T3_TG_TALK) == 0);
 }
 
-// A control channel past the channels the radio takes (RADIO_T3_CHANS) is never hunted on: not usable, as the load
+// A control channel past the channels of the plan table (RADIO_T3_CHANS) is hunted on as any other
 static void test_chan_limit(void)
 {
 	radio_t3_setup_t s;
@@ -324,9 +324,8 @@ static void test_chan_limit(void)
 		chan(ENTRY(i), 0, false, (uint16_t)(10 + i), 461000000 + i, 462000000 + i);
 	}
 	chan(ENTRY(RADIO_T3_CHANS), 0, true, 1, 450012500, 455012500);
-	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &s));
-	chan(ENTRY(0), 0, true, 10, 461000000, 462000000);	// one among them
-	CHECK(radio_t3_usable(0) && radio_t3_load(0, &s));
+	CHECK(radio_t3_usable(0) && radio_t3_load(0, &s) && s.cfg.nctrl == 1 && s.cfg.ctrl[0].lcn == 1);	// past the table
+	CHECK(s.nchans == RADIO_T3_CHANS && s.chans[7].lcn == 17);
 }
 
 // The key (3) and when a system is usable: a control channel, and a key when its header says it needs one
@@ -462,12 +461,33 @@ static void test_refused(void)
 	CHECK(radio_t3_load(0, &s) && s.nchans == 2);
 	CHECK(codeplug_kv_set(SYS(RADIO_T3_SYSTEMS), v, sizeof v));
 	CHECK(!radio_t3_load(RADIO_T3_SYSTEMS, &s) && !radio_t3_usable(RADIO_T3_SYSTEMS));	// past the systems the radio runs
-	// More channels than the table holds: the first RADIO_T3_CHANS by entry, control channels to T3_CTRL_MAX
+	// More channels than the table holds: the first RADIO_T3_CHANS by entry; the control channels T3_CTRL_MAX at a time
 	for (uint16_t i = 0; i < 12; i++) {
 		chan(ENTRY(0x20 + i), 0, true, (uint16_t)(10 + i), 461000000 + i, 462000000 + i);
 	}
 	CHECK(radio_t3_load(0, &s) && s.nchans == RADIO_T3_CHANS && s.cfg.nctrl == T3_CTRL_MAX);
 	CHECK(s.chans[0].lcn == 2 && s.chans[1].lcn == 1 && s.chans[2].lcn == 10 && s.cfg.ctrl[1].lcn == 10);
+	uint16_t want[16];
+	uint8_t nwant = 0, got = 0;
+	want[nwant++] = s.cfg.ctrl[0].lcn;
+	for (uint16_t i = 0; i < 12; i++) {
+		want[nwant++] = (uint16_t)(10 + i);
+	}
+	bool first = false, order = true;
+	for (unsigned lists = 0; !first && lists < 8; lists++) {
+		for (uint8_t i = 0; i < s.cfg.nctrl; i++, got++) {
+			order = order && got < nwant && s.cfg.ctrl[i].lcn == want[got];
+		}
+		first = radio_t3_next_ctrl(&s);
+	}
+	CHECK(first && order && got == nwant && s.cfg.ctrl[0].lcn == want[0] && s.cfg.nctrl == T3_CTRL_MAX);
+	CHECK(s.nchans == RADIO_T3_CHANS && s.chans[2].lcn == 10);		// the plan's table stays
+	// Control channels after all the table's: the system is usable
+	for (uint16_t i = 0; i < 12; i++) {
+		chan(ENTRY(0x20 + i), 0, i == 11, (uint16_t)(10 + i), 461000000 + i, 462000000 + i);
+	}
+	CHECK(codeplug_kv_set(ENTRY(1), shortc, sizeof shortc));
+	CHECK(radio_t3_load(0, &s) && radio_t3_usable(0) && s.cfg.nctrl == 1 && s.cfg.ctrl[0].lcn == 21 && s.ctrl_next == 0);
 }
 
 static size_t cpkv(uint8_t op, uint16_t key, uint16_t off, const void *data, uint8_t n, uint8_t *out)

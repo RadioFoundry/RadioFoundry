@@ -5,7 +5,8 @@
 
 // SCT3288: start the application in the chip's flash (boot ROM command; whether the chip starts it by itself is
 // still open, modem-sct.md 9)
-static const uint8_t rom_start[6] = { 0x74, 0xA9, 0x01, 0x00, 0x01, 0x00 };
+// The boot ROM's start command: 74 A9 01, then the image's flash address / 256, big-endian, and a 0
+#define SCT_APP_MAIN	0x000100u
 
 int sct_ack_code(const uint8_t *pkt, uint16_t len)
 {
@@ -103,9 +104,24 @@ static bool control1(const sct_host_t *h, sct_rx_t *rx, uint8_t id, const uint8_
 	return sct_host_send(h, p.buf, n) && wait_status(h, rx, id, h->now_ms() + wait_ms) == SCT_ACK_OK;
 }
 
+// Internal codec writes (CODEC_SELECT 4), each answered by an ACK_MESSAGE
+static bool int_codec(const sct_host_t *h, sct_rx_t *rx, const uint8_t (*w)[2], uint8_t n)
+{
+	for (uint8_t i = 0; i < n; i++) {
+		uint8_t p[SCT_INT_CODEC_PKT_BYTES];
+
+		sct_pkt_int_codec(p, w[i][0], w[i][1]);
+		if (!sct_host_send(h, p, sizeof(p)) || wait_ack(h, rx, h->now_ms() + CODEC_WRITE_MS) != SCT_ACK_OK)
+			return false;
+	}
+	return true;
+}
+
 static sct_boot_result_t voice_setup(const sct_host_t *h, sct_rx_t *rx, const sct_voice_t *v)
 {
 	if (v->codec != 0 && !control1(h, rx, SCT_F_CODEC_SELECT, &v->codec, 1, CODEC_SELECT_MS))
+		return SCT_BOOT_NO_VOICE;
+	if (!int_codec(h, rx, v->int_codec, v->int_codec_count))
 		return SCT_BOOT_NO_VOICE;
 	if (v->vocoder != 0 && !control1(h, rx, SCT_F_VOCODER_SEL, &v->vocoder, 1, VOCODER_SEL_MS))
 		return SCT_BOOT_NO_VOICE;
@@ -113,9 +129,11 @@ static sct_boot_result_t voice_setup(const sct_host_t *h, sct_rx_t *rx, const sc
 		const sct_field_t *f = &v->fields[i];
 
 		// A field of the wrong length makes no packet (sct_host_send refuses 0 bytes)
-		if (!control1(h, rx, f->id, f->data, f->len, FIELD_MS))
+		if (!control1(h, rx, f->id, f->data, f->len, f->id == SCT_F_VOCODER_SEL ? VOCODER_SEL_MS : FIELD_MS))
 			return SCT_BOOT_NO_VOICE;
 	}
+	if (!int_codec(h, rx, v->int_codec_after, v->int_codec_after_count))
+		return SCT_BOOT_NO_VOICE;
 	for (uint8_t i = 0; i < v->codec_count; i++) {
 		uint8_t p[SCT_CODEC_PKT_BYTES];
 
@@ -148,7 +166,10 @@ static sct_boot_result_t boot_app(const sct_host_t *h, sct_rx_t *rx, uint32_t ti
 		return SCT_BOOT_OK;
 	if (code < 0)
 		return SCT_BOOT_SILENT;
-	if (!h->write(rom_start, sizeof(rom_start), h->ctx))
+	uint32_t a = (h->app_addr != 0u ? h->app_addr : SCT_APP_MAIN) >> 8;
+	const uint8_t start[6] = { 0x74, 0xA9, 0x01, (uint8_t)(a >> 8), (uint8_t)a, 0x00 };
+
+	if (!h->write(start, sizeof(start), h->ctx))
 		return SCT_BOOT_BUS;
 	code = wait_ack(h, rx, deadline);
 	if (code == SCT_ACK_RESET_READY)
@@ -160,7 +181,16 @@ sct_boot_result_t sct_host_boot(const sct_host_t *h, sct_rx_t *rx, uint32_t time
 {
 	sct_boot_result_t r = boot_app(h, rx, timeout_ms);
 
-	if (r != SCT_BOOT_OK || h->voice == NULL)
+	if (r != SCT_BOOT_OK)
+		return r;
+	if (h->app_kick != NULL) {
+		h->app_kick(h->ctx);
+		if (wait_ack(h, rx, h->now_ms() + timeout_ms) != SCT_ACK_RESET_READY)
+			return SCT_BOOT_NO_APP;
+	}
+	if (h->app_started != NULL)
+		h->app_started(h->ctx);
+	if (h->voice == NULL)
 		return r;
 	return voice_setup(h, rx, h->voice);
 }

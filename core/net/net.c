@@ -3,6 +3,7 @@
 // The radio's own services' entry point from the host link task (see net.h): the TCP services' glue to the IP gateway
 // here, the UDP services' in net_services.c
 #include "config.h"
+#include "radio/host_tx.h"
 #if CONFIG_NET_LOCAL	// the whole file
 #include "net/net.h"
 #include "dmr/ipGateway.h"
@@ -170,11 +171,12 @@ void net_start(uint32_t salt)
 
 void net_poll(uint32_t now_ms, bool link_up)
 {
-#if CONFIG_MDNS || CONFIG_TFTP
-	net_services_poll(now_ms, link_up);
-#endif
 #if CONFIG_NET_USRP
 	usrp_net_poll(now_ms, link_up);	// unkeys and stops the audio when the link goes down
+#endif
+#if CONFIG_MDNS || CONFIG_TFTP
+	if (!radio_host_tx())
+		net_services_poll(now_ms, link_up);
 #endif
 	if (!link_up) {
 #if CONFIG_NET_TCP
@@ -186,6 +188,9 @@ void net_poll(uint32_t now_ms, bool link_up)
 		return;
 	}
 	was_up = true;
+	if (radio_host_tx()) {
+		return;	// the host's stream alone while it transmits; the gateway drops the services' requests (radio/host_tx.h)
+	}
 #if CONFIG_NET_WEBCTL
 	radio_ctl_poll(now_ms);	// zone and channel requests held back by the rate limit
 #endif
@@ -206,18 +211,22 @@ void net_poll(uint32_t now_ms, bool link_up)
 #endif
 }
 
-void net_view(dl_text_t *t)
+void net_link_view(dl_text_t *t)
 {
-	dl_text(t, "net.link_up=%u\n", was_up);
 	if ((board.netif != NULL) && (board.netif->stats != NULL)) {
 		hal_netif_stats_t s = { 0 };
 
 		board.netif->stats(&s);
-		dl_text(t, "netif.rx=%u\nnetif.rx_dropped=%u\nnetif.tx=%u\nnetif.tx_busy=%u\nnetif.reconnects=%u\n"
-			"netif.switch_fallbacks=%u\nnetif.tx_stalls=%u\n", (unsigned)s.rx_frames, (unsigned)s.rx_dropped,
+		dl_text(t, "netif.\1rx=%u\nrx_dropped=%u\ntx=%u\ntx_busy=%u\nreconnects=%u\n"
+			"switch_fallbacks=%u\ntx_stalls=%u\n", (unsigned)s.rx_frames, (unsigned)s.rx_dropped,
 			(unsigned)s.tx_frames, (unsigned)s.tx_busy, (unsigned)s.reconnects, (unsigned)s.switch_fallbacks,
 			(unsigned)s.tx_stalls);
 	}
+}
+
+void net_view(dl_text_t *t)
+{
+	dl_text(t, "net.link_up=%u\n", was_up);
 #if CONFIG_NET_KISS
 	kiss_tcp_view(t);
 #endif

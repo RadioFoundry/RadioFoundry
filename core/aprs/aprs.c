@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The APRS engine (aprs.h): the settings, the beacon triggers and the view. What a beacon is sent with is a backend's:
-// AX.25 / AFSK on FM (aprs_ax25.c, CONFIG_APRS_AFSK) and position reports over DMR (aprs_dmr.c, CONFIG_APRS_DMR);
+// AX.25 / AFSK on FM (aprs_ax25.c, CONFIG_APRS_AFSK) and position reports over DMR (aprs_dmr.c, with CONFIG_DMR);
 // either works without the other. The state and its lock are in aprs_int.h. Settings and codeplug reads take the
 // storage mutex, so they happen outside LOCK().
 #include <string.h>
@@ -42,7 +42,8 @@ void aprs_cfg_default(aprs_cfg_t *c)
 	c->rx_on = c->messaging;
 }
 
-static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 {
 	aprs_cfg_default(c);
 	if (s->aprs_stored != 1) {
@@ -63,7 +64,7 @@ static void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 	c->dmr_udt = (f2 & SETTINGS_APRS2_DMR_UDT) != 0;
 	c->to_is = (f2 & SETTINGS_APRS2_TO_IS) != 0;
 	c->mute = (f2 & SETTINGS_APRS2_MUTE) != 0;
-	c->packet = CONFIG_PACKET_TNC && (f2 & SETTINGS_APRS2_PACKET) != 0;
+	c->packet = CONFIG_PACKET_TNC && (s->cp_flags & SETTINGS_CP_PACKET) != 0;
 	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_NA;
 	c->ssid = s->aprs_ssid <= 15 ? s->aprs_ssid : APRS_SSID_DEFAULT;
 	c->freq_hz = s->aprs_freq_hz;
@@ -99,8 +100,9 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 	s->aprs_flags2 = (uint8_t)((c->igate ? SETTINGS_APRS2_IGATE : 0) | (c->igate_tx ? SETTINGS_APRS2_IGATE_TX : 0) |
 				   (c->messaging ? SETTINGS_APRS2_MESSAGING : 0) |
 				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
-				   (c->mute ? SETTINGS_APRS2_MUTE : 0) | (c->packet ? SETTINGS_APRS2_PACKET : 0) |
-				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
+				   (c->mute ? SETTINGS_APRS2_MUTE : 0) |
+				   (s->aprs_flags2 & (SETTINGS_APRS2_DMR_GPS | SETTINGS_APRS2_YSF_GPS)));
+	s->cp_flags = (uint8_t)(c->packet ? (s->cp_flags | SETTINGS_CP_PACKET) : (s->cp_flags & ~SETTINGS_CP_PACKET));
 	s->aprs_region = c->region;
 	s->aprs_ssid = c->ssid;
 	s->aprs_freq_hz = c->freq_hz;
@@ -170,9 +172,9 @@ static void reload_cfg(void)
 // The way out in use: the Send via setting where both backends are built, else the one there is
 static uint8_t via_now(void)
 {
-#if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+#if CONFIG_APRS_AFSK && CONFIG_DMR
 	return aprs_s.cfg.via;
-#elif CONFIG_APRS_DMR
+#elif CONFIG_APRS && CONFIG_DMR
 	return APRS_VIA_DMR;
 #else
 	return APRS_VIA_RF;
@@ -185,8 +187,10 @@ static bool beacon(uint8_t why, const position_fix_t *f)
 {
 	uint8_t via = via_now();
 	bool any = aprs_ax25_beacon(f, via != APRS_VIA_DMR);
-#if CONFIG_APRS_DMR
+#if CONFIG_APRS && CONFIG_DMR
 	if (via != APRS_VIA_RF) {
+		if (!aprs_s.dmr_due)
+			aprs_s.dmr_due_ms = aprs_s.now;
 		aprs_s.dmr_due = true;
 		any = true;
 	}
@@ -279,9 +283,13 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 		aprs_s.v.pos_age_s = (now_ms - f->ms) / 1000u;
 	}
 	aprs_s.v.next_s = aprs_beacon_next_s(&aprs_s.bc, &aprs_s.bcfg, &bp, now_ms);
-#if CONFIG_APRS_DMR
-	bool dmr_due = aprs_s.dmr_due;
-	aprs_s.dmr_due = false;
+#if CONFIG_APRS && CONFIG_DMR
+	// A digital beacon goes out once the radio is on its DMR channel with the call stack running. Dual watch looks at
+	// the other channel and scan hops between channels, so it waits for that up to APRS_DMR_WAIT_MS before it counts
+	// as failed, rather than being lost to whichever channel the receiver happened to be on (aprs.md 8)
+	bool dmr_due = aprs_s.dmr_due && (r->on_dmr || now_ms - aprs_s.dmr_due_ms >= APRS_DMR_WAIT_MS);
+	if (dmr_due)
+		aprs_s.dmr_due = false;
 	aprs_dmr_pos_t dp;
 	memset(&dp, 0, sizeof(dp));
 	if (dmr_due && f != NULL) {
@@ -299,7 +307,7 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 #endif
 	UNLOCK();
 
-#if CONFIG_APRS_DMR
+#if CONFIG_APRS && CONFIG_DMR
 	if (dmr_due) {
 		bool ok = r->on_dmr && aprs_dmr_send(udt, dst, r->own_dmr_id, &dp);
 		LOCK();
@@ -313,7 +321,7 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 	}
 #endif
 	aprs_ax25_push();
-#if !CONFIG_APRS_DMR
+#if !(CONFIG_APRS && CONFIG_DMR)
 	(void)r;
 #endif
 }

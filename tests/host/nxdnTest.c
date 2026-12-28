@@ -241,6 +241,7 @@ static void s_end(void *ctx) { (void)ctx; got.ends++; }
 static const nxdn_call_sink_t sink = { s_start, s_update, s_voice, s_end };
 
 static uint8_t voice[64][NXDN_EHR_BYTES];
+static uint16_t scramble_key;	// the calls made and heard: 0 clear
 
 // A call of nvoice voice frames: its symbols to tx_air
 static void make_call(const nxdn_vcall_t *v, uint8_t ran, bool rate9600, uint16_t nvoice)
@@ -251,6 +252,7 @@ static void make_call(const nxdn_vcall_t *v, uint8_t ran, bool rate9600, uint16_
 	bool ended = false;
 
 	nxdn_call_tx_begin(&t, v, ran, NXDN_DIR_INBOUND, rate9600);
+	t.scramble_key = scramble_key;
 	while (!nxdn_call_tx_done(&t)) {
 		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
 
@@ -284,12 +286,15 @@ static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t f
 {
 	static uint8_t fbuf[NXDN_FRAME_BYTES];
 	static int8_t fsoft[NXDN_FRAME_SYMS];
+	static uint8_t prior[NXDN_FRAME_BYTES];
 	static nxdn_call_rx_t c;
 	air_framer_t fr;
 
 	memset(&got, 0, sizeof got);
 	nxdn_call_rx_init(&c, ran, &sink, NULL);
+	c.scramble_key = scramble_key;
 	air_framer_init(&fr, mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
+	air_framer_prior(&fr, prior);
 	for (uint32_t at = from; at < tx_n; at += 48) {
 		uint8_t hard[12] = { 0 };
 		int8_t sv[48];
@@ -360,6 +365,21 @@ static void testCalls(void)
 		CHECK(got.starts == 1 && got.call.vcall.dst == 21, "two superframes to group 21: the call's %u", got.call.vcall.dst);
 		memcpy(&tx_air[sf_at], orig, sizeof orig);
 	}
+	// A trunked system's voice channel: the same call with every LICH marked RTCH (RF channel type 01, two bits flipped,
+	// parity unchanged) is heard as on a conventional channel
+	for (uint8_t pass = 0; pass < 2; pass++) {
+		for (uint8_t k = 0; k < 10; k++) {
+			uint32_t at = call_at + NXDN_PREAMBLE_SYMS + k * NXDN_FRAME_SYMS + NXDN_LICH_SYM;
+
+			tx_air[at] ^= 2;
+			tx_air[at + 1] ^= 2;
+		}
+		if (pass == 0) {
+			st = receive(&nxdn_air_mode, 7, 0, true);
+			CHECK(got.starts == 1 && got.ends == 1 && got.voice == 32 && voice_in_order(0, 30) && st.lich_fail == 0,
+			      "RTCH call: starts %u voice %u lich fails %u", got.starts, got.voice, st.lich_fail);
+		}
+	}
 	// RAN squelch: another RAN is never heard; RAN 0 hears every one
 	st = receive(&nxdn_air_mode, 8, 0, true);
 	CHECK(got.starts == 0 && got.voice == 0, "RAN 8 heard RAN 7: %u starts", got.starts);
@@ -427,13 +447,55 @@ static void testCalls(void)
 	       "%u bits corrected\n", got.starts, got.voice, st.lich_fail, st.sacch_fail, st.facch_fail, st.fec_bits);
 	CHECK(got.starts == 1 && got.voice == 32 && got.ends == 1 && st.fec_bits > 0, "errors: %u voice, %u ends, %u frames, held %u",
 	      got.voice, got.ends, st.frames, st.voice_held);
-	// A wrong sign in the header's FSW: the framer's fit of a 10-symbol pattern fails, so the header is missed and
-	// the call is joined late, at the first superframe whose SACCH is whole
+	// A wrong sign in the header's FSW: the framer's fit of a 10-symbol pattern fails, so the lock comes with frame
+	// 1 and the header is read from the history
 	tx_air[call_at + NXDN_PREAMBLE_SYMS + 6] ^= 2;
 	st = receive(&nxdn_air_mode, 7, 0, true);
-	printf("  header FSW with one error: starts %u, late %u, voice %u, held %u\n", got.starts, got.call.late, got.voice,
-	       st.voice_held);
-	CHECK(got.starts == 1 && got.ends == 1 && got.voice >= 16, "header FSW error: %u voice", got.voice);
+	CHECK(got.starts == 1 && got.ends == 1 && !got.call.late && got.call.have_vcall && got.call.vcall.src == 1001 &&
+	      got.voice == 32 && st.voice_held == 0, "header FSW error: late %u voice %u held %u", got.call.late, got.voice,
+	      st.voice_held);
+	// ... with its LICH and SACCH lost too: the FACCH1 still holds
+	for (uint16_t k = 0; k < NXDN_HEAD_SYMS; k += 3)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + k] ^= 2;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && !got.call.late && got.voice == 32, "header head lost: late %u voice %u", got.call.late,
+	      got.voice);
+	// ... and a FACCH1 lost as well: the other one starts the call
+	for (uint16_t k = NXDN_HEAD_SYMS; k < NXDN_HEAD_SYMS + 72; k += 2)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + k] ^= 2;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && !got.call.late && got.voice == 32, "header one FACCH1: late %u voice %u", got.call.late,
+	      got.voice);
+	// The second frame's FSW lost too: the lock comes with frame 2, and frame 1's SACCH (the superframe's first part)
+	// from the history makes the VCALL whole with frame 4, so voice plays from there
+	for (uint16_t k = 0; k < NXDN_FSW_SYMS; k += 3)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + k] ^= 2;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && got.call.late && got.call.vcall.src == 1001 && got.voice == 20 && voice_in_order(12, 2) &&
+	      st.voice_held == 8, "frames 0-1 FSW lost: late %u voice %u held %u", got.call.late, got.voice, st.voice_held);
+	for (uint16_t k = 0; k < NXDN_FSW_SYMS; k += 3)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + k] ^= 2;
+	// Without the history the same call is joined late, at the first superframe whose SACCH is whole
+	{
+		air_framer_t fr;
+		static uint8_t fbuf[NXDN_FRAME_BYTES];
+		static nxdn_call_rx_t c;
+
+		memset(&got, 0, sizeof got);
+		nxdn_call_rx_init(&c, 7, &sink, NULL);
+		air_framer_init(&fr, &nxdn_air_mode, &c.rx, fbuf, NULL, NXDN_FRAME_SYMS);
+		for (uint32_t at = 0; at < tx_n; at += 48) {
+			uint8_t hard[12] = { 0 };
+			uint16_t n = (uint16_t)(tx_n - at < 48 ? tx_n - at : 48);
+			air_chunk_t ch = { .t_us = at * 417u, .nsyms = n, .sync_at = -1, .hard = hard };
+
+			for (uint16_t i = 0; i < n; i++)
+				air_sym_put(hard, i, tx_air[at + i]);
+			air_framer_rx(&fr, &ch);
+		}
+		CHECK(got.starts == 1 && got.call.late && got.voice >= 16 && got.voice < 32, "no history: late %u voice %u",
+		      got.call.late, got.voice);
+	}
 
 	// Encrypted (AES, with VCALL_IV in place of every second superframe's VCALL in a real call; here the VCALL
 	// says so): recognized, voice not handed on
@@ -462,6 +524,128 @@ static void testCalls(void)
 	      "9600: starts %u voice %u facch fails %u", got.starts, got.voice, st.facch_fail);
 }
 
+// tx_air[at..at+n): one bit of each symbol flipped (a 4FSK symbol error to the next level)
+static void flip_syms(uint32_t at, uint16_t n, uint8_t *keep)
+{
+	memcpy(keep, &tx_air[at], n);
+	for (uint16_t i = 0; i < n; i++)
+		tx_air[at + i] ^= 2;
+}
+
+// A scrambled call (TS 1-D 5.3): every voice frame played descrambled through a lost SACCH (the superframe part is
+// carried on from the frame before), a frame whose C0 word can't be corrected held, and a corrected frame's channel
+// errors kept for the voice path (#1853)
+static void testScrambled(void)
+{
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 20, NXDN_CIPHER_SCRAMBLE, 0 };
+	nxdn_call_stats_t st;
+	uint8_t bits[AMBE_PARAM_BITS], keep[36], keep2[30], keepl[3][8];
+	ambe_fec_result_t r;
+	uint32_t f2, f3;
+
+	for (uint8_t i = 0; i < 64; i++) {
+		for (uint8_t b = 0; b < AMBE_PARAM_BITS; b++)
+			bits[b] = (uint8_t)(rng() & 1);
+		ambeFecEncode(bits, voice[i]);
+	}
+	scramble_key = 0x1234;
+	tx_n = 0;
+	noise_syms(500);
+	f2 = tx_n + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS;	// frame 2: voice 4-7, superframe part 1
+	f3 = f2 + NXDN_FRAME_SYMS;				// frame 3: voice 8-11, part 2
+	make_call(&v, 7, false, 30);
+	noise_syms(1000);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call: %u voice, %u held", got.voice, st.voice_held);
+	// Frames 1 and 2 agreed on the part, so frame 3 carries it on
+	flip_syms(f3 + NXDN_SACCH_SYM, 30, keep);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(st.sacch_fail == 1 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call, a SACCH lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
+	// Several lost in a row, across a superframe's end (frames 3 to 7: parts 2, 3, 0, 1, 2)
+	uint8_t run[4][30];
+	for (uint8_t k = 0; k < 4; k++)
+		flip_syms(f3 + (k + 1u) * NXDN_FRAME_SYMS + NXDN_SACCH_SYM, 30, run[k]);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(st.sacch_fail == 5 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call, five SACCHs lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
+	for (uint8_t k = 0; k < 4; k++)
+		memcpy(&tx_air[f3 + (k + 1u) * NXDN_FRAME_SYMS + NXDN_SACCH_SYM], run[k], 30);
+	// Frame 3 with frame 1's SACCH (part 0, a good CRC), as a damaged one that passes by chance: the part is carried on
+	memcpy(&tx_air[f3 + NXDN_SACCH_SYM], &tx_air[f2 - NXDN_FRAME_SYMS + NXDN_SACCH_SYM], 30);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(st.sacch_fail == 0 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call, a SACCH of another part: %u voice, %u held", got.voice, st.voice_held);
+	memcpy(&tx_air[f3 + NXDN_SACCH_SYM], keep, 30);
+	flip_syms(f3 + NXDN_SACCH_SYM, 30, keep);
+	// Its LICH lost as well: the frame may be no voice frame, so its voice is held
+	flip_syms(f3 + NXDN_LICH_SYM, 8, keepl[0]);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	bool known = true;
+	for (uint8_t i = 0; i < 26; i++)	// voice 0-7 and 12-29 (the call's 30, then silence)
+		known = known && !memcmp(got.frames[i], voice[i < 8 ? i : i + 4], NXDN_EHR_BYTES);
+	CHECK(got.voice == 28 && st.voice_held == 4 && known,
+	      "scrambled call, LICH and SACCH lost: %u voice, %u held", got.voice, st.voice_held);
+	memcpy(&tx_air[f3 + NXDN_LICH_SYM], keepl[0], 8);
+	memcpy(&tx_air[f3 + NXDN_SACCH_SYM], keep, 30);
+	// Only one SACCH before the failed one (frame 2): nothing confirms the part yet, so its voice is held
+	flip_syms(f2 + NXDN_SACCH_SYM, 30, keep);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.voice == 28 && st.voice_held == 4, "scrambled call, an early SACCH lost: %u voice, %u held", got.voice,
+	      st.voice_held);
+	memcpy(&tx_air[f2 + NXDN_SACCH_SYM], keep, 30);
+	// Three LICHs lost in a row: the framer refuses the third frame, which ends the call. The late entry that follows
+	// starts on frame 6, whose failed SACCH carries nothing from the first call. Whatever plays is a frame as sent
+	for (uint8_t k = 0; k < 3; k++)
+		flip_syms(f3 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_LICH_SYM, 8, keepl[k]);
+	flip_syms(f3 + 3u * NXDN_FRAME_SYMS + NXDN_SACCH_SYM, 30, keep2);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	known = true;
+	for (uint8_t i = 0; i < got.voice; i++) {
+		bool any = false;
+		for (uint8_t j = 0; j < 32; j++)
+			any = any || !memcmp(got.frames[i], voice[j], NXDN_EHR_BYTES);
+		known = known && any;
+	}
+	CHECK(known && got.starts == 2 && got.voice == 16 && st.voice_held == 12,
+	      "scrambled call, frames refused: %u starts, %u voice, %u held, all as sent %u", got.starts, got.voice,
+	      st.voice_held, known);
+	for (uint8_t k = 0; k < 3; k++)
+		memcpy(&tx_air[f3 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_LICH_SYM], keepl[k], 8);
+	memcpy(&tx_air[f3 + 3u * NXDN_FRAME_SYMS + NXDN_SACCH_SYM], keep2, 30);
+	flip_syms(f2 + NXDN_VCH_SYM(1), 36, keep);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	// Its C0 word can't be corrected: held, since a modem vocoder could play the scrambled bits as noise
+	bool rest = true;
+	for (uint8_t i = 5; i < 29; i++)
+		rest = rest && !memcmp(got.frames[i], voice[i + 1], NXDN_EHR_BYTES);
+	CHECK(got.voice == 31 && st.voice_held == 1 && voice_in_order(0, 5) && rest,
+	      "scrambled call, a voice frame lost: %u voice, %u held", got.voice, st.voice_held);
+	memcpy(&tx_air[f2 + NXDN_VCH_SYM(1)], keep, 36);
+	flip_syms(f2 + NXDN_VCH_SYM(1) + 3, 1, keep);
+	receive(&nxdn_air_mode, 7, 0, true);
+	uint8_t want[AMBE_PARAM_BITS];
+	ambeFecDecode(voice[5], want, &r);
+	ambeFecDecode(got.frames[5], bits, &r);
+	CHECK(got.voice == 32 && !r.c0_failed && r.errors == 1 && !memcmp(bits, want, sizeof bits),
+	      "scrambled call, a bit error: %u errors kept", r.errors);
+	memcpy(&tx_air[f2 + NXDN_VCH_SYM(1) + 3], keep, 1);
+	// At 9600 bit/s a FACCH1 frame alternates with a voice frame, and the part goes on through both
+	v.voice_opt = NXDN_VOICE_9600_EHR;
+	tx_n = 0;
+	noise_syms(500);
+	f2 = tx_n + NXDN_PREAMBLE_SYMS + 5 * NXDN_FRAME_SYMS;
+	make_call(&v, 7, true, 30);
+	noise_syms(1000);
+	for (uint8_t k = 0; k < 3; k++)
+		flip_syms(f2 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_SACCH_SYM, 30, run[k]);
+	st = receive(&nxdn_air_mode_9600, 7, 0, true);
+	CHECK(st.sacch_fail == 3 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call at 9600, three SACCHs lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
+	scramble_key = 0;
+}
+
 int main(void)
 {
 	testScrambler();
@@ -471,6 +655,7 @@ int main(void)
 	testVch();
 	testMessages();
 	testCalls();
+	testScrambled();
 	printf("nxdnTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

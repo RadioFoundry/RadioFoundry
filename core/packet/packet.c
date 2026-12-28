@@ -735,7 +735,7 @@ void packet_rx_stats(packet_rx_stats_t *out)
 static bool rx_by_board(void)
 {
 	const hal_afsk_t *h = board.afsk;
-	return h != NULL && h->rx_start != NULL && h->rx_read != NULL;
+	return h != NULL && h->rx_start != NULL && (h->rx_read != NULL || h->rx_frame != NULL);
 }
 
 static bool rx_by_stream(void)
@@ -846,8 +846,9 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !pk.rx_running && (!pk.rx_retry_wait || (int32_t)(now_ms - pk.rx_retry_ms) >= 0)) {
 		pk.rx_peak = 0;
-		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start
-		bool ok = afsk_demod_init(&pk.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
+		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start. A board that only
+		// decodes frames has no audio rate: the demodulator is set up all the same, and idle
+		bool ok = afsk_demod_init(&pk.demod, own && h->rx_rate_hz != 0 ? h->rx_rate_hz : 8000u, demod_frame, NULL);
 		if (ok && own) {
 			ok = h->rx_start();
 		} else if (ok) {
@@ -869,9 +870,13 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 	}
 	if (pk.rx_running && own) {
 		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
+		const uint8_t *frame;
 		uint16_t k;
-		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+		while (h->rx_read != NULL && (k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
 			packet_rx_audio(buf, k, now_ms);
+		}
+		while (h->rx_frame != NULL && (k = h->rx_frame(&frame)) != 0) {
+			packet_rx_frame(frame, k, now_ms);
 		}
 	}
 #if RFOUNDRY_APRS_TAP

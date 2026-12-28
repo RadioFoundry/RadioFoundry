@@ -170,9 +170,9 @@ const board_t board = {
 	.diag_reset = uvf_diag_reset,
 #endif
 #if CONFIG_DMR
-	.dmr = &stm32_hrc_dmr,
+	.dmr = &hrc_glue_dmr,
 #if CONFIG_AIR
-	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
+	.air = &hrc_glue_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
 	.baseband = &uvf_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &uvf_audio,

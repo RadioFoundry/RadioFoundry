@@ -11,7 +11,7 @@ import pytest
 
 @pytest.mark.feature("vfo_dmr")
 def test_vfo_dmr_settings(radio):
-    if "VFO_DMR" not in radio.features() or "VFO_FM" not in radio.features():
+    if not {"VFO", "DMR"} <= radio.features() or not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without both VFO kinds")
     radio.go_home()
     if radio.screen() == "hotspot":

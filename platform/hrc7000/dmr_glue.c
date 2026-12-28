@@ -31,6 +31,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #define DMR_TASK_STACK		512	// words: the stack's callback runs on it
@@ -162,8 +163,8 @@ static const hrc7000_dmr_ops_t ops = {
 
 #if CONFIG_AIR
 static void isr_sys(void) { if (air_on) hrc7000_air_isr_sys(AIR); else hrc7000_dmr_isr_sys(&eng); }
-static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, true); }
-static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, false); }
+static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, true); else hrc7000_dmr_isr_timeslot(&eng, true); }
+static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, false); else hrc7000_dmr_isr_timeslot(&eng, false); }
 static void isr_rftx(void) { if (air_on) hrc7000_air_isr_rftx(AIR); else hrc7000_dmr_isr_rftx(&eng); }
 #else
 static void isr_sys(void) { hrc7000_dmr_isr_sys(&eng); }
@@ -254,6 +255,7 @@ HRC_FLASHFUNC static void health(dmr_modem_health_t *h)
 #if CONFIG_DMR
 // The soft combiner (dmr-modem.md 2.2.1), about 2 KB of heap, held only while DMR runs: set and freed by this task,
 // the one that combines
+_Static_assert(sizeof(dmrSoftComb_t) <= RTOS_HEAP_DMR_SOFT, "the heap is sized for one combiner (app/rtos_heap.h)");
 static const dmrSoftHoldOps_t soft_ops = { pvPortMalloc, vPortFree, lock, unlock };
 static dmrSoftHold_t soft_hold = { &eng.soft, &soft_ops, { 0 } };
 #endif
@@ -319,7 +321,7 @@ HRC_FLASHFUNC void hrc_dmr_board_init(hrc7000_t *modem, const hrc_dmr_board_t *h
 		hrc_rfburst_init(modem, hooks->burst);
 	}
 	if (task == NULL) {
-		xTaskCreate(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
+		RTOS_TASK(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
 	}
 }
 
@@ -467,7 +469,6 @@ static int8_t tx_fill(const dmr_tx_burst_t *b) { return AIR_ON() ? -1 : hrc7000_
 static void tx_end(void) { if (!AIR_ON()) hrc7000_dmr_tx_end(&eng); }
 static void tx_abort(void) { if (!AIR_ON()) hrc7000_dmr_tx_abort(&eng); }
 static void set_embedded_lc(const uint8_t lc[9]) { if (!AIR_ON()) hrc7000_dmr_set_embedded_lc(&eng, lc); }
-static void set_burst_f(const uint8_t field[4]) { if (!AIR_ON()) hrc7000_dmr_set_burst_f(&eng, field); }
 static void set_cc_filter(int8_t cc) { if (!AIR_ON()) hrc7000_dmr_set_cc_filter(&eng, cc); }
 static bool is_transmitting(void) { return !AIR_ON() && hrc7000_dmr_is_transmitting(&eng); }
 
@@ -514,6 +515,8 @@ static bool bs_restart(uint32_t t_us, int8_t ts) { return active && hrc7000_bs_r
 
 static uint8_t bs_space(int8_t ts) { return hrc7000_bs_space(&eng, ts); }
 
+static bool bs_pending(void) { return hrc7000_bs_pending(&eng); }
+
 static void bs_stop(void)
 {
 	if (hrc7000_bs_active(&eng)) {
@@ -524,7 +527,8 @@ static void bs_stop(void)
 static bool bs_keyed(void) { return hrc7000_bs_keyed(&eng); }
 
 #define SPLIT_OPS	.now_us = split_now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, \
-			.bs_queue = bs_queue, .bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, \
+			.bs_queue = bs_queue, .bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, \
+			.bs_keyed = bs_keyed, \
 			.bs_cach = HRC7000_BS_CACH_METHOD, .bs_queue_at = bs_queue_at, .bs_restart = bs_restart, \
 			.bs_air_delay_us = HRC7000_BS_AIR_DELAY_US,
 #else
@@ -535,7 +539,7 @@ const hal_dmr_modem_t hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_listen = tx_listen, .tx_end = tx_end,
 	.tx_listen_split = tx_listen_split,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_fill = tx_fill, .health = health,
 	.tx_rate34_bad = true,	// modem-hrc7000.md 6.4
 	.tx_listen_gaps = true,	// modem-hrc7000.md 5.4
@@ -563,6 +567,9 @@ HRC_FLASHFUNC static bool air_take(void)
 	eng.evq_tail = eng.evq_head;	// what the engine left is dropped
 	air_lost.seen = 0;		// the session's stats start at 0
 	hrc7000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM, copy());
+#if HRC7000_AIR_PCM
+	AIR->tx_path = brd != NULL ? brd->tx_path : NULL;
+#endif
 	return true;	// locked
 }
 
@@ -610,6 +617,9 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
 		air_give();
 		return false;
 	}
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(p);
+	}
 	air_on = true;
 	unlock(NULL);
 	return true;
@@ -622,6 +632,9 @@ HRC_FLASHFUNC static void air_close(void)
 	}
 	lock(NULL);
 	hrc7000_air_close(AIR, active);
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(NULL);
+	}
 	air_cb = NULL;
 	air_give();
 }
@@ -665,7 +678,8 @@ static bool air_rx_counts(air_rx_counts_t *c)
 		return false;
 	}
 	*c = (air_rx_counts_t){ .halves = AIR->st.halves, .overruns = AIR->st.overruns, .chunks = AIR->st.chunks,
-				.copy_restarts = AIR->st.copy_restarts };
+				.copy_restarts = AIR->st.copy_restarts, .tx_slots = AIR->st.tx_slots,
+				.tx_underruns = AIR->st.tx_underruns, .tx_stalls = AIR->st.stalls };
 	c->lost_ms = air_lost.ms;
 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
 	hrc_irq_restore(s);
@@ -821,6 +835,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, "/", m.rx_lost);
 		put_kv(&o, "/", m.rx_stale);
 		put_kv(&o, " h", m.rx_holds);
+		put_kv(&o, " pr", m.rx_call_resets);
 		put_kv(&o, " st", m.stalls);
 		break;
 	case 5:		// last burst: CC, TS; raw RX_TYPE_INFO
@@ -900,6 +915,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " c", ss.combined);
 		put_kv(&o, " x", ss.changed);
 		put_kv(&o, " s", ss.stale);
+		put_kv(&o, " r", m.rx_settle);
 #else
 		put(&o, "soft -");
 #endif

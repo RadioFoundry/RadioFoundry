@@ -152,7 +152,7 @@ int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const ui
 	if (service_busy) {
 		return 0;
 	}
-	int count = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, group, dst, src, data, length, DMR_TYPE_RATE_1_2,
+	int count = dmrDataBuildPacket(DMR_DPF_RAW_SHORT, DMR_SAP_SHORT_DATA, group, dst, src, data, length, DMR_TYPE_RATE_1_2,
 				       preambles, svc_bursts, DMR_DATA_MAX_BURSTS);
 	if (count <= 0) {
 		return -1;

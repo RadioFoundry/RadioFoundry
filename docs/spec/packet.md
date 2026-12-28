@@ -204,8 +204,7 @@ HIL: `tests/hil/features.toml` entry `PACKET_TNC`.
 
 Pending the maintainers on #1199:
 
-- Where the KISS mode setting is stored: `aprs_flags2` 0x80 is the last free APRS bit, and the APRS work in #498
-  uses it. Whether the TNC gets its own Tools entry instead of the APRS page's KISS mode row.
+- Where the KISS mode setting is stored: `cp_flags` bit 3 (now), as `aprs_flags2` is full. Whether the TNC gets its own Tools entry instead of the APRS page's KISS mode row.
 - Channels with a transmit offset or subtone: allowed as programmed (now), or simplex with no tone only.
 - The duty cycle figure (30 s in 60 s) and whether it should be a setting.
 - Scan and dual watch: blocked (now), or packet on the selected channel with the second receiver paused.

@@ -37,7 +37,7 @@ a key the radio doesn't have.
 | **#** | While you transmit on FM with **PTT**: its [touch tone](08-fm.md#touch-tones-dtmf). Otherwise: actions for the focused item. Home: actions for the last caller. VFO: tunes a frequency being typed, as **OK** | DMR channels: the talk target picker (pick a talkgroup, or type an ID). Recent is **OK**, **3** |
 | **0** to **9** | Home: start Find. Lists: pick a numbered row, or type to filter. VFO: type a frequency. While you transmit with **PTT**: FM sends the key's [touch tone](08-fm.md#touch-tones-dtmf), DMR nothing | Home: speed dial (not built yet). While you transmit with **PTT**: as a press |
 | **Previous zone**, **Next zone** | Home: previous or next zone | |
-| **Monitor** | FM: opens the squelch while held. DMR: digital monitor (every talkgroup) on or off | |
+| **Monitor** | FM: opens the squelch while held. DMR: digital monitor (every talkgroup) on or off. P25, NXDN, YSF: pauses a scan or dual watch while held | |
 | **Talk target** | Talk target picker (DMR channels) | Dual watch on or off |
 | **Power level** | Home: next power level | Hold 1.5 s: emergency ([Emergency](11-emergency.md)) |
 | **PTT** | Transmit | |
@@ -108,9 +108,9 @@ Settings also answer to other names. For example, "promiscuous" finds Digital mo
 Changes you make while operating (power, squelch, tone, timeslot, color code, mode, talk target) are temporary. They
 last until you change the channel or press **Back** on Home. Home marks the changed fields. To keep a change in the
 channel, hold **OK** on Home or in quick settings. The radio shows "Saved to channel".
-In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". Squelch is one
-setting for the whole radio, so squelch set in the VFO becomes the default squelch on every channel too (the same as
-holding **OK** to save it on a channel). If another
+In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". Squelch set in
+the VFO becomes the radio's default squelch, which every channel without a squelch level of its own uses
+([Saving changes to a channel](07-channels-zones-vfo.md#saving-changes-to-a-channel)). If another
 write is in progress, it says "Save busy: try again"; wait a moment and hold **OK** again.
 
 **Back** on Home clears one thing per press, in this order:
