@@ -170,6 +170,7 @@ export async function copyNand(stub, copy, { progress = () => {}, signal, onAway
 		if (sum[4] !== 1) {
 			if (own && stub.peeksNand) {
 				for (let o = 0; o < BLOCK; o += SHORT_REPLY) {
+					if (signal?.aborted) throw stopped();
 					const n = Math.min(SHORT_REPLY, BLOCK - o);
 					const r = await stub.request(OP.PEEK, concat(be32(a + o), new Uint8Array([n >> 8, n & 0xFF, MEM_SPI])), { timeout: waits.reply, retries: ASKS });
 					if (r.length !== n) throw new FrameError(`short read of ${r.length} bytes, wanted ${n}`);
@@ -306,13 +307,13 @@ export async function copyNand(stub, copy, { progress = () => {}, signal, onAway
 					if (++busy >= BUSY_TRIES) skip("the memory chip didn't answer");
 					continue;
 				}
-				if (!isTransport(e) && !stub.s.lost) throw e;
+				if (e.refusal || (!isTransport(e) && !stub.s.lost)) throw e;
 				dirty = true;
 				if (hidden()) copy.stats.hidden++;
 				const partly = /short|checksum|match/.test(e.message);
 				copy.stats[partly ? "cut" : "late"]++;
 				event(`${hex8(copy.done)}: ${e.message}, after ${Date.now() - t} ms, ${!reading ? "a question about the radio" : one ? "one block asked for" : `${Math.min(pack, (end - at) / BLOCK)} blocks asked for`}${hidden() ? ", page in the background" : ""}, ${stub.s.lineErrors || 0} serial errors so far`);
-				if (!one) {
+				if (reading && !one) {
 					hold = since < SOON ? Math.min(HOLD_MAX, hold * 2 || 1) : 1;
 					since = 0;
 					sure = hold;

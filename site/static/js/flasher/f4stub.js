@@ -511,7 +511,7 @@ export class F4Stub extends Stub {
 	}
 
 	// PEEK reads the SPI NAND too, in any length
-	get peeksNand() { return this.t.nandPeek <= this.info?.version; }
+	get peeksNand() { return this.t.nandPeek != null && this.info?.version >= this.t.nandPeek; }
 
 	// NAND page reads since the loader started whose bit errors the chip's ECC couldn't correct; null: it doesn't count them
 	async badPages() { return this.peeksNand ? u32le(await this.peek(this.t.badPages, 4), 0) : null; }

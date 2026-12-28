@@ -312,6 +312,23 @@ test("nand copy: a radio that goes away each time at the same block stops the co
 	assert.ok(back >= 4 && back <= 6, `three times back at the block, then the fourth loss there is the end (${back})`);
 });
 
+test("nand copy: Stop during a block read in short pieces ends it before the next piece", async () => {
+	const sim = chip(64), { copy, run, port } = await start(sim, { reply: macos });
+	const stop = new AbortController();
+	let peeks = 0, after = -1;
+	const cut = port.onReply;
+	port.onReply = (b, op, ...rest) => {
+		if (op === OP.PEEK && b.length > 64 && ++peeks === 3) { stop.abort(); after = port.requests.length; }
+		return cut(b, op, ...rest);
+	};
+	await assert.rejects(run({ signal: stop.signal }), /stopped/);
+	assert.ok(after > 0, "the copy read a block in short pieces");
+	assert.equal(port.requests.length, after, "no request after Stop");
+	port.onReply = cut;
+	await run();
+	assert.ok(copy.whole && same(copy, sim));
+});
+
 test("nand copy: a block the chip never gives is listed, not passed over in silence, and the rest is read", async () => {
 	const sim = chip(64), { copy, run, s } = await start(sim);
 	sim.busyAt.add(21 * BLOCK);
