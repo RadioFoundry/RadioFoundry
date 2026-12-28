@@ -8142,12 +8142,21 @@ static void test_channel_selector(void)
 	req(RREQ_SCAN, RSCAN_STOP);
 	CHECK(sm.view.scan == 0 && sm.view.channel_number == 2);
 
-	// A new scan starts with no remembered hit.
+	// A fresh scan without a hit returns to the physical knob.
 	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.last_hit == 0);
 	scanned = sm.view.zone_pos;
+	knob_pos = scanned == 0 ? 1 : 0;
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == (uint16_t)knob_pos);
+
+	// An unsettled knob leaves the radio at the current scan position.
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.last_hit == 0);
+	scanned = sm.view.zone_pos;
+	knob_pos = -1;
 	req(RREQ_SCAN, RSCAN_STOP);
 	CHECK(sm.view.scan == 0 && sm.view.zone_pos == scanned);
-	knob_pos = -1;
 }
 
 static void test_vfo_scan_last_hit(void)

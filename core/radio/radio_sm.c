@@ -6348,7 +6348,9 @@ static void scan_stop_asked(radio_sm_t *sm, bool cancel, bool use_preference, ui
 		scan_tune_pos(sm, (uint16_t)(last_hit - 1u), now_ms);
 	}
 #if RFOUNDRY_CHANNEL_SWITCH
-	if (use && board_channel_switch() && sm->set.scan_stop_mode == RADIO_SCAN_STOP_KNOB) {
+	if (use && board_channel_switch() &&
+	    (sm->set.scan_stop_mode == RADIO_SCAN_STOP_KNOB ||
+	     (sm->set.scan_stop_mode == RADIO_SCAN_STOP_LAST_HIT && last_hit == 0))) {
 		int8_t pos = board.input->position();
 		if (pos >= 0 && (uint16_t)pos != sm->view.zone_pos)
 			select_switch_position(sm, (uint16_t)pos, now_ms);

@@ -14,7 +14,10 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 
 With the **Scan** tile focused, press **#** to open **Scan Stop**. Choose **Scan Position** or **Last Hit**. In a memory layout on a radio
 with a physical channel-position selector, **Knob Position** is also available. The choice is shared with
-the Scan Stop setting. When **Knob Position** is selected, a VFO scan stops at the current frequency.
+the Scan Stop setting. **Last Hit** returns to the last channel or frequency that held the scan. If the scan
+found no hit, it returns to the knob's slot in memory mode on radios with a position switch. A VFO scan,
+a radio without a position switch, or an unsettled knob stays at the current scan position. When
+**Knob Position** is selected, a VFO scan stops at the current frequency.
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.
