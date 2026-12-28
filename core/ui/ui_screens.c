@@ -431,6 +431,15 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (st == RS_IDLE && s->dual.on && s->dual.rx != UI_DUAL_NONE)
 		st = RS_RX;	// a channel's own receiver (two receivers) hears a call the view's one doesn't show
 #endif
+	bool wait = false;	// PTT asked a trunked system for a channel: the pill answers the press before the grant
+#if CONFIG_DMR_TRUNK
+	wait = st == RS_IDLE && v->t3.on && v->t3.requesting;
+#endif
+	if (wait) {
+		word = TR(TOP_STATE_WAIT, "WAIT");
+		pbg = ui_col.warn;
+		pfg = ui_col.pill_dark_fg;
+	}
 	switch (st) {
 	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
 	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
@@ -446,13 +455,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1;
 	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
 	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
-	if (filled && st == RS_IDLE) {
+	if (filled && st == RS_IDLE && !wait) {
 		pbg = sfg;
 		pfg = sbg;
 	}
 	gfx_fill(0, 0, w, L->strip_h, sbg);
 	int x = 0;
-	if (!merged || st != RS_IDLE) {
+	if (!merged || st != RS_IDLE || wait) {
 		if (filled) {
 			// On the filled strip the pill is the strip's full height (a one-cell pill leaves a line of the
 			// strip's color under it) against the bezel, its corners rounded by two pixels. Left of its middle the
@@ -1501,6 +1510,7 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	case TXDENY_NO_DMR: sb_str(&b, TR(DENY_WHY_MODEM_NOT_RUNNING, "DMR modem not running")); break;
 	case TXDENY_BUSY: sb_str(&b, TR(DENY_WHY_CHANNEL_BUSY, "Channel busy")); break;
 	case TXDENY_NO_REPEATER: sb_str(&b, TR(DENY_WHY_NO_REPEATER, "No repeater answered")); break;
+	case TXDENY_TRUNKED_SITE: sb_str(&b, TR(DENY_WHY_TRUNKED_SYSTEM, "Trunked system heard")); break;
 	case TXDENY_REJECTED: sb_str(&b, TR(DENY_WHY_MODEM_REFUSED, "Modem refused to send")); break;
 	case TXDENY_MODEM_FAULT: sb_str(&b, TR(DENY_WHY_MODEM_RESTARTING, "DMR modem is restarting")); break;
 	case TXDENY_MODEM_VERSION: sb_str(&b, TR(DENY_WHY_BASEBAND_VERSION, "Unsupported baseband version")); break;
@@ -1558,6 +1568,7 @@ static const char *deny_action(const radio_view_t *v)
 	case TXDENY_NO_CODEC: return TR(DENY_FIX_ADD_CODEC, "Add codec with rfoundry");
 	case TXDENY_BUSY: return TR(DENY_FIX_WAIT_FOR_CALL_END, "Wait for the call to end");
 	case TXDENY_NO_REPEATER: return TR(DENY_FIX_CHECK_CC_AND_RANGE, "Check CC and range");
+	case TXDENY_TRUNKED_SITE: return TR(DENY_FIX_PICK_TRUNKED_CHANNEL, "Pick a trunked channel");
 	case TXDENY_REJECTED:
 	case TXDENY_MODEM_FAULT:
 	case TXDENY_NO_DMR: return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
@@ -1923,6 +1934,10 @@ static const char *t3_state_word(const radio_view_t *v, bool *warn)
 	if (v->t3.alerting) {
 		*warn = false;
 		return TR(TRUNK_STATE_CALLING, "Calling");
+	}
+	if (v->t3.requesting) {	// PTT held: the request is out, so the screen answers the press at once
+		*warn = false;
+		return TR(TRUNK_STATE_TX_REQUEST, "TX Request");
 	}
 	if (v->t3.reg == T3_REG_DENIED)
 		return TR(TRUNK_STATE_REFUSED, "Refused");
@@ -4009,6 +4024,16 @@ static bool feat(uint32_t f)
 	return (ui_svc_features() & f) != 0;
 }
 
+bool ui_quick_trunked(const radio_view_t *v)
+{
+#if CONFIG_DMR_TRUNK
+	return v->t3.on || (v->t3.sys != 0 && v->t3.fallback == 0);	// the fallback channel is a conventional one
+#else
+	(void)v;
+	return false;
+#endif
+}
+
 bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
 	char *value, size_t value_len)
 {
@@ -4152,10 +4177,18 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 #endif
 #if CONFIG_DMR
 	case QT_TIMESLOT:
+		if (ui_quick_trunked(v)) {	// the system sets both
+			sb_str(&b, TR(VALUE_AUTO, "Auto"));
+			return false;
+		}
 		sb_str(&b, "TS");
 		sb_u32(&b, v->dmr.ts ? v->dmr.ts : v->ch.timeslot, 1);
 		return feat(UI_FEAT_TIMESLOT);
 	case QT_CC:
+		if (ui_quick_trunked(v)) {
+			sb_str(&b, TR(VALUE_AUTO, "Auto"));
+			return false;
+		}
 		sb_str(&b, "CC");
 		sb_u32(&b, editing ? s->cc_edit : v->dmr.active ? v->dmr.cc : v->ch.color_code, 1);
 		return feat(UI_FEAT_COLOR_CODE);

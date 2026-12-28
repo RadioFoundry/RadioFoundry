@@ -90,6 +90,7 @@ function hamDialog(api, type) {
 	const freq = (key, zero) => ({ key, type: "freq", zero });
 	const fields = [
 		{ type: "note", key: "ham.intro", text: () => t("editor.modes.ham_intro") },
+		...(ham.note ? [{ type: "note", key: "ham.note", text: () => t(ham.note) }] : []),
 		{ key: "name", label: t("editor.col.name"), type: "text", parse: (r, k, v) => {
 			v = String(v ?? "").trim();
 			if (!v) return t("editor.err.no_name");
@@ -100,7 +101,8 @@ function hamDialog(api, type) {
 		specField({ ...freq("txHz", true), label: "editor.modes.ham_tx", help: "editor.modes.ham_tx_help" }, t, HOLD, "ham"),
 		...ham.asks.map((x) => specField(x, t, HOLD, "ham")),
 	];
-	const start = { name: ham.name, rxHz: 0, txHz: 0, ...Object.fromEntries(ham.asks.map((x) => [x.key, x.min ?? 0])) };
+	// a required answer starts blank: no site gets a number by default
+	const start = { name: ham.name, rxHz: 0, txHz: 0, ...Object.fromEntries(ham.asks.map((x) => [x.key, x.required ? null : x.min ?? 0])) };
 	formDialog(t("editor.modes.ham_title", { type: t(row.module.label ?? `editor.mode_name.${row.token}`) }), fields, start, t,
 		// the system form opens once this one has closed
 		(work) => setTimeout(() => systemDialog(api, newHamSystem(m, type, work), true)));

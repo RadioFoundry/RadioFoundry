@@ -162,6 +162,7 @@ typedef struct {
 	bool tone_on;
 	bool tail_mic_off : 1;		// the sub-audio tail muted the microphone (radio task, as tone_dcs)
 	bool tone_dcs : 1;		// DCS was on before the tone (hrc7000_tx_pair): back on after it
+	bool ctcss_back : 1;		// CTCSS was sent before: hrc7000_fm_idle() turns its bit on again (8.2)
 	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (SUBAUDIO_DEV_NARROW, set by power_on_init)
 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
@@ -288,14 +289,14 @@ uint32_t hrc7000_user_ctcss(uint16_t hz_x10);
 
 typedef enum { HRC7000_TONE_NONE, HRC7000_TONE_CTCSS, HRC7000_TONE_DCS, HRC7000_TONE_DCS_INV } hrc7000_tone_t;
 // TX and RX sub-audio; value = Hz x 10 for CTCSS, the 9-bit code for DCS (octal digits as written: 023 -> 19). Set the
-// TX tone before hrc7000_fm_tx(): the modem takes the DCS code when FM_PTT goes on
+// TX tone before hrc7000_fm_tx(): the modem takes the DCS code when FM_PTT goes on. Don't clear CTCSS as a transmission
+// ends (receive doesn't need it off): the modem is still ending the tone, and its FM receive copy stops (8.2).
+// Cleared for a transmission without a tone, it is on again after hrc7000_fm_idle()
 void hrc7000_set_subtone(hrc7000_t *d, bool tx, hrc7000_tone_t type, uint16_t value);
 // The DCS turn-off tail (8.2), while transmitting DCS with the RF still keyed: on drops FM_PTT, and the modem sends the
 // 134.4 Hz turn-off tone (FM_MOD b9) before its modulation stops; off raises FM_PTT again, back to the code. False
 // without DCS (nothing written)
 bool hrc7000_tx_tail(hrc7000_t *d, bool on);
-// The received tone or code matches (FM_DECODE_FLAG2 b0 CTCSS / b1 CDCSS); true when no RX tone is set
-bool hrc7000_subtone_ok(hrc7000_t *d);
 // A single FM TX tone instead of the microphone (8.3): DTMF digit "1" with both of its tones at hz, at the DTMF
 // deviation dev (SUBVOICE_COEF b15:8, which the sub-audio shares while the tone plays). hz = 0: the microphone, the
 // sub-audio deviation and the default DTMF steps back. tx_tone_key: the tone off (a silent carrier) and on again
