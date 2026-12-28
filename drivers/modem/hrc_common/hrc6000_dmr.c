@@ -635,7 +635,6 @@ static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 		if (!e->cap_pending) {
 			memcpy(e->stale_lc, lc, sizeof(e->stale_lc));
 		}
-		e->cap_left = false;
 		tap_look(e);
 		e->look_ts = 3u;
 		if (e->p2_tap_ok) {
@@ -1243,17 +1242,7 @@ static void cap_settled(hrc6000_dmr_t *e, const uint8_t lc[9])
 {
 	memcpy(e->stale_lc, lc, sizeof(e->stale_lc));
 	e->cap_pending = false;
-	e->cap_left = false;
 	e->st.lc_cap_src = lc_src(lc);
-}
-
-// This read of page 2 is news: it isn't the capture, or another call's LC was there since, so the chip has put it
-// together again (two calls taking turns)
-static bool lc_news(hrc6000_dmr_t *e, const uint8_t lc[9])
-{
-	bool same = memcmp(lc, e->stale_lc, 9) == 0, voice = dmr_lc_is_voice(lc);
-	e->cap_left |= !same && voice;
-	return !same || (e->cap_left && voice);
 }
 
 // Page 2 into lc; true when it differs from the capture
@@ -1267,7 +1256,7 @@ static bool lc_read(hrc6000_dmr_t *e, uint8_t lc[9])
 		cap_settled(e, lc);
 		return false;
 	}
-	return lc_news(e, lc);
+	return memcmp(lc, e->stale_lc, 9) != 0;
 }
 
 static bool lc_fresh(const hrc6000_dmr_t *e)
@@ -1299,7 +1288,6 @@ static void capture_early(hrc6000_dmr_t *e)
 static void look_open(hrc6000_dmr_t *e, char how)
 {
 	e->voice_since_start = 0;
-	e->cap_left = false;
 	e->cap_tick = e->tick;
 	tap_look(e);
 	for (int i = 0; i < 2; i++) {	// the look's F reads count from here (5.2)
@@ -1351,7 +1339,7 @@ static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32
 	if (e->lc_given || !lc_in_reception(e)) {
 		return;
 	}
-	bool changed = lc_news(e, lc);
+	bool changed = memcmp(lc, e->stale_lc, 9) != 0;
 	bool voice = dmr_lc_is_voice(lc);
 	bool keep = changed && !e->f_crc_bad && voice;
 	if (keep && !e->lc_kept) {
@@ -1404,16 +1392,6 @@ static void slot_lc_forget(hrc6000_dmr_t *e)
 	e->slot_lc_moved = false;
 }
 
-// A start or a new channel: no slot has a call, nor voice, yet
-static void slots_new(hrc6000_dmr_t *e)
-{
-	slot_lc_forget(e);
-	for (int i = 0; i < 2; i++) {
-		e->vs[i].last = HRC6000_INDEX_UNKNOWN;
-		e->seq_moves[i] = false;
-	}
-}
-
 // The post-access reads: an LC seen before the look and an interrupted call's reads belong to the look that ends
 static void pa_forget(hrc6000_dmr_t *e)
 {
@@ -1440,7 +1418,7 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 		return true;
 	}
 	int me = ts - 1, other = 2 - ts;
-	if (!dmr_lc_is_voice(lc)) {
+	if (!dmr_lc_is_voice(lc)) {	// voice there is a second call even before its LC is known
 		return !slot_lc_busy(e, other) && !voice_lately(e, (uint8_t)(e->tick & 1u));
 	}
 	bool open = slot_lc_open(e, me);
@@ -1462,10 +1440,8 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 	if (at_f) {
 		e->slot_lc[me].other_reads = 0;
 	}
-	// Neither call's: with one call it is that slot's next talker (no header, a terminator missed). Voice on the other
-	// slot is a second call even before its LC is known (a repeater's: in direct mode the slot numbers are guesses)
-	bool second = e->last_rx_sync == DMR_SYNC_BS && voice_lately(e, (uint8_t)(e->tick & 1u));
-	if (!slot_lc_live(e, other) && !(second && (open || e->slot_lc[me].cand_ok))) {
+	// Neither call's: with one call it is that slot's next talker (no header, a terminator missed)
+	if (!slot_lc_live(e, other)) {
 		return true;
 	}
 	// This slot's call goes on: its talker can't change without a gap, and a locked slot never sees the other's voice,
@@ -1791,16 +1767,12 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		// Page 2 can turn to that one, so only this slot's own F names its call. (A restart closes that slot's
 		// superframe, not its tick.) With the slot not known yet, the voice may also be this call's own from before
 		// a restart that moved it to the other tick: its LC then comes up to a superframe later
-		// Through a repeater the slot numbers are real: with both calls joined midway, each is named by its own F too
-		bool unnamed = voice_lately(e, (uint8_t)(tick & 1u)) &&
-			       (ts != 1 && ts != 2 ? e->look_ts != 0
-						   : (bs || (e->look_ts & ts) != 0) && !slot_lc_open(e, 2 - ts));
+		bool unnamed = e->look_ts != 0 && voice_lately(e, (uint8_t)(tick & 1u)) &&
+			       ((ts != 1 && ts != 2) || ((e->look_ts & ts) != 0 && !slot_lc_open(e, 2 - ts)));
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
 		// The receive tap gives the slot's own embedded LC first (the HR_C5000's tick reads, emb_tap_read on the
 		// HR_C6000); page 2 below serves a superframe whose tap LC was lost
-		// One slot at a time: tr_emb holds one call's fragments
-		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN &&
-		    (uint32_t)(e->tick - e->tap_tick) != 1u) {
+		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) {
 			emb_tap_read(e, s->voice_index);
 		}
 		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
@@ -1869,18 +1841,8 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (b->lc_valid) {
 			b->lc_bad = false;
 		}
-		// Page 2 shows only the LC of the call talking on the other slot, or that one has no name yet: it may not be this
-		// one's
-		bool adopted = b->lc_valid && tap != DMR_EMB_LC && (ts == 1 || ts == 2) && !slot_lc_open(e, ts - 1) &&
-			       voice_lately(e, (uint8_t)(tick & 1u)) &&
-			       (slot_lc_live(e, 2 - ts) ? memcmp(b->lc, e->slot_lc[2 - ts].lc, sizeof(b->lc)) == 0 : bs);
 		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
-		if (adopted) {
-			// Handed over, but the look goes on: this slot's own LC may still come, read twice
-			memcpy(e->slot_lc[ts - 1].cand, b->lc, sizeof(b->lc));
-			e->slot_lc[ts - 1].cand_ok = true;
-			e->slot_lc[ts - 1].cand_tick = e->tick;
-		} else if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
+		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
 			lc_slot_set(e, ts, b->lc, true);
@@ -1898,7 +1860,6 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			}
 			memcpy(e->stale_lc, b->lc, sizeof(e->stale_lc));
 			e->cap_pending = false;
-			e->cap_left = false;
 			e->voice_since_start = STALE_LC_VOICE + 1u;
 			e->p2_count_ok |= s->kind == DMR_BURST_VOICE_LC_HEADER;
 			e->lc_given = true;
@@ -2924,11 +2885,12 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->idle_restarted = false;
 	e->report_any_tick = 0;	// from before the tick restarted
 	e->sync_tick[0] = e->sync_tick[1] = 0u - RX_LOST_TICKS - 1u;
+	e->seq_moves[0] = e->seq_moves[1] = false;
 	e->seq_tick[0] = e->seq_tick[1] = 0u - 3u;
 	e->tx_hold = false;
 	memset(e->vs, 0, sizeof(e->vs));
 	memset(e->held, 0, sizeof(e->held));
-	slots_new(e);	// their ticks are from before the tick restarted
+	slot_lc_forget(e);	// their ticks are from before the tick restarted
 	// The channel's 0x10 again: whoever held the chip while the engine was halted (an air session) left its own
 	mode_reset(e);
 	hrc6000_dmr_set_sync(e->dev, DMR_SYNC_MS);
@@ -3197,7 +3159,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 {
 	lock(e);
 	if (cfg->cc != e->cfg.cc || cfg->repeater != e->cfg.repeater) {
-		slots_new(e);	// another channel: its slots carry other calls
+		slot_lc_forget(e);	// another channel: its slots carry other calls
 		reception_end(e);
 	}
 	e->cfg = *cfg;
@@ -3223,7 +3185,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 {
 	lock(e);
-	slots_new(e);	// a new frequency (or a scan step): its slots carry other calls
+	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
 	reception_end(e);
 	if (e->running) {
 		// A scan step between channels alike (no configure): the hunt's carrier is the new frequency's

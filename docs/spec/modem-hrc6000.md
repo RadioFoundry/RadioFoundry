@@ -342,8 +342,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   from that capture, or after more than one superframe of voice. The driver takes an unchanged LC at the burst A after
   the reception's first whole superframe (A-F of this reception, F with no CRC error), by then written to page 2 (next
   item): the same talker again. HIL 2026-11-14 on the HR_C5000: waiting for the second F, a late entry with the last
-  call's LC played 8 bursts instead of 12. Once page 2 has held another voice LC since the capture, the captured one
-  counts too: the chip has put it together again (two calls taking turns in page 2).
+  call's LC played 8 bursts instead of 12.
   The driver captures page 2 at the first report of a quiet period (a status report before any burst is taken, for a
   late entry), else at the first burst.
   **Reception and look.** A reception is the bursts taken from a capture of page 2 on, with a voice burst count. A
@@ -390,8 +389,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
     rule above). Otherwise an unchanged page 2 names no caller. This holds for a call that a restart cut too
     ([gotchas 1.19](gotchas/01-hrc6000-timing.md)).
   - Another good voice LC: given at burst F once the tap gave the same one twice running in the look, since these
-    reads miss bursts and can be torn. One slot's bursts are read at a time: with both slots looking, the fragments of
-    two calls would mix. Page 2 is the first source, but after a scan step it kept the last channel's LC
+    reads miss bursts and can be torn. Page 2 is the first source, but after a scan step it kept the last channel's LC
     through the whole next call (bench), so without this rule the call had no caller. The slot checks below apply.
   - With digital monitor's any color code, the fragments of one LC need only share a color code: the engine's own
     (`cc_cur`) may still be another call's at a reception's start.
@@ -416,8 +414,8 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   | Page 2 holds | Handed over |
   |---|---|
   | This slot's open call's LC | Yes, even when the other slot's call has the same LC (a group on both slots) |
-  | The other slot's call's LC, while that call may go on | No, unless this slot has no call of its own and 8 of its F reads in a row showed only that LC (then it is this call's too: a group on both slots, or the other call over unseen). While the other slot has voice it isn't recorded as this slot's, so the slot's own LC still replaces it |
-  | Another voice LC, no known call on the other slot | Yes: this slot's next talker (no header, a terminator missed). No while this slot's call goes on and the other slot has voice: a second call whose LC isn't known yet |
+  | The other slot's call's LC, while that call may go on | No, unless this slot has no call of its own and 8 of its F reads in a row showed only that LC (then it is this call's too: a group on both slots, or the other call over unseen) |
+  | Another voice LC, the other slot idle | Yes: this slot's next talker (no header, a terminator missed) |
   | Another voice LC, the other slot's call maybe going on | No while this slot's call goes on (voice within the last superframe): its talker can't change without a gap, and a mix of both calls stays in page 2 for as long as both talk (bench). Otherwise only when read again a superframe later, so such a call gets its LC about 360 ms later. Page 2 held a mix of both calls' LCs (bench: a source and talk group neither call had, from 2.2 s into the call on every run); the embedded LC has only a 5-bit checksum, so about 1 mix in 32 passes it |
   | A talker alias or GPS block (other FLCOs) | Only when the other slot isn't busy and has no voice. Never kept as a slot's call LC |
 
@@ -427,11 +425,6 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   locked to one slot, or the slot closed on a repeater channel), so its call may go on unseen: it counts as going on
   up to 60 s after its header or LC was last taken. A start, an `rx_restart` (a new frequency) or another color code
   or repeater setting forgets both slots.
-
-  Joined midway beside a second call on a repeater, neither named yet, a slot takes page 2's LC only at its own F. Not
-  recorded as the slot's: its own LC still replaces it, once read twice a superframe apart, so a page 2 that changes
-  between the two calls doesn't change the caller each time. Bursts from before a start or an `rx_restart` don't count
-  as the other slot's voice.
 
   While the other slot has a call, a slot with no LC of its own keeps looking at the next burst A. There an unchanged
   page 2 counts as at F once the reception has had more than one superframe of voice or a header (on either slot):
