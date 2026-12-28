@@ -89,9 +89,13 @@ static void tx_release(void) { sim.tx_releases++; }
 
 static void tx_abort(void)
 {
+	bool was = sim.tx_active;
+
 	sim.tx_aborts++;
 	sim.tx_active = false;
 	sim.q_count = 0;
+	if (was)
+		emit(DMR_EV_TX_DONE, sim.last_ts, sim.slot, NULL);	// as the drivers do
 }
 
 static void set_embedded_lc(const uint8_t lc[9])

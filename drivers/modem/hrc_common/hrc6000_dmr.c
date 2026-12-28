@@ -136,7 +136,7 @@
 #define HUNT_JOIN_US		30000u
 #define CARRIER_LONG_US		1000000u	// a carrier on this long is a long one: t_quiet goes no further back
 #define STEADY_DEFER_US		90000u	// three slots: a sync found takes its first report before the steady restart
-#define ALIGN_TIMEOUT_TICKS	50u	// 1.5 s for a slot to align to
+#define ALIGN_TIMEOUT_TICKS	24u	// 720 ms for a slot to align to (T_TxCCSlot, TS 102 361-1 F.1)
 // An aligned start's wait takes the repeater for gone after this long with no sign of it: a superframe, since voice shows
 // it to the HR_C6000 only with a sync
 #define ALIGN_DROP_TICKS	12u

@@ -341,5 +341,5 @@ static void miss_next(int late_us)
 #ifdef SLOT_HRC5000
 const slot_chip_t slot_chip = { "HR_C5000", 1, start, step, retune, lock, key, wake, unkey, keyed, miss_next, COMMIT, false, 0 };
 #else
-const slot_chip_t slot_chip = { "HR_C6000", 60, start, step, retune, lock, key, wake, unkey, keyed, miss_next, COMMIT, false, 7 };
+const slot_chip_t slot_chip = { "HR_C6000", 60, start, step, retune, lock, key, wake, unkey, keyed, miss_next, COMMIT, false, 11 };
 #endif
