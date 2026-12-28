@@ -186,9 +186,9 @@ This is a behavioral diagram, not a structure to copy. The states and what they 
 
 - **Mode detection**: BS sync => RMO reception (slot number from CACH TC). MS / TS1 / TS2 sync => DMO reception
   (unless the channel forces DMO, or the radio is an SFR user/repeater, which stays DMO).
-- **Slot lock** (RMO): track TC; a stable count of agreements (more than 4) gives the slot phase; then receive only
-  the wanted slot. Too many disagreements (more than 3) => resync. If the slot filter is off, the "captured" slot is
-  the first one carrying a call; after the capture timeout of silence on it, try the other slot.
+- **Slot lock** (RMO): the slot clock (2.3.1) numbers the slots; then receive only the wanted slot. If the slot filter
+  is off, the "captured" slot is the first one carrying a call; after the capture timeout of silence on it, try the
+  other slot.
 - **Slot lock** (DMO): lock to the slot of the first valid burst; receive one slot in two.
 - **Filters** applied to every burst: color code; timeslot (RMO, if the slot filter is on); destination
   (talkgroup / receive group / private call to us / all call 0xFFFFFF passes everything); privacy (voice of a call
@@ -243,6 +243,28 @@ Counters: `soft` in the modem's diag line (taken, combined, changed, stale).
 A single-frequency repeater (SFR, ERDM) user is DMO framed but must transmit in the slot opposite to the one it hears
 from the repeater, aligned to it (see the SFR spec). The modem must therefore support "start
 transmitting in the slot after the next one, in phase with the bursts being received".
+
+#### 2.3.1 The slot clock
+
+Which slot of a repeater is TS1 is known only from the CACH TC of its bursts. The HR_C6000 / HR_C5000
+and HR_C7000 drivers keep the numbers in one place, `drivers/modem/slot_clock.h`, and an aligned start asks it for the
+slot it is about to use (the SCT modems pick the slot themselves):
+
+| Rule | Value |
+|---|---|
+| Fed with | the slot (the driver's own 30 ms slot count) and TC of a repeater's burst, only when the driver can trust both |
+| Known | after 3 bursts in a row whose TCs fit the slots between them, and sure after a 4th. Only bursts in alternating slots count: a repeater keys both slots, a direct mode sender with BS sync (a simplex hotspot) one, with no CACH |
+| Not known | after a burst whose TC doesn't fit, or two in a row once the numbers are sure (one can be a misread), on another channel, after our own timing (a wake-up), when a reception has ended or nothing was heard for long, at a receiver restart on a direct channel, or when the slot count stops |
+| Received meanwhile | a burst goes up with no slot number (`ts` 0) and is taken as our slot's: with a call on each slot, a call joined in the first moments after tuning can show the other slot's caller |
+| An aligned start | goes out on a known slot, when 2 bursts agreed since the last receiver restart and since the last TC that didn't fit, and the last burst was at most 4 slots ago and on its time; else it listens on, up to its timeout |
+
+The numbers don't say whether the repeater is still up; the last burst's age does. The slot count follows time, also across
+a lost or late slot interrupt and a receiver restart, so the numbers hold through each. The
+count takes each time to the nearest slot, so it is exact as long as no interrupt is served 15 ms late or more. The handlers
+are held off for a few ms at most.
+Once an over has its slot, that count alone holds it. A board whose synthesizer needs time to get to the transmit
+frequency gives the receiver up two slots before the first burst. A repeater that drops or comes back on new timing in
+those 60 ms isn't seen.
 
 ### 2.4 Late entry
 
@@ -317,6 +339,24 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 
 ### 2.7 BS activation (repeater wake-up)
 
+- When it is needed: a radio that hears no outbound takes the repeater as inactive (ETSI TS 102 361-1 5.2.1.3) and
+  activates it before sending anything else (4.4.1). A repeater that lets radios start on their own timing (4.4.2)
+  answers an activation too (TS 102 361-2 5.1.1.1), so the stack always sends one.
+- How a repeater is known to be down (TS 102 361-1 5.2.1.1, F.1). The radio task gives each signal strength reading to
+  `dmr_call_rf()`: over -112 dBm
+  (`N_RssiLo`) or not. F.2 recommends -113 dBm over 300 MHz and -107 dBm below it, both within 4 dB. One level for
+  both bands is 1 dB more sensitive than that at VHF, so there a weak repeater is taken as present sooner.
+
+  | On the channel | The repeater |
+  |---|---|
+  | Its signal gone for 40 ms (`T_ChMonTo`), and no burst of its for 120 ms | Down: woken at once, also when it drops while an aligned start waits for its slot |
+  | No burst of its for 300 ms, whatever the signal | Down. The only rule for a repeater too weak for the threshold: one with a burst that came with no signal for 40 ms, in the second before its last burst |
+  | A signal, receiving here for less than 390 ms (`T_ChSyncTo`), none of its bursts yet | Not known: the key-up waits for the sync. A PTT let go meanwhile still sends the wake-up if one is needed |
+
+  A board whose reading isn't the receive channel's while a start waits (the last one kept, or the RF already on the
+  transmit side) says so (`radio_status_t.held`), and then only the bursts tell a drop. A packet modem's board gives no
+  readings.
+- An aligned start waits at most 720 ms for its slot (`T_TxCCSlot`, F.1), in the modem's driver.
 - Send a BS_Dwn_Act CSBK (CSBKO 0x38, LB=1, FID 0, BS address 0 = any, source = own ID). Octets: B8 00 00 00 00 00 00
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
@@ -361,9 +401,10 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   kept a repeater that had dropped "up". A repeater that dropped as the hang ended then got no wake-up.
 - A voice start through a repeater that the modem gives up before its first burst (`DMR_EV_TX_REJECTED` or
   `DMR_EV_TX_DONE` with nothing sent: no slot timing to align to) wakes the repeater again instead of being refused:
-  once per key-up, and only while PTT is held, with the whole wake-up's attempts. A second such start is refused. The
-  refused start's own `DMR_EV_TX_DONE` comes after its rejection, so a wake-up waits for its CSBK's
-  `DMR_EV_TX_SLOT_STARTED` before taking a `DMR_EV_TX_DONE` as its own.
+  once per key-up, and only while PTT is held, with the attempts it has left (the count starts at the key-up,
+  TS 102 361-1 5.2.2.2). A second such start is refused. A repeater that drops under an over already on the air gets
+  the whole count. The refused start's own `DMR_EV_TX_DONE` comes after its rejection, so a wake-up waits for its
+  CSBK's `DMR_EV_TX_SLOT_STARTED` before taking a `DMR_EV_TX_DONE` as its own.
 - Where the modem reports the repeater's bursts (received, or heard between ours), only those say it is up; its slot
   numbers don't. They run on from the timing it last had, so a repeater that had dropped counted as up for a key-up
   0.6 s later, and a second wake-up counted as answered by them. Not on a modem whose slot ticks are CACHs it heard
@@ -371,7 +412,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up.
 - On any other modem, slot numbers never bring a repeater up on their own: only its bursts (BS sync, our color code) do.
   The slot numbers only hold a repeater its bursts showed up through our own over, when nothing is heard between our
-  bursts. The HR_C6000 labels slots from its CACH TC reads, which noise gives too: on a duplex channel with nothing
+  bursts. A CACH TC read with no burst behind it (the HR_C5000's, at the ticks) can come from noise: on a duplex channel with nothing
   on its output, a repeater no burst had shown counted as up 7 to 19 s after the channel was selected, and a key-up
   skipped its wake-up (issue 721).
 - Voice and data qualify the repeater only on BS sync with a known, matching color code (ETSI TS 102 361-1
@@ -402,9 +443,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   Before our first burst, an aligned start waits for the repeater's slot. A repeater that dropped as we keyed
   (its last bursts taken as up, or as the answer to our wake-up) gives none. If the re-wake is still available and
   no repeater burst arrives for `DMR_CALL_TX_START_DROP_MS` (540 ms), the start is aborted and the repeater woken
-  without waiting for the modem's own 1.5 s timeout.
+  without waiting for the modem's own 720 ms timeout. With no signal on the channel either, it is woken sooner (2.7).
   Longer than under the over: after our wake-up the HR_C5000 at times hears nothing of a repeater that is up until
-  the modem searches again (every 240 ms, [modem-hrc6000.md](modem-hrc6000.md) 5), so the modem gets two searches
+  the modem searches again (every 270 ms, [modem-hrc6000.md](modem-hrc6000.md) 5), so the modem gets two searches
   first. `call.rx_in_tx` and `call.rx_bs_in_tx` count what was heard while sending. A radio whose RF can't (the
   modem's `tx_listen_split` NULL or false) sends as before and doesn't see the drop. Nor does a modem that hears the
   repeater in only some of the listen slots, at times none for seconds (`tx_listen_gaps`): it listens for the RC
@@ -542,7 +583,7 @@ interrupt.
 | `tx_begin(timing)` | start a transmission: own timing (DMO), aligned to the received signal on the next slot carrying a given TS (RMO, SFR user), or as soon as possible; with the access policy for this transmission |
 | `tx_queue_burst` | one burst: type (voice header, voice A-F with 27-byte AMBE, terminator, PI header, CSBK, data header / block, idle, raw DT), payload, "host supplied CRC" flag, embedded LC for B-E (voice), sync family override (SFR outbound). A PI header sets the 32-bit embedded field of every voice burst F after it to the call's algorithm and key ID, and a voice LC header, a terminator or a new transmission sets a null message ([dmr-voice.md](dmr-voice.md) 5.1). `tools/check_modem_hooks.py` checks that each driver does it |
 | `tx_end` | no more bursts: finish the queued ones (a voice call ends at the superframe boundary with its terminator, which the stack has queued), then `tx_done` |
-| `tx_abort` | stop at the next slot (emergency, timeout) |
+| `tx_abort` | stop at the next slot (emergency, timeout), at once while a start waits for its slot |
 | `tx_release` | optional: the call is ending and runs to its superframe boundary. A modem that takes the voice from the microphone itself sends silence from here on |
 | `set_embedded_lc` | the LC (or talker alias / GPS embedded LC) the modem spreads over B-E from the next superframe |
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |

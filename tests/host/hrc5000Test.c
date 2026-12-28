@@ -157,7 +157,6 @@ static void test_chip(void)
 	CHECK(c->id_low_first && !c->mcu_crc && !c->sync_reg && c->mode_per_channel);
 	CHECK(c->tx_begin == NULL && c->tx_end == NULL);	// nothing at TX start or end
 	CHECK(c->dmr_mode(false) == 0x6B && c->dmr_mode(true) == 0x4F);
-	CHECK(c->tc_last_rx);	// 0x52 bit 2: the last received slot's TC (issue 108)
 	CHECK(c->crc_len(DMR_BURST_CSBK) == 10 && c->crc_len(DMR_BURST_MBC_HEADER) == 10);
 	CHECK(c->crc_len(DMR_BURST_DATA_HEADER) == 10);
 	CHECK(c->crc_len(DMR_BURST_RATE_12_DATA) == 0 && c->crc_len(DMR_BURST_MBC_CONT) == 0);
@@ -783,13 +782,12 @@ static void test_tick_rx_same_bursts(void)
 				burst((uint8_t)k, false);	// the other slot's tick: no call there
 			}
 		}
-		t_us += 5000;
+		t_us += 30000;
 		nx = 0;
 		hrc6000_dmr_isr_timeslot(&eng);
 		if (stop_at < 0 && last_write(0, 0x22) == 0x17) {
 			stop_at = k;
 		}
-		t_us += 25000;
 		dmr_event_t ev;
 		dmr_burst_t b;
 		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
@@ -826,10 +824,9 @@ static void test_tick_rx_port_first(void)
 	uint8_t want = 0;
 	for (int k = 0; k < 72; k++) {
 		burst((uint8_t)k, (k & 1) == 0);	// the call on even ticks; the other slot's: nothing that checks
-		t_us += 5000;
+		t_us += 30000;
 		nx = 0;
 		hrc6000_dmr_isr_timeslot(&eng);
-		t_us += 25000;
 		dmr_event_t ev;
 		dmr_burst_t b;
 		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
@@ -863,7 +860,7 @@ static void test_tick_rx_port_split(void)
 	uint8_t want = 0;
 	for (int k = 0; k < 72; k++) {
 		burst((uint8_t)k, (k & 1) == 0);	// the call on even ticks; the other slot's: nothing that checks
-		t_us += 5000;
+		t_us += 30000;
 		nx = 0;
 		bool split = k % 3 != 0;
 		if (split) {
@@ -872,7 +869,6 @@ static void test_tick_rx_port_split(void)
 		}
 		hrc6000_dmr_isr_timeslot(&eng);
 		CHECK(!eng.tr_port_read);
-		t_us += 25000;
 		dmr_event_t ev;
 		dmr_burst_t b;
 		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
@@ -925,8 +921,7 @@ static void test_terminator_keeps_other_slot(void)
 		t_us += 30000;
 		hrc6000_dmr_isr_timeslot(&eng);
 		eng.cfg.repeater = true;
-		eng.phase_ts[0] = 1;
-		eng.phase_ts[1] = 2;
+		eng.clock = (slot_clock_t){ .slot = eng.tick & ~1u, .tc = 0, .run = SLOT_CLOCK_SURE };	// even slots TS1
 		eng.tr_active = true;
 		eng.tr_ph = tracked_phase;
 
@@ -1123,6 +1118,38 @@ static void rep_tick(void)
 			rep_ctl[0] = xlog[i].data[0];
 		}
 	}
+	if ((rep_ctl[1] & 0x50u) == 0x50u) {	// the burst's report, its own TC beside it
+		t_us += 3850;
+		rd[0][0x82] = 0x08;
+		rd[0][0x51] = 0x92;	// idle
+		rd[0][0x52] = (uint8_t)(0x10 | (rep_ts_starting(eng.tick + 1u) == 2 ? 0x04 : 0x00));
+		hrc6000_dmr_isr_sys(&eng);
+		rd[0][0x82] = 0;
+		t_us -= 3850;
+	}
+}
+
+// No signal: 0x52 is junk, now and then our color code beside a TC that happens to alternate. Three such reads in a row
+// say nothing of a repeater, the fourth does
+static void test_repeater_junk(void)
+{
+	memset(rd, 0, sizeof(rd));
+	hrc5000_attach(&c5, &bus, false);
+	hrc_t *h = hrc5000_hrc(&c5);
+	CHECK(hrc6000_dmr_enter(h, 0x40, 0x40, 0xC8));
+	t_us = 1000000;
+	hrc6000_dmr_init(&eng, h, &ops);
+	hrc6000_dmr_run(&eng);
+	dmr_config_t cfg = { .own_id = 0x0A0B0C, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc6000_dmr_configure(&eng, &cfg);
+	for (int k = 0; k < 12; k++) {
+		bool ours = k >= 8;	// read 8 is the first that alternates beside our code
+		rd[0][0x52] = (uint8_t)((ours ? 0x10 : (k * 5 + 2) << 4) | ((k & 1) != 0 ? 0x04 : 0x00));
+		t_us += 30000;
+		hrc6000_dmr_isr_timeslot(&eng);
+		CHECK((eng.clock.run != 0) == (k == 11));
+	}
+	drain();
 }
 
 static void test_repeater_slot(void)
@@ -1148,8 +1175,7 @@ static void test_repeater_slot(void)
 		rep_tick();
 		closed += (rep_ctl[0] & 0x50u) != 0x50u;
 	}
-	uint32_t ph = eng.tick & 1u;
-	CHECK(eng.phase_ts[ph] == rep_ts_starting(eng.tick) && eng.phase_ts[ph ^ 1u] == 3 - rep_ts_starting(eng.tick));
+	CHECK(slot_clock_ts(&eng.clock, eng.tick) == rep_ts_starting(eng.tick));
 	CHECK(closed == 0);	// the slot lock leaves the other slot open: closed, the bit would freeze
 
 	slot_found_calls = 0;
@@ -1169,7 +1195,7 @@ static void test_repeater_slot(void)
 	CHECK(slot_found_calls == 1);
 	CHECK(tx_tick != 0 && tx_tick - slot_found_tick == 2u);
 	CHECK(rep_ts_starting(tx_tick + 1u) == 2);	// set up at this tick, sent in the next slot: TS2
-	// Three bursts, then receive again: the slot timing carries through the ticks not read during the transmission
+	// Three bursts, then receive again: the slots are learned afresh, never numbered wrong
 	for (uint8_t i = 1; i < 3; i++) {
 		dmr_tx_burst_t b = mk(DMR_BURST_VOICE, i, false);
 		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
@@ -1178,14 +1204,14 @@ static void test_repeater_slot(void)
 	int lost = 0, wrong = 0;
 	for (int k = 0; k < 24; k++) {
 		rep_tick();
-		uint32_t p = eng.tick & 1u;
+		int8_t ts = slot_clock_ts(&eng.clock, eng.tick);
 		if (eng.tx_state == 0) {	// TXS_IDLE
-			lost += eng.phase_ts[p] == 0;
-			wrong += eng.phase_ts[p] != 0 && eng.phase_ts[p] != rep_ts_starting(eng.tick);
+			lost += ts == 0;
+			wrong += ts != 0 && ts != rep_ts_starting(eng.tick);
 		}
 	}
 	CHECK(eng.tx_state == 0);
-	CHECK(lost == 0 && wrong == 0);
+	CHECK(lost <= 6 && wrong == 0);
 	drain();
 }
 
@@ -1455,8 +1481,8 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 				rep_ctl[0] = xlog[i].data[0];
 			}
 		}
-		uint32_t ph = eng.tick & 1u;
-		res.tc_wrong += eng.phase_ts[ph] != 0 && eng.phase_ts[ph] != rep_ts_starting(eng.tick);
+		int8_t now_ts = slot_clock_ts(&eng.clock, eng.tick);
+		res.tc_wrong += now_ts != 0 && now_ts != rep_ts_starting(eng.tick);
 		// Reports: a voice LC header (data) or a late entry, 3.5 ms into the slot after the burst's
 		uint8_t flags = 0;
 		if (two_report(c1, 1, k, t) || two_report(c2, 2, k, t)) {
@@ -1471,6 +1497,7 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 		}
 		if (flags != 0) {
 			t_us += 3500;
+			rd[0][0x52] = (uint8_t)(0x10 | (rep_ts_starting(eng.tick - 1u) == 2 ? 0x04 : 0x00));	// its burst's TC
 			rd[0][0x82] = flags;
 			hrc6000_dmr_isr_sys(&eng);
 			rd[0][0x82] = 0;
@@ -1955,6 +1982,7 @@ int main(void)
 	test_tick_rx_resume();
 	test_late_entry_activity();
 	test_tick_rx_stale_post_access();
+	test_repeater_junk();
 	test_repeater_slot();
 	test_two_slots();
 	test_terminator_keeps_other_slot();

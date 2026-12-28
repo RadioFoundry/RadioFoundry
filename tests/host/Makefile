@@ -1282,7 +1282,8 @@ TESTS   += hrc6000DmrTest
 HRCDMR  := $(ROOT)/drivers/modem/hrc_common
 HRC6K   := $(ROOT)/drivers/modem/hrc6000
 
-hrc6000DmrTest: hrc6000DmrTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc6000_dmr.h $(HRCDMR)/hrc_voice_seq.h $(HRCDMR)/hrc.h $(HRC6K)/hrc6000.h $(ROOT)/hal/hal_dmr_modem.h
+hrc6000DmrTest: hrc6000DmrTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc6000_dmr.h $(HRCDMR)/hrc_voice_seq.h $(HRCDMR)/hrc.h $(HRC6K)/hrc6000.h $(ROOT)/hal/hal_dmr_modem.h \
+		$(ROOT)/drivers/modem/slot_clock.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ hrc6000DmrTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c \
 		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/call/dmr_lc.c $(CRC16)
 
@@ -2638,3 +2639,30 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+# The transmit slot through a repeater, one set of cases for every modem driver (dmrSlotTest.c)
+SLOTT   := dmrSlotTest.c dmrSlotTest.h $(ROOT)/hal/hal_dmr_modem.h $(ROOT)/drivers/modem/slot_clock.h
+SLOT6   := $(HRCDMR)/hrc6000_dmr.c $(HRCDMR)/hrc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/ambe/ambeFec.c \
+           $(CORE)/dmr/call/dmr_lc.c $(CRC16)
+SLOT7   := $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+dmrSlotTestHrc6000: dmrSlotHrc6000.c $(SLOTT) $(HRC6K)/hrc6000.c $(SLOT6) $(HRCDMR)/hrc6000_dmr.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(filter %.c,$^)
+dmrSlotTestHrc5000: dmrSlotHrc6000.c $(SLOTT) $(ROOT)/drivers/modem/hrc5000/hrc5000.c $(SLOT6) $(HRCDMR)/hrc6000_dmr.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSLOT_HRC5000 -o $@ $(filter %.c,$^)
+dmrSlotTestHrc7000: dmrSlotHrc7000.c $(SLOTT) $(SLOT7) $(HRC7)/hrc7000_dmr.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(filter %.c,$^) $(CRC16)
+# A board that gives its receiver up two slots before the first burst (tx_slot_found)
+dmrSlotTestHrc6000c: dmrSlotHrc6000.c $(SLOTT) $(HRC6K)/hrc6000.c $(SLOT6) $(HRCDMR)/hrc6000_dmr.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSLOT_COMMIT -o $@ $(filter %.c,$^)
+# ... and with digital monitor on: any color code
+dmrSlotTestHrc6000a: dmrSlotHrc6000.c $(SLOTT) $(HRC6K)/hrc6000.c $(SLOT6) $(HRCDMR)/hrc6000_dmr.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSLOT_ANY_CC -o $@ $(filter %.c,$^)
+run-dmr-slot: dmrSlotTestHrc5000 dmrSlotTestHrc6000 dmrSlotTestHrc6000c dmrSlotTestHrc6000a dmrSlotTestHrc7000
+	./dmrSlotTestHrc5000
+	./dmrSlotTestHrc6000
+	./dmrSlotTestHrc6000c
+	./dmrSlotTestHrc6000a
+	./dmrSlotTestHrc7000
+.PHONY: run-dmr-slot
+TESTS   += dmrSlotTestHrc5000 dmrSlotTestHrc6000 dmrSlotTestHrc6000c dmrSlotTestHrc6000a dmrSlotTestHrc7000
+run: run-dmr-slot

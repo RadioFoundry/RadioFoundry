@@ -1184,6 +1184,7 @@ static void status(radio_status_t *st)
 	uint32_t rssi = md380_adc_raw(MD380_ADC_RSSI);
 	uint32_t busy = md380_adc_raw(MD380_ADC_BUSY);
 	st->rssi_dbm = md380_rssi_dbm((uint16_t)rssi);
+	st->held = r.dmr_tx_tuned;
 	st->noise = (uint8_t)(busy >> 4);	// noise detector level, larger = more noise
 	st->carrier = busy_carrier((uint16_t)busy);	// as the DMR hunt reads it
 #if CONFIG_SUBTONE

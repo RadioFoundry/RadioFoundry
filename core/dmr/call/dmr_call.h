@@ -48,6 +48,10 @@
 #define DMR_CALL_WAKEUP_ATTEMPTS	3
 #define DMR_CALL_WAKEUP_LISTEN_MS	360	// T_SyncWu after BS_Dwn_Act (TS 102 361-1 F.1)
 #define DMR_CALL_REPEATER_HOLD_MS	300	// the repeater counts as up this long after its outbound was last seen
+#define DMR_CALL_RPT_GONE_MS	120	// ... or this long once its signal is gone
+#define DMR_CALL_RPT_WEAK_MS	1000	// ... unless a burst of its came without a signal this shortly before its last one
+#define DMR_CALL_RF_QUIET_MS	40	// no signal this long: no activity on the channel (T_ChMonTo, TS 102 361-1 F.1)
+#define DMR_CALL_SYNC_MS		390	// a signal this long with no sync isn't our repeater (T_ChSyncTo)
 #define DMR_CALL_SLOT_VERIFY_MS		1000	// an aligned key-up waits this long for hal_dmr_modem_t.slot_verified, then is denied
 #define DMR_CALL_LBT_DMO_MS		120	// machine traffic: quiet needed before sending (gotcha 3.6)
 #define DMR_CALL_LBT_RMO_MS		180
@@ -303,6 +307,10 @@ void dmr_call_set_tx_gps(const dmr_gps_t *gps);
 void dmr_call_reply_cancel(void);
 // The whole stack runs here: queued modem events, PTT, timeouts, TX queue filling. Call every 10-25 ms with the time
 void dmr_call_poll(uint32_t now_ms);
+// Each reading of the receiver's signal strength, against the threshold for activity on the channel (N_RssiLo). UNKNOWN:
+// not a reading of the receive channel now. Optional: without it a repeater that dropped is known only by its bursts
+typedef enum { DMR_CALL_RF_UNKNOWN, DMR_CALL_RF_NONE, DMR_CALL_RF_SIGNAL } dmr_call_rf_t;
+void dmr_call_rf(dmr_call_rf_t rf, uint32_t now_ms);
 // Called when a transmission ends (the modem's DMR_EV_TX_DONE or DMR_EV_TX_REJECTED, already queued): poll now rather
 // than at the next tick, so the receiver is back before a reply 30 ms after the last burst (a confirmed data ACK). From
 // the modem's event callback, at task level (hal_dmr_modem.h): post, never poll or block. NULL: none. Kept across

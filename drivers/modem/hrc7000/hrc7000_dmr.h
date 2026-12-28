@@ -20,7 +20,7 @@
 // numbers: through a repeater from TC; TDMA direct mode from the sync family; simplex as a label from the chip's slot
 // number (1 or 2, stable while the timing holds).
 //
-// A BS signal's CACH (a repeater, a control channel): once the TC lock holds, each slot tick carries the TS
+// A BS signal's CACH (a repeater, a control channel): once its slots are numbered, each slot tick carries the TS
 // starting there and the AT bit of the last CACH that named it (RX_TYPE_INFO b23, DMR_TICK_AT_*); the short LC the
 // chip assembles (system interrupt bit 4, RX RAM 0x2B-0x2F) is reported when it changes (hrc7000_dmr_short_lc).
 //
@@ -38,6 +38,7 @@
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
 #include "modem/hrc_common/hrc_voice_seq.h"
+#include "modem/slot_clock.h"
 
 // --- Pure helpers ---
 
@@ -115,16 +116,16 @@ typedef struct {
 	uint8_t txb_timing, txb_chip_slot, txb_rx_chip_slot, txb_rx_age;
 	int8_t txb_ts, txb_last_ts;
 	uint32_t txb_rx_type_info;
-	// The last 8 bursts received, 4 bits each, newest in b3:0: b3 CACH TC, b2 chip slot (RX_TYPE_INFO b19), b1:0
-	// LAYER2_STATUS b31:30 read as the burst was taken
+	// The last 8 bursts received, 4 bits each, newest in b3:0: b3 slot (0 TS1; its TC until known), b2 chip slot
+	// (RX_TYPE_INFO b19), b1:0 LAYER2_STATUS b31:30 read as the burst was taken
 	uint32_t rx_hist;
 	uint32_t txb_rx_hist;	// rx_hist at the last tx_begin
-	uint8_t txb_tc_agree;	// TC lock count when it armed
-	uint8_t txb_lock_wait;	// slot ticks it waited for the TC lock (0 none)
+	uint8_t txb_tc_agree;	// bursts that agreed on the slot numbers when it armed (slot_clock.h run)
+	uint8_t txb_lock_wait;	// slots it waited for the slot numbers (0 none)
 	uint8_t rx_deframe_ms;	// last BS burst's deframe, ms after the timeslot interrupt before it
 	uint8_t txb_deframe_ms;	// rx_deframe_ms when it armed
 	uint16_t txa_rx_us;	// first TX tick of an aligned start: 0.1 ms after the last receive tick
-	uint8_t txa_est;	// ... its TC estimate (repeater) or LAYER2_STATUS b31 (SFR) in b0, the next slot ours in b1
+	uint8_t txa_est;	// ... our TS1 (repeater) or LAYER2_STATUS b31 (SFR) in b0, the next slot ours in b1
 	uint8_t rx_call_resets;	// receiver restarts with the protocol layer reset: a call had no terminator (wraps)
 } hrc7000_dmr_stats_t;
 
@@ -146,12 +147,10 @@ typedef struct {
 	int8_t cc_filter;	// -1 any (LOCAL_CC cc_opt 1)
 	int8_t lock_ts;
 
-	uint32_t tick;
-	uint32_t t_tick;
-	uint32_t t_rx_tick;	// time of the last receive-vector tick
+	uint32_t tick;		// slots, counted by time at each timeslot interrupt
+	uint32_t t_tick;	// ... and when the last one started
 	uint32_t sys_seen, t_sys_seen;	// the stuck request check: sys_ints, and since when a request has waited
 	bool sys_waiting;	// a request seen pending with sys_ints at sys_seen (since t_sys_seen)
-	bool tick_tx;		// the last tick came on the TX vector
 	bool timing;
 	// Receive
 	uint32_t rx_tick;	// tick of the last burst taken
@@ -174,11 +173,7 @@ typedef struct {
 	uint32_t voice_slot_tick[2];
 	int8_t tc_slot[2];	// TS (1/2) of each chip slot, learned from BS-sync bursts (TC), 0 unknown
 	bool rx_bs;		// the last burst taken was BS-sourced (a repeater, or a direct mode sender with BS sync)
-	uint8_t tc_agree;	// BS bursts in a row, one per slot, with TC alternating (the lock: TC_LOCK)
-	uint8_t tc_prev;	// TC of the last BS burst, and its tick
-	bool cach_seen;		// a TC lock since the receiver last synced: a CACH is on air (cach_on_air)
-	uint32_t tc_tick;
-	uint8_t tc_est;		// TC estimate of the slot now starting (toggled every tick)
+	slot_clock_t clock;	// a repeater's slot numbers, in slots of tick
 	// Per TC: the tick the last CACH AT bit naming it was read at and DMR_TICK_AT_* (0 none since the restart)
 	uint32_t at_tick[2];
 	uint8_t at_flags[2];
@@ -195,10 +190,10 @@ typedef struct {
 	int8_t tx_ts;
 	uint8_t tx_access;
 	uint8_t tx_chip_slot;	// aligned timing without CACH: the chip slot we send in (LAYER2_STATUS b31)
-	bool tx_bs;		// aligned timing through a repeater: our slot from the TC estimate
+	bool tx_bs;		// aligned timing through a repeater: our slot from the slot clock
 	bool tx_our_next;	// the coming slot (the one being decided) is ours
 	bool tx_end_req, tx_abort_req;
-	uint8_t tx_wait;
+	uint32_t t_begin;	// when tx_begin was called
 	uint32_t tx_last_arm;	// tick of the last burst armed
 #if RFOUNDRY_RX_SETTLES
 	uint32_t tx_prev_arm;	// and of the one before

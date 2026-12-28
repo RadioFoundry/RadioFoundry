@@ -1154,6 +1154,7 @@ static void status(radio_status_t *st)
 {
 	if (hrc_glue_dmr_tx_active() || r.afsk) {
 		*st = r.last_status;	// keep I2C3 free for the per-burst switching / the AFSK tone switching
+		st->held = true;
 		return;
 	}
 	uint8_t rssi, noise;

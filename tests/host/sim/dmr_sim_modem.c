@@ -42,7 +42,7 @@ static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
 	sim.last_ts = ts;
 	sim.last_access = a;
 	memset(sim.cur_f, 0, 4);
-	if (sim.refuse_tx)
+	if (sim.refuse_tx || sim.aborting)
 		return false;
 	sim.tx_active = true;
 	sim.tx_ending = false;
@@ -89,9 +89,17 @@ static void tx_release(void) { sim.tx_releases++; }
 
 static void tx_abort(void)
 {
+	bool was = sim.tx_active;
+
 	sim.tx_aborts++;
-	sim.tx_active = false;
 	sim.q_count = 0;
+	if (was && sim.late_abort) {	// a slot already set up: it ends at the next one
+		sim.aborting = true;
+		return;
+	}
+	sim.tx_active = false;
+	if (was)
+		emit(DMR_EV_TX_DONE, sim.last_ts, sim.slot, NULL);	// as the HR_C5000, HR_C6000 and HR_C7000 drivers do
 }
 
 static void set_embedded_lc(const uint8_t lc[9])
@@ -270,11 +278,16 @@ void sim_slot(void)
 	}
 	if (sim.cb && !(sim.rx_ticks_only && sim.tx_active))
 		sim.cb(&tick, sim.ctx);
+	if (sim.aborting) {
+		sim.aborting = sim.tx_active = false;
+		emit(DMR_EV_TX_DONE, sim.last_ts, sim.slot, NULL);
+		return;
+	}
 	if (sim.tx_active && sim.align_needs_repeater && sim.last_timing == DMR_TIMING_ALIGNED && !sim.align_found) {
 		if (sim.repeater && (sim.last_ts == 1 || sim.last_ts == 2)) {
 			sim.align_found = true;
 			sim.tx_parity = (int8_t)(sim.last_ts - 1);
-		} else if (++sim.align_wait > 50) {	// the 51st slot, as the HR_C6000 engine (ALIGN_TIMEOUT_TICKS)
+		} else if (++sim.align_wait > 24) {	// the 25th slot, as the HR_C6000 engine (ALIGN_TIMEOUT_TICKS)
 			sim.align_rejects++;
 			sim.tx_active = false;
 			sim.q_count = 0;

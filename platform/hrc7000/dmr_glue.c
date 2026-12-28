@@ -876,8 +876,8 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_x(&o, m.txb_rx_type_info, 8);
 		put_kv(&o, " d", m.txb_deframe_ms);
 		break;
-	case 11:	// through a repeater: TC lock count, ticks waited for it; an aligned start's first TX tick: the TC
-			// estimate (repeater) or LAYER2_STATUS b31 (SFR) in b0, the next slot ours in b1, and its 0.1 ms after
+	case 11:	// through a repeater: TC lock count, ticks waited for it; an aligned start's first TX tick: our
+			// slot TS1 (repeater) or LAYER2_STATUS b31 (SFR) in b0, the next slot ours in b1, and its 0.1 ms after
 			// the last receive tick (a multiple of 300 is on the received slot grid: 300 through a repeater, 600
 			// for an SFR, whose first TX-vector interrupt skips a slot)
 		put_kv(&o, "txh k", m.txb_tc_agree);

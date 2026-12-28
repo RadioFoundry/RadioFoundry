@@ -245,14 +245,21 @@ slot, and every idle burst has the same bits, so on a carrier idle on both slots
 of the one before. Dropped, the carrier looked silent and a trunked call's hang of idles timed out.
 
 **Timing of a burst report.** For a burst received in step with the chip's slot timing, the received-data interrupt
-comes 3-5 ms after the timeslot interrupt. A delay of 8 ms or more means the chip's timing is out of step with the
-sender, because it locked to noise or to another station. A receiver started from FM can land anywhere in the slot
-(1-29 ms on the bench). From 9 ms on, the TC read at the timeslot interrupt names the wrong slot (5.3). The driver
-restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). An aligned
-transmission through a repeater that is still waiting for its slot restarts the receiver at the first such report and
-keys only once the TC is stable again, since keying on that timing would send in the wrong slot. A report
-serviced late because its interrupt edge was lost (`hrc6000_dmr_isr_sys_late`) carries the service's time, so it
-doesn't count.
+comes 3.3-3.6 ms after the timeslot interrupt for voice and 4.1-4.5 ms for data (bench, two radios). Another delay means
+the chip's timing is out of step with the sender, because it locked to noise or to another station. A receiver started
+from FM can land anywhere in the slot (1-29 ms on the bench). How far a report is from 3.4 or 4.3 ms decides what the
+driver does with it:
+
+| Off by | Rule |
+|---|---|
+| up to 0.8 ms | in step: an aligned start goes out on this timing |
+| more, a repeater's | no aligned start. While one waits, two bursts in a row restart the receiver |
+| up to 4.5 ms | the TC counts (5.3) |
+| more than 4.5 ms | two in a row restart the receiver, from any sender |
+
+Only a burst with a sync counts for a repeater's timing (5.3). The restart brings the chip's timing back in step. A
+waiting transmission keys once a burst shows it. A report serviced late because its interrupt edge was lost
+(`hrc6000_dmr_isr_sys_late`) carries the service's time, so it doesn't count.
 
 ### 4.3 RF TX interrupt
 
@@ -421,8 +428,10 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   2. Page 2 doesn't keep a call busy once its terminator was heard, nor when the driver takes that slot's voice (both
   slots heard on a chip without the tick voice read). Otherwise the other slot's voice is never taken (the voice read
   locked to one slot, or the slot closed on a repeater channel), so its call may go on unseen: it counts as going on
-  up to 60 s after its header or LC was last taken. A start, an `rx_restart` (a new frequency) or another color code
-  or repeater setting forgets both slots.
+  up to 60 s after its header or LC was last taken. Only during our own over are both slots' bursts taken (5.3). A
+  start, an `rx_restart` (a new frequency) or another color code or repeater setting forgets both slots. The end of our
+  over forgets the other slot, whose call nobody follows from then on, and ends the reception: the next voice is a new
+  one with its own capture, whatever was heard during the over.
 
   While the other slot has a call, a slot with no LC of its own keeps looking at the next burst A. There an unchanged
   page 2 counts as at F once the reception has had more than one superframe of voice or a header (on either slot):
@@ -474,28 +483,63 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
 
 ### 5.3 Timeslot tracking (repeater signals)
 
-The TC bit of the CACH alternates 0/1 slot by slot. At each timeslot interrupt the driver toggles its own slot number
-and compares it with the received TC. The TC read there belongs to the slot that just ended, so the slot starting is
-the other one (`HRC6000_DMR_TC_IS_SLOT_NOW` 0). Read as the slot starting, a subscriber through a full duplex
-repeater was one slot off both ways: it heard outbound TS2 as TS1 and transmitted its TS1 under outbound TS2 (bench,
-2026-10-27). Read right, a subscriber on TSx receives outbound TSx and transmits under it: the aligned timing of ETSI
-TS 102 361-1 5.1.1, table 5.1. The AT for TSx comes in the CACH before the other outbound slot (`dmr-modem.md` 1.6,
-`split-duplex.md` 5.2).
+The slot numbers come from one place, `drivers/modem/slot_clock.h`, fed with the CACH TC of the repeater's own bursts
+(the rule: [dmr-modem.md](dmr-modem.md) 2.3.1). Each burst's report gives its TC in 0x52: the report belongs to the slot
+that ended at the last timeslot interrupt, and that is the slot the TC names. A TC counts only from a report less than
+4.5 ms off its time (4.2). Our bursts go out within 0.8 ms of the repeater's slots, because no start uses a timing further
+off.
 
-The driver toggles its slot number at every timeslot interrupt, received or not, and compares only after a received
-slot. Locked to one slot, the chip receives one slot in two, and a transmission skips the compare altogether: toggled
-only at a compare, the number fell out of step and resynced onto the wrong slot mid-call.
+When a repeater stops, the chip goes on reporting a burst in every slot until the receiver is restarted (13 slots on
+the bench): class 0 (voice, no sync), BS sync in 0x5F, on time, the CRC error bit clear, with junk in 0x51 bits 7-3 and
+0x52. None had a sync: of 14,310 reports of class 1 or 2, taken around the starts and stops of a repeater, all had the
+right color code and all but 3 came on time. The driver therefore takes the TC and the timing only from those. While an aligned
+start waits it takes no others at all, so junk does not put off waking a repeater that stopped. An idle slot gives one
+every 60 ms, a voice call one a superframe (burst A).
 
-| Parameter | Value |
-|---|---|
-| agreements needed for "stable" | more than 4 consecutive |
-| "locked" | stable, then the first slot whose number is not the wanted one; from then on receive one slot in two |
-| disagreements before resync | more than 3 (each disagreement also takes one agreement away) |
+The driver keeps three facts apart, and each has its own evidence:
 
-Once locked, write 0x41=0x50 before our slot and 0x41=0x00 before the other. The CACH is then not refreshed in the
-other slot, so the TC compare is only meaningful before the lock. The driver compares only when the slot that ended and the one before it were both
-received (gotchas 1.10): after a slot not received the TC read is junk (43% agreement on the bench), and those reads
-used to resync a good lock. Once locked, the number is kept by the toggle alone until the reception ends (5.5).
+| Fact | HR_C6000 | HR_C5000 | Used for |
+|---|---|---|---|
+| Slot numbers (`clock`) | TC of a burst with a sync, after two received slots | The same, and the TC read at the tick | Every slot number. A start needs two that agreed since the last receiver restart |
+| How far off the timing is (`rx_off`) | Delay of the last burst with a sync, unknown after a restart | None: its slots follow the sender's | A start needs 0.8 ms or less; two measured in a row over the limit restart the receiver |
+| Last sign of the repeater (`clock.heard`) | A burst with a sync | The same, and the TC read at the tick | A start needs one in the last 4 slots; a waiting start is refused after 13 slots without one (more than a superframe), and the call layer wakes the repeater. With no burst since the last receiver restart it searches again instead, on the HR_C5000 after 9 slots |
+
+Until the slots are known, voice with no sync numbers them too, once both slots have given a sync since the restart: with
+one sync a superframe, a call joined next to one on the other slot otherwise went without a number, both slots
+stayed open and it was never heard (bench, 9 of 10 joins). A simplex hotspot's empty slot never gives one, so its junk TC
+doesn't number the slots. After a restart in mid-call the timeslot interrupts come back only at the next voice sync, up to
+360 ms later.
+
+A start refused for a quiet repeater is not searched for first: with no repeater the restarted chip gives no timeslot
+interrupt, and the wake-up went out only when the 400 ms wait for one ran out, 0.8 s after the repeater's last burst
+(measured). After our own over the numbers stay, but a start waits for two bursts again: nothing was heard
+under it, so the time since the last one says nothing.
+
+After any restart the TC of the first burst reads 0 in either slot (bench: 31 of 33 TS2 bursts). A restart keeps the slot
+numbers on a repeater channel, to name what is received, but a repeater that comes back may number its slots the other way,
+and that first TC then agrees with the old numbers half the time. So a start waits for two bursts whose TC agreed since
+the restart (`slot_clock_next`).
+
+A TC read at the interrupt itself is not used on this chip: it is the TC of the slot that ended, but from 9 ms out of
+step on it names the wrong slot, and after a slot not received it is junk (gotchas 1.10).
+
+The HR_C5000 reports data and idle bursts the same way, 3.85 ms after the tick through a repeater. When a repeater
+comes back on other slots, this chip moves its own to them with the first burst, with no restart (bench, 45 returns), so
+its reports say nothing of how far off the timing is. It reports no voice burst, so the TC read at the tick counts too, only
+after two received slots in a row. With no signal the slot interrupts go on, with junk in both the TC and the color
+code of 0x52 (bench: the code was the repeater's in all but 4 of 8,827 reads with a signal, and by chance in 8 of 230
+without). So a TC read at the tick counts only as the last of four in a row that alternated beside the color code in use.
+
+A subscriber on TSx receives outbound TSx and transmits under it: the aligned timing of ETSI TS 102 361-1 5.1.1, table
+5.1. The AT for TSx comes in the CACH before the other outbound slot (`dmr-modem.md` 1.6, `split-duplex.md` 5.2).
+
+Locked to one slot (`rx_lock_slot`), the driver writes 0x41=0x50 before our slot, and during a call on it 0x41=0x00 before
+the other, whose embedded LC would mix with ours. The TC in a burst's report is then no good: it was right in all of
+1,714 reports whose slot before was received too, and wrong in 464 of 752 whose slot before was not (bench). So a TC
+counts only after two received slots, and until then a burst has the number the clock gives its slot. With no call on our
+slot the driver receives both slots, so every TC checks the number held, and drops the other slot's bursts once their TC,
+header and voice number are noted: page 2 and the number register keep them, and a stale report on our slot shows them.
+While we transmit the slots keep the number the start had.
 
 The other slot, heard between our bursts, is the only sign that the repeater is still up, and the call layer ends an
 over that hears none (`DMR_CALL_TX_DROP_MS`). The sign is the color code in 0x52 at the tick after each listened slot:
@@ -510,14 +554,11 @@ In direct mode there is no CACH: lock to the slot of the first good burst (its n
 slot in two from then on.
 
 BS sync alone doesn't prove a CACH. A direct mode sender may frame its bursts with BS sync (a simplex hotspot does),
-one burst every other slot with nothing between them, so 0x52 holds junk at every interrupt. TC tracking and the
-short LC read therefore wait until 4 BS-sync bursts came in slots in a row with the TC alternating (a base station
-keys both slots) since the timing was acquired, or the channel is a repeater channel. Slots in a row alone are not
-enough: the chip reports a burst again in the next slot, and a repeated BS idle is delivered (dedup exempts BS idles),
-with the same TC. Until then a BS-sync burst goes up with no slot number
-(`ts` 0), and its slot is the slot heard, as in MS sync direct mode, so an aligned reply keys in step with the sender.
-Numbered from the junk, the labels flipped mid-call and the call stack dropped the rest of the call as the other
-slot's. The HR_C7000 driver locks its TC by the same rule ([modem-hrc7000.md](modem-hrc7000.md)).
+one burst every other slot with nothing between them, and 0x52 then holds junk. The
+clock therefore counts only bursts in alternating slots: a base station keys both. Until then a BS-sync burst goes up with no slot
+number (`ts` 0), and its slot is the slot heard, as in MS sync direct mode, so an aligned reply keys in step with the
+sender. Numbered from the junk, the labels flipped mid-call and the call stack dropped the rest of the call as the other
+slot's.
 
 The HR_C5000 (chip flag `bs_by_mode`) finds BS sync only with 0x10 ISRepeater set (0x4F) and MS or direct mode sync
 only with ISRepeater clear (0x6B). On a direct channel 0x6B alone never hears a BS-framed direct sender: no timeslot interrupt
@@ -622,7 +663,7 @@ chip descriptor's `slc_rx_addr` gives the location; a chip without one reports n
 | no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas/01-hrc6000-timing.md)) |
 | no valid burst for 20 timeslot interrupts while idle, and no report of any kind for as long (reports put the restart off to 40 interrupts at most: a chip on junk timing reports junk) | restart the receiver, once per quiet period. Every restart starts a new period (as the HR_C7000 driver's stale count does): the chip can keep timing from a search and report nothing of a carrier that starts later. The idle and lost restarts are the period's own, and a hunt dwell restarts on its own schedule. A restart left pending keeps the reason it was first asked for when another rule asks in the same slot. A scan dwell (under 600 ms) never reaches the restart, and a scan probe (700 ms) or a wake whose sender the chip reports gets none |
 | voice reports with no number, or an old one, and no voice sync: 6 in a row after a header, with no call or data on the other slot; held back for 13 timeslot interrupts after a good terminator and after a call seen but not joined yet | restart the receiver: it has lost the sync ([gotchas 1.20](gotchas/01-hrc6000-timing.md)). Diagnostics: `v1 ... d` |
-| an aligned start (through a repeater) waiting for its slot, no valid burst for 8 timeslot interrupts and no slot timing | restart the receiver, every 8 interrupts until the slot is found or the start times out at 1.5 s ([gotchas 1.13](gotchas/01-hrc6000-timing.md)). Diagnostics: `rs ... a` |
+| an aligned start (through a repeater) waiting for its slot, no burst with a sync for 13 timeslot interrupts (9 on the HR_C5000) | restart the receiver, and again after as many more, until the slot is found or the start times out at 720 ms ([gotchas 1.13](gotchas/01-hrc6000-timing.md)). Diagnostics: `rs ... a` |
 | no timeslot interrupt for 200 ms while not idle | the modem has stopped: re-initialize the DMR state and the receiver |
 | slot captured but silent for the "capture timeout" (user setting, seconds) through a repeater, no slot filter | switch to the other slot |
 | slot sync search timeouts | 2.5 s at start-up, 390 ms (one superframe + one slot) while scanning |
@@ -786,7 +827,7 @@ byte 2 and 6 characters), and FLCO 8 for GPS (7 bytes: longitude as 25-bit two's
 1. Write page 2: B8 00 00 00 00 00 00 + source ID (3 bytes) + 00 00 (BS_Dwn_Act CSBK, LB=1, BS address 0), 0x50=0x30
    (CSBK), 0x41=0x80, 0x40=0xE3 (active timing). One CSBK in our slot.
 2. Next timeslot interrupt: arm the 29 ms PA-off timer, restart the receiver (passive).
-3. Wait for the repeater: the received TC must toggle correctly more than 3 times in a row. Then treat it as the
+3. Wait for the repeater: the slot clock must name the next slot ours (5.3). Then treat it as the
    "already receiving the repeater" case above.
 4. The [call stack](dmr-modem.md#27-bs-activation-repeater-wake-up) handles the response timeout and retries.
 
@@ -852,8 +893,8 @@ heard, so the first burst lands in the opposite slot.
    5-11). Every CSBK and data header heard while sending failed its CRC by 11-23 bits spread over the burst. A
    deferred re-read of 0x51 at the next timeslot interrupt often reads 0x00. Treat what is heard while transmitting as
    suspect (an SFR holds data calls until it stops sending).
-9. **Bursts in step**: a received-data interrupt 3-5 ms after the timeslot interrupt means the sender is in step;
-   8 ms or more means out of step: resynchronize the receiver (4.2, 5.1).
+9. **Bursts in step**: a received-data interrupt 3.4 ms (voice) or 4.3 ms (data) after the timeslot interrupt means the sender
+   is in step; further off than the limits in 4.2 means out of step: resynchronize the receiver (4.2, 5.1).
 10. **The color-code probe busy-waits 3 ms in the interrupt** after rewriting 0x40; don't run it while transmitting.
 11. **SPI contention**: the U_SPI is shared by interrupt and thread code with a simple in-use flag; a transfer
     attempted while another is running is refused (counted on SFR builds). Mask the modem interrupts

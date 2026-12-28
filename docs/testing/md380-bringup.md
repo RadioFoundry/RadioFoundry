@@ -110,7 +110,7 @@ Knobs for the DMR and audio bring-up (issue 3):
 | Knob | Does |
 |---|---|
 | `-DMD380_I2S_PROBE` | logs `i2s ck N ws N blk N` once a second (`rfoundry_debug.py log`): edges on the HR_C5000's I2S clock and word select, read from the GPIO inputs, and the audio block count. `ck 0 ws 0` = the chip isn't driving I2S |
-| `-DIN_STEP_MAX_US=40000u -DOUT_OF_STEP_US=40000u` | widens the DMR engine's report window (1-12 ms after the timeslot tick, out of step from 22 ms): the HR_C5000's reports come 22 ms or later, and the HR_C6000 window drops them all |
+| `-DIN_STEP_MAX_US=40000u -DOUT_OF_STEP_US=40000u` | widens the DMR engine's report window (1-12 ms after the timeslot tick, out of step from 22 ms): for a chip whose reports come later than the window |
 | `-DMD380_I2S_MASTER` | the STM32 generates CK and WS (SPI3 master receive at 8 kHz from PLLI2S), but only if both lines follow a pull-up and a pull-down first; it logs `i2s: ck free/driven, ws free/driven`. On the bench both were driven: the HR_C5000 holds them |
 | `-DHRC5000_INT_LOG` | records the first 40 system interrupts (flags 0x82, 0x51, 0x52, 0x42, microseconds after the tick) and writes them to the log once a second (needs `MD380_I2S_PROBE`, whose task prints them) |
 | `-DHRC5000_I2S_CTL_ON=<v>` | the 0x36 value written while a PCM stream runs (default 0x00: 0x70 left the clocks stopped, [hardware-md380.md](../spec/hardware-md380.md) 4.8) |

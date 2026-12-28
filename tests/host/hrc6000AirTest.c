@@ -1002,7 +1002,7 @@ static uint8_t c5_mode(bool repeater)
 }
 
 static const hrc_chip_t chip_c5 = {
-	.cfg_page = 4, .id_low_first = true, .sync_reg = false, .mode_per_channel = true, .tc_last_rx = true,
+	.cfg_page = 4, .id_low_first = true, .sync_reg = false, .mode_per_channel = true,
 	.air_tx_only = true,
 	.dmr_mode = c5_mode,
 };

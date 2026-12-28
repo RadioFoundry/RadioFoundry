@@ -66,15 +66,14 @@
 #define RX_IDLE_TICKS		20u	// slot timing but nothing taken for 600 ms: the timing is stale
 #define POST_TX_HOLD_TICKS	5u	// after a direct transmission: an answer is awaited on our slot timing for 150 ms
 #define SLOT_US			30000u
-#define TC_LOCK			4u	// a repeater's slot numbering: this many BS bursts in a row with TC alternating
-#define TC_LOCK_WAIT_TICKS	33u	// an aligned start through a repeater waits this long for the lock (1 s)
+#define TC_LOCK_WAIT_US		720000u	// an aligned start through a repeater waits this long for the slot numbers (T_TxCCSlot)
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
 #define SYS_STUCK_US		50000u	// a system request pending this long with no handler run: its interrupt was lost
 #define SYS_LOOPS		4u
 #define AT_FRESH_TICKS		4u	// a slot's CACH AT bit is reported with the ticks for two frames after it was read
 
-// TXS_LOCK: an aligned start through a repeater waits, still receiving, for the TC lock before it arms
+// TXS_LOCK: an aligned start through a repeater waits, still receiving, for the slot numbers before it arms
 enum { TXS_IDLE, TXS_LOCK, TXS_ARMING, TXS_RUN, TXS_DRAIN };
 #define KIND_UNSET		0xFEu
 
@@ -303,8 +302,7 @@ static void chip_rx_restart(hrc7000_dmr_t *e)
 	e->voice_slots = 0;
 	e->voice_seq[0].active = e->voice_seq[1].active = false;
 	e->tc_slot[0] = e->tc_slot[1] = 0;
-	e->tc_agree = 0;
-	e->cach_seen = false;
+	slot_clock_clear(&e->clock);
 	e->at_flags[0] = e->at_flags[1] = 0;
 	e->emb_pending = 0;
 	// What was heard is gone with the slot timing. Kept, the polite check went on seeing a busy channel: an empty
@@ -331,8 +329,7 @@ static void rx_hold(hrc7000_dmr_t *e)
 	e->voice_slots = 0;
 	e->voice_seq[0].active = e->voice_seq[1].active = false;
 	e->tc_slot[0] = e->tc_slot[1] = 0;
-	e->tc_agree = 0;
-	e->cach_seen = false;
+	slot_clock_clear(&e->clock);
 	e->emb_pending = 0;
 	e->rx_any = false;	// the polite check's busy window starts again, as after a restart
 	e->t_resync = now(e);
@@ -574,41 +571,38 @@ static bool tx_ticking(const hrc7000_dmr_t *e)
 	return e->tx_state != TXS_IDLE && e->tx_state != TXS_LOCK;
 }
 
-// A repeater's slot numbering (modem-hrc7000.md 5.3): the CACH TC of BS-sourced bursts, locked once it alternated
-// TC_LOCK times in a row; the estimate then runs on with the slot ticks. The first bursts after the receiver syncs
-// to a repeater can carry a wrong TC (LAYER2_STATUS b31 still set): a TX slot picked from one of them was the wrong
-// one about half the time (issue 72, on the SDR bench, 2026-10-18)
-static void track_tc(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s)
+// The slot count goes on across a silence, when no timeslot interrupt comes: whole slots up to now
+static void slots_pass(hrc7000_dmr_t *e)
 {
+	uint32_t slots = (now(e) - e->t_tick) / SLOT_US;
+	e->tick += slots;
+	e->t_tick += slots * SLOT_US;
+}
+
+// What a burst says of a repeater (modem-hrc7000.md 5.3). Its deframe comes near the end of its slot, around the next
+// timeslot interrupt: in the first half of a slot it is the previous slot's burst
+static void rpt_heard(hrc7000_dmr_t *e, hrc7000_rx_status_t *s)
+{
+	uint32_t us = now(e) - e->t_tick;
+	uint32_t slot = e->tick - (us < SLOT_US / 2u ? 1u : 0u);
+	e->st.rx_deframe_ms = (uint8_t)(us / 1000u > 255u ? 255u : us / 1000u);
 	e->rx_bs = s->sync == DMR_SYNC_BS;
+	if (tx_ticking(e)) {
+		return;	// the slots of a transmission are chosen already
+	}
 	if (!e->rx_bs) {
-		e->tc_agree = 0;
+		slot_clock_clear(&e->clock);
 		return;
 	}
-	// A burst's deframe comes near the end of its slot, around the next timeslot interrupt: in the first half of a slot
-	// it is the previous slot's burst. Counting it to the slot of the last interrupt either way set the estimate one
-	// slot off in some runs and not others (on the SDR bench, 2026-10-18)
-	uint32_t us = now(e) - e->t_tick;
-	bool early = us < SLOT_US / 2u;
-	uint32_t slot = e->tick - (early ? 1u : 0u);
-	e->st.rx_deframe_ms = (uint8_t)(us / 1000u > 255u ? 255u : us / 1000u);
-	bool next = e->tc_agree > 0 && s->tc != e->tc_prev && slot - e->tc_tick == 1u;
-	e->tc_agree = next ? (uint8_t)(e->tc_agree < 255u ? e->tc_agree + 1u : 255u) : 1u;
-	e->tc_prev = s->tc;
-	e->tc_tick = slot;
-	e->tc_est = early ? (uint8_t)(s->tc ^ 1u) : s->tc;	// the slot started at the last interrupt
-	if (e->tc_agree >= TC_LOCK) {
-		e->cach_seen = true;
+	slot_clock_burst(&e->clock, slot, s->tc);
+	slot_clock_heard(&e->clock, slot);
+	int8_t ts = slot_clock_ts(&e->clock, slot);
+	if (ts != 0) {
+		s->tc = (uint8_t)(ts - 1);	// one TC can be misread: the number the bursts before it gave
 	}
 	// The same CACH's AT bit, for the slot its TC names (DMR_TICK_AT_*): a BS signal's inbound busy state
 	e->at_tick[s->tc] = e->tick;
 	e->at_flags[s->tc] = (uint8_t)(DMR_TICK_AT_KNOWN | (s->at ? DMR_TICK_AT_BUSY : 0u));
-}
-
-// The lock holds while the repeater is heard: a burst in the last 390 ms
-static bool tc_locked(const hrc7000_dmr_t *e)
-{
-	return e->tc_agree >= TC_LOCK && e->tick - e->tc_tick <= RX_LOST_TICKS;
 }
 
 // Aligned start (2.5): LAYER2_CONTROL stays passive and the TX slot is built from the receive slot. Writing
@@ -622,26 +616,18 @@ static void aligned_arm(hrc7000_dmr_t *e)
 	e->tx_state = TXS_ARMING;
 }
 
-// The TC lock wait, at each receive tick: arm once locked, give up (TX_REJECTED, nothing sent) after
-// TC_LOCK_WAIT_TICKS, as stock does not key on a repeater without the lock either
+// The wait for the slot numbers, at each receive tick: arm once a start is allowed (hrc7000_dmr_poll gives up)
 static void lock_tick(hrc7000_dmr_t *e)
 {
-	if (e->tx_abort_req) {
-		tx_finish(e, false);
-	} else if (tc_locked(e)) {
-		e->st.txb_lock_wait = e->tx_wait;
-		e->st.txb_tc_agree = e->tc_agree;
+	if (!e->tx_abort_req && slot_clock_next(&e->clock, e->tick) != 0) {
+		e->st.txb_lock_wait = (uint8_t)((now(e) - e->t_begin) / SLOT_US);
+		e->st.txb_tc_agree = e->clock.run;
 		e->st.txb_deframe_ms = e->st.rx_deframe_ms;
 		// No LAYER2_CONTROL or SLOTON write: in 0xC4 the TX slots already follow the receiver (stock writes only
 		// TXRX at the key-up)
 		w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 		set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_ARMING;
-	} else if (++e->tx_wait > TC_LOCK_WAIT_TICKS) {
-		e->st.tx_rejected++;
-		e->st.txb_lock_wait = e->tx_wait;
-		ev_simple(e, DMR_EV_TX_REJECTED, e->tx_ts, 1u);	// arg 1: no slot timing to align to
-		tx_finish(e, false);
 	}
 }
 
@@ -653,24 +639,21 @@ static void tx_tick(hrc7000_dmr_t *e)
 	}
 	// The slot just listened to ends now, ours starts: its tap is read once ours is set up (the decode is flash code)
 	bool tap = e->tx_listen && e->tx_state == TXS_RUN && e->tx_our_next;
+	if (e->tx_bs) {
+		e->tx_our_next = slot_clock_ts(&e->clock, e->tick + 1u) == e->tx_ts;	// every tick: one can be lost or late
+	}
 	switch (e->tx_state) {
 	case TXS_ARMING:
 		// Own timing: the first slot is ours. Aligned to an SFR or a direct-mode station (no CACH): the slot whose
 		// number (LAYER2_STATUS b31) is ours; the first one after an aligned start is the one the received bursts
 		// came in (on the SDR bench, 2026-10-16)
-		// Through a repeater: the next slot is ours when the one starting now (the TC estimate) is the other TS
 		if (e->tx_timing != DMR_TIMING_ALIGNED) {
 			e->tx_our_next = true;
 		} else if (e->tx_bs) {
-			e->tx_our_next = (e->tc_est ^ 1u) == (uint8_t)(e->tx_ts - 1);
-			uint32_t us = e->t_tick - e->t_rx_tick;
-			e->st.txa_rx_us = (uint16_t)(us / 100u > 65535u ? 65535u : us / 100u);
-			e->st.txa_est = (uint8_t)(e->tc_est | (e->tx_our_next ? 2u : 0u));
+			e->st.txa_est = (uint8_t)((e->tx_ts & 1) | (e->tx_our_next ? 2u : 0u));
 		} else {
 			uint32_t b31 = (r(e, C7_LAYER2_STATUS) >> 31) & 1u;
 			e->tx_our_next = b31 == e->tx_chip_slot;
-			uint32_t us = e->t_tick - e->t_rx_tick;
-			e->st.txa_rx_us = (uint16_t)(us / 100u > 65535u ? 65535u : us / 100u);
 			e->st.txa_est = (uint8_t)(b31 | (e->tx_our_next ? 2u : 0u));
 		}
 		e->tx_state = TXS_RUN;
@@ -736,14 +719,12 @@ static void tx_tick(hrc7000_dmr_t *e)
 
 static void emb_drop(hrc7000_dmr_t *e, uint8_t cs) { e->emb_pending &= (uint8_t)~(1u << cs); }
 
-// A CACH to number the slots from: a repeater channel, or a TC lock since the receiver synced (BS bursts in slots in a
-// row, TC alternating) while BS bursts still come. A direct mode sender with BS sync (a simplex hotspot) keys every
-// other slot with no CACH, so its TC is junk: numbered from it, its bursts landed on the other slot and the call was
-// dropped (issue 928). Held past the lock itself: one missed burst breaks the run, and the other slot's bursts then
-// went up unnumbered, taken as ours, until the lock came back
+// A CACH to number the slots from: a repeater channel, or slots numbered since the receiver synced. A direct mode sender
+// with BS sync (a simplex hotspot) keys every other slot with no CACH, so its TC is junk: numbered from it, its bursts
+// landed on the other slot and the call was dropped (issue 928)
 static bool cach_on_air(const hrc7000_dmr_t *e)
 {
-	return e->cfg.repeater || (e->cach_seen && e->tick - e->tc_tick <= RX_LOST_TICKS);
+	return e->cfg.repeater || slot_clock_ts(&e->clock, e->tick) != 0;
 }
 
 // The TS a burst with no slot number of its own counts as: the chip slot's last one known, else by chip slot
@@ -762,6 +743,8 @@ static int8_t slot_ts(hrc7000_dmr_t *e, const hrc7000_rx_status_t *s, int8_t *dm
 			*dmo = chip_slot_ts(e, s->chip_slot);
 			return 0;
 		}
+		// From its own TC, the first burst after a restart too, which reads 0 in either slot: without a number the
+		// call layer dropped a whole call that began with it
 		e->tc_slot[s->chip_slot] = (int8_t)(s->tc + 1);
 		e->tc_slot[s->chip_slot ^ 1u] = (int8_t)(2 - s->tc);
 		*dmo = (int8_t)(s->tc + 1);
@@ -933,6 +916,9 @@ static void rx_burst(hrc7000_dmr_t *e)
 	if (tx_ticking(e) && !e->tx_listen) {
 		return;	// not receiving while we send, unless asked to (tx_listen)
 	}
+	if (!tx_ticking(e)) {
+		slots_pass(e);	// a call's first burst can come before its first timeslot interrupt
+	}
 	hrc7000_dmr_decode(rti, &s);
 	bool keyed_voice = tx_ticking(e) && e->tx_listen && e->voice_seq[s.chip_slot].active;
 	if (s.kind == HRC7000_KIND_NONE && keyed_voice && (e->voice_slots & (1u << s.chip_slot)) &&
@@ -966,7 +952,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 		seq->sum = sum;
 		seq->tick = e->tick;
 	}
-	track_tc(e, &s);	// first: the burst that completes the TC lock gets its slot number
+	rpt_heard(e, &s);	// first: the burst that completes the numbers gets its own
 	int8_t dmo = 0;
 	int8_t ts = slot_ts(e, &s, &dmo);
 	e->rx_ts = dmo;
@@ -1101,7 +1087,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 	ev_commit(e);
 }
 
-// The tick's slot (the TC estimate once locked to a BS signal, else 0) and the AT bit of the last CACH that named it
+// The tick's slot (0 without a repeater's numbers) and the AT bit of the last CACH that named it
 static void push_tick(hrc7000_dmr_t *e)
 {
 	hrc7000_dmr_evslot_t *slot = ev_alloc(e);
@@ -1110,11 +1096,10 @@ static void push_tick(hrc7000_dmr_t *e)
 	}
 	int8_t ts = 0;
 	uint8_t fl = 0;
-	if (!tx_ticking(e) && tc_locked(e)) {
-		uint8_t i = e->tc_est;
-		ts = (int8_t)(i + 1u);
-		if (e->tick - e->at_tick[i] <= AT_FRESH_TICKS) {
-			fl = e->at_flags[i];
+	if (!tx_ticking(e)) {
+		ts = slot_clock_ts(&e->clock, e->tick);
+		if (ts != 0 && e->tick - e->at_tick[ts - 1] <= AT_FRESH_TICKS) {
+			fl = e->at_flags[ts - 1];
 		}
 	}
 	slot->ev.flags = fl;
@@ -1197,21 +1182,15 @@ void hrc7000_dmr_isr_timeslot(hrc7000_dmr_t *e, bool tx_vector)
 		return;	// TX states tick on the TX vector, the rest on the RX vector
 	}
 	uint32_t t = now(e);
-	// Slots alternate: the estimate is the TC of the slot now starting. Through a repeater the receive timing keeps
-	// running when the TX slots take over (l2_rx), and the first TX-vector interrupt came either a slot after the
-	// last receive one or about 5 ms after it, in the same slot: counted as a new slot there, the estimate was one
-	// slot off and the call went out on the other slot (on the SDR bench, 2026-10-18)
-	bool same_slot = tx_vector && !e->tick_tx && t - e->t_rx_tick < SLOT_US / 2u;
-	if (!same_slot) {
-		e->tc_est ^= 1u;
+	// Slots counted by time: when the TX slots take over, the first TX-vector interrupt came either a slot after the last
+	// receive one or about 5 ms after it, in the same slot
+	uint32_t us = t - e->t_tick;
+	if (e->tx_state == TXS_ARMING) {
+		e->st.txa_rx_us = (uint16_t)(us / 100u > 65535u ? 65535u : us / 100u);
 	}
-	e->tick_tx = tx_vector;
-	e->tick++;
+	e->tick += (us + SLOT_US / 2u) / SLOT_US;
 	e->st.ticks++;
 	e->t_tick = t;
-	if (!tx_vector) {
-		e->t_rx_tick = t;
-	}
 	e->timing = true;
 	if (e->rf_tx && (uint32_t)(e->t_tick - e->t_rf_tx) >= PA_OFF_US) {
 		rf_off(e);
@@ -1273,6 +1252,7 @@ void hrc7000_dmr_run(hrc7000_dmr_t *e)
 	e->txq_tail = e->txq_head;
 	e->rx_any = false;
 	chip_rx_restart(e);
+	e->t_tick = now(e);	// the slot count goes on from here
 	e->sys_seen = e->st.sys_ints;	// the stuck request check starts over
 	e->sys_waiting = false;
 	e->running = true;
@@ -1331,7 +1311,13 @@ void hrc7000_dmr_poll(hrc7000_dmr_t *e)
 		return;
 	}
 #endif
-	if (e->running && e->tx_state != TXS_IDLE && (uint32_t)(now(e) - e->t_tick) > STALL_US) {
+	// By wall time: with no repeater on air no timeslot interrupt comes either
+	if (e->running && e->tx_state == TXS_LOCK && (uint32_t)(now(e) - e->t_begin) > TC_LOCK_WAIT_US) {
+		e->st.tx_rejected++;
+		ev_simple(e, DMR_EV_TX_REJECTED, e->tx_ts, 1u);	// arg 1: no slot timing to align to
+		tx_finish(e, false);
+	}
+	if (e->running && tx_ticking(e) && (uint32_t)(now(e) - e->t_tick) > STALL_US) {
 		// No timeslot interrupt for 200 ms while sending: drop the transmission and restart the receiver
 		// (tx_finish restarts the receiver, which drops every pending request: a lost one is why it stalled)
 		e->st.stalls++;
@@ -1339,7 +1325,7 @@ void hrc7000_dmr_poll(hrc7000_dmr_t *e)
 		tx_finish(e, true);
 		ev_simple(e, DMR_EV_SYNC_LOST, 0, tick_arg(e));
 	}
-	if (e->running && e->tx_state == TXS_IDLE) {
+	if (e->running && !tx_ticking(e)) {
 		rx_resync(e);	// receive slot interrupts can stop while system interrupts continue
 	}
 	// A system request pending since an earlier poll with no handler run in between: its interrupt was lost, and
@@ -1418,10 +1404,10 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		// A call heard before we key, its voice still to come: an SFR keys after an AES call's PI header (gotchas 14.17).
 		e->listen_voice = !e->cfg.repeater && e->voice_slots != 0u;
 		e->send_sync = DMR_SYNC_NONE;	// written with the first burst (a re-init may have put MS back)
-		e->tx_wait = 0;
+		e->t_begin = now(e);
 		e->last_kind = KIND_UNSET;
 		e->next_voice = 0;
-		e->t_tick = now(e);	// the stall watchdog counts from here
+		slots_pass(e);	// the stall watchdog counts from here
 		// 6.1 step 1: codec buffers cleared, nothing in the next slot
 		w(e, C7_AUDIO_BUFFER_CLR, 0x03);
 		// Burst F's field comes from our TX RAM 0x29-0x2C, not from the RC encoder (2.8): no key until a PI header is
@@ -1430,11 +1416,11 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		for (uint8_t i = 0; i < 4; i++)
 			e->dev->buf[C7_TX_RAM + 0x29u + i] = 0;
 		w(e, C7_VOICE_EMB_CTRL, 0x00);
-		// Through a repeater (a CACH on air): the slot from the TC lock. Aligned to a direct mode station, BS sync
-		// too when no CACH came with it: the slot its bursts came in (issue 928: the lock never came, refused)
-		e->tx_bs = timing == DMR_TIMING_ALIGNED && e->rx_bs && ts > 0 && cach_on_air(e);
+		// Through a repeater (a CACH on air): the slot from its numbers. Aligned to a direct mode station, BS sync
+		// too when no CACH came with it: the slot its bursts came in (issue 928: the numbers never came, refused)
+		e->tx_bs = timing == DMR_TIMING_ALIGNED && ts > 0 && cach_on_air(e);
 		if (e->tx_bs) {
-			e->tx_state = TXS_LOCK;	// lock_tick arms with the lock
+			e->tx_state = TXS_LOCK;	// lock_tick arms
 		} else if (timing == DMR_TIMING_ALIGNED && e->rx_any) {
 			// Our chip slot (no CACH): the received one for the same TS, else the other
 			e->tx_chip_slot = ts == e->rx_ts ? e->rx_chip_slot : (uint8_t)(e->rx_chip_slot ^ 1u);
@@ -1447,7 +1433,7 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 			e->tx_state = TXS_ARMING;
 		}
 		uint32_t age = (now(e) - e->t_rx) / SLOT_US;	// slots, by wall time: the ticks may have stopped
-		e->st.txb_tc_agree = e->tc_agree;
+		e->st.txb_tc_agree = e->clock.run;
 		e->st.txb_lock_wait = 0;
 		e->st.txb_timing = e->tx_timing;
 		e->st.txb_chip_slot = e->tx_chip_slot;
@@ -1524,7 +1510,9 @@ void hrc7000_dmr_tx_end(hrc7000_dmr_t *e)
 void hrc7000_dmr_tx_abort(hrc7000_dmr_t *e)
 {
 	lock(e);
-	if (e->tx_state != TXS_IDLE) {
+	if (e->tx_state == TXS_LOCK) {
+		tx_finish(e, false);	// nothing armed yet: at once, so that a wake-up can follow
+	} else if (e->tx_state != TXS_IDLE) {
 		e->tx_abort_req = true;
 	}
 	unlock(e);

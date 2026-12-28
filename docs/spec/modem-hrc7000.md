@@ -219,21 +219,21 @@ TS, the other one for another TS. Measured on the SDR bench, 2026-10-16: our bur
 whole call heard and repeated.
 
 Through a repeater (BS-sourced bursts; two boards on the SDR bench, issue 72, 6 of 6 runs on the right
-slot and on the grid) the slot comes from the CACH TC alone (5.3): the TC lock, then a TC estimate that
-toggles at every timeslot interrupt and gives the TC of the slot starting at that interrupt. The receiver runs in
+slot and on the grid) the slot comes from the CACH TC alone, through the clock every driver shares
+(`drivers/modem/slot_clock.h`, 5.3). Slots are counted by time at the timeslot interrupts. The receiver runs in
 LAYER2_CONTROL 0xC4 (TX slots follow the receiver) from every receive restart on a repeater channel, and that restart
-releases **both** slot syncs (TXRX b23 and b22) and is also the end of every transmission. A start waits in receive for
-the lock, then writes only TXRX (no LAYER2_CONTROL or SLOTON write at the key-up); the first TX tick sends in the next
-slot when the estimate is the other TS's TC. A first TX-vector interrupt less than half a slot after the last receive
-one is the same slot and does not toggle the estimate. Without the lock in 1 s the start is refused (TX_REJECTED,
-nothing sent). This path needs a CACH on air (5.3): after BS bursts with no CACH, an aligned start keys as without
-a CACH, in step with the bursts heard.
+releases **both** slot syncs (TXRX b23 and b22) and is also the end of every transmission. A start waits in receive until
+the slots are numbered and a burst came in the last 4 slots, then writes only TXRX (no LAYER2_CONTROL or SLOTON write at the key-up); the first TX tick sends in the next
+slot when the clock gives it our number. A first TX-vector interrupt less than half a slot after the last receive
+one is the same slot. With no numbers after 720 ms (`T_TxCCSlot`), or nothing on air at all, the start is refused (TX_REJECTED, nothing
+sent). On a channel that isn't a repeater channel this path needs a CACH on air (5.3): after BS bursts with no CACH, an
+aligned start keys in step with the bursts heard.
 
-The same lock numbers the slot ticks on a BS signal: once it holds, each `DMR_EV_SLOT_TICK` carries the TS that the
-estimate gives for the slot starting there, and the AT bit (RX_TYPE_INFO b23) of the last CACH that named that slot,
-when it was read in the last four ticks (`DMR_TICK_AT_KNOWN`, `DMR_TICK_AT_BUSY`). Before the lock, while
-transmitting and without a CACH, `ts` is 0 and AT unknown. On a BS signal on both slots nearly every tick after the
-lock carries AT.
+The clock numbers the slot ticks on a BS signal too: once the slots are known, each `DMR_EV_SLOT_TICK` carries the TS
+of the slot starting there, and the AT bit (RX_TYPE_INFO b23) of the last CACH that named that slot,
+when it was read in the last four ticks (`DMR_TICK_AT_KNOWN`, `DMR_TICK_AT_BUSY`). Before that, while
+transmitting and without a CACH, `ts` is 0 and AT unknown. On a BS signal on both slots nearly every tick after
+that carries AT.
 
 Bench findings behind this (two boards on the SDR bench, 2026-10-18):
 
@@ -260,11 +260,11 @@ Timing rules the chip follows (what the bench showed; the data sheet doesn't say
 - **Writing LAYER2_CONTROL drops the receiver's slot sync for about 1 s**, in every value tried. Set it at a receive
   restart and leave it.
 - **A TX-vector tick right after an RX-vector one is the same slot.** The two interrupts of one slot came about 5 ms
-  apart in some runs; counting both as slots put the estimate one slot off.
+  apart in some runs; counting both as slots put the slot numbers one off.
 - **A deframe near a tick belongs to the previous slot.** A burst is deframed late in its slot, around the next
   timeslot interrupt: in the first half of a slot count it to the one before.
-- **A slot estimate needs a lock first.** The first bursts after the receiver syncs can carry a wrong TC; the driver waits
-  for four alternating values.
+- **One TC proves nothing.** The first burst after the receiver syncs reads TC 0 in either slot; the driver waits
+  for three bursts that agree.
 
 SFR (two boards on the SDR bench, 2026-10-18, each run after a key-up on our own timing): the repeat's
 TX slot comes 30.1 ms and 30.7 ms after the inbound one, with the TX slot sync released only
@@ -724,7 +724,7 @@ a direct transmission ends without the restart:
 The software state is reset as at a restart (the polite busy window too). A burst taken holds the receiver as any
 reception does; with none, the 5.2 restart comes once 5 slots (150 ms) have passed with nothing taken, so a station
 on a timing of its own is taken after that. Through a repeater the restart stays at once: the next transmission
-needs a new TC lock (issue 72). Diagnostics: `rs restarts/lost/stale h holds pr resets`
+needs the slots numbered anew (issue 72). Diagnostics: `rs restarts/lost/stale h holds pr resets`
 (`pr`: 5.2).
 
 The RF has the same window. An answer in our own timeslot comes one frame later, 60 ms after the start of our
@@ -750,7 +750,7 @@ On the SDR bench (an MS simulator answering a confirmed packet with MS sync, 4-6
 | Each TX/RX timeslot interrupt while following one slot | alternate: our slot → TXRX = 0x8040 (receive, voice-access flag) for the next; other slot → 0x00 |
 | RadioFoundry: each RX timeslot interrupt | TXRX = 0x8040 for the coming chip slot when a voice header, a PI header or a voice burst came on it in the last 390 ms (no terminator since), else 0x40. Both slots can have it: an SFR user hears the talker and the repeat. Without the flag the chip leaves the voice RAM as it was, and the burst reads the last one decoded (gotchas 14.15) |
 | Voice deframe | read RX_TYPE_INFO and 27 bytes from the voice RAM. Normally bits 14:12 give A-F. While sending and listening on the other slot, number voice from that slot's 60 ms cadence: the chip can report a fresh A with F's number, then fresh B-F with no number or sync type. A report with the last voice RAM checksum is stale and is dropped |
-| BS sync received (recv_sync_type 1) | the other side is a repeater: track the TC bit (RX_TYPE_INFO b22) to find which slot is ours. Locked after 4 bursts in a row, one per slot, with TC alternating; held while a burst came in the last 390 ms. RX_TYPE_INFO b19 and LAYER2_STATUS b30/b31 are not usable for this. BS sync alone doesn't prove a CACH: a direct mode sender may frame its bursts with BS sync (a simplex hotspot does), one burst every other slot, and the TC then is junk. On a channel that isn't a repeater channel, BS bursts go up with no slot number (`ts` 0) and the short LC isn't read until the first TC lock; an aligned reply keys as after MS sync. The slot numbers then hold while BS bursts come (390 ms), through a missed burst that breaks the lock, until the receiver restarts. Numbered from the junk TC, a TS1 call was labeled TS2 and dropped as the other slot's |
+| BS sync received (recv_sync_type 1) | the other side is a repeater: track the TC bit (RX_TYPE_INFO b22) to find which slot is ours. Known after 3 bursts that agree, unknown again after two in a row that don't or a receiver restart. A burst missed changes nothing, and one misread TC only holds a start back. RX_TYPE_INFO b19 and LAYER2_STATUS b30/b31 are not usable for this. BS sync alone doesn't prove a CACH: a direct mode sender may frame its bursts with BS sync (a simplex hotspot does), one burst every other slot, and the TC then is junk. On a channel that isn't a repeater channel, BS bursts go up with no slot number (`ts` 0) and the short LC isn't read until the slots are known; an aligned reply keys as after MS sync. Numbered from the junk TC, a TS1 call was labeled TS2 and dropped as the other slot's |
 | Any color code | no CC filter: LOCAL_CC cc_opt = 1 deframes every code, RX_TYPE_INFO b7:4 gives the code heard, and RF_MODE b12 is 0 (fixed sync threshold, as cc_opt 1 requires). The receiver restarts at the end of a reception as with a filter. A scan stepping LOCAL_CC through the codes heard nothing on the SDR bench: it stepped at timeslot interrupts, and they stop while the chip hears a code it doesn't deframe |
 | Late entry (bit 2) | embedded LC is in the RX RAM; voice reception should start at the next burst A. It doesn't come for a call whose embedded LCs all fail their checksum, though the chip still reports voice bursts of the call (bench), so Accept invalid CRC has nothing to accept there ([dmr-voice.md](dmr-voice.md) 1): such a call plays only from its header |
 | End | terminator (data type 2) or loss of bursts; TXRX_CTRL = 0 |
@@ -832,7 +832,7 @@ all on chip slot 1.
 
 ## 6. Transmit sequences
 
-LOCAL_CC keeps the receive code during an aligned start's TC lock wait. Once locked, or at an unaligned start,
+LOCAL_CC keeps the receive code during an aligned start's wait for the slot numbers. Once they are known, or at an unaligned start,
 the driver writes the channel's transmit code in bits 3:0 and keeps it through the final burst. After TX it restores
 the receive filter or scan code. A receive filter changed during TX takes effect when TX finishes.
 

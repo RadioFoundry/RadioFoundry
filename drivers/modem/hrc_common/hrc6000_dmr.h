@@ -28,6 +28,7 @@
 #include "dmr/fec/dmrSoftComb.h"
 #include "dmr/call/dmr_lc.h"
 #include "hrc_voice_seq.h"
+#include "../slot_clock.h"
 
 // --- Chip-level helpers (any context that owns the bus; each register write is one atomic transaction) ---
 
@@ -164,7 +165,7 @@ typedef struct {
 	uint32_t rc_last;	// the last one's 0x51 << 16 | 0x53 << 8 | 0x54
 	uint32_t rc_tap;	// RCs decoded from the receive tap after a listen slot (rc_tap_read): DMR_EV_RC
 	uint32_t rc_tap_changed;	// tap areas found changed there (a new burst), RC or not
-	uint32_t rx_out_of_step;	// reports 22 ms or more after the timeslot interrupt
+	uint32_t rx_out_of_step;	// reports too far off their time after the timeslot interrupt (STEP_*)
 	uint32_t rx_restarts;	// receiver restarts by the engine (silence, out of step, CC change, stall)
 	uint32_t late_entry;	// post-access interrupts
 	uint32_t voice_lost;	// voice-abnormal interrupts
@@ -269,23 +270,17 @@ typedef struct {
 	bool hunt_join_open;	// the first carrier since the channel was set is still to come
 	bool hunt_joined;	// that carrier was on already when the channel was set: a transmission joined, its key-up past
 	bool hunt_tx;		// a transmission began: the first dwell after it and its answer slot is still to choose
-	int8_t phase_ts[2];	// slot number of each phase (tick & 1), 0 unknown
+	slot_clock_t clock;	// a repeater's slot numbers, by tick
+	int8_t direct_ts;	// direct mode: the number given to the even ticks' slots, 0 none (no CACH to tell)
 	uint8_t ctl_next;	// 0x41 written for the slot after the current one
 	uint8_t ctl_now;	// ... and the one for the slot now starting
+	uint8_t ctl_before;	// the slot control (0x41) for the slot before the one that ended
 	uint8_t ctl_ended;	// ... and the one for the slot that ended at the last interrupt
-	// CACH TC tracking (5.3)
-	int8_t own_ts;
-	uint8_t tc_agree, tc_disagree;
 	uint32_t at_tick[2];	// per TS: the tick its last CACH AT bit was read at (0: never)
 	bool at_busy[2];
 	uint8_t slc_last[5];	// the short LC bytes last read (a new one is reported when they change)
 	uint32_t bs_tick;	// tick of the last BS-sync burst heard
 	bool rmo_seen;
-	uint32_t bs_slot;	// slot of the last BS-sync burst taken (bs_slot_valid)
-	bool bs_slot_valid;
-	uint8_t bs_tc;		// its CACH TC bit
-	uint8_t bs_run;		// BS-sync bursts in slots in a row with the TC alternating, up to CACH_RUN
-	bool cach_seen;		// a run of CACH_RUN since the timing was acquired: a CACH is on air
 
 	// Receive
 	uint32_t rx_tick;	// tick of the last burst taken
@@ -300,11 +295,14 @@ typedef struct {
 	uint32_t raw_tick;
 	uint32_t report_tick;	// tick of the last report taken (one per slot)
 	bool report_valid;
-	uint8_t out_of_step_run;
 	uint32_t sync_tick[2];	// per slot phase: tick of the last burst decoded: voice with a number or sync, or data
 	uint8_t last_num[2];	// per slot phase: the last voice number reported, taken or not
 	uint8_t any_num;	// ... and on either
 	uint8_t blank_run[2];	// per slot phase: voice reports in a row with no new number since the header; BLANK_OFF: in sync
+	// A repeater's slot numbers are in clock. Apart from those:
+	uint32_t rx_off;	// us the last burst with a sync was off its time (OFF_UNKNOWN: none since the restart)
+	uint8_t sync_seen;	// per tick parity, a bit: a sync heard since the restart
+	uint8_t tc_last, tc_run;	// HR_C5000: the TC read at the last tick, and for how many it alternated
 	bool sys_late;		// this system interrupt is serviced late (hrc6000_dmr_isr_sys_late)
 	uint32_t heard_tick;	// tick of the last burst taken, kept across receiver restarts (stale LC rule)
 	bool heard_any;

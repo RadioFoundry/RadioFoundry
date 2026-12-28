@@ -235,7 +235,7 @@ The chip description in `hrc5000.c` carries these; the HR_C6000 description in `
 | Reg 0x5F (sync / slot report) | read at every burst | absent: DMO / RMO come from the channel | (unverified) not in the manual's table |
 | Embedded LC LCSS | chip | MCU writes it in 0x50 for every voice burst: A-F = 0x08 0x19 0x2B 0x3B 0x4A 0x58 | (unverified) |
 | CRC_MCU_Control (0x40 bit 3) | present | absent: for CSBK, MBC header and data header write 10 bytes and the chip appends the CRC | on air 2026-10-20: CSBKs and data from the MD-380 decode with good CRC on a DM-32UV and an MMDVM hotspot |
-| CACH TC report | 0x52 bit 2, refreshed in received slots | 0x52 bit 2 too (the manual calls bits 3-0 reserved), but **it changes only in slots opened for receive**, and 1 means TS2 is starting | per-tick probe of a hotspot downlink, 2026-10-21: with receive open in both slots the bit alternates every tick (0x55555555 over 32 ticks); with one slot closed it stops changing. That froze the engine's lock (it closed the other slot once locked) and every repeater key-up was rejected or landed on either slot. The chip flag `tc_last_rx` keeps both slots open; the engine reads the bit only after two received slots in a row ([gotchas 1.10](gotchas/01-hrc6000-timing.md)), so the first read after our own transmission is skipped. Unconfirmed on this chip: whether that first read is frozen or already right. Polarity from the calls: read as the slot that had ended, every call landed on the other slot |
+| CACH TC report | 0x52 bit 2, refreshed in received slots | 0x52 bit 2 too (the manual calls bits 3-0 reserved), but **it changes only in slots opened for receive**, and 1 means TS2 is starting | per-tick probe of a hotspot downlink, 2026-10-21: with receive open in both slots the bit alternates every tick (0x55555555 over 32 ticks); with one slot closed it stops changing. That froze the engine's lock (it closed the other slot once locked) and every repeater key-up was rejected or landed on either slot. The engine keeps both slots open on this chip; it reads the bit only after two received slots in a row ([gotchas 1.10](gotchas/01-hrc6000-timing.md)), so the first read after our own transmission is skipped. Unconfirmed on this chip: whether that first read is frozen or already right. Polarity from the calls: read as the slot that had ended, every call landed on the other slot |
 | Mic gain | 0xE4 = 0x20 + gain | 0x0F = raw value (`C5000_MIC_GAIN` in `radio_md380.c`) | (unverified) |
 
 DMR set-up (`hrc5000_set_mode_dmr`) writes 0x06 before the reset-release block (0x00 = 0xFF) and FM after it (unverified);
@@ -373,8 +373,14 @@ the other slot's too: a silent talker's bursts are the same bytes every time, so
 lost burst. A read compared with this slot's last burst lost every burst of a silent call after the first ([gotchas
 1.11](gotchas/01-hrc6000-timing.md)). That the port moves at the other slot's tick on a direct channel with nothing on that slot comes
 from the on-air table above; if the port stays, the same bytes stay lost bursts. The diagnostics line `tr c b same bad`
-counts receptions, bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report
-delay doesn't count as out of step.
+counts receptions, bursts and lost reads by cause. The chip's voice class reports are ignored.
+
+Through a repeater, an idle or data burst is reported 3.8 to 3.9 ms after the tick with the burst's own TC in 0x52, as on
+the HR_C6000, so these reports give the timing and the slot number (all but 1 of about 8,050 bursts recorded). When
+a repeater comes back on other slots, the chip moves its own to them with the first burst it hears, without a restart: in
+45 returns moved by 1 to 15 ms, the tick after the return was on the new slots in 43 and the one after that in all, the
+reports still 3.8 ms after it. So a report also shows that the timing is right. With no signal there is no report, and the color
+code and TC in 0x52 are random.
 
 The chip reports no late entry for a call whose embedded LC fails its checksum. Reading the port and the tap with
 no report doesn't help: for a call the chip hasn't joined, the port changes on about a third of the bursts and holds a

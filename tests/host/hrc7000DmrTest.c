@@ -731,9 +731,9 @@ static void test_cc_restore(void)
 		tick(false);
 		CHECK((REG(C7_LOCAL_CC) & 0xFu) == 1);
 	}
-	hrc7000_dmr_tx_abort(&eng);
-	tick(false);
+	hrc7000_dmr_tx_abort(&eng);	// at once, before any interrupt or poll: a wake-up follows in the same pass
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 }
 
 // Voice burst F's embedded field, always from the TX RAM: a null message from key-up, the call's ALG and key ID once
@@ -996,9 +996,25 @@ static void test_polite_without_ticks(void)
 				hrc7000_dmr_tx_end(&eng);
 				count_kind(0xFF, NULL);
 			}
-			CHECK(eng.tick == 0 && !rf_state);
+			CHECK(!rf_state);
 		}
 	}
+}
+
+// A call's first burst after a long silence can come before its first timeslot interrupt: that interrupt, which counts the
+// silent slots, must not make the burst look old
+static void test_voice_after_silence(void)
+{
+	setup();
+	const dmr_config_t cfg = { .cc = 1 };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_set_cc_filter(&eng, cfg.cc);
+	hrc7000_dmr_run(&eng);
+	now += 10000000u;
+	deframe(rti(1, 0, 1, 3, 0, 0));	// voice A
+	tick(false);
+	CHECK(count_kind(DMR_EV_VOICE_LOST, NULL) == 0);
+	CHECK(eng.voice_chip_slot == 0 && eng.voice_slots == 1);
 }
 
 // A call stopped with the slot interrupts: the poll's restart still reports the lost voice (the call layer conceals it)
@@ -1050,7 +1066,7 @@ static void test_resync_without_ticks(void)
 		hrc7000_dmr_poll(&eng);
 	}
 	CHECK(eng.st.rx_restarts == rs + 2 && eng.st.rx_stale == 1);
-	CHECK(eng.tick == 0);
+	CHECK(eng.st.ticks == 0 && eng.tick >= 20);	// slots are counted by time
 }
 
 static void test_polite_and_repeater(void)
@@ -1073,8 +1089,7 @@ static void test_polite_and_repeater(void)
 	}
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_POLITE_CC));	// quiet for 390 ms
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) != 0);	// the TC lock went stale with the quiet: still receiving, waiting
-	hrc7000_dmr_tx_abort(&eng);
-	tick(false);
+	hrc7000_dmr_tx_abort(&eng);	// at once: an empty channel gives no interrupt
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
 
 	// Repeater end of transmission: the receiver restarts as stock does (both slot syncs released, 0xC4, receive), and
@@ -1094,7 +1109,7 @@ static void test_polite_and_repeater(void)
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xC4 && REG(C7_LAYER2_TXRX_CTRL) == 0x40 && REG(C7_LAYER2_SLOTON) == 0x05);
-	CHECK(eng.tc_agree == 0);
+	CHECK(eng.clock.run == 0);
 	count_kind(0xFF, NULL);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
 	tick(false);
@@ -1987,7 +2002,7 @@ static void test_tx_aligned(void)
 	}
 }
 
-// Through a repeater (BS-sourced bursts): the TX slot comes from the CACH TC, locked over TC_LOCK bursts that
+// Through a repeater (BS-sourced bursts): the TX slot comes from the CACH TC, locked over SLOT_CLOCK_LOCK + 1 bursts that
 // alternate; an aligned start before the lock keeps receiving and arms once locked, and is refused (nothing sent)
 // when the lock never comes. A single burst's TC is not trusted (issue 72)
 static void deframe_at(uint32_t info, uint32_t us)	// us after the last timeslot interrupt
@@ -2073,9 +2088,23 @@ static void test_tx_repeater_lock(void)
 	for (int i = 0; i < 40 && hrc7000_dmr_is_transmitting(&eng); i++) {
 		tick(false);
 		deframe(rti(0, 9, 1, 1, (uint8_t)(i & 1), 0));
+		hrc7000_dmr_poll(&eng);
 		rejected += count_kind(DMR_EV_TX_REJECTED, NULL);
 	}
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
+
+	// Nothing on air, so no timeslot interrupt either: refused after the same 720 ms, not sent in our own timing
+	setup();
+	hrc7000_dmr_run(&eng);
+	hrc7000_dmr_configure(&eng, &cfg);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+	now += 720000u;
+	hrc7000_dmr_poll(&eng);
+	CHECK(hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_CONTROL) == 0xC4);
+	now++;
+	hrc7000_dmr_poll(&eng);
+	CHECK(count_kind(DMR_EV_TX_REJECTED, NULL) == 1);
+	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.stalls == 0 && rf_on_calls == 0);
 
 	// The repeater fades in the wait: the receiver restarts, and burst F's field still comes from our RAM
 	setup();
@@ -2121,7 +2150,7 @@ static void test_rx_bs_direct_call(void)
 		CHECK(!eng.tx_bs && REG(C7_LAYER2_SLOTON) == 0x25 && eng.tx_chip_slot == 0);
 		dmr_tx_burst_t a = voice(0, 0x11);
 		CHECK(hrc7000_dmr_tx_queue(&eng, &a));
-		for (int i = 0; i < 40; i++) {		// past TC_LOCK_WAIT_TICKS: still sending
+		for (int i = 0; i < 40; i++) {		// past TC_LOCK_WAIT_US: still sending
 			tick(true);
 		}
 		CHECK(eng.st.tx_rejected == 0 && hrc7000_dmr_is_transmitting(&eng));
@@ -2144,7 +2173,7 @@ static void test_rx_bs_direct_call(void)
 			deframe_at(rti(0, 9, 1, 1, (uint8_t)(k & 1), (uint8_t)(k & 1)), 25000);
 			dmr_burst_t b = { 0 };
 			CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1);
-			CHECK(b.ts == (rpt || k >= 3 ? (k & 1) + 1 : 0));
+			CHECK(b.ts == (rpt || k >= 2 ? (k & 1) + 1 : 0));
 		}
 	}
 }
@@ -2171,8 +2200,8 @@ static void test_rx_control_channel(void)
 			if (evs[i].kind != DMR_EV_SLOT_TICK) {
 				continue;
 			}
-			if (k < 4) {
-				// Before the lock (four alternating TCs: slots 0-3) no slot is named
+			if (k < 3) {
+				// Before the numbers are known (three bursts that agree: slots 0-2) no slot is named
 				unknown += evs[i].ts == 0 && evs[i].flags == 0;
 				continue;
 			}
@@ -2187,7 +2216,7 @@ static void test_rx_control_channel(void)
 		uint8_t tc = (uint8_t)(k & 1);
 		deframe_at(rti(0, DMR_BURST_CSBK, 2, 1, (uint8_t)(k & 1), tc) | (tc ? (1u << 23) : 0u), 25000);
 	}
-	CHECK(unknown == 4 && good == 8 && bad == 0);
+	CHECK(unknown == 3 && good == 9 && bad == 0);
 	count_kind(0xFF, NULL);
 
 	// The short LC at RX RAM 0x2B: 28 bits, the CRC-8, 4 unused bits. Read task-side once per new one, reported once
@@ -2607,6 +2636,7 @@ int main(void)
 	test_polite_without_ticks();
 	test_resync_without_ticks();
 	test_resync_voice_lost();
+	test_voice_after_silence();
 	test_polite_and_repeater();
 	test_polite_after_restart();
 	test_polite_after_terminator();
