@@ -122,7 +122,7 @@ test("stock anytone: the conversion fills a RadioFoundry codeplug, mixed channel
 	assert.equal(m.general.dmrId, 1234567);
 });
 
-test("stock anytone: talkaround sends the receive frequency and tone, reverse swaps the sides of an analog channel", async () => {
+test("anytone conversion: talkaround sends the receive frequency and tone, reverse swaps the sides of an analog channel", async () => {
 	const base = { rx: 438750000, offset: 500000, dir: 2, rxTone: 88.5, txTone: 151.4 };
 	const cases = [
 		[{}, 438750000, 438250000, "88.5", "151.4"],
