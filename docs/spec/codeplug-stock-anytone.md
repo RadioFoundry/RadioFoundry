@@ -59,9 +59,9 @@ block is current itself.
 | Contacts | 0x02680000 + (n / 1000) x 0x40000 | 100 bytes at n % 1000 x 100 | 10000 |
 | Scan lists | 0x01080000 + (n / 16) x 0x40000 | 0xB6 bytes at n % 16 x 0x200: the name at 0x0F, 50 channel numbers at 0x20 | 250 |
 
-Names are 17 bytes, NUL ended, in GBK. The reader decodes them; a name with control bytes, invalid GBK, or
-characters a RadioFoundry name can't hold (Greek, Cyrillic) reads as no name and gets a default. Half a character at
-the end of a name is dropped.
+Names are 17 bytes, NUL ended, in GBK. The reader decodes them; a name with control bytes or invalid GBK reads as no
+name and gets a default. A character a RadioFoundry name can't hold (Greek, Cyrillic) becomes "?"; a name with no other
+letter or digit gets a default too. Half a character at the end of a name is dropped.
 
 The scan list's 50 channel numbers are u16 LE at 0x20-0x83; 0xFFFF is empty and gaps are allowed. The bytes before the
 name hold the list's priority channels (u16 LE at 0x02 and 0x04), its times, and its modes, which are not converted.

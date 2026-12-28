@@ -263,8 +263,12 @@ test("stock anytone: names are GBK: Chinese comes through, cut by the bytes the 
 	assert.equal(sa.text(Uint8Array.of(0x41, 0x42, 0, 0x43), 0, 17), "AB");
 	assert.equal(sa.text(Uint8Array.of(0x41, 0x01, 0), 0, 17), "");
 	assert.equal(sa.text(Uint8Array.of(0xFF, 0xFF, 0xFF), 0, 17), "");
-	// Cyrillic is in GBK, but not in a RadioFoundry name
+	// Greek and Cyrillic are in GBK, but not in a RadioFoundry name: a name of nothing else has none, another keeps the rest
 	assert.equal(sa.text(Uint8Array.of(0xA7, 0xAE, 0xA7, 0xE0, 0), 0, 17), "");
+	assert.equal(sa.text(Uint8Array.of(0xA7, 0xAE, 0x20, 0x2D, 0), 0, 17), "");
+	assert.equal(sa.text(Uint8Array.of(0x37, 0x30, 0x63, 0x6D, 0x20, 0xA6, 0xCC, 0), 0, 17), "70cm ?");
+	assert.equal(sa.text(Uint8Array.of(0x54, 0xA8, 0xAD, 0x6B, 0x79, 0xA8, 0xAD, 0), 0, 17), "T?ky?");
+	assert.equal(sa.text(Uint8Array.of(0xD6, 0xD0, 0xA6, 0xB8, 0), 0, 17), "中?");
 	const m = empty();
 	const t = tablesOf(1);
 	t.channels[0].name = "中文中文中文";
@@ -349,6 +353,13 @@ test("stock anytone: hidden zones come across as ordinary ones and are counted",
 test("stock anytone: a name cut in the middle of a Chinese character keeps the characters before it", () => {
 	assert.equal(sa.text(Uint8Array.of(0x41, 0xD6, 0xD0, 0xCE, 0), 0, 5), "A中");
 	assert.equal(sa.text(Uint8Array.of(0xCE, 0), 0, 2), "");
+});
+
+test("stock anytone: zones whose names differ only in letters the radio can't show are numbered", async () => {
+	const { tables } = await read();
+	tables.zones = [[0xA6, 0xB8], [0xA6, 0xC4]].map((greek, i) => ({ index: i, name: sa.text(Uint8Array.of(0x5A, ...greek, 0), 0, 17), channels: [i] }));
+	const conv = convertAnytone(tables);
+	assert.deepEqual(decode(CodeplugImage.from(conv.image)).zones.map((z) => z.name).slice(0, 2), ["Z?", "Z? 2"]);
 });
 
 test("stock anytone: a contact with no DMR ID is left out and said, so the radio holds what the page counted", () => {

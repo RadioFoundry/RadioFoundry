@@ -51,8 +51,9 @@ export const bit = (b, i) => ((b[i >> 3] >> (i & 7)) & 1) === 1;
 const GBK = (() => { try { return new TextDecoder("gbk"); } catch { return null; } })();
 
 // Text up to the first NUL (or n bytes), decoded as GBK; "" for an erased field, one with control bytes or one that is
-// not valid GBK (0xFF is no GBK byte, but some decoders give a character for it), and for one with characters a
-// RadioFoundry name can't hold (Greek, Cyrillic)
+// not valid GBK (0xFF is no GBK byte, but some decoders give a character for it). A character a RadioFoundry name can't
+// hold (Greek, Cyrillic) is a "?" here, so names the radio would show alike are seen as the same; "" when no letter or
+// digit is left beside them
 export function text(b, off, n) {
 	let end = 0;
 	while (end < n && b[off + end] !== 0) end++;
@@ -65,7 +66,10 @@ export function text(b, off, n) {
 	if (ascii) return String.fromCharCode(...raw).trim();
 	// a name cut to the field by bytes can end in half a character: that one goes, the rest is the name
 	const s = GBK ? GBK.decode(raw).replace(/(?<=[^\uFFFD])\uFFFD$/, "") : "\uFFFD";
-	return s.includes("\uFFFD") || !canStore(s) ? "" : s.trim();
+	if (s.includes("\uFFFD")) return "";
+	if (canStore(s)) return s.trim();
+	const held = [...s].map((ch) => (canStore(ch) ? ch : "?")).join("");
+	return /[\p{L}\p{N}]/u.test(held) ? held.trim() : "";
 }
 
 // The current block of a pair from the 16 bytes at the end of its first block: the first when it carries the valid

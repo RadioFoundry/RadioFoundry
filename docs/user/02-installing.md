@@ -186,7 +186,8 @@ out:
 - RadioFoundry holds up to 1024 channels, 1024 contacts, 76 RX group lists, and 68 zones. If the radio has more, the
   channels in a zone or scan list, and the contacts and lists your channels use, are kept first.
 - A contact whose ID is not a DMR ID (1 to 16777215) is left out.
-- A name in letters the radio can't show, such as Greek or Cyrillic, is replaced with a default name.
+- A letter the radio can't show, such as a Greek or Cyrillic one, becomes a question mark. A name with no other letters
+  or digits is replaced with a default name.
 
 The contact list of DMR IDs and names, the radio's settings, and its APRS settings are not converted.
 
