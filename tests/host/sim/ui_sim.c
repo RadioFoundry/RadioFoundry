@@ -63,6 +63,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
 //   offband:on|off      the receive frequency is outside the radio's bands (view.rx_off_band); PTT is refused
+//   tscc                a trunked site's control channel is on the frequency (dmr_call_view_t.tscc): PTT on a
+//                       DMR channel is refused with TXDENY_TRUNKED_SITE, until the next reset
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
@@ -970,6 +972,7 @@ bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch)
 	return true;
 }
 
+static bool sim_tscc;		// below: the "tscc" token
 #if CONFIG_P25
 static bool p25_radio;		// below: the "p25" token
 // A stored P25 channel's block (p25_codeplug.c): the defaults (NAC 293, normal squelch)
@@ -1878,6 +1881,12 @@ static void ptt(bool down)
 			return;
 		}
 #endif
+		if (view.ch.mode == RADIO_MODE_DMR && sim_tscc) {
+			view.state = RS_TX_DENIED;	// as the DMR stack: a conventional channel on a trunked site's carrier
+			view.tx_deny = TXDENY_TRUNKED_SITE;
+			changed();
+			return;
+		}
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
 		if (view.scan != 3)
@@ -3214,6 +3223,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_YSF
 	sim_no_ysf_call = false;
 #endif
+	sim_tscc = false;
 #if CONFIG_YSF
 	memset(&sim_wx, 0, sizeof sim_wx);
 	sim_wx.asked_cmd = YSF_WX_NONE;
@@ -3698,6 +3708,10 @@ static bool run_token(char *t, char *err, size_t len)
 		view.rx_unlocked = strcmp(arg, "on") == 0;
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "tscc") == 0) {	// a trunked site's control channel on the frequency
+		sim_tscc = true;
 		return true;
 	}
 	if (strcmp(t, "offband") == 0 && arg != NULL) {	// a channel outside the radio's bands

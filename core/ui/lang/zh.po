@@ -5495,6 +5495,11 @@ msgid "No repeater answered"
 msgstr "中继台无应答"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "收到集群系统"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "调制解调器拒绝发送"
@@ -5643,6 +5648,11 @@ msgstr "请等通话结束"
 msgctxt "DENY_FIX_CHECK_CC_AND_RANGE"
 msgid "Check CC and range"
 msgstr "检查色码和距离"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "请选集群信道"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"

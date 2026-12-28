@@ -96,6 +96,7 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | No codec: voice off | DMR voice without the codec | "Add codec with rfoundry" ([Installing](02-installing.md#no-codec-no-codec-voice-off)) |
 | Channel busy | Someone else is talking on the slot | Wait for the call to end |
 | No repeater answered | The repeater didn't wake up | "Check CC and range" |
+| Trunked system heard | The channel is a conventional DMR channel, and its frequency carries a trunked (Tier III) system's control channel, which conventional calls can't use | "Pick a trunked channel" set up for that system |
 | Hotspot mode: PTT off | The radio is a hotspot | Press **OK** to leave hotspot mode |
 | No DMR ID in codeplug | The codeplug has no DMR ID | Set your ID in the codeplug |
 | DMR modem not running | The DMR chip didn't start | Restart the radio. See [Troubleshooting](20-troubleshooting.md) |

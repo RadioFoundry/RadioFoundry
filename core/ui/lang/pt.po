@@ -5493,6 +5493,11 @@ msgid "No repeater answered"
 msgstr "Nenhuma repetidora respondeu"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "Sistema trunking ouvido"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "O modem recusou enviar"
@@ -5641,6 +5646,11 @@ msgstr "Espere a chamada acabar"
 msgctxt "DENY_FIX_CHECK_CC_AND_RANGE"
 msgid "Check CC and range"
 msgstr "Confira CC e alcance"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "Escolha um canal trunking"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"

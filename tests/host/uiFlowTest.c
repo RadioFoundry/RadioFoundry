@@ -1349,6 +1349,8 @@ static const flow_t flows[] = {
 	  "screen=home shows=Can't_tune_this_frequency", 0, false },
 	{ "PTT refused on a channel outside the radio's bands", "offband:on ptt", "",
 	  "shows=Can't_tune_this_frequency", 0, false },
+	{ "PTT refused on a trunked site's control channel says why", "tscc", "pttdown",
+	  "screen=home shows=NO_TX shows=Trunked_system_heard shows=Pick_a_trunked_channel tx=0", 1, false },
 	{ "T Home hearing another system says so", "t3 dlpos:3 t3state:other", "",
 	  "screen=home shows=Other_system hides=Searching", 0, false },
 	{ "T PTT refused for another system says so", "t3 dlpos:3 t3state:denyother", "",

@@ -454,6 +454,11 @@ A DMR Tier III trunked system gives out a channel for each call. The radio stays
 registers there, and goes to the channel the system grants. The system sets the frequency, slot and color code of each
 call, so a trunked channel has none of its own.
 
+A conventional DMR channel can't transmit on a frequency that carries a trunked system's control channel, because the
+system drops conventional calls there. When the radio hears the control channel, **PTT** gives the deny tone and the
+screen says **Trunked system heard**. Use a trunked channel for that system instead. In an emergency the radio
+transmits anyway.
+
 What has been checked on each radio is in the
 [feature matrix](../feature-matrix.md#checked-on-each-radio).
 
