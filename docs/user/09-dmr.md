@@ -113,7 +113,7 @@ On Home, type the number. Find lists "Talk to TG 3100" and "Private call 3100" (
 Focus one and press **PTT** for one call, or **OK** for now.
 
 On a trunked channel, Find also lists "Phone call 5551234" last: **PTT** on it calls that number through the system's
-telephone gateway (the system refuses it when it has none). In Find, * types a star (\*43). During the call the screens show
+telephone gateway (the system refuses it when it has none). In Find, \* types a star, and # types a hash once the number has a \* or #. To start a number with \* (\*43), hold # and pick **Type a number...** first. During the call the screens show
 "Phone 5551234". A call from the telephone network shows the caller's number, or "Phone line" when the system didn't
 send one.
 

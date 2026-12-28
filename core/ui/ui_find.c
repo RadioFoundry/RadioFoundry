@@ -500,11 +500,13 @@ static bool find_key(const input_event_t *ev)
 		return true;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	// On a trunked system * is a telephone number's digit too ("*43"): not Quick here
-	if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS && ui_view()->t3.on) {
+	// On a trunked system * is a telephone number's digit too ("*43"): not Quick here. # is one once the number has
+	// a * or # (only the telephone row is left, which has no actions for # to open)
+	char sym = ev->action == ACT_QUICK ? '*' : ev->action == ACT_CONTEXT && strpbrk(query, "*#") != NULL ? '#' : 0;
+	if (sym != 0 && ev->gesture == GESTURE_PRESS && ui_view()->t3.on) {
 		size_t len = strlen(query);
 		if (len < FIND_KEYS) {
-			query[len] = '*';
+			query[len] = sym;
 			query[len + 1] = 0;
 			ui_find_set(query);
 		}
