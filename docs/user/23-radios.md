@@ -854,12 +854,13 @@ model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
 the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
 
 The web installer can bring the radio's channels over. It reads them before the install, with the radio switched on
-normally, and lists what it can't keep. A channel left in talkaround or reverse comes over the way the radio used it:
+normally, and lists what it can't keep. Check the channels after the install. A channel left in talkaround or reverse
+comes over the way the radio used it:
 
-- **Talkaround:** the channel transmits on its receive frequency, with its receive tone. Its separate transmit frequency
-  and tone aren't kept, so write them down before you install if you use the channel with a repeater.
-- **Reverse**, on a channel that transmits FM: the receive and transmit frequencies and tones stay swapped. Swap them back
-  in the Codeplug Editor.
+- **Talkaround:** the channel transmits on its receive frequency, with its receive tone. Its separate transmit
+  frequency and tone aren't kept, so write them down before you install if you use the channel with a repeater.
+- **Reverse**, on a channel that transmits FM: the receive and transmit frequencies and tones stay swapped. To use the
+  channel with a repeater, swap them back in the Codeplug Editor.
 
 If an install stops part way, leave the radio on and connected, and run the same command again or select **Write
 Again**. If the radio was switched off, the radio seems dead: the screen stays dark and the computer doesn't find the
