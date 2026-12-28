@@ -266,6 +266,8 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    Each frame is one burst on air: the three LC headers the stack queues arrive as three, the chip adds none.
 3. A frame unanswered within its slot is counted (`tx_timeouts`); a NAK frees the slot at once. A NAK of the frame
    that starts the call's voice ends the transmission with `TX_REJECTED`: none of the call would go out.
+   When the link doesn't take the frame that starts or ends the voice, the transmission ends the same way and the start
+   packets go again.
 4. Voice: the first voice burst of a call (and burst A after `set_embedded_lc`) sends `43 11 09 LC`. Later voice
    bursts carry nothing for the chip; they are taken one per 60 ms and reported as sent. The PROP must be 0x11 (a
    voice burst, data type 1): the chip answers 0x10 with ACK 0x01 and then sends no traffic at all, though it keys its
@@ -292,11 +294,24 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    receive. `tx_abort` goes back to receive without `TX_DONE`.
    A port with `burst_edges` (the count of the chip's burst line edges, from the board's interrupt; a board whose RF
    outlasts the line's fall counts that fall once the burst is off the air) ends a
-   transmission without voice sooner: each frame goes out in a burst of its own, in order, so once the queue is
-   empty the fall that brings the edges since `tx_begin` to twice the frames sent is the end of the last burst. ACK
-   0x0A comes about 17 ms after that fall (measured), so the receiver is back that much sooner for a reply 30 ms
-   after it. Not with voice: the chip's own voice bursts carry no frame. A refused frame has no burst, so its
-   transmission ends the usual way (`tx_early` counts the early ends).
+   transmission sooner: each frame goes out in a burst of its own, in order, so once the queue is empty the fall that
+   brings the edges since `tx_begin` to twice the frames sent is the end of the last burst. ACK 0x0A comes about 17 ms
+   after that fall (measured), so the receiver is back that much sooner for a reply 30 ms after it. The chip's own voice
+   bursts carry no frame, and it sends the terminator only after a whole superframe. Waiting for ACK 0x0A after voice
+   sometimes let one more burst with nothing in it out, 30 ms after the terminator. A terminator that comes too late for
+   its burst goes six bursts later (measured). How late is too late differs between calls: 65 to 95 ms before the
+   burst's fall. So the engine sends the terminator by the burst line, not in its slot: at once when
+   `SCT_DMR_TERM_BURSTS` (3) or more falls are left to the end of its burst, which is 120 ms or more before it, less the
+   few ms by which a board's count runs behind the line. With fewer left it waits for the next superframe, at most
+   `SCT_DMR_TERM_HOLD_MS`. When the voice bursts taken since the voice's start don't fill a whole superframe, it waits
+   for its slot first. Its burst is then known, and that burst's fall ends the call. The count can be off when a
+   frame with a burst of its own was refused, when a frame before the voice, or the voice's start, went more than
+   `SCT_DMR_LATE_MS` behind the first frame's 60 ms grid, or when a chip that answers frames with 43 00 still owes one
+   (ACK 0x0A for a frame doesn't count): the terminator then goes in its slot, and ACK 0x0A ends the call (`tx_early`
+   counts the early ends). A late answer counts too: the chip answers an LC header 36 to 84 ms after it came, often once
+   the next one went, the voice's start within 6 ms and the terminator 94 to 144 ms after it came, a burst before its
+   own (measured, 24 calls). The voice's start gets an ACK 0x0A of its own up to 150 ms after it
+   (`SCT_DMR_VOICE_DONE_MS`), which doesn't end the call.
 6. After `codec_tx`, the return to receive (`TX_DONE`, `tx_abort`, `stop`) sends the board's `codec_rx` once,
    after WORK_MODE. A board whose codec is the chip's own (CODEC_SELECT 4) sets `codec_internal`: each of its codec
    writes (`codec_tx`, `codec_rx`, `codec_rec`, `codec_rec_end`) then goes as a TYPE 0x40 packet with a two-byte body,
@@ -599,7 +614,7 @@ call's frames all reach the decoder; an AES over carries the PI header and its f
 | Air task | shared (`sct_board_air_task`, `CONFIG_AIR`): polls the air tap and the soft modem (`sct_air`) every 2 ms while a session is open, else every 20 ms. A frame's receive hooks can take several ms (an NXDN call's start reads the codeplug), too long to hold the chip's link, so the task has a lock of its own (`sct_board_air_lock`), which the board's tap configuration takes too. The symbol ring's reads (`sct_board_ring_*`) go under the link's lock. The board gives the stack and priority |
 | Vocoder task | shared (`sct_board_vocoder_task`, `CONFIG_IMBE`): runs `sct_dmr_pcm_run` when the PCM stream wakes it (`sct_board_pcm_wake`, `pcm_wait`), just below the modem task's priority, so the poll and the air task preempt an encode |
 | `rec_fields`, `rec_end_fields` | control fields sent with `codec_rec` when the PCM stream records the microphone, and their undo after, such as the chip's speaker gain set to 0 where the looped work mode would play the microphone into the modulation |
-| Debug link | the CHIP_REG chips (`sct_board_chip_reg`, `chip_reg_bytes`): `SCT_BOARD_CHIP` (5) the fields, page the packet TYPE and register the field ID, page 0xFF the report log (below); `SCT_BOARD_CHIP_OPTION` (6) the bytes of DMR_CALL_OPTION. The view lines (`sct_board_view_line`), after the board's own in its section, at fixed positions (a line a build lacks reads `<key>.built=0`, one the board lacks `<key>=none`): `sct_boot`, `sct` (the engine's counters; `b` the board's burst count, `e` the port's burst edges), `pcm`, `rec`, `play`, `sct_vf`, `ring`, `sct_nxdn` |
+| Debug link | the CHIP_REG chips (`sct_board_chip_reg`, `chip_reg_bytes`): `SCT_BOARD_CHIP` (5) the fields, page the packet TYPE and register the field ID, page 0xFF the report log (below); `SCT_BOARD_CHIP_OPTION` (6) the bytes of DMR_CALL_OPTION. The view lines (`sct_board_view_line`), after the board's own in its section, at fixed positions (a line a build lacks reads `<key>.built=0`, one the board lacks `<key>=none`): `sct_boot`, `sct` (the engine's counters; `b` the board's burst count, `e` the port's burst edges), `pcm`, `rec`, `play`, `sct_vf`, `ring`, `sct_nxdn`, `sct_tx_early` |
 | SPI chip | shared power-up, reset, start pulse and SPI bus from a const table of the board's pins (`sct_spi_pins_t`), on a platform with an SPI master |
 | Health | the host port is polled, so no interrupt can be lost; `hal_dmr_modem_t.health` counts the same harm seen from the driver. `stalls`: transmissions with frames sent that ended on the drain time-out with no packet from the chip meanwhile. `stuck`: received voice bursts skipped because a poll came too late for the four bursts one poll catches up (a stalled task). The first one's four words: the transmission state, its queued frames, the last event and NAK codes |
 | `call_option` | DMR_CALL_OPTION, all five bytes but the traffic mode and the failed-frame report (byte 3 bit 5), which the engine sets: how the chip is wired (who keys the RF, baseband or IQ, squelch by the chip), CACH count and LC header repeats, which repeats are reported (every LC header and terminator, section 3) |
