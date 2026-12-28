@@ -836,16 +836,21 @@ static void testSoftModemNoise(bool rate9600)
 }
 
 // Clean frames of random data: the soft modem syncs on each frame's sync word, and next to never on the data between two,
-// which would move the timing of the rest of the frame. lost: one sync word in that many is broken, as in a fade (0: none)
-static void testSoftModemData(uint32_t lost, uint32_t max_off)
+// which would move the timing of the rest of the frame. lost: one sync word in that many is broken, as in a fade (0: none).
+// spaced: the profile gives its sync spacing
+static void testSoftModemData(uint32_t lost, bool spaced, uint32_t max_off)
 {
 	static uint8_t fbuf[NXDN_FRAME_BYTES];
 	static int8_t fsoft[NXDN_FRAME_SYMS];
 	static nxdn_call_rx_t c;
-	const air_profile_t *p = &nxdn_air_mode.profile;
+	static air_profile_t prof;
+	const air_profile_t *p = &prof;
 	const air_sync_t *s = &p->sync[0];
 	uint32_t frames = 0, sent = 0, syncs = 0, off = 0;
 
+	prof = nxdn_air_mode.profile;
+	if (!spaced)
+		prof.sync_any_syms = 0;
 	for (uint32_t run = 0; run < DATA_RUNS; run++) {
 		air_softmodem_t m;
 		air_framer_t fr;
@@ -871,7 +876,7 @@ static void testSoftModemData(uint32_t lost, uint32_t max_off)
 	}
 	printf("  random data, 4800 bit/s, %u syncs in %u frames: %u found, %u false\n", (unsigned)sent, (unsigned)frames,
 	       (unsigned)syncs, (unsigned)off);
-	CHECK(syncs + 4 >= sent && off <= max_off, "%u of %u syncs, %u false", (unsigned)syncs, (unsigned)sent, (unsigned)off);
+	CHECK(syncs + max_off >= sent && off <= max_off, "%u of %u syncs, %u false", (unsigned)syncs, (unsigned)sent, (unsigned)off);
 }
 
 // 9600 bit/s behind a board's table (rx_eq) keeps the integrate and dump
@@ -1111,8 +1116,9 @@ int main(void)
 	testSoftModemTable();
 	testSoftModem(false, 8000, 0, false, 370, false);
 	testSoftModem(false, 8000, 0, true, 370, false);
-	testSoftModemData(0, 5);
-	testSoftModemData(3, 10);
+	testSoftModemData(0, true, 5);
+	testSoftModemData(3, true, 10);
+	testSoftModemData(3, false, 15);
 	printf("nxdnEngineTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
