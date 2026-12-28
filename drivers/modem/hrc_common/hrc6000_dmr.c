@@ -1513,13 +1513,13 @@ static bool lc_resume_look(hrc6000_dmr_t *e, const uint8_t lc[9])
 static void lc_post_access(hrc6000_dmr_t *e)
 {
 	uint8_t lc[9];
-	if (e->tick - e->chan_tick < EMB_LC_TICKS) {	// the last channel's call's: the capture to tell the next one's from
-		e->cap_pending = !p2_read(e, 0x00, e->stale_lc, sizeof(e->stale_lc));
-		e->scap_valid = false;
-		return;
-	}
 	if (!p2_read(e, 0x00, lc, sizeof(lc))) {
 		return;		// being rewritten: nothing to learn from this interrupt
+	}
+	if (e->tick - e->chan_tick < EMB_LC_TICKS) {	// the last channel's call's: the capture to tell the next one's from
+		cap_settled(e, lc);
+		e->scap_valid = false;
+		return;
 	}
 	if (e->cap_pending && lc_in_reception(e)) {
 		cap_settled(e, lc);
