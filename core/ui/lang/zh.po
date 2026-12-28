@@ -5620,6 +5620,31 @@ msgid "Registration refused"
 msgstr "注册已拒绝"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALLED_BUSY"
+msgid "Busy"
+msgstr "忙线"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_AWAY"
+msgid "Not reachable"
+msgstr "无法接通"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_SYS_BUSY"
+msgid "System busy"
+msgstr "系统忙"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALL_REFUSED"
+msgid "Call refused"
+msgstr "呼叫拒绝"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_UNANSWERED"
+msgid "No answer"
+msgstr "无人接听"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_UNMAPPED"
 msgid "Unknown channel "
 msgstr "无此信道 "
@@ -5718,6 +5743,11 @@ msgstr "检查系统设置"
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
 msgstr "请添加你的 ID"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_CALL_LATER"
+msgid "Try the call later"
+msgstr "稍后再拨"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE"

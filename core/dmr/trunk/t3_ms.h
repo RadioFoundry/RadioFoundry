@@ -429,6 +429,7 @@ typedef struct {
 		bool rejecting;		// C_RAND Answer Call with ACCEPT = 1
 		bool answering;		// FOACSU answer awaiting the caller's private voice grant
 		bool alerting;		// the called user is ringing during individual voice setup
+		bool rang;		// it rang during this request: kept after it ends, so a timeout reads "not answered"
 		bool als;		// T3_SVC_IND_VOICE: Ambient Listening asked for
 		bool supl;		// supplementary user data offered (SUPED_SV), uploaded when SUPLI asks
 		bool resume;		// T3_SVC_STATUS: back to the call left for it once answered (a payload interrupt)

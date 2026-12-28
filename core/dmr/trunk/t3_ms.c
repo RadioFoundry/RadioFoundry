@@ -891,6 +891,7 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	ms->ax.ack_deadline = 0;
 	ms->ax.result = T3_RES_PENDING;
 	ms->ax.reason = 0;
+	ms->ax.rang = false;
 	ms->ax.progress = 0;
 	if (svc == T3_SVC_REGISTER) {
 		ms->ax.retry_ms = 0;
@@ -1199,6 +1200,7 @@ static void on_ack(t3_ms_t *ms, uint32_t now, const t3_ack_t *a)
 			// called radio calls back). Any other goes on toward the grant: MS_Alerting (the called radio rings), or
 			// Message_Accepted, which some systems send to a request for a call already set up. TP_Timer
 			ms->ax.alerting = svc == T3_SVC_IND_VOICE && a->reason == T3_RC_MS_ALERTING;
+			ms->ax.rang = ms->ax.rang || ms->ax.alerting;
 			ms->ax.state = T3_AX_ACKED;
 			ms->ax.ack_deadline = now + T3_TP_MS;
 			break;

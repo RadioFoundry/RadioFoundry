@@ -15201,6 +15201,48 @@ static void test_t3_phone_call(void)
 	t3_site_run(4000);	// the cancel unanswered: its tries run out
 	CHECK(radio_t3v.ax_state == T3_AX_IDLE);
 
+	// A refusal says why: a telephone line not reached (Sys_Busy), a radio away, a call that rang unanswered
+	static const struct { uint8_t reason; uint8_t why; } refusals[] = {
+		{ T3_RC_SYS_BUSY, RADIO_TRUNK_WHY_SYS_BUSY },
+		{ T3_RC_CALLED_BUSY, RADIO_TRUNK_WHY_CALLED_BUSY },
+		{ T3_RC_MS_AWAY, RADIO_TRUNK_WHY_AWAY },
+		{ T3_RC_RECIPIENT_REFUSED, RADIO_TRUNK_WHY_CALL_REFUSED },
+	};
+	for (unsigned i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
+		t3_site_run(3000);
+		from = sim.air_count;
+		req(RREQ_PTT, 1);
+		t3_site_run(300);
+		CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q));
+		t3_csbk_t n = { .lb = true, .op = T3_OP_C_ACKD };
+		n.u.ack.reason = refusals[i].reason;
+		n.u.ack.dst = T3_OWN;
+		n.u.ack.src = T3_ID_PSTNI;
+		t3_csbk_rx(&n, 1);
+		t3_site_run(300);
+		radio_sm_t3_brief(&sm);
+		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK && sm.view.t3.why == refusals[i].why);
+		req(RREQ_PTT, 0);
+		run(100);
+	}
+	t3_site_run(3000);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q));
+	req(RREQ_PTT, 0);
+	t3_csbk_t ring = { .lb = true, .op = T3_OP_C_ACKD };
+	ring.u.ack.reason = T3_RC_MS_ALERTING;
+	ring.u.ack.dst = T3_OWN;
+	ring.u.ack.src = T3_ID_PSTNI;
+	t3_csbk_rx(&ring, 1);
+	radio_sm_t3_brief(&sm);
+	uint8_t fails = sm.view.t3.fails;
+	t3_site_run(T3_TP_MS + 1000);	// TP_Timer: no grant
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.why == RADIO_TRUNK_WHY_UNANSWERED && sm.view.t3.fails != fails);
+	CHECK(sm.view.state != RS_TX_DENIED);	// PTT was let go: a notice, nothing to release
+
 	// A group call followed isn't one to end that way
 	g.op = T3_OP_TV_GRANT;
 	g.u.grant.dst = T3_TG;

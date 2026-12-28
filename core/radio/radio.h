@@ -308,6 +308,7 @@ typedef struct {
 	bool alerting;		// the called radio is ringing
 	bool requesting;	// PTT asked for a channel and no answer has come yet
 	bool refused;		// the system refused the registration (t3_ms_reg_refused)
+	uint8_t fails;		// moves when a call fails after PTT was released (why says why): the UI says so
 	uint16_t unmapped;	// the channel (LPCN) of the last grant no plan or row knew, 0 none
 	uint32_t ring_src;	// caller ID while an incoming private call awaits PTT, or zero
 } radio_t3_brief_t;

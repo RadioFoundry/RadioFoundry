@@ -3900,7 +3900,8 @@ static bool run_token(char *t, char *err, size_t len)
 	// hunt, other (hunting, another system heard), otherkind (one of another kind: FID 0x06), denyother /
 	// denyotherkind (PTT refused for either), regrefused,
 	// denyreg (PTT refused for it), denyunmapped (PTT: the grant named channel 311, which no row lists), follow,
-	// refused, fallback, back, requesting (PTT held, no answer yet)
+	// refused, fallback, back, requesting (PTT held, no answer yet), failbusy / failnoanswer (a call failed after
+	// PTT was let go: the line busy, rang unanswered)
 	if (strcmp(t, "t3state") == 0 && arg != NULL && view.t3.sys != 0) {
 		view.t3.on = true;
 		view.t3.fallback = 0;
@@ -3913,6 +3914,9 @@ static bool run_token(char *t, char *err, size_t len)
 		view.t3.in_private = false;
 		if (strcmp(arg, "hunt") == 0) {
 			view.t3.state = T3_HUNT;
+		} else if (strcmp(arg, "failbusy") == 0 || strcmp(arg, "failnoanswer") == 0) {
+			view.t3.why = arg[4] == 'b' ? RADIO_TRUNK_WHY_SYS_BUSY : RADIO_TRUNK_WHY_UNANSWERED;
+			view.t3.fails++;
 		} else if (strcmp(arg, "otherkind") == 0 || strcmp(arg, "denyotherkind") == 0) {
 			view.t3.state = T3_HUNT;
 			view.t3.other_fid = 0x06;

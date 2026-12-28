@@ -4570,6 +4570,7 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 #endif
 	T3_BRIEF(unmapped, x->last_unmapped);
 	T3_BRIEF(why, x->why);
+	T3_BRIEF(fails, sm->t3_fails);
 #undef T3_BRIEF
 	return diff;
 }
@@ -4876,6 +4877,24 @@ static uint8_t t3_why_now(uint32_t now_ms, uint8_t result)
 	}
 	if (t3m.reg != T3_REG_OK && t3m.reg != T3_REG_NOT_NEEDED) {
 		return t3m.reg == T3_REG_LISTEN ? RADIO_TRUNK_WHY_OFF : RADIO_TRUNK_WHY_NOT_REG;
+	}
+	if (result == T3_RES_REFUSED && t3m.ax.svc == T3_SVC_IND_VOICE) {
+		switch (t3m.ax.reason) {	// the C_NACKD reason (table 7.41)
+		case T3_RC_CALLED_BUSY:
+		case T3_RC_EQUIP_BUSY: return RADIO_TRUNK_WHY_CALLED_BUSY;
+		case T3_RC_MS_AWAY:
+		case T3_RC_NOREG_MS_AWAY:
+		case T3_RC_MS_NOT_REGISTERED: return RADIO_TRUNK_WHY_AWAY;
+		case T3_RC_SYS_BUSY:
+		case T3_RC_TRANSIENT_REFUSED: return RADIO_TRUNK_WHY_SYS_BUSY;
+		case T3_RC_RECIPIENT_REFUSED:
+		case T3_RC_PERM_USER_REFUSED:
+		case T3_RC_TEMP_USER_REFUSED: return RADIO_TRUNK_WHY_CALL_REFUSED;
+		default: break;
+		}
+	}
+	if ((result == T3_RES_TIMEOUT || result == T3_RES_NO_ANSWER) && t3m.ax.rang) {
+		return RADIO_TRUNK_WHY_UNANSWERED;
 	}
 	switch (result) {
 	case T3_RES_REFUSED:
@@ -5247,7 +5266,16 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		} else if (t3m.ax.state == T3_AX_IDLE && t3m.ax.result != T3_RES_PENDING &&
 			   t3m.ax.result != T3_RES_GRANTED) {
 			sm->t3_ptt_wait = false;	// refused, no answer, timed out
-			t3_deny(sm, t3_why_now(now_ms, t3m.ax.result));
+			uint8_t why = t3_why_now(now_ms, t3m.ax.result);
+			if (sm->ptt) {
+				t3_deny(sm, why);
+			} else {
+				// Nothing held to release: a notice (UI) and the refusal's beep, not a denial left standing
+				radio_t3v.why = why;
+				sm->t3_fails++;
+				beep(sm, BEEP_TX_DENY);
+				changed(sm);
+			}
 		}
 	}
 #endif

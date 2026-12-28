@@ -122,6 +122,16 @@ then Calling while it rings, and **Back** cancels until the call is answered. A 
 overs. Press **Back** on Home to hang up, as the hint line says. The same ends any
 private call on a trunked channel. "Call ended" shows when a private call ends, whoever ended it.
 
+A call that doesn't go through says why, for a radio or a telephone number:
+
+| Shown | Meaning |
+|---|---|
+| Busy | the called radio or number is busy |
+| Not reachable | the called radio isn't on the system |
+| System busy | no channel or telephone line is free, or the telephone call couldn't be placed |
+| Call refused | the called party or the system refused the call |
+| No answer | it rang and nobody answered |
+
 ## Replying
 
 After a call the radio played, the reply window opens. During the window **PTT** answers the call. A group call is

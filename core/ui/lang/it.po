@@ -5618,6 +5618,31 @@ msgid "Registration refused"
 msgstr "Registrazione rifiutata"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALLED_BUSY"
+msgid "Busy"
+msgstr "Occupato"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_AWAY"
+msgid "Not reachable"
+msgstr "Non raggiungibile"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_SYS_BUSY"
+msgid "System busy"
+msgstr "Sistema occupato"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALL_REFUSED"
+msgid "Call refused"
+msgstr "Chiamata rifiutata"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_UNANSWERED"
+msgid "No answer"
+msgstr "Nessuna risposta"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_UNMAPPED"
 msgid "Unknown channel "
 msgstr "Canale sconosciuto "
@@ -5716,6 +5741,11 @@ msgstr "Controlla le impostazioni del sistema"
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
 msgstr "Chiedi di aggiungere l'ID"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_CALL_LATER"
+msgid "Try the call later"
+msgstr "Richiama più tardi"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE"

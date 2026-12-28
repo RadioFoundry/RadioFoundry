@@ -1543,6 +1543,11 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 		case RADIO_TRUNK_WHY_OTHER_KIND: sb_str(&b, TR(DENY_WHY_TRUNK_OTHER_KIND, "Incompatible system")); break;
 		case RADIO_TRUNK_WHY_REG_REFUSED: sb_str(&b, TR(DENY_WHY_TRUNK_REG_REFUSED, "Registration refused")); break;
 #if CONFIG_DMR_TRUNK
+		case RADIO_TRUNK_WHY_CALLED_BUSY: sb_str(&b, TR(DENY_WHY_TRUNK_CALLED_BUSY, "Busy")); break;
+		case RADIO_TRUNK_WHY_AWAY: sb_str(&b, TR(DENY_WHY_TRUNK_AWAY, "Not reachable")); break;
+		case RADIO_TRUNK_WHY_SYS_BUSY: sb_str(&b, TR(DENY_WHY_TRUNK_SYS_BUSY, "System busy")); break;
+		case RADIO_TRUNK_WHY_CALL_REFUSED: sb_str(&b, TR(DENY_WHY_TRUNK_CALL_REFUSED, "Call refused")); break;
+		case RADIO_TRUNK_WHY_UNANSWERED: sb_str(&b, TR(DENY_WHY_TRUNK_UNANSWERED, "No answer")); break;
 		case RADIO_TRUNK_WHY_UNMAPPED:
 			// The channel number the grant named, as the codeplug's System channels table needs it
 			sb_str(&b, TR(DENY_WHY_TRUNK_UNMAPPED, "Unknown channel "));
@@ -1592,6 +1597,8 @@ static const char *deny_action(const radio_view_t *v)
 			return TR(DENY_FIX_ASK_TO_ADD_ID, "Ask to add your ID");	// the system doesn't know it
 		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_KIND || trunk_why(v) == RADIO_TRUNK_WHY_BLOCKED)
 			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps, nor a retry
+		if (trunk_why(v) >= RADIO_TRUNK_WHY_CALLED_BUSY && trunk_why(v) <= RADIO_TRUNK_WHY_UNANSWERED)
+			return TR(DENY_FIX_CALL_LATER, "Try the call later");
 		return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 #endif
 	default: return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");

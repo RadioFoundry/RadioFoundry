@@ -2848,6 +2848,15 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			ui_toast(msg);
 		}
 	}
+	// A call dialed or ringing fails after PTT was let go: why, as a denial would say it
+	static uint8_t fails_seen;
+	if (v->t3.fails != fails_seen) {
+		bool more = (uint8_t)(v->t3.fails - fails_seen) < 128u;	// counted up, not a restart's zero
+		fails_seen = v->t3.fails;
+		static char why[48];	// the toast keeps the pointer
+		if (more)
+			ui_toast(ui_deny_text(v, TXDENY_TRUNK, why, sizeof why));
+	}
 	// A private call ends, whoever ended it (the user, the other party, the line or the system)
 	static bool in_private;
 	if (in_private && !v->t3.in_private && v->t3.on)
