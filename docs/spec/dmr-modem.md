@@ -533,7 +533,7 @@ interrupt.
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |
 | `is_transmitting` | slot-state based (6.1 point 5) |
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
-| `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_OFF`: the modem's vocoder alone |
+| `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. A call on the slot the modem isn't locked to is reported with silence frames. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_OFF`: the modem's vocoder alone |
 | `power(on/off)` | chip power down / up with its init sequence |
 
 The optional split-duplex BS interface has the same ownership rule. `bs_pending` stays true while a non-idle burst

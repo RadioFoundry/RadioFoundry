@@ -333,8 +333,9 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 - LC kinds are reported with `lc_valid` and 9 bytes. A voice burst's LC (PROP bit 4, a superframe's embedded LC)
   is reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call
   as a late entry. Reported as a header, the call showed as heard from its start. The chip reports a call's LC once (a
-  header or the first embedded LC), not each superframe, and nothing of a slot it no longer receives, terminators
-  included. On `rx_call_ended` (a slot or channel change, digital monitor off, a fade) while it still plays a call, or
+  header or the first embedded LC), not each superframe. After a change from one slot to the other, nothing more came of
+  a call on the slot left, its terminator included. Locked to one slot of a repeater, the chip did report the LC and the
+  terminator of a call on the other, never its voice frames, so code must not count on either. On `rx_call_ended` (a slot or channel change, digital monitor off, a fade) while it still plays a call, or
   cut one within `SCT_DMR_REJOIN_MS` (the chip can answer the new slot lock first), the engine ends the calls it
   plays and restarts the receiver. A call still on the air comes again with its LC, which the stack takes as a late
   entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
@@ -578,7 +579,7 @@ resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
 
 | Step | What the driver does |
 | --- | --- |
-| Receive | The 36-byte `CHAN_D` reports go into a ring of 32 frames (full: the oldest is dropped, `vf_lost`). Each voice burst reported takes three frames from the ring for its payload; the burst waits up to 120 ms for them (`VF_RX_WAIT_MS`: one 80 ms block, as the chip reports four frames a block and a burst takes three, plus 40 ms for the chip's delay; 70 ms worst case measured on a radio), and a short ring fills the rest with the silence frame (`vf_rx_short`). A filled burst moves every later frame of the call to an earlier position: basic privacy, one key for every frame, hides it; AES, whose keystream is per frame, plays noise (issue 1731). Locked to one slot of a repeater, the chip still reports a call on the other but no frames of it, so that call's bursts take none from the ring. In codec mode, `play_frame` collects four frames into one `CHAN_D` block for the decoder (`play_blocks`) |
+| Receive | The 36-byte `CHAN_D` reports go into a ring of 32 frames (full: the oldest is dropped, `vf_lost`). Each voice burst reported takes three frames from the ring for its payload; the burst waits up to 120 ms for them (`VF_RX_WAIT_MS`: one 80 ms block, as the chip reports four frames a block and a burst takes three, plus 40 ms for the chip's delay; 70 ms worst case measured on a radio), and a short ring fills the rest with the silence frame (`vf_rx_short`). A filled burst moves every later frame of the call to an earlier position: basic privacy, one key for every frame, hides it; AES, whose keystream is per frame, plays noise (issue 1731). Locked to one slot of a repeater, the chip still reports a call on the other but no frames of it, so that call's bursts take none from the ring and carry the silence frame. A call with no slot number yet takes the frames until the locked slot has a call of its own. In codec mode, `play_frame` collects four frames into one `CHAN_D` block for the decoder (`play_blocks`) |
 | Transmit | From `tx_begin`. Each queued voice burst puts its three frames into the ring. At the first voice burst two 36-byte blocks go to the chip, then one each 80 ms; a short ring pads a block with the silence frame (`vf_tx_short`). In codec mode, the encoder's `CHAN_D` reports fill the `rec_frame` ring instead of the receive ring |
 | End | back to the receive route at the end of the transmission; 0 when the mode is off or the engine stops. A mode change clears both rings |
 
