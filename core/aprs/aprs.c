@@ -195,12 +195,8 @@ void aprs_dst_publish(void)
 	uint32_t dst = dst_in_use(settings_begin());
 	settings_end(hal_millis());	// nothing changed: nothing to save
 	uint8_t v[1];
-	uint16_t len, entries;
-	codeplug_kv_state_t s = codeplug_kv_info(&len, &entries);
-	// Nobody asked for this write, so it never starts the area over something else's data: what "Use anyway" keeps too
-	bool room = s == CODEPLUG_KV_VALID || (s == CODEPLUG_KV_EMPTY && codeplug_acceptance() != CODEPLUG_ACCEPT_YES);
-	if (room && dst != APRS_DMR_DST_DEFAULT && dst <= CODEPLUG_DMR_ID_MAX &&
-	    codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, v, sizeof(v)) < 0) {
+	if (dst != APRS_DMR_DST_DEFAULT && dst <= CODEPLUG_DMR_ID_MAX &&
+	    codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, v, sizeof(v)) < 0 && codeplug_kv_free()) {
 		(void)codeplug_kv_set(CODEPLUG_KEY_APRS_DMR_DST, &dst, sizeof(dst));	// failed: the next start tries again
 	}
 }

@@ -837,13 +837,8 @@ bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
 	return (cp_tags_follow || (key == CODEPLUG_KEY_APRS_DMR_DST && !kv_held)) && kv_set(key, value, len);
 }
-static codeplug_kv_state_t kv_state = CODEPLUG_KV_VALID;	// what the area's sector holds, for codeplug_kv_info
-codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries)
-{
-	*length = 0;
-	*entries = kv_t3_n;
-	return kv_state;
-}
+static bool kv_other;	// something that isn't an area is in its sector
+bool codeplug_kv_free(void) { return !kv_other; }
 bool codeplug_kv_remove(uint16_t key)
 {
 	if (kv_held)
@@ -4521,17 +4516,11 @@ static void test_aprs_dst_key(void)
 	aprs_dst_publish();	// the area can't be written: nothing, tried again at the next start
 	CHECK(aprs_dst_key() == 0);
 	kv_held = false;
-	// Something else in the sector, or erased in a codeplug kept by "Use anyway": a start writes nothing over it
-	kv_state = CODEPLUG_KV_BAD;
+	kv_other = true;	// a start writes nothing over it
 	aprs_dst_publish();
 	CHECK(aprs_dst_key() == 0);
-	kv_state = CODEPLUG_KV_EMPTY;
-	codeplug_accept(true);
+	kv_other = false;
 	aprs_dst_publish();
-	CHECK(aprs_dst_key() == 0);
-	codeplug_accept(false);
-	aprs_dst_publish();
-	kv_state = CODEPLUG_KV_VALID;
 	boot();
 	CHECK(aprs_dst_key() == 5057 && aprs_dst() == 5057);
 	// A CPS sets another one: taken without a restart, the radio's own copy follows, and a start leaves the key alone
@@ -5405,7 +5394,6 @@ static bool cp_write_fails;
 static bool cp_foreign, cp_accepted;
 static int cp_new, cp_reloads;
 bool codeplug_foreign(void) { return cp_foreign && !cp_accepted; }
-codeplug_accept_t codeplug_acceptance(void) { return cp_accepted ? CODEPLUG_ACCEPT_YES : CODEPLUG_ACCEPT_NO; }
 bool codeplug_start_new(void) { cp_new++; cp_foreign = false; return true; }
 void codeplug_accept(bool on) { cp_accepted = on; }
 codeplug_source_t codeplug_reload(void) { cp_reloads++; cp_serial++; return source; }
@@ -8279,7 +8267,17 @@ static void test_factory_reset(void)
 	n_ev = 0;
 #if CONFIG_APRS && CONFIG_DMR
 	const uint32_t old_dst = 5057;		// the radio's own start-up write (aprs_dst_publish): it mustn't undo the reset
+	uint32_t old_dst_read;
+	(void)old_dst_read;
 	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &old_dst, sizeof(old_dst));
+#if CONFIG_RADIO_DETOUR
+	CHECK(settings_hold());			// a detour's hold: the reset fails and the key stays with the settings
+	CHECK(ui_svc_factory_reset());
+	storage_job_poll();
+	settings_release(true);
+	CHECK(n_ev == 1 && codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &old_dst_read, sizeof(old_dst_read)) == 4);
+	n_ev = 0;
+#endif
 	kv_held = true;				// a CPS has the sector: nothing is reset, and the toast says so
 	CHECK(ui_svc_factory_reset());
 	storage_job_poll();

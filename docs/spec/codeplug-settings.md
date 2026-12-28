@@ -297,8 +297,7 @@ owner with `codeplug_kv_get` and a `CODEPLUG_KV_HEAD` set.
 - **The APRS DMR destination is also written at start-up** (`aprs_dst_publish`), when the radio's own copy isn't the
   default and the key is absent, so a CPS read shows it without a change on the radio first. A key removed by a CPS
   comes back at the next start, with the ID the radio uses. The default gets no key.
-  Nothing is written when the sector holds something that isn't an area, or is erased in a codeplug kept by "Use
-  anyway".
+  Nothing is written unless the area is valid or its whole sector is erased (`codeplug_kv_free`).
 
 The ARS server and the IP gateway are set from the menu (Settings > Connections > Data services, [ui.md](ui.md)) and
 the debug link's DMR_DATA SETTINGS and IP_SETTINGS ([debuglink.md](debuglink.md) 3.12). The APRS DMR destination is set

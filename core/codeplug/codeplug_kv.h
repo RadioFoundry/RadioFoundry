@@ -181,4 +181,8 @@ uint8_t codeplug_kv_serial(void);
 // For the debug link: the area's state, its data length and how many entries it holds (0 unless valid)
 codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries);
 
+// Whether a write loses nothing: the area is valid, or its whole sector is erased. For a write nobody asked for:
+// codeplug_kv_write starts a new area over anything else but a later version's
+bool codeplug_kv_free(void);
+
 #endif
