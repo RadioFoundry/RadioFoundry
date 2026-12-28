@@ -231,7 +231,8 @@ typedef struct {
 typedef struct {
 	uint32_t calls, frames, lich_fail, sacch_fail, facch_fail;
 	uint32_t voice;		// VCH handed on
-	uint32_t voice_held;	// VCH of a call whose VCALL was not in yet (late entry), or encrypted: not handed on
+	uint32_t voice_held;	// VCH not handed on: its VCALL was not in yet (late entry), encrypted, or scrambled with
+				// its superframe part unknown or its C0 word past correction
 	uint32_t fec_bits;	// bits the SACCH and FACCH1 decoders corrected
 } nxdn_call_stats_t;
 
@@ -253,6 +254,10 @@ typedef struct {
 	nxdn_alias_rx_t alias_rx;	// the call's alias fragments as they come in
 	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
+#if CONFIG_NXDN_SCRAMBLER
+	int8_t sr_part;			// the frame's superframe part: its SACCH's, carried on over a failed one; -1 none
+	bool sr_sure;			// the last valid SACCH followed the one before in sequence: sr_part may be carried on
+#endif
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
 

@@ -479,6 +479,27 @@ static bool is_grant(uint8_t op)
 	return op >= T3_OP_PV_GRANT && op <= T3_OP_TD_GRANT_MI;
 }
 
+// A gateway's ID with payload offset timing as its aligned one: the TSCC may grant either (6.6.1.6.1)
+static uint32_t gw_aligned(uint32_t id)
+{
+	return id >= T3_ID_PSTNDI && id < T3_ID_DISPATDI ? id - T3_ID_PSTNDI + T3_ID_PSTNI :
+	       id == T3_ID_DISPATDI ? T3_ID_DISPATI : id == T3_ID_IPDI ? T3_ID_IPI : id;
+}
+
+static bool grant_matches_access(const t3_ms_t *ms, const t3_csbk_t *p, bool group)
+{
+	bool data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
+		    p->op == T3_OP_TD_GRANT_MI;
+	if (gw_aligned(p->u.grant.dst) != gw_aligned(ms->ax.dst)) {
+		return false;
+	}
+	if (ms->ax.svc == T3_SVC_CANCEL) {
+		return !data && group == ms->ax.group;	// granted before the cancel got there: the call is ours
+	}
+	return data ? ms->ax.svc == T3_SVC_PDATA && group == ms->ax.group :
+		      ms->ax.svc == (group ? T3_SVC_GROUP_VOICE : T3_SVC_IND_VOICE);
+}
+
 // The TSCC keeps repeating a grant while the call lasts (late entry). One we just left isn't followed again so soon
 static bool just_left(const t3_ms_t *ms, uint32_t now, const t3_grant_t *g, const t3_chan_t *c)
 {
@@ -565,6 +586,11 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	}
 	const bool answered = ms->ax.state != T3_AX_IDLE && ms->ax.answering && p->op == T3_OP_PV_GRANT &&
 	                      p->u.grant.src == ms->ax.dst && is_me(ms, p->u.grant.dst);
+	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
+	    !grant_matches_access(ms, p, group)) {
+		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
+		return;
+	}
 	if (ms->ax.state != T3_AX_IDLE && !answered && !is_me(ms, p->u.grant.src) && !p->u.grant.emergency) {
 		// Asking for a service: someone else's call doesn't take the radio off the TSCC meanwhile
 		return;
@@ -800,14 +826,31 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 			resume_call(ms, now);
 		}
 	}
-	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED) {
-		// No record was made: delay the next registration attempt
+	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
+	if (svc == T3_SVC_REGISTER) {
+		ms->ax.reg_misses = unanswered && ms->ax.reg_misses < 255u ? (uint8_t)(ms->ax.reg_misses + 1u) : 0u;
+	}
+	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED &&
+	    (!unanswered || ms->ax.reg_misses > 1u)) {
+		// No record was made: delay the next registration attempt. The first one nobody answered goes again once the
+		// TSCC is confirmed again (6.4.3 c); a site that keeps not answering is asked less often
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
-	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
+	if (svc == T3_SVC_REGISTER && unanswered) {
 		enter_hunt(ms, now, false);
 	}
+}
+
+static void stun_user_access(t3_ms_t *ms, uint32_t now)
+{
+	if (ms->ax.state != T3_AX_IDLE && ms->ax.svc != T3_SVC_REGISTER && ms->ax.svc != T3_SVC_DEREGISTER) {
+		// A stunned MS may not request user-initiated services (6.4.9.0).
+		ms->ax.resume = false;
+		finish(ms, now, T3_RES_NOT_ALLOWED);
+	}
+	ms->ring_src = 0;	// nor answer a call that rings
+	ms->als_until = 0;
 }
 
 static void vote_end(t3_ms_t *ms, uint32_t now, bool moving);
@@ -1010,6 +1053,13 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 static uint16_t ra_window(const t3_ms_t *ms)
 {
 	return (uint16_t)(t3_nwait_frames(ms->aloha.nrand_wait) + 2u);
+}
+
+// When the last burst's answer window ends by the clock: from the radio's report when it came, else the hand-over
+static uint32_t ra_answer_by(const t3_ms_t *ms)
+{
+	const uint8_t k = (uint8_t)((ms->st.ra_tries - 1u) % T3_RA_LOG);
+	return ms->st.ra_log[k].tx_ms + ms->st.ra_log[k].air_ms + (uint32_t)ra_window(ms) * T3_FRAME_MS;
 }
 
 static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
@@ -1621,6 +1671,7 @@ static bool on_tscc_auth(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ack_t
 			ms->stunned = true;
 			ms->stuns++;
 		}
+		stun_user_access(ms, now);
 		break;
 	case T3_ACVIT_REVIVE:
 		if (ms->stunned) {
@@ -1706,6 +1757,7 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 		ms->stunned = !h->kind_flag;
 		if (ms->stunned) {
 			ms->stuns++;
+			stun_user_access(ms, now);
 		} else {
 			ms->revives++;
 		}
@@ -2853,6 +2905,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			finish(ms, now, T3_RES_TIMEOUT);	// TP_Timer / TNP_Timer
 		} else if (ms->ax.state == T3_AX_WAIT_SLOT && !before(now, ms->ax.tc_deadline)) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC
+		} else if (ms->ax.state == T3_AX_WAIT_RESP && !before(now, ms->ax.tc_deadline) &&
+			   !before(now, ra_answer_by(ms))) {
+			// TRand_TC by the clock: the answer window counts slot ticks, and with none (the modem's timing
+			// gone after the burst, or the TSCC lent) the access would never end
+			finish(ms, now, T3_RES_TIMEOUT);
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
@@ -2913,6 +2970,7 @@ void t3_ms_set_killed(t3_ms_t *ms, bool killed)
 
 bool t3_ms_request(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, bool emergency)
 {
+	group = group || is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
 	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
@@ -3005,6 +3063,7 @@ bool t3_ms_sdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, uint8_t fo
 
 bool t3_ms_pdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group)
 {
+	group = group || is_allcall(dst);	// as t3_ms_request
 	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
@@ -3139,7 +3198,9 @@ void t3_ms_cancel(t3_ms_t *ms, uint32_t now)
 		return;
 	}
 	// The TSCC has it: ask it to cancel; it answers with C_ACKD (Message_Accepted)
+	bool group = ms->ax.svc == T3_SVC_GROUP_VOICE;
 	start_access(ms, now, T3_SVC_CANCEL, ms->ax.dst, ms->ax.emergency);
+	ms->ax.group = group;
 }
 
 void t3_ms_data_done(t3_ms_t *ms, uint32_t now, bool ok)
@@ -3203,6 +3264,16 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 	}
 	// The knob turned through several channels registers once, with the last
 	ms->ax.retry_ms = (now + T3_REG_TG_DELAY_MS) | 1u;
+}
+
+bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
+{
+	if (!may_send(ms) || ms->state != T3_CAMPED || !ms->confirmed || ms->reg != T3_REG_NEEDED || ms->deregistered ||
+	    !ms->aloha_here || ms->ax.state != T3_AX_IDLE) {
+		return false;
+	}
+	start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	return true;
 }
 
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)

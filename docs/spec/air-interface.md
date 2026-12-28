@@ -163,7 +163,7 @@ whichever is higher).
 | Equalizer | taps with `rx_eq` only, after the slope or high-pass stage: each sample is replaced by the dot product of the taps and the last `rx_eq_n` samples, newest first. The symbol times account for the `rx_eq_at` samples of delay |
 | Offset | a slow average of the input is taken off; it holds while a signal is locked |
 | Resampling | a polyphase interpolator (12 phases, 8 taps) to five samples per symbol |
-| Receive filter | an integrate and dump over one symbol for C4FM, square and differential phase pulses (on a phase pulse the sum of the frequency over a symbol is its phase step), a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
+| Receive filter | an integrate and dump over one symbol for C4FM, square and differential phase pulses (on a phase pulse the sum of the frequency over a symbol is its phase step), a shorter one otherwise. A root raised cosine profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth. At 4800 symbols/s on a tap with an `rx_eq` table the short integrate and dump stays: simulated on the boards' measured paths, the filter behind their tables costs up to 3 dB of range |
 | Sync fit | the newest symbol-spaced samples are fitted to each pattern (level and offset, least squares). Where the error passes through a minimum under the limit, that sample is a symbol center; a parabola through the neighbors places it between samples |
 | Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there but one. Two missing steps put a fit over the limit whatever the rest does, so the gate changes no output; it removes the fit from all but a few percent of the samples of noise or data |
 | Output | symbols leave from the far end of a delay line 26 symbols long, sampled on the latest sync's timing and scaled by its level and offset, so a sync is sampled on the timing it gave |
@@ -175,7 +175,7 @@ Between syncs the timing, level and offset hold. Two crystal clocks do not move 
 a mode whose syncs recur gets every frame on fresh timing. Chunks say `AIR_CHUNK_FREE_RUN` when no sync was seen
 within the profile's spacing, and `AIR_CHUNK_GAP` after a hole in the samples (the modem starts over).
 
-Cost: 3.3 KB of code and about 380 bytes of state, which the provider places. The transmit half is in section 6.2.
+Cost: 3.6 KB of code and about 460 bytes of state, which the provider places. The transmit half is in section 6.2.
 
 ### 6.1 A provider on a tap alone
 
@@ -376,4 +376,4 @@ samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While t
 | `tests/host/airTapTest.c` | `air_tap` on a modeled slope tap at 16 kHz (band-limited, differentiated, offset, discriminator and tap noise): P25 and NXDN 4800 symbol error rates, P25 with a slope tap's wander under 150 Hz, a P25 call through the framer, the fit, open, close, restart, a hole in the samples, the lock, a tap of the wrong polarity. Transmit: a P25 stream received back without errors, event order and times, a delayed path (`tx_delay_us`), settling symbols (`tx_settle_ms`), a failing path (`tx_failed`), an underrun |
 | `tests/host/fxpTest.c` | the shared fixed-point kernels against wide arithmetic |
 | `tests/host/p25EngineTest.c` | the session under two P25 engines on made-up providers |
-| `tests/host/nxdnEngineTest.c` | the session under two NXDN engines; an NXDN call through the soft modem at 2400 symbols/s |
+| `tests/host/nxdnEngineTest.c` | the session under two NXDN engines; an NXDN call through the soft modem at 2400 and 4800 symbols/s, and with a 2 kHz tone on the tap |

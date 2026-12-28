@@ -135,7 +135,9 @@ row ends with the RX frequency and the talkgroup (DMR) or FM. A long name stays 
 
 The channel's page lists every setting: name, mode, RX and TX frequency, power, RX only, then bandwidth, tones,
 VOX and tone burst on FM, or color code, timeslot, TX contact, RX group list, own ID, direct mode, talk permit beeps and talker
-alias on DMR, then TX time-out, scan, battery saver and the zones that hold it. The list scrolls.
+alias on DMR, then TX time-out, scan and the zones that hold it. The list scrolls. While the
+[battery saver](16-battery-and-power.md#battery-saver) is on in Settings, the page also shows **Battery saver**. Set
+the row to Off to keep the receiver awake on that channel.
 
 <img src="../ux/screens/160x120i5/channel.png" width="200" alt="A channel's settings">
 
@@ -197,8 +199,13 @@ zone's list ([Editing a zone](#editing-a-zone)), or use **Copy here** there to m
 ## Saving changes to a channel
 
 Change power, squelch, tone, bandwidth, timeslot, color code or mode with quick settings. Then hold **OK** on Home or
-in quick settings. The radio writes the channel in the background and shows "Saved to channel". The squelch is saved
-as the radio's default squelch, not in the channel.
+in quick settings. The radio writes the channel in the background and shows "Saved to channel".
+
+A channel can have its own squelch level, which you set in the channel editor on the website. The editor's levels go
+from 1 to 21 and the radio's from 1 to 9, so the radio uses about half the number: 10 in the editor is level 5 on the
+radio, and 17 or higher is level 9. On such a channel, the squelch is saved in the channel. Level 0 (always open)
+can't be saved there, so the radio saves level 1 instead. On any other channel, the squelch is saved as the radio's
+default squelch.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
@@ -479,7 +486,7 @@ and room nodes hear it as they hear a commercial portable.
   own callsign coming back from a hotspot is left out.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel, so it
-  isn't in the quick settings on YSF (the radio-wide level is **Settings > Talk & listen > Default squelch**). A
+  isn't in the quick settings on YSF (the level is the channel's own or **Settings > Talk & listen > Default squelch**). A
   room data transmission from a repeater shows as "DATA:" and its callsign, and goes into Recent.
 - **TX DG-ID**: quick settings tile **8** sets the DG-ID PTT sends. **RX DG-ID**: quick settings tile **2** sets the
   one heard: 00 hears every DG-ID, another value only calls with that DG-ID. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is

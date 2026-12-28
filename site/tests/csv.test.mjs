@@ -207,6 +207,14 @@ test("a new channel whose Mode can't be read is skipped, never added in another 
 	assert.deepEqual(m.channels.map((c) => [c.name, c.mode]), [["Local", "fm"]]);
 });
 
+test("an APRS symbol is one printable character", () => {
+	const m = empty();
+	// an earlier editor exported the symbol numbers of a CPS's record as they were
+	const r = importTable(m, "Number,Name,Path 1,Symbol Table,Symbol\n1,Car,WIDE1-1,\x01,\x1D\n2,Home,WIDE1-1,\\,!\n3,None,WIDE1-1, ,\n");
+	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code]), [[2, "Symbol Table", "bad_value"], [2, "Symbol", "bad_value"]]);
+	assert.deepEqual(m.aprs.map((a) => a.symTable + a.symCode), ["/>", "\\!", "/>"]);
+});
+
 test("Analog and Digital under Channel Type are read as FM and DMR (#2093)", () => {
 	const m = empty();
 	const r = importTable(m, "Name,RX Frequency,TX Frequency,Channel Type\nA,446.1,446.1,Analog\nB,446.2,446.2,Digital\nC,446.3,446.3, ANALOG \nD,446.4,446.4,digital\n");

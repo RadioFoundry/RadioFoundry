@@ -258,16 +258,17 @@ consecutive voice bursts therefore play without an LC when it is known whose the
 
 | Voice without an LC | Taken for | Until |
 |---|---|---|
-| After a call that faded or lost its sync, no terminator heard, the same frequency, slot and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
+| After a call that faded or lost its sync, no terminator heard, the same frequency, slot (an SFR user: either) and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
 | On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; in a group call after a terminator nobody until an LC names one, and the screens show the talkgroup. A terminator names the talker of a call that ends without an LC | the next channel |
 
 The first LC read settles it: the same target plays on without a break, another target ends the presumed call and is
 judged by the listen rules. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
 reported behind it), for a burst whose slot is not known through a repeater, or for a granted target that may be
-encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not
-the last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that target whose
-checksum failed is enough to mark the call encrypted. Nor for
-1.5 s after a PI header (the call it begins is encrypted), nor while our own over may be coming back from a repeater.
+encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not the
+last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that
+target whose checksum failed is enough to mark the call encrypted. Nor for 1.5 s after a PI header that could be this
+call's (section 5: not on the other slot, no terminator since), as the call it begins is encrypted, nor while our own
+over may be coming back from a repeater.
 
 ## 5. Privacy
 
@@ -290,11 +291,18 @@ and loads the active slot at boot (`settings-store.md` 3.1); the open-firmware c
 set it.
 
 PI header (data type 0, CRC-CCITT masked 0x6969): heard between the voice LC header and burst A, it marks the call
-encrypted. Its algorithm ID (octet 0), key ID (octet 2) and MI (octets 3-6) go to the caller info (`pi_alg`,
-`pi_key`, `pi_mi`); octet 1 is not interpreted (0x10 from the radios measured, their FID). A PI header heard just
-before a late entry is attached to that call, and a call that fades and resumes by late entry keeps its PI header. The
-static keystream can't undo an MI-based scheme, so such a call plays only through the crypt hook (`dmr_crypt_fn`,
-5.1) with a key for its algorithm and key ID; otherwise it is dropped as `rx_enc_dropped`. We send PI headers only for our own AES overs (5.1).
+encrypted. Its algorithm ID (octet 0), key ID (octet 2) and MI (octets 3-6) go to the caller info (`pi_alg`, `pi_key`,
+`pi_mi`); octet 1 is not interpreted (0x10 from the radios measured, their FID). A PI header is attached to a late entry
+whose LC comes up to 1.1 s after it (the fade time and two superframes), unless a terminator came in between or the call
+is on the other slot (an SFR user hears one call on both, so there the slot doesn't count). Through a repeater a
+terminator counts only once both slots are known. A longer wait could give a call the header of another over. A call
+that fades and resumes by late entry keeps its PI header. When the next over's voice LC header comes with the last over
+still open (its terminator missed), the last over's PI header is dropped, also for the same caller, but one that came
+after the last voice is the new over's and is kept. An embedded LC with another caller drops none, as it can be a
+corrupted one. The same MI reported again, in the call's voice or before the call is joined, is the same header: the
+keystream's time counts from the first report. The static keystream can't undo an MI-based scheme, so such a call plays
+only through the crypt hook (`dmr_crypt_fn`, 5.1) with a key for its algorithm and key ID; otherwise it is dropped as
+`rx_enc_dropped`. We send PI headers only for our own AES overs (5.1).
 
 ### 5.1 AES-256 with a message indicator
 
@@ -348,10 +356,15 @@ header after the voice LC headers, and every voice burst encrypted from burst A 
 hook, no key, no MI) with `DMR_TX_ERR_CRYPT`, and never sends it in the clear. If the key goes away during an over,
 its voice goes out as silence.
 
-Burst F's field is written by the modem driver (`hal_dmr_modem_t.set_burst_f`, before `tx_begin`). TX to a receiver
+The modem driver writes burst F's field from the PI header it sends (`dmrFecPrivacyFieldOfHeader`). TX to a receiver
 of another make needs it: without it such a receiver played the first superframe and then noise, and through a
 repeater the over played garbled. Between two radios running this firmware it isn't needed, since our RX counts from
-the PI header. Which modems have it: [feature-matrix.md](../feature-matrix.md) (the HR_C6000 is #864).
+the PI header. The terminator, the next voice LC header or the next transmission clears the field, so a clear call
+after it carries no key, also one repeated without its header. Which radios have been seen to send it: the `dmr_aes`
+row of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio). A single frequency repeater or a hotspot
+passes on the PI header, so the call that goes out has the field too. One joined after its PI header goes out with a
+null message: the repeater doesn't read the key from the voice bursts it hears. The split duplex outbound frames its
+own bursts and keeps the field for each slot (`core/dmr/bsOutbound.c`).
 In an [on-air test](https://github.com/RadioFoundry/RadioFoundry/pull/758#issuecomment-7090126707), one repeater
 preserved the PI header and MI fragments but replaced burst F's field on its outbound. A late joiner there can
 receive the MI fragments without receiving the algorithm and key ID from burst F.

@@ -253,6 +253,18 @@ static void render_set(const char *cls)
 	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
+#if CONFIG_DMR_TRUNK
+	// A trunked channel's system sets the slot and color code; its fallback channel is a conventional one
+	{
+		radio_view_t t = v;
+		t.t3.sys = 1;
+		CHECK(ui_quick_trunked(&t));
+		t.t3.fallback = 1;
+		CHECK(!ui_quick_trunked(&t));
+		t.t3.on = true;
+		CHECK(ui_quick_trunked(&t));
+	}
+#endif
 	s.quick_focus = 0;
 	ui_draw_quick(&v, &s);
 	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);
@@ -1009,6 +1021,8 @@ int main(void)
 	CHECK(strcmp(buf, "33 02.4720'S") == 0);
 	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DMS);
 	CHECK(strcmp(buf, "33 02'28.3\"S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_dms(&b, 423601000, 'N', 'S'); CHECK(strcmp(buf, "42 21'36.3\"N") == 0);
+	sb_init(&b, buf, sizeof buf); sb_dms(&b, -1799999999, 'E', 'W'); CHECK(strcmp(buf, "179 59'59.9\"W") == 0);
 	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_GRID);
 	CHECK(strcmp(buf, "33.041200 S") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 146520000, 146520000); CHECK(strcmp(buf, "Off") == 0);

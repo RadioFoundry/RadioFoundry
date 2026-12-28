@@ -5,7 +5,8 @@
 #include "sct_dmr.h"
 #include "sct_pkt.h"
 #include "debuglink/dlog.h"
-#include "fec/crc16.h"
+#include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 #define TXQ_DEPTH	8
 #define LC_BYTES	9
@@ -104,6 +105,13 @@ static struct {
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
 	uint8_t emb_lc[LC_BYTES];
+	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
+	bool f_due;		// ... to send before its voice starts
+	bool f_wait;		// ... sent at f_ms, not answered yet
+	bool f_owed;		// ... its answer is late: the next frame answer is it
+	bool f_held;		// the chip may hold a field other than 0
+	bool f_was;		// ... before the one sent last: a refused field changes nothing
+	uint32_t f_ms;
 	uint32_t done_ms;	// TX_DRAIN: report TX_DONE by then if the chip stays silent
 	bool drain_heard;	// ... a packet came since the drain began
 
@@ -691,12 +699,57 @@ static bool send_frame(uint8_t prop, const uint8_t *data, uint8_t len)
 	return true;
 }
 
+// Burst F's field is out and not answered: a wait left from a transmission that ended counts no more
+static bool f_out(void)
+{
+	return s.f_wait && s.tx != TX_IDLE;
+}
+
+// The answer to burst F's field, also one that comes after its voice started: taken for the voice start's, a refusal
+// would end the call. False: nothing was owed, so the answer is a frame's
+static bool f_answered(bool ok)
+{
+	if (s.tx == TX_IDLE || (!s.f_wait && !s.f_owed))
+		return false;
+	// A late answer can be the voice start's, with the field's lost: only one in time says what the chip holds. Else a
+	// key it may hold stays marked, and the next clear call clears it
+	if (s.f_wait)
+		s.f_held = ok ? s.f_info != 0 : s.f_was;
+	s.f_wait = false;
+	s.f_owed = false;
+	return true;
+}
+
+// Burst F's field, before the call's voice starts. No burst of its own: no slot is counted for it, and the call goes on
+// when the chip refuses it
+static bool send_burst_f(void)
+{
+	const uint8_t d[2] = { (uint8_t)(s.f_info >> 8), (uint8_t)s.f_info };
+	sct_pkt_t p;
+
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add_frame(&p, SCT_PROP_BURST_F, d, sizeof(d));
+	if (!send(&p))
+		return false;
+	s.f_due = false;
+	s.f_was = s.f_held;
+	s.f_held = s.f_held || s.f_info != 0;
+	s.f_wait = true;
+	s.f_owed = false;
+	s.f_ms = s.now;
+	return true;
+}
+
 // The next queued burst, when the chip is ready for it
 static void tx_pump(void)
 {
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
-	while (s.q_count != 0 && !s.mode_wait && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
+	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
+	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
+	    !send_burst_f())
+		return;		// the link didn't take it: the next poll tries again, and the voice waits
+	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
 
 		if (b->kind == DMR_BURST_VOICE) {
@@ -729,6 +782,13 @@ static void tx_pump(void)
 		if (n == 0 || b->len < n) {
 			q_pop();	// nothing the chip can send (USBD, EMPTY) or a short payload
 			continue;
+		}
+		uint8_t f[4];
+
+		if (dmrFecPrivacyFieldOfHeader(b->kind, b->payload, b->len, f)) {
+			s.f_info = dmrFecPrivacyFieldInfo((uint32_t)f[0] << 24 | (uint32_t)f[1] << 16 | (uint32_t)f[2] << 8 |
+							  f[3]);
+			s.f_due = s.f_info != 0 || s.f_held;
 		}
 		if (b->kind == DMR_BURST_VOICE_LC_HEADER && !s.lc_new)
 			memcpy(s.emb_lc, b->payload, LC_BYTES);	// the embedded LC is the header's until told otherwise
@@ -835,6 +895,10 @@ static void tx_step(void)
 		s.st.tx_timeouts++;
 		frame_slot();
 	}
+	if (s.f_wait && (int32_t)(s.now - s.f_ms) >= SCT_DMR_F_WAIT_MS) {
+		s.f_wait = false;
+		s.f_owed = true;
+	}
 	tx_pump();
 	if (last_burst_over()) {
 		s.st.tx_early++;
@@ -863,13 +927,13 @@ static uint16_t crc_mask(uint8_t kind)
 {
 	switch (kind) {
 	case DMR_BURST_PI_HEADER:
-		return 0x6969;
+		return DMR_CRC_MASK_PI;
 	case DMR_BURST_CSBK:
-		return 0xA5A5;
+		return DMR_CRC_MASK_CSBK;
 	case DMR_BURST_MBC_HEADER:
-		return 0xAAAA;
+		return DMR_CRC_MASK_MBC_HDR;
 	case DMR_BURST_DATA_HEADER:
-		return 0xCCCC;
+		return DMR_CRC_MASK_DATA_HDR;
 	default:
 		return 0;
 	}
@@ -1191,6 +1255,8 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
+	if (f_answered(false))
+		return;
 	s.waiting = false;	// the next one may go
 	if (s.voice_start)
 		tx_reject();
@@ -1213,9 +1279,10 @@ static void x_rx_lock_slot(int8_t ts);
 static void rx_ack(uint8_t id, uint8_t code)
 {
 	if (id == SCT_F_DATA_FRAME) {
-		if (code == SCT_ACK_OK)
-			frame_taken();
-		else
+		if (code == SCT_ACK_OK) {
+			if (!f_answered(true))
+				frame_taken();
+		} else
 			frame_refused(code);
 		return;
 	}
@@ -1244,7 +1311,7 @@ static void rx_status(uint8_t code)
 	case SCT_ACK_OK:
 		break;
 	case SCT_ACK_RESET_READY:
-		if (s.waiting) {	// a frame out: its refusal (a frame the chip can't send is answered so)
+		if (s.waiting || f_out()) {	// a frame out: its refusal (a frame the chip can't send is answered so)
 			frame_refused(code);
 			break;
 		}
@@ -1261,8 +1328,10 @@ static void rx_status(uint8_t code)
 		// the start goes again (resync_step)
 		s.resync = true;
 		s.resync_ms = s.now;
-		if (s.waiting) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
+			if (s.waiting)
+				s.f_owed = false;	// the frame out is lost too
 			frame_refused(code);
 			break;
 		}
@@ -1280,7 +1349,7 @@ static void rx_status(uint8_t code)
 		break;
 	}
 	default:
-		if (s.waiting) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
 			frame_refused(code);
 			break;
@@ -1349,7 +1418,7 @@ static void rx_event(uint8_t code)
 // The engine has a packet of its own out or queued (a frame, the start, WORK_MODE): a general-error ACK may be its
 static bool engine_busy(void)
 {
-	return s.waiting || s.start_wait || s.mode_wait || s.q_count != 0;
+	return s.waiting || f_out() || s.start_wait || s.mode_wait || s.q_count != 0;
 }
 
 // The answer to the field a board asked for. Not the engine's: a refusal isn't counted as a NAK. A general-error ACK
@@ -2572,6 +2641,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.paced = false;
 	s.voice_on = false;
 	s.lc_new = false;
+	s.f_info = 0;
+	s.f_due = s.f_held;
+	s.f_wait = false;
+	s.f_owed = false;
 	vf_clear();
 	vf_route();
 	return true;

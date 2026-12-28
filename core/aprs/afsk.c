@@ -47,16 +47,16 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 	// Full scale: the gain never wraps a sample
 	int32_t amp_mark = m->mark_q12 ? fxp_clamp(((int32_t)amp * m->mark_q12) >> 12, -32767, 32767) : amp;
 	size_t n = 0;
-	while (n < max) {
-		uint32_t bit = (uint32_t)(((uint64_t)m->sample * AFSK_BAUD) / m->rate);
-		if (bit >= nbits) {
-			break;
-		}
-		m->bit = bit;
-		bool mark = hdlc_tone_bit(tones, bit);
+	while (n < max && m->bit < nbits) {
+		bool mark = hdlc_tone_bit(tones, m->bit);
 		out[n++] = (int16_t)(((mark ? amp_mark : (int32_t)amp) * sine[m->phase >> 24]) / 32767);
 		m->phase += mark ? inc_mark : inc_space;
-		m->sample++;
+		// Bit = sample x AFSK_BAUD / rate, the remainder carried: a 64-bit divide a sample is slow on some cores
+		m->frac += AFSK_BAUD;
+		if (m->frac >= m->rate) {
+			m->frac -= m->rate;
+			m->bit++;
+		}
 	}
 	return n;
 }
