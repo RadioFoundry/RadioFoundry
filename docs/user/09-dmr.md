@@ -117,7 +117,9 @@ telephone gateway (the system refuses it when it has none). In Find, * types a s
 "Phone 5551234". A call from the telephone network shows the caller's number, or "Phone line" when the system didn't
 send one.
 
-A telephone call stays up between overs. Press **Back** on Home to hang up, as the hint line says. The same ends any
+A press of **PTT** on that row dials: you don't need to hold it while the number goes through. Home shows TX Request,
+then Calling while it rings, and **Back** cancels until the call is answered. A telephone call stays up between
+overs. Press **Back** on Home to hang up, as the hint line says. The same ends any
 private call on a trunked channel. "Call ended" shows when a private call ends, whoever ended it.
 
 ## Replying

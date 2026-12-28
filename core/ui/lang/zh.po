@@ -6055,6 +6055,11 @@ msgid "Back end call"
 msgstr "返回 挂断"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_HINT_CANCEL_CALL"
+msgid "Back cancel call"
+msgstr "返回 取消呼叫"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"
 msgid "# caller  Back end reply"
 msgstr "# 来电方  返回 结束回复"

@@ -15066,6 +15066,7 @@ static void test_t3_dial(void)
 		CHECK(memcmp(sim.air[hdr + 1].payload, "\x55\x51\x23\x4f", 4) == 0);
 	}
 	req(RREQ_PTT, 0);
+	req(RREQ_T3, RADIO_T3_CANCEL);	// a telephone call goes on without PTT: Back ends it
 	t3_site_run(4000);	// unanswered: NRand_NR tries of NWait + 2 frames and the backoff, then free again
 
 	// The focused row's target (one call) goes before the one chosen for now
@@ -15108,8 +15109,29 @@ static void test_t3_phone_call(void)
 	run(100);
 	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && sm.view.dmr.target_private &&
 	      strcmp(sm.view.dmr.target_name, "*43") == 0);
+	// A tap of PTT dials, as on a telephone: released, the request goes on and the digits go up when asked
+	unsigned from = sim.air_count;
 	req(RREQ_PTT, 1);
-	t3_site_run(600);
+	t3_site_run(300);
+	t3_csbk_t q;
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	run(100);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.requesting);
+	t3_csbk_t h = { .lb = true, .op = T3_OP_C_AHOY };
+	h.u.ahoy.kind = T3_SK_IND_VOICE;
+	h.u.ahoy.dst = T3_OWN;
+	h.u.ahoy.src = T3_ID_PSTNI;
+	from = sim.air_count;
+	t3_csbk_rx(&h, 1);
+	t3_site_run(400);
+	int hdr = -1;
+	for (unsigned i = from; i < sim.air_count && hdr < 0; i++) {
+		hdr = sim.air[i].kind == DMR_BURST_DATA_HEADER ? (int)i : -1;
+	}
+	CHECK(hdr >= 0 && (unsigned)hdr + 1u < sim.air_count &&
+	      memcmp(sim.air[hdr + 1].payload, "\xa4\x3f", 2) == 0);	// "*43"
 	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
 	g.u.grant.lpcn = 1;
 	g.u.grant.slot = 2;
@@ -15117,7 +15139,10 @@ static void test_t3_phone_call(void)
 	g.u.grant.src = T3_OWN;
 	t3_csbk_rx(&g, 1);
 	run(300);
-	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_TX);	// answered: the mic waits for a press
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX);
 	radio_sm_t3_brief(&sm);
 	CHECK(sm.view.t3.in_private);
 	req(RREQ_PTT, 0);
@@ -15129,6 +15154,21 @@ static void test_t3_phone_call(void)
 	radio_sm_t3_brief(&sm);
 	CHECK(!sm.view.t3.in_private);
 	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// back on the TSCC: still the number PTT dials
+
+	// Back cancels a call still dialing
+	t3_site_run(3000);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	run(100);
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	run(100);
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.requesting);
+	t3_site_run(4000);	// the cancel unanswered: its tries run out
+	CHECK(radio_t3v.ax_state == T3_AX_IDLE);
 
 	// A group call followed isn't one to end that way
 	g.op = T3_OP_TV_GRANT;

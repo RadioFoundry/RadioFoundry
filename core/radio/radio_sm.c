@@ -4792,7 +4792,7 @@ static void t3_request(radio_sm_t *sm, uint8_t cmd, uint32_t now_ms)
 		(void)t3_ms_reject_call(&t3m, now_ms);
 		break;
 	case RADIO_T3_CANCEL:
-		if (t3m.ax.alerting) {
+		if (t3m.ax.alerting || (sm->t3_ptt_wait && t3m.ax.state != T3_AX_IDLE)) {
 			sm->t3_ptt_wait = false;
 			t3_ms_cancel(&t3m, now_ms);
 		}
@@ -5014,8 +5014,9 @@ static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #if CONFIG_DMR_TRUNK_TX
-	// Once a private call is ringing, releasing PTT only releases the mic.
-	if (sm->t3_ptt_wait && !t3m.ax.alerting) {
+	// Once a private call is ringing, releasing PTT only releases the mic; a telephone call's too while it dials (the
+	// gateway asks for the digits after the request): Back cancels those (RADIO_T3_CANCEL)
+	if (sm->t3_ptt_wait && !t3m.ax.alerting && !(CONFIG_DMR_TRUNK_GW && t3_dial_gw(t3m.ax.dst))) {
 		sm->t3_ptt_wait = false;
 		if (t3m.ax.state != T3_AX_IDLE) {
 			t3_ms_cancel(&t3m, now_ms);

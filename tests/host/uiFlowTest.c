@@ -1409,6 +1409,8 @@ static const flow_t flows[] = {
 	  "screen=home shows=In_call shows=Back_end_call", 0, false },
 	{ "T Back on Home ends a private call", "t3 dlpos:3 t3state:private", "back",
 	  "screen=home toast=Call_ended hides=Back_end_call shows=Ready", 1, false },
+	{ "T Home while a call is asked for says Back cancels it", "t3 dlpos:3 t3state:requesting", "",
+	  "screen=home shows=Back_cancel_call", 0, false },
 	{ "T a group call has no end-call hint", "t3 dlpos:3 t3state:follow", "",
 	  "screen=home shows=In_call hides=Back_end_call", 0, false },
 #endif

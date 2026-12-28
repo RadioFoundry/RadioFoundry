@@ -2572,7 +2572,8 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 #if CONFIG_DMR_TRUNK
-	if (!typing && view->t3.alerting && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+	if (!typing && (view->t3.alerting || view->t3.requesting) && ev->action == ACT_BACK &&
+			ev->gesture == GESTURE_PRESS) {
 		ui_svc_t3_cancel();
 		return;
 	}

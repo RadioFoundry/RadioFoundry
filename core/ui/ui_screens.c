@@ -2665,6 +2665,8 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_DMR_TRUNK
 		if (v->t3.in_private && v->state != RS_TX)
 			return TR(HOME_HINT_END_CALL, "Back end call");
+		if (v->t3.alerting || v->t3.requesting)
+			return TR(HOME_HINT_CANCEL_CALL, "Back cancel call");
 #endif
 		if (v->dmr.reply_active)
 			return TR(HOME_HINT_REPLY, "# caller  Back end reply");
