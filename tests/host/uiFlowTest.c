@@ -470,7 +470,7 @@ static const flow_t flows[] = {
 	{ "3 Reply with a Quick settings slot takes the contact", "call:9991234,93,g wait:11000 rxts:1",
 	  "quick 2 back tt ptt", "ts=2 txid=93 txct=3", 5, false },
 	{ "3 Reply in the VFO stays on the current row", "dlvfo:438800000 dlmode:dmr call:9991234,9,g wait:11000 rxts:2",
-	  "tt down", "focus=Type_a_number...", 2, false },
+	  "tt up", "focus=Select_contact...", 2, false },
 	{ "3 twin contacts: Contacts rows send their own", "twin ok 1", "down down ok", "talk=3100 talkct=2", 3, false },
 	{ "3 twin contacts: Up/Down reaches the second", "twin ok 7 8 down down ok ok long:back", "up",
 	  "talk=3100 talkct=2", 1, false },
