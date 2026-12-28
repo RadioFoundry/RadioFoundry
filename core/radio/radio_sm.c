@@ -2204,6 +2204,12 @@ static void dmr_configure(radio_sm_t *sm)
 	if (sm->temp_ts != 0) {
 		ts_override = sm->temp_ts;
 	}
+#if CONFIG_DMR_TRUNK
+	// Trunked: the engine picks the slot (t3_retune), a target's own would keep the radio off the grant's
+	if (sm->t3_on) {
+		ts_override = 0;
+	}
+#endif
 	cfg.ts = ts_override != 0 ? ts_override : (ch->timeslot == 2 ? 2 : 1);
 	cfg.rmo = ch->tx_hz != 0 && ch->rx_hz != ch->tx_hz && !ch->dmo;
 #if CONFIG_SFR
@@ -2298,11 +2304,15 @@ static void dmr_configure(radio_sm_t *sm)
 	// A trunked system: both slots on the control channel; on a payload channel the engine chose the call, so it
 	// plays whatever its talkgroup, and PTT talks to it
 	if (sm->t3_on) {
+		cfg.trunked = true;		// its control channel is ours to use, not a busy channel
 		cfg.own_id = t3s.cfg.own_id;	// the system's ID: calls to it, and the source of ours
 		cfg.both_slots = sm->t3_both;
 		// Digital monitor follows every grant (t3_monitor), not every burst: the call plays on its own slot and the
 		// system's color code, while the other slot carries another call
 		cfg.listen.any_cc = cfg.listen.both_ts = false;
+		// Off a call nothing plays or shows: calls come by grants, and a lent TSCC slot carries others' calls. A
+		// probe from the fallback channel still hears the site gone conventional
+		cfg.listen.none = t3m.state != T3_FOLLOW && sm->t3_fb != 2;
 		if (t3m.state == T3_FOLLOW) {
 			const t3_call_t *c = &t3m.call;
 			cfg.listen.hear_all = true;
@@ -2428,6 +2438,11 @@ static void dmr_set_timeslot(radio_sm_t *sm, int32_t ts, bool busy)
 	if (sm->view.ch.mode != RADIO_MODE_DMR || (ts != 1 && ts != 2)) {
 		return;
 	}
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on) {
+		return;	// trunked: the engine sets the slot (t3_retune)
+	}
+#endif
 #if CONFIG_SFR
 	// An SFR user sends on its role's inbound slot whatever the channel says (sfr.md 4): a change would only mark it
 	if (sfrRoleIsUser(sm->view.dmr.sfr_role)) {
@@ -2672,6 +2687,7 @@ static uint8_t dmr_deny_reason(uint8_t err)
 	case DMR_TX_ERR_CEASED: return TXDENY_CEASED;
 	case DMR_TX_ERR_CRYPT: return TXDENY_AES_KEY;
 	case DMR_TX_ERR_MODEM_FAULT: return TXDENY_MODEM_FAULT;
+	case DMR_TX_ERR_TRUNKED: return TXDENY_TRUNKED_SITE;
 	default: return TXDENY_NO_DMR;
 	}
 }
@@ -2749,6 +2765,17 @@ static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *o
 }
 
 // The stack's view into radio_view_t.dmr
+// Trunked and off a call: a call heard on the carrier isn't the radio's (dmr_configure's listen.none)
+static bool t3_off_call(const radio_sm_t *sm)
+{
+#if CONFIG_DMR_TRUNK
+	return sm->t3_on && t3m.state != T3_FOLLOW && sm->t3_fb != 2;	// a probe hears a site gone conventional
+#else
+	(void)sm;
+	return false;
+#endif
+}
+
 static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 {
 	const dmr_call_view_t *cv = dmr_call_view();
@@ -2770,7 +2797,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	sm->dmr_serial = cv->serial;
 	switch (cv->phase) {
 	case DMR_CALL_PHASE_RX_VOICE: d->state = RDMR_RX; break;
-	case DMR_CALL_PHASE_RX_BUSY: d->state = RDMR_RX_OTHER; break;
+	case DMR_CALL_PHASE_RX_BUSY: d->state = t3_off_call(sm) ? RDMR_IDLE : RDMR_RX_OTHER; break;
 	case DMR_CALL_PHASE_TX_ACCESS:
 	case DMR_CALL_PHASE_TX_WAKEUP: d->state = RDMR_TX_WAIT; break;
 	case DMR_CALL_PHASE_TX_VOICE: d->state = RDMR_TX; break;
@@ -2898,7 +2925,7 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	dmr_publish(sm, now_ms);
 	if (sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED) {
-		bool rx = cv->state == DMR_CALL_STATE_RX;
+		bool rx = cv->state == DMR_CALL_STATE_RX && !t3_off_call(sm);
 		if (rx && sm->view.state != RS_RX) {
 			sm->view.state = RS_RX;
 			changed(sm);
@@ -3237,6 +3264,13 @@ static uint8_t data_deny(const radio_sm_t *sm)
 	}
 	if (sm->view.dmr.own_id == 0) {
 		return TXDENY_NO_ID;
+	}
+	bool impolite = false;
+#if CONFIG_DMR_EMERGENCY
+	impolite = dmr_emergency_in_progress();
+#endif
+	if (dmr_call_view()->tscc && !impolite) {
+		return TXDENY_TRUNKED_SITE;	// as PTT: a trunked site's control channel on a conventional channel
 	}
 #if CONFIG_DMR_ROAMING
 	if (roam_searching(&sm->roam)) {
@@ -3969,8 +4003,11 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		t3_send_refused(&radio_t3v.send_slot, now_ms);
 		return;
 	}
-	// PTT held while waiting for our grant is the request itself, not talking
-	if ((sm->ptt && !sm->t3_ptt_wait) || sm->view.state == RS_TX) {
+	// PTT held while waiting for our grant is the request itself, not talking; nor is a PTT refused (the registration
+	// that press started goes out while it is held), nor one leaving a call for another target (its disconnect)
+	if ((sm->ptt && !sm->t3_ptt_wait && (sm->t3_leave_ptt == 0 || sm->t3_leave_ptt == 4) &&
+	     sm->view.state != RS_TX_DENIED) ||
+	    sm->view.state == RS_TX) {
 		t3_send_refused(&radio_t3v.send_talk, now_ms);
 		return;
 	}
@@ -4111,6 +4148,25 @@ static uint32_t t3_talk_id(const radio_sm_t *sm, bool *group)
 }
 #endif
 
+#if CONFIG_DMR_TRUNK_TX
+static bool t3_granted;		// ptt_down for the grant PTT waited for
+#endif
+#define T3_LEAVE_GROUP	0x80000000u	// t3_leave_to: the target is a talkgroup (IDs are 24 bits)
+
+#if CONFIG_DMR_TRUNK_TX
+// The kept (picked or typed) target as t3_leave_to holds one, 0 none
+static uint32_t t3_kept(const radio_sm_t *sm)
+{
+	return sm->manual ? sm->manual_id | (sm->manual_private ? 0u : T3_LEAVE_GROUP) : 0u;
+}
+#endif
+
+// PTT leaving a call for the chosen target, not yet asking: shown as the request it is
+static bool t3_leaving(const radio_sm_t *sm)
+{
+	return sm->ptt && sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3;
+}
+
 static void t3_publish(radio_sm_t *sm)
 {
 	radio_t3_view_t *v = &radio_t3v;
@@ -4223,7 +4279,7 @@ static void t3_publish(radio_sm_t *sm)
 	memcpy(v->supl_data, m->supl_rx.data, sizeof(v->supl_data));
 	v->supl_ms = m->supl_rx.ms;
 #endif
-	v->ptt_wait = sm->t3_ptt_wait;
+	v->ptt_wait = sm->t3_ptt_wait || t3_leaving(sm);
 	v->can_talk = t3_ms_can_talk(m);
 	v->unverified = m->unverified;
 	v->ticks = sm->t3_ticks;
@@ -4388,14 +4444,27 @@ static void t3_keep_kill(radio_sm_t *sm, uint32_t now_ms)
 
 // Digital monitor on a trunked channel follows every talkgroup's grant (T3_OPT_MONITOR), as it hears every talkgroup
 // on a conventional one; off, the system's own setting again (t3_monitor_set, taken where t3s is loaded: t3s keeps
-// monitor's bit while the engine stops for the fallback and starts again). The engine reads the option at each grant:
-// a call already followed plays to its end
+// monitor's bit while the engine stops for the fallback and starts again). The engine reads the option at each grant
 static void t3_monitor(radio_sm_t *sm)
 {
 	if (sm->t3_monitor_set || hear_all_on(sm)) {
 		t3s.cfg.opts |= T3_OPT_MONITOR;
 	} else {
 		t3s.cfg.opts &= (uint16_t)~T3_OPT_MONITOR;
+	}
+}
+
+// A talkgroup call no longer wanted (monitor off, another pick) is left at once: played out, a busy one held the radio
+static void t3_unwanted(const radio_sm_t *sm, uint32_t now_ms)
+{
+	const t3_call_t *c = &t3m.call;
+	if (sm->ptt || sm->view.state == RS_TX) {
+		return;		// not mid-over: once PTT is released
+	}
+	if (t3m.state == T3_FOLLOW && t3m.tx.count == 0 && c->group && !c->ours && !c->data && !c->als &&
+	    !t3_ms_wants_group(&t3m, c->dst, c->emergency)) {
+		t3_ms_end_call(&t3m, now_ms);
+		t3m.left_dst = 0;	// not left by the user: wanted again, its late-entry grants take the radio back
 	}
 }
 
@@ -4454,6 +4523,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_als_keyed = false;
 	sm->t3_als_quiet_ms = 0;
 	sm->t3_talking = false;
+	sm->t3_leave_ptt = 0;
 	sm->t3_ticks = dmr_call_ticks(NULL);
 	sm->t3_slot = 0;
 	sm->t3_hunt_ms = now_ms | 1u;	// hunting from now (the fallback's clock)
@@ -4489,27 +4559,34 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	changed(sm);
 }
 
-void radio_sm_t3_brief(radio_sm_t *sm)
+bool radio_sm_t3_brief(radio_sm_t *sm)
 {
 	const radio_t3_view_t *x = &radio_t3v;
 	radio_t3_brief_t *b = &sm->view.t3;
-	b->on = x->on;
-	b->ring_src = x->on ? t3m.ring_src : 0;
-	b->sys = x->sys;
-	b->unavail = x->unavail;
-	b->fallback = x->fallback;
-	b->fallbacks = x->fallbacks;
-	b->backs = x->backs;
-	b->state = x->state;
-	b->reg = x->reg;
-	b->polls = x->polls;
-	b->poll_fails = x->poll_fails;
-	b->other = x->other;
-	b->other_fid = x->other_fid;
-	b->refused = x->refused;
-	b->alerting = t3m.ax.alerting;
-	b->unmapped = x->last_unmapped;
-	b->why = x->why;
+	bool diff = false;
+#define T3_BRIEF(f, val) do { if (b->f != (val)) { b->f = (val); diff = true; } } while (0)
+	T3_BRIEF(on, x->on);
+	T3_BRIEF(ring_src, x->on ? t3m.ring_src : 0);
+	T3_BRIEF(sys, x->sys);
+	T3_BRIEF(unavail, x->unavail);
+	T3_BRIEF(fallback, x->fallback);
+	T3_BRIEF(fallbacks, x->fallbacks);
+	T3_BRIEF(backs, x->backs);
+	T3_BRIEF(state, x->state);
+	T3_BRIEF(reg, x->reg);
+	T3_BRIEF(polls, x->polls);
+	T3_BRIEF(poll_fails, x->poll_fails);
+	T3_BRIEF(other, x->other);
+	T3_BRIEF(other_fid, x->other_fid);
+	T3_BRIEF(refused, x->refused);
+	T3_BRIEF(alerting, t3m.ax.alerting);
+#if CONFIG_DMR_TRUNK_TX
+	T3_BRIEF(requesting, (sm->t3_ptt_wait || t3_leaving(sm)) && !t3m.ax.alerting);
+#endif
+	T3_BRIEF(unmapped, x->last_unmapped);
+	T3_BRIEF(why, x->why);
+#undef T3_BRIEF
+	return diff;
 }
 
 // RADIO_T3_START: the debug link's staged system, on whatever channel the radio is on
@@ -4542,6 +4619,7 @@ static void t3_leave(radio_sm_t *sm)
 #endif
 	sm->t3_both = false;
 	sm->t3_ptt_wait = false;
+	sm->t3_leave_ptt = 0;
 	if (sm->t3_polling) {
 		sm->t3_polling = false;
 		radio_t3v.poll_fails++;		// left before the answer
@@ -4565,6 +4643,43 @@ static void t3_off(radio_sm_t *sm)
 
 static bool t3_next_ctrl(void) { return radio_t3_next_ctrl(&t3s); }
 
+// The talkgroup the user picked on channel number (Find, Quick > Talk), 0 none: the system follows it and registers
+// with it until the pick is cleared (Back) or the channel changes. A private target leaves the registration alone
+static uint32_t t3_pick_tg(const radio_sm_t *sm, uint16_t number)
+{
+	return sm->manual && !sm->manual_private && !sm->manual_vfo && sm->manual_ch == number ? sm->manual_id : 0u;
+}
+
+// The channel's talkgroups into t3s, with the pick; a change registers again with them (T3_OPT_REG_TG)
+static void t3_talkgroups(radio_sm_t *sm, uint16_t number, const channel_t *ch, bool running)
+{
+	uint8_t ntg = t3s.cfg.ntg;
+	t3_tg_t tg[T3_TG_MAX];
+	memcpy(tg, t3s.cfg.tg, sizeof(tg));
+	sm->t3_pick = t3_pick_tg(sm, number);
+	radio_t3_talk(ch, &t3s, sm->t3_pick);
+	if (running && (ntg != t3s.cfg.ntg || memcmp(tg, t3s.cfg.tg, ntg * sizeof(tg[0])) != 0)) {
+		t3_ms_groups_changed(&t3m, sm->t3_now);
+	}
+}
+
+// Every tick: a talkgroup picked or cleared since. A private target over a picked talkgroup leaves it registered.
+// noinline: the channel read's frame stays out of the tick's
+static void __attribute__((noinline)) t3_pick_tick(radio_sm_t *sm)
+{
+	uint16_t number = sm->view.channel_number;
+	if (t3_pick_tg(sm, number) == sm->t3_pick || sm->view.vfo || sm->t3_fb != 0 ||
+	    (sm->manual && sm->manual_private)) {
+		return;
+	}
+	channel_t ch;
+	if (codeplug_channel(number, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK) {
+		t3_talkgroups(sm, number, &ch, true);
+	} else {
+		sm->t3_pick = t3_pick_tg(sm, number);
+	}
+}
+
 // A channel selected (docs/spec/dmr-trunking-codeplug.md 4): a trunked one starts its system, or on the system running
 // takes the channel's talk target and talkgroups; an unavailable one leaves any; a conventional one leaves it. True:
 // the system running kept its engine and channel
@@ -4580,14 +4695,8 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	sm->t3_tagged = true;
 	if (sm->t3_on && t3s.sys == ch->system && sm->t3_ch_rx == ch->rx_only && sm->t3_kv == codeplug_kv_serial()) {
 		// Another channel of the system running: the same TSCC, the new channel's talkgroups
-		uint8_t ntg = t3s.cfg.ntg;
-		t3_tg_t tg[T3_TG_MAX];
-		memcpy(tg, t3s.cfg.tg, sizeof(tg));
-		radio_t3_talk(ch, &t3s);
+		t3_talkgroups(sm, number, ch, true);
 		sm->t3_fb_number = radio_t3_fallback(number, &t3s, &sm->t3_fb_ch);
-		if (ntg != t3s.cfg.ntg || memcmp(tg, t3s.cfg.tg, ntg * sizeof(tg[0])) != 0) {
-			t3_ms_groups_changed(&t3m, sm->t3_now);
-		}
 		return true;
 	}
 	t3_leave(sm);
@@ -4620,7 +4729,7 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	if (ch->accept_bad_crc) {
 		t3s.cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;	// for this channel only: the system record's opts don't carry it
 	}
-	radio_t3_talk(ch, &t3s);
+	t3_talkgroups(sm, number, ch, false);
 	sm->t3_fb_number = radio_t3_fallback(number, &t3s, &sm->t3_fb_ch);
 	sm->t3_pending = true;		// started by t3_tick, which has the clock
 	return false;
@@ -4793,12 +4902,72 @@ static uint8_t t3_why_now(uint32_t now_ms, uint8_t result)
 }
 #endif
 
+#if CONFIG_DMR_TRUNK_TX
+// A target the user chose other than the followed call's: PTT is for it (a busy talkgroup otherwise took every press)
+static bool t3_chosen_elsewhere(const radio_sm_t *sm)
+{
+	const t3_call_t *c = &t3m.call;
+	// A kept target counts in group calls and the radio's own private ones (a private call to it is answered), in the
+	// radio's own only if changed since it asked for the call; a focused row in any call
+	bool kept = sm->manual && (!c->ours || t3_kept(sm) != sm->t3_ask_kept);
+	bool chosen = sm->focus_id != 0 || (kept && (c->group || (sm->manual_private && c->ours)));
+#if CONFIG_DMR_EMERGENCY
+	if (dmr_emergency_in_progress()) {
+		uint32_t eid;
+		bool epriv;
+		dmr_emergency_target(&eid, &epriv);
+		if (eid != 0) {
+			// Before any other choice, and as a kept target: a call to the radio is answered
+			chosen = c->group || c->ours;
+		}
+	}
+#endif
+	// An Ambient Listening call keys by itself: nobody chose anything. A data call isn't the user's to leave
+	if (!chosen || c->als || c->data) {
+		return false;
+	}
+	bool group;
+	uint32_t id = t3_talk_id(sm, &group);
+	group = group || t3_ms_is_allcall(id);	// asked for as a talkgroup call (t3_ms_request)
+	bool mine = c->src == t3s.cfg.own_id || (t3s.cfg.reg_id != 0 && c->src == t3s.cfg.reg_id);
+	uint32_t talk = c->group || mine ? c->dst : c->src;
+	return t3_ms_gw_aligned(id) != t3_ms_gw_aligned(talk) || group != c->group;
+}
+
+static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 // PTT on a trunked system. True: handled here (a request on the control channel; PTT stays held while it runs)
 static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->t3_on) {
 		return false;
 	}
+#if CONFIG_DMR_TRUNK_TX
+	if (sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3) {
+		sm->ptt = true;	// pressed again while leaving: the leave goes on, held
+		changed(sm);
+		return true;
+	}
+	// Leave, then ask back on the TSCC (t3_tick); where that can't be, refuse: the call isn't the one chosen
+	if (t3m.state == T3_FOLLOW && !t3_granted && t3_chosen_elsewhere(sm)) {
+		bool group;
+		uint32_t to = t3_talk_id(sm, &group);
+		if (t3m.tx.count != 0 || !t3_ms_may_request(&t3m) || !t3_ms_may_dial(&t3m, to, group)) {
+			t3_deny(sm, t3_why_now(now_ms, T3_RES_NOT_ALLOWED));
+			return true;
+		}
+		sm->t3_leave_to = to | (group ? T3_LEAVE_GROUP : 0u);
+		sm->t3_leave_ret = (uint8_t)t3m.st.returns;
+		uint32_t left = t3m.call.group ? t3m.call.dst : 0u;
+		t3_ms_end_call(&t3m, now_ms);
+		t3m.left_dst = left != 0 ? left : t3m.left_dst;	// its late-entry grants don't take the radio back meanwhile
+		sm->ptt = true;
+		sm->t3_leave_ptt = 1;
+		changed(sm);
+		return true;
+	}
+#endif
 	if (t3_ms_can_talk(&t3m)) {
 		sm->t3_talking = true;
 		return false;	// on the payload channel: the stack sends the voice
@@ -4814,28 +4983,45 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		sm->ptt = true;	// PTT pressed again while the called user is ringing
 		return true;
 	}
-	bool group;
-	uint32_t dst = t3_talk_id(sm, &group);
+	t3_ptt_request(sm, now_ms);
+#else
+	t3_deny(sm, RADIO_TRUNK_WHY_OFF);	// a build that never transmits on a trunked system
+#endif
+	return true;
+}
+
+#if CONFIG_DMR_TRUNK_TX
+// PTT asks the control channel for a call to dst, or is refused with why
+static void t3_ptt_request_to(radio_sm_t *sm, uint32_t now_ms, uint32_t dst, bool group)
+{
 	bool emergency = false;
 #if CONFIG_DMR_EMERGENCY
 	emergency = dmr_emergency_in_progress();
 #endif
 	if (t3m.state == T3_CAMPED && dst != 0 && t3_ms_request(&t3m, now_ms, dst, group, emergency)) {
+		sm->t3_ask_kept = t3_kept(sm);
 		sm->t3_ptt_wait = true;
 		sm->ptt = true;
 		changed(sm);
-		return true;
+		return;
+	}
+	if (t3m.state == T3_CAMPED && t3_ms_register_now(&t3m, now_ms)) {
+		changed(sm);	// not registered: the press registers at once, whatever the wait after a failed attempt
 	}
 	// Only a result this refusal set: an earlier request's (granted, unmapped, lost) says nothing of this PTT.
 	// Following a call the radio may not talk on (a broadcast, P_PROTECT): the system's rule
 	uint8_t res = t3m.state != T3_CAMPED ? T3_RES_NOT_ALLOWED
 					      : t3m.ax.state == T3_AX_IDLE ? t3m.ax.result : T3_RES_PENDING;
 	t3_deny(sm, dst == 0 && t3m.state == T3_CAMPED ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res));
-#else
-	t3_deny(sm, RADIO_TRUNK_WHY_OFF);	// a build that never transmits on a trunked system
-#endif
-	return true;
 }
+
+static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms)
+{
+	bool group;
+	uint32_t dst = t3_talk_id(sm, &group);
+	t3_ptt_request_to(sm, now_ms, dst, group);
+}
+#endif
 
 static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -4852,6 +5038,9 @@ static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	sm->t3_talking = false;
+	if (sm->t3_leave_ptt >= 2) {
+		sm->t3_leave_ptt = 4;	// released while leaving: nothing more is asked, the call left may come back
+	}
 	(void)now_ms;
 }
 
@@ -4912,6 +5101,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 	t3_monitor(sm);
+	t3_pick_tick(sm);
+	t3_unwanted(sm, now_ms);
 	uint32_t tc = dmr_call_ticks(NULL);
 	uint32_t n = tc - sm->t3_ticks;
 	if (n > 8u) {
@@ -5001,6 +5192,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			load_trunked(sm, &ch);
 		}
 		sm->t3_fb = 0;
+		dmr_reconfigure(sm);	// off a call again: the probe's listening ends
 		radio_t3v.fallback = 0;
 		radio_t3v.backs++;
 		beep(sm, BEEP_SYSTEM_BACK);
@@ -5013,6 +5205,43 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_DMR_TRUNK_TX
 	t3_als_tick(sm, now_ms);
+	// Back on the TSCC with PTT held: ask for the chosen target, after its registration if needed (dmr-trunking.md 7.3)
+	if (sm->t3_leave_ptt == 1 && (t3m.state != T3_FOLLOW || (uint8_t)t3m.st.returns != sm->t3_leave_ret)) {
+		sm->t3_leave_ptt = 2;
+	} else if (sm->t3_leave_ptt == 1 && t3m.tx.count == 0) {
+		t3_ms_end_call(&t3m, now_ms);	// its disconnect dropped unsent (a move of the call retuned): again
+	}
+	if (sm->t3_leave_ptt == 2 || sm->t3_leave_ptt == 3) {
+		bool reg = t3m.state == T3_CAMPED && t3m.reg == T3_REG_NEEDED;
+		bool idle = t3m.ax.state == T3_AX_IDLE;
+		if (!sm->ptt) {
+			sm->t3_leave_ptt = 4;
+		} else if (reg && !idle && t3m.ax.svc == T3_SVC_REGISTER) {
+			sm->t3_leave_ptt = 3;
+		} else if (reg && idle && sm->t3_leave_ptt == 2 && t3_ms_register_now(&t3m, now_ms)) {
+			sm->t3_leave_ptt = 3;
+		} else if (reg && idle && sm->t3_leave_ptt == 3 && t3m.ax.result == T3_RES_DONE) {
+			sm->t3_leave_ptt = 2;	// registered, the talkgroups changed meanwhile: again with them
+		} else if (reg && idle && sm->t3_leave_ptt == 3) {
+			sm->t3_leave_ptt = 4;	// the registration failed: its reason, no second attempt at once
+			t3_deny(sm, t3_why_now(now_ms, t3m.ax.result));
+		} else if (t3m.state == T3_FOLLOW || (idle && (!reg || sm->t3_leave_ptt == 3 || t3m.aloha_here))) {
+			sm->t3_leave_ptt = 4;
+			// Not camped (the TSCC lost, another call followed): denied, with why
+			t3_ptt_request_to(sm, now_ms, sm->t3_leave_to & ~T3_LEAVE_GROUP, (sm->t3_leave_to & T3_LEAVE_GROUP) != 0);
+		}
+	}
+	// No call came of it: the talkgroup call left, still wanted, may take the radio back (a call followed forgot it)
+	if (sm->t3_leave_ptt == 4 && t3m.state == T3_FOLLOW) {
+		sm->t3_leave_ptt = 0;
+	} else if (sm->t3_leave_ptt == 4 && !sm->t3_ptt_wait && t3m.ax.state == T3_AX_IDLE) {
+		sm->t3_leave_ptt = 0;
+		const t3_call_t *l = &t3m.cleared;
+		if (t3m.left_dst != 0 && t3m.left_dst == l->dst &&
+		    (l->ours || t3_ms_wants_group(&t3m, l->dst, l->emergency))) {
+			t3m.left_dst = 0;
+		}
+	}
 	if (t3m.ring_src == 0) {
 		t3_ring_next = 0;
 	} else if (t3_ring_next == 0 || (int32_t)(now_ms - t3_ring_next) >= 0) {
@@ -5025,7 +5254,9 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->t3_ptt_wait = false;
 			if (sm->ptt) {
 				sm->ptt = false;	// ptt_down runs again on the payload channel
+				t3_granted = true;	// the call asked for: talked on, whatever is chosen now
 				ptt_down(sm, now_ms);
+				t3_granted = false;
 			}
 		} else if (t3m.ax.state == T3_AX_IDLE && t3m.ax.result != T3_RES_PENDING &&
 			   t3m.ax.result != T3_RES_GRANTED) {
@@ -5044,6 +5275,9 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	radio_t3v.other_fid = t3_ms_other_fid(&t3m, now_ms, &fid) ? fid : 0u;
 	radio_t3v.refused = t3_ms_reg_refused(&t3m);
 	t3_publish(sm);
+	if (radio_sm_t3_brief(sm)) {
+		changed(sm);	// the screens copy the view only when the serial moves: a registration ending redraws them
+	}
 }
 #endif
 

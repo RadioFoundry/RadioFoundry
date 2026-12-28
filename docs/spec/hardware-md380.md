@@ -549,7 +549,7 @@ modem ([air-interface.md](air-interface.md) 6) on the discriminator, which the M
 |---|---|---|
 | P25 Phase 1, conventional and trunked | soft modem | TX RAM (10.3) |
 | P25 Phase 2 | soft modem | no: the firmware receives Phase 2 only |
-| NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter (`AIR_SOFTMODEM_NXDN_RX`) | TX RAM (10.3) |
+| NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter | TX RAM (10.3) |
 | YSF (DN, VW, V/D mode 1 receive) | soft modem, with its adaptive options | TX RAM (10.3) |
 
 All of them are checked on air both ways against the SDR bench on a UHF radio (`air_verified`, set at UHF alone), and
