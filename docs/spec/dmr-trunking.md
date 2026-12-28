@@ -232,7 +232,7 @@ grant while its call lasts, for late entry. A Late_Entry grant for the call just
 
 **Follow.** The engine asks for the payload channel and slot. The payload color code is CG_AP's when the grant had
 one, else the TSCC's. The engine's slot is the stack's, on a payload channel and on the TSCC alike: a talk target's
-timeslot (a contact's override, a chosen target's) doesn't apply on a trunked system. On the payload channel:
+timeslot (a contact's override, a chosen target's) and a slot change asked for don't apply on a trunked system. On the payload channel:
 
 | Heard on the call's slot | Result |
 |---|---|
@@ -248,8 +248,15 @@ timeslot (a contact's override, a chosen target's) doesn't apply on a trunked sy
 | a grant for another call | ignored |
 
 A talkgroup call followed that the radio no longer wants (digital monitor turned off, another talkgroup picked, not
-the radio's own call) is left at once, as `t3_ms_end_call` leaves it, so its late-entry grants don't bring the radio
-back.
+the radio's own call) is left at once, as `t3_ms_end_call` leaves it; while the user talks into it, once PTT is
+released. Unlike a call the user ended, its late-entry grants bring the radio back once it is wanted again.
+
+Off a call (camped or hunting) the radio plays and shows no call heard on the carrier, a lent TSCC slot's included,
+whatever the channel's own targets: a call comes only by a grant the engine follows (`listen.none` in the stack's
+filter). On a lent slot, a call left stops at once though the radio stays on that slot. Hunting is included because
+a TSCC lent for long sends no Aloha and answers nothing, so the radio hunts on that carrier while its calls go on. A
+site gone to conventional operation is heard once the radio goes to its fallback channel (section 12.5), and during a
+probe from there.
 
 Bursts on the other slot are ignored: it carries another call, or the TSCC on a composite channel. Nothing on the
 call's slot for TV_Inactive, or a call longer than the ceiling, also returns. After a return the TSCC has T_Nosig to
@@ -367,9 +374,35 @@ de-registration on those paths (section 12.4).
 PTT on the payload channel (`t3_ms_can_talk`): following, not disabled by P_PROTECT, and not a broadcast (BTV_GRANT) or
 all-call someone else made. At the end of a call the radio made, or of any private call, `t3_ms_end_call` sends N_Maint
 P_MAINT (DISCON, to TSI) in consecutive frames on the call's slot, then returns. A talkgroup call's recipient returns
-without sending, and the call's late-entry grants don't bring it back. PTT with a target the user chose (the focused
-row, a picked or typed one) other than the followed call's leaves the call that way and, back on the TSCC with PTT
-still held, asks for a call to the chosen target.
+without sending, and the call's late-entry grants don't bring it back.
+
+PTT with a target the user chose other than the followed call's leaves the call that way, also a call the radio may
+not talk on (not a data call), and, back on the TSCC with PTT still held, asks for a call to the chosen target:
+- The choice: an emergency's target before anything else, then the focused row, then a picked or typed target. A
+  talkgroup kept as the target counts only against a group call, and a kept private target or an emergency's only
+  against a group call or a private call the radio made: in a private call to the radio PTT answers. In a call the
+  radio made, a kept target counts only if it changed since the radio asked for that call (one made from a focused
+  row is talked on once the row is left).
+- The same target: an all-unit ID as the talkgroup it is asked for as, a gateway in either timing form (PSTNDI+n as
+  PSTNI+n), and a private call the radio made under its registration ID as its own.
+- A talkgroup picked during the call that still needs registering (`T3_OPT_REG_TG`) is registered first, PTT held
+  through that attempt, made once nothing else is asked and an Aloha allows it.
+- Only where the radio may ask (`t3_ms_may_request`: not stunned, killed or deregistered, its registration not
+  refused or listen-only), for a target the system takes calls to (`t3_ms_may_dial`), and with no answer waiting to go
+  out on the call's slot: otherwise the press is refused and the call kept.
+- PTT released before the disconnect is out still leaves the call: nothing is asked, and a talkgroup call left that
+  is still wanted may take the radio back. Pressed again meanwhile, the leave goes on with PTT held.
+- The press is refused with its reason if the TSCC is lost meanwhile, or another call's grant takes the radio first.
+- The target asked for is the one chosen at the press, whatever the focus does meanwhile, and its grant is talked on.
+  A registration for it that fails refuses the press with its reason; the engine's own retry rules apply after. One
+  that succeeds while the talkgroups changed is made again with them.
+- A talkgroup call left, the radio's own included, doesn't take the radio back on its late-entry grants meanwhile,
+  unless the radio asks for it again: then it is followed as any call, moves included.
+- PTT held through the leave shows the request (`ptt_wait`) from the press, until the system stops or falls back.
+- A talkgroup call left that is still wanted (an emergency one by its emergency), or the radio's own, takes the radio
+  back on its late-entry grants once the call asked for is over or never came (refused, unanswered, PTT released). A
+  call the user ends meanwhile stays left.
+- An Ambient Listening call keys by itself and is never left that way.
 
 ### 7.4 Answers (6.4.8, 6.6.1.2.2, 6.6.2.3)
 
