@@ -39,7 +39,12 @@ test("stock anytone: tones by index, the custom tone and DCS codes", () => {
 	assert.equal(sa.tone(2, 0, 0x200 | 0x013, 0), "D023I");
 	assert.equal(sa.tone(1, 60, 0, 0), null);
 	assert.equal(sa.tone(1, 25, 0, 0), "151.4");
-	assert.equal(sa.CTCSS.length, 51);
+	// the radio's index order, written out: the converter takes its table from the editor's list
+	assert.deepEqual(sa.CTCSS, [
+		625, 670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188, 1230,
+		1273, 1318, 1365, 1413, 1462, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835, 1862, 1899,
+		1928, 1966, 1995, 2035, 2065, 2107, 2181, 2257, 2291, 2336, 2418, 2503, 2541
+	]);
 	// every tone and every DCS code, normal and inverted, is read as itself and stored as itself
 	const stored = (t) => {
 		const b = new Uint8Array(2);
@@ -126,6 +131,7 @@ test("anytone conversion: talkaround sends the receive frequency and tone, rever
 	const cases = [
 		[{}, 438750000, 438250000, "88.5", "151.4"],
 		[{ talkaround: true }, 438750000, 438750000, "88.5", "88.5"],
+		[{ talkaround: true, rxOnly: true }, 438750000, 438750000, "88.5", "88.5"],
 		[{ talkaround: true, rxTone: null }, 438750000, 438750000, "", ""],
 		[{ reverse: true }, 438250000, 438750000, "151.4", "88.5"],
 		[{ reverse: true, rxTone: null }, 438250000, 438750000, "151.4", ""],
