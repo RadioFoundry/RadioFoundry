@@ -1055,6 +1055,9 @@ file. After the write, turn the radio off and on. Neither installer route is che
 **Settings > Keys** and the codeplug set the press and the hold of **PF1**, **PF2**, **PF3**, **P1** and **P2**; the
 table gives the defaults. A build without emergency calls puts **Monitor** on **PF3**.
 
+In text entry **\*** types a space and **0** starts at `+`, the signs printed on them. Held, **\*** deletes. **#**
+switches between ABC, 123 and abc.
+
 ### What the AT-D890UV lacks today
 
 - Not written: the split duplex hotspot, single frequency repeating (with dual path receive and CW ID), network

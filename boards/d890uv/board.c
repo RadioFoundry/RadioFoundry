@@ -152,6 +152,7 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
+	.text_star_space = true,	// the keypad prints the space on * and + on 0
 	.radio = &d890uv_radio,
 #if CONFIG_BCAST_FM
 	.bcast = &d890uv_bcast,	// the KTMicro receiver's FM mode (radio_d890uv.c)
