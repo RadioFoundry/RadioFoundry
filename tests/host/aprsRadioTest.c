@@ -2039,6 +2039,7 @@ static void test_codeplug_freq_first_take(void)
 	run(200);
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	settings_read(&st);
 	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_EU && st.aprs_cp_freq == 0);
@@ -2075,6 +2076,7 @@ static void test_codeplug_freq_first_take_default(void)
 	run(200);
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	settings_read(&st);
 	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_NA && st.aprs_cp_freq == 0);
@@ -2102,6 +2104,7 @@ static void test_codeplug_freq_first_take_not_ham(void)
 	strcpy(cp_name, "Q1TST");
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	cp_hz = 462562500u;			// ... and a record with a revert channel
 	cp_serial++;
@@ -2115,6 +2118,54 @@ static void test_codeplug_freq_first_take_not_ham(void)
 	run(200);
 	aprs_get_cfg(&c);
 	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u);
+}
+
+// The first start-up with a marker from a build that read the frequency as BCD only (aprs.md 11): the radio keeps its
+// frequency whatever that build read, and a later change of the record is taken
+static void test_codeplug_freq_other_marker(void)
+{
+	static const struct {
+		uint32_t ours, seen, record;	// seen: what that build read, 0 none
+	} t[] = {
+		{ 144390000u, 145570000u, 145570000u },	// marked at the first look, ours kept
+		{ 145570000u, 145570000u, 145570000u },	// taken, or written by the radio
+		{ 144390000u, 0, 144800000u },
+		{ 144390000u, 0, 0 },
+		{ 29023310u, 29023310u, 430006250u },	// binary that is valid BCD too
+		{ 144390000u, 29023310u, 430006250u },	// ... and the radio's frequency picked since
+	};
+	for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		aprs_cfg_t c;
+		settings_t st;
+		reset();
+		strcpy(cp_name, "Q1TST");
+		run(200);
+		aprs_get_cfg(&c);
+		c.region = t[i].ours == 144390000u ? APRS_REGION_NA : APRS_REGION_CUSTOM;
+		c.freq_hz = t[i].ours;
+		aprs_set_cfg(&c, now);
+		run(200);
+		settings_t *s = settings_begin();
+		s->aprs_cp_freq = t[i].seen != 0 ? settings_aprs_freq_mark(t[i].seen) : SETTINGS_APRS_FREQ_EMPTY;
+		s->cp_flags = SETTINGS_CP_ACCEPTED | SETTINGS_CP_RX_EXT;
+		settings_end(now);
+		cp_hz = t[i].record;
+		for (int start = 0; start < 2; start++) {
+			aprs_init(now);
+			run(200);
+			aprs_get_cfg(&c);
+			settings_read(&st);
+			CHECK(aprs_cfg_freq(&c) == t[i].ours);
+			CHECK(st.aprs_cp_freq == (cp_hz != 0 ? settings_aprs_freq_mark(cp_hz) : SETTINGS_APRS_FREQ_EMPTY));
+			CHECK(st.cp_flags == (SETTINGS_CP_ACCEPTED | SETTINGS_CP_RX_EXT | SETTINGS_CP_APRS_FREQ));
+		}
+		CHECK(cp_hz_writes == 0);	// the record itself is left
+		cp_hz = 432500000u;
+		cp_serial++;
+		run(200);
+		aprs_get_cfg(&c);
+		CHECK(c.region == APRS_REGION_CUSTOM && aprs_cfg_freq(&c) == 432500000u);
+	}
 }
 
 // The first take after an upgrade (no SSID marker yet) leaves a codeplug SSID of 0 alone: the radio keeps sending
@@ -2754,6 +2805,7 @@ int main(void)
 	test_codeplug_freq_first_take();
 	test_codeplug_freq_first_take_default();
 	test_codeplug_freq_first_take_not_ham();
+	test_codeplug_freq_other_marker();
 	test_rf_failures();
 #if CONFIG_APRS_RX
 	test_stations_digi_igate();
