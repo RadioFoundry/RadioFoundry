@@ -2765,9 +2765,9 @@ static int lcs_since(int from)
 }
 
 // A slot or channel change mid-call: the stack ends its call and tells the modem (rx_call_ended). The chip reports a
-// call's LC once and nothing of a slot it no longer receives, so the call played ends and the receiver starts over: the
-// chip reports a call still on the air again with its LC (a late entry), and nothing of one that ended meanwhile. A
-// receiver restart (a new frequency) ends the calls played too
+// call's LC once and after a slot change perhaps nothing more of the call, so the call played ends and the receiver
+// starts over: the chip reports a call still on the air again with its LC (a late entry), and nothing of one that ended
+// meanwhile. A receiver restart (a new frequency) ends the calls played too
 static void test_dmr_rx_call_ended(void)
 {
 	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
@@ -4801,6 +4801,134 @@ static void voice_frames_pi(uint32_t first_block)
 	CHECK(voice >= 16 && first_bad < 0 && st.vf_rx_short == 0 && st.vf_lost == 0);
 	m->voice_frames(HAL_VF_OFF);
 	m->stop();
+}
+
+// Locked to a slot of a repeater with a call on each: the chip's frames are the locked slot's, all of them, whichever
+// call came first, and the other call's bursts carry silence
+static void test_dmr_voice_frames_two_calls(void)
+{
+	for (int8_t lock = 1; lock <= 2; lock++) {
+		for (int other_first = 0; other_first < 2; other_first++) {
+			dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+			uint8_t hdr[16] = { SCT_F_DMR_SLOT_FOUND, 0xA0, 0x43, 0, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+			uint8_t rep[2 + 36] = { SCT_F_CHAN_D, 36 };
+			sct_dmr_stats_t st;
+			uint32_t t = 1000, own = other_first ? 400 : 0;
+			uint8_t k = 0;
+			int voice = 0, bad = 0;
+
+			sct_dmr_init(&port);
+			nsent = nev = 0;
+			fake_now = 0;
+			CHECK(m->start(&rmo, on_event, NULL));
+			m->voice_frames(HAL_VF_CODEC);
+			answer_start(10);
+			m->rx_lock_slot(lock);
+			for (uint32_t q = 0; q <= own + 1200; q += 5) {
+				if (q == own || q == 400 - own) {
+					bool ts2 = (q == own) == (lock == 2);
+
+					hdr[3] = DMR_BURST_VOICE_LC_HEADER | (ts2 ? SCT_PROP_TS2 : 0);
+					hdr[12] = ts2 ? 0x60 : 0x52;
+					chip_packet(hdr, 14, 0x30, t + q);
+				}
+				if (other_first && q == 300) {	// a block left from a call before
+					memset(&rep[2], 0xEE, 36);
+					chip_packet(rep, sizeof(rep), 0x30, t + q);
+				}
+				if (q >= own + 100 && (q - own - 100) % 80 == 0) {
+					for (uint8_t i = 0; i < 4; i++, k++)
+						memset(&rep[2 + 9 * i], 0x10 + k, 9);
+					chip_packet(rep, sizeof(rep), 0x30, t + q);
+				}
+				sct_dmr_poll(t + q);
+			}
+			for (int i = 0; i < nev && i < EV_MAX; i++) {
+				if (evs[i].kind != DMR_EV_BURST_RX || ev_bursts[i].kind != DMR_BURST_VOICE)
+					continue;
+				if (ev_bursts[i].ts != lock) {
+					bad += ev_bursts[i].payload[0] != 0xB9;
+					continue;
+				}
+				for (int f = 0; f < 3; f++)
+					bad += ev_bursts[i].payload[9 * f] != 0x10 + 3 * voice + f;
+				voice++;
+			}
+			sct_dmr_get_stats(&st);
+			CHECK(voice >= 16 && bad == 0 && voice_since(0, 3 - lock) >= 8);
+			CHECK(st.vf_rx_short == 0 && st.vf_lost == 0);
+			// A stalled task: only the call that waits for no frames is behind after 305 ms
+			uint32_t late = st.rx_late;
+
+			sct_dmr_poll(t + own + 1200 + 305);
+			sct_dmr_get_stats(&st);
+			CHECK(st.rx_late == late + 1);
+			m->voice_frames(HAL_VF_OFF);
+			m->stop();
+		}
+	}
+}
+
+// A call reported before the slot numbers are known (ts 0) has the frames too, whichever slot the lock is on, until the
+// locked slot has a call of its own
+static void test_dmr_voice_frames_no_slot(void)
+{
+	for (int8_t lock = 1; lock <= 2; lock++) {
+		dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+		uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+		uint8_t rep[2 + 36] = { SCT_F_CHAN_D, 36 };
+		uint32_t t = 1000;
+		int voice = 0, bad = 0;
+
+		sct_dmr_init(&port);
+		nsent = nev = 0;
+		fake_now = 0;
+		CHECK(m->start(&rmo, on_event, NULL));
+		m->voice_frames(HAL_VF_CODEC);
+		answer_start(10);
+		m->rx_lock_slot(lock);
+		chip_packet(hdr, 12, 0x30, t);
+		memset(&rep[2], 0x33, 36);
+		for (uint32_t q = 5; q <= 1000; q += 5) {
+			if (q >= 100 && (q - 100) % 80 == 0)
+				chip_packet(rep, sizeof(rep), 0x30, t + q);
+			sct_dmr_poll(t + q);
+		}
+		for (int i = 0; i < nev && i < EV_MAX; i++) {
+			if (evs[i].kind != DMR_EV_BURST_RX || ev_bursts[i].kind != DMR_BURST_VOICE)
+				continue;
+			CHECK(ev_bursts[i].ts == 0);
+			bad += ev_bursts[i].payload[0] != 0x33;
+			voice++;
+		}
+		CHECK(voice >= 12 && bad == 0);
+		// The locked slot's own call: from its header on the frames are its
+		uint8_t own[16] = { SCT_F_DMR_SLOT_FOUND, 0xA0, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09,
+				    0x2F, 0x60, 0x5C };
+
+		if (lock == 2) {
+			own[3] |= SCT_PROP_TS2;
+			chip_packet(rep, sizeof(rep), 0x30, t + 1000);	// left from the call before
+			chip_packet(own, 14, 0x30, t + 1000);
+			memset(&rep[2], 0x55, 36);
+			nev = 0;
+			voice = 0;
+			for (uint32_t q = 1005; q <= 1900; q += 5) {
+				if (q >= 1100 && (q - 1100) % 80 == 0)
+					chip_packet(rep, sizeof(rep), 0x30, t + q);
+				sct_dmr_poll(t + q);
+			}
+			for (int i = 0; i < nev && i < EV_MAX; i++) {
+				if (evs[i].kind != DMR_EV_BURST_RX || ev_bursts[i].kind != DMR_BURST_VOICE)
+					continue;
+				bad += ev_bursts[i].payload[0] != (ev_bursts[i].ts == 2 ? 0x55 : 0xB9);
+				voice += ev_bursts[i].ts == 2;
+			}
+			CHECK(voice >= 8 && bad == 0);
+		}
+		m->voice_frames(HAL_VF_OFF);
+		m->stop();
+	}
 }
 
 static void test_dmr_voice_frames_pi(void)
@@ -7071,6 +7199,8 @@ int main(void)
 	test_dmr_carrier_late_keep();
 	test_dmr_voice_frames();
 	test_dmr_voice_frames_pi();
+	test_dmr_voice_frames_two_calls();
+	test_dmr_voice_frames_no_slot();
 	test_dmr_voice_codec();
 	test_dmr_tx_early_end();
 	test_dmr_tx_first();

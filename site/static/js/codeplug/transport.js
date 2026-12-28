@@ -172,6 +172,7 @@ export class CpsSerial {
 		this.fast = null;	// the fast protocol's INFO, when the radio speaks it
 		this.flash = null;	// the radio's memory chip in bytes, from its radio info (null: it didn't say)
 		this.compact = false;	// the radio reads a format C ID database (iddb-compact.md)
+		this.aprsCps = false;	// it reads APRS records in the CPS's form (open-firmware-cps.md 7.3.8)
 		this.moved = 0;		// bytes the reads took from the radio (not blank or cached blocks): its read rate
 	}
 
@@ -194,6 +195,7 @@ export class CpsSerial {
 		this.probe = p;
 		const features = String(p.features || "").split(",");
 		this.compact = features.includes("IDDB_COMPACT");
+		this.aprsCps = features.includes("APRS_CPS");
 		this.fast = null;
 		this.fastLost = false;
 		if (features.includes("CPS_FAST") && !this.noFast) {

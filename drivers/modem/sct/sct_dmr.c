@@ -616,14 +616,27 @@ static void vf_route(void)
 		s.vf_io = io;
 }
 
-// A received voice burst's frames, from the blocks the chip reported
-static void vf_burst(dmr_burst_t *b)
+// The chip reports the frames of the one call it plays. Locked to a slot it still reports a call on the other, whose
+// bursts take none of them. A call with no slot number yet (in rv[0]) is the one played while the locked slot has none
+static bool vf_slot(uint8_t slot)
+{
+	return s.vf && (!s.cfg.repeater || s.rx_slot == 0 || s.rx_slot == slot + 1 ||
+			(s.rv[slot].ts == 0 && !s.rv[!slot].on));
+}
+
+// A received voice burst's frames, from the blocks the chip reported; silence for a call that has none
+static void vf_burst(dmr_burst_t *b, uint8_t slot)
 {
 	if (!s.vf)
 		return;
-	for (uint8_t i = 0; i < VF_BURST; i++)
-		if (!vf_take(&b->payload[i * PLAY_FRAME_BYTES]))
+	for (uint8_t i = 0; i < VF_BURST; i++) {
+		uint8_t *f = &b->payload[i * PLAY_FRAME_BYTES];
+
+		if (!vf_slot(slot))
+			memcpy(f, play_silence, PLAY_FRAME_BYTES);
+		else if (!vf_take(f))
 			s.st.vf_rx_short++;
+	}
 }
 
 // One block of four frames to the modulator, silence for any the stack hasn't queued
@@ -1076,10 +1089,12 @@ static void rx_voice_clear(void)
 
 static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 {
-	if (!s.rv[0].on && !s.rv[1].on)
-		vf_clear();	// the frames of a call before
+	bool was = s.rv[slot].on;
+
 	s.rv[slot].on = true;
 	s.rv[slot].ts = ts;
+	if (!was && !(s.rv[!slot].on && vf_slot(!slot)))	// which of the two has the frames from here on
+		vf_clear();	// the frames of a call before
 	s.rv[slot].cc = s.rx_cc;
 	s.rv[slot].index = 0;
 	// Burst A is on air a slot after the header, but its count comes half a slot later: the terminator is on air 61
@@ -1225,7 +1240,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[slot].index;
 			b.len = DMR_VOICE_BYTES;
-			vf_burst(&b);
+			vf_burst(&b, slot);
 			s.rv[slot].index = (uint8_t)((s.rv[slot].index + 1) % 6);
 			s.rv[slot].next_ms = s.now + SCT_DMR_SLOT_MS;
 			s.rv[slot].hold_ms = s.now;
@@ -1301,7 +1316,7 @@ static void rx_voice_step(void)
 		for (int n = 0; s.rv[i].on && s.tx == TX_IDLE && (int32_t)(s.now - s.rv[i].next_ms) >= 0 && n < 4; n++) {
 			dmr_burst_t b;
 
-			if (s.vf && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
+			if (vf_slot(i) && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
 				break;
 			memset(&b, 0, sizeof(b));
 			b.kind = DMR_BURST_VOICE;
@@ -1312,7 +1327,7 @@ static void rx_voice_step(void)
 			b.crc_ok = true;
 			b.in_step = true;
 			b.len = DMR_VOICE_BYTES;
-			vf_burst(&b);
+			vf_burst(&b, i);
 			s.rv[i].index = (uint8_t)((s.rv[i].index + 1) % 6);
 			s.rv[i].next_ms += SCT_DMR_SLOT_MS;
 			s.rv[i].slot_n = slot_take(b.ts, s.rv[i].slot_n + 2u);
@@ -1320,7 +1335,7 @@ static void rx_voice_step(void)
 			s.st.rx_voice++;
 			emit(DMR_EV_BURST_RX, b.ts, s.rv[i].slot_n, &b);
 		}
-		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (s.vf ? VF_RX_WAIT_MS : 0)) {
+		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (vf_slot(i) ? VF_RX_WAIT_MS : 0)) {
 			s.rv[i].next_ms = s.now + SCT_DMR_SLOT_MS;	// fell behind (a stalled task): no burst storm
 			if (s.tx == TX_IDLE) {	// four bursts caught up and still late (keyed, none are due)
 				health_mark();
@@ -2713,9 +2728,9 @@ static void x_rx_restart(void)
 
 // The stack ended its call (a slot or channel change, digital monitor off, a fade) while the engine plays one, or cut
 // one within SCT_DMR_REJOIN_MS (the chip can answer the new slot lock first). The chip reports a call's LC once, and
-// nothing of a slot it no longer receives, so the calls played end and the receiver starts over: a call still on the
-// air comes again with its LC, which the stack takes as a late entry. Otherwise the receiver and its verified slot stay
-// as they are
+// after a slot change perhaps nothing more of a call (modem-sct.md 6), so the calls played end and the receiver starts
+// over: a call still on the air comes again with its LC, which the stack takes as a late entry. Otherwise the receiver
+// and its verified slot stay as they are
 static void x_rx_call_ended(void)
 {
 	if (!s.running || s.start_wait || s.tx != TX_IDLE)

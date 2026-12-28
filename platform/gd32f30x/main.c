@@ -7,6 +7,7 @@
 #include "hal_watchdog.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "../cortexm/msp_stack.h"	// _end
 
 void dwt_time_init(void);
 void app_start(void);	// core/app: creates the tasks
@@ -20,6 +21,7 @@ int main(void)
 	board_early_init();	// sets the clock; its busy waits feed (hal_delay_ms before the scheduler)
 	dwt_time_init();	// the clock changed; restart the count from the new rate
 	hal_watchdog_feed();
+	stack_guard_init(_end);	// the stacks' guards (../cortexm/stack_guard.h): before the first task runs
 	app_start();
 	hal_watchdog_feed();	// the start-up task's first work runs before the idle task does
 	vTaskStartScheduler();

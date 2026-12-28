@@ -431,6 +431,15 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (st == RS_IDLE && s->dual.on && s->dual.rx != UI_DUAL_NONE)
 		st = RS_RX;	// a channel's own receiver (two receivers) hears a call the view's one doesn't show
 #endif
+	bool wait = false;	// PTT asked a trunked system for a channel: the pill answers the press before the grant
+#if CONFIG_DMR_TRUNK
+	wait = st == RS_IDLE && v->t3.on && v->t3.requesting;
+#endif
+	if (wait) {
+		word = TR(TOP_STATE_WAIT, "WAIT");
+		pbg = ui_col.warn;
+		pfg = ui_col.pill_dark_fg;
+	}
 	switch (st) {
 	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
 	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
@@ -446,13 +455,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1;
 	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
 	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
-	if (filled && st == RS_IDLE) {
+	if (filled && st == RS_IDLE && !wait) {
 		pbg = sfg;
 		pfg = sbg;
 	}
 	gfx_fill(0, 0, w, L->strip_h, sbg);
 	int x = 0;
-	if (!merged || st != RS_IDLE) {
+	if (!merged || st != RS_IDLE || wait) {
 		if (filled) {
 			// On the filled strip the pill is the strip's full height (a one-cell pill leaves a line of the
 			// strip's color under it) against the bezel, its corners rounded by two pixels. Left of its middle the
@@ -1333,8 +1342,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "NAC ");
-		sb_hex(&b, v->p25.rx_nac, 3);
+		sb_nac(&b, v->p25.rx_nac);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -1361,9 +1369,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_NXDN
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "RAN ");
-		sb_u32(&b, v->nxdn.tx_ran, 1);
-		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? " 9600" : " 4800");
+		sb_ran(&b, v->nxdn.tx_ran, (v->nxdn.flags & RADIO_NXDN_9600) != 0);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -1504,6 +1510,7 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	case TXDENY_NO_DMR: sb_str(&b, TR(DENY_WHY_MODEM_NOT_RUNNING, "DMR modem not running")); break;
 	case TXDENY_BUSY: sb_str(&b, TR(DENY_WHY_CHANNEL_BUSY, "Channel busy")); break;
 	case TXDENY_NO_REPEATER: sb_str(&b, TR(DENY_WHY_NO_REPEATER, "No repeater answered")); break;
+	case TXDENY_TRUNKED_SITE: sb_str(&b, TR(DENY_WHY_TRUNKED_SYSTEM, "Trunked system heard")); break;
 	case TXDENY_REJECTED: sb_str(&b, TR(DENY_WHY_MODEM_REFUSED, "Modem refused to send")); break;
 	case TXDENY_MODEM_FAULT: sb_str(&b, TR(DENY_WHY_MODEM_RESTARTING, "DMR modem is restarting")); break;
 	case TXDENY_MODEM_VERSION: sb_str(&b, TR(DENY_WHY_BASEBAND_VERSION, "Unsupported baseband version")); break;
@@ -1561,6 +1568,7 @@ static const char *deny_action(const radio_view_t *v)
 	case TXDENY_NO_CODEC: return TR(DENY_FIX_ADD_CODEC, "Add codec with rfoundry");
 	case TXDENY_BUSY: return TR(DENY_FIX_WAIT_FOR_CALL_END, "Wait for the call to end");
 	case TXDENY_NO_REPEATER: return TR(DENY_FIX_CHECK_CC_AND_RANGE, "Check CC and range");
+	case TXDENY_TRUNKED_SITE: return TR(DENY_FIX_PICK_TRUNKED_CHANNEL, "Pick a trunked channel");
 	case TXDENY_REJECTED:
 	case TXDENY_MODEM_FAULT:
 	case TXDENY_NO_DMR: return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
@@ -1926,6 +1934,10 @@ static const char *t3_state_word(const radio_view_t *v, bool *warn)
 	if (v->t3.alerting) {
 		*warn = false;
 		return TR(TRUNK_STATE_CALLING, "Calling");
+	}
+	if (v->t3.requesting) {	// PTT held: the request is out, so the screen answers the press at once
+		*warn = false;
+		return TR(TRUNK_STATE_TX_REQUEST, "TX Request");
 	}
 	if (v->t3.reg == T3_REG_DENIED)
 		return TR(TRUNK_STATE_REFUSED, "Refused");
@@ -2787,6 +2799,36 @@ static int dual_pane_h(const dual_fit_t *ft)
 	return h;
 }
 
+// A pane's detail for the right of row 2 (the displays with no row 3): P25's NAC, NXDN's RAN and rate and YSF's
+// DG-ID give up words, never the number: "NAC 293" then "293", "RAN 1 9600" then "RAN 1" then "R1"
+static void dual_detail_alts(sbuf_t *b, const ui_dual_pane_t *p)
+{
+	const char *num = strchr(p->detail, ' ');
+	if ((p->mode != RADIO_MODE_P25 && p->mode != RADIO_MODE_NXDN && p->mode != RADIO_MODE_YSF) || num == NULL) {
+		sb_str(b, p->detail);
+		return;
+	}
+	num++;
+	sb_str(b, TEXT_ALT_OPEN);
+	sb_str(b, p->detail);
+	if (p->mode == RADIO_MODE_NXDN) {	// the rate goes first
+		const char *rate = strchr(num, ' ');
+		if (rate != NULL) {
+			sb_str(b, TEXT_ALT_NEXT);
+			for (const char *c = p->detail; c < rate; c++)
+				sb_chr(b, *c);
+		}
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_chr(b, 'R');
+		for (; *num != 0 && *num != ' '; num++)
+			sb_chr(b, *num);
+	} else {
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_str(b, num);
+	}
+	sb_str(b, TEXT_ALT_CLOSE);
+}
+
 // Text right-aligned at x_end on a row of font rf that starts at y with height row_h, whole (or one of its
 // alternates) or not at all: returns its left edge, or x_end when it doesn't fit right of min_x
 static int dual_right(const font_t *rf, int x_end, int y, int row_h, int min_x, const char *text, color_t c)
@@ -2869,7 +2911,7 @@ static void dual_row3(const ui_dual_pane_t *p, char *buf, size_t len)
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	if (p->mode != RADIO_MODE_DMR || p->vfo) {
-		sb_str(&b, p->detail);
+		dual_detail_alts(&b, p);
 		return;
 	}
 	static const char *const sep[] = { " MHz  ", " MHz ", " " };
@@ -3035,17 +3077,17 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		if (ft->detail == NULL && !p->vfo)
 			sb_freq(&rb, p->rx_hz);
 		else if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	} else if (p->vfo) {
 		sb_str(&b, "VFO ");
 		sb_str(&b, dual_mode_word(p));
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	} else {
 		sb_freq(&b, p->rx_hz);
 		sb_str(&b, " MHz");
 		if (ft->detail == NULL)
-			sb_str(&rb, p->detail);
+			dual_detail_alts(&rb, p);
 	}
 	// No list of calls under the panes (the smallest displays): the last call's pane says how long ago instead
 	color_t rc = rx ? ui_col.fg : ui_col.dim;
@@ -3985,6 +4027,16 @@ static bool feat(uint32_t f)
 	return (ui_svc_features() & f) != 0;
 }
 
+bool ui_quick_trunked(const radio_view_t *v)
+{
+#if CONFIG_DMR_TRUNK
+	return v->t3.on || (v->t3.sys != 0 && v->t3.fallback == 0);	// the fallback channel is a conventional one
+#else
+	(void)v;
+	return false;
+#endif
+}
+
 bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
 	char *value, size_t value_len)
 {
@@ -4128,10 +4180,18 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 #endif
 #if CONFIG_DMR
 	case QT_TIMESLOT:
+		if (ui_quick_trunked(v)) {	// the system sets both
+			sb_str(&b, TR(VALUE_AUTO, "Auto"));
+			return false;
+		}
 		sb_str(&b, "TS");
 		sb_u32(&b, v->dmr.ts ? v->dmr.ts : v->ch.timeslot, 1);
 		return feat(UI_FEAT_TIMESLOT);
 	case QT_CC:
+		if (ui_quick_trunked(v)) {
+			sb_str(&b, TR(VALUE_AUTO, "Auto"));
+			return false;
+		}
 		sb_str(&b, "CC");
 		sb_u32(&b, editing ? s->cc_edit : v->dmr.active ? v->dmr.cc : v->ch.color_code, 1);
 		return feat(UI_FEAT_COLOR_CODE);

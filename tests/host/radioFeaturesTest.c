@@ -1471,6 +1471,36 @@ static void test_zone_scan(void)
 	CHECK(sm.view.scan == SCAN_OFF);
 }
 
+// A channel's own squelch level (#1310; open-firmware-cps.md 7.3.3), 0 = the radio's: used on that channel only, a change
+// on the radio is temporary against it, and a scan stop opens at it
+static void test_channel_squelch(void)
+{
+	start();
+	chans[5].squelch = 1;
+	req(RREQ_ZONE_POS, 4);
+	CHECK(sm.view.channel_number == 5 && sm.view.squelch == 1 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == 2 && sm.view.temporary);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
+	// Temporary is against the channel's own level, also at the radio's default
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT - 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && sm.view.temporary);
+	req(RREQ_SQUELCH, 1 - RADIO_SQUELCH_DEFAULT);
+	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.channel_number == 1 && sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
+
+	// A noise reading that opens level 1 and not the default: the scan holds on the channel stored at 1
+	signal_on(0, 145500000, (uint8_t)(radio_squelch_open_below(RADIO_SQUELCH_DEFAULT) + 1), no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+	req(RREQ_SCAN, RSCAN_STOP);
+}
+
 // The scan's dwell is the board's (RADIO_SCAN_DWELL_MS), not the stored setting: a board's measured value reaches a
 // radio whose settings were saved before it (radio-features.md 2)
 static void test_scan_board_dwell(void)
@@ -3374,6 +3404,13 @@ static void test_dual_rx2(void)
 	// A new pair
 	dual(other, tone, 1);
 	CHECK(on_ref(tone) && r2.t.rx_hz == 145500000);
+	// Each receiver at its own channel's squelch level (#1310)
+	chans[5].squelch = 2;
+	dual(home, other, 0);
+	CHECK(r2.t.rx_hz == 145500000 && r2.t.squelch == 2 && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	dual(home, other, 1);
+	CHECK(r2.t.rx_hz == 146520000 && r2.t.squelch == RADIO_SQUELCH_DEFAULT && sm.view.squelch == 2);
+	chans[5].squelch = 0;
 
 	// DMR on the second receiver: color code, timeslot, our ID, the talk group
 	dual(dmr, home, 1);
@@ -6204,6 +6241,7 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_channel_squelch();
 	test_scan_board_dwell();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
