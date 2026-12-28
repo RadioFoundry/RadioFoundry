@@ -22,12 +22,17 @@ import time
 
 import rfoundry_hil  # noqa: F401  (tools/ on the path)
 import cps_client
+import hil_zone
 from rfoundry_debug import as_int
 
 
 class SetupError(Exception):
     """The radio or its codeplug can't take the test as asked (no free channels, no free zone, a missing key): a
     test skips on it, the tool stops"""
+
+
+class BenchCallError(Exception):
+    """The bench didn't send a call (a refused or failed job): the call is sent again, not counted"""
 
 
 # ── the squelch: test_radio_features.py's, wrapped ───────────────────────
@@ -45,14 +50,13 @@ def open_below(level):
 
 # ── test zones in the codeplug image ────────────────────────────────────
 
-def free_channels(img, n, top=False):
-    """n channel numbers with no record, the lowest first (top: the highest free ones, every bank searched from the
-    top down, clear of a codeplug's own channels)"""
-    free = [k for k in range(1, 8 * cps_client.CHANNELS_PER_BANK + 1) if cps_client.decode_channel(img, k) is None]
-    out = (free[-n:] if n else []) if top else free[:n]
-    if len(out) < n:
-        raise SetupError(f"the codeplug has {len(out)} free channels, the zone needs {n}")
-    return out
+def free_channels(img, n):
+    """The n highest free channel numbers, every bank searched from the top down, none that a zone of the user's lists"""
+    listed = hil_zone._listed_by_user(img)
+    free = [k for k in range(1, hil_zone.CHANNELS + 1) if not hil_zone._used(img, k) and k not in listed]
+    if len(free) < n:
+        raise SetupError(f"the codeplug has {len(free)} free channels, the zone needs {n}")
+    return free[-n:] if n else []
 
 
 def put_channel(img, n, record, name=None):
@@ -66,14 +70,15 @@ def put_channel(img, n, record, name=None):
 
 
 def add_zone(img, name, numbers):
-    """A zone called name holding the channel numbers in order, in the first free zone slot. Returns the slot"""
+    """A zone called name holding the channel numbers in order, in the slot after the last zone in use (the user's
+    zones keep their index). Returns the slot"""
     per, size = (80, 0xB0) if img[0x806F] <= 4 else (16, 0x30)	# the 80- or 16-channel layout (cps_client.zones)
     numbers = list(numbers)
     if len(numbers) > per:
         raise SetupError(f"the codeplug's zones hold {per} channels, {len(numbers)} wanted")
-    slot = next((z for z in range(68) if not img[cps_client.ZONE_BITMAP + z // 8] & (1 << (z % 8))), None)
-    if slot is None:
-        raise SetupError("the codeplug has no free zone")
+    slot = max((z for z in range(hil_zone.ZONE_SLOTS) if hil_zone._zone_used(img, z)), default=-1) + 1
+    if slot >= hil_zone.ZONE_SLOTS:
+        raise SetupError("the codeplug has no free zone after its last one")
     base = cps_client.ZONE_DATA + slot * size
     zone = name.encode("ascii").ljust(16, b"\xff") + b"".join(n.to_bytes(2, "little") for n in numbers)
     img[base:base + size] = zone.ljust(size, b"\0")
@@ -84,9 +89,9 @@ def add_zone(img, name, numbers):
 def go_to_zone(radio, name):
     """Select the zone called name and its first channel; returns its size"""
     count = as_int(radio.core().get("zone_count"), 0)
-    for i in range(count):
-        radio.link.zone(i)
-        v = radio.wait_for(lambda x: x.get("zone_index") == str(i), 3.0, what=f"zone {i}")
+    radio.leave_vfo()
+    for i in reversed(range(count)):        # add_zone puts it last
+        v = radio._req_until(lambda: radio.link.zone(i), lambda x: x.get("zone_index") == str(i), f"zone {i}")
         if v.get("zone_name") == name:
             radio.link.zone_pos(0)
             return as_int(v.get("zone_size"), 0)
@@ -95,15 +100,17 @@ def go_to_zone(radio, name):
 
 # ── the bench zone: channels across a band, the modes in turn ───────────
 
-ZONE_NAME = "Scan bench"
+ZONE_NAME = "HIL scan bench"        # a harness name (hil_zone.SCRATCH_ZONES): Radio.hil_edit takes it back
 # The modes a bench zone can hold: FM with no tone, FM with a CTCSS RX tone, DMR simplex, DMR on a duplex (repeater)
 # channel, P25, NXDN (4800 bit/s). The channels alternate between the band's halves so every step is a long retune
 MODES = ("fm", "ctcss", "dmr", "dmr_rpt", "p25", "nxdn")
-STORED = {"p25": "P25", "nxdn": "NXDN"}     # the modes a stored channel's tag carries: their feature, and the
+# ("ysf" too, only when asked for by name: its calls carry a callsign, Signals.callsign)
+STORED = {"p25": "P25", "nxdn": "NXDN", "ysf": "YSF"}     # the modes a stored channel's tag carries: their feature, and the
                                             # codeplug settings area must be valid so the restore takes the tag back
 CTCSS_HZ = 100.0                    # the tone channel's RX tone; the bench sends it
 DMR_CC = 1
-DMR_TG = 9                          # contact 1 of the edited codeplug: the DMR channels' contact, the bench calls it
+IDLE = bytes.fromhex("FF83DF1732094ED1E7CD8A91")      # an idle burst's 96 bits (TS 102 361-1 D.2), data type 9
+DMR_TG = 9                          # what a DMR channel with no contact talks to: the bench calls it
 P25_NAC = 0x2A5                     # test_p25.py STORED_NAC
 P25_TG, P25_SRC = 4001, 1234567
 NXDN_SRC = 1001                     # the bench's unit; the channel (test_nxdn.make_nxdn) has its RAN, group 1
@@ -122,18 +129,18 @@ def repeater_input(hz, lo_hz, hi_hz):
 
 def bench_plan(img, hzs, modes):
     """[(channel number, mode, hz)]: the modes in turn over the frequencies, on free channels"""
-    numbers = free_channels(img, len(hzs), top=True)
+    numbers = free_channels(img, len(hzs))
     return [(numbers[i], modes[i % len(modes)], hz) for i, hz in enumerate(hzs)]
 
 
 def make_bench_zone(img, plan):
-    """Edit img: the plan's channels and the zone ZONE_NAME holding them in that order; contact 1 the DMR group"""
+    """Edit img: the plan's channels and the zone ZONE_NAME holding them in that order (harness names:
+    Radio.hil_edit writes it and takes it back)"""
     lo, hi = min(hz for _, _, hz in plan), max(hz for _, _, hz in plan)
-    for number, mode, hz in plan:
-        dmr = mode in ("dmr", "dmr_rpt", "p25", "nxdn")
+    for k, (number, mode, hz) in enumerate(plan, 1):
+        dmr = mode in ("dmr", "dmr_rpt", "p25", "nxdn", "ysf")
         tx = repeater_input(hz, lo, hi) if mode == "dmr_rpt" else hz
-        rec = cps_client._channel_record(f"SB {mode} {hz / 1e6:.3f}", hz, tx, dmr, DMR_CC, 1,
-                                         contact=1 if dmr else 0)
+        rec = cps_client._channel_record(f"HIL bench {k}", hz, tx, dmr, DMR_CC, 1)
         put_channel(img, number, rec)
         _, a = cps_client.channel_addr(number)
         if mode == "ctcss":
@@ -144,9 +151,9 @@ def make_bench_zone(img, plan):
         if mode == "nxdn":
             import test_nxdn
             test_nxdn.make_nxdn(img, number, hz)
-    name = f"TG {DMR_TG}".encode("ascii")
-    img[cps_client.CONTACT_BASE:cps_client.CONTACT_BASE + 24] = (name + b"\xff" * (16 - len(name)) +
-                                                                 cps_client._bcd_id(DMR_TG) + bytes([0, 0, 0, 0xFF]))
+        if mode == "ysf":
+            import test_ysf
+            test_ysf.make_ysf(img, number, hz)
     return add_zone(img, ZONE_NAME, (n for n, _, _ in plan))
 
 
@@ -322,7 +329,9 @@ class Signals:
         self.fm_program = ({"kind": "pcm"} if fm_signal == "speech" else
                            {"kind": "tone", "hz": 1000, "level": fm_level} if fm_signal == "tone" else
                            {"kind": "silence"})
-        self.p25 = self.nxdn = None
+        self.p25 = self.nxdn = self.ysf = None
+        self.callsign = None        # the caller in YSF calls
+        self.onset = {}             # mode: from key_time's key-up to the carrier at the radio, s (Bench.onsets)
 
     def key(self, mode, mhz):
         """Key the bench; returns (job, host monotonic time of its started reply, the bench's own started t)"""
@@ -332,6 +341,13 @@ class Signals:
             if isinstance(r, dict) and "started" in r:
                 return job, st, r.get("t")
         return job, time.monotonic(), None
+
+    def ended(self, mode, mhz):
+        """After each call. A gateway's modem keeps the duplex role of a repeater call and refuses FM and 4FSK in it
+        until its next simplex DMR transmission: one idle burst on the call's channel, still held there"""
+        if mode == "dmr_rpt":
+            import dmr_burst
+            self.bench.dmr_bursts(mhz, DMR_CC, [dmr_burst.burst(IDLE, 9, DMR_CC)])
 
     def _key(self, mode, mhz):
         s, dbm = self.call_s, self.bench.power_dbm
@@ -381,6 +397,22 @@ class Signals:
             n, data = self.nxdn
             return self.bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(),
                                        shape="rrc", baud=baud, dev_hz=dev, clip_hz=4064, power_dbm=dbm)
+        if mode == "ysf":       # the call repeats for the call's length (test_ysf_scan_from_bench)
+            import test_ysf
+            if not self.callsign:
+                raise SetupError("ysf calls need a callsign (--callsign)")
+            if self.ysf is None:
+                import ysftool
+                path = os.path.join(self.tmp, "ysf.dibits")
+                ysftool.gen(path, self.callsign, test_ysf.STORED_RX_DGID, test_ysf.RX_POS_FRAMES, "dn", None,
+                            ysftool.SPEECH)
+                with open(path, "rb") as f:
+                    self.ysf = f.read()
+            n = len(self.ysf) * 4
+            reps = max(1, round(s * test_ysf.BAUD / n))
+            return self.bench.tx_start("fsk4", mhz, None, air="ysf", max_s=reps * n / test_ysf.BAUD + 2, symbols=n,
+                                       hex=self.ysf.hex(), shape="rrc", baud=test_ysf.BAUD, dev_hz=test_ysf.DEV_HZ,
+                                       clip_hz=4064, repeat=reps, power_dbm=dbm)
         raise ValueError(mode)
 
 
@@ -405,6 +437,13 @@ def _done(job):
     return req.done.is_set() if req is not None else job.poll() is not None
 
 
+def carrier_key(signals, mode, job, t_started, bench_t, rx):
+    """key_time moved to the carrier the radio hears (signals.onset, Bench.onsets): the board's count starts at the
+    job, some 100 ms before its RF"""
+    t, how = key_time(job, t_started, bench_t, rx)
+    return (t, how) if how == "rf" else (t + signals.onset.get(mode, 0.0), how)
+
+
 def trial(watch, signals, pos, mode, hz, call_s, hear=None):
     """Key the bench on the channel at zone position pos for a call while the watch follows the scan. hear: the bench,
     when it has a receive channel there, to time the key-up's RF and check the call went out. Returns a dict: ms (from
@@ -421,12 +460,16 @@ def trial(watch, signals, pos, mode, hz, call_s, hear=None):
         if any(e[1] == "hold" and e[0] == pos for e in watch.since(floor_ms)):
             break
         time.sleep(0.02)
-    with contextlib.suppress(Exception):
+    try:
         job.wait(call_s + 30)
+        signals.ended(mode, hz / 1e6)
+    except Exception as e:      # the call didn't go out as asked: no result, never a miss of the radio's
+        watch.wait(lambda v: v[1] in ("listen", "probe"), 20.0, "the scan moving on")
+        raise BenchCallError(f"{mode} call on {hz / 1e6:.4f}: {e}") from e
     if rx is not None:
         with contextlib.suppress(Exception):
             rx.wait(call_s + 15)
-    t_key, how = key_time(job, t_started, bench_t, rx)
+    t_key, how = carrier_key(signals, mode, job, t_started, bench_t, rx)
     key_ms = watch.radio_ms(t_key)
     if rx is not None:      # what the bench's own receiver heard of the call: did the signal go out on the channel
         bl = [r["block"] for r in rx.records if "block" in r]
@@ -457,6 +500,9 @@ def trial(watch, signals, pos, mode, hz, call_s, hear=None):
 
 # ── runs over a bench zone ──────────────────────────────────────────────
 
+CALL_TRIES = 3          # times a call the bench failed to send is tried before the run stops
+
+
 class Bench:
     """One radio on its bench zone (plan: [(number, mode, hz)] in zone order) and the bench: parked decode times and
     timing sets. say: where progress lines go (print, or nothing); log: a file for results.jsonl lines, or None"""
@@ -470,6 +516,46 @@ class Bench:
         if self.log is not None:
             self.log.write(json.dumps(obj) + "\n")
             self.log.flush()
+
+    def onsets(self, modes, sql, reps=3):
+        """signals.onset for each of modes: the radio in the VFO in FM on the zone's first frequency, a call of the mode
+        keyed there, and the time to its noise reading falling under the squelch line of level sql (any carrier quiets
+        it; read on the host's clock, to a poll). Without it a stop that ended before the RF began counts as a call the
+        scan passed by, one in four on a small zone"""
+        radio, hz = self.radio, self.plan[0][2]
+        radio.link.vfo(True)
+        time.sleep(0.5)
+        v = radio.core()
+        hz0, mode0 = as_int(v.get("rx_hz"), 0), v.get("mode")
+        try:
+            radio.link.vfo_set(hz)
+            radio.link.dmr_fields(mode="fm")
+            time.sleep(0.6)
+            for m in modes:
+                got = []
+                for _ in range(reps):
+                    heard = None
+                    with self.bench.lease():
+                        job, t_started, bench_t = self.signals.key(m, hz / 1e6)
+                        while heard is None and not _done(job):
+                            if as_int(radio.core().get("noise"), 255) < open_below(sql):
+                                heard = time.monotonic()
+                        job.wait(self.call_s + 30)
+                        self.signals.ended(m, hz / 1e6)
+                    if heard is None:
+                        raise SetupError(f"the radio, parked in FM, hears no carrier of a {m} call on {hz / 1e6:.4f}")
+                    got.append(heard - key_time(job, t_started, bench_t, None)[0])
+                    time.sleep(0.6)
+                self.signals.onset[m] = max(0.0, statistics.median(got))
+                self.say(f"  onset {m:7}: the carrier {self.signals.onset[m] * 1000:.0f} ms after the key-up "
+                         f"({min(got) * 1000:.0f}-{max(got) * 1000:.0f})")
+                self._write({"onset": {"mode": m, "ms": [round(g * 1000) for g in got]}})
+        finally:
+            if hz0:
+                radio.link.vfo_set(hz0)
+            if mode0:
+                radio.link.dmr_fields(mode=mode0)
+            radio.leave_vfo()
 
     def timing(self, label, modes, reps, levers=None, trace=False):
         """Trials of the plan's channels of modes, reps calls each, with the levers (ms; none: the board's own); a row
@@ -492,7 +578,15 @@ class Bench:
             with self.bench.lease():
                 for pos, m, hz in order:
                     time.sleep(random.uniform(0.1, 1.0))      # a random point of the scan's round
-                    t = trial(watch, self.signals, pos, m, hz, self.call_s, self.bench if self.hear else None)
+                    for again in range(CALL_TRIES):
+                        try:
+                            t = trial(watch, self.signals, pos, m, hz, self.call_s, self.bench if self.hear else None)
+                            break
+                        except BenchCallError as e:
+                            self.say(f"  the bench failed, not counted: {e}")
+                            self._write({"bench_error": str(e)})
+                            if again == CALL_TRIES - 1:
+                                raise
                     t.update(pos=pos, mhz=hz / 1e6)
                     by_mode[m].append(t)
                     self.say(f"  {m:7} {hz / 1e6:.4f} " +
@@ -542,10 +636,11 @@ class Bench:
                             x = radio.core()
                             reads.append((as_int(x.get("noise"), 255), x.get("state") == "rx"))
                         time.sleep(0.05)
-                    with contextlib.suppress(Exception):
-                        job.wait(self.call_s + 30)
+                    job.wait(self.call_s + 30)
+                    self.signals.ended(m, hz / 1e6)
                 if not reads:
                     bad[hz] = f"{m}: no readings"
+                    self.say(f"  gate {m:7} {hz / 1e6:.4f}: no readings  FAILED")
                     continue
                 med = statistics.median(n for n, _ in reads)
                 opened = sum(o for _, o in reads) / len(reads)
@@ -584,12 +679,12 @@ class Bench:
                         t_req = time.monotonic()
                         floor_ms = watch.radio_ms(t_req)
                         job, t_started, bench_t = self.signals.key(m, hz / 1e6)
-                        with contextlib.suppress(Exception):
-                            job.wait(self.call_s + 30)
+                        job.wait(self.call_s + 30)
+                        self.signals.ended(m, hz / 1e6)
                         if rx is not None:
                             with contextlib.suppress(Exception):
                                 rx.wait(self.call_s + 15)
-                    t_key, how = key_time(job, t_started, bench_t, rx)
+                    t_key, how = carrier_key(self.signals, m, job, t_started, bench_t, rx)
                     key_ms = watch.radio_ms(t_key)
                     got = watch.rx_ms if watch.rx_ms and watch.rx_ms >= floor_ms else None
                 finally:
@@ -609,8 +704,19 @@ FIRST_VISIT = 0.75      # clean(): the share of calls held on the scan's first v
 
 
 def first_visit(t):
-    """The call held on the scan's first visit to its channel after the key-up: it never left the channel between"""
-    return t["ms"] is not None and not any(p == "-" and at > 0 for p, at in t["trace"])
+    """The call held on the scan's first visit to its channel that began with the carrier up: it left no such visit
+    without holding. A visit already under way when the carrier came says nothing about the stop's times"""
+    if t["ms"] is None:
+        return False
+    start = None
+    for p, at in t["trace"]:
+        if p == "-":
+            if start is not None and start >= 0:
+                return False
+            start = None
+        elif start is None:
+            start = at
+    return True
 
 
 def trip(t):
@@ -665,14 +771,14 @@ def table(rows):
 
 def bench_span(radio, bench, most_mhz=10.0):
     """(lo, hi) MHz where the bench transmits and the radio receives: the bench's window (info: tx_lo/tx_hi, else
-    lo/hi) against the radio's bands (core view bands=), the widest overlap, at most most_mhz wide around its middle.
+    lo/hi) against the radio's bands (Radio.bands), the widest overlap, at most most_mhz wide around its middle.
     None when they share nothing"""
     w = bench._api_info().get("window") or {}
     blo, bhi = w.get("tx_lo") or w.get("lo"), w.get("tx_hi") or w.get("hi")     # tx_*: 0 while the TX is idle
     if not blo or not bhi:
         return None
     best = None
-    for r in filter(None, (radio.core().get("bands") or "").split(",")):
+    for r in filter(None, (radio.bands() or "").split(",")):
         lo, _, hi = r.partition("-")
         a, b = max(blo, int(lo) / 1e6), min(bhi, int(hi) / 1e6)
         if b - a > 0 and (best is None or b - a > best[1] - best[0]):

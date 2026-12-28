@@ -303,3 +303,25 @@ def test_nxdn_edit_keeps_the_users_unit_id():
         unit = hil_zone.area_entries(edited[lo:hi])[KEY_UNIT]
         assert unit == (user or hil_zone.HARNESS_RADIO_WIDE[KEY_UNIT])
         assert hil_zone.undo(edited, before, edited) == before
+
+
+def test_scan_bench_zone_is_allowed_and_undone():
+    import scan_bench
+    before = hil_codeplug()
+    edited = bytearray(before)
+    modes = scan_bench.MODES + ("ysf",)
+    plan = scan_bench.bench_plan(before, [438_000_000 + 25_000 * k for k in range(len(modes))], modes)
+    slot = scan_bench.make_bench_zone(edited, plan)
+    assert cps_client.zones(edited)[-1] == (slot, scan_bench.ZONE_NAME, [n for n, _, _ in plan])
+    assert hil_zone.check_edit(before, edited) == []
+    assert hil_zone.undo(edited, before, edited) == before
+
+
+def test_scan_bench_first_visit():
+    from scan_bench import first_visit
+    def t(ms, *trace):
+        return {"ms": ms, "trace": trace}
+    assert first_visit(t(150, ("l", 100), ("h", 150)))
+    assert first_visit(t(700, ("l", -100), ("-", 50), ("l", 650), ("h", 700)))       # under way when the carrier came
+    assert not first_visit(t(700, ("l", 10), ("-", 160), ("l", 650), ("h", 700)))    # a whole stop passed it by
+    assert not first_visit(t(None, ("l", 10), ("-", 160)))

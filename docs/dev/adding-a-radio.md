@@ -172,8 +172,13 @@ one without a label.
    each: P25 runs in memory the DMR vocoder lends where the platform has that (`hal_vocoder_t.lend`),
    and YSF's VW needs it on every platform ([ysf.md](../spec/ysf.md) 5.5: without it YSF is DN only). A mode the
    provider can't fit stays in `BOARD_NOT_WRITTEN` with the reason.
-8. CPS, so qdmr can program it.
-9. Flashing from where an owner starts:
+8. Scan timing, once every mode receives: measure the board's stop times on the SDR bench with
+   `tools/bench/scan_tune.py` and set the ones that differ from the defaults in `board.mk`
+   ([Measuring a board's scan timing](scan-timing.md)). The defaults are cautious, so a radio left on them usually
+   scans slower than it could, and one whose receiver decodes slowly passes calls by. `tests/hil/test_scan_timing.py`
+   checks the result on a default build and is the checklist's `scan_timing` row.
+9. CPS, so qdmr can program it.
+10. Flashing from where an owner starts:
    - Find every stock build an owner's radio may run before RadioFoundry: every firmware version the vendor and its
      rebadgers have shipped, for every model the board is sold as (`also`, `looks`). Give each a codec map and a
      `[codec] stock` entry, so the web flasher and rfoundry find the codec in whatever file or readout the
@@ -183,7 +188,7 @@ one without a label.
      - the vendor's download as the owner gets it (a zip or a `.bin`);
      - a readout of the radio;
      - an update of a radio already running RadioFoundry.
-10. The stock codeplug, so the install keeps the owner's channels. Map the vendor layout clean room
+11. The stock codeplug, so the install keeps the owner's channels. Map the vendor layout clean room
     ([CLEANROOM.md](../CLEANROOM.md)), from data only: compare reads of the radio's memory with `dmrconf decode` of the
     same codeplug, then confirm each field with reads taken before and after one change in the stock menu. Write it up
     as the radio's `<id>-stock-codeplug.md` and convert it in `site/static/js/codeplug/`. The Codeplug Editor, the

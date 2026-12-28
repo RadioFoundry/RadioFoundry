@@ -9,14 +9,15 @@ times set live. Needs a bench build (CONFIG_SCAN_BENCH): docs/dev/scan-timing.md
     scan_tune.py --allow-rf --bench-api ADDR [--tx-mhz MHz,...] [--band 440:450] [--channels 10] [--modes fm,ctcss,dmr,dmr_rpt,p25,nxdn]
                  [--reps 3] [--check] [--set dwell=100,150 ...] [--park] [--no-descend] [--out DIR]
 
-1. Backs the codeplug up and writes the bench zone (scan_bench.make_bench_zone) on the rig's transmit frequencies
-   (tx_mhz, as the HIL) within --band, or the part of the radio's band the bench transmits on. Restores the codeplug,
-   the squelch and the scan settings at the end.
+1. Writes the bench zone (scan_bench.make_bench_zone; Radio.hil_edit: harness entries only) on the rig's transmit frequencies
+   (tx_mhz, as the HIL) within --band, or the part of the radio's band the bench transmits on. Takes the zone
+   back and restores the squelch and the scan settings at the end.
 2. The squelch: the loosest level shut on the band's noise, read on every FM channel (the strictest of them), set for
    the run as test_scan_every_mode does. Recommended as the board's least default squelch.
 3. --park: each channel's decode time with no scan, the floor under any scan's latency.
 4. --check: the board's own times as built, and main's defaults beside them (no search). --set name=v1,v2: the
    cartesian product of the lists.
+   First, how long after each mode's key-up its carrier reaches the radio (Bench.onsets): the calls are timed from it.
 5. The gate (unless --no-gate): each channel parked, a call keyed; FM and CTCSS need the noise reading's median under
    the squelch line and the squelch open through the call, DMR the call heard. A channel failing it is moved as below.
    A bench build only (it needs bench.rx_ms). A baseline at Default: a channel that stops the scan on another has a
@@ -61,9 +62,9 @@ FLOOR = {"settle": 25, "dwell": 25, "fm_probe": 100, "dmr_probe": 360, "air_prob
 # probes climb: a longer settle only ignores more of the stop, and a longer dwell would also pass (the scan listening
 # longer before it probes) while slowing every empty stop of every mode
 CEIL = {"fm_probe": 1400, "dmr_probe": 2800, "air_probe": 2800}
-SEARCH = (("settle", ("fm", "ctcss", "dmr", "dmr_rpt", "p25", "nxdn")),
-          ("dwell", ("fm", "ctcss", "dmr", "dmr_rpt", "p25", "nxdn")), ("fm_probe", ("ctcss",)),
-          ("dmr_probe", ("dmr", "dmr_rpt")), ("air_probe", ("p25", "nxdn")))
+SEARCH = (("settle", ("fm", "ctcss", "dmr", "dmr_rpt", "p25", "nxdn", "ysf")),
+          ("dwell", ("fm", "ctcss", "dmr", "dmr_rpt", "p25", "nxdn", "ysf")), ("fm_probe", ("ctcss",)),
+          ("dmr_probe", ("dmr", "dmr_rpt")), ("air_probe", ("p25", "nxdn", "ysf")))
 RES_MS = 5              # no finer: the scan reads the receiver every 25 ms poll
 MAX_SETS = 20           # sets per lever, mode and pass, at most (a safety stop, not a resolution)
 MAX_PASSES = 4
@@ -245,9 +246,9 @@ def main(argv=None):
     ap.add_argument("--set", action="append", help="name=v1,v2 (ms): " + ", ".join(sb.LEVERS))
     ap.add_argument("--no-descend", action="store_true", help="no lever descent, no recommendation")
     ap.add_argument("--reps", type=int, default=3, help="calls per channel and timing set")
+    ap.add_argument("--callsign", default=None, help="the caller in YSF calls (the ysf mode needs it)")
     ap.add_argument("--call-s", type=float, default=4.0, help="each call's length")
     ap.add_argument("--idle-s", type=float, default=8.0, help="the silent stop-rate measure")
-    ap.add_argument("--backup-dir", default=os.path.expanduser("~/radio-backups/scan-tune"))
     ap.add_argument("--out", default=None, help="results directory (default ./scan-tune-<time>)")
     ap.add_argument("--max-minutes", type=float, default=240, help="the watchdog: the run ends (cleanly) after this")
     ap.add_argument("--keep-freqs", action="store_true", help="no clear-frequency check (spurs, other users)")
@@ -284,15 +285,7 @@ def run_tool(args):
         sys.exit("the bench transmits on none of the radio's bands")
     modes = [m for m in args.modes.split(",") if m not in sb.STORED or sb.STORED[m] in radio.features()]
 
-    import test_cps
-    regions = cps_client.REGIONS["radio"]
-    try:
-        probe, backup_path = test_cps.read_backup(radio, args.backup_dir, "scanprobe", regions)
-    except cps_client.CpsError as e:     # a garbled reply (another program on the port): once more, after a pause
-        print(f"codeplug read failed ({e}); again")
-        time.sleep(3)
-        probe, backup_path = test_cps.read_backup(radio, args.backup_dir, "scanprobe", regions)
-    os.environ["RFOUNDRY_HIL_CODEPLUG_IMAGE"] = backup_path    # the edit backs up from this file, no second read
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     stored = [m for m in modes if m in sb.STORED]
     if stored and cps_client.area_state(bytes(probe[lo:hi])) != "valid":
@@ -323,7 +316,7 @@ def run_tool(args):
     bad = set()
     for attempt in range(REPLANS + 1):
         try:
-            return zone_run(args, radio, bench, probe, regions, hzs, modes)
+            return zone_run(args, radio, bench, probe, hzs, modes)
         except Replan as e:
             bad |= e.missed
             if attempt == REPLANS:
@@ -347,8 +340,7 @@ class Replan(Exception):
         self.missed = missed
 
 
-def zone_run(args, radio, bench, probe, regions, hzs, modes):
-    import test_cps
+def zone_run(args, radio, bench, probe, hzs, modes):
     plan = sb.bench_plan(probe, hzs, modes)
     print("zone:", ", ".join(f"{m} {hz / 1e6:.4f}" for _, m, hz in plan))
     tested = [m for m in dict.fromkeys(modes) if not args.test_modes or m in args.test_modes.split(",")]
@@ -356,8 +348,7 @@ def zone_run(args, radio, bench, probe, regions, hzs, modes):
     out = args.out or f"scan-tune-{time.strftime('%Y%m%d-%H%M%S')}"
     os.makedirs(out, exist_ok=True)
     rec, least = {}, {}
-    with test_cps.codeplug_edited(radio, args.backup_dir, lambda img: sb.make_bench_zone(img, plan), "scanbench",
-                                  regions), tempfile.TemporaryDirectory() as tmp, \
+    with radio.hil_edit(lambda img: sb.make_bench_zone(img, plan)), tempfile.TemporaryDirectory() as tmp, \
             open(os.path.join(out, "results.jsonl"), "a") as log:
         try:
             size = sb.go_to_zone(radio, sb.ZONE_NAME)
@@ -370,10 +361,13 @@ def zone_run(args, radio, bench, probe, regions, hzs, modes):
         rec["squelch"] = quiet
         log.write(json.dumps({"squelch": quiet, "noise": [min(noise), max(noise)] if noise else None}) + "\n")
         signals = sb.Signals(bench, args.call_s, tmp, args.fm_signal, args.fm_level)
+        signals.callsign = args.callsign
         run = sb.Bench(radio, bench, signals, plan, call_s=args.call_s, idle_s=args.idle_s, hear=args.bench_hears,
                        log=log)
         try:
             with sb.squelch_at(radio, sql):
+                print("the bench's calls, the radio parked in FM:")
+                run.onsets(tested, sql)
                 if args.park:
                     parked = run.parked(tested, args.reps)
                     for m in dict.fromkeys(r["mode"] for r in parked):

@@ -4,7 +4,8 @@
 # Measuring a board's scan timing
 
 A scan stop's times are defaults that each board sets from a measurement on the SDR bench. This page is how to measure
-them for a board. The scan itself is in [radio-features.md](../spec/radio-features.md) 2.
+them for a board: a step of every radio's bring-up ([Adding a Radio](adding-a-radio.md#bring-up-order)), and the
+`scan_timing` row of its checklist (`tools/bringup.py list --radio <b>`). The scan itself is in [radio-features.md](../spec/radio-features.md) 2.
 
 ## The times
 
@@ -14,7 +15,7 @@ them for a board. The scan itself is in [radio-features.md](../spec/radio-featur
 | `RADIO_SCAN_DWELL_MS` | 150 | an empty stop, settle included: how long the scan listens before it moves on | every mode: the slowest sets it |
 | `RADIO_SCAN_FM_PROBE_MS` | 350 | a carrier on an FM channel that needs a tone: the wait for the tone decode | CTCSS, DCS |
 | `RADIO_SCAN_DMR_PROBE_MS` | 700 | a carrier on a DMR channel: the wait for sync and the call | DMR |
-| `RADIO_SCAN_AIR_PROBE_MS` | 700 | the same on P25 and NXDN | P25, NXDN |
+| `RADIO_SCAN_AIR_PROBE_MS` | 700 | the same on P25, NXDN and YSF | P25, NXDN, YSF |
 
 The defaults are in `core/radio/radio_sm.h` and `core/radio/scan.h`, each under `#ifndef`. A board sets its own in its
 `board.mk`:
@@ -49,8 +50,9 @@ the board's receiver decodes more slowly.
 
 ## Steps
 
-The bench, its frequencies and `--allow-rf` are as in [tests/hil/README.md](../../tests/hil/README.md). The radio's
-codeplug is backed up first and put back, and checked, at the end of every run.
+The bench, its frequencies and `--allow-rf` are as in [tests/hil/README.md](../../tests/hil/README.md). The bench
+zone and its channels are the harness's own entries, taken back at the end of every run
+([The HIL zone](../../tests/hil/README.md)): the user's zones and channels aren't touched.
 
 1. **Build and flash a bench build**: `make BOARD=<b> CONFIG_SCAN_BENCH=y`. It adds the bench hooks: the stop's times
    set live over the debug link (SCAN op 20, timing) and the view keys the tool reads, on the radio's own clock. A
@@ -77,6 +79,11 @@ codeplug is backed up first and put back, and checked, at the end of every run.
      leaves the dwell more of the stop).
    - **Check**: the recommended set, twice the calls.
 
+   A call the bench failed to send is sent again and never counted as a miss.
+
+   Three calls per set (`--reps`) is a coarse sieve: one call decides a set. Use 5 or more for the modes that matter
+   most, and let step 5 decide.
+
    About 2 to 3 hours for four modes. `results.jsonl` in `--out` keeps every set as it runs.
 3. **Read the result**: the table at the end gives, per time, the least that worked, the recommendation, the floor
    and the default; per mode, the calls caught, the share held on the first visit, the trip and the stops per second.
@@ -94,7 +101,8 @@ codeplug is backed up first and put back, and checked, at the end of every run.
    ```
 
    The zone's channels are the rig's transmit frequencies (`--tx-mhz`, or `tx_mhz` in the rig's file) in the bench's
-   span, the clear ones: at least one per mode, three each for a fair check.
+   span, the clear ones: at least two. With fewer than one per mode the modes take turns, a zone at a time. Record it
+   with `tools/bringup.py run --radio <b> --feature scan_timing -- <the same options>`.
 
    On a default build the scan is watched from `zone_pos` and `scan_phase` on the host's clock: catches, wrong stops
    and first visits are exact, the trip is to a poll (10 to 20 ms) and the stop rate is a lower bound.
@@ -113,7 +121,7 @@ State, from the runs above:
 
 | Option | |
 |---|---|
-| `--modes fm,ctcss,dmr,dmr_rpt,p25,nxdn` | the zone's modes in turn over its channels. P25 and NXDN need a valid codeplug settings area: a tag in an area the radio didn't have can't be taken back ([codeplug-settings.md](../spec/codeplug-settings.md) 6) |
+| `--modes fm,ctcss,dmr,dmr_rpt,p25,nxdn` | the zone's modes in turn over its channels. `ysf` too, with `--callsign` (its calls carry one). P25, NXDN and YSF need a valid codeplug settings area: a tag in an area the radio didn't have can't be taken back ([codeplug-settings.md](../spec/codeplug-settings.md) 6) |
 | `--test-modes` | key only these modes' channels |
 | `--set dwell=55,70,85` | run these sets as they are (the cartesian product of the lists), no search with `--no-descend` |
 | `--check` | the board's values, and the defaults beside them on a bench build; no search |
