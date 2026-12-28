@@ -27,6 +27,7 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    programming cable. The radio must be in USB serial mode, not USB network mode.
 2. Choose **Read from Radio**. The browser lists the radio's USB port and any programming cable; choose the radio's.
    The editor tells from the port which of the two it is.
+   If your cable isn't in the list, close the list and choose **Show All Serial Ports**.
    When the radio's DMR ID database would take 20 seconds or more to read (megabytes over the programming cable), the
    editor first says how long and asks whether to read it too. Skip it unless you want
    to edit the database or keep it in a saved file: a write then leaves the radio's database as it is. The
@@ -275,6 +276,7 @@ never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#y
 - a backup from the web installer (`.zip`) that includes the radio's data flash;
 - a dump of the radio's data flash. On a radio with NAND storage a dump can't be opened: use **Read from Radio**;
 - a qdmr codeplug (`.yaml`);
+- a codeplug saved by the OpenGD77 CPS (`.g77`);
 - a channel list saved by CHIRP (`.csv`), or a CHIRP image (`.img`) of a radio the editor can read;
 - CSV files, one table each, or a `.zip` of them;
 - the original firmware's codeplug, where the editor reads that radio's format: in an installer backup, a dump of the
@@ -287,6 +289,13 @@ contacts, RX group lists, the DMR ID, the radio name and the boot text. Afterwar
 scan lists and names that were shortened. A zone with an A and a B list becomes two zones, "Name A" and "Name B".
 Check the result before writing it to the radio. The radio's codeplug stays as it is until you write it. A CPS file
 the editor can't open yet can be converted with qdmr first (`dmrconf decode`), then opened as YAML.
+
+A `.g77` file is converted too: channels, zones, contacts, DTMF contacts, TG lists, APRS configurations, the DMR ID,
+the callsign and the boot text. FM Broadcast and AM channels outside the bands where RadioFoundry receives those modes
+are left out. So is the position masking of an APRS configuration, so beacons can give the exact position. The editor
+lists these, and the channels, IDs, tones and characters it couldn't keep. It doesn't list what it never converts: the
+VFOs, the boot picture and password, the band limits, the DTMF timing and DTMF contacts without digits. It refuses a
+file that holds other values it can't read.
 
 **Save** writes a codeplug file, a qdmr codeplug (`.yaml`), a CHIRP channel list (`.csv`), the open table as CSV, every table as a `.zip` of CSV files,
 or `codeplug.bin` for USB network mode. Every save but `codeplug.bin` is named after the codeplug with the date and time

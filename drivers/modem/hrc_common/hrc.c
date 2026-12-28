@@ -20,7 +20,7 @@ void hrc_attach(hrc_t *dev, const hrc_bus_t *bus, const hrc_chip_t *chip)
 static uint8_t page_of(const hrc_t *dev, uint8_t page)
 {
 	page &= 7u;
-	return page == HRC_PAGE_SYS ? dev->chip->cfg_page : page;
+	return page == HRC_PAGE_SYS ? hrc_chip(dev)->cfg_page : page;
 }
 
 bool hrc_write(hrc_t *dev, uint8_t page, uint8_t reg, uint8_t val)
@@ -63,7 +63,7 @@ bool hrc_ram(hrc_t *dev, uint8_t page, uint16_t addr, uint8_t *buf, uint16_t len
 
 bool hrc_set_dmr_id(hrc_t *dev, uint32_t id)
 {
-	bool low_first = dev->chip->id_low_first;
+	bool low_first = hrc_chip(dev)->id_low_first;
 	bool ok = hrc_write(dev, HRC_PAGE_SYS, 0x14, (uint8_t)(low_first ? id : id >> 16));
 	ok &= hrc_write(dev, HRC_PAGE_SYS, 0x15, (uint8_t)(id >> 8));
 	ok &= hrc_write(dev, HRC_PAGE_SYS, 0x16, (uint8_t)(low_first ? id >> 16 : id));
@@ -79,7 +79,7 @@ bool hrc_set_mod_gain(hrc_t *dev, uint8_t mod2, uint8_t mod1)
 
 bool hrc_set_mic_gain(hrc_t *dev, uint8_t gain)
 {
-	return dev->chip->set_mic_gain(dev, gain);
+	return hrc_chip(dev)->set_mic_gain(dev, gain);
 }
 
 bool hrc_mic(hrc_t *dev, bool on)

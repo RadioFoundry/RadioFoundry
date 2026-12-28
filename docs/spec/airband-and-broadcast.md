@@ -33,14 +33,15 @@ audio path, open questions, bring-up checks) are on its hardware and bring-up pa
 
 ### 3.1 Representation: derived from the frequency, codeplug unchanged
 
-The open-firmware CPS codeplug has no AM modulation, and RadioFoundry keeps the standard format as long as possible. So AM is not
-stored: **an FM channel or the VFO tuned inside 108-137 MHz is received in AM** on a radio that can. This is how
-most radios with an air band behave, it needs no CPS change, and qdmr can program air channels today (as FM
-channels in that range). The band is an ITU allocation, the same everywhere, so the range is a core constant
+The open-firmware CPS codeplug has a channel mode for AM and one for broadcast FM
+([open-firmware-cps.md](open-firmware-cps.md) 7.3.3), but RadioFoundry doesn't use them: it reads both as FM and stores
+FM. **An FM channel or the VFO tuned inside 108-137 MHz is received in AM** on a radio that can. This is how
+most radios with an air band behave, it needs no mode set in the codeplug, and qdmr can program air channels today (as
+FM channels in that range). The band is an ITU allocation, the same everywhere, so the range is a core constant
 (`RADIO_AM_LO_HZ` / `RADIO_AM_HI_HZ` in `core/radio/radio_am.h`), not a board value. A DMR channel in the range is
 received in AM too: `tune()` sets `view.ch.mode` to FM in the air band and the broadcast range (`radio_listen_band()` in
-`core/radio/radio_bands.h`), the VFO's own mode with it, and RREQ_MODE refuses DMR there. The codeplug keeps the stored mode. Against a stored AM flag: it would need the native codeplug first, and an AM
-channel outside the air band has no use on these radios.
+`core/radio/radio_bands.h`), the VFO's own mode with it, and RREQ_MODE refuses DMR there. The codeplug keeps
+the stored mode. Against using the stored mode: an AM channel outside the air band has no use on these radios.
 
 The Codeplug Editor follows the same rule (`listenBand()` in `site/static/js/codeplug/model.js`, with the air band and
 65-108 MHz for broadcast): a channel with its RX frequency in either band is RX Only with TX on RX, whether RX was
