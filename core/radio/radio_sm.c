@@ -11058,6 +11058,7 @@ static int16_t rssi_service(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
+	st.held = false;	// a board that always reads the receiver leaves it
 #if CONFIG_SYNTH_LOCK
 	st.unlocked = false;	// a board that can't tell leaves it
 #endif
@@ -11158,8 +11159,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		st.noise = UINT8_MAX;
 	}
 #if CONFIG_DMR
-	if (sm->dmr_running && own_rx && !RFOUNDRY_PACKET_MODEM) {	// those boards can be deaf while keyed
-		dmr_call_rf(st.rssi_dbm > RADIO_DMR_SQL_L1_DBM, now_ms);
+	if (sm->dmr_running && !RFOUNDRY_PACKET_MODEM) {	// those boards can be deaf while keyed
+		dmr_call_rf(st.held || !own_rx ? DMR_CALL_RF_UNKNOWN :
+			    st.rssi_dbm > RADIO_DMR_SQL_L1_DBM ? DMR_CALL_RF_SIGNAL : DMR_CALL_RF_NONE, now_ms);
 	}
 #endif
 	int16_t level = rssi_service(sm, st.rssi_dbm, now_ms);	// the receiver's, whatever channel it is on

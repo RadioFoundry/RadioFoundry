@@ -76,7 +76,8 @@ narrows it when a zone mixes sites with other channels. When the native codeplug
 ## 3. What the radio measures
 
 - **Site heard**: `dmr_call_view()->repeater_up`: a burst with BS sync and the channel's color code within the last
-  300 ms (`DMR_CALL_REPEATER_HOLD_MS`). Bursts with another color code are dropped by the call stack before they
+  300 ms (`DMR_CALL_REPEATER_HOLD_MS`), or 120 ms once its signal is gone
+  ([dmr-modem.md](dmr-modem.md) 2.7). Bursts with another color code are dropped by the call stack before they
   count, so a co-channel repeater with another color code is never taken for ours.
 - **Signal**: `hal_radio_t.status().rssi_dbm`, read every poll (25 ms) while the site is heard. The board picks the
   source: the receiver's RSSI, not the DMR modem's.

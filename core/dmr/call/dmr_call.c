@@ -164,8 +164,10 @@ static struct {
 
 	// repeater outbound
 	uint32_t rpt_last_ms;
-	bool rf_read;		// readings of the signal since we receive here (dmr_call_rf): ...
-	uint32_t rf_start_ms, rf_last_ms, rf_ms;	// ... the first, the last, and the last one with a signal
+	bool rf_read;		// the signal's strength was read since we receive here (dmr_call_rf): first at rf_start_ms
+	bool rf_heard;		// ... with a signal, last at rf_heard_ms
+	bool rf_none;		// no signal since rf_none_ms
+	uint32_t rf_start_ms, rf_heard_ms, rf_none_ms;
 	uint32_t rpt_other_ms;	// another system's outbound: a burst with base station sync and another color code
 	bool rpt_seen;
 	bool rpt_other;		// ... heard since our repeater's last burst (rpt_other_ms)
@@ -1709,16 +1711,23 @@ static void tx_deny(uint8_t err)
 }
 
 // No signal for T_ChMonTo: no activity on the channel (ETSI TS 102 361-1 5.2.1.1)
-static bool rf_quiet(void)
+static bool rf_quiet(uint32_t now)
 {
-	return s.rf_read && s.rf_last_ms - s.rf_ms >= DMR_CALL_RF_QUIET_MS;
+	return s.rf_none && elapsed(now, s.rf_none_ms, true, DMR_CALL_RF_QUIET_MS);
 }
 
-// A repeater sends without gaps, so no signal means it dropped. A burst just heard outweighs the reading: it can be too
-// weak for the threshold
+// A repeater sends without gaps, so its signal gone means it dropped. Not one whose bursts came without a signal: it is
+// too weak for the threshold, and only its bursts tell
+static bool rpt_signal_gone(uint32_t now)
+{
+	return rf_quiet(now) && s.rf_heard && (int32_t)(s.rpt_last_ms - s.rf_heard_ms) <= DMR_CALL_RF_QUIET_MS;
+}
+
 static bool repeater_up(uint32_t now)
 {
-	return s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, rf_quiet() ? DMR_CALL_RPT_WEAK_MS : DMR_CALL_REPEATER_HOLD_MS);
+	uint32_t hold = rpt_signal_gone(now) ? DMR_CALL_RPT_GONE_MS : DMR_CALL_REPEATER_HOLD_MS;
+
+	return s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, hold);
 }
 
 // Our own over echoed by the repeater (the voice restarted after it dropped under us) doesn't make the channel busy
@@ -2096,7 +2105,9 @@ static bool tx_rewake(uint32_t now)
 		return false;
 	s.rewoken = true;
 	s.drop_wait = false;
-	if (!dropped)
+	if (dropped)
+		s.wake_tries = 0;	// our over was on the air, so that access was granted: this one counts from the start
+	else
 		source_end();
 	s.rpt_seen = false;
 	tick_alt = 0;
@@ -2166,7 +2177,7 @@ static bool access_repeater_up(uint32_t now)
 // T_ChSyncTo to find its sync (ETSI TS 102 361-1 5.2.1.1, 5.2.2.2.1)
 static bool rf_unknown(uint32_t now)
 {
-	return s.rf_read && !rf_quiet() && !elapsed(now, s.rf_start_ms, true, DMR_CALL_SYNC_MS);
+	return s.rf_read && !rf_quiet(now) && !elapsed(now, s.rf_start_ms, true, DMR_CALL_SYNC_MS);
 }
 
 static void permit_begin(uint32_t now)
@@ -2188,6 +2199,11 @@ static void tx_access(uint32_t now)
 		} else if (!slot_unverified(now)) {
 			tx_start_data(now);
 		}
+		return;
+	}
+	if (!s.ptt && (voice_channel_busy(now) || access_repeater_up(now))) {
+		s.tx = TX_NONE;		// a short press that waited for rf_unknown: the repeater is up, nothing more to send
+		s.dirty = true;
 		return;
 	}
 	if (voice_channel_busy(now)) {
@@ -2336,6 +2352,8 @@ static void tx_ptt_released(void)
 	case TX_ACCESS:
 		if (s.data_active)
 			break;	// a burst list waiting for its slot, not PTT's: it goes on
+		if (s.cfg.rmo && !access_repeater_up(s.now) && rf_unknown(s.now))
+			break;	// a short press still wakes the repeater (below), once we know that it is down
 		/* fall through */
 	case TX_PERMIT:
 	case TX_DENIED:
@@ -2443,12 +2461,10 @@ static void tx_poll(uint32_t now)
 		// modem's own timeout (longer than a short key-up). Later than under the over: after our wake-up the
 		// HR_C5000 at times hears nothing of a repeater that is up until the modem searches again (every 270 ms), and
 		// woken again at 240 ms, the repeater that had answered got a second wake-up and our voice came 0.7 s late
-		if (s.cfg.rmo && s.started == 0 && !s.rewoken && s.ptt && rf_quiet() && !repeater_up(now)) {
-			s.modem->tx_abort();	// it dropped as we keyed: woken at DMR_EV_TX_DONE (tx_rewake)
-			break;
-		}
-		if (s.tx_listening && s.started == 0 && !s.rewoken && s.ptt &&
-		    elapsed(now, s.tx_heard_ms, true, DMR_CALL_TX_START_DROP_MS)) {
+		// Its signal gone tells the drop sooner
+		if (s.cfg.rmo && s.started == 0 && !s.rewoken && s.ptt &&
+		    ((s.tx_listening && elapsed(now, s.tx_heard_ms, true, DMR_CALL_TX_START_DROP_MS)) ||
+		     (rpt_signal_gone(now) && !repeater_up(now)))) {
 			stats.tx_rpt_drops++;
 			s.modem->tx_abort();
 			if (tx_rewake(now))
@@ -2722,7 +2738,7 @@ void dmr_call_moved(void)
 {
 	// The call heard there ends now, in the view too: the same color code and slot here aren't that call
 	rx_end(s.now);
-	s.rf_read = false;
+	s.rf_read = s.rf_heard = s.rf_none = false;
 	s.rx_left = true;
 	s.pi_pending = false;
 	le_reset();	// nor is a burst held there the first half of a pair here
@@ -2830,7 +2846,7 @@ bool dmr_call_start(void)
 	if (!s.modem->start(&mc, on_event, NULL))
 		return false;
 	s.running = true;
-	s.rf_read = false;
+	s.rf_read = s.rf_heard = s.rf_none = false;
 	s.mc = mc;
 	s.mc_ok = true;
 	s.modem->set_cc_filter(modem_cc_filter());
@@ -2965,16 +2981,24 @@ static void ptt_check(uint32_t now_ms)
 	}
 }
 
-void dmr_call_rf(bool on, uint32_t now_ms)
+void dmr_call_rf(dmr_call_rf_t rf, uint32_t now_ms)
 {
+	if (rf == DMR_CALL_RF_UNKNOWN || (transmitting() && s.started != 0)) {
+		s.rf_none = false;	// the quiet is counted from the next reading
+		return;
+	}
 	if (!s.rf_read) {
 		s.rf_read = true;
-		s.rf_start_ms = s.rf_ms = now_ms;
+		s.rf_start_ms = now_ms;
 	}
-	// On the air the reading isn't the channel's, and after a pause the quiet is counted from the start
-	if (on || (transmitting() && s.started != 0) || now_ms - s.rf_last_ms > DMR_CALL_RPT_WEAK_MS)
-		s.rf_ms = now_ms;
-	s.rf_last_ms = now_ms;
+	if (rf == DMR_CALL_RF_SIGNAL) {
+		s.rf_heard = true;
+		s.rf_heard_ms = now_ms;
+		s.rf_none = false;
+	} else if (!s.rf_none) {
+		s.rf_none = true;
+		s.rf_none_ms = now_ms;
+	}
 }
 
 void dmr_call_poll(uint32_t now_ms)

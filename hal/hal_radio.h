@@ -33,6 +33,7 @@ typedef struct {
 	bool carrier;		// the chip's own squelch says carrier (if it has one)
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
 	bool unlocked;		// the receiver's synthesizer has no lock in receive (false where the board can't tell; the core debounces)
+	bool held;		// not a reading of the receive channel now: the last one kept, or the RF is on the transmit side
 } radio_status_t;
 
 // hal_radio_t.speaker_outputs / speaker_select: a speaker the radio has besides the one in its body, which the user

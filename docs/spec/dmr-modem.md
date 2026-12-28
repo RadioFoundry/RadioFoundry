@@ -334,12 +334,13 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 
   | On the channel | The repeater |
   |---|---|
-  | No signal for 40 ms (`T_ChMonTo`), and no burst of its for 120 ms (one too weak for the threshold is still decoded) | Down: woken at once, also when it drops while an aligned start waits for its slot |
-  | A signal, no burst of its for 300 ms | Down |
-  | A signal, receiving here for less than 390 ms (`T_ChSyncTo`), none of its bursts yet | Not known: the key-up waits for the sync |
+  | Its signal gone for 40 ms (`T_ChMonTo`), and no burst of its for 120 ms | Down: woken at once, also when it drops while an aligned start waits for its slot |
+  | No burst of its for 300 ms, whatever the signal | Down. The only rule for a repeater too weak for the threshold, whose bursts still decode |
+  | A signal, receiving here for less than 390 ms (`T_ChSyncTo`), none of its bursts yet | Not known: the key-up waits for the sync. A PTT let go meanwhile still sends the wake-up if one is needed |
 
-  A board that can't read the strength while a start waits (its reading stays the last one), or gives no readings (a
-  packet modem), knows a drop from the bursts alone.
+  A board whose reading isn't the receive channel's while a start waits (the last one kept, or the RF already on the
+  transmit side) says so (`radio_status_t.held`), and then only the bursts tell a drop. A packet modem's board gives no
+  readings.
 - An aligned start waits at most 720 ms for its slot (`T_TxCCSlot`, F.1), in the modem's driver.
 - Send a BS_Dwn_Act CSBK (CSBKO 0x38, LB=1, FID 0, BS address 0 = any, source = own ID). Octets: B8 00 00 00 00 00 00
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
@@ -386,7 +387,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - A voice start through a repeater that the modem gives up before its first burst (`DMR_EV_TX_REJECTED` or
   `DMR_EV_TX_DONE` with nothing sent: no slot timing to align to) wakes the repeater again instead of being refused:
   once per key-up, and only while PTT is held, with the attempts it has left (the count starts at the key-up,
-  TS 102 361-1 5.2.2.2). A second such start is refused. The
+  TS 102 361-1 5.2.2.2). A repeater that drops under an over already on the air gets the whole count. A second such start is refused. The
   refused start's own `DMR_EV_TX_DONE` comes after its rejection, so a wake-up waits for its CSBK's
   `DMR_EV_TX_SLOT_STARTED` before taking a `DMR_EV_TX_DONE` as its own.
 - Where the modem reports the repeater's bursts (received, or heard between ours), only those say it is up; its slot

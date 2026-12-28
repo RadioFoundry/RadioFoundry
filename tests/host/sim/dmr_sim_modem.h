@@ -69,7 +69,7 @@ typedef struct {
 	bool held_slot_numbers;	// while transmitting, ticks carry slot numbers from the modem's own timing, repeater or
 				// not (the HR_C6000 engine keeps the timing it last had)
 	bool align_needs_repeater;	// an aligned start waits for repeater ticks; DMR_EV_TX_REJECTED, then
-					// DMR_EV_TX_DONE, after 50 slots
+					// DMR_EV_TX_DONE, after 24 slots
 	bool listen_bursts;	// the repeater's idle bursts heard while transmitting too: after tx_listen, in the slots
 				// between ours
 	bool ticks_only;	// repeater: its slot numbers but none of its bursts (a modem's slot labels from noise, issue 721)
