@@ -1441,8 +1441,9 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 		e->slot_lc[me].other_reads = 0;
 	}
 	// Neither call's: with one call it is that slot's next talker (no header, a terminator missed). Voice on the other
-	// slot is a second call even before its LC is known
-	if (!slot_lc_live(e, other) && !(open && voice_lately(e, (uint8_t)(e->tick & 1u)))) {
+	// slot is a second call even before its LC is known (a repeater's: in direct mode the slot numbers are guesses)
+	bool second = e->last_rx_sync == DMR_SYNC_BS && voice_lately(e, (uint8_t)(e->tick & 1u));
+	if (!slot_lc_live(e, other) && !(open && second)) {
 		return true;
 	}
 	// This slot's call goes on: its talker can't change without a gap, and a locked slot never sees the other's voice,
@@ -1768,8 +1769,10 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		// Page 2 can turn to that one, so only this slot's own F names its call. (A restart closes that slot's
 		// superframe, not its tick.) With the slot not known yet, the voice may also be this call's own from before
 		// a restart that moved it to the other tick: its LC then comes up to a superframe later
-		bool unnamed = e->look_ts != 0 && voice_lately(e, (uint8_t)(tick & 1u)) &&
-			       ((ts != 1 && ts != 2) || ((e->look_ts & ts) != 0 && !slot_lc_open(e, 2 - ts)));
+		// Through a repeater the slot numbers are real: with both calls joined midway, each is named by its own F too
+		bool unnamed = voice_lately(e, (uint8_t)(tick & 1u)) &&
+			       (ts != 1 && ts != 2 ? e->look_ts != 0
+						   : (bs || (e->look_ts & ts) != 0) && !slot_lc_open(e, 2 - ts));
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
 		// The receive tap gives the slot's own embedded LC first (the HR_C5000's tick reads, emb_tap_read on the
 		// HR_C6000); page 2 below serves a superframe whose tap LC was lost
@@ -1844,10 +1847,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (b->lc_valid) {
 			b->lc_bad = false;
 		}
-		// Page 2 shows only the LC of the call talking on the other slot: it may not be this one's
+		// Page 2 shows only the LC of the call talking on the other slot, or that one has no name yet: it may not be this
+		// one's
 		bool adopted = b->lc_valid && tap != DMR_EMB_LC && (ts == 1 || ts == 2) && !slot_lc_open(e, ts - 1) &&
-			       voice_lately(e, (uint8_t)(tick & 1u)) && slot_lc_live(e, 2 - ts) &&
-			       memcmp(b->lc, e->slot_lc[2 - ts].lc, sizeof(b->lc)) == 0;
+			       voice_lately(e, (uint8_t)(tick & 1u)) &&
+			       (slot_lc_live(e, 2 - ts) ? memcmp(b->lc, e->slot_lc[2 - ts].lc, sizeof(b->lc)) == 0 : bs);
 		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
 		if (adopted) {
 			// Handed over, but the look goes on: this slot's own LC may still come

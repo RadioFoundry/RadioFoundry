@@ -1275,6 +1275,41 @@ static void test_monitor_second_call(void)
 	page2_lc = NULL;
 }
 
+// Two calls, one on each slot, both joined in voice at every pair of points of their superframes with digital monitor on:
+// the one that plays is never left under the other's caller
+static struct {
+	unsigned at[2];
+} joined;
+
+static air_burst_t two_calls(int ts, unsigned frame)
+{
+	return (air_burst_t){ DMR_BURST_VOICE, frame + joined.at[ts - 1], ts == 1 ? call_lc : other_lc };
+}
+
+static void test_monitor_join_two(void)
+{
+	unsigned heard = 0;
+	for (unsigned i = 0; i < 2 * 2 * 6 * 6; i++) {
+		post_access = (i & 1u) != 0;
+		joined.at[0] = i / 4 % 6;
+		joined.at[1] = i / 24;
+		repeater_channel((int)(i >> 1 & 1u) + 1, true);
+		air.burst = two_calls;
+		repeater_slots(200, true);
+		const dmr_call_view_t *v = dmr_call_view();
+		heard += sk.begins != 0;
+		if (sk.begins != 0 && v->caller.src != (v->rx_ts == 1 ? 0x234567u : 0x112233u)) {
+			printf("FAIL two calls joined at %u and %u, interrupt %d: TS%d from %06X\n", joined.at[0], joined.at[1],
+			       post_access, v->rx_ts, (unsigned)v->caller.src);
+			failures++;
+		}
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+	post_access = false;
+	CHECK(heard >= 135);
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -1292,6 +1327,7 @@ int main(void)
 	test_long_over();
 	test_over_other_busy();
 	test_monitor_second_call();
+	test_monitor_join_two();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);
 		return 1;
