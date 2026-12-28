@@ -15147,6 +15147,17 @@ static void test_t3_phone_call(void)
 	CHECK(sm.view.t3.in_private);
 	req(RREQ_PTT, 0);
 	run(1000);
+	// The far end talks: the gateway's voice to the radio, in the call it made, plays and names the number
+	burst_ts = 2;
+	hear_call(false, T3_OWN, T3_ID_PSTNI, 2, 2, false);
+	CHECK(sm.view.state == RS_RX && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.call.src_name, "*43") == 0);
+	uint8_t lc[9];
+	mk_lc(lc, false, T3_OWN, T3_ID_PSTNI);
+	burst_lc(lc, 2, true);
+	burst_ts = 0;
+	run(500);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_RX);
 	unsigned maints = t3_sent(T3_OP_P_MAINT);
 	req(RREQ_T3, RADIO_T3_END);
 	run(600);
