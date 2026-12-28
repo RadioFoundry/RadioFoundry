@@ -3552,6 +3552,9 @@ static void test_dmr_carrier(void)
 	sct_dmr_poll(1070);
 	sct_dmr_carrier(2);
 	sct_dmr_carrier(0);
+	// ... counted from the board's reading, not from what the chip reports: that is a repeater role's (HAL_VF_REPEAT)
+	const uint8_t csbk[] = { SCT_F_DMR_CC, 1, SCT_F_DATA_FRAME, DMR_BURST_CSBK, 10, 0xBD, 0, 0x80, 1, 0, 0, 91, 0x2F, 0x52, 0x77 };
+	chip_packet(csbk, sizeof(csbk), 0x30, 1200);
 	sct_dmr_poll(1070 + SCT_DMR_CR_HOLD_MS - 10);
 	CHECK(nsent == 5);
 	sct_dmr_poll(1070 + SCT_DMR_CR_HOLD_MS);

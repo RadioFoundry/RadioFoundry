@@ -105,6 +105,12 @@ typedef struct {
 	const sct_field_t *rec_fields;
 	const sct_field_t *rec_end_fields;
 	uint8_t rec_field_count;
+	// Optional: codec writes for HAL_VF_REPEAT, sent at its start, and their undo at the stop, codec_repeat_count of
+	// each. In full duplex the chip's left output plays the received voice and the right one carries the modulation
+	// (the datasheet, 5.1): an output of the left that reaches the RF chip's modulation is muted
+	const sct_codec_write_t *codec_repeat;
+	const sct_codec_write_t *codec_repeat_end;
+	uint8_t codec_repeat_count;
 	// Optional: codec writes sent at each start, after the start packet: a codec setting the chip's own set-up
 	// doesn't make, such as a filter with less delay (modem-sct.md 5)
 	const sct_codec_write_t *codec_start;
