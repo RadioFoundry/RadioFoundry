@@ -177,7 +177,7 @@ export function stockAnytone({ zones = [], channels = {}, lists = [], contacts =
 		bcdBe(r, 4, (c.offset || 0) / 10);
 		r[8] = (c.type || 0) | (c.power ?? 2) << 2 | (c.wide ? 1 : 0) << 4 | (c.dir || 0) << 6;
 		const ct = (t) => (t ? CTCSS.indexOf(Math.round(t * 10)) : 0);
-		r[9] = (c.rxTone ? 1 : 0) | (c.txTone ? 1 : 0) << 2 | (c.rxOnly ? 0x20 : 0);
+		r[9] = (c.rxTone ? 1 : 0) | (c.txTone ? 1 : 0) << 2 | (c.reverse ? 0x10 : 0) | (c.rxOnly ? 0x20 : 0) | (c.talkaround ? 0x80 : 0);
 		r[0xA] = ct(c.txTone);
 		r[0xB] = ct(c.rxTone);
 		le(r, 0x14, c.contact ?? 0, 4);
