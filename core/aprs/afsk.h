@@ -30,7 +30,7 @@
 typedef struct {
 	uint32_t rate;
 	uint32_t phase;		// oscillator phase, 2^32 = one turn
-	uint32_t sample;	// samples produced
+	uint32_t frac;		// where in the bit the next sample is, in 1/rate of a bit
 	uint32_t bit;		// tone bits done
 	uint16_t mark_q12;	// the mark tone's amplitude over the space tone's, Q12 (0: the same)
 } afsk_mod_t;

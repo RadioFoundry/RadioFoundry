@@ -192,8 +192,8 @@ python3 tools/cjkfont.py --font /path/to/NotoSansSC-VF.ttf --weight 500 \
 
 `--chars-file` adds the characters from the reviewed name list without pulling in GB2312 level 1. Lines beginning
 with `#` are comments. `--out-c-names` splits that list out: `--out-c` keeps only the catalog's characters, and the
-second file gets the ones the catalog lacks, guarded by `!CONFIG_CJK_FONT_FLASH` so a board with the data flash face
-does not compile it. The header records the font file's SHA-256: a different hash means a different font file, so
+second file gets the ones the catalog lacks, guarded by `CONFIG_LANG_ZH && !CONFIG_CJK_FONT_FLASH` so a board with
+the data flash face does not compile it, and a build without Chinese compiles neither table. The header records the font file's SHA-256: a different hash means a different font file, so
 say which one you used in the pull request. `--weight` picks a variable font's axis. A different Pillow can render
 slightly different bytes; commit the table it wrote.
 

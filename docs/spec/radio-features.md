@@ -174,8 +174,8 @@ so (the debug link's `dual.both`).
 
 | Event | What happens |
 |---|---|
-| Start, a new pair, a new selection | The second receiver gets the channel not selected: its frequency, mode, bandwidth, RX tone and the squelch level; DMR: color code, timeslot, our ID, the talk group and the RX group list's groups (up to 16). The main receiver tunes the selected one |
-| Its settings change (a codeplug edit, the squelch) | Sent again every 2 s; the link drops repeats |
+| Start, a new pair, a new selection | The second receiver gets the channel not selected: its frequency, mode, bandwidth, RX tone and squelch level (the channel's own, else the radio's default; not a change for now); DMR: color code, timeslot, our ID, the talk group and the RX group list's groups (up to 16). The main receiver tunes the selected one |
+| Its settings change (a codeplug edit, the default squelch) | Sent again every 2 s; the link drops repeats |
 | Audio | The selected channel's always wins. The second receiver has the speaker only while the main one plays nothing (FM squelch closed, no DMR call) and the radio isn't transmitting |
 | PTT | On the selected channel, where the main receiver already is. The second receiver keeps listening; its audio is muted while the radio transmits |
 | It only senses its channel (`rx2_status_t.sense`: a DMR channel on a board with one DMR decoder) | It reports a carrier there as `active`. While the selected channel is quiet (no signal or call, no DMR reply window, monitor off), a carrier there moves the main receiver to it to decode: a look, which runs as on one receiver (2.1): the scan holds the call and waits after it, then the main receiver goes back. The board can make the move without a retune (the DMR decoder switched to the second receiver's signal). A look that found no call for us is repeated only after the carrier drops or 5 s. During a look the main receiver doesn't look back at the selected channel |
@@ -1031,11 +1031,11 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 
 | Rule | Detail |
 |---|---|
-| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. |
+| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. A radio with no VFO and no menu lists its ranges without `rx_ext_count`: always in force, since only a channel programmed there tunes there. |
 | Table | Everything that reads the bands uses `board_bands()` and `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
 | Variants | A board whose hardware variants lock over different ranges builds with `BOARD_BANDS_ALT` and defines `board_bands()` itself: one table per variant, all of `band_count` entries, picked once start-up knows the variant. |
 | Transmit | Never: `board_in_band(hz, true)` skips the entries, so PTT gives `TXDENY_BAND`. |
-| Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
+| Modes | Every mode the radio receives. Only the air and broadcast bands are limited to AM and FM ([airband-and-broadcast.md](airband-and-broadcast.md)). |
 | Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune (6.2.2). |
 
 A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.

@@ -382,7 +382,7 @@ static void air_ev(fake_air_t *p, uint8_t kind, const air_chunk_t *c)
 // A P25 trunked site around the radio (test_p25_trunk): its control channel on cc_hz, and the far radio's voice
 // heard only on voice_hz. On any other frequency the receiver hears noise
 static struct {
-	bool on;
+	bool on, preempt;
 	uint32_t cc_hz, voice_hz;
 	bool regroup_grant;
 	uint16_t grant_tg, grant_ch;	// a group voice grant sent, 0: none
@@ -706,6 +706,12 @@ static struct {
 	uint8_t v[96];		// a system record is CODEPLUG_SYS_HDR + its block
 } kv_t3[KV_T3_MAX];
 static uint8_t kv_t3_n;
+// A channel's tag written as the real codeplug writes it (cp_tags_follow): codeplug_set_channel has the tag follow
+// the record, the tag layer's own writes are stored, and the radio core runs when a write lets go of the storage lock
+// with nobody else holding it: its task, which saw codeplug_serial() move during the write, reads the channel then
+static bool cp_tags_follow;
+static int lock_depth;
+static void cp_radio_runs(void);
 static void kv_t3_set(uint16_t key, const void *v, uint8_t len)
 {
 	uint8_t i = 0;
@@ -777,6 +783,20 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 // One set: the ARS server as a u32, a tone as one byte
 static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 {
+	if (cp_tags_follow && key >= CODEPLUG_KEY_CH_TAG && key < CODEPLUG_KEY_CH_TAG + CODEPLUG_CHANNELS_MAX) {
+		// From the front (CODEPLUG_KV_HEAD): the bytes after it stay
+		uint8_t rec[sizeof kv_t3[0].v] = { 0 };
+		bool head = (len & CODEPLUG_KV_HEAD) != 0;
+		int have = head ? codeplug_kv_get(key, rec, sizeof rec) : 0;
+		len &= (uint16_t)~CODEPLUG_KV_HEAD;
+		if (len > sizeof rec) {
+			return false;
+		}
+		memcpy(rec, v, len);
+		kv_t3_set(key, rec, (uint8_t)(have > (int)len ? have : (int)len));
+		cp_radio_runs();
+		return true;
+	}
 	if (kv_is_sig(key)) {
 		// A record is set from the front (CODEPLUG_KV_HEAD): the bytes after it stay
 		int e = key - CODEPLUG_KEY_SIG_BEGIN;
@@ -807,8 +827,8 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	return true;
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
-// The tag layer's writes (codeplug_tag.c): none in these tests
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
+// The tag layer's writes (codeplug_tag.c): none in these tests but a channel's tag under cp_tags_follow
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { return cp_tags_follow && kv_set(key, value, len); }
 bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
@@ -1039,9 +1059,9 @@ static void rx_signal(uint8_t noise, bool tone_ok)
 	hw.st.rssi_dbm = noise < 50 ? -80 : -125;
 }
 
-void storage_lock(void) {}
+void storage_lock(void) { lock_depth++; }
 bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why) { (void)sys; (void)mode; (void)why; return false; }
-void storage_unlock(void) {}
+void storage_unlock(void) { lock_depth--; }
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 
@@ -2280,6 +2300,14 @@ static void test_tone_lists(void)
 static int16_t burst_rssi = -85;	// what the simulated modem reports per burst (0 = it doesn't)
 static bool rssi_alt;			// the fake radio's reading alternates strong / floor every 30 ms (TDMA)
 
+static void run(uint32_t ms);
+static void cp_radio_runs(void)
+{
+	if (cp_tags_follow && lock_depth == 0) {
+		run(50);
+	}
+}
+
 static void run(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += 5) {
@@ -3193,6 +3221,39 @@ static void test_dmr_data_ptt_held(void)
 	req(RREQ_ZONE_POS, 0);
 }
 
+// A conventional repeater channel on a trunked site's carrier, the CACH short LC naming it (docs/spec/dmr-modem.md
+// 1.7): PTT refused with its own reason and the deny tone, the arming released; data is refused too
+static void test_dmr_trunked_site(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = 433500000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	sim.repeater = true;
+	run(300);
+	CHECK(sm.view.dmr.rmo && sm.view.dmr.repeater_up && sm.view.data_deny == TXDENY_NONE);
+	uint32_t slc = ((uint32_t)DMR_SLCO_C_SYS_PARMS << 24) | 0x123456u;
+	sim_short_lc(slc, dmrShortLcCrc8(slc));
+	run(100);
+	CHECK(sm.view.data_deny == TXDENY_TRUNKED_SITE);
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	int off0 = hw.tx_off_calls;
+	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNKED_SITE && sim.tx_begins == 0);
+	CHECK(hw.tx_off_calls == off0 + 1 && !hw.keyed);
+	beep_get_stats(&b1);
+	CHECK(b1.played > b0.played && b1.last == BEEP_TX_DENY);	// not quiet like a busy channel: nothing to hear
+	req(RREQ_PTT, 0);
+	run(20);
+	CHECK(sm.view.state != RS_TX_DENIED);
+	sim.repeater = false;
+	chans[4].tx_hz = chans[4].rx_hz;
+	req(RREQ_ZONE_POS, 0);
+	run(600);
+}
+
 static void test_dmr_denied(void)
 {
 	// Polite access: a call on our slot and color code refuses PTT, and the arming is released
@@ -3501,6 +3562,15 @@ static void test_hotspot(void)
 	rx_signal(120, true);
 	poll_for(RADIO_POLL_MS);
 	CHECK(!sm.hs_carrier);
+	// It is judged by the radio's default squelch, not by the level of the channel the hotspot was started from
+	uint8_t level = sm.view.squelch;
+	sm.view.squelch = 9;
+	rx_signal((uint8_t)(radio_squelch_open_below(sm.base_squelch) - 1), true);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.hs_carrier);
+	sm.view.squelch = level;
+	rx_signal(120, true);
+	poll_for(RADIO_POLL_MS);
 
 	// Leave: disarmed, the channel back, the call stack has the modem again
 	req(RREQ_HS_LEAVE, 0);
@@ -4795,22 +4865,22 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs0);
 	int modes = hw.set_mode_calls;
 	uint32_t t0 = now;
-	// "AB": A .- (5 units), the character gap (3), B -... (9): 17 units, 1020 ms; key down 10 units, 600 ms
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	// "E5T": E . (1 unit), a character gap (3), 5 ..... (9), a gap (3), T - (3): 19 units, 1140 ms; key down 9, 540 ms
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	CHECK(mm_last[2] == MMDVM_ACK && mm_naks == 0);
 	CHECK(hw_mode == RADIO_MODE_FM && hw.set_mode_calls == modes + 1 && hw.tx_hz == 453625000 && tone.hz == 800);
 	CHECK(!sm.dmr_keyed && sm.cw_phase != 0 && hw.led[LED_RED]);
 	mm_cmd(MMDVM_GET_STATUS, NULL, 0);
 	CHECK(mm_last[2] == MMDVM_GET_STATUS && (mm_last[5] & MMDVM_STATUS_TX));	// the TX flag while it keys
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	CHECK(mm_last[2] == MMDVM_NAK);		// not idle meanwhile
-	hs_run(1500);
-	CHECK(tone.changes == 12);		// six elements
+	hs_run(1620);
+	CHECK(tone.changes == 14);		// seven elements
 	CHECK(tone.first_down_ms >= t0 + 150 && tone.first_down_ms <= t0 + 160);
-	CHECK(tone.last_up_ms - tone.first_down_ms >= 1010 && tone.last_up_ms - tone.first_down_ms <= 1030);
-	CHECK(tone.down_ms >= 590 && tone.down_ms <= 610);
+	CHECK(tone.last_up_ms - tone.first_down_ms >= 1130 && tone.last_up_ms - tone.first_down_ms <= 1150);
+	CHECK(tone.down_ms >= 530 && tone.down_ms <= 550);
 	radio_hs_cw_get_stats(&cs);
-	CHECK(cs.sent == cs0.sent + 1 && cs.wpm == 20 && !cs.active && cs.last_ms >= 1300 && cs.last_ms <= 1340);
+	CHECK(cs.sent == cs0.sent + 1 && cs.wpm == 20 && !cs.active && cs.last_ms >= 1420 && cs.last_ms <= 1460);
 	// Back: DMR mode (the modem set up again), the RX frequency, the keying armed, the TX flag clear
 	CHECK(hw_mode == RADIO_MODE_DMR && hw.set_mode_calls == modes + 2 && hw.rx_hz == 453625000 && sm.dmr_keyed);
 	CHECK(sm.cw_phase == 0 && tone.hz == 0 && !hw.led[LED_RED]);
@@ -4824,7 +4894,7 @@ static void test_hotspot_cwid(void)
 	CHECK(!sm.dmr_keyed);
 	int tx0 = hw.tx_calls;
 	radio_hs_cw_get_stats(&cs0);
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"AB", 2);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	hs_run(300);
 	radio_hs_cw_get_stats(&cs);
 	CHECK(hw.tx_calls == tx0 && tone.hz == 0 && sm.cw_phase == 0 && cs.sent == cs0.sent && !cs.active);
@@ -4837,7 +4907,7 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs0);
 
 	// Hotspot mode left in the middle of an ID: cut, counted as not sent
-	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST", 4);
+	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"TEST1", 5);
 	hs_run(300);
 	CHECK(sm.cw_phase != 0 && tone.hz == 800);
 	mmdvm_end();
@@ -4845,6 +4915,60 @@ static void test_hotspot_cwid(void)
 	radio_hs_cw_get_stats(&cs);
 	CHECK(cs.refused == cs0.refused + 1 && !cs.active && sm.cw_phase == 0 && tone.hz == 0 && !sm.hotspot);
 	CHECK(hw_mode == RADIO_MODE_DMR && sm.view.dmr.active);
+}
+
+// A hotspot whose host has gone silent (mmdvm_host_quiet: no time limit): nothing the radio does by itself or the user
+// asks for goes on air until hotspot mode ends
+static void test_hotspot_silent_host(void)
+{
+	hs_session_start();
+	radio_preempts = true;
+	mm_cmd(MMDVM_GET_VERSION, NULL, 0);
+	hs_configure();
+	hs_run(60000);
+	CHECK(sm.hotspot && hotspot_running() && mmdvm_host_quiet());
+	unsigned begins = sim.tx_begins, air = sim.air_count;
+	int tx = hw.tx_calls;
+
+	req(RREQ_PTT, 1);
+	hs_run(500);
+	CHECK(sm.view.tx_deny == TXDENY_HOTSPOT);
+	req(RREQ_PTT, 0);
+	hs_run(500);
+	req(RREQ_TONE_BURST, 1);
+	req(RREQ_TONE_BURST_KEY, 1);
+	hs_run(500);
+	req(RREQ_TONE_BURST_KEY, 0);
+	(void)dmr_emergency_start();	// its hot mic and alarm retries
+	hs_run(5000);
+	run(5000);
+	dmr_emergency_cancel();
+#if CONFIG_APRS
+	aprs_cfg_t c;
+
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
+	aprs_get_cfg(&c);
+	aprs_cfg_t c0 = c;
+	c.via = CONFIG_APRS_AFSK ? APRS_VIA_DMR : APRS_VIA_RF;
+	c.dmr_dst = 310999;
+	c.tx_on = true;
+	c.smart = false;
+	c.interval_s = 60;
+	aprs_set_cfg(&c, now);
+	run(200000);			// three intervals
+	(void)aprs_send_now();
+	run(5000);
+	aprs_set_cfg(&c0, now);
+#endif
+	req(RREQ_SCAN, 1);
+	req(RREQ_CH_STEP, 1);
+	hs_run(5000);
+	CHECK(sm.hotspot && hotspot_running());
+	CHECK(hw.tx_calls == tx && sim.tx_begins == begins && sim.air_count == air && tone.hz == 0);
+	mmdvm_end();
+	radio_pass();
+	run(200);
+	CHECK(!sm.hotspot && sm.view.state != RS_TX);
 }
 
 // The UI's on-the-fly DMR changes (temporary timeslot, color code and mode), hear all latched, the one-shot talk
@@ -5053,7 +5177,20 @@ static void test_ui_requests(void)
 // ---- The UI's service glue (core/ui/ui_svc_radio.c, ui_svc_storage.c, ui_svc_data.c) on the radio core: the
 // requests go straight into the state machine here instead of through radio_task.c's queue ----
 
-uint32_t hal_millis(void) { return now; }
+uint32_t hal_millis(void)
+{
+#if CONFIG_P25_TRUNK
+	if (site.preempt) {
+		// The provider finishes a control unit one millisecond after the radio task sampled the clock.
+		uint32_t sampled = now++;
+		site.preempt = false;
+		air_step1(0);
+		air_step1(0);
+		return sampled;
+	}
+#endif
+	return now;
+}
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
 uint32_t radio_view_serial(void) { return sm.serial; }
@@ -5197,6 +5334,29 @@ bool codeplug_set_channel(uint16_t n, const channel_t *ch)
 {
 	if (cp_write_fails || n < 1 || n > NCH) {
 		return false;
+	}
+	if (cp_tags_follow) {
+		// The record, then its tag (docs/spec/channel-modes.md 2.4), as codeplug.c
+		codeplug_tag_t tag;
+		bool safe;
+		uint8_t action = codeplug_tag_before_write(n, ch, used[n], chans[n].name, &tag, &safe);
+		chans[n] = *ch;
+		chans[n].kind = CODEPLUG_KIND_NONE;	// the record holds no kind: a reader has it from a live tag only
+		if (safe) {
+			chans[n].mode = RADIO_MODE_DMR;
+			chans[n].rx_only = true;
+		}
+		used[n] = true;
+		cp_writes++;
+		cp_serial++;
+		// codeplug.c writes the tag at once: the radio core gets the lock after that write, or after the record's
+		// when the tag has none
+		uint8_t kv0 = kv_serial;
+		bool ok = codeplug_tag_after_write(n, ch, action, &tag);
+		if (kv_serial == kv0) {
+			cp_radio_runs();
+		}
+		return ok;
 	}
 	chans[n] = *ch;
 	used[n] = true;
@@ -5784,6 +5944,35 @@ static void test_ui_glue(void)
 	CHECK(cp_writes == w + 1 && chans[4].timeslot == 2 && chans[4].color_code == 9 && !storage_job_busy());
 	run(100);			// the radio core re-reads the channel (codeplug serial)
 	CHECK(!sm.view.temporary && d->ts == 2 && d->cc == 9);
+	// The squelch: the radio's default on a channel without its own level, else the channel's, the default untouched
+	settings_t sq;
+	req(RREQ_SQUELCH, -1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	settings_read(&sq);
+	CHECK(chans[4].squelch == 0 && sq.squelch == RADIO_SQUELCH_DEFAULT - 1);
+	chans[4].squelch = 7;
+	reload_channel();
+	CHECK(sm.view.squelch == 7 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == 8 && ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	settings_read(&sq);
+	CHECK(chans[4].squelch == 8 && sq.squelch == RADIO_SQUELCH_DEFAULT - 1 && sm.view.squelch == 8 && !sm.view.temporary);
+	req(RREQ_SQUELCH, -8);		// open can't be stored: the loosest level
+	CHECK(sm.view.squelch == 0 && ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].squelch == 1 && sm.view.squelch == 1 && !sm.view.temporary);
+	// The default changed in the settings meanwhile: not on this channel
+	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, RADIO_SQUELCH_DEFAULT));
+	run(100);
+	CHECK(sm.base_squelch == RADIO_SQUELCH_DEFAULT && sm.view.squelch == 1);
+	chans[4].squelch = 0;
+	reload_channel();
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT);
 	chans[4].timeslot = 1;
 	chans[4].color_code = 2;
 	reload_channel();
@@ -10187,6 +10376,17 @@ static void test_p25_trunk(void)
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_nac=659\n") != NULL && strstr(buf, "p25.run.unit_id=4321\n") != NULL);
 
+	// A provider interrupt between sampling the clock and ticking the follower must not cause a false loss.
+	radio_p25_trunk_view_t before, after;
+	radio_p25_trunk_view(&before);
+	now += 4;	// The preemption advances the clock to the next 5 ms step.
+	site.preempt = true;
+	radio_p25_poll(&sm.view.p25);
+	CHECK(!site.preempt && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	run(150);
+	radio_p25_trunk_view(&after);
+	CHECK(after.v.cc_lost == before.v.cc_lost && after.v.blocks > before.v.blocks);
+
 	// A stray voice header on the control frequency, then signaling again without a terminator.
 	// No grant was followed, so it must never open the speaker or leave the radio showing a call.
 	site.on = false;
@@ -12646,6 +12846,19 @@ bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out)
 bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c)
 {
 	stored_ysf[number] = *c;
+	if (cp_tags_follow) {
+		// The two writes of ysf_codeplug.c: the stand-in record, then the tag with transmit allowed
+		channel_t base = *ch;
+		uint8_t blk[2] = { c->tx_dgid, c->rx_dgid };
+		codeplug_tag_t t = { .kind = CODEPLUG_KIND_YSF, .system = CODEPLUG_SYSTEM_NONE,
+				     .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
+		base.kind = CODEPLUG_KIND_YSF;
+		base.system = CODEPLUG_SYSTEM_NONE;
+		base.mode = RADIO_MODE_DMR;
+		base.rx_only = true;
+		return codeplug_set_channel(number, &base) && (codeplug_tag_rewrite(number, base.name, &t, blk, sizeof blk) ||
+							       codeplug_tag_write(number, base.name, &t, blk, sizeof blk));
+	}
 	return codeplug_set_channel(number, ch);
 }
 static char stored_ysf_call[YSF_CP_CALL_LEN + 1] = "N0CALL";	// the radio-wide record's callsign ("" none)
@@ -13120,8 +13333,75 @@ static void yfar_list(void)
 	run(1500);
 }
 
-// The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
-// channel don't take them
+// The channel in use written by the channel editor or by save to channel (a channel of a kind was receive only after
+// an edit until it was selected again). Its record and its tag are two writes and only the record's makes the radio
+// core read the channel again: reading between the two it kept the tag as the record's write left it, transmit not
+// allowed, or with no tag yet the stand-in, a receive-only DMR channel
+static void test_ysf_save_in_use(void)
+{
+	uint8_t tag[CODEPLUG_TAG_HDR] = { CODEPLUG_KIND_YSF, CODEPLUG_SYSTEM_NONE, 0, 0, CODEPLUG_TAG_TX };
+	ui_air_conv_t air;
+	channel_t ed;
+	uint16_t check;
+
+	setup_codeplug();
+	kv_t3_clear();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, true, 2);	// the stand-in under a live tag
+	check = codeplug_name_check(chans[3].name);
+	tag[2] = (uint8_t)check;
+	tag[3] = (uint8_t)(check >> 8);
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_CH_TAG + 3 - 1), tag, sizeof tag);
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && radio_ysf_running() && !sm.view.ch.rx_only);
+	// The editor's DG-ID on the stored channel
+	ed = sm.view.ch;
+	memset(&air, 0, sizeof air);
+	air.ysf = (ysf_chan_t){ .tx_dgid = 21, .rx_dgid = 0 };
+	cp_tags_follow = true;
+	CHECK(lock_depth == 0 && ui_svc_write_channel_air(3, &ed, 3, &air));
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && sm.view.ysf.tx_dgid == 21);
+	// A plain channel in YSF for now, saved: a stored YSF channel at once, not its stand-in
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_MODE, RADIO_MODE_YSF);
+	run(200);
+	ed = sm.view.ch;
+	CHECK(ed.kind == CODEPLUG_KIND_NONE && ed.mode == RADIO_MODE_YSF && !ed.rx_only && radio_ysf_running());
+	CHECK(ui_svc_write_channel(sm.view.channel_number, &ed, 0));
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && !sm.view.temporary);
+	// The same from save to channel (save_channel_job), on another plain channel
+	req(RREQ_ZONE, 1);
+	run(100);
+	req(RREQ_MODE, RADIO_MODE_YSF);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_NONE && sm.view.ch.mode == RADIO_MODE_YSF && !sm.view.ch.rx_only);
+	CHECK(radio_ysf_running() && ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(lock_depth == 0);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_YSF && sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+	CHECK(!sm.view.ch.rx_only && sm.view.tx_check == TXDENY_NONE && !sm.view.temporary);
+	cp_tags_follow = false;
+
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
 // A board whose vocoder lends nothing sends DN only, and the view says DN: a DG-ID set from the screen keeps the VW
 // choice set (a VW channel's flag isn't lost to an edit on a radio that can't send VW)
 static void test_ysf_no_vw(void)
@@ -13160,6 +13440,8 @@ static void test_ysf_no_vw(void)
 	run(50);
 }
 
+// The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
+// channel don't take them
 static void test_ysf_temp_dgid(void)
 {
 	radio_ysf_settings_t s;
@@ -13797,6 +14079,8 @@ static uint16_t t3_code(void)
 }
 
 static bool t3_site_offset;	// the TSCC's Aloha says offset timing
+static uint8_t t3_site_svc;	// the Aloha's Service Function (table 7.36): 2 lets no voice call ask
+static bool t3_site_reg;	// the Aloha's Reg: the site wants radios registered
 
 // The TSCC for ms: an Aloha on TS1 every frame
 static void t3_site_run(uint32_t ms)
@@ -13808,6 +14092,8 @@ static void t3_site_run(uint32_t ms)
 		a.u.aloha.backoff = 1;
 		a.u.aloha.version = 2;
 		a.u.aloha.offset = t3_site_offset;
+		a.u.aloha.service_fn = t3_site_svc;
+		a.u.aloha.reg = t3_site_reg;
 		t3_csbk_rx(&a, 1);
 		run(60);
 	}
@@ -13943,6 +14229,8 @@ static void test_t3_talk(void)
 	t3_site_run(600);
 	CHECK(radio_t3v.ptt_wait && t3_sent(T3_OP_C_RAND) > before);
 	CHECK(radio_t3v.send_fail == 0);
+	radio_sm_t3_brief(&sm);	// the screen shows the press before any answer comes
+	CHECK(sm.view.t3.requesting);
 	// The site's bursts go on after our C_RAND: the turnaround is measured, short on the simulated modem
 	CHECK(radio_t3v.turns >= 1 && radio_t3v.turn_ms <= 90 && radio_t3v.turn_max_ms >= radio_t3v.turn_ms &&
 	      radio_t3v.turn_slow == 0);
@@ -13956,6 +14244,8 @@ static void test_t3_talk(void)
 	run(200);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.can_talk);
 	CHECK(sm.view.state == RS_TX && sm.view.ch.timeslot == 2);
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.requesting);
 
 	run(4000);		// longer than TV_Inactive, nothing heard
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
@@ -13981,6 +14271,143 @@ static void test_t3_talk(void)
 	run(100);
 	sim.repeater = false;
 	sim.ticks_only = false;
+}
+
+// PTT released before the site answers: the request is cancelled and the screen stops showing it
+static void test_t3_requesting_release(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.ptt_wait && sm.view.t3.requesting);
+	req(RREQ_PTT, 0);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(!radio_t3v.ptt_wait && !sm.view.t3.requesting);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// Site time until the radio sends another C_RAND (at most ms); true when one went
+static bool t3_rand_within(uint32_t ms)
+{
+	unsigned n = t3_sent(T3_OP_C_RAND);
+	for (uint32_t t = 0; t < ms && t3_sent(T3_OP_C_RAND) == n; t += 60) {
+		t3_site_run(60);
+	}
+	return t3_sent(T3_OP_C_RAND) > n;
+}
+
+// A site that wants registration and doesn't answer: after two unanswered attempts the radio waits, and the home screen
+// says "Registering". PTT then registers at once (and is refused: no call before registration, 6.4.3). The answer
+// changes the view's serial, so the screens redraw with "Ready" without a key press
+static void test_t3_registering(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_site_reg = true;
+	t3_stage_start();
+	CHECK(t3_rand_within(1000) && sm.view.t3.reg == T3_REG_NEEDED && radio_t3v.ax_svc == T3_SVC_REGISTER);
+	uint32_t t = 0, quiet = 0;
+	unsigned n = t3_sent(T3_OP_C_RAND);
+	while (t < 40000 && quiet < 6000) {	// two attempts unanswered, then the wait
+		t3_site_run(60);
+		t += 60;
+		quiet = t3_sent(T3_OP_C_RAND) != n ? 0 : quiet + 60;
+		n = t3_sent(T3_OP_C_RAND);
+	}
+	CHECK(t < 40000 && radio_t3v.state == T3_CAMPED && radio_t3v.ax_state == T3_AX_IDLE);
+	CHECK(sm.view.t3.reg == T3_REG_NEEDED && !t3_rand_within(3000));
+	uint32_t serial = sm.serial;
+	t3_site_run(600);
+	CHECK(sm.serial == serial);	// nothing changed, no redraw
+	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK && sm.view.t3.why == RADIO_TRUNK_WHY_NOT_REG);
+	CHECK(radio_t3v.ax_svc == T3_SVC_REGISTER && radio_t3v.ax_state != T3_AX_IDLE);
+	CHECK(t3_rand_within(1000));
+	req(RREQ_PTT, 0);
+	t3_site_run(120);
+	CHECK(sm.view.state != RS_TX_DENIED && sm.view.t3.reg == T3_REG_NEEDED);
+	serial = sm.serial;
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };
+	a.u.ack.reason = T3_RC_REG_ACCEPTED;
+	a.u.ack.dst = T3_OWN;
+	a.u.ack.src = T3_ID_REGI;
+	t3_csbk_rx(&a, 1);
+	run(100);
+	CHECK(radio_t3v.reg == T3_REG_OK && sm.view.t3.reg == T3_REG_OK && sm.serial != serial);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+	t3_site_reg = false;
+}
+
+// PTT held and the site never grants: the radio gives up after NRand_NR tries, or at TRand_TC when no try can go,
+// and refuses the call with the deny tone and "No answer from system" while PTT is still held
+enum { T3NA_PLAIN, T3NA_REFUSED, T3NA_DROPPED, T3NA_BARRED, T3NA_STALLED };
+
+static void t3_no_answer_case(int mode)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	unsigned rand0 = t3_sent(T3_OP_C_RAND), lost0 = sim.lost_tx;
+	tx_fail = mode == T3NA_REFUSED;			// the board won't key for any try
+	sim.lose_next = mode == T3NA_DROPPED ? 100u : 0u;	// every burst list handed over, none on air
+	t3_site_svc = mode == T3NA_BARRED ? 2u : 0u;	// the Alohas let no voice call ask
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.ptt_wait && sm.view.t3.requesting && sm.view.state != RS_TX_DENIED);
+	sim.stalled = mode == T3NA_STALLED;	// the modem's slot timing stops after the first try
+	uint32_t t = 0;
+	while (sm.view.state != RS_TX_DENIED && t < 12000) {
+		t3_site_run(60);
+		t += 60;
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK);
+	CHECK(radio_t3v.why == RADIO_TRUNK_WHY_NO_ANSWER && t <= T3_TRAND_TC_MS);
+	beep_get_stats(&b1);
+	CHECK(b1.played > b0.played && b1.last == BEEP_TX_DENY);
+	radio_sm_t3_brief(&sm);
+	CHECK(!radio_t3v.ptt_wait && !sm.view.t3.requesting && sm.view.t3.why == RADIO_TRUNK_WHY_NO_ANSWER);
+	if (mode == T3NA_REFUSED) {
+		CHECK(radio_t3v.send_fail >= 1 && t3_sent(T3_OP_C_RAND) == rand0);
+	} else if (mode == T3NA_DROPPED) {
+		CHECK(sim.lost_tx > lost0 && t3_sent(T3_OP_C_RAND) == rand0);
+	} else if (mode == T3NA_BARRED) {
+		CHECK(t3_sent(T3_OP_C_RAND) == rand0);
+	} else {
+		CHECK(t3_sent(T3_OP_C_RAND) > rand0);
+	}
+	sim.stalled = false;
+	t3_site_run(1000);
+	CHECK(sm.view.state == RS_TX_DENIED);	// held: no new request until PTT is pressed again
+	req(RREQ_PTT, 0);
+	t3_site_run(300);
+	CHECK(sm.view.state != RS_TX_DENIED);
+	tx_fail = false;
+	sim.lose_next = 0;
+	t3_site_svc = 0;
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+static void test_t3_no_answer(void)
+{
+	t3_no_answer_case(T3NA_PLAIN);
+	t3_no_answer_case(T3NA_REFUSED);
+	t3_no_answer_case(T3NA_DROPPED);
+	t3_no_answer_case(T3NA_BARRED);
+	t3_no_answer_case(T3NA_STALLED);
 }
 
 // Voice bursts the radio sent on TS2 (the payload slot of a one-carrier site)
@@ -14407,6 +14834,51 @@ static void test_t3_incoming_foacsu(void)
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.ax_result == T3_RES_GRANTED);
 	CHECK(!sm.ptt && !sm.dmr_keyed && sm.view.state != RS_TX);
 
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// A private call to a parrot: our over on its grant, then the parrot's reply on its own grant, heard with no header or
+// LC (a weak start). Home's last heard is the parrot's call to us, never an empty talkgroup
+static void test_t3_parrot(void)
+{
+	const uint32_t parrot = 9990u;
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | parrot));
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = parrot;
+	g.u.grant.src = T3_OWN;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(3000);
+	t3_site_run(600);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = parrot;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	burst_ts = 2;
+	for (int sf = 0; sf < 4; sf++) {	// the reply's headers and LCs missed: the voice alone
+		for (int i = 0; i < 6; i++) {
+			burst_voice((uint8_t)i, 2, NULL);
+			run(60);
+		}
+	}
+	burst_ts = 0;
+	run(3000);
+	t3_site_run(600);
+	CHECK(sm.view.dmr.last_ms != 0 && !sm.view.dmr.last.group && sm.view.dmr.last.src == parrot);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
@@ -15229,6 +15701,43 @@ static void test_t3_channels(void)
 	t3_cp_done();
 }
 
+// The target of the last registration request the radio sent since sim.air was cleared; false: none
+static bool t3_last_reg(uint32_t *dst)
+{
+	bool found = false;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		t3_csbk_t p;
+		if (sim.air[i].kind == DMR_BURST_CSBK && (sim.air[i].payload[0] & 0x3Fu) == T3_OP_C_RAND &&
+		    t3_csbk_parse(sim.air[i].payload, &p) && p.u.rand.kind == T3_SK_REGISTRATION) {
+			*dst = p.u.rand.dst;
+			found = true;
+		}
+	}
+	return found;
+}
+
+static void t3_reg_accept(void)
+{
+	t3_site_run(120);	// the request on air: its answer window open
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };
+	a.u.ack.reason = T3_RC_REG_ACCEPTED;
+	a.u.ack.dst = radio_t3v.own_id;	// the system record's, else the radio's
+	a.u.ack.src = T3_ID_REGI;
+	t3_csbk_rx(&a, 1);
+	run(100);
+}
+
+// Site time until the radio asks to register (at most ms): the registration's target, 0 when none went
+static uint32_t t3_reg_within(uint32_t ms)
+{
+	sim.air_count = 0;
+	uint32_t dst = 0;
+	for (uint32_t t = 0; t < ms && !t3_last_reg(&dst); t += 60) {
+		t3_site_run(60);
+	}
+	return t3_last_reg(&dst) ? dst : 0u;
+}
+
 // A grant on the TSCC for talkgroup tg, on the carrier's TS2
 static void t3_grant_tg(uint32_t tg)
 {
@@ -15239,6 +15748,84 @@ static void t3_grant_tg(uint32_t tg)
 	g.u.grant.src = 1000001u;
 	t3_csbk_rx(&g, 1);
 	run(300);
+}
+
+#define T3_PICK	777u
+
+// A talkgroup picked on a trunked channel (Find, Quick > Talk: RREQ_DMR_TARGET) is followed and registered, first in
+// the list, until Back or a channel change; through calls, a return to the TSCC and a hunt for the same system. A
+// private target leaves the registration alone
+static void test_t3_pick(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE | T3_OPT_REG_TG, 0, 0, NULL);
+	chans[7].contact = 2;	// a private contact: the channel subscribes no talkgroup
+	t3_site_reg = true;
+	req(RREQ_ZONE, 2);
+	uint32_t dst = t3_reg_within(1500);
+	CHECK(radio_t3v.state == T3_CAMPED && dst != 0 && dst != T3_PICK);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	req(RREQ_DMR_TARGET, (int32_t)T3_PICK);
+	CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
+	CHECK(t3_reg_within(3000) == T3_PICK);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	// Its calls are followed, and after one the pick stays, with no registration again
+	sim.air_count = 0;
+	t3_grant_tg(T3_PICK);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	t3_site_run(3000);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && !t3_last_reg(&dst));
+	// A call made to it
+	unsigned before = t3_sent(T3_OP_C_RAND);
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(radio_t3v.ptt_wait && t3_sent(T3_OP_C_RAND) > before && radio_t3v.ax_svc == T3_SVC_GROUP_VOICE);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_PICK;
+	g.u.grant.src = radio_t3v.own_id;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	t3_site_run(3000);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
+	// The TSCC lost and found again
+	run(6000);
+	CHECK(radio_t3v.state == T3_HUNT);
+	sim.air_count = 0;
+	t3_site_run(1500);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && (!t3_last_reg(&dst) || dst == T3_PICK));
+	if (radio_t3v.reg != T3_REG_OK) {
+		t3_reg_accept();
+	}
+
+	// A private target: the picked talkgroup stays registered
+	req(RREQ_DMR_TARGET, (int32_t)(9991234u | (1u << 24)));
+	CHECK(sm.view.dmr.target_manual && t3_reg_within(3000) == 0);
+	req(RREQ_DMR_TARGET, (int32_t)T3_PICK);
+	CHECK(sm.view.dmr.target_id == T3_PICK && t3_reg_within(3000) == 0);	// the list as before the private one
+	// Back: the channel's own again
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	CHECK(!sm.view.dmr.target_manual);
+	dst = t3_reg_within(3000);
+	CHECK(dst != 0 && dst != T3_PICK);
+	t3_reg_accept();
+	// Picked again, then another channel of the system: its talkgroup (TG 9)
+	req(RREQ_DMR_TARGET, (int32_t)T3_PICK);
+	CHECK(t3_reg_within(3000) == T3_PICK);
+	t3_reg_accept();
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.channel_number == 8 && !sm.view.dmr.target_manual);
+	CHECK(t3_reg_within(3000) == 9);
+	t3_site_reg = false;
+	chans[7].contact = 1;
+	t3_cp_done();
 }
 
 // Digital monitor on a trunked channel follows every talkgroup's grant (dmr-trunking.md 6), as the system's own
@@ -16513,6 +17100,10 @@ int main(void)
 #if CONFIG_DMR_TRUNK_TX
 	test_t3_at();
 	test_t3_talk();
+	test_t3_requesting_release();
+	test_t3_registering();
+	test_t3_parrot();
+	test_t3_no_answer();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
 	test_t3_incoming_foacsu();
@@ -16543,6 +17134,7 @@ int main(void)
 	test_t3_short_lc();
 	test_t3_power_save();
 	test_t3_channels();
+	test_t3_pick();
 	test_t3_never_keys();
 	test_t3_boot();
 	test_t3_no_id();
@@ -16573,6 +17165,7 @@ int main(void)
 	test_vfo_copy_dmr();
 	test_dmr_narrow_filter();
 	test_dmr_denied();
+	test_dmr_trunked_site();
 	test_dmr_data_ptt_held();
 	test_dmr_rpt_ticks_alone();
 	test_dmr_wake_leds();
@@ -16603,6 +17196,7 @@ int main(void)
 	test_hotspot();
 	test_hotspot_session();
 	test_hotspot_cwid();
+	test_hotspot_silent_host();
 #if CONFIG_SFR
 	test_sfr_led();
 	test_sfr_roles();
@@ -16644,6 +17238,7 @@ int main(void)
 	test_ysf_gps();
 #endif
 	test_ysf_temp_dgid();
+	test_ysf_save_in_use();
 	test_ysf_no_vw();
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_wx_dual();

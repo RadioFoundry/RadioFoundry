@@ -350,7 +350,7 @@ def main():
             picked = [g for g in glyphs if g[0] in names_cps]
             if not picked:
                 ap.error("--out-c-names: the name list adds no character the catalog lacks")
-            write_c(picked, args.out_c_names, args, "CONFIG_CJK_GLYPHS && !CONFIG_CJK_FONT_FLASH",
+            write_c(picked, args.out_c_names, args, "CONFIG_LANG_ZH && !CONFIG_CJK_FONT_FLASH",
                     "cjk_font_names")
 
 

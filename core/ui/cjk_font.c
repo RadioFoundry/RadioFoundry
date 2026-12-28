@@ -118,7 +118,7 @@ void cjk_font_flash_reset(void)
 }
 #endif
 
-#if CONFIG_CJK_GLYPHS
+#if CONFIG_LANG_ZH
 // core/ui/cjk_font_data.c (the catalogs' characters) and cjk_font_names.c (channel and zone names, only without the
 // data flash face), both built by tools/cjkfont.py
 extern const uint16_t cjk_font_cp[];
@@ -151,7 +151,7 @@ static const uint8_t *table_glyph(const uint16_t *cps, const uint8_t *bits, uint
 
 const uint8_t *cjk_font_glyph(uint32_t cp)
 {
-#if CONFIG_CJK_GLYPHS
+#if CONFIG_LANG_ZH
 	const uint8_t *g = table_glyph(cjk_font_cp, cjk_font_bits, cjk_font_count, cp);
 	if (g != NULL)
 		return g;
@@ -167,6 +167,6 @@ const uint8_t *cjk_font_glyph(uint32_t cp)
 	return flash_glyph(cp);			// the built-in table's miss (or no table): try the flash face
 #else
 	(void)cp;
-	return NULL;				// no table built (CONFIG_CJK_GLYPHS off): the text layer draws a box
+	return NULL;				// no table built (CONFIG_LANG_ZH off): the text layer draws a box
 #endif
 }

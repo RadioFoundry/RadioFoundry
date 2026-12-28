@@ -218,12 +218,6 @@
 #ifndef CONFIG_LANG_ZH
 #define CONFIG_LANG_ZH			0
 #endif
-// The CJK glyph tables (cjk_font_data.c and, without CONFIG_CJK_FONT_FLASH, cjk_font_names.c) are a ~27 KB rodata
-// cost. They can stay off while CONFIG_LANG_ZH's translated menus stay on, for a board too small to show Chinese
-// (docs/build-config.md). Defaults to LANG_ZH; a board sets it 0
-#ifndef CONFIG_CJK_GLYPHS
-#define CONFIG_CJK_GLYPHS		CONFIG_LANG_ZH
-#endif
 // The wider CJK face in the data flash (core/ui/cjk_font.c): a channel or zone name character the catalog's table
 // lacks is read from the stored image (tools/cjkfont.py --out-bin --gb2312-level1), and cjk_font_names.c is left out.
 // Needs a board with the area in its flash map (hal_flash_map_t.cjk_font_*)

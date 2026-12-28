@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -32,7 +33,8 @@ from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radi
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
                        DATA_OP_RADIO_CHECK, DATA_OP_SMS, DETOUR, DMR_DATA, KEY, OP_CHANNEL_STEP, OP_CLEAR_TEMP,
                        OP_DMR_FIELDS, OP_NXDN, OP_P25, OP_SETTING, OP_TONE_BURST, OP_VFO, OP_VFO_COPY, OP_VFO_SET,
-                       OP_VFO_STEP, OP_YSF, OP_ZONE, OP_ZONE_POS, PTT, RADIO, T3)
+                       OP_VFO_STEP, OP_YSF, OP_ZONE, OP_ZONE_POS, PTT, RADIO, ST_UNAVAILABLE,
+                       T3)
 
 
 # Layer 1 of the TX guard (README.md, "Transmit frequencies"): with --allow-rf, every debug link request that keys the
@@ -1032,7 +1034,38 @@ class Radio:
             if self.core().get("mode") != mode:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
 
+    @contextlib.contextmanager
+    def mode_session(self, hz):
+        """The radio on hz, simplex, for a test that sets a digital mode itself (link.dmr_fields): the VFO
+        (vfo_session), or on a radio without one the HIL zone's DMR channel, where the mode is a temporary change that
+        restore() undoes."""
+        hz = int(hz)
+        if "VFO" not in self.features():
+            self._no_vfo_channel(hz)
+            yield
+            return
+        with self.vfo_session():
+            self.link.vfo_set(hz)
+            self.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
+            yield
+
     # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
+    def vfo_sfr_clear(self, sections=("channel",)):
+        """No SFR role on the VFO, which the radio is in. The role is kept with the VFO's settings: one left behind
+        outlives a restart and an update, and the VFO then takes no plain DMR call. Sent until it holds: a radio that is
+        transmitting (a repeater role after a call) ignores the request, or its answer is lost. Returns the view of
+        sections, which "channel" is one of"""
+        end = time.monotonic() + 10.0
+        while True:
+            try:
+                self.link.vfo_sfr_byte(0)
+                return self.wait_for(lambda x: x.get("ch.sfr") == "0,0", 1.5, sections=sections,
+                                     what="no SFR role on the VFO")
+            except (AssertionError, DebugLinkError) as e:
+                if getattr(e, "status", None) is not None or time.monotonic() >= end:
+                    raise
+                time.sleep(0.1)
+
     def _kept(self, state=None, clear=False):
         """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
         nothing of the radio's to disk. A run killed before its end leaves the VFO on the DMR test channel"""
@@ -1087,7 +1120,8 @@ class Radio:
         One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
         code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
         fixture puts them back at the end of the session (a run killed before then leaves the DMR test channel).
-        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target)."""
+        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target). An SFR role
+        stored on the VFO is cleared for good."""
         import hil_config
         cfg = hil_config.CONFIG
         if hz is None:
@@ -1115,6 +1149,15 @@ class Radio:
                         "ts": as_int(v.get("ch.timeslot")), "power": as_int(v.get("power")),
                         "target": as_int(v.get("dmr.target_id")) if v.get("mode") == "dmr" else None,
                         "private": v.get("dmr.target_private") == "1"})
+        if v.get("ch.sfr", "0,0") != "0,0":
+            try:
+                role = v["ch.sfr"]
+                v = self.vfo_sfr_clear(("core", "dmr", "channel"))
+                warnings.warn(f"the VFO had an SFR role stored (ch.sfr={role}), left by an earlier run or set by hand: "
+                              "cleared")
+            except DebugLinkError as e:
+                if e.status != ST_UNAVAILABLE:      # built without CONFIG_SFR: the role does nothing there
+                    raise
         if (v.get("rx_hz"), v.get("tx_hz")) != (str(hz), str(hz)):      # simplex, whatever split the VFO had
             v = self._req_until(lambda: L.vfo_set(hz), lambda x: (x.get("rx_hz"), x.get("tx_hz")) == (str(hz), str(hz)),
                                 f"the VFO on {hz / 1e6} MHz, simplex", sections=("core", "dmr"))
@@ -1141,10 +1184,9 @@ class Radio:
                      "call.rx_late_entries", "voice.rx_in", "voice.rx_frames", "modem.voice", "modem.headers",
                      "modem.terminators", "modem.crc")
 
-    def _dmr_hil(self, hz, cc, ts, tg, private, note):
-        """dmr_vfo on a radio without the VFO: the HIL zone's DMR channel (set up here when no test of the session
-        declared it), its color code, slot and talk target set as temporary changes where they differ, which restore()
-        undoes. Skips when that channel isn't on hz (it is on --dmr-freq), or the HIL zone can't be made"""
+    def _no_vfo_channel(self, hz, note=""):
+        """A radio without the VFO on hz: the HIL zone's DMR channel selected (set up here when no test of the session
+        declared it). Skips when that channel isn't on hz (it is on --dmr-freq), or the HIL zone can't be made"""
         import hil_config
         import hil_zone
         cfg = hil_config.CONFIG
@@ -1161,6 +1203,11 @@ class Radio:
             wanted["dmr"] = spec
             self.hil_zone_ensure(wanted)
         self.hil_channel("dmr")
+
+    def _dmr_hil(self, hz, cc, ts, tg, private, note):
+        """dmr_vfo on a radio without the VFO: the HIL zone's DMR channel, its color code, slot and talk target set as
+        temporary changes where they differ, which restore() undoes"""
+        self._no_vfo_channel(hz, note)
         L = self.link
         v = first = self.view(["core", "dmr"])
         if (v.get("dmr.cc"), v.get("dmr.ts")) != (str(cc), str(ts)):

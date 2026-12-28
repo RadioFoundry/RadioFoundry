@@ -107,7 +107,7 @@
 
 #include "cjk_font.h"
 
-#if CONFIG_CJK_GLYPHS && !CONFIG_CJK_FONT_FLASH
+#if CONFIG_LANG_ZH && !CONFIG_CJK_FONT_FLASH
 const uint16_t cjk_font_names_cp[] = {
 	0x4E03, 	0x4E09, 	0x4E18, 	0x4E39, 	0x4E3D, 	0x4E4C, 	0x4E50, 	0x4E5D,
 	0x4E61, 	0x4E91, 	0x4EAC, 	0x4EB3, 	0x4EC1, 	0x4F0A, 	0x4F26, 	0x4F5B,
