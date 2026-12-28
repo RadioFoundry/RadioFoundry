@@ -38,6 +38,11 @@ void ui_svc_t3_cancel(void)
 	radio_req_t3(RADIO_T3_CANCEL);
 }
 
+void ui_svc_t3_end(void)
+{
+	radio_req_t3(RADIO_T3_END);
+}
+
 void ui_svc_t3_poll(uint32_t id)
 {
 	radio_req_t3_poll(id);

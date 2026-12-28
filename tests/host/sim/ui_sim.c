@@ -1503,6 +1503,13 @@ void ui_svc_t3_reject(void)
 	serial++;
 }
 
+void ui_svc_t3_end(void)
+{
+	view.t3.in_private = false;
+	view.t3.state = T3_CAMPED;
+	serial++;
+}
+
 void ui_svc_t3_poll(uint32_t id)
 {
 	(void)id;
@@ -3903,6 +3910,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.t3.other_fid = 0;
 		view.t3.refused = false;
 		view.t3.requesting = false;
+		view.t3.in_private = false;
 		if (strcmp(arg, "hunt") == 0) {
 			view.t3.state = T3_HUNT;
 		} else if (strcmp(arg, "otherkind") == 0 || strcmp(arg, "denyotherkind") == 0) {
@@ -3937,6 +3945,9 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.unmapped = 311;
 		} else if (strcmp(arg, "follow") == 0) {
 			view.t3.state = T3_FOLLOW;
+		} else if (strcmp(arg, "private") == 0) {	// following a private call (a telephone call's included)
+			view.t3.state = T3_FOLLOW;
+			view.t3.in_private = true;
 		} else if (strcmp(arg, "requesting") == 0) {
 			view.t3.requesting = true;
 		} else if (strcmp(arg, "refused") == 0) {

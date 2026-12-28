@@ -15092,6 +15092,58 @@ static void test_t3_dial(void)
 	run(100);
 	sim.repeater = false;
 }
+
+// A telephone call: the gateway target is named by the digits dialed ("*43", * a digit too), the call followed is a
+// private one the user can end (Back on Home), and ending it sends the radio's disconnect and returns
+static void test_t3_phone_call(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	uint32_t w[2];
+	radio_t3_dial_args("*43", w);
+	radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+	run(100);
+	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && sm.view.dmr.target_private &&
+	      strcmp(sm.view.dmr.target_name, "*43") == 0);
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_ID_PSTNI;
+	g.u.grant.src = T3_OWN;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.in_private);
+	req(RREQ_PTT, 0);
+	run(1000);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	req(RREQ_T3, RADIO_T3_END);
+	run(600);
+	CHECK(t3_sent(T3_OP_P_MAINT) > maints && radio_t3v.state != T3_FOLLOW);
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.in_private);
+	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// back on the TSCC: still the number PTT dials
+
+	// A group call followed isn't one to end that way
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_site_run(600);
+	t3_csbk_rx(&g, 1);
+	run(200);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_private);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
 #endif
 
 // A chosen target whose contact names slot 1: a grant on slot 2 still moves the stack to slot 2, where the call is
@@ -18067,6 +18119,7 @@ int main(void)
 	test_t3_clear_slot();
 #if CONFIG_DMR_TRUNK_GW
 	test_t3_dial();
+	test_t3_phone_call();
 #endif
 	test_t3_pdata(true);
 	test_t3_pdata(false);

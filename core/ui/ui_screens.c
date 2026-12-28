@@ -1609,6 +1609,28 @@ static bool sending_data(const radio_view_t *v)
 #endif
 }
 
+// A private call to a telephone gateway: "Phone 209" with the digits dialed (the radio names the gateway by them),
+// "Phone" without
+bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits)
+{
+#if CONFIG_DMR_TRUNK_GW
+	if (!private_call || !t3_is_phone_gw(id))
+		return false;
+	sb_str(b, TR(TRUNK_WORD_PHONE, "Phone"));
+	if (digits[0] != '\0') {
+		sb_chr(b, ' ');
+		sb_str(b, digits);
+	}
+	return true;
+#else
+	(void)b;
+	(void)id;
+	(void)private_call;
+	(void)digits;
+	return false;
+#endif
+}
+
 // Outside the DMR block: the event banners call it in every build
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src)
 {
@@ -1660,6 +1682,8 @@ static void sb_target(sbuf_t *b, uint32_t id, bool private_call, const char *nam
 		sb_str(b, TR(VALUE_ALL_CALL, "All call"));
 		return;
 	}
+	if (ui_sb_phone(b, id, private_call, name))
+		return;
 	if (private_call) {
 		if (name[0] != '\0') {
 			sb_str(b, name);
@@ -2638,6 +2662,10 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 		return hwopt_action();
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR) {
+#if CONFIG_DMR_TRUNK
+		if (v->t3.in_private && v->state != RS_TX)
+			return TR(HOME_HINT_END_CALL, "Back end call");
+#endif
 		if (v->dmr.reply_active)
 			return TR(HOME_HINT_REPLY, "# caller  Back end reply");
 		if (!v->dmr.codec)

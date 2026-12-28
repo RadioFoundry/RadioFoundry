@@ -85,4 +85,10 @@ static inline bool t3_is_gateway(uint32_t id)
 	return id >= T3_ID_GATEWAY_FIRST;
 }
 
+// A telephone gateway (A.4): PSTN, PABX or line, in either timing
+static inline bool t3_is_phone_gw(uint32_t id)
+{
+	return (id >= T3_ID_PSTNI && id <= T3_ID_LINEI) || (id >= T3_ID_PSTNDI && id <= T3_ID_PSTNDI + 2u);
+}
+
 #endif

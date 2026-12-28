@@ -1985,6 +1985,19 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
 	if (id == 0) {
 		return;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	// A gateway the radio dials through is named by the digits it dials, in a call it made or one it would make. A
+	// call from the line isn't (the gateway's CLI names that one)
+	if (!group && sm->t3_on && t3_dial_gw(id) && t3s.cfg.dial_n != 0 &&
+	    !(t3m.state == T3_FOLLOW && !t3m.call.ours)) {
+		char d[T3_DIAL_MAX + 1];
+		t3_bcd_text(t3s.dial, t3s.cfg.dial_n, d);
+		size_t n = strlen(d) < CODEPLUG_NAME_LEN ? strlen(d) : CODEPLUG_NAME_LEN;
+		memcpy(out, d, n);
+		out[n] = '\0';
+		return;
+	}
+#endif
 	for (uint8_t i = 0; i < sm->name_count; i++) {
 		if (sm->names[i].id == id && sm->names[i].group == group) {
 			memcpy(out, sm->names[i].name, CODEPLUG_NAME_LEN + 1);
@@ -4551,6 +4564,7 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	T3_BRIEF(other_fid, x->other_fid);
 	T3_BRIEF(refused, x->refused);
 	T3_BRIEF(alerting, t3m.ax.alerting);
+	T3_BRIEF(in_private, x->on && t3m.state == T3_FOLLOW && !t3m.call.group && !t3m.call.data);
 #if CONFIG_DMR_TRUNK_TX
 	T3_BRIEF(requesting, (sm->t3_ptt_wait || t3_leaving(sm)) && !t3m.ax.alerting);
 #endif

@@ -547,6 +547,8 @@ void ui_sb_target(char *buf, size_t len, const ui_target_t *t)
 		sb_str(&b, TR(VALUE_ALL_CALL, "All call"));
 		return;
 	}
+	if (ui_sb_phone(&b, t->id, !t->group, t->name))
+		return;
 	if (t->group) {
 		sb_str(&b, "TG ");
 		sb_u32(&b, t->id, 1);
@@ -2574,6 +2576,12 @@ void ui_app_key(const input_event_t *ev)
 		ui_svc_t3_cancel();
 		return;
 	}
+	// A private call (a telephone call too) stays up between overs: Back on Home ends it, as Home's hint says
+	if (!typing && stack[sp].scr == SCR_HOME && view->t3.in_private && view->state != RS_TX &&
+			ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		ui_svc_t3_end();
+		return;
+	}
 #endif
 	// A banner that waits for the user is over every screen, not just Home: BACK hides it first, wherever it is
 	if (!typing && ui_st.banner.kind != UI_BANNER_NONE && ui_st.banner.hold && ev->action == ACT_BACK &&
@@ -2835,6 +2843,11 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			ui_toast(msg);
 		}
 	}
+	// A private call ends, whoever ended it (the user, the other party, the line or the system)
+	static bool in_private;
+	if (in_private && !v->t3.in_private && v->t3.on)
+		ui_toast(TR(TRUNK_TOAST_CALL_ENDED, "Call ended"));
+	in_private = v->t3.in_private;
 	// A short data poll from the menus that got no answer (dmr-trunking.md 7.6); an answer shows as a message
 	static uint16_t poll_fails_seen;
 	if (v->t3.poll_fails != poll_fails_seen) {

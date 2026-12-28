@@ -1391,13 +1391,22 @@ static const flow_t flows[] = {
 	{ "T PTT on the phone call row calls the gateway", "t3 dlpos:3 5 5 5 1 2 3 4", "up",
 	  "focus=Phone_call focusid=16776896 dial=5551234", 1, false },
 	{ "T OK on it talks to the gateway", "t3 dlpos:3 5 5 5 1 2 3 4", "up ok",
-	  "screen=home talk=16776896 toast=Talking_to_5551234", 2, false },
+	  "screen=home talk=16776896 toast=Talking_to_Phone_5551234", 2, false },
+	{ "T Home names a phone call by the digits dialed", "t3 dlpos:3 5 5 5 1 2 3 4", "up ok",
+	  "screen=home shows=Phone_5551234 hides=16776896", 2, false },
 	{ "T no actions on a phone call", "t3 dlpos:3 5 5 5 1 2 3 4 up", "ctx", "screen=find toast=No_actions", 1, false },
 	{ "T a gateway call shows the caller's number", "t3 dlpos:3 t3state:follow t3cli:8005551212", "rx:16776896,1,p",
 	  "shows=8005551212 hides=16776896", 0, false },
 	{ "T a gateway call without a number", "t3 dlpos:3 t3state:follow", "rx:16776896,1,p",
 	  "shows=Phone_line hides=16776896", 0, false },
 #endif
+	// A private call stays up between overs (a telephone call too): Home says how to end it, Back ends it
+	{ "T Home in a private call says Back ends it", "t3 dlpos:3 t3state:private", "",
+	  "screen=home shows=In_call shows=Back_end_call", 0, false },
+	{ "T Back on Home ends a private call", "t3 dlpos:3 t3state:private", "back",
+	  "screen=home toast=Call_ended hides=Back_end_call shows=Ready", 1, false },
+	{ "T a group call has no end-call hint", "t3 dlpos:3 t3state:follow", "",
+	  "screen=home shows=In_call hides=Back_end_call", 0, false },
 #endif
 	{ "A APRS RF keeps Home with a TX APRS pill", "", "aprstx",
 	  "screen=home shows=TX_APRS shows=SENDING hides=144.390 hides=0:00 hides=left_of", 0, false },

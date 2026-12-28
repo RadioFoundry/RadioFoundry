@@ -795,6 +795,11 @@ msgid "Back on "
 msgstr "已回到 "
 
 #: core/ui/ui_app.c
+msgctxt "TRUNK_TOAST_CALL_ENDED"
+msgid "Call ended"
+msgstr "通话结束"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_POLL_NO_DATA"
 msgid "Poll: no short data"
 msgstr "请求：无数据"
@@ -5715,6 +5720,11 @@ msgid "Ask to add your ID"
 msgstr "请添加你的 ID"
 
 #: core/ui/ui_screens.c
+msgctxt "TRUNK_WORD_PHONE"
+msgid "Phone"
+msgstr "电话"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
 msgid "Phone line"
 msgstr "电话"
@@ -6038,6 +6048,11 @@ msgstr "OK 调谐  返回 删除"
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# 跳过  返回 停止扫描"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "返回 挂断"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"

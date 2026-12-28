@@ -554,6 +554,8 @@ dropped unanswered. Two places set the digits of the system in use: the debug li
 |---|---|
 | Find, digits typed on a trunked system | a last row "Phone call 5551234": the digits go to the radio at once, PTT on the row calls PSTNI privately (one call), OK makes PSTNI the talk target for now. No actions, never the channel's own target |
 | a call from a dialing gateway | the caller's number in place of the gateway's ID, on the call screen and in the private call notice; "Phone line" when the gateway gave none |
+| a telephone gateway as the target or in a call the radio made | "Phone" and the digits dialed: the radio names a dialing gateway by its digits (`find_name`) unless it follows a call it didn't make, and the UI shows a private PSTN, PABX or line gateway as "Phone" with that name (`ui_sb_phone`) |
+| following a private call (`radio_t3_brief_t.in_private`, a telephone call's included) | Home's hint "Back end call"; Back on Home sends RADIO_T3_END (`t3_ms_end_call`: P_MAINT disconnect, then return). "Call ended" when any such call ends |
 
 The number belongs to a call when the grant from that gateway to the same destination comes within `T3_CLI_CALL_MS`
 (10 s) of it (`t3_call_t.cli`): the TSCC downloads it in the call set-up (figure 6.45).

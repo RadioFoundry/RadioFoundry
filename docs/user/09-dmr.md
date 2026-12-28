@@ -113,8 +113,12 @@ On Home, type the number. Find lists "Talk to TG 3100" and "Private call 3100" (
 Focus one and press **PTT** for one call, or **OK** for now.
 
 On a trunked channel, Find also lists "Phone call 5551234" last: **PTT** on it calls that number through the system's
-telephone gateway (the system refuses it when it has none). A call from the telephone network shows the caller's
-number, or "Phone line" when the system didn't send one.
+telephone gateway (the system refuses it when it has none). * and # count as digits. During the call the screens show
+"Phone 5551234". A call from the telephone network shows the caller's number, or "Phone line" when the system didn't
+send one.
+
+A telephone call stays up between overs. Press **Back** on Home to hang up, as the hint line says. The same ends any
+private call on a trunked channel. "Call ended" shows when a private call ends, whoever ended it.
 
 ## Replying
 
@@ -531,7 +535,7 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
 | Ready | On the control channel. Hold **PTT** to call |
 | TX Request | **PTT** is held and the radio is asking the system for a channel. Keep holding **PTT**: the radio starts transmitting once the system grants one, or shows why not. Releasing **PTT** cancels the request |
-| In call | On a channel the system granted, in a call |
+| In call | On a channel the system granted, in a call. In a private or telephone call, **Back** ends it |
 | Refused | The system refused the registration. PTT is refused |
 | Fallback | No control channel found: on the fallback channel |
 | System not set up | The channel's system is missing, has no control channel or lacks its key. The channel is receive only |
