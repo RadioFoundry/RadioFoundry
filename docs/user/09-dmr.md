@@ -90,6 +90,10 @@ Press **Talk target** on a DMR channel (or **\***, **8**). The picker lists, in 
 
 The focus starts on the reply row when there is one.
 
+A talkgroup or person can be in the codeplug twice, with a different timeslot on each contact. The picker then shows a
+row for each, marked **TS1** or **TS2**. **OK** and hold **OK** use the timeslot of the row you choose, and so does the
+same choice in Contacts, Find, or with **Up** and **Down** on Home. A timeslot set in Quick settings still wins.
+
 | Key | Does with the focused row |
 |---|---|
 | **PTT** | Talks to it once |

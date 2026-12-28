@@ -83,9 +83,14 @@ PTT sends to, in order:
    ends the window, as does a zone or VFO scan leaving the stop (including a skip, #1515). Dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
    back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). An ID or
-   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen (the
-   screens name a target by its ID: `radio_req_dmr_target` looks the contact up). It lasts until the channel changes
-   or it is cleared.
+   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen. Where the
+   target was picked as a contact (a list row, the picker, Up / Down stepping), `radio_req_dmr_target` carries its
+   codeplug index, and that contact's override applies while the index still holds the same ID and kind. Without an
+   index (a typed ID, a heard call, a reply, Recent), or once the index no longer matches, the first contact with the
+   ID and kind counts. Saving the target as the channel's default follows the same rule. `dmr.target_contact` in the
+   radio view is the index PTT's target came from (the channel's own contact when nothing is chosen, 0 for none or a
+   reply to someone else), and `dmr.target_name` is that contact's name. It lasts until the channel changes or it is
+   cleared.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 

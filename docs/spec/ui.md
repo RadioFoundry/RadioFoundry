@@ -461,7 +461,7 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
-channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
+channel's contact and its listen list, going on from the contact the target came from; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
 VFO frequency, #25), USER_1 / USER_4 the zone, USER_3 the power, long USER_3 speaks the status (a
 toast until voice prompts exist).
 
@@ -813,6 +813,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
   once and the job then says "Not a stored contact: for now only". The channel reload retires only the provisional
   target for that save. A later choice on either channel stays in effect.
+- The talk target picker lists one row per ID and kind. Contacts that share both but differ in their timeslot override
+  (no override counts as a value) each get a row, and such rows show their slot ("TS2"; none for no override). A row
+  with no contact of its own (Current, Reply) takes the first contact listed with its ID and kind.
 - One-shot PTT: the row with the focus in the picker or a list is handed to the radio core (`radio_req_dmr_focus`);
   PTT then talks to it once, and the radio follows it for a reply window (the reply time setting, else the
   codeplug's hang time) before going back to the channel's talk target. A channel change, the call ending outside
