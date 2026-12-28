@@ -351,8 +351,13 @@ receiver is back; only then does it count as failed. BrandMeister's APRS gateway
 "MCC999", with MCC replaced by the master's MCC (310999 for US masters, 204999 for a Dutch one). 310999 works from any master; your own master's prefix
 (`<MCC>999`) is recommended. The old 5057 is retired (<https://news.brandmeister.network/gps-5057-destination/>,
 <https://wiki.brandmeister.network/index.php/APRS>). The default is stored as 0 (`aprs_dmr_dst`), so a radio that kept
-it follows a later default; an ID set by hand is stored as it is. A stored 5057, the default of earlier builds, loads as
-the default (`APRS_DMR_DST_RETIRED`). To use your master's prefix: `aprs set dmr_dst <MCC>999`.
+it follows a later default; any other ID is stored as it is.
+
+5057 was the default of earlier builds, and they stored it. Other networks have listed it as their own position
+destination, and the radio can't tell a leftover from a choice, so it never changes a stored 5057. The destination is a
+key of the codeplug's settings area ([codeplug-settings.md](codeplug-settings.md) 3), so a CPS can show and set it. At
+start-up the radio writes the key of a stored destination other than the default (`aprs_dst_publish`), and the
+Codeplug Editor warns about 5057. Set it there, or over the debug link: `aprs set dmr_dst <MCC>999`.
 
 - Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
 - ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola

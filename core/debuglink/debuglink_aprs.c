@@ -146,7 +146,12 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 		}
 		c.via = (uint8_t)val;
 		break;
-	case DL_APRS_F_DMR_DST: c.dmr_dst = val; break;
+	case DL_APRS_F_DMR_DST:
+		if (val > CODEPLUG_DMR_ID_MAX) {
+			return DL_ST_BAD_ARG;
+		}
+		c.dmr_dst = val != 0 ? val : APRS_DMR_DST_DEFAULT;
+		break;
 	case DL_APRS_F_LEVEL:
 		if (val > 100) {
 			return DL_ST_BAD_ARG;
@@ -184,6 +189,13 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 	default:
 		return DL_ST_BAD_ARG;
 	}
+#if CONFIG_APRS && CONFIG_DMR
+	aprs_cfg_t was;
+	aprs_get_cfg(&was);
+	if (!aprs_dst_store(&was, &c)) {
+		return DL_ST_BUSY;
+	}
+#endif
 	aprs_set_cfg(&c, hal_millis());
 	return DL_ST_OK;
 }
