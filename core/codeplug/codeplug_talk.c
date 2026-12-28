@@ -26,9 +26,9 @@ uint16_t codeplug_channel_talk_contact(const channel_t *ch)
 	return 0;
 }
 
-#endif
-
 bool codeplug_contact_match(uint16_t index, uint32_t id, bool group, contact_t *out)
 {
 	return index != 0 && codeplug_contact(index, out) && out->id == id && (out->type != CONTACT_PRIVATE) == group;
 }
+
+#endif
