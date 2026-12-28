@@ -146,6 +146,8 @@ uint32_t d578uv_if_hz(uint8_t side);
 void d578uv_model_line(char *buf, uint8_t len);
 // Diagnostics page lines (diag_d578uv.c)
 bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len);
+// The board's own debug link keys (diag_d578uv.c)
+bool d578uv_view_line(uint8_t i, char *buf, uint8_t len);
 // The band split: the UHF path from here up
 #define D578UV_UHF_FROM_HZ	300000000u
 

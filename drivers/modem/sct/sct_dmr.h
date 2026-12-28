@@ -210,8 +210,9 @@ typedef struct {
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;
 
-// A terminator after voice goes at least this many burst falls before the one that ends its burst, so more than 120 ms
-// before it. Sent less than about 95 ms before (measured; from 65 ms on in some calls), it goes a superframe later
+// A terminator after voice goes at least this many burst falls before the one that ends its burst: 120 ms or more before
+// it, less the few ms by which a board's count runs behind the line (burst_edges). Sent less than about 95 ms before the
+// line's fall (measured; from 65 ms on in some calls), it goes a superframe later
 #define SCT_DMR_TERM_BURSTS	3
 // A frame before the voice, or the voice's start, this much behind the first frame's 60 ms grid may have missed its
 // burst. The chip took each frame 36 ms or more after it came (measured), so one 30 ms behind is still in time

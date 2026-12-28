@@ -922,6 +922,17 @@ static bool last_burst_over(void)
 	return s.port->burst_edges() - s.tx_edges >= 2u * last;
 }
 
+// The terminator's burst is more than three bursts away, so an ACK 0x0A now is the voice's start's. Closer, or with a count
+// or a burst line that can't be trusted, it may be the end
+static bool term_ahead(void)
+{
+	if (s.port->burst_edges == NULL || !s.tx_voice || s.tx_off)
+		return false;
+	uint32_t e = s.port->burst_edges() - s.tx_edges;
+
+	return e != 0 && e + 6u < 2u * s.tx_last;
+}
+
 // The first harm the health keys count keeps its moment
 static void health_mark(void)
 {
@@ -1311,12 +1322,12 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
-	if (f_out() && s.tx_owed != 0)
-		s.tx_owed--;	// burst F's field: it has no burst, so the count stands
-	else
-		s.tx_off = true;
-	if (f_answered(false))
+	if (f_answered(false)) {
+		if (s.tx_owed != 0)
+			s.tx_owed--;	// burst F's field: it has no burst, so the count stands
 		return;
+	}
+	s.tx_off = true;
 	s.waiting = false;	// the next one may go
 	if (s.voice_start)
 		tx_reject();
@@ -1407,7 +1418,7 @@ static void rx_status(uint8_t code)
 		bool last = s.tx == TX_DRAIN || (s.tx == TX_ENDING && s.q_count == 0);
 
 		frame_taken();
-		if (last && (int32_t)(s.now - s.sent_ms) >= SCT_DMR_SLOT_MS)
+		if (last && (int32_t)(s.now - s.sent_ms) >= SCT_DMR_SLOT_MS && !term_ahead())
 			tx_finish();
 		break;
 	}

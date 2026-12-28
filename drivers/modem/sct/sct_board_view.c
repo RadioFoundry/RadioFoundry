@@ -56,7 +56,7 @@ static void line_ring(char *buf, uint8_t len, const sct_ring_t *r)
 __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t len)
 {
 	static const char *const keys[SCT_BOARD_VIEW_LINES] = {
-		"sct_boot", "sct", "pcm", "rec", "play", "sct_vf", "ring", "sct_nxdn",
+		"sct_boot", "sct", "pcm", "rec", "play", "sct_vf", "ring", "sct_nxdn", "sct_tx_early",
 	};
 
 	if (i >= SCT_BOARD_VIEW_LINES) {
@@ -104,6 +104,9 @@ __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t
 #else
 		dl_fmt(buf, len, "ring.built=0");
 #endif
+		break;
+	case 8:		// transmissions ended at the burst line's last fall, not by the chip's report
+		dl_fmt(buf, len, "sct_tx_early=%lu", (unsigned long)st.tx_early);
 		break;
 	default:	// the NXDN image (sct_nxdn.h): frames, SACCH messages, bad packets, refused writes, frames sent, the
 			// chip's requests, signals lost, boots, state, transmit state, unanswered

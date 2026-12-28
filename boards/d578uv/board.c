@@ -226,6 +226,9 @@ const board_t board = {
 	.diag_line = d578uv_diag_line,
 	.diag_reset = d578uv_diag_reset,
 #endif
+#if CONFIG_DEBUGLINK && CONFIG_DMR
+	.view_line = d578uv_view_line,
+#endif
 };
 
 // Transmitter off: PE6 low, the PA DAC at 0, the shift register's TX bit clear (radio_d578uv.c)

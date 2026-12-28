@@ -76,7 +76,6 @@ receive between their own bursts outside SFR (tx_listen).
 """
 import collections
 import os
-import re
 import time
 import warnings
 
@@ -129,10 +128,10 @@ def talker_alias_on_air(bursts):
 
 
 def ended_on_last_burst(radio):
-    """How many transmissions the driver ended at their last burst instead of waiting for the modem's report (the "sct"
-    diagnostics line's end), None where the board doesn't count them"""
-    m = re.search(r" end (\d+)", rfoundry_hil.find(rfoundry_hil.diag_lines(radio), "sct ") or "")
-    return int(m.group(1)) if m else None
+    """How many transmissions the driver ended at their last burst instead of waiting for the modem's report
+    (board.sct_tx_early), None on a radio whose modem driver doesn't do that"""
+    n = radio.view(["board"]).get("board.sct_tx_early")
+    return None if n is None else int(n)
 
 
 @pytest.mark.feature("dmr_voice")
@@ -172,7 +171,7 @@ def test_dmr_tx_off_air(radio, sdr_bench, pytestconfig):
     _, after = radio.counters()
     # Left to the modem, the call can end with an empty burst after its terminator
     if ended is not None:
-        assert ended_on_last_burst(radio) > ended, "the driver left the call's end to the modem (sct end)"
+        assert ended_on_last_burst(radio) > ended, "the driver left the call's end to the modem (board.sct_tx_early)"
     # An ordinary call keys every burst through idle, never straight from RX (hal_radio_t.dmr_keying; boards
     # without it don't report the key)
     k = radio.view(["dmr"])
