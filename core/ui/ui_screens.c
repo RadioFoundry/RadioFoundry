@@ -4027,7 +4027,7 @@ static bool feat(uint32_t f)
 bool ui_quick_trunked(const radio_view_t *v)
 {
 #if CONFIG_DMR_TRUNK
-	return v->t3.sys != 0 || v->t3.on;
+	return v->t3.on || (v->t3.sys != 0 && v->t3.fallback == 0);	// the fallback channel is a conventional one
 #else
 	(void)v;
 	return false;
