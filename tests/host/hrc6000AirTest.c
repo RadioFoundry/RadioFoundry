@@ -405,6 +405,12 @@ static void test_fit(void)
 	air_profile_t q = p;
 	q.shape = AIR_SHAPE_RRC;
 	CHECK((hrc6000_air_fit(&q) & AIR_FIT_SHAPE_APPROX) == 0);
+	q.shaper = 1;		// NXDN 9600's pulse: the chip has no shaper
+	CHECK((hrc6000_air_fit(&q) & (AIR_FIT_TX | AIR_FIT_RATE_DOUBLED | AIR_FIT_SHAPE_APPROX)) ==
+	      (AIR_FIT_TX | AIR_FIT_SHAPE_APPROX));
+	q.shaper = 0;
+	q.sym_rate = 2400;	// the chip's own shape, but each symbol goes out twice through its 4800 Bd pulse
+	CHECK(hrc6000_air_fit(&q) == (AIR_FIT_TX | AIR_FIT_RATE_DOUBLED | AIR_FIT_SHAPE_APPROX));
 	q = p;
 	q.sym_rate = 2400;
 	CHECK(hrc6000_air_fit(&q) == (AIR_FIT_TX | AIR_FIT_RATE_DOUBLED | AIR_FIT_SHAPE_APPROX));

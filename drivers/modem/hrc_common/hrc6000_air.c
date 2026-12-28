@@ -166,12 +166,13 @@ uint32_t hrc6000_air_fit(const air_profile_t *p)
 			f |= AIR_FIT_RX | AIR_FIT_SOFT | AIR_FIT_NEEDS_SYNC;
 		}
 	} else if (p->sym_rate == 2400) {
-		f = AIR_FIT_TX | AIR_FIT_RATE_DOUBLED;	// receive at half rate never synced reliably
+		// Each symbol twice through the 4800 Bd pulse: not the profile's. Receive at half rate never synced reliably
+		f = AIR_FIT_TX | AIR_FIT_RATE_DOUBLED | AIR_FIT_SHAPE_APPROX;
 	} else {
 		return 0;
 	}
-	if (p->shape != AIR_SHAPE_RRC || p->shape_param != 20) {
-		f |= AIR_FIT_SHAPE_APPROX;	// the chip's own pulse is the DMR one
+	if (p->shape != AIR_SHAPE_RRC || p->shape_param != 20 || p->shaper) {
+		f |= AIR_FIT_SHAPE_APPROX;	// the chip's own pulse is the DMR one, without a shaper
 	}
 	uint32_t t = tx_target_hz(p);
 	if (t * 10u < TX_DEV_MIN * 9u || t * 10u > TX_DEV_MAX * 11u) {
