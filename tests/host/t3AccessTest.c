@@ -3517,6 +3517,23 @@ static void test_dial(void)
 	udt_down(&ms, 1, &d, num, 2, false);
 	frames(&ms, 2);
 	CHECK(ms.cli.count == 2 && ms.cli.group && ms.cli.n == 4 && nsent == 2, "talkgroup's: kept, %u digits", ms.cli.n);
+
+	// A call from the line answered with digits staged (21: Proxy 1 for a call of ours): the answer has no Proxy
+	// flag, and the gateway's repeated ask is the call's, not a request for the digits
+	cfg.dial_n = t3_dial_pack("123456789012345678901", digits);
+	frames(&ms, 20);
+	h = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	h.u.ahoy.kind_flag = true;
+	rx(&ms, 1, &h);
+	frames(&ms, 1);
+	CHECK(ms.ring_src == T3_ID_PSTNI, "a call from the line rings");
+	nsent = 0;
+	CHECK(t3_ms_answer_call(&ms, T) && sent_rand(&ms) && sent[nsent - 1].u.rand.dst == T3_ID_PSTNI &&
+	      !sent[nsent - 1].u.rand.proxy, "answered, proxy %u", sent[nsent - 1].u.rand.proxy);
+	int up1 = nup;
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	CHECK(nup == up1, "no digits uploaded to the line's call");
 	cfg.dial = NULL;
 	cfg.dial_n = 0;
 }

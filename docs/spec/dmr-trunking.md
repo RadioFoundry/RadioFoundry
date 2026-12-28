@@ -553,7 +553,7 @@ dropped unanswered. Two places set the digits of the system in use: the debug li
 | On screen | |
 |---|---|
 | Find, digits typed on a trunked system | a last row "Phone call 5551234": the digits go to the radio at once, PTT on the row calls PSTNI privately (one call), OK makes PSTNI the talk target for now. No actions, never the channel's own target. * types a star there (not Quick), # a hash once the query has a * or # (not the actions: this row has none), and a query with either offers only this row. The picker's "Type a number..." opens Find empty, so a number can start with * |
-| a call from a dialing gateway | the caller's number in place of the gateway's ID, on the call screen and in the private call notice; "Phone line" when the gateway gave none |
+| a call from a dialing gateway | the caller's number in place of the gateway's ID, on the call screen, the incoming call screen while it rings (a number sent within `T3_CLI_CALL_MS` before the page) and in the private call notice; "Phone line" when the gateway gave none. Never the digits the radio dialed, during the call or in Last heard after it. Answering it uploads no digits and sets no Proxy flag |
 | a telephone gateway as the target or in a call the radio made | "Phone" and the digits dialed: the radio names a dialing gateway by its digits (`find_name`) unless it follows a call it didn't make, and the UI shows a private PSTN, PABX or line gateway as "Phone" with that name (`ui_sb_phone`) |
 | following a private call (`radio_t3_brief_t.in_private`, a telephone call's included) | Home's hint "Back end call"; Back on Home sends RADIO_T3_END (`t3_ms_end_call`: P_MAINT disconnect, then return). "Call ended" when any such call ends |
 

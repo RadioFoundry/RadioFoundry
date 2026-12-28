@@ -15267,6 +15267,34 @@ static void test_t3_phone_call(void)
 	run(200);
 	radio_sm_t3_brief(&sm);
 	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_private);
+	t3_csbk_t gc = { .lb = true, .op = T3_OP_P_CLEAR };
+	gc.u.clear.dst = T3_TG;
+	gc.u.clear.src = 1000001u;
+	gc.u.clear.group = true;
+	t3_csbk_rx(&gc, 2);
+	run(300);
+
+	// A call from the line, digits staged: its caller isn't named by them, during it or in Last heard after
+	t3_site_run(600);
+	g.op = T3_OP_PV_GRANT;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	burst_ts = 2;
+	hear_call(false, T3_OWN, T3_ID_PSTNI, 2, 2, true);
+	burst_ts = 0;
+	CHECK(strcmp(sm.view.dmr.call.src_name, "*43") != 0);
+	gc.u.clear.dst = T3_OWN;
+	gc.u.clear.src = T3_ID_PSTNI;
+	gc.u.clear.group = false;
+	t3_csbk_rx(&gc, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.last.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.last.src_name, "*43") != 0);
+	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0 || sm.view.dmr.target_id != T3_ID_PSTNI);
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);

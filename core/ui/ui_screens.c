@@ -1910,12 +1910,13 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
-	char id[12], prompt[2][64];
+	char id[24], prompt[2][64];
 	static char fit[CODEPLUG_NAME_LEN + 1];
 	bool named = name[0] != 0;
 	sbuf_t b;
 	sb_init(&b, id, sizeof id);
-	sb_u32(&b, v->t3.ring_src, 1);
+	if (!ui_sb_gw_caller(&b, v->t3.ring_src))	// a call from the telephone line: its caller's number
+		sb_u32(&b, v->t3.ring_src, 1);
 	const char *title = TR(TRUNK_TITLE_INCOMING_CALL, "Incoming private call");
 	const font_t *title_font = gfx_text_width(L->medium, title) <= w - 4 ? L->medium : L->small;
 	int lines = wrap_lines(L->small, TR(TRUNK_HINT_PTT_ANSWER, "Press PTT to answer"),

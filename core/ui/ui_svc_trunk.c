@@ -69,7 +69,7 @@ static void cli_get(const radio_t3_view_t *x, void *ctx)
 {
 	cli_ctx_t *c = ctx;
 	c->on = x->on;
-	if (!x->call_cli || x->cli_gw != c->gw || x->cli_n == 0 || x->state != T3_FOLLOW) {
+	if (!x->call_cli || x->cli_gw != c->gw || x->cli_n == 0) {	// the call's, or the ringing call's
 		return;
 	}
 	char d[T3_DIAL_MAX + 1];

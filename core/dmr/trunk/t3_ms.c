@@ -1037,7 +1037,8 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 		break;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	if (t3_dial_gw(ms->ax.dst)) {
+	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && !ms->ax.rejecting) {
+		// Our call through it, not an answer to a call from the line
 		q->proxy = ms->cfg->dial_n > 20u;	// one appended block holds 20 digits, two 44 (6.6.2.1.2)
 	}
 #endif
@@ -1388,8 +1389,8 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 {
 	// Only while our own call to that gateway waits: otherwise a C_AHOY from it is a call from the line (its
 	// availability check, answered below), never to be swallowed here
-	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst) || ms->ax.dst != h->src ||
-	    (ms->ax.svc != T3_SVC_IND_VOICE && ms->ax.svc != T3_SVC_SDATA && ms->ax.svc != T3_SVC_PDATA) ||
+	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst) || ms->ax.dst != h->src || ms->ax.answering ||
+	    ms->ax.rejecting || (ms->ax.svc != T3_SVC_IND_VOICE && ms->ax.svc != T3_SVC_SDATA && ms->ax.svc != T3_SVC_PDATA) ||
 	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED)) {
 		return false;
 	}

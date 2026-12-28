@@ -1979,17 +1979,18 @@ static void add_name(radio_sm_t *sm, const contact_t *c)
 
 // A name for an ID: the channel's contacts (talk target, listen list), then the lookup cache, then every codeplug
 // contact and, for a private ID, the DMR ID database (both read from flash once per ID, the answer cached, "" too)
-static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
+// heard: a call's party (Last heard, the call on air), not the talk target
+static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char *out)
 {
 	out[0] = '\0';
 	if (id == 0) {
 		return;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	// A gateway the radio dials through is named by the digits it dials, in a call it made or one it would make. A
-	// call from the line isn't (the gateway's CLI names that one)
-	if (!group && sm->t3_on && t3_dial_gw(id) && t3s.cfg.dial_n != 0 &&
-	    !(t3m.state == T3_FOLLOW && !t3m.call.ours)) {
+	// A gateway the radio dials through is named by the digits it dials: as the talk target, and as the party of a
+	// call it made. A call from the line isn't (the gateway's CLI names that one), during it or after it
+	bool line = t3m.state == T3_FOLLOW ? !t3m.call.ours : sm->t3_gw_line;
+	if (!group && sm->t3_on && t3_dial_gw(id) && t3s.cfg.dial_n != 0 && !(heard && line)) {
 		char d[T3_DIAL_MAX + 1];
 		t3_bcd_text(t3s.dial, t3s.cfg.dial_n, d);
 		size_t n = strlen(d) < CODEPLUG_NAME_LEN ? strlen(d) : CODEPLUG_NAME_LEN;
@@ -2342,7 +2343,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// sees the new manual / one-shot flag beside the old target
 	sm->view.dmr.target_id = cfg.talk_target.id;
 	sm->view.dmr.target_private = cfg.talk_target.private_call;
-	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, sm->view.dmr.target_name);
+	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, false, sm->view.dmr.target_name);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
 #if CONFIG_DMR_PRIVACY
@@ -2725,8 +2726,8 @@ static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *o
 	out->encrypted = c->encrypted;
 	out->emergency = c->emergency;
 	out->pi_header = c->pi_header;
-	find_name(sm, c->src, false, out->src_name);
-	find_name(sm, c->dst, c->group, out->dst_name);
+	find_name(sm, c->src, false, true, out->src_name);
+	find_name(sm, c->dst, c->group, true, out->dst_name);
 	out->gps_valid = false;
 	out->gps_range = false;
 #if !CONFIG_DMR_GPS
@@ -2799,7 +2800,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->repeater_up = cv->repeater_up;
 	d->target_id = cv->tx_target.id;
 	d->target_private = cv->tx_target.private_call;
-	find_name(sm, d->target_id, !d->target_private, d->target_name);
+	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
 	d->one_shot = sm->one_shot;
@@ -4246,7 +4247,10 @@ static void t3_publish(radio_sm_t *sm)
 #if CONFIG_DMR_TRUNK_GW
 	v->cli_count = m->cli.count;
 	v->cli_gw = m->cli.gw;
-	v->call_cli = m->call.cli;
+	// The number belongs to the call followed, or to the gateway's call ringing now: it came just before the page
+	// (T_AnswerCall back from the ring's end is the last page)
+	v->call_cli = m->call.cli || (m->ring_src != 0 && m->ring_src == m->cli.gw && !m->cli.group && m->cli.ms != 0 &&
+				      (uint32_t)(m->ring_until - T3_ANSWER_CALL_MS - m->cli.ms) < T3_CLI_CALL_MS);
 	v->cli_dst = m->cli.dst;
 	v->cli_group = m->cli.group;
 	v->cli_n = m->cli.n;
@@ -4858,8 +4862,9 @@ static void t3_deny(radio_sm_t *sm, uint8_t why)
 }
 
 #if CONFIG_DMR_TRUNK_TX
-// Why the engine can't ask for a channel now (PTT pressed, or a request that ended without one)
-static uint8_t t3_why_now(uint32_t now_ms, uint8_t result)
+// Why the engine can't ask for a channel now (PTT pressed, or a request that ended without one). ended: the request
+// just ended, so its reason code and whether it rang are its own, not a call before
+static uint8_t t3_why_now(uint32_t now_ms, uint8_t result, bool ended)
 {
 	uint16_t code;
 	if (t3m.state == T3_HUNT) {
@@ -4878,7 +4883,7 @@ static uint8_t t3_why_now(uint32_t now_ms, uint8_t result)
 	if (t3m.reg != T3_REG_OK && t3m.reg != T3_REG_NOT_NEEDED) {
 		return t3m.reg == T3_REG_LISTEN ? RADIO_TRUNK_WHY_OFF : RADIO_TRUNK_WHY_NOT_REG;
 	}
-	if (result == T3_RES_REFUSED && t3m.ax.svc == T3_SVC_IND_VOICE) {
+	if (ended && result == T3_RES_REFUSED && t3m.ax.svc == T3_SVC_IND_VOICE) {
 		if (t3m.ax.rang && (t3m.ax.reason == T3_RC_MS_AWAY || t3m.ax.reason == T3_RC_NOREG_MS_AWAY)) {
 			return RADIO_TRUNK_WHY_UNANSWERED;	// away after it rang: no "no answer" code, so the site sends this
 		}
@@ -4896,7 +4901,7 @@ static uint8_t t3_why_now(uint32_t now_ms, uint8_t result)
 		default: break;
 		}
 	}
-	if ((result == T3_RES_TIMEOUT || result == T3_RES_NO_ANSWER) && t3m.ax.rang) {
+	if (ended && (result == T3_RES_TIMEOUT || result == T3_RES_NO_ANSWER) && t3m.ax.rang) {
 		return RADIO_TRUNK_WHY_UNANSWERED;
 	}
 	switch (result) {
@@ -4961,7 +4966,7 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		bool group;
 		uint32_t to = t3_talk_id(sm, &group);
 		if (t3m.tx.count != 0 || !t3_ms_may_request(&t3m) || !t3_ms_may_dial(&t3m, to, group)) {
-			t3_deny(sm, t3_why_now(now_ms, T3_RES_NOT_ALLOWED));
+			t3_deny(sm, t3_why_now(now_ms, T3_RES_NOT_ALLOWED, false));
 			return true;
 		}
 		sm->t3_leave_to = to | (group ? T3_LEAVE_GROUP : 0u);
@@ -5019,7 +5024,7 @@ static void t3_ptt_request_to(radio_sm_t *sm, uint32_t now_ms, uint32_t dst, boo
 	// Following a call the radio may not talk on (a broadcast, P_PROTECT): the system's rule
 	uint8_t res = t3m.state != T3_CAMPED ? T3_RES_NOT_ALLOWED
 					      : t3m.ax.state == T3_AX_IDLE ? t3m.ax.result : T3_RES_PENDING;
-	t3_deny(sm, dst == 0 && t3m.state == T3_CAMPED ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res));
+	t3_deny(sm, dst == 0 && t3m.state == T3_CAMPED ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res, false));
 }
 
 static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms)
@@ -5232,7 +5237,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->t3_leave_ptt = 2;	// registered, the talkgroups changed meanwhile: again with them
 		} else if (reg && idle && sm->t3_leave_ptt == 3) {
 			sm->t3_leave_ptt = 4;	// the registration failed: its reason, no second attempt at once
-			t3_deny(sm, t3_why_now(now_ms, t3m.ax.result));
+			t3_deny(sm, t3_why_now(now_ms, t3m.ax.result, false));
 		} else if (t3m.state == T3_FOLLOW || (idle && (!reg || sm->t3_leave_ptt == 3 || t3m.aloha_here))) {
 			sm->t3_leave_ptt = 4;
 			// Not camped (the TSCC lost, another call followed): denied, with why
@@ -5269,7 +5274,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		} else if (t3m.ax.state == T3_AX_IDLE && t3m.ax.result != T3_RES_PENDING &&
 			   t3m.ax.result != T3_RES_GRANTED) {
 			sm->t3_ptt_wait = false;	// refused, no answer, timed out
-			uint8_t why = t3_why_now(now_ms, t3m.ax.result);
+			uint8_t why = t3_why_now(now_ms, t3m.ax.result, true);
 			if (sm->ptt) {
 				t3_deny(sm, why);
 			} else {
@@ -5280,6 +5285,11 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 				changed(sm);
 			}
 		}
+	}
+#endif
+#if CONFIG_DMR_TRUNK_GW
+	if (t3m.state == T3_FOLLOW && (t3_dial_gw(t3m.call.src) || t3_dial_gw(t3m.call.dst))) {
+		sm->t3_gw_line = !t3m.call.ours;	// kept after the call: Last heard names its party by it (find_name)
 	}
 #endif
 	t3_keep_stun(sm, now_ms);

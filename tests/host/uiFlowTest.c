@@ -1419,6 +1419,14 @@ static const flow_t flows[] = {
 	  "screen=home toast=No_answer", 0, false },
 	{ "T Home while a call is asked for says Back cancels it", "t3 dlpos:3 t3state:requesting", "",
 	  "screen=home shows=Back_cancel_call", 0, false },
+#if CONFIG_ZONE_SHARE
+	{ "T Back in a call hides a waiting banner first", "t3 dlpos:3 t3state:private zoneoffer:9991234", "back",
+	  "screen=home banner=none shows=In_call shows=Back_end_call", 1, false },
+#endif
+	{ "T a call from the line rings with the caller's number", "t3 dlpos:3 t3cli:8005551212", "t3ring:16776896",
+	  "screen=incoming-call shows=8005551212 hides=16776896", 0, false },
+	{ "T a call from the line without a number", "t3 dlpos:3", "t3ring:16776896",
+	  "screen=incoming-call shows=Phone_line hides=16776896", 0, false },
 	{ "T a group call has no end-call hint", "t3 dlpos:3 t3state:follow", "",
 	  "screen=home shows=In_call hides=Back_end_call", 0, false },
 #endif
