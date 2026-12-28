@@ -2871,6 +2871,15 @@ void t3_ms_talking(t3_ms_t *ms, uint32_t now)
 	}
 }
 
+// The call goes on: the TS cleared nothing while the radio talked
+void t3_ms_heard(t3_ms_t *ms)
+{
+	if (ms->state == T3_FOLLOW) {
+		ms->talked = false;
+		ms->idle_ms = 0;
+	}
+}
+
 // A modem that doesn't report the CACH's short LC never hears a lent composite TSCC's P_SYS_Parms (5.3.2). A TSCC's
 // slot carries a call's bursts only while lent, so on a TSCC with no short LC heard since the radio came, a voice
 // burst, header or terminator in our color code on its slot marks it lent the same way. Where short LCs are heard,

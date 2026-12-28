@@ -238,7 +238,7 @@ timeslot (a contact's override, a chosen target's) and a slot change asked for d
 |---|---|
 | voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
-| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), not in a call to or from a gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long; a telephone call has no hang and stays up between overs |
+| idle bursts alone for `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since, not in a call to or from a gateway | return: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before the radio talks, idles are a hang however long; a telephone call has no hang and stays up between overs |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |
 | P_PROTECT DIS_PTT / EN_PTT to the radio, the talkgroup of its grant or ALLMSID (not to the other party of a private call) | PTT off / on |
@@ -395,10 +395,12 @@ not talk on (not a data call), and, back on the TSCC with PTT still held, asks f
 The stack's reply window is off on a trunked system: PTT in a followed call talks to that call. The radio keeps one of
 its own (`t3_reply_tick`). The other party of the last call followed that the radio didn't make (the caller of a
 private call to it, or a talkgroup call's talkgroup) is PTT's target for the reply window after that call ends. The
-window's length is the one a conventional channel uses. That target comes after the focused row and before a picked or
-typed target, and Home shows it as it shows the stack's. The radio's own call to that target starts the window again
-at its end; the window doesn't run out while PTT's request for it is out (a called radio ringing). A call it makes to
-another target, a new talk target, Back on Home or a channel change ends the window, during the call as after it. No
+window's length is the one a conventional channel uses. That target comes after an emergency's and the focused row and
+before a picked or typed target, and Home shows it as it shows the stack's while it is PTT's target. The radio's own call to that target starts the window again
+at its end, also when PTT left a call that opened none for it; the window doesn't run out while PTT's request for it
+is out (a called radio ringing) or PTT leaves a call for it. A call it makes to
+another target, a new talk target (also one picked during a payload interrupt), Back on Home or a channel change (to
+another channel of the same system too) ends the window, during the call as after it. No
 window opens for a broadcast or all-unit call, a call from a gateway (a call back would dial the last digits) or a
 call PTT left. Another access (a registration, a status) doesn't hold the window. A call followed while it runs (data,
 a broadcast, a gateway's) shows itself on Home, and the window again after it if time is left. A call ended or left

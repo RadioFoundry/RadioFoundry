@@ -1021,7 +1021,8 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms);
 // channel (6.6.2.4)
 static void t3_reply_skip_now(radio_sm_t *sm)
 {
-	bool on = t3m.state == T3_FOLLOW;
+	// A payload interrupt (6.4.14.3.3) leaves the call only for its status: still that call
+	bool on = t3m.state == T3_FOLLOW || (t3m.ax.resume && t3m.ax.state != T3_AX_IDLE);
 	sm->t3_skip_dst = on ? t3m.call.dst : 0u;
 	sm->t3_skip_src = on ? t3m.call.src : 0u;
 }
@@ -4164,7 +4165,8 @@ static uint32_t t3_base_talk_id(bool *group)
 static bool t3_reply_held(const radio_sm_t *sm)
 {
 	return sm->t3_ptt_wait || (t3m.ax.state != T3_AX_IDLE && t3m.ax.svc == T3_SVC_IND_VOICE &&
-				   t3m.ax.dst == (sm->t3_reply & ~T3_LEAVE_GROUP));
+				   t3m.ax.dst == (sm->t3_reply & ~T3_LEAVE_GROUP)) ||
+	       (sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3 && sm->t3_leave_to == sm->t3_reply);
 }
 #endif
 
@@ -4755,7 +4757,12 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	radio_t3v.unavail = false;
 	sm->t3_tagged = true;
 	if (sm->t3_on && t3s.sys == ch->system && sm->t3_ch_rx == ch->rx_only && sm->t3_kv == codeplug_kv_serial()) {
-		// Another channel of the system running: the same TSCC, the new channel's talkgroups
+		// Another channel of the system running: the same TSCC, the new channel's talkgroups, and its talk target
+		// in place of a reply window's
+		if (sm->t3_reply != 0) {
+			sm->t3_reply = 0;
+			sm->dmr_serial = dmr_call_view()->serial - 1u;
+		}
 		t3_talkgroups(sm, number, ch, true);
 		sm->t3_fb_number = radio_t3_fallback(number, &t3s, &sm->t3_fb_ch);
 		return true;
@@ -5058,7 +5065,9 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		}
 		sm->t3_leave_to = to | (group ? T3_LEAVE_GROUP : 0u);
 		sm->t3_leave_ret = (uint8_t)t3m.st.returns;
-		sm->t3_reply = 0;	// the call left is no reply target
+		if (sm->t3_leave_to != sm->t3_reply) {
+			sm->t3_reply = 0;	// the call left is no reply target; a running window PTT left for stays
+		}
 		t3_reply_skip_now(sm);
 		uint32_t left = t3m.call.group ? t3m.call.dst : 0u;
 		t3_ms_end_call(&t3m, now_ms);
@@ -5212,11 +5221,28 @@ static uint8_t t3_reply_left_s(const radio_sm_t *sm, uint32_t now_ms)
 }
 
 // Home shows the trunked reply window as the stack's: its target and the seconds left
+// Shown while it's PTT's target: not over an emergency's or a focused row's (t3_talk_id's order)
+static bool t3_reply_shown(const radio_sm_t *sm)
+{
+	if (!sm->t3_on || sm->t3_reply == 0 || sm->t3_reply_until == 0 || t3m.state == T3_FOLLOW || sm->focus_id != 0) {
+		return false;
+	}
+#if CONFIG_DMR_EMERGENCY
+	if (dmr_emergency_in_progress()) {
+		uint32_t id;
+		bool priv;
+		dmr_emergency_target(&id, &priv);
+		return id == 0;
+	}
+#endif
+	return true;
+}
+
 static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
 {
 	// Not over a call followed meanwhile (data, a broadcast, a gateway's): Home shows that call; the window shows again
 	// after it, if any time is left
-	if (!sm->t3_on || sm->t3_reply == 0 || sm->t3_reply_until == 0 || t3m.state == T3_FOLLOW) {
+	if (!t3_reply_shown(sm)) {
 		return;
 	}
 	radio_dmr_view_t *d = &sm->view.dmr;
@@ -5287,7 +5313,12 @@ static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 	uint8_t left = t3_reply_left_s(sm, now_ms);
-	if (sm->t3_reply != 0 && (!sm->view.dmr.reply_active || sm->view.dmr.reply_s != left)) {
+	if (!t3_reply_shown(sm)) {
+		if (sm->view.dmr.reply_active) {
+			sm->dmr_serial = dmr_call_view()->serial - 1u;	// an emergency's or a focused row's target shows
+			changed(sm);
+		}
+	} else if (!sm->view.dmr.reply_active || sm->view.dmr.reply_s != left) {
 		t3_reply_view(sm, now_ms);
 		changed(sm);
 	}
@@ -5357,8 +5388,12 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	// tick: a modem whose slot timing comes from received frames gives none while it transmits
 	if (t3m.state == T3_FOLLOW && sm->view.state == RS_TX && !sm->view.tx_auto && !sm->t3_sending) {
 		t3_ms_talking(&t3m, now_ms);	// a voice over: the idles after it may end the call (T3_IDLE_MAX_MS)
-	} else if (t3m.state == T3_FOLLOW && sm->dmr_keyed) {
+	} else if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
 		t3_ms_activity(&t3m, now_ms, t3m.call.slot);	// an answer or data: activity, not an over
+	}
+	if (t3m.state == T3_FOLLOW && (sm->view.dmr.state == RDMR_RX || sm->view.dmr.state == RDMR_RX_OTHER) &&
+	    sm->view.dmr.call.src != t3s.cfg.own_id && (t3s.cfg.reg_id == 0 || sm->view.dmr.call.src != t3s.cfg.reg_id)) {
+		t3_ms_heard(&t3m);	// another party's over: the call goes on, its hang is a hang again
 	}
 
 	if (n != 0 && t3m.state != T3_FOLLOW) {

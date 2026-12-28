@@ -15218,6 +15218,103 @@ static void test_t3_reply_around(void)
 	req(RREQ_PTT, 0);
 	run(300);
 	req(RREQ_DMR_TARGET_CLEAR, 0);
+
+	// PTT leaving a broadcast for the window's target while the window runs (a talkgroup picked before): the call back
+	// opens it again after
+	t3_site_run(15000);
+	sim.air_count = 0;	// room in the air log
+	req(RREQ_DMR_TARGET, 2);
+	run(100);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	b.u.grant.src = 1000007u;
+	t3_csbk_rx(&b, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == x);
+	t3_csbk_t back = { .lb = true, .op = T3_OP_PV_GRANT };
+	back.u.grant.lpcn = 1;
+	back.u.grant.slot = 2;
+	back.u.grant.dst = x;
+	back.u.grant.src = T3_OWN;
+	t3_csbk_rx(&back, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	c.u.clear.dst = x;
+	c.u.clear.src = T3_OWN;
+	c.u.clear.group = false;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && d->reply_active && d->target_id == x);
+
+	// ... also when the window's end comes while the radio leaves the broadcast
+	t3_site_run(15000);
+	t3_private_from(x);
+	t3_site_run(300);
+	b.u.grant.src = 1000008u;
+	t3_csbk_rx(&b, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	while ((int32_t)(sm.t3_reply_until - sm.t3_now) > 150) {
+		t3_idles(60u);
+	}
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == x);
+	t3_csbk_rx(&back, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && d->reply_active && d->target_id == x);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(100);
+	t3_private_from(x);	// the clear ended the window: another
+	t3_site_run(300);
+
+	// A focused row is PTT's target: Home shows it, not the window; the window again once the focus goes
+	req(RREQ_DMR_FOCUS, (int32_t)(9991234u | (1u << 24)));
+	t3_site_run(300);
+	CHECK(!d->reply_active && d->target_id != x);
+	req(RREQ_DMR_FOCUS, 0);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+
+	// A target picked during a payload interrupt: the call interrupted opens no window over it
+	t3_site_run(15000);
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000004u;
+	g.u.grant.slot = 2;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_T3, RADIO_T3_INTERRUPT);
+	run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.ax_state != T3_AX_IDLE);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | y));
+	for (int i = 0; i < 100 && radio_t3v.state != T3_FOLLOW; i++) {
+		t3_site_run(100);
+	}
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	run(500);
+	c.u.clear.dst = T3_TG;
+	c.u.clear.src = 1000004u;
+	c.u.clear.group = true;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active && d->target_id == y);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
@@ -15305,6 +15402,34 @@ static void test_t3_idle_slot(void)
 			CHECK(radio_t3v.state != T3_FOLLOW);
 		}
 	}
+	// Another party's over after the radio's: the idles after it are that call's hang again
+	unsigned returns = radio_t3v.returns;
+	t3_site_run(600);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = callers[0];
+	t3_csbk_rx(&g, 1);
+	run(200);
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 40 && sm.view.state == RS_TX; i++) {
+		run(60);
+	}
+	t3_idles(5000u);
+	burst_ts = 2;
+	hear_call(false, T3_OWN, callers[0], 2, 1, true);
+	burst_ts = 0;
+	t3_idles(T3_IDLE_MAX_MS + 2000u);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = callers[0];
+	t3_csbk_rx(&c, 2);
+	run(300);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
@@ -17003,6 +17128,45 @@ static void test_t3_receive_without_id(void)
 // Selecting trunked channels: the first starts its system and camps; another of the same system keeps the TSCC; an
 // untagged channel leaves; a renamed channel (its name check no longer matches) is conventional; one whose system
 // authenticates without a key is unavailable and refuses PTT; zone scan passes trunked channels by
+// A reply window on one channel of a system: another channel of it ends the window, its talk target in force
+static void test_t3_reply_channel(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	uint32_t own = radio_t3v.own_id;
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = own;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	burst_ts = 2;
+	hear_call(false, own, 1000002u, 2, 2, true);
+	burst_ts = 0;
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = own;
+	c.u.clear.src = 1000002u;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(sm.view.dmr.reply_active && sm.view.dmr.target_id == 1000002u);
+	req(RREQ_ZONE_POS, 1);		// "Ops B": the same system, talkgroup 3
+	t3_site_run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && !sm.view.dmr.reply_active && sm.view.dmr.target_id != 1000002u &&
+	      !sm.view.dmr.target_private);
+	unsigned from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t q;
+	CHECK(!t3_rand_since(from, T3_SK_IND_VOICE, &q));
+	req(RREQ_PTT, 0);
+	run(300);
+	t3_cp_done();
+}
+
 static void test_t3_channels(void)
 {
 	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
@@ -18880,6 +19044,7 @@ int main(void)
 	test_t3_short_lc();
 	test_t3_power_save();
 	test_t3_channels();
+	test_t3_reply_channel();
 	test_t3_pick();
 	test_t3_ptt_refused_keeps_call();
 	test_t3_never_keys();

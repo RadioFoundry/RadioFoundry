@@ -14,6 +14,7 @@
 //   t3_ms_idle()      an idle burst there instead: activity, but after the radio talked only idles for T3_IDLE_MAX_MS
 //                     end the call
 //   t3_ms_talking()   the radio transmits on the call followed: activity
+//   t3_ms_heard()     another party talks in the call followed: the idles after it are a hang again
 //   t3_ms_call_burst() a call's burst (voice, its header or terminator) on a slot, with its color code
 //   t3_ms_level()     the signal level of the channel tuned, for leaving a weak TSCC and sampling an adjacent one
 //   t3_ms_poll()      every 10-30 ms: T3_ACT_TUNE means retune to act->chan and listen to act->slot (0: both)
@@ -344,7 +345,7 @@ typedef struct {
 	uint32_t lent_ms;	// last P_SYS_Parms "composite" while camped (0: none since the TSCC was heard)
 	uint32_t last_act_ms;	// last activity on the followed slot
 	uint32_t idle_ms;	// since the radio talked, the followed slot has carried only idle bursts since, 0 not
-	bool talked;		// the radio has talked in the call followed (t3_ms_talking)
+	bool talked;		// the radio has talked in the call followed (t3_ms_talking), no one since (t3_ms_heard)
 	uint32_t data_end_ms;	// not 0: the radio's single data item is over, the call ends then (t3_ms_data_done)
 
 	// MBC assembly, per slot
@@ -565,6 +566,7 @@ void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc);
 void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot);
 void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot);
 void t3_ms_talking(t3_ms_t *ms, uint32_t now);
+void t3_ms_heard(t3_ms_t *ms);
 void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc);
 // The radio's report on the last burst list the engine handed it (T3_ACT_SEND): sent (ok), or dropped. Optional; a
 // random access burst's answer window (NRand_Wait) then runs from the burst on air, not from the hand-over
