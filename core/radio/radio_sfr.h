@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Standalone SFR (CONFIG_SFR, docs/spec/sfr.md 4): what a channel's SFR settings make of it. A repeater role hands the
 // modem to a single frequency repeater (core/dmr/sfrRunner.c) instead of the call stack, with no host; a user role
-// is the call stack's SFR user mode (dmr_call_config_t.sfr_user). The radio task calls everything here.
+// is the call stack's SFR user mode (dmr_call_config_t.sfr_user). The radio task calls everything here, and the UI calls
+// radio_sfr_role() too.
 #ifndef RADIO_SFR_H
 #define RADIO_SFR_H
 
