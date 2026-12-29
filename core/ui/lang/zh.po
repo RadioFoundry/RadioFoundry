@@ -307,12 +307,12 @@ msgstr "已输完：OK 或 # 调谐"
 #: core/ui/ui_app.c
 msgctxt "DMON_TOAST_ON"
 msgid "Digital monitor on"
-msgstr "数字监听开"
+msgstr "监听开"
 
 #: core/ui/ui_app.c
 msgctxt "DMON_TOAST_OFF"
 msgid "Digital monitor off"
-msgstr "数字监听关"
+msgstr "监听关"
 
 #: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "LOCK_HINT_HOLD_STAR"
@@ -4847,7 +4847,7 @@ msgstr "麦克风 AGC：本版本无"
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMON_NOT_IN_BUILD"
 msgid "Digital monitor: not in this build"
-msgstr "数字监听：本版本无"
+msgstr "监听：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TALKER_ALIAS_NOT_IN_BUILD"
@@ -5832,7 +5832,7 @@ msgstr "漫游"
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_DMON"
 msgid "DMon"
-msgstr "数听"
+msgstr "监听"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_PRIVACY"
@@ -5967,7 +5967,7 @@ msgstr "其他通话组：不播放"
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"
 msgid "MON: digital monitor"
-msgstr "MON：数字监听"
+msgstr "MON：监听"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_NOT_DN"
@@ -6047,7 +6047,7 @@ msgstr "# 来电方  返回 结束回复"
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_DMON"
 msgid "Digital monitor  Back off"
-msgstr "数字监听  返回 关闭"
+msgstr "监听  返回 关闭"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_UNSAVED"
@@ -6257,7 +6257,7 @@ msgstr "色码"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DMON"
 msgid "{Digital monitor|DMon}"
-msgstr "{数字监听|数听}"
+msgstr "{监听|监听}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_PRIVACY"

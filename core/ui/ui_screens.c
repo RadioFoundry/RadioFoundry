@@ -4313,14 +4313,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		// The key's digit, half a character, then the name (it ends before the next tile's digit)
 		char key[2] = { label[0], 0 };
 		int nx = gfx_text(lf, x0 + 2, y0 + 1, key, fg) + lf->w / 2;
-		int endgap = cx < 2 ? lf->w / 2 : 1;
-#if CONFIG_LANG_ZH
-		// A CJK glyph is 16 px: on a 240 px panel four of them (数字监听) fill the tile exactly once the wasted half
-		// cell before the border is dropped; narrower panels pick the label's shorter alternate instead
-		if (lang_wide(lang_current()))
-			endgap = 1;
-#endif
-		gfx_text_fit(lf, label + 1, x1 - nx - endgap, fit, sizeof fit);	// a gap before the next tile
+		gfx_text_fit(lf, label + 1, x1 - nx - (cx < 2 ? lf->w / 2 : 1), fit, sizeof fit);	// a gap before the next tile
 		gfx_text(lf, nx, y0 + 1, fit, focus ? fg : ok ? ui_col.dim : fg);
 		if (focus && s->quick_edit) {
 			// Editing: arrows around the value say Up/Dn changes it
