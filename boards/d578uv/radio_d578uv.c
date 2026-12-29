@@ -286,11 +286,11 @@ static bool src_b;
 static bool a_kept;
 static struct { uint32_t hz; radio_bw_t bw; bool digital; subtone_t tone; int16_t trim; } a_set;
 static bool transmitting;
-// A single frequency repeater (hal_rx2_t.duplex): the baseband goes on hearing side B through our own transmission,
-// between its bursts (duplex_frame.h). What is switched for it is known for the WX4818N class alone
+// A DMR repeater (hal_rx2_t.duplex): the baseband goes on hearing side B through our own transmission, between its
+// bursts on one frequency, all along on the other band (duplex_frame.h). What is switched for it is known for the WX4818N class alone
 #define DUPLEX			(CONFIG_SFR && CONFIG_DUAL_WATCH && D578UV_RF_WX)
 #if DUPLEX
-static bool duplex_next;		// the next DMR transmission on side B's frequency runs so
+static bool duplex_next;		// the next DMR transmission on side B's frequency, or on the other band, runs so
 static bool duplexing;			// one does
 static volatile uint32_t frame_rise_us;	// hal_micros() at the last rise of the baseband's burst line in it
 static volatile bool frame_seen;	// ... which was not long ago (fan_poll)
@@ -1344,7 +1344,7 @@ static void burst_step(pa_step_t st)
 }
 
 #if DUPLEX
-// ---- A single frequency repeater: each frame's steps (duplex_frame.h) on TIM3, a one-shot in 1 us ticks. The burst
+// ---- A DMR repeater: each frame's steps (duplex_frame.h) on TIM3, a one-shot in 1 us ticks. The burst
 // line, the PA's timer and this one share a priority, so none of them interrupts another ----
 #define FRAME_TIM_N		3u
 #define FRAME_TIMER		MCU_TIM(FRAME_TIM_N)
@@ -1432,7 +1432,8 @@ static void frame_init(void)
 // Keyed, before the burst line counts: chip 0 is set up and rests until the first burst
 static void frame_begin(uint32_t hz)
 {
-	frame_b_out = (uint8_t)__builtin_ctz(hz >= UHF_FROM_HZ ? GPIO_BAND_B_UHF : GPIO_BAND_B_VHF);
+	frame.cross = hz != b_hz;
+	frame_b_out = (uint8_t)__builtin_ctz(b_hz >= UHF_FROM_HZ ? GPIO_BAND_B_UHF : GPIO_BAND_B_VHF);
 	frame_seen = false;
 	frame.late_us = 0;
 	uint32_t s = bus_lock();
@@ -1457,7 +1458,7 @@ static void frame_end(void)
 // Our burst is on the air, or side B still getting over it: a level read now isn't the talker's
 static bool frame_ours(void)
 {
-	return frame_seen && hal_micros() - frame_rise_us < FRAME_OURS_US;
+	return !frame.cross && frame_seen && hal_micros() - frame_rise_us < FRAME_OURS_US;
 }
 #endif
 
@@ -2748,7 +2749,7 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
 	chips_off();
 #if DUPLEX
-	duplexing = duplex_next && src_b && hz == b_hz;
+	duplexing = duplex_next && src_b && (hz == b_hz || (hz >= UHF_FROM_HZ) != (b_hz >= UHF_FROM_HZ));
 	duplex_fan = fan_hot;
 #endif
 	if (!DUPLEXING) {

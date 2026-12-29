@@ -58,8 +58,8 @@ typedef struct {
 	void (*audio)(bool on);
 	// Optional, NULL where it can't: a repeater role hears with this receiver (docs/spec/sfr.md 3 item 8). On, once
 	// tune() and the main receiver's rx() are on the same DMR channel: the modem hears this receiver, and from the
-	// next key-up it goes on receiving through the main side's DMR transmissions, on their frequency between their
-	// bursts. False: not now. Off: as before
+	// next key-up it goes on receiving through the main side's DMR transmissions: on their frequency between their
+	// bursts, on another band all along. False: not now. Off: as before
 	bool (*duplex)(bool on);
 	// Optional, NULL where it can't: crossband repeat. On: from the next FM transmission it goes on receiving while the
 	// main side transmits, its status stays live, and its audio is what goes out instead of the microphone's, silent

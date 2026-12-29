@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV single frequency repeater: what is switched within each 60 ms frame, so side B hears the talker between the
-// bursts chip 0 sends on the same frequency. Pure, so the host tests check it; radio_d578uv.c runs it from a one-shot
+// AT-D578UV DMR repeater: what is switched within each 60 ms frame, so side B hears the talker between the bursts chip 0
+// sends on the same frequency. With side B on the other band (crossband repeat) it hears all along: chip 0 alone is
+// switched, off the air between its bursts. Pure, so the host tests check it; radio_d578uv.c runs it from a one-shot
 // timer, beside the PA's own gate (pa_gate.h).
 //
 // Times are from the rise of the baseband's burst line. The PA is on from 5.75 ms and our symbols go from 7.0 to
@@ -32,13 +33,25 @@ typedef enum {
 
 static const uint16_t frame_at_us[FRAME_STEPS] = { 3500, 4500, 6200, 34600, 34700, 34750, 35000, 37000 };
 
+#define FRAME_CROSS_OFF_US 36200u	// crossband: chip 0 off, once the PA's own gate has ended the burst (35.8 ms)
 #define FRAME_OURS_US	37000u	// a level reading before this may be our own burst, or side B still getting over it
 #define FRAME_RETRY_US	15u	// a step whose lines a task is using: about one register write
 
 typedef struct {
 	uint8_t next;		// the next step
+	bool cross;		// crossband: side B is on the other band, so only chip 0 is switched
 	uint16_t late_us;	// the longest a step has waited
 } duplex_frame_t;
+
+static inline bool frame_has(const duplex_frame_t *f, uint8_t s)
+{
+	return !f->cross || s == FRAME_TX_ON || s == FRAME_TX_OFF;
+}
+
+static inline uint16_t frame_at(const duplex_frame_t *f, uint8_t s)
+{
+	return f->cross && s == FRAME_TX_OFF ? FRAME_CROSS_OFF_US : frame_at_us[s];
+}
 
 // A burst begins: from the first step again. Returns the time to it
 static inline uint16_t frame_rise(duplex_frame_t *f)
@@ -51,18 +64,23 @@ static inline uint16_t frame_rise(duplex_frame_t *f)
 // its lines. Returns the time to the next call, 0 once the frame is done
 static inline uint16_t frame_run(duplex_frame_t *f, uint32_t t_us, bool (*todo)(frame_step_t s))
 {
-	while (f->next < FRAME_STEPS && frame_at_us[f->next] <= t_us) {
+	for (; f->next < FRAME_STEPS; f->next++) {
+		if (!frame_has(f, f->next)) {
+			continue;
+		}
+		if (frame_at(f, f->next) > t_us) {
+			return (uint16_t)(frame_at(f, f->next) - t_us);
+		}
 		if (!todo((frame_step_t)f->next)) {
 			return FRAME_RETRY_US;
 		}
-		uint32_t late = t_us - frame_at_us[f->next];
+		uint32_t late = t_us - frame_at(f, f->next);
 
 		if (late > f->late_us) {
 			f->late_us = late > UINT16_MAX ? UINT16_MAX : (uint16_t)late;
 		}
-		f->next++;
 	}
-	return f->next < FRAME_STEPS ? (uint16_t)(frame_at_us[f->next] - t_us) : 0u;
+	return 0;
 }
 
 #endif

@@ -29,6 +29,7 @@ static bool tx_chip, b_front, bb_on_b, pa;	// what is on
 static long busy_until;				// a task has the lines
 static int busy_pct;
 static int steps[FRAME_STEPS];
+static bool cross;				// crossband: the talker is on the other band
 
 static bool todo(frame_step_t s)
 {
@@ -40,7 +41,7 @@ static bool todo(frame_step_t s)
 		busy_until = now + 5 + rand() % 40;	// a register write or two
 		return false;
 	}
-	CHECK(now - rise >= frame_at_us[s]);
+	CHECK(now - rise >= (cross && s == FRAME_TX_OFF ? (long)FRAME_CROSS_OFF_US : (long)frame_at_us[s]));
 	steps[s]++;
 	switch (s) {
 	case FRAME_TX_ON: tx_chip = true; break;
@@ -63,6 +64,7 @@ static void run(int bursts, int pct)
 	long frame_due = -1, gate_due = -1;
 
 	memset(&f, 0, sizeof(f));
+	f.cross = cross;
 	memset(steps, 0, sizeof(steps));
 	busy_pct = pct;
 	busy_until = -1;
@@ -102,7 +104,12 @@ static void run(int bursts, int pct)
 
 		if (burst < bursts && t >= OURS_FROM && t < OURS_TO)
 			CHECK(pa && tx_chip);			// our symbols, whole
-		CHECK(!pa || (tx_chip && !b_front));		// never the PA without its signal, nor into side B
+		CHECK(!pa || (tx_chip && (cross || !b_front)));	// never the PA without its signal, nor into side B
+		if (cross) {
+			CHECK(b_front && bb_on_b);		// side B hears the other band all along
+			CHECK(burst < 1 || t < 40000 || !tx_chip);	// chip 0 is off the air between our bursts
+			continue;
+		}
 		if (!tx_chip)
 			CHECK(!pa);
 		if ((burst > 0 && burst <= bursts && t % FRAME_US < TALKER_TO) || (t >= TALKER_FROM && t < FRAME_US)) {
@@ -112,7 +119,7 @@ static void run(int bursts, int pct)
 		}
 	}
 	for (int i = 0; i < FRAME_STEPS; i++)
-		CHECK(steps[i] == bursts);
+		CHECK(steps[i] == (cross && i != FRAME_TX_ON && i != FRAME_TX_OFF ? 0 : bursts));
 	CHECK(frame_due == -1 && b_front && bb_on_b && !tx_chip && !pa);	// after the last burst: receiving
 	printf("lines busy %2d %% of the time asked: a step waited %u us at most\n", pct, f.late_us);
 	CHECK(pct != 0 || f.late_us == 0);
@@ -129,6 +136,10 @@ int main(void)
 	run(20, 0);
 	run(100, 10);
 	run(100, 25);	// on a radio a step waited 0.13 ms at most
+	CHECK(FRAME_CROSS_OFF_US > LINE_HIGH_US + PA_OFF_DELAY_US + PA_TAIL_US);
+	cross = true;
+	run(20, 0);
+	run(100, 25);
 	printf("d578uvDuplexFrameTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
