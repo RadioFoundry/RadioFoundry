@@ -248,6 +248,9 @@ typedef enum {
 
 typedef enum { T3_AX_IDLE, T3_AX_WAIT_SLOT, T3_AX_WAIT_RESP, T3_AX_ACKED } t3_ax_state_t;
 
+// Who talked last in the call followed (t3_ms_talking, t3_ms_heard): what its idles mean (idle_limit)
+enum { T3_TALKER_NONE, T3_TALKER_RADIO, T3_TALKER_OTHER };
+
 // The call being followed (or last followed), for the UI and the debug view
 typedef struct {
 	uint8_t op;		// the grant's opcode
@@ -259,7 +262,7 @@ typedef struct {
 	uint8_t slot;
 	uint32_t start_ms;
 	bool ours;		// the radio asked for it (it may talk at once, and ends it with P_MAINT)
-	bool back;		// granted back as it stands to the radio asking for a call with its party (on_grant)
+	bool phone;		// a telephone call: individual voice with a telephone gateway at either end (t3_is_phone_gw)
 	bool data;		// a packet data call (PD_GRANT, TD_GRANT): the data service has the slot, PTT doesn't
 	bool als;		// an Ambient Listening call to the radio: it transmits until als_end (6.6.2.6.3)
 	bool als_ours;		// an Ambient Listening call the radio asked for: it listens
@@ -346,9 +349,8 @@ typedef struct {
 	uint32_t last_valid_ms;	// last PDU from our system on the TSCC
 	uint32_t lent_ms;	// last P_SYS_Parms "composite" while camped (0: none since the TSCC was heard)
 	uint32_t last_act_ms;	// last activity on the followed slot
-	uint32_t idle_ms;	// since the radio talked, the followed slot has carried only idle bursts since, 0 not
-	bool talked;		// the radio has talked in the call followed (t3_ms_talking), no one since (t3_ms_heard)
-	bool voiced;		// someone has talked in the call followed, the radio or another party
+	uint32_t idle_ms;	// the followed slot has carried only idle bursts since, counted once idle_limit applies
+	uint8_t talker;		// who talked last in the call followed: T3_TALKER_*
 	uint32_t data_end_ms;	// not 0: the radio's single data item is over, the call ends then (t3_ms_data_done)
 
 	// MBC assembly, per slot
@@ -413,6 +415,13 @@ typedef struct {
 	uint32_t ring_until;
 	bool cli_ring;			// the gateway's caller number (cli) came with that page: the ring's, and its call's
 #if CONFIG_DMR_TRUNK_GW
+	// The telephone call followed or last followed (call.phone): its gateway and number, the digits the radio dialed
+	// or the caller's (CLI); none known, n 0. What names its party (radio_sm find_name)
+	struct {
+		uint32_t gw;
+		uint8_t n;
+		uint8_t bcd[T3_DIAL_MAX / 2];
+	} phone;
 	uint32_t dial_end_ms;		// a request to a dialing gateway ended ungranted then (0: none): its late ask for the
 					// digits is no call from the line
 #endif
@@ -449,6 +458,12 @@ typedef struct {
 		bool supl;		// supplementary user data offered (SUPED_SV), uploaded when SUPLI asks
 		bool resume;		// T3_SVC_STATUS: back to the call left for it once answered (a payload interrupt)
 		bool hang_up;		// with resume: the call ended meanwhile (t3_ms_end_call), so ended once back
+#if CONFIG_DMR_TRUNK_GW
+		// A call through a dialing gateway: the digits it was asked with (cfg.dial then), uploaded when the
+		// gateway asks; what is staged meanwhile is the next call's
+		uint8_t dial_n;
+		uint8_t dial[T3_DIAL_MAX / 2];
+#endif
 	} ax;
 	// The last status heard for the radio, from a C_AHOY to it or to a talkgroup it listens to (6.6.6)
 	struct {

@@ -617,7 +617,6 @@ typedef struct {
 	uint32_t t3_als_quiet_ms;	// unkeyed at T_ALS: the call ends once the terminator is out
 	uint8_t t3_stun_kept;		// settings t3_stun as last written for the system in use (0: not stunned)
 	uint8_t t3_fails;		// calls that failed after PTT was released (a dialed or ringing call): radio_t3_brief_t
-	bool t3_gw_line;		// the last gateway call followed came from the line: its caller isn't the digits dialed
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
 	bool t3_talking;		// PTT went to the stack for a trunked call

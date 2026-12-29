@@ -1179,6 +1179,20 @@ static void test_private_call(void)
 	frames(&ms, 6);
 	CHECK(nsent == T3_N_MAINT && ms.state == T3_CAMPED, "ended with P_MAINT");
 
+	// Past the call ceiling: left as the user would, with every P_MAINT before the return
+	frames(&ms, 50);
+	CHECK(t3_ms_request(&ms, T, CALLER, false, false), "asked again");
+	frames(&ms, 2);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW && ms.call.ours, "granted again");
+	nsent = 0;
+	frames(&ms, (T3_CALL_MAX_MS + 2000) / 60);
+	int maints = 0;
+	for (int i = 0; i < nsent; i++) {
+		maints += sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
+	}
+	CHECK(ms.state == T3_CAMPED && maints == T3_N_MAINT, "the ceiling: %d P_MAINT, state %d", maints, ms.state);
+
 	// Called: the TSCC checks we're there (OACSU), then grants; the called party also ends with P_MAINT. A TSCC on
 	// both slots (an Aloha on slot 2 too): the answer goes on the slot the C_AHOY came on
 	nsent = 0;

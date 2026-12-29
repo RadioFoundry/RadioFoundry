@@ -16019,7 +16019,8 @@ static void test_t3_phone_call(void)
 	t3_csbk_rx(&g, 1);
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_cli);
-	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && strcmp(sm.view.dmr.target_name, "*43") != 0);	// the line's call
+	// The line's call, named by its caller's number
+	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && strcmp(sm.view.dmr.target_name, "8005551212") == 0);
 	req(RREQ_PTT, 0);
 	run(300);
 	gc.u.clear.dst = T3_OWN;

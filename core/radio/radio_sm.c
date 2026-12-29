@@ -2016,19 +2016,25 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 		return;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	// A gateway the radio dials through is named by the digits it dials: as the talk target, and as the party of a
-	// call it made. A call from the line isn't (the gateway's CLI names that one), during it or after it, nor the
-	// target during it (the line's call, not the number PTT dials once back on the TSCC)
-	// A call granted back is whichever the radio had with that gateway: its own dial, or the line's
-	bool line = t3m.state == T3_FOLLOW && !t3m.call.back ? !t3m.call.ours : sm->t3_gw_line;
-	if (!group && sm->t3_on && t3_dial_gw(id) && t3s.cfg.dial_n != 0 &&
-	    !(line && (heard || t3m.state == T3_FOLLOW))) {
-		char d[T3_DIAL_MAX + 1];
-		t3_bcd_text(t3s.dial, t3s.cfg.dial_n, d);
-		size_t n = strlen(d) < CODEPLUG_NAME_LEN ? strlen(d) : CODEPLUG_NAME_LEN;
-		memcpy(out, d, n);
-		out[n] = '\0';
-		return;
+	// A gateway the radio dials through is named by a number. A call's party, and the target during a telephone call,
+	// by that call's (t3_ms_t.phone: the digits dialed, or the caller's; none known, no name, so the UI shows the
+	// line); the talk target otherwise by the digits PTT would dial
+	if (!group && sm->t3_on && t3_dial_gw(id)) {
+		bool call = heard || (t3m.state == T3_FOLLOW && t3m.call.phone);
+		const uint8_t *bcd = call ? t3m.phone.bcd : t3s.dial;
+		uint8_t nd = call ? (t3_ms_gw_aligned(t3m.phone.gw) == t3_ms_gw_aligned(id) ? t3m.phone.n : 0u)
+				  : t3s.cfg.dial_n;
+		if (nd != 0) {
+			char d[T3_DIAL_MAX + 1];
+			t3_bcd_text(bcd, nd, d);
+			size_t n = strlen(d) < CODEPLUG_NAME_LEN ? strlen(d) : CODEPLUG_NAME_LEN;
+			memcpy(out, d, n);
+			out[n] = '\0';
+			return;
+		}
+		if (call) {
+			return;
+		}
 	}
 #endif
 	for (uint8_t i = 0; i < sm->name_count; i++) {
@@ -2229,8 +2235,7 @@ static void dmr_configure(radio_sm_t *sm)
 #if CONFIG_DMR_TRUNK_GW
 	// A telephone call: the far end's voice comes down the outbound only, the inbound is ours, so PTT talks over it
 	// as on a telephone (another radio's call shares our inbound: polite there)
-	if (sm->t3_on && t3m.state == T3_FOLLOW && !t3m.call.group &&
-	    (t3_is_phone_gw(t3m.call.src) || t3_is_phone_gw(t3m.call.dst))) {
+	if (sm->t3_on && t3m.state == T3_FOLLOW && t3m.call.phone) {
 		cfg.access = DMR_ACCESS_IMPOLITE;
 	}
 #endif
@@ -2864,24 +2869,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	}
 	d->call_ms = cv->call_ms;
 	if (cv->last_heard_ms != 0) {
-#if CONFIG_DMR_TRUNK_GW
-		// A dialing gateway keeps the name the call had when heard: a number dialed since, or another call
-		// followed, doesn't rename it there (contacts and the rest follow their changes)
-		bool same = cv->last_heard_ms == d->last_ms && cv->last_heard.src == d->last.src &&
-			    cv->last_heard.dst == d->last.dst && cv->last_heard.group == d->last.group;
-		char src_name[sizeof d->last.src_name], dst_name[sizeof d->last.dst_name];
-		memcpy(src_name, d->last.src_name, sizeof src_name);
-		memcpy(dst_name, d->last.dst_name, sizeof dst_name);
-#endif
 		copy_call(sm, &cv->last_heard, &d->last, now_ms);
-#if CONFIG_DMR_TRUNK_GW
-		if (same && t3_dial_gw(d->last.src)) {
-			memcpy(d->last.src_name, src_name, sizeof src_name);
-		}
-		if (same && !d->last.group && t3_dial_gw(d->last.dst)) {
-			memcpy(d->last.dst_name, dst_name, sizeof dst_name);
-		}
-#endif
 		d->last_ms = cv->last_heard_ms;
 	}
 	d->underruns = cv->tx_underruns;
@@ -4411,13 +4399,10 @@ static uint8_t t3_stun_word(uint8_t sys, uint8_t model, uint16_t net)
 
 #if CONFIG_DMR_TRUNK_GW
 // RREQ_T3_DIAL: the 16 BCD nibbles radio_req_t3_dial packs, into the system in use (the engine reads cfg.dial when
-// the gateway asks); a new start copies the staged system's digits again. Not while a call to a dialing gateway is
-// asked for: those digits are the call's (Find restages its focused row as its query changes)
+// the gateway asks); a new start copies the staged system's digits again. A request out keeps the digits it was asked
+// with (t3_ms_t.ax.dial)
 static void t3_dial(int32_t a, uint32_t b)
 {
-	if (t3m.ax.state != T3_AX_IDLE && !t3m.ax.answering && t3_dial_gw(t3m.ax.dst)) {
-		return;
-	}
 	uint32_t w[2] = { (uint32_t)a, b };
 	uint8_t n = 0;
 	memset(t3s.dial, 0xFF, sizeof t3s.dial);
@@ -4665,8 +4650,7 @@ bool radio_sm_t3_brief(radio_sm_t *sm)
 	// A telephone call stays up until hung up, also while the radio is away on the TSCC for a status sent from it; a
 	// call between radios or with a dispatcher ends with its hang time
 	T3_BRIEF(in_phone, x->on && (t3m.state == T3_FOLLOW || (t3m.ax.resume && t3m.ax.state != T3_AX_IDLE)) &&
-			   !t3m.call.group && !t3m.call.data && !t3m.call.als &&
-			   (t3_is_phone_gw(t3m.call.src) || t3_is_phone_gw(t3m.call.dst)));
+			   t3m.call.phone);
 	T3_BRIEF(requesting, (sm->t3_ptt_wait || t3_leaving(sm)) && !t3m.ax.alerting);
 #endif
 	T3_BRIEF(unmapped, x->last_unmapped);
@@ -5535,11 +5519,6 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->t3_ptt_wait = false;	// refused, no answer, timed out
 			t3_refuse(sm, t3_why_now(now_ms, t3m.ax.result, true), sm->ptt);
 		}
-	}
-#endif
-#if CONFIG_DMR_TRUNK_GW
-	if (t3m.state == T3_FOLLOW && !t3m.call.back && (t3_dial_gw(t3m.call.src) || t3_dial_gw(t3m.call.dst))) {
-		sm->t3_gw_line = !t3m.call.ours;	// kept after the call: Last heard names its party by it (find_name)
 	}
 #endif
 	t3_keep_stun(sm, now_ms);

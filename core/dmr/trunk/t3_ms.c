@@ -527,6 +527,32 @@ static void supl_sender(t3_ms_t *ms, uint32_t now, uint32_t src, uint32_t dst, b
 #endif
 }
 
+#if CONFIG_DMR_TRUNK_GW
+// A telephone call's number (ms->phone), once followed: granted back as it stands, the one the radio had with that
+// gateway; asked for by the radio, its digits; from the line, the caller's number that came with it, if any
+static void phone_number(t3_ms_t *ms, bool back)
+{
+	const t3_call_t *c = &ms->call;
+	if (!c->phone) {
+		return;
+	}
+	uint32_t gw = t3_is_phone_gw(c->src) ? c->src : c->dst;
+	if (back && t3_ms_gw_aligned(ms->phone.gw) == t3_ms_gw_aligned(gw)) {
+		return;
+	}
+	ms->phone.gw = gw;
+	ms->phone.n = 0;
+	if (c->ours && ms->ax.state != T3_AX_IDLE && !ms->ax.answering && ms->ax.dial_n != 0 &&
+	    t3_ms_gw_aligned(ms->ax.dst) == t3_ms_gw_aligned(gw)) {
+		ms->phone.n = ms->ax.dial_n;
+		memcpy(ms->phone.bcd, ms->ax.dial, sizeof ms->phone.bcd);
+	} else if (c->cli && ms->cli.n <= T3_DIAL_MAX) {
+		ms->phone.n = ms->cli.n;
+		memcpy(ms->phone.bcd, ms->cli.bcd, sizeof ms->phone.bcd);
+	}
+}
+#endif
+
 static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_t *c, bool group)
 {
 	const t3_grant_t *g = &p->u.grant;
@@ -544,7 +570,7 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->call.slot = g->slot;
 	ms->call.start_ms = now;
 	ms->call.ours = is_me(ms, g->src);
-	ms->call.back = false;
+	ms->call.phone = p->op == T3_OP_PV_GRANT && (t3_is_phone_gw(g->src) || t3_is_phone_gw(g->dst));
 #if CONFIG_DMR_TRUNK_GW
 	// The CLI download comes in the call set-up, just before the grant (6.6.4.2, figure 6.45)
 	ms->call.cli = (ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == g->src &&
@@ -574,8 +600,7 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
 	ms->idle_ms = 0;
-	ms->talked = false;
-	ms->voiced = false;
+	ms->talker = T3_TALKER_NONE;
 	ms->asleep = false;
 	ms->st.followed++;
 	tune(ms, now, &ch, g->slot, true);
@@ -637,9 +662,13 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 		return;
 	}
 	ms->ring_src = 0;
-	const bool back = answered && !ms->ax.answering;
+#if CONFIG_DMR_TRUNK_GW
+	const bool back = answered && !ms->ax.answering;	// before follow: ax is still the request's
 	follow(ms, now, p, &c, group);
-	ms->call.back = back;
+	phone_number(ms, back);
+#else
+	follow(ms, now, p, &c, group);
+#endif
 	if (answered || (ms->call.ours && ms->ax.state != T3_AX_IDLE &&
 	    (ms->call.data ? ms->ax.svc == T3_SVC_PDATA : is_voice(ms->ax.svc)))) {
 		finish(ms, now, T3_RES_GRANTED);
@@ -921,6 +950,15 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	if (svc == T3_SVC_REGISTER) {
 		ms->ax.retry_ms = 0;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	// A call through a dialing gateway is asked with the digits staged now: staged later, they are the next call's
+	ms->ax.dial_n = 0;
+	if (t3_dial_gw(dst) && (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA) &&
+	    ms->cfg->dial != NULL && ms->cfg->dial_n <= T3_DIAL_MAX) {
+		ms->ax.dial_n = ms->cfg->dial_n;
+		memcpy(ms->ax.dial, ms->cfg->dial, sizeof ms->ax.dial);
+	}
+#endif
 }
 
 // 6.2.1.1: the inbound slot must not be withdrawn, and the Aloha's Mask and Service Function must allow the request.
@@ -1064,7 +1102,7 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 #if CONFIG_DMR_TRUNK_GW
 	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && !ms->ax.rejecting) {
 		// Our call through it, not an answer to a call from the line
-		q->proxy = ms->cfg->dial_n > 20u;	// one appended block holds 20 digits, two 44 (6.6.2.1.2)
+		q->proxy = ms->ax.dial_n > 20u;	// one appended block holds 20 digits, two 44 (6.6.2.1.2)
 	}
 #endif
 	if (ms->ax.supl) {
@@ -1437,8 +1475,7 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 		return false;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	const t3_cfg_t *c = ms->cfg;
-	if (!may_send(ms) || c->dial == NULL || c->dial_n == 0) {
+	if (!may_send(ms) || ms->ax.dial_n == 0) {
 		return true;
 	}
 	t3_udt_t u;
@@ -1447,8 +1484,8 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	u.sf = true;
 	u.dst = h->src;
 	// Pad Nibble: the 1111b nibbles after the digits (table B.3), an odd count's last one among them
-	queue_udt(ms, now, slot, &u, c->dial, (uint8_t)((c->dial_n + 1u) / 2u), 0xFFu, true,
-		  (uint8_t)(c->dial_n & 1u ? 4u : 0u), true);
+	queue_udt(ms, now, slot, &u, ms->ax.dial, (uint8_t)((ms->ax.dial_n + 1u) / 2u), 0xFFu, true,
+		  (uint8_t)(ms->ax.dial_n & 1u ? 4u : 0u), true);
 #else
 	(void)now, (void)slot;
 #endif
@@ -2870,16 +2907,24 @@ void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot)
 	}
 }
 
-// Idles keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS that cleared the call while the radio talked
-// (its P_CLEAR not heard) may send them on that slot for good. A gateway's call (a telephone call) keeps its slot
-// busy between overs once answered, so idles alone for T3_GW_IDLE_MAX_MS after anyone talked say it was cleared;
-// before that the far end may still ring
+// How long idles alone may go on in the call followed before the radio takes it as cleared (0: however long). Idles
+// keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS that cleared the call while the radio talked (its
+// P_CLEAR not heard) may send them on that slot for good; before the radio talks, or once another party has, idles
+// are a hang. A telephone call has no hang: once anyone talked its slot carries voice between overs, so idles alone
+// mean it was cleared or the line went quiet; before that the far end may still ring
+static uint32_t idle_limit(const t3_ms_t *ms)
+{
+	if (ms->call.phone) {
+		return ms->talker != T3_TALKER_NONE ? T3_GW_IDLE_MAX_MS : 0;
+	}
+	return ms->talker == T3_TALKER_RADIO ? T3_IDLE_MAX_MS : 0;
+}
+
 void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
 		ms->last_act_ms = now;
-		if (ms->idle_ms == 0 &&
-		    (ms->talked || (ms->voiced && (t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst))))) {
+		if (ms->idle_ms == 0 && idle_limit(ms) != 0) {
 			ms->idle_ms = now != 0 ? now : 1u;
 		}
 	}
@@ -2890,8 +2935,7 @@ void t3_ms_talking(t3_ms_t *ms, uint32_t now)
 	if (ms->state == T3_FOLLOW) {
 		ms->last_act_ms = now;
 		ms->idle_ms = 0;
-		ms->talked = true;
-		ms->voiced = true;
+		ms->talker = T3_TALKER_RADIO;
 	}
 }
 
@@ -2899,8 +2943,7 @@ void t3_ms_talking(t3_ms_t *ms, uint32_t now)
 void t3_ms_heard(t3_ms_t *ms)
 {
 	if (ms->state == T3_FOLLOW) {
-		ms->talked = false;
-		ms->voiced = true;
+		ms->talker = T3_TALKER_OTHER;
 		ms->idle_ms = 0;
 	}
 }
@@ -2921,6 +2964,8 @@ void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc)
 }
 
 // ---- Timers, actions out ----
+
+static void leave_call(t3_ms_t *ms, uint32_t now);
 
 bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 {
@@ -3025,20 +3070,14 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (ms->protect_other_ms != 0 && since(now, ms->protect_other_ms, T3_PROTECT_ONE_MS)) {
 			ms->protect_other_ms = 0;
 		}
-		bool phone = t3_is_phone_gw(ms->call.src) || t3_is_phone_gw(ms->call.dst);
-		// A gateway's call (a telephone call) lasts until either end hangs up: the TS clears it, not a timer of ours
-		if (since(now, ms->last_act_ms, T3_INACTIVE_MS) || (since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !phone)) {
-			return_to_tscc(ms, now);
-		} else if (ms->idle_ms != 0 && since(now, ms->idle_ms, phone ? T3_GW_IDLE_MAX_MS : T3_IDLE_MAX_MS)) {
-			// Idles alone: most likely cleared. A call of the radio's or a private one ends with the disconnect
-			// all the same, so a TS that only held it in its hang hears the radio go (a later answer comes as a
-			// new call); a talkgroup call heard is left quietly
-			ms->idle_ms = 0;
-			if (ms->tx.count == 0 && may_send(ms) && (ms->call.ours || !ms->call.group)) {
-				t3_ms_end_call(ms, now);
-			} else {
-				return_to_tscc(ms, now);
-			}
+		if (since(now, ms->last_act_ms, T3_INACTIVE_MS)) {
+			return_to_tscc(ms, now);	// nothing on the slot: the channel is gone, nobody to tell
+		} else if (!(ms->tx.count != 0 && ms->tx.then_return) &&	// not leaving already
+			   ((since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !ms->call.phone) ||
+			    (ms->idle_ms != 0 && since(now, ms->idle_ms, idle_limit(ms))))) {
+			// Past the ceiling (a telephone call lasts until hung up: the TS clears it), or idles alone past
+			// their limit
+			leave_call(ms, now);
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;
 			t3_ms_end_call(ms, now);
@@ -3340,6 +3379,19 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 {
 	if (ms->data_end_ms != 0) {
 		ms->data_end_ms = (now + T3_DATA_LINGER_MS) | 1u;
+	}
+}
+
+// Leaving a call the radio wasn't told ended: a call of the radio's or a private one with the disconnect, so a TS
+// that only held it (a long hang, a quiet line) hears the radio go and sends a later answer as a new call; a
+// talkgroup call heard quietly, its late-entry grants still followed
+static void leave_call(t3_ms_t *ms, uint32_t now)
+{
+	ms->idle_ms = 0;
+	if (ms->tx.count == 0 && may_send(ms) && (ms->call.ours || !ms->call.group)) {
+		t3_ms_end_call(ms, now);
+	} else {
+		return_to_tscc(ms, now);
 	}
 }
 
