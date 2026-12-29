@@ -642,6 +642,98 @@ static void testShortSync(void)
 	}
 }
 
+// Symbols 24 and 25 of a frame: 9 a frame, 5 refused after 60 symbols, else refused at once
+static uint16_t on_head_late(const air_frame_t *f, void *ctx)
+{
+	uint8_t v = (uint8_t)((air_sym_get(f->hard, 24) << 2) | air_sym_get(f->hard, 25));
+
+	nhead++;
+	if (v == 5 && f->nsyms < 60)
+		return AIR_HEAD_AGAIN | 60;
+	return v == 9 ? ((const air_mode_t *)ctx)->frame_syms : 0;
+}
+
+static void st_short(uint32_t at, uint8_t a, uint8_t b)
+{
+	for (uint8_t i = 0; i < 10; i++)
+		st_sym[at + i] = air_sym_get(FSW20, i);
+	st_sym[at + 24] = a;
+	st_sym[at + 25] = b;
+}
+
+// A chance match refused while the buffer behind an earlier one is searched again: dropped there, and the search goes
+// on to the real frame behind both
+static void testRefusedInReplay(void)
+{
+	for (uint8_t soft = 0; soft < 2; soft++) {
+		uint32_t at;
+
+		memset(&mode, 0, sizeof(mode));
+		mode.name = "r";
+		mode.profile.sym_rate = 4800;
+		mode.profile.levels = 4;
+		mode.profile.nsyncs = 1;
+		mode.profile.sync[0].id = 1;
+		mode.profile.sync[0].nsyms = 10;
+		memcpy(mode.profile.sync[0].syms, FSW20, 6);
+		mode.frame_syms = 192;
+		mode.lost_frames = 3;
+		mode.head = on_head_late;
+		mode.head_syms = 26;
+		mode.rx_frame = on_frame;
+		mode.rx_lost = on_lost;
+		st_reset();
+		while (st_n < 600)
+			st_sym[st_n++] = 0;
+		st_short(100, 1, 1);		// refused at 160
+		st_short(112, 0, 0);		// inside it, refused at 138: in the search again
+		at = 142;			// its sync is in the buffer too
+		st_short(at, 2, 1);
+		begin(192, true);
+		feed(0, 160, 0, soft ? &CLEAN : &HARD);
+		CHECK(fr.stats.locks == 3, "soft %u: %u locks in one search of the buffer", soft, fr.stats.locks);
+		feed(160, at + 192, 0, soft ? &CLEAN : &HARD);
+		CHECK(fr.stats.rejects == 2 && fr.stats.locks == 3, "soft %u: %u rejects, %u locks", soft, fr.stats.rejects, fr.stats.locks);
+		CHECK(nhead == 4, "soft %u: %u heads", soft, nhead);
+		CHECK(nseen == 1 && seen[0].at == at && seen[0].errs == 0, "soft %u: %u frames, the first at %u", soft, nseen, (unsigned)seen[0].at);
+	}
+}
+
+static uint16_t on_head_ring(const air_frame_t *f, void *ctx)
+{
+	nhead++;
+	return air_sym_get(f->hard, 125) == 2 ? ((const air_mode_t *)ctx)->frame_syms : 0;
+}
+
+// With the history ring in the frame's buffer, a refused match is dropped with no search of the buffer: a pattern in it
+// stays unseen, and the next frame is found
+static void testRefusedWithRing(void)
+{
+	uint32_t at;
+
+	mode_p25ish();
+	mode.frame_syms = 144;
+	mode.profile.sync[0].frame_at = -66;
+	mode.head = on_head_ring;
+	mode.head_syms = 130;
+	mode.rx_lost = on_lost;
+	st_reset();
+	while (st_n < 800)
+		st_sym[st_n++] = 0;
+	at = 500;
+	for (uint8_t i = 0; i < 24; i++) {
+		st_sym[200 + 66 + i] = air_sym_get(FS48, i);
+		st_sym[200 + 94 + i] = air_sym_get(FS48, i);
+		st_sym[at + 66 + i] = air_sym_get(FS48, i);
+	}
+	st_sym[at + 125] = 2;
+	begin(144, true);
+	feed(0, at + 144, 0, &HARD);
+	CHECK(fr.ring == 90, "ring %u", fr.ring);
+	CHECK(fr.stats.rejects == 1 && fr.stats.locks == 2 && nhead == 2, "%u rejects, %u locks, %u heads", fr.stats.rejects, fr.stats.locks, nhead);
+	CHECK(nseen == 1 && seen[0].at == at && seen[0].errs == 0, "%u frames, the first at %u", nseen, (unsigned)seen[0].at);
+}
+
 // The frame before a lock (its sync lost): rx_prior gets it from the history
 static uint8_t pbuf[(200 + 3) / 4];
 static uint16_t prior_calls, prior_from, prior_errs;
@@ -846,6 +938,8 @@ int main(void)
 	testSyncInside();
 	testTakeover();
 	testShortSync();
+	testRefusedInReplay();
+	testRefusedWithRing();
 	testPrior();
 	testNoise();
 	testFuzz();
