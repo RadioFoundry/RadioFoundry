@@ -77,10 +77,7 @@ static inline fd6818_tone_t fd6818_job_tone_heard_as(fd6818_tone_t type, bool in
 		return type;
 	return type == FD6818_TONE_DCS ? FD6818_TONE_DCS_INV : type == FD6818_TONE_DCS_INV ? FD6818_TONE_DCS : type;
 }
-// The drive (0x40) while the tone generator sends on hz: fixed levels by band
-uint16_t fd6818_job_tone_drive_word(uint32_t hz, bool wide);
-// The drive (0x40) while the audio input pin sends on hz (DTMF): the band's base and a calibrated level
-// (the caller's, from the calibration, by band)
+// The drive (0x40) for a tone or audio input pin on hz: the band's base and the board's level
 uint16_t fd6818_job_line_drive_word(uint32_t hz, bool wide, uint8_t level);
 
 // ---- Register sequences ----

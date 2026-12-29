@@ -45,13 +45,14 @@
 #define CTCSS_MAX_X10	2600u
 #define DAC_C_INIT	1762u	// DAC channel C at set-up, as on the other HR_C7000 radios
 #define MODEM_MIC_DB	0u	// the modem's ADC gain at set-up; a transmission sets its own
-// For FM voice. Provisional: DMR's gain (RT10_DMR_MIC_DB), and too hot for FM. Speech peaked at 3.0-3.8 kHz on a
-// 12.5 kHz channel, with some speaker feedback in it. 11 and 15 dB are still to be compared on clean speech
-#define FM_MIC_DB	23u
+// FM voice through the modem's codec (modem-hrc7000.md 8.4): 11 dB matches the other HR_C7000 radios; the RT10's
+// reference runs ~1.21x higher than the formula's nominal slope, so 3 caps 12.5 kHz voice near ~1.8 kHz (~2.1 kHz
+// with 342 Hz CTCSS, under 2.5 kHz) and 8 caps 25 kHz voice near ~4.0 kHz (~4.7 kHz with 684 Hz CTCSS, under 5 kHz)
+#define FM_MIC_DB	11u
 // FM_DEV_COEF b23:16 (hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: for the microphone, and open for the APRS tones, whose
 // level is their own (modem-hrc7000.md 8.4)
-#define FM_LIMIT_12K5	5u
-#define FM_LIMIT_25K	0x0Fu
+#define FM_LIMIT_12K5	3u
+#define FM_LIMIT_25K	8u
 #define FM_LIMIT_TONES	0x0Fu
 
 static void fd_scl(bool high) { hrc_pin_write(PIN_FD_SCL, high); }

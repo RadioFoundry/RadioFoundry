@@ -20,48 +20,46 @@ typedef enum { FD6818_MAIN, FD6818_LO, FD6818_LO_7813 } fd6818_role_t;
 // table, or no set at all, is the driver's own
 typedef struct {
 	const rfbus_regval_t *page0, *page1, *agc;	// the power-on tables and the AGC gain set
-	uint8_t page0_n, page1_n, agc_n;
 	const rfbus_regval_t *after;	// written after the tables, before the offset calibration
-	uint8_t after_n;
-	uint32_t park_hz;		// where the offset calibration runs
-	uint16_t tx_state, tx_tone_state;	// 0x03 for FM TX and for TX with a tone
-	// Added to a page-1 register's address after the page select: 0x80 where the bus maps page 1 above 0x7F
-	uint8_t page1_or;
 	// The analog mode's own words (fd6818_analog_mode), page selects inline: written in place of the driver's AFC,
 	// DC, audio filter and microphone words. NULL: the driver's
 	const rfbus_regval_t *analog;
-	uint8_t analog_n;
-	uint16_t bw_word[2];	// 0x43 at 12.5 and 25 kHz, nothing else written; 0: the driver's words
-	uint16_t tx_dev;	// 0x40 in an FM transmission, sub-audio or not; 0: by band (fd6818_tx_dev)
-	bool pa_both;		// 0x28 takes the PA gain (0..7) in both 3-bit fields, else fd6818_pa_word()
 	// The digital mode's words (fd6818_dmr_mode), page selects inline: written in place of the driver's digital
 	// set, after the sub-audio off. NULL: the driver's
 	const rfbus_regval_t *digital;
-	uint8_t digital_n;
+	uint32_t park_hz;		// where the offset calibration runs
+	uint16_t tx_state, tx_tone_state;	// 0x03 for FM TX and for TX with a tone
+	uint16_t bw_word[2];	// 0x43 at 12.5 and 25 kHz, nothing else written; 0: the driver's words
+	uint16_t tx_dev;	// 0x40 in an FM transmission, sub-audio or not; 0: by band (fd6818_tx_dev)
 	uint16_t af_dmr;	// 0x47 in digital receive; 0: FD6818_AF_DMR
 	uint16_t af_dmr_tx;	// 0x47 written ahead of a burst's TX tune (fd6818_burst_tune); 0: none
+	uint8_t page0_n, page1_n, agc_n;
+	uint8_t after_n, analog_n, digital_n;
+	// Added to a page-1 register's address after the page select: 0x80 where the bus maps page 1 above 0x7F
+	uint8_t page1_or;
+	bool pa_both;		// 0x28 takes the PA gain (0..7) in both 3-bit fields, else fd6818_pa_word()
 } fd6818_cfg_t;
 
 typedef struct {
 	fd6818_io_t io;
-	const fd6818_cfg_t *cfg;	// NULL: the driver's own tables
-	fd6818_role_t role;
+	const fd6818_cfg_t *cfg;	// board overrides, or the driver's all-default set
 	uint32_t freq_10hz;	// last frequency written (0 = none)
 	uint16_t state;		// last 0x03 value
 	uint16_t r25;		// the GPIO output register as last written
-	uint8_t gpio_sel;	// pins whose output select was written since the reset (fd6818_gpio makes the rest plain)
 	uint16_t r7e;		// main: 0x7E after the init, the base of the digital value
 	uint16_t r53;		// main: the analog audio gain word (the volume)
 	uint16_t tone_hz;	// TX tone running, 0 = the microphone is live
+	uint16_t rx_value;
+	uint8_t role;		// fd6818_role_t
+	uint8_t gpio_sel;	// pins whose output select was written since the reset (fd6818_gpio makes the rest plain)
 	uint8_t tone_gain;
 	uint8_t pa_gain;	// 0x28 level for the next transmission
+	uint8_t rx_type;	// fd6818_tone_t: the receive sub-audio fd6818_set_rx_tone last set, as the board passed it
 	bool wide;		// analog bandwidth, kept across the digital mode
 	bool digital;		// the DMR set is in effect
 	bool tx_sub, tail_on;	// the transmission sends sub-audio; its tail is on
 	bool mic_muted;		// fd6818_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
 	bool rx_inverted;	// set by the board: a high-side LO turns the IF spectrum over, so DCS arrives inverted
-	fd6818_tone_t rx_type;	// the receive sub-audio fd6818_set_rx_tone last set, as the board passed it
-	uint16_t rx_value;
 } fd6818_t;
 
 // 0x03 values. Every change goes through idle

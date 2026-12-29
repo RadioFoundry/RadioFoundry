@@ -168,19 +168,21 @@ uint8_t fd6818_7813_subband(uint32_t hz)
 
 // ---- Register access ----
 
+static const fd6818_cfg_t default_cfg;
+
 static uint16_t tx_state(const fd6818_t *dev)
 {
-	return dev->cfg != NULL && dev->cfg->tx_state != 0 ? dev->cfg->tx_state : FD6818_STATE_TX;
+	return dev->cfg->tx_state != 0 ? dev->cfg->tx_state : FD6818_STATE_TX;
 }
 
 static uint16_t pa_word(const fd6818_t *dev, uint8_t v)
 {
-	return dev->cfg != NULL && dev->cfg->pa_both ? (uint16_t)((v & 7u) * 9u) : fd6818_pa_word(v);
+	return dev->cfg->pa_both ? (uint16_t)((v & 7u) * 9u) : fd6818_pa_word(v);
 }
 
 static uint16_t tx_tone_state(const fd6818_t *dev)
 {
-	return dev->cfg != NULL && dev->cfg->tx_tone_state != 0 ? dev->cfg->tx_tone_state : FD6818_STATE_TX_TONE;
+	return dev->cfg->tx_tone_state != 0 ? dev->cfg->tx_tone_state : FD6818_STATE_TX_TONE;
 }
 
 // A page-1 register goes to its address plus the set's page1_or, after the page select as on every bus
@@ -196,7 +198,7 @@ static void table(fd6818_t *dev, const regval_t *t, size_t n)
 
 #define TABLE(dev, t)	table(dev, t, sizeof(t) / sizeof(t[0]))
 // The set's table where it has one, else the driver's
-#define TABLE_OR(dev, f, t)	((dev)->cfg != NULL && (dev)->cfg->f != NULL ? \
+#define TABLE_OR(dev, f, t)	((dev)->cfg->f != NULL ? \
 	table(dev, (dev)->cfg->f, (dev)->cfg->f##_n) : TABLE(dev, t))
 
 static void page1(fd6818_t *dev, uint8_t reg, uint16_t val)
@@ -248,8 +250,8 @@ void fd6818_gpio(fd6818_t *dev, uint8_t pin, bool high)
 void fd6818_attach(fd6818_t *dev, rfbus_t *bus, fd6818_role_t role)
 {
 	fd6818_io_attach(&dev->io, bus);
-	dev->cfg = NULL;
-	dev->role = role;
+	dev->cfg = &default_cfg;
+	dev->role = (uint8_t)role;
 	dev->freq_10hz = 0;
 	dev->state = FD6818_STATE_IDLE;
 	dev->r25 = 0;
@@ -296,7 +298,7 @@ void fd6818_init_main(fd6818_t *dev)
 {
 	reset_and_table(dev, false);
 	TABLE_OR(dev, agc, init_agc);
-	if (dev->cfg != NULL && dev->cfg->park_hz != 0) {
+	if (dev->cfg->park_hz != 0) {
 		table(dev, dev->cfg->after, dev->cfg->after_n);
 		fd6818_tune(dev, dev->cfg->park_hz);
 	} else {
@@ -333,7 +335,7 @@ void fd6818_set_bandwidth(fd6818_t *dev, bool wide)
 	if (dev->digital) {
 		return;
 	}
-	if (dev->cfg != NULL && dev->cfg->bw_word[wide ? 1 : 0] != 0) {
+	if (dev->cfg->bw_word[wide ? 1 : 0] != 0) {
 		wr(dev, FD6818_REG_BW, dev->cfg->bw_word[wide ? 1 : 0]);
 	} else if (wide) {
 		wr(dev, FD6818_REG_BW, 0x3028);
@@ -348,7 +350,7 @@ void fd6818_analog_mode(fd6818_t *dev)
 	fd6818_set_state(dev, FD6818_STATE_IDLE);
 	dev->digital = false;
 	wr(dev, FD6818_REG_SUB, SUB_OFF);
-	if (dev->cfg != NULL && dev->cfg->analog != NULL) {
+	if (dev->cfg->analog != NULL) {
 		wr(dev, FD6818_REG_TONE_CTRL, 0x0000);
 		table(dev, dev->cfg->analog, dev->cfg->analog_n);
 	} else {
@@ -373,7 +375,7 @@ void fd6818_analog_mode(fd6818_t *dev)
 // The digital receive AF word: the board's, else the driver's
 static uint16_t af_dmr(const fd6818_t *dev)
 {
-	return dev->cfg != NULL && dev->cfg->af_dmr != 0 ? dev->cfg->af_dmr : FD6818_AF_DMR;
+	return dev->cfg->af_dmr != 0 ? dev->cfg->af_dmr : FD6818_AF_DMR;
 }
 
 void fd6818_dmr_mode(fd6818_t *dev)
@@ -381,7 +383,7 @@ void fd6818_dmr_mode(fd6818_t *dev)
 	fd6818_set_state(dev, FD6818_STATE_IDLE);
 	dev->digital = true;
 	wr(dev, FD6818_REG_SUB, SUB_OFF);
-	if (dev->cfg != NULL && dev->cfg->digital != NULL) {
+	if (dev->cfg->digital != NULL) {
 		table(dev, dev->cfg->digital, dev->cfg->digital_n);
 		wr(dev, FD6818_REG_AF, af_dmr(dev));
 		return;
@@ -407,8 +409,8 @@ void fd6818_dmr_mode(fd6818_t *dev)
 
 void fd6818_set_cfg(fd6818_t *dev, const fd6818_cfg_t *c)
 {
-	dev->cfg = c;
-	dev->io.page1_or = c != NULL ? c->page1_or : 0u;
+	dev->cfg = c != NULL ? c : &default_cfg;
+	dev->io.page1_or = dev->cfg->page1_or;
 }
 
 void fd6818_tune(fd6818_t *dev, uint32_t hz)
@@ -462,7 +464,7 @@ static void subaudio(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 
 void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 {
-	dev->rx_type = type;
+	dev->rx_type = (uint8_t)type;
 	dev->rx_value = value;
 	wr(dev, FD6818_REG_SUB, SUB_OFF);
 	if (dev->rx_inverted && type == FD6818_TONE_DCS) {
@@ -489,7 +491,7 @@ bool fd6818_rx_tone_gate(fd6818_t *dev, bool sq, bool css, bool may_clear)
 		return true;
 	}
 	if (!sq && css && may_clear) {
-		fd6818_set_rx_tone(dev, dev->rx_type, dev->rx_value);	// clears the held match; a new one takes about 120 ms
+		fd6818_set_rx_tone(dev, (fd6818_tone_t)dev->rx_type, dev->rx_value);	// clears the held match; a new one takes about 120 ms
 	}
 	return sq && css;
 }
@@ -498,7 +500,7 @@ void fd6818_tx_prepare(fd6818_t *dev, fd6818_tone_t type, uint16_t value, uint32
 {
 	dev->tx_sub = type != FD6818_TONE_NONE;
 	dev->pa_gain = pa_gain;
-	wr(dev, FD6818_REG_DEV, dev->cfg != NULL && dev->cfg->tx_dev != 0 ? dev->cfg->tx_dev : fd6818_tx_dev(hz, dev->tx_sub));
+	wr(dev, FD6818_REG_DEV, dev->cfg->tx_dev != 0 ? dev->cfg->tx_dev : fd6818_tx_dev(hz, dev->tx_sub));
 	if (dev->tx_sub) {
 		subaudio(dev, type, value);
 	} else {
@@ -640,7 +642,7 @@ void fd6818_dmr_tx_prepare(fd6818_t *dev, uint8_t pa_gain)
 // TX and RX tune: the band word, in TX the PA gain, the frequency, then the state
 void fd6818_burst_tune(fd6818_t *dev, uint32_t hz, bool tx)
 {
-	bool own_af = dev->cfg != NULL && dev->cfg->af_dmr_tx != 0;
+	bool own_af = dev->cfg->af_dmr_tx != 0;
 	if (tx && own_af) {
 		wr(dev, FD6818_REG_AF, dev->cfg->af_dmr_tx);
 	}

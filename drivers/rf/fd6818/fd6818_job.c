@@ -116,19 +116,7 @@ uint16_t fd6818_job_tone_word(uint16_t hz)
 	return (uint16_t)((((uint32_t)hz * 1032u / 100u) & 0xFFFFu) >> 1);
 }
 
-// At TONE_GEN_ON: 1750 Hz at about 1.8 kHz deviation at 12.5 kHz, measured on UHF and VHF (220 MHz takes the same step
-// from its old level). The bands split above 300 and 200 MHz ("above", not "at least")
-uint16_t fd6818_job_tone_drive_word(uint32_t hz, bool wide)
-{
-	if (hz > MHZ(300)) {
-		return fd6818_job_drive_raw(0x3900, 0xC2, wide);
-	}
-	if (hz > MHZ(200)) {
-		return fd6818_job_drive_raw(0x3800, 0xC4, wide);
-	}
-	return fd6818_job_drive_raw(0x3700, 0x92, wide);
-}
-
+// The band bases split above 300 and 200 MHz ("above", not "at least")
 uint16_t fd6818_job_line_drive_word(uint32_t hz, bool wide, uint8_t level)
 {
 	uint16_t base = hz > MHZ(300) ? 0x3900u : hz > MHZ(200) ? 0x3800u : 0x3700u;

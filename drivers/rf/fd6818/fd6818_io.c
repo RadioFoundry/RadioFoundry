@@ -15,13 +15,6 @@ const fd6818_subband_t fd6818_subbands[FD6818_SUBBANDS] = {
 	{ 0x1009, 0xD89E, 0x1F41, 0x62F2, 0x34DA },
 };
 
-void fd6818_io_attach(fd6818_io_t *io, rfbus_t *bus)
-{
-	io->bus = bus;
-	io->page = 0;
-	io->page1_or = 0;
-}
-
 static uint8_t addr(const fd6818_io_t *io, uint8_t reg)
 {
 	return io->page != 0 ? (uint8_t)(reg | io->page1_or) : reg;
@@ -47,17 +40,6 @@ void fd6818_io_table(fd6818_io_t *io, const rfbus_regval_t *t, size_t n)
 	for (size_t i = 0; i < n; i++) {
 		fd6818_io_wr(io, t[i].reg, t[i].val);
 	}
-}
-
-void fd6818_io_page(fd6818_io_t *io, uint8_t page)
-{
-	fd6818_io_wr(io, FD6818_REG_PAGE, page);
-}
-
-void fd6818_io_reset(fd6818_io_t *io)
-{
-	fd6818_io_wr(io, FD6818_REG_RESET, 0x8000);
-	fd6818_io_wr(io, FD6818_REG_RESET, 0x0000);
 }
 
 uint16_t fd6818_io_reg(fd6818_io_t *io, uint8_t pg, uint8_t reg, uint16_t val, bool write)
@@ -102,16 +84,4 @@ void fd6818_io_gpio(fd6818_io_t *io, uint16_t *shadow, uint16_t mask, uint16_t v
 	if (was != 0) {
 		fd6818_io_page(io, was);
 	}
-}
-
-void fd6818_io_freq(fd6818_io_t *io, uint32_t word)
-{
-	fd6818_io_wr(io, FD6818_REG_FREQ_LO, (uint16_t)(word & 0xFFFFu));
-	fd6818_io_wr(io, FD6818_REG_FREQ_HI, (uint16_t)(word >> 16));
-}
-
-void fd6818_io_dcs(fd6818_io_t *io, uint32_t word)
-{
-	fd6818_io_wr(io, FD6818_REG_DCS, (uint16_t)(word & 0xFFFu));
-	fd6818_io_wr(io, FD6818_REG_DCS, (uint16_t)(0x8000u | ((word >> 12) & 0x7FFu)));
 }

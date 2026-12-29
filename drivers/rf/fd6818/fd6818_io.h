@@ -76,13 +76,29 @@ typedef struct {
 	uint8_t page1_or;
 } fd6818_io_t;
 
-void fd6818_io_attach(fd6818_io_t *io, rfbus_t *bus);
+static inline void fd6818_io_attach(fd6818_io_t *io, rfbus_t *bus)
+{
+	io->bus = bus;
+	io->page = 0;
+	io->page1_or = 0;
+}
+
 // One register on the page selected; a write of the page select records the page
 void fd6818_io_wr(fd6818_io_t *io, uint8_t reg, uint16_t val);
 uint16_t fd6818_io_rd(fd6818_io_t *io, uint8_t reg);
 void fd6818_io_table(fd6818_io_t *io, const rfbus_regval_t *t, size_t n);
-void fd6818_io_page(fd6818_io_t *io, uint8_t page);
-void fd6818_io_reset(fd6818_io_t *io);
+
+static inline void fd6818_io_page(fd6818_io_t *io, uint8_t page)
+{
+	fd6818_io_wr(io, FD6818_REG_PAGE, page);
+}
+
+static inline void fd6818_io_reset(fd6818_io_t *io)
+{
+	fd6818_io_wr(io, FD6818_REG_RESET, 0x8000);
+	fd6818_io_wr(io, FD6818_REG_RESET, 0x0000);
+}
+
 // Bench access to one register on page pg (0 or 1): writes val when write, then returns the register as read back.
 // The page selected last is restored. The caller holds the bus lock
 uint16_t fd6818_io_reg(fd6818_io_t *io, uint8_t pg, uint8_t reg, uint16_t val, bool write);
@@ -91,10 +107,20 @@ void fd6818_io_cal(fd6818_io_t *io, uint16_t from, uint16_t to, uint32_t wait_ms
 // The GPIO output word: bits in mask take val's. shadow holds the word last written; an unchanged one isn't written.
 // Page 0's register whatever page is selected (page 1 has an audio value at the address), and the page is restored
 void fd6818_io_gpio(fd6818_io_t *io, uint16_t *shadow, uint16_t mask, uint16_t val);
+
 // A frequency word in 10 Hz units to 0x38 / 0x39
-void fd6818_io_freq(fd6818_io_t *io, uint32_t word);
+static inline void fd6818_io_freq(fd6818_io_t *io, uint32_t word)
+{
+	fd6818_io_wr(io, FD6818_REG_FREQ_LO, (uint16_t)(word & 0xFFFFu));
+	fd6818_io_wr(io, FD6818_REG_FREQ_HI, (uint16_t)(word >> 16));
+}
+
 // A 23-bit DCS word to 0x08: the low 12 bits, then the high 11 with bit 15
-void fd6818_io_dcs(fd6818_io_t *io, uint32_t word);
+static inline void fd6818_io_dcs(fd6818_io_t *io, uint32_t word)
+{
+	fd6818_io_wr(io, FD6818_REG_DCS, (uint16_t)(word & 0xFFFu));
+	fd6818_io_wr(io, FD6818_REG_DCS, (uint16_t)(0x8000u | ((word >> 12) & 0x7FFu)));
+}
 
 // The 0x7813 part's VCO sub-bands, 0 the highest: 0x3C, 0x3D, 0x1A, 0x2A, and the 0x40 the LO set of fd6818.h writes with them
 #define FD6818_SUBBANDS		9u

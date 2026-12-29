@@ -364,13 +364,13 @@ static void test_tx_tones(void)
 	CHECK(fd6818_job_drive_raw(0x3900, 0x32, true) == 0x3864);
 	CHECK(fd6818_job_drive_raw(0x3900, 0xB4, false) == 0x3868);	// level << 1 carries: one step down
 	CHECK(fd6818_job_drive_raw(0x3900, 0xB4, true) == 0x3768);
-	CHECK(fd6818_job_tone_drive_word(446000000u, false) == 0x3884);	// the measured 1.8 kHz words
-	CHECK(fd6818_job_tone_drive_word(446000000u, true) == 0x3784);
-	CHECK(fd6818_job_tone_drive_word(300000000u, false) == 0x3788);	// "above 300 MHz", not "at least"
-	CHECK(fd6818_job_tone_drive_word(222000000u, false) == 0x3788);
-	CHECK(fd6818_job_tone_drive_word(200000000u, false) == 0x3624);
-	CHECK(fd6818_job_tone_drive_word(146520000u, false) == 0x3624);
-	CHECK(fd6818_job_tone_drive_word(146520000u, true) == 0x3524);
+	CHECK(fd6818_job_line_drive_word(446000000u, false, 0xC2) == 0x3884);	// carry: one step down from 0x3900
+	CHECK(fd6818_job_line_drive_word(446000000u, true, 0xC2) == 0x3784);
+	CHECK(fd6818_job_line_drive_word(300000000u, false, 0xC4) == 0x3788);	// "above 300 MHz", not "at least"
+	CHECK(fd6818_job_line_drive_word(222000000u, false, 0xC4) == 0x3788);
+	CHECK(fd6818_job_line_drive_word(200000000u, false, 0x92) == 0x3624);
+	CHECK(fd6818_job_line_drive_word(146520000u, false, 0x92) == 0x3624);
+	CHECK(fd6818_job_line_drive_word(146520000u, true, 0x92) == 0x3524);
 	CHECK(fd6818_job_line_drive_word(446000000u, false, 0x40) == 0x3980);
 	CHECK(fd6818_job_line_drive_word(222000000u, false, 0x40) == 0x3880);
 	CHECK(fd6818_job_line_drive_word(146520000u, true, 0x40) == 0x3680);

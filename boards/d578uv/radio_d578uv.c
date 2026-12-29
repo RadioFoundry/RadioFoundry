@@ -2721,7 +2721,9 @@ static bool tx_tone(uint16_t hz)
 		if (aux != AUX_NONE) {
 			mic_again();
 		}
-		fd6818_job_tx_aux(&chip_if, false, fd6818_job_tone_drive_word(tx_hz, tx_wide));
+		// 0x40 tone-generator levels by band: 1750 Hz at ~1.8 kHz deviation at 12.5 kHz (measured on UHF and VHF)
+		uint8_t level = tx_hz > 300000000u ? 0xC2u : tx_hz > 200000000u ? 0xC4u : 0x92u;
+		fd6818_job_tx_aux(&chip_if, false, fd6818_job_line_drive_word(tx_hz, tx_wide, level));
 		chip0_gpio(GPIO_MIC_MUTE, GPIO_MIC_MUTE);
 		aux = AUX_TONE;
 	}
