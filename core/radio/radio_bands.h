@@ -28,6 +28,13 @@ static inline bool radio_listen_band(uint32_t hz)
 	return false;
 }
 
+// In a 2 m, 1.25 m, 70 cm or 33 cm amateur band
+static inline bool radio_amateur_band(uint32_t hz)
+{
+	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
+	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
+}
+
 // A frequency a trunked system names (P25 or Tier III) that the receiver can tune to
 static inline bool radio_trunk_tunes(uint32_t rx_hz)
 {

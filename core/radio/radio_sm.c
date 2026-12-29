@@ -3997,6 +3997,7 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		memcpy(sm->t3_send_burst[1 + i], a->blocks[i], T3_CSBK_BYTES);
 	}
 	sm->t3_send_udt = a->udt;
+	sm->t3_send_id = a->id;
 	sm->t3_send_n = (uint8_t)(1u + nb);
 	sm->t3_send_left = sm->t3_send_n;
 	dmr_data_source_t src = { .next = t3_send_next, .done = t3_send_done, .ctx = sm, .count = sm->t3_send_n,
@@ -5060,6 +5061,23 @@ static void t3_emergency_tick(uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_DMR_TRUNK_TX && CONFIG_DMR_CALLSIGN_ID
+// The callsign ID (docs/spec/dmr-callsign-id.md): owed to the engine while one is due on a system that has it on and
+// the radio's name is a callsign. The engine sends nothing on a system that is listen only
+static void t3_callsign_id(radio_sm_t *sm)
+{
+	char call[DMR_CSID_LEN + 1];
+	uint8_t pdu[T3_CSBK_BYTES];
+	if (!t3s.callsign_id || !sm->t3_csid.owed || radio_cwid_callsign(sm->radio_name, call, sizeof(call)) == 0 ||
+	    !dmrCsidBuild(call, pdu)) {
+		t3_ms_callsign_id(&t3m, NULL);
+		return;
+	}
+	t3_crc_append(pdu, T3_CRC_MASK_CSBK);
+	t3_ms_callsign_id(&t3m, pdu);
+}
+#endif
+
 // Each radio tick while a system is selected: the slots since the last tick, then the engine's actions
 static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -5104,8 +5122,20 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	// answer window runs from here
 	if (sm->t3_sent_report != 0) {
 		t3_ms_sent(&t3m, now_ms, sm->t3_sent_report == 1u);
+#if CONFIG_DMR_TRUNK_TX && CONFIG_DMR_CALLSIGN_ID
+		if (sm->t3_sent_report == 1u && sm->t3_send_id) {
+			dmrCsidSent(&sm->t3_csid, t3m.tscc.rx_hz, now_ms);
+		} else if (sm->t3_sent_report == 1u && t3s.callsign_id) {
+			dmrCsidTx(&sm->t3_csid, t3m.tscc.rx_hz, now_ms);
+		}
+#endif
 		sm->t3_sent_report = 0;
 	}
+#if CONFIG_DMR_TRUNK_TX && CONFIG_DMR_CALLSIGN_ID
+	if (!sm->t3_sending) {
+		t3_callsign_id(sm);
+	}
+#endif
 	// The CACH short LC (C_SYS_Parms): the system's identity check and the Common_Slot_Counter power save counts by
 	uint32_t slc, slc_bad;
 	uint32_t slc_n = dmr_call_short_lc(&slc, &slc_bad);

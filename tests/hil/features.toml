@@ -339,6 +339,10 @@ spec = "docs/spec/dmr-data.md"
 switch = "DMR_UDP_COMPRESS"
 spec = "docs/spec/dmr-data.md"
 
+[feature.dmr_callsign_id]
+switch = "DMR_CALLSIGN_ID"
+spec = "docs/spec/dmr-callsign-id.md"
+
 [feature.dmr_confirmed]
 spec = "docs/spec/dmr-data.md"
 

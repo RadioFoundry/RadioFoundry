@@ -94,6 +94,7 @@
 #define T3_REG_RETRY_MS		30000	// a refused registration, or a second unanswered in a row, is tried again after this
 #define T3_REG_TG_DELAY_MS	1000	// talkgroups changed: register with them once they stay this long
 #define T3_CLI_CALL_MS		10000	// a gateway's caller number belongs to its call granted this soon after
+#define T3_ID_AIR_MS		500	// a callsign ID handed to the radio holds random access this long at most
 #define T3_REPEAT_MS		4000	// a status or short data the same as the last heard this soon is the TSCC's repeat
 #define T3_SUPL_HOLD_MS		10000	// supplementary data waits this long for the call that names its sender
 #define T3_DIAL_MAX		44	// dialed digits through a gateway (the Proxy Flag's most, 6.6.2.1.2)
@@ -200,6 +201,7 @@ typedef struct {
 	bool udt;		// SEND: burst is a UDT header, followed by nblocks rate 1/2 blocks in the next frames
 	uint8_t nblocks;
 	const uint8_t (*blocks)[T3_UDT_BLOCK];	// the engine's, valid until the next t3_ms_* call
+	bool id;		// SEND: the callsign ID (t3_ms_callsign_id)
 } t3_act_t;
 
 #define T3_ACT_QUEUE	3
@@ -398,6 +400,13 @@ typedef struct {
 	uint32_t cleared_ms;	// when the last call was cleared (T3_REGRANT_MS)
 	t3_call_t cleared;
 
+	// The callsign ID (t3_ms_callsign_id): owed, its CSBK, the frames to wait for a slot, and when it was handed to
+	// the radio (0: not on its way)
+	bool id_due;
+	uint8_t id_pdu[T3_CSBK_BYTES];
+	uint16_t id_frames;
+	uint32_t id_air_ms;
+
 	// Access (CONFIG_DMR_TRUNK_TX)
 	uint32_t ring_src;		// caller of an incoming FOACSU page, or zero
 	uint32_t ring_until;
@@ -565,6 +574,11 @@ void t3_ms_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_
 // inbound slot its TC names (361-1 4.5): the other slot's CACH, the one right after the TSCC's own burst (361-4
 // 6.2.1.1.3). Offset timing: the same slot
 uint8_t t3_ms_at_tc(const t3_ms_t *ms, uint8_t slot);
+
+// The callsign ID (docs/spec/dmr-callsign-id.md): owed when csbk (12 octets, CRC included) is given, no longer owed with
+// NULL. It goes once, in a free inbound slot of the TSCC with no request under way, or after a registration that nobody
+// answered, before the radio leaves that TSCC. t3_ms_sent reports it like any burst; one that was dropped is still owed
+void t3_ms_callsign_id(t3_ms_t *ms, const uint8_t *csbk);
 
 // Access (CONFIG_DMR_TRUNK_TX). t3_ms_request asks for a voice call (PTT) to dst, a talkgroup or an individual. False
 // (ax.result says why) when it can't start. Watch ax.result for the outcome

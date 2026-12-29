@@ -4,6 +4,7 @@
 #include <string.h>
 #include "config.h"
 #include "dmr/trunk/t3_ms.h"
+#include "dmr/dmrCallsignId.h"
 
 static bool since(uint32_t now, uint32_t t, uint32_t ms)
 {
@@ -1069,6 +1070,55 @@ static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
 	return ms->ax.svc == T3_SVC_DEREGISTER && !before(now, ms->ax.tc_deadline);
 }
 
+// --- The callsign ID (docs/spec/dmr-callsign-id.md) ---
+
+void t3_ms_callsign_id(t3_ms_t *ms, const uint8_t *csbk)
+{
+	// One on its way is reported first (t3_ms_sent)
+	ms->id_due = CONFIG_DMR_CALLSIGN_ID && csbk != NULL && ms->id_air_ms == 0;
+	if (csbk != NULL) {
+		memcpy(ms->id_pdu, csbk, T3_CSBK_BYTES);
+	}
+}
+
+static bool id_on_air(const t3_ms_t *ms, uint32_t now)
+{
+	return CONFIG_DMR_CALLSIGN_ID && ms->id_air_ms != 0 && !since(now, ms->id_air_ms, T3_ID_AIR_MS);
+}
+
+// Unsolicited, so it takes a slot only as a random access may (6.2.1.1): not withdrawn (AT), not one that waits for
+// another radio's answer (AT busy too), and not when the Aloha's Mask holds this radio off. The Service Function
+// doesn't apply, since it asks for no service. True when it was handed to the radio
+static bool id_send(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_busy)
+{
+	if (!CONFIG_DMR_CALLSIGN_ID || !ms->id_due || !ms->aloha_here || !at_known || at_busy || ms->nq != 0 ||
+	    !t3_mask_match(ms->aloha.mask, ms->aloha.ms, my_id(ms))) {
+		return false;
+	}
+	send(ms, ms->id_pdu, slot, false);
+	ms->q[0].id = true;
+	ms->id_due = false;
+	ms->id_air_ms = now != 0 ? now : 1u;
+	return true;
+}
+
+// Nothing under way on the TSCC, and no registration about to start: the ID never delays one
+static void id_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_busy)
+{
+	bool reg_next = ms->reg == T3_REG_NEEDED && !ms->deregistered &&
+			(ms->ax.retry_ms == 0 || !before(now, ms->ax.retry_ms - T3_ID_AIR_MS));
+	if (!CONFIG_DMR_CALLSIGN_ID || !ms->id_due || ms->ax.state != T3_AX_IDLE || ms->vote.on || ms->asleep || reg_next ||
+	    (ms->massreg && !before(now, ms->massreg_at - T3_ID_AIR_MS))) {
+		return;
+	}
+	if (ms->id_frames > 0) {
+		ms->id_frames--;
+	} else if (!id_send(ms, now, slot, at_known, at_busy)) {
+		// As a barred random access: another slot, 1 to Backoff frames out (6.2.1.1.6)
+		ms->id_frames = (uint16_t)(rnd(ms) % t3_backoff_frames(ms->aloha.backoff));
+	}
+}
+
 static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 {
 	if (dereg_expired(ms, now)) {
@@ -1086,7 +1136,7 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 			ms->ax.frames--;
 			return;
 		}
-		if (!ms->aloha_here) {
+		if (!ms->aloha_here || id_on_air(ms, now)) {
 			return;
 		}
 		if (!permitted(ms, at_known, at_busy)) {
@@ -1126,6 +1176,8 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		}
 		uint8_t max = ms->ax.emergency ? T3_NRAND_NE : T3_NRAND_NR;
 		if (ms->ax.tries >= max) {
+			// The hunt goes on elsewhere: an ID owed for these tries goes first, if the slot is free
+			(void)id_send(ms, now, ms->ax.slot, at_known, at_busy);
 			finish(ms, now, T3_RES_NO_ANSWER);
 			return;
 		}
@@ -2671,6 +2723,9 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 		return;
 	}
 	ms->st.csbk += good;
+	if (CONFIG_DMR_CALLSIGN_ID && good && dt == T3_DT_CSBK && dmrCsidIs(d)) {
+		return;		// another radio's callsign ID: no activity of the call, no sign of another kind of system
+	}
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot) {
 		// Any CSBK taken on the call's slot keeps it alive, one with another FID included
 		ms->last_act_ms = now;
@@ -2776,6 +2831,8 @@ void t3_ms_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_
 	}
 	if (ms->state == T3_CAMPED && ms->ax.state != T3_AX_IDLE && slot == ms->ax.slot) {
 		ra_slot(ms, now, at_known, at_busy);
+	} else if (ms->state == T3_CAMPED && slot == access_slot(ms)) {
+		id_slot(ms, now, slot, at_known, at_busy);
 	}
 }
 
@@ -2790,6 +2847,14 @@ uint8_t t3_ms_at_tc(const t3_ms_t *ms, uint8_t slot)
 // radio's report; a burst it dropped is tried again after the backoff, without waiting for an answer that can't come
 void t3_ms_sent(t3_ms_t *ms, uint32_t now, bool ok)
 {
+	if (CONFIG_DMR_CALLSIGN_ID && ms->id_air_ms != 0) {
+		ms->id_air_ms = 0;
+		if (!ok) {
+			ms->id_due = true;
+			ms->id_frames = (uint16_t)(1u + rnd(ms) % t3_backoff_frames(ms->aloha.backoff));
+		}
+		return;
+	}
 	if (!ms->ax.to_air) {
 		return;
 	}

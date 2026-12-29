@@ -253,7 +253,7 @@ Tier III `settings`: `model` (0 tiny, 1 small, 2 large, 3 huge), `net`, `categor
 option flags `allCalls`, `emergencyAny`, `followAll`, `learnSystem`, `privateCalls`, `registerTalkgroups`,
 `acceptAls`, `acceptKill`, `noRoaming`, `acceptStun`, `ipGateway`, then `fallbackHold`, `planBaseHz`,
 `planFirstLcn`, `planSep` (the separation code, 0-7), `planTxLow`, `planNoLearn`, `planSplitHz`, `leaveDbm`,
-`powerSave` and `sites`.
+`powerSave`, `callsignId` (`auto`, `always` or `never`; left out, `auto`) and `sites`.
 
 P25 trunked `settings`: `wacn`, `sysid`, `ccNac` (each `~` for any), `skipEnc`, `planOnly`, `noReg`, `holdS`,
 `roamDbm`.

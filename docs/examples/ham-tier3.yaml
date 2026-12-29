@@ -44,7 +44,7 @@ radioFoundry:
       authenticates: false
       sharing: identity
       # one network for every ham site: Huge, NET 1, category A, color code 1; no site list, so any site will do
-      settings: {model: 3, net: 1, category: a, colorCode: 1, registerTalkgroups: true, privateCalls: true, learnSystem: false, sites: []}
+      settings: {model: 3, net: 1, category: a, colorCode: 1, registerTalkgroups: true, privateCalls: true, learnSystem: false, callsignId: always, sites: []}
       entries:
         - {cls: 0, control: true, chan: 1, rxHz: 442.0125 MHz, txHz: 447.0125 MHz, cc: ~}
 ...

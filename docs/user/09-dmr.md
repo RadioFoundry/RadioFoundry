@@ -510,6 +510,8 @@ the reasons for each are in [Recommended ham trunked systems](../spec/ham-trunki
 - On the **Systems** tab pick DMR Tier III Trunking and press **Add Recommended Ham System**. Enter a name, the
   control channel's frequencies and the site's number from the site's operator. The system form opens with the rest
   filled in: network model Huge, NET 1, category A, color code 1, registration on.
+- **Send callsign** is on for this system. The radio sends the callsign from its name (Radio tab) after registrations and
+  other signaling, at most every 10 minutes. Turn it off, or on for another system, in the system form.
 - Nothing is filled in for the site: the frequencies and the site's number come from its operator. A site's number
   differs from its neighbors', so radios can tell the sites apart.
 - One system covers every ham site. To roam, add each nearby site's control channel to the same system (up to 4);

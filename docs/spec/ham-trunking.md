@@ -21,6 +21,7 @@ the systems is in [dmr-trunking.md](dmr-trunking.md) and [p25-trunking.md](p25-t
 | Registration | On: the radio registers, and registers its talkgroups | The site knows where each radio is and which talkgroups to carry |
 | Authentication | Off, no key | Every licensed ham can use any site. A key would have to be handed out, and keys aren't shared |
 | Encryption | None | Messages encoded to obscure their meaning are not allowed on the ham bands (47 CFR 97.113(a)(4)) |
+| Callsign ID | On ([dmr-callsign-id.md](dmr-callsign-id.md); DMR only) | Registrations and other signaling carry a radio ID and no callsign |
 | Transmit | On | A ham system is for talking. Listen only stays the choice for systems of other services |
 | Frequencies | Any ham repeater pair, coordinated as any repeater | Grants and the channel plan carry frequencies (2, 3), so no national channel plan is needed |
 
