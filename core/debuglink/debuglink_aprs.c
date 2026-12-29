@@ -12,6 +12,7 @@
 #if CONFIG_APRS
 #include "hal_time.h"
 #include "aprs/aprs.h"
+#include "aprs/aprs_dmr.h"
 #include "board.h"
 #include "aprs/aprs_beacon.h"
 
@@ -168,7 +169,12 @@ static uint8_t set_field(uint8_t field, uint32_t val)
 		c.path = (uint8_t)val;
 		break;
 	case DL_APRS_F_KISS: c.kiss = val != 0; break;
-	case DL_APRS_F_DMR_UDT: c.dmr_udt = val != 0; break;
+	case DL_APRS_F_DMR_UDT:
+		if (val >= APRS_DMR_PROTO_COUNT) {
+			return DL_ST_BAD_ARG;
+		}
+		c.dmr_udt = (uint8_t)val;
+		break;
 	case DL_APRS_F_AFTER_PTT: c.after_ptt = val != 0; break;
 	case DL_APRS_F_DISTANCE_M: c.distance_m = (uint16_t)val; break;
 	case DL_APRS_F_RX: c.rx_on = val != 0; break;

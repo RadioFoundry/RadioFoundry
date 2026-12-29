@@ -365,6 +365,12 @@ typedef struct
 int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDataLocation_t *location, int preambles,
 							dmrBurst_t *out, int maxBursts);
 
+// Hytera Location Protocol (HDAP 0x08 / 0xD003 triggered report[based on capture from a functional DMR radio]) over confirmed defined short data (DPF 13, SAP 10,
+// Rate 3/4, DD_BINARY) for DMR+/IPSC2 GPS gateways. Sends local date and time too.
+int dmrDataBuildHyteraGPS(bool group, uint32_t dst, uint32_t src, const dmrDataLocation_t *location,
+						  uint16_t utcYear, uint8_t utcMonth, uint8_t utcDay, uint16_t courseDeg, bool hasCourse,
+						  int preambles, dmrBurst_t *out, int maxBursts);
+
 // ETSI short data text (defined short data, TS 102 361-1 9.2.12, DPF 13, SAP 10): the header carries the defined
 // data format, rate 1/2 blocks with the CRC-32 follow. The DD formats used here (Table 9.50, docs/spec/dmr-data.md 5.2)
 #define DMR_DD_BINARY					0x00

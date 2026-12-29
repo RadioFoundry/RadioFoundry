@@ -68,7 +68,7 @@ typedef struct {
 	uint8_t power;		// RF power: 0 = the radio's current level (as for PTT), n = the board's level n - 1
 	uint8_t txdelay;	// 10 ms units
 	uint8_t via;		// aprs_via_t
-	bool dmr_udt;		// ETSI UDT location, else Motorola LRRP
+	uint8_t dmr_udt;	// aprs_dmr_proto_t: 0 Motorola LRRP, 1 ETSI UDT, 2 Hytera LP
 	uint32_t dmr_dst;	// destination ID (private call)
 	bool kiss;		// KISS TNC on the host port
 	bool to_is;		// our beacons to APRS-IS through the host helper

@@ -1890,6 +1890,76 @@ static void testTextEncodings(void)
 	CHECK(dmrDataRxPacket.length == 8 && dmrDataRxPacket.data[6] == 0x21 && dmrDataRxPacket.data[7] == 0x92);
 }
 
+static void testHyteraGPS(void)
+{
+	const uint32_t radioId = 0x123456u; // 1193046 -> 10.18.52.86
+	dmrDataLocation_t loc;
+	memset(&loc, 0, sizeof loc);
+	loc.fixValid = true;
+	loc.north = true;
+	loc.east = true;
+
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	int n = dmrDataBuildHyteraGPS(false, 9057, radioId, &loc, 0, 0, 0, 0, false, 16, b, DMR_DATA_MAX_BURSTS);
+	CHECK(n == 16 + 1 + 4);
+
+	// Preamble CSBKs (16 total, countdown 20 down to 5)
+	for (int i = 0; i < 16; i++)
+	{
+		CHECK(b[i].dataType == DMR_TYPE_CSBK && b[i].payload[3] == 20 - i);
+	}
+
+	// Defined short data header: individual, response requested (A=1), DPF 13, SAP 10, 4 blocks, DD_BINARY, S=1, F=1, 24 pad bits
+	const uint8_t *hdr = b[16].payload;
+	CHECK(b[16].dataType == DMR_TYPE_DATA_HEADER && b[16].length == 12);
+	CHECK(hdr[0] == (0x40 | DMR_DPF_DEFINED_SHORT));
+	CHECK(hdr[1] == ((DMR_SAP_SHORT_DATA << 4) | 4));
+	CHECK(((hdr[2] << 16) | (hdr[3] << 8) | hdr[4]) == 9057);
+	CHECK(((hdr[5] << 16) | (hdr[6] << 8) | hdr[7]) == radioId);
+	CHECK(hdr[8] == ((DMR_DD_BINARY << 2) | 0x03));
+	CHECK(hdr[9] == 24);
+
+	// 4 confirmed Rate 3/4 blocks (DBSN 0..3, CRC-9 with Rate 3/4 mask)
+	uint8_t pkt[64];
+	for (int k = 0; k < 4; k++)
+	{
+		CHECK(b[17 + k].dataType == DMR_TYPE_RATE_3_4 && b[17 + k].length == 18);
+		const uint8_t *p = b[17 + k].payload;
+		uint8_t dbsn = p[0] >> 1;
+		uint16_t gotCrc9 = (uint16_t)(((p[0] & 1) << 8) | p[1]);
+		uint16_t wantCrc9 = dmrDataCRC9(&p[2], 16, k) ^ DMR_CRC9_MASK_RATE_34;
+		CHECK(dbsn == k);
+		CHECK(gotCrc9 == wantCrc9);
+		memcpy(&pkt[k * 16], &p[2], 16);
+	}
+
+	// CRC-32 over 57 payload bytes + 3 zero pad bytes
+	uint32_t wantCrc32 = dmrDataCRC32(pkt, 60);
+	uint32_t gotCrc32 = (uint32_t)pkt[60] | ((uint32_t)pkt[61] << 8) | ((uint32_t)pkt[62] << 16) | ((uint32_t)pkt[63] << 24);
+	CHECK(gotCrc32 == wantCrc32);
+	CHECK(pkt[57] == 0 && pkt[58] == 0 && pkt[59] == 0);
+
+	// HDAP LP (0x08) TriggeredReport (0xD003) header + RadioIP (10.18.52.86 for 0x123456)
+	static const uint8_t wantHead[] = { 0x00, 0x00, 0x08, 0xD0, 0x03, 0x00, 0x30, 0x00, 0x00, 0x00, 0x01, 0x0A, 0x12, 0x34, 0x56 };
+	CHECK(memcmp(pkt, wantHead, sizeof wantHead) == 0);
+
+	// 40-byte ASCII GPSData
+	static const char wantGps[] = "A000000010126N0000.0000E00000.0000000000";
+	CHECK(memcmp(&pkt[15], wantGps, 40) == 0);
+
+	// HDAP checksum over bytes 3..54 and ETX 0x03
+	uint8_t sum = 0;
+	for (int i = 3; i <= 54; i++)
+	{
+		sum = (uint8_t)(sum + pkt[i]);
+	}
+	CHECK(pkt[55] == (uint8_t)(((sum ^ 0xFFu) + 0x33u) & 0xFFu));
+	CHECK(pkt[56] == 0x03);
+
+	// Buffer too small must fail cleanly
+	CHECK(dmrDataBuildHyteraGPS(false, 9057, radioId, &loc, 0, 0, 0, 0, false, 16, b, 20) == 0);
+}
+
 int main(void)
 {
 	testCRC32();
@@ -1907,6 +1977,7 @@ int main(void)
 	testARS();
 	testCSBK();
 	testUDTLocation();
+	testHyteraGPS();
 	testCSBKAnswers();
 	testRadioCheckForms();
 	testConfirmedRx();

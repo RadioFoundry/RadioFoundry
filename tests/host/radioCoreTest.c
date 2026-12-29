@@ -4734,6 +4734,19 @@ static void test_aprs_dmr_beacon(void)
 	run(3000);
 	aprs_get_view(&v0);
 	CHECK(v0.dmr_sent == v1.dmr_sent + 1 && v0.dmr_failed == v1.dmr_failed);
+	// And Hytera LP (IPSC2 / DMR+): 16 independent preamble CSBKs + header + 4 rate 3/4 blocks
+	c.dmr_udt = 2;
+	c.dmr_dst = 9057;
+	aprs_set_cfg(&c, now);
+	run(APRS_MANUAL_FLOOR_S * 1000u);
+	unsigned air0 = sim.air_count;
+	CHECK(aprs_send_now());
+	run(3000);
+	aprs_get_view(&v1);
+	CHECK(v1.dmr_sent == v0.dmr_sent + 1 && v1.dmr_failed == v0.dmr_failed);
+	CHECK(sim.air_count - air0 == 21);
+	CHECK(sim.air[air0].kind == DMR_BURST_CSBK && sim.air[air0 + 15].kind == DMR_BURST_CSBK &&
+	      sim.air[air0 + 16].kind == DMR_BURST_DATA_HEADER && sim.air[air0 + 17].kind == DMR_BURST_RATE_34_DATA);
 	// Automatic beacons: the interval sends without anyone asking
 	c.tx_on = true;
 	c.smart = false;
@@ -4755,7 +4768,7 @@ static void test_aprs_dmr_beacon(void)
 		aprs_get_view(&v1);
 		CHECK(v1.dmr_sent == v0.dmr_sent && v1.dmr_failed == v0.dmr_failed);	// waiting
 		req(RREQ_ZONE_POS, 3);
-		run(1000);
+		run(2500);
 		aprs_get_view(&v1);
 		CHECK(v1.dmr_sent == v0.dmr_sent + 1 && v1.dmr_failed == v0.dmr_failed);
 		req(RREQ_ZONE_POS, 0);
@@ -8480,7 +8493,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(456);	// the settings records (page 1: 196 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
