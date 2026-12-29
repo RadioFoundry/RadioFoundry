@@ -29,7 +29,7 @@ def make_area(ars, aprs=None):
     APRS DMR destination too"""
     data = (1).to_bytes(2, "little") + (4).to_bytes(2, "little") + ars.to_bytes(4, "little")
     if aprs is not None:
-        data += (0x000B).to_bytes(2, "little") + (4).to_bytes(2, "little") + aprs.to_bytes(4, "little")
+        data += (0x0011).to_bytes(2, "little") + (4).to_bytes(2, "little") + aprs.to_bytes(4, "little")
     head = b"RFKV" + bytes([1, 16]) + len(data).to_bytes(2, "little") + zlib.crc32(data).to_bytes(4, "little") + bytes(4)
     return (head + data).ljust(4096, b"\xff")
 

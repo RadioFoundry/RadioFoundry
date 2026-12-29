@@ -603,7 +603,7 @@ def area_kept(mine, radio):
     return area_state(mine) != "valid" or area_state(radio) == "newer"
 
 
-RADIO_KEYS = (0x000B,)      # keys the radio adds itself at a start (codeplug-settings.md 5.2): the APRS DMR destination
+RADIO_KEYS = (0x0011,)      # keys the radio adds itself at a start (codeplug-settings.md 5.2): the APRS DMR destination
 
 
 def area_entries(b):

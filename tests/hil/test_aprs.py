@@ -87,7 +87,7 @@ def allowed_test_hz(hz):
 
 
 PATHS = ["", "WIDE1-1", "WIDE1-1,WIDE2-1", "WIDE2-1", "WIDE2-2"]
-KEY_APRS_DMR_DST = 0x000B    # the codeplug settings area's key (docs/spec/codeplug-settings.md 3)
+KEY_APRS_DMR_DST = 0x0011    # the codeplug settings area's key (docs/spec/codeplug-settings.md 3)
 VIAS = {"rf": 0, "dmr": 1, "both": 2}
 REGION_CUSTOM, POS_FIXED, PATH_NONE = 6, 3, 0
 RF_TRIES, MSG_TRIES = 3, 3
