@@ -9,7 +9,7 @@
     python3 site/build.py --serve                 build, serve on http://localhost:8000 (WebUSB needs localhost or
                                                   https) and rebuild when a source changes
 
-Needs markdown-it-py (site/requirements.txt). Without it installed:
+Needs the packages in site/requirements.txt. Without them installed:
     uv run --no-project --with-requirements site/requirements.txt python3 site/build.py
 """
 import argparse
@@ -37,9 +37,9 @@ def main(argv=None):
 	ap.add_argument("--port", type=int, default=8000)
 	args = ap.parse_args(argv)
 	try:
-		import markdown_it, resvg_py  # noqa: F401
+		import markdown_it, pagefind_bin_extended, resvg_py  # noqa: F401
 	except ImportError:
-		print("site/build.py: markdown-it-py or resvg_py is missing. pip install -r site/requirements.txt, or run:\n"
+		print("site/build.py: markdown-it-py, pagefind-bin-extended or resvg_py is missing. pip install -r site/requirements.txt, or run:\n"
 		      "  uv run --no-project --with-requirements site/requirements.txt python3 site/build.py", file=sys.stderr)
 		return 2
 	if args.serve:

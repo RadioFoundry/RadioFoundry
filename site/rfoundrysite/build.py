@@ -21,7 +21,7 @@ import posixpath
 import re
 import shutil
 
-from . import device, docs as docsmod, i18n, repo, shots, social, tmpl, toolzip
+from . import device, docs as docsmod, i18n, repo, search, shots, social, tmpl, toolzip
 
 
 def _release_version():
@@ -89,6 +89,7 @@ class Site:
 		self.git_full = repo.git("rev-parse", "HEAD", default="")
 		self.asset_version = self.static_hash()
 		self.tool = None	# downloads/rfoundry-tool.zip, once built (toolzip.write)
+		self.searchable = {}	# {path in the site: title} of the pages in the search index (search.py)
 
 	@staticmethod
 	def static_hash():
@@ -419,6 +420,8 @@ class Site:
 		self.write(".nojekyll", "")
 		self.check_screenshots()
 		self.check_links()
+		search.write(self.out, self.searchable)
+		self.log("search: %d pages" % len(self.searchable))
 		missing = self.i18n.unused_check()
 		if missing:
 			self.warn("keys missing from the %s catalog: %s" % (self.i18n.default, ", ".join(missing)))
@@ -866,8 +869,16 @@ class Site:
 		"""The privacy note on automatic error reports, on the pages that send them: only when the build has an address."""
 		return self.tpl.partial("error_reports", {}, lang) if self.sentry_dsn else ""
 
+	def search_parts(self, lang):
+		"""(the search button, the dialog it opens with its script): for the docs pages."""
+		strings = json.dumps(self.i18n.subset(lang, ("search.",)), ensure_ascii=False).replace("</", "<\\/")
+		return (self.tpl.partial("search_button", {}, lang), self.tpl.partial("search_dialog", {}, lang) +
+			'<script type="application/json" id="i18n">%s</script>'
+			'<script type="module" src="{{root}}static/js/search.js?v=%s"></script>' % (strings, self.asset_version))
+
 	def docs_pages(self, lang):
 		prefix = self.i18n.prefix(lang)
+		button, scripts = self.search_parts(lang)
 		sections = []
 		for sec in docsmod.SECTIONS:
 			pages = self.docs.section_pages(sec)
@@ -879,7 +890,8 @@ class Site:
 				"title": self.t(lang, "docs.section." + sec), "blurb": self.t(lang, "docs.blurb." + sec),
 				"links": links}, lang))
 		self.page(lang, "docs/index.html", self.t(lang, "docs.title"),
-			  self.tpl.render("docs_index", {"sections": "".join(sections)}, lang), "docs", nav="docs")
+			  self.tpl.render("docs_index", {"sections": "".join(sections), "search": button}, lang), "docs", nav="docs",
+			  scripts=scripts)
 		for sec in docsmod.SECTIONS:
 			pages = self.docs.section_pages(sec)
 			for i, p in enumerate(pages):
@@ -900,13 +912,16 @@ class Site:
 										 html.escape(self.docs.title_for(q, lang)))
 						    for cls, q in (("prev", prev), ("next", nxt)) if q)
 				ctx = {"body": body, "side": side, "toc": toc_html, "section": self.t(lang, "docs.section." + sec),
-				       "source": "%s/blob/%s/%s" % (self.repo_url, self.ref, p["src"]), "prev_next": prev_next,
+				       "source": "%s/blob/%s/%s" % (self.repo_url, self.ref, p["src"]), "prev_next": prev_next, "search": button,
 				       "fallback": ('<p class="notice">%s</p>' % html.escape(self.t(lang, "docs.fallback")))
 				       if fallback else ""}
 				if fallback:	# the default language's text on another language's page: say so to browsers and readers
 					ctx["body"] = '<div lang="%s">%s</div>' % (self.i18n.default, body)
+				if sec in search.SECTIONS:
+					ctx["body"] = "<div %s>%s</div>" % (search.BODY, ctx["body"])
+					self.searchable[prefix + p["out"]] = docsmod.plain(self.docs.title_for(p, lang))
 				self.page(lang, p["out"], self.docs.title_for(p, lang), self.tpl.render("doc", ctx, lang), "doc",
-					  nav="docs")
+					  nav="docs", scripts=scripts)
 
 	def not_found(self, lang):
 		"""404.html in each language's tree: Pages serves the one nearest the missing address (/es/x: es/404.html)."""

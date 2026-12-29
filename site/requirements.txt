@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# The site generator's dependencies (MIT licensed): Markdown for docs/ (pure Python), and resvg (a wheel) for the
-# link preview image (site/rfoundrysite/social.py)
+# The site generator's dependencies (MIT licensed): Markdown for docs/ (pure Python), resvg (a wheel) for the link
+# preview image (site/rfoundrysite/social.py), and Pagefind (a wheel with its program; "extended" splits Chinese text
+# into words) for the search index (site/rfoundrysite/search.py). Dependabot proposes updates (.github/dependabot.yml)
 markdown-it-py==3.0.0
 mdurl==0.1.2
+pagefind-bin-extended==1.6.0
 resvg_py==0.5.0
