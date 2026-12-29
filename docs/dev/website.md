@@ -99,7 +99,7 @@ project is made):
 | Preview branches | None, or a pattern such as `site-*`. By default every branch pushed to the fork is built, and builds are limited per month |
 | Build command | `CF_PAGES_BRANCH=main site/cloudflare-build.sh`. The flasher asks the build service for firmware of the branch the site names, and the service has only this project's branches |
 | Build output directory | `build/site` |
-| Variable `PYTHON_VERSION` | `3.12` |
+| Variable `PYTHON_VERSION` | Not needed: the build image's own Python works. With a version the image doesn't have, such as `3.12`, each deployment compiles Python first, which takes more than a minute |
 | Secret `GITHUB_TOKEN` | Optional: a fine-grained token with read-only access to public repositories, against the rate limit described above |
 
 Leave `RFOUNDRY_SENTRY_DSN` unset, so the fork's site sends no error reports. GitHub needs no secret or variable:
@@ -112,7 +112,7 @@ from another fork is never built.
 | It fails to start, a push starts none, or the project is "disconnected from your Git account" | GitHub's Settings > Applications > Cloudflare Workers and Pages: the app must be installed, not suspended, and have the fork under Repository access. Then push again. The first deployment of a public fork can work without it |
 | `rate limit exceeded`, 403 | Add `GITHUB_TOKEN`, then select Retry deployment |
 | `the search index has problems` | The pages it names ([Search](#search)). The same build fails locally with `python3 site/build.py` |
-| No matching distribution for a package | `PYTHON_VERSION` is missing or not 3.12 |
+| No matching distribution for a package | The package has no wheel for the build's Python, whose version the log shows. Set `PYTHON_VERSION` to one it supports |
 | The build passes and the site is empty or 404 | The output directory isn't `build/site` |
 
 ## Search
