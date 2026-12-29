@@ -180,30 +180,24 @@ A chip that drops a GPS Info LC given mid-call, and with it the over's terminato
 built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem then sets `hal_dmr_modem_t.tx_no_gps_lc`, and the core
 leaves the position out of our overs. Receiving a caller's GPS Info is unchanged.
 
-After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK, a
-response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port sets
-`rx_ready`, the value that says ready (1, or 2 with the phase reversed), and `rx_settle_ms`, its receiver's settle time
-after a transmission. The engine then sends `rx_ready` `rx_settle_ms` after each return to receive from a transmission,
-and nothing before it whatever the board reads; the board's readings go out from there as above. On a repeater channel a
-port can set a longer time, `rx_settle_rep_ms`, because the outbound goes on through the wait: a burst the chip took too
-soon after the return to receive locked it with every frame failing its check until the next ready, and a Tier III
-site's answer to a random access was lost with them. Measured with ready 40 ms after the return: no answer decoded when
-the first slot report came 68-75 ms after it, nearly every one when it came at 88 ms or later. With ready at 45 ms or
-more the chip skipped the early burst and decoded the next. Sent before the receiver had settled, CARRIER_READY left the
-chip without a slot in a call it then heard: the chip seems to calibrate on what it hears from that point (inferred).
-With the chip's squelch on (bit 6), a lone burst soon after a transmission went undecoded on a board whose own carrier
-reading was off (measured); with it off and `rx_ready`, it decoded once CARRIER_READY went out 10-15 ms or more before
-the burst.
+After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
+a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
+sets `rx_ready`, the value that says ready (1, or 2 with the phase reversed), and `rx_settle_ms`, its receiver's
+settle time after a transmission. The engine then sends `rx_ready` `rx_settle_ms` after each return to receive from a
+transmission, and nothing before it whatever the board reads; the board's readings go out from there as above. Sent
+before the receiver had settled, CARRIER_READY left the chip without a slot in a call it then heard: the chip seems to
+calibrate on what it hears from that point (inferred). With the chip's squelch on (bit 6), a lone burst soon after a
+transmission went undecoded on a board whose own carrier reading was off (measured); with it off and `rx_ready`, it
+decoded once CARRIER_READY went out 10-15 ms or more before the burst.
 
-That ready goes out on noise when nothing answers at once, and the chip then stays deaf to a station that starts inside
-the hold. So when the board's first carrier after it comes `SCT_DMR_CR_LATE_MS` (100 ms) or more later, the engine sends
-lost, then ready again at the next step (counted in `carrier_rearms`), as for a fresh call. A reply inside that time
-keeps the first ready, and so does a good frame of the channel's color code decoded since it: the chip hears the
-carrier, and the restart cut about 100 ms out of a trunked site's control channel. Measured: an IP gateway answering
-100-370 ms after the radio's packet lost every second answer before this, none after. A port whose carrier reading lags
-the carrier by most of a burst sets `cr_late_keep`, and the engine keeps the first ready. Such a board's first reading
-comes after the chip has started to sync, so the restart cut that burst: a lone link ACK 180 ms after the radio's packet
-was lost each time. With the first ready kept, the chip decoded it.
+That ready goes out on noise when nothing answers at once, and the chip then stays deaf to a station that starts
+inside the hold. So when the board's first carrier after it comes `SCT_DMR_CR_LATE_MS` (100 ms) or more later, the
+engine sends lost, then ready again at the next step (counted in `carrier_rearms`), as for a fresh call. A reply inside
+that time keeps the first ready. Measured: an IP gateway answering 100-370 ms after the radio's packet lost every
+second answer before this, none after. A port whose carrier reading lags the carrier by most of a burst sets
+`cr_late_keep`, and the engine keeps the first ready. Such a board's first reading comes after the chip has started
+to sync, so the restart cut that burst: a lone link ACK 180 ms after the radio's packet was lost each time. With the
+first ready kept, the chip decoded it.
 
 Byte 3: an engine at the burst level takes every repeat as a burst modem gives it, so a board sets bits 1 and 0
 (LC headers and terminators). With them clear the chip reports a header identical to the last one once; if it keeps

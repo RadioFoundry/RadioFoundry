@@ -4217,34 +4217,6 @@ static void test_dmr_carrier_settle(void)
 	m->stop();
 }
 
-// A port with rx_settle_rep_ms: that long on a repeater channel, rx_settle_ms on a direct one
-static void test_dmr_carrier_settle_repeater(void)
-{
-	sct_dmr_port_t p = port_settle;
-	uint32_t t = 2000;
-
-	p.rx_settle_rep_ms = 50;
-	for (int rep = 0; rep < 2; rep++) {
-		dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = rep != 0 };
-		uint32_t settle = rep ? 50 : 40;
-
-		sct_dmr_init(&p);
-		nsent = 0;
-		sct_dmr_poll(t);
-		CHECK(m->start(&cfg, on_event, NULL));
-		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-		m->tx_end();
-		sct_dmr_poll(t += SCT_DMR_DONE_MS);
-		int n = nsent;
-		sct_dmr_poll(t + settle - 1);
-		CHECK(cr_sent_since(n) == 0);
-		sct_dmr_poll(t += settle);
-		const uint8_t *d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
-		CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 2);
-		m->stop();
-	}
-}
-
 // The ready after a transmission set the chip up on noise: a carrier first heard SCT_DMR_CR_LATE_MS or more after it
 // gets lost, then ready again; a reply inside that time keeps it
 static void test_dmr_carrier_late(void)
@@ -4290,46 +4262,6 @@ static void test_dmr_carrier_late(void)
 	}
 	sct_dmr_get_stats(&st);
 	CHECK(st.carrier_rearms == 1);
-	m->stop();
-}
-
-// A late first carrier after a transmission, with the chip decoding already: a good frame of our color code since the
-// ready keeps it; one that failed its check, or of another color code, or from before the ready doesn't
-static void test_dmr_carrier_late_decoded(void)
-{
-	static const uint8_t bad[] = { 0, SCT_PROP_BAD, 0, 0 };
-	static const uint8_t cc[] = { 1, 1, 5, 1 };
-	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
-	sct_dmr_stats_t st;
-	uint32_t t = 2000;
-
-	sct_dmr_init(&port_settle);
-	nsent = 0;
-	sct_dmr_poll(t);
-	CHECK(m->start(&cfg, on_event, NULL));
-	m->set_cc_filter(1);
-	for (int i = 0; i < 4; i++) {
-		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-		m->tx_end();
-		sct_dmr_poll(t += SCT_DMR_DONE_MS);
-		uint8_t f[] = { SCT_F_DMR_CC, cc[i], SCT_F_DATA_FRAME, (uint8_t)(DMR_BURST_CSBK | bad[i]), 10,
-				0x99, 0, 0x10, 0, 0xD4, 0x42, 0x87, 0, 0, 0 };
-		if (i == 3)
-			chip_packet(f, sizeof(f), 0x30, t);	// before the ready
-		sct_dmr_poll(t += 40);			// settled: ready
-		int n = nsent;
-		if (i != 3)
-			chip_packet(f, sizeof(f), 0x30, t += 60);
-		sct_dmr_poll(t += SCT_DMR_CR_LATE_MS);
-		sct_dmr_carrier(2);
-		sct_dmr_poll(t += 2);
-		CHECK(cr_sent_since(n) == (i == 0 ? 0 : 2));
-		sct_dmr_carrier(0);
-		sct_dmr_poll(t += SCT_DMR_CR_HOLD_MS + 1);
-		sct_dmr_poll(t += 10);
-	}
-	sct_dmr_get_stats(&st);
-	CHECK(st.carrier_rearms == 3);
 	m->stop();
 }
 
@@ -7418,9 +7350,7 @@ int main(void)
 	test_board_answer();
 	test_dmr_restart();
 	test_dmr_carrier_settle();
-	test_dmr_carrier_settle_repeater();
 	test_dmr_carrier_late();
-	test_dmr_carrier_late_decoded();
 	test_dmr_carrier_rehunt();
 	test_dmr_carrier_gap();
 	test_dmr_rx_acquiring();

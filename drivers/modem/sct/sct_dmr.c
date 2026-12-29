@@ -180,7 +180,6 @@ static struct {
 	uint8_t cr_sent;	// ... the chip's, CR_UNSENT after each WORK_MODE receive
 	bool cr_settling;	// back from a transmission: the port's rx_ready goes out at cr_due
 	bool cr_blind;		// that ready went out with no carrier seen since
-	bool cr_good;		// ... and the chip decoded a good frame of our color code since
 	bool cr_late;		// a carrier came up SCT_DMR_CR_LATE_MS or more after it: lost, then ready
 	uint32_t cr_due;
 	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
@@ -363,7 +362,7 @@ static void rx_after_tx(void)
 	s.rehunted = false;
 	send_rx_mode();
 	s.cr_settling = s.port->rx_ready != 0;
-	s.cr_due = s.now + (s.cfg.repeater && s.port->rx_settle_rep_ms != 0 ? s.port->rx_settle_rep_ms : s.port->rx_settle_ms);
+	s.cr_due = s.now + s.port->rx_settle_ms;
 }
 
 // The board's control fields for a transmission (tx_fields) in one packet. True if there are none or they went
@@ -419,7 +418,6 @@ static void carrier_step(void)
 		s.cr_seen = s.now;
 		s.cr_sent = CR_UNSENT;
 		s.cr_blind = s.cr_want != 0;
-		s.cr_good = false;
 		s.cr_late = false;
 		if (s.port->rx_rehunt && s.cr_used && s.cr_want != 0 && carrier_restart())
 			return;	// ready at the next step
@@ -1174,8 +1172,6 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	b.crc_ok = !s.fec_err && !(prop & SCT_PROP_BAD);
 	if (!b.crc_ok)
 		s.st.rx_fec++;
-	else if (cc_heard(b.cc))
-		s.cr_good = true;
 	s.fec_err = false;	// this frame's, dropped or not: left set, it would fail the next good one
 	s.st.rx_frames++;
 	if ((prop & SCT_PROP_BAD) && !bad_frame_wanted(prop, slotted, b.ts))
@@ -3071,8 +3067,7 @@ void sct_dmr_carrier(uint8_t ready)
 			s.cr_back_kicked = false;
 		}
 		if (ready != 0) {
-			// Not once the chip has decoded a good frame: it hears the carrier, and the restart would cut it off
-			if (s.cr_blind && !s.cr_good && !s.port->cr_late_keep && !s.rv[0].on && !s.rv[1].on &&
+			if (s.cr_blind && !s.port->cr_late_keep && !s.rv[0].on && !s.rv[1].on &&
 			    (int32_t)(s.now - s.cr_seen) >= SCT_DMR_CR_LATE_MS)
 				s.cr_late = true;
 			// A repeater's outbound back after a gap the hold kept from the chip (it dropped and keyed again): the
