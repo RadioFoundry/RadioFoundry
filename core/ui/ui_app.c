@@ -1665,9 +1665,6 @@ static void quick_activate(int tile)
 		break;
 	}
 #ifdef MD380_FIXED_QUICK
-	case QT_EDIT_MEMORY:
-		ui_push(SCR_CHANNEL, view->channel_number);
-		return;
 	case QT_AIR_RX_GROUP:
 	case QT_AIR_RX_CODE:
 	case QT_AIR_TX_CODE:

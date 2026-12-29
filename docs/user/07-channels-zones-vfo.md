@@ -211,6 +211,9 @@ A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
 ## Talkaround and reverse
 
+On the fixed Quick grid, memory tile **7** is **Talkaround**. It is dimmed on simplex memories.
+Use **Menu > Channels** to edit the programmed memory. In VFO, tile **7** sets the TX frequency.
+
 On a repeater channel (its transmit frequency differs from its receive frequency) one key leaves the repeater for now.
 Set a key to **Talkaround/Rev** in [Settings > Keys](17-settings.md). Each press steps:
 

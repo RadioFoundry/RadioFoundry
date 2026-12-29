@@ -175,7 +175,7 @@ enum {
 	QT_DGID,		// YSF, in place of FM's Width: the transmit DG-ID
 	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
 	QT_YSF_VOICE,		// YSF, in place of VOX: whether PTT sends DN or VW
-	QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP, QT_EDIT_MEMORY, QT_UNUSED,
+	QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP, QT_UNUSED,
 	QT_YSF_GPS,		// YSF, in place of the monitor: our position in DN calls
 };
 static inline bool ui_quick_is_scan(uint8_t kind)

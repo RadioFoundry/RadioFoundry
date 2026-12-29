@@ -3010,17 +3010,17 @@ static int check_satellite_path_endpoint_colors(void)
 static int test_md380_quick(void)
 {
 	static const uint8_t expected[][9] = {
-		{QT_POWER, QT_MONITOR, QT_SCAN, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_MONITOR, QT_SCAN, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
 		{QT_POWER, QT_MONITOR, QT_MODE, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
-		{QT_POWER, QT_HEAR_ALL, QT_SCAN, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_HEAR_ALL, QT_SCAN, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
 		{QT_POWER, QT_HEAR_ALL, QT_MODE, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
 	};
 	static const uint8_t digital_expected[][9] = {
 		{QT_POWER, QT_AIR_RX_GROUP, QT_SCAN, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
-		 QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		 QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
 		{QT_POWER, QT_AIR_RX_GROUP, QT_MODE, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
 		 QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
-		{QT_POWER, QT_RX_DGID, QT_SCAN, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS, QT_EDIT_MEMORY, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_RX_DGID, QT_SCAN, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
 		{QT_POWER, QT_RX_DGID, QT_MODE, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
 	};
 	static const uint8_t digital_modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
@@ -3033,8 +3033,10 @@ static int test_md380_quick(void)
 		  "5 6 6 0 ok", "screen=quick shows=294 writes=0", 5, false },
 		{ "NXDN memory edits RX RAN without saving", "dlmode:nxdn quick",
 		  "4 2 3 ok", "screen=quick shows=23 writes=0", 4, false },
-		{ "P25 memory opens its channel editor", "dlmode:p25 quick",
-		  "7", "screen=channel writes=0", 1, false },
+		{ "Simplex memory leaves Talkaround inactive", "dlmode:p25 quick",
+		  "7", "screen=quick toast=Not_used_here writes=0", 1, false },
+		{ "Repeater memory enables Talkaround", "dlpos:2 quick",
+		  "7", "screen=quick shows=DIR writes=0", 1, false },
 		{ "Quick changes do not save", "quick 4", "long:ok", "writes=0 screen=quick", 1, false },
 		{ "Home does not save Quick changes", "quick 4 back", "long:ok", "writes=0 screen=home", 1, false },
 		{ "Fixed Scan opens Scan Stop", "quick 9", "ctx", "screen=quick-scan-stop scanning=1", 1, false },
@@ -3074,20 +3076,25 @@ static int test_md380_quick(void)
 		}
 	}
 	view.vfo = false;
-	view.split_ok = true;
 	static const uint8_t repeater_modes[] = {
 		RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF,
 	};
 	for (size_t i = 0; i < sizeof repeater_modes; i++) {
 		view.ch.mode = repeater_modes[i];
-		if (ui_quick_kind(6, &view) != QT_TALKAROUND) {
-			printf("FAIL MD-380 repeater mode %u missing Talkaround\n", view.ch.mode);
-			return 1;
+		ui_state_t state = {0};
+		char label[32], value[16];
+		for (int split = 0; split < 2; split++) {
+			view.split_ok = split != 0;
+			if (ui_quick_kind(6, &view) != QT_TALKAROUND ||
+			    ui_quick_tile(6, &view, &state, label, sizeof label, value, sizeof value) != view.split_ok) {
+				printf("FAIL MD-380 Talkaround mode %u split %d\n", view.ch.mode, split);
+				return 1;
+			}
 		}
 	}
 	for (size_t i = 0; i < sizeof fixed_flows / sizeof fixed_flows[0]; i++)
 		run_flow(&fixed_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "MD-380 fixed Quick");
-	printf("# MD-380 fixed Quick: 95 tile checks, %d flows\n", flows_run);
+	printf("# MD-380 fixed Quick: 100 tile checks, %d flows\n", flows_run);
 	return fails != 0;
 }
 #endif
