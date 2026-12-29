@@ -1,0 +1,94 @@
+{
+ "board": "gd88",
+ "commit": "393571c342d7394c1e520bc5f076937f16615334",
+ "date": "2026-12-09T01:28:29Z",
+ "dirty": false,
+ "features": [
+  "watchdog"
+ ],
+ "firmware": {
+  "board": "GD-88",
+  "codec": "gd88-2501",
+  "display": "320x240x4",
+  "features": "P25,P25_TRUNK,NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_PPP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,VFO_DMR,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,DEBUGLINK,HOSTLINK",
+  "git": "393571c34",
+  "proto": "1",
+  "view": "6"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "radio",
+  "reboot"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-reboot": true
+ },
+ "sources": {
+  "watchdog": {
+   "core/app/watchdog.c": "9695fd17ead00ede175576edc0fd210115790e82",
+   "docs/spec/watchdog.md": "33f314e08a5317e3ff6a6c985aeb10706f218b2e"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_reset_cause_reboot",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_resets[irq-off]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_resets[spin]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_resets[starve]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_running",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_test_refused_without_token",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.13.5"
+ }
+}

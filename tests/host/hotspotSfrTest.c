@@ -161,13 +161,21 @@ static void reset_world(void)
 }
 
 // SFR on: duplex, RX = TX, color code 1
-static void sfr_on(void)
+static void sfr_on_hang(uint8_t hang_index)
 {
+	sfrChannelSettings_t settings = { .hangIndex = hang_index };
+
 	reset_world();
+	hotspot_sfr_set_settings(&settings, 0);
 	host(MMDVM_GET_VERSION, NULL, 0);	// takes the modem
 	configure(false, 1);
 	set_freq(438500000, 438500000);
 	slots(2);
+}
+
+static void sfr_on(void)
+{
+	sfr_on_hang(0);
 }
 
 // ---- Bursts heard ----
@@ -194,7 +202,7 @@ static void rx_lc(uint8_t kind, const uint8_t *lc, int8_t ts, uint8_t sync)
 
 static const uint8_t *voice_payload;	// the voice bursts' payload, NULL = a pattern from the seed
 
-static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+static void rx_voice_cc(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts, uint8_t cc)
 {
 	dmr_burst_t b;
 
@@ -202,7 +210,7 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = index;
 	b.sync = (index == 0) ? DMR_SYNC_TS1 : DMR_SYNC_NONE;
-	b.cc = 1;
+	b.cc = cc;
 	b.ts = ts;
 	b.crc_ok = true;
 	b.in_step = true;
@@ -216,6 +224,11 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 		memcpy(b.lc, lc_at_f, 9);
 	}
 	sim_rx(&b);
+}
+
+static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+{
+	rx_voice_cc(index, seed, lc_at_f, ts, 1);
 }
 
 // The burst heard, then the 60 ms until the next one on the inbound slot
@@ -318,17 +331,33 @@ static void test_trigger(void)
 	CHECK(st && st[7] == SFR_QUEUE_SIZE && st[8] == SFR_QUEUE_SIZE);	// both carry the outbound slot's space
 	CHECK(st && st[13 + 47] == 0xFF && st[13 + 23] == 0xFF);		// raw area -1, reg12 the driver's
 
+	CHECK(sim.split_ons >= 1 && sim.split_offs == 0);	// asked for a second transmitter (sfr.md 3 item 7): none
+	CHECK(!sim.split);
+
 	// Back to simplex: off
 	configure(true, 1);
 	CHECK(!hotspot_alt_active());
+	CHECK(sim.split_offs == 0);	// never on: nothing to turn off
 	st = status();
 	CHECK(st && st[1] == 13);
 	configure(false, 1);
 	CHECK(hotspot_alt_active());
 
+	// With a second transmitter: on while the role runs, off at its end
+	sim.split_offer = true;
+	configure(true, 1);
+	configure(false, 1);
+	CHECK(hotspot_alt_active() && sim.split);
+	configure(true, 1);
+	CHECK(!sim.split && sim.split_offs >= 1);
+	configure(false, 1);
+	CHECK(sim.split);
+
 	// The session's end turns it off; a new session starts in simplex
 	mmdvm_end();
 	CHECK(!hotspot_alt_active());
+	CHECK(!sim.split);
+	sim.split_offer = false;
 	host(MMDVM_GET_VERSION, NULL, 0);
 	slots(2);
 	CHECK(hotspot_running() && !hotspot_alt_active());
@@ -362,13 +391,13 @@ static void test_rf_call(void)
 			if (sf == 1 && i == 4) {
 				rx_e_slot = sim.slot;
 			}
-			rx_voice(i, (uint8_t)(0x10 * sf + i), LC1, 1);
+			rx_voice_cc(i, (uint8_t)(0x10 * sf + i), LC1, 1, sf == 0 && i == 2 ? 9 : 1);
 			rx_then_wait();
 		}
 	}
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
 	rx_then_wait();
-	unsigned in_call = sim.air_count;
+	unsigned hang_start = sim.air_count;
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);	// the second terminator: not repeated again
 	slots(6);
 
@@ -411,17 +440,27 @@ static void test_rf_call(void)
 		}
 	}
 	// The gap and the slots before the repeat started stay empty (received), never an idle burst (gotchas 14.4)
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)in_call);
+	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)hang_start);
 	CHECK(sim.empty_slots >= 1);
 	CHECK(sim.emb_lc_set && memcmp(sim.emb_lc, LC1, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	bool hang_terminators = sim.cfg.cc == 1 && sim.air_count > hang_start;
+	for (unsigned i = hang_start; i < sim.air_count; i++) {
+		uint8_t lc[DMR_LC_BYTES];
+
+		hang_terminators = hang_terminators && sim.air[i].kind == DMR_BURST_TERMINATOR_LC &&
+			sim.air[i].sync == DMR_SYNC_TS2 && sim.air[i].ts == 2 && sim.air[i].host_crc &&
+			sim.air[i].len == DMR_LC_FULL_BYTES &&
+			dmr_lc_decode_full(sim.air[i].payload, DMR_RS_MASK_TERMINATOR, lc) >= 0 &&
+			memcmp(lc, LC1, DMR_LC_BYTES) == 0;
+	}
+	CHECK(hang_terminators);
 	st = status();
 	CHECK(st && (st[5] & MMDVM_STATUS_INBOUND_BUSY) == 0);	// busy ends with the terminator repeated, not the hang
 	CHECK(st && (st[13 + 11] & 0x01));			// still keyed: the hang
 
-	// The hang (1 s) with idle bursts, then unkeyed
+	// The hang (1 s) carries the ended call's LC, then the repeater unkeys
 	slots(40);
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) > 10);
+	CHECK(air_count_kind(DMR_BURST_IDLE, hang_start) == 0);
 	CHECK(!sim.tx_active && !hotspot_transmitting());
 	hotspot_sfr_view_t v;
 	hotspot_sfr_get_view(&v);
@@ -446,7 +485,7 @@ static void test_net_stream(void)
 	CHECK(sim.first_timing == DMR_TIMING_OWN && sim.first_ts == 2);	// nothing heard: our own slot clock
 	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
 	CHECK(h >= 0 && memcmp(sim.air[h].payload, LC2, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);
 	for (unsigned i = 0; i < sim.air_count; i++) {
 		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 2) {
 			uint8_t frame[33], voice[27];
@@ -508,13 +547,11 @@ static void test_rf_priority(void)
 // A call of silence (the SDR bench's test call): every superframe's burst B is the same as the last one's. At the
 // 90 ms repeat latency our copy is out of the echo window when the next one arrives; a modem without tx_fill repeated
 // 210 ms late and dropped 3 of them as our echo (HIL 2026-10-16)
-static void test_silent_call(void)
+static void silent_call(void)
 {
 	hotspot_sfr_view_t v;
-	int o;
+	int o = out_count;
 
-	sfr_on();
-	o = out_count;
 	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
 	rx_then_wait();
 	for (int sf = 0; sf < 3; sf++) {
@@ -539,17 +576,141 @@ static void test_silent_call(void)
 	slots(6);
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_bad_crc == 0 && v.stats.rx_lc_rebuilt == 1);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) >= 1);	// the late second-transmitter copy has no hang terminator yet
 	CHECK(v.stats.rx_echo == 0);
 	CHECK(v.stats.rx_repeated == 20);
 	CHECK(count_out(MMDVM_DMR_DATA1, o) == 20);	// the terminator too
 	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 18);
 	slots(60);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);	// the hang repeats the terminator
+}
+
+static void test_keyed_voice_rejoin(void)
+{
+	hotspot_sfr_view_t v;
+	uint32_t cc0, repeated0;
+
+	// A wrong color code is not accepted without a keyed call.
+	sfr_on();
+	hotspot_sfr_get_view(&v);
+	CHECK(!v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x50, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x51, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
+
+	// The chip can leave voice RAM stale for 600 ms while keyed. Fresh A then B rejoins the known RF call even
+	// when its reported EMB color code is wrong.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(20);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x60, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x61, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0 + 1);
+	CHECK(v.stats.rx_ignored_cc == cc0);
+
+	// The keyed exception is bounded: a wrong color code more than two seconds after the RF call stays ignored.
+	sfr_on_hang(2);	// four-second hang keeps the runner keyed past the exception window
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(67);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x70, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x71, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
+}
+
+static void test_silent_call(void)
+{
+	sfr_on();
+	silent_call();
+}
+
+// The same call repeated by a second transmitter (tx_split) without tx_fill: the copy goes out 210 ms late, inside the
+// echo window. The receiving chip doesn't send, so it reports nothing of ours: no echo check (HIL: a
+// repeat through a second SoC dropped superframes 2 and 3 as our echo)
+static void test_silent_call_split(void)
+{
+	reset_world();
+	sim.split_offer = true;
+	sim.no_fill = true;
+	host(MMDVM_GET_VERSION, NULL, 0);
+	configure(false, 1);
+	set_freq(438500000, 438500000);
+	slots(2);
+	CHECK(sim.split);
+	silent_call();
+	sim.split_offer = false;
+	sim.no_fill = false;
+}
+
+// A split given up while on (the other SoC never ready): the repeat goes out on this modem again, so its own burst
+// reported back as heard is an echo once more and is dropped, not repeated (review of the second-transmitter split)
+static void test_split_lost_echo(void)
+{
+	hotspot_sfr_view_t v;
+
+	reset_world();
+	sim.split_offer = true;
+	host(MMDVM_GET_VERSION, NULL, 0);
+	configure(false, 1);
+	set_freq(438500000, 438500000);
+	slots(2);
+	CHECK(sim.split);
+	sim.split_lost = true;
+	rx_voice(0, 0x80, NULL, 1);
+	rx_then_wait();
+	for (uint8_t i = 1; i < 6; i++) {
+		rx_voice(i, (uint8_t)(0x80 + i), LC1, 1);
+		rx_then_wait();
+	}
+	unsigned last_voice = sim.air_count;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_VOICE) {
+			last_voice = i;
+		}
+	}
+	CHECK(last_voice < sim.air_count);
+	dmr_burst_t b;
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_VOICE;
+	b.voice_index = sim.air[last_voice].voice_index;
+	b.cc = 1;
+	b.len = DMR_VOICE_BYTES;
+	memcpy(b.payload, sim.air[last_voice].payload, DMR_VOICE_BYTES);
+	hotspot_sfr_get_view(&v);
+	uint32_t echo0 = v.stats.rx_echo;
+	sim_rx(&b);
+	slot();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_echo == echo0 + 1);
+	CHECK(!v.stats.tx_split);	// the view no longer shows the split
+	sim.split_offer = false;
+	sim.split_lost = false;
 }
 
 static void test_echo_and_late_entry(void)
 {
 	hotspot_sfr_view_t v;
+	dmr_burst_t b;
 	int o;
 
 	sfr_on();
@@ -588,7 +749,6 @@ static void test_echo_and_late_entry(void)
 			last_voice = i;
 		}
 	}
-	dmr_burst_t b;
 	memset(&b, 0, sizeof(b));
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = sim.air[last_voice].voice_index;
@@ -607,20 +767,6 @@ static void test_echo_and_late_entry(void)
 	slot();
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_ignored_slot == slot0 + 1);
-
-	// Another color code (a bad EMB): ignored, counted as such, and the last ignored burst's CC and voice index kept
-	uint32_t cc0 = v.stats.rx_ignored_cc, ign0 = v.stats.rx_ignored;
-	memset(&b, 0, sizeof(b));
-	b.kind = DMR_BURST_VOICE;
-	b.voice_index = 3;
-	b.cc = 9;
-	b.ts = 1;
-	b.len = DMR_VOICE_BYTES;
-	memset(b.payload, 0x5A, DMR_VOICE_BYTES);
-	sim_rx(&b);
-	slot();
-	hotspot_sfr_get_view(&v);
-	CHECK(v.stats.rx_ignored == ign0 + 1 && v.stats.rx_ignored_cc == cc0 + 1 && v.stats.last_ignored == 0x93);
 
 	// Lost without its terminator: DMR_LOST1 after 300 ms
 	o = out_count;
@@ -738,6 +884,327 @@ static void test_rx_fec(void)
 	slots(60);
 }
 
+// Voice burst F on air from burst from on: at least two, all with field
+static void check_burst_f(unsigned from, const uint8_t field[4])
+{
+	unsigned n = 0;
+
+	for (unsigned i = from; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 5) {
+			CHECK(memcmp(sim.air[i].emb, field, 4) == 0);
+			n++;
+		}
+	}
+	CHECK(n >= 2);
+}
+
+static uint32_t pi_slot, last_sent;	// the PI header heard; our last burst on air before it
+
+static void rx_call_end(const uint8_t *pi, bool terminator)
+{
+	uint8_t lc[9];
+
+	memcpy(lc, LC1, 9);
+	lc[2] = pi != NULL ? DMR_SVC_PRIVACY : 0;
+	for (int h = 0; h < 3; h++) {
+		rx_lc(DMR_BURST_VOICE_LC_HEADER, lc, 1, DMR_SYNC_TS1);
+		rx_then_wait();
+	}
+	if (pi != NULL) {
+		dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_TS1, .cc = 1, .ts = 1, .crc_ok = true,
+				  .in_step = true, .len = 12, .rssi_dbm = -80 };
+
+		memcpy(b.payload, pi, 12);
+		pi_slot = sim.slot;
+		last_sent = sim.air_count != 0 ? sim.air[sim.air_count - 1].slot : 0;
+		sim_rx(&b);
+		rx_then_wait();
+	}
+	for (int k = 0; k < 12; k++) {
+		rx_voice((uint8_t)(k % 6), (uint8_t)(0x10 * (k / 6) + k), lc, 1);
+		rx_then_wait();
+	}
+	if (terminator) {
+		rx_lc(DMR_BURST_TERMINATOR_LC, lc, 1, DMR_SYNC_TS1);
+		rx_then_wait();
+	}
+}
+
+static void rx_call(const uint8_t *pi) { rx_call_end(pi, true); }
+
+// An AES-256 call repeated: the PI header goes out as heard, and voice burst F names its key, which lets a radio that
+// missed the header join. The clear call after it, in the same transmission's hang, names none
+static void test_encrypted_call(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];	// ALG 0x25, key ID 1
+	uint8_t pi[12] = { 0x25, 0x10, 1, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x09 };
+
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
+	sfr_on();
+	rx_call(pi);
+	slots(6);
+	int p = air_find(DMR_BURST_PI_HEADER, DMR_SYNC_TS2, 0);
+
+	CHECK(p >= 0 && memcmp(sim.air[p].payload, pi, 12) == 0);
+	check_burst_f(0, field);
+	CHECK(sim.air[0].slot > pi_slot && p == 1);	// nothing sent before the PI header was heard, then one header
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 12 && sim.empty_slots <= 1);
+	for (int k = 1; k < 12; k++) {	// an empty slot may follow the PI header, none falls in the voice
+		CHECK(sim.air[p + 1 + k].slot - sim.air[p + k].slot == 2);
+	}
+
+	unsigned from = sim.air_count;
+
+	rx_call(NULL);
+	slots(6);
+	CHECK(sim.tx_begins == 1);	// one transmission
+	check_burst_f(from, null_f);
+
+	// An AES call in its hang: the repeater is off well before the PI header
+	from = sim.air_count;
+	rx_call(pi);
+	slots(6);
+	CHECK(sim.tx_begins == 2 && pi_slot - last_sent >= 4);
+	check_burst_f(from, field);
+	slots(60);
+
+	// The clear call's header missed: repeated from its embedded LC, it doesn't carry the AES call's key either. The
+	// AES call ends with its terminator, then without one
+	for (int lost = 0; lost < 2; lost++) {
+		rx_call_end(pi, lost == 0);
+		slots(lost ? 20 : 6);
+		from = sim.air_count;
+		unsigned begins = sim.tx_begins;
+
+		for (int k = 0; k < 18; k++) {
+			rx_voice((uint8_t)(k % 6), (uint8_t)(0x20 + k), LC1, 1);
+			rx_then_wait();
+		}
+		rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+		slots(6);
+		CHECK(sim.tx_begins == begins);	// still the same transmission
+		check_burst_f(from, null_f);
+		slots(60);
+	}
+}
+
+// An encrypted call held through a long header run, the beacon due meanwhile: nothing is sent before the PI header. Its
+// silence is the same voice in each superframe (basic privacy), and our copy goes out late enough to look like an echo
+static void test_held_call(void)
+{
+	hotspot_sfr_view_t v;
+	uint8_t pi[12] = { 0x25, 0x10, 1, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x09 }, lc[9];
+
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
+	memcpy(lc, LC1, 9);
+	lc[2] = DMR_SVC_PRIVACY;
+	reset_world();
+	hotspot_sfr_set_beacon(10, 2);
+	host(MMDVM_GET_VERSION, NULL, 0);
+	configure(false, 1);
+	set_freq(438500000, 438500000);
+	slots(325);	// the beacon is due in test_beacon's slots 320 to 340
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.tx_beacons == 0);
+	for (int h = 0; h < 8; h++) {
+		rx_lc(DMR_BURST_VOICE_LC_HEADER, lc, 1, DMR_SYNC_TS1);
+		rx_then_wait();
+	}
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.tx_beacons == 0 && v.stats.tx_starts == 0);
+	dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_TS1, .cc = 1, .ts = 1, .crc_ok = true,
+			  .in_step = true, .len = 12, .rssi_dbm = -80 };
+
+	memcpy(b.payload, pi, 12);
+	sim_rx(&b);
+	rx_then_wait();
+	for (int k = 0; k < 24; k++) {
+		rx_voice((uint8_t)(k % 6), 0x20, lc, 1);
+		rx_then_wait();
+	}
+	rx_lc(DMR_BURST_TERMINATOR_LC, lc, 1, DMR_SYNC_TS1);
+	slots(12);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_echo == 0 && v.stats.tx_starts == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 24);
+	hotspot_sfr_set_beacon(0, 2);
+}
+
+// A clear call's delay is that of a call in progress, however long the key-up takes and whatever of the hang is still
+// queued: a header copy behind one not sent yet isn't repeated, as it would delay all of the call
+static void test_clear_call_delay(void)
+{
+	for (int wait = 0; wait <= 2; wait += 2) {
+		sfr_on();
+		sim.start_wait = (uint8_t)wait;
+		for (int call = 0; call < 2; call++) {	// from idle, then in the hang
+			unsigned from = sim.air_count, v = 0;
+			uint32_t heard[12];
+
+			for (int h = 0; h < 3; h++) {
+				rx_lc(DMR_BURST_VOICE_LC_HEADER, call ? LC2 : LC1, 1, DMR_SYNC_TS1);
+				rx_then_wait();
+			}
+			for (int k = 0; k < 12; k++) {
+				heard[k] = sim.slot;
+				rx_voice((uint8_t)(k % 6), (uint8_t)(0x40 * call + 0x10 * (k / 6) + k), call ? LC2 : LC1, 1);
+				rx_then_wait();
+			}
+			rx_lc(DMR_BURST_TERMINATOR_LC, call ? LC2 : LC1, 1, DMR_SYNC_TS1);
+			slots(6);
+			CHECK(sim.tx_begins == 1);
+			CHECK(air_count_kind(DMR_BURST_VOICE_LC_HEADER, from) >= 2);
+			for (unsigned i = from; i < sim.air_count; i++) {
+				if (sim.air[i].kind == DMR_BURST_VOICE && v < 12) {
+					CHECK(sim.air[i].voice_index == v % 6 && sim.air[i].slot - heard[v] == 2);
+					v++;
+				}
+			}
+			CHECK(v == 12);
+		}
+		slots(100);
+	}
+	sim.start_wait = 0;
+}
+
+// A header copy is dropped only for the same call's header, and that one goes out
+static void test_header_kept(void)
+{
+	hotspot_sfr_view_t v;
+
+	// The start fails with the first header in the modem, the copies already dropped
+	for (int done = 0; done < 2; done++) {
+		sfr_on();
+		sim.start_wait = 4;
+		for (int h = 0; h < 3; h++) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			if (h == 2) {
+				CHECK(sim.tx_begins == 1 && sim.air_count == 0);
+				sim.start_wait = 0;
+				sim.tx_active = false;
+				sim.q_count = 0;
+				sim_event(done ? DMR_EV_TX_DONE : DMR_EV_TX_REJECTED, 0);
+			}
+			rx_then_wait();
+		}
+		for (int k = 0; k < 12; k++) {
+			rx_voice((uint8_t)(k % 6), (uint8_t)(0x10 * (k / 6) + k), LC1, 1);
+			rx_then_wait();
+		}
+		rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+		slots(8);
+		CHECK(sim.air[0].kind == DMR_BURST_VOICE_LC_HEADER && memcmp(sim.air[0].payload, LC1, 9) == 0);
+		CHECK(air_count_kind(DMR_BURST_VOICE_LC_HEADER, 0) == 1 && air_count_kind(DMR_BURST_VOICE, 0) == 12);
+		hotspot_sfr_get_view(&v);
+		CHECK(v.stats.rx_repeated == 14 && v.stats.rx_duplicate == 2);
+		slots(100);
+	}
+
+	// The first caller's terminator missed, a second caller's headers behind the first one's
+	sfr_on();
+	sim.start_wait = 4;
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC2, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	sim.start_wait = 0;
+	slots(8);
+	CHECK(air_count_kind(DMR_BURST_VOICE_LC_HEADER, 0) == 2);
+	CHECK(memcmp(sim.air[0].payload, LC1, 9) == 0 && memcmp(sim.air[1].payload, LC2, 9) == 0);
+	slots(100);
+}
+
+// The same for an encrypted call, refused with its header and PI header in the modem or the PI header alone, soon or once
+// the queue is full: header, PI header and key go out again
+static void test_pi_header_kept(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 };	// ALG 0x25, key ID 1
+	uint8_t pi[12] = { 0x25, 0x10, 1, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x09 };
+	uint8_t lc[9];
+
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
+	memcpy(lc, LC1, 9);
+	lc[2] = DMR_SVC_PRIVACY;
+	for (int c = 0; c < 3; c++) {
+		int refused = c == 2 ? 20 : 1;	// at this voice burst
+
+		sfr_on();
+		sim.start_wait = c == 1 ? 0 : 60;
+		for (int h = 0; h < 3; h++) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, lc, 1, DMR_SYNC_TS1);
+			rx_then_wait();
+		}
+		dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_TS1, .cc = 1, .ts = 1, .crc_ok = true,
+				  .in_step = true, .len = 12, .rssi_dbm = -80 };
+
+		memcpy(b.payload, pi, 12);
+		sim_rx(&b);
+		if (c == 1) {
+			for (int i = 0; i < 6 && sim.air_count == 0; i++) {
+				slots(1);
+			}
+			refused = 0;
+		} else {
+			rx_then_wait();
+		}
+		unsigned from = 0;
+
+		for (int k = 0; k < 36; k++) {
+			if (k == refused) {
+				from = sim.air_count;
+				CHECK(sim.tx_begins == 1 && from == (c == 1 ? 1 : 0));
+				sim.start_wait = 0;
+				sim.tx_active = false;
+				sim.q_count = 0;
+				sim_event(DMR_EV_TX_REJECTED, 0);
+			}
+			rx_voice((uint8_t)(k % 6), (uint8_t)(k + 1), lc, 1);
+			rx_then_wait();
+		}
+		rx_lc(DMR_BURST_TERMINATOR_LC, lc, 1, DMR_SYNC_TS1);
+		slots(40);
+		CHECK(sim.air[from].kind == DMR_BURST_VOICE_LC_HEADER && sim.air[from + 1].kind == DMR_BURST_PI_HEADER);
+		CHECK(memcmp(sim.air[from + 1].payload, pi, 12) == 0);
+		CHECK(air_count_kind(DMR_BURST_PI_HEADER, from) == 1 && air_count_kind(DMR_BURST_VOICE_LC_HEADER, from) == 1);
+		check_burst_f(from, field);
+		slots(100);
+	}
+}
+
+// The task late in the hang time, and the modem out of bursts: it ends the transmission. The repeater keys again for the
+// rest of the hang, and the next call is repeated
+static void test_late_in_the_hang(void)
+{
+	hotspot_sfr_view_t v;
+
+	sfr_on();
+	sim.end_on_underflow = true;
+	rx_call(NULL);
+	slots(8);
+	CHECK(sim.tx_begins == 1);
+	sim_event(DMR_EV_TX_DONE, 0);	// an earlier, aborted transmission's: this one goes on
+	slots(2);
+	CHECK(sim.tx_begins == 1 && sim.tx_active);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed && v.stats.tx_rejected == 0);
+	for (int i = 0; i < 6; i++) {
+		sim_slot();
+		now += 30;
+	}
+	CHECK(!sim.tx_active);
+	slots(6);
+	CHECK(sim.tx_begins == 2 && sim.tx_active);
+	slots(100);
+	hotspot_sfr_get_view(&v);
+	CHECK(!v.keyed && !sim.tx_active);
+	unsigned from = sim.air_count;
+
+	rx_call(NULL);
+	slots(8);
+	CHECK(air_count_kind(DMR_BURST_VOICE, from) == 12);
+	sim.end_on_underflow = false;
+}
+
 int main(void)
 {
 	test_trigger();
@@ -745,10 +1212,19 @@ int main(void)
 	test_net_stream();
 	test_rf_priority();
 	test_silent_call();
+	test_keyed_voice_rejoin();
+	test_silent_call_split();
+	test_split_lost_echo();
 	test_rx_fec();
+	test_encrypted_call();
 	test_echo_and_late_entry();
 	test_vendor();
 	test_beacon();
+	test_held_call();
+	test_clear_call_delay();
+	test_header_kept();
+	test_pi_header_kept();
+	test_late_in_the_hang();
 	printf("# " SUITE ": %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

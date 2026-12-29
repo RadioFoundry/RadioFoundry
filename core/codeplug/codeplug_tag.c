@@ -70,6 +70,9 @@ int codeplug_tag_params(uint16_t number, const channel_t *ch, uint8_t *buf, uint
 	}
 	uint16_t at = codeplug_tag_params_at(&t);
 	int n = len - (int)at;
+	if (n < 0) {
+		return -1;	// parse rules this out; GCC 15 with LTO can't see that and warns on the memmove
+	}
 	memmove(buf, buf + at, (size_t)(n < (int)cap ? n : (int)cap));
 	return n;
 }

@@ -89,6 +89,16 @@ int main(void)
 	CHECK(c.power_dac[1] == dac(176));
 	CHECK(c.power_dac[1] == 2805);
 
+	// The power levels from the two rows at 440.4 MHz (1 W row 1306, 5 W row 2868): 615 and 807 per mille of the
+	// 1 W row, then 29 % of the way up to the 5 W row
+	CHECK(md380_cal_at(440400000u, &c));
+	CHECK(md380_cal_level_drive(&c, 0) == 803 && md380_cal_level_drive(&c, 1) == 1054);
+	CHECK(md380_cal_level_drive(&c, 2) == c.power_dac[0] && md380_cal_level_drive(&c, 3) == 1758);
+	CHECK(md380_cal_level_drive(&c, 4) == c.power_dac[1] && md380_cal_level_drive(&c, 9) == c.power_dac[1]);
+	md380_cal_point_t flat = c;	// rows out of order: 2.5 W holds at the 1 W row
+	flat.power_dac[1] = flat.power_dac[0];
+	CHECK(md380_cal_level_drive(&flat, 3) == flat.power_dac[0]);
+
 	// Clamped at both ends
 	CHECK(md380_cal_at(400000000u, &c) && c.power_dac[1] == dac(200));
 	CHECK(md380_cal_at(480000000u, &c) && c.power_dac[1] == dac(160));
@@ -105,6 +115,13 @@ int main(void)
 	memset(flash, 0xFF, sizeof(flash));
 	CHECK(!md380_cal_load());
 	CHECK(!md380_cal_at(448700000u, &c) && !c.valid);
+
+	// The RSSI fit (hardware-md380.md 5.5): bench readings at three levels, within 1.5 dB
+	CHECK(md380_rssi_dbm(2650) >= -72 && md380_rssi_dbm(2650) <= -69);	// -70.5 dBm
+	CHECK(md380_rssi_dbm(1830) >= -102 && md380_rssi_dbm(1830) <= -99);	// -100.5 dBm
+	CHECK(md380_rssi_dbm(1525) >= -112 && md380_rssi_dbm(1525) <= -109);	// -110.5 dBm
+	CHECK(md380_rssi_dbm(1220) < -118 && md380_rssi_dbm(2720) > -69);	// the cabled floor, the top
+	CHECK(md380_rssi_dbm(0) == -166 && md380_rssi_dbm(4095) == -18);	// no overflow at the ends
 
 	if (failures) {
 		printf("md380CalTest: %d failure(s)\n", failures);

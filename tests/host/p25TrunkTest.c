@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fec/crc16.h"
 #include "p25/p25_engine.h"
 #include "p25/p25_follow.h"
 #include "air/air_softmodem.h"
@@ -231,7 +232,7 @@ static void testLayouts(void)
 
 		p25_mbt_make(&h, b);
 		CHECK(p25_mbt_parse(b, &g) && g.format == h.format && g.sap == 61 && g.blocks == 2 && g.opcode == 0x3C &&
-		      p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]), "MBT header");
+		      fec_crc_ok(b, 10, 0), "MBT header");
 		h.sap = 0;	// a packet of another service
 		p25_mbt_make(&h, b);
 		CHECK(!p25_mbt_parse(b, &g), "not a trunking packet");
@@ -296,14 +297,14 @@ static void testBlocks(void)
 	for (unsigned i = 0; i < 10; i++)
 		b[i] = (uint8_t)rng();
 	p25_tsbk_seal(b);
-	CHECK(p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]), "sealed");
+	CHECK(fec_crc_ok(b, 10, 0), "sealed");
 	for (unsigned k = 0; k < 96; k++) {
 		for (unsigned len = 1; len <= 16 && k + len <= 96; len++) {
 			memcpy(got, b, sizeof(got));
 			for (unsigned j = 0; j < len; j++)
 				if (j == 0 || j == len - 1 || (rng() & 1))
 					got[(k + j) / 8] ^= (uint8_t)(0x80 >> ((k + j) & 7));
-			if (p25_tsbk_crc(got) == (uint16_t)(got[10] << 8 | got[11]))
+			if (fec_crc_ok(got, 10, 0))
 				missed++;
 		}
 	}
@@ -407,7 +408,7 @@ static void h_tune(uint32_t hz, uint8_t what, uint32_t id, void *ctx)
 	tune_pending = true;
 }
 static void h_fallback(void *ctx) { (void)ctx; nfallback++; }
-static const p25_follow_hooks_t fhooks = { h_tune, h_fallback, NULL };
+static const p25_follow_hooks_t fhooks = { .tune = h_tune, .fallback = h_fallback };
 
 static void mk_net(uint8_t b[P25_TSBK_BYTES], uint32_t wacn, uint16_t sysid)
 {
@@ -458,13 +459,26 @@ static void unit_duid(p25_follow_t *f, uint8_t duid)
 	static uint8_t air[P25_UNIT_BYTES_MAX];
 	p25_rx_unit_t u = { .duid = duid, .nac = NAC, .nsyms = P25_LDU_SYMS, .air = air };
 
-	if (duid == P25_DUID_TDULC) {
-		uint8_t raw[P25_LC_BYTES];
-		p25_lc_t lc = { .lcf = P25_LCF_GROUP, .tgid = f->view.tg, .src = f->view.src };
-		p25_lc_build(&lc, raw);
-		p25_tdulc_put(air, raw);
-	}
 	p25_follow_unit(f, &u, now_ms);
+}
+static void run_ms(p25_follow_t *f, uint32_t ms);
+// A terminator with link control lcf (P25_LCF_RELEASE: the channel is released)
+static void term_lc(p25_follow_t *f, uint8_t lcf)
+{
+	uint8_t air[P25_UNIT_BYTES_MAX], raw[P25_LC_BYTES] = { lcf };
+	p25_rx_unit_t u = { .duid = P25_DUID_TDULC, .nac = NAC, .nsyms = P25_TDULC_SYMS, .air = air };
+
+	memset(air, 0, sizeof(air));
+	p25_unit_begin(air, P25_TDULC_SYMS, NAC, P25_DUID_TDULC, P25_SS_UNKNOWN);
+	p25_tdulc_put(air, raw);
+	p25_follow_unit(f, &u, now_ms);
+}
+// Voice, then the channel released: the call followed is over
+static void call_done(p25_follow_t *f)
+{
+	run_ms(f, 10);
+	unit_duid(f, P25_DUID_LDU1);
+	term_lc(f, P25_LCF_RELEASE);
 }
 static bool cc_alive;	// the control channel keeps sending (a network status block every 200 ms)
 static uint32_t cc_wacn = WACN;	// ... naming this WACN
@@ -504,7 +518,7 @@ static void testInbound(void)
 	// Layout by hand: a voice request is the outbound grant with the channel reserved
 	p25_isp_make(&m, b);
 	CHECK(b[0] == (P25_TSBK_LB | 0x00) && b[1] == 0 && b[2] == 0x04 && b[3] == 0 && b[4] == 0 && b[5] == 0x12 &&
-	      b[6] == 0x34 && b[7] == 0xAB && b[8] == 0xCD && b[9] == 0xEF && p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]),
+	      b[6] == 0x34 && b[7] == 0xAB && b[8] == 0xCD && b[9] == 0xEF && fec_crc_ok(b, 10, 0),
 	      "voice request layout");
 	CHECK(p25_isp_parse(b, &g) && g.known && g.svc == 0x04 && g.tg == 0x1234 && g.src == 0xABCDEF, "voice request back");
 	// Layout by hand: 12 reserved bits, system, group, unit ID. A control channel read the group and unit ID one octet
@@ -512,7 +526,7 @@ static void testInbound(void)
 	m = (p25_isp_t){ .opcode = P25_ISP_GRP_AFF_REQ, .sysid = 0x13B, .tg = 0x01F9, .src = 0x00235C };
 	p25_isp_make(&m, b);
 	CHECK(b[0] == (P25_TSBK_LB | 0x28) && b[1] == 0 && b[2] == 0x00 && b[3] == 0x01 && b[4] == 0x3B && b[5] == 0x01 &&
-	      b[6] == 0xF9 && b[7] == 0x00 && b[8] == 0x23 && b[9] == 0x5C && p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]),
+	      b[6] == 0xF9 && b[7] == 0x00 && b[8] == 0x23 && b[9] == 0x5C && fec_crc_ok(b, 10, 0),
 	      "affiliation request layout");
 	m = (p25_isp_t){ .opcode = P25_ISP_GRP_AFF_REQ, .sysid = SYSID, .tg = 201, .src = OUR_UNIT };
 	p25_isp_make(&m, b);
@@ -554,6 +568,141 @@ static void testInbound(void)
 	r.kind = P25_TSBK_QUEUED;
 	p25_tsbk_make(&r, b);
 	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_QUEUED && q.opcode == 0x21 && q.u.rsp.reason == 0x59, "queued response");
+}
+
+// Phase 2 (cfg.phase2): a two-slot channel's grant is followed on its carrier with view.slot set; the slot's events
+// keep the call, end it, or skip it encrypted
+static void testFollowPhase2(void)
+{
+#if CONFIG_P25_PHASE2
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ncc = 1, .cc = cc, .phase2 = true };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+	unsigned n;
+
+	ntunes = nfallback = 0;
+	now_ms = 1000;
+	cc_alive = false;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).slot == 0xFF, "phase 2: control channel held");
+	cc_alive = true;
+	// Identifier 2: two slots a carrier, 12.5 kHz. Channel 3 is the second carrier's slot 1
+	mk_iden(b, P25_OP_IDEN_UP_TDMA, 2, 3, 769006250, 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2003, 100, 4321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.slot == 1 && v.voice_hz == 769018750 && v.tg == 100 && v.tdma == 0 &&
+	      v.refused == P25_REFUSE_NONE && ntunes == n + 1 && tunes[n].hz == 769018750 &&
+	      tunes[n].what == P25_FOLLOW_TUNE_GROUP && tunes[n].id == 100, "phase 2: grant followed, slot %u hz %u",
+	      v.slot, v.voice_hz);
+	// Ignored until the receiver is there
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_END, 0, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "phase 2: events of the old channel ignored");
+	retune(&f);
+	// Voice keeps the call past the voice-lost time
+	for (unsigned k = 0; k < 4; k++) {
+		run_ms(&f, P25_FOLLOW_VOICE_LOST_MS / 2);
+		p25_follow_slot(&f, P25_FOLLOW_SLOT_VOICE, 4321, now_ms);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).src == 4321, "phase 2: voice keeps the call");
+	// An over's end keeps the slot for the reply, for as long as the slot says so and the hang time runs
+	for (unsigned k = 0; k < 6; k++) {
+		run_ms(&f, 200);
+		p25_follow_slot(&f, P25_FOLLOW_SLOT_END, 0, now_ms);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 1, "phase 2: kept between overs");
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_VOICE, 4322, now_ms);
+	CHECK(view(&f).src == 4322, "phase 2: the reply's talker");
+	run_ms(&f, 10);
+	// The slot free: back at once, slot cleared, and a new call's update is followed
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_FREE, 0, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.slot == 0xFF && ntunes == n + 2 && tunes[n + 1].hz == HZ_CC1,
+	      "phase 2: the end brings it back");
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x2003, 100, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 3, "phase 2: a new call right after is followed");
+	retune(&f);
+	// Free slots before the call's first voice do not end it; the hang time does, if none comes
+	for (unsigned k = 0; k < 10; k++) {
+		run_ms(&f, 200);
+		p25_follow_slot(&f, P25_FOLLOW_SLOT_FREE, 0, now_ms);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "phase 2: waiting for the first voice");
+	for (unsigned k = 0; k < 10; k++) {
+		run_ms(&f, 200);
+		p25_follow_slot(&f, P25_FOLLOW_SLOT_FREE, 0, now_ms);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 4, "phase 2: not for long");
+	retune(&f);
+	n += 2;
+	// A slot event on the control channel does nothing
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_END, 0, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 2, "phase 2: no slot event off a voice channel");
+	// Slot 0 of the same carrier; the call is encrypted: skipped, and its updates with it
+	run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2002, 100, 77);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.slot == 0 && v.voice_hz == 769018750 && ntunes == n + 3, "phase 2: slot 0");
+	retune(&f);
+	p25_follow_slot(&f, P25_FOLLOW_SLOT_ENC, 0, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.enc && v.enc_skip == 1 && v.refused == P25_REFUSE_ENC && ntunes == n + 4,
+	      "phase 2: encrypted call skipped");
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x2002, 100, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 4, "phase 2: its updates skipped");
+	// A call that never gives voice (too weak, or not yet descrambled): the voice-lost time ends it
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2000, 100, 78);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).slot == 0 && view(&f).voice_hz == 769006250, "phase 2: carrier 0");
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 2 && v.slot == 0xFF, "phase 2: silent call ends");
+	retune(&f);
+	// The slot given to another group after our voice: held for the reply. Given away before it: stale, no hold
+	cfg.hold_ms = 3000;
+	for (unsigned k = 0; k < 2; k++) {
+		run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2000, 100, 80);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		retune(&f);
+		run_ms(&f, 20);
+		if (k == 0)
+			p25_follow_slot(&f, P25_FOLLOW_SLOT_VOICE, 80, now_ms);
+		run_ms(&f, 20);
+		p25_follow_slot(&f, P25_FOLLOW_SLOT_WRONG, 0, now_ms);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL && f.hold_tg == (k == 0 ? 100 : 0),
+		      "phase 2: slot given away %s our voice: hold %u", k == 0 ? "after" : "before", f.hold_tg);
+		retune(&f);
+		f.hold_tg = 0;
+	}
+	cfg.hold_ms = 0;
+	// A four-slot carrier (identifier 4, channel type 4) is not Phase 2's: refused as TDMA
+	run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+	mk_iden(b, P25_OP_IDEN_UP_TDMA, 4, 4, 770006250, 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x4006, 100, 79);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.tdma == 1 && v.refused == P25_REFUSE_TDMA && ntunes == n,
+	      "phase 2: four-slot grant refused (state %u tdma %u)", v.state, v.tdma);
+	cc_alive = false;
+	p25_follow_end(&f);
+#endif
 }
 
 static void testFollowHand(void)
@@ -630,19 +779,94 @@ static void testFollowHand(void)
 		unit_duid(&f, k & 1 ? P25_DUID_LDU2 : P25_DUID_LDU1);
 	}
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "on the voice channel while voice comes");
-	unit_duid(&f, P25_DUID_TDULC);
-	run_ms(&f, CONFIG_P25_ALIAS ? P25_FOLLOW_ALIAS_HEADER_MS : 0);
+	// Terminators keep the channel for the reply
+	for (unsigned k = 0; k < 10; k++) {
+		run_ms(&f, 200);
+		unit_duid(&f, k & 1 ? P25_DUID_TDU : P25_DUID_TDULC);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 1, "kept between overs");
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, 100);
+	// Its release brings us back
+	term_lc(&f, P25_LCF_RELEASE);
 	v = view(&f);
-	CHECK(v.state == P25_FOLLOW_CONTROL && ntunes == n + 2 && tunes[n + 1].hz == HZ_CC1 && v.follows == 1, "back after the transmission-end header window");
+	CHECK(v.state == P25_FOLLOW_CONTROL && ntunes == n + 2 && tunes[n + 1].hz == HZ_CC1 && v.follows == 1, "back on the release");
 	retune(&f);
-	// The call's updates go on a moment: not joined again; a new grant after that is
+	// Terminators ahead of the first voice, released ones too: the call has not begun
 	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100A, 100, 0);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
-	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 2, "trailing update skipped");
-	run_ms(&f, P25_FOLLOW_REJOIN_MS);
-	p25_follow_tsbk(&f, b, NAC, now_ms);
-	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 3, "a later update is followed");
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 3, "a new call's update is followed at once");
 	retune(&f);
+	for (unsigned k = 0; k < 8; k++) {
+		run_ms(&f, 200);
+		term_lc(&f, k & 1 ? P25_LCF_RELEASE : P25_LCF_GROUP);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 3, "terminators before the first voice");
+	// Two units a millisecond apart: voice was heard, so a release still ends the call
+	unit_duid(&f, P25_DUID_LDU1);
+	now_ms++;
+	unit_duid(&f, P25_DUID_TDU);
+	term_lc(&f, P25_LCF_RELEASE);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 4, "a release right behind the voice");
+	retune(&f);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	n += 2;
+	run_ms(&f, 20);
+	// Between overs with nothing heard: back sooner than from a call that fades, and not counted as one
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, 20);
+	unit_duid(&f, P25_DUID_TDU);
+	run_ms(&f, P25_FOLLOW_HANG_LOST_MS + 20);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 4 && !view(&f).voice_lost, "the channel went off between overs");
+	retune(&f);
+	// The site did not hold it to the hang time's end: an update is a new over's
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 5, "the reply's update followed after a fade");
+	// Terminators without end: the hang time is the limit
+	retune(&f);
+	run_ms(&f, 20);
+	unit_duid(&f, P25_DUID_LDU1);
+	for (unsigned k = 0; k < 20 && view(&f).state == P25_FOLLOW_VOICE; k++) {
+		run_ms(&f, 200);
+		unit_duid(&f, P25_DUID_TDU);
+	}
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 6, "hang time over");
+	retune(&f);
+	// Its updates go on for nobody: not joined again for a while, a new grant is
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	run_ms(&f, P25_FOLLOW_REJOIN_MS - 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 6, "a silent channel's updates skipped");
+	// ... then looked at again and again, each look over at the first terminator (a released one too)
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100A, 100, 0);
+	for (unsigned k = 0; k < 4; k++) {
+		uint32_t left = f.t_left;
+
+		while (view(&f).state == P25_FOLLOW_CONTROL && now_ms - left < 2 * P25_FOLLOW_SILENT_MS) {
+			run_ms(&f, 100);
+			p25_follow_tsbk(&f, b, NAC, now_ms);
+		}
+		CHECK(view(&f).state == P25_FOLLOW_VOICE && now_ms - left - P25_FOLLOW_REJOIN_MS <= 100, "silent channel: look %u after %u ms",
+		      k, (unsigned)(now_ms - left));
+		retune(&f);
+		n++;
+		if (k == 3)
+			break;
+		run_ms(&f, 100);
+		term_lc(&f, k & 1 ? P25_LCF_RELEASE : P25_LCF_GROUP);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 7 && !f.look, "look %u: still nobody", k);
+		retune(&f);
+		n++;
+	}
+	// The late reply: stayed on, between its overs too
+	run_ms(&f, 20);
+	unit_duid(&f, P25_DUID_LDU2);
+	run_ms(&f, 200);
+	unit_duid(&f, P25_DUID_TDU);
+	run_ms(&f, 200);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 6, "a late reply heard by a look: kept");
+	n += 3;
 	// The voice channel carries another group's call: back
 	{
 		p25_call_t c = { .nac = NAC, .have_lc = true, .lc = { .lcf = P25_LCF_GROUP, .tgid = 999, .src = 1 } };
@@ -705,8 +929,57 @@ static void testFollowHand(void)
 	      tunes[n + 8].what == P25_FOLLOW_TUNE_UNIT && tunes[n + 8].id == OUR_UNIT, "unit call to us");
 	retune(&f);
 	unit_duid(&f, P25_DUID_TDU);
-	run_ms(&f, CONFIG_P25_ALIAS ? P25_FOLLOW_ALIAS_HEADER_MS : 0);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "unit call: a terminator before the first voice");
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	unit_duid(&f, P25_DUID_TDU);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "unit call: the first terminator after voice ends it");
 	retune(&f);
+	// Every group followed: an over's end is enough, others may be talking. The call's trailing updates are skipped
+	cfg.flags |= P25_FOLLOW_ALL_GROUPS;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100E, 555, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	unit_duid(&f, P25_DUID_TDU);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 555, "every group: followed");
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	unit_duid(&f, P25_DUID_TDU);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "every group: back on the terminator");
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100E, 555, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "every group: trailing update skipped");
+	// With a hold the others wait anyway: a reply on the channel is heard, and the hold counts from the last voice
+	cfg.hold_ms = 2000;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100E, 555, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	for (unsigned k = 0; k < 2; k++) {
+		run_ms(&f, 10);
+		unit_duid(&f, P25_DUID_LDU1);
+		uint32_t voice = now_ms;
+		while (view(&f).state == P25_FOLLOW_VOICE && now_ms - voice < (k ? 5000u : 1200u)) {
+			run_ms(&f, 100);
+			unit_duid(&f, P25_DUID_TDU);
+		}
+		CHECK((view(&f).state == P25_FOLLOW_VOICE) == !k, "every group, held: over %u", k);
+		CHECK(!k || (now_ms - voice >= 2000 && now_ms - voice <= 2600), "every group, held: left after %u ms",
+		      (unsigned)(now_ms - voice));
+	}
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100E, 555, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "every group, held: the silent channel's update skipped");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100D, 777, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 777, "every group: another one after the hold");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	cfg.hold_ms = 0;
+	cfg.flags &= (uint8_t)~P25_FOLLOW_ALL_GROUPS;
+	n += 2 + 4;
 	// ... and one between two others: not ours
 	mk_grant(b, P25_OP_UU_V_GRANT, 0, 0x100D, 1, 2);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
@@ -759,6 +1032,39 @@ static void testFollowHand(void)
 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
 }
 
+// The channel's talk group and its RX group list are both followed, and so is a group patched with the talk group
+static void testFollowRxList(void)
+{
+	static const uint16_t groups[] = { 200, 300 };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static const struct { uint16_t tg; bool followed; } want[] = {
+		{ 999, false }, { 100, true }, { 200, true }, { 300, true }, { 258, true },
+	};
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ngroups = 2,
+				 .groups = groups, .ncc = 1, .cc = cc };
+	static const uint8_t patch[P25_TSBK_BYTES] = { 0, 0x90, 1, 2, 0, 99, 0, 98, 0, 100 };	// 100 joins 258
+	uint8_t b[P25_TSBK_BYTES];
+
+	for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
+		ntunes = 0;
+		cc_alive = false;
+		p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+		retune(&f);
+		mk_net(b, WACN, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		p25_follow_tsbk(&f, patch, NAC, now_ms);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL, "control channel held");
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, want[i].tg, 5555);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK((view(&f).state == P25_FOLLOW_VOICE) == want[i].followed, "group %u: state %u", want[i].tg,
+		      view(&f).state);
+		p25_follow_end(&f);
+	}
+}
+
 // Hold, a plan only, programmed identifiers and control channels by number, any system
 // ── The transmit side: registration, affiliation, voice requests ──
 static struct { uint32_t hz, at; uint8_t blk[P25_TSBK_BYTES]; } sends[64];
@@ -777,7 +1083,7 @@ static bool h_send(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx)
 	}
 	return true;
 }
-static const p25_follow_hooks_t ahooks = { h_tune, NULL, h_send };
+static const p25_follow_hooks_t ahooks = { .tune = h_tune, .send = h_send };
 
 static p25_isp_t last_isp(void)
 {
@@ -1034,11 +1340,13 @@ static void testAccess(void)
 	run_ms(&f, 5000);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).voice_lost == 0, "transmitting: no voice-lost timer");
 	unit_duid(&f, P25_DUID_TDU);
-	run_ms(&f, CONFIG_P25_ALIAS ? P25_FOLLOW_ALIAS_HEADER_MS : 0);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "a terminator heard while we talk: ours to end");
 	p25_follow_ptt(&f, false, now_ms);
 	CHECK(view(&f).req == P25_REQ_TALK, "release while talking: the caller ends it");
+	cfg.hold_ms = 3000;
 	p25_follow_talk_end(&f, now_ms);
+	cfg.hold_ms = 0;
+	CHECK(f.hold_tg == 100 && f.t_hold == now_ms, "our own call: the hold counts from its end");
 	v = view(&f);
 	CHECK(v.req == P25_REQ_IDLE && v.state == P25_FOLLOW_CONTROL && tunes[ntunes - 1].hz == HZ_CC1 &&
 	      tunes[ntunes - 1].what == P25_FOLLOW_TUNE_CONTROL, "talk end: back to the control channel");
@@ -1092,8 +1400,7 @@ static void testAccess(void)
 	CHECK(view(&f).req == P25_REQ_IDLE && tunes[ntunes - 1].what != P25_FOLLOW_TUNE_TALK, "a grant after release not taken");
 	if (view(&f).state == P25_FOLLOW_VOICE) {	// (followed as a listener: back)
 		retune(&f);
-		unit_duid(&f, P25_DUID_TDU);
-		run_ms(&f, CONFIG_P25_ALIAS ? P25_FOLLOW_ALIAS_HEADER_MS : 0);
+		call_done(&f);
 		retune(&f);
 	}
 	run_ms(&f, 500);
@@ -1108,11 +1415,9 @@ static void testAccess(void)
 	p25_follow_ptt(&f, true, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && tunes[ntunes - 1].hz == HZ_CC1 && view(&f).req == P25_REQ_WAIT,
 	      "PTT on a voice channel: back to ask");
-	cc_alive = false;
 	run_ms(&f, 100);
 	CHECK(nsends == n, "nothing sent before the control channel is heard again");
 	retune(&f);
-	cc_alive = true;
 	run_ms(&f, 400);
 	CHECK(nsends == n + 1 && last_isp().opcode == P25_ISP_GRP_V_REQ, "then the request");
 	p25_follow_ptt(&f, false, now_ms);
@@ -1209,14 +1514,36 @@ static void testAccess(void)
 								    .spacing = 50, .tx_off = -7200, .bw_khz8 = 100 } };
 		answer(&f, &im);
 	}
-	cc_alive = false;
-	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 50);
-	retune(&f);
-	site_ident(&f, 3);
 	cc_alive = true;
 	run_ms(&f, 500);
-	CHECK(nsends == 1 && sends[0].hz == HZ_CC1_IN, "offset learned: registers at %u", nsends ? sends[0].hz : 0);
+	CHECK(view(&f).cc_lost == 0 && nsends == 1 && sends[0].hz == HZ_CC1_IN, "offset learned: registers at %u", nsends ? sends[0].hz : 0);
 	p25_follow_end(&f);
+	// The same found again after a loss; and with no registration, PTT's try must not start one
+	for (int no_reg = 0; no_reg < 2; no_reg++) {
+		p25_tsbk_t im = { .kind = P25_TSBK_IDEN, .u.iden = { .id = 1, .form = P25_OP_IDEN_UP_VU, .base = 851006250u / 5,
+								    .spacing = 50, .tx_off = -7200, .bw_khz8 = 100 } };
+		cfg.flags = (uint8_t)(P25_FOLLOW_TX | (no_reg ? P25_FOLLOW_NO_REG : 0));
+		nsends = 0;
+		p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
+		retune(&f);
+		site_ident(&f, 3);
+		p25_follow_ptt(&f, no_reg, now_ms);
+		run_ms(&f, 1000);
+		CHECK(nsends == 0 && view(&f).reg == P25_REG_NO_TX, "no inbound frequency: %u", view(&f).reg);
+		p25_follow_ptt(&f, false, now_ms);
+		if (!no_reg) {
+			cc_alive = false;
+			run_ms(&f, P25_FOLLOW_CC_LOST_MS + 50);
+			retune(&f);
+			site_ident(&f, 3);
+			CHECK(view(&f).cc_lost == 1 && view(&f).reg == P25_REG_IDLE, "found again: %u", view(&f).reg);
+			cc_alive = true;
+		}
+		answer(&f, &im);
+		run_ms(&f, 500);
+		CHECK(no_reg ? nsends == 0 && view(&f).reg == P25_REG_OFF : nsends == 1, "%u sent, %u", nsends, view(&f).reg);
+		p25_follow_end(&f);
+	}
 	cc_alive = false;
 }
 
@@ -1337,22 +1664,9 @@ static void testWacnBlocked(void)
 	p25_follow_ptt(&f, false, now_ms);
 	p25_follow_end(&f);
 
-	// Started blocked by the caller (the system named $BEE00 since power on): silent though the WACN is another now
-	cfg.wacn = P25_FOLLOW_WACN_ANY;
-	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_BLOCKED;
-	cc_wacn = WACN;
-	p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
-	retune(&f);
-	site_ident_w(&f, WACN, 3);
-	p25_follow_ptt(&f, true, now_ms);
-	run_ms(&f, 5000);
-	v = view(&f);
-	CHECK(nsends == 0 && v.reg == P25_REG_BLOCKED && p25_follow_can_talk(&v, cfg.flags) == P25_TALK_BLOCKED,
-	      "started blocked: silent (%u)", nsends);
-	p25_follow_ptt(&f, false, now_ms);
-	p25_follow_end(&f);
-
 	// Accept invalid CRC is a flag of its own, not a block
+	cfg.wacn = P25_FOLLOW_WACN_ANY;
+	cc_wacn = WACN;
 	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_BAD_CRC;
 	p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
 	CHECK(view(&f).reg == P25_REG_IDLE, "accept invalid CRC: not blocked (reg %u)", view(&f).reg);
@@ -1597,10 +1911,82 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && tunes[ntunes - 1].hz == HZ_VA, "programmed plan used");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
-	run_ms(&f, CONFIG_P25_ALIAS ? P25_FOLLOW_ALIAS_HEADER_MS : 0);
+	call_done(&f);
 	retune(&f);
-	// Hold: only group 100 for 3 s
+	// Hold: between overs the radio stays that long
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	uint32_t voice = now_ms;
+	while (view(&f).state == P25_FOLLOW_VOICE && now_ms - voice < 6000) {
+		run_ms(&f, 100);
+		unit_duid(&f, P25_DUID_TDU);
+	}
+	CHECK(now_ms - voice >= 3000 && now_ms - voice <= 3600, "hold: stayed %u ms between overs", (unsigned)(now_ms - voice));
+	retune(&f);
+	// ... and after a fade it counts from the return: the group has its time to come back
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "hold: faded");
+	retune(&f);
+	run_ms(&f, 2500);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "hold: another group waits after a fade");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	// Looks at a channel held for nobody don't start the hold again: another group of ours is heard meanwhile
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	voice = now_ms;
+	uint32_t nlook = 0, other = 0;
+	while (now_ms - voice < 12000) {
+		run_ms(&f, 100);
+		if (view(&f).state == P25_FOLLOW_VOICE) {
+			if (view(&f).tg == 200) {
+				other = now_ms - voice;
+				break;
+			}
+			unit_duid(&f, P25_DUID_TDU);
+			if (view(&f).state == P25_FOLLOW_CONTROL)
+				nlook++;
+		} else {
+			mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100A, 100, 0);
+			p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+			if (view(&f).state == P25_FOLLOW_CONTROL && now_ms - voice > 5500) {
+				mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
+				p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+			}
+		}
+		if (f.tuning)
+			retune(&f);
+	}
+	CHECK(nlook && other && other < 6000, "another group after %u ms, %u looks before", (unsigned)other, (unsigned)nlook);
+	call_done(&f);
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	run_ms(&f, 3100);
+	mk_net(b, 1, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	// Only group 100 for 3 s
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "hold: another group of ours waits");
@@ -1611,8 +1997,7 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "hold: the held group is followed");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
-	run_ms(&f, CONFIG_P25_ALIAS ? P25_FOLLOW_ALIAS_HEADER_MS : 0);
+	call_done(&f);
 	retune(&f);
 	run_ms(&f, 3100);
 	// (the control channel was lost meanwhile: nothing came; feed it again)
@@ -1976,7 +2361,7 @@ static bool pr_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	prov_cb = cb;
 	prov_ctx = ctx;
-	return air_softmodem_rx_open(&modem, p, RATE, told_cpk, modem_out, NULL);
+	return air_softmodem_rx_open(&modem, p, RATE, told_cpk, 0, modem_out, NULL);
 }
 static void pr_close(void) { prov_cb = NULL; }
 static void pr_restart(void) { air_softmodem_rx_reset(&modem); }
@@ -2161,7 +2546,7 @@ static void testAirSystem(void)
 		       "follows %u, encrypted skipped %u, two-slot %u, voice lost %u, packets %u, mfr %u\n", levels[l].what,
 		       back_ms, frames1, script[0].ldus, rig.bad_frames, v.blocks, v.crc_fail, v.follows, v.enc_skip, v.tdma,
 		       v.voice_lost, v.mbt, v.mfr);
-		CHECK(back_ms <= 300, "%s: back %u ms after the terminator", levels[l].what, back_ms);
+		CHECK(back_ms <= P25_FOLLOW_HANG_LOST_MS + 200, "%s: back %u ms after the terminator", levels[l].what, back_ms);
 		CHECK(frames1 >= (script[0].ldus - 3) * 9 && frames1 <= script[0].ldus * 9, "%s: frames %u of %u LDUs",
 		      levels[l].what, frames1, script[0].ldus);
 		CHECK(tunes_to(HZ_VB) == 1 && tunes_to(HZ_VA) == 2, "%s: tunes VA %u VB %u", levels[l].what, tunes_to(HZ_VA),
@@ -2193,7 +2578,7 @@ static void testAirLoss(void)
 	for (unsigned l = 0; l < 3; l++) {
 		p25_follow_view_t v;
 
-		script[0] = (call_t){ &sys, 0x100A, 100, 1001, 0, false, true, 6000, 8000, 0 };
+		script[0] = (call_t){ &sys, 0x100A, 100, 1001, 0, false, true, 8500, 10500, 0 };
 		calls = script;
 		ncalls = 1;
 		memset(txs, 0, sizeof(txs));
@@ -2206,11 +2591,11 @@ static void testAirLoss(void)
 		v = view(&rig.fol);
 		CHECK(v.state == P25_FOLLOW_CONTROL && v.cc_hz == HZ_CC1 && v.learned == 1, "%s: held, secondary learned",
 		      levels[l].what);
-		air_run(5500, levels[l].cpk, levels[l].sigma);
+		air_run(7500, levels[l].cpk, levels[l].sigma);
 		v = view(&rig.fol);
 		CHECK(v.state == P25_FOLLOW_CONTROL && v.cc_hz == HZ_CC3 && v.cc_lost == 1, "%s: the secondary took over: %u Hz",
 		      levels[l].what, v.cc_hz);
-		air_run(9000, levels[l].cpk, levels[l].sigma);
+		air_run(11500, levels[l].cpk, levels[l].sigma);
 		v = view(&rig.fol);
 		CHECK(v.follows == 1 && rig.starts == 1 && rig.last_tg == 100 && v.state == P25_FOLLOW_CONTROL && v.cc_hz == HZ_CC3,
 		      "%s: a call from the secondary: follows %u", levels[l].what, v.follows);
@@ -2235,185 +2620,102 @@ static void testAirLoss(void)
 	rig_end();
 }
 
-#if CONFIG_P25_ALIAS
-static void alias_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, uint32_t now)
+static void testRegroup(void)
 {
-	ntunes = 0;
-	p25_follow_begin(f, cfg, &fhooks, NULL, now);
-	p25_follow_retuned(f, now);
-	CHECK(f->backoff == P25_FOLLOW_BACKOFF_MS && f->t_nocc == now,
-	      "hunt retune preserves backoff and fallback epoch");
-	f->view.state = P25_FOLLOW_VOICE;
-	p25_follow_retuned(f, now);
-	f->view.tg = cfg->talk_group;
-	f->view.nac = cfg->nac;
-	f->view.src = 7654321;
-	f->left_ch = 0x100A;
-	f->good = f->view.cc = 0;
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100,
+				 .flags = P25_FOLLOW_SKIP_ENC, .ncc = 1, .cc = cc };
+	p25_follow_t *f = &rig.fol;
+	uint8_t b[12], add[12] = { 0, 0x90, 1, 2, 0, 99, 0, 98, 0, 100 };
+	uint8_t cmd[12] = { 0x30, 0xA4, 0xE1, 1, 2, 0, 0, 0, 0, 100 };
+	uint8_t update[12] = { 3, 0x90, 0x10, 9, 0, 99, 0x10, 10, 1, 2 };
+	uint8_t air[P25_LDU_SYMS], raw[9] = { 0, 0x90, 0, 0, 1, 2, 0, 0, 9 };
+	p25_rx_unit_t u = { .duid = P25_DUID_LDU1, .nac = NAC, .nsyms = P25_LDU_SYMS, .air = air };
+
+	rig_begin(&cfg, 0);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	add[0] = P25_TSBK_P;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	add[0] = 0;
+	p25_follow_tsbk(f, add, NAC + 1, now_ms);
+	p25_follow_tsbk(f, update, NAC, now_ms);
+	CHECK(!f->supergroup && view(f).state == P25_FOLLOW_CONTROL, "protected and foreign regroup ignored");
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	add[0] = 1;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	CHECK(!f->supergroup, "member deleted");
+	add[0] = 0;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	add[9] = 101;
+	p25_follow_tsbk(f, add, NAC, now_ms + 19000);
+	now_ms += 20000;
+	p25_follow_tsbk(f, update, NAC, now_ms);
+	CHECK(!f->supergroup && view(f).state == P25_FOLLOW_CONTROL, "other member does not renew timer");
+	add[9] = 100;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, P25_SVC_PROTECTED, 0x1009, 258, 42);
+	b[0] = 2;
+	b[1] = 0x90;
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(view(f).enc_skip == 1, "protected supergroup grant skipped");
+	p25_follow_tsbk(f, update, NAC, now_ms);
+	CHECK(view(f).state == P25_FOLLOW_VOICE && view(f).tg == 258 && view(f).voice_hz == HZ_VA,
+	      "second regroup update grant followed");
+	retune(f);
+	call_done(f);
+	retune(f);
+	cmd[2] = 0x61;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	cmd[2] = 2;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	CHECK(f->supergroup == 258, "stale cancellation ignored");
+	cmd[2] = 1;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	CHECK(!f->supergroup, "matching sequence removed");
+	cmd[2] = 0x61;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 42);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(!f->supergroup && view(f).tg == 100, "member grant cancels patch");
+	retune(f);
+	call_done(f);
+	retune(f);
+	cmd[2] = 0xE1;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(view(f).tg == 100 && p25_follow_alias(f) == 258, "simulselect survives member grant");
+	// Monitor encrypted calls without skipping to check the engine itself mutes them.
+	cfg.flags = 0;
+	rig.ecfg.rx_tgid = 100;
+	rig.ecfg.rx_alias = p25_follow_alias(f);
+	p25_engine_set(&rig.eng, &rig.ecfg);
+	p25_engine_retuned(&rig.eng);
+	retune(f);
+	run_ms(f, 20);
+	p25_unit_begin(air, u.nsyms, NAC, u.duid, P25_SS_UNKNOWN);
+	for (unsigned i = 0; i < 3; i++) {
+		raw[2] = i == 0 ? 0x40 : 0;
+		raw[5] = i == 2 ? 3 : 2;
+		p25_ldu_lc_put(air, raw);
+		rig.eng.rx.rx.unit(&u, rig.eng.rx.rx.ctx);
+		if (i == 0)
+			CHECK(!rig.frames && !rig.starts, "protected late entry muted");
+		if (i == 1)
+			CHECK(rig.frames == 9 && rig.last_tg == 258 && rig.last_src == 9 && !view(f).wrong_call,
+			      "supergroup link control opens selective squelch");
+	}
+	CHECK(rig.frames == 9 && view(f).wrong_call == 1, "unrelated group closes squelch");
+	retune(f);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(view(f).state == P25_FOLLOW_CONTROL, "immediate repeat of wrong grant suppressed");
+	p25_follow_tsbk(f, b, NAC, now_ms + P25_FOLLOW_REJOIN_MS);
+	CHECK(view(f).state == P25_FOLLOW_VOICE, "wrong grant suppression expires");
+	rig_end();
 }
 
-static void testAliasTail(void)
-{
-	const p25_follow_cc_t cc = { .hz = HZ_CC1 };
-	const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
-		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
-	p25_follow_cfg_t cfg = { .ncc = 1, .cc = &cc, .nac = NAC, .talk_group = 0x03e9,
-		.iden_set = 1u << 1, .iden = iden };
-	p25_follow_t f;
-	uint8_t air[P25_UNIT_BYTES_MAX] = { 0 };
-	const uint8_t hang[9] = { 0, 0, 0, 0, 0x03, 0xe9, 0x74, 0xcb, 0xb1 };
-	const uint8_t head[9] = { 0x15, 0x90, 0x03, 0xe9, 5, 1, 0, 0x80, 0 };
-	// The synthetic, checksum-validated UNIT001 fixture also used by p25Test.
-	const uint8_t block[5][9] = {
-		{ 0x17, 0x90, 0x01, 0x8a, 0xbc, 0xde, 0x12, 0x37, 0x4c },
-		{ 0x17, 0x90, 0x02, 0x8b, 0xb1, 0xb5, 0x06, 0xc2, 0xe8 },
-		{ 0x17, 0x90, 0x03, 0x87, 0xee, 0x05, 0x1a, 0xeb, 0xf2 },
-		{ 0x17, 0x90, 0x04, 0x8e, 0xd2, 0x8b, 0xbe, 0xd2, 0x73 },
-		{ 0x17, 0x90, 0x05, 0x89, 0xb0, 0x00, 0x00, 0x00, 0x00 }
-	};
-	p25_rx_unit_t u = { .duid = P25_DUID_TDULC, .nac = NAC, .air = air, .nsyms = P25_TDULC_SYMS };
-	// Both transmission-end formats allow a late header; include tick wraparound.
-	for (unsigned pass = 0; pass < 3; pass++) {
-		uint32_t start = pass == 2 ? UINT32_MAX - 100 : 200;
-		static const p25_call_sink_t sink = { 0 };
-		p25_call_rx_t call;
-		p25_call_rx_init(&call, NAC, &sink, NULL);
-		alias_follow_begin(&f, &cfg, start - 100);
-		u.duid = pass == 1 ? P25_DUID_TDU : P25_DUID_TDULC;
-		p25_tdulc_put(air, hang);
-		p25_follow_unit(&f, &u, start);
-		call.rx.unit(&u, call.rx.ctx);
-		CHECK(f.view.state == P25_FOLLOW_VOICE && f.alias_tail && !f.alias_header,
-		      "transmission end waits for a late header");
-		u.duid = P25_DUID_TDULC;
-		p25_tdulc_put(air, head);
-		p25_follow_unit(&f, &u, start + 45);
-		call.rx.unit(&u, call.rx.ctx);
-		CHECK(f.alias_header && !call.call.alias[0], "late header starts assembly, not a partial name");
-		for (unsigned i = 0; i < 5; i++) {
-			uint32_t now = start + 90 + i * 45;
-			p25_tdulc_put(air, block[i]);
-			p25_follow_unit(&f, &u, now);
-			CHECK(f.view.state == P25_FOLLOW_VOICE, "still tuned for alias fragment %u", i);
-			call.rx.unit(&u, call.rx.ctx);
-			p25_follow_call(&f, &call.call, now);
-			p25_follow_tick(&f, now);
-		}
-		CHECK(!strcmp(call.call.alias, "UNIT001") && call.call.lc.src == 7654321 &&
-		      f.view.state == P25_FOLLOW_CONTROL, "late alias decoded, then immediate return");
-		CHECK(f.view.reg_tx == 0 && f.view.aff_tx == 0 && f.view.req_tx == 0,
-		      "alias wait sends no registration, affiliation or request");
-		p25_follow_retuned(&f, start + 300);
-		p25_follow_tick(&f, start + 2300);
-		CHECK(f.view.state == P25_FOLLOW_HUNT && f.backoff == P25_FOLLOW_BACKOFF_MS,
-		      "control loss after alias wait restores hunt state");
-	}
-
-	// Missing, orphaned or malformed headers cannot extend the initial 150 ms.
-	for (unsigned pass = 0; pass < 4; pass++) {
-		uint8_t raw[9];
-		alias_follow_begin(&f, &cfg, 100);
-		p25_tdulc_put(air, hang);
-		p25_follow_unit(&f, &u, 200);
-		memcpy(raw, pass == 1 ? block[0] : pass == 0 ? hang : head, sizeof raw);
-		if (pass == 2) raw[4] = 0;
-		if (pass == 3) raw[3]++;
-		p25_tdulc_put(air, raw);
-		p25_follow_unit(&f, &u, 300);
-		p25_follow_tick(&f, 200 + P25_FOLLOW_ALIAS_HEADER_MS - 1);
-		CHECK(f.view.state == P25_FOLLOW_VOICE && !f.alias_header, "header wait has not expired");
-		// A header exactly at the deadline, before a tick, is too late.
-		p25_tdulc_put(air, head);
-		p25_follow_unit(&f, &u, 200 + P25_FOLLOW_ALIAS_HEADER_MS);
-		CHECK(f.view.state == P25_FOLLOW_CONTROL, "missing/invalid header releases at 150 ms");
-	}
-
-	alias_follow_begin(&f, &cfg, 100);
-	p25_tdulc_put(air, hang);
-	p25_follow_unit(&f, &u, 200);
-	p25_tdulc_put(air, head);
-	p25_follow_unit(&f, &u, 200 + P25_FOLLOW_ALIAS_HEADER_MS - 1);
-	CHECK(f.alias_header, "header just inside the deadline is accepted");
-	for (unsigned t = 400; t < 200 + P25_FOLLOW_ALIAS_MAX_MS; t += 50)
-		p25_follow_unit(&f, &u, t);
-	p25_follow_tick(&f, 200 + P25_FOLLOW_ALIAS_MAX_MS - 1);
-	CHECK(f.view.state == P25_FOLLOW_VOICE, "assembly remains available before total deadline");
-	p25_follow_tick(&f, 200 + P25_FOLLOW_ALIAS_MAX_MS);
-	CHECK(f.view.state == P25_FOLLOW_CONTROL, "repeated headers cannot extend the 500 ms total cap");
-
-	// A true call termination releases immediately, before or during assembly.
-	for (unsigned pass = 0; pass < 2; pass++) {
-		uint8_t term[9] = { P25_LCF_CALL_TRM_CAN, 0 };
-		alias_follow_begin(&f, &cfg, 100);
-		if (pass) {
-			p25_tdulc_put(air, head);
-			p25_follow_unit(&f, &u, 200);
-		}
-		p25_tdulc_put(air, term);
-		p25_follow_unit(&f, &u, 245);
-		CHECK(f.view.state == P25_FOLLOW_CONTROL && f.tuning, "LCO 15 releases without a tick or wait");
-	}
-	// The same opcode in a manufacturer-specific format is not standard call termination.
-	alias_follow_begin(&f, &cfg, 100);
-	uint8_t vendor_term[9] = { 0x0F, 0x90 };
-	p25_tdulc_put(air, vendor_term);
-	p25_follow_unit(&f, &u, 200);
-	CHECK(f.view.state == P25_FOLLOW_VOICE, "manufacturer-specific opcode does not force standard release");
-	u.duid = P25_DUID_LDU2;
-	p25_follow_unit(&f, &u, 250);
-	p25_follow_tick(&f, 400);
-	CHECK(f.view.state == P25_FOLLOW_VOICE && !f.alias_tail, "new voice cancels the alias wait");
-	u.duid = P25_DUID_TDULC;
-
-	// Protection still applies to a status LC received exactly at the timeout.
-	alias_follow_begin(&f, &cfg, 100);
-	p25_tdulc_put(air, hang);
-	p25_follow_unit(&f, &u, 200);
-	const uint8_t blocked[9] = { 0x63, 0, 0, 0x0A };
-	p25_tdulc_put(air, blocked);
-	p25_follow_unit(&f, &u, 200 + P25_FOLLOW_ALIAS_HEADER_MS);
-	CHECK(f.view.reg == P25_REG_BLOCKED && f.view.state == P25_FOLLOW_CONTROL,
-	      "system protection is processed before an expired alias window releases");
-
-	// A decoded voice-channel LC update: the first pair repeats this call, the
-	// second announces another one. No second receiver or CC injection is needed.
-	for (unsigned pass = 0; pass < 2; pass++) {
-		uint8_t update[9] = { 0x42, 0x10, 0x0A, 0x03, 0xe9, 0x10, 0x0B, 0x03, 0xe9 };
-		alias_follow_begin(&f, &cfg, 100);
-		p25_tdulc_put(air, pass ? head : hang);
-		p25_follow_unit(&f, &u, 200);
-		update[0] |= 0x80;
-		p25_tdulc_put(air, update);
-		p25_follow_unit(&f, &u, 220);
-		CHECK(!f.tuning, "protected LC update is not used");
-		update[0] &= 0x7F;
-		p25_tdulc_put(air, update);
-		p25_follow_unit(&f, &u, 245);
-		CHECK(f.tuning && f.left_ch == 0x100B && f.view.follows == 1,
-		      "voice-channel update's second pair preempts the alias wait");
-	}
-
-	// A received grant update wins over alias collection. This is a parser-boundary
-	// test, not a claim that one receiver hears a separate CC while tuned to voice.
-	for (unsigned pass = 0; pass < 2; pass++) {
-		uint8_t b[P25_TSBK_BYTES];
-		alias_follow_begin(&f, &cfg, 100);
-		p25_tdulc_put(air, pass ? head : hang);
-		p25_follow_unit(&f, &u, 200);
-		mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100A, cfg.talk_group, 0);
-		p25_follow_tsbk(&f, b, NAC, 245);
-		CHECK(!f.tuning && f.t_alias_tail == 200, "same-call update does not restart the wait");
-		mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100B, cfg.talk_group, 0);
-		p25_follow_tsbk(&f, b, NAC ^ 1, 250);
-		CHECK(!f.tuning, "foreign-NAC grant cannot interrupt alias collection");
-		p25_follow_tsbk(&f, b, NAC, 255);
-		CHECK(f.view.state == P25_FOLLOW_VOICE && f.tuning && f.left_ch == 0x100B,
-		      "another call's grant update preempts the alias window");
-		p25_follow_retuned(&f, 260);
-		CHECK(!f.alias_tail && !f.alias_header, "retuning for another call clears alias wait state");
-	}
-}
-#endif
 static void testExplicitStatus(void)
 {
 	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
@@ -2470,6 +2772,12 @@ static void testExplicitStatus(void)
 	p25_tsbk_seal(hdr);
 	p25_block_put(unit, 0, hdr);
 	CHECK(!p25_mbt_status(&u, norm), "vendor packet not interpreted as standard");
+	hdr[7] = 2;
+	p25_tsbk_seal(hdr);
+	p25_block_put(unit, 0, hdr);
+	CHECK(p25_mbt_status(&u, norm) && norm[1] == 0x90 && norm[3] == site[0] && norm[4] == site[1] &&
+	      norm[5] == site[4] && norm[6] == site[5] && norm[7] == hdr[3], "explicit regroup grant fields");
+	hdr[7] = P25_OP_RFSS_STS_BCST;
 	hdr[2] = 0;
 	hdr[6] = 0x82;
 	p25_tsbk_seal(hdr);
@@ -2599,6 +2907,522 @@ static void testSysidBlocked(void)
 	cc_alive = false;
 }
 
+// A system with more control channels than one list holds (cfg.cc_more): 20 as 8, 8 and 4, tried in order, list after
+// list. Only the one at alive answers
+#define LIST_MAX	8
+#define LIST_ALL	20
+#define LIST_HZ(i)	(860000000u + (i) * 12500u)
+static p25_follow_cc_t list_cc[LIST_MAX];
+static p25_follow_cfg_t list_cfg;
+static unsigned list_loads;
+
+static void list_fill(uint8_t from)
+{
+	list_cfg.cc_list = from;
+	list_cfg.ncc = from + LIST_MAX > LIST_ALL ? LIST_ALL - from : LIST_MAX;
+	for (uint8_t i = 0; i < list_cfg.ncc; i++)
+		list_cc[i] = (p25_follow_cc_t){ .hz = LIST_HZ(from + i), .site = (uint8_t)((from + i) / 4) };
+}
+
+static void list_next(void *ctx)
+{
+	(void)ctx;
+	list_loads++;
+	list_fill(list_cfg.cc_list + LIST_MAX >= LIST_ALL ? 0 : (uint8_t)(list_cfg.cc_list + LIST_MAX));
+}
+
+// Until the state is st, at most max_ms: the time taken. A control channel at alive (0 none) sends its identity
+static uint32_t list_run(p25_follow_t *f, uint8_t st, uint32_t alive, uint32_t max_ms)
+{
+	uint8_t b[P25_TSBK_BYTES];
+	uint32_t t0 = now_ms;
+
+	mk_net(b, WACN, SYSID);
+	while (view(f).state != st && now_ms - t0 < max_ms) {
+		run_ms(f, 50);
+		if (!f->tuning && alive && view(f).cc_hz == alive)
+			p25_follow_tsbk(f, b, NAC, now_ms);
+	}
+	return now_ms - t0;
+}
+
+static void testManyControl(void)
+{
+	static p25_follow_t f;
+	p25_follow_hooks_t h = fhooks;
+	unsigned n;
+	uint32_t ms;
+
+	h.next_list = list_next;
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .cc = list_cc, .cc_more = true };
+	cc_alive = false;
+	for (unsigned k = 0; k < LIST_ALL; k++) {
+		list_fill(0);
+		ntunes = list_loads = 0;
+		p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+		ms = list_run(&f, P25_FOLLOW_CONTROL, LIST_HZ(k), 60000);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc_hz == LIST_HZ(k), "channel %u found: state %u", k, view(&f).state);
+		CHECK(view(&f).cc == k % LIST_MAX && list_cfg.cc_list == k / LIST_MAX * LIST_MAX && list_loads == k / LIST_MAX,
+		      "channel %u: cc %u list %u, %u loads", k, view(&f).cc, list_cfg.cc_list, list_loads);
+		CHECK(ntunes == k + 1 && ms < (k + 1) * (P25_FOLLOW_DWELL_MS + 100) + 200, "channel %u: %u tunes, %u ms", k, ntunes, ms);
+	}
+	// Held on the last, lost: its own list from that one on, the wait on the first, then the first lists to channel 10
+	n = ntunes;
+	list_run(&f, P25_FOLLOW_HUNT, 0, 10000);
+	CHECK(ntunes == n + 1 && tunes[n].hz == LIST_HZ(19), "lost: from the last good one, %u", tunes[n].hz);
+	list_run(&f, P25_FOLLOW_CONTROL, LIST_HZ(10), 60000);
+	CHECK(view(&f).cc_hz == LIST_HZ(10) && tunes[n + 4].hz == LIST_HZ(0) && ntunes == n + 4 + 1 + 11, "another site found: %u tunes",
+	      ntunes - n);
+	// Lost again, nothing answers: the rest of the lists and the wait, then passes over the whole system, no index of
+	// one list used in another
+	n = ntunes;
+	list_loads = 0;
+	list_run(&f, P25_FOLLOW_HUNT, 0, 10000);
+	run_ms(&f, 12 * P25_FOLLOW_DWELL_MS + 500);
+	CHECK(ntunes == n + 12 + 1 && list_loads == 2 && tunes[n].hz == LIST_HZ(10) && tunes[n + 12].hz == LIST_HZ(0),
+	      "its list and the last: %u tunes, %u loads, waits on %u", ntunes - n, list_loads, tunes[ntunes - 1].hz);
+	run_ms(&f, P25_FOLLOW_BACKOFF_MS - 700);
+	CHECK(ntunes == n + 13, "waiting");
+	n = ntunes;
+	run_ms(&f, 700);
+	CHECK(ntunes == n + 1 && tunes[n].hz == LIST_HZ(0), "the next pass");
+	run_ms(&f, LIST_ALL * P25_FOLLOW_DWELL_MS + 500);
+	CHECK(ntunes == n + LIST_ALL + 1 && list_loads == 5, "a pass is the whole system: %u tunes, %u loads", ntunes - n, list_loads);
+	for (unsigned k = 0; k < LIST_ALL; k++)
+		CHECK(tunes[n + k].hz == LIST_HZ(k), "pass: channel %u is %u", k, tunes[n + k].hz);
+	// The waits double from pass to pass over the lists
+	run_ms(&f, 2 * P25_FOLLOW_BACKOFF_MS + 500);
+	CHECK(ntunes > n + LIST_ALL + 1 && tunes[n + LIST_ALL + 1].at - tunes[n + LIST_ALL].at == 2 * P25_FOLLOW_BACKOFF_MS,
+	      "the second wait is longer: %u ms", tunes[n + LIST_ALL + 1].at - tunes[n + LIST_ALL].at);
+	p25_follow_end(&f);
+}
+
+// The tunes hook: a control channel the receiver can't tune to is passed over, also as the one to wait on, and a grant
+// there is refused, the control channel kept
+static bool h_tunes(uint32_t hz) { return hz != HZ_CC1 && hz != HZ_VA; }
+static bool h_tunes_18(uint32_t hz) { return hz == LIST_HZ(18); }
+static bool h_tunes_none(uint32_t hz) { (void)hz; return false; }
+
+static void list_next_same(void *ctx)
+{
+	(void)ctx;
+	list_cfg.cc_list = !list_cfg.cc_list;
+}
+
+static void testUntunable(void)
+{
+	static const p25_follow_cc_t by_number[] = { { .chan = 0x3004 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 }, { .hz = HZ_CC2 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 2, .cc = cc,
+				 .iden_set = 1u << 1, .iden = iden };
+	p25_tsbk_t g = { .kind = P25_TSBK_GRANT, .opcode = P25_OP_GRP_V_GRANT, .last = true,
+			 .u.grant = { .has_svc = true, .ch = 0x100A, .tg = 100, .src = 77 } };
+	p25_follow_hooks_t h = fhooks;
+	uint8_t b[P25_TSBK_BYTES];
+
+	h.tunes = h_tunes;
+	cc_alive = false;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &h, NULL, now_ms);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 200);
+	CHECK(ntunes == 2 && tunes[0].hz == HZ_CC2 && tunes[1].hz == HZ_CC2 && view(&f).state == P25_FOLLOW_HUNT,
+	      "the pass and the wait: %u tunes", ntunes);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 1 && view(&f).cc_hz == HZ_CC2, "found while waiting");
+	p25_tsbk_make(&g, b);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).refused == P25_REFUSE_NO_TUNE && view(&f).refused_tg == 100 &&
+	      view(&f).follows == 0 && ntunes == 2, "the grant refused");
+	// A neighbor there is not learned, so it takes no other's place
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 4, 0x100A);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).learned == 0, "a neighbor off the bands");
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 5, 0x1010);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).learned == 1, "one in them");
+	// Neighbors heard before their identifier, which then puts them off the bands: a usable one takes a place of theirs
+	for (uint16_t ch = 0x200A; f.nlearn < P25_FOLLOW_LEARN; ch += 0x1000) {
+		mk_rfss(b, P25_TSBK_ADJ, SYSID, 6, ch);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+	}
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 7, 0x1020);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(f.learn[1] == 0x200A && f.learn[P25_FOLLOW_LEARN - 1] != 0x1020, "full");
+	mk_iden(b, P25_OP_IDEN_UP, 2, 0, 851006250u, 50);	// channel 0x200A is HZ_VA
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 7, 0x1020);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(f.learn[1] == 0x1020 && f.nlearn == P25_FOLLOW_LEARN, "its place taken: %x", f.learn[1]);
+	p25_follow_end(&f);
+
+	// The grant that answers our request
+	h.send = h_send;
+	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_NO_REG;
+	cfg.unit_id = OUR_UNIT;
+	ntunes = nsends = 0;
+	p25_follow_begin(&f, &cfg, &h, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	cc_alive = true;
+	run_ms(&f, 300);
+	p25_follow_ptt(&f, true, now_ms);
+	CHECK(view(&f).req == P25_REQ_WAIT, "asked: %u", view(&f).req);
+	run_ms(&f, 300);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, OUR_UNIT);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).req == P25_REQ_NO_CHAN && view(&f).state == P25_FOLLOW_CONTROL && ntunes == 1,
+	      "our grant refused: %u, %u tunes", view(&f).req, ntunes);
+	p25_follow_end(&f);
+
+	// A list with a frequency: the channel's own is never tried, the wait is on what answered
+	static const p25_follow_cc_t known[] = { { .chan = 0x3004, .tx_hz = 806025000u }, { .hz = LIST_HZ(0) } };
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
+				       .talk_group = 100, .ncc = 2, .cc = known, .home_hz = HZ_CC2 };
+	cc_alive = false;
+	ntunes = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 1, "the second answers");
+	run_ms(&f, P25_FOLLOW_CC_LOST_MS + P25_FOLLOW_DWELL_MS + 200);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && ntunes == 3 && tunes[2].hz == LIST_HZ(0), "waits on it: %u", ntunes);
+	p25_follow_end(&f);
+	// By number alone: found on the channel's own, where the programmed inbound frequency holds
+	list_cfg.ncc = 1;
+	nsends = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	retune(&f);
+	p25_tsbk_t net = { .kind = P25_TSBK_NET, .last = true, .u.net = { .lra = 1, .wacn = WACN, .sysid = SYSID, .ch = 0x3004 } };
+	p25_tsbk_make(&net, b);
+	for (int k = 0; k < 40; k++) {
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		run_ms(&f, 100);
+	}
+	CHECK(view(&f).cc == 0xFF && nsends >= 1 && sends[0].hz == 806025000u, "its inbound frequency: %u sent", nsends);
+	p25_follow_end(&f);
+
+	// Several lists by channel number alone, no identifier: nothing to tune, so the receiver is on the channel's own
+	// frequency and the system is found there
+	h.next_list = list_next_same;
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 1, .cc = by_number,
+				       .cc_more = true, .home_hz = HZ_CC2 };
+	ntunes = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, 300);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0xFF && ntunes == 1 && tunes[0].hz == HZ_CC2,
+	      "found by number alone: %u", view(&f).state);
+	// After a call the receiver goes back there
+	mk_iden(b, P25_OP_IDEN_UP, 4, 0, 851006250u, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x4010, 100, 77);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == 2, "a call");
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == 3 && tunes[2].hz == HZ_CC2, "back: %u", view(&f).state);
+	// Lost with a neighbor learned: tried first, and waited on
+	cc_alive = false;
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 5, 0x4020);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).learned == 1, "a neighbor");
+	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && ntunes == 4 && tunes[3].hz == HZ_CC2, "its own first");
+	run_ms(&f, 3 * P25_FOLLOW_DWELL_MS + 300);	// (the neighbor once per list)
+	CHECK(tunes[4].hz == 851006250u + 0x20 * 6250u && tunes[ntunes - 1].hz == HZ_CC2, "then the neighbor, then the wait: %u",
+	      ntunes);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0xFF, "found again");
+	// Another system there: the search goes on from the lists
+	ntunes = 0;
+	mk_net(b, WACN, SYSID + 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	run_ms(&f, 3 * P25_FOLLOW_DWELL_MS + 300);
+	CHECK(view(&f).wrong_sys == 1 && ntunes >= 2, "another system there: %u tunes", ntunes);
+	for (unsigned k = 0; k < ntunes; k++)
+		CHECK(tunes[k].hz == 851006250u + 0x20 * 6250u, "not its own again: %u", tunes[k].hz);
+	p25_follow_end(&f);
+
+	// Several lists, only one channel of the last in the bands: the wait is on it, in its own list
+	h.tunes = h_tunes_18;
+	h.next_list = list_next;
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .cc = list_cc, .cc_more = true };
+	cc_alive = false;
+	list_fill(0);
+	ntunes = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 300);
+	CHECK(ntunes == 2 && tunes[0].hz == LIST_HZ(18) && tunes[1].hz == LIST_HZ(18) && list_cfg.cc_list == 18 / LIST_MAX * LIST_MAX,
+	      "waiting after the pass: %u tunes, list %u", ntunes, list_cfg.cc_list);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 18 % LIST_MAX, "found in the wait");
+	p25_follow_end(&f);
+
+	// None in any list and no frequency of its own: one look through the lists, then a wait that hears nothing
+	h.tunes = h_tunes_none;
+	list_fill(0);
+	ntunes = list_loads = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, 1000);
+	CHECK(ntunes == 0 && list_loads <= 6 && view(&f).state == P25_FOLLOW_HUNT, "%u loads", list_loads);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).blocks == 0, "heard on another channel");
+	p25_follow_end(&f);
+}
+
+// Follower cases from review: a stale address on a fresh grant's channel, the hold across a channel given to another
+// group, a patch learned before the first network broadcast, PTT inside a two-way patch, system calls (TIA-102.AABD-B
+// 7.8.3: every radio follows talk group 0xFFFF)
+// An LDU1 naming tg: on air the unit reaches the follower before its link control (p25_call.c on_unit)
+#if CONFIG_P25_ALIAS
+// A talker alias sent after the last voice (MFID 0x90 header and blocks in TDULCs) comes while the follower stays for
+// the reply: decoded by the call layer, the channel kept, then left at once on the release
+static void alias_tdulc(p25_follow_t *f, p25_call_rx_t *call, const uint8_t raw[P25_LC_BYTES])
+{
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	p25_rx_unit_t u = { .duid = P25_DUID_TDULC, .nac = NAC, .nsyms = P25_TDULC_SYMS, .air = air };
+
+	memset(air, 0, sizeof(air));
+	p25_unit_begin(air, P25_TDULC_SYMS, NAC, P25_DUID_TDULC, P25_SS_UNKNOWN);
+	p25_tdulc_put(air, raw);
+	p25_follow_unit(f, &u, now_ms);
+	call->rx.unit(&u, call->rx.ctx);
+	p25_follow_call(f, &call->call, now_ms);
+}
+
+static void testAliasHang(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	static const p25_call_sink_t sink = { 0 };
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .unit_id = OUR_UNIT, .talk_group = 0x03e9,
+				 .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
+	// Group 1001, source 7654321: the synthetic UNIT001 fixture also used by p25Test
+	static const uint8_t hang[P25_LC_BYTES] = { 0, 0, 0, 0, 0x03, 0xe9, 0x74, 0xcb, 0xb1 };
+	static const uint8_t head[P25_LC_BYTES] = { 0x15, 0x90, 0x03, 0xe9, 5, 1, 0, 0x80, 0 };
+	static const uint8_t block[5][P25_LC_BYTES] = {
+		{ 0x17, 0x90, 0x01, 0x8a, 0xbc, 0xde, 0x12, 0x37, 0x4c },
+		{ 0x17, 0x90, 0x02, 0x8b, 0xb1, 0xb5, 0x06, 0xc2, 0xe8 },
+		{ 0x17, 0x90, 0x03, 0x87, 0xee, 0x05, 0x1a, 0xeb, 0xf2 },
+		{ 0x17, 0x90, 0x04, 0x8e, 0xd2, 0x8b, 0xbe, 0xd2, 0x73 },
+		{ 0x17, 0x90, 0x05, 0x89, 0xb0, 0x00, 0x00, 0x00, 0x00 } };
+	static const uint8_t release[P25_LC_BYTES] = { P25_LCF_RELEASE };
+	p25_call_rx_t call;
+	uint8_t b[P25_TSBK_BYTES];
+
+	ntunes = nsends = 0;
+	now_ms = 5000;
+	cc_alive = true;
+	p25_call_rx_init(&call, NAC, &sink, NULL);
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 0x03e9, 7654321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "alias: the call followed");
+	for (unsigned k = 0; k < 4; k++) {
+		run_ms(&f, 180);
+		unit_duid(&f, k & 1 ? P25_DUID_LDU2 : P25_DUID_LDU1);
+	}
+	run_ms(&f, 50);
+	alias_tdulc(&f, &call, hang);
+	alias_tdulc(&f, &call, head);
+	for (unsigned i = 0; i < 5; i++) {
+		run_ms(&f, 180);
+		alias_tdulc(&f, &call, block[i]);
+		CHECK(view(&f).state == P25_FOLLOW_VOICE, "alias: kept for block %u", i);
+	}
+	CHECK(strcmp(call.call.alias, "UNIT001") == 0 && call.call.lc.src == 7654321, "alias: decoded after the voice: '%s'",
+	      call.call.alias);
+	CHECK(nsends == 0, "alias: nothing sent while it comes");
+	run_ms(&f, 50);
+	alias_tdulc(&f, &call, release);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "alias: the release leaves at once");
+	retune(&f);
+	cc_alive = false;
+}
+#endif
+
+static void lc_call(p25_follow_t *f, uint16_t tg)
+{
+	p25_call_t c = { .nac = NAC, .have_lc = true, .lc = { .lcf = P25_LCF_GROUP, .tgid = tg, .src = 1 } };
+
+	unit_duid(f, P25_DUID_LDU1);
+	p25_follow_call(f, &c, now_ms);
+}
+
+static void testFollowReview(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static const uint16_t groups[] = { 200 };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .unit_id = OUR_UNIT, .talk_group = 100,
+				 .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden,
+				 .groups = groups, .ngroups = 1 };
+	uint8_t b[P25_TSBK_BYTES];
+	unsigned wrong;
+
+	// A fresh grant whose channel still carries the last call's address: left as a wrong call, and the call's next
+	// grant joins it again (the start isn't lost for the skip time)
+	ntunes = nsends = 0;
+	now_ms = 3000;
+	cc_alive = true;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, 20);
+	lc_call(&f, 300);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).wrong_call == 1, "stale address: left");
+	retune(&f);
+	run_ms(&f, 300);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 100, "stale address: the next grant joins again");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	run_ms(&f, 2000);
+
+	// The same with the unit and its link control read a millisecond apart, and with an LDU2 heard first: still a
+	// stale address, so the next grant joins again
+	for (unsigned k = 0; k < 2; k++) {
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4321);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		retune(&f);
+		run_ms(&f, 20);
+		if (k == 1) {
+			unit_duid(&f, P25_DUID_LDU2);
+			run_ms(&f, 20);
+		}
+		p25_call_t c = { .nac = NAC, .have_lc = true, .lc = { .lcf = P25_LCF_GROUP, .tgid = 300, .src = 1 } };
+		unit_duid(&f, P25_DUID_LDU1);
+		p25_follow_call(&f, &c, now_ms + 1);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL, "stale address %u: left", k);
+		retune(&f);
+		run_ms(&f, 300);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 100, "stale address %u: the next grant joins", k);
+		retune(&f);
+		call_done(&f);
+		retune(&f);
+		run_ms(&f, 2000);
+	}
+
+	// The hold: voice heard, an over's end, then the site gives the channel to another followed group. The hold
+	// stands, so the reply is heard and the other group waits
+	cfg.hold_ms = 3000;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 100, 4321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	lc_call(&f, 100);	// our voice, with its link control
+	run_ms(&f, 100);
+	unit_duid(&f, P25_DUID_TDU);
+	run_ms(&f, 100);
+	lc_call(&f, 200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && f.hold_tg == 100, "channel given away after an over: held %u",
+	      f.hold_tg);
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100C, 200, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "held: the other group waits");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100D, 100, 6666);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 100, "held: the reply followed");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	cfg.hold_ms = 0;
+	run_ms(&f, 3500);
+
+	// System calls: followed on a selected group, kept on a channel that names them, no hold for them
+	cfg.hold_ms = 3000;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100E, P25_TGID_EVERYONE, 7777);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == P25_TGID_EVERYONE, "system call followed");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x1009, 200, 8888);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 200, "no hold after a system call");
+	retune(&f);
+	wrong = view(&f).wrong_call;
+	lc_call(&f, P25_TGID_EVERYONE);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).wrong_call == wrong, "a system call inside a call: kept");
+	call_done(&f);
+	retune(&f);
+	cfg.hold_ms = 0;
+	p25_follow_end(&f);
+
+	// A patch learned before the first network broadcast (system and WACN any) survives it
+	{
+		uint8_t cmd[12] = { 0x30, 0xA4, 0x61, 1, 2, 0, 0, 0, 0, 100 };
+		p25_follow_cfg_t any = cfg;
+
+		any.wacn = 0xFFFFFFFFu;
+		any.sysid = 0xFFFFu;
+		now_ms = 3000;
+		p25_follow_begin(&f, &any, &fhooks, NULL, now_ms);
+		retune(&f);
+		p25_follow_tsbk(&f, cmd, NAC, now_ms);
+		CHECK(f.supergroup == 258, "patch learned");
+		site_ident(&f, 3);
+		CHECK(f.supergroup == 258, "patch kept past the first network broadcast");
+		mk_net(b, WACN + 1, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK(!f.supergroup, "another network: patch cleared");
+		p25_follow_end(&f);
+	}
+
+	// PTT on a group in a two-way patch: the site grants the supergroup to us
+	{
+		uint8_t cmd[12] = { 0x30, 0xA4, 0x61, 1, 2, 0, 0, 0, 0, 100 };
+		p25_follow_cfg_t tx = cfg;
+		p25_follow_view_t v;
+
+		tx.flags = P25_FOLLOW_TX;
+		tx.groups = NULL;
+		tx.ngroups = 0;
+		ntunes = nsends = 0;
+		now_ms = 5000;
+		p25_follow_begin(&f, &tx, &ahooks, NULL, now_ms);
+		retune(&f);
+		site_ident(&f, 3);
+		run_ms(&f, 300);
+		answer_reg(&f, P25_RV_ACCEPT);
+		run_ms(&f, 200);
+		answer_aff(&f, P25_RV_ACCEPT, 100);
+		CHECK(view(&f).reg == P25_REG_READY, "patch PTT: ready");
+		p25_follow_tsbk(&f, cmd, NAC, now_ms);
+		CHECK(f.supergroup == 258, "patch PTT: patched");
+		p25_follow_ptt(&f, true, now_ms);
+		run_ms(&f, 200);
+		CHECK(last_isp().opcode == P25_ISP_GRP_V_REQ && view(&f).req == P25_REQ_WAIT, "patch PTT: request");
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 258, OUR_UNIT);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		v = view(&f);
+		CHECK(v.req == P25_REQ_TALK && v.state == P25_FOLLOW_VOICE && v.talk_hz == HZ_VA_IN,
+		      "patch PTT: the supergroup's grant is ours (req %u)", v.req);
+		p25_follow_end(&f);
+	}
+}
+
 int main(void)
 {
 	pulse_init();
@@ -2608,10 +3432,16 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testFollowRxList();
+	testRegroup();
+	testFollowPhase2();
 	testFollowOptions();
+	testManyControl();
+	testUntunable();
 	testAccess();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();
+	testFollowReview();
 	testWacnBlocked();
 	testWacnExtended();
 	testWacnLinkControl();
@@ -2621,7 +3451,7 @@ int main(void)
 	testAirSystem();
 	testAirLoss();
 #if CONFIG_P25_ALIAS
-	testAliasTail();
+	testAliasHang();
 #endif
 	printf("p25TrunkTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

@@ -31,17 +31,38 @@ uint32_t aprs_frame_hash(const ax25_frame_t *f)
 	return fnv(h, f->info, trimmed(f->info, f->info_len));
 }
 
+// The window in ticks: rounded up, plus one for the tick boundary a repeat may cross, so never under window_ms
+static uint16_t dedup_ticks(uint32_t window_ms)
+{
+	return (uint16_t)(((window_ms + 255u) >> 8) + 1u);
+}
+
 bool aprs_dedup_seen(aprs_dedup_t *d, uint32_t hash, uint32_t now_ms, uint32_t window_ms)
 {
+	uint16_t h = (uint16_t)(hash ^ (hash >> 16));
+	uint16_t now = (uint16_t)(now_ms >> 8);
+	now = now != 0 ? now : 1;
+	uint16_t window = dedup_ticks(window_ms);
 	for (int i = 0; i < APRS_DEDUP_SLOTS; i++) {
-		if (d->ms[i] != 0 && d->hash[i] == hash && now_ms - d->ms[i] < window_ms) {
+		if (d->tick[i] != 0 && d->hash[i] == h && (uint16_t)(now - d->tick[i]) < window) {
 			return true;
 		}
 	}
-	d->hash[d->next] = hash;
-	d->ms[d->next] = now_ms != 0 ? now_ms : 1;
+	d->hash[d->next] = h;
+	d->tick[d->next] = now;
 	d->next = (uint8_t)((d->next + 1u) % APRS_DEDUP_SLOTS);
 	return false;
+}
+
+void aprs_dedup_expire(aprs_dedup_t *d, uint32_t now_ms, uint32_t window_ms)
+{
+	uint16_t now = (uint16_t)(now_ms >> 8);
+	uint16_t window = dedup_ticks(window_ms);
+	for (int i = 0; i < APRS_DEDUP_SLOTS; i++) {
+		if (d->tick[i] != 0 && (uint16_t)(now - d->tick[i]) > window) {
+			d->tick[i] = 0;
+		}
+	}
 }
 
 static bool is_call(const ax25_addr_t *a, const char *call)

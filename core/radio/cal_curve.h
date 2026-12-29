@@ -60,6 +60,33 @@ static inline int32_t cal_curve_at(const uint32_t *points, const int32_t *values
 	return cal_curve_segment(values[k - 1], values[k], x - points[k - 1], span, flags);
 }
 
+// The points the value cal_curve_grid_at() gives at x on an even grid of n (at least 1) depends on: *lo and *lo + 1, or
+// only *lo when the result is one point's value (at or below the first, on a point, past the last without
+// CAL_CURVE_EXTEND, a single point). Returns how many: 1 or 2. A reader that must know the value rests on real points
+// checks these
+static inline uint8_t cal_curve_grid_points(uint32_t first, uint32_t step, uint8_t n, uint32_t x, uint8_t flags,
+	uint8_t *lo)
+{
+	if (n <= 1 || x <= first || step == 0) {
+		*lo = 0;
+		return 1;
+	}
+	uint32_t i = (x - first) / step;
+	if (i >= n - 1u && !(flags & CAL_CURVE_EXTEND)) {
+		*lo = (uint8_t)(n - 1u);
+		return 1;
+	}
+	if (i < n && x - first == i * step) {
+		*lo = (uint8_t)i;	// on a point: the segment gives that point's value, the next one doesn't count
+		return 1;
+	}
+	if (i >= n - 1u) {
+		i = n - 2u;
+	}
+	*lo = (uint8_t)i;
+	return 2;
+}
+
 // The same on evenly spaced points first, first + step, ...: no point list, and the segment comes from one division
 static inline int32_t cal_curve_grid_at(uint32_t first, uint32_t step, const int32_t *values, uint8_t n, uint32_t x,
 	uint8_t flags)
@@ -67,15 +94,9 @@ static inline int32_t cal_curve_grid_at(uint32_t first, uint32_t step, const int
 	if (n == 0) {
 		return 0;
 	}
-	if (n == 1 || x <= first || step == 0) {
-		return values[0];
-	}
-	uint32_t i = (x - first) / step;
-	if (i >= n - 1u) {
-		if (!(flags & CAL_CURVE_EXTEND)) {
-			return values[n - 1];
-		}
-		i = n - 2u;
+	uint8_t i;
+	if (cal_curve_grid_points(first, step, n, x, flags, &i) == 1) {
+		return values[i];
 	}
 	return cal_curve_segment(values[i], values[i + 1], x - first - i * step, step, flags);
 }

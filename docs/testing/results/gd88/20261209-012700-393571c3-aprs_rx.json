@@ -1,0 +1,79 @@
+{
+ "board": "gd88",
+ "commit": "393571c342d7394c1e520bc5f076937f16615334",
+ "date": "2026-12-09T01:27:00Z",
+ "dirty": false,
+ "features": [
+  "aprs_rx"
+ ],
+ "firmware": {
+  "board": "GD-88",
+  "codec": "gd88-2501",
+  "display": "320x240x4",
+  "features": "P25,P25_TRUNK,NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_PPP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,VFO_DMR,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,DEBUGLINK,HOSTLINK",
+  "git": "393571c34",
+  "proto": "1",
+  "view": "6"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "radio",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-rf": true,
+  "fm-mhz": 446.05
+ },
+ "sources": {
+  "aprs_rx": {
+   "core/aprs/aprs.c": "3636393f64f8813d08b028841d61cee123d1acde",
+   "core/aprs/aprs.h": "78aa752447c9f3b3e423d80cc53d82a1a438bb46",
+   "core/aprs/aprs_ax25.c": "059b4a93ad163f17c0405be52eaca5ea9834e2ed",
+   "core/aprs/aprs_int.h": "f200f4a318137bc727fc8fc0f5abe84bdd02a734",
+   "core/debuglink/debuglink_aprs.c": "2b0bff7ff0c494a2c1644c9d4481845090a13e00",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio_sm.c": "d04532fcd5a9856602d9a41bf861fa0bf03d680d",
+   "core/radio/radio_sm.h": "60382784db435369f6eec922df0411a0be096bc8",
+   "core/radio/spk_aux.h": "67830c688db488b831e7bd60dd3d8432dfbc51d6",
+   "core/ui/ui_app.c": "b5e7ae95a429ac0665c4281a2ba0479e5a0c06ca",
+   "core/ui/ui_aprs.c": "25aaa47f8ecb9a38e7da3e75b153f6fbca4d8a39",
+   "core/ui/ui_screens.c": "62b2836bb12f9b7ec3c12bd0dfc77c195faec43c",
+   "core/ui/ui_svc.h": "23caddabcc57a609514b735664edd60653d7bcc4",
+   "core/ui/ui_svc_aprs.c": "1754a28145a1249c5fb02621800acf6393a93340",
+   "core/ui/ui_svc_data.c": "a7f58f21e1a83f32e543a57002fb2e01119296f5",
+   "core/ui/ui_svc_stub.c": "d1619f6566d8744cc14c87368eb118ec1adc0e7f",
+   "core/usbaudio/audio_mux.c": "d413ca3d494f265ce3848be22f17d493d71193f5",
+   "core/usbaudio/audio_mux.h": "f45b3eedeb01579d9aa0784cca0f5810b04f4d6d",
+   "docs/spec/aprs.md": "426bd6c93b0725ae38a6cf1ef9caaef6189f4c0a",
+   "platform/hrc7000/fm_rx_audio.c": "163b1543cdf73f2bf861e99c675d085472515d9b",
+   "platform/hrc7000/fm_rx_audio.h": "168b42262f30dbc81af9403da21e7c4c7e94f225",
+   "platform/hrc7000/hrc_afsk.h": "bb07118c90a3ce4d9c85b4c6f3b32f424256606a"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "aprs_rx"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_on_air",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_rx"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_third_party_message",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.13.5"
+ }
+}

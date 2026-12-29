@@ -21,6 +21,9 @@
 #define OFF_SQUELCH		0x0CFu		// 8 segments x 9 levels x u16
 #define HALF			0x400u		// the VHF half
 #define HEADER_LEN		8u		// "TUNE" and the save counter
+// The front end's gain ahead of the main chip, by band: measured conducted, within 3 dB across each band (hardware-db25d.md 6.4)
+#define DB25D_FRONT_END_DB_VHF	29
+#define DB25D_FRONT_END_DB_UHF	24
 
 #define VHF_BELOW_HZ		280000000u
 #define TX_DELAY_MAX_US		2000u		// a larger value counts as 0
@@ -107,6 +110,11 @@ uint32_t db25d_cal_counter(void)
 static bool is_vhf(uint32_t hz)
 {
 	return hz < VHF_BELOW_HZ;
+}
+
+int16_t db25d_rssi_antenna_dbm(uint32_t hz, int16_t chip_dbm)
+{
+	return (int16_t)(chip_dbm - (is_vhf(hz) ? DB25D_FRONT_END_DB_VHF : DB25D_FRONT_END_DB_UHF));
 }
 
 // The page's half for hz plus off
@@ -219,4 +227,22 @@ uint8_t db25d_cal_squelch_db(uint32_t hz, uint8_t level)
 		seg++;
 	}
 	return at(hz, OFF_SQUELCH)[1 + 18u * seg + 2u * (level - 1u)];
+}
+
+bool db25d_cal_squelch_open_dbm(uint32_t hz, bool fd6818, int16_t open_dbm[RADIO_SQUELCH_MAX])
+{
+	if (!valid) {
+		return false;
+	}
+	for (uint8_t n = 1; n <= RADIO_SQUELCH_MAX; n++) {
+		uint8_t v = db25d_cal_squelch_db(hz, n);
+		if (v == 0 || v == 0xFFu) {
+			return false;	// an empty entry
+		}
+		// The FD6818's register takes 2 x (169 - v), the BK4819's 2 x (160 - v): it opens 9 dB higher. The FD6818's
+		// register stops at 255, -33 dBm
+		int16_t dbm = (int16_t)((fd6818 ? 9 : 0) - (int16_t)v);
+		open_dbm[n - 1] = fd6818 && dbm > -33 ? -33 : dbm;
+	}
+	return radio_sql_rssi_levels(open_dbm);
 }

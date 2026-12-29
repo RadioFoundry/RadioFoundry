@@ -14,13 +14,13 @@ State:
 |---|---|
 | Frame codec: FSW, LICH, scrambler, SACCH, FACCH1, the four VCH (1, 2) | written, host tested |
 | Receive, the call layer, the engine (3, 4, 7) | written, host tested; 4800 bit/s, and 9600 bit/s with half-rate voice |
-| Voice (5) | through the DMR side's voice path to the vocoder the board hosts (`hal_vocoder_t`); host tested |
+| Voice (5) | through the DMR side's voice path to the vocoder the board hosts (`hal_vocoder_t`), or to a baseband that plays the voice itself; host tested |
 | The radio core: mode, settings, PTT, debug link, home screen (6) | written, host tested |
 | Codeplug channels, the site's Codeplug Editor ([nxdn-codeplug.md](nxdn-codeplug.md)) | written, host tested |
 | Scan (6.4) | written, host tested; not checked on a radio |
 | Dual watch | written, host tested: a stored NXDN channel on either side, the receiver alternating onto it ([radio-features.md](radio-features.md) 2.1); not checked on a radio |
 | Channel editor on the radio | written, host tested: RAN, rate, group, unit ID ([ui.md](ui.md) 2.1) |
-| On air | transmit checked off air on a radio at both rates (`test_nxdn_tx_off_air`); receive checked at both rates with a bench transmitter, speech frames through the vocoder included (`test_nxdn_rx_from_bench`, `test_nxdn_rx_speech`); the sound at the speaker checked by ear on the HR_C6000 radios, where it goes through the prompt FIFO ([gotchas.md](gotchas.md) 1.14) |
+| On air | transmit checked off air on a radio at both rates (`test_nxdn_tx_off_air`); receive checked at both rates with a bench transmitter, speech frames through the vocoder included (`test_nxdn_rx_from_bench`, `test_nxdn_rx_speech`); the sound at the speaker checked by ear on the HR_C6000 radios, where it goes through the prompt FIFO ([gotchas](gotchas/01-hrc6000-timing.md) 1.14) |
 | NXDN Scrambler, 4800 and 9600 EHR | implemented and host tested; [checked on air](../feature-matrix.md) against another radio running RadioFoundry and a commercial portable |
 | 9600 bit/s full-rate voice (EFR), data, trunking, DES and AES | not written (10). Unsupported encrypted calls are recognized and not played |
 
@@ -51,7 +51,8 @@ dibit's high bit).
 
 The LICH (4.5.1, figure 4.5-7): seven bits (RF channel type 2, functional channel 2, steal option 2, direction 1) and
 even parity over the first four, each bit sent as an outer symbol (0 as `01`, 1 as `11`). A conventional voice
-channel's frames are RDCH (`10`).
+channel's frames are RDCH (`10`); a trunked system's voice channel sends RTCH (`01`) with the same functional
+channels, so receive takes both.
 
 | Functional channel (USC) | Meaning |
 |---|---|
@@ -106,7 +107,7 @@ A 10-symbol pattern turns up in noise and in payload, so the head hook decides w
 
 | Case | Result |
 |---|---|
-| LICH parity holds, RDCH, not UDCH, at most one LICH symbol inner | the frame is taken; the SACCH is decoded |
+| LICH parity holds, RDCH or RTCH, not UDCH, at most one LICH symbol inner | the frame is taken; the SACCH is decoded |
 | SACCH CRC holds and its RAN is not ours (unless ours is 0) | refused, counted (`ran_rejects`): another system on the channel |
 | LICH lost inside a call's superframes | up to two frames in a row are placed by the call's order |
 | Five frames without a sync (N7) | the signal is lost |
@@ -129,11 +130,16 @@ Receive:
 | A superframe frame without a call | a call starts as a late entry; its fields come once the four SACCH parts (structures 1/4 to 4/4) are in, in order (TS 1-B 4.1.6) |
 | VCALL_IV in either FACCH1 | the call is encrypted |
 | Header VCALL with other fields during a call | the old call ended unseen: a new one starts |
+| Superframe VCALL with other fields during a call | taken only when the next superframe's VCALL matches: each SACCH part has a 6-bit CRC, so about one corrupted part in 64 passes |
+| A SACCH with another RAN than the call's (heard with RAN 0, or a call started on a header whose SACCH was lost) | the call's RAN changes only when the next SACCH carries the same one, for the same reason |
 | TX_REL, or the signal lost | the call ends |
 
 Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
 and the cipher is clear or scramble with a configured key. Everything else is counted (`voice_held`), not played.
-Scrambled voice requires a valid SACCH to identify its superframe position; frames without it are held.
+Scrambled voice takes its superframe position from the frame's SACCH. A frame whose SACCH fails, and whose LICH was
+read, carries the position on from the last valid one once a valid SACCH has followed the one before it in sequence.
+A SACCH that breaks a sequence known so far is not followed until the next one agrees with it (its CRC has 6 bits).
+Other scrambled voice without a valid SACCH is held.
 
 Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FACCH1), superframe frames (SACCH VCALL
 part 1/4 to 4/4, four VCH), and a release frame (SACCH IDLE, TX_REL in both FACCH1). Frames go out symbol by symbol:
@@ -152,16 +158,27 @@ frame is the one the board's DMR vocoder takes.
 The voice path is the DMR side's (`core/dmr/ambe/ambeVoice.c`, [dmr-voice.md](dmr-voice.md)): the engine's `rx_voice`
 hook hands each 72-bit frame to its sink, which takes the FEC off (`ambeFec`, 72 to 49 bits) and queues the 49
 parameter bits for `hal_vocoder_t`; `tx_voice` takes the next frame from its source, which encodes the microphone's
-49 bits and adds the FEC. The audio stream runs while the engine does. Nothing in the tree encodes or decodes NXDN
-speech: the engine, the call layer, the tests and `nxdntool` move made-up patterns.
+49 bits and adds the FEC. The audio stream runs while the engine does.
+
+A board whose baseband plays the voice (`CAP_MODEM_VOICE`) has no `hal_vocoder_t`. When its modem has the play hooks
+(`hal_dmr_modem_t.play_begin`, `play_frame`, `play_end`; [modem-sct.md](modem-sct.md) 7.1), the engine's 72-bit
+frames go to the modem unchanged, from the call's first voice frame to its end, and the core opens the speaker path
+while the call plays. Descrambling happens before the hook (the call layer re-adds the FEC), so the modem gets clear
+frames. To transmit, a modem with the record hooks (`rec_begin`, `rec_frame`, `rec_end`; [modem-sct.md](modem-sct.md)
+7.2) encodes the microphone from the header on, and `tx_voice` takes its frames until the release. The encoder ends
+once the transmitter is off (`tx_clear`), not at the release: ending the encoder can restore codec outputs that share
+the modulator with the samples still queued; a frame not ready yet goes as silence
+(`tx_filler`), and `nxdn.modem_tx_frames` counts the modem's. The engine scrambles them as any other frame. Nothing in
+the tree encodes or decodes NXDN speech: the engine, the call layer, the tests and `nxdntool` move made-up patterns.
 
 With `CONFIG_NXDN_SCRAMBLER` and a key from 1 to 32767, TS 1-D 5.3.1 and 5.4.4.1 apply a key-seeded 15-bit sequence
 to the 49 vocoder bits before FEC. The sequence restarts at each four-frame superframe; the positions of 9600-bit/s
 FACCH1 frames are skipped. The VCALL identifies the scramble cipher and key ID. On an
 NXDN Conventional system channel the receiver selects the system key by those fields, and holds scrambled voice
 when no matching key is available. Transmit uses the channel's selected key and refuses PTT if it is unavailable.
-See [NXDN in the codeplug](nxdn-codeplug.md). RX corrects FEC before descrambling and holds a frame with
-uncorrectable protected bits. TX drops a vocoder frame that fails FEC and uses scrambled silence if the air
+See [NXDN in the codeplug](nxdn-codeplug.md). RX corrects FEC before descrambling and keeps
+the channel errors it corrected, so the vocoder still sees them. A frame whose protected bits can't be corrected is
+held, as the scrambled bits could play as noise. TX drops a vocoder frame that fails FEC and uses scrambled silence if the air
 queue needs a replacement frame. DES and AES remain unsupported. The scrambling is unauthenticated and an
 incorrect key cannot be detected. Scrambled voice was checked on air against another radio running RadioFoundry and a commercial portable. See the [feature matrix](../feature-matrix.md).
 
@@ -193,7 +210,7 @@ Settings sent while transmitting take effect when the transmission ends; a rate 
 
 | Where | How |
 |---|---|
-| VFO | the mode tile: FM, DMR, P25, NXDN in turn, each where the board runs it (`radio_nxdn_fits`); saved with the VFO |
+| VFO | the mode tile: FM, DMR, P25, NXDN, YSF in turn, each where the board runs it (`radio_nxdn_fits`); saved with the VFO |
 | A channel | a channel of kind 4 ([nxdn-codeplug.md](nxdn-codeplug.md)), or a temporary mode change (debug link op 31, mode 3), which Save to channel stores as one |
 | Debug link | `rfoundry_debug.py radio mode nxdn` ([debuglink.md](debuglink.md) 3.8) |
 
@@ -256,32 +273,53 @@ Memory on Cortex-M4 (`-Os`):
 | Code: frame codec, receive, call layer, engine, Viterbi | 1658 + 615 + 1659 + 1054 + 712 |
 | Deepest receive stack below the framer | about 310 (call layer 80, field decoder 72, Viterbi 160) |
 
-The radio core needs from a board: a provider (`board_t.air`) whose fit takes 2400 or 4800 symbols/s with a 10- and a
+The radio core needs from a board either a modem (7.1) or a provider (`board_t.air`) whose fit takes 2400 or 4800 symbols/s with a 10- and a
 19-symbol sync, and its vocoder (`hal_vocoder_t`) for the 72-bit frames (6).
+
+### 7.1 On a modem that runs NXDN itself (`hal_nxdn_modem_t`)
+
+Some basebands run NXDN's air interface and its voice themselves. A board gives one as `board_t.nxdn`; NXDN then runs
+on the modem, not on `board_t.air`. `nxdn_engine_begin_modem` starts the same engine on it:
+
+| Engine part | On an air session | On a modem |
+|---|---|---|
+| Receive | frames through the framer, FEC and the call layer | the modem's decoded frames: LICH, RAN, up to two layer 3 messages (`nxdn_call_rx_decoded`) |
+| Call, squelch, view | the call layer and section 6 | the same |
+| Voice played | `rx_voice` to the vocoder | the modem plays; the engine turns its playback on and off (`play`) with the squelch |
+| Transmit | the call layer's frames, voice from `tx_voice` | VCALL and TX_REL to the modem (`tx_begin`), which sends the preamble, header, microphone voice and release |
+| Cipher | scramble (with `CONFIG_NXDN_SCRAMBLER`) | none: a transmission with a cipher is refused |
+
+The modem may need time after `begin` (a chip that changes images restarts): a transmission before it is ready is
+refused. A frame of another RAN is dropped as in section 3.
 
 ## 8. Tests
 
 | Test | Covers |
 |---|---|
 | `tests/host/fecTest.c` (`test_conv`) | the Viterbi decoder: clean, punctured, soft against hard in noise |
-| `tests/host/nxdnTest.c` | the scrambler against its register, the syncs, the LICH and its parity, SACCH and FACCH1 round trips through errors and CRC checks, VCH places, the 7.2.1 FEC frames, messages; calls through the framer: clear, RAN squelch, RAN 0, late entry, LICH coasting, symbol errors, a header sync with an error, encrypted, 9600 bit/s |
+| `tests/host/nxdnTest.c` | the scrambler against its register, the syncs, the LICH and its parity, SACCH and FACCH1 round trips through errors and CRC checks, VCH places, the 7.2.1 FEC frames, messages; calls through the framer: clear, RAN squelch, RAN 0, late entry, a superframe VCALL that one superframe alone does not change, a RAN that one SACCH alone does not change, LICH coasting, symbol errors, a header sync with an error, encrypted, 9600 bit/s |
 | `tests/host/nxdnScrambleTest.c` | the complete TS 1-D v1.3 scramble vectors for EHR voice (7.2.1.1) and UDCH user data (7.2.2.1), plus FEC correction and invalid inputs |
-| `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; a call through a modeled discriminator tap and the soft modem at 2400 symbols/s, eight calls per noise level |
+| `tests/host/nxdnEngineTest.c` | two engines on made-up providers at both rates: a call heard with its fields and voice in order, an encoder stall covered by silence, no underruns, late entry, group and individual squelch, a squelch change mid-call, an abort, another RAN, RAN 0, an encrypted call; a call through a modeled discriminator tap and the soft modem at both rates, with the 3.4 pulse and the HR_C6000's, behind a high-pass and with a 2 kHz tone on the tap, eight calls per noise level, false syncs in noise and in random data; on a made-up modem (7.1): a call from decoded frames played and ended, another RAN, another group, a lost signal, late entry from a SACCH VCALL, a transmission refused before the modem is ready, the VCALL and TX_REL it gets, a cipher refused |
 | `tests/host/radioCoreTest.c` (`radioCoreTestNxdn`, `radioCoreTestP25Nxdn`) | the radio core against an NXDN engine on a fake provider: a call heard, its voice in order to the vocoder, another RAN, group squelch; PTT heard by the far engine with the settings, settings sent mid-transmission, 4800 bit/s, a TX-only and an RX-only fit, no fit, the time-out; the mode by request, the debug link and the VFO saved; P25 and NXDN in turn in the same memory; a zone scan over a stored NXDN channel: a stop with nothing on air, held on a late entry to its group, not on another group or RAN, never a stop at a rate the provider can't receive (`test_nxdn_scan`); dual watch with it as B: a hold on its group's call, not on another group, refused at such a rate, and with P25 on A one engine at a time (`test_nxdn_dual`) |
 | `tests/host/uiFlowTest.c` | the mode tile's order, the home screen in NXDN, the FM-only tiles |
 | `tests/hil/test_nxdn.py` | on the radio: the mode switch, the settings, a stored channel written over CPS; opt-in, an over decoded off air by the SDR bench's 4FSK receiver and `nxdntool` (one HR_C6000 radio: 9600 bit/s 78 frames, outer deviation 2399 Hz; 4800 bit/s 40 frames, 1012 Hz; no CRC failure), a stored channel that transmits keyed and decoded the same way with the channel's RAN, unit and group (`test_nxdn_stored_channel_tx`), a call the bench plays received (`test_nxdn_rx_from_bench`), and one whose voice frames are a speech recording's, decoded by the vocoder: every frame into the voice path, none silent, bad or lost, the decoded PCM peaking as speech does (`test_nxdn_rx_speech`, the speech of `tests/data/voice`; on a board with a speaker FIFO also its chunks, gaps and refused blocks), and a zone scan or dual watch that holds on a stored NXDN channel when the bench calls there (`test_nxdn_scan_from_bench`, with `--allow-codeplug-write`; not yet run on a radio). They skip where the fit has no RX. Nothing measures the sound at the speaker itself |
+| `tests/hil/test_nxdn_count.py` (no radio) | what the off-air tests count, on calls decoded on the host: static after the call that decodes as frames, one and two failures in the call, a damaged header, a lost end frame |
 | `tools/bench/nxdntool.py selftest` | the bench tool (below) both ways at both rates, with bit errors and through the soft modem, from bench receiver records, the summary line |
 
 The soft modem test (8 kHz tap, 2000 counts per kHz, so the outer level is 2100 counts and the step between levels
-1400): every call whole up to 300 counts of noise; at 400 and 500 one call in eight misses its header and is joined
-late; at 600 three in eight are whole; every call is still found up to 700. The voice bits there are raw channel
-bits: their own FEC is the vocoder's.
+1400): every call whole up to 400 counts of noise; at 500 and 600 two calls in eight miss their header and
+are joined late; every call is still found at 800. The HR_C6000's own pulse gives every call whole up to 300. With a
+2 kHz tone of 370 Hz deviation on the tap both pulses still give every call whole at 400 and find every call at 800.
+Another noise sequence moves these limits by a step or two of 100 counts. The voice bits there are raw channel bits:
+their own FEC is the vocoder's.
 
 `tools/bench/nxdntool.py` (built from `tools/bench/nxdn/`) runs the firmware's code on the host: `gen` writes a call as
 symbols with an expect file, `mod` turns symbols into discriminator samples, `decode` and `disc` read them back
 through the framer (and the soft modem) and compare. `decode` reads what `p25tool.py decode` reads: a dibit file, the
 bench receiver's records (`--records`) or `rfoundry_debug.py air rx` records (`--air-jsonl`), and ends with a summary:
-RAN, source, destination, call type, frames, voice frames, CRC failures. Voice is made-up patterns, or with
+RAN, source, destination, call type, frames, voice frames, CRC failures. The receiver takes some static for frames, so
+the summary also gives the frames and failures inside the call, where each of those failures is, and whether the call's
+release was heard; the off-air tests check these. Voice is made-up patterns, or with
 `gen --voice-file FILE` the 72-bit frames of a recording as they came off the air (9 bytes each): the tool never looks
 inside a voice frame.
 
@@ -300,7 +338,7 @@ its CRC and frame whitening against the clauses. The NXDN Scrambler uses the pub
 | CRC register form (the bit order of the remainder on air) | highest register bit first, as figure 4.5-10 draws it | 4.5.3, 4.5.4 |
 | Encoder start state | zero | 4.5.3 |
 | What a 9600 bit/s call's FACCH1 frames carry | the VCALL again | TS 1-B 4.1.2.1 |
-| The transmit shaper | the soft modem and `nxdntool mod` use root raised cosine alone on receive; the sinc shaper is in the model only | 3.4, 3.5 |
+| The receive filter | the soft modem ([air-interface.md](air-interface.md) 6) filters with root raised cosine times the inverse shaper, fitted for the 3.4 pulse; at 9600 bit/s behind a board's table (`rx_eq`) it keeps a short integrate and dump. A transmitter with root raised cosine alone (the 3.4 shaper left out) leaves the filter about 17% of a level of interference (rms), against 8% for a short integrate and dump. In simulation at 2400 symbols/s, comparing the two filters, this one takes about 2 dB more noise on the 3.4 pulse and about 1 dB less on the HR_C6000's own | 3.4, 3.5 |
 | A 6.25 kHz channel | radios set 12.5 kHz; whether a board's filter can do 6.25 is per board | table 2.3-1 |
 | A short sync | one wrong symbol in a header's FSW makes the framer miss the header (10 symbols, the fit's limit); the call is joined late at the next superframe | 5.3.1.2 |
 | Unit ID range | 1 to 65519 (the top IDs are special) | TS 1-B |

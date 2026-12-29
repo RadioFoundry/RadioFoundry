@@ -20,7 +20,9 @@ typedef enum { SCAN_PH_LISTEN, SCAN_PH_PROBE, SCAN_PH_HOLD, SCAN_PH_RESUME, SCAN
 typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_resume_t;
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 
+#ifndef SCAN_SETTLE_MS			// a board define overrides it (radio_sm.h, the scan timing)
 #define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop
+#endif
 #define SCAN_PRIORITY_EVERY	2	// with priority on: the start channel again after this many others
 #define SCAN_VFO_NUISANCE_MAX	8	// frequencies a VFO scan can skip
 #define SCAN_FLOOR_STOPS	8	// the signal strength floor: the lowest reading of the last this many stops

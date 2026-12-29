@@ -8,6 +8,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define RF_TASK_PRIORITY	(configMAX_PRIORITIES - 1)	// above the glue's DMR task: the burst timing comes first
 #define RF_TASK_STACK		256		// words
@@ -207,11 +208,11 @@ static void rf_task_fn(void *arg)
 			bool now = abort || cont;	// a continuous outbound ends when it stops: nothing to hold for
 			uint32_t late = 0;
 			if (!now) {	// the ramp down with the burst's last symbol, so the receiver is back for the next slot
-				uint32_t e = hrc_micros() - t_on;
-				late = hrc_rfburst_late_us(e, lead_steps());
-				rf_wait(hrc_rfburst_hold_us(e, lead_steps()) + board->off_after_us);
+				uint32_t hold = hrc_rfburst_off_hold_us(hrc_micros() - t_on, lead_steps(), board->off_ahead_us,
+									&late);
+				rf_wait(hold + board->off_after_us);
 			}
-			board->off();
+			board->off(rf_wait);
 			rf_tx = false;
 			stats.ends++;
 			stats.last_by = abort ? 'A' : cont ? 'B' : (v & EV_OFF_RFRX) != 0 ? 'R' : 'T';
@@ -233,7 +234,7 @@ void hrc_rfburst_init(hrc7000_t *m, const hrc_rfburst_board_t *b)
 	hrc_irq_enable(IRQ_TIMER5, true);
 	hrc_irq_register(IRQ_MODEM_RF_RX, isr_rfrx);	// enabled while armed
 	if (rf_task == NULL) {
-		xTaskCreate(rf_task_fn, "dmrrf", RF_TASK_STACK, NULL, RF_TASK_PRIORITY, &rf_task);
+		RTOS_TASK(rf_task_fn, "dmrrf", RF_TASK_STACK, NULL, RF_TASK_PRIORITY, &rf_task);
 	}
 }
 

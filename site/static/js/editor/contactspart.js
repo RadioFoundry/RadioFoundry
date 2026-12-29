@@ -11,6 +11,7 @@ import { h, button, progressBar, num as fmtNum } from "../flasher/dom.js";
 import * as radioid from "../codeplug/sources/radioid.js";
 import { writeIddb, eraseIddb, convertIddb, addContacts, iddbEnd, iddbSize, iddbRecords } from "../codeplug/sources/output.js";
 import { TEXT_LENGTHS, unreadable } from "../codeplug/iddb.js";
+import { decodeText } from "../codeplug/csv.js";
 
 const PREFS = "rfoundry-editor-radioid";
 const KEY = "rfoundry-radioid-api-key";
@@ -102,7 +103,7 @@ function build(api) {
 		picker.value = "";
 		if (!f) return;
 		P.loadStatus.textContent = t("editor.rid.reading");
-		const users = radioid.parseUsers(await f.text());
+		const users = radioid.parseUsers(decodeText(new Uint8Array(await f.arrayBuffer())));
 		if (!users.length) {
 			P.loadStatus.textContent = "";
 			return api.say(t("editor.rid.no_users", { name: f.name }), "bad");

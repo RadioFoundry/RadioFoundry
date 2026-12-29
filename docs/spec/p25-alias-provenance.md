@@ -23,11 +23,8 @@ payload must still match the newly known source and pass its checksum; learning
 an identity never authorizes a partial name. Incomplete data expires after 80 received units without an
 alias fragment. No transmit, affiliation, registration or query is added.
 
-After a transmission-end terminator, the trunk follower waits up to 150 ms for a
-valid alias header, then at most 500 ms total from that terminator for completion.
-Standard call termination (LCO 15) releases immediately. New voice cancels the wait.
-These are receiver policy choices; [trunking termination](p25-trunking.md#41-transmission-end-and-call-termination)
-describes the distinction and bounds.
+A trunked channel needs no wait of its own for an alias sent after the voice: the follower stays through the
+hang time ([p25-trunking.md](p25-trunking.md) 4). A release (LCO 15) leaves at once.
 Completed names are retained as events for caller history; metadata never unmutes voice.
 
 ## Attribution
@@ -39,6 +36,6 @@ The independent reference revision is `8b9d9477e1365f801fca13ee7eb66c0107fc359e`
 ## Validation
 
 Host tests cover the permissively sourced vector, bounded assembly, full-name
-validation before truncation, corruption, sequence and caller mismatches, ordinary
-termination, the absolute alias deadline, and return after completion.
+validation before truncation, corruption, sequence and caller mismatches, and an alias completed during a
+trunked call's hang time.
 Hardware validation is recorded in the PR.

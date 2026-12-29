@@ -421,6 +421,27 @@ static void test_assembly(void)
 	cps_feed(NULL, 0, now);
 	CHECK(is_nak());
 	now += 10;
+	// A header cut short at the stall is refused, never run on the zeros behind it: an X 2 cut inside its length (the
+	// length check would wrap and read past the buffer), an X 1 cut inside its sector number. The pending sector is
+	// dropped, so the commit is refused and the flash keeps its data
+	static const struct {
+		uint8_t len;
+		uint8_t b[12];
+	} cut[] = {
+		{ 7, { 'X', 2, 0, 0, 0x50, 0x00, 0x04 } },
+		{ 7, { 'X', 2, 0, 0, 0x50, 0x00, 0xFF } },
+		{ 4, { 'X', 1, 0, 0 } },
+	};
+	for (unsigned i = 0; i < sizeof(cut) / sizeof(cut[0]); i++) {
+		CHECK(x_prepare(0x5));
+		out_len = 0;
+		cps_feed(cut[i].b, cut[i].len, now);
+		now += CPS_STALL_MS;
+		cps_feed(NULL, 0, now);
+		CHECK(is_nak());
+		now += 10;
+		CHECK(!x_commit() && memcmp(sim_flash_data + 0x5000, data, 1024) == 0);
+	}
 	// Two requests in one chunk: two replies
 	uint8_t two[16] = { 'R', 1, 0, 0, 0x50, 0x00, 0, 4, 'R', 1, 0, 0, 0x50, 0x04, 0, 4 };
 	request(two, 16, 0);
@@ -496,10 +517,12 @@ static void test_vfo(void)
 	CHECK(st.vfo_rx_hz == 146520000 && st.vfo_bw == RADIO_BW_25K);
 	ch.rx_hz = ch.tx_hz = 433500000;
 	ch.bw = RADIO_BW_12K5;
+	ch.squelch = 5;
 	codeplug_openfw_encode(&ch, &sec[0x590]);
 	CHECK(x_prepare(0x7) && x_data(EE + 0x7590, &sec[0x590], 56, 0) && x_commit());
 	settings_read(&st);
 	CHECK(st.vfo_rx_hz == 433500000 && st.vfo_bw == RADIO_BW_12K5);
+	CHECK(read_block(1, EE + 0x7590, 56, b) && b[0x37] == 10);	// the VFO doesn't use it: read back as stored
 }
 
 static void test_session_timeout(void)
@@ -529,6 +552,18 @@ static void test_stray_reboot(void)
 	cps_feed(NULL, 0, now);
 	cps_get_stats(&st);
 	CHECK(reboots == before && st.reboots_ignored == 2);
+	// In programming mode, a C 6 cut short after its sub command is refused at the stall, not read as "save and reboot"
+	CHECK(control(0, 0));
+	{
+		static const uint8_t c6[2] = { 'C', 6 };
+		out_len = 0;
+		cps_feed(c6, 2, now);
+		now += CPS_STALL_MS;
+		cps_feed(NULL, 0, now);
+		CHECK(is_nak() && reboots == before);
+		now += 10;
+	}
+	now += CPS_SESSION_MS + 10;
 	// C 0, then a pause shorter than the session time: taken
 	CHECK(control(0, 0));
 	now += CPS_SESSION_MS - 10;

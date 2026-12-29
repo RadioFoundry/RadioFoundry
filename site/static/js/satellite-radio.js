@@ -79,11 +79,15 @@ function profilesChunkPayload(transaction, total, start, profiles) {
 	return payload;
 }
 
-async function radioBands(link) {
-	const reply = await link.request(CMD.GET_VIEW, new Uint8Array([0]));
+async function viewKey(link, section, re) {
+	const reply = await link.request(CMD.GET_VIEW, new Uint8Array([section]));
 	if (reply.length < 5) throw new Error("Radio returned an invalid supported-band view");
-	const text = new TextDecoder().decode(reply.subarray(5));
-	const match = /^bands=([^\r\n]*)$/m.exec(text);
+	return re.exec(new TextDecoder().decode(reply.subarray(5)));
+}
+
+async function radioBands(link) {
+	// The board section's board.bands (28); the core section's bands (0) before view version 7
+	const match = await viewKey(link, 28, /^board\.bands=([^\r\n]*)$/m) ?? await viewKey(link, 0, /^bands=([^\r\n]*)$/m);
 	if (!match || !match[1]) throw new Error("Radio did not report its supported frequency bands");
 	// The view includes RX-only ranges; no catalog satellite uplink currently falls in one.
 	return match[1].split(",").map((range) => {
@@ -114,6 +118,13 @@ export async function pushSatelliteBundle(link, bundle, onProgress = () => {}) {
 	if (bundle.profiles.length > 4 && info[0] < 6)
 		throw Object.assign(new Error("Radio firmware needs satellite protocol version 6 or newer for more than four profiles"),
 			{ translationKey: "tools.satellite.status.profile_version" });
+	// Alpha-5 catalog numbers (above 99999): firmware before protocol 8 rejects the whole install
+	const alpha5 = bundle.records.map(({ catalog_id }) => catalog_id).filter((id) => id > 99999);
+	if (alpha5.length && info[0] < 8) {
+		const ids = alpha5.join(", ");
+		throw Object.assign(new Error(`Radio firmware needs satellite protocol version 8 or newer for catalog numbers above 99999 (${ids})`),
+			{ translationKey: "tools.satellite.status.alpha5_version", translationParams: { ids } });
+	}
 	if (get16(new DataView(info.buffer, info.byteOffset, info.byteLength), 1) < bundle.records.length)
 		throw new Error("The radio cannot store this many satellites");
 	await checkProfileBands(link, bundle.profiles);

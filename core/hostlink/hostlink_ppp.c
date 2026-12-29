@@ -5,6 +5,7 @@
 #include "config.h"
 #if CONFIG_NET_PPP	// the whole file
 #include <string.h>
+#include "hostlink/hostlink.h"
 #include "hostlink/hostlink_ppp.h"
 #include "net/ppp.h"
 #include "dmr/ipGateway.h"
@@ -94,7 +95,7 @@ const hal_netif_t hostlink_ppp_netif = {
 
 size_t ppp_write(const uint8_t *buf, size_t len)
 {
-	return (board.host_port != NULL) ? board.host_port->write(buf, len) : 0;
+	return hostlink_port_write(buf, len);	// the port PPP runs on (the host port, or Bluetooth)
 }
 
 void ppp_ip_in(uint8_t *packet, int length)

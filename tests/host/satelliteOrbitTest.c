@@ -256,6 +256,34 @@ static void test_circular_kepler_orbit(void)
 	CHECK(satellite_orbit_at(&orbit, orbit.epoch_s, &state));
 }
 
+static void test_range_rate_matches_range(void)
+{
+	/* The range comes from Earth-fixed positions alone. The range rate has to be its slope: an observer low in
+	 * the east or west of the pass moves with the Earth at up to 465 m/s along the line of sight.
+	 */
+	satellite_record_t record = record_for(
+		"1 00005U 58002B   00179.00000000  .00000000  00000-0  00000-0 0  4753",
+		"2 00005   0.0000   0.0000 0000000   0.0000   0.0000 15.00000000 00000",
+		5u, 962064000u);
+	satellite_orbit_t orbit;
+	CHECK(satellite_orbit_init(&orbit, &record));
+	int32_t worst_cm_s = 0;
+	for (uint16_t step = 0u; step < 96u; step++) {	// one orbit, a sample a minute, observer on the equator
+		int64_t at_s = orbit.epoch_s + (int64_t)step * 60;
+		satellite_observation_t before, at, after;
+		CHECK(satellite_orbit_observe(&orbit, at_s - 1, 0, 0, 0, &before));
+		CHECK(satellite_orbit_observe(&orbit, at_s, 0, 0, 0, &at));
+		CHECK(satellite_orbit_observe(&orbit, at_s + 1, 0, 0, 0, &after));
+		int32_t slope_cm_s = ((int32_t)after.range_m - (int32_t)before.range_m) * 50;
+		int32_t error_cm_s = at.range_rate_cm_s - slope_cm_s;
+		if (error_cm_s < 0)
+			error_cm_s = -error_cm_s;
+		if (error_cm_s > worst_cm_s)
+			worst_cm_s = error_cm_s;
+	}
+	CHECK(worst_cm_s < 1000);
+}
+
 static void test_invalid_decimal_field(void)
 {
 	satellite_record_t record = test_record();
@@ -266,6 +294,44 @@ static void test_invalid_decimal_field(void)
 	record = test_record();
 	memset(record.line2 + 8u, ' ', 8u);
 	set_checksum(record.line2);
+	CHECK(!satellite_orbit_init(&orbit, &record));
+}
+
+static void with_catalog(satellite_record_t *record, const char field[6], uint32_t catalog_id)
+{
+	memcpy(record->line1 + 2, field, 5u);
+	memcpy(record->line2 + 2, field, 5u);
+	set_checksum(record->line1);
+	set_checksum(record->line2);
+	record->catalog_id = catalog_id;
+}
+
+// #1158: Alpha-5 catalog numbers, a letter for the first two digits (A = 10 .. Z = 33, without I and O)
+static void test_alpha5_catalog(void)
+{
+	satellite_orbit_t orbit;
+	satellite_record_t record = test_record();
+	with_catalog(&record, "A1101", 101101u);
+	CHECK(satellite_orbit_init(&orbit, &record) && orbit.catalog_id == 101101u);
+	with_catalog(&record, "J0000", 180000u);
+	CHECK(satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "P1234", 231234u);
+	CHECK(satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "Z9999", 339999u);
+	CHECK(satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "A1101", 101102u);	// the record's ID must match the lines
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "I1101", 181101u);	// I and O are not used
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "O1101", 241101u);
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "a1101", 101101u);	// capitals only
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "AA101", 101101u);
+	CHECK(!satellite_orbit_init(&orbit, &record));
+	with_catalog(&record, "99999", 99999u);	// the last five-digit number
+	CHECK(satellite_orbit_init(&orbit, &record));
+	record.catalog_id = 340000u;			// past Z9999
 	CHECK(!satellite_orbit_init(&orbit, &record));
 }
 
@@ -504,7 +570,9 @@ int main(void)
 	test_sgp4_reference_vectors();
 	test_keplerian_propagation();
 	test_circular_kepler_orbit();
+	test_range_rate_matches_range();
 	test_invalid_decimal_field();
+	test_alpha5_catalog();
 	test_orbit_parser_fuzz_loop();
 	test_pass_summary_order();
 	test_pass_cache_age();

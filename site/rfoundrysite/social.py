@@ -6,11 +6,12 @@ drawn as an SVG and rasterized to a PNG, since Facebook and most chat apps don't
 The rasterizer is resvg (resvg_py, MIT; a wheel, no system libraries). The card has no text or logo: link previews print the
 page title and domain next to it, and fonts would make the image depend on the build machine.
 """
+import json
 import re
 import struct
 import zlib
 
-from . import device, repo, shots
+from . import cache, device, repo, shots
 
 W, H = 1200, 630	# the size Facebook, LinkedIn and X ask for (1.91:1)
 ZOOM = 2	# rasterized at twice that: the screens' text stays legible on high-density displays
@@ -70,7 +71,7 @@ def with_screen(frame, geometry, png):
 	"""The radio's drawing with a screenshot in its display. The card draws a screen at no whole multiple of its size,
 	and nearest-neighbor there makes some pixel rows twice as thick as others; scaled smoothly from k times its size
 	(shots.py), every pixel keeps the same width and its edges stay sharp."""
-	return device.boot({"frame": frame, "geometry": geometry}, shots.upscale(png, SCREEN_UPSCALE))
+	return device.boot({"frame": frame, "geometry": geometry}, shots.copy(png, SCREEN_UPSCALE))
 
 
 def card(boards):
@@ -86,7 +87,9 @@ def card(boards):
 		drawing = with_screen(b["render"]["frame"], b["render"]["geometry"], png)
 		vb, body = inner(drawing)
 		# the drawings' viewBoxes pad them unevenly: crop to what is drawn, so the gaps between radios are equal
-		lo, hi = columns(rasterize(drawing, width=200))
+		small = rasterize(drawing, width=200)
+		found = cache.memo("columns", [cache.code(__file__), small], lambda: json.dumps(columns(small)).encode())
+		lo, hi = json.loads(found)
 		vb = [vb[0] + lo * vb[2], vb[1], (hi - lo) * vb[2], vb[3]]
 		# handhelds as tall as the card; mobile radios in stacks of STACK, each as tall as a third of the card less gaps
 		mobile = vb[2] > vb[3]
@@ -130,7 +133,8 @@ def rasterize(svg, **size):
 		import resvg_py
 	except ImportError:
 		raise repo.SourceError("resvg_py is missing (site/requirements.txt)")
-	return bytes(resvg_py.svg_to_bytes(svg_string=svg, skip_system_fonts=True, **size))
+	return cache.memo("raster", [cache.code(__file__), resvg_py.__version__, svg, sorted(size.items())],
+			  lambda: bytes(resvg_py.svg_to_bytes(svg_string=svg, skip_system_fonts=True, **size)))
 
 
 def png(svg):

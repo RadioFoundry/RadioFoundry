@@ -19,7 +19,7 @@ import re
 import struct
 import zlib
 
-from . import device, repo
+from . import cache, device, repo
 
 # the device pixel ratio the copies cover without being scaled up: most laptops and phones (a higher one scales the
 # copy up a little, smoothly: slightly soft, never uneven)
@@ -106,7 +106,11 @@ def upscale(png, k):
 		rows = [bytes((r[x // per] >> (8 - depth * (x % per + 1))) & mask for x in range(w)) for r in rows]
 	out = []
 	for r in rows:
-		big = b"".join(r[x:x + bpp] * k for x in range(0, w * bpp, bpp))
+		# one slice copy per column and channel offset: no Python step per pixel
+		big = bytearray(w * bpp * k)
+		for j in range(k):
+			for c in range(bpp):
+				big[j * bpp + c::k * bpp] = r[c:w * bpp:bpp]
 		# the row's first copy unfiltered, the others filter Up: all zeros, next to nothing compressed
 		out.append(b"\0" + big + (b"\2" + bytes(len(big))) * (k - 1))
 	head = struct.pack(">IIBBBBB", w * k, h * k, 8, ctype, 0, 0, 0)
@@ -118,6 +122,11 @@ def upscale(png, k):
 		raise repo.SourceError("PNG chunk %s: not a gallery screenshot" % b", ".join(sorted(other)).decode())
 	return SIGNATURE + b"".join(_chunk(t, d) for t, d in
 				    [(b"IHDR", head)] + keep + [(b"IDAT", zlib.compress(b"".join(out), 9)), (b"IEND", b"")])
+
+
+def copy(png, k):
+	"""upscale(png, k), kept between the builds of a --serve session."""
+	return cache.memo("shot", [cache.code(__file__), k, png], lambda: upscale(png, k))
 
 
 def _chunk(kind, data):
@@ -149,7 +158,7 @@ class Shots:
 		key = (gallery, name, self.factor(gallery))
 		if key not in self.done:
 			with open(repo.path("docs", "ux", "screens", gallery, name + ".png"), "rb") as f:
-				self.done[key] = upscale(f.read(), key[2])
+				self.done[key] = copy(f.read(), key[2])
 		return self.done[key]
 
 	def write(self, out):

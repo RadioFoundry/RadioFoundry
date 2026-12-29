@@ -31,6 +31,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #define DMR_TASK_STACK		512	// words: the stack's callback runs on it
@@ -46,20 +47,22 @@ static void *volatile stack_ctx;
 
 #if CONFIG_AIR
 // An air interface session (hrc_air) or the receive tap (hrc_baseband) holds the chip: the interrupts and the task go to
-// it, and its state lives in the slot engine's queues, which a halted engine leaves unused (hrc7000_air.h)
+// it, and its state lives in the slot engine's event and transmit queues and last-header buffer (evq through last_hdr),
+// which a halted engine leaves unused (hrc7000_air.h): air_give clears the queues' heads and tails, and tx_begin clears
+// last_kind before last_hdr can be read
 typedef struct {
 	hrc7000_air_t a;
 	hrc7000_air_buf_t b;
-} air_mem_t;
-_Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
-// The soft modem lives in the engine's transmit queue, a queue of bytes: the state starts at its first address aligned
-// for it, or the first word store faults (the queue sits at an odd offset in the engine)
-#define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
-_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
-	       "the soft modem no longer fits the slot engine's TX queue");
-#define AIR_SM \
-	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
-#define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
+	air_softmodem_t sm;
+} __attribute__((may_alias)) air_mem_t;
+#define AIR_MEM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, evq))
+_Static_assert(offsetof(hrc7000_dmr_t, txq) > offsetof(hrc7000_dmr_t, evq) &&
+	       offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
+	       "evq, txq and last_hdr no longer follow each other in hrc7000_dmr_t");
+_Static_assert(sizeof(air_mem_t) <= AIR_MEM_SPAN, "the air session no longer fits the slot engine's queues");
+_Static_assert(offsetof(hrc7000_dmr_t, evq) % _Alignof(air_mem_t) == 0, "the event queue isn't aligned for the session");
+#define AIR_MEM		((air_mem_t *)(void *)((uint8_t *)&eng + offsetof(hrc7000_dmr_t, evq)))
+#define AIR		(&AIR_MEM->a)
 static volatile bool air_on;
 static air_event_cb_t air_cb;
 static void *air_ctx;
@@ -158,8 +161,8 @@ static const hrc7000_dmr_ops_t ops = {
 
 #if CONFIG_AIR
 static void isr_sys(void) { if (air_on) hrc7000_air_isr_sys(AIR); else hrc7000_dmr_isr_sys(&eng); }
-static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, true); }
-static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, false); }
+static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, true); else hrc7000_dmr_isr_timeslot(&eng, true); }
+static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, false); else hrc7000_dmr_isr_timeslot(&eng, false); }
 static void isr_rftx(void) { if (air_on) hrc7000_air_isr_rftx(AIR); else hrc7000_dmr_isr_rftx(&eng); }
 #else
 static void isr_sys(void) { hrc7000_dmr_isr_sys(&eng); }
@@ -250,6 +253,7 @@ HRC_FLASHFUNC static void health(dmr_modem_health_t *h)
 #if CONFIG_DMR
 // The soft combiner (dmr-modem.md 2.2.1), about 2 KB of heap, held only while DMR runs: set and freed by this task,
 // the one that combines
+_Static_assert(sizeof(dmrSoftComb_t) <= RTOS_HEAP_DMR_SOFT, "the heap is sized for one combiner (app/rtos_heap.h)");
 static const dmrSoftHoldOps_t soft_ops = { pvPortMalloc, vPortFree, lock, unlock };
 static dmrSoftHold_t soft_hold = { &eng.soft, &soft_ops, { 0 } };
 #endif
@@ -315,7 +319,7 @@ HRC_FLASHFUNC void hrc_dmr_board_init(hrc7000_t *modem, const hrc_dmr_board_t *h
 		hrc_rfburst_init(modem, hooks->burst);
 	}
 	if (task == NULL) {
-		xTaskCreate(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
+		RTOS_TASK(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
 	}
 }
 
@@ -463,7 +467,6 @@ static int8_t tx_fill(const dmr_tx_burst_t *b) { return AIR_ON() ? -1 : hrc7000_
 static void tx_end(void) { if (!AIR_ON()) hrc7000_dmr_tx_end(&eng); }
 static void tx_abort(void) { if (!AIR_ON()) hrc7000_dmr_tx_abort(&eng); }
 static void set_embedded_lc(const uint8_t lc[9]) { if (!AIR_ON()) hrc7000_dmr_set_embedded_lc(&eng, lc); }
-static void set_burst_f(const uint8_t field[4]) { if (!AIR_ON()) hrc7000_dmr_set_burst_f(&eng, field); }
 static void set_cc_filter(int8_t cc) { if (!AIR_ON()) hrc7000_dmr_set_cc_filter(&eng, cc); }
 static bool is_transmitting(void) { return !AIR_ON() && hrc7000_dmr_is_transmitting(&eng); }
 
@@ -510,6 +513,8 @@ static bool bs_restart(uint32_t t_us, int8_t ts) { return active && hrc7000_bs_r
 
 static uint8_t bs_space(int8_t ts) { return hrc7000_bs_space(&eng, ts); }
 
+static bool bs_pending(void) { return hrc7000_bs_pending(&eng); }
+
 static void bs_stop(void)
 {
 	if (hrc7000_bs_active(&eng)) {
@@ -520,7 +525,8 @@ static void bs_stop(void)
 static bool bs_keyed(void) { return hrc7000_bs_keyed(&eng); }
 
 #define SPLIT_OPS	.now_us = split_now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, \
-			.bs_queue = bs_queue, .bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, \
+			.bs_queue = bs_queue, .bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, \
+			.bs_keyed = bs_keyed, \
 			.bs_cach = HRC7000_BS_CACH_METHOD, .bs_queue_at = bs_queue_at, .bs_restart = bs_restart, \
 			.bs_air_delay_us = HRC7000_BS_AIR_DELAY_US,
 #else
@@ -531,7 +537,7 @@ const hal_dmr_modem_t hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_listen = tx_listen, .tx_end = tx_end,
 	.tx_listen_split = tx_listen_split,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_fill = tx_fill, .health = health,
 	.tx_rate34_bad = true,	// modem-hrc7000.md 6.4
 	.tx_listen_gaps = true,	// modem-hrc7000.md 5.4
@@ -541,6 +547,12 @@ const hal_dmr_modem_t hrc_dmr = {
 #if CONFIG_AIR
 // --- hal_air_t and hal_baseband_t: the receive copy and the physical layer (hrc7000_air.c) ---
 // Task level, so in flash; only the interrupts above and hrc7000_air.c's handlers run from RAM
+
+// The copy as this board gives it (its band and rx_eq), else the flat one
+HRC_FLASHFUNC static const hal_baseband_t *copy(void)
+{
+	return brd != NULL && brd->copy != NULL ? brd->copy : &hrc_baseband;
+}
 
 // The chip from the halted engine to the session or the tap: the engine's queues become their memory
 HRC_FLASHFUNC static bool air_take(void)
@@ -552,7 +564,10 @@ HRC_FLASHFUNC static bool air_take(void)
 	lock(NULL);
 	eng.evq_tail = eng.evq_head;	// what the engine left is dropped
 	air_lost.seen = 0;		// the session's stats start at 0
-	hrc7000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM);
+	hrc7000_air_init(AIR, eng.dev, &ops, &AIR_MEM->b, &AIR_MEM->sm, copy());
+#if HRC7000_AIR_PCM
+	AIR->tx_path = brd != NULL ? brd->tx_path : NULL;
+#endif
 	return true;	// locked
 }
 
@@ -579,7 +594,7 @@ HRC_FLASHFUNC static void air_event(const air_event_t *ev, void *ctx)
 
 HRC_FLASHFUNC static uint32_t air_fit(const air_profile_t *p)
 {
-	uint32_t f = air_softmodem_rx_fit(p, &hrc_baseband) | hrc7000_air_tx_fit(p);
+	uint32_t f = air_softmodem_rx_fit(p, copy()) | hrc7000_air_tx_fit(p);
 	// Untested until the board says its receive and transmit were checked on air (modem-hrc7000.md 10.4)
 	return f != 0 && (brd == NULL || !brd->air_verified) ? f | AIR_FIT_UNTESTED : f;
 }
@@ -600,6 +615,9 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
 		air_give();
 		return false;
 	}
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(p);
+	}
 	air_on = true;
 	unlock(NULL);
 	return true;
@@ -612,6 +630,9 @@ HRC_FLASHFUNC static void air_close(void)
 	}
 	lock(NULL);
 	hrc7000_air_close(AIR, active);
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(NULL);
+	}
 	air_cb = NULL;
 	air_give();
 }
@@ -636,7 +657,7 @@ HRC_FLASHFUNC static bool air_tx_queue(const air_tx_chunk_t *c) { return air_on 
 HRC_FLASHFUNC static uint8_t air_tx_space(void) { return air_on ? hrc7000_air_tx_space(AIR) : 0; }
 HRC_FLASHFUNC static void air_tx_end(void) { if (air_on) hrc7000_air_tx_end(AIR); }
 HRC_FLASHFUNC static void air_tx_abort(void) { if (air_on) hrc7000_air_tx_abort(AIR); }
-static uint32_t air_now_us(void) { return hrc_micros(); }
+uint32_t hrc_air_now_us(void) { return hrc_micros(); }
 
 static bool air_rx_load(uint32_t *work_us, uint32_t *span_us)
 {
@@ -655,7 +676,8 @@ static bool air_rx_counts(air_rx_counts_t *c)
 		return false;
 	}
 	*c = (air_rx_counts_t){ .halves = AIR->st.halves, .overruns = AIR->st.overruns, .chunks = AIR->st.chunks,
-				.copy_restarts = AIR->st.copy_restarts };
+				.copy_restarts = AIR->st.copy_restarts, .tx_slots = AIR->st.tx_slots,
+				.tx_underruns = AIR->st.tx_underruns, .tx_stalls = AIR->st.stalls };
 	c->lost_ms = air_lost.ms;
 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
 	hrc_irq_restore(s);
@@ -665,12 +687,12 @@ static bool air_rx_counts(air_rx_counts_t *c)
 const hal_air_t hrc_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
 	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
-	.now_us = air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
+	.now_us = hrc_air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
 	.tx_chunk_syms = HRC7000_AIR_SYMS,
 	.tx_queue_depth = HRC7000_AIR_TXQ, .tx_lead_ms = HRC7000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC7000_AIR_TIME_US,
 };
 
-HRC_FLASHFUNC static bool tap_start(void)
+HRC_FLASHFUNC bool hrc_tap_start(void)
 {
 	if (!air_take()) {
 		return false;
@@ -685,9 +707,9 @@ HRC_FLASHFUNC static bool tap_start(void)
 	return true;
 }
 
-HRC_FLASHFUNC static uint16_t tap_read(int16_t *buf, uint16_t max) { return air_on ? hrc7000_air_tap_read(AIR, buf, max) : 0; }
+HRC_FLASHFUNC uint16_t hrc_tap_read(int16_t *buf, uint16_t max) { return air_on ? hrc7000_air_tap_read(AIR, buf, max) : 0; }
 
-HRC_FLASHFUNC static void tap_stop(void)
+HRC_FLASHFUNC void hrc_tap_stop(void)
 {
 	if (!air_on || !AIR->tap) {
 		return;
@@ -697,15 +719,10 @@ HRC_FLASHFUNC static void tap_stop(void)
 	air_give();
 }
 
-HRC_FLASHFUNC static uint32_t tap_time(void) { return air_on ? hrc7000_air_tap_time(AIR) : hrc_micros(); }
+HRC_FLASHFUNC uint32_t hrc_tap_time(void) { return air_on ? hrc7000_air_tap_time(AIR) : hrc_micros(); }
 
-// The receive copy on the RF chip's DMR output (modem-hrc7000.md 10.1); no transmit path from the MCU
-const hal_baseband_t hrc_baseband = {
-	.rx_rate_hz = HRC7000_AIR_RATE_HZ, .rx_channels = 1, .rx_lo_hz = HRC7000_AIR_RX_LO_HZ,
-	.rx_hi_hz = HRC7000_AIR_RX_HI_HZ, .rx_counts_per_khz = 0, .rx_start = tap_start, .rx_read = tap_read,
-	.rx_stop = tap_stop, .tx_start = NULL, .tx_write = NULL, .tx_stop = NULL, .now_us = air_now_us,
-	.rx_time_us = tap_time,
-};
+// The receive copy on the RF chip's DMR output (modem-hrc7000.md 10.1), flat; no transmit path from the MCU
+const hal_baseband_t hrc_baseband = HRC_BASEBAND(HRC7000_AIR_RX_HI_HZ, NULL, 0, 0);
 
 HRC_FLASHFUNC void hrc_air_stats(hrc7000_air_stats_t *st)
 {
@@ -816,6 +833,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, "/", m.rx_lost);
 		put_kv(&o, "/", m.rx_stale);
 		put_kv(&o, " h", m.rx_holds);
+		put_kv(&o, " pr", m.rx_call_resets);
 		put_kv(&o, " st", m.stalls);
 		break;
 	case 5:		// last burst: CC, TS; raw RX_TYPE_INFO
@@ -895,6 +913,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " c", ss.combined);
 		put_kv(&o, " x", ss.changed);
 		put_kv(&o, " s", ss.stale);
+		put_kv(&o, " r", m.rx_settle);
 #else
 		put(&o, "soft -");
 #endif

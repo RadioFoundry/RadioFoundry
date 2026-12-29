@@ -34,6 +34,9 @@ Messages.
    | Call | Makes the sender the talk target for now |
    | Delete | Deletes the message. There is no undo |
 
+An open DMR message stays selected when another arrives. If the inbox fills and replaces it, Delete returns to Messages
+so you can choose another.
+
 **#** on a DMR message opens the actions for its sender. **PTT** in an open DMR message calls the sender. The Call
 action is unavailable for APRS messages, whose sender is a callsign. **#** on an APRS message opens a composer addressed
 to that callsign.
@@ -43,7 +46,8 @@ to that callsign.
 <img src="../ux/screens/160x120i5/message_long.png" width="200" alt="A long message: the Full message row, and its whole text">
 <img src="../ux/screens/160x120i5/message_read.png" width="200" alt="">
 
-The radio keeps DMR and APRS messages in memory. They are lost when the radio turns off.
+The radio keeps DMR and APRS messages in memory. They are lost when the radio turns off. On DMR, it keeps the messages
+sent to you, to the channel's talkgroup or its listen list, and to a talkgroup you chose for now.
 
 ## Sending a message
 
@@ -113,8 +117,10 @@ A call alert pages another radio. It rings there, even when that radio's user is
 2. Press **5** (Call alert). The radio shows "Call alert to ..." and returns to Home.
 3. The radio tries up to 3 times. The result is a banner: "... answered the alert" or "No answer from ...".
 
-When someone sends you a call alert, the radio shows "Call alert from ..." with "PTT replies". Press **#** while the
-banner is up for the caller's actions. Your radio acknowledges the alert unless **Settings > Connections > Answer call
+When someone sends you a call alert, the radio rings twice and shows "Call alert from ..." with "PTT replies". A
+radio with a vibration motor also vibrates once, unless **Settings > Sound > Vibrate** is off. The ring has no setting
+of its own: **Settings > Sound > Tone volume** sets the ring's loudness, and 0 silences every tone. Press **#** while
+the banner is up for the caller's actions. Your radio acknowledges the alert unless **Settings > Connections > Answer call
 alerts** is off.
 
 <img src="../ux/screens/160x120i5/banner_call_alert.png" width="200" alt="A call alert banner">
