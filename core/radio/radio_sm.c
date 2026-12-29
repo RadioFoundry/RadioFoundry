@@ -201,6 +201,14 @@ static void changed(radio_sm_t *sm)
 	sm->serial++;
 }
 
+#if CONFIG_DMR
+// The DMR view is copied from the stack's again at the next tick
+static void dmr_repaint(radio_sm_t *sm)
+{
+	sm->dmr_serial = dmr_call_view()->serial - 1u;
+}
+#endif
+
 void radio_settings_default(radio_settings_t *s)
 {
 	memset(s, 0, sizeof(*s));
@@ -1036,7 +1044,7 @@ static void reply_cancel(radio_sm_t *sm)
 	t3_reply_skip_now(sm);	// a call followed now doesn't open it again (t3_reply_tick)
 	if (sm->t3_reply != 0) {
 		sm->t3_reply = 0;
-		sm->dmr_serial = dmr_call_view()->serial - 1u;
+		dmr_repaint(sm);
 	}
 #else
 	(void)sm;
@@ -2029,11 +2037,7 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 		uint8_t nd = call ? (t3_ms_gw_aligned(t3m.phone.gw) == t3_ms_gw_aligned(id) ? t3m.phone.n : 0u)
 			   : asking ? t3m.ax.dial_n : t3s.cfg.dial_n;
 		if (nd != 0) {
-			char d[T3_DIAL_MAX + 1];
-			t3_bcd_text(bcd, nd, d);
-			size_t n = strlen(d) < CODEPLUG_NAME_LEN ? strlen(d) : CODEPLUG_NAME_LEN;
-			memcpy(out, d, n);
-			out[n] = '\0';
+			t3_bcd_text(bcd, nd < CODEPLUG_NAME_LEN ? nd : (uint8_t)CODEPLUG_NAME_LEN, out);
 			return;
 		}
 	}
@@ -2426,7 +2430,7 @@ static void dmr_reconfigure(radio_sm_t *sm)
 {
 	if (sm->dmr_running || (sm->view.rx_off_band && sm->view.ch.mode == RADIO_MODE_DMR)) {
 		dmr_configure(sm);
-		sm->dmr_serial = dmr_call_view()->serial - 1u;	// publish at the next tick
+		dmr_repaint(sm);	// publish at the next tick
 	}
 	changed(sm);
 }
@@ -2676,7 +2680,7 @@ static void dmr_begin(radio_sm_t *sm)
 		sm->dmr_running = dmr_call_start();
 	}
 	sm->view.dmr.active = sm->dmr_running;
-	sm->dmr_serial = dmr_call_view()->serial - 1u;	// copy the stack's view at the next tick
+	dmr_repaint(sm);	// copy the stack's view at the next tick
 }
 
 // A split or color code change in the VFO, whose SFR role reads both (radio_sfr_channel): the role is looked at again,
@@ -3118,7 +3122,7 @@ static void one_shot_end(radio_sm_t *sm)
 	sm->view.dmr.one_shot = false;
 	if (sm->dmr_running) {
 		dmr_configure(sm);
-		sm->dmr_serial = dmr_call_view()->serial - 1u;
+		dmr_repaint(sm);
 	}
 	changed(sm);
 }
@@ -4296,7 +4300,7 @@ static void t3_publish(radio_sm_t *sm)
 	v->ax_reason = m->ax.reason;
 #if CONFIG_DMR_TRUNK_GW
 	if ((v->ax_state == T3_AX_IDLE) != (m->ax.state == T3_AX_IDLE) && t3_dial_gw(m->ax.dst)) {
-		sm->dmr_serial = dmr_call_view()->serial - 1u;	// the target named by the digits dialed, or again staged
+		dmr_repaint(sm);	// the target named by the digits dialed, or again staged
 	}
 #endif
 	v->ax_state = (uint8_t)m->ax.state;
@@ -4812,7 +4816,7 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 		// in place of a reply window's
 		if (sm->t3_reply != 0) {
 			sm->t3_reply = 0;
-			sm->dmr_serial = dmr_call_view()->serial - 1u;
+			dmr_repaint(sm);
 		}
 		t3_reply_skip_now(sm);	// the call followed now isn't answered either, during it as after it
 		t3_talkgroups(sm, number, ch, true);
@@ -5033,18 +5037,20 @@ static uint8_t t3_why_now(uint32_t now_ms, uint8_t result, bool ended)
 		if (t3m.ax.rang && (t3m.ax.reason == T3_RC_MS_AWAY || t3m.ax.reason == T3_RC_NOREG_MS_AWAY)) {
 			return RADIO_TRUNK_WHY_UNANSWERED;	// away after it rang: no "no answer" code, so the site sends this
 		}
-		switch (t3m.ax.reason) {	// the C_NACKD reason (table 7.41)
-		case T3_RC_CALLED_BUSY:
-		case T3_RC_EQUIP_BUSY: return RADIO_TRUNK_WHY_CALLED_BUSY;
-		case T3_RC_MS_AWAY:
-		case T3_RC_NOREG_MS_AWAY:
-		case T3_RC_MS_NOT_REGISTERED: return RADIO_TRUNK_WHY_AWAY;
-		case T3_RC_SYS_BUSY:
-		case T3_RC_TRANSIENT_REFUSED: return RADIO_TRUNK_WHY_SYS_BUSY;
-		case T3_RC_RECIPIENT_REFUSED:
-		case T3_RC_PERM_USER_REFUSED:
-		case T3_RC_TEMP_USER_REFUSED: return RADIO_TRUNK_WHY_CALL_REFUSED;
-		default: break;
+		// The C_NACKD reason (table 7.41)
+		static const uint8_t why[][2] = {
+			{ T3_RC_CALLED_BUSY, RADIO_TRUNK_WHY_CALLED_BUSY }, { T3_RC_EQUIP_BUSY, RADIO_TRUNK_WHY_CALLED_BUSY },
+			{ T3_RC_MS_AWAY, RADIO_TRUNK_WHY_AWAY }, { T3_RC_NOREG_MS_AWAY, RADIO_TRUNK_WHY_AWAY },
+			{ T3_RC_MS_NOT_REGISTERED, RADIO_TRUNK_WHY_AWAY }, { T3_RC_SYS_BUSY, RADIO_TRUNK_WHY_SYS_BUSY },
+			{ T3_RC_TRANSIENT_REFUSED, RADIO_TRUNK_WHY_SYS_BUSY },
+			{ T3_RC_RECIPIENT_REFUSED, RADIO_TRUNK_WHY_CALL_REFUSED },
+			{ T3_RC_PERM_USER_REFUSED, RADIO_TRUNK_WHY_CALL_REFUSED },
+			{ T3_RC_TEMP_USER_REFUSED, RADIO_TRUNK_WHY_CALL_REFUSED },
+		};
+		for (uint8_t i = 0; i < sizeof why / sizeof why[0]; i++) {
+			if (why[i][0] == t3m.ax.reason) {
+				return why[i][1];
+			}
 		}
 	}
 	if (ended && (result == T3_RES_TIMEOUT || result == T3_RES_NO_ANSWER) && t3m.ax.rang) {
@@ -5318,7 +5324,7 @@ static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->t3_skip_dst = sm->t3_skip_src = 0;	// another call (a new one to the same talkgroup): answerable
 		}
 		if (sm->t3_reply_until != 0 && sm->view.dmr.reply_active) {
-			sm->dmr_serial = dmr_call_view()->serial - 1u;	// the call's view, not the window's (t3_reply_view)
+			dmr_repaint(sm);	// the call's view, not the window's (t3_reply_view)
 			changed(sm);
 		}
 		if (c->data || c->als || skip) {
@@ -5333,13 +5339,13 @@ static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 		}
 		if (!c->ours || party == sm->t3_reply) {
 			if (sm->t3_reply_until != 0) {
-				sm->dmr_serial = dmr_call_view()->serial - 1u;	// the window shown waits for the call's end
+				dmr_repaint(sm);	// the window shown waits for the call's end
 			}
 			sm->t3_reply = party;
 			sm->t3_reply_until = 0;
 		} else if (sm->t3_reply != 0) {
 			sm->t3_reply = 0;
-			sm->dmr_serial = dmr_call_view()->serial - 1u;
+			dmr_repaint(sm);
 			changed(sm);
 		}
 		return;
@@ -5360,14 +5366,14 @@ static void t3_reply_tick(radio_sm_t *sm, uint32_t now_ms)
 		}
 	} else if ((int32_t)(now_ms - sm->t3_reply_until) >= 0 && !t3_reply_held(sm)) {
 		sm->t3_reply = 0;
-		sm->dmr_serial = dmr_call_view()->serial - 1u;	// the stack's target again at the next tick
+		dmr_repaint(sm);	// the stack's target again at the next tick
 		changed(sm);
 		return;
 	}
 	uint8_t left = t3_reply_left_s(sm, now_ms);
 	if (!t3_reply_shown(sm)) {
 		if (sm->view.dmr.reply_active) {
-			sm->dmr_serial = dmr_call_view()->serial - 1u;	// an emergency's or a focused row's target shows
+			dmr_repaint(sm);	// an emergency's or a focused row's target shows
 			changed(sm);
 		}
 	} else if (!sm->view.dmr.reply_active || sm->view.dmr.reply_s != left) {
@@ -11126,7 +11132,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_T3_DIAL:
 #if CONFIG_DMR_TRUNK_GW
 		t3_dial(req->arg, req->arg2);
-		sm->dmr_serial = dmr_call_view()->serial - 1u;	// a dialing gateway target is named by these digits now
+		dmr_repaint(sm);	// a dialing gateway target is named by these digits now
 #endif
 		break;
 #endif
