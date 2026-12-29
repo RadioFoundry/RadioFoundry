@@ -383,8 +383,15 @@ void qa4818_af_out(qa4818_t *c, uint16_t af)
 	wr(c, 0x47, af);
 }
 
-void qa4818_tx_on(qa4818_t *c)
+// A digital channel's demodulator output feeds a baseband chip through the AF DAC. With the DAC off in transmit that
+// line lost its level, and back in receive it came up with an offset that took 100 ms to go (docs/spec/modem-sct.md 3):
+// so the DAC stays on, and the receive output word (0x47) stays as the receiver left it
+void qa4818_tx_on(qa4818_t *c, bool digital)
 {
+	if (digital) {
+		wr(c, QA4818_REG_ENABLE, QA4818_ENABLE_TX | QA4818_ENABLE_AF_DAC);
+		return;
+	}
 	wr(c, 0x47, QA4818_AF_VOICE);
 	wr(c, QA4818_REG_ENABLE, QA4818_ENABLE_TX);
 }
@@ -742,5 +749,5 @@ void qa4818_tx_run(qa4818_t *c, const superhet_tx_t *t)
 		qa4818_tx_tone(c, (qa4818_tone_t)t->tone, t->tone_value, t->cal_ctcss, t->cal_dcs);
 		qa4818_tx_drive(c, t->hz, t->wide, t->drive, superhet_tx_level(t));
 	}
-	qa4818_tx_on(c);
+	qa4818_tx_on(c, t->digital);
 }

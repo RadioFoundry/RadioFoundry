@@ -60,6 +60,7 @@ typedef struct {
 #define QA4818_ENABLE_OFF	0x0000u
 #define QA4818_ENABLE_RX	0xBFF5u		// a transceiver receiving
 #define QA4818_ENABLE_TX_DSP	0x0002u	// 0x03 bit 1, the transmit DSP (BK4819 map; the tone generator's source)
+#define QA4818_ENABLE_AF_DAC	0x0200u	// 0x03 bit 9, the audio output's DAC (BK4819 map): off in QA4818_ENABLE_TX
 #define QA4818_ENABLE_LO	0xC1FEu		// a local oscillator running
 #define QA4818_ENABLE_TX	0xC1FEu		// a transceiver transmitting (the same value)
 
@@ -151,7 +152,8 @@ uint16_t qa4818_af_rx(bool digital, bool inverted);
 void qa4818_beep(qa4818_t *c, uint16_t hz, uint8_t gain, uint16_t af);
 // 0x47 alone: what the AF output carries (QA4818_AF_*)
 void qa4818_af_out(qa4818_t *c, uint16_t af);
-void qa4818_tx_on(qa4818_t *c);
+// digital: a digital channel's transmission, the AF DAC kept on
+void qa4818_tx_on(qa4818_t *c, bool digital);
 // A local oscillator on (through off)
 void qa4818_lo_on(qa4818_t *c);
 void qa4818_out(qa4818_t *c, uint16_t value);			// 0x28
