@@ -6252,7 +6252,7 @@ msgstr "{时隙|时隙}"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_COLOR"
 msgid "Color"
-msgstr "颜色"
+msgstr "色码"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DMON"
