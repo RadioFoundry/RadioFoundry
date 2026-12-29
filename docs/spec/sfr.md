@@ -137,8 +137,9 @@ headers, and the gap left two placeholders queued ahead of the voice (gotchas 14
 A channel's role comes from its codeplug bytes (`sfrChannelDecode`, `docs/spec/open-firmware-cps.md` 7.3.3: flag 1
 bit 1, SFR bytes A and B; the CPS keeps them as read, the Codeplug Editor sets them). `codeplug.c` hands them to the
 core as read (`channel_t.sfr_flag1 / sfr_a / sfr_b`); `radio_sfr_channel()` turns them into a role and an
-`sfrConfig_t`. A role needs one frequency: RX = TX (a user may have no TX frequency). On a two-frequency channel the
-bytes are ignored and the channel is an ordinary one.
+`sfrConfig_t`. A role needs one frequency: RX = TX (a user may have no TX frequency). It also needs a channel that runs
+as conventional DMR: a P25, NXDN, YSF or trunked channel can keep the bytes of the channel it was made from. On any
+other channel the bytes are ignored and the channel is an ordinary one.
 
 The VFO has a role of its own: byte A only, stored per VFO in the settings (`vfo_sfr`, `vfo2_sfr`,
 [settings-store.md](settings-store.md) 3), with no byte B, so the outbound color code is the VFO's color code. It is
