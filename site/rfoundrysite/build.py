@@ -112,6 +112,7 @@ class Site:
 	# data
 
 	def load(self):
+		self.mic = repo.bt01_files()	# the BT01 mic's newest build in the tree, or None: no page and no card
 		self.features = repo.features()
 		self.fmap = {f["name"]: f for f in self.features}
 		self.variants = repo.variants()
@@ -187,7 +188,10 @@ class Site:
 			"site.json": {"format": "rfoundry-site/1", "git": self.git, "version": self.version, "built": self.built,
 				      "release": self.release, "beta": self.beta,
 				      "branch": self.branch, "repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "languages": self.i18n.languages, "default_language": self.i18n.default,
-				      "reports": {"sentry_dsn": self.sentry_dsn}, "tool": self.tool},
+				      "reports": {"sentry_dsn": self.sentry_dsn}, "tool": self.tool,
+				      # the BT01 mic the Install page offers under Accessories; null while the tree has no build of it
+				      "mic": {"build": self.mic["build"], "image": "static/img/radios/bt01.svg",
+					      "files": ["downloads/bt01/" + f["name"] for f in self.mic["files"]]} if self.mic else None},
 			"radios.json": {"radios": radios, "planned": planned},
 			"features.json": {"groups": self.groups, "features": features, "reported": repo.reported_features()},
 			"variants.json": {"variants": self.variants},
@@ -377,6 +381,7 @@ class Site:
 		self.docs = docsmod.Docs(self.repo_url, self.ref, self.i18n.codes, self.i18n.default)
 		shutil.copytree(repo.path("site", "static"), os.path.join(self.out, "static"))
 		self.version_imports(os.path.join(self.out, "static", "js"))
+		self.copy_mic()
 		shutil.rmtree(os.path.join(self.out, "static", "img", "radios", "src"), ignore_errors=True)
 		# the drawings with the boot screen in them follow the pages: its copy's scale depends on where they show it
 		for b in self.boards:
@@ -398,6 +403,8 @@ class Site:
 			self.radios_index(lang)
 			for b in self.boards:
 				self.radio_page(lang, b)
+			if self.mic:
+				self.bt01_page(lang)
 			self.screenshots_page(lang)
 			self.features_page(lang)
 			self.flash_page(lang)
@@ -495,6 +502,18 @@ class Site:
 					raise repo.SourceError("%s doesn't match its manifest" % img)
 		if self.releases:
 			self.log("firmware: %d image(s) from %s" % (len(self.releases), self.firmware))
+
+	def copy_mic(self):
+		if not self.mic:
+			return
+		d = os.path.join(self.out, "downloads", "bt01")
+		os.makedirs(d, exist_ok=True)
+		for f in self.mic["files"]:
+			shutil.copy2(f["path"], d)
+		# an accessory's drawing is used as it is: no boot screen goes in it
+		shutil.copy2(repo.path("site", "static", "img", "radios", "src", "bt01.svg"),
+			     os.path.join(self.out, "static", "img", "radios", "bt01.svg"))
+		self.log("BT01 mic: %s" % self.mic["build"])
 
 	def docs_assets(self, lang):
 		n = self.docs.copy_assets(os.path.join(self.out, self.i18n.prefix(lang)))
@@ -600,11 +619,33 @@ class Site:
 			entries.append((BOARD_ORDER[st], 1 + n, p["radio"], self.tpl.partial("radio_row", {
 				"name": html.escape(p["radio"]), "also": "", "badge": self.badge(lang, st), "cpu": "—", "display": "—",
 				"support": note}, lang)))
-		ctx = {"cards": "".join(self.radio_card(lang, b) for b in self.boards),
+		cards = "".join(self.radio_card(lang, b) for b in self.boards)
+		if self.mic:
+			cards += self.tpl.partial("radio_card", {
+				"id": "bt01", "name": self.t(lang, "bt01.card_name"), "also": self.t(lang, "bt01.card_for"),
+				"badge": self.badge(lang, "testing"), "modes": self.t(lang, "bt01.card_kind"), "bands": self.mic["build"],
+				"href": "radios/bt01.html"}, lang)
+		ctx = {"cards": cards,
 		       "rows": "".join(e[3] for e in sorted(entries, key=lambda e: e[:2])),
 		       "request_card": self.request_card(lang)}
 		self.page(lang, "radios/index.html", self.t(lang, "radios.title"),
 			  self.tpl.render("radios", ctx, lang), "radios", nav="radios")
+
+	def bt01_page(self, lang):
+		"""The BT01 mic's page: what its firmware does, installing it from the page (static/js/bt01flash.js), its files,
+		and AnyTone's own updater as the other way."""
+		rows = "".join('<tr><td><a href="{{root}}downloads/bt01/%s" download>%s</a></td><td>%s</td><td><code>%s</code></td></tr>'
+			       % (html.escape(f["name"]), html.escape(f["name"]), "{:,} B".format(f["size"]), f["sha256"])
+			       for f in self.mic["files"])
+		# the installer fetches the three files from the site root
+		depth = (self.i18n.prefix(lang) + "radios/bt01.html").count("/")
+		files = ["../" * depth + "downloads/bt01/" + f["name"] for f in self.mic["files"]]
+		ctx = {"badge": self.badge(lang, "testing"), "build": self.mic["build"], "rows": rows, "files_json": json.dumps(files)}
+		strings = json.dumps(self.i18n.subset(lang, ("bt01.web.",)), ensure_ascii=False).replace("</", "<\\/")
+		scripts = ('<script type="application/json" id="i18n">%s</script>'
+			   '<script type="module" src="{{root}}static/js/bt01flash.js?v=%s"></script>' % (strings, self.asset_version))
+		self.page(lang, "radios/bt01.html", self.t(lang, "bt01.title"), self.tpl.render("bt01", ctx, lang), "radio",
+			  description=self.t(lang, "bt01.lead"), scripts=scripts, nav="radios")
 
 	def radio_page(self, lang, b):
 		# features: one row per switch the board can run, a column per variant
@@ -777,7 +818,7 @@ class Site:
 		for b in self.boards:
 			self.drawn(b, b["frame_geometry"], shots.css_px(".rt-pic", "max-width"))
 		# the beta notice's text is in the page itself (beta_notice.html), not needed by the scripts
-		subset = {k: v for k, v in self.i18n.subset(lang, ("flash.", "state.", "status.", "variant.", "group.", "feature.", "report.", "editor.qdmr.note.")).items()
+		subset = {k: v for k, v in self.i18n.subset(lang, ("flash.", "bt01.web.", "state.", "status.", "variant.", "group.", "feature.", "report.", "editor.qdmr.note.")).items()
 			  if not k.startswith("flash.beta.")}
 		strings = json.dumps(subset, ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'

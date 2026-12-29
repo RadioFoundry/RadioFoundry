@@ -45,6 +45,7 @@ import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, pr
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
+import { micInstaller } from "../bt01flash.js";
 import { variantWarning, variantVerdict } from "./iapui.js";
 import { groups as variantGroups, recordFor, cardForName, variantForBoard } from "./variant.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "./fakec7000.js";
@@ -1040,7 +1041,7 @@ function startView() {
 	// what the browser lacks (both APIs in Safari, WebUSB in Firefox), and the kit that stands in for it
 	const usb = S.sim || usbSupported(), serial = S.sim || serialSupported();
 	const support = supportNotices({ usb, serial }).map(([key, level]) => notice(t(key), level));
-	const choice = (task, icon) => h("button", { class: "choice", type: "button", onclick: () => { S.task = task; S.step = 0; render(); } },
+	const choice = (task, icon) => h("button", { class: "choice", type: "button", onclick: () => { S.task = task; S.step = 0; S.mic = false; render(); } },
 		h("strong", {}, `${icon} ${t(`flash.task.${task}`)}`), h("span", { class: "small muted" }, t(`flash.task.${task}.text`)));
 	return h("div", { class: "flasher" },
 		...support,
@@ -1368,6 +1369,20 @@ function radioView() {
 		h("span", { class: "small" }, ok ? t(`status.${r.status}`) : t("flash.radio.not_yet")),
 		...variantLines(r));
 	};
+	// Accessories, under the radios: the BT01 mic, when this site carries its firmware. It installs right here (its update
+	// mode or, once on RadioFoundry, plain USB), not through the radio's steps
+	const mic = !S.fakeRadio && (S.task === "install" || S.task === "update") ? S.data.site?.mic : null;
+	if (mic && S.mic) {
+		S.forward(null);
+		return panel(t("flash.mic.title"), micInstaller({ t, build: mic.build, urls: mic.files.map((f) => ROOT + f) }),
+			h("p", {}, button(t("flash.mic.back"), () => { S.mic = false; render(); }, { quiet: true })));
+	}
+	const accessories = mic ? [h("h3", { class: "accessories" }, t("flash.mic.section")),
+		h("div", { class: "choice-grid" }, h("button", { class: "choice", type: "button",
+			onclick: () => { S.mic = true; render(); app.scrollIntoView({ behavior: "smooth", block: "start" }); } },
+		h("img", { src: ROOT + mic.image, alt: "" }), h("strong", {}, t("flash.mic.name")),
+		h("span", { class: "small muted" }, t("flash.mic.kind")),
+		h("span", { class: "small" }, t("flash.mic.go", { build: mic.build }))))] : [];
 	const list = h("div", { class: "choice-grid" }, S.data.radios.flatMap((r) => [card(r, null), ...(r.looks || []).map((lk) => card(r, lk))]));
 	const detect = button(t("flash.radio.detect"), async () => {
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
@@ -1420,7 +1435,7 @@ function radioView() {
 	}, { quiet: true });
 	const status = h("div");
 	S.forward(null);	// picking a radio is the step's action
-	return panel(t("flash.radio.title"), list,
+	return panel(t("flash.radio.title"), list, ...accessories,
 		S.task === "help" ? null : h("p", { class: "small muted detect" }, t("flash.radio.detect_hint"), " ", detect), status);
 }
 

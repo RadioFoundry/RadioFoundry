@@ -40,5 +40,20 @@ class Release(unittest.TestCase):
 					 ' · <a href="https://github.com/o/r/releases">Changelog</a>')
 
 
+class MicFiles(unittest.TestCase):
+	def test_newest_whole_beta(self):
+		"""The BT01 mic's files: the highest beta with all three; Alpha builds and a part of a set don't count."""
+		with tempfile.TemporaryDirectory() as d:
+			self.assertIsNone(repo.bt01_files(d))
+			for name in ("alpha89.spi", "alpha89.CDI", "alpha89.CDD", "beta9.spi", "beta9.CDI", "beta9.CDD",
+				     "beta10.spi", "beta10.CDI", "beta10.CDD", "beta11.spi", "beta11.CDD"):
+				with open(os.path.join(d, "BT01_RF_" + name), "wb") as f:
+					f.write(name.encode())
+			mic = repo.bt01_files(d)
+			self.assertEqual(mic["build"], "Beta 10")
+			self.assertEqual([f["name"] for f in mic["files"]], ["BT01_RF_beta10" + e for e in (".spi", ".CDI", ".CDD")])
+			self.assertEqual(mic["files"][0]["size"], len("beta10.spi"))
+
+
 if __name__ == "__main__":
 	unittest.main()

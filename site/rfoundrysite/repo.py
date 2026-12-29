@@ -6,6 +6,7 @@ a source changes, the next build shows it (docs/dev/website.md "Sources").
 """
 import concurrent.futures
 import glob
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,25 @@ def path(*parts):
 def read(rel):
 	with open(path(rel), encoding="utf-8") as f:
 		return f.read()
+
+
+def bt01_files(folder=None):
+	"""The newest BT01 mic build in the tree (mic/bt01/beta): BT01_RF_beta<N>.spi with its .CDI and .CDD, the three files
+	AnyTone's updater reads, as {"build": "Beta 2", "files": [{name, path, size, sha256}]}; None without one."""
+	best = None
+	for spi in glob.glob(os.path.join(folder or path("mic", "bt01", "beta"), "BT01_RF_beta*.spi")):
+		m = re.match(r"BT01_RF_beta(\d+)$", os.path.basename(spi)[:-4])
+		paths = [spi[:-4] + ext for ext in (".spi", ".CDI", ".CDD")]
+		if m and all(os.path.isfile(p) for p in paths) and (best is None or int(m.group(1)) > best[0]):
+			best = (int(m.group(1)), paths)
+	if best is None:
+		return None
+	files = []
+	for p in best[1]:
+		with open(p, "rb") as f:
+			data = f.read()
+		files.append({"name": os.path.basename(p), "path": p, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+	return {"build": "Beta %d" % best[0], "files": files}
 
 
 def git(*args, default=""):

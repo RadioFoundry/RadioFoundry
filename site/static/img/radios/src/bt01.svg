@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The AnyTone BT01 Bluetooth speaker microphone (62 x 109 mm), front, running RadioFoundry's mic firmware: the two
+     light windows and grille over a 2.2" portrait color screen, the green key / up-down rocker / red key row, the
+     speaker slot, the 3 x 4 keypad, the three round keys on top and the rubber grips (PTT on the left). A drawing, not
+     a photo -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 800">
+<defs>
+<linearGradient id="bt-body" x1="0" x2="1"><stop offset="0" stop-color="#121314"/><stop offset=".1" stop-color="#25282b"/><stop offset=".9" stop-color="#222528"/><stop offset="1" stop-color="#101112"/></linearGradient>
+<linearGradient id="bt-face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#202224"/><stop offset="1" stop-color="#181a1b"/></linearGradient>
+<linearGradient id="bt-key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34383b"/><stop offset="1" stop-color="#16181a"/></linearGradient>
+<linearGradient id="bt-grip" x1="0" x2="1"><stop offset="0" stop-color="#0e0f10"/><stop offset="1" stop-color="#26292b"/></linearGradient>
+</defs>
+<!-- the three round keys on top -->
+<g fill="#1b1d1f" stroke="#000" stroke-width="2">
+<rect x="78" y="30" width="92" height="30" rx="15"/><rect x="174" y="26" width="92" height="34" rx="17"/><rect x="270" y="30" width="92" height="30" rx="15"/>
+</g>
+<!-- rubber grips: the PTT side on the left, the other on the right -->
+<rect x="20" y="140" width="34" height="440" rx="14" fill="url(#bt-grip)" stroke="#000" stroke-width="2"/>
+<g stroke="#000" stroke-opacity=".7" stroke-width="2"><path d="M24 200h26M24 230h26M24 260h26M24 290h26M24 320h26M24 350h26"/></g>
+<rect x="386" y="150" width="34" height="420" rx="14" fill="url(#bt-grip)" stroke="#000" stroke-width="2" transform="matrix(-1 0 0 1 806 0)"/>
+<!-- the body and its raised face -->
+<rect x="40" y="44" width="360" height="740" rx="44" fill="url(#bt-body)" stroke="#000" stroke-width="3"/>
+<rect x="60" y="62" width="320" height="702" rx="30" fill="url(#bt-face)" stroke="#000" stroke-opacity=".8" stroke-width="2"/>
+<rect x="66" y="68" width="308" height="690" rx="26" fill="none" stroke="#fff" stroke-opacity=".05" stroke-width="2"/>
+<!-- light windows and the grille between them -->
+<rect x="146" y="78" width="40" height="18" rx="9" fill="#cfe0f7" stroke="#000" stroke-width="1.5"/>
+<rect x="254" y="78" width="40" height="18" rx="9" fill="#cfe0f7" stroke="#000" stroke-width="1.5"/>
+<g stroke="#0a0b0c" stroke-width="4" stroke-linecap="round"><path d="M202 82h36M202 92h36"/></g>
+<!-- the screen bezel and the screen, 240 x 320 as the mic firmware draws it -->
+<rect x="74" y="108" width="292" height="376" rx="8" fill="#0b0c0d" stroke="#2e3235" stroke-width="3"/>
+<g transform="translate(88 120) scale(1.1)" font-family="'JetBrains Mono','DejaVu Sans Mono',Consolas,monospace">
+<rect width="240" height="320" fill="#000"/>
+<rect x="4" y="3" width="44" height="18" rx="9" fill="#3a3d40"/><text x="26" y="16" font-size="12" font-weight="bold" fill="#e8e8e8" text-anchor="middle">IDLE</text>
+<text x="104" y="17" font-size="13" font-weight="bold" fill="#fff">FM</text>
+<text x="236" y="17" font-size="13" fill="#fff" text-anchor="end">01:11</text>
+<text x="4" y="44" font-size="12" fill="#fff">Metro PD</text><text x="236" y="44" font-size="12" fill="#fff" text-anchor="end">Ch 1</text>
+<text x="4" y="80" font-size="25" fill="#fff">Dispatch</text>
+<text x="4" y="116" font-size="25" fill="#fff">460.275</text><text x="170" y="116" font-size="16" fill="#9aa0a6">MHz</text>
+<text x="4" y="142" font-size="12" fill="#c9cdd1">12.5k  Low  Analog</text>
+<path d="M0 158h240" stroke="#555" stroke-width="1.5"/>
+<text x="4" y="186" font-size="16" fill="#fff">A  Tac 2</text>
+<text x="34" y="206" font-size="12" fill="#c9cdd1">460.325 MHz</text>
+<rect y="298" width="240" height="22" fill="#1a1c1e"/>
+<text x="4" y="314" font-size="13" fill="#5fd068">Menu</text><text x="120" y="314" font-size="12" fill="#c9cdd1" text-anchor="middle">13.8 V</text><text x="236" y="314" font-size="13" fill="#e5534b" text-anchor="end">Exit</text>
+</g>
+<!-- the key row: green key, the up/down rocker, red key -->
+<g fill="url(#bt-key)" stroke="#000" stroke-width="2">
+<rect x="82" y="502" width="70" height="46" rx="10"/>
+<rect x="164" y="502" width="112" height="46" rx="10"/>
+<rect x="288" y="502" width="70" height="46" rx="10"/>
+</g>
+<path d="M220 506v38" stroke="#000" stroke-width="3"/>
+<path d="M103 525h28" stroke="#4cc26a" stroke-width="5" stroke-linecap="round"/>
+<path d="M305 525h12M323 525h12" stroke="#e0403a" stroke-width="5" stroke-linecap="round"/>
+<path d="M192 514l12 18h-24z M248 532l12 -18h-24z" fill="#e6e8ea"/>
+<!-- the speaker slot -->
+<rect x="100" y="562" width="240" height="22" rx="11" fill="#0d0e0f" stroke="#2a2d30" stroke-width="2"/>
+<path d="M112 573h216" stroke="#26292c" stroke-width="3" stroke-linecap="round"/>
+<!-- the 3 x 4 keypad -->
+<g fill="url(#bt-key)" stroke="#000" stroke-width="2">
+<rect x="82" y="598" width="62" height="46" rx="11"/><rect x="152" y="598" width="62" height="46" rx="11"/><rect x="222" y="598" width="62" height="46" rx="11"/><rect x="292" y="598" width="62" height="46" rx="11"/>
+<rect x="82" y="652" width="62" height="46" rx="11"/><rect x="152" y="652" width="62" height="46" rx="11"/><rect x="222" y="652" width="62" height="46" rx="11"/><rect x="292" y="652" width="62" height="46" rx="11"/>
+<rect x="82" y="706" width="62" height="46" rx="11"/><rect x="152" y="706" width="62" height="46" rx="11"/><rect x="222" y="706" width="62" height="46" rx="11"/><rect x="292" y="706" width="62" height="46" rx="11"/>
+</g>
+<g font-family="Helvetica,Arial,sans-serif" fill="#f0f1f2" font-style="italic">
+<g font-size="22" font-weight="bold">
+<text x="92" y="629">1</text><text x="162" y="629">2</text><text x="232" y="629">3</text><text x="304" y="631">*</text>
+<text x="92" y="683">4</text><text x="162" y="683">5</text><text x="232" y="683">6</text><text x="302" y="683">0</text>
+<text x="92" y="737">7</text><text x="162" y="737">8</text><text x="232" y="737">9</text><text x="302" y="737">#</text>
+</g>
+<g font-size="10" font-weight="bold">
+<text x="110" y="628">I&lt;</text><text x="180" y="628">ABC</text><text x="250" y="628">DEF</text><text x="322" y="628">␣</text>
+<text x="110" y="682">GHI</text><text x="180" y="682">JKL</text><text x="250" y="682">MNO</text><text x="322" y="683" font-size="14">+</text>
+<text x="110" y="736">PQRS</text><text x="180" y="736">TUV</text><text x="250" y="736">WXYZ</text><text x="322" y="736" font-size="13">↑</text>
+</g>
+</g>
+</svg>

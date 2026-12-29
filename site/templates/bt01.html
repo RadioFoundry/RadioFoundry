@@ -1,0 +1,69 @@
+<section class="wrap section page-head">
+	<h1>{{t bt01.title}}</h1>
+	<p>{{{ badge }}}</p>
+	<p class="lead">{{t bt01.lead}}</p>
+</section>
+<section class="wrap section">
+	<div class="cards">
+		<article class="card">
+			<img src="{{root}}static/img/radios/bt01.svg" alt="" width="230" loading="lazy">
+		</article>
+		<article class="card">
+			<h2>{{t bt01.what_title}}</h2>
+			<ul>
+				<li>{{t bt01.what_home}}</li>
+				<li>{{t bt01.what_keys}}</li>
+				<li>{{t bt01.what_menu}}</li>
+				<li>{{t bt01.what_power}}</li>
+				<li>{{t bt01.what_update}}</li>
+			</ul>
+			<p class="small">{{t bt01.needs}}</p>
+		</article>
+	</div>
+</section>
+<section class="wrap section" id="web-install">
+	<h2>{{t bt01.web.title}}</h2>
+	<p>{{t bt01.web.lead}}</p>
+	<div id="bt01-install" data-files="{{ files_json }}">
+		<ol>
+			<li>{{t bt01.web.step_running}}</li>
+			<li>{{t bt01.web.step_stock}}</li>
+			<li>{{t bt01.web.step3}}</li>
+		</ol>
+		<p><button type="button" class="btn" id="bt01-go">{{t bt01.web.button}} {{ build }}</button>
+		<a href="#" id="bt01-all" class="small">{{t bt01.web.all_link}}</a></p>
+		<p class="small">{{t bt01.web.log_text}} <button type="button" class="btn btn-quiet" id="bt01-log">{{t bt01.web.log_button}}</button></p>
+		<progress id="bt01-bar" hidden value="0" max="1"></progress>
+		<div id="bt01-status" role="status" aria-live="polite" hidden></div>
+		<details>
+			<summary>{{t bt01.web.other_title}}</summary>
+			<p class="small">{{t bt01.web.other_text}}</p>
+			<input type="file" id="bt01-files" multiple accept=".spi,.CDI,.CDD,.cdi,.cdd">
+		</details>
+		<p class="small muted">{{t bt01.web.browsers}}</p>
+	</div>
+</section>
+<section class="wrap section" id="download">
+	<h2>{{t bt01.files_title}} — {{ build }}</h2>
+	<p>{{t bt01.files_text}}</p>
+	<div class="table-wrap">
+		<table class="data">
+			<thead><tr><th scope="col">{{t bt01.col_file}}</th><th scope="col">{{t bt01.col_size}}</th><th scope="col">SHA-256</th></tr></thead>
+			<tbody>{{{ rows }}}</tbody>
+		</table>
+	</div>
+</section>
+<section class="wrap section" id="install">
+	<h2>{{t bt01.install_title}}</h2>
+	<ol>
+		<li>{{t bt01.step1}}</li>
+		<li>{{t bt01.step2}}</li>
+		<li>{{t bt01.step3}}</li>
+		<li>{{t bt01.step4}}</li>
+		<li>{{t bt01.step5}}</li>
+		<li>{{t bt01.step6}}</li>
+	</ol>
+	<p>{{t bt01.later}}</p>
+	<p>{{t bt01.back}}</p>
+	<p>{{t bt01.report}}</p>
+</section>

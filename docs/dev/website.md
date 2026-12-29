@@ -102,6 +102,7 @@ Nothing on the site is copied by hand. Each page reads its source at build time:
 | Flash layout, codec profiles, stock files, key hashes | The board registry (`tools/rfoundry/rfoundry/registry.json`, read through `boards.py`) and `stockfw.py`, exported to `data/flash-boards.json` |
 | Documentation | Every Markdown file under `docs/` |
 | Support FAQ (`/support/faq.html`) | `site/faq/<code>.md`: each `## ` line a question, the Markdown under it the answer; a language without its file shows `en.md`. The Support page itself is `site/templates/support.html`, its download `static/js/supportpage.js` ([support-info.md](../spec/support-info.md)) |
+| The BT01 mic's page, its card and the Install page's Accessories | The newest `BT01_RF_beta<N>` set in `mic/bt01/beta` (`repo.bt01_files`); without one the site has none of them |
 | Firmware images | Release manifests and images (`--firmware`; the workflow downloads the newest release) |
 
 The build fails when a source doesn't parse, and warns (an error with `--strict`) when a feature has no row in the
