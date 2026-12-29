@@ -30,6 +30,7 @@ zone's duplex DMR channel, receiving the outbound and transmitting on --split-tx
 channel on --dmr-freq, another frequency); --dmr-cc is the channel's color code. Every call goes to the channel's
 talk group, which the radio always listens to.
 A call to a group the channel doesn't listen to is heard but never played: no voice counted, never the last call."""
+import contextlib
 import json
 import time
 import warnings
@@ -357,7 +358,11 @@ def _run_change(radio, bench, pytestconfig, radio_ts, change, leave=None, monito
                 "call.rx_end_term", "call.rx_end_sync", "call.rx_end_fade"]
         latch = _hear_all(radio, monitor or not listened)
         try:
-            with bench.lease():
+            v = radio.view(["dmr"])     # without a vocoder the call and its bursts are still checked, not the voice
+            copy = (radio.voice_copy() if v.get("dmr.codec") == "1" or v.get("dmr.modem_voice") == "1" else
+                    contextlib.nullcontext())
+            with copy as played, bench.lease():
+                keys += [played, "voice.rx_repeats", "voice.rx_bad"] if played else []
                 job, t0 = _send_outbound(radio, bench, freq, cc, seconds, voice)
                 if leave:
                     leave(radio)
@@ -389,9 +394,21 @@ def _run_change(radio, bench, pytestconfig, radio_ts, change, leave=None, monito
             skip("bench", "the bench board can't push voice on an outbound (unsupported)")
         raise AssertionError(f"the bench job ended with {job.returncode}: {text[-400:]}")
     d = counter_deltas(before, after, keys)
+    if played:
+        d["played"] = d.pop(played) - (d["voice.rx_bad"] if played == "voice.rx_in" else 0)
     print(f"after the change: {d}; joined {'%.2f s' % joined if joined is not None else 'never'}; "
           f"{left:.0f} bursts left")
     return d, joined, left, calls, _records(job)
+
+
+def _voice_played(d):
+    """The voice of the bursts counted came out of the decoder (Radio.voice_copy): a call can be shown and its bursts
+    counted while the speaker stays silent. A frame that repeats the one before is no voice. Not checked in firmware
+    without a vocoder"""
+    if "played" not in d:
+        return
+    want, new = d["call.rx_voice_bursts"] * 3, d["played"] - d["voice.rx_repeats"]
+    assert new >= 0.8 * want - 6, f"{new} new voice frames played of the {want} in the bursts heard: {d}"
 
 
 def _joins(d):
@@ -405,6 +422,7 @@ def _rejoined(d, joined, left):
     superframes' margin, 24 bursts or 1.44 s, about JOIN_S: the bursts lost before the join)."""
     assert joined is not None and joined <= JOIN_S, f"joined {joined} s after the change: {d}"
     assert _joins(d) == 1 and d["call.rx_voice_bursts"] >= left - 24, (d, round(left))
+    _voice_played(d)
 
 
 def _other_channel(pytestconfig):
@@ -493,6 +511,7 @@ def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig):
     assert seen_at and seen_at[0] <= JOIN_S, f"TS2's talker shown {seen_at} s after the change: {shown}"
     assert d["call.rx_late_entries"] == 1 and d["call.rx_calls_resumed"] == 0, d
     assert d["call.rx_voice_bursts"] >= left - 24, (d, round(left))
+    _voice_played(d)
 
 
 @_marked
@@ -538,6 +557,7 @@ def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig):
     assert set(shown) == {str(SRC[1])}, f"the radio showed another call than TS1's: {shown}"
     assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the toggle ended the call: {d}"
     assert d["call.rx_voice_bursts"] >= left - 6, (d, round(left))
+    _voice_played(d)
 
 
 @_marked

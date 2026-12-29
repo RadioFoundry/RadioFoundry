@@ -1197,20 +1197,27 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 
 	TR_WHAT('n');
 	bool held = false;
+	uint32_t held_slot = s.le_burst_slot;
 	bool next = s.le_active && i == (s.le_last_index + 1) % 6;
 
-	if (!s.le_active || elapsed(now, s.le_last_ms, true, fade_ms())) {
+	if (!s.le_active || elapsed(now, s.le_last_ms, true, fade_ms()) ||
+	    (s.cfg.listen.both_ts && ts_known(b) && s.le_ts == 0 && (s.le_burst_slot == 0 || MODEM_CACH_TICKS))) {
+		// ... or no telling whether the burst before was on this slot. A count made from the CACHs places none
 		le_reset();
 		next = false;
 		s.le_active = true;
 		s.le_ts = b->ts;
-	} else if (b->ts != s.le_ts && s.cfg.listen.both_ts && ts_known(b)) {
+	} else if (s.cfg.listen.both_ts && ts_known(b) &&
+		   (s.le_ts != 0 ? b->ts != s.le_ts : ((slot - s.le_burst_slot) & 1u) != 0)) {
 		return;	// both slots heard: the slot counted first, so a pair or a held burst never spans the two calls
 	} else if (next) {
 		s.le_pair = true;
 		held = s.le_held;
 	}
 	s.le_held = false;
+	if (s.le_ts == 0 && ts_known(b))
+		s.le_ts = s.le_burst.ts = b->ts;	// joined before the modem numbered the slots: both on this one
+	s.le_burst_slot = slot;
 	s.le_last_index = i;
 	s.le_last_ms = now;
 #if CONFIG_DMR_TRUNK
@@ -1248,7 +1255,6 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 	if (!s.le_pair) {
 		s.le_burst = *b;
 		memcpy(s.le_burst.lc, lc, DMR_LC_BYTES);
-		s.le_burst_slot = slot;
 		s.le_held = true;
 		s.rx_presumed = presumed;
 		return;
@@ -1259,7 +1265,7 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 	TR_WHAT('o');
 	if (s.rx == RXC_PLAY) {
 		if (held)
-			rx_play(&s.le_burst, now, s.le_burst_slot);
+			rx_play(&s.le_burst, now, held_slot);
 		rx_play(b, now, slot);
 	}
 #if DMR_RX_TRACE
@@ -2647,6 +2653,7 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		}
 		break;
 	case DMR_EV_SYNC_LOST:
+		s.le_burst_slot = 0;	// a restart can move the slot counter to the other slot: it places nothing before it
 		if (!transmitting()) {
 			bool cut = s.rx != RXC_NONE;
 			bool at_start = cut && !s.rx_voice_heard;
@@ -2743,7 +2750,7 @@ static void modem_apply(void)
 
 static void view_update(uint32_t now);
 
-void dmr_call_moved(void)
+static void call_moved(void)
 {
 	// The call heard there ends now, in the view too: the same color code and slot here aren't that call
 	rx_end(s.now);
@@ -2754,6 +2761,14 @@ void dmr_call_moved(void)
 	s.slc_n = dmr_call_short_lc(&slc, &bad);
 	le_reset();	// nor is a burst held there the first half of a pair here
 	view_update(s.now);
+}
+
+void dmr_call_moved(void)
+{
+	// Bursts still in the queue were heard there too
+	for (uint8_t i = evq_tail; i != __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE); i++)
+		evq[i & (DMR_CALL_EVQ_DEPTH - 1)].has_burst = false;
+	call_moved();
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
@@ -2783,7 +2798,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 		if (s.tx != TX_NONE)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
-		dmr_call_moved();
+		call_moved();
 		s.rpt_seen = s.rpt_bursts = s.rpt_other = false;
 		s.rpt_data_seen = false;
 		s.dmo_own_data_seen = false;
@@ -2818,7 +2833,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			(silenced && !rf_change);
 	if (narrowed) {
 		rx_end(s.now);
-		dmr_call_moved();	// not heard any more: voice with no LC now is another call's
+		call_moved();	// not heard any more: voice with no LC now is another call's
 	}
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
@@ -2856,6 +2871,7 @@ bool dmr_call_start(void)
 	if (s.running)
 		return true;
 	evq_reset();
+	le_reset();	// the slot count starts over
 	modem_config(&mc);
 	if (!s.modem->start(&mc, on_event, NULL))
 		return false;

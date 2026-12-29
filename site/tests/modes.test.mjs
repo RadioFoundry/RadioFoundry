@@ -1004,3 +1004,12 @@ test("liveSystemFields: the identity as typed over the stored fields", () => {
 	assert.equal(p25System.noTx(live({ "sys.sysid": "00a", "sys.wacn": "" })), true);
 	assert.equal(p25System.noTx(live({ "sys.wacn": "" })), false);
 });
+
+test("Systems tab: a radio that runs no mode with systems gets the tab, with no Add and the reason", () => {
+	const m = empty();
+	const h = (tag, attrs, ...children) => ({ tag, attrs, children });
+	const labels = [];
+	const page = systemsTab({ model: m, t: (key) => key, h, button: (text) => (labels.push(text), h("button")) }, "FM,DMR");
+	assert.deepEqual(labels, []);
+	assert.ok(page.children.some((part) => part?.children?.[0] === "editor.modes.none_offered"));
+});

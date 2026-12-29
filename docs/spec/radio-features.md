@@ -982,7 +982,7 @@ transmission (red), a stuck PTT line, a TX deny and a repeater wake-up always wi
 transmission. The pattern is taken from the clock (`now` modulo the interval, from the start of the first flash).
 While either setting is on, `outputs()` runs on every tick, as during a deny flash; with both off nothing is added. A board whose `led` does nothing
 (no status LED) shows nothing. Stored in `settings_t.led_scan_pulse` and `led_heartbeat` (appended after `aes_mi_res`, settings-store.md
-3; an older record reads 0 = off). Debug link settings 40 and 41. Host test `radioCoreTest` `test_led_blink`. On a radio with `CAP_LED_SCAN_FLASH` the board's own scan flash (above) shows during a zone or VFO scan and these two show when it doesn't.
+3; an older record reads 0 = off). Debug link settings 41 and 42. Host test `radioCoreTest` `test_led_blink`. On a radio with `CAP_LED_SCAN_FLASH` the board's own scan flash (above) shows during a zone or VFO scan and these two show when it doesn't.
 
 The green state before the timed signals also goes to the board as `hal_radio_t.rx_open` (optional, sent on change):
 receive audio from a signal is open, P25, NXDN and YSF calls included. A board whose own noise reaches the audio only with

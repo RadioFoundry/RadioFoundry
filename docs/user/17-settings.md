@@ -296,7 +296,8 @@ focus starts on "No, keep settings". Focus "Yes, reset" and press **OK**.
 <img src="../ux/screens/160x120i5/factory_reset.png" width="200" alt="Factory reset confirmation">
 
 The reset puts every setting back to its default (brightness, radio settings, the privacy key, the channel
-position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay.
+position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay,
+except the APRS destination in the codeplug, which goes back to the default.
 
 ## P25 test
 

@@ -242,7 +242,8 @@ port's `direct_slot` in direct mode (0 unless a chip wants 3). A start field of 
 DMR_CALL_SLOT goes out after that answer: the chip refuses a second one sent sooner, which would fail the start.
 
 A field of the start the chip refuses gets one more start, from the poll. The chip answers the start and a new
-configuration with `ACK_MESSAGE` 0x01 (measured). Later than a second after either, 0x01 means the chip restarted and
+configuration with `ACK_MESSAGE` 0x01 (measured). Later than a second after either (a start counts from the first poll
+or packet after it: the first start waits out the boot), 0x01 means the chip restarted and
 lost what the start set: the start runs again and any transmission is refused (`chip_restarts`).
 
 Reports with IDs the engine doesn't use (DMR_CALLED_ID, DMR_OWN_ID, DMR_EMB) are walked past. An ID the length table
@@ -598,7 +599,7 @@ resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
 
 | Mode | Used by | Receive | Transmit |
 | --- | --- | --- | --- |
-| `HAL_VF_RELAY` | the hotspot, for its session | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
+| `HAL_VF_RELAY` | the hotspot, for its session; a test's voice copy (debug link setting 40, [debuglink.md](debuglink.md)) | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
 | `HAL_VF_CODEC` | a channel with privacy or an AES key (`radio_sm`) | 0x0C: the frames go into the voice bursts, and the decoder plays only what `play_frame` gives it | 0x50: the encoder's frames come to the MCU (`rec_frame`), and the queued bursts' frames go to the modulator |
 | `HAL_VF_OFF` | everything else | 0 | 0 |
 
@@ -774,7 +775,7 @@ the board restarts the chip when they stop.
 | The PCM stream closed (a mode or channel change, a trunked call changing phase) | Ends a stream fault, so a chip that answers everything else is not restarted in the next mode. The fault it took the place of comes back, a silent one included. A fault soon after keeps the restart time the ended one had |
 | A request the board waited on outside DMR (analog mode, a codec write: `sct_dmr_board_answer`), answered or not | An answer or a miss as above: in analog mode the engine sends nothing |
 | 3 misses in a row (`SCT_HEALTH_MISSES`) | Silent fault |
-| The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll after the start) | Mode fault at once |
+| The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll or packet after the start) | Mode fault at once |
 | A restart's boot failed | Boot fault |
 | The receive tap's request answered in full (section 8.1) | An answer |
 | A tap request lost, refused or answered with a stalled fill pointer | One miss: in FM the tap's reads are the only requests, and a chip that answers reads but no longer samples is restarted too |
