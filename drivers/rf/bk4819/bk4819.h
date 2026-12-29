@@ -16,18 +16,8 @@
 #include <stdbool.h>
 #include "rf/bk48xx/bk48xx_io.h"
 
-// Optional board overrides for a superhet BK4819 main chip (0 / NULL = driver default)
-typedef struct {
-	const bk48xx_regval_t *post_init;	// extra writes after bk4819_init_main's default sequence
-	uint16_t tx_dev_plain;			// 0x40 in FM TX without sub-audio (0 = BK4819_TX_DEV_PLAIN)
-	uint16_t tx_dev_ctcss;			// 0x40 in FM TX with CTCSS/DCS (0 = BK4819_TX_DEV_CTCSS)
-	uint16_t tx_dev_dtmf;			// 0x40 while DTMF sends (0 = BK4819_TX_DEV_DTMF)
-	uint8_t post_init_n;
-} bk4819_cfg_t;
-
 typedef struct {
 	bk48xx_io_t io;		// shared BK48xx register state: bus, frequency, 0x30 state, idle word
-	const bk4819_cfg_t *cfg;	// NULL = driver defaults
 	uint16_t af_gain;	// last 0x48 value
 	uint16_t gpio;		// last 0x33 value
 	uint16_t saved_27, saved_48;	// what DMR replaced, for bk4819_dmr_rx_end()
@@ -117,7 +107,6 @@ uint16_t bk4819_pa_reg(uint8_t level);
 // --- Register access (one frame each, inside the critical section) ---
 
 void bk4819_attach(bk4819_t *dev, rfbus_t *bus, bool lo);
-void bk4819_set_cfg(bk4819_t *dev, const bk4819_cfg_t *cfg);
 // Write that also keeps the state, AF gain and GPIO shadows: every write of 0x30, 0x48 and 0x33 goes through it
 void bk4819_write(bk4819_t *dev, uint8_t reg, uint16_t val);
 void bk4819_set_freq(bk4819_t *dev, uint32_t hz);

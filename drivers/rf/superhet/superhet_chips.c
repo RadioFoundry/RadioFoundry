@@ -50,9 +50,6 @@ static void init_main(superhet_chips_t *c)
 #if RFOUNDRY_RF_BK4819
 	if (c->main_kind == SUPERHET_CHIP_BK4819) {
 		bk4819_attach(&c->m.bk, c->cfg->bus_main, false);
-		if (c->cfg->bk_cfg != NULL) {
-			bk4819_set_cfg(&c->m.bk, c->cfg->bk_cfg);
-		}
 		bk4819_init_main(&c->m.bk);
 		bk4819_write(&c->m.bk, BK4819_REG_PA, BK4819_PA_MAX);	// once, never changed: the PA is outside the chip
 		c->main = (superhet_main_t){ &bk4819_superhet_main, &c->m.bk };

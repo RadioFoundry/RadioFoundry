@@ -172,6 +172,22 @@ void bk48xx_init(bk48xx_t *dev)
 	dev->freq_10hz = c->park_10hz;
 }
 
+static void write_mode_table(bk48xx_t *dev, const regval_t *t, uint8_t n, uint16_t af, uint16_t vol, uint16_t dc)
+{
+	for (uint8_t i = 0; i < n; i++) {
+		uint8_t reg = t[i].reg;
+		uint16_t val = t[i].val;
+		if (reg == BK48XX_REG_AF && val != 0u && af != 0u) {
+			val = af;
+		} else if (reg == BK48XX_REG_VOLUME && vol != 0u) {
+			val = vol;
+		} else if (reg == BK48XX_REG_DC_FILTER && dc != 0u) {
+			val = dc;
+		}
+		bk48xx_write(dev, reg, val);
+	}
+}
+
 void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t mode)
 {
 	const bk48xx_setup_t *s = dev->setup;
@@ -182,32 +198,14 @@ void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t mode)
 	bk48xx_set_air(dev, BK48XX_AIR_OFF);	// nor all of the air words' registers
 	if (mode == BK48XX_MODE_DMR) {
 		if (c->dmr != NULL) {
-			for (size_t i = 0; i < c->dmr_n; i++) {
-				uint8_t reg = c->dmr[i].reg;
-				uint16_t val = c->dmr[i].val;
-				if (reg == BK48XX_REG_AF && val != 0u && s->dmr_af != 0u) {
-					val = s->dmr_af;
-				} else if (reg == BK48XX_REG_VOLUME && s->dmr_vol != 0u) {
-					val = s->dmr_vol;
-				} else if (reg == BK48XX_REG_DC_FILTER && s->dmr_dc != 0u) {
-					val = s->dmr_dc;
-				}
-				bk48xx_write(dev, reg, val);
-			}
+			write_mode_table(dev, c->dmr, c->dmr_n, s->dmr_af, s->dmr_vol, s->dmr_dc);
 			write_table(dev, s->dmr_extra, s->dmr_extra_n);
 		}
 		// An FM channel's receive tone would stay in 0x51, and its bit 15 also turns the chip's sub-audio
 		// transmitter on: that tone on the 4FSK leaves every DMR burst undecodable
 		bk48xx_set_rx_tone(dev, BK48XX_TONE_NONE, 0);
 	} else {
-		for (size_t i = 0; i < c->fm_n; i++) {
-			uint8_t reg = c->fm[i].reg;
-			uint16_t val = c->fm[i].val;
-			if (reg == BK48XX_REG_AF && val != 0u && s->fm_af != 0u) {
-				val = s->fm_af;
-			}
-			bk48xx_write(dev, reg, val);
-		}
+		write_mode_table(dev, c->fm, c->fm_n, s->fm_af, 0u, 0u);
 		write_table(dev, s->fm_extra, s->fm_extra_n);
 	}
 	rx_gain_apply(dev);
@@ -271,47 +269,41 @@ static uint8_t detect_fallback(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t
 	return n;
 }
 
-uint8_t bk48xx_detect(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *const *v, uint8_t n, uint32_t hz,
-		      uint32_t timeout_ms)
+static uint8_t detect_loop(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *const *v, const bk48xx_part_t *parts,
+			   uint8_t n, uint32_t hz, uint32_t timeout_ms)
 {
 	for (uint8_t i = 0; i < n; i++) {
-		if (!detect_try(dev, bus, v[i], hz, timeout_ms)) {
+		const bk48xx_setup_t *si = v != NULL ? v[i] : parts[i].setup;
+		if (!detect_try(dev, bus, si, hz, timeout_ms)) {
 			continue;
 		}
 		// A later set-up can lock a section an earlier one is right for: an earlier one that was only slow gets a
 		// longer wait before the later one is taken
 		for (uint8_t j = 0; j < i; j++) {
-			if (detect_try(dev, bus, v[j], hz, BK48XX_DETECT_RETRY * timeout_ms)) {
+			const bk48xx_setup_t *sj = v != NULL ? v[j] : parts[j].setup;
+			if (detect_try(dev, bus, sj, hz, BK48XX_DETECT_RETRY * timeout_ms)) {
 				return j;
 			}
 		}
-		if (i > 0 && !detect_try(dev, bus, v[i], hz, timeout_ms)) {
+		if (i > 0 && !detect_try(dev, bus, si, hz, timeout_ms)) {
 			break;		// locked once, not again: neither is trusted
 		}
 		return i;
 	}
-	return detect_fallback(dev, bus, v[0], n);
+	return detect_fallback(dev, bus, v != NULL ? v[0] : parts[0].setup, n);
+}
+
+uint8_t bk48xx_detect(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *const *v, uint8_t n, uint32_t hz,
+		      uint32_t timeout_ms)
+{
+	return detect_loop(dev, bus, v, NULL, n, hz, timeout_ms);
 }
 
 uint8_t bk48xx_detect_id(bk48xx_t *dev, rfbus_t *bus, uint16_t id, const bk48xx_part_t *parts, uint8_t n,
 			 uint32_t hz, uint32_t timeout_ms)
 {
 	if (id == 0x0000u || id == 0xFFFFu) {
-		for (uint8_t i = 0; i < n; i++) {
-			if (!detect_try(dev, bus, parts[i].setup, hz, timeout_ms)) {
-				continue;
-			}
-			for (uint8_t j = 0; j < i; j++) {
-				if (detect_try(dev, bus, parts[j].setup, hz, BK48XX_DETECT_RETRY * timeout_ms)) {
-					return j;
-				}
-			}
-			if (i > 0 && !detect_try(dev, bus, parts[i].setup, hz, timeout_ms)) {
-				break;
-			}
-			return i;
-		}
-		return detect_fallback(dev, bus, parts[0].setup, n);
+		return detect_loop(dev, bus, NULL, parts, n, hz, timeout_ms);
 	}
 	for (uint8_t i = 0; i < n; i++) {
 		if (parts[i].id == id) {

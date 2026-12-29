@@ -60,7 +60,6 @@ uint16_t bk4819_pa_reg(uint8_t level)
 void bk4819_attach(bk4819_t *dev, rfbus_t *bus, bool lo)
 {
 	bk48xx_io_attach(&dev->io, bus, lo ? BK48XX_STATE_IDLE : BK4819_STATE_IDLE_MAIN);
-	dev->cfg = NULL;
 	dev->af_gain = 0xB3B3u;
 	dev->gpio = 0;
 	dev->saved_27 = 0;
@@ -72,11 +71,6 @@ void bk4819_attach(bk4819_t *dev, rfbus_t *bus, bool lo)
 	dev->tx_dcs = false;
 	dev->tail_on = false;
 	dev->mic_muted = false;
-}
-
-void bk4819_set_cfg(bk4819_t *dev, const bk4819_cfg_t *cfg)
-{
-	dev->cfg = cfg;
 }
 
 void bk4819_write(bk4819_t *dev, uint8_t reg, uint16_t val)
@@ -128,9 +122,6 @@ void bk4819_init_main(bk4819_t *dev)
 {
 	reset(dev);
 	write_table(dev, init_main_tail, sizeof(init_main_tail) / sizeof(init_main_tail[0]));
-	if (dev->cfg != NULL && dev->cfg->post_init != NULL) {
-		write_table(dev, dev->cfg->post_init, dev->cfg->post_init_n);
-	}
 	dev->io.idle = BK4819_STATE_IDLE_MAIN;
 	dev->io.freq_10hz = 0;
 }
@@ -300,40 +291,25 @@ bool bk4819_rx_tone_ok(bk4819_t *dev, bk48xx_tone_t type)
 	return type == BK48XX_TONE_NONE || bk4819_heard(dev, rd(dev, BK48XX_REG_CSS_STATUS), type);
 }
 
-static uint16_t tx_dev_plain(const bk4819_t *dev)
-{
-	return dev->cfg != NULL && dev->cfg->tx_dev_plain != 0 ? dev->cfg->tx_dev_plain : BK4819_TX_DEV_PLAIN;
-}
-
-static uint16_t tx_dev_ctcss(const bk4819_t *dev)
-{
-	return dev->cfg != NULL && dev->cfg->tx_dev_ctcss != 0 ? dev->cfg->tx_dev_ctcss : BK4819_TX_DEV_CTCSS;
-}
-
-static uint16_t tx_dev_dtmf(const bk4819_t *dev)
-{
-	return dev->cfg != NULL && dev->cfg->tx_dev_dtmf != 0 ? dev->cfg->tx_dev_dtmf : BK4819_TX_DEV_DTMF;
-}
-
 void bk4819_tx_prepare(bk4819_t *dev, bk48xx_tone_t type, uint16_t value)
 {
 	dev->tx_dcs = type == BK48XX_TONE_DCS || type == BK48XX_TONE_DCS_INV;
 	switch (type) {
 	case BK48XX_TONE_CTCSS:
-		bk4819_write(dev, 0x40, tx_dev_ctcss(dev));
+		bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, BK4819_SUBAUDIO_TX_CTCSS);
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, subaudio_ctcss_word(value, false));
 		break;
 	case BK48XX_TONE_DCS:
 	case BK48XX_TONE_DCS_INV:
 		// The stock order: deviation, rate, 0x51, then the code
-		bk4819_write(dev, 0x40, tx_dev_ctcss(dev));
+		bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, BK4819_DCS_RATE);
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, dcs_subaudio(type));
 		bk48xx_io_dcs_bus(dev->io.bus, value);
 		break;
 	default:
-		bk4819_write(dev, 0x40, tx_dev_plain(dev));
+		bk4819_write(dev, 0x40, BK4819_TX_DEV_PLAIN);
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, BK4819_SUBAUDIO_TX_NONE);
 		break;
 	}
@@ -401,7 +377,7 @@ void bk4819_dtmf_start(bk4819_t *dev, uint16_t low_hz, uint16_t high_hz)
 		bk4819_write(dev, BK48XX_REG_POWER, BK4819_POWER_ON);
 		idle(dev);
 		bk4819_write(dev, BK48XX_REG_STATE, BK4819_STATE_TX_TONE);
-		bk4819_write(dev, 0x40, tx_dev_dtmf(dev));
+		bk4819_write(dev, 0x40, BK4819_TX_DEV_DTMF);
 	}
 	dev->tone_hz = low_hz;
 	dev->tone_gain = 0;	// keying (bk4819_tone_key) is for single tones only
@@ -431,7 +407,7 @@ void bk4819_tone_stop(bk4819_t *dev)
 	bk4819_write(dev, BK48XX_REG_POWER, BK4819_POWER_ON);
 	idle(dev);
 	bk4819_write(dev, BK48XX_REG_STATE, dev->mic_muted ? BK4819_STATE_TX_TONE : BK4819_STATE_TX_MAIN);
-	bk4819_write(dev, 0x40, tx_dev_ctcss(dev));
+	bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
 	dev->tone_hz = 0;
 }
 

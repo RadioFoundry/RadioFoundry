@@ -15,6 +15,7 @@ static const bk48xx_regval_t dm36_am[] = {
 const bk48xx_setup_t dm36_bk4829_setup = {
 	.chip = &bk4829_chip,
 	.fm_af = 0x6042u,
+	.dmr_vol = 0xB2F8u,
 	.fm_extra = dm36_fm_extra, .fm_extra_n = TBL_N(dm36_fm_extra),
 	.dmr_extra = dm36_dmr_extra, .dmr_extra_n = TBL_N(dm36_dmr_extra),
 	.am = dm36_am, .am_n = TBL_N(dm36_am),

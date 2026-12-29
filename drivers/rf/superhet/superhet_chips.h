@@ -41,7 +41,6 @@ typedef struct {
 	bool at1141_restart;
 	bool at1141_low;	// AT1141 LO: output level 0 after its init, not the driver's level 2
 	const fd6818_cfg_t *fd_cfg;	// the board's FD6818 main set (fd6818_set_cfg); NULL = the driver's
-	const bk4819_cfg_t *bk_cfg;	// the board's BK4819 main overrides (bk4819_set_cfg); NULL = the driver's
 } superhet_chips_cfg_t;
 
 typedef struct {
