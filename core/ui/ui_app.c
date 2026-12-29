@@ -2846,6 +2846,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		ui_push(SCR_INCOMING_CALL, 0);
 		wake_req = true;
 	}
+	// A toast's text below (the toast keeps the pointer): one buffer, as a toast shown replaces the one before
+	static char toast_text[CODEPLUG_NAME_LEN + 32];
 	// Back on the trunked system from its fallback channel (dmr-trunking.md 12.5): the radio beeped, the toast names it
 	static uint32_t backs_seen;
 	if (v->t3.backs != backs_seen) {
@@ -2853,12 +2855,11 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		backs_seen = v->t3.backs;
 		char name[CODEPLUG_NAME_LEN + 1];
 		if (back && ui_svc_t3_name((uint8_t)(v->t3.sys - 1u), name)) {
-			static char msg[CODEPLUG_NAME_LEN + 32];	// the toast keeps the pointer
 			sbuf_t b;
-			sb_init(&b, msg, sizeof msg);
+			sb_init(&b, toast_text, sizeof toast_text);
 			sb_str(&b, TR(TRUNK_TOAST_BACK_ON, "Back on "));
 			sb_str(&b, name);
-			ui_toast(msg);
+			ui_toast(toast_text);
 		}
 	}
 	// A call dialed or ringing fails after PTT was let go: why, as a denial would say it
@@ -2866,9 +2867,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	if (v->t3.fails != fails_seen) {
 		bool more = (uint8_t)(v->t3.fails - fails_seen) < 128u;	// counted up, not a restart's zero
 		fails_seen = v->t3.fails;
-		static char why[48];	// the toast keeps the pointer
 		if (more)
-			ui_toast(ui_deny_text(v, TXDENY_TRUNK, why, sizeof why));
+			ui_toast(ui_deny_text(v, TXDENY_TRUNK, toast_text, sizeof toast_text));
 	}
 	// A private call ends, whoever ended it (the user, the other party, the line or the system)
 	static bool in_phone;

@@ -248,22 +248,23 @@ typedef enum {
 typedef enum { T3_AX_IDLE, T3_AX_WAIT_SLOT, T3_AX_WAIT_RESP, T3_AX_ACKED } t3_ax_state_t;
 
 // The call being followed (or last followed), for the UI and the debug view
+// Words, then the channel, then bytes: no padding between them (two copies in t3_ms_t)
 typedef struct {
-	uint8_t op;		// the grant's opcode
 	uint32_t dst;
 	uint32_t src;
-	bool group;
-	bool emergency;
-	t3_chan_t chan;
-	uint8_t slot;
 	uint32_t start_ms;
 	uint32_t limit_ms;	// its call timer (t3_ms_call_limit) at the grant; 0: infinity
+	uint32_t als_end;
+	t3_chan_t chan;
+	uint8_t op;		// the grant's opcode
+	uint8_t slot;
+	bool group;
+	bool emergency;
 	bool ours;		// the radio asked for it (it may talk at once, and ends it with P_MAINT)
 	bool phone;		// a telephone call: individual voice with a telephone gateway at either end (t3_is_phone_gw)
 	bool data;		// a packet data call (PD_GRANT, TD_GRANT): the data service has the slot, PTT doesn't
 	bool als;		// an Ambient Listening call to the radio: it transmits until als_end (6.6.2.6.3)
 	bool als_ours;		// an Ambient Listening call the radio asked for: it listens
-	uint32_t als_end;
 	bool cli;		// a gateway's call whose caller's number (t3_ms_t.cli) came just before it (figure 6.45)
 } t3_call_t;
 
@@ -413,6 +414,9 @@ typedef struct {
 	uint32_t ring_until;
 	bool cli_ring;			// the gateway's caller number (cli) came with that page: the ring's, and its call's
 #if CONFIG_DMR_TRUNK_GW
+	uint8_t dial_kind;		// the Service_Kind of the last request to a dialing gateway, which its ask names
+	uint8_t dial_end_kind;		// dial_kind of the request that ended at dial_end_ms
+	uint8_t dial_end_gw;		// its gateway's low byte (every dialing gateway is 0xFFFExx, t3_dial_gw)
 	// The telephone call followed or last followed (call.phone): its gateway and number, the digits the radio dialed
 	// or the caller's (CLI); none known, n 0. What names its party (radio_sm find_name)
 	struct {
@@ -422,9 +426,6 @@ typedef struct {
 	} phone;
 	uint32_t dial_end_ms;		// a request to a dialing gateway ended ungranted then (0: none): its late ask for the
 					// digits is no call from the line
-	uint8_t dial_kind;		// the Service_Kind of the last request to a dialing gateway, which its ask names
-	uint8_t dial_end_kind;		// dial_kind of the request that ended at dial_end_ms
-	uint32_t dial_end_gw;		// its gateway
 	uint32_t hang_lost;		// not 0: a telephone call hung up during a payload interrupt that found no way back.
 					// The site keeps it, so its next grant not asked for (phone.gw) is ended, until this
 					// time (|1): its call timer's end, by which the site cleared it anyway

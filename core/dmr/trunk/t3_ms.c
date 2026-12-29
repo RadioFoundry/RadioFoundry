@@ -891,7 +891,7 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 	    (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA || svc == T3_SVC_CANCEL)) {
 		ms->dial_end_ms = now | 1u;
 		ms->dial_end_kind = ms->dial_kind;
-		ms->dial_end_gw = ms->ax.dst;
+		ms->dial_end_gw = (uint8_t)ms->ax.dst;
 	}
 #endif
 	ms->ax.state = T3_AX_IDLE;
@@ -1514,7 +1514,7 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	// (a voice call from the line after a cancelled text) is the line's
 	bool unsent = ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries == 0;
 	bool late = (ms->dial_end_ms != 0 && (ms->ax.state == T3_AX_IDLE || unsent) && h->kind == ms->dial_end_kind &&
-		     h->src == ms->dial_end_gw) ||
+		     (uint8_t)h->src == ms->dial_end_gw) ||
 		    (ms->ax.state != T3_AX_IDLE && ms->ax.svc == T3_SVC_CANCEL && h->kind == ms->dial_kind &&
 		     ms->ax.dst == h->src);
 	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && !ms->ax.answering) {

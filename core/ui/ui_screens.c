@@ -1912,7 +1912,7 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
 	char id[24], prompt[2][64];
-	static char fit[CODEPLUG_NAME_LEN + 1];
+	static char fit[sizeof id > CODEPLUG_NAME_LEN + 1 ? sizeof id : CODEPLUG_NAME_LEN + 1];	// the name, then the number
 	bool named = name[0] != 0;
 	sbuf_t b;
 	sb_init(&b, id, sizeof id);
@@ -1932,8 +1932,6 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 		id_font = L->medium;	// a long telephone number, or "Phone line" translated
 	if (gfx_text_width(id_font, id) > w - 4)
 		id_font = L->small;
-	static char id_fit[sizeof id];
-	gfx_text_fit(id_font, id, w - 4, id_fit, sizeof id_fit);
 	height = title_font->h + id_font->h + labels;
 	int gap = (gfx_height() - top - height) / 4;
 	int y = top + gap;
@@ -1944,7 +1942,8 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 		gfx_text(L->small, (w - gfx_text_width(L->small, fit)) / 2, y, fit, ui_col.fg);
 		y += L->small->h;
 	}
-	gfx_text(id_font, (w - gfx_text_width(id_font, id_fit)) / 2, y, id_fit, ui_col.fg);
+	gfx_text_fit(id_font, id, w - 4, fit, sizeof fit);
+	gfx_text(id_font, (w - gfx_text_width(id_font, fit)) / 2, y, fit, ui_col.fg);
 	y += id_font->h + gap;
 	for (int i = 0; i < lines; i++, y += L->small->h)
 		gfx_text(L->small, (w - gfx_text_width(L->small, prompt[i])) / 2, y, prompt[i], ui_col.fg);
