@@ -3453,6 +3453,11 @@ static void test_dial(void)
 	rx(&ms, 1, &h);
 	frames(&ms, 2);
 	CHECK(nup == up0, "another gateway's ask: nothing");
+	t3_csbk_t page = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	page.u.ahoy.kind_flag = true;	// a call from the line meanwhile: a page, not the ask
+	rx(&ms, 1, &page);
+	frames(&ms, 2);
+	CHECK(nup == up0 && ms.ax.state != T3_AX_IDLE, "a page from the line: no digits uploaded");
 	h = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
 	rx(&ms, 1, &h);
 	frames(&ms, 1);
@@ -3465,9 +3470,7 @@ static void test_dial(void)
 	t3_csbk_t g = grant(T3_OP_PV_GRANT, 895, 1, T3_ID_PSTNI, OWN);
 	rx(&ms, 1, &g);
 	CHECK(ms.state == T3_FOLLOW && ms.ax.result == T3_RES_GRANTED, "granted");
-	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
-	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts until hung up, past T3_CALL_MAX_MS");
-	// Idles before anyone talked: the far end may still ring, however long
+	// Idles before anyone talked: the far end may still ring, past T3_GW_IDLE_MAX_MS
 	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
 		T += 30;
 		t3_ms_slot(&ms, T, 1, at_known, at_busy);
@@ -3478,9 +3481,12 @@ static void test_dial(void)
 		t3_ms_idle(&ms, T, ms.call.slot);
 	}
 	CHECK(ms.state == T3_FOLLOW, "idles before an answer: still ringing");
-	// Its clear missed after the far end talked: idles alone on its slot for T3_GW_IDLE_MAX_MS end it, with the
-	// disconnect in case it was only quiet
+	// Once anyone talked, a telephone call lasts until hung up, past T3_CALL_MAX_MS
 	t3_ms_heard(&ms);
+	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
+	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts until hung up, past T3_CALL_MAX_MS");
+	// Its clear missed: idles alone on its slot for T3_GW_IDLE_MAX_MS end it, with the disconnect in case it was only
+	// quiet
 	nsent = 0;
 	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
 		T += 30;
@@ -3496,6 +3502,16 @@ static void test_dial(void)
 		gw_discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
 	}
 	CHECK(ms.state == T3_CAMPED && gw_discon, "a telephone call with only idles heard ends, disconnected");
+	frames(&ms, 20);
+	// One nobody ever talked in (the caller gone before a word, its clear missed): the ceiling ends it
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "dialed again");
+	t3_csbk_t ask = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &ask);
+	frames(&ms, 1);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "granted again");
+	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
+	CHECK(ms.state == T3_CAMPED, "a telephone call nobody talked in ends by T3_CALL_MAX_MS");
 	frames(&ms, 20);
 	// Another special address's call (an all-call) isn't a telephone call: the ceiling holds
 	cfg.opts |= T3_OPT_ALLCALL;
@@ -3614,6 +3630,8 @@ static void test_dial(void)
 	rx(&ms, 1, &cx);
 	frames(&ms, 20);
 	CHECK(ms.ring_src == 0, "the caller gave up");
+	frames(&ms, T3_REPEAT_MS / 60 + 2);
+	CHECK(ms.dial_end_ms == 0, "the late ask's window over: no stamp left to read as recent once the clock wraps");
 
 	// Short data to the dispatcher: the digits when DISPATI asks, then the message when SDMI does
 	cfg.dial_n = t3_dial_pack("42", digits);

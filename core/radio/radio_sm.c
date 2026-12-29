@@ -2016,11 +2016,11 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 		return;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	// A gateway the radio dials through is named by a number. A call's party, and the target during a telephone call,
-	// by that call's (t3_ms_t.phone: the digits dialed, or the caller's; none known, no name, so the UI shows the
-	// line); the talk target otherwise by the digits PTT would dial
-	if (!group && sm->t3_on && t3_dial_gw(id)) {
-		bool call = heard || (t3m.state == T3_FOLLOW && t3m.call.phone);
+	// A gateway the radio dials through is named by a number. A telephone gateway as a call's party, and as the
+	// target during a telephone call, by that call's (t3_ms_t.phone: the digits dialed, or the caller's); the talk
+	// target otherwise by the digits PTT would dial. No number known: its contact, if any (else the UI shows the line)
+	bool call = t3_is_phone_gw(id) && (heard || (t3m.state == T3_FOLLOW && t3m.call.phone));
+	if (!group && sm->t3_on && t3_dial_gw(id) && (call || !heard)) {
 		const uint8_t *bcd = call ? t3m.phone.bcd : t3s.dial;
 		uint8_t nd = call ? (t3_ms_gw_aligned(t3m.phone.gw) == t3_ms_gw_aligned(id) ? t3m.phone.n : 0u)
 				  : t3s.cfg.dial_n;
@@ -2030,9 +2030,6 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 			size_t n = strlen(d) < CODEPLUG_NAME_LEN ? strlen(d) : CODEPLUG_NAME_LEN;
 			memcpy(out, d, n);
 			out[n] = '\0';
-			return;
-		}
-		if (call) {
 			return;
 		}
 	}

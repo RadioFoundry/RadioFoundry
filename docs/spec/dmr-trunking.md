@@ -559,7 +559,7 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | Step | The radio |
 |---|---|
 | the request | individual (a talkgroup is refused), destination the gateway, Proxy Flag 0 for 1-20 digits, 1 for 21-44 (6.6.2.1.2); refused without digits |
-| C_AHOY from that gateway to the radio | a C_UDTHU to the gateway, SF 1, BCD (B.3.3: the first digit in the high nibble, Pad Nibble per table B.3), in the slots that follow (tables 6.35, 6.41, 6.54); the request goes on |
+| C_AHOY from that gateway to the radio, the request's Service_Kind, Service_Kind_Flag 0 (a page, flag 1, is a call from the line, answered as such) | a C_UDTHU to the gateway, SF 1, BCD (B.3.3: the first digit in the high nibble, Pad Nibble per table B.3), in the slots that follow (tables 6.35, 6.41, 6.54); the request goes on |
 | C_AHOY from SDMI or SUPLI | as without a gateway: the message, the supplementary data |
 | C_UDTHD from a dialing gateway, SF 1, BCD, to the radio | the caller's number (CLI, table 6.33): kept in `cli`, answered C_ACKU Message_Accepted to the gateway when A is set |
 | the same to a talkgroup the radio listens to | kept, not answered |
@@ -577,7 +577,7 @@ call's.
 |---|---|
 | Find, digits typed on a trunked system | a last row "Phone call 5551234": the digits go to the radio at once, PTT on the row calls PSTNI privately (one call), OK makes PSTNI the talk target for now. No actions, never the channel's own target. * types a star there (not Quick), # a hash once the query has a * or # (not the actions: this row has none), and a query with either offers only this row. The picker's "Type a number..." opens Find empty, so a number can start with * |
 | a call from a dialing gateway | the caller's number in place of the gateway's ID, on the call screen, the incoming call screen while it rings (a number sent within `T3_CLI_CALL_MS` before the first page stays the ring's and the answered call's, however long it rings; never a later call's) and in the private call notice; "Phone line" when the gateway gave none. Never the digits the radio dialed, during the call or in Last heard after it. Answering it uploads no digits and sets no Proxy flag |
-| a telephone gateway as the target or in a call | "Phone" and a number: the radio names a dialing gateway (`find_name`) as a call's party, and as the target during a telephone call, by that call's number (`t3_ms_t.phone`: the digits the radio dialed, or the caller's; kept after the call until the next telephone call, so Last heard keeps it), and as the target otherwise by the digits PTT would dial. The UI shows a private PSTN, PABX or line gateway as "Phone" with that name (`ui_sb_phone`) |
+| a telephone gateway as the target or in a call | "Phone" and a number: the radio names a dialing gateway (`find_name`) as a call's party, and as the target during a telephone call, by that call's number (`t3_ms_t.phone`: the digits the radio dialed, or the caller's; kept after the call until the next telephone call, so Last heard keeps it), and as the target otherwise by the digits PTT would dial. No number known, or a dispatcher gateway in a call: its contact name, if any. The UI shows a private PSTN, PABX or line gateway as "Phone" with that name (`ui_sb_phone`) |
 | following a telephone call (`radio_t3_brief_t.in_phone`: a private voice call with a telephone gateway, PSTN, PABX or line, at either end, in a build that transmits, also while the radio is away on the TSCC for a status sent from it; `t3_call_t.phone`, decided once when the radio follows the call). A call between radios or with a dispatcher ends with its hang time | Home's hint "Back end call", on the call screen and the private call banner too while the far end talks; Back on Home sends RADIO_T3_END (`t3_ms_end_call`: P_MAINT disconnect, then return). "Call ended" when such a call ends |
 
 The number belongs to a call when the grant from that gateway to the same destination comes within `T3_CLI_CALL_MS`
@@ -873,7 +873,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | Hunt dwell | 700 ms | |
 | Settle after a retune | 60 ms: what is heard sooner belongs to the old channel | |
 | TV_Inactive | 2.5 s | 0-20 s |
-| Call ceiling | 300 s, then the call is left as for idles past their limit (`leave_call`); none for a telephone call (it lasts until hung up: the TS clears it) | |
+| Call ceiling | 300 s, then the call is left as for idles past their limit (`leave_call`); none for a telephone call once anyone talked in it (it lasts until hung up: the TS clears it) | |
 | Re-grant hold | 2 s | |
 | MBC continuation gap | 130 ms: one TDMA frame, one lost | |
 | TRand_TC | 10 s | 2-60 s |

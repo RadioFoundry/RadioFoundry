@@ -15888,7 +15888,11 @@ static void test_t3_phone_call(void)
 	CHECK(radio_t3v.state != T3_FOLLOW && radio_t3v.ax_state != T3_AX_IDLE);
 	req(RREQ_PTT, 0);
 	t3_site_run(4000);
-	// A dispatcher's private call: no telephone call, so no Back end call
+	// A dispatcher's private call: no telephone call, so no Back end call; named by its contact, not a number
+	radio_name_t *dn = &sm.names[sm.name_count++];
+	dn->id = T3_ID_DISPATI;
+	dn->group = false;
+	strcpy(dn->name, "Dispatch");
 	g.u.grant.src = T3_ID_DISPATI;
 	t3_csbk_rx(&g, 1);
 	run(300);
@@ -15896,7 +15900,7 @@ static void test_t3_phone_call(void)
 	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_phone);
 	burst_ts = 2;	// PTT while the dispatcher talks: waits for the channel, as in a call between radios
 	hear_call(false, T3_OWN, T3_ID_DISPATI, 2, 1, false);
-	CHECK(sm.view.state == RS_RX);
+	CHECK(sm.view.state == RS_RX && strcmp(sm.view.dmr.call.src_name, "Dispatch") == 0);
 	req(RREQ_PTT, 1);
 	run(100);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY);
@@ -15905,6 +15909,7 @@ static void test_t3_phone_call(void)
 	run(1000);
 	req(RREQ_T3, RADIO_T3_END);
 	t3_site_run(1500);
+	sm.name_count--;
 	g.u.grant.dst = T3_ID_PSTNI;
 	g.u.grant.src = T3_OWN;
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));

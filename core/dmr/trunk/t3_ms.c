@@ -1450,19 +1450,16 @@ uint8_t t3_dial_pack(const char *digits, uint8_t bcd[T3_DIAL_MAX / 2])
 // gateway): a UDT with SF 1, BCD (B.3.3), to the gateway, in the inbound slots that follow
 static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h)
 {
-	// The ask names the call's service (tables 6.41, 6.54); a cancel or another service from the gateway isn't one
-	if (h->kind != T3_SK_IND_VOICE && h->kind != T3_SK_IND_UDT && h->kind != T3_SK_IND_DATA) {
+	// The ask names the call's service with Service_Kind_Flag 0 (tables 6.41, 6.54); a page (flag 1: a call from
+	// the line), a cancel or another service from the gateway isn't one
+	if (h->kind_flag || (h->kind != T3_SK_IND_VOICE && h->kind != T3_SK_IND_UDT && h->kind != T3_SK_IND_DATA)) {
 		return false;
 	}
 #if CONFIG_DMR_TRUNK_GW
 	// Its ask for our call's digits after that call ended (cancelled, timed out): late, not a call from the line, and
-	// nothing more to answer; also while that call is being cancelled. A page (Service_Kind_Flag 1) is a call from the
-	// line all the same
-	bool late = ms->ax.state == T3_AX_IDLE ? ms->dial_end_ms != 0 && (before(now, ms->dial_end_ms) ||	// now | 1
-									  !since(now, ms->dial_end_ms, T3_REPEAT_MS))
-					       : ms->ax.svc == T3_SVC_CANCEL;
-	if (late && !h->kind_flag && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src &&
-	    !ms->ax.answering) {
+	// nothing more to answer; also while that call is being cancelled (dial_end_ms is cleared once T3_REPEAT_MS on)
+	bool late = ms->ax.state == T3_AX_IDLE ? ms->dial_end_ms != 0 : ms->ax.svc == T3_SVC_CANCEL;
+	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
 		return true;
 	}
 #endif
@@ -2972,6 +2969,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 	if (ms->ring_src != 0 && !before(now, ms->ring_until)) {
 		ms->ring_src = 0;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	if (ms->dial_end_ms != 0 && since(now, ms->dial_end_ms & ~1u, T3_REPEAT_MS)) {
+		ms->dial_end_ms = 0;	// no late ask after this: a stale stamp would read as recent once the clock wraps
+	}
+#endif
 	switch (ms->state) {
 	case T3_OFF:
 		break;
@@ -3073,10 +3075,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS)) {
 			return_to_tscc(ms, now);	// nothing on the slot: the channel is gone, nobody to tell
 		} else if (!(ms->tx.count != 0 && ms->tx.then_return) &&	// not leaving already
-			   ((since(now, ms->call.start_ms, T3_CALL_MAX_MS) && !ms->call.phone) ||
+			   ((since(now, ms->call.start_ms, T3_CALL_MAX_MS) &&
+			     !(ms->call.phone && ms->talker != T3_TALKER_NONE)) ||
 			    (ms->idle_ms != 0 && since(now, ms->idle_ms, idle_limit(ms))))) {
-			// Past the ceiling (a telephone call lasts until hung up: the TS clears it), or idles alone past
-			// their limit
+			// Past the ceiling (a telephone call once anyone talked lasts until hung up: the TS clears it; one
+			// nobody talked in yet ends by it, ringing or not), or idles alone past their limit
 			leave_call(ms, now);
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;
