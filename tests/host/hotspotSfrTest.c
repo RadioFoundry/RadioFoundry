@@ -746,7 +746,7 @@ static void test_net_embedded_lc(void)
 
 			CHECK(b->kind == DMR_BURST_VOICE && b->voice_index == i);
 			if (i >= 1 && i <= 4) {
-				complete = dmr_emb_rx_push(&rx, b->emb, b->lcss, lc);
+				complete = dmr_emb_rx_take(&rx, b->emb, b->lcss, lc) == DMR_EMB_LC;
 			}
 		}
 		if (!complete || memcmp(lc, calls[call], 9) != 0) {
@@ -1090,7 +1090,7 @@ static void test_uplink_faults(void)
 				mid[j] = (uint8_t)((out[p].b[17 + j] << 4) | (out[p].b[18 + j] >> 4));
 			}
 			CHECK(dmrFecEmbDecode((uint16_t)((mid[0] << 8) | mid[5]), &cc, &pi, &lcss) >= 0 && cc == 1);
-			got_lc |= dmr_emb_rx_push(&emb, mid + 1, lcss, lc);
+			got_lc |= dmr_emb_rx_take(&emb, mid + 1, lcss, lc) == DMR_EMB_LC;
 		}
 		o = p + 1;
 	}
