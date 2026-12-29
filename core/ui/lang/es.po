@@ -4393,9 +4393,29 @@ msgid "Hint row"
 msgstr "Ayuda de comandos"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_QUICK_NINE"
+msgid "Quick Tile 9"
+msgstr "Acceso rápido 9"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
 msgid "Language"
 msgstr "Idioma/Language"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_STAY"
+msgid "Scan Position"
+msgstr "Posición de escaneo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_RETURN_KNOB"
+msgid "Knob Position"
+msgstr "Posición del selector"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_LAST_HIT"
+msgid "Last Hit"
+msgstr "Última actividad"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
@@ -4461,6 +4481,11 @@ msgstr "Respuesta doble escucha"
 msgctxt "SET_LABEL_DUAL_DELAY"
 msgid "Dual watch delay"
 msgstr "Retardo doble escucha"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SCAN_STOP"
+msgid "Scan Stop"
+msgstr "Al detener el escaneo"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SFR_RECEIVE"
@@ -5356,6 +5381,11 @@ msgstr "ESC"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "ROAM"
+
+#: core/ui/ui_screens.c
+msgctxt "CHANNEL_UNPROGRAMMED"
+msgid "Unprogrammed"
+msgstr "Sin programar"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -6321,6 +6351,11 @@ msgstr "{Arr/Ab: +/- desplaz.  Teclea: frec TX|Arr/Ab +/- desplaz.  0-9 frec TX|
 msgctxt "QUICK_HINT_OK_SETS"
 msgid "  OK sets"
 msgstr "  OK fija"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_HINT_SCAN_STOP"
+msgid "OK toggle  # Scan Stop"
+msgstr "OK alterna  # Detener escaneo"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_TITLE"

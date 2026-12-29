@@ -93,6 +93,10 @@ typedef struct {
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
+#ifdef MD380_FIXED_QUICK
+	uint16_t rx_tgid;
+	uint16_t tx_nac;
+#endif
 } radio_p25_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)
@@ -176,6 +180,10 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 // The parameters in force, as settings (talkaround on or off): false when the engine isn't running. Any task: a read
 // that crosses a change of channel may mix the two (diagnostics only)
 bool radio_p25_in_force(radio_p25_settings_t *out);
+#ifdef MD380_FIXED_QUICK
+bool radio_p25_quick_override(uint16_t memory, uint8_t field, uint16_t value);
+bool radio_p25_quick_clear(void);
+#endif
 
 // Radio task. begin: the board tuned in its digital mode, its DMR stack stopped. False: no memory, no provider or
 // no fit (P25 then receives nothing and refuses PTT)

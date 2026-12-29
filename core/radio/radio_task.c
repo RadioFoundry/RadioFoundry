@@ -740,19 +740,24 @@ radio_state_t radio_get_state(void)
 	return st;
 }
 
-bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size)
+bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size, bool *detached)
 {
 	if (view_lock == NULL) {
 		*zone = 0;
 		*pos = 0;
 		*size = 0;
+		*detached = false;
 		return false;
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	*zone = shared_view.zone_index;
 	*pos = shared_view.zone_pos;
 	*size = shared_view.zone_size;
-	bool ready = shared_view.state != RS_TX && !shared_view.hotspot;	// radio_sm_request's busy
+	*detached = shared_view.vfo;
+#if CONFIG_SCAN
+	*detached = *detached || shared_dual_on;
+#endif
+	bool ready = shared_view.state != RS_TX && !shared_view.hotspot && !*detached;
 	xSemaphoreGive(view_lock);
 	return ready;
 }
@@ -885,6 +890,15 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
+void radio_req_manual_zone(uint16_t index) { post_pair(RREQ_ZONE, index, 1, 0); }
+
+void radio_req_host_zone_pos(uint16_t pos)
+{
+	post_pair(RREQ_ZONE_POS, pos, 2, 0);
+}
+
+void radio_req_switch_pos(uint16_t pos) { post_pair(RREQ_ZONE_POS, pos, 1, 0); }
+
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 #endif
@@ -924,6 +938,14 @@ void radio_get_detour(radio_detour_view_t *d)
 	xSemaphoreGive(view_lock);
 }
 #endif
+#if defined(MD380_FIXED_QUICK) && (CONFIG_P25 || CONFIG_NXDN)
+void radio_req_air_quick(uint8_t mode, uint16_t memory, uint8_t field, uint16_t value)
+{
+	post_pair(RREQ_AIR_QUICK, (int32_t)((uint32_t)mode << 8 | field),
+		  (uint32_t)memory << 16 | value, 0);
+}
+#endif
+
 #if CONFIG_P25
 void radio_req_p25_settings(const radio_p25_settings_t *s)
 {

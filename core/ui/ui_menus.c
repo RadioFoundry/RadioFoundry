@@ -171,7 +171,9 @@ static uint8_t act_list(uint8_t *out)
 	uint8_t n = 0;
 	if (ui_target.group) {
 		out[n++] = A_TALK;
+#ifndef MD380_FIXED_QUICK
 		out[n++] = A_MAKE_DEFAULT;
+#endif
 		out[n++] = A_MESSAGE;
 		if (CONFIG_CONTACT_EDIT && !ui_target.saved && ui_target.id != 0xFFFFFFu)
 			out[n++] = A_SAVE_CONTACT;
@@ -185,8 +187,10 @@ static uint8_t act_list(uint8_t *out)
 			out[n++] = A_POLL;	// short data polling: a trunked system's service (dmr-trunking.md 7.6)
 #endif
 	}
+#ifndef MD380_FIXED_QUICK
 	if (ui_view()->temp != 0)	// talkaround and reverse are never saved: alone, nothing to save
 		out[n++] = A_SAVE_CHANNEL;
+#endif
 	return n;
 }
 
@@ -1331,7 +1335,7 @@ static void chans_select(uint16_t i, bool hold)
 #endif
 	if (v->vfo)
 		radio_req_vfo(false);
-	radio_req_zone(zi);
+	radio_req_manual_zone(zi);
 	ui_go_home();
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (codeplug_zone_name(zi, name)) {
@@ -2512,7 +2516,9 @@ static const ui_scr_def_t message_text_screen = {
 // row is the channel number); empty slots have no label, so the filter leaves them out
 #define CHLIST_NEW	(CONFIG_CHANNEL_EDIT ? 1u : 0u)
 #define CHLIST_NUM(raw)	((uint16_t)((raw) + 1u - CHLIST_NEW))
+#define CHZ_DONE_HOME 0x8000u
 #if CONFIG_CHANNEL_EDIT
+static bool ced_zones_after_save;	// Copy to Memory offers zone placement after saving
 static bool ced_from_current;		// the next push of the channel opens a copy of what the radio uses now
 #endif
 #if CONFIG_ZONE_EDIT
@@ -2656,18 +2662,26 @@ static bool chlist_tune(uint16_t num)
 	return false;
 }
 
+#if CONFIG_CHANNEL_EDIT
+void ui_channel_new_from_current(bool place_in_zones)
+{
+	uint16_t num = codeplug_free_channel();
+	if (num == 0) {
+		ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
+		return;
+	}
+	ced_from_current = true;
+	ced_zones_after_save = place_in_zones;
+	ui_push(SCR_CHANNEL, num);
+}
+#endif
+
 static void chlist_select(uint16_t i, bool hold)
 {
 	(void)hold;
 #if CONFIG_CHANNEL_EDIT
 	if (ui_filter_raw(i) == 0) {
-		uint16_t num = codeplug_free_channel();
-		if (num == 0) {
-			ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
-			return;
-		}
-		ced_from_current = true;
-		ui_push(SCR_CHANNEL, num);
+		ui_channel_new_from_current(false);
 		return;
 	}
 #endif
@@ -2981,6 +2995,10 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 			// The view has the NAC received only: one NAC both ways (any NAC: the default sent)
 			c->rx_nac = v->p25.rx_nac;
 			c->tx_nac = c->rx_nac == P25_NAC_ANY ? P25_NAC_DEFAULT : c->rx_nac;
+#ifdef MD380_FIXED_QUICK
+			if (v->vfo)
+				(void)ui_svc_quick_air(v, UI_AIR_TX_CODE, &c->tx_nac, false);
+#endif
 		} else if (!p25_conv_params(number, ch, c)) {
 			ced_air_default(RADIO_MODE_P25);
 		}
@@ -3076,6 +3094,7 @@ static void chinfo_enter(void)
 #if CONFIG_CHANNEL_EDIT
 	ced_edit = CE_NONE;
 	ced_new = ced_from_current;
+	ced_zones_after_save = ced_from_current && ced_zones_after_save;
 	ced_from_current = false;
 #if CONFIG_ZONE_EDIT
 	// Copy here: the channel in use with its temporary changes, as New from current; another one as stored
@@ -3562,6 +3581,17 @@ static void ced_save(bool as_new)
 		TR(CHAN_TOAST_SAVED, "Saved channel "));
 	sb_u32(&b, num, 1);
 	ced_new = false;
+#if CONFIG_ZONE_EDIT
+	if (ced_zones_after_save) {
+		uint16_t zone = ui_view()->zone_index;
+		ced_zones_after_save = false;
+		ui_push(SCR_CHZONES, num | CHZ_DONE_HOME);
+		if (zone < codeplug_zone_count()) {
+			ui_frame()->focus = zone;
+			ui_focus_changed();
+		}
+	}
+#endif
 	ui_toast(msg);
 }
 
@@ -3864,7 +3894,7 @@ static void chinfo_select(uint16_t i, bool hold)
 	if (i >= ced_n)
 		return;
 	if (hold) {
-		ced_save(false);	// long OK saves, as it makes a quick setting permanent
+		ced_save(false);	// long OK saves the editor draft
 		return;
 	}
 	channel_t *c = &ced_ch;
@@ -4497,11 +4527,16 @@ static const ui_scr_def_t zpick_screen = {
 
 // --- The channel editor's Zones: every zone, and whether the channel is in it; OK puts it in or takes it out ---
 // chz_pos reads the zone into ui_tmp_zone (ui_nav.h); its callers use it before anything else reads one
+static uint16_t chz_channel(void)
+{
+	return (uint16_t)(ui_frame()->arg & ~CHZ_DONE_HOME);
+}
+
 static int chz_pos(uint16_t zi)
 {
 	if (!codeplug_zone(zi, &ui_tmp_zone))
 		return -2;
-	return zone_list_find(&ui_tmp_zone, ui_frame()->arg);
+	return zone_list_find(&ui_tmp_zone, chz_channel());
 }
 
 static uint16_t chz_count(void) { return codeplug_zone_count(); }
@@ -4528,15 +4563,30 @@ static void chz_select(uint16_t i, bool hold)
 	// The zone screens' op, for this zone (ze_zone stays the open zone's: this editor may sit on its list)
 	zone_op_t *op = ze_op_new(at >= 0 ? ZONE_OP_REMOVE : ZONE_OP_INSERT, at >= 0 ? (uint16_t)at : ui_tmp_zone.count);
 	op->zone = i;
-	op->channel = ui_frame()->arg;
+	op->channel = chz_channel();
 	if (ze_post())
 		ze_toast(at >= 0 ? TR(ZONE_TOAST_REMOVED_FROM, "Removed from ") : TR(ZONE_TOAST_ADDED_TO, "Added to "),
 			ui_tmp_zone.name);
 }
 
+static bool chz_key(const input_event_t *ev)
+{
+	if ((ui_frame()->arg & CHZ_DONE_HOME) && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		ui_go_home();
+		return true;
+	}
+	return false;
+}
+
+static const char *chz_hint(void)
+{
+	return (ui_frame()->arg & CHZ_DONE_HOME) ? TR(ZONE_HINT_IN_ZONES_DONE, "OK in/out  Done") :
+		tr(TRX(ZONE_HINT_IN_ZONES, "OK in/out  Back"));
+}
+
 static const ui_scr_def_t chz_screen = {
-	.name = "chzones", .flags = SF_LIST, .prefix = TRX(ZONE_TITLE_IN_ZONES, "In Zones"),
-	.hint = TRX(ZONE_HINT_IN_ZONES, "OK in/out  Back"),
+	.name = "chzones", .flags = SF_LIST | SF_HINT_FN, .prefix = TRX(ZONE_TITLE_IN_ZONES, "In Zones"),
+	.hint_fn = chz_hint, .key = chz_key,
 	.empty = TRN(ZONE_EMPTY_NO_ZONES, "No zones"),
 	.count = chz_count, .item = chz_item, .select = chz_select,
 };
@@ -6821,7 +6871,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_QUICK_NINE };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7141,10 +7191,18 @@ static const set_item_t s_display[] = {
 	TOGGLE(TRN(SET_LABEL_TG_NAME_FIRST, "Talkgroup name first"), "talk line label TG number Home",
 		UI_SET_LABEL_FIRST),
 #endif
+#ifdef MD380_FIXED_QUICK
+	ACTION(TRN(SET_LABEL_QUICK_NINE, "Quick Tile 9"), "scan vox shortcut", SA_QUICK_NINE),
+#endif
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
 	ACTION(TRN(SET_LABEL_LANGUAGE, "Language"), "idioma langue sprache lingua taal jezyk", SA_LANGUAGE),
 };
+#if CONFIG_SCAN
+static const int16_t v_scan_stop[] = { RADIO_SCAN_STOP_STAY, RADIO_SCAN_STOP_KNOB, RADIO_SCAN_STOP_LAST_HIT };
+static const tr_id_t n_scan_stop[] = { TRN(SET_VALUE_SCAN_STAY, "Scan Position"),
+	TRN(SET_VALUE_SCAN_RETURN_KNOB, "Knob Position"), TRN(SET_VALUE_SCAN_LAST_HIT, "Last Hit") };
+#endif
 static const set_item_t s_talk[] = {
 	NUMBER(TRN(SET_LABEL_REPLY_WINDOW, "Reply window"), NULL, UI_SET_REPLY_S, 0, 30, 1, " s"),
 	LIST(TRN(SET_LABEL_TX_TIMEOUT, "TX timeout"), "TOT", UI_SET_TOT_S, v_tot, n_tot),
@@ -7170,6 +7228,9 @@ static const set_item_t s_talk[] = {
 	TOGGLE(TRN(SET_LABEL_DUAL_TALK_BACK, "Dual watch talk back"), "reply other channel A B", UI_SET_DUAL_TALK_BACK),
 	LIST(TRN(SET_LABEL_DUAL_DELAY, "Dual watch delay"), "resume wait reply A B", UI_SET_DUAL_DELAY_MS, v_dual_wait,
 		n_dual_wait),
+#endif
+#if CONFIG_SCAN
+	LIST(TRN(SET_LABEL_SCAN_STOP, "Scan Stop"), "zone channel knob", UI_SET_SCAN_STOP, v_scan_stop, n_scan_stop),
 #endif
 #if CONFIG_SFR
 	LIST(TRN(SET_LABEL_SFR_RECEIVE, "SFR receive"), "single frequency repeater both copies dual-path rx",
@@ -7408,6 +7469,8 @@ static uint16_t hwopt_visible(void)
 // shown disabled
 static bool set_hidden(const set_item_t *s)
 {
+	if (s->type != ST_ACTION && s->id == UI_SET_SCAN_STOP)
+		return !board_channel_switch();
 #if RFOUNDRY_HWOPTS
 	if (s->type == ST_ACTION && s->id == SA_HARDWARE)
 		return hwopt_visible() == 0;	// none, or every one detected
@@ -7962,15 +8025,132 @@ static void group_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 }
 
+#if CONFIG_SCAN
+static void scan_stop_vfo_notice(int32_t value)
+{
+	if (value == RADIO_SCAN_STOP_KNOB && ui_view()->vfo)
+		ui_toast(TR(TOAST_SCAN_STOP_VFO_POSITION, "VFO stops at Scan Position"));
+}
+#endif
+
 static void set_store(const set_item_t *s, int32_t v)
 {
 	if (ui_svc_setting_set(s->id, v)) {
 		ui_apply_setting(s->id, v);	// the ones the UI acts on itself
 		ui_svc_apply(s->id, v);		// and the ones other packages do
+#if CONFIG_SCAN
+		if (s->id == UI_SET_SCAN_STOP)
+			scan_stop_vfo_notice(v);
+#endif
 	} else {
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 	}
 }
+
+#if CONFIG_UI_SETTINGS && CONFIG_SCAN
+static bool quick_scan_has_knob(void)
+{
+	return board_channel_switch();
+}
+
+static uint16_t quick_scan_stop_count(void)
+{
+	return quick_scan_has_knob() ? 3 : 2;
+}
+
+static uint16_t quick_scan_stop_index(uint16_t row)
+{
+	return !quick_scan_has_knob() && row == 1 ? 2 : row;
+}
+
+static void quick_scan_stop_enter(void)
+{
+	int32_t value = ui_svc_setting_get(UI_SET_SCAN_STOP);
+	for (uint16_t row = 0; row < quick_scan_stop_count(); row++) {
+		if (v_scan_stop[quick_scan_stop_index(row)] == value) {
+			ui_frame()->focus = row;
+			break;
+		}
+	}
+}
+
+static void quick_scan_stop_item(uint16_t row, ui_item_t *it)
+{
+	uint16_t i = quick_scan_stop_index(row);
+	str_copy(it->label, sizeof it->label, tr(n_scan_stop[i]));
+}
+
+static void quick_scan_stop_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	int32_t value = v_scan_stop[quick_scan_stop_index(row)];
+	if (!ui_svc_setting_set(UI_SET_SCAN_STOP, value)) {
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		return;
+	}
+	ui_svc_apply(UI_SET_SCAN_STOP, value);
+	ui_pop();
+	scan_stop_vfo_notice(value);
+}
+
+static const ui_scr_def_t quick_scan_stop_screen = {
+	.name = "quick-scan-stop", .flags = SF_LIST, .prefix = TRN(SET_LABEL_SCAN_STOP, "Scan Stop"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.enter = quick_scan_stop_enter, .count = quick_scan_stop_count, .item = quick_scan_stop_item,
+	.select = quick_scan_stop_select,
+};
+#endif
+
+#ifdef MD380_FIXED_QUICK
+static const tr_id_t quick_nine_names[] = {
+	[UI_QUICK_NINE_SCAN] = TRN(WORD_SCAN, "Scan"),
+	[UI_QUICK_NINE_VOX] = TRX(WORD_VOX, "VOX"),
+	[UI_QUICK_NINE_BRIGHTNESS] = TRN(SET_LABEL_BRIGHTNESS, "Brightness"),
+};
+
+static uint16_t quick_nine_count(void)
+{
+	return CONFIG_VOX && (feats() & UI_FEAT_VOX) ? 3 : 2;
+}
+
+static uint16_t quick_nine_choice(uint16_t row)
+{
+	return quick_nine_count() == 2 && row != 0 ? UI_QUICK_NINE_BRIGHTNESS : row;
+}
+
+static void quick_nine_enter(void)
+{
+	int32_t choice = ui_svc_setting_get(UI_SET_QUICK_NINE);
+	for (uint16_t row = 0; row < quick_nine_count(); row++) {
+		if (quick_nine_choice(row) == choice) {
+			ui_frame()->focus = row;
+			break;
+		}
+	}
+}
+
+static void quick_nine_item(uint16_t row, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, tr(quick_nine_names[quick_nine_choice(row)]));
+}
+
+static void quick_nine_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	if (!ui_svc_setting_set(UI_SET_QUICK_NINE, quick_nine_choice(row))) {
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		return;
+	}
+	ui_pop();
+}
+
+static const ui_scr_def_t quick_nine_screen = {
+	.name = "quick-tile-9", .flags = SF_LIST, .prefix = TRN(SET_LABEL_QUICK_NINE, "Quick Tile 9"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.enter = quick_nine_enter, .count = quick_nine_count, .item = quick_nine_item,
+	.select = quick_nine_select,
+};
+#endif
 
 static void group_select(uint16_t i, bool hold)
 {
@@ -8040,6 +8220,9 @@ static void group_select(uint16_t i, bool hold)
 #endif
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
+#ifdef MD380_FIXED_QUICK
+		case SA_QUICK_NINE: ui_push(SCR_QUICK_NINE, 0); break;
+#endif
 #if UI_BT
 		case SA_BLUETOOTH: ui_push(SCR_BT, 0); break;
 #endif
@@ -8472,7 +8655,7 @@ static void scan_select(uint16_t i, bool hold)
 		ui_toast(ui_svc_scan_skip() ? TR(SCAN_TOAST_SKIPPED_UNTIL_STOP, "Skipped until the scan stops") :
 			TR(SCAN_TOAST_NOTHING_TO_SKIP, "Nothing to skip yet"));
 	} else if (i == 1) {
-		ui_svc_scan(false);
+		ui_svc_scan_stay();
 		ui_st.scanning = false;
 		ui_go_home();
 		ui_toast(TR(SCAN_TOAST_STOPPED_HERE, "Scan stopped here"));
@@ -8591,6 +8774,14 @@ static const ui_scr_def_t cpf_screen = {
 };
 
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+#if CONFIG_UI_SETTINGS
+#if CONFIG_SCAN
+	[SCR_QUICK_SCAN_STOP] = &quick_scan_stop_screen,
+#endif
+#ifdef MD380_FIXED_QUICK
+	[SCR_QUICK_NINE] = &quick_nine_screen,
+#endif
+#endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,

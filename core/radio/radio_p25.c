@@ -186,6 +186,35 @@ uint8_t radio_p25_pattern(void)
 }
 #endif
 static radio_p25_settings_t set;
+#ifdef MD380_FIXED_QUICK
+static uint16_t quick_value[RADIO_AIR_FIELD_COUNT];
+static uint8_t quick_mask;
+static uint16_t quick_channel;
+
+bool radio_p25_quick_override(uint16_t memory, uint8_t field, uint16_t value)
+{
+	if (field >= RADIO_AIR_FIELD_COUNT)
+		return false;
+	if ((field == RADIO_AIR_RX_CODE || field == RADIO_AIR_TX_CODE) &&
+	    (value > 0xFFFu || value == P25_NAC_REPEAT_ANY ||
+	     (field == RADIO_AIR_TX_CODE && value == P25_NAC_ANY)))
+		return false;
+	if (quick_channel != memory)
+		quick_mask = 0;
+	quick_channel = memory;
+	quick_value[field] = value;
+	quick_mask |= (uint8_t)(1u << field);
+	return true;
+}
+
+bool radio_p25_quick_clear(void)
+{
+	bool had_override = quick_mask != 0;
+	quick_mask = 0;
+	return had_override;
+}
+#endif
+
 static p25_mem_t *mem;			// while running
 
 #if CONFIG_IMBE
@@ -353,6 +382,19 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 		cfg->unit_id = (set.unit_id != 0 ? set.unit_id : cc.unit_id) & 0xFFFFFFu;
 		talk_lc(&cfg->tx_lc, cc.target_unit, cc.target);
 		cfg->talkaround = cc.talkaround;
+#ifdef MD380_FIXED_QUICK
+		if (quick_channel == number) {
+			if (quick_mask & (1u << RADIO_AIR_RX_GROUP))
+				cfg->rx_tgid = quick_value[RADIO_AIR_RX_GROUP];
+			if (quick_mask & (1u << RADIO_AIR_RX_CODE))
+				cfg->rx_nac = quick_value[RADIO_AIR_RX_CODE];
+			if (quick_mask & (1u << RADIO_AIR_TX_CODE))
+				cfg->tx_nac = quick_value[RADIO_AIR_TX_CODE];
+			if (quick_mask & (1u << RADIO_AIR_TX_GROUP)) {
+				talk_lc(&cfg->tx_lc, false, quick_value[RADIO_AIR_TX_GROUP]);
+			}
+		}
+#endif
 		return;
 	}
 	cfg->rx_nac = set.rx_nac;
@@ -1246,6 +1288,10 @@ static void settings_view(radio_p25_view_t *n)
 	if (mem != NULL)
 		cfg_settings(engine_cfg(mem), &s);
 	n->rx_nac = s.rx_nac;
+#ifdef MD380_FIXED_QUICK
+	n->rx_tgid = s.rx_tgid;
+	n->tx_nac = s.tx_nac;
+#endif
 	n->talk = s.tx_dst;
 	if (s.unit_call)
 		n->flags |= RADIO_P25_TALK_UNIT;

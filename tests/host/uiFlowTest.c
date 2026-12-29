@@ -131,6 +131,8 @@ static const flow_t flows[] = {
 	{ "Canceled satellite TLE entry reopens empty", "", "ok 6 9 ok ctx 2 back back ctx",
 	  "screen=satellite-tle-text hides=A_", 19, false },
 #endif
+	{ "menu owns the physical selector until Home returns", "", "ok expect:switchmenu=1 down back",
+	  "screen=home switchmenu=0 pos=3", 3, false },
 	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
 #if CONFIG_GPS
 	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
@@ -1036,13 +1038,15 @@ static const flow_t flows[] = {
 	  false },
 	{ "18 VFO split: the typed TX frequency whole in the hint", "ok 4 up ok", "quick 5 1 4 7 0 2",
 	  "shows=TX_147.02 shows=<TX>", 7, false },
-	{ "18 VFO split on 70 cm: Up 5 MHz first", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up ok", "txfreq=451000000 shows=+5M", 4, false },
-	{ "18 VFO split on 70 cm: Up again 7.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up up ok", "txfreq=453600000 shows=+7.6M", 5, false },
-	{ "18 VFO split on 70 cm: Down twice -7.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 down down ok", "txfreq=438400000", 5, false },
-	{ "18 VFO split on 70 cm: the line stops at 1.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up up up up up ok",
-	  "txfreq=447600000 shows=+1.6M", 8, false },
+	{ "18 VFO split on 70 cm: Up 1.6 MHz first", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up ok", "txfreq=447600000 shows=+1.6M", 4, false },
+	{ "18 VFO split on 70 cm: Up again 5 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up up ok", "txfreq=451000000 shows=+5M", 5, false },
+	{ "18 VFO split on 70 cm: Down twice -5 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 down down ok", "txfreq=441000000", 5, false },
+	{ "18 VFO split on 70 cm: the line stops at 7.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 up up up up up ok",
+	  "txfreq=453600000 shows=+7.6M", 8, false },
+	{ "18 VFO split on 70 cm: Down three times -7.6 MHz", "ok 4 up ok 4 4 6 0 0 0 0 ok", "quick 5 down down down ok",
+	  "txfreq=438400000 shows=-7.6M", 6, false },
 	{ "18 VFO split: a typed TX goes to the usual offset its way", "ok 4 up ok 4 4 6 0 0 0 0 ok quick 5 4 4 7 0 0 0 0 ok", "5 down ok",
-	  "txfreq=441000000", 3, false },
+	  "txfreq=444400000", 3, false },
 	{ "18 VFO split: a new RX in another band is simplex", "ok 4 up ok quick 5 up ok back", "4 4 6 0 0 0 0 ok",
 	  "freq=446000000 txfreq=446000000", 8, false },
 	{ "18 VFO split: Home digits start fresh after Split", "ok 4 up ok quick 5 1 4 7 long:back", "1 4 6 0 0 0 ok",
@@ -1757,6 +1761,8 @@ static const flow_t flows_k[] = {
 		{ "11 dual watch: P1 moves the selected", "quick 7 ctx 3 5 ok", "user1", "dual=1 azone=2", 1, false },
 		{ "11 dual watch: Up/Down on zone, the knob still steps", "ok 7 8 down down ok long:back quick 7 ctx 3 5 ok", "enc+",
 	  "dual=1 azone=0 apos=4", 1, false },
+	{ "11 dual watch: A/B recalls both panes after a physical knob turn", "quick 7 ctx 3 5 ok sk2 slot7 sk2",
+	  "slot6 sk2", "dual=1 sel=B apos=6 bpos=7", 2, false },
 #if CONFIG_UI_COLOR
 	{ "S theme light (color screens)", "", "ok 7 2 down down ok", "set7=1", 6, false },
 	{ "S highlight color red (the first after Default)", "", "ok 7 2 down down down ok", "set61=1", 7, false },
@@ -3000,8 +3006,118 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+#ifdef MD380_FIXED_QUICK
+static int test_md380_quick(void)
+{
+	static const uint8_t expected[][9] = {
+		{QT_POWER, QT_SCAN, QT_MONITOR, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_MODE, QT_MONITOR, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+		{QT_POWER, QT_SCAN, QT_HEAR_ALL, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_MODE, QT_HEAR_ALL, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+	};
+	static const uint8_t digital_expected[][9] = {
+		{QT_POWER, QT_SCAN, QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
+		 QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_MODE, QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
+		 QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+		{QT_POWER, QT_SCAN, QT_RX_DGID, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP},
+		{QT_POWER, QT_MODE, QT_RX_DGID, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS, QT_SPLIT, QT_TO_MEMORY, QT_SWEEP},
+	};
+	static const uint8_t digital_modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
+	static const flow_t fixed_flows[] = {
+		{ "Holding 9 opens assignment without starting Scan", "quick", "long:9",
+		  "screen=quick-tile-9 focus=Scan count=3 scanning=0", 1, false },
+		{ "Display settings opens the same assignment picker", "ok 7 2 up up", "ok",
+		  "screen=quick-tile-9 focus=Scan", 1, false },
+		{ "Assign VOX and activate it on FM", "dlmode:fm quick long:9 down ok", "9",
+		  "screen=quick shows=VOX toast=VOX_on scanning=0", 1, false },
+		{ "VOX assignment falls back to Scan on DMR", "quick long:9 down ok back dlmode:dmr quick", "9",
+		  "screen=quick scanning=1", 1, false },
+		{ "Active scanning keeps its stop control after reassigning tile 9", "quick 9 long:9 down down ok", "9",
+		  "screen=quick toast=Scan_stopped scanning=0", 1, false },
+		{ "Assign Brightness and open its editor", "quick long:9 down down ok", "9",
+		  "screen=quick shows=Bright scanning=0", 1, false },
+		{ "VFO mode opens from tile 2", "ok 4 up ok quick", "2",
+		  "screen=quick mode=dmr", 1, false },
+		{ "P25 VFO edit TX NAC uses decimal input", "ok 4 up ok dlmode:p25 quick",
+		  "5 6 6 0 ok", "screen=quick shows=294 writes=0", 5, false },
+		{ "NXDN VFO edit RX RAN", "ok 4 up ok dlmode:nxdn quick",
+		  "4 2 3 ok", "screen=quick shows=23 writes=0", 4, false },
+		{ "P25 memory edits TX NAC without saving", "dlmode:p25 quick",
+		  "5 6 6 0 ok", "screen=quick shows=294 writes=0", 5, false },
+		{ "NXDN memory edits RX RAN without saving", "dlmode:nxdn quick",
+		  "4 2 3 ok", "screen=quick shows=23 writes=0", 4, false },
+		{ "Simplex memory leaves Talkaround inactive", "dlmode:p25 quick",
+		  "7", "screen=quick toast=Not_used_here writes=0", 1, false },
+		{ "Repeater memory enables Talkaround", "dlpos:2 quick",
+		  "7", "screen=quick shows=DIR writes=0", 1, false },
+		{ "Quick changes do not save", "quick 4", "long:ok", "writes=0 screen=quick", 1, false },
+		{ "Home does not save Quick changes", "quick 4 back", "long:ok", "writes=0 screen=home", 1, false },
+		{ "Fixed Scan opens Scan Stop", "quick 9", "ctx", "screen=quick-scan-stop scanning=1", 1, false },
+		{ "VFO Scan Stop shows all choices on knob radios", "ok 4 up ok position-knob quick 9",
+		  "ctx", "screen=quick-scan-stop count=3 shows=Knob_Position", 1, false },
+		{ "VFO saves Knob Position with a notice", "ok 4 up ok position-knob quick 9 ctx",
+		  "down ok", "screen=quick toast=VFO_stops_at_Scan_Position", 2, false },
+		{ "VFO Scan Stop remembers Knob Position", "ok 4 up ok position-knob quick 9 ctx down ok",
+		  "ctx", "screen=quick-scan-stop focus=Knob_Position", 1, false },
+		{ "Copy to Memory opens without writing", "ok 4 up ok quick", "8", "screen=channel writes=0", 1, false },
+		{ "Copy to Memory saves and opens Zones", "ok 4 up ok quick 8", "long:ok",
+		  "screen=chzones writes=1 toast=Saved_as_channel_41", 1, true },
+	};
+	radio_view_t view = {0};
+
+	for (size_t layout = 0; layout < sizeof expected / sizeof expected[0]; layout++) {
+		view.ch.mode = layout < 2 ? RADIO_MODE_FM : RADIO_MODE_DMR;
+		view.vfo = (layout & 1u) != 0;
+		for (int tile = 0; tile < UI_QUICK_TILES; tile++) {
+			if (ui_quick_kind(tile, &view) != expected[layout][tile]) {
+				printf("FAIL MD-380 Quick layout %zu tile %d\n", layout, tile + 1);
+				return 1;
+			}
+		}
+	}
+	for (size_t mode = 0; mode < sizeof digital_modes; mode++) {
+		view.ch.mode = digital_modes[mode];
+		for (int vfo = 0; vfo < 2; vfo++) {
+			view.vfo = vfo != 0;
+			for (int tile = 0; tile < UI_QUICK_TILES; tile++) {
+				if (ui_quick_kind(tile, &view) != digital_expected[(mode == 2 ? 2 : 0) + vfo][tile]) {
+					printf("FAIL MD-380 digital Quick mode %u VFO %d tile %d\n",
+					       view.ch.mode, vfo, tile + 1);
+					return 1;
+				}
+			}
+		}
+	}
+	view.vfo = false;
+	static const uint8_t repeater_modes[] = {
+		RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF,
+	};
+	for (size_t i = 0; i < sizeof repeater_modes; i++) {
+		view.ch.mode = repeater_modes[i];
+		ui_state_t state = {0};
+		char label[32], value[16];
+		for (int split = 0; split < 2; split++) {
+			view.split_ok = split != 0;
+			if (ui_quick_kind(6, &view) != QT_TALKAROUND ||
+			    ui_quick_tile(6, &view, &state, label, sizeof label, value, sizeof value) != view.split_ok) {
+				printf("FAIL MD-380 Talkaround mode %u split %d\n", view.ch.mode, split);
+				return 1;
+			}
+		}
+	}
+	for (size_t i = 0; i < sizeof fixed_flows / sizeof fixed_flows[0]; i++)
+		run_flow(&fixed_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "MD-380 fixed Quick");
+	printf("# MD-380 fixed Quick: 100 tile checks, %d flows\n", flows_run);
+	return fails != 0;
+}
+#endif
+
 int main(void)
 {
+#ifdef MD380_FIXED_QUICK
+	return test_md380_quick();
+#endif
 	if (check_name_is_id() != 0)
 		return 1;
 #if CONFIG_SATELLITE_TLE

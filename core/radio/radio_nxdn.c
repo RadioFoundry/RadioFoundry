@@ -31,6 +31,33 @@ static const radio_nxdn_settings_t defaults = {
 	.tx_dst = 1, .emergency = false,
 };
 static radio_nxdn_settings_t set;
+#ifdef MD380_FIXED_QUICK
+static uint16_t quick_value[RADIO_AIR_FIELD_COUNT];
+static uint8_t quick_mask;
+static uint16_t quick_channel;
+
+bool radio_nxdn_quick_override(uint16_t memory, uint8_t field, uint16_t value)
+{
+	if (field >= RADIO_AIR_FIELD_COUNT)
+		return false;
+	if ((field == RADIO_AIR_RX_CODE || field == RADIO_AIR_TX_CODE) && value > RADIO_NXDN_RAN_MAX)
+		return false;
+	if (quick_channel != memory)
+		quick_mask = 0;
+	quick_channel = memory;
+	quick_value[field] = value;
+	quick_mask |= (uint8_t)(1u << field);
+	return true;
+}
+
+bool radio_nxdn_quick_clear(void)
+{
+	bool had_override = quick_mask != 0;
+	quick_mask = 0;
+	return had_override;
+}
+#endif
+
 static nxdn_engine_t *eng;		// while running
 static radio_nxdn_stats_t stats;
 static nxdn_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
@@ -123,6 +150,20 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 			if (own_id && (ch->dmr_id == 0 || ch->dmr_id > NXDN_CP_UNIT_MAX))
 				c->unit_id = own_id;
 		}
+#ifdef MD380_FIXED_QUICK
+		if (quick_channel == number) {
+			if (quick_mask & (1u << RADIO_AIR_RX_GROUP))
+				c->rx_gid = quick_value[RADIO_AIR_RX_GROUP];
+			if (quick_mask & (1u << RADIO_AIR_RX_CODE))
+				c->rx_ran = (uint8_t)quick_value[RADIO_AIR_RX_CODE];
+			if (quick_mask & (1u << RADIO_AIR_TX_CODE))
+				c->tx_ran = (uint8_t)quick_value[RADIO_AIR_TX_CODE];
+			if (quick_mask & (1u << RADIO_AIR_TX_GROUP)) {
+				c->tx_dst = quick_value[RADIO_AIR_TX_GROUP];
+				c->tx_call_type = NXDN_CALL_GROUP;
+			}
+		}
+#endif
 		return;
 	}
 	c->rate9600 = set.rate9600;
@@ -323,6 +364,9 @@ static void settings_view(radio_nxdn_view_t *n)
 	if (eng != NULL)
 		cfg_settings(&eng->cfg, &s);
 	n->rx_ran = s.rx_ran;
+#ifdef MD380_FIXED_QUICK
+	n->rx_gid = s.rx_gid;
+#endif
 	n->tx_ran = s.tx_ran;
 	n->talk = s.tx_dst;
 	n->fit = (uint16_t)radio_nxdn_fit(s.rate9600);

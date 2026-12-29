@@ -207,7 +207,9 @@ static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
 
 static bool ptt_stuck;
 static bool p_ptt_stuck(void) { return ptt_stuck; }
-static const hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck };
+static int8_t knob_pos = -1;
+static int8_t fake_position(void) { return knob_pos; }
+static hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck, .position = fake_position };
 
 // ---- fake PCM audio and vocoder (core/dmr/ambe runs on them) ----
 static struct {
@@ -1059,6 +1061,13 @@ static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 	radio_req_t r = { type, arg, arg2 };
 	radio_sm_request(&sm, &r, now);
 }
+
+#if defined(MD380_FIXED_QUICK) && (CONFIG_P25 || CONFIG_NXDN)
+void radio_req_air_quick(uint8_t mode, uint16_t memory, uint8_t field, uint16_t value)
+{
+	req2(RREQ_AIR_QUICK, (int32_t)((uint32_t)mode << 8 | field), (uint32_t)memory << 16 | value);
+}
+#endif
 
 static void poll_for(uint32_t ms)
 {
@@ -5419,6 +5428,10 @@ static bool ptt_blocked;
 void input_set_ptt_block(bool b) { ptt_blocked = b; }
 static bool dtmf_blocked;
 void input_set_dtmf_block(bool b) { dtmf_blocked = b; }
+static int host_hold_zone = -1;
+void input_switch_hold(uint16_t zone) { host_hold_zone = zone; }
+
+void input_switch_menu(bool active) { (void)active; }
 static keymap_entry_t got_keymap[4];
 static int keymap_sets;
 void input_set_keymap(const keymap_entry_t *map) { memcpy(got_keymap, map, sizeof(got_keymap)); keymap_sets++; }
@@ -5583,6 +5596,14 @@ static void test_ui_dual(void)
 	const ui_dual_ref_t pair[2] = { a, tones };
 	CHECK(ui_svc_dual(pair, 1) && sm.view.scan == SCAN_DUAL && sm.dual_sel == 1);
 	CHECK(ui_svc_dual(pair, 1) && sm.view.scan == SCAN_DUAL);	// again: nothing changes
+	// An absolute switch request must not retune either pane when the selected zone changes.
+	const radio_req_t switch_pos = { .type = RREQ_ZONE_POS, .arg = 4, .arg2 = 1 };
+	radio_sm_request(&sm, &switch_pos, now);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 1 && sm.dual[1].pos == 1);
+	CHECK(ui_svc_dual(pair, 0) && sm.dual_sel == 0);
+	radio_sm_request(&sm, &switch_pos, now);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.dual[0].pos == 0 && sm.dual[1].pos == 1);
+	CHECK(ui_svc_dual(pair, 1) && sm.dual_sel == 1);
 	{
 		// The debug link's features section: the pair, the selected one, where the receiver is; it still fits a reply
 		static char buf[DL_REPLY_MAX - 6 - 16];
@@ -8106,6 +8127,181 @@ static void test_rx_off_band(void)
 
 // ---- Error paths: the radio refuses to key, a channel without a TX frequency, retuning or scanning while
 // transmitting, the stack's own refusals, targets that end with their channel, stored emergency settings ----
+static void test_host_zone_position_hold(void)
+{
+	setup_codeplug();
+	start();
+	host_hold_zone = -1;
+
+	// An ordinary position request does not claim the selector hold.
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.zone_pos == 1 && host_hold_zone == -1);
+
+	// An invalid host position does not claim the hold either.
+	radio_sm_request(&sm, &(radio_req_t){
+		.type = RREQ_ZONE_POS, .arg = sm.zone.count, .arg2 = 2
+	}, now);
+	CHECK(sm.view.zone_pos == 1 && host_hold_zone == -1);
+
+	// An accepted host position holds the zone the radio actually uses.
+	radio_sm_request(&sm, &(radio_req_t){
+		.type = RREQ_ZONE_POS, .arg = 0, .arg2 = 2
+	}, now);
+	CHECK(sm.view.zone_pos == 0 && host_hold_zone == sm.view.zone_index);
+}
+
+static void test_manual_zone_hold(void)
+{
+	setup_codeplug();
+	knob_pos = 1;
+	host_hold_zone = -1;
+	start();
+	CHECK(host_hold_zone == -1);
+
+	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_ZONE, .arg = 1, .arg2 = 1 }, now);
+	CHECK(sm.view.zone_index == 1 && sm.view.zone_pos == 0 && host_hold_zone == 1);
+
+	host_hold_zone = -1;
+	req(RREQ_ZONE, 0);
+	CHECK(sm.view.zone_index == 0 && host_hold_zone == -1);
+	knob_pos = -1;
+}
+
+static void test_channel_selector(void)
+{
+	setup_codeplug();
+	chans[2].mode = RADIO_MODE_DMR;
+	start();
+	knob_pos = 1;
+	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_ZONE_POS, .arg = knob_pos, .arg2 = 1 }, now);
+	CHECK(sm.view.zone_pos == 1 && sm.view.channel_number == 2);
+	CHECK(sm.dmr_running && sim.started);
+
+	knob_pos = (int8_t)zones[0].count;
+	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_ZONE_POS, .arg = knob_pos, .arg2 = 1 }, now);
+	CHECK(sm.view.zone_pos == (uint16_t)knob_pos && sm.view.channel_number == 0);
+	CHECK(!sm.dmr_running && !sim.started && !sm.view.dmr.active);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.ch.rx_hz == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_FREQ && hw.tx_calls == 0);
+	req(RREQ_PTT, 0);
+
+	knob_pos = 0;
+	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_ZONE_POS, .arg = knob_pos, .arg2 = 1 }, now);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	uint16_t scanned = sm.view.zone_pos;
+	knob_pos = scanned == 0 ? 1 : 0;
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == scanned);
+
+	knob_pos = knob_pos == 0 ? 1 : 0;
+	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_ZONE_POS, .arg = knob_pos, .arg2 = 1 }, now);
+	CHECK(sm.view.zone_pos == (uint16_t)knob_pos && sm.view.channel_number == (uint16_t)knob_pos + 1);
+
+	radio_settings_t settings = sm.set;
+	settings.scan_stop_mode = RADIO_SCAN_STOP_KNOB;
+	radio_sm_set_settings(&sm, &settings, now);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	scanned = sm.view.zone_pos;
+	knob_pos = scanned == 0 ? 1 : 0;
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == (uint16_t)knob_pos);
+
+	req(RREQ_SCAN, RSCAN_ZONE);
+	scanned = sm.view.zone_pos;
+	knob_pos = scanned == 0 ? 1 : 0;
+	req(RREQ_SCAN, RSCAN_STAY);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == scanned);
+
+	for (unsigned return_to_knob = 0; return_to_knob <= 1; return_to_knob++) {
+		settings.scan_stop_mode = return_to_knob ? RADIO_SCAN_STOP_KNOB : RADIO_SCAN_STOP_STAY;
+		radio_sm_set_settings(&sm, &settings, now);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		CHECK(sm.view.scan == SCAN_ZONE);
+		scanned = sm.view.zone_pos;
+		knob_pos = scanned == 0 ? 1 : 0;
+		req(RREQ_VFO, 1);
+		CHECK(sm.view.vfo && sm.view.scan == 0);
+		req(RREQ_VFO, 0);
+		CHECK(!sm.view.vfo && sm.view.zone_pos == (return_to_knob ? (uint16_t)knob_pos : scanned));
+	}
+
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	knob_pos = (int8_t)zones[0].count;
+	req(RREQ_VFO, 1);
+	CHECK(sm.view.vfo && sm.view.scan == 0);
+	req(RREQ_VFO, 0);
+	CHECK(!sm.view.vfo && sm.view.zone_pos == (uint16_t)knob_pos && sm.view.channel_number == 0);
+	// Last hit: a real FM hold, then let the sweep move on before stopping.
+	add(2, "Scan hit", 146550000, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	zones[0].count = 2;
+	req(RREQ_RELOAD, 0);
+	req(RREQ_ZONE_POS, 0);
+	settings.scan_stop_mode = RADIO_SCAN_STOP_LAST_HIT;
+	radio_sm_set_settings(&sm, &settings, now);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (unsigned i = 0; i < 300 && sm.view.channel_number != 2; i++)
+		poll_for(RADIO_POLL_MS);
+	rx_signal(1, true);
+	poll_for(100);
+	CHECK(sm.view.channel_number == 2 && sm.view.scan_phase == SCAN_PH_HOLD);
+	rx_signal(120, false);
+	for (unsigned i = 0; i < 1000 && sm.view.channel_number != 1; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 1);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.channel_number == 2);
+
+	// A fresh scan without a hit returns to the physical knob.
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.last_hit == 0);
+	scanned = sm.view.zone_pos;
+	knob_pos = scanned == 0 ? 1 : 0;
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == (uint16_t)knob_pos);
+
+	// An unsettled knob leaves the radio at the current scan position.
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.last_hit == 0);
+	scanned = sm.view.zone_pos;
+	knob_pos = -1;
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == scanned);
+}
+
+static void test_vfo_scan_last_hit(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	radio_settings_t settings = sm.set;
+	settings.scan_stop_mode = RADIO_SCAN_STOP_LAST_HIT;
+	radio_sm_set_settings(&sm, &settings, now);
+	req(RREQ_SCAN, RSCAN_VFO);
+	poll_for(100);
+	uint32_t hit = sm.view.ch.rx_hz;
+	rx_signal(1, true);
+	poll_for(100);
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD);
+	rx_signal(120, false);
+	for (unsigned i = 0; i < 1000 && sm.view.ch.rx_hz == hit; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz != hit);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.ch.rx_hz == hit);
+
+	// A fresh sweep with no hit stops at the frequency it has reached.
+	req(RREQ_SCAN, RSCAN_VFO);
+	poll_for(500);
+	uint32_t current = sm.view.ch.rx_hz;
+	CHECK(current != hit && sm.view.scan == SCAN_VFO);
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.scan == 0 && sm.view.ch.rx_hz == current);
+}
+
 static void test_error_paths(void)
 {
 	// The squelch threshold's ends
@@ -10063,6 +10259,19 @@ static void test_p25_stored(void)
 	CHECK(strstr(buf, "p25.rx_nac=659\n") != NULL);	// the settings are not what runs
 	CHECK(strstr(buf, "p25.run.rx_nac=672\np25.run.tx_nac=673\np25.run.rx_tgid=201\np25.run.talkaround=2\n") != NULL);
 	CHECK(strstr(buf, "p25.run.unit_call=0\np25.run.tx_dst=201\np25.run.unit_id=1234567\n") != NULL);
+
+#ifdef MD380_FIXED_QUICK
+	static const uint16_t overrides[] = { 39, 23, 24, 40 };
+	for (uint8_t field = 0; field < RADIO_AIR_FIELD_COUNT; field++) {
+		radio_req_air_quick(RADIO_MODE_P25, 3, field, overrides[field]);
+	}
+	CHECK(v->rx_tgid == 39 && v->rx_nac == 23 && v->tx_nac == 24 && v->talk == 40);
+	radio_req_air_quick(RADIO_MODE_P25, 1, RADIO_AIR_TX_GROUP, 99);
+	CHECK(v->talk == 40);	// a request for another memory cannot edit this one
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(v->rx_tgid == 201 && v->rx_nac == 672 && v->tx_nac == 673 && v->talk == 201);
+#endif
 
 	// Selective: the channel's talk group plays, another is shown and not, everyone and a unit call to us play
 	far_begin(0x2A0, 1001, false, 201);
@@ -12650,6 +12859,19 @@ static void test_nxdn_stored(void)
 	CHECK(strstr(buf, "nxdn.run.rate=9600\nnxdn.run.rx_ran=7\nnxdn.run.tx_ran=8\nnxdn.run.rx_gid=20\n") != NULL);
 	CHECK(strstr(buf, "nxdn.run.unit_id=4321\nnxdn.run.unit_call=0\nnxdn.run.tx_dst=20\n") != NULL);
 
+#ifdef MD380_FIXED_QUICK
+	static const uint16_t overrides[] = { 39, 23, 24, 40 };
+	for (uint8_t field = 0; field < RADIO_AIR_FIELD_COUNT; field++) {
+		radio_req_air_quick(RADIO_MODE_NXDN, 3, field, overrides[field]);
+	}
+	CHECK(v->rx_gid == 39 && v->rx_ran == 23 && v->tx_ran == 24 && v->talk == 40);
+	radio_req_air_quick(RADIO_MODE_NXDN, 1, RADIO_AIR_TX_GROUP, 99);
+	CHECK(v->talk == 40);	// a request for another memory cannot edit this one
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(v->rx_gid == 20 && v->rx_ran == 7 && v->tx_ran == 8 && v->talk == 20);
+#endif
+
 	// RAN squelch first: another RAN is not taken
 	nfar_begin(true, 9, 2001, false, 20);
 	nfar_call(600);
@@ -13598,17 +13820,16 @@ static void test_ysf_temp_dgid(void)
 	start();
 	req(RREQ_ZONE_POS, 2);
 	run(200);
-	radio_ysf_settings(&s);
-	s.temp_chan = 3;
-	s.temp_tx_dgid = 12;
-	radio_req_ysf_settings(&s);
-	CHECK(sm.view.ysf.tx_dgid == 12);
+	CHECK(ui_svc_ysf_set(12, 34, true, 3));
+	run(50);
+	CHECK(sm.view.ysf.tx_dgid == 12 && sm.view.ysf.rx_dgid == 34);
+	CHECK(sm.view.ysf.tx_vw == radio_ysf_vw_can());
 	req(RREQ_ZONE_POS, 0);		// FM
 	run(200);
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
-	CHECK(sm.view.ysf.tx_dgid == 0);
+	CHECK(sm.view.ysf.tx_dgid == 0 && sm.view.ysf.rx_dgid == 0 && !sm.view.ysf.tx_vw);
 	// A plain channel in YSF for now, saved: the DG-IDs set on it, as the screen shows them, not the VFO's
 	req(RREQ_ZONE_POS, 0);
 	run(200);
@@ -18301,6 +18522,10 @@ int main(void)
 	test_side_keys();
 	test_rx_ext();
 	test_rx_off_band();
+	test_channel_selector();
+	test_vfo_scan_last_hit();
+	test_host_zone_position_hold();
+	test_manual_zone_hold();
 	test_error_paths();
 	test_ptt_line_stuck();
 	test_hotspot();

@@ -54,6 +54,7 @@
 //                       (each also <src>,<name>: the station's name, _ = space, for one not in the contacts)
 //   zoneoffer:<src>[,c] another radio offers its zone "Club net" (,c: one channel); the import and sends always work
 //   zoneexpire          the offer is gone (not opened in time)
+//   position-knob     simulate a board with an absolute memory-channel selector
 //   dlmode:fm|dmr|p25   the debug link sets the mode: the channel's for now, the VFO's own in the VFO
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
@@ -530,6 +531,9 @@ static bool s_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	snprintf(buf, len, "%s", v[i]);
 	return true;
 }
+
+static int8_t sim_knob_position(void) { return 0; }
+static const hal_input_t sim_position_input = { .position = sim_knob_position, .encoder_limited = true };
 
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
@@ -1663,6 +1667,7 @@ void radio_req_channel_step(int8_t dir)
 }
 void radio_req_zone_pos(uint16_t pos) { retune(); view.vfo = false; view.zone_pos = pos; load_channel(); }
 void radio_req_zone(uint16_t index) { retune(); view.zone_index = index; view.zone_pos = 0; load_channel(); }
+void radio_req_manual_zone(uint16_t index) { radio_req_zone(index); }
 static void sim_vfo(bool on);
 void radio_req_vfo(bool on)
 {
@@ -1999,6 +2004,7 @@ static const hal_hwopt_t sim_hwopts[] = {
 static bool ref_trim;
 // A volume knob the MCU reads (Settings > Key lock > Knob when locked) only with a "knob:<percent>" token
 static bool knob_radio;
+static bool switch_menu;
 static bool vol_held;		// ui_svc_volume_hold: the radio ignores the volume knob
 uint32_t ui_svc_features(void)
 {
@@ -2303,6 +2309,7 @@ void ui_svc_vibrate(uint8_t vibe) { sim_rec.vibes++; sim_rec.last_vibe = vibe; }
 static bool ptt_blocked;	// ui_svc_ptt_block: the input layer keeps PTT presses from the radio
 void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
 void ui_svc_volume_hold(bool hold) { vol_held = hold; }
+void ui_svc_switch_menu(bool active) { switch_menu = active; }
 void ui_svc_apply(uint8_t id, int32_t value)
 {
 	if (id == UI_SET_LONG_PRESS_MS)
@@ -3040,7 +3047,7 @@ static void step(void)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
 		ptt_up_at = 0;
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, 0 };
 		ui_app_key(&ev);
 		ptt(false);
 	}
@@ -3107,8 +3114,41 @@ void ui_svc_next_aes_key(channel_t *c)
 }
 #endif
 
+#ifdef MD380_FIXED_QUICK
+static uint16_t quick_air[2][4];
+static uint16_t quick_memory[2][4];
+static uint16_t quick_memory_channel;
+
+bool ui_svc_quick_air(const radio_view_t *v, uint8_t field, uint16_t *value, bool write)
+{
+	uint8_t mode = v->ch.mode;
+	if ((mode != RADIO_MODE_P25 && mode != RADIO_MODE_NXDN) || field > UI_AIR_TX_GROUP)
+		return false;
+	uint16_t *setting = &quick_air[mode == RADIO_MODE_NXDN][field];
+	if (!v->vfo) {
+		if (quick_memory_channel != v->channel_number) {
+			memcpy(quick_memory, quick_air, sizeof quick_memory);
+			quick_memory_channel = v->channel_number;
+		}
+		setting = &quick_memory[mode == RADIO_MODE_NXDN][field];
+	}
+	if (write)
+		*setting = *value;
+	else
+		*value = *setting;
+	return true;
+}
+#endif
+
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+	board.input = NULL;
+#ifdef MD380_FIXED_QUICK
+	memset(quick_air, 0, sizeof quick_air);
+	quick_air[0][UI_AIR_RX_CODE] = quick_air[0][UI_AIR_TX_CODE] = 0x293;
+	quick_air[1][UI_AIR_RX_CODE] = quick_air[1][UI_AIR_TX_CODE] = 1;
+	quick_memory_channel = 0;
+#endif
 	emergency_on = false;
 	sim_foreign = sim_held = false;
 	disp.width = g->w;
@@ -3272,6 +3312,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
 	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
 	ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 600);	// settings a flow changes start from their defaults
+	ui_svc_setting_set(UI_SET_SCAN_STOP, RADIO_SCAN_STOP_STAY);
+	ui_svc_setting_set(UI_SET_QUICK_NINE, UI_QUICK_NINE_SCAN);
 	ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 0);
 	ui_svc_setting_set(UI_SET_ARS_SERVER, 0);
 	ui_svc_setting_set(UI_SET_IP_GATEWAY, 0);
@@ -3363,12 +3405,13 @@ static bool on_map(uint8_t action, bool lng)
 
 static bool press(const char *name, bool lng, char *err, size_t len)
 {
-	if (strcmp(name, "enc+") == 0 || strcmp(name, "enc-") == 0) {
+	int slot = strncmp(name, "slot", 4) == 0 ? atoi(name + 4) : 0;
+	if (strcmp(name, "enc+") == 0 || strcmp(name, "enc-") == 0 || (slot >= 1 && slot <= 16)) {
 		if (!(board.caps & CAP_ENCODER)) {
 			snprintf(err, len, "no encoder on this key map");
 			return false;
 		}
-		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1) };
+		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1), (uint8_t)slot };
 		presses++;
 		ui_app_key(&ev);
 		advance(PRESS_MS);
@@ -3381,7 +3424,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			if (k->bit != K_SK2)
 				continue;
 			input_event_t ev = { lng ? k->long_action : k->short_action,
-					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 			presses++;
 			advance(lng ? LONG_MS : PRESS_MS / 2);
 			ui_app_key(&ev);
@@ -3403,7 +3446,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		if (a == ACT_MONITOR) {
 			// The radio gets the edge first, as on the radio (input_forward runs before the UI's queue, and the
 			// radio task outranks the UI): the UI reads the view the edge already changed
-			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0 };
+			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0, 0 };
 			radio_req_monitor(true);
 			ui_app_key(&ev);
 			advance(lng ? LONG_MS : PRESS_MS);
@@ -3412,7 +3455,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			ui_app_key(&ev);
 			return true;
 		}
-		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		if (hop_next >= 0) {	// the radio moved while the UI task waited: the view it reads first (ui.c)
 			sim_tune(hop_next);
@@ -3482,6 +3525,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
 	else if (strcmp(key, "locked") == 0) snprintf(got, sizeof got, "%u", s.locked);
 	else if (strcmp(key, "gps") == 0) snprintf(got, sizeof got, "%u", s.gps);	// UI_GPS_*: the strip's icon
+	else if (strcmp(key, "switchmenu") == 0) snprintf(got, sizeof got, "%u", switch_menu);
 	else if (strcmp(key, "volhold") == 0) snprintf(got, sizeof got, "%u", vol_held);
 	else if (strcmp(key, "query") == 0) snprintf(got, sizeof got, "%s", s.query);
 	else if (strcmp(key, "banner") == 0) { snprintf(got, sizeof got, "%s", s.banner[0] ? s.banner : "none"); prefix = true; }
@@ -3649,6 +3693,10 @@ static bool run_token(char *t, char *err, size_t len)
 	char *arg = strchr(t, ':');
 	if (arg != NULL)
 		*arg++ = 0;
+	if (strcmp(t, "position-knob") == 0) {
+		board.input = &sim_position_input;
+		return true;
+	}
 	if (strcmp(t, "long") == 0)
 		return press(arg, true, err, len);
 	if (strcmp(t, "ptt") == 0) {
@@ -3658,7 +3706,7 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, 0 };
 		ui_app_key(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -3668,7 +3716,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pttdown") == 0) {	// PTT held until pttup (for a look at the TX screen)
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, 0 };
 		ui_app_key(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -3704,7 +3752,7 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 	if (strcmp(t, "pttup") == 0) {
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, 0 };
 		ui_app_key(&ev);
 		ptt(false);
 		advance(200);
@@ -3779,7 +3827,7 @@ static bool run_token(char *t, char *err, size_t len)
 		bool down = t[3] == 'd';
 		if (down)
 			presses++;
-		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0, 0 };
 		radio_req_monitor(down);	// the radio first, as on the radio (see `mon`)
 		ui_app_key(&ev);
 		advance(200);
@@ -4686,7 +4734,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "satdoneok") == 0) {
 		sim_satellite_predicting = false;
-		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0 };
+		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0, 0 };
 		presses++;
 		ui_app_key(&ev);
 		advance(200);

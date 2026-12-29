@@ -53,6 +53,7 @@ typedef struct {
 typedef struct {
 	bool vfo;		// the VFO, not a channel
 	uint16_t number;	// codeplug channel number (0: the VFO)
+	uint16_t zone_slot;	// one-based position in this pane's zone
 	uint8_t mode;		// radio_mode_t
 	bool am;		// an FM channel (or the VFO) received in AM: the air band (radio_am_channel)
 	uint32_t rx_hz;
@@ -108,6 +109,9 @@ typedef struct {
 	char entry_digits[UI_ENTRY_MAX + 1];
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
+#ifdef MD380_FIXED_QUICK
+	uint16_t air_quick_edit;
+#endif
 	bool quick_edit;		// the focused tile's value editor is open
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
@@ -164,12 +168,25 @@ enum {
 	QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_PRIVACY, QT_TALK_TO,
 	QT_TO_VFO,		// on a channel, in place of QT_MODE: copy the channel to the VFO
 	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
+	QT_TALKAROUND,		// FM tile 6 in builds without VOX
+	QT_TO_MEMORY,		// VFO: open the New from current channel editor
+	QT_SWEEP,		// zone or VFO scan, independent of Dual watch
 	QT_YSF_ROOMS,		// YSF, in place of FM's Tone: the Rooms page
 	QT_DGID,		// YSF, in place of FM's Width: the transmit DG-ID
 	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
 	QT_YSF_VOICE,		// YSF, in place of VOX: whether PTT sends DN or VW
+	QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP, QT_UNUSED,
 	QT_YSF_GPS,		// YSF, in place of the monitor: our position in DN calls
 };
+static inline bool ui_quick_is_scan(uint8_t kind)
+{
+#ifdef MD380_FIXED_QUICK
+	return kind == QT_SWEEP;
+#else
+	return kind == QT_SWEEP || (!CONFIG_DUAL_WATCH && kind == QT_SCAN);
+#endif
+}
+
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
 // A trunked channel: its system sets the slot and color code, so their tiles are off

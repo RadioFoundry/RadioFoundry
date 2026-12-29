@@ -209,6 +209,9 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.bcast_step == RADIO_BCAST_STEP_100 ? 100 : 200;
 #endif
+	case UI_SET_SCAN_STOP:
+		radio_get_settings(&rs);
+		return rs.scan_stop_mode;
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
 		radio_get_settings(&rs);
@@ -256,6 +259,12 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 {
 	switch (id) {
+#if defined(MD380_FIXED_QUICK) && CONFIG_UI_SETTINGS
+	case UI_SET_QUICK_NINE: {
+		uint8_t choice = (SETTINGS_FIELD(sound_flags) & SETTINGS_QUICK_NINE_MASK) >> SETTINGS_QUICK_NINE_SHIFT;
+		return choice <= UI_QUICK_NINE_BRIGHTNESS ? choice : UI_QUICK_NINE_SCAN;
+	}
+#endif
 	case UI_SET_VOLUME:
 		return radio_volume_step(SETTINGS_FIELD(volume));
 	case UI_SET_KNOB_WHEN_LOCKED:
@@ -478,6 +487,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_REPLY_S:
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
+	case UI_SET_SCAN_STOP:
 #if !CONFIG_SIG_TONES
 	case UI_SET_SIG_DMR ... UI_SET_SIG_STEP:	// nothing to set in this build (the menu has no row)
 #endif
@@ -651,6 +661,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		settings_end(hal_millis());
 		radio_req_volume((uint8_t)clamp16(value, 0, RADIO_VOLUME_MAX));	// in force now, not at the next reload
 		return true;
+#if defined(MD380_FIXED_QUICK) && CONFIG_UI_SETTINGS
+	case UI_SET_QUICK_NINE:
+		if (value < UI_QUICK_NINE_SCAN || value > UI_QUICK_NINE_BRIGHTNESS)
+			return false;
+		st = settings_begin();
+		st->sound_flags = (uint8_t)((st->sound_flags & ~SETTINGS_QUICK_NINE_MASK) |
+					  ((uint32_t)value << SETTINGS_QUICK_NINE_SHIFT));
+		settings_end(hal_millis());
+		return true;
+#endif
 	case UI_SET_BRIGHTNESS:
 		st = settings_begin();
 		st->brightness = (uint8_t)(value < 10 ? 10 : value > 100 ? 100 : value);

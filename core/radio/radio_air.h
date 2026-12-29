@@ -12,6 +12,8 @@
 #include <stdint.h>
 #include "config.h"
 
+enum { RADIO_AIR_RX_GROUP, RADIO_AIR_RX_CODE, RADIO_AIR_TX_CODE, RADIO_AIR_TX_GROUP, RADIO_AIR_FIELD_COUNT };
+
 typedef struct {
 	bool (*running)(void);		// the engine runs on this channel
 	// The provider can't transmit this mode's profile (it opened for receive only): PTT is refused with

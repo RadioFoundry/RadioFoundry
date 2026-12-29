@@ -459,6 +459,8 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 | digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT keys the radio; on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT keys the radio |
 | PTT | talk to the focused person or talkgroup once (one-shot), else the channel's target | |
 
+On boards with `BOARD_CHANNEL_SWITCH`, Up / Down on Home defaults to Zone. The first load of older settings converts a saved Channel choice to Zone, preserving the other Home settings. Subsequent loads honor the saved choice.
+
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
 channel (Settings > Keys > Up/Down on Home: or the zone, or on a DMR channel the talk target, stepping through the
 channel's contact and its listen list; the arrow keys only: the channel knob, ENC_STEP, always steps the channel or the
@@ -467,13 +469,20 @@ toast until voice prompts exist).
 
 A channel switch read as a position (`hal_input_t.position`, `drivers/input/chswitch`) isn't a step: the input task
 selects that position in the zone (`radio_req_zone_pos`), at power-on too, so the channel is always the one the knob
-points at, and again after a zone change (a new zone starts on its first channel). It asks again until the radio is
+points at. A manual zone change selects the first programmed channel and holds it until the knob moves.
+The input task retries a requested knob position until the radio is
 on it, so a turn during a transmission, in hotspot mode or before the codeplug is loaded takes effect afterward; a
-position past the end of the zone changes nothing. Once on it, the knob is left alone until it moves or the zone
-changes, so a scan stands. A host's zone and channel request ([tcp-services.md](tcp-services.md) 8) holds too: the
+position without a programmed channel shows **Unprogrammed** on Home and inhibits receive and transmit. The knob
+is left alone until it moves. Manual scan stop uses the Scan Stop setting. Scan Position keeps the current channel or VFO frequency. On a position switch, Knob Position selects the physical slot in memory mode. Last Hit restores the last active channel or VFO frequency in the scan. If there was no hit, a memory scan on a radio with a position switch uses the physical slot when the switch has settled. Otherwise it stays at the current scan position. Context on the Quick Scan tile opens the Scan Stop picker. A radio with an absolute selector offers Knob Position
+in both memory and VFO. Choosing it in VFO saves the shared preference and shows that VFO stops at Scan Position. The explicit Stay here action always keeps the current position. A host's zone and channel request ([tcp-services.md](tcp-services.md) 8) holds too: the
 radio stays on the host's choice, in that zone, until the knob moves. Its position is `input.switch_pos` in the debug
 link view
 (-1: no switch, or not settled). A radio's hardware page says which kind of knob it has.
+During dual watch, each pane keeps its own channel or VFO tuning when selected. Turning a position switch selects that slot in the
+selected memory pane's zone if the slot can be watched. A VFO pane and an endless encoder still use steps.
+When returning to regular memory mode from the VFO or dual watch, the restored channel stays selected
+until the switch moves again. While a menu or other screen is open above Home, switch turns belong
+to that screen. Returning to Home keeps the current channel until the switch moves again.
 
 VFO_TOGGLE goes between the channel and the VFO, "VFO" and "Back to channels" (in dual watch, on the selected side).
 It is the VFO / MR key's short press, and any side key can send it with the VFO/Channel function (3.1). The VFO / MR
@@ -798,6 +807,11 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   least 5:1 on its strip after RGB565 rounding. The shades are light so black
   text reads on them (at least 7.5:1 after RGB565 rounding); the red is lighter and pinker than TX's red, and there is
   no green, which would hide the RX pill. Gallery: `home_dmr*`, `home_plain`, `channels*` (section 7).
+- On the fixed Quick grid, tile 2 is Dual Watch in memory and Mode in VFO. Tile 3 holds the receive control.
+  Memory tile 7 is Talkaround and is enabled when the channel supports a split.
+  VFO tile 7 sets the TX frequency. Tile 9 defaults to Scan. Hold 9 in Quick or open Settings > Display > Quick Tile 9
+  to choose Scan, VOX, or Brightness. The choice is global. VOX is offered in builds with VOX, and a saved VOX choice
+  shows Scan outside FM. An active zone or VFO scan keeps Scan accessible on tile 9 until it stops.
 - The VFO has a mode of its own (`dmr-voice.md` 2.1). The Mode tile (tile 4 in the VFO only) switches it FM / DMR ("VFO: DMR", no "for now": it is kept), and in a build with only one VFO kind the tile is dimmed ("VFO: one mode in this build"). On a channel tile 4 is "To VFO" (`dmr-voice.md` 2.2): it copies what is in effect on the channel to the VFO and opens it on Home ("Copied to VFO"); a channel the VFO can't hold is refused with a toast. A channel has no temporary mode change any more. In DMR the quick menu is the DMR one: Timeslot, Color and Talk to change the VFO's own settings, with no dot on Home. The talk target picker lists the VFO's current target first ("Current"); both OK and hold OK keep the target for the VFO.
 - The privacy key types are named by key size with the key's range, "8-bit (1-255)" and "16-bit (0-65535)"; where the
   range doesn't fit beside the row's label it drops out ("16-bit"), so the label stays whole. The key is typed in

@@ -6,6 +6,7 @@
 #include "board.h"
 #include "ui_screens.h"
 #include "fmt.h"
+#include "radio/scan.h"
 #include "i18n.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -1124,22 +1125,27 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		return;
 	}
 
-	// Channel number (medium, dim) and name, baselines aligned. The name uses the largest font it fits in; only a name
-	// too long even for the small font is shortened from the middle
-	sb_init(&b, buf, sizeof buf);
-	sb_u32(&b, v->channel_number, 1);
-	int x = gfx_text(L->medium, 0, base - L->medium->ascent, buf, gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
-		L->medium->w / 2;
+	bool empty_slot = board_channel_switch() && v->channel_number == 0 && v->ch.rx_hz == 0;
+
+	// Number and name, baselines aligned. An empty slot has no codeplug record number.
+	int x = 0;
+	if (!empty_slot) {
+		sb_init(&b, buf, sizeof buf);
+		sb_u32(&b, v->channel_number, 1);
+		x = gfx_text(L->medium, 0, base - L->medium->ascent, buf, gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
+		    L->medium->w / 2;
+	}
 	int avail = w - x;
 	if (v->temporary)
 		avail -= L->medium->w;
+	const char *name = empty_slot ? TR(CHANNEL_UNPROGRAMMED, "Unprogrammed") : v->ch.name;
 	const font_t *nf = L->large;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	if (gfx_text_width(nf, name) > avail)
 		nf = L->medium;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	if (gfx_text_width(nf, name) > avail)
 		nf = L->small;
-	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
-	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
+	gfx_text_fit(nf, name, avail, fit, sizeof fit);
+	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, empty_slot ? ui_col.warn : ui_col.fg);
 	if (v->temporary)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
@@ -1251,6 +1257,15 @@ static bool talk_text(const radio_view_t *v, sbuf_t *b, color_t *c)
 
 static void draw_talk(const radio_view_t *v, bool label_first)
 {
+	if (board_channel_switch() && !v->vfo && v->channel_number == 0 && v->ch.rx_hz == 0) {
+		const ui_layout_t *L = &ui_layout;
+		const font_t *f = L->medium;
+		char fit[40];
+		int x = gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim);
+		gfx_text_fit(f, TR(CHANNEL_UNPROGRAMMED, "Unprogrammed"), gfx_width() - x, fit, sizeof fit);
+		gfx_text(f, x, L->talk_y, fit, ui_col.warn);
+		return;
+	}
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR) {
 		draw_talk_dmr(v, label_first);
@@ -2695,7 +2710,9 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	else if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
-		sb_str(&b, v->ch.name);
+		sb_str(&b, board_channel_switch() &&
+			v->channel_number == 0 && v->ch.rx_hz == 0 ?
+			TR(CHANNEL_UNPROGRAMMED, "Unprogrammed") : v->ch.name);
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
 	gfx_text(f, 0, y, fit, entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
@@ -2877,6 +2894,11 @@ static void dual_name(const ui_state_t *s, int i, char *buf, size_t len)
 
 // The largest font up to the layout's name font in which pane i's name fits whole next to its number and the
 // widest pill (PTT)
+static uint16_t dual_display_number(const ui_dual_pane_t *p)
+{
+	return board_channel_switch() && p->zone_slot != 0 ? p->zone_slot : p->number;
+}
+
 static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -2885,7 +2907,7 @@ static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf
 	char buf[40], num[8];
 	sbuf_t nb;
 	sb_init(&nb, num, sizeof num);
-	sb_u32(&nb, p->number, 1);
+	sb_u32(&nb, dual_display_number(p), 1);
 	dual_name(s, i, buf, sizeof buf);
 	int room = gfx_width() - dual_x0(nf) - dual_pill_w("PTT") - L->small->w / 2 - 1;
 	for (unsigned k = 0; k < 3; k++) {
@@ -3004,7 +3026,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		int need = gfx_text_width(f, buf);
 		if (!p->vfo) {
 			sb_init(&b, fit, sizeof fit);
-			sb_u32(&b, p->number, 1);
+			sb_u32(&b, dual_display_number(p), 1);
 			need += gfx_text_width(dual_num_font(f), fit) + dual_num_font(f)->w / 2;
 		}
 		// Row 3 has room for it after the frequency and chips
@@ -3027,7 +3049,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		char num[8];
 		sbuf_t nb;
 		sb_init(&nb, num, sizeof num);
-		sb_u32(&nb, p->number, 1);
+		sb_u32(&nb, dual_display_number(p), 1);
 		const font_t *mf = dual_num_font(f);
 		x = gfx_text(mf, x, base - mf->ascent, num, quiet || gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
 			mf->w / 2;
@@ -4000,6 +4022,53 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 	};
 	if (pos < 0 || pos >= UI_QUICK_TILES)
 		return QT_POWER;
+#ifdef MD380_FIXED_QUICK
+#if CONFIG_UI_SETTINGS
+	if (pos == 8 && v->scan != SCAN_ZONE && v->scan != SCAN_VFO) {
+		int32_t choice = ui_svc_setting_get(UI_SET_QUICK_NINE);
+		if (choice == UI_QUICK_NINE_BRIGHTNESS)
+			return QT_BRIGHTNESS;
+		if (choice == UI_QUICK_NINE_VOX && CONFIG_VOX && v->ch.mode == RADIO_MODE_FM &&
+		    (ui_svc_features() & UI_FEAT_VOX))
+			return QT_VOX;
+	}
+#endif
+	static const uint8_t fixed_fm[UI_QUICK_TILES] = {
+		QT_POWER, QT_SCAN, QT_MONITOR, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
+	};
+	static const uint8_t fixed_dmr[UI_QUICK_TILES] = {
+		QT_POWER, QT_SCAN, QT_HEAR_ALL, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
+	};
+	if (v->ch.mode == RADIO_MODE_FM || v->ch.mode == RADIO_MODE_DMR) {
+		if (v->vfo) {
+			switch (pos) {
+			case 1: return QT_MODE;
+			case 6: return QT_SPLIT;
+			case 7: return QT_TO_MEMORY;
+			}
+		}
+		return v->ch.mode == RADIO_MODE_DMR ? fixed_dmr[pos] : fixed_fm[pos];
+	}
+	if (v->ch.mode == RADIO_MODE_P25 || v->ch.mode == RADIO_MODE_NXDN || v->ch.mode == RADIO_MODE_YSF) {
+		static const uint8_t memory[UI_QUICK_TILES] = {
+			QT_POWER, QT_SCAN, QT_UNUSED, QT_UNUSED, QT_UNUSED, QT_UNUSED, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
+		};
+		static const uint8_t air_vfo[UI_QUICK_TILES] = {
+			QT_POWER, QT_MODE, QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
+			QT_SPLIT, QT_TO_MEMORY, QT_SWEEP,
+		};
+		static const uint8_t ysf_vfo[UI_QUICK_TILES] = {
+			QT_POWER, QT_MODE, QT_RX_DGID, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS,
+			QT_SPLIT, QT_TO_MEMORY, QT_SWEEP,
+		};
+		bool ysf = v->ch.mode == RADIO_MODE_YSF;
+		if (v->vfo)
+			return ysf ? ysf_vfo[pos] : air_vfo[pos];
+		if (memory[pos] == QT_UNUSED && v->ch.kind != CODEPLUG_KIND_P25_TRUNK)
+			return ysf ? ysf_vfo[pos] : air_vfo[pos];
+		return memory[pos];
+	}
+#endif
 	if (!v->vfo && pos == 3)
 		return QT_TO_VFO;	// a channel's tile 4 copies it to the VFO; the VFO's stays Mode
 	uint8_t kind = v->ch.mode == RADIO_MODE_DMR ? dmr[pos] : fm[pos];
@@ -4034,8 +4103,7 @@ bool ui_quick_trunked(const radio_view_t *v)
 #endif
 }
 
-bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
-	char *value, size_t value_len)
+static const char *ui_quick_name(uint8_t kind)
 {
 	// The whole word, and an abbreviation of 6 characters at most for a tile (font.h alternates), so a tile's name
 	// never runs into the next tile's digit in the label font. Written out (no macro): tools/i18n.py reads the marks
@@ -4045,12 +4113,13 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_TONE] = TRN(QUICK_LABEL_TONE, "Tone"), [QT_MODE] = TRN(LABEL_MODE, "Mode"),
 		[QT_MONITOR] = TRN(QUICK_LABEL_MONITOR, TEXT_ALT_OPEN "Monitor" TEXT_ALT_NEXT "MON" TEXT_ALT_CLOSE),
 		[QT_VOX] = TRX(WORD_VOX, "VOX"),
-#if CONFIG_DUAL_WATCH
+#if CONFIG_DUAL_WATCH || defined(MD380_FIXED_QUICK)
 		// tile 7 is Dual watch; a zone scan is in Tools > Scan
 		[QT_SCAN] = TRN(QUICK_LABEL_DUAL_WATCH, TEXT_ALT_OPEN "Dual watch" TEXT_ALT_NEXT "Dual" TEXT_ALT_CLOSE),
 #else
 		[QT_SCAN] = TRN(WORD_SCAN, "Scan"),
 #endif
+		[QT_SWEEP] = TRN(WORD_SCAN, "Scan"),
 		[QT_BANDWIDTH] = TRN(QUICK_LABEL_WIDTH, "Width"), [QT_BRIGHTNESS] = TRN(QUICK_LABEL_BRIGHT, "Bright"),
 		[QT_TIMESLOT] = TRN(QUICK_LABEL_TIMESLOT, TEXT_ALT_OPEN "Timeslot" TEXT_ALT_NEXT "Slot" TEXT_ALT_CLOSE),
 		[QT_CC] = TRN(QUICK_LABEL_COLOR, "Color"),
@@ -4066,15 +4135,61 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_RX_DGID] = TRX(QUICK_LABEL_RX_DGID, TEXT_ALT_OPEN "RX DG-ID" TEXT_ALT_NEXT "RX DG" TEXT_ALT_CLOSE),
 		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
 		[QT_YSF_GPS] = TRN(QUICK_LABEL_SEND_GPS, TEXT_ALT_OPEN "Send GPS" TEXT_ALT_NEXT "GPS TX" TEXT_ALT_CLOSE),
+		[QT_TALKAROUND] = TRN(QUICK_LABEL_TALKAROUND, TEXT_ALT_OPEN "Talkaround" TEXT_ALT_NEXT "TLKRND" TEXT_ALT_CLOSE),
+		[QT_TO_MEMORY] = TRN(QUICK_LABEL_COPY_TO_MEMORY, TEXT_ALT_OPEN "Copy to Memory"
+			TEXT_ALT_NEXT "To Mem" TEXT_ALT_CLOSE),
 	};
+
+	return tr(names[kind]);
+}
+
+bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
+	char *value, size_t value_len)
+{
 	uint8_t kind = ui_quick_kind(tile, v);
 	bool editing = s->quick_edit && s->quick_focus == tile;
 	sbuf_t b;
 	sb_init(&b, label, label_len);
 	sb_chr(&b, (char)('1' + tile));
-	sb_str(&b, tr(names[kind]));
+#ifdef MD380_FIXED_QUICK
+	bool p25 = v->ch.mode == RADIO_MODE_P25;
+	switch (kind) {
+	case QT_UNUSED: break;
+	case QT_AIR_RX_GROUP: sb_str(&b, TR(QUICK_AIR_RX_GROUP, "RX TG")); break;
+	case QT_AIR_TX_GROUP: sb_str(&b, TR(QUICK_AIR_TX_GROUP, "TX TG")); break;
+	case QT_AIR_RX_CODE:
+		sb_str(&b, p25 ? TR(QUICK_RX_NAC, "RX NAC") : TR(QUICK_RX_RAN, "RX RAN"));
+		break;
+	case QT_AIR_TX_CODE:
+		sb_str(&b, p25 ? TR(QUICK_TX_NAC, "TX NAC") : TR(QUICK_TX_RAN, "TX RAN"));
+		break;
+	default: sb_str(&b, ui_quick_name(kind)); break;
+	}
+#else
+	sb_str(&b, ui_quick_name(kind));
+#endif
 	sb_init(&b, value, value_len);
 	switch (kind) {
+#ifdef MD380_FIXED_QUICK
+	case QT_UNUSED: return false;
+	case QT_AIR_RX_GROUP:
+	case QT_AIR_RX_CODE:
+	case QT_AIR_TX_CODE:
+	case QT_AIR_TX_GROUP: {
+		uint16_t n;
+		if (!ui_svc_quick_air(v, kind - QT_AIR_RX_GROUP, &n, false))
+			return false;
+		if (editing)
+			sb_u32(&b, s->air_quick_edit, 1);
+		else if (kind == QT_AIR_RX_GROUP && n == 0)
+			sb_str(&b, TR(QUICK_AIR_ANY, "Any"));
+		else if (p25 && (kind == QT_AIR_RX_CODE || kind == QT_AIR_TX_CODE))
+			sb_hex(&b, n, 3);
+		else
+			sb_u32(&b, n, 1);
+		return true;
+	}
+#endif
 	case QT_POWER:
 		if (v->temp & RADIO_TEMP_POWER)
 			sb_str(&b, GLYPH_DOT);
@@ -4125,9 +4240,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		// Only in the VFO (a channel's tile 4 is QT_TO_VFO), in a build with both VFO kinds; it keeps the mode like
 		// its other settings
 		return feat(UI_FEAT_MODE) && v->vfo && CONFIG_VFO && CONFIG_FM && CONFIG_DMR;
+	case QT_TO_MEMORY:
 	case QT_TO_VFO:
 		sb_str(&b, TR(QUICK_VALUE_COPY, "Copy"));
-		return CONFIG_VFO;	// a channel the VFO can't hold is refused on the press, with the reason
+		return kind == QT_TO_MEMORY ? v->vfo && CONFIG_CHANNEL_EDIT : CONFIG_VFO;	// a channel the VFO can't hold is refused on the press, with the reason
 	case QT_SPLIT:
 		if (editing && s->entry_len > 0) {
 			sb_str(&b, "TX");	// the typed frequency is too wide for a tile: the hint row has it whole
@@ -4141,13 +4257,23 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 	case QT_VOX:
 		sb_str(&b, v->vox_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return feat(UI_FEAT_VOX) && v->ch.mode == RADIO_MODE_FM;
+	case QT_SWEEP:
+		sb_str(&b, s->scanning ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		return CONFIG_SCAN && feat(UI_FEAT_SCAN);
 	case QT_SCAN:
 #if CONFIG_DUAL_WATCH
 		sb_str(&b, s->dual.on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+#elif defined(MD380_FIXED_QUICK)
+		return false;
 #else
 		sb_str(&b, s->scanning ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 #endif
 		return feat(UI_FEAT_SCAN);
+	case QT_TALKAROUND:
+		if (!v->split_ok)
+			return false;
+		sb_str(&b, ui_split_word(v->split));
+		return true;
 	case QT_BANDWIDTH:
 		if (v->temp & RADIO_TEMP_BW)
 			sb_str(&b, GLYPH_DOT);
@@ -4250,6 +4376,18 @@ static const char *quick_split_hint(const radio_view_t *v, const ui_state_t *s, 
 	return buf;
 }
 
+static const char *quick_scan_hint(const radio_view_t *v, const ui_state_t *s)
+{
+#if CONFIG_UI_SETTINGS && CONFIG_SCAN
+	if (!s->quick_edit && ui_quick_is_scan(ui_quick_kind(s->quick_focus, v)) && feat(UI_FEAT_SCAN))
+		return TR(QUICK_HINT_SCAN_STOP, "OK toggle  # Scan Stop");
+#else
+	(void)v;
+	(void)s;
+#endif
+	return NULL;
+}
+
 // 128x64: a numbered list with the same numbers (wireframe 128x64). The list and the tiles each have their own
 // frame, so the list's deep draw doesn't sit on the tiles' (the ui task's stack is tight)
 static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, const ui_state_t *s)
@@ -4257,13 +4395,19 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
 	static uint16_t top;
 	char hint[24];
 	const char *split_hint = quick_split_hint(v, s, hint, sizeof hint);
+	if (split_hint == NULL)
+		split_hint = quick_scan_hint(v, s);
 	quick_v = v;
 	quick_s = s;
 	quick_list_focus = s->quick_focus;
 	ui_list_t l = { TR(QUICK_TITLE, "Quick"), v->vfo ? "VFO" : v->ch.name, NULL, NULL, UI_QUICK_TILES,
 		quick_list_focus, &top,
 			quick_list_item, NULL, split_hint != NULL ? split_hint :
+#ifdef MD380_FIXED_QUICK
+				TR(QUICK_HINT_FIXED, "1-9 change  0 Settings") };
+#else
 				TR(QUICK_HINT, "1-9 change  Hold OK save") };
+#endif
 	ui_draw_list(v, s, &l);
 }
 
@@ -4274,6 +4418,8 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 	const char *name = v->vfo ? "VFO" : v->ch.name;
 	char label[24];	// a tile's label, and the hint's text after the tiles (one buffer: the ui task's stack is tight)
 	const char *split_hint = quick_split_hint(v, s, label, sizeof label);
+	if (split_hint == NULL)
+		split_hint = quick_scan_hint(v, s);
 
 	gfx_clear(ui_col.bg);
 	// Title row keeps the state pill (P2)
@@ -4348,10 +4494,15 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 	ui_draw_banner(s);
 	if (s->toast != NULL)
 		ui_draw_hint(s->toast, true);
-	else if (split_hint != NULL)
-		ui_draw_hint(quick_split_hint(v, s, label, sizeof label), false);	// the tiles used label
-	else if (h >= UI_TALL_PX)
+	else if (split_hint != NULL) {
+		const char *hint = quick_split_hint(v, s, label, sizeof label);	// the tiles used label
+		ui_draw_hint(hint != NULL ? hint : split_hint, false);
+	} else if (h >= UI_TALL_PX)
+#ifdef MD380_FIXED_QUICK
+		ui_draw_hint(TR(QUICK_HINT_FIXED_SETTINGS, "0 All settings"), false);
+#else
 		ui_draw_hint(TR(QUICK_HINT_ALL_SETTINGS, "0 All settings  Hold OK save"), false);
+#endif
 }
 
 void ui_draw_quick(const radio_view_t *v, const ui_state_t *s)

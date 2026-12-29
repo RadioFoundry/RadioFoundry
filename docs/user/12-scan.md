@@ -10,6 +10,19 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 |---|---|
 | **OK**, **6** (Tools), **1** (Scan) | **Back** on Home |
 | A side key set to **Scan** (Settings > Keys) | The same key again |
+| **Quick**, **9** on the MD-380, MD-390, and RT3 | The same tile again |
+
+On the fixed Quick grid, tile **9** defaults to Scan. Hold **9** in Quick or open
+**Settings > Display > Quick Tile 9** to choose Scan, VOX, or Brightness. VOX is available in builds with VOX.
+A VOX assignment falls back to Scan outside FM. During an active scan, tile 9 shows Scan so you can stop it.
+
+With the **Scan** tile focused, press **#** to open **Scan Stop**. Choose **Scan Position** or **Last Hit**.
+On radios with a physical channel-position selector, **Knob Position** is also available in memory and VFO.
+The choice is shared with the Scan Stop setting. Selecting **Knob Position** in VFO saves it for memory scans
+and shows “VFO stops at Scan Position”. **Last Hit** returns to the last channel or frequency that held the scan. If the scan
+found no hit, it returns to the knob's slot in memory mode on radios with a position switch. A VFO scan,
+a radio without a position switch, or an unsettled knob stays at the current scan position. When
+**Knob Position** is selected, a VFO scan stops at the current frequency.
 
 On a channel the radio scans the current zone ("Scanning this zone"). In the VFO it sweeps the band the VFO frequency
 is in ("Scanning the band"). The status line shows SCAN, and the channel name changes as the scan moves.

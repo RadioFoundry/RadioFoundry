@@ -53,6 +53,9 @@ typedef struct {
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called
 	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT
+#ifdef MD380_FIXED_QUICK
+	uint16_t rx_gid;
+#endif
 } radio_nxdn_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)
@@ -88,6 +91,10 @@ void radio_nxdn_set_settings(const radio_nxdn_settings_t *s);	// radio task (RRE
 // The parameters in force, as settings: false when the engine isn't running. Any task: a read that crosses a change
 // of channel may mix the two (diagnostics only)
 bool radio_nxdn_in_force(radio_nxdn_settings_t *out);
+#ifdef MD380_FIXED_QUICK
+bool radio_nxdn_quick_override(uint16_t memory, uint8_t field, uint16_t value);
+bool radio_nxdn_quick_clear(void);
+#endif
 
 // Radio task. begin: the board tuned in its digital mode, its DMR stack stopped; the audio stream starts. number: the
 // stored channel ch is (0: the VFO, or none): a live NXDN channel's tag gives the parameters, else the settings. False:

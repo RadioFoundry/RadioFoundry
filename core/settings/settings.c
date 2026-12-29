@@ -54,6 +54,9 @@ static settings_t held_live;		// live as the hold began, which equals what is st
 void settings_defaults(settings_t *s)
 {
 	memset(s, 0, sizeof(*s));
+#if RFOUNDRY_CHANNEL_SWITCH
+	s->updown_home = 1;	// the channel switch selects the slot
+#endif
 	s->squelch = SETTINGS_UNSET8;
 	s->vfo_power = SETTINGS_UNSET8;
 	s->vfo_ts = 1;
