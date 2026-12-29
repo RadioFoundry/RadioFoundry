@@ -847,34 +847,44 @@ static void cjk_ink_rows(const font_t *f, const char *s, bool latin_metrics, int
 			}
 }
 
-// Latin metrics (docs/spec/ui.md 2.5): gfx_text_latin_metrics keeps a Chinese character's 16 rows and centers them on
-// the font's digits and capitals, where gfx_text leaves it at the cell's bottom and stretching made it shorter
+// Latin metrics (docs/spec/ui.md 2.5): a CJK glyph on a cell at least 16 px high keeps its 16 rows and centers on
+// the font's digits and capitals; gfx_text_latin_metrics gives the same rows, where a short cell would clip
 static void test_cjk_latin_metrics(void)
 {
 	const font_t *fonts[] = { &font_12x24, &font_8x16 };
 	for (size_t i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
 		const font_t *f = fonts[i];
-		int dtop, dbot, ctop, cbot, utop, ubot;
+		int dtop, dbot, ctop, cbot, mtop, mbot;
 		cjk_ink_rows(f, "0", false, &dtop, &dbot);
-		cjk_ink_rows(f, "\xE4\xBF\xA1", true, &ctop, &cbot);	// 信: ink fills its 16 rows
+		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &ctop, &cbot);	// 信: ink fills its 16 rows
+		cjk_ink_rows(f, "\xE4\xBF\xA1", true, &mtop, &mbot);
 		CHECK(dtop >= 0 && ctop >= 0 && cbot < f->h);
+		CHECK(ctop == mtop && cbot == mbot);
 		CHECK(cbot - ctop == CJK_FONT_H - 1);
 		int cent = (ctop + cbot) - (dtop + dbot);
 		CHECK(cent >= -2 && cent <= 2);
-		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &utop, &ubot);
-		CHECK(ubot == f->h - 1 && utop > ctop);		// gfx_text: bottom of the cell, as before
 	}
 #if CONFIG_FONT_BIG
-	// Quick tiles: the 9x18 label font and the 12x24 value font, where the glyph keeps all 16 rows centered on '0'
+	// Lists and Quick tiles: the 9x18 label font and the 12x24 value font, all 16 rows centered on '0'
 	const font_t *quick_fonts[] = { &font_9x18, &font_12x24 };
 	for (size_t i = 0; i < sizeof quick_fonts / sizeof quick_fonts[0]; i++) {
 		const font_t *f = quick_fonts[i];
 		int dtop, dbot, ctop, cbot;
 		cjk_ink_rows(f, "0", true, &dtop, &dbot);
-		cjk_ink_rows(f, "\xE4\xBF\xA1", true, &ctop, &cbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &ctop, &cbot);
 		CHECK(cbot - ctop == CJK_FONT_H - 1);
 		int cent = (ctop + cbot) - (dtop + dbot);
 		CHECK(cent >= -1 && cent <= 1);
+	}
+#endif
+#if CONFIG_FONT_XL
+	// Large Home channel names: digits taller than 16 rows stretch the glyph to match them
+	{
+		const font_t *f = &font_16x32;
+		int dtop, dbot, ctop, cbot;
+		cjk_ink_rows(f, "0", false, &dtop, &dbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &ctop, &cbot);
+		CHECK(ctop == dtop && cbot == dbot);
 	}
 #endif
 }

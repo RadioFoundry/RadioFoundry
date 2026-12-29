@@ -88,10 +88,11 @@ void gfx_vline(int x, int y, int h, color_t c);
 void gfx_rect(int x, int y, int w, int h, color_t c);	// outline
 void gfx_round_fill(int x, int y, int w, int h, color_t c);	// corners cut by one pixel
 
-// Text with its top-left corner at x, y. Returns the x after the last glyph
+// Text with its top-left corner at x, y. Returns the x after the last glyph. With a CJK catalog and a cell at least
+// 16 px high, a CJK glyph keeps its 16 rows and is centered on the ink rows of the font's digits and capitals ('0');
+// a taller digit ink stretches it.
 int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg);
-// The same, with each CJK glyph centered on the ink rows of the font's digits and capitals ('0'): it keeps its 16
-// rows rather than being made shorter than the Latin text, and is stretched only when the digits are taller. Its
+// The same, with a CJK glyph stretched to the digit rows even in a cell shorter than 16 px instead of clipped. Its
 // advance stays 16 px.
 int gfx_text_latin_metrics(const font_t *f, int x, int y, const char *s, color_t fg);
 // The same with each glyph cell filled with bg first
