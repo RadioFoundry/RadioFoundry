@@ -14,6 +14,8 @@ CONFIG_APRS_IGATE ?= n
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
+# The computer's microphone on the web control page (about 2.9 KB) is off by default too: the app region has 1.6 KB left
+CONFIG_NET_WEBCTL_MIC ?= n
 MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,

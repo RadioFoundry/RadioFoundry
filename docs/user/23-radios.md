@@ -472,6 +472,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- No computer microphone on the web control page in the default image: no room for it. `make BOARD=mduv380
+  CONFIG_NET_WEBCTL_MIC=y CONFIG_LANG_ES=n` builds it in, without Spanish.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
   **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
@@ -852,6 +854,15 @@ install from them.
 The install needs no original firmware file: the image runs DMR as released. The installer refuses a radio whose
 model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
 the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
+
+The web installer can bring the radio's channels over. It reads them before the install, with the radio switched on
+normally, and lists what it can't keep. Check the channels after the install. A channel left in talkaround or reverse
+comes over the way the radio used it:
+
+- **Talkaround:** the channel transmits on its receive frequency, with its receive tone. Its separate transmit
+  frequency and tone aren't kept, so write them down before you install if you use the channel with a repeater.
+- **Reverse**, on a channel that transmits FM: the receive and transmit frequencies and tones stay swapped. To use the
+  channel with a repeater, swap them back in the Codeplug Editor.
 
 If an install stops part way, leave the radio on and connected, and run the same command again or select **Write
 Again**. If the radio was switched off, the radio seems dead: the screen stays dark and the computer doesn't find the
