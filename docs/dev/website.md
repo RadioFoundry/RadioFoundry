@@ -27,7 +27,7 @@ python3 site/build.py --serve
 
 Use `--serve` to test the Satellite TLE Update page locally. A plain static server cannot provide its `/api/amsat-tle` proxy.
 
-The generator needs two Python packages, markdown-it-py and resvg_py (`pip install -r site/requirements.txt`, or prefix the
+The generator needs the Python packages in `site/requirements.txt` (`pip install -r site/requirements.txt`, or prefix the
 command with `uv run --no-project --with-requirements site/requirements.txt`). The pages need no build step and no
 npm packages: plain HTML, CSS and ES modules. The one outside library, Tom Select (the editor's searchable lists), is
 copied into `site/static/vendor/tom-select/`, whose README gives its version and how to update it.
@@ -81,6 +81,69 @@ a new deployment in one step, so a deployment has no downtime.
 | Analytics | Cloudflare Web Analytics, turned on in the project's Metrics tab. Pages adds the beacon to each deployment; it sets no cookies |
 | 404 | Pages serves the build's `404.html` for a missing page |
 | Roll back | The project's Deployments list: Rollback on an earlier production deployment |
+
+### Publishing from a fork
+
+A fork publishes the same way, from a Cloudflare Pages project of its own. It needs nothing from this project: no
+secret, no workflow, no change to the code. In the Cloudflare dashboard, create a Pages project, connect it to the
+fork through Cloudflare's GitHub app, and give that app access to the fork only. Then set:
+
+| Setting | Value |
+|---|---|
+| Production branch | The branch to publish: `main`, or a branch kept for the site, such as `site` |
+| Preview branches | None, or a pattern such as `site-*`. By default every branch pushed to the fork is built, and builds are limited per month |
+| Build command | `CF_PAGES_BRANCH=main site/cloudflare-build.sh`. The flasher asks the build service for firmware of the branch the site names, and the service has only this project's branches |
+| Build output directory | `build/site` |
+| Variable `PYTHON_VERSION` | `3.12` |
+| Secret `GITHUB_TOKEN` | Optional: a fine-grained token with read-only access to public repositories, against the rate limit described above |
+
+Leave `RFOUNDRY_SENTRY_DSN` unset, so the fork's site sends no error reports. GitHub needs no secret or variable:
+`site.yml`'s deploy hook is only for release rebuilds, and that workflow runs only for the fork's own releases or by
+hand. Only a push to the fork's production branch publishes. A pull request from another fork is never built.
+
+| When a deployment fails | Look at |
+|---|---|
+| `rate limit exceeded`, 403 | Add `GITHUB_TOKEN`, then select Retry deployment |
+| `the search index has problems` | The pages it names ([Search](#search)). The same build fails locally with `python3 site/build.py --strict` |
+| No matching distribution for a package | `PYTHON_VERSION` is missing or not 3.12 |
+| The build passes and the site is empty or 404 | The output directory isn't `build/site` |
+
+## Search
+
+The docs pages have a search of the user manual. [Pagefind](https://pagefind.app) (MIT) makes its index from the
+finished pages at the end of every `site/build.py` run, so the index always matches the pages it is published with. It
+is a program in a Python wheel, so the build needs no Node.js. The search runs in the visitor's browser, and nothing of
+it loads until the visitor opens it. No query leaves the browser.
+
+| Part | What |
+|---|---|
+| `site/rfoundrysite/search.py` | Runs Pagefind, then checks the index. Any problem fails the build, with or without `--strict` |
+| `pagefind/` in the built site | The index, one per language, and the scripts that read it. Never committed |
+| `site/static/js/search.js` | The dialog, and the order of the results |
+| `search.*` in `site/i18n/` | Its text |
+
+**Pages in the index.** `SECTIONS` in `search.py` lists the docs sections to search. The build marks the body of their
+pages with `data-pagefind-body`, and Pagefind leaves out everything else, so menus, notices and page links are never
+indexed. To add a section, add its id, and change `search.open` in the catalogs if the button's text no longer fits. To
+leave out part of a page, put `data-pagefind-ignore` on an HTML element around it. A page outside `docs/` needs the
+attribute on its content and an entry in `Site.searchable`.
+
+**Order of the results.** Pagefind compares word stems, and in English the stem of "ARS" also starts "are" and "area".
+`search.js` therefore lists the pages that have the words as typed first. A result leads to the section whose heading
+has the words, if there is one.
+
+**Languages.** Each language searches its own pages. A page that isn't translated is found under its English text.
+Chinese needs Pagefind's extended build, which splits text into words.
+
+**Checks.** The build compares the index with the pages it must hold, and checks each page's title, text and heading
+links. `site/tests/search_test.py` tests that check. `site/tests/search.test.mjs` tests the dialog and searches the
+built site for terms such as "ARS". `tools/ci.sh` runs both. To run them alone:
+
+```
+python3 site/build.py --strict
+python3 site/tests/search_test.py
+node --test site/tests/search.test.mjs      # searches build/site
+```
 
 ## Sources
 
@@ -163,11 +226,13 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/rfoundrysite/devserver.py` | `--serve`: serving, watching and rebuilding ([Serving while editing](#serving-while-editing)) |
 | `site/rfoundrysite/cache.py` | The slow results `--serve` builds keep |
 | `site/rfoundrysite/toolzip.py` | `downloads/rfoundry-tool.zip`: rfoundry from the site's commit for the flasher's manual install kit, with a launcher; `data/site.json` `tool` gives its path, size and SHA-256 ([web-flasher.md](web-flasher.md#the-manual-install-kit)). `site/tests/toolzip_test.py` runs it unpacked |
+| `site/rfoundrysite/search.py` | The search index and its check ([Search](#search)) |
 | `site/rfoundrysite/social.py` | The link preview image (`static/img/social.png`, every page's `og:image`): each radio with a different screen, rasterized with resvg |
 | `site/rfoundrysite/tmpl.py`, `site/templates/` | Page markup (below) |
 | `site/i18n/` | String catalogs (below) |
 | `site/static/css/tokens.css`, `site.css` | Design tokens, then layout and components |
 | `site/static/js/site.js` | Theme toggle, menu, features filter, screen overlay on radio pages, the home page's screenshot carousel, the Screenshots page's radio links |
+| `site/static/js/search.js` | The docs search ([Search](#search)) |
 | `site/static/js/flasher/` | The web flasher (below) |
 | `site/static/js/codeplug/` | Codeplug decoding and encoding, CSV, the radio transport, contacts sources ([codeplug-editor.md](codeplug-editor.md)) |
 | `site/static/js/editor/` | The Codeplug Editor page |
