@@ -307,12 +307,13 @@ for f in sys.argv[1:]:
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_skip_kinds.py tests/hil/test_radio_reconnect.py tests/hil/test_bench_line.py \
 			tests/hil/test_bench_envelope.py tests/hil/test_pa_cal.py tests/hil/test_pa_shape.py \
 			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py tests/hil/test_debug_cli.py \
-			tests/hil/test_view_sections.py tests/hil/test_ysftool.py tests/hil/test_ppp_stop.py tests/hil/test_midcall_checks.py \
+			tests/hil/test_view_sections.py tests/hil/test_ysftool.py tests/hil/test_ppp_stop.py \
+			tests/hil/test_nxdn_count.py tests/hil/test_midcall_checks.py \
 			> "$OUT/hil-skip-test.log" 2>&1; then
-			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI, view section and mid-call check helper tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
+			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI, view section, NXDN count and mid-call check helper tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
 		else
 			tail -20 "$OUT/hil-skip-test.log"
-			bad "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI, view section and mid-call check helper tests (see $OUT/hil-skip-test.log)"
+			bad "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI, view section, NXDN count and mid-call check helper tests (see $OUT/hil-skip-test.log)"
 		fi
 	fi
 	# the feature checklist (tests/hil/README.md, "Bring-up mode"): tools/bringup.py check, and the bring-up

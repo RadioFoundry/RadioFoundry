@@ -622,8 +622,13 @@ typedef struct {
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
 	bool t3_talking;		// PTT went to the stack for a trunked call
+	uint8_t t3_leave_ptt;		// PTT leaving a call: 1 leaving, 2 back, 3 registering, 4 asked (dmr-trunking 7.3)
+	uint8_t t3_leave_ret;		// the engine's return count when PTT left the call
+	uint32_t t3_leave_to;		// the target chosen at that press: its ID, T3_LEAVE_GROUP for a talkgroup
+	uint32_t t3_ask_kept;		// the kept target when the radio last asked for a call (t3_kept), 0 none
 	uint32_t t3_ticks;		// the stack's tick count handed to the engine
 	uint32_t t3_slc_n;		// the stack's short LC count handed to the engine
+	uint32_t t3_pick;		// the picked talkgroup t3s.cfg.tg holds first (t3_pick_tg), 0 none
 	bool t3_rx_off;			// the receiver is off: the engine sleeps (power save)
 	uint32_t t3_rx_off_at;
 	uint32_t t3_tx_end_ms;	// when our last transmission on the system ended, 0 = a burst was heard since
@@ -703,7 +708,7 @@ typedef struct {
 #if CONFIG_DMR_TRUNK
 // The whole trunking view; view.t3 is its brief, made by radio_sm_t3_brief before the view is published
 extern radio_t3_view_t radio_t3v;
-void radio_sm_t3_brief(radio_sm_t *sm);
+bool radio_sm_t3_brief(radio_sm_t *sm);	// true: the brief changed
 #endif
 #if CONFIG_DMR_ROAMING
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
