@@ -135,6 +135,11 @@ static struct {
 	bool term_seen;
 	dmr_ta_t ta;
 	// late entry
+#ifdef BOARD_DMR_COLD_ACQ
+	dmr_emb_rx_t le_emb;
+	uint32_t le_emb_slot;
+	int8_t le_emb_ts;
+#endif
 	bool le_active;
 	bool le_pair;		// two consecutive voice bursts seen
 	uint8_t le_last_index;
@@ -617,6 +622,10 @@ static void le_reset(void)
 	s.le_active = false;
 	s.le_pair = false;
 	s.le_held = false;
+#ifdef BOARD_DMR_COLD_ACQ
+	dmr_emb_rx_reset(&s.le_emb);
+	s.le_emb_slot = 0;
+#endif
 }
 
 bool dmr_call_talks_to_group(uint32_t tg)
@@ -1191,6 +1200,29 @@ static void rx_voice(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 // a voice burst is an LC of this reception (docs/spec/dmr-modem.md 2.4, 6.1). Checking again here against the
 // previous call's LC cost a whole superframe more whenever the same talker called again (HIL 2026-10-10: a late entry
 // played from the fourth superframe heard instead of the third)
+#ifdef BOARD_DMR_COLD_ACQ
+static bool rx_late_emb(const dmr_burst_t *b, uint32_t slot, uint8_t lc[DMR_LC_BYTES])
+{
+	if (!b->cold_probe_emb || !b->emb_valid || !ts_known(b) || b->ts != s.cfg.ts || slot == 0) {
+		dmr_emb_rx_reset(&s.le_emb);
+		s.le_emb_slot = 0;
+		return false;
+	}
+	if (s.le_emb_ts != b->ts || s.le_emb_slot == 0 || slot - s.le_emb_slot != 2u)
+		dmr_emb_rx_reset(&s.le_emb);
+	s.le_emb_ts = b->ts;
+	s.le_emb_slot = slot;
+	uint8_t cc, lcss;
+	bool pi;
+	uint16_t emb = (uint16_t)((uint16_t)b->emb[0] << 8) | b->emb[5];
+	if (dmrFecEmbDecode(emb, &cc, &pi, &lcss) < 0 || cc != s.cfg.cc || lcss == 0) {
+		dmr_emb_rx_reset(&s.le_emb);
+		return false;
+	}
+	return dmr_emb_rx_push(&s.le_emb, b->emb + 1, lcss, lc) && dmr_lc_is_voice(lc);
+}
+#endif
+
 static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32_t slot)
 {
 	uint8_t i = b->voice_index % 6;
@@ -1225,6 +1257,21 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 	s.expect_f |= i == 5 && s.le_whole && !lc_ok;
 	if (!lc_ok)
 		bad_lc_privacy(b, s.expect_lc);
+#endif
+
+#ifdef BOARD_DMR_COLD_ACQ
+	dmr_burst_t decoded;
+	uint8_t raw_lc[DMR_LC_BYTES];
+	if (rx_late_emb(b, slot, raw_lc)) {
+		decoded = *b;
+		memcpy(decoded.lc, raw_lc, sizeof(raw_lc));
+		lc_ok = true;
+		decoded.lc_valid = true;
+		b = &decoded;
+#if DMR_RX_TRACE
+		dlog("cle raw ts%d @%u", b->ts, (unsigned)slot);
+#endif
+	}
 #endif
 
 	const dmr_burst_t *from = b;	// the burst whose LC starts the call

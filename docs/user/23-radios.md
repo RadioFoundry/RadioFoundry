@@ -372,6 +372,14 @@ The MD-380 receives and transmits P25, NXDN and YSF, and follows P25 trunked sys
 of these modes are in the default image. They were checked on a UHF radio against test equipment, and haven't been tried
 on a live system or on the VHF radio yet.
 
+### MD-380 DMR late entry at power-on
+
+The MD-380 can join an ongoing call on
+the selected DMR timeslot when both timeslots are already active at
+power-on. The radio can recover the caller and talkgroup and play the
+call without a channel change if the call matches the channel's receive
+settings.
+
 ### What the MD-380 lacks
 
 - P25 Phase 2 is receive only, as on every radio.
