@@ -398,11 +398,10 @@ bool t3_fid08_pd_cdef_parse(const uint8_t first[T3_CSBK_BYTES], const uint8_t la
 		return false;
 	}
 	// ETSI TS 102 361-1 Â§7.4: the last block's CRC covers both continuations, excluding the header.
-	uint8_t data[2 * T3_CSBK_BYTES - 2];
+	uint8_t data[2 * T3_CSBK_BYTES];
 	memcpy(data, first, T3_CSBK_BYTES);
-	memcpy(data + T3_CSBK_BYTES, last, T3_CSBK_BYTES - 2);
-	uint16_t crc = fec_crc_ccitt(data, sizeof data);
-	return last[10] == (uint8_t)(crc >> 8) && last[11] == (uint8_t)crc &&
+	memcpy(data + T3_CSBK_BYTES, last, T3_CSBK_BYTES);
+	return fec_crc_ok(data, sizeof data - 2u, 0) &&
 	       cdef_parse(first, T3_OP_PD_GRANT, false, out);
 }
 
@@ -508,9 +507,7 @@ uint8_t t3_udt_pack(const uint8_t *data, uint8_t len, uint8_t fill, uint8_t blk[
 	uint8_t *flat = &blk[0][0];
 	memcpy(flat, data, len);
 	memset(flat + len, fill, (size_t)(room - len));
-	uint16_t crc = fec_crc_ccitt(flat, room);
-	flat[room] = (uint8_t)(crc >> 8);
-	flat[room + 1u] = (uint8_t)crc;
+	fec_crc_append(flat, room, 0);
 	*pad_nibbles = (uint8_t)(2u * (room - len));
 	return n;
 }
@@ -520,8 +517,5 @@ bool t3_udt_crc_ok(const uint8_t blk[][T3_UDT_BLOCK], uint8_t n)
 	if (n < 1u || n > T3_UDT_BLOCKS_MAX) {
 		return false;
 	}
-	const uint8_t *flat = &blk[0][0];
-	uint8_t room = (uint8_t)(n * T3_UDT_BLOCK - 2u);
-	uint16_t crc = fec_crc_ccitt(flat, room);
-	return flat[room] == (uint8_t)(crc >> 8) && flat[room + 1u] == (uint8_t)crc;
+	return fec_crc_ok(&blk[0][0], (uint16_t)(n * T3_UDT_BLOCK - 2u), 0);
 }

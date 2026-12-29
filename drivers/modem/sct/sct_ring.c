@@ -54,6 +54,23 @@ static void queue(sct_ring_t *r, uint16_t a, uint16_t v)
 	}
 }
 
+// The writes to come replaced. One may still be out: its answer then takes nothing off the new queue
+static void drop_writes(sct_ring_t *r)
+{
+	r->wq_n = 0;
+	r->wq_out = false;
+}
+
+// The write out is answered
+static void write_done(sct_ring_t *r)
+{
+	if (r->wq_out) {
+		r->wq_n--;
+		memmove(&r->wq[0], &r->wq[1], (size_t)r->wq_n * sizeof(r->wq[0]));
+		r->wq_out = false;
+	}
+}
+
 // The free-run's words, the gate last: it opens once the rest is in place
 static void arm(sct_ring_t *r)
 {
@@ -85,7 +102,7 @@ void sct_ring_start(sct_ring_t *r, uint8_t *buf, uint16_t len, uint16_t sym_rate
 	r->have_ptr = false;
 	r->clocked = false;
 	r->check_now = true;
-	r->wq_n = 0;
+	drop_writes(r);
 	align_reset(r);
 	arm(r);
 	r->on = true;
@@ -283,7 +300,7 @@ void sct_ring_stop(sct_ring_t *r)
 		return;
 	}
 	r->on = false;
-	r->wq_n = 0;
+	drop_writes(r);
 	queue(r, W_SYNC, 0u);
 	queue(r, W_TED, 0u);
 	queue(r, W_GAIN, GAIN_X1);
@@ -336,6 +353,7 @@ uint16_t sct_ring_request(sct_ring_t *r, sct_pkt_t *p, uint32_t now_us)
 		}
 		r->out = false;		// lost: start again from the write pointer (a lost write goes again)
 		r->acking = false;
+		r->wq_out = false;
 		r->have_ptr = false;
 		r->timeouts++;
 	}
@@ -350,6 +368,7 @@ uint16_t sct_ring_request(sct_ring_t *r, sct_pkt_t *p, uint32_t now_us)
 
 		if (len != 0) {
 			r->acking = true;
+			r->wq_out = true;
 			r->out = true;
 			r->asked_us = now_us;
 		}
@@ -487,10 +506,7 @@ bool sct_ring_reply(sct_ring_t *r, const uint8_t *pkt, uint16_t len, uint32_t no
 	// 84 A9 61 00 02 TYPE 17 code: a refusal of the request out. A refused write is dropped: sent again it would be
 	// refused again
 	if (len >= 8u && pkt[4] == 2u && pkt[6] == SCT_F_ACK && pkt[7] != 0u) {
-		if (r->acking && r->wq_n != 0) {
-			memmove(&r->wq[0], &r->wq[1], (size_t)(r->wq_n - 1u) * sizeof(r->wq[0]));
-			r->wq_n--;
-		}
+		write_done(r);
 		r->out = false;
 		r->acking = false;
 		r->have_ptr = false;
@@ -502,10 +518,7 @@ bool sct_ring_reply(sct_ring_t *r, const uint8_t *pkt, uint16_t len, uint32_t no
 		if (len < 8u || pkt[4] != 2u || (pkt[5] & SCT_TYPE_READ) != 0 || pkt[6] != F_MEMORY_RW) {
 			return false;
 		}
-		if (r->wq_n != 0) {
-			memmove(&r->wq[0], &r->wq[1], (size_t)(r->wq_n - 1u) * sizeof(r->wq[0]));
-			r->wq_n--;
-		}
+		write_done(r);
 		r->acking = false;
 		r->out = false;
 		r->answers++;

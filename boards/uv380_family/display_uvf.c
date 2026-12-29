@@ -141,7 +141,7 @@ static st7735_t panel = {
 };
 
 static bool ready;
-static int16_t factory = -1;	// the factory panel byte (security register 3, 0x1D), -1: not read
+static int16_t factory = -1;	// the factory panel byte (security register 3, 0x1D), -1: not read or erased
 
 // ---- Backlight: TIM1 paces two one-word DMA writes to the backlight port's BSRR (backlight_uvf.h) ----
 // The update (DMA2 Stream5 channel 6) sets the pin, the CC1 match (DMA2 Stream1 channel 6) clears it: duty = CCR1 /
@@ -210,13 +210,10 @@ static void bl_init(void)
 	TIM1->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
 }
 
-// The brightness, or fully on during TX or open receive audio (uvf_backlight_rx). Interrupts off: called from the
-// backlight's task, the radio's tx and the radio task's rx_open, where the pin is steady before the PA or receive audio
-// comes on. The compare is preloaded, so a new duty starts at the next cycle.
-static void bl_apply_cmp(uint16_t cmp)
+// The PWM at a compare value, or the pin steady at 0 and at the full period. Interrupts off. The compare is preloaded,
+// so a new duty starts at the next cycle
+static void bl_drive(uint16_t cmp)
 {
-	uint32_t primask = __get_PRIMASK();
-	__disable_irq();
 	if (ready) {
 		TIM1->CCR1 = cmp;
 	}
@@ -230,12 +227,17 @@ static void bl_apply_cmp(uint16_t cmp)
 			bl_dma_start();
 		}
 	}
-	__set_PRIMASK(primask);
 }
 
+// The brightness, or fully on during TX or open receive audio (uvf_backlight_rx). Called from the backlight's task, the
+// radio's tx and the radio task's rx_open, where the pin is steady before the PA or receive audio comes on. Interrupts
+// off before bl_tx and bl_rx_open are read: a key-up between the two would leave the PWM on for the transmission
 static void bl_apply(void)
 {
-	bl_apply_cmp(uvf_bl_compare(bl_percent, bl_tx || bl_rx_open));
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	bl_drive(uvf_bl_compare(bl_percent, bl_tx || bl_rx_open));
+	__set_PRIMASK(primask);
 }
 
 // 0 = off, 100 or more = fully on, otherwise PWM duty in percent
@@ -251,7 +253,10 @@ static void set_backlight_raw(uint16_t value)
 	if (!ready) {
 		return;
 	}
-	bl_apply_cmp(value > UVF_BL_PERIOD ? UVF_BL_PERIOD : value);
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	bl_drive(value > UVF_BL_PERIOD || (value != 0 && (bl_tx || bl_rx_open)) ? UVF_BL_PERIOD : value);	// as bl_apply
+	__set_PRIMASK(primask);
 }
 
 static uint16_t backlight_raw(void)
@@ -301,10 +306,11 @@ static void init(void)
 	fsmc_init();
 	bl_init();
 
-	if (!stm32_spi_flash_read_security(3, 0x1D, &type, 1)) {
-		type = 0;
-	} else {
+	factory = -1;
+	if (stm32_spi_flash_read_security(3, 0x1D, &type, 1) && type != 0xFF) {
 		factory = type;
+	} else {
+		type = 0;	// not read, or erased: says nothing
 	}
 	// hardware-dm1701.md 9.2: what each factory type means is the radio's (the DM-1701 runs its type 2 as type 3 in RGB
 	// order, the MD-UV380 keeps every type and is always RGB)

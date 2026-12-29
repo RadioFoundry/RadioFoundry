@@ -129,6 +129,18 @@ bool spi_nor_probe(spi_nor_t *nor)
 	if (!command(nor, &cmd, 1, NULL, id, 3)) {
 		return false;
 	}
+	if (id[0] == 0xFF && id[1] == 0xFF) {
+		// A reset in the middle of a program or erase: until it ends the chip answers only its status (0xFF there
+		// is nothing driving MISO, so no wait)
+		uint8_t st;
+		for (uint32_t i = 0; i <= ERASE_POLLS && spi_nor_status(nor, 1, &st) && st != 0xFF && (st & STATUS1_BUSY) != 0;
+		     i++) {
+			hal_delay_ms(1);
+		}
+		if (!command(nor, &cmd, 1, NULL, id, 3)) {
+			return false;
+		}
+	}
 	if ((id[0] == 0x00 && id[1] == 0x00) || (id[0] == 0xFF && id[1] == 0xFF)) {
 		return false;	// bus stuck low or nothing driving MISO
 	}

@@ -7,7 +7,7 @@
 #include <string.h>
 #include "dmr/dmrData.h"
 #include "../../hal/hal_traits.h"
-#include "../fec/crc16.h"
+#include "dmr/call/dmr_lc.h"
 
 // CAI networks (TS 102 361-3 5.1.1): individual IDs are 12.x.y.z, groups 225.x.y.z; a radio's peripheral network
 // (the host behind it) the next one, 13.x.y.z
@@ -24,6 +24,8 @@
 DMR_DATA_BUFFER dmrDataPacket_t dmrDataRxPacket;
 
 static uint16_t ipIdentification = 0;
+// The packet being built, in the radio task: encodeUDP, dmrDataEncodeIP, dmrDataBuildTMS and dmrDataBuildEtsiText put the
+// user data here, and the burst builders pad, encrypt and check it where it is, then copy it into the bursts
 DMR_DATA_BUFFER static uint8_t txPacket[DMR_DATA_MAX_PACKET];
 
 // RX reassembly state
@@ -31,7 +33,8 @@ static bool    rxCollecting = false;
 static uint8_t rxBlocksReceived;
 static uint16_t rxBytes;
 
-static void putId(uint8_t *p, uint32_t id)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void putId(uint8_t *p, uint32_t id)
 {
 	p[0] = (id >> 16) & 0xFF;
 	p[1] = (id >> 8) & 0xFF;
@@ -60,7 +63,8 @@ static uint32_t getU32(const uint8_t *p)
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
-uint32_t dmrDataIdAddress(bool group, uint32_t id)
+// noinline: LTO would copy it into its callers, which costs flash
+__attribute__((noinline)) uint32_t dmrDataIdAddress(bool group, uint32_t id)
 {
 	return ((uint32_t)(group ? CAI_NETWORK_GROUP : CAI_NETWORK_INDIVIDUAL) << 24) | (id & 0xFFFFFF);
 }
@@ -95,32 +99,6 @@ uint32_t dmrDataCRC32(const uint8_t *data, int length)
 	}
 
 	return crc;
-}
-
-// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), stored MSB first, then masked
-static uint16_t crc16(const uint8_t *buf, uint8_t mask)
-{
-	return (uint16_t)(fec_crc_ccitt(buf, 10) ^ ((mask << 8) | mask));
-}
-
-static void addCRC16(uint8_t *buf, uint8_t mask)
-{
-	uint16_t crc = crc16(buf, mask);
-
-	buf[10] = crc >> 8;
-	buf[11] = crc & 0xFF;
-}
-
-static bool checkCRC16(const uint8_t *in, uint8_t mask)
-{
-	uint16_t crc = crc16(in, mask);
-
-	return (in[10] == (crc >> 8)) && (in[11] == (crc & 0xFF));
-}
-
-bool dmrDataCheckCRC16(const uint8_t *burst12, uint8_t mask)
-{
-	return checkCRC16(burst12, mask);
 }
 
 static void setBurst(dmrBurst_t *burst, uint8_t dataType, const uint8_t *payload, uint8_t length)
@@ -245,7 +223,7 @@ static int txPrivacy(uint8_t sap, dmrBurst_t *out, uint8_t *data, int length)
 		buf[0] = (sap << 4) | DMR_DPF_PROPRIETARY;
 		buf[1] = DMR_DATA_PRIVACY_MFID;
 		buf[2] = ((privacy.alg & 0x07) << 4) | 0x01;// algorithm, encrypted
-		addCRC16(buf, 0xCC);
+		dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 		setBurst(out, DMR_TYPE_DATA_HEADER, buf, 12);
 		privacy.crypt(privacy.ctx, privacy.alg, 0, data, length);
 		return 1;
@@ -276,7 +254,7 @@ int dmrDataBuildCSBK(const uint8_t csbk[10], dmrBurst_t *out)
 	uint8_t buf[12];
 
 	memcpy(buf, csbk, 10);
-	addCRC16(buf, 0xA5);
+	dmr_crc16_append(buf, DMR_CRC_MASK_CSBK);
 	setBurst(out, DMR_TYPE_CSBK, buf, 12);
 
 	return 1;
@@ -427,7 +405,7 @@ int dmrDataPacketBursts(int length, uint8_t blockType)
 	return 1 + extra + blocks;
 }
 
-// Unconfirmed packet of Rate 1/2, Rate 3/4 or Rate 1 blocks, preceded by preamble CSBKs
+// Unconfirmed or raw short-data packet of Rate 1/2, Rate 3/4 or Rate 1 blocks, preceded by preamble CSBKs
 int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint32_t src,
 						const uint8_t *data, int length, uint8_t blockType, int preambles, dmrBurst_t *out, int maxBursts)
 {
@@ -444,7 +422,8 @@ int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint3
 	int bursts = preambles + 1 + extra + blocks;
 	uint8_t buf[12];
 
-	if ((length <= 0) || (padOctets > 31) || ((blocks + extra) > 127) || (bursts > maxBursts) ||
+	if ((length <= 0) || (padOctets > 31) || ((blocks + extra) > ((dpf == DMR_DPF_RAW_SHORT) ? 63 : 127)) ||
+			(bursts > maxBursts) ||
 			((blocks * blockLen) > DMR_DATA_MAX_PACKET))
 	{
 		return 0;
@@ -452,17 +431,25 @@ int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint3
 
 	out += dmrDataBuildPreambles(group, dst, src, preambles, 1 + extra + blocks, out);
 
-	// Figure 8.3, unconfirmed data header
-	buf[0] = (group ? 0x80 : 0x00) | ((padOctets & 0x10) ? 0x10 : 0x00) | (dpf & 0x0F);
-	buf[1] = (sap << 4) | (padOctets & 0x0F);
+	if (dpf == DMR_DPF_RAW_SHORT)
+	{
+		buf[0] = (group ? 0x80 : 0x00) | ((((blocks + extra) >> 4) & 0x03) << 4) | DMR_DPF_RAW_SHORT;
+		buf[1] = (sap << 4) | ((blocks + extra) & 0x0F);
+	}
+	else
+	{
+		// Figure 8.3, unconfirmed data header
+		buf[0] = (group ? 0x80 : 0x00) | ((padOctets & 0x10) ? 0x10 : 0x00) | (dpf & 0x0F);
+		buf[1] = (sap << 4) | (padOctets & 0x0F);
+	}
 	putId(&buf[2], dst);
 	putId(&buf[5], src);
-	buf[8] = 0x80 | (blocks + extra);// Full message; the privacy header is one of the blocks to follow
-	buf[9] = 0x00;// FSN: unconfirmed single fragment
-	addCRC16(buf, 0xCC);
+	buf[8] = (dpf == DMR_DPF_RAW_SHORT) ? 0x01 : (0x80 | (blocks + extra));
+	buf[9] = (dpf == DMR_DPF_RAW_SHORT) ? (padOctets * 8) : 0x00;
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
-	memcpy(txPacket, data, length);
+	memmove(txPacket, data, length);
 	out += txPrivacy(sap, out, txPacket, length);// the CRC-32 below is over the encrypted octets
 	memset(&txPacket[length], 0, padOctets);
 	uint32_t crc = dmrDataCRC32(txPacket, length + padOctets);
@@ -522,7 +509,7 @@ int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDat
 	putId(&buf[5], src);
 	buf[8] = 0x00;// pad nibbles 0, appended blocks - 1 = 0
 	buf[9] = DMR_UDT_OPCODE;// SF 0, PF 0
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	// The appended block: short NMEA location, then the CRC of the 10 octets
@@ -541,7 +528,7 @@ int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDat
 	putBits(buf, 66, 5, location->utcHours);
 	putBits(buf, 71, 6, location->utcMinutes);
 	putBits(buf, 77, 3, location->utcSeconds / 10);
-	addCRC16(buf, 0x00);
+	dmr_crc16_append(buf, 0);
 	setBurst(out++, DMR_TYPE_RATE_1_2, buf, 12);
 
 	return bursts;
@@ -562,7 +549,6 @@ static uint16_t onesComplementSum(uint32_t sum, const uint8_t *data, int length)
 	return sum;
 }
 
-DMR_DATA_BUFFER static uint8_t ipPacket[DMR_DATA_MAX_PACKET];
 #define IP_PDU_MAX		(DMR_DATA_MAX_PACKET - 16)	// user data that still fits the blocks with padding and the CRC-32
 _Static_assert(DMR_DATA_IP_MTU <= IP_PDU_MAX, "the encoder takes every packet of the air MTU");
 _Static_assert((DMR_DATA_IP_MTU + 4 + DMR_DATA_RATE12_OCTETS - 3) / (DMR_DATA_RATE12_OCTETS - 2) <= DMR_CONFIRMED_MAX_BLOCKS,
@@ -583,29 +569,29 @@ static uint8_t ipTtl(bool group, uint8_t ttl)
 	return group ? 1 : (ttl != DMR_IP_TTL_DEFAULT) ? ttl : 64;
 }
 
-// The IPv4 header in front of the length bytes of layer 4 already at ipPacket[20]. A UDP checksum covers the addresses,
+// The IPv4 header in front of the length bytes of layer 4 already at txPacket[20]. A UDP checksum covers the addresses,
 // so it is worked out here over the ones in the header; ICMP and SCTP checksums don't, they are kept
 static int ipHeader(uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint8_t protocol, int length, uint16_t ipId)
 {
 	int total = 20 + length;
 
-	memset(ipPacket, 0, 20);
-	ipPacket[0] = 0x45;// IPv4, 20 byte header
-	putU16(&ipPacket[2], total);
-	putU16(&ipPacket[4], ipId);
-	ipPacket[8] = ttl;
-	ipPacket[9] = protocol;
-	putU32(&ipPacket[12], srcIp);
-	putU32(&ipPacket[16], dstIp);
-	putU16(&ipPacket[10], ~onesComplementSum(0, ipPacket, 20));
+	memset(txPacket, 0, 20);
+	txPacket[0] = 0x45;// IPv4, 20 byte header
+	putU16(&txPacket[2], total);
+	putU16(&txPacket[4], ipId);
+	txPacket[8] = ttl;
+	txPacket[9] = protocol;
+	putU32(&txPacket[12], srcIp);
+	putU32(&txPacket[16], dstIp);
+	putU16(&txPacket[10], ~onesComplementSum(0, txPacket, 20));
 
 	if (protocol == DMR_IP_PROTO_UDP)
 	{
 		// Over the pseudo header (addresses, protocol, UDP length) and the datagram
-		putU16(&ipPacket[26], 0);
-		uint16_t sum = onesComplementSum(DMR_IP_PROTO_UDP + length, &ipPacket[12], 8);
-		sum = ~onesComplementSum(sum, &ipPacket[20], length);
-		putU16(&ipPacket[26], (sum == 0) ? 0xFFFF : sum);
+		putU16(&txPacket[26], 0);
+		uint16_t sum = onesComplementSum(DMR_IP_PROTO_UDP + length, &txPacket[12], 8);
+		sum = ~onesComplementSum(sum, &txPacket[20], length);
+		putU16(&txPacket[26], (sum == 0) ? 0xFFFF : sum);
 	}
 
 	return total;
@@ -632,6 +618,7 @@ static uint8_t udpcPortId(uint16_t port)
 }
 
 static bool clearedBitsOn;
+#define CLEARED_BITS	(RFOUNDRY_PACKET_MODEM && clearedBitsOn)	// none of its code on other boards
 
 void dmrDataSetClearedBitsRepair(bool on)
 {
@@ -709,8 +696,8 @@ static int addressIds(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, ui
 	return ((said < 0) || (daid < 0)) ? -1 : DMR_UDPC_IDS(said, daid);
 }
 
-// UDP into ipPacket: compressed header and payload, or the IPv4 and UDP headers and payload. payload may not be in
-// ipPacket. Returns the length, 0 when it doesn't fit
+// UDP into txPacket: compressed header and payload, or the IPv4 and UDP headers and payload. payload may be in txPacket:
+// it is moved to its place before any header is written. Returns the length, 0 when it doesn't fit
 static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint16_t srcPort,
 						uint16_t dstPort, const uint8_t *payload, int length, bool compress, uint16_t ipId, uint8_t *sap)
 {
@@ -725,8 +712,8 @@ static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uin
 		{
 			return 0;
 		}
-		memmove(&ipPacket[n], payload, length);
-		memcpy(ipPacket, h, n);
+		memmove(&txPacket[n], payload, length);
+		memcpy(txPacket, h, n);
 		*sap = DMR_SAP_UDPIP_COMPRESSION;
 		return n + length;
 	}
@@ -735,10 +722,10 @@ static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uin
 	{
 		return 0;
 	}
-	memmove(&ipPacket[28], payload, length);
-	putU16(&ipPacket[20], srcPort);
-	putU16(&ipPacket[22], dstPort);
-	putU16(&ipPacket[24], 8 + length);
+	memmove(&txPacket[28], payload, length);
+	putU16(&txPacket[20], srcPort);
+	putU16(&txPacket[22], dstPort);
+	putU16(&txPacket[24], 8 + length);
 	*sap = DMR_SAP_IP;
 	return ipHeader(dstIp, srcIp, ipTtl(group, ttl), DMR_IP_PROTO_UDP, 8 + length, ipId);
 }
@@ -746,7 +733,7 @@ static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uin
 int dmrDataEncodeIP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint8_t protocol,
 					const uint8_t *l4, int length, bool compress, uint16_t ipId, const uint8_t **pdu, uint8_t *sap)
 {
-	*pdu = ipPacket;
+	*pdu = txPacket;
 	if (protocol == DMR_IP_PROTO_UDP)
 	{
 		if (length < 8)
@@ -768,7 +755,7 @@ int dmrDataEncodeIP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint
 	{
 		return 0;
 	}
-	memmove(&ipPacket[20], l4, length);
+	memmove(&txPacket[20], l4, length);
 	*sap = DMR_SAP_IP;
 	return ipHeader(dstIp, srcIp, ipTtl(group, ttl), protocol, length, ipId);
 }
@@ -778,13 +765,22 @@ static int blocksFor(int length, int perBlock)
 	return (perBlock > 0) ? ((length + 4 + perBlock - 1) / perBlock) : 0;
 }
 
-// The user data with the full header is 28 octets longer than the compressed one's 5 + extended headers
+// The user data with the full header is 28 octets longer than the compressed one's 5 + extended headers. A pdu
+// that ends inside its own header saved nothing
 static int fullUDPLength(const uint8_t *pdu, int length)
 {
-	return length - 5 - (((pdu[3] & 0x7F) == 0) ? 2 : 0) - (((pdu[4] & 0x7F) == 0) ? 2 : 0) + 28;
+	int hdr = 5 + (((pdu[3] & 0x7F) == 0) ? 2 : 0) + (((pdu[4] & 0x7F) == 0) ? 2 : 0);
+
+	return (length >= hdr) ? (length - hdr + 28) : length;
 }
 
-void dmrDataCountIpTx(uint8_t sap, const uint8_t *pdu, int length, uint8_t blockType, bool confirmed)
+int dmrDataIpFullLength(uint8_t sap, const uint8_t *pdu, int length)
+{
+	// Shorter than a compressed header (5 octets): nothing to read, nothing saved
+	return ((sap == DMR_SAP_UDPIP_COMPRESSION) && (pdu != NULL) && (length >= 5)) ? fullUDPLength(pdu, length) : length;
+}
+
+void dmrDataCountIpTx(uint8_t sap, int full, int length, uint8_t blockType, bool confirmed)
 {
 	if (sap != DMR_SAP_UDPIP_COMPRESSION)
 	{
@@ -792,9 +788,12 @@ void dmrDataCountIpTx(uint8_t sap, const uint8_t *pdu, int length, uint8_t block
 		return;
 	}
 	int per = confirmed ? dmrDataConfirmedBlockData(blockType) : dmrDataBlockLength(blockType);
-	int full = fullUDPLength(pdu, length);
 
 	ipTxStats.sap3++;
+	if ((length <= 0) || (full <= length))
+	{
+		return;// not a length dmrDataIpFullLength gave: nothing saved to count
+	}
 	ipTxStats.octetsSaved += full - length;
 	ipTxStats.blocksSaved += blocksFor(full, per) - blocksFor(length, per);
 }
@@ -822,10 +821,11 @@ int dmrDataBuildIP(bool group, uint32_t dst, uint32_t src, uint8_t protocol, con
 	{
 		return 0;
 	}
+	int full = dmrDataIpFullLength(sap, pdu, n);
 	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, pdu, n, blockType, preambles, out, maxBursts);
 	if (bursts > 0)
 	{
-		dmrDataCountIpTx(sap, pdu, n, blockType, false);
+		dmrDataCountIpTx(sap, full, n, blockType, false);
 	}
 	return bursts;
 }
@@ -846,15 +846,18 @@ int dmrDataBuildUDP(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, ui
 	{
 		return 0;
 	}
-	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, ipPacket, n, blockType, preambles, out, maxBursts);
+	int full = dmrDataIpFullLength(sap, txPacket, n);
+	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, txPacket, n, blockType, preambles, out, maxBursts);
 	if (bursts > 0)
 	{
-		dmrDataCountIpTx(sap, ipPacket, n, blockType, false);
+		dmrDataCountIpTx(sap, full, n, blockType, false);
 	}
 	return bursts;
 }
 
 #if CONFIG_DMR_TMS
+_Static_assert(20 + DMR_TMS_UDP_MAX <= IP_PDU_MAX, "the longest text's packet fits the packet buffer");
+
 // Motorola TMS simple text message: length, header (0xA0, or 0xE0 to request an ACK), no address,
 // sequence number, encoding, then the text as UTF-16LE
 static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tms)
@@ -882,7 +885,7 @@ static int tmsUdp(uint8_t *l4, int length)
 int dmrDataBuildTMS(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t seq, bool ackRequested,
 						uint8_t blockType, int preambles, dmrBurst_t *out, int maxBursts)
 {
-	DMR_DATA_BUFFER static uint8_t tms[6 + (2 * 140)];
+	uint8_t *tms = &txPacket[20 + 8];// where encodeUDP puts it with the full header, or moves it down from
 	int length = tmsText(text, seq, ackRequested, tms);
 
 	return dmrDataBuildUDP(group, dst, src, DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS, tms, length, blockType, preambles, out, maxBursts);
@@ -906,7 +909,7 @@ int dmrDataBuildResponse(uint8_t sap, uint32_t dst, uint32_t src, uint8_t respon
 	putId(&buf[5], src);
 	buf[8] = (flags != NULL) ? 1 : 0;// blocks to follow
 	buf[9] = response;
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out, DMR_TYPE_DATA_HEADER, buf, 12);
 	if (flags == NULL)
 	{
@@ -1028,7 +1031,7 @@ int dmrDataBuildConfirmed(uint8_t sap, uint32_t dst, uint32_t src, const uint8_t
 	putId(&buf[5], src);
 	buf[8] = (firstTry ? 0x80 : 0x00) | (count + extra);// the privacy header (every try) is one of the blocks
 	buf[9] = ((ns & 0x07) << 4) | 0x08;
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	memmove(txPacket, pdu, length);
@@ -1146,7 +1149,7 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
 	putId(&buf[5], src);
 	buf[8] = ((latin1 ? DMR_DD_ISO8859_1 : DMR_DD_UTF16BE) << 2) | 0x01;// S 0, F 1
 	buf[9] = padOctets * 8;
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	memset(&txPacket[length], 0, padOctets);
@@ -1240,10 +1243,11 @@ int dmrDataBuildIPText(bool group, uint32_t dst, uint32_t src, const char *text,
 	{
 		return 0;
 	}
+	int full = dmrDataIpFullLength(sap, pdu, n);
 	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, pdu, n, blockType, preambles, out, maxBursts);
 	if (bursts > 0)
 	{
-		dmrDataCountIpTx(sap, pdu, n, blockType, false);
+		dmrDataCountIpTx(sap, full, n, blockType, false);
 	}
 	return bursts;
 }
@@ -1389,7 +1393,7 @@ bool dmrDataDecodeEtsiText(const dmrDataPacket_t *packet, char *text, int textSi
 	{
 		// The appended blocks end with their CRC-CCITT; the pad nibbles come before it
 		length = packet->length - 2;
-		if ((length <= 0) || (fec_crc_ccitt(d, (uint16_t)length) != (uint16_t)((d[length] << 8) | d[length + 1])))
+		if ((length <= 0) || !fec_crc_ok(d, (uint16_t)length, 0))
 		{
 			return false;
 		}
@@ -1471,7 +1475,10 @@ static struct
 	uint32_t src, dst;
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
-	uint64_t good;						// blocks received with a good CRC-9
+	bool arrivedGood;					// a good one among them
+	bool ignored;						// and some at a rate that isn't the packet's
+	uint8_t failures;					// CRC-32 failures of the held packet so far
+	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
 	dmrDataPrivacyHeader_t privacy;		// the first try's privacy header (a retry's says the same)
 } cnf;
@@ -1484,10 +1491,16 @@ static uint64_t cnfAll(void)
 
 static void confirmedHeader(const dmrDataPacket_t *p)
 {
-	bool retry = !p->firstTry && cnf.held && (cnf.src == p->src) && (cnf.dst == p->dst) && (cnf.sap == p->sap) &&
-					(cnf.ns == p->sendSeq);
+	bool match = !p->firstTry && cnf.held && (cnf.src == p->src) && (cnf.dst == p->dst) && (cnf.sap == p->sap) &&
+					(cnf.ns == p->sendSeq) && (cnf.padOctets == p->padOctets);
+	bool retry = match && (cnf.good != 0);// with no good block held every block is sent again: as a first try
 
-	if (!retry)
+	if (match && !retry && cnf.privacy.present && (p->blocksToFollow == (cnf.total + 1)))
+	{
+		cnf.filled = 0;// the first try's privacy header is kept: this transmission's may be lost
+		cnf.failures = 0;
+	}
+	else if (!retry)
 	{
 		// A first try, or a whole packet sent again (F clear without one held): its blocks come in order
 		cnf.src = p->src;
@@ -1498,12 +1511,15 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 		cnf.padOctets = p->padOctets;
 		cnf.good = 0;
 		cnf.filled = 0;
+		cnf.failures = 0;
 		memset(&cnf.privacy, 0, sizeof(cnf.privacy));
 	}
 	cnf.held = true;
 	cnf.retry = retry;
-	cnf.unmatched = !p->firstTry && !retry;
+	cnf.unmatched = !p->firstTry && !match;
 	cnf.arrived = 0;
+	cnf.arrivedGood = false;
+	cnf.ignored = false;
 }
 
 // The blocks so far: the CRC-32 decides once every place holds a block (our CRC-9 isn't trusted over it); a failure
@@ -1520,7 +1536,7 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 
 		if (dmrDataCRC32(p->data, bytes - 4) == rxCrc)
 		{
-			if (cnf.good != cnfAll())
+			if ((cnf.good != cnfAll()) && !CLEARED_BITS)
 			{
 				crc9Mismatches++;
 			}
@@ -1533,11 +1549,23 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 			rxDecrypt(p);
 			return DMR_DATA_RX_PACKET;
 		}
-		if (cnf.good == cnfAll())
+		if (CLEARED_BITS && cnf.arrived && (++cnf.failures > 2))
 		{
-			cnf.held = false;
+			cnf.held = false;// that modem flags good blocks: one it took for good may be the bad one
 			return DMR_DATA_RX_NACK;
 		}
+	}
+	if (cnf.good == cnfAll())
+	{
+		cnf.held = false;
+		return DMR_DATA_RX_NACK;
+	}
+	if (cnf.ignored && ((cnf.good == 0) || !cnf.arrivedGood))
+	{
+		// Too long for us at its rate: no answer. Blocks at another rate and no good one at the held rate: a held one was
+		// noise, or this is another packet, whose sender a selective ACK would mislead. A NACK has it sent whole
+		cnf.held = false;
+		return (cnf.good == 0) ? DMR_DATA_RX_ERROR : DMR_DATA_RX_NACK;
 	}
 	if (cnf.unmatched)
 	{
@@ -1545,7 +1573,10 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	cnf.filled = cnf.good;// the bad ones are replaced by the retry
+	if (!CLEARED_BITS)
+	{
+		cnf.filled = cnf.good;// the bad ones are replaced by the retry
+	}
 	return DMR_DATA_RX_RETRY;
 }
 
@@ -1554,24 +1585,45 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	int dataLen = burst->length - 2;
 
 	if ((dataLen <= 0) || (dataLen != dmrDataConfirmedBlockData(burst->dataType)) || (cnf.total == 0) ||
-			(cnf.total > DMR_CONFIRMED_MAX_BLOCKS) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET) ||
-			(cnf.filled && (burst->dataType != cnf.dataType)))
+			(cnf.total > DMR_CONFIRMED_MAX_BLOCKS))
 	{
 		rxCollecting = false;
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
+	}
+	// Another rate than the good blocks', or one the packet can't have: noise read as a block. What is missing is
+	// asked for
+	if ((cnf.good && (burst->dataType != cnf.dataType)) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
+	{
+		cnf.ignored = true;
+		return DMR_DATA_RX_NONE;
+	}
+	if (burst->dataType != cnf.dataType)
+	{
+		rxBlocksReceived -= cnf.arrived;// only bad blocks, at another rate: noise
+		cnf.arrived = 0;
+		cnf.filled = 0;
 	}
 	cnf.dataType = burst->dataType;
 	p->dataType = burst->dataType;
 
 	uint8_t serial = burst->payload[0] >> 1;
 	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
-	bool ok = (dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9;
-	// A block whose CRC-9 failed can't be trusted for its serial number either: in a first try (blocks in order) it
-	// goes where it arrived, in a selective retry it is dropped
-	int place = ok ? serial : (cnf.retry ? -1 : cnf.arrived);
+	// A modem that clears the CRC-9 (clearedBitsOn) keeps the serial number and flags a block that failed its FEC
+	bool ok = CLEARED_BITS ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
+			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
+	if (CLEARED_BITS && cnf.retry && (serial >= cnf.total))
+	{
+		return DMR_DATA_RX_NONE;// noise at the packet's rate: the block asked for may still come
+	}
+
+	// A bad block can't be trusted for its serial number either: in a first try (blocks in order) it goes where it
+	// arrived, in a selective retry it is dropped. That modem flags good blocks too, so a flagged one goes to its
+	// serial number, where the next one for it replaces it, and the CRC-32 decides
+	int place = (ok || CLEARED_BITS) ? serial : (cnf.retry ? -1 : cnf.arrived);
 
 	cnf.arrived++;
+	cnf.arrivedGood |= ok;
 	if ((place >= 0) && (place < cnf.total) && !((cnf.good >> place) & 1))
 	{
 		memcpy(&p->data[place * dataLen], &burst->payload[2], dataLen);
@@ -1612,7 +1664,7 @@ dmrDataRxResult_t dmrDataRxConfirmedEnd(void)
 		return DMR_DATA_RX_NONE;
 	}
 	rxCollecting = false;
-	return (cnf.dataType != 0) ? confirmedFinish(&dmrDataRxPacket) : DMR_DATA_RX_RETRY;
+	return ((cnf.dataType != 0) || cnf.ignored) ? confirmedFinish(&dmrDataRxPacket) : DMR_DATA_RX_RETRY;
 }
 
 uint32_t dmrDataRxCrc9Mismatches(void)
@@ -1768,7 +1820,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 	switch (burst->dataType)
 	{
 		case DMR_TYPE_CSBK:
-			if (!checkCRC16(burst->payload, 0xA5))
+			if (!dmr_crc16_ok(burst->payload, DMR_CRC_MASK_CSBK))
 			{
 				return DMR_DATA_RX_ERROR;
 			}
@@ -1780,12 +1832,13 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 			if (rxCollecting && (rxBlocksReceived == 0) &&
 					((p->sap == DMR_SAP_PROPRIETARY) || ((burst->payload[0] & 0x0F) == DMR_DPF_PROPRIETARY)))
 			{
-				bool crcOk = checkCRC16(burst->payload, 0xCC);
+				bool crcOk = dmr_crc16_ok(burst->payload, DMR_CRC_MASK_DATA_HDR);
 				dmrDataPrivacyHeader_t ph;
+				bool known = cnf.retry || cnf.privacy.present;// a confirmed packet's, from an earlier try
 
-				// A selective retry's second header says what the first try's did (kept): a bad CRC there costs
-				// nothing, while dropping it would drop the blocks held from the first try
-				if (!crcOk && !((p->dpf == DMR_DPF_CONFIRMED) && cnf.retry))
+				// A second header sent again says what the first try's did (kept): a bad CRC there costs nothing,
+				// while dropping it would drop the blocks held from the first try
+				if (!crcOk && !((p->dpf == DMR_DPF_CONFIRMED) && known))
 				{
 					rxCollecting = false;
 					cnf.held = false;
@@ -1798,7 +1851,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				}
 				if (p->dpf == DMR_DPF_CONFIRMED)
 				{
-					if (!cnf.retry)
+					if (!cnf.retry && crcOk)
 					{
 						cnf.privacy = ph;
 					}
@@ -1807,7 +1860,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				{
 					p->privacy = ph;
 				}
-				if ((p->dpf == DMR_DPF_CONFIRMED) && !cnf.retry && (cnf.total > 0))
+				if ((p->dpf == DMR_DPF_CONFIRMED) && !known && (cnf.total > 0))
 				{
 					cnf.total--;// the second header is one of the blocks to follow
 				}
@@ -1819,7 +1872,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 			}
 
 			rxCollecting = false;
-			if (!checkCRC16(burst->payload, 0xCC) || !parseHeader(burst->payload, p))
+			if (!dmr_crc16_ok(burst->payload, DMR_CRC_MASK_DATA_HDR) || !parseHeader(burst->payload, p))
 			{
 				return DMR_DATA_RX_ERROR;
 			}
@@ -1850,10 +1903,13 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				{
 					return DMR_DATA_RX_NONE;
 				}
+				if (p->dpf == DMR_DPF_CONFIRMED)
+				{
+					return confirmedBlock(p, burst);
+				}
 				if ((p->dataType != 0) && (burst->dataType != p->dataType))
 				{
 					rxCollecting = false;
-					cnf.held = false;
 					return DMR_DATA_RX_ERROR;
 				}
 				p->dataType = burst->dataType;
@@ -1863,14 +1919,8 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 					rxCollecting = false;
 					return DMR_DATA_RX_ERROR;
 				}
-				if (p->dpf == DMR_DPF_CONFIRMED)
-				{
-					return confirmedBlock(p, burst);
-				}
 
-				// Confirmed blocks start with the 7 bit serial number and the CRC-9
-				int skip = (p->dpf == DMR_DPF_CONFIRMED) ? 2 : 0;
-				int len = burst->length - skip;
+				int len = burst->length;
 
 				if ((len <= 0) || ((rxBytes + len) > DMR_DATA_MAX_PACKET))
 				{
@@ -1878,7 +1928,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 					return DMR_DATA_RX_ERROR;
 				}
 
-				memcpy(&p->data[rxBytes], &burst->payload[skip], len);
+				memcpy(&p->data[rxBytes], burst->payload, len);
 				rxBytes += len;
 				p->dataType = burst->dataType;
 
@@ -1905,7 +1955,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				uint32_t rxCrc = c[0] | (c[1] << 8) | (c[2] << 16) | ((uint32_t)c[3] << 24);
 
 				if ((dmrDataCRC32(p->data, rxBytes - 4) != rxCrc) &&
-						!(RFOUNDRY_PACKET_MODEM && clearedBitsOn && p->responseRequested && (p->dataType == DMR_TYPE_RATE_1_2) &&
+						!(CLEARED_BITS && p->responseRequested && (p->dataType == DMR_TYPE_RATE_1_2) &&
 						  ((rxBytes % 12) == 0) && clearedBitsRepair(p->data, rxBytes / 12, rxBytes - 4, rxCrc)))
 				{
 					return DMR_DATA_RX_ERROR;

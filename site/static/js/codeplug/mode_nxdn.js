@@ -105,6 +105,7 @@ export const nxdnKind = {
 			return v;
 		},
 		fields: [{ key: "unitId", label: "editor.nxdn.unit_id", type: "int", min: 0, max: UNIT_MAX, blank: 0, help: "editor.nxdn.unit_id_help" }],
+		unitFallback,
 		validate() {},
 	},
 };

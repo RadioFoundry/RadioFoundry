@@ -55,7 +55,9 @@ typedef struct {
 	bool air_verified;
 	// The RF chip gives the HR_C6000 the flat discriminator in its DMR set-up, so the chip's FM copy carries it
 	// (modem-hrc6000.md 10.6): the provider receives the profiles the correlator can't through the soft modem, and
-	// this is the board's receive tap, board.baseband too (HRC_GLUE_BASEBAND: its measured band and rx_eq); NULL none
+	// this is the board's receive tap, board.baseband too (HRC_GLUE_BASEBAND: its measured band and rx_eq); NULL none.
+	// On a chip with no receive in this mode (air_tx_only) it is a tap of the board's own, which the provider starts
+	// and stops through its rx_start and rx_stop
 	const hal_baseband_t *air_tap;
 	// With air_tap: every profile received through the FM copy, none through the correlator: on this board the chip's
 	// records with a sync detection don't hold the sync where the driver reads it (modem-hrc6000.md 10.6)

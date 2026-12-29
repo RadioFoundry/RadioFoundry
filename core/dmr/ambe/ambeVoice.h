@@ -24,6 +24,7 @@
 
 #include <stdint.h>
 #include "config.h"
+#include "hal_traits.h"
 #include <stdbool.h>
 #include "hal_audio.h"
 #include "hal_vocoder.h"
@@ -133,6 +134,11 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out);
 // Zero the counters (the debug link's RESET_COUNTERS). Counters only: no state changes. From any task; an increment
 // racing the reset may survive it
 void ambeVoiceResetStats(void);
+#if RFOUNDRY_PACKET_MODEM
+// Count a frame the modem plays itself (radio_req_voice_copy) in rx_in, rx_bad, rx_bit_errors and rx_repeats, without
+// queuing it. Call task, in place of the sink
+void ambeVoiceRxCount(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES]);
+#endif
 
 // Voice capture (CONFIG_VOICE_CAPTURE): the next n (up to AMBE_VOICE_CAP) frames received, raw as on air, each frame or
 // a lost one in order. Arm clears what was captured; 0 stops. For receive tests that compare the bits with what was

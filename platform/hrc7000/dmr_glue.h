@@ -44,6 +44,8 @@ typedef struct {
 	const hal_baseband_t *copy;
 	// Optional RF receive filter selection at session open and close (NULL). The raw tap uses the DMR filter.
 	void (*rx_profile)(const air_profile_t *profile);
+	// The transmit sample path for a profile on the channel being keyed (hrc7000_air_t.tx_path); BOARD_AIR_PCM_TX
+	const hal_baseband_t *(*tx_path)(const air_profile_t *profile);
 #endif
 } hrc_dmr_board_t;
 

@@ -1744,6 +1744,9 @@ static void test_dmr_dst(void)
 	aprs_get_cfg(&c);
 	CHECK(c.dmr_dst == 310999u && APRS_DMR_DST_DEFAULT == 310999u);	// EP: never saved
 	CHECK(dst_after_reload(5057) == 5057 && dst_after_reload(204999) == 204999);	// EP: stored values are kept
+	// The default is stored as 0, so a later default reaches every radio that kept it
+	CHECK(dst_after_reload(APRS_DMR_DST_DEFAULT) == APRS_DMR_DST_DEFAULT && SETTINGS_FIELD(aprs_dmr_dst) == 0u);
+	CHECK(dst_after_reload(204999) == 204999 && SETTINGS_FIELD(aprs_dmr_dst) == 204999u);
 	CHECK(dst_after_reload(0) == APRS_DMR_DST_DEFAULT);			// BVA
 	CHECK(dst_after_reload(1) == 1 && dst_after_reload(16777215u) == 16777215u);
 	CHECK(dst_after_reload(16777216u) == APRS_DMR_DST_DEFAULT);
@@ -1778,7 +1781,7 @@ static void test_cfg_store(void)
 	c.level = 63;
 	c.txdelay = 45;
 	c.via = APRS_VIA_BOTH;
-	c.dmr_dst = 5057;
+	c.dmr_dst = 204999;
 	c.digi = 2;
 	aprs_set_cfg(&c, now);
 	reload_settings();
@@ -1790,7 +1793,7 @@ static void test_cfg_store(void)
 	CHECK(b.region == APRS_REGION_CUSTOM && b.freq_hz == 145825000 && b.ssid == 9 && b.sym_table == '\\' &&
 	      b.sym_code == 'k' && b.path == APRS_PATH_WIDE2_2 && pb.ambiguity == 3 && pb.pref == POSITION_FIXED);
 	CHECK(pb.fix_lat == -337000000 && pb.fix_lon == 1512000000 && pb.fix_alt_m == -12 && b.interval_s == 900 &&
-	      b.distance_m == 2500 && b.level == 63 && b.txdelay == 45 && b.via == APRS_VIA_BOTH && b.dmr_dst == 5057 &&
+	      b.distance_m == 2500 && b.level == 63 && b.txdelay == 45 && b.via == APRS_VIA_BOTH && b.dmr_dst == 204999 &&
 	      b.digi == 2);
 	// Out of range on the way in: kept in range
 	c.ssid = 40;
@@ -2039,6 +2042,7 @@ static void test_codeplug_freq_first_take(void)
 	run(200);
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	settings_read(&st);
 	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_EU && st.aprs_cp_freq == 0);
@@ -2075,6 +2079,7 @@ static void test_codeplug_freq_first_take_default(void)
 	run(200);
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	settings_read(&st);
 	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_NA && st.aprs_cp_freq == 0);
@@ -2102,6 +2107,7 @@ static void test_codeplug_freq_first_take_not_ham(void)
 	strcpy(cp_name, "Q1TST");
 	settings_t *s = settings_begin();	// settings from before the marker
 	s->aprs_cp_freq = 0;
+	s->cp_flags = 0;
 	settings_end(now);
 	cp_hz = 462562500u;			// ... and a record with a revert channel
 	cp_serial++;
@@ -2115,6 +2121,54 @@ static void test_codeplug_freq_first_take_not_ham(void)
 	run(200);
 	aprs_get_cfg(&c);
 	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u);
+}
+
+// The first start-up with a marker from a build that read the frequency as BCD only (aprs.md 11): the radio keeps its
+// frequency whatever that build read, and a later change of the record is taken
+static void test_codeplug_freq_other_marker(void)
+{
+	static const struct {
+		uint32_t ours, seen, record;	// seen: what that build read, 0 none
+	} t[] = {
+		{ 144390000u, 145570000u, 145570000u },	// marked at the first look, ours kept
+		{ 145570000u, 145570000u, 145570000u },	// taken, or written by the radio
+		{ 144390000u, 0, 144800000u },
+		{ 144390000u, 0, 0 },
+		{ 29023310u, 29023310u, 430006250u },	// binary that is valid BCD too
+		{ 144390000u, 29023310u, 430006250u },	// ... and the radio's frequency picked since
+	};
+	for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		aprs_cfg_t c;
+		settings_t st;
+		reset();
+		strcpy(cp_name, "Q1TST");
+		run(200);
+		aprs_get_cfg(&c);
+		c.region = t[i].ours == 144390000u ? APRS_REGION_NA : APRS_REGION_CUSTOM;
+		c.freq_hz = t[i].ours;
+		aprs_set_cfg(&c, now);
+		run(200);
+		settings_t *s = settings_begin();
+		s->aprs_cp_freq = t[i].seen != 0 ? settings_aprs_freq_mark(t[i].seen) : SETTINGS_APRS_FREQ_EMPTY;
+		s->cp_flags = SETTINGS_CP_ACCEPTED | SETTINGS_CP_RX_EXT;
+		settings_end(now);
+		cp_hz = t[i].record;
+		for (int start = 0; start < 2; start++) {
+			aprs_init(now);
+			run(200);
+			aprs_get_cfg(&c);
+			settings_read(&st);
+			CHECK(aprs_cfg_freq(&c) == t[i].ours);
+			CHECK(st.aprs_cp_freq == (cp_hz != 0 ? settings_aprs_freq_mark(cp_hz) : SETTINGS_APRS_FREQ_EMPTY));
+			CHECK(st.cp_flags == (SETTINGS_CP_ACCEPTED | SETTINGS_CP_RX_EXT | SETTINGS_CP_APRS_FREQ));
+		}
+		CHECK(cp_hz_writes == 0);	// the record itself is left
+		cp_hz = 432500000u;
+		cp_serial++;
+		run(200);
+		aprs_get_cfg(&c);
+		CHECK(c.region == APRS_REGION_CUSTOM && aprs_cfg_freq(&c) == 432500000u);
+	}
 }
 
 // The first take after an upgrade (no SSID marker yet) leaves a codeplug SSID of 0 alone: the radio keeps sending
@@ -2257,6 +2311,7 @@ static void mute_case(bool hook)
 	hw.noise_on_aprs = 30;	// a carrier on 144.390
 	run(200);
 	CHECK(spk_on && !spk_muted && aprs_rx_listening());	// off by default: plays as before
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));	// and lights the screen
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
 	c.mute = true;
@@ -2264,8 +2319,10 @@ static void mute_case(bool hook)
 	run(100);
 	CHECK(aprs_rx_listening());
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
+	CHECK(sm.view.state == RS_RX && !radio_view_wakes(&sm.view));	// nothing to hear: the screen stays as it is
 	req(RREQ_MONITOR, 1);
 	CHECK(spk_on && !spk_muted);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));
 	req(RREQ_MONITOR, 0);
 	run(100);
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
@@ -2289,6 +2346,9 @@ static void mute_case(bool hook)
 	req(RREQ_MONITOR, 1);
 	CHECK(hw.rx_hz == CH2_HZ && spk_on && !spk_muted);
 	req(RREQ_MONITOR, 0);
+	sm.view.state = RS_RX;	// a call there lights the screen
+	CHECK(radio_view_wakes(&sm.view));
+	sm.view.state = RS_IDLE;
 	c.mute = false;
 	aprs_set_cfg(&c, now);
 	fake_tap.caps = 0;
@@ -2748,6 +2808,7 @@ int main(void)
 	test_codeplug_freq_first_take();
 	test_codeplug_freq_first_take_default();
 	test_codeplug_freq_first_take_not_ham();
+	test_codeplug_freq_other_marker();
 	test_rf_failures();
 #if CONFIG_APRS_RX
 	test_stations_digi_igate();

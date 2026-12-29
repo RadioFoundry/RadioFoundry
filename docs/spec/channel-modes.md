@@ -109,6 +109,10 @@ first takes the source record's mode, receive-only bit and bandwidth (`codeplug_
 channel on both sides; if that write fails, the copy's tag gets flag bit 1 clear, which is what its record then is.
 Deleting a channel removes its tag.
 
+Only the record's write tells the radio to read its channel again. The radio's own saves (the channel editor, save to
+channel) therefore hold the storage lock over the record and the tag, so the radio never reads the channel in use
+between the two writes and keeps the stand-in, or a tag without flag bit 0, until the channel is selected again.
+
 Where the tag that follows has flag bit 1, the base record is a channel of its own and the radio shows the kind's
 mode, receive-only bit and bandwidth in place of the record's: a write from the radio keeps those three as stored.
 
@@ -330,7 +334,26 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
 
 - The Codeplug Editor shows a secret only as set or not set until the user asks to see it, and leaves secrets out of
   a file export unless the user turns secrets on for that export and confirms it. Codeplug attachments in diagnostic
-  reports omit secrets.
+  reports omit secrets. The Tools page has two conversions of a backup: one leaves secrets out, and
+  a second one includes them. The second's name says so and warns that anyone with the file can read them; it asks
+  nothing more.
+- Bytes behind the entries of a settings area can hold secrets of an earlier version of it. Every export and report
+  writes the area again from its entries, also when secrets are included, so those bytes are erased.
+- A settings area that the editor can't read (damaged, a later version's, or other firmware's data) may hold secrets
+  it can't count. An export without secrets and a report leave out the whole area.
+  A later version's takes no edits: the editor keeps the codeplug as unsaved when a saved file lacks one.
+- The settings ring and the sector journal in a flash dump ([settings-store.md](settings-store.md) 1) can hold privacy
+  keys and a copy of the settings area. A radio keeps them inside the codeplug's span, or below the codeplug's
+  address. When the editor or either conversion opens a file, it blanks the ones inside the span and takes nothing
+  from below the codeplug. Both conversions refuse a backup with no codeplug
+  where the radio keeps one.
+- Parts of the codeplug with no field in the layout ([open-firmware-cps.md](open-firmware-cps.md) 7.2-7.5), record
+  slots not in use and the bytes after the end of a zone or a list can hold what another firmware left there, its keys
+  among it, because RadioFoundry writes only the records it uses. Every file export, report and backup conversion
+  erases them (`codeplug/unused.js`), also when secrets are included. They erase the programming password, the DTMF
+  kill and wake codes and the boot PIN too, and turn the PIN off. The other fields of the layout stay as they are, also
+  those RadioFoundry doesn't use (device info, the other DTMF signaling fields), and so do the areas of a DMR ID
+  database with a header the editor can't read.
 - Zone and channel sharing carries a system's secrets only at the system's "whole system with key" level, and only
   when the sender turns keys on for that share ([zone-share.md](zone-share.md)).
 - A firmware reads them only for the mode module that uses them; the debug link never shows one.
