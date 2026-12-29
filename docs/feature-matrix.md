@@ -55,6 +55,7 @@ is `tools/bringup.py list --radio <id>`.
 | `synth_lock` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | not recorded |
 | `p25` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | fail | fail | partial, needs re-run | not recorded |
 | `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | fail | off | not recorded | not recorded |
+| `p25_alias` | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `p25_phase2` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `nxdn` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | fail | partial, needs re-run | not recorded |
 | `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
@@ -319,6 +320,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `P25` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `P25_TRUNK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `P25_PHASE2` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `P25_ALIAS` | ● | ○ | ● | ● | ● | ○ | ● | ● | ● | ● | ● |
 | `NXDN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NXDN_SCRAMBLER` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `YSF` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -359,6 +361,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | P25 channels in the codeplug: the conventional codec | `P25` | 56 | — | The codec only: a P25 channel is shown as a mode not in this build ([p25-codeplug.md](spec/p25-codeplug.md)). A stored P25 channel runs on its own parameters ([p25.md](spec/p25.md) 7) |
 | P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | 22,360 | Needs `P25`; on top of it. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701, the DM-32UV and the MD-380 against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701, 1,352 B on the MD-380 with Phase 2 |
 | P25 Phase 2 (TDMA) voice channels: the follower takes a grant on a two-slot carrier, and the soft modem's receive engine decodes the slot's signaling and voice, which plays through the DMR vocoder | `P25_PHASE2` | 5,888 | 6,452 | Needs `P25_TRUNK` and `DMR`. Receive only. Run on the DM-1701, the DM-32UV, the MD-9600, the GD-88, the DB25-D, the MD-380 and the RT10 against a mixed Phase 1 and Phase 2 site the SDR bench plays, not on a live system: recorded speech on both phases in turn, every call followed and decoded, and on the GD-88 and the DB25-D the speaker's sound matched to the speech sent ([p25-phase2.md](spec/p25-phase2.md)). RAM: 72 B on the DM-1701 |
+| P25 talker aliases: the caller's name from the standard alias and the manufacturer-specific alias (MFID 0x90), shown on Home and kept in Recent | `P25_ALIAS` | 4,264 | 4,240 | Needs `P25`. Phase 1 calls only. Off by default on the DM-1701 and the MD-UV380, which lack the room. RAM: about 950 B |
 | VFO (hand-tuned frequency) | `VFO` | 3,496 | 1,592 | Includes the FM and DMR VFO and Copy to VFO ([dmr-voice.md](spec/dmr-voice.md) 2.2), which is about 750 B on the C-SKY radios |
 | Channels list: every channel by number, a channel's settings (hub 5) | `CHANNEL_LIST` | 18,320 | 16,580 |  |
 | Channel editor: edit a channel, New channel from current settings, text entry | `CHANNEL_EDIT` | 14,532 | 13,368 | Needs `CHANNEL_LIST`. Without it a channel's settings are read only |

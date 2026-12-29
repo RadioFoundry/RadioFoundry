@@ -238,6 +238,9 @@ MAC_END_PTT, MAC_HANGTIME) while it does, and it can send them ahead of a call's
 | A terminator after voice in a unit call, or with `P25_FOLLOW_ALL_GROUPS` and `hold_ms` 0 (others may be talking) | back at once |
 | PTT | back at once, to ask for a channel |
 
+A talker alias sent after the last voice (`P25_ALIAS`, [p25.md](p25.md)) arrives while the follower stays for the reply,
+so it needs no wait of its own. A release ends the stay at once, and an alias sent after it is not heard.
+
 Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 3 s (a weak control channel can lose every
 block for a second or more, and a hunt costs more than the wait), backoff 2 s to 30 s, rejoin 1.5 s, voice lost 1 s
 (`cfg.voice_lost_ms`), hang 2.5 s and its loss 400 ms, longest call 120 s (`cfg.call_max_ms`).

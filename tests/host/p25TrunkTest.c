@@ -3182,6 +3182,78 @@ static void testUntunable(void)
 // group, a patch learned before the first network broadcast, PTT inside a two-way patch, system calls (TIA-102.AABD-B
 // 7.8.3: every radio follows talk group 0xFFFF)
 // An LDU1 naming tg: on air the unit reaches the follower before its link control (p25_call.c on_unit)
+#if CONFIG_P25_ALIAS
+// A talker alias sent after the last voice (MFID 0x90 header and blocks in TDULCs) comes while the follower stays for
+// the reply: decoded by the call layer, the channel kept, then left at once on the release
+static void alias_tdulc(p25_follow_t *f, p25_call_rx_t *call, const uint8_t raw[P25_LC_BYTES])
+{
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	p25_rx_unit_t u = { .duid = P25_DUID_TDULC, .nac = NAC, .nsyms = P25_TDULC_SYMS, .air = air };
+
+	memset(air, 0, sizeof(air));
+	p25_unit_begin(air, P25_TDULC_SYMS, NAC, P25_DUID_TDULC, P25_SS_UNKNOWN);
+	p25_tdulc_put(air, raw);
+	p25_follow_unit(f, &u, now_ms);
+	call->rx.unit(&u, call->rx.ctx);
+	p25_follow_call(f, &call->call, now_ms);
+}
+
+static void testAliasHang(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	static const p25_call_sink_t sink = { 0 };
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .unit_id = OUR_UNIT, .talk_group = 0x03e9,
+				 .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
+	// Group 1001, source 7654321: the synthetic UNIT001 fixture also used by p25Test
+	static const uint8_t hang[P25_LC_BYTES] = { 0, 0, 0, 0, 0x03, 0xe9, 0x74, 0xcb, 0xb1 };
+	static const uint8_t head[P25_LC_BYTES] = { 0x15, 0x90, 0x03, 0xe9, 5, 1, 0, 0x80, 0 };
+	static const uint8_t block[5][P25_LC_BYTES] = {
+		{ 0x17, 0x90, 0x01, 0x8a, 0xbc, 0xde, 0x12, 0x37, 0x4c },
+		{ 0x17, 0x90, 0x02, 0x8b, 0xb1, 0xb5, 0x06, 0xc2, 0xe8 },
+		{ 0x17, 0x90, 0x03, 0x87, 0xee, 0x05, 0x1a, 0xeb, 0xf2 },
+		{ 0x17, 0x90, 0x04, 0x8e, 0xd2, 0x8b, 0xbe, 0xd2, 0x73 },
+		{ 0x17, 0x90, 0x05, 0x89, 0xb0, 0x00, 0x00, 0x00, 0x00 } };
+	static const uint8_t release[P25_LC_BYTES] = { P25_LCF_RELEASE };
+	p25_call_rx_t call;
+	uint8_t b[P25_TSBK_BYTES];
+
+	ntunes = nsends = 0;
+	now_ms = 5000;
+	cc_alive = true;
+	p25_call_rx_init(&call, NAC, &sink, NULL);
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 0x03e9, 7654321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "alias: the call followed");
+	for (unsigned k = 0; k < 4; k++) {
+		run_ms(&f, 180);
+		unit_duid(&f, k & 1 ? P25_DUID_LDU2 : P25_DUID_LDU1);
+	}
+	run_ms(&f, 50);
+	alias_tdulc(&f, &call, hang);
+	alias_tdulc(&f, &call, head);
+	for (unsigned i = 0; i < 5; i++) {
+		run_ms(&f, 180);
+		alias_tdulc(&f, &call, block[i]);
+		CHECK(view(&f).state == P25_FOLLOW_VOICE, "alias: kept for block %u", i);
+	}
+	CHECK(strcmp(call.call.alias, "UNIT001") == 0 && call.call.lc.src == 7654321, "alias: decoded after the voice: '%s'",
+	      call.call.alias);
+	CHECK(nsends == 0, "alias: nothing sent while it comes");
+	run_ms(&f, 50);
+	alias_tdulc(&f, &call, release);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "alias: the release leaves at once");
+	retune(&f);
+	cc_alive = false;
+}
+#endif
+
 static void lc_call(p25_follow_t *f, uint16_t tg)
 {
 	p25_call_t c = { .nac = NAC, .have_lc = true, .lc = { .lcf = P25_LCF_GROUP, .tgid = tg, .src = 1 } };
@@ -3378,6 +3450,9 @@ int main(void)
 	testFuzz();
 	testAirSystem();
 	testAirLoss();
+#if CONFIG_P25_ALIAS
+	testAliasHang();
+#endif
 	printf("p25TrunkTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

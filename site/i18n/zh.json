@@ -2755,5 +2755,6 @@
  "flash.second.part.first": "接收机 A",
  "flash.second.stopped": "接收机 B 目前没有完整的固件。安装程序的加载器仍在电台上运行，并保持电台供电。请保持电台开机并连接，然后选择“安装”以完成安装。",
  "flash.second.unknown": "此页面无法检查接收机 B 的固件，因此无法重新启动电台。请关闭电台再开机，以启动两个接收机。如果之后接收机 B 无法工作，请重新安装 RadioFoundry。",
- "flash.second.done.lead": "接下来，本页面会确认两个接收机上的 RadioFoundry 都在运行。"
+ "flash.second.done.lead": "接下来，本页面会确认两个接收机上的 RadioFoundry 都在运行。",
+ "screen.p25_recent": "P25 最近呼叫"
 }

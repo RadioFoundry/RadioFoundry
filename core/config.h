@@ -406,6 +406,12 @@
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
 #endif
+#ifndef CONFIG_P25_ALIAS
+#define CONFIG_P25_ALIAS		CONFIG_P25
+#endif
+#if CONFIG_P25_ALIAS && !CONFIG_P25
+#error "CONFIG_P25_ALIAS needs CONFIG_P25"
+#endif
 // P25 Phase 2 (TDMA) receive: the outbound voice channel's bursts, MAC signaling and voice for one slot (core/p25/p25p2*.c)
 #ifndef CONFIG_P25_PHASE2
 #define CONFIG_P25_PHASE2		0

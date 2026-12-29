@@ -105,6 +105,11 @@ switch = "P25_TRUNK"
 spec = "docs/spec/p25-trunking.md"
 source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c"]
 
+[feature.p25_alias]
+switch = "P25_ALIAS"
+spec = "docs/spec/p25.md"
+source = ["core/p25/p25_call.c", "core/p25/p25_alias90.c", "core/radio/radio_p25.c", "core/ui/ui_screens.c"]
+
 [feature.p25_phase2]
 switch = "P25_PHASE2"
 spec = "docs/spec/p25-phase2.md"

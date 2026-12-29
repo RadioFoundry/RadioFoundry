@@ -272,6 +272,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   and powers it only while **Settings > Location > GPS** is on.
 - APRS receive needs the squelch open: the radio hears packets strong enough to open the squelch, not weaker ones.
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
+- No P25 talker aliases in the default image: `CONFIG_P25_ALIAS` (about 5 KB) is off by default. A build with
+  `CONFIG_P25_ALIAS=y` needs room made elsewhere, for example `CONFIG_LANG_ES=n`.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
 
@@ -472,6 +474,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- No P25 talker aliases in the default image: `CONFIG_P25_ALIAS` (about 5 KB) is off by default. A build with
+  `CONFIG_P25_ALIAS=y` needs room made elsewhere, for example `CONFIG_LANG_ES=n`.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
   **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;

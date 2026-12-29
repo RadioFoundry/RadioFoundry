@@ -27,6 +27,12 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 		(p->flags & RADIO_P25_ENC) != 0, (p->flags & RADIO_P25_UNIT) != 0, (p->flags & RADIO_P25_LATE) != 0);
 	dl_text(t, "p25.\1nac=%u\nsrc=%u\ndst=%u\ntx=%u\n", p->nac, (unsigned)p->src, (unsigned)p->dst,
 		p->tx);
+	dl_text(t, "p25.selected=%u\n", p->selected);
+#if CONFIG_P25_ALIAS
+	dl_text(t, "p25.alias.built=1\np25.alias=%s\n", p->alias);
+#else
+	dl_text(t, "p25.alias.built=0\n");
+#endif
 	if ((p->flags & RADIO_P25_ON) != 0 && board.air != NULL && board.air->rx_load != NULL) {
 		uint32_t work, span;
 
@@ -85,6 +91,26 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 #else
 	(void)v;
 	dl_text(t, "p25.built=0\n");
+#endif
+}
+
+// The p25_detail section: talker alias assembly, apart from p25 so neither fills a reply
+void debuglink_view_p25_detail(dl_text_t *t)
+{
+#if CONFIG_P25_ALIAS
+	radio_p25_stats_t c;
+
+	radio_p25_stats(&c);
+	const p25_alias_stats_t *a = &c.alias;
+	dl_text(t, "p25.alias.\1built=1\nother=%u\nparts=%u\ncomplete=%u\nrejected=%u\nno_source=%u\nunpaired=%u\n",
+		(unsigned)a->lc_other, (unsigned)a->parts, (unsigned)a->complete, (unsigned)a->rejected,
+		(unsigned)a->no_source, (unsigned)a->unpaired);
+	dl_text(t, "p25.alias.\1last_src=%u\nmfid90_src=%u\nresult=%u\nseen=%u\ncount=%u\nseq=%u\n",
+		(unsigned)a->last_src, (unsigned)a->mfid90_src, a->mfid90_result, a->mfid90_seen, a->mfid90_count,
+		a->mfid90_seq);
+	dl_text(t, "p25.alias.\1decoded_src=%u\nlast_name=%s\n", (unsigned)a->decoded_src, a->last_name);
+#else
+	dl_text(t, "p25.alias.built=0\n");
 #endif
 }
 

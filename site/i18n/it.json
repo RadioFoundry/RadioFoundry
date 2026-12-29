@@ -2755,5 +2755,6 @@
  "flash.second.part.first": "Ricevitore A",
  "flash.second.stopped": "Al momento il ricevitore B non ha un firmware completo. Il caricatore dell'installazione è ancora in esecuzione sulla radio e la mantiene alimentata. Lascia la radio accesa e collegata e scegli Installa per completare l'installazione.",
  "flash.second.unknown": "Questa pagina non ha potuto controllare il firmware del ricevitore B, quindi non può riavviare la radio. Spegni e riaccendi la radio per avviare entrambi i ricevitori. Se poi il ricevitore B non funziona, installa di nuovo RadioFoundry.",
- "flash.second.done.lead": "Ora questa pagina verifica che RadioFoundry sia in funzione su entrambi i ricevitori."
+ "flash.second.done.lead": "Ora questa pagina verifica che RadioFoundry sia in funzione su entrambi i ricevitori.",
+ "screen.p25_recent": "Chiamate P25 recenti"
 }

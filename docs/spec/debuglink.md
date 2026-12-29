@@ -414,6 +414,7 @@ from `aprs` to `aprs_rx` (47), as `aprs` with a position outgrew a reply. View 1
 | 50 | `radio_set` | the radio settings `set.tot_s set.tot_warn_s set.bcl set.roger_beep set.tx_inhibit set.scan_resume set.scan_hold_s set.scan_delay_ms set.scan_dwell_ms set.scan_priority set.beep_level set.key_beep set.dual_delay_ms set.vox set.vox_level set.vox_tail_ms set.rx_save set.rx_save_idle_s set.battery_off_s set.reply_s` (a number, or `codeplug` for the hang times; `docs/spec/radio-features.md`), `set.mic_gain` (the Mic gain step in effect, 0-10) `set.mic_gain_board` (1: the board sets it in its audio path for FM and DMR, `radio-features.md` 3.6). In `features` until view version 9, where they made it outgrow a reply |
 | 51 | `net_tcp` | the network counters, split from `net` for the reply size: with TCP `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum tcp.accepted tcp.refused tcp.no_slot tcp.timeouts` (`tcp-services.md`), then `netif.rx netif.rx_dropped netif.tx netif.tx_busy netif.reconnects netif.switch_fallbacks netif.tx_stalls`; `net_tcp.built=0` without the network services |
 | 52 | `board_more` | the board's own keys (`board_t.view_line`) past the first 24, which are in `board`; empty on a board with fewer |
+| 53 | `p25_detail` | P25 talker alias assembly counters (below) |
 
 With `CONFIG_KEY_ASSIGN` and at least one assignable key, `link` also reports `key.first.bit` (the first
 `board.side_keys` entry, for KEY kind 1) and `key.first.press` (its saved `keyfn_t`, [ui.md](ui.md#31-key-assignment)).
@@ -434,6 +435,13 @@ Value forms: numbers in decimal (`temp`, `input.*keys` in hex with `0x`), states
 `?`. Built without DMR the DMR sections hold `dmr.built=0`; built without the DMR data features `dmr_data` holds
 `data.built=0`. The DMR sections are rendered in
 `core/debuglink/debuglink_view_dmr.c`, apart from the rest, so DMR work can extend them.
+
+Section 53, `p25_detail`, holds the P25 talker alias assembly (`CONFIG_P25_ALIAS`; otherwise `p25.alias.built=0`):
+`p25.alias.other parts complete rejected no_source unpaired last_src`, then `mfid90_src result seen count seq` (the
+last MFID 0x90 fragment's known caller, result code, received-block bitmask, expected block count and sequence), then
+`decoded_src last_name`. Result codes are in [p25-alias-provenance.md](p25-alias-provenance.md). The `p25` section
+adds `p25.selected` (the call passes the destination filter, whether played or not: an encrypted call's caller can be
+shown without its audio) and `p25.alias.built` and `p25.alias` (the caller's name, empty until one is decoded).
 
 ### 3.8 RADIO
 

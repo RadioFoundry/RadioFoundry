@@ -2755,5 +2755,6 @@
  "flash.second.part.first": "Receiver A",
  "flash.second.stopped": "Receiver B has no complete firmware right now. The installer's loader still runs on the radio and keeps the radio powered. Leave the radio on and connected, and select Install to finish the installation.",
  "flash.second.unknown": "This page could not check the firmware of receiver B, so this page cannot restart the radio. Turn the radio off and on to start both receivers. If receiver B does not work afterwards, install RadioFoundry again.",
- "flash.second.done.lead": "Next, this page confirms that RadioFoundry is running on both receivers."
+ "flash.second.done.lead": "Next, this page confirms that RadioFoundry is running on both receivers.",
+ "screen.p25_recent": "P25 recent calls"
 }
