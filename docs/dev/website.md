@@ -111,7 +111,7 @@ from another fork is never built.
 |---|---|
 | It fails to start, a push starts none, or the project is "disconnected from your Git account" | GitHub's Settings > Applications > Cloudflare Workers and Pages: the app must be installed, not suspended, and have the fork under Repository access. Then push again. The first deployment of a public fork can work without it |
 | `rate limit exceeded`, 403 | Add `GITHUB_TOKEN`, then select Retry deployment |
-| `the search index has problems` | The pages it names ([Search](#search)). The same build fails locally with `python3 site/build.py --strict` |
+| `the search index has problems` | The pages it names ([Search](#search)). The same build fails locally with `python3 site/build.py` |
 | No matching distribution for a package | `PYTHON_VERSION` is missing or not 3.12 |
 | The build passes and the site is empty or 404 | The output directory isn't `build/site` |
 
@@ -134,15 +134,21 @@ reads what is inside `data-pagefind-body`: a docs page's text, and all of anothe
 leave a page out, pass `index=False` to `Site.page()`. To leave out part of a page, put `data-pagefind-ignore` on an HTML
 element around it.
 
+**Sections.** The list beside the field limits a search to the user manual, the developer docs or the specifications. It
+starts at "All" on each page. `search.attributes()` marks each page with its section (`SECTIONS` in `search.py`). The
+developer docs are every section of the docs that isn't the manual or the specifications. The pages outside `docs/` are
+only in "All".
+
 **Order of the results.** `search.js` sorts by Pagefind's score, with these changes:
 
 - Pages with the words as typed come first. Pagefind compares word stems, and in English the stem of "ARS" also starts
   "are" and "area".
 - The user manual and the pages outside `docs/` count double (`FOR_USERS`), so that they come before the technical
-  specs unless a spec fits much better.
+  specs unless a spec fits much better. This applies only when the search covers everything.
 - Among the pages that load together, those with the words in a heading come first, and the result leads to that section.
 - For a word the site doesn't have, Pagefind falls back to a shorter one with the same beginning. A page is left out
-  unless each word of the query starts like a word found there.
+  unless each word of the query starts like a word found there: the first half of its letters, and at least three, are
+  the same. Chinese words are not checked.
 
 Each page of the index is a file of its own, about 10 KB, and a common word is on most pages. So the results load ten at a
 time, and the number of pages is shown once the last ones are loaded.
@@ -150,8 +156,8 @@ time, and the number of pages is shown once the last ones are loaded.
 **Languages.** Each language searches its own pages. A page that isn't translated is found under its English text.
 Chinese needs Pagefind's extended build, which splits text into words.
 
-**Checks.** The build compares the index with the pages it must hold in each language, checks each page's title, text
-and heading links, and makes sure that every file a search reads is there. `site/tests/search_test.py` tests
+**Checks.** The build compares the index with the pages it must hold in each language, checks each page's title, section
+and heading links, and makes sure that each page has text and that no kind of file a search reads is missing. `site/tests/search_test.py` tests
 that check. `site/tests/search.test.mjs` tests the dialog and searches the built site for terms such as "ARS".
 `tools/ci.sh` runs both. To run them alone:
 
