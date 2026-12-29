@@ -657,7 +657,7 @@ static bool own_echo(const dmr_lc_t *l, uint32_t now)
 
 static bool rx_accept(const dmr_lc_t *l, uint32_t now)
 {
-	if (own_echo(l, now))
+	if (s.cfg.listen.none || own_echo(l, now))
 		return false;
 	if (l->flco == DMR_FLCO_GROUP_VOICE)
 		return group_listened(l->dst, now);
@@ -1368,6 +1368,10 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 // lately (a header's LC counts: the same 9 octets). Only the FLCOs taken here go through the table
 static bool rx_emb_lc_ok(const dmr_burst_t *b)
 {
+	// The all-zero LC passes the embedded LC's checksum but names nobody: taken, the caller became 0 to 0
+	static const uint8_t zero[DMR_LC_BYTES];
+	if (memcmp(b->lc, zero, DMR_LC_BYTES) == 0)
+		return false;
 	if (b->lc_valid)
 		return true;
 	if (!b->lc_bad || !s.cfg.listen.accept_bad_crc ||
@@ -2765,6 +2769,8 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	// Digital monitor on or off widens or narrows what the modem passes, on the same channel: the call being heard
 	// and the reply window stay (a call heard as not ours plays at once, rx_recheck)
 	bool filter_change = cfg->listen.any_cc != s.cfg.listen.any_cc || cfg->listen.both_ts != s.cfg.listen.both_ts;
+	// A trunked system off a call on the same channel and slot (a lent TSCC slot): that call isn't heard any more
+	bool silenced = cfg->listen.none && !s.cfg.listen.none && s.rx != RXC_NONE;
 	bool target_change = !same_target(cfg->talk_target, s.cfg.talk_target);
 
 	if (rf_change && s.configured) {
@@ -2808,7 +2814,8 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	bool slot_left = !s.cfg.listen.both_ts && s.view.rx_ts != 0 && s.view.rx_ts != s.cfg.ts && !sfr_user();
 	bool cc_left = !s.cfg.listen.any_cc && s.rx_cc_known && s.view.rx_cc != s.cfg.cc &&
 		       !(sfr_user() && s.cfg.cc2 >= 0 && s.view.rx_cc == s.cfg.cc2);
-	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && (slot_left || cc_left);
+	bool narrowed = (filter_change && !rf_change && s.rx != RXC_NONE && (slot_left || cc_left)) ||
+			(silenced && !rf_change);
 	if (narrowed) {
 		rx_end(s.now);
 		dmr_call_moved();	// not heard any more: voice with no LC now is another call's

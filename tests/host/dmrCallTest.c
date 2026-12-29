@@ -4006,6 +4006,33 @@ static void test_expected_call(void)
 	CHECK(sink_log.begins == begins);
 }
 
+// The all-zero LC (it passes the embedded LC's checksum) is no new talker and starts no call: the caller stays, and the
+// call's own terminator still ends it through a repeater
+static void test_null_embedded_lc(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9], zero[9] = { 0 };
+	unsigned frame = 1;
+
+	c.rmo = true;
+	setup(&c);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.src == 9997030 && !V()->caller.late_entry);
+	rx_call(zero, 1, false, 0, 2, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.src == 9997030 && V()->caller.dst == TG_LIST);
+	CHECK(!V()->caller.late_entry && sink_log.begins == 1);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(20);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.ends == 1);
+
+	// Voice with only that LC: no call to 0
+	setup(&c);
+	run_ms(1000);
+	rx_call(zero, 1, false, 0, 2, false, &frame);
+	CHECK(sink_log.begins == 0 && V()->state == DMR_CALL_STATE_IDLE);
+}
+
 static void test_late_entry(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -6979,6 +7006,7 @@ int main(void)
 	test_rx_own_id_parrot();
 	test_rx_resumed_call();
 	test_late_entry();
+	test_null_embedded_lc();
 	test_expected_call();
 	test_accept_bad_embedded_lc();
 	test_manufacturer_lc();
