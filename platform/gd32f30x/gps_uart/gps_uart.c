@@ -15,6 +15,7 @@
 
 #define GPS_TASK_STACK		304	// words: the APRS NMEA parser runs on it (make stack-check: 868 bytes deep)
 #define GPS_TASK_PRIORITY	1
+#define GPS_START_PRIORITY	(configMAX_PRIORITIES - 1)	// above the start-up task (gps_rx_starting)
 #define GPS_POLL_MS		20
 #define GPS_IRQ_PRIORITY	7	// numerically >= 4: may call FreeRTOS, doesn't need to
 
@@ -24,6 +25,7 @@ static volatile bool present;
 static volatile bool want = true;	// the setting, as gd32_gps_enable last had it; on until the UI says otherwise
 static volatile bool running;		// the module is powered and the USART listening (the task's own state)
 static bool set_up;			// the set-up went out since the module was last powered on (task only)
+static TaskHandle_t starter;		// the start-up task, which calls gd32_gps_init
 static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
 void gd32_gps_irq(void)
@@ -134,8 +136,18 @@ static void gps_task(void *arg)
 	gps_rx_init(&rx, hal_millis(), cfg->listen_ms);
 	gps_on(true);
 	running = true;
+	// Above the start-up from here (gps_rx_starting). Not with a set-up to send: it goes out on the module's first
+	// matching line, and at the start's pace the module is past its greeting by then
+	bool starting = cfg->setup_n == 0;	// until the start-up task lowers itself, the listen time at most
+	if (starting) {
+		vTaskPrioritySet(NULL, GPS_START_PRIORITY);
+	}
 	for (;;) {
 		vTaskDelay(pdMS_TO_TICKS(GPS_POLL_MS));
+		if (starting && (uxTaskPriorityGet(starter) <= GPS_TASK_PRIORITY || !gps_rx_starting(&rx, hal_millis()))) {
+			starting = false;
+			vTaskPrioritySet(NULL, GPS_TASK_PRIORITY);
+		}
 		if (running) {
 			switch (gps_rx_poll(&rx, hal_millis(), sentence)) {
 			case GPS_RX_FOUND:
@@ -163,6 +175,7 @@ void gd32_gps_init(const gd32_gps_cfg_t *c)
 	cfg = c;
 	present = false;
 	gd32_pin_in(c->rx_port, c->rx_pin, GD32_PULL_NONE);
+	starter = xTaskGetCurrentTaskHandle();
 	if (task == NULL) {
 		RTOS_TASK(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
 	}

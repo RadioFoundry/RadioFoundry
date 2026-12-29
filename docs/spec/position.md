@@ -90,6 +90,13 @@ the GPS driver's task, readers are the radio, UI and debug link tasks. Each read
 
 ## 4. The board GPS's state and satellites
 
+The board's driver keeps up to 255 received bytes until its task reads them, 266 ms at 9600 baud. A module sends a
+greeting of about 500 bytes at power-on, while the start-up task may keep the CPU for longer than that. So on the
+GD32F30x a driver that sends its module nothing reads above the start-up task's priority until that task is done, or
+until the listen time is over (`gps_rx_starting`) if that comes first. A driver with a set-up to send keeps the low
+priority: the set-up answers the module's first matching line, and must not go out during the greeting. A byte lost to
+the full buffer counts as one bad sentence.
+
 `position_gps()` gives the UI the board GPS as it is now: false while Settings > Location > GPS is off or no valid
 sentence came for 60 s, else the last fix (60 s old at most), satellites used and HDOP (GGA), speed, course and time
 (RMC).
