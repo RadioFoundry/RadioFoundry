@@ -241,6 +241,15 @@ test("general settings: the tones are bools, one byte written, absent apart from
 	assert.equal(validate({ ...m2, general: { ...m2.general, txDenyTone: 1 } }).filter((p) => p.field === "txDenyTone").length, 1);
 });
 
+test("general settings: the callsign after data is a bool key of its own", () => {
+	const m = empty();
+	assert.equal(m.general.callsignId, null);
+	m.general = { ...m.general, callsignId: true };
+	const img = encode(m);
+	assert.deepEqual(decodeArea(img.bytes).entries, [e(0x0012, 1)]);
+	assert.equal(decode(img).general.callsignId, true);
+});
+
 test("general settings: an unchanged codeplug keeps its area byte for byte", () => {
 	// unknown keys and a value stored wider than the editor writes: a write of anything else leaves them
 	const img = withArea([e(0x7001, 1, 2, 3), e(KEY.arsServer, 5, 0, 0, 0, 0)]);

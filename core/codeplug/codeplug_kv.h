@@ -28,6 +28,7 @@
 #define CODEPLUG_KEY_SIG_END	0x0008u		// record: ... of its end
 #define CODEPLUG_KEY_SIG_IDLE	0x0009u		// record: ... of a reception's end
 #define CODEPLUG_KEY_APRS_DMR_DST	0x0011u	// u32: the DMR ID position reports go to (core/aprs)
+#define CODEPLUG_KEY_CALLSIGN_ID	0x0012u	// bool: our callsign after data on a conventional DMR channel
 
 // Key families (record lists): record n is base + n (docs/spec/channel-modes.md 3). Every range is reserved whole,
 // so a later mode never renumbers

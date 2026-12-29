@@ -58,6 +58,7 @@ typedef struct
 	bool     canTransmit;					// a DMR channel we may send on now: not RX only, in band, no hotspot
 	bool     trunked;						// default SMS uses the trunked short data service
 	uint32_t channelKey;					// changes with the frequency, slot or color code (ARS registers again)
+	const char *callsign;					// our callsign for the ID (dmr-callsign-id.md), NULL: none is sent
 	dmrDataPrivacy_t privacy;				// the channel's data privacy (dmrData.h): data encrypted or held back
 } dmrDataChannel_t;
 
@@ -79,6 +80,7 @@ typedef struct
 	// The IP gateway's off-net route (docs/spec/usb-network.md 3.1): the DMR ID that gets the host's unicast IP for an
 	// address outside the radio and talkgroup ranges, with the real address in the full header; 0: dropped
 	uint32_t ipGatewayId;
+	bool     callsignId;					// our callsign after data on a conventional channel (dmr-callsign-id.md)
 } dmrDataSettings_t;
 
 // Events for the UI (dmr_data_api.h: dmr_data_last_event)
@@ -202,6 +204,7 @@ typedef struct
 	uint32_t arsNextMs;						// when the next registration is due, 0 = none pending
 	uint8_t  arsAttempts;					// registrations sent since the last change of channel, ID or server
 	uint32_t txGuarded;						// lists held back by the guard after our last one
+	uint32_t callsignIds;					// callsign IDs sent (dmr-callsign-id.md)
 	uint32_t ipChains;						// transmissions that carried more than one IP packet
 	uint32_t ipChained;						// ... the packets in them after the first
 	// IP packets given to dmrDataServiceSendIP (docs/spec/dmr-data.md 11, 12)

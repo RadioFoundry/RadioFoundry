@@ -8,6 +8,7 @@
 #include <string.h>
 #include "config.h"
 #include "dmr/dmrDataService.h"
+#include "dmr/dmrCallsignId.h"
 #include "dmr/trunk/t3_pdu.h"
 #include "dmr/dmr_data_api.h"
 #if CONFIG_DMR_EMERGENCY
@@ -100,8 +101,8 @@ static void unlock(void)
 // --- The burst list being sent ---
 
 // What the list on air is for, so that its end reaches the right owner
-enum { TXK_OTHER, TXK_SMS, TXK_SIGNAL, TXK_ARS, TXK_REPLY, TXK_EMERGENCY, TXK_IP, TXK_UDP, TXK_COUNT };
-static const char *const txKindNames[TXK_COUNT] = { "other", "sms", "signal", "ars", "reply", "emergency", "ip", "udp" };
+enum { TXK_OTHER, TXK_SMS, TXK_SIGNAL, TXK_ARS, TXK_REPLY, TXK_EMERGENCY, TXK_IP, TXK_UDP, TXK_CALLSIGN, TXK_COUNT };
+static const char *const txKindNames[TXK_COUNT] = { "other", "sms", "signal", "ars", "reply", "emergency", "ip", "udp", "callsign" };
 
 DMR_DATA_BUFFER static dmrBurst_t txBursts[DMR_DATA_MAX_BURSTS];
 static int txBurstCount = 0;
@@ -117,6 +118,9 @@ static bool txEnded;					// txEndedAt holds when our last list ended (the guard)
 static bool txEndStamp;					// a list just ended: stamped at the next tick, never before the real end
 static bool txGuardCounted;
 static uint32_t txEndedAt;
+
+static dmrCsid_t csid;					// when our callsign is owed (dmr-callsign-id.md)
+static uint32_t csidNotBefore;			// a try that failed: not again before this
 
 static uint8_t smsSeq = 0;
 
@@ -2096,6 +2100,41 @@ static void takeMailbox(void)
 	}
 }
 
+// Our callsign, after data that carried only our ID. It asks for no answer and waits until nobody owes one: not while
+// a message, a confirmed packet or a signal of ours waits for its acknowledgment, nor while we owe a reply, so it can't
+// land on an answer. On a conventional channel only (a Tier III system's is the trunking engine's)
+#define CSID_QUIET_MS	1000u	// after our last list: the answer to an unconfirmed packet comes first
+#define CSID_RETRY_MS	10000u
+
+static void callsignTick(void)
+{
+	uint8_t csbk[10];
+
+	if (!CONFIG_DMR_CALLSIGN_ID || !csid.owed || !settings.callsignId || channel.trunked || (channel.callsign == NULL) ||
+			dmrDataServiceIsBusy() || !canTransmit() || !txEnded || ((now - txEndedAt) < CSID_QUIET_MS) ||
+			((int32_t)(now - csidNotBefore) < 0) || csbkAnswerPending || tmsAckPending || (replyReadIdx != replyWriteIdx) ||
+			(sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING) || (sig.state == DMR_REQ_QUEUED) ||
+			(sig.state == DMR_REQ_SENDING) || (ipx.state != IPX_IDLE) || emg.active ||
+			dmrDataRxConfirmedActive() || !dmrCsidBuild(channel.callsign, csbk))
+	{
+		return;
+	}
+	queueTx(dmrDataBuildCSBK(csbk, txBursts), TXK_CALLSIGN);
+}
+
+static void callsignTxDone(bool ok)
+{
+	if (ok)
+	{
+		stats.callsignIds++;
+		dmrCsidSent(&csid, channel.channelKey, now);
+	}
+	else
+	{
+		csidNotBefore = now + CSID_RETRY_MS;
+	}
+}
+
 static void txGiveUp(void)
 {
 	stats.txGaveUp++;
@@ -2112,6 +2151,9 @@ static void txGiveUp(void)
 			break;
 		case TXK_IP:
 			ipTxDone(false);
+			break;
+		case TXK_CALLSIGN:
+			callsignTxDone(false);
 			break;
 #if DMR_DATA_UDP_API
 		case TXK_UDP:
@@ -2212,6 +2254,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 #endif
 	arsTick();
 	lrrpTick();
+	callsignTick();// last: everything else goes first
 	// Confirmed data to us whose last blocks never came (lost bursts): what is missing is asked for
 	if (dmrDataRxConfirmedActive() && ((now - lastBlockWindow) > CNF_RX_STALL_MS))
 	{
@@ -2272,6 +2315,10 @@ void dmrDataServiceTxDone(uint8_t err)
 	if (err == 0)
 	{
 		stats.txOk++;
+		if (CONFIG_DMR_CALLSIGN_ID && settings.callsignId && !channel.trunked && (txKind != TXK_CALLSIGN))
+		{
+			dmrCsidTx(&csid, channel.channelKey, now);
+		}
 	}
 	else
 	{
@@ -2290,6 +2337,9 @@ void dmrDataServiceTxDone(uint8_t err)
 			break;
 		case TXK_IP:
 			ipTxDone(err == 0);
+			break;
+		case TXK_CALLSIGN:
+			callsignTxDone(err == 0);
 			break;
 #if DMR_DATA_UDP_API
 		case TXK_UDP:
