@@ -36,6 +36,13 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 		board_gps_counts(&good, &bad, &bytes, &baud);
 		dl_text(t, "pos.gps_\1present=%u\non=%u\nnmea=%u/%u/%u\nbaud=%u\n", board_has_gps(),
 			board_gps_running(), (unsigned)good, (unsigned)bad, (unsigned)bytes, (unsigned)baud);
+#if CONFIG_BENCH_DIAG
+		if (board.gps != NULL && board.gps->errors != NULL) {
+			uint32_t lines, uart, dropped;
+			board.gps->errors(&lines, &uart, &dropped);
+			dl_text(t, "pos.gps_errs=%u/%u/%u\n", (unsigned)lines, (unsigned)uart, (unsigned)dropped);
+		}
+#endif
 #endif
 		return;
 	}

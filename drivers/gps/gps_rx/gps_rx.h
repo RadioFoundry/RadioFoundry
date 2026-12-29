@@ -42,6 +42,8 @@ void gps_rx_error(gps_rx_t *g);
 gps_rx_state_t gps_rx_poll(gps_rx_t *g, uint32_t now_ms, gps_rx_sentence_fn fn);
 // For diagnostics: valid sentences, bad ones (each bad line, flagged character and dropped byte is one), bytes received
 void gps_rx_counts(const gps_rx_t *g, uint32_t *good, uint32_t *bad, uint32_t *bytes);
+// The bad ones by kind: lines (checksum, length, cut short), characters the UART flagged, bytes a full ring dropped
+void gps_rx_errors(const gps_rx_t *g, uint32_t *lines, uint32_t *uart, uint32_t *dropped);
 // Still within the listen time: the radio is starting. A start-up task's flash reads can keep the CPU longer than the
 // ring lasts (266 ms at 9600 baud) just as the module sends its greeting, so a board whose storage is that slow drains
 // the ring above them until this is false

@@ -82,11 +82,13 @@ static void module_start(gps_rx_t *g, bool starved, uint32_t *now)
 static void test_greeting(void)
 {
 	static gps_rx_t g;
-	uint32_t good, bad, n, now = 0;
+	uint32_t good, bad, n, lines, uart, dropped, now = 0;
 	gps_rx_init(&g, now, 8000);
 	module_start(&g, true, &now);
 	gps_rx_counts(&g, &good, &bad, &n);
+	gps_rx_errors(&g, &lines, &uart, &dropped);
 	CHECK(good == 1007 && bad == 249 && n == 27361);
+	CHECK(lines == 1 && uart == 0 && dropped == 248);
 
 	now = 0;
 	gps_rx_init(&g, now, 8000);

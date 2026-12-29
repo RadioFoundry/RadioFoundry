@@ -22,6 +22,9 @@ typedef struct {
 	bool (*running)(void);
 	// Optional, diagnostics: valid sentences, bad ones (checksum, length, UART errors), bytes received
 	void (*counts)(uint32_t *good, uint32_t *bad, uint32_t *bytes);
+	// Optional, read with CONFIG_BENCH_DIAG: the bad ones by kind: lines, characters the UART flagged, bytes lost to
+	// a full buffer
+	void (*errors)(uint32_t *lines, uint32_t *uart, uint32_t *dropped);
 	// Optional, diagnostics: the rate listened at, 0 once given up
 	uint32_t (*baud)(void);
 } hal_gps_t;

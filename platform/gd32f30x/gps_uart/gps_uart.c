@@ -204,9 +204,19 @@ void gd32_gps_counts(uint32_t *good, uint32_t *bad, uint32_t *bytes)
 	gps_rx_counts(&rx, good, bad, bytes);
 }
 
+#if CONFIG_BENCH_DIAG
+static void gps_errors(uint32_t *lines, uint32_t *uart, uint32_t *dropped)
+{
+	gps_rx_errors(&rx, lines, uart, dropped);
+}
+#endif
+
 const hal_gps_t gd32_gps = {
 	.present = gd32_gps_present,
 	.enable = gd32_gps_enable,
 	.running = gd32_gps_running,
 	.counts = gd32_gps_counts,
+#if CONFIG_BENCH_DIAG
+	.errors = gps_errors,
+#endif
 };
