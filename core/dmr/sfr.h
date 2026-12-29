@@ -233,7 +233,6 @@ typedef struct
 	dmrVoicePlayout_t netVoice;	// next A-F position for that superframe
 	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
-	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
 	uint8_t     txNext;			// of a call sent late, in which a lost burst keeps its slot: the next voice burst (0-5)
 	uint8_t     txSkipped;		// and the slots left empty since the last one
 	uint8_t     txDepth;		// and the bursts queued as its voice began: more than that, and no slot is left empty

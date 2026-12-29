@@ -191,20 +191,18 @@ void sfrRunnerSetNoDataHold(sfrRunner_t *r, bool on)
 
 // ---- Outbound ----
 
-static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst_t *out)
+static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst_t *t)
 {
-	dmr_tx_burst_t t;
-
-	memset(&t, 0, sizeof(t));
-	t.sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
+	memset(t, 0, sizeof(*t));
+	t->sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
 	if (idle && sfrEngineRfBusy(&r->eng)) {
-		t.kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
+		t->kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
 		r->stats.tx_gaps++;
 	} else if (idle) {
-		t.kind = DMR_BURST_IDLE;
-		t.host_crc = false;	// the idle message has no CRC (gotchas 14.4)
-		t.len = sizeof(SFR_IDLE_INFO);
-		memcpy(t.payload, SFR_IDLE_INFO, sizeof(SFR_IDLE_INFO));
+		t->kind = DMR_BURST_IDLE;
+		t->host_crc = false;	// the idle message has no CRC (gotchas 14.4)
+		t->len = sizeof(SFR_IDLE_INFO);
+		memcpy(t->payload, SFR_IDLE_INFO, sizeof(SFR_IDLE_INFO));
 		r->stats.tx_idle++;
 	} else if (b->kind == SFR_BURST_VOICE) {
 		const uint8_t *lc = sfrEngineTxLc(&r->eng);
@@ -214,19 +212,18 @@ static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst
 			memcpy(r->emb_lc, lc, SFR_LC_LENGTH);
 			r->modem->set_embedded_lc(lc);
 		}
-		t.kind = DMR_BURST_VOICE;
-		t.voice_index = b->type;
-		t.len = DMR_VOICE_BYTES;
-		memcpy(t.payload, b->payload, DMR_VOICE_BYTES);
+		t->kind = DMR_BURST_VOICE;
+		t->voice_index = b->type;
+		t->len = DMR_VOICE_BYTES;
+		memcpy(t->payload, b->payload, DMR_VOICE_BYTES);
 		r->stats.tx_bursts++;
 	} else {
-		t.kind = b->type;
-		t.host_crc = (b->flags & SFR_BURST_FLAG_MCU_CRC) != 0;
-		t.len = (b->length <= DMR_PAYLOAD_MAX) ? b->length : DMR_PAYLOAD_MAX;
-		memcpy(t.payload, b->payload, t.len);
+		t->kind = b->type;
+		t->host_crc = (b->flags & SFR_BURST_FLAG_MCU_CRC) != 0;
+		t->len = (b->length <= DMR_PAYLOAD_MAX) ? b->length : DMR_PAYLOAD_MAX;
+		memcpy(t->payload, b->payload, t->len);
 		r->stats.tx_bursts++;
 	}
-	*out = t;
 }
 
 static void queue_burst(sfrRunner_t *r, const sfrBurst_t *b, bool idle, uint32_t now_ms)

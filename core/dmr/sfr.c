@@ -540,15 +540,18 @@ bool sfrEngineEndHang(sfrEngine_t *e)
 	return true;
 }
 
-static sfrTxAction_t voiceSilence(sfrEngine_t *e, sfrBurst_t *out)
+static sfrTxAction_t voiceSilence(sfrEngine_t *e, sfrBurst_t *out, uint32_t nowMs)
 {
-	*out = (sfrBurst_t){ .kind = SFR_BURST_VOICE, .type = dmrVoiceFill(&e->netVoice),
-		.length = SFR_VOICE_LENGTH, .flags = e->voiceOrigin };
+	out->kind = SFR_BURST_VOICE;
+	out->type = dmrVoiceFill(&e->netVoice);
+	out->length = SFR_VOICE_LENGTH;
+	out->flags = e->voiceOrigin;
 	if (e->voiceOrigin)
 	{
 		e->netTxIndex = out->type;
 	}
 	memcpy(out->payload, DMR_VOICE_SILENCE, SFR_VOICE_LENGTH);
+	e->lastTrafficMs = nowMs;
 	return SFR_TX_BURST;
 }
 
@@ -597,31 +600,39 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 	}
 
 	sfrBurst_t *b = NULL;
-	bool net = false, header = false, terminator = false;
+	uint8_t origin = 0;
+	bool header = false, terminator = false;
 	bool playingNet = e->netVoiceOpen && (e->voiceOrigin == SFR_BURST_FLAG_NET);
 	bool handoff = false;
 
-	// Check ownership in playout order, not against the most recently received header.
+	// The header that reached the slot owns the call. netLc may already describe the next one.
 	while (e->count > 0)
 	{
 		b = queueAt(e, 0);
-		net = (b->flags & SFR_BURST_FLAG_NET) != 0;
-		header = net && isLcBurst(b) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
-		terminator = net && isLcBurst(b) && (b->type == DMR_TYPE_TERMINATOR_LC);
-		// The header that reached the slot owns the call until its terminator. netLc may be a later call.
-		bool same = playingNet && (header || terminator) && (memcmp(b->payload, e->txLc, SFR_LC_LENGTH) == 0);
-		bool repeatedHeader = header && same && (e->netTxIndex != 6);
-		bool orphanVoice = net && (b->kind == SFR_BURST_VOICE) && !playingNet;
-		bool lateVoice = e->netVoiceOpen && !(b->flags & SFR_BURST_FLAG_LATE) &&
-			((b->flags & SFR_BURST_FLAG_NET) == e->voiceOrigin) &&
-			(b->kind == SFR_BURST_VOICE) &&
-			dmrVoiceLate(&e->netVoice, b->type);
-		if (!orphanVoice && !repeatedHeader && (!terminator || same) && !lateVoice)
+		origin = b->flags & SFR_BURST_FLAG_NET;
+		header = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
+		terminator = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_TERMINATOR_LC);
+		if (origin && (header || terminator))
 		{
-			handoff = header && playingNet && !same;
+			bool same = playingNet && (memcmp(b->payload, e->txLc, SFR_LC_LENGTH) == 0);
+
+			if (header ? (!same || e->netTxIndex == 6) : same)
+			{
+				handoff = header && playingNet && !same;
+				break;
+			}
+		}
+		else if (b->kind != SFR_BURST_VOICE)
+		{
 			break;
 		}
-		if (!net && (e->rfTail != 0))
+		else if ((!origin || playingNet) &&
+			(!e->netVoiceOpen || (b->flags & SFR_BURST_FLAG_LATE) || (origin != e->voiceOrigin) ||
+				!dmrVoiceLate(&e->netVoice, b->type)))
+		{
+			break;
+		}
+		if (!origin && (e->rfTail != 0))
 		{
 			e->rfTail--;
 		}
@@ -634,13 +645,11 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 	bool localEnd = handoff || ((b == NULL) && !e->netStream);
 
-	if (playingNet && (terminator || localEnd))
+	if (playingNet && ((origin && terminator) || localEnd))
 	{
 		if (e->netTxIndex < 5)
 		{
-			voiceSilence(e, out);
-			e->lastTrafficMs = nowMs;
-			return SFR_TX_BURST;
+			return voiceSilence(e, out, nowMs);
 		}
 		e->netVoiceOpen = false;
 		if (localEnd)
@@ -655,10 +664,6 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 	if (b != NULL)
 	{
-		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
-		bool voiceHeader = isLcBurst(b) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
-		bool voiceTerminator = isLcBurst(b) && (b->type == DMR_TYPE_TERMINATOR_LC);
-
 		// Bursts wait in the queue: one lost before this one would close up, and the receivers count the superframe on.
 		// A lost burst leaves the queue shorter. One with a wrong number doesn't, and would add to the call's delay
 		if ((b->flags & SFR_BURST_FLAG_LATE) != 0)
@@ -685,26 +690,18 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		{
 			if (e->netVoiceOpen && (origin == e->voiceOrigin) &&
 					((b->kind == SFR_BURST_VOICE && dmrVoiceNeedsFill(&e->netVoice, b->type)) ||
-					 (voiceTerminator && dmrVoiceNeedsFill(&e->netVoice, 0))))
+					 (terminator && dmrVoiceNeedsFill(&e->netVoice, 0))))
 			{
-				voiceSilence(e, out);
-				e->lastTrafficMs = nowMs;
-				return SFR_TX_BURST;
+				return voiceSilence(e, out, nowMs);
 			}
 
-			if (b->kind == SFR_BURST_VOICE)
+			if (header || (b->kind == SFR_BURST_VOICE))
 			{
 				e->netVoiceOpen = true;
 				e->voiceOrigin = origin;
-				dmrVoicePlayed(&e->netVoice, b->type);
+				dmrVoicePlayed(&e->netVoice, header ? 5 : b->type);
 			}
-			else if (voiceHeader)
-			{
-				e->netVoiceOpen = true;
-				e->voiceOrigin = origin;
-				dmrVoicePlayed(&e->netVoice, 5);
-			}
-			else if (voiceTerminator && (origin == e->voiceOrigin))
+			else if (terminator && (origin == e->voiceOrigin))
 			{
 				e->netVoiceOpen = false;
 			}
@@ -719,38 +716,26 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 		memcpy(out, b, sizeof(sfrBurst_t));
 
-		if (out->kind == SFR_BURST_VOICE)
+		bool voice = out->kind == SFR_BURST_VOICE;
+
+		if (origin && (header || voice))
 		{
-			if (net)
-			{
-				e->netTxIndex = out->type;
-			}
-			else if (!tail)
-			{
-				memcpy(e->txLc, e->rfLc, SFR_LC_LENGTH);
-			}
-			e->txLcOrigin = origin;
-			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
+			e->netTxIndex = header ? 6 : out->type;
 		}
-		else if (isLcBurst(out))
+		if (header || terminator)
 		{
-			if (header)
-			{
-				e->netTxIndex = 6;
-			}
 			memcpy(e->txLc, out->payload, SFR_LC_LENGTH);
-			e->txLcOrigin = origin;
-			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
 		}
-		else
+		else if (voice && !origin && !tail)
 		{
-			e->hangVoice = false;
+			memcpy(e->txLc, e->rfLc, SFR_LC_LENGTH);
 		}
+		e->hangVoice = (voice || header || terminator) && sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
 		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
 		e->count--;
 
 		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
-		if ((origin == 0) && !tail && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
+		if (!origin && !tail && terminator)
 		{
 			e->rfCall = false;
 			e->rfBusy = false;
@@ -766,9 +751,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 	{
 		if (e->netVoiceOpen && (e->voiceOrigin || e->rfTermQueued) && dmrVoiceNeedsFill(&e->netVoice, 0))
 		{
-			voiceSilence(e, out);
-			e->lastTrafficMs = nowMs;
-			return SFR_TX_BURST;
+			return voiceSilence(e, out, nowMs);
 		}
 
 		// Gaps in a call (a burst lost on the inbound slot, the host late) are filled with idle bursts
@@ -830,15 +813,6 @@ static bool uplinkClose(sfrUplink_t *u)
 	return announced;
 }
 
-static void uplinkOpen(sfrUplink_t *u, uint32_t nowMs)
-{
-	u->open = true;
-	u->headerSent = false;
-	u->voiceSent = false;
-	u->lastSeq = 5;
-	u->lastMs = nowMs;
-}
-
 uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, const uint8_t *callLc, uint32_t nowMs, uint8_t *fillFirst)
 {
 	bool header = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
@@ -868,10 +842,7 @@ uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, const uint8_t *callL
 			uplinkClose(u);
 			actions |= SFR_UP_LOST_FIRST;
 		}
-		if (!u->open)
-		{
-			uplinkOpen(u, nowMs);
-		}
+		u->open = true;
 		memcpy(u->lc, b->payload, SFR_LC_LENGTH);
 		u->headerSent = true;
 		u->voiceSent = false;
@@ -889,13 +860,9 @@ uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, const uint8_t *callL
 		return actions;
 	}
 
-	if (!u->open)
-	{
-		uplinkOpen(u, nowMs);
-	}
-
 	uint32_t elapsed = nowMs - u->lastMs;
 
+	u->open = true;
 	u->lastMs = nowMs;
 	if (terminator)
 	{
@@ -926,27 +893,17 @@ uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, const uint8_t *callL
 
 	uint8_t expected = (uint8_t)((u->lastSeq + 1) % 6);
 
-	if (!u->voiceSent)
+	if (b->type != expected)
 	{
-		if (b->type != 0)
-		{
-			*fillFirst = 0;
-			actions |= SFR_UP_FILL;
-		}
-	}
-	else if (b->type != expected)
-	{
+		// At late entry fill from A. Later gaps must also fit the elapsed slot time.
 		uint8_t missing = (uint8_t)((b->type + 6 - expected) % 6);
 
-		if ((missing > 0) && ((elapsed + 30U) >= ((uint32_t)(missing + 1) * 60U)))
-		{
-			*fillFirst = expected;
-			actions |= SFR_UP_FILL;
-		}
-		else
+		if (u->voiceSent && (elapsed + 30U < ((uint32_t)(missing + 1) * 60U)))
 		{
 			return actions & SFR_UP_LOST_FIRST;
 		}
+		*fillFirst = expected;
+		actions |= SFR_UP_FILL;
 	}
 
 	u->lastSeq = b->type;
