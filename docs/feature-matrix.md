@@ -11,7 +11,7 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
   (`LTO=1`; the MD-380 also `LTO_3P=1`, now the default on every STM32F4 radio) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
   figures are approximate. The MD-380's whole images, `BEEP`, `SIG_TONES`, P25, NXDN, YSF and Chinese are from a later build.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
-  - MD-380: default image 694,344 B of its 848 KB app region (sectors 3-10). The figures of most features are from an
+  - MD-380: default image 698,076 B of its 848 KB app region (sectors 3-10). The figures of most features are from an
     earlier build, without P25, NXDN and YSF.
   - A switch's figure includes its text in every language the image carries: the language tables hold only the
     strings of the code a build compiles ([translating.md](dev/translating.md)).
@@ -341,11 +341,11 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
 | Receive past the rated bands, Settings > Advanced | `RX_EXT` | 560 | — | Receive only, off by default (always on where the radio has no menu); ranges from each receiver chip's documents and, where measured, where its synthesizer locks. MD-380: no receiver range in its chip documents |
 | DMR Tier II voice (modem, call stack, AMBE FEC, vocoder) | `DMR` | 377,332 | 275,716 | Includes every DMR feature and everything on IP over DMR |
-| P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 33,624 | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Receive and transmit checked on air against the SDR bench on the DM-32UV, the DM-1701 and the MD-380 ([hardware-md380.md](spec/hardware-md380.md) 4.11), receive, zone scan and dual watch on the MD-9600. The D578UV has no PCM path on the MCU: its baseband carries the voice codec's microphone and speaker as PCM ([modem-sct.md](spec/modem-sct.md) 7.3), receive and transmit checked against the SDR bench; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701; 2,760 B on the MD-380 |
-| NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | 11,300 | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); both directions at both rates on the MD-380; on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). On the D578UV the SCT baseband plays received NXDN speech, checked with a bench transmitter ([modem-sct.md](spec/modem-sct.md) 7.1), and the baseband encodes the microphone on transmit, checked off air at 4800 bit/s (7.2). RAM: 2,184 B on the DM-1701, 264 B on the MD-380; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
+| P25 Phase 1 conventional: the air interface (framer, soft modem, shared FEC), the engine, the P25 channel mode and the full-rate voice decoder on the MBE core | `P25` | 40,588 | 33,568 | Needs a board with an air interface provider (`board.air`); without one nothing runs ([air-interface.md](spec/air-interface.md)). Receive and transmit checked on air against the SDR bench on the DM-32UV, the DM-1701 and the MD-380 ([hardware-md380.md](spec/hardware-md380.md) 4.11), receive, zone scan and dual watch on the MD-9600. The D578UV has no PCM path on the MCU: its baseband carries the voice codec's microphone and speaker as PCM ([modem-sct.md](spec/modem-sct.md) 7.3), receive and transmit checked against the SDR bench; the VFO's mode tile, the debug link or a stored P25 channel sets it ([p25.md](spec/p25.md)). RAM: 6,640 B on the DM-1701; 2,768 B on the MD-380 |
+| NXDN conventional voice, 4800 and 9600 bit/s: the frame codec, receive, the call layer, the engine and the NXDN mode in the radio core | `NXDN` | 10,512 | 11,292 | Needs `DMR` (its voice goes through the DMR vocoder path) and a board with an air interface provider (`board.air`); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it ([nxdn.md](spec/nxdn.md) 6, [nxdn-codeplug.md](spec/nxdn-codeplug.md)). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); both directions at both rates on the MD-380; on the HR_C6000 radios the speaker plays NXDN speech through the chip's prompt tone FIFO, checked by ear on the DM-1701 and the MD-9600 ([modem-hrc6000.md](spec/modem-hrc6000.md) 10.6). On the D578UV the SCT baseband plays received NXDN speech, checked with a bench transmitter ([modem-sct.md](spec/modem-sct.md) 7.1), and the baseband encodes the microphone on transmit, checked off air at 4800 bit/s (7.2). RAM: 2,184 B on the DM-1701, 272 B on the MD-380; with `P25` also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25) |
 | NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 448 | 452 | Needs `NXDN`; supports conventional voice calls. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
 | The soft modem's adaptive receive options: CTCSS notch, DCS remover and equalizer, for a mode that asks for them | `AIR_RX_ADAPT` | 4,320 | 5,824 | YSF asks for them, so they follow `YSF`; P25 and NXDN don't ([air-interface.md](spec/air-interface.md) 6.3). Needs `SUBTONE`. RAM: 32 B on the DM-1701; on the DM-32UV 4,768 B of flash and 1,168 B of RAM (1,144 B of the RAM is the per-sample code, which runs from RAM) |
-| YSF (C4FM) voice, DN and VW, direct and through repeaters, with callsign, radio ID and DG-ID, positions in calls, V/D mode 1 receive and the Rooms page's node commands, on the air interface and shared FEC | `YSF` | 26,100 | 26,876 | Needs `DMR` (DN's voice is the DMR vocoder's) and a board with an air interface provider (`board.air`). The figure includes `AIR_RX_ADAPT`, which follows it. Receive and transmit of DN, VW and DN with a position, and V/D mode 1 receive, checked on air against the SDR bench on the DM-32UV and the DB25-D PRO, DN and VW both ways on the MD-380, and DN and Rooms through a hotspot; DN checked by a tester on the DM-1701 and the MD-UV380. What it leaves out is in [ysf.md](spec/ysf.md) 8. RAM: 968 B on the DM-1701, 912 B on the MD-380 |
+| YSF (C4FM) voice, DN and VW, direct and through repeaters, with callsign, radio ID and DG-ID, positions in calls, V/D mode 1 receive and the Rooms page's node commands, on the air interface and shared FEC | `YSF` | 26,100 | 26,896 | Needs `DMR` (DN's voice is the DMR vocoder's) and a board with an air interface provider (`board.air`). The figure includes `AIR_RX_ADAPT`, which follows it. Receive and transmit of DN, VW and DN with a position, and V/D mode 1 receive, checked on air against the SDR bench on the DM-32UV and the DB25-D PRO, DN and VW both ways on the MD-380, and DN and Rooms through a hotspot; DN checked by a tester on the DM-1701 and the MD-UV380. What it leaves out is in [ysf.md](spec/ysf.md) 8. RAM: 968 B on the DM-1701, 920 B on the MD-380 |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the key field in voice burst F ([dmr-voice.md](spec/dmr-voice.md) 5.1). Every modem driver sets it from the PI header sent. ◐ above: not confirmed on that radio by a bring-up record yet; `test_aes_burst_f_tx` checks it. |
@@ -357,7 +357,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Trunked supplementary data and the short data poll | `DMR_TRUNK_SUPL` | 708 | 808 | Needs `DMR_TRUNK_TX` |
 | Trunked calls through a system's telephone, line and dispatcher gateways: dialed digits sent with the call | `DMR_TRUNK_GW` | 1,400 | 720 | Needs `DMR_TRUNK_TX` |
 | P25 channels in the codeplug: the conventional codec | `P25` | 56 | — | The codec only: a P25 channel is shown as a mode not in this build ([p25-codeplug.md](spec/p25-codeplug.md)). A stored P25 channel runs on its own parameters ([p25.md](spec/p25.md) 7) |
-| P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | 22,716 | Needs `P25`; on top of it. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701, the DM-32UV and the MD-380 against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701, 1,360 B on the MD-380 with Phase 2 |
+| P25 trunked systems in the codeplug: the codec | `P25_TRUNK` | 13,888 | 22,668 | Needs `P25`; on top of it. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant ([p25-trunking.md](spec/p25-trunking.md)). Run on the DM-1701, the DM-32UV and the MD-380 against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701, 1,360 B on the MD-380 with Phase 2 |
 | P25 Phase 2 (TDMA) voice channels: the follower takes a grant on a two-slot carrier, and the soft modem's receive engine decodes the slot's signaling and voice, which plays through the DMR vocoder | `P25_PHASE2` | 5,888 | 6,452 | Needs `P25_TRUNK` and `DMR`. Receive only. Run on the DM-1701, the DM-32UV, the MD-9600, the GD-88, the DB25-D, the MD-380 and the RT10 against a mixed Phase 1 and Phase 2 site the SDR bench plays, not on a live system: recorded speech on both phases in turn, every call followed and decoded, and on the GD-88 and the DB25-D the speaker's sound matched to the speech sent ([p25-phase2.md](spec/p25-phase2.md)). RAM: 72 B on the DM-1701 |
 | VFO (hand-tuned frequency) | `VFO` | 3,496 | 1,592 | Includes the FM and DMR VFO and Copy to VFO ([dmr-voice.md](spec/dmr-voice.md) 2.2), which is about 750 B on the C-SKY radios |
 | Channels list: every channel by number, a channel's settings (hub 5) | `CHANNEL_LIST` | 18,320 | 16,580 |  |
@@ -367,8 +367,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Key assignment (Settings > Keys, codeplug) | `KEY_ASSIGN` | 2,468 | 2,224 | Up to 9 keys |
 | Scan, band scan, dual watch, nuisance delete | `SCAN` | 25,640 | 24,204 |  |
 | Dual watch: A and B in any zone or the VFO, PTT on the selected one, its screens, talk back | `DUAL_WATCH` | 20,876 | 20,640 | Needs `SCAN`. Without it, only the debug link's dual watch (two channels of one zone). |
-| Beeps and alert tones | `BEEP` | 8,036 | 10,040 |  |
-| Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,548 | Needs `BEEP` |
+| Beeps and alert tones | `BEEP` | 8,036 | 9,896 |  |
+| Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,396 | Needs `BEEP` |
 | Hand mic speaker (Settings > Sound > Hand mic speaker) | `SPEAKER_SELECT` | 260 | 248 | Needs a speaker besides the one in the radio's body (`hal_radio_t.speaker_select`): of these two radios, neither has one, so the figure is the setting and its text only. Measured with GCC 12.2 and LTO, not the GCC 15 of the other rows |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
 | Bluetooth: pairing, the paired list, and PTT and keys of a PTT button, speaker mic or headset (Settings > Connections > Bluetooth) | `BT` | — | — | Needs a Bluetooth module on a UART ([bluetooth](spec/bluetooth.md)) |
@@ -451,7 +451,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Italian on the radio | `LANG_IT` | 21,376* | 20,216* | Off by default; measured with Spanish on (its text, and the hashes of strings Spanish leaves untranslated). Alone it costs about as much as Spanish |
 | French on the radio | `LANG_FR` | 18,088* | 17,024* | Off by default; measured with Spanish on, as Italian |
 | Portuguese on the radio | `LANG_PT` | 21,304* | 19,724* | Off by default; measured with Spanish on, as Italian |
-| Chinese on the radio | `LANG_ZH` | 48,052* | 48,288* | Off by default. Not the text alone: 25,760 B of 16x16 glyph bitmaps plus 1,610 B of code points (805 characters, `core/ui/cjk_font_data.c`: the catalog's characters plus a reviewed list of province/city names and repeater words in `tools/cjk_names_zh.txt`) and about 17 KB of UTF-8 text, with the text layer's decoder. Channel names that use a character outside the list draw a box. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, the 160 px class moves its words up to 8x16 while a wide language is in use (on a 160x120 panel, lists have 2 rows fewer and Home has no zone line; a 160x128 panel keeps the zone line), and a 128x64 panel has no room for it and must not build it. A board without room leaves `LANG_ZH` off in its `config.mk`. Measured with Spanish on |
+| Chinese on the radio | `LANG_ZH` | 48,052* | 48,568* | Off by default. Not the text alone: 25,760 B of 16x16 glyph bitmaps plus 1,610 B of code points (805 characters, `core/ui/cjk_font_data.c`: the catalog's characters plus a reviewed list of province/city names and repeater words in `tools/cjk_names_zh.txt`) and about 17 KB of UTF-8 text, with the text layer's decoder. Channel names that use a character outside the list draw a box. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, the 160 px class moves its words up to 8x16 while a wide language is in use (on a 160x120 panel, lists have 2 rows fewer and Home has no zone line; a 160x128 panel keeps the zone line), and a 128x64 panel has no room for it and must not build it. A board without room leaves `LANG_ZH` off in its `config.mk`. Measured with Spanish on |
 | Start in Spanish | `LANG_DEFAULT_ES` | 0 | 0 | The language the radio starts in until the user picks one (needs `LANG_ES`); the web flasher sets it from its Radio language choice |
 | Start in Italian | `LANG_DEFAULT_IT` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_IT`) |
 | Start in French | `LANG_DEFAULT_FR` | 0 | 0 | As `LANG_DEFAULT_ES` (needs `LANG_FR`) |
@@ -479,9 +479,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 
 | Build | DM-1701 | MD-380 |
 |---|---:|---:|
-| Default | 704,632 | 694,344 |
-| Maximal (every compatible switch on) | 733,604 | 814,144 |
-| FM only, minimal | 240,436 | 210,884 |
+| Default | 704,632 | 698,076 |
+| Maximal (every compatible switch on) | 733,604 | 818,436 |
+| FM only, minimal | 240,436 | 210,656 |
 
 Link time optimization is on by default on both radios, for the third-party code too (`LTO_3P=1`). That takes
 about 3.5 KB off the DM-1701's image; the DM-1701 figures above were measured without it.
@@ -491,18 +491,18 @@ sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, 
 
 | MD-380 build | Flash | Free |
 |---|---:|---:|
-| Default (UHF) | 694,344 | 174,008 |
-| Maximal (every switch it supports, PPP and every language included) | 814,144 | 54,208 |
+| Default (UHF) | 698,076 | 170,276 |
+| Maximal (every switch it supports, PPP and every language included) | 818,436 | 49,916 |
 
-The default image uses 115,440 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
+The default image uses 114,968 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
 
 | Left out | Flash | RAM |
 |---|---:|---:|
-| P25, with trunking and Phase 2 | 33,624 | 2,760 |
-| P25 trunking and Phase 2 | 22,716 | 1,360 |
-| NXDN | 11,300 | 264 |
-| YSF | 26,876 | 912 |
-| All three | 109,812 | 11,144 |
+| P25, with trunking and Phase 2 | 33,568 | 2,768 |
+| P25 trunking and Phase 2 | 22,668 | 1,360 |
+| NXDN | 11,292 | 272 |
+| YSF | 26,896 | 920 |
+| All three | 110,112 | 11,152 |
 
 They share the receive tap, the soft modem and the vocoder's paths, so all three together give back more than their sum.
 

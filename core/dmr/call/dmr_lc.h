@@ -107,6 +107,10 @@ static inline bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask)
 #define DMR_CRC_MASK_MBC_HDR	0xAAAA
 #define DMR_CRC_MASK_DATA_HDR	0xCCCC
 
+// Outbound PDUs (FID 0) that only a trunked site control channel sends (TS 102 361-4 Annex B.1)
+#define DMR_CSBKO_C_ALOHA		25
+#define DMR_CSBKO_C_BCAST		40
+
 // BS_Dwn_Act CSBK (CSBKO 0x38, LB = 1, FID 0, any BS) from own_id, with its masked CRC: 12 octets
 void dmr_csbk_bs_activation(uint32_t own_id, uint8_t out[12]);
 

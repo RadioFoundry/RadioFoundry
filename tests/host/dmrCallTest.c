@@ -15,6 +15,7 @@
 #include "dmr/dmrPrivacy.h"
 #include "dmr/ambe/ambeFec.h"
 #include "dmr/fec/dmrFec.h"
+#include "dmr/fec/dmrCach.h"
 
 static int failures;
 static int checks;
@@ -3270,6 +3271,161 @@ static void setup_repeater(const dmr_call_config_t *c)
 	CHECK(V()->repeater_up);
 }
 
+// A trunked site's control channel PDU from the BS (TS 102 361-4): an Aloha (CSBK) on slot ts in color code cc
+static void rx_tscc_aloha(uint8_t cc, int8_t ts, uint8_t op)
+{
+	dmr_burst_t b;
+
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_CSBK;
+	b.sync = DMR_SYNC_BS;
+	b.cc = cc;
+	b.ts = ts;
+	b.crc_ok = true;
+	b.in_step = true;
+	b.len = 12;
+	b.payload[0] = (uint8_t)(0x80u | op);	// LB, the opcode
+	b.payload[1] = 0;			// FID 0
+	b.payload[2] = 0x12;
+	dmr_crc16_append(b.payload, DMR_CRC_MASK_CSBK);
+	sim_rx(&b);
+}
+
+static void rx_short_lc(uint8_t slco)
+{
+	uint32_t slc = ((uint32_t)slco << 24) | 0x123456u;
+
+	sim_short_lc(slc, dmrShortLcCrc8(slc));
+}
+
+// A conventional channel on a trunked site's carrier (docs/spec/dmr-modem.md 1.7): no conventional mode keys onto a
+// TSCC, so PTT is refused at once with its own reason. Heard from its PDUs on the channel's slot, or from the
+// carrier's short LC on the other slot, which the modem doesn't pass through a repeater
+static void test_tscc_refuses_conventional(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.access_wait_ms = 1000;
+	// The TSCC on the channel's slot: denied at once, not after the busy wait
+	setup_repeater(&c);
+	for (int i = 0; i < 4; i++) {
+		rx_tscc_aloha(1, 1, DMR_CSBKO_C_ALOHA);
+		run_ms(60);
+	}
+	CHECK(V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED && sim.tx_begins == 0);
+	dmr_call_ptt(false);
+	run_ms(100);
+
+	// The other slot (the field report: TS2 on a carrier whose TS1 is the TSCC): only the short LC tells
+	c.ts = 2;
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(60);
+	CHECK(V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED && sim.tx_begins == 0);
+	dmr_call_ptt(false);
+	run_ms(100);
+	// A payload channel's carrier too
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_P_SYS_PARMS);
+	run_ms(60);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED);
+	dmr_call_ptt(false);
+	run_ms(100);
+	// A bad CRC names nothing
+	setup_repeater(&c);
+	uint32_t bad = ((uint32_t)DMR_SLCO_C_SYS_PARMS << 24) | 0x123456u;
+	sim_short_lc(bad, (uint8_t)(dmrShortLcCrc8(bad) ^ 1u));
+	run_ms(60);
+	CHECK(!V()->tscc);
+
+	// A conventional repeater's short LC and CSBKs refuse nothing
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_ACTIVITY);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_PREAMBLE);
+	run_ms(60);
+	CHECK(!V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(300);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+	// ... nor does a new short LC of a conventional carrier after a trunked one
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(30);
+	rx_short_lc(DMR_SLCO_NULL);
+	run_ms(30);
+	CHECK(!V()->tscc);
+
+	// The carrier's state goes with the channel: another frequency is another carrier
+	setup_repeater(&c);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(60);
+	CHECK(V()->tscc);
+	dmr_call_moved();
+	run_ms(20);
+	CHECK(!V()->tscc);
+	// ... and with the outbound: the short LC holds only while the repeater is up
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(60);
+	CHECK(V()->tscc);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 60);
+	CHECK(!V()->tscc);
+
+	// The PDUs hold it DMR_CALL_TSCC_HOLD_MS. Polite to own color code: another color code's TSCC doesn't count
+	c.ts = 1;
+	setup_repeater(&c);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_C_BCAST);
+	run_ms(DMR_CALL_TSCC_HOLD_MS - 100);
+	CHECK(V()->tscc);
+	run_ms(200);
+	CHECK(!V()->tscc);
+	rx_tscc_aloha(2, 1, DMR_CSBKO_C_ALOHA);
+	run_ms(20);
+	CHECK(!V()->tscc);
+
+	// The trunked system's own channel: its control channel is no reason to refuse
+	c.trunked = true;
+	setup_repeater(&c);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_C_ALOHA);
+	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
+	run_ms(20);
+	CHECK(!V()->tscc);
+	c.trunked = false;
+
+	// Impolite access (an emergency) transmits regardless, as the standard has it
+	c.access = DMR_ACCESS_IMPOLITE;
+	setup_repeater(&c);
+	rx_tscc_aloha(1, 1, DMR_CSBKO_C_ALOHA);
+	run_ms(20);
+	CHECK(V()->tscc);
+	dmr_call_ptt(true);
+	run_ms(300);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Direct mode on the TSCC's frequency hears it too
+	c.access = DMR_ACCESS_POLITE_CC;
+	setup(&c);
+	rx_tscc_aloha(1, 0, DMR_CSBKO_C_ALOHA);
+	run_ms(20);
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_TRUNKED && sim.tx_begins == 0);
+	dmr_call_ptt(false);
+	run_ms(100);
+}
+
 static void test_rmo_polite_cc_over_data(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3848,6 +4004,33 @@ static void test_expected_call(void)
 		run_ms(60);
 	}
 	CHECK(sink_log.begins == begins);
+}
+
+// The all-zero LC (it passes the embedded LC's checksum) is no new talker and starts no call: the caller stays, and the
+// call's own terminator still ends it through a repeater
+static void test_null_embedded_lc(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9], zero[9] = { 0 };
+	unsigned frame = 1;
+
+	c.rmo = true;
+	setup(&c);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.src == 9997030 && !V()->caller.late_entry);
+	rx_call(zero, 1, false, 0, 2, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.src == 9997030 && V()->caller.dst == TG_LIST);
+	CHECK(!V()->caller.late_entry && sink_log.begins == 1);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(20);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.ends == 1);
+
+	// Voice with only that LC: no call to 0
+	setup(&c);
+	run_ms(1000);
+	rx_call(zero, 1, false, 0, 2, false, &frame);
+	CHECK(sink_log.begins == 0 && V()->state == DMR_CALL_STATE_IDLE);
 }
 
 static void test_late_entry(void)
@@ -4680,6 +4863,95 @@ static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc
 	b.payload[10] = (uint8_t)(crc >> 8);
 	b.payload[11] = (uint8_t)(good_crc ? crc : ~crc);
 	sim_rx(&b);
+}
+
+// A repeater's call joined in digital monitor before the modem numbered the slots (its first burst has slot 0), its LC
+// given once. A receiver restart between the bursts can move the call to the other tick. A PI header heard on the other
+// slot is not this call's
+static void test_monitor_unnumbered_burst(void)
+{
+	static const uint8_t pi[10] = { 0x21, 0x10, 5, 1, 2, 3, 4, 0, 0, 9 };
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	c.rmo = true;
+	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;
+	mk_lc(lc, 0, 3100, 3101001);
+	for (int restart = 0; restart < 2; restart++) {
+		setup(&c);
+		rx_voice_at(1, 1, 0, DMR_SYNC_BS, &frame, NULL, false, 100);
+		run_ms(60);
+		if (restart)
+			sim_event(DMR_EV_SYNC_LOST, 0);
+		for (int i = 2; i < 8; i++) {
+			rx_voice_at((uint8_t)(i % 6), 1, 1, DMR_SYNC_BS, &frame, i == 2 ? lc : NULL, false,
+				    98u + 2u * (uint32_t)i + (uint32_t)restart);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == 1 && V()->caller.src == 3101001 && V()->rx_ts == 1);
+	}
+
+	// One slot heard: the counter places nothing, so an LC held with the first burst survives the restart
+	c.listen.both_ts = false;
+	setup(&c);
+	rx_voice_at(5, 1, 0, DMR_SYNC_BS, &frame, lc, false, 100);
+	run_ms(60);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	rx_voice_at(0, 1, 1, DMR_SYNC_BS, &frame, NULL, false, 103);
+	run_ms(60);
+	CHECK(sink_log.begins == 1 && V()->caller.src == 3101001);
+	c.listen.both_ts = true;
+
+	// ... and with both heard while the bursts have no number, as all of a hotspot's on a direct channel. A numbered one
+	// after the restart may be the other slot's call, as after a stop, or from a modem that counts the CACHs it hears
+	hal_dmr_modem_t m = *modem_under_test;
+	const hal_dmr_modem_t *was = modem_under_test;
+	for (int k = 0; k < 8; k++) {
+		int8_t ts = k == 0 || k == 4 ? 0 : 2;
+		c.rmo = k < 4;
+		m.cach_ticks = k % 4 == 3;
+		modem_under_test = &m;
+		setup(&c);
+		rx_voice_at(5, 1, 0, DMR_SYNC_BS, &frame, lc, false, 100);
+		run_ms(60);
+		if (k % 4 == 2) {
+			dmr_call_stop();
+			CHECK(dmr_call_start());
+		} else if (k % 4 != 3) {
+			sim_event(DMR_EV_SYNC_LOST, 0);
+		}
+		rx_voice_at(0, 1, ts, DMR_SYNC_BS, &frame, NULL, false, 104);
+		run_ms(60);
+		CHECK(sink_log.begins == (ts == 0));
+	}
+	modem_under_test = was;
+	c.rmo = true;
+
+	lc[2] |= DMR_SVC_PRIVACY;
+	for (int8_t ts = 1; ts <= 2; ts++) {
+		dmr_burst_t b;
+
+		setup(&c);
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_PI_HEADER;
+		b.sync = DMR_SYNC_BS;
+		b.cc = 1;
+		b.ts = 2;
+		b.crc_ok = b.in_step = true;
+		b.len = 12;
+		memcpy(b.payload, pi, 10);
+		uint16_t crc = (uint16_t)(fec_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
+		b.payload[10] = (uint8_t)(crc >> 8);
+		b.payload[11] = (uint8_t)crc;
+		sim_rx_at(&b, 99);
+		run_ms(30);
+		rx_voice_at(5, 1, 0, DMR_SYNC_BS, &frame, lc, false, 100);
+		run_ms(60);
+		rx_voice_at(0, 1, ts, DMR_SYNC_BS, &frame, NULL, false, 102);
+		run_ms(60);
+		CHECK(V()->caller.src == 3101001 && V()->caller.pi_header == (ts == 2));
+	}
 }
 
 // A burst the driver keeps (DMR_EV_ACTIVITY) is activity on our slot or one not known yet, never on the other slot
@@ -6808,6 +7080,7 @@ int main(void)
 	test_cach_ticks_other_cc();
 	test_rmo_data_after_listened_over();
 	test_rmo_polite_cc_over_data();
+	test_tscc_refuses_conventional();
 	test_rmo_start_stalled();
 	test_rx_call();
 	test_reply_window_uptime();
@@ -6822,6 +7095,7 @@ int main(void)
 	test_rx_own_id_parrot();
 	test_rx_resumed_call();
 	test_late_entry();
+	test_null_embedded_lc();
 	test_expected_call();
 	test_accept_bad_embedded_lc();
 	test_manufacturer_lc();
@@ -6837,6 +7111,7 @@ int main(void)
 	test_modem_color_code();
 	test_reconfigure();
 	test_monitor_both_slots();
+	test_monitor_unnumbered_burst();
 	test_tx_alias();
 	test_tx_alias_late_entry();
 	test_alias_formats();
