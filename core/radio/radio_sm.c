@@ -2792,8 +2792,16 @@ static void dmr_gps_tx(const radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *out, uint32_t now_ms)
+// same: out already holds this call (Last heard unchanged), so a dialing gateway keeps the number it was named by then:
+// find_name names it from the telephone call followed now, which a later call replaces
+static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *out, bool same, uint32_t now_ms)
 {
+#if CONFIG_DMR_TRUNK_GW
+	bool keep_src = same && t3_dial_gw(c->src), keep_dst = same && !c->group && t3_dial_gw(c->dst);
+#else
+	const bool keep_src = false, keep_dst = false;
+	(void)same;
+#endif
 	out->src = c->src;
 	out->dst = c->dst;
 	out->group = c->group;
@@ -2801,8 +2809,12 @@ static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *o
 	out->encrypted = c->encrypted;
 	out->emergency = c->emergency;
 	out->pi_header = c->pi_header;
-	find_name(sm, c->src, false, true, out->src_name);
-	find_name(sm, c->dst, c->group, true, out->dst_name);
+	if (!keep_src) {
+		find_name(sm, c->src, false, true, out->src_name);
+	}
+	if (!keep_dst) {
+		find_name(sm, c->dst, c->group, true, out->dst_name);
+	}
 	out->gps_valid = false;
 	out->gps_range = false;
 #if !CONFIG_DMR_GPS
@@ -2883,7 +2895,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	d->one_shot = sm->one_shot;
 	if (d->state != RDMR_IDLE) {
-		copy_call(sm, &cv->caller, &d->call, now_ms);
+		copy_call(sm, &cv->caller, &d->call, false, now_ms);
 		d->late_entry = cv->caller.late_entry;
 #if CONFIG_DMR_TALKER_ALIAS
 		memcpy(d->alias, cv->caller.alias, sizeof(d->alias));
@@ -2897,7 +2909,9 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	}
 	d->call_ms = cv->call_ms;
 	if (cv->last_heard_ms != 0) {
-		copy_call(sm, &cv->last_heard, &d->last, now_ms);
+		bool same = cv->last_heard_ms == d->last_ms && d->last.src == cv->last_heard.src &&
+			    d->last.dst == cv->last_heard.dst;
+		copy_call(sm, &cv->last_heard, &d->last, same, now_ms);
 		d->last_ms = cv->last_heard_ms;
 	}
 	d->underruns = cv->tx_underruns;
@@ -5434,7 +5448,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	// tick: a modem whose slot timing comes from received frames gives none while it transmits
 	if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
 		t3_ms_activity(&t3m, now_ms, t3m.call.slot);
-		if (sm->view.state == RS_TX && !sm->t3_sending && t3_ms_call_over(&t3m, now_ms)) {
+		if (sm->view.state == RS_TX && sm->ptt && !sm->t3_sending && t3_ms_call_over(&t3m, now_ms)) {
 			// The call timer ran out (6.6.2.3.2.9 c): the over ends with its terminator as on a release, then the
 			// disconnect goes (a refused PTT doesn't hold it); PTT stays off until released
 			if (sm->view.dmr.state == RDMR_TX) {

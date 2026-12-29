@@ -16118,6 +16118,25 @@ static void test_t3_phone_call(void)
 	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// back on the TSCC: still the number PTT dials
 	// Last heard keeps the number the call had, whatever is dialed next
 	CHECK(sm.view.dmr.last.src == T3_ID_PSTNI && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	// ... and whatever call is followed next (a talkgroup call nobody talked in yet: Last heard is still the phone call)
+	t3_site_run(3000);
+	t3_csbk_t lg = { .lb = true, .op = T3_OP_TV_GRANT };
+	lg.u.grant.lpcn = 1;
+	lg.u.grant.slot = 2;
+	lg.u.grant.dst = T3_TG;
+	lg.u.grant.src = 1000002u;
+	t3_csbk_rx(&lg, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.dmr.last.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	t3_csbk_t lc2 = { .lb = true, .op = T3_OP_P_CLEAR };
+	lc2.u.clear.dst = T3_TG;
+	lc2.u.clear.src = 1000002u;
+	lc2.u.clear.group = true;
+	t3_csbk_rx(&lc2, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
 	radio_t3_dial_args("555", w);
 	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
 	radio_sm_request(&sm, &r, now);
@@ -19009,6 +19028,34 @@ static void test_t3_ip_gateway(void)
 	t3_csbk_rx(&c, 2);
 	run(300);
 	CHECK(radio_t3v.state == T3_CAMPED);
+	// Its T_PACKET_TIMER (1 s) runs out while the radio sends its data: the call ends without a denial, as no PTT
+	// keyed it (6.6.2.3.2.9 c)
+	t3_csbk_t ct = { .lb = true, .op = T3_OP_C_BCAST };
+	ct.u.bcast.type = T3_ANN_CALL_TIMERS;
+	ct.u.bcast.syscode = t3_code();
+	ct.u.bcast.reg = true;
+	ct.u.bcast.parms1 = 1;
+	t3_csbk_rx(&ct, 1);
+	t3_site_run(3000);
+	static uint8_t big[400];
+	memcpy(big, udp, 8);
+	big[4] = (uint8_t)(sizeof big >> 8);
+	big[5] = (uint8_t)sizeof big;
+	CHECK(dmrDataServiceSendIP(false, T3_ID_IPI, DMR_DATA_IP_OURS, 0x08080404u, 64, 17, big, sizeof big));
+	t3_site_run(600);
+	t3_csbk_rx(&h, 1);
+	t3_site_run(400);
+	bool tx_seen = false, denied = false;
+	t3_csbk_rx(&g, 1);
+	for (int i = 0; i < 60; i++) {
+		run(50);
+		tx_seen |= sm.view.state == RS_TX && !sm.t3_sending;
+		denied |= sm.view.state == RS_TX_DENIED;
+	}
+	CHECK(tx_seen && !denied && radio_t3v.state != T3_FOLLOW && sm.view.state != RS_TX_DENIED);
+	ct.u.bcast.parms1 = 0;
+	t3_csbk_rx(&ct, 1);
+	t3_site_run(300);
 	t3_cp_done();
 }
 
