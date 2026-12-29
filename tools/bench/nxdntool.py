@@ -144,7 +144,7 @@ def split_calls(lines):
     """(the frames of each call, whether each ended with its release, the frames outside every call). A frame's line
     comes before the events it causes, so a call has the frame before its start and the one before its end. A call
     joined late also has the frames that lead up to that one without a gap of more than one lost frame: its header and
-    what follows, too damaged to read. The frame period is the shortest gap in the call, as a lost frame doubles one"""
+    what follows, too damaged to read"""
     frames, calls, released, first = [], [], [], None
     for x in lines:
         if x["ev"] == "frame":
@@ -164,8 +164,8 @@ def split_calls(lines):
             # A header that ends one call and starts the next is the next call's
             spans[-1] = (spans[-1][0], a)
             end = a
-        t = [f["t_us"] for f in frames[a:b]]
-        period = min((y - x for x, y in zip(t, t[1:]) if y > x), default=0) if late else 0
+        # The decoder coasts over a frame lost inside a call, so the call's first two frames give the period
+        period = frames[a + 1]["t_us"] - frames[a]["t_us"] if late and a + 1 < b else 0
         while period and a > end and adjoins(frames[a]["t_us"] - frames[a - 1]["t_us"], period):
             a -= 1
         spans.append((a, b))

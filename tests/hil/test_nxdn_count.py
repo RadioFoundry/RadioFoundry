@@ -27,8 +27,11 @@ class Call:
         self.at = [f["at"] for f in json.loads(exp.read_text())["frames"]]
         self.rng = random.Random(1)
 
+    def rand_syms(self, n):
+        return bytes(self.rng.randrange(4) for _ in range(n))
+
     def noise(self, at, n):
-        self.syms[at:at + n] = bytes(self.rng.randrange(4) for _ in range(n))
+        self.syms[at:at + n] = self.rand_syms(n)
 
     def spoil_sacch(self, frame):
         self.noise(self.at[frame] + HEAD, SACCH)
@@ -39,20 +42,13 @@ class Call:
         self.syms += self.syms[self.at[0]:self.at[0] + HEAD] + bytes(FRAME - HEAD + 600)
         self.noise(at + HEAD, FRAME - HEAD + 600)
 
-    def junk_before(self, frames=3):
-        """The same static before the call, a frame apart, ending two and a half frames before the header"""
-        junk = bytearray(self.syms[self.at[0]:self.at[0] + HEAD] + bytes(FRAME - HEAD))
-        lead = bytearray()
-        for _ in range(frames):
-            lead += junk
-            self.noise_into(lead, len(lead) - FRAME + HEAD, FRAME - HEAD)
-        lead += bytes(FRAME * 5 // 2)
-        self.noise_into(lead, len(lead) - FRAME * 5 // 2, FRAME * 5 // 2)
+    def junk_before(self, frames=3, apart=3.5):
+        """The same static before the call, a frame apart, the last of it starting `apart` frames before the header"""
+        head = self.syms[self.at[0]:self.at[0] + HEAD]
+        lead = b"".join(head + self.rand_syms(FRAME - HEAD) for _ in range(frames))
+        lead += self.rand_syms(int(FRAME * (apart - 1)))
         self.syms[self.at[0]:self.at[0]] = lead
         self.at = [a + len(lead) for a in self.at]
-
-    def noise_into(self, buf, at, n):
-        buf[at:at + n] = bytes(self.rng.randrange(4) for _ in range(n))
 
     def then(self, other):
         """Another call straight after this one's last voice frame, its release lost"""
@@ -154,23 +150,28 @@ def test_static_before_the_call_passes(call):
 
 
 @pytest.mark.parametrize("rate", ["4800", "9600"])
-def test_static_before_a_damaged_header(tmp_path, rate):
-    """Going back from a late start stops at the gap between the static and the header"""
+@pytest.mark.parametrize("apart", [3, 3.5])
+def test_static_before_a_damaged_header(tmp_path, rate, apart):
+    """Going back from a late start stops at the gap between the static and the header: one of two lost frames or
+    more, as static falls anywhere"""
     call = Call(tmp_path, rate)
-    call.junk_before()
+    call.junk_before(apart=apart)
     call.noise(call.at[0] + HEAD, FRAME - HEAD)
     m = call.summary()
-    assert m["outside_frames"] >= 3 and m["call_frames"] == len(call.at)
+    assert m["outside_frames"] >= 3 and m["outside_fails"] >= 3 and m["call_frames"] == len(call.at)
     with pytest.raises(AssertionError, match="CRC failures in the call: .* in frame 1 "):
         check(m, rate)
 
 
 def test_next_call_after_a_lost_release(tmp_path):
     """The header that starts the second call ends the first: it counts once, in the second"""
-    call = Call(tmp_path)
-    call.then(Call(tmp_path, src=UNIT + 1))
+    call, second = Call(tmp_path), Call(tmp_path, src=UNIT + 1)
+    first = len(call.at) - 1
+    call.then(second)
     m = call.summary()
-    assert m["calls"] == 2 and m["call_frames"] == len(call.at) and m["outside_frames"] == 0
+    assert m["calls"] == 2 and m["call_frames"] == len(call.at) and m["outside_frames"] == 0 and not m["released"]
+    in_call, released, _ = nxdntool.split_calls(nxdntool.run(["decode", call.path, "--unpacked"]))
+    assert [len(x) for x in in_call] == [first, len(second.at)] and released == [False, True]
     with pytest.raises(AssertionError, match="2 calls"):
         check(m)
 
