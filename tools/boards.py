@@ -154,6 +154,8 @@ HIL_LIMITS = {
     "beep_dropouts": "tone dropouts allowed in one run of tests/hil/test_speaker.py test_speaker_beeps",
     "fm_squelch_tail_ms": "the noise heard after an FM carrier ends, until the squelch closes (tests/hil/test_speaker.py "
                           "test_fm_rx_speaker)",
+    "dmr_bad_lc_joins": "calls joined late that open when every embedded LC fails its checksum: 1, or 0 on a DMR chip "
+                        "that gives no voice for them (tests/hil/test_dmr_rx.py test_dmr_rx_bad_embedded_lc)",
 }
 HIL_LIMIT = {"value": _req(float), "reason": _req(str)}
 RANGE = ("list", int)
@@ -226,8 +228,14 @@ BOARD_SCHEMA = {
     "status": _req({"level": _req(LEVELS), "summary": _req(str), "release": _req(RELEASES)}),
     "build_options": _opt(("list", {"name": _req(str), "title": _req(str), "help": _req(str),
                                     "values": _req(("list", {"id": _req(str), "title": _req(str), "text": _req(str),
-                                                             "board_name": _req(str)}))})),
-    "ci": _opt({"extra": _req(("list", {"name": _req(str), "make": _req(STR_LIST)}))}),
+                                                             "board_name": _req(str),
+                                                             # the original firmware versions (flash.stock_versions) this
+                                                             # value's hardware runs, a regular expression matched in full:
+                                                             # the version a user picks settles the option (exactly one value
+                                                             # matches each listed version)
+                                                             "stock_pattern": _opt(str)}))})),
+    # ram_static: the most static RAM the default build may use, in bytes (docs/dev/ram.md; ci.sh's firmware step)
+    "ci": _opt({"extra": _opt(("list", {"name": _req(str), "make": _req(STR_LIST)})), "ram_static": _opt(int)}),
     "flash": _req({
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
@@ -1466,7 +1474,7 @@ def check(root=ROOT):
             if not re.fullmatch(r"[0-9A-F]{6}", j):
                 bad("hil.flash_jedec %r is not six hex digits (maker, type, capacity)" % j)
             elif (int(j[0:2], 16), int(j[2:4], 16)) not in nor:
-                bad("hil.flash_jedec %s: its family isn't in drivers/flash/flash_parts.h, so the radio refuses it" % j)
+                bad("hil.flash_jedec %s: its family isn't in drivers/flash/flash_parts.h: add it there" % j)
         if b.family["update_mode"] and not d["flash"]["bootloader"]["steps"]:
             bad("flash.bootloader.steps is empty: the web flasher walks the user into the %s update mode with them"
                 % b.family["update_mode"])
@@ -1633,6 +1641,9 @@ def check(root=ROOT):
                 cal = stub.get("calibration")
                 if cal is not None and set(cal) not in ({"area", "page_id"}, {"data"}, {"progmem", "nand", "magic"}):
                     bad("flash.stub calibration is {area, page_id} or {data} (a data flash) or {progmem, nand, magic} (a NAND)")
+                spi = b.data["flash"]["backup"]["spi_size"]
+                if cal is not None and "data" in cal and (cal["data"] % 0x1000 or not 0 <= cal["data"] <= spi - 0x1000):
+                    bad("flash.stub calibration data 0x%X is not a 4 KB sector of the data flash (0x%X bytes)" % (cal["data"], spi))
                 if cal is not None and ("nand" in cal) != b.nand:
                     bad("flash.stub calibration names %s, but the data memory is %s" % ("the NAND" if "nand" in cal else "a data flash",
                         "a NAND" if b.nand else "a data flash"))
@@ -1682,6 +1693,25 @@ def check(root=ROOT):
             elif ids != mk_ids:
                 bad("build option %s: board.toml has the values %s, board.mk %s_VALUES %s"
                     % (o["name"], ids, o["name"], mk_ids))
+            pats = [(v["id"], v["stock_pattern"]) for v in o["values"] if "stock_pattern" in v]
+            if pats:
+                for vid, pat in pats:
+                    try:
+                        re.compile(pat)
+                    except re.error as e:
+                        bad("build option %s value %s: stock_pattern %r: %s" % (o["name"], vid, pat, e))
+                        pats = []
+                for ver in d["flash"]["stock_versions"] if pats else []:
+                    hits = [vid for vid, pat in pats if re.fullmatch(pat, ver)]
+                    if len(hits) != 1:
+                        bad("build option %s: stock version %r matches %s of the values' stock_pattern, not exactly one"
+                            % (o["name"], ver, hits or "none"))
+        # the web flasher matches these in JavaScript: only syntax both languages read the same
+        for where, pat in [("build option %s value %s" % (o["name"], v["id"]), v["stock_pattern"])
+                            for o in d.get("build_options", []) for v in o["values"] if "stock_pattern" in v]:
+            if re.search(r"\(\?(?![:!=])|\\[AZzGQE]|\(\?<", pat):
+                bad("%s: stock_pattern %r uses syntax JavaScript reads differently: plain groups, (?:, (?! and (?= only"
+                    % (where, pat))
     if not problems:
         # the build view's names are the Makefile's: every build in full, the first one also in the first variant
         bv = build_view(boards, root)
@@ -2489,6 +2519,17 @@ def self_test():
            and cc("needs re-run", "run", "fail at x; changed since: y") == "fail, needs re-run"
            and cc("needs re-run", "seed", "seed: z; changed since: y") == "pass (seed), needs re-run",
            "checked_cell: no record is never a pass; a stale check keeps its old result")
+        import types
+        fb = types.SimpleNamespace(unsupported={"A"}, not_written={"B"}, data={"hardware": {"unconfirmed": {"C": ""}}})
+        fm = registry_docs.feature_mark
+        ok([fm(fb, s, {"D": "y", "E": "y"}, {"E"}) for s in "ABCDEF"] == ["✕", "…", "?", "●", "◐", "○"],
+           "feature_mark: on is ● and, while a radio has yet to confirm the feature, ◐")
+        fe = [{"id": "x", "switch": "X", "confirm": "why", "planned_tests": [], "source": [], "spec": None},
+              {"id": "y", "switch": "Y", "confirm": None, "planned_tests": [], "source": [], "spec": None}]
+        seed = {"b": {"runs": [], "seed": {"source": "s", "features": {"x": {"result": "pass"}}}}}
+        ok(registry_docs.unconfirmed_switches("b", fe, {}) == {"X"}
+           and registry_docs.unconfirmed_switches("b", fe, seed) == set(),
+           "unconfirmed_switches: a feature with confirm, until a record passes it")
         old = ("## Radios and status\n\n| Radio | Builds | Host tests | On the radio | Support |\n"
                "|---|---|---|---|---|\n"
                "| [Maker AB-100](x) | ● | ● | %s | ok |\n| Maker CD-9 | ○ | ○ | ○ | %s |\n")

@@ -48,7 +48,7 @@ byte, `AIR_SOFT_OUTER` (96) for a +3 symbol at the profile's deviation.
 | `bw` | channel bandwidth the mode wants |
 | `sync[]` | the fixed patterns the mode puts on air, most useful first: symbols, length (8 to 24), errors tolerated, where the frame starts relative to the pattern, whether it is only at the start of a transmission |
 | `sync_every_syms` | the longest run of symbols between two 24-symbol patterns inside a transmission; 0 when none recurs |
-| `sync_any_syms` | the longest run between two patterns of any length (a mode whose recurring sync is shorter than 24 symbols); 0 = `sync_every_syms`. The soft modem holds its timing this long |
+| `sync_any_syms` | the longest run between two patterns of any length (a mode whose recurring sync is shorter than 24 symbols); 0 = `sync_every_syms`. The soft modem holds its timing this long. Once two syncs came a whole multiple of it apart, only syncs at the next multiples get the sync fit's looser limit |
 | `idle` | four dibits a provider sends when a continuous transmission runs dry |
 
 ## 3. The provider (`hal_air_t`)
@@ -120,7 +120,7 @@ Receive:
 | Step | Rule |
 |---|---|
 | Search | the last 24 symbols against every pattern of the profile, each within its error limit |
-| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. The frame's symbols are sliced again with those levels |
+| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. Symbols whose sign is not the pattern's (within its error limit) are left out of the fit: a phase step that wraps reads as the opposite outer symbol. Not in a pattern under 16 symbols, which data would match too often. The frame's symbols are sliced again with those levels |
 | Head | a mode with units of different lengths gives a head hook: it sees the first symbols behind a sync, confirms the unit (or says it is none: the search goes on, replaying what it held) and gives its length |
 | A symbol lost or gained | a 24-symbol sync one symbol before or after the one due is the same transmission: the frame starts again at that sync. A receiver that sets its symbol timing at the start of a call can move by a symbol there. Hard symbols only; a shorter sync appears in payload too often |
 | Frames | a frame is handed over whole, or in pieces when it is longer than the mode's buffer. A pattern may sit inside its frame (a negative start offset): the framer keeps history for it |
@@ -163,9 +163,9 @@ whichever is higher).
 | Equalizer | taps with `rx_eq` only, after the slope or high-pass stage: each sample is replaced by the dot product of the taps and the last `rx_eq_n` samples, newest first. The symbol times account for the `rx_eq_at` samples of delay |
 | Offset | a slow average of the input is taken off; it holds while a signal is locked |
 | Resampling | a polyphase interpolator (12 phases, 8 taps) to five samples per symbol |
-| Receive filter | an integrate and dump over one symbol for C4FM, square and differential phase pulses (on a phase pulse the sum of the frequency over a symbol is its phase step), a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
-| Sync fit | the newest symbol-spaced samples are fitted to each pattern (level and offset, least squares). Where the error passes through a minimum under the limit, that sample is a symbol center; a parabola through the neighbors places it between samples |
-| Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there but one. Two missing steps put a fit over the limit whatever the rest does, so the gate changes no output; it removes the fit from all but a few percent of the samples of noise or data |
+| Receive filter | an integrate and dump over one symbol for C4FM, square and differential phase pulses (on a phase pulse the sum of the frequency over a symbol is its phase step), a shorter one otherwise. A root raised cosine profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth. At 4800 symbols/s on a tap with an `rx_eq` table the short integrate and dump stays: simulated on the boards' measured paths, the filter behind their tables costs up to 3 dB of range |
+| Sync fit | the newest symbol-spaced samples are fitted to each pattern (level and offset, least squares). Where the error passes through a minimum, that sample is a symbol center, and a parabola through its neighbors places the center between samples. The error there must be under the limit of 92 (160 while the tone notch runs). At 5 samples a symbol the nearest sample can be a tenth of a symbol off, which alone costs a clean 10 symbol sync a third to all of the limit of 92. So its own error may be 48 over that limit, but not on top of the 160, nor once two syncs came whole sync spacings apart, at any other place while the lock holds: only data can match there. A profile without a sync spacing keeps the 92 anywhere in a lock |
+| Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there but one. Two missing steps cost a fit of 24 symbols at least 113 at its sample: over the limit of 92, but under the 140 a sample may have and the 160 of the tone notch. There the gate is the stricter of the two, for matches that are rare; it removes the fit from all but a few percent of the samples of noise or data |
 | Output | symbols leave from the far end of a delay line 26 symbols long, sampled on the latest sync's timing and scaled by its level and offset, so a sync is sampled on the timing it gave |
 | Two-sided sum | slope taps only. Three quarters of each symbol's value come from both halves of the integral, averaged: the sum up to the symbol, at a corner a 64th of the symbol rate (75 Hz at 4800 symbols a second), and the sum from it to 26 symbols ahead (the delay line holds them), taken off. The noise the integrator lifts below that corner, most of what a slope tap leaves, comes in from two independent halves, and the corner takes it; the signal adds up in both. The other quarter is the line's own sum: it keeps more of the signal's low end, and still holds a symbol whose look-ahead runs past the end of the signal. On recordings of a slope tap this halves the symbol errors |
 | Baseline | slope taps only. The integrator's leak is a high-pass near 20 Hz, which a run of one level sags through. Each symbol's distance from the level it is nearest is averaged over about 4 symbols and taken off the next, which also takes out the slow wander the integrator makes of noise at the bottom of the band. A symbol half a level or more past an outer level counts double: no symbol is sent there, so its distance is the baseline's own. Without that weight, a baseline one level off slices every inner symbol one level wrong at no distance, and the inner symbols hold it there |
@@ -175,7 +175,7 @@ Between syncs the timing, level and offset hold. Two crystal clocks do not move 
 a mode whose syncs recur gets every frame on fresh timing. Chunks say `AIR_CHUNK_FREE_RUN` when no sync was seen
 within the profile's spacing, and `AIR_CHUNK_GAP` after a hole in the samples (the modem starts over).
 
-Cost: 3.3 KB of code and about 380 bytes of state, which the provider places. The transmit half is in section 6.2.
+Cost: 3.6 KB of code and about 460 bytes of state, which the provider places. The transmit half is in section 6.2.
 
 ### 6.1 A provider on a tap alone
 
@@ -324,7 +324,10 @@ Transmit states: idle, priming, on, ending (the last symbol is queued), done.
 In the radio core each mode on the air interface fills one table of these steps (`radio_air_ops_t`,
 `core/radio/radio_air.h`: running, no TX, prepare, go, stop, abort, state, clear), so PTT, the time-out and the
 release are one path for every mode. A mode whose session opened with `AIR_FIT_RX` and no `AIR_FIT_TX` refuses PTT
-before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A board whose modem runs a software
+before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A tune starts the mode's engine
+(`radio_sm.c` `air_begin`); a start that fails (the provider's open refused while another user holds its audio path,
+or no memory) is tried again every second (`AIR_BEGIN_RETRY_MS`) while the channel stays and nothing else has taken
+the modem. Until one succeeds PTT is refused as on a channel with no engine. A board whose modem runs a software
 version that can't carry the air modes' voice (`board_t.modem_version_unsupported`) refuses PTT the same way:
 `tx_deny=modem_version` ("Unsupported baseband version").
 
@@ -369,8 +372,9 @@ samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While t
 |---|---|
 | `tests/host/fecTest.c` | the shared codes against the standard's matrices |
 | `tests/host/airFramerTest.c` | sync search, levels, head hook, pieces, history, coasting, transmit packing |
-| `tests/host/airSoftmodemTest.c` | the soft modem on a modeled tap: every tap phase, 8 to 48 kHz, scale and offset errors, noise, other pulse shapes, a P25 call end to end; the same output with the gate and with every sample fitted |
+| `tests/host/airSoftmodemTest.c` | the soft modem on a modeled tap: every tap phase, 8 to 48 kHz, scale and offset errors, noise, other pulse shapes, a P25 call end to end; on its streams the same output with the gate and with every sample fitted |
+| `tests/host/airRxChannelTest.c` | P25, NXDN 4800 and 9600 and YSF through a modeled radio: FM with noise, a frequency offset or Rayleigh fading, a channel filter, a discriminator and an audio path that loses the top of the band, in calls that start from no carrier. Frames lost at each point (a frame placed by counting from the last sync counts, as the engines decode it) against a limit, so a change that costs range, offset or fade margin fails |
 | `tests/host/airTapTest.c` | `air_tap` on a modeled slope tap at 16 kHz (band-limited, differentiated, offset, discriminator and tap noise): P25 and NXDN 4800 symbol error rates, P25 with a slope tap's wander under 150 Hz, a P25 call through the framer, the fit, open, close, restart, a hole in the samples, the lock, a tap of the wrong polarity. Transmit: a P25 stream received back without errors, event order and times, a delayed path (`tx_delay_us`), settling symbols (`tx_settle_ms`), a failing path (`tx_failed`), an underrun |
 | `tests/host/fxpTest.c` | the shared fixed-point kernels against wide arithmetic |
 | `tests/host/p25EngineTest.c` | the session under two P25 engines on made-up providers |
-| `tests/host/nxdnEngineTest.c` | the session under two NXDN engines; an NXDN call through the soft modem at 2400 symbols/s |
+| `tests/host/nxdnEngineTest.c` | the session under two NXDN engines; an NXDN call through the soft modem at 2400 and 4800 symbols/s, and with a 2 kHz tone on the tap; false syncs in noise and in random data, also with every third sync broken |

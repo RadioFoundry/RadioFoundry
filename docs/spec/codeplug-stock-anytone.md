@@ -85,7 +85,7 @@ radio has every bit set, so a zone also needs a name.
 | 0-3 | RX frequency, 8 BCD digits, most significant first, 10 Hz units |
 | 4-7 | TX offset, the same |
 | 8 | bits 1-0 type (0 analog, 1 digital, 2 analog and digital, transmitting analog, 3 digital and analog, transmitting digital); 3-2 power (0 low, 1 mid, 2 high, 3 turbo); 5-4 bandwidth, 0 narrow, nonzero wide (12.5 / 25 kHz (I)), analog only; 7-6 offset direction (0 none, 1 up, 2 down) |
-| 9 | bits 1-0 RX tone type, 3-2 TX tone type (0 none, 1 CTCSS, 2 DCS); 4 reverse; 5 TX prohibited; 7 talkaround (TX on the RX frequency) |
+| 9 | bits 1-0 RX tone type, 3-2 TX tone type (0 none, 1 CTCSS, 2 DCS); 4 reverse (section 4); 5 TX prohibited, whatever the other bits; 7 talkaround (TX on the RX frequency with the RX tone) |
 | 0x0A / 0x0B | TX / RX CTCSS index into the 51 standard tones (62.5-254.1 Hz); 0x33 is the channel's own tone |
 | 0x0C / 0x0E | TX / RX DCS, u16 LE: the low 9 bits, 3 per octal digit (D023 = 0x013); bit 9 inverted |
 | 0x10 | the channel's own CTCSS tone, u16 LE, 0.1 Hz |
@@ -118,7 +118,9 @@ with the same limits and notes:
 | Type 2 / 3 | FM / DMR, the mode it transmits in (note `mixed_mode`) |
 | Power low, mid, high, turbo | Low, Mid, High, High |
 | TX prohibited | RX only |
-| Talkaround, offset direction | the TX frequency |
+| Offset direction | the TX frequency; a channel whose RX or TX frequency isn't between 0 and 1 GHz is dropped (note `bad_frequency`) |
+| Talkaround | the RX frequency and tone for TX too, on every type; with no RX tone, no TX tone. The channel's own TX frequency and tone are dropped (note `talkaround` when they differ) |
+| Reverse | types 0 and 2: the RX and TX frequencies and tones swapped (note `reverse` when they differ); types 1 and 3, or with talkaround on: nothing |
 | The radio ID most channels use | the radio's DMR ID and name |
 | Scan lists | dropped (note `scan_lists`) |
 | A channel in no zone | not read (note `zone_only`) |

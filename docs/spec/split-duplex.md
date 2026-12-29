@@ -345,6 +345,8 @@ The B-E assembly must take less than 360 ms even when A and F are lost. Schedule
 Buffered MMDVM frames use arrival time because the host supplies no superframe counter. A batch that hides both the
 boundary and the time gap cannot be distinguished from an intact superframe. Burst A uses the last complete LC
 (including talker alias and GPS) or the slot's voice header if none has been assembled for that call.
+Voice burst F's embedded field is made here for each slot: the algorithm and key ID of the call's PI header, else a
+null message ([dmr-voice.md](dmr-voice.md) 5.1).
 
 ### 5.2 The CACH (-1 6.3, 9.1.4, B.3.5, B.4.1)
 

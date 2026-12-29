@@ -124,7 +124,7 @@ void uvf_gps_init(void);
 
 // Diagnostics (diag_uvf.c and the accessors it reads; all return cached values, no bus traffic)
 typedef struct {
-	uint8_t rssi, noise;	// AT1846S raw readings from the last status poll
+	uint8_t rssi, noise;	// AT1846S readings from the last status poll (rssi with the driver's 12.5 kHz correction)
 	uint16_t flags;		// AT1846S reg 0x1C from the last status poll
 	uint8_t c6000_r10;	// HR_C6000 4:0x10 read back after init (0x80 = FM)
 	bool c6000_ok;		// that read worked

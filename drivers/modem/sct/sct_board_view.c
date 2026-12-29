@@ -52,11 +52,19 @@ static void line_ring(char *buf, uint8_t len, const sct_ring_t *r)
 }
 #endif
 
+void sct_board_view_tx_early(char *buf, uint8_t len, const sct_board_t *b, const sct_dmr_stats_t *st)
+{
+	if (b == NULL || b->port->burst_edges == NULL)
+		dl_fmt(buf, len, "sct_tx_early=none");
+	else
+		dl_fmt(buf, len, "sct_tx_early=%lu", (unsigned long)st->tx_early);
+}
+
 // Out of line: its stats frame would stack on the board's line table and its pointer calls
 __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t len)
 {
 	static const char *const keys[SCT_BOARD_VIEW_LINES] = {
-		"sct_boot", "sct", "pcm", "rec", "play", "sct_vf", "ring", "sct_nxdn",
+		"sct_boot", "sct", "pcm", "rec", "play", "sct_vf", "ring", "sct_nxdn", "sct_tx_early",
 	};
 
 	if (i >= SCT_BOARD_VIEW_LINES) {
@@ -78,10 +86,12 @@ __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t
 	case 1:
 		line_engine(buf, len, b, &st);
 		break;
-	case 2:		// the PCM stream: microphone blocks, speaker blocks, lost, waits, microphone lost, stalls
-		dl_fmt(buf, len, "pcm=%lu,%lu,%lu,%lu,%lu,%lu", (unsigned long)st.pcm_mic, (unsigned long)st.pcm_spk,
+	case 2:		// the PCM stream: microphone blocks, speaker blocks, lost, waits, microphone lost, stalls,
+			// the board's speaker feed: stalls, requests that took no block, setups
+		dl_fmt(buf, len, "pcm=%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu", (unsigned long)st.pcm_mic, (unsigned long)st.pcm_spk,
 		       (unsigned long)st.pcm_spk_lost, (unsigned long)st.pcm_spk_wait, (unsigned long)st.pcm_mic_lost,
-		       (unsigned long)st.pcm_stalls);
+		       (unsigned long)st.pcm_stalls, (unsigned long)st.spk_stalls, (unsigned long)st.spk_held,
+		       (unsigned long)st.spk_setups);
 		break;
 	case 3:		// the encoder's frames for the MCU (rec_begin): given, lost
 		dl_fmt(buf, len, "rec=%lu,%lu", (unsigned long)st.rec_frames, (unsigned long)st.rec_lost);
@@ -102,6 +112,9 @@ __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t
 #else
 		dl_fmt(buf, len, "ring.built=0");
 #endif
+		break;
+	case 8:		// transmissions ended at the burst line's last fall, not by the chip's report
+		sct_board_view_tx_early(buf, len, b, &st);
 		break;
 	default:	// the NXDN image (sct_nxdn.h): frames, SACCH messages, bad packets, refused writes, frames sent, the
 			// chip's requests, signals lost, boots, state, transmit state, unanswered

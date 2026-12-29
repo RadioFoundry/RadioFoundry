@@ -110,7 +110,8 @@ Reply on success:
 
 On failure the reply is a single `-`. The original firmware clips the length to its reply buffer size minus 3 (2045).
 RadioFoundry streams the reply in small pieces instead of building it in a buffer, so it clips at 32768: a client that reads
-large areas (the web flasher's backup) asks for 32 KB at a time and takes what comes back, which is 2045 bytes from
+large areas (the web flasher's backup) asks for 32 KB at a time, 480 bytes on the radio's own USB port after a reply
+cut short (stub-stm32f4.md, short replies), and takes what comes back, which is 2045 bytes from
 the original firmware and older RadioFoundry builds. qdmr checks that the returned length equals the requested one, and asks
 for 2045 or less. The radio info area always returns its own structure length, whatever length was asked for.
 
@@ -306,8 +307,9 @@ The MMDVM protocol itself is public and is specified separately. The switch work
 - **UART (radios without USB).** Bytes are split into frames by the MMDVM length byte, resynchronizing on 0xE0. A host may
   send frames back to back, so gaps can't be used. Bytes that came with the first request are split the same way.
 - **UDP 3334 (network mode).** A datagram is treated like a USB packet.
-- **Leaving.** In MMDVMHost mode the radio leaves after 20 s without traffic from the host. In BlueDV mode the user
-  leaves. The radio then returns to programming mode. While in hotspot mode, `R`, `W`, `X`, `C` and `D` are not
+- **Leaving.** RadioFoundry leaves after 20 s without traffic from a host that polls. For a host that sends nothing
+  between calls there is no time limit: the user leaves, or the port closes ([mmdvm-protocol.md](mmdvm-protocol.md) 5.1).
+  The radio then returns to programming mode. While in hotspot mode, `R`, `W`, `X`, `C` and `D` are not
   answered.
 
 ## 7. The codeplug image
@@ -363,7 +365,7 @@ range without letting them corrupt the live settings. It can ignore the range, o
 | 0x7518 | 1 | Boot screen type: 0x01 text, 0x00 picture. This byte is also the start of the 7 byte boot PIN block read from 0x7518 |
 | 0x7519 | 1 | Bit 0: boot password (PIN) enabled |
 | 0x751C | 3 | Boot PIN as BCD digits, high nibble first. A nibble of 0xF ends the PIN. Up to 6 digits |
-| 0x7524 | 10 x 2 | Quick-key slots (LE). The CPS's function ids there aren't documented here. RadioFoundry uses the slots for its key assignment: slot 0 the marker 0x4B02, slots 1-9 one per assignable key, the press's `keyfn_t` (including 17, Tone burst, press only) in the low byte and the long press's in the high byte (`core/input/keyassign.h`, `ui.md` 3.1). Layout 1 (marker 0x4B01, a slot each for the press and long press of three keys) is read and rewritten as layout 2 on the first change |
+| 0x7524 | 10 x 2 | Quick-key slots (LE). The CPS's function ids there aren't documented here. RadioFoundry uses the slots for its key assignment: slot 0 the marker 0x4B02, slots 1-9 one per assignable key, the press's `keyfn_t` (including 18, Tone burst, press only) in the low byte and the long press's in the high byte (`core/input/keyassign.h`, `ui.md` 3.1). Layout 1 (marker 0x4B01, a slot each for the press and long press of three keys) is read and rewritten as layout 2 on the first change |
 | 0x7540 | 16 | Boot text line 1 |
 | 0x7550 | 16 | Boot text line 2 |
 | 0x7590 | 0x38 | VFO A, channel record format (7.3.3) |
@@ -414,7 +416,9 @@ them unchanged.
 | 0x1E | 2 | Reserved |
 | 0x20 | 8 | Programming password |
 
-Only the callsign and the DMR ID matter to the firmware. The rest is vendor layout and should be kept.
+Only the callsign and the DMR ID matter to the firmware. The rest should be kept, except that a saved file has the
+programming password, the kill and wake codes (7.3.9) and the boot PIN (7.2) erased
+([channel-modes.md](channel-modes.md) 8).
 The group and private hang bytes (0x18, 0x19) have no unit here. Our firmware reads them as the reply window,
 assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that unit is not confirmed.
 
@@ -425,7 +429,7 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x00 | 16 | Name, 0xFF padded. A record is empty when its in-use bit is clear |
 | 0x10 | 4 | RX frequency: BCD of the frequency in 10 Hz units, stored as a LE 32-bit word (438.500 MHz = 43850000 -> 0x43850000 -> bytes 00 00 85 43) |
 | 0x14 | 4 | TX frequency, same encoding |
-| 0x18 | 1 | Mode: 0 FM, 1 DMR |
+| 0x18 | 1 | Mode, bits 0-1: 0 FM, 1 DMR, 2 broadcast FM, 3 AM. RadioFoundry reads 1 as DMR and any other value as FM, and chooses AM or broadcast reception by the frequency ([airband-and-broadcast.md](airband-and-broadcast.md) 3.1 and 4). It writes only 0 and 1, so a channel changed on the radio or in the Codeplug Editor loses mode 2 or 3 |
 | 0x19 | 1 | Power: 0 = use the radio's master power; n = power level n-1. qdmr maps 1 min, 3 low, 6 mid, 9 high, 10 max; the levels themselves are per radio. Radios with 7 or more levels read one byte per level, the top level at 9 and down from there (level n-1-(9-levels), at least 0; 9 or more levels: n-1), so a level dropped at the bottom or added at the top keeps what the channels the radio saved transmit; radios with fewer spread the scale over their levels (2 levels: 1-5 low, 6-10 high). When a firmware update changes a radio's level count so that saved bytes would name other powers, the board lists each former level's nearest new level (`board_t.power_legacy`), and the first start-up rewrites the channels' bytes to those levels, once, one flash write per sector of channels. The new count is saved only after every write succeeded; a start-up cut short or a failed write leaves the old count, and the next start-up runs the rewrite again. Each byte the rewrite writes reads back as the same level under the old count's rule, so a second pass leaves those bytes as they are. A codeplug restored over the CPS after the rewrite is not rewritten again: the CPS cannot write the settings store, which holds the count ([settings-store.md](settings-store.md): the count the settings were saved under) |
 | 0x1A | 1 | Fixed location latitude, low byte |
 | 0x1B | 1 | TX timeout in 15 s units; 0 = the radio's own TX time-out (the TOT setting), which zone sharing's imported channels use |
@@ -448,7 +452,7 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x33 | 1 | flag4: bit 7 power (vendor; superseded by 0x19), bit 6 VOX, bit 5 zone scan skip, bit 4 all-channel scan skip, bit 3 talkaround (unused), bit 2 RX only, bit 1 bandwidth 25 kHz (clear = 12.5 kHz), bit 0 squelch (vendor) |
 | 0x34 | 2 | VFO offset frequency (vendor; qdmr uses it as the VFO TX offset) |
 | 0x36 | 1 | VFO flags: bits 4-7 step index (2.5, 5, 6.25, 10, 12.5, 25, 30, 50 kHz); bits 2-3 offset mode (qdmr) |
-| 0x37 | 1 | Squelch: 0 = the radio's default, 1-21 = level. Values above 21 are read as 10 |
+| 0x37 | 1 | Squelch: 0 = the radio's default, 1-21 = level. Values above 21 are read as 10. RadioFoundry's level is (value + 1) / 2, at most 9, in every mode (FM busy channel lockout uses it, and a scan does on digital channels too). The radio writes a changed level as twice the level and otherwise keeps the byte. No value means always open. In the VFO records the byte is kept and not used |
 
 Location: each coordinate is 24 bits, assembled from its high, middle and low bytes. Bit 23 is the sign (1 = south or
 west). Bits 22-15 are whole degrees. Bits 14-0 are the fraction in 1/10000 degree (0..9999). The location is used for
@@ -485,7 +489,8 @@ The repeater's timeout is the channel TOT, or 180 s when the TOT is 0.
 Channel banks in the flash image: banks 1-7 (channels 129-1024) start at flash image 0x7B1B0. Each bank is a 16 byte
 in-use bitmap followed by 128 channels of 56 bytes (0x1C10 bytes per bank), so channel n (n >= 129) is at
 0x7B1C0 + 16 x ((n-129) / 128) + 56 x (n-129). Bitmaps: bit (k % 8) of byte k / 8 marks the bank's channel k (0-based)
-in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware; keep it as read.
+in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware. The editor keeps it as read from the radio,
+and has it erased in a saved file ([channel-modes.md](channel-modes.md) 8).
 
 #### 7.3.4 Zone (EEPROM 0x8030 + 0xB0 x slot)
 
@@ -527,17 +532,40 @@ but a 64th would overlap the channel bank 0 bitmap at 0x3780. Use 63.
 | --- | --- | --- |
 | 0x00 | 8 | Name (0xFF in the first byte means empty) |
 | 0x08 | 1 | Sender SSID |
-| 0x09 | 3 | Fixed latitude, 24-bit (as for channels) |
-| 0x0C | 3 | Fixed longitude |
-| 0x0F | 6 + 1 | Path 1: callsign, SSID |
-| 0x16 | 6 + 1 | Path 2: callsign, SSID |
-| 0x1D | 1 | Symbol table |
-| 0x1E | 1 | Symbol index |
+| 0x09 | 3 | Fixed latitude, 24 bits coded as for channels, low byte first |
+| 0x0C | 3 | Fixed longitude, the same way |
+| 0x0F | 6 + 1 | Path 1: callsign, 0x00 padded (all 0x00: none), SSID |
+| 0x16 | 6 + 1 | Path 2, the same way |
+| 0x1D | 1 | Symbol table: 0 primary (`/`), 1 alternate (`\`) |
+| 0x1E | 1 | Symbol number, 0-93: the APRS symbol character - 0x21 |
 | 0x1F | 24 | Comment (qdmr uses 23 characters) |
-| 0x37 | 4 | APRS frequency: BCD of 10 Hz units, as for channels (unaligned, LE); 0 = none ([aprs.md](aprs.md) 11) |
+| 0x37 | 4 | APRS frequency: a binary number of 10 Hz units, LE (144.390 MHz = 14439000 -> bytes 58 52 DC 00), unlike a channel's; 0 = none ([aprs.md](aprs.md) 11) |
 | 0x3B | 2 | Reserved |
 | 0x3D | 1 | Flags: bit 0 300 baud (else 1200); bit 1 use the fixed position; bit 2 transmit QSY info; bit 3 beacon silently; bits 5-7 position ambiguity |
 | 0x3E | 2 | Magic / version, LE: 0x4153 now. 0x4152 was the older layout, whose ambiguity field sat one bit lower; RadioFoundry accepts both and reads the ambiguity field at the matching position |
+
+Earlier RadioFoundry versions stored these fields in another form. The symbol table byte tells the form of the whole
+record: 0 or 1 is the CPS's form above, a character is the earlier one.
+
+| Field | Earlier form |
+| --- | --- |
+| Symbol (0x1D, 0x1E) | Two characters: `/`, `\` or an overlay (a digit or letter), then the symbol |
+| Position (0x09, 0x0C) | High byte first |
+| Frequency (0x37) | BCD of 10 Hz units, LE, as for channels |
+
+RadioFoundry reads both forms, and the radio writes a new frequency in the record's own form. The Codeplug Editor
+converts a record to the CPS's form when something in it changes. A record with an overlay symbol, which the CPS doesn't
+have, stays in the earlier form. To a radio that doesn't list `APRS_CPS` in its features ([debuglink.md](debuglink.md)
+3.1), the editor writes a record in the earlier form, unless the radio's own is in the CPS's form with the same bytes at
+0x37. Older firmware reads no frequency from the CPS's form, and would take one from a converted record.
+
+Earlier versions also padded the path callsigns with spaces, which the CPS shows as part of the callsign. RadioFoundry
+reads both. The radio pads a path it writes with 0x00, and the editor replaces the spaces in any record it changes.
+
+Earlier versions also wrote a BCD frequency into records of the CPS's form. RadioFoundry reads a value above 99999999
+(999.99999 MHz) there as BCD, which covers BCD of 60 MHz and up. BCD below 60 MHz reads as another frequency. That can
+be one in a ham band: 29.600 MHz reads as 433.84832 MHz. A position that an earlier editor changed in a record of the
+CPS's form reads wrong too.
 
 #### 7.3.9 DTMF signaling (EEPROM 0x1400, 120 bytes)
 
