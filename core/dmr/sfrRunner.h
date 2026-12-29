@@ -77,9 +77,7 @@ typedef struct {
 
 typedef struct {
 	dmr_tx_burst_t tx;
-	uint8_t sent;
-	uint8_t lc[SFR_LC_LENGTH];
-	bool embedded;
+	uint8_t sent;		// FIFO entry for this network burst, until the slot starts
 } sfrRunnerRetry_t;
 
 typedef struct {
@@ -99,12 +97,9 @@ typedef struct {
 	sfrRunnerSent_t sent[SFR_RUNNER_ECHO_NUM];	// ms 0: queued, not on air yet
 	uint8_t sent_next;
 	uint8_t fifo[4];		// what the modem holds, in order: an index into sent[], 0xFF idle, 0xFE a placeholder
-	dmr_tx_burst_t fifo_tx[4];
-	uint8_t fifo_lc[4][SFR_LC_LENGTH];
-	bool fifo_embedded[4];
 	uint8_t fifo_head, fifo_count;
-	sfrRunnerRetry_t retry[SFR_RUNNER_IN_MODEM];
-	uint8_t retry_head, retry_count;
+	sfrRunnerRetry_t net[SFR_RUNNER_IN_MODEM];	// network bursts queued in the modem but not yet on air
+	uint8_t net_head, net_count, retry_count;
 	uint32_t retryAtMs;		// after the other TDMA slot, preserving the outbound-slot phase
 	// The idle beacon (docs/spec/dmr-roaming.md 7): idle bursts for beacon_len_ms every beacon_ms while nothing is
 	// repeated, so roaming radios can measure this repeater when it carries no traffic. 0 = off
