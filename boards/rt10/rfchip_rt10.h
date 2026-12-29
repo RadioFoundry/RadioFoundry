@@ -53,6 +53,17 @@ bool rt10_rf_tone_gate(const subtone_t *tone, bool sq, bool css, bool analog, bo
 bool rt10_rf_unlocked(void);
 // The debug link's CHIP_REG on the chip: page 1 only on the FD6818. False for another chip, page or register
 bool rt10_rf_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
+// DAC C in the digital modes: the bias of the modem's AF ADC (its N input), which sets where the chip's 4FSK sits in the
+// ADC's range. The two chips rest at different levels, and one's bias loses the other's DMR (hardware-rt10.md 7.1 and
+// 7.5). make RT10_DMR_DAC_C=N replaces both on the bench
+#ifdef RT10_DMR_DAC_C
+#define RT10_DMR_DAC_C_FD6818	RT10_DMR_DAC_C
+#define RT10_DMR_DAC_C_BK4829	RT10_DMR_DAC_C
+#else
+#define RT10_DMR_DAC_C_FD6818	1850u
+#define RT10_DMR_DAC_C_BK4829	1620u
+#endif
+uint16_t rt10_rf_dmr_dac_c(void);
 // HR_C7000 RF_MODE bit 15 (receive IQ invert) for this chip's demodulated audio
 bool rt10_rf_iq_invert(void);
 

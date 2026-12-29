@@ -244,7 +244,7 @@ static void set_mode(radio_mode_t m)
 #if CONFIG_AIR
 		rt10_rf_air(air_rx);	// back under an open session
 #endif
-		DAC_DATA_C = RT10_DMR_DAC_C;	// measured with the FD6818 only (hardware-rt10.md 7.5)
+		DAC_DATA_C = rt10_rf_dmr_dac_c();
 		rt10_dmr_enter(hrc7000_mod_bias(rt10_cal_tx_center(), rt10_cal_mod(have_rx ? rx_hz : RT10_BIAS_DEFAULT_HZ)),
 			       rt10_rf_iq_invert());
 		mode = RADIO_MODE_DMR;

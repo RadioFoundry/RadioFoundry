@@ -240,7 +240,7 @@ started by the modem's RF TX interrupt. RadioFoundry runs the bursts from the sh
 | Modem RF_MODE | 0x034C9860: AF gain 0x4C, TX symbol mapping not inverted (bit 7 clear) |
 | RF TX interrupt lead | RF_CONTROL b13:8 = 0x1A (2.6 ms) |
 | Modem ADC gain (GCR_ADCL) | 23 dB, listened to through a parrot. The other HR_C7000 radios use 11 dB. `make RT10_DMR_MIC_DB=N` |
-| DAC C | the modem's AF ADC bias (its N input): each step moves the PHASE_OUT center about 9 counts. The set-up level is 1762; RadioFoundry writes `RT10_DMR_DAC_C` (1850) entering DMR and 1762 leaving it. AMBE bits corrected per frame on a bench voice call (234 frames each, measured): 1762 0.83-0.86, 1800 0.51, 1825 0.45, 1850 0.05, 1875 0.09, 1900 0.16, 1950 0.50, 2050 0.89; at 1680 no sync. `make RT10_DMR_DAC_C=N` |
+| DAC C | the modem's AF ADC bias (its N input): each step moves the PHASE_OUT center about 9 counts. The set-up level is 1762; RadioFoundry writes 1850 (the BK4829: 1620, 7.5) entering DMR and 1762 leaving it. With the FD6818, AMBE bits corrected per frame on a bench voice call (234 frames each, measured): 1762 0.83-0.86, 1800 0.51, 1825 0.45, 1850 0.05, 1875 0.09, 1900 0.16, 1950 0.50, 2050 0.89; at 1680 no sync. `make RT10_DMR_DAC_C=N` |
 
 Burst TX on, from the RF TX interrupt: the calibration's key-up delay (section 4.1), PTB4 (RX supply) low, the
 FD6818 to the TX frequency in its TX state, PTB3 and PTB0 high, DAC B ramped to the calibration's level. TX off: the
@@ -364,7 +364,9 @@ the radio undriven and refuses every transmission. The board lists both in `BOAR
 ([rf-bk48xx.md](rf-bk48xx.md#accepted-chips)). The support info's RF line names the chip (`BK4829 id 4829 rev XXXX`),
 and the diagnostics line shows the ID.
 
-**The BK4829 path is untested on a radio.** No RT10 with this chip has run it yet.
+**The BK4829 receive path is not confirmed on an RT10.** One RT10 with this chip (revision 238B) ran it, with DAC C at the
+FD6818's 1850: its FM, DMR, P25 and NXDN transmissions were received by other equipment, and it received no DMR, P25 or
+NXDN. The DAC C value below is newer and hasn't run on an RT10. Whether FM receive works is open.
 
 The BK4829 runs on the `bk48xx.h` engine with the board's own set-up, `rt10_bk4829_setup` (`boards/rt10/bk4829_rt10.c`):
 state at 0x30, no page select, no 0x1A band word. The board's per-chip layer (`boards/rt10/rfchip_rt10.c`) writes the
@@ -382,7 +384,20 @@ calibrated words; the tone generator and the sub-audio steps are the driver's (`
 | 0x36 (PA gain) | 0x80 + g + g << 3 at each key-up, g the calibration's PA gain (section 4) |
 | Sleep | idle only; 0x37 keeps 9F1F |
 | Modem RF_MODE bit 15 (receive IQ invert) | clear (`BK4829_SETUP_HRC7000_RX_INVERT`): 0x47 = 6943 inverts the AF output instead |
-| DAC C in DMR | 1850, the FD6818's level; not measured with this chip |
+| DAC C in DMR | 1620, from another HR_C7000 radio's BK4829 with this table's DMR words; not measured on an RT10 (below) |
+
+**DAC C.** A BK4829's audio rests at another level than the FD6818's, so the FD6818's 1850 doesn't fit it. Measured on
+another HR_C7000 radio with this chip (revision 238B) and the DMR words, bandwidth and RF_MODE above, one bench voice call
+of 234 frames a value at about -81 dBm:
+
+| DAC C | 1540 | 1601 | 1662 | 1700 | 1762 | 1800 | 1850 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Frames received | 234 | 234 | 234 | 234 | 234 | 234 | 0 |
+| Frames the FEC couldn't correct | 0 | 0 | 0 | 0 | 9 | 25 | - |
+| AMBE bits corrected per frame | 0.49 | 0.10 | 0.28 | 0.70 | 2.46 | 3.93 | - |
+
+With the carrier 500 Hz low, on frequency and 500 Hz high: 0.27, 0.12 and 0.38 at 1610; 0.39, 0.18 and 0.30 at 1630.
+1620 lies between them. The RT10's own circuit between the chip and the ADC may move the best value.
 
 Calibration bytes for this chip, in the sector of section 4 (offsets from 0x1FF000, per 10 MHz step unless noted; where
 two, the first for 25 kHz channels, the second for 12.5 kHz). A byte of 0xFF leaves the chip's word:

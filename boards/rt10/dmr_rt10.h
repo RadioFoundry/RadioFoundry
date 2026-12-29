@@ -13,12 +13,6 @@
 #ifndef RT10_DMR_MIC_DB
 #define RT10_DMR_MIC_DB		23u
 #endif
-// DAC C in DMR: the bias of the modem's AF ADC (its N input), which sets where the FD6818's 4FSK sits in the ADC's
-// range. 1850 gave the fewest AMBE bits corrected (hardware-rt10.md 7.1); 1762, the set-up level, corrects about
-// one per frame. make RT10_DMR_DAC_C=N replaces it on the bench
-#ifndef RT10_DMR_DAC_C
-#define RT10_DMR_DAC_C		1850u
-#endif
 #if CONFIG_DMR
 #include "modem/hrc7000/hrc7000.h"
 #include "hrc_board.h"

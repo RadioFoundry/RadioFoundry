@@ -192,6 +192,7 @@ static void test_fd6818_same(void)
 	reset(FD6818_ID);
 	CHECK(rt10_rf_attach(&fbus, FD6818_ID) == RT10_RF_FD6818);
 	CHECK(rt10_rf_chip() == RT10_RF_FD6818 && rt10_rf_iq_invert());
+	CHECK(rt10_rf_dmr_dac_c() == 1850u);
 	session();
 	CHECK(n_ev == n_ref);
 	CHECK(memcmp(evlog, ref, n_ref * sizeof(ev_t)) == 0);
@@ -225,6 +226,7 @@ static void test_bk4829(void)
 	regs[0x4E] = 0x1F10;
 	CHECK(rt10_rf_attach(&fbus, BK4829_ID) == RT10_RF_BK48XX);
 	CHECK(!rt10_rf_iq_invert());
+	CHECK(rt10_rf_dmr_dac_c() == 1620u);	// at the FD6818's 1850 the modem gets no DMR (hardware-rt10.md 7.5)
 	CHECK(strcmp(rt10_rf_name(BK4829_ID), "BK4829") == 0);
 
 	// Start-up: the set-up's power-on table (the reset, its wait, the rest), the glitch thresholds' low bytes, then

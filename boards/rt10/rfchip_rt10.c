@@ -469,6 +469,11 @@ bool rt10_rf_chip_reg(uint8_t c, uint8_t page, uint8_t reg, uint32_t *val, bool 
 	return chip == RT10_RF_BK48XX && bk48xx_chip_reg(&bk, c, page, reg, val, write);
 }
 
+uint16_t rt10_rf_dmr_dac_c(void)
+{
+	return chip == RT10_RF_BK48XX ? RT10_DMR_DAC_C_BK4829 : RT10_DMR_DAC_C_FD6818;
+}
+
 bool rt10_rf_iq_invert(void)
 {
 	return chip == RT10_RF_BK48XX ? BK4829_SETUP_HRC7000_RX_INVERT : true;	// FD6818: set, measured on the RT10
