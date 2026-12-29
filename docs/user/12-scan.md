@@ -270,6 +270,8 @@ The same menu, with a DMR channel on each band. The call goes out with the talke
 - There is no Tones only: only calls with the color code are relayed.
 - The far side hears you about half a second later. Key up and wait a second before you talk: the first moment of a call
   is lost while the radio switches over.
+- Leave a pause of two seconds between calls. One that starts while the last is still being relayed loses its first
+  seconds.
 - Calls with AES or ARC4 encryption are not relayed. Basic privacy is.
 - It doesn't work through a DMR repeater, only between radios in direct mode.
 
