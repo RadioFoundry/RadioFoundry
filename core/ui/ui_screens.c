@@ -812,10 +812,10 @@ void ui_draw_hint(const char *text, bool toast)
 			top = overlay_top(y);
 		}
 		gfx_fill(0, top, w, gfx_height() - top, bg);
-		gfx_text(f, (w - gfx_text_width(f, fit)) / 2, y, fit, fg);
+		gfx_text_latin_metrics(f, (w - gfx_text_width(f, fit)) / 2, y, fit, fg);
 		if (second[0]) {
 			gfx_text_fit(f, second, w - 2, fit, sizeof fit);
-			gfx_text(f, (w - gfx_text_width(f, fit)) / 2, y + f->h, fit, fg);
+			gfx_text_latin_metrics(f, (w - gfx_text_width(f, fit)) / 2, y + f->h, fit, fg);
 		}
 		return;
 	}
@@ -849,11 +849,11 @@ void ui_draw_hint(const char *text, bool toast)
 		rw = w - 2 * margin;
 	if (right[0]) {
 		gfx_text_fit(f, right, rw, fit, sizeof fit);
-		gfx_text(f, w - margin - gfx_text_width(f, fit), L->hint_y, fit, fg);
+		gfx_text_latin_metrics(f, w - margin - gfx_text_width(f, fit), L->hint_y, fit, fg);
 	}
 	if (left[0]) {
 		gfx_text_fit(f, left, w - 2 * margin - (right[0] ? rw + f->w : 0), fit, sizeof fit);
-		gfx_text(f, margin, L->hint_y, fit, fg);
+		gfx_text_latin_metrics(f, margin, L->hint_y, fit, fg);
 	}
 }
 
