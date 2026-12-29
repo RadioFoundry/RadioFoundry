@@ -1389,9 +1389,9 @@ void ui_quick_enter(void)
 	entry_cancel();
 }
 
-// The usual repeater offsets of rx's band, most common first (ARRL, IARU Region 1, RSGB, WIA and NZART band plans):
-// 2 m 600 kHz, then 1 MHz (some DMR repeaters, QST 2026-10); 1.25 m 1.6 MHz; 70 cm 5 MHz (the Americas, Japan,
-// Oceania, GMRS, land mobile), then 7.6 and 1.6 MHz (Europe). Others are typed as a TX frequency
+// The usual repeater offsets of rx's band, smallest first (ARRL, IARU Region 1, RSGB, WIA and NZART band plans):
+// 2 m 600 kHz, then 1 MHz (some DMR repeaters, QST 2026-10); 1.25 m 1.6 MHz; 70 cm 1.6, 5, and 7.6 MHz.
+// Other splits are typed as a TX frequency
 static uint8_t split_offsets(uint32_t rx, uint32_t *off)
 {
 	if (rx < 200000000u) {
@@ -1403,14 +1403,14 @@ static uint8_t split_offsets(uint32_t rx, uint32_t *off)
 		off[0] = 1600000u;
 		return 1;
 	}
-	off[0] = 5000000u;
-	off[1] = 7600000u;
-	off[2] = 1600000u;
+	off[0] = 1600000u;
+	off[1] = 5000000u;
+	off[2] = 7600000u;
 	return 3;
 }
 
-// The VFO's split (quick tile TX freq): Up / Down walk a line out from Off, the usual offsets most common first:
-// ... -7.6M, -5M, Off, +5M, +7.6M ..., stopping at the ends and skipping a TX outside RX's transmit band. A split not
+// The VFO's split (quick tile TX freq): Up / Down walk a line out from Off, the smallest offsets closest to Off:
+// -7.6M, -5M, -1.6M, Off, +1.6M, +5M, +7.6M, stopping at the ends and skipping a TX outside RX's transmit band. A split not
 // on the line (typed) goes to the first offset its way. Digits type a TX frequency into Home's entry digits (free
 // while quick settings are open), OK sets it
 static void split_step(int8_t dir)

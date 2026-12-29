@@ -300,16 +300,16 @@ In the VFO, **\***, **5** (**\***, **6** in the DMR VFO) is **TX freq** (the spl
 
 <img src="../ux/screens/160x120i5/quick_vfo_split.png" width="200" alt="Typing a TX frequency in TX freq">
 
-- **Up** and **Down** step through the band's usual offsets, at once. **Up** goes +, **Down** goes -, the most common
-  first, and stop at the last one:
+- **Up** and **Down** step through the band's usual offsets. From Off, **Up** selects positive offsets and **Down**
+  selects negative offsets. Both start with the smallest offset.
 
   | Band | Offsets |
   |---|---|
   | 2 m (below 200 MHz) | 600 kHz, then 1 MHz |
   | 1.25 m (200-300 MHz) | 1.6 MHz |
-  | 70 cm (above 300 MHz) | 5 MHz, then 7.6 MHz, then 1.6 MHz |
+  | 70 cm (above 300 MHz) | 1.6 MHz, then 5 MHz, then 7.6 MHz |
 
-  On 70 cm, **Up** from Off is +5M, again +7.6M, again +1.6M; **Down** from +5M goes back to Off, then -5M.
+  On 70 cm, **Up** from Off gives +1.6M, +5M, then +7.6M. **Down** from +1.6M returns to Off, then steps to -1.6M.
 - The bottom row says what the keys do ("Up/Dn +/-  0-9 TX freq") and, while you type, shows the whole TX frequency
   so far ("TX 147.02___").
 - Any other split (a custom one): type the TX frequency as you type a VFO frequency (**1 4 7 0 0** is 147.000) and
