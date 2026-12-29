@@ -424,6 +424,7 @@ typedef struct {
 	} phone;
 	uint32_t dial_end_ms;		// a request to a dialing gateway ended ungranted then (0: none): its late ask for the
 					// digits is no call from the line
+	uint8_t dial_kind;		// the Service_Kind of the last request to a dialing gateway, which its ask names
 #endif
 	struct {
 		t3_ax_state_t state;

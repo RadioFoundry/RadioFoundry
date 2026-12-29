@@ -1192,6 +1192,22 @@ static void test_private_call(void)
 		maints += sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
 	}
 	CHECK(ms.state == T3_CAMPED && maints == T3_N_MAINT, "the ceiling: %d P_MAINT, state %d", maints, ms.state);
+	// Its P_MAINT never gets a slot (no slot ticks, the slot still busy): back by T3_INACTIVE_MS after the ceiling
+	frames(&ms, 50);
+	CHECK(t3_ms_request(&ms, T, CALLER, false, false), "asked once more");
+	frames(&ms, 2);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW, "granted once more");
+	nsent = 0;
+	uint32_t t_max = T + T3_CALL_MAX_MS;
+	while (ms.state == T3_FOLLOW && (int32_t)(T - t_max) < (int32_t)(T3_INACTIVE_MS + 2000u)) {
+		T += 60;
+		t3_ms_idle(&ms, T, ms.call.slot);	// the slot's bursts go on, but no tick to send on
+		poll_all(&ms);
+	}
+	CHECK(ms.state == T3_CAMPED && nsent == 0 && (int32_t)(T - t_max) >= (int32_t)T3_INACTIVE_MS,
+	      "back unsent, %d ms past the ceiling", (int)(T - t_max));
+	frames(&ms, 20);
 
 	// Called: the TSCC checks we're there (OACSU), then grants; the called party also ends with P_MAINT. A TSCC on
 	// both slots (an Aloha on slot 2 too): the answer goes on the slot the C_AHOY came on
@@ -3547,6 +3563,36 @@ static void test_dial(void)
 	cfg.opts &= ~T3_OPT_ALLCALL;
 	frames(&ms, 20);
 
+	// Granted by the line's side when the last call left wasn't a telephone call: no call granted back, so the
+	// digits this request dials name it, not the number of an older telephone call
+	cfg.dial_n = t3_dial_pack("999", digits);
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "dialed 999");
+	t3_csbk_t a9 = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &a9);
+	frames(&ms, 1);
+	t3_csbk_t gb = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &gb);
+	CHECK(ms.state == T3_FOLLOW && ms.phone.n == 3 && ms.phone.bcd[0] == 0x99, "named 999, n %u", ms.phone.n);
+	t3_ms_end_call(&ms, T);
+	frames(&ms, 20);
+	// Asked again soon, other digits staged: granted back, the call left keeps its number
+	cfg.dial_n = t3_dial_pack("5551234", digits);
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "asked again");
+	rx(&ms, 1, &a9);
+	frames(&ms, 1);
+	rx(&ms, 1, &gb);
+	CHECK(ms.state == T3_FOLLOW && ms.phone.n == 3, "granted back: still 999, n %u", ms.phone.n);
+	t3_ms_end_call(&ms, T);
+	frames(&ms, (T3_CALL_MAX_MS + 2000) / 60);
+	// Past T3_CALL_MAX_MS: no longer the call left, named by this request's digits
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "asked much later");
+	rx(&ms, 1, &a9);
+	frames(&ms, 1);
+	rx(&ms, 1, &gb);
+	CHECK(ms.state == T3_FOLLOW && ms.phone.n == 7, "much later: 5551234, n %u", ms.phone.n);
+	t3_ms_end_call(&ms, T);
+	frames(&ms, 20);
+
 	// A call to another radio while it calls us: its grant is its call, not ours granted back
 	CHECK(t3_ms_request(&ms, T, CALLER, false, false), "a call to another radio");
 	t3_csbk_t x = grant(T3_OP_PV_GRANT, 895, 1, OWN, CALLER);
@@ -3642,6 +3688,12 @@ static void test_dial(void)
 	rx(&ms, 1, &cx);
 	frames(&ms, 20);
 	CHECK(ms.ring_src == 0, "the caller gave up");
+	// Another service's ask meanwhile (short data from the line) isn't the cancelled call's: answered
+	nsent = 0;
+	t3_csbk_t ud = ahoy(T3_SK_IND_UDT, false, OWN, T3_ID_PABXI);
+	rx(&ms, 1, &ud);
+	frames(&ms, 2);
+	CHECK(ms.dial_end_ms != 0 && nsent >= 1, "short data from the line in the late window: answered, %d sent", nsent);
 	frames(&ms, T3_REPEAT_MS / 60 + 2);
 	CHECK(ms.dial_end_ms == 0, "the late ask's window over: no stamp left to read as recent once the clock wraps");
 

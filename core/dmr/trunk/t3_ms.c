@@ -529,7 +529,7 @@ static void supl_sender(t3_ms_t *ms, uint32_t now, uint32_t src, uint32_t dst, b
 
 #if CONFIG_DMR_TRUNK_GW
 // A telephone call's number (ms->phone), once followed: granted back as it stands or moved, the one it had; asked for
-// by the radio, its digits; from the line, the caller's number that came with it, if any
+// by the radio (its grant from either party), its digits; from the line, the caller's number that came with it, if any
 static void phone_number(t3_ms_t *ms, bool keep)
 {
 	const t3_call_t *c = &ms->call;
@@ -542,7 +542,7 @@ static void phone_number(t3_ms_t *ms, bool keep)
 	}
 	ms->phone.gw = gw;
 	ms->phone.n = 0;
-	if (c->ours && ms->ax.state != T3_AX_IDLE && !ms->ax.answering && ms->ax.dial_n != 0 &&
+	if (ms->ax.state != T3_AX_IDLE && !ms->ax.answering && ms->ax.dial_n != 0 &&
 	    t3_ms_gw_aligned(ms->ax.dst) == t3_ms_gw_aligned(gw)) {
 		ms->phone.n = ms->ax.dial_n;
 		memcpy(ms->phone.bcd, ms->ax.dial, sizeof ms->phone.bcd);
@@ -669,7 +669,10 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	}
 	ms->ring_src = 0;
 #if CONFIG_DMR_TRUNK_GW
-	const bool back = answered && !ms->ax.answering;	// before follow: ax is still the request's
+	// Granted back: the telephone call the radio left last, lately (the site keeps one until hung up); an older
+	// number is no longer the call's
+	const bool back = answered && !ms->ax.answering && ms->cleared_ms != 0 && ms->cleared.phone &&
+			  !since(now, ms->cleared_ms, T3_CALL_MAX_MS);
 	const bool moved = follow(ms, now, p, &c, group);
 	phone_number(ms, back || moved);
 #else
@@ -863,6 +866,13 @@ static void resume_call(t3_ms_t *ms, uint32_t now)
 	tune(ms, now, &ms->call.chan, ms->call.slot, true);
 }
 
+// The Service_Kind a dialing gateway names when it asks for a request's digits (tables 6.41, 6.54); 0 for none
+static uint8_t ask_kind(t3_svc_t svc)
+{
+	return svc == T3_SVC_IND_VOICE ? T3_SK_IND_VOICE : svc == T3_SVC_SDATA ? T3_SK_IND_UDT :
+	       svc == T3_SVC_PDATA ? T3_SK_IND_DATA : 0u;
+}
+
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 {
 	t3_svc_t svc = ms->ax.svc;
@@ -963,6 +973,9 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	    ms->cfg->dial != NULL && ms->cfg->dial_n <= T3_DIAL_MAX) {
 		ms->ax.dial_n = ms->cfg->dial_n;
 		memcpy(ms->ax.dial, ms->cfg->dial, sizeof ms->ax.dial);
+	}
+	if (t3_dial_gw(dst) && svc != T3_SVC_CANCEL) {
+		ms->dial_kind = ask_kind(svc);	// a cancel keeps the kind of the request it cancels
 	}
 #endif
 }
@@ -1464,15 +1477,17 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 #if CONFIG_DMR_TRUNK_GW
 	// Its ask for our call's digits after that call ended (cancelled, timed out): late, not a call from the line, and
 	// nothing more to answer; also while that call is being cancelled (dial_end_ms is cleared once T3_REPEAT_MS on)
+	// That call's own service only: another (a voice call from the line after a cancelled text) is the line's
 	bool late = ms->ax.state == T3_AX_IDLE ? ms->dial_end_ms != 0 : ms->ax.svc == T3_SVC_CANCEL;
-	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
+	if (late && h->kind == ms->dial_kind && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) &&
+	    ms->ax.dst == h->src && !ms->ax.answering) {
 		return true;
 	}
 #endif
 	// Only while our own call to that gateway waits: otherwise a C_AHOY from it is a call from the line (its
 	// availability check, answered below), never to be swallowed here
 	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst) || ms->ax.dst != h->src || ms->ax.answering ||
-	    ms->ax.rejecting || (ms->ax.svc != T3_SVC_IND_VOICE && ms->ax.svc != T3_SVC_SDATA && ms->ax.svc != T3_SVC_PDATA) ||
+	    ms->ax.rejecting || h->kind != ask_kind(ms->ax.svc) ||
 	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED &&
 	     !(ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries > 0))) {	// a try the TSCC may have, waiting for the next
 		return false;
@@ -2923,6 +2938,14 @@ static uint32_t idle_limit(const t3_ms_t *ms)
 	return ms->talker == T3_TALKER_RADIO ? T3_IDLE_MAX_MS : 0;
 }
 
+// The call followed is due to be left, late by more: past its ceiling, or idles alone past their limit
+static bool leave_due(const t3_ms_t *ms, uint32_t now, uint32_t more)
+{
+	return (since(now, ms->call.start_ms, T3_CALL_MAX_MS + more) &&
+		!(ms->call.phone && ms->talker != T3_TALKER_NONE)) ||
+	       (ms->idle_ms != 0 && since(now, ms->idle_ms, idle_limit(ms) + more));
+}
+
 void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
@@ -3080,13 +3103,15 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		}
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS)) {
 			return_to_tscc(ms, now);	// nothing on the slot: the channel is gone, nobody to tell
-		} else if (!(ms->tx.count != 0 && ms->tx.then_return) &&	// not leaving already
-			   ((since(now, ms->call.start_ms, T3_CALL_MAX_MS) &&
-			     !(ms->call.phone && ms->talker != T3_TALKER_NONE)) ||
-			    (ms->idle_ms != 0 && since(now, ms->idle_ms, idle_limit(ms))))) {
+		} else if (leave_due(ms, now, 0)) {
 			// Past the ceiling (a telephone call once anyone talked lasts until hung up: the TS clears it; one
-			// nobody talked in yet ends by it, ringing or not), or idles alone past their limit
-			leave_call(ms, now);
+			// nobody talked in yet ends by it, ringing or not), or idles alone past their limit. Leaving already,
+			// its disconnect waits for a slot; one that gets none in T3_INACTIVE_MS more goes unsent
+			if (!(ms->tx.count != 0 && ms->tx.then_return)) {
+				leave_call(ms, now);
+			} else if (leave_due(ms, now, T3_INACTIVE_MS)) {
+				return_to_tscc(ms, now);
+			}
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;
 			t3_ms_end_call(ms, now);

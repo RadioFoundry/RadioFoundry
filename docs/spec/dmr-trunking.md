@@ -559,13 +559,13 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | Step | The radio |
 |---|---|
 | the request | individual (a talkgroup is refused), destination the gateway, Proxy Flag 0 for 1-20 digits, 1 for 21-44 (6.6.2.1.2); refused without digits |
-| C_AHOY from that gateway to the radio, the request's Service_Kind, Service_Kind_Flag 0 (a page, flag 1, is a call from the line, answered as such) | a C_UDTHU to the gateway, SF 1, BCD (B.3.3: the first digit in the high nibble, Pad Nibble per table B.3), in the slots that follow (tables 6.35, 6.41, 6.54); the request goes on |
+| C_AHOY from that gateway to the radio, the request's Service_Kind, Service_Kind_Flag 0 (a page, flag 1, or another Service_Kind is the line's, answered as such) | a C_UDTHU to the gateway, SF 1, BCD (B.3.3: the first digit in the high nibble, Pad Nibble per table B.3), in the slots that follow (tables 6.35, 6.41, 6.54); the request goes on |
 | C_AHOY from SDMI or SUPLI | as without a gateway: the message, the supplementary data |
 | C_UDTHD from a dialing gateway, SF 1, BCD, to the radio | the caller's number (CLI, table 6.33): kept in `cli`, answered C_ACKU Message_Accepted to the gateway when A is set |
 | the same to a talkgroup the radio listens to | kept, not answered |
-| C_AHOY from that gateway to the radio while the radio cancels its request to it, or for `T3_REPEAT_MS` after that request ended ungranted (cancelled, timed out) | the late ask for the digits (the call's Service_Kind, Service_Kind_Flag 0): no call from the line, unanswered. A page (Service_Kind_Flag 1) or a cancel from it is the line's, handled as ever |
+| C_AHOY from that gateway to the radio while the radio cancels its request to it, or for `T3_REPEAT_MS` after that request ended ungranted (cancelled, timed out) | the late ask for the digits (the call's Service_Kind, Service_Kind_Flag 0): no call from the line, unanswered. So the line's availability check for a call of that same service goes unanswered in that window. A page (Service_Kind_Flag 1), another Service_Kind or a cancel from it is the line's, handled as ever |
 | a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's |
-| PV_GRANT from the called gateway to the radio, while the request (an individual voice call to a dialing gateway, not a rejection) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. From another radio it is that radio's call (both called at once): the request waits for its own answer. Named as the call the radio had with that gateway, its own dial or the line's (`t3_ms_t.phone` kept) |
+| PV_GRANT from the called gateway to the radio, while the request (an individual voice call to a dialing gateway, not a rejection) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. From another radio it is that radio's call (both called at once): the request waits for its own answer. Named as the call the radio had with that gateway, its own dial or the line's (`t3_ms_t.phone` kept), when the call the radio left last was that telephone call and it left it within `T3_CALL_MAX_MS`; otherwise by the digits this request dials |
 
 Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused and a caller's number is
 dropped unanswered. Two places set the digits of the system in use: the debug link (DIAL,
@@ -873,7 +873,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | Hunt dwell | 700 ms | |
 | Settle after a retune | 60 ms: what is heard sooner belongs to the old channel | |
 | TV_Inactive | 2.5 s | 0-20 s |
-| Call ceiling | 300 s, then the call is left as for idles past their limit (`leave_call`); none for a telephone call once anyone talked in it (it lasts until hung up: the TS clears it) | |
+| Call ceiling | 300 s, then the call is left as for idles past their limit (`leave_call`); none for a telephone call once anyone talked in it (it lasts until hung up: the TS clears it). A disconnect that gets no slot to go out on in `T3_INACTIVE_MS` more is dropped and the radio returns (`leave_due`) | |
 | Re-grant hold | 2 s | |
 | MBC continuation gap | 130 ms: one TDMA frame, one lost | |
 | TRand_TC | 10 s | 2-60 s |
