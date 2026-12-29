@@ -441,7 +441,7 @@ static void test_am(void)
 	CHECK(chip.protocol_errors == 0);
 }
 
-// Set-up B's air band entry (bk4829_setup_dmr_b2f8, hardware-dm36.md 8.4): after the caller's 0x43 = 0x0048,
+// Board AM entry override (e.g. 0x4A before 0x13): after the caller's 0x43 = 0x0048,
 // 0x47 = 0x6740, 0x4A = 0x5450, 0x13 = 0x03FF in that order, no 0x48; leaving it gives back set-up B's own 0x13 / 0x4A.
 // The other set-up B variants have no entry (the boards refuse AM there) and keep the default order
 static void test_am_setup_b(void)
@@ -735,7 +735,7 @@ static void test_burst_tables(void)
 	CHECK(chip.n >= 2 && chip.log[0].reg == 0x30 && chip.log[0].val == 0);
 }
 
-// The AF level into the modem (0x48) in DMR, per set: 8 in bits 3:0 for the default set (BK4819_DMR_AF_LEVEL), the
+// The AF level into the modem (0x48) in DMR, per chip default: 8 in bits 3:0 for the BK4819 direct set, the
 // set-B tables' own words, and each set's FM word back on leaving DMR
 static void test_dmr_af_level(void)
 {

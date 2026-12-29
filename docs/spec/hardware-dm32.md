@@ -1251,7 +1251,7 @@ and 0x0C read back by hand, and air band AM.
 
 | | Classic section (set-up A, 8.2-8.8) | Newer section (set-up B) |
 |---|---|---|
-| RF chip, tables | BK4819 (0x4819), 8.2 | BK4829, the DM-1801 Pro's (`hardware-dm1801pro.md` 5), `bk4829_setup_dmr6943` |
+| RF chip, tables | BK4819 (0x4819), 8.2 | BK4829, the DM-1801 Pro's (`hardware-dm1801pro.md` 5), `dm32_bk4829_setup` |
 | 0x37 | 0x1D0F / 0x1D1F / 0x1F0F / 0x1F1F | 0x9D1F (bit 15 set) |
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |

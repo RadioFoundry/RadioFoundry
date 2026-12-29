@@ -111,7 +111,7 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
 #define C7_RF_MODE_AF_GAIN	(0xFFu << 16)	// HR_C7000 RF_MODE: AF receive gain
 // The classic section's DMR receive levels: the modem's AF receive gain 4.75 (default 2.375), with the FD6818's AF level
-// into the modem at 8 from its DMR table (BK4819_DMR_AF_LEVEL). Together they decoded out to 2.5 kHz off
+// into the modem at 8 from its DMR table (overrideable via DM32_DMR_AF_LEVEL). Together they decoded out to 2.5 kHz off
 // (hardware-dm32.md 8.10)
 #ifndef DM32_DMR_AF_RX_GAIN
 #define DM32_DMR_AF_RX_GAIN	0x4C

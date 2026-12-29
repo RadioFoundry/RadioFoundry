@@ -182,11 +182,11 @@ the SDR bench, whose own correction is good to about 0.5 ppm).
 3. The FD6818 to the TX frequency, idle, then TX state 0xC1FE (0xC1FA for a tone).
 4. DAC B powered, PTB3 and PTB0 high, DAC B ramped to the calibration's level: 180 steps of 2 us on a smoothstep curve.
 
-The voice doesn't use the RF chip's microphone input, on either chip. The microphone goes to the HR_C7000's codec (23 dB,
-DMR's gain), and its FM transmitter modulates the reference on MOD1, as DMR's 4FSK does (`fm_voice` in
-`boards/rt10/radio_rt10.c`). The chip's microphone stays off; its sub-audio and tone generator work as before. The
-microphone is muted under a tone burst, DTMF and the sub-audio's tail. `fm_tx_limit` is 5 at 12.5 kHz and 0x0F at
-25 kHz. Measured on the FD6818 (927.5 MHz, L):
+The voice doesn't use the RF chip's microphone input, on either chip. The microphone goes to the HR_C7000's codec
+(`FM_MIC_DB`, 11 dB, matching the other HR_C7000 radios), and its FM transmitter modulates the reference on MOD1, as
+DMR's 4FSK does (`fm_voice` in `boards/rt10/radio_rt10.c`). The chip's microphone stays off; its sub-audio and tone
+generator work as before. The microphone is muted under a tone burst, DTMF and the sub-audio's tail. `fm_tx_limit` is
+3 at 12.5 kHz and 8 at 25 kHz. Measured on the FD6818 (927.5 MHz, L):
 
 | Check | Deviation |
 | --- | --- |
@@ -194,10 +194,14 @@ microphone is muted under a tone burst, DTMF and the sub-audio's tail. `fm_tx_li
 | The same tone, HR_C7000 at 23 dB | 300 Hz at 12.5 kHz, 268 Hz at 25 kHz |
 | CTCSS 100.0 Hz with it | 342 Hz at 12.5 kHz, 684 Hz at 25 kHz |
 | DCS 023 normal and inverted, with the turn-off code | 257 Hz, decoded |
-| 1750 Hz burst | 1948 Hz |
+| 1750 Hz burst | 1948-2201 Hz |
+| Speech, 11 dB, limiter 0x0F (open), 12.5 kHz, no CTCSS | 4766 Hz max peak, 3538 Hz p90, 549 Hz voiced rms |
+| Speech, 15 dB, limiter 4, 12.5 kHz, no CTCSS | 2309 Hz max peak, 2029 Hz p90, 545 Hz voiced rms |
 
-23 dB is provisional and too hot for FM: speech peaked at 3.0-3.8 kHz on a 12.5 kHz channel, with some speaker
-feedback in it. The level still has to be set against clean speech; 11 and 15 dB are the next candidates.
+Per [modem-hrc7000.md](modem-hrc7000.md) 8.4 (ceiling = limiter x TX coef x ~12.9 Hz), the RT10 runs ~1.21x above the
+nominal rule (2309 Hz measured vs 1910 Hz nominal at limiter 4). Limiter 3 at 12.5 kHz targets ~1.7 kHz voice (~2.1 kHz
+with 342 Hz CTCSS, under 2.5 kHz) and limiter 8 at 25 kHz targets ~4.0 kHz voice (~4.7 kHz with 684 Hz CTCSS, under
+5 kHz); those final pairs remain to be confirmed with one clean speech capture per bandwidth.
 
 Key-down: the FD6818 back to receive, the key-down delay, the ramp down, DAC B 0, PTB0 and PTB3 low, DAC B powered
 down, 100 us, the receiver retuned, PTB4 high.
