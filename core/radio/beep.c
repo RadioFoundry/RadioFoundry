@@ -128,7 +128,9 @@ static uint8_t stall_polls;
 static uint8_t cb_lead;		// lead-in blocks played since the route turned on
 static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
 static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
+static bool route_end;		// beep_route_end, until the next beep
 static uint8_t mix_hold;	// blocks the voice stream keeps the speaker routed after the last mixed one
+static bool mix_up;		// what beep_mix returned last
 
 void beep_init(const hal_audio_t *audio)
 {
@@ -312,6 +314,7 @@ void beep_play(beep_t b, uint8_t level, bool shared)
 	}
 	req_pattern = (uint8_t)b;
 	req_level = level > 100 ? 100 : level;
+	STORE(route_end, false);
 	lead_target = lead_blocks();	// before the warm below: an amplifier only just powered still needs the lead
 	beep_warm(last_now);		// a beep is a sound: the amplifier stays up for the next one
 	STORE(req_seq, (uint8_t)(req_seq + 1));
@@ -569,15 +572,27 @@ bool beep_mix(int16_t *spk)
 {
 	uint8_t got = mix_block(spk);
 	echo_count(got == MIX_TONE);
+	bool up = true;
 	if (got != MIX_NONE) {
 		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
-		return true;
-	}
-	if (mix_hold != 0) {
+	} else if (mix_hold != 0 && !LOAD(route_end)) {
 		mix_hold--;		// as the own stream's hold: the route off drops the tail still queued
-		return true;
+	} else {
+		mix_hold = 0;
+		up = false;
 	}
-	return false;
+	STORE(mix_up, up);
+	return up;
+}
+
+bool beep_route_up(bool shared)
+{
+	return shared ? LOAD(mix_up) : own_stream && LOAD(cb_lead) != 0;
+}
+
+void beep_route_end(void)
+{
+	STORE(route_end, true);
 }
 
 bool beep_mic_echo(void)
@@ -608,7 +623,7 @@ void beep_audio_block(const int16_t *mic, int16_t *spk, void *ctx)
 		on = true;	// silence: the route settles before the tone
 	} else {
 		tone = tone_mix(spk);
-		on = tone || cb_idle < ROUTE_HOLD_BLOCKS;
+		on = tone || (cb_idle < ROUTE_HOLD_BLOCKS && !LOAD(route_end));
 	}
 	echo_count(tone);
 	if (!on) {

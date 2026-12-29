@@ -66,6 +66,14 @@ typedef struct {
 	// radio leaves it 0 unless its amplifier is slow too)
 	void (*speaker_warm)(bool on);
 	uint8_t speaker_hang_s;
+	// What the speaker does to the microphone as it goes quiet (ms): the route's switches and the amplifier going off.
+	// Not 0: after the talk permit before keying (not the FM start tone) the core closes the route at once, not at the
+	// end of its usual hold, and keys this long after, so the steps are over before the voice. 0: it keys with the
+	// route still up
+	uint8_t spk_off_ms;
+	// Optional: a digital transmission follows this tone (true), or is over or didn't come (false). A board whose
+	// microphone path switches for it does so now, and the step is over before the voice. Radio task
+	void (*tx_soon)(bool on);
 	// Optional: speaker audio other than silence is still queued or playing (a beep's tail in the driver's buffers).
 	// NULL: none is held past the block callback
 	bool (*spk_pending)(void);

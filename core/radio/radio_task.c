@@ -752,7 +752,7 @@ bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size)
 	*zone = shared_view.zone_index;
 	*pos = shared_view.zone_pos;
 	*size = shared_view.zone_size;
-	bool ready = shared_view.state != RS_TX && !shared_view.hotspot;	// radio_sm_request's busy
+	bool ready = shared_view.state != RS_TX && !shared_view.tx_hold && !shared_view.hotspot;	// radio_sm_request's busy
 	xSemaphoreGive(view_lock);
 	return ready;
 }

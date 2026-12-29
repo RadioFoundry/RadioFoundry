@@ -543,7 +543,7 @@ void hrc_audio_pcm_speaker(bool on)
 	gate_check();
 }
 
-const hal_audio_t hrc_audio_pcm = { HRC_AUDIO_PCM_OPS };
+const hal_audio_t hrc_audio_pcm = { HRC_AUDIO_PCM_OPS, .spk_off_ms = HRC_AUDIO_PCM_SPK_OFF_MS };
 
 void hrc_audio_pcm_stats(uint32_t *b, uint32_t *ov, uint32_t *un)
 {

@@ -52,7 +52,7 @@ export const ysfKind = {
 	contacts: false,
 	ownFreqs: true,
 	defaultTx: true,
-	recordFields: [],
+	recordFields: ["noBeep"],
 	flags: {},
 	newParams: () => ({ txDgid: 0, rxDgid: 0, txVw: false }),
 	decode: decodeChan,

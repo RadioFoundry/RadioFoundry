@@ -35,3 +35,5 @@ BOARD_INC  := boards/gd88/common
 # The bezel hides the 320x240 panel's right edge (not the small glass's: display_gd88.c). 5 px still cut the status
 # bar's % sign in half on the radio
 DISPLAY_INSET_RIGHT := 10
+# No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
+BOARD_BEEP_BEFORE_KEY := y

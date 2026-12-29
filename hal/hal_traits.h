@@ -66,6 +66,15 @@
 #define RFOUNDRY_NXDN_MODEM	1
 #endif
 
+// Beeps can't sound while the radio transmits (CAP_BEEP_NOT_ON_AIR, CAP_BEEP_NOT_IN_FM_TX): the talk permit and the FM
+// start tone wait before keying (docs/spec/radio-features.md 4.0)
+#ifndef RFOUNDRY_BEEP_BEFORE_KEY
+#define RFOUNDRY_BEEP_BEFORE_KEY	1
+#define RFOUNDRY_BEEP_ON_AIR		1	// the host tests have both kinds of board
+#else
+#define RFOUNDRY_BEEP_ON_AIR		(!RFOUNDRY_BEEP_BEFORE_KEY)
+#endif
+
 // The RF chip's receiver settles through the first half of a burst heard right after one of ours: the DMR engine slices
 // its first half again once the board sets hrc7000_t.rx_settles (docs/spec/modem-hrc7000.md 5.4)
 #ifndef RFOUNDRY_RX_SETTLES
