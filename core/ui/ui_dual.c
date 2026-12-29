@@ -360,6 +360,8 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
+	p->simplex = ui_tmp_ch.tx_hz == ui_tmp_ch.rx_hz;
+	p->cc = ui_tmp_ch.color_code & 0x0Fu;
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF) {
@@ -1457,14 +1459,23 @@ static const char *xband_word(uint8_t mode)
 		TR(VALUE_OFF, "Off");
 }
 
-// Off, on, tones only, off. It needs a channel on each side of 300 MHz, both FM (radio_sm.c xband_can)
+// Off, on, tones only, off. It needs a channel on each side of 300 MHz, both FM, or both DMR in direct mode with one color
+// code (radio_sm.c xband_can, xband_dmr_pair). DMR has no tones
 static void xband_next(void)
 {
 	const ui_dual_pane_t *p = dual()->pane;
 	uint8_t mode = (uint8_t)((ui_view()->xband_on + 1u) % RADIO_XBAND_MODES);
+	bool bands = (p[0].rx_hz < 300000000u) != (p[1].rx_hz < 300000000u);
+	bool dmr = ui_svc_xband_dmr() && p[0].mode == RADIO_MODE_DMR && p[1].mode == RADIO_MODE_DMR;
 
-	if (mode != RADIO_XBAND_OFF && (p[0].mode != RADIO_MODE_FM || p[1].mode != RADIO_MODE_FM ||
-	    (p[0].rx_hz < 300000000u) == (p[1].rx_hz < 300000000u))) {
+	if (dmr && mode == RADIO_XBAND_TONES) {
+		mode = RADIO_XBAND_OFF;
+	}
+	if (mode != RADIO_XBAND_OFF && dmr && !(bands && p[0].simplex && p[1].simplex && p[0].cc == p[1].cc)) {
+		ui_toast(TR(DUAL_TOAST_XBAND_DMR_NEEDS, "DMR: needs two bands, no offset, one color code"));
+		return;
+	}
+	if (mode != RADIO_XBAND_OFF && !dmr && (p[0].mode != RADIO_MODE_FM || p[1].mode != RADIO_MODE_FM || !bands)) {
 		ui_toast(TR(DUAL_TOAST_XBAND_NEEDS, "Needs A and B in FM on two bands"));
 		return;
 	}

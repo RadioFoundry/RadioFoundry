@@ -8853,6 +8853,261 @@ static void test_modem_voice_sfr(void)
 	board.rx2 = NULL;
 	board.dmr = &sim_modem;
 }
+
+#if CONFIG_CROSSBAND
+// Crossband repeat between two DMR channels (radio_sm.c XBAND_DMR): the runner between the two receivers, a call from
+// either side out on the other one, and the call stack back after each
+static bool x2_carrier, x2_down;
+static void x2_status(rx2_status_t *st)
+{
+	memset(st, 0, sizeof(*st));
+	st->up = !x2_down;
+	st->tuned = d2.on;
+	st->sense = !d2.duplex;		// it only senses a DMR channel, and has no reading while it is the modem's
+	st->active = x2_carrier && !d2.duplex;
+	st->noise = st->active ? 5 : 110;
+}
+static bool x2_relay(bool on) { CHECK(!on); return !on; }	// FM's: never asked for here
+
+static void x2_settle(void)	// both sides quiet, the last relay's transmitter off
+{
+	x2_carrier = false;
+	hw.st.carrier = false;
+	run(1500);
+	CHECK(!sm.xb_dmr && !sm.sfr_rpt && !sm.dmr_keyed && !d2.duplex && sm.dmr_running && sm.rx2_on && d2.on);
+	CHECK(d2_vf == HAL_VF_OFF && sm.view.xband == XBAND_IDLE && sm.view.state == RS_IDLE);
+	CHECK(hw.rx_hz == sm.view.ch.rx_hz && d2.t.rx_hz != hw.rx_hz);
+}
+
+// A call into the relay that runs: its voice goes out, one header ahead of it, terminators behind
+static void x2_call(uint32_t out_hz)
+{
+	unsigned air0 = sim.air_count, voice = 0, headers = 0, ends = 0;
+
+	hear_call(true, 201, 9991999, 2, 3, true);
+	for (unsigned i = air0; i < sim.air_count; i++) {
+		voice += sim.air[i].kind == DMR_BURST_VOICE;
+		headers += sim.air[i].kind == DMR_BURST_VOICE_LC_HEADER;
+		ends += sim.air[i].kind == DMR_BURST_TERMINATOR_LC;
+	}
+	run(600);
+	for (unsigned i = air0 + voice + headers + ends; i < sim.air_count; i++) {
+		voice += sim.air[i].kind == DMR_BURST_VOICE;
+		ends += sim.air[i].kind == DMR_BURST_TERMINATOR_LC;
+	}
+	CHECK(voice == 18 && headers == 1 && ends >= 1 && hw.tx_hz == out_hz);
+}
+
+static void test_modem_voice_xband(void)
+{
+	static hal_dmr_modem_t modem;
+	hal_rx2_t rx2 = d2_rx2;
+	const channel_t ch3 = chans[3];
+	const uint32_t V = 145500000, U = 438500000;
+
+	modem = sim_modem;
+	modem.voice_frames = d2_voice_frames;
+	modem.voice_ahead = 3;
+	modem.ms_sync_only = true;
+	rx2.status = x2_status;
+	rx2.relay = x2_relay;
+	board.dmr = &modem;
+	memset(&d2, 0, sizeof(d2));
+	dmr_start(false);
+	board.rx2 = &rx2;
+	CHECK(chans[4].tx_hz == chans[4].rx_hz && chans[4].rx_hz == U);
+	chans[3] = chans[4];
+	chans[3].rx_hz = chans[3].tx_hz = V;
+	used[3] = true;
+	const radio_dual_ref_t ref[2] = { { false, 0, 3 }, { false, 0, 2 } };	// A on 70 cm, B on 2 m
+	hw.st.carrier = false;
+	x2_carrier = false;
+	radio_req_dual(ref, 0);
+	run(200);
+	CHECK(sm.view.rx2 && d2.t.rx_hz == V && hw.rx_hz == U && sm.dmr_running);
+
+	// Off: a carrier on B is looked at, as ever
+	x2_carrier = true;
+	run(100);
+	CHECK(hw.rx_hz == V && !sm.sfr_rpt);
+	x2_carrier = false;
+	run(4000);
+	CHECK(hw.rx_hz == U);
+
+	req(RREQ_XBAND, 1);
+	x2_settle();
+	CHECK(sm.view.xband_on == 1 && sm.view.xband_count == 0);
+
+	// One reading is no carrier
+	x2_carrier = true;
+	run(RADIO_POLL_MS);
+	x2_carrier = false;
+	run(300);
+	CHECK(!sm.xb_dmr && sm.view.xband == XBAND_IDLE);
+
+	// B's call goes out on A, the selected one
+	x2_carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr && sm.sfr_rpt && sm.dmr_keyed && d2.duplex && d2_vf == HAL_VF_REPEAT && !sm.dmr_running);
+	CHECK(d2.t.rx_hz == V && hw.rx_hz == V && hw.tx_hz == U && !sim.tx_begins);
+	CHECK(sfr_runner.eng.cfg.otherFreq && sfr_runner.eng.cfg.inboundCC == 2 && sfr_runner.eng.cfg.outboundCC == 2);
+	x2_call(U);
+	CHECK(sm.view.xband_count == 1 && sm.view.dual_sel == 0 && sm.view.xband_end == XBAND_END_SOURCE);
+	x2_settle();
+
+	// A's call: the two swap, and it goes out on B
+	hw.st.carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr && d2.t.rx_hz == U && hw.rx_hz == U && hw.tx_hz == V && sm.view.dual_sel == 1);
+	hw.st.carrier = false;
+	x2_call(V);
+	CHECK(sm.view.xband_count == 2);
+	x2_settle();
+	CHECK(hw.rx_hz == V && d2.t.rx_hz == U);
+
+	// A carrier with no call for us in it: let go of after a second, and left alone until it is quiet
+	unsigned air = sim.air_count;
+	x2_carrier = true;
+	run(700);
+	CHECK(sm.xb_dmr);
+	run(600);
+	CHECK(!sm.xb_dmr && sm.view.xband_end == XBAND_END_REFUSED && sm.dmr_running);
+	run(5000);
+	CHECK(!sm.xb_dmr && sim.air_count == air && sm.view.xband_count == 2);
+	// ... while the other channel's calls go on
+	hw.st.carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr && hw.tx_hz == U);
+	x2_carrier = hw.st.carrier = false;
+	x2_call(U);
+	CHECK(sm.view.xband_count == 3);
+	x2_settle();
+
+	// The operator's PTT ends a relay and goes out on the selected channel by the call stack
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991999);
+	x2_carrier = true;
+	run(150);
+	burst_lc(lc, 2, false);
+	run(60);
+	CHECK(sm.xb_dmr && sm.view.dmr.sfr_busy);
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(!sm.xb_dmr && !sm.sfr_rpt && sm.dmr_running && sm.view.state == RS_TX && !d2.duplex);
+	run(500);
+	CHECK(sm.view.state == RS_TX && !sm.xb_dmr);
+	x2_carrier = false;
+	req(RREQ_PTT, 0);
+	run(1000);
+	x2_settle();
+
+	// Switched off, or the watch ended, in a relay
+	x2_carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr);
+	req(RREQ_XBAND, 0);
+	CHECK(!sm.xb_dmr && !sm.dmr_keyed && sm.dmr_running && !sm.view.xband_on);
+	x2_carrier = false;
+	run(4000);
+	req(RREQ_XBAND, 1);
+	x2_carrier = true;
+	run(300);
+	CHECK(sm.xb_dmr);
+	radio_req_dual(NULL, 0);
+	run(50);
+	CHECK(!sm.xb_dmr && !sm.sfr_rpt && !sm.dmr_keyed && sm.dmr_running && !d2.on && !sm.view.xband_on);
+	CHECK(hw.rx_hz == sm.view.ch.rx_hz);
+	x2_carrier = false;
+
+	// The second receiver gone in a relay: off the air before anything else is done with it
+	radio_req_dual(ref, 0);
+	run(100);
+	req(RREQ_XBAND, 1);
+	x2_settle();
+	x2_carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr && d2.duplex);
+	x2_down = true;
+	run(50);
+	CHECK(!sm.xb_dmr && !sm.sfr_rpt && !sm.dmr_keyed && !d2.duplex && sm.dmr_running);
+	x2_down = x2_carrier = false;
+	run(RADIO_RX2_RETRY_MS + 4000);
+	x2_settle();
+	radio_req_dual(NULL, 0);
+	run(50);
+
+	// TX inhibited in a relay: off the air, and not again
+	radio_req_dual(ref, 0);
+	run(100);
+	req(RREQ_XBAND, 1);
+	x2_settle();
+	x2_carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr);
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	run(100);
+	CHECK(!sm.xb_dmr && !sm.dmr_keyed && sm.dmr_running);
+	run(3000);
+	CHECK(!sm.xb_dmr && !sm.dmr_keyed);
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	x2_carrier = false;
+	x2_settle();
+
+	// The callsign: Morse in FM on the channel the relay sent on, and DMR again behind it
+	char name0[sizeof(sm.radio_name)];
+	memcpy(name0, sm.radio_name, sizeof(name0));
+	strcpy(sm.radio_name, "q0bis");
+	set.sfr_cwid = 1;
+	radio_sm_set_settings(&sm, &set, now);
+	run(6000);
+	CHECK(sm.view.xband_ids == 0);		// nothing sent yet
+	x2_carrier = true;
+	run(150);
+	x2_carrier = false;
+	x2_call(U);
+	for (int i = 0; i < 1000 && !sm.view.xband_id; i++) {
+		run(5);
+	}
+	CHECK(sm.view.xband_id && sm.board_mode == RADIO_MODE_FM && hw.tx_hz == U && !sm.dmr_running && sm.view.state == RS_TX);
+	for (int i = 0; i < 4000 && sm.view.xband_id; i++) {
+		run(5);
+	}
+	CHECK(sm.view.xband_ids == 1 && sm.board_mode == RADIO_MODE_DMR);
+	x2_settle();
+	set.sfr_cwid = 0;
+	radio_sm_set_settings(&sm, &set, now);
+	memcpy(sm.radio_name, name0, sizeof(name0));
+
+	// Not a pair it can repeat between: another color code, an offset, one band
+	for (int i = 0; i < 3; i++) {
+		radio_req_dual(NULL, 0);
+		chans[3].color_code = i == 0 ? 3 : 2;
+		chans[3].tx_hz = i == 1 ? V + 600000 : V;
+		if (i == 2) {
+			chans[3].rx_hz = chans[3].tx_hz = 439500000;
+		}
+		run(50);
+		radio_req_dual(ref, 0);
+		run(100);
+		req(RREQ_XBAND, 1);
+		run(500);
+		CHECK(sm.view.xband == XBAND_OFF);
+		x2_carrier = true;
+		run(1000);
+		CHECK(!sm.xb_dmr && !sm.dmr_keyed && !sm.sfr_rpt);
+		x2_carrier = false;
+		run(4000);
+	}
+	radio_req_dual(NULL, 0);
+	chans[3] = ch3;
+	board.rx2 = NULL;
+	board.dmr = &sim_modem;
+	run(100);
+}
+#endif
 #endif
 
 #if CONFIG_DMR_PRIVACY
@@ -18130,6 +18385,9 @@ int main(void)
 #endif
 #if CONFIG_SFR && CONFIG_DUAL_WATCH
 	test_modem_voice_sfr();
+#if CONFIG_CROSSBAND
+	test_modem_voice_xband();
+#endif
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

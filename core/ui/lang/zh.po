@@ -1645,6 +1645,11 @@ msgid "Tones only"
 msgstr "仅亚音"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_XBAND_DMR_NEEDS"
+msgid "DMR: needs two bands, no offset, one color code"
+msgstr "DMR：两个频段、无频差、同一色码"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_XBAND_NEEDS"
 msgid "Needs A and B in FM on two bands"
 msgstr "A和B须为不同频段的FM"

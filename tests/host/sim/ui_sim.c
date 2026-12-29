@@ -15,6 +15,7 @@
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
 //   wait:<ms>           time passes
 //   reboot              power off and on: the screens start over, the settings stay
+//   dualdmr:<n>         dual watch's channels in DMR: 1 A alone, 2 both, 3 both with two color codes
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
 //                       rxaend / rxbend its end
 //   tune:a|b            dual watch: the receiver moves to channel A or B (a call there holds it)
@@ -2437,6 +2438,7 @@ static bool sim_no_call;
 #if CONFIG_CROSSBAND
 // ... and one that can repeat between them
 bool ui_svc_xband_can(void) { return sim_receivers > 1; }
+bool ui_svc_xband_dmr(void) { return sim_receivers > 1; }
 bool ui_svc_xband_id_ok(void) { return !sim_no_call; }
 void ui_svc_xband(uint8_t mode)
 {
@@ -3836,6 +3838,17 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		return true;
 	}
+#if CONFIG_DUAL_WATCH
+	if (strcmp(t, "dualdmr") == 0 && arg != NULL) {	// dual watch's channels: 1 A alone DMR, 2 both, 3 with two color codes
+		ui_dual_pane_t *p = ui_st.dual.pane;
+		p[0].mode = RADIO_MODE_DMR;
+		p[1].mode = arg[0] == '1' ? RADIO_MODE_FM : RADIO_MODE_DMR;
+		p[0].simplex = p[1].simplex = true;
+		p[0].cc = 1;
+		p[1].cc = arg[0] == '3' ? 2 : 1;
+		return true;
+	}
+#endif
 	if (strcmp(t, "nocall") == 0) {	// the radio name holds no callsign
 		sim_no_call = true;
 		return true;

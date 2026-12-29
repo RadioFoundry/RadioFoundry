@@ -405,5 +405,10 @@ build of the same steps:
 The repeater's role itself, in the same place: ten calls of a test tone, 1128 voice frames, none lost; four text
 messages of 19 to 30 bursts, their text whole.
 
+**Crossband.** With side B on the other band it hears the talker all along, so only two of the steps remain: chip 0 to
+transmit at 3.5 ms, and off at 36.2 ms, once the PA's gate has ended the burst (35.8 ms). The PA's own times are those of
+any DMR transmission. A test build that left chip 0 on throughout repeated a call from 2 m to 70 cm at 1 W with every
+voice bit right (448 frames). The code here, which switches chip 0, and 70 cm to 2 m have not been on the air.
+
 Open: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
 registers: the role refuses there, and the channel is an ordinary one), calls longer than 15 s.

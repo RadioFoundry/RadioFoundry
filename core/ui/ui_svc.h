@@ -184,6 +184,7 @@ uint8_t ui_svc_receivers(void);
 // Crossband repeat in dual watch (CONFIG_CROSSBAND): whether this radio can, and its mode (radio_xband_mode_t; the view's
 // xband_on says the one in force)
 bool ui_svc_xband_can(void);
+bool ui_svc_xband_dmr(void);	// ... and between two DMR channels
 void ui_svc_xband(uint8_t mode);
 bool ui_svc_xband_id_ok(void);	// the radio name holds a callsign its ID can send
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can

@@ -238,7 +238,8 @@ to stations on the other. It needs a radio with two receivers, and a build with 
 > **It transmits by itself while it is on.** You are responsible for what it sends: use it only where your license allows
 > it, identify as your rules ask, and stay able to switch it off.
 
-1. Set up dual watch with an FM channel on each band, such as one on 2 m and one on 70 cm. If a channel is on a repeater, the radio
+1. Set up dual watch with an FM channel on each band, such as one on 2 m and one on 70 cm. On a radio that can, both may be
+   DMR channels instead ([below](#crossband-repeat-between-two-dmr-channels)). If a channel is on a repeater, the radio
    transmits on that repeater's input.
 2. Press **#**, then **6** (Crossband). Each press changes it: Off, On, Tones only.
 3. The top line of Home says **XBAND** while it is on.
@@ -260,4 +261,15 @@ first. No ID is sent when you switch crossband off.
 
 Keep the two handhelds apart, or use an earphone: next to each other, one's microphone hears the other's speaker, and the
 sound builds up.
+
+### Crossband repeat between two DMR channels
+
+The same menu, with a DMR channel on each band. The call goes out with the talker's own ID and talkgroup.
+
+- Both channels must have no offset (receive = transmit) and the same **color code**. The radio says so if they don't.
+- There is no Tones only: only calls with the color code are relayed.
+- The far side hears you about half a second later. Key up and wait a second before you talk: the first moment of a call
+  is lost while the radio switches over.
+- Calls with AES or ARC4 encryption are not relayed. Basic privacy is.
+- It doesn't work through a DMR repeater, only between radios in direct mode.
 

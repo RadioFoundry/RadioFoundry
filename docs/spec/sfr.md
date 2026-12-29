@@ -129,6 +129,8 @@ The runner assumes these of `hal_dmr_modem_t`; they are the open work for each r
    - checks what it hears itself, as well while it sends: no echo check, no hold for the PI header, no rebuilt headers;
    - may send the MS sync alone (`ms_sync_only`): the role's framing is then MS, whatever the channel says.
 
+   The same runner relays between two DMR channels in crossband repeat ([radio-features.md](radio-features.md) 2.3).
+
 Status per modem driver:
 
 | Driver | Radios | Items |
