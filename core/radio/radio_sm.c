@@ -10178,7 +10178,7 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 
 #if CONFIG_CROSSBAND
 // --- Crossband repeat (xband.h decides) ---
-// It needs dual watch with both receivers on, one channel on each side of 300 MHz, both FM or both DMR. An FM relay is a PTT
+// It needs dual watch with both receivers on, and both channels FM, one on each side of 300 MHz, or both DMR. An FM relay is a PTT
 // on the selected channel, with all of its checks and its time-out, fed by the second receiver (hal_rx2_t.relay). A DMR
 // one is the single frequency repeater's runner between the two channels (sfr_run, hal_rx2_t.duplex). What the selected
 // channel hears is relayed after the two swap: the selection moves to the channel that transmits, and stays.
@@ -10207,6 +10207,12 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 #define XBAND_DMR_SETTLE_MS	60u
 #define XBAND_DMR_GUARD_MS	300u	// both channels are direct mode: no repeater holds one up behind us
 #define XBAND_DMR_CLEAR_MS	500u
+// On one band the bursts take turns (hal_rx2_t.duplex), so the two may be as close as two channels are. A strong station is
+// then heard on the other channel as well: of two carriers one this much weaker is no call of its own
+#define XBAND_DMR_APART_HZ	12500u
+#define XBAND_DMR_GHOST_DB	15
+
+static bool xband_split(uint32_t a_hz, uint32_t b_hz) { return (a_hz < XBAND_SPLIT_HZ) != (b_hz < XBAND_SPLIT_HZ); }
 
 static void xband_publish(radio_sm_t *sm)
 {
@@ -10237,8 +10243,9 @@ static void xband_id_tone(radio_sm_t *sm, bool down)
 static bool xband_dmr_pair(const radio_sm_t *sm)
 {
 	const channel_t *ch = &sm->view.ch;
+	uint32_t apart = ch->rx_hz > sm->rx2_hz ? ch->rx_hz - sm->rx2_hz : sm->rx2_hz - ch->rx_hz;
 
-	return ch->mode == RADIO_MODE_DMR && ch->tx_hz == ch->rx_hz && sm->rx2_dmr && sm->rx2_simplex && (ch->color_code & 0x0Fu) == sm->rx2_cc &&
+	return ch->mode == RADIO_MODE_DMR && ch->tx_hz == ch->rx_hz && apart >= XBAND_DMR_APART_HZ && sm->rx2_dmr && sm->rx2_simplex && (ch->color_code & 0x0Fu) == sm->rx2_cc &&
 	       board.rx2->duplex != NULL && board.dmr != NULL && board.dmr->voice_ahead != 0 && !sm->dmr_killed;
 }
 
@@ -10248,7 +10255,7 @@ static bool xband_dmr_begin(radio_sm_t *sm, uint32_t now_ms)
 	uint32_t tot_s = sm->view.tot_s != 0 && sm->view.tot_s < XBAND_TOT_S ? sm->view.tot_s : XBAND_TOT_S;
 	const sfrConfig_t sc = {
 		.role = SFR_ROLE_RPT_STANDARD, .framing = SFR_FRAMING_MS, .inboundCC = sm->rx2_cc, .outboundCC = sm->rx2_cc,
-		.otherFreq = true, .hangMs = XBAND_DMR_HANG_MS, .totMs = tot_s * 1000u,
+		.otherBand = xband_split(sm->view.ch.tx_hz, sm->rx2_hz), .hangMs = XBAND_DMR_HANG_MS, .totMs = tot_s * 1000u,
 	};
 
 	if (tx_check(sm) != TXDENY_NONE) {
@@ -10282,7 +10289,7 @@ static void xband_dmr_end(radio_sm_t *sm, uint32_t now_ms)
 }
 
 // What each channel hears. Relaying: a call the runner has, and at first the time it is given to find one
-static void xband_dmr_heard(radio_sm_t *sm, bool main_carrier, bool other_carrier, bool heard[2], uint32_t now_ms)
+static void xband_dmr_heard(radio_sm_t *sm, const radio_status_t *main_st, const rx2_status_t *other, bool heard[2], uint32_t now_ms)
 {
 	if (sm->xb_dmr) {
 		if (sm->view.dmr.sfr_busy || sm->view.dmr.sfr_keyed) {
@@ -10297,15 +10304,29 @@ static void xband_dmr_heard(radio_sm_t *sm, bool main_carrier, bool other_carrie
 		heard[sm->xb.src ^ 1u] = false;
 		return;
 	}
-	const bool carrier[2] = { sm->dual_sel == 0 ? main_carrier : other_carrier, sm->dual_sel == 0 ? other_carrier : main_carrier };
+	const uint8_t sel = sm->dual_sel;
+	bool carrier[2];
+	int16_t dbm[2];
+	carrier[sel] = main_st->carrier;
+	carrier[!sel] = other->active;
+	dbm[sel] = main_st->rssi_dbm;
+	dbm[!sel] = other->rssi_dbm;
 	for (uint8_t i = 0; i < 2; i++) {
 		if (carrier[i]) {
+			if ((sm->xb_seen >> i & 1u) == 0 || dbm[i] > sm->xb_dbm[i]) {
+				sm->xb_dbm[i] = dbm[i];		// its strongest: a reading may fall on a burst's edge
+			}
 			sm->xb_seen |= (uint8_t)(1u << i);
 			sm->xb_seen_ms[i] = now_ms;
 		} else if (now_ms - sm->xb_seen_ms[i] > XBAND_DMR_HOLD_MS) {
 			sm->xb_seen &= (uint8_t)~(1u << i);
 		}
 		heard[i] = (sm->xb_seen >> i & 1u) != 0;
+	}
+	// Not against one that was given up on: that is no call, and would keep the other channel's from going out
+	if (heard[0] && heard[1] && !sm->xb.ch[0].locked && !sm->xb.ch[1].locked) {
+		heard[0] = sm->xb_dbm[1] - sm->xb_dbm[0] < XBAND_DMR_GHOST_DB;
+		heard[1] = sm->xb_dbm[0] - sm->xb_dbm[1] < XBAND_DMR_GHOST_DB;
 	}
 }
 #endif
@@ -10483,8 +10504,8 @@ static bool xband_can(const radio_sm_t *sm, const rx2_status_t *st)
 #endif
 	return dual_running(sm) && sm->rx2_on && st->up && st->tuned && (dmr || !st->sense) && !sm->hotspot &&
 	       (dmr || sm->view.ch.mode == RADIO_MODE_FM) && !sm->view.monitor && !sm->view.am && !sm->view.bcast &&
-	       sm->dual_at == sm->dual_sel && (sm->view.ch.rx_hz < XBAND_SPLIT_HZ) != (sm->rx2_hz < XBAND_SPLIT_HZ) &&
-	       (sm->view.ch.tx_hz < XBAND_SPLIT_HZ) == (sm->view.ch.rx_hz < XBAND_SPLIT_HZ);
+	       sm->dual_at == sm->dual_sel &&
+	       (dmr || (xband_split(sm->view.ch.rx_hz, sm->rx2_hz) && !xband_split(sm->view.ch.tx_hz, sm->view.ch.rx_hz)));
 }
 
 static bool xband_key(radio_sm_t *sm, uint32_t now_ms)
@@ -10581,7 +10602,7 @@ static void xband_service(radio_sm_t *sm, const radio_status_t *main_st, uint32_
 	strong[!sm->dual_sel] = st.noise < strong_below;
 #if XBAND_DMR
 	if (dmr) {			// no tones, and nothing goes out by a weak signal that isn't a call: any carrier will do
-		xband_dmr_heard(sm, main_st->carrier, st.active, heard, now_ms);
+		xband_dmr_heard(sm, main_st, &st, heard, now_ms);
 		strong[0] = strong[1] = true;
 	}
 	if (sm->xb_dmr && !sm->xb_call) {

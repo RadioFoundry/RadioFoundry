@@ -455,6 +455,7 @@ typedef struct {
 	bool xb_call;			// ... and has heard a call
 	uint8_t xb_seen;		// DMR, listening: bit i, channel i had a carrier at xb_seen_ms[i]
 	uint32_t xb_seen_ms[2];
+	int16_t xb_dbm[2];	// ... and how strong at most
 	bool rx2_simplex;		// the second receiver's channel sends on the frequency it hears
 	bool rx2_dmr;			// ... it is DMR, with this color code
 	uint8_t rx2_cc;

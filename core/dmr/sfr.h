@@ -82,7 +82,7 @@ typedef struct
 	uint8_t  inboundSlot;		// 0: TS1, 1: TS2; the outbound slot is the other one
 	uint8_t  inboundCC;			// what the radios send with (the channel's color code)
 	uint8_t  outboundCC;		// what the repeat goes out with
-	bool     otherFreq;			// the outbound goes out on another frequency (crossband repeat): on its own slot clock
+	bool     otherBand;			// the outbound goes out on another band (crossband repeat), heard on through: on its own slot clock
 	uint16_t hangMs;			// idle bursts after the last traffic, so the radios stay aligned to the slots
 	uint32_t totMs;				// longest inbound call repeated
 } sfrConfig_t;

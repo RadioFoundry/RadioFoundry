@@ -239,7 +239,7 @@ to stations on the other. It needs a radio with two receivers, and a build with 
 > it, identify as your rules ask, and stay able to switch it off.
 
 1. Set up dual watch with an FM channel on each band, such as one on 2 m and one on 70 cm. On a radio that can, both may be
-   DMR channels instead ([below](#crossband-repeat-between-two-dmr-channels)). If a channel is on a repeater, the radio
+   DMR channels instead, on one band or two ([below](#crossband-repeat-between-two-dmr-channels)). If a channel is on a repeater, the radio
    transmits on that repeater's input.
 2. Press **#**, then **6** (Crossband). Each press changes it: Off, On, Tones only.
 3. The top line of Home says **XBAND** while it is on.
@@ -264,7 +264,7 @@ sound builds up.
 
 ### Crossband repeat between two DMR channels
 
-The same menu, with a DMR channel on each band. The call goes out with the talker's own ID and talkgroup.
+The same menu, with two DMR channels. They may be on two bands or on the same one. The call goes out with the talker's own ID and talkgroup.
 
 - Both channels must have no offset (receive = transmit) and the same **color code**. The radio says so if they don't.
 - There is no Tones only: only calls with the color code are relayed.

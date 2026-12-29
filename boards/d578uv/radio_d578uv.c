@@ -287,10 +287,10 @@ static bool a_kept;
 static struct { uint32_t hz; radio_bw_t bw; bool digital; subtone_t tone; int16_t trim; } a_set;
 static bool transmitting;
 // A DMR repeater (hal_rx2_t.duplex): the baseband goes on hearing side B through our own transmission, between its
-// bursts on one frequency, all along on the other band (duplex_frame.h). What is switched for it is known for the WX4818N class alone
+// bursts on one band, all along on the other (duplex_frame.h). What is switched for it is known for the WX4818N class alone
 #define DUPLEX			(CONFIG_SFR && CONFIG_DUAL_WATCH && D578UV_RF_WX)
 #if DUPLEX
-static bool duplex_next;		// the next DMR transmission on side B's frequency, or on the other band, runs so
+static bool duplex_next;		// the next DMR transmission runs so
 static bool duplexing;			// one does
 static volatile uint32_t frame_rise_us;	// hal_micros() at the last rise of the baseband's burst line in it
 static volatile bool frame_seen;	// ... which was not long ago (fan_poll)
@@ -1432,7 +1432,7 @@ static void frame_init(void)
 // Keyed, before the burst line counts: chip 0 is set up and rests until the first burst
 static void frame_begin(uint32_t hz)
 {
-	frame.cross = hz != b_hz;
+	frame.cross = (hz >= UHF_FROM_HZ) != (b_hz >= UHF_FROM_HZ);
 	frame_b_out = (uint8_t)__builtin_ctz(b_hz >= UHF_FROM_HZ ? GPIO_BAND_B_UHF : GPIO_BAND_B_VHF);
 	frame_seen = false;
 	frame.late_us = 0;
@@ -2201,7 +2201,7 @@ static void b_audio_on(bool on)
 }
 
 #if DUPLEX
-// The core has side B and the main receiver on the same DMR channel, so the baseband hears side B (src_b, rx_setup)
+// The core has side B and the main receiver on DMR, so the baseband hears side B (src_b, rx_setup)
 static bool b_duplex(bool on)
 {
 	duplex_next = on && src_b && IS_WX(0) && IS_WX(1);
@@ -2749,7 +2749,7 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
 	chips_off();
 #if DUPLEX
-	duplexing = duplex_next && src_b && (hz == b_hz || (hz >= UHF_FROM_HZ) != (b_hz >= UHF_FROM_HZ));
+	duplexing = duplex_next && src_b;
 	duplex_fan = fan_hot;
 #endif
 	if (!DUPLEXING) {

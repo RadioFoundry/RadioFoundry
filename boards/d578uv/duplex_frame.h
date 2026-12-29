@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D578UV DMR repeater: what is switched within each 60 ms frame, so side B hears the talker between the bursts chip 0
-// sends on the same frequency. With side B on the other band (crossband repeat) it hears all along: chip 0 alone is
+// sends on the same band, on the same frequency or another one. With side B on the other band (crossband repeat) it hears all along: chip 0 alone is
 // switched, off the air between its bursts. Pure, so the host tests check it; radio_d578uv.c runs it from a one-shot
 // timer, beside the PA's own gate (pa_gate.h).
 //

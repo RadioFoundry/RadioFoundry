@@ -1644,8 +1644,8 @@ msgstr "Solo con tono"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_XBAND_DMR_NEEDS"
-msgid "DMR: needs two bands, no offset, one color code"
-msgstr "DMR: due bande, nessun offset, un color code"
+msgid "DMR: needs two frequencies, no offset, one color code"
+msgstr "DMR: due frequenze, nessun offset, un color code"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_XBAND_NEEDS"

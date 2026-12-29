@@ -8858,6 +8858,7 @@ static void test_modem_voice_sfr(void)
 // Crossband repeat between two DMR channels (radio_sm.c XBAND_DMR): the runner between the two receivers, a call from
 // either side out on the other one, and the call stack back after each
 static bool x2_carrier, x2_down;
+static int16_t x2_dbm;
 static void x2_status(rx2_status_t *st)
 {
 	memset(st, 0, sizeof(*st));
@@ -8866,6 +8867,7 @@ static void x2_status(rx2_status_t *st)
 	st->sense = !d2.duplex;		// it only senses a DMR channel, and has no reading while it is the modem's
 	st->active = x2_carrier && !d2.duplex;
 	st->noise = st->active ? 5 : 110;
+	st->rssi_dbm = st->active ? x2_dbm : -130;
 }
 static bool x2_relay(bool on) { CHECK(!on); return !on; }	// FM's: never asked for here
 
@@ -8950,7 +8952,7 @@ static void test_modem_voice_xband(void)
 	run(150);
 	CHECK(sm.xb_dmr && sm.sfr_rpt && sm.dmr_keyed && d2.duplex && d2_vf == HAL_VF_REPEAT && !sm.dmr_running);
 	CHECK(d2.t.rx_hz == V && hw.rx_hz == V && hw.tx_hz == U && !sim.tx_begins);
-	CHECK(sfr_runner.eng.cfg.otherFreq && sfr_runner.eng.cfg.inboundCC == 2 && sfr_runner.eng.cfg.outboundCC == 2);
+	CHECK(sfr_runner.eng.cfg.otherBand && sfr_runner.eng.cfg.inboundCC == 2 && sfr_runner.eng.cfg.outboundCC == 2);
 	x2_call(U);
 	CHECK(sm.view.xband_count == 1 && sm.view.dual_sel == 0 && sm.view.xband_end == XBAND_END_SOURCE);
 	x2_settle();
@@ -9081,13 +9083,56 @@ static void test_modem_voice_xband(void)
 	radio_sm_set_settings(&sm, &set, now);
 	memcpy(sm.radio_name, name0, sizeof(name0));
 
-	// Not a pair it can repeat between: another color code, an offset, one band
+	// Both on one band: the bursts take turns with the talker's, whichever side they come from
+	const int16_t dbm0 = hw.st.rssi_dbm;
+	const uint32_t U2 = 439500000;
+	radio_req_dual(NULL, 0);
+	chans[3].rx_hz = chans[3].tx_hz = U2;
+	run(50);
+	radio_req_dual(ref, 0);
+	run(100);
+	req(RREQ_XBAND, 1);
+	x2_settle();
+	unsigned count = sm.view.xband_count;
+	x2_carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr && d2.duplex && d2.t.rx_hz == U2 && hw.tx_hz == U && !sfr_runner.eng.cfg.otherBand);
+	x2_call(U);
+	x2_settle();
+	hw.st.carrier = true;
+	run(150);
+	CHECK(sm.xb_dmr && d2.t.rx_hz == U && hw.tx_hz == U2 && sm.view.dual_sel == 1 && !sfr_runner.eng.cfg.otherBand);
+	hw.st.carrier = false;
+	x2_call(U2);
+	CHECK(sm.view.xband_count == count + 2);
+	x2_settle();
+	// A strong station is heard on the other channel too, there first and weaker: the relay takes the one it is on
+	for (int side = 0; side < 2; side++) {
+		uint8_t sel = sm.view.dual_sel;		// on side 0 it is the other receiver's, on side 1 the main one's
+
+		x2_dbm = side == 0 ? -40 : -70;
+		hw.st.rssi_dbm = side == 0 ? -70 : -40;
+		x2_carrier = side != 0;
+		hw.st.carrier = side == 0;
+		run(RADIO_POLL_MS);
+		x2_carrier = hw.st.carrier = true;
+		run(150);
+		CHECK(sm.xb_dmr && sm.xb.src == (side == 0 ? !sel : sel));
+		x2_carrier = hw.st.carrier = false;
+		x2_call(sm.view.ch.tx_hz);
+		x2_settle();
+	}
+	x2_dbm = 0;
+	hw.st.rssi_dbm = dbm0;
+
+	// Not a pair it can repeat between: another color code, an offset, less than a channel apart
 	for (int i = 0; i < 3; i++) {
 		radio_req_dual(NULL, 0);
 		chans[3].color_code = i == 0 ? 3 : 2;
+		chans[3].rx_hz = V;
 		chans[3].tx_hz = i == 1 ? V + 600000 : V;
 		if (i == 2) {
-			chans[3].rx_hz = chans[3].tx_hz = 439500000;
+			chans[3].rx_hz = chans[3].tx_hz = U + 6250;
 		}
 		run(50);
 		radio_req_dual(ref, 0);

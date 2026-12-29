@@ -198,7 +198,7 @@ Between two DMR channels it needs `hal_rx2_t.duplex` and a modem that receives w
 
 | Rule | Behavior |
 |---|---|
-| Where | Dual watch on, both channels FM or both DMR, one on each side of 300 MHz, both receivers up. Otherwise it waits (`xband.state` 0) |
+| Where | Dual watch on, both channels FM, one on each side of 300 MHz, or both DMR, on one band or two, both receivers up. Otherwise it waits (`xband.state` 0) |
 | Modes | Off, On, Tones only: then only a channel with an RX tone is relayed, so a stray signal keys nothing. RAM only: off at power-on, and when dual watch ends |
 | Keying | A relay is a PTT on the selected channel: its power, TX tone, transmit checks and time-out (180 s at most) hold. A call on the selected channel is relayed after the two receivers swap channels, and the selection stays there |
 | Start | A signal 8 dB under the noise reading that opens the squelch: after 150 ms. A weaker one: after 1 s |
@@ -216,12 +216,13 @@ talkgroup. What differs from FM:
 
 | Rule | Behavior |
 |---|---|
-| Channels | Both in direct mode (no offset) with the same color code: the modem has one color code for both ways. Not trunked. A repeater's channel is not possible: its slots would have to be kept |
+| Channels | On two bands or on one, 12.5 kHz apart at least. Both in direct mode (no offset) with the same color code: the modem has one color code for both ways. Not trunked. A repeater's channel is not possible: its slots would have to be kept |
 | Modes | Off and On. DMR has no tones; the color code does that job, so Tones only is On |
 | Start | A carrier for 80 ms, not a call decoded: nothing is sent before there is one, and the sooner the runner listens, the less of the call is lost: 0.24 or 0.6 s of its voice, measured, by which superframe the modem finds first. The dual watch's looks (2.2) don't run meanwhile |
 | No call in it | Another color code, or no DMR: given up after 1 s, and that channel waits until it has been quiet for 0.5 s |
 | End | After the call and its two terminators. The other channel is heard again at once; the one just sent on after 0.3 s. A call that starts while the last one is still being sent is taken up after it: one 0.3 s behind it on the same channel lost its first 1.7 s |
-| Slot timing | The modem's own clock (`sfrConfig_t.otherFreq`): there is no talker to fit between |
+| Slot timing | On two bands the modem's own clock (`sfrConfig_t.otherBand`): there is no talker to fit between. On one band our bursts go between the talker's, as the single frequency repeater's do (`hal_rx2_t.duplex`): the second receiver doesn't have to hear a weak station through our own transmitter |
+| Both channels hear something | The one heard first, as with FM. But a strong station is heard on a near channel too: a carrier 15 dB weaker than the other one's counts for nothing, unless the stronger one was given up on |
 | Not repeated | A call encrypted frame by frame (AES, ARC4), as with the single frequency repeater |
 | Text and data | Repeated as the single frequency repeater does. An answer from the far side comes after the relay has ended, so a confirmed message may be sent more than once |
 | Callsign ID | In FM on the DMR channel's frequency, as the single frequency repeater's |

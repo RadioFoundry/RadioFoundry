@@ -472,7 +472,7 @@ static void begin(uint32_t phase, uint16_t hang_ms)
 	sct_dmr_init(&port);
 	sfrConfigBuild(&cs, 1, 0, &cfg);
 	cfg.hangMs = hang_ms;
-	cfg.otherFreq = other_freq;
+	cfg.otherBand = other_freq;
 	m->voice_frames(HAL_VF_REPEAT);
 	CHECK(m->start(&mc, on_event, NULL));
 	m->rx_lock_slot(0);
