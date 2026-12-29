@@ -402,8 +402,8 @@ build of the same steps:
 | Three calls of speech | 1170 voice frames: none lost, no bit wrong | 1170 voice frames: none lost, 140 bits corrected |
 | Our own bursts on the air | bit for bit, full level to the last symbol | the same |
 
-The repeater's role itself, in the same place: ten calls of a test tone, 1128 voice frames, none lost; four text
+The repeater's role itself, in the same place: sixteen calls of up to a minute, 6048 voice frames, none lost; six text
 messages of 19 to 30 bursts, their text whole.
 
 Open: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
-registers: the role refuses there, and the channel is an ordinary one), calls longer than 15 s.
+registers: the role refuses there, and the channel is an ordinary one), calls longer than a minute.
