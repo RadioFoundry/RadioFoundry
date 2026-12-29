@@ -220,7 +220,7 @@ talkgroup. What differs from FM:
 | Modes | Off and On. DMR has no tones; the color code does that job, so Tones only is On |
 | Start | A carrier for 80 ms, not a call decoded: nothing is sent before there is one, and the sooner the runner listens, the less of the call is lost: 0.24 or 0.6 s of its voice, measured, by which superframe the modem finds first. The dual watch's looks (2.2) don't run meanwhile |
 | No call in it | Another color code, or no DMR: given up after 1 s, and that channel waits until it has been quiet for 0.5 s |
-| End | After the call and its two terminators. The other channel is heard again at once; the one just sent on after 0.3 s. A call that starts while the last one is still being sent is taken up after it: one 0.3 s behind it on the same channel lost its first 1.7 s |
+| End | After the call and its two terminators. The other channel is heard again at once; the one just sent on after 0.3 s. A call that starts while the last one is still being sent is taken up after it: one 0.3 s behind it on the same channel lost its first 1.7 s, an answer from the other channel after 0.2 s its first 1.3 s. An answer after about a second loses the usual 0.6 s |
 | Slot timing | The modem's own clock (`sfrConfig_t.otherFreq`): there is no talker to fit between |
 | Not repeated | A call encrypted frame by frame (AES, ARC4), as with the single frequency repeater |
 | Text and data | Repeated as the single frequency repeater does. An answer from the far side comes after the relay has ended, so a confirmed message may be sent more than once |
