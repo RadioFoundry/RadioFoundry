@@ -78,6 +78,26 @@ deviation (info feature `dev_scale`) or bring the radio near -100 dBm (`power_db
 which skips when the bench can't bring the radio near -75 or -55 dBm (coupled too loosely). Run only the smoke with
 `-m audio_smoke`.
 
+### Mid-call tuning
+
+`test_midcall.py` tunes the radio while calls are running. It isn't part of the default bench pass: its tests skip
+without `--midcall`.
+
+| Change | Run | On |
+|---|---|---|
+| DMR receive, channel changes or digital monitor | `-k "repeater or monitor"` | one radio for each DMR chip the change affects |
+| Receive of another mode | `-k` with that mode (`p25`, `nxdn`, `ysf`), and `modes` | one radio for each receiver the change affects |
+| A rework of a receiver, or a release | all of it | every radio with DMR the change or the release covers |
+| Anything else | none | |
+
+```
+python3 -m pytest tests/hil/test_midcall.py -v -rs -s --midcall -k "repeater or monitor" --allow-rf \
+    --allow-codeplug-write --bench-api HOST --dmr-freq MHZ --tune-a-mhz MHZ --tune-b-mhz MHZ
+```
+
+`--midcall 5` runs everything five times over, to look for a fault that comes and goes. To cover a new behavior, add a
+step to a run in `midcall.py`, not a test: a step costs three seconds, a test a keying and its setup.
+
 ### Opt-in flags
 
 | Flag | Allows |
@@ -89,6 +109,7 @@ which skips when the bench can't bring the radio near -75 or -55 dBm (coupled to
 | `--allow-service-stop` | accepted and ignored: a bench board stops nothing |
 | `--allow-codeplug-write` | tests that write the codeplug (marker `codeplug_write`): they edit only the [HIL zone](#the-hil-zone)'s entries and the scratch entries `hil_zone.py` names, and take the edit back afterwards (`Radio.hil_edit`). No codeplug is saved to a file. The ID database tests (`test_iddb.py`) replace the radio's DMR ID database with the test ID list and leave it there |
 | `--allow-reboot` | tests that restart the radio (marker `reboot`) through the debug link's REBOOT (mode 0) |
+| `--midcall [TIMES]` | the tests that tune the radio during calls ([Mid-call tuning](#mid-call-tuning)), TIMES over (default once) |
 | `--manual` | tests that ask a person at the radio to do something (marker `manual`; run with `-s` to see the prompts), e.g. turn the channel knob |
 | `--keep-codeplug` | turns the [HIL zone](#the-hil-zone) off: a run without it writes the zone, a run with it writes nothing to the codeplug at the start, and the tests about stored channels skip (`opt_in`) |
 
@@ -121,6 +142,7 @@ skips (kind `opt_in`) and names the three ways to give it. `tests/hil/hil_config
 | `--p25-site-mhz` | the control channel of a P25 site that one bench transmitter plays whole, with Phase 1 voice 12.5 kHz above it and two Phase 2 carriers 37.5 and 50 kHz above it (`test_p25_trunk_phase_mix`, `test_p25_trunk_phase2_load`; the bench transmits) |
 | `--nxdn-mhz` | the NXDN test frequency (the radio's VFO, or the HIL zone's DMR channel on a radio without one; `test_nxdn_tx_off_air`, `test_nxdn_stored_channel_tx`, and `test_nxdn_rx_from_bench` and `test_nxdn_scan_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--ysf-mhz` | the YSF test frequency (the radio's VFO, or the HIL zone's DMR channel on a radio without one; `test_ysf_tx_off_air` and `test_ysf_tx_position`, and `test_ysf_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
+| `--tune-a-mhz` / `--tune-b-mhz` | the channel the radio leaves during a call and the one it changes to (`test_midcall`; the bench transmits on both), 25 to 50 kHz apart, as one bench transmitter sends both |
 | `--noaa-mhz` | a NOAA weather radio station heard at the rig (`test_fm`, receive only; optional tests) |
 | `--vhf-fm-mhz` | a VHF FM frequency the bench transmits on (`test_fm`: receive in the VHF band) |
 | `--aprs-test-mhz` | `test_aprs`'s AFSK frequency: an amateur simplex frequency that is not an APRS one |
@@ -144,7 +166,8 @@ skips (kind `opt_in`) and names the three ways to give it. `tests/hil/hil_config
 With `--allow-rf`, every transmit frequency the run is given (`--dmr-freq`, `--fm-mhz`, `--p25-mhz`, `--aprs-test-mhz`,
 `--sfr-freq`, `--roam-rx` / `--roam-tx`, `--split-out-mhz`, `--split-tx-mhz`, `--outbound-mhz`, `--am-mhz`,
 `--vhf-fm-mhz`, `--t3-tx-mhz`, `--t3-payload-tx-mhz`, `--t3-bench-site`, `--p25-cc-mhz`, `--p25-cc-in-mhz`, `--p25-voice-mhz`,
-`--p25-voice-out-mhz`, `--p25-site-mhz` and its three voice carriers, `--nxdn-mhz`, `--ysf-mhz`) must be in `tx_mhz`, or the run
+`--p25-voice-out-mhz`, `--p25-site-mhz` and its three voice carriers, `--nxdn-mhz`, `--ysf-mhz`, `--tune-a-mhz`,
+`--tune-b-mhz`) must be in `tx_mhz`, or the run
 stops before the first test. The bench client refuses to key anywhere else. Example file (placeholder values: use
 your license's and your site's):
 
@@ -465,7 +488,8 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_nxdn.py` | NXDN conventional (`docs/spec/nxdn.md` 6): the mode switch and back, the settings round trip; with `--allow-codeplug-write`, the HIL zone's DMR channel written as a stored NXDN channel and taken back. Opt-in on air, at 9600 and 4800 bit/s: an over decoded off air from the bench's FM discriminator by `tools/bench/nxdntool.py` (`test_nxdn_tx_off_air`); a call the bench plays received (`test_nxdn_rx_from_bench`), and the same with the bench's carrier 500 Hz below and above (`test_nxdn_rx_offset`); a call whose voice frames are speech (the test voice set's, or `--ambe FILE`), decoded by the radio's vocoder: every frame into the voice path, none silent, bad or lost, the decoded PCM peaking as speech does (`test_nxdn_rx_speech`); with `--allow-codeplug-write`, the HIL zone's DMR channel written as a stored NXDN channel on `--nxdn-mhz` that transmits, keyed and decoded the same way (`test_nxdn_stored_channel_tx`), or one a zone scan or dual watch holds on when the bench calls there (`test_nxdn_scan_from_bench`, the radio does not transmit). Each skips where the radio's air interface lacks that direction at that rate | radio; firmware with `CONFIG_NXDN`. On air: `--allow-rf --allow-service-stop --nxdn-mhz MHz`, a bench board with FM receive (its disc stream) and the fsk4 transmit op |
 | `test_nxdn_count.py` | what the NXDN off-air tests count, on calls made and decoded on the host: static after a call isn't counted; two CRC failures in the call, a damaged header or a lost end frame fail it | none: no radio, a C compiler (`tools/ci.sh` runs it) |
 | `test_am_rx.py` | the bench board's AM transmitter (tx op, mode am: a 1 kHz tone at depth 0.3 between bare carrier lead and tail) on `--am-mhz`; the radio's VFO tuned there is received in AM (`CONFIG_AM_RX`): the carrier opens the squelch (`state` rx, or `rssi_dbm` 10 dB over the floor read just before), it closes (`state` idle) after the carrier ends, and the bench did not cut. A board that only sends frequency skips | `--allow-rf --bench-api HOST --am-mhz MHz` |
-| `test_dmr_outbound_voice.py` | a bench board sends a repeater's outbound (BS bursts with the CACH on both slots) with voice calls (a `bench_tx` `outbound --voice` job); the radio, on a duplex channel receiving it and never transmitting, shows the call of its own timeslot with the right talker and talkgroup: one call on TS1 or TS2 (the other slot's radio hears none), both slots at once, TS2 starting 1.5 s into a TS1 call, late entry at burst A, D and F with no headers (marked late), and no call when the outbound's color code is wrong; the board's `call` records match what was sent and report no late bursts. A board that can't push voice (`unsupported`) skips | `--allow-rf --bench-api HOST --outbound-mhz MHz` (a duplex channel on it in the codeplug) |
+| `test_dmr_outbound_voice.py` | a bench board sends a repeater's outbound (BS bursts with the CACH on both slots) with voice calls (a `bench_tx` `outbound --voice` job); the radio, on a duplex channel receiving it and never transmitting, shows the call of its own timeslot with the right talker and talkgroup: one call on TS1 or TS2 (the other slot's radio hears none), both slots at once, TS2 starting 1.5 s into a TS1 call, late entry at burst A, D and F with no headers (marked late), and no call when the outbound's color code is wrong; after a change of channel, slot or digital monitor mid-call the rest of the call plays, its voice frames counted at the decoder; the board's `call` records match what was sent and report no late bursts. A board that can't push voice (`unsupported`) skips | `--allow-rf --bench-api HOST --outbound-mhz MHz` (a duplex channel on it in the codeplug) |
+| `test_midcall.py` | tuning during calls ([Mid-call tuning](#mid-call-tuning)): in a few long runs the radio goes from step to step, into a call, out of it and back, to another timeslot, talk group, zone or mode, with digital monitor on and off, while the bench sends calls on two channels. Each step checks the talker shown, the voice frames, that nothing is left of the call before and that it is quiet with no call; a failed step is named and the run goes on. A call that is shown and stays silent fails. On a radio whose modem plays the voice, the modem's copy of the DMR frames is counted (`Radio.voice_copy`). The channels are scratch ones, receive only, taken back after. `test_midcall_checks.py` plays the runs on made-up radios, no radio needed | `--midcall --allow-rf --allow-codeplug-write --bench-api HOST --dmr-freq MHz --tune-a-mhz MHz --tune-b-mhz MHz` (`--callsign` for YSF), a bench board that sends I/Q |
 | `test_dmr_repeater_keyup.py` | the radio keys up through a real duplex DMR repeater (its DMR test channel made duplex for the run): one key-up wakes it and measures its hang from the bench receiver's view of its output, then key-ups timed inside the hang, just before and after its end and past it; each must be on the air and repeated (not refused, not keyed and unrepeated). Issue 524 | `--allow-rf --allow-codeplug-write --bench-api HOST --repeater-out-mhz MHz --repeater-in-mhz MHz` (both in the receiver's window) |
 | `test_dmr_tx.py` | radio keys 3 s on DMR (debug-link PTT); the bench's decoded bursts and the bench modem's listener check src ID, TG, CC, headers / voice / terminator, timing, carrier offset (waveform checks reported as not judged when the board's receiver clips), and, on a board that counts it, that the driver ended the call on its last burst; our ETSI GPS Info from a fixed APRS position decoded by the bench modem's listener (`CONFIG_DMR_GPS` and `CONFIG_APRS`); privacy TX (Motorola BP key 1: service option 0x40 in every LC from us, FID 0x10 in the embedded LCs; a clear over has neither); talker alias TX (the HIL zone's DMR channel's alias flag set for the test and taken back: the alias on air equals `dmr.tx_alias`); vocoder encode options (`test_dmr_tx_encode_options`, one over each for flags 0x1840, 0x800, 0x1800 and 0x3840, set over the debug link's SETTING 31: the same checks, `voice.enc_options` as set, `voice.enc_flags` after the over equal to the word, the options put back; AMBE parameter statistics of what the bench modem heard printed, not judged); repeater TX on a split channel (the HIL zone's DMR channel's TX frequency set for the test and taken back; the bench modem as a duplex repeater: the radio wakes it, sees it up while talking, and the repeater takes the call) | `--allow-rf --allow-service-stop`; the alias test also `--allow-codeplug-write`; the split test also `--allow-codeplug-write --split-tx-mhz MHz` |
 | `test_fm_tx.py` | radio FM VFO keys 3 s with CTCSS 100.0, DCS D023N, and at 12.5 / 25 kHz; the 1750 Hz burst, the roger beep (on and off), DTMF (digits, timing, deviation, twist; a held digit stopped by PTT release and by the time-out) and the three lowest power levels; one over each, measured by the bench board (`fm_over_result()`). `test_fm_tx_ctcss_then_p25`: P25 receive still runs after a CTCSS over, alone or with one without a tone right after it, checked on the radio alone | `--allow-rf --allow-service-stop` (`test_fm_tx_ctcss_then_p25`: `--allow-rf` only) |

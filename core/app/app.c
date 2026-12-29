@@ -43,6 +43,7 @@
 #include "cps/cps_openfw.h"
 #endif
 #include "app/power_off.h"
+#include "aprs/aprs.h"
 #include "radio/power_switch.h"
 #include "crash/crash.h"		// crash_reboot, with or without the log
 #if CONFIG_CPS_FAST
@@ -151,6 +152,7 @@ static void startup_task(void *arg)
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	codeplug_init();
+	ui_boot_text();			// the name and callsign now, not after the radio's set-up (seconds on some radios)
 	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
 	// second pass would read levels chosen since as former ones. A pass that failed keeps the old count for a rerun
 	codeplug_migrate_t mig = codeplug_power_migrate(settings_power_levels_loaded());
@@ -160,6 +162,9 @@ static void startup_task(void *arg)
 		// The record stays dirty, so the periodic save retries the new count. Until it lands, a start reruns the
 		// migration, which leaves the bytes this pass wrote as they are
 	}
+#if CONFIG_APRS && CONFIG_DMR
+	aprs_dst_publish();
+#endif
 	power_start_check();		// every write above is done, and the radio is not set up yet
 	board.radio->init();
 	radio_core_start();
