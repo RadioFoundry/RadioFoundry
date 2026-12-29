@@ -1136,7 +1136,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 
 # AMBE+2 3600x2450 air frame FEC and interleaving (core/dmr/ambe), with vectors from the stock DM-1701 codec's FEC
 # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)
-TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest
+TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest
 
 ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
@@ -1150,8 +1150,11 @@ ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/a
 	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
 	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
 # The same interface on a board whose modem plays the voice
-ambeVoiceNoneTest: ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(ROOT)/hal/hal_traits.h
-	$(CC) $(CFLAGS) -DRFOUNDRY_MCU_VOICE=0 -DCONFIG_VOICE_CAPTURE=1 -DCONFIG_NET_USRP=1 -DCONFIG_SIG_TONES=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c
+ambeVoiceNoneTest: ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_traits.h
+	$(CC) $(CFLAGS) -DRFOUNDRY_MCU_VOICE=0 -DCONFIG_VOICE_CAPTURE=1 -DCONFIG_NET_USRP=1 -DCONFIG_SIG_TONES=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c
+# and on one without the packet modem, which has no voice frames to count
+ambeVoiceNoneNoPmTest: ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(ROOT)/hal/hal_traits.h
+	$(CC) $(CFLAGS) -DRFOUNDRY_MCU_VOICE=0 -DRFOUNDRY_PACKET_MODEM=0 -DCONFIG_VOICE_CAPTURE=1 -DCONFIG_NET_USRP=1 -DCONFIG_SIG_TONES=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c
 
 # DMR AES-256 voice decryption (core/dmr/dmrAes.c): FIPS-197, the MI words, a captured test call, the hook
 TESTS   += dmrAesTest
@@ -1261,11 +1264,12 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
 	./ambeVoiceNoneTest
+	./ambeVoiceNoneNoPmTest
 	./sigToneTest
 	./micGainTest
 	./miclimitTest

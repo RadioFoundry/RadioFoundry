@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The DMR voice glue on a board whose modem plays the voice (RFOUNDRY_MCU_VOICE 0): the same interface, nothing queued
+// The DMR voice glue on a board whose modem plays the voice (RFOUNDRY_MCU_VOICE 0): the same interface, nothing queued.
+// Built twice: with the packet modem, the frames the modem's vocoder plays are still counted (ambeVoiceRxCount)
 #include <stdio.h>
 #include <string.h>
 #include "dmr/ambe/ambeVoice.h"
@@ -64,6 +65,17 @@ int main(void)
 	ambeVoiceResetStats();
 	ambeVoiceGetStats(&st);
 	CHECK(memcmp(&st, &zero, sizeof st) == 0);
+#if RFOUNDRY_PACKET_MODEM
+	// Two clean frames, the same: both counted, the second as a repeat; a reset clears them
+	static const uint8_t clean[DMR_AMBE_FRAME_BYTES];
+	ambeVoiceRxCount(clean);
+	ambeVoiceRxCount(clean);
+	ambeVoiceGetStats(&st);
+	CHECK(st.rx_in == 2 && st.rx_bad == 0 && st.rx_repeats == 1);
+	ambeVoiceResetStats();
+	ambeVoiceGetStats(&st);
+	CHECK(memcmp(&st, &zero, sizeof st) == 0);
+#endif
 	ambeVoiceStop();
 	printf(fails ? "ambeVoiceNoneTest: %d FAILED\n" : "ambeVoiceNoneTest: ok\n", fails);
 	return fails != 0;

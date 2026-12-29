@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DMR voice glue: call stack frames <-> FEC <-> vocoder <-> PCM blocks (ambeVoice.h)
 #include "dmr/ambe/ambeVoice.h"
+#include "dmr/ambe/ambeFec.h"
 #include "config.h"
 #include "hal_traits.h"
 
@@ -9,7 +10,6 @@
 #include <string.h>
 
 #if RFOUNDRY_MCU_VOICE
-#include "dmr/ambe/ambeFec.h"
 #include "radio/sigtone.h"
 #include "dsp/miclimit.h"
 
@@ -849,7 +849,8 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out)
 #else	// !RFOUNDRY_MCU_VOICE
 
 // The modem codes and plays the voice, and the board gives no hal_audio_t: no audio callback ever runs, so there is
-// nothing to queue for it. The sink takes frames and drops them, the source never has one, and the counters read 0
+// nothing to queue for it. The sink takes frames and drops them and the source never has one. Only the receive
+// counters of a packet modem's own voice are kept (ambeVoiceRxCount)
 static void none_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 {
 	(void)ambe72;
@@ -921,7 +922,39 @@ uint8_t ambeVoiceCapture(const ambe_cap_entry_t **entries, uint8_t *want)
 	return 0;
 }
 #endif
+#if RFOUNDRY_PACKET_MODEM
+// The frames the modem's own vocoder plays are still counted for a test (radio.h, voice copy): FEC and the receive
+// counters only, as rx_count does with the MCU voice
+static ambe_voice_stats_t stats;
+static uint8_t rx_place;
+static uint8_t rx_prev[VOCODER_BITS];
+static bool rx_have_prev;
+
+void ambeVoiceRxCount(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES])
+{
+	uint8_t bits[VOCODER_BITS];
+	ambe_fec_result_t r;
+	stats.rx_in++;
+	ambeFecDecode(ambe72, bits, &r);
+	if (r.c0_failed) {
+		stats.rx_bad++;
+		stats.rx_bad_at[rx_place]++;
+	} else {
+		stats.rx_bit_errors += r.errors;
+		if (rx_have_prev && memcmp(bits, rx_prev, VOCODER_BITS) == 0) {
+			stats.rx_repeats++;
+		}
+		memcpy(rx_prev, bits, VOCODER_BITS);
+		rx_have_prev = true;
+	}
+	rx_place = (uint8_t)((rx_place + 1u) % 3u);
+}
+
+void ambeVoiceResetStats(void) { memset(&stats, 0, sizeof(stats)); }
+void ambeVoiceGetStats(ambe_voice_stats_t *out) { *out = stats; }
+#else
 void ambeVoiceResetStats(void) {}
 void ambeVoiceGetStats(ambe_voice_stats_t *out) { memset(out, 0, sizeof(*out)); }
+#endif
 
 #endif	// RFOUNDRY_MCU_VOICE
