@@ -9,6 +9,8 @@
 #include "aprs/aprs_dmr.h"
 #include "board.h"
 #include "settings/settings.h"
+#include "codeplug/codeplug_keys.h"
+#include "hal_time.h"
 
 #define AUTO_MIN_S	30		// hard minimum between automatic beacons
 #define PTT_GAP_S	120		// "after PTT" only when the last beacon is older than this
@@ -42,6 +44,13 @@ void aprs_cfg_default(aprs_cfg_t *c)
 	c->rx_on = c->messaging;
 }
 
+// The radio's own DMR destination: 0 (and an ID no radio can have) is the default
+static uint32_t dst_in_use(const settings_t *s)
+{
+	uint32_t dst = s->aprs_dmr_dst;
+	return s->aprs_stored == 1 && dst != 0 && dst <= 0xFFFFFFu ? dst : APRS_DMR_DST_DEFAULT;
+}
+
 // noinline: LTO would copy it into its callers, which costs flash
 static __attribute__((noinline)) void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 {
@@ -67,7 +76,7 @@ static __attribute__((noinline)) void cfg_from_settings(const settings_t *s, apr
 	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_NA;
 	c->ssid = s->aprs_ssid <= 15 ? s->aprs_ssid : APRS_SSID_DEFAULT;
 	c->freq_hz = s->aprs_freq_hz;
-	c->dmr_dst = s->aprs_dmr_dst != 0 && s->aprs_dmr_dst <= 0xFFFFFFu ? s->aprs_dmr_dst : APRS_DMR_DST_DEFAULT;
+	c->dmr_dst = dst_in_use(s);
 	c->interval_s = s->aprs_interval_s;
 	c->distance_m = s->aprs_distance_m;
 	if (s->aprs_symbol[1] >= '!' && s->aprs_symbol[1] <= '~') {
@@ -84,6 +93,12 @@ static __attribute__((noinline)) void cfg_from_settings(const settings_t *s, apr
 	if (c->digi > APRS_DIGI_WIDE) {
 		c->digi = APRS_DIGI_OFF;
 	}
+}
+
+// The default is stored as 0, so a radio that kept it follows a later default
+static uint32_t dst_stored(uint32_t dst)
+{
+	return dst != APRS_DMR_DST_DEFAULT ? dst : 0u;
 }
 
 // The position settings share this block (the fixed position, the source, the ambiguity, the DMR GPS Info flag): the
@@ -104,7 +119,7 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 	s->aprs_region = c->region;
 	s->aprs_ssid = c->ssid;
 	s->aprs_freq_hz = c->freq_hz;
-	s->aprs_dmr_dst = c->dmr_dst;
+	s->aprs_dmr_dst = dst_stored(c->dmr_dst);
 	s->aprs_interval_s = c->interval_s;
 	s->aprs_distance_m = c->distance_m;
 	s->aprs_symbol[0] = c->sym_table;
@@ -161,9 +176,74 @@ static void __attribute__((noinline)) load_cfg(void)
 	UNLOCK();
 }
 
+#if CONFIG_APRS && CONFIG_DMR
+// The DMR destination is a key of the codeplug's settings area too (docs/spec/codeplug-settings.md 3), so a CPS shows
+// and sets it. The rest of the configuration isn't
+static const codeplug_key_row_t aprs_keys[] = {
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_APRS_DMR_DST, CODEPLUG_T_ID, true, aprs_cfg_t, dmr_dst, 1, CODEPLUG_DMR_ID_MAX),
+};
+
+bool aprs_dst_store(const aprs_cfg_t *was, const aprs_cfg_t *now)
+{
+	uint8_t v[1];
+	if (now->dmr_dst == was->dmr_dst) {
+		return true;
+	}
+	if (settings_held()) {
+		return false;	// a detour: the key would outlast it, the setting wouldn't
+	}
+	if (now->dmr_dst != APRS_DMR_DST_DEFAULT) {
+		return codeplug_keys_store(aprs_keys, 1, was, now);
+	}
+	// Back to the default: no key, so a later default is followed
+	return codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, v, sizeof(v)) < 0 ||
+	       codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST);
+}
+
+// Start-up: a destination the radio holds that isn't the default gets its key, so a CPS read shows it (and the
+// Codeplug Editor can warn about 5057). A key that is there already is the setting: left alone
+void aprs_dst_publish(void)
+{
+	uint32_t dst = dst_in_use(settings_begin());
+	settings_end(hal_millis());	// nothing changed: nothing to save
+	uint8_t v[1];
+	if (dst != APRS_DMR_DST_DEFAULT && dst <= CODEPLUG_DMR_ID_MAX &&
+	    codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, v, sizeof(v)) < 0 && codeplug_kv_free()) {
+		(void)codeplug_kv_set(CODEPLUG_KEY_APRS_DMR_DST, &dst, sizeof(dst));	// failed: the next start tries again
+	}
+}
+
+// The key over the destination in use; the radio's own copy follows it (codeplug-settings.md 5.2)
+static void dst_load(void)
+{
+	aprs_cfg_t c;
+	LOCK();
+	aprs_s.kv_seen = codeplug_kv_serial();
+	aprs_s.dst_check = false;
+	c = aprs_s.cfg;
+	UNLOCK();
+	if (!codeplug_keys_apply(aprs_keys, 1, &c)) {
+		return;
+	}
+	settings_t *s = settings_begin();
+	if (s->aprs_stored != 1) {
+		aprs_cfg_store_defaults(s);	// so it can be stored
+	}
+	s->aprs_dmr_dst = dst_stored(c.dmr_dst);
+	settings_end(aprs_s.now);
+	LOCK();
+	aprs_s.cfg.dmr_dst = c.dmr_dst;
+	aprs_changed();
+	UNLOCK();
+}
+#endif
+
 static void reload_cfg(void)
 {
 	load_cfg();
+#if CONFIG_APRS && CONFIG_DMR
+	dst_load();
+#endif
 	aprs_ax25_identity();
 }
 
@@ -237,6 +317,11 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 	if (reload) {
 		reload_cfg();
 	} else {
+#if CONFIG_APRS && CONFIG_DMR
+		if (aprs_s.dst_check || codeplug_kv_serial() != aprs_s.kv_seen) {
+			dst_load();	// a key written (a CPS, the debug link)
+		}
+#endif
 		aprs_ax25_poll(now_ms);
 	}
 
@@ -362,6 +447,9 @@ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms)
 	settings_end(now_ms);
 	LOCK();
 	bool was_on = aprs_s.cfg.tx_on;
+#if CONFIG_APRS && CONFIG_DMR
+	aprs_s.dst_check |= v.dmr_dst != aprs_s.cfg.dmr_dst;	// a key that is present holds over it (the next tick)
+#endif
 	aprs_s.cfg = v;
 	apply_cfg();
 	if (v.tx_on && !was_on) {

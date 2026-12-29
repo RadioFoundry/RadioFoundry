@@ -220,6 +220,9 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+#if RFOUNDRY_PACKET_MODEM
+	RREQ_VOICE_COPY,	// arg: 1 count the frames a modem with its own vocoder plays (ambeVoiceRxCount), 0 off
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -255,7 +258,9 @@ typedef struct {
 
 #if CONFIG_DMR
 #define RADIO_NAMES_MAX		(1 + CODEPLUG_LIST_LEN)	// talk target and the listen list's contacts
-#define RADIO_LOOKUPS		4	// IDs looked up in all contacts / the DMR ID database, most recent kept
+// IDs looked up in all contacts / the DMR ID database, most recent kept: at least the five one view shows (the target,
+// both ends of the call and of the last call), or each change of the view looks them all up again
+#define RADIO_LOOKUPS		5
 
 // A contact name the screens show for a talkgroup or an ID
 typedef struct {
@@ -619,6 +624,10 @@ typedef struct {
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
 	bool t3_talking;		// PTT went to the stack for a trunked call
+	uint8_t t3_leave_ptt;		// PTT leaving a call: 1 leaving, 2 back, 3 registering, 4 asked (dmr-trunking 7.3)
+	uint8_t t3_leave_ret;		// the engine's return count when PTT left the call
+	uint32_t t3_leave_to;		// the target chosen at that press: its ID, T3_LEAVE_GROUP for a talkgroup
+	uint32_t t3_ask_kept;		// the kept target when the radio last asked for a call (t3_kept), 0 none
 	uint32_t t3_ticks;		// the stack's tick count handed to the engine
 	uint32_t t3_slc_n;		// the stack's short LC count handed to the engine
 	uint32_t t3_pick;		// the picked talkgroup t3s.cfg.tg holds first (t3_pick_tg), 0 none

@@ -146,6 +146,9 @@ so it is not temporary either. The requests are the ones a channel uses and the 
 chosen target is the VFO's from then on (`dmr.target_manual` stays 0); "call back" is for now as on a channel and
 `radio_req_dmr_target_clear` returns to the VFO's target. All are refused while transmitting.
 
+On a new frequency the call being heard ends, and bursts still queued from the last one are dropped: one of them could
+start that call again or claim its timeslot for the next.
+
 A mode change retunes the same frequency. FM to DMR starts the call stack and sets the board to DMR; DMR to FM stops
 it, and the VFO's FM bandwidth and tones come back. No sub-audio squelch is set while in DMR, whatever tone the VFO
 holds. DMR, P25, NXDN and YSF always receive and transmit with the 12.5 kHz filter, on both receivers. The stored
@@ -248,8 +251,9 @@ The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c
 A call heard without its header is acquired from the embedded LC once two consecutive voice bursts were seen (a lone
 burst is noise) and the LC differs from the previous call's (the modem's stale LC, gotcha 1.4), or the same LC came
 in two superframes. Playback starts at the burst that completed the LC. A new talker on a running call (a repeater
-passing overs without a header) switches the caller from the embedded LC. The host tests cover joining at burst C,
-the lone burst, the stale LC needing confirmation, a fresh LC taken at once, and a talker change.
+passing overs without a header) switches the caller from the embedded LC. An all-zero embedded LC passes its checksum
+but names nobody: it neither starts a call nor switches the caller. The host tests cover joining at burst C, the lone
+burst, the stale LC needing confirmation, a fresh LC taken at once, a talker change and the all-zero LC.
 
 On a weak signal the embedded LC can stay unreadable for seconds while the voice is still good enough to follow. Two
 consecutive voice bursts therefore play without an LC when it is known whose they are (`rx_presume`):
@@ -267,6 +271,11 @@ last heard waits for the burst F of a superframe heard whole from its burst B, w
 target whose checksum failed is enough to mark the call encrypted. Nor for 1.5 s after a PI header that could be this
 call's (section 5: not on the other slot, no terminator since), as the call it begins is encrypted, nor while our own
 over may be coming back from a repeater.
+
+With both timeslots heard, the first voice burst picks the slot and bursts numbered as the other one wait. A burst that
+comes before the modem has numbered the slots (after a channel change) is placed by the modem's slot counter, and takes
+its number from the next numbered burst on the same slot. A receiver restart
+before that takes its place away: a burst still without a number goes on with it, a numbered one starts over.
 
 ## 5. Privacy
 

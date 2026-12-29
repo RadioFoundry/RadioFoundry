@@ -376,7 +376,7 @@ void t3_ms_stop(t3_ms_t *ms)
 
 // ---- Which calls to follow ----
 
-static bool is_allcall(uint32_t id)
+bool t3_ms_is_allcall(uint32_t id)
 {
 	return id == T3_ID_ALLMSID || id == T3_ID_ALLMSIDL || id == T3_ID_ALLMSIDZ;
 }
@@ -384,7 +384,7 @@ static bool is_allcall(uint32_t id)
 // A call the radio makes to this talkgroup is a broadcast: an all-call (6.6.1.7), or a talkgroup set so
 static bool is_broadcast(const t3_ms_t *ms, uint32_t tg)
 {
-	if (is_allcall(tg)) {
+	if (t3_ms_is_allcall(tg)) {
 		return true;
 	}
 	for (uint8_t i = 0; i < ms->cfg->ntg; i++) {
@@ -409,7 +409,7 @@ static bool listed(const t3_ms_t *ms, uint32_t tg)
 bool t3_ms_wants_group(const t3_ms_t *ms, uint32_t tg, bool emergency)
 {
 	const t3_cfg_t *c = ms->cfg;
-	if (is_allcall(tg)) {
+	if (t3_ms_is_allcall(tg)) {
 		return (c->opts & T3_OPT_ALLCALL) != 0;
 	}
 	if (tg == T3_ID_NULL || t3_is_gateway(tg)) {
@@ -445,12 +445,14 @@ static bool wants_grant(const t3_ms_t *ms, const t3_csbk_t *p, bool *group)
 	case T3_OP_BTV_GRANT:
 		// 6.6.2.2.7: a talkgroup we follow, or the call the radio itself asked for
 		*group = true;
+		if (g->late_entry && ms->left_dst != 0 && g->dst == ms->left_dst &&
+		    !(ms->ax.state != T3_AX_IDLE && ms->talk_id == g->dst)) {
+			// The user left this call, the radio's own too: its late-entry grants don't pull the radio back
+			// (6.6.2.4.1) unless the radio asks for it again
+			return false;
+		}
 		if (is_me(ms, g->src)) {
 			return true;
-		}
-		if (g->late_entry && ms->left_dst != 0 && g->dst == ms->left_dst) {
-			// The user left this call: its late-entry grants don't pull the radio back (6.6.2.4.1)
-			return false;
 		}
 		return t3_ms_wants_group(ms, g->dst, g->emergency);
 	case T3_OP_PV_GRANT:
@@ -480,7 +482,7 @@ static bool is_grant(uint8_t op)
 }
 
 // A gateway's ID with payload offset timing as its aligned one: the TSCC may grant either (6.6.1.6.1)
-static uint32_t gw_aligned(uint32_t id)
+uint32_t t3_ms_gw_aligned(uint32_t id)
 {
 	return id >= T3_ID_PSTNDI && id < T3_ID_DISPATDI ? id - T3_ID_PSTNDI + T3_ID_PSTNI :
 	       id == T3_ID_DISPATDI ? T3_ID_DISPATI : id == T3_ID_IPDI ? T3_ID_IPI : id;
@@ -490,7 +492,7 @@ static bool grant_matches_access(const t3_ms_t *ms, const t3_csbk_t *p, bool gro
 {
 	bool data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
 		    p->op == T3_OP_TD_GRANT_MI;
-	if (gw_aligned(p->u.grant.dst) != gw_aligned(ms->ax.dst)) {
+	if (t3_ms_gw_aligned(p->u.grant.dst) != t3_ms_gw_aligned(ms->ax.dst)) {
 		return false;
 	}
 	if (ms->ax.svc == T3_SVC_CANCEL) {
@@ -563,8 +565,8 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->als_until = 0;
 	ms->protect_dis = false;
 	ms->protect_other_ms = 0;
-	if (g->dst != ms->left_dst || !g->late_entry) {
-		ms->left_dst = 0;
+	if (g->dst != ms->left_dst || !g->late_entry || (ms->ax.state != T3_AX_IDLE && ms->talk_id == g->dst)) {
+		ms->left_dst = 0;	// another call, a new one, or the one left asked for again
 	}
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
@@ -2958,6 +2960,12 @@ static bool may_ask(t3_ms_t *ms)
 	return true;
 }
 
+bool t3_ms_may_request(const t3_ms_t *ms)
+{
+	return may_send(ms) && !ms->stunned && !ms->killed && ms->confirmed && !ms->deregistered &&
+	       ms->reg != T3_REG_UNKNOWN && ms->reg != T3_REG_LISTEN && ms->reg != T3_REG_DENIED && !t3_ms_reg_refused(ms);
+}
+
 void t3_ms_set_stunned(t3_ms_t *ms, bool stunned)
 {
 	ms->stunned = stunned;
@@ -2968,10 +2976,16 @@ void t3_ms_set_killed(t3_ms_t *ms, bool killed)
 	ms->killed = killed;
 }
 
+bool t3_ms_may_dial(const t3_ms_t *ms, uint32_t dst, bool group)
+{
+	group = group || t3_ms_is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
+	return dst != T3_ID_NULL && !dial_bad(ms, dst, group);
+}
+
 bool t3_ms_request(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, bool emergency)
 {
-	group = group || is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
-	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
+	group = group || t3_ms_is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
+	bool bad = !t3_ms_may_dial(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
 			ms->ax.result = T3_RES_NOT_ALLOWED;
@@ -3063,7 +3077,7 @@ bool t3_ms_sdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, uint8_t fo
 
 bool t3_ms_pdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group)
 {
-	group = group || is_allcall(dst);	// as t3_ms_request
+	group = group || t3_ms_is_allcall(dst);	// as t3_ms_request
 	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
@@ -3321,5 +3335,5 @@ bool t3_ms_can_talk(const t3_ms_t *ms)
 	// disables it
 	return may_send(ms) && ms->state == T3_FOLLOW && !ms->protect_dis && ms->protect_other_ms == 0 &&
 	       ms->tx.count == 0 && !ms->call.data &&
-	       (ms->call.ours || (!is_allcall(ms->call.dst) && ms->call.op != T3_OP_BTV_GRANT));
+	       (ms->call.ours || (!t3_ms_is_allcall(ms->call.dst) && ms->call.op != T3_OP_BTV_GRANT));
 }

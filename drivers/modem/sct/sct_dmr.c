@@ -155,7 +155,7 @@ static struct {
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
-	bool start_timed;	// start_ms set: the first poll after the start (sct_dmr_poll)
+	bool start_timed;	// start_ms set: the first poll or packet after the start (time_start)
 	uint32_t start_ms;	// when the start's wait began
 	bool started;		// started (start called, stop not since): a restart of the chip starts the engine again
 	sct_health_t health;	// whether the chip still answers (sct_health.h)
@@ -174,6 +174,8 @@ static struct {
 		uint32_t next_ms;
 		uint32_t hold_ms;	// none reported before this: after a header, until the next one is clearly not coming
 		uint32_t slot_n;	// the slot count of its last burst to the stack
+		bool lost;		// its sync lost beside a call on the other slot, at lost_ms (slot_lost)
+		uint32_t lost_ms;
 	} rv[2];
 	uint32_t counter;	// event counter for event args other than DMR_EV_BURST_RX, never 0
 	uint32_t slot_last[2];	// the last DMR_EV_BURST_RX slot count given on each parity (TS1/none, TS2), 0 none
@@ -1179,11 +1181,20 @@ static void rx_voice_clear(void)
 	s.rv[1].on = false;
 }
 
+// Slot i lost its sync within SCT_DMR_OTHER_LC_MS: its call's LC under the other slot's label is its own
+static bool rv_lost(uint8_t i)
+{
+	if (s.rv[i].lost && (int32_t)(s.now - s.rv[i].lost_ms) >= SCT_DMR_OTHER_LC_MS)
+		s.rv[i].lost = false;
+	return s.rv[i].lost;
+}
+
 static void rx_voice_start(uint8_t slot, int8_t ts, uint32_t slot_n)
 {
 	bool was = s.rv[slot].on;
 
 	s.rv[slot].on = true;
+	s.rv[slot].lost = false;	// its call again, from a frame of its own: nothing to take from the other slot
 	s.rv[slot].ts = ts;
 	if (!was && !(s.rv[!slot].on && vf_slot(!slot)))	// which of the two has the frames from here on
 		vf_clear();	// the frames of a call before
@@ -1265,6 +1276,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	dmr_burst_t b;
 	uint32_t slot_n = 0;	// its slot count when not the air time's
 	bool slotted = s.sync == DMR_SYNC_BS && cach_on_air();
+	bool moved = false;	// labeled with the other slot: its time says nothing of either slot's
 
 	(void)flen;
 	memset(&b, 0, sizeof(b));
@@ -1297,6 +1309,26 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			return;
 		uint8_t slot = b.ts == 2 ? 1 : 0;
 
+		// Through a repeater, after a slot's sync loss beside a call on this slot, the lost call's terminators (its
+		// LC, not this slot's call's) can come under this slot's label (measured), also once this slot's call ended.
+		// They go to their own slot and keep the window open through the hang. Its other LCs so labeled start no call
+		// here in the window, nor keep it open: a call with that LC on this slot comes once the window is over
+		uint8_t o = slot ^ 1u;
+		bool term = !embedded && (prop & SCT_PROP_TYPE) == DMR_BURST_TERMINATOR_LC;
+		if (slotted && s.cfg.repeater && rv_lost(o) && memcmp(data, s.rv[o].lc, LC_BYTES) == 0) {
+			if (s.rv[slot].on && memcmp(data, s.rv[slot].lc, LC_BYTES) == 0) {
+				// This slot's own call has the same LC (one talkgroup on both slots): no telling them apart
+				if (term)
+					s.rv[o].lost = false;
+			} else if (!term) {
+				return;
+			} else {
+				s.rv[o].lost_ms = s.now;
+				slot = o;
+				b.ts = slot != 0 ? 2 : 1;
+				moved = true;
+			}
+		}
 		if (embedded && s.rv[slot].on && memcmp(data, s.rv[slot].lc, LC_BYTES) == 0)
 			return;	// the running call's own LC from a superframe: nothing new
 		// An LC after an FEC error event (with PROP bit 6 it was dropped above) starts no call and isn't kept as the
@@ -1316,7 +1348,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		}
 		memcpy(b.lc, data, LC_BYTES);
 		b.lc_valid = b.crc_ok;
-		memcpy(s.rv[slot].lc, data, LC_BYTES);
+		if (b.crc_ok)
+			memcpy(s.rv[slot].lc, data, LC_BYTES);	// a failed terminator's isn't the call's
 		if (embedded) {
 			// To the stack the next voice burst, with the LC embedded as a burst modem reports it, so the call is
 			// taken as a late entry (a header here was a call heard from its start). A late entry's LC came with
@@ -1392,7 +1425,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		}
 	}
 	emit(DMR_EV_BURST_RX, b.ts, slot_n != 0 ? slot_n : air_slot_take(b.ts), &b);
-	if (slotted)
+	if (slotted && !moved)
 		slot_tick(b.ts, true);
 	if (end_restart)
 		carrier_restart();
@@ -1635,6 +1668,8 @@ static bool slot_lost(uint8_t k)
 		return false;
 	if (s.rv[k].on) {
 		s.rv[k].on = false;
+		s.rv[k].lost = true;
+		s.rv[k].lost_ms = s.now;
 		s.rv_cut_ms = s.now;
 	}
 	return true;
@@ -2016,6 +2051,17 @@ static void spk_answer(void)
 		s.st.pcm_spk_wait++;
 }
 
+// The first poll or packet after a start times it: s.now can be old at the start (the first one waits out the boot),
+// and the chip's answer to it would look like a restart
+static void time_start(void)
+{
+	if (!s.start_wait || s.start_timed)
+		return;
+	s.start_timed = true;
+	s.start_ms = s.now;
+	s.restart_ms = s.now;
+}
+
 static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 {
 	sct_fields_t it;
@@ -2024,6 +2070,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 	bool ack;
 
 	s.now = now_ms;
+	time_start();
 	if (!sct_fields_begin(&it, pkt, len, false)) {
 		s.st.rx_bad++;
 		return;
@@ -2699,6 +2746,7 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 		x_pcm_stop();
 	s.pcm_tx = false;
 	s.cfg = *cfg;
+	s.rv[0].lost = s.rv[1].lost = false;
 	s.resync = false;
 	s.cb = cb;
 	s.cb_ctx = ctx;
@@ -2713,7 +2761,7 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 	s.vf_io = 0;	// a start resets the chip's route
 	vf_clear();
 	s.start_retried = false;
-	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): the poll times it
+	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): time_start sets the times
 	s.started = true;
 	s.sync = DMR_SYNC_NONE;
 	cc_reads_clear();
@@ -2810,6 +2858,8 @@ static void x_configure(const dmr_config_t *cfg)
 	s.cfg = *cfg;
 	cc_reads_clear();	// another channel's, maybe
 	s.restart_ms = s.now;	// the chip answers these with ACK 0x01 too: not a restart
+	s.rv[0].lost = s.rv[1].lost = false;	// another channel or slot: what was lost there means nothing here
+						// (a slot's loss outlives anything else on the same channel)
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
 	send_config(&p, cfg);
 	send(&p);
@@ -2824,6 +2874,7 @@ static void x_rx_restart(void)
 	s.rehunted = false;
 	s.sync = DMR_SYNC_NONE;
 	s.fec_err = false;
+	s.rv[0].lost = s.rv[1].lost = false;	// as x_configure
 	if (s.tx == TX_IDLE)
 		send_rx_mode();
 }
@@ -2839,8 +2890,12 @@ static void x_rx_call_ended(void)
 		return;
 	if (!s.rv[0].on && !s.rv[1].on && (uint32_t)(s.now - s.rv_cut_ms) >= SCT_DMR_REJOIN_MS)
 		return;
+	// The same channel: a slot's loss stays known, as its call's terminators may still come under the other's label
+	bool lost0 = s.rv[0].lost, lost1 = s.rv[1].lost;
 	rx_voice_clear();
 	x_rx_restart();
+	s.rv[0].lost = lost0;
+	s.rv[1].lost = lost1;
 }
 
 static bool x_slot_verified(void)
@@ -3141,10 +3196,8 @@ void sct_dmr_poll(uint32_t now_ms)
 	}
 	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip
 	// (sct_dmr_restarted) runs the start again
-	if (s.start_wait && !s.start_timed) {
-		s.start_timed = true;
-		s.start_ms = now_ms;
-	} else if (s.start_wait && (int32_t)(now_ms - s.start_ms) >= SCT_DMR_START_WAIT_MS) {
+	time_start();
+	if (s.start_wait && (int32_t)(now_ms - s.start_ms) >= SCT_DMR_START_WAIT_MS) {
 		s.start_wait = false;
 		sct_health_fail(&s.health, SCT_FAULT_MODE, now_ms);
 	}
