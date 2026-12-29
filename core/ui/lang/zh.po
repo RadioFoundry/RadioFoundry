@@ -3067,7 +3067,7 @@ msgstr "所有信道已在其中"
 #: core/ui/ui_menus.c
 msgctxt "ZONE_VALUE_IN"
 msgid "In"
-msgstr "在"
+msgstr "已加入"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_RENAME"
