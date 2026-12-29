@@ -127,6 +127,36 @@ void sb_tone(sbuf_t *b, const subtone_t *t)
 	}
 }
 
+// The usual repeater offsets of rx's band, smallest first (ARRL, IARU Region 1, RSGB, WIA and NZART band plans):
+// 2 m 600 kHz, then 1 MHz (some DMR repeaters, QST 2026-10); 1.25 m 1.6 MHz; 70 cm 1.6, 5, and 7.6 MHz.
+// Other splits are typed as a TX frequency
+uint8_t ui_split_offsets(uint32_t rx, uint32_t off[3])
+{
+	if (rx < 200000000u) {
+		off[0] = 600000u;
+		off[1] = 1000000u;
+		return 2;
+	}
+	if (rx < 300000000u) {
+		off[0] = 1600000u;
+		return 1;
+	}
+	off[0] = 1600000u;
+	off[1] = 5000000u;
+	off[2] = 7600000u;
+	return 3;
+}
+
+int ui_split_index(uint32_t rx, uint32_t tx, const uint32_t *off, uint8_t count)
+{
+	uint32_t delta = tx > rx ? tx - rx : rx - tx;
+	for (int i = 0; i < count; i++) {
+		if (off[i] == delta)
+			return tx > rx ? i + 1 : -(i + 1);
+	}
+	return 0;
+}
+
 void sb_split(sbuf_t *b, uint32_t rx_hz, uint32_t tx_hz)
 {
 	if (tx_hz == rx_hz) {

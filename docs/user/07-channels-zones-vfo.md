@@ -312,8 +312,10 @@ In the VFO, **\***, **5** (**\***, **6** in the DMR VFO) is **TX freq** (the spl
   On 70 cm, **Up** from Off gives +1.6M, +5M, then +7.6M. **Down** from +1.6M returns to Off, then steps to -1.6M.
 - The bottom row says what the keys do ("Up/Dn +/-  0-9 TX freq") and, while you type, shows the whole TX frequency
   so far ("TX 147.02___").
-- Any other split (a custom one): type the TX frequency as you type a VFO frequency (**1 4 7 0 0** is 147.000) and
-  press **OK**. **Back** takes the last digit back. Any frequency the radio can transmit on is accepted.
+- With **TXFreq** focused, press **#** to open manual entry. Type the TX frequency (**1 4 7 0 0** is 147.000 MHz)
+  and press **OK**. You can also type digits directly while editing the tile. **Back** removes the last digit.
+  A custom split shows **MAN** on the tile and the TX frequency in the hint row when focused. An exact preset
+  match shows its signed offset.
 - A new RX frequency keeps the offset within the same band. A move to another band (UHF to VHF, say) makes the VFO simplex.
 - Monitor stays on its key in the VFO, and privacy is for channels.
 - Home shows the TX frequency: on FM after **PTT→**; on DMR in the top row ("TX 147.120"), or as the offset beside the

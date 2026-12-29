@@ -3025,6 +3025,14 @@ static int test_md380_quick(void)
 	};
 	static const uint8_t digital_modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
 	static const flow_t fixed_flows[] = {
+		{ "TXFreq Context opens manual entry", "ok 4 up ok quick 7 ok", "ctx",
+		  "screen=quick shows=OK_sets txfreq=146520000", 1, false },
+		{ "Custom TX frequency shows MAN and the actual frequency", "ok 4 up ok quick 7 ctx",
+		  "1 4 7 0 0 ok", "screen=quick shows=MAN shows=TX_147.000 txfreq=147000000", 6, false },
+		{ "Typed TX frequency matching a preset shows the offset", "ok 4 up ok quick 7 ctx",
+		  "1 4 7 1 2 0 ok", "screen=quick shows=+600k txfreq=147120000", 7, false },
+		{ "Back cancels an empty manual TX entry", "ok 4 up ok quick 7 ctx", "back",
+		  "screen=quick shows=#_TX txfreq=146520000", 1, false },
 		{ "P25 VFO edit TX NAC uses decimal input", "ok 4 up ok dlmode:p25 quick",
 		  "5 6 6 0 ok", "screen=quick shows=294 writes=0", 5, false },
 		{ "NXDN VFO edit RX RAN", "ok 4 up ok dlmode:nxdn quick",

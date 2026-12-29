@@ -107,6 +107,7 @@ typedef struct {
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;
 	char entry_digits[UI_ENTRY_MAX + 1];
+	bool quick_tx_manual;		// Context opened the TX frequency entry prompt
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
 #ifdef MD380_FIXED_QUICK
