@@ -276,7 +276,7 @@ static void fm_key_down(void)
 
 static uint16_t fm_bw_reg(radio_bw_t bw)
 {
-	return bw == RADIO_BW_25K ? fd.setup->bw_fm_25k : fd.setup->bw_fm_12k5;
+	return bw == RADIO_BW_25K ? fd.setup->chip->bw_fm_25k : fd.setup->chip->bw_fm_12k5;
 }
 
 static hrc7000_tone_t c7_tone(uint8_t type)
@@ -329,7 +329,7 @@ static bool ref_trim(int16_t ppb)
 static void burst_switch(void)
 {
 	lna(tx_hz, false);
-	bk48xx_dmr_burst_at(&fd, true, fd.setup->bw_dmr, synth_hz(tx_hz));
+	bk48xx_dmr_burst_at(&fd, true, fd.setup->chip->bw_dmr, synth_hz(tx_hz));
 	bk48xx_tx_audio(&fd, true);
 }
 
@@ -520,8 +520,11 @@ static const hrc_afsk_board_t afsk_board = {
 
 // ---- hal_radio_t ----
 
+#ifdef BOARD_BK4829_SETUP_EXTERN
+extern const bk48xx_setup_t BOARD_BK4829_SETUP;
+#endif
 #ifndef BOARD_BK4829_SETUP
-#define BOARD_BK4829_SETUP	bk4829_setup_dmr6943
+#define BOARD_BK4829_SETUP	dm32_bk4829_setup
 #endif
 
 static void rf_detect(void)
@@ -782,7 +785,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 			hrc_pin_write(PIN_MIC_PATH, false);
 		}
 		lna(have_rx ? rx_hz : hz, true);
-		bk48xx_set_bandwidth(&fd, fd.setup->bw_dmr);
+		bk48xx_set_bandwidth(&fd, fd.setup->chip->bw_dmr);
 		bk48xx_set_state(&fd, BK48XX_STATE_RX);
 		dmr_keyed = true;
 #if CONFIG_DMR

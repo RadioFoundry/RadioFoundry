@@ -8,6 +8,44 @@
 #include "rf/bk48xx/bk48xx_id.h"
 #include "rf/bk4819/bk4819_setup.h"
 #include "rf/bk4829/bk4829_setup.h"
+
+// Synthetic board set-ups exercising bk48xx_setup_t overrides on top of the chip defaults
+static const bk48xx_rx_band_t test_rx_band[] = {
+	{ 0, 0x037E, { 52, 42, 28 }, { 65, 59, 52 } },
+	{ 300, 0x037E, { 52, 44, 31 }, { 65, 59, 52 } },
+	{ 761, 0x03FF, { 52, 42, 28 }, { 65, 59, 52 } },
+};
+static const bk48xx_setup_t test_bk4819_cal = {
+	.chip = &bk4819_chip_direct,
+	.rx_band = test_rx_band, .rx_band_n = 3,
+};
+static const bk48xx_regval_t test_air_full[] = {
+	{ BK48XX_REG_VOLUME, 0xB2F2 }, { BK48XX_REG_GAIN, 0x03FF }, { BK48XX_REG_SQ_NOISE, 0x3630 },
+	{ BK48XX_REG_AFC, BK4829_AFC_OFF }, { BK48XX_REG_DC_FILTER, 0xB03Fu },
+};
+static const bk48xx_setup_t test_b_air = {
+	.chip = &bk4829_chip,
+	.dmr_vol = 0xB2FFu,
+	.bw_air = 0x3028u,
+	.air = test_air_full, .air_n = 5,
+};
+static const bk48xx_regval_t test_fm_afc[] = { { BK48XX_REG_AFC, BK4829_AFC_ON } };
+static const bk48xx_regval_t test_dmr_afc[] = { { BK48XX_REG_AFC, BK4829_AFC_OFF } };
+static const bk48xx_regval_t test_am_order[] = {
+	{ BK48XX_REG_AF, BK48XX_AF_AM }, { BK48XX_REG_AM_4A, BK48XX_AM_4A }, { BK48XX_REG_GAIN, BK48XX_GAIN_AM_FULL },
+};
+static const bk48xx_setup_t test_b_gated = {
+	.chip = &bk4829_chip,
+	.fm_af = 0x6042u,
+	.fm_extra = test_fm_afc, .fm_extra_n = 1,
+	.dmr_extra = test_dmr_afc, .dmr_extra_n = 1,
+	.am = test_am_order, .am_n = 3,
+};
+static const bk48xx_setup_t test_b_plain = {
+	.chip = &bk4829_chip,
+	.dmr_af = 0x0140u, .dmr_vol = 0xB2F5u, .dmr_dc = 0xB03Fu,
+	.no_air = true,
+};
 #include "rf/subaudio/subaudio.h"
 #include "radio/radio_squelch.h"
 
@@ -252,10 +290,10 @@ static void test_sequences(void)
 	CHECK(chip.log[3].reg == 0x39 && chip.log[3].val == 0x00DB);		// 144.000 MHz = 0x00DBBA00
 	CHECK(dev.freq_10hz == 14400000u);
 
-	// RX -> TX goes through idle; idle -> RX doesn't add an extra write (only the receive gain word, test_rx_gain)
+	// RX -> TX goes through idle; idle -> RX doesn't add an extra write (no rx_band on default chip setup)
 	chip.n = 0;
 	bk48xx_set_state(&dev, BK48XX_STATE_RX);
-	CHECK(chip.n == 2 && chip.log[0].reg == BK48XX_REG_GAIN && chip.log[1].val == BK48XX_STATE_RX);
+	CHECK(chip.n == 1 && chip.log[0].val == BK48XX_STATE_RX);
 	chip.n = 0;
 	bk48xx_set_state(&dev, BK48XX_STATE_TX);
 	CHECK(chip.n == 2 && chip.log[0].val == BK48XX_STATE_IDLE && chip.log[1].val == BK48XX_STATE_TX);
@@ -310,7 +348,7 @@ static void test_rx_sleep(void)
 	CHECK(chip.n == 2 && chip.log[0].reg == 0x37 && chip.log[0].val == 0x1F1F && chip.log[1].val == 0x1F0F);
 
 	// set-up B: its own words, one on waking
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr6943);
+	bk48xx_attach_setup(&dev, bus(), &test_b_air);
 	chip.n = 0;
 	bk48xx_rx_sleep(&dev, true, BK48XX_MODE_FM);
 	CHECK(chip.n == 2 && chip.log[0].reg == 0x30 && chip.log[0].val == 0 && chip.log[1].val == 0x9D17);
@@ -410,7 +448,7 @@ static void test_am_setup_b(void)
 {
 	bk48xx_t dev;
 	reset_chip();
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr_b2f8);
+	bk48xx_attach_setup(&dev, bus(), &test_b_gated);
 	bk48xx_set_bandwidth(&dev, BK48XX_BW_AM);
 	bk48xx_set_am(&dev, true);
 	CHECK(chip.n == 4);
@@ -429,7 +467,7 @@ static void test_am_setup_b(void)
 	CHECK(i >= 0 && chip.log[i].val == 0x5430);
 	i = find_last(BK48XX_REG_AF);
 	CHECK(i >= 0 && chip.log[i].val == 0x6142);
-	CHECK(bk4829_setup.am == NULL && bk4829_setup_dmr6943.am == NULL && bk4819_setup_direct.am == NULL);
+	CHECK(bk4829_setup.am == NULL && test_b_air.am == NULL && bk4819_setup_direct.am == NULL);
 	CHECK(chip.protocol_errors == 0);
 }
 
@@ -438,7 +476,7 @@ static void test_af_mute(void)
 {
 	bk48xx_t dev;
 	reset_chip();
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr_b2f8);
+	bk48xx_attach_setup(&dev, bus(), &test_b_gated);
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	CHECK(chip.regs[BK48XX_REG_AF] == 0x6042);
 	chip.n = 0;
@@ -618,12 +656,11 @@ static void test_dm1801pro(void)
 	bk48xx_set_state(&dev, BK48XX_STATE_IDLE);
 	CHECK(chip.n == 1 && dev.state == 0);
 
-	// DMR is the five mode registers and 0x3F = 0 (the radio's DMR receive value, 5.4); going back to FM restores 0x48
-	// and ends on the 0x2B mode word
+	// DMR is the five mode registers and 0x3F = 0; going back to FM restores 0x48 and ends on the 0x2B mode word
 	chip.n = 0;
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
-	CHECK(chip.n == 6 + 3 && chip.log[0].reg == 0x47 && chip.log[0].val == 0x0140 && chip.log[1].reg == 0x48 &&
-		chip.log[1].val == 0xB2F5 && chip.log[2].reg == 0x7E && chip.log[2].val == 0xB03F &&
+	CHECK(chip.n == 6 + 3 && chip.log[0].reg == 0x47 && chip.log[0].val == 0x6943 && chip.log[1].reg == 0x48 &&
+		chip.log[1].val == 0xB2F8 && chip.log[2].reg == 0x7E && chip.log[2].val == 0xB027 &&
 		chip.log[3].reg == 0x2B && chip.log[3].val == 0x0700);
 	CHECK(chip.log[5].reg == 0x3F && chip.log[5].val == 0x0000);
 	CHECK(chip.log[8].reg == 0x51 && chip.log[8].val == 0);	// then the sub-audio off
@@ -634,10 +671,10 @@ static void test_dm1801pro(void)
 
 	// A DMR burst switches straight between the final words: no idle, no bandwidth
 	chip.n = 0;
-	bk48xx_dmr_burst(&dev, true, dev.setup->bw_dmr);
+	bk48xx_dmr_burst(&dev, true, dev.setup->chip->bw_dmr);
 	CHECK(chip.n == 2 && chip.log[0].reg == 0x52 && chip.log[1].reg == 0x30 && chip.log[1].val == 0xC1FE);
 	chip.n = 0;
-	bk48xx_dmr_burst(&dev, false, dev.setup->bw_dmr);
+	bk48xx_dmr_burst(&dev, false, dev.setup->chip->bw_dmr);
 	CHECK(chip.n == 1 && chip.log[0].reg == 0x30 && chip.log[0].val == 0xBFF1);
 	CHECK(chip.protocol_errors == 0);
 }
@@ -648,7 +685,7 @@ static void test_dm1801pro(void)
 static void test_dmr_tone_off(void)
 {
 	static const bk48xx_setup_t *const set_ups[] = {
-		&bk4819_setup_direct, &bk4829_setup, &bk4829_setup_dmr6943, &bk4829_setup_dmr_b2f8,
+		&bk4819_setup_direct, &bk4829_setup, &test_b_air, &test_b_gated,
 	};
 	static const struct { bk48xx_tone_t type; uint16_t value; } tones[] = {
 		{ BK48XX_TONE_CTCSS, 2336 }, { BK48XX_TONE_DCS, 023 }, { BK48XX_TONE_DCS_INV, 0754 },
@@ -674,20 +711,21 @@ static void test_burst_tables(void)
 {
 	static const bk48xx_regval_t brx[] = { { 0x30, 0xBFF1 } };
 	static const bk48xx_regval_t btx[] = { { 0x52, 0x028F }, { 0x30, 0xC1FE } };
-	bk48xx_setup_t v = bk4829_setup;
-	v.burst_rx = brx;
-	v.burst_rx_n = 1;
-	v.burst_tx = btx;
-	v.burst_tx_n = 2;
+	bk48xx_chip_t vc = bk4829_chip;
+	vc.burst_rx = brx;
+	vc.burst_rx_n = 1;
+	vc.burst_tx = btx;
+	vc.burst_tx_n = 2;
+	bk48xx_setup_t v = { .chip = &vc };
 	bk48xx_t dev;
 	reset_chip();
 	bk48xx_attach_setup(&dev, bus(), &v);
 	chip.n = 0;
-	bk48xx_dmr_burst(&dev, true, v.bw_dmr);
+	bk48xx_dmr_burst(&dev, true, vc.bw_dmr);
 	CHECK(chip.n == 2 && chip.log[0].reg == 0x52 && chip.log[0].val == 0x028F && chip.log[1].reg == 0x30 &&
 		chip.log[1].val == 0xC1FE);
 	chip.n = 0;
-	bk48xx_dmr_burst(&dev, false, v.bw_dmr);
+	bk48xx_dmr_burst(&dev, false, vc.bw_dmr);
 	CHECK(chip.n == 1 && chip.log[0].reg == 0x30 && chip.log[0].val == 0xBFF1);
 	CHECK(chip.protocol_errors == 0);
 	// The DM-32UV's set has none: idle first
@@ -703,8 +741,9 @@ static void test_dmr_af_level(void)
 {
 	static const struct { const bk48xx_setup_t *v; uint16_t dmr, fm; } sets[] = {
 		{ &bk4819_setup_direct, 0xBBB8, 0xBBBF },
-		{ &bk4829_setup, 0xB2F5, 0xB386 },
-		{ &bk4829_setup_dmr6943, 0xB2FF, 0xB386 },
+		{ &bk4829_setup, 0xB2F8, 0xB386 },
+		{ &test_b_plain, 0xB2F5, 0xB386 },
+		{ &test_b_air, 0xB2FF, 0xB386 },
 	};
 	for (size_t i = 0; i < sizeof sets / sizeof sets[0]; i++) {
 		bk48xx_t dev;
@@ -732,7 +771,7 @@ static void test_dmr_tx_dc_filter(void)
 	CHECK(chip.regs[0x7E] == 0xB037);
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	CHECK(chip.regs[0x7E] == 0x302E);
-	const bk48xx_setup_t *b[] = { &bk4829_setup_dmr6943, &bk4829_setup_dmr_b2f8 };
+	const bk48xx_setup_t *b[] = { &test_b_air, &test_b_gated };
 	for (int i = 0; i < 2; i++) {
 		bk48xx_attach_setup(&dev, bus(), b[i]);
 		bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
@@ -785,7 +824,7 @@ static void test_setup_b(void)
 {
 	bk48xx_t dev;
 	reset_chip();
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr6943);
+	bk48xx_attach_setup(&dev, bus(), &test_b_air);
 	chip.regs[0x0C] = 0x0280;
 	CHECK(bk48xx_pll_locked(&dev, 0));
 	chip.regs[0x0C] = 0x0080;
@@ -802,23 +841,16 @@ static void test_setup_b(void)
 	// Back to FM: the FM table's own 0x48, so the DMR level never reaches FM receive
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	CHECK(chip.regs[0x48] == 0xB386);
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup);
+	bk48xx_attach_setup(&dev, bus(), &test_b_plain);
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
 	CHECK(chip.regs[0x47] == 0x0140 && chip.regs[0x48] == 0xB2F5);
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr_b2f8);
+	bk48xx_attach_setup(&dev, bus(), &test_b_gated);
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
 	CHECK(chip.regs[0x47] == 0x6943 && chip.regs[0x48] == 0xB2F8);	// the lower DMR level
 	CHECK(chip.regs[0x73] == 0x6691);	// and the AFC off in DMR, on again in FM
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	CHECK(chip.regs[0x73] == 0x6681);
-	{
-		const bk48xx_setup_t *a = &bk4829_setup, *b = &bk4829_setup_dmr_b2f8;
-		CHECK(a->init == b->init && a->rx == b->rx && a->tx == b->tx && a->burst_rx == b->burst_rx &&
-		      a->burst_tx == b->burst_tx && a->bw_dmr == b->bw_dmr && a->dmr_n + 1 == b->dmr_n && a->dmr != b->dmr);
-	}
-	const bk48xx_setup_t *a = &bk4829_setup, *b = &bk4829_setup_dmr6943;
-	CHECK(a->init == b->init && a->fm == b->fm && a->rx == b->rx && a->tx == b->tx && a->burst_rx == b->burst_rx &&
-		a->burst_tx == b->burst_tx && a->bw_dmr == b->bw_dmr && a->dmr_n == b->dmr_n && a->dmr != b->dmr);
+	CHECK(test_b_plain.chip == &bk4829_chip && test_b_gated.chip == &bk4829_chip && test_b_air.chip == &bk4829_chip);
 	CHECK(chip.protocol_errors == 0);
 }
 
@@ -832,7 +864,7 @@ static void test_air_words(void)
 	static const uint16_t dmr[5] = { 0xB2FF, 0x03DF, 0x2A28, 0x6681, 0xB027 };
 	bk48xx_t dev;
 	reset_chip();
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr6943);
+	bk48xx_attach_setup(&dev, bus(), &test_b_air);
 	bk48xx_init(&dev);
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
 	CHECK(bk48xx_dmr_bw(&dev) == 0x3048);
@@ -866,7 +898,7 @@ static void test_air_words(void)
 	CHECK(chip.protocol_errors == 0);
 
 	// The lower DMR level's set-up keeps its receive words: the filter only for C4FM, and the TX DC filter
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr_b2f8);
+	bk48xx_attach_setup(&dev, bus(), &test_b_gated);
 	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
 	bk48xx_set_air(&dev, BK48XX_AIR_C4FM);
 	CHECK(chip.regs[0x48] == 0xB2F8 && chip.regs[0x7E] == 0xB03F && bk48xx_dmr_bw(&dev) == 0x3028);
@@ -886,10 +918,10 @@ static void test_air_words(void)
 	bk48xx_set_air(&dev, BK48XX_AIR_OFF);
 	CHECK(chip.regs[0x7E] == 0xB037);
 	chip.n = 0;
-	// The plain set-up B has no words of its own
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup);
+	// A board with no_air = true suppresses the chip's default air words and C4FM filter
+	bk48xx_attach_setup(&dev, bus(), &test_b_plain);
 	bk48xx_set_air(&dev, BK48XX_AIR_C4FM);
-	CHECK(chip.n == 0 && bk48xx_dmr_bw(&dev) == bk4829_setup.bw_dmr);
+	CHECK(chip.n == 0 && bk48xx_dmr_bw(&dev) == bk4829_setup.chip->bw_dmr);
 }
 #endif
 
@@ -916,7 +948,7 @@ static uint16_t det_css(void)
 
 static uint8_t detect(const bk48xx_setup_t *l0, const bk48xx_setup_t *l1, unsigned slow)
 {
-	static const bk48xx_setup_t *const v[] = { &bk4819_setup_direct, &bk4829_setup_dmr6943 };
+	static const bk48xx_setup_t *const v[] = { &bk4819_setup_direct, &test_b_air };
 	reset_chip();
 	chip.css = det_css;
 	det_locks[0] = l0;
@@ -931,15 +963,17 @@ static uint8_t detect(const bk48xx_setup_t *l0, const bk48xx_setup_t *l1, unsign
 // By the chip's ID: the listed set-up when it locks, the lock detection when the ID didn't read, none for another ID
 static uint8_t detect_id_slow(uint16_t id, const bk48xx_setup_t *l0, const bk48xx_setup_t *l1, unsigned slow)
 {
-	static const bk48xx_setup_t *const v[] = { &bk4819_setup_direct, &bk4829_setup_dmr6943 };
-	static const uint16_t ids[] = { 0x4819, 0x4829 };
+	static const bk48xx_part_t parts[] = {
+		{ 0x4819, &bk4819_setup_direct },
+		{ 0x4829, &test_b_air },
+	};
 	reset_chip();
 	chip.css = det_css;
 	det_locks[0] = l0;
 	det_locks[1] = l1;
 	det_last = NULL;
 	det_slow = slow;
-	uint8_t i = bk48xx_detect_id(&det_dev, bus(), id, ids, v, 2, 145000000u, 20);
+	uint8_t i = bk48xx_detect_id(&det_dev, bus(), id, parts, 2, 145000000u, 20);
 	CHECK(chip.protocol_errors == 0);
 	return i;
 }
@@ -951,7 +985,7 @@ static uint8_t detect_id(uint16_t id, const bk48xx_setup_t *l0, const bk48xx_set
 
 static void test_detect_id(void)
 {
-	const bk48xx_setup_t *a = &bk4819_setup_direct, *b = &bk4829_setup_dmr6943;
+	const bk48xx_setup_t *a = &bk4819_setup_direct, *b = &test_b_air;
 	// Both set-ups lock the section: the ID picks, not the order
 	CHECK(detect_id(0x4829, a, b) == 1 && det_dev.setup == b);
 	CHECK(detect_id(0x4819, a, b) == 0 && det_dev.setup == a);
@@ -969,7 +1003,7 @@ static void test_detect_id(void)
 
 static void test_detect(void)
 {
-	const bk48xx_setup_t *a = &bk4819_setup_direct, *b = &bk4829_setup_dmr6943;
+	const bk48xx_setup_t *a = &bk4819_setup_direct, *b = &test_b_air;
 	// Both lock the classic section, so the default is taken; only B locks the newer one; neither: none, left on A
 	CHECK(detect(a, b, 0) == 0 && det_dev.setup == a);
 	CHECK(detect(b, NULL, 0) == 1 && det_dev.setup == b);
@@ -1017,7 +1051,7 @@ static void test_fm_tx(void)
 	CHECK(chip.n == 1 && chip.regs[0x24] == 0);	// set-up B has no table of its own
 	bk48xx_fm_tx_cal(&dev, 0x90);
 	CHECK(chip.regs[0x40] == 0x3510);		// 0x3480 + 0x90: a sum, the carry reaches bit 8
-	CHECK(bk4829_setup_dmr6943.r40_tx == bk4829_setup.r40_tx);
+	CHECK(test_b_air.chip->r40_tx == bk4829_setup.chip->r40_tx);
 	// A second key-up before any receive keeps the receive word; the RX state puts it back, once
 	bk48xx_set_state(&dev, BK48XX_STATE_TX);
 	bk48xx_fm_tx_prepare(&dev);
@@ -1048,7 +1082,8 @@ static uint16_t gain_written(int from)
 static void test_rx_gain(void)
 {
 	uint16_t w = 0;
-	const bk48xx_setup_t *a = &bk4819_setup_direct;
+	CHECK(!bk48xx_rx_gain_word(&bk4819_setup_direct, 92725000u, &w));
+	const bk48xx_setup_t *a = &test_bk4819_cal;
 	CHECK(bk48xx_rx_gain_word(a, 0, &w) && w == 0x037E);
 	CHECK(bk48xx_rx_gain_word(a, 14653500u, &w) && w == 0x037E);
 	CHECK(bk48xx_rx_gain_word(a, 43028750u, &w) && w == 0x037E);
@@ -1062,12 +1097,12 @@ static void test_rx_gain(void)
 	CHECK(a->rx_band[0].mhz == 0);
 	w = 0x1234;
 	CHECK(!bk48xx_rx_gain_word(&bk4829_setup, 92725000u, &w) && w == 0x1234);
-	CHECK(!bk48xx_rx_gain_word(&bk4829_setup_dmr6943, 92725000u, &w));
-	CHECK(!bk48xx_rx_gain_word(&bk4829_setup_dmr_b2f8, 92725000u, &w));
+	CHECK(!bk48xx_rx_gain_word(&test_b_air, 92725000u, &w));
+	CHECK(!bk48xx_rx_gain_word(&test_b_gated, 92725000u, &w));
 
 	bk48xx_t dev;
 	reset_chip();
-	bk48xx_attach_setup(&dev, bus(), &bk4819_setup_direct);
+	bk48xx_attach_setup(&dev, bus(), &test_bk4819_cal);
 	bk48xx_init(&dev);
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	// Tune into the hot band, then out of it
@@ -1115,7 +1150,7 @@ static void test_rx_gain(void)
 
 	// Set-up B: the tables' own word (init's 0x03DF) everywhere
 	reset_chip();
-	bk48xx_attach_setup(&dev, bus(), &bk4829_setup_dmr6943);
+	bk48xx_attach_setup(&dev, bus(), &test_b_air);
 	bk48xx_init(&dev);
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	n = chip.n;
@@ -1148,7 +1183,7 @@ static void test_squelch_cal(void)
 {
 	CHECK(BK48XX_NOISE_L1 == radio_squelch_open_below(1) && BK48XX_NOISE_L5 == radio_squelch_open_below(5));
 	CHECK(BK48XX_NOISE_L9 == radio_squelch_open_below(9));
-	const bk48xx_setup_t *a = &bk4819_setup_direct;
+	const bk48xx_setup_t *a = &test_bk4819_cal;
 	for (uint8_t i = 0; i < a->rx_band_n; i++) {
 		const bk48xx_rx_band_t *row = &a->rx_band[i];
 		const bk48xx_sq_cal_t *cals[2] = { &row->weak, &row->normal };
@@ -1191,7 +1226,7 @@ static void test_squelch_cal(void)
 	// The width in use picks the calibration; AM and a band without one keep the offset
 	bk48xx_t dev;
 	reset_chip();
-	bk48xx_attach_setup(&dev, bus(), &bk4819_setup_direct);
+	bk48xx_attach_setup(&dev, bus(), &test_bk4819_cal);
 	bk48xx_init(&dev);
 	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
 	bk48xx_set_freq(&dev, 430287500u);
@@ -1250,8 +1285,8 @@ static void test_mute_method(void)
 	// A mute set outside TX holds: the next key-up and each DMR burst key muted, until the unmute
 	bk48xx_set_state(&dev, BK48XX_STATE_TX);
 	CHECK(chip.regs[BK48XX_REG_STATE] == 0xC3FA);
-	bk48xx_dmr_burst_at(&dev, false, dev.setup->bw_dmr, 43850000u);
-	bk48xx_dmr_burst_at(&dev, true, dev.setup->bw_dmr, 43850000u);
+	bk48xx_dmr_burst_at(&dev, false, dev.setup->chip->bw_dmr, 43850000u);
+	bk48xx_dmr_burst_at(&dev, true, dev.setup->chip->bw_dmr, 43850000u);
 	CHECK(chip.regs[BK48XX_REG_STATE] == 0xC3FA);
 	bk48xx_tx_audio(&dev, true);	// the unmute from the muted TX state (APRS end)
 	CHECK(chip.regs[BK48XX_REG_STATE] == BK48XX_STATE_TX);
@@ -1275,12 +1310,64 @@ static void test_xtal_word(void)
 	CHECK(chip.regs[BK4819_REG_XTAL] == BK4819_XTAL_WORD);
 }
 
+
+// Synthetic board config: verifies every bk48xx_setup_t override takes effect and omitted fields keep defaults,
+// and that dmr_af never overwrites an opening 0x47 = 0x0000 mute write.
+static void test_synthetic_overrides(void)
+{
+	static const bk48xx_regval_t custom_fm_extra[] = { { 0x73, 0x6691 } };
+	static const bk48xx_regval_t custom_dmr_extra[] = { { 0x73, 0x6681 } };
+	static const bk48xx_setup_t bk19_ovr = {
+		.chip = &bk4819_chip_direct,
+		.dmr_af = 0x6943u,
+		.dmr_vol = 0xBBBCu,
+		.dmr_dc = 0xB027u,
+	};
+	bk48xx_t dev;
+	reset_chip();
+	bk48xx_attach_setup(&dev, bus(), &bk19_ovr);
+	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
+	// First write of BK4819 dmr_table is { 0x47, 0x0000 } (mute) — must remain 0x0000, not 0x6943!
+	CHECK(chip.log[0].reg == 0x47 && chip.log[0].val == 0x0000);
+	CHECK(chip.regs[0x47] == 0x6943 && chip.regs[0x48] == 0xBBBC && chip.regs[0x7E] == 0xB027);
+#if CONFIG_AIR
+	bk48xx_set_air(&dev, BK48XX_AIR_C4FM);
+	CHECK(chip.regs[0x7E] == 0xB03F);
+	bk48xx_set_air(&dev, BK48XX_AIR_OFF);
+	CHECK(chip.regs[0x7E] == 0xB027);	// restores board's dmr_dc, not chip default 0xB037
+#endif
+
+	static const bk48xx_setup_t bk29_ovr = {
+		.chip = &bk4829_chip,
+		.fm_af = 0x6042u,
+		.fm_extra = custom_fm_extra, .fm_extra_n = 1,
+		.dmr_vol = 0xB2F4u,
+		.dmr_extra = custom_dmr_extra, .dmr_extra_n = 1,
+		.no_air = true,
+	};
+	reset_chip();
+	bk48xx_attach_setup(&dev, bus(), &bk29_ovr);
+	bk48xx_set_mode(&dev, BK48XX_MODE_FM);
+	CHECK(chip.regs[0x47] == 0x6042 && chip.regs[0x73] == 0x6691);
+	bk48xx_af_mute(&dev, false);
+	CHECK(chip.regs[0x47] == 0x6142);	// unmutes preserving board's fm_af base bits
+	bk48xx_set_mode(&dev, BK48XX_MODE_DMR);
+	CHECK(chip.regs[0x47] == 0x6943 && chip.regs[0x48] == 0xB2F4 && chip.regs[0x7E] == 0xB027 && chip.regs[0x73] == 0x6681);
+#if CONFIG_AIR
+	int n = chip.n;
+	bk48xx_set_air(&dev, BK48XX_AIR_C4FM);
+	CHECK(chip.n == n);			// no_air suppresses chip->air
+#endif
+	CHECK(chip.protocol_errors == 0);
+}
+
 int main(void)
 {
 	test_chip_id();
 	test_xtal_word();
 	test_mute_method();
 	test_detect_id();
+	test_synthetic_overrides();
 	test_rx_gain();
 	test_squelch_cal();
 	test_fm_tx();

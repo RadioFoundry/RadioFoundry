@@ -266,7 +266,7 @@ void rt10_rf_rx(uint32_t hz, bool wide, const subtone_t *tone, bool af)
 		if (dmr) {	// the DMR table's AF word and no sub-audio
 			bk48xx_set_bandwidth(&bk, bk48xx_dmr_bw(&bk));
 		} else {
-			bk48xx_set_bandwidth(&bk, wide ? bk.setup->bw_fm_25k : bk.setup->bw_fm_12k5);
+			bk48xx_set_bandwidth(&bk, wide ? bk.setup->chip->bw_fm_25k : bk.setup->chip->bw_fm_12k5);
 			bk48xx_set_rx_tone(&bk, bk_tone(tone), tone_value(tone));
 			bk48xx_af_mute(&bk, !af);
 			bk_fm_rx(hz, wide);
@@ -310,7 +310,7 @@ void rt10_rf_tx_tune(uint32_t hz, bool wide)
 		fd6818_mic_off(&fd, true);
 	} else if (chip == RT10_RF_BK48XX) {
 		bk48xx_set_freq(&bk, hz);
-		bk48xx_set_bandwidth(&bk, wide ? bk.setup->bw_fm_25k : bk.setup->bw_fm_12k5);
+		bk48xx_set_bandwidth(&bk, wide ? bk.setup->chip->bw_fm_25k : bk.setup->chip->bw_fm_12k5);
 		bk48xx_set_state(&bk, BK48XX_STATE_TX);
 		bk48xx_tx_audio(&bk, false);
 		if (bk_own()) {
@@ -357,7 +357,7 @@ void rt10_rf_tone(uint16_t hz, uint8_t gain)
 		if (hz == 0) {
 			bk_tone_stop();
 		} else {
-			bk4829_setup_tone(&bk, hz);
+			bk4829_setup_tone(&bk, hz, 0);
 			bk48xx_tx_audio(&bk, true);	// the tone state has the microphone off
 			bk_tone_hz = hz;
 		}
@@ -400,7 +400,7 @@ void rt10_rf_tone_key(bool down)
 	if (chip == RT10_RF_FD6818) {
 		fd6818_tone_key(&fd, down);
 	} else if (chip == RT10_RF_BK48XX && bk_tone_hz != 0) {
-		bk4829_setup_tone_key(&bk, bk_tone_hz, down);
+		bk4829_setup_tone_key(&bk, bk_tone_hz, 0, down);
 	}
 }
 
@@ -411,8 +411,8 @@ void rt10_rf_dmr_tx_prepare(uint8_t pa_gain)
 	} else if (chip == RT10_RF_BK48XX) {
 		// The 4FSK goes on the reference (hardware-rt10.md 7.1): the chip's microphone path stays muted
 		bk48xx_tx_audio(&bk, false);
-		if (bk.bw_reg != bk.setup->bw_dmr) {	// a P25 session's receive filter; the next tune puts it back
-			bk48xx_set_bandwidth(&bk, bk.setup->bw_dmr);
+		if (bk.bw_reg != bk.setup->chip->bw_dmr) {	// a P25 session's receive filter; the next tune puts it back
+			bk48xx_set_bandwidth(&bk, bk.setup->chip->bw_dmr);
 		}
 		bk_pa_gain(pa_gain);
 	}

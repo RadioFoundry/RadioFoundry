@@ -7,7 +7,7 @@
 
 #if RFOUNDRY_RF_BK4829
 
-#define TBL_N(t)	(uint16_t)(sizeof(t) / sizeof((t)[0]))
+#define TBL_N(t)	(uint8_t)(sizeof(t) / sizeof((t)[0]))
 
 // 0x4D and 0x4E follow as read-modify-write (rt10_bk4829_init)
 static const bk48xx_regval_t init_table[] = {
@@ -61,7 +61,7 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 	return true;
 }
 
-const bk48xx_setup_t rt10_bk4829_setup = {
+static const bk48xx_chip_t rt10_bk4829_chip = {
 	.init = init_table, .init_n = TBL_N(init_table),
 	.fm = fm_table, .fm_n = TBL_N(fm_table),
 	.dmr = dmr_table, .dmr_n = TBL_N(dmr_table),
@@ -75,6 +75,8 @@ const bk48xx_setup_t rt10_bk4829_setup = {
 	.band_words = band_words,
 	.r40_tx = RT10_BK_R40_TX,
 };
+
+const bk48xx_setup_t rt10_bk4829_setup = { .chip = &rt10_bk4829_chip };
 
 void rt10_bk4829_init(bk48xx_t *dev)
 {

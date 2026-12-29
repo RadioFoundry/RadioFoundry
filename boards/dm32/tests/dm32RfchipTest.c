@@ -41,7 +41,7 @@ static uint8_t detect(uint16_t id, uint16_t rev, lock_t l, bk48xx_t *fd)
 	rf.id_after_resets = first_id != 0 ? 1 : 0;
 	lock = l;
 	bk48xx_id_t chip;
-	return rfchip_detect(fd, &rf.bus, &bk4829_setup_dmr6943, &chip);
+	return rfchip_detect(fd, &rf.bus, &dm32_bk4829_setup, &chip);
 }
 
 int main(void)

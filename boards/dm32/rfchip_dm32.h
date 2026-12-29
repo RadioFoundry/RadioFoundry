@@ -15,6 +15,9 @@
 #define RFCHIP_B	1u	// newer section: BK4829, set-up B
 #define RFCHIP_NONE	2u	// no set-up for the chip, or no lock: no transmitting
 
+extern const bk48xx_setup_t dm32_bk4819_setup;
+extern const bk48xx_setup_t dm32_bk4829_setup;
+
 // The chip's ID and revision, the set-up by the ID (and its synthesizer lock), then idle and set-up B's board words.
 // setup_b: the board's BK4829 set-up
 uint8_t rfchip_detect(bk48xx_t *fd, rfbus_t *bus, const bk48xx_setup_t *setup_b, bk48xx_id_t *chip);

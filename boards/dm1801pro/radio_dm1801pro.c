@@ -153,7 +153,7 @@ static void pa_ramp(uint16_t target, bool up)
 
 static uint16_t fm_bw_reg(radio_bw_t bw)
 {
-	return bw == RADIO_BW_25K ? fd.setup->bw_fm_25k : fd.setup->bw_fm_12k5;
+	return bw == RADIO_BW_25K ? fd.setup->chip->bw_fm_25k : fd.setup->chip->bw_fm_12k5;
 }
 
 static hrc7000_tone_t c7_tone(uint8_t type)
@@ -234,7 +234,7 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 	(void)wait;
 	at(hrc_rfburst_switch_at_us(RF_TX_LEAD, RF_SWITCH_LEAD_US));
 	rx_path(rx_hz, false);
-	bk48xx_dmr_burst_at(&fd, true, fd.setup->bw_dmr, synth_hz(tx_hz));
+	bk48xx_dmr_burst_at(&fd, true, fd.setup->chip->bw_dmr, synth_hz(tx_hz));
 	bk48xx_tx_audio(&fd, true);	// after the TX state, before the TX path comes on (5.4)
 	tx_path(tx_hz, true);
 	// The key-up's points in time order. The TX path is on from the switch, so the PA's own point only sets the
@@ -268,7 +268,7 @@ static void burst_off(hrc_rfburst_wait_fn wait)
 	(void)wait;
 	DAC_DATA_B = 0;
 	tx_path(tx_hz, false);
-	bk48xx_dmr_burst_at(&fd, false, fd.setup->bw_dmr, synth_hz(rx_hz));
+	bk48xx_dmr_burst_at(&fd, false, fd.setup->chip->bw_dmr, synth_hz(rx_hz));
 	rx_path(rx_hz, true);
 }
 
@@ -327,7 +327,13 @@ static void init(void)
 	hrc_pin_out(PIN_RF_CLK, false);
 	rfbus_3w_attach(&rf_bus, &rf_bus_pins);
 	rf_chip = bk48xx_id_start(&rf_bus.bus);
-	const bk48xx_setup_t *setup = &bk4829_setup;	// receive on an unlisted chip too
+	// DM-1801 Pro BK4829 tuning (hardware-dm1801pro.md 5.3): DMR 0x47=0140, 0x48=B2F5, 0x7E=B03F, no air words
+	static const bk48xx_setup_t dm1801pro_bk4829 = {
+		.chip = &bk4829_chip,
+		.dmr_af = 0x0140u, .dmr_vol = 0xB2F5u, .dmr_dc = 0xB03Fu,
+		.no_air = true,
+	};
+	const bk48xx_setup_t *setup = &dm1801pro_bk4829;	// receive on an unlisted chip too
 	if (!bk48xx_id_answered(rf_chip.id)) {
 		// No sign of another part: the set-up's own chip is assumed, and its synthesizer lock allows transmit. A chip
 		// that was only slow to start answers by now: its ID decides
@@ -393,7 +399,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	} else if (mode == RADIO_MODE_DMR) {
 		bk48xx_set_freq(&fd, synth_hz(hz));
 		bk48xx_set_rx_tone(&fd, BK48XX_TONE_NONE, 0);
-		bk48xx_set_bandwidth(&fd, fd.setup->bw_dmr);
+		bk48xx_set_bandwidth(&fd, fd.setup->chip->bw_dmr);
 		bk48xx_set_state(&fd, BK48XX_STATE_RX);
 		rx_path(hz, true);
 	} else {
@@ -477,7 +483,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		// level (low) cut it
 		hrc_pin_write(PIN_MIC_PATH, dm1801pro_audio_route(false).mic_path);
 		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(MIC_GAIN_DMR_DB, mic_offset_db));
-		bk48xx_set_bandwidth(&fd, fd.setup->bw_dmr);
+		bk48xx_set_bandwidth(&fd, fd.setup->chip->bw_dmr);
 		bk48xx_set_state(&fd, BK48XX_STATE_RX);
 		hal_delay_ms(1);
 		tx_hz = hz;	// for burst_on's TX path

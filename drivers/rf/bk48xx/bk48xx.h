@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // BK48xx register map engine, for the BK4819, BK4829 and every chip that shares their register map, independent of
-// the board (docs/spec/rf-bk48xx.md). The sequences run from a set-up table set (bk48xx_setup_t): each chip part
-// gives its own set-ups (rf/bk4819/bk4819_setup.h, rf/bk4829/bk4829_setup.h), so a radio that may carry either chip
-// switches tables, not drivers. Register values are the ones measured to work on the radios.
+// the board (docs/spec/rf-bk48xx.md). Each chip part owns its immutable sequences (bk48xx_chip_t in
+// rf/bk4819/bk4819_setup.h, rf/bk4829/bk4829_setup.h). A board supplies a const bk48xx_setup_t pointing to the chip
+// and setting only the radio-specific tuning it overrides (0 / NULL = chip default).
 //
 // The chip has a three-wire serial port; the board gives the driver its register bus (rf/rfbus/rfbus.h, rfbus_3w_t),
 // whose frames run inside the board's critical section so that the modem interrupts (DMR per-burst RX/TX switching)
@@ -21,7 +21,7 @@
 typedef struct {
 	uint8_t l1, l5, l9;
 } bk48xx_sq_cal_t;
-// One row of a set-up's receive band table: from this frequency up, FM and DMR receive take this 0x13 word. The noise
+// One row of a board's receive band table: from this frequency up, FM and DMR receive take this 0x13 word. The noise
 // reading reads lower at the weak-signal filter width (weak_rssi set) than at the normal one, so each has its own
 // calibration
 typedef struct {
@@ -30,57 +30,69 @@ typedef struct {
 	bk48xx_sq_cal_t weak, normal;
 } bk48xx_rx_band_t;
 
-// What differs between chip set-ups: the register tables, the 0x30 sequences and the band words. Each chip part
-// defines its set-ups, and the board passes one to bk48xx_attach_setup
+// Immutable per-chip sequences and defaults, owned by the chip driver (packed for minimal const flash)
 typedef struct {
 	const bk48xx_regval_t *init;		// power-on table, the soft reset first
-	uint16_t init_n;
 	const bk48xx_regval_t *post_init;	// after init: receiver parked, AF muted
-	uint16_t post_init_n;
 	const bk48xx_regval_t *fm;		// Enter FM
-	uint16_t fm_n;
-	const bk48xx_regval_t *dmr;		// Enter DMR; NULL where the board has no DMR set-up yet
-	uint16_t dmr_n;
+	const bk48xx_regval_t *dmr;		// Enter DMR; NULL where the chip has no DMR table
 	const bk48xx_regval_t *rx;		// from idle into RX, the last write sets 0x30
-	uint16_t rx_n;
 	const bk48xx_regval_t *tx;		// from idle into TX
-	uint16_t tx_n;
 	const bk48xx_regval_t *fm_tx_prepare;	// before the switch to TX, FM only
-	uint16_t fm_tx_prepare_n;
 	// DMR per-burst switch straight from the other state, no idle on the way and no bandwidth write; NULL = idle, then
 	// rx / tx (the default)
 	const bk48xx_regval_t *burst_rx;
-	uint16_t burst_rx_n;
 	const bk48xx_regval_t *burst_tx;
-	uint16_t burst_tx_n;
-	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
-	uint16_t idle;				// 0x30 idle, 0x0000 on most
+	// Default P25/NXDN session words (BK48XX_AIR_WORDS at most, not 0x30 or 0x43) and AM entry order
+	const bk48xx_regval_t *air;
+	const bk48xx_regval_t *am;
+	// Band words for a frequency in 10 Hz units: *r1a == 0 leaves 0x1A alone; false writes neither. NULL = none
+	bool (*band_words)(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40);
 	uint32_t park_10hz;			// where post_init leaves the synthesizer, 0 if it doesn't tune
+	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
+	uint16_t bw_c4fm, bw_air;		// default 0x43 in P25 Phase 1 / other air sessions (0 = bw_dmr)
+	uint16_t dc_air, dc_dmr;		// 0x7E in an air session and back in DMR (0x7E bits 10:6 don't read back)
+	uint16_t idle;				// 0x30 idle, 0x0000 on most
 	// bk48xx_rx_sleep's 0x37 words: asleep in FM, asleep in DMR, awake. 0 = the default's (0x1D11, 0x1D00, then
 	// 0x1F1F and 0x1F0F)
 	uint16_t sleep_fm, sleep_dmr, sleep_wake;
-	// Band words for a frequency in 10 Hz units: *r1a == 0 leaves 0x1A alone; false writes neither. NULL = none
-	bool (*band_words)(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40);
-	// bk48xx_set_am's entry writes in order (0x47, 0x13, 0x4A at their AM words); NULL = the default's order. A board
-	// whose set-up B has no table has no AM worked out there
-	const bk48xx_regval_t *am;
-	uint16_t am_n;
 	uint16_t r40_tx;			// FM transmit 0x40: this plus the band's calibration byte (bk48xx_fm_tx_cal)
-	// Receive gain (0x13) and squelch calibration by frequency, rows rising, the first from 0; NULL = the tables' own
-	// word everywhere and bk48xx_noise
+	uint8_t init_n, post_init_n, fm_n, dmr_n, rx_n, tx_n, fm_tx_prepare_n;
+	uint8_t burst_rx_n, burst_tx_n, air_n, am_n;
+} bk48xx_chip_t;
+
+// Board configuration for a BK48xx chip: points to the chip's defaults and overrides only what this radio needs
+// (0 / NULL keeps the chip default). Lives in const flash; bk48xx_t holds only a pointer to it.
+typedef struct {
+	const bk48xx_chip_t *chip;		// chip sequences & defaults (required)
+	// Receive gain (0x13) and squelch calibration by frequency, rows rising, the first from 0; NULL = none
 	const bk48xx_rx_band_t *rx_band;
-	uint8_t rx_band_n;
-	// Receive in a P25 or NXDN session (bk48xx_set_air): 0x43 for P25 Phase 1 (C4FM) and for the others, 0 = bw_dmr,
-	// and the words that replace the DMR table's while it lasts (BK48XX_AIR_WORDS at most, not 0x30 or 0x43)
-	uint16_t bw_c4fm, bw_air;
+	// P25 / NXDN session receive words (BK48XX_AIR_WORDS at most); NULL = chip->air (unless no_air is true)
 	const bk48xx_regval_t *air;
+	// bk48xx_set_am's entry writes in order (0x47, 0x13, 0x4A); NULL = chip->am, else engine default order
+	const bk48xx_regval_t *am;
+	// Extra writes appended after chip->fm or chip->dmr (e.g. per-mode AFC word); NULL = none
+	const bk48xx_regval_t *fm_extra;
+	const bk48xx_regval_t *dmr_extra;
+	// Per-mode semantic register overrides (0 = keep chip table's value; never replaces an opening 0x47 = 0 mute)
+	uint16_t fm_af;				// 0x47 in FM
+	uint16_t dmr_af;			// 0x47 in DMR
+	uint16_t dmr_vol;			// 0x48 in DMR (AF level into the modem)
+	uint16_t dmr_dc;			// 0x7E in DMR (AGC / TX DC filter)
+	uint16_t bw_c4fm, bw_air;		// 0x43 in P25 Phase 1 / other air sessions (0 = chip default)
+	uint8_t rx_band_n;
 	uint8_t air_n;
-	// 0x7E in such a session and after it, for a set-up that hasn't it in those words: it doesn't read back as written,
-	// so the word saved before the session isn't the DMR table's. 0 = left alone
-	uint16_t dc_air, dc_dmr;
+	uint8_t am_n;
+	uint8_t fm_extra_n;
+	uint8_t dmr_extra_n;
+	bool no_air;				// true = write no air words even if chip->air is non-NULL
 } bk48xx_setup_t;
 
-// The set-ups are in rf/bk4819/bk4819_setup.h and rf/bk4829/bk4829_setup.h
+// Pairs a register 0x00 chip ID with its board set-up for bk48xx_detect_id
+typedef struct {
+	uint16_t id;
+	const bk48xx_setup_t *setup;
+} bk48xx_part_t;
 
 // The AM receiver's gain loop (bk48xx_am_status): an index into the 0x13 gain table, the hold before the gain goes up
 // again, and the last 0x67 reading
@@ -116,30 +128,27 @@ typedef struct {
 	bool tx_muted;		// bk48xx_tx_audio(false) last: the state mute keys every TX muted
 	bool r24_held;		// 0x24 is cleared and r24 holds the receive word
 } bk48xx_t;
-// The default 0x43 bandwidths; bk48xx_setup_t holds each board's
+
+// The default 0x43 bandwidths; bk48xx_chip_t holds each chip's
 #define BK48XX_BW_FM_25K	0x3028u
 #define BK48XX_BW_FM_12K5	0x4008u
 #define BK48XX_BW_DMR		0x4048u
 // AM: the narrowest receive filter (firlpf_bw 14:12 = 0, about 1.7 kHz; weak-signal bandwidth 0; narrow, bit 5 = 0)
 #define BK48XX_BW_AM		0x0048u
 
-// 0x47 AF output words. Bits 11:8 pick the demodulator whose audio the output carries, as on the BK4819 class of chips
-// (docs/spec/airband-and-broadcast.md 3.3): type 1 is FM, type 7 is AM. BK48XX_AF_FM is the word the FM and DMR tables
-// write (checked on the radio). BK48XX_AF_AM is the radio's own air band word (hardware-dm32.md 8.7)
+// 0x47 AF output words. Bits 11:8 pick the demodulator whose audio the output carries: type 1 is FM, type 7 is AM
 #define BK48XX_AF_FM		0x0140u
 #define BK48XX_AF_AM		0x6740u
 #define BK48XX_AF_TYPE		0x0F00u	// bits 11:8; 0 = no demodulator on the output (muted)
-// The rest of the radio's own AM set-up (hardware-dm32.md 8.7): 0x13 at full gain (the top of the gain loop's table)
-// and 0x4A
 #define BK48XX_GAIN_AM_FULL	0x03FFu
 #define BK48XX_AM_4A		0x5450u
 
 typedef enum { BK48XX_MODE_FM, BK48XX_MODE_DMR } bk48xx_mode_t;
 
 // --- Pure helpers (register-level helpers are in bk48xx_io.h) ---
+
 // The core's level 1, 5 and 9 lines (radio_squelch.h). A band with a squelch calibration maps the raw reading so its
-// l1, l5 and l9 values land on those lines, straight between them and on past the ends, rounded down: a level opens
-// exactly on a reading under the straight line, so no rounding merges two levels
+// l1, l5 and l9 values land on those lines, straight between them and on past the ends, rounded down
 #define BK48XX_NOISE_L1		64
 #define BK48XX_NOISE_L5		52
 #define BK48XX_NOISE_L9		40
@@ -149,17 +158,17 @@ uint8_t bk48xx_noise_dev(const bk48xx_t *dev, uint16_t r65, uint16_t r0c);
 // The mapping itself, for a calibration with l1 > l5 > l9
 uint8_t bk48xx_noise_map(bk48xx_sq_cal_t cal, uint8_t raw);
 
+static inline const bk48xx_chip_t *bk48xx_chip(const bk48xx_t *dev) { return dev->setup->chip; }
 
 // --- Register access (one frame each, inside the critical section) ---
 
 void bk48xx_attach_setup(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *setup);
 void bk48xx_write(bk48xx_t *dev, uint8_t reg, uint16_t val);
 uint16_t bk48xx_read(bk48xx_t *dev, uint8_t reg);
-// The debug link's CHIP_REG (board_t.chip_reg) for a board whose chip 0 is this FD6818: page 0, registers 0x00-0x7F.
+// The debug link's CHIP_REG (board_t.chip_reg) for a board whose chip 0 is this chip: page 0, registers 0x00-0x7F.
 // Straight on the bus: the driver's copies of the state and bandwidth words don't follow a write, and its next set-up
 // overwrites it. False: another chip or page, out of range, or not attached yet
 bool bk48xx_chip_reg(bk48xx_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
-
 // RSSI (0x67), noise (0x65) and sub-audio status (0x0C), in that order
 void bk48xx_status(bk48xx_t *dev, uint16_t *r67, uint16_t *r65, uint16_t *r0c);
 // The AF output level word (0x48)
@@ -171,12 +180,11 @@ void bk48xx_gpio5_function(bk48xx_t *dev, uint8_t fn);
 
 // --- Sequences ---
 
-// Power-on table, then the post-init writes (receiver at 144.000 MHz, AF muted). Task level
+// Power-on table, then the post-init writes (receiver parked, AF muted). Task level
 void bk48xx_init(bk48xx_t *dev);
-// The FM or DMR register set (8.2 "Enter FM" / "Enter DMR"). Leaves the chip in RX. DMR also turns the sub-audio
-// off (bk48xx_set_rx_tone NONE)
+// The FM or DMR register set. Leaves the chip in RX. DMR also turns the sub-audio off (bk48xx_set_rx_tone NONE)
 void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t mode);
-// Mute (0x30 = idle), band select, frequency (8.3 order). The state stays idle: set_state next
+// Mute (0x30 = idle), band select, frequency. The state stays idle: set_state next
 void bk48xx_set_freq(bk48xx_t *dev, uint32_t hz);
 // The frequency words alone (0x38, 0x39), in whatever state the chip is in
 void bk48xx_write_freq(bk48xx_t *dev, uint32_t hz);
@@ -184,65 +192,51 @@ void bk48xx_set_bandwidth(bk48xx_t *dev, uint16_t bw_reg);
 // The set-up's receive words for a session (after bk48xx_set_mode(DMR)), or the DMR table's back. The caller writes
 // 0x43 (bk48xx_dmr_bw). bk48xx_set_mode ends it first
 void bk48xx_set_air(bk48xx_t *dev, bk48xx_air_t air);
-// 0x43 for DMR mode receive with the session in force. Transmit keeps the set-up's bw_dmr
+// 0x43 for DMR mode receive with the session in force. Transmit keeps the chip's bw_dmr
 uint16_t bk48xx_dmr_bw(const bk48xx_t *dev);
-// The set-up's receive gain word at hz (10 Hz units); false where it has no table. A pure function of the two
-bool bk48xx_rx_gain_word(const bk48xx_setup_t *v, uint32_t freq_10hz, uint16_t *word);
-// The set-up's band row at hz (10 Hz units); NULL where it has no table
+// The receive band row for a frequency in 10 Hz units, or NULL when the set-up has no table
 const bk48xx_rx_band_t *bk48xx_rx_band(const bk48xx_setup_t *v, uint32_t freq_10hz);
-void bk48xx_set_state(bk48xx_t *dev, uint16_t state);
-// Polls 0x0C bit 9 for up to timeout_ms after a tune; true once the synthesizer is locked (BK48XX_LOCK_READS reads
-// in a row, 1 ms apart)
+// The receive 0x13 gain word for a frequency in 10 Hz units; false when the set-up has no table
+bool bk48xx_rx_gain_word(const bk48xx_setup_t *v, uint32_t freq_10hz, uint16_t *word);
+// Poll 0x0C bit 9 until the synthesizer stays locked (BK48XX_LOCK_READS consecutive reads, 1 ms apart), or timeout_ms
+// elapses
 #define BK48XX_LOCK_READS	3u
+#define BK48XX_DETECT_RETRY	3u	// earlier set-up's retry wait, times timeout_ms
 bool bk48xx_pll_locked(bk48xx_t *dev, uint32_t timeout_ms);
-// Which of n set-ups (variants) the RF section takes: each attached in turn, tuned to hz in RX, the first whose
-// synthesizer locks within timeout_ms. A later one can also lock a section an earlier one is right for, so when one
-// after the first locks, the earlier ones are tried again with BK48XX_DETECT_RETRY times the wait. Returns the index,
-// the chip left on that set-up in RX; n when none locks, the chip left on v[0] in FM receive
-#define BK48XX_DETECT_RETRY	3u
+// Try each set-up in order (attach, init, FM, tune to hz, RX) and return the index of the first whose synthesizer
+// locks within timeout_ms (an earlier set-up gets a longer retry before a later one is taken). None locked: leaves
+// set-up 0 attached and initialized in FM, returns n
 uint8_t bk48xx_detect(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *const *v, uint8_t n, uint32_t hz,
 		      uint32_t timeout_ms);
-// The set-up for the chip's ID (register 0x00, read by the caller): v[i] for ids[i], its synthesizer's lock checked
-// at hz. An ID of 0x0000 or 0xFFFF (the chip didn't answer) falls back to bk48xx_detect over v. Returns the index, n
-// for an ID not in ids or no lock, the chip then left on v[0] in FM receive
-uint8_t bk48xx_detect_id(bk48xx_t *dev, rfbus_t *bus, uint16_t id, const uint16_t *ids, const bk48xx_setup_t *const *v,
-			 uint8_t n, uint32_t hz, uint32_t timeout_ms);
-// Analog TX preparation writes before switching to TX (the set-up's table, then 0x24 = 0; FM only). The next
-// bk48xx_set_state(RX) puts 0x24 back, so the receive tone detector hears the demodulated audio again
+// Pick the set-up for register 0x00 id from parts[0..n-1] and check that its synthesizer locks on hz within
+// timeout_ms; return its index. An idle bus (0x0000 or 0xFFFF) falls back to bk48xx_detect(). An unlisted id, or one
+// whose set-up doesn't lock, leaves parts[0] attached and initialized in FM and returns n
+uint8_t bk48xx_detect_id(bk48xx_t *dev, rfbus_t *bus, uint16_t id, const bk48xx_part_t *parts, uint8_t n,
+			 uint32_t hz, uint32_t timeout_ms);
+// Always through idle between RX and TX
+void bk48xx_set_state(bk48xx_t *dev, uint16_t state);
+// Before TX in FM: the chip's fm_tx_prepare table, plus 0x24 = 0 (saved and restored at the next RX state)
 void bk48xx_fm_tx_prepare(bk48xx_t *dev);
-// FM transmit 0x40: the set-up's r40_tx plus the band's calibration byte, after bk48xx_fm_tx_prepare
+// The band's FM transmit 0x40 calibration word: chip->r40_tx + cal
 void bk48xx_fm_tx_cal(bk48xx_t *dev, uint8_t cal);
-// 0x50 TX audio: unmuted after each switch to TX (FM and every DMR burst), muted when the transmission ends
-void bk48xx_tx_audio(bk48xx_t *dev, bool on);
-// How bk48xx_tx_audio mutes: 0x50 bit 15 (the default), or in a TX state the microphone ADC off (0x30 = 0xC3FA: bit 2
-// clear, AF DAC bit 9 set, as in the superhet set-up's tone transmit; 0x50 left on). A global so that the bench can
-// compare the two on one image with a debug link memory write (CONFIG_DEBUG_MEM)
+// Transmit audio (0x50 bit 15, or the TX state's microphone ADC bit): muted in DMR so the microphone path doesn't leak
+// onto the modem's 4FSK, unmuted for FM voice
 #define BK48XX_MUTE_TX_AUDIO	0u
 #define BK48XX_MUTE_STATE	1u
 extern volatile uint8_t bk48xx_mute_method;
-// TX CTCSS from the FD6818 (hz_x10 = 0: sub-audio off)
+void bk48xx_tx_audio(bk48xx_t *dev, bool on);
+// Transmit CTCSS in Hz x 10 (0 = off): 0x07 rounded, 0x51 = 0x9045
 void bk48xx_set_tx_ctcss(bk48xx_t *dev, uint16_t hz_x10);
-// Sub-audio detect for receive: CTCSS (value = Hz x 10), DCS normal or inverted (value = the 9-bit code), or off.
-// The chip detects on its own demodulated audio; the result is polled from 0x0C (bk48xx_rx_tone_ok). Bit 15 of 0x51
-// also turns the chip's sub-audio transmitter on, so a radio that makes its tones elsewhere sets NONE before TX
+// Receive sub-audio: CTCSS (value = Hz x 10), DCS normal or inverted (value = 9-bit code), or off
 void bk48xx_set_rx_tone(bk48xx_t *dev, bk48xx_tone_t type, uint16_t value);
 bool bk48xx_rx_tone_ok(bk48xx_t *dev, bk48xx_tone_t type);
 // A 9-bit DCS code's word in 0x08: the low 12 bits, then the high 12 marked by bit 15
 void bk48xx_dcs_code(bk48xx_t *dev, uint16_t code);
 #if CONFIG_AM_RX
-// The air band AM set-up (true) or back to FM (false), the radio's own sequence (hardware-dm32.md 8.7). On: 0x47 to
-// the AM output, 0x13 to full gain, 0x4A to its AM word (in the set-up's am order) and the gain loop reset. The caller
-// tunes as for FM receive with BK48XX_BW_AM in 0x43, calls this on every FM-mode tune (am false outside the air band),
-// and bk48xx_am_status on each status reading. Leaving AM restores 0x47 (FM output) and the saved 0x13 and 0x4A.
-// Outside AM it writes nothing. bk48xx_set_mode ends AM first
 void bk48xx_set_am(bk48xx_t *dev, bool am);
-// In AM, one status reading (0x65, 0x67): rssi_dbm gets the gain the loop took off added back, noise the AM squelch
-// value (bk48xx_am_noise), and the gain loop takes its step (writing 0x13 when the gain changes). Outside AM it changes
-// nothing and returns false
 bool bk48xx_am_status(bk48xx_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_dbm, uint8_t *noise);
 #endif
-// FM receive's AF output off (bits 11:8 cleared) or back on (BK48XX_AF_FM, or BK48XX_AF_AM in AM), for a board that
-// keeps it muted while the speaker isn't playing receive audio. Not for DMR, whose tables write their own 0x47
+// FM receive's AF output off (bits 11:8 cleared) or back on (BK48XX_AF_FM, or BK48XX_AF_AM in AM)
 void bk48xx_af_mute(bk48xx_t *dev, bool mute);
 static inline bool bk48xx_am_on(const bk48xx_t *dev)
 {
@@ -256,42 +250,24 @@ static inline bool bk48xx_am_on(const bk48xx_t *dev)
 
 // --- AM gain loop and squelch (pure) ---
 
-// The gain loop keeps a signal's 0x67 reading just under BK48XX_AGC_TARGET: a reading (averaged with the one before)
-// 1 to 9 dB above it takes the gain down one entry; 10 dB or more takes it down at once by the excess less 8 dB. A
-// reading 6 dB or more below it raises the gain one entry per reading once BK48XX_AGC_HOLD readings have passed since
-// the last cut or the last reading 6 dB under or above. A steady station settles 0-7 dB under the target (0x67
-// 129-143); without the one-entry cut it sat 3-8 dB over, overdriving the AM demodulator (hardware-dm32.md 8.7).
-// An empty channel reads up to about 8 dB over the target at full gain, so noise takes a few dB off; the squelch
-// doesn't use 0x67 (bk48xx_am_noise)
 #define BK48XX_AGC_TARGET	142u
 #define BK48XX_AGC_HOLD		30u
 void bk48xx_agc_reset(bk48xx_agc_t *a);
-bool bk48xx_agc_step(bk48xx_agc_t *a, uint16_t r67);	// true: the 0x13 word changed
-uint16_t bk48xx_agc_word(const bk48xx_agc_t *a);	// 0x13
-uint8_t bk48xx_agc_atten_db(const bk48xx_agc_t *a);	// gain taken off, dB (0 = full gain)
-// The core's squelch value in AM (radio_status_t.noise): the chip's noise indicator, as in FM, with its own offset. The
-// chip's squelch is two thresholds: RSSI 0x67 over 0x78 and noise_sq (0x65 bits
-// 7:0, 1 dB/step) under noise_sq_th_in (0x4F bits 6:0). In AM the gain loop holds 0x67 near its target with or without
-// a signal, so the RSSI half passes on noise and only noise_sq tells a carrier from an empty channel (59-72 without a
-// signal on the bench, lower as a carrier rises). The offset puts the core's level 1 (opens below
-// BK48XX_SQL_OPEN_L1) at the chip's own noise_sq_th_in, as the board's tables set 0x4F; each level is 3 dB more
-#define BK48XX_SQL_OPEN_L1	64u	// the core's level 1 (radio_sm.h RADIO_SQL_OPEN_L1)
+bool bk48xx_agc_step(bk48xx_agc_t *a, uint16_t r67);
+uint16_t bk48xx_agc_word(const bk48xx_agc_t *a);
+uint8_t bk48xx_agc_atten_db(const bk48xx_agc_t *a);
+#define BK48XX_SQL_OPEN_L1	64u
 static inline uint8_t bk48xx_am_noise_offset(uint16_t r4f)
 {
 	uint8_t th = (uint8_t)(r4f & 0x7Fu);
 	return th < BK48XX_SQL_OPEN_L1 ? (uint8_t)(BK48XX_SQL_OPEN_L1 - th) : 0u;
 }
 static inline uint8_t bk48xx_am_noise(uint16_t r65, uint8_t offset) { return bk48xx_noise_plus(r65, offset); }
-// Receiver power saving (8.8, the radio's own sequence): sleep = idle, then 0x37 to its low-power word (FM 0x1D11,
-// DMR 0x1D00); wake = 0x37 back to the receive word (0x1F1F, then 0x1F0F) with the state still idle: the caller
-// retunes and sets the RX state next (bk48xx_set_freq, bk48xx_set_state)
+// Receiver power saving: sleep = idle + low-power 0x37; wake = receive 0x37, state stays idle
 void bk48xx_rx_sleep(bk48xx_t *dev, bool sleep, bk48xx_mode_t mode);
-// From an interrupt: idle then TX, or straight to RX with the bandwidth (DMR per-burst switching, 8.5); a set-up with
-// burst tables writes only those
+// From an interrupt: DMR per-burst RX/TX switch
 void bk48xx_dmr_burst(bk48xx_t *dev, bool tx, uint16_t rx_bw);
-// The same switch for a split channel (RX and TX frequencies differ, a repeater or duplex hotspot): the synthesizer is
-// retuned to hz first, so the receiver listens on the RX frequency between bursts and a burst goes out on the TX
-// frequency. hz already tuned (simplex): no extra frames
+// Split-channel DMR per-burst switch: retunes synthesizer first if hz changed
 void bk48xx_dmr_burst_at(bk48xx_t *dev, bool tx, uint16_t rx_bw, uint32_t hz);
 
 #endif

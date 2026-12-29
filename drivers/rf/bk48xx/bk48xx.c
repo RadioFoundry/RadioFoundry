@@ -9,11 +9,11 @@
 
 typedef bk48xx_regval_t regval_t;
 
-#define TBL_N(t)	(uint16_t)(sizeof(t) / sizeof((t)[0]))
+#define TBL_N(t)	(uint8_t)(sizeof(t) / sizeof((t)[0]))
 
 const bk48xx_rx_band_t *bk48xx_rx_band(const bk48xx_setup_t *v, uint32_t freq_10hz)
 {
-	if (v->rx_band == NULL) {
+	if (v->rx_band == NULL || v->rx_band_n == 0u) {
 		return NULL;
 	}
 	uint8_t i = v->rx_band_n;
@@ -164,30 +164,51 @@ static void write_table(bk48xx_t *dev, const regval_t *t, size_t n)
 
 void bk48xx_init(bk48xx_t *dev)
 {
-	const bk48xx_setup_t *v = dev->setup;
-	bk48xx_write(dev, v->init[0].reg, v->init[0].val);	// soft reset
+	const bk48xx_chip_t *c = dev->setup->chip;
+	bk48xx_write(dev, c->init[0].reg, c->init[0].val);	// soft reset
 	rfbus_delay_ms(dev->bus, RESET_MS);
-	write_table(dev, v->init + 1, (size_t)v->init_n - 1);
-	write_table(dev, v->post_init, v->post_init_n);
-	dev->freq_10hz = v->park_10hz;
+	write_table(dev, c->init + 1, (size_t)c->init_n - 1u);
+	write_table(dev, c->post_init, c->post_init_n);
+	dev->freq_10hz = c->park_10hz;
 }
 
 void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t mode)
 {
-	const bk48xx_setup_t *v = dev->setup;
+	const bk48xx_setup_t *s = dev->setup;
+	const bk48xx_chip_t *c = s->chip;
 #if CONFIG_AM_RX
 	bk48xx_set_am(dev, false);	// 0x4A: the mode tables don't write it
 #endif
 	bk48xx_set_air(dev, BK48XX_AIR_OFF);	// nor all of the air words' registers
 	if (mode == BK48XX_MODE_DMR) {
-		if (v->dmr != NULL) {
-			write_table(dev, v->dmr, v->dmr_n);
+		if (c->dmr != NULL) {
+			for (size_t i = 0; i < c->dmr_n; i++) {
+				uint8_t reg = c->dmr[i].reg;
+				uint16_t val = c->dmr[i].val;
+				if (reg == BK48XX_REG_AF && val != 0u && s->dmr_af != 0u) {
+					val = s->dmr_af;
+				} else if (reg == BK48XX_REG_VOLUME && s->dmr_vol != 0u) {
+					val = s->dmr_vol;
+				} else if (reg == BK48XX_REG_DC_FILTER && s->dmr_dc != 0u) {
+					val = s->dmr_dc;
+				}
+				bk48xx_write(dev, reg, val);
+			}
+			write_table(dev, s->dmr_extra, s->dmr_extra_n);
 		}
 		// An FM channel's receive tone would stay in 0x51, and its bit 15 also turns the chip's sub-audio
-		// transmitter on: that tone on the 4FSK leaves every DMR burst undecodable (hardware-dm32.md 8.4)
+		// transmitter on: that tone on the 4FSK leaves every DMR burst undecodable
 		bk48xx_set_rx_tone(dev, BK48XX_TONE_NONE, 0);
 	} else {
-		write_table(dev, v->fm, v->fm_n);
+		for (size_t i = 0; i < c->fm_n; i++) {
+			uint8_t reg = c->fm[i].reg;
+			uint16_t val = c->fm[i].val;
+			if (reg == BK48XX_REG_AF && val != 0u && s->fm_af != 0u) {
+				val = s->fm_af;
+			}
+			bk48xx_write(dev, reg, val);
+		}
+		write_table(dev, s->fm_extra, s->fm_extra_n);
 	}
 	rx_gain_apply(dev);
 }
@@ -199,10 +220,11 @@ void bk48xx_write_freq(bk48xx_t *dev, uint32_t hz)
 
 void bk48xx_set_freq(bk48xx_t *dev, uint32_t hz)
 {
+	const bk48xx_chip_t *c = dev->setup->chip;
 	uint32_t f = (hz + 5u) / 10u;
 	uint16_t r1a, r40;
-	bk48xx_write(dev, BK48XX_REG_STATE, dev->setup->idle);
-	if (dev->setup->band_words != NULL && dev->setup->band_words(f, &r1a, &r40)) {
+	bk48xx_write(dev, BK48XX_REG_STATE, c->idle);
+	if (c->band_words != NULL && c->band_words(f, &r1a, &r40)) {
 		if (r1a != 0) {
 			bk48xx_write(dev, BK48XX_REG_BAND_A, r1a);
 		}
@@ -241,6 +263,14 @@ static bool detect_try(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *v, uin
 	return bk48xx_pll_locked(dev, timeout_ms);
 }
 
+static uint8_t detect_fallback(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *first, uint8_t n)
+{
+	bk48xx_attach_setup(dev, bus, first);
+	bk48xx_init(dev);
+	bk48xx_set_mode(dev, BK48XX_MODE_FM);
+	return n;
+}
+
 uint8_t bk48xx_detect(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *const *v, uint8_t n, uint32_t hz,
 		      uint32_t timeout_ms)
 {
@@ -260,32 +290,40 @@ uint8_t bk48xx_detect(bk48xx_t *dev, rfbus_t *bus, const bk48xx_setup_t *const *
 		}
 		return i;
 	}
-	bk48xx_attach_setup(dev, bus, v[0]);
-	bk48xx_init(dev);
-	bk48xx_set_mode(dev, BK48XX_MODE_FM);
-	return n;
+	return detect_fallback(dev, bus, v[0], n);
 }
 
-uint8_t bk48xx_detect_id(bk48xx_t *dev, rfbus_t *bus, uint16_t id, const uint16_t *ids, const bk48xx_setup_t *const *v,
-			 uint8_t n, uint32_t hz, uint32_t timeout_ms)
+uint8_t bk48xx_detect_id(bk48xx_t *dev, rfbus_t *bus, uint16_t id, const bk48xx_part_t *parts, uint8_t n,
+			 uint32_t hz, uint32_t timeout_ms)
 {
 	if (id == 0x0000u || id == 0xFFFFu) {
-		return bk48xx_detect(dev, bus, v, n, hz, timeout_ms);
+		for (uint8_t i = 0; i < n; i++) {
+			if (!detect_try(dev, bus, parts[i].setup, hz, timeout_ms)) {
+				continue;
+			}
+			for (uint8_t j = 0; j < i; j++) {
+				if (detect_try(dev, bus, parts[j].setup, hz, BK48XX_DETECT_RETRY * timeout_ms)) {
+					return j;
+				}
+			}
+			if (i > 0 && !detect_try(dev, bus, parts[i].setup, hz, timeout_ms)) {
+				break;
+			}
+			return i;
+		}
+		return detect_fallback(dev, bus, parts[0].setup, n);
 	}
 	for (uint8_t i = 0; i < n; i++) {
-		if (ids[i] == id) {
+		if (parts[i].id == id) {
 			// As in bk48xx_detect: one that was only slow gets a longer wait
-			if (detect_try(dev, bus, v[i], hz, timeout_ms) ||
-			    detect_try(dev, bus, v[i], hz, BK48XX_DETECT_RETRY * timeout_ms)) {
+			if (detect_try(dev, bus, parts[i].setup, hz, timeout_ms) ||
+			    detect_try(dev, bus, parts[i].setup, hz, BK48XX_DETECT_RETRY * timeout_ms)) {
 				return i;
 			}
 			break;
 		}
 	}
-	bk48xx_attach_setup(dev, bus, v[0]);
-	bk48xx_init(dev);
-	bk48xx_set_mode(dev, BK48XX_MODE_FM);
-	return n;
+	return detect_fallback(dev, bus, parts[0].setup, n);
 }
 
 void bk48xx_set_bandwidth(bk48xx_t *dev, uint16_t bw_reg)
@@ -296,20 +334,24 @@ void bk48xx_set_bandwidth(bk48xx_t *dev, uint16_t bw_reg)
 void bk48xx_set_air(bk48xx_t *dev, bk48xx_air_t air)
 {
 #if CONFIG_AIR
-	const bk48xx_setup_t *v = dev->setup;
+	const bk48xx_setup_t *s = dev->setup;
+	const bk48xx_chip_t *c = s->chip;
 	bool on = air != BK48XX_AIR_OFF, was = dev->air != BK48XX_AIR_OFF;
 	dev->air = (uint8_t)air;
-	if (on == was) {
+	if (on == was || s->no_air) {
 		return;
 	}
-	if (v->dc_air != 0u) {
-		bk48xx_write(dev, BK48XX_REG_DC_FILTER, on ? v->dc_air : v->dc_dmr);
+	if (c->dc_air != 0u) {
+		uint16_t dmr_dc = s->dmr_dc != 0u ? s->dmr_dc : c->dc_dmr;
+		bk48xx_write(dev, BK48XX_REG_DC_FILTER, on ? c->dc_air : dmr_dc);
 	}
-	for (uint8_t i = 0; i < v->air_n; i++) {
+	const regval_t *tbl = s->air != NULL ? s->air : c->air;
+	uint8_t n = s->air != NULL ? s->air_n : c->air_n;
+	for (uint8_t i = 0; i < n; i++) {
 		if (on) {
-			dev->air_saved[i] = bk48xx_read(dev, v->air[i].reg);
+			dev->air_saved[i] = bk48xx_read(dev, tbl[i].reg);
 		}
-		bk48xx_write(dev, v->air[i].reg, on ? v->air[i].val : dev->air_saved[i]);
+		bk48xx_write(dev, tbl[i].reg, on ? tbl[i].val : dev->air_saved[i]);
 	}
 #else
 	(void)dev;
@@ -319,19 +361,26 @@ void bk48xx_set_air(bk48xx_t *dev, bk48xx_air_t air)
 
 uint16_t bk48xx_dmr_bw(const bk48xx_t *dev)
 {
-	const bk48xx_setup_t *v = dev->setup;
+	const bk48xx_setup_t *s = dev->setup;
+	const bk48xx_chip_t *c = s->chip;
 	uint16_t bw = 0;
 #if CONFIG_AIR
-	bw = dev->air == BK48XX_AIR_C4FM ? v->bw_c4fm : dev->air == BK48XX_AIR_OTHER ? v->bw_air : 0u;
+	if (!s->no_air) {
+		if (dev->air == BK48XX_AIR_C4FM) {
+			bw = s->bw_c4fm != 0u ? s->bw_c4fm : c->bw_c4fm;
+		} else if (dev->air == BK48XX_AIR_OTHER) {
+			bw = s->bw_air != 0u ? s->bw_air : c->bw_air;
+		}
+	}
 #endif
-	return bw != 0u ? bw : v->bw_dmr;
+	return bw != 0u ? bw : c->bw_dmr;
 }
 
 void bk48xx_set_state(bk48xx_t *dev, uint16_t state)
 {
-	const bk48xx_setup_t *v = dev->setup;
-	if (state != BK48XX_STATE_IDLE && dev->state != v->idle) {
-		bk48xx_write(dev, BK48XX_REG_STATE, v->idle);	// never RX <-> TX directly
+	const bk48xx_chip_t *c = dev->setup->chip;
+	if (state != BK48XX_STATE_IDLE && state != c->idle && dev->state != c->idle) {
+		bk48xx_write(dev, BK48XX_REG_STATE, c->idle);	// never RX <-> TX directly
 	}
 	if (state == BK48XX_STATE_RX) {
 		if (dev->r24_held) {
@@ -339,17 +388,18 @@ void bk48xx_set_state(bk48xx_t *dev, uint16_t state)
 			dev->r24_held = false;
 		}
 		rx_gain_apply(dev);
-		write_table(dev, v->rx, v->rx_n);
+		write_table(dev, c->rx, c->rx_n);
 	} else if (state == BK48XX_STATE_TX) {
-		write_table(dev, v->tx, v->tx_n);
+		write_table(dev, c->tx, c->tx_n);
 	} else {
-		bk48xx_write(dev, BK48XX_REG_STATE, v->idle);
+		bk48xx_write(dev, BK48XX_REG_STATE, c->idle);
 	}
 }
 
 void bk48xx_fm_tx_prepare(bk48xx_t *dev)
 {
-	write_table(dev, dev->setup->fm_tx_prepare, dev->setup->fm_tx_prepare_n);
+	const bk48xx_chip_t *c = dev->setup->chip;
+	write_table(dev, c->fm_tx_prepare, c->fm_tx_prepare_n);
 	if (!dev->r24_held) {	// a second key-up before any receive would save the 0 written here
 		dev->r24 = bk48xx_read(dev, BK48XX_REG_DEC_IN);
 		dev->r24_held = true;
@@ -359,7 +409,7 @@ void bk48xx_fm_tx_prepare(bk48xx_t *dev)
 
 void bk48xx_fm_tx_cal(bk48xx_t *dev, uint8_t cal)
 {
-	bk48xx_write(dev, BK48XX_REG_BAND_B, (uint16_t)(dev->setup->r40_tx + cal));
+	bk48xx_write(dev, BK48XX_REG_BAND_B, (uint16_t)(dev->setup->chip->r40_tx + cal));
 }
 
 #define TX_AUDIO_ON	0x3B18u
@@ -427,18 +477,16 @@ void bk48xx_set_rx_tone(bk48xx_t *dev, bk48xx_tone_t type, uint16_t value)
 	}
 }
 
-
-
 bool bk48xx_rx_tone_ok(bk48xx_t *dev, bk48xx_tone_t type)
 {
 	return type == BK48XX_TONE_NONE || bk48xx_tone_found(bk48xx_read(dev, BK48XX_REG_CSS_STATUS), type);
 }
 
-static bool last_in(const regval_t *t, uint16_t n, uint8_t reg, uint16_t *val)
+static bool last_in(const regval_t *t, uint8_t n, uint8_t reg, uint16_t *val)
 {
-	for (uint16_t i = n; i > 0; i--) {
-		if (t[i - 1].reg == reg) {
-			*val = t[i - 1].val;
+	for (uint8_t i = n; i > 0; i--) {
+		if (t[i - 1u].reg == reg) {
+			*val = t[i - 1u].val;
 			return true;
 		}
 	}
@@ -448,33 +496,43 @@ static bool last_in(const regval_t *t, uint16_t n, uint8_t reg, uint16_t *val)
 // Unmuting selects FM on the output while retaining the other fields from FM entry.
 static uint16_t fm_af_on(const bk48xx_t *dev)
 {
-	uint16_t word = BK48XX_AF_FM;
-	last_in(dev->setup->fm, dev->setup->fm_n, BK48XX_REG_AF, &word);
+	const bk48xx_setup_t *s = dev->setup;
+	uint16_t word = s->fm_af != 0u ? s->fm_af : BK48XX_AF_FM;
+	if (s->fm_af == 0u) {
+		last_in(s->chip->fm, s->chip->fm_n, BK48XX_REG_AF, &word);
+	}
 	return (uint16_t)((word & ~BK48XX_AF_TYPE) | (BK48XX_AF_FM & BK48XX_AF_TYPE));
 }
 
 #if CONFIG_AM_RX
-// What FM receive has in reg: the FM table's last write, else post-init's, else init's
-static bool fm_value(const bk48xx_setup_t *v, uint8_t reg, uint16_t *val)
+// What FM receive has in reg: FM extra, then FM table, then post-init, then init
+static bool fm_value(const bk48xx_setup_t *s, uint8_t reg, uint16_t *val)
 {
-	return last_in(v->fm, v->fm_n, reg, val) || last_in(v->post_init, v->post_init_n, reg, val) ||
-		last_in(v->init, v->init_n, reg, val);
+	const bk48xx_chip_t *c = s->chip;
+	return last_in(s->fm_extra, s->fm_extra_n, reg, val) || last_in(c->fm, c->fm_n, reg, val) ||
+		last_in(c->post_init, c->post_init_n, reg, val) || last_in(c->init, c->init_n, reg, val);
+}
+
+static bool fm_afc_word(const bk48xx_setup_t *s, uint16_t *afc)
+{
+	return last_in(s->fm_extra, s->fm_extra_n, BK48XX_REG_AFC, afc) ||
+		last_in(s->chip->fm, s->chip->fm_n, BK48XX_REG_AFC, afc);
 }
 
 void bk48xx_set_am(bk48xx_t *dev, bool am)
 {
+	const bk48xx_setup_t *s = dev->setup;
+	const bk48xx_chip_t *c = s->chip;
 	if (am) {
 		if (!dev->am) {
-			// FM's 0x13 and 0x4A differ by board: the last value the set-up's tables write, or the chip's own
-			if (!fm_value(dev->setup, BK48XX_REG_GAIN, &dev->r13)) {
+			if (!fm_value(s, BK48XX_REG_GAIN, &dev->r13)) {
 				dev->r13 = bk48xx_read(dev, BK48XX_REG_GAIN);
 			}
-			if (!fm_value(dev->setup, BK48XX_REG_AM_4A, &dev->r4a)) {
+			if (!fm_value(s, BK48XX_REG_AM_4A, &dev->r4a)) {
 				dev->r4a = bk48xx_read(dev, BK48XX_REG_AM_4A);
 			}
-			// The squelch's level 1 at the chip's own noise threshold, as this board sets it
 			uint16_t r4f;
-			if (!fm_value(dev->setup, BK48XX_REG_SQ_NOISE, &r4f)) {
+			if (!fm_value(s, BK48XX_REG_SQ_NOISE, &r4f)) {
 				r4f = bk48xx_read(dev, BK48XX_REG_SQ_NOISE);
 			}
 			dev->am_noise_off = bk48xx_am_noise_offset(r4f);
@@ -482,25 +540,26 @@ void bk48xx_set_am(bk48xx_t *dev, bool am)
 		static const regval_t am_default[] = {
 			{ BK48XX_REG_AF, BK48XX_AF_AM }, { BK48XX_REG_GAIN, BK48XX_GAIN_AM_FULL }, { BK48XX_REG_AM_4A, BK48XX_AM_4A },
 		};
-		const bk48xx_setup_t *v = dev->setup;
-		if (v->am != NULL) {
-			write_table(dev, v->am, v->am_n);
+		if (s->am != NULL) {
+			write_table(dev, s->am, s->am_n);
+		} else if (c->am != NULL) {
+			write_table(dev, c->am, c->am_n);
 		} else {
 			write_table(dev, am_default, TBL_N(am_default));
 		}
-		// AM keeps the AFC on, as before the FM table turned it off (not measured in AM with it off, issue #701)
+		// AM keeps the AFC on, as before the FM table turned it off
 		uint16_t afc;
-		if (last_in(v->fm, v->fm_n, BK48XX_REG_AFC, &afc) && (afc & BK48XX_AFC_OFF) != 0) {
+		if (fm_afc_word(s, &afc) && (afc & BK48XX_AFC_OFF) != 0) {
 			bk48xx_write(dev, BK48XX_REG_AFC, (uint16_t)(afc & ~BK48XX_AFC_OFF));
 		}
 		bk48xx_agc_reset(&dev->agc);	// the tables leave 0x13 at full gain, the top of the loop's table
 	} else if (dev->am) {
 		uint16_t afc;
-		if (last_in(dev->setup->fm, dev->setup->fm_n, BK48XX_REG_AFC, &afc) && (afc & BK48XX_AFC_OFF) != 0) {
+		if (fm_afc_word(s, &afc) && (afc & BK48XX_AFC_OFF) != 0) {
 			bk48xx_write(dev, BK48XX_REG_AFC, afc);
 		}
 		uint16_t w = dev->r13;
-		(void)bk48xx_rx_gain_word(dev->setup, dev->freq_10hz, &w);
+		(void)bk48xx_rx_gain_word(s, dev->freq_10hz, &w);
 		bk48xx_write(dev, BK48XX_REG_GAIN, w);
 		bk48xx_write(dev, BK48XX_REG_AF, fm_af_on(dev));
 		bk48xx_write(dev, BK48XX_REG_AM_4A, dev->r4a);
@@ -513,7 +572,6 @@ bool bk48xx_am_status(bk48xx_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_d
 	if (!dev->am) {
 		return false;
 	}
-	// The reading and the gain it was taken at, before the loop's step changes the gain
 	*rssi_dbm = (int16_t)(*rssi_dbm + bk48xx_agc_atten_db(&dev->agc));
 	*noise = bk48xx_am_noise(r65, dev->am_noise_off);
 	if (bk48xx_agc_step(&dev->agc, r67)) {
@@ -597,16 +655,16 @@ void bk48xx_af_mute(bk48xx_t *dev, bool mute)
 
 void bk48xx_rx_sleep(bk48xx_t *dev, bool sleep, bk48xx_mode_t mode)
 {
-	const bk48xx_setup_t *v = dev->setup;
+	const bk48xx_chip_t *c = dev->setup->chip;
 	if (sleep) {
-		bk48xx_write(dev, BK48XX_REG_STATE, dev->setup->idle);
-		if (v->sleep_wake != 0u) {
-			bk48xx_write(dev, BK48XX_REG_POWER, mode == BK48XX_MODE_DMR ? v->sleep_dmr : v->sleep_fm);
+		bk48xx_write(dev, BK48XX_REG_STATE, c->idle);
+		if (c->sleep_wake != 0u) {
+			bk48xx_write(dev, BK48XX_REG_POWER, mode == BK48XX_MODE_DMR ? c->sleep_dmr : c->sleep_fm);
 		} else {
 			bk48xx_write(dev, BK48XX_REG_POWER, mode == BK48XX_MODE_DMR ? 0x1D00 : 0x1D11);
 		}
-	} else if (v->sleep_wake != 0u) {
-		bk48xx_write(dev, BK48XX_REG_POWER, v->sleep_wake);
+	} else if (c->sleep_wake != 0u) {
+		bk48xx_write(dev, BK48XX_REG_POWER, c->sleep_wake);
 	} else {
 		bk48xx_write(dev, BK48XX_REG_POWER, 0x1F1F);
 		bk48xx_write(dev, BK48XX_REG_POWER, 0x1F0F);
@@ -615,18 +673,18 @@ void bk48xx_rx_sleep(bk48xx_t *dev, bool sleep, bk48xx_mode_t mode)
 
 void bk48xx_dmr_burst(bk48xx_t *dev, bool tx, uint16_t rx_bw)
 {
-	const bk48xx_setup_t *v = dev->setup;
-	if (tx ? v->burst_tx != NULL : v->burst_rx != NULL) {
-		write_table(dev, tx ? v->burst_tx : v->burst_rx, tx ? v->burst_tx_n : v->burst_rx_n);
+	const bk48xx_chip_t *c = dev->setup->chip;
+	if (tx ? c->burst_tx != NULL : c->burst_rx != NULL) {
+		write_table(dev, tx ? c->burst_tx : c->burst_rx, tx ? c->burst_tx_n : c->burst_rx_n);
 		return;
 	}
 	if (tx) {
-		bk48xx_write(dev, BK48XX_REG_STATE, dev->setup->idle);
-		write_table(dev, dev->setup->tx, dev->setup->tx_n);
+		bk48xx_write(dev, BK48XX_REG_STATE, c->idle);
+		write_table(dev, c->tx, c->tx_n);
 	} else {
-		// Straight from transmit: through idle the receiver starts to settle later (hardware-dm32.md 8.5)
+		// Straight from transmit: through idle the receiver starts to settle later
 		bk48xx_write(dev, BK48XX_REG_BANDWIDTH, rx_bw);
-		write_table(dev, dev->setup->rx, dev->setup->rx_n);
+		write_table(dev, c->rx, c->rx_n);
 	}
 }
 

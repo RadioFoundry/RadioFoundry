@@ -37,13 +37,13 @@ BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host
 BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # Bench knobs, both on the classic RF section: DM32_DMR_AF_RX_GAIN (radio_dm32.c: the modem's AF receive gain, RF_MODE
-# bits 23:16, 0-255) and DM32_DMR_AF_LEVEL (the RF chip's AF level into the modem in DMR, 0x48 bits 3:0, 0-15; the
-# BK4819 set-up's BK4819_DMR_AF_LEVEL). A value out of range stops the build
+# bits 23:16, 0-255) and DM32_DMR_AF_LEVEL (rfchip_dm32.c: the RF chip's AF level into the modem in DMR, 0x48 bits
+# 3:0, 0-15). A value out of range stops the build
 ifneq ($(DM32_DMR_AF_RX_GAIN),)
 MCU_DEFS += -DDM32_DMR_AF_RX_GAIN=$(DM32_DMR_AF_RX_GAIN)
 endif
 ifneq ($(DM32_DMR_AF_LEVEL),)
-MCU_DEFS += -DBK4819_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
+MCU_DEFS += -DDM32_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
 endif
 # And on the newer section (set-up B): DM32_RF_B_COPY_EQ=1 (the classic section's receive copy inverse, for P25
 # and NXDN) and DM32_RF_B_DMR_DAC_C (af_bias.h: DAC C in DMR, 0-4095)

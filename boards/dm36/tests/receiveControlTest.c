@@ -36,9 +36,13 @@ void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t next)
 
 void bk48xx_set_bandwidth(bk48xx_t *dev, uint16_t word) { dev->bw_reg = bandwidth = word; }
 void bk48xx_set_air(bk48xx_t *dev, bk48xx_air_t air) { dev->air = (uint8_t)air; }
+const bk48xx_setup_t dm36_bk4829_setup = { .chip = NULL };
+
 uint16_t bk48xx_dmr_bw(const bk48xx_t *dev)
 {
-	return dev->air == BK48XX_AIR_C4FM && dev->setup->bw_c4fm != 0u ? dev->setup->bw_c4fm : dev->setup->bw_dmr;
+	const bk48xx_chip_t *c = dev->setup->chip;
+	uint16_t c4fm = dev->setup->bw_c4fm != 0u ? dev->setup->bw_c4fm : c->bw_c4fm;
+	return dev->air == BK48XX_AIR_C4FM && c4fm != 0u ? c4fm : c->bw_dmr;
 }
 void bk48xx_af_mute(bk48xx_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
 // The RF chip layer (rfchip_dm32.c): only these chip writes, with the RF section the board found
@@ -121,8 +125,10 @@ static void test_aprs_receive_mute(void)
 
 static void test_receive_filter(void)
 {
-	static const bk48xx_setup_t setup_b = { .bw_dmr = 0x3048, .bw_c4fm = 0x3028 };
-	static const bk48xx_setup_t setup_a = { .bw_dmr = 0x4048 };
+	static const bk48xx_chip_t chip_b = { .bw_dmr = 0x3048, .bw_c4fm = 0x3028 };
+	static const bk48xx_chip_t chip_a = { .bw_dmr = 0x4048 };
+	static const bk48xx_setup_t setup_b = { .chip = &chip_b };
+	static const bk48xx_setup_t setup_a = { .chip = &chip_a };
 	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
 	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
 	static const air_profile_t phase2 = { .shape = AIR_SHAPE_HDQPSK, .sym_rate = 6000 };

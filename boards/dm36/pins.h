@@ -39,9 +39,9 @@
 // keys up and down at once, without the levels in watts and the ramps of power_levels.h
 #define BOARD_POWER_CAL_STEPS    { 0, 1, 4, 6, 8 }
 
-// Set-up B (the BK4829 tables) with the DM-36's DMR level into the HR_C7000 (0x48 = B2F8) and its air band entry
-// (drivers/rf/bk4829/bk4829_setup.c)
-#define BOARD_BK4829_SETUP       bk4829_setup_dmr_b2f8
+// The DM-36's BK4829 set-up on the shared bk48xx engine (boards/dm36/rfchip_dm36.c)
+#define BOARD_BK4829_SETUP       dm36_bk4829_setup
+#define BOARD_BK4829_SETUP_EXTERN 1
 // DAC C in DMR: the start-up level, as no DM-36 has been measured (modem-hrc7000.md 2.1)
 #define BOARD_DMR_DAC_C          0x06E2u
 
