@@ -2600,6 +2600,24 @@ static int chainRead(uint8_t *first, bool *group, uint32_t *dst, bool *cbfOk)
 	return packets;
 }
 
+#if CONFIG_DMR_PRIVACY
+// A 16-bit XOR keystream over the user data, as a static key scheme gives (core/dmr/dmrPrivacy.c has the real ones)
+static bool serviceCrypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
+{
+	uint16_t k = *(const uint16_t *)ctx;
+
+	if (alg != DMR_DATA_ALG_BASIC)
+	{
+		return false;
+	}
+	for (int i = 0; i < length; i++)
+	{
+		data[i] ^= (i & 1) ? (k & 0xFF) : (k >> 8);
+	}
+	return true;
+}
+#endif
+
 static uint32_t expChains, expChained;
 static int chainSend(bool group, uint32_t dst, const dmrDataChainPacket_t *p, int n)
 {
@@ -2705,6 +2723,52 @@ static void testChain(void)
 
 	dmrDataServiceGetStats(&st);
 	CHECK(st.ipChains - st0.ipChains == expChains && st.ipChained - st0.ipChained == expChained);
+
+	// What the compressed headers saved counts each packet of a chain by its own header: the first's ports go in
+	// extended headers (19 octets saved), the second's are TMS, sent as IDs (23). The packets after the first are
+	// encoded where the first was, so its count is taken before
+	ipSettings(DMR_UDPC_ALL, DMR_IPC_RULES, 0, 0, 0);
+	chainMake(2, 20, DMR_IPS_UNCONFIRMED);
+	chainL4[1][0] = chainL4[1][2] = DMR_UDP_PORT_TMS >> 8;
+	chainL4[1][1] = chainL4[1][3] = DMR_UDP_PORT_TMS & 0xFF;
+	dmrDataResetIpTxStats();
+	CHECK(chainSend(false, RADIO_A, chainPk, 2) == 2);
+	runMainTask(SEND_MS);
+	int compressed = 0, saved = 0;
+	dmrDataRxReset();
+	for (int i = 0; i < lastTxCount; i++)
+	{
+		dmrDataUDP_t u;
+
+		if ((dmrDataRxBurst(&lastTx[i]) == DMR_DATA_RX_PACKET) && (dmrDataRxPacket.sap == DMR_SAP_UDPIP_COMPRESSION) &&
+			dmrDataGetUDP(&dmrDataRxPacket, &u))
+		{
+			compressed++;
+			saved += 28 + u.length - dmrDataRxPacket.length;
+		}
+	}
+	dmrDataIpTxStats_t ipSt;
+	dmrDataGetIpTxStats(&ipSt);
+	CHECK(compressed == 2 && saved == 19 + 23 && ipSt.sap3 == 2 && ipSt.octetsSaved == (uint32_t)saved);
+#if CONFIG_DMR_PRIVACY
+	// Encrypted, each packet is counted before it is encrypted where it was built. Both have extended port headers here,
+	// whose zero port IDs the key changes: counted after, they would seem to save more
+	static const uint16_t key = 0x2503;
+	const dmrDataPrivacy_t encrypt = { DMR_DATA_PRIVACY_ENCRYPT, DMR_DATA_ALG_BASIC, serviceCrypt, &key };
+	dmrDataStats_t pst0, pst;
+	dmrDataServiceGetStats(&pst0);
+	ch.privacy = encrypt;
+	chainMake(2, 20, DMR_IPS_UNCONFIRMED);
+	dmrDataResetIpTxStats();
+	CHECK(chainSend(false, RADIO_A, chainPk, 2) == 2);
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&pst);
+	dmrDataGetIpTxStats(&ipSt);
+	CHECK(pst.txPrivacy - pst0.txPrivacy >= 1 && ipSt.sap3 == 2 && ipSt.octetsSaved == 19 + 19);
+	ch.privacy = (dmrDataPrivacy_t){ DMR_DATA_PRIVACY_CLEAR, 0, NULL, NULL };
+	dmrDataSetPrivacy(NULL);// the service sets the channel's at its next run; the tests after it decode before that
+#endif
+
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 	decodeTx = true;
 }
@@ -2891,22 +2955,6 @@ static void testUdtLength(void)
 }
 
 #if CONFIG_DMR_TMS && CONFIG_DMR_PRIVACY
-// A 16-bit XOR keystream over the user data, as a static key scheme gives (core/dmr/dmrPrivacy.c has the real ones)
-static bool serviceCrypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
-{
-	uint16_t k = *(const uint16_t *)ctx;
-
-	if (alg != DMR_DATA_ALG_BASIC)
-	{
-		return false;
-	}
-	for (int i = 0; i < length; i++)
-	{
-		data[i] ^= (i & 1) ? (k & 0xFF) : (k >> 8);
-	}
-	return true;
-}
-
 // The channel's privacy reaches every data list (docs/spec/dmr-data.md 13)
 static void testPrivacy(void)
 {

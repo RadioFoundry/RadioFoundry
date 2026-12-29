@@ -801,8 +801,8 @@ The longest IP datagram we send in one transmission. It is not below the USB lin
   64-burst list has about 13.8 s. The guard (12.6.3) is per transmission and doesn't change.
 - RAM: one list of 64 bursts (27 octets each, 1,728) in the data service. The air queue builds raw packets in it
   (`dmrDataServiceSendShortData`) instead of a list of its own; the hotspot keeps its own list (it runs in the host
-  link's task), placed outside the CPU-only RAM where a board has one. The packet buffers (`txPacket`, `ipPacket`,
-  `dmrDataRxPacket`) are 612 octets each.
+  link's task), placed outside the CPU-only RAM where a board has one. The packet buffers are 612 octets each: `txPacket`,
+  where a packet to send is encoded, encrypted and checked, and `dmrDataRxPacket`.
 - Not done, follow-up: fragmentation (12.7: a lost burst loses the whole datagram, and a receiver that misses one
   fragment drops the rest).
 
