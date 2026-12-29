@@ -62,7 +62,6 @@ ui_target_t ui_target;
 zone_t ui_tmp_zone;	// ui_nav.h
 channel_t ui_tmp_ch;	// ui_nav.h
 static const radio_view_t *view;
-static const radio_view_t view_none;	// until the first tick (const: flash, not RAM)
 #if CONFIG_DUAL_WATCH
 static const radio_view_t *radio_view;	// the radio's view as the last tick had it (the UI task refreshes it in place)
 #endif
@@ -161,6 +160,9 @@ static void update_focus_target(void)
 {
 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
 	ui_target_t t;
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+	ui_svc_p25_pattern(stack[sp].scr == SCR_P25_TEST ? stack[sp].focus + 1 : 0);
+#endif
 	if (d->target != NULL && d->count != NULL && stack[sp].focus < d->count() && d->target(stack[sp].focus, &t))
 		ui_svc_focus_target(t.id, !t.group);
 	else
@@ -1524,6 +1526,7 @@ static void quick_unavailable(uint8_t kind)
 	switch (kind) {
 	case QT_TONE:
 	case QT_BANDWIDTH:
+	case QT_MONITOR:
 		ui_toast(view->ch.mode == RADIO_MODE_DMR ?
 			TR(QUICK_WHY_FM_ONLY_DMR_CHANNEL, "FM only: this is a DMR channel") :
 			view->ch.mode == RADIO_MODE_P25 ? TR(QUICK_WHY_FM_ONLY_P25_CHANNEL, "FM only: this is a P25 channel") :
@@ -1536,12 +1539,21 @@ static void quick_unavailable(uint8_t kind)
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
+	case QT_TIMESLOT:
+	case QT_CC:
+		if (ui_quick_trunked(view)) {
+			ui_toast(TR(QUICK_WHY_SYSTEM_SETS_IT, "The trunked system sets it"));
+			break;
+		}
+		ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));
+		break;
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
 }
 
 // Quick tile 5's action, on its own so a side key set to Monitor toggle runs the very same code: FM latches the
-// squelch open (or closes it again), DMR turns digital monitor on or off. kind is QT_MONITOR or QT_HEAR_ALL
+// squelch open (or closes it again), DMR turns digital monitor on or off, the other modes say FM only. kind is
+// QT_MONITOR or QT_HEAR_ALL
 static void quick_monitor(uint8_t kind)
 {
 #if CONFIG_DMR
@@ -1555,7 +1567,7 @@ static void quick_monitor(uint8_t kind)
 		return;
 	}
 #endif
-	if (!ui_svc_monitor(!view->monitor))
+	if (view->ch.mode != RADIO_MODE_FM || !ui_svc_monitor(!view->monitor))
 		quick_unavailable(kind);
 }
 
@@ -2152,12 +2164,12 @@ static uint32_t roams_seen;	// radio_view_t.roam.roams last tick (a change: "Mov
 static bool roams_known;
 #endif
 
-void ui_app_init(void)
+void ui_app_init(const radio_view_t *v)
 {
 #if CONFIG_DMR_ROAMING
 	roams_known = false;
 #endif
-	view = &view_none;
+	view = v;
 #if CONFIG_DUAL_WATCH
 	radio_view = NULL;
 	ui_svc_selected_view(NULL);
@@ -3004,8 +3016,6 @@ void ui_app_set_view(const radio_view_t *v)
 #endif
 }
 
-// noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
-// events' banner text and buffers) sits under every key path as well
 #if CONFIG_FOTA
 // A FOTA update says what it does: a toast on each chunk or verify step, so a transfer that stops stops showing
 static void fota_tick(void)
@@ -3036,6 +3046,8 @@ static void fota_tick(void)
 }
 #endif
 
+// noinline: LTO may inline it into ui_task, and its frame (the events' banner text and buffers) then sits under every
+// key path as well
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint32_t serial_seen;

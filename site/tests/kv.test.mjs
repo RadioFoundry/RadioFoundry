@@ -261,6 +261,22 @@ test("general settings: an unchanged codeplug keeps its area byte for byte", () 
 	assert.deepEqual(area(encode(m3)), area(img));
 });
 
+test("general settings: the APRS destination, and a warning for the old 5057", () => {
+	const codes = (m) => validate(m).filter((p) => p.field === "aprsDmrDst").map((p) => [p.code, p.level]);
+	const m = decode(withArea([e(KEY.aprsDmrDst, 0xC1, 0x13, 0, 0)]));
+	assert.equal(m.general.aprsDmrDst, 5057);
+	assert.deepEqual(codes(m), [["aprs_dst_old", "warning"]]);
+	assert.equal(decode(encode(m)).general.aprsDmrDst, 5057, "a warning only: 5057 is some networks' own");
+	m.general = { ...m.general, aprsDmrDst: 234999 };
+	assert.deepEqual(codes(m), []);
+	assert.equal(decode(encode(m)).general.aprsDmrDst, 234999);
+	m.general = { ...m.general, aprsDmrDst: 0 };
+	assert.deepEqual(codes(m), [["range", "error"]], "0 is no destination");
+	m.general = { ...m.general, aprsDmrDst: null };
+	assert.deepEqual(codes(m), []);
+	assert.deepEqual(decodeArea(encode(m).bytes).entries, []);
+});
+
 test("general settings: validation of the area's IDs", () => {
 	const m = empty();
 	const codes = () => validate(m).filter((p) => p.field === "arsServer" || p.field === "ipGateway").map((p) => [p.field, p.code, p.level]);

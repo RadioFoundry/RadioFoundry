@@ -110,6 +110,7 @@ INJECT_MAX_S = 10.0
 
 PING, VERSION, GET_DIAG, RESET_COUNTERS, SCREENSHOT, KEY, PTT, GET_LOG, GET_VIEW, RADIO, INFO_CHIP, READ_MEM, \
     REBOOT = range(1, 14)
+VERSION_BUILD = 1                   # VERSION's request byte: start=, preset= and off= alone (docs/spec/debuglink.md 3.1)
 DMR_DATA = 0x0E
 CODEPLUG = 0x1C                     # the fast codeplug protocol (CONFIG_CPS_FAST; debuglink.md 3.20)
 STUB = 0x1A                         # load and enter the RAM-monitor stub (CONFIG_STUB_ENTRY; debuglink.md 3.18)
@@ -147,7 +148,7 @@ AIR_PROFILES = {
                "syncs": [{"id": 0, "nsyms": 10, "max_errs": 2, "flags": 0, "frame_at": 0,
                           "syms": bytes([0xCD, 0xF5, 0x90])}]},
 }
-CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4}
+CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4, "stack": 5}
 CRASH_TOKEN = 0x48535243            # 'CRSH'
 WATCHDOG = 0x1D                     # the hardware watchdog's bench tests (docs/spec/debuglink.md 3.21)
 WDT_OP_CLEAR_GAP, WDT_OP_TEST, WDT_OP_LOAD = range(3)
@@ -310,7 +311,7 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37, "brightness": 38, "handset_spk": 39}
+            "tones_off": 36, "gps": 37, "brightness": 38, "handset_spk": 39, "voice_copy": 40}
 
 
 class DebugLinkError(Exception):
@@ -830,7 +831,7 @@ class DebugLink:
         self.request(CRASH, bytes([CRASH_OP_CLEAR]))
 
     def crash_test(self, kind):
-        """Crash on purpose (kind: 'trap', 'assert', 'hang' or 'stall'); the radio restarts about 100 ms after the reply
+        """Crash on purpose (kind: 'trap', 'assert', 'hang', 'stall' or 'stack'); the radio restarts about 100 ms after the reply
         (a hang: about three quarters of the watchdog's timeout later, plus the fault trace on the HR_C7000; a stall:
         the stall check's 60 s later, the link silent until then)."""
         self.request(CRASH, struct.pack("<BBI", CRASH_OP_TEST, CRASH_TESTS[kind], CRASH_TOKEN))
@@ -1241,7 +1242,11 @@ class DebugLink:
         return struct.unpack_from("<I", self.request(CHIP_REG, req)[1])[0]
 
     def version(self):
-        return parse_kv(self.request(VERSION)[1].decode("ascii", "replace"))
+        def ask(req=b""):
+            return parse_kv(self.request(VERSION, req)[1].decode("ascii", "replace"))
+        v = ask()
+        # off= too long for the reply: the build's keys alone (older firmware sends the first reply again)
+        return {**v, **ask(bytes([VERSION_BUILD]))} if "preset" in v and "off" not in v else v
 
     def diag(self):
         """(firmware ms, [lines])"""
@@ -3461,6 +3466,10 @@ def self_test_rx2():
     f = _FakeLink([b"\x00board=X\n"])
     link = DebugLink(s=f)
     check(link.version() == {"board": "X"} and f.sent == [expect(VERSION, 1, b"")], "a plain VERSION frame")
+    # off= missing beside preset=: the build's keys asked for alone, by their request byte
+    f = _FakeLink([b"\x00board=X\npreset=custom\n", b"\x00start=en\npreset=custom\noff=A,B\n"])
+    check(DebugLink(s=f).version() == {"board": "X", "start": "en", "preset": "custom", "off": "A,B"} and
+        f.sent[1] == expect(VERSION, 2, b"\x01"), "VERSION again for an off= that didn't fit")
     # VERSION through FORWARD: RX2 [3, VERSION] out; A's status, then B's status and its payload back
     f = _FakeLink([b"\x00\x00board=B\ngit=abc\n"])
     link = DebugLink(s=f, rx2=True)

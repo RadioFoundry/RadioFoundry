@@ -687,7 +687,8 @@ slots, RF TX and RX) have vectors as on the DM-32UV. The I2C, SPI, ADC and DAC b
 
 ### 9.4 Power, backlight, LEDs
 
-PTA17 is the power latch, PTB9 the power key (polarity unverified; RadioFoundry takes the level at start-up as "on"). The backlight
+PTA17 is the power latch, PTB9 the volume knob's power switch (polarity unverified; RadioFoundry takes the level at start-up as "on", and the
+diagnostics page shows the level as `sw`). The backlight
 is on PTA15. PTA15 is also the SoC's PWM0 output (as on the DM-32UV), so RadioFoundry dims it
 with PWM0 for the brightness setting (unverified until seen on the radio). LEDs: PTB0 green, PTB1 red (measured). The panel's top LED is red while transmitting, green while
 receiving and orange flashing while scanning.

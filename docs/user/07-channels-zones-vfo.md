@@ -135,7 +135,9 @@ row ends with the RX frequency and the talkgroup (DMR) or FM. A long name stays 
 
 The channel's page lists every setting: name, mode, RX and TX frequency, power, RX only, then bandwidth, tones,
 VOX and tone burst on FM, or color code, timeslot, TX contact, RX group list, own ID, direct mode, talk permit beeps and talker
-alias on DMR, then TX time-out, scan, battery saver and the zones that hold it. The list scrolls.
+alias on DMR, then TX time-out, scan and the zones that hold it. The list scrolls. While the
+[battery saver](16-battery-and-power.md#battery-saver) is on in Settings, the page also shows **Battery saver**. Set
+the row to Off to keep the receiver awake on that channel.
 
 <img src="../ux/screens/160x120i5/channel.png" width="200" alt="A channel's settings">
 
@@ -197,8 +199,13 @@ zone's list ([Editing a zone](#editing-a-zone)), or use **Copy here** there to m
 ## Saving changes to a channel
 
 Change power, squelch, tone, bandwidth, timeslot, color code or mode with quick settings. Then hold **OK** on Home or
-in quick settings. The radio writes the channel in the background and shows "Saved to channel". The squelch is saved
-as the radio's default squelch, not in the channel.
+in quick settings. The radio writes the channel in the background and shows "Saved to channel".
+
+A channel can have its own squelch level, which you set in the channel editor on the website. The editor's levels go
+from 1 to 21 and the radio's from 1 to 9, so the radio uses about half the number: 10 in the editor is level 5 on the
+radio, and 17 or higher is level 9. On such a channel, the squelch is saved in the channel. Level 0 (always open)
+can't be saved there, so the radio saves level 1 instead. On any other channel, the squelch is saved as the radio's
+default squelch.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
@@ -390,7 +397,7 @@ The configured system identity still has to match; receive-only operation never 
 |---|---|
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
-| Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
+| Following TG 201 | On the voice channel of a call. Between two transmissions, the radio stays there for up to 2.5 seconds, or for the system's **Hold after a call** if that is longer, so the start of the reply is heard, then returns to the control channel. With **Follow every group of the system** on, the radio stays only for **Hold after a call** |
 | Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
@@ -408,6 +415,8 @@ The configured system identity still has to match; receive-only operation never 
   mode: receive only" at PTT. The radio
   remembers the last such channel until it is switched off, so PTT stays refused when you come back to that channel.
 - Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
+- Calls and control channels on frequencies outside the radio's bands are skipped, so on a system that uses several
+  bands you hear only the calls your radio can tune to.
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
 - Calls to one unit and emergency are not there yet.
@@ -477,7 +486,7 @@ and room nodes hear it as they hear a commercial portable.
   own callsign coming back from a hotspot is left out.
 - **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
   the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel, so it
-  isn't in the quick settings on YSF (the radio-wide level is **Settings > Talk & listen > Default squelch**). A
+  isn't in the quick settings on YSF (the level is the channel's own or **Settings > Talk & listen > Default squelch**). A
   room data transmission from a repeater shows as "DATA:" and its callsign, and goes into Recent.
 - **TX DG-ID**: quick settings tile **8** sets the DG-ID PTT sends. **RX DG-ID**: quick settings tile **2** sets the
   one heard: 00 hears every DG-ID, another value only calls with that DG-ID. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is

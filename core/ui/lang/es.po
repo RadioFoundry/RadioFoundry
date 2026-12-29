@@ -518,6 +518,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX: aún no en esta radio"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_SYSTEM_SETS_IT"
+msgid "The trunked system sets it"
+msgstr "Lo fija el sistema troncal"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
 msgstr "No se usa aquí"
@@ -862,7 +867,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Ambos"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -1507,7 +1512,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B es el canal actual: elige otro"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "Doble escucha on"
@@ -1558,11 +1563,6 @@ msgid "That is B: pick another"
 msgstr "Ese es B: elige otro"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Solo un canal en esta zona|Un canal en zona}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{No hay otro canal: lo tiene A|A tiene el otro canal}"
@@ -1571,6 +1571,11 @@ msgstr "{No hay otro canal: lo tiene A|A tiene el otro canal}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{No hay otro canal: lo tiene B|B tiene el otro canal}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Solo un canal en esta zona|Un canal en zona}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -4113,6 +4118,11 @@ msgid "Degrees"
 msgstr "Grados"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "Gra min"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
 msgid "Deg min sec"
 msgstr "Gra min seg"
@@ -4959,8 +4969,8 @@ msgstr "Restablecer: no disponible"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "¿Restablecer todos los ajustes de fábrica? Los canales se mantienen. No se puede deshacer."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "¿Ajustes de fábrica? Los canales quedan. No se puede deshacer."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -5064,8 +5074,8 @@ msgstr "Codeplug anterior en uso: edita de nuevo"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "¿Codeplug de otro firmware? Crear nuevo borra contactos, indicativo e ID DMR. Haz antes una copia."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Respalda antes. Crear nuevo borra contactos, indicativo e ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5081,6 +5091,16 @@ msgstr "Latitud"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "Longitud"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "Altitud"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "De -500 a 9999 m"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5223,6 +5243,21 @@ msgid "↓ in"
 msgstr "↓ en"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Sin frecuencias"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot activo"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Escaneo activo"
+
+#: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
 msgid "Other satellite"
 msgstr "Otro satélite"
@@ -5356,6 +5391,11 @@ msgstr "INV"
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "LIBRE"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_WAIT"
+msgid "WAIT"
+msgstr "ESPERA"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
@@ -5523,6 +5563,11 @@ msgid "No repeater answered"
 msgstr "Ningún repetidor respondió"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "Se oye un sistema troncal"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "El módem rechazó el envío"
@@ -5673,6 +5718,11 @@ msgid "Check CC and range"
 msgstr "Revisa CC y alcance"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "Elige un canal troncal"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"
 msgid "Release PTT, try again"
 msgstr "Suelta PTT y reintenta"
@@ -5743,11 +5793,6 @@ msgid "Private to "
 msgstr "Privada a "
 
 #: core/ui/ui_screens.c
-msgctxt "EMERG_TALK_PREFIX"
-msgid "EMERG→ "
-msgstr "EMERG→ "
-
-#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_SFR_SENDING_ID"
 msgid "Sending ID"
 msgstr "Enviando ID"
@@ -5766,6 +5811,11 @@ msgstr "Repetidor SFR"
 msgctxt "HOME_STATE_DMR_MODEM_OFF"
 msgid "DMR modem off"
 msgstr "Módem DMR apagado"
+
+#: core/ui/ui_screens.c
+msgctxt "EMERG_TALK_PREFIX"
+msgid "EMERG→ "
+msgstr "EMERG→ "
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_TITLE_INCOMING_CALL"
@@ -5806,6 +5856,11 @@ msgstr "En llamada"
 msgctxt "TRUNK_STATE_CALLING"
 msgid "Calling"
 msgstr "Llamando"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_TX_REQUEST"
+msgid "TX Request"
+msgstr "Solicitud TX"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"

@@ -126,7 +126,7 @@ typedef struct
 	bool (*txSmsUdt)(uint32_t dst, bool group, const char *text, uint32_t nowMs, void *ctx);
 	// Listen before talk for machine traffic (gotcha 3.6; dmr_call_channel_clear in the firmware)
 	bool (*channelClear)(uint32_t nowMs, void *ctx);
-	// Group calls of the channel's listen list count as ours (may be NULL)
+	// Another group whose data is ours: in the channel's listen list, or talked to for now (may be NULL)
 	bool (*inRxGroup)(uint32_t talkGroup, void *ctx);
 	// An event for the UI was posted (may be NULL; any task may poll dmr_data_last_event instead)
 	void (*notify)(const dmrDataEvent_t *event, void *ctx);
@@ -268,7 +268,7 @@ void dmrDataServicePowerOffCanceled(void);
 bool dmrDataServiceSendSMS(bool group, uint32_t dst, const char *text, bool ackRequested);
 bool dmrDataServiceSendUDP(bool group, uint32_t dst, uint16_t srcPort, uint16_t dstPort, const uint8_t *payload, int length);
 bool dmrDataServiceSendBursts(const dmrBurst_t *bursts, int count);
-// Raw data: an unconfirmed Rate 1/2 packet with SAP 10 (short data), built in the service's own bursts (no copy). 1 if
+// Raw data: an unconfirmed Rate 1/2 R_HEAD packet with SAP 10 (short data), built in the service's own bursts (no copy). 1 if
 // it was queued, 0 if it can't be sent now (busy, or no channel to send on), -1 if it is longer than one transmission
 int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const uint8_t *data, int length, int preambles);
 // An IP packet from layer 4 on (ICMP, UDP, SCTP; the IP gateway's packets from the host): built with the compressed

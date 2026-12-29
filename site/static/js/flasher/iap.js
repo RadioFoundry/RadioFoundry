@@ -159,22 +159,27 @@ export class Iap {
 	// "Flash Read" and waits for the read to go on until it is switched off and on.
 	// all: end that read too ({version: null, stock: text, sum}), so it answers the next request.
 	// A reply that arrives garbled (a page that doesn't add up to its checksum too) is the loader at another rate: the probe
-	// tunes the cable to it (tune) and asks again. Only then: a cable that reads the loader whole stays at the nominal rate.
+	// tunes the cable to it (tune) and asks again. Where no rate reads a page whole, a version string that came whole is
+	// enough: {version, sum: null}. Only then: a cable that reads the loader whole stays at the nominal rate.
 	// hunt: a probe that finds nothing now and then also asks at another rate (HUNT_EVERY), for a loader too far off to
-	// answer at all
+	// answer at all, from the nominal rate or from one measured before (the other SoC's loader, a clock that drifted)
 	async probe(timeout = 1500, addr = 0, { all = false, hunt = false } = {}) {
 		return this.atRate(async () => {
 			let r = await this.ask(timeout, addr, { all });
 			if (r?.garbled && !this.s.iapNoRate && await this.tune()) r = await this.ask(timeout, addr, { all });
-			else if (!r && hunt && this.s.setBaud && !this.s.iapRate && ++this.s.iapMisses % HUNT_EVERY === 0) {
-				const home = this.s.baud;
-				const far = GRID.filter((f) => f !== 1);
-				await this.s.setBaud(Math.round(home * far[(this.s.iapMisses / HUNT_EVERY - 1) % far.length]));
+			else if (!r && hunt && this.s.setBaud && ++this.s.iapMisses % HUNT_EVERY === 0) {
+				// the nominal rate first: only a rate measured before takes the cable off it
+				const at = this.s.baud;
+				const far = [1, ...GRID.filter((f) => f !== 1)].map((f) => Math.round(this.s.iapHome * f)).filter((b) => Math.abs(b / at - 1) > EDGE_STEP);
+				await this.s.setBaud(far[(this.s.iapMisses / HUNT_EVERY - 1) % far.length]);
 				const heard = await this.ask(TUNE_TIMEOUT, addr, { all: true });
-				await this.s.setBaud(home);
-				if (heard && !this.s.iapNoRate && await this.tune()) r = await this.ask(timeout, addr, { all });
+				await this.s.setBaud(at);
+				if (heard?.stock) r = heard;	// the normal firmware, at its own rate
+				else if (heard && !this.s.iapNoRate && await this.tune()) r = await this.ask(timeout, addr, { all });
 			}
-			return r?.garbled ? null : r;
+			// a loader that answered but whose page never read whole at any rate is update mode all the same, without a sum
+			if (r?.garbled) return r.version ? { version: r.version, sum: null } : null;
+			return r;
 		});
 	}
 
@@ -204,7 +209,7 @@ export class Iap {
 			await this.closeRead();
 			return { garbled: true };
 		}
-		if (read && sum === null) return { garbled: true, heard: true };
+		if (read && sum === null) return { garbled: true, version: v[0], sum: null };
 		return { version: v[0], sum };
 	}
 
@@ -261,7 +266,7 @@ export class Iap {
 			if (signal?.aborted) throw new IapError("stopped");
 			if (s.baud !== rate) await s.setBaud(rate);
 			const r = await this.ask(TUNE_TIMEOUT, 0, { all: true });
-			heard ||= !!(r?.version || r?.heard);
+			heard ||= !!r?.version;
 			return !!r?.version && r.sum !== null;
 		};
 		const rates = GRID.map((f) => Math.round(home * f)), ok = rates.map(() => undefined);
@@ -379,7 +384,7 @@ export class Iap {
 			if (this.s.buf.length > 4096) this.s.take(this.s.buf.length - 64);
 			await sleep(20);
 		}
-		throw new IapError("the radio did not report update mode");
+		throw Object.assign(new IapError("the radio did not report update mode"), { code: "no-update-mode" });
 	}
 
 	// The factory route waits for a loader the same way whatever its protocol (bfloader.js listen): here, its banner

@@ -74,9 +74,9 @@ typedef struct {
 	bool cr_late_keep;
 	// Optional: a running count of the chip's burst line edges, rising and falling, from the board's interrupt (any
 	// start value: the engine takes differences within a transmission); a board whose RF outlasts the line's fall
-	// counts that fall only once the burst is off the air. With it, a transmission without voice ends at the fall of
-	// its last burst, not at the chip's "far end done" about 17 ms later, and the receiver is back
-	// that much sooner (modem-sct.md 3)
+	// counts that fall only once the burst is off the air. With it, a transmission ends at the fall of its last
+	// burst, not at the chip's "far end done" about 17 ms later, and the receiver is back that much sooner; a voice
+	// call whose last fall can't be told ends at "far end done" (modem-sct.md 5)
 	uint32_t (*burst_edges)(void);
 	// Optional: more fields for the start packet (TYPE 0x05), sent in order after the driver's: settings the
 	// board takes from its calibration, for example. A field whose length is wrong fails start
@@ -141,7 +141,7 @@ typedef struct {
 	// Optional: a chip the board keeps in another mode between DMR uses (FM audio through it). enter takes it out of
 	// that mode before the engine's first packet of a DMR start, play, record, PCM stream or ring session; false fails
 	// that start. leave puts it back once none of them is left. Both run with the engine's lock held and may wait for
-	// the chip; after a chip boot enter runs again
+	// the chip. After a chip boot enter runs again; false is then a fault, and the start stands for the next boot
 	bool (*enter)(void *ctx);
 	void (*leave)(void *ctx);
 	// Optional: a recursive lock around the engine, taken by every entry (the stack's task calls the hal functions,
@@ -203,12 +203,28 @@ typedef struct {
 	uint32_t pcm_mic_lost;	// microphone blocks dropped: the callback was still on the previous one (pcm_wake)
 				// (a few at an over's end are normal: the callback is held through the tail)
 	uint32_t pcm_stalls;	// the stream set up or primed again: nothing from it for PCM_STALL_MS
+	uint32_t spk_stalls;	// the board's speaker feed (spk_pull) switched on again: no block taken for SCT_DMR_SPK_STALL_MS
+	uint32_t spk_held;	// ... speaker requests that took none: the chip still held one, or named the other half
+	uint32_t spk_setups;	// ... a stall that outlasted SCT_DMR_SPK_SWITCHES switches: the stream set up again
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;
 
+// A terminator after voice goes at least this many burst falls before the one that ends its burst: 120 ms or more before
+// it, less the few ms by which a board's count runs behind the line (burst_edges). Sent less than about 95 ms before the
+// line's fall (measured; from 65 ms on in some calls), it goes a superframe later
+#define SCT_DMR_TERM_BURSTS	3
+// A frame before the voice, or the voice's start, this much behind the first frame's 60 ms grid may have missed its
+// burst. The chip took each frame 36 ms or more after it came (measured), so one 30 ms behind is still in time
+#define SCT_DMR_LATE_MS		30
+// A terminator waits no longer than this for the next superframe (120 ms at most), should the burst line stand still
+#define SCT_DMR_TERM_HOLD_MS	180
+// The voice's start gets an ACK 0x0A of its own up to this long after it, and the terminator's comes a superframe later at
+// the soonest: one in this time doesn't end the call
+#define SCT_DMR_VOICE_DONE_MS	150
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600
+#define SCT_DMR_F_WAIT_MS	20	// burst F's field unanswered: the voice starts without its answer
 #define SCT_DMR_SLOT_MS		60
 // A received frame this close after its slot's tick gives no tick of its own (slot_tick)
 #define SCT_DMR_TICK_SAME_MS	(SCT_DMR_SLOT_MS * 3 / 4)
@@ -229,8 +245,16 @@ typedef struct {
 // A repeater's outbound gives a slot report every few slots while the chip hunts; none this long after an unverified
 // one: the hunt stalled, lost, then ready
 #define SCT_DMR_HUNT_STALL_MS	300
+// The board's speaker feed modulates the carrier: this long without a block taken (one each 20 ms), the chip's switch is
+// written again. A board that ends the transmission itself (hal_baseband_t.tx_failed) waits for several of these
+#define SCT_DMR_SPK_STALL_MS	100
+// Switches written for one stall before the stream's whole setup goes out instead
+#define SCT_DMR_SPK_SWITCHES	2
 // A call cut this soon before the stack ends its own still has the receiver restarted (rx_call_ended)
 #define SCT_DMR_REJOIN_MS	1000
+// After a slot's sync loss beside a call on the other slot (slot_sync), this long the lost call's terminators under the
+// other slot's label are taken as its own (rx_frame); each one starts it again
+#define SCT_DMR_OTHER_LC_MS	2000
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
 // about 120 ms
 #define SCT_DMR_START_WAIT_MS	1000

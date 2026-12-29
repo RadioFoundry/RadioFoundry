@@ -14,6 +14,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "ui.h"
 #include "ui_app.h"
 #include "ui_screens.h"
@@ -34,13 +35,12 @@
 // needs up to 1720 bytes on the STM32
 // radios, the same on macOS and in CI now that the link order is sorted (gotchas 13.10); the quick screen's tiles and
 // the dual Home's layout table (dual_choose) live in frames of their own to stay below it, as a 4 bpp panel's palette
-// lookup adds 48 bytes under every fill. 516 words (2064 bytes) leave the 208 byte port overhead, the 128 byte margin and 8 bytes.
+// lookup adds 48 bytes under every fill. 516 words (2064 bytes) hold that with the port overhead and the 128 byte margin.
 // Every word here is RAM on all radios: raise it only by what the check shows
 #ifndef UI_TASK_STACK_WORDS		// a board may set more (board.mk) for a deeper chain on its platform
 #define UI_TASK_STACK_WORDS	516
 #endif
 
-#define SPLASH_MS		1000
 #define SPLASH_POLL_MS		20
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 #define HOST_TX_FRAME_MS	1000	// while a host transmits
@@ -64,6 +64,7 @@ static uint8_t key_light_now = 0xFF;	// the level last given to set_key_light
 static volatile uint8_t brightness_override;	// one byte: written by the debug link's task, read here
 static uint32_t radio_active_ms;
 static ui_app_status_t status;
+static uint32_t splash_ms;	// when the splash was last drawn (hal_millis)
 static uint32_t rested;	// the last time this task waited (hal_millis)
 static TaskHandle_t ui_handle;
 
@@ -161,24 +162,14 @@ void ui_get_status(ui_app_status_t *st)
 static void ui_task(void *arg)
 {
 	(void)arg;
-	bool have_fb = gfx_init(board.display);
+	bool have_fb = gfx_width() > 0;	// set up with the splash (ui_boot_message): again would lose its palette
 	input_event_t ev;
 
-	if (have_fb) {
-		ui_layout_init();
-		char line1[17], line2[17];
-		ui_svc_boot_text(line1, line2);
-		// the release name when this is one (v26.11), else the commit
-		gfx_frame_begin();
-		ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
-		gfx_flush();
-	}
-	ui_app_init();
+	ui_app_init(&view);
 	rested = hal_millis();
 	gfx_set_rest(ui_rest);
 	set_backlight(backlight_wake());
-	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
-	while (board.boot_busy != NULL && board.boot_busy())
+	while (ui_splash_holds(hal_millis(), splash_ms) || (board.boot_busy != NULL && board.boot_busy()))
 		vTaskDelay(pdMS_TO_TICKS(SPLASH_POLL_MS));
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
@@ -257,8 +248,10 @@ void ui_boot_message(const char *line1, const char *line2)
 		return;
 	ui_layout_init();
 	gfx_frame_begin();
+	// the release name when this is one (v26.11), else the commit
 	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 	gfx_flush();
+	splash_ms = hal_millis();
 }
 
 void ui_boot_splash(void)
@@ -266,7 +259,16 @@ void ui_boot_splash(void)
 	ui_boot_message("", "");
 }
 
+// Not inlined: its lines would stay on the start-up task's stack through the radio's set-up, its deepest part
+__attribute__((noinline)) void ui_boot_text(void)
+{
+	char line1[17], line2[17];
+	ui_svc_boot_text(line1, line2);
+	if (line1[0] != '\0' || line2[0] != '\0')
+		ui_boot_message(line1, line2);
+}
+
 void ui_start(void)
 {
-	xTaskCreate(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
+	RTOS_TASK(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
 }

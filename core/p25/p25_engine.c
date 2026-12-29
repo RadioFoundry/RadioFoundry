@@ -123,11 +123,39 @@ static const p25_call_sink_t sink = { on_start, on_update, on_voice, on_end };
 #endif
 
 // ── Transmit ──
+#if CONFIG_BENCH_DIAG
+static void pattern_fill(p25_engine_t *e)
+{
+	while (!e->tx_stop) {
+		uint16_t n = air_session_tx_space(&e->session);
+
+		if (!n)
+			return;
+		if (e->tx.sent == P25_LDU_SYMS) {
+			p25_pattern_next(&e->pattern, e->tx.unit);
+			e->tx.sent = 0;
+		}
+		if (n > P25_LDU_SYMS - e->tx.sent)
+			n = P25_LDU_SYMS - e->tx.sent;
+		if (!air_session_tx(&e->session, e->tx.unit, e->tx.sent, n))
+			return;
+		e->tx.sent += n;
+	}
+	air_session_tx_finish(&e->session);
+}
+#endif
+
 // Symbols to the session while its queue has room. A voice frame the encoder has not made yet is waited for as
 // long as the air can spare: once less than the provider's lead plus one more chunk is queued, silence goes instead
 static void tx_fill(void *ctx)
 {
 	p25_engine_t *e = ctx;
+#if CONFIG_BENCH_DIAG
+	if (e->pattern.id) {
+		pattern_fill(e);
+		return;
+	}
+#endif
 	const hal_air_t *air = e->session.air;
 	uint16_t lead = (uint16_t)(((uint32_t)air->tx_lead_ms * p25_air_mode.profile.sym_rate) / 1000 + air->tx_chunk_syms);
 
@@ -243,6 +271,24 @@ bool p25_engine_tx_burst(p25_engine_t *e, const uint8_t blk[P25_TSBK_BYTES])
 }
 #endif
 
+#if CONFIG_BENCH_DIAG
+bool p25_engine_tx_pattern(p25_engine_t *e, uint8_t id)
+{
+	if (!id || id >= P25_PATTERN_COUNT || !air_session_is_open(&e->session) ||
+	    !(e->session.fit & AIR_FIT_TX) || air_session_tx_state(&e->session) != AIR_TX_IDLE)
+		return false;
+#if CONFIG_P25_TRUNK
+	if (e->cfg.trunk)
+		return false;
+#endif
+	e->pattern = (p25_pattern_t){ .id = id };
+	e->tx.sent = P25_LDU_SYMS;	// generate the first block on demand
+	e->tx_stop = false;
+	e->tx_ended = true;		// no voice call to count or terminate
+	return air_session_tx_prime(&e->session);
+}
+#endif
+
 bool p25_engine_tx_go(p25_engine_t *e)
 {
 	if (!air_session_tx_go(&e->session))
@@ -275,6 +321,10 @@ bool p25_engine_tx_failed(const p25_engine_t *e)
 void p25_engine_tx_clear(p25_engine_t *e)
 {
 	air_session_tx_clear(&e->session);
+#if CONFIG_BENCH_DIAG
+	if (air_session_tx_state(&e->session) == AIR_TX_IDLE)
+		e->pattern.id = P25_PATTERN_OFF;
+#endif
 }
 
 void p25_engine_view(const p25_engine_t *e, p25_engine_view_t *out)

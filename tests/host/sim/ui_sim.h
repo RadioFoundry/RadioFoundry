@@ -73,6 +73,8 @@ void sim_no_key_lock(bool on);
 // In text entry * types a space and 0 starts at + (board.text_star_space), until set back; sim_reset leaves it
 void sim_star_space(bool on);
 
+#define SIM_DIAG_LINES	20	// the board's lines after "diaglines"
+
 // The layout check: problems on the screen as last drawn. A text outside the safe area, a text its box (clip) cuts,
 // two texts on top of each other, a box drawn over part of a text. Each problem is one line of text
 #define SIM_LAYOUT_MAX	16

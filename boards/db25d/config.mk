@@ -18,14 +18,13 @@ CONFIG_HOTSPOT_SPLIT ?= n
 # The single frequency repeater (CONFIG_SFR, with dual-path RX and the CW ID) follows the default: RX and TX switch
 # every slot on the per-burst retune, with the RF TX interrupt's lead and the TX off timed for it (hardware-db25d.md
 # 4.5), checked on the SDR bench
-# With DMR: the platform's linker script with the codec window at the top of SRAM and the modem SRAM table window
-# (memory.ld), its codec host (the profile ids are db25d-2501, db25d-2409, db25d-2405, db25d-2307, db25d-020; hardware-db25d.md 8),
-# the core's CPU state in .ram_lo and the runtime stub's load span inside the codec window (0x45000..0x58000; the
-# universal stub copies itself to its run address). Without DMR: no codec window, the CPU state in .bss, and the stub
-# in the 128 KB above it (fm_only.ld). Bench knobs (dmr_db25d.c, radio_db25d.c): DB25D_DMR_RF_MODE (the modem's RF_MODE word), DB25D_DMR_AF_GAIN
+# The platform's linker script with the codec window at the top of SRAM and the modem SRAM table window (memory.ld),
+# with or without DMR, and the runtime stub's load span inside the codec window (0x45000..0x58000; the universal stub
+# copies itself to its run address). With DMR: its codec host (the profile ids are db25d-2501, db25d-2409, db25d-2405,
+# db25d-2307, db25d-020, db25d-019; hardware-db25d.md 8). Bench knobs (dmr_db25d.c, radio_db25d.c): DB25D_DMR_RF_MODE (the modem's RF_MODE word), DB25D_DMR_AF_GAIN
 # (the main chip's AF DAC gain in DMR, 0-15), DB25D_DMR_SPK_SWITCH=1 (PTC18 stays high in DMR, as before)
-ifeq ($(CONFIG_DMR),y)
 MCU_DEFS += -DHRC_STUB_BASE=0x00045000u -DHRC_STUB_SIZE=0x00013000u
+ifeq ($(CONFIG_DMR),y)
 ifneq ($(DB25D_DMR_RF_MODE),)
 MCU_DEFS += -DDB25D_DMR_RF_MODE=$(DB25D_DMR_RF_MODE)
 endif
@@ -39,13 +38,11 @@ MCU_DEFS += -DDB25D_DMR_SPK_SWITCH=$(DB25D_DMR_SPK_SWITCH)
 DB25D_DMR_TX ?= 1
 DB25D_DMR_TX_INVERT ?= 0
 MCU_DEFS += -DDB25D_DMR_TX=$(DB25D_DMR_TX) -DDB25D_DMR_TX_INVERT=$(DB25D_DMR_TX_INVERT)
-else
-LDSCRIPT := boards/db25d/fm_only.ld
-CPU_RAM_SECTION :=
-MCU_DEFS += -DHRC_STUB_BASE=0x00030000u -DHRC_STUB_SIZE=0x00020000u
 endif
 # ci's maximal configuration (CONFIG_DMR on) builds the DMR transmitter too
 MAXIMAL_VARS := DB25D_DMR_TX=1
+# Left out of it: Portuguese (about 20 KB), which doesn't fit beside every other feature
+MAXIMAL_SKIP := LANG_PT LANG_DEFAULT_PT
 # Bench sweep of the reference trim: make BOARD=db25d DB25D_TX_CENTER=116 replaces the page's TX center byte (the bias the C7000
 # modem drives into the TCXO, hardware-db25d.md 4.6). Unset: the page's value
 DB25D_TX_CENTER ?=
@@ -58,8 +55,7 @@ ifneq ($(DB25D_AFSK_AMP),)
 MCU_DEFS += -DDB25D_AFSK_AMP=$(DB25D_AFSK_AMP)
 endif
 # APRS receive takes the main chip's FM audio from the modem's AF input (hardware-db25d.md 4.10), which needs the DMR
-# glue's system interrupt (platform/hrc7000/fm_rx_audio.c). Without DMR it would only take RAM: the application's RAM
-# window ends where the runtime stub's begins (fm_only.ld), and the CPS's request buffer needs the room (2 KB)
+# glue's system interrupt (platform/hrc7000/fm_rx_audio.c). Without DMR it would only take RAM
 ifneq ($(CONFIG_DMR),y)
 CONFIG_APRS_RX ?= n
 endif

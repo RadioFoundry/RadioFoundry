@@ -146,21 +146,19 @@ typedef enum
 	DMR_DATA_RX_CSBK,							// a non preamble CSBK is in the burst passed in
 	DMR_DATA_RX_ERROR,							// header or packet CRC failed, reassembly reset
 	// Confirmed data, the header's fields in dmrDataRxPacket:
-	DMR_DATA_RX_RETRY,							// blocks are missing or failed their CRC-9: a selective ACK asks for
+	DMR_DATA_RX_RETRY,							// blocks are missing or bad: a selective ACK asks for
 												// them (dmrDataRxRetryFlags); the packet is held for the retry
-	DMR_DATA_RX_NACK							// every block arrived good but the CRC-32 failed: a NACK
+	DMR_DATA_RX_NACK							// a NACK: the packet isn't held, the sender sends it whole again
+												// (docs/spec/dmr-data.md 12.3)
 } dmrDataRxResult_t;
 
 extern dmrDataPacket_t dmrDataRxPacket;
 
 uint32_t dmrDataCRC32(const uint8_t *data, int length);
 // On for a modem that clears the CRC-9 bits of every block after a header with A set (hal_dmr_modem_t.clears_crc9):
-// a short rate 1/2 packet whose CRC-32 fails then has those bits solved from it (dmr-data.md). Off by default
+// a short rate 1/2 packet whose CRC-32 fails then has those bits solved from it, and a confirmed block is judged by
+// the modem's error flag (dmr-data.md). Off by default
 void dmrDataSetClearedBitsRepair(bool on);
-// The CRC-CCITT of a 12-octet CSBK / header / MBC info field (octets 10-11) with its mask (CSBK 0xA5, data header
-// 0xCC, MBC 0xAA, as one octet repeated)
-bool dmrDataCheckCRC16(const uint8_t *burst12, uint8_t mask);
-
 // What a radio check CSBK addressed to own can be (docs/spec/dmr-data.md 4). The ETSI form (FID 0x00): request octet
 // 3 0x80 with the checked radio in octets 4-6 and the checker in 7-9, answer octet 3 0x00. The FID 0x10 form
 // as commercial portables send it: request octet 3 0x00, answer 0x80, both with the checker in octets 4-6 and the
@@ -271,13 +269,14 @@ bool dmrDataUdpCompress(uint16_t srcPort, uint16_t dstPort);
 #define DMR_UDPC_ID_GROUP			2
 #define DMR_UDPC_IDS(said, daid)	((uint8_t)(((said) << 4) | (daid)))
 int dmrDataCompressUDPHeader(uint16_t ipId, uint8_t ids, uint16_t srcPort, uint16_t dstPort, uint8_t out[DMR_UDPC_HEADER_MAX]);
-// The user data of an IP packet (layer 4 from l4) in the module's IP buffer, from DMR ID src to dst (group: a
+// The user data of an IP packet (layer 4 from l4) in the module's packet buffer, from DMR ID src to dst (group: a
 // talkgroup) with the IP addresses srcIp and dstIp. With the compressed header (SAP 3) when compress is set, it is UDP
 // with a consistent length, and both addresses are ones a receiver rebuilds from the IDs (dmrDataIdAddress(false, src)
 // or dmrDataPeripheralAddress(src); dmrDataIdAddress(group, dst) or, to a radio, dmrDataPeripheralAddress(dst)); else
 // with the full IPv4 header (SAP 4) and the addresses as given. ttl: the IPv4 TTL, DMR_IP_TTL_DEFAULT for the radio's own. ipId: the IPv4 identification (a retry keeps it;
-// dmrDataNextIpId() for a new packet). Returns the length (0: too long or malformed), *pdu points at it (valid until
-// the next build) and *sap says which
+// dmrDataNextIpId() for a new packet). Returns the length (0: too long or malformed), *pdu points at it and *sap says
+// which. The buffer is the one the burst builders work in: a dmrDataBuild... call given pdu uses it up (encrypted, on a
+// private channel), and one that returns 0 leaves it as it was. The radio task only
 int dmrDataEncodeIP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint8_t protocol,
 					const uint8_t *l4, int length, bool compress, uint16_t ipId, const uint8_t **pdu, uint8_t *sap);
 uint16_t dmrDataNextIpId(void);
@@ -291,8 +290,11 @@ typedef struct
 } dmrDataIpTxStats_t;
 void dmrDataGetIpTxStats(dmrDataIpTxStats_t *stats);
 void dmrDataResetIpTxStats(void);
-// Count a packet sent: its user data (as dmrDataEncodeIP gave it) and the block type it goes in
-void dmrDataCountIpTx(uint8_t sap, const uint8_t *pdu, int length, uint8_t blockType, bool confirmed);
+// The length of a packet's user data (as dmrDataEncodeIP gave it) with the full IPv4 / UDP header: read before the bursts
+// are built. length itself for a full header, or a pdu too short to hold a compressed one
+int dmrDataIpFullLength(uint8_t sap, const uint8_t *pdu, int length);
+// Count a packet sent: its dmrDataIpFullLength, the length it went with, and the block type it goes in
+void dmrDataCountIpTx(uint8_t sap, int full, int length, uint8_t blockType, bool confirmed);
 int dmrDataBuildResponseAck(uint8_t sap, uint32_t dst, uint32_t src, uint8_t sendSeq, dmrBurst_t *out);
 // The ACK class / type of a response packet (dmrDataPacket_t.response): class 0, type 1
 #define DMR_RESPONSE_IS_ACK(r)		(((r) & 0xF8) == 0x08)
@@ -389,13 +391,16 @@ bool dmrDataDecodeEtsiText(const dmrDataPacket_t *packet, char *text, int textSi
 // UDT text (UDT_Format ISO 7 bit, ISO 8 bit or UTF-16BE) from bits of appended data, CRC and pad already gone, as
 // Latin-1. False for another format
 bool dmrDataDecodeUdtText(uint8_t format, const uint8_t *d, int bits, char *text, int textSize);
-// ETSI IP text (TS 102 361-3 5.7.1): Latin-1 text (NUL terminated, DMR_ETSI_TEXT_MAX characters at most) as UTF-16BE
+// ETSI IP text (TS 102 361-3 5.7.1): the radio's text (NUL terminated, DMR_ETSI_TEXT_MAX characters at most) as UTF-16BE
 // in UDP from and to DMR_UDP_PORT_ETSI_TEXT, full IPv4 header (SAP 4). 0 if it doesn't fit or the text is empty
 // The same text as the UDP datagram (header, checksum left 0 for the IPv4 layer, then the payload) into l4: its
 // length, 0 if the text is empty. The data service sends an individual one as confirmed data with it
 #define DMR_ETSI_TEXT_UDP_MAX			(8 + (2 * DMR_ETSI_TEXT_MAX))
-// Convert up to maxChars Latin-1 bytes to UTF-16BE, without a terminator. Returns the characters written.
-size_t dmrDataLatin1ToUtf16BE(const char *text, uint8_t *out, size_t maxChars);
+// The radio's text (Latin-1, the font's glyph bytes, a CJK catalog's three-byte UTF-8) as UTF-16 code units, at most
+// maxUnits, big or little endian, no terminator: the units written. whole (may be NULL): all of the text fit
+size_t dmrDataTextToUtf16(const char *text, uint8_t *out, size_t maxUnits, bool littleEndian, bool *whole);
+// One character of that text as its code unit ('?' for an icon without one); *len: its bytes
+uint16_t dmrDataTextUnit(const char *text, size_t *len);
 int dmrDataIPTextUDP(const char *text, uint8_t l4[DMR_ETSI_TEXT_UDP_MAX]);
 int dmrDataBuildIPText(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t blockType, int preambles,
 						dmrBurst_t *out, int maxBursts);

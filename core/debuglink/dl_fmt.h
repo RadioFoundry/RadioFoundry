@@ -5,6 +5,9 @@
 //   %d %i %u %x %X %s %c %%   with an optional '0' flag, a width (1..20) and an ignored 'l' modifier (32-bit values;
 //                             int and long are the same size on every target and on the host tests' ILP32/LP64 the
 //                             'l' forms read a long). No floats, no precision.
+//   \1                        ends a prefix the format starts with, which every further line of the format gets too:
+//                             "tcp.\1open=%u\nrefused=%u\n" writes tcp.open= and tcp.refused= (flash: the prefix is
+//                             stored once). Plain text only before it, and a key after it can't start with 0 to 7
 //
 // No RTOS and no board globals: the host tests build it.
 #ifndef DL_FMT_H
@@ -14,6 +17,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#define DL_FMT_PREFIX	'\1'
 
 // Format into buf (cap bytes, always NUL terminated when cap > 0). Returns the characters written (no NUL),
 // truncated to cap - 1
@@ -40,8 +45,8 @@ void dl_text_kv_str(dl_text_t *t, const char *key, const char *value);
 const char *dl_deg(char buf[DL_DEG_LEN], int32_t e7);
 // key=<degrees>\n, as dl_deg writes them
 void dl_text_deg(dl_text_t *t, const char *key, int32_t e7);
-// s as a JSON string. Codeplug names are Latin-1 (U+0000-U+00FF): a byte from 0x7F up is written as \u00XX, so the
-// text stays ASCII and valid JSON (RFC 8259 8.1)
+// s as a JSON string, read as a name (support/name_utf8.h): a three-byte UTF-8 character is one \uXXXX,
+// any other byte from 0x7F up is Latin-1, \u00XX. The text stays ASCII and valid JSON (RFC 8259 8.1)
 void dl_json_str(dl_text_t *t, const char *s);
 
 // GET_VIEW's filter and page (docs/spec/debuglink.md 3.7), in place on text of whole lines: the section= line (and a
