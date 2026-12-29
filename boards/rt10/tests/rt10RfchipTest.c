@@ -73,6 +73,15 @@ static int last_write(unsigned from, uint8_t reg)
 	return v;
 }
 
+static unsigned first_write(unsigned from, uint8_t reg)
+{
+	unsigned i = from;
+	while (i < n_ev && !(evlog[i].kind == 'W' && evlog[i].reg == reg)) {
+		i++;
+	}
+	return i;
+}
+
 static bool any_read(unsigned from, uint8_t reg)
 {
 	for (unsigned i = from; i < n_ev; i++) {
@@ -105,8 +114,6 @@ static void session(void)
 	rt10_rf_dtmf(0, 0);
 	(void)rt10_rf_tx_tail(true);
 	(void)rt10_rf_tx_tail(false);
-	rt10_rf_mic_off(true);
-	rt10_rf_mic_off(false);
 	rt10_rf_tx_end();
 	rt10_rf_rx(927500000u, true, NULL, true);
 	rt10_rf_idle();
@@ -140,6 +147,7 @@ static void session_direct(fd6818_t *d)
 	fd6818_tx_prepare(d, FD6818_TONE_DCS, 023, 927500000u, 5);
 	fd6818_set_af(d, FD6818_AF_MUTE);
 	fd6818_tx_tune(d, 927500000u);
+	fd6818_mic_off(d, true);	// the voice is the modem's
 	fd6818_tone_start(d, 1750, 48);
 	fd6818_tone_key(d, false);
 	fd6818_tone_key(d, true);
@@ -148,8 +156,6 @@ static void session_direct(fd6818_t *d)
 	fd6818_dtmf_start(d, 0, 0);
 	(void)fd6818_tx_tail(d, true);
 	(void)fd6818_tx_tail(d, false);
-	fd6818_mic_off(d, true);
-	fd6818_mic_off(d, false);
 	fd6818_tx_end(d);
 	fd6818_set_state(d, FD6818_STATE_IDLE);
 	fd6818_tune(d, 927500000u);
@@ -215,7 +221,7 @@ static void test_unknown_id(void)
 void rt10_cal_bk4829(uint32_t hz, bool wide, rt10_bk_cal_t *c)
 {
 	(void)hz;
-	*c = (rt10_bk_cal_t){ .dev = 0x1E, .mic = wide ? 0x09 : 0x08, .ctcss = 0x32, .dcs = 0x19, .af = 0x0B, .noise = 0x40 };
+	*c = (rt10_bk_cal_t){ .dev = 0x1E, .ctcss = 0x32, .dcs = 0x19, .af = 0x0B, .noise = 0x40 };
 }
 
 static void test_bk4829(void)
@@ -258,42 +264,36 @@ static void test_bk4829(void)
 	CHECK(rt10_rf_tone_gate(&ctcss, false, false, true, true));
 
 	// FM transmit with DCS 023 at 927.5 MHz: the PA gain in 0x36, 0x24 left alone, then at the switch to TX the
-	// calibrated deviation, microphone and DCS level
+	// calibrated deviation and DCS level. The chip's microphone input is off for the whole transmission
 	at = n_ev;
 	rt10_rf_tx_prepare(&dcs, 927500000u, 5);
 	CHECK(regs[0x36] == 0x80 + 5 + (5 << 3) && last_write(at, 0x24) == -1);
 	CHECK((regs[0x51] & 0x8000) != 0 && (regs[0x51] & 0x1000) == 0);
 	rt10_rf_tx_tune(927500000u, true);
 	CHECK(regs[0x38] == (uint16_t)92750000u && regs[0x43] == v->bw_fm_25k);
-	CHECK(regs[0x30] == BK48XX_STATE_TX && regs[0x37] == 0x9D1F && regs[0x50] == 0x3B18);
-	CHECK(regs[0x40] == 0x151E && regs[0x7D] == 0xE929 && (regs[0x51] & 0x7F) == 0x19);
+	CHECK(regs[0x30] == BK48XX_STATE_TX && regs[0x37] == 0x9D1F && regs[0x50] == 0xBB18);
+	CHECK(regs[0x40] == 0x151E && regs[0x7D] == RT10_BK_MIC_RX && (regs[0x51] & 0x7F) == 0x19);
 	// A 1750 Hz tone, keyed up and down, then stopped: the calibrated 0x40 back
 	rt10_rf_tone(1750, 48);
-	CHECK((regs[0x70] & 0x8000) != 0 && regs[0x30] == 0xC3FA);
+	CHECK((regs[0x70] & 0x8000) != 0 && regs[0x30] == 0xC3FA && regs[0x50] == 0x3B18);
 	rt10_rf_tone_key(false);
 	CHECK(regs[0x70] == 0);
 	rt10_rf_tone_key(true);
 	CHECK((regs[0x70] & 0x8000) != 0);
+	at = n_ev;
 	rt10_rf_tone(0, 48);
 	CHECK(regs[0x70] == 0 && regs[0x40] == 0x151E && regs[0x30] == BK48XX_STATE_TX);
+	CHECK(regs[0x50] == 0xBB18 && first_write(at, 0x50) < first_write(at, 0x30));	// off before the state has it on
 	rt10_rf_dtmf(697, 1209);
-	CHECK((regs[0x70] & 0x8080) == 0x8080);
+	CHECK((regs[0x70] & 0x8080) == 0x8080 && regs[0x50] == 0x3B18);
 	rt10_rf_dtmf(0, 0);
-	CHECK(regs[0x70] == 0 && regs[0x40] == 0x151E);
+	CHECK(regs[0x70] == 0 && regs[0x40] == 0x151E && regs[0x50] == 0xBB18);
 	// The DCS tail: the 134.4 Hz tone, then off
 	CHECK(rt10_rf_tx_tail(true) && regs[0x07] == subaudio_ctcss_word(1344, true));
-	CHECK(regs[0x50] == 0xBB18);		// the microphone off: PTT is up
 	// PTT again during it: the DCS code goes on at its calibrated level
 	regs[0x07] = 0;
 	CHECK(rt10_rf_tx_tail(false) && (regs[0x51] & 0x9000) == 0x8000 && (regs[0x51] & 0x7F) == 0x19 && regs[0x07] != 0 &&
-	      regs[0x50] == 0x3B18);
-	rt10_rf_mic_off(true);
-	CHECK(rt10_rf_tx_tail(true) && rt10_rf_tx_tail(false) && regs[0x50] == 0xBB18);	// held off before the tail
-	rt10_rf_mic_off(false);
-	rt10_rf_mic_off(true);
-	CHECK(regs[0x50] == 0xBB18);
-	rt10_rf_mic_off(false);
-	CHECK(regs[0x50] == 0x3B18);
+	      regs[0x50] == 0xBB18);
 	rt10_rf_tx_end();
 	CHECK(regs[0x50] == 0xBB18 && regs[0x51] == 0 && regs[0x30] == BK48XX_STATE_RX && regs[0x37] == 0x9F1F);
 	CHECK(regs[0x7D] == RT10_BK_MIC_RX);
@@ -302,7 +302,7 @@ static void test_bk4829(void)
 	// CTCSS on transmit: the calibrated CTCSS level, no tail
 	rt10_rf_tx_prepare(&ctcss, 927500000u, 5);
 	rt10_rf_tx_tune(927500000u, false);
-	CHECK(regs[0x51] == 0x9032 && regs[0x7D] == 0xE928 && !rt10_rf_tx_tail(true));
+	CHECK(regs[0x51] == 0x9032 && regs[0x50] == 0xBB18 && !rt10_rf_tx_tail(true));
 	rt10_rf_tx_end();
 
 	// DMR: the set-up's DMR words (AF filters off, AGC automatic), its bandwidth, the microphone path muted and the

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The RT10's BK4829 set-up for the bk48xx.h engine (docs/spec/hardware-rt10.md 7.5): the board's own words, not the
 // HR_C7000 boards' set-up B. AFC off, no band word, 0x37 bit 9 set in RX only, the DMR words with every AF filter off.
-// The calibrated words (0x40, 0x7D, 0x51 level, 0x48 level, 0x36) are written by rfchip_rt10.c
+// The calibrated words (0x40, 0x51 level, 0x48 level, 0x36) are written by rfchip_rt10.c
 #include "rt10_bk4829.h"
 
 #if RFOUNDRY_RF_BK4829
@@ -18,7 +18,7 @@ static const bk48xx_regval_t init_table[] = {
 	{ 0x2C, 0x1822 }, { 0x2F, 0x9890 }, { 0x53, 0x2028 }, { 0x7E, 0x303E }, { 0x46, 0x600A }, { 0x4A, 0x5430 },
 };
 
-// FM: the AF filters on, the microphone at its receive word. 0x19 back to its power-on word, which the DMR table
+// FM: the AF filters on, the microphone input at its idle word. 0x19 back to its power-on word, which the DMR table
 // changes; 0x48's level nibble is the calibration's (rt10_bk4829_fm_rx)
 static const bk48xx_regval_t fm_table[] = {
 	{ 0x3F, 0x0000 }, { 0x48, 0xB18B }, { 0x28, 0x0B40 }, { 0x32, 0x0244 }, { 0x47, 0x4142 },

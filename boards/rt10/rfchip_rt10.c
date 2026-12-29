@@ -84,7 +84,6 @@ static bool bk_tx_dcs;		// the transmission sends DCS, the only sub-audio with a
 static bool bk_tx_ctcss;	// the transmission sends CTCSS
 static subtone_t bk_tx_sub;	// its code, sent again when PTT cancels the tail
 static rt10_bk_cal_t bk_cal;	// the transmission's calibrated words
-static bool bk_mic_off;		// rt10_rf_mic_off(), which the tail's end keeps
 static bool bk_fm_tx;		// an FM transmission is on: a tone's end puts its 0x40 back
 
 static bool bk_own(void)
@@ -104,13 +103,12 @@ static void bk_pa_gain(uint8_t g)
 	}
 }
 
-// FM transmit: 0x40 and 0x7D from the calibration, then the sub-audio level in 0x51's low 7 bits
+// FM transmit: 0x40 from the calibration, then the sub-audio level in 0x51's low 7 bits
 static void bk_tx_cal_apply(void)
 {
 	if (!bk_own()) {
 		return;
 	}
-	bk48xx_write(&bk, 0x7D, (uint16_t)(RT10_BK_MIC_RX | bk_cal.mic));
 	if (bk_cal.dev != RT10_BK_CAL_NONE) {
 		bk48xx_fm_tx_cal(&bk, bk_cal.dev);
 	}
@@ -120,7 +118,7 @@ static void bk_tx_cal_apply(void)
 	}
 }
 
-// FM receive: 0x48's level, 0x7D's receive word and the noise gate from the calibration
+// FM receive: 0x48's level, 0x7D's FM word and the noise gate from the calibration
 static void bk_fm_rx(uint32_t hz, bool wide)
 {
 	if (!bk_own()) {
@@ -165,7 +163,6 @@ rt10_rf_chip_t rt10_rf_attach(rfbus_t *b, uint16_t id)
 	bk_tone_hz = 0;
 	bk_tx_dcs = false;
 	bk_tx_ctcss = false;
-	bk_mic_off = false;
 	bk_fm_tx = false;
 	chip = RT10_RF_NONE;
 	if (!bk48xx_id_accepted(id)) {
@@ -310,12 +307,12 @@ void rt10_rf_tx_tune(uint32_t hz, bool wide)
 {
 	if (chip == RT10_RF_FD6818) {
 		fd6818_tx_tune(&fd, hz);
+		fd6818_mic_off(&fd, true);
 	} else if (chip == RT10_RF_BK48XX) {
 		bk48xx_set_freq(&bk, hz);
 		bk48xx_set_bandwidth(&bk, wide ? bk.setup->bw_fm_25k : bk.setup->bw_fm_12k5);
 		bk48xx_set_state(&bk, BK48XX_STATE_TX);
-		bk_mic_off = false;
-		bk48xx_tx_audio(&bk, true);
+		bk48xx_tx_audio(&bk, false);
 		if (bk_own()) {
 			rt10_cal_bk4829(hz, wide, &bk_cal);
 			bk_tx_cal_apply();
@@ -327,6 +324,7 @@ void rt10_rf_tx_tune(uint32_t hz, bool wide)
 static void bk_tone_stop(void)
 {
 	if (bk_tone_hz != 0) {
+		bk48xx_tx_audio(&bk, false);	// before the tone's end turns the microphone input on again
 		bk4829_setup_tone_end(&bk);
 		bk_tone_hz = 0;
 		if (bk_fm_tx) {
@@ -345,9 +343,6 @@ void rt10_rf_tx_end(void)
 		bk48xx_set_tx_ctcss(&bk, 0);	// sub-audio and tail off
 		bk48xx_af_mute(&bk, true);
 		bk48xx_set_state(&bk, BK48XX_STATE_RX);
-		if (bk_own()) {
-			bk48xx_write(&bk, 0x7D, RT10_BK_MIC_RX);
-		}
 		bk_tx_dcs = false;
 		bk_tx_ctcss = false;
 		bk_fm_tx = false;
@@ -363,6 +358,7 @@ void rt10_rf_tone(uint16_t hz, uint8_t gain)
 			bk_tone_stop();
 		} else {
 			bk4829_setup_tone(&bk, hz);
+			bk48xx_tx_audio(&bk, true);	// the tone state has the microphone off
 			bk_tone_hz = hz;
 		}
 	}
@@ -377,6 +373,7 @@ void rt10_rf_dtmf(uint16_t low_hz, uint16_t high_hz)
 			bk_tone_stop();
 		} else {
 			bk4829_setup_tones(&bk, low_hz, high_hz);
+			bk48xx_tx_audio(&bk, true);
 			bk_tone_hz = low_hz;
 		}
 	}
@@ -395,7 +392,6 @@ bool rt10_rf_tx_tail(bool on)
 		(void)bk4829_setup_tx_tone(&bk, bk_tone(&bk_tx_sub), tone_value(&bk_tx_sub));
 		bk_tx_cal_apply();
 	}
-	bk48xx_tx_audio(&bk, !on && !bk_mic_off);	// PTT is up: the microphone off for the tail
 	return true;
 }
 
@@ -405,16 +401,6 @@ void rt10_rf_tone_key(bool down)
 		fd6818_tone_key(&fd, down);
 	} else if (chip == RT10_RF_BK48XX && bk_tone_hz != 0) {
 		bk4829_setup_tone_key(&bk, bk_tone_hz, down);
-	}
-}
-
-void rt10_rf_mic_off(bool off)
-{
-	if (chip == RT10_RF_FD6818) {
-		fd6818_mic_off(&fd, off);
-	} else if (chip == RT10_RF_BK48XX) {
-		bk_mic_off = off;
-		bk48xx_tx_audio(&bk, !off);	// the carrier stays, the microphone's audio is muted
 	}
 }
 

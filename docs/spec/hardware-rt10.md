@@ -182,6 +182,23 @@ the SDR bench, whose own correction is good to about 0.5 ppm).
 3. The FD6818 to the TX frequency, idle, then TX state 0xC1FE (0xC1FA for a tone).
 4. DAC B powered, PTB3 and PTB0 high, DAC B ramped to the calibration's level: 180 steps of 2 us on a smoothstep curve.
 
+The voice doesn't use the RF chip's microphone input, on either chip. The microphone goes to the HR_C7000's codec (23 dB,
+DMR's gain), and its FM transmitter modulates the reference on MOD1, as DMR's 4FSK does (`fm_voice` in
+`boards/rt10/radio_rt10.c`). The chip's microphone stays off; its sub-audio and tone generator work as before. The
+microphone is muted under a tone burst, DTMF and the sub-audio's tail. `fm_tx_limit` is 5 at 12.5 kHz and 0x0F at
+25 kHz. Measured on the FD6818 (927.5 MHz, L):
+
+| Check | Deviation |
+| --- | --- |
+| 1200 Hz on the cable's line, chip's microphone input | 6 Hz; 10 Hz with PTB13 high |
+| The same tone, HR_C7000 at 23 dB | 300 Hz at 12.5 kHz, 268 Hz at 25 kHz |
+| CTCSS 100.0 Hz with it | 342 Hz at 12.5 kHz, 684 Hz at 25 kHz |
+| DCS 023 normal and inverted, with the turn-off code | 257 Hz, decoded |
+| 1750 Hz burst | 1948 Hz |
+
+23 dB is provisional and too hot for FM: speech peaked at 3.0-3.8 kHz on a 12.5 kHz channel, with some speaker
+feedback in it. The level still has to be set against clean speech; 11 and 15 dB are the next candidates.
+
 Key-down: the FD6818 back to receive, the key-down delay, the ramp down, DAC B 0, PTB0 and PTB3 low, DAC B powered
 down, 100 us, the receiver retuned, PTB4 high.
 
@@ -285,7 +302,7 @@ The FD6818 has no AFSK path of its own, so APRS goes through the HR_C7000 (`plat
 
 | Direction | Path |
 | --- | --- |
-| Transmit | The FD6818 keys up in its TX state, then goes to its tone state with no tone (0xC1FA: carrier on, microphone ADC off, `fd6818_mic_off`). The HR_C7000's FM transmitter plays the AFSK from its prompt FIFO onto MOD1 (the TCXO, as DMR does). Ring play alone sent a bare carrier, so the tones take the codec mixer (`hrc7000_codec_dac_to_tx`, [modem-hrc7000.md](modem-hrc7000.md) 8.4), which also keeps the microphone out. The FM limiter (`fm_tx_limit`) is 0x0F at both bandwidths; the default 4 held the peak to 1.66 kHz. Level: `amp_per_level` 55 in `boards/rt10/radio_rt10.c` |
+| Transmit | The voice's path (section 5): the RF chip keys up with its microphone off, and the HR_C7000's FM transmitter plays the AFSK from its prompt FIFO onto MOD1 (the TCXO, as DMR does). Ring play alone sent a bare carrier, so the tones take the codec mixer (`hrc7000_codec_dac_to_tx`, [modem-hrc7000.md](modem-hrc7000.md) 8.4), which also keeps the microphone out. The FM limiter (`fm_tx_limit`) goes to 0x0F at both bandwidths for the packet; the default 4 held the peak to 1.66 kHz. Level: `amp_per_level` 55 in `boards/rt10/radio_rt10.c` |
 | Receive | The HR_C7000 in FM receive copies the FD6818's AF output (0x47 = 0x7140) to the CPU (`fm_rx_audio.c`). The AF output stays on while APRS listens; the modem's FM_PLAY stays off |
 
 Measured on air (927.5 MHz, lowest power): the frames decode with a valid FCS, 3.0 kHz peak deviation at the default
@@ -364,9 +381,9 @@ the radio undriven and refuses every transmission. The board lists both in `BOAR
 ([rf-bk48xx.md](rf-bk48xx.md#accepted-chips)). The support info's RF line names the chip (`BK4829 id 4829 rev XXXX`),
 and the diagnostics line shows the ID.
 
-**The BK4829 receive path is not confirmed on an RT10.** One RT10 with this chip (revision 238B) ran it, with DAC C at the
-FD6818's 1850: its FM, DMR, P25 and NXDN transmissions were received by other equipment, and it received no DMR, P25 or
-NXDN. The DAC C value below is newer and hasn't run on an RT10. Whether FM receive works is open.
+A user's RT10 with this chip (revision 238B) sends and receives DMR, P25 and NXDN and receives FM with the DAC C value
+below. With the FD6818's 1850 it received none of the three. Its FM transmissions had no microphone audio through the
+chip's own input; the route through the HR_C7000 (section 5) hasn't run on that radio yet.
 
 The BK4829 runs on the `bk48xx.h` engine with the board's own set-up, `rt10_bk4829_setup` (`boards/rt10/bk4829_rt10.c`):
 state at 0x30, no page select, no 0x1A band word. The board's per-chip layer (`boards/rt10/rfchip_rt10.c`) writes the
@@ -384,7 +401,7 @@ calibrated words; the tone generator and the sub-audio steps are the driver's (`
 | 0x36 (PA gain) | 0x80 + g + g << 3 at each key-up, g the calibration's PA gain (section 4) |
 | Sleep | idle only; 0x37 keeps 9F1F |
 | Modem RF_MODE bit 15 (receive IQ invert) | clear (`BK4829_SETUP_HRC7000_RX_INVERT`): 0x47 = 6943 inverts the AF output instead |
-| DAC C in DMR | 1620, from another HR_C7000 radio's BK4829 with this table's DMR words; not measured on an RT10 (below) |
+| DAC C in DMR | 1620, from another HR_C7000 radio's BK4829 with this table's DMR words; works on a user's RT10, not swept there (below) |
 
 **DAC C.** A BK4829's audio rests at another level than the FD6818's, so the FD6818's 1850 doesn't fit it. Measured on
 another HR_C7000 radio with this chip (revision 238B) and the DMR words, bandwidth and RF_MODE above, one bench voice call
@@ -408,21 +425,20 @@ two, the first for 25 kHz channels, the second for 12.5 kHz). A byte of 0xFF lea
 | 0x478 + 10 per step | 0x51 CTCSS level (low 7 bits); the step's first byte |
 | 0x50E | 0x51 DCS level |
 | 0x577 / 0x586 | FM transmit 0x40 low byte |
-| 0x595 / 0x5A4 | FM transmit 0x7D low 6 bits |
 | 0x612 (no step) | 0x28 noise level, 0x0A-0xFA (else 0x40) |
 
 | Item | RadioFoundry | Checked |
 | --- | --- | --- |
-| Microphone (0x50) | on in FM TX (0x3B18), muted in the DCS tail, in DMR and for APRS (0xBB18) | the 4FSK and the APRS tones go on the reference (7.1, 7.2); not measured |
+| Transmit audio (0x50) | muted in every transmission (0xBB18), on (0x3B18) while the chip's tone generator runs | voice, the 4FSK and the APRS tones go on the reference (section 5, 7.1, 7.2); not measured |
 | Sub-audio | receive and CTCSS transmit as the engine sends them; DCS transmit through 0x51 bit 15; the tail only after DCS (134.4 Hz), `bk4829_setup_tx_tone` / `bk4829_setup_tx_tail` | not measured on an RT10 |
 | Tones, DTMF, CW | the BK4829 driver's tone generator (`bk4829_tone`, `bk4829_tones`); 0x40 back to 0x34F0 at the stop (`bk4829_setup_tone_end`) | not measured on an RT10 |
 | Receive tone check | the status register 0x0C, read in each status reading | not measured on an RT10 |
 | Battery save | idle and PTB4 low, as with the FD6818 | not measured |
 | Debug link CHIP_REG | chip 0, page 0 only | |
-| P25 and NXDN receive | the C4FM bandwidth for P25 Phase 1, the DMR one for the others; the receive table (7.3) is the FD6818's | not measured |
+| P25 and NXDN receive | the C4FM bandwidth for P25 Phase 1, the DMR one for the others; the receive table (7.3) is the FD6818's | work on a user's RT10, not measured |
 
-`tests/host` `rt10RfchipTest` drives the path on a fake bus, and checks that the FD6818 path sends the same frames
-as before the BK4829 was added.
+`tests/host` `rt10RfchipTest` drives the path on a fake bus, and checks every frame of the
+FD6818 path.
 
 ## 8. Codec
 
@@ -455,9 +471,9 @@ No codec bytes are in the repository or in a release.
 | Host link on UART0, stub entry, watchdog, crash log | measured: the hang and stall checks keep their records and the radio restarts by itself (`test_crash.py`). The restart is a watchdog reset: a reboot answers again after 3 s, and every crash and watchdog test passes through it (`test_crash.py`, `test_watchdog.py`, 12 of 12) |
 | Battery scale, key levels, knob map | open |
 | FD6818 two-wire bus, FM receive, sub-audio decode | measured |
-| BK4829 in place of the FD6818 (7.5) | written, untested on a radio |
+| BK4829 in place of the FD6818 (7.5) | DMR, P25 and NXDN both ways and FM receive work on a user's radio; FM voice through the HR_C7000 untested there |
 | Factory calibration read | measured (the radio's own sector) |
-| FM transmit | measured on air (section 5) |
+| FM transmit | measured on air (section 5); the voice level isn't set against speech yet |
 | Battery save | measured: asleep is the FD6818 idle and PTB4 (RX supply) low; waking retunes the receiver |
 | Reference | measured: the modem's bias from the calibration puts receive and transmit on frequency (section 4.1) |
 | Reference trim | written: the trim moves the synthesizer frequency at the next tune; the modem's bias stays the factory's tune. Untested on air |
@@ -474,4 +490,4 @@ No codec bytes are in the repository or in a release.
 | Hotspot split | not written: no continuous base-station outbound |
 | USRP | written, off by default for RAM, and needs PPP (3.1): the audio goes as IMA ADPCM on the PPP link ([usrp-adpcm.md](usrp-adpcm.md)), 16-bit PCM needs more than 115200 baud |
 | Screen-only features | left out: no display (`boards/rt10/config.mk`) |
-| Microphone through the programming cable's line | measured: barely couples. FM key-ups on the SDR bench with 0x55 bursts at 6000 and 2400 baud on the line: the audio rose from about 5 Hz rms deviation to 6-8 Hz rms during the bursts, no tone. `tests/hil/test_mic_uart_inject.py` leaves the RT10 out |
+| Microphone through the programming cable's line | measured: 0x55 at 2400 baud on the line gives a 1200 Hz tone of 300 Hz deviation in FM through the HR_C7000 (section 5). `tests/hil/test_mic_uart_inject.py` leaves the RT10 out |

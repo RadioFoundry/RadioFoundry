@@ -33,7 +33,8 @@ void rt10_rf_idle(void);
 void rt10_rf_rx(uint32_t hz, bool wide, const subtone_t *tone, bool af);
 // The AF output on (the speaker's audio, or the modem's in DMR) or muted
 void rt10_rf_set_af(bool on);
-// FM transmit: the TX words while still receiving (sub-audio, PA gain, AF muted), then the tune into TX
+// FM transmit: the TX words while still receiving (sub-audio, PA gain, AF muted), then the tune into TX. The chip sends
+// the carrier, the sub-audio and the tones, its microphone input stays off: the modem sends the voice (radio_rt10.c)
 void rt10_rf_tx_prepare(const subtone_t *tone, uint32_t hz, uint8_t pa_gain);
 void rt10_rf_tx_tune(uint32_t hz, bool wide);
 // Tones, tail and sub-audio off, back to RX on the TX frequency
@@ -42,7 +43,6 @@ void rt10_rf_tone(uint16_t hz, uint8_t gain);		// hz 0 = stop
 void rt10_rf_dtmf(uint16_t low_hz, uint16_t high_hz);	// low 0 = stop
 bool rt10_rf_tx_tail(bool on);
 void rt10_rf_tone_key(bool down);
-void rt10_rf_mic_off(bool off);
 // DMR transmit: the PA gain for the bursts, then each burst's tune (TX on hz, or back to receive at hz)
 void rt10_rf_dmr_tx_prepare(uint8_t pa_gain);
 void rt10_rf_burst(uint32_t hz, bool tx);

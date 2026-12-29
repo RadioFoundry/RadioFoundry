@@ -44,7 +44,15 @@
 #define CTCSS_MIN_X10	600u
 #define CTCSS_MAX_X10	2600u
 #define DAC_C_INIT	1762u	// DAC channel C at set-up, as on the other HR_C7000 radios
-#define MODEM_MIC_DB	0u	// the modem's ADC gain: the microphone reaches the FD6818, not the modem
+#define MODEM_MIC_DB	0u	// the modem's ADC gain at set-up; a transmission sets its own
+// For FM voice. Provisional: DMR's gain (RT10_DMR_MIC_DB), and too hot for FM. Speech peaked at 3.0-3.8 kHz on a
+// 12.5 kHz channel, with some speaker feedback in it. 11 and 15 dB are still to be compared on clean speech
+#define FM_MIC_DB	23u
+// FM_DEV_COEF b23:16 (hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: for the microphone, and open for the APRS tones, whose
+// level is their own (modem-hrc7000.md 8.4)
+#define FM_LIMIT_12K5	5u
+#define FM_LIMIT_25K	0x0Fu
+#define FM_LIMIT_TONES	0x0Fu
 
 static void fd_scl(bool high) { hrc_pin_write(PIN_FD_SCL, high); }
 // Open drain: released to the pull-up for a 1
@@ -95,7 +103,7 @@ static void modem_fm(void);
 // PCM amplitude per AFSK level step (level 50 is the nominal 3 kHz peak): the reference's modulation slope, set on the
 // SDR bench (hardware-rt10.md 7.2)
 static const hrc_afsk_board_t afsk_board = {
-	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 55, .modem_tx = true,
+	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 55,
 };
 #endif
 
@@ -391,9 +399,40 @@ void rt10_burst_off(hrc_rfburst_wait_fn wait)
 }
 #endif
 
+// The modem in FM: receiving while APRS listens (its FM playback off), else idle. DMR keeps the modem's own state
+static void modem_fm(void)
+{
+	if (mode != RADIO_MODE_FM) {
+		return;
+	}
+#if CONFIG_APRS_AFSK
+	hrc_afsk_modem_fm(aprs_listen, rx_bw == RADIO_BW_25K);
+#else
+	hrc7000_fm_idle(&modem);
+#endif
+}
+
+// The microphone in an FM transmission: off under the RF chip's tones and the tail
+static void fm_mic(bool on)
+{
+	hrc7000_codec_mute(&modem, !on, false);
+}
+
+// FM voice: the microphone goes through the modem's codec, and its FM transmitter modulates the reference as DMR's
+// 4FSK does (hardware-rt10.md 5). The sub-audio is the RF chip's
+static void fm_voice(void)
+{
+	modem.fm_tx_limit[0] = FM_LIMIT_12K5;
+	modem.fm_tx_limit[1] = FM_LIMIT_25K;
+	hrc7000_set_mic_gain(&modem, FM_MIC_DB);
+	hrc7000_set_subtone(&modem, true, HRC7000_TONE_NONE, 0);
+	fm_mic(true);
+	hrc7000_fm_tx(&modem, tx_wide);
+}
+
 // The key-up (hardware-rt10.md 5): the TX words while still receiving, speaker off, PA select and
 // TX supply low; then the calibration's delay, the RX supply off, the chip to f in its TX state, PA select and TX
-// supply on, and DAC B ramped up to the calibration's level
+// supply on, and DAC B ramped up to the calibration's level. The voice comes from the modem's FM transmitter (fm_voice)
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone)
 {
 	if (mode == RADIO_MODE_DMR) {
@@ -418,7 +457,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	tx_stop();
 	asleep = false;
 	plan = p;
-	tx_wide = bw == RADIO_BW_25K;	// the FD6818's deviation goes by band; the modem's (APRS) by bandwidth
+	tx_wide = bw == RADIO_BW_25K;	// the RF chip's sub-audio and tones go by band; the modem's voice and APRS by bandwidth
 	rt10_rf_tx_prepare(&tone, hz, p.pa_gain);	// AF muted too
 	hrc_pin_write(PIN_AMP_EN, false);
 	hrc_pin_write(PIN_SPK_FD, false);
@@ -431,6 +470,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	hrc_pin_write(PIN_RX_SUPPLY, false);
 	rt10_rf_tx_tune(synth_hz(hz), tx_wide);
 	DAC_DATA_B = 0;
+	fm_voice();
 	hrc_dac_b_power(true);
 	hrc_pin_write(PIN_PA_SELECT, true);
 	hrc_pin_write(PIN_TX_SUPPLY, true);
@@ -453,6 +493,8 @@ static bool tx_stop(void)
 	}
 #endif
 	rt10_rf_tx_end();
+	fm_mic(true);
+	modem_fm();
 	hal_delay_us(plan.off_us);
 	apc_ramp(plan.dac, false);
 	DAC_DATA_B = 0;
@@ -498,6 +540,7 @@ static bool tx_tone(uint16_t hz)
 	if (!transmitting) {
 		return false;
 	}
+	fm_mic(hz == 0);
 	rt10_rf_tone(hz, TX_TONE_GAIN);
 	return true;
 }
@@ -509,6 +552,7 @@ static bool tx_dtmf(char digit)
 	if (!transmitting || (digit != 0 && !dtmf_pair(digit, &low, &high))) {
 		return false;
 	}
+	fm_mic(digit == 0);
 	rt10_rf_dtmf(low, high);
 	return true;
 }
@@ -517,7 +561,11 @@ static bool tx_dtmf(char digit)
 // The sub-audio turn-off tail; the core holds the carrier for it
 static bool tx_tail(bool on)
 {
-	return transmitting && rt10_rf_tx_tail(on);
+	if (!transmitting || !rt10_rf_tx_tail(on)) {
+		return false;
+	}
+	fm_mic(!on);	// PTT is up: the microphone off for the tail
+	return true;
 }
 
 static bool tx_tone_key(bool down)
@@ -606,19 +654,8 @@ static void audio(bool on)
 }
 
 #if CONFIG_APRS_AFSK
-// The modem in FM: receiving while APRS listens (its FM playback off), else idle. DMR keeps the modem's own state
-static void modem_fm(void)
-{
-	if (mode != RADIO_MODE_FM) {
-		return;
-	}
-	hrc_afsk_modem_fm(aprs_listen, rx_bw == RADIO_BW_25K);
-}
-
-// APRS AFSK (hrc_afsk.c). The FD6818 modulates only its microphone, so the tones go the way DMR's 4FSK does: the
-// modem's FM transmitter plays the prompt FIFO on MOD1, the reference's control voltage (hardware-rt10.md 7.1), around
-// the receive set-up's bias. The FD6818 keeps the carrier in its tone state with no tone (microphone off), and the
-// modem's own microphone input is muted. False when the radio isn't transmitting FM
+// APRS AFSK (hrc_afsk.c): the tones go the way FM voice does (fm_voice), the prompt FIFO in the microphone's place.
+// False when the radio isn't transmitting FM
 static bool afsk_tx_route(bool on)
 {
 	if (on && (!transmitting || mode != RADIO_MODE_FM)) {
@@ -629,12 +666,12 @@ static bool afsk_tx_route(bool on)
 	}
 	afsk_tx = on;
 	if (on) {
-		rt10_rf_mic_off(true);
+		fm_mic(true);	// the codec's mute would silence the tones too
+		modem.fm_tx_limit[0] = modem.fm_tx_limit[1] = FM_LIMIT_TONES;
 		hrc_afsk_modem_tx(true, tx_wide);
 	} else {
 		hrc_afsk_modem_tx(false, tx_wide);
-		modem_fm();
-		rt10_rf_mic_off(false);
+		fm_voice();
 	}
 	return true;
 }
@@ -645,7 +682,7 @@ static bool afsk_tx_route(bool on)
 static void aprs_listen_route(bool on)
 {
 	aprs_listen = on;
-	if (!afsk_tx) {
+	if (!transmitting) {	// tx_stop() applies it
 		modem_fm();
 	}
 	if (fd_ok && !transmitting && !dmr_armed) {	// armed: the RF task owns 0x47 (audio_set)

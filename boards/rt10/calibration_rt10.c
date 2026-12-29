@@ -28,8 +28,6 @@
 #define OFF_BK_DCS		0x50Eu		// 0x51 DCS level
 #define OFF_BK_DEV_25K		0x577u		// FM transmit 0x40 low byte
 #define OFF_BK_DEV_12K5		0x586u
-#define OFF_BK_MIC_25K		0x595u		// FM transmit 0x7D low 6 bits
-#define OFF_BK_MIC_12K5		0x5A4u
 #define OFF_BK_NOISE		0x612u		// 0x28 noise gate level, 0x0A-0xFA
 #define BK_NOISE_MIN		0x0Au
 #define BK_NOISE_MAX		0xFAu
@@ -39,14 +37,14 @@
 enum {
 	T_DAC_HIGH, T_DAC_LOW, T_PA_HIGH, T_PA_LOW, T_ON_HIGH, T_ON_LOW, T_OFF,
 #if RFOUNDRY_RF_BK4829
-	T_BK_DCS, T_BK_DEV_25K, T_BK_DEV_12K5, T_BK_MIC_25K, T_BK_MIC_12K5,
+	T_BK_DCS, T_BK_DEV_25K, T_BK_DEV_12K5,
 #endif
 	T_COUNT
 };
 static const uint16_t table_off[T_COUNT] = {
 	OFF_DAC_HIGH, OFF_DAC_LOW, OFF_PA_HIGH, OFF_PA_LOW, OFF_ON_HIGH, OFF_ON_LOW, OFF_OFF,
 #if RFOUNDRY_RF_BK4829
-	OFF_BK_DCS, OFF_BK_DEV_25K, OFF_BK_DEV_12K5, OFF_BK_MIC_25K, OFF_BK_MIC_12K5,
+	OFF_BK_DCS, OFF_BK_DEV_25K, OFF_BK_DEV_12K5,
 #endif
 };
 #if RFOUNDRY_RF_BK4829
@@ -147,7 +145,6 @@ void rt10_cal_bk4829(uint32_t hz, bool wide, rt10_bk_cal_t *c)
 {
 	unsigned s = rt10_cal_step(hz);
 	c->dev = bk_byte(tables[wide ? T_BK_DEV_25K : T_BK_DEV_12K5][s], RT10_BK_CAL_NONE);
-	c->mic = bk_byte(tables[wide ? T_BK_MIC_25K : T_BK_MIC_12K5][s], 0) & 0x3Fu;
 	c->ctcss = bk_byte(bk_ctcss[s], RT10_BK_CAL_NONE);
 	c->dcs = bk_byte(tables[T_BK_DCS][s], RT10_BK_CAL_NONE);
 	c->af = bk_byte(bk_af[wide ? 0 : 1], RT10_BK_AF_DEFAULT) & 0x0Fu;
