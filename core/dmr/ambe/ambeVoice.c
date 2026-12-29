@@ -186,14 +186,10 @@ static void sink_begin(const dmr_caller_t *caller, void *ctx)
 	ensure_streaming();
 }
 
-static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+// Counts a received frame and gives its parameter bits; false when its C0 can't be corrected
+static bool rx_count(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], uint8_t bits[VOCODER_BITS])
 {
-	(void)ctx;
-	uint8_t bits[VOCODER_BITS];
 	ambe_fec_result_t r;
-	if (rx_end_seq == rx_seq) {
-		sink_begin(NULL, NULL);	// frames with no call open: a new call
-	}
 	stats.rx_in++;
 	cap_put(ambe72);
 	ambeFecDecode(ambe72, bits, &r);
@@ -208,8 +204,27 @@ static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 		memcpy(rx_prev, bits, VOCODER_BITS);
 		rx_have_prev = true;
 	}
-	rx_push(bits, r.c0_failed ? 1 : 0);
 	rx_place = (uint8_t)((rx_place + 1u) % 3u);
+	return !r.c0_failed;
+}
+
+#if RFOUNDRY_PACKET_MODEM
+void ambeVoiceRxCount(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES])
+{
+	uint8_t bits[VOCODER_BITS];
+	(void)rx_count(ambe72, bits);
+}
+#endif
+
+static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ctx;
+	uint8_t bits[VOCODER_BITS];
+	if (rx_end_seq == rx_seq) {
+		sink_begin(NULL, NULL);	// frames with no call open: a new call
+	}
+	bool good = rx_count(ambe72, bits);
+	rx_push(bits, good ? 0 : 1);
 }
 
 static void sink_lost(void *ctx)

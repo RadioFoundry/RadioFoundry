@@ -87,6 +87,7 @@ def allowed_test_hz(hz):
 
 
 PATHS = ["", "WIDE1-1", "WIDE1-1,WIDE2-1", "WIDE2-1", "WIDE2-2"]
+KEY_APRS_DMR_DST = 0x0011    # the codeplug settings area's key (docs/spec/codeplug-settings.md 3)
 VIAS = {"rf": 0, "dmr": 1, "both": 2}
 REGION_CUSTOM, POS_FIXED, PATH_NONE = 6, 3, 0
 RF_TRIES, MSG_TRIES = 3, 3
@@ -180,6 +181,8 @@ class AprsSession:
                      "path": PATHS.index(v["set.aprs_path"]), "rx": _n(v, "set.aprs_rx"),
                      "digi": _n(v, "set.aprs_digi"), "power": _n(v, "set.aprs_power"),
                      "ambiguity": _n(v, "set.pos_ambiguity"), "mute": _n(v, "set.aprs_mute")}
+        # the DMR destination is a key of the codeplug too: absent before, it goes again (restore)
+        self.dst_key = L.cpkv_get(KEY_APRS_DMR_DST)
         self.v0 = v
         self.expected_rf = 0
         self.message = False
@@ -265,6 +268,8 @@ class AprsSession:
         for f in ("ssid", "path", "via", "dmr_dst", "dmr_udt", "pos_src", "rx", "digi", "power", "ambiguity", "mute"):
             if f in self.changed:
                 L.aprs_set(f, k[f])
+        if "dmr_dst" in self.changed and self.dst_key is None and L.cpkv_get(KEY_APRS_DMR_DST) is not None:
+            L.cpkv_remove(KEY_APRS_DMR_DST)
         if self.custom_hz is not None:
             L.aprs_set("freq_hz", self.custom_hz)          # region still custom here
         if "region" in self.changed:
@@ -615,6 +620,8 @@ def test_aprs_dmr_position(radio, sdr_bench, pytestconfig, form):
     with aprs_session(radio) as s:
         s.set("via", VIAS["dmr"])
         s.set("dmr_dst", dst)
+        key = radio.link.cpkv_get(KEY_APRS_DMR_DST)     # where a CPS reads it; None: firmware without the key
+        assert key is None or int.from_bytes(key, "little") == dst, key
         s.set("dmr_udt", 1 if form == "udt" else 0)
         s.set("ambiguity", 0)       # a DMR report gets the ambiguity's blur (position_blur): the exact position here
         s.position()
