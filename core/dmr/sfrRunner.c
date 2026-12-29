@@ -606,13 +606,13 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	}
 	// The modem's voice EMB status is unreliable while sending; a known RF LC bounds recovery after a RAM stall.
 	if ((s.kind == SFR_BURST_VOICE) && keyed &&
-	    ((sfrEngineRfVoiceCall(&r->eng) && (rf_age_ms <= SFR_RF_LOSS_MS)) ||
+	    ((sfrEngineRfVoiceCall(&r->eng) && (rf_age_ms <= sfrEngineRfLossMs(&r->eng))) ||
 	     (sfrLcKnown(r->eng.rfLc) && (rf_age_ms <= SFR_RF_REJOIN_MS)))) {
 		cc = r->eng.cfg.inboundCC;
 	}
 	// A voice burst outside a voice call starts one only as A then B 60 ms later (a lone A is noise; gotchas 14.5)
 	if ((s.kind == SFR_BURST_VOICE) &&
-	    (!sfrEngineRfVoiceCall(&r->eng) || ((now_ms - r->eng.rfLastMs) > SFR_RF_LOSS_MS))) {
+	    (!sfrEngineRfVoiceCall(&r->eng) || ((now_ms - r->eng.rfLastMs) > sfrEngineRfLossMs(&r->eng)))) {
 		// Such a modem reports a call it joins late only once it has the call's LC: that is no noise
 		bool known = duplex_modem(r) && b->lc_valid;
 

@@ -238,6 +238,7 @@ typedef struct {
 	uint32_t start;		// its first burst goes on the air
 	int headers, bursts, terms;
 	uint8_t lc[9];
+	bool deaf_voice;	// its headers are heard, then it is lost until its second voice burst: joined late from there
 	bool deaf_start;	// its headers go unheard: a late entry, from the LC of its first superframe
 	bool pi;		// encrypted: its last header is a PI header
 	uint8_t tag;		// its voice frames: tag, number, ...
@@ -331,6 +332,14 @@ static void talker(talk_t *t)
 				t->heard_from = i - t->headers;
 				t->late_a = (t->heard_from / 6 + 1) * 6;
 			}
+		}
+		if (i == t->headers && t->deaf_voice) {
+			static const uint8_t lost[2] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST };
+
+			say(now, 0x30, lost, 2);
+			t->deaf_start = true;
+			t->heard_from = 1;
+			t->late_a = 6;
 		}
 		if (i == t->headers - 1 && t->pi) {
 			static const uint8_t b[] = { SCT_F_DMR_CC, 1, SCT_F_DATA_FRAME, DMR_BURST_PI_HEADER, 10, 0x25, 0, 5, 1, 2, 3, 4, 0, 0, 91 };
@@ -864,6 +873,36 @@ static void test_late(void)
 	}
 }
 
+// The chip reads its headers, loses it, and has it again from the second voice burst on: one call, not a header alone and
+// then the rest. Of a call that ends there nothing goes out, and the next one goes as any other
+static void test_deaf_voice(void)
+{
+	for (uint32_t phase = 0; phase < SLOT; phase += 7) {
+		begin(phase, 120);
+		talk_t t = talk(1500, 'v', 6);
+		int i = 0;
+
+		t.deaf_voice = true;
+		run(7000, &t, 1);
+		check_call(&t, &i, -1, 1);
+		CHECK(i == chip.nair && sfr_runner.stats.tx_starts == 1);
+		end();
+
+		begin(phase, 120);
+		talk_t u[2] = { talk(1500, 'h', 0), talk(4000, 'n', 4) };
+
+		u[0].deaf_voice = true;
+		u[0].terms = 0;
+		i = 0;
+		run(4000, u, 2);
+		CHECK(chip.nair == 0 && sfr_runner.stats.tx_starts == 0);
+		run(9000, u, 2);
+		check_call(&u[1], &i, 0, 1);
+		CHECK(i == chip.nair && sfr_runner.stats.tx_starts == 1);
+		end();
+	}
+}
+
 // A short press: one superframe
 static void test_short(void)
 {
@@ -917,6 +956,7 @@ int main(void)
 	test_host_stream(false);
 	test_host_stream(true);
 	test_late();
+	test_deaf_voice();
 	test_short();
 	test_long();
 	printf("sctRepeatTest: %d checks, %d failures\n", checks, failures);

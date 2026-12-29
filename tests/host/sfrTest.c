@@ -925,6 +925,12 @@ static void testBlockModem(void)
 	blockModemCase("blocks: heard from the PI header on", true, "PabcdefabcdefT", "......................");
 	blockModemCase("blocks: heard late, encrypted", true, "abcdefabcdefT", "......................");
 	blockModemCase("blocks: the next call", true, "HHHPabcdefT.......HHHabcdefT", ".......................HabcdefT");
+	// The modem may take the next superframe only, 0.36 s after the last header it read. A header alone never goes out
+	blockModemCase("blocks: the first superframe lost", false, "HHH......abcdefabcT", "...........HabcdefabcT");
+	blockModemCase("blocks: one header, the first superframe lost", false, "H........abcdefabcT", "...........HabcdefabcT");
+	blockModemCase("blocks: a header, then nothing", false, "H", "........................");
+	blockModemCase("blocks: ... then the next call", false, "H.................HHHabcdefT", ".......................HabcdefT");
+	blockModemCase("blocks: ... behind a call's tail", false, "HHHabcdefabcTH", ".....HabcdefabcTE...........");
 	blockModemCase("blocks: a long data call", false, "CCCCCCCCCCCCCCCCCCCCCCCC", "..CCCCCCCCCCCCCCCCCCCCCCCC");
 	blockModemCase("blocks: a short one", false, "CC", "...CC");
 	blockModemCase("blocks: two of them", false, "CCCC.......CCCC", "..CCCC-----E.CCCC");

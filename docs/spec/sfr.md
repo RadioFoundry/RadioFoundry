@@ -117,6 +117,8 @@ The runner assumes these of `hal_dmr_modem_t`; they are the open work for each r
    modem
    - takes the voice in blocks ahead of its bursts: the runner starts a call once `voice_ahead` of its voice bursts are
      in, so the repeat has no gap, but comes later than 90 ms;
+   - may lose the call right after its header and have it again with the next superframe: the runner waits 800 ms for a
+     first voice burst (`SFR_VOICE_WAIT_MS`), and of a call that has none sends nothing, its header included;
    - hears a data call as well while it sends, so the runner starts one once as many of its bursts are in. Held until it
      is over, as for the other modems, one longer than the queue (16 bursts) would lose its end: a text message has 16
      CSBKs ahead of its header and blocks;
