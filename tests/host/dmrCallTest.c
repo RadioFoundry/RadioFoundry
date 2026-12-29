@@ -4865,6 +4865,95 @@ static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc
 	sim_rx(&b);
 }
 
+// A repeater's call joined in digital monitor before the modem numbered the slots (its first burst has slot 0), its LC
+// given once. A receiver restart between the bursts can move the call to the other tick. A PI header heard on the other
+// slot is not this call's
+static void test_monitor_unnumbered_burst(void)
+{
+	static const uint8_t pi[10] = { 0x21, 0x10, 5, 1, 2, 3, 4, 0, 0, 9 };
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	c.rmo = true;
+	c.listen.hear_all = c.listen.both_ts = c.listen.any_cc = true;
+	mk_lc(lc, 0, 3100, 3101001);
+	for (int restart = 0; restart < 2; restart++) {
+		setup(&c);
+		rx_voice_at(1, 1, 0, DMR_SYNC_BS, &frame, NULL, false, 100);
+		run_ms(60);
+		if (restart)
+			sim_event(DMR_EV_SYNC_LOST, 0);
+		for (int i = 2; i < 8; i++) {
+			rx_voice_at((uint8_t)(i % 6), 1, 1, DMR_SYNC_BS, &frame, i == 2 ? lc : NULL, false,
+				    98u + 2u * (uint32_t)i + (uint32_t)restart);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == 1 && V()->caller.src == 3101001 && V()->rx_ts == 1);
+	}
+
+	// One slot heard: the counter places nothing, so an LC held with the first burst survives the restart
+	c.listen.both_ts = false;
+	setup(&c);
+	rx_voice_at(5, 1, 0, DMR_SYNC_BS, &frame, lc, false, 100);
+	run_ms(60);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	rx_voice_at(0, 1, 1, DMR_SYNC_BS, &frame, NULL, false, 103);
+	run_ms(60);
+	CHECK(sink_log.begins == 1 && V()->caller.src == 3101001);
+	c.listen.both_ts = true;
+
+	// ... and with both heard while the bursts have no number, as all of a hotspot's on a direct channel. A numbered one
+	// after the restart may be the other slot's call, as after a stop, or from a modem that counts the CACHs it hears
+	hal_dmr_modem_t m = *modem_under_test;
+	const hal_dmr_modem_t *was = modem_under_test;
+	for (int k = 0; k < 8; k++) {
+		int8_t ts = k == 0 || k == 4 ? 0 : 2;
+		c.rmo = k < 4;
+		m.cach_ticks = k % 4 == 3;
+		modem_under_test = &m;
+		setup(&c);
+		rx_voice_at(5, 1, 0, DMR_SYNC_BS, &frame, lc, false, 100);
+		run_ms(60);
+		if (k % 4 == 2) {
+			dmr_call_stop();
+			CHECK(dmr_call_start());
+		} else if (k % 4 != 3) {
+			sim_event(DMR_EV_SYNC_LOST, 0);
+		}
+		rx_voice_at(0, 1, ts, DMR_SYNC_BS, &frame, NULL, false, 104);
+		run_ms(60);
+		CHECK(sink_log.begins == (ts == 0));
+	}
+	modem_under_test = was;
+	c.rmo = true;
+
+	lc[2] |= DMR_SVC_PRIVACY;
+	for (int8_t ts = 1; ts <= 2; ts++) {
+		dmr_burst_t b;
+
+		setup(&c);
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_PI_HEADER;
+		b.sync = DMR_SYNC_BS;
+		b.cc = 1;
+		b.ts = 2;
+		b.crc_ok = b.in_step = true;
+		b.len = 12;
+		memcpy(b.payload, pi, 10);
+		uint16_t crc = (uint16_t)(fec_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
+		b.payload[10] = (uint8_t)(crc >> 8);
+		b.payload[11] = (uint8_t)crc;
+		sim_rx_at(&b, 99);
+		run_ms(30);
+		rx_voice_at(5, 1, 0, DMR_SYNC_BS, &frame, lc, false, 100);
+		run_ms(60);
+		rx_voice_at(0, 1, ts, DMR_SYNC_BS, &frame, NULL, false, 102);
+		run_ms(60);
+		CHECK(V()->caller.src == 3101001 && V()->caller.pi_header == (ts == 2));
+	}
+}
+
 // A burst the driver keeps (DMR_EV_ACTIVITY) is activity on our slot or one not known yet, never on the other slot
 static void test_activity_event(void)
 {
@@ -7022,6 +7111,7 @@ int main(void)
 	test_modem_color_code();
 	test_reconfigure();
 	test_monitor_both_slots();
+	test_monitor_unnumbered_burst();
 	test_tx_alias();
 	test_tx_alias_late_entry();
 	test_alias_formats();

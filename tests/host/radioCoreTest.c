@@ -4140,6 +4140,19 @@ static void test_dmr_voice_features(void)
 	run(2000);
 	hear_call(true, 201, 9995555, 2, 1, true);
 	CHECK(contact_finds == finds && iddb_lookups == looks);
+	// Digital monitor: the target, the caller and the last caller are five names, each looked up once. One too many for
+	// the cache and every change of the view reads the whole contact list for each of them
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	hear_call(true, 71, 9991111, 2, 1, true);
+	run(11000);		// past the reply window: the target is the channel's again
+	hear_call(true, 72, 9992222, 2, 4, false);
+	CHECK(d->state == RDMR_RX && d->call.src == 9992222 && d->last.src == 9991111 && d->target_id == 9995555);
+	finds = contact_finds;
+	hear_call(true, 72, 9992222, 2, 6, true);
+	CHECK(contact_finds == finds);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
 	// Back to the channel's target
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	run(20);
@@ -5406,6 +5419,9 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_dmr_hear_all(bool on) { req(RREQ_DMR_HEAR_ALL, on); }
+#if RFOUNDRY_PACKET_MODEM
+void radio_req_voice_copy(bool on) { req(RREQ_VOICE_COPY, on); }
+#endif
 static int focus_posts;
 void radio_req_dmr_focus(uint32_t id, bool p)
 {
@@ -8894,6 +8910,23 @@ static void test_modem_voice_codec(void)
 	cv_played = 0;
 	hear_call(true, 201, 3101234, 2, 1, true);
 	CHECK(cv_played == 0);	// the modem plays the call itself
+
+	// The voice copy (debug link setting 40): the frames counted, and still played by the modem
+	ambe_voice_stats_t a;
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_VOICE_COPY, 2, 0 }, 3) ==
+	      DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_VOICE_COPY, 1, 0 }, 3) == DL_ST_OK);
+	CHECK(radio_voice_copy() && cv_vf == HAL_VF_RELAY);
+	ambeVoiceResetStats();
+	hear_call(true, 201, 3101234, 2, 1, true);
+	ambeVoiceGetStats(&a);
+	CHECK(a.rx_in == 18 && a.rx_frames == 0 && cv_played == 0);
+	req(RREQ_DMR_PRIVACY, (int32_t)((1u << 16) | 7u));	// a key's own route wins, and the frames count there too
+	CHECK(cv_vf == HAL_VF_CODEC);
+	req(RREQ_DMR_PRIVACY, 0);
+	CHECK(cv_vf == HAL_VF_RELAY);
+	req(RREQ_VOICE_COPY, 0);
+	CHECK(!radio_voice_copy() && cv_vf == HAL_VF_OFF);
 	board.dmr = &sim_modem;
 }
 #endif
