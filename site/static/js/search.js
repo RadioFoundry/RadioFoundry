@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The docs pages' search (docs/dev/website.md "Search"): a dialog over the index Pagefind made of the built pages
+// The site's search (docs/dev/website.md "Search"): a dialog over the index Pagefind made of the built pages
 // (site/rfoundrysite/search.py). Everything runs in the browser, and nothing of Pagefind loads until the dialog opens.
 // The search itself (createSearch) needs no DOM, so the tests run it against a built site.
 
-import { page } from "./i18n.js";
+import { catalog } from "./i18n.js";
 
 const PAGE_SIZE = 10;
 const TYPING_MS = 150;
+const FOR_USERS = 2;	// how much more a page for users counts than a technical one (search.py marks them)
 
 const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 // scripts written without spaces: a word can start anywhere in the text
@@ -31,17 +32,21 @@ function bestSection(exact, any, query) {
 // Without accents, as Pagefind compares words
 const bare = (word) => word.normalize("NFD").replace(/\p{M}/gu, "");
 
-// For a word the manual doesn't have, Pagefind falls back to a shorter one that starts it: "B" for "bananas". A page
-// counts when each word of the query shares its first three letters (all of a shorter word) with a word found there.
+// For a word the site doesn't have, Pagefind falls back to a shorter one that starts it: "pin" for "pineapple". A page
+// counts when each word of the query starts like a word found there, for half its length and at least three letters.
 function related(data, query) {
 	const content = data.content.split(/\s+/);
 	const found = data.locations.flatMap((at) => words(content[at] ?? "")).map(bare);
-	return words(query).every((q) => UNSPACED.test(q) || found.some((w) => w.startsWith(bare(q).slice(0, 3))));
+	return words(query).every((word) => {
+		const q = bare(word), start = q.slice(0, Math.max(3, Math.floor(q.length / 2)));
+		return UNSPACED.test(q) || found.some((w) => w.startsWith(start));
+	});
 }
 
-// A search over a loaded Pagefind: async (query) => [load], one per page, best first; load() gives its { url, page,
-// section, excerpt }. Pagefind compares word stems, and the English stem of "ARS" also starts "are" and "area", so
-// pages with the words as typed come before the others.
+// A search over a loaded Pagefind: async (query) => next, and next() gives the next { rows, more }, best first, a row
+// being { url, page, section, excerpt }. Pages load as they are asked for: a common word is on most of them, and each is
+// a file of its own. The order: pages with the words as typed (the English stem of "ARS" also starts "are" and "area"),
+// by Pagefind's score, and among those that load together the ones with the words in a heading first.
 export function createSearch(pagefind) {
 	// Pagefind may keep one record per page and rewrite it for each search: read one at a time per page, and copied
 	const reading = new Map();
@@ -52,22 +57,31 @@ export function createSearch(pagefind) {
 	};
 	return async (text) => {
 		const query = text.replace(/[“”„«»]/g, '"').trim();	// phones type curly quotes
-		if (!query) return [];
-		const quoted = query.includes('"');
-		const [any, exact] = await Promise.all([pagefind.search(query), quoted ? null : pagefind.search(`"${query}"`)]);
-		const rank = new Map(any.results.map((r, i) => [r.id, i]));
-		const place = (r) => rank.get(r.id) ?? rank.size;
-		const first = [...(exact?.results ?? [])].sort((a, b) => place(a) - place(b));
-		const isFirst = new Set(first.map((r) => r.id));
-		const others = any.results.filter((r) => !isFirst.has(r.id));
-		const kept = quoted ? others : (await Promise.all(others.map(async (r) => related(await read(r), query) && r))).filter(Boolean);
-		return [...first.map((r) => [r, any.results[rank.get(r.id)]]), ...kept.map((r) => [null, r])].map(([e, a]) => async () => {
-			const [exactData, anyData] = await Promise.all([e && read(e), a && read(a)]);
-			const data = exactData ?? anyData;
+		if (!query) return async () => ({ rows: [], more: false });
+		const quoted = query.includes('"'), asked = words(query);
+		const [any, exact, users] = (await Promise.all([pagefind.search(query), quoted ? { results: [] } : pagefind.search(`"${query}"`),
+			pagefind.search(query, { filters: { for: "users" } })])).map((found) => new Map(found.results.map((r) => [r.id, r])));
+		const score = (id) => (any.get(id)?.score ?? 0) * (users.has(id) ? FOR_USERS : 1);
+		const pages = [...new Set([...exact.keys(), ...any.keys()])]
+			.sort((a, b) => exact.has(b) - exact.has(a) || score(b) - score(a));
+		const row = async (id) => {
+			const [exactData, anyData] = await Promise.all([exact, any].map((found) => found.has(id) && read(found.get(id))));
+			if (!quoted && !exactData && !related(anyData, query)) return null;
+			const data = exactData || anyData;
 			const section = bestSection(exactData, anyData, query);
 			return { url: section?.url ?? data.url, page: data.meta.title, section: section?.title ?? data.meta.title,
 				excerpt: section?.excerpt ?? data.excerpt };
-		});
+		};
+		let at = 0, ready = [];
+		return async () => {
+			while (ready.length <= PAGE_SIZE && at < pages.length) {
+				const rows = (await Promise.all(pages.slice(at, at + PAGE_SIZE).map(row))).filter(Boolean);
+				at = rows.length ? at + PAGE_SIZE : pages.length;	// none of ten fits: the ones after them fit less
+				const inHeading = (r) => headingHas(r.section, asked);
+				ready.push(...rows.filter(inHeading), ...rows.filter((r) => !inHeading(r)));
+			}
+			return { rows: ready.splice(0, PAGE_SIZE), more: ready.length > 0 };
+		};
 	};
 }
 
@@ -110,13 +124,14 @@ function resultItem(r) {
 }
 
 export function initSearch(open, dialog, load = () => loadPagefind(document.body.dataset.root)) {
-	const { t } = page;
+	const { t } = catalog(JSON.parse(document.getElementById("search-i18n").textContent));
 	const $ = (cls) => dialog.querySelector("." + cls);
 	const input = $("search-input"), status = $("search-status"), list = $("search-results"), more = $("search-more");
 	let search = null;	// the promise of createSearch(), once the dialog opened
 	let latest = 0;		// the newest query's number: an older one's answer is dropped
 	let shownFor = "";	// the query the list answers
-	let rest = [];		// results not shown yet, of the query the list answers
+	let next = null;	// loads the results after those shown
+	let adding = null;	// the next() that Show more waits for
 	let timer;
 
 	const start = () => {
@@ -124,30 +139,31 @@ export function initSearch(open, dialog, load = () => loadPagefind(document.body
 		search.catch(() => { search = null; });	// the next query tries again
 		return search;
 	};
-	const items = async (rows) => (await Promise.all(rows.slice(0, PAGE_SIZE).map((r) => r()))).map(resultItem);
+	const count = (n, left) => (left ? t("search.some", { n }) : t("search.count", { n }));
 	// Replace the list; focus on a result that goes moves to the field
-	const show = (found, left, query, text) => {
+	const show = (rows, left, query, text) => {
 		if (list.contains(document.activeElement) || document.activeElement === more) input.focus();
-		list.replaceChildren(...found);
-		rest = left;
-		more.hidden = !left.length;
+		list.replaceChildren(...rows.map(resultItem));
+		next = left;
+		more.hidden = !left;
 		shownFor = query;
 		status.textContent = text;
 	};
 	const run = async () => {
 		clearTimeout(timer);
 		const turn = ++latest, query = input.value.trim();
-		if (!query) return show([], [], "", t("search.hint"));
+		if (!query) return show([], null, "", t("search.hint"));
 		try {
 			if (!list.children.length) status.textContent = t("search.loading");
-			const rows = await (await start())(query);
+			const load = await (await start())(query);
+			const found = await load();
 			// Pagefind answers "nothing found" when a part of the index doesn't arrive
-			if (!rows.length && globalThis.navigator?.onLine === false) throw new Error("offline");
-			const shown = await items(rows);
+			if (!found.rows.length && globalThis.navigator?.onLine === false) throw new Error("offline");
 			if (turn !== latest) return;
-			show(shown, rows.slice(PAGE_SIZE), query, rows.length ? t("search.count", { n: rows.length }) : t("search.none", { query }));
+			const n = found.rows.length;
+			show(found.rows, found.more ? load : null, query, n ? count(n, found.more) : t("search.none", { query }));
 		} catch (e) {
-			if (turn === latest) show([], [], "", t("search.failed"));
+			if (turn === latest) show([], null, "", t("search.failed"));
 		}
 	};
 
@@ -170,16 +186,22 @@ export function initSearch(open, dialog, load = () => loadPagefind(document.body
 		if (dialog.open && query && query === shownFor && query === input.value.trim()) list.querySelector("a")?.click();
 	});
 	more.addEventListener("click", async () => {
-		const from = rest;	// a new query or an earlier click replaces it
+		const from = next;	// a new query replaces it
+		if (!from || adding === from) return;
+		adding = from;
 		try {
-			const added = await items(from);
-			if (rest !== from) return;
+			const found = await from();
+			if (next !== from) return;
+			const added = found.rows.map(resultItem);
 			list.append(...added);
-			rest = from.slice(PAGE_SIZE);
-			more.hidden = !rest.length;
+			if (!found.more) next = null;
+			more.hidden = !found.more;
+			status.textContent = count(list.children.length, found.more);
 			added[0].querySelector("a").focus();
 		} catch (e) {
-			if (rest === from) status.textContent = t("search.failed");
+			if (next === from) status.textContent = t("search.failed");
+		} finally {
+			adding = null;
 		}
 	});
 	// a result on this page only moves the page, which the dialog would hide

@@ -117,7 +117,7 @@ from another fork is never built.
 
 ## Search
 
-The docs pages have a search of the user manual. [Pagefind](https://pagefind.app) (MIT) makes its index from the
+The search button in the header of every page searches the site. [Pagefind](https://pagefind.app) (MIT) makes its index from the
 finished pages at the end of every `site/build.py` run, so the index always matches the pages it is published with. It
 is a program in a Python wheel, so the build needs no Node.js. The search runs in the visitor's browser, and Pagefind and
 the index load only when the visitor opens the search. No query leaves the browser.
@@ -129,24 +129,31 @@ the index load only when the visitor opens the search. No query leaves the brows
 | `site/static/js/search.js` | The dialog, and the order of the results |
 | `search.*` in `site/i18n/` | Its text |
 
-**Pages in the index.** `SECTIONS` in `search.py` lists the docs sections to search. The build marks the body of their
-pages with `data-pagefind-body`, and Pagefind leaves out everything else, so menus, notices and page links are never
-indexed. To add a section, add its id, and change `search.open` in the catalogs if the button's text no longer fits. To
-leave out part of a page, put `data-pagefind-ignore` on an HTML element around it. A page outside `docs/` needs the
-attribute on its content and an entry in `Site.searchable`.
+**Pages in the index.** Every page but the home page, the docs' front page and 404, which only point to others. Pagefind
+reads what is inside `data-pagefind-body`: a docs page's text, and all of another page's `<main>` except its dialogs. To
+leave a page out, pass `index=False` to `Site.page()`. To leave out part of a page, put `data-pagefind-ignore` on an HTML
+element around it.
 
-**Order of the results.** Pagefind compares word stems, and in English the stem of "ARS" also starts "are" and "area".
-`search.js` therefore lists the pages that have the words as typed first. For a word the manual doesn't have, Pagefind
-falls back to a shorter one ("B" for "bananas"), so `search.js` leaves out a page unless each word of the query shares
-its first three letters with a word found there. A result leads to the section whose heading has the words, if there is
-one.
+**Order of the results.** `search.js` sorts by Pagefind's score, with these changes:
+
+- Pages with the words as typed come first. Pagefind compares word stems, and in English the stem of "ARS" also starts
+  "are" and "area".
+- The user manual and the pages outside `docs/` count double (`FOR_USERS`), so that they come before the technical
+  specs unless a spec fits much better.
+- Among the pages that load together, those with the words in a heading come first, and the result leads to that section.
+- For a word the site doesn't have, Pagefind falls back to a shorter one ("pin" for "pineapple"). A page is left out
+  unless each word of the query starts like a word found there.
+
+Each page of the index is a file of its own, about 10 KB, and a common word is on most pages. So the results load ten at a
+time, and the number of pages is shown once the last ones are loaded.
 
 **Languages.** Each language searches its own pages. A page that isn't translated is found under its English text.
 Chinese needs Pagefind's extended build, which splits text into words.
 
 **Checks.** The build compares the index with the pages it must hold in each language, checks each page's title, text
-and heading links, and makes sure that every file a search reads is there. `site/tests/search_test.py` tests that check. `site/tests/search.test.mjs` tests the dialog and searches the
-built site for terms such as "ARS". `tools/ci.sh` runs both. To run them alone:
+and heading links, and makes sure that every file a search reads is there. `site/tests/search_test.py` tests
+that check. `site/tests/search.test.mjs` tests the dialog and searches the built site for terms such as "ARS".
+`tools/ci.sh` runs both. To run them alone:
 
 ```
 python3 site/build.py --strict
@@ -241,7 +248,7 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/i18n/` | String catalogs (below) |
 | `site/static/css/tokens.css`, `site.css` | Design tokens, then layout and components |
 | `site/static/js/site.js` | Theme toggle, menu, features filter, screen overlay on radio pages, the home page's screenshot carousel, the Screenshots page's radio links |
-| `site/static/js/search.js` | The docs search ([Search](#search)) |
+| `site/static/js/search.js` | The search ([Search](#search)) |
 | `site/static/js/flasher/` | The web flasher (below) |
 | `site/static/js/codeplug/` | Codeplug decoding and encoding, CSV, the radio transport, contacts sources ([codeplug-editor.md](codeplug-editor.md)) |
 | `site/static/js/editor/` | The Codeplug Editor page |

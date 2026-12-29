@@ -34,7 +34,7 @@ class El {
 }
 globalThis.document = {
 	createElement: (tag) => new El(tag),
-	getElementById: (id) => (id === "i18n" ? { textContent: strings } : null),
+	getElementById: (id) => (id === "search-i18n" ? { textContent: strings } : null),
 	querySelector: () => null,
 	documentElement: { lang: "en" },
 };
@@ -43,24 +43,54 @@ const { createSearch, excerptParts, initSearch } = await import("../static/js/se
 // a result of Pagefind's; sections: [title, matches]
 const hit = (id, ...sections) => ({ id, data: async () => ({ url: `/${id}`, meta: { title: id }, excerpt: "page",
 	sub_results: sections.map(([title, n]) => ({ title, url: `/${id}#${title}`, excerpt: `<mark>${title}</mark>`, locations: Array(n).fill(0) })) }) });
-// as Pagefind does, a page's record is one object, rewritten by each search's data(); found: the word it matched
-const finder = (answers, records = {}) => ({ search: async (q) => ({ results: (answers[q] ?? []).map((r) => ({ id: r.id,
-	data: async () => Object.assign(records[r.id] ??= {}, { content: `The ${r.found ?? q}`, locations: [1] }, await r.data()) })) }) });
-const loaded = async (rows) => Promise.all(rows.map((r) => r()));
+// as Pagefind does, a page's record is one object, rewritten by each search's data(). A result's found is the word it
+// matched, users the pages for users (search.py), score by place unless it has one
+const finder = (answers, records = {}) => ({ search: async (q, { filters } = {}) => ({ results: (answers[q] ?? [])
+	.map((r, i) => ({ id: r.id, score: r.score ?? 1 - i / 1000, users: r.users,
+		data: async () => Object.assign(records[r.id] ??= {}, { content: `The ${r.found ?? q}`, locations: [1] }, await r.data()) }))
+	.filter((r) => !filters || r.users) }) });
+// every row of a query
+async function all(search, query) {
+	const next = await search(query), rows = [];
+	for (let got = { more: true }; got.more;) rows.push(...(got = await next()).rows);
+	return rows;
+}
 
 test("pages with the words as typed come first, in Pagefind's order", async () => {
 	const search = createSearch(finder({ ars: [hit("areas", ["Area", 9]), hit("messages", ["Reading", 9], ["Registration", 1]), hit("glossary", ["Terms", 1])],
 		'"ars"': [hit("glossary", ["Terms", 1]), hit("messages", ["Registration", 1])] }));
-	const rows = await loaded(await search(" ars "));
+	const rows = await all(search, " ars ");
 	assert.deepEqual(rows.map((r) => r.url), ["/messages#Registration", "/glossary#Terms", "/areas#Area"]);
+});
+
+test("a page for users counts double, and one with the query in a heading comes before the others it loads with", async () => {
+	const search = createSearch(finder({ scan: [{ ...hit("spec", ["Registers", 1]), score: 9 }, { ...hit("weak", ["Other", 1]), score: 2, users: true },
+		{ ...hit("manual", ["Other", 1]), score: 5, users: true }, { ...hit("deep", ["Scan lists", 1]), score: 1 }] }));
+	assert.deepEqual((await all(search, "scan")).map((r) => r.page), ["deep", "manual", "spec", "weak"]);
+});
+
+test("pages load as they are asked for, and a query without a fitting page stops after ten", async () => {
+	let loads = 0;
+	const pages = (found) => Array.from({ length: 100 }, (_, i) => ({ id: `p${i}`, found,
+		data: async () => (loads++, hit(`p${i}`, ["S", 1]).data()) }));
+	const search = createSearch(finder({ radio: pages("radio"), bananas: pages("B.") }));
+	const next = await search("radio");
+	assert.equal(loads, 0);
+	assert.equal((await next()).rows.length, 10);
+	assert.equal(loads, 20);	// ten to show, and the next ten to know that there are more
+	loads = 0;
+	assert.deepEqual(await all(search, "bananas"), []);
+	assert.equal(loads, 10);
 });
 
 test("a page found only by a much shorter word, as Pagefind does for a word it doesn't have, is left out", async () => {
 	const page = (id, found) => ({ ...hit(id, ["S", 1]), found });
-	const search = createSearch(finder({ bananas: [page("a", "B.")], ars: [page("a", "are"), page("b", "(ARS),")], batería: [page("a", "battery")],
+	const search = createSearch(finder({ bananas: [page("a", "B.")], pineapple: [page("a", "pin")], scanning: [page("a", "scan")], ars: [page("a", "are"), page("b", "(ARS),")], batería: [page("a", "battery")],
 		batteries: [page("a", "battery")], "tx x": [page("a", "TX")] }));
-	const urls = async (q) => (await loaded(await search(q))).map((r) => r.url);
+	const urls = async (q) => (await all(search, q)).map((r) => r.url);
 	assert.deepEqual(await urls("bananas"), []);
+	assert.deepEqual(await urls("pineapple"), []);
+	assert.deepEqual(await urls("scanning"), ["/a#S"]);
 	assert.deepEqual(await urls("ars"), ["/b#S"]);
 	assert.deepEqual(await urls("batería"), ["/a#S"]);
 	assert.deepEqual(await urls("batteries"), ["/a#S"]);
@@ -70,15 +100,16 @@ test("a page found only by a much shorter word, as Pagefind does for a word it d
 test("a section whose heading has the query wins, else the one with the most matches", async () => {
 	const search = createSearch(finder({ scan: [hit("a", ["Other", 9], ["Scanning lists", 1]), hit("b", ["One", 1], ["Two", 2])],
 		扫描: [hit("c", ["其他", 9], ["编辑扫描列表", 1])] }));
-	assert.deepEqual((await loaded(await search("scan"))).map((r) => r.section), ["Scanning lists", "Two"]);
-	assert.deepEqual((await loaded(await search("扫描"))).map((r) => r.section), ["编辑扫描列表"]);
+	assert.deepEqual((await all(search, "scan")).map((r) => r.section), ["Scanning lists", "Two"]);
+	assert.deepEqual((await all(search, "扫描")).map((r) => r.section), ["编辑扫描列表"]);
 });
 
-test("quotes typed by the user are searched once, as typed", async () => {
-	const asked = [];
-	await createSearch({ search: async (q) => (asked.push(q), { results: [] }) })('"scan list"');
-	await createSearch({ search: async (q) => (asked.push(q), { results: [] }) })("“scan list”");
-	assert.deepEqual(asked, ['"scan list"', '"scan list"']);
+test("quotes typed by the user are searched as typed, not quoted again", async () => {
+	for (const typed of ['"scan list"', "“scan list”"]) {
+		const asked = new Set();
+		await createSearch({ search: async (q) => (asked.add(q), { results: [] }) })(typed);
+		assert.deepEqual([...asked], ['"scan list"']);
+	}
 });
 
 test("an excerpt is text with its matches marked, never markup", () => {
@@ -120,7 +151,7 @@ test("ten results at a time, the arrow keys and Enter", async () => {
 	const p = dialogPage(async () => finder({ x: many }));
 	p.open.listeners.click();
 	await p.type("x");
-	assert.equal(p.status.textContent, "12 pages found");
+	assert.equal(p.status.textContent, "Showing the best 10 pages");
 	assert.equal(p.results.children.length, 10);
 	assert.ok(p.results.querySelector("a").clicked);	// Enter opened the first
 	p.input.focus();
@@ -130,6 +161,7 @@ test("ten results at a time, the arrow keys and Enter", async () => {
 	assert.equal(document.activeElement, p.input);
 	await p.more.listeners.click();
 	assert.equal(p.results.children.length, 12);
+	assert.equal(p.status.textContent, "12 pages found");
 	assert.ok(p.more.hidden);
 	assert.equal(document.activeElement, p.results.querySelectorAll("a")[10]);
 	p.results.listeners.click({ target: p.results.querySelector("a") });
@@ -175,16 +207,16 @@ const ids = (n, name = "p") => Array.from({ length: n }, (_, i) => `${name}${i}`
 const hrefs = (p) => p.results.querySelectorAll("a").map((a) => a.href);
 
 test("Show more, clicked twice or during a new query, never repeats or mixes results", async () => {
-	const second = held(ids(15).slice(10));
+	const second = held(ids(25).slice(20));	// the first ten load with the ten after them
 	const fresh = held(["new"]);
-	const p = dialogPage(async () => finder({ '"x"': [...ids(10).map((id) => hit(id, ["S", 1])), ...second.rows], y: fresh.rows }));
+	const p = dialogPage(async () => finder({ '"x"': [...ids(20).map((id) => hit(id, ["S", 1])), ...second.rows], y: fresh.rows }));
 	p.open.listeners.click();
 	await p.type("x");
 	const clicks = [p.more.listeners.click(), p.more.listeners.click()];
 	second.release();
 	await Promise.all(clicks);
-	assert.equal(new Set(hrefs(p)).size, 15);
-	assert.equal(hrefs(p).length, 15);
+	assert.equal(new Set(hrefs(p)).size, 20);
+	assert.equal(hrefs(p).length, 20);
 	await p.type("");
 	await p.type("x");
 	const typed = p.type("y");
@@ -260,23 +292,27 @@ async function siteSearch(lang) {
 	await pagefind.options({ basePath: "/pagefind/", baseUrl: "/", noWorker: true });
 	await pagefind.init();
 	const search = createSearch(pagefind);
-	return async (query) => (await loaded(await search(query))).map((r) => r.url);
+	return async (query) => (await all(search, query)).map((r) => r.url);
 }
 
 test("real queries on the built site", real, async (s) => {
 	const en = await siteSearch("en");
-	await s.test("ARS (#2354): its own section first, the other places near the top", async () => {
-		const urls = (await en("ARS")).slice(0, 10);
+	await s.test("ARS (#2354): its own section first, the other places found too", async () => {
+		const urls = await en("ARS");
 		assert.equal(urls[0], "/docs/user/10-messages-and-signaling.html#registration-ars-and-location-lrrp");
 		assert.ok(urls.includes("/docs/user/22-glossary.html#vendor-terms"), urls.join("\n"));
-		assert.ok(urls.includes("/docs/user/06-home-screen.html#transmitting"), urls.join("\n"));
+		assert.ok(urls.slice(0, 10).includes("/docs/user/06-home-screen.html#transmitting"), urls.join("\n"));
 	});
 	for (const [query, chapter] of [["emergency", "11-emergency"], ["scan list", "12-scan"], ["batter", "16-battery-and-power"], ["hotspot", "14-hotspot"]]) {
 		await s.test(`${query}: ${chapter} first`, async () => {
 			assert.ok((await en(query))[0]?.startsWith(`/docs/user/${chapter}.html`), (await en(query)).slice(0, 3).join("\n"));
 		});
 	}
-	for (const query of ["zzqqxx", "bananas", "waterproof"]) {
+	await s.test("the editor's own page for its name, a technical page for a technical word", async () => {
+		assert.equal((await en("codeplug editor"))[0], "/codeplug/index.html");
+		assert.ok((await en("HRC6000")).some((u) => u.startsWith("/docs/spec/modem-hrc6000.html")));
+	});
+	for (const query of ["zzqqxx", "umbrella", "bicycle"]) {
 		await s.test(`${query}: no match`, async () => assert.deepEqual(await en(query), []));
 	}
 	await s.test("each language finds its own pages, Chinese without spaces too", async () => {

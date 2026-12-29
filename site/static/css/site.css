@@ -56,11 +56,11 @@ pre code { background: none; padding: 0; }
 .header-row { display: flex; align-items: center; gap: var(--space-5); min-height: 52px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; font-size: 1.1rem; font-weight: 500; }
 .brand b { color: var(--accent); font-weight: 700; }
-.site-nav { display: flex; gap: var(--space-1); flex: 1; }
-.site-nav a { color: var(--text); text-decoration: none; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); font-weight: 500; }
+.site-nav { display: flex; gap: 2px; flex: 1; }
+.site-nav a { color: var(--text); text-decoration: none; padding: var(--space-2) 10px; border-radius: var(--radius-sm); font-weight: 500; }
 .site-nav a:hover { background: var(--surface-2); }
 .site-nav a[aria-current] { background: var(--accent-soft); color: var(--accent); }
-.header-tools { display: flex; align-items: center; gap: var(--space-3); }
+.header-tools { display: flex; align-items: center; gap: var(--space-1); }
 /* the language menu: the page's code, the languages under it */
 .lang-switch { position: relative; }
 .lang-switch summary {
@@ -81,15 +81,16 @@ pre code { background: none; padding: 0; }
 .lang-hint { background: var(--info-soft); border-bottom: 1px solid var(--border); }
 .lang-hint .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding-block: var(--space-3); }
 .lang-hint p { margin: 0; flex: 1 1 16rem; }
-.theme-toggle, .nav-toggle {
+.theme-toggle, .nav-toggle, .search-open {
 	background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
 	min-width: 44px; min-height: 40px; font: inherit; cursor: pointer;
 }
 .nav-toggle { display: none; padding: 0 var(--space-3); }
 @media (max-width: 760px) {
 	/* brand, menu and theme on one row; the open menu below them */
-	.header-row { gap: var(--space-3); }
-	.nav-toggle { display: inline-block; margin-left: auto; }
+	.header-row { gap: var(--space-2); }
+	.nav-toggle { display: inline-block; margin-left: auto; padding: 0 var(--space-2); }
+	.header-tools :is(button, summary) { min-width: 40px; }
 	.site-nav { display: none; flex-basis: 100%; flex-direction: column; padding-bottom: var(--space-3); order: 2; }
 	.site-nav.open { display: flex; }
 	.header-tools { order: 1; }
@@ -544,13 +545,7 @@ dialog.beta-notice details:last-of-type { border-bottom: 1px solid var(--border)
 dialog.beta-notice details ul { margin-top: var(--space-2); }
 /* the way out stays in view while the notice scrolls */
 dialog.beta-notice .confirm-actions { position: sticky; bottom: calc(-1 * var(--space-5)); margin: var(--space-3) calc(-1 * var(--space-5)) calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5) var(--space-5); background: var(--surface); border-top: 1px solid var(--border); }
-/* the docs search's button looks like the field it opens; disabled until its script runs */
-.search-open { display: flex; align-items: center; gap: var(--space-2); width: 100%; max-width: 24rem; min-height: 40px; margin-bottom: var(--space-3);
-	padding: 0 var(--space-3); font: inherit; color: var(--muted); background: var(--surface); border: 1px solid var(--border);
-	border-radius: var(--radius-sm); cursor: pointer; }
-.search-open:hover { border-color: var(--accent); }
-.page-head .search-open { margin: var(--space-3) 0 0; }
-/* its dialog: the field stays in place while the results scroll under it */
+/* the search: the field stays in place while the results scroll under it */
 dialog.search-dialog { max-width: 44rem; margin-top: min(10vh, 5rem); }
 dialog.search-dialog[open] { display: flex; flex-direction: column; max-height: min(44rem, calc(100dvh - 2 * min(10vh, 5rem))); }
 .search-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }

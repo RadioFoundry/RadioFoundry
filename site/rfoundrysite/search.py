@@ -16,14 +16,17 @@ import subprocess
 
 from . import repo
 
-# the docs sections (docs.py SECTIONS) the search covers
-SECTIONS = ("user",)
-
 DIR = "pagefind"
 BODY = "data-pagefind-body"
+FOR_USERS = 'data-pagefind-filter="for:users"'	# search.js lists these pages ahead of equally good technical ones
 # Pagefind's own search boxes, which the site doesn't use
 UNUSED = ("pagefind-ui.*", "pagefind-modular-ui.*", "pagefind-component-ui.*", "pagefind-highlight.js")
 MAGIC = b"pagefind_dcd"		# starts each decompressed file of the index
+
+
+def attributes(for_users):
+	"""The attributes of the element that holds a page's text. for_users: the manual and the site's own pages."""
+	return " %s%s" % (BODY, " " + FOR_USERS if for_users else "")
 
 
 def write(out, pages):
@@ -32,8 +35,8 @@ def write(out, pages):
 		from pagefind_bin_extended import get_executable
 	except ImportError:
 		raise repo.SourceError("pagefind-bin-extended is missing (site/requirements.txt)")
-	run = subprocess.run([str(get_executable()), "--site", out, "--output-subdir", DIR, "--keep-index-url", "--quiet"],
-			     capture_output=True, text=True, encoding="utf-8", errors="replace")
+	run = subprocess.run([str(get_executable()), "--site", out, "--output-subdir", DIR, "--keep-index-url",
+			      "--exclude-selectors", "dialog", "--quiet"], capture_output=True, text=True, encoding="utf-8", errors="replace")
 	if run.returncode:
 		raise repo.SourceError("the search index failed (pagefind exit %d):\n%s" % (run.returncode, (run.stdout + run.stderr).strip()))
 	for name in UNUSED:
@@ -104,5 +107,6 @@ def check(out, pages):
 		lang = re.search(r'<html lang="([^"]*)"', text).group(1).lower()
 		languages[lang] = languages.get(lang, 0) + 1
 		ids = {html.unescape(i) for i in re.findall(r'\sid="([^"]*)"', text)}
-		problems += ["%s has no heading #%s" % (path, a["id"]) for a in record["anchors"] if a["id"] not in ids]
+		problems += ["%s has no heading #%s" % (path, a["id"]) for a in record["anchors"]
+			     if re.fullmatch(r"h[1-6]", a["element"]) and a["id"] not in ids]
 	return problems + engine(out, languages)
