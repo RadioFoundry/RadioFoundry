@@ -24,9 +24,12 @@ def check(cond, what):
         failures += 1
 
 
-def make_area(ars):
-    """A valid codeplug settings area (codeplug-settings.md 2) holding the ARS server key, as a 4 KB sector"""
+def make_area(ars, aprs=None):
+    """A valid codeplug settings area (codeplug-settings.md 2) holding the ARS server key, as a 4 KB sector; aprs: the
+    APRS DMR destination too"""
     data = (1).to_bytes(2, "little") + (4).to_bytes(2, "little") + ars.to_bytes(4, "little")
+    if aprs is not None:
+        data += (0x0011).to_bytes(2, "little") + (4).to_bytes(2, "little") + aprs.to_bytes(4, "little")
     head = b"RFKV" + bytes([1, 16]) + len(data).to_bytes(2, "little") + zlib.crc32(data).to_bytes(4, "little") + bytes(4)
     return (head + data).ljust(4096, b"\xff")
 
@@ -42,6 +45,10 @@ def area_cases(sim, open_fn, read_area, write):
     check(cps_client.area_kept(b"\xff" * 4096, make_area(5)) and not cps_client.area_kept(make_area(6), make_area(5))
           and cps_client.area_kept(make_area(6), bytes(newer)),
           "area_kept: an empty file area or a newer radio area keeps the radio's (verify leaves it out)")
+    same = cps_client.area_verified
+    check(same(make_area(5), make_area(5, aprs=5057)) and not same(make_area(5), make_area(6, aprs=5057))
+          and not same(make_area(5, aprs=9057), make_area(5, aprs=5057)) and not same(make_area(5, aprs=5057), make_area(5)),
+          "area_verified: only a key the radio added itself is left out")
     with tempfile.TemporaryDirectory(prefix="rfoundry cps ") as d:
         dump = os.path.join(d, "flash.bin")
         subprocess.run([sim, "--populate", "--dump", dump], stdin=subprocess.DEVNULL, check=True)

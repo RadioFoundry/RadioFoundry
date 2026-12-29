@@ -764,6 +764,20 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			ambeVoiceSetEncodeOptions(v);
 			return DL_ST_OK;
 		}
+#if RFOUNDRY_PACKET_MODEM
+		// A modem that plays the voice itself hands over no frames, so a call that shows and plays nothing looks
+		// like any other. This has it copy them (HAL_VF_RELAY) for voice.rx_in and the counters beside it
+		if (a[0] == DL_SETTING_VOICE_COPY) {
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (!board_modem_voice() || board.dmr == NULL || board.dmr->voice_frames == NULL) {
+				return DL_ST_UNAVAILABLE;
+			}
+			radio_req_voice_copy(v != 0);
+			return DL_ST_OK;
+		}
+#endif
 #endif
 		// Zone share offers (zone-share.md 5.1), not stored: a restart brings back the setting's. Lets a test take
 		// offers without walking the Settings menu
