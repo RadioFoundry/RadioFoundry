@@ -4057,9 +4057,9 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 		bool ysf = v->ch.mode == RADIO_MODE_YSF;
 		if (v->vfo)
 			return ysf ? ysf_vfo[pos] : air_vfo[pos];
-		if (!ysf && v->ch.kind != CODEPLUG_KIND_P25_TRUNK && memory[pos] == QT_UNUSED)
-			return air_vfo[pos];
-		return ysf && pos == 5 ? QT_YSF_ROOMS : memory[pos];
+		if (memory[pos] == QT_UNUSED && v->ch.kind != CODEPLUG_KIND_P25_TRUNK)
+			return ysf ? ysf_vfo[pos] : air_vfo[pos];
+		return memory[pos];
 	}
 #endif
 	if (!v->vfo && pos == 3)

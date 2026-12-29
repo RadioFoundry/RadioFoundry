@@ -510,6 +510,9 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID and RX DG-ID,
 
 - **DG-ID** (0-99) is in the channel's settings: the radio sends it and hears only calls with it. 00 sends 0 and hears
   every DG-ID. (The codeplug can hold different DG-IDs for sending and hearing; the Codeplug Editor sets them apart.)
+- On the fixed Quick grid, tile **2** sets RX DG-ID, tile **4** selects DN or VW transmit voice where supported,
+  and tile **5** sets TX DG-ID. These changes apply until you leave the memory. Use the channel editor to save
+  changes to the codeplug.
 - A YSF channel has no TX contact and no Own ID: YSF names you by your callsign and radio ID.
 - **OK** on Mode steps on to FM, then back round to YSF with its settings as they were. Saving the channel as another
   mode removes its YSF settings: the radio asks first.

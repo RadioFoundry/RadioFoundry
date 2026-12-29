@@ -13682,17 +13682,16 @@ static void test_ysf_temp_dgid(void)
 	start();
 	req(RREQ_ZONE_POS, 2);
 	run(200);
-	radio_ysf_settings(&s);
-	s.temp_chan = 3;
-	s.temp_tx_dgid = 12;
-	radio_req_ysf_settings(&s);
-	CHECK(sm.view.ysf.tx_dgid == 12);
+	CHECK(ui_svc_ysf_set(12, 34, true, 3));
+	run(50);
+	CHECK(sm.view.ysf.tx_dgid == 12 && sm.view.ysf.rx_dgid == 34);
+	CHECK(sm.view.ysf.tx_vw == radio_ysf_vw_can());
 	req(RREQ_ZONE_POS, 0);		// FM
 	run(200);
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
 	req(RREQ_ZONE_POS, 2);
 	run(200);
-	CHECK(sm.view.ysf.tx_dgid == 0);
+	CHECK(sm.view.ysf.tx_dgid == 0 && sm.view.ysf.rx_dgid == 0 && !sm.view.ysf.tx_vw);
 	// A plain channel in YSF for now, saved: the DG-IDs set on it, as the screen shows them, not the VFO's
 	req(RREQ_ZONE_POS, 0);
 	run(200);

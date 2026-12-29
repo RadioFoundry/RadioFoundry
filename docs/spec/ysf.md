@@ -255,6 +255,7 @@ PTT sends the transmit DG-ID. A channel stores both, and the channel editor and 
 them apart: a gateway or a parrot may answer on another DG-ID (often 00) than the one it was called on, so the usual
 setting sends a group's DG-ID and hears 00. Quick settings tile 8 sets the one sent, tile 2 the one heard. On a stored
 channel they hold for now: another channel taken (of any mode, the VFO too) drops them, dual watch's looks don't.
+The fixed Quick grid places RX DG-ID on tile 2, transmit voice on tile 4, and TX DG-ID on tile 5 in memory and VFO.
 
 The FM squelch doesn't gate YSF. The soft modem demodulates all the time and a call starts on the frame sync and a good
 FICH, so a weak signal is decoded whatever the squelch level, and noise never plays (no sync, no call). The squelch
