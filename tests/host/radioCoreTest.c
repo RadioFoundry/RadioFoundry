@@ -15649,8 +15649,10 @@ static void test_t3_dial(void)
 	}
 	CHECK(hdr >= 0 && (unsigned)hdr + 1u < sim.air_count &&
 	      memcmp(sim.air[hdr + 1].payload, "\x55\x51\x23\x4f", 4) == 0);
+	CHECK(strcmp(sm.view.dmr.target_name, "5551234") == 0);	// the target named by the number being dialed
 	req(RREQ_T3, RADIO_T3_CANCEL);	// a telephone call goes on without PTT: Back ends it
 	t3_site_run(4000);	// unanswered: NRand_NR tries of NWait + 2 frames and the backoff, then free again
+	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0);	// then by the digits PTT would dial
 
 	// The focused row's target (one call) goes before the one chosen for now
 	req(RREQ_DMR_FOCUS, (int32_t)((1u << 24) | 1000001u));
@@ -15799,6 +15801,24 @@ static void test_t3_phone_call(void)
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
 	run(300);
 	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0 && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	// A talkgroup call from the line, no caller's number: not named by the last telephone call's
+	t3_csbk_t tg = { .lb = true, .op = T3_OP_TV_GRANT };
+	tg.u.grant.lpcn = 1;
+	tg.u.grant.slot = 2;
+	tg.u.grant.dst = T3_TG;
+	tg.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&tg, 1);
+	run(300);
+	burst_ts = 2;
+	hear_call(true, T3_TG, T3_ID_PSTNI, 2, 1, false);
+	CHECK(sm.view.state == RS_RX && sm.view.dmr.call.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.call.src_name, "*43") != 0);
+	burst_ts = 0;
+	req(RREQ_T3, RADIO_T3_END);
+	t3_site_run(1500);
+	for (int i = 0; i < 120 && sm.view.dmr.reply_active; i++) {
+		t3_site_run(500);	// its reply window over: PTT dials again
+	}
 	radio_t3_dial_args("*43", w);
 	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
 	radio_sm_request(&sm, &r, now);

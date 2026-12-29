@@ -3470,6 +3470,18 @@ static void test_dial(void)
 	t3_csbk_t g = grant(T3_OP_PV_GRANT, 895, 1, T3_ID_PSTNI, OWN);
 	rx(&ms, 1, &g);
 	CHECK(ms.state == T3_FOLLOW && ms.ax.result == T3_RES_GRANTED, "granted");
+	CHECK(ms.phone.gw == T3_ID_PSTNI && ms.phone.n == 7 && ms.phone.bcd[0] == 0x55, "the number dialed");
+	cfg.dial_n = t3_dial_pack("999", digits);	// another number staged meanwhile: not this call's
+	t3_csbk_t mv = grant(T3_OP_PV_GRANT, 969, 1, T3_ID_PSTNI, OWN);
+	frames(&ms, 2);
+	rx(&ms, 1, &mv);
+	CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.phone.n == 7 && ms.phone.bcd[0] == 0x55,
+	      "moved (6.6.2.4): still the number dialed, lcn %u n %u", ms.call.chan.lcn, ms.phone.n);
+	frames(&ms, 2);
+	rx(&ms, 1, &g);
+	frames(&ms, 2);
+	CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 895, "moved back");
+	cfg.dial_n = t3_dial_pack("5551234", digits);
 	// Idles before anyone talked: the far end may still ring, past T3_GW_IDLE_MAX_MS
 	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
 		T += 30;
@@ -3730,6 +3742,17 @@ static void test_cli_call(void)
 		rx(&ms, 1, &g);
 		CHECK(ms.state == T3_FOLLOW && ms.call.cli == c[i].cli, "%s (state %d, cli %d)", c[i].what, ms.state,
 		      ms.call.cli);
+		if (i == 0) {
+			// Moved past T3_CLI_CALL_MS (6.6.2.4): still the number of the call it came with, its talker known
+			frames(&ms, 200);
+			t3_ms_heard(&ms);
+			uint8_t n0 = ms.phone.n;
+			t3_csbk_t mv = grant(T3_OP_PV_GRANT, 969, 1, OWN, c[i].src);
+			rx(&ms, 1, &mv);
+			CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.call.cli &&
+			      ms.talker == T3_TALKER_OTHER && n0 != 0 && ms.phone.n == n0, "moved: cli %d talker %u n %u", ms.call.cli,
+			      ms.talker, ms.phone.n);
+		}
 		t3_ms_end_call(&ms, T);
 		frames(&ms, 6);
 		CHECK(ms.state == T3_CAMPED, "camped again");

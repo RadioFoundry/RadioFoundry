@@ -2016,14 +2016,18 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 		return;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	// A gateway the radio dials through is named by a number. A telephone gateway as a call's party, and as the
-	// target during a telephone call, by that call's (t3_ms_t.phone: the digits dialed, or the caller's); the talk
-	// target otherwise by the digits PTT would dial. No number known: its contact, if any (else the UI shows the line)
-	bool call = t3_is_phone_gw(id) && (heard || (t3m.state == T3_FOLLOW && t3m.call.phone));
+	// A gateway the radio dials through is named by a number. A telephone gateway as the party of a telephone call
+	// (the call followed last; Last heard), and as the target during one, by that call's (t3_ms_t.phone: the digits
+	// dialed, or the caller's; a talkgroup call from the line has its own caller's number, shown by the UI); the talk
+	// target while the radio's request to it is out by the digits it dials, otherwise by the digits PTT would dial.
+	// No number known: its contact, if any (else the UI shows the line)
+	bool call = t3_is_phone_gw(id) && t3m.call.phone && (heard || t3m.state == T3_FOLLOW);
+	bool asking = t3m.ax.state != T3_AX_IDLE && !t3m.ax.answering && t3_dial_gw(t3m.ax.dst) &&
+		      t3_ms_gw_aligned(t3m.ax.dst) == t3_ms_gw_aligned(id);
 	if (!group && sm->t3_on && t3_dial_gw(id) && (call || !heard)) {
-		const uint8_t *bcd = call ? t3m.phone.bcd : t3s.dial;
+		const uint8_t *bcd = call ? t3m.phone.bcd : asking ? t3m.ax.dial : t3s.dial;
 		uint8_t nd = call ? (t3_ms_gw_aligned(t3m.phone.gw) == t3_ms_gw_aligned(id) ? t3m.phone.n : 0u)
-				  : t3s.cfg.dial_n;
+			   : asking ? t3m.ax.dial_n : t3s.cfg.dial_n;
 		if (nd != 0) {
 			char d[T3_DIAL_MAX + 1];
 			t3_bcd_text(bcd, nd, d);
@@ -4253,6 +4257,11 @@ static void t3_publish(radio_sm_t *sm)
 	v->ax_svc = (uint8_t)m->ax.svc;
 	v->ax_result = (uint8_t)m->ax.result;
 	v->ax_reason = m->ax.reason;
+#if CONFIG_DMR_TRUNK_GW
+	if ((v->ax_state == T3_AX_IDLE) != (m->ax.state == T3_AX_IDLE) && t3_dial_gw(m->ax.dst)) {
+		sm->dmr_serial = dmr_call_view()->serial - 1u;	// the target named by the digits dialed, or again staged
+	}
+#endif
 	v->ax_state = (uint8_t)m->ax.state;
 	v->ax_info = m->ax.info;
 	v->own_status = m->own_status;

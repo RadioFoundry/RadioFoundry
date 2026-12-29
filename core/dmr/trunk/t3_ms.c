@@ -528,16 +528,16 @@ static void supl_sender(t3_ms_t *ms, uint32_t now, uint32_t src, uint32_t dst, b
 }
 
 #if CONFIG_DMR_TRUNK_GW
-// A telephone call's number (ms->phone), once followed: granted back as it stands, the one the radio had with that
-// gateway; asked for by the radio, its digits; from the line, the caller's number that came with it, if any
-static void phone_number(t3_ms_t *ms, bool back)
+// A telephone call's number (ms->phone), once followed: granted back as it stands or moved, the one it had; asked for
+// by the radio, its digits; from the line, the caller's number that came with it, if any
+static void phone_number(t3_ms_t *ms, bool keep)
 {
 	const t3_call_t *c = &ms->call;
 	if (!c->phone) {
 		return;
 	}
 	uint32_t gw = t3_is_phone_gw(c->src) ? c->src : c->dst;
-	if (back && t3_ms_gw_aligned(ms->phone.gw) == t3_ms_gw_aligned(gw)) {
+	if (keep && t3_ms_gw_aligned(ms->phone.gw) == t3_ms_gw_aligned(gw)) {
 		return;
 	}
 	ms->phone.gw = gw;
@@ -553,9 +553,11 @@ static void phone_number(t3_ms_t *ms, bool back)
 }
 #endif
 
-static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_t *c, bool group)
+// Returns whether the grant moved the call followed (6.6.2.4), which keeps what was learned of it
+static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_t *c, bool group)
 {
 	const t3_grant_t *g = &p->u.grant;
+	const bool moved = ms->state == T3_FOLLOW && ms->call.dst == g->dst && ms->call.src == g->src;
 	t3_chan_t ch = *c;
 	if (ch.cc == T3_CC_ANY) {
 		ch.cc = ms->tscc.cc;
@@ -573,7 +575,8 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->call.phone = p->op == T3_OP_PV_GRANT && (t3_is_phone_gw(g->src) || t3_is_phone_gw(g->dst));
 #if CONFIG_DMR_TRUNK_GW
 	// The CLI download comes in the call set-up, just before the grant (6.6.4.2, figure 6.45)
-	ms->call.cli = (ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == g->src &&
+	ms->call.cli = (moved && ms->call.cli) ||
+		       (ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) && ms->cli.gw == g->src &&
 			ms->cli.dst == g->dst && ms->cli.group == group) ||
 		       (ms->ax.state != T3_AX_IDLE && ms->ax.answering && ms->ax.dst == g->src && ms->cli_ring &&
 			ms->cli.gw == g->src);	// a ring answered: the number that came with its page
@@ -600,10 +603,13 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
 	ms->idle_ms = 0;
-	ms->talker = T3_TALKER_NONE;
+	if (!moved) {
+		ms->talker = T3_TALKER_NONE;
+	}
 	ms->asleep = false;
 	ms->st.followed++;
 	tune(ms, now, &ch, g->slot, true);
+	return moved;
 }
 
 // A grant heard on the TSCC (camped) or on the payload channel (a move or a second call). chan is set when an
@@ -664,10 +670,10 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	ms->ring_src = 0;
 #if CONFIG_DMR_TRUNK_GW
 	const bool back = answered && !ms->ax.answering;	// before follow: ax is still the request's
-	follow(ms, now, p, &c, group);
-	phone_number(ms, back);
+	const bool moved = follow(ms, now, p, &c, group);
+	phone_number(ms, back || moved);
 #else
-	follow(ms, now, p, &c, group);
+	(void)follow(ms, now, p, &c, group);
 #endif
 	if (answered || (ms->call.ours && ms->ax.state != T3_AX_IDLE &&
 	    (ms->call.data ? ms->ax.svc == T3_SVC_PDATA : is_voice(ms->ax.svc)))) {
