@@ -447,6 +447,7 @@ static void run(uint32_t until, talk_t *t, int nt)
 	}
 }
 
+static bool other_freq;		// the repeat goes out on another frequency (crossband repeat)
 static uint8_t inbound;		// the role's inbound slot: 0 the first, 1 the second
 
 static void begin(uint32_t phase, uint16_t hang_ms)
@@ -462,6 +463,7 @@ static void begin(uint32_t phase, uint16_t hang_ms)
 	sct_dmr_init(&port);
 	sfrConfigBuild(&cs, 1, 0, &cfg);
 	cfg.hangMs = hang_ms;
+	cfg.otherFreq = other_freq;
 	m->voice_frames(HAL_VF_REPEAT);
 	CHECK(m->start(&mc, on_event, NULL));
 	m->rx_lock_slot(0);
@@ -893,8 +895,32 @@ static void test_long(void)
 	end();
 }
 
+// Crossband repeat: the repeat goes out on another frequency, so on the chip's own slot clock, wherever the talker's slots
+// are. A call, a quick reply and one after a pause, a text
+static void test_crossband(void)
+{
+	other_freq = true;
+	for (uint32_t phase = 0; phase < SLOT; phase += 7) {
+		begin(phase, 120);
+		talk_t t = talk(1500, 'a', 8);
+		int i = 0;
+
+		run(7000, &t, 1);
+		int d = check_call(&t, &i, 0, 1);
+		CHECK(i == chip.nair && d > 0 && d < 450);
+		for (int k = 0; k < chip.nair; k++)
+			CHECK(chip.air[k].slot == 0x82);
+		CHECK(!m->is_transmitting());
+		end();
+	}
+	test_two_calls(120);
+	test_late();
+	other_freq = false;
+}
+
 int main(void)
 {
+	test_crossband();
 	test_call();
 	test_two_calls(1000);
 	test_two_calls(120);

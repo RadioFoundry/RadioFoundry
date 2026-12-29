@@ -343,7 +343,8 @@ static void try_key(sfrRunner_t *r, uint32_t now_ms)
 		r->pending = true;
 	}
 	int8_t out_ts = (int8_t)(2 - r->eng.cfg.inboundSlot);
-	dmr_timing_t timing = r->eng.rfCall ? DMR_TIMING_ALIGNED : DMR_TIMING_OWN;
+	// Between the talker's bursts on their frequency. On another one there is nothing to fit between
+	dmr_timing_t timing = r->eng.rfCall && !r->eng.cfg.otherFreq ? DMR_TIMING_ALIGNED : DMR_TIMING_OWN;
 
 	if (!r->modem->tx_begin(timing, out_ts, DMR_ACCESS_IMPOLITE)) {	// a repeater is never polite (gotchas 1.8)
 		r->stats.tx_rejected++;

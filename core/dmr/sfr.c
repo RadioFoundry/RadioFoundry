@@ -101,6 +101,7 @@ void sfrConfigBuild(const sfrChannelSettings_t *s, uint8_t channelCC, uint8_t ch
 	cfg->inboundCC = channelCC & 0x0F;
 	// Only the Motorola roles have an outbound color code of their own
 	cfg->outboundCC = (s->outboundCCSet && ((s->role == SFR_ROLE_RPT_MOTOROLA) || (s->role == SFR_ROLE_USER_ERDM))) ? (s->outboundCC & 0x0F) : cfg->inboundCC;
+	cfg->otherFreq = false;
 	cfg->hangMs = sfrHangMs(s->hangIndex);
 	cfg->totMs = (channelTot15s != 0) ? (channelTot15s * 15000U) : SFR_TOT_DEFAULT_MS;
 }
