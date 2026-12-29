@@ -596,11 +596,16 @@ static void runs_clear(hrc6000_dmr_t *e)
 	}
 }
 
-// Voice on this slot phase within a reception's gap: taken (not only a header), or only its numbers reported
+// Voice taken on this slot phase (not only a header) within a reception's gap
+static bool voice_taken_lately(const hrc6000_dmr_t *e, uint8_t ph)
+{
+	return e->vs[ph].last != HRC6000_INDEX_UNKNOWN && e->tick - e->vs[ph].tick <= RX_LOST_TICKS;
+}
+
+// ... or only its numbers reported. Those alone can come from an empty slot beside a call (bench)
 static bool voice_lately(const hrc6000_dmr_t *e, uint8_t ph)
 {
-	return (e->vs[ph].last != HRC6000_INDEX_UNKNOWN && e->tick - e->vs[ph].tick <= RX_LOST_TICKS) ||
-	       (e->seq_moves[ph] && e->tick - e->seq_tick[ph] <= RX_LOST_TICKS);
+	return voice_taken_lately(e, ph) || (e->seq_moves[ph] && e->tick - e->seq_tick[ph] <= RX_LOST_TICKS);
 }
 
 // The slot numbers were forgotten: in direct mode without TS1 / TS2 sync the next call heard is slot 1 again, whichever it
@@ -1418,8 +1423,8 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 		return true;
 	}
 	int me = ts - 1, other = 2 - ts;
-	if (!dmr_lc_is_voice(lc)) {
-		return !slot_lc_busy(e, other);
+	if (!dmr_lc_is_voice(lc)) {	// voice taken there is a second call even before its LC is known
+		return !slot_lc_busy(e, other) && !voice_taken_lately(e, e->phase_ts[0] == ts ? 1u : 0u);
 	}
 	bool open = slot_lc_open(e, me);
 	if (open && memcmp(lc, e->slot_lc[me].lc, 9) == 0) {
@@ -1841,8 +1846,14 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (b->lc_valid) {
 			b->lc_bad = false;
 		}
+		// Page 2 shows only the LC of the call talking on the other slot: it may not be this one's
+		bool adopted = b->lc_valid && tap != DMR_EMB_LC && (ts == 1 || ts == 2) && !slot_lc_open(e, ts - 1) &&
+			       voice_lately(e, (uint8_t)(tick & 1u)) && slot_lc_live(e, 2 - ts) &&
+			       memcmp(b->lc, e->slot_lc[2 - ts].lc, sizeof(b->lc)) == 0;
 		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
-		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
+		if (adopted) {
+			// Handed over, but the look goes on: this slot's own LC may still come
+		} else if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
 			lc_slot_set(e, ts, b->lc, true);
@@ -2122,7 +2133,8 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	bool same = e->report_valid && (s.kind == e->last_rx_kind || (hdr && e->last_rx_kind == DMR_BURST_VOICE_LC_HEADER))
 		    && !(s.kind == DMR_BURST_IDLE && s.sync == DMR_SYNC_BS)
 		    && !(s.sync != e->last_rx_sync && (s.sync == DMR_SYNC_TS1 || s.sync == DMR_SYNC_TS2))
-		    && (voice ? s.voice_index == e->last_rx_index : memcmp(nb.payload, e->last_rx_payload, nb.len) == 0);
+		    && (!voice || s.voice_index == e->last_rx_index)
+		    && ((voice && s.sync != DMR_SYNC_BS) || memcmp(nb.payload, e->last_rx_payload, nb.len) == 0);
 	if (same && (uint32_t)(t - e->t_report) < VOICE_DEDUP_US) {
 		e->st.rx_dup++;
 		e->st.rx_dup_repeat++;

@@ -238,11 +238,13 @@ Whether bit 7 raises the line by itself is unverified.
 one for the burst. A voice handler takes a burst number 1..6 at most once per 45 ms. It drops a second report that
 comes within 45 ms of the last voice burst taken.
 
-**The same status reported again one slot later.** In direct mode the chip can report a burst a second time at the
-next timeslot interrupt, with the same status and payload. The driver drops a report of the same kind (and, for data,
-the same payload) within 45 ms as a repeat. Idle bursts with BS sync are exempt: a base station sends a burst in every
-slot, and every idle burst has the same bits, so on a carrier idle on both slots each slot's idle looks like a repeat
-of the one before. Dropped, the carrier looked silent and a trunked call's hang of idles timed out.
+**The same status reported again one slot later.** In direct mode the chip can report a burst a second time at the next
+timeslot interrupt, with the same status and payload. The driver drops a report of the same kind (and, for data and for
+voice with BS sync, the same payload) within 45 ms as a repeat. On a repeater the voice number alone doesn't tell: with
+both slots heard, two calls whose superframes are in step give the same number one slot apart. Idle bursts with BS sync
+are exempt: a base station sends a burst in every slot, and every idle burst has the same bits, so on a carrier idle on
+both slots each slot's idle looks like a repeat of the one before. Dropped, the carrier looked silent and a trunked
+call's hang of idles timed out.
 
 **Timing of a burst report.** For a burst received in step with the chip's slot timing, the received-data interrupt
 comes 3-5 ms after the timeslot interrupt. A delay of 8 ms or more means the chip's timing is out of step with the
@@ -412,10 +414,10 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   | Page 2 holds | Handed over |
   |---|---|
   | This slot's open call's LC | Yes, even when the other slot's call has the same LC (a group on both slots) |
-  | The other slot's call's LC, while that call may go on | No, unless this slot has no call of its own and 8 of its F reads in a row showed only that LC (then it is this call's too: a group on both slots, or the other call over unseen) |
+  | The other slot's call's LC, while that call may go on | No, unless this slot has no call of its own and 8 of its F reads in a row showed only that LC (then it is this call's too: a group on both slots, or the other call over unseen). While the other slot has voice it isn't recorded as this slot's, so the slot's own LC still replaces it |
   | Another voice LC, the other slot idle | Yes: this slot's next talker (no header, a terminator missed) |
   | Another voice LC, the other slot's call maybe going on | No while this slot's call goes on (voice within the last superframe): its talker can't change without a gap, and a mix of both calls stays in page 2 for as long as both talk (bench). Otherwise only when read again a superframe later, so such a call gets its LC about 360 ms later. Page 2 held a mix of both calls' LCs (bench: a source and talk group neither call had, from 2.2 s into the call on every run); the embedded LC has only a 5-bit checksum, so about 1 mix in 32 passes it |
-  | A talker alias or GPS block (other FLCOs) | Only when the other slot isn't busy. Never kept as a slot's call LC |
+  | A talker alias or GPS block (other FLCOs) | Only when the other slot isn't busy and no voice was taken there. Voice numbers alone don't count: beside a direct call the empty slot can report moving ones (bench). Never kept as a slot's call LC |
 
   A slot is busy for 2.2 s (6 superframes) after its header, voice or LC was last taken, or its LC last seen in page
   2. Page 2 doesn't keep a call busy once its terminator was heard, nor when the driver takes that slot's voice (both
