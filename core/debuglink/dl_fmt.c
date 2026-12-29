@@ -3,6 +3,7 @@
 // The debug link's printf subset (see dl_fmt.h)
 #include <string.h>
 #include "debuglink/dl_fmt.h"
+#include "support/name_utf8.h"
 
 typedef struct {
 	char *p;
@@ -47,10 +48,20 @@ size_t dl_vfmt(char *buf, size_t cap, const char *fmt, va_list ap)
 		return 0;
 	}
 	out_t o = { buf, buf + cap - 1 };
+	const char *prefix_end = fmt;
 
 	for (const char *f = fmt; *f != '\0'; f++) {
+		if (*f == DL_FMT_PREFIX) {
+			prefix_end = f;
+			continue;
+		}
 		if (*f != '%') {
 			put_c(&o, *f);
+			if (*f == '\n' && f[1] != '\0') {
+				for (const char *q = fmt; q < prefix_end; q++) {
+					put_c(&o, *q);
+				}
+			}
 			continue;
 		}
 		f++;
@@ -191,19 +202,17 @@ void dl_text_deg(dl_text_t *t, const char *key, int32_t e7)
 
 void dl_json_str(dl_text_t *t, const char *s)
 {
-	char tmp[8];
+	int len;
 
 	dl_text(t, "\"");
-	for (; *s != '\0'; s++) {
-		unsigned char ch = (unsigned char)*s;
-		if (ch == '"' || ch == '\\') {
-			dl_text(t, "\\%c", ch);
-		} else if (ch < 0x20 || ch >= 0x7F) {
-			dl_fmt(tmp, sizeof(tmp), "\\u%04x", ch);
-			dl_text(t, "%s", tmp);
-		} else {
-			dl_text(t, "%c", ch);
-		}
+	for (; *s != '\0'; s += len) {
+		uint32_t cp = name_utf8_next(s, &len);
+		if (cp == '"' || cp == '\\')
+			dl_text(t, "\\%c", (int)cp);
+		else if (cp < 0x20u || cp >= 0x7Fu)
+			dl_text(t, "\\u%04x", (unsigned)cp);
+		else
+			dl_text(t, "%c", (int)cp);
 	}
 	dl_text(t, "\"");
 }

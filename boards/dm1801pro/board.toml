@@ -39,6 +39,10 @@ FM with CTCSS/DCS, DMR voice with the radio's own codec, DMR data and text, the 
 the PPP network services and each split duplex half work on air. Open: VHF transmit and VOX."""
 release = "stable"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 156672
+
 # The same Baofeng serial updater as the other HR_C7000 boards, with its own ID string; the same flash map, the same codec slot and
 # the same erase of the whole application area
 [flash]
@@ -86,6 +90,9 @@ write_test_size = 0x2000
 tool = "hrc7000_codec"
 profile = "dm1801pro-049"
 sources = ["a program memory backup of this radio"]
+
+[hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the HR_C7000 reports no late entry when every embedded LC fails its checksum; modem-hrc7000.md 5.3" }
 
 # How the site draws the radio
 [frame]

@@ -59,7 +59,7 @@ void sct_health_stream_end(sct_health_t *h, bool heard, uint32_t now_ms);
 // again at once is not restarted in a loop
 bool sct_health_due(const sct_health_t *h, uint32_t now_ms);
 // sct_health_due, but no more than SCT_HEALTH_SOON_MS after the last restart for the first SCT_HEALTH_SOON_TRIES
-// restarts, a failed boot excepted: for a fault that silences what the user hears, such as P25 or NXDN voice
+// restarts, a failed boot excepted: for a fault that silences what the user hears, such as P25, NXDN or YSF voice
 bool sct_health_due_soon(const sct_health_t *h, uint32_t now_ms);
 // The board restarted the chip: booted says whether its boot went through. The fault stays until the chip answers
 // (sct_health_answer); a failed boot is a fault of its own. A restart that ends a fault counts in recovers

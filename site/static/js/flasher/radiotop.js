@@ -21,6 +21,8 @@ export const shapeStyle = (radio) => (radio?.frame_geometry?.aspect > 0 ? `--rt-
 export const holdKeys = (radio) => radio?.flash?.bootloader_hold || [];
 // a radio without a display (radios.json display "none"): text and pictures that would point at a screen change
 export const hasNoScreen = (radio) => radio?.display === "none";
+// How to turn a radio off when its switch does nothing: a mobile radio has no battery to take out
+export const offKey = (radio) => (radio?.kind === "mobile" ? "flash.restart.supply" : "flash.restart.battery");
 
 // A key as the radio's label names it (flash.key.<name>), else its name in capitals
 export function keyLabel(name, tr = t) {

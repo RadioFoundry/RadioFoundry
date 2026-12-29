@@ -150,10 +150,22 @@ void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, bool wide, ui
 // The analog microphone level (0x10 = 0xA380 | word) and the transmit audio words (0x11 = 0, 0x18 = 0x0068); digital
 // transmit has fixed values
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word);
-// The audio input pin into the modulator instead of the microphone, in FM transmit: the line's input words (0x10,
-// 0x11; 0x18 bit 13 takes it around the voice filters) and 0x19's bit 2. Off: 0x11, 0x18 and 0x19 back to the
-// analog microphone's; 0x10 keeps the line word, whose gain settles over hundreds of ms (wx4818n_mic sets it again)
-void wx4818n_line_in(wx4818n_t *c, bool on);
+// The line's input words: gain at its linear top (0x10), the line input (0x11), 0x18 bit 13 around the voice filters
+#define WX4818N_R10_LINE	0xA0A3u
+#define WX4818N_R11_LINE	0x000Au
+#define WX4818N_R18_LINE	0x2068u
+
+// What a board's line input changes besides 0x10, 0x11 and 0x18 (zero: nothing)
+typedef struct {
+	uint16_t mic_word;	// 0x10 when the line goes off; 0 keeps the line word (its gain settles over hundreds of ms)
+	bool digital_bit;	// 0x19 bit 2 with the line, the analog word without it
+	uint16_t r30_line;	// 0x30 with the line and without it; 0 leaves 0x30 alone
+	uint16_t r30_mic;
+} wx4818n_line_t;
+
+// The audio input pin into the modulator instead of the microphone, in FM transmit: the line words, then the board's
+// extras. Off: 0x11 and 0x18 back to the analog microphone's (wx4818n_mic)
+void wx4818n_line_in(wx4818n_t *c, bool on, const wx4818n_line_t *l);
 // Compander (0x1A, 0x1B), receive or transmit
 void wx4818n_compander(wx4818n_t *c, bool on, bool tx);
 // A beep from the tone generator at hz, in receive; hz 0 stops it and puts back the receive audio words of a digital
@@ -218,7 +230,33 @@ typedef struct {
 void wx4818n_status(wx4818n_t *c, wx4818n_status_t *st);
 // The RSSI word (0x02) in dBm: quarter-dB steps, 652 at 0 dBm (-163 dBm at 0)
 int16_t wx4818n_rssi_dbm(uint16_t rssi);
+// A DMR signal for the baseband's sync search (modem-sct.md 3): the carrier flag follows the analog squelch, so a
+// digital signal shows as the noise reading falling
+bool wx4818n_dmr_carrier(const wx4818n_status_t *st);
 bool wx4818n_tone_heard(wx4818n_tone_t type, uint16_t flags);
+
+// The noise reading (0x01 bits 15:8) on the core's squelch scale (radio_squelch.h). The squelch decides on the noise
+// reading alone (how far a signal quiets the receiver), never on the RSSI. The raw reading falls from 72-85 with no
+// signal to 0 within 30-35 dB of signal, unevenly: a curve per band straightens it into steps of equal quieting, so
+// the nine levels sit evenly apart. A point's position is the carrier level, in tenths of a dB, that gave its reading
+// on the radio measured; only the spacing matters, and another radio's levels open at its own signal levels.
+// WX4818N_SQL_L1_POS .. WX4818N_SQL_L9_POS span levels 1 to 9 on that axis. Points by falling raw
+typedef struct {
+	uint8_t raw;
+	int16_t pos;		// the curve's position: the measured carrier level, tenths of a dB
+} wx4818n_noise_pt_t;
+
+#define WX4818N_SQL_L1_POS	(-1330)		// just over the floor: the reading first moves near -1400 (VHF), -1360 (UHF)
+#define WX4818N_SQL_L9_POS	(-1170)
+
+extern const wx4818n_noise_pt_t wx4818n_noise_vhf[];
+extern const wx4818n_noise_pt_t wx4818n_noise_uhf[];
+extern const size_t wx4818n_noise_vhf_n, wx4818n_noise_uhf_n;
+
+// raw on the curve c (n points), as the core's noise reading: under 64 from level 1's position, under 40 from level 9's
+uint8_t wx4818n_noise_level(const wx4818n_noise_pt_t *c, size_t n, uint8_t raw);
+// The driver's curve for rx_hz (VHF below 300 MHz, UHF above)
+uint8_t wx4818n_noise_db(uint32_t rx_hz, uint8_t raw);
 // Bench access to one register: writes val when write, then returns the register as read back
 uint16_t wx4818n_reg(wx4818n_t *c, uint8_t reg, uint16_t val, bool write);
 

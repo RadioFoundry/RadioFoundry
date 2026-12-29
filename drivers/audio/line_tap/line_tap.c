@@ -37,6 +37,11 @@ static sample_tap_out_t pwm_out(int32_t gain)
 	return o;
 }
 
+bool line_tap_pin_taken(void)
+{
+	return pwm_on;
+}
+
 void line_tap_stop(void)
 {
 	sample_tap_tx_stop();
@@ -95,6 +100,65 @@ void line_tap_afsk_stop(void)
 {
 	line_tap_stop();
 	line->afsk_line(false);
+}
+#endif
+
+#if CONFIG_NET_USRP
+// The pulled samples in blocks of PCM_BLOCK, interpolated 3x between the last two; pre-emphasis (750 us at 8 kHz,
+// y = x - 0.8 x[-1], normalized at 1 kHz) on each sample as it is pulled
+#define PCM_BLOCK	8u
+#define PCM_UP		3u
+static void (*volatile pcm_pull)(int16_t *pcm, uint16_t n);
+static int16_t pcm_buf[PCM_BLOCK];
+static uint8_t pcm_at = PCM_BLOCK, pcm_ph;
+static int32_t pcm_prev, pcm_cur, pcm_x1;
+static bool pcm_emph;
+
+static int32_t pcm_next(void)
+{
+	if (pcm_ph == 0u) {
+		if (pcm_at >= PCM_BLOCK) {
+			pcm_pull(pcm_buf, PCM_BLOCK);
+			pcm_at = 0;
+		}
+		int32_t x = pcm_buf[pcm_at++];
+		pcm_prev = pcm_cur;
+		if (pcm_emph) {
+			// gain 1 at 1 kHz: |1 - 0.8 e^-jw| = 0.73 at w = pi/4, so x 1.37 (Q8 351, the 0.8 Q8 205)
+			pcm_cur = ((x * 256 - pcm_x1 * 205) >> 8) * 351 >> 8;
+			pcm_x1 = x;
+		} else {
+			pcm_cur = x;
+		}
+	}
+	static const uint16_t w[PCM_UP] = { 85, 171, 256 };	// (ph + 1) / 3, Q8: no division in the handler
+	int32_t v = pcm_prev + (((pcm_cur - pcm_prev) * w[pcm_ph]) >> 8);
+	pcm_ph = pcm_ph + 1u == PCM_UP ? 0u : (uint8_t)(pcm_ph + 1u);
+	return v;
+}
+
+bool line_tap_pcm_start(void (*pull)(int16_t *pcm, uint16_t n), bool voice)
+{
+	if (line == NULL || pull == NULL || line->hz != 24000u || sample_tap_tx_running()) {
+		return false;
+	}
+	pcm_pull = pull;
+	pcm_at = PCM_BLOCK;
+	pcm_ph = 0;
+	pcm_prev = pcm_cur = pcm_x1 = 0;
+	pcm_emph = voice && line->pcm_preemph;
+	sample_tap_out_t o = pwm_out(1 << 16);
+	pwm_start();
+	if (!sample_tap_tx_source(&o, line->hz, pcm_next)) {
+		line_tap_stop();
+		return false;
+	}
+	return true;
+}
+
+void line_tap_pcm_stop(void)
+{
+	line_tap_stop();
 }
 #endif
 

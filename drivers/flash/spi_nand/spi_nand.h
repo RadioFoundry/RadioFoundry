@@ -44,7 +44,8 @@ typedef struct {
 	// Bits of feature 0xA0 that aren't block protection on this chip and keep their value: read back and written
 	// unchanged when the driver locks and unlocks (0: the driver writes lock_all and 0x00 as they are)
 	uint8_t lock_keep;
-	// The only blocks program and erase may touch: write_blocks blocks from write_first (0: the chip is read only)
+	// The only blocks program and erase may touch: write_blocks blocks from write_first, and optionally
+	// write2_blocks blocks from write2_first (0: none; both 0: the chip is read only)
 	uint16_t write_first;
 	uint16_t write_blocks;
 	// Optional: put the window this many blocks below the end of the chip rather than at a fixed write_first, which
@@ -52,6 +53,9 @@ typedef struct {
 	// one built with a 2 Gbit NAND then run the same image, each keeping its window inside its own chip.
 	// 0 = write_first as the board gave it
 	uint16_t write_from_top;
+	// Optional: a second window, write2_blocks blocks from write2_first (0: none)
+	uint16_t write2_first;
+	uint16_t write2_blocks;
 	// Filled in by spi_nand_probe and the reads
 	uint8_t manufacturer;
 	uint8_t device;

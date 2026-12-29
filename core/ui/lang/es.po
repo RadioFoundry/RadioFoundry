@@ -518,6 +518,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX: aún no en esta radio"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_SYSTEM_SETS_IT"
+msgid "The trunked system sets it"
+msgstr "Lo fija el sistema troncal"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
 msgstr "No se usa aquí"
@@ -768,6 +773,21 @@ msgid "%: charge soon"
 msgstr "%: cargar pronto"
 
 #: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RECEIVING"
+msgid "{Receiving update|Receiving}"
+msgstr "{Recibiendo actualización|Recibiendo}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_VERIFYING"
+msgid "{Verifying update|Verifying}"
+msgstr "{Verificando actualización|Verificando}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RESTARTING"
+msgid "{Restarting to install|Restarting}"
+msgstr "{Reiniciando para instalar|Reiniciando}"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "De vuelta en "
@@ -822,7 +842,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Ambos"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -1472,7 +1492,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B es el canal actual: elige otro"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "Doble escucha on"
@@ -1523,11 +1543,6 @@ msgid "That is B: pick another"
 msgstr "Ese es B: elige otro"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Solo un canal en esta zona|Un canal en zona}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{No hay otro canal: lo tiene A|A tiene el otro canal}"
@@ -1536,6 +1551,11 @@ msgstr "{No hay otro canal: lo tiene A|A tiene el otro canal}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{No hay otro canal: lo tiene B|B tiene el otro canal}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Solo un canal en esta zona|Un canal en zona}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -1556,6 +1576,11 @@ msgstr "Zona A: "
 msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "No hay otra zona"
+
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "Zona vacía"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
@@ -2491,11 +2516,6 @@ msgstr "{OK ir  # enviar  0-9 buscar|OK ir  # enviar}"
 msgctxt "ZONE_HINT_CHANNELS"
 msgid "OK go  0-9 find  Back"
 msgstr "OK ir  0-9 buscar  Atrás"
-
-#: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "Zona vacía"
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
@@ -3533,86 +3553,6 @@ msgid "Data Services"
 msgstr "Servicios de datos"
 
 #: core/ui/ui_menus.c
-msgctxt "BT_LABEL_STATUS"
-msgid "Status"
-msgstr "Estado"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_NO_MODULE"
-msgid "No module"
-msgstr "Sin módulo"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_STARTING"
-msgid "Starting"
-msgstr "Iniciando"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_CONNECTED"
-msgid "Connected"
-msgstr "Conectado"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_SEARCHING"
-msgid "Searching"
-msgstr "Buscando"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_LABEL_HAND_MIC"
-msgid "Hand mic"
-msgstr "Micrófono"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_VALUE_NONE"
-msgid "None"
-msgstr "Ninguno"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_LABEL_SEARCH"
-msgid "Search for mic"
-msgstr "Buscar micrófono"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_LABEL_DISCONNECT"
-msgid "Disconnect mic"
-msgstr "Desconectar micrófono"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
-msgid "No Bluetooth module found"
-msgstr "Sin módulo Bluetooth"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_TURN_ON"
-msgid "Turn Bluetooth on first"
-msgstr "Active Bluetooth primero"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_SEARCHING"
-msgid "Searching for the mic"
-msgstr "Buscando el micrófono"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_DISCONNECTING"
-msgid "Disconnecting"
-msgstr "Desconectando"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_BUSY"
-msgid "Busy: try again"
-msgstr "Ocupado: reintente"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_NO_MIC"
-msgid "No mic connected"
-msgstr "Sin micrófono conectado"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_OK_SELECT_BACK"
-msgid "OK select  Back"
-msgstr "OK elegir  Atrás"
-
-#: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
 msgid "Freq Trim"
 msgstr "Ajuste frec"
@@ -4156,6 +4096,11 @@ msgstr "3 min"
 msgctxt "SET_VALUE_POSFMT_DEGREES"
 msgid "Degrees"
 msgstr "Grados"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "Gra min"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
@@ -4974,8 +4919,8 @@ msgstr "Restablecer: no disponible"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "¿Restablecer todos los ajustes de fábrica? Los canales se mantienen. No se puede deshacer."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "¿Ajustes de fábrica? Los canales quedan. No se puede deshacer."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -5079,8 +5024,8 @@ msgstr "Codeplug anterior en uso: edita de nuevo"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "¿Codeplug de otro firmware? Crear nuevo borra contactos, indicativo e ID DMR. Haz antes una copia."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Respalda antes. Crear nuevo borra contactos, indicativo e ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5096,6 +5041,16 @@ msgstr "Latitud"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "Longitud"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "Altitud"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "De -500 a 9999 m"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5238,6 +5193,21 @@ msgid "↓ in"
 msgstr "↓ en"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Sin frecuencias"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot activo"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Escaneo activo"
+
+#: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
 msgid "Other satellite"
 msgstr "Otro satélite"
@@ -5371,6 +5341,11 @@ msgstr "INV"
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "LIBRE"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_WAIT"
+msgid "WAIT"
+msgstr "ESPERA"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
@@ -5533,6 +5508,11 @@ msgid "No repeater answered"
 msgstr "Ningún repetidor respondió"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "Se oye un sistema troncal"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "El módem rechazó el envío"
@@ -5683,6 +5663,11 @@ msgid "Check CC and range"
 msgstr "Revisa CC y alcance"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "Elige un canal troncal"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"
 msgid "Release PTT, try again"
 msgstr "Suelta PTT y reintenta"
@@ -5811,6 +5796,11 @@ msgstr "En llamada"
 msgctxt "TRUNK_STATE_CALLING"
 msgid "Calling"
 msgstr "Llamando"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_TX_REQUEST"
+msgid "TX Request"
+msgstr "Solicitud TX"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"

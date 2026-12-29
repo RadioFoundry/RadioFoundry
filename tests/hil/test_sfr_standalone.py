@@ -4,8 +4,8 @@
 group call on the channel's timeslot with direct mode sync. The tests judge by the radio's own counters (sfr.*,
 dmr.*, call.*), not the SDR. They take a channel with the role on --sfr-freq (default --dmr-freq) in any zone, set
 in the codeplug. Without one the --radio-port radio's DMR VFO takes the role (RADIO op 38) on that frequency with the
-bench color code, one frequency; its frequency, mode, color code and role are put back after the test (the talker and
-listener of the chain test still need channels). Every setting they change is put back.
+bench color code, one frequency; its frequency, mode and color code are put back after the test and the role is
+cleared (the talker and listener of the chain test still need channels). Every other setting they change is put back.
 
 test_sfr_repeater_quality (rf, radio_tx, bench_service): a repeater-role channel (Rpt or Rpt Moto) repeats a 4
 superframe call. Pass: at least 19 bursts repeated (18 voice and a header); the inbound frames the runner decoded
@@ -22,8 +22,9 @@ the first repeated call once the channel has been quiet 2 s. Pass: dmr.sfr_cwid_
 name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR: skipped.
 
 test_sfr_user_modes (rf, bench_service): a user-role channel (User or User ERDM) hears the talker's direct copy only.
-Receive mode 0 (repeater only) drops it (call.rx_sfr_direct counts its voice bursts, nothing plays); mode 1 (first
-copy) plays it. The radio doesn't transmit.
+Receive mode 0 (repeater only) drops it (call.rx_sfr_direct counts its voice bursts, nothing plays), except on a modem
+that decodes one copy at a time (dmr.sfr_one_copy 1), which plays it; mode 1 (first copy) plays it. The radio doesn't
+transmit.
 
 test_sfr_chain_rfoundry_user (rf, radio_tx: also --sfr-talker-port, --sfr-listener-port): the whole chain with RadioFoundry radios
 only, the thing the bench talker can't show. The --radio-port radio is on a repeater-role channel, the talker and the
@@ -74,32 +75,51 @@ def _vfo_restore(radio):
 
 def _vfo_role(radio, hz, role, cc, tg=None):
     """The DMR VFO on hz, one frequency, color code cc, with the SFR role (RADIO op 38, docs/spec/sfr.md 4) and, with
-    tg, talking to that talkgroup; its dmr view, or skip. The VFO's frequency, mode, tones (vfo_session), color code,
-    role and target are put back after the test."""
+    tg, talking to that talkgroup; its dmr view, or skip. The VFO's frequency, mode, tones (vfo_session), color code
+    and target are put back after the test, and the role is always cleared: one found here is what a failed teardown
+    left."""
     L = radio.link
     stack = _vfo_back
     stack.enter_context(radio.vfo_session())       # in the VFO, FM, no tones
     ch = radio.view(["channel"])
     if "ch.sfr" not in ch:
         skip("not_built", "the firmware has no VFO SFR role (ch.sfr missing)")
-    old_sfr, old_cc = ch["ch.sfr"], ch.get("ch.color_code")
-    role_set = []      # the role op went through: only then put the old role back
+    old_cc = ch.get("ch.color_code")
+    stored = [ch["ch.sfr"] != "0,0"]        # a role found, or one that may have been sent: its answer can be lost
+    old_target = []
 
-    def back():
-        if radio.core().get("vfo") != "1":
-            radio._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-        if role_set:
-            L.vfo_sfr_byte(int(old_sfr.split(",")[0]))
-            radio.wait_for(lambda v: v.get("ch.sfr") == old_sfr, 5, sections=("channel",), what="VFO SFR role back")
+    def cc_back():
         if old_cc is not None and radio.view(["channel"]).get("ch.color_code") != old_cc:
             radio._req_until(lambda: L.dmr_fields(mode="dmr", cc=int(old_cc)),
-                             lambda v: v.get("mode") == "dmr", "VFO color code back")
-    stack.callback(back)        # before vfo_session's own (the mode back last)
+                             lambda v: v.get("mode") == "dmr" and v.get("ch.color_code") == old_cc,
+                             "VFO color code back", sections=("core", "channel"))
+
+    def target_back():
+        if old_target:
+            tg_id, private = old_target
+            radio._req_until(lambda: L.dmr_target(tg_id, private),
+                             lambda v: (v.get("dmr.target_id"), v.get("dmr.target_private")) ==
+                             (str(tg_id), "1" if private else "0"), "VFO talk target back", sections=("dmr",))
+
+    def role_off():
+        if radio.core().get("vfo") != "1":      # the view's channel is the VFO only in the VFO
+            radio._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
+        if stored[0]:
+            try:
+                radio.vfo_sfr_clear()
+            except DebugLinkError as e:
+                if e.status != ST_UNAVAILABLE:      # built without the SFR: a role found does nothing there
+                    raise
+    # Last in, first out, each one run whatever another raises, and all before vfo_session's own (the mode back last)
+    stack.callback(cc_back)
+    stack.callback(target_back)
+    stack.callback(role_off)
     radio._req_until(lambda: L.vfo_set(int(hz)), lambda v: v.get("rx_hz") == str(int(hz)), "VFO frequency")
     radio._req_until(lambda: L.dmr_fields(mode="dmr", cc=int(cc)), lambda v: v.get("mode") == "dmr", "DMR VFO")
     ch = radio.view(["channel"])
     if ch.get("ch.tx_hz") != ch.get("ch.rx_hz"):
         skip("state", f"the VFO has a split (TX {int(ch['ch.tx_hz']) / 1e6:.5f} MHz): an SFR role needs one frequency")
+    stored[0] = True
     try:
         L.vfo_sfr(role, inbound_ts=1)
     except DebugLinkError as e:
@@ -107,16 +127,14 @@ def _vfo_role(radio, hz, role, cc, tg=None):
         if e.status == ST_UNAVAILABLE:
             skip("not_built", "built without the SFR (VFO SFR op unavailable)")
         raise
-    role_set.append(True)
     d = radio.wait_for(lambda v: v.get("dmr.sfr_role") == str(role), 5, sections=("dmr",),
                        what=f"VFO SFR role {role}")
     if tg is not None:
         # A user plays a group call only to its target (the VFO's is its own, not the bench's): a channel has the
         # bench's talkgroup in its RX group list, the VFO talks to it for the test. In the VFO the target is the VFO's
         # own (kept, not a manual target a clear drops): its old one goes back
-        old_tg, old_private = int(d["dmr.target_id"]), d.get("dmr.target_private") == "1"
-        if old_tg:
-            stack.callback(L.dmr_target, old_tg, old_private)
+        if int(d["dmr.target_id"]):
+            old_target += int(d["dmr.target_id"]), d.get("dmr.target_private") == "1"
         L.dmr_target(tg)
         d = radio.wait_for(lambda v: v.get("dmr.target_id") == str(tg), 5, sections=("dmr",), what=f"target TG {tg}")
     print(f"no channel with the role: the VFO on {hz / 1e6:.5f} MHz, role {role}, CC {cc}, target {tg}")
@@ -177,7 +195,7 @@ def _call(sdr_bench, radio, freq, cc, tg, ts, superframes=4):
 @pytest.fixture
 def tx_allowed(radio):
     """TX inhibit off for the test, put back after."""
-    old = int(radio.view(["features"]).get("set.tx_inhibit", "0"))
+    old = int(radio.view(["radio_set"]).get("set.tx_inhibit", "0"))
     _setting(radio, "tx_inhibit", 0)
     yield
     _setting(radio, "tx_inhibit", old)
@@ -277,8 +295,12 @@ def test_sfr_user_modes(radio, sdr_bench, pytestconfig):
             v1 = radio.view(["dmr_stats"])
             got[mode] = {k: int(v1.get(k, 0)) - int(v0.get(k, 0)) for k in keys}
             print(f"receive mode {mode}: {got[mode]}")
-        assert got[0]["call.rx_sfr_direct"] >= 10, f"repeater only: the talker's copy wasn't dropped: {got[0]}"
-        assert got[0]["call.rx_voice_bursts"] == 0, f"repeater only: the talker's copy played: {got[0]}"
+        if d.get("dmr.sfr_one_copy") == "1":
+            assert got[0]["call.rx_sfr_direct"] == 0 and got[0]["call.rx_voice_bursts"] >= 10, \
+                f"one-copy modem: the talker's copy didn't play: {got[0]}"
+        else:
+            assert got[0]["call.rx_sfr_direct"] >= 10, f"repeater only: the talker's copy wasn't dropped: {got[0]}"
+            assert got[0]["call.rx_voice_bursts"] == 0, f"repeater only: the talker's copy played: {got[0]}"
         assert got[1]["call.rx_sfr_direct"] == 0 and got[1]["call.rx_voice_bursts"] >= 10, \
             f"first copy: the talker's copy didn't play: {got[1]}"
     finally:
@@ -313,7 +335,7 @@ def _user_radio(port, hz, what):
             skip("not_built", f"the {what} has no vocoder merged (dmr.codec=0)")
         if "voice.rx_repeats" not in d or "voice.tx_test" not in d:
             skip("not_built", f"the {what}'s firmware lacks voice.rx_repeats or the voice test signal (an older build?)")
-        inhibit = int(r.view(["features"]).get("set.tx_inhibit", "0"))
+        inhibit = int(r.view(["radio_set"]).get("set.tx_inhibit", "0"))
         return r, snap, inhibit
     except BaseException:
         r.close()

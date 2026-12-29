@@ -159,6 +159,7 @@ static const char features[] =
 #if CONFIG_IDDB_COMPACT
 	"IDDB_COMPACT,"
 #endif
+	"APRS_CPS,"	// no switch: a build that reads APRS records reads the CPS's form too
 #if CONFIG_SNMP
 	"SNMP,"
 #endif
@@ -221,6 +222,9 @@ static const char features[] =
 #endif
 #if CONFIG_DEBUGLINK
 	"DEBUGLINK,"
+#endif
+#if CONFIG_BT_HOSTLINK
+	"BT_HOSTLINK,"
 #endif
 	"HOSTLINK";	// both listeners run on the host link (USB CDC or a UART)
 

@@ -128,7 +128,7 @@ body:
     attributes:
       label: Before you send
       options:
-        - label: I searched the open issues and [docs/spec/gotchas.md](https://github.com/radiofoundry/radiofoundry/blob/main/docs/spec/gotchas.md).
+        - label: I searched the open issues.
           required: true
         - label: Nothing attached is a codec, stock firmware, key, dump or recording.
           required: true

@@ -101,6 +101,7 @@ typedef struct {
 	uint32_t now_ms;
 	uint8_t battery_pct;
 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+	bool charging;			// the battery is charging (hal_power_t.charging)
 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;
@@ -171,6 +172,8 @@ enum {
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
+// A trunked channel: its system sets the slot and color code, so their tiles are off
+bool ui_quick_trunked(const radio_view_t *v);
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 

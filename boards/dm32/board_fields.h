@@ -39,6 +39,9 @@
 #if CONFIG_APRS_AFSK
 	.afsk = &hrc_afsk,
 #endif
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
+#endif
 #if CONFIG_HOSTLINK
 	.host_port = &hrc_host_uart_stream,
 #endif

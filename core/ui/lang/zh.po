@@ -520,6 +520,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX：本机尚未支持"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_SYSTEM_SETS_IT"
+msgid "The trunked system sets it"
+msgstr "由集群系统设定"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
 msgstr "此处未使用"
@@ -770,6 +775,21 @@ msgid "%: charge soon"
 msgstr "%：请尽快充电"
 
 #: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RECEIVING"
+msgid "{Receiving update|Receiving}"
+msgstr "{正在接收更新|接收更新}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_VERIFYING"
+msgid "{Verifying update|Verifying}"
+msgstr "{正在检查更新|检查更新}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RESTARTING"
+msgid "{Restarting to install|Restarting}"
+msgstr "{正在重启更新|重启更新}"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "已回到 "
@@ -824,7 +844,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "两者"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "自动"
@@ -1474,7 +1494,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B 是你当前信道：请另选"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "双守候开"
@@ -1525,11 +1545,6 @@ msgid "That is B: pick another"
 msgstr "这是 B：请另选"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{本区域仅一个信道|区域仅一个信道}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{此处无其他信道：在 A|另一信道在 A}"
@@ -1538,6 +1553,11 @@ msgstr "{此处无其他信道：在 A|另一信道在 A}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{此处无其他信道：在 B|另一信道在 B}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{本区域仅一个信道|区域仅一个信道}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -1558,6 +1578,11 @@ msgstr "A 区域： "
 msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "无其他区域"
+
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "空区域"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
@@ -2493,11 +2518,6 @@ msgstr "{OK 进入  # 共享  0-9 查找|OK 进入  # 共享}"
 msgctxt "ZONE_HINT_CHANNELS"
 msgid "OK go  0-9 find  Back"
 msgstr "OK 进入  0-9 查找  返回"
-
-#: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "空区域"
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
@@ -3535,86 +3555,6 @@ msgid "Data Services"
 msgstr "数据服务"
 
 #: core/ui/ui_menus.c
-msgctxt "BT_LABEL_STATUS"
-msgid "Status"
-msgstr "状态"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_NO_MODULE"
-msgid "No module"
-msgstr "无 Bluetooth"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_STARTING"
-msgid "Starting"
-msgstr "启动中"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_CONNECTED"
-msgid "Connected"
-msgstr "已连接"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_STATE_SEARCHING"
-msgid "Searching"
-msgstr "搜索中"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_LABEL_HAND_MIC"
-msgid "Hand mic"
-msgstr "MIC"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_VALUE_NONE"
-msgid "None"
-msgstr "无"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_LABEL_SEARCH"
-msgid "Search for mic"
-msgstr "搜索 MIC"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_LABEL_DISCONNECT"
-msgid "Disconnect mic"
-msgstr "断开 MIC"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
-msgid "No Bluetooth module found"
-msgstr "未找到 Bluetooth"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_TURN_ON"
-msgid "Turn Bluetooth on first"
-msgstr "请先打开 Bluetooth"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_SEARCHING"
-msgid "Searching for the mic"
-msgstr "正在搜索 MIC"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_DISCONNECTING"
-msgid "Disconnecting"
-msgstr "正在断开"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_BUSY"
-msgid "Busy: try again"
-msgstr "忙：请重试"
-
-#: core/ui/ui_menus.c
-msgctxt "BT_TOAST_NO_MIC"
-msgid "No mic connected"
-msgstr "未连接 MIC"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_OK_SELECT_BACK"
-msgid "OK select  Back"
-msgstr "OK 选  返回"
-
-#: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
 msgid "Freq Trim"
 msgstr "频率微调"
@@ -4158,6 +4098,11 @@ msgstr "3 分钟"
 msgctxt "SET_VALUE_POSFMT_DEGREES"
 msgid "Degrees"
 msgstr "度"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "度分"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
@@ -4976,7 +4921,7 @@ msgstr "重置：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
 msgstr "恢复所有设置为出厂值？信道保留，且无法撤销。"
 
 #: core/ui/ui_menus.c
@@ -5081,8 +5026,8 @@ msgstr "保留旧电台频率：请重新编辑"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "其他固件的电台频率？新建会清除联系人、呼号和 ID。请先备份。"
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "请先备份。新建会清除联系人、呼号和 ID。"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5098,6 +5043,16 @@ msgstr "纬度"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "经度"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "海拔"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "-500 至 9999 m"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5240,6 +5195,21 @@ msgid "↓ in"
 msgstr "↓ 后"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "无频率"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "热点开启"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "扫描开启"
+
+#: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
 msgid "Other satellite"
 msgstr "其他卫星"
@@ -5373,6 +5343,11 @@ msgstr "对调"
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "空闲"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_STATE_WAIT"
+msgid "WAIT"
+msgstr "等待"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
@@ -5535,6 +5510,11 @@ msgid "No repeater answered"
 msgstr "中继台无应答"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "收到集群系统"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "调制解调器拒绝发送"
@@ -5685,6 +5665,11 @@ msgid "Check CC and range"
 msgstr "检查色码和距离"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "请选集群信道"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"
 msgid "Release PTT, try again"
 msgstr "松开 PTT 再试"
@@ -5813,6 +5798,11 @@ msgstr "通话中"
 msgctxt "TRUNK_STATE_CALLING"
 msgid "Calling"
 msgstr "正在呼叫"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_TX_REQUEST"
+msgid "TX Request"
+msgstr "请求发射"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"

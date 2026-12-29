@@ -254,6 +254,17 @@ static void test_reset(void)
 	CHECK(strcmp(crash_why_name(CRASH_WHY_CAPTURE_FAULT), "capture_fault") == 0);
 	CHECK(strcmp(crash_why_name(CRASH_WHY_POWER_KEY), "power_key") == 0);
 	CHECK(strcmp(crash_why_name('?'), "other") == 0);
+	CHECK(strcmp(crash_why_name(CRASH_WHY_LOADER), "loader") == 0);
+	// The BL2's loader: asked once, the word then a plain software restart; nothing else asks for it
+	volatile uint32_t w = CRASH_BOOT_SOFT_TAG | CRASH_WHY_LOADER;
+	CHECK(crash_loader_asked(&w) && w == CRASH_BOOT_SOFT);
+	CHECK(!crash_loader_asked(&w) && w == CRASH_BOOT_SOFT);
+	const uint32_t others[] = { 0, CRASH_BOOT_SOFT, CRASH_BOOT_SOFT_TAG | CRASH_WHY_DEBUGLINK, CRASH_WHY_LOADER,
+				    0xFFFFFFFFu };
+	for (unsigned i = 0; i < sizeof others / sizeof others[0]; i++) {
+		w = others[i];
+		CHECK(!crash_loader_asked(&w) && w == others[i]);
+	}
 
 	// A chip with flags: they come through as read
 	chip_cause = CRASH_RESET_WATCHDOG;
@@ -528,6 +539,17 @@ radio_state_t radio_get_state(void)
 	return (radio_state_t)fake_radio_state;
 }
 
+static int probes;
+void hal_crash_stack_probe(void)
+{
+	probes++;
+}
+
+bool hal_crash_stack_guarded(void)
+{
+	return false;
+}
+
 // The stall test waits for good: after a few waits the fake leaves it, as the stall check's restart would
 static jmp_buf stall_jmp;
 static bool stall_escape;
@@ -587,7 +609,7 @@ static void test_debuglink(void)
 	memset(&store, 0, sizeof store);
 	crash_init();
 	view_text(text, sizeof text);
-	CHECK(strcmp(text, "crash.built=1\ncrash.valid=0\n") == 0);
+	CHECK(strcmp(text, "crash.built=1\ncrash.guard=0\ncrash.valid=0\n") == 0);
 
 	// A record: every field; the stack words only with CRASH_F_STACK
 	crash_record_t r = fault();
@@ -653,7 +675,7 @@ static void test_debuglink(void)
 	CHECK(crash_cmd(test, 5, &st) == 1 && st == DL_ST_BAD_ARG);
 	test[1] = 0;
 	CHECK(crash_cmd(test, 6, &st) == 1 && st == DL_ST_BAD_ARG);		// no such test
-	test[1] = DL_CRASH_TEST_STALL + 1;
+	test[1] = DL_CRASH_TEST_STACK + 1;
 	CHECK(crash_cmd(test, 6, &st) == 1 && st == DL_ST_BAD_ARG);
 	test[1] = DL_CRASH_TEST_HANG;
 	test[5] = 0;
@@ -689,6 +711,13 @@ static void test_debuglink(void)
 	debuglink_crash_service();
 	CHECK(asserts == 1 && delays == 2);
 
+	// The stack test: the guard write, then (no guard faulted) the assert
+	test[1] = DL_CRASH_TEST_STACK;
+	CHECK(crash_cmd(test, 6, &st) == 1 && st == DL_ST_OK);
+	debuglink_crash_service();
+	CHECK(probes == 1 && asserts == 2);
+	test[1] = DL_CRASH_TEST_ASSERT;
+
 	// The stall test: the same token, then the service waits and never returns, with no assert or trap
 	test[1] = DL_CRASH_TEST_STALL;
 	test[5] = 0;
@@ -702,7 +731,7 @@ static void test_debuglink(void)
 		CHECK(false);						// it came back
 	}
 	stall_escape = false;
-	CHECK(asserts == 1 && delays == 5);				// the 100 ms delay, then waits
+	CHECK(asserts == 2 && delays == 5);				// the 100 ms delay, then waits
 	debuglink_crash_service();					// not pending any more
 	CHECK(delays == 5);
 
@@ -711,7 +740,7 @@ static void test_debuglink(void)
 	CHECK(crash_cmd(clear, 1, &st) == 1 && st == DL_ST_OK);
 	CHECK(crash_last() == NULL && !crash_valid(&store));
 	view_text(text, sizeof text);
-	CHECK(strcmp(text, "crash.built=1\ncrash.valid=0\n") == 0);
+	CHECK(strcmp(text, "crash.built=1\ncrash.guard=0\ncrash.valid=0\n") == 0);
 }
 
 // The fault trace line (crash_trace.c): exactly what tools/rfoundry_fault_trace.py's selftest decodes (its GOLDEN)

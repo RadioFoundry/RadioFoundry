@@ -207,7 +207,7 @@ static bool pin(uint8_t p, uint8_t action, uint8_t *state)
 #endif
 
 #if CONFIG_SUPPORT_INFO
-// The linker's: the image's base (board.mk APP_BASE, a first stage included) and the end of its .bin (common.ld)
+// The linker's: the image's base (board.mk APP_BASE, a BL2 included) and the end of its .bin (common.ld)
 extern const uint8_t __app_base[], __image_end[];
 
 static void image(uint32_t *addr, uint32_t *len)

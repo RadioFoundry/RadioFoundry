@@ -10,7 +10,7 @@ import { crc32 } from "./bytes.js";
 import { encodeBlock } from "./lz4.js";
 
 const OK = 0x05, BADOP = 0x0B, BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
-const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14 };
+const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, DRAW: 0x17 };
 const MAGIC = 0x47445342, SECTOR = 0x1000, FLASH_BASE = 0x08000000, BLOCK = 4096;
 const DENSITY = 0x1FFFF7E0, UID = 0x1FFFF7E8;
 
@@ -32,6 +32,7 @@ export class FakeGd32Stub {
 		this.erased = [];
 		this.nandWrites = 0;
 		this.resets = 0;
+		this.draws = [];	// the command bytes of every DRAW drawn
 		this.buf = new Uint8Array(0);
 		this.lost = false;
 	}
@@ -130,6 +131,13 @@ export class FakeGd32Stub {
 		}
 		if (op === OP.RESET) {
 			this.resets++;
+			return this.reply(OK);
+		}
+		if (op === OP.DRAW) {
+			// drawn by the BL2 at the base (boot/boot_gfx.h BOOT_GFX_OFFSET: its magic), refused without one
+			const o = this.base() - FLASH_BASE + 0x40;
+			if (!this.rec || String.fromCharCode(...this.flash.subarray(o, o + 4)) !== "BGF1") return this.reply(REFUSED);
+			this.draws.push([...p]);
 			return this.reply(OK);
 		}
 		return this.reply(BADOP);

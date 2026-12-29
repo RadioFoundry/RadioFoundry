@@ -386,6 +386,16 @@ static void test_update_user_changes(void)
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK && r.updated);
 	CHECK(codeplug_zone(1, &z) && z.count == 3 && z.channels[1] == mine && z.channels[2] == before.channels[1]);
 	CHECK(used_channels() == channels - 4 + 1);
+
+	// A squelch level the user gave the imported channel is a change too: that channel stays
+	uint16_t tuned = z.channels[0];
+
+	CHECK(codeplug_channel(tuned, &ch) && ch.squelch == 0);
+	ch.squelch = 2;
+	CHECK(codeplug_set_channel(tuned, &ch));
+	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK && r.updated);
+	CHECK(codeplug_zone(1, &z) && z.count == 4 && z.channels[1] == tuned);
+	CHECK(codeplug_channel(tuned, &ch) && ch.squelch == 2);
 }
 
 // A channel or contact the record gives no name gets one: "Channel" and its place in the record (a channel left out

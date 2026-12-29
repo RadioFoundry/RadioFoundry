@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The stubs' SPI NAND reader (docs/spec/stub-gd32f30x.md 5, docs/spec/stub-stm32u5.md 5): a bit-banged mode 0 bus on
+// The stubs' SPI NAND reader (docs/spec/stub-gd32f30x.md 5): a bit-banged mode 0 bus on
 // any four GPIO pins a board record names, read only. A page is read to the chip's cache (0x13), then its main area
 // out of the cache (0x03, or 0x3B in dual SPI with IO0 turned input for the data). The chip's ECC result is not
 // checked: a page that fails ECC is passed on as read, as a backup wants it. Kioxia and the other vendors take the

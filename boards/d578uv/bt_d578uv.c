@@ -18,7 +18,7 @@
 #include "bluetooth/cmd_at/bt_cmd_at.h"
 
 #define BT_BAUD			115200u
-#define BT_IRQ_PRIORITY		6
+#define BT_IRQ_PRIORITY		5	// over USB and the DMA (6): held up behind them at start, it lost received bytes
 
 // The module's link notices ("+CONN") so far: the standby wakes on a new one (power_d578uv.c). Not any byte: the
 // module also says when a link ends ("+DISC", up to its supervision timeout after the mic went off), and noise on the

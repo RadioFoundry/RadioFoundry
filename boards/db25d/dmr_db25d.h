@@ -18,11 +18,12 @@
 
 #if CONFIG_DMR
 #include "dmr_glue.h"
+#include "hrc_board.h"
 #include "audio_pcm.h"
 #include "vocoder.h"
 
 // Once, from the radio init, with the modem (already powered on by the radio init): the shared glue and the PCM audio
-void db25d_dmr_init(hrc7000_t *modem);
+void db25d_dmr_init(hrc7000_t *modem, hrc_board_t *hb);	// fills hb's DMR and speaker hooks
 #if CONFIG_AIR
 extern const hal_baseband_t db25d_copy;	// the receive copy with its measured inverse (board.baseband)
 #endif

@@ -124,7 +124,9 @@ static void user(const int16_t *mic, int16_t *spk, void *ctx)
 }
 
 #ifdef SPK_AUX_MUX
+#include "board.h"
 #include "usbaudio/audio_mux.h"
+const board_t board = { .name = "test" };	// the mux reads board.audio_tap: none here
 #define WRAP(a)	audio_mux_wrap(a)	// the audio mux runs the second output's step in its own wrapper
 #else
 #define WRAP(a)	spk_aux_stream(a)
@@ -133,16 +135,16 @@ static void user(const int16_t *mic, int16_t *spk, void *ctx)
 static void test_wrap(void)
 {
 	static const hal_audio_t plain = { .start = hw_start, .stop = hw_stop };
-	static const hal_audio_t board = { .start = hw_start, .stop = hw_stop, .spk_aux = &aux };
+	static const hal_audio_t with_aux = { .start = hw_start, .stop = hw_stop, .spk_aux = &aux };
 #ifndef SPK_AUX_MUX
 	CHECK(spk_aux_stream(&plain) == &plain);	// no second output: the board's stream as it is
 	CHECK(spk_aux_stream(NULL) == NULL);
 #else
 	(void)plain;
 #endif
-	const hal_audio_t *w = WRAP(&board);
+	const hal_audio_t *w = WRAP(&with_aux);
 	wrapped_stream = w;
-	CHECK(w != &board);
+	CHECK(w != &with_aux);
 	act = true;
 	spk_aux_reset(&aux);
 	CHECK(w->start(user, &user_blocks));

@@ -82,6 +82,7 @@ typedef struct hrc7000_bs {
 	bool q_at[2][HRC7000_BS_Q + 1];		// for one numbered slot only (bs_queue_at)
 	uint32_t q_at_c[2][HRC7000_BS_Q + 1];
 	volatile uint8_t head[2], tail[2];
+	volatile bool staged_traffic;	// non-idle queued at the last boundary has not finished its slot
 	uint8_t lc[2][9];	// each slot's embedded LC (from its last voice A)
 	bool lc_valid[2];
 	hrc7000_bs_stats_t st;
@@ -101,6 +102,7 @@ bool hrc7000_bs_queue_at(hrc7000_dmr_t *e, uint32_t counter, int8_t ts, const dm
 // then comes about 1.2 ms before the time asked for, which the core learns
 bool hrc7000_bs_restart(hrc7000_dmr_t *e, uint32_t t_us, int8_t ts);
 uint8_t hrc7000_bs_space(const hrc7000_dmr_t *e, int8_t ts);
+bool hrc7000_bs_pending(const hrc7000_dmr_t *e);
 void hrc7000_bs_stop(hrc7000_dmr_t *e);		// back to the slot engine, receiving
 bool hrc7000_bs_keyed(const hrc7000_dmr_t *e);
 static inline bool hrc7000_bs_active(const hrc7000_dmr_t *e) { return e->bs != NULL; }
