@@ -794,16 +794,6 @@ void radio_req_dmr_color_code(uint8_t cc);	// 0..15
 // The VFO's SFR role (CONFIG_SFR, docs/spec/sfr.md 4): a as a codeplug channel's SFR byte A, role bits 0 = none; the
 // outbound color code is the VFO's own. Saved with the VFO; refused outside it, while transmitting and in hotspot mode
 void radio_req_vfo_sfr(uint8_t a);
-// Crossband repeat (CONFIG_CROSSBAND), RAM only: off at power-on, and when dual watch ends
-typedef enum {
-	RADIO_XBAND_OFF,
-	RADIO_XBAND_ON,
-	RADIO_XBAND_TONES,	// only from a channel with an RX tone (CTCSS or DCS): stray signals key nothing
-	RADIO_XBAND_MODES
-} radio_xband_mode_t;
-void radio_req_xband(uint8_t mode);
-// Whether the radio name holds a callsign its ID can send (radio_cwid_callsign)
-bool radio_xband_id_ok(void);
 // Hear all latched on (every talkgroup on our slot, as while MONITOR is held) until off or the channel changes
 void radio_req_dmr_hear_all(bool on);
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
@@ -815,6 +805,16 @@ void radio_req_dmr_focus(uint32_t id, bool private_call);
 void radio_req_dmr_privacy(uint8_t type, uint16_t key);
 #endif
 #endif
+// Crossband repeat (CONFIG_CROSSBAND), RAM only: off at power-on, and when dual watch ends
+typedef enum {
+	RADIO_XBAND_OFF,
+	RADIO_XBAND_ON,
+	RADIO_XBAND_TONES,	// only from a channel with an RX tone (CTCSS or DCS): stray signals key nothing
+	RADIO_XBAND_MODES
+} radio_xband_mode_t;
+void radio_req_xband(uint8_t mode);
+// Whether the radio name holds a callsign its ID can send (radio_cwid_callsign)
+bool radio_xband_id_ok(void);
 // Scan (CONFIG_SCAN; no-ops otherwise). A zone scan starts from the current channel, a VFO scan steps the VFO by its
 // step between lo_hz and hi_hz (both 0: the band the VFO is in), dual watch alternates between the current channel
 // and zone position pos. Stop stays where the scan is, cancel goes back to where it started. Nuisance leaves the
