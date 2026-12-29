@@ -97,6 +97,7 @@
 #define T3_NRAND_NE		10	// ... an emergency request
 #define T3_N_MAINT		4	// P_MAINT bursts at the end of a call we end
 #define T3_DISCON_WAIT_MS	10000	// the longest P_MAINT waits for another party's over to end: then back quietly
+#define T3_HANG_KEPT		0xFFFFFFFFu	// hang_lost with no expiry (an odd time it never stands for)
 #define T3_REG_RETRY_MS		30000	// a refused registration, or a second unanswered in a row, is tried again after this
 #define T3_REG_TG_DELAY_MS	1000	// talkgroups changed: register with them once they stay this long
 #define T3_CLI_CALL_MS		10000	// a gateway's caller number belongs to its call granted this soon after
@@ -429,7 +430,8 @@ typedef struct {
 					// digits is no call from the line
 	uint32_t hang_lost;		// not 0: a telephone call hung up during a payload interrupt that found no way back.
 					// The site keeps it, so its next grant not asked for (phone.gw) is ended, until this
-					// time (|1): its call timer's end, by which the site cleared it anyway
+					// time (|1): its call timer's end, by which the site cleared it anyway; T3_HANG_KEPT
+					// with no timer (infinity): until a new call through that gateway or from the line
 #endif
 	struct {
 		t3_ax_state_t state;

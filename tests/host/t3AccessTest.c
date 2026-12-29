@@ -3911,6 +3911,40 @@ static void test_dial(void)
 	CHECK(ms.state == T3_FOLLOW, "a later call from the line, its check missed: followed, not hung up");
 	t3_ms_end_call(&ms, T);
 	frames(&ms, 20);
+	// With no call timer (a token of infinity) the site keeps the call as long as it runs: the hang-up is kept until
+	// the call is granted again, however old the call
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "an endless call");
+	nsent = 0;
+	CHECK(sent_rand(&ms), "its request out");
+	rx(&ms, 1, &h);
+	frames(&ms, 1);
+	rx(&ms, 1, &g);
+	frames(&ms, 20);
+	CHECK(ms.state == T3_FOLLOW, "in the endless call");
+	ms.call.limit_ms = 0;
+	ms.call.start_ms = T - 720000u;	// twelve minutes in
+	CHECK(t3_ms_interrupt(&ms, T, false), "a payload interrupt from it");
+	t3_ms_end_call(&ms, T);
+	aloha_on = false;
+	for (int i = 0; i < 400 && ms.state != T3_HUNT; i++) {
+		frame(&ms);
+	}
+	aloha_on = true;
+	for (int i = 0; i < 400 && ms.state != T3_CAMPED; i++) {
+		frame(&ms);
+	}
+	frames(&ms, T3_REGRANT_MS / 60 + 2);
+	CHECK(ms.state == T3_CAMPED && ms.hang_lost == T3_HANG_KEPT, "TSCC lost, back: hang-up kept, lost %08x",
+	      (unsigned)ms.hang_lost);
+	nsent = 0;
+	rx(&ms, 1, &gl);
+	frames(&ms, 10);
+	discon = false;
+	for (int i = 0; i < nsent; i++) {
+		discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
+	}
+	CHECK(discon && ms.state == T3_CAMPED && ms.hang_lost == 0, "the endless call granted again: hung up");
+	frames(&ms, 20);
 
 	// The ask for the digits while the request waits for its next try (the TSCC had an earlier one): the digits go
 	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "asked again");
@@ -4098,6 +4132,31 @@ static void test_dial(void)
 		busy |= sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.reason == T3_RC_EQUIP_BUSY;
 	}
 	CHECK(alerting && !busy, "the repeated page while answering: still alerting");
+	// Granted from the gateway's offset timing ID: the same gateway (6.6.1.6.1), the answered call
+	t3_csbk_t go = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNDI);
+	rx(&ms, 1, &go);
+	CHECK(ms.state == T3_FOLLOW && ms.ax.state == T3_AX_IDLE && ms.ax.result == T3_RES_GRANTED,
+	      "answered, granted from PSTNDI: state %d res %d", ms.state, ms.ax.result);
+	t3_ms_end_call(&ms, T);
+	frames(&ms, 20);
+	// Dialing PSTNI, the digits asked for from PSTNDI: uploaded
+	cfg.dial_n = t3_dial_pack("5551234", digits);
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "dialed through PSTNI");
+	nsent = 0;
+	CHECK(sent_rand(&ms), "the request out");
+	int up2 = nup;
+	t3_csbk_t ad = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNDI);
+	nsent = 0;
+	rx(&ms, 1, &ad);
+	frames(&ms, 2);
+	CHECK(nup == up2 + 1, "the digits to PSTNDI's ask, nup %d", nup - up2);
+	for (int i = 0; i < nsent; i++) {
+		CHECK(!(sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.reason == T3_RC_MS_ACCEPTED), "not answered as a call");
+	}
+	t3_ms_cancel(&ms, T);
+	for (int i = 0; i < 300 && ms.ax.state != T3_AX_IDLE; i++) {
+		frame(&ms);
+	}
 	cfg.dial = NULL;
 	cfg.dial_n = 0;
 }

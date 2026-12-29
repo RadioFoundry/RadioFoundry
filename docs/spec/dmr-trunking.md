@@ -584,8 +584,11 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | C_UDTHD from a dialing gateway, SF 1, BCD, to the radio | the caller's number (CLI, table 6.33): kept in `cli`, answered C_ACKU Message_Accepted to the gateway when A is set |
 | the same to a talkgroup the radio listens to | kept, not answered |
 | C_AHOY from that gateway to the radio while the radio cancels its request to it, or for `T3_REPEAT_MS` after that request ended ungranted (cancelled, timed out) | the late ask for the digits (the call's Service_Kind, Service_Kind_Flag 0): no call from the line, unanswered. So the line's availability check for a call of that same service goes unanswered in that window. A page (Service_Kind_Flag 1), another Service_Kind or a cancel from it is the line's, handled as ever |
-| a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's |
+| a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's. Another number to the radio from the gateway ringing it is a new call (the first one's cancel missed): the ring ends, the number is kept, and that call's page rings with it |
 | PV_GRANT from the called gateway to the radio, while the request (an individual voice call to a dialing gateway, not a rejection) waits, once it went out (before, the grant answers nothing) | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. From another radio it is that radio's call (both called at once): the request waits for its own answer. Named as the call the radio had with that gateway, its own dial or the line's (`t3_ms_t.phone` kept), when the call the radio left last was that telephone call and it left it within `T3_CALL_MAX_MS`; otherwise by the digits this request dials |
+
+A gateway's aligned and offset timing IDs (6.6.1.6.1) are one party throughout: its ask, page, cancel, caller's
+number and grant match the request, the ring and the call whichever of the two they come from.
 
 Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused, a caller's number is
 dropped unanswered, and no C_AHOY from a dialing gateway to the radio is answered (a call from the line doesn't ring). Two places set the digits of the system in use: the debug link (DIAL,
@@ -836,7 +839,7 @@ channel and sends a status on the TSCC; the TS answers, then stops the talker wi
   as for any request (`no-answer`, `timeout`), and a payload interrupt goes back to the call all the same.
 - The call ended meanwhile (`t3_ms_end_call`, Back in a telephone call): the radio goes back to it and disconnects
   there at once (`ax.hang_up`). If it can't go back (the TSCC lost), it keeps the hang-up until that call's timer
-  runs out (`hang_lost`): the site granting the call again gets the disconnect at once. A new call through that
+  runs out (`hang_lost`; with no timer, a token of infinity, until it ends otherwise): the site granting the call again gets the disconnect at once. A new call through that
   gateway, or a new call from the line, ends it; another call of the user's or a late ask for an ended request's
   digits doesn't.
 - Other calls' grants don't take the radio while it asks. An emergency grant does, and the radio stays in that call.

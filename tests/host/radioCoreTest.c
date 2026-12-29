@@ -16348,8 +16348,8 @@ static void test_t3_phone_call(void)
 	      strcmp(sm.view.dmr.last.src_name, "*43") != 0);
 	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0 || sm.view.dmr.target_id != T3_ID_PSTNI);
 
-	// A call from the line with the caller's number, ringing past T3_CLI_CALL_MS: the number stays the ring's and the
-	// answered call's, and not a later call's
+	// A call from the line with the caller's number, ringing past T3_CLI_CALL_MS: the number stays the ring's; another
+	// number from that gateway is a new call (the first one's cancel missed), whose page rings with it
 	static const uint8_t num[5] = { 0x80, 0x05, 0x55, 0x12, 0x12 };	// 8005551212
 	t3_site_run(3000);
 	sim.air_count = 0;	// room in the air log for what follows
@@ -16365,12 +16365,23 @@ static void test_t3_phone_call(void)
 	}
 	radio_sm_t3_brief(&sm);
 	CHECK(sm.view.t3.ring_src == T3_ID_PSTNI && radio_t3v.call_cli);
-	// Another call's number while it rings: the ring keeps its own
-	static const uint8_t other[5] = { 0x20, 0x25, 0x55, 0x01, 0x99 };
+	// The same number again (a repeat) leaves the ring as it is
 	uint32_t cli_count = radio_t3v.cli_count;
+	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, num, sizeof num);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == T3_ID_PSTNI && radio_t3v.call_cli && radio_t3v.cli_count == cli_count);
+	// Another number: a new call, ringing with its own once paged
+	static const uint8_t other[5] = { 0x20, 0x25, 0x55, 0x01, 0x99 };
+	cli_count = radio_t3v.cli_count;
 	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, other, sizeof other);
 	t3_site_run(300);
-	CHECK(radio_t3v.cli_count == cli_count && radio_t3v.call_cli);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.cli_count == cli_count + 1u && sm.view.t3.ring_src == 0);
+	t3_csbk_rx(&pg, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == T3_ID_PSTNI && radio_t3v.call_cli);
 	unsigned from2 = sim.air_count;
 	req(RREQ_PTT, 1);	// answer, PTT held
 	t3_site_run(600);
@@ -16387,7 +16398,7 @@ static void test_t3_phone_call(void)
 	run(300);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_cli);
 	// The line's call, named by its caller's number
-	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && strcmp(sm.view.dmr.target_name, "8005551212") == 0);
+	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && strcmp(sm.view.dmr.target_name, "2025550199") == 0);
 	req(RREQ_PTT, 0);
 	run(300);
 	gc.u.clear.dst = T3_OWN;
