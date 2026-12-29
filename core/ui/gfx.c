@@ -573,7 +573,7 @@ size_t gfx_text_alt(const char *s, int level, char *out, size_t cap, bool *more)
 // draws (ASCII, one of font.h's glyphs, or a Latin-1 letter: a channel name, a received message and the Spanish and
 // Italian catalogs are Latin-1, and must not turn into boxes in a build with the CJK face). A CJK glyph is 16 px wide,
 // the height of the 8x16 font, and sits at the bottom of the cell so it shares the Latin baseline (gfx_text, unless
-// gfx_text_latin_metrics stretches it to the digit rows).
+// gfx_text_latin_metrics centers it on the digit rows).
 uint32_t gfx_utf8_next(const char *s, int *len)
 {
 	return name_utf8_next(s, len);
@@ -634,8 +634,18 @@ static int text(const font_t *f, int x, int y, const char *s, color_t fg, bool o
 		if (cp > 0xFF) {
 			g = cjk_font_glyph(cp);
 			int dtop = 0, drows = 0;
-			if (latin_cjk && g != NULL && font_glyph(f, '0', &dtop, &drows) != NULL && drows > 0) {
-				// the rows '0' inks: the same height and top/bottom margins as the digits and capitals
+			if (latin_cjk && g != NULL && font_glyph(f, '0', &dtop, &drows) != NULL && drows > 0 &&
+			    f->h >= CJK_FONT_H && drows <= CJK_FONT_H) {
+				// keep the 16 glyph rows, centered on the rows '0' inks, so Chinese is not made shorter than the
+				// face drawn at the cell's bottom; shift within the cell only where it fits
+				top = dtop + (drows - CJK_FONT_H) / 2;
+				if (top < 0)
+					top = 0;
+				if (top > f->h - CJK_FONT_H)
+					top = f->h - CJK_FONT_H;
+				rows = CJK_FONT_H;
+			} else if (latin_cjk && g != NULL && font_glyph(f, '0', &dtop, &drows) != NULL && drows > 0) {
+				// a digit taller than the 16 px glyph, or a cell too short for it: stretch to the digit rows
 				top = dtop;
 				rows = drows;
 				scale_cjk = true;
