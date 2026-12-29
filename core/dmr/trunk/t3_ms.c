@@ -624,13 +624,14 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	if (!wants_grant(ms, p, &group)) {
 		return;
 	}
-	// Answering the caller; or asking for a call to a gateway already in one with us, which the site grants back as
+	// Answering the caller; or, once asked, a call to a gateway already in one with us, which the site grants back as
 	// it stands (the radio left a call the site kept, as a telephone line's when the radio lost the payload channel).
 	// Not another radio's: two radios calling each other at once each wait for their own grant
 	const bool answered = ms->ax.state != T3_AX_IDLE && p->op == T3_OP_PV_GRANT && is_me(ms, p->u.grant.dst) &&
 	                      (ms->ax.answering ? p->u.grant.src == ms->ax.dst :
 	                       ms->ax.svc == T3_SVC_IND_VOICE && !ms->ax.als && !ms->ax.rejecting &&
-	                       t3_dial_gw(ms->ax.dst) && t3_ms_gw_aligned(p->u.grant.src) == t3_ms_gw_aligned(ms->ax.dst));
+	                       !(ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries == 0) && t3_dial_gw(ms->ax.dst) &&
+	                       t3_ms_gw_aligned(p->u.grant.src) == t3_ms_gw_aligned(ms->ax.dst));
 	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
 	    !grant_matches_access(ms, p, group)) {
 		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
@@ -996,8 +997,9 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	if (t3_dial_gw(dst) && svc != T3_SVC_CANCEL) {
 		ms->dial_kind = ask_kind(svc);	// a cancel keeps the kind of the request it cancels
 	}
-	if (is_voice(svc) || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA) {
-		ms->hang_lost = 0;	// a call of the user's: what the site grants next may be it
+	if ((is_voice(svc) || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA) && t3_dial_gw(dst) &&
+	    t3_ms_gw_aligned(dst) == t3_ms_gw_aligned(ms->phone.gw)) {
+		ms->hang_lost = 0;	// a call of the user's through that gateway: what it grants next may be it
 	}
 #endif
 }
@@ -1498,8 +1500,11 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	}
 #endif
 #if CONFIG_DMR_TRUNK_GW
-	if (t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.state == T3_AX_IDLE) {
-		ms->hang_lost = 0;	// a new call from the line: the call hung up is over, and its grant is this one's
+	// A new call from the line: the call hung up is over, and its grant is this one's. Not the late ask for an ended
+	// request's digits (below), which says nothing of that call
+	if (t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.state == T3_AX_IDLE &&
+	    !(ms->dial_end_ms != 0 && !h->kind_flag && h->kind == ms->dial_end_kind && (uint8_t)h->src == ms->dial_end_gw)) {
+		ms->hang_lost = 0;
 	}
 #endif
 	// The ask names the call's service with Service_Kind_Flag 0 (tables 6.41, 6.54); a page (flag 1: a call from
@@ -2052,6 +2057,13 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		ms->tscc.cc = cc;
 		ms->other_ms = 0;
 		ms->other_fid_ms = 0;
+	}
+	if (ms->syscode != a->syscode) {
+		// Another site's call timers aren't this one's: its own CallTimer_Parms, else the radio's (7.2.19.2)
+		ms->tok_emerg = 0;
+		ms->tok_msms = 0;
+		ms->tok_line = 0;
+		ms->tok_packet = 0;
 	}
 	if (ms->syscode != 0 && ms->syscode != a->syscode) {
 		// Another network: what was learned belongs to the old one. A site change of one network keeps it
@@ -2920,6 +2932,14 @@ void t3_ms_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_
 		// waits while another party's over holds the inbound (a telephone call's far end is the line: none to wait for)
 		if (ms->tx.payload && at_busy && ms->state == T3_FOLLOW && !ms->call.phone &&
 		    (ms->tx.burst[0] & 0x3Fu) == T3_OP_P_MAINT) {
+			// A stuck transmitter or an endless over doesn't hold the radio in the call: the site's hang time
+			// clears it once the over ends
+			uint16_t t = (uint16_t)((now >> 6) | 1u);
+			if (ms->tx.held == 0) {
+				ms->tx.held = t;
+			} else if ((uint16_t)(t - ms->tx.held) >= T3_DISCON_WAIT_MS >> 6) {
+				return_to_tscc(ms, now);
+			}
 			return;
 		}
 		if (ms->tx.udt) {
@@ -3483,11 +3503,9 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 	}
 }
 
-// Leaving a call the radio wasn't told ended: a call of the radio's or a private one with the disconnect, so a TS
-// that only held it (a long hang, a quiet line) hears the radio go and sends a later answer as a new call; a
-// talkgroup call heard quietly, its late-entry grants still followed
-// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, any call (a talkgroup call's listener too), then back. A disconnect that gets no slot is
-// given up T3_INACTIVE_MS after it fell due (leave_due). A talkgroup call's late-entry grants then don't restart it
+// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, any call (a talkgroup call's listener too), then
+// back. The TS clears the call on it (6.6.2.3.1.6 b): a late-entry grant for that talkgroup call after it is stale,
+// not followed; a new call's set-up grant is. A disconnect that gets no slot is given up T3_INACTIVE_MS after it fell due
 static void leave_call(t3_ms_t *ms, uint32_t now)
 {
 	if (ms->call.group) {
@@ -3535,6 +3553,7 @@ static void send_discon(t3_ms_t *ms)
 	ms->tx.payload = true;
 	ms->tx.then_return = true;
 	ms->tx.udt = false;
+	ms->tx.held = 0;
 }
 
 void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)

@@ -96,6 +96,7 @@
 #define T3_NRAND_NR		6	// random access tries, a request
 #define T3_NRAND_NE		10	// ... an emergency request
 #define T3_N_MAINT		4	// P_MAINT bursts at the end of a call we end
+#define T3_DISCON_WAIT_MS	10000	// the longest P_MAINT waits for another party's over to end: then back quietly
 #define T3_REG_RETRY_MS		30000	// a refused registration, or a second unanswered in a row, is tried again after this
 #define T3_REG_TG_DELAY_MS	1000	// talkgroups changed: register with them once they stay this long
 #define T3_CLI_CALL_MS		10000	// a gateway's caller number belongs to its call granted this soon after
@@ -541,6 +542,7 @@ typedef struct {
 		bool udt;		// burst is a UDT header with up[] as its nblocks blocks (the short data upload)
 		uint8_t nblocks;
 		uint8_t burst[T3_CSBK_BYTES];
+		uint16_t held;		// (now >> 6) | 1 since P_MAINT waits for another party's over, else 0
 	} tx;
 	uint32_t talk_id;		// set by t3_ms_request: the last target, for a user's PTT in the hang time
 	uint16_t reg_area;		// the registration record: MODEL, NET and the SYS_AREA bits of SITE (reg T3_REG_OK)
