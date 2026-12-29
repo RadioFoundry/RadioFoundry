@@ -425,8 +425,9 @@ typedef struct {
 	uint8_t dial_kind;		// the Service_Kind of the last request to a dialing gateway, which its ask names
 	uint8_t dial_end_kind;		// dial_kind of the request that ended at dial_end_ms
 	uint32_t dial_end_gw;		// its gateway
-	bool hang_lost;			// a telephone call hung up during a payload interrupt that found no way back: the
-					// site keeps it, so its next grant not asked for (phone.gw) is ended
+	uint32_t hang_lost;		// not 0: a telephone call hung up during a payload interrupt that found no way back.
+					// The site keeps it, so its next grant not asked for (phone.gw) is ended, until this
+					// time (|1): its call timer's end, by which the site cleared it anyway
 #endif
 	struct {
 		t3_ax_state_t state;

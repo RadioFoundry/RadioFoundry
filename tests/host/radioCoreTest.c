@@ -15765,6 +15765,16 @@ static void test_t3_dial(void)
 	req(RREQ_T3, RADIO_T3_CANCEL);	// a telephone call goes on without PTT: Back ends it
 	t3_site_run(4000);	// unanswered: NRand_NR tries of NWait + 2 frames and the backoff, then free again
 	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0);	// then by the digits PTT would dial
+	// Other digits staged with no request out (Find's query edited, then left): named by them at once
+	radio_t3_dial_args("5559999", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	run(100);
+	CHECK(strcmp(sm.view.dmr.target_name, "5559999") == 0);
+	radio_t3_dial_args("555", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	run(100);
 
 	// Granted while the digits wait to go (the ask and the grant in one frame), then cleared: the request is over, so
 	// the next PTT asks again

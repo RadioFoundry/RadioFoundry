@@ -678,11 +678,11 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	// The telephone call hung up during a payload interrupt the radio couldn't come back from, granted again: its
 	// disconnect now. Another call's grant leaves it for later
 	const t3_call_t *fc = &ms->call;
-	const bool hung = ms->hang_lost && fc->phone && !answered &&
+	const bool hung = ms->hang_lost != 0 && fc->phone && !answered &&
 			  t3_ms_gw_aligned(t3_is_phone_gw(fc->src) ? fc->src : fc->dst) == t3_ms_gw_aligned(ms->phone.gw);
 	phone_number(ms, back || moved);
 	if (hung) {
-		ms->hang_lost = false;
+		ms->hang_lost = 0;
 		t3_ms_end_call(ms, now);
 	}
 #else
@@ -911,7 +911,9 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 		}
 #if CONFIG_DMR_TRUNK_GW
 		else if (hang_up && ms->cleared.phone) {
-			ms->hang_lost = true;	// the site keeps a telephone call: ended when it grants it again (on_grant)
+			// The site keeps a telephone call: ended when it grants it again (on_grant), until its timer ends it there
+			uint32_t limit = ms->cleared.limit_ms != 0 ? ms->cleared.limit_ms : T3_LINE_MAX_MS;
+			ms->hang_lost = (ms->cleared.start_ms + limit) | 1u;
 		}
 #endif
 	}
@@ -995,7 +997,7 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 		ms->dial_kind = ask_kind(svc);	// a cancel keeps the kind of the request it cancels
 	}
 	if (is_voice(svc) || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA) {
-		ms->hang_lost = false;	// a call of the user's: what the site grants next may be it
+		ms->hang_lost = 0;	// a call of the user's: what the site grants next may be it
 	}
 #endif
 }
@@ -1497,7 +1499,7 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 #endif
 #if CONFIG_DMR_TRUNK_GW
 	if (t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.state == T3_AX_IDLE) {
-		ms->hang_lost = false;	// a new call from the line: the call hung up is over, and its grant is this one's
+		ms->hang_lost = 0;	// a new call from the line: the call hung up is over, and its grant is this one's
 	}
 #endif
 	// The ask names the call's service with Service_Kind_Flag 0 (tables 6.41, 6.54); a page (flag 1: a call from
@@ -3056,6 +3058,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 #if CONFIG_DMR_TRUNK_GW
 	if (ms->dial_end_ms != 0 && since(now, ms->dial_end_ms & ~1u, T3_REPEAT_MS)) {
 		ms->dial_end_ms = 0;	// no late ask after this: a stale stamp would read as recent once the clock wraps
+	}
+	if (ms->hang_lost != 0 && !before(now, ms->hang_lost)) {
+		ms->hang_lost = 0;	// the site's timer cleared the call hung up: a later grant from its gateway is a new call
 	}
 #endif
 	switch (ms->state) {

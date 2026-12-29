@@ -3761,8 +3761,8 @@ static void test_dial(void)
 	for (int i = 0; i < 400 && ms.state != T3_HUNT; i++) {
 		frame(&ms);
 	}
-	CHECK(ms.state == T3_HUNT && ms.ax.state == T3_AX_IDLE && ms.hang_lost, "TSCC lost: hang-up kept, state %d ax %d res %d lost %d",
-	      ms.state, ms.ax.state, ms.ax.result, ms.hang_lost);
+	CHECK(ms.state == T3_HUNT && ms.ax.state == T3_AX_IDLE && ms.hang_lost != 0, "TSCC lost: hang-up kept, state %d ax %d res %d lost %d",
+	      ms.state, ms.ax.state, ms.ax.result, ms.hang_lost != 0);
 	aloha_on = true;
 	for (int i = 0; i < 400 && ms.state != T3_CAMPED; i++) {
 		frame(&ms);
@@ -3772,7 +3772,7 @@ static void test_dial(void)
 	t3_csbk_t tg = grant(T3_OP_TV_GRANT, 895, 1, TG_A, CALLER);
 	rx(&ms, 1, &tg);
 	frames(&ms, 2);
-	CHECK(ms.state == T3_FOLLOW && ms.hang_lost, "a talkgroup call followed meanwhile: hang-up still kept");
+	CHECK(ms.state == T3_FOLLOW && ms.hang_lost != 0, "a talkgroup call followed meanwhile: hang-up still kept");
 	t3_csbk_t tc = { .lb = true, .op = T3_OP_P_CLEAR };
 	tc.u.clear.lpcn = T3_LPCN_NULL;
 	tc.u.clear.group = true;
@@ -3793,19 +3793,29 @@ static void test_dial(void)
 	for (int i = 0; i < nsent; i++) {
 		discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
 	}
-	CHECK(discon && ms.state == T3_CAMPED && !ms.hang_lost, "granted again: hung up, discon %d state %d", discon,
+	CHECK(discon && ms.state == T3_CAMPED && ms.hang_lost == 0, "granted again: hung up, discon %d state %d", discon,
 	      ms.state);
 	frames(&ms, 20);
 	// A new call from the line (its availability check, no ring: OACSU) isn't the one hung up: its grant is kept
-	ms.hang_lost = true;
+	ms.hang_lost = (T + 60000u) | 1u;
 	t3_csbk_t oc = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
 	rx(&ms, 1, &oc);
 	frames(&ms, 2);
 	t3_csbk_t og = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
 	rx(&ms, 1, &og);
 	frames(&ms, 10);
-	CHECK(ms.state == T3_FOLLOW && !ms.hang_lost, "a new call from the line followed, not hung up: state %d",
+	CHECK(ms.state == T3_FOLLOW && ms.hang_lost == 0, "a new call from the line followed, not hung up: state %d",
 	      ms.state);
+	t3_ms_end_call(&ms, T);
+	frames(&ms, 20);
+	// A hang-up kept past the call's timer: the site cleared that call by then, so a later grant from its gateway
+	// (its availability check missed) is a new call, not ended
+	ms.hang_lost = (T + 3000u) | 1u;
+	frames(&ms, 100);
+	CHECK(ms.hang_lost == 0, "past the hung-up call's timer: forgotten");
+	rx(&ms, 1, &og);
+	frames(&ms, 10);
+	CHECK(ms.state == T3_FOLLOW, "a later call from the line, its check missed: followed, not hung up");
 	t3_ms_end_call(&ms, T);
 	frames(&ms, 20);
 

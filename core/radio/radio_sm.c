@@ -11079,6 +11079,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_T3_DIAL:
 #if CONFIG_DMR_TRUNK_GW
 		t3_dial(req->arg, req->arg2);
+		sm->dmr_serial = dmr_call_view()->serial - 1u;	// a dialing gateway target is named by these digits now
 #endif
 		break;
 #endif
