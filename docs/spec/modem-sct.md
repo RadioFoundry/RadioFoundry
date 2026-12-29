@@ -195,7 +195,7 @@ hears a station that starts inside the hold. A lost and a ready at the station's
 its first burst began, and the chip would miss that burst: a lone link ACK, or a data header and with it the packet.
 Measured on one board, by whether the ready stood or a lost and a ready went out at the carrier:
 
-| Reply, started 140-360 ms after ready | Ready kept | Sent again |
+| Reply, started 100-360 ms after ready | Ready kept | Sent again |
 | --- | --- | --- |
 | data packet, a header and four blocks | 30 of 30 | 4 of 29 |
 | lone link ACK | 28 of 28 | 2 of 27 |
