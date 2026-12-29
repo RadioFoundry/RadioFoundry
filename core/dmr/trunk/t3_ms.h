@@ -257,6 +257,7 @@ typedef struct {
 	t3_chan_t chan;
 	uint8_t slot;
 	uint32_t start_ms;
+	uint32_t limit_ms;	// its call timer (t3_ms_call_limit) at the grant; 0: infinity
 	bool ours;		// the radio asked for it (it may talk at once, and ends it with P_MAINT)
 	bool phone;		// a telephone call: individual voice with a telephone gateway at either end (t3_is_phone_gw)
 	bool data;		// a packet data call (PD_GRANT, TD_GRANT): the data service has the slot, PTT doesn't
@@ -423,6 +424,7 @@ typedef struct {
 					// digits is no call from the line
 	uint8_t dial_kind;		// the Service_Kind of the last request to a dialing gateway, which its ask names
 	uint8_t dial_end_kind;		// dial_kind of the request that ended at dial_end_ms
+	uint32_t dial_end_gw;		// its gateway
 	bool hang_lost;			// a telephone call hung up during a payload interrupt that found no way back: the
 					// site keeps it, so its next grant not asked for (phone.gw) is ended
 #endif
@@ -584,8 +586,10 @@ void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES]);
 void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc);
 void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot);
-// The overall payload call timer of the call followed, in ms (0: infinity): the site's or the radio's own
+// The overall payload call timer for the call in ms->call, in ms (0: infinity): the site's or the radio's own
 uint32_t t3_ms_call_limit(const t3_ms_t *ms);
+// The call followed is past its call timer: the radio's own over in it ends (6.6.2.3.2.9 c)
+bool t3_ms_call_over(const t3_ms_t *ms, uint32_t now);
 void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc);
 // The radio's report on the last burst list the engine handed it (T3_ACT_SEND): sent (ok), or dropped. Optional; a
 // random access burst's answer window (NRand_Wait) then runs from the burst on air, not from the hand-over

@@ -15511,6 +15511,61 @@ static void test_t3_idle_slot(void)
 	sim.repeater = false;
 }
 
+// The call timer runs out while the user talks (6.6.2.3.2.9 c): the over ends with its terminator, PTT stays off until
+// released, then the disconnect goes and the radio returns. The site's T_MS-MS_TIMER (20 s) from CallTimer_Parms
+static void test_t3_timer_talking(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t b = { .lb = true, .op = T3_OP_C_BCAST };
+	b.u.bcast.type = T3_ANN_CALL_TIMERS;
+	b.u.bcast.syscode = t3_code();
+	b.u.bcast.reg = true;
+	b.u.bcast.parms2 = 20u << 12;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	uint32_t t0 = now;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	while (sm.view.state == RS_TX && now - t0 < 25000u) {
+		run(60);
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_CEASED && now - t0 >= 19000u);
+	unsigned from = sim.air_count;
+	run(2000);
+	CHECK(sm.view.state == RS_TX_DENIED && radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+	// The over ended with its terminator, and the disconnect came after it
+	int term = -1, csbk = -1;
+	for (unsigned i = from; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC && term < 0) {
+			term = (int)i;
+		}
+		if (sim.air[i].kind == DMR_BURST_CSBK && csbk < 0) {
+			csbk = (int)i;
+		}
+	}
+	CHECK(term >= 0 && csbk > term);
+	req(RREQ_PTT, 0);
+	run(300);
+	b.u.bcast.parms2 = 0;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
 static void test_t3_foacsu_ptt_release(void)
 {
 	const uint32_t called = 1000001u;
@@ -15710,6 +15765,36 @@ static void test_t3_dial(void)
 	req(RREQ_T3, RADIO_T3_CANCEL);	// a telephone call goes on without PTT: Back ends it
 	t3_site_run(4000);	// unanswered: NRand_NR tries of NWait + 2 frames and the backoff, then free again
 	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0);	// then by the digits PTT would dial
+
+	// Granted while the digits wait to go (the ask and the grant in one frame), then cleared: the request is over, so
+	// the next PTT asks again
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	run(100);
+	t3_csbk_t pg = { .lb = true, .op = T3_OP_PV_GRANT };
+	pg.u.grant.lpcn = 1;
+	pg.u.grant.slot = 2;
+	pg.u.grant.dst = T3_ID_PSTNI;
+	pg.u.grant.src = T3_OWN;
+	t3_csbk_rx(&h, 1);
+	t3_csbk_rx(&pg, 1);
+	run(100);
+	t3_csbk_t pc = { .lb = true, .op = T3_OP_P_CLEAR };
+	pc.u.clear.dst = T3_ID_PSTNI;
+	pc.u.clear.src = T3_OWN;
+	t3_csbk_rx(&pc, 2);
+	t3_site_run(3000);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	t3_site_run(4000);
 
 	// The focused row's target (one call) goes before the one chosen for now
 	req(RREQ_DMR_FOCUS, (int32_t)((1u << 24) | 1000001u));
@@ -19198,6 +19283,7 @@ int main(void)
 	test_t3_reply_not_left_call();
 	test_t3_reply_around();
 	test_t3_idle_slot();
+	test_t3_timer_talking();
 	test_t3_end_over_busy();
 	test_t3_no_answer();
 	test_t3_send_refused();

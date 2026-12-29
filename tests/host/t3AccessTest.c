@@ -3577,7 +3577,7 @@ static void test_dial(void)
 	frames(&ms, 2);
 	rx(&ms, 1, &mv);
 	CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.phone.n == 7 && ms.phone.bcd[0] == 0x55,
-	      "moved (6.6.2.4): still the number dialed, lcn %u n %u", ms.call.chan.lcn, ms.phone.n);
+	      "moved (6.6.2.3.2.4): still the number dialed, lcn %u n %u", ms.call.chan.lcn, ms.phone.n);
 	frames(&ms, 2);
 	rx(&ms, 1, &g);
 	frames(&ms, 2);
@@ -3595,7 +3595,7 @@ static void test_dial(void)
 	}
 	CHECK(ms.state == T3_FOLLOW, "two minutes of idles: still in the call");
 	// A telephone call runs on T_MS-LINE_TIMER, not T_MS-MS_TIMER: past T3_CALL_MAX_MS from its start still in it, and
-	// the moves didn't restart it (6.6.2.4)
+	// the moves didn't restart it (6.6.2.3.2.4)
 	uint32_t t_line = ms.call.start_ms + T3_LINE_MAX_MS;
 	frames(&ms, (int)((ms.call.start_ms + T3_CALL_MAX_MS + 10000u - T) / 60u));
 	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts past T3_CALL_MAX_MS");
@@ -3628,8 +3628,25 @@ static void test_dial(void)
 	CHECK(ms.state == T3_FOLLOW, "the site's line timer: not yet");
 	frames(&ms, 10000 / 60);
 	CHECK(ms.state == T3_CAMPED, "the site's line timer: 60 s");
+	frames(&ms, 20);
+	// The timer broadcast when the call was granted holds: one heard later, away on the TSCC for a payload interrupt
+	// (a late entry's time left, then the usual again, 6.6.2.4.2), doesn't change the call's
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "dialed once more");
+	rx(&ms, 1, &ask);
+	frames(&ms, 1);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW && ms.call.limit_ms == 60000u, "granted under 60 s: %u", ms.call.limit_ms);
+	frames(&ms, 20);
+	nsent = 0;
+	CHECK(t3_ms_interrupt(&ms, T, false) && sent_rand(&ms) && ms.state == T3_CAMPED, "a payload interrupt from the call");
 	ct.u.bcast.parms2 = 0;
 	rx(&ms, 1, &ct);
+	t3_csbk_t ia = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &ia);
+	frames(&ms, 2);
+	CHECK(ms.state == T3_FOLLOW && ms.tok_line == 0, "back in the call, the radio's own line timer in force");
+	frames(&ms, 65000 / 60);
+	CHECK(ms.state == T3_CAMPED, "its 60 s, though the radio's own is in force since");
 	frames(&ms, 20);
 	// Another special address's call (an all-call) isn't a telephone call: T_MS-MS_TIMER
 	cfg.opts |= T3_OPT_ALLCALL;
@@ -3892,6 +3909,25 @@ static void test_dial(void)
 	frames(&ms, 2);
 	rx(&ms, 1, &a2);
 	frames(&ms, T3_REPEAT_MS / 60 + 20);
+	// Cancelled, then a talkgroup call asked for at once: the gateway's late ask is still that call's, unanswered
+	CHECK(t3_ms_request(&ms, T, T3_ID_PABXI, false, false), "a call to PABXI again");
+	frames(&ms, 2);
+	t3_ms_cancel(&ms, T);
+	frames(&ms, 2);
+	rx(&ms, 1, &a2);
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.dial_end_ms != 0, "cancelled again");
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false) && ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.tries == 0,
+	      "a talkgroup call, not sent yet");
+	nsent = 0;
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	int to_gw = 0;
+	for (int i = 0; i < nsent; i++) {
+		to_gw += sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.dst == T3_ID_PABXI;
+	}
+	CHECK(to_gw == 0, "the cancelled call's late ask, another target asked for: unanswered, %d to the gateway", to_gw);
+	t3_ms_cancel(&ms, T);
+	frames(&ms, T3_REPEAT_MS / 60 + 20);
 
 	// Short data to the dispatcher: the digits when DISPATI asks, then the message when SDMI does
 	cfg.dial_n = t3_dial_pack("42", digits);
@@ -3991,7 +4027,7 @@ static void test_cli_call(void)
 		CHECK(ms.state == T3_FOLLOW && ms.call.cli == c[i].cli, "%s (state %d, cli %d)", c[i].what, ms.state,
 		      ms.call.cli);
 		if (i == 0) {
-			// Moved past T3_CLI_CALL_MS (6.6.2.4): still the number of the call it came with, its talker known
+			// Moved past T3_CLI_CALL_MS (6.6.2.3.2.4): still the number of the call it came with, its talker known
 			frames(&ms, 200);
 			uint32_t start = ms.call.start_ms;
 			uint8_t n0 = ms.phone.n;

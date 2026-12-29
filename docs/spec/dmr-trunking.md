@@ -262,10 +262,14 @@ probe from there.
 Bursts on the other slot are ignored: it carries another call, or the TSCC on a composite channel. Nothing on the
 call's slot for TV_Inactive returns quietly. After a return the TSCC has T_Nosig to answer with valid PDUs.
 
-**Call timers.** Every call followed runs an overall call timer from its grant (6.6.2.3.2.9 c); a move to another
-channel or slot doesn't restart it. When it runs out the radio sends N_Maint P_MAINT (DISCON) on the call's slot,
-whatever the call, then returns; a disconnect that gets no slot in `T3_INACTIVE_MS` more is dropped. The timer is the
-site's, from the C_BCAST CallTimer_Parms (7.2.19.2), else the radio's own (`t3_ms_call_limit`):
+**Call timers.** Every call followed runs an overall call timer from its grant (6.6.2.3.2.9 c). Its value is fixed at
+the grant (`t3_call_t.limit_ms`): a CallTimer_Parms heard later, away for a payload interrupt, doesn't change it (a
+late entry's may give the time left, 6.6.2.4.2). A grant moving the call to another channel or slot (6.6.2.3.2.4)
+doesn't restart it. When it runs out the radio sends N_Maint P_MAINT (DISCON) on the call's slot, whatever the call (a
+talkgroup call's listener too), then returns, and a talkgroup call's late-entry grants don't take it back. While the
+user talks, the over ends first with its terminator, as on a release, and PTT stays off (`TXDENY_CEASED`) until
+released. A disconnect that gets no slot in `T3_INACTIVE_MS` more is dropped. The timer is the site's, from the
+C_BCAST CallTimer_Parms (7.2.19.2), else the radio's own (`t3_ms_call_limit`):
 
 | Call | Timer | Radio's own (field 0, or no broadcast heard) |
 |---|---|---|
@@ -590,7 +594,7 @@ call's.
 |---|---|
 | Find, digits typed on a trunked system | a last row "Phone call 5551234": the digits go to the radio at once, PTT on the row calls PSTNI privately (one call), OK makes PSTNI the talk target for now. No actions, never the channel's own target. * types a star there (not Quick), # a hash once the query has a * or # (not the actions: this row has none), and a query with either offers only this row. The picker's "Type a number..." opens Find empty, so a number can start with * |
 | a call from a dialing gateway | the caller's number in place of the gateway's ID, on the call screen, the incoming call screen while it rings (a number sent within `T3_CLI_CALL_MS` before the first page stays the ring's and the answered call's, however long it rings; never a later call's) and in the private call notice; "Phone line" when the gateway gave none. Never the digits the radio dialed, during the call or in Last heard after it. Answering it uploads no digits and sets no Proxy flag |
-| a telephone gateway as the target or in a call | "Phone" and a number: the radio names a telephone gateway as the party of a telephone call (the call followed last, so Last heard keeps it), and as the target during one, by that call's number (`t3_ms_t.phone`: the digits the radio dialed, or the caller's; a move of the call to another channel, 6.6.2.4, keeps it, and its caller's number and who talked). A dialing gateway as the target while the radio's request to it is out: the digits that request dials (`ax.dial`); otherwise the digits PTT would dial. No number known, a talkgroup call from the line (the UI shows its caller's number) or a dispatcher gateway in a call: its contact name, if any. The UI shows a private PSTN, PABX or line gateway as "Phone" with that name (`ui_sb_phone`) |
+| a telephone gateway as the target or in a call | "Phone" and a number: the radio names a telephone gateway as the party of a telephone call (the call followed last, so Last heard keeps it), and as the target during one, by that call's number (`t3_ms_t.phone`: the digits the radio dialed, or the caller's; a move of the call to another channel, 6.6.2.3.2.4, keeps it, and its caller's number and who talked). A dialing gateway as the target while the radio's request to it is out: the digits that request dials (`ax.dial`); otherwise the digits PTT would dial. No number known, a talkgroup call from the line (the UI shows its caller's number) or a dispatcher gateway in a call: its contact name, if any. The UI shows a private PSTN, PABX or line gateway as "Phone" with that name (`ui_sb_phone`) |
 | following a telephone call (`radio_t3_brief_t.in_phone`: a private voice call with a telephone gateway, PSTN, PABX or line, at either end, in a build that transmits, also while the radio is away on the TSCC for a status sent from it; `t3_call_t.phone`, decided once when the radio follows the call). A call between radios or with a dispatcher ends with its hang time | Home's hint "Back end call", on the call screen and the private call banner too while the far end talks; Back on Home sends RADIO_T3_END (`t3_ms_end_call`: P_MAINT disconnect, then return). "Call ended" when such a call ends |
 
 The number belongs to a call when the grant from that gateway to the same destination comes within `T3_CLI_CALL_MS`

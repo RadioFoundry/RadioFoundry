@@ -553,7 +553,7 @@ static void phone_number(t3_ms_t *ms, bool keep)
 }
 #endif
 
-// Returns whether the grant moved the call followed (6.6.2.4), which keeps what was learned of it
+// Returns whether the grant moved the call followed (6.6.2.3.2.4), which keeps what was learned of it
 static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_t *c, bool group)
 {
 	const t3_grant_t *g = &p->u.grant;
@@ -570,9 +570,6 @@ static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->call.emergency = g->emergency;
 	ms->call.chan = ch;
 	ms->call.slot = g->slot;
-	if (!moved) {
-		ms->call.start_ms = now;	// the call timer runs on across a move (6.6.2.4)
-	}
 	ms->call.ours = is_me(ms, g->src);
 	ms->call.phone = p->op == T3_OP_PV_GRANT && (t3_is_phone_gw(g->src) || t3_is_phone_gw(g->dst));
 #if CONFIG_DMR_TRUNK_GW
@@ -585,6 +582,12 @@ static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 #endif
 	ms->call.data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
 			p->op == T3_OP_TD_GRANT_MI;
+	if (!moved) {
+		// The call timer: the one broadcast when the call was granted (a late entry's may be the time left, 6.6.2.4.2),
+		// kept across a retune within the call (6.6.2.3.2.4)
+		ms->call.start_ms = now;
+		ms->call.limit_ms = t3_ms_call_limit(ms);
+	}
 	ms->data_end_ms = 0;
 	// The private grant after an accepted ALS radio check, same caller, in time: an ALS call (6.6.2.6.2)
 	ms->call.als = !group && !ms->call.data && ms->als_until != 0 && before(now, ms->als_until) &&
@@ -657,7 +660,7 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 		if (same_call(&ms->call, &p->u.grant, &c)) {
 			return;
 		}
-		// A grant for another call while in one: only the call being followed may move us (6.6.2.4)
+		// A grant for another call while in one: only the call being followed may move us (6.6.2.3.2.4)
 		if (ms->call.dst != p->u.grant.dst) {
 			return;
 		}
@@ -888,6 +891,7 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 	    (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA || svc == T3_SVC_CANCEL)) {
 		ms->dial_end_ms = now | 1u;
 		ms->dial_end_kind = ms->dial_kind;
+		ms->dial_end_gw = ms->ax.dst;
 	}
 #endif
 	ms->ax.state = T3_AX_IDLE;
@@ -1507,9 +1511,11 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	// ask then can't be for it). dial_end_ms is cleared once T3_REPEAT_MS on. That call's own service only: another
 	// (a voice call from the line after a cancelled text) is the line's
 	bool unsent = ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries == 0;
-	bool late = (ms->dial_end_ms != 0 && (ms->ax.state == T3_AX_IDLE || unsent) && h->kind == ms->dial_end_kind) ||
-		    (ms->ax.state != T3_AX_IDLE && ms->ax.svc == T3_SVC_CANCEL && h->kind == ms->dial_kind);
-	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
+	bool late = (ms->dial_end_ms != 0 && (ms->ax.state == T3_AX_IDLE || unsent) && h->kind == ms->dial_end_kind &&
+		     h->src == ms->dial_end_gw) ||
+		    (ms->ax.state != T3_AX_IDLE && ms->ax.svc == T3_SVC_CANCEL && h->kind == ms->dial_kind &&
+		     ms->ax.dst == h->src);
+	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && !ms->ax.answering) {
 		return true;
 	}
 #endif
@@ -3014,8 +3020,12 @@ uint32_t t3_ms_call_limit(const t3_ms_t *ms)
 // The call followed is due to be left, late by more: its overall payload call timer ran out (6.6.2.3.2.9 c)
 static bool leave_due(const t3_ms_t *ms, uint32_t now, uint32_t more)
 {
-	uint32_t limit = t3_ms_call_limit(ms);
-	return limit != 0 && since(now, ms->call.start_ms, limit + more);
+	return ms->call.limit_ms != 0 && since(now, ms->call.start_ms, ms->call.limit_ms + more);
+}
+
+bool t3_ms_call_over(const t3_ms_t *ms, uint32_t now)
+{
+	return ms->state == T3_FOLLOW && leave_due(ms, now, 0);
 }
 
 // A modem that doesn't report the CACH's short LC never hears a lent composite TSCC's P_SYS_Parms (5.3.2). A TSCC's
@@ -3471,7 +3481,7 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 // Leaving a call the radio wasn't told ended: a call of the radio's or a private one with the disconnect, so a TS
 // that only held it (a long hang, a quiet line) hears the radio go and sends a later answer as a new call; a
 // talkgroup call heard quietly, its late-entry grants still followed
-// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, any call, then back. A disconnect that gets no slot is
+// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, any call (a talkgroup call's listener too), then back. A disconnect that gets no slot is
 // given up T3_INACTIVE_MS after it fell due (leave_due). A talkgroup call's late-entry grants then don't restart it
 static void leave_call(t3_ms_t *ms, uint32_t now)
 {

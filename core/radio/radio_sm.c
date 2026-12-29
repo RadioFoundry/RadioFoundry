@@ -1018,7 +1018,7 @@ static void dmr_begin(radio_sm_t *sm);
 static void dmr_publish(radio_sm_t *sm, uint32_t now_ms);
 #if CONFIG_DMR_TRUNK
 // The call followed now (if any) isn't to be answered. Known by its parties: the same through a move to another
-// channel (6.6.2.4)
+// channel (6.6.2.3.2.4)
 static void t3_reply_skip_now(radio_sm_t *sm)
 {
 	// A payload interrupt (6.4.14.3.3) leaves the call only for its status: still that call
@@ -5407,6 +5407,15 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	// tick: a modem whose slot timing comes from received frames gives none while it transmits
 	if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
 		t3_ms_activity(&t3m, now_ms, t3m.call.slot);
+		if (sm->view.state == RS_TX && !sm->t3_sending && t3_ms_call_over(&t3m, now_ms)) {
+			// The call timer ran out (6.6.2.3.2.9 c): the over ends with its terminator as on a release, then the
+			// disconnect goes (a refused PTT doesn't hold it); PTT stays off until released
+			if (sm->view.dmr.state == RDMR_TX) {
+				sig_air_dmr(sm, SIG_EV_END);
+			}
+			dmr_call_ptt(false);
+			deny(sm, TXDENY_CEASED);
+		}
 	}
 
 	if (n != 0 && t3m.state != T3_FOLLOW) {

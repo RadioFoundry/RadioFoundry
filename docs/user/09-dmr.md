@@ -572,7 +572,8 @@ DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
 During a call, **PTT** talks in that call. Once the system ends the call, the [reply window](#replying) works as on a
 conventional channel: **PTT** asks the system for a call back to the caller, or to the talkgroup you heard, until the
 window ends. A telephone call stays up until either end hangs up. Each call has a time limit the system sets: when it
-runs out the radio ends the call. On a system that sets none, the radio's own limit is 5 minutes, or 10 for a telephone
+runs out the radio ends the call. If you are talking then, the radio stops transmitting and shows "System stopped
+TX" until you release **PTT**. On a system that sets none, the radio's own limit is 5 minutes, or 10 for a telephone
 call.
 
 A talkgroup you pick for now (Find, or **\***, **8** Talk to) also changes what the radio listens to: when the system
