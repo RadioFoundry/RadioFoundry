@@ -2750,7 +2750,7 @@ static void modem_apply(void)
 
 static void view_update(uint32_t now);
 
-void dmr_call_moved(void)
+static void call_moved(void)
 {
 	// The call heard there ends now, in the view too: the same color code and slot here aren't that call
 	rx_end(s.now);
@@ -2761,6 +2761,14 @@ void dmr_call_moved(void)
 	s.slc_n = dmr_call_short_lc(&slc, &bad);
 	le_reset();	// nor is a burst held there the first half of a pair here
 	view_update(s.now);
+}
+
+void dmr_call_moved(void)
+{
+	// Bursts still in the queue were heard there too
+	for (uint8_t i = evq_tail; i != __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE); i++)
+		evq[i & (DMR_CALL_EVQ_DEPTH - 1)].has_burst = false;
+	call_moved();
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
@@ -2790,7 +2798,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 		if (s.tx != TX_NONE)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
-		dmr_call_moved();
+		call_moved();
 		s.rpt_seen = s.rpt_bursts = s.rpt_other = false;
 		s.rpt_data_seen = false;
 		s.dmo_own_data_seen = false;
@@ -2825,7 +2833,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			(silenced && !rf_change);
 	if (narrowed) {
 		rx_end(s.now);
-		dmr_call_moved();	// not heard any more: voice with no LC now is another call's
+		call_moved();	// not heard any more: voice with no LC now is another call's
 	}
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
