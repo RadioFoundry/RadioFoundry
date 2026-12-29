@@ -395,8 +395,8 @@ and WebUSB work in the installed app as they do in a tab. The rest of the site, 
 | `static/js/offline.js` | Registers the worker, checks for a newer build and keeps the browser's install offer. Only the editor page calls it |
 
 The build makes the file list from its own output (`offline.assets`): each language's editor page, every `static/`
-file the page's markup names, every module those scripts import, and each `${ROOT}data/<name>.json` a module
-fetches. Nothing is listed by hand. The build warns when a listed file is missing, which fails a `--strict` build.
+file the page's markup names, every module those scripts import, and each `${ROOT}data/<name>.json` (or `${root}`, a
+parameter the page fills with `ROOT`) a module fetches. Nothing is listed by hand. The build warns when a listed file is missing, which fails a `--strict` build.
 
 | A request for | Is answered from |
 |---|---|

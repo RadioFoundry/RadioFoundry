@@ -23,8 +23,9 @@ ICON_SIZES = (192, 512)
 REF = re.compile(r'\b(?:src|href)="([^"]*)"')
 # a module's imports, as the build leaves them: from "./x.js?v=..", import "./x.js?v=..", import("./x.js")
 IMPORT = re.compile(r'(?:\bfrom\s*|\bimport\s*\(?\s*)"(\.{1,2}/[^"]+)"')
-# a data file a module fetches: always `${ROOT}data/<name>.json`, so the list can follow the code
-DATA = re.compile(r'\$\{ROOT\}(data/[\w.-]+\.json)')
+# a data file a module fetches: always `${ROOT}data/<name>.json`, or `${root}` in a module the page passes ROOT to
+# (codeplug/registry.js), so the list can follow the code
+DATA = re.compile(r'\$\{(?:ROOT|root)\}(data/[\w.-]+\.json)')
 
 
 def resolve(base, ref):
