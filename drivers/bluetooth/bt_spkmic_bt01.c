@@ -49,6 +49,7 @@ void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
 	if (kept != 0u && bt01_rf_request(&rf, p, kept, len, &a1, &a2)) {
 		bt01_answer(&mic, p[0], a1);
 		mic.ack_arg2 = a2;
+		bt01_ours(&mic);	// only our firmware sends these
 		mic.fresh = true;
 		return;
 	}
@@ -106,7 +107,7 @@ void bt_spkmic_view(const hal_bt_mic_view_t *v)
 		if (view.zones != v->zones || view.zone != v->zone) {
 			zone.index = BT01_NO_ZONE;	// the codeplug or the zone changed
 		}
-		bt01_changed(&mic, bt01_diff(&view, v));
+		bt01_view(&mic, &view, v);
 		view = *v;
 		bt01_zone_shown(&mic, v);
 	}

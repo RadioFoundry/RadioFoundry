@@ -46,13 +46,17 @@
 // microphone's GPS Info goes by: without GPS_ON it says "GPS not turned on", without GPS_FIX "No GPS Position", with
 // both it asks for the GPS page (04 52). Every status the radio sends carries them: one without clears them
 #define BT01_ST_TX		0x01u
+#define BT01_ST_BAND_B		0x40u	// byte 4: the selected band, for a stock microphone
+#define BT01_ST_OPEN		0x02u	// byte 5: the selected band's audio is open, the same
 #define BT01_ST_GPS_ON		0x08u
 #define BT01_ST_GPS_FIX		0x10u
 
 enum {
 	BT01_ID_OPEN = 0x01, BT01_ID_ACK = 0x03, BT01_ID_BLOCK = 0x04, BT01_ID_SET = 0x08, BT01_ID_CHSET = 0x2F,
 	BT01_ID_KEYS = 0x56, BT01_ID_ACTION = 0x57, BT01_ID_STATUS = 0x5A, BT01_ID_SCREEN = 0x5C,
-	BT01_ID_SPK = 0x5B, BT01_ID_CALL = 0x5E, BT01_ID_LEAVE = 0x62, BT01_ID_POWER = 0x63, BT01_ID_CHECK_END = 0x64,
+	BT01_ID_TALKER = 0x58, BT01_ID_LOG = 0x59, BT01_ID_SPK = 0x5B, BT01_ID_CALL = 0x5E, BT01_ID_LEAVE = 0x62,
+	BT01_ID_POWER = 0x63, BT01_ID_CHECK_END = 0x64,
+	BT01_ID_HELLO = 0x7F,	// 7F 'R' 'F': RadioFoundry's mic firmware says what it is (bt01_rf.h), before CHECK_END
 };
 
 // Pushes the radio owes (bt01_t.due)
@@ -64,6 +68,14 @@ enum {
 #define BT01_P_CHANNEL	0x20u	// blocks 0x2C and 0x50: the channel record and its place in the zone
 #define BT01_P_SPK	0x40u	// 5B: the microphone's speaker amplifier on or off (bt01_t.spk), ahead of the others
 #define BT01_P_POWER	0x80u	// 63 01: the radio is turning off, the microphone too (ahead of everything)
+
+// A stock microphone's messages for a digital call (bt01_t.call_due), besides the call push: bt01_stock_push has their order
+#define BT01_C_END	0x01u	// 5C: the call ended
+#define BT01_C_IDLE	0x02u	// 5E idle, right after the 5C: on FM too, where no other call push goes
+#define BT01_C_TALKER	0x04u	// 58: who talks
+#define BT01_C_LOG	0x08u	// 59: a received call, for its call log
+#define BT01_TALKER_LEN	111u	// 58 without its sum
+#define BT01_LOG_LEN	56u	// 59 without its sum
 
 // What a request asks of the radio, for the core (bt01_t.act): the microphone's own menu changed a setting, or ran an
 // action. Keys and PTT come through bt01_t.key and .ptt
@@ -82,6 +94,11 @@ typedef struct {
 	bool ptt : 1;			// PTT held (V b1)
 	uint8_t step : 3;		// the next block of a zone or channel push
 	bool again : 1;			// the status push goes once more (a lost one leaves its TX lamp on)
+	// Which firmware it runs, from its start-up; neither: not known (it was linked before the radio started). Both stay
+	// over a dropped link, since a microphone back within seconds starts nothing over: only a new start-up clears them
+	bool own : 1;			// RadioFoundry's: it said hello
+	bool stock : 1;			// AnyTone's: its start-up check ended without one
+	uint8_t call_due : 4;		// BT01_C_*: a stock microphone's call messages owed
 	bool spk : 1;			// received audio goes to it over the module's voice link: its speaker amplifier on
 	uint8_t key;			// the key code held, 0 none; one byte, read without the lock
 	uint8_t ack_id, ack_arg, ack_arg2;	// the answer 03 id arg arg2 (arg2: RadioFoundry's hello, bt01_rf.h)
@@ -89,6 +106,8 @@ typedef struct {
 	uint8_t page;			// its first argument (block 0x26: the page; 0x2B, 0x27: the zone)
 	uint8_t arg;			// its second (0x27: the page; 0x26 lookups: the position or number)
 	uint8_t due;			// BT01_P_*: pushes owed
+	uint8_t told;			// bt01_state in the last status sent, 0xFF none
+	uint8_t log_count;		// received calls logged on a stock microphone (59)
 	uint8_t acts;			// requests the core has not taken (act holds the last)
 	uint8_t zone_to;		// a zone the microphone picked that the radio doesn't show yet, BT01_NO_ZONE none
 	uint8_t zone_at;		// when it was picked, in 16 ms units
@@ -130,6 +149,7 @@ static inline void bt01_init(bt01_t *m)
 	memset(m, 0, sizeof(*m));
 	m->block = BT01_NO_BLOCK;
 	m->zone_to = 0xFFu;
+	m->told = 0xFFu;
 }
 
 static inline void bt01_answer(bt01_t *m, uint8_t id, uint8_t arg)
@@ -158,7 +178,17 @@ static inline void bt01_down(bt01_t *m)
 	m->due = 0;
 	m->again = false;
 	m->go_wait = false;
+	m->call_due = 0;
+	m->told = 0xFFu;
 	bt01_release(m);
+}
+
+// It runs RadioFoundry's firmware: nothing a stock one needs goes to it
+static inline void bt01_ours(bt01_t *m)
+{
+	m->own = true;
+	m->stock = false;
+	m->call_due = 0;
 }
 
 // Linked again: the speaker and the status as they are now, ahead of anything the microphone asks
@@ -221,6 +251,8 @@ static inline void bt01_payload(bt01_t *m, const uint8_t *p, uint16_t kept, uint
 	}
 	if (id == BT01_ID_OPEN) {
 		bt01_down(m);
+		m->own = false;
+		m->stock = false;
 		m->linked = true;	// a start-up: the microphone starts quiet and reads everything
 		if (m->spk)
 			m->due |= BT01_P_SPK;	// but a reception under way is heard at once
@@ -267,6 +299,9 @@ static inline void bt01_payload(bt01_t *m, const uint8_t *p, uint16_t kept, uint
 			bt01_take_act(m, id, p, kept);
 		} else if (id == BT01_ID_CHECK_END) {
 			m->checked = true;
+			m->stock = !m->own;
+		} else if (id == BT01_ID_HELLO && len == 23u && kept > 2u && p[1] == 'R' && p[2] == 'F') {
+			bt01_ours(m);	// a radio without its frames (bt01_rf.h) just acknowledges it
 		} else if (id == BT01_ID_POWER && kept > 1u && p[1] != 0u) {
 			// 63 01: it is turning off (a stock BT01 sends it with Shut Rf Syn on, then waits 300 ms)
 			const bt01_act_t off = { BT01_ID_POWER, 0, p[1], 0 };
@@ -317,6 +352,29 @@ static inline uint8_t bt01_diff(const hal_bt_mic_view_t *was, const hal_bt_mic_v
 	return what;
 }
 
+static inline bool bt01_in_call(const hal_bt_mic_view_t *v)
+{
+	return v->call != HAL_BT_MIC_IDLE && v->mode != RADIO_MODE_FM;	// a stock radio sends no call messages on FM
+}
+
+// A new view v after was: the pushes it owes, and a stock microphone's call messages
+static inline void bt01_view(bt01_t *m, const hal_bt_mic_view_t *was, const hal_bt_mic_view_t *v)
+{
+	bt01_changed(m, bt01_diff(was, v));
+	if (!m->linked || !m->stock) {
+		return;
+	}
+	bool had = bt01_in_call(was), has = bt01_in_call(v);
+	if (had && !has) {
+		m->call_due = (uint8_t)(((m->call_due & BT01_C_LOG) | BT01_C_END) & 15u);
+	} else if (has && v->src != 0u && (!had || was->call != v->call || was->src != v->src || was->dst != v->dst)) {
+		m->call_due = (uint8_t)(((m->call_due & BT01_C_END) | BT01_C_TALKER | (v->call == HAL_BT_MIC_RX ? BT01_C_LOG : 0u)) & 15u);
+	}
+	if (v->mode == RADIO_MODE_FM || v->src == 0u) {
+		m->call_due = (uint8_t)(m->call_due & (BT01_C_END | BT01_C_IDLE));	// no caller to name (any more)
+	}
+}
+
 // Every poll: true when PTT or the key was just let go for want of a frame
 static inline bool bt01_tick(bt01_t *m, uint32_t now)
 {
@@ -361,7 +419,7 @@ static inline void bt01_speaker(bt01_t *m, bool on)
 	if (m->spk != on) {
 		m->spk = on;
 		if (m->linked) {
-			m->due |= BT01_P_SPK;
+			m->due |= (uint8_t)(m->own ? BT01_P_SPK : BT01_P_SPK | BT01_P_STATUS);	// the status has it too
 		}
 	}
 }
@@ -617,6 +675,32 @@ static inline uint8_t bt01_st_gps(const hal_bt_mic_fix_t *f)
 			 ((f->gps & HAL_BT_MIC_GPS_FIX) != 0u ? BT01_ST_GPS_FIX : 0u));
 }
 
+// What the status says of the radio, one byte: BT01_ST_*, no two the same bit. RadioFoundry's microphone gets the TX and GPS
+// bits only; any other also which band is selected and whether its audio is open. A stock one plays nothing without the
+// open bit and blocks PTT with it, so never while transmitting
+static inline uint8_t bt01_state(const bt01_t *m, const hal_bt_mic_view_t *v, const hal_bt_mic_fix_t *f)
+{
+	uint8_t s = (uint8_t)((v->call == HAL_BT_MIC_TX ? BT01_ST_TX : 0u) | bt01_st_gps(f));
+	if (!m->own) {
+		s |= v->dual && v->side ? BT01_ST_BAND_B : 0u;
+		s |= v->call == HAL_BT_MIC_RX || (v->call == HAL_BT_MIC_IDLE && m->spk) ? BT01_ST_OPEN : 0u;
+	}
+	return s;
+}
+
+// The status (5A) data, 14 zeroed bytes
+static inline void bt01_status(uint8_t *d, const bt01_t *m, const hal_bt_mic_view_t *v, const hal_bt_mic_fix_t *f)
+{
+	uint8_t s = bt01_state(m, v, f);
+	d[2] = (uint8_t)(s & (BT01_ST_TX | BT01_ST_GPS_ON | BT01_ST_GPS_FIX));
+	if (!m->own) {
+		d[3] = (uint8_t)(s & BT01_ST_BAND_B);
+		d[4] = (uint8_t)(s & BT01_ST_OPEN);
+		d[5] = 0xFF;
+		d[6] = (s & BT01_ST_TX) != 0u ? 0x86u : 0x8Au;	// as a stock radio sends, transmitting or not
+	}
+}
+
 // One page of a zone's member list after its page byte: per entries of 16 bits, little-endian, 0xFFFF empty. The
 // channels are numbered by their place in the zone (0-based), so entry i is i. Inlined: no frame of its own on the key
 // scan's stack
@@ -633,7 +717,7 @@ static inline __attribute__((always_inline)) void bt01_members(uint8_t *d, uint8
 // shows it, the rest left 0 (the microphone's own defaults)
 // page, arg: the request's first two arguments; z: another zone's name and size (bt01_ask_zone)
 static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8_t *d, const hal_bt_mic_view_t *v,
-				   const char *ver, const bt01_zone_t *z, const hal_bt_mic_fix_t *f)
+				   const char *ver, const bt01_zone_t *z, const hal_bt_mic_fix_t *f, const bt01_t *m)
 {
 	const hal_bt_mic_view_t *s = v;
 	uint16_t ch = s->pos != 0u ? (uint16_t)(s->pos - 1u) : 0u;
@@ -730,7 +814,7 @@ static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8
 		bt01_gps_page(d, f);
 		break;
 	case 0x5A:	// the status, as the push's bytes 1 on
-		d[2] = (uint8_t)((v->call == HAL_BT_MIC_TX ? BT01_ST_TX : 0u) | bt01_st_gps(f));
+		bt01_status(d, m, v, f);
 		break;
 	default:
 		break;
@@ -738,8 +822,11 @@ static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8
 }
 
 // The call push (0x5E) data, 16 bytes: TX, the call type, the color code, the IDs in BCD
-static inline void bt01_call_data(uint8_t *d, const hal_bt_mic_view_t *v)
+static inline void bt01_call_data(uint8_t *d, const hal_bt_mic_view_t *v, bool stock)
 {
+	if (stock) {
+		d[1] = 0x60;
+	}
 	if (v->mode == RADIO_MODE_FM) {
 		return;
 	}
@@ -751,17 +838,83 @@ static inline void bt01_call_data(uint8_t *d, const hal_bt_mic_view_t *v)
 		d[11] = v->group ? 0u : 1u;
 		bt01_bcd(d + 12, v->dst);
 	}
+	if (stock) {
+		d[0] = v->call == HAL_BT_MIC_TX ? 2u : v->call == HAL_BT_MIC_RX ? 1u : 0u;
+		if (v->call != HAL_BT_MIC_IDLE) {
+			d[11] = v->ts == 2u ? 1u : 0u;	// the slot
+			if (v->group) {
+				bt01_bcd(d + 7, v->dst);	// the talkgroup in both: how it tells a group call
+			}
+		}
+	}
+}
+
+// What goes next to a stock microphone (BT01_P_*, or 0 for the call message *call), from all that is owed:
+// - the status first when it says something new: until then the microphone plays nothing, or blocks PTT
+// - then the call: 5E, 58, 59. Its end: the 59 if it still waits, 5C, 5E idle
+// - then the status once more, so a lost one doesn't stay (bench: the call screen goes with the idle status last), and
+//   the zone and channel records, so a call ends on the channel it was on
+static inline uint8_t bt01_stock_push(const bt01_t *m, const hal_bt_mic_view_t *v, uint8_t state, uint8_t *call)
+{
+	bool in_call = bt01_in_call(v);
+	if (m->told != state) {
+		return BT01_P_STATUS;
+	}
+	if (!in_call && (m->call_due & BT01_C_LOG) != 0u) {
+		*call = BT01_C_LOG;
+	} else if ((m->call_due & (BT01_C_END | BT01_C_IDLE)) != 0u) {
+		*call = (m->call_due & BT01_C_END) != 0u ? BT01_C_END : BT01_C_IDLE;
+	} else if ((m->due & BT01_P_CALL) != 0u) {
+		return BT01_P_CALL;
+	} else {
+		*call = (m->call_due & BT01_C_TALKER) != 0u ? BT01_C_TALKER : m->call_due;
+	}
+	return *call != 0u ? 0u : (uint8_t)(m->due & (uint8_t)-m->due);
+}
+
+// A stock microphone's call message what (BT01_C_*) into out, without the sum: its length
+static inline uint16_t bt01_call_next(bt01_t *m, const hal_bt_mic_view_t *v, uint8_t what, uint8_t *out)
+{
+	m->call_due = (uint8_t)(m->call_due & ~what & 15u);
+	memset(out, 0, BT01_TALKER_LEN);
+	if (what == BT01_C_END) {
+		if (!bt01_in_call(v)) {
+			m->call_due = (uint8_t)((m->call_due | BT01_C_IDLE) & 15u);
+		}	// else the next call's push says it
+		out[0] = BT01_ID_SCREEN;
+		out[1] = 0x03;
+		out[2] = 0x01;
+		return 11;
+	}
+	if (what == BT01_C_IDLE) {
+		m->due = (uint8_t)(m->due & ~BT01_P_CALL);
+		out[0] = BT01_ID_CALL;
+		out[2] = 0x60;
+		return 17;
+	}
+	bool tx = v->call == HAL_BT_MIC_TX;
+	if (what == BT01_C_TALKER) {
+		out[0] = BT01_ID_TALKER;
+		out[1] = tx ? 0x81u : 0u;
+		bt01_bcd(out + 6, tx ? v->dst : v->src);	// the other party
+		return BT01_TALKER_LEN;
+	}
+	out[0] = BT01_ID_LOG;
+	bt01_bcd(out + 2, v->dst);
+	bt01_bcd(out + 24, v->src);
+	out[55] = ++m->log_count;
+	return BT01_LOG_LEN;
 }
 
 // 04 sel and its data into out, without the sum: its length
 static inline uint16_t bt01_block(uint8_t *out, uint8_t sel, uint8_t page, uint8_t arg, const hal_bt_mic_view_t *v,
-				  const char *ver, const bt01_zone_t *z, const hal_bt_mic_fix_t *f)
+				  const char *ver, const bt01_zone_t *z, const hal_bt_mic_fix_t *f, const bt01_t *m)
 {
 	uint8_t k = bt01_block_len(sel);
 	out[0] = BT01_ID_BLOCK;
 	out[1] = sel;
 	memset(out + 2, 0, k);
-	bt01_block_data(sel, page, arg, out + 2, v, ver, z, f);
+	bt01_block_data(sel, page, arg, out + 2, v, ver, z, f, m);
 	return (uint16_t)(2u + k);
 }
 
@@ -827,11 +980,14 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		m->due = 0;
 		out[0] = BT01_ID_LEAVE;
 		n = 1;
-	} else if (m->linked && m->checked && m->due != 0u) {
+	} else if (m->linked && m->checked && (m->due | m->call_due) != 0u) {
 		if ((uint16_t)((uint16_t)now - m->sent_ms) < BT01_PUSH_GAP_MS) {
 			return 0;
 		}
-		uint8_t push = (uint8_t)(m->due & (uint8_t)-m->due);	// the lowest owed
+		uint8_t push = (uint8_t)(m->due & (uint8_t)-m->due), call = 0;	// the lowest owed
+		if (m->stock) {
+			push = bt01_stock_push(m, v, bt01_state(m, v, f), &call);
+		}
 		m->due = (uint8_t)(m->due & ~push);
 		if (push == BT01_P_CALL && v->mode == RADIO_MODE_FM) {
 			// A stock radio sends no call push on FM, only the status; with one the microphone sends hiss and no
@@ -856,16 +1012,19 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 			} else {
 				m->step = 0;
 			}
+		} else if (push == 0u) {
+			n = bt01_call_next(m, v, call, out);
 		} else if (push == BT01_P_CALL) {
 			out[0] = BT01_ID_CALL;
 			memset(out + 1, 0, 16);
-			bt01_call_data(out + 1, v);
+			bt01_call_data(out + 1, v, m->stock);
 			n = 17;
 		} else if (push == BT01_P_STATUS) {
 			out[0] = BT01_ID_STATUS;
 			memset(out + 1, 0, 14);
-			out[3] = (uint8_t)((v->call == HAL_BT_MIC_TX ? BT01_ST_TX : 0u) | bt01_st_gps(f));
+			bt01_status(out + 1, m, v, f);
 			n = 15;
+			m->told = bt01_state(m, v, f);
 			if (m->again) {
 				m->again = false;
 				m->due |= BT01_P_STATUS;	// after the gap
@@ -878,7 +1037,7 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		}
 	}
 	if (sel != BT01_NO_BLOCK) {
-		n = bt01_block(out, sel, page, arg, v, ver, z, f);
+		n = bt01_block(out, sel, page, arg, v, ver, z, f, m);
 		if (sel == 0x2Cu || sel == 0x2Du) {
 			m->go_wait = false;	// the channel record: a step after this is a new one
 		}

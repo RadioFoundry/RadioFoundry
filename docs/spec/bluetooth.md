@@ -307,6 +307,27 @@ the microphone's next press keys again. Only the first 6 payload bytes are read;
 On FM the radio sends no call push (0x5E), only the status (0x5A), as a stock radio does: with a call push the
 microphone sends hiss and no voice over Bluetooth (bench: 0 of 5 presses with voice with it, 5 of 5 without).
 
+**Which firmware it runs.** Nothing to set: during its start-up RadioFoundry's mic firmware says hello (section 8.1), and
+a stock BT01 ends the start-up without (`bt01_t.own`, `.stock`). A link that drops and comes back keeps the answer, since
+the microphone doesn't start over; a new start-up decides again. A microphone that was linked before the radio started is
+neither: it gets the status bits below, which RadioFoundry's firmware ignores, but no call messages. A stock one gets:
+
+| Payload | For a stock microphone |
+|---|---|
+| `5A` status | Byte 4 bit 6: band B selected. Byte 5: `02` while received audio is open, never while transmitting (the microphone plays nothing without it, and blocks PTT with it). Bytes 6 and 7: `FF 8A`, `FF 86` while transmitting |
+| `5E` call | Byte 1: 0 idle, 1 receiving, 2 transmitting. Byte 2: `60`. Byte 12: the slot, 0 or 1. A group call has its talkgroup in both ID fields |
+| `58` talker, 112 bytes | At a digital call's start and each new ID: byte 1 `00` receiving, `81` transmitting; the other party's ID in BCD at 6-9 |
+| `59` call log, 57 bytes | A received digital call: the destination in BCD at 2-5, the caller at 24-27, a count at 55 |
+| `5C 03 01`, 12 bytes | A digital call's end |
+
+A call goes in one order (`bt01_stock_push`): `5A` when it says something new, `5E`, `58`, `59`, `5A` again; at its end
+`5A`, the `59` if it hasn't gone, `5C`, the idle `5E`, `5A` again. A change to an FM channel ends the call the same way,
+before the new channel's records.
+
+Names (`58` from byte 10, `59` from bytes 6 and 28) are left blank. A stock radio also sends a `5F` after a call; what it
+means isn't known, so it isn't sent. The layouts come from captures between a stock radio and a stock BT01 and are
+checked by a host test, not yet on a microphone.
+
 **Clock and GPS.** The core gives the position and time once a second (`hal_bt_t.mic_fix`, `hal_bt_mic_fix_t`), with
 Settings > Location > Time zone ([position.md](position.md) 5). The status's byte 3 carries the GPS state in bits 3
 (GPS on: Settings > Location > GPS, or a position) and 4 (a position), in every 0x5A push and the 04 5A answer: it is

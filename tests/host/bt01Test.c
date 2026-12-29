@@ -219,6 +219,8 @@ static void test_blocks(void)
 		CHECK(next(&m, 0) == 2u + 0x60u + 1u && out[2 + 0x17] == 1 && out[2 + 0x18] == 1 && out[2 + 0x1D] == 2);
 	}
 	// the pushes: once each, BT01_PUSH_GAP_MS apart, never sent again (the microphone doesn't acknowledge them)
+	// (after RadioFoundry's hello: a stock microphone's are in test_stock)
+	bt01_ours(&m);
 	hal_bt_mic_view_t was = view;
 	view.call = HAL_BT_MIC_RX;
 	view.src = 3101276;
@@ -724,8 +726,190 @@ static void test_dual(void)
 	CHECK(next(&m, t) == 2u + 0x75u + 1u && memcmp(out + 2 + 0x23, "SAE Operations", 14) == 0);
 }
 
+// The ids of what goes to the microphone in ms from *t on, a poll every 20 ms: as hex pairs. The last of each id in got
+static uint8_t got[256][BT01_OUT];
+static const char *sent(bt01_t *m, uint32_t *t, uint32_t ms)
+{
+	static char s[256];
+	unsigned k = 0;
+	s[0] = '\0';
+	for (uint32_t end = *t + ms; *t < end; *t += 20u) {
+		uint16_t n = next(m, *t);
+		if (n != 0u && k + 4u < sizeof(s)) {
+			CHECK(bt01_sum(out, (uint16_t)(n - 1u)) == out[n - 1u]);
+			memcpy(got[out[0]], out, n);
+			k += (unsigned)snprintf(s + k, sizeof(s) - k, "%s%02X", k != 0u ? " " : "", out[0]);
+		}
+	}
+	return s;
+}
+#define SENT(ms, want) do { \
+		const char *is = sent(&m, &t, ms); \
+		CHECK(strcmp(is, want) == 0); \
+		if (strcmp(is, want) != 0) printf("  line %d: %s, not %s\n", __LINE__, is, want); \
+	} while (0)
+
+// The view changes as the driver tells it
+static void now_view(bt01_t *m, hal_bt_mic_view_t v)
+{
+	bt01_view(m, &view, &v);
+	view = v;
+}
+
+static const uint8_t hello_pl[23] = { BT01_ID_HELLO, 'R', 'F', 1 };
+
+// A stock microphone (its start-up ends without RadioFoundry's hello): the open bit follows the received audio, and a
+// digital call is one sequence, however short it is or whatever ends it
+static void test_stock(void)
+{
+	bt01_t m;
+	uint32_t t = 1000;
+	bt01_init(&m);
+	set_view();
+	view.group = 1;
+	view.mode = RADIO_MODE_DMR;
+	pl(&m, open_pl, sizeof(open_pl));
+	CHECK(!m.stock);	// not known until its start-up is done
+	pl(&m, check_end, sizeof(check_end));
+	CHECK(m.stock && !m.own);
+	(void)sent(&m, &t, 2000);
+	const hal_bt_mic_view_t idle = view;
+	hal_bt_mic_view_t rx = idle, tx = idle;
+	rx.call = HAL_BT_MIC_RX;
+	rx.src = 3100001;
+	rx.dst = 91;
+	tx.call = HAL_BT_MIC_TX;
+	tx.src = 3100002;
+	tx.dst = 91;
+	hal_bt_mic_view_t after = rx;	// the radio keeps the last caller's IDs
+	after.call = HAL_BT_MIC_IDLE;
+
+	// a whole call: the status first, since until it says open the microphone plays nothing, and once more last
+	now_view(&m, rx);
+	SENT(20, "5A");
+	CHECK(got[0x5A][5] == BT01_ST_OPEN && got[0x5A][6] == 0xFF && got[0x5A][7] == 0x8A);
+	SENT(2000, "5E 58 59 5A");
+	CHECK(got[0x5E][1] == 1 && got[0x5E][2] == 0x60 && got[0x5E][11] == 0x91 && got[0x5E][16] == 0x91);
+	CHECK(got[0x58][1] == 0 && got[0x58][6] == 0x03 && got[0x58][7] == 0x10 && got[0x58][9] == 0x01);
+	CHECK(got[0x59][5] == 0x91 && got[0x59][24] == 0x03 && got[0x59][27] == 0x01 && got[0x59][55] == 1);
+	now_view(&m, after);
+	SENT(2000, "5A 5C 5E 5A");
+	CHECK(got[0x5C][1] == 3 && got[0x5C][2] == 1 && got[0x5E][1] == 0 && got[0x5A][5] == 0);
+
+	// a call over before its messages went: still in the log, still ended
+	now_view(&m, rx);
+	SENT(300, "5A 5E");
+	now_view(&m, after);
+	SENT(2000, "5A 59 5C 5E 5A");
+	CHECK(got[0x59][5] == 0x91 && got[0x59][27] == 0x01 && got[0x59][55] == 2);
+	// the next call right behind one: the end, then the new call's own push
+	now_view(&m, rx);
+	(void)sent(&m, &t, 2000);
+	now_view(&m, after);
+	SENT(20, "5A");
+	now_view(&m, rx);
+	SENT(2000, "5A 5C 5E 58 59 5A");
+	CHECK(got[0x5E][1] == 1);
+
+	// a view that keeps changing (a scan) holds nothing back
+	now_view(&m, after);
+	(void)sent(&m, &t, 2000);
+	now_view(&m, rx);
+	unsigned seen = 0;
+	for (int i = 0; i < 10; i++) {
+		rx.pos ^= 1u;
+		now_view(&m, rx);
+		const char *s = sent(&m, &t, 100);
+		seen |= (strstr(s, "5E") != NULL ? 1u : 0u) | (strstr(s, "58") != NULL ? 2u : 0u) | (strstr(s, "59") != NULL ? 4u : 0u);
+	}
+	CHECK(seen == 7u);
+
+	// the user steps to an FM channel under the call: it ends all the same, before the channel's records
+	(void)sent(&m, &t, 4000);
+	hal_bt_mic_view_t fm = idle;
+	fm.mode = RADIO_MODE_FM;
+	now_view(&m, fm);
+	SENT(1000, "5A 5C 5E 5A 04");
+	CHECK(got[0x5E][1] == 0 && got[0x5A][5] == 0);
+	(void)sent(&m, &t, 2000);
+	// FM has no call messages, as from a stock radio
+	fm.call = HAL_BT_MIC_RX;
+	now_view(&m, fm);
+	SENT(2000, "5A 5A");
+	fm.call = HAL_BT_MIC_IDLE;
+	now_view(&m, fm);
+	SENT(2000, "5A 5A");
+	// received audio with no call (Monitor, broadcast FM): the open bit comes and goes with it
+	bt01_speaker(&m, true);
+	SENT(1000, "5B 5A");
+	CHECK(got[0x5B][1] == 1 && got[0x5A][5] == BT01_ST_OPEN);
+	bt01_speaker(&m, false);
+	SENT(1000, "5B 5A");
+	CHECK(got[0x5B][1] == 0 && got[0x5A][5] == 0);
+
+	// transmitting: the open bit blocks PTT, so it stays off, even with the voice link open
+	now_view(&m, idle);
+	(void)sent(&m, &t, 4000);
+	bt01_speaker(&m, true);
+	(void)sent(&m, &t, 1000);
+	now_view(&m, tx);
+	SENT(2000, "5A 5E 58 5A");
+	CHECK(got[0x5A][3] == BT01_ST_TX && got[0x5A][5] == 0 && got[0x5A][7] == 0x86);
+	CHECK(got[0x5E][1] == 2 && got[0x58][1] == 0x81 && got[0x58][9] == 0x91);
+}
+
+// RadioFoundry's microphone never gets the messages for a stock one: it reads 5E 01 as the radio transmitting
+static void test_own(void)
+{
+	uint8_t end[1] = { 0x61 };	// its keep-alive
+	for (int known = 0; known < 2; known++) {
+		bt01_t m;
+		uint32_t t = 1000;
+		bt01_init(&m);
+		set_view();
+		view.mode = RADIO_MODE_DMR;
+		if (known != 0) {
+			// its hello, on a radio without its frames too
+			pl(&m, open_pl, sizeof(open_pl));
+			pl(&m, hello_pl, sizeof(hello_pl));
+			CHECK(m.own && is_ack(&m, BT01_ID_HELLO, 0));
+			pl(&m, check_end, sizeof(check_end));
+			CHECK(!m.stock);
+			(void)sent(&m, &t, 2000);
+			bt01_down(&m);		// the link drops, and comes back before the microphone starts over
+		}	// else the radio started with the microphone already linked
+		pl(&m, end, sizeof(end));
+		CHECK(m.linked && m.checked && !m.stock && m.own == (known != 0));
+		(void)sent(&m, &t, 2000);
+		hal_bt_mic_view_t v = view;
+		v.call = HAL_BT_MIC_RX;
+		v.src = 3100001;
+		v.dst = 91;
+		now_view(&m, v);
+		SENT(2000, "5E 5A 5A");
+		CHECK(got[0x5E][1] == 0 && got[0x5E][2] == 0);
+		// not known: it may be a stock one, which plays nothing without the open bit, and ours doesn't read that
+		CHECK(got[0x5A][5] == (known != 0 ? 0 : BT01_ST_OPEN));
+		v.call = HAL_BT_MIC_IDLE;
+		now_view(&m, v);
+		SENT(2000, "5E 5A 5A");
+	}
+	// a stock one stays one over a dropped link; a new start-up decides again
+	bt01_t m;
+	bt01_init(&m);
+	pl(&m, open_pl, sizeof(open_pl));
+	pl(&m, check_end, sizeof(check_end));
+	bt01_down(&m);
+	pl(&m, end, sizeof(end));
+	CHECK(m.stock);
+	pl(&m, open_pl, sizeof(open_pl));
+	CHECK(!m.stock && !m.own);
+}
+
 int main(void)
 {
+	test_stock();
+	test_own();
 	test_session();
 	test_blocks();
 	test_zone_list();
