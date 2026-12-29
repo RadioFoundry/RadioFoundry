@@ -399,6 +399,12 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   page 2's LC and of a tap field is repeated until two reads in a row agree, at most four reads; a read that never
   settles counts as page 2 unchanged. A capture that never settles is taken from the next read that does, before
   page 2 is compared with it: a torn capture let the last call's LC through as a new one.
+- **Return to the voice header's LC.** After a new embedded voice LC, a settled page 2 read at F can restore the
+  header's LC on its original slot. F must pass its CRC check. The slot must still be open, numbered and unchanged,
+  with no live call on the other slot. The full header must have passed its parity check without correction. The call
+  stack can repair a damaged header, so its raw bytes alone cannot establish the original LC.
+  This lets a talkgroup resume without a second header. It also lets an intervening normal LC cancel a pending
+  emergency indication. A late-entry capture, a failed read or a terminator cannot establish the original LC.
 - **Burst E's tap field can lose bits** (HR_C6000, bench). In some superframes of a call whose other fragments read
   right every time, E's last embedded bits came with bits cleared, at the same delay after the tick as every other
   read. E holds only the LC's Hamming parity (ETSI TS 102 361-1 B.2.1: the matrix is sent by column, E has columns

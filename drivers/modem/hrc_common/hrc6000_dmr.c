@@ -577,6 +577,7 @@ static void tap_look(hrc6000_dmr_t *e)
 	e->tap_seen = false;
 	e->tap_two = false;
 	e->p2_tap_ok = tap_none(e);
+	e->header_ts = 0;
 	e->lc_given = false;
 	e->look_ts = 0;
 	e->lc_kept = false;
@@ -1242,12 +1243,13 @@ static bool p2_read(hrc6000_dmr_t *e, uint8_t reg, uint8_t *buf, uint8_t n)
 static void cap_settled(hrc6000_dmr_t *e, const uint8_t lc[9])
 {
 	memcpy(e->stale_lc, lc, sizeof(e->stale_lc));
+	e->header_ts = 0;
 	e->cap_pending = false;
 	e->st.lc_cap_src = lc_src(lc);
 }
 
-// Page 2 into lc; true when it differs from the capture
-static bool lc_read(hrc6000_dmr_t *e, uint8_t lc[9])
+// A settled read that differs from the capture, or a return to the original header after another talker.
+static bool lc_read(hrc6000_dmr_t *e, uint8_t lc[9], const uint8_t *active)
 {
 	if (!p2_read(e, 0x00, lc, 9)) {
 		memcpy(lc, e->stale_lc, 9);	// unsettled: taken as unchanged this time
@@ -1257,7 +1259,7 @@ static bool lc_read(hrc6000_dmr_t *e, uint8_t lc[9])
 		cap_settled(e, lc);
 		return false;
 	}
-	return memcmp(lc, e->stale_lc, 9) != 0;
+	return memcmp(lc, e->stale_lc, 9) != 0 || (active != NULL && memcmp(lc, active, 9) != 0);
 }
 
 static bool lc_fresh(const hrc6000_dmr_t *e)
@@ -1663,6 +1665,20 @@ static dmr_emb_result_t tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9]
 	return DMR_EMB_LC;
 }
 
+// The call stack can repair a header after the chip has checked it. Only reuse its raw group if the
+// three parity bytes agree with that exact copy, with or without the voice header mask.
+static bool header_intact(const dmr_burst_t *b)
+{
+	if (b->len != DMR_LC_FULL_BYTES || !dmr_lc_is_voice(b->lc))
+		return false;
+	uint8_t parity[3];
+	dmr_rs129_parity(b->lc, parity);
+	const uint8_t *received = b->payload + DMR_LC_BYTES;
+	uint8_t mask = parity[0] ^ received[0];
+	return (mask == DMR_RS_MASK_VOICE_HEADER || mask == 0) &&
+	       (parity[1] ^ received[1]) == mask && (parity[2] ^ received[2]) == mask;
+}
+
 // Deliver a burst taken: reception bookkeeping, slot number, counters, the event. tick: the tick of its report (the
 // slot that ended at tick - 1 ... the report is for the slot that just ended)
 static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst_t *nb, uint32_t tick, bool in_step,
@@ -1805,7 +1821,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			e->f_crc_bad = true;
 			e->f_whole = false;
 		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
-			bool changed = lc_read(e, b->lc);
+			// After a talker change without a header, page 2 can change back to the header's LC.
+			// Only on its own open slot. A capture from before a late entry can still be stale.
+			bool named = !two && (ts == 1 || ts == 2) && ts == e->header_ts && !e->slot_lc_moved &&
+				     slot_lc_open(e, ts - 1);
+			bool changed = lc_read(e, b->lc, named ? e->slot_lc[ts - 1].lc : NULL);
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
 			b->lc_valid = s->crc_ok && (changed || counted) && mine;
 			e->st.lc_other_slot += s->crc_ok && (changed || counted) && !mine;
@@ -1823,7 +1843,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			// No LC yet: the last superframe's may have reached page 2 only after its F was read. Unchanged, it is
 			// this call's own once a whole superframe of this reception closed with a good F: the same talker
 			// again (HIL 2026-11-14: held back to the second F, a late entry played 8 bursts instead of 12)
-			bool changed = lc_read(e, b->lc);
+			bool changed = lc_read(e, b->lc, NULL);
 			bool mine = !unnamed && lc_slot_ok(e, ts, b->lc, false);
 			bool same = counted && (two || e->f_whole);
 			b->lc_valid = (changed || same) && !e->f_crc_bad && mine;
@@ -1866,6 +1886,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				lc_note(e, 'H', memcmp(b->lc, e->stale_lc, sizeof(b->lc)) != 0 ? 'n' : 's', lc_src(b->lc));
 			}
 			memcpy(e->stale_lc, b->lc, sizeof(e->stale_lc));
+			e->header_ts = s->kind == DMR_BURST_VOICE_LC_HEADER && header_intact(b) ? b->ts : 0;
 			e->cap_pending = false;
 			e->voice_since_start = STALE_LC_VOICE + 1u;
 			e->p2_count_ok |= s->kind == DMR_BURST_VOICE_LC_HEADER;
@@ -2135,7 +2156,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		e->st.rx_dup_repeat++;
 		if (voice && s.voice_index == 5 && !e->lc_given) {
 			uint8_t lc[9];
-			(void)lc_read(e, lc);
+			(void)lc_read(e, lc, NULL);
 			lc_look_again(e, 'f', lc, &e->st.lc_rep_new);	// the burst's own report, after the EMB one
 		}
 		return cc_real;

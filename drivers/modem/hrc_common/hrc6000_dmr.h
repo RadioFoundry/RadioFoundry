@@ -312,6 +312,7 @@ typedef struct {
 	// The LC look (modem-hrc6000.md 5.2): from a capture of page 2 until a voice LC is handed over. One opens at a
 	// reception's start and again when the stack ends its call (rx_call_ended)
 	uint8_t stale_lc[9];	// the capture (a header's or terminator's LC replaces it)
+	int8_t header_ts;	// slot of the intact voice header saved in stale_lc, 0 otherwise
 	bool cap_pending;	// ... page 2 was being rewritten at the capture: the next settled read is the capture
 	uint8_t voice_since_start;	// voice bursts since the capture
 	uint32_t cap_tick;	// tick of the capture
