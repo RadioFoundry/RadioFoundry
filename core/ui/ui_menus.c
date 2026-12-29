@@ -6871,7 +6871,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_QUICK_NINE };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7190,6 +7190,9 @@ static const set_item_t s_display[] = {
 #if CONFIG_DMR
 	TOGGLE(TRN(SET_LABEL_TG_NAME_FIRST, "Talkgroup name first"), "talk line label TG number Home",
 		UI_SET_LABEL_FIRST),
+#endif
+#ifdef MD380_FIXED_QUICK
+	ACTION(TRN(SET_LABEL_QUICK_NINE, "Quick Tile 9"), "scan vox shortcut", SA_QUICK_NINE),
 #endif
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
@@ -8098,6 +8101,57 @@ static const ui_scr_def_t quick_scan_stop_screen = {
 };
 #endif
 
+#ifdef MD380_FIXED_QUICK
+static const tr_id_t quick_nine_names[] = {
+	[UI_QUICK_NINE_SCAN] = TRN(WORD_SCAN, "Scan"),
+	[UI_QUICK_NINE_VOX] = TRX(WORD_VOX, "VOX"),
+	[UI_QUICK_NINE_BRIGHTNESS] = TRN(SET_LABEL_BRIGHTNESS, "Brightness"),
+};
+
+static uint16_t quick_nine_count(void)
+{
+	return CONFIG_VOX && (feats() & UI_FEAT_VOX) ? 3 : 2;
+}
+
+static uint16_t quick_nine_choice(uint16_t row)
+{
+	return quick_nine_count() == 2 && row != 0 ? UI_QUICK_NINE_BRIGHTNESS : row;
+}
+
+static void quick_nine_enter(void)
+{
+	int32_t choice = ui_svc_setting_get(UI_SET_QUICK_NINE);
+	for (uint16_t row = 0; row < quick_nine_count(); row++) {
+		if (quick_nine_choice(row) == choice) {
+			ui_frame()->focus = row;
+			break;
+		}
+	}
+}
+
+static void quick_nine_item(uint16_t row, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, tr(quick_nine_names[quick_nine_choice(row)]));
+}
+
+static void quick_nine_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	if (!ui_svc_setting_set(UI_SET_QUICK_NINE, quick_nine_choice(row))) {
+		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+		return;
+	}
+	ui_pop();
+}
+
+static const ui_scr_def_t quick_nine_screen = {
+	.name = "quick-tile-9", .flags = SF_LIST, .prefix = TRN(SET_LABEL_QUICK_NINE, "Quick Tile 9"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.enter = quick_nine_enter, .count = quick_nine_count, .item = quick_nine_item,
+	.select = quick_nine_select,
+};
+#endif
+
 static void group_select(uint16_t i, bool hold)
 {
 	const set_item_t *s = set_item_at(i);
@@ -8166,6 +8220,9 @@ static void group_select(uint16_t i, bool hold)
 #endif
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
+#ifdef MD380_FIXED_QUICK
+		case SA_QUICK_NINE: ui_push(SCR_QUICK_NINE, 0); break;
+#endif
 #if UI_BT
 		case SA_BLUETOOTH: ui_push(SCR_BT, 0); break;
 #endif
@@ -8720,6 +8777,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_UI_SETTINGS
 #if CONFIG_SCAN
 	[SCR_QUICK_SCAN_STOP] = &quick_scan_stop_screen,
+#endif
+#ifdef MD380_FIXED_QUICK
+	[SCR_QUICK_NINE] = &quick_nine_screen,
 #endif
 #endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,

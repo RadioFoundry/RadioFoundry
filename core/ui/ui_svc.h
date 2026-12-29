@@ -531,8 +531,12 @@ typedef enum {
 	// position_cfg_t.fix_alt_m). Satellite passes need it
 	UI_SET_POS_FIXED_ALT,
 	UI_SET_SCAN_STOP,	// RADIO_SCAN_STOP_*
+	UI_SET_QUICK_NINE,
 	UI_SET_COUNT
 } ui_setting_t;
+
+// Stored Quick tile 9 choices. Zero preserves Scan for existing settings.
+enum { UI_QUICK_NINE_SCAN, UI_QUICK_NINE_VOX, UI_QUICK_NINE_BRIGHTNESS };
 
 // The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
 #define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))

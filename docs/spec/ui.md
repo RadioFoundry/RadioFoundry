@@ -809,7 +809,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   no green, which would hide the RX pill. Gallery: `home_dmr*`, `home_plain`, `channels*` (section 7).
 - On the fixed Quick grid, tile 2 is Dual Watch in memory and Mode in VFO. Tile 3 holds the receive control.
   Memory tile 7 is Talkaround and is enabled when the channel supports a split.
-  VFO tile 7 sets the TX frequency.
+  VFO tile 7 sets the TX frequency. Tile 9 defaults to Scan. Hold 9 in Quick or open Settings > Display > Quick Tile 9
+  to choose Scan, VOX, or Brightness. The choice is global. VOX is offered in builds with VOX, and a saved VOX choice
+  shows Scan outside FM. An active zone or VFO scan keeps Scan accessible on tile 9 until it stops.
 - The VFO has a mode of its own (`dmr-voice.md` 2.1). The Mode tile (tile 4 in the VFO only) switches it FM / DMR ("VFO: DMR", no "for now": it is kept), and in a build with only one VFO kind the tile is dimmed ("VFO: one mode in this build"). On a channel tile 4 is "To VFO" (`dmr-voice.md` 2.2): it copies what is in effect on the channel to the VFO and opens it on Home ("Copied to VFO"); a channel the VFO can't hold is refused with a toast. A channel has no temporary mode change any more. In DMR the quick menu is the DMR one: Timeslot, Color and Talk to change the VFO's own settings, with no dot on Home. The talk target picker lists the VFO's current target first ("Current"); both OK and hold OK keep the target for the VFO.
 - The privacy key types are named by key size with the key's range, "8-bit (1-255)" and "16-bit (0-65535)"; where the
   range doesn't fit beside the row's label it drops out ("16-bit"), so the label stays whole. The key is typed in

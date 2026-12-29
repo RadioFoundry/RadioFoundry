@@ -1726,13 +1726,15 @@ static void quick_activate(int tile)
 	case QT_MONITOR:
 		quick_monitor(kind);
 		break;
-	case QT_VOX:
-		if (ui_svc_vox(!view->vox_on))
-			ui_toast(view->vox_on ? TR(QUICK_TOAST_VOX_OFF, "VOX off") :
-				TR(QUICK_TOAST_VOX_ON, "VOX on: speak to transmit"));
+	case QT_VOX: {
+		bool on = !view->vox_on;
+		if (ui_svc_vox(on))
+			ui_toast(on ? TR(QUICK_TOAST_VOX_ON, "VOX on: speak to transmit") :
+				TR(QUICK_TOAST_VOX_OFF, "VOX off"));
 		else
 			quick_unavailable(kind);
 		break;
+	}
 	case QT_SWEEP:
 		ui_scan_toggle();
 		break;
@@ -1839,6 +1841,13 @@ bool ui_quick_key(const input_event_t *ev)
 		dirty = true;
 		return true;
 	}
+#if defined(MD380_FIXED_QUICK) && CONFIG_UI_SETTINGS
+	if (d == 9 && ev->gesture == GESTURE_LONG && !ui_st.quick_edit) {
+		ui_st.quick_focus = 8;
+		ui_push(SCR_QUICK_NINE, 0);
+		return true;
+	}
+#endif
 	if (d >= 0 && (press || ev->gesture == GESTURE_LONG)) {
 #ifdef MD380_FIXED_QUICK
 		if (ui_st.quick_edit && quick_air_kind(kind)) {

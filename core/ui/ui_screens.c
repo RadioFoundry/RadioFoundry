@@ -6,6 +6,7 @@
 #include "board.h"
 #include "ui_screens.h"
 #include "fmt.h"
+#include "radio/scan.h"
 #include "i18n.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -4022,6 +4023,16 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 	if (pos < 0 || pos >= UI_QUICK_TILES)
 		return QT_POWER;
 #ifdef MD380_FIXED_QUICK
+#if CONFIG_UI_SETTINGS
+	if (pos == 8 && v->scan != SCAN_ZONE && v->scan != SCAN_VFO) {
+		int32_t choice = ui_svc_setting_get(UI_SET_QUICK_NINE);
+		if (choice == UI_QUICK_NINE_BRIGHTNESS)
+			return QT_BRIGHTNESS;
+		if (choice == UI_QUICK_NINE_VOX && CONFIG_VOX && v->ch.mode == RADIO_MODE_FM &&
+		    (ui_svc_features() & UI_FEAT_VOX))
+			return QT_VOX;
+	}
+#endif
 	static const uint8_t fixed_fm[UI_QUICK_TILES] = {
 		QT_POWER, QT_SCAN, QT_MONITOR, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
 	};

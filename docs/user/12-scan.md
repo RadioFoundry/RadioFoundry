@@ -12,6 +12,10 @@ Which radios have scan and dual watch verified is in the [Radio reference](23-ra
 | A side key set to **Scan** (Settings > Keys) | The same key again |
 | **Quick**, **9** on the MD-380, MD-390, and RT3 | The same tile again |
 
+On the fixed Quick grid, tile **9** defaults to Scan. Hold **9** in Quick or open
+**Settings > Display > Quick Tile 9** to choose Scan, VOX, or Brightness. VOX is available in builds with VOX.
+A VOX assignment falls back to Scan outside FM. During an active scan, tile 9 shows Scan so you can stop it.
+
 With the **Scan** tile focused, press **#** to open **Scan Stop**. Choose **Scan Position** or **Last Hit**.
 On radios with a physical channel-position selector, **Knob Position** is also available in memory and VFO.
 The choice is shared with the Scan Stop setting. Selecting **Knob Position** in VFO saves it for memory scans

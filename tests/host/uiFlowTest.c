@@ -3025,6 +3025,18 @@ static int test_md380_quick(void)
 	};
 	static const uint8_t digital_modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
 	static const flow_t fixed_flows[] = {
+		{ "Holding 9 opens assignment without starting Scan", "quick", "long:9",
+		  "screen=quick-tile-9 focus=Scan count=3 scanning=0", 1, false },
+		{ "Display settings opens the same assignment picker", "ok 7 2 up up", "ok",
+		  "screen=quick-tile-9 focus=Scan", 1, false },
+		{ "Assign VOX and activate it on FM", "dlmode:fm quick long:9 down ok", "9",
+		  "screen=quick shows=VOX toast=VOX_on scanning=0", 1, false },
+		{ "VOX assignment falls back to Scan on DMR", "quick long:9 down ok back dlmode:dmr quick", "9",
+		  "screen=quick scanning=1", 1, false },
+		{ "Active scanning keeps its stop control after reassigning tile 9", "quick 9 long:9 down down ok", "9",
+		  "screen=quick toast=Scan_stopped scanning=0", 1, false },
+		{ "Assign Brightness and open its editor", "quick long:9 down down ok", "9",
+		  "screen=quick shows=Bright scanning=0", 1, false },
 		{ "VFO mode opens from tile 2", "ok 4 up ok quick", "2",
 		  "screen=quick mode=dmr", 1, false },
 		{ "P25 VFO edit TX NAC uses decimal input", "ok 4 up ok dlmode:p25 quick",
