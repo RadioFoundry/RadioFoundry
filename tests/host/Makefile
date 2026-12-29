@@ -2636,7 +2636,7 @@ run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
 
-# The script that records what each test reads
+# The script that records what each test reads (cc_deps.sh), on a small program
 run: run-cc-deps
 run-cc-deps:
 	./cc_deps_check.sh $(wordlist 2,$(words $(CC)),$(CC))
@@ -2644,3 +2644,5 @@ run-cc-deps:
 
 # The sources and headers each built test read (cc_deps.sh). Last, so TESTS is complete
 -include $(wildcard $(TESTS:%=out/deps/%.d))
+# A binary without a record is from an older checkout or another branch: build it again
+$(filter-out $(patsubst out/deps/%.d,%,$(wildcard out/deps/*.d)),$(TESTS)): FORCE

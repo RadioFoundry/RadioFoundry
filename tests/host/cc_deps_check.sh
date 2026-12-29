@@ -6,13 +6,13 @@
 #
 #   cc_deps_check.sh COMPILER...
 set -eu
-script=$(cd "$(dirname "$0")" && pwd)/cc_deps.sh
-dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+dir=$(mktemp -d "${TMPDIR:-/tmp}/cc_deps.XXXXXX"); trap 'rm -rf "$dir"' EXIT
+cp "$(dirname "$0")/cc_deps.sh" "$dir"
 cd "$dir"
 unset MAKEFLAGS MFLAGS MAKELEVEL || true
 
 cat > Makefile <<EOF
-override CC := $script ${*:-cc}
+override CC := ./cc_deps.sh ${*:-cc}
 prog: main.c
 	@echo x >> builds
 	@\$(CC) '-DTEXT="a b"' -o \$@ main.c part.c
@@ -43,5 +43,7 @@ step "header still broken" fails 1
 cp -p saved.h value.h; step "header repaired" ok 1
 age; mv value.h moved.h; sed 's/value\.h/moved.h/' part.c > part.new; mv part.new part.c; step "header renamed" ok 1
 age; step "nothing changed after that" ok 0
+age; mv part.c moved.c; sed 's/part\.c/moved.c/' Makefile > Makefile.new; mv Makefile.new Makefile; echo >> moved.c
+step "source renamed" ok 1
 ./prog
 echo "# PASSED cc_deps"

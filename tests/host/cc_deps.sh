@@ -18,14 +18,14 @@ record() {
 	done
 	dep=out/deps/$name
 	mkdir -p out/deps
+	: > "$dep.in"	# before the files are read, so an edit during the scan or the compile is newer
 	"$@" -w -MM -MP -MT "$dep.in" > "$dep.tmp"
 	# -MP lets a header go away without stopping make; the same for the sources
 	for arg in "$@"; do
 		case $arg in *.c) echo "$arg:" ;; esac
 	done >> "$dep.tmp"
 	printf '%s: %s\n%s:\n\t@touch $@\n' "$name" "$dep.in" "$dep.in" >> "$dep.tmp"
-	: > "$dep.in"	# before the compile, so an edit during it is newer
-	mv "$dep.tmp" "$dep.d"	# only when complete: a failed run keeps the last record, so the test stays out of date
+	mv "$dep.tmp" "$dep.d"	# only when complete: a failed scan keeps the last record
 }
 
 record "$@"
