@@ -3910,8 +3910,8 @@ static bool run_token(char *t, char *err, size_t len)
 	// hunt, other (hunting, another system heard), otherkind (one of another kind: FID 0x06), denyother /
 	// denyotherkind (PTT refused for either), regrefused,
 	// denyreg (PTT refused for it), denyunmapped (PTT: the grant named channel 311, which no row lists), follow,
-	// refused, fallback, back, requesting (PTT held, no answer yet), failbusy / failnoanswer (a call failed after
-	// PTT was let go: the line busy, rang unanswered)
+	// refused, fallback, back, requesting (PTT held, no answer yet), grantwait (the same, not keyed), failbusy /
+	// failnoanswer (a call failed after PTT was let go: the line busy, rang unanswered)
 	if (strcmp(t, "t3state") == 0 && arg != NULL && view.t3.sys != 0) {
 		view.t3.on = true;
 		view.t3.fallback = 0;
@@ -3964,6 +3964,9 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.in_phone = true;
 		} else if (strcmp(arg, "requesting") == 0) {
 			view.t3.requesting = true;
+		} else if (strcmp(arg, "grantwait") == 0) {	// PTT held, the grant not come yet: not keyed
+			view.t3.requesting = true;
+			view.state = RS_IDLE;
 		} else if (strcmp(arg, "refused") == 0) {
 			view.t3.reg = T3_REG_DENIED;
 		} else if (strcmp(arg, "fallback") == 0) {

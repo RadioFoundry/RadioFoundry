@@ -3684,6 +3684,22 @@ static void test_dial(void)
 		frame(&ms);
 	}
 	frames(&ms, T3_REGRANT_MS / 60 + 2);
+	// A talkgroup call's grant first: not the call hung up, which stays to be ended
+	t3_csbk_t tg = grant(T3_OP_TV_GRANT, 895, 1, TG_A, CALLER);
+	rx(&ms, 1, &tg);
+	frames(&ms, 2);
+	CHECK(ms.state == T3_FOLLOW && ms.hang_lost, "a talkgroup call followed meanwhile: hang-up still kept");
+	t3_csbk_t tc = { .lb = true, .op = T3_OP_P_CLEAR };
+	tc.u.clear.lpcn = T3_LPCN_NULL;
+	tc.u.clear.group = true;
+	tc.u.clear.dst = TG_A;
+	tc.u.clear.src = T3_ID_TSI;
+	for (int i = 0; i < 4 && ms.state == T3_FOLLOW; i++) {
+		rx(&ms, 1, &tc);
+		frame(&ms);
+	}
+	CHECK(ms.state == T3_CAMPED, "the talkgroup call over");
+	frames(&ms, T3_REGRANT_MS / 60 + 2);
 	nsent = 0;
 	t3_csbk_t gl = g;
 	gl.u.grant.late_entry = true;
@@ -3695,6 +3711,18 @@ static void test_dial(void)
 	}
 	CHECK(discon && ms.state == T3_CAMPED && !ms.hang_lost, "granted again: hung up, discon %d state %d", discon,
 	      ms.state);
+	frames(&ms, 20);
+	// A new call from the line (its availability check, no ring: OACSU) isn't the one hung up: its grant is kept
+	ms.hang_lost = true;
+	t3_csbk_t oc = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &oc);
+	frames(&ms, 2);
+	t3_csbk_t og = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &og);
+	frames(&ms, 10);
+	CHECK(ms.state == T3_FOLLOW && !ms.hang_lost, "a new call from the line followed, not hung up: state %d",
+	      ms.state);
+	t3_ms_end_call(&ms, T);
 	frames(&ms, 20);
 
 	// The ask for the digits while the request waits for its next try (the TSCC had an earlier one): the digits go
@@ -3770,6 +3798,31 @@ static void test_dial(void)
 	CHECK(line_ans, "a voice call's ask while a status waits: answered, %d sent", nsent);
 	rx(&ms, 1, &cx);
 	t3_csbk_t a2 = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, T3_ID_PABXI);
+	rx(&ms, 1, &a2);
+	frames(&ms, T3_REPEAT_MS / 60 + 20);
+	// Cancelled, then dialed again at once: the cancelled call's late ask, before the new request goes, is neither
+	// the new one's nor a call from the line (no EquipBusy to the gateway)
+	CHECK(t3_ms_request(&ms, T, T3_ID_PABXI, false, false), "a call to PABXI");
+	frames(&ms, 2);
+	nsent = 0;
+	t3_ms_cancel(&ms, T);
+	frames(&ms, 2);
+	rx(&ms, 1, &a2);
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.dial_end_ms != 0, "cancelled");
+	CHECK(t3_ms_request(&ms, T, T3_ID_PABXI, false, false) && ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.tries == 0,
+	      "dialed again, not sent yet");
+	nsent = 0;
+	h.u.ahoy.kind_flag = false;
+	h.u.ahoy.kind = T3_SK_IND_VOICE;
+	rx(&ms, 1, &h);
+	frames(&ms, 2);
+	bool busy_ack = false;
+	for (int i = 0; i < nsent; i++) {
+		busy_ack |= sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.dst == T3_ID_PABXI;
+	}
+	CHECK(!busy_ack, "the cancelled call's late ask: unanswered, %d sent", nsent);
+	t3_ms_cancel(&ms, T);
+	frames(&ms, 2);
 	rx(&ms, 1, &a2);
 	frames(&ms, T3_REPEAT_MS / 60 + 20);
 

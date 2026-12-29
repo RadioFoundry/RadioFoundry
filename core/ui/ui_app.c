@@ -2389,11 +2389,14 @@ void ui_app_key(const input_event_t *ev)
 		ptt_held = ev->gesture == GESTURE_DOWN;	// PTT sends only DOWN and UP (raw edges)
 	if (ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_TONE_BURST)
 		return;		// the input layer already sent these to the radio
-	// While PTT keys the radio the digit keys do nothing: no Find, channel entry or speed dial under the TX screen.
-	// On FM with DTMF the input task gives them (and * and #) to the radio core instead and they never get here
-	// (radio-features.md 3.7). A transmission the radio starts by itself (an APRS beacon) leaves them alone: the user
-	// may be typing a frequency or a filter
-	if (ptt_held && view->state == RS_TX && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9)
+	// While PTT is held the keypad (digits, * and #) does nothing: no Find, channel entry, speed dial, Quick settings
+	// or call back under the TX screen. From the press, not once keyed: a DMR slot or a trunked grant takes a while.
+	// On FM with DTMF the input task gives them to the radio core instead and they never get here (radio-features.md
+	// 3.7). A refused PTT leaves them alone, and so does a transmission the radio starts by itself (an APRS beacon):
+	// the user may be typing a frequency or a filter
+	bool keypad = (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) || ev->action == ACT_QUICK ||
+		      ev->action == ACT_CONTEXT;
+	if (ptt_held && view->state != RS_TX_DENIED && keypad)
 		return;
 	// A/B in dual watch retunes both receivers: its beep goes after the switch (the radio task takes requests in
 	// order), as a retune inside a beep can let the receiver's noise through the speaker

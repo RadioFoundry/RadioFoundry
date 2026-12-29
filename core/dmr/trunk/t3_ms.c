@@ -674,19 +674,19 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	const bool back = answered && !ms->ax.answering && ms->cleared_ms != 0 && ms->cleared.phone &&
 			  !since(now, ms->cleared_ms, T3_CALL_MAX_MS);
 	const bool moved = follow(ms, now, p, &c, group);
+	// The telephone call hung up during a payload interrupt the radio couldn't come back from, granted again: its
+	// disconnect now. Another call's grant leaves it for later
+	const t3_call_t *fc = &ms->call;
+	const bool hung = ms->hang_lost && fc->phone && !answered &&
+			  t3_ms_gw_aligned(t3_is_phone_gw(fc->src) ? fc->src : fc->dst) == t3_ms_gw_aligned(ms->phone.gw);
 	phone_number(ms, back || moved);
+	if (hung) {
+		ms->hang_lost = false;
+		t3_ms_end_call(ms, now);
+	}
 #else
 	(void)follow(ms, now, p, &c, group);
 #endif
-	if (ms->hang_lost) {
-		// The call hung up during a payload interrupt the radio couldn't come back from: its disconnect now
-		const t3_call_t *l = &ms->cleared;
-		ms->hang_lost = false;
-		if (ms->call.dst == l->dst && ms->call.src == l->src && ms->call.group == l->group &&
-		    !since(now, ms->cleared_ms, T3_CALL_MAX_MS)) {
-			t3_ms_end_call(ms, now);
-		}
-	}
 	if (answered || (ms->call.ours && ms->ax.state != T3_AX_IDLE &&
 	    (ms->call.data ? ms->ax.svc == T3_SVC_PDATA : is_voice(ms->ax.svc)))) {
 		finish(ms, now, T3_RES_GRANTED);
@@ -890,6 +890,7 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && !ms->ax.rejecting && r != T3_RES_GRANTED &&
 	    (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA || svc == T3_SVC_CANCEL)) {
 		ms->dial_end_ms = now | 1u;
+		ms->dial_end_kind = ms->dial_kind;
 	}
 #endif
 	ms->ax.state = T3_AX_IDLE;
@@ -906,9 +907,12 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 			if (hang_up) {
 				t3_ms_end_call(ms, now);
 			}
-		} else {
-			ms->hang_lost = hang_up;	// the TS still has the call: ended when it grants it again (on_grant)
 		}
+#if CONFIG_DMR_TRUNK_GW
+		else if (hang_up && ms->cleared.phone) {
+			ms->hang_lost = true;	// the site keeps a telephone call: ended when it grants it again (on_grant)
+		}
+#endif
 	}
 	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
 	if (svc == T3_SVC_REGISTER) {
@@ -988,6 +992,9 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	}
 	if (t3_dial_gw(dst) && svc != T3_SVC_CANCEL) {
 		ms->dial_kind = ask_kind(svc);	// a cancel keeps the kind of the request it cancels
+	}
+	if (is_voice(svc) || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA) {
+		ms->hang_lost = false;	// a call of the user's: what the site grants next may be it
 	}
 #endif
 }
@@ -1487,6 +1494,11 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 		return true;
 	}
 #endif
+#if CONFIG_DMR_TRUNK_GW
+	if (t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.state == T3_AX_IDLE) {
+		ms->hang_lost = false;	// a new call from the line: the call hung up is over, and its grant is this one's
+	}
+#endif
 	// The ask names the call's service with Service_Kind_Flag 0 (tables 6.41, 6.54); a page (flag 1: a call from
 	// the line), a cancel or another service from the gateway isn't one
 	if (h->kind_flag || (h->kind != T3_SK_IND_VOICE && h->kind != T3_SK_IND_UDT && h->kind != T3_SK_IND_DATA)) {
@@ -1494,11 +1506,13 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	}
 #if CONFIG_DMR_TRUNK_GW
 	// Its ask for our call's digits after that call ended (cancelled, timed out): late, not a call from the line, and
-	// nothing more to answer; also while that call is being cancelled (dial_end_ms is cleared once T3_REPEAT_MS on)
-	// That call's own service only: another (a voice call from the line after a cancelled text) is the line's
-	bool late = ms->ax.state == T3_AX_IDLE ? ms->dial_end_ms != 0 : ms->ax.svc == T3_SVC_CANCEL;
-	if (late && h->kind == ms->dial_kind && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) &&
-	    ms->ax.dst == h->src && !ms->ax.answering) {
+	// nothing more to answer; also while that call is being cancelled, and while the next request isn't sent yet (an
+	// ask then can't be for it). dial_end_ms is cleared once T3_REPEAT_MS on. That call's own service only: another
+	// (a voice call from the line after a cancelled text) is the line's
+	bool unsent = ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries == 0;
+	bool late = (ms->dial_end_ms != 0 && (ms->ax.state == T3_AX_IDLE || unsent) && h->kind == ms->dial_end_kind) ||
+		    (ms->ax.state != T3_AX_IDLE && ms->ax.svc == T3_SVC_CANCEL && h->kind == ms->dial_kind);
+	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.dst == h->src && !ms->ax.answering) {
 		return true;
 	}
 #endif
