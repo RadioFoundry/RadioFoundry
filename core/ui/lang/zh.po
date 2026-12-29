@@ -1066,8 +1066,8 @@ msgstr "信标关"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_DMR_ON_CHANNEL"
-msgid "DMR sends on the channel"
-msgstr "DMR 在当前信道发送"
+msgid "Set by the channel"
+msgstr "由信道设定"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"

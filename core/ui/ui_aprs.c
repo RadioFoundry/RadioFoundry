@@ -92,21 +92,25 @@ static bool dmr_only(const aprs_cfg_t *c)
 	return via_of(c) == APRS_VIA_DMR;
 }
 
-// The selected channel, where a DMR position goes out; NULL when it isn't a DMR channel (the position waits for one)
-static const channel_t *dmr_channel(void)
+// The selected channel's view (ui_view: the selected one in dual watch), where a DMR position goes out; NULL when no
+// position can go out there (not DMR, receive only, hotspot): the position waits for one
+static const radio_view_t *dmr_channel(void)
 {
 	const radio_view_t *rv = ui_view();
-	return rv != NULL && rv->ch.mode == RADIO_MODE_DMR ? &rv->ch : NULL;
+	return rv != NULL && rv->ch.mode == RADIO_MODE_DMR && !rv->ch.rx_only && !rv->hotspot ? rv : NULL;
 }
 
-// Its frequency, color code and slot, as PTT would key them: "439.5000 CC1 TS2"
-static void sb_dmr_channel(sbuf_t *b, const channel_t *ch)
+// Its frequency, color code and slot, as PTT would key them (a timeslot chosen for now or a contact's override
+// included): "439.500 CC1 TS2"
+static void sb_dmr_channel(sbuf_t *b, const radio_view_t *rv)
 {
-	sb_freq(b, ch->tx_hz);
+	sb_freq(b, rv->ch.tx_hz);
+#if CONFIG_DMR
 	sb_str(b, " CC");
-	sb_u32(b, ch->color_code, 1);
+	sb_u32(b, rv->dmr.cc, 1);
 	sb_str(b, " TS");
-	sb_u32(b, ch->timeslot, 1);
+	sb_u32(b, rv->dmr.ts != 0 ? rv->dmr.ts : (rv->ch.timeslot == 2 ? 2u : 1u), 1);
+#endif
 }
 
 static const uint16_t intervals[] = { 0, 60, 120, 300, 600, 1800 };
@@ -170,10 +174,10 @@ static const char *aprs_body(void)
 		sb_chr(&b, '\n');
 	}
 	if (via != APRS_VIA_RF) {	// where over DMR: the channel the radio is on (the network names the station)
-		const channel_t *ch = dmr_channel();
-		if (ch != NULL) {
+		const radio_view_t *rv = dmr_channel();
+		if (rv != NULL) {
 			sb_str(&b, "DMR ");
-			sb_dmr_channel(&b, ch);
+			sb_dmr_channel(&b, rv);
 		} else {
 			sb_str(&b, "DMR: ");
 			sb_str(&b, TR(APRS_WHY_NO_DMR_CHANNEL, "Go to a DMR channel to send."));
@@ -409,7 +413,7 @@ static void aprs_select(uint16_t i, bool hold)
 			return;
 		}
 		if (dmr_only(&c)) {
-			ui_toast(TR(APRS_TOAST_DMR_ON_CHANNEL, "DMR sends on the channel"));
+			ui_toast(TR(APRS_TOAST_DMR_ON_CHANNEL, "Set by the channel"));
 			return;
 		}
 		if (c.region + 1u == APRS_REGION_CUSTOM) {
@@ -424,7 +428,7 @@ static void aprs_select(uint16_t i, bool hold)
 			return;
 		}
 		if (dmr_only(&c)) {
-			ui_toast(TR(APRS_TOAST_DMR_ON_CHANNEL, "DMR sends on the channel"));
+			ui_toast(TR(APRS_TOAST_DMR_ON_CHANNEL, "Set by the channel"));
 			return;
 		}
 		c.power = (uint8_t)((c.power + 1u) % (board.power_count + 1u));	// as the channel, then each level

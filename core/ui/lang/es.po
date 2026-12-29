@@ -1064,8 +1064,8 @@ msgstr "Balizas off"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_DMR_ON_CHANNEL"
-msgid "DMR sends on the channel"
-msgstr "DMR envía en el canal"
+msgid "Set by the channel"
+msgstr "Lo fija el canal"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"

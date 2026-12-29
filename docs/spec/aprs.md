@@ -441,12 +441,13 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
 Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
 frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. When positions go
 over DMR (Send via DMR or Both, or a build without the AX.25 half) it shows the selected channel they go out on
-(`ui_view()`, the selected one in dual watch): "DMR 444.500 CC1 TS1", its TX frequency, color code and slot; on a
-channel that isn't DMR, "DMR: Go to a DMR channel to send.". With Send via DMR the RF line (callsign, APRS frequency,
-why RF is blocked) is left out, Frequency and Power read "Channel", dimmed, and OK on them toasts "DMR sends on the
-channel" and changes nothing; Path and SSID are dimmed and don't step. The stored frequency still sets where APRS is
-received. Rows: Send
-position now, Automatic beacons, Frequency (region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand
+(`ui_view()`, the selected one in dual watch): "DMR 438.750 CC1 TS1", its TX frequency, color code and slot; on a
+channel that isn't DMR, is receive only, or in hotspot mode, "DMR: Go to a DMR channel to send.". The color code and
+slot are the ones PTT keys (`dmr.cc`, `dmr.ts`: a timeslot chosen for now or a contact's override included). With Send
+via DMR the RF line (callsign, APRS frequency, why RF is blocked) is left out, Frequency and Power read "Channel",
+dimmed, and OK on them toasts "Set by the channel" and changes nothing; Path and SSID are dimmed and don't step. The
+stored frequency still sets where APRS is received. Rows: Send position now, Automatic beacons, Frequency (region: N
+America 144.390, Europe 144.800, Australia 145.175, New Zealand
 144.575, Japan 144.660, China 144.640, Custom; OK steps to the next. The step after China opens a frequency entry
 on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive bands) in a buffer of its own (quick
 settings can open over the page, and Split types into the VFO's), and the hint "0-9 type  OK set  Back": OK sets the
