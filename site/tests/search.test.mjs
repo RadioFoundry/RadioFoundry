@@ -38,20 +38,20 @@ globalThis.document = {
 	querySelector: () => null,
 	documentElement: { lang: "en" },
 };
-const { createSearch, excerptParts, initSearch } = await import("../static/js/search.js");
+const { createSearch, excerptParts, initSearch, loadPagefind } = await import("../static/js/search.js");
 
 // a result of Pagefind's; sections: [title, matches]
 const hit = (id, ...sections) => ({ id, data: async () => ({ url: `/${id}`, meta: { title: id }, excerpt: "page",
 	sub_results: sections.map(([title, n]) => ({ title, url: `/${id}#${title}`, excerpt: `<mark>${title}</mark>`, locations: Array(n).fill(0) })) }) });
 // as Pagefind does, a page's record is one object, rewritten by each search's data(). A result's found is the word it
-// matched, users the pages for users (search.py), score by place unless it has one
+// matched, section its page's (search.py), score by place unless it has one
 const finder = (answers, records = {}) => ({ search: async (q, { filters } = {}) => ({ results: (answers[q] ?? [])
-	.map((r, i) => ({ id: r.id, score: r.score ?? 1 - i / 1000, users: r.users,
+	.map((r, i) => ({ id: r.id, score: r.score ?? 1 - i / 1000, section: r.section ?? "spec",
 		data: async () => Object.assign(records[r.id] ??= {}, { content: `The ${r.found ?? q}`, locations: [1] }, await r.data()) }))
-	.filter((r) => !filters || r.users) }) });
+	.filter((r) => !filters || filters.section.any.includes(r.section)) }) });
 // every row of a query
-async function all(search, query) {
-	const next = await search(query), rows = [];
+async function all(search, query, section) {
+	const next = await search(query, section), rows = [];
 	for (let got = { more: true }; got.more;) rows.push(...(got = await next()).rows);
 	return rows;
 }
@@ -64,12 +64,12 @@ test("pages with the words as typed come first, in Pagefind's order", async () =
 });
 
 test("a page for users counts double, and one with the query in a heading comes before the others it loads with", async () => {
-	const search = createSearch(finder({ scan: [{ ...hit("spec", ["Registers", 1]), score: 9 }, { ...hit("weak", ["Other", 1]), score: 2, users: true },
-		{ ...hit("manual", ["Other", 1]), score: 5, users: true }, { ...hit("deep", ["Scan lists", 1]), score: 1 }] }));
+	const search = createSearch(finder({ scan: [{ ...hit("spec", ["Registers", 1]), score: 9 }, { ...hit("weak", ["Other", 1]), score: 2, section: "site" },
+		{ ...hit("manual", ["Other", 1]), score: 5, section: "user" }, { ...hit("deep", ["Scan lists", 1]), score: 1 }] }));
 	assert.deepEqual((await all(search, "scan")).map((r) => r.page), ["deep", "manual", "spec", "weak"]);
 });
 
-test("pages load as they are asked for, and a query without a fitting page stops after ten", async () => {
+test("pages load as they are asked for, and a query without a fitting page stops after thirty", async () => {
 	let loads = 0;
 	const pages = (found) => Array.from({ length: 100 }, (_, i) => ({ id: `p${i}`, found,
 		data: async () => (loads++, hit(`p${i}`, ["S", 1]).data()) }));
@@ -80,7 +80,25 @@ test("pages load as they are asked for, and a query without a fitting page stops
 	assert.equal(loads, 20);	// ten to show, and the next ten to know that there are more
 	loads = 0;
 	assert.deepEqual(await all(search, "bananas"), []);
-	assert.equal(loads, 10);
+	assert.equal(loads, 30);
+});
+
+test("pages that fit are found behind ten that don't", async () => {
+	const pages = ids(25).map((id, i) => ({ ...hit(id, ["S", 1]), found: i < 20 ? "B." : "bananas" }));
+	assert.equal((await all(createSearch(finder({ bananas: pages })), "bananas")).length, 5);
+});
+
+test("a search of one section leaves the others out", async () => {
+	const search = createSearch(finder({ scan: [{ ...hit("spec", ["S", 1]) }, { ...hit("manual", ["S", 1]), section: "user" }, { ...hit("guide", ["S", 1]), section: "dev" }] }));
+	assert.deepEqual((await all(search, "scan", "dev")).map((r) => r.page), ["guide"]);
+	assert.deepEqual((await all(search, "scan", "user")).map((r) => r.page), ["manual"]);
+	assert.equal((await all(search, "scan")).length, 3);
+});
+
+test("a heading counts with or without its accents", async () => {
+	const page = { ...hit("a", ["Otra", 9], ["Batería", 1]), found: "batería" };
+	const search = createSearch(finder({ bateria: [page], batería: [page] }));
+	for (const typed of ["bateria", "batería"]) assert.deepEqual((await all(search, typed)).map((r) => r.section), ["Batería"]);
 });
 
 test("a page found only by a much shorter word, as Pagefind does for a word it doesn't have, is left out", async () => {
@@ -112,6 +130,17 @@ test("quotes typed by the user are searched as typed, not quoted again", async (
 	}
 });
 
+test("a quote that isn't closed, or is only part of the query, is no exact search", async () => {
+	for (const [typed, words] of [['"scan', "scan"], ["“scan", "scan"], ['5" antenna', "5  antenna"], ['"scan list" zone', "scan list  zone"]]) {
+		const asked = new Set();
+		await createSearch({ search: async (q) => (asked.add(q), { results: [] }) })(typed);
+		assert.deepEqual([...asked], [words, `"${words}"`]);
+	}
+	const search = createSearch(finder({ umbrella: [{ ...hit("a", ["S", 1]), found: "um" }] }));
+	assert.deepEqual(await all(search, '"umbrella'), []);
+	assert.deepEqual(await all(search, '"'), []);
+});
+
 test("an excerpt is text with its matches marked, never markup", () => {
 	assert.deepEqual(excerptParts("use &lt;b&gt; &amp;lt; <mark>ARS</mark> now"),
 		[{ text: "use <b> &lt; ", hit: false }, { text: "ARS", hit: true }, { text: " now", hit: false }]);
@@ -120,7 +149,7 @@ test("an excerpt is text with its matches marked, never markup", () => {
 function dialogPage(load) {
 	const open = new El("button"), dialog = new El("dialog"), parts = {};
 	open.disabled = true;
-	for (const [name, tag] of [["input", "input"], ["status", "p"], ["results", "ol"], ["more", "button"], ["close", "button"]]) {
+	for (const [name, tag] of [["input", "input"], ["status", "p"], ["results", "ol"], ["more", "button"], ["close", "button"], ["section", "select"], ["all", "button"]]) {
 		parts[name] = new El(tag);
 		parts[name].className = `search-${name}`;
 	}
@@ -130,7 +159,11 @@ function dialogPage(load) {
 	const submit = () => parts.form.listeners.submit({ preventDefault() {} });
 	return { open, dialog, ...parts, submit, type: (text) => { parts.input.value = text; return submit(); } };
 }
-const key = (p, k) => p.dialog.listeners.keydown({ key: k, preventDefault() {} });
+const key = (p, k) => {
+	let stopped = false;
+	p.dialog.listeners.keydown({ key: k, preventDefault() {}, stopPropagation() { stopped = true; } });
+	return stopped;
+};
 
 test("nothing loads until the dialog opens; an empty query shows the hint", async () => {
 	let loads = 0;
@@ -159,6 +192,7 @@ test("ten results at a time, the arrow keys and Enter", async () => {
 	assert.equal(document.activeElement, p.results.querySelector("a"));
 	key(p, "ArrowUp");
 	assert.equal(document.activeElement, p.input);
+	p.more.focus();
 	await p.more.listeners.click();
 	assert.equal(p.results.children.length, 12);
 	assert.equal(p.status.textContent, "12 pages found");
@@ -167,7 +201,7 @@ test("ten results at a time, the arrow keys and Enter", async () => {
 	p.results.listeners.click({ target: p.results.querySelector("a") });
 	assert.equal(p.dialog.open, false);
 	p.open.listeners.click();
-	key(p, "Escape");
+	assert.ok(key(p, "Escape"));	// the flasher's own Escape doesn't see it
 	assert.equal(p.dialog.open, false);
 });
 
@@ -227,6 +261,94 @@ test("Show more, clicked twice or during a new query, never repeats or mixes res
 	assert.ok(p.more.hidden);
 });
 
+test("typing while Show more loads: its results are dropped, and the focus stays in the field", async () => {
+	const second = held(ids(25).slice(20));
+	const p = dialogPage(async () => finder({ '"x"': [...ids(20).map((id) => hit(id, ["S", 1])), ...second.rows] }));
+	p.open.listeners.click();
+	await p.type("x");
+	p.more.focus();
+	const more = p.more.listeners.click();
+	p.input.focus();
+	p.input.value = "x y";
+	p.input.listeners.input();
+	second.release();
+	await more;
+	assert.equal(document.activeElement, p.input);
+	assert.equal(hrefs(p).length, 10);
+	p.close.listeners.click();
+	await new Promise((r) => setTimeout(r, 300));
+});
+
+test("a click on Show more doesn't take the focus from the field", async () => {
+	const second = held(ids(25).slice(20));
+	const p = dialogPage(async () => finder({ '"x"': [...ids(20).map((id) => hit(id, ["S", 1])), ...second.rows] }));
+	p.open.listeners.click();
+	await p.type("x");
+	p.more.focus();
+	const more = p.more.listeners.click();
+	p.input.focus();
+	second.release();
+	await more;
+	assert.equal(document.activeElement, p.input);
+	assert.equal(hrefs(p).length, 20);
+});
+
+test("an older query's Show more doesn't let a newer one's run twice", async () => {
+	const x = held(ids(25, "x").slice(20)), y = held(ids(45, "y").slice(20));
+	const p = dialogPage(async () => finder({ '"x"': [...ids(20, "x").map((id) => hit(id, ["S", 1])), ...x.rows],
+		'"y"': [...ids(20, "y").map((id) => hit(id, ["S", 1])), ...y.rows] }));
+	p.open.listeners.click();
+	await p.type("x");
+	const clicks = [p.more.listeners.click()];
+	await p.type("y");
+	clicks.push(p.more.listeners.click());
+	x.release();
+	await clicks[0];
+	clicks.push(p.more.listeners.click());
+	y.release();
+	await Promise.all(clicks);
+	assert.equal(hrefs(p).length, 20);
+	assert.equal(new Set(hrefs(p)).size, 20);
+});
+
+test("a section without a match says so and offers all of the site", async () => {
+	const p = dialogPage(async () => finder({ x: [{ ...hit("a", ["S", 1]), section: "spec" }] }));
+	p.open.listeners.click();
+	p.section.value = "user";
+	await p.type("x");
+	assert.equal(p.status.textContent, "No pages found for “x” in this section.");
+	assert.equal(p.all.hidden, false);
+	await p.all.listeners.click();
+	assert.equal(p.section.value, "");
+	assert.deepEqual(hrefs(p), ["/a#S"]);
+	assert.ok(p.all.hidden);
+	p.section.value = "dev";
+	await p.section.listeners.change();
+	assert.deepEqual(hrefs(p), []);
+});
+
+test("nothing found: Enter looks again", async () => {
+	let results = [];
+	const p = dialogPage(async () => ({ search: async () => ({ results }) }));
+	p.open.listeners.click();
+	await p.type("x");
+	assert.match(p.status.textContent, /^No pages found/);
+	results = [hit("a", ["S", 1])];
+	await p.submit();
+	assert.deepEqual(hrefs(p), ["/a#S"]);
+});
+
+test("an index that is out of reach is not \"No pages found\", and Enter tries again", async () => {
+	let up = false;
+	const p = dialogPage(async () => ({ search: async () => ({ results: up ? [hit("a", ["S", 1])] : [] }), reachable: async () => up }));
+	p.open.listeners.click();
+	await p.type("x");
+	assert.match(p.status.textContent, /^The search could not load/);
+	up = true;
+	await p.submit();
+	assert.deepEqual(hrefs(p), ["/a#S"]);
+});
+
 test("Enter, then closed before the answer: stays on the page", async () => {
 	const slow = held(["a"]);
 	const p = dialogPage(async () => finder({ x: slow.rows }));
@@ -281,18 +403,18 @@ const SITE = resolve(process.env.RFOUNDRY_SITE_BUILD || "build/site");
 const have = process.env.RFOUNDRY_SITE_BUILD || existsSync(join(SITE, "pagefind", "pagefind.js"));
 const real = { skip: have ? false : "no built site: python3 site/build.py, or set RFOUNDRY_SITE_BUILD" };
 
-// Pagefind keeps the page's language from its first load: one copy of the module per language
+// through the site's own loader; without a Worker, as here, Pagefind searches in the page
 async function siteSearch(lang) {
 	document.documentElement.lang = lang;
 	document.querySelector = (sel) => (sel === "html" ? { getAttribute: () => lang } : null);
 	globalThis.window ??= globalThis;
 	globalThis.location ??= new URL("http://site/");
-	globalThis.fetch = async (url) => new Response(await readFile(join(SITE, new URL(url, "http://site/").pathname)));
-	const pagefind = await import(`${pathToFileURL(join(SITE, "pagefind", "pagefind.js"))}?${lang}`);
-	await pagefind.options({ basePath: "/pagefind/", baseUrl: "/", noWorker: true });
-	await pagefind.init();
+	document.baseURI = `${pathToFileURL(SITE)}/`;
+	globalThis.fetch = async (url) => new Response(await readFile(fileURLToPath(new URL(url, document.baseURI).href.split("?")[0])));
+	const pagefind = await loadPagefind("");
+	assert.ok(await pagefind.reachable());
 	const search = createSearch(pagefind);
-	return async (query) => (await all(search, query)).map((r) => r.url);
+	return async (query, section) => (await all(search, query, section)).map((r) => r.url.split(pathToFileURL(SITE).pathname).pop());
 }
 
 test("real queries on the built site", real, async (s) => {
@@ -311,6 +433,15 @@ test("real queries on the built site", real, async (s) => {
 	await s.test("the editor's own page for its name, a technical page for a technical word", async () => {
 		assert.equal((await en("codeplug editor"))[0], "/codeplug/index.html");
 		assert.ok((await en("HRC6000")).some((u) => u.startsWith("/docs/spec/modem-hrc6000.html")));
+	});
+	await s.test("one section of the docs", async () => {
+		for (const [section, places] of [["user", /^\/docs\/user\//], ["spec", /^\/docs\/spec\//], ["dev", /^\/docs\/(?!user|spec)/]]) {
+			const urls = await en("radio", section);
+			assert.ok(urls.length > 5 && urls.every((u) => places.test(u)), `${section}: ${urls.join("\n")}`);
+		}
+	});
+	await s.test("the flasher's and the editor's message for a failed load is not in the index", async () => {
+		assert.deepEqual((await en('"did not load"')).filter((u) => !u.startsWith("/docs/")), []);
 	});
 	for (const query of ["zzqqxx", "umbrella", "bicycle"]) {
 		await s.test(`${query}: no match`, async () => assert.deepEqual(await en(query), []));

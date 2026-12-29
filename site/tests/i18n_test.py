@@ -394,7 +394,7 @@ class SecondLanguage(unittest.TestCase):
 					modules(os.path.normpath(os.path.join(os.path.dirname(path), a or b)), seen)
 			return seen
 
-		checked = []
+		checked, pages = [], 0
 		for dirpath, dirs, files in os.walk(self.out):
 			if dirpath == self.out:
 				dirs[:] = [d for d in dirs if d != "es" and d != "static"]
@@ -404,6 +404,7 @@ class SecondLanguage(unittest.TestCase):
 				with open(os.path.join(dirpath, name), encoding="utf-8") as f:
 					html = f.read()
 				page = os.path.relpath(os.path.join(dirpath, name), self.out)
+				pages += 1
 				# site.js is on every page and has no catalog of its own; search.js, on every page too, has its own
 				entries = [e for e in re.findall(r'<script type="module" src="[^"]*static/js/([^"?]+\.js)', html) if e != "site.js"]
 				for ident, own in (("i18n", [e for e in entries if e != "search.js"]), ("search-i18n", [e for e in entries if e == "search.js"])):
@@ -428,7 +429,7 @@ class SecondLanguage(unittest.TestCase):
 							  if any(x.startswith(k) for x in known) and not any(x.startswith(k) for x in strings)}, {}, page)
 					checked.append(ident)
 		self.assertGreaterEqual(checked.count("i18n"), 4, "the codeplug, flash, tools and satellite pages at least")
-		self.assertGreater(checked.count("search-i18n"), checked.count("i18n"), "every page has the search")
+		self.assertEqual(checked.count("search-i18n"), pages, "every page has the search")
 
 	def test_english_docs_marked(self):
 		page = self.read("es/docs/user/02-installing.html")

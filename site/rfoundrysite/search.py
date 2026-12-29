@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""The search index of the docs pages (docs/dev/website.md, Search): Pagefind reads the finished pages and writes
+"""The search index of the site (docs/dev/website.md, Search): Pagefind reads the finished pages and writes
 pagefind/ beside them, which static/js/search.js searches in the visitor's browser.
 
-A page is in the index when its section is in SECTIONS: its body then has data-pagefind-body, and Pagefind leaves out
-every page and every part of a page without it.
+build.py puts attributes() on the element that holds a page's text. Pagefind leaves out every page and every part of a
+page without it.
 """
 import glob
 import gzip
@@ -18,15 +18,17 @@ from . import repo
 
 DIR = "pagefind"
 BODY = "data-pagefind-body"
-FOR_USERS = 'data-pagefind-filter="for:users"'	# search.js lists these pages ahead of equally good technical ones
+# what a search can be limited to (templates/partials/search_dialog.html); search.js puts "user" and "site" first
+SECTIONS = ("user", "dev", "spec", "site")
 # Pagefind's own search boxes, which the site doesn't use
 UNUSED = ("pagefind-ui.*", "pagefind-modular-ui.*", "pagefind-component-ui.*", "pagefind-highlight.js")
 MAGIC = b"pagefind_dcd"		# starts each decompressed file of the index
 
 
-def attributes(for_users):
-	"""The attributes of the element that holds a page's text. for_users: the manual and the site's own pages."""
-	return " %s%s" % (BODY, " " + FOR_USERS if for_users else "")
+def attributes(section):
+	"""The attributes of the element that holds a page's text. section: one of docs.py's, or "site" for a page outside
+	docs/. The docs written for contributors, other than the specifications, are one section: "dev"."""
+	return ' %s data-pagefind-filter="section:%s"' % (BODY, section if section in SECTIONS else "dev")
 
 
 def write(out, pages):
@@ -72,7 +74,8 @@ def engine(out, languages):
 		counts = {code: lang["page_count"] for code, lang in entry.items()}
 		needed = ["pagefind.js", "pagefind-worker.js"]
 		for code, lang in entry.items():
-			needed += ["pagefind.%s.pf_meta" % lang["hash"], "wasm.%s.pagefind" % (lang["wasm"] or "unknown"), "index/%s_*.pf_index" % code]
+			needed += ["pagefind.%s.pf_meta" % lang["hash"], "wasm.%s.pagefind" % (lang["wasm"] or "unknown"), "index/%s_*.pf_index" % code,
+				   "filter/%s_*.pf_filter" % code]
 	except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
 		raise repo.SourceError("can't read the search index, pagefind-entry.json: %r" % e)
 	problems = ["%s/%s is missing" % (DIR, n) for n in needed if not glob.glob(os.path.join(glob.escape(base), n))]
@@ -98,6 +101,8 @@ def check(out, pages):
 			problems.append("%s has no text in the index" % path)
 		if record["meta"].get("title") != title:
 			problems.append("%s has the title %r in the index, not %r" % (path, record["meta"].get("title"), title))
+		if record["filters"].get("section", [None])[0] not in SECTIONS:
+			problems.append("%s has no section in the index" % path)
 		target = os.path.join(out, path)
 		if not os.path.isfile(target):
 			problems.append("%s is in the index but not in the site" % path)

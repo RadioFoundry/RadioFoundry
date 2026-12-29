@@ -276,7 +276,7 @@ class Site:
 		       "og_width": social.W * social.ZOOM, "og_height": social.H * social.ZOOM}
 		ctx["nav"] = self.nav(lang, ctx["home"], nav)
 		ctx["search"] = self.search_dialog(lang)
-		ctx["indexed"] = search.attributes(True) if index else ""
+		ctx["indexed"] = search.attributes("site") if index else ""
 		if index:
 			self.searchable[full] = title
 		self.write(full, self.tpl.render("base", ctx, lang).replace("{{root}}", root).replace("{{home}}", root + prefix))
@@ -921,7 +921,7 @@ class Site:
 				if fallback:	# the default language's text on another language's page: say so to browsers and readers
 					ctx["body"] = '<div lang="%s">%s</div>' % (self.i18n.default, body)
 				# only the text: not the lists of pages and sections beside it
-				ctx["body"] = "<div%s>%s</div>" % (search.attributes(sec == "user"), ctx["body"])
+				ctx["body"] = "<div%s>%s</div>" % (search.attributes(sec), ctx["body"])
 				self.searchable[prefix + p["out"]] = docsmod.plain(self.docs.title_for(p, lang))
 				self.page(lang, p["out"], self.docs.title_for(p, lang), self.tpl.render("doc", ctx, lang), "doc",
 					  nav="docs", index=False)

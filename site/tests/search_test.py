@@ -7,6 +7,7 @@
 """
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,7 +33,7 @@ class Index(unittest.TestCase):
 		self.put("zh/docs/user/a.html", "zh", "按键", "请在电台上编辑扫描列表。")
 		self.put("radios/x.html", "en", "A radio", "Not in the manual.", body="")
 
-	def put(self, path, lang, title, text, body=search.BODY):
+	def put(self, path, lang, title, text, body=search.attributes("user")):
 		path = os.path.join(self.out, path)
 		os.makedirs(os.path.dirname(path), exist_ok=True)
 		with open(path, "w", encoding="utf-8") as f:
@@ -60,12 +61,20 @@ class Index(unittest.TestCase):
 			with open(full, encoding="utf-8") as f:
 				text = f.read()
 			with open(full, "w", encoding="utf-8") as f:
-				f.write(text.replace(search.BODY, ""))
+				f.write(text.replace(search.attributes("user"), ""))
 		self.refused("in the index that should not be, such as radios/x.html")
 
 	def test_page_missing(self):
 		self.pages["docs/user/b.html"] = "Another"
 		self.refused("docs/user/b.html is not in the index")
+
+	def test_page_without_a_section(self):
+		self.put("docs/user/a.html", "en", "Keys &amp; knobs", "Press a key.", body=search.BODY)
+		self.refused("docs/user/a.html has no section in the index")
+
+	def test_sections(self):
+		self.assertEqual([re.search(r"section:(\w+)", search.attributes(s))[1] for s in ("user", "spec", "site", "dev", "ux", "general")],
+			["user", "spec", "site", "dev", "dev", "dev"])
 
 	def test_wrong_title(self):
 		self.pages["docs/user/a.html"] = "Something else"
@@ -80,7 +89,7 @@ class Index(unittest.TestCase):
 		self.refused("docs/user/a.html has no text in the index")
 
 	def test_every_file_a_search_reads(self):
-		for name in ("pagefind.js", "pagefind-worker.js", "wasm.unknown.pagefind", "*.zh_*.pf_meta", "index/zh_*"):
+		for name in ("pagefind.js", "pagefind-worker.js", "wasm.unknown.pagefind", "*.zh_*.pf_meta", "index/zh_*", "filter/zh_*"):
 			with self.subTest(name=name):
 				search.write(self.out, self.pages)
 				for path in glob.glob(os.path.join(self.out, "pagefind", name)):

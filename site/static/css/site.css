@@ -550,7 +550,8 @@ dialog.search-dialog { max-width: 44rem; margin-top: min(10vh, 5rem); }
 dialog.search-dialog[open] { display: flex; flex-direction: column; max-height: min(44rem, calc(100dvh - 2 * min(10vh, 5rem))); }
 .search-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
 .search-dialog h2 { margin: 0; }
-.search-input { width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3); font: inherit; color: var(--text); background: var(--bg);
+.search-dialog form { display: flex; gap: var(--space-2); }
+.search-input, .search-section { min-height: 44px; padding: var(--space-2) var(--space-3); font: inherit; color: var(--text); background: var(--bg);
 	border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .search-status { margin: var(--space-2) 0; overflow-wrap: anywhere; }
 /* room for the focus ring inside the scrolling list */
@@ -560,7 +561,14 @@ dialog.search-dialog[open] { display: flex; flex-direction: column; max-height: 
 .search-result strong { color: var(--link); margin-inline-end: var(--space-2); }
 .search-excerpt { display: block; overflow-wrap: anywhere; }
 .search-excerpt mark { background: var(--accent-soft); color: inherit; font-weight: 600; border-radius: 3px; }
-.search-more { align-self: center; flex: none; margin-top: var(--space-2); }
+.search-input { flex: 1; min-width: 0; }
+.search-section { flex: none; max-width: 45%; }
+@media (max-width: 520px) {
+	.search-dialog form { flex-direction: column; }
+	.search-input { flex: none; }
+	.search-section { max-width: none; }
+}
+.search-more, .search-all { align-self: center; flex: none; margin-top: var(--space-2); }
 .confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
 /* bug reports (static/js/report.js): the line under a failure, the dialog */

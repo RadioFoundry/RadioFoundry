@@ -8,16 +8,20 @@ import { catalog } from "./i18n.js";
 
 const PAGE_SIZE = 10;
 const TYPING_MS = 150;
-const FOR_USERS = 2;	// how much more a page for users counts than a technical one (search.py marks them)
+const FOR_USERS = 2;	// how much more a page for users counts than a technical one
+const USER_SECTIONS = ["user", "site"];	// their sections in the index (search.py)
 
 const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 // scripts written without spaces: a word can start anywhere in the text
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 
+// Without accents, as Pagefind compares words
+const bare = (word) => word.normalize("NFD").replace(/\p{M}/gu, "");
+
 // The heading has every word of the query, or a word that starts with it
 function headingHas(title, query) {
-	const have = words(title);
-	return query.length > 0 && query.every((q) => (UNSPACED.test(q) ? title.toLowerCase().includes(q) : have.some((w) => w.startsWith(q))));
+	const have = words(title).map(bare);
+	return query.length > 0 && query.every((q) => (UNSPACED.test(q) ? title.toLowerCase().includes(q) : have.some((w) => w.startsWith(bare(q)))));
 }
 
 // The section of a page a result leads to: one whose heading has the query, else the one with the exact match, else
@@ -28,9 +32,6 @@ function bestSection(exact, any, query) {
 	return inExact.find((s) => headingHas(s.title, q)) ?? inAny.find((s) => headingHas(s.title, q)) ?? inExact[0]
 		?? inAny.reduce((best, s) => (best && best.locations.length >= s.locations.length ? best : s), undefined);
 }
-
-// Without accents, as Pagefind compares words
-const bare = (word) => word.normalize("NFD").replace(/\p{M}/gu, "");
 
 // For a word the site doesn't have, Pagefind falls back to a shorter one that starts it: "pin" for "pineapple". A page
 // counts when each word of the query starts like a word found there, for half its length and at least three letters.
@@ -43,10 +44,11 @@ function related(data, query) {
 	});
 }
 
-// A search over a loaded Pagefind: async (query) => next, and next() gives the next { rows, more }, best first, a row
-// being { url, page, section, excerpt }. Pages load as they are asked for: a common word is on most of them, and each is
-// a file of its own. The order: pages with the words as typed (the English stem of "ARS" also starts "are" and "area"),
-// by Pagefind's score, and among those that load together the ones with the words in a heading first.
+// A search over a loaded Pagefind: async (query, section to search or "" for all) => next, and next() gives the next
+// { rows, more }, best first, a row being { url, page, section, excerpt }. Pages load as they are asked for: a common
+// word is on most of them, and each is a file of its own. The order: pages with the words as typed (the English stem of
+// "ARS" also starts "are" and "area"), by Pagefind's score, and among those that load together the ones with the words
+// in a heading first.
 export function createSearch(pagefind) {
 	// Pagefind may keep one record per page and rewrite it for each search: read one at a time per page, and copied
 	const reading = new Map();
@@ -55,12 +57,17 @@ export function createSearch(pagefind) {
 		reading.set(r.id, data);
 		return data;
 	};
-	return async (text) => {
-		const query = text.replace(/[“”„«»]/g, '"').trim();	// phones type curly quotes
+	return async (text, section = "") => {
+		let query = text.replace(/[“”„«»]/g, '"').trim();	// phones type curly quotes
+		// Pagefind searches for exact text only when all of the query is in quotes; it isn't yet while someone types it
+		const quoted = /^".+"$/.test(query);
+		if (!quoted) query = query.replace(/"/g, " ").trim();
 		if (!query) return async () => ({ rows: [], more: false });
-		const quoted = query.includes('"'), asked = words(query);
-		const [any, exact, users] = (await Promise.all([pagefind.search(query), quoted ? { results: [] } : pagefind.search(`"${query}"`),
-			pagefind.search(query, { filters: { for: "users" } })])).map((found) => new Map(found.results.map((r) => [r.id, r])));
+		const asked = words(query);
+		const find = (q, sections) => pagefind.search(q, sections.length ? { filters: { section: { any: sections } } } : {});
+		const within = section ? [section] : [];
+		const [any, exact, users] = (await Promise.all([find(query, within), quoted ? { results: [] } : find(`"${query}"`, within),
+			section ? { results: [] } : find(query, USER_SECTIONS)])).map((found) => new Map(found.results.map((r) => [r.id, r])));
 		const score = (id) => (any.get(id)?.score ?? 0) * (users.has(id) ? FOR_USERS : 1);
 		const pages = [...new Set([...exact.keys(), ...any.keys()])]
 			.sort((a, b) => exact.has(b) - exact.has(a) || score(b) - score(a));
@@ -72,11 +79,12 @@ export function createSearch(pagefind) {
 			return { url: section?.url ?? data.url, page: data.meta.title, section: section?.title ?? data.meta.title,
 				excerpt: section?.excerpt ?? data.excerpt };
 		};
-		let at = 0, ready = [];
+		let at = 0, ready = [], misses = 0;
 		return async () => {
 			while (ready.length <= PAGE_SIZE && at < pages.length) {
 				const rows = (await Promise.all(pages.slice(at, at + PAGE_SIZE).map(row))).filter(Boolean);
-				at = rows.length ? at + PAGE_SIZE : pages.length;	// none of ten fits: the ones after them fit less
+				misses = rows.length ? 0 : misses + 1;
+				at = misses < 3 ? at + PAGE_SIZE : pages.length;	// an unknown word: don't load every page to find none
 				const inHeading = (r) => headingHas(r.section, asked);
 				ready.push(...rows.filter(inHeading), ...rows.filter((r) => !inHeading(r)));
 			}
@@ -101,6 +109,8 @@ export async function loadPagefind(root) {
 		await pagefind.destroy();
 		throw e;
 	}
+	// Pagefind answers "nothing found" when a part of the index doesn't arrive
+	pagefind.reachable = async () => (await fetch(new URL(`${root}pagefind/pagefind-entry.json`, document.baseURI), { cache: "no-store" })).ok;
 	return pagefind;
 }
 
@@ -127,41 +137,48 @@ export function initSearch(open, dialog, load = () => loadPagefind(document.body
 	const { t } = catalog(JSON.parse(document.getElementById("search-i18n").textContent));
 	const $ = (cls) => dialog.querySelector("." + cls);
 	const input = $("search-input"), status = $("search-status"), list = $("search-results"), more = $("search-more");
-	let search = null;	// the promise of createSearch(), once the dialog opened
+	const section = $("search-section"), everywhere = $("search-all");
+	let search = null;	// the promise of { find: createSearch(), reachable }, once the dialog opened
 	let latest = 0;		// the newest query's number: an older one's answer is dropped
-	let shownFor = "";	// the query the list answers
+	let shownFor = "";	// the query and section the list answers
 	let next = null;	// loads the results after those shown
 	let adding = null;	// the next() that Show more waits for
 	let timer;
 
 	const start = () => {
-		search ??= load().then(createSearch);
+		search ??= load().then((pagefind) => ({ find: createSearch(pagefind), reachable: pagefind.reachable ?? (async () => true) }));
 		search.catch(() => { search = null; });	// the next query tries again
 		return search;
 	};
 	const count = (n, left) => (left ? t("search.some", { n }) : t("search.count", { n }));
 	// Replace the list; focus on a result that goes moves to the field
-	const show = (rows, left, query, text) => {
-		if (list.contains(document.activeElement) || document.activeElement === more) input.focus();
+	const asking = () => input.value.trim() && `${section.value}:${input.value.trim()}`;
+	const show = (rows, left, asked, text) => {
+		if ([list, more, everywhere].some((e) => e.contains(document.activeElement))) input.focus();
 		list.replaceChildren(...rows.map(resultItem));
 		next = left;
 		more.hidden = !left;
-		shownFor = query;
+		everywhere.hidden = true;
+		shownFor = asked;
 		status.textContent = text;
 	};
 	const run = async () => {
 		clearTimeout(timer);
-		const turn = ++latest, query = input.value.trim();
+		next = null;	// Show more was for the list before
+		const turn = ++latest, query = input.value.trim(), asked = asking(), part = section.value;
 		if (!query) return show([], null, "", t("search.hint"));
 		try {
 			if (!list.children.length) status.textContent = t("search.loading");
-			const load = await (await start())(query);
+			const { find, reachable } = await start();
+			const load = await find(query, part);
 			const found = await load();
-			// Pagefind answers "nothing found" when a part of the index doesn't arrive
-			if (!found.rows.length && globalThis.navigator?.onLine === false) throw new Error("offline");
-			if (turn !== latest) return;
 			const n = found.rows.length;
-			show(found.rows, found.more ? load : null, query, n ? count(n, found.more) : t("search.none", { query }));
+			if (!n && !await reachable()) throw new Error("the index is out of reach");
+			if (turn !== latest) return;
+			// nothing found: Enter looks again
+			show(found.rows, found.more ? load : null, n ? asked : "",
+				n ? count(n, found.more) : t(part ? "search.none_here" : "search.none", { query }));
+			everywhere.hidden = n > 0 || !part;
 		} catch (e) {
 			if (turn === latest) show([], null, "", t("search.failed"));
 		}
@@ -174,16 +191,24 @@ export function initSearch(open, dialog, load = () => loadPagefind(document.body
 	});
 	$("search-close").addEventListener("click", () => dialog.close());
 	input.addEventListener("input", () => {
-		latest++;	// an answer still on its way is for the text before
+		latest++;	// an answer still on its way is for the text before, and so is Show more
+		next = null;
 		clearTimeout(timer);
 		timer = setTimeout(run, TYPING_MS);
+	});
+	section.value = "";	// some browsers keep a choice through a reload
+	section.addEventListener("change", run);
+	everywhere.addEventListener("click", () => {
+		section.value = "";
+		input.focus();
+		return run();
 	});
 	// Enter opens the first result
 	dialog.querySelector("form").addEventListener("submit", async (e) => {
 		e.preventDefault();
-		const query = input.value.trim();
-		if (query !== shownFor) await run();
-		if (dialog.open && query && query === shownFor && query === input.value.trim()) list.querySelector("a")?.click();
+		const asked = asking();
+		if (!asked || asked !== shownFor) await run();
+		if (dialog.open && asked && asked === shownFor && asked === asking()) list.querySelector("a")?.click();
 	});
 	more.addEventListener("click", async () => {
 		const from = next;	// a new query replaces it
@@ -193,18 +218,19 @@ export function initSearch(open, dialog, load = () => loadPagefind(document.body
 			const found = await from();
 			if (next !== from) return;
 			const added = found.rows.map(resultItem);
+			const hadFocus = document.activeElement === more;	// it may have moved on meanwhile
 			list.append(...added);
 			if (!found.more) next = null;
 			more.hidden = !found.more;
 			status.textContent = count(list.children.length, found.more);
-			added[0].querySelector("a").focus();
+			if (hadFocus) added[0].querySelector("a").focus();
 		} catch (e) {
 			if (next === from) status.textContent = t("search.failed");
 		} finally {
-			adding = null;
+			if (adding === from) adding = null;
 		}
 	});
-	// a result on this page only moves the page, which the dialog would hide
+	// a result on this page may only move the page, which the dialog would hide
 	list.addEventListener("click", (e) => {
 		if (e.target.closest("a") && !e.ctrlKey && !e.metaKey && !e.shiftKey) dialog.close();
 	});
@@ -212,6 +238,7 @@ export function initSearch(open, dialog, load = () => loadPagefind(document.body
 		if (e.isComposing) return;
 		if (e.key === "Escape") {	// Chromium's search field would take the first one to clear itself
 			e.preventDefault();
+			e.stopPropagation();	// the page has uses of its own for it
 			dialog.close();
 		}
 		if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
