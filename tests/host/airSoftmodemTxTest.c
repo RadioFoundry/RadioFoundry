@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The soft modem's transmitter (core/air/air_softmodem_tx.c): what it fits, its samples against the pulses computed
-// here in floating point, an equalizer's look-ahead and polarity, a low-end filter's look-ahead, and a whole P25 call
+// here in floating point (P25, NXDN and YSF), an equalizer's look-ahead and polarity, a low-end filter's look-ahead, and a whole P25 call
 // and an NXDN stream sent through it and received by the soft modem's receiver, flat and through a path with two
 // high-pass corners undone by the low-end filter, and through one corner undone by the integrator.
 #include <math.h>
@@ -14,6 +14,7 @@
 #include "air/air_syms.h"
 #include "nxdn/nxdn.h"
 #include "p25/p25.h"
+#include "ysf/ysf.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -54,8 +55,9 @@ static hal_baseband_t tap_of(uint32_t rate)
 }
 
 // The pulse at sps samples a symbol, eight symbols each side, its taps summing to sps (floating point, from the
-// standards' frequency responses: raised cosine or root raised cosine 0.2 times a shaper)
-static void ref_pulse(double *h, int sps, bool nxdn)
+// standards' frequency responses: raised cosine or root raised cosine 0.2, times a shaper but for YSF)
+enum { PULSE_C4FM, PULSE_NXDN, PULSE_RRC };
+static void ref_pulse(double *h, int sps, int kind)
 {
 	double sum = 0, f1 = 0.4, f2 = 0.6;
 
@@ -65,8 +67,10 @@ static void ref_pulse(double *h, int sps, bool nxdn)
 		for (double f = 1.0 / 1920; f < f2; f += 1.0 / 960) {
 			double hf = f < f1 ? 1 : 0.5 + 0.5 * cos(M_PI * (f - f1) / (f2 - f1)), x = M_PI * f;
 
-			if (nxdn)
+			if (kind == PULSE_NXDN)
 				hf = sqrt(hf) * sin(x) / x;
+			else if (kind == PULSE_RRC)
+				hf = sqrt(hf);
 			else
 				hf *= x / sin(x);
 			v += hf * cos(2 * M_PI * f * t);
@@ -150,6 +154,7 @@ static void testFit(void)
 	CHECK(air_softmodem_tx_fit(&p, &bb) == AIR_FIT_TX, "P25 at 24 kHz");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode.profile, &bb) == AIR_FIT_TX, "NXDN 4800 at 24 kHz (10 a symbol)");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode_9600.profile, &bb) == AIR_FIT_TX, "NXDN 9600 at 24 kHz");
+	CHECK(air_softmodem_tx_fit(&ysf_air_mode.profile, &bb) == AIR_FIT_TX, "YSF at 24 kHz");
 	bb.tx_rate_hz = 48000;
 	CHECK(air_softmodem_tx_fit(&p, &bb) == AIR_FIT_TX, "P25 at 48 kHz");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode.profile, &bb) == 0, "NXDN 4800 at 48 kHz: 20 a symbol");
@@ -217,13 +222,17 @@ static void testFit(void)
 // Random symbols at 5 and 10 samples a symbol against the floating point pulse: the error far under a level
 static void testWave(void)
 {
-	static const struct { const air_mode_t *mode; uint32_t rate; bool nxdn; const char *what; } t[] = {
-		{ &p25_air_mode, 24000, false, "P25, 5 a symbol" },
-		{ &p25_air_mode, 48000, false, "P25, 10 a symbol" },
-		{ &nxdn_air_mode, 24000, true, "NXDN 4800, 10 a symbol" },
-		{ &nxdn_air_mode_9600, 24000, true, "NXDN 9600, 5 a symbol" },
+	static const struct { const air_mode_t *mode; uint32_t rate; int pulse; const char *what; } t[] = {
+		{ &p25_air_mode, 24000, PULSE_C4FM, "P25, 5 a symbol" },
+		{ &p25_air_mode, 48000, PULSE_C4FM, "P25, 10 a symbol" },
+		{ &nxdn_air_mode, 24000, PULSE_NXDN, "NXDN 4800, 10 a symbol" },
+		{ &nxdn_air_mode_9600, 24000, PULSE_NXDN, "NXDN 9600, 5 a symbol" },
+		{ &ysf_air_mode, 24000, PULSE_RRC, "YSF, 5 a symbol" },
+		{ &ysf_air_mode, 48000, PULSE_RRC, "YSF, 10 a symbol" },
 	};
 	static double h[16 * SPS_MAX + 1];
+	// The calls after this take the random symbols they had before YSF's rows came
+	uint32_t rng_after = 0;
 
 	for (uint8_t i = 0; i < sizeof t / sizeof t[0]; i++) {
 		const air_profile_t *p = &t[i].mode->profile;
@@ -232,12 +241,14 @@ static void testWave(void)
 		double unit = p->dev_outer_hz / 3.0 * CPK / 1000, se = 0, ss = 0;
 		uint8_t lead;
 
+		if (t[i].pulse == PULSE_RRC && !rng_after)
+			rng_after = rng_state;
 		air_n = 2000;
 		for (uint32_t k = 0; k < air_n; k++)
 			air[k] = (uint8_t)(rng() & 3);
 		lead = send(p, &bb);
 		CHECK(lead != 0xFF && wave_n == (air_n + 16u * 10 / (unsigned)sps - 1) * (unsigned)sps, "%s: open, %u samples", t[i].what, wave_n);
-		ref_pulse(h, sps, t[i].nxdn);
+		ref_pulse(h, sps, t[i].pulse);
 		// Output sample j is at time j - lead x sps from symbol 0's center
 		for (uint32_t j = 0; j < wave_n; j++) {
 			double want = 0;
@@ -255,6 +266,8 @@ static void testWave(void)
 		printf("  %s: lead %u symbols, waveform SNR %.1f dB\n", t[i].what, lead, snr);
 		CHECK(snr > 40, "%s: waveform SNR %.1f dB", t[i].what, snr);
 	}
+	if (rng_after)
+		rng_state = rng_after;
 	// A run of +3 sits at the outer deviation
 	{
 		const air_profile_t *p = &p25_air_mode.profile;

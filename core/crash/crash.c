@@ -155,6 +155,7 @@ const char *crash_why_name(uint8_t why)
 	case CRASH_WHY_CAPTURE_FAULT: return "capture_fault";
 	case CRASH_WHY_POWER_KEY: return "power_key";
 	case CRASH_WHY_POWER_OFF: return "power_off";
+	case CRASH_WHY_LOADER: return "loader";
 	default: return "other";
 	}
 }

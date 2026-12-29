@@ -29,6 +29,13 @@ static bool is_blocks(uint8_t duid)
 	return duid == P25_DUID_TSDU || duid == P25_DUID_PDU;
 }
 
+// Trunked: every unit of blocks. Conventional: trunking signaling only, so a control channel's status broadcasts
+// can name a blocked system (p25_tsdu_sys_no_tx)
+static bool takes_blocks(const p25_rx_t *rx, uint8_t duid)
+{
+	return rx->trunk ? is_blocks(duid) : duid == P25_DUID_TSDU;
+}
+
 // The length of a unit of trunking blocks, which its NID does not give: a TSDU's blocks are read one at a time until
 // one says it is the last (a block whose CRC fails still gives its best guess of that flag), a packet's header block
 // says how many follow. Asked again (AIR_HEAD_AGAIN) as each block comes in
@@ -64,7 +71,7 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 
 #if CONFIG_P25_TRUNK
 	// Asked again for more of a unit of blocks: its NID was read the first time
-	if (f->nsyms > P25_HEAD_SYMS && rx->trunk && is_blocks(rx->cur_duid))
+	if (f->nsyms > P25_HEAD_SYMS && takes_blocks(rx, rx->cur_duid))
 		return blocks_head(f, rx->cur_duid);
 #endif
 	// A terminator ends the transmission: what comes next brings a sync of its own. Counted on from one, a carrier
@@ -73,7 +80,7 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 		return 0;
 	errs = p25_nid_get(f->hard, &nac, &duid);
 #if CONFIG_P25_TRUNK
-	if (errs >= 0 && rx->trunk && is_blocks(duid)) {
+	if (errs >= 0 && takes_blocks(rx, duid)) {
 		if (rx->nac != P25_NAC_ANY && nac != rx->nac)
 			return 0;
 		rx->cur_nac = nac;

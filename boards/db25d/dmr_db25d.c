@@ -77,11 +77,11 @@ static void speaker_pcm(bool on)
 	db25d_speaker_pcm(on);	// the amplifier and its source: the squelch path never opens for DMR voice
 }
 
-void db25d_dmr_init(hrc7000_t *m)
+void db25d_dmr_init(hrc7000_t *m, hrc_board_t *hb)
 {
 	modem = m;	// attached and powered on by the radio init (modem-hrc7000.md 4 steps 4-32)
-	hrc_dmr_board_init(modem, &dmr_board);
-	hrc_audio_pcm_attach(modem, speaker_pcm);
+	hb->dmr = &dmr_board;
+	hb->speaker_pcm = speaker_pcm;
 }
 
 void db25d_dmr_enter(uint32_t rx_hz)

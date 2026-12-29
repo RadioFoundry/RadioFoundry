@@ -35,7 +35,10 @@ def test_line_noise_no_mode_change(radio):
             link.s.close()
     v = radio.view(["hotspot"])
     assert v.get("hostlink") == "idle", v
-    assert int(v["hostlink.noise_bytes"]) > int(before["hostlink.noise_bytes"]), v
+    # A UART port drops the bytes as noise; a USB port carries none, so a lone 0xE0 there opens a hotspot trial
+    # that ends without a session
+    counted = [k for k in ("hostlink.noise_bytes", "hostlink.noise") if int(v[k]) > int(before[k])]
+    assert counted, v
 
 
 @pytest.mark.feature("hotspot")
@@ -85,7 +88,7 @@ def test_hotspot_version_status(radio):
             assert space > 0, "the hotspot never took the modem (GET_STATUS slot 2 space stayed 0)"
         finally:
             link.s.close()
-    # In hotspot mode now (until 20 s without MMDVM frames): the debug link still answers
+    # In hotspot mode now: the debug link still answers
     v = radio.wait_for(lambda x: x.get("hostlink") == "hotspot" and x.get("hs.running") == "1", 3,
                        sections=("hotspot",), what="hotspot mode with the hotspot running")
     assert int(v["hs.starts"]) == starts0 + 1, v

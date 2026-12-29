@@ -4,7 +4,7 @@
 #
 # Runs a command in the C-SKY CI image (build.sh) on this source tree, e.g.
 #   tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board <radio>
-#   RFOUNDRY_CSKY_IMAGE=ghcr.io/sfowlr/rfoundry-csky-gcc14:20261011b tools/docker/csky-toolchain/run.sh make BOARD=<radio>
+#   RFOUNDRY_CSKY_IMAGE=ghcr.io/radiofoundry/rfoundry-csky-gcc15:latest tools/docker/csky-toolchain/run.sh make BOARD=<radio>
 #
 # The image is $RFOUNDRY_CSKY_IMAGE (default platform/hrc7000/platform.toml [toolchain] image, the tag build.sh's image
 # gets on the Gitea runner).

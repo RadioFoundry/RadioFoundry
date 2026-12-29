@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The KTMicro AM/FM receiver driver (drivers/bcast/ktamfm) on a register file: the ID check, the set-up's writes and
-// its ready wait, AM mode, the AM tune word, broadcast FM mode, its tune word and the three channels set apart, its
-// station test, the level and the squelch readings, and a dead bus
+// The KTMicro AM/FM receiver driver (drivers/bcast/ktamfm) on a register file: the ID check (from standby too), the
+// set-up's writes and its ready wait, AM mode, the AM tune word, broadcast FM mode, its tune word and the three channels
+// set apart, its station test, the level and the squelch readings, standby, and a dead bus
 #include <stdio.h>
 #include <string.h>
 #include "bcast/ktamfm/ktamfm.h"
@@ -16,6 +16,7 @@ static struct {
 	int ready_after;	// reads of 0x1B before bit 2 sets; -1 never
 	int reads_1b;
 	bool dead;
+	bool standby_mute;	// the ID reads 0 while 0x0E bit 5 (standby) is set
 	uint32_t slept_us;
 	uint8_t log_reg[64], log_val[64];
 	int nlog;
@@ -33,6 +34,9 @@ static bool rd(uint8_t reg, uint8_t *val)
 		}
 	}
 	*val = chip.reg[reg];
+	if (chip.standby_mute && (reg == 0x02 || reg == 0x03) && (chip.reg[0x0E] & 0x20u)) {
+		*val = 0;
+	}
 	return true;
 }
 
@@ -83,6 +87,20 @@ int main(void)
 	chip.reg[0x03] = 0x55;
 	CHECK(!ktamfm_probe(&k));
 	chip.reg[0x03] = 0x54;
+
+	// Left in standby by a previous run: woken, then found; a wrong ID stays absent after the wake
+	reset();
+	chip.standby_mute = true;
+	ktamfm_attach(&k, &bus);
+	CHECK(ktamfm_probe(&k));
+	CHECK((chip.reg[0x0E] & 0x20u) == 0);
+	reset();
+	chip.standby_mute = true;
+	chip.reg[0x03] = 0x55;
+	ktamfm_attach(&k, &bus);
+	CHECK(!ktamfm_probe(&k));
+	reset();
+	ktamfm_attach(&k, &bus);
 
 	// Set-up: wake (0x0E bit 5 and 0x10 bit 6 cleared, 0x76 bit 1 set), the fixed words, the masked fields, muted
 	CHECK(ktamfm_init(&k));
@@ -228,6 +246,23 @@ int main(void)
 	CHECK(ktamfm_status(&k, &st));
 	CHECK(st.level == 0x25 && st.carrier == 0x3C);
 
+	// Sleep: 0x10 bit 6 set, 5 ms, 0x76 bit 1 cleared, 1 ms, 0x0E bit 5 set, in that order; the next init wakes it again
+	chip.reg[0x10] = 0x00;
+	chip.reg[0x76] = 0xFF;
+	chip.reg[0x0E] = 0x10;
+	chip.nlog = 0;
+	chip.slept_us = 0;
+	CHECK(ktamfm_sleep(&k));
+	CHECK(!k.ready && !k.am && !k.fm);
+	CHECK(chip.reg[0x10] == 0x40 && chip.reg[0x76] == 0xFD && chip.reg[0x0E] == 0x30);
+	CHECK(chip.nlog == 3 && chip.log_reg[0] == 0x10 && chip.log_reg[1] == 0x76 && chip.log_reg[2] == 0x0E);
+	CHECK(chip.slept_us == 6000u);
+	chip.reads_1b = 0;
+	chip.reg[0x1B] = 0x04;
+	chip.nlog = 0;
+	CHECK(ktamfm_init(&k));
+	CHECK(k.ready && chip.nlog > 0 && (chip.reg[0x10] & 0x40u) == 0 && (chip.reg[0x0E] & 0x20u) == 0);
+
 	// Never ready: the set-up fails (and doesn't spin forever)
 	reset();
 	chip.ready_after = -1;
@@ -247,6 +282,7 @@ int main(void)
 	CHECK(!ktamfm_tune_fm(&k, 98100));
 	CHECK(!ktamfm_fm_status(&k, &fs));
 	CHECK(!ktamfm_status(&k, &st));
+	CHECK(!ktamfm_sleep(&k));
 
 	printf("ktamfmTest: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

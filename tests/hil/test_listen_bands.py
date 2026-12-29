@@ -24,7 +24,7 @@ def need_vfo(radio, switch):
     # the feature marker only files the test under its checklist feature (bringup_plugin.py); the switch decides
     if switch not in radio.features():
         skip("not_built", f"built without CONFIG_{switch} (no such receiver on this radio, or switched off)")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":

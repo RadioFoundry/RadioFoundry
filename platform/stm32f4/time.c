@@ -8,11 +8,12 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "hal_watchdog.h"
-#if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+#if CONFIG_CRASH_LOG
 #include "app/watchdog.h"
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "../cortexm/msp_stack.h"
 
 static uint32_t last;		// the cycle count at the last read
 static uint32_t now_us, us_cycles;	// microseconds, and the cycles past the last one
@@ -79,13 +80,11 @@ void hal_delay_ms(uint32_t ms)
 {
 	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
 		vTaskDelay(pdMS_TO_TICKS(ms));
-#if CONFIG_WATCHDOG
 	} else if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) {
 		for (uint32_t i = 0; i < ms; i++) {	// start-up: no idle task yet, so the waits feed the watchdog
 			hal_delay_us(1000u);
 			hal_watchdog_feed();
 		}
-#endif
 	} else {
 		hal_delay_us(ms * 1000u);
 	}
@@ -111,7 +110,10 @@ void HAL_Delay(uint32_t Delay)
 void vApplicationTickHook(void)
 {
 	fold();
-	stm32_irq_stack_check();
+	// The interrupt handlers' stack (../cortexm/msp_stack.h): from the tick, which runs on it with room to spare
+	if (!msp_stack_canary_ok()) {
+		vApplicationStackOverflowHook(NULL, (char *)"irq");
+	}
 }
 
 // The tick interrupt: the hang check first (crash-log.md 1.1), here rather than in the tick hook, which xTaskResumeAll
@@ -121,7 +123,7 @@ void xPortSysTickHandler(void);
 void SysTick_Handler(void);
 void SysTick_Handler(void)
 {
-#if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+#if CONFIG_CRASH_LOG
 	watchdog_tick();
 #endif
 	xPortSysTickHandler();

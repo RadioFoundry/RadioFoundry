@@ -8,6 +8,7 @@
 #include "gps/gps_rx/gps_rx.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #if CONFIG_GPS
 #include "position/position.h"
 #endif
@@ -24,7 +25,7 @@ static volatile bool present;
 static volatile bool want = true;	// the setting, as at32_gps_enable last had it; on until the UI says otherwise
 static volatile bool running;		// the module is powered and the USART listening (the task's own state)
 static bool set_up;			// the set-up went out since the module was last powered on (task only)
-static TaskHandle_t task;
+static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
 void at32_gps_irq(void)
 {
@@ -50,12 +51,16 @@ static void clock_on(bool on)
 	volatile uint32_t *en = apb2 ? &CRM_APB2EN : &CRM_APB1EN;
 	uint32_t bit = apb2 ? CRM_APB2EN_USART1EN : u == USART2 ? CRM_APB1EN_USART2EN :
 		       u == USART3 ? CRM_APB1EN_USART3EN : u == UART4 ? CRM_APB1EN_UART4EN : CRM_APB1EN_UART5EN;
+	// Other tasks switch clocks in the same register: one that came between the read and the write would lose its bit
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
 	if (on) {
 		*en |= bit;
 	} else {
 		*en &= ~bit;
 	}
 	(void)*en;
+	__set_PRIMASK(primask);
 }
 
 // The RX and TX pins' multiplexed function: 7 for USART1..3, 8 for UART4 and UART5 (the data sheet's pin table)
@@ -149,7 +154,6 @@ static void gps_task(void *arg)
 			case GPS_RX_ABSENT:
 				gps_on(false);		// no module answered: don't keep its supply on
 				running = false;
-				task = NULL;
 				vTaskDelete(NULL);
 				break;
 			default:
@@ -170,7 +174,7 @@ void at32_gps_init(const at32_gps_cfg_t *c)
 	present = false;
 	at32_pin_rx(c->rx_port, c->rx_pin, uart_af(), AT32_PULL_NONE);
 	if (task == NULL) {
-		xTaskCreate(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
+		RTOS_TASK(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
 	}
 }
 
