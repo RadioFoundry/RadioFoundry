@@ -34,7 +34,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "rfchip_db25d.h"
-#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_io.h"
 #include "rf/bk4819/bk4819.h"
 #include "modem/hrc7000/hrc7000.h"
 #if CONFIG_APRS_AFSK

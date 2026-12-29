@@ -1711,8 +1711,8 @@ run-fota: fotaStageTest stageFlowTest bootGfxTest bootGfxLargeTest bootGfxNoBatt
 HRC7    := $(ROOT)/drivers/modem/hrc7000
 TESTS   += bk48xxTest st7567Test st7735Test st7789Test keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
 
-bk48xxTest: bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(ROOT)/drivers/rf/bk48xx/bk48xx.h $(ROOT)/drivers/rf/bk4819/bk4819_setup.h $(ROOT)/drivers/rf/bk4829/bk4829_setup.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -DCONFIG_P25=1 -Wshadow -o $@ bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(SUBAUDIO)
+bk48xxTest: bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(ROOT)/drivers/rf/bk48xx/bk48xx.h $(ROOT)/drivers/rf/bk48xx/bk48xx_io.h $(ROOT)/drivers/rf/bk4819/bk4819_setup.h $(ROOT)/drivers/rf/bk4829/bk4829_setup.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -DCONFIG_P25=1 -Wshadow -o $@ bk48xxTest.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c $(RFBUS) $(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(SUBAUDIO)
 
 st7567Test: st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c $(ROOT)/drivers/display/st7567/st7567.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c
@@ -1843,7 +1843,7 @@ fd6818Test: fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(FD6818_IO) $(RFBUS
 at1141Test: at1141Test.c $(ROOT)/drivers/rf/at1141/at1141.c $(RFBUS) $(ROOT)/drivers/rf/at1141/at1141.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ at1141Test.c $(ROOT)/drivers/rf/at1141/at1141.c $(RFBUS) -lm
 
-SUPERHET_SRC := $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk4819/bk4819_superhet.c \
+SUPERHET_SRC := $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk4819/bk4819_superhet.c \
 	$(ROOT)/drivers/rf/fd6818/fd6818.c $(ROOT)/drivers/rf/fd6818/fd6818_superhet.c $(FD6818_IO) \
 	$(ROOT)/drivers/rf/at1141/at1141.c $(ROOT)/drivers/rf/at1141/at1141_superhet.c $(RFBUS) $(SUBAUDIO)
 superhetTest: superhetTest.c $(SUPERHET_SRC) $(ROOT)/drivers/rf/superhet/superhet.h
@@ -1853,8 +1853,8 @@ superhetChipsTest: superhetChipsTest.c $(SUPERHET_SRC) $(ROOT)/drivers/rf/superh
 		$(ROOT)/drivers/rf/superhet/superhet_chips.h $(ROOT)/drivers/rf/superhet/superhet.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ superhetChipsTest.c $(ROOT)/drivers/rf/superhet/superhet_chips.c $(SUPERHET_SRC) -lm
 
-bk4819Test: bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(RFBUS) $(ROOT)/drivers/rf/bk4819/bk4819.h $(ROOT)/drivers/rf/bk48xx/bk48xx.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(RFBUS) $(SUBAUDIO)
+bk4819Test: bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(RFBUS) $(ROOT)/drivers/rf/bk4819/bk4819.h $(ROOT)/drivers/rf/bk48xx/bk48xx_io.h $(SUBAUDIO)
+	$(CC) $(CFLAGS) -Wshadow -o $@ bk4819Test.c $(ROOT)/drivers/rf/bk4819/bk4819.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(RFBUS) $(SUBAUDIO)
 
 # The HR_C7000 clock arithmetic (platform/hrc7000/clock_math.h): the PLL words, UART divisor, bit-bang phase length
 TESTS   += hrc7000ClockTest

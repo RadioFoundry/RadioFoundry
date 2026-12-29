@@ -8,7 +8,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "rf/rfbus/rfbus.h"
-#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_io.h"
 #include "rf/superhet/superhet_chips.h"
 
 #define IF_HZ		51550000u

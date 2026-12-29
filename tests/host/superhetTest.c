@@ -141,7 +141,7 @@ static void test_bk4819_main(void)
 	wlog_t direct;
 
 	reset();
-	bk4819_attach(&a, &bus, &bk4819_setup_main);
+	bk4819_attach(&a, &bus, false);
 	bk4819_set_rx_tone(&a, BK48XX_TONE_DCS, 0x023);
 	bk4819_set_af(&a, BK4819_AF_DMR);
 	bk4819_set_bandwidth(&a, BK4819_BW_12K5);
@@ -153,7 +153,7 @@ static void test_bk4819_main(void)
 	direct = cur;
 
 	reset();
-	bk4819_attach(&b, &bus, &bk4819_setup_main);
+	bk4819_attach(&b, &bus, false);
 	superhet_main_t m = { &bk4819_superhet_main, &b };
 	m.ops->rx_tone(m.chip, SUPERHET_TONE_DCS, 0x023);
 	m.ops->af(m.chip, SUPERHET_AF_DMR);

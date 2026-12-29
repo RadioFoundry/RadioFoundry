@@ -39,7 +39,7 @@ run-boards:: afBiasTest
 
 # The RF chip layer: the set-up by the chip's ID, the lock fallback, set-up B's board words (hardware-dm32.md 8.10)
 TESTS   += dm32RfchipTest dm32RfchipTestLock
-DM32_RF := $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c \
+DM32_RF := $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_io.c $(ROOT)/drivers/rf/bk4819/bk4819_setup.c \
 	$(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(ROOT)/drivers/rf/bk4829/bk4829_setup_tx.c \
 	$(ROOT)/drivers/rf/rfbus/rfbus.c $(ROOT)/drivers/rf/subaudio/subaudio.c
 dm32RfchipTest: $(HERE)dm32RfchipTest.c $(HERE)../rfchip_dm32.c $(HERE)../rfchip_dm32.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h \

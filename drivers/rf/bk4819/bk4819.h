@@ -14,16 +14,26 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_io.h"
+
+// Optional board overrides for a superhet BK4819 main chip (0 / NULL = driver default)
+typedef struct {
+	const bk48xx_regval_t *post_init;	// extra writes after bk4819_init_main's default sequence
+	uint16_t tx_dev_plain;			// 0x40 in FM TX without sub-audio (0 = BK4819_TX_DEV_PLAIN)
+	uint16_t tx_dev_ctcss;			// 0x40 in FM TX with CTCSS/DCS (0 = BK4819_TX_DEV_CTCSS)
+	uint16_t tx_dev_dtmf;			// 0x40 while DTMF sends (0 = BK4819_TX_DEV_DTMF)
+	uint8_t post_init_n;
+} bk4819_cfg_t;
 
 typedef struct {
-	bk48xx_t chip;		// the engine's part: bus, set-up, frequency, 0x30 state
+	bk48xx_io_t io;		// shared BK48xx register state: bus, frequency, 0x30 state, idle word
+	const bk4819_cfg_t *cfg;	// NULL = driver defaults
 	uint16_t af_gain;	// last 0x48 value
 	uint16_t gpio;		// last 0x33 value
-	bool digital;		// bk4819_dmr_rx_enter() is in effect
-	uint16_t saved_27, saved_48;	// what it replaced, for bk4819_dmr_rx_end()
+	uint16_t saved_27, saved_48;	// what DMR replaced, for bk4819_dmr_rx_end()
 	uint16_t tone_hz;	// TX tone set by bk4819_tone_start(), 0 = the microphone is live
 	uint8_t tone_gain;
+	bool digital;		// bk4819_dmr_rx_enter() is in effect
 	// The receiver ahead of the chip inverts the audio (a high-side LO turns the IF spectrum over, so the deviation's
 	// sign flips): a DCS code then arrives as its inverse, and the chip flags it in the other 0x0C bit. Set by the board
 	bool rx_inverted;
@@ -31,11 +41,6 @@ typedef struct {
 	bool tail_on;		// bk4819_tx_tail_start() is in effect
 	bool mic_muted;		// bk4819_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
 } bk4819_t;
-
-// The set-ups: the main chip's (IF receiver and transmitter) and the LO's. The start-up tables are bk4819_init_main()'s
-// and bk4819_init_lo()'s, so bk48xx_init() and bk48xx_set_mode() don't take these
-extern const bk48xx_setup_t bk4819_setup_main;
-extern const bk48xx_setup_t bk4819_setup_lo;
 
 // Registers with a known meaning
 // 0x0C bit 1: the chip's squelch says a carrier. Open needs RSSI 0x67 at or over 0x78's high byte, the noise 0x65 at
@@ -111,9 +116,12 @@ uint16_t bk4819_pa_reg(uint8_t level);
 
 // --- Register access (one frame each, inside the critical section) ---
 
-void bk4819_attach(bk4819_t *dev, rfbus_t *bus, const bk48xx_setup_t *setup);
-// bk48xx_write() that also keeps the AF gain and GPIO words: every write of those two goes through it
+void bk4819_attach(bk4819_t *dev, rfbus_t *bus, bool lo);
+void bk4819_set_cfg(bk4819_t *dev, const bk4819_cfg_t *cfg);
+// Write that also keeps the state, AF gain and GPIO shadows: every write of 0x30, 0x48 and 0x33 goes through it
 void bk4819_write(bk4819_t *dev, uint8_t reg, uint16_t val);
+void bk4819_set_freq(bk4819_t *dev, uint32_t hz);
+void bk4819_set_state(bk4819_t *dev, uint16_t state);
 
 // --- Sequences (hardware-db25d.md 4.3) ---
 

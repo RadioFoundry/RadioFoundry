@@ -13,11 +13,8 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "rf/rfbus/rfbus.h"
+#include "rf/bk48xx/bk48xx_io.h"
 #include "config.h"
-
-
-typedef rfbus_regval_t bk48xx_regval_t;
 
 // Where squelch levels 1, 5 and 9 open on the noise reading (0x65 bits 7:0) under one receive filter width: each opens
 // on a reading under its value (bk48xx_noise_dev). l1 0: none
@@ -103,57 +100,22 @@ typedef struct {
 	uint32_t freq_10hz;	// last frequency written, 10 Hz units (0 = none)
 	uint16_t bw_reg;	// last 0x43 value
 	uint16_t state;		// last 0x30 value
-	bool tx_muted;		// bk48xx_tx_audio(false) last: the state mute keys every TX muted
 	uint16_t r24;		// 0x24 as it was before FM transmit cleared it, written back at the next RX state
-	bool r24_held;		// 0x24 is cleared and r24 holds the receive word
 #if CONFIG_AIR
-	uint8_t air;		// bk48xx_air_t in force
 	uint16_t air_saved[BK48XX_AIR_WORDS];	// the set-up's air words' registers before it
 #endif
 #if CONFIG_AM_RX
-	bool am;		// the AM set-up is on (bk48xx_set_am)
-	uint8_t am_noise_off;	// bk48xx_am_noise's offset, from the set-up's 0x4F
 	uint16_t r13, r4a;	// 0x13 and 0x4A as they were before AM, written back when AM ends
 	bk48xx_agc_t agc;
+	uint8_t am_noise_off;	// bk48xx_am_noise's offset, from the set-up's 0x4F
+	bool am;		// the AM set-up is on (bk48xx_set_am)
 #endif
+#if CONFIG_AIR
+	uint8_t air;		// bk48xx_air_t in force
+#endif
+	bool tx_muted;		// bk48xx_tx_audio(false) last: the state mute keys every TX muted
+	bool r24_held;		// 0x24 is cleared and r24 holds the receive word
 } bk48xx_t;
-
-// Registers with a known meaning
-#define BK48XX_REG_CTCSS_FREQ	0x07
-#define BK48XX_REG_DCS_CODE	0x08	// DCS word, low then high 12 bits (bit 15 marks the high half)
-#define BK48XX_REG_CSS_STATUS	0x0C	// b10 CTCSS, b14 DCS normal, b15 DCS inverted detected; b9 synthesizer locked
-#define BK48XX_CSS_PLL_LOCK	0x0200u
-#define BK48XX_CSS_WEAK		0x0080u	// weak_rssi: the receive filter is at its weak-signal width (0x43 bits 11:9)
-#define BK48XX_REG_BAND_A	0x1A
-#define BK48XX_REG_STATE	0x30
-// Receiver gain: the set-up sets it in FM and DMR; in AM the gain loop uses its table (bk48xx_am_status).
-#define BK48XX_REG_GAIN		0x13
-#define BK48XX_REG_POWER	0x37	// block enables: 0x1F0F receive, 0x1D11 / 0x1D00 receiver asleep (FM / DMR)
-#define BK48XX_REG_FREQ_LO	0x38	// 10 Hz units, low 16 bits
-#define BK48XX_REG_FREQ_HI	0x39
-#define BK48XX_REG_DEC_IN	0x24	// the chip's tone decoders' input selects; 0 while transmitting FM, back at RX
-#define BK48XX_REG_BAND_B	0x40
-#define BK48XX_REG_BANDWIDTH	0x43
-#define BK48XX_REG_AF		0x47	// AF output: 0x6042 = muted in FM, BK48XX_AF_FM / BK48XX_AF_AM below
-#define BK48XX_REG_VOLUME	0x48
-#define BK48XX_REG_AM_4A	0x4A	// BK48XX_AM_4A in AM, else the set-up's init word (if any); meaning not known
-#define BK48XX_REG_AFC		0x73
-#define BK48XX_REG_DC_FILTER	0x7E	// the DC filters; bits 10:6 don't read back as written (hardware-dm32.md 8.2)
-#define BK48XX_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off
-#define BK48XX_REG_SQ_NOISE	0x4F	// squelch noise thresholds: noise_sq_th_out 14:8, noise_sq_th_in 6:0 (squelch)
-#define BK48XX_REG_TX_AUDIO	0x50	// TX audio: b15 mute, b9:0 the limit (bk48xx_tx_audio)
-#define BK48XX_REG_SUBAUDIO	0x51
-#define BK48XX_REG_CSS_THRESH	0x52
-#define BK48XX_REG_NOISE	0x65
-#define BK48XX_REG_RSSI		0x67
-#define BK48XX_REG_GLITCH	0x6A	// glitch count, low byte (bk48xx_sql_carrier)
-#define BK48XX_REG_TONE1	0x71
-
-// 0x30 states: always through idle between RX and TX (8.3). RX and TX are requests to bk48xx_set_state: the set-up's
-// sequence ends in these words but may write more before them. dev->state holds the last word written
-#define BK48XX_STATE_IDLE	0x0000u
-#define BK48XX_STATE_RX		0xBFF1u
-#define BK48XX_STATE_TX		0xC1FEu
 // The default 0x43 bandwidths; bk48xx_setup_t holds each board's
 #define BK48XX_BW_FM_25K	0x3028u
 #define BK48XX_BW_FM_12K5	0x4008u
@@ -173,32 +135,8 @@ typedef struct {
 #define BK48XX_AM_4A		0x5450u
 
 typedef enum { BK48XX_MODE_FM, BK48XX_MODE_DMR } bk48xx_mode_t;
-typedef enum { BK48XX_TONE_NONE, BK48XX_TONE_CTCSS, BK48XX_TONE_DCS, BK48XX_TONE_DCS_INV } bk48xx_tone_t;
 
-// --- Pure helpers ---
-
-// CTCSS frequency register: subaudio_ctcss_word(), rounded (the old port truncated the tone to whole tens of Hz first,
-// hardware-dm32.md 16 #3)
-// Whether a 0x0C reading shows the tone the receiver was set up for (none: always true)
-bool bk48xx_tone_found(uint16_t r0c, bk48xx_tone_t type);
-// RSSI raw value from reg 0x67 (bits 8:0, halved: 1 dB steps)
-static inline uint16_t bk48xx_rssi_raw(uint16_t r67) { return (uint16_t)((r67 & 0x1FFu) >> 1); }
-// RSSI in dBm: reg 0x67 bits 8:0 / 2 - 160 (reg 0x2C's external LNA gain is already taken off by the chip)
-static inline int16_t bk48xx_rssi_dbm(uint16_t r67) { return (int16_t)((int16_t)bk48xx_rssi_raw(r67) - 160); }
-// A board corrects it by frequency (rf/rssi_cal): the formula above reads 20-40 dB high behind a radio's front end
-// Noise for the core's squelch (hal_radio_t status, larger = more noise): reg 0x65 bits 7:0 plus an offset. Without a
-// signal the raw value reads 43-63 (UHF 43-51 on most channels, VHF and 420 MHz 57-63), and a strong carrier reads 8
-// (on the SDR bench). The core's levels open below 64 (loosest) down to 40 (tightest), so the raw floor
-// sits inside that range and every level opens on noise. The offset lifts the floor above 64 and keeps a strong
-// carrier at 33
-#define BK48XX_NOISE_OFFSET	25u
-// Reg 0x65 bits 7:0 plus offset, capped at 255 (FM and AM differ only in the offset)
-static inline uint8_t bk48xx_noise_plus(uint16_t r65, uint8_t offset)
-{
-	uint16_t n = (uint16_t)((r65 & 0xFFu) + offset);
-	return n > 255u ? 255u : (uint8_t)n;
-}
-static inline uint8_t bk48xx_noise(uint16_t r65) { return bk48xx_noise_plus(r65, BK48XX_NOISE_OFFSET); }
+// --- Pure helpers (register-level helpers are in bk48xx_io.h) ---
 // The core's level 1, 5 and 9 lines (radio_squelch.h). A band with a squelch calibration maps the raw reading so its
 // l1, l5 and l9 values land on those lines, straight between them and on past the ends, rounded down: a level opens
 // exactly on a reading under the straight line, so no rounding merges two levels
@@ -210,11 +148,7 @@ static inline uint8_t bk48xx_noise(uint16_t r65) { return bk48xx_noise_plus(r65,
 uint8_t bk48xx_noise_dev(const bk48xx_t *dev, uint16_t r65, uint16_t r0c);
 // The mapping itself, for a calibration with l1 > l5 > l9
 uint8_t bk48xx_noise_map(bk48xx_sq_cal_t cal, uint8_t raw);
-// The chip's own carrier limits for a squelch that opens on signal strength: the glitch count (0x6A low byte) at most
-// 140 on a 12.5 kHz or digital channel, 120 on a 25 kHz one, and the noise (0x65 low byte) at most
-// 82.5 - 0.38 x the RSSI raw value (0x67 bits 8:0), capped at 45 and floored at 41 (narrow) or 39 (wide). False: no
-// carrier, however strong the signal (docs/spec/hardware-db25d.md, squelch)
-bool bk48xx_sql_carrier(uint16_t r65, uint16_t r6a, uint16_t r67, bool wide);
+
 
 // --- Register access (one frame each, inside the critical section) ---
 
@@ -225,14 +159,7 @@ uint16_t bk48xx_read(bk48xx_t *dev, uint8_t reg);
 // Straight on the bus: the driver's copies of the state and bandwidth words don't follow a write, and its next set-up
 // overwrites it. False: another chip or page, out of range, or not attached yet
 bool bk48xx_chip_reg(bk48xx_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
-// The status words every BK48xx-map and FD6818 main reads at the same address: RSSI 0x67, then noise 0x65
-static inline void bk48xx_read_status(rfbus_t *bus, uint16_t *r67, uint16_t *r65)
-{
-	*r67 = rfbus_read(bus, 0x67);
-	*r65 = rfbus_read(bus, 0x65);
-}
-// The glitch count word (0x6A), the same address on the FD6818
-static inline uint16_t bk48xx_read_glitch(rfbus_t *bus) { return rfbus_read(bus, BK48XX_REG_GLITCH); }
+
 // RSSI (0x67), noise (0x65) and sub-audio status (0x0C), in that order
 void bk48xx_status(bk48xx_t *dev, uint16_t *r67, uint16_t *r65, uint16_t *r0c);
 // The AF output level word (0x48)

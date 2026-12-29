@@ -14,10 +14,9 @@ static bk48xx_tone_t tone(superhet_tone_t t)
 	}
 }
 
-static bk48xx_t *chip(void *c) { return &((bk4819_t *)c)->chip; }
-static void idle(void *c) { bk48xx_set_state(chip(c), BK48XX_STATE_IDLE); }
-static void rx(void *c) { bk48xx_set_state(chip(c), BK48XX_STATE_RX); }
-static void to_if(void *c, uint32_t if_hz) { bk48xx_set_freq(chip(c), if_hz); }	// idles first
+static void idle(void *c) { bk4819_set_state(c, BK48XX_STATE_IDLE); }
+static void rx(void *c) { bk4819_set_state(c, BK48XX_STATE_RX); }
+static void to_if(void *c, uint32_t if_hz) { bk4819_set_freq(c, if_hz); }	// idles first
 static void bandwidth(void *c, bool wide) { bk4819_set_bandwidth(c, wide ? BK4819_BW_25K : BK4819_BW_12K5); }
 static void rx_tone(void *c, superhet_tone_t t, uint16_t v) { bk4819_set_rx_tone(c, tone(t), v); }
 

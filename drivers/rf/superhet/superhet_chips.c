@@ -5,7 +5,7 @@
 #include "rf/bk4819/bk4819_superhet.h"
 #include "rf/fd6818/fd6818_superhet.h"
 #include "rf/at1141/at1141_superhet.h"
-#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_io.h"
 
 #define ID_TRIES	3u
 #define ID_RESET_MS	100u		// soft reset, this long, release, this long, read again
@@ -47,13 +47,19 @@ uint16_t superhet_chip_identify(rfbus_t *bus, bool lo, superhet_chip_t *kind)
 
 static void init_main(superhet_chips_t *c)
 {
+#if RFOUNDRY_RF_BK4819
 	if (c->main_kind == SUPERHET_CHIP_BK4819) {
-		bk4819_attach(&c->m.bk, c->cfg->bus_main, &bk4819_setup_main);
+		bk4819_attach(&c->m.bk, c->cfg->bus_main, false);
+		if (c->cfg->bk_cfg != NULL) {
+			bk4819_set_cfg(&c->m.bk, c->cfg->bk_cfg);
+		}
 		bk4819_init_main(&c->m.bk);
 		bk4819_write(&c->m.bk, BK4819_REG_PA, BK4819_PA_MAX);	// once, never changed: the PA is outside the chip
 		c->main = (superhet_main_t){ &bk4819_superhet_main, &c->m.bk };
 		return;
 	}
+#endif
+#if RFOUNDRY_RF_FD6818
 	// The 0x7813 part takes the FD6818's main set
 	fd6818_attach(&c->m.fd, c->cfg->bus_main, FD6818_MAIN);
 	if (c->cfg->fd_cfg != NULL) {
@@ -61,16 +67,19 @@ static void init_main(superhet_chips_t *c)
 	}
 	fd6818_init_main(&c->m.fd);
 	c->main = (superhet_main_t){ &fd6818_superhet_main, &c->m.fd };
+#endif
 }
 
 static void init_lo(superhet_chips_t *c)
 {
 	switch (c->lo_kind) {
+#if RFOUNDRY_RF_BK4819
 	case SUPERHET_CHIP_BK4819:
-		bk4819_attach(&c->lo_dev.bk, c->cfg->bus_lo, &bk4819_setup_lo);
+		bk4819_attach(&c->lo_dev.bk, c->cfg->bus_lo, true);
 		bk4819_init_lo(&c->lo_dev.bk, BK4819_LO_PA_MAX);
 		c->lo = (superhet_lo_t){ &bk4819_superhet_lo, &c->lo_dev.bk };
 		break;
+#endif
 	case SUPERHET_CHIP_AT1141:
 		at1141_attach(&c->lo_dev.at, c->cfg->bus_lo);
 		at1141_init(&c->lo_dev.at);
@@ -85,10 +94,12 @@ static void init_lo(superhet_chips_t *c)
 		}
 		break;
 	default:
+#if RFOUNDRY_RF_FD6818
 		fd6818_attach(&c->lo_dev.fd, c->cfg->bus_lo,
 				c->lo_kind == SUPERHET_CHIP_7813 ? FD6818_LO_7813 : FD6818_LO);
 		fd6818_init_lo(&c->lo_dev.fd);
 		c->lo = (superhet_lo_t){ &fd6818_superhet_lo, &c->lo_dev.fd };
+#endif
 		break;
 	}
 }

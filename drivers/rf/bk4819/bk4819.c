@@ -35,18 +35,6 @@ static const regval_t init_lo_after_afc[] = {
 	{ 0x47, 0x6943 }, { 0x7E, 0x3006 }, { 0x43, 0x4048 }, { 0x47, 0x6042 },
 };
 
-// 0x30 goes through each set-up's idle word; the main chip's keeps bit 9 set
-static const regval_t state_rx[] = { { BK48XX_REG_STATE, BK48XX_STATE_RX } };
-static const regval_t state_tx_main[] = { { BK48XX_REG_STATE, BK4819_STATE_TX_MAIN } };
-static const regval_t state_tx_lo[] = { { BK48XX_REG_STATE, BK48XX_STATE_TX } };
-
-const bk48xx_setup_t bk4819_setup_main = {
-	.idle = BK4819_STATE_IDLE_MAIN, .rx = state_rx, .rx_n = 1, .tx = state_tx_main, .tx_n = 1,
-};
-const bk48xx_setup_t bk4819_setup_lo = {
-	.rx = state_rx, .rx_n = 1, .tx = state_tx_lo, .tx_n = 1,
-};
-
 uint16_t bk4819_squelch_rssi(int16_t open_dbm, uint8_t hyst_db)
 {
 	int32_t open = 2 * ((int32_t)open_dbm + 160);
@@ -69,23 +57,31 @@ uint16_t bk4819_pa_reg(uint8_t level)
 	return (uint16_t)(0x80u | (uint16_t)(level * 63u / 15u));
 }
 
-void bk4819_attach(bk4819_t *dev, rfbus_t *bus, const bk48xx_setup_t *setup)
+void bk4819_attach(bk4819_t *dev, rfbus_t *bus, bool lo)
 {
-	bk48xx_attach_setup(&dev->chip, bus, setup);
+	bk48xx_io_attach(&dev->io, bus, lo ? BK48XX_STATE_IDLE : BK4819_STATE_IDLE_MAIN);
+	dev->cfg = NULL;
 	dev->af_gain = 0xB3B3u;
 	dev->gpio = 0;
-	dev->digital = false;
 	dev->saved_27 = 0;
 	dev->saved_48 = 0;
 	dev->tone_hz = 0;
 	dev->tone_gain = 0;
-	dev->mic_muted = false;
+	dev->digital = false;
 	dev->rx_inverted = false;
+	dev->tx_dcs = false;
+	dev->tail_on = false;
+	dev->mic_muted = false;
+}
+
+void bk4819_set_cfg(bk4819_t *dev, const bk4819_cfg_t *cfg)
+{
+	dev->cfg = cfg;
 }
 
 void bk4819_write(bk4819_t *dev, uint8_t reg, uint16_t val)
 {
-	bk48xx_write(&dev->chip, reg, val);
+	bk48xx_io_wr(&dev->io, reg, val);
 	if (reg == BK48XX_REG_VOLUME) {
 		dev->af_gain = val;
 	} else if (reg == BK4819_REG_GPIO) {
@@ -93,14 +89,24 @@ void bk4819_write(bk4819_t *dev, uint8_t reg, uint16_t val)
 	}
 }
 
+void bk4819_set_freq(bk4819_t *dev, uint32_t hz)
+{
+	bk48xx_io_set_freq(&dev->io, hz);
+}
+
+void bk4819_set_state(bk4819_t *dev, uint16_t state)
+{
+	bk48xx_io_set_state(&dev->io, state);
+}
+
 static uint16_t rd(bk4819_t *dev, uint8_t reg)
 {
-	return bk48xx_read(&dev->chip, reg);
+	return bk48xx_io_rd(&dev->io, reg);
 }
 
 static void idle(bk4819_t *dev)
 {
-	bk4819_write(dev, BK48XX_REG_STATE, dev->chip.setup->idle);
+	bk4819_write(dev, BK48XX_REG_STATE, dev->io.idle);
 }
 
 static void write_table(bk4819_t *dev, const regval_t *t, size_t n)
@@ -114,7 +120,7 @@ static void reset(bk4819_t *dev)
 {
 	bk4819_write(dev, BK48XX_REG_ID, 0x8000);
 	bk4819_write(dev, BK48XX_REG_ID, 0x0000);
-	rfbus_delay_ms(dev->chip.bus, RESET_MS);
+	rfbus_delay_ms(dev->io.bus, RESET_MS);
 	write_table(dev, init_common, sizeof(init_common) / sizeof(init_common[0]));
 }
 
@@ -122,7 +128,11 @@ void bk4819_init_main(bk4819_t *dev)
 {
 	reset(dev);
 	write_table(dev, init_main_tail, sizeof(init_main_tail) / sizeof(init_main_tail[0]));
-	dev->chip.freq_10hz = 0;
+	if (dev->cfg != NULL && dev->cfg->post_init != NULL) {
+		write_table(dev, dev->cfg->post_init, dev->cfg->post_init_n);
+	}
+	dev->io.idle = BK4819_STATE_IDLE_MAIN;
+	dev->io.freq_10hz = 0;
 }
 
 void bk4819_init_lo(bk4819_t *dev, uint16_t pa)
@@ -132,8 +142,9 @@ void bk4819_init_lo(bk4819_t *dev, uint16_t pa)
 	bk4819_write(dev, BK48XX_REG_AFC, (uint16_t)(rd(dev, BK48XX_REG_AFC) | BK48XX_AFC_OFF));
 	write_table(dev, init_lo_after_afc, sizeof(init_lo_after_afc) / sizeof(init_lo_after_afc[0]));
 	bk4819_write(dev, BK4819_REG_PA, pa);
+	dev->io.idle = BK48XX_STATE_IDLE;
 	bk4819_lo_off(dev);
-	dev->chip.freq_10hz = 0;
+	dev->io.freq_10hz = 0;
 }
 
 void bk4819_set_bandwidth(bk4819_t *dev, uint16_t bw_reg)
@@ -233,8 +244,8 @@ void bk4819_dmr_rx_end(bk4819_t *dev)
 void bk4819_lo_tune(bk4819_t *dev, uint32_t hz)
 {
 	idle(dev);
-	if (dev->chip.freq_10hz != (hz + 5u) / 10u) {
-		bk48xx_write_freq(&dev->chip, hz);
+	if (dev->io.freq_10hz != (hz + 5u) / 10u) {
+		bk48xx_io_write_freq(&dev->io, hz);
 	}
 	bk4819_write(dev, BK48XX_REG_POWER, BK4819_POWER_ON);
 	idle(dev);
@@ -265,7 +276,7 @@ void bk4819_set_rx_tone(bk4819_t *dev, bk48xx_tone_t type, uint16_t value)
 		// The stock order: the rate, 0x51, the code, the rate again with bit 14
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, BK4819_DCS_RATE);
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, dcs_subaudio(type));
-		bk48xx_dcs_code(&dev->chip, value);
+		bk48xx_io_dcs_bus(dev->io.bus, value);
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, BK4819_DCS_RATE_RX);
 		break;
 	default:
@@ -289,25 +300,40 @@ bool bk4819_rx_tone_ok(bk4819_t *dev, bk48xx_tone_t type)
 	return type == BK48XX_TONE_NONE || bk4819_heard(dev, rd(dev, BK48XX_REG_CSS_STATUS), type);
 }
 
+static uint16_t tx_dev_plain(const bk4819_t *dev)
+{
+	return dev->cfg != NULL && dev->cfg->tx_dev_plain != 0 ? dev->cfg->tx_dev_plain : BK4819_TX_DEV_PLAIN;
+}
+
+static uint16_t tx_dev_ctcss(const bk4819_t *dev)
+{
+	return dev->cfg != NULL && dev->cfg->tx_dev_ctcss != 0 ? dev->cfg->tx_dev_ctcss : BK4819_TX_DEV_CTCSS;
+}
+
+static uint16_t tx_dev_dtmf(const bk4819_t *dev)
+{
+	return dev->cfg != NULL && dev->cfg->tx_dev_dtmf != 0 ? dev->cfg->tx_dev_dtmf : BK4819_TX_DEV_DTMF;
+}
+
 void bk4819_tx_prepare(bk4819_t *dev, bk48xx_tone_t type, uint16_t value)
 {
 	dev->tx_dcs = type == BK48XX_TONE_DCS || type == BK48XX_TONE_DCS_INV;
 	switch (type) {
 	case BK48XX_TONE_CTCSS:
-		bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
+		bk4819_write(dev, 0x40, tx_dev_ctcss(dev));
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, BK4819_SUBAUDIO_TX_CTCSS);
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, subaudio_ctcss_word(value, false));
 		break;
 	case BK48XX_TONE_DCS:
 	case BK48XX_TONE_DCS_INV:
 		// The stock order: deviation, rate, 0x51, then the code
-		bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
+		bk4819_write(dev, 0x40, tx_dev_ctcss(dev));
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, BK4819_DCS_RATE);
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, dcs_subaudio(type));
-		bk48xx_dcs_code(&dev->chip, value);
+		bk48xx_io_dcs_bus(dev->io.bus, value);
 		break;
 	default:
-		bk4819_write(dev, 0x40, BK4819_TX_DEV_PLAIN);
+		bk4819_write(dev, 0x40, tx_dev_plain(dev));
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, BK4819_SUBAUDIO_TX_NONE);
 		break;
 	}
@@ -316,9 +342,9 @@ void bk4819_tx_prepare(bk4819_t *dev, bk48xx_tone_t type, uint16_t value)
 void bk4819_tx_tune(bk4819_t *dev, uint32_t hz)
 {
 	dev->mic_muted = false;
-	bk48xx_set_freq(&dev->chip, hz);
+	bk4819_set_freq(dev, hz);
 	bk4819_write(dev, BK48XX_REG_POWER, BK4819_POWER_ON);
-	bk48xx_set_state(&dev->chip, BK48XX_STATE_TX);
+	bk4819_set_state(dev, BK4819_STATE_TX_MAIN);
 }
 
 // 4.4 TX tone: the stock order. Main chip in TX; 0x30 = 0xC3FA takes the microphone ADC out, the tone generator is
@@ -375,7 +401,7 @@ void bk4819_dtmf_start(bk4819_t *dev, uint16_t low_hz, uint16_t high_hz)
 		bk4819_write(dev, BK48XX_REG_POWER, BK4819_POWER_ON);
 		idle(dev);
 		bk4819_write(dev, BK48XX_REG_STATE, BK4819_STATE_TX_TONE);
-		bk4819_write(dev, 0x40, BK4819_TX_DEV_DTMF);
+		bk4819_write(dev, 0x40, tx_dev_dtmf(dev));
 	}
 	dev->tone_hz = low_hz;
 	dev->tone_gain = 0;	// keying (bk4819_tone_key) is for single tones only
@@ -405,14 +431,14 @@ void bk4819_tone_stop(bk4819_t *dev)
 	bk4819_write(dev, BK48XX_REG_POWER, BK4819_POWER_ON);
 	idle(dev);
 	bk4819_write(dev, BK48XX_REG_STATE, dev->mic_muted ? BK4819_STATE_TX_TONE : BK4819_STATE_TX_MAIN);
-	bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
+	bk4819_write(dev, 0x40, tx_dev_ctcss(dev));
 	dev->tone_hz = 0;
 }
 
 void bk4819_mic_off(bk4819_t *dev, bool off)
 {
 	// Outside the TX state the state write would key the transmitter
-	if (dev->chip.state != BK4819_STATE_TX_MAIN && dev->chip.state != BK4819_STATE_TX_TONE) {
+	if (dev->io.state != BK4819_STATE_TX_MAIN && dev->io.state != BK4819_STATE_TX_TONE) {
 		return;
 	}
 	dev->mic_muted = off;
@@ -475,7 +501,7 @@ void bk4819_dmr_tx_prepare(bk4819_t *dev)
 // The stock per-burst tune (TX and back to the IF alike): the frequency is written in whatever state the chip is in
 void bk4819_burst_tune(bk4819_t *dev, uint32_t hz, bool tx)
 {
-	bk48xx_write_freq(&dev->chip, hz);
+	bk48xx_io_write_freq(&dev->io, hz);
 	bk4819_write(dev, BK48XX_REG_POWER, BK4819_POWER_ON);
 	idle(dev);
 	bk4819_write(dev, BK48XX_REG_STATE, tx ? BK4819_STATE_TX_MAIN : BK48XX_STATE_RX);

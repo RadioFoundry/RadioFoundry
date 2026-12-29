@@ -55,7 +55,7 @@
 #include "audio/miclevel/miclevel.h"
 #endif
 #include "rf/rfbus/rfbus.h"
-#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_io.h"
 #include "rf/fd6818/fd6818_job.h"
 #include "front_io.h"
 #include "pa_gate.h"

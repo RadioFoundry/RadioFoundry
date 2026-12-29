@@ -194,10 +194,7 @@ void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t mode)
 
 void bk48xx_write_freq(bk48xx_t *dev, uint32_t hz)
 {
-	uint32_t f = (hz + 5u) / 10u;
-	bk48xx_write(dev, BK48XX_REG_FREQ_LO, (uint16_t)(f & 0xFFFFu));
-	bk48xx_write(dev, BK48XX_REG_FREQ_HI, (uint16_t)(f >> 16));
-	dev->freq_10hz = f;
+	dev->freq_10hz = bk48xx_io_write_freq_bus(dev->bus, hz);
 }
 
 void bk48xx_set_freq(bk48xx_t *dev, uint32_t hz)
@@ -400,13 +397,10 @@ void bk48xx_set_tx_ctcss(bk48xx_t *dev, uint16_t hz_x10)
 #define SUBAU_GAIN	0x45u
 #define CTCSS_WORD_ALT	0x2000u		// 0x07 bit 13: the second tone word (the tail tone)
 #define DCS_RATE_WORD	0x0AD7u		// 134.4 Hz, the DCS bit rate
-#define DCS_HIGH_HALF	0x8000u
 
 void bk48xx_dcs_code(bk48xx_t *dev, uint16_t code)
 {
-	uint32_t word = subaudio_dcs_word(code);
-	bk48xx_write(dev, BK48XX_REG_DCS_CODE, (uint16_t)(word & 0xFFFu));
-	bk48xx_write(dev, BK48XX_REG_DCS_CODE, (uint16_t)(DCS_HIGH_HALF | ((word >> 12) & 0xFFFu)));
+	bk48xx_io_dcs_bus(dev->bus, code);
 }
 
 void bk48xx_set_rx_tone(bk48xx_t *dev, bk48xx_tone_t type, uint16_t value)
@@ -433,33 +427,7 @@ void bk48xx_set_rx_tone(bk48xx_t *dev, bk48xx_tone_t type, uint16_t value)
 	}
 }
 
-bool bk48xx_sql_carrier(uint16_t r65, uint16_t r6a, uint16_t r67, bool wide)
-{
-	if ((r6a & 0xFFu) > (wide ? 120u : 140u)) {
-		return false;
-	}
-	// 82.5 - 0.38 x raw in hundredths, one division: rounding 0.38 x raw first would let a noise 1 over the limit pass
-	int32_t raw = (int32_t)(r67 & 0x1FFu);
-	int32_t limit = (8250 - 38 * raw) / 100;
-	if (limit > 45) {
-		limit = 45;
-	}
-	int32_t floor = wide ? 39 : 41;
-	if (limit < floor) {
-		limit = floor;
-	}
-	return (int32_t)(r65 & 0xFFu) <= limit;
-}
 
-bool bk48xx_tone_found(uint16_t r0c, bk48xx_tone_t type)
-{
-	switch (type) {
-	case BK48XX_TONE_CTCSS: return (r0c & (1u << 10)) != 0;
-	case BK48XX_TONE_DCS: return (r0c & (1u << 14)) != 0;
-	case BK48XX_TONE_DCS_INV: return (r0c & (1u << 15)) != 0;
-	default: return true;
-	}
-}
 
 bool bk48xx_rx_tone_ok(bk48xx_t *dev, bk48xx_tone_t type)
 {
