@@ -459,3 +459,41 @@ export function validate(m, { bands = null, features = null } = {}) {
 	validateModes(m, err, warn, { features, baseNames: () => (m.base ? channelNames(m.base.bytes) : new Map()) });
 	return out;
 }
+
+// The editor's draft is the encoded image (editor/app.js draftNow), and a value validate() calls an error may not fit a
+// record: putFreq keeps 8 BCD digits (1296 MHz becomes 296), an ID past 24 bits reads back 0, a tone that doesn't parse
+// is written as none. A reload would then show another value and no problem (issue #2359). These are the values the
+// draft keeps beside the bytes, as {table, number, field, value}; take them after encode, which numbers the records
+const DRAFT_KEPT = new Set(["bad_freq", "id_range", "bad_tone"]);
+
+export function draftKeeps(m) {
+	return validate(m).filter((p) => p.level === "error" && DRAFT_KEPT.has(p.code) && p.field).map((p) => {
+		const k = { table: p.table, number: p.item ? p.item.number : null, field: p.field,
+			value: p.table === "general" ? m.general[p.field] : p.item[p.field] };
+		// a contact whose ID reads back 0 doesn't decode at all (decodeContact): the whole record, to put back
+		if (p.table === "contacts") k.record = { ...p.item };
+		return k;
+	});
+}
+
+// After the draft's decode: each kept value back on its record, so validate() reports it again. A contact the decode
+// dropped goes back at its number, and the channels and receive lists that still hold that number point at it again
+// (find leaves a missing record's number in place). Any other record the decode didn't bring back is skipped
+export function restoreKeeps(m, keeps) {
+	for (const k of keeps || []) {
+		if (k.table === "general") {
+			m.general[k.field] = k.value;
+			continue;
+		}
+		const list = m[k.table] || [];
+		let rec = list.find((x) => x.number === k.number);
+		if (!rec && k.record && k.table === "contacts") {
+			rec = { ...k.record };
+			list.push(rec);
+			list.sort(byNumber);
+			for (const c of m.channels) if (c.contact === k.number) c.contact = rec;
+			for (const l of m.rxLists) l.contacts = l.contacts.map((x) => (x === k.number ? rec : x));
+		}
+		if (rec) rec[k.field] = k.value;
+	}
+}

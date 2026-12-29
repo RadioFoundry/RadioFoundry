@@ -8,7 +8,7 @@ import { h, t, ROOT, HOME, API, button, notice, download, progressBar, num as fm
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
+import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen, draftKeeps, restoreKeeps } from "../codeplug/model.js";
 import { LIMITS, aprsForOlder, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
@@ -97,8 +97,10 @@ function draftSoon() {
 function draftNow() {
 	clearTimeout(draftTimer);
 	try {
-		// with what the user's identity edits are counted from (keepFor)
-		saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
+		// with what the user's identity edits are counted from (keepFor), and the values in error the image can't hold
+		// (draftKeeps: taken after encode, which numbers the records)
+		const bytes = saveBytes(encode(S.model));
+		saveDraft({ bytes, keeps: draftKeeps(S.model), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
 	} catch {
 		// an invalid model can't be encoded yet; the next change saves it
 	}
@@ -1415,7 +1417,9 @@ async function start() {
 	S.radios = await loadRadios(ROOT) || [];
 	const draft = await loadDraft();
 	if (draft?.bytes) {
-		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug");
+		const restored = decode(imageFrom(draft.bytes));
+		restoreKeeps(restored, draft.keeps);	// a 1296 MHz channel, an ID past 24 bits: back with its problem
+		load(restored, draft.name || "codeplug");
 		S.model.opened = withIdentity(S.model.opened, draft.opened);
 		S.dirty = !!draft.dirty;
 		refresh();
