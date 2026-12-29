@@ -59,7 +59,7 @@ const tabs = h("nav", { class: "ed-tabs", role: "tablist", "aria-label": t("edit
 const view = h("div", { class: "ed-view" });
 const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 // the notice of a newer build, apart from messages so the next message doesn't replace it
-const updates = h("div", { class: "ed-messages", "aria-live": "polite" });
+const updates = h("div", { class: "ed-updates", "aria-live": "polite" });
 
 // --- Model changes ---
 
@@ -101,15 +101,16 @@ function draftSoon() {
 
 async function draftNow() {
 	clearTimeout(draftTimer);
-	let draft;
+	let saved;
 	try {
 		// with what the user's identity edits are counted from (keepFor)
-		draft = { bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() };
+		saved = saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
 	} catch {
 		// an invalid model can't be encoded yet; the next change saves it
 		return;
 	}
-	await saveDraft(draft);
+	// Reload waits for it, or the page could go before the draft is stored
+	await saved;
 }
 
 // report: a failure worth a bug report gets the way to make one
