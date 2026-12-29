@@ -1482,10 +1482,10 @@ msgctxt "DUAL_TOAST_CANT_WATCH_CHANNEL"
 msgid "{Can't watch that channel: pick another|Can't watch that channel}"
 msgstr "{Ecoute imp.: choisir autre|Ecoute imp. canal}"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "DUAL_TOAST_SFR_OFF"
-msgid "{SFR repeater off in dual watch|SFR off in dual watch}"
-msgstr "{Répéteur SFR off en double écoute|SFR off en dble écoute}"
+msgid "SFR off in dual watch"
+msgstr "SFR off en dble écoute"
 
 #: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
@@ -3326,11 +3326,6 @@ msgstr "TS entrée"
 msgctxt "SFR_BODY_OUT_TS"
 msgid ", out TS"
 msgstr ", TS sortie"
-
-#: core/ui/ui_menus.c
-msgctxt "SFR_STATE_OFF_DUAL_WATCH"
-msgid "Off in dual watch"
-msgstr "Inactif en double écoute"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_OFF_SCANNING"

@@ -665,26 +665,22 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 	return false;
 }
 
-// Pane i is a repeater channel, which doesn't repeat while the watch runs (docs/spec/sfr.md 4): said instead of the
-// usual toast, as nothing else on Home shows it. False: it isn't one, nothing said
-static bool toast_sfr_off(uint8_t i)
+// The toast text (NULL: none) about pane i. A repeater channel doesn't repeat while the watch runs (docs/spec/sfr.md 4),
+// which nothing else on Home shows, so that is said instead
+static void toast_pane(uint8_t i, const char *text)
 {
 #if CONFIG_SFR
-	if (dual()->pane[i].sfr_rpt) {
-		ui_toast(TR(DUAL_TOAST_SFR_OFF, TEXT_ALT_OPEN "SFR repeater off in dual watch"
-			TEXT_ALT_NEXT "SFR off in dual watch"
-			    TEXT_ALT_CLOSE));
-		return true;
-	}
+	if (dual()->pane[i].sfr_rpt)
+		text = TR(DUAL_TOAST_SFR_OFF, "SFR off in dual watch");
 #endif
 	(void)i;
-	return false;
+	if (text != NULL)
+		ui_toast(text);
 }
 
 static void toast_on(void)
 {
-	if (!toast_sfr_off(0) && !toast_sfr_off(1))
-		ui_toast(TR(DUAL_TOAST_ON, "Dual watch on"));
+	toast_pane(dual()->pane[1].sfr_rpt, TR(DUAL_TOAST_ON, "Dual watch on"));	// B when it is a repeater, else A
 }
 
 bool ui_dual_start(const ui_dual_ref_t *b)
@@ -836,7 +832,7 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 	d->calls = keep;
 	pane_fill(pane);
 	state_save();
-	toast_sfr_off(pane);
+	toast_pane(pane, NULL);
 }
 
 // Pane `pane` becomes r (a channel of any zone, or the VFO); starts the watch when it is off. False (with a toast)
@@ -917,7 +913,7 @@ static void step_selected(int dir)
 		*r = old;
 		return;
 	}
-	ui_st.toast = NULL;	// it can be about the channel left (toast_sfr_off)
+	ui_st.toast = NULL;	// it can be about the channel left (toast_pane)
 	pane_changed(d->sel, &old);
 }
 
@@ -1328,14 +1324,14 @@ bool ui_dual_vfo_key(void)
 	uint8_t sel = d->sel;
 	if (!ref[sel].vfo) {
 		ui_dual_ref_t vfo = vfo_for(sel);
-		if (set_pane(sel, &vfo) && !d->pane[sel].sfr_rpt)
-			ui_toast(sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
+		if (set_pane(sel, &vfo))
+			toast_pane(sel, sel ? TR(DUAL_TOAST_B_VFO, "B: VFO") : TR(DUAL_TOAST_A_VFO, "A: VFO"));
 		return true;
 	}
 	if (chan_ok[sel] && !ref_same(&chan[sel], &ref[!sel])) {
 		ui_dual_ref_t r = chan[sel];
-		if (set_pane(sel, &r) && !d->pane[sel].sfr_rpt)
-			ui_toast(TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels"));
+		if (set_pane(sel, &r))
+			toast_pane(sel, TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels"));
 		return true;
 	}
 	zone_to(ui_view()->zone_index, 1);	// the first channel of the last zone that isn't the other one
