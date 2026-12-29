@@ -1485,7 +1485,7 @@ msgstr "{Não dá para escutar esse canal: escolha outro|Não dá para escutar e
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_SFR_OFF"
 msgid "{SFR repeater off in dual watch|SFR off in dual watch}"
-msgstr "{Repetidora SFR off na escuta dupla|SFR off na escuta dupla}"
+msgstr "{Repetidora SFR desl. na escuta dupla|SFR desl. na escuta dupla}"
 
 #: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"

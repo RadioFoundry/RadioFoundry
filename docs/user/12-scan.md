@@ -73,7 +73,7 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
 - A or B can be a P25, NXDN or YSF channel, but not a trunked P25 channel or a channel outside the radio's bands. On a radio with two receivers, the second
   one doesn't take P25, NXDN or YSF: the radio alternates when the channel not selected is one of those.
 - A [single frequency repeater](14-hotspot.md#standalone-sfr) channel can be A or B, but it doesn't repeat calls while
-  dual watch is on. It works as an ordinary channel, and the radio says "SFR repeater off in dual watch" when you start.
+  dual watch is on. It works as an ordinary channel, and the radio says "SFR off in dual watch" when you start.
 
 ### Start it
 

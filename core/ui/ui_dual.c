@@ -917,6 +917,7 @@ static void step_selected(int dir)
 		*r = old;
 		return;
 	}
+	ui_st.toast = NULL;	// it can be about the channel left (toast_sfr_off)
 	pane_changed(d->sel, &old);
 }
 

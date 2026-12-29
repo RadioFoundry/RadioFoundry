@@ -1400,18 +1400,26 @@ static uint32_t vfo_rx_hz = 146520000, vfo_tx_hz = 146520000;
 static subtone_t vfo_rx_tone, vfo_tx_tone;
 static uint32_t vfo_talk;
 static bool vfo_talk_private;
+static uint8_t vfo_sfr;		// its SFR byte A (radio_sm.c vfo_sfr_set)
+static void sfr_bytes(channel_t *c, uint8_t a)
+{
+	c->sfr_flag1 = a != 0 ? 0x02u : 0;
+	c->sfr_a = a;
+	c->sfr_b = 0;
+}
 // The other VFO (dual watch gives each channel its own), swapped with the ones above by sim_vfo_use
 typedef struct {
 	uint8_t mode, cc, ts, bw;
 	uint32_t rx_hz, tx_hz, talk;
 	subtone_t rx_tone, tx_tone;
 	bool talk_private;
+	uint8_t sfr;
 } sim_vfo_t;
 static sim_vfo_t vfo_other;
 static void sim_vfo_get(sim_vfo_t *o)
 {
 	*o = (sim_vfo_t){ vfo_mode, vfo_cc, vfo_ts, vfo_bw, vfo_rx_hz, vfo_tx_hz, vfo_talk, vfo_rx_tone, vfo_tx_tone,
-			  vfo_talk_private };
+			  vfo_talk_private, vfo_sfr };
 }
 static void sim_vfo_use(uint8_t idx)
 {
@@ -1439,6 +1447,7 @@ static void sim_vfo_use(uint8_t idx)
 	vfo_rx_tone = t.rx_tone;
 	vfo_tx_tone = t.tx_tone;
 	vfo_talk_private = t.talk_private;
+	vfo_sfr = t.sfr;
 	view.vfo_index = idx;
 }
 static uint8_t sim_sel;
@@ -1697,6 +1706,7 @@ static void sim_vfo(bool on)
 		view.ch.mode = vfo_mode;
 		view.ch.color_code = vfo_cc;
 		view.ch.timeslot = vfo_ts;
+		sfr_bytes(&view.ch, vfo_sfr);
 		view.dmr.active = vfo_mode == RADIO_MODE_DMR;
 		view.dmr.cc = view.dmr.rx_cc = vfo_cc;
 		view.dmr.ts = vfo_ts;
@@ -2202,10 +2212,8 @@ bool ui_svc_vfo_sfr(uint8_t a)
 {
 	if (!view.vfo)
 		return true;	// the radio core refuses it quietly
-	bool on = (a & 0x07u) != 0;
-	view.ch.sfr_flag1 = on ? 0x02u : 0;
-	view.ch.sfr_a = on ? a : 0;
-	view.ch.sfr_b = 0;
+	vfo_sfr = (a & 0x07u) != 0 ? a : 0;
+	sfr_bytes(&view.ch, vfo_sfr);
 	changed();
 	return true;
 }
@@ -2458,6 +2466,7 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 	out->mode = o.mode;
 	out->color_code = o.cc;
 	out->timeslot = o.ts;
+	sfr_bytes(out, o.sfr);
 	return true;
 }
 uint16_t ui_svc_msg_count(void) { return n_inbox; }
@@ -3182,7 +3191,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	vfo_talk = 0;
 	vfo_talk_private = false;
 	vfo_other = (sim_vfo_t){ RADIO_MODE_FM, 1, 1, RADIO_BW_25K, 146520000, 146520000, 0, { TONE_NONE, 0 },
-				 { TONE_NONE, 0 }, false };
+				 { TONE_NONE, 0 }, false, 0 };
+	vfo_sfr = 0;
 	view.vfo_step_hz = 12500;
 	view.tot_s = 180;
 	view.rssi_dbm = -95;

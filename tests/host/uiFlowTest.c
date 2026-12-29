@@ -1029,6 +1029,20 @@ static const flow_t flows[] = {
 	{ "15 SFR repeater: picked as B during dual watch", "chsfr:5,3 quick 7", "ctx 3 5 ok",
 	  "dual=1 bpos=5 toast=SFR_repeater_off_in_dual_watch", 4, false },
 	{ "15 SFR repeater: Up to it during dual watch", "chsfr:5,3 quick 7", "up", "dual=1 pos=5 toast=SFR_repeater_off_in_dual_watch", 1, false },
+	{ "15 SFR repeater: Up past it, its toast goes", "chsfr:5,3 quick 7", "up up", "dual=1 pos=6 toast=none", 2, false },
+#if CONFIG_VFO
+	{ "15 SFR repeater in the VFO: dual watch says it is off", "ok 4 up ok quick 4 back dlsfr:3", "quick 7",
+	  "dual=1 toast=SFR_repeater_off_in_dual_watch", 2, false },
+#endif
+#if CONFIG_P25
+	// A P25 channel's record is a DMR one, and can keep the SFR bytes of the repeater channel it was made from
+	{ "15 P25 channel with SFR bytes: no repeater", "chsfr:4,3 chkind:4,p25", "quick 7",
+	  "dual=1 bpos=4 toast=Dual_watch_on", 2, false },
+#endif
+#if CONFIG_YSF
+	{ "15 YSF channel with SFR bytes: no repeater", "chsfr:4,3 chkind:4,ysf", "quick 7",
+	  "dual=1 bpos=4 toast=Dual_watch_on", 2, false },
+#endif
 	{ "15 SFR user: dual watch says nothing of it", "chsfr:0,1 up down", "quick 7", "dual=1 toast=Dual_watch_on", 2, false },
 	{ "15 SFR repeater page in dual watch", "chsfr:0,3 up down quick 7 tune:a", "ok 6 5",
 	  "screen=info shows=Repeater shows=Off_in_dual_watch hides=not_allowed", 3, false },

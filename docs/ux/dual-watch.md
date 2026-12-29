@@ -198,7 +198,7 @@ hold #. Every side key can take A/B or Dual watch in Settings › Keys (press or
   first, so they act on the right channel. Each channel's changes for now stay with it over each hop
   ([radio-features.md 2.1](../spec/radio-features.md#21-dual-watch)).
 - A single frequency repeater channel doesn't repeat while the watch runs ([sfr.md 4](../spec/sfr.md#4-standalone-sfr)).
-  When A or B is one at the start, the toast says "SFR repeater off in dual watch" instead of "Dual watch on", and so
+  When A or B is one at the start, the toast says "SFR off in dual watch" instead of "Dual watch on", and so
   does picking one while it runs.
 - A channel picked for A or B can't be the other one's.
 - Stopped with B selected, the radio stays on B, which becomes A: the next start watches the same two channels, with

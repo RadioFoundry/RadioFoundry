@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_modes.h"
 #include "hal_dmr_modem.h"
 #include "dmr/sfr.h"
 #include "dmr/sfrRunner.h"
@@ -17,11 +18,13 @@
 #define RADIO_SFR_EVQ_DEPTH	8
 
 // The channel's SFR role (sfrRole_t, SFR_ROLE_OFF without one). A role needs a simplex channel (RX = TX, or no TX
-// frequency for a user), else it is off. The VFO's role is in its channel_t too. Inline: the UI asks it of a channel
-// the receiver isn't on
+// frequency for a user) of a kind that runs as conventional DMR, else it is off: a P25, NXDN or YSF channel's record
+// says DMR too. The VFO's role is in its channel_t too. Inline: the UI asks it of a channel the receiver isn't on
 static inline uint8_t radio_sfr_role(const channel_t *ch)
 {
-	uint8_t role = ch->mode == RADIO_MODE_DMR ? sfrChannelRole(ch->sfr_flag1, ch->sfr_a) : SFR_ROLE_OFF;
+	bool dmr = ch->mode == RADIO_MODE_DMR && (ch->kind == CODEPLUG_KIND_NONE ||
+		   (ch->kind == CODEPLUG_KIND_DMR_AES && codeplug_kind_built(ch->kind)));
+	uint8_t role = dmr ? sfrChannelRole(ch->sfr_flag1, ch->sfr_a) : SFR_ROLE_OFF;
 	// One frequency: a repeater needs it to send on; a user may have no TX frequency (receive only)
 	bool simplex = ch->tx_hz == ch->rx_hz || (ch->tx_hz == 0 && sfrRoleIsUser(role));
 	return simplex && !(sfrRoleIsRepeater(role) && ch->rx_only) ? role : SFR_ROLE_OFF;
