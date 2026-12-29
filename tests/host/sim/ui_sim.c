@@ -54,6 +54,7 @@
 //                       (each also <src>,<name>: the station's name, _ = space, for one not in the contacts)
 //   zoneoffer:<src>[,c] another radio offers its zone "Club net" (,c: one channel); the import and sends always work
 //   zoneexpire          the offer is gone (not opened in time)
+//   position-knob     simulate a board with an absolute memory-channel selector
 //   dlmode:fm|dmr|p25   the debug link sets the mode: the channel's for now, the VFO's own in the VFO
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
@@ -530,6 +531,9 @@ static bool s_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	snprintf(buf, len, "%s", v[i]);
 	return true;
 }
+
+static int8_t sim_knob_position(void) { return 0; }
+static const hal_input_t sim_position_input = { .position = sim_knob_position, .encoder_limited = true };
 
 board_t board = {
 	.name = "Simulator", .bands = bands, .band_count = 3, .power_count = 9, .power_names = power_names,
@@ -3138,6 +3142,7 @@ bool ui_svc_quick_air(const radio_view_t *v, uint8_t field, uint16_t *value, boo
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+	board.input = NULL;
 #ifdef MD380_FIXED_QUICK
 	memset(quick_air, 0, sizeof quick_air);
 	quick_air[0][UI_AIR_RX_CODE] = quick_air[0][UI_AIR_TX_CODE] = 0x293;
@@ -3687,6 +3692,10 @@ static bool run_token(char *t, char *err, size_t len)
 	char *arg = strchr(t, ':');
 	if (arg != NULL)
 		*arg++ = 0;
+	if (strcmp(t, "position-knob") == 0) {
+		board.input = &sim_position_input;
+		return true;
+	}
 	if (strcmp(t, "long") == 0)
 		return press(arg, true, err, len);
 	if (strcmp(t, "ptt") == 0) {

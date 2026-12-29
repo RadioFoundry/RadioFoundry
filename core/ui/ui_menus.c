@@ -8022,11 +8022,23 @@ static void group_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_DIM;
 }
 
+#if CONFIG_SCAN
+static void scan_stop_vfo_notice(int32_t value)
+{
+	if (value == RADIO_SCAN_STOP_KNOB && ui_view()->vfo)
+		ui_toast(TR(TOAST_SCAN_STOP_VFO_POSITION, "VFO stops at Scan Position"));
+}
+#endif
+
 static void set_store(const set_item_t *s, int32_t v)
 {
 	if (ui_svc_setting_set(s->id, v)) {
 		ui_apply_setting(s->id, v);	// the ones the UI acts on itself
 		ui_svc_apply(s->id, v);		// and the ones other packages do
+#if CONFIG_SCAN
+		if (s->id == UI_SET_SCAN_STOP)
+			scan_stop_vfo_notice(v);
+#endif
 	} else {
 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 	}
@@ -8035,7 +8047,7 @@ static void set_store(const set_item_t *s, int32_t v)
 #if CONFIG_UI_SETTINGS && CONFIG_SCAN
 static bool quick_scan_has_knob(void)
 {
-	return !ui_view()->vfo && board_channel_switch();
+	return board_channel_switch();
 }
 
 static uint16_t quick_scan_stop_count(void)
@@ -8075,6 +8087,7 @@ static void quick_scan_stop_select(uint16_t row, bool hold)
 	}
 	ui_svc_apply(UI_SET_SCAN_STOP, value);
 	ui_pop();
+	scan_stop_vfo_notice(value);
 }
 
 static const ui_scr_def_t quick_scan_stop_screen = {
