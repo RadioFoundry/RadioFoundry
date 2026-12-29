@@ -54,6 +54,8 @@ typedef enum
 #define SFR_DATA_HOLD_GAP_MS		130U		// a held data call (sfrEngine_t.rfHold) is over after this long without a burst
 #define SFR_PI_HOLD_MS				240U		// a held voice call (sfrEngine_t.rfPiHold) starts this long after its last header
 #define SFR_VOICE_HOLD_MS			SFR_RF_LOSS_MS	// ... or this long after its last burst when it waits for its voice (holdBursts)
+#define SFR_VOICE_WAIT_MS			800U		// ... while none of its voice is in: a modem that missed the first superframe's start
+											// takes the next one's, 0.36 s later. After that there is nothing to send
 
 // Channel codeplug encoding (the CPS doesn't know these; set on the radio, Channel details):
 //   flag 1 (offset 0x26) bit 0x02: SFR set for this channel (the other two bytes are only read with it)
@@ -254,6 +256,7 @@ void          sfrEngineFlush(sfrEngine_t *e);// drop everything queued, the call
 // Keyed only for the hang time (nothing queued, no call, no network stream): unkeyed now, true if it was. A data call
 // starting on the inbound slot is heard better with the repeater not sending
 bool          sfrEngineEndHang(sfrEngine_t *e);
+uint32_t sfrEngineRfLossMs(const sfrEngine_t *e);	// how long without a burst the inbound call goes on
 sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *out);
 uint8_t       sfrEngineSpace(const sfrEngine_t *e);
 
