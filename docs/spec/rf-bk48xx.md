@@ -4,10 +4,22 @@
 # BK48xx RF transceivers
 
 The BK4819 and the BK4829 share one register map: frequency at 0x38 / 0x39 in 10 Hz units, state at 0x30, the
-bandwidth at 0x43, status at 0x0C, sub-audio at 0x07 / 0x51 / 0x52, AF output at 0x47 / 0x48 and RSSI at 0x67. One
-engine drives both ([bk48xx.h](../../drivers/rf/bk48xx/bk48xx.h)), each from its own set-up tables:
-[rf-bk4819.md](rf-bk4819.md) and [rf-bk4829.md](rf-bk4829.md). The FD6818 has another map and its own driver
-([rf-fd6818.md](rf-fd6818.md)). Which radios carry which chip is in [radios.md](radios.md).
+bandwidth at 0x43, status at 0x0C, sub-audio at 0x07 / 0x51 / 0x52, AF output at 0x47 / 0x48 and RSSI at 0x67. The
+register access, frequency, state transitions, DCS and status helpers live once in
+[bk48xx_io.h](../../drivers/rf/bk48xx/bk48xx_io.h). Direct-conversion radios run the table-driven engine
+([bk48xx.h](../../drivers/rf/bk48xx/bk48xx.h)) on top of it, using each chip's defaults
+([rf-bk4819.md](rf-bk4819.md), [rf-bk4829.md](rf-bk4829.md)); superhet radios run `bk4819.h` directly on `bk48xx_io.h`.
+The FD6818 has another map and its own driver ([rf-fd6818.md](rf-fd6818.md)). Which radios carry which chip is in
+[radios.md](radios.md).
+
+## Chip defaults and board overrides
+
+Each chip family exports its immutable defaults as a `const bk48xx_chip_t` (power-on, FM, DMR, AM and air-session
+tables, bandwidths, burst sequences and state words) plus a zero-override `const bk48xx_setup_t`. A board that matches
+the chip defaults uses that setup directly; a board whose front end or modem interface differs defines a small `const
+bk48xx_setup_t` in its own board directory pointing at `.chip` and setting only the fields it overrides (AF/volume/DC
+words, receive band table, C4FM/air bandwidths, AM/air tables, or extra FM/DMR words). Adding a new radio normally
+requires no change under `drivers/rf/`.
 
 The board supplies the bus pins, the RF switching and its tuning words.
 
@@ -18,10 +30,10 @@ constant ([bk48xx_id.h](../../drivers/rf/bk48xx/bk48xx_id.h)).
 
 | 0x00 | Part | Driver |
 |---|---|---|
-| 0x4819 | BK4819 | the engine with a BK4819 set-up; `bk4819.h` adds the superhet's sequences |
-| 0x4829 | BK4829 | the engine with a BK4829 set-up |
+| 0x4819 | BK4819 | the engine (`bk48xx.h`) with a BK4819 setup, or `bk4819.h` on `bk48xx_io.h` for superhet roles |
+| 0x4829 | BK4829 | the engine (`bk48xx.h`) with a BK4829 setup |
 | 0x6818 | FD6818 | `fd6818.h` |
-| 0x7813 | the FD6818's sibling part | `fd6818.h` |
+| 0x7813 | the FD6818's sibling part | `fd6818.h` or `fd6818_job.h` |
 
 | Item | Value |
 |---|---|

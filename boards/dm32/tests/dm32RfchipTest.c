@@ -80,6 +80,60 @@ int main(void)
 	rfchip_volume(&fd, 0xB2A8);
 	rfchip_status(&fd, &r67, &r65, &r0c);
 
+	// Register traces for both DM-32UV board setups (BK4819 classic and BK4829 newer section)
+	rfbus_fake_init(&rf, BK48XX_ID_BK4819);
+	bk48xx_attach_setup(&fd, &rf.bus, &dm32_bk4819_setup);
+	bk48xx_init(&fd);
+	bk48xx_set_mode(&fd, BK48XX_MODE_FM);
+	CHECK(rf.regs[BK48XX_REG_AF] == BK48XX_AF_FM && rf.regs[BK48XX_REG_VOLUME] == 0xBBBF &&
+	      rf.regs[BK48XX_REG_DC_FILTER] == 0x302E);
+	bk48xx_set_freq(&fd, 145000000u);
+	bk48xx_set_state(&fd, BK48XX_STATE_RX);
+	CHECK(rf.regs[BK48XX_REG_GAIN] == 0x037E);
+	CHECK(bk48xx_noise_dev(&fd, 42, BK48XX_CSS_WEAK) == BK48XX_NOISE_L5);
+	CHECK(bk48xx_noise_dev(&fd, 59, 0) == BK48XX_NOISE_L5);
+	bk48xx_set_freq(&fd, 446000000u);
+	bk48xx_set_state(&fd, BK48XX_STATE_RX);
+	CHECK(bk48xx_noise_dev(&fd, 44, BK48XX_CSS_WEAK) == BK48XX_NOISE_L5);
+	bk48xx_set_freq(&fd, 800000000u);
+	bk48xx_set_state(&fd, BK48XX_STATE_RX);
+	CHECK(rf.regs[BK48XX_REG_GAIN] == 0x03FF);
+	CHECK(bk48xx_noise_dev(&fd, 42, BK48XX_CSS_WEAK) == BK48XX_NOISE_L5);
+	bk48xx_set_mode(&fd, BK48XX_MODE_DMR);
+	CHECK(rf.regs[BK48XX_REG_AF] == BK48XX_AF_FM && rf.regs[BK48XX_REG_VOLUME] == 0xBBB8 &&
+	      rf.regs[BK48XX_REG_DC_FILTER] == 0xB037);
+	CHECK(bk48xx_dmr_bw(&fd) == 0x4048);
+	bk48xx_set_air(&fd, BK48XX_AIR_C4FM);
+	CHECK(bk48xx_dmr_bw(&fd) == 0x4048 && rf.regs[BK48XX_REG_DC_FILTER] == 0xB03F);
+	bk48xx_set_air(&fd, BK48XX_AIR_OFF);
+	CHECK(rf.regs[BK48XX_REG_DC_FILTER] == 0xB037);
+	bk48xx_set_mode(&fd, BK48XX_MODE_FM);
+	bk48xx_set_am(&fd, true);
+	CHECK(rf.regs[BK48XX_REG_AF] == BK48XX_AF_AM && rf.regs[BK48XX_REG_GAIN] == BK48XX_GAIN_AM_FULL &&
+	      rf.regs[BK48XX_REG_AM_4A] == BK48XX_AM_4A);
+
+	rfbus_fake_init(&rf, BK48XX_ID_BK4829);
+	bk48xx_attach_setup(&fd, &rf.bus, &dm32_bk4829_setup);
+	bk48xx_init(&fd);
+	bk48xx_set_mode(&fd, BK48XX_MODE_FM);
+	CHECK(rf.regs[BK48XX_REG_AF] == BK48XX_AF_FM && rf.regs[BK48XX_REG_VOLUME] == 0xB386);
+	bk48xx_set_mode(&fd, BK48XX_MODE_DMR);
+	CHECK(rf.regs[BK48XX_REG_AF] == 0x6943 && rf.regs[BK48XX_REG_VOLUME] == 0xB2FF && rf.regs[BK48XX_REG_DC_FILTER] == 0xB027);
+	CHECK(bk48xx_dmr_bw(&fd) == 0x3048);
+	bk48xx_set_air(&fd, BK48XX_AIR_C4FM);
+	CHECK(bk48xx_dmr_bw(&fd) == 0x3028);
+	CHECK(rf.regs[BK48XX_REG_VOLUME] == 0xB2F2 && rf.regs[BK48XX_REG_GAIN] == 0x03FF &&
+	      rf.regs[BK48XX_REG_SQ_NOISE] == 0x3630 && rf.regs[BK48XX_REG_AFC] == BK4829_AFC_OFF &&
+	      rf.regs[BK48XX_REG_DC_FILTER] == 0xB03F);
+	bk48xx_set_air(&fd, BK48XX_AIR_OTHER);
+	CHECK(bk48xx_dmr_bw(&fd) == 0x3028);
+	bk48xx_set_air(&fd, BK48XX_AIR_OFF);
+	CHECK(rf.regs[BK48XX_REG_VOLUME] == 0xB2FF && rf.regs[BK48XX_REG_DC_FILTER] == 0xB027 && bk48xx_dmr_bw(&fd) == 0x3048);
+	bk48xx_set_mode(&fd, BK48XX_MODE_FM);
+	bk48xx_set_am(&fd, true);
+	CHECK(rf.regs[BK48XX_REG_AF] == BK48XX_AF_AM && rf.regs[BK48XX_REG_GAIN] == BK48XX_GAIN_AM_FULL &&
+	      rf.regs[BK48XX_REG_AM_4A] == BK48XX_AM_4A);
+
 	printf("dm32RfchipTest: %d failures\n", failures);
 	return failures != 0;
 }

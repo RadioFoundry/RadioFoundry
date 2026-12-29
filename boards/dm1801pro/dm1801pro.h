@@ -73,5 +73,6 @@ bool dm1801pro_radio_transmitting(void);	// the radio is keyed (the shared PTT l
 
 // The RF chip's ID and revision registers as start-up read them (radio_dm1801pro.c)
 bk48xx_id_t dm1801pro_rf_chip(void);
+extern const bk48xx_setup_t dm1801pro_bk4829_setup;
 
 #endif

@@ -327,13 +327,7 @@ static void init(void)
 	hrc_pin_out(PIN_RF_CLK, false);
 	rfbus_3w_attach(&rf_bus, &rf_bus_pins);
 	rf_chip = bk48xx_id_start(&rf_bus.bus);
-	// DM-1801 Pro BK4829 tuning (hardware-dm1801pro.md 5.3): DMR 0x47=0140, 0x48=B2F5, 0x7E=B03F, no air words
-	static const bk48xx_setup_t dm1801pro_bk4829 = {
-		.chip = &bk4829_chip,
-		.dmr_af = 0x0140u, .dmr_vol = 0xB2F5u, .dmr_dc = 0xB03Fu,
-		.no_air = true,
-	};
-	const bk48xx_setup_t *setup = &dm1801pro_bk4829;	// receive on an unlisted chip too
+	const bk48xx_setup_t *setup = &dm1801pro_bk4829_setup;	// receive on an unlisted chip too
 	if (!bk48xx_id_answered(rf_chip.id)) {
 		// No sign of another part: the set-up's own chip is assumed, and its synthesizer lock allows transmit. A chip
 		// that was only slow to start answers by now: its ID decides

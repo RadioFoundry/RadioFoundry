@@ -44,11 +44,11 @@ DM32_RF := $(ROOT)/drivers/rf/bk48xx/bk48xx.c $(ROOT)/drivers/rf/bk48xx/bk48xx_i
 	$(ROOT)/drivers/rf/rfbus/rfbus.c $(ROOT)/drivers/rf/subaudio/subaudio.c
 dm32RfchipTest: $(HERE)dm32RfchipTest.c $(HERE)../rfchip_dm32.c $(HERE)../rfchip_dm32.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h \
 		$(DM32_RF) rfbus_fake.c rfbus_fake.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -I$(dir $<).. -DRFOUNDRY_RF_BK4819=1 -DRFOUNDRY_RF_BK4829=1 -DRFOUNDRY_RF_FD6818=0 -DRFOUNDRY_RF_ID_BY_LOCK=0 -Wshadow -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -I$(dir $<).. -DCONFIG_AM_RX=1 -DCONFIG_AIR=1 -DRFOUNDRY_RF_BK4819=1 -DRFOUNDRY_RF_BK4829=1 -DRFOUNDRY_RF_FD6818=0 -DRFOUNDRY_RF_ID_BY_LOCK=0 -Wshadow -o $@ $(filter %.c,$^)
 # The same with an unconfirmed chip ID (BOARD_RF_ID_BY_LOCK)
 dm32RfchipTestLock: $(HERE)dm32RfchipTest.c $(HERE)../rfchip_dm32.c $(HERE)../rfchip_dm32.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h \
 		$(DM32_RF) rfbus_fake.c rfbus_fake.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -I$(dir $<).. -DRFOUNDRY_RF_BK4819=1 -DRFOUNDRY_RF_BK4829=1 -DRFOUNDRY_RF_FD6818=0 -DRFOUNDRY_RF_ID_BY_LOCK=1 -Wshadow -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -I$(dir $<).. -DCONFIG_AM_RX=1 -DCONFIG_AIR=1 -DRFOUNDRY_RF_BK4819=1 -DRFOUNDRY_RF_BK4829=1 -DRFOUNDRY_RF_FD6818=0 -DRFOUNDRY_RF_ID_BY_LOCK=1 -Wshadow -o $@ $(filter %.c,$^)
 
 run-boards:: dm32RfchipTest dm32RfchipTestLock
 	./dm32RfchipTest
