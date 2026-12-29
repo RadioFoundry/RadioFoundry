@@ -11,10 +11,6 @@
 //   t3_ms_rx()        every data burst heard (CSBK, MBC header, MBC continuation) with its slot and color code
 //   t3_ms_slc()       every short LC the CACH carried (CRC-8 good)
 //   t3_ms_activity()  any sync on the slot being followed (voice or data), for the inactivity timer
-//   t3_ms_idle()      an idle burst there instead: activity, but after the radio talked only idles for T3_IDLE_MAX_MS
-//                     end the call
-//   t3_ms_talking()   the radio transmits on the call followed: activity
-//   t3_ms_heard()     another party talks in the call followed: the idles after it are a hang again
 //   t3_ms_call_burst() a call's burst (voice, its header or terminator) on a slot, with its color code
 //   t3_ms_level()     the signal level of the channel tuned, for leaving a weak TSCC and sampling an adjacent one
 //   t3_ms_poll()      every 10-30 ms: T3_ACT_TUNE means retune to act->chan and listen to act->slot (0: both)
@@ -79,9 +75,12 @@
 #define T3_SETTLE_MS		60	// after a retune: what is heard before this belongs to the old channel
 #define T3_FRAME_MS		60	// a TDMA frame: both slots
 #define T3_INACTIVE_MS		2500	// TV_Inactive, 0-20 s: nothing on the followed slot this long, return
-#define T3_CALL_MAX_MS		300000	// a followed call ends by this at the latest (not a gateway's)
-#define T3_GW_IDLE_MAX_MS	60000	// a gateway's call followed with only idles heard this long was cleared
-#define T3_IDLE_MAX_MS		20000	// after the radio talked: only idle bursts this long, the call is over (a P_CLEAR missed)
+// The overall payload call timers' own values, for a field CallTimer_Parms gives as 0 or a site that sends none
+// (6.6.2.3.2.9 c, 7.2.19.2): T_MS-MS_TIMER, T_MS-LINE_TIMER (a gateway's call), T_EMERG_TIMER, T_PACKET_TIMER
+#define T3_CALL_MAX_MS		300000
+#define T3_LINE_MAX_MS		600000
+#define T3_EMERG_MAX_MS		300000
+#define T3_PACKET_MAX_MS	300000
 #define T3_REGRANT_MS		2000	// a call just left isn't followed again this soon
 #define T3_DATA_LINGER_MS	3000	// the radio's data item went through: a reply may come this long before it leaves
 #define T3_PROTECT_ONE_MS	1000	// EN_PTT_ONE_MS for another radio holds PTT off this long after the last one
@@ -248,9 +247,6 @@ typedef enum {
 
 typedef enum { T3_AX_IDLE, T3_AX_WAIT_SLOT, T3_AX_WAIT_RESP, T3_AX_ACKED } t3_ax_state_t;
 
-// Who talked last in the call followed (t3_ms_talking, t3_ms_heard): what its idles mean (idle_limit)
-enum { T3_TALKER_NONE, T3_TALKER_RADIO, T3_TALKER_OTHER };
-
 // The call being followed (or last followed), for the UI and the debug view
 typedef struct {
 	uint8_t op;		// the grant's opcode
@@ -349,8 +345,9 @@ typedef struct {
 	uint32_t last_valid_ms;	// last PDU from our system on the TSCC
 	uint32_t lent_ms;	// last P_SYS_Parms "composite" while camped (0: none since the TSCC was heard)
 	uint32_t last_act_ms;	// last activity on the followed slot
-	uint32_t idle_ms;	// the followed slot has carried only idle bursts since, counted once idle_limit applies
-	uint8_t talker;		// who talked last in the call followed: T3_TALKER_*
+	// The site's call timers (CallTimer_Parms, 7.2.19.2) as their annex A tokens; 0: the radio's own (T3_*_MAX_MS)
+	uint16_t tok_emerg, tok_msms, tok_line;
+	uint8_t tok_packet;
 	uint32_t data_end_ms;	// not 0: the radio's single data item is over, the call ends then (t3_ms_data_done)
 
 	// MBC assembly, per slot
@@ -587,9 +584,8 @@ void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES]);
 void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc);
 void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot);
-void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot);
-void t3_ms_talking(t3_ms_t *ms, uint32_t now);
-void t3_ms_heard(t3_ms_t *ms);
+// The overall payload call timer of the call followed, in ms (0: infinity): the site's or the radio's own
+uint32_t t3_ms_call_limit(const t3_ms_t *ms);
 void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc);
 // The radio's report on the last burst list the engine handed it (T3_ACT_SEND): sent (ok), or dropped. Optional; a
 // random access burst's answer window (NRand_Wait) then runs from the burst on air, not from the hand-over

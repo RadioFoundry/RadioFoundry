@@ -15187,7 +15187,7 @@ static void test_t3_reply_around(void)
 	t3_csbk_rx(&h, 2);
 	run(500);
 	CHECK(radio_t3v.sent > sent);
-	t3_idles(T3_IDLE_MAX_MS + 2000u);
+	t3_idles(22000u);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
 	// Two calls to one talkgroup, neighboring callers: Back in the first, the second's window opens after it
 	c.u.clear.dst = T3_TG;
@@ -15399,9 +15399,7 @@ static void test_t3_reply_not_left_call(void)
 	sim.repeater = false;
 }
 
-// A P_CLEAR missed while the radio talked: the slot then carries only idle bursts. Idles alone keep a call (a hang,
-// however long), but after the radio's own over only idles for T3_IDLE_MAX_MS take it back to the TSCC, not the
-// call's 5 minute ceiling. A telephone call has no hang: idles between its overs keep it
+// Idle bursts on the call's slot: activity (TV_Inactive, 6.6.2.3.2.9 a), never an end of the call
 static void t3_idles(uint32_t ms)
 {
 	static const uint8_t idle[T3_CSBK_BYTES];
@@ -15467,9 +15465,12 @@ static void test_t3_end_over_busy(void)
 	sim.at_busy = 0;
 }
 
+// Idle bursts alone never end a call, before or after the radio's own over: the TS clears it (P_CLEAR), or its overall
+// call timer runs out (6.6.2.3.2.9 c): T_MS-MS_TIMER, or T_MS-LINE_TIMER for a telephone call, then N_Maint P_MAINT
 static void test_t3_idle_slot(void)
 {
 	const uint32_t callers[2] = { 1000002u, T3_ID_PSTNI };
+	const uint32_t limits[2] = { T3_CALL_MAX_MS, T3_LINE_MAX_MS };
 	dmr_start(true);
 	sim.repeater = true;
 	t3_stage_start();
@@ -15484,10 +15485,11 @@ static void test_t3_idle_slot(void)
 		t3_csbk_rx(&g, 1);
 		run(200);
 		CHECK(radio_t3v.state == T3_FOLLOW);
+		uint32_t t0 = now;
 		burst_ts = 2;
 		hear_call(false, T3_OWN, callers[k], 2, 1, true);
 		burst_ts = 0;
-		t3_idles(T3_IDLE_MAX_MS + 2000u);	// the radio hasn't talked: a hang
+		t3_idles(22000u);
 		CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
 		req(RREQ_PTT, 1);
 		run(1000);
@@ -15496,49 +15498,14 @@ static void test_t3_idle_slot(void)
 		for (int i = 0; i < 40 && sm.view.state == RS_TX; i++) {
 			run(60);
 		}
-		t3_idles(T3_IDLE_MAX_MS - 1000u);
+		t3_idles(60000u);	// a P_CLEAR missed while it talked: idles alone after its own over
 		CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
-		t3_idles(2000u);
-		if (k == 0) {
-			CHECK(radio_t3v.state != T3_FOLLOW && radio_t3v.returns == returns + 1u);
-		} else {
-			CHECK(radio_t3v.state == T3_FOLLOW);	// a telephone call: up until cleared
-			t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
-			c.u.clear.dst = T3_OWN;
-			c.u.clear.src = T3_ID_PSTNI;
-			t3_csbk_rx(&c, 2);
-			run(300);
-			CHECK(radio_t3v.state != T3_FOLLOW);
-		}
+		unsigned maints = t3_sent(T3_OP_P_MAINT);
+		t3_idles(limits[k] - (now - t0) - 3000u);
+		CHECK(radio_t3v.state == T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints);
+		t3_idles(5000u);
+		CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
 	}
-	// Another party's over after the radio's: the idles after it are that call's hang again
-	unsigned returns = radio_t3v.returns;
-	t3_site_run(600);
-	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
-	g.u.grant.lpcn = 1;
-	g.u.grant.slot = 2;
-	g.u.grant.dst = T3_OWN;
-	g.u.grant.src = callers[0];
-	t3_csbk_rx(&g, 1);
-	run(200);
-	req(RREQ_PTT, 1);
-	run(1000);
-	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
-	req(RREQ_PTT, 0);
-	for (int i = 0; i < 40 && sm.view.state == RS_TX; i++) {
-		run(60);
-	}
-	t3_idles(5000u);
-	burst_ts = 2;
-	hear_call(false, T3_OWN, callers[0], 2, 1, true);
-	burst_ts = 0;
-	t3_idles(T3_IDLE_MAX_MS + 2000u);
-	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
-	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
-	c.u.clear.dst = T3_OWN;
-	c.u.clear.src = callers[0];
-	t3_csbk_rx(&c, 2);
-	run(300);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;

@@ -238,7 +238,7 @@ timeslot (a contact's override, a chosen target's) and a slot change asked for d
 |---|---|
 | voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
-| idle bursts alone past `idle_limit`: in a telephone call (`t3_call_t.phone`) `T3_GW_IDLE_MAX_MS` (60 s) once anyone talked in it; in any other call `T3_IDLE_MAX_MS` (20 s) after the radio's own voice over (not an answer or data it sent), no other party heard since | the call is left (`leave_call`): a call of the radio's or a private one with N_Maint P_MAINT (DISCON) first, so a TS that only held it (a long hang, a quiet line) hears the radio go and sends a later answer as a new call; a talkgroup call heard quietly. Why: a P_CLEAR the radio missed while it talked can leave the slot sending idles for good. Before that, idles are a hang however long: before the radio talks, once another party has, and in a telephone call before anyone talked (the far end may still ring) |
+| idle bursts alone, however long | nothing: a hang, a ringing line or a quiet one. Only the TS (P_CLEAR), TV_Inactive or the call timer (below) ends the call |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |
 | P_PROTECT DIS_PTT / EN_PTT to the radio, the talkgroup of its grant or ALLMSID (not to the other party of a private call) | PTT off / on |
@@ -260,8 +260,21 @@ site gone to conventional operation is heard once the radio goes to its fallback
 probe from there.
 
 Bursts on the other slot are ignored: it carries another call, or the TSCC on a composite channel. Nothing on the
-call's slot for TV_Inactive, or a call longer than the ceiling, also returns. After a return the TSCC has T_Nosig to
-answer with valid PDUs.
+call's slot for TV_Inactive returns quietly. After a return the TSCC has T_Nosig to answer with valid PDUs.
+
+**Call timers.** Every call followed runs an overall call timer from its grant (6.6.2.3.2.9 c); a move to another
+channel or slot doesn't restart it. When it runs out the radio sends N_Maint P_MAINT (DISCON) on the call's slot,
+whatever the call, then returns; a disconnect that gets no slot in `T3_INACTIVE_MS` more is dropped. The timer is the
+site's, from the C_BCAST CallTimer_Parms (7.2.19.2), else the radio's own (`t3_ms_call_limit`):
+
+| Call | Timer | Radio's own (field 0, or no broadcast heard) |
+|---|---|---|
+| emergency | T_EMERG_TIMER (table A.2) | 300 s |
+| packet data | T_PACKET_TIMER (table A.3) | 300 s |
+| to or from a dialing gateway (PSTN, PABX, line), individual or talkgroup | T_MS-LINE_TIMER (table A.5) | 600 s |
+| any other | T_MS-MS_TIMER (table A.4) | 300 s |
+
+A token of all ones (infinity) means no timer: the call lasts until the TS clears it or the user ends it.
 
 ### 6.2 Counters
 
@@ -873,7 +886,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | Hunt dwell | 700 ms | |
 | Settle after a retune | 60 ms: what is heard sooner belongs to the old channel | |
 | TV_Inactive | 2.5 s | 0-20 s |
-| Call ceiling | 300 s, then the call is left as for idles past their limit (`leave_call`); none for a telephone call once anyone talked in it (it lasts until hung up: the TS clears it). A disconnect that gets no slot to go out on in `T3_INACTIVE_MS` more is dropped and the radio returns (`leave_due`) | |
+| Call timers | the site's (CallTimer_Parms), else 300 s, 600 s for a line call (section 6.1) | |
 | Re-grant hold | 2 s | |
 | MBC continuation gap | 130 ms: one TDMA frame, one lost | |
 | TRand_TC | 10 s | 2-60 s |
@@ -939,7 +952,7 @@ field at its widest. `radioCoreTest` runs the radio core with the engine: start,
 | Duplex calls (voice, packet data) | not planned: the radios are simplex |
 | Power save: the receiver off while asleep on boards without `rx_sleep_dmr` | each board's `rx_sleep` on a DMR channel |
 | The interrupted talker's side on radios that can't receive between their bursts on a split channel (6.4.15.2) | the modem's `tx_listen_split` on those boards |
-| A P_CLEAR sent while the radio is still talking on the payload channel is missed; on a slot whose carrier stays keyed (idle bursts count for TV_Inactive) the radio stays until the call ceiling | a rule for leaving a slot that carries only idle bursts after the radio's own over |
+| A P_CLEAR sent while the radio is still talking on the payload channel is missed; on a slot whose carrier stays keyed (idle bursts count for TV_Inactive) the radio stays until its call timer runs out, or the user ends the call | the TS repeating P_CLEAR after the talker's terminator |
 
 ## 11. On the radio
 

@@ -570,7 +570,9 @@ static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->call.emergency = g->emergency;
 	ms->call.chan = ch;
 	ms->call.slot = g->slot;
-	ms->call.start_ms = now;
+	if (!moved) {
+		ms->call.start_ms = now;	// the call timer runs on across a move (6.6.2.4)
+	}
 	ms->call.ours = is_me(ms, g->src);
 	ms->call.phone = p->op == T3_OP_PV_GRANT && (t3_is_phone_gw(g->src) || t3_is_phone_gw(g->dst));
 #if CONFIG_DMR_TRUNK_GW
@@ -602,10 +604,6 @@ static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	}
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
-	ms->idle_ms = 0;
-	if (!moved) {
-		ms->talker = T3_TALKER_NONE;
-	}
 	ms->asleep = false;
 	ms->st.followed++;
 	tune(ms, now, &ch, g->slot, true);
@@ -869,7 +867,6 @@ static void resume_call(t3_ms_t *ms, uint32_t now)
 {
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
-	ms->idle_ms = 0;
 	ms->asleep = false;
 	ms->left_dst = 0;
 	tune(ms, now, &ms->call.chan, ms->call.slot, true);
@@ -2323,6 +2320,14 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		if (p->u.bcast.type == T3_ANN_MASS_REG) {
 			on_mass_reg(ms, now, &p->u.bcast);
 		}
+		if (p->u.bcast.type == T3_ANN_CALL_TIMERS) {
+			// CallTimer_Parms (7.2.19.2): T_EMERG_TIMER (9 bits) and T_PACKET_TIMER (5) in Parms 1, T_MS-MS_TIMER
+			// and T_MS-LINE_TIMER (12 each) in Parms 2
+			ms->tok_emerg = (uint16_t)(p->u.bcast.parms1 >> 5 & 0x1FFu);
+			ms->tok_packet = (uint8_t)(p->u.bcast.parms1 & 0x1Fu);
+			ms->tok_msms = (uint16_t)(p->u.bcast.parms2 >> 12 & 0xFFFu);
+			ms->tok_line = (uint16_t)(p->u.bcast.parms2 & 0xFFFu);
+		}
 		if (p->u.bcast.type == T3_ANN_ADJACENT || p->u.bcast.type == T3_ANN_VOTE_NOW) {
 			int i = adj_note(ms, &p->u.bcast, cdef);
 			if (i >= 0 && p->u.bcast.type == T3_ANN_VOTE_NOW) {
@@ -2958,57 +2963,59 @@ void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot)
 {
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
 		ms->last_act_ms = now;
-		ms->idle_ms = 0;
 	}
 }
 
-// How long idles alone may go on in the call followed before the radio takes it as cleared (0: however long). Idles
-// keep TV_Inactive from running out (6.6.2.3.2.9 a), but a TS that cleared the call while the radio talked (its
-// P_CLEAR not heard) may send them on that slot for good; before the radio talks, or once another party has, idles
-// are a hang. A telephone call has no hang: once anyone talked its slot carries voice between overs, so idles alone
-// mean it was cleared or the line went quiet; before that the far end may still ring
-static uint32_t idle_limit(const t3_ms_t *ms)
+// Annex A's call timer tokens (tables A.2-A.5): runs of whole seconds with a fixed step, the last value infinity
+typedef struct {
+	uint16_t first;		// the run's first token
+	uint16_t secs;		// its seconds
+	uint16_t step;		// seconds per token after it
+} t3_tok_run_t;
+
+static const t3_tok_run_t tok_msms[] = { { 1, 1, 1 }, { 60, 60, 5 }, { 108, 300, 30 }, { 139, 1260, 60 } };
+static const t3_tok_run_t tok_emerg[] = { { 1, 1, 1 }, { 11, 15, 5 }, { 21, 75, 15 }, { 29, 210, 30 },
+					  { 41, 600, 60 }, { 52, 1500, 300 } };
+static const t3_tok_run_t tok_packet[] = { { 1, 1, 1 }, { 6, 10, 5 }, { 11, 45, 15 }, { 13, 90, 30 },
+					   { 21, 360, 60 }, { 26, 900, 300 } };
+
+// A token in ms: 0 the radio's own (dflt), inf infinity (0 returned)
+static uint32_t tok_ms(uint16_t tok, uint16_t inf, const t3_tok_run_t *r, uint8_t n, uint32_t dflt)
 {
-	if (ms->call.phone) {
-		return ms->talker != T3_TALKER_NONE ? T3_GW_IDLE_MAX_MS : 0;
+	if (tok == 0) {
+		return dflt;
 	}
-	return ms->talker == T3_TALKER_RADIO ? T3_IDLE_MAX_MS : 0;
+	if (tok >= inf) {
+		return 0;
+	}
+	while (n > 1 && tok < r[n - 1].first) {
+		n--;
+	}
+	const t3_tok_run_t *k = &r[n - 1];
+	return ((uint32_t)k->secs + (uint32_t)(tok - k->first) * k->step) * 1000u;
 }
 
-// The call followed is due to be left, late by more: past its ceiling, or idles alone past their limit
+uint32_t t3_ms_call_limit(const t3_ms_t *ms)
+{
+	const t3_call_t *c = &ms->call;
+	if (c->emergency) {
+		return tok_ms(ms->tok_emerg, 511, tok_emerg, 6, T3_EMERG_MAX_MS);
+	}
+	if (c->data) {
+		return tok_ms(ms->tok_packet, 31, tok_packet, 6, T3_PACKET_MAX_MS);
+	}
+	// A gateway's call, individual or talkgroup (6.6.2.3.1.0 b): the line-connected timer
+	if (t3_dial_gw(c->src) || t3_dial_gw(c->dst)) {
+		return tok_ms(ms->tok_line, 4095, tok_msms, 4, T3_LINE_MAX_MS);
+	}
+	return tok_ms(ms->tok_msms, 4095, tok_msms, 4, T3_CALL_MAX_MS);
+}
+
+// The call followed is due to be left, late by more: its overall payload call timer ran out (6.6.2.3.2.9 c)
 static bool leave_due(const t3_ms_t *ms, uint32_t now, uint32_t more)
 {
-	return (since(now, ms->call.start_ms, T3_CALL_MAX_MS + more) &&
-		!(ms->call.phone && ms->talker != T3_TALKER_NONE)) ||
-	       (ms->idle_ms != 0 && since(now, ms->idle_ms, idle_limit(ms) + more));
-}
-
-void t3_ms_idle(t3_ms_t *ms, uint32_t now, uint8_t slot)
-{
-	if (ms->state == T3_FOLLOW && slot == ms->call.slot && since(now, ms->tuned_ms, T3_SETTLE_MS)) {
-		ms->last_act_ms = now;
-		if (ms->idle_ms == 0 && idle_limit(ms) != 0) {
-			ms->idle_ms = now != 0 ? now : 1u;
-		}
-	}
-}
-
-void t3_ms_talking(t3_ms_t *ms, uint32_t now)
-{
-	if (ms->state == T3_FOLLOW) {
-		ms->last_act_ms = now;
-		ms->idle_ms = 0;
-		ms->talker = T3_TALKER_RADIO;
-	}
-}
-
-// The call goes on: the TS cleared nothing while the radio talked
-void t3_ms_heard(t3_ms_t *ms)
-{
-	if (ms->state == T3_FOLLOW) {
-		ms->talker = T3_TALKER_OTHER;
-		ms->idle_ms = 0;
-	}
+	uint32_t limit = t3_ms_call_limit(ms);
+	return limit != 0 && since(now, ms->call.start_ms, limit + more);
 }
 
 // A modem that doesn't report the CACH's short LC never hears a lent composite TSCC's P_SYS_Parms (5.3.2). A TSCC's
@@ -3029,6 +3036,7 @@ void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc)
 // ---- Timers, actions out ----
 
 static void leave_call(t3_ms_t *ms, uint32_t now);
+static void send_discon(t3_ms_t *ms);
 
 bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 {
@@ -3141,9 +3149,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS)) {
 			return_to_tscc(ms, now);	// nothing on the slot: the channel is gone, nobody to tell
 		} else if (leave_due(ms, now, 0)) {
-			// Past the ceiling (a telephone call once anyone talked lasts until hung up: the TS clears it; one
-			// nobody talked in yet ends by it, ringing or not), or idles alone past their limit. Leaving already,
-			// its disconnect waits for a slot; one that gets none in T3_INACTIVE_MS more goes unsent
+			// The overall call timer ran out. Leaving already, its disconnect waits for a slot; one that gets none
+			// in T3_INACTIVE_MS more goes unsent
 			if (!(ms->tx.count != 0 && ms->tx.then_return)) {
 				leave_call(ms, now);
 			} else if (leave_due(ms, now, T3_INACTIVE_MS)) {
@@ -3464,14 +3471,18 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 // Leaving a call the radio wasn't told ended: a call of the radio's or a private one with the disconnect, so a TS
 // that only held it (a long hang, a quiet line) hears the radio go and sends a later answer as a new call; a
 // talkgroup call heard quietly, its late-entry grants still followed
+// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, any call, then back. A disconnect that gets no slot is
+// given up T3_INACTIVE_MS after it fell due (leave_due). A talkgroup call's late-entry grants then don't restart it
 static void leave_call(t3_ms_t *ms, uint32_t now)
 {
-	// idle_ms stays: a disconnect that gets no slot is given up T3_INACTIVE_MS after it fell due (leave_due)
-	if (ms->tx.count == 0 && may_send(ms) && (ms->call.ours || !ms->call.group)) {
-		t3_ms_end_call(ms, now);
-	} else {
-		return_to_tscc(ms, now);
+	if (ms->call.group) {
+		ms->left_dst = ms->call.dst;
 	}
+	if (ms->tx.count == 0 && may_send(ms)) {
+		send_discon(ms);
+		return;
+	}
+	return_to_tscc(ms, now);
 }
 
 void t3_ms_end_call(t3_ms_t *ms, uint32_t now)
@@ -3483,20 +3494,7 @@ void t3_ms_end_call(t3_ms_t *ms, uint32_t now)
 		return;
 	}
 	if (may_send(ms) && (ms->call.ours || !ms->call.group)) {
-		// 6.6.2.3.2.5: N_Maint P_MAINT (DISCON) in a row, then back to the TSCC
-		t3_csbk_t p;
-		memset(&p, 0, sizeof(p));
-		p.lb = true;
-		p.op = T3_OP_P_MAINT;
-		p.u.maint.kind = T3_MAINT_DISCON;
-		p.u.maint.dst = T3_ID_TSI;
-		p.u.maint.src = my_id(ms);
-		t3_csbk_build(&p, T3_CRC_MASK_CSBK, ms->tx.burst);
-		ms->tx.count = T3_N_MAINT;
-		ms->tx.slot = ms->call.slot;
-		ms->tx.payload = true;
-		ms->tx.then_return = true;
-		ms->tx.udt = false;
+		send_discon(ms);
 		return;
 	}
 	// A talkgroup call heard: leave quietly, and don't come back on its late-entry grants
@@ -3504,6 +3502,24 @@ void t3_ms_end_call(t3_ms_t *ms, uint32_t now)
 		ms->left_dst = ms->call.dst;
 	}
 	return_to_tscc(ms, now);
+}
+
+// 6.6.2.3.2.5: N_Maint P_MAINT (DISCON) in a row on the call's slot, then back to the TSCC
+static void send_discon(t3_ms_t *ms)
+{
+	t3_csbk_t p;
+	memset(&p, 0, sizeof(p));
+	p.lb = true;
+	p.op = T3_OP_P_MAINT;
+	p.u.maint.kind = T3_MAINT_DISCON;
+	p.u.maint.dst = T3_ID_TSI;
+	p.u.maint.src = my_id(ms);
+	t3_csbk_build(&p, T3_CRC_MASK_CSBK, ms->tx.burst);
+	ms->tx.count = T3_N_MAINT;
+	ms->tx.slot = ms->call.slot;
+	ms->tx.payload = true;
+	ms->tx.then_return = true;
+	ms->tx.udt = false;
 }
 
 void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)

@@ -4091,11 +4091,7 @@ static bool t3_tap(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 	uint8_t slot = (b->ts == 1 || b->ts == 2) ? (uint8_t)b->ts : 0;
 	// TV_Inactive measures signal quality (6.6.2.3.2.9 a): every burst with a sync counts, a hang's idles included
 	if (slot != 0) {
-		if (b->kind == DMR_BURST_IDLE) {
-			t3_ms_idle(&t3m, now_ms, slot);
-		} else {
-			t3_ms_activity(&t3m, now_ms, slot);
-		}
+		t3_ms_activity(&t3m, now_ms, slot);
 		if (b->kind == DMR_BURST_VOICE || b->kind == DMR_BURST_VOICE_LC_HEADER || b->kind == DMR_BURST_TERMINATOR_LC) {
 			t3_ms_call_burst(&t3m, now_ms, slot, b->cc);
 		}
@@ -5409,13 +5405,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	// Talking (or sending data) on the payload channel: the radio doesn't hear its own slot, so its transmission is the
 	// call's activity (TV_Inactive would otherwise pull it back to the control channel mid-sentence). Not only on a
 	// tick: a modem whose slot timing comes from received frames gives none while it transmits
-	if (t3m.state == T3_FOLLOW && sm->view.state == RS_TX && !sm->view.tx_auto && !sm->t3_sending) {
-		t3_ms_talking(&t3m, now_ms);	// a voice over: the idles after it may end the call (T3_IDLE_MAX_MS)
-	} else if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
-		t3_ms_activity(&t3m, now_ms, t3m.call.slot);	// an answer or data: activity, not an over
-	}
-	if (other_over) {
-		t3_ms_heard(&t3m);	// another party's over: the call goes on, its hang is a hang again
+	if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
+		t3_ms_activity(&t3m, now_ms, t3m.call.slot);
 	}
 
 	if (n != 0 && t3m.state != T3_FOLLOW) {

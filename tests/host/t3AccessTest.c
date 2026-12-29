@@ -1209,7 +1209,7 @@ static void test_private_call(void)
 	uint32_t t_max = T + T3_CALL_MAX_MS;
 	while (ms.state == T3_FOLLOW && (int32_t)(T - t_max) < (int32_t)(T3_INACTIVE_MS + 2000u)) {
 		T += 60;
-		t3_ms_idle(&ms, T, ms.call.slot);	// the slot's bursts go on, but no tick to send on
+		t3_ms_activity(&ms, T, ms.call.slot);	// the slot's bursts go on, but no tick to send on
 		poll_all(&ms);
 	}
 	CHECK(ms.state == T3_CAMPED && nsent == 0 && (int32_t)(T - t_max) >= (int32_t)T3_INACTIVE_MS,
@@ -1260,8 +1260,36 @@ static void test_private_call(void)
 	g = grant(T3_OP_TV_GRANT, 999, 2, TG_A, OWN);
 	rx(&ms, 1, &g);
 	CHECK(ms.state == T3_FOLLOW && ms.call.ours && ms.ax.result == T3_RES_GRANTED, "then granted: follows");
-	t3_ms_end_call(&ms, T);
-	frames(&ms, 6);
+	// Only idle bursts (a long hang): no limit of their own, the call stays until its call timer (6.6.2.3.2.9)
+	for (uint32_t t0 = T; T - t0 < 60000u;) {
+		T += 30;
+		t3_ms_slot(&ms, T, 1, at_known, at_busy);
+		poll_all(&ms);
+		T += 30;
+		t3_ms_slot(&ms, T, 2, at_known, at_busy);
+		poll_all(&ms);
+		t3_ms_activity(&ms, T, ms.call.slot);
+	}
+	CHECK(ms.state == T3_FOLLOW, "a minute of idles alone: still in the call");
+	// Its T_MS-MS_TIMER runs out: N_Maint P_MAINT, a talkgroup call too (6.6.2.3.2.9 c)
+	nsent = 0;
+	uint32_t t_msms = ms.call.start_ms + T3_CALL_MAX_MS;
+	while (ms.state == T3_FOLLOW && (int32_t)(T - t_msms) < 5000) {
+		frame(&ms);
+	}
+	int tg_maints = 0;
+	for (int i = 0; i < nsent; i++) {
+		tg_maints += sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
+	}
+	CHECK(ms.state == T3_CAMPED && tg_maints == T3_N_MAINT && (int32_t)(T - t_msms) >= 0,
+	      "a talkgroup call's timer: %d P_MAINT, %d ms past it", tg_maints, (int)(T - t_msms));
+	frames(&ms, 40);
+	// Its late-entry grants don't take the radio back into it, to run its timer again
+	g.u.grant.late_entry = true;
+	rx(&ms, 1, &g);
+	frames(&ms, 2);
+	CHECK(ms.state == T3_CAMPED, "the timed-out call's late entry: not followed");
+	g.u.grant.late_entry = false;
 	// ... and with no grant, TP_Timer ends it as unanswered
 	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call again");
 	frames(&ms, 2);
@@ -1451,6 +1479,51 @@ static void test_receive_rules(void)
 	b.u.bcast.backoff = 11;
 	rx(&ms, 1, &b);
 	CHECK(ms.aloha.backoff == 11, "C_BCAST backoff kept");
+	// None of its timers set (all 0): the radio's own
+	ms.call.group = true;
+	CHECK(t3_ms_call_limit(&ms) == T3_CALL_MAX_MS, "MS-MS: the radio's own, %u", t3_ms_call_limit(&ms));
+	ms.call.group = false;
+	ms.call.dst = T3_ID_PSTNI;
+	CHECK(t3_ms_call_limit(&ms) == T3_LINE_MAX_MS, "line: the radio's own, %u", t3_ms_call_limit(&ms));
+	// CallTimer_Parms (7.2.19.2): every run of annex A's tokens, first and last (tables A.2-A.5)
+	static const struct {
+		uint16_t emerg, msms, line;
+		uint8_t packet;
+		uint32_t s_emerg, s_msms, s_line, s_packet;	// seconds, 0: infinity
+	} tc[] = {
+		{ 1, 1, 59, 1, 1, 1, 59, 1 },
+		{ 10, 60, 107, 5, 10, 60, 295, 5 },
+		{ 11, 108, 138, 6, 15, 300, 1200, 10 },
+		{ 20, 139, 4094, 10, 60, 1260, 238560, 30 },
+		{ 21, 4095, 4095, 11, 75, 0, 0, 45 },
+		{ 28, 1, 1, 12, 180, 1, 1, 60 },
+		{ 29, 1, 1, 13, 210, 1, 1, 90 },
+		{ 40, 1, 1, 20, 540, 1, 1, 300 },
+		{ 41, 1, 1, 21, 600, 1, 1, 360 },
+		{ 51, 1, 1, 25, 1200, 1, 1, 600 },
+		{ 52, 1, 1, 26, 1500, 1, 1, 900 },
+		{ 510, 1, 1, 30, 138900, 1, 1, 2100 },
+		{ 511, 1, 1, 31, 0, 1, 1, 0 },
+	};
+	for (unsigned i = 0; i < sizeof tc / sizeof tc[0]; i++) {
+		b.u.bcast.parms1 = (uint16_t)(tc[i].emerg << 5 | tc[i].packet);
+		b.u.bcast.parms2 = (uint32_t)tc[i].msms << 12 | tc[i].line;
+		rx(&ms, 1, &b);
+		uint32_t got[4];
+		ms.call = (t3_call_t){ .emergency = true };
+		got[0] = t3_ms_call_limit(&ms);
+		ms.call = (t3_call_t){ .group = true, .dst = TG_A, .src = CALLER };
+		got[1] = t3_ms_call_limit(&ms);
+		ms.call = (t3_call_t){ .dst = CALLER, .src = T3_ID_PSTNI };	// from the line: its timer too
+		got[2] = t3_ms_call_limit(&ms);
+		ms.call = (t3_call_t){ .data = true, .dst = CALLER, .src = OWN };
+		got[3] = t3_ms_call_limit(&ms);
+		CHECK(got[0] == tc[i].s_emerg * 1000u && got[1] == tc[i].s_msms * 1000u && got[2] == tc[i].s_line * 1000u &&
+			      got[3] == tc[i].s_packet * 1000u,
+		      "tokens %u/%u/%u/%u: %u %u %u %u ms", tc[i].emerg, tc[i].msms, tc[i].line, tc[i].packet, got[0],
+		      got[1], got[2], got[3]);
+	}
+	ms.call = (t3_call_t){ 0 };
 }
 
 // A one-carrier site whose control channel row was typed with a site tool's number: tools that count each timeslot as
@@ -3510,66 +3583,60 @@ static void test_dial(void)
 	frames(&ms, 2);
 	CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 895, "moved back");
 	cfg.dial_n = t3_dial_pack("5551234", digits);
-	// Idles before anyone talked: the far end may still ring, past T3_GW_IDLE_MAX_MS
-	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
+	// Idle bursts alone, however long, don't end it (6.6.2.3.2.9): ringing, or a long silence on the line
+	for (uint32_t t0 = T; T - t0 < 120000u;) {
 		T += 30;
 		t3_ms_slot(&ms, T, 1, at_known, at_busy);
 		poll_all(&ms);
 		T += 30;
 		t3_ms_slot(&ms, T, 2, at_known, at_busy);
 		poll_all(&ms);
-		t3_ms_idle(&ms, T, ms.call.slot);
+		t3_ms_activity(&ms, T, ms.call.slot);
 	}
-	CHECK(ms.state == T3_FOLLOW, "idles before an answer: still ringing");
-	// Once anyone talked, a telephone call lasts until hung up, past T3_CALL_MAX_MS
-	t3_ms_heard(&ms);
-	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
-	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts until hung up, past T3_CALL_MAX_MS");
-	// Its clear missed: idles alone on its slot for T3_GW_IDLE_MAX_MS end it, with the disconnect in case it was only
-	// quiet
+	CHECK(ms.state == T3_FOLLOW, "two minutes of idles: still in the call");
+	// A telephone call runs on T_MS-LINE_TIMER, not T_MS-MS_TIMER: past T3_CALL_MAX_MS from its start still in it, and
+	// the moves didn't restart it (6.6.2.4)
+	uint32_t t_line = ms.call.start_ms + T3_LINE_MAX_MS;
+	frames(&ms, (int)((ms.call.start_ms + T3_CALL_MAX_MS + 10000u - T) / 60u));
+	CHECK(ms.state == T3_FOLLOW, "a telephone call lasts past T3_CALL_MAX_MS");
+	// Its line timer runs out: N_Maint P_MAINT on its slot, then back (6.6.2.3.2.9 c)
 	nsent = 0;
-	for (uint32_t t0 = T; ms.state == T3_FOLLOW && T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
-		T += 30;
-		t3_ms_slot(&ms, T, 1, at_known, at_busy);
-		poll_all(&ms);
-		T += 30;
-		t3_ms_slot(&ms, T, 2, at_known, at_busy);
-		poll_all(&ms);
-		t3_ms_idle(&ms, T, ms.call.slot);
+	while (ms.state == T3_FOLLOW && (int32_t)(T - t_line) < 5000) {
+		frame(&ms);
 	}
-	bool gw_discon = false;
+	int gw_discon = 0;
 	for (int i = 0; i < nsent; i++) {
-		gw_discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
+		gw_discon += sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
 	}
-	CHECK(ms.state == T3_CAMPED && gw_discon, "a telephone call with only idles heard ends, disconnected");
+	CHECK(ms.state == T3_CAMPED && gw_discon == T3_N_MAINT && (int32_t)(T - t_line) >= 0,
+	      "the line timer: %d P_MAINT, %d ms past it", gw_discon, (int)(T - t_line));
 	frames(&ms, 20);
-	// One nobody ever talked in (the caller gone before a word, its clear missed): the ceiling ends it
+	// The site's T_MS-LINE_TIMER (CallTimer_Parms) in place of the radio's own: token 60 = 60 s
+	t3_csbk_t ct = { .lb = true, .op = T3_OP_C_BCAST };
+	ct.u.bcast.type = T3_ANN_CALL_TIMERS;
+	ct.u.bcast.syscode = ours;
+	ct.u.bcast.reg = true;
+	ct.u.bcast.parms2 = 60;
+	rx(&ms, 1, &ct);
 	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "dialed again");
 	t3_csbk_t ask = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
 	rx(&ms, 1, &ask);
 	frames(&ms, 1);
 	rx(&ms, 1, &g);
 	CHECK(ms.state == T3_FOLLOW, "granted again");
-	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
-	CHECK(ms.state == T3_CAMPED, "a telephone call nobody talked in ends by T3_CALL_MAX_MS");
+	frames(&ms, 55000 / 60);
+	CHECK(ms.state == T3_FOLLOW, "the site's line timer: not yet");
+	frames(&ms, 10000 / 60);
+	CHECK(ms.state == T3_CAMPED, "the site's line timer: 60 s");
+	ct.u.bcast.parms2 = 0;
+	rx(&ms, 1, &ct);
 	frames(&ms, 20);
-	// Another special address's call (an all-call) isn't a telephone call: the ceiling holds
+	// Another special address's call (an all-call) isn't a telephone call: T_MS-MS_TIMER
 	cfg.opts |= T3_OPT_ALLCALL;
 	t3_csbk_t ac = grant(T3_OP_TV_GRANT, 969, 1, T3_ID_ALLMSID, CALLER);
 	rx(&ms, 1, &ac);
 	frames(&ms, 2);
 	CHECK(ms.state == T3_FOLLOW, "an all-call followed");
-	// Idles alone before the radio talks are a hang however long, as in any call not a telephone call
-	for (uint32_t t0 = T; T - t0 < T3_GW_IDLE_MAX_MS + 5000u;) {
-		T += 30;
-		t3_ms_slot(&ms, T, 1, at_known, at_busy);
-		poll_all(&ms);
-		T += 30;
-		t3_ms_slot(&ms, T, 2, at_known, at_busy);
-		poll_all(&ms);
-		t3_ms_idle(&ms, T, ms.call.slot);
-	}
-	CHECK(ms.state == T3_FOLLOW, "an all-call's hang isn't a telephone call's idles");
 	frames(&ms, (T3_CALL_MAX_MS + 10000) / 60);
 	CHECK(ms.state == T3_CAMPED, "an all-call ends by T3_CALL_MAX_MS");
 	cfg.opts &= ~T3_OPT_ALLCALL;
@@ -3926,13 +3993,13 @@ static void test_cli_call(void)
 		if (i == 0) {
 			// Moved past T3_CLI_CALL_MS (6.6.2.4): still the number of the call it came with, its talker known
 			frames(&ms, 200);
-			t3_ms_heard(&ms);
+			uint32_t start = ms.call.start_ms;
 			uint8_t n0 = ms.phone.n;
 			t3_csbk_t mv = grant(T3_OP_PV_GRANT, 969, 1, OWN, c[i].src);
 			rx(&ms, 1, &mv);
-			CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.call.cli &&
-			      ms.talker == T3_TALKER_OTHER && n0 != 0 && ms.phone.n == n0, "moved: cli %d talker %u n %u", ms.call.cli,
-			      ms.talker, ms.phone.n);
+			CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.call.cli && ms.call.start_ms == start &&
+				      n0 != 0 && ms.phone.n == n0,
+			      "moved: cli %d n %u, its call timer from %u", ms.call.cli, ms.phone.n, ms.call.start_ms - start);
 		}
 		t3_ms_end_call(&ms, T);
 		frames(&ms, 6);
