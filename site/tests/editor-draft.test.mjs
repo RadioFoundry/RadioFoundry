@@ -34,6 +34,8 @@ const VALUES = [
 	[channel({ name: "Zero", rxHz: 0 }), "channels Zero rxHz bad_freq"],
 	[channel({ name: "中".repeat(16) }), `channels ${"中".repeat(16)} name too_long`],
 	[channel({ name: "ID", mode: "dmr", dmrId: 20000000 }), "channels ID dmrId id_range"],
+	[channel({ name: "RX tone", rxTone: "88.x" }), "channels RX tone rxTone bad_tone"],
+	[channel({ name: "TX tone", txTone: "D888N" }), "channels TX tone txTone bad_tone"],
 	[(m) => { m.general.dmrId = 20000000; }, "general  dmrId id_range"],
 	[contact({ name: "No ID", id: 0 }), "contacts No ID id id_range"],
 	[contact({ name: "" }), "contacts  name no_name"],
