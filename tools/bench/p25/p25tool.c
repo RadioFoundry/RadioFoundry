@@ -5,6 +5,7 @@
 // its front end (options, JSON comparisons, the self-test); this program writes JSON lines on stdout.
 //
 //   p25tool gen    OUT.dibits EXPECT.json [options]	a conventional voice transmission as the transmit path builds it
+//   p25tool pattern OUT.dibits NAME [options]		loopable TIA-102.CAAA-F test symbols
 //   p25tool decode IN.dibits [options]			symbols through the framer and the call layer
 //   p25tool disc   IN.raw [options]			discriminator samples through the soft modem, then as decode
 //   p25tool mod    IN.dibits OUT.raw [options]		a C4FM model: symbols to discriminator samples (for tests)
@@ -24,6 +25,7 @@
 #include "air/air_softmodem.h"
 #include "air/air_syms.h"
 #include "p25/p25.h"
+#include "p25/p25_pattern.h"
 #include "p25/p25_tsbk.h"
 
 #define SYM_RATE	4800
@@ -232,6 +234,55 @@ static double opt_double(const opts_t *o, const char *name, double dflt)
 
 // ── gen: the transmit path of p25_call.c, unit by unit ──
 #define GEN_MAX_SYMS	(1u << 22)
+
+// One repeat is the shortest whole number of periods that packs into bytes. In particular, eight
+// 511-bit O.153 periods take 511 bytes. Replaying the file never adds padding between periods.
+static int cmd_pattern(const char *path, const char *name, const opts_t *o)
+{
+	static const struct {
+		const char *name;
+		uint8_t id;
+		uint16_t syms;
+	} patterns[] = {
+		{ "1011", P25_PATTERN_1011, 2 * P25_LDU_SYMS },
+		{ "v52", P25_PATTERN_V52, 511 * 4 },
+		{ "silence", P25_PATTERN_SILENCE, 2 * P25_LDU_SYMS },
+		{ "busy", P25_PATTERN_BUSY, 2 * P25_LDU_SYMS },
+		{ "symbol-rate", P25_PATTERN_RATE, 4 },
+		{ "low-deviation", P25_PATTERN_LOW, 4 },
+		{ "fidelity", P25_PATTERN_FIDELITY, 12 },
+	};
+	p25_pattern_t pattern = { 0 };
+	uint8_t block[P25_UNIT_BYTES_MAX];
+	long reps = opt_long(o, "--repeats", 1, 10);
+	size_t period = 0;
+
+	for (size_t i = 0; i < sizeof patterns / sizeof patterns[0]; i++) {
+		if (!strcmp(name, patterns[i].name)) {
+			pattern.id = patterns[i].id;
+			period = patterns[i].syms;
+			break;
+		}
+	}
+	if (!period)
+		die("unknown test pattern", name);
+	if (reps < 1 || (unsigned long)reps > GEN_MAX_SYMS / period)
+		die("--repeats out of range", NULL);
+	size_t n = period * reps;
+	uint8_t *syms = malloc(n);
+
+	if (!syms)
+		die("out of memory", NULL);
+	for (size_t at = 0; at < n; at += P25_LDU_SYMS) {
+		p25_pattern_next(&pattern, block);
+		for (uint16_t i = 0; i < P25_LDU_SYMS && at + i < n; i++)
+			syms[at + i] = air_sym_get(block, i);
+	}
+	write_syms(path, syms, n, flag(o, "--unpacked"), 0);
+	free(syms);
+	printf("{\"ev\":\"pattern\",\"syms\":%zu}\n", n);
+	return 0;
+}
 
 static void lc_json(FILE *f, const p25_lc_t *lc)
 {
@@ -1167,9 +1218,14 @@ int main(int argc, char **argv)
 	opts_t o;
 
 	if (argc < 3) {
-		fprintf(stderr, "usage: p25tool gen OUT EXPECT | cc OUT EXPECT | inbound OUT EXPECT | decode IN | disc IN | mod IN OUT [options]  "
+		fprintf(stderr, "usage: p25tool gen OUT EXPECT | pattern OUT NAME | cc OUT EXPECT | inbound OUT EXPECT | decode IN | disc IN | mod IN OUT [options]  "
 			"(tools/bench/p25tool.py)\n");
 		return 2;
+	}
+	if (!strcmp(argv[1], "pattern") && argc >= 4) {
+		o.argc = argc - 4;
+		o.argv = argv + 4;
+		return cmd_pattern(argv[2], argv[3], &o);
 	}
 	if (!strcmp(argv[1], "gen") && argc >= 4) {
 		o.argc = argc - 4;

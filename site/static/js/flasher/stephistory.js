@@ -20,6 +20,10 @@ export function stepHistory(win, { busy, show }) {
 			return;
 		}
 		if (moving || place === trail[pos]) return;	// a rewind under way syncs again when it lands
+		// the task list ends the session whose steps these are. A page opened at a step has no entry for the list: its
+		// first one becomes it, or Back would draw those steps again without their radio
+		if (!place && !trail.includes(place)) trail[0] = place;
+		if (place === trail[pos]) return;
 		const earlier = trail.lastIndexOf(place, pos);
 		if (earlier >= 0) {
 			const by = earlier - pos;

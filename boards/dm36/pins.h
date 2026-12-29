@@ -27,6 +27,7 @@
 #define SPK_SOURCE_FD6818        0
 #define BOARD_PATH_PIN_BY_MODE   1
 #define BOARD_AFSK_AMP_PER_LEVEL 55u // retain the DM-36 level with its mode-selected microphone path
+#define BOARD_AFSK_MARK_Q12 0	// both tones at the same level: the difference isn't measured on this microphone path
 #define BOARD_FM_AF_GATED        1
 
 // DMR key-up: the PA comes up from its own drive without a boost, from one drive write (hardware-dm36.md 8.3).
@@ -41,7 +42,8 @@
 // Set-up B with the DM-36's DMR level into the HR_C7000 (0x48 = B2F8) and its air band entry
 // (drivers/rf/fd6818/fd6818_setup_b.c)
 #define BOARD_FD6818_VARIANT_B   fd6818_variant_b_dmr_b2f8
-#define BOARD_FD6818_B_C4FM_BW   0x3028u  // P25 Phase 1 receive only (hardware-dm36.md 8.5)
+// DAC C in DMR: the start-up level, as no DM-36 has been measured (modem-hrc7000.md 2.1)
+#define BOARD_DMR_DAC_C          0x06E2u
 
 // shortcut: this handset's K = 774 gives 103 raw per volt; read factory K when another handset needs a different scale.
 #undef BAT_RAW_PER_10V

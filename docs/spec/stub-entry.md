@@ -61,7 +61,8 @@ off=APRS_IGATE,FONT_AA
 
 `stubtool.py` and `f4stub.py` take `board=` from it to pick the stub's profile, `rfoundry` and the web flasher's probe
 take `board=`, `git=` and `codec=`, the web flasher's update `start=`, `preset=` and `off=`, the Codeplug Editor `features=`
-(`CPS_FAST`). A key that doesn't fit the reply is left out whole. Their INFO_CHIP request gets `DL_ST_UNKNOWN_CMD`, which every tool already treats
+(`CPS_FAST`). A key that doesn't fit the reply is left out whole. The request byte `1` asks for `start=`, `preset=` and `off=` alone,
+as on the debug link. Their INFO_CHIP request gets `DL_ST_UNKNOWN_CMD`, which every tool already treats
 as "older firmware" and goes on without the chip UID.
 
 ## 3. Coexistence on the host port

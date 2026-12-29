@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // NXDN receive (nxdn.h): the framer's tables for the mode and its hooks. The FSW is ten symbols, so it also turns
-// up in payload and noise: the head hook takes a frame only when the LICH behind it reads as a conventional
-// channel's (parity, RF channel type, all outer symbols) and drops frames of another RAN (a SACCH whose CRC holds).
+// up in payload and noise: the head hook takes a frame only when the LICH behind it reads as a voice channel's
+// (parity, RF channel type RDCH or RTCH, all outer symbols) and drops frames of another RAN (a SACCH whose CRC holds).
 // Section numbers are NXDN TS 1-A's.
 
 #include "nxdn.h"
@@ -20,12 +20,13 @@ static bool superframe(int16_t lich)
 	return lich >= 0 && (NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF || NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF_IDLE);
 }
 
-// A conventional voice channel's frame: RDCH, SACCH (not UDCH)
+// A voice channel's frame, conventional (RDCH) or a trunked system's (RTCH): SACCH, not UDCH
 static bool lich_ok(const air_frame_t *f, int lich)
 {
 	uint8_t inner = 0;
 
-	if (lich < 0 || NXDN_LICH_RF(lich) != NXDN_RF_RDCH || NXDN_LICH_USC(lich) == NXDN_USC_UDCH)
+	if (lich < 0 || (NXDN_LICH_RF(lich) != NXDN_RF_RDCH && NXDN_LICH_RF(lich) != NXDN_RF_RTCH) ||
+	    NXDN_LICH_USC(lich) == NXDN_USC_UDCH)
 		return false;
 	for (uint8_t i = 0; i < 8; i++) {
 		if (f->soft) {

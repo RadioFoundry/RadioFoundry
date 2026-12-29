@@ -37,6 +37,8 @@ typedef struct {
 	bool dmr_due;		// a digital beacon to send (outside the lock)
 	uint32_t dmr_due_ms;	// ... since when: it waits for a DMR channel up to APRS_DMR_WAIT_MS
 	bool reload;
+	bool dst_check;		// the DMR destination was set: the codeplug's key of it, if any, goes over it again
+	uint8_t kv_seen;	// codeplug_kv_serial() when that key was last read
 	aprs_view_t v;
 #if CONFIG_APRS_AFSK
 	// The AX.25 half (aprs_ax25.c)
