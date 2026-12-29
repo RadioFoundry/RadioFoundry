@@ -141,7 +141,7 @@ element around it.
 - The user manual and the pages outside `docs/` count double (`FOR_USERS`), so that they come before the technical
   specs unless a spec fits much better.
 - Among the pages that load together, those with the words in a heading come first, and the result leads to that section.
-- For a word the site doesn't have, Pagefind falls back to a shorter one ("pin" for "pineapple"). A page is left out
+- For a word the site doesn't have, Pagefind falls back to a shorter one with the same beginning. A page is left out
   unless each word of the query starts like a word found there.
 
 Each page of the index is a file of its own, about 10 KB, and a common word is on most pages. So the results load ten at a
