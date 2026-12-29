@@ -22,6 +22,7 @@ import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./byte
 import { FrameError, OK, Stub, StubError, refusal, unpack } from "./stub.js";
 import * as protect from "./protect.js";
 import { nandSize } from "./nandparts.js";
+import { SHORT_REPLY, isRadioUsb } from "./adapter.js";
 
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it (the STM32F4 stub)
@@ -40,6 +41,8 @@ export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash'
 const SUM_MAX = 800, READ_PACK = 8, ERASE_TIMEOUT = 6000, READ_RETRIES = 8;
 // after a read that needed retries: blocks per SUMS request, and how often wrong blocks are read again
 const CHECK_BLOCKS = 64, READ_CHECKS = 3;
+// On the radio's own USB port (adapter.js SHORT_REPLY): bytes per PEEK and blocks per SUMS
+const PIECE = SHORT_REPLY, SUM_PIECE = 96;
 // SUMS time a 4 KB block, ms: the internal flash, an SPI flash (about 0.5 MB/s), a bit-banged SPI NAND (a layout 2
 // record; READ measured about 36 ms a block, SUMS loads each page twice)
 const SUM_MS = { internal: 10, spi: 20, nand: 100 };
@@ -350,12 +353,12 @@ export class F4Stub extends Stub {
 	}
 
 	// [{crc, blank}] per 4 KB block from addr (internal flash, or the SPI flash from 0), computed by the radio
-	async blockSums(addr, count, mem = MEM_INTERNAL) {
+	async blockSums(addr, count, mem = MEM_INTERNAL, opts = {}) {
 		const out = [];
 		while (count > 0) {
-			const k = Math.min(count, SUM_MAX);
+			const k = Math.min(count, this.ownUsb() ? SUM_PIECE : SUM_MAX);
 			const ms = mem === MEM_INTERNAL ? SUM_MS.internal : this.info?.record?.[1] === 2 ? SUM_MS.nand : SUM_MS.spi;
-			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * ms });
+			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * ms, ...opts });
 			if (r.length !== 5 * k) throw new StubError(`SUMS reply is ${r.length} bytes, wanted ${5 * k}`);
 			for (let i = 0; i < k; i++) out.push({ crc: u32be(r, i * 5), blank: r[i * 5 + 4] === 1 });
 			addr += k * BLOCK;
@@ -379,7 +382,7 @@ export class F4Stub extends Stub {
 
 	// One READ request of `count` blocks from addr, streamed: yields {block, wire} per block, each checked by CRC
 	// (FrameError when a record is malformed or a block doesn't match). readBlocks and linkBlocks read through it
-	// (f4stub.py blocks). lz4: compressed where the stub offers it (never for the link check, which counts full frames)
+	// (f4stub.py blocks). lz4: compressed where the stub offers it (not for the link check over a cable, which counts full frames)
 	async *streamBlocks(addr, count, mem = MEM_INTERNAL, { lz4 = false } = {}) {
 		this.s.clear();
 		const payload = concat(be32(addr), new Uint8Array([count, lz4 ? 1 : 0]), memByte(mem));
@@ -398,8 +401,24 @@ export class F4Stub extends Stub {
 	// checkLink's read: blocks of the bootloader (never erased, so full blocks on a rerun too), streamed (READ), each
 	// checked by CRC. Resolves the bytes they took on the cable
 	async linkBlocks(count) {
+		const n = Math.min(count, (this.appBase - FLASH_BASE) / BLOCK);
+		if (this.ownUsb()) {
+			// USB checks its own packets: what counts there is that the radio's data comes through (readPieces), each
+			// reply the first time it is asked for: checkLink counts the lost ones
+			const out = new Uint8Array(n * BLOCK);
+			let sums;
+			try {
+				await this.readPieces(out, FLASH_BASE, { retries: 0 });
+				sums = await this.blockSums(FLASH_BASE, n, MEM_INTERNAL, { retries: 0 });
+			} catch (e) {
+				if (e.transport) throw new FrameError(e.message);	// checkLink's answer to a link that fails
+				throw e;
+			}
+			if (sums.some(({ crc }, i) => crc32(out.subarray(i * BLOCK, (i + 1) * BLOCK)) !== crc)) throw new FrameError("a block does not match the radio's CRC");
+			return out.length;
+		}
 		let moved = 0;
-		for await (const { wire } of this.streamBlocks(FLASH_BASE, Math.min(count, (this.appBase - FLASH_BASE) / BLOCK))) moved += wire;
+		for await (const { wire } of this.streamBlocks(FLASH_BASE, n)) moved += wire;
 		return moved;
 	}
 
@@ -408,6 +427,8 @@ export class F4Stub extends Stub {
 		await sleep(300);
 		await this.afterJump();
 		this.checkServes();
+		// stopped during a draw: the loader holds the board's own record, not the part's (draw)
+		if (this.part && !this.configured) await this.configure();
 	}
 
 	// The loader that answered (its last HELLO) is configured for this radio, or for none yet
@@ -487,17 +508,54 @@ export class F4Stub extends Stub {
 		return out;
 	}
 
-	// READ requests into out; true when any of them had to be asked again. A host can lose bytes of a reply: only
-	// failures with no block between them count against the retries. The log line says whether the missing bytes came
-	// late and whether the serial port reported errors
+	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
+
+	// out from addr in the internal flash, in short PEEKs, one at a time (PIECE). A reply of another length answers an
+	// earlier request: dropped, with whatever else is still on its way, and asked again. True when any piece was asked
+	// again: a late reply of the same length could then pass for the next piece
+	async readPieces(out, addr, { progress = () => {}, signal, retries = this.retries } = {}) {
+		const before = this.retried;
+		let again = false;
+		for (let o = 0, wrong = 0; o < out.length; o += PIECE) {
+			if (signal?.aborted) throw new StubError("stopped");
+			const n = Math.min(PIECE, out.length - o);
+			const r = await this.peek(addr + o, n, { retries });
+			if (r.length !== n) {
+				if (wrong++ >= retries) throw new StubError(`PEEK reply is ${r.length} bytes, wanted ${n}`);
+				again = true;
+				await this.drain(500);
+				o -= PIECE;
+				continue;
+			}
+			wrong = 0;
+			out.set(r, o);
+			progress(o + n, out.length);
+		}
+		return again || this.retried !== before;
+	}
+
+	// READ requests into out; true when any of them had to be asked again. On the radio's own USB port one reply cut
+	// short is enough: every later read of the internal flash in this session goes in pieces, from the one that failed.
+	// Only failures with nothing read between them count against the retries. The log line says whether the missing bytes
+	// came late and whether the serial port reported errors
 	async readBlocks(out, addr, { mem, progress = () => {}, signal }) {
 		const n = out.length;
 		let a = addr, fails = 0, pack = READ_PACK, retried = false;
 		while (a < addr + n) {
 			if (signal?.aborted) throw new StubError("stopped");
-			const count = Math.min(pack, (addr + n - a) / BLOCK);
 			const errors = this.s.lineErrors || 0;
 			try {
+				if (this.pieces && mem === MEM_INTERNAL) {
+					const from = a;
+					// each piece is checked by its frame: the caller checks the CRCs only after one was asked again
+					if (await this.readPieces(out.subarray(from - addr), from, { signal, progress: (d) => {
+						a = from + d;
+						fails = 0;
+						progress(a - addr, n);
+					} })) retried = true;
+					continue;
+				}
+				const count = Math.min(pack, (addr + n - a) / BLOCK);
 				for await (const { block } of this.streamBlocks(a, count, mem, { lz4: true })) {
 					out.set(block, a - addr);
 					a += BLOCK;
@@ -506,7 +564,7 @@ export class F4Stub extends Stub {
 				}
 				pack = Math.min(READ_PACK, pack * 2);
 			} catch (e) {
-				if (!(e instanceof FrameError)) throw e;
+				if (!(e instanceof FrameError) && !e.transport) throw e;
 				retried = true;
 				pack = Math.max(1, pack >> 1);
 				const had = this.s.received || 0;
@@ -514,6 +572,7 @@ export class F4Stub extends Stub {
 				const seen = `${(this.s.received || 0) - had} bytes came after, ${(this.s.lineErrors || 0) - errors} serial errors`;
 				if (++fails > READ_RETRIES) throw new StubError(`${hex8(a)}: no clean read after ${fails} tries (${e.message}; ${seen})`);
 				this.log(`${hex8(a)}: ${e.message}, reading again (${seen})`);
+				if (this.ownUsb()) this.pieces = true;
 			}
 		}
 		return retried;
@@ -563,8 +622,17 @@ export class F4Stub extends Stub {
 	}
 
 	// System reset: the bootloader runs, then the application (unless none is committed)
-	resetChip() {
-		return this.request(OP.RESET, be32(this.t.magic), { retries: 0 });
+	async resetChip() {
+		this.resetSent = false;
+		try {
+			await this.request(OP.RESET, be32(this.t.magic), { retries: 0 });
+			this.resetSent = true;
+		} catch (e) {
+			// on the radio's own USB the reset takes the port, and maybe the reply, with it: sent when no answer came at all.
+			// Not when the write itself failed, nor when the loader answered that it refused
+			this.resetSent = !!e.transport && !e.answered;
+			throw e;
+		}
 	}
 
 	// The flash the stub sees must hold what the firmware owns (owned: [[lo, hi)]), on the target's map; the loader
@@ -636,24 +704,37 @@ export class F4Stub extends Stub {
 		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
+	// After a request without a clean reply: the stub answers again, its late bytes gone, before anything else is sent.
+	// A bare HELLO, as hello() would take the record of the moment (the board's own, during a draw) for the part's
+	async resync(what, e) {
+		this.log(`${what}: ${e.message}`);
+		await sleep(300);
+		await this.request(OP.HELLO, new Uint8Array(0), { retries: 2, timeout: 500 });	// request() clears the input first
+	}
+
 	// Draw commands on the BL2's screen; false when nothing was drawn. The loader finds the screen at its base, so
 	// while a part behind the BL2 is written the board's own record goes in for the draw and the part's back after.
-	// A refusal (no BL2 there), an older stub or a command refused end the tries
+	// A refusal (no BL2 there), an older stub or a command refused end the tries. A reply lost on the way skips only
+	// this draw, if the stub still answers
 	async draw(cmds) {
 		if (!this.screen) return false;
 		const moved = !!this.board && this.appBase !== (this.board.app_base ?? APP_BASE);
 		try {
 			if (moved) await this.request(OP.CONFIG, fromHex(this.board.record), { retries: 0 });
-			try {
-				await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
-			} finally {
-				if (moved) await this.request(OP.CONFIG, this.record(), { retries: 0 });
-			}
+			await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
 			return true;
 		} catch (e) {
+			if (e.transport) {
+				await this.resync("draw", e);
+				return false;
+			}
 			if (e.status === undefined) throw e;
 			this.screen = false;
 			return false;
+		} finally {
+			// The part's record back before the next write. CONFIG sets the same record each time, so it is sent again
+			// when its reply is lost; a stub that stays silent stops the install here
+			if (moved) await this.request(OP.CONFIG, this.record(), { retries: 2 });
 		}
 	}
 
@@ -671,9 +752,9 @@ export class F4Stub extends Stub {
 	// install is refused (keptNeeded) rather than writing 0xFF over the bytes that are not the firmware's. Returns
 	// {written, same} in sectors.
 	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, keptFrom = null, bl2 = null } = {}) {
+		if (bl2) this.bl2 = bl2;	// before the read: behind a whole BL2, an application cut short leaves the radio incomplete
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
-		if (bl2) this.bl2 = bl2;
 		this.needConfigured();
 		const parts = await this.parts(owned, segs, bl2);
 		const plans = [];
@@ -685,7 +766,10 @@ export class F4Stub extends Stub {
 		}
 		let written = 0, same = 0;
 		for (const [n, part] of parts.entries()) {
+			const was = this.touched;
 			const r = await this.writePart(part, plans[n]);
+			// a part committed says nothing of the parts after it: one an earlier install cut short stays so
+			if (n < parts.length - 1) this.touched ||= was;
 			written += r.written;
 			same += r.same;
 		}

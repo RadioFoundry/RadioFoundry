@@ -22,7 +22,7 @@
 #define PIN_ENC_A		0x28	// PTB8: A and B the way round that makes clockwise up
 #define PIN_ENC_B		0x25	// PTB5
 #define PIN_KEY_SENSE0		0x29	// PTB9-PTB11, low = closed
-#define PIN_POWER_KEY		0x2C	// PTB12, high = pressed
+#define PIN_POWER_KEY		0x2C	// PTB12: the volume knob's power switch, high = off
 #define PIN_POWER_LATCH		0x2D	// PTB13, high = stay on
 #define PIN_GPS_POWER		0x31	// PTB17
 #define GPS_POWER_ON_LEVEL	true

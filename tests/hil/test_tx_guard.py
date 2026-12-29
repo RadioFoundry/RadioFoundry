@@ -4,10 +4,12 @@
 rig's tx_mhz, layer 2 (Radio.tx_gate) sets the firmware's test TX limit: blocked outside radio_tx tests, the run's
 transmit frequencies in them. No radio: these run
 anywhere, and tools/ci.sh runs them."""
+import os
 import struct
 import types
 
 import pytest
+from _pytest.outcomes import Skipped
 
 import hil_config
 import rfoundry_hil as H
@@ -259,3 +261,72 @@ def test_t3_camped_checks_its_control_channel(rig):
     with pytest.raises(RuntimeError, match="467.37500 MHz"):
         H._guarded_request(t3_link(True, 467.375), H.T3, bytes([12]) + struct.pack("<IBB", 1, 1, 37))
     H._guarded_request(t3_link(True, 461.4625), H.T3, bytes([12]) + struct.pack("<IBB", 1, 1, 37))
+
+
+class FakeSiteLine:
+    """bench_line for SdrBench's site ops: the board takes the start, and its site reads as never ready"""
+    BenchLineError = type("BenchLineError", (Exception,), {})
+
+    def __init__(self):
+        self.ops = []
+
+    @staticmethod
+    def address(api):
+        return api
+
+    def request(self, where, req, timeout=30.0):
+        self.ops.append(req.get("action"))
+        if req.get("action") == "status":
+            return {"site": {"running": True, "starting": True, "air": []}}
+        return {}
+
+
+def test_site_that_never_gets_ready_is_stopped(monkeypatch):
+    """A site the board started but that missed its wait used to key on for its full hour after the run"""
+    line = FakeSiteLine()
+    monkeypatch.setattr(H.SdrBench, "_line", staticmethod(lambda: line))
+    monkeypatch.setattr(H.time, "sleep", lambda s: None)
+    clock = iter(range(0, 10000, 50))
+    monkeypatch.setattr(H.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(H.SdrBench, "_tx_check", lambda self, mhz: None)     # no rig plan here
+    bench = H.SdrBench(allow_rf=True, api="bench")
+    with pytest.raises(H.RigError, match="isn't running"):
+        bench.site_start("t3", [(420.5, 420.5)], 2, wait_s=120.0)
+    assert "start" in line.ops and "stop" in line.ops[line.ops.index("start"):]
+
+
+def test_ysf_bench_calls_carry_the_operator_callsign():
+    """A YSF call the bench sends names its source: every test_ysf.bench_call takes the callsign from --callsign, never
+    a made-up literal"""
+    import ast
+    here = os.path.dirname(os.path.abspath(__file__))
+    bad = []
+    for name in sorted(os.listdir(here)):
+        if not name.endswith(".py"):
+            continue
+        tree = ast.parse(open(os.path.join(here, name), encoding="utf-8").read())
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "bench_call"):
+                continue
+            args = node.args
+            if len(args) < 3 or getattr(args[1], "id", None) != "pytestconfig":
+                continue    # test_dmr_audio_smoke's own bench_call
+            if isinstance(args[2], ast.Constant):
+                bad.append(f"{name}:{node.lineno}")
+    assert not bad, f"YSF bench calls with a literal callsign: {bad}"
+
+
+def test_t3_bench_site_without_allow_rf_skips(monkeypatch):
+    """A run without --allow-rf on a rig with a Tier III bench site stopped at the first Tier III test (the site's
+    RigError ends the run), so no receive test after it ran"""
+    import test_t3_site as T
+    bench = H.SdrBench(allow_rf=False, api="bench")
+    monkeypatch.setattr(H.SdrBench, "_line", staticmethod(lambda: pytest.fail("the site was asked for")))
+    opts = {"--t3-system": "0,1,1", "--t3-cc": 2, "--ambe": None}
+    cfg = types.SimpleNamespace(option=types.SimpleNamespace(**{hil_config.key("t3-bench-site"): "420.5:420.5"}),
+                                getoption=opts.get)
+    req = types.SimpleNamespace(getfixturevalue=lambda name: bench)
+    wrapped = getattr(T.t3_bench, "__pytest_wrapped__", None)    # the fixture's own function (pytest before 8.4)
+    body = wrapped.obj if wrapped is not None else T.t3_bench.__wrapped__
+    with pytest.raises(Skipped, match="allow-rf"):
+        next(body(cfg, req))

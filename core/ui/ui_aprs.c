@@ -108,10 +108,9 @@ static const char *why_text(uint8_t block)
 
 static const char *aprs_body(void)
 {
-	static char t[160];
 	sbuf_t b;
+	const char *t = ui_page_text(&b);
 	aprs_view_t v;
-	sb_init(&b, t, sizeof t);
 	if (!ui_svc_aprs_view(&v)) {
 		sb_str(&b, TR(WHY_APRS_NOT_IN_BUILD, "APRS: not in this build"));
 		return t;

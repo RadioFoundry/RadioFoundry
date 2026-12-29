@@ -147,7 +147,7 @@ static void rx_decode(hrc_t *dev, bool on)
 }
 #endif
 
-static const hrc_chip_t chip = {
+const hrc_chip_t hrc5000_chip = {
 	.cfg_page = 0,
 	.id_low_first = true,
 	.mcu_crc = false,
@@ -171,7 +171,7 @@ static const hrc_chip_t chip = {
 
 void hrc5000_attach(hrc5000_t *dev, const hrc_bus_t *bus, bool vhf)
 {
-	hrc_attach(&dev->hrc, bus, &chip);
+	hrc_attach(&dev->hrc, bus, &hrc5000_chip);
 	dev->vhf = vhf;
 	dev->mode = HRC5000_MODE_NONE;
 	dev->have_ref = false;

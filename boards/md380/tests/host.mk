@@ -34,3 +34,17 @@ run-boards:: md380RfbusTest md380PanelTest md380CalTest md380BacklightTest
 	./md380PanelTest
 	./md380CalTest
 	./md380BacklightTest
+
+# The receive tap's interrupt and reader on stand-in registers (disc_md380.c), for each band. The register writes take
+# 32-bit addresses, cut short here
+MD380DISC := $(HERE)md380DiscTest.c $(HERE)../disc_md380.c $(HERE)../disc_fir_md380.h $(CORE)/dsp/flatfill.h \
+	$(wildcard $(HERE)disc_stub/*.h $(HERE)disc_stub/hrc/*.h)
+TESTS   += md380DiscTest md380DiscTestVhf
+md380DiscTest: $(MD380DISC)
+	$(CC) $(CFLAGS) -I$(dir $<)disc_stub -I$(ROOT)/hal -I$(ROOT)/platform/stm32f4 -Wshadow -Wno-pointer-to-int-cast -DCONFIG_P25=1 -DRFOUNDRY_BAND_VHF=0 -o $@ $<
+md380DiscTestVhf: $(MD380DISC)
+	$(CC) $(CFLAGS) -I$(dir $<)disc_stub -I$(ROOT)/hal -I$(ROOT)/platform/stm32f4 -Wshadow -Wno-pointer-to-int-cast -DCONFIG_P25=1 -DRFOUNDRY_BAND_VHF=1 -o $@ $<
+
+run-boards:: md380DiscTest md380DiscTestVhf
+	./md380DiscTest
+	./md380DiscTestVhf

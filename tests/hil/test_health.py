@@ -133,7 +133,7 @@ def test_dmr_modem_mode_switch(board):
     radio.dmr_vfo()     # the DMR VFO: no codeplug channel needed
     radio.wait_for(lambda v: v.get("mode") == "dmr", what="DMR VFO")
     time.sleep(2)
-    dmr = radio.view(["dmr"])
+    dmr = radio.view(["dmr_modem"])
     if "dmr.modem_recovers" not in dmr:
         skip("not_built", "this modem reports no health (dmr.modem_recovers)")
     recovers0 = int(dmr["dmr.modem_recovers"])
@@ -143,7 +143,7 @@ def test_dmr_modem_mode_switch(board):
             time.sleep(MODE_FM_S)
         radio.wait_for(lambda v: v.get("mode") == "dmr", what="DMR again")
         time.sleep(2)
-        dmr = radio.view(["dmr"])
+        dmr = radio.view(["dmr_modem"])
         assert dmr.get("dmr.modem_fault") == "0" and int(dmr["dmr.modem_recovers"]) == recovers0, \
             f"switch {i + 1}: modem fault {dmr.get('dmr.modem_fault')}, restarts {recovers0} -> {dmr.get('dmr.modem_recovers')}"
 
