@@ -414,6 +414,8 @@ typedef struct {
 	uint32_t ring_src;		// caller of an incoming FOACSU page, or zero
 	uint32_t ring_until;
 	bool cli_ring;			// the gateway's caller number (cli) came with that page: the ring's, and its call's
+	bool hang_lost;			// a hang-up from a payload interrupt that found no way back: the call (cleared)
+					// is ended once granted again
 #if CONFIG_DMR_TRUNK_GW
 	// The telephone call followed or last followed (call.phone): its gateway and number, the digits the radio dialed
 	// or the caller's (CLI); none known, n 0. What names its party (radio_sm find_name)

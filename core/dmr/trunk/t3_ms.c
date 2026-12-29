@@ -309,11 +309,11 @@ static void on_mass_reg(t3_ms_t *ms, uint32_t now, const t3_bcast_t *b)
 
 static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 {
+	ms->state = T3_HUNT;	// first: a payload interrupt's call isn't resumed by the access lost here (finish)
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_LOST);
 	}
 	ms->ring_src = 0;
-	ms->state = T3_HUNT;
 	ms->confirmed = false;
 	ms->slc_here = false;
 	ms->asleep = false;
@@ -678,6 +678,15 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 #else
 	(void)follow(ms, now, p, &c, group);
 #endif
+	if (ms->hang_lost) {
+		// The call hung up during a payload interrupt the radio couldn't come back from: its disconnect now
+		const t3_call_t *l = &ms->cleared;
+		ms->hang_lost = false;
+		if (ms->call.dst == l->dst && ms->call.src == l->src && ms->call.group == l->group &&
+		    !since(now, ms->cleared_ms, T3_CALL_MAX_MS)) {
+			t3_ms_end_call(ms, now);
+		}
+	}
 	if (answered || (ms->call.ours && ms->ax.state != T3_AX_IDLE &&
 	    (ms->call.data ? ms->ax.svc == T3_SVC_PDATA : is_voice(ms->ax.svc)))) {
 		finish(ms, now, T3_RES_GRANTED);
@@ -866,18 +875,19 @@ static void resume_call(t3_ms_t *ms, uint32_t now)
 	tune(ms, now, &ms->call.chan, ms->call.slot, true);
 }
 
-// The Service_Kind a dialing gateway names when it asks for a request's digits (tables 6.41, 6.54); 0 for none
+// The Service_Kind a dialing gateway names when it asks for a request's digits (tables 6.41, 6.54); none: 0xFF, not
+// a Service_Kind (0 is IND_VOICE's)
 static uint8_t ask_kind(t3_svc_t svc)
 {
 	return svc == T3_SVC_IND_VOICE ? T3_SK_IND_VOICE : svc == T3_SVC_SDATA ? T3_SK_IND_UDT :
-	       svc == T3_SVC_PDATA ? T3_SK_IND_DATA : 0u;
+	       svc == T3_SVC_PDATA ? T3_SK_IND_DATA : 0xFFu;
 }
 
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 {
 	t3_svc_t svc = ms->ax.svc;
 #if CONFIG_DMR_TRUNK_GW
-	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && r != T3_RES_GRANTED &&
+	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && !ms->ax.rejecting && r != T3_RES_GRANTED &&
 	    (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA || svc == T3_SVC_CANCEL)) {
 		ms->dial_end_ms = now | 1u;
 	}
@@ -896,6 +906,8 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 			if (hang_up) {
 				t3_ms_end_call(ms, now);
 			}
+		} else {
+			ms->hang_lost = hang_up;	// the TS still has the call: ended when it grants it again (on_grant)
 		}
 	}
 	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
@@ -2877,9 +2889,10 @@ void t3_ms_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_
 		return;		// the TSCC is lent to a call: it can't take an access (5.3.2 b)
 	}
 	if (ms->tx.count != 0 && slot == ms->tx.slot) {
-		// An answer, an upload or P_MAINT: no random access, the slot is the radio's. On the payload channel not
-		// while another party's over holds its inbound (a telephone call's far end is the line: no inbound to wait for)
-		if (ms->tx.payload && at_busy && ms->state == T3_FOLLOW && !ms->call.phone) {
+		// An answer, an upload or P_MAINT: no random access, the slot is the radio's. The radio's own disconnect
+		// waits while another party's over holds the inbound (a telephone call's far end is the line: none to wait for)
+		if (ms->tx.payload && at_busy && ms->state == T3_FOLLOW && !ms->call.phone &&
+		    (ms->tx.burst[0] & 0x3Fu) == T3_OP_P_MAINT) {
 			return;
 		}
 		if (ms->tx.udt) {
@@ -3191,7 +3204,15 @@ static bool respond_call(t3_ms_t *ms, uint32_t now, bool reject)
 	if (ms->ring_src == 0 || !before(now, ms->ring_until) || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		return false;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	uint8_t kind = ms->dial_kind;
+#endif
 	start_access(ms, now, T3_SVC_IND_VOICE, ms->ring_src, false);
+#if CONFIG_DMR_TRUNK_GW
+	// An answer to the line isn't a call the radio dialed: no digits, and the kind its ask names stays the last call's
+	ms->dial_kind = kind;
+	ms->ax.dial_n = 0;
+#endif
 	ms->ring_src = 0;
 	ms->ax.answering = !reject;
 	ms->ax.rejecting = reject;

@@ -1129,10 +1129,12 @@ static void test_group_heard(void)
 	CHECK(ms.state == T3_FOLLOW, "a new call on it: followed");
 	frames(&ms, 2);
 
-	// Selective clear of the talkgroup
+	// Selective clear of the talkgroup: answered even as the inbound reads busy (the TS holds it for the answer)
 	h = ahoy(T3_SK_CANCEL, true, TG_B, T3_ID_TSI);
+	at_busy = true;
 	rx(&ms, 1, &h);
 	frames(&ms, 1);
+	at_busy = false;
 	CHECK(nsent == 1 && sent[0].op == T3_OP_P_ACKU && sent[0].u.ack.reason == T3_RC_MS_ACCEPTED,
 	      "selective clear acknowledged with MS_Accepted (6.6.2.3.2.7): 0x%02x", sent[0].u.ack.reason);
 	CHECK(ms.state == T3_CAMPED, "and left");
@@ -3627,6 +3629,16 @@ static void test_dial(void)
 	x = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
 	rx(&ms, 1, &x);
 	CHECK(ms.state != T3_FOLLOW, "the rejected call not followed");
+	for (int i = 0; i < 300 && ms.ax.state != T3_AX_IDLE; i++) {
+		frame(&ms);
+	}
+	// The line calls again at once: its availability check is a new call's, answered (a rejection isn't a dialed call)
+	nsent = 0;
+	t3_csbk_t av = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &av);
+	frames(&ms, 1);
+	CHECK(ms.ax.state == T3_AX_IDLE && nsent >= 1 && sent[0].op == T3_OP_C_ACKU && sent[0].u.ack.dst == T3_ID_PSTNI,
+	      "the line again after a rejection: answered, nsent %d", nsent);
 	frames(&ms, 100);
 
 	// Hung up while away for a status (a payload interrupt): ended once back on it
@@ -3652,6 +3664,37 @@ static void test_dial(void)
 	}
 	CHECK(discon && ms.state == T3_CAMPED && !ms.ax.hang_up, "back on the call, hung up: discon %d state %d",
 	      discon, ms.state);
+	frames(&ms, 20);
+	// ... and when the TSCC is lost meanwhile: ended once the TS grants the call again
+	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "called once more");
+	rx(&ms, 1, &h);
+	frames(&ms, 1);
+	rx(&ms, 1, &g);
+	frames(&ms, 20);
+	CHECK(ms.state == T3_FOLLOW && t3_ms_interrupt(&ms, T, false), "a payload interrupt again");
+	t3_ms_end_call(&ms, T);
+	aloha_on = false;
+	for (int i = 0; i < 400 && ms.state != T3_HUNT; i++) {
+		frame(&ms);
+	}
+	CHECK(ms.state == T3_HUNT && ms.ax.state == T3_AX_IDLE && ms.hang_lost, "TSCC lost: hang-up kept, state %d ax %d res %d lost %d",
+	      ms.state, ms.ax.state, ms.ax.result, ms.hang_lost);
+	aloha_on = true;
+	for (int i = 0; i < 400 && ms.state != T3_CAMPED; i++) {
+		frame(&ms);
+	}
+	frames(&ms, T3_REGRANT_MS / 60 + 2);
+	nsent = 0;
+	t3_csbk_t gl = g;
+	gl.u.grant.late_entry = true;
+	rx(&ms, 1, &gl);
+	frames(&ms, 10);
+	discon = false;
+	for (int i = 0; i < nsent; i++) {
+		discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
+	}
+	CHECK(discon && ms.state == T3_CAMPED && !ms.hang_lost, "granted again: hung up, discon %d state %d", discon,
+	      ms.state);
 	frames(&ms, 20);
 
 	// The ask for the digits while the request waits for its next try (the TSCC had an earlier one): the digits go
@@ -3712,6 +3755,23 @@ static void test_dial(void)
 	CHECK(ms.dial_end_ms != 0 && nsent >= 1, "short data from the line in the late window: answered, %d sent", nsent);
 	frames(&ms, T3_REPEAT_MS / 60 + 2);
 	CHECK(ms.dial_end_ms == 0, "the late ask's window over: no stamp left to read as recent once the clock wraps");
+	// While a status to the gateway waits (a service with no ask), a voice call's ask from it is the line's: answered
+	CHECK(t3_ms_status(&ms, T, T3_ID_PABXI, false, 5), "a status to PABXI");
+	frames(&ms, 2);
+	CHECK(ms.ax.state != T3_AX_IDLE, "the status waits: %d", ms.ax.state);
+	nsent = 0;
+	h.u.ahoy.kind_flag = false;
+	rx(&ms, 1, &h);
+	frames(&ms, 1);
+	bool line_ans = false;
+	for (int i = 0; i < nsent; i++) {
+		line_ans |= sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.dst == T3_ID_PABXI;
+	}
+	CHECK(line_ans, "a voice call's ask while a status waits: answered, %d sent", nsent);
+	rx(&ms, 1, &cx);
+	t3_csbk_t a2 = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, T3_ID_PABXI);
+	rx(&ms, 1, &a2);
+	frames(&ms, T3_REPEAT_MS / 60 + 20);
 
 	// Short data to the dispatcher: the digits when DISPATI asks, then the message when SDMI does
 	cfg.dial_n = t3_dial_pack("42", digits);

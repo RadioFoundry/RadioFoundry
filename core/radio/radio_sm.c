@@ -5368,8 +5368,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			  (t3s.cfg.reg_id == 0 || sm->view.dmr.call.src != t3s.cfg.reg_id);
 	for (uint32_t i = 0; i < n; i++) {
 		// The tick's slot when the modem knows it, else alternating; its CACH's AT bit when the modem reads it. A
-		// modem that never reports AT gets every slot as free, so random access still runs (docs 7), but the
-		// payload channel's inbound as busy during another party's over
+		// modem that never reports AT gets every slot as free, so random access still runs (docs 7). On the payload
+		// channel the call's inbound is busy during another party's over, whatever the AT (the TSCC's timing)
 		int8_t kts;
 		uint8_t fl = dmr_call_tick_at(tc - n + 1u + i, &kts);
 		uint8_t slot = (kts == 1 || kts == 2) ? (uint8_t)kts : (sm->t3_slot == 1 ? 2u : 1u);
@@ -5384,7 +5384,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 				radio_t3v.at_busy++;
 			}
 		}
-		bool busy = known ? (fl & DMR_TICK_AT_BUSY) != 0 : other_over && slot == t3m.call.slot;
+		bool busy = t3m.state == T3_FOLLOW ? other_over && slot == t3m.call.slot :
+			    known && (fl & DMR_TICK_AT_BUSY) != 0;
 		t3_ms_slot(&t3m, now_ms, slot, true, busy);
 	}
 	sm->t3_ticks = tc;

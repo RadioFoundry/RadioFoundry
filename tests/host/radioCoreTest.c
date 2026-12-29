@@ -15447,7 +15447,24 @@ static void test_t3_end_over_busy(void)
 		}
 		CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
 	}
+	// A modem that reads AT: the payload channel's AT is not what holds the disconnect (it may be the other slot's,
+	// in the TSCC's timing), only an over heard is
 	sim.at_unread = false;
+	sim.at_busy = 3;
+	t3_site_run(600);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = callers[0];
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	req(RREQ_T3, RADIO_T3_END);
+	run(300);
+	CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+	sim.at_busy = 0;
 }
 
 static void test_t3_idle_slot(void)
