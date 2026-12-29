@@ -12,7 +12,7 @@ MCU_DEFS   := -DHRC_HOST_UART=1 -DHRC_LOADER_CPU_HZ=72000000u -DHRC_CPU_HZ=72000
 MCU_DEFS   += -DHRC_XIP_FLASH_SIZE=0x200000u
 # The RF chips this board drives, by their ID (Makefile, BOARD_RF_CHIPS)
 BOARD_RF_CHIPS := bk4819 fd6818
-BOARD_DIRS := boards/gd88b boards/gd88/common drivers/rf/rfbus drivers/rf/superhet drivers/rf/bk4819 drivers/rf/fd6818 drivers/rf/at1141 drivers/rf/subaudio drivers/modem/hrc7000 drivers/flash/spi_nand drivers/flash/nand_store
+BOARD_DIRS := boards/gd88b boards/gd88/common drivers/rf/rfbus drivers/rf/superhet drivers/rf/bk4819 drivers/rf/bk48xx drivers/rf/fd6818 drivers/rf/at1141 drivers/rf/subaudio drivers/modem/hrc7000 drivers/flash/spi_nand drivers/flash/nand_store
 BOARD_INC  := boards/gd88/common
 CORE_BASE_DIRS :=
 BOARD_CORE_DIRS := core/rx2

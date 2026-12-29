@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Beken BK4819 VHF/UHF transceiver: chip driver, independent of the board (docs/spec/hardware-db25d.md 4).
+// The BK4819 in a superhet: its two set-ups for the BK48xx engine (rf/bk48xx/bk48xx.h) and the sequences a superhet
+// adds to them (docs/spec/rf-bk4819.md, docs/spec/hardware-db25d.md 4). Registers, frequency, states, the DCS code and
+// the sub-audio status are the engine's.
 //
 // One instance per chip. A superhet radio can have two on one 3-wire bus with separate enables: the "main" chip receives at
 // the 51.55 MHz IF and transmits, the "LO" chip runs as the superhet's local oscillator. Register meanings are the
@@ -12,19 +14,14 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "rf/rfbus/rfbus.h"
-
-typedef enum { BK4819_TONE_NONE, BK4819_TONE_CTCSS, BK4819_TONE_DCS, BK4819_TONE_DCS_INV } bk4819_tone_t;
+#include "rf/bk48xx/bk48xx.h"
 
 typedef struct {
-	rfbus_t *bus;
-	uint32_t freq_10hz;	// last frequency written, 10 Hz units (0 = none)
-	uint16_t state;		// last 0x30 value
+	bk48xx_t chip;		// the engine's part: bus, set-up, frequency, 0x30 state
 	uint16_t af_gain;	// last 0x48 value
 	uint16_t gpio;		// last 0x33 value
 	bool digital;		// bk4819_dmr_rx_enter() is in effect
 	uint16_t saved_27, saved_48;	// what it replaced, for bk4819_dmr_rx_end()
-	uint16_t idle;		// this chip's idle value of 0x30: 0 for the LO, 0x0200 for the main chip (bit 9 stays set)
 	uint16_t tone_hz;	// TX tone set by bk4819_tone_start(), 0 = the microphone is live
 	uint8_t tone_gain;
 	// The receiver ahead of the chip inverts the audio (a high-side LO turns the IF spectrum over, so the deviation's
@@ -35,46 +32,27 @@ typedef struct {
 	bool mic_muted;		// bk4819_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
 } bk4819_t;
 
+// The set-ups: the main chip's (IF receiver and transmitter) and the LO's. The start-up tables are bk4819_init_main()'s
+// and bk4819_init_lo()'s, so bk48xx_init() and bk48xx_set_mode() don't take these
+extern const bk48xx_setup_t bk4819_setup_main;
+extern const bk48xx_setup_t bk4819_setup_lo;
+
 // Registers with a known meaning
-#define BK4819_REG_ID		0x00	// reads 0x4819; bit 15 written = soft reset
-#define BK4819_REG_CTCSS_FREQ	0x07	// CTCSS word, or the DCS bit rate
-#define BK4819_REG_DCS_CODE	0x08	// DCS word: low 12 bits, then the high 12 bits with bit 15 set
-#define BK4819_REG_CSS_STATUS	0x0C	// b10 CTCSS found, b14 DCS found, b15 inverted DCS found (as the FD6818)
 // 0x0C bit 1: the chip's squelch says a carrier. Open needs RSSI 0x67 at or over 0x78's high byte, the noise 0x65 at
 // or under 0x4F bits 6:0 and the glitch count 0x63 at or under 0x4E bits 7:0; it closes on RSSI under 0x78's low
 // byte, noise over 0x4F bits 14:8 or glitches over 0x4D bits 7:0 (register list)
 #define BK4819_CSS_SQ_LINK	0x0002u
-#define BK4819_REG_CSS_DETECT	0x52	// b15 sub-audio tail; CTCSS found / lost thresholds (as the FD6818)
-#define BK4819_REG_ENABLES	0x30
 #define BK4819_REG_GPIO		0x33	// GPIO outputs: bits 14:8 output disable, bits 6:0 level (bk4819_gpio)
 #define BK4819_REG_PA		0x36	// PA bias and gain (the LO's output level)
-#define BK4819_REG_POWER	0x37
-#define BK4819_REG_FREQ_LO	0x38	// 10 Hz units, low 16 bits
-#define BK4819_REG_FREQ_HI	0x39
-#define BK4819_REG_BANDWIDTH	0x43
-#define BK4819_REG_AF		0x47
-#define BK4819_REG_AF_GAIN	0x48	// bits 3:0 AF DAC gain
-#define BK4819_REG_TX_AUDIO	0x50	// bit 15 set: transient while a tone is set up; the stock analog value is 0x3B18 (live)
-#define BK4819_REG_SUBAUDIO	0x51
 #define BK4819_REG_TONE_CTRL	0x70	// bit 15 tone 1 on, bits 14:8 its gain (bit 7 / bits 6:0: tone 2)
-#define BK4819_REG_TONE1_FREQ	0x71	// tone 1 frequency word
 #define BK4819_REG_TONE2_FREQ	0x72	// tone 2 frequency word (the stock DTMF digit's second word)
-#define BK4819_REG_NOISE	0x65
-#define BK4819_REG_RSSI		0x67
 #define BK4819_REG_AF_FILTER	0x2B	// AF filter bypass bits (RX: 15 HPF, 14 LPF, 13 de-emphasis; TX: 10, 9, 8)
-#define BK4819_REG_AGC_DC	0x7E	// AGC fix mode and index, DC filter bandwidths
-#define BK4819_REG_AFC		0x73	// bit 4 = AFC off
 #define BK4819_REG_SQ_RSSI	0x78	// RSSI squelch: open threshold << 8 | close threshold, half dB + 160 dB
 
-#define BK4819_ID		0x4819u
-
 // 0x30 values: always through idle between RX and TX. The main chip keeps bit 9 set in every state the stock firmware
-// uses (idle 0x0200, RX 0xBFF1, TX 0xC3FE); the LO never has it (idle 0, TX stage 0xC1FE). BK4819_STATE_IDLE given to
-// bk4819_set_state() means the chip's own idle value
-#define BK4819_STATE_IDLE	0x0000u
+// uses (idle 0x0200, RX 0xBFF1, TX 0xC3FE); the LO never has it (idle 0, TX stage 0xC1FE). A set-up's idle
+// word is its idle field; BK48XX_STATE_TX asks for its TX word
 #define BK4819_STATE_IDLE_MAIN	0x0200u
-#define BK4819_STATE_RX		0xBFF1u
-#define BK4819_STATE_TX		0xC1FEu		// the LO's carrier-only stage
 #define BK4819_STATE_TX_MAIN	0xC3FEu		// the main chip's transmitter
 #define BK4819_STATE_TX_TONE	0xC3FAu		// TX with the microphone ADC off (bit 2), for a tone
 // 0x37 values
@@ -97,7 +75,6 @@ typedef struct {
 #define BK4819_AF_DMR		0x6143u
 // The digital set's AF gain word: AF DAC gain nibble 4, RX gain field (bits 9:4) 0x17 (analog: 0xB3B3)
 #define BK4819_AF_GAIN_DMR	0xB174u
-#define BK4819_AFC_OFF		0x0010u
 // 0x36: output level 15 of 15 (level x 63 / 15, bit 7 set). The stock firmware writes it once to the main chip at
 // detection and to the LO at its init, and never again
 #define BK4819_PA_MAX		0x00BFu
@@ -114,7 +91,6 @@ typedef struct {
 #define BK4819_SUBAUDIO_DCS_INV	0x2000u
 #define BK4819_DCS_RATE		0x0AD7u
 #define BK4819_DCS_RATE_RX	0x4AD7u
-#define BK4819_DCS_HIGH_HALF	0x8000u
 // 0x50 in analog mode (bit 15 clear: microphone live) and while a tone is set up
 #define BK4819_TX_AUDIO_LIVE	0x3B18u
 #define BK4819_TX_AUDIO_TONE	0xBB18u
@@ -123,8 +99,6 @@ typedef struct {
 
 // --- Pure helpers ---
 
-// RSSI in dBm from reg 0x67 (bits 8:0 in half dB, 160 dB offset), at the chip's input
-static inline int16_t bk4819_rssi_dbm(uint16_t r67) { return (int16_t)((int16_t)((r67 & 0x1FFu) >> 1) - 160); }
 // 0x78 for squelch opening at open_dbm and closing hyst_db lower, in reg 0x67's scale. Clamped to what the bytes hold
 uint16_t bk4819_squelch_rssi(int16_t open_dbm, uint8_t hyst_db);
 // CTCSS and tone generator words: subaudio_ctcss_word() (the stock transmitter's truncated, the receiver's rounded) and
@@ -137,9 +111,9 @@ uint16_t bk4819_pa_reg(uint8_t level);
 
 // --- Register access (one frame each, inside the critical section) ---
 
-void bk4819_attach(bk4819_t *dev, rfbus_t *bus);
+void bk4819_attach(bk4819_t *dev, rfbus_t *bus, const bk48xx_setup_t *setup);
+// bk48xx_write() that also keeps the AF gain and GPIO words: every write of those two goes through it
 void bk4819_write(bk4819_t *dev, uint8_t reg, uint16_t val);
-uint16_t bk4819_read(bk4819_t *dev, uint8_t reg);
 
 // --- Sequences (hardware-db25d.md 4.3) ---
 
@@ -150,10 +124,6 @@ void bk4819_init_lo(bk4819_t *dev, uint16_t pa);
 // Analog mode set of the main chip, as the stock firmware on entering an analog channel: 0x2A, AFC on (0x73 bit 4
 // clear), AF select 0, 0x7E, 0x2B, 0x50 live microphone. Task level, idle chip
 void bk4819_analog_mode(bk4819_t *dev);
-// Idle, then the frequency. The state stays idle: set_state next
-void bk4819_set_freq(bk4819_t *dev, uint32_t hz);
-// Never RX <-> TX directly: through idle
-void bk4819_set_state(bk4819_t *dev, uint16_t state);
 // 0x52 detect thresholds, then the bandwidth word (BK4819_BW_*) and its 0x4F, as the stock channel set
 void bk4819_set_bandwidth(bk4819_t *dev, uint16_t bw_reg);
 void bk4819_set_af(bk4819_t *dev, uint16_t af);
@@ -186,7 +156,7 @@ void bk4819_lo_off(bk4819_t *dev);
 // TX, as the stock firmware does it (hardware-db25d.md 4.4). Prepare, while the chip is still in RX: the deviation
 // word (0x40) and the sub-audio: 0x51, with CTCSS its word in 0x07 (value = Hz x 10), with DCS the rate in 0x07 and
 // the code's Golay word in 0x08 (value = the 9-bit code)
-void bk4819_tx_prepare(bk4819_t *dev, bk4819_tone_t type, uint16_t value);
+void bk4819_tx_prepare(bk4819_t *dev, bk48xx_tone_t type, uint16_t value);
 // Tune to hz and enter the TX state (0x37, idle, frequency, 0x30 = 0xC3FE). The caller selects the board's PA afterwards
 // (the stock waits a calibrated time first)
 void bk4819_tx_tune(bk4819_t *dev, uint32_t hz);
@@ -235,19 +205,17 @@ void bk4819_dtmf_start(bk4819_t *dev, uint16_t low_hz, uint16_t high_hz);
 #define BK4819_SUBAUDIO_OFF	0x0000u
 void bk4819_dmr_tx_prepare(bk4819_t *dev);
 // One burst's retune in the stock order: 0x38 / 0x39 = hz first (no idle before it), then 0x37 on, idle, state.
-// Main chip: TX on f with BK4819_STATE_TX_MAIN, back to the IF with BK4819_STATE_RX. From the DMR RF task
-void bk4819_burst_tune(bk4819_t *dev, uint32_t hz, uint16_t state);
+// Main chip: TX on f with BK4819_STATE_TX_MAIN, back to the IF with BK48XX_STATE_RX. From the DMR RF task
+void bk4819_burst_tune(bk4819_t *dev, uint32_t hz, bool tx);
 // LO: its synthesizer back on after a burst on the frequency it kept (0x37 on, idle, 0xC1FE), the stock's three
 // writes. bk4819_lo_off() is the other half
 void bk4819_lo_resume(bk4819_t *dev);
 
 // RX sub-audio detect: CTCSS (value = Hz x 10), DCS normal or inverted (value = the 9-bit code), or off. The chip
 // decodes its own demodulated audio; the answer is polled from 0x0C
-void bk4819_set_rx_tone(bk4819_t *dev, bk4819_tone_t type, uint16_t value);
-// Whether a 0x0C reading shows the tone the chip hears (none: always true). The chip's view: see rx_inverted
-bool bk4819_tone_found(uint16_t r0c, bk4819_tone_t type);
-// The same for the channel's tone as sent on air: DCS polarity swapped when dev->rx_inverted
-bool bk4819_heard(const bk4819_t *dev, uint16_t r0c, bk4819_tone_t type);
-bool bk4819_rx_tone_ok(bk4819_t *dev, bk4819_tone_t type);
+void bk4819_set_rx_tone(bk4819_t *dev, bk48xx_tone_t type, uint16_t value);
+// Whether a 0x0C reading shows the channel's tone as sent on air: DCS polarity swapped when dev->rx_inverted
+bool bk4819_heard(const bk4819_t *dev, uint16_t r0c, bk48xx_tone_t type);
+bool bk4819_rx_tone_ok(bk4819_t *dev, bk48xx_tone_t type);
 
 #endif

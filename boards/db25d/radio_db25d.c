@@ -902,7 +902,7 @@ static void status(radio_status_t *st)
 	db25d_main_status(&last_rssi_raw, &last_noise_raw, &last_css_raw);
 	// Both chip kinds read RSSI at their input as half dB with a 160 dB offset. The squelch compares that reading with
 	// the page's thresholds, which are at the main chip too; the radio reports it at the antenna
-	int16_t chip_dbm = bk4819_rssi_dbm(last_rssi_raw);
+	int16_t chip_dbm = bk48xx_rssi_dbm(last_rssi_raw);
 	st->rssi_dbm = db25d_rssi_antenna_dbm(rx_hz, chip_dbm);
 	st->noise = sql_noise(chip_dbm);
 	st->carrier = false;

@@ -55,6 +55,7 @@
 #include "audio/miclevel/miclevel.h"
 #endif
 #include "rf/rfbus/rfbus.h"
+#include "rf/bk48xx/bk48xx.h"
 #include "rf/fd6818/fd6818_job.h"
 #include "front_io.h"
 #include "pa_gate.h"
@@ -1687,7 +1688,7 @@ static int16_t chip_rssi_dbm(uint8_t i, uint16_t rssi)
 #else
 	(void)i;
 #endif
-	return fd6818_job_rssi_dbm(rssi);
+	return bk48xx_rssi_dbm(rssi);
 }
 
 // DMR's carrier on slot i. A WX4818N's RSSI has its own scale (an empty channel reads far over every QA4818N gain

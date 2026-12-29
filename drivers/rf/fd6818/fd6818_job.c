@@ -95,20 +95,7 @@ uint16_t fd6818_job_ctcss_detect(uint16_t hz_x10)
 
 uint16_t fd6818_job_drive_word(uint32_t hz, bool wide, uint8_t drive)
 {
-	uint16_t base = hz >= MHZ(300) ? 0x3900u : hz >= MHZ(200) ? 0x3800u : 0x3700u;
-	if (wide) {
-		base -= 0x100u;
-	}
-	uint16_t d = (uint16_t)(drive << 1);
-	if (d & 0xFF00u) {
-		base -= 0x100u;
-	}
-	return (uint16_t)(base | (d & 0xFFu));
-}
-
-int16_t fd6818_job_rssi_dbm(uint16_t raw)
-{
-	return (int16_t)((int16_t)(raw & 0x1FFu) / 2 - 160);
+	return fd6818_job_drive_raw(hz >= MHZ(300) ? 0x3900u : hz >= MHZ(200) ? 0x3800u : 0x3700u, drive, wide);
 }
 
 uint16_t fd6818_job_drive_raw(uint16_t base, uint8_t level, bool wide)
@@ -197,19 +184,6 @@ static void reset(fd6818_job_t *c)
 	c->subband = FD6818_JOB_SUBBAND_NONE;
 }
 
-// Calibration: the calibration state, 0x04 bits 9:8 from 0 to 1 (a, then b), wait
-static void vco_cal(fd6818_job_t *c, uint16_t a, uint16_t b, bool settle)
-{
-	wr(c, FD6818_REG_STATE, FD6818_STATE_CAL);
-	wr(c, 0x04, a);
-	wr(c, 0x04, b);
-	rfbus_delay_ms(c->io.bus, CAL_WAIT_MS);
-	wr(c, FD6818_REG_STATE, FD6818_STATE_IDLE);
-	if (settle) {
-		rfbus_delay_ms(c->io.bus, CAL_WAIT_MS);
-	}
-}
-
 void fd6818_job_init_lo(fd6818_job_t *c)
 {
 	reset(c);
@@ -219,7 +193,8 @@ void fd6818_job_init_lo(fd6818_job_t *c)
 	};
 	table(c, p0, sizeof(p0) / sizeof(p0[0]));
 	fd6818_job_tune(c, 0, INIT_HZ);
-	vco_cal(c, 0x0000, 0x0300, true);
+	fd6818_io_cal(&c->io, 0x0000, 0x0300, CAL_WAIT_MS);
+	rfbus_delay_ms(c->io.bus, CAL_WAIT_MS);
 	fd6818_job_out(c, FD6818_JOB_OUT_RX);
 	wr(c, 0x28, 0x0022);
 }
@@ -297,7 +272,7 @@ void fd6818_job_init_trx(fd6818_job_t *c, uint16_t gpio, uint16_t r49)
 	table(c, p1, sizeof(p1) / sizeof(p1[0]));
 	path_page1(c, false, false);
 	fd6818_job_tune(c, 0, INIT_HZ);
-	vco_cal(c, 0x0044, 0x0344, false);
+	fd6818_io_cal(&c->io, 0x0044, 0x0344, CAL_WAIT_MS);
 	fd6818_job_out(c, FD6818_JOB_OUT_RX);
 	// 0x09: the DTMF detector's symbol coefficients (bits 15:12 the symbol, 7:0 its coefficient), then two page 1
 	// values
@@ -397,20 +372,7 @@ uint16_t fd6818_job_reg(fd6818_job_t *c, uint8_t pg, uint8_t reg, uint16_t val, 
 
 void fd6818_job_gpio(fd6818_job_t *c, uint16_t mask, uint16_t val)
 {
-	uint16_t g = (uint16_t)((c->gpio & ~mask) | (val & mask));
-	if (g != c->gpio) {
-		c->gpio = g;
-		// Page 1 has its own 0x25 (an audio value): a caller on another task that came in between a page-1 block's
-		// writes (under the caller's bus lock, so the three writes stay together) must reach page 0's
-		uint8_t was = c->io.page;
-		if (was != 0) {
-			page(c, 0);
-		}
-		wr(c, FD6818_REG_GPIO_OUT, g);
-		if (was != 0) {
-			page(c, was);
-		}
-	}
+	fd6818_io_gpio(&c->io, &c->gpio, mask, val);
 }
 
 void fd6818_job_path(fd6818_job_t *c, bool tx, bool digital, bool wide, uint16_t r49)

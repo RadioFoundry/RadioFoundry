@@ -239,14 +239,8 @@ void fd6818_gpio(fd6818_t *dev, uint8_t pin, bool high)
 		gpio_select(dev, pin, 0);
 	}
 	// Bits 15:8 enable the outputs, low active
-	uint16_t v = (uint16_t)(dev->r25 & ~((1u << pin) | (1u << (pin + 8u))));
-	if (high) {
-		v |= (uint16_t)(1u << pin);
-	}
-	if (v != dev->r25) {
-		wr(dev, FD6818_REG_GPIO_OUT, v);
-		dev->r25 = v;
-	}
+	uint16_t level = (uint16_t)(1u << pin);
+	fd6818_io_gpio(&dev->io, &dev->r25, (uint16_t)(level | level << 8), high ? level : 0u);
 }
 
 // ---- Main transceiver ----
@@ -294,11 +288,7 @@ static void reset_and_table(fd6818_t *dev, bool lo)
 
 static void offset_cal(fd6818_t *dev)
 {
-	wr(dev, FD6818_REG_STATE, FD6818_STATE_CAL);
-	wr(dev, FD6818_REG_CAL, 0x0000);
-	wr(dev, FD6818_REG_CAL, 0x0300);
-	rfbus_delay_ms(dev->io.bus, CAL_MS);
-	wr(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
+	fd6818_io_cal(&dev->io, 0x0000, 0x0300, CAL_MS);
 	dev->state = FD6818_STATE_IDLE;
 }
 

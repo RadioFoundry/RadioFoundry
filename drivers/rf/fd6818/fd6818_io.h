@@ -86,6 +86,11 @@ void fd6818_io_reset(fd6818_io_t *io);
 // Bench access to one register on page pg (0 or 1): writes val when write, then returns the register as read back.
 // The page selected last is restored. The caller holds the bus lock
 uint16_t fd6818_io_reg(fd6818_io_t *io, uint8_t pg, uint8_t reg, uint16_t val, bool write);
+// The ADC and offset calibration: the calibration state, 0x04 bits 9:8 from 0 (from) to 1 (to), wait_ms, then idle
+void fd6818_io_cal(fd6818_io_t *io, uint16_t from, uint16_t to, uint32_t wait_ms);
+// The GPIO output word: bits in mask take val's. shadow holds the word last written; an unchanged one isn't written.
+// Page 0's register whatever page is selected (page 1 has an audio value at the address), and the page is restored
+void fd6818_io_gpio(fd6818_io_t *io, uint16_t *shadow, uint16_t mask, uint16_t val);
 // A frequency word in 10 Hz units to 0x38 / 0x39
 void fd6818_io_freq(fd6818_io_t *io, uint32_t word);
 // A 23-bit DCS word to 0x08: the low 12 bits, then the high 11 with bit 15

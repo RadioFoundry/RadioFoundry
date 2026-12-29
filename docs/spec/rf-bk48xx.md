@@ -18,7 +18,7 @@ constant ([bk48xx_id.h](../../drivers/rf/bk48xx/bk48xx_id.h)).
 
 | 0x00 | Part | Driver |
 |---|---|---|
-| 0x4819 | BK4819 | the engine with a BK4819 set-up, or the superhet driver (`bk4819.h`) |
+| 0x4819 | BK4819 | the engine with a BK4819 set-up; `bk4819.h` adds the superhet's sequences |
 | 0x4829 | BK4829 | the engine with a BK4829 set-up |
 | 0x6818 | FD6818 | `fd6818.h` |
 | 0x7813 | the FD6818's sibling part | `fd6818.h` |

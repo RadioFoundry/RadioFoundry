@@ -192,20 +192,26 @@ void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t mode)
 	rx_gain_apply(dev);
 }
 
+void bk48xx_write_freq(bk48xx_t *dev, uint32_t hz)
+{
+	uint32_t f = (hz + 5u) / 10u;
+	bk48xx_write(dev, BK48XX_REG_FREQ_LO, (uint16_t)(f & 0xFFFFu));
+	bk48xx_write(dev, BK48XX_REG_FREQ_HI, (uint16_t)(f >> 16));
+	dev->freq_10hz = f;
+}
+
 void bk48xx_set_freq(bk48xx_t *dev, uint32_t hz)
 {
 	uint32_t f = (hz + 5u) / 10u;
 	uint16_t r1a, r40;
-	bk48xx_write(dev, BK48XX_REG_STATE, BK48XX_STATE_IDLE);
-	if (dev->setup->band_words(f, &r1a, &r40)) {
+	bk48xx_write(dev, BK48XX_REG_STATE, dev->setup->idle);
+	if (dev->setup->band_words != NULL && dev->setup->band_words(f, &r1a, &r40)) {
 		if (r1a != 0) {
 			bk48xx_write(dev, BK48XX_REG_BAND_A, r1a);
 		}
 		bk48xx_write(dev, BK48XX_REG_BAND_B, r40);
 	}
-	bk48xx_write(dev, BK48XX_REG_FREQ_LO, (uint16_t)(f & 0xFFFFu));
-	bk48xx_write(dev, BK48XX_REG_FREQ_HI, (uint16_t)(f >> 16));
-	dev->freq_10hz = f;
+	bk48xx_write_freq(dev, hz);
 }
 
 bool bk48xx_pll_locked(bk48xx_t *dev, uint32_t timeout_ms)
@@ -327,8 +333,8 @@ uint16_t bk48xx_dmr_bw(const bk48xx_t *dev)
 void bk48xx_set_state(bk48xx_t *dev, uint16_t state)
 {
 	const bk48xx_setup_t *v = dev->setup;
-	if (state != BK48XX_STATE_IDLE && dev->state != BK48XX_STATE_IDLE) {
-		bk48xx_write(dev, BK48XX_REG_STATE, BK48XX_STATE_IDLE);	// never RX <-> TX directly
+	if (state != BK48XX_STATE_IDLE && dev->state != v->idle) {
+		bk48xx_write(dev, BK48XX_REG_STATE, v->idle);	// never RX <-> TX directly
 	}
 	if (state == BK48XX_STATE_RX) {
 		if (dev->r24_held) {
@@ -340,7 +346,7 @@ void bk48xx_set_state(bk48xx_t *dev, uint16_t state)
 	} else if (state == BK48XX_STATE_TX) {
 		write_table(dev, v->tx, v->tx_n);
 	} else {
-		bk48xx_write(dev, BK48XX_REG_STATE, state);
+		bk48xx_write(dev, BK48XX_REG_STATE, v->idle);
 	}
 }
 
@@ -396,6 +402,13 @@ void bk48xx_set_tx_ctcss(bk48xx_t *dev, uint16_t hz_x10)
 #define DCS_RATE_WORD	0x0AD7u		// 134.4 Hz, the DCS bit rate
 #define DCS_HIGH_HALF	0x8000u
 
+void bk48xx_dcs_code(bk48xx_t *dev, uint16_t code)
+{
+	uint32_t word = subaudio_dcs_word(code);
+	bk48xx_write(dev, BK48XX_REG_DCS_CODE, (uint16_t)(word & 0xFFFu));
+	bk48xx_write(dev, BK48XX_REG_DCS_CODE, (uint16_t)(DCS_HIGH_HALF | ((word >> 12) & 0xFFFu)));
+}
+
 void bk48xx_set_rx_tone(bk48xx_t *dev, bk48xx_tone_t type, uint16_t value)
 {
 	switch (type) {
@@ -406,15 +419,12 @@ void bk48xx_set_rx_tone(bk48xx_t *dev, bk48xx_tone_t type, uint16_t value)
 		bk48xx_write(dev, BK48XX_REG_SUBAUDIO, SUBAU_ON | SUBAU_CTCSS | SUBAU_GAIN);
 		break;
 	case BK48XX_TONE_DCS:
-	case BK48XX_TONE_DCS_INV: {
-		uint32_t word = subaudio_dcs_word(value);
+	case BK48XX_TONE_DCS_INV:
 		bk48xx_write(dev, BK48XX_REG_CTCSS_FREQ, DCS_RATE_WORD);	// the rate first
-		bk48xx_write(dev, BK48XX_REG_DCS_CODE, (uint16_t)(word & 0xFFFu));
-		bk48xx_write(dev, BK48XX_REG_DCS_CODE, (uint16_t)(DCS_HIGH_HALF | ((word >> 12) & 0xFFFu)));
+		bk48xx_dcs_code(dev, value);
 		bk48xx_write(dev, BK48XX_REG_SUBAUDIO,
 			(uint16_t)(SUBAU_ON | (type == BK48XX_TONE_DCS_INV ? SUBAU_DCS_INV : 0u) | SUBAU_GAIN));
 		break;
-	}
 	default:
 		bk48xx_write(dev, BK48XX_REG_CTCSS_FREQ, 0x0470);
 		bk48xx_write(dev, BK48XX_REG_CTCSS_FREQ, CTCSS_WORD_ALT | 0x01CEu);
@@ -621,7 +631,7 @@ void bk48xx_rx_sleep(bk48xx_t *dev, bool sleep, bk48xx_mode_t mode)
 {
 	const bk48xx_setup_t *v = dev->setup;
 	if (sleep) {
-		bk48xx_write(dev, BK48XX_REG_STATE, BK48XX_STATE_IDLE);
+		bk48xx_write(dev, BK48XX_REG_STATE, dev->setup->idle);
 		if (v->sleep_wake != 0u) {
 			bk48xx_write(dev, BK48XX_REG_POWER, mode == BK48XX_MODE_DMR ? v->sleep_dmr : v->sleep_fm);
 		} else {
@@ -643,7 +653,7 @@ void bk48xx_dmr_burst(bk48xx_t *dev, bool tx, uint16_t rx_bw)
 		return;
 	}
 	if (tx) {
-		bk48xx_write(dev, BK48XX_REG_STATE, BK48XX_STATE_IDLE);
+		bk48xx_write(dev, BK48XX_REG_STATE, dev->setup->idle);
 		write_table(dev, dev->setup->tx, dev->setup->tx_n);
 	} else {
 		// Straight from transmit: through idle the receiver starts to settle later (hardware-dm32.md 8.5)

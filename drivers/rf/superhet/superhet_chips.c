@@ -19,7 +19,7 @@ superhet_chip_t superhet_chip_kind(uint16_t id, bool lo)
 		return SUPERHET_CHIP_NONE;	// not in the board's BOARD_RF_CHIPS
 	}
 	switch (id) {
-	case BK4819_ID: return SUPERHET_CHIP_BK4819;
+	case BK48XX_ID_BK4819: return SUPERHET_CHIP_BK4819;
 	case FD6818_ID: return SUPERHET_CHIP_FD6818;
 	case FD6818_ID_7813: return SUPERHET_CHIP_7813;
 	case AT1141_ID: return lo ? SUPERHET_CHIP_AT1141 : SUPERHET_CHIP_NONE;	// a synthesizer: never the transceiver
@@ -48,7 +48,7 @@ uint16_t superhet_chip_identify(rfbus_t *bus, bool lo, superhet_chip_t *kind)
 static void init_main(superhet_chips_t *c)
 {
 	if (c->main_kind == SUPERHET_CHIP_BK4819) {
-		bk4819_attach(&c->m.bk, c->cfg->bus_main);
+		bk4819_attach(&c->m.bk, c->cfg->bus_main, &bk4819_setup_main);
 		bk4819_init_main(&c->m.bk);
 		bk4819_write(&c->m.bk, BK4819_REG_PA, BK4819_PA_MAX);	// once, never changed: the PA is outside the chip
 		c->main = (superhet_main_t){ &bk4819_superhet_main, &c->m.bk };
@@ -67,7 +67,7 @@ static void init_lo(superhet_chips_t *c)
 {
 	switch (c->lo_kind) {
 	case SUPERHET_CHIP_BK4819:
-		bk4819_attach(&c->lo_dev.bk, c->cfg->bus_lo);
+		bk4819_attach(&c->lo_dev.bk, c->cfg->bus_lo, &bk4819_setup_lo);
 		bk4819_init_lo(&c->lo_dev.bk, BK4819_LO_PA_MAX);
 		c->lo = (superhet_lo_t){ &bk4819_superhet_lo, &c->lo_dev.bk };
 		break;
@@ -166,10 +166,10 @@ void superhet_chips_rx_inverted(superhet_chips_t *c, bool inverted)
 
 void superhet_chips_status(superhet_chips_t *c, uint16_t *r67, uint16_t *r65, uint16_t *r0c)
 {
-	*r67 = rfbus_read(c->cfg->bus_main, BK4819_REG_RSSI);
-	*r65 = rfbus_read(c->cfg->bus_main, BK4819_REG_NOISE);
+	*r67 = rfbus_read(c->cfg->bus_main, BK48XX_REG_RSSI);
+	*r65 = rfbus_read(c->cfg->bus_main, BK48XX_REG_NOISE);
 	if (r0c != NULL) {
-		*r0c = rfbus_read(c->cfg->bus_main, BK4819_REG_CSS_STATUS);
+		*r0c = rfbus_read(c->cfg->bus_main, BK48XX_REG_CSS_STATUS);
 	}
 }
 
@@ -178,13 +178,13 @@ uint16_t superhet_chips_main_glitch(superhet_chips_t *c)
 	return bk48xx_read_glitch(c->cfg->bus_main);
 }
 
-static bk4819_tone_t bk_tone(superhet_tone_t t)
+static bk48xx_tone_t bk_tone(superhet_tone_t t)
 {
 	switch (t) {
-	case SUPERHET_TONE_CTCSS: return BK4819_TONE_CTCSS;
-	case SUPERHET_TONE_DCS: return BK4819_TONE_DCS;
-	case SUPERHET_TONE_DCS_INV: return BK4819_TONE_DCS_INV;
-	default: return BK4819_TONE_NONE;
+	case SUPERHET_TONE_CTCSS: return BK48XX_TONE_CTCSS;
+	case SUPERHET_TONE_DCS: return BK48XX_TONE_DCS;
+	case SUPERHET_TONE_DCS_INV: return BK48XX_TONE_DCS_INV;
+	default: return BK48XX_TONE_NONE;
 	}
 }
 

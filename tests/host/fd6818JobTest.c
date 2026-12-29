@@ -4,6 +4,7 @@
 // thresholds, drive word, RSSI) and the register sequences on a fake register bus
 #include <stdio.h>
 #include <string.h>
+#include "rf/bk48xx/bk48xx.h"
 #include "rf/fd6818/fd6818_job.h"
 #include "rf/subaudio/subaudio.h"
 
@@ -123,9 +124,9 @@ static void test_pure(void)
 	CHECK(fd6818_job_drive_word(146520000u, false, 0x10) == 0x3720);
 	CHECK(fd6818_job_drive_word(146520000u, true, 0x10) == 0x3620);
 
-	CHECK(fd6818_job_rssi_dbm(0x46) == -125);
-	CHECK(fd6818_job_rssi_dbm(0x140) == 0);
-	CHECK(fd6818_job_rssi_dbm(0xFE80) == -96);		// only bits 8:0
+	CHECK(bk48xx_rssi_dbm(0x46) == -125);
+	CHECK(bk48xx_rssi_dbm(0x140) == 0);
+	CHECK(bk48xx_rssi_dbm(0xFE80) == -96);		// only bits 8:0
 }
 
 static void test_init(void)

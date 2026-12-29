@@ -57,11 +57,12 @@ typedef struct {
 	const bk48xx_regval_t *burst_tx;
 	uint16_t burst_tx_n;
 	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
+	uint16_t idle;				// 0x30 idle, 0x0000 on most
 	uint32_t park_10hz;			// where post_init leaves the synthesizer, 0 if it doesn't tune
 	// bk48xx_rx_sleep's 0x37 words: asleep in FM, asleep in DMR, awake. 0 = the default's (0x1D11, 0x1D00, then
 	// 0x1F1F and 0x1F0F)
 	uint16_t sleep_fm, sleep_dmr, sleep_wake;
-	// Band words for a frequency in 10 Hz units: *r1a == 0 leaves 0x1A alone; false writes neither
+	// Band words for a frequency in 10 Hz units: *r1a == 0 leaves 0x1A alone; false writes neither. NULL = none
 	bool (*band_words)(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40);
 	// bk48xx_set_am's entry writes in order (0x47, 0x13, 0x4A at their AM words); NULL = the default's order. A board
 	// whose set-up B has no table has no AM worked out there
@@ -250,6 +251,8 @@ void bk48xx_init(bk48xx_t *dev);
 void bk48xx_set_mode(bk48xx_t *dev, bk48xx_mode_t mode);
 // Mute (0x30 = idle), band select, frequency (8.3 order). The state stays idle: set_state next
 void bk48xx_set_freq(bk48xx_t *dev, uint32_t hz);
+// The frequency words alone (0x38, 0x39), in whatever state the chip is in
+void bk48xx_write_freq(bk48xx_t *dev, uint32_t hz);
 void bk48xx_set_bandwidth(bk48xx_t *dev, uint16_t bw_reg);
 // The set-up's receive words for a session (after bk48xx_set_mode(DMR)), or the DMR table's back. The caller writes
 // 0x43 (bk48xx_dmr_bw). bk48xx_set_mode ends it first
@@ -297,6 +300,8 @@ void bk48xx_set_tx_ctcss(bk48xx_t *dev, uint16_t hz_x10);
 // also turns the chip's sub-audio transmitter on, so a radio that makes its tones elsewhere sets NONE before TX
 void bk48xx_set_rx_tone(bk48xx_t *dev, bk48xx_tone_t type, uint16_t value);
 bool bk48xx_rx_tone_ok(bk48xx_t *dev, bk48xx_tone_t type);
+// A 9-bit DCS code's word in 0x08: the low 12 bits, then the high 12 marked by bit 15
+void bk48xx_dcs_code(bk48xx_t *dev, uint16_t code);
 #if CONFIG_AM_RX
 // The air band AM set-up (true) or back to FM (false), the radio's own sequence (hardware-dm32.md 8.7). On: 0x47 to
 // the AM output, 0x13 to full gain, 0x4A to its AM word (in the set-up's am order) and the gain loop reset. The caller

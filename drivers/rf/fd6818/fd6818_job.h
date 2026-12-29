@@ -60,8 +60,6 @@ uint16_t fd6818_job_ctcss_detect(uint16_t hz_x10);
 // The drive register (0x40) for transmitting on hz at drive level drive; wide: 25 kHz (one step less, which doubles
 // the deviation: measured)
 uint16_t fd6818_job_drive_word(uint32_t hz, bool wide, uint8_t drive);
-// RSSI register reading to dBm: value / 2 - 160
-int16_t fd6818_job_rssi_dbm(uint16_t raw);
 // A drive word (0x40) from a band base and a level: base | (level << 1) & 0xFF, one step (0x100) less for 25 kHz and
 // one more when level << 1 carries
 uint16_t fd6818_job_drive_raw(uint16_t base, uint8_t level, bool wide);
@@ -89,7 +87,6 @@ uint16_t fd6818_job_line_drive_word(uint32_t hz, bool wide, uint8_t level);
 
 // Whether a QA4818N answers on bus (an rfbus_3w_attach bus): 0x7F = 0, then up to tries times read 0x00 (0x7813 for
 // this chip) and wait 1 ms. A board with more than one RF chip type probes this first
-#define FD6818_ID_7813		0x7813u
 bool fd6818_job_probe(rfbus_t *bus, unsigned tries);
 void fd6818_job_attach(fd6818_job_t *c, rfbus_t *bus, bool lo);
 // Power-on init: reset, constants, VCO calibration at 435.125 MHz (with two 20 ms waits), off

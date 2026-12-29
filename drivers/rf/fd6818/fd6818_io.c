@@ -76,6 +76,34 @@ uint16_t fd6818_io_reg(fd6818_io_t *io, uint8_t pg, uint8_t reg, uint16_t val, b
 	return v;
 }
 
+void fd6818_io_cal(fd6818_io_t *io, uint16_t from, uint16_t to, uint32_t wait_ms)
+{
+	fd6818_io_wr(io, FD6818_REG_STATE, FD6818_STATE_CAL);
+	fd6818_io_wr(io, FD6818_REG_CAL, from);
+	fd6818_io_wr(io, FD6818_REG_CAL, to);
+	rfbus_delay_ms(io->bus, wait_ms);
+	fd6818_io_wr(io, FD6818_REG_STATE, FD6818_STATE_IDLE);
+}
+
+void fd6818_io_gpio(fd6818_io_t *io, uint16_t *shadow, uint16_t mask, uint16_t val)
+{
+	uint16_t g = (uint16_t)((*shadow & ~mask) | (val & mask));
+	if (g == *shadow) {
+		return;
+	}
+	*shadow = g;
+	// A caller on another task can come in between a page-1 block's writes (the caller's bus lock keeps these
+	// three together)
+	uint8_t was = io->page;
+	if (was != 0) {
+		fd6818_io_page(io, 0);
+	}
+	fd6818_io_wr(io, FD6818_REG_GPIO_OUT, g);
+	if (was != 0) {
+		fd6818_io_page(io, was);
+	}
+}
+
 void fd6818_io_freq(fd6818_io_t *io, uint32_t word)
 {
 	fd6818_io_wr(io, FD6818_REG_FREQ_LO, (uint16_t)(word & 0xFFFFu));
