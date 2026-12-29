@@ -130,6 +130,7 @@ static struct {
 	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
 	bool ticked[2];			// tick_ms holds one
 	uint8_t at[2];			// the AT bit of the last CACH naming TS1, TS2 (DMR_TICK_AT_*, 0 none since lock_reset)
+	uint32_t at_ms[2];		// when at[] last read busy (at_fresh)
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
@@ -1023,6 +1024,16 @@ static bool bad_frame_wanted(uint8_t prop, bool slotted, int8_t ts)
 	return kind == DMR_BURST_CSBK || kind == DMR_BURST_MBC_HEADER || kind == DMR_BURST_MBC_CONT;
 }
 
+// Slot i's AT reading (at_heard). A busy one no report has repeated for SCT_DMR_AT_BUSY_MS is dropped: the chip doesn't
+// report an unchanged CACH again, so after a lost idle report nothing else would end it, and a Tier III radio would
+// send no request until the lock starts over
+static uint8_t at_fresh(int i)
+{
+	if ((s.at[i] & DMR_TICK_AT_BUSY) && (int32_t)(s.now - s.at_ms[i]) >= SCT_DMR_AT_BUSY_MS)
+		s.at[i] = 0;
+	return s.at[i];
+}
+
 // A slot tick: from each DMR_SLOT_FOUND, and from a frame received on a slot with a CACH when no DMR_SLOT_FOUND gave
 // that slot's. Once locked, the chip stops reporting DMR_SLOT_FOUND on a channel that keeps sending (a Tier III
 // control channel), so its frames are the only ticks there: without them a Tier III access never reached its slot
@@ -1037,7 +1048,7 @@ static void slot_tick(int8_t ts, bool frame)
 		s.tick_ms[i] = s.now;
 		s.ticked[i] = true;
 	}
-	uint8_t at = (ts == 1 || ts == 2) && cach_on_air() ? s.at[ts - 1] : 0;
+	uint8_t at = (ts == 1 || ts == 2) && cach_on_air() ? at_fresh(ts - 1) : 0;
 
 	emit_flags(DMR_EV_SLOT_TICK, ts, at, air_slot(ts), NULL);	// the received bursts' count space
 }
@@ -1214,21 +1225,25 @@ static void rx_voice_step(void)
 }
 
 // A CACH's AT bit, for the slot its TC names (ETSI TS 102 361-1 4.5). Once the slot is verified the chip reports a CACH
-// only when it differs from one reported before (Packet Interface 1.2.88), so a reading stands until the next report.
-// Which earlier report it is compared with isn't documented: an idle report also ends the other slot's busy, so a
-// withdrawn slot (TS 102 361-4 6.2.1.1.3) never stays busy whichever it is
+// only when it differs from one reported before (Packet Interface 1.2.88), so a reading stands until the next report, a
+// busy one for SCT_DMR_AT_BUSY_MS at most (at_fresh). Which earlier report it is compared with isn't documented: an idle
+// report also ends the other slot's busy, so a withdrawn slot (TS 102 361-4 6.2.1.1.3) doesn't stay busy whichever it is
 static void at_heard(uint8_t v)
 {
 	uint8_t i = (v & SCT_SLOT_TC) ? 1 : 0;
 
 	if (v & SCT_SLOT_INVERTED) {	// the earlier reports had the slots swapped
 		uint8_t t = s.at[0];
+		uint32_t ms = s.at_ms[0];
 
 		s.at[0] = s.at[1];
 		s.at[1] = t;
+		s.at_ms[0] = s.at_ms[1];
+		s.at_ms[1] = ms;
 	}
 	if (v & SCT_SLOT_AT) {
 		s.at[i] = DMR_TICK_AT_KNOWN | DMR_TICK_AT_BUSY;
+		s.at_ms[i] = s.now;
 	} else {
 		s.at[i] = DMR_TICK_AT_KNOWN;
 		s.at[i ^ 1u] &= (uint8_t)~DMR_TICK_AT_BUSY;

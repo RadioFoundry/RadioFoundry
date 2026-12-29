@@ -233,6 +233,9 @@ typedef struct {
 // A repeater's outbound gives a slot report every few slots while the chip hunts; none this long after an unverified
 // one: the hunt stalled, lost, then ready
 #define SCT_DMR_HUNT_STALL_MS	300
+// A CACH's AT busy is dropped after this long without another report of it (modem-sct.md 6): longer than an inbound
+// message a slot is withdrawn for (a UDT, 5 bursts: 300 ms), well inside the 10 s a Tier III request may take
+#define SCT_DMR_AT_BUSY_MS	1000
 // The board's speaker feed modulates the carrier: this long without a block taken (one each 20 ms), the chip's switch is
 // written again. A board that ends the transmission itself (hal_baseband_t.tx_failed) waits for several of these
 #define SCT_DMR_SPK_STALL_MS	100

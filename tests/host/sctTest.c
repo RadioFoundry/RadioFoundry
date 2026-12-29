@@ -3015,6 +3015,29 @@ static void test_dmr_rx_cach_at(void)
 	chip_packet(ts1_idle, 2, SCT_TYPE_READ, t += 30);
 	CHECK(tick_at(1) == known);
 
+	// A busy whose idle report never comes, the control channel's frames still arriving: dropped after SCT_DMR_AT_BUSY_MS,
+	// or no request could go. Another report of it starts the time again; TS1's idle reading stays
+	chip_packet(ts2_busy, 2, SCT_TYPE_READ, t += 30);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += SCT_DMR_AT_BUSY_MS - 60);
+	CHECK(tick_at(2) == busy);
+	chip_packet(ts2_busy, 2, SCT_TYPE_READ, t += 30);
+	uint32_t t_busy = t;
+	while (t - t_busy < SCT_DMR_AT_BUSY_MS - 60) {
+		nev = 0;
+		chip_packet(csbk1, sizeof(csbk1), 0x30, t += 30);
+		chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+		CHECK(tick_at(1) == known && tick_at(2) == busy);
+	}
+	nev = 0;
+	chip_packet(csbk1, sizeof(csbk1), 0x30, t = t_busy + SCT_DMR_AT_BUSY_MS);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(1) == known && tick_at(2) == 0);
+	// The next report counts as before
+	chip_packet(ts2_busy, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(2) == busy);
+	chip_packet(ts2_idle, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(2) == known);
+
 	// A lost sync forgets the readings; the next hunt's report on TS1 says nothing of TS2. Its verified report with the
 	// inverted flag: the earlier reading was TS2's
 	nev = 0;
