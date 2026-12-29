@@ -19,6 +19,10 @@
 #include "storage/storage.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
+#include "app/rtos_heap.h"
+
+_Static_assert(ZS_RECORD_MAX <= RTOS_HEAP_ZONE_SHARE, "the heap is sized for the record being sent");
+
 static bool sent_group;			// the last send's destination is a talkgroup (for its result's name)
 
 static void contact_name(uint32_t id, bool group, char *out, size_t len)

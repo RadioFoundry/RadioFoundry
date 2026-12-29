@@ -31,12 +31,13 @@ export function missingApi(radio, task, step, { usb, serial, stub = false }) {
 	return null;
 }
 
-// The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, one line with neither. Without
-// WebUSB alone (Firefox has Web Serial) radios on a programming cable still install here, so it is a warning, not a
-// stop: only the radios that install over USB (DFU) need another browser
+// The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, else what is missing and the kit
+// that stands in for it. Without WebUSB alone (Firefox has Web Serial) radios without a USB bootloader still install
+// here, so it is a warning, not a stop, and the kit is only for the radios that have one (DFU)
 export function supportNotices({ usb, serial }) {
-	if (!usb && !serial) return [["flash.support.none", "bad"]];
-	return [!usb && ["flash.support.usb", "warn"], !serial && ["flash.support.serial", "bad"]].filter(Boolean);
+	if (usb && serial) return [];
+	if (serial) return [["flash.support.usb", "warn"], ["flash.kit.start_usb", "info"]];
+	return [[usb ? "flash.support.serial" : "flash.support.none", "bad"], ["flash.kit.start", "info"]];
 }
 
 // The image's file name without .bin: the manifest's, else rfoundry_<board> (a local build's manifest says "local")
@@ -130,7 +131,7 @@ export function kitReadme(o) {
 	add(`RadioFoundry for the ${name}: manual install kit`, "",
 		`Made ${o.date} by ${o.site}flash/ (RadioFoundry ${o.git || "?"}).`,
 		"This kit installs RadioFoundry from the command line with rfoundry, the tool the web installer is built on.",
-		"Use it where the web installer can't: a browser without WebUSB or Web Serial (Safari, Firefox), or an install",
+		"Use it where the web installer can't: a browser without WebUSB (Firefox, Safari) or Web Serial (Safari), or an install",
 		"that keeps failing.", "",
 		"WHAT'S INSIDE", "",
 		`  ${img.padEnd(40)} the firmware you chose (${[m.version, m.variant].filter(Boolean).join(", ") || "RadioFoundry"})`,

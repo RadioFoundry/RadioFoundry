@@ -918,6 +918,24 @@ typedef struct {
 static const uint8_t res_lc[9] = { 0, 0, 0, 0, 0, 9, 0x98, 0x71, 0x5E };
 static const uint8_t res_other[9] = { 0, 0, 0, 0, 0, 9, 0x98, 0x71, 0x5F };
 
+static void test_terminator_keeps_other_slot(void)
+{
+	for (int8_t tracked_phase = 0; tracked_phase < 2; tracked_phase++) {
+		tr_setup();
+		t_us += 30000;
+		hrc6000_dmr_isr_timeslot(&eng);
+		eng.cfg.repeater = true;
+		eng.phase_ts[0] = 1;
+		eng.phase_ts[1] = 2;
+		eng.tr_active = true;
+		eng.tr_ph = tracked_phase;
+
+		tr_report(0x08, 0x22);		// TS2 terminator
+		CHECK(eng.st.rx_terminator == 1 && eng.st.last_ts == 2);
+		CHECK(eng.tr_active == (tracked_phase == 0));
+	}
+}
+
 static resume_result_t resume_run(const resume_opts_t *o)
 {
 	resume_result_t r = { .lc_at = -1 };
@@ -1225,9 +1243,11 @@ typedef struct {
 	int lc_from;		// step from which lc_late, lc_first and new_rx count
 	bool tap_lost;		// the tapped call's C fragment in superframe tap_lost_sf has bit errors
 	int tap_lost_sf;
+	bool tap_bad_cs;	// the tap's embedded LCs fail their checksum (FEC good), as on a system that alters it
 	int gap_ts, gap_from, gap_to;	// steps whose bursts of the call on gap_ts are lost (its burst count moves on)
 	int report2;		// step of a second report (late_flag's, 0 none) ...
 	int report2_lc;		// ... with this slot's call's LC in page 2 and a late entry's flags (0 neither)
+	bool direct;		// direct mode, not a repeater channel
 	int idx_hold;		// while the read searches, its count is held at idx_hold - 1 (a count off; 0 none)
 } two_opts_t;
 
@@ -1245,6 +1265,7 @@ typedef struct {
 	int alias[3];		// ... handed over with the call's own alias block
 	int alias_other[3];	// ... handed over with the other call's alias block
 	int lc_mix[3];		// ... handed over with the mixed LC
+	int lc_bad_own[3];	// ... handed over flagged lc_bad with the call's own LC
 	int lc_late[3];		// ... handed over with an LC, the call's own, from step lc_from on
 	int lc_first[3];	// steps from lc_from to the first of lc_late
 	int new_rx;		// receptions the engine started from step lc_from on (its LC captures)
@@ -1315,7 +1336,7 @@ static void two_tap(int ts, uint32_t n, uint8_t f[6])
 	} else {
 		two_lc(ts, lc);
 	}
-	dmr_emb_lc_encode(lc, frag);
+	dmr_emb_lc_encode_cs(lc, (uint8_t)(dmr_emb_lc_checksum(lc) ^ (two_o->tap_bad_cs ? 1u : 0u)), frag);
 	uint16_t emb = dmrFecEmbEncode(1, false, dmr_emb_lcss((uint8_t)idx));
 	f[0] = (uint8_t)(emb >> 8);
 	f[5] = (uint8_t)emb;
@@ -1372,7 +1393,7 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 	t_us = 1000000;
 	hrc6000_dmr_init(&eng, h, &ops);
 	hrc6000_dmr_run(&eng);
-	dmr_config_t cfg = { .own_id = 0x0A0B0C, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	dmr_config_t cfg = { .own_id = 0x0A0B0C, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = !o->direct };
 	hrc6000_dmr_configure(&eng, &cfg);
 	hrc6000_dmr_rx_lock_slot(&eng, o->lock_ts);
 	drain();
@@ -1492,6 +1513,11 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 					vburst(want, TWO_KEY(ts, n));
 					if (memcmp(want, b.payload, sizeof(want)) == 0) {
 						res.heard[ts] += ev.ts == ts;
+						if (b.lc_bad) {
+							uint8_t v[9];
+							two_lc(ts, v);
+							res.lc_bad_own[ts] += memcmp(b.lc, v, 9) == 0;
+						}
 						if (b.lc_valid) {
 							int own = res.lc_own[ts];
 							two_count_lc(&res, ts, b.lc);
@@ -1622,6 +1648,18 @@ static void test_two_slots(void)
 	two_call_t ts2k = { 50, 60, -1, 60, 240, 0 };
 	r = two_slots(&ts1k, &ts2k, 260, &both);
 	TWO_CHECK("both slots, LC", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
+	// Direct mode, both slots heard: a call fades for a second and comes back by late entry, its first embedded LC
+	// spoiled, beside a call on the other slot with its header heard. The restart in the fade lets neither have the
+	// other's LC
+	for (int i = 0; i < 32; i++) {
+		int back = 122 + i % 8, start = 46 + i / 8 * 12;
+		two_call_t faded = { 20, 30, back + 2, 30, 300, 0 };
+		two_call_t other = { start, start + 8, -1, start + 8, 300, 0 };
+		const two_opts_t direct = { .direct = true, .tap = true, .tap_lost = true,
+					    .tap_lost_sf = (back - 18) / 12, .gap_ts = 1, .gap_from = 90, .gap_to = back };
+		r = two_slots(&faded, &other, 300, &direct);
+		TWO_CHECK("direct mode, both slots, LC", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
+	}
 	// One call: its embedded LC is still handed over (nothing to hold back)
 	r = two_slots(&ts1c, &none, 140, &rpt);
 	TWO_CHECK("late entry, LC", r, r.lc_own[1] > 0);
@@ -1776,6 +1814,13 @@ static void test_two_slots(void)
 	o.tap_lost_sf = 4;
 	r = two_slots(&none, &ts2d, 240, &o);
 	TWO_CHECK("no header, joined at D, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
+	// ... and every tap LC failing its checksum (#1132): none handed over as checked, page 2's last call's LC not in
+	// their place, each superframe's own LC flagged lc_bad for the core's Accept invalid CRC
+	o = p2old;
+	o.tap_bad_cs = true;
+	r = two_slots(&none, &ts2d, 240, &o);
+	TWO_CHECK("no header, joined at D, tap checksums bad", r, r.lc_own[2] == 0 && r.lc_new[2] == 0);
+	TWO_CHECK("no header, joined at D, tap checksums bad", r, r.lc_bad_own[2] >= 15);
 	// The read locks one burst in. First read at C or F (joined at B or E): every burst has its index from the first.
 	// First read at D (joined at C): D's EMB is C's, so it is counted as C, never as an A, and the next burst moves on
 	// to the right count
@@ -1912,6 +1957,7 @@ int main(void)
 	test_tick_rx_stale_post_access();
 	test_repeater_slot();
 	test_two_slots();
+	test_terminator_keeps_other_slot();
 	test_tx_listen_rc_field();
 	printf("hrc5000Test: %s (%d failures)\n", failures ? "FAILED" : "passed", failures);
 	return failures ? 1 : 0;

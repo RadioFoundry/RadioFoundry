@@ -51,6 +51,7 @@ import struct
 import subprocess
 import sys
 import time
+import types
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -765,6 +766,8 @@ class F4Radio(stubtool.Radio):
 
     def __init__(self, port, log=print, retries=3, reopen=None, target=None):
         super().__init__(port, log=log, retries=retries)
+        orig = getattr(reopen, "orig", None)
+        self.own_usb = orig is not None and (orig.vid, orig.pid) == STUB_USB_ID
         self.reopen = reopen
         self.target = target
         self.flash_kb = 0
@@ -1272,18 +1275,15 @@ class F4Radio(stubtool.Radio):
     def draw(self, cmds):
         """Draw commands on the BL2's screen; False when nothing was drawn. The stub finds the screen at its base, so
         while a part behind the BL2 is written the board's own record goes in for the draw and the part's back after.
-        A refusal (no BL2 there), an older stub or a command refused end the tries"""
+        A refusal (no BL2 there), an older stub or a command refused end the tries. A reply lost on the way skips only
+        this draw, if the stub still answers"""
         if not self.screen:
             return False
         moved = self.board is not None and self.base(self.board) != BOARDS[self.board]["boot_end"]
         try:
             if moved:
                 self.request(OP_CONFIG, config_record(self.board), retries=0)
-            try:
-                self.request(OP_DRAW, bytes(cmds), retries=0)
-            finally:
-                if moved:
-                    self.request(OP_CONFIG, self.record, retries=0)
+            self.request(OP_DRAW, bytes(cmds), retries=0)
             return True
         except stubtool.StatusError as e:
             if e.status == BADARG:
@@ -1291,6 +1291,11 @@ class F4Radio(stubtool.Radio):
             self.screen = False
         except stubtool.DumpError as e:
             self.resync("draw", e)
+        finally:
+            # The part's record back before the next write, which the stub refuses at the board's base. CONFIG sets the
+            # same record each time, so it is sent again when its reply is lost; a stub that stays silent stops here
+            if moved:
+                self.request(OP_CONFIG, self.record, retries=2)
         return False
 
     def show_progress(self, done, total):
@@ -1763,6 +1768,17 @@ def leave_stub(radio, a, board, log=print):
     log("if the radio still runs the stub, leave it with: %s" % cmd)
 
 
+def check_image(a, board, log=print, left=False):
+    """--write-app: refuse another radio's image before anything is written. --force writes it anyway. left: a stub was
+    running already, so an install may have stopped part way."""
+    why = a.write_app and stubtool.image_board_check(open(a.write_app, "rb").read(), board)
+    if why and not getattr(a, "force", False):
+        raise F4Refusal(why + ": wrong image or wrong port? Nothing was written (--force writes it anyway)"
+                        + (". If an install stopped part way: " + finish_note() if left else ""))
+    if why:
+        log("warning: %s; writing it anyway (--force)" % why)
+
+
 def run(a, port, reopen, log=print):
     """stubtool.py's branch for the radios in BOARDS: a is its parsed arguments, port the open serial port."""
     board = a.board
@@ -1780,12 +1796,14 @@ def run(a, port, reopen, log=print):
             # RadioFoundry silent (an install that stopped part way, run again as it was): the image names the radio
             # when the loader left running doesn't (check_left_board compares the two)
             board = stubtool.image_board(open(a.write_app, "rb").read(), BOARDS)
+        check_image(a, board, log)         # before the stub goes in: a refusal leaves the radio as it was
         radio.target = BOARDS[board]["target"] if board else radio.target or "stm32f4"   # no board named: as before
         image = open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else stub_image(radio.target)
         log(describe_stub(image))
         radio.rfoundry_enter(image, radio.t.run, board=board, version=version)
         if board is None and radio.board is not None:
             board = radio.board            # the radio a stub left running was configured for (check_left_board)
+            check_image(a, board, log, left=True)
     else:
         radio.attach()                     # whether the flash is complete is read from the radio (write_image)
         if board is None and a.write_app:
@@ -1794,6 +1812,7 @@ def run(a, port, reopen, log=print):
         if board is not None:
             radio.check_left_board(board)
         board = board or radio.board       # no name: the radio a stub was configured for by an earlier run
+        check_image(a, board, log, left=True)
     radio.check_board(board)
     radio.configure(board)
     if a.write_app:
@@ -1947,6 +1966,7 @@ class FakeF4:
         self.reads = []                     # (address, blocks) of each READ
         self.on_probe = None                # (attribute, count): damage set once the link check starts
         self.lose = {}                      # {op: [n, ...]}: the reply to that op's nth request (from 1) never comes
+        self.damage = {}                    # {op: [n, ...]}: that op's nth request arrives damaged (BADSUM, not done)
         self.seen = {}                      # ... the op's requests so far
         self.jedec = bytes([0xEF, 0x40, 0x18])
         self.spi_report = None              # the external memory's size HELLO reports, when not len(spi)
@@ -2029,6 +2049,8 @@ class FakeF4:
 
     def handle(self, op, p):
         self.seen[op] = self.seen.get(op, 0) + 1
+        if self.seen[op] in self.damage.get(op, ()):
+            return self.frame(stubtool.BADSUM)
         if self.seen[op] in self.lose.get(op, ()):
             mark = len(self.out)
             self.handle_op(op, p)           # done, the reply lost on the way
@@ -2389,6 +2411,30 @@ def self_test():
                   and "USB extension cable" in str(e) and not r.flash_touched,
                   "link check, %s: nothing erased, the cable named (%s)" % (what, e))
 
+    # The radio's own USB port, with no cable that could wear out: one damaged read or frame is sent again, a second stops
+    # the install as above, with advice that names no cable
+    def usb_reopen(t):
+        raise OSError("not opened in this test")
+    usb_reopen.orig = types.SimpleNamespace(vid=STUB_USB_ID[0], pid=STUB_USB_ID[1])
+    # 99: every block of the second streamed read as well
+    for what, damage, again in (("a read that fails its CRC", "read_flips", 99), ("a frame to the radio damaged", "badsum", 2)):
+        for count in (1, again):
+            fake = FakeF4(stock(7))
+            logs = []
+            r = F4Radio(fake, log=logs.append, reopen=usb_reopen)
+            r.hello()
+            r.configure("dm1701")
+            fake.on_probe = (damage, count)
+            try:
+                stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+                check(count == 1 and fake.w(APP_BASE) != 0xFFFFFFFF and any("once more" in m for m in logs)
+                      and bytes(fake.flash[0xC000:0xC000 + 300000]) == segs[0][1],
+                      "link check on the radio's own USB, %s once: sent again, the install finishes" % what)
+            except stubtool.LinkError as e:
+                check(count == again and fake.erased == [] and fake.programs == 0 and "extension cable" not in str(e)
+                      and "Turn the radio off and on" in str(e),
+                      "link check on the radio's own USB, %s %d times: nothing erased (%s)" % (what, count, e))
+
     # A link that drops after the first erase and comes back while the stub runs: the same run carries on with the
     # sectors still differing, the commit word last, and finishes
     f = stock(7)
@@ -2562,7 +2608,6 @@ def self_test():
         check(time.monotonic() - t0 < 1.0 and "power-cycle" not in str(e), "nothing answers: NoAnswer at once (%s)" % e)
     # The same command again after a stop, with no --board and RadioFoundry silent: the loader's HELLO picks the STM32
     # host side and the attach route (stubtool pick_route), and the loader's own reply names the radio
-    import types
 
     def route_args(**k):
         return types.SimpleNamespace(**dict({"board": None, "rfoundry_enter": True, "attach": False}, **k))
@@ -2780,6 +2825,19 @@ def self_test():
     fake = FakeF4(stock(24))            # an unconfigured loader names no radio: the image does
     check(run(run_args(board=None, write_app=named), fake, None, log=quiet) == 0 and fake.record == config_record("dm1701"),
           "run: an unconfigured loader and no --board: the image names the radio")
+    # Another radio's image: refused before a write, with --force written
+    fake = FakeF4(stock(24))
+    wrong = os.path.join(tmp, "run_wrong.bin")
+    open(wrong, "wb").write(app(200000, 9)[:-64] + b"\0RadioFoundry\0MD-380\0".ljust(64, b"\0"))
+    try:
+        run(run_args(write_app=wrong), fake, None, log=quiet)
+        check(False, "run: another radio's image: refused")
+    except F4Refusal as e:
+        check("not for the" in str(e) and fake.configs == 0 and fake.erased == [] and "Do not switch" in str(e),
+              "run: another radio's image: refused, nothing written (%s)" % e)
+    lines = []
+    check(run(run_args(write_app=wrong, force=True), fake, None, log=lines.append) == 0
+          and any("writing it anyway" in x for x in lines), "run: --force writes another radio's image, with a warning")
     # A refusal (the codec guard) on a radio whose install stopped part way: never restarted, and the error says the
     # radio has no complete firmware, to keep it on and how to finish, as the web page does
     fake, lines = FakeF4(stock(25)), []
@@ -3107,6 +3165,25 @@ def self_test():
         except F4Error as e:
             check("protected region" in str(e) and fake.sreg_writes == [], "a protected security register %d: refused, "
                   "nothing sent (%s)" % (reg, e))
+    # Every board whose data flash the stub reaches keeps its calibration in registers 1 and 2
+    for name in sorted(b for b in BOARDS if BOARDS[b].get("spi")):
+        fake = FakeF4(stock(5), spi=spi)
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        r.configure(name)
+        for reg in (1, 2):
+            new = bytearray(regs)
+            new[(reg - 1) * 256] ^= 0xFF
+            try:
+                r.sreg_write(bytes(new), tmp)
+                check(False, "%s: the calibration in security register %d: refused" % (name, reg))
+            except F4Error as e:
+                check("protected region" in str(e) and fake.sreg_writes == [], "%s: the calibration in security register "
+                      "%d: refused, nothing sent (%s)" % (name, reg, e))
+    fake = FakeF4(stock(5), spi=spi)
+    r = F4Radio(fake, log=quiet)
+    r.hello()
+    r.configure("dm1701")
     keep = BOARDS["dm1701"]["protect"]
     BOARDS["dm1701"]["protect"] = keep + [{"mem": "data", "start": 0x2000, "end": 0x4000, "what": "test (x.md 1)"},
                                           {"mem": "progmem", "start": 0x60000, "end": 0x80000, "what": "test (x.md 1)"}]
@@ -3410,6 +3487,19 @@ def self_test():
                 check(steps and steps[-1][0] == steps[-1][1] and [d for d, _ in steps] == sorted(d for d, _ in steps)
                       and len({d * 100 // t for d, t in steps}) == len(steps),
                       "%s: progress by the bytes programmed, not by the sector (%d steps)" % (gb, len(steps)))
+                # The part's record sent back after a draw arrives damaged, before the first erase and in the middle of
+                # the application: sent again, or the stub refuses every write of the application from there on
+                for nth in (2, 8):
+                    image2 = over_stage(20 + nth)
+                    gf.seen, gf.damage = {}, {OP_CONFIG: [nth]}    # two for each draw: the board's, the part's
+                    try:
+                        stubtool.keep_installing(r, lambda: r.write_image(gb, [(base, image2)], backup_dir=tmp), log=quiet)
+                    except stubtool.DumpError as e:
+                        check(False, "%s: CONFIG %d damaged stops the install (%s)" % (gb, nth, e))
+                    gf.damage = {}
+                    check(gf.app_base() == base + size and bytes(gf.flash[o:o + len(image2)]) == image2
+                          and r.committed(gb), "%s: CONFIG %d damaged: sent again, the install goes on" % (gb, nth))
+                r.screen = True
                 # A new BL2 alone: only the BL2's own sectors
                 stage2 = bytearray(image[:size])
                 stage2[0x100:0x104] = b"NEW2"

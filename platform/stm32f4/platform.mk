@@ -13,8 +13,17 @@ SIZE := $(CROSS)size
 CPUFLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 # Bytes a task's stack holds beyond its call chain (make stack-check): interrupts run on the main stack (MSP), but the
 # exception entry stacks its frame on the task's stack, 26 words with the FPU's lazy space plus 1 for alignment, and the
-# port's context switch adds r4-r11, lr and s16-s31 (25 words): 52 words
+# port's context switch adds r4-r11, lr and s16-s31 (25 words): 52 words. Only a task that has run a floating point
+# instruction has the FPU's part: the others take an 8-word frame plus 1 for alignment, and r4-r11 and lr (9 words): 18 words
 STACK_OVERHEAD := 208
+STACK_OVERHEAD_NOFPU := 72
+# Half the default margin: the MPU guard sits in it (platform/cortexm/stack_guard.h), so a stack the check
+# undercounts faults instead of overwriting RAM. The radio test still sees 64 bytes free (docs/dev/stack-check.md)
+STACK_MARGIN ?= 64
+# The start task's fixed size on these radios: its deepest chain (a satellite channel sync's zone write) with the
+# codeplug's second materialize trip and an assertion's second capture, 2488 bytes on the deepest of these radios,
+# plus the overhead and margin: 692 words. Each build sizes it to its own chain (docs/dev/stack-check.md)
+MCU_DEFS += -DSTART_TASK_STACK=692
 
 HALDIR := third_party/stm32f4xx-hal-driver
 CMSIS_DEV := third_party/cmsis-device-f4
@@ -37,6 +46,9 @@ MCU_DEFS += -DHSE_VALUE=$(HSE_VALUE) -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$
 # common.ld's CPU-only RAM (CCM: no DMA): zeroed at start-up for RFOUNDRY_CPU_RAM, left alone for _NOINIT
 MCU_DEFS += -DRFOUNDRY_CPU_RAM_SECTION='".ccmbss"' -DRFOUNDRY_CPU_RAM_NOINIT_SECTION='".ccmram"' \
 	-DRFOUNDRY_CPU_DATA_SECTION='".ccmdata"'
+# The task stacks and kernel objects (core/app/rtos_static.h) in the CCM: no DMA buffer lives on a stack, main RAM
+# stays for those that DMA reaches, and stack traffic stays off the DMA's bus
+MCU_DEFS += -DRFOUNDRY_RTOS_RAM_SECTION='".ccmbss"'
 LDSCRIPT ?= boards/$(BOARD)/memory.ld
 
 # The USB device stack, built only with CONFIG_USB

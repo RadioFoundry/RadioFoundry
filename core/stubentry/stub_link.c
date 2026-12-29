@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The stub entry's own listener's commands (see stub_link.h)
+#include <stdbool.h>
 #include <string.h>
 #include "stubentry/stub_link.h"
 
@@ -28,15 +29,31 @@ static void kv(char *out, size_t *n, size_t cap, const char *key, const char *va
 	kv2(out, n, cap, key, NULL, value);
 }
 
+static void build_keys(const stub_link_t *l, uint8_t *out, size_t *n, size_t cap)
+{
+	if (l->start != NULL) {
+		kv((char *)out, n, cap, "start", l->start);
+	}
+	if (l->preset != NULL && l->off != NULL) {
+		kv((char *)out, n, cap, "preset", l->preset);
+		kv((char *)out, n, cap, "off", l->off);
+	}
+}
+
 // VERSION with the keys the flashing tools and the web tools read (docs/spec/debuglink.md 3.1): which radio, which
 // build, which codec. stub=1 says this is the stub entry's listener, so a host knows the debug link's other commands
-// aren't built. start= says the build's start language. preset= and off= come last: a list too long for the reply drops only itself
-static size_t version(const stub_link_t *l, uint8_t *out, size_t cap)
+// aren't built. start= says the build's start language. preset= and off= come last: a list too long for the reply drops only itself.
+// build_only (DL_VERSION_BUILD): those three alone
+static size_t version(const stub_link_t *l, bool build_only, uint8_t *out, size_t cap)
 {
 	size_t n = 1;
 	char num[11];
 
 	out[0] = DL_ST_OK;
+	if (build_only) {
+		build_keys(l, out, &n, cap);
+		return n;
+	}
 	kv((char *)out, &n, cap, "proto", "1");
 	kv((char *)out, &n, cap, "git", l->git);
 	if (l->git_time != 0u) {
@@ -62,13 +79,7 @@ static size_t version(const stub_link_t *l, uint8_t *out, size_t cap)
 	}
 	kv((char *)out, &n, cap, "codec", l->codec != NULL ? l->codec() : "none");
 	kv((char *)out, &n, cap, "stub", "1");
-	if (l->start != NULL) {
-		kv((char *)out, &n, cap, "start", l->start);
-	}
-	if (l->preset != NULL && l->off != NULL) {
-		kv((char *)out, &n, cap, "preset", l->preset);
-		kv((char *)out, &n, cap, "off", l->off);
-	}
+	build_keys(l, out, &n, cap);
 	return n;
 }
 
@@ -94,7 +105,7 @@ size_t stub_link_handle(const stub_link_t *l, uint8_t cmd, const uint8_t *req, u
 		memcpy(out + 1, req, len);
 		return 1u + len;
 	case DL_CMD_VERSION:
-		return version(l, out, cap);
+		return version(l, len >= 1 && req[0] == DL_VERSION_BUILD, out, cap);
 	case DL_CMD_STUB:
 		return either(l->stub, req, len, out, cap);
 	case DL_CMD_CODEPLUG:

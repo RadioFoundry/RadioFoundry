@@ -20,7 +20,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from rfoundry import anytone as at, boards, cli  # noqa: E402
+from rfoundry import anytone as at, boards, cli, manifest as mf  # noqa: E402
 
 FAMILY = boards.by(family="anytone-update")
 # the tests below use a radio with variants and a modem boot slot; test_no_variants_no_slot makes one without
@@ -418,6 +418,37 @@ class UpdateTool(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("anytone_update", path)
         self.tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.tool)
+
+    def test_refuses_application_without_bl2(self):
+        """The application linked behind the BL2 is refused by both tools; the install image and a build from before
+        the board had a BL2 pass"""
+        boards_bl2 = [b for b in FAMILY if b.bl2]
+        self.assertTrue(boards_bl2, "no anytone-update board with a BL2")
+        for b in boards_bl2:
+            size, sig = b.bl2
+
+            def linked(base, n=300001):
+                end = base - b.rom_base + n
+                app = bytearray(app_image(n))
+                struct.pack_into("<II", app, mf.APP_NEED_AT, mf.APP_MARK, 96 << 16 | (end + 1023) // 1024)
+                return bytes(app)
+            alone, older = linked(b.app_base + size), linked(b.app_base)
+            install = sig + bytes(size - len(sig)) + alone
+            for what, data, ok in (("alone", alone, False), ("older", older, True), ("install", install, True)):
+                with self.subTest(board=b.id, image=what), tempfile.TemporaryDirectory() as d:
+                    img = os.path.join(d, "app.bin")
+                    with open(img, "wb") as f:
+                        f.write(data)
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                        rc = self.tool.main(["--board", b.id, img, "--dry-run"])
+                        try:
+                            rc2 = cli.main(["flash", img, "--board", b.id, "--dry-run", "--no-probe"])
+                        except mf.ManifestError as e:
+                            out.write(str(e))
+                            rc2 = 1
+                    self.assertEqual((rc == 0, rc2 == 0), (ok, ok), out.getvalue())
+                    self.assertEqual(out.getvalue().count("_install.bin"), 0 if ok else 2, out.getvalue())
 
     def test_installs_application_alone(self):
         model = next(iter(self.b.anytone_models.values()))[0]

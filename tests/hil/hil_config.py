@@ -39,12 +39,16 @@ RIG = {
     "p25-voice-mhz": (float, "MHz: where the radio transmits on the voice channel the bench's control channel grants "
                              "(its inbound side; test_p25_trunk_tx)", True),
     "p25-site-mhz": (float, "MHz: the control channel of a P25 site one bench transmitter plays whole; Phase 1 voice "
-                            "12.5 kHz above, two Phase 2 carriers 37.5 and 50 kHz above (test_p25_trunk_phase_mix)",
+                            "12.5 kHz above, two Phase 2 carriers 37.5 and 50 kHz above (test_p25_trunk_phase_mix, "
+                            "test_p25_trunk_phase2_load)",
                      True),
     "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
                                  "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
     "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air; default --dmr-freq)", True),
     "ysf-mhz": (float, "MHz: the YSF test frequency (the radio's VFO; test_ysf_tx_off_air)", True),
+    "tune-a-mhz": (float, "MHz: the channel the radio leaves mid-call (test_midcall; the bench transmits on it)", True),
+    "tune-b-mhz": (float, "MHz: the channel the radio changes to mid-call (test_midcall; the bench transmits on it), "
+                          "25 to 50 kHz from --tune-a-mhz: one bench transmitter sends both", True),
     "noaa-mhz": (float, "MHz: a NOAA weather radio station heard at the rig (test_fm; receive only)", False),
     "vhf-fm-mhz": (float, "MHz: a VHF FM frequency the bench transmits on (test_fm: receive in the VHF band)", True),
     "aprs-test-mhz": (float, "MHz: test_aprs's AFSK frequency, an amateur simplex frequency that is not an APRS "
@@ -93,7 +97,8 @@ RIG = {
 # the transmit frequencies among the other options (None when not given)
 TX_OPTIONS = ("dmr-freq", "fm-mhz", "p25-mhz", "aprs-test-mhz", "sfr-freq", "roam-rx", "roam-tx", "split-out-mhz",
               "split-tx-mhz", "outbound-mhz", "am-mhz", "vhf-fm-mhz", "repeater-in-mhz", "t3-tx-mhz", "p25-cc-mhz",
-              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "p25-site-mhz", "nxdn-mhz", "ysf-mhz")
+              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "p25-site-mhz", "nxdn-mhz", "ysf-mhz",
+              "tune-a-mhz", "tune-b-mhz")
 
 
 def add_options(g):

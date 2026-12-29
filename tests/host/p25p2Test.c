@@ -225,27 +225,31 @@ static void testScrambler(void)
 	}
 	CHECK(p25p2_seed(0xBEE00, 0x123, 0x293) == (0xBEE00ull << 24 | 0x123ull << 12 | 0x293), "seed");
 	CHECK(p25p2_seed(0, 0, 0) == mask, "zero seed");
-	// Burst 5 takes the sequence from bit 1800; ISCH, DUID and a FACCH's sync stay
-	memset(burst, 0, sizeof burst);
-	p25p2_scramble(burst, 0x123456789ABull, 5, true);
-	{
+	// Burst n takes the sequence from bit 360 n; ISCH, DUID and a FACCH's sync stay
+	for (int n = 0; n < 2 * P25P2_SF_BURSTS; n++) {
+		uint8_t pos = (uint8_t)(n / 2);
+		bool sync = n & 1;
 		uint64_t s = 0x123456789ABull;
 		int diff = 0, kept = 0;
 
-		for (int i = 0; i < 1800; i++)
+		memset(burst, 0, sizeof burst);
+		p25p2_scramble(burst, s, pos, sync);
+		for (int i = 0; i < pos * 360; i++)
 			p25p2_lfsr_next(&s);
 		for (uint16_t j = 0; j < 360; j++) {
 			uint8_t b = p25p2_lfsr_next(&s);
 			uint16_t sym = j / 2;
 			bool clear = sym < 10 || sym >= 170 || sym == 10 || sym == 47 || sym == 132 || sym == 169 ||
-				     (sym >= 79 && sym <= 99);
+				     (sync && sym >= 79 && sym <= 99);
 
 			if (clear)
 				kept += air_bit_get(burst, j) == 0;
 			else
 				diff += air_bit_get(burst, j) != b;
 		}
-		CHECK(!diff && kept == 2 * (20 + 4 + 21), "scrambled bits: %d wrong, %d kept clear", diff, kept);
+		CHECK(!diff && kept == 2 * (20 + 4 + (sync ? 21 : 0)),
+		      "burst %d, sync %d: %d scrambled bits wrong, %d kept clear",
+		      pos, sync, diff, kept);
 	}
 	for (int i = 0; i < P25P2_BURST_BYTES; i++)
 		burst[i] = (uint8_t)rng();

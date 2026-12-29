@@ -36,7 +36,6 @@ static uint32_t target_id;
 static bool target_private;
 static uint32_t cfg_serial;
 static bool tone_due;
-static uint32_t last_call_src, last_call_at;	// the last emergency call reported (src, its start)
 #define RECENT_SOURCES 8
 static struct {
 	uint32_t src, at_ms;
@@ -253,14 +252,6 @@ void dmr_emergency_heard(uint8_t kind, uint32_t src, uint32_t dst, bool group, u
 {
 	if (kind != DMR_EMERGENCY_ALERT_ALARM && kind != DMR_EMERGENCY_ALERT_CALL) {
 		return;
-	}
-	// The same call reported again (the radio core publishes every change of a call)
-	if (kind == DMR_EMERGENCY_ALERT_CALL && src == last_call_src && now_ms == last_call_at) {
-		return;
-	}
-	if (kind == DMR_EMERGENCY_ALERT_CALL) {
-		last_call_src = src;
-		last_call_at = now_ms;
 	}
 	unsigned i, oldest = 0;
 	for (i = 0; i < recent_count; i++) {
