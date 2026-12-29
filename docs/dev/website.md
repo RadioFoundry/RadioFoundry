@@ -98,8 +98,9 @@ fork through Cloudflare's GitHub app, and give that app access to the fork only.
 | Secret `GITHUB_TOKEN` | Optional: a fine-grained token with read-only access to public repositories, against the rate limit described above |
 
 Leave `RFOUNDRY_SENTRY_DSN` unset, so the fork's site sends no error reports. GitHub needs no secret or variable:
-`site.yml`'s deploy hook is only for release rebuilds, and that workflow runs only for the fork's own releases or by
-hand. Only a push to the fork's production branch publishes. A pull request from another fork is never built.
+`site.yml` is only for release rebuilds. It runs when the fork publishes a release of its own, and fails there unless the
+fork has a deploy hook set up as described above. Only a push to the fork's production branch publishes. A pull request
+from another fork is never built.
 
 | When a deployment fails | Look at |
 |---|---|
@@ -112,8 +113,8 @@ hand. Only a push to the fork's production branch publishes. A pull request from
 
 The docs pages have a search of the user manual. [Pagefind](https://pagefind.app) (MIT) makes its index from the
 finished pages at the end of every `site/build.py` run, so the index always matches the pages it is published with. It
-is a program in a Python wheel, so the build needs no Node.js. The search runs in the visitor's browser, and nothing of
-it loads until the visitor opens it. No query leaves the browser.
+is a program in a Python wheel, so the build needs no Node.js. The search runs in the visitor's browser, and Pagefind and
+the index load only when the visitor opens the search. No query leaves the browser.
 
 | Part | What |
 |---|---|
@@ -129,14 +130,16 @@ leave out part of a page, put `data-pagefind-ignore` on an HTML element around i
 attribute on its content and an entry in `Site.searchable`.
 
 **Order of the results.** Pagefind compares word stems, and in English the stem of "ARS" also starts "are" and "area".
-`search.js` therefore lists the pages that have the words as typed first. A result leads to the section whose heading
-has the words, if there is one.
+`search.js` therefore lists the pages that have the words as typed first. For a word the manual doesn't have, Pagefind
+falls back to a shorter one ("B" for "bananas"), so `search.js` leaves out a page unless each word of the query shares
+its first three letters with a word found there. A result leads to the section whose heading has the words, if there is
+one.
 
 **Languages.** Each language searches its own pages. A page that isn't translated is found under its English text.
 Chinese needs Pagefind's extended build, which splits text into words.
 
-**Checks.** The build compares the index with the pages it must hold, and checks each page's title, text and heading
-links. `site/tests/search_test.py` tests that check. `site/tests/search.test.mjs` tests the dialog and searches the
+**Checks.** The build compares the index with the pages it must hold in each language, checks each page's title, text
+and heading links, and makes sure that every file a search reads is there. `site/tests/search_test.py` tests that check. `site/tests/search.test.mjs` tests the dialog and searches the
 built site for terms such as "ARS". `tools/ci.sh` runs both. To run them alone:
 
 ```

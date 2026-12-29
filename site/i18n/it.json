@@ -237,7 +237,7 @@
  "search.count.other": "{n} pagine trovate",
  "search.none": "Nessuna pagina trovata per «{query}». Prova con un'altra parola.",
  "search.more": "Mostra altri risultati",
- "search.failed": "Impossibile caricare la ricerca. Controlla la connessione a Internet, poi riprova.",
+ "search.failed": "Impossibile caricare la ricerca. Controlla la connessione a internet, poi riprova.",
  "notfound.title": "Pagina non trovata",
  "notfound.text": "La pagina richiesta non è qui. Potrebbe essere stata spostata.",
  "notfound.home": "Home",

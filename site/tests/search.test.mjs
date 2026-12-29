@@ -24,6 +24,7 @@ class El {
 	all() { return this.children.flatMap((c) => (c instanceof El ? [c, ...c.all()] : [])); }
 	querySelectorAll(sel) { return this.all().filter((e) => (sel[0] === "." ? e.className.split(" ").includes(sel.slice(1)) : e.tag === sel)); }
 	querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+	contains(e) { return this === e || this.all().includes(e); }
 	closest(sel) { return this.tag === sel ? this : null; }
 	focus() { document.activeElement = this; }
 	select() { this.focus(); }
@@ -42,9 +43,9 @@ const { createSearch, excerptParts, initSearch } = await import("../static/js/se
 // a result of Pagefind's; sections: [title, matches]
 const hit = (id, ...sections) => ({ id, data: async () => ({ url: `/${id}`, meta: { title: id }, excerpt: "page",
 	sub_results: sections.map(([title, n]) => ({ title, url: `/${id}#${title}`, excerpt: `<mark>${title}</mark>`, locations: Array(n).fill(0) })) }) });
-// as Pagefind does, a page's record is one object, rewritten by each search's data()
+// as Pagefind does, a page's record is one object, rewritten by each search's data(); found: the word it matched
 const finder = (answers, records = {}) => ({ search: async (q) => ({ results: (answers[q] ?? []).map((r) => ({ id: r.id,
-	data: async () => Object.assign(records[r.id] ??= {}, await r.data()) })) }) });
+	data: async () => Object.assign(records[r.id] ??= {}, { content: `The ${r.found ?? q}`, locations: [1] }, await r.data()) })) }) });
 const loaded = async (rows) => Promise.all(rows.map((r) => r()));
 
 test("pages with the words as typed come first, in Pagefind's order", async () => {
@@ -52,6 +53,18 @@ test("pages with the words as typed come first, in Pagefind's order", async () =
 		'"ars"': [hit("glossary", ["Terms", 1]), hit("messages", ["Registration", 1])] }));
 	const rows = await loaded(await search(" ars "));
 	assert.deepEqual(rows.map((r) => r.url), ["/messages#Registration", "/glossary#Terms", "/areas#Area"]);
+});
+
+test("a page found only by a much shorter word, as Pagefind does for a word it doesn't have, is left out", async () => {
+	const page = (id, found) => ({ ...hit(id, ["S", 1]), found });
+	const search = createSearch(finder({ bananas: [page("a", "B.")], ars: [page("a", "are"), page("b", "(ARS),")], batería: [page("a", "battery")],
+		batteries: [page("a", "battery")], "tx x": [page("a", "TX")] }));
+	const urls = async (q) => (await loaded(await search(q))).map((r) => r.url);
+	assert.deepEqual(await urls("bananas"), []);
+	assert.deepEqual(await urls("ars"), ["/b#S"]);
+	assert.deepEqual(await urls("batería"), ["/a#S"]);
+	assert.deepEqual(await urls("batteries"), ["/a#S"]);
+	assert.deepEqual(await urls("tx x"), []);
 });
 
 test("a section whose heading has the query wins, else the one with the most matches", async () => {
@@ -64,7 +77,8 @@ test("a section whose heading has the query wins, else the one with the most mat
 test("quotes typed by the user are searched once, as typed", async () => {
 	const asked = [];
 	await createSearch({ search: async (q) => (asked.push(q), { results: [] }) })('"scan list"');
-	assert.deepEqual(asked, ['"scan list"']);
+	await createSearch({ search: async (q) => (asked.push(q), { results: [] }) })("“scan list”");
+	assert.deepEqual(asked, ['"scan list"', '"scan list"']);
 });
 
 test("an excerpt is text with its matches marked, never markup", () => {
@@ -151,6 +165,85 @@ test("a search that can't load says so, and the next query tries again", async (
 	assert.equal(p.status.textContent, "1 page found");
 });
 
+// a search whose results' data() waits for release()
+function held(ids) {
+	let release;
+	const gate = new Promise((r) => { release = r; });
+	return { release, rows: ids.map((id) => ({ ...hit(id, ["S", 1]), data: async () => (await gate, hit(id, ["S", 1]).data()) })) };
+}
+const ids = (n, name = "p") => Array.from({ length: n }, (_, i) => `${name}${i}`);
+const hrefs = (p) => p.results.querySelectorAll("a").map((a) => a.href);
+
+test("Show more, clicked twice or during a new query, never repeats or mixes results", async () => {
+	const second = held(ids(15).slice(10));
+	const fresh = held(["new"]);
+	const p = dialogPage(async () => finder({ '"x"': [...ids(10).map((id) => hit(id, ["S", 1])), ...second.rows], y: fresh.rows }));
+	p.open.listeners.click();
+	await p.type("x");
+	const clicks = [p.more.listeners.click(), p.more.listeners.click()];
+	second.release();
+	await Promise.all(clicks);
+	assert.equal(new Set(hrefs(p)).size, 15);
+	assert.equal(hrefs(p).length, 15);
+	await p.type("");
+	await p.type("x");
+	const typed = p.type("y");
+	await p.more.listeners.click();
+	fresh.release();
+	await typed;
+	assert.deepEqual(hrefs(p), ["/new#S"]);
+	assert.ok(p.more.hidden);
+});
+
+test("Enter, then closed before the answer: stays on the page", async () => {
+	const slow = held(["a"]);
+	const p = dialogPage(async () => finder({ x: slow.rows }));
+	p.open.listeners.click();
+	const typed = p.type("x");
+	p.close.listeners.click();
+	slow.release();
+	await typed;
+	assert.equal(p.results.querySelector("a").clicked, undefined);
+});
+
+test("text changed before the answer: the old one is neither shown nor opened", async () => {
+	const slow = held(["old"]);
+	const p = dialogPage(async () => finder({ old: slow.rows, new: [hit("new", ["S", 1])] }));
+	p.open.listeners.click();
+	const entered = p.type("old");
+	p.input.value = "new";
+	p.input.listeners.input();
+	slow.release();
+	await entered;
+	assert.deepEqual(hrefs(p), []);
+	await new Promise((r) => setTimeout(r, 300));	// longer than the wait for more typing
+	assert.deepEqual(hrefs(p), ["/new#S"]);
+	assert.equal(p.results.querySelector("a").clicked, undefined);
+});
+
+test("an earlier Enter doesn't open a later query's result", async () => {
+	const slow = held(["old"]);
+	const p = dialogPage(async () => finder({ old: slow.rows, new: [hit("new", ["S", 1])] }));
+	p.open.listeners.click();
+	const entered = p.type("old");
+	p.input.value = "new";
+	p.input.listeners.input();
+	await new Promise((r) => setTimeout(r, 300));
+	assert.deepEqual(hrefs(p), ["/new#S"]);
+	slow.release();
+	await entered;
+	assert.equal(p.results.querySelector("a").clicked, undefined);
+});
+
+test("focus on a result that a new query replaces moves to the field", async () => {
+	const p = dialogPage(async () => finder({ x: [hit("a", ["S", 1])], y: [hit("b", ["S", 1])] }));
+	p.open.listeners.click();
+	await p.type("x");
+	p.results.querySelector("a").focus();
+	await p.type("y");
+	assert.equal(document.activeElement, p.input);
+});
+
 // ---- the index of a built site
 const SITE = resolve(process.env.RFOUNDRY_SITE_BUILD || "build/site");
 const have = process.env.RFOUNDRY_SITE_BUILD || existsSync(join(SITE, "pagefind", "pagefind.js"));
@@ -183,12 +276,16 @@ test("real queries on the built site", real, async (s) => {
 			assert.ok((await en(query))[0]?.startsWith(`/docs/user/${chapter}.html`), (await en(query)).slice(0, 3).join("\n"));
 		});
 	}
-	await s.test("no match", async () => assert.deepEqual(await en("zzqqxx"), []));
+	for (const query of ["zzqqxx", "bananas", "waterproof"]) {
+		await s.test(`${query}: no match`, async () => assert.deepEqual(await en(query), []));
+	}
 	await s.test("each language finds its own pages, Chinese without spaces too", async () => {
 		const zh = await (await siteSearch("zh"))("扫描列表");
 		assert.ok(zh[0]?.startsWith("/zh/docs/user/12-scan.html"), zh.join("\n"));
 		assert.ok(zh.every((u) => u.startsWith("/zh/")));
 		const es = await (await siteSearch("es"))("ARS");
 		assert.ok(es.length && es.every((u) => u.startsWith("/es/")));
+		const it = await (await siteSearch("it"))("ARS");
+		assert.ok(it.length && it.every((u) => u.startsWith("/it/")));
 	});
 });

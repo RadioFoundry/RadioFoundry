@@ -60,6 +60,24 @@ def fragments(out):
 	return found
 
 
+def engine(out, languages):
+	"""What is missing of the files a search reads: languages is {language: pages it must have in the index}."""
+	base = os.path.join(out, DIR)
+	try:
+		with open(os.path.join(base, "pagefind-entry.json"), encoding="utf-8") as f:
+			entry = json.load(f)["languages"]
+		counts = {code: lang["page_count"] for code, lang in entry.items()}
+		needed = ["pagefind.js", "pagefind-worker.js"]
+		for code, lang in entry.items():
+			needed += ["pagefind.%s.pf_meta" % lang["hash"], "wasm.%s.pagefind" % (lang["wasm"] or "unknown"), "index/%s_*.pf_index" % code]
+	except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+		raise repo.SourceError("can't read the search index, pagefind-entry.json: %r" % e)
+	problems = ["%s/%s is missing" % (DIR, n) for n in needed if not glob.glob(os.path.join(glob.escape(base), n))]
+	if counts != languages:
+		problems.append("the index has these pages per language: %s, not %s" % (counts, languages))
+	return problems
+
+
 def check(out, pages):
 	"""What is wrong with the index: it must hold exactly these pages, each with its title and text, and every link a
 	result can show must lead to a heading the page has."""
@@ -69,17 +87,22 @@ def check(out, pages):
 	extra = sorted(set(found) - set(pages))
 	if extra:
 		problems.append("%d page(s) in the index that should not be, such as %s" % (len(extra), extra[0]))
+	languages = {}
 	for path in sorted(set(pages) & set(found)):
 		record = found[path]
-		if not record["content"].strip():
+		title = " ".join(pages[path].split())
+		if not record["content"].strip().removeprefix(title).strip(" ."):
 			problems.append("%s has no text in the index" % path)
-		if record["meta"].get("title") != " ".join(pages[path].split()):
-			problems.append("%s has the title %r in the index, not %r" % (path, record["meta"].get("title"), pages[path]))
+		if record["meta"].get("title") != title:
+			problems.append("%s has the title %r in the index, not %r" % (path, record["meta"].get("title"), title))
 		target = os.path.join(out, path)
 		if not os.path.isfile(target):
 			problems.append("%s is in the index but not in the site" % path)
 			continue
 		with open(target, encoding="utf-8") as f:
-			ids = {html.unescape(i) for i in re.findall(r'\sid="([^"]*)"', f.read())}
+			text = f.read()
+		lang = re.search(r'<html lang="([^"]*)"', text).group(1).lower()
+		languages[lang] = languages.get(lang, 0) + 1
+		ids = {html.unescape(i) for i in re.findall(r'\sid="([^"]*)"', text)}
 		problems += ["%s has no heading #%s" % (path, a["id"]) for a in record["anchors"] if a["id"] not in ids]
-	return problems
+	return problems + engine(out, languages)

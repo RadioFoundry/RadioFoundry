@@ -7,6 +7,7 @@
 """
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -66,9 +67,31 @@ class Index(unittest.TestCase):
 		self.pages["docs/user/b.html"] = "Another"
 		self.refused("docs/user/b.html is not in the index")
 
-	def test_wrong_title_and_empty_page(self):
+	def test_wrong_title(self):
 		self.pages["docs/user/a.html"] = "Something else"
 		self.refused("docs/user/a.html has the title 'Keys & knobs' in the index, not 'Something else'")
+
+	def test_page_with_only_its_title(self):
+		path = os.path.join(self.out, "docs/user/a.html")
+		with open(path, encoding="utf-8") as f:
+			text = f.read()
+		with open(path, "w", encoding="utf-8") as f:
+			f.write(text[:text.index("<p>")] + "</div></article></body></html>")
+		self.refused("docs/user/a.html has no text in the index")
+
+	def test_every_file_a_search_reads(self):
+		for name in ("pagefind.js", "pagefind-worker.js", "wasm.unknown.pagefind", "*.zh_*.pf_meta", "index/zh_*"):
+			with self.subTest(name=name):
+				search.write(self.out, self.pages)
+				for path in glob.glob(os.path.join(self.out, "pagefind", name)):
+					os.remove(path)
+				self.assertEqual(len(search.check(self.out, self.pages)), 1)
+				shutil.rmtree(os.path.join(self.out, "pagefind"))
+
+	def test_every_language(self):
+		search.write(self.out, self.pages)
+		self.assertEqual(search.engine(self.out, {"en": 2, "zh": 1}), [])
+		self.assertIn("'zh': 1}, not {'en': 3}", search.engine(self.out, {"en": 3})[0])
 
 	def test_links_must_lead_somewhere(self):
 		search.write(self.out, self.pages)
@@ -79,7 +102,7 @@ class Index(unittest.TestCase):
 			f.write(text.replace('id="more"', 'id="moved"'))
 		self.assertEqual(search.check(self.out, self.pages), ["docs/user/a.html has no heading #more"])
 		os.remove(path)
-		self.assertEqual(search.check(self.out, self.pages), ["docs/user/a.html is in the index but not in the site"])
+		self.assertIn("docs/user/a.html is in the index but not in the site", search.check(self.out, self.pages))
 
 	def test_failed_run_stops_the_build(self):
 		failed = subprocess.CompletedProcess([], 3, "", "no such thing")
