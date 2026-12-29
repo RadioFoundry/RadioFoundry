@@ -44,8 +44,10 @@ all: run
 
 # The tests that link $(CRC16) in their recipe rebuild when it changes
 CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChainTest dmrDataServiceTest dmrDataServiceTestNoTms dmrDataServiceTestZh \
-               dmrDataServiceTestNoEmergency dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
-               hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
+               dmrDataServiceTestNoEmergency dmrDataTest dmrDataTestZh dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest \
+               hotspotSfrTestSplit hrc5000Test \
+               hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000AirPcmTest \
+               hrc7000AirTest hrc7000DmrTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
                mmdvmTestSplit netSvcTest netSvcAdpcmTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
                radioCoreTestModemVoice radioCoreTestNoAm radioFeaturesTest radioFeaturesTestNoDual \
@@ -2598,6 +2600,12 @@ check-run:
 	@for t in $(filter-out $(HELPERS),$(TESTS)); do \
 		grep -qE "(^|[[:space:];&|(])\./$$t([[:space:];>|)]|$$)" $(MAKEFILE_LIST) || \
 			{ echo "tests/host: no run group runs $$t (add it to one, or to HELPERS)"; exit 1; }; done
+# CRC16_TESTS is kept by hand. make accepts a name whose test is gone, and a test missing there keeps its old binary
+	@for t in $(filter-out $(TESTS),$(CRC16_TESTS)); do \
+		echo "tests/host: CRC16_TESTS names $$t, which isn't in TESTS"; exit 1; done
+	@for t in $$(awk '/^[^\t#].*:/ { t = $$0; sub(/:.*/, "", t) } /^\t.*(\$$\(CRC16\)|fec\/crc16\.c)/ { print t }' $(MAKEFILE_LIST)); do \
+		case " $(CRC16_TESTS) " in *" $$t "*) ;; *) \
+			echo "tests/host: $$t links crc16.c but isn't in CRC16_TESTS"; exit 1 ;; esac; done
 .PHONY: check-run
 
 # The web control page's set (CONFIG_NET_WEBCTL) in its own table: its index.html replaces the plain one, so the two
