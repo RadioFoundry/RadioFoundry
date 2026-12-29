@@ -16,7 +16,7 @@ static int checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 typedef enum {
-	BOARD, DISPLAY, INPUT, MOUNT, STORAGE, SETTINGS, CODEPLUG, MIGRATE, RADIO, CORE, INPUT_TASK, UI, STEPS,
+	BOARD, DISPLAY, INPUT, MOUNT, STORAGE, SETTINGS, CODEPLUG, MIGRATE, APRS, RADIO, CORE, INPUT_TASK, UI, STEPS,
 } step_t;
 
 static jmp_buf dead;
@@ -79,6 +79,7 @@ bool storage_init(void) { step(STORAGE); return true; }
 settings_load_t settings_init(void) { step(SETTINGS); return SETTINGS_DEFAULTS; }
 codeplug_source_t codeplug_init(void) { step(CODEPLUG); return CODEPLUG_BUILTIN; }
 codeplug_migrate_t codeplug_power_migrate(uint8_t from) { (void)from; step(MIGRATE); dirty = true; return CODEPLUG_MIGRATE_NONE; }
+void aprs_dst_publish(void) { step(APRS); }
 void radio_core_start(void) { step(CORE); }
 void input_start(void) { step(INPUT_TASK); }
 void ui_start(void) { step(UI); }
@@ -145,8 +146,8 @@ int main(void)
 	for (int s = BOARD; s <= INPUT; s++)
 		CHECK(run((step_t)s) && done == UP_TO(INPUT));
 	// During the mount or a later step that writes: they all end, and the radio is never set up
-	for (int s = MOUNT; s <= MIGRATE; s++)
-		CHECK(run((step_t)s) && done == UP_TO(MIGRATE) && !deregistered);
+	for (int s = MOUNT; s <= APRS; s++)
+		CHECK(run((step_t)s) && done == UP_TO(APRS) && !deregistered);
 	// Later: the housekeeping poll, with the radio core's own switching off
 	for (int s = RADIO; s <= UI; s++)
 		CHECK(run((step_t)s) && done == UP_TO(UI) && deregistered);

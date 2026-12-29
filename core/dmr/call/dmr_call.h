@@ -53,9 +53,11 @@
 #define DMR_CALL_LBT_RMO_MS		180
 #define DMR_CALL_RMO_HANG_MS		3000	// machine traffic waits this long after a call through a repeater
 #define DMR_CALL_PERMIT_MAX_MS		1200	// the talk permit hold keys after this long whatever permit_busy says (a 900 ms start tone and a margin)
+#define DMR_CALL_TSCC_HOLD_MS		2000	// a trunked control channel PDU keeps conventional TX refused this long
 // SFR user: which copies of a call are heard (dmr_call_config_t.sfr_rx)
 typedef enum {
-	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
+	// the repeat only: the talker's own copy is dropped (of a call, not with hal_dmr_modem_t.rx_one_copy)
+	DMR_SFR_RX_REPEATER,
 	DMR_SFR_RX_FIRST,	// both: each voice burst played once, whichever copy comes first
 	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR)
 	DMR_SFR_RX_NUM
@@ -95,6 +97,7 @@ typedef struct {
 	bool (*group_ok)(uint32_t tg, void *ctx);	// optional lookup instead of / besides the table
 	void *group_ctx;
 	uint32_t base_group;	// a talkgroup the talk target stands in for, heard all the same (a one-shot's); 0 none
+	bool none;		// no call at all: a trunked system off a call, whose calls come only by its grants
 } dmr_listen_filter_t;
 
 // Voice privacy hook: transform the 27 raw AMBE octets of a burst in place (TX before queueing, RX before the sink).
@@ -166,6 +169,8 @@ typedef struct {
 	// Receive both slots through a repeater (rmo): a trunked control channel (CONFIG_DMR_TRUNK). The stack still
 	// takes calls on ts only; the other slot reaches the RX tap (dmr_call_set_rx_tap)
 	bool both_slots;
+	// A trunked system's own channel: a trunked control channel on the carrier doesn't refuse PTT (tscc_heard)
+	bool trunked;
 } dmr_call_config_t;
 
 // Caller info for the UI
@@ -237,6 +242,7 @@ typedef enum {
 	DMR_TX_ERR_CEASED,		// the system stopped the over with the reverse channel
 	DMR_TX_ERR_CRYPT,		// tx_crypt_required and the over can't be encrypted (no hook, key or MI)
 	DMR_TX_ERR_MODEM_FAULT,		// the modem chip stopped answering; its driver is restarting it (health)
+	DMR_TX_ERR_TRUNKED,		// a conventional channel on a trunked site's carrier (polite access)
 } dmr_tx_error_t;
 
 typedef struct {
@@ -250,6 +256,7 @@ typedef struct {
 	uint8_t rx_ts;			// its timeslot, 0 = unknown (simplex without TDMA direct mode sync)
 	bool rmo;
 	bool repeater_up;		// RMO: outbound heard recently
+	bool tscc;			// a trunked site's control channel heard on the frequency (DMR_TX_ERR_TRUNKED)
 	int16_t rssi_dbm;		// last burst of the current / last call, 0 = unknown
 	dmr_caller_t caller;		// RX: the current call; TX: us -> target
 	uint32_t call_start_ms;
@@ -328,7 +335,7 @@ typedef struct {
 	uint32_t tx_calls;		// transmissions started
 	uint32_t tx_denied;		// PTT refused (any dmr_tx_error_t)
 	uint32_t tx_underruns;		// voice frames sent as silence
-	uint32_t rx_in_tx;		// bursts the modem reported while we transmitted (tx_listen)
+	uint32_t rx_in_tx;		// bursts, or signs of the repeater (DMR_EV_ACTIVITY), from the modem while we transmitted
 	uint32_t rx_bs_in_tx;		// of them, the repeater's (BS sync, our color code)
 	uint32_t tx_rpt_drops;		// overs the repeater dropped under, or before their first burst, woken again
 	uint32_t tx_wake_lost;		// wake-up CSBKs whose transmission ended without going on air (tried again at once)

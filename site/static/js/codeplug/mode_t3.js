@@ -103,7 +103,9 @@ export const t3System = {
 		name: "Ham Tier III",
 		tx: true,
 		fields: () => ({ ...newT3System(), model: HAM_T3.model, net: HAM_T3.net, category: HAM_T3.category, colorCode: HAM_T3.colorCode, registerTalkgroups: true }),
-		asks: [{ key: "site", label: "editor.t3.ham_site", type: "int", min: 0, max: HAM_T3.siteMax, help: "editor.t3.ham_site_help" }],
+		// nothing per site is filled in: the frequencies and the site number come from the site's operator
+		note: "editor.t3.ham_note",
+		asks: [{ key: "site", label: "editor.t3.ham_site", type: "int", min: 0, max: HAM_T3.siteMax, required: true, help: "editor.t3.ham_site_help" }],
 		entries: (a) => [{ cls: 0, group: 0xFF, flags: 0, control: true, chan: HAM_T3.lcn(a.site), rxHz: a.rxHz, txHz: a.txHz, cc: null, raw: null }],
 	},
 	newFields: newT3System,

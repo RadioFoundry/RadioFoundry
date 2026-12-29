@@ -63,6 +63,8 @@ static int trace_entries(char what)
 static uint8_t rd[8][256];
 static uint8_t voice_rx[DMR_VOICE_BYTES];
 
+static uint8_t slot_ctl;	// the slot control last written (0x41)
+
 static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
 	uint8_t page = hdr[0] & 7u, reg = hdr[1];
@@ -70,6 +72,8 @@ static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const 
 		for (uint16_t i = 0; i < len; i++) {
 			rx[i] = rd[page][(uint8_t)(reg + i)];
 		}
+	} else if (page == 4 && reg == 0x41 && tx != NULL && len >= 1) {
+		slot_ctl = tx[0];
 	} else if (page == 4 && reg == 0x83 && tx != NULL && len == 1) {
 		rd[4][0x82] &= (uint8_t)~tx[0];	// flags cleared: the system interrupt line goes high when none is left
 	}
@@ -360,10 +364,10 @@ static unsigned vb_back;	// frames played before the change back (change_at)
 
 // The receive tap as the HR_C6000 filled it on the bench: burst idx (B-F) of a superframe carrying the call's LC, its
 // EMB around the 32 embedded bits after the CACH, each burst of the call in the second area
-static void tap_put(int idx)
+static void tap_put(int idx, const uint8_t lc[9])
 {
 	uint8_t frag[4][4];
-	dmr_emb_lc_encode(call_lc, frag);
+	dmr_emb_lc_encode(lc, frag);
 	uint16_t emb = dmrFecEmbEncode((uint8_t)eng.cc_cur, false, dmr_emb_lcss((uint8_t)idx));
 	uint8_t *f = &rd[2][0x60 + 3];
 	f[0] = (uint8_t)(emb >> 8);
@@ -449,7 +453,7 @@ static void run_call(const chip_t *c, result_t *res)
 		if (r->r51 != 0xFF) {
 			memcpy(&rd[2][0], r->page2, 12);
 			if (r->voice && r->v > 0) {
-				tap_put(r->v);
+				tap_put(r->v, call_lc);
 			}
 			memset(voice_rx, 0, sizeof(voice_rx));
 			if (r->voice) {
@@ -932,6 +936,276 @@ static void test_short_lc(void)
 	hrc6000_dmr_halt(&eng);
 }
 
+// A long over through a repeater, which the stack hears between our bursts (tx_listen_split): the receiver is locked to
+// our slot, and the only bursts heard while we send are the other slot's. The over must last as long as the PTT, and end
+// when the repeater stops
+static bool m_tx_listen_split(void)
+{
+	hrc6000_dmr_tx_listen(&eng);
+	return true;
+}
+
+static bool src_next(uint8_t f[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	memset(f, 0x55, DMR_AMBE_FRAME_BYTES);
+	return true;
+}
+
+typedef struct {
+	uint8_t kind;		// a dmr_burst_kind_t (DMR_BURST_IDLE by default)
+	unsigned v;		// voice: its number in the call
+	const uint8_t *lc;
+} air_burst_t;
+
+static struct {
+	uint8_t next, now, ended, before;	// the slot controls the chip has latched
+	unsigned slot;
+	uint32_t tick;
+	air_burst_t (*burst)(int ts, unsigned frame);	// what the repeater sends
+	bool one_slot;				// a direct mode sender with BS sync: every other slot, the TC always tc
+	uint8_t tc;
+	bool ghosts;				// once it stopped, the chip reports voice with no sync and a random TC in every slot
+	uint32_t restarts;			// the receiver's, so far
+	bool search;				// restarted: no slot interrupt until a burst with a sync comes
+	unsigned sent;				// our bursts on air
+	int sent_ts;				// ... their slot, -1 once they were in both
+} air;
+
+// The HR_C5000: no voice reports, 0x52 holds a burst's TC from its report's time on (at the tick, still the one before),
+// and an over's first listened slots read color code 0 (at most two on the bench)
+static bool no_voice_read(hrc_t *d, uint8_t out[27]) { return false; }
+static void no_decode(hrc_t *d, bool on) { }
+
+static bool no_voice(void)
+{
+	return hrc_voice_at_ticks(&dev);
+}
+
+static const hal_dmr_modem_t *split_modem(void)
+{
+	static hal_dmr_modem_t split;
+	split = modem;
+	split.tx_listen_split = m_tx_listen_split;
+	return &split;
+}
+
+// The radio on a repeater's channel, both slots idle until air.burst is set
+static void repeater_channel(int ts, bool monitor)
+{
+	static const dmr_voice_source_t source = { .next = src_next };
+	memset(rd, 0, sizeof(rd));
+	memset(&air, 0, sizeof(air));
+	memset(&sk, 0, sizeof(sk));
+	air.next = air.now = air.ended = air.before = slot_ctl = 0x50;
+	t_us = air.tick = 1000000;
+	hrc6000_dmr_init(&eng, &dev, &ops);
+	hrc6000_dmr_run(&eng);
+	dmr_call_init(split_modem());
+	dmr_call_set_voice(&sink, &source);
+	dmr_call_config_t cfg;
+	dmr_call_config_default(&cfg);
+	cfg.own_id = 1234;
+	cfg.cc = 2;
+	cfg.ts = (uint8_t)ts;
+	cfg.rmo = true;
+	cfg.talk_target.id = 9;
+	cfg.listen.both_ts = monitor;
+	dmr_call_configure(&cfg);
+	CHECK(dmr_call_start());
+	dmr_call_reset_stats();
+}
+
+// A burst as the chip reports it: its type (0x51), and its LC in page 2 or the receive tap
+static void burst_put(const air_burst_t *b)
+{
+	memset(voice_rx, 0, sizeof(voice_rx));
+	if (b->kind == DMR_BURST_VOICE_LC_HEADER || b->kind == DMR_BURST_TERMINATOR_LC) {
+		bool header = b->kind == DMR_BURST_VOICE_LC_HEADER;
+		rd[4][0x51] = header ? 0x12 : 0x22;
+		dmr_lc_encode_full(b->lc, header ? DMR_RS_MASK_VOICE_HEADER : DMR_RS_MASK_TERMINATOR, rd[2]);
+	} else if (b->kind == DMR_BURST_VOICE) {
+		unsigned idx = b->v % 6u;
+		rd[4][0x51] = (uint8_t)((idx + 1u) << 4 | (idx == 0));
+		for (unsigned i = 0; i < sizeof(voice_rx); i++) {
+			voice_rx[i] = (uint8_t)(b->v * 31u + i * 7u);
+		}
+		if (idx != 0) {
+			tap_put((int)idx, b->lc);
+		}
+		if (idx == 5) {
+			memcpy(rd[2], b->lc, 9);
+		}
+	} else {
+		rd[4][0x51] = 0x92;
+	}
+}
+
+static bool post_access;	// the chip's late entry interrupt, at each burst F
+
+static void repeater_slots(unsigned n, bool up)
+{
+	for (; n > 0; n--) {
+		uint32_t tick = air.tick += 30000;
+		bool first = false;	// after the search: its TC reads 0
+		if (up && air.restarts != eng.st.rx_restarts) {
+			air.search = eng.tx_state == 0;
+		}
+		air.restarts = eng.st.rx_restarts;
+		if (up && air.search && !air.one_slot && (air.next & 0x40u) != 0) {
+			// Joined in mid-voice, that is the next voice sync: up to 360 ms with one call, the slots not yet numbered
+			air_burst_t b = { .kind = DMR_BURST_IDLE };
+			if (air.burst != NULL) {
+				b = air.burst((int)(air.slot & 1u) + 1, air.slot / 2u);
+			}
+			air.search = b.kind == DMR_BURST_VOICE && b.v % 6u != 0;
+			if (air.search) {
+				air.slot++;
+				t_us = tick + 5000;
+				board_task();
+				dmr_call_poll(t_us / 1000u);
+				continue;
+			}
+			first = true;
+		}
+		if (air.next == 0x80) {
+			t_us = tick - 1500;
+			hrc6000_dmr_isr_rftx(&eng);
+		}
+		unsigned slot = air.slot++;
+		bool rx = (air.now & 0x40u) != 0;	// of the slot that ends at this tick
+		air.before = air.ended;
+		air.ended = air.now;
+		air.now = air.next;
+		uint8_t tc = (uint8_t)(slot & 1u), junk = (uint8_t)((slot * 7u >> 2) & 1u);
+		bool tc_ok = rx && up && (air.before & 0x40u) != 0;
+		if (air.one_slot) {
+			tc_ok = false;
+			junk = air.tc;
+		}
+		t_us = tick;
+		uint32_t noise = tick / 30000u * 2654435761u;
+		uint8_t cc = up ? 2 : (uint8_t)(noise >> 28);	// with no signal the color code is junk too
+		if (no_voice() && eng.tx_state > 1 && air.sent <= 2) {
+			cc = 0;
+		}
+		rd[4][0x52] = (uint8_t)(cc << 4 | (first ? 0 : tc_ok ? tc ^ no_voice() : junk) << 2);
+		hrc6000_dmr_isr_timeslot(&eng);
+		air.next = slot_ctl;
+		if (air.now == 0x80) {
+			int ts = (int)((slot + 1u) & 1u) + 1;
+			air.sent_ts = air.sent == 0 || air.sent_ts == ts ? ts : -1;
+			air.sent++;
+		}
+		if (rx && up && !(air.one_slot && (slot & 1u) != 0)) {
+			air_burst_t b = { .kind = DMR_BURST_IDLE };
+			if (air.burst != NULL) {
+				b = air.burst(tc + 1, slot / 2u);
+			}
+			burst_put(&b);
+			if (!no_voice() || b.kind != DMR_BURST_VOICE) {
+				if (no_voice() && tc_ok) {
+					rd[4][0x52] ^= 4;
+				}
+				t_us = tick + (b.kind == DMR_BURST_VOICE ? 3400 : 4300);
+				rd[4][0x5F] = 0x01;
+				rd[4][0x82] = post_access && b.kind == DMR_BURST_VOICE && b.v % 6u == 5u ? 0x18 : 0x08;
+				hrc6000_dmr_isr_sys(&eng);
+				rd[4][0x82] = 0;
+			}
+		}
+		if (rx && !up && air.ghosts) {
+			rd[4][0x51] = (uint8_t)((noise >> 20) & 0xF0u);
+			rd[4][0x5F] = 0x01;
+			rd[4][0x82] = 0x08;
+			t_us = tick + 3400;
+			hrc6000_dmr_isr_sys(&eng);
+			rd[4][0x82] = 0;
+		}
+		t_us = tick + 5000;
+		board_task();
+		dmr_call_poll(t_us / 1000u);
+	}
+}
+
+static const uint8_t other_lc[9] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x11, 0x22, 0x33 };	// TG 9 from 0x112233
+
+static air_burst_t call_on(int ts, int on, unsigned frame)
+{
+	return ts == on ? (air_burst_t){ DMR_BURST_VOICE, frame, other_lc } : (air_burst_t){ .kind = DMR_BURST_IDLE };
+}
+static air_burst_t call_on_1(int ts, unsigned frame) { return call_on(ts, 1, frame); }
+static air_burst_t call_on_2(int ts, unsigned frame) { return call_on(ts, 2, frame); }
+
+static void test_long_over(void)
+{
+	for (int k = 0; k < 6; k++) {
+		int ts = k % 2 + 1;
+		bool monitor = k >= 4;		// the receiver isn't locked then
+		repeater_channel(ts, monitor);
+		if (k == 2 || k == 3) {
+			air.burst = ts == 1 ? call_on_2 : call_on_1;
+		}
+		repeater_slots(40, true);
+		CHECK(eng.lock_ts == (monitor ? 0 : ts));
+		dmr_call_ptt(true);
+		repeater_slots(1000, true);	// 30 s
+		dmr_call_view_t st = *dmr_call_view();
+		dmr_call_stats_t cs;
+		dmr_call_get_stats(&cs);
+		if (st.phase != DMR_CALL_PHASE_TX_VOICE || air.sent < 480 || air.sent_ts != ts || cs.tx_rpt_drops != 0) {
+			printf("FAIL long over %d: phase %u error %u, %u bursts on TS%d, %u drops, %u heard\n", k, st.phase,
+			       st.tx_error, air.sent, air.sent_ts, cs.tx_rpt_drops, cs.rx_in_tx);
+			failures++;
+		}
+		repeater_slots(30, false);	// 0.9 s: the repeater is gone
+		dmr_call_get_stats(&cs);
+		CHECK(cs.tx_rpt_drops == 1 && dmr_call_view()->phase != DMR_CALL_PHASE_TX_VOICE);
+		dmr_call_ptt(false);
+		repeater_slots(60, false);
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+}
+
+// Overs of 3 s beside a call on the other slot, begun at every point of its superframe (its next burst with a sync comes
+// up to 360 ms into the over): not taken for a repeater that dropped. One that does drop is found, although the chip goes
+// on reporting voice, or never reports any
+static void test_over_other_busy(void)
+{
+	const hrc_chip_t *c6000 = dev.chip;
+	hrc_chip_t c5000 = *c6000;
+	c5000.rx_voice_read = no_voice_read;
+	c5000.rx_decode = no_decode;
+	for (unsigned i = 0; i < 4 * 12; i++) {
+		int ts = (int)(i & 1u) + 1;
+		for (int cut = 0; cut <= 2; cut++) {	// the repeater stops: never, 1.5 s into the over, as it starts
+			dev.chip = (i & 2u) != 0 ? &c5000 : c6000;
+			repeater_channel(ts, false);
+			air.ghosts = !no_voice();
+			air.burst = ts == 1 ? call_on_2 : call_on_1;
+			repeater_slots(40 + i / 4, true);
+			dmr_call_ptt(true);
+			while (air.sent < 3) {	// past a wake-up
+				repeater_slots(1, true);
+			}
+			if (cut == 0) {
+				repeater_slots(100, true);
+			} else {
+				repeater_slots(cut == 1 ? 50 : 1, true);
+				repeater_slots(30, false);
+			}
+			dmr_call_stats_t cs;
+			dmr_call_get_stats(&cs);
+			CHECK(cs.tx_rpt_drops == (cut != 0));
+			dmr_call_ptt(false);
+			repeater_slots(60, false);
+			dmr_call_stop();
+			hrc6000_dmr_halt(&eng);
+		}
+	}
+	dev.chip = c6000;
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -946,6 +1220,8 @@ int main(void)
 	test_monitor_slot_change();
 	test_rx_call_ended();
 	test_short_lc();
+	test_long_over();
+	test_over_other_busy();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);
 		return 1;

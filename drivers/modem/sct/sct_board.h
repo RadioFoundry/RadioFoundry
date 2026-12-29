@@ -103,10 +103,13 @@ int sct_board_chip_reg_bytes(uint8_t chip, uint8_t pg, uint8_t reg, const uint8_
 			     uint8_t cap);
 
 // The debug link's baseband lines (the board section's, after the board's own): the boot, the DMR engine, the PCM
-// stream, the encoder's frames, the vocoder's play, voice frames through the MCU, the symbol ring and the NXDN image.
+// stream, the encoder's frames, the vocoder's play, voice frames through the MCU, the symbol ring, the NXDN image and the
+// early transmission ends.
 // A line a build or board lacks stays as a placeholder. False past the last
-#define SCT_BOARD_VIEW_LINES	8u
+#define SCT_BOARD_VIEW_LINES	9u
 bool sct_board_view_line(uint8_t i, char *buf, uint8_t len);
+// Its sct_tx_early line alone, for a board without room for the rest
+void sct_board_view_tx_early(char *buf, uint8_t len, const sct_board_t *b, const sct_dmr_stats_t *st);
 
 // The RF chip's carrier, for the engine's sync search (port.rx_ready while there is one)
 void sct_board_carrier(bool carrier);
