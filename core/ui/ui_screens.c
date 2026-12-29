@@ -4023,15 +4023,15 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 		return QT_POWER;
 #ifdef MD380_FIXED_QUICK
 	static const uint8_t fixed_fm[UI_QUICK_TILES] = {
-		QT_POWER, QT_MONITOR, QT_SCAN, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
+		QT_POWER, QT_SCAN, QT_MONITOR, QT_BANDWIDTH, QT_TONE, QT_SQUELCH, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
 	};
 	static const uint8_t fixed_dmr[UI_QUICK_TILES] = {
-		QT_POWER, QT_HEAR_ALL, QT_SCAN, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
+		QT_POWER, QT_SCAN, QT_HEAR_ALL, QT_TIMESLOT, QT_CC, QT_TALK_TO, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
 	};
 	if (v->ch.mode == RADIO_MODE_FM || v->ch.mode == RADIO_MODE_DMR) {
 		if (v->vfo) {
 			switch (pos) {
-			case 2: return QT_MODE;
+			case 1: return QT_MODE;
 			case 6: return QT_SPLIT;
 			case 7: return QT_TO_MEMORY;
 			}
@@ -4040,14 +4040,14 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 	}
 	if (v->ch.mode == RADIO_MODE_P25 || v->ch.mode == RADIO_MODE_NXDN || v->ch.mode == RADIO_MODE_YSF) {
 		static const uint8_t memory[UI_QUICK_TILES] = {
-			QT_POWER, QT_UNUSED, QT_SCAN, QT_UNUSED, QT_UNUSED, QT_UNUSED, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
+			QT_POWER, QT_SCAN, QT_UNUSED, QT_UNUSED, QT_UNUSED, QT_UNUSED, QT_TALKAROUND, QT_TO_VFO, QT_SWEEP,
 		};
 		static const uint8_t air_vfo[UI_QUICK_TILES] = {
-			QT_POWER, QT_AIR_RX_GROUP, QT_MODE, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
+			QT_POWER, QT_MODE, QT_AIR_RX_GROUP, QT_AIR_RX_CODE, QT_AIR_TX_CODE, QT_AIR_TX_GROUP,
 			QT_SPLIT, QT_TO_MEMORY, QT_SWEEP,
 		};
 		static const uint8_t ysf_vfo[UI_QUICK_TILES] = {
-			QT_POWER, QT_RX_DGID, QT_MODE, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS,
+			QT_POWER, QT_MODE, QT_RX_DGID, QT_YSF_VOICE, QT_DGID, QT_YSF_ROOMS,
 			QT_SPLIT, QT_TO_MEMORY, QT_SWEEP,
 		};
 		bool ysf = v->ch.mode == RADIO_MODE_YSF;
