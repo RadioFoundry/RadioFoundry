@@ -596,11 +596,16 @@ static void runs_clear(hrc6000_dmr_t *e)
 	}
 }
 
-// Voice on this slot phase within a reception's gap: taken (not only a header), or only its numbers reported
+// Voice taken on this slot phase (not only a header) within a reception's gap
+static bool voice_taken_lately(const hrc6000_dmr_t *e, uint8_t ph)
+{
+	return e->vs[ph].last != HRC6000_INDEX_UNKNOWN && e->tick - e->vs[ph].tick <= RX_LOST_TICKS;
+}
+
+// ... or only its numbers reported. Those alone can come from an empty slot beside a call (bench)
 static bool voice_lately(const hrc6000_dmr_t *e, uint8_t ph)
 {
-	return (e->vs[ph].last != HRC6000_INDEX_UNKNOWN && e->tick - e->vs[ph].tick <= RX_LOST_TICKS) ||
-	       (e->seq_moves[ph] && e->tick - e->seq_tick[ph] <= RX_LOST_TICKS);
+	return voice_taken_lately(e, ph) || (e->seq_moves[ph] && e->tick - e->seq_tick[ph] <= RX_LOST_TICKS);
 }
 
 // The slot numbers were forgotten: in direct mode without TS1 / TS2 sync the next call heard is slot 1 again, whichever it
@@ -1418,8 +1423,8 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 		return true;
 	}
 	int me = ts - 1, other = 2 - ts;
-	if (!dmr_lc_is_voice(lc)) {	// voice there is a second call even before its LC is known
-		return !slot_lc_busy(e, other) && !voice_lately(e, (uint8_t)(e->tick & 1u));
+	if (!dmr_lc_is_voice(lc)) {	// voice taken there is a second call even before its LC is known
+		return !slot_lc_busy(e, other) && !voice_taken_lately(e, e->phase_ts[0] == ts ? 1u : 0u);
 	}
 	bool open = slot_lc_open(e, me);
 	if (open && memcmp(lc, e->slot_lc[me].lc, 9) == 0) {

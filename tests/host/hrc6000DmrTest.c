@@ -1124,6 +1124,50 @@ static bool fake_tick_voice(hrc_t *d, uint8_t out[27])
 
 static void fake_tick_decode(hrc_t *d, bool on) {}
 
+// One call in direct mode, a talker alias block in page 2 in every other superframe. The chip reports a number on the
+// empty slot too, moving with the call's but another one (bench: in 5 of 6 calls): no second call, so the
+// alias is this one's
+static void test_alias_empty_slot_numbers(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	static const uint8_t ta[9] = { 0x04, 0x00, 0x4E, 0x34, 0x4E, 0x51, 0x56, 0x20, 0x20 };	// FLCO 4
+	for (int off = 0; off < 6; off++) {
+		uint8_t hdr[12];
+		fresh_engine();
+		dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+		uint32_t t = 4000000;
+		ts_at(t);
+		data_report(t, 4000, 1, hdr);
+		int voice = 0, aliases = 0;
+		for (int n = 0; n < 36; n++) {
+			t += 30000;
+			ts_at(t);
+			if (n > 0) {
+				report_at(t + 4000, (uint8_t)(((n - 1 + off) % 6 + 1) << 4), 0x20, 0x00);
+			}
+			t += 30000;
+			ts_at(t);
+			memset(voice_rx, 0x10 + n, 27);
+			if (n % 6 == 5) {
+				memcpy(&rd[2][0], n / 6 % 2 != 0 ? ta : call, 9);
+			}
+			report_at(t + 4000, (uint8_t)(((n % 6 + 1) << 4) | (n % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+			drain();
+			for (int i = 0; i < nev; i++) {
+				if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE) {
+					voice++;
+					aliases += bursts[i].lc_valid && memcmp(bursts[i].lc, ta, 9) == 0;
+				}
+			}
+			nev = 0;
+		}
+		if (voice != 36 || aliases != 3) {
+			printf("FAIL alias, empty slot's numbers %d ahead: %d of 3, %d of 36 bursts\n", off, aliases, voice);
+			failures++;
+		}
+	}
+}
+
 // Before the timing settles the chip can report type 0 for any data burst (gotchas 1.17, 1.18): the octets say which
 static void test_header_as_type_0(void)
 {
@@ -4630,6 +4674,7 @@ int main(void)
 	test_resume_after_restart();
 	test_idle_restart_keeps_new_lc();
 	test_call_ended_alias_in_page2();
+	test_alias_empty_slot_numbers();
 	test_out_of_step_resync();
 	test_resync_between_headers();
 	test_resync_in_voice(false);

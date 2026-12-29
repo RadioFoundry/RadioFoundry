@@ -417,7 +417,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   | The other slot's call's LC, while that call may go on | No, unless this slot has no call of its own and 8 of its F reads in a row showed only that LC (then it is this call's too: a group on both slots, or the other call over unseen). While the other slot has voice it isn't recorded as this slot's, so the slot's own LC still replaces it |
   | Another voice LC, the other slot idle | Yes: this slot's next talker (no header, a terminator missed) |
   | Another voice LC, the other slot's call maybe going on | No while this slot's call goes on (voice within the last superframe): its talker can't change without a gap, and a mix of both calls stays in page 2 for as long as both talk (bench). Otherwise only when read again a superframe later, so such a call gets its LC about 360 ms later. Page 2 held a mix of both calls' LCs (bench: a source and talk group neither call had, from 2.2 s into the call on every run); the embedded LC has only a 5-bit checksum, so about 1 mix in 32 passes it |
-  | A talker alias or GPS block (other FLCOs) | Only when the other slot isn't busy and has no voice. Never kept as a slot's call LC |
+  | A talker alias or GPS block (other FLCOs) | Only when the other slot isn't busy and no voice was taken there. Voice numbers alone don't count: beside a direct call the empty slot can report moving ones (bench). Never kept as a slot's call LC |
 
   A slot is busy for 2.2 s (6 superframes) after its header, voice or LC was last taken, or its LC last seen in page
   2. Page 2 doesn't keep a call busy once its terminator was heard, nor when the driver takes that slot's voice (both
