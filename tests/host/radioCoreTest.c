@@ -815,6 +815,10 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 		kv_serial++;
 		return true;
 	}
+	if (key == CODEPLUG_KEY_APRS_DMR_DST) {
+		kv_t3_set(key, v, (uint8_t)len);
+		return true;
+	}
 	if (kv_is_tone(key) && len == 1) {
 		kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] = v[0];
 	} else if (key == CODEPLUG_KEY_ARS_SERVER && len == 4) {
@@ -827,9 +831,21 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	return true;
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
-// The tag layer's writes (codeplug_tag.c): none in these tests but a channel's tag under cp_tags_follow
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { return cp_tags_follow && kv_set(key, value, len); }
-bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
+// The tag layer's writes (codeplug_tag.c): none in these tests but a channel's tag under cp_tags_follow. And the APRS
+// engine's key
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+	return (cp_tags_follow || (key == CODEPLUG_KEY_APRS_DMR_DST && !kv_held)) && kv_set(key, value, len);
+}
+static bool kv_other;	// something that isn't an area is in its sector
+bool codeplug_kv_free(void) { return !kv_other; }
+bool codeplug_kv_remove(uint16_t key)
+{
+	if (kv_held)
+		return false;
+	kv_t3_del(key);
+	return true;
+}
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
@@ -4499,6 +4515,103 @@ static void test_dmr_contact_added(void)
 }
 
 #if CONFIG_APRS && CONFIG_DMR
+// The DMR destination as a key of the codeplug's settings area (docs/spec/aprs.md 8, codeplug-settings.md 5.2)
+static uint32_t aprs_dst(void)
+{
+	aprs_cfg_t c;
+	run(50);
+	aprs_get_cfg(&c);
+	return c.dmr_dst;
+}
+
+static uint32_t aprs_dst_key(void)
+{
+	uint32_t id = 0;
+	return codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &id, sizeof(id)) == 4 ? id : 0;
+}
+
+static void test_aprs_dst_key(void)
+{
+	aprs_cfg_t c, was;
+	uint32_t id;
+
+	kv_t3_clear();
+	start();
+	aprs_get_cfg(&c);
+	aprs_set_cfg(&c, now);	// stored
+	// The default in use: no key, so the codeplug says nothing and a later default is followed
+	aprs_dst_publish();
+	CHECK(kv_t3_n == 0);
+	// An earlier build's record, its default 5057 stored: never changed, and shown to a CPS from the next start on
+	settings_begin()->aprs_dmr_dst = 5057;
+	settings_end(now);
+	kv_held = true;
+	aprs_dst_publish();	// the area can't be written: nothing, tried again at the next start
+	CHECK(aprs_dst_key() == 0);
+	kv_held = false;
+	kv_other = true;	// a start writes nothing over it
+	aprs_dst_publish();
+	CHECK(aprs_dst_key() == 0);
+	kv_other = false;
+	aprs_dst_publish();
+	boot();
+	CHECK(aprs_dst_key() == 5057 && aprs_dst() == 5057);
+	// A CPS sets another one: taken without a restart, the radio's own copy follows, and a start leaves the key alone
+	id = 234999;
+	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &id, sizeof(id));
+	CHECK(aprs_dst() == 234999 && SETTINGS_FIELD(aprs_dmr_dst) == 234999);
+	settings_begin()->aprs_dmr_dst = 5057;
+	settings_end(now);
+	aprs_dst_publish();
+	boot();
+	CHECK(aprs_dst_key() == 234999 && aprs_dst() == 234999);
+	// Set on the radio (the debug link): the key first, 5057 as any other
+	aprs_get_cfg(&was);
+	c = was;
+	c.dmr_dst = 5057;
+	CHECK(aprs_dst_store(&was, &c));
+	aprs_set_cfg(&c, now);
+	CHECK(aprs_dst() == 5057 && aprs_dst_key() == 5057);
+	// The key holds over a change made with an old copy of the configuration, and one that can't be written refuses
+	c.dmr_dst = 9057;
+	aprs_set_cfg(&c, now);
+	CHECK(aprs_dst() == 5057 && SETTINGS_FIELD(aprs_dmr_dst) == 5057);
+	kv_held = true;
+	aprs_get_cfg(&was);
+	CHECK(!aprs_dst_store(&was, &c));
+	c.dmr_dst = APRS_DMR_DST_DEFAULT;
+	CHECK(!aprs_dst_store(&was, &c));
+	kv_held = false;
+	// Back to the default: the key goes, so the codeplug doesn't pin today's default
+	CHECK(aprs_dst_store(&was, &c));
+	aprs_set_cfg(&c, now);
+	CHECK(aprs_dst() == APRS_DMR_DST_DEFAULT && aprs_dst_key() == 0 && SETTINGS_FIELD(aprs_dmr_dst) == 0);
+	c.dmr_dst = 5057;
+	aprs_get_cfg(&was);
+	CHECK(aprs_dst_store(&was, &c) && aprs_dst_key() == 5057);
+	aprs_set_cfg(&c, now);
+	CHECK(aprs_dst() == 5057);
+	// A value no radio ID can have reads as no key; the key gone, the radio keeps the ID it had
+	id = 0;
+	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &id, sizeof(id));
+	CHECK(aprs_dst() == 5057);
+	kv_t3_clear();
+	CHECK(aprs_dst() == 5057);
+	// The default, set by a CPS on a radio that never stored its APRS settings: the rest are the defaults
+	start();
+	id = 9057;
+	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &id, sizeof(id));
+	CHECK(aprs_dst() == 9057);
+	id = APRS_DMR_DST_DEFAULT;
+	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &id, sizeof(id));
+	CHECK(aprs_dst() == APRS_DMR_DST_DEFAULT && SETTINGS_FIELD(aprs_dmr_dst) == 0);
+	aprs_get_cfg(&c);
+	CHECK(c.interval_s == APRS_INTERVAL_DEFAULT && c.ssid == APRS_SSID_DEFAULT);
+	kv_t3_clear();
+	setup_codeplug();
+	start();
+}
+
 // APRS over DMR (docs/spec/aprs.md 8): a beacon goes to the data service as a position report, from a build with
 // the AX.25 backend and from one without it (radioCoreTestAprsDmr: no callsign, no APRS frequency, nothing of FM
 // APRS in the way). Where there is no choice the stored "Send via" is not asked
@@ -8196,10 +8309,35 @@ static void test_factory_reset(void)
 	settings_end(now);
 	CHECK(settings_flush());
 	n_ev = 0;
+#if CONFIG_APRS && CONFIG_DMR
+	const uint32_t old_dst = 5057;		// the radio's own start-up write (aprs_dst_publish): it mustn't undo the reset
+	uint32_t old_dst_read;
+	(void)old_dst_read;
+	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &old_dst, sizeof(old_dst));
+#if CONFIG_RADIO_DETOUR
+	CHECK(settings_hold());			// a detour's hold: the reset fails and the key stays with the settings
+	CHECK(ui_svc_factory_reset());
+	storage_job_poll();
+	settings_release(true);
+	CHECK(n_ev == 1 && codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &old_dst_read, sizeof(old_dst_read)) == 4);
+	n_ev = 0;
+#endif
+	kv_held = true;				// a CPS has the sector: nothing is reset, and the toast says so
+	CHECK(ui_svc_factory_reset());
+	storage_job_poll();
+	kv_held = false;
+	settings_read(&sv);
+	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && sv.squelch == 2);
+	n_ev = 0;
+#endif
 	CHECK(ui_svc_factory_reset());
 	storage_job_poll();
 	settings_read(&sv);
 	CHECK(n_ev == 0 && sv.squelch == SETTINGS_UNSET8 && sim_flash_data[reset_map.native_addr] == 0xFF);
+#if CONFIG_APRS && CONFIG_DMR
+	uint32_t dst_after;
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &dst_after, sizeof(dst_after)) < 0);
+#endif
 	CHECK(sim_flash_data[0x20000u] == 0x42 && sim_flash_data[0x10000u] == 0x24);
 	settings_init();				// what the next boot finds
 	settings_read(&sv);
@@ -17820,9 +17958,28 @@ static void test_detour(void)
 	CHECK(sm.view.detour.armed);		// past the first deadline
 	req(RREQ_ZONE, 1);
 	run(50);
+#if CONFIG_APRS && CONFIG_DMR
+	const uint32_t aprs_dst_new = 234999;	// a CPS writes the APRS destination meanwhile: it lasts past the return
+	kv_t3_set(CODEPLUG_KEY_APRS_DMR_DST, &aprs_dst_new, sizeof(aprs_dst_new));
+	run(50);
+	aprs_cfg_t aprs_was, aprs_now;		// set by the debug link it wouldn't go back with the rest: refused
+	aprs_get_cfg(&aprs_was);
+	aprs_now = aprs_was;
+	aprs_now.dmr_dst = 9057;
+	CHECK(!aprs_dst_store(&aprs_was, &aprs_now) && aprs_dst_key() == 234999);
+	aprs_now.dmr_dst = APRS_DMR_DST_DEFAULT;
+	CHECK(!aprs_dst_store(&aprs_was, &aprs_now) && aprs_dst_key() == 234999);
+#endif
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	CHECK(!sm.view.detour.armed && sm.view.detour.why == RADIO_DETOUR_WHY_ASKED && sm.view.channel_number == 4);
 	CHECK(sm.view.detour.restored);
+#if CONFIG_APRS && CONFIG_DMR
+	run(50);
+	CHECK(SETTINGS_FIELD(aprs_dmr_dst) == 234999);
+	codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST);
+	run(50);
+	CHECK(settings_flush() && SETTINGS_FIELD(aprs_dmr_dst) == 234999);
+#endif
 	detour_req(RADIO_DETOUR_RETURN, 0);	// nothing armed: nothing happens
 	CHECK(sm.view.detour.count == 1);	// (counted since boot)
 
@@ -18162,6 +18319,7 @@ int main(void)
 #endif
 	test_dmr_emergency();
 #if CONFIG_APRS && CONFIG_DMR
+	test_aprs_dst_key();
 	test_aprs_dmr_beacon();
 #endif
 #if CONFIG_APRS_AFSK && CONFIG_DMR

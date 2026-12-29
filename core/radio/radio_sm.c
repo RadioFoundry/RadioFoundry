@@ -9500,6 +9500,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	settings_to_radio(st, &rs);
 	use_settings(sm, &rs, now_ms);
 	kv_load(sm, now_ms);
+#if CONFIG_APRS
+	aprs_reload();		// its settings from the stored ones too, and its codeplug key over them
+#endif
 #if CONFIG_P25
 	radio_p25_set_settings(&h->p25);
 #endif

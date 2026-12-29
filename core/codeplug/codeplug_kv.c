@@ -255,6 +255,24 @@ codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries)
 	return s;
 }
 
+bool codeplug_kv_free(void)
+{
+	uint8_t b[CODEPLUG_KV_HDR];
+	uint32_t data, crc, a;
+	uint16_t len, count;
+	storage_lock();
+	codeplug_kv_state_t s = check_flash(&data, &len, &count, &crc);
+	bool ok = area_addr(&a) && (s == CODEPLUG_KV_VALID || s == CODEPLUG_KV_EMPTY);
+	for (uint32_t at = 0; ok && s == CODEPLUG_KV_EMPTY && at < STORAGE_SECTOR; at += sizeof(b)) {
+		ok = board.flash->read(a + at, b, sizeof(b));
+		for (unsigned i = 0; ok && i < sizeof(b); i++) {
+			ok = b[i] == 0xFF;
+		}
+	}
+	storage_unlock();
+	return ok;
+}
+
 bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector)
 {
 	uint32_t a, data, crc;
