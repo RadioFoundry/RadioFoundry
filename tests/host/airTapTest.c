@@ -81,16 +81,15 @@ static void make_pulse(double *h, int osr, uint8_t shape, double alpha)
 				v += hf * x / sin(x) * cos(2 * M_PI * f * t);
 			}
 		} else {
-			// Root raised cosine (NXDN's, without its sinc shaper: the receive filter is not matched to it)
-			double x = t * rate;
+			// NXDN (TS 1-A 3.4): the root raised cosine H(f) times the shaper P(f) = sin(pi f T) / (pi f T)
+			double f1 = rate * (1 - alpha) / 2, f2 = rate * (1 + alpha) / 2;
 
-			if (fabs(x) < 1e-9)
-				v = 1 - alpha + 4 * alpha / M_PI;
-			else if (fabs(fabs(4 * alpha * x) - 1) < 1e-6)
-				v = alpha / sqrt(2) * ((1 + 2 / M_PI) * sin(M_PI / (4 * alpha)) + (1 - 2 / M_PI) * cos(M_PI / (4 * alpha)));
-			else
-				v = (sin(M_PI * x * (1 - alpha)) + 4 * alpha * x * cos(M_PI * x * (1 + alpha))) /
-				    (M_PI * x * (1 - (4 * alpha * x) * (4 * alpha * x)));
+			for (double f = 2.5; f < f2; f += 5) {
+				double hf = f < f1 ? 1 : sqrt(0.5 + 0.5 * cos(M_PI * (f - f1) / (f2 - f1)));
+				double x = M_PI * f / rate;
+
+				v += hf * sin(x) / x * cos(2 * M_PI * f * t);
+			}
 		}
 		h[i] = v;
 		sum += v;
@@ -553,8 +552,9 @@ static void testNxdnSer(void)
 		       noise[i] * 100, out_nsync, nerr, ncmp, ncmp ? 100.0 * nerr / ncmp : 0);
 		// The soft modem misses some of NXDN's short syncs (10 symbols, 4 ms): the integrator's leak sags across
 		// them by more than the fit allows after a run of data off center. The timing holds from the last one, and
-		// the framer searches the symbols for syncs itself
-		CHECK(out_nsync >= 36 && ncmp > 8000 && (double)nerr / ncmp <= (i ? 0.02 : 0.002), "NXDN noise %.2f: %u syncs, %u errors in %u",
+		// the framer searches the symbols for syncs itself. The errors come where those runs of data are, with the
+		// noise as without it (the short integrate and dump had 1.2 % with it)
+		CHECK(out_nsync >= 36 && ncmp > 8000 && (double)nerr / ncmp <= (i ? 0.006 : 0.004), "NXDN noise %.2f: %u syncs, %u errors in %u",
 		      noise[i], out_nsync, nerr, ncmp);
 		air_tap.close();
 	}
@@ -1133,6 +1133,78 @@ static void testTransmit(void)
 	CHECK(!started && !tx_on, "closed: both taps stopped");
 }
 
+// The measuring signal (hal_air_t.tx_signal): an exponential sweep after the settling time and its lead, the phase
+// as the host's reference computes it, the fades, the tail, the events; no symbols while it is queued
+static void testSignal(void)
+{
+	const air_profile_t *p = &p25_air_mode.profile;
+	const double f1 = 20, f2 = 3000;
+	air_tx_signal_t sg = { .n = 12000, .lead = 240, .tail = 480, .fade = 240, .dev_hz = 1500 };
+	uint32_t lead, worst = 0, at, nsig;
+	uint64_t ph = 0, step;
+	int32_t amp = 1500 * TX_CPK / 1000;
+	air_tx_chunk_t c;
+
+	sg.step = (uint64_t)(f1 / TX_RATE * 18446744073709551616.0);
+	sg.grow = (uint32_t)((exp(log(f2 / f1) / sg.n) - 1) * 4294967296.0 + 0.5);
+	air_tap_setup(&tcfg);
+	bbt.tx_settle_ms = 50;
+	lead = 50u * TX_RATE / 1000u + sg.lead;
+	tx_reset_test();
+	CHECK(air_tap.tx_signal != NULL, "the tap has a measuring signal");
+	CHECK(!air_tap.tx_signal(&sg), "refused before open");
+	CHECK(air_tap.open(p, on_tx_event, NULL), "open");
+	sg.fade = 7000;
+	CHECK(!air_tap.tx_signal(&sg), "refused: fades longer than half the signal");
+	sg.fade = 240;
+	CHECK(air_tap.tx_signal(&sg), "queued");
+	CHECK(!air_tap.tx_signal(&sg) && air_tap.tx_space() == 0, "queued once; no room for symbols");
+	memset(&c, 0, sizeof c);
+	c.nsyms = 4;
+	CHECK(!air_tap.tx_queue(&c), "no symbols after it");
+	CHECK(air_tap.tx_begin() && tx_on && !started, "begin: the transmit tap runs");
+	CHECK(tx_run(2000, 3000), "done");
+	CHECK(count_ev(AIR_EV_TX_STARTED) == 1 && count_ev(AIR_EV_TX_UNDERRUN) == 0, "started once, no underrun");
+	{
+		int32_t d = (int32_t)(tev[0].t_us - (tx_t0 + (uint32_t)((uint64_t)lead * 1000000u / TX_RATE)));
+
+		CHECK(d >= -1 && d <= 1, "TX_STARTED at the first sample of sine: off %d us", (int)d);
+	}
+	CHECK(txw_n == lead + sg.n + sg.tail, "samples: %u, want %u", txw_n, lead + sg.n + sg.tail);
+	for (at = 0; at < lead; at++)
+		CHECK(txw[at] == 0, "nothing in the lead: %d at %u", txw[at], at);
+	step = sg.step;
+	for (uint32_t i = 0; i < sg.n; i++) {
+		uint32_t edge = i < sg.n - 1 - i ? i : sg.n - 1 - i;
+		double w = edge < sg.fade ? (double)edge / sg.fade : 1;
+		double want = amp * w * sin(2 * M_PI * (double)(ph >> 32) / 4294967296.0);
+		uint32_t e = (uint32_t)fabs(txw[lead + i] - want);
+
+		worst = e > worst ? e : worst;
+		ph += step;
+		step += (step >> 32) * sg.grow + (((step & 0xFFFFFFFFu) * sg.grow) >> 32);
+	}
+	CHECK(worst <= 2, "the sine against the reference: off %u counts at most (peak %d)", worst, (int)amp);
+	{
+		double fend = (double)step / 18446744073709551616.0 * TX_RATE;
+
+		CHECK(fabs(fend / f2 - 1) < 1e-4, "the sweep ends at %.2f Hz", fend);
+	}
+	for (at = lead + sg.n; at < txw_n; at++)
+		CHECK(txw[at] == 0, "nothing in the tail: %d at %u", txw[at], at);
+	CHECK(!tx_on && started && !air_tap_transmitting(), "receiving again");
+	nsig = txw_n;
+	// The next transmission is symbols again
+	air_stream(p, 0, 864 * 2, 100, 864);
+	tx_reset_test();
+	while (air_tap.tx_space() && queue_next())
+		;
+	CHECK(tx_next > 0 && air_tap.tx_begin() && tx_run(2000, 3000), "symbols after the signal");
+	air_tap.close();
+	bbt.tx_settle_ms = 0;
+	printf("  measuring signal: %u samples, the sine within %u counts of the reference\n", nsig, worst);
+}
+
 int main(void)
 {
 	testFit();
@@ -1145,6 +1217,7 @@ int main(void)
 	testPolarity();
 	testP25Wander();	// last but transmit: the cases above keep their noise draws
 	testTransmit();
+	testSignal();
 	printf("airTapTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

@@ -71,7 +71,8 @@ These radios have no 8 KB of RAM to spare. A platform that sets `hal_system_t.en
 `platform/gd32f30x/stub_entry.c`:
 
 1. Check the image fits 8 KB, the entry lies in it, the source lies above the run address (a forward word copy is then
-   safe) and the calling task's stack lies above the copy.
+   safe) and the calling task's stack lies above the copy. The linker script puts every task stack above it and fails
+   the link otherwise (`common.ld`, `.rtos_ram`).
 2. Check the image header (3.4).
 3. `board_rf_safe()`, then stretch the watchdog (3.3).
 4. Mask interrupts, stop SysTick, disable and clear every NVIC source, stop every DMA channel.
@@ -120,6 +121,13 @@ The protocol is the shared engine's ([stub-stm32f4.md](stub-stm32f4.md) 5 and 13
 PROGRAM, CONFIG, RESET, with the interlock on the commit sector (the application's first sector is erased first and its
 first word programmed last).
 
+The engine is built without its SPI NOR commands (`STUBENG_NO_NOR`): XERASE and XPROGRAM answer BADOP, and SREAD and
+SWRITE answer BADARG, as on a target with no SPI flash. That room goes to LZ4 on READ (`STUBENG_LZ4`, the firmware's
+encoder in `core/cps/cps_lz4.c`): when the request's compress byte is 1, a block that isn't blank goes out as method 1
+when its LZ4 block is shorter than 4096 bytes, else raw. A NAND block that is mostly 0xFF with a few bytes set takes a
+few dozen bytes on the wire. Some hosts handle long runs of 0xFF badly: Chrome's Web Serial on macOS loses the end of
+such a frame.
+
 The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI NAND:
 
 | Offset | Size | Field |
@@ -129,16 +137,19 @@ The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI
 | 2 | 2 | reserved, 0 |
 | 4 | 4 | application base: the first writable address, the bootloader's end, on a 4 KB sector, above sector 0 |
 | 8 | 4 | layout 2: the NAND's chip select, clock, data out (IO0) and data in (IO1), each port << 4 \| pin (port 0 = A, at most E), all different |
-| 12 | 1 | layout 2: flags, bit 0 dual SPI reads |
+| 12 | 1 | layout 2: flags, bit 0 dual SPI reads, bit 1 4 KB pages (else 2 KB) |
 | 13 | 1 | layout 2: reserved, 0 |
 | 14 | 2 | layout 2: the NAND's size in MB, main areas, 1 to 2048 |
 
-With layout 2 the stub bit-bangs the NAND (`gd32stub_nand.c`) and serves its main areas as the external memory (the
-memory byte 1 of SUMS and READ; HELLO reports its size): page reads to the chip's cache, then the cache read, in dual
-SPI with IO0 turned input when the flag says so. A page whose ECC fails is passed on as read. The external memory is
-read only here: XERASE and XPROGRAM answer BADOP. A NAND that doesn't answer its ID leaves the external memory absent
-and the rest of the record applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h`
-(`PIN_NAND_CS`, `PIN_NAND_CLK`, `PIN_NAND_MOSI`, `PIN_NAND_MISO`); `stubtool.py --nand FILE` reads it.
+With layout 2 the stub bit-bangs the NAND (the shared reader `stub/common/stubnand.c` on the pins of `gd32stub_nand.c`;
+host test `tests/host/stubnandTest.c` against a simulated chip) and serves its main areas as the external memory (the
+memory byte 1 of SUMS and READ): page reads to the chip's cache, then the cache read, in dual SPI with IO0 turned input
+when the flag says so. A page whose ECC fails is passed on as read. The external memory is read only here: XERASE and
+XPROGRAM answer BADOP. HELLO reports its size and, as its ID, the maker and the first device ID byte, which the host
+sizes the chip by. A NAND that doesn't answer its ID leaves the external memory absent and the rest of the record
+applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h` (`PIN_NAND_CS`,
+`PIN_NAND_CLK`, `PIN_NAND_MOSI`, `PIN_NAND_MISO`), the page size from its `spi_nand_t`; `stubtool.py --nand FILE`
+reads it.
 
 PEEK reads the chip's device information (flash size, UID), the option bytes and SRAM.
 
@@ -179,7 +190,8 @@ other target before it sends anything that writes.
 |---|---|
 | Hand-over | sends the image `f4stub.py` embeds (`make -C stub/gd32f30x check` fails while it differs from a fresh build), enters it at its run address (section 3.2), checks the stack top its entry code loads |
 | Configure | sends the 8-byte record (section 5) and checks the echo in the next HELLO |
-| Install | erases the sector at the application base first, then every other changed sector the firmware owns, programs the commit sector except its first word, verifies all by CRC, then programs the first word |
+| Install | erases the sector at the application base first, programs the commit sector except its first word, then every other changed sector the firmware owns, verifies all by CRC, then programs the first word |
+| Install on a radio with a BL2 | the BL2 first, only when it changed, then the application, with its start as the base and the commit ([stub-stm32f4.md](stub-stm32f4.md#on-a-radio-with-a-bl2)) |
 | Protect list | every erase and program is checked against the board's `[[flash.protect]]` before it is sent |
 
 The flash after the application (a board's codec slot, if any) is written only from an image merged with it, as on
@@ -191,7 +203,7 @@ this platform yet.
 
 | Item | Why it matters |
 |---|---|
-| The vendor bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's bring-up page). An install cut short is finished by the same write again before any reset or power cycle; `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
+| The bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's hardware page). So an install cut short is finished in one of two ways. While the radio is still on, the stub runs and holds the power latch: the same command again attaches to the stub and carries on, with no reset or power cycle ([stub-stm32f4.md](stub-stm32f4.md) 7). Once the radio was switched off: remove all power (supply or battery, and the USB cable) for 15 s, hold the update-mode keys while power is connected, and install in update mode. `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
 | Hardware | nothing has run on a radio: the adopt and cold USB starts, the FMC erase and program, the entry itself |
 | A flasher route | the web flasher's update backends for these radios use the vendor update mode only |
 

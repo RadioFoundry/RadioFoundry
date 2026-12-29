@@ -24,9 +24,12 @@ def check(cond, what):
         failures += 1
 
 
-def make_area(ars):
-    """A valid codeplug settings area (codeplug-settings.md 2) holding the ARS server key, as a 4 KB sector"""
+def make_area(ars, aprs=None):
+    """A valid codeplug settings area (codeplug-settings.md 2) holding the ARS server key, as a 4 KB sector; aprs: the
+    APRS DMR destination too"""
     data = (1).to_bytes(2, "little") + (4).to_bytes(2, "little") + ars.to_bytes(4, "little")
+    if aprs is not None:
+        data += (0x0011).to_bytes(2, "little") + (4).to_bytes(2, "little") + aprs.to_bytes(4, "little")
     head = b"RFKV" + bytes([1, 16]) + len(data).to_bytes(2, "little") + zlib.crc32(data).to_bytes(4, "little") + bytes(4)
     return (head + data).ljust(4096, b"\xff")
 
@@ -42,6 +45,10 @@ def area_cases(sim, open_fn, read_area, write):
     check(cps_client.area_kept(b"\xff" * 4096, make_area(5)) and not cps_client.area_kept(make_area(6), make_area(5))
           and cps_client.area_kept(make_area(6), bytes(newer)),
           "area_kept: an empty file area or a newer radio area keeps the radio's (verify leaves it out)")
+    same = cps_client.area_verified
+    check(same(make_area(5), make_area(5, aprs=5057)) and not same(make_area(5), make_area(6, aprs=5057))
+          and not same(make_area(5, aprs=9057), make_area(5, aprs=5057)) and not same(make_area(5, aprs=5057), make_area(5)),
+          "area_verified: only a key the radio added itself is left out")
     with tempfile.TemporaryDirectory(prefix="rfoundry cps ") as d:
         dump = os.path.join(d, "flash.bin")
         subprocess.run([sim, "--populate", "--dump", dump], stdin=subprocess.DEVNULL, check=True)
@@ -144,8 +151,10 @@ def test_channels(sim):
 def firmware_power(n, count):
     """The level the firmware reads from power byte n (core/codeplug power_from_byte)"""
     step = n - 1
-    if count == 0 or count >= 9:
-        return count - 1 if count and step >= count else step
+    if count == 0:
+        return step
+    if count >= 7:          # core/codeplug POWER_DIRECT_MIN: the top level at 9, one byte per level down
+        return min(max(step - max(9 - count, 0), 0), count - 1)
     return (min(step, 9) * (count - 1) + 4) // 9
 
 
@@ -161,6 +170,8 @@ def test_power_byte():
     cps_client.set_channel_power(img, 2, 1, 5)
     _, a = cps_client.channel_addr(2)
     check(img[a + 0x19] == 3, f"set_channel_power: byte {img[a + 0x19]}")
+    check(cps_client.power_byte(0, 7) == 3 and cps_client.power_byte(6, 7) == 9 and cps_client.power_byte(7, 8) == 9,
+          "7 and 8 levels: one byte per level, the top at 9")
 
 
 def main():

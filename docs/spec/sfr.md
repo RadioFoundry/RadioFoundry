@@ -14,11 +14,14 @@ There are two kinds:
 | **MMDVM SFR** | The hotspot repeats; an MMDVM host turns it on and links it to a network (section 2) | Built, passes on air |
 | **Standalone SFR** | A channel set up for SFR in the codeplug, no host: the repeater roles (Rpt, Rpt Moto) and the user roles (User, ERDM) | Experimental: built, host tested, on the SDR bench; not reliable end to end (section 6) |
 
+Measured limits depend on the modem. The HR_C6000 path repeated every inbound burst in 5 of 5 runs and did not show
+the keyed voice-RAM limit. See the [feature matrix](../feature-matrix.md) for each radio's state.
+
 ## 1. Layers
 
 | Layer | File | What it does |
 |---|---|---|
-| Logic | `core/dmr/sfr.c` | roles, channel settings, framing, the repeat queue and its rules (`sfrEngine_t`: RF priority, TOT, data hold, hang), voice dedup, late entry, the uplink rules, checksums, version suffix, the MMDVM trigger. No hardware |
+| Logic | `core/dmr/sfr.c` | roles, channel settings, framing, the repeat queue and its rules (`sfrEngine_t`: RF priority, TOT, data hold, PI header hold, hang), voice dedup, late entry, the uplink rules, checksums, version suffix, the MMDVM trigger. No hardware |
 | Runner | `core/dmr/sfrRunner.c` | the repeater roles on any modem behind `hal_dmr_modem_t`: received bursts filtered and fed to the engine, the outbound slot kept fed, an optional uplink to a host |
 | MMDVM SFR | `core/hotspot/hotspotSfr.c` | the MMDVM extension (version suffix, status flag 0x80, the space bytes, 108 extra status bytes, command 0xD5) and `hotspot.c`'s other mode (`hotspot_alt_t`) |
 | Standalone SFR | `core/radio/radio_sfr.c`, `core/radio/radio_sm.c`, `core/dmr/call/dmr_call.c` | a channel's role from its codeplug bytes; the repeater roles run the runner instead of the call stack; the user roles are the call stack's SFR user mode |
@@ -45,19 +48,31 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
 - **Runner behavior** (gotchas 14):
   - a burst the modem places on the outbound slot (`ts` = the outbound slot) is ignored: our echo or another
     repeater's;
-  - own echo: a burst with the kind, position and payload of one we put on air in the last 250 ms is dropped (the
-    HR_C6000 reports what it sent in empty inbound slots), except a voice header or terminator while an inbound call
-    is open: a header run is identical copies (gotchas 14.10);
+  - own echo: a burst with the kind, position and payload of one we put on air in the last 250 ms (130 ms in a held
+    call, gotchas 14.17) is dropped (the HR_C6000 reports what it sent in empty inbound slots), except a voice header or
+    terminator while an inbound call is open: a header run is identical copies (gotchas 14.10);
   - late entry: outside a voice call a lone voice A is held; a B 60 ms after it starts the call;
   - while keyed (or for a burst the modem reports out of step) the checksums are checked here, not taken from the
     chip: RS(12,9) of headers and terminators, CRC-CCITT of PI, CSBK, MBC and data headers. A header or terminator
-    that fails and matches the call's LC in its first five bytes is rebuilt from the call's LC (`sfrLcBurstGuess`);
+    that fails and matches the call's LC in its first five bytes is rebuilt from the call's LC (`sfrLcBurstGuess`).
+    The modem driver numbers keyed voice and drops stale voice RAM; the runner keeps that number and uses the open
+    call's inbound color code instead of the unreliable EMB color code, with a 2 s rejoin window while the RF LC is
+    still known;
   - keyed aligned to the inbound call (`DMR_TIMING_ALIGNED`, the outbound TS) when one is being heard, else on its own
-    slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem, one engine
-    decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
-    empty and is received, never an idle burst, which corrupts the inbound burst decoded next to it (gotchas 14.4,
-    `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
-    so it still goes out 90 ms later; idle bursts only in the hang and a network stream's gaps; `DMR_EV_TX_REJECTED`
+    slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem (one in the hang
+    time, so the repeater is off in time for a call it holds; two with a second transmitter), one engine decision per outbound slot; a gap inside an
+    inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays empty and is received, never an idle burst, which
+    corrupts the inbound burst decoded next to it (gotchas 14.4, `sfr.tx_gaps`); a burst heard while such placeholders
+    wait in the modem takes the oldest one's slot (`tx_fill`), so it still goes out 90 ms later; a copy of a voice
+    header still waiting to go on air isn't repeated, as it would delay the whole call (gotchas 14.10);
+  - an encrypted call is held from its voice header until its PI header (gotchas 14.17): the repeater hears the PI
+    header with its transmitter off, then sends one header, the PI header and the voice. Without a PI header the call
+    starts at its first voice burst, or 240 ms after the last header. Such a call goes out later than 90 ms, and the
+    slot of a lost burst stays empty in it, so the superframe positions hold. No slot is left empty once the queue is
+    longer than when the call's voice began: bursts with wrong numbers would add to the delay. What the queue still
+    has of the call before goes out first, with that call's LC;
+  - after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill its configured hang, then the
+    repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and beacons; `DMR_EV_TX_REJECTED`
     unkeys.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
@@ -85,7 +100,8 @@ The runner assumes these of `hal_dmr_modem_t`; they are the open work for each r
 3. `dmr_tx_burst_t.sync_override`: the outbound sync (MS, BS, or TS1 / TS2 direct mode sync) on every burst.
 4. `DMR_BURST_IDLE` with the payload given (the ETSI idle message) and no CRC of its own (gotchas 14.4); data bursts
    with `host_crc` sent as they are; `DMR_BURST_EMPTY`: nothing sent in that slot (received with `tx_listen`).
-5. `DMR_EV_TX_SLOT_STARTED` once per burst taken from its queue, `DMR_EV_TX_DONE` after `tx_end` has drained it.
+5. `DMR_EV_TX_SLOT_STARTED` once per burst taken from its queue, `DMR_EV_TX_DONE` after `tx_end` has drained it, or when
+   it ran dry. `is_transmitting` is false by then: the runner takes the event as an earlier transmission's otherwise.
 6. An SFR channel never switches to repeater (RMO) mode on BS sync (gotchas 14.7).
 7. Optional, `tx_split(on)`: a radio with a second transmitter on another SoC sends the repeat there, while this modem
    only receives. The runner turns it on when it starts and off when it stops (`sfr.split` in the view); without it
@@ -111,7 +127,7 @@ only; `hrc6000DmrTest` test_tx_listen checks it. Two more things were needed on 
 switch back to RX goes receiver off, RX frequency, RX supply, RX on (it went from DMR TX straight to RX on), and a gap
 in the inbound call leaves our slot empty (`DMR_BURST_EMPTY`) instead of an idle burst. On air (HIL 2026-10-12,
 06c5bc6): the bench's 3-superframe call goes up whole (18 voice frames and the terminator) and is repeated whole on
-TS2 (17-18 of 18 voice bursts, the terminator, then the hang's idle bursts). The voice repeat came 210 ms after the
+TS2 (17-18 of 18 voice bursts, the terminator, then the old hang's idle bursts). The voice repeat came 210 ms after the
 inbound burst, not 90 ms, and only 2 of the bench's 8 headers were repeated: the echo rule dropped the identical
 headers, and the gap left two placeholders queued ahead of the voice (gotchas 14.10). Both fixed in the runner
 (host tested), to be confirmed on air.
@@ -136,18 +152,18 @@ each.
 | Role | Behavior |
 |---|---|
 | Rpt, Rpt Moto | The radio core starts the runner (section 2) on the modem instead of the call stack: DMO framing, every slot received, the inbound color code, no uplink. The keying stays armed on the frequency for the modem's per-burst keying, as in hotspot mode. The modem events reach the radio task through a queue (`radio_sfr_poll` every tick). PTT is refused (`TXDENY_SFR_RPT`). The screen shows receiving while an inbound call is repeated, the red LED while the outbound slot is sent. The settings' idle beacon (`rpt_beacon`) applies. With TX inhibit set, a critical battery or a frequency outside the TX bands the channel is an ordinary one, and it goes back to one if that happens while it runs. The same holds while a scan or dual watch runs: they visit the channel to listen. Once the radio may transmit again and no scan runs, the role starts by itself between calls (`sfr_denied`), with no channel change. Hotspot mode ends the role and takes the modem; the role starts again when hotspot mode ends. If the board refuses to arm the keying, the channel is an ordinary one |
-| User, ERDM | The call stack's SFR user mode (`dmr_call_config_t.sfr_user`). TX on the inbound slot (it replaces the channel's timeslot), every burst with the sync of `radio_sfr_user()`: TS1 / TS2 direct mode sync with TS framing, MS sync with MS or BS framing. Keyed in step with the repeater's slots (`DMR_TIMING_ALIGNED`) when a burst whose sync named its slot (TS1, TS2, BS) was heard in the last `DMR_CALL_ALIGN_MS`, else on its own timing (the repeater aligns to us). The HR_C6000 and HR_C7000 number a BS burst only with a CACH on air ([modem-hrc6000.md](modem-hrc6000.md) 5.3, [modem-hrc7000.md](modem-hrc7000.md) 2.5), so with BS framing (no CACH) the user keys on its own timing; always impolite at the modem (the repeater's hang). RX by the setting `sfr_rx` (`dmr_call_config_t.sfr_rx`, table below). The repeat is the burst with `rx_sync`: the outbound slot's TS sync (TS framing) or BS sync (BS framing); the talker's copy has the inbound sync or comes on the inbound slot. With MS framing the copies look alike, and the call locks to the first slot heard. ERDM: the outbound color code is heard too (the modem passes every color code, the stack filters) |
+| User, ERDM | The call stack's SFR user mode (`dmr_call_config_t.sfr_user`). TX on the inbound slot (it replaces the channel's timeslot; a timeslot for now, `RREQ_DMR_TS` or Quick 2, is refused), every burst with the sync of `radio_sfr_user()`: TS1 / TS2 direct mode sync with TS framing, MS sync with MS or BS framing. Keyed in step with the repeater's slots (`DMR_TIMING_ALIGNED`) when a burst whose sync named its slot (TS1, TS2, BS) was heard in the last `DMR_CALL_ALIGN_MS`, else on its own timing (the repeater aligns to us). The HR_C6000 and HR_C7000 number a BS burst only with a CACH on air ([modem-hrc6000.md](modem-hrc6000.md) 5.3, [modem-hrc7000.md](modem-hrc7000.md) 2.5), so with BS framing (no CACH) the user keys on its own timing; always impolite at the modem (the repeater's hang). RX by the setting `sfr_rx` (`dmr_call_config_t.sfr_rx`, table below). The repeat is the burst with `rx_sync`: the outbound slot's TS sync (TS framing) or BS sync (BS framing); the talker's copy has the inbound sync or comes on the inbound slot. With MS framing the copies look alike, and the call locks to the first slot heard. ERDM: the outbound color code is heard too (the modem passes every color code, the stack filters) |
 
 | `sfr_rx` | What the user plays |
 |---|---|
-| 0 Repeater (default) | The repeat only. The talker's copy is dropped (`dmr_call` stat `rx_sfr_direct`) |
+| 0 Repeater (default) | The repeat only. The talker's copy is dropped (`dmr_call` stat `rx_sfr_direct`). A modem that decodes one copy at a time (`rx_one_copy`) plays the voice it found, as with 1, and ends the call by that copy's terminator, since the other can be the last over's in the hang time (the other's counts once no voice came for 180 ms, if it has the call's LC); data still comes from the repeat only, where the framing tells the copies apart |
 | 1 First copy | Both copies; each voice burst once, whichever comes first (`sfrDedupVoice`, stat `rx_sfr_dup`). The second copy of a header doesn't restart the burst sequence |
-| 2 Dual-path RX (`CONFIG_SFR_DUALPATH_RX`) | As first copy, but a voice burst with a frame whose C0 Golay check fails (`ambeFecDecode`) is held up to `DMR_SFR_DUALPATH_MS` (120 ms) for the other copy, and each failed frame is taken from it when its own check passes (stats `rx_sfr_held`, `rx_sfr_fixed`). A pass/fail check per frame, nothing ranked. No other copy in time: the burst plays as it came. Encrypted voice is never held |
+| 2 Dual-path RX | As first copy, but a voice burst with a frame whose C0 Golay check fails (`ambeFecDecode`) is held up to `DMR_SFR_DUALPATH_MS` (120 ms) for the other copy, and each failed frame is taken from it when its own check passes (stats `rx_sfr_held`, `rx_sfr_fixed`). A pass/fail check per frame, nothing ranked. No other copy in time: the burst plays as it came. Encrypted voice is never held |
 
 The setting is stored in bits 1-2 of the settings record's `rpt_beacon` byte (`settings-store.md`), set in
 Settings > Talk & listen > SFR receive and by debug link setting 30.
 
-CW ID (`CONFIG_SFR_CWID`, `core/radio/radio_cwid.c`): the repeater role can identify itself in Morse. The setting
+CW ID (`core/radio/radio_cwid.c`): the repeater role can identify itself in Morse. The setting
 `sfr_cwid` picks the interval: 0 off (default), 1 5 min, 2 10 min, 3 15 min, 4 30 min. It is stored in bits 3-5 of
 `rpt_beacon`, set in Settings > Talk & listen > SFR CW ID and by debug link setting 32.
 
@@ -171,19 +187,21 @@ A user whose inbound slot is TS2 has TS1 as its outbound slot, so two users on t
 inbound slots still hear each other: they are users of two different repeater set-ups, which can't share one frequency.
 
 No CACH: the repeater keys only its own slot (it listens on the other one), so there is no continuous BS outbound to
-carry it. Users find the slots from the outbound slot's sync (TS framing) and the hang's idle bursts.
+carry it. Users find the slots from the outbound slot's sync (TS framing) and the hang's Terminator-with-LC bursts.
 
 On air (SDR bench, 2026-10-19), the numbers on the radios' own hardware pages:
 
 - The user's call goes out on slot A with the TS1 direct mode sync; the repeater repeats it on slot B with the TS2
-  sync, every voice burst 90.2 ms after the original (72 of 72), then the hang's idle bursts. The repeat carried 2 of
-  the 3 headers and no terminator (the users' fade time ends the call), and its voice frames needed Golay
+  sync, every voice burst 90.2 ms after the original (72 of 72). That build followed it with Idle hang
+  bursts; the current engine's Terminator-with-LC hang is host-tested but not rechecked on air. The repeat carried 2
+  of the 3 headers and no terminator (the users' fade time ends the call), and its voice frames needed Golay
   corrections where the direct copy was clean: an HR_C7000 repeater's receiver takes bit errors while it switches per
   burst (gotchas 14.13). Both open.
 - An HR_C6000 user played a bench call (TS1 sync) whole, no frame lost. It never reported the repeated copy during
   the call (`rx_sfr_dup` 0): the chip decodes the voice of the slot it locked onto, although the driver writes
-  "receive" for every slot (`rx_lock_slot(0)`); its reports for the other slot are stale status (gotchas 14.12). With
-  `sfr_rx` 1 or 2 it falls over to the other copy only between calls or after a loss. A user out of range of the
+  "receive" for every slot (`rx_lock_slot(0)`); its reports for the other slot are stale status (gotchas 14.12). The
+  modem says so (`rx_one_copy`), and the call engine then takes the copy it found for every value of `sfr_rx`; it falls
+  over to the other one only between calls or after a loss. A user out of range of the
   talker locks to the repeat; one whose talker fades mid-call hears a gap until the receiver's lost-signal restart.
   Hearing both slots during a call needs the raw RX RAM path (section 3).
 - An HR_C7000 user reports both copies. Its driver gives the voice-access flag to every chip slot with a call on it;
@@ -232,7 +250,7 @@ receiving radio's Golay decoders corrected (`sfr.rx_fec`, by frame place `sfr.rx
 |---|---|---|---|---|---|
 | Any | Whole chain (user, repeater, user) | Not rechecked with live voice and a hand-keyed PTT since the voice RAM fix (gotchas 14.15): the hand test before it had about 1 clean call in 30 | `test_sfr_chain_rfoundry_user` (DM-1701 talker, DM-1801 Pro repeater, DM-32UV listener, debug-link PTT, the voice test signal) after the fix: 12 of 12 calls played whole, 4 per receive mode, no repeated frames, at most 2 bad frames a call (2026-10-25) | Hand test 2026-10-20 | A hand test with voice is still to do |
 | DM-1701 | Repeater | Inbound bit errors sit in the first frame of each burst, the one right after the radio's own outbound burst, and the repeat carries them on | Every call: 54-66 bits per 72 frames, 48-54 of them in the first frame, no frame lost (3 calls, 2026-10-25) | Switching back to RX earlier trades them against our own burst: 28.0 ms after the key, inbound 17-39 bits but the repeat's last frame took 45-61 bits on the SDR (the burst cut short); 28.8 ms, inbound 104-143 bits. The timeslot interrupt (30.25 ms) stays. Dropping only the PA earlier did nothing (`hardware-dm1701.md` 6) | None needed to play: the errors are corrected. A weak inbound signal adds to them |
-| DM-1701 | User | Hears one copy of a call at a time, so First copy and Dual-path RX only switch copies between calls | Always | Gotchas 14.12 | Receive mode Repeater (the default) |
+| DM-1701 | User | Hears one copy of a call at a time, so every receive mode plays the copy it found first and switches only between calls or after a loss | Always | Gotchas 14.12 | None needed |
 | DM-1801 Pro | Repeater | The repeat carries the inbound bit errors on: a listener playing the repeat corrects about 1.1-1.9 bits a frame, against 0-0.03 for one playing the talker's own copy | Every call | Gotchas 14.13; `test_sfr_chain_rfoundry_user` 2026-10-25 (receive mode Repeater against First copy and Dual-path RX) | Receive mode First copy or Dual-path RX where the talker is in range |
 | DM-1801 Pro, DM-32UV | User | Fixed: the listener played the call's first decoded burst over and over (stale voice RAM: the voice-access flag on the wrong chip slot) | Hand test 2026-10-20: most calls. After the fix: none in 12 calls (`voice.rx_repeats` 0) | Gotchas 14.15; `hrc7000DmrTest` test_rx_sfr_both_copies | - |
 | DM-32UV | Repeater | Repeat quality falls with a weak, fading inbound path | One site: 39 of 72 frames repeated | `hardware-dm32.md` 8.9 | Put the repeater where it hears the users well |

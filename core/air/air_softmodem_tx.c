@@ -5,8 +5,9 @@
 // The response of one symbol at the tap's input is the profile's pulse convolved with the tap's equalizer: built at
 // open into a polyphase table, phase-major, AIR_SOFTMODEM_TX_COEFS samples of it where its energy is. Per output
 // sample the history of levels weighs a row of it: 32 multiply-adds at 5 samples a symbol, 16 at 10. The levels come
-// through the tap's low-end filter first (tx_lf, at the symbol rate or twice it: up to 128 multiply-adds a symbol), x16. The
-// build runs once per transmission and may use 64 bits; the per-sample path doesn't.
+// through the tap's low-end filter first (tx_lf, at the symbol rate or twice it: up to 128 multiply-adds a symbol) and
+// its corner's integrator (tx_hp_dhz), x16. The build runs once per transmission and may use 64 bits; the per-sample
+// path doesn't.
 #include "air_softmodem.h"
 
 #include <string.h>
@@ -53,6 +54,23 @@ static const int16_t pulse_nxdn[AIR_PULSE_TAPS] = {
 	-28, -47, -58, -58, -49, -33, -11, 12, 34, 50, 60, 62,
 	55, 40, 21, -1, -22,
 };
+// YSF (ysf.md 2): root raised cosine 0.2, no shaper
+static const int16_t pulse_rrc[AIR_PULSE_TAPS] = {
+	-48, -8, 35, 73, 103, 119, 119, 102, 70, 28, -19, -64,
+	-101, -123, -127, -111, -77, -28, 29, 84, 130, 157, 161, 139,
+	90, 21, -61, -144, -215, -263, -277, -251, -183, -77, 55, 199,
+	336, 446, 510, 513, 447, 311, 115, -123, -378, -619, -814, -930,
+	-943, -840, -616, -286, 124, 574, 1013, 1386, 1640, 1727, 1615, 1290,
+	761, 61, -752, -1600, -2388, -3017, -3386, -3408, -3014, -2166, -858, 877,
+	2970, 5318, 7791, 10241, 12515, 14465, 15961, 16902, 17223, 16902, 15961, 14465,
+	12515, 10241, 7791, 5318, 2970, 877, -858, -2166, -3014, -3408, -3386, -3017,
+	-2388, -1600, -752, 61, 761, 1290, 1615, 1727, 1640, 1386, 1013, 574,
+	124, -286, -616, -840, -943, -930, -814, -619, -378, -123, 115, 311,
+	447, 513, 510, 446, 336, 199, 55, -77, -183, -251, -277, -263,
+	-215, -144, -61, 21, 90, 139, 161, 157, 130, 84, 29, -28,
+	-77, -111, -127, -123, -101, -64, -19, 28, 70, 102, 119, 119,
+	103, 73, 35, -8, -48,
+};
 
 #define EQ_ONE		16384		// Q14
 #define LEVEL_ONE	16		// hist's scale (shr_round by 4)
@@ -75,16 +93,16 @@ static const int16_t *pulse_of(const air_profile_t *p)
 {
 	if (p->shape == AIR_SHAPE_C4FM && p->shape_param == 20)
 		return pulse_c4fm;
-	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper)
-		return pulse_nxdn;
+	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20)
+		return p->shaper ? pulse_nxdn : pulse_rrc;
 	return NULL;
 }
 
-uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+uint32_t air_softmodem_tx_filter_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
 	uint32_t sps;
 
-	if (!bb || !bb->tx_start || !bb->tx_write || !bb->tx_stop || !bb->tx_counts_per_khz || !p->sym_rate)
+	if (!bb || !bb->tx_counts_per_khz || !p->sym_rate)
 		return 0;
 	if ((p->levels != 2 && p->levels != 4) || p->timing != AIR_TIMING_CONTINUOUS || !pulse_of(p))
 		return 0;
@@ -103,6 +121,9 @@ uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 		    (step == 1 ? bb->tx_lf_n : (bb->tx_lf_n - (bb->tx_lf_at & 1u)) / 2u + 1u) > AIR_SOFTMODEM_TX_LF)
 			return 0;
 	}
+	// A high-pass corner to undo: below a tenth of the symbol rate, the integrator's leak below it
+	if (bb->tx_hp_dhz && (bb->tx_hp_dhz > p->sym_rate || !bb->tx_hp_hold_dhz || bb->tx_hp_hold_dhz >= bb->tx_hp_dhz))
+		return 0;
 	// The band, as receive asks of a tap: a little past half the symbol rate, and down to where a run of one level
 	// holds
 	if (bb->tx_hi_hz < (uint32_t)p->sym_rate * 11 / 20 || bb->tx_lo_hz > p->sym_rate / (p->levels == 4 ? 100 : 20))
@@ -130,20 +151,37 @@ static int64_t div_round(int64_t a, int64_t b)
 	return a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b);
 }
 
+// div_round(a, b << 28): the shift leaves a divisor under 2^32 (a library call's quick path)
+static int64_t div_round_q28(int64_t a, int32_t b)
+{
+	int64_t half = (int64_t)b << 27;
+
+	return a >= 0 ? ((a + half) >> 28) / b : -(((-a + half) >> 28) / b);
+}
+
 // a / 2^s rounded (the per-sample path's: no divide)
 static inline int32_t shr_round(int32_t a, uint8_t s)
 {
 	return (a + (1 << (s - 1))) >> s;
 }
 
+uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+{
+	return bb && bb->tx_start && bb->tx_write && bb->tx_stop ? air_softmodem_tx_filter_fit(p, bb) : 0;
+}
+
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb)
+{
+	return bb && bb->tx_start && bb->tx_write && bb->tx_stop && air_softmodem_tx_filter_open(m, p, bb);
+}
+
+bool air_softmodem_tx_filter_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb)
 {
 	resp_t r;
 	int32_t tau_min, tau_max, b0, nbins, best_lead = 0;
 	uint32_t best = 0;
-	int64_t scale;
 
-	if (!air_softmodem_tx_fit(p, bb))
+	if (!air_softmodem_tx_filter_fit(p, bb))
 		return false;
 	memset(m, 0, sizeof *m);
 	m->sps = (uint8_t)(bb->tx_rate_hz / p->sym_rate);
@@ -189,11 +227,10 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 	}
 	m->lead = (uint8_t)best_lead;
 	// Q28 response to counts: the outer level is dev_outer_hz, a level unit a third of it
-	scale = (int64_t)3000 << 28;
 	for (int32_t ph = 0; ph < m->sps; ph++)
 		for (int32_t i = 0; i < m->span; i++) {
-			int64_t v = div_round(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz * bb->tx_counts_per_khz,
-					      scale);
+			int64_t v = div_round_q28(resp(&r, (i - m->lead) * m->sps + ph) * p->dev_outer_hz *
+							  bb->tx_counts_per_khz, 3000);
 
 			m->coef[ph * m->span + i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 		}
@@ -205,7 +242,26 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 		m->lf_odd = (uint8_t)(m->lf_step == 2 && (bb->tx_lf_at & 1u));
 		m->lead = (uint8_t)(m->lead + bb->tx_lf_at / m->lf_step);
 	}
+	// The high-pass corner's integrator: 2 pi fc / symbol rate a symbol, Q16 (41178 = 2 pi x 65536 / 10, fc in 0.1 Hz)
+	if (bb->tx_hp_dhz) {
+		m->hp_k = (uint16_t)div_round(41178 * (int64_t)bb->tx_hp_dhz, p->sym_rate);
+		m->hp_leak = (uint16_t)div_round(41178 * (int64_t)bb->tx_hp_hold_dhz, p->sym_rate);
+	}
 	return true;
+}
+
+// The level out of the high-pass corner's undo (x16): the level plus the integral of the levels so far, which
+// gives back what the corner takes from a run of one level. Without a corner, only the clamp
+static int16_t hp_level(air_softmodem_tx_t *m, int32_t v)
+{
+	if (m->hp_k) {
+		int32_t a = m->hp_acc + v * (int32_t)m->hp_k - (int32_t)(((int64_t)m->hp_acc * m->hp_leak) >> 16);
+
+		// Held within the output's range: a long run can't wind it past what the clamp below lets out
+		m->hp_acc = a > (LEVEL_MAX << 16) ? (LEVEL_MAX << 16) : a < -(LEVEL_MAX << 16) ? -(LEVEL_MAX << 16) : a;
+		v += shr_round(m->hp_acc, 16);
+	}
+	return (int16_t)(v > LEVEL_MAX ? LEVEL_MAX : v < -LEVEL_MAX ? -LEVEL_MAX : v);
 }
 
 // Symbols the low-end filter reaches back, the newest included
@@ -215,7 +271,7 @@ static uint32_t lf_syms(const air_softmodem_tx_t *m)
 }
 
 // The level into the table for the symbol just in: through the low-end filter (tap i weighs the symbol i back from the
-// newest), x16. At half the filter's rate the symbol j back weighs its tap c = 2j (+1 when tx_lf_at is odd) and half
+// newest) and the corner's undo, x16. At half the filter's rate the symbol j back weighs its tap c = 2j (+1 when tx_lf_at is odd) and half
 // of each neighbor: a filter at twice the rate on each level held for two of its symbols, read halfway between them.
 // The taps summed in pairs instead read it a half symbol late, and a filter with a step at the symbol's own tap (the
 // low end's look-ahead) then came out about 1 dB high across the band
@@ -229,7 +285,7 @@ static int16_t lf_level(air_softmodem_tx_t *m, int8_t level)
 	m->lv_at = (uint8_t)at;
 	m->lv[at] = level;
 	if (!lf)
-		return (int16_t)(level * LEVEL_ONE);
+		return hp_level(m, level * LEVEL_ONE);
 	// The ring walked down from the newest, wrapping at most once (the taps span at most the ring). Word-sized
 	// counters and a pointer, not a masked index: this runs every symbol
 	if (m->lf_step == 1) {
@@ -246,8 +302,7 @@ static int16_t lf_level(air_softmodem_tx_t *m, int8_t level)
 			q = q == lv ? lv + AIR_SOFTMODEM_TX_LF - 1 : q - 1;
 		}
 	}
-	acc = shr_round(acc, 11);		// Q14, doubled, to x16
-	return (int16_t)(acc > LEVEL_MAX ? LEVEL_MAX : acc < -LEVEL_MAX ? -LEVEL_MAX : acc);
+	return hp_level(m, shr_round(acc, 11));	// Q14, doubled, to x16
 }
 
 // hot: per symbol at the tap's rate, so on a part whose flash runs without wait states only at the start, it goes there

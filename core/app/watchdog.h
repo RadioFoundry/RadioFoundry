@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Feeding the hardware watchdog from the idle task (CONFIG_WATCHDOG, docs/spec/watchdog.md). The idle task runs only
+// Feeding the hardware watchdog from the idle task (docs/spec/watchdog.md). The idle task runs only
 // when every other task waits, so a feed from it says the whole system still gets through its work: a task that
 // spins, a stuck critical section or an interrupt storm stops the feeds and the chip resets. Portable (no RTOS calls),
 // host tested in tests/host/watchdogTest.c; the platform's registers are behind hal_watchdog.h.
@@ -49,7 +49,7 @@ void watchdog_clear_gap(void);
 #define WATCHDOG_REST_FROM_MS	250u
 #define WATCHDOG_REST_MAX_MS	50u
 uint32_t watchdog_rest_ms(uint32_t now_ms);
-// The host link's task, on every pass of its loop (5 ms at most apart while it works)
+// The host link's task, on every pass of its loop (5 ms at most apart while it works, 20 ms while idle)
 void watchdog_task_pass(uint32_t now_ms);
 // The stall check's test: true once the host link's task last passed WATCHDOG_STALL_MS ago or more, after its first
 // pass and unless a bench test starves the watchdog

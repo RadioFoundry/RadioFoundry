@@ -22,6 +22,8 @@ class FakeLink {
 		this.calls = [];
 		this.bands = "136000000-174000000,400000000-480000000";
 		this.viewCalls = 0;
+		this.viewSections = [];
+		this.oldView = false;	// firmware before view 7: bands in the core section
 		this.recordBytes = new Uint8Array(0);
 		this.profiles = [];
 		this.reportedEpoch = 1794545852 - 8 * 86400;
@@ -31,7 +33,10 @@ class FakeLink {
 	async request(command, payload) {
 		if (command === 0x09) {
 			this.viewCalls++;
-			const text = new TextEncoder().encode(`section=core\nbands=${this.bands}\n`);
+			this.viewSections.push(payload[0]);
+			const text = new TextEncoder().encode(payload[0] === 28
+				? `section=board\nboard.name=test\n${this.oldView ? "" : `board.bands=${this.bands}\n`}`
+				: `section=core\n${this.oldView ? `bands=${this.bands}\n` : ""}`);
 			const reply = new Uint8Array(5 + text.length);
 			reply[4] = 1;
 			reply.set(text, 5);
@@ -170,6 +175,24 @@ test("rejects ten profiles on protocol-v5 before starting a transaction", async 
 	assert.deepEqual(link.calls.map((call) => call[0]), [0]);
 });
 
+const alpha5Record = { ...record, catalog_id: 101101, name: "Alpha-5 satellite",
+	line1: record.line1.replace("99001", "A1101"), line2: record.line2.replace("99001", "A1101") };
+const alpha5Bundle = { schema_version: 3, records: [record, alpha5Record],
+	profiles: [profile, { ...profile, catalog_id: 101101 }] };
+
+test("rejects Alpha-5 catalog numbers on protocol-v7 before starting a transaction", async () => {
+	const link = new FakeLink(7, alpha5Bundle.records, alpha5Bundle.profiles);
+	await assert.rejects(() => pushSatelliteBundle(link, alpha5Bundle),
+		{ translationKey: "tools.satellite.status.alpha5_version", translationParams: { ids: "101101" } });
+	assert.deepEqual(link.calls.map((call) => call[0]), [0]);
+});
+
+test("installs Alpha-5 catalog numbers on protocol-v8", async () => {
+	const link = new FakeLink(8, alpha5Bundle.records, alpha5Bundle.profiles);
+	await pushSatelliteBundle(link, alpha5Bundle);
+	assert.ok(link.calls.some((call) => call[0] === 4));
+});
+
 test("rejects older firmware before starting a transaction", async () => {
 	const link = new FakeLink(4);
 	await assert.rejects(() => pushSatelliteBundle(link, bundle), /protocol version 5/);
@@ -184,4 +207,14 @@ test("reports a single-band radio before writing TLE data", async () => {
 	});
 	assert.deepEqual(link.calls.map((call) => call[0]), [0]);
 	assert.equal(link.viewCalls, 1);
+});
+
+test("reads the bands from the core section before view 7", async () => {
+	const link = new FakeLink();
+	link.bands = "400000000-480000000";
+	link.oldView = true;
+	await assert.rejects(() => pushSatelliteBundle(link, bundle), {
+		translationKey: "tools.satellite.status.single_band",
+	});
+	assert.deepEqual(link.viewSections, [28, 0]);
 });

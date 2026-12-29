@@ -111,7 +111,7 @@ typedef struct {
 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
 	uint8_t gps;			// GPS on: Settings > Location > GPS powers the module (board_gps_enable) and lets APRS use its fix
-	uint8_t pos_format;		// position format shown (UI list index)
+	uint8_t pos_format;		// position format shown (POS_FMT_*, ui/fmt.h)
 	uint16_t pos_send_s;		// send our position every so many seconds, 0 = never (kept only)
 	// DMR emergency (dmr_emergency_settings_t, docs/spec/dmr-emergency.md); em_stored 0 = never set (the defaults)
 	uint32_t em_dst;		// emergency target, 0 = the channel's talk target
@@ -248,7 +248,8 @@ typedef struct {
 	uint8_t satellite_index;	// reserved10[0]: selected TLE record; older records select the first
 	uint8_t aprs_cp_freq;		// APRS: the frequency last taken from the codeplug APRS record or written there
 					// (aprs.md 11), as settings_aprs_freq_mark; 0 = none yet (was reserved10[1]: older
-					// records read none), SETTINGS_APRS_FREQ_EMPTY = a record without one seen
+					// records read none), SETTINGS_APRS_FREQ_EMPTY = a record without one seen. Valid
+					// with SETTINGS_CP_APRS_FREQ, through settings_set_aprs_cp_freq
 	// Signaling tones (core/radio/sigtone.h), appended at the end so a record written before reads them as 0:
 	// per event (start of a transmission, its end, a reception's end) where it sounds in DMR and in FM (sig_out_t).
 	// 0 = the default output, as an older record reads. The event's chain of steps is only in its codeplug record
@@ -256,9 +257,10 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; was reserved11[0]: an
+	uint8_t bt_off;			// Settings > Connections > Bluetooth off (bt_apply; was reserved11[0]: an
 					// older record reads 0, on, as before)
-	uint8_t reserved11;		// 0
+	uint8_t bt_flags;		// Bluetooth's levels and options (core/bt/bt.h BT_FLAG_*; was reserved11: an older
+					// record reads the defaults)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
@@ -275,6 +277,8 @@ typedef struct {
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+// aprs_cp_freq is from a build that reads both forms of the APRS record's frequency (aprs.md 11); clear: look afresh
+#define SETTINGS_CP_APRS_FREQ		0x04u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
@@ -341,6 +345,12 @@ static inline uint8_t settings_aprs_freq_mark(uint32_t hz)
 	return m >= 2u ? m : (uint8_t)(m + 2u);
 }
 
+static inline void settings_set_aprs_cp_freq(settings_t *s, uint8_t mark)
+{
+	s->aprs_cp_freq = mark;
+	s->cp_flags |= SETTINGS_CP_APRS_FREQ;
+}
+
 // settings_t.aprs_cp_path: the codeplug APRS record's path (bits 0-2) and SSID (bits 3-7) last taken, each + 1 so 0
 // is "none yet", as an older record reads the SSID
 static inline uint8_t settings_aprs_cp_path(const settings_t *s) { return s->aprs_cp_path & 0x07u; }
@@ -399,8 +409,10 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
 }
 
-// settings_t.sound_flags (bits 1..3 reserved, 0)
+// settings_t.sound_flags (bits 2..3 reserved, 0)
 #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
+#define SETTINGS_SOUND_HANDSET_SPK	0x02u	// the hand microphone's speaker plays beside the radio's own (Settings > Sound > Hand mic
+						// speaker; 0 = off, as an older record reads). radio_set_speaker_out, SPK_OUT_HANDSET
 #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
 #define SETTINGS_TONES_OFF_MASK		0xF0u
 
@@ -489,8 +501,9 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_APRS2_TO_IS		0x10u	// our own beacons to APRS-IS through the host helper
 #define SETTINGS_APRS2_DMR_GPS		0x20u	// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
 #define SETTINGS_APRS2_MUTE		0x40u	// the speaker stays off on the APRS frequency (decoding goes on)
+#define SETTINGS_APRS2_YSF_GPS		0x80u	// our position in YSF DN calls (CONFIG_YSF)
 // aprs_misc bit 7: the position service's settings are set (core/position: aprs_lat, aprs_lon, aprs_alt_m,
-// aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
+// aprs_pos_src, the ambiguity, SETTINGS_APRS2_DMR_GPS and _YSF_GPS). They are also taken when aprs_stored is 1
 #define SETTINGS_APRS_MISC_POSITION	0x80u
 
 typedef enum {
@@ -504,19 +517,25 @@ typedef enum {
 typedef struct {
 	uint8_t load;		// settings_load_t
 	bool dirty;		// changes not saved yet
+	uint16_t skipped;	// unusable slots seen at load (torn writes); here, as padding after the bytes would cost RAM
 	uint32_t seq;		// sequence number of the newest page 0 record, the set in force (0 = none)
 	uint32_t saves;		// records written since boot
 	uint32_t erases;	// sectors erased since boot
 	uint32_t failures;	// saves that failed
 	uint16_t sector;	// ring sector holding the newest record (of any page: where the next save follows)
 	uint16_t slot;		// its slot in the sector
-	uint16_t skipped;	// unusable slots seen at load (torn writes)
 } settings_stats_t;
 
 void settings_defaults(settings_t *s);
 
 // Load the newest valid record (after storage_init). Call once, before anything reads the settings
 settings_load_t settings_init(void);
+// The power level count the loaded record was saved under (0: a record from before the count was stored); the board's
+// count when no record was loaded
+uint8_t settings_power_levels_loaded(void);
+// After a channel power migration that failed (codeplug_power_migrate): saves keep the loaded count, so the next start
+// runs the migration again
+void settings_power_levels_keep_loaded(void);
 
 // A consistent copy
 void settings_read(settings_t *out);

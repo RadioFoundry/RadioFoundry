@@ -72,7 +72,7 @@ static void test_filled(void)
 	for (unsigned i = 0; i < 2; i++) {
 		CHECK(m[i]->idle && m[i]->rx && m[i]->to_if && m[i]->bandwidth && m[i]->rx_tone && m[i]->af &&
 		      m[i]->af_gain && m[i]->tx_prepare && m[i]->tx_tune && m[i]->tx_end && m[i]->tail && m[i]->tone &&
-		      m[i]->tone_on && m[i]->tone_key && m[i]->dtmf && m[i]->dmr_enter && m[i]->dmr_leave &&
+		      m[i]->tone_on && m[i]->tone_key && m[i]->dtmf && m[i]->mic_off && m[i]->dmr_enter && m[i]->dmr_leave &&
 		      m[i]->dmr_tx_prepare && m[i]->burst);
 	}
 	const superhet_lo_ops_t *l[] = { &bk4819_superhet_lo, &fd6818sh_superhet_lo, &at1141_superhet_lo, &at1141_superhet_lo_restart };
@@ -98,6 +98,8 @@ static void test_fd6818_main(void)
 	fd6818sh_set_af(&a, FD6818SH_AF_RX);
 	fd6818sh_tx_prepare(&a, FD6818SH_TONE_CTCSS, 1000, 446000000u, 9);
 	fd6818sh_tx_tune(&a, 446000000u);
+	fd6818sh_mic_off(&a, true);
+	fd6818sh_mic_off(&a, false);
 	fd6818sh_tx_end(&a);
 	fd6818sh_dmr_mode(&a);
 	fd6818sh_burst_tune(&a, 446000000u, true);
@@ -111,6 +113,8 @@ static void test_fd6818_main(void)
 	m.ops->af(m.chip, SUPERHET_AF_FM);
 	m.ops->tx_prepare(m.chip, SUPERHET_TONE_CTCSS, 1000, 446000000u, 9);
 	m.ops->tx_tune(m.chip, 446000000u);
+	m.ops->mic_off(m.chip, true);
+	m.ops->mic_off(m.chip, false);
 	m.ops->tx_end(m.chip);
 	m.ops->dmr_enter(m.chip, 7);	// the digital set keeps its own gain: no 0x53 write
 	m.ops->burst(m.chip, 446000000u, true);
@@ -142,6 +146,9 @@ static void test_bk4819_main(void)
 	bk4819_set_af(&a, BK4819_AF_DMR);
 	bk4819_set_bandwidth(&a, BK4819_BW_12K5);
 	bk4819_tx_prepare(&a, BK4819_TONE_CTCSS, 885);
+	bk4819_tx_tune(&a, 446000000u);
+	bk4819_mic_off(&a, true);
+	bk4819_mic_off(&a, false);
 	bk4819_burst_tune(&a, 446000000u, BK4819_STATE_TX_MAIN);
 	direct = cur;
 
@@ -152,6 +159,9 @@ static void test_bk4819_main(void)
 	m.ops->af(m.chip, SUPERHET_AF_DMR);
 	m.ops->bandwidth(m.chip, false);
 	m.ops->tx_prepare(m.chip, SUPERHET_TONE_CTCSS, 885, 446000000u, 9);	// the PA gain is not the BK4819's
+	m.ops->tx_tune(m.chip, 446000000u);
+	m.ops->mic_off(m.chip, true);
+	m.ops->mic_off(m.chip, false);
 	m.ops->burst(m.chip, 446000000u, true);
 	CHECK(same(&direct, &cur));
 }

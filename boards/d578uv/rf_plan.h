@@ -8,6 +8,101 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "rf/cal_curve/cal_curve.h"
+
+// --- The model, by the name the update mode answers with ("D578UV", "D578UVA": the standard models; "D578UV2",
+// "578UV2A": the PLUS). The name lies in the update mode's own flash, which no install writes. The models' receivers
+// have different first IFs, and nothing on the RF bus or in the calibration tells them apart ---
+typedef enum { D578UV_MODEL_UNKNOWN, D578UV_MODEL_STANDARD, D578UV_MODEL_PLUS } d578uv_model_t;
+#define D578UV_NAME_MAX		8u	// the longest name and its NUL
+
+// The model named in n bytes at p, the name to name[]. A name starts a string: after any printable character it is part
+// of other text ("AT-D578UV"), which names no model. UNKNOWN with "" when none is found, with "??" for names of both models
+static inline d578uv_model_t d578uv_model_find(const uint8_t *p, uint32_t n, char name[D578UV_NAME_MAX])
+{
+	d578uv_model_t found = D578UV_MODEL_UNKNOWN;
+	name[0] = '\0';
+	for (uint32_t i = 0; i + 6u <= n; i++) {
+		if (p[i] != '5' || p[i + 1u] != '7' || p[i + 2u] != '8' || p[i + 3u] != 'U' || p[i + 4u] != 'V') {
+			continue;
+		}
+		uint32_t from = i > 0 && p[i - 1u] == 'D' ? i - 1u : i, k = 0;
+		if (from > 0 && p[from - 1u] >= ' ' && p[from - 1u] <= '~') {
+			continue;
+		}
+		uint32_t end = i + 5u;
+		bool plus = p[end] == '2';
+		end += plus ? 1u : 0u;
+		end += end < n && p[end] == 'A' ? 1u : 0u;
+		// The name ends in a NUL, or runs straight into its version ("578UV2AV100" on an AT32 PLUS)
+		bool version = end + 1u < n && p[end] == 'V' && p[end + 1u] >= '0' && p[end + 1u] <= '9';
+		if (end >= n || (p[end] != '\0' && !version)) {
+			continue;	// a longer word: not the name
+		}
+		d578uv_model_t m = plus ? D578UV_MODEL_PLUS : D578UV_MODEL_STANDARD;
+		if (found != D578UV_MODEL_UNKNOWN) {
+			if (m != found) {
+				name[0] = name[1] = '?';
+				name[2] = '\0';
+				return D578UV_MODEL_UNKNOWN;
+			}
+			continue;
+		}
+		for (; from + k < end && k < D578UV_NAME_MAX - 1u; k++) {
+			name[k] = (char)p[from + k];
+		}
+		name[k] = '\0';
+		found = m;
+	}
+	return found;
+}
+
+// The model a side is set up for: the one named, else by the RF chips. A QA4818N behind a WX4818N LO then counts as a
+// PLUS (one such radio, a PLUS, heard nothing at the other models' IFs), any other side as a standard model
+static inline d578uv_model_t side_model(d578uv_model_t named, bool trx_wx, bool lo_wx)
+{
+	return named != D578UV_MODEL_UNKNOWN ? named : !trx_wx && lo_wx ? D578UV_MODEL_PLUS : D578UV_MODEL_STANDARD;
+}
+
+// --- The first IF of a side (0 side A, 1 side B). The PLUS has 49.95 / 46.35 MHz whatever its RF chips; the standard
+// models have 38.85 / 38.55 MHz with a QA4818N transceiver and the PLUS's with a WX4818N. A WX4818N on side B whose
+// revision code (0x51) reads 3 takes 49.65 MHz. model: side_model's ---
+#define IF_A_HZ			38850000u
+#define IF_B_HZ			38550000u
+#define IF_A_HIGH_HZ		49950000u
+#define IF_B_HIGH_HZ		46350000u
+#define IF_B_REV3_HZ		49650000u
+
+static inline uint32_t rx_if_hz(d578uv_model_t model, uint8_t side, bool trx_wx, bool rev3)
+{
+	bool high = trx_wx || model == D578UV_MODEL_PLUS;
+	if (side == 0) {
+		return high ? IF_A_HIGH_HZ : IF_A_HZ;
+	}
+	return !high ? IF_B_HZ : trx_wx && rev3 ? IF_B_REV3_HZ : IF_B_HIGH_HZ;
+}
+
+// --- A QA4818N transceiver's values by model, for the channel at hz: 0x49, the VCO sub-band the side receives its IF
+// in, and 0x13 on an analog and a digital channel. The PLUS's side A IF lies in sub-band 6. The PLUS with the AT32
+// (at32) has its own 0x13. model: side_model's, so the values go with the IF ---
+typedef struct {
+	uint16_t r49, r13, r13_digital;
+	uint8_t if_subband;
+} d578uv_qa_set_t;
+
+static inline d578uv_qa_set_t qa_set(d578uv_model_t model, uint8_t side, uint32_t hz, bool at32)
+{
+	d578uv_qa_set_t s = { 0x26AC, 0x0396, 0x0375, 7 };
+	if (model == D578UV_MODEL_PLUS) {
+		s.r49 = 0x29AA;
+		s.if_subband = side == 0 ? 6 : 7;
+		if (at32) {
+			s.r13 = hz >= 400000000u ? 0x0376 : 0x0396;
+			s.r13_digital = 0x0376;
+		}
+	}
+	return s;
+}
 
 // --- Air band: chip 3's LO for the KTMicro receiver's 29.25 MHz IF ---
 // The radio's "AM Offset" menu setting puts the LO 29.25 MHz below the signal (its default) or above it. Below keeps
@@ -25,47 +120,11 @@ static inline uint8_t am_lo_subband(uint32_t lo_hz)
 	return lo_hz >= 140000000u ? 3u : lo_hz >= 85000000u ? 4u : 5u;
 }
 
-// --- PA5 device trims. Each trim is interpolated from three calibration bytes p0, p1, p2 into a table of byte
-// cells, then a frequency's value between two cells. Steps are signed divisions truncated toward zero, cells wrap
-// modulo 256, and the fraction is taken of the difference as an unsigned 16-bit value (so a falling table doesn't
-// interpolate downward). Frequencies are in 10 Hz units here ---
-typedef struct {
-	uint8_t mid, end;	// cells of p1 and p2 (p0 is cell 0)
-	uint8_t div1, div2;	// the two segments' divisors
-	bool down;		// the second segment is filled down from p2, not up from p1
-} trim_shape_t;
-
+// --- PA5 device trims: each from three calibration bytes (rf/cal_curve). Frequencies are in 10 Hz units here ---
 // UHF: 400-520 MHz in 10 MHz cells. VHF: 136-174 MHz in 1 MHz cells, then 220-225 MHz (cells 39-44); p1 is the
-// value at 174 MHz, p2 at 225 MHz. Air band: 108-145 MHz in 1 MHz cells, p1 at 127 MHz
+// value at 174 MHz, p2 at 225 MHz. Air band: TRIM_AM
 #define TRIM_UHF	((trim_shape_t){ 6, 12, 6, 6, false })
 #define TRIM_VHF	((trim_shape_t){ 38, 44, 38, 51, true })
-#define TRIM_AM		((trim_shape_t){ 19, 37, 19, 18, true })
-
-static inline uint8_t trim_cell(trim_shape_t sh, const uint8_t p[3], uint8_t i)
-{
-	if (i <= sh.mid) {
-		if (i == sh.mid) {
-			return p[1];
-		}
-		int s1 = ((int)p[1] - (int)p[0]) / (int)sh.div1;
-		return (uint8_t)(p[0] + i * s1);
-	}
-	int s2 = ((int)p[2] - (int)p[1]) / (int)sh.div2;
-	if (i >= sh.end) {
-		return p[2];
-	}
-	return sh.down ? (uint8_t)(p[2] - (sh.end - i) * s2) : (uint8_t)(p[1] + (i - sh.mid) * s2);
-}
-
-// Cell i plus m tenths of the way to cell i + 1, in unsigned arithmetic
-static inline uint8_t trim_between(trim_shape_t sh, const uint8_t p[3], uint8_t i, uint8_t m)
-{
-	uint8_t a = trim_cell(sh, p, i), b = trim_cell(sh, p, (uint8_t)(i + 1u));
-	uint16_t diff = (uint16_t)((int)b - (int)a);
-	return (uint8_t)(a + (uint16_t)(diff * m) / 10u);
-}
-
-#define F10(mhz)	((uint32_t)(mhz) * 100000u)	// MHz in 10 Hz units
 
 // Register 0xA's value for side A at f (10 Hz units) from the band's block bytes 0x0A..0x0C (register 0xC uses the
 // same lookup with bytes 0x0D..0x0F)
@@ -82,14 +141,6 @@ static inline uint8_t trim_lookup(const uint8_t p[3], uint32_t f, bool vhf220)
 		return i < 5u ? trim_between(TRIM_VHF, p, (uint8_t)(39u + i), m) : p[2];
 	}
 	return i < 38u ? trim_between(TRIM_VHF, p, i, m) : trim_cell(TRIM_VHF, p, 38);
-}
-
-// Register 0xC in AM, from the UHF block's bytes 0x1B..0x1D
-static inline uint8_t trim_am(const uint8_t p[3], uint32_t f)
-{
-	uint32_t d = f - F10(108);
-	uint8_t i = (uint8_t)(d / 100000u), m = (uint8_t)((uint8_t)(d / 10000u) % 10u);
-	return i < 37u ? trim_between(TRIM_AM, p, i, m) : p[2];
 }
 
 // Register 4 at a TX start: power level 0-3 (Low..Turbo); turbo takes the band's block byte 0x16

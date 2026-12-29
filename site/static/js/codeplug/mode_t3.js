@@ -103,7 +103,9 @@ export const t3System = {
 		name: "Ham Tier III",
 		tx: true,
 		fields: () => ({ ...newT3System(), model: HAM_T3.model, net: HAM_T3.net, category: HAM_T3.category, colorCode: HAM_T3.colorCode, registerTalkgroups: true }),
-		asks: [{ key: "site", label: "editor.t3.ham_site", type: "int", min: 0, max: HAM_T3.siteMax, help: "editor.t3.ham_site_help" }],
+		// nothing per site is filled in: the frequencies and the site number come from the site's operator
+		note: "editor.t3.ham_note",
+		asks: [{ key: "site", label: "editor.t3.ham_site", type: "int", min: 0, max: HAM_T3.siteMax, required: true, help: "editor.t3.ham_site_help" }],
 		entries: (a) => [{ cls: 0, group: 0xFF, flags: 0, control: true, chan: HAM_T3.lcn(a.site), rxHz: a.rxHz, txHz: a.txHz, cc: null, raw: null }],
 	},
 	newFields: newT3System,
@@ -174,7 +176,7 @@ export const t3System = {
 		empty: () => ({ key: "", psn: 0 }),
 	},
 	// the records of the type's own family (keys 0x0800 and 0x0900 + n: the poll setting and the supplementary data),
-	// kept as stored and removed with the system
+	// kept as stored, written at the system's number wherever it goes, and removed with the system
 	ownedKeys: (n) => [0x0800 + n, 0x0900 + n],
 	validate(s, f, chans, problem) {
 		if (!(Number.isInteger(f.net) && f.net >= 0 && f.net <= netMax(f.model))) problem.err("net", "t3_net_range", { max: netMax(f.model) });

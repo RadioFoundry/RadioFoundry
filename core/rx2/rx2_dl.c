@@ -124,7 +124,7 @@ static void view_link(dl_text_t *t)
 	if (link == NULL) {
 		return;
 	}
-	dl_text(t, "rx2.frames=%u\nrx2.bad=%u\nrx2.dl_requests=%u\n", (unsigned)link->frames, (unsigned)link->parser.bad,
+	dl_text(t, "rx2.\1frames=%u\nbad=%u\ndl_requests=%u\n", (unsigned)link->frames, (unsigned)link->parser.bad,
 		(unsigned)link->dl_requests);
 }
 
@@ -250,9 +250,6 @@ static size_t cmd_crash(const uint8_t *req, uint16_t len, uint8_t *out)
 	if (len == 6 && req[0] == DL_CRASH_OP_TEST) {
 		if (req[1] < DL_CRASH_TEST_TRAP || req[1] > DL_CRASH_TEST_HANG) {
 			return status_only(out, DL_ST_BAD_ARG);
-		}
-		if (req[1] == DL_CRASH_TEST_HANG && !CONFIG_WATCHDOG) {
-			return status_only(out, DL_ST_UNAVAILABLE);	// nothing would end the spin but a power cycle
 		}
 		if (get32(req + 2) != DL_CRASH_TOKEN || debuglink_transmitting()) {
 			return status_only(out, DL_ST_REFUSED);	// a stray frame, or the PA is keyed

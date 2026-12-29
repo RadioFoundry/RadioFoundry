@@ -3,9 +3,9 @@
 #
 # The self-hosted GitHub Actions runner image (README.md): a fresh container per job with everything tools/ci.sh and
 # the workflows need, so jobs install nothing. Built on the C-SKY image (tools/docker/csky-toolchain), which brings
-# Ubuntu 24.04 and csky-elf GCC in /opt/csky-elf; that image itself is not changed.
+# Debian and csky-elf GCC; that image itself is not changed.
 #
-#   docker build -t rfoundry/ci-runner:latest --build-arg BASE=rfoundry/csky-gcc14:latest \
+#   docker build -t rfoundry/ci-runner:latest --build-arg BASE="$(tools/platform_toolchain.sh hrc7000 image)" \
 #       --build-arg ARM_GCC_VERSION="$(tools/platform_toolchain.sh stm32f4 version)" \
 #       --build-arg ARM_GCC_SHA256="$(tools/platform_toolchain.sh stm32f4 sha256)" \
 #       -f tools/ci-runner/Dockerfile tools
@@ -13,7 +13,8 @@
 # The build context is tools/ (install-arm-toolchain.sh and ci-runner/). Every download is pinned and checksummed.
 # The Arm toolchain's pin is platform/stm32f4/platform.toml's, passed in as build arguments: this file has no copy
 # (tools/boards.py check fails on one that differs), and the build stops without them.
-ARG BASE=rfoundry/csky-gcc14:latest
+# the csky-elf image platform/hrc7000/platform.toml pins (no copy of the pin here)
+ARG BASE
 FROM ${BASE}
 
 ARG RUNNER_VERSION=2.338.0
@@ -28,15 +29,19 @@ ARG ARM_GCC_SHA256
 ARG RUNNER_UID=1000
 
 # What ci.sh, coverage.sh, the manual and the site steps use; the apt installs in the workflows are skipped here.
-# libpython3.12t64: PyInstaller (release.yml's rfoundry) needs the shared libpython, which python3 alone lacks
+# libpython3.N: PyInstaller (release.yml's rfoundry) needs the shared libpython, which python3 alone lacks. It and
+# libicu (the Actions runner, a .NET program, needs it) are named by the base's versions, so a new base needs no edit
 RUN apt-get update \
+	&& py=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])') \
+	&& libpy=$(apt-cache pkgnames "libpython$py" | grep -xE "libpython$py(t64)?" | sort | tail -1) \
+	&& icu=$(apt-cache pkgnames libicu | grep -xE 'libicu[0-9]+' | sort -V | tail -1) \
 	&& DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 		gcc libc6-dev zlib1g-dev make curl xz-utils zstd unzip jq ca-certificates git \
-		python3 libpython3.12t64 python3-numpy python3-pytest python3-serial python3-markdown-it python3-pil pipx \
-		gcovr tshark libicu74 libkrb5-3 liblttng-ust1t64 libssl3t64 zlib1g \
+		python3 "$libpy" python3-numpy python3-pytest python3-serial python3-markdown-it python3-pil pipx \
+		gcovr tshark "$icu" libkrb5-3 liblttng-ust1t64 libssl3t64 zlib1g \
 	&& rm -rf /var/lib/apt/lists/*
 
-# Node 20+ for the web flasher tests (Ubuntu's is 18) and gh for the status and comment jobs
+# Node 20+ for the web flasher tests and gh for the status and comment jobs
 RUN set -eu; cd /tmp; \
 	curl -fsSL --retry 3 -o node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"; \
 	echo "${NODE_SHA256}  node.tar.xz" | sha256sum -c -; \

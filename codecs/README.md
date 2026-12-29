@@ -53,7 +53,7 @@ The DM-1701, the MD-380 and the MD-9600 need no key file, because the codec tool
 for the MD-380). If you have the radio's 1024-byte firmware key file, you can put it here too, and the build uses it
 instead.
 
-The DB25-D writes `build/db25d/rfoundry_db25d_codec.bin`: the first stage, the application and the codec in one file, the one
+The DB25-D writes `build/db25d/rfoundry_db25d_codec.bin`: the BL2, the application and the codec in one file, the one
 to flash (DMR on that radio is a receive-only build option, `CONFIG_DMR=y`, hardware-db25d.md 9).
 
 The AT-D578UV needs nothing here: its DMR chip holds the vocoder, and the plain image runs DMR.

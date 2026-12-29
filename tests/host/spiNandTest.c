@@ -15,10 +15,10 @@
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-static uint32_t delay_us;
+static uint32_t delay_us, sleeps;
 // Feature 0xA0's block protection bits (BP2..BP0, TB); the others (BRWD, and bits 1:0) are not protection
 #define LOCK_PROTECT	0x3Cu
-void hal_delay_ms(uint32_t ms) { delay_us += ms * 1000u; }
+void hal_delay_ms(uint32_t ms) { delay_us += ms * 1000u; sleeps++; }
 void hal_delay_us(uint32_t us) { delay_us += us; }
 
 #define PAGE		64u
@@ -261,6 +261,54 @@ static void test_probe(void)
 	CHECK(!spi_nand_probe(&n));
 }
 
+// spi_nand_fit: the size from the part's ID and the write window. A board that declares the smaller of two parts and
+// a window counted from the top (the DB25-D: 1024 blocks, 128 from the top, 32 long) keeps blocks 1920-1951 on a 2 Gbit
+// part, as the fixed window it had before, and gets 896-927 on a 1 Gbit one. An unknown part keeps the declared size,
+// so the window never passes its end; one that can't fit is read only. A fixed window (write_from_top 0) only moves to
+// read only when the part is too small for it
+static spi_nand_t fit(uint8_t mfr, uint8_t dev, uint16_t blocks, uint16_t first, uint16_t from_top, uint16_t len)
+{
+	spi_nand_t n = { .blocks = blocks, .write_first = first, .write_from_top = from_top, .write_blocks = len };
+	n.manufacturer = mfr;
+	n.device = dev;
+	spi_nand_fit(&n);
+	return n;
+}
+
+static void test_fit(void)
+{
+	spi_nand_t n = fit(0x98, 0xEB, 1024, 0, 128, 32);	// 2 Gbit Kioxia
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(0x98, 0xC2, 1024, 0, 128, 32);	// 1 Gbit Kioxia
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	// One window for two ranges, an ID database's 144 blocks and then 32 for the sectors, the sectors' still 128 below
+	// the end: 1776-1919 and 1920-1951 on 2 Gbit, 752-895 and 896-927 on 1 Gbit, both short of the top 96 blocks
+	n = fit(0x98, 0xEB, 1024, 0, 272, 176);
+	CHECK(n.blocks == 2048 && n.write_first == 1776 && n.write_first + 144 == 1920 && n.write_blocks == 176);
+	CHECK(n.write_first + n.write_blocks == n.blocks - 96);
+	n = fit(0x98, 0xC2, 1024, 0, 272, 176);
+	CHECK(n.blocks == 1024 && n.write_first == 752 && n.write_first + 144 == 896 && n.write_blocks == 176);
+	CHECK(n.write_first + n.write_blocks == n.blocks - 96);
+	n = fit(SPI_NAND_MFR_GIGADEVICE, 0xD2, 1024, 0, 128, 32);	// 2 Gbit GigaDevice
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(SPI_NAND_MFR_HEYANGTEK, 0x52, 1024, 0, 128, 32);	// 2 Gbit HeYangTek
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(SPI_NAND_MFR_HEYANGTEK, 0x21, 1024, 0, 128, 32);	// 1 Gbit HeYangTek
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	n = fit(0x98, 0xCD, 1024, 0, 128, 32);	// 4 KB-page part: not placed by the table, the board's size
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	n = fit(0xEF, 0xAA, 1024, 0, 128, 32);	// unknown: the declared size, inside it
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	n = fit(0xEF, 0xAA, 64, 0, 128, 32);	// window taller than the chip: read only, not at block 0
+	CHECK(n.blocks == 64 && n.write_blocks == 0);
+	n = fit(0x98, 0xC2, 1024, 0, 16, 32);	// window from the top running past the end: read only
+	CHECK(n.write_first == 1008 && n.write_blocks == 0);
+	n = fit(0x98, 0xEB, 2048, 1920, 0, 32);	// a fixed window stays where the board put it
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(0x98, 0xC2, 2048, 1920, 0, 32);	// a fixed window past a smaller part's end: read only
+	CHECK(n.blocks == 1024 && n.write_first == 1920 && n.write_blocks == 0);
+}
+
 static void test_read(void)
 {
 	chip_reset();
@@ -407,11 +455,14 @@ static void test_program(void)
 	CHECK(chip.config == 0x10 && chip.lock == 0x38);
 
 	// Erase, then a page from an empty buffer: the chunks where they belong, 0xFF elsewhere; locked again after
+	sleeps = 0;
 	CHECK(spi_nand_erase(&n, 2) == SPI_NAND_DONE && chip.erases == 1 && chip.lock == 0x38);
+	CHECK(sleeps > 0);	// an erase leaves the CPU to the other tasks; a program is too short to
+	sleeps = 0;
 	const uint8_t data[5] = { 1, 2, 3, 4, 5 }, meta[3] = { 0xA1, 0xA2, 0xA3 };
 	spi_nand_chunk_t c[2] = { { 10, sizeof(data), data }, { PAGE + 2, sizeof(meta), meta } };
 	uint32_t page = 2 * PPB;
-	CHECK(spi_nand_program(&n, page, SPI_NAND_NO_PAGE, c, 2) == SPI_NAND_DONE);
+	CHECK(spi_nand_program(&n, page, SPI_NAND_NO_PAGE, c, 2) == SPI_NAND_DONE && sleeps == 0);
 	CHECK(chip.lock == 0x38 && (chip.status & SPI_NAND_STATUS_WEL) == 0);
 	CHECK(memcmp(&chip.array[page][10], data, sizeof(data)) == 0 && chip.array[page][9] == 0xFF &&
 	      chip.array[page][15] == 0xFF && memcmp(&chip.array[page][PAGE + 2], meta, sizeof(meta)) == 0 &&
@@ -532,14 +583,45 @@ static void test_blocks_of(void)
 	CHECK(spi_nand_blocks_of(0x98, 0xC2) == 1024);
 	CHECK(spi_nand_blocks_of(0x98, 0xCB) == 2048 && spi_nand_blocks_of(0x98, 0xEB) == 2048);
 	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_GIGADEVICE, 0xD1) == 1024);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_HEYANGTEK, 0x21) == 1024);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_HEYANGTEK, 0x52) == 2048);
+	CHECK(spi_nand_blocks_of(0x98, 0xCD) == 0 && spi_nand_blocks_of(0x98, 0xED) == 0);	// 4 KB pages
 	CHECK(spi_nand_blocks_of(0x98, 0x00) == 0 && spi_nand_blocks_of(0xEF, 0xC2) == 0);
+}
+
+// Two disjoint write ranges with a gap between: writes and erases succeed in both, and are refused in the gap and
+// outside
+static void test_two_ranges(void)
+{
+	chip_reset();
+	spi_nand_t n = writable(1, 2);
+	n.write2_first = 5;
+	n.write2_blocks = 2;
+	CHECK(spi_nand_probe(&n));
+	uint8_t d[8] = { 1, 2, 3, 4, 5, 6, 7, 8 }, out[8];
+	spi_nand_chunk_t c = { 0, sizeof(d), d };
+	CHECK(spi_nand_erase(&n, 1) == SPI_NAND_DONE);
+	CHECK(spi_nand_program(&n, 1u * PPB, SPI_NAND_NO_PAGE, &c, 1) == SPI_NAND_DONE);
+	CHECK(spi_nand_erase(&n, 6) == SPI_NAND_DONE);
+	CHECK(spi_nand_program(&n, 6u * PPB, SPI_NAND_NO_PAGE, &c, 1) == SPI_NAND_DONE);
+	CHECK(spi_nand_read_page(&n, 1u * PPB, 0, out, sizeof(out)) && memcmp(out, d, sizeof(d)) == 0);
+	CHECK(spi_nand_read_page(&n, 6u * PPB, 0, out, sizeof(out)) && memcmp(out, d, sizeof(d)) == 0);
+	// Gap (blocks 3, 4) and outside (0, 7) are refused
+	static const uint32_t bad[] = { 0, 3, 4, 7 };
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		CHECK(spi_nand_erase(&n, bad[i]) == SPI_NAND_ERROR);
+		CHECK(spi_nand_program(&n, bad[i] * PPB, SPI_NAND_NO_PAGE, &c, 1) == SPI_NAND_ERROR);
+	}
+	CHECK(chip.programs == 2 && chip.erases == 2 && chip.violations == 0);
 }
 
 int main(void)
 {
 	test_lock_keep();
 	test_blocks_of();
+	test_two_ranges();
 	test_probe();
+	test_fit();
 	test_read();
 	test_ecc();
 	test_gigadevice();

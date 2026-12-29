@@ -166,6 +166,7 @@ void db25d_main_tone(uint16_t hz, uint8_t gain) { rf.main.ops->tone(rf.main.chip
 bool db25d_main_tone_on(void) { return rf.main.ops->tone_on(rf.main.chip); }
 void db25d_main_tone_key(bool down) { rf.main.ops->tone_key(rf.main.chip, down); }
 void db25d_main_dtmf(uint16_t low_hz, uint16_t high_hz) { rf.main.ops->dtmf(rf.main.chip, low_hz, high_hz); }
+void db25d_main_mic_off(bool off) { rf.main.ops->mic_off(rf.main.chip, off); }
 void db25d_main_dmr_enter(uint8_t af_gain) { rf.main.ops->dmr_enter(rf.main.chip, af_gain); }
 void db25d_main_dmr_leave(void) { rf.main.ops->dmr_leave(rf.main.chip); }
 

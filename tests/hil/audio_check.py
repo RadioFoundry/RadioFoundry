@@ -673,6 +673,68 @@ def check_sweep(x, fs, lo, hi, ms, off_db=-30.0, max_broken=0.05, min_snr_db=30.
     return r
 
 
+SPEECH_BANDS = np.geomspace(250.0, 3500.0, 13)   # 12 bands over the radio's voice band
+SPEECH_FRAME_S = 0.02
+SPEECH_MATCH = 0.5      # both correlations: the countdown through a speaker 0.6-0.8, its frames out of order 0.2
+
+
+def _speech_features(x, fs):
+    """Per 20 ms frame: the level (dB) and the spectrum's shape (12 band levels less their mean), at 8 kHz"""
+    if fs == 16000:
+        x = np.convolve(x, [0.25, 0.5, 0.25], "same")[::2]
+    elif fs != 8000:
+        raise ValueError(f"speech match wants 8 or 16 kHz, not {fs}")
+    n = len(x) // 160
+    p = np.abs(np.fft.rfft(x[:n * 160].reshape(n, 160) * np.hanning(160), 256)) ** 2
+    hz = np.fft.rfftfreq(256, 1 / 8000)
+    bands = np.stack([p[:, (hz >= a) & (hz < b)].sum(1) for a, b in zip(SPEECH_BANDS[:-1], SPEECH_BANDS[1:])], 1)
+    lb = 10 * np.log10(bands + 1e-12)
+    return 10 * np.log10(bands.sum(1) + 1e-12), lb - lb.mean(1, keepdims=True)
+
+
+def _r(a, b):
+    a = a - a.mean()
+    b = b - b.mean()
+    return float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-12))
+
+
+@dataclass
+class SpeechMatch:
+    start_s: float      # where the reference starts in the recording
+    envelope: float     # correlation of the 20 ms levels: the syllables at the reference's times
+    spectrum: float     # correlation of the spectral shapes over the reference's speech: the same sounds
+    level_db: float     # the play's loud 10 % over the recording's quiet 10 %
+
+    @property
+    def ok(self):
+        return self.envelope >= SPEECH_MATCH and self.spectrum >= SPEECH_MATCH
+
+    def __str__(self):
+        return (f"at {self.start_s:.2f} s: envelope r {self.envelope:.2f}, spectrum r {self.spectrum:.2f}, "
+                f"{self.level_db:.1f} dB over the room")
+
+
+def match_speech(x, fs, ref, ref_fs, start_s, end_s):
+    """Find the reference speech (ref, a decode of what was sent) starting between start_s and end_s of a speaker
+    recording x, where its 20 ms levels match best, and score it there (SpeechMatch). Garbled or misordered voice
+    frames keep a speech-like level and spectrum but neither at the reference's times, so both scores fall; a
+    vocoder's decode and a room's coloring leave them high. None when the recording ends before the reference does."""
+    env, shape = _speech_features(x, fs)
+    renv, rshape = _speech_features(ref, ref_fs)
+    n = len(renv)
+    lo = max(0, int(start_s / SPEECH_FRAME_S))
+    hi = min(len(env) - n, int(end_s / SPEECH_FRAME_S))
+    if hi < lo:
+        return None
+    k = max(range(lo, hi + 1), key=lambda j: _r(env[j:j + n], renv))
+    speech = renv > renv.max() - 25.0
+    # less each band's mean over the speech: a speaker's and a room's fixed response, not what was said
+    heard = shape[k:k + n][speech]
+    sent = rshape[speech]
+    return SpeechMatch(k * SPEECH_FRAME_S, _r(env[k:k + n], renv), _r(heard - heard.mean(0), sent - sent.mean(0)),
+                       float(np.percentile(env[k:k + n], 90) - np.percentile(env, 10)))
+
+
 if __name__ == "__main__":      # by hand: audio_check.py FILE.wav BEEP|sweep|HZ:MS,...
     import sys
     pats = beep_patterns()

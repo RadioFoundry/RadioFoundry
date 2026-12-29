@@ -61,6 +61,7 @@ static bool have_last;
 static ambe_voice_stats_t stats;
 static ambe_voice_mixer_t mixer;
 static ambe_voice_mic_gate_t mic_gate;
+static bool cb_gate_fresh;		// the gate is not asked yet in this transmission (audio callback)
 static bool cb_mixing;
 // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
 // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
@@ -98,6 +99,12 @@ static uint8_t test_blocks;
 static uint8_t tx_prev[VOCODER_BITS];	// the transmission's previous frame (tx_repeats)
 static bool tx_have_prev;
 static uint32_t enc_opts = VOCODER_OPT_DEFAULT;	// ambeVoiceSetEncodeOptions: any task
+#if CONFIG_NET_USRP
+static bool host_audio;				// ambeVoiceHostAudio: any task
+#define HOST_AUDIO()	LOAD(host_audio)
+#else
+#define HOST_AUDIO()	false	// only USRP supplies host audio
+#endif
 static uint32_t cb_enc_opts;		// what the vocoder was last given (audio callback)
 static bool cb_enc_opts_set;		// cb_enc_opts is valid
 
@@ -525,6 +532,7 @@ static void tx_block(const int16_t *mic)
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		tx_have_prev = false;
 		test_blocks = 0;
+		cb_gate_fresh = true;
 #if CONFIG_SIG_TONES
 		tone_active = tone_mute = false;	// the request below may be for this transmission
 #endif
@@ -550,7 +558,11 @@ static void tx_block(const int16_t *mic)
 	mic_stats(mic);	// the board's samples, before the gain scaling
 	// Options change only between frames, in this task, so both halves of a frame see the same ones. A tone is sent
 	// as a tone frame, and the noise reduction (which would take a steady tone for noise) is off for it
+	const bool host = HOST_AUDIO();	// once a frame: options and gain from the same source
 	uint32_t opts = LOAD(enc_opts);
+	if (host) {
+		opts = 0;
+	}
 #if CONFIG_SIG_TONES
 	if (tone_active) {
 		opts = (opts | VOCODER_OPT_TONE_FRAMES) & ~VOCODER_OPT_NOISE_REDUCTION;
@@ -570,13 +582,18 @@ static void tx_block(const int16_t *mic)
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
 	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
-	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
-	bool replaced = LOAD(test_signal);
+	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either. Nor a host's audio
+	// (ambeVoiceHostAudio): the speaker isn't in it, and it goes out as sent
+	bool replaced = LOAD(test_signal) || host;
 #if CONFIG_SIG_TONES
 	replaced = replaced || tone_active || tone_mute;
 #endif
 	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
-	if (!replaced && gate != NULL && gate()) {
+	bool tx_start = cb_gate_fresh && !replaced;
+	if (tx_start) {
+		cb_gate_fresh = false;
+	}
+	if (!replaced && gate != NULL && gate(tx_start)) {
 		memset(scaled, 0, sizeof(scaled));
 		mic = scaled;
 		stats.tx_mic_muted++;
@@ -587,6 +604,9 @@ static void tx_block(const int16_t *mic)
 	}
 	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
 	uint16_t g = LOAD(mic_gain_q8);
+	if (host) {
+		g = MICLIMIT_UNITY;	// a host's audio is at line level already: the gain is the microphone's
+	}
 	if (g != MICLIMIT_UNITY) {
 		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
@@ -678,6 +698,13 @@ void ambeVoiceSetEncodeOptions(uint32_t opts)
 {
 	STORE(enc_opts, opts);
 }
+
+#if CONFIG_NET_USRP
+void ambeVoiceHostAudio(bool on)
+{
+	STORE(host_audio, on);
+}
+#endif
 
 uint32_t ambeVoiceEncodeOptions(void)
 {

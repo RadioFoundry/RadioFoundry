@@ -25,6 +25,16 @@ typedef struct {
 	// over rx_lo_hz..rx_hi_hz): receive integrates them with a leak near this corner, in Hz, and tracks the level
 	// (rx_counts_per_khz is not used). Taken only where board.mk says BOARD_SLOPE_TAP := y (hal_traits.h)
 	uint16_t rx_slope_hz;
+	// A flat tap behind a first-order high-pass (an audio stage's coupling capacitor), its corner in Hz; 0 none.
+	// Receive undoes it (the samples plus their leaky sum), so the low end comes back flat in level and delay down to
+	// the undo's own corner (about 5 Hz): a 4-level run sags through a high-pass far less than its phase smears the
+	// symbols near it. rx_lo_hz is the band's edge after the undo. Not with rx_slope_hz
+	uint16_t rx_hp_hz;
+	// The path's equalizer (NULL: flat): rx_eq_n taps (AIR_SOFTMODEM_EQ_MAX at most) at rx_rate_hz, Q14, the board's
+	// measured inverse of its receive path, 1 at 1 kHz; tap rx_eq_at is time 0. A path that loses the top of the band
+	// smears each symbol into the next; rx_hi_hz is the band's edge with it
+	const int16_t *rx_eq;
+	uint8_t rx_eq_n, rx_eq_at;
 	bool (*rx_start)(void);
 	// Up to max samples (frames x rx_channels) received since the last call; the board buffers 60 ms or more
 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);
@@ -46,6 +56,9 @@ typedef struct {
 	const int16_t *tx_lf;
 	uint8_t tx_lf_n, tx_lf_at;
 	uint16_t tx_lf_rate;
+	// A slow first-order high-pass corner of the path in 0.1 Hz (0: none), undone by a leaky integrator on the symbol
+	// levels; the leak (tx_hp_hold_dhz, below the corner) bounds a long run's growth. At most a tenth of the symbol rate
+	uint16_t tx_hp_dhz, tx_hp_hold_dhz;
 	// How long after tx_start the path's deviation takes to come up to full (a coupling network settling after the
 	// key-up switched the input in): the tap sends the profile's idle symbols that long before the first queued one,
 	// so a header is not lost to the ramp. 0: none

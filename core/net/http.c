@@ -490,7 +490,7 @@ static void dispatch(int c)
 	if (query != NULL) {
 		*query++ = '\0';
 	}
-	// The static files, gzip compressed with CONFIG_NET_HTTP_GZIP: sent so whatever the request's Accept-Encoding
+	// The static files, gzip compressed: sent so whatever the request's Accept-Encoding
 	// (without one any coding is acceptable, RFC 9110 12.5.3; every browser takes gzip; curl needs --compressed)
 	for (int i = 0; i < HTTP_ASSET_COUNT; i++) {
 		if (strcmp(path, http_assets[i].path) == 0) {
@@ -1007,7 +1007,7 @@ void http_poll(uint32_t now_ms)
 
 void http_view(dl_text_t *t)
 {
-	dl_text(t, "http.requests=%u\nhttp.ok=%u\nhttp.not_found=%u\nhttp.bad=%u\nhttp.busy_waits=%u\n",
+	dl_text(t, "http.\1requests=%u\nok=%u\nnot_found=%u\nbad=%u\nbusy_waits=%u\n",
 		(unsigned)st.requests, (unsigned)st.ok, (unsigned)st.not_found, (unsigned)st.bad, (unsigned)st.busy_waits);
 #if CONFIG_NET_WEBCTL
 	webctl_view(t);

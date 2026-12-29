@@ -36,6 +36,7 @@
 #define R_INT_FLAGS	0x82
 #define R_INT_CLEAR	0x83
 #define R_VOICE_ABN	0x98
+#define P2_BURST_F	0x29	// page 2, not a register: voice burst F's embedded field, 4 bytes
 
 // 0x40
 #define L2_PASSIVE	0xC3	// TX + RX enabled, timing follows received bursts
@@ -77,6 +78,14 @@
 #define OUT_OF_STEP_US		22000u
 #endif
 #define OUT_OF_STEP_RESYNC	2	// consecutive out-of-step reports before the receiver is restarted
+#define BLANK_RESYNC		6	// voice reports without a number or sync after a header before a restart (a superframe)
+#define BLANK_OFF		0xFFu
+// A report this late is off the chip's normal 3-5 ms: its slot timing is off the sender's, and the TC read at the tick
+// names the wrong slot from 9 ms on (gotchas 1.5). Lower than OUT_OF_STEP_US, which only bounds a report's own slot
+#ifndef RESYNC_US
+#define RESYNC_US		8000u
+#endif
+#define ECHO_US			2000u	// a report this soon after the tick can be the last slot's again (rx_report)
 #define VOICE_DEDUP_US		45000u	// the same burst reported again
 #define VOICE_DEDUP_BOTH_US	28000u	// any two voice bursts
 #define PA_MIN_ON_US		20000u
@@ -86,6 +95,7 @@
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
+#define RX_IDLE_HEARD_TICKS	40u	// ... put off while the chip reports anything, at most this long (past a scan probe)
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
 #define CC_MATCH_US		200000u
 #define CC_SET_MATCHES		2u
@@ -126,6 +136,11 @@
 // A carrier is gone only after this long with none: the detector reads quiet between a direct-mode sender's bursts
 // (27.5 ms, 60 ms apart)
 #define CARRIER_HOLD_US		150000u
+// A carrier the detector reads this soon after the channel was set was on already: a transmission joined (a scan stop, a
+// channel change), not a key-up. Its sender is past any lead before its header, so the steady dwell is HUNT_US, not
+// HUNT_STEADY_US: in the wrong family, the long dwell outlasted a scan's probe (700 ms) and the scan never stopped on
+// such a call. The detector reads the new channel about 10 ms after the retune
+#define HUNT_JOIN_US		30000u
 #define CARRIER_LONG_US		1000000u	// a carrier on this long is a long one: t_quiet goes no further back
 #define STEADY_DEFER_US		90000u	// three slots: a sync found takes its first report before the steady restart
 #define ALIGN_TIMEOUT_TICKS	50u	// 1.5 s for a slot to align to
@@ -141,6 +156,7 @@
 #define TR_FIND_TICKS		40u	// reads to find the call's slot in (1.2 s) before the call counts as none
 #define TR_END_MISSES		6u	// reads on the call's slot in a row without a new burst (360 ms): the call is over
 #define TR_LOCK_FRAMES		2	// frames of three with a clean C0 word that make a read a burst while searching
+#define TR_SYNC_ERRORS		4	// bit errors of 48 within which the receive tap holds a voice sync: burst A
 
 enum { TXS_IDLE, TXS_START, TXS_RUN, TXS_ENDING };
 
@@ -178,7 +194,7 @@ static uint8_t r(hrc_t *dev, uint8_t reg)
 
 bool hrc6000_dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 {
-	return dev->chip->dmr_enter(dev, mod2, mod1, mic_gain);
+	return hrc_chip(dev)->dmr_enter(dev, mod2, mod1, mic_gain);
 }
 
 bool hrc6000_dmr_chip_rx_restart(hrc_t *dev, uint8_t rx_ctl)
@@ -375,7 +391,7 @@ static void push_tick(hrc6000_dmr_t *e, int8_t ts)
 static void slc_read(hrc6000_dmr_t *e)
 {
 	uint8_t b[5];
-	if (e->dev->chip->slc_rx_addr == 0 || !hrc_read_burst(e->dev, HRC_PAGE_DATA, e->dev->chip->slc_rx_addr, b, 5) ||
+	if (hrc_chip(e->dev)->slc_rx_addr == 0 || !hrc_read_burst(e->dev, HRC_PAGE_DATA, hrc_chip(e->dev)->slc_rx_addr, b, 5) ||
 	    memcmp(b, e->slc_last, 5) == 0) {
 		return;
 	}
@@ -404,6 +420,13 @@ static void txq_flush(hrc6000_dmr_t *e)
 	e->txq_tail = e->txq_head;
 }
 
+// 0x1F, and the code written there: on a chip that deframes any code, cc_cur follows the code heard without a write
+static void cc_write(hrc6000_dmr_t *e, uint8_t cc)
+{
+	hrc6000_dmr_set_cc(e->dev, cc);
+	e->cc_reg = cc;
+}
+
 static bool cc_any(const hrc6000_dmr_t *e)
 {
 	return e->cc_filter < 0;
@@ -416,7 +439,7 @@ static uint8_t rx_ctl(const hrc6000_dmr_t *e)
 	(void)e;
 	return (uint8_t)(CTL_RX | CTL_CC_ANY);
 #else
-	return (uint8_t)(CTL_RX | (cc_any(e) && e->dev->chip->cc_any_rx ? CTL_CC_ANY : 0u));
+	return (uint8_t)(CTL_RX | (cc_any(e) && hrc_chip(e->dev)->cc_any_rx ? CTL_CC_ANY : 0u));
 #endif
 }
 
@@ -438,7 +461,7 @@ static bool cach_on_air(const hrc6000_dmr_t *e)
 // 0x10 for receive: the channel's, or on a bs_by_mode chip on a direct channel the mode the hunt is in
 static uint8_t rx_mode(const hrc6000_dmr_t *e)
 {
-	return e->dev->chip->dmr_mode(e->cfg.repeater || e->hunt_bs);
+	return hrc_chip(e->dev)->dmr_mode(e->cfg.repeater || e->hunt_bs);
 }
 
 // The channel's 0x10 (on a chip where it differs by channel), and the hunt from the start of a direct mode dwell
@@ -452,18 +475,27 @@ static void carrier_reset(hrc6000_dmr_t *e, uint32_t t)
 	e->hunt_ms = false;
 	e->t_quiet = t;
 	e->t_carrier = t - CARRIER_HOLD_US;
+	e->hunt_joined = false;
+}
+
+// A new channel or frequency, the receiver restarted on it: its carrier is classified afresh, and one on already is a
+// transmission joined
+static void chan_set(hrc6000_dmr_t *e, uint32_t t)
+{
+	e->t_hunt = t;
+	e->hunt_ext = false;
+	carrier_reset(e, t);
+	e->t_chan = t;
+	e->hunt_join_open = true;
 }
 
 static void mode_reset(hrc6000_dmr_t *e)
 {
 	e->hunt_bs = false;
-	e->hunt_ext = false;
 	e->bs_last = false;
-	e->bs_steady = true;
 	e->hunt_tx = false;
-	e->t_hunt = now(e);
-	carrier_reset(e, e->t_hunt);	// a new channel: its carrier is classified afresh
-	if (e->dev->chip->mode_per_channel) {
+	chan_set(e, now(e));
+	if (hrc_chip(e->dev)->mode_per_channel) {
 		w(e->dev, R_MODE, rx_mode(e));
 	}
 }
@@ -472,6 +504,18 @@ static void set_ctl(hrc6000_dmr_t *e, uint8_t ctl)
 {
 	w(e->dev, R_SLOT_CTL, ctl);
 	e->ctl_next = ctl;
+}
+
+// Ticks that no later tick can match as two before (voice_seen) or the one before (the echo rule): a report from
+// before a restart pairs with none after it
+static void seq_forget(hrc6000_dmr_t *e)
+{
+	for (int i = 0; i < 2; i++) {
+		if (e->tick - e->seq_tick[i] < 3u) {	// older, it keeps its age: restarts in a row don't renew it
+			e->seq_tick[i] = e->tick - 3u;
+		}
+	}
+	e->raw_tick = e->tick - 3u;
 }
 
 static void forget_slots(hrc6000_dmr_t *e)
@@ -488,6 +532,85 @@ static void forget_slots(hrc6000_dmr_t *e)
 	e->cach_seen = false;
 }
 
+// An aligned start through a repeater still looking for its slot: the receiver runs on the chip's timing
+static bool tx_waiting(const hrc6000_dmr_t *e)
+{
+	return e->tx_state == TXS_START && e->tx_timing == DMR_TIMING_ALIGNED && rmo(e) && !e->tx_found;
+}
+
+// The color code our bursts carry
+static uint8_t tx_cc(const hrc6000_dmr_t *e)
+{
+	return e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur;
+}
+
+// An over through a repeater, from its first burst on (not a wake-up, which has its own timing)
+static bool rpt_over(const hrc6000_dmr_t *e)
+{
+	return e->cfg.repeater && e->tx_timing == DMR_TIMING_ALIGNED && (e->tx_state == TXS_RUN || e->tx_state == TXS_ENDING);
+}
+
+// A restart at the next timeslot interrupt. One already pending keeps its reason (a requested one, or the color code
+// follow that rewrote 0x1F): a later ask in the same slot only asks for what that restart does anyway
+static void restart_ask(hrc6000_dmr_t *e, uint8_t why)
+{
+	if (!e->restart_pending) {
+		e->restart_why = why;
+	}
+	e->restart_pending = true;
+}
+
+static bool p2_read(hrc6000_dmr_t *e, uint8_t reg, uint8_t *buf, uint8_t n);
+static bool lc_in_reception(const hrc6000_dmr_t *e);
+
+// No tap to say whose LC page 2 holds (the HR_C5000's tick reads give the slot's own): the voice count alone
+static bool tap_none(const hrc6000_dmr_t *e)
+{
+	return hrc_voice_at_ticks(e->dev) || hrc_chip(e->dev)->tap_addr[0] == 0u;
+}
+
+// The LC looked for afresh: a new look, or a call cut by a restart
+static void tap_look(hrc6000_dmr_t *e)
+{
+	dmr_emb_rx_forget(&e->tr_emb);
+	e->tap_seen = false;
+	e->tap_two = false;
+	e->p2_tap_ok = tap_none(e);
+	e->lc_given = false;
+	e->look_ts = 0;
+	e->lc_kept = false;
+	e->f_crc_bad = false;
+	e->f_whole = false;
+}
+
+// What the reports up to now said: a restart, or a hold after our transmission, starts afresh
+static void runs_clear(hrc6000_dmr_t *e)
+{
+	e->report_valid = false;
+	e->voice_valid = false;
+	e->out_of_step_run = 0;
+	e->restart_pending = false;
+	for (int i = 0; i < 2; i++) {
+		e->blank_run[i] = BLANK_OFF;	// no lost sync restart until the next header
+		e->vs[i].active &= e->vs[i].next != HRC6000_INDEX_UNKNOWN;	// nor voice from one whose reports were dropped
+	}
+}
+
+// Voice on this slot phase within a reception's gap: taken (not only a header), or only its numbers reported
+static bool voice_lately(const hrc6000_dmr_t *e, uint8_t ph)
+{
+	return (e->vs[ph].last != HRC6000_INDEX_UNKNOWN && e->tick - e->vs[ph].tick <= RX_LOST_TICKS) ||
+	       (e->seq_moves[ph] && e->tick - e->seq_tick[ph] <= RX_LOST_TICKS);
+}
+
+// The slot numbers were forgotten: in direct mode without TS1 / TS2 sync the next call heard is slot 1 again, whichever it
+// was before. With voice on both slots, a wrong caller would cost more than an LC refused (the tick reads don't tell)
+static void slot_lc_turned(hrc6000_dmr_t *e)
+{
+	e->slot_lc_moved |= !hrc_voice_at_ticks(e->dev) && !rmo(e) && e->last_rx_sync != DMR_SYNC_TS1 &&
+			    e->last_rx_sync != DMR_SYNC_TS2 && !(voice_lately(e, 0) && voice_lately(e, 1));
+}
+
 static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 {
 	if (why < HRC6000_RS_COUNT) {
@@ -496,22 +619,48 @@ static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 	hrc6000_dmr_chip_rx_restart(e->dev, rx_ctl(e));
 	e->ctl_next = rx_ctl(e);
 	forget_slots(e);
+	seq_forget(e);
 	e->held[0].valid = false;	// the timing they were heard in is gone
 	e->held[1].valid = false;
+	// A superframe kept open on the old timing's slot takes the stale reports there, a tick before the call's own
+	// bursts, which then drop as repeats
+	e->vs[0].active = false;
+	e->vs[1].active = false;
+	// The core ends the call and opens it again from its embedded LC, or the next talker's: the tap says whose, or
+	// page 2 once it changes. With no tap to say, only the count from here. A call joined late and not named yet keeps
+	// its look: page 2 may hold its LC already. Out of a reception, the next burst starts one, and its look
+	if (lc_in_reception(e) && (e->lc_given || e->look_ts == 3u || tap_none(e))) {
+		uint8_t lc[DMR_LC_BYTES];
+		e->cap_pending = !p2_read(e, 0x00, lc, sizeof(lc));
+		if (!e->cap_pending) {
+			memcpy(e->stale_lc, lc, sizeof(e->stale_lc));
+		}
+		tap_look(e);
+		e->look_ts = 3u;
+		if (e->p2_tap_ok) {
+			e->voice_since_start = 0;
+		}
+	}
+	slot_lc_turned(e);
 	e->rx_any = false;
 	e->rx_tick = e->tick;
-	e->report_valid = false;
-	e->voice_valid = false;
-	e->out_of_step_run = 0;
-	e->restart_pending = false;
+	runs_clear(e);
 	e->tx_hold = false;
+	// Every restart starts a new quiet period with its own idle restart, as the HR_C7000 driver's stale count does. The
+	// chip can keep timing from a search and report nothing of a carrier that starts later: with the old period's
+	// restart spent, it stayed deaf to an outbound for seconds (bench, after a channel change). The idle and lost
+	// restarts are the period's own (their callers set idle_restarted again); a hunt dwell restarts on its own schedule
+	if (why != HRC6000_RS_COUNT) {
+		e->idle_restarted = false;
+	}
 	e->st.rx_restarts++;
 }
 
 // The end of a direct transmission (modem-hrc6000.md 6.6): receive on in passive timing for the next slot, without
 // the restart. An answer that starts as our last burst ends (on the SDR bench, an MS simulator's link ACK to our
 // confirmed data) came while a restart had the chip search for the sync again, and was missed on most tries. The
-// software state is reset as at a restart. Nothing taken in that slot: the restart once its report is no longer due
+// report state and slot numbers are reset as at a restart; superframes and the LC look stay, but not
+// a superframe whose reports were dropped. Nothing taken in that slot: the restart once its report is no longer due
 // (HOLD_REPORT_US after the tick that ends it, from the poll; a restart at the tick lost that report), in time for an
 // answer a slot later off our timing, which the held timing did not decode (late class 0 reports only)
 static void tx_hold(hrc6000_dmr_t *e)
@@ -519,14 +668,12 @@ static void tx_hold(hrc6000_dmr_t *e)
 	w(e->dev, R_L2_CTL, L2_PASSIVE);	// passive timing from our active one
 	set_ctl(e, rx_ctl(e));
 	forget_slots(e);
+	slot_lc_turned(e);
 	e->held[0].valid = false;
 	e->held[1].valid = false;
 	e->rx_any = false;
 	e->rx_tick = e->tick;
-	e->report_valid = false;
-	e->voice_valid = false;
-	e->out_of_step_run = 0;
-	e->restart_pending = false;
+	runs_clear(e);
 	e->tx_hold = true;
 	e->hold_due = false;
 	e->st.rx_holds++;
@@ -572,7 +719,7 @@ static void setup_burst(hrc6000_dmr_t *e, const dmr_tx_burst_t *b)
 	}
 
 	// CRC_MCU_Control only for bursts that carry their own CRC; voice and idle never (gotchas 5.1)
-	bool mcu_crc = !voice && kind != DMR_BURST_IDLE && b->host_crc && e->dev->chip->mcu_crc;
+	bool mcu_crc = !voice && kind != DMR_BURST_IDLE && b->host_crc && hrc_chip(e->dev)->mcu_crc;
 	// A transmission aligned to a repeater that listens between its bursts (tx_listen) holds the timing it started
 	// with: in passive timing the chip followed the outbound it heard in the listened slots and stepped its own bursts
 	// every few seconds (104 us on the HR_C5000, about 63 us on the HR_C6000), away from the repeater's grid, and the
@@ -603,12 +750,16 @@ static void setup_burst(hrc6000_dmr_t *e, const dmr_tx_burst_t *b)
 		if (!b->host_crc && (kind == DMR_BURST_VOICE_LC_HEADER || kind == DMR_BURST_TERMINATOR_LC) && len > 9) {
 			len = 9;	// the chip computes the RS(12,9) parity
 		}
-		uint8_t chip_crc = e->dev->chip->crc_len(kind);
+		uint8_t chip_crc = hrc_chip(e->dev)->crc_len(kind);
 		if (chip_crc != 0) {
 			size = chip_crc;	// the HR_C5000 appends the CRC to these 80 bits itself (gotchas 5.2)
 			len = len < size ? len : size;
 		}
 		write_page2(e, 0x00, b->payload, len, size);
+		uint8_t f[4];
+		if (dmrFecPrivacyFieldOfHeader(kind, b->payload, b->len, f)) {
+			write_page2(e, P2_BURST_F, f, sizeof(f), sizeof(f));
+		}
 		if (kind == DMR_BURST_TERMINATOR_LC) {
 			uint8_t frame[DMR_VOICE_BYTES];
 			memcpy(frame, ambe_silence, sizeof(frame));
@@ -616,7 +767,7 @@ static void setup_burst(hrc6000_dmr_t *e, const dmr_tx_burst_t *b)
 		}
 	}
 	w(e->dev, R_SLOT_CTL, CTL_TX);
-	w(e->dev, R_TX_TYPE, (uint8_t)(hrc6000_dmr_reg50(kind, idx) | (voice ? e->dev->chip->voice_lcss(idx) : 0u)));
+	w(e->dev, R_TX_TYPE, (uint8_t)(hrc6000_dmr_reg50(kind, idx) | (voice ? hrc_chip(e->dev)->voice_lcss(idx) : 0u)));
 	e->ctl_next = CTL_TX;
 
 	e->last_kind = kind;
@@ -640,7 +791,7 @@ static void tx_finish(hrc6000_dmr_t *e)
 		hrc6000_dmr_set_sync(e->dev, DMR_SYNC_MS);
 		e->sync_cur = DMR_SYNC_MS;
 	}
-	hrc6000_dmr_set_cc(e->dev, e->cc_cur);
+	cc_write(e, e->cc_cur);
 	bool keep_timing = e->tx_timing != DMR_TIMING_OWN && rmo(e) && e->tx_any_setup;
 	e->reg40 = L2_PASSIVE;
 	if (keep_timing) {
@@ -652,11 +803,11 @@ static void tx_finish(hrc6000_dmr_t *e)
 		// color code or frequency change) goes first: the hold would drop it
 		tx_hold(e);
 	} else {
-		do_restart(e, HRC6000_RS_TX_END);
+		do_restart(e, e->restart_pending ? e->restart_why : HRC6000_RS_TX_END);
 	}
 	txq_flush(e);
-	if (e->dev->chip->tx_end != NULL) {
-		e->dev->chip->tx_end(e->dev);
+	if (hrc_chip(e->dev)->tx_end != NULL) {
+		hrc_chip(e->dev)->tx_end(e->dev);
 	}
 	e->tx_state = TXS_IDLE;
 	e->tx_listen = false;
@@ -731,7 +882,7 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 #define TAP_READ_LEN	12u	// the field (6) and as many voice bytes
 static void rc_tap_read(hrc6000_dmr_t *e)
 {
-	const hrc_chip_t *chip = e->dev->chip;
+	const hrc_chip_t *chip = hrc_chip(e->dev);
 	bool reported = e->st.rc_reports != e->tap_reports;
 	e->tap_reports = e->st.rc_reports;
 	if (e->cc_filter < 0) {
@@ -769,11 +920,32 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 	}
 }
 
+// One more tick of an aligned start's wait: refused once it found no slot in ALIGN_TIMEOUT_TICKS
+static bool tx_wait_over(hrc6000_dmr_t *e)
+{
+	if (++e->tx_wait <= ALIGN_TIMEOUT_TICKS) {
+		return false;
+	}
+	e->st.tx_rejected++;
+	push(e, DMR_EV_TX_REJECTED, e->tx_ts, 1);	// arg 1: no slot timing to align to
+	tx_finish(e);
+	return true;
+}
+
 static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 {
 	uint8_t next_phase = (uint8_t)((e->tick + 1u) & 1u);
 	switch (e->tx_state) {
 	case TXS_START: {
+		if (e->tx_abort_req) {
+			tx_finish(e);
+			return;
+		}
+		if (e->restart_pending && tx_waiting(e)) {
+			do_restart(e, e->restart_why);	// out of step (rx_report): the slots heard were the noise's
+			(void)tx_wait_over(e);		// a sender out of step at every tick still ends in the refusal
+			return;
+		}
 		bool go;
 		if (e->tx_timing == DMR_TIMING_ALIGNED) {
 			go = e->phase_ts[next_phase] != 0 && e->phase_ts[next_phase] == e->tx_ts;
@@ -789,10 +961,6 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 		} else {
 			go = true;	// own timing just started, or the timing we have: the next slot is ours
 		}
-		if (e->tx_abort_req) {
-			tx_finish(e);
-			return;
-		}
 		if (!go) {
 			// Nothing heard while waiting for a repeater's slot: after the restart that ends our wake-up, the HR_C5000
 			// at times hears nothing of the outbound that follows (no interrupts, 0x52 frozen) until the next restart,
@@ -805,10 +973,7 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 				e->tx_wait++;
 				return;
 			}
-			if (++e->tx_wait > ALIGN_TIMEOUT_TICKS) {
-				e->st.tx_rejected++;
-				push(e, DMR_EV_TX_REJECTED, e->tx_ts, 1);	// arg 1: no slot timing to align to
-				tx_finish(e);
+			if (tx_wait_over(e)) {
 				return;
 			}
 			set_ctl(e, rx_ctl(e));	// keep listening while waiting for our slot
@@ -818,7 +983,8 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 		if (e->tx_ts <= 0) {
 			e->tx_ts = e->phase_ts[next_phase];
 		}
-		hrc6000_dmr_set_cc(e->dev, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
+		// Our bursts' code: cc_reg keeps the receive code, which tx_finish writes back
+		hrc6000_dmr_set_cc(e->dev, tx_cc(e));
 		e->tx_state = TXS_RUN;
 		tx_slot(e);
 		return;
@@ -854,6 +1020,12 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 
 // --- Engine: receive ---
 
+// Voice read at the ticks: a call's reads are running
+static bool tr_on(const hrc6000_dmr_t *e)
+{
+	return hrc_voice_at_ticks(e->dev) && e->tr_active;
+}
+
 // Voice read at the ticks: may a search lock the call on phase ph? On a repeater channel only once the TC names it
 // the channel's slot: taken with no slot number, the other slot's call could start ours (issue 279)
 static bool tr_slot_ok(const hrc6000_dmr_t *e, uint8_t ph)
@@ -876,7 +1048,7 @@ static void track_tc(hrc6000_dmr_t *e)
 	// The same CACH's AT bit (bit 3): kept for the slot its TC names, for the slot ticks (DMR_TICK_AT_*)
 	e->at_tick[heard - 1] = e->tick;
 	e->at_busy[heard - 1] = ((r52 >> 3) & 1u) != 0;
-	if (!HRC6000_DMR_TC_IS_SLOT_NOW && !e->dev->chip->tc_last_rx) {
+	if (!HRC6000_DMR_TC_IS_SLOT_NOW && !hrc_chip(e->dev)->tc_last_rx) {
 		heard = (int8_t)(3 - heard);	// it was the slot that ended: the one starting is the other
 	}
 	// The HR_C5000 (tc_last_rx): bit 2 is 1 after a TS1 burst, so 1 = TS2 starting (on air through a duplex hotspot,
@@ -925,16 +1097,15 @@ static void cc_follow(hrc6000_dmr_t *e, uint8_t cc, uint32_t t)
 	e->t_cc = t;
 	if (e->cc_matches >= CC_SET_MATCHES && cc != e->cc_cur) {
 		e->cc_cur = cc;
-		if (e->dev->chip->cc_any_rx) {
+		if (hrc_chip(e->dev)->cc_any_rx) {
 			// The chip deframes any color code (rx_ctl): only note it, for our next transmission. A restart here
 			// lost the first call after a color code change, its headers and often all of its voice
 			return;
 		}
-		hrc6000_dmr_set_cc(e->dev, cc);
-		e->restart_pending = true;	// at the next timeslot interrupt: no busy wait here (gotchas 1.7)
-		e->restart_why = HRC6000_RS_CC;
+		cc_write(e, cc);
+		restart_ask(e, HRC6000_RS_CC);	// at the next timeslot interrupt: no busy wait here (gotchas 1.7)
 	}
-	if (e->cc_matches >= CC_HOLD_MATCHES && !e->dev->chip->cc_any_rx) {
+	if (e->cc_matches >= CC_HOLD_MATCHES && !hrc_chip(e->dev)->cc_any_rx) {
 		e->cc_held = true;
 		e->cc_hold_tick = e->tick;
 	}
@@ -947,7 +1118,7 @@ static void cc_follow(hrc6000_dmr_t *e, uint8_t cc, uint32_t t)
 // taken: a call in 0x1F's code is never left for a code read in its empty slot
 static void cc_tick_follow(hrc6000_dmr_t *e, uint8_t ph)
 {
-	if (!cc_any(e) || e->dev->chip->cc_any_rx || e->cc_held || e->tx_state != TXS_IDLE || e->restart_pending ||
+	if (!cc_any(e) || hrc_chip(e->dev)->cc_any_rx || e->cc_held || e->tx_state != TXS_IDLE || e->restart_pending ||
 	    e->tick - e->rx_tick < CC_TICK_QUIET) {
 		e->cc_tick_n[ph] = 0;
 		return;
@@ -963,9 +1134,8 @@ static void cc_tick_follow(hrc6000_dmr_t *e, uint8_t ph)
 	}
 	e->cc_tick_n[0] = e->cc_tick_n[1] = 0;
 	e->cc_cur = cc;
-	hrc6000_dmr_set_cc(e->dev, cc);
-	e->restart_pending = true;	// later in this timeslot interrupt (the idle branch), after the 0x1F write
-	e->restart_why = HRC6000_RS_CC;
+	cc_write(e, cc);
+	restart_ask(e, HRC6000_RS_CC);	// later in this timeslot interrupt (the idle branch), after the 0x1F write
 }
 
 // Raw evidence for the bench, before anything is dropped: status class and type, sync type, report timing
@@ -1001,60 +1171,6 @@ static void note_report(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dm
 		e->t_voice = t;
 		e->voice_valid = true;
 	}
-}
-
-// A voice burst's checksum (Fletcher-16): a stale report reads the voice taken last again
-static uint16_t voice_sum(const uint8_t *v)
-{
-	uint16_t a = 0, b = 0;
-	for (int i = 0; i < DMR_VOICE_BYTES; i++) {
-		a = (uint16_t)((a + v[i]) % 255u);
-		b = (uint16_t)((b + a) % 255u);
-	}
-	return (uint16_t)((b << 8) | a);
-}
-
-// The number of a class 0 voice report in a superframe in progress on its slot (modem-hrc6000.md 5.2). The chip's
-// number is not always the burst's: on the bench about one call in two had a burst reported with the number of the
-// burst before it or one further back, no frame missed, so the call stack counted bursts lost that had come and a
-// real burst was dropped as stale. With the timing running, the frames counted since the burst taken last give the
-// number; the chip's is used only without it. False: a stale report (its number and voice both the last burst's), dropped
-static bool seq_by_count(hrc6000_dmr_t *e, const hrc6000_dmr_vstate_t *vs, hrc6000_rx_status_t *s, uint16_t sum)
-{
-	uint32_t gap = e->tick - vs->tick;	// slots: a frame is two
-	// After a header nothing is taken yet: a report without a number is filled, never stale (vs->sum is the last call's)
-	bool last_no = s->voice_index == vs->last && vs->last != HRC6000_INDEX_UNKNOWN;
-	uint8_t want = (uint8_t)((vs->last + gap / 2u) % 6u);
-
-	if (last_no && sum == vs->sum) {
-		e->st.rx_stale++;
-		return false;
-	}
-	// A fresh payload one frame after F can still carry F's status when the chip misses the A sync.
-	bool wrap = vs->last == 5u && gap == 2u && sum != vs->sum;
-	// Count across A only on that next frame, never extrapolate it across a gap.
-	if (!e->timing || vs->last == HRC6000_INDEX_UNKNOWN || gap < 2u || (gap & 1u) != 0u || (want == 0u && !wrap)) {
-		if (s->voice_index == HRC6000_INDEX_UNKNOWN) {
-			s->voice_index = vs->next;
-			e->st.rx_seq_fill++;
-		} else if (last_no) {
-			e->st.rx_stale++;
-			return false;
-		} else if (s->voice_index != vs->next) {
-			e->st.rx_seq_jump++;	// a burst was missed: keep the chip's number
-		}
-		return true;
-	}
-	if (s->voice_index == HRC6000_INDEX_UNKNOWN) {
-		e->st.rx_seq_fill++;
-	} else if (s->voice_index != want) {
-		e->st.rx_seq_fix++;
-	}
-	if (gap > 2u) {
-		e->st.rx_seq_jump++;	// a burst was missed
-	}
-	s->voice_index = want;
-	return true;
 }
 
 static void held_drop(hrc6000_dmr_t *e, hrc6000_dmr_held_t *hd)
@@ -1099,10 +1215,47 @@ static void lc_note(hrc6000_dmr_t *e, char ev, char res, uint32_t src)
 	st->lc_serial++;
 }
 
+// Page 2 (or any data page area) into buf, read until two reads in a row agree: the chip rewrites page 2 while it
+// puts an embedded LC together, and a read meanwhile can return bits of neither LC. False if no two reads agreed
+static bool p2_read(hrc6000_dmr_t *e, uint8_t reg, uint8_t *buf, uint8_t n)
+{
+	uint8_t again[9];
+	if (n > sizeof(again) || !hrc_read_burst(e->dev, HRC_PAGE_DATA, reg, buf, n)) {
+		return false;
+	}
+	for (int i = 0; i < 3; i++) {
+		if (!hrc_read_burst(e->dev, HRC_PAGE_DATA, reg, again, n)) {
+			return false;
+		}
+		if (memcmp(buf, again, n) == 0) {
+			return true;
+		}
+		memcpy(buf, again, n);
+	}
+	return false;
+}
+
+// The capture's read was unsettled: page 2 as first read settled is the capture. Later, not earlier: a capture of this
+// call's own LC only holds it back until the voice count or the tap says it isn't stale, while a torn capture would
+// let the last call's LC through as new
+static void cap_settled(hrc6000_dmr_t *e, const uint8_t lc[9])
+{
+	memcpy(e->stale_lc, lc, sizeof(e->stale_lc));
+	e->cap_pending = false;
+	e->st.lc_cap_src = lc_src(lc);
+}
+
 // Page 2 into lc; true when it differs from the capture
 static bool lc_read(hrc6000_dmr_t *e, uint8_t lc[9])
 {
-	hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, lc, 9);
+	if (!p2_read(e, 0x00, lc, 9)) {
+		memcpy(lc, e->stale_lc, 9);	// unsettled: taken as unchanged this time
+		return false;
+	}
+	if (e->cap_pending) {
+		cap_settled(e, lc);
+		return false;
+	}
 	return memcmp(lc, e->stale_lc, 9) != 0;
 }
 
@@ -1124,9 +1277,28 @@ static void capture_early(hrc6000_dmr_t *e)
 	if (!lc_fresh(e) || (e->scap_valid && (uint32_t)(e->tick - e->scap_tick) <= RX_LOST_TICKS)) {
 		return;
 	}
-	hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->scap_lc, sizeof(e->scap_lc));
+	if (!p2_read(e, 0x00, e->scap_lc, sizeof(e->scap_lc))) {
+		return;
+	}
 	e->scap_tick = e->tick;
 	e->scap_valid = true;
+}
+
+// A look opens on the capture in stale_lc: nothing found or counted yet, a new trace
+static void look_open(hrc6000_dmr_t *e, char how)
+{
+	e->voice_since_start = 0;
+	e->cap_tick = e->tick;
+	tap_look(e);
+	for (int i = 0; i < 2; i++) {	// the look's F reads count from here (5.2)
+		e->slot_lc[i].other_reads = 0;
+		e->slot_lc[i].cand_ok = false;
+	}
+	e->st.lc_n = 0;
+	e->st.lc_cap_how = how;
+	e->st.lc_cap_src = lc_src(e->stale_lc);
+	e->st.lc_cap_seq++;
+	e->st.lc_serial++;
 }
 
 // A new reception: capture the sticky LC so a stale one isn't taken for this call's. Also for a lone burst A held back,
@@ -1136,26 +1308,14 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	if (lc_fresh(e)) {
 		if (e->scap_valid && (uint32_t)(e->tick - e->scap_tick) <= RX_LOST_TICKS) {
 			memcpy(e->stale_lc, e->scap_lc, sizeof(e->stale_lc));
+			e->cap_pending = false;
 			how = '0';
 		} else {
-			hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
+			e->cap_pending = !p2_read(e, 0x00, e->stale_lc, sizeof(e->stale_lc));
 		}
 		e->scap_valid = false;
-		e->voice_since_start = 0;
-		e->cap_tick = e->tick;
-		e->lc_given = false;
-		e->lc_kept = false;
-		e->f_crc_bad = false;
-		e->f_whole = false;
-		for (int i = 0; i < 2; i++) {	// a new reception: its call's F reads count from here (5.2)
-			e->slot_lc[i].other_reads = 0;
-			e->slot_lc[i].cand_ok = false;
-		}
-		e->st.lc_n = 0;
-		e->st.lc_cap_how = how;
-		e->st.lc_cap_src = lc_src(e->stale_lc);
-		e->st.lc_cap_seq++;
-		e->st.lc_serial++;
+		e->p2_count_ok = true;
+		look_open(e, how);
 		if (e->pa_any && (uint32_t)(e->tick - e->pa_tick) <= RX_LOST_TICKS) {
 			lc_note(e, 'p', e->pa_new ? 'k' : e->pa_src != e->st.lc_cap_src ? 'n' : 's', e->pa_src);
 			// A chip whose decoder starts at this interrupt has the LC before its first burst, and the capture
@@ -1172,21 +1332,22 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	e->heard_any = true;
 }
 
-// Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): an LC that differs from the
-// capture is kept for the next voice burst taken
+// Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): a voice LC that differs from the
+// capture is kept for the next voice burst taken. Only a voice LC: an alias or GPS block kept would end nothing
 static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32_t *counter)
 {
 	if (e->lc_given || !lc_in_reception(e)) {
 		return;
 	}
 	bool changed = memcmp(lc, e->stale_lc, 9) != 0;
-	bool keep = changed && !e->f_crc_bad;
+	bool voice = dmr_lc_is_voice(lc);
+	bool keep = changed && !e->f_crc_bad && voice;
 	if (keep && !e->lc_kept) {
 		memcpy(e->lc_keep, lc, sizeof(e->lc_keep));
 		e->lc_kept = true;
 		(*counter)++;
 	}
-	lc_note(e, ev, !changed ? 's' : keep ? 'k' : 'c', lc_src(lc));
+	lc_note(e, ev, !changed ? 's' : e->f_crc_bad ? 'c' : !voice ? 'a' : 'k', lc_src(lc));
 }
 
 // Two calls, one on each slot (issue 279; modem-hrc6000.md 5.2): page 2 holds the LC the chip assembled last, of
@@ -1202,7 +1363,7 @@ static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32
 // one whose voice is taken, is only kept while busy. A new frequency or channel, or a start, forgets them
 static bool slot_voice_taken(const hrc6000_dmr_t *e)
 {
-	return e->dev->chip->rx_voice_read == NULL && e->lock_ts == 0;
+	return !hrc_voice_at_ticks(e->dev) && e->lock_ts == 0;
 }
 
 // Slot i's call LC was seen lately (its header, voice or LC, or page 2)
@@ -1228,24 +1389,36 @@ static bool slot_lc_open(const hrc6000_dmr_t *e, int i)
 static void slot_lc_forget(hrc6000_dmr_t *e)
 {
 	memset(e->slot_lc, 0, sizeof(e->slot_lc));
+	e->slot_lc_moved = false;
 }
 
-// Group or unit voice channel user (FLCO 0 or 3): a call's LC, not an alias or GPS block (the core's dmr_lc_is_voice;
-// the driver doesn't include core headers)
-static bool lc_is_voice(const uint8_t lc[9])
+// The post-access reads: an LC seen before the look and an interrupted call's reads belong to the look that ends
+static void pa_forget(hrc6000_dmr_t *e)
 {
-	uint8_t flco = lc[0] & 0x3Fu;
-	return flco == 0x00u || flco == 0x03u;
+	e->pa_any = false;
+	e->pa_new = false;
+	e->resume_reads = 0;
+}
+
+// Another channel (issue 1759; modem-hrc6000.md 5.2): the reception ends, and the next burst starts a new one with
+// its own capture
+static void reception_end(hrc6000_dmr_t *e)
+{
+	e->heard_any = false;
+	e->scap_valid = false;
+	e->lc_given = false;
+	e->lc_kept = false;
+	pa_forget(e);
 }
 
 // at_f: the read at this slot's F (once per superframe)
 static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at_f)
 {
-	if (ts != 1 && ts != 2) {
+	if ((ts != 1 && ts != 2) || e->slot_lc_moved) {
 		return true;
 	}
 	int me = ts - 1, other = 2 - ts;
-	if (!lc_is_voice(lc)) {
+	if (!dmr_lc_is_voice(lc)) {
 		return !slot_lc_busy(e, other);
 	}
 	bool open = slot_lc_open(e, me);
@@ -1292,8 +1465,11 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 // ts's call has this LC (open: its voice goes on; a terminator closes it). Only voice LCs
 static void lc_slot_set(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool open)
 {
-	if ((ts != 1 && ts != 2) || !lc_is_voice(lc)) {
+	if ((ts != 1 && ts != 2) || !dmr_lc_is_voice(lc)) {
 		return;
+	}
+	if (e->slot_lc_moved) {
+		slot_lc_forget(e);
 	}
 	int i = ts - 1;
 	memcpy(e->slot_lc[i].lc, lc, 9);
@@ -1336,14 +1512,20 @@ static bool lc_resume_look(hrc6000_dmr_t *e, const uint8_t lc[9])
 static void lc_post_access(hrc6000_dmr_t *e)
 {
 	uint8_t lc[9];
-	hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, lc, sizeof(lc));
+	if (!p2_read(e, 0x00, lc, sizeof(lc))) {
+		return;		// being rewritten: nothing to learn from this interrupt
+	}
+	if (e->cap_pending && lc_in_reception(e)) {
+		cap_settled(e, lc);
+		return;
+	}
 	e->pa_tick = e->tick;
 	e->pa_any = true;
 	e->pa_src = lc_src(lc);
 	e->pa_new = false;
 	bool resumed = lc_resume_look(e, lc);
 	if (!lc_in_reception(e)) {
-		e->pa_new = lc_is_voice(lc) && memcmp(lc, e->stale_lc, 9) != 0;
+		e->pa_new = dmr_lc_is_voice(lc) && memcmp(lc, e->stale_lc, 9) != 0;
 		memcpy(e->pa_lc, lc, sizeof(e->pa_lc));
 		return;
 	}
@@ -1358,6 +1540,120 @@ static void lc_post_access(hrc6000_dmr_t *e)
 	e->f_crc_bad = false;	// the chip's own word that the embedded LC is complete
 	lc_look_again(e, 'P', lc, &e->st.lc_pa_new);
 	e->f_crc_bad = was;
+}
+
+// One burst's embedded fragment into tr_emb. Burst E carries only the LC's Hamming parity (ETSI TS 102 361-1 B.2.1:
+// the matrix goes out by column, E has columns 12-15), and the HR_C6000's tap gave E with bits cleared in some
+// superframes of a call whose other fragments were right every time. B-D whose own parity holds then give the LC
+static dmr_emb_result_t tr_emb_put(hrc6000_dmr_t *e, const uint8_t frag[4], uint8_t lcss)
+{
+	bool whole = lcss == DMR_LCSS_LAST && e->tr_emb.next == 3u;
+	dmr_emb_result_t r = dmr_emb_rx_take(&e->tr_emb, frag, lcss, e->tr_emb_lc);
+	if (whole && r == DMR_EMB_NONE) {
+		r = dmr_emb_lc_decode_bd(e->tr_emb.bits, e->tr_emb_lc);
+		e->st.tr_emb_bd += r != DMR_EMB_NONE;
+	}
+	return r;
+}
+
+// A chip that plays the voice itself (no tick reads, the HR_C6000): while a look is open, each voice burst's EMB field
+// from the receive tap. The chip never puts an embedded LC whose checksum failed in page 2, nor flags its CRC, and
+// after a scan step page 2 kept the last call's LC through a whole call (modem-hrc6000.md 5.2). So page 2 unchanged
+// counts only once the tap put the capture's LC together, and another good LC the tap gives twice running is the
+// call's own (once isn't enough: these reads miss bursts and can be torn). One whose checksum failed goes up flagged,
+// for the core's repeat rule. The area that changed since the last read holds a new burst (tap_sum, which the RC reads
+// use only while we transmit); with a call on each slot both may have, and the one whose LCSS is burst idx's is ours
+static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
+{
+	const hrc_chip_t *chip = hrc_chip(e->dev);
+	uint8_t frag[4], lcss = 0, code = 0;
+	int found = 0;
+	bool ours = false;
+	bool next = (uint32_t)(e->tick - e->tap_tick) == 2u;	// no read of ours missed: a second burst is the other slot's
+	e->tap_tick = e->tick;
+	for (int a = 0; a < 2; a++) {
+		uint8_t f[6];
+		uint8_t addr = chip->tap_addr[a];
+		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), f, sizeof(f))) {
+			continue;
+		}
+		uint32_t sum = 2166136261u;	// FNV-1a
+		for (uint8_t i = 0; i < sizeof(f); i++) {
+			sum = (sum ^ f[i]) * 16777619u;
+		}
+		if (sum == e->tap_sum[a]) {
+			continue;
+		}
+		e->tap_sum[a] = sum;
+		uint8_t cc, l;
+		bool pi;
+		int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &l);
+		// Any color code heard: cc_cur may still be another call's, so the fragments of one LC need only share theirs
+		// A single fragment (F's, or an area never written) is no part of an LC
+		if (err < 0 || err > 1 || l == DMR_LCSS_SINGLE || (!cc_any(e) && cc != e->cc_cur)) {
+			continue;
+		}
+		bool fits = l == dmr_emb_lcss(idx);
+		if (found++ > 0) {
+			e->tap_two |= fits && ours && next;
+			if (ours || !fits) {
+				continue;
+			}
+		}
+		memcpy(frag, &f[1], sizeof(frag));
+		lcss = l;
+		code = cc;
+		ours = fits;
+	}
+	if (found == 0) {
+		return;
+	}
+	if (lcss != DMR_LCSS_FIRST && code != e->tap_cc) {
+		dmr_emb_rx_drop(&e->tr_emb);
+		return;
+	}
+	e->tap_cc = code;
+	dmr_emb_result_t r = tr_emb_put(e, frag, lcss);
+	if (r == DMR_EMB_LC_BAD_CS) {
+		e->tr_emb_ok = !e->tap_two;
+		e->tr_emb_bad = true;
+		e->tr_emb_tick = e->tick;
+	} else if (r == DMR_EMB_LC && !e->cap_pending && memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
+		e->p2_tap_ok = true;
+		e->p2_count_ok = true;	// a bad checksum before it said nothing about the talker
+	} else if (r == DMR_EMB_LC && dmr_lc_is_voice(e->tr_emb_lc)) {
+		if (e->tap_seen && !e->tap_two && memcmp(e->tr_emb_lc, e->tap_lc, sizeof(e->tap_lc)) == 0) {
+			e->tr_emb_ok = true;
+			e->tr_emb_bad = false;
+			e->tr_emb_tick = e->tick;
+			e->st.tr_emb_lcs++;
+		}
+		memcpy(e->tap_lc, e->tr_emb_lc, sizeof(e->tap_lc));
+		e->tap_seen = true;
+	}
+}
+
+// At a voice burst of the read slot (index idx): at its F, the slot's own embedded LC into lc, when tr_emb put it
+// together from the B-E just before (its E two ticks back). Not page 2's, so neither sticky nor the other slot's
+static dmr_emb_result_t tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
+{
+	if (idx != 5u) {
+		return DMR_EMB_NONE;
+	}
+	bool own = e->tr_emb_ok && (uint32_t)(e->tick - e->tr_emb_tick) <= 2u;
+	e->tr_emb_ok = false;
+	if (!own) {
+		return DMR_EMB_NONE;
+	}
+	// An alias or GPS block too, or an LC whose checksum failed: the tap delivers, so page 2 unchanged is stale for the
+	// rest of the reception. A call whose tap voice LCs are then lost shows no caller until one arrives: better than a
+	// stale caller
+	e->p2_count_ok = false;
+	if (e->tr_emb_bad) {
+		return DMR_EMB_LC_BAD_CS;	// page 2 may still have it whole; tr_emb_lc keeps it for lc_bad
+	}
+	memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
+	return DMR_EMB_LC;
 }
 
 // Deliver a burst taken: reception bookkeeping, slot number, counters, the event. tick: the tick of its report (the
@@ -1402,14 +1698,14 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		}
 	}
 
-	if (e->tr_active && e->tr_ph < 0 && s->kind == DMR_BURST_VOICE_LC_HEADER && !tr_slot_other(e, ph)) {
+	if (tr_on(e) && e->tr_ph < 0 && s->kind == DMR_BURST_VOICE_LC_HEADER && !tr_slot_other(e, ph)) {
 		e->tr_hdr_ph = (int8_t)ph;
 		e->tr_skip_ph = (int8_t)ph;	// its voice skipped while the slot is unknown still counts A-F
 		e->tr_skip_all = false;
 	}
 	e->rx_tick = e->tick;
 	e->rx_any = true;
-	if (e->dev->chip->bs_by_mode) {
+	if (hrc_chip(e->dev)->bs_by_mode) {
 		e->t_hunt = now(e);	// the hunt stays in the mode that heard it
 		if (!tx) {
 			// The family the mode hears (no sync type register: a direct channel's bursts say MS either way)
@@ -1432,6 +1728,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 	e->st.last_ts = ts_out;
 	if (!s->crc_ok) {
 		e->st.rx_crc_err++;
+		if (voice) {
+			e->st.rx_crc_voice++;
+			e->st.crc_voice_idx = s->voice_index;
+			e->st.crc_voice_n = e->voice_since_start;
+		}
 	}
 	switch (s->kind) {
 	case DMR_BURST_VOICE: e->st.rx_voice++; break;
@@ -1462,9 +1763,41 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		// just after this call's F, when page 2 already held its LC)
 		int8_t ts = b->ts;
 		bool two = (ts == 1 || ts == 2) && slot_lc_live(e, 2 - ts);
+		// After this slot's terminator, or a restart in a named call: voice on the other slot whose LC isn't known yet.
+		// Page 2 can turn to that one, so only this slot's own F names its call. (A restart closes that slot's
+		// superframe, not its tick.) With the slot not known yet, the voice may also be this call's own from before
+		// a restart that moved it to the other tick: its LC then comes up to a superframe later
+		bool unnamed = e->look_ts != 0 && voice_lately(e, (uint8_t)(tick & 1u)) &&
+			       ((ts != 1 && ts != 2) || ((e->look_ts & ts) != 0 && !slot_lc_open(e, 2 - ts)));
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
-		bool counted = e->voice_since_start > STALE_LC_VOICE;
-		if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
+		// The receive tap gives the slot's own embedded LC first (the HR_C5000's tick reads, emb_tap_read on the
+		// HR_C6000); page 2 below serves a superframe whose tap LC was lost
+		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) {
+			emb_tap_read(e, s->voice_index);
+		}
+		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
+		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike. On the HR_C6000
+		// only once its tap showed the capture's LC (emb_tap_read)
+		bool counted = e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok && e->p2_tap_ok;
+		dmr_emb_result_t tap = tr_emb_take(e, s->voice_index, b->lc);
+		if (tap == DMR_EMB_LC) {
+			// The tick reads take the locked slot's bursts only; the HR_C6000's areas aren't per slot
+			b->lc_valid = hrc_voice_at_ticks(e->dev) || lc_slot_ok(e, ts, b->lc, false);
+			// An alias or GPS block leaves the look open: the A reread trusts page 2 only after a good F
+			e->f_crc_bad = !dmr_lc_is_voice(b->lc) && !s->crc_ok;
+			e->f_whole = e->voice_since_start >= 6u;
+			if (!e->lc_given) {
+				e->st.lc_f_new++;
+				lc_note(e, 'F', 'e', lc_src(b->lc));
+			}
+		} else if (tap == DMR_EMB_LC_BAD_CS) {
+			// The tap's LC failed its checksum: it goes up flagged, and page 2 (not per slot) isn't read in its place,
+			// at F nor at the A reread
+			memcpy(b->lc, e->tr_emb_lc, sizeof(b->lc));
+			b->lc_bad = lc_slot_ok(e, ts, b->lc, false);
+			e->f_crc_bad = true;
+			e->f_whole = false;
+		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
 			bool changed = lc_read(e, b->lc);
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
 			b->lc_valid = s->crc_ok && (changed || counted) && mine;
@@ -1484,7 +1817,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			// this call's own once a whole superframe of this reception closed with a good F: the same talker
 			// again (HIL 2026-11-14: held back to the second F, a late entry played 8 bursts instead of 12)
 			bool changed = lc_read(e, b->lc);
-			bool mine = lc_slot_ok(e, ts, b->lc, false);
+			bool mine = !unnamed && lc_slot_ok(e, ts, b->lc, false);
 			bool same = counted && (two || e->f_whole);
 			b->lc_valid = (changed || same) && !e->f_crc_bad && mine;
 			e->st.lc_a_new += b->lc_valid;
@@ -1495,7 +1828,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		}
 		if (!b->lc_valid && e->lc_kept && !e->lc_given) {
 			e->lc_kept = false;
-			if (lc_slot_ok(e, ts, e->lc_keep, false)) {
+			if (!unnamed && lc_slot_ok(e, ts, e->lc_keep, false)) {
 				memcpy(b->lc, e->lc_keep, sizeof(b->lc));	// seen at F's repeat or the post-access interrupt
 				b->lc_valid = true;
 				e->st.lc_kept++;
@@ -1503,17 +1836,22 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_other_slot++;
 			}
 		}
+		// The tap's LC that failed its checksum goes up flagged for the core's Accept invalid CRC, unless a kept LC
+		// took its place. It never ends the look: the core decides. Page 2 never holds one (modem-hrc6000.md)
 		if (b->lc_valid) {
+			b->lc_bad = false;
+		}
+		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
+		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
-		}
-		if (b->lc_valid && lc_is_voice(b->lc)) {
 			lc_slot_set(e, ts, b->lc, true);
 		} else if ((ts == 1 || ts == 2) && slot_lc_open(e, ts - 1)) {
 			e->slot_lc[ts - 1].voice_tick = e->tick;
 			e->slot_lc[ts - 1].seen_tick = e->tick;
 		}
 	} else if (s->kind == DMR_BURST_VOICE_LC_HEADER || s->kind == DMR_BURST_TERMINATOR_LC) {
+		dmr_emb_rx_forget(&e->tr_emb);	// the superframes before it are another call's
 		memcpy(b->lc, b->payload, sizeof(b->lc));
 		b->lc_valid = s->crc_ok;
 		if (s->crc_ok) {	// this call's LC from its own header: the embedded one may now equal it
@@ -1521,14 +1859,23 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				lc_note(e, 'H', memcmp(b->lc, e->stale_lc, sizeof(b->lc)) != 0 ? 'n' : 's', lc_src(b->lc));
 			}
 			memcpy(e->stale_lc, b->lc, sizeof(e->stale_lc));
+			e->cap_pending = false;
 			e->voice_since_start = STALE_LC_VOICE + 1u;
+			e->p2_count_ok |= s->kind == DMR_BURST_VOICE_LC_HEADER;
 			e->lc_given = true;
 			e->lc_kept = false;
 			lc_slot_set(e, b->ts, b->lc, s->kind == DMR_BURST_VOICE_LC_HEADER);
+			if (s->kind == DMR_BURST_TERMINATOR_LC && !tap_none(e)) {
+				tap_look(e);	// page 2 can keep this LC into the next call
+				e->look_ts = b->ts > 0 ? (uint8_t)b->ts : 7u;
+			}
 		}
 	}
 	if (s->kind == DMR_BURST_TERMINATOR_LC) {
-		tr_end(e);
+		// A terminator on the other slot must not stop the shared voice decoder.
+		if (b->ts == 0 || e->tr_ph < 0 || e->phase_ts[e->tr_ph] == 0 || ph == (uint8_t)e->tr_ph) {
+			tr_end(e);
+		}
 	}
 	slot->ev.kind = DMR_EV_BURST_RX;
 	slot->ev.ts = b->ts;
@@ -1537,10 +1884,8 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 	slot->ev.burst = NULL;
 	slot->dms = dms;
 	slot->soft_tag = 0;
-#if CONFIG_DMR
 	slot->soft_tag = voice ? 0u : e->soft_pending;
 	e->soft_pending = 0;
-#endif
 	ev_commit(e);
 }
 
@@ -1576,14 +1921,13 @@ static void rc_report(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, uint8_t r5
 	}
 }
 
-#if CONFIG_DMR
 // The soft values of a control burst whose CRC failed, for hrc6000_dmr_pop to combine (dmr-modem.md 2.2.1): read over
 // the bus into the staging buffer and converted in place. Not while we send (the tap then holds what the chip heard
 // between our bursts, if anything)
 static void soft_stage(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool tx)
 {
 	dmrSoftComb_t *c = e->soft;
-	uint16_t at = e->dev->chip->soft_tap;
+	uint16_t at = hrc_chip(e->dev)->soft_tap;
 	bool control = s->kind == DMR_BURST_CSBK || s->kind == DMR_BURST_MBC_HEADER || s->kind == DMR_BURST_MBC_CONT ||
 		       s->kind == DMR_BURST_DATA_HEADER;
 	if (c == NULL || at == 0u || s->crc_ok || !control || tx) {
@@ -1599,16 +1943,70 @@ static void soft_stage(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool tx)
 	}
 	e->soft_pending = tag;
 }
-#endif
+
+// A late entry report on a chip that reports no voice burst of a call it hasn't joined (rx_voice_read, the HR_C5000):
+// the chip put together the embedded LC of a call in our color code, a superframe in, the earliest word of the call.
+// A call already joined counts the same either way. Chips with voice reports have voice_seen, earlier and with a
+// surer slot
+static void late_seen(hrc6000_dmr_t *e)
+{
+	if (!hrc_voice_at_ticks(e->dev) || e->cc_filter < 0 || e->tx_state != TXS_IDLE || e->seen_tick == e->tick) {
+		return;
+	}
+	e->seen_tick = e->tick;
+	push(e, DMR_EV_ACTIVITY, e->phase_ts[(e->tick - 1u) & 1u], e->tick);
+}
+
+// A numbered voice report of our color code that no call takes (one not joined yet), as DMR_EV_ACTIVITY: a call's,
+// once its number follows the one two ticks before on the same slot phase. A stale report repeats its number, and a
+// report at the end of a slot (at a retune) can carry a number with no voice behind it, so neither counts. The port
+// can't tell: a chip may not refresh it for a call it hasn't joined
+static void voice_seen(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool on_time)
+{
+	if (!on_time || s->voice_index == HRC6000_INDEX_UNKNOWN) {
+		return;
+	}
+	uint8_t ph = (uint8_t)((e->tick - 1u) & 1u);
+	bool next = e->seq_tick[ph] == e->tick - 2u && s->voice_index == (e->seq_index[ph] + 1u) % 6u;
+	// Not an old number repeated, nor the other slot's burst reported again a tick later
+	e->seq_moves[ph] = s->voice_index != e->seq_index[ph] &&
+			   !(e->seq_tick[ph ^ 1u] == e->tick - 1u && s->voice_index == e->seq_index[ph ^ 1u]);
+	e->seq_index[ph] = s->voice_index;
+	e->seq_tick[ph] = e->tick;
+	if (!next || e->tx_state != TXS_IDLE || e->seen_tick == e->tick) {
+		return;
+	}
+	e->seen_tick = e->tick;
+	if (e->cc_filter < 0) {
+		return;
+	}
+	push(e, DMR_EV_ACTIVITY, s->sync == DMR_SYNC_BS && !cach_on_air(e) ? 0 : e->phase_ts[ph], e->tick);
+}
+
+// A voice LC header read from page 2. Returns whether it is a new one: page 2 keeps the last header through the voice
+// and after it, and stale type 0 reports show it (gotchas 1.18), so the last one seen again is no new header unless a
+// terminator came since
+static bool header_seen(hrc6000_dmr_t *e, const uint8_t lc[DMR_LC_BYTES])
+{
+	bool new = !e->hdr_seen || memcmp(lc, e->hdr_lc, sizeof(e->hdr_lc)) != 0;
+	memcpy(e->hdr_lc, lc, sizeof(e->hdr_lc));
+	e->hdr_seen = true;
+	return new;
+}
+
+// A voice number or voice sync on this slot phase: no lost sync restart until its next header
+static void sync_found(hrc6000_dmr_t *e, uint8_t ph)
+{
+	e->blank_run[ph] = BLANK_OFF;
+	e->sync_tick[ph] = e->tick;
+}
 
 static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 {
-#if CONFIG_DMR
 	e->soft_pending = 0;	// staged for this report's burst only
-#endif
 	uint8_t r51 = r(e->dev, R_RX_TYPE);
 	// The HR_C5000 has no sync type register: the family the channel expects (direct MS, repeater BS)
-	uint8_t r5f = e->dev->chip->sync_reg ? r(e->dev, R_SYNC_TYPE) : (e->cfg.repeater ? 1u : 0u);
+	uint8_t r5f = hrc_chip(e->dev)->sync_reg ? r(e->dev, R_SYNC_TYPE) : (e->cfg.repeater ? 1u : 0u);
 	hrc6000_rx_status_t s;
 	hrc6000_dmr_decode(r51, r52, r5f, &s);
 
@@ -1616,6 +2014,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	uint32_t dt = t - e->t_tick;
 	uint32_t dms = dt / 1000u;
 	rx_evidence(e, r51, r5f, dt);
+	e->report_any_tick = e->tick;
 	e->st.last_report_ms = (uint8_t)(at_tick || dms > 255u ? 255u : dms);
 	bool in_step = !at_tick && e->timing && dt >= IN_STEP_MIN_US && dt <= IN_STEP_MAX_US;
 	// Within the slot it belongs to, early or late: good enough to name the slot (in_step is only the chip's normal
@@ -1626,11 +2025,28 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		rc_report(e, &s, r51);
 	}
 
+	// The system line can fall again at the next tick for a report already read: the same 0x52, the type nibble
+	// cleared (bench: 0x92 then 0x02, 1 ms into the next slot). Taken as the new slot's report, it was delivered as
+	// a PI header and the slot's own report, 3-20 ms later, was dropped as a second one in the slot
+	bool echo = e->timing && !at_tick && dt < ECHO_US && e->raw_tick == e->tick - 1u && (r51 & 0xF0u) == 0u &&
+		    (e->raw_r51 & 0xF0u) != 0u && (r51 & 0x0Fu) == (e->raw_r51 & 0x0Fu) && r52 == e->raw_r52;
+	if (echo) {
+		e->st.rx_dup++;
+		e->st.rx_echo++;
+		return false;
+	}
+	e->raw_r51 = r51;
+	e->raw_r52 = r52;
+	e->raw_tick = e->tick;
+	// A repeater's bursts between ours: the sign that it is up is read at the ticks (rpt_over)
+	if (s.sync == DMR_SYNC_BS && rpt_over(e)) {
+		return false;
+	}
 	if (s.kind == HRC6000_KIND_NONE) {
 		e->st.rx_rc++;
 		return false;
 	}
-	if (e->dev->chip->rx_voice_read != NULL && s.kind == DMR_BURST_VOICE) {
+	if (hrc_voice_at_ticks(e->dev) && s.kind == DMR_BURST_VOICE) {
 		// The chip's voice class reports don't carry a burst: the voice is read at the ticks (tr_tick)
 		e->st.rx_rc++;
 		return false;
@@ -1640,12 +2056,12 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		e->st.last_data_r51 = r51;
 	}
 	// The HR_C5000 reports data 25 ms after the tick as a rule, so its reports never count as out of step
-	if (e->timing && !at_tick && dt >= OUT_OF_STEP_US && e->dev->chip->rx_voice_read == NULL) {
+	if (e->timing && !at_tick && !e->sys_late && dt >= RESYNC_US && !hrc_voice_at_ticks(e->dev)) {
 		e->st.rx_out_of_step++;
-		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5)
-		if (!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) {
-			e->restart_pending = true;
-			e->restart_why = HRC6000_RS_OOS;
+		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5). At once
+		// while waiting for a repeater's slot: the wait is a slot or two, and that timing keys in the wrong one
+		if ((!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) || tx_waiting(e)) {
+			restart_ask(e, HRC6000_RS_OOS);
 			e->out_of_step_run = 0;
 		}
 	} else if (in_step) {
@@ -1667,14 +2083,33 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	dmr_burst_t nb;
 	memset(&nb, 0, sizeof(nb));
 	bool voice = s.kind == DMR_BURST_VOICE;
+	bool hdr = false;	// a voice LC header read as type 0
+	// A number left over from the last call is the last one reported, on either slot
+	bool num_new = false;
+	if (voice && s.voice_index != HRC6000_INDEX_UNKNOWN) {
+		num_new = s.voice_index != e->last_num[0] && s.voice_index != e->last_num[1];
+		e->last_num[e->tick & 1u] = s.voice_index;
+		e->any_num = s.voice_index;
+	}
 	nb.len = hrc6000_dmr_payload_len(s.kind);
 	if (voice) {
 		hrc6000_dmr_voice(e->dev, false, nb.payload);
 	} else {
 		hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, nb.payload, nb.len);
-#if CONFIG_DMR
+		if (s.kind == DMR_BURST_PI_HEADER && !hrc_voice_at_ticks(e->dev) &&
+		    !dmr_crc16_ok(nb.payload, DMR_CRC_MASK_PI)) {
+			uint8_t lc[DMR_LC_BYTES];
+			hdr = dmr_lc_decode_full(nb.payload, DMR_RS_MASK_VOICE_HEADER, lc) == 0 && dmr_lc_is_voice(lc);
+			if (hdr && header_seen(e, lc)) {
+				s.kind = DMR_BURST_VOICE_LC_HEADER;	// can read 0 until the timing settles (gotchas 1.18)
+				s.crc_ok = true;
+			}
+		} else if (s.crc_ok && s.kind == DMR_BURST_VOICE_LC_HEADER) {
+			(void)header_seen(e, nb.payload);
+		} else if (s.crc_ok && s.kind == DMR_BURST_TERMINATOR_LC) {
+			e->hdr_seen = false;
+		}
 		soft_stage(e, &s, tx);
-#endif
 	}
 
 	// The same burst reported again at the next timeslot interrupt (bench 2026-10-09: every voice burst came twice,
@@ -1684,7 +2119,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	// carries the same bits, and a base station sends a burst in every slot, so on a carrier idle on both slots the
 	// next slot's idle looks like a repeat. Dropping them hid the carrier (a trunked call's hang of idles timed out);
 	// a repeated idle delivered costs nothing, it carries no information
-	bool same = e->report_valid && s.kind == e->last_rx_kind
+	bool same = e->report_valid && (s.kind == e->last_rx_kind || (hdr && e->last_rx_kind == DMR_BURST_VOICE_LC_HEADER))
 		    && !(s.kind == DMR_BURST_IDLE && s.sync == DMR_SYNC_BS)
 		    && !(s.sync != e->last_rx_sync && (s.sync == DMR_SYNC_TS1 || s.sync == DMR_SYNC_TS2))
 		    && (voice ? s.voice_index == e->last_rx_index : memcmp(nb.payload, e->last_rx_payload, nb.len) == 0);
@@ -1720,6 +2155,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	// and it was noise or the other slot's echo of A (bench 2026-10-10: 6 such reports made 102 voice bursts of a
 	// 96-burst call). Burst A has no color code on air (voice sync instead of the EMB), so it gets the superframe's
 	uint8_t vph = (uint8_t)((e->tick - 1u) & 1u);
+	bool other = e->tick - e->sync_tick[vph ^ 1u] <= RX_LOST_TICKS;
 	hrc6000_dmr_vstate_t *vs = &e->vs[vph];
 	hrc6000_dmr_held_t *hd = &e->held[vph];
 	// The chip deframes only bursts of the color code in 0x1F (modem-hrc6000.md 5.4): voice it reports under the CC
@@ -1728,10 +2164,11 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	bool cc_fix = voice && e->cc_filter >= 0;
 	if (voice) {
 		bool live = vs->active && (uint32_t)(e->tick - vs->tick) <= RX_LOST_TICKS;
-		uint16_t sum = voice_sum(nb.payload);
+		uint16_t sum = hrc_voice_sum(nb.payload);
 		if (s.sync_class == 1) {
 			s.voice_index = 0;
 			if (!live) {
+				voice_seen(e, &s, on_time);
 				held_drop(e, hd);	// an earlier lone A that nothing followed
 				hd->valid = true;
 				hd->s = s;
@@ -1745,6 +2182,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 				note_report(e, &s, &nb, t);
 				return false;
 			}
+			sync_found(e, vph);
 			if (!cc_fix && s.cc != vs->cc) {
 				e->st.rx_a_cc++;
 				s.cc = vs->cc;
@@ -1755,9 +2193,10 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			// the frame and new voice say B (seq_by_count numbers the rest). A late entry in another code was missed.
 			// The 0x52 CC can't tell the codes apart (above), so this holds for a call in 0x1F's code too; a stale
 			// repeat of A's report brings no new voice and stays out
-			bool stale_numbers = (rx_ctl(e) & CTL_CC_ANY) != 0u && hd->valid && sum != voice_sum(hd->nb.payload);
+			bool stale_numbers = (rx_ctl(e) & CTL_CC_ANY) != 0u && hd->valid && sum != hrc_voice_sum(hd->nb.payload);
 			if (!(hd->valid && (uint32_t)(e->tick - hd->tick) == 2u && (s.voice_index == 1u || stale_numbers))) {
 				e->st.rx_no_call++;	// stale status on the empty slot, or after the call: never voice
+				voice_seen(e, &s, on_time);
 				capture_early(e);
 				return cc_real;
 			}
@@ -1766,8 +2205,38 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			hd->s.cc = cc_fix ? (uint8_t)e->cc_filter : s.cc;
 			take(e, &hd->s, &hd->nb, hd->tick, hd->in_step, hd->on_time, hd->dms, tx);
 			s.voice_index = 1u;	// the superframe state follows below, as for any B
-		} else if (!seq_by_count(e, vs, &s, sum)) {
-			return cc_real;
+			sync_found(e, vph);
+		} else {
+			// The timing runs on with no sync found: no number and no voice sync for a superframe (gotchas 1.20). Only
+			// right after the header: later it is a fade, and a restart would cost more than the wait
+			// Deframing any color code, the chip keeps an old number through a call in another code (above)
+			if (num_new) {
+				sync_found(e, vph);
+			} else if ((s.voice_index == HRC6000_INDEX_UNKNOWN || (rx_ctl(e) & CTL_CC_ANY) == 0u) &&
+				   e->blank_run[vph] < BLANK_RESYNC) {
+				e->blank_run[vph]++;
+			}
+			// Not while a call or data is decoded on the other slot, or a call there is being joined
+			if (e->blank_run[vph] == BLANK_RESYNC && !tx && !other && e->tick - e->seen_tick > RX_LOST_TICKS) {
+				restart_ask(e, HRC6000_RS_DEAF);
+			}
+			// With the other slot decoded, such reports after a header are stale ones, no call's voice (an SFR's
+			// repeat, whose header came through: gotchas 14.12)
+			if ((other || vs->next == HRC6000_INDEX_UNKNOWN) && !num_new && e->blank_run[vph] != BLANK_OFF) {
+				vs->last = HRC6000_INDEX_UNKNOWN;	// still at the header: the count above goes on
+				vs->next = HRC6000_INDEX_UNKNOWN;	// ... but the next burst isn't A
+				vs->tick = e->tick;
+				e->st.rx_stale++;
+				return cc_real;
+			}
+			uint8_t seq = hrc_voice_seq_by_count(e->timing, e->tick, vs, &s.voice_index, sum);
+			if (seq & HRC_VOICE_SEQ_STALE) {
+				e->st.rx_stale++;
+				return cc_real;
+			}
+			e->st.rx_seq_fill += (seq & HRC_VOICE_SEQ_FILL) != 0u;
+			e->st.rx_seq_jump += (seq & HRC_VOICE_SEQ_JUMP) != 0u;
+			e->st.rx_seq_fix += (seq & HRC_VOICE_SEQ_FIX) != 0u;
 		}
 		if (s.sync_class != 1) {
 			vs->cc = s.cc;
@@ -1778,16 +2247,36 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		vs->sum = sum;
 		vs->tick = e->tick;
 	} else {
+		// A type 0 report can be an idle or a stale burst (gotchas 1.17), this call's PI header too
+		if (s.kind != DMR_BURST_IDLE && s.kind != DMR_BURST_PI_HEADER && s.crc_ok) {
+			e->sync_tick[vph] = e->tick;
+			if (s.kind == DMR_BURST_TERMINATOR_LC) {
+				// It ends what was decoded here, but the other slot can carry an SFR's repeat of it: no
+				// lost sync restart yet
+				e->sync_tick[vph] = e->tick - RX_LOST_TICKS - 1u;
+				e->seen_tick = e->tick;
+			}
+		}
 		held_drop(e, hd);	// a lone A followed by data on its slot: not a call
 		// A PI header comes between the voice LC header and burst A: it keeps a superframe opened by a header, and
 		// anywhere else it opens nothing (bench 2026-10-10: terminators read late came as type 0, and the stale
 		// reports after the call were then taken as voice). A call joined at its PI header starts at A (held for B)
-		bool pi_in_header = s.kind == DMR_BURST_PI_HEADER && vs->active && vs->last == HRC6000_INDEX_UNKNOWN
-				    && (uint32_t)(e->tick - vs->tick) <= RX_LOST_TICKS;
+		bool pi_in_header = s.kind == DMR_BURST_PI_HEADER && vs->active &&
+				    (vs->last == HRC6000_INDEX_UNKNOWN || e->blank_run[vph] != BLANK_OFF) &&
+				    (uint32_t)(e->tick - vs->tick) <= RX_LOST_TICKS;
 		if (s.kind == DMR_BURST_VOICE_LC_HEADER || pi_in_header) {
 			vs->active = true;	// voice A comes next (with its sync)
+			if (s.kind == DMR_BURST_VOICE_LC_HEADER) {
+				e->blank_run[vph] = 0;
+				vs->next = 0;
+				if (!other) {
+					// With the other slot quiet, only the very last number can be left over
+					e->last_num[0] = e->last_num[1] = e->any_num;
+				}
+			} else if (vs->last != HRC6000_INDEX_UNKNOWN) {
+				vs->next = 0;
+			}
 			vs->last = HRC6000_INDEX_UNKNOWN;
-			vs->next = 0;
 			vs->cc = s.cc;
 			vs->tick = e->tick;
 		} else {
@@ -1816,8 +2305,8 @@ static void sys_service(hrc6000_dmr_t *e, uint32_t t, bool at_tick);
 
 static void tr_end(hrc6000_dmr_t *e)
 {
-	if (e->tr_active) {
-		e->dev->chip->rx_decode(e->dev, false);
+	if (tr_on(e)) {
+		hrc_chip(e->dev)->rx_decode(e->dev, false);
 		e->tr_active = false;
 	}
 }
@@ -1828,12 +2317,12 @@ static void tr_end(hrc6000_dmr_t *e)
 // late: a late entry report, a call already in its voice: no longer only the phase of a header heard before it
 static void tr_begin(hrc6000_dmr_t *e, bool late)
 {
-	if (e->dev->chip->rx_voice_read == NULL || e->tx_state != TXS_IDLE) {
+	if (!hrc_voice_at_ticks(e->dev) || e->tx_state != TXS_IDLE) {
 		return;
 	}
 	if (e->tr_active) {
 		if (e->tr_ph < 0) {
-			e->dev->chip->rx_decode(e->dev, true);
+			hrc_chip(e->dev)->rx_decode(e->dev, true);
 			e->tr_wait = 0;
 			if (late && e->tr_hdr_ph >= 0) {
 				e->tr_hdr_ph = -1;
@@ -1842,7 +2331,7 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 		}
 		return;
 	}
-	e->dev->chip->rx_decode(e->dev, true);
+	hrc_chip(e->dev)->rx_decode(e->dev, true);
 	e->tr_active = true;
 	e->tr_ph = -1;
 	e->tr_hdr_ph = -1;
@@ -1851,7 +2340,11 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_index = 0;
 	e->tr_miss = 0;
 	e->tr_wait = 0;
-	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
+	dmr_emb_rx_reset(&e->tr_emb);
+	e->tr_emb_ok = false;
+	e->tr_named = false;	// p2_count_ok stays: it belongs to the reception (capture_if_fresh), not to this read
+	e->tr_cont_tick = e->tick - 3u;	// no continuation read yet: no later read is two ticks after this
+	if (!hrc_chip(e->dev)->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
 	e->st.tr_calls++;
@@ -1869,6 +2362,78 @@ static int frames_good(const uint8_t v[DMR_VOICE_BYTES])
 		good += err >= 0 && err <= 1;
 	}
 	return good;
+}
+
+// The receive tap holds the 48-bit field of the burst in the voice port (hardware-md380.md 4.9): A's sync, or B-F's
+// EMB around 32 embedded signaling bits. Page 2 doesn't always get the read call's embedded LC: with a call on each
+// slot it kept the other's, and a call joined at D with no header left the last call's there (modem-hrc6000.md 5.2).
+// So the slot's embedded LC is put together here from its own bursts, for its F. The EMB also names B and E: the
+// count starts at the first burst read, which is A only for a call heard from its start
+// Bit errors from the nearest voice sync (ETSI TS 102 361-1 9.1.1: BS, MS, direct TS1, direct TS2)
+static int voice_sync_errors(const uint8_t f[6])
+{
+	static const uint8_t sync[4][6] = {
+		{ 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 }, { 0x7F, 0x7D, 0x5D, 0xD5, 0x7D, 0xFD },
+		{ 0x5D, 0x57, 0x7F, 0x77, 0x57, 0xFF }, { 0x7D, 0xFF, 0xD5, 0xF5, 0x5D, 0x5F },
+	};
+	int best = 48;
+	for (int i = 0; i < 4; i++) {
+		int n = 0;
+		for (int j = 0; j < 6; j++) {
+			n += __builtin_popcount((unsigned)(f[j] ^ sync[i][j]));
+		}
+		best = n < best ? n : best;
+	}
+	return best;
+}
+
+static void tr_emb(hrc6000_dmr_t *e)
+{
+	uint8_t f[6];
+	uint8_t cc, lcss;
+	bool pi;
+	if (!hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x30, f, sizeof(f))) {
+		dmr_emb_rx_drop(&e->tr_emb);
+		return;
+	}
+	int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &lcss);
+	int8_t at = -1;
+	if (voice_sync_errors(f) <= TR_SYNC_ERRORS) {
+		at = 0;
+		err = -1;	// no fragment
+	} else if (err >= 0 && err <= 1 && cc == e->cc_cur) {
+		if (lcss == DMR_LCSS_FIRST || lcss == DMR_LCSS_LAST) {
+			at = lcss == DMR_LCSS_FIRST ? 1 : 4;
+		} else if (!e->tr_named) {
+			// The lock's first bursts: a single fragment is F; C and D carry the same EMB, so a count at neither
+			// goes to C, and the next burst (D again, or E) confirms or moves it. A continuation read right after
+			// one is D, even when the first was counted as D (else the count went 3, 2: a gap of four to the stack)
+			bool after_cont = lcss == DMR_LCSS_CONTINUATION && (uint32_t)(e->tick - e->tr_cont_tick) == 2u;
+			at = lcss == DMR_LCSS_SINGLE ? 5 : after_cont ? 3
+				: (e->tr_index == 2u || e->tr_index == 3u) ? (int8_t)e->tr_index : 2;
+		}
+		if (lcss == DMR_LCSS_CONTINUATION) {
+			e->tr_cont_tick = e->tick;
+		}
+	}
+	if (at >= 0 && (uint8_t)at != e->tr_index) {
+		e->tr_index = (uint8_t)at;
+		e->st.tr_index_fix++;
+	}
+	if (at >= 0 && (at != 2 && at != 3)) {
+		e->tr_named = true;
+	}
+	if (err < 0 || cc != e->cc_cur) {
+		dmr_emb_rx_drop(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
+		return;
+	}
+	dmr_emb_result_t r = tr_emb_put(e, &f[1], lcss);
+	if (r != DMR_EMB_NONE) {
+		e->tr_emb_ok = true;
+		e->tr_emb_bad = r == DMR_EMB_LC_BAD_CS;
+		e->tr_emb_tick = e->tick;
+		e->st.tr_emb_lcs += !e->tr_emb_bad;
+	}
 }
 
 // A burst is in the port one tick after its slot's report (hardware-md380.md 4.9): the read at tick t is the burst
@@ -1916,6 +2481,9 @@ static void tr_tick(hrc6000_dmr_t *e)
 		bool burst = fresh && good >= TR_LOCK_FRAMES;
 		if (burst && (e->tr_hdr_ph < 0 || ph == (uint8_t)e->tr_hdr_ph) && tr_slot_ok(e, ph)) {
 			e->tr_ph = (int8_t)ph;
+			dmr_emb_rx_reset(&e->tr_emb);	// fragments of this slot's call only
+			e->tr_emb_ok = false;
+			e->tr_named = false;
 		} else {
 			// Frames not taken on the phase still counted (a header's call before its slot is known, a lock
 			// dropped): the index moves on as it would have
@@ -1943,6 +2511,7 @@ static void tr_tick(hrc6000_dmr_t *e)
 		return;
 	}
 	e->tr_miss = 0;
+	tr_emb(e);
 	hrc6000_rx_status_t s;
 	memset(&s, 0, sizeof(s));
 	s.kind = DMR_BURST_VOICE;
@@ -2009,8 +2578,8 @@ static void tick_log(hrc6000_dmr_t *e, char kind, uint8_t flags, uint8_t r42, ui
 // The port read alone: at the elevated level the board may run it at, nothing else (the frame check is tr_tick's)
 static void tick_port_read(hrc6000_dmr_t *e)
 {
-	e->tr_port_ok = e->running && e->tr_active && e->tx_state == TXS_IDLE &&
-			e->dev->chip->rx_voice_read(e->dev, e->tr_port);
+	e->tr_port_ok = e->running && tr_on(e) && e->tx_state == TXS_IDLE &&
+			hrc_chip(e->dev)->rx_voice_read(e->dev, e->tr_port);
 }
 
 void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e)
@@ -2021,7 +2590,7 @@ void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e)
 
 bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e)
 {
-	return e->dev != NULL && e->dev->chip->rx_voice_read != NULL;
+	return e->dev != NULL && hrc_voice_at_ticks(e->dev);
 }
 
 void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
@@ -2068,7 +2637,7 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 #ifdef HRC5000_TICK_LOG
 	tick_log(e, 'T', 0, r42, tick_dt, true);
 #endif
-	if (e->tr_active && e->tx_state == TXS_IDLE) {
+	if (tr_on(e) && e->tx_state == TXS_IDLE) {
 		tr_tick(e);
 	}
 
@@ -2082,11 +2651,17 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 	// The TC read here is the slot that ended (HRC6000_DMR_TC_IS_SLOT_NOW 0, the HR_C5000's tc_last_rx). It is
 	// right only when that slot and the one before it were both received: after a slot not received (ours, sending,
 	// or closed by the lock) the next read is junk too (gotchas 1.10)
-	bool ended = e->dev->chip->tc_last_rx || !HRC6000_DMR_TC_IS_SLOT_NOW;
+	bool ended = hrc_chip(e->dev)->tc_last_rx || !HRC6000_DMR_TC_IS_SLOT_NOW;
 	uint8_t tc_ctl = ended ? ctl_ended : e->ctl_now;
 	uint8_t tc_prev = ended ? ctl_before : ctl_ended;
 	if (idle && (tc_ctl & CTL_RX) != 0 && (tc_prev & CTL_RX) != 0 && cach_on_air(e)) {
 		track_tc(e);
+	}
+	// The other slot heard between our bursts: the repeater is up if 0x52 holds its color code. A report isn't asked: the
+	// HR_C5000 gives none for voice, and the HR_C6000 goes on giving them once the repeater stops, its color code
+	// then right by chance only (modem-hrc6000.md 5.3)
+	if (rpt_over(e) && (ctl_ended & CTL_RX) != 0 && r(e->dev, R_RX_CC) >> 4 == tx_cc(e)) {
+		push(e, DMR_EV_ACTIVITY, 0, e->tick);
 	}
 	uint8_t ph = (uint8_t)(e->tick & 1u);
 	if (idle && (ctl_ended & CTL_RX) != 0) {
@@ -2116,15 +2691,19 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 		} else if (e->rx_any && quiet > RX_LOST_TICKS) {
 			do_restart(e, HRC6000_RS_LOST);		// a reception is over (5.5)
 			e->idle_restarted = true;
-		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS) {
+		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS &&
+			   (e->tick - e->report_any_tick > RX_IDLE_TICKS || quiet > RX_IDLE_HEARD_TICKS)) {
 			// Once per quiet period, not every 600 ms: a restart drops the sync, and one landing in a call's
 			// header phase cost the headers (bench 2026-10-09: 43 restarts in 21 s, no header taken). A chip that
-			// locked to noise is caught by the out-of-step rule instead
+			// locked to noise is caught by the out-of-step rule instead, unless its reports stay in step (gotchas
+			// 1.20). Put off while the chip reports anything, taken or not, so a scan stop or a wake hearing a sender is
+			// left to acquire it; not for good, since a chip on junk timing (the HR_C5000 has no out-of-step rule)
+			// reports junk
 			do_restart(e, HRC6000_RS_IDLE);
 			e->idle_restarted = true;
 		} else {
 			uint8_t ctl = rx_ctl(e);
-			if (e->lock_ts > 0 && !e->dev->chip->tc_last_rx) {	// closing a slot would freeze the HR_C5000's TC
+			if (e->lock_ts > 0 && !hrc_chip(e->dev)->tc_last_rx) {	// closing a slot would freeze the HR_C5000's TC
 				int8_t nts = e->phase_ts[ph ^ 1u];
 				if (nts != 0 && nts != e->lock_ts) {
 					ctl = CTL_NONE;
@@ -2190,6 +2769,7 @@ static void sys_service(hrc6000_dmr_t *e, uint32_t t, bool at_tick)
 		}
 		if ((flags & INT_LATE_ENTRY) != 0) {
 			e->st.late_entry++;
+			late_seen(e);
 			lc_post_access(e);
 		}
 		bool cc_real = true;
@@ -2234,6 +2814,13 @@ void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e)
 	isr_done(e);
 }
 
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e)
+{
+	e->sys_late = true;
+	hrc6000_dmr_isr_sys(e);
+	e->sys_late = false;
+}
+
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e)
 {
 	if (!e->running) {
@@ -2272,6 +2859,7 @@ void hrc6000_dmr_init(hrc6000_dmr_t *e, hrc_t *dev, const hrc6000_dmr_ops_t *ops
 	e->sync_cur = DMR_SYNC_MS;
 	e->reg40 = L2_PASSIVE;
 	e->last_kind = KIND_UNSET;
+	e->bs_steady = true;	// BS until a steady sender is heard: a simplex hotspot's family
 }
 
 void hrc6000_dmr_run(hrc6000_dmr_t *e)
@@ -2280,6 +2868,8 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	txq_flush(e);
 	e->tick = 0;
+	e->seen_tick = UINT32_MAX;
+	seq_forget(e);
 	e->timing = false;
 	e->pa_on = false;
 	e->rmo_seen = false;
@@ -2292,6 +2882,10 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->cc_matches = 0;
 	e->heard_any = false;
 	e->idle_restarted = false;
+	e->report_any_tick = 0;	// from before the tick restarted
+	e->sync_tick[0] = e->sync_tick[1] = 0u - RX_LOST_TICKS - 1u;
+	e->seq_moves[0] = e->seq_moves[1] = false;
+	e->seq_tick[0] = e->seq_tick[1] = 0u - 3u;
 	e->tx_hold = false;
 	memset(e->vs, 0, sizeof(e->vs));
 	memset(e->held, 0, sizeof(e->held));
@@ -2302,7 +2896,7 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	if (e->cc_filter >= 0) {
 		e->cc_cur = (uint8_t)e->cc_filter;
 	}
-	hrc6000_dmr_set_cc(e->dev, e->cc_cur);
+	cc_write(e, e->cc_cur);
 	do_restart(e, HRC6000_RS_CMD);
 	e->running = true;
 	unlock(e);
@@ -2347,12 +2941,10 @@ bool hrc6000_dmr_pop(hrc6000_dmr_t *e, dmr_event_t *ev, dmr_burst_t *burst)
 		*burst = s->burst;
 		ev->burst = burst;
 		e->pop_dms = s->dms;
-#if CONFIG_DMR
 		dmrSoftComb_t *c = e->soft;
 		if (s->soft_tag != 0 && c != NULL) {
 			(void)dmrSoftCombTake(c, s->soft_tag, burst->ts == 2 ? 1u : 0u, burst->payload);
 		}
-#endif
 	}
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	e->evq_tail = (uint8_t)((e->evq_tail + 1u) % EV_N);
@@ -2398,25 +2990,36 @@ static void hunt_switch(hrc6000_dmr_t *e, uint32_t t, bool bs)
 
 static void hunt(hrc6000_dmr_t *e, uint32_t t)
 {
-	if (!e->dev->chip->bs_by_mode || !e->dev->chip->mode_per_channel || e->cfg.repeater) {
+	if (!hrc_chip(e->dev)->bs_by_mode || !hrc_chip(e->dev)->mode_per_channel || e->cfg.repeater) {
 		return;
 	}
 	bool quiet = false, on = false;
 	if (e->ops->carrier != NULL && (e->tx_state != TXS_IDLE || e->tx_hold)) {
 		// Our own transmission and its answer slot: the detector may read our carrier. The answer is a new sender's
 		carrier_reset(e, t);
+		e->hunt_join_open = false;
 	} else if (e->ops->carrier != NULL) {
 		if (e->ops->carrier(e->ops->ctx)) {
 			on = true;
+			if (e->hunt_join_open) {
+				e->hunt_join_open = false;
+				e->hunt_joined = (uint32_t)(t - e->t_chan) <= HUNT_JOIN_US;
+			}
 			e->t_carrier = t;
 			if ((uint32_t)(t - e->t_quiet) > CARRIER_LONG_US) {
 				e->t_quiet = t - CARRIER_LONG_US;	// past every test against it, and no wrap (take())
 			}
 		} else if ((uint32_t)(t - e->t_carrier) < CARRIER_HOLD_US) {
+			if (!e->carrier_gaps && e->hunt_first && e->hunt_steady) {
+				e->t_hunt = t;	// the key-up is over: a superframe from its first gap (below)
+			}
 			e->carrier_gaps = true;
 		} else {
 			quiet = true;
 			e->t_carrier = t - CARRIER_HOLD_US;	// stays past the hold however long the quiet (no wrap)
+			if ((uint32_t)(t - e->t_chan) > HUNT_JOIN_US) {
+				e->hunt_join_open = false;	// a carrier from here on keys up
+			}
 		}
 	}
 	if (quiet) {
@@ -2467,16 +3070,23 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		e->hunt_steady = true;
 		if (e->hunt_bs != e->bs_steady) {
 			hunt_switch(e, t, e->bs_steady);
+		} else if (e->hunt_joined && !e->restart_pending) {
+			// The channel's own restart was made with this carrier on air: another one would lose the search
+			e->t_hunt = t;
+			e->hunt_ext = false;
 		} else {
 			hunt_dwell_restart(e, t);
 		}
 		return;
 	}
-	// A carrier seen steady first stays a steady sender's when gaps come later (a hotspot keying per burst after its
-	// key-up): the long dwell in its family
+	// A carrier seen steady first, then with gaps, is a sender keying per burst after its key-up: a hotspot's late
+	// entry (BS) or a portable's call with a lead (MS). Its family's dwell goes on for a superframe from the first gap,
+	// so a late entry's voice A comes in it, then the direct mode. The steady dwell kept to its end lost a portable's
+	// call after a hotspot's whole; moving the dwell at the gaps lost a hotspot's late entries
 	bool to_other = e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs;
 	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_other ? HUNT_OTHER_US :
-			 e->hunt_first && e->hunt_steady ? HUNT_STEADY_US : !e->hunt_first ? HUNT_US :
+			 e->hunt_first && e->hunt_steady ? (e->hunt_joined || e->carrier_gaps ? HUNT_US : HUNT_STEADY_US) :
+			 !e->hunt_first ? HUNT_US :
 			 to_other ? HUNT_FIRST_MS_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
 	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on && !to_other)) {
 		// With gaps, the switch waits for a burst on air: the restart it makes finds no MS voice sync in a gap
@@ -2491,7 +3101,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		hunt_switch(e, t, true);
 		return;
 	}
-	if ((e->hunt_first && e->carrier_gaps && !e->hunt_steady) || e->hunt_other) {
+	if ((e->hunt_first && e->carrier_gaps && (!e->hunt_steady || e->hunt_bs)) || e->hunt_other) {
 		// A carrier with gaps is most often a direct-mode portable's, MS framed: the first dwells over, the direct
 		// mode for HUNT_MS_US, restarted with a burst on air, so a late entry is heard from its next voice A. Back
 		// and forth every HUNT_US, a third to most late entries lost a superframe (bench runs); a dwell back in
@@ -2549,6 +3159,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 	lock(e);
 	if (cfg->cc != e->cfg.cc || cfg->repeater != e->cfg.repeater) {
 		slot_lc_forget(e);	// another channel: its slots carry other calls
+		reception_end(e);
 	}
 	e->cfg = *cfg;
 	hrc_set_dmr_id(e->dev, cfg->own_id);
@@ -2558,15 +3169,14 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 		e->cc_filter = cfg->cc;
 		e->cc_cur = (uint8_t)cfg->cc;
 		if (e->tx_state == TXS_IDLE) {
-			hrc6000_dmr_set_cc(e->dev, e->cc_cur);	// during TX 0x1F frames our bursts: tx_finish writes it
+			cc_write(e, e->cc_cur);	// during TX 0x1F frames our bursts: tx_finish writes it
 		}
 	}
 	e->cc_held = false;
 	if (e->running && e->tx_state == TXS_IDLE) {
 		do_restart(e, HRC6000_RS_CMD);
 	} else if (e->running) {
-		e->restart_pending = true;	// after the transmission (tx_finish, the idle tick)
-		e->restart_why = HRC6000_RS_CMD;
+		restart_ask(e, HRC6000_RS_CMD);	// after the transmission (tx_finish, the idle tick)
 	}
 	unlock(e);
 }
@@ -2575,12 +3185,14 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 {
 	lock(e);
 	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
+	reception_end(e);
 	if (e->running) {
+		// A scan step between channels alike (no configure): the hunt's carrier is the new frequency's
+		chan_set(e, now(e));
 		if (e->tx_state == TXS_IDLE) {
 			do_restart(e, HRC6000_RS_CMD);
 		} else {
-			e->restart_pending = true;
-			e->restart_why = HRC6000_RS_CMD;
+			restart_ask(e, HRC6000_RS_CMD);
 		}
 	}
 	unlock(e);
@@ -2590,6 +3202,21 @@ void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts)
 {
 	lock(e);
 	e->lock_ts = ts > 0 && ts <= 2 ? ts : 0;
+	unlock(e);
+}
+
+// The stack ended its call (a slot change, own ID, key, a fade): the reception goes on, and a look opens for the next
+// call's LC on page 2 as it is now. The ended call's capture and count say nothing about the next call (a different
+// call on the other slot must not take a lagging page 2 by count)
+void hrc6000_dmr_rx_call_ended(hrc6000_dmr_t *e)
+{
+	lock(e);
+	pa_forget(e);
+	// Else the next burst starts a reception, and its look; halted, the chip is not the engine's
+	if (e->running && lc_in_reception(e)) {
+		e->cap_pending = !p2_read(e, 0x00, e->stale_lc, sizeof(e->stale_lc));
+		look_open(e, 'E');
+	}
 	unlock(e);
 }
 
@@ -2604,6 +3231,12 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		if (timing == DMR_TIMING_ASAP && !have_timing) {
 			timing = DMR_TIMING_OWN;
 		}
+		// Direct mode with no slot heard to number: nothing to align to, so our own timing, as the HR_C7000 driver
+		// does. Waiting refused the start at ALIGN_TIMEOUT_TICKS when a late entry report with no burst behind it
+		// (at a retune) had asked for an aligned start
+		if (timing == DMR_TIMING_ALIGNED && !rmo(e) && e->phase_ts[0] == 0 && e->phase_ts[1] == 0) {
+			timing = DMR_TIMING_OWN;
+		}
 		e->tx_timing = (uint8_t)timing;
 		e->tx_ts = timing == DMR_TIMING_ALIGNED ? ts : 0;
 		e->tx_access = (uint8_t)access;
@@ -2616,17 +3249,21 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		e->tx_wait = 0;
 		e->tx_found = false;
 		e->last_kind = KIND_UNSET;
-		e->restart_pending = false;
+		// A restart still pending (a color code set with no tick since) stays: tx_finish or the idle tick makes it
 		e->tx_state = TXS_START;
 		if (e->hunt_bs) {
 			e->hunt_bs = false;	// a direct transmission keys in the channel's mode, not the hunt's
 			w(e->dev, R_MODE, rx_mode(e));
 		}
-		e->hunt_tx = e->dev->chip->bs_by_mode;	// the first dwell after it: hunt()
+		e->hunt_tx = hrc_chip(e->dev)->bs_by_mode;	// the first dwell after it: hunt()
 		// modem-hrc6000.md 6.2: access policy and encoder start, then own timing for direct mode
-		if (e->dev->chip->tx_begin != NULL) {
-			e->dev->chip->tx_begin(e->dev, hrc6000_dmr_access_reg(access));
+		if (hrc_chip(e->dev)->tx_begin != NULL) {
+			hrc_chip(e->dev)->tx_begin(e->dev, hrc6000_dmr_access_reg(access));
 		}
+		// No key in burst F until a PI header is sent (setup_burst): the chip sends TX RAM 0x29-0x2C as it is
+		// (modem-hrc6000.md 6.2)
+		static const uint8_t null_f[4];
+		write_page2(e, P2_BURST_F, null_f, sizeof(null_f), sizeof(null_f));
 		e->reg40 = timing == DMR_TIMING_OWN ? L2_ACTIVE : L2_PASSIVE;
 		if (timing == DMR_TIMING_OWN) {
 			w(e->dev, R_L2_CTL, L2_ACTIVE);
@@ -2725,15 +3362,18 @@ void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc)
 	e->cc_filter = cc;
 	e->cc_held = false;
 	e->cc_matches = 0;
+	// Only a new code restarts (5.1). Any code from the code in force, or back to it (digital monitor on or off),
+	// keeps the sync: a restart's gap ended a call heard across it, and the rest of it stayed silent (bench). The code
+	// in force is the receive code written to 0x1F (cc_cur follows any code heard), also while 0x1F frames our bursts
 	if (cc >= 0) {
+		bool changed = (uint8_t)cc != e->cc_reg;
 		e->cc_cur = (uint8_t)cc;
 		if (e->running && e->tx_state == TXS_IDLE) {
-			hrc6000_dmr_set_cc(e->dev, e->cc_cur);
+			cc_write(e, e->cc_cur);
 		}
-	}
-	if (e->running) {
-		e->restart_pending = true;	// 5.1 after a color code change; during TX, once it ends (tx_finish)
-		e->restart_why = HRC6000_RS_CMD;
+		if (e->running && changed) {
+			restart_ask(e, HRC6000_RS_CMD);	// during TX, once it ends (tx_finish)
+		}
 	}
 	unlock(e);
 }

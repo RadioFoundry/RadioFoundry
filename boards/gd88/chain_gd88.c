@@ -3,7 +3,7 @@
 // GD-88 SoC A serial output chain: 64 outputs behind three pins. A write takes the
 // latch (PTB3) low, shifts the 64 bits with data on PTB1 and a PTB0 clock pulse per bit, bit 0 of byte 0 first, then
 // takes the latch high again. A shadow keeps the outputs, and every write sends all of them. All zero is the power-on
-// state (the first stage sets it), with the transmitter off.
+// state (the BL2 sets it), with the transmitter off.
 //
 // A write runs with interrupts off (64 bits take about 20 us), so any task may set a bit. The zero write is RAM code
 // with no lock, for board_rf_safe with interrupts off.
