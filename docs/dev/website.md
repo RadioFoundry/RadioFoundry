@@ -85,8 +85,13 @@ a new deployment in one step, so a deployment has no downtime.
 ### Publishing from a fork
 
 A fork publishes the same way, from a Cloudflare Pages project of its own. It needs nothing from this project: no
-secret, no workflow, no change to the code. In the Cloudflare dashboard, create a Pages project, connect it to the
-fork through Cloudflare's GitHub app, and give that app access to the fork only. Then set:
+secret, no workflow, no change to the code.
+
+The dashboard's own "Create application" page makes a Worker, which can't publish this site. Open the Pages form
+directly, with the account's ID from the dashboard's address: `https://dash.cloudflare.com/ACCOUNT/pages/new/provider/github`.
+Connect it to the fork through Cloudflare's GitHub app, and give that app access to the fork only. A form that asks for a
+deploy command is the Worker one. Then set (preview branches are under Settings > Build > Branch control, after the
+project is made):
 
 | Setting | Value |
 |---|---|
@@ -104,6 +109,7 @@ from another fork is never built.
 
 | When a deployment fails | Look at |
 |---|---|
+| It fails to start, without a build log | Push to the production branch. If nothing starts, check that Cloudflare's GitHub app is installed, not suspended, and has access to the fork |
 | `rate limit exceeded`, 403 | Add `GITHUB_TOKEN`, then select Retry deployment |
 | `the search index has problems` | The pages it names ([Search](#search)). The same build fails locally with `python3 site/build.py --strict` |
 | No matching distribution for a package | `PYTHON_VERSION` is missing or not 3.12 |
