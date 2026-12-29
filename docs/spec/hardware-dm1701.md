@@ -1971,7 +1971,8 @@ Verified on one radio with the new firmware; they override the unverified notes 
 
 A bench call (TS1 sync) from the SDR bench through a standalone repeater was played whole, 24 of 24 voice bursts, no
 frame lost. The radio never reported the repeated copy during the call: its HR_C6000 decodes the voice of the slot it
-locked onto (gotchas 14.12). With `sfr_rx` 1 or 2 it falls over to the other copy only between calls or after a loss.
+locked onto (gotchas 14.12). For every value of `sfr_rx` it plays that copy and falls over to the other one only
+between calls or after a loss.
 
 ## 21. Audio paths for USB audio (bench study)
 

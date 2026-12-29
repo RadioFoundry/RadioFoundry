@@ -529,6 +529,19 @@ static int stale_lc_entry(const uint8_t *old_lc, const uint8_t *new_lc, int afte
 	return first;
 }
 
+// A voice burst delivered carries want as a valid LC
+static bool got_lc(const uint8_t want[9])
+{
+	bool got = false;
+	for (int i = 0; i < nev; i++) {
+		got |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid &&
+		       memcmp(bursts[i].lc, want, 9) == 0;
+	}
+	return got;
+}
+
+static bool lc_other;	// lc_burst: the LC delivered was another
+
 // One voice burst n of a call (A-F by n % 6), page 2 holding lc for its report. pa: the slot before it reports the
 // late entry flag (the post-access read), page 2 holding pa for that report only. Returns whether a burst delivered
 // carries want as a valid LC
@@ -556,13 +569,71 @@ static bool lc_burst(uint32_t *t, int n, const uint8_t *lc, const uint8_t *pa, c
 	rd[4][0x82] = 0;
 	*t += 30000;
 	drain();
-	bool got = false;
+	bool got = got_lc(want);
+	lc_other = false;
 	for (int i = 0; i < nev; i++) {
-		got |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid &&
-		       memcmp(bursts[i].lc, want, 9) == 0;
+		lc_other |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid;
 	}
+	lc_other = lc_other && !got;
 	nev = 0;
 	return got;
+}
+
+// A direct call that fades for 26 ticks and comes back, the receiver restarted meanwhile: two post-access reads of its
+// LC a superframe apart name it (modem-hrc6000.md 5.6), with nothing from the tap
+static void test_resume_after_restart(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 3000000;
+	ts_at(t);
+	memcpy(&rd[2][0], hdr, 12);
+	report_at(t + 4000, 0x12, 0x20, 0x00);
+	t += 60000;
+	for (int n = 0; n < 12; n++) {
+		(void)lc_burst(&t, n, a, NULL, a);
+	}
+	uint32_t restarts = eng.st.rx_restarts;
+	for (int n = 0; n < 26; n++, t += 30000) {
+		ts_at(t);
+	}
+	CHECK(eng.st.rx_restarts > restarts);
+	int at = -1;
+	for (int n = 0; n < 12 && at < 0; n++) {
+		at = lc_burst(&t, n, a, n % 6 == 0 ? a : NULL, a) ? n : -1;
+	}
+	CHECK(at >= 6 && at <= 7 && eng.st.lc_resumed == 1);
+}
+
+// The chip has the next caller's LC before the call's first burst is taken, and the idle restart comes between: the LC
+// is still new, not the last call's
+static void test_idle_restart_keeps_new_lc(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, b[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 };
+	fresh_engine();
+	uint32_t t = 3000000;
+	for (int n = 0; n < 12; n++) {
+		(void)lc_burst(&t, n, a, NULL, a);
+	}
+	for (int n = 0; n < 16; n++, t += 30000) {
+		ts_at(t);
+	}
+	memcpy(&rd[2][0], b, 9);
+	t_us = t - 26000;
+	rd[4][0x82] = 0x10;	// the late entry flag alone
+	hrc6000_dmr_isr_sys(&eng);
+	rd[4][0x82] = 0;
+	eng.restart_pending = true;
+	eng.restart_why = HRC6000_RS_IDLE;
+	ts_at(t);
+	t += 30000;
+	int at = -1;
+	for (int n = 0; n < 6 && at < 0; n++) {
+		at = lc_burst(&t, n, b, n == 0 ? b : NULL, b) ? n : -1;
+	}
+	CHECK(at == 0 || at == 1);
 }
 
 // A call that sends a talker alias block in every other superframe, ended by the stack mid-call (rx_call_ended,
@@ -768,6 +839,1089 @@ static void test_out_of_step_resync(void)
 	// The chip's normal 3-5 ms, and 7 ms: in step
 	CHECK(late_reports(4000) == 0 && eng.st.rx_out_of_step == 0);
 	CHECK(late_reports(7900) == 0 && eng.st.rx_out_of_step == 0);
+}
+
+// One data burst's report (type nibble type) with info in the receive buffer, dt after a tick at t
+static void data_report(uint32_t t, uint32_t dt, uint8_t type, const uint8_t info[12])
+{
+	memcpy(&rd[2][0], info, 12);
+	report_at(t + dt, (uint8_t)((type << 4) | 2u), 0x20, 0x00);
+}
+
+// A resynchronization between a call's headers moves its bursts to the other tick (bench). The superframe the first
+// header opened on the old tick must not take the stale reports there: each came less than 28 ms before the call's own
+// burst, which was then dropped as a repeat, and an encrypted call lost all of its voice
+static void test_resync_between_headers(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 4000000;
+	ts_at(t);
+	data_report(t, 4000, 1, hdr);
+	t += 30000;
+	ts_at(t);
+	hrc6000_dmr_rx_restart(&eng);
+	for (int k = 0; k < 2; k++) {
+		t += 30000;
+		ts_at(t);
+	}
+	data_report(t, 4000, 1, hdr);	// three ticks after the first
+	drain();
+	nev = 0;
+	int own = 0, stale = 0;
+	for (int n = 0; n < 12; n++) {
+		t += 30000;
+		ts_at(t);
+		memset(voice_rx, 0x80 + (n + 5) % 6, 27);	// the slot between: the burst before again
+		report_at(t + 7000, (uint8_t)((0x8 | ((n + 5) % 6 + 1)) << 4), 0x20, 0x00);
+		t += 30000;
+		ts_at(t);
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+		drain();
+		for (int i = 0; i < nev; i++) {
+			if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE) {
+				own += bursts[i].payload[0] == 0x10 + n && bursts[i].voice_index == n % 6;
+				stale += bursts[i].payload[0] >= 0x80;
+			}
+		}
+		nev = 0;
+	}
+	printf("  resync between headers: %d of 12 bursts, %d stale\n", own, stale);
+	CHECK(own == 12 && stale == 0);
+}
+
+// The same in a call's voice, after an out-of-step restart (lost false) or a lost sync one: the call goes on on the
+// other tick, while the old one goes on reporting voice with no number
+static void test_resync_in_voice(bool lost)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 4000000;
+	for (int n = 0; n < 20; n++) {
+		t += 30000;
+		ts_at(t);
+	}
+	data_report(t, 4000, 1, hdr);
+	int before = lost ? 6 : 3;
+	for (int n = 0; n < before; n++) {
+		t += 30000;
+		ts_at(t);
+		t += 30000;
+		ts_at(t);
+		memset(voice_rx, 0x70 + n, 27);
+		report_at(t + 4000, lost ? 0x00 : (uint8_t)(((0x8 | (n + 1)) << 4) | (n == 0 ? 1 : 0)), 0x20, 0x00);
+	}
+	if (!lost) {
+		eng.restart_pending = true;
+		eng.restart_why = HRC6000_RS_OOS;
+	}
+	t += 30000;
+	ts_at(t);
+	CHECK(eng.st.rs_why[lost ? HRC6000_RS_DEAF : HRC6000_RS_OOS] == 1);
+	drain();
+	nev = 0;
+	int own = 0, stale = 0;
+	for (int n = before; n < 30; n++) {
+		t += 30000;
+		ts_at(t);
+		memset(voice_rx, 0x80 + n, 27);
+		report_at(t + 7000, 0x00, 0x20, 0x00);
+		t += 30000;
+		ts_at(t);
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+		drain();
+		for (int i = 0; i < nev; i++) {
+			if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE) {
+				int from = bursts[i].payload[0] - 0x10;	// a late entry's A comes with its B
+				own += from >= before && from <= n && bursts[i].voice_index == from % 6;
+				stale += bursts[i].payload[0] >= 0x80;
+			}
+		}
+		nev = 0;
+	}
+	CHECK(own == 24 && stale == 0);	// all from the next voice sync on
+}
+
+// The core ends a call its receiver restart cut, and joins it again from the voice. The headers before the restart had
+// given the driver the LC, so page 2 never changes: it must come with an F once the tap shows the same LC. It never
+// did, and an encrypted call whose PI header was heard after the restart played nothing (bench)
+static void test_lc_after_resync(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 4000000;
+	ts_at(t);
+	data_report(t, 4000, 1, hdr);
+	t += 30000;
+	ts_at(t);
+	eng.restart_pending = true;	// the out-of-step rule's, at the next tick
+	eng.restart_why = HRC6000_RS_OOS;
+	t += 30000;
+	ts_at(t);
+	drain();
+	nev = 0;
+	int at = -1;
+	for (int n = 0; n < 12 && at < 0; n++) {
+		if (n % 6 != 0) {
+			tap_put(n % 6, call);
+		}
+		if (lc_burst(&t, n, call, NULL, call)) {
+			at = n;
+		}
+	}
+	CHECK(at == 5);
+	// The next talker right after the terminator, headers missed, page 2 still the last call's: no caller
+	dmr_lc_encode_full(call, DMR_RS_MASK_TERMINATOR, hdr);
+	for (int restart = 0; restart < 2; restart++) {
+		ts_at(t);
+		t += 30000;
+		ts_at(t);
+		data_report(t, 4000, 2, hdr);
+		t += 30000;
+		drain();
+		nev = 0;
+		if (restart) {
+			eng.restart_pending = true;
+			eng.restart_why = HRC6000_RS_OOS;
+		}
+		bool stale = false;
+		for (int n = 0; n < 12; n++) {
+			stale |= lc_burst(&t, n, call, NULL, call);
+		}
+		CHECK(!stale);
+	}
+}
+
+// ... also when the tap's first LC after the restart fails its checksum
+static void test_lc_after_resync_bad_cs(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 4000000;
+	ts_at(t);
+	data_report(t, 4000, 1, hdr);
+	eng.restart_pending = true;
+	eng.restart_why = HRC6000_RS_OOS;
+	t += 60000;
+	ts_at(t - 30000);
+	ts_at(t);
+	int at = -1;
+	for (int n = 0; n < 24 && at < 0; n++) {
+		if (n % 6 != 0) {
+			tap_put_cs(n % 6, call, n < 6 ? dmr_emb_lc_checksum(call) ^ 1 : -1);
+		}
+		if (lc_burst(&t, n, call, NULL, call)) {
+			at = n;
+		}
+	}
+	CHECK(at == 11);
+}
+
+// A call joined late, its LC from the tap alone (page 2 stays on another call's), then cut by a restart: named again
+static void test_lc_after_resync_late_entry(void)
+{
+	static const uint8_t old[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 }, call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	fresh_engine();
+	memcpy(&rd[2][0], old, 9);
+	uint32_t t = 4000000;
+	int first = -1, again = -1;
+	for (int n = 0; n < 48; n++) {
+		if (n == 24) {
+			eng.restart_pending = true;
+			eng.restart_why = HRC6000_RS_OOS;
+		}
+		if (n % 6 != 0) {
+			tap_put(n % 6, call);
+		}
+		if (lc_burst(&t, n, old, NULL, call)) {
+			first = first < 0 ? n : first;
+			again = n >= 24 && again < 0 ? n : again;
+		}
+	}
+	CHECK(first == 11 && again == 35);
+}
+
+// ... and page 2 on it since: it names no caller for the next talker's first burst after a restart
+static void test_lc_after_resync_late_entry_next(void)
+{
+	static const uint8_t old[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 }, call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	fresh_engine();
+	memcpy(&rd[2][0], old, 9);
+	uint32_t t = 4000000;
+	bool named = false, stale = false;
+	for (int n = 0; n < 12; n++) {
+		named |= lc_burst(&t, n, n < 5 ? old : call, NULL, call);
+	}
+	eng.restart_pending = true;
+	eng.restart_why = HRC6000_RS_OOS;
+	for (int n = 0; n < 12; n++) {	// the tap shows nothing
+		stale |= lc_burst(&t, n, call, NULL, call);
+	}
+	CHECK(named && !stale);
+}
+
+// The same restart, but the terminator was missed and it is the next talker's headers that were cut: the tap shows
+// another LC than page 2, which still holds the last call's through the new call's first F. miss: the tap misses that
+// burst of the first superframe (0: none). again: the call is heard for that many bursts first, then a second restart
+static void test_lc_after_resync_new_talker(int again, int miss)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, b[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 4000000;
+	ts_at(t);
+	data_report(t, 4000, 1, hdr);
+	t += 30000;
+	ts_at(t);
+	eng.restart_pending = true;
+	eng.restart_why = HRC6000_RS_OOS;
+	t += 30000;
+	ts_at(t);
+	drain();
+	nev = 0;
+	for (int n = 0; n < again; n++) {
+		tap_put(n % 6 != 0 ? n % 6 : 5, a);
+		CHECK(lc_burst(&t, n, a, NULL, a) == (n == 5));
+	}
+	if (again) {
+		eng.restart_pending = true;
+		eng.restart_why = HRC6000_RS_OOS;
+	}
+	bool wrong = false;
+	for (int n = 0; n < 6; n++) {
+		if (n % 6 != 0 && n != miss) {
+			tap_put(n % 6, b);
+		}
+		wrong |= lc_burst(&t, n, a, NULL, a);
+	}
+	CHECK(!wrong);
+	bool named = false;
+	for (int n = 6; n < 18; n++) {
+		if (n % 6 != 0) {
+			tap_put(n % 6, b);
+		}
+		named |= lc_burst(&t, n, b, NULL, b);	// page 2 follows after the first F
+	}
+	CHECK(named);
+}
+
+static bool fake_tick_voice(hrc_t *d, uint8_t out[27])
+{
+	memset(out, 0, 27);
+	return true;
+}
+
+static void fake_tick_decode(hrc_t *d, bool on) {}
+
+// Before the timing settles the chip can report type 0 for any data burst (gotchas 1.17, 1.18): the octets say which
+static void test_header_as_type_0(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12], term[12], pi[12] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0, 0, 9 };
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	dmr_lc_encode_full(call, DMR_RS_MASK_TERMINATOR, term);
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
+	pi[10] = (uint8_t)(crc >> 8);
+	pi[11] = (uint8_t)crc;
+	const uint8_t *in[4] = { hdr, pi, term, hdr };
+	static const uint8_t want[4] = { DMR_BURST_VOICE_LC_HEADER, DMR_BURST_PI_HEADER, DMR_BURST_PI_HEADER,
+					 DMR_BURST_PI_HEADER };
+	for (int k = 0; k < 4; k++) {
+		fresh_engine();
+		uint8_t info[12];
+		memcpy(info, in[k], 12);
+		if (k == 3) {
+			info[5] ^= 1u;	// one octet wrong: not proof enough
+		}
+		ts_at(4000000);
+		data_report(4000000, 1000, 0, info);
+		drain();
+		bool got = false;
+		for (int i = 0; i < nev; i++) {
+			got |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == want[k] &&
+			       memcmp(bursts[i].payload, info, 12) == 0;
+		}
+		CHECK(got);
+	}
+	// The first header damaged, or junk in its place: the next one counts
+	for (int k = 0; k < 2; k++) {
+		fresh_engine();
+		uint8_t info[12];
+		memcpy(info, hdr, 12);
+		info[k == 0 ? 5 : 0] ^= k == 0 ? 1u : 0xFFu;
+		ts_at(4000000);
+		data_report(4000000, 1000, 0, info);
+		ts_at(4030000);
+		ts_at(4060000);
+		data_report(4060000, 1000, 0, hdr);
+		drain();
+		CHECK(last_burst() != NULL && last_burst()->kind == DMR_BURST_VOICE_LC_HEADER);
+	}
+	// Reported again 1 ms into the next slot, where another call has its voice: a repeat, which costs that call nothing
+	static const uint8_t two[9] = { 0, 0, 0, 0, 0, 8, 0x23, 0x45, 0x68 };
+	uint8_t hdr2[12];
+	dmr_lc_encode_full(two, DMR_RS_MASK_VOICE_HEADER, hdr2);
+	fresh_engine();
+	uint32_t t = 4000000;
+	ts_at(t);
+	data_report(t, 4000, 1, hdr2);
+	int voice = 0, pis = 0;
+	for (int n = 0; n < 12; n++) {
+		t += 30000;
+		ts_at(t);
+		if (n == 6) {
+			data_report(t, 4000, 0, hdr);
+		}
+		t += 30000;
+		ts_at(t);
+		if (n == 6) {
+			data_report(t, 1000, 0, hdr);
+			continue;	// the slot's own report is lost
+		}
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+		drain();
+		for (int i = 0; i < nev; i++) {
+			voice += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE;
+			pis += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_PI_HEADER;
+		}
+		nev = 0;
+	}
+	CHECK(voice == 11 && pis == 0);
+	// A chip whose voice is read at the ticks keeps its type 0: this engine doesn't know there when a call is in its voice
+	hrc_chip_t ticks = *dev.chip;
+	const hrc_chip_t *c6 = dev.chip;
+	ticks.rx_voice_read = fake_tick_voice;
+	ticks.rx_decode = fake_tick_decode;
+	dev.chip = &ticks;
+	fresh_engine();
+	ts_at(4000000);
+	data_report(4000000, 1000, 0, hdr);
+	drain();
+	CHECK(last_burst() == NULL || last_burst()->kind != DMR_BURST_VOICE_LC_HEADER);
+	dev.chip = c6;
+}
+
+// A header taken, then nothing, no terminator either: page 2 keeps it. A stray type 0 report later is no new call, nor
+// one after a retune, but another caller's header is one, and so is the same caller's after a terminator. The same
+// caller's with no terminator between can't be told from the old one, however often it comes: a late entry
+static void test_type_0_old_header(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, b[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 };
+	// Stray, stray after a retune, another caller, after a terminator, the same caller again, each burst reported twice,
+	// one header missed, two strays with a retune between them
+	for (int kind = 0; kind < 8; kind++) {
+		uint8_t hdr[12], term[12];
+		fresh_engine();
+		dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, hdr);
+		dmr_lc_encode_full(a, DMR_RS_MASK_TERMINATOR, term);
+		uint32_t t = 4000000;
+		ts_at(t);
+		data_report(t, 4000, 1, hdr);
+		if (kind == 3) {
+			t += 60000;
+			ts_at(t - 30000);
+			ts_at(t);
+			data_report(t, 4000, 2, term);
+		}
+		for (int n = 0; n < 40; n++) {
+			t += 30000;
+			ts_at(t);
+			if (kind == 1 && n == 20) {
+				hrc6000_dmr_rx_restart(&eng);
+			}
+		}
+		drain();
+		nev = 0;
+		if (kind == 2) {
+			dmr_lc_encode_full(b, DMR_RS_MASK_VOICE_HEADER, hdr);
+		}
+		int headers = 0;
+		for (int n = 0; n < 2; n++) {
+			data_report(t, 4000, 0, hdr);
+			for (int k = 0; k < (kind == 6 ? 4 : kind >= 4 ? 2 : 20); k++) {
+				t += 30000;
+				ts_at(t);
+				if (kind == 5 && k == 0) {
+					data_report(t, 4000, 0, hdr);
+				} else if (kind == 7 && n == 0 && k == 0) {
+					hrc6000_dmr_rx_restart(&eng);
+				}
+			}
+			drain();
+			for (int i = 0; i < nev; i++) {
+				headers += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE_LC_HEADER;
+			}
+			nev = 0;
+		}
+		if ((headers > 0) != (kind == 2 || kind == 3)) {
+			printf("FAIL old header %d: %d headers\n", kind, headers);
+			failures++;
+		}
+	}
+}
+
+// The buffer can still hold a call's header during its voice: a stale type 0 report there is not a new header, which
+// would open a superframe on the empty slot
+static void test_type_0_in_voice(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	fresh_engine();
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 4000000;
+	ts_at(t);
+	data_report(t, 4000, 1, hdr);
+	int headers = 0;
+	for (int n = 0; n < 3; n++) {
+		t += 30000;
+		ts_at(t);
+		if (n == 2) {
+			data_report(t, 4000, 0, hdr);
+		}
+		t += 30000;
+		ts_at(t);
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, (uint8_t)(((n + 1) << 4) | (n == 0 ? 1 : 0)), 0x20, 0x00);
+		drain();
+		for (int i = 0; i < nev; i++) {
+			headers += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE_LC_HEADER;
+		}
+		nev = 0;
+	}
+	CHECK(headers == 1);
+	// The call stops with no terminator: its superframe no longer hides the next caller's header
+	static const uint8_t next[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 };
+	for (int n = 0; n < 15; n++) {
+		t += 30000;
+		ts_at(t);
+	}
+	drain();
+	nev = 0;
+	dmr_lc_encode_full(next, DMR_RS_MASK_VOICE_HEADER, hdr);
+	data_report(t, 4000, 0, hdr);
+	drain();
+	const dmr_burst_t *b = last_burst();
+	CHECK(b != NULL && b->kind == DMR_BURST_VOICE_LC_HEADER && b->lc_valid && memcmp(b->lc, next, 9) == 0);
+}
+
+// The same report where it must open nothing: 0: on the empty slot between the header and burst A; 1: after a restart
+// in the voice; 2: twice on the call's own slot in its voice; 3: again and again after a call with no terminator;
+// 4: another caller's, right after such a call, reported twice and then left over: counts once; 5: the same after a
+// terminator
+static void test_type_0_stale(int kind)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	static const uint8_t next[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 };
+	uint8_t hdr2[12], term[12];
+	dmr_lc_encode_full(next, DMR_RS_MASK_VOICE_HEADER, hdr2);
+	dmr_lc_encode_full(call, DMR_RS_MASK_TERMINATOR, term);
+	fresh_engine();
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	uint32_t t = 4000000;
+	ts_at(t);
+	data_report(t, 4000, 1, hdr);
+	int headers = 0, voice = 0;
+	for (int k = 1; k < 60; k++) {	// burst n on every other tick from the fourth, stale reports between them
+		t += 30000;
+		ts_at(t);
+		int n = (k - 4) / 2;
+		if ((kind == 0 && k == 3) || (kind == 1 && k == 13) || (kind == 2 && (k == 10 || k == 12)) ||
+		    (kind == 3 && n >= 6 && k % 2 == 0)) {
+			data_report(t, 4000, 0, hdr);
+		} else if (kind >= 4 && (k == 18 || k == 19 || k == 50)) {
+			data_report(t, 4000, 0, hdr2);
+		} else if (kind == 5 && k == 16) {
+			data_report(t, 4000, 2, term);
+		} else if (k >= 4 && k % 2 == 0 && (n < 6 || kind < 3)) {
+			memset(voice_rx, 0x10 + n, 27);
+			report_at(t + 4000, (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+		} else if (kind == 0 && k >= 5) {
+			memset(voice_rx, 0x80 + k, 27);
+			report_at(t + 7000, 0x00, 0x20, 0x00);
+		}
+		if (kind == 1 && k == 11) {
+			eng.restart_pending = true;
+			eng.restart_why = HRC6000_RS_OOS;
+		}
+		drain();
+		for (int i = 0; i < nev; i++) {
+			if (evs[i].kind == DMR_EV_BURST_RX) {
+				headers += bursts[i].kind == DMR_BURST_VOICE_LC_HEADER;
+				voice += bursts[i].kind == DMR_BURST_VOICE && bursts[i].payload[0] < 0x80;
+			}
+		}
+		nev = 0;
+	}
+	if (headers != (kind >= 4 ? 2 : 1) || (kind == 0 && voice != 28)) {
+		printf("FAIL stale type 0 %d: %d headers, %d voice bursts\n", kind, headers, voice);
+		failures++;
+	}
+}
+
+// A chip that lost the sync after a call's first header reported voice with no number and no voice sync at every burst
+// until the call ended (bench): nothing of the call was decoded. A superframe of them restarts the receiver, but not
+// once the call's voice sync was found (a fade)
+static void test_lost_sync_restart(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	static const uint8_t call2[9] = { 0, 0, 0, 0, 0, 8, 0x23, 0x45, 0x68 };
+	uint8_t hdr2[12];
+	dmr_lc_encode_full(call2, DMR_RS_MASK_VOICE_HEADER, hdr2);
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	// 1: burst A found, then a fade; 2: the same after an idle on the other slot; 3: no sync, but a call on the other slot;
+	// 4: no sync, but data on the other slot; 5: no sync, and what isn't a PI header reported as one there; 6: no sync, and
+	// the last call's number once; 7: no sync, but a call on the other slot joined in its voice; 8: the same number
+	// one burst later; 9: no sync, and another call's header left over as type 0 on the other slot; 10: no sync, held off by
+	// data on the other slot, which ends just before the call's own numbers come; 11: its voice comes, five bursts
+	// late for the count; 12: as 9, from this slot's first burst on;
+	// 13: its numbers two behind the count, every other burst blank; 14: B and D come, no report for A and C, then
+	// a fade; 15: a fade with one number in it, two behind the count
+	static const uint8_t restart_at[] = { 6, 0, 0, 0, 0, 6, 6, 0, 6, 9, 0, 0, 8, 0, 0, 0 };
+	// 16: 7 with digital monitor on (any color code); 17: 6 with the old number reported late in its slot; 18: 6 with the
+	// number of a call joined at its burst B, which then stopped; 19: 5 with the call's own PI header, left over;
+	// 20: 6 with the old number in every report; 21: the same deframing any color code, where a call in another code
+	// reads that way; 22: 0 with the header left over in every third report
+	uint8_t pi[12] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0, 0, 9 };
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
+	pi[10] = (uint8_t)(crc >> 8);
+	pi[11] = (uint8_t)crc;
+	for (int run = 0; run < 23; run++) {
+		int faded = run < 16 ? run : run == 16 ? 7 : run == 19 ? 5 : run == 22 ? 0 : 6;
+		fresh_engine();
+		hrc6000_dmr_set_cc_filter(&eng, run != 16 && run != 21 ? 2 : -1);
+		uint32_t t = 4000000;
+		for (int n = 0; n < 20; n++) {
+			ts_at(t);
+			if (run == 18 && (n == 2 || n == 4)) {
+				memset(voice_rx, 0x70 + n, 27);
+				report_at(t + 4000, n == 2 ? 0x91 : 0xA0, 0x20, 0x00);
+			}
+			t += 30000;
+		}
+		if (run != 18 && (faded == 6 || faded == 8)) {	// the last call's number, stale on the empty slot
+			t -= 30000;
+			report_at(t + (run == 17 ? 23000 : 4000), 0xC0, 0x20, 0x00);
+			t += 30000;
+		}
+		ts_at(t);
+		data_report(t, 4000, 1, hdr);
+		drain();
+		nev = 0;
+		uint32_t before = eng.st.rs_why[HRC6000_RS_DEAF];
+		int at = 0;
+		for (int n = 0; n < (faded == 10 ? 18 : 12); n++) {
+			t += 30000;
+			ts_at(t);
+			if (faded == 2 && n == 1) {
+				uint8_t idle[12] = { (uint8_t)n };
+				data_report(t, 4000, 9, idle);
+			} else if (faded == 4) {
+				uint8_t csbk[12] = { 0x3D, (uint8_t)n };
+				data_report(t, 4000, 3, csbk);
+			} else if ((faded == 9 && n > 0) || faded == 12) {
+				data_report(t, 4000, 0, hdr2);
+			} else if (faded == 10 && n < 3) {
+				uint8_t csbk[12] = { 0x3D, (uint8_t)n };
+				data_report(t, 4000, 3, csbk);
+			} else if (faded == 5) {
+				uint8_t junk[12] = { 0xFF, 0x83, (uint8_t)n };
+				data_report(t, 4000, 0, run == 19 ? pi : junk);
+			} else if (faded == 7 && n % 6 != 5) {
+				memset(voice_rx, 0x40 + n, 27);
+				report_at(t + 4000, (uint8_t)((n % 6 + 2) << 4), 0x20, 0x00);
+			} else if (faded == 3) {
+				memset(voice_rx, 0x40 + n, 27);
+				int k = n - 2;	// two bursts behind: the same number on both slots reads as a repeat
+				if (n == 1) {
+					data_report(t, 4000, 1, hdr2);
+				} else if (n > 1) {
+					report_at(t + 4000, (uint8_t)(((0x8 | (k % 6 + 1)) << 4) | (k % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+				}
+			}
+			t += 30000;
+			ts_at(t);
+			if (at == 0 && eng.st.rs_why[HRC6000_RS_DEAF] != before) {
+				at = n;
+			}
+			memset(voice_rx, 0x10 + n, 27);
+			if (run == 22 && n % 3 == 2) {
+				data_report(t, 4000, 0, hdr);
+				continue;
+			}
+			bool numbered = (faded == 1 || faded == 2) && n == 0;
+			if (faded == 14 && (n == 0 || n == 2)) {
+				continue;
+			}
+			report_at(t + 4000, numbered ? 0x91 : run == 18 && n == 0 ? 0xA0 :
+				  (faded == 6 && n == 0) || run == 20 || run == 21 || (faded == 8 && n == 1) ? 0xC0 :
+				  faded == 10 && n >= 9 && n % 6 != 0 ? (uint8_t)((n % 6 + 1) << 4) :
+				  faded == 11 && n >= 5 && n != 10 ? (uint8_t)(((n + 1) % 6 + 2) << 4) :
+				  (faded == 13 && n >= 3 && n % 2 != 0) || (faded == 14 && n < 4) || (faded == 15 && n == 2) ?
+				  (uint8_t)(((n + (faded == 13 ? 4 : faded == 15 ? 5 : 0)) % 6 + 1) << 4) : 0x00, 0x20, 0x00);
+			drain();
+			nev = 0;
+		}
+		if (at != (run == 21 ? 0 : run == 22 ? 8 : restart_at[faded])) {
+			printf("FAIL lost sync %d: restart at %d\n", run, at);
+			failures++;
+		}
+	}
+}
+
+// A call on one slot, and the other slot's header alone decoded (an SFR's repeat): the reports after it, with no number,
+// or an old one, are stale and no voice, before the call's burst A or after it
+static void test_stale_after_header(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12];
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	for (int run = 0; run < 23; run++) {
+		// The frame the other slot's header comes in; the call's burst A comes in 3. The last five: that header came
+		// first, and one to five such reports, which count as voice until this call is heard
+		int before = run < 18 ? 0 : run - 17;
+		int at = run < 18 ? run % 6 : -1;
+		fresh_engine();
+		uint32_t t = 4000000;
+		int voice = 0;
+		ts_at(t - 30000);
+		report_at(t - 26000, 0x40, 0x20, 0x00);	// left over from the last call
+		for (int n = 0; before > 0 && n <= before; n++) {
+			ts_at(t);
+			t += 30000;
+			ts_at(t);
+			if (n == 0) {
+				data_report(t, 4000, 1, hdr);
+			} else {
+				memset(voice_rx, 0x60 + n, 27);
+				report_at(t + 4000, 0x00, 0x20, 0x00);
+			}
+			t += 30000;
+		}
+		for (int n = 0; n < 27; n++) {
+			ts_at(t);
+			if (n < 3) {
+				data_report(t, 4000, 1, hdr);
+			} else {
+				memset(voice_rx, 0x10 + n, 27);
+				report_at(t + 4000, (uint8_t)(((0x8 | ((n - 3) % 6 + 1)) << 4) | (n % 6 == 3 ? 1 : 0)), 0x20, 0x00);
+			}
+			t += 30000;
+			ts_at(t);
+			if (n == at) {
+				data_report(t, 4000, 1, hdr);
+			} else if (n > at) {
+				memset(voice_rx, 0x80 + n, 27);
+				// No number, the last call's, or the call's own again
+				report_at(t + 4000, run < 6 || run >= 18 || (run >= 12 && n < 3) ? 0x00 : run < 12 ? 0x40 :
+					  (uint8_t)(((n - 3) % 6 + 1) << 4), 0x20, 0x00);
+			}
+			t += 30000;
+			drain();
+			for (int i = 0; i < nev; i++) {
+				voice += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE;
+			}
+			nev = 0;
+		}
+		if (voice != 24 + before) {
+			printf("FAIL stale after header %d: %d voice bursts\n", run, voice);
+			failures++;
+		}
+	}
+}
+
+// A call right after one on the other slot phase, its first three bursts with no number: D-F keep the chip's numbers
+static void test_blank_start_after_call(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, b[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 };
+	uint8_t hdr[12];
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint32_t t = 4000000;
+	ts_at(t);
+	dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, hdr);
+	data_report(t, 4000, 1, hdr);
+	ts_at(t += 30000);
+	ts_at(t += 30000);
+	dmr_lc_encode_full(a, DMR_RS_MASK_TERMINATOR, hdr);
+	data_report(t, 4000, 2, hdr);
+	for (int n = 0; n < 9; n++) {
+		ts_at(t += 30000);
+	}
+	dmr_lc_encode_full(b, DMR_RS_MASK_VOICE_HEADER, hdr);
+	data_report(t, 4000, 1, hdr);
+	drain();
+	nev = 0;
+	for (int n = 0; n < 6; n++) {
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, n < 3 ? 0x00 : (uint8_t)((n + 1) << 4), 0x20, 0x00);
+		drain();
+		for (int i = 0; i < nev; i++) {
+			CHECK(evs[i].kind != DMR_EV_BURST_RX || bursts[i].voice_index == n);
+		}
+		CHECK(n < 3 || nev > 0);
+		nev = 0;
+	}
+}
+
+// The same right after the terminator: nothing is decoded on the other phase any more, and no burst is dropped
+static void test_blank_start_after_terminator(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, b[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 };
+	uint8_t hdr[12];
+	int voice = 0;
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint32_t t = 4000000;
+	ts_at(t);
+	dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, hdr);
+	data_report(t, 4000, 1, hdr);
+	ts_at(t += 30000);
+	ts_at(t += 30000);
+	dmr_lc_encode_full(a, DMR_RS_MASK_TERMINATOR, hdr);
+	data_report(t, 4000, 2, hdr);
+	for (int n = 0; n < 3; n++) {
+		ts_at(t += 30000);
+	}
+	dmr_lc_encode_full(b, DMR_RS_MASK_VOICE_HEADER, hdr);
+	data_report(t, 4000, 1, hdr);
+	drain();
+	nev = 0;
+	for (int n = 0; n < 6; n++) {
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, n < 3 ? 0x00 : (uint8_t)((n + 1) << 4), 0x20, 0x00);
+		drain();
+		for (int i = 0; i < nev; i++) {
+			voice += evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE &&
+				 bursts[i].voice_index == n;
+		}
+		nev = 0;
+	}
+	CHECK(voice == 6);
+}
+
+// An SFR's repeat, its reports with no number, a few frames longer than the talker's slot: no lost sync restart at the
+// talker's terminator
+static void test_repeat_after_terminator(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	uint8_t hdr[12], end[12];
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	dmr_lc_encode_full(call, DMR_RS_MASK_TERMINATOR, end);
+	fresh_engine();
+	uint32_t t = 4000000;
+	ts_at(t - 30000);
+	uint32_t before = eng.st.rs_why[HRC6000_RS_DEAF];
+	for (int n = 0; n < 29; n++) {
+		ts_at(t);
+		if (n == 0 || n == 25) {
+			data_report(t, 4000, n ? 2 : 1, n ? end : hdr);
+		} else if (n < 25) {
+			memset(voice_rx, 0x10 + n, 27);
+			report_at(t + 4000, (uint8_t)(((0x8 | ((n - 1) % 6 + 1)) << 4) | (n % 6 == 1 ? 1 : 0)), 0x20, 0x00);
+		}
+		t += 30000;
+		ts_at(t);
+		if (n == 1) {
+			data_report(t, 4000, 1, hdr);
+		} else if (n > 1) {
+			memset(voice_rx, 0x80 + n, 27);
+			report_at(t + 4000, 0x00, 0x20, 0x00);
+		}
+		t += 30000;
+		drain();
+		nev = 0;
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_DEAF] == before);
+}
+
+// One call joined in its voice (from burst A or B) and moved to the other tick by a restart soon after: named by the next
+// burst A taken once page 2 has its LC, its own voice from before not taken for another call's. term: right after another call's
+// terminator. echo: each burst reported again a tick later. sync: the calls' (1 a simplex hotspot's, no CACH; 2 the
+// same, after a scan step from a repeater's output)
+static void test_late_entry_restart_other_tick(bool echo, int from, bool term, uint8_t sync)
+{
+	static const uint8_t old[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 }, call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	for (int rs = 2; rs < 7 + from; rs++) {
+		int first = -1;
+		fresh_engine();
+		uint32_t t = 4000000;
+		for (int k = 0; sync == 2 && k < 12; k++) {	// idles in every slot, the TC alternating
+			ts_at(t += 30000);
+			memset(&rd[2][0], 0xFF, 12);
+			report_at(t + 4000, 0x92, (k & 1) ? 0x24 : 0x20, 1);
+			drain();
+			nev = 0;
+		}
+		if (sync == 2) {
+			CHECK(eng.cach_seen);
+			hrc6000_dmr_rx_restart(&eng);
+			ts_at(t += 30000);
+		}
+		memcpy(&rd[2][0], old, 9);
+		for (int k = 0; term && k < 2; k++) {
+			uint8_t full[12];
+			dmr_lc_encode_full(old, k ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, full);
+			ts_at(t += 30000);
+			memcpy(&rd[2][0], full, 12);
+			report_at(t + 4000, (uint8_t)(((1 + k) << 4) | 2u), 0x20, sync != 0);
+			ts_at(t += 30000);
+		}
+		drain();
+		nev = 0;
+		for (int n = from; n < 24; n++) {
+			if (n == rs) {
+				eng.restart_pending = true;
+				eng.restart_why = HRC6000_RS_OOS;
+				ts_at(t += 30000);
+			}
+			ts_at(t += 30000);
+			if (n % 6 == 5) {
+				memcpy(&rd[2][0], call, 9);
+			}
+			memset(voice_rx, 0x10 + n, 27);
+			report_at(t + 4000, (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0)), 0x20, sync != 0);
+			ts_at(t += 30000);
+			if (echo) {
+				report_at(t + 4000, (uint8_t)((0x8 | (n % 6 + 1)) << 4), 0x20, sync != 0);
+			}
+			drain();
+			for (int i = 0; i < nev; i++) {
+				if (first < 0 && evs[i].kind == DMR_EV_BURST_RX && bursts[i].lc_valid) {
+					first = n;
+				}
+			}
+			nev = 0;
+		}
+		// 13: burst A at 6 held, and its B cut. 11: voice before the restart holds page 2 back, only F names it (none
+		// was yet when B alone came before, nor with the repeats, which count as voice only from burst A on)
+		bool held = term && (from == 0 || rs > (echo ? 5 : 2));
+		int want = from == 0 && rs == 6 ? 5 : rs == 7 ? 13 : held ? 11 : 7;
+		CHECK(first == want);
+	}
+}
+
+// A call answers another right after its terminator, on the other tick, and a restart cuts it before its voice: heard as
+// slot 1 now, it still gets its LC, the one kept for slot 2
+static void test_restart_turns_slots(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 }, b[9] = { 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 };
+	for (int i = 0; i < 12; i++) {
+		int gap = i / 2;
+		uint8_t full[12];
+		uint32_t t = 4000000;
+		int at = -1;
+		fresh_engine();
+		for (int n = 0; n < 8; n++) {	// calls joined in their voice, long ago
+			ts_at(t += 30000);
+			memset(voice_rx, 0x10 + n, 27);
+			report_at(t + 4000, (uint8_t)((0x8 | (n / 2 + 2)) << 4), 0x20, 0x00);
+		}
+		for (int n = 0; n < 100 + i % 2; n++) {	// on either tick
+			ts_at(t += 30000);
+			drain();
+			nev = 0;
+		}
+		for (int k = 0; k < 3; k++) {
+			dmr_lc_encode_full(k == 2 ? b : a, k == 1 ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, full);
+			for (int n = 0; n < (k == 2 ? 1 + gap : 1); n++) {
+				ts_at(t += 30000);
+			}
+			data_report(t, 4000, k == 1 ? 2 : 1, full);
+			ts_at(t += 30000);
+			for (int n = 0; k == 0 && n < 6; n++) {
+				ts_at(t += 30000);
+				memset(voice_rx, 0x10 + n, 27);
+				report_at(t + 4000, (uint8_t)(((0x8 | (n + 1)) << 4) | (n == 0 ? 1 : 0)), 0x20, 0x00);
+				ts_at(t += 30000);
+				drain();
+			}
+			drain();
+		}
+		memcpy(&rd[2][0], b, 9);
+		eng.restart_pending = true;
+		eng.restart_why = HRC6000_RS_OOS;
+		ts_at(t += 30000);
+		drain();
+		nev = 0;
+		t += 30000;
+		for (int n = 0; n < 18 && at < 0; n++) {
+			if (n % 6 != 0) {
+				tap_put(n % 6, b);
+			}
+			if (lc_burst(&t, n, b, NULL, b)) {
+				at = n;
+			}
+		}
+		CHECK(at == 5);
+	}
+}
+
+// Slot 2's call joined in its voice from frame start on, near a terminator on slot 1 (frame 7) and slot 1's next over,
+// whose header was missed (from frame next), or near a restart in slot 1's call (frame rs, that call going on). Slot 2's
+// LC in page 2 doesn't name slot 1's call. lost: a frame with no report on slot 2. before: another call on slot 2 earlier
+static void test_other_slot_lc_in_look(int start, int next, int rs, int lost, bool before)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, b[9] = { 0, 0, 0, 0, 0, 8, 0x23, 0x45, 0x68 };
+	static const uint8_t c[9] = { 0, 0, 0, 0, 0, 8, 0x23, 0x45, 0x69 };
+	static const uint8_t d[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x6A };
+	uint8_t hdr[12], end[12], full[12];
+	dmr_lc_encode_full(a, DMR_RS_MASK_VOICE_HEADER, hdr);
+	dmr_lc_encode_full(a, DMR_RS_MASK_TERMINATOR, end);
+	fresh_engine();
+	uint32_t t = 4000000;
+	bool wrong = false, named = false;
+	ts_at(t);
+	eng.phase_ts[eng.tick & 1] = 1;
+	eng.phase_ts[(eng.tick & 1) ^ 1] = 2;
+	for (int k = 0; before && k < 2; k++) {	// a call on slot 2 before
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		dmr_lc_encode_full(c, k ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, full);
+		data_report(t, 4000, 1 + k, full);
+		memcpy(&rd[2][0], c, 9);
+	}
+	for (int k = 0; before && k < 60; k++) {
+		ts_at(t += 30000);
+	}
+	drain();
+	nev = 0;
+	for (int n = 0; n < 42; n++) {
+		int v1 = n < 7 || rs > 0 ? n - 1 : n - next, v2 = n - start;
+		if (rs > 0 && n == rs) {
+			eng.restart_pending = true;
+			eng.restart_why = HRC6000_RS_OOS;
+		}
+		ts_at(t += 30000);
+		if (n == 0 || (n == 7 && rs == 0)) {
+			data_report(t, 4000, n ? 2 : 1, n ? end : hdr);
+			memcpy(&rd[2][0], a, 9);
+		} else if (v1 >= 0) {
+			if (v1 % 6 == 5) {
+				memcpy(&rd[2][0], n > 7 && rs == 0 ? d : a, 9);
+			}
+			memset(voice_rx, 0x10 + n, 27);
+			report_at(t + 4000, (uint8_t)(((0x8 | (v1 % 6 + 1)) << 4) | (v1 % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+		}
+		drain();
+		for (int i = 0; i < nev; i++) {
+			wrong |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].lc_valid && memcmp(bursts[i].lc, b, 9) == 0;
+			named |= n > 7 && evs[i].kind == DMR_EV_BURST_RX && bursts[i].lc_valid && bursts[i].ts == 1 &&
+				 memcmp(bursts[i].lc, d, 9) == 0;
+		}
+		nev = 0;
+		ts_at(t += 30000);
+		if (v2 >= 0 && n != lost) {
+			if (v2 % 6 == 5) {
+				memcpy(&rd[2][0], b, 9);
+			}
+			memset(voice_rx, 0x80 + n, 27);
+			report_at(t + 4000, (uint8_t)(((0x8 | (v2 % 6 + 1)) << 4) | (v2 % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+		}
+		drain();
+		nev = 0;
+	}
+	CHECK(eng.st.rx_terminator == (unsigned)(rs == 0) + before && !wrong);
+	// Its own LC names it, when no quiet period restarts the receiver first, but not when each of its Fs comes just
+	// after slot 2's, page 2 changing twice between its reads
+	CHECK(named || rs > 0 || start >= 10 || next >= 17 || (next - start) % 6 == 1);
+}
+
+// A call on each slot of a repeater, slot 2's superframe off frames after slot 1's, and a restart at tick rs: no burst
+// has the other slot's LC, also before the TC numbers the slots again. ch: the channel is the repeater's, else a direct
+// one on its output. end: slot 1's burst with a terminator in its place (0 none); its next over comes next frames later,
+// its header missed. hdr2: slot 2's header is heard
+static void test_restart_both_slots(int off, int rs, bool ch, int end, int next, bool hdr2)
+{
+	static const uint8_t lc[3][9] = { { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 }, { 0, 0, 0, 0, 0, 8, 0x23, 0x45, 0x68 },
+					  { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x6A } };
+	dmr_config_t cfg = { .own_id = 9990001, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = ch };
+	uint32_t t = 4000000;
+	bool wrong = false;
+	fresh_engine();
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_rx_lock_slot(&eng, 0);
+	for (int k = 0; k < 160; k++) {
+		if (k == rs) {
+			eng.restart_pending = true;
+			eng.restart_why = HRC6000_RS_OOS;
+		}
+		rd[4][0x52] = ((eng.tick + 1) & 1) ? 0x04 : 0x00;
+		ts_at(t += 30000);
+		int sl = (eng.tick & 1) ? 1 : 0, n = k / 2 - 6 - (sl ? off : 0);	// the slot that ended, its call's burst
+		bool term = !sl && end > 0 && n == end, over = !sl && end > 0 && n > end;
+		n = over ? n - end - next : n;
+		if (term || (n == -1 && !over && (!sl || hdr2))) {
+			uint8_t full[12];
+			dmr_lc_encode_full(lc[sl], term ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, full);
+			memcpy(&rd[2][0], full, 12);
+			report_at(t + 4000, term ? 0x22 : 0x12, rd[4][0x52], 0x01);
+		} else if (n >= 0) {
+			if (n % 6 == 5) {
+				memcpy(&rd[2][0], lc[over ? 2 : sl], 9);
+			}
+			memset(voice_rx, 0x80 * sl + n, 27);
+			report_at(t + 4000, (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0)), rd[4][0x52], 0x01);
+		}
+		drain();
+		for (int i = 0; i < nev; i++) {
+			if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid) {
+				bool two = (bursts[i].payload[0] & 0x80) != 0;
+				wrong |= (memcmp(bursts[i].lc, lc[1], 9) == 0) != two;
+			}
+		}
+		nev = 0;
+	}
+	CHECK(!wrong);
+}
+
+// Three calls on alternating slot phases, whose last numbers are F, then D. In the third, only D and F come with a
+// number: F is the call's, however long ago the first call ended
+static void test_old_number_expires(void)
+{
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	static const uint8_t last[2] = { 0xE0, 0xC0 };
+	uint8_t hdr[12];
+	dmr_lc_encode_full(call, DMR_RS_MASK_VOICE_HEADER, hdr);
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint32_t t = 4000000;
+	ts_at(t);
+	for (int k = 0; k < 2; k++) {
+		report_at(t + 4000, last[k], 0x20, 0x00);
+		for (int n = 0; n < 31; n++) {
+			ts_at(t += 30000);
+		}
+	}
+	ts_at(t += 30000);	// the second one's phase
+	uint32_t before = eng.st.rs_why[HRC6000_RS_DEAF];
+	data_report(t, 4000, 1, hdr);
+	for (int n = 0; n < 9; n++) {
+		ts_at(t += 30000);
+		ts_at(t += 30000);
+		memset(voice_rx, 0x10 + n, 27);
+		report_at(t + 4000, n == 3 ? 0xC0 : n == 5 ? 0xE0 : 0x00, 0x20, 0x00);
+		drain();
+		nev = 0;
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_DEAF] == before);
 }
 
 static dmr_tx_burst_t mk(uint8_t kind, uint8_t idx, bool host_crc)
@@ -1233,6 +2387,58 @@ static void test_tx_crc_and_underrun(void)
 	CHECK(count_ev(DMR_EV_TX_DONE) == 1 && !hrc6000_dmr_is_transmitting(&eng));
 }
 
+// Two direct mode callers, the second on the other tick (slot 2), then our short transmission. The second one, already
+// talking as it ends, is heard as slot 1 in the slot after it, on the held timing: named within two superframes, not
+// refused as slot 2's
+static void test_tx_end_hold_turns_slots(const uint8_t next[9])
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x68 }, b[9] = { 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 };
+	const bool same = memcmp(next, b, 9) == 0;	// else someone new, page 2 still holding the second caller's LC
+	for (int gap = 1; gap < 3; gap++) {	// 2: the second on the first's tick
+		uint8_t full[12];
+		uint32_t t = 4000000;
+		int r50, r41, at = -1;
+		bool wrong = false;
+		fresh_engine();
+		pending_burst = false;
+		for (int k = 0; k < 4; k++) {
+			dmr_lc_encode_full(k < 2 ? a : b, k & 1 ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, full);
+			for (int n = 0; n < (k == 2 ? 2 + gap : 2); n++) {
+				ts_at(t += 30000);
+			}
+			data_report(t, 4000, k & 1 ? 2 : 1, full);
+			drain();
+		}
+		CHECK(eng.slot_lc[gap == 1 ? 1 : 0].known && memcmp(eng.slot_lc[gap == 1 ? 1 : 0].lc, b, 9) == 0);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		dmr_tx_burst_t hdr = mk(DMR_BURST_DATA_HEADER, 0, true);
+		hrc6000_dmr_tx_queue(&eng, &hdr);
+		hrc6000_dmr_tx_end(&eng);
+		for (int k = 0; k < 8 && hrc6000_dmr_is_transmitting(&eng); k++) {
+			tx_tick(t += 30000, &r50, &r41);
+		}
+		drain();
+		CHECK(eng.st.rx_holds == 1 && !hrc6000_dmr_is_transmitting(&eng));
+		uint32_t rs = eng.st.rx_restarts;
+		nev = 0;
+		for (int n = 1; n < 40 && at < 0; n++) {
+			if (n % 6 != 0) {
+				tap_put(n % 6, next);
+			}
+			memset(voice_rx, 0x10 + n, 27);
+			if (lc_burst(&t, n, n < 6 ? b : next, NULL, next)) {
+				at = n;
+			}
+			wrong |= lc_other;
+		}
+		CHECK(eng.st.rx_restarts == rs);
+		if (at < 0 || at > 12 || wrong) {
+			printf("FAIL held after our over, gap %d, same %d: named at burst %d%s\n", gap, same, at, wrong ? ", the wrong caller first" : "");
+			failures++;
+		}
+	}
+}
+
 // The end of a direct transmission holds the receiver on our slot timing for the next slot instead of restarting
 // it: an answer that starts as our last burst ends came while the chip searched for the sync again, and was missed.
 // The answer is taken; with none, the restart comes from the poll once that slot's report is no longer due
@@ -1240,6 +2446,11 @@ static void test_tx_end_hold(void)
 {
 	for (int answer = 0; answer < 2; answer++) {
 		fresh_engine();
+		eng.blank_run[0] = 5;	// a header's voice without a number before our transmission, one report short of a restart
+		eng.blank_run[1] = 0xFF;	// a call in sync before it
+		eng.vs[0].active = eng.vs[1].active = true;	// voice whose reports were dropped, and voice in sync
+		eng.vs[0].next = HRC6000_INDEX_UNKNOWN;
+		eng.vs[1].next = 2;
 		pending_burst = false;
 		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 		dmr_tx_burst_t hdr = mk(DMR_BURST_DATA_HEADER, 0, true);
@@ -1254,6 +2465,8 @@ static void test_tx_end_hold(void)
 		CHECK(count_ev(DMR_EV_TX_DONE) == 1 && !hrc6000_dmr_is_transmitting(&eng));
 		uint32_t rs = eng.st.rx_restarts;
 		CHECK(eng.st.rx_holds == 1 && eng.st.rs_why[HRC6000_RS_TX_END] == 0);
+		CHECK(eng.blank_run[0] == 0xFF && eng.blank_run[1] == 0xFF);	// no lost sync restart until the next header
+		CHECK(!eng.vs[0].active);
 		CHECK(last_write(4, 0x40) == 0xC3 && (last_write(4, 0x41) & 0x50) == 0x50);	// passive, receive
 		nev = 0;
 		ts_at(t += 30000);	// the slot after our last burst ends
@@ -3329,6 +4542,27 @@ static void test_rx_voice_seen(void)
 	drain();
 	CHECK(count_ev(DMR_EV_ACTIVITY) == 0);
 
+	// Restarts close together don't keep a voice that ended counting as a recent one
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint32_t at = 14000000;
+	ts_at(at);
+	for (int n = 0; n < 2; n++) {
+		report_at(at + 3500, (uint8_t)(0xC0 + (n << 4)), 0x20, 0x00);	// D, E
+		ts_at(at += 30000);
+		ts_at(at += 30000);
+	}
+	CHECK(eng.seq_moves[0] || eng.seq_moves[1]);
+	for (int n = 0; n < 40; n++) {
+		if (n % 5 == 0) {
+			hrc6000_dmr_rx_restart(&eng);
+		}
+		ts_at(at += 30000);
+	}
+	for (int i = 0; i < 2; i++) {
+		CHECK(!eng.seq_moves[i] || eng.tick - eng.seq_tick[i] > 13);
+	}
+
 	// A late entry report: activity only from a chip without voice reports (hrc5000Test), these have them
 	fresh_engine();
 	hrc6000_dmr_set_cc_filter(&eng, 2);
@@ -3393,8 +4627,85 @@ int main(void)
 	test_rx_unsettled_reads();
 	test_rx_scan_step();
 	test_rx_tap_other_cc();
+	test_resume_after_restart();
+	test_idle_restart_keeps_new_lc();
 	test_call_ended_alias_in_page2();
 	test_out_of_step_resync();
+	test_resync_between_headers();
+	test_resync_in_voice(false);
+	test_resync_in_voice(true);
+	test_lc_after_resync();
+	test_lc_after_resync_bad_cs();
+	test_lc_after_resync_late_entry();
+	test_lc_after_resync_late_entry_next();
+	for (int miss = 0; miss < 5; miss++) {
+		test_lc_after_resync_new_talker(0, miss);
+		test_lc_after_resync_new_talker(5, miss);	// cut before the call has its LC again
+		test_lc_after_resync_new_talker(6, miss);
+	}
+	test_header_as_type_0();
+	test_type_0_in_voice();
+	for (int kind = 0; kind < 6; kind++) {
+		test_type_0_stale(kind);
+	}
+	test_type_0_old_header();
+	test_lost_sync_restart();
+	test_stale_after_header();
+	test_blank_start_after_call();
+	test_blank_start_after_terminator();
+	test_repeat_after_terminator();
+	for (int from = 0; from < 2; from++) {
+		for (int term = 0; term < 2; term++) {
+			for (int sync = 0; sync < 3; sync++) {
+				test_late_entry_restart_other_tick(false, from, term, (uint8_t)sync);
+				test_late_entry_restart_other_tick(true, from, term, (uint8_t)sync);
+			}
+		}
+	}
+	test_restart_turns_slots();
+	for (int off = 2; off < 6; off++) {	// in step, the repeat check drops the second call's voice
+		for (int rs = 40; rs < 64; rs++) {
+			test_restart_both_slots(off, rs, true, 0, 0, true);
+			test_restart_both_slots(off, rs, false, 0, 0, true);
+		}
+	}
+	for (int off = -7; off < 0; off++) {	// slot 2's call joined in its voice, slot 1's header at tick 11
+		for (int rs = 11; -off % 6 % 5 != 0 && rs < 26; rs++) {
+			test_restart_both_slots(off, rs, false, 0, 0, false);
+			for (int next = 1; next < 7; next++) {
+				if ((1 + next - off) % 6 % 5 != 0) {
+					test_restart_both_slots(off, rs, false, 1, next, false);
+				}
+			}
+		}
+	}
+	for (int off = 0; off < 6; off++) {
+		for (int rs = 52; rs < 66; rs++) {	// the terminator is at tick 54
+			for (int next = 1; next < 7; next++) {
+				if ((21 + next - off) % 6 % 5 != 0) {	// not in step
+					test_restart_both_slots(off, rs, true, 21, next, true);
+					test_restart_both_slots(off, rs, true, 21, next, false);
+				}
+			}
+		}
+	}
+	for (int start = 3; start < 20; start++) {
+		for (int next = 9; next < 25; next++) {
+			if ((next - start) % 6 != 0) {	// superframes in step: the repeat check drops the second call's voice
+				test_other_slot_lc_in_look(start, next, 0, 0, false);
+				test_other_slot_lc_in_look(start, next, 0, 0, true);
+			}
+		}
+		for (int rs = start; start % 6 != 1 && rs < start + 12; rs++) {
+			for (int lost = rs; lost < rs + 6; lost++) {
+				test_other_slot_lc_in_look(start, 0, rs, lost, false);
+				test_other_slot_lc_in_look(start, 0, rs, lost, true);
+			}
+			test_other_slot_lc_in_look(start, 0, rs, 0, false);
+		}
+	}
+
+	test_old_number_expires();
 	test_tx_voice_dmo();
 	test_tx_burst_f();
 	test_tx_listen();
@@ -3403,6 +4714,8 @@ int main(void)
 	test_tx_fill();
 	test_tx_crc_and_underrun();
 	test_tx_end_hold();
+	test_tx_end_hold_turns_slots((const uint8_t[9]){ 0, 0, 0x40, 0, 0, 9, 0x23, 0x45, 0x67 });
+	test_tx_end_hold_turns_slots((const uint8_t[9]){ 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x6A });
 	test_tx_aligned_rmo();
 	test_tx_aligned_listen_holds_timing();
 	test_tx_aligned_deaf();

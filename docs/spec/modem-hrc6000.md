@@ -344,20 +344,30 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   The driver captures page 2 at the first report of a quiet period (a status report before any burst is taken, for a
   late entry), else at the first burst.
   **Reception and look.** A reception is the bursts taken from a capture of page 2 on, with a voice burst count. A
-  reception outlasts a receiver restart (one burst taken within 13 ticks of the last continues the reception), and
-  only these end a reception: an `rx_restart` (a new frequency or a scan step), another color code or repeater
-  setting, or 13 ticks with no burst taken. The next burst then starts a new reception with its own capture. The
-  look for a call's LC runs from a capture until a voice LC is handed over. A look opens at each reception's start,
-  and again when the call stack ends its call while the reception goes on (`rx_call_ended`: a slot change, a new own
-  ID or key, digital monitor off with a call
-  heard on the other slot or in another color code, a fade). There the driver captures page 2 again and starts the
-  count at 0, since the call ended says nothing about the next call heard: a different call on the other slot must
-  not take a lagging page 2 by count. The look then gives a call still on the air its LC again, which the stack needs
-  for the late entry (issue 1759). On a repeater outbound every LC after the change came from the post-access read
-  after F, none from F (bench; the other slot's idle bursts are thought to overwrite page 2 in between), and the
-  driver makes that read only while a look is open: without `rx_call_ended` the rest of the call stayed silent. The
-  same call again costs up to one superframe: page 2 unchanged since the new capture is taken at the second F. A
-  change of the slot lock alone (digital monitor on or off) keeps the stack's call, so the driver keeps the look too.
+  reception outlasts a receiver restart (one burst taken within 13 ticks of the last continues the reception), and only
+  these end a reception: an `rx_restart` (a new frequency or a scan step), another color code or repeater setting, or 13
+  ticks with no burst taken. The next burst then starts a new reception with its own capture. A restart in a reception
+  does start the look afresh, but not on the HR_C6000 for a call joined late whose LC wasn't given yet: page 2 is
+  captured again and a kept LC dropped, and with no receive tap rule (HR_C5000) the count starts at 0 ([gotchas
+  1.19](gotchas/01-hrc6000-timing.md)). The look for a call's LC runs from a capture until a voice LC is handed over. A
+  look opens at each reception's start, on the HR_C6000 after a good terminator, and again when the call stack ends its
+  call while the reception goes on (`rx_call_ended`: a slot change, a new own ID or key, digital monitor off with a call
+  heard on the other slot or in another color code, a fade). There the driver captures page 2 again and starts the count
+  at 0, since the call ended says nothing about the next call heard: a different call on the other slot must not take a
+  lagging page 2 by count. The look then gives a call still on the air its LC again, which the stack needs for the late
+  entry (issue 1759). On a repeater outbound every LC after the change came from the post-access read after F, none from
+  F (bench; the other slot's idle bursts are thought to overwrite page 2 in between), and the driver makes that read
+  only while a look is open: without `rx_call_ended` the rest of the call stayed silent. The same call again costs up to
+  one superframe: page 2 unchanged since the new capture is taken at the second F. A change of the slot lock alone
+  (digital monitor on or off) keeps the stack's call, so the driver keeps the look too. After a terminator, or a restart
+  in a call whose LC was given, while the other slot has voice whose LC isn't known yet, only this slot's own F names
+  its call: page 2 read at A or at the post-access interrupt can be the other call's. The driver keeps each slot's LC to
+  tell whose page 2 is. The same holds while the slot isn't known after a restart. The voice on the other slot can then be
+  the call's own, from before the restart: a call joined late right after another one's terminator, and cut by a restart,
+  gets its LC up to a superframe later. In direct mode without TS1 / TS2 sync the slot numbers are guesses, made again
+  after a restart, so until the next LC taken no LC is refused as the other slot's, unless both slots had voice. That
+  doesn't apply where the voice is read at the timeslot interrupts (HR_C5000), which doesn't show whether both slots had
+  voice.
 - The voice header's LC and the terminator's LC are read at their bursts; during voice, the embedded LC appears in
   page 2 once the chip has assembled it from bursts B-E. Working conclusion from HIL 2026-10-10 (c8c9b23): not yet at
   F's first report (the EMB one): a new LC was first seen there at the second F. So until a reception has its LC the
@@ -372,9 +382,10 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   voice burst from the receive tap (0x30 and 0x60, the area that changed) while a look is open, and puts the
   embedded LC together itself:
   - A failed checksum: the LC goes up flagged (`lc_bad`) for Accept invalid CRC, and page 2 unchanged no longer
-    counts in that reception.
+    counts in that reception, until the tap gives the capture's own LC whole.
   - The capture's own LC: the same talker. Only then does an unchanged page 2 count after a whole superframe (the
-    rule above). Otherwise an unchanged page 2 names no caller.
+    rule above). Otherwise an unchanged page 2 names no caller. This holds for a call that a restart cut too
+    ([gotchas 1.19](gotchas/01-hrc6000-timing.md)).
   - Another good voice LC: given at burst F once the tap gave the same one twice running in the look, since these
     reads miss bursts and can be torn. Page 2 is the first source, but after a scan step it kept the last channel's LC
     through the whole next call (bench), so without this rule the call had no caller. The slot checks below apply.
@@ -444,7 +455,8 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   an unchanged page 2 is the last call's LC. A talker alias or GPS block from the tap counts for this rule (the tap
   works), but as in page 2 only a voice LC ends the look. So a call whose tap voice LCs are lost after such a block
   shows no caller until the tap gives one, rather than the last call's. The rule holds for the whole reception, also
-  when the tap read restarts inside the reception. Counters `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice
+  when the tap read restarts inside the reception, but a voice LC header, or the capture's own LC from the HR_C6000's
+  tap, ends it. Counters `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice
   indexes the tap corrected), diagnostics line `emb bd fix cv i n`. The same line counts the voice bursts delivered with
   a CRC error (`cv`, debug link `modem.crc_voice`; `crc` counts every kind) and gives the last one's voice index and
   the voice bursts since its LC look opened.
@@ -609,6 +621,7 @@ chip descriptor's `slc_rx_addr` gives the location; a chip without one reports n
 | Terminator with LC, good CRC | ends the call in **direct mode**. Through a repeater, ignore it: the repeater echoes our own terminators, which would end our next reception |
 | no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas/01-hrc6000-timing.md)) |
 | no valid burst for 20 timeslot interrupts while idle, and no report of any kind for as long (reports put the restart off to 40 interrupts at most: a chip on junk timing reports junk) | restart the receiver, once per quiet period. Every restart starts a new period (as the HR_C7000 driver's stale count does): the chip can keep timing from a search and report nothing of a carrier that starts later. The idle and lost restarts are the period's own, and a hunt dwell restarts on its own schedule. A restart left pending keeps the reason it was first asked for when another rule asks in the same slot. A scan dwell (under 600 ms) never reaches the restart, and a scan probe (700 ms) or a wake whose sender the chip reports gets none |
+| voice reports with no number, or an old one, and no voice sync: 6 in a row after a header, with no call or data on the other slot; held back for 13 timeslot interrupts after a good terminator and after a call seen but not joined yet | restart the receiver: it has lost the sync ([gotchas 1.20](gotchas/01-hrc6000-timing.md)). Diagnostics: `v1 ... d` |
 | an aligned start (through a repeater) waiting for its slot, no valid burst for 8 timeslot interrupts and no slot timing | restart the receiver, every 8 interrupts until the slot is found or the start times out at 1.5 s ([gotchas 1.13](gotchas/01-hrc6000-timing.md)). Diagnostics: `rs ... a` |
 | no timeslot interrupt for 200 ms while not idle | the modem has stopped: re-initialize the DMR state and the receiver |
 | slot captured but silent for the "capture timeout" (user setting, seconds) through a repeater, no slot filter | switch to the other slot |
@@ -792,12 +805,13 @@ An answer can start as our last burst ends (on the SDR bench, an MS simulator's 
 report came 4.5 ms after the next timeslot interrupt). That answer was missed on every try.
 
 In direct mode the end then holds the receiver instead of restarting it: 0x40 = 0xC3 (passive timing from our active
-one), 0x41 = receive, and the software state reset as at a restart. A burst taken holds the receiver as any
-reception does. With nothing taken, the restart (reason "tx end") comes from the poll 8 ms after the next timeslot
-interrupt, once that slot's report is no longer due (a restart at the interrupt itself lost it), or 35 ms after the
-last interrupt if they stop. An answer a slot later, off our timing by a few ms, is taken after the restart: the held
-timing gave only late class 0 reports for it. Through a repeater, or after a transmission that set up no burst, the
-restart comes at once. Diagnostics: `rs ... h` counts the holds.
+one), 0x41 = receive. The report state (steps, repeats, lost sync) and the slot numbers are reset as at a restart; a
+superframe in progress (unless its reports were being dropped as stale) and the caller already found are kept. A burst
+taken holds the receiver as any reception does. With nothing taken, the restart (reason "tx end") comes from the poll 8
+ms after the next timeslot interrupt, once that slot's report is no longer due (a restart at the interrupt itself lost
+it), or 35 ms after the last interrupt if they stop. An answer a slot later, off our timing by a few ms, is taken after
+the restart: the held timing gave only late class 0 reports for it. Through a repeater, or after a transmission that set
+up no burst, the restart comes at once. Diagnostics: `rs ... h` counts the holds.
 
 | Answer on the SDR bench | Finish one interrupt late, restart | Finish at once, hold, restart after the report |
 |---|---|---|
@@ -1035,7 +1049,7 @@ at the slot start. Earlier runs also found every fourth TS2 burst sent as a zero
 in air order, with soft values and time stamps, for modes the core frames itself. The chip runs in its physical layer
 mode (0x10 bits 4-3 = 00) and only modulates and slices. A session halts the slot engine and takes its three
 interrupt lines and its task; its state lives in the halted engine's event queue (and the soft modem of 10.6 in its
-transmit queue), so a session costs no RAM of its own. Close puts the DMR receive set-up back (0x10 = 0x6E, the MS pattern in the correlator, 0x40 = 0xC3) and the slot
+held bursts and transmit queue), so a session costs no RAM of its own. Close puts the DMR receive set-up back (0x10 = 0x6E, the MS pattern in the correlator, 0x40 = 0xC3) and the slot
 engine restarts the receiver (5.1). Host test: `tests/host/hrc6000AirTest.c`. The same provider serves the HR_C5000
 (10.7).
 
@@ -1184,8 +1198,8 @@ and 0x81 are read first and written back at close.
 - The interrupt copies the full half into a ring of two halves, stamped with its time (the last sample is the
   interrupt's, the first 255 samples earlier). A half that finds the ring full is dropped (`overruns`), and the half
   after it starts the soft modem over, as does the first half after open, `rx_restart` or a transmission.
-- The task runs the soft modem on each half. Its state lies in the halted slot engine's transmit queue, at the first
-  address aligned for it (the queue is bytes; an unaligned state faults).
+- The task runs the soft modem on each half. Its state lies in the halted slot engine's held bursts and
+  transmit queue, at the first address aligned for it (an unaligned state faults).
 - While a transmission is queued and not yet begun (`tx_queue` before `tx_begin`), the task drops each half instead,
   and the first half after starts the soft modem over. The voice encoder starts at that point, and the encoder and
   the soft modem together can take more CPU than the radio has, so the task that begins the transmission never runs. A
