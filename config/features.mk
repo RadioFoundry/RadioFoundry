@@ -458,6 +458,9 @@ ifneq ($(call feature_on,CROSSBAND),)
   ifeq ($(call feature_on,DUAL_WATCH),)
     $(error CONFIG_CROSSBAND=y needs CONFIG_DUAL_WATCH=y)
   endif
+  ifeq ($(call feature_on,DMR),)
+    $(error CONFIG_CROSSBAND=y needs CONFIG_DMR=y (its ID is the callsign in the codeplug's DMR settings))
+  endif
 endif
 ifneq ($(call feature_on,FONT_BIG),)
   ifeq ($(call feature_on,FONT_AA),)
