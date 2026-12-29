@@ -1841,8 +1841,14 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (b->lc_valid) {
 			b->lc_bad = false;
 		}
+		// Page 2 shows only the LC of the call talking on the other slot: it may not be this one's
+		bool adopted = b->lc_valid && tap != DMR_EMB_LC && (ts == 1 || ts == 2) && !slot_lc_open(e, ts - 1) &&
+			       voice_lately(e, (uint8_t)(tick & 1u)) && slot_lc_live(e, 2 - ts) &&
+			       memcmp(b->lc, e->slot_lc[2 - ts].lc, sizeof(b->lc)) == 0;
 		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
-		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
+		if (adopted) {
+			// Handed over, but the look goes on: this slot's own LC may still come
+		} else if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
 			lc_slot_set(e, ts, b->lc, true);

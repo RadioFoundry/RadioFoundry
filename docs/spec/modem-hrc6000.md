@@ -414,7 +414,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   | Page 2 holds | Handed over |
   |---|---|
   | This slot's open call's LC | Yes, even when the other slot's call has the same LC (a group on both slots) |
-  | The other slot's call's LC, while that call may go on | No, unless this slot has no call of its own and 8 of its F reads in a row showed only that LC (then it is this call's too: a group on both slots, or the other call over unseen) |
+  | The other slot's call's LC, while that call may go on | No, unless this slot has no call of its own and 8 of its F reads in a row showed only that LC (then it is this call's too: a group on both slots, or the other call over unseen). While the other slot has voice it isn't recorded as this slot's, so the slot's own LC still replaces it |
   | Another voice LC, the other slot idle | Yes: this slot's next talker (no header, a terminator missed) |
   | Another voice LC, the other slot's call maybe going on | No while this slot's call goes on (voice within the last superframe): its talker can't change without a gap, and a mix of both calls stays in page 2 for as long as both talk (bench). Otherwise only when read again a superframe later, so such a call gets its LC about 360 ms later. Page 2 held a mix of both calls' LCs (bench: a source and talk group neither call had, from 2.2 s into the call on every run); the embedded LC has only a 5-bit checksum, so about 1 mix in 32 passes it |
   | A talker alias or GPS block (other FLCOs) | Only when the other slot isn't busy and has no voice. Never kept as a slot's call LC |

@@ -1253,8 +1253,8 @@ static void test_monitor_second_call(void)
 		pair.lost_end = (i & 4u) != 0;
 		pair.page2 = i / 8 % 4;
 		pair.other = 45 + i / 32;
-		if (!pair.headers && pair.page2 != 0) {
-			continue;	// a known limit: with no header, only page 2 names the second call
+		if (!pair.headers && pair.page2 > 1) {
+			continue;	// a known limit: with no header, only page 2 names the second call, once it turns to it
 		}
 		repeater_channel(1, true);
 		air.burst = second_call;
