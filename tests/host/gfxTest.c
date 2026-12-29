@@ -861,6 +861,17 @@ static void test_cjk_latin_metrics(void)
 		cjk_ink_rows(f, "\xE4\xBF\xA1", false, &utop, &ubot);
 		CHECK(ubot == f->h - 1 && utop > ctop);		// gfx_text: bottom of the cell, as before
 	}
+#if CONFIG_FONT_BIG
+	// Quick tiles: the 9x18 label font and the 12x24 value font
+	const font_t *quick_fonts[] = { &font_9x18, &font_12x24 };
+	for (size_t i = 0; i < sizeof quick_fonts / sizeof quick_fonts[0]; i++) {
+		const font_t *f = quick_fonts[i];
+		int dtop, dbot, ctop, cbot;
+		cjk_ink_rows(f, "0", true, &dtop, &dbot);
+		cjk_ink_rows(f, "\xE4\xBF\xA1", true, &ctop, &cbot);
+		CHECK(dtop >= 0 && ctop == dtop && cbot == dbot);
+	}
+#endif
 }
 
 // A CJK catalog's text (CONFIG_LANG_ZH): UTF-8 decoded one character at a time, 16 px a character, widths in pixels, and

@@ -657,9 +657,9 @@ void ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix,
 	if (tx < x)
 		tx = x;
 	if (prefix != NULL)
-		tx = gfx_text(f, tx, y, pfit, name != NULL ? ui_col.dim : c) + gap;
+		tx = gfx_text_latin_metrics(f, tx, y, pfit, name != NULL ? ui_col.dim : c) + gap;
 	if (name != NULL)
-		gfx_text(f, tx, y, nfit, c);
+		gfx_text_latin_metrics(f, tx, y, nfit, c);
 }
 
 static const char *wrap_line(const font_t *f, const char *t, int max_w, char *line, size_t cap);
@@ -4312,9 +4312,9 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		gfx_clip(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1);
 		// The key's digit, half a character, then the name (it ends before the next tile's digit)
 		char key[2] = { label[0], 0 };
-		int nx = gfx_text(lf, x0 + 2, y0 + 1, key, fg) + lf->w / 2;
+		int nx = gfx_text_latin_metrics(lf, x0 + 2, y0 + 1, key, fg) + lf->w / 2;
 		gfx_text_fit(lf, label + 1, x1 - nx - (cx < 2 ? lf->w / 2 : 1), fit, sizeof fit);	// a gap before the next tile
-		gfx_text(lf, nx, y0 + 1, fit, focus ? fg : ok ? ui_col.dim : fg);
+		gfx_text_latin_metrics(lf, nx, y0 + 1, fit, focus ? fg : ok ? ui_col.dim : fg);
 		if (focus && s->quick_edit) {
 			// Editing: arrows around the value say Up/Dn changes it
 			sbuf_t vb;
@@ -4339,7 +4339,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 			int ly = y0 + 1 + lf->h + (room - 2 * f2->h) / 2;
 			for (const char *line = value; line != NULL; line = line == value ? second : NULL, ly += f2->h) {
 				gfx_text_fit(f2, line, x1 - x0 - 3, fit, sizeof fit);
-				gfx_text(f2, x0 + (x1 - x0 + 1 - gfx_text_width(f2, fit)) / 2, ly, fit, fg);
+				gfx_text_latin_metrics(f2, x0 + (x1 - x0 + 1 - gfx_text_width(f2, fit)) / 2, ly, fit, fg);
 			}
 			gfx_clip_off();
 			continue;
@@ -4347,7 +4347,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		gfx_text_fit(tf, value, x1 - x0 - 3, fit, sizeof fit);
 		int vx = x0 + (x1 - x0 + 1 - gfx_text_width(tf, fit)) / 2;
 		int vy = y0 + 1 + lf->h + (y1 - y0 - 1 - lf->h - tf->h) / 2;
-		gfx_text(tf, vx, vy, fit, fg);
+		gfx_text_latin_metrics(tf, vx, vy, fit, fg);
 		gfx_clip_off();
 	}
 	ui_draw_banner(s);
