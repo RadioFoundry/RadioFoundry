@@ -92,6 +92,7 @@ typedef struct {
 	uint32_t rx_unusable;	// RC or no type: dropped
 	uint32_t late_entry;	// system interrupt bit 2
 	uint32_t slot_abnormal;	// bits 5, 6, 16
+	uint32_t rx_counted;	// voice bursts numbered by the slot count: the chip gave none or a wrong one
 	uint32_t rx_restarts;
 	uint32_t rx_lost, rx_stale;	// receiver restarts: reception over, stale slot timing
 	uint32_t rx_holds;	// direct transmissions ended without the restart, held for an answer (5.2a)

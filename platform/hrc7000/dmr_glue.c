@@ -825,6 +825,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " D", m.rx_data);
 		put_kv(&o, " crc", m.rx_crc_err);
 		put_kv(&o, " u", m.rx_unusable);
+		put_kv(&o, " vc", m.rx_counted);
 		break;
 	case 4:
 		put_kv(&o, "le", m.late_entry);
