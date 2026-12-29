@@ -49,17 +49,10 @@ nofpu @flash_stub
 recursion-charged crash_assert
 # ced_changed(CE_COUNT) asks each row once: one more 24-byte frame
 recursion-charged core/ui/ui_menus.c:ced_changed
-# materialize writes the built-in channels with codeplug_set_channel, whose own materialize returns at once (the
-# codeplug is ours by then): an 88-byte frame beside codeplug_set_channel's 1 KB writes
-recursion-charged core/codeplug/codeplug.c:materialize
 # A collection's copies ask room() again, never collecting: about 40 bytes more (measured on one NAND radio)
 recursion-charged drivers/flash/nand_sectors/nand_sectors.c:room
 # TinyUSB's NCM receive returns at once when re-entered (its own guard): its 32-byte frame
 recursion-charged tud_network_recv_renew
-# The framer searches the buffer again after a false lock: rx_sym > lock > progress (replay inlined) > rx_sym. replay
-# returns at once while fr->relock is set, which it holds for the whole loop, so it runs once more. Over 100 bytes:
-# charged
-recursion-charged core/air/air_framer.c:rx_sym
 # Not recursion: the USB audio and network muxes call the board's driver through the interface they implement
 # themselves, never their own functions
 recursion core/usbaudio/audio_mux.c:block core/usbaudio/audio_mux.c:w_start core/usbaudio/audio_mux.c:w_stop

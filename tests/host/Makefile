@@ -23,6 +23,10 @@ export ASAN_OPTIONS ?= abort_on_error=0:detect_stack_use_after_return=1:strict_s
 export UBSAN_OPTIONS ?= print_stacktrace=1:halt_on_error=1
 CFLAGS  := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/drivers -Iout/gen '-D__attribute__(x)='  # the firmware's linker section attributes are ARM ELF only;
 # out/gen: the language tables and the text keys i18n.h includes (below)
+# For the few tests that take minutes at -O0. Optimizing turns on _FORTIFY_SOURCE where the compiler defaults it (Ubuntu's
+# GCC: the CI runners), and its printf wrappers rely on always_inline, which CFLAGS' -D__attribute__(x)= removes, so they
+# fail to compile: hence no fortify
+TESTOPT := -O1 -U_FORTIFY_SOURCE
 
 DATA    := $(CORE)/dmr/dmrData.c
 FRAME   := $(CORE)/hotspot/dmrDataFrame.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
@@ -183,16 +187,12 @@ run-nxdn-scramble: nxdnScrambleTest
 nxdnTest: nxdnTest.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnTest.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
-	$(CC) $(CFLAGS) -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
+	$(CC) $(CFLAGS) -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
 # YSF frames, their FEC, calls through the framer and the engine on two made-up providers (core/ysf)
 YSF     := $(CORE)/ysf/ysf_frame.c $(CORE)/ysf/ysf_rx.c $(CORE)/ysf/ysf_call.c $(CORE)/ysf/ysf_id.c $(CORE)/ysf/ysf_wx.c $(CORE)/ysf/ysf_pos.c
 TESTS   += ysfTest
 ysfTest: ysfTest.c $(YSF) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(wildcard $(CORE)/ysf/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ ysfTest.c $(YSF) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
-# The same with NXDN's receive filter in the soft modem (AIR_SOFTMODEM_NXDN_RX), as the boards that turn it on build
-TESTS   += nxdnEngineTestNxdnRx
-nxdnEngineTestNxdnRx: nxdnEngineTest.c $(CORE)/air/air_softmodem.h $(CORE)/config.h $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
-	$(CC) $(CFLAGS) -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DAIR_SOFTMODEM_NXDN_RX=1 -DWANT_NXDN_RX -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
 
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
@@ -255,13 +255,18 @@ fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
 TESTS   += airSoftmodemTest
 airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/radio/tones.c $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_AIR_RX_ADAPT=1 -o $@ airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_framer.c $(P25) $(FEC) -lm
+TESTS   += airRxChannelTest
+# -O2 (not for coverage): 8 s instead of 18; -U_FORTIFY_SOURCE as TESTOPT (above). -ffp-contract=off: steadier frame counts
+airRxChannelTest: airRxChannelTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_baseband.h
+	$(CC) $(CFLAGS) $(if $(filter 1,$(COVERAGE)),,-O2) -U_FORTIFY_SOURCE -ffp-contract=off -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_AIR_RX_ADAPT=1 -o $@ airRxChannelTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
+
 # The soft modem's transmitter against floating point pulses, and sent through it to its receiver
 TESTS   += airSoftmodemTxTest
 airSoftmodemTxTest: airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_baseband.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -o $@ airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
 TESTS   += airTapTest
 airTapTest: airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_tap.h $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.h $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) $(ROOT)/hal/hal_baseband.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -o $@ airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DMR=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_AIR_RAW=1 -o $@ airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) -lm
 
 airFramerTest: airFramerTest.c $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/air/air_syms.h $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ airFramerTest.c $(CORE)/air/air_framer.c
@@ -344,13 +349,13 @@ run: $(TESTS)
 	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest > airSoftmodemTest.out || { cat airSoftmodemTest.out; exit 1; }; tail -1 airSoftmodemTest.out
+	./airRxChannelTest > airRxChannelTest.out || { cat airRxChannelTest.out; exit 1; }; tail -1 airRxChannelTest.out
 	./airSoftmodemTxTest > airSoftmodemTxTest.out || { cat airSoftmodemTxTest.out; exit 1; }; tail -1 airSoftmodemTxTest.out
 	./airTapTest > airTapTest.out || { cat airTapTest.out; exit 1; }; tail -1 airTapTest.out
 	./p25EngineTest
 	./nxdnTest > nxdnTest.out || { cat nxdnTest.out; exit 1; }; tail -1 nxdnTest.out
 	./nxdnEngineTest > nxdnEngineTest.out || { cat nxdnEngineTest.out; exit 1; }; tail -1 nxdnEngineTest.out
 	./ysfTest > ysfTest.out || { cat ysfTest.out; exit 1; }; tail -1 ysfTest.out
-	./nxdnEngineTestNxdnRx > nxdnEngineTestNxdnRx.out || { cat nxdnEngineTestNxdnRx.out; exit 1; }; tail -1 nxdnEngineTestNxdnRx.out
 	./p25TrunkTest
 	./p25p2Test
 	./imbeVoiceTest
@@ -2036,7 +2041,8 @@ run-settings: settingsTest spiNorTest dataFlashStm32Test dataFlashHrc7000Test sp
 	./spiNandTest
 	./spiNandLutTest
 	./spiNandBbtTest
-	./nandSectorsTest
+	@# its two page sizes at once; fails if either does
+	./nandSectorsTest 2048 & p=$$!; ./nandSectorsTest 4096; r=$$?; wait $$p && exit $$r
 	./nandBlocksTest
 	./nandStoreTest
 .PHONY: run-settings
@@ -2132,13 +2138,14 @@ spiNandBbtTest: spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $
 # collection, wear leveling, a power cut at every operation of a write, an erase and a garbage collection (torn pages
 # of several kinds), then core/storage and core/settings on top across reboots and cuts
 # and the open-firmware CPS writing a whole codeplug through the DB25-D's sector replace, with cuts
+# Optimized: most of its time is the CRC of every page the layer programs and checks
 NSECT   := $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(CORE)/storage/storage.c $(CORE)/settings/settings.c \
            $(CORE)/cps/cps_openfw.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c
 TESTS   += nandSectorsTest
 
 nandSectorsTest: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
                  $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
+	$(CC) $(CFLAGS) $(TESTOPT) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
 
 # The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
 # writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)
@@ -2543,16 +2550,13 @@ run-httpassets: httpAssetsTest
 
 # core/dsp/fxp.h's products from 16-bit halves (what a C-SKY build without HI/LO runs) against the 64-bit ones, as the
 # host builds it and as that core does (-DFXP_SPLIT16); and the full-rate codec's output the same either way
-# -O1 because its 137 million checks take minutes at -O0. Optimizing turns on _FORTIFY_SOURCE where the compiler
-# defaults it (Ubuntu's GCC: the CI runners), and its printf wrappers rely on always_inline, which CFLAGS'
-# -D__attribute__(x)= removes, so they fail to compile: these are the only tests built optimized, hence no fortify
-FXPOPT  := -O1 -U_FORTIFY_SOURCE
+# Optimized because its 137 million checks take minutes at -O0
 TESTS   += fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest mbeExactOptsTest mbeExactOptsSplitTest
 fxpHalvesTest: fxpHalvesTest.c $(CORE)/dsp/fxp.h
-	$(CC) $(CFLAGS) -Wshadow $(FXPOPT) -o $@ fxpHalvesTest.c
+	$(CC) $(CFLAGS) -Wshadow $(TESTOPT) -o $@ fxpHalvesTest.c
 
 fxpHalvesSplitTest: fxpHalvesTest.c $(CORE)/dsp/fxp.h
-	$(CC) $(CFLAGS) -Wshadow $(FXPOPT) -DFXP_SPLIT16 -o $@ fxpHalvesTest.c
+	$(CC) $(CFLAGS) -Wshadow $(TESTOPT) -DFXP_SPLIT16 -o $@ fxpHalvesTest.c
 
 mbeExactTest: mbeExactTest.c $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ mbeExactTest.c $(MBE) -lm

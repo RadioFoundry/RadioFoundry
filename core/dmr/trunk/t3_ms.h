@@ -73,6 +73,7 @@
 #define T3_OTHER_MS		10000	// hunting: another system heard this recently is shown (t3_ms_other)
 #define T3_OTHER_FID_N		2	// hunting: CSBKs with a good CRC and the same nonzero FID that name a non-ETSI system
 #define T3_SETTLE_MS		60	// after a retune: what is heard before this belongs to the old channel
+#define T3_FRAME_MS		60	// a TDMA frame: both slots
 #define T3_INACTIVE_MS		2500	// TV_Inactive, 0-20 s: nothing on the followed slot this long, return
 #define T3_CALL_MAX_MS		300000	// a followed call ends by this at the latest
 #define T3_REGRANT_MS		2000	// a call just left isn't followed again this soon
@@ -90,7 +91,7 @@
 #define T3_NRAND_NR		6	// random access tries, a request
 #define T3_NRAND_NE		10	// ... an emergency request
 #define T3_N_MAINT		4	// P_MAINT bursts at the end of a call we end
-#define T3_REG_RETRY_MS		30000	// a registration nobody answered is tried again after this
+#define T3_REG_RETRY_MS		30000	// a refused registration, or a second unanswered in a row, is tried again after this
 #define T3_REG_TG_DELAY_MS	1000	// talkgroups changed: register with them once they stay this long
 #define T3_CLI_CALL_MS		10000	// a gateway's caller number belongs to its call granted this soon after
 #define T3_REPEAT_MS		4000	// a status or short data the same as the last heard this soon is the TSCC's repeat
@@ -409,6 +410,7 @@ typedef struct {
 		uint16_t frames;	// WAIT_SLOT: frames to the chosen one; WAIT_RESP: frames left to wait
 		bool to_air;		// the last try is with the radio, not yet reported on air (t3_ms_sent)
 		uint8_t tries;
+		uint8_t reg_misses;	// registrations in a row nobody answered
 		uint32_t tc_deadline;	// TRand_TC
 		uint32_t ack_deadline;	// TP_Timer / TNP_Timer
 		t3_res_t result;
@@ -567,6 +569,14 @@ uint8_t t3_ms_at_tc(const t3_ms_t *ms, uint8_t slot);
 // Access (CONFIG_DMR_TRUNK_TX). t3_ms_request asks for a voice call (PTT) to dst, a talkgroup or an individual. False
 // (ax.result says why) when it can't start. Watch ax.result for the outcome
 bool t3_ms_request(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, bool emergency);
+// An all-unit ID (ALLMSID, ALLMSIDL, ALLMSIDZ): a call to it is a talkgroup call, even from a private contact
+bool t3_ms_is_allcall(uint32_t id);
+// Back on the TSCC the radio may ask for a call: not stunned, killed or deregistered, nor refused or listen-only
+bool t3_ms_may_request(const t3_ms_t *ms);
+// The system takes a call to dst at all (t3_ms_request's target checks: not NULL, a gateway it allows)
+bool t3_ms_may_dial(const t3_ms_t *ms, uint32_t dst, bool group);
+// A gateway's ID in its granted form (PSTNDI+n as PSTNI+n, DISPATDI, IPDI): a grant to either answers a call to it
+uint32_t t3_ms_gw_aligned(uint32_t id);
 // Stunned (6.4.9) or not: the radio core keeps it across a restart of the engine and gives it back after t3_ms_start
 void t3_ms_set_stunned(t3_ms_t *ms, bool stunned);
 void t3_ms_set_killed(t3_ms_t *ms, bool killed);
@@ -621,6 +631,9 @@ bool t3_ms_reject_call(t3_ms_t *ms, uint32_t now);
 void t3_ms_cancel(t3_ms_t *ms, uint32_t now);
 // The user ends the call being followed: P_MAINT when the radio started it or it is individual, then back
 void t3_ms_end_call(t3_ms_t *ms, uint32_t now);
+// Register now, whatever the wait after a failed attempt (PTT while registration is needed: the radio can't call until
+// registered, 6.4.3). True when a registration started
+bool t3_ms_register_now(t3_ms_t *ms, uint32_t now);
 // De-register when registered (the debug link's DEREG). True when a de-registration started
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now);
 // The talkgroups in cfg changed (another channel of the system): with T3_OPT_REG_TG, register with them again once

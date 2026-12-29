@@ -47,24 +47,22 @@ static void *volatile stack_ctx;
 
 #if CONFIG_AIR
 // An air interface session (hrc_air) or the receive tap (hrc_baseband) holds the chip: the interrupts and the task go to
-// it, and its state lives in the slot engine's queues, which a halted engine leaves unused (hrc7000_air.h)
+// it, and its state lives in the slot engine's event and transmit queues and last-header buffer (evq through last_hdr),
+// which a halted engine leaves unused (hrc7000_air.h): air_give clears the queues' heads and tails, and tx_begin clears
+// last_kind before last_hdr can be read
 typedef struct {
 	hrc7000_air_t a;
 	hrc7000_air_buf_t b;
-} air_mem_t;
-_Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
-// The soft modem lives in the engine's transmit queue and last-header buffer (txq through last_hdr, unused while
-// halted; air_give clears txq_head/txq_tail, and tx_begin clears last_kind before last_hdr can be read; aligned for
-// the state, or the first word store faults because the queue sits at an odd offset in the engine)
-#define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
-#define AIR_SM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, txq))
-_Static_assert(offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
-	       "last_hdr no longer follows txq in hrc7000_dmr_t");
-_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
-	       "the soft modem no longer fits the slot engine's TX state");
-#define AIR_SM \
-	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
-#define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
+	air_softmodem_t sm;
+} __attribute__((may_alias)) air_mem_t;
+#define AIR_MEM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, evq))
+_Static_assert(offsetof(hrc7000_dmr_t, txq) > offsetof(hrc7000_dmr_t, evq) &&
+	       offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
+	       "evq, txq and last_hdr no longer follow each other in hrc7000_dmr_t");
+_Static_assert(sizeof(air_mem_t) <= AIR_MEM_SPAN, "the air session no longer fits the slot engine's queues");
+_Static_assert(offsetof(hrc7000_dmr_t, evq) % _Alignof(air_mem_t) == 0, "the event queue isn't aligned for the session");
+#define AIR_MEM		((air_mem_t *)(void *)((uint8_t *)&eng + offsetof(hrc7000_dmr_t, evq)))
+#define AIR		(&AIR_MEM->a)
 static volatile bool air_on;
 static air_event_cb_t air_cb;
 static void *air_ctx;
@@ -566,7 +564,7 @@ HRC_FLASHFUNC static bool air_take(void)
 	lock(NULL);
 	eng.evq_tail = eng.evq_head;	// what the engine left is dropped
 	air_lost.seen = 0;		// the session's stats start at 0
-	hrc7000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM, copy());
+	hrc7000_air_init(AIR, eng.dev, &ops, &AIR_MEM->b, &AIR_MEM->sm, copy());
 #if HRC7000_AIR_PCM
 	AIR->tx_path = brd != NULL ? brd->tx_path : NULL;
 #endif
