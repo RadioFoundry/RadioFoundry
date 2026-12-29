@@ -42,6 +42,7 @@ typedef struct {
 #include "radio/radio_p25.h"
 #include "radio/radio_nxdn.h"
 #include "radio/radio_ysf.h"
+#include "radio/radio_dpmr.h"
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -593,6 +594,9 @@ typedef struct {
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
 #endif
+#if CONFIG_DPMR
+	radio_dpmr_view_t dpmr;	// dPMR peer to peer (docs/spec/dpmr.md 6): the same
+#endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
 #endif
@@ -609,7 +613,7 @@ typedef struct {
 #define RADIO_TEMP_RX_TONE	0x10u
 #define RADIO_TEMP_TS		0x20u	// DMR timeslot (radio_req_dmr_timeslot)
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
-#define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF (radio_req_mode)
+#define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF <-> dPMR (radio_req_mode)
 
 // view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
 #define RADIO_SPLIT_OFF		0u	// the channel's own: through the repeater
@@ -727,8 +731,8 @@ void radio_req_ptt_host(bool down);
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle
 void radio_req_monitor_held_up(void);
-// The FM monitor latch on (a press on DMR, nothing on P25, NXDN and YSF) or off; tune() ends it on another channel or
-// a mode that isn't FM
+// The FM monitor latch on (a press on DMR, nothing on P25, NXDN, YSF and dPMR) or off; tune() ends it on another
+// channel or a mode that isn't FM
 void radio_req_monitor_latch(bool on);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
@@ -743,10 +747,10 @@ void radio_req_reload(void);			// the settings' preferences changed (squelch, ma
 void radio_req_bandwidth(radio_bw_t bw);
 void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RADIO_TONE_RX or RADIO_TONE_BOTH
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF
-// (CONFIG_YSF). On a channel a temporary change; in the VFO its own, kept with it (a saved P25, NXDN or YSF VFO comes back in its default
-// mode where the build or the board doesn't run that mode). Refused while transmitting, in hotspot mode, in a listen
-// band, and for a mode the build, the board or the VFO doesn't have
+// The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN), YSF
+// (CONFIG_YSF) or dPMR (CONFIG_DPMR). On a channel a temporary change; in the VFO its own, kept with it (a saved P25,
+// NXDN, YSF or dPMR VFO comes back in its default mode where the build or the board doesn't run that mode). Refused
+// while transmitting, in hotspot mode, in a listen band, and for a mode the build, the board or the VFO doesn't have
 void radio_req_mode(uint8_t mode);
 #endif
 #if CONFIG_P25
@@ -756,6 +760,10 @@ void radio_req_p25_settings(const radio_p25_settings_t *s);
 #if CONFIG_NXDN
 // The NXDN settings (RAM only, radio_nxdn.h): the same
 void radio_req_nxdn_settings(const radio_nxdn_settings_t *s);
+#endif
+#if CONFIG_DPMR
+// The dPMR settings (RAM only, radio_dpmr.h): the same
+void radio_req_dpmr_settings(const radio_dpmr_settings_t *s);
 #endif
 #if CONFIG_YSF
 // The YSF settings (RAM only, radio_ysf.h): the same

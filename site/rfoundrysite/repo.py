@@ -510,6 +510,9 @@ def reported_features():
 	names = {n for s in re.findall(r'"((?:[A-Z0-9_]+,)*[A-Z0-9_]+,?)"', src) for n in s.split(",") if n}
 	if not re.search(r'\bchar features\[\] =', src):
 		raise SourceError("core/hostlink/build_info.c: no features[] list")
+	# dPMR's token is not its switch's name (debuglink.md 3.1; update.js maps it back the same way)
+	if "DPMR_ADDR" in names:
+		names.add("DPMR")
 	# switches only: a derived name in the list (DMR_DATA_CORE) is in no release's features, so it would match none
 	return sorted(names & set(feature_names()))
 

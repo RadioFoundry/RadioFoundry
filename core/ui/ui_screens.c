@@ -13,6 +13,9 @@
 #include "config.h"
 #include "radio/tones.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
+#if CONFIG_DPMR
+#include "dpmr/dpmr.h"	// addresses as dialed numbers
+#endif
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
 #endif
@@ -1227,6 +1230,11 @@ static bool talk_text(const radio_view_t *v, sbuf_t *b, color_t *c)
 			sb_str(b, "TG ");
 		sb_u32(b, v->nxdn.talk, 1);
 #endif
+#if CONFIG_DPMR
+	} else if (v->ch.mode == RADIO_MODE_DPMR) {
+		// The same for dPMR: the Common ID or the address called
+		sb_dpmr_addr(b, v->dpmr.talk, (v->dpmr.flags & RADIO_DPMR_CSF) != 0);
+#endif
 #if CONFIG_YSF
 	} else if (v->ch.mode == RADIO_MODE_YSF && (v->ysf.flags & RADIO_YSF_NO_CALL) != 0) {
 		sb_str(b, TR(HOME_STATE_NO_CALLSIGN, "No callsign"));	// PTT refused until the codeplug has one
@@ -1362,6 +1370,20 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 #endif
 		return;
 	}
+#if CONFIG_DPMR
+	if (v->ch.mode == RADIO_MODE_DPMR) {
+		// The same for dPMR: the power and the channel code
+		if (pw_temp)
+			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
+		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, "CC ");
+		sb_u32(&b, v->dpmr.cc, 1);
+		if (x + gfx_text_width(f, buf) <= w)
+			gfx_text(f, x, y, buf, ui_col.fg);
+		return;
+	}
+#endif
 	if (v->ch.mode == RADIO_MODE_NXDN) {
 		// The same for NXDN: the power, the RAN sent and the rate
 		if (pw_temp)
@@ -2348,6 +2370,9 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 typedef struct {
 	bool played, enc, unit;
 	uint32_t src, dst;
+#if CONFIG_DPMR
+	bool dpmr, csf;		// a dPMR call: src and dst are its addresses (0 until a late entry has them)
+#endif
 #if CONFIG_YSF
 	bool not_dn, data;
 	uint8_t sub;		// RADIO_YSF_SUB_*
@@ -2399,10 +2424,42 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		return true;
 	}
 #endif
+#if CONFIG_DPMR
+	if (v->ch.mode == RADIO_MODE_DPMR && (v->dpmr.flags & RADIO_DPMR_RX) != 0) {
+		c->dpmr = true;
+		c->csf = (v->dpmr.flags & RADIO_DPMR_CSF) != 0;
+		// A late entry waits for its addresses: until then it is neither played nor refused
+		c->played = (v->dpmr.flags & (RADIO_DPMR_PLAYED | RADIO_DPMR_IDS)) != RADIO_DPMR_IDS;
+		c->src = v->dpmr.src;
+		c->dst = v->dpmr.dst;
+		return true;
+	}
+#endif
 	(void)v;
 	(void)c;
 	return false;
 }
+
+#if CONFIG_DPMR
+void sb_dpmr_addr(sbuf_t *b, uint32_t id, bool csf)
+{
+	char dial[8];
+
+	if (!csf) {
+		sb_str(b, "CID ");
+		if (DPMR_ISF_CID(id) == DPMR_CID_ALL)
+			sb_str(b, TR(QUICK_VALUE_ALL, "All"));
+		else
+			sb_u32(b, DPMR_ISF_CID(id), 1);
+	} else if (id == DPMR_ID_ALL) {
+		sb_str(b, TR(QUICK_VALUE_ALL, "All"));
+	} else if (dpmr_id_to_dial(id, dial)) {
+		sb_str(b, dial);
+	} else {
+		sb_hex(b, id, 6);
+	}
+}
+#endif
 
 // Why the call isn't played, else who calls and where ("ID 1234 > TG 1", "ID 1234 > Private to 5678"; the ID is
 // missing until the call's link control is read)
@@ -2411,6 +2468,29 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 	char buf[64], fit[48];
 	sbuf_t b;
 
+#if CONFIG_DPMR
+	if (c->dpmr) {
+		if (!c->played) {
+			gfx_text_fit(f, TR(CALL_WHY_OTHER_ID, "Other ID: not played"), gfx_width(), fit, sizeof fit);
+			gfx_text(f, 0, y, fit, ui_col.warn);
+			return;
+		}
+		// Who calls whom: "1234567 > 7654321"; with a Common ID both are the same address: "CID 7"
+		sb_init(&b, buf, sizeof buf);
+		if (c->src == 0 && c->dst == 0) {
+			sb_str(&b, "dPMR");
+		} else {
+			if (c->csf) {
+				sb_dpmr_addr(&b, c->src, true);
+				sb_str(&b, " " GLYPH_ARROW " ");
+			}
+			sb_dpmr_addr(&b, c->dst, c->csf);
+		}
+		gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
+		gfx_text(f, 0, y, fit, ui_col.rx);
+		return;
+	}
+#endif
 #if CONFIG_YSF
 	if (!c->played && !c->data) {
 		gfx_text_fit(f, c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :

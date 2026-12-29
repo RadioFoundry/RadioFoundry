@@ -66,7 +66,7 @@ class Reported(unittest.TestCase):
 		# the modes are outside features[], where a list of that block alone misses them: a radio without one of them
 		# would look like it might have it
 		names = repo.reported_features()
-		for n in ("P25", "P25_TRUNK", "NXDN", "YSF"):
+		for n in ("P25", "P25_TRUNK", "NXDN", "YSF", "DPMR"):
 			self.assertIn(n, names)
 		with open(repo.path("core", "hostlink", "build_info.c"), encoding="utf-8") as f:
 			guards = set(re.findall(r"\bCONFIG_([A-Z0-9_]+)", f.read()))

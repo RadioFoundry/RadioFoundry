@@ -257,6 +257,13 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - A YSF channel: Mode "YSF", then TX DG-ID, RX DG-ID (00 hears every one) and Voice (what PTT sends: DN or VW, OK changes it) in place of NAC; no TX contact,
   Own ID or Talkaround (YSF names the radio by callsign and radio ID). OK opens a row, digits type 0-99, Up and Down
   step through 0-99, and OK sets it.
+- A dPMR channel (`CONFIG_DPMR`, [dpmr.md](dpmr.md) 6.3): Mode "dPMR", then Ch code (a spinner: Auto with the code the
+  frequency gives, then 0-63), Addressing (OK toggles Common ID and 24-bit), Common ID (a spinner 1-255) or with
+  24-bit addressing Call ID and Own ID (seven digits typed: a dialed number; a lone 0 is the default, every station
+  or the radio's own; anything else is refused, "dPMR numbers have 7 digits"; an address that is no dialed number
+  shows in hex, and one with a `*` is kept but can't be typed), and Squelch (OK toggles By ID and Ch code); no TX
+  contact or Talkaround. A changed row is saved with the channel as the nine-byte block (`dpmr_chan_save`). A channel
+  made dPMR starts with Common ID 1, the channel code on Auto and squelch by ID.
 - On YSF the quick settings are: 2 RX DG-ID (the squelch doesn't gate YSF), 3 Rooms (no tones), 5 Send GPS on a
   channel (Monitor opens FM's audio only; On / Off, the radio-wide setting of Settings > Location, [ysf.md](ysf.md) 5.6; the VFO's 5 stays TX freq), 6 Voice
   (OK changes what PTT sends, DN or VW), 8 TX DG-ID (no width). A

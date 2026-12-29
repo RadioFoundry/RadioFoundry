@@ -145,7 +145,7 @@ Focus a row and press **OK**:
 
 | Row | What OK does |
 |---|---|
-| Mode | steps to the next mode: FM, DMR, then P25, NXDN and YSF on a radio that runs them. Stepping on comes back to the mode the channel had, with its settings as they were |
+| Mode | steps to the next mode: FM, DMR, then P25, NXDN, YSF and dPMR on a radio that runs them. Stepping on comes back to the mode the channel had, with its settings as they were |
 | Two choices (timeslot, bandwidth, RX only, scan, VOX, tone burst, direct mode, beeps, talker alias, battery saver) | switches to the other one |
 | Power, RX CTCSS/DCS, TX CTCSS/DCS, color code, TX time-out | opens a picker: turn the knob (or Up / Down) to the value, **OK** keeps it, **Back** cancels. Color code and time-out also take digits |
 | RX CTCSS/DCS, TX CTCSS/DCS, typed | type a CTCSS tone with its tenths digit: **8 8 5** is 88.5, **1 3 1 8** is 131.8. Under 60 the digits are whole Hz: **6 7** is 67.0, **1 0 0** is 100.0. Start with **0** for a DCS code: **0 2 3** is D023N. **Back** takes the last digit back. For an inverted DCS code, turn the knob one step: each code's I follows its N (D023N, D023I, D025N) |
@@ -324,7 +324,7 @@ In the VFO, **\***, **5** (**\***, **6** in the DMR VFO) is **TX freq** (the spl
 
 ### DMR in the VFO
 
-**\***, **4** in the VFO switches it between FM and DMR on the same frequency ("VFO: DMR"), and to P25, NXDN and YSF after DMR on a
+**\***, **4** in the VFO switches it between FM and DMR on the same frequency ("VFO: DMR"), and to P25, NXDN, YSF and dPMR after DMR on a
 radio that runs them ([P25 in the VFO](#p25-in-the-vfo), [NXDN in the VFO](#nxdn-in-the-vfo), [YSF in the VFO](#ysf-in-the-vfo)). In DMR the quick settings are the DMR ones:
 
 | Key | Tile | What it does in the DMR VFO |
@@ -347,7 +347,7 @@ radio that runs them ([P25 in the VFO](#p25-in-the-vfo), [NXDN in the VFO](#nxdn
 
 ### P25 in the VFO
 
-On a radio that runs P25 ([feature matrix](../feature-matrix.md)), P25 is one of the VFO's modes: **\***, **4** goes FM, DMR, P25, then NXDN and YSF on a radio that runs them, then FM again
+On a radio that runs P25 ([feature matrix](../feature-matrix.md)), P25 is one of the VFO's modes: **\***, **4** goes FM, DMR, P25, then NXDN, YSF and dPMR on a radio that runs them, then FM again
 ("VFO: P25"). The VFO keeps the mode when the radio is switched off.
 
 - It hears clear P25 voice calls on network access code 293, to every talkgroup. Encrypted calls stay silent.
@@ -374,7 +374,7 @@ silent.
 - **NAC** sets the network access code both ways. Type its hex digits; **Up** and **Down** step the last digit
   through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC. The talk group is **TX contact**, your
   unit ID **Own ID**.
-- **OK** on Mode steps to NXDN and YSF (on a radio that runs them), FM, DMR, then back to P25 with its settings as they were, so
+- **OK** on Mode steps to NXDN, YSF and dPMR (on a radio that runs them), FM, DMR, then back to P25 with its settings as they were, so
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN or YSF), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
@@ -458,7 +458,7 @@ it says NXDN, set the RAN and rate, and save. A channel made NXDN starts with RA
 squelch and the group (when a contact has that group; else group 1).
 
 - Home shows it as in the VFO. The channel's settings show "NXDN" as the mode.
-- **OK** on Mode steps to YSF, FM, DMR and P25 (YSF and P25 on a radio that runs them), then back to NXDN with its
+- **OK** on Mode steps to YSF, dPMR, FM, DMR and P25 (YSF, dPMR and P25 on a radio that runs them), then back to NXDN with its
   settings as they were. Saving the channel as another mode removes its NXDN settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for P25 or YSF).
 - **RAN** (0-63) and **Rate** (9600 or 4800 bit/s) are in the channel's settings, with the group (**TX contact**) and
@@ -516,6 +516,37 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID and RX DG-ID,
 - Scan stops on YSF channels and holds on a call you would hear there. Dual watch takes one as A or B, with a channel
   of any other mode as the other one (FM, DMR, P25, NXDN or another YSF channel): the radio listens to each in turn
   and stays on the one where a call you would hear comes in.
+
+### dPMR
+
+On a radio built with dPMR ([feature matrix](../feature-matrix.md)), dPMR is the VFO's last mode, after YSF ("VFO:
+dPMR"), and a channel can be one. It is dPMR peer to peer voice (ETSI TS 102 490: 6.25 kHz, the mode of license-free
+dPMR446 radios and of dPMR business radios in direct mode), through the radio's DMR voice codec.
+
+**dPMR has not been checked with another maker's radio.** Voice calls between RadioFoundry radios have worked on air.
+No call with another maker's dPMR radio has been made yet. Expect it not to work somewhere, and please report what you
+find.
+
+- **Channel code**: a dPMR radio only hears transmissions with its own channel code. Left on **Auto**, the radio works
+  it out from the frequency, as dPMR radios do; Home shows it ("CC 21").
+- **Addressing: Common ID** is how dPMR446 radios work out of the box: every radio with the same Common ID (1-254)
+  talks together. 255 calls every Common ID. Home shows "CID 1".
+- **Addressing: 24-bit** gives each radio its own seven-digit number and calls a number: **Call ID** is who PTT
+  calls, **Own ID** is you. A lone 0 in Call ID calls every station ("All"); a lone 0 in Own ID uses the radio's
+  dPMR ID, which is the last seven digits of your DMR ID until the Codeplug Editor sets another. Talkgroup numbers
+  with a `*` (123456*) can be set in the Codeplug Editor only.
+- **Squelch: By ID** plays calls to your Common ID, or with 24-bit addressing calls to the Call ID, to you and to
+  every station. A call for someone else shows as "Other ID: not played". **Ch code** plays every call with the
+  channel code.
+- These are in the channel's settings (press **OK** on Mode until it says dPMR). In the VFO they can be changed only
+  from a computer for now (`rfoundry_debug.py radio dpmr`), and the change lasts until the radio is switched off.
+- During a call Home shows who calls whom ("1234567 > 7654321") or the Common ID. FM's tone and width tiles say "FM
+  only: this is dPMR".
+- A dPMR channel is 6.25 kHz wide, but the radio listens 12.5 kHz wide, its narrowest: a strong signal on the next
+  6.25 kHz channel can break in.
+- Some radios send dPMR, and NXDN at 4800 bit/s, with a signal slightly wider than the standard one. On those
+  radios, keep at least 12.5 kHz away from other stations.
+- Text and status messages, data and encrypted calls are not supported: such a call is shown and stays silent.
 
 ### Rooms
 

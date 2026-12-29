@@ -70,6 +70,10 @@
 #include "ysf/ysf_codeplug.h"
 #include "radio/radio_ysf.h"
 #endif
+#if CONFIG_DPMR
+#include "dpmr/dpmr_codeplug.h"
+#include "radio/radio_dpmr.h"
+#endif
 #if CONFIG_KEY_ASSIGN
 #include "input/input.h"
 #include "input/input_engine.h"
@@ -1265,6 +1269,22 @@ static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t 
 }
 #endif
 
+#if CONFIG_DPMR
+// A plain channel in dPMR (the VFO, a mode changed for now) made a stored dPMR channel from the radio's dPMR settings
+// (dpmr-codeplug.md 4); the block from given instead when given (the channel editor's). Uses job_ch
+static bool dpmr_save_now(uint16_t number, const channel_t *ch, const dpmr_chan_t *given)
+{
+	dpmr_chan_t dc;
+
+	radio_dpmr_settings(&dc);
+	if (given != NULL)
+		dc = *given;
+	if (ch != &job_ch)
+		job_ch = *ch;
+	return dpmr_chan_save(number, &job_ch, &dc);
+}
+#endif
+
 // A plain channel in an air mode written as a stored channel of its kind (the VFO, a mode changed for now); false in
 // *ok's place when it isn't one: the caller writes it as a plain channel
 static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
@@ -1286,6 +1306,12 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 #if CONFIG_YSF
 	if (ch->mode == RADIO_MODE_YSF) {
 		*ok = ysf_save_now(number, ch, NULL);
+		return true;
+	}
+#endif
+#if CONFIG_DPMR
+	if (ch->mode == RADIO_MODE_DPMR) {
+		*ok = dpmr_save_now(number, ch, NULL);
 		return true;
 	}
 #endif
@@ -1415,7 +1441,7 @@ bool ui_svc_save_channel(void)
 static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, const ui_air_conv_t *conv, bool *ok)
 {
 	bool plain = ch->kind == CODEPLUG_KIND_NONE;
-	bool p25 = false, nxdn = false, ysf = false;
+	bool p25 = false, nxdn = false, ysf = false, dpmr = false;
 #if CONFIG_P25
 	p25 = plain ? ch->mode == RADIO_MODE_P25 : ch->kind == CODEPLUG_KIND_P25;
 #endif
@@ -1425,7 +1451,10 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #if CONFIG_YSF
 	ysf = plain ? ch->mode == RADIO_MODE_YSF : ch->kind == CODEPLUG_KIND_YSF;
 #endif
-	if (!p25 && !nxdn && !ysf)
+#if CONFIG_DPMR
+	dpmr = plain ? ch->mode == RADIO_MODE_DPMR : ch->kind == CODEPLUG_KIND_DPMR;
+#endif
+	if (!p25 && !nxdn && !ysf && !dpmr)
 		return false;
 	if (!plain && from != 0 && from != number && codeplug_set_channel(number, ch))
 		(void)codeplug_tag_copy(from, number, ch);
@@ -1440,6 +1469,10 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #if CONFIG_YSF
 	if (ysf)
 		*ok = plain ? ysf_save_now(number, ch, &conv->ysf) : ysf_chan_save(number, ch, &conv->ysf);
+#endif
+#if CONFIG_DPMR
+	if (dpmr)
+		*ok = plain ? dpmr_save_now(number, ch, &conv->dpmr) : dpmr_chan_save(number, ch, &conv->dpmr);
 #endif
 	return true;
 }

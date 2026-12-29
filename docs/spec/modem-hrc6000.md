@@ -1059,9 +1059,9 @@ engine restarts the receiver (5.1). Host test: `tests/host/hrc6000AirTest.c`. Th
 |---|---|
 | 4800 symbols/s, continuous, 2 or 4 levels | TX |
 | ... with a 24-symbol sync of outer symbols only, on air all through a transmission (not `AIR_SYNC_START_ONLY`), recurring every 1728 symbols or less, outer deviation 1700-2900 Hz | also RX, SOFT, NEEDS_SYNC |
-| 2400 symbols/s | TX, RATE_DOUBLED (receive at half rate never synced reliably) |
+| 2400 symbols/s | TX, RATE_DOUBLED, SHAPE_APPROX (receive at half rate never synced reliably; the pulse is in 10.5) |
 | a profile with TX and no RX above, on a board with the FM copy (10.6) | also the soft modem's receive fit on the copy's band (`air_softmodem_rx_fit`) |
-| any shape but RRC 0.2 | SHAPE_APPROX: the pulse is the chip's own |
+| any shape but RRC 0.2, and RRC 0.2 with the shaper (`air_profile_t.shaper`: NXDN, dPMR) | SHAPE_APPROX: the pulse is the chip's own, RRC 0.2 without a shaper |
 | transmit deviation outside 1050-2400 Hz (C4FM: of the target below) by more than a tenth | DEV_APPROX |
 | TDMA, 1200 symbols/s, 3 levels | none |
 
@@ -1171,7 +1171,28 @@ heard off air, the retune to the granted channel inside the grant's wait ([p25-t
 NXDN ([nxdn.md](nxdn.md)) transmits at both rates, checked off air: 2400 symbols/s with an outer deviation of 1012 Hz,
 4800 symbols/s with 2399 Hz, no CRC failure in either. The correlator does not receive it: it needs a sync of 24
 outer symbols that comes again within `RX_SPACING_MAX` (10.2), and NXDN has a 10-symbol frame sync word. A board with
-the FM copy receives it through that (10.6); another board's fit gives NXDN transmit only. On air still to check: the receive
+the FM copy receives it through that (10.6); another board's fit gives NXDN transmit only.
+
+The pulse of the profiles that ask for the shaper (NXDN, dPMR) is the chip's, not theirs. At 2400 symbols/s each symbol
+goes out twice through the chip's 4800 symbols/s pulse, which makes it cos(πf / 4800) times RRC 0.2 at 4800. At 4800
+symbols/s it is RRC 0.2 without the shaper. The level is the board's DMR calibration scaled to the profile (10.3), so it
+is only as accurate as that calibration. The measured figures below come from recorded I/Q of two radios of one model
+(NXDN at both rates; dPMR on one of them) whose outer deviation was within about 3 % of the profile's.
+
+| | 2400 symbols/s, 1050 Hz | 4800 symbols/s, 2400 Hz | Basis |
+|---|---|---|---|
+| Outer level a receive filter for the shaped pulse reads (TS 1-A 3.5, TS 102 490 12.2.2.2) | 1.10 times the profile's | 1.17 times | modeled; measured 1.10 to 1.13 and 1.18 to 1.19 |
+| Eye signal to noise ratio behind that filter | 9.5 dB | 9.8 dB | modeled from the pulse alone; measured 8.3 to 9.1 dB (dPMR) and 10.2 to 10.4 dB |
+| Outer level and eye behind plain RRC 0.2 at the symbol rate | 0.94 times, 17.4 dB | | modeled; measured 0.94 to 0.95 times, 16.7 to 17.3 dB (dPMR) |
+| 99 % occupied bandwidth | 4.2 to 4.4 kHz | | measured (dPMR), modeled 4.2 kHz |
+| Extra signal a standard receiver needs for 1 % bit errors | about 2 dB | | modeled, not measured |
+| Power in a neighbor 6.25 kHz away, in 4.375 kHz (EN 303 405 7.4.3 asks for -60 dBc) | about -47.5 dBc | | modeled, not measured |
+| Power in a neighbor 12.5 kHz away, in 8.75 kHz | about -107 dBc | | modeled, not measured |
+
+So a receive filter for the shaped pulse that reads about 10 % (2400 symbols/s) or 17 % (4800) high shows the pulse, not
+a calibration error.
+
+On air still to check: the receive
 set-up straight after the DMR one and after a transmission (one entry straight from a layer 2 restart gave no
 interrupts until a set-up with 0x41 = 0x40 had run once); the receive delay for t_us; the TX_STARTED time; the PA key
 and drop against the chunks.

@@ -20,6 +20,9 @@ void *radio_air_engine_mem(size_t *len)
 #if CONFIG_YSF
 #include "ysf/ysf_engine.h"
 #endif
+#if CONFIG_DPMR
+#include "dpmr/dpmr_engine.h"
+#endif
 
 // One block for whichever of them runs, 8-aligned as their users check (a uint64_t member is 4-aligned on some
 // cores: C-SKY's ABI, where the engines then refused the block)
@@ -29,6 +32,9 @@ typedef union {
 #endif
 #if CONFIG_YSF
 	ysf_engine_t ysf;
+#endif
+#if CONFIG_DPMR
+	dpmr_engine_t dpmr;
 #endif
 #if RADIO_AIR_VW_OWN
 	radio_air_vw_mem_t vw;

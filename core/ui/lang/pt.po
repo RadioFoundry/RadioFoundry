@@ -497,6 +497,11 @@ msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
 msgid "FM only: this is YSF"
 msgstr "Só em FM: canal YSF"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_DPMR_CHANNEL"
+msgid "FM only: this is dPMR"
+msgstr "Só FM: este é dPMR"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -1603,6 +1608,11 @@ msgid "YSF call"
 msgstr "Chamada YSF"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_DPMR_CALL"
+msgid "dPMR call"
+msgstr "Chamada dPMR"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "Sinal AM"
@@ -2632,6 +2642,26 @@ msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"
 msgstr "Taxa"
 
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ADDRESSING"
+msgid "Addressing"
+msgstr "Endereços"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_CALL_ID"
+msgid "Call ID"
+msgstr "ID chamado"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_OWN_ID"
+msgid "Own ID"
+msgstr "ID próprio"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_SQUELCH"
+msgid "Squelch"
+msgstr "Squelch"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WORD_RX_ONLY"
 msgid "RX only"
@@ -2681,11 +2711,6 @@ msgstr "Contato TX"
 msgctxt "CHAN_LABEL_RX_GROUP_LIST"
 msgid "RX group list"
 msgstr "Lista de grupos RX"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_OWN_ID"
-msgid "Own ID"
-msgstr "ID próprio"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2743,6 +2768,31 @@ msgid "Talkaround"
 msgstr "Talkaround"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_CH_CODE"
+msgid "Ch code"
+msgstr "Cód. canal"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_COMMON_ID"
+msgid "Common ID"
+msgstr "ID comum"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_ADDR_24BIT"
+msgid "24-bit"
+msgstr "24 bits"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "Todos"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_SQL_BY_ID"
+msgid "By ID"
+msgstr "Por ID"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_YES"
 msgid "Yes"
 msgstr "Sim"
@@ -2793,6 +2843,11 @@ msgid "NXDN IDs go up to 65519"
 msgstr "IDs NXDN vão até 65519"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_DPMR_NEW_FROM_CURRENT"
+msgid "For dPMR, use New from current"
+msgstr "Para dPMR, use Novo a partir do atual"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NO_CHANGES"
 msgid "No changes to save"
 msgstr "Sem mudanças a salvar"
@@ -2821,6 +2876,11 @@ msgstr "Códigos DCS usam dígitos 0-7"
 msgctxt "CHAN_TOAST_NAC_REPEATER"
 msgid "F7F is for repeaters"
 msgstr "F7F é para repetidoras"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_DPMR_NUMBER"
+msgid "dPMR numbers have 7 digits"
+msgstr "Número dPMR: 7 dígitos"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
@@ -5968,6 +6028,11 @@ msgid "MON: digital monitor"
 msgstr "MON: monitor digital"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_ID"
+msgid "Other ID: not played"
+msgstr "Outro ID: não tocado"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_WHY_NOT_DN"
 msgid "Not DN voice: not played"
 msgstr "Não é voz DN: mudo"
@@ -6306,11 +6371,6 @@ msgstr "Copiar"
 msgctxt "QUICK_VALUE_OPEN"
 msgid "Open"
 msgstr "Aberto"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "Todos"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_SPLIT"

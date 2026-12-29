@@ -55,6 +55,10 @@ WEAK void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]) { out[0] = '\0';
 WEAK bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan) { (void)tx; (void)rx; (void)vw; (void)chan; return false; }
 WEAK bool ui_svc_ysf_vw_can(void) { return true; }
 #endif
+#if CONFIG_DPMR
+WEAK uint32_t ui_svc_dpmr_own(void) { return 1; }
+WEAK void ui_svc_dpmr_settings(dpmr_chan_t *out) { *out = (dpmr_chan_t){ .cid = 1 }; }
+#endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 WEAK bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {

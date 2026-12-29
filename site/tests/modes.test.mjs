@@ -306,6 +306,9 @@ test("offered kinds: the radio's features and what the codeplug holds", () => {
 	const m = empty();
 	assert.deepEqual(offeredKinds(m, "FM,DMR").map((k) => k.id), []);
 	assert.deepEqual(offeredKinds(m, "FM,DMR,P25").map((k) => k.id), [2]);
+	// dPMR's token names its channel layout: the switch's own name offers nothing
+	assert.deepEqual(offeredKinds(m, "FM,DMR,DPMR_ADDR").map((k) => k.id), [7]);
+	assert.deepEqual(offeredKinds(m, "FM,DMR,DPMR").map((k) => k.id), []);
 	const { m: s } = sample();
 	assert.deepEqual(offeredKinds(s, "FM,DMR").map((k) => k.id), [1, 2, 3]);
 	assert.deepEqual(offeredKinds(m, null).map((k) => k.id), KINDS.map((k) => k.id), "no radio: every kind");
@@ -501,6 +504,66 @@ test("vectors: NXDN conventional block, unit ID record", () => {
 		const u = nxdn.decodeUnit(bytes(b)).unitId;
 		assert.equal(u || nxdn.unitFallback(parseInt(dmr, 16)), parseInt(unit, 16), l);
 	}
+});
+
+// --- dPMR (docs/spec/dpmr-codeplug.md) ---
+
+import * as dpmr from "../static/js/codeplug/mode_dpmr.js";
+
+test("vectors: dPMR channel block, own ID record", () => {
+	const chan = (csf, ccSet, cc, open, cid, called, own) => ({
+		csf: csf === "1", cc: ccSet === "1" ? parseInt(cc, 16) : null, open: open === "1", cid: parseInt(cid, 16),
+		called: dpmr.idText(parseInt(called, 16)), own: dpmr.idText(parseInt(own, 16)),
+	});
+	assert.ok(vectors("dpmrchan").length >= 12);
+	for (const l of vectors("dpmrchan")) {
+		const [b, ...p] = l.split(" ");
+		assert.deepEqual(dpmr.decodeChan(bytes(b) ?? new Uint8Array(0)), chan(...p), l);
+	}
+	for (const l of vectors("dpmrenc")) {
+		const p = l.split(" "), b = p.pop();
+		assert.equal(hexOf(dpmr.encodeChan({ ...chan(...p), cc: p[1] === "1" ? parseInt(p[2], 16) : null, cid: parseInt(p[4], 16) })), b, l);
+	}
+	for (const l of vectors("dpmrown")) {
+		const [b, dmr, own] = l.split(" ");
+		const id = dpmr.textId(dpmr.decodeRadio(bytes(b)).ownId);
+		assert.equal(id || dpmr.ownFallback(parseInt(dmr, 10)), parseInt(own, 16), l);
+	}
+});
+
+test("dPMR: dialed numbers and their addresses, both ways (dpmr-codeplug.md 3)", () => {
+	for (const [s, id] of [["1234567", 0x1B91FD], ["999****", 0xDF6767], ["9999999", 0xDF61AF], ["0000001", 1],
+		["*******", 0xF833A6], ["3******", 0xF8339F]]) {
+		assert.equal(dpmr.dialToId(s), id, s);
+		assert.equal(dpmr.idToDial(id), s, s);
+	}
+	for (const s of ["", "123456", "12345678", "12*4567", "0000000", "12345a7", "*123456"]) assert.equal(dpmr.dialToId(s), null, s);
+	assert.equal(dpmr.idToDial(0xF00000), null);	// past the dialed numbers, below the all calls
+	assert.equal(dpmr.idText(0xF00000), "0xF00000");
+	assert.equal(dpmr.textId("0xF00000"), 0xF00000);
+	assert.equal(dpmr.textId(""), 0);
+	assert.equal(dpmr.textId("nonsense"), null);
+});
+
+test("dPMR: a channel round-trips, keeps bytes past its fields, and bad addresses are problems", () => {
+	const p = { csf: true, cc: 23, open: true, cid: 5, called: "123456*", own: "7654321" };
+	const v = dpmr.encodeChan(p, Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAA));
+	assert.equal(v.length, 10);
+	assert.equal(v[9], 0xAA);
+	assert.deepEqual(dpmr.decodeChan(v), p);
+	assert.deepEqual(dpmr.decodeChan(dpmr.encodeChan(dpmr.dpmrKind.newParams())), dpmr.dpmrKind.newParams());
+	assert.equal(dpmr.encodeRadio({ ownId: "" }), null);	// none: from the DMR ID
+	assert.equal(hexOf(dpmr.encodeRadio({ ownId: "1234567" })), "FD911B");
+	const probs = [];
+	const problem = { err: (f, code) => probs.push(`${f}:${code}`), warn: () => {} };
+	dpmr.dpmrKind.validate({}, { ...p, called: "12", own: "123456*" }, problem);
+	dpmr.dpmrKind.validate({}, p, problem);
+	dpmr.dpmrKind.settings.validate({ ownId: "*******" }, problem);
+	assert.deepEqual(probs, ["called:dpmr_number", "own:dpmr_own", "ownId:dpmr_own"]);
+	// the fields of the addressing not in use are hidden
+	const shown = (q) => dpmr.dpmrKind.fields().filter((f) => !f.show || f.show(q)).map((f) => f.key);
+	assert.deepEqual(shown({ csf: false }), ["cc", "csf", "cid", "open"]);
+	assert.deepEqual(shown({ csf: true }), ["cc", "csf", "called", "own", "open"]);
 });
 
 // --- YSF (docs/spec/ysf-codeplug.md) ---

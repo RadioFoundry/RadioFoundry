@@ -25,6 +25,9 @@ const TEST_GROUP = "Bench";
 const testSwitches = (features) => new Set(features.filter((f) => f.group === TEST_GROUP).map((f) => f.name));
 
 const split = (s) => String(s || "").split(",").filter(Boolean);
+// features= names a switch by its own name, except these: dPMR's token names the channel layout (debuglink.md 3.1)
+const TOKEN_SWITCH = { DPMR_ADDR: "DPMR" };
+const radioSays = (features) => split(features).map((n) => TOKEN_SWITCH[n] ?? n);
 const sameCommit = (e, git) => !!git && !!e.git && (e.git.startsWith(git) || git.startsWith(e.git));
 const commitOf = (probe) => String(probe.git || "").replace(/-dirty$/, "");
 
@@ -61,7 +64,7 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	const old = releaseOf(probe, releases);
 	const said = { probe };
 	const offNames = new Set(split(v.off));
-	said.on = new Set([...split(probe.features), ...(v.preset === "custom" ? [] : split(old.find((e) => e.variant === v.preset)?.features))]
+	said.on = new Set([...radioSays(probe.features), ...(v.preset === "custom" ? [] : split(old.find((e) => e.variant === v.preset)?.features))]
 		.filter((n) => !offNames.has(n)));
 	const told = v.start !== undefined ? { start: startSwitches(v.start) } : {};
 	// off= too long for the reply: left out of it, the preset name isn't (debuglink.md 3.1). A custom build without it
@@ -69,10 +72,10 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	const names = features.map((f) => f.name);
 	const byTime = names.length ? knownAt(names, v.git_time) : null;
 	if (byTime) {
-		const named = new Set([...split(v.off), ...split(probe.features), ...old.flatMap((e) => [...split(e.features), ...split(e.off)])]);
+		const named = new Set([...split(v.off), ...radioSays(probe.features), ...old.flatMap((e) => [...split(e.features), ...split(e.off)])]);
 		for (const n of names) if (named.has(n)) byTime.add(n);
 		// neither in off= nor in features=, which would name it: the board couldn't have it then, so it counts as new
-		const says = split(probe.features);
+		const says = radioSays(probe.features);
 		if (v.off !== undefined && says.length) for (const n of reported) if (!named.has(n) && namedAt(n, v.git_time)) byTime.delete(n);
 		if (!match && !old.some((e) => sameCommit(e, commitOf(probe)))) said.unsure = names.filter((n) => !byTime.has(n) && !hasTime(n));
 	}
@@ -113,7 +116,7 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	// older firmware: its features= list against each variant, by the names it can report
 	const rep = new Set(reported);
 	// only the switches: features= also names derived ones (DMR_DATA_CORE) that no variant lists
-	const have = new Set(split(probe.features).filter((n) => rep.has(n)));
+	const have = new Set(radioSays(probe.features).filter((n) => rep.has(n)));
 	const candidates = old.length ? old.map((e) => ({ id: e.variant, on: split(e.features) }))
 		: Object.entries(radio.config).map(([id, on]) => ({ id, on }));
 	// the names a custom build could give: not the switches newer than it, nor the ones features= named only later

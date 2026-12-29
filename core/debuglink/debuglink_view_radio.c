@@ -25,6 +25,9 @@
 #include "radio/radio_keys.h"
 #include "hal_time.h"
 #include "hal_dtmf.h"
+#if CONFIG_DPMR
+#include "dpmr/dpmr_codeplug.h"
+#endif
 #include "settings/settings.h"
 #include "dmr/sfr.h"
 #include "input/input.h"
@@ -441,12 +444,12 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 	case DL_OP_DMR_FIELDS:
 		// mode (0xFF = keep, else radio_mode_t), color code (0xFF = keep), timeslot (0 = keep): on a channel they are
 		// temporary changes, in the VFO the VFO's own settings. The radio core refuses what it can't do
-		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_YSF) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
+		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_DPMR) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
 			return DL_ST_BAD_ARG;
 		}
 #if CONFIG_DMR || CONFIG_P25
 		if ((a[0] == RADIO_MODE_DMR && !CONFIG_DMR) || (a[0] == RADIO_MODE_P25 && !CONFIG_P25) ||
-		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_YSF && !CONFIG_YSF) ||
+		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_YSF && !CONFIG_YSF) || (a[0] == RADIO_MODE_DPMR && !CONFIG_DPMR) ||
 		    ((a[1] != 0xFF || a[2] != 0) && !CONFIG_DMR)) {
 			return DL_ST_UNAVAILABLE;
 		}
@@ -545,6 +548,23 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
 #endif
 		radio_req_ysf_settings(&y);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	}
+	case DL_OP_DPMR: {
+		// The dPMR settings (radio_dpmr_settings_t, RAM only; docs/spec/debuglink.md 3.8): the nine bytes of a
+		// channel's block (docs/spec/dpmr-codeplug.md 2): u8 flags (bit 0: 24-bit addresses, else a Common ID; bit 1:
+		// the channel code is set, else it follows the frequency; bit 2: squelch open), u8 channel code (0..63),
+		// u8 Common ID (1..255), u24 called ID (0: every station), u24 own ID (0: the radio's), little-endian
+		if (len < 9 || (a[0] & 0xF8u) != 0 || a[1] > 63 || a[2] == 0) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_DPMR
+		radio_dpmr_settings_t d;
+		dpmr_chan_decode(a, 9, &d);
+		radio_req_dpmr_settings(&d);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;

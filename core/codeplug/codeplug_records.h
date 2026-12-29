@@ -7,6 +7,7 @@
 #ifndef RFOUNDRY_CODEPLUG_RECORDS_H
 #define RFOUNDRY_CODEPLUG_RECORDS_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
