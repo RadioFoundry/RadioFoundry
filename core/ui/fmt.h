@@ -33,10 +33,6 @@ void sb_ran(sbuf_t *b, uint8_t ran, bool rate9600);
 void sb_freq(sbuf_t *b, uint32_t hz);
 // CTCSS 100.0, DCS D023N / D023I, empty for none
 void sb_tone(sbuf_t *b, const subtone_t *t);
-// Preset offsets for the RX band, smallest first. Returns the number stored.
-uint8_t ui_split_offsets(uint32_t rx, uint32_t off[3]);
-// Signed one-based preset index, or zero for simplex or a custom split.
-int ui_split_index(uint32_t rx, uint32_t tx, const uint32_t *off, uint8_t count);
 // TX against RX: "Off" when they are the same, else the signed offset, "+600k", "-5M", "+7.6M"
 void sb_split(sbuf_t *b, uint32_t rx_hz, uint32_t tx_hz);
 // m:ss

@@ -133,7 +133,6 @@ __attribute__((weak)) bool ui_svc_ab_key(void)
 
 static void entry_cancel(void)
 {
-	ui_st.quick_tx_manual = false;
 	ui_st.entry = false;
 	ui_st.entry_len = 0;
 	ui_st.entry_digits[0] = 0;
@@ -1390,6 +1389,26 @@ void ui_quick_enter(void)
 	entry_cancel();
 }
 
+// The usual repeater offsets of rx's band, smallest first (ARRL, IARU Region 1, RSGB, WIA and NZART band plans):
+// 2 m 600 kHz, then 1 MHz (some DMR repeaters, QST 2026-10); 1.25 m 1.6 MHz; 70 cm 1.6, 5, and 7.6 MHz.
+// Other splits are typed as a TX frequency
+static uint8_t split_offsets(uint32_t rx, uint32_t *off)
+{
+	if (rx < 200000000u) {
+		off[0] = 600000u;
+		off[1] = 1000000u;
+		return 2;
+	}
+	if (rx < 300000000u) {
+		off[0] = 1600000u;
+		return 1;
+	}
+	off[0] = 1600000u;
+	off[1] = 5000000u;
+	off[2] = 7600000u;
+	return 3;
+}
+
 // The VFO's split (quick tile TX freq): Up / Down walk a line out from Off, the smallest offsets closest to Off:
 // -7.6M, -5M, -1.6M, Off, +1.6M, +5M, +7.6M, stopping at the ends and skipping a TX outside RX's transmit band. A split not
 // on the line (typed) goes to the first offset its way. Digits type a TX frequency into Home's entry digits (free
@@ -1398,8 +1417,15 @@ static void split_step(int8_t dir)
 {
 	uint32_t rx = view->ch.rx_hz, tx = view->ch.tx_hz;
 	uint32_t off[3];
-	uint8_t n = ui_split_offsets(rx, off);
-	int at = ui_split_index(rx, tx, off, n);
+	int n = split_offsets(rx, off);
+	int at = 0;			// Off; +k for +off[k - 1], -k for -off[k - 1]
+	if (tx != rx) {
+		uint32_t cur = tx > rx ? tx - rx : rx - tx;
+		for (int k = 0; k < n; k++) {
+			if (off[k] == cur)
+				at = tx > rx ? k + 1 : -(k + 1);
+		}
+	}
 	for (at += dir; at >= -n && at <= n; at += dir) {
 		uint32_t hz = at == 0 ? rx : at > 0 ? rx + off[at - 1] : rx - off[-at - 1];
 		if (at == 0 || (board_tx_band(rx) >= 0 && board_tx_band(hz) == board_tx_band(rx))) {
@@ -1864,13 +1890,6 @@ bool ui_quick_key(const input_event_t *ev)
 	}
 	switch (ev->action) {
 	case ACT_CONTEXT:
-		if (press && kind == QT_SPLIT && CONFIG_VFO && view->vfo) {
-			if (!ui_st.quick_edit)
-				quick_activate(ui_st.quick_focus);
-			ui_st.quick_tx_manual = true;
-			dirty = true;
-			return true;
-		}
 #if CONFIG_UI_SETTINGS && CONFIG_SCAN
 		if (press && !ui_st.quick_edit && ui_quick_is_scan(kind) && (ui_svc_features() & UI_FEAT_SCAN)) {
 			ui_push(SCR_QUICK_SCAN_STOP, 0);
@@ -1918,9 +1937,6 @@ bool ui_quick_key(const input_event_t *ev)
 		if (press && ui_st.quick_edit && kind == QT_SPLIT && ui_st.entry_len > 0) {
 			ui_st.entry_digits[--ui_st.entry_len] = 0;
 			dirty = true;
-		} else if (press && ui_st.quick_edit && kind == QT_SPLIT && ui_st.quick_tx_manual) {
-			entry_cancel();
-			ui_st.quick_edit = false;
 		} else if (press) {
 			if (ui_st.quick_edit && kind == QT_TONE)
 				ui_st.quick_edit = false;	// a # not yet applied is dropped (Up/Down already applied theirs)

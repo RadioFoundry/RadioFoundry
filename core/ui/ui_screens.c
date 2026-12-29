@@ -4136,13 +4136,6 @@ static const char *ui_quick_name(uint8_t kind)
 	return tr(names[kind]);
 }
 
-static bool quick_custom_split(const radio_view_t *v)
-{
-	uint32_t off[3];
-	uint8_t count = ui_split_offsets(v->ch.rx_hz, off);
-	return v->ch.rx_hz != v->ch.tx_hz && ui_split_index(v->ch.rx_hz, v->ch.tx_hz, off, count) == 0;
-}
-
 bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *label, size_t label_len,
 	char *value, size_t value_len)
 {
@@ -4248,12 +4241,11 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		sb_str(&b, TR(QUICK_VALUE_COPY, "Copy"));
 		return kind == QT_TO_MEMORY ? v->vfo && CONFIG_CHANNEL_EDIT : CONFIG_VFO;	// a channel the VFO can't hold is refused on the press, with the reason
 	case QT_SPLIT:
-		if (editing && (s->entry_len > 0 || s->quick_tx_manual))
-			sb_str(&b, "TX");
-		else if (quick_custom_split(v))
-			sb_str(&b, "MAN");
-		else
+		if (editing && s->entry_len > 0) {
+			sb_str(&b, "TX");	// the typed frequency is too wide for a tile: the hint row has it whole
+		} else {
 			sb_split(&b, v->ch.rx_hz, v->ch.tx_hz);
+		}
 		return v->vfo && CONFIG_VFO;
 	case QT_MONITOR:
 		sb_str(&b, v->monitor ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
@@ -4358,22 +4350,13 @@ static void quick_list_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_EDIT;
 }
 
-// The TX frequency hint shows the Context shortcut, the current custom TX frequency, or the entry prompt.
+// The hint while the TX freq tile edits: what Up / Down and the digits do, or the TX frequency typed so far, whole
+// (blanks for the digits to come); NULL when that tile isn't editing
 static const char *quick_split_hint(const radio_view_t *v, const ui_state_t *s, char *buf, size_t len)
 {
-	if (ui_quick_kind(s->quick_focus, v) != QT_SPLIT || !CONFIG_VFO || !v->vfo)
+	if (!s->quick_edit || ui_quick_kind(s->quick_focus, v) != QT_SPLIT)
 		return NULL;
-	if (!s->quick_edit) {
-		if (!quick_custom_split(v))
-			return "# TX";
-		sbuf_t b;
-		sb_init(&b, buf, len);
-		sb_str(&b, "TX ");
-		sb_freq(&b, v->ch.tx_hz);
-		sb_str(&b, "  #");
-		return buf;
-	}
-	if (s->entry_len == 0 && !s->quick_tx_manual)
+	if (s->entry_len == 0)
 		return TR(QUICK_HINT_SPLIT, TEXT_ALT_OPEN "Up/Dn: +/- offset  Type: TX freq"
 			TEXT_ALT_NEXT "Up/Dn +/- offset  0-9 TX freq"
 			TEXT_ALT_NEXT "Up/Dn offset  0-9 TX freq" TEXT_ALT_NEXT "Up/Dn +/-  0-9 TX freq" TEXT_ALT_CLOSE);
