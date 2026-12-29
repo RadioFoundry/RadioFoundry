@@ -66,6 +66,9 @@ typedef struct {
 	// sync only from CARRIER_READY on (modem-sct.md 3). 0: only the board's readings go out
 	uint8_t rx_ready;
 	uint8_t rx_settle_ms;
+	// Optional: rx_settle_ms on a repeater channel, longer where a burst of a continuous outbound that comes while the
+	// receiver still settles leaves the chip decoding with errors (modem-sct.md 3). 0: rx_settle_ms
+	uint8_t rx_settle_rep_ms;
 	// Optional: the chip keeps its verified slot through a transmission and reports no slot again; lost, then rx_ready,
 	// after each makes it hunt again
 	bool rx_rehunt;
