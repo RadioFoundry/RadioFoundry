@@ -31,11 +31,12 @@ BANKS = CHANNELS // cps_client.CHANNELS_PER_BANK
 # scratch name declares it here (scratch_zone refuses any other).
 SPEC_NAMES = ("HIL DMR", "HIL FM", "HIL FM tone", "HIL watch", "HIL DMR duplex", "HIL DMR bad CRC",
               "HIL off band", "HIL off band FM", "HIL off band TX")   # specs()
-# test_cps and test_net_services; test_roaming and the every mode scan; the tone scan
+# test_cps and test_net_services; test_roaming and the every mode scan; the tone scan; test_midcall
 SCRATCH_CHANNELS = ("HIL renamed", "HIL renamed 2", "HIL TFTP", "HIL TFTP 2", "HIL roam bench", "HIL roam other") \
-    + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF")) + ("HIL scan tone", "HIL scan plain")
+    + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF")) + ("HIL scan tone", "HIL scan plain") \
+    + tuple(f"HIL tune {m}" for m in ("RA", "RB", "RB2", "RZ", "DA", "DB", "FM", "PA", "PB", "NA", "NB", "YA", "YB"))
 HARNESS_CHANNELS = frozenset(SPEC_NAMES + SCRATCH_CHANNELS)
-SCRATCH_ZONES = ("HIL roam", "HIL every mode", "HIL tone scan")
+SCRATCH_ZONES = ("HIL roam", "HIL every mode", "HIL tone scan", "HIL tune", "HIL tune 2")
 # A zone share import of the HIL zone on a radio that has one gets " 2" ... " 99" (zone-share.md: a name no other
 # zone has)
 HARNESS_ZONES = frozenset((ZONE_NAME,) + SCRATCH_ZONES + tuple(f"{ZONE_NAME} {k}" for k in range(2, 100)))

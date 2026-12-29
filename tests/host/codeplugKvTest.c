@@ -73,7 +73,10 @@ static void test_blank(void)
 	uint8_t v[4];
 	uint16_t len, n;
 	uint32_t id;
-	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_EMPTY && len == 0 && n == 0);
+	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_EMPTY && len == 0 && n == 0 && codeplug_kv_free());
+	sim_flash_data[AREA + STORAGE_SECTOR - 1] = 0;	// other data past an erased start: not free
+	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_EMPTY && !codeplug_kv_free());
+	sim_flash_data[AREA + STORAGE_SECTOR - 1] = 0xFF;
 	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == -1);
 	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
 	// A blank flash keeps the built-in codeplug: the area is apart from the records and doesn't store them
@@ -161,10 +164,10 @@ static void test_invalid(void)
 	// A bad CRC: read as empty, a write starts over
 	fresh();
 	raw_area(d, len, 1, 16, true);
-	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_BAD);
+	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_BAD && !codeplug_kv_free());
 	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
 	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 77));
-	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 1);
+	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 1 && codeplug_kv_free());
 	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
 
 	// An entry that runs past the data

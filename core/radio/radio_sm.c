@@ -2134,22 +2134,47 @@ static bool hear_all_on(const radio_sm_t *sm)
 	return sm->hear_all_latch;
 }
 
-#if CONFIG_DMR_PRIVACY
+#if RFOUNDRY_PACKET_MODEM
+// A test's copy of the frames a modem with its own vocoder plays (RREQ_VOICE_COPY)
+static bool voice_copy;
+#define VOICE_COPY	voice_copy
+#else
+#define VOICE_COPY	false
+#endif
+
 // A modem with its own vocoder, on a channel with privacy or a key: the voice frames through the MCU, so the stack
 // scrambles and descrambles them (hal_vf_mode_t). The hotspot sets its own route
+#if CONFIG_DMR_PRIVACY
 static bool modem_codec;
+#define MODEM_CODEC	modem_codec
+#else
+#define MODEM_CODEC	false
+#endif
 static void modem_codec_set(const radio_sm_t *sm, bool on)
 {
 	const hal_dmr_modem_t *m = board.dmr;
 
 	if (sm->hotspot || sm->view.rx_off_band || !board_modem_voice() || m == NULL || m->voice_frames == NULL)
 		return;		// (off the bands the modem isn't in DMR mode)
+#if CONFIG_DMR_PRIVACY
 	modem_codec = on && m->rec_frame != NULL && m->play_frame != NULL;
-	m->voice_frames(modem_codec ? HAL_VF_CODEC : HAL_VF_OFF);
-}
-#define MODEM_CODEC	modem_codec
 #else
-#define MODEM_CODEC	false
+	(void)on;
+#endif
+	m->voice_frames(MODEM_CODEC ? HAL_VF_CODEC : VOICE_COPY ? HAL_VF_RELAY : HAL_VF_OFF);
+}
+
+#if RFOUNDRY_PACKET_MODEM
+static void voice_copy_request(const radio_sm_t *sm, bool on)
+{
+	voice_copy = on;
+	modem_codec_set(sm, sm->view.dmr.privacy);	// the hotspot's route stays: the next DMR channel sets ours
+}
+
+bool radio_voice_copy(void)
+{
+	return voice_copy;
+}
 #endif
 
 static void dmr_configure(radio_sm_t *sm)
@@ -2332,9 +2357,7 @@ static void dmr_configure(radio_sm_t *sm)
 	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, sm->view.dmr.target_name);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
-#if CONFIG_DMR_PRIVACY
 	modem_codec_set(sm, privacy);
-#endif
 }
 
 // The stack follows a change of the channel's DMR settings (talk target, temporary color code, timeslot, hear all). On a
@@ -2596,6 +2619,10 @@ static bool modem_voice_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 static void modem_voice_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 {
 	(void)ctx;
+#if RFOUNDRY_PACKET_MODEM
+	if (voice_copy)
+		ambeVoiceRxCount(ambe72);
+#endif
 	if (MODEM_CODEC)
 		board.dmr->play_frame(ambe72);
 }
@@ -9550,6 +9577,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	settings_to_radio(st, &rs);
 	use_settings(sm, &rs, now_ms);
 	kv_load(sm, now_ms);
+#if CONFIG_APRS
+	aprs_reload();		// its settings from the stored ones too, and its codeplug key over them
+#endif
 #if CONFIG_P25
 	radio_p25_set_settings(&h->p25);
 #endif
@@ -10811,6 +10841,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_MODE: mode_request(sm, req, busy, now_ms); break;
 	case RREQ_DMR_HEAR_ALL: set_hear_all_latch(sm, req->arg != 0); break;
 	case RREQ_DMR_FOCUS: dmr_focus_request(sm, req); break;
+#if RFOUNDRY_PACKET_MODEM
+	case RREQ_VOICE_COPY: voice_copy_request(sm, req->arg != 0); break;
+#endif
 #if CONFIG_DMR_PRIVACY
 	case RREQ_DMR_PRIVACY: dmr_privacy_request(sm, req); break;
 #endif
