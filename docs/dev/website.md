@@ -109,7 +109,7 @@ from another fork is never built.
 
 | When a deployment fails | Look at |
 |---|---|
-| It fails to start, without a build log | Push to the production branch. If nothing starts, check that Cloudflare's GitHub app is installed, not suspended, and has access to the fork |
+| It fails to start, a push starts none, or the project is "disconnected from your Git account" | GitHub's Settings > Applications > Cloudflare Workers and Pages: the app must be installed, not suspended, and have the fork under Repository access. Then push again. The first deployment of a public fork can work without it |
 | `rate limit exceeded`, 403 | Add `GITHUB_TOKEN`, then select Retry deployment |
 | `the search index has problems` | The pages it names ([Search](#search)). The same build fails locally with `python3 site/build.py --strict` |
 | No matching distribution for a package | `PYTHON_VERSION` is missing or not 3.12 |
