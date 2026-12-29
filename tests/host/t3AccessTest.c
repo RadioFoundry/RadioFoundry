@@ -1175,7 +1175,12 @@ static void test_private_call(void)
 	CHECK(ms.state == T3_FOLLOW && ms.call.ours && !ms.call.group && ms.ax.result == T3_RES_GRANTED,
 	      "private call granted");
 	nsent = 0;
+	// The other party talking holds the inbound (AT busy): the disconnect waits for its over to end
+	at_busy = true;
 	t3_ms_end_call(&ms, T);
+	frames(&ms, 6);
+	CHECK(nsent == 0 && ms.state == T3_FOLLOW, "P_MAINT waits while the inbound is busy, %d sent", nsent);
+	at_busy = false;
 	frames(&ms, 6);
 	CHECK(nsent == T3_N_MAINT && ms.state == T3_CAMPED, "ended with P_MAINT");
 
@@ -3578,7 +3583,13 @@ static void test_dial(void)
 	t3_csbk_t gb = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
 	rx(&ms, 1, &gb);
 	CHECK(ms.state == T3_FOLLOW && ms.phone.n == 3 && ms.phone.bcd[0] == 0x99, "named 999, n %u", ms.phone.n);
+	// Hung up while the inbound reads busy: a telephone call's far end is the line, so the disconnect goes at once
+	at_busy = true;
+	nsent = 0;
 	t3_ms_end_call(&ms, T);
+	frames(&ms, 6);
+	at_busy = false;
+	CHECK(ms.state == T3_CAMPED && nsent == T3_N_MAINT, "a telephone call hung up over a busy inbound, %d sent", nsent);
 	frames(&ms, 20);
 	// Asked again soon, other digits staged: granted back, the call left keeps its number
 	cfg.dial_n = t3_dial_pack("5551234", digits);

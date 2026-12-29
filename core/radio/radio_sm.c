@@ -5361,9 +5361,15 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (n > 8u) {
 		n = 8u;		// a stall: the engine only needs the frames to count, not every one
 	}
+	// Another party's over in the call followed: its inbound is busy whatever the modem reads of AT (none on some)
+	bool other_over = t3m.state == T3_FOLLOW &&
+			  (sm->view.dmr.state == RDMR_RX || sm->view.dmr.state == RDMR_RX_OTHER) &&
+			  sm->view.dmr.call.src != t3s.cfg.own_id &&
+			  (t3s.cfg.reg_id == 0 || sm->view.dmr.call.src != t3s.cfg.reg_id);
 	for (uint32_t i = 0; i < n; i++) {
 		// The tick's slot when the modem knows it, else alternating; its CACH's AT bit when the modem reads it. A
-		// modem that never reports AT gets every slot as free, so random access still runs (docs 7)
+		// modem that never reports AT gets every slot as free, so random access still runs (docs 7), but the
+		// payload channel's inbound as busy during another party's over
 		int8_t kts;
 		uint8_t fl = dmr_call_tick_at(tc - n + 1u + i, &kts);
 		uint8_t slot = (kts == 1 || kts == 2) ? (uint8_t)kts : (sm->t3_slot == 1 ? 2u : 1u);
@@ -5378,7 +5384,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 				radio_t3v.at_busy++;
 			}
 		}
-		t3_ms_slot(&t3m, now_ms, slot, true, known && (fl & DMR_TICK_AT_BUSY) != 0);
+		bool busy = known ? (fl & DMR_TICK_AT_BUSY) != 0 : other_over && slot == t3m.call.slot;
+		t3_ms_slot(&t3m, now_ms, slot, true, busy);
 	}
 	sm->t3_ticks = tc;
 	sm->t3_now = now_ms;
@@ -5406,8 +5413,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	} else if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
 		t3_ms_activity(&t3m, now_ms, t3m.call.slot);	// an answer or data: activity, not an over
 	}
-	if (t3m.state == T3_FOLLOW && (sm->view.dmr.state == RDMR_RX || sm->view.dmr.state == RDMR_RX_OTHER) &&
-	    sm->view.dmr.call.src != t3s.cfg.own_id && (t3s.cfg.reg_id == 0 || sm->view.dmr.call.src != t3s.cfg.reg_id)) {
+	if (other_over) {
 		t3_ms_heard(&t3m);	// another party's over: the call goes on, its hang is a hang again
 	}
 

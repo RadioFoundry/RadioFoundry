@@ -2877,7 +2877,11 @@ void t3_ms_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_
 		return;		// the TSCC is lent to a call: it can't take an access (5.3.2 b)
 	}
 	if (ms->tx.count != 0 && slot == ms->tx.slot) {
-		// An answer, an upload or P_MAINT: no random access, the slot is the radio's
+		// An answer, an upload or P_MAINT: no random access, the slot is the radio's. On the payload channel not
+		// while another party's over holds its inbound (a telephone call's far end is the line: no inbound to wait for)
+		if (ms->tx.payload && at_busy && ms->state == T3_FOLLOW && !ms->call.phone) {
+			return;
+		}
 		if (ms->tx.udt) {
 			send_udt(ms, slot);
 			ms->tx.udt = false;

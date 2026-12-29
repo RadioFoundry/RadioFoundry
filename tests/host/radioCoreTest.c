@@ -15272,6 +15272,40 @@ static void test_t3_reply_around(void)
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED && d->reply_active && d->target_id == x);
 
+	// A talkgroup call from the telephone line while the window runs, to the talkgroup picked: it is that talkgroup's
+	// call, so PTT talks in it, not leaving it for the window's target
+	t3_site_run(15000);
+	sim.air_count = 0;
+	req(RREQ_DMR_TARGET, (int32_t)T3_TG);
+	run(100);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	t3_csbk_t lg = g;
+	lg.op = T3_OP_TV_GRANT;
+	lg.u.grant.dst = T3_TG;
+	lg.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&lg, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints && !t3_rand_since(from, T3_SK_IND_VOICE, &q) &&
+	      sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(300);
+	t3_csbk_t lc = c;
+	lc.u.clear.dst = T3_TG;
+	lc.u.clear.src = T3_ID_PSTNI;
+	lc.u.clear.group = true;
+	t3_csbk_rx(&lc, 2);
+	run(300);
+	t3_site_run(600);
+	req(RREQ_DMR_TARGET, 2);	// the talkgroup picked before, as the next case has it
+	run(100);
+
 	// ... also when the window's end comes while the radio leaves the broadcast
 	t3_site_run(15000);
 	t3_private_from(x);
@@ -15375,6 +15409,45 @@ static void t3_idles(uint32_t ms)
 		t3_data_rx(DMR_BURST_IDLE, idle, 2);
 		run(60);
 	}
+}
+
+// A disconnect on a modem that doesn't read AT: not over another party's over (its inbound is busy), but at once in a
+// telephone call, whose far end is the line
+static void test_t3_end_over_busy(void)
+{
+	const uint32_t callers[2] = { 1000002u, T3_ID_PSTNI };
+	dmr_start(true);
+	sim.repeater = true;
+	sim.at_unread = true;
+	t3_stage_start();
+	for (int k = 0; k < 2; k++) {
+		t3_site_run(600);
+		t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+		g.u.grant.lpcn = 1;
+		g.u.grant.slot = 2;
+		g.u.grant.dst = T3_OWN;
+		g.u.grant.src = callers[k];
+		t3_csbk_rx(&g, 1);
+		run(200);
+		CHECK(radio_t3v.state == T3_FOLLOW);
+		burst_ts = 2;
+		hear_call(false, T3_OWN, callers[k], 2, 1, false);
+		unsigned maints = t3_sent(T3_OP_P_MAINT);
+		req(RREQ_T3, RADIO_T3_END);
+		hear_call(false, T3_OWN, callers[k], 2, 1, false);
+		if (k == 0) {
+			CHECK(radio_t3v.state == T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints);
+			hear_call(false, T3_OWN, callers[k], 2, 0, true);
+		} else {
+			CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+		}
+		burst_ts = 0;
+		for (int i = 0; i < 20 && radio_t3v.state == T3_FOLLOW; i++) {
+			t3_idles(60u);
+		}
+		CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+	}
+	sim.at_unread = false;
 }
 
 static void test_t3_idle_slot(void)
@@ -19141,6 +19214,7 @@ int main(void)
 	test_t3_reply_not_left_call();
 	test_t3_reply_around();
 	test_t3_idle_slot();
+	test_t3_end_over_busy();
 	test_t3_no_answer();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
