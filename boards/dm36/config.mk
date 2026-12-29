@@ -5,6 +5,7 @@ include boards/dm32/config.mk
 MAXIMAL_SKIP := $(filter-out LANG_FR LANG_DEFAULT_FR,$(MAXIMAL_SKIP))
 # French and P25 talker aliases together overflow the maximal image by 148 B
 MAXIMAL_SKIP += P25_ALIAS
+MAXIMAL_VARS += CONFIG_P25_ALIAS=n
 CONFIG_VIBRATE ?= n
 BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot
 CONFIG_GPS ?= n
