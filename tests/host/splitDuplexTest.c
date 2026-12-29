@@ -2248,10 +2248,10 @@ int main(void)
 	test_normal();
 	test_graceful_stop_queued_tail();
 	test_tx_half();
+	test_tx_guard();
 	test_net_termination();
 	test_net_voice_order();
 	test_net_embedded_lc();
-	test_tx_guard();
 	test_align();
 	test_sched();
 	test_sched_cach();

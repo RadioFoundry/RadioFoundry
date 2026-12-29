@@ -791,9 +791,9 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			dmrFecBptcDecode(frame, b.payload);
 			b.len = 12;
 			if (dt == DMR_TYPE_VOICE_LC_HEADER) {
-				sp.net_index[k] = HOTSPOT_NET_NO_VOICE_INDEX;
 				dmr_emb_rx_reset(&sp.emb_rx[k]);
 				sp.emb_valid[k] = false;
+				sp.net_index[k] = HOTSPOT_NET_NO_VOICE_INDEX;
 			}
 		} else {
 			dmrBurst_t d;
@@ -805,19 +805,21 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			memcpy(b.payload, d.payload, d.length);
 		}
 	} else {
-		int index = hotspotNetVoiceIndex(c, frame, sp.net_index[k], sp.stream == SPLIT_STREAM_BUFFER);
+		int position = hotspotNetVoiceIndex(c, frame, sp.net_index[k], sp.stream == SPLIT_STREAM_BUFFER);
 
-		if (index < 0) {
+		if (position < 0) {
 			return NET_SKIP;
 		}
 		if ((sp.stream == SPLIT_STREAM_BUFFER) && (bsOutboundSpace(&sp.out, ts) == 0)) {
 			return MMDVM_NAK_FULL;
 		}
+		uint8_t index = (uint8_t)position;
+
 		b.kind = DMR_BURST_VOICE;
-		b.voice_index = (uint8_t)index;
+		b.voice_index = index;
 		b.len = DMR_VOICE_BYTES;
 		hotspot_frame_voice(frame, b.payload);
-		sp.net_index[k] = (uint8_t)index;
+		sp.net_index[k] = index;
 		if ((index >= 1) && (index <= 4)) {
 			// The host's embedded LC (talker alias and GPS pass through): used from the next superframe
 			uint8_t hi, lo, frag[4], cc, lcss, out[LC_LEN];
