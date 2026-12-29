@@ -15,10 +15,16 @@ from . import manifest as mf
 
 DEFAULT_REPO = "radiofoundry/radiofoundry"
 API = "https://api.github.com/repos/%s/releases/%s"
+LIST = "https://api.github.com/repos/%s/releases?per_page=1"	# the newest release first, or [] when there is none
+FLASHER = "https://radiofoundry.org/flash/"
 
 
 class ReleaseError(Exception):
     pass
+
+
+class NotFound(ReleaseError):
+    """GitHub answered 404: no such release or file (or a private repository)"""
 
 
 def cache_dir():
@@ -46,17 +52,34 @@ def _get(url, accept="application/octet-stream"):
             return r.read()
     except Exception as e:
         if getattr(e, "code", None) == 404:
-            raise ReleaseError("not found: %s (no such release or file; the repository may also be private)" % url)
+            raise NotFound("not found: %s (no such release or file; the repository may also be private)" % url)
         raise ReleaseError("download of %s failed: %s" % (url, e))
 
 
 def release_info(version, repo=DEFAULT_REPO):
     which = "latest" if version in (None, "latest") else "tags/" + version
-    data = _get(API % (repo, which), accept="application/vnd.github+json")
+    try:
+        data = _get(API % (repo, which), accept="application/vnd.github+json")
+    except NotFound:
+        raise ReleaseError(_missing_release(version, repo))
     try:
         return json.loads(data.decode("utf-8"))
     except ValueError:
         raise ReleaseError("unexpected answer from GitHub for %s" % which)
+
+
+def _missing_release(version, repo):
+    """Why there is no such release, in words a user can act on (#2436): none published yet, or the newest tag"""
+    try:
+        newest = json.loads(_get(LIST % repo, accept="application/vnd.github+json").decode("utf-8"))
+    except (ReleaseError, ValueError):
+        newest = None	# can't tell: the plain answer below
+    if newest == []:
+        return ("%s has not published a release yet. Install with the web flasher (%s), or flash an image you built: "
+                "rfoundry flash build/<board>/rfoundry_<board>.bin --board <board>" % (repo, FLASHER))
+    if newest and version not in (None, "latest"):
+        return "%s has no release %s; the newest is %s" % (repo, version, newest[0].get("tag_name", "?"))
+    return "release %s not found in %s (the repository may also be private)" % (version or "latest", repo)
 
 
 def fetch(board_id, version=None, repo=DEFAULT_REPO, dest=None, log=print):
