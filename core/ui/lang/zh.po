@@ -935,6 +935,11 @@ msgid " (sending)"
 msgstr " （发送中）"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_NO_DMR_CHANNEL"
+msgid "Go to a DMR channel to send."
+msgstr "请切换到 DMR 信道再发送。"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NO_POSITION"
 msgid "No position"
 msgstr "无位置"
@@ -1025,6 +1030,11 @@ msgid "On"
 msgstr "开"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_CHANNEL"
+msgid "Channel"
+msgstr "信道"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "按信道"
@@ -1053,6 +1063,11 @@ msgstr "信标开"
 msgctxt "APRS_TOAST_BEACONS_OFF"
 msgid "Beacons off"
 msgstr "信标关"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_DMR_ON_CHANNEL"
+msgid "DMR sends on the channel"
+msgstr "DMR 在当前信道发送"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"

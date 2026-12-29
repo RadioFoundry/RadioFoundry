@@ -933,6 +933,11 @@ msgid " (sending)"
 msgstr " (invio)"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_NO_DMR_CHANNEL"
+msgid "Go to a DMR channel to send."
+msgstr "Vai su un canale DMR per inviare."
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NO_POSITION"
 msgid "No position"
 msgstr "Nessuna posizione"
@@ -1023,6 +1028,11 @@ msgid "On"
 msgstr "Sì"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_CHANNEL"
+msgid "Channel"
+msgstr "Canale"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "Come canale"
@@ -1051,6 +1061,11 @@ msgstr "Beacon on"
 msgctxt "APRS_TOAST_BEACONS_OFF"
 msgid "Beacons off"
 msgstr "Beacon off"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_DMR_ON_CHANNEL"
+msgid "DMR sends on the channel"
+msgstr "DMR invia sul canale"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"

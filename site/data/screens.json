@@ -797,6 +797,13 @@
     "APRS_RX"
    ]
   },
+  "aprs_dmr": {
+   "group": "tools",
+   "needs": [
+    "APRS",
+    "DMR"
+   ]
+  },
     "satellite": {
      "group": "tools",
      "needs": [
