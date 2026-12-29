@@ -20,3 +20,19 @@ audioRouteTest: $(HERE)audioRouteTest.c $(HERE)../audio_route.h
 
 run-boards:: audioRouteTest
 	./audioRouteTest
+
+# The receive-only extension past the rated bands, and the synthesizer's gap
+TESTS   += rxExtBandsTest
+rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $<
+
+run-boards:: rxExtBandsTest
+	./rxExtBandsTest
+
+# DAC C, the modem's AF ADC bias, by mode, RF section and band (hardware-dm32.md 8.10)
+TESTS   += afBiasTest
+afBiasTest: $(HERE)afBiasTest.c $(HERE)../af_bias.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $<
+
+run-boards:: afBiasTest
+	./afBiasTest

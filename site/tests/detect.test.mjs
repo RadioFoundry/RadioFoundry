@@ -88,6 +88,16 @@ test("detect: the update mode's identify names the variant and the session is ke
 	}
 });
 
+test("detect: a radio without variants takes its own board's image at the check before the write", async () => {
+	const single = { ...RADIO, variants: [] };
+	const fake = new FakeAnytone({ model: modelOf(A.code) });
+	const { found } = await run(fake.stream, ["anytone-update"]);
+	const ok = await confirmVariant({ id: found.id, session: found.radio, radio: single, board: BOARD, fb: FB, expect: A.code, imageBoard: BOARD.id });
+	assert.equal(ok.code, A.code);
+	await assert.rejects(confirmVariant({ id: found.id, session: found.radio, radio: single, board: BOARD, fb: FB, expect: A.code, imageBoard: "other" }), DetectMismatch);
+	assert.equal(fake.frames, 0, "nothing written");
+});
+
 test("detect: a radio swapped after connect is caught by the check before the write", async () => {
 	const fake = new FakeAnytone({ model: modelOf(A.code) });
 	const { found } = await run(fake.stream, ["anytone-update"]);

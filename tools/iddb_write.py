@@ -1,22 +1,16 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """Writing a DMR ID database, format N (docs/spec/open-firmware-cps.md 7.5) or format C written fresh
 (docs/spec/iddb-compact.md 4.1), as the 4 KB blocks of the codeplug image it takes, and putting blocks on the radio
 over the fast codeplug protocol (tools/cps_fast.py, docs/spec/cps-fast.md) in the order of iddb-compact.md 4.3. The
 counterpart of tools/iddb_read.py, written from the same specs; the web editor's encoder is
-site/static/js/codeplug/iddb.js. tests/hil/test_iddb.py writes a synthetic database of the format a test needs and
-puts the radio's own blocks back after.
+site/static/js/codeplug/iddb.js. tests/hil/test_iddb.py writes its test ID list (synthetic_records) in the format a test needs and leaves it.
 
     blocks = encode_n(records, text_len=32)      # {block address: 4096 bytes}; records [(id, text)]
     blocks = encode_c(records)
-    backup = save(link, blocks, path)            # the radio's bytes of those blocks, also into a file
-    put(link, blocks)                            # the header block erased first, written last
-    restore(link, backup)                        # put back, then read back and compared byte for byte
-
-  iddb_write.py restore FILE [--port PORT]      put a backup file save() wrote back on the radio
+    put(link, blocks)                            # the blocks that differ; the header block erased first, written last
+    differ(link, blocks)                         # the blocks that read back different
 """
-import argparse
 import collections
 import math
 import os
@@ -35,7 +29,6 @@ C_HEADER = 32
 PAGE_FILL = 3686                    # a fresh record page is closed at 90 % (iddb-compact.md 4.1 rule 3)
 DICT_MAX = 16512
 SLACK = 1.25                        # the index and the dictionary get their size and a quarter (4.1 rule 4)
-BACKUP_MAGIC = b"IdBk"
 
 
 def pack6(text):
@@ -226,29 +219,6 @@ def read_blocks(link, addrs):
     return {a: link.read_block(a) for a in sorted(addrs)}
 
 
-def save(link, blocks, path):
-    """The radio's bytes of the blocks blocks names, read before anything is written, and kept in path (magic, count,
-    then address u32 and 4096 bytes for each) so `iddb_write.py restore path` can put them back by hand"""
-    backup = read_blocks(link, blocks)
-    with open(path, "wb") as f:
-        f.write(BACKUP_MAGIC + struct.pack("<I", len(backup)))
-        for a, b in backup.items():
-            f.write(struct.pack("<I", a) + b)
-    return backup
-
-
-def load(path):
-    with open(path, "rb") as f:
-        d = f.read()
-    if d[:4] != BACKUP_MAGIC:
-        raise ValueError(f"{path}: not a database backup")
-    n = struct.unpack_from("<I", d, 4)[0]
-    if len(d) != 8 + n * (4 + BLOCK):
-        raise ValueError(f"{path}: {len(d)} bytes for {n} blocks")
-    return {struct.unpack_from("<I", d, 8 + k * (4 + BLOCK))[0]: d[12 + k * (4 + BLOCK):8 + (k + 1) * (4 + BLOCK)]
-            for k in range(n)}
-
-
 def put(link, blocks, header=None):
     """Write the blocks that differ from the radio's in one direct session (a database is never staged), in the order
     of iddb-compact.md 4.3: the header block first with its header erased (from here the radio has no database), the
@@ -299,44 +269,3 @@ def put(link, blocks, header=None):
 def differ(link, blocks):
     """Addresses of the blocks whose bytes on the radio differ from blocks (each read back whole)"""
     return [a for a in sorted(blocks) if link.read_block(a) != bytes(blocks[a])]
-
-
-def restore(link, backup, header=None, tries=2):
-    """put() the backup, read each block back and compare it byte for byte; a block that still differs is sent
-    again. Raises cps_fast.FastError naming the blocks when it can't make them match"""
-    import cps_fast
-    bad = list(backup)
-    for _ in range(tries):
-        put(link, backup, header)
-        bad = differ(link, backup)
-        if not bad:
-            return
-    raise cps_fast.FastError(f"restore: blocks {[hex(a) for a in bad]} differ from the backup after {tries} writes")
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port")
-    ap.add_argument("--exec", dest="exec_cmd", help="command speaking the protocol on stdin / stdout (tests)")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("restore", help="put a backup file save() wrote back on the radio and read it back")
-    r.add_argument("backup")
-    a = ap.parse_args(argv)
-    import cps_fast
-    backup = load(a.backup)
-    link = cps_fast.open_link(a.port, a.exec_cmd)
-    try:
-        restore(link, backup)
-        info = link.iddb()
-    except cps_fast.FastError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 1
-    finally:
-        link.close()
-    print(f"restored {len(backup)} block(s) from {a.backup}, read back and matching; the radio holds "
-          f"{'format ' + info['format'] if info['format'] else 'no'} ID database, {info['records']} records")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

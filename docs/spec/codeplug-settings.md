@@ -26,7 +26,8 @@ Why there:
   left for that, so the area isn't the first thing a longer zone table meets. 0xF000-0xFFFF is left for the area's
   first continuation (2.4).
 - The settings store, the journal, the calibration and the native area are elsewhere on every board.
-- Factory reset doesn't touch the open-firmware image, so it keeps the area too.
+- Factory reset doesn't touch the open-firmware image, so it keeps the area too, except the APRS DMR
+  destination's key (section 3).
 - One sector: an edit is one journaled sector rewrite ([settings-store.md](settings-store.md) 4). A power cut leaves
   the old area or the new one, never a mix.
 
@@ -103,6 +104,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x0007 | Start tone | record | The signaling tone of a transmission's start: outputs and chain (3.3) | `sig_dmr[0]`, `sig_fm[0]`, `sig_hz[0]`, `sig_ms[0]` | Signaling tones in the build (`CONFIG_SIG_TONES`) |
 | 0x0008 | End tone | record | The same for a transmission's end | `sig_dmr[1]`, `sig_fm[1]`, `sig_hz[1]`, `sig_ms[1]` | `CONFIG_SIG_TONES` |
 | 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
+| 0x0011 | APRS DMR destination | id | The DMR ID the radio's position reports over DMR go to ([aprs.md](aprs.md) 8), 1 or more | `aprs_dmr_dst` | APRS over DMR in the build (`CONFIG_APRS` and `CONFIG_DMR`) |
 | 0x0100 | Systems | record list | 0x0100-0x01FF: system n's record ([channel-modes.md](channel-modes.md) 7.1) | none (codeplug data) | the system's type built |
 | 0x0200 | System entries | record list | 0x0200-0x02FF: a system's sites, channels and plan rows ([channel-modes.md](channel-modes.md) 7.2) | none | the system's type built |
 | 0x0300 | System secrets | record list | 0x0300-0x03FF: system n's own secret ([channel-modes.md](channel-modes.md) 7.4) | none | the system's type built |
@@ -114,6 +116,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x1800 | Target lists | record list | 0x1800-0x18FF: receive lists of targets ([channel-modes.md](channel-modes.md) 5.3) | none | a kind that uses them built |
 | 0x1900 | Traffic keys | record list | 0x1900-0x1CFF: keys that encrypt traffic, each a system's ([channel-modes.md](channel-modes.md) 5.4) | none | a type that uses them built |
 | 0x1D00 | Zone tags | record list | 0x1D00-0x1DFF: reserved for per-zone mode records ([channel-modes.md](channel-modes.md) 5.6) | none | none yet |
+| 0x1E00 | Bluetooth devices | record list | 0x1E00-0x1E0F: the Bluetooth paired list, oldest first: kind (1 byte, bit 7 set: a choices byte follows the address), address (6 bytes, most significant first), choices (1 byte: bits 0-2 Audio, PTT and keys, Computer link; bit 7 Auto connect), name (the rest, at most 20 bytes). A record with bit 7 clear has no choices byte and takes its kind's defaults ([bluetooth.md](bluetooth.md) 3) | none | Bluetooth in the build (`CONFIG_BT`) |
 
 **Radio's own copy** is the setting's field in the settings store ([settings-store.md](settings-store.md) 3). Every
 scalar key has one (3.2).
@@ -227,7 +230,7 @@ it had them, and the other five follow):
 
 | Call | |
 |---|---|
-| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), or -1 when the key is absent or the area invalid. Checks the whole area (its CRC) each call |
+| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), or -1 when the key is absent or the area invalid. Checks the whole area (its CRC) only when the header or `codeplug_kv_serial()` changed since the last check |
 | `codeplug_kv_begin(&c, lo, hi)`, `codeplug_kv_next(&c, &key, buf, max)` | A walk over the keys `lo`..`hi` in the area's order, a later entry of a key skipped. The area is checked once, at the first `next`; each later one reads the header again and ends the walk if the area changed. The cursor is on the caller's stack |
 | `codeplug_kv_uint`, `codeplug_kv_int`, `codeplug_kv_id` | A scalar from a value already read (3.1); false for one the reader can't take |
 | `codeplug_kv_write(ops, n)` | Applies `n` sets and removes (`len` = `CODEPLUG_KV_REMOVE`) in order, then one journaled rewrite through the shared sector buffer. `len \| CODEPLUG_KV_HEAD` sets a record from the front (4). All or nothing. Moves `codeplug_kv_serial()` when a byte changed, not `codeplug_serial()`, so a key written doesn't reload the whole codeplug; a batch that changes nothing writes nothing |
@@ -235,10 +238,12 @@ it had them, and the other five follow):
 | `codeplug_kv_commit(addr, sector)` | A raw sector write at flash address `addr` under the transfer rule (6): the sector is written unless the radio's must stay (`codeplug_kv_keep`), which counts as written |
 | `codeplug_kv_serial()` | Moves whenever the keys may read differently: a key written, and every change of `codeplug_serial()` (a CPS commit, a TFTP write, another firmware's codeplug found, accepted or replaced). The one thing an owner of keyed settings watches |
 
-Reads keep nothing of the area in RAM. A cache of the checked state was left out: it would cost RAM on every radio,
-every path that writes the sector raw (CPS shim, fast protocol, TFTP) and every change of the foreign-codeplug state
-would have to drop it, and a write made outside the running firmware (the stub, the bootloader) can't. A walk gives
-the same saving for keys read together.
+The firmware keeps the last valid check in RAM (12 bytes): the header's CRC, data and header lengths, the entry count
+and `codeplug_kv_serial()` at the time. A later read that finds the same header at the same serial skips the CRC and
+framing walks and reads only the header and the entries up to its key. Any rewrite through the store, a CPS or TFTP
+commit and every foreign-codeplug change move the serial or the CRC. A flip under an unchanged header goes unseen
+until the serial moves. A restart clears the RAM, so the first read after a start checks a write made outside the
+running firmware (the stub, the bootloader). A walk still saves the per-key lookups for keys read together.
 
 The writes need no built-in codeplug to be stored first. The area is apart from the channel records, so it
 doesn't materialize the built-in set ([codeplug-native.md](codeplug-native.md) 2). It fails while a CPS session holds
@@ -287,9 +292,16 @@ owner with `codeplug_kv_get` and a `CODEPLUG_KV_HEAD` set.
   own, and the "Old codeplug" question isn't asked for it. Start new erases the area with the rest: keys from before
   the other firmware don't come back in the clean codeplug. Use anyway makes the area live again as it is stored.
 - **A factory reset** resets the radio's own copies and leaves the codeplug, so a key that is present still holds.
+  The APRS DMR destination's key is removed: the radio writes that one itself, so it would undo the reset.
+
+- **The APRS DMR destination is also written at start-up** (`aprs_dst_publish`), when the radio's own copy isn't the
+  default and the key is absent, so a CPS read shows it without a change on the radio first. A key removed by a CPS
+  comes back at the next start, with the ID the radio uses. The default gets no key.
+  Nothing is written unless the area is valid or its whole sector is erased (`codeplug_kv_free`).
 
 The ARS server and the IP gateway are set from the menu (Settings > Connections > Data services, [ui.md](ui.md)) and
-the debug link's DMR_DATA SETTINGS and IP_SETTINGS ([debuglink.md](debuglink.md) 3.12). The tones are set from
+the debug link's DMR_DATA SETTINGS and IP_SETTINGS ([debuglink.md](debuglink.md) 3.12). The APRS DMR destination is set
+from the debug link's APRS SET. The tones are set from
 Settings > Sound.
 
 Debug link view `cps`: `cpkv.state` (`valid`, `empty`: no area, `bad`: invalid, `newer`: a later version),
@@ -324,12 +336,14 @@ sees the radio's bytes.
 The host tools apply the rule as well, before they send: the Codeplug Editor writes the area only when one of its
 fields changed (7), and `tools/cps_client.py` (default regions `radio`) and `tools/cps_fast.py` send it only when the
 file's is valid and the radio's isn't of a newer version. That covers radios on firmware from before the radio-side
-rule. Their `verify` leaves the area out by the same rule, so a kept area isn't reported as a difference.
+rule. Their `verify` leaves the area out by the same rule, so a kept area isn't reported as a difference,
+and neither is the APRS DMR destination's key when only the radio has it (5.2).
 
 ## 7. Codeplug Editor
 
 The editor's keys are one table, `KEYS` in `kv.js`: the model's field, the key, the type, the bytes it stores and
-the range. Decoding, encoding and validation follow the row. The Radio tab shows each key as a field. A field left
+the range. Decoding, encoding and validation follow the row. An APRS DMR destination of 5057 gets a warning
+([aprs.md](aprs.md) 8) and is kept. The Radio tab shows each key as a field. A field left
 empty is an absent key. Typing a value writes the key; for an ID, 0 turns the setting off.
 
 The editor reads and writes the sector with the other EEPROM regions and keeps entries it doesn't know. On a write
@@ -342,6 +356,11 @@ to a radio it sends (`areaForWrite`):
 | The codeplug was read from or successfully written to this connection, and the edit changed no key | The radio's own. An unchanged key doesn't put an old menu value back |
 | The edit changed keys and the radio has a valid area | The radio's area with only those keys set or removed. Every other key keeps the radio's value |
 | The edit changed keys and the radio has no valid area | The file's area |
+
+With **Keep this radio's name, IDs and boot text** on, the area the table gives goes with the radio-wide P25 and NXDN
+unit IDs set to the radio's own (`keepUnitIds`): a unit ID the radio doesn't hold is removed, and one edited since the
+codeplug was opened, read or last written keeps the edit. When the area has no room for the radio's unit IDs, the area goes as the
+table gives it, and the write dialog says so.
 
 The merge baseline applies only to the radio connection that supplied it. Opening a file or draft clears that
 association. A successful write establishes a new baseline; a different or unknown chip UID clears it.

@@ -19,7 +19,20 @@
 #if CONFIG_RX_EXT
 static bool rx_ext_on;
 #endif
-#include "bands.h"
+#include "../dm32/bands.h"
+
+static bool bands_b_on;
+
+void bands_rf_section(bool setup_b)
+{
+	bands_b_on = setup_b;
+}
+
+const band_t *board_bands(void)
+{
+	return bands_b_on ? bands_b : bands;
+}
+
 // Five of the calibration's nine power steps (BOARD_POWER_CAL_STEPS in pins.h). Labels are nominal: absolute output
 // power at each setting needs a wattmeter (hardware-dm36.md 8)
 static const char *const power_names[] = { "L-", "L", "M", "M+", "H" };

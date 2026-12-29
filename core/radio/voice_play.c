@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DMR vocoder frames of another air mode to the speaker (voice_play.h)
 #include "config.h"
-#if CONFIG_NXDN || CONFIG_P25_PHASE2	// the modes that use it
+#if CONFIG_NXDN || CONFIG_YSF || CONFIG_P25_PHASE2	// the modes that use it
 #include <stddef.h>
 #include "board.h"
 #include "radio/voice_play.h"

@@ -2,7 +2,7 @@
 # stub: flash access for the HR_C7000 radios (DM-32UV, DM-1801 Pro, DB25-D, GD-88)
 
 A small RAM monitor and the host tool that drives it. The tool loads the monitor into the radio's RAM through the chip's
-serial boot ROM (radio switched on with the cable in), through the DB25-D's first stage, or, with `CONFIG_STUB_ENTRY=y`,
+serial boot ROM (radio switched on with the cable in), through the DB25-D's BL2, or, with `CONFIG_STUB_ENTRY=y`,
 from a running RadioFoundry over the debug link (`docs/spec/debuglink.md` 3.18, `docs/spec/hardware-dm32.md` 17.2). It then reads
 the program flash, the data flash (the DB25-D's SPI NAND too) and installs RadioFoundry builds into the application area of the
 program flash (`--write-app`), with every block checked.
@@ -36,6 +36,9 @@ turns it off just before the soft reset, after it writes RadioFoundry's restart-
 `docs/spec/crash-log.md` 1.3) through POKE, so RadioFoundry reports a software restart. No flashing or backup trips the watchdog unless the stub itself hangs (`docs/spec/watchdog.md` 3). The source of this image is kept outside the repository; a rebuild is
 embedded with `python3 stub/embed_stub.py stub/stubtool.py UNIV stub_univ.bin`, and the site serves the image from
 `stubtool.py`, never a copy.
+
+CI can't compare this image with its source, as it does for the Cortex-M stubs. Whenever the source changes, rebuild it with
+the compiler `platform/hrc7000/platform.toml` pins and check that the SHA-256 equals `STUB_UNIV_SHA256` in `stubtool.py`.
 
 HELLO v6 also reports the RAM footprint (run address, image length, end of .bss, stack bounds) and the deepest stack use
 so far, measured from a painted stack. `stubtool` prints it as `stub RAM:`.
@@ -72,10 +75,19 @@ for one rate. The web flasher stays at 115200.
 The limit was the cable and the radio's jack, not the divisor: 276315 passed full-size reads but damaged long frames
 towards the radio, which is why the proof sends both.
 
-The rates take a measured clock. `timer_hz` times each sample as its request goes out, since the reply can wait up to
-the cable's latency timer (16 ms on an FTDI). Timing to the reply read an 84 MHz clock as about 80 MHz, and every
-divisor but the first came out 5 % off. Both hosts round the measured clock to whole MHz (every APB clock here is:
-24, 36 or 84 MHz), so the same rates come out every run.
+The rates take a measured clock. `timer_hz` (`timerHz` in the web flasher) reads the radio's timer every 30 ms or so
+and notes when each request went out and when its reply was in. Every APB clock here is whole MHz (24, 36 or 84), and
+the samples go on until they leave only one: either because the times of the requests and replies rule out every other,
+or because three quarters of the requests took the same time to reach the radio (within 1.5 ms) at that clock alone.
+Two readings alone are not enough: a request held up 17 ms by a busy computer read 36 MHz as 34, and the reply can wait
+up to the cable's latency timer (16 ms on an FTDI), which read 84 MHz as about 80. After 10 s without an answer both
+hosts stop with an error rather than guess. The clock is measured again for every PASS.
+A browser may step its clock coarsely (Firefox, when set to resist fingerprinting). `clockGrain` finds the step, and the
+page then measures for longer.
+
+The checksum covers the payload, not the header. A length or op damaged on the way comes back as "too long" or "unknown
+op", so both hosts send such a request again, within the limit for damaged frames. A stub that still answers "unknown
+op" has refused it.
 
 The latency timer is most of each request's round trip at 115200: a 64-byte debug link ping took 32 ms at 16 ms and
 17 ms at 1 ms. `stubtool.py` and `f4stub.py` set it to 1 ms on Linux (pyserial's low latency mode); on macOS and
@@ -105,19 +117,20 @@ rule, and that the load lies in IRAM, before it sends the image (`check_univ_loa
 | Way in | Load address | What is in RAM at the hand-over | Why 0x30000 is safe |
 |---|---|---|---|
 | Boot ROM, power-on (all three radios) | 0x10000 (28 blocks of 256 B) | Nothing: the ROM uses no RAM (registers only) | All IRAM is free |
-| DB25-D first stage, power-on | 0x10000 | The first stage (accepts blocks below 0x4E000) | It is never returned to |
-| GD-88 A or B first stage | 0x10000 | As the DB25-D's | As the DB25-D's |
-| Running RadioFoundry, DM-32UV, DM-1801 Pro | 0x17000 (span 96 KB) | RadioFoundry, about to be dropped | RadioFoundry is not returned to; the reset restarts it |
-| Running RadioFoundry, DB25-D without DMR | 0x30000 (span 128 KB) | RadioFoundry | Loaded at the run address, no copy |
-| Running RadioFoundry, DB25-D with DMR | 0x1D000 (span 72 KB, codec window) | RadioFoundry | The copy goes up to 0x30000, which does not overlap the source |
+| DB25-D BL2, power-on | 0x10000 | The BL2 (accepts blocks below 0x4E000) | It is never returned to |
+| GD-88 A or B BL2 | 0x10000 | As the DB25-D's | As the DB25-D's |
+| Running RadioFoundry, DM-32UV, DM-1801 Pro | 0x44000 (span 80 KB, codec window) | RadioFoundry, about to be dropped | RadioFoundry is not returned to; the reset restarts it |
+| Running RadioFoundry, DB25-D with or without DMR | 0x45000 (span 76 KB, codec window) | RadioFoundry | The copy goes down to 0x30000, which does not overlap the source |
 | Stock DB25-D 018, console | 0x54000 (window 0x54000-0x58000) | Stock: data and .bss to 0x525E0, interrupt stack to 0x535E0, heap to 0x53DE0 | The window is above the heap; the copy target was stock .bss, unused once the stub has masked interrupts |
 | Stock DB25-D 020, console | 0x54000 (same window) | Stock: data and .bss to 0x4F150, interrupt stack to 0x50150, heap to 0x50950 | As for 018 |
 
-Why 0x30000: it is the one address every route can reach without moving anything still in use. Running RadioFoundry spans start
-at 0x17000, 0x1D000 or 0x30000 and all cover 0x30000-0x37978. The ROM and the first stage leave all IRAM free. A stock
-DB25-D keeps nothing the stub needs once interrupts are off, and the only part of the stub that must sit in free stock
-RAM while stock still runs is the 7,004-byte image, which fits the 16 KB above 018's heap. Placing .bss and stack at
-the run address and not after the load address means no route has to assume free RAM above where it loaded the stub.
+Why 0x30000: it is the one address every route can reach without moving anything still in use. RadioFoundry's
+spans start at 0x44000 or 0x45000, above 0x30000-0x37DD0: the copy there overwrites RadioFoundry's own RAM, which is not
+used again after the jump. The ROM and the BL2 leave all IRAM free. A
+DB25-D on its factory firmware keeps nothing the stub needs once interrupts are off, and the only part of the stub that
+must sit in free RAM while the factory firmware still runs is the 7,004-byte image, which fits the 16 KB above 018's
+heap. Placing .bss and stack at the run address and not after the load address means no route has to assume free RAM
+above where it loaded the stub.
 
 On the stock routes the stub hands the program flash back from execute-in-place to the SSI and masks the interrupt
 controller before it touches the flash. The clocks are left as stock set them; the host measures timer 2 and sends the
@@ -130,11 +143,13 @@ routes and pins (latch PTB13, key PTB12, the NAND). `--board gd88b` is B, the se
 tool reaches it through A's stub ([rx2-link.md](../docs/spec/rx2-link.md) 4.2): with `--rfoundry-enter` it loads and
 configures the stub on A, gives A's UART3 its pins, and sends PASS (protocol 8). A's stub then passes the cable through
 to B, and the tool moves the cable to the UARTs' real rate (112500 baud at the stub's 36 MHz clock, so the 4 KB write
-requests don't overflow A's FIFO), sends B to its first stage and loads the stub into B. B's first stage and stub use
+requests don't overflow A's FIFO), sends B to its BL2 and loads the stub into B. B's BL2 and stub use
 the same rate. A B image from before that sends 5 % fast, and the tool takes its acks with bit 7 set. When the tool is
 done with B, after `--boot reset` or on an error, it sends the exit sequence `7E E7 81 18` alone with quiet before and
 after ([rx2-link.md](../docs/spec/rx2-link.md) 4.1). A's stub then answers again, and the tool restarts A. `--attach`
-takes a B still in a stub from an earlier run.
+takes a B still in a stub from an earlier run. A load into B that broke off goes on at the next run without a new
+greeting, and nothing is configured or written until the stub's settings show that it runs on B. Before `--boot reset`
+restarts A alone, the tool asks through a short PASS whether B still waits in a loader, and says so if it does.
 
 `--via-bridge` takes the older route, for work on B's firmware: RadioFoundry on A bridges the cable (`DL_CMD_RX2`), and
 A restarts by itself after the exit sequence. That route takes no `--rfoundry-enter` and no `--baud`.
@@ -149,14 +164,15 @@ stubtool.py PORT --board gd88 --write-app build/gd88/rfoundry_gd88_install.bin -
 stubtool.py PORT --board gd88b --write-app build/gd88b/rfoundry_gd88b_install.bin --boot reset  # B, A running RadioFoundry
 ```
 
-### The first stage
+### The BL2
 
-On the DB25-D and the GD-88, 0xC000 holds RadioFoundry's first stage and the application starts at 0xD000. `--write-app` writes at 0xC000,
-so these radios take the `_install.bin`, which starts with the stage. The tool reads the radio's word at 0xC000 first.
-When it is the stage's and the image does not start with it, the write is refused: the application alone there leaves
-the radio in its update loader (white screen, red LED) until an IAP install. No board list is involved, so any radio
-with the stage is covered, and a radio whose stage is already gone takes either image. `--replace-stage` overrides
-the check.
+On the DB25-D and the GD-88, 0xC000 holds RadioFoundry's BL2 and the application starts at 0xD000. `--write-app` writes the
+install image from 0xC000. Given the application alone (`rfoundry_<board>.bin`), the tool installs
+`rfoundry_<board>_install.bin` from the same directory when its application part is byte for byte the same, and refuses
+otherwise, before anything is erased. The tool never works out where an application runs: an image linked for the
+application base and written after the BL2 starts and crashes, and the application alone at 0xC000 leaves the radio in
+its update loader (white screen, red LED) until an IAP install. The board profile says which radios have a BL2; on one
+without a profile, the word at 0xC000 does. `f4stub.py` does the same for the Arm radios with a BL2.
 
 ### Older stubs
 
@@ -184,13 +200,17 @@ themselves don't know the list.
 One image serves every STM32F4 radio, as the HR_C7000's universal stub does: after HELLO the host sends a CONFIG with the
 radio's board record (SPI flash bus, pins, mode and chip select, other chip selects to hold high, the crystal, the
 bootloader's end), and checks the echo in the next HELLO. The stub writes nothing before that. The profiles are
-`BOARDS` in `f4stub.py`; the board comes from RadioFoundry's VERSION `board=`, or from `--board` with `--attach`.
+`BOARDS` in `f4stub.py`; the board comes from RadioFoundry's VERSION `board=`, from a stub an earlier run configured, or from `--board`.
+
+`--attach` and `--rfoundry-enter` both mean "the radio is on": stubtool first sends a stub HELLO (no debug link sync in
+it, so RadioFoundry ignores it), then the debug link's VERSION, and takes the route whichever answers needs. A stub
+answers: attach. RadioFoundry or a BL2's loader answers: send the stub first.
 
 The STM32F4 stub is linked for the SRAM base. RadioFoundry stages it in an 8 KB buffer and copies it there, so `--rfoundry-enter`
 checks it differently from the HR_C7000 monitors: it must start with the STM32F4 stub's entry code, and the base RadioFoundry
 reports must be 0x20000000.
 
-The IWDG can't be stopped once RadioFoundry starts it (`CONFIG_WATCHDOG`), so the stub feeds it: at start-up, in every wait loop
+The IWDG can't be stopped once RadioFoundry starts it, so the stub feeds it: at start-up, in every wait loop
 (through `stub_ms()`, including the flash erase busy wait), at every request and once per 4 KB block of a long read
 or checksum. Its image has a 16-byte header at offset 0x10 (magic, stub version 5, flags with bit 0 "feeds the
 IWDG"; `stm32f4/f4stub_header.h`, the one definition the stub and RadioFoundry share, layout in
@@ -223,7 +243,7 @@ The RadioFoundry side (`platform/gd32f30x/stub_entry.c`) stages the image in the
 SRAM base and jumps. The image header (`gd32f30x/gd32stub_header.h`) has its own magic, so neither RadioFoundry nor a host
 takes one target's image for the other's.
 
-`stubtool.py PORT --rfoundry-enter --write-app build/<board>/rfoundry_<board>.bin` installs a build on a GD32F30x radio
+`stubtool.py PORT --write-app build/<board>/rfoundry_<board>.bin` installs a build on a GD32F30x radio
 as on an STM32F4 one; `--progmem`, `--verify-progmem`, `--peek` and `--boot reset` work too, the SPI flash options don't (the
 target has none). The web flasher's stub driver (`f4stub.js`) takes every target, but no flasher route offers it on a
 GD32F30x radio yet.

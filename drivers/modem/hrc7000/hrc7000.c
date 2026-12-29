@@ -38,6 +38,7 @@ void hrc7000_attach(hrc7000_t *d, volatile uint32_t *regs, volatile uint8_t *buf
 	d->buf = buf;
 	d->audio_ctl = C7_AUDIO_I2S_SLAVE;
 	d->tone_on = false;
+	d->ctcss_back = false;
 	d->crit_enter = NULL;
 	d->crit_exit = NULL;
 	d->dac_gain = 0;
@@ -104,7 +105,7 @@ uint16_t hrc7000_sample_gain_q15(int db)
 static void rf_control_wr(hrc7000_t *d)
 {
 	uint32_t lead = d->rf_tx_lead != 0 ? d->rf_tx_lead : HRC7000_RF_TX_LEAD_DEF;
-	uint32_t pre_on = d->tx_pre_on != 0 ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
+	uint32_t pre_on = d->tx_pre_on != 0 && !d->air_tx ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
 	hrc7000_wr(d, C7_RF_CONTROL, RF_CONTROL_VALUE | ((pre_on & 0x1Fu) << RF_CONTROL_TX_PRE_ON) |
 					 ((lead & 0x3Fu) << RF_CONTROL_TX_LEAD));
 }
@@ -113,6 +114,22 @@ void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead)
 {
 	d->rf_tx_lead = lead;
 	rf_control_wr(d);
+}
+
+void hrc7000_air_tx_pre_on(hrc7000_t *d, bool on, bool write)
+{
+	d->air_tx = on;
+	if (write) {
+		rf_control_wr(d);
+	}
+}
+
+void hrc7000_protocol_reset(hrc7000_t *d)
+{
+	uint32_t v = hrc7000_rd(d, C7_SYS_SOFT_RSTN);
+	hrc7000_wr(d, C7_SYS_SOFT_RSTN, v ^ C7_SOFT_PROTOCOL);
+	spin(CODEC_RESET_SPINS);
+	hrc7000_wr(d, C7_SYS_SOFT_RSTN, v);
 }
 
 void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
@@ -316,6 +333,9 @@ void hrc7000_fm_idle(hrc7000_t *d)
 	}
 	hrc7000_tx_tone(d, 0, 0);
 	hrc7000_wr(d, C7_FM_PTT, 0);
+	if (d->ctcss_back) {	// the receive copy may have stopped as the bit went off (8.2): on again, it runs
+		hrc7000_wr(d, C7_FM_MOD, hrc7000_rd(d, C7_FM_MOD) | FM_MOD_CTCSS);
+	}
 	hrc7000_audio_bits(d, 0, C7_AUDIO_FM_PLAY);
 }
 
@@ -354,7 +374,11 @@ uint32_t hrc7000_user_ctcss(uint16_t hz_x10)
 
 void hrc7000_set_subtone(hrc7000_t *d, bool tx, hrc7000_tone_t type, uint16_t value)
 {
-	uint32_t mod = hrc7000_rd(d, C7_FM_MOD) & ~(FM_MOD_CTCSS | FM_MOD_CDCSS | FM_MOD_CDCSS_TX_INV | FM_MOD_CDCSS_RX_INV);
+	uint32_t mod = hrc7000_rd(d, C7_FM_MOD);
+	if (mod & FM_MOD_CTCSS) {
+		d->ctcss_back = true;	// cleared here, maybe while the modem still ends the last tone
+	}
+	mod &= ~(FM_MOD_CTCSS | FM_MOD_CDCSS | FM_MOD_CDCSS_TX_INV | FM_MOD_CDCSS_RX_INV);
 	if (type == HRC7000_TONE_CTCSS) {
 		uint8_t addr = hrc7000_ctcss_addr(value);
 		uint32_t a = hrc7000_rd(d, C7_CTCSS_ADDR);
@@ -382,19 +406,6 @@ bool hrc7000_tx_tail(hrc7000_t *d, bool on)
 	}
 	hrc7000_wr(d, C7_FM_PTT, on ? 0u : 1u);
 	tail_mic(d, on);
-	return true;
-}
-
-bool hrc7000_subtone_ok(hrc7000_t *d)
-{
-	uint32_t mod = hrc7000_rd(d, C7_FM_MOD);
-	uint32_t flags = hrc7000_rd(d, C7_FM_DECODE_FLAG2);
-	if (mod & FM_MOD_CTCSS) {
-		return (flags & 0x1u) != 0;
-	}
-	if (mod & FM_MOD_CDCSS) {
-		return (flags & 0x2u) != 0;
-	}
 	return true;
 }
 

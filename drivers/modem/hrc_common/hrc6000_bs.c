@@ -29,6 +29,7 @@
 #define RAW_HALF0	0x00	// TX RAM (page 2): the physical layer mode's two slot buffers
 #define RAW_HALF1	0x24
 #define CHAN_DIRECT	0x80	// direct simplex (modem-hrc6000.md 2)
+#define PAGE2_BURST_F	0x29	// TX RAM: voice burst F's embedded field, 4 bytes
 #define PAGE2_SLC	0x24	// TX RAM: the short LC, 28 bits (0x24-0x27 bits 7-4) and its CRC-8 (0x28)
 #define STALL_US	200000u
 
@@ -183,7 +184,7 @@ static bool queue(hrc6000_dmr_t *e, bool tagged, uint32_t counter, int8_t ts, co
 
 	if (ok) {
 		// Every place of the ring holds a burst: one place was once left without storage, and the ISR read
-		// past q[k] there (every fourth TS2 burst went out as a zeroed PI header; gotchas 8.x)
+		// past q[k] there (every fourth TS2 burst went out as a zeroed PI header; gotchas 8.14)
 		uint8_t at = bs->head[k];
 
 		bs->q_at[k][at] = tagged;
@@ -271,6 +272,23 @@ uint8_t hrc6000_bs_space(const hrc6000_dmr_t *e, int8_t ts)
 	return (uint8_t)(HRC6000_BS_Q - q_count(bs, (ts == 1) ? 0 : 1));
 }
 
+bool hrc6000_bs_pending(const hrc6000_dmr_t *e)
+{
+	const hrc6000_bs_t *bs = e->bs;
+
+	if ((bs == NULL) || bs->staged_traffic) {
+		return bs != NULL;
+	}
+	for (int k = 0; k < 2; k++) {
+		for (uint8_t at = bs->tail[k]; at != bs->head[k]; at = (uint8_t)((at + 1u) % (HRC6000_BS_Q + 1u))) {
+			if (bs->q[k][at].kind != DMR_BURST_IDLE) {
+				return true;
+			}
+		}
+	}
+	return bs->staged_traffic;
+}
+
 void hrc6000_bs_stop(hrc6000_dmr_t *e)
 {
 	lock(e);
@@ -352,7 +370,10 @@ static void setup(hrc6000_dmr_t *e, hrc6000_bs_t *bs, int8_t ts, const dmr_tx_bu
 			memcpy(bs->lc[k], lc, 9);
 			bs->lc_valid[k] = true;
 		}
-		if (!bs->raw_slot(b, cach, ts, bs->cfg.cc, bs->lc_valid[k] ? bs->lc[k] : NULL, raw)) {
+		// Voice F's own field comes with it, the superframe's LC with its burst A
+		const uint8_t *emb = (b->voice_index % 6u) == 5 ? lc : bs->lc_valid[k] ? bs->lc[k] : NULL;
+
+		if (!bs->raw_slot(b, cach, ts, bs->cfg.cc, emb, raw)) {
 			bs->st.uncoded++;
 		}
 		hrc_write_burst(e->dev, HRC_PAGE_DATA, RAW_HALF0, raw, sizeof(raw));
@@ -383,6 +404,11 @@ static void setup(hrc6000_dmr_t *e, hrc6000_bs_t *bs, int8_t ts, const dmr_tx_bu
 			write_page2(e, 0x00, bs->lc[k], 9, 12);
 			bs->page2_slot = ts;
 			bs->st.page2_lc++;
+		}
+		if (idx == 5) {
+			static const uint8_t null_f[4];
+
+			write_page2(e, PAGE2_BURST_F, lc != NULL ? lc : null_f, 4, 4);
 		}
 		uint8_t frame[DMR_VOICE_BYTES];
 
@@ -453,6 +479,7 @@ void hrc6000_bs_isr_timeslot(hrc6000_dmr_t *e)
 	bs->st.slots++;
 	bs->ts_tick = ts_of(bs, e->tick);
 	int8_t next = ts_of(bs, e->tick + 1u);
+	bs->staged_traffic = false;	// the burst set up at the last boundary starts now
 
 	if (!bs->keyed) {
 		if (bs->pa) {
@@ -512,6 +539,7 @@ void hrc6000_bs_isr_timeslot(hrc6000_dmr_t *e)
 		b = &bs->q[k][at];
 		lc = bs->q_lc_valid[k][at] ? bs->q_lc[k][at] : NULL;
 		setup(e, bs, next, b, lc, (bs->q_cach_valid[k][at] && !plain) ? &bs->q_cach[k][at] : NULL);
+		bs->staged_traffic = b->kind != DMR_BURST_IDLE;
 		bs->tail[k] = (uint8_t)((at + 1u) % (HRC6000_BS_Q + 1u));
 	} else {
 		memset(&idle, 0, sizeof(idle));

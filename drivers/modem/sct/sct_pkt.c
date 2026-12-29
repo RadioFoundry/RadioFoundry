@@ -25,7 +25,7 @@ static const int8_t field_len[128] = {
 	[0x60] = 0, [0x61] = 0, [0x62] = 0, [0x63] = UNK, [0x64] = UNK, [0x65] = UNK, [0x66] = UNK, [0x67] = UNK,
 	// 0x6A I2C_OPERATION: 3 for the register writes the firmware sends (variable in the datasheet)
 	[0x68] = 2, [0x69] = 2, [0x6A] = 3, [0x6B] = 12, [0x6C] = 12, [0x6D] = 2, [0x6E] = 4, [0x6F] = 1,
-	[0x70] = 11, [0x71] = UNK, [0x72] = UNK, [0x73] = 2, [0x74] = 5, [0x75] = 4, [0x76] = 3, [0x77] = 1,
+	[0x70] = 11, [0x71] = UNK, [0x72] = UNK, [0x73] = 4, [0x74] = 5, [0x75] = 4, [0x76] = 3, [0x77] = 1,
 	// 0x78 DMR_CALL_START: the datasheet says 4 bytes, the chip takes the bare ID
 	[0x78] = 0, [0x79] = 5, [0x7A] = 8, [0x7B] = 1, [0x7C] = 1, [0x7D] = 4, [0x7E] = 4, [0x7F] = 1,
 };
@@ -128,6 +128,18 @@ void sct_pkt_codec(uint8_t out[SCT_CODEC_PKT_BYTES], const sct_codec_write_t *w)
 	out[9] = w->value;
 	out[10] = 0;
 	out[11] = 0;
+}
+
+void sct_pkt_int_codec(uint8_t out[SCT_INT_CODEC_PKT_BYTES], uint8_t reg, uint8_t value)
+{
+	out[0] = SCT_SYNC0;
+	out[1] = SCT_SYNC1;
+	out[2] = SCT_SYNC2;
+	out[3] = 0;
+	out[4] = 2;
+	out[5] = SCT_TYPE_CODEC;
+	out[6] = reg;
+	out[7] = value;
 }
 
 uint16_t sct_pkt_end(sct_pkt_t *p, bool parity)
@@ -235,6 +247,14 @@ bool sct_fields_next(sct_fields_t *it, uint8_t *id, const uint8_t **data, uint8_
 		*data = &it->p[1];
 		*len = 1;
 		take = 2;
+	} else if ((it->type & SCT_TYPE_READ) != 0 && it->left == 1 && want != 0 && want != SCT_LEN_UNKNOWN) {
+		// The ID alone (`20 43`, LEN 1): some chips answer a frame they took that way, with no status byte
+		static const uint8_t ok = SCT_ACK_OK;
+
+		*ack = true;
+		*data = &ok;
+		*len = 1;
+		take = 1;
 	} else if (want == SCT_LEN_BYTE) {
 		if (it->left < 2 || it->p[1] > it->left - 2)
 			goto bad;

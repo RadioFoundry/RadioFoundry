@@ -10,7 +10,8 @@
 
 typedef struct {
 	void (*select)(bool active);	// true = chip select asserted (low on the wire)
-	// Clock len bytes. tx NULL sends 0xFF, rx NULL discards what comes back
+	// Clock len bytes (tx and rx may be the same buffer). tx NULL sends 0xFF, rx NULL discards what comes back. May sleep
+	// the calling task (a DMA transfer) when the board's bus does so: called from tasks only
 	bool (*xfer)(const uint8_t *tx, uint8_t *rx, uint32_t len);
 } spi_bus_t;
 

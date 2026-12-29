@@ -39,6 +39,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
+#include "hrc_board.h"
 #include "fm_rx_audio.h"
 #endif
 
@@ -160,6 +161,7 @@ static const hrc_afsk_board_t afsk_board = {
 #endif
 	.amp_per_level = DB25D_AFSK_AMP,
 	.modem_tx = true,
+	.tap_level = 52,	// SDR bench: 1 kHz at 13800 gave 887 Hz rms
 };
 #endif
 static radio_mode_t mode = RADIO_MODE_FM;	// DMR only with CONFIG_DMR (transmit with DB25D_DMR_TX, dmr_db25d.c)
@@ -256,16 +258,17 @@ static void init(void)
 	hrc7000_set_dac_gain(&modem, vol_dac);	// before the init, which writes it: a volume given before init() holds
 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
-#if CONFIG_APRS_AFSK
-	hrc_afsk_attach(&modem, &afsk_board);	// opens the modem's FM limiter for the tones (modem_tx, 4.9)
-	hrc_fm_rx_attach(&modem);	// a no-op without CONFIG_APRS_RX (fm_rx_audio.h)
-#endif
 
-#if CONFIG_DMR
 	// Before the chip check: beeps (a key tone, the TX deny tone) play through the modem's PCM even
 	// on a radio whose RF chips weren't found. set_mode(), rx() and tx() still refuse DMR and RF there
-	db25d_dmr_init(&modem);
+	hrc_board_t hb = { 0 };
+#if CONFIG_APRS_AFSK
+	hb.aprs = &afsk_board;
 #endif
+#if CONFIG_DMR
+	db25d_dmr_init(&modem, &hb);
+#endif
+	hrc_board_attach(&modem, &hb);
 	supported = db25d_rf_init();
 }
 
@@ -897,10 +900,11 @@ static void status(radio_status_t *st)
 	}
 	// 0x0C on every poll, tone or not: the diagnostics page shows it (which sub-audio the chip hears)
 	db25d_main_status(&last_rssi_raw, &last_noise_raw, &last_css_raw);
-	// At the main chip's input: the front end's gain isn't taken out yet (needs the calibration page). Both chip
-	// kinds read RSSI as half dB with a 160 dB offset
-	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
-	st->noise = sql_noise(st->rssi_dbm);
+	// Both chip kinds read RSSI at their input as half dB with a 160 dB offset. The squelch compares that reading with
+	// the page's thresholds, which are at the main chip too; the radio reports it at the antenna
+	int16_t chip_dbm = bk4819_rssi_dbm(last_rssi_raw);
+	st->rssi_dbm = db25d_rssi_antenna_dbm(rx_hz, chip_dbm);
+	st->noise = sql_noise(chip_dbm);
 	st->carrier = false;
 	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
 	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);

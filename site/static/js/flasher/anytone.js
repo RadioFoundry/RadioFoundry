@@ -104,7 +104,8 @@ const variantEntry = (radio, code) => (radio?.variants || []).find((v) => v.code
 export const variantLabel = (radio, code) => { const v = variantEntry(radio, code); return v ? `${code} (${v.name})` : code; };
 
 // What a radio that answered `model` means for a task ("install" | "restore"), as rfoundry's check_install and
-// check_restore judge it. chosen: the variant code the user picked, or null; spiModels: the restore set's .spi names.
+// check_restore judge it. chosen: the variant code the user picked, or null; spiModels: the restore set's .spi names,
+// which must include the model or a name the board's anytone_sets give it.
 // {ok, code, why, text}: why is "unknown" (not this board's radio), "mismatch" (the user picked another variant),
 // "no_image" (no RadioFoundry image for the variant: restore only), "other_board" (the variant takes another board's
 // image, `board` its id) or "wrong_set" (the set is for another model)
@@ -117,10 +118,11 @@ export function judge({ board, radio, model, task, chosen = null, spiModels = nu
 	if (task === "install") {
 		const why = variantEntry(radio, code)?.blocked;
 		if (why) return { ok: false, code, why: "blocked", text: `the radio is ${variantLabel(radio, code)}, and ${why}` };
-		const runs = variantEntry(radio, code)?.runs?.board || null;
+		// a radio without variants runs its own board's image
+		const runs = radio?.variants?.length ? variantEntry(radio, code)?.runs?.board || null : board.id;
 		if (runs && runs !== board.id) return { ok: false, code, why: "other_board", board: runs, text: `the radio is ${variantLabel(radio, code)}, which takes the ${runs} image, not the ${board.id} one` };
 		if (runs !== board.id) return { ok: false, code, why: "no_image", text: `the radio is ${variantLabel(radio, code)}, which RadioFoundry has no image for. Its original firmware can still be written back` };
-	} else if (!(spiModels || []).includes(model))
+	} else if (![model, ...(board?.anytone_sets?.[model] || [])].some((n) => (spiModels || []).includes(n)))
 		return { ok: false, code, why: "wrong_set", text: `this firmware is for ${(spiModels || []).join(" or ") || "no model"}, the radio answers ${model} (${variantLabel(radio, code)}): refused` };
 	return { ok: true, code, why: null, text: "" };
 }
@@ -173,7 +175,9 @@ export function checkFits(board, addr, data, end = board.flash_end) {
 // the radio, on a stream (SerialStream, or fakeanytone.js's)
 
 export class AnytoneUpdate {
-	constructor(stream, { log = () => {}, timeout = TIMEOUT, retries = RETRIES } = {}) {
+	// hello: the board's anytone_hello, the word that opens its update mode (UPDATE, or PROGRAM)
+	constructor(stream, { log = () => {}, timeout = TIMEOUT, retries = RETRIES, hello = "UPDATE" } = {}) {
+		this.hello_ = hello;
 		this.s = stream;
 		this.log = log;
 		this.timeout = timeout;
@@ -191,13 +195,14 @@ export class AnytoneUpdate {
 
 	async hello() {
 		this.s.clear();
-		await this.s.write(HELLO);
-		// The bootloader answers with the ACK alone (seen on a radio, bootloader V100); QX before it is taken as well
+		await this.s.write(this.hello_ === "UPDATE" ? HELLO : new TextEncoder().encode(this.hello_));
+		// The bootloader answers with the ACK alone (seen on a radio, bootloader V100); QX before it is taken as well.
+		// An update mode opened by PROGRAM answers the ACK alone: QX is the PC mode's answer, the radio running normally
 		let r = await this.readExact(1);
 		if (r.length === 1 && r[0] === HELLO_REPLY[0]) r = Uint8Array.of(r[0], ...await this.readExact(HELLO_REPLY.length - 1));
-		const ok = (r.length === 1 && r[0] === ACK) || (r.length === 3 && r.every((b, i) => b === HELLO_REPLY[i]));
+		const ok = (r.length === 1 && r[0] === ACK) || (this.hello_ === "UPDATE" && r.length === 3 && r.every((b, i) => b === HELLO_REPLY[i]));
 		if (!ok)
-			throw new AnytoneError(`no answer to UPDATE (${hexs(r)}): is the radio in update mode?`);
+			throw new AnytoneError(`no answer to ${this.hello_} (${hexs(r)}): is the radio in update mode?`);
 	}
 
 	async identify() {

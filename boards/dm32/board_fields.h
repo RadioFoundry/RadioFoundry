@@ -5,7 +5,7 @@
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
-	.rx_ext_count = 3,
+	.rx_ext_count = BANDS_RX_EXT_COUNT,	// each board's bands.h
 	.rx_ext_on = &rx_ext_on,
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
@@ -38,6 +38,9 @@
 #endif
 #if CONFIG_APRS_AFSK
 	.afsk = &hrc_afsk,
+#endif
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
 #endif
 #if CONFIG_HOSTLINK
 	.host_port = &hrc_host_uart_stream,

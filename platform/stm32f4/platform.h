@@ -27,12 +27,6 @@ bool stm32_clock_init(const stm32_clock_t *c);
 extern const hal_system_t stm32_system;
 // First thing in main(): enters the ROM bootloader when a REBOOT ROM-DFU request armed it (does not return then)
 void stm32_sysboot_check(void);
-// The main stack, the interrupt handlers' once the scheduler runs (irq_stack.c): fill its free part (first thing in
-// main()), check its lowest words (a stack overflow crash, task "irq"; every tick), and its bytes never written since
-// the fill (hal_system_t.irq_stack_free)
-void stm32_irq_stack_fill(void);
-void stm32_irq_stack_check(void);
-uint32_t stm32_irq_stack_free(void);
 // Optional board hook, called before the ROM bootloader entry: the board's reset-time pin levels (power latch high,
 // transmitter off). Weak default does nothing
 void board_sysboot_prepare(void);
@@ -42,10 +36,10 @@ void board_sysboot_prepare(void);
 // and USB pins stay
 uint8_t *stm32_stub_region(uint32_t *size);
 bool stm32_enter_stub(uint32_t entry);
-// With CONFIG_WATCHDOG and the IWDG running: true only for an image whose header (stub/stm32f4/f4stub_header.h) says
+// With the IWDG running: true only for an image whose header (stub/stm32f4/f4stub_header.h) says
 // the stub feeds the IWDG. Otherwise true
 bool stm32_stub_image_ok(const uint8_t *img, uint32_t len);
-// CONFIG_WATCHDOG (watchdog.c): the IWDG can't be stopped, so before the stub entry it gets its longest timeout (about
+// Watchdog (watchdog.c): the IWDG can't be stopped, so before the stub entry it gets its longest timeout (about
 // 32 s) and a feed. The stub feeds it from then on; RadioFoundry refuses a stub that doesn't
 void stm32_watchdog_stretch(void);
 

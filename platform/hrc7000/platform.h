@@ -222,6 +222,11 @@ void hrc_ssi_init(uint32_t base, uint16_t baudr);
 void hrc_ssi_select(uint32_t base, bool active);
 // Polled, one byte at a time. tx NULL sends 0xFF, rx NULL discards. False if the controller stops answering
 bool hrc_ssi_xfer(uint32_t base, const uint8_t *tx, uint8_t *rx, uint32_t len);
+// Bytes out with nothing read back: returns with the last ones still in the TX FIFO, so the clock runs on between
+// calls. hrc_ssi_drain waits until they are out and drops what came in; call it before a chip select or D/C
+// change and before hrc_ssi_xfer, which would read the leftovers
+bool hrc_ssi_write(uint32_t base, const uint8_t *tx, uint32_t len);
+bool hrc_ssi_drain(uint32_t base);
 
 // --- Data flash on SPI0 (flash_spi0.c) ---
 
@@ -271,10 +276,15 @@ typedef struct {
 	uint16_t rpt;
 	uint32_t period;
 } hrc_backlight_t;
+#define HRC_BACKLIGHT_PERIOD	200u
 // 0 off, 100 fully on, otherwise PWM duty in percent
 void hrc_backlight_pwm(const hrc_backlight_t *bl, uint8_t percent);
+void hrc_backlight_pwm_raw(const hrc_backlight_t *bl, uint16_t value);
+uint16_t hrc_backlight_pwm_raw_get(const hrc_backlight_t *bl);
 // PTA15 / PWM0 with the default settings
 void hrc_backlight(uint8_t percent);
+void hrc_backlight_raw(uint16_t value);
+uint16_t hrc_backlight_raw_get(void);
 
 // The i8080 LCD controller (lcdc.c). The board hands it the bus pins first. Start once, then bursts of commands and
 // data; drain before the pins go to another user
@@ -371,7 +381,7 @@ static inline __attribute__((always_inline)) void hrc_pin_force(uint8_t pin, boo
 // The fault and reset paths: board_rf_safe, then the modem's own transmit state off (FM PTT, the DMR slot engine's
 // TX/RX control). RAM code, interrupts off. Not at start-up, where the modem may still be held in reset
 void hrc_rf_safe(void);
-// CONFIG_WATCHDOG (watchdog.c): before the stub entry a running watchdog gets 32 s and a feed, as the STM32 IWDG; the
+// Watchdog (watchdog.c): before the stub entry a running watchdog gets 32 s and a feed, as the STM32 IWDG; the
 // stub feeds it from then on. RAM code, interrupts off
 void hrc_watchdog_stretch(void);
 
