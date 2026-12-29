@@ -2755,5 +2755,16 @@
  "flash.second.part.first": "接收机 A",
  "flash.second.stopped": "接收机 B 目前没有完整的固件。安装程序的加载器仍在电台上运行，并保持电台供电。请保持电台开机并连接，然后选择“安装”以完成安装。",
  "flash.second.unknown": "此页面无法检查接收机 B 的固件，因此无法重新启动电台。请关闭电台再开机，以启动两个接收机。如果之后接收机 B 无法工作，请重新安装 RadioFoundry。",
- "flash.second.done.lead": "接下来，本页面会确认两个接收机上的 RadioFoundry 都在运行。"
+ "flash.second.done.lead": "接下来，本页面会确认两个接收机上的 RadioFoundry 都在运行。",
+ "editor.general.em_key": "紧急呼叫键",
+ "editor.general.em_key_help": "0 = 关闭，1 = 开启。留空保留电台自身设置。",
+ "editor.general.em_alert": "紧急呼叫提示",
+ "editor.general.em_alert_help": "0 = 提示音和振动，1 = 静音。留空保留电台自身设置。",
+ "editor.general.em_hold": "紧急呼叫按住时间（秒）",
+ "editor.general.em_hold_help": "1–10 秒。留空保留电台自身设置。",
+ "screen.emergency_hold": "按住紧急键：倒计时",
+ "screen.emergency_sent": "紧急呼叫已发送",
+ "screen.emergency_mic": "紧急状态：自动开麦，按返回键关闭",
+ "screen.emergency_on": "仍处于紧急状态：如何结束",
+ "screen.settings_emergency": "紧急键设置"
 }

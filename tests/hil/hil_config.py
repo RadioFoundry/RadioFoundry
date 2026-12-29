@@ -29,6 +29,7 @@ RIG = {
                False),
     "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list); the bench calls "
                "go to the channel's own group talk target instead, else a private call to the radio's ID", False),
+    "emergency-peer-id": (int, "optional private DMR destination for the emergency key-hold bench test", False),
     "fm-mhz": (float, "MHz: the FM test frequency (the radio's VFO)", True),
     "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air; default --dmr-freq)", True),
     "p25-trunk-channel": (str, "the name of a stored P25 trunked channel (kind 3) whose system's control channel is "

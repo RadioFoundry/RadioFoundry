@@ -4,6 +4,10 @@
 # the codec sectors 10 and 11 are never linked into (boards/mduv380/memory.ld, docs/spec/codec-placement.md).
 # 160x128 display, every row visible. The fault trace, the large font and LTO follow the platform
 # (platform/stm32f4/config.mk)
+# Keep the countdown and both default languages in 720 KB. Preserve the usual scheduling and block
+# order optimizations for the DSP and FEC kernels (Makefile HOT_SRC).
+OPT ?= -Os -fno-reorder-blocks -fno-schedule-insns2 -fipa-pta
+OPT_HOT ?= -O2 -freorder-blocks -fschedule-insns2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
