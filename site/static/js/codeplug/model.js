@@ -383,6 +383,10 @@ export function followListen(c) {
 // while a missing TX contact has its own warning ("dangling")
 const hasTalkTarget = (c) => !!c.contact || !!c.rxList?.contacts?.some((x) => x?.type && x.type !== "private");
 
+// The destination earlier firmware sent position reports to by default. BrandMeister no longer takes it, other networks
+// may, so it is a warning and the value stays (docs/spec/aprs.md 8)
+const APRS_DST_OLD = 5057;
+
 // Problems as {level: "error" | "warning", table, item, field, code, params}; the page words them
 export function validate(m, { bands = null, features = null } = {}) {
 	const out = [];
@@ -397,6 +401,7 @@ export function validate(m, { bands = null, features = null } = {}) {
 	for (const row of areaKeys) {
 		if (!keyValid(row, g[row.name])) err("general", null, row.name, "range", { min: row.min, max: row.max });
 	}
+	if (g.aprsDmrDst === APRS_DST_OLD) warn("general", null, "aprsDmrDst", "aprs_dst_old");
 	const recKeys = RECORD_KEYS.filter((row) => g[row.name] != null);
 	for (const row of recKeys) {
 		if (!recordValid(row, g[row.name])) err("general", null, row.name, "sig_range", { hz: 3400, ms: 900 });

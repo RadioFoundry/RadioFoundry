@@ -404,6 +404,16 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   every idle frame (the stack takes a repeater as up only for a moment after its last burst). Each frame goes to
   the stack in its own slot, and each slot's call has its own voice bursts, from its own header or LC to its own
   terminator: a call starting in one slot while the other's runs neither restarts nor ends that one.
+  With `slot_sync`, after a slot's sync loss beside a call on the other slot, the chip can report the lost call's
+  terminators labeled with the other slot (measured, with the site's bursts all on their own slots). For 2 s from
+  the loss (`SCT_DMR_OTHER_LC_MS`; each such terminator starts it again), a terminator with the lost call's LC and
+  not the other slot's call's goes to the stack in the lost call's slot, also once the other slot's call has ended;
+  its header or superframe LC so labeled is dropped. The lost slot's call coming back on its own label, a receiver
+  restart for a retune or a new configuration ends the window; the restart after the stack ends a call
+  (`rx_call_ended`), a later loss of the whole receiver's sync or of the board's carrier, or a transmission doesn't. So does the other slot's own call with the
+  same LC (one talkgroup on both slots) ending on its own terminator, as the two can't be told apart. Without a loss, a frame goes to the slot it is labeled with. The
+  match is on the LC alone, so a new call with that same source and destination on the other slot within the window
+  is missed until it ends.
 
 ## 7. Voice on the baseband (`CAP_MODEM_VOICE`)
 
