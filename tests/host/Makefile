@@ -2395,6 +2395,14 @@ run: run-t3access
 run-t3access: t3AccessTest
 	./t3AccessTest
 .PHONY: run-t3access
+# The same without telephone calls (CONFIG_DMR_TRUNK_GW off, as on a radio whose default leaves them out)
+TESTS   += t3AccessNoGwTest
+t3AccessNoGwTest: t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h)
+	$(CC) $(CFLAGS) -DCONFIG_DMR_TRUNK_GW=0 -o $@ t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(CRC16)
+run: run-t3access-nogw
+run-t3access-nogw: t3AccessNoGwTest
+	./t3AccessNoGwTest
+.PHONY: run-t3access-nogw
 # The engine with the radio's receive chain (CACH, short LC, slot type, BPTC) on raw control channel bursts
 TESTS   += t3SiteTest
 t3SiteTest: t3SiteTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h) data/t3_site_tscc.jsonl

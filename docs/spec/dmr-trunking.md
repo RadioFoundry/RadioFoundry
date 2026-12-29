@@ -567,8 +567,8 @@ PABXI, LINEI or DISPATI (or their offset-timing addresses, A.4) carries no calle
 | a caller's number while a call with one is followed, or one rings with its number | not kept: the number stays that call's |
 | PV_GRANT from the called gateway to the radio, while the request (an individual voice call to a dialing gateway, not a rejection) waits | the radio's call granted back as it stands (the radio left a call the site kept): followed, and the request ends granted. From another radio it is that radio's call (both called at once): the request waits for its own answer. Named as the call the radio had with that gateway, its own dial or the line's (`t3_ms_t.phone` kept), when the call the radio left last was that telephone call and it left it within `T3_CALL_MAX_MS`; otherwise by the digits this request dials |
 
-Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused and a caller's number is
-dropped unanswered. Two places set the digits of the system in use: the debug link (DIAL,
+Built with `CONFIG_DMR_TRUNK_GW`. Without it a request to a dialing gateway is refused, a caller's number is
+dropped unanswered, and no C_AHOY from a dialing gateway to the radio is answered (a call from the line doesn't ring). Two places set the digits of the system in use: the debug link (DIAL,
 [debuglink.md](debuglink.md)) and Find (`radio_req_t3_dial`, up to 16 digits; a new start drops them). A request takes the digits staged when it
 starts (`t3_ms_t.ax.dial`): staged later (Find restages its focused row as its query changes), they are the next
 call's.

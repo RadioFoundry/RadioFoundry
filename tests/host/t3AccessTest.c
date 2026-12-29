@@ -3434,6 +3434,7 @@ static void test_supl(void)
 	      (unsigned)ms.supl_rx.count, (unsigned)ms.status_rx.count);
 }
 
+#if CONFIG_DMR_TRUNK_GW
 // Calls through a dialing gateway (6.6.2.2.3, table 6.41; 6.6.4.2, table 6.54): the request goes to the gateway with
 // the Proxy Flag set by the digits' count, and the digits go up as BCD with SF 1 when the gateway asks (table B.3 for
 // the Pad Nibble). A caller's number from a gateway (table 6.33) is kept and, with A, accepted
@@ -3451,6 +3452,10 @@ static void test_dial(void)
 	CHECK(t3_dial_gw(T3_ID_PSTNI) && t3_dial_gw(T3_ID_PABXI) && t3_dial_gw(T3_ID_LINEI) && t3_dial_gw(T3_ID_DISPATI) &&
 	      t3_dial_gw(T3_ID_PSTNDI) && t3_dial_gw(T3_ID_DISPATDI) && !t3_dial_gw(T3_ID_IPI) && !t3_dial_gw(T3_ID_SDMI),
 	      "dialing gateways");
+	CHECK(t3_is_phone_gw(T3_ID_PSTNI) && t3_is_phone_gw(T3_ID_LINEI) && t3_is_phone_gw(T3_ID_PSTNDI) &&
+	      t3_is_phone_gw(T3_ID_PSTNDI + 2u) && !t3_is_phone_gw(T3_ID_LINEI + 1u) && !t3_is_phone_gw(T3_ID_PSTNDI + 3u) &&
+	      !t3_is_phone_gw(T3_ID_PSTNI - 1u) && !t3_is_phone_gw(T3_ID_PSTNDI - 1u) && !t3_is_phone_gw(T3_ID_DISPATI) &&
+	      !t3_is_phone_gw(1000001u), "telephone gateways: PSTN, PABX and line, in both timings");
 
 	// No digits, or to a talkgroup: refused
 	CHECK(!t3_ms_request(&ms, T, T3_ID_PSTNI, false, false) && ms.ax.result == T3_RES_NOT_ALLOWED, "no digits");
@@ -3811,6 +3816,26 @@ static void test_cli_call(void)
 		frames(&ms, 140);	// past T3_REPEAT_MS: the next number is a new one
 	}
 }
+#else
+// Without telephone calls (CONFIG_DMR_TRUNK_GW off) nothing from a dialing gateway is the radio's: a call from the line
+// doesn't ring, as no number or name could show it; a radio's call still does
+static void test_no_gw_page(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	nsent = 0;
+	t3_csbk_t pg = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	pg.u.ahoy.kind_flag = true;
+	rx(&ms, 1, &pg);
+	frames(&ms, 2);
+	CHECK(nsent == 0 && ms.ring_src == 0, "a page from the line: unanswered, no ring (%d sent)", nsent);
+	pg.u.ahoy.src = CALLER;
+	rx(&ms, 1, &pg);
+	frames(&ms, 2);
+	CHECK(ms.ring_src == CALLER, "a radio's page rings");
+}
+#endif
 
 // Camped on a TSCC that uses slot 1 only, the carrier's slot 2 is a payload channel: its P_AHOY (C_AHOY's opcode) is
 // not the TSCC's and gets no answer. An Aloha on slot 2 makes it a control slot too
@@ -3935,8 +3960,12 @@ int main(void)
 	test_status();
 	test_sdata();
 	test_supl();
+#if CONFIG_DMR_TRUNK_GW
 	test_dial();
 	test_cli_call();
+#else
+	test_no_gw_page();
+#endif
 	test_pdata();
 	test_fid08_pdata_grant();
 	test_pdata_ip();

@@ -1469,6 +1469,12 @@ uint8_t t3_dial_pack(const char *digits, uint8_t bcd[T3_DIAL_MAX / 2])
 // gateway): a UDT with SF 1, BCD (B.3.3), to the gateway, in the inbound slots that follow
 static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h)
 {
+#if !CONFIG_DMR_TRUNK_GW
+	// Without telephone calls nothing from a dialing gateway is the radio's: unanswered, a call from the line too
+	if (t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst)) {
+		return true;
+	}
+#endif
 	// The ask names the call's service with Service_Kind_Flag 0 (tables 6.41, 6.54); a page (flag 1: a call from
 	// the line), a cancel or another service from the gateway isn't one
 	if (h->kind_flag || (h->kind != T3_SK_IND_VOICE && h->kind != T3_SK_IND_UDT && h->kind != T3_SK_IND_DATA)) {
@@ -3421,7 +3427,7 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 // talkgroup call heard quietly, its late-entry grants still followed
 static void leave_call(t3_ms_t *ms, uint32_t now)
 {
-	ms->idle_ms = 0;
+	// idle_ms stays: a disconnect that gets no slot is given up T3_INACTIVE_MS after it fell due (leave_due)
 	if (ms->tx.count == 0 && may_send(ms) && (ms->call.ours || !ms->call.group)) {
 		t3_ms_end_call(ms, now);
 	} else {

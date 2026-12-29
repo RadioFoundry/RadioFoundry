@@ -2587,14 +2587,16 @@ void ui_app_key(const input_event_t *ev)
 	}
 #if CONFIG_DMR_TRUNK
 	// Back cancels a call asked for on Home, as its hint says; elsewhere Back is that screen's
-	if (!typing && stack[sp].scr == SCR_HOME && (view->t3.alerting || view->t3.requesting) && ev->action == ACT_BACK &&
-			ev->gesture == GESTURE_PRESS) {
+	// Not over digits typed: Home's Back deletes those first, one per press. Over the caller's banner it still ends
+	// the call (the far end talking)
+	bool home_back = !typing && stack[sp].scr == SCR_HOME && !ui_st.entry && ev->action == ACT_BACK &&
+			 ev->gesture == GESTURE_PRESS;
+	if (home_back && (view->t3.alerting || view->t3.requesting)) {
 		ui_svc_t3_cancel();
 		return;
 	}
 	// A private call (a telephone call too) stays up between overs: Back on Home ends it, as Home's hint says
-	if (!typing && stack[sp].scr == SCR_HOME && view->t3.in_phone && view->state != RS_TX &&
-			ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+	if (home_back && view->t3.in_phone && view->state != RS_TX) {
 		ui_svc_t3_end();
 		return;
 	}
