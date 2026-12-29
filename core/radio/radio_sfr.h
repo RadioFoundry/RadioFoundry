@@ -16,8 +16,18 @@
 // Modem events between the driver's task and the radio task (power of two): two per slot at most, taken every tick
 #define RADIO_SFR_EVQ_DEPTH	8
 
-// The channel's SFR role (sfrRole_t, SFR_ROLE_OFF without one) and its run configuration. A role needs a simplex
-// channel (RX = TX, or no TX frequency for a user), else it is off. The VFO's role is in its channel_t too
+// The channel's SFR role (sfrRole_t, SFR_ROLE_OFF without one). A role needs a simplex channel (RX = TX, or no TX
+// frequency for a user), else it is off. The VFO's role is in its channel_t too. Inline: the UI asks it of a channel
+// the receiver isn't on
+static inline uint8_t radio_sfr_role(const channel_t *ch)
+{
+	uint8_t role = ch->mode == RADIO_MODE_DMR ? sfrChannelRole(ch->sfr_flag1, ch->sfr_a) : SFR_ROLE_OFF;
+	// One frequency: a repeater needs it to send on; a user may have no TX frequency (receive only)
+	bool simplex = ch->tx_hz == ch->rx_hz || (ch->tx_hz == 0 && sfrRoleIsUser(role));
+	return simplex && !(sfrRoleIsRepeater(role) && ch->rx_only) ? role : SFR_ROLE_OFF;
+}
+
+// That role and its run configuration (cleared without a role)
 uint8_t radio_sfr_channel(const channel_t *ch, sfrConfig_t *cfg);
 
 // The call stack's SFR user settings from a user role's configuration: the inbound slot (1 or 2), the sync our bursts

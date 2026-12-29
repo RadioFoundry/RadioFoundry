@@ -213,8 +213,9 @@ Not built: the HR_C6000 driver level parts (raw RX RAM classification, `sfrRawCl
 command 0xD5); a setting on the radio for a channel's role (the Codeplug Editor sets it; the VFO's is set on the radio,
 above), and the framing and hang time of the VFO's role on the radio (the debug link sets them). On the radio, Tools >
 Single-freq repeater shows the
-channel's role, slots and the repeater's state, and a repeater channel's Home screen says "SFR repeater" or "Repeating"
-where a DMR channel shows its talk target.
+channel's role, slots and the repeater's state, or why it is off (dual watch, a scan, transmit not allowed), and a
+repeater channel's Home screen says "SFR repeater" or "Repeating" where a DMR channel shows its talk target. Dual watch
+says that the repeater is off when it starts with a repeater channel as A or B, or when one is picked while it runs.
 
 A two-frequency repeater made of two radios is the split duplex extension (`split-duplex.md`, `CONFIG_HOTSPOT_SPLIT`),
 not the SFR: it registers in mmdvm.c and hotspot.c ahead of the SFR (a priority extension), so while a split role
@@ -227,7 +228,7 @@ is active the SFR stays off, and without a role the SFR works exactly as describ
   stream, RF priority, echo, late entry, DMR_LOST1, command 0xD5, DMR_ABORT, back to simplex),
   `tests/host/dmrCallTest.c` test_sfr_user (both copies played once, the talker fading out, TX slot, sync and timing,
   ERDM color code), `tests/host/radioCoreTest.c` test_sfr_roles (the repeater role from the codeplug bytes repeats a
-  call on TS2, PTT refused, hotspot mode and a scan take over and give it back, the keying refused, TX inhibit,
+  call on TS2, PTT refused, hotspot mode, a scan and dual watch take over and give it back, the keying refused, TX inhibit,
   two-frequency channel refused; the user role's TX slot and sync), test_sfr_cwid (the ID schedule and callsign, an ID
   after a call in FM on the channel's frequency, the role back after it, a retune cutting it, no callsign);
   `tests/host/roamTest.c` (the `sfr_cwid` bits stored and clamped).

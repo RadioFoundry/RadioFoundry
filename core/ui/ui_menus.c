@@ -34,6 +34,7 @@
 #include "radio/ref_trim.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
+#include "radio/scan.h"
 #include "input/keyassign.h"
 #if CONFIG_BT
 #include "bt/bt.h"
@@ -4939,7 +4940,10 @@ static const char *info_body(void)
 			sb_str(&b, TR(SFR_BODY_OUT_TS, ", out TS"));
 			sb_chr(&b, out);
 			sb_chr(&b, '\n');
-			sb_str(&b, !d->sfr_rpt ? TR(SFR_STATE_OFF_TX_NOT_ALLOWED, "Off: transmit not allowed now") :
+			// Off: a scan or dual watch comes first, as the role waits for its end whatever else holds it
+			sb_str(&b, !d->sfr_rpt ? (ui_view()->scan == SCAN_DUAL ? TR(SFR_STATE_OFF_DUAL_WATCH, "Off in dual watch") :
+				ui_view()->scan != SCAN_OFF ? TR(SFR_STATE_OFF_SCANNING, "Off while scanning") :
+				TR(SFR_STATE_OFF_TX_NOT_ALLOWED, "Off: transmit not allowed now")) :
 				d->sfr_cw ? TR(SFR_STATE_SENDING_CW_ID, "Sending its CW ID") :
 				d->sfr_busy ? TR(SFR_STATE_REPEATING, "Repeating a call") : d->sfr_keyed ?
 					TR(SFR_STATE_HANG_TIME, "Hang time") : TR(SFR_STATE_LISTENING, "Listening"));

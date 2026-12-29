@@ -1485,14 +1485,19 @@ msgid "{Can't watch that channel: pick another|Can't watch that channel}"
 msgstr "{无法守候该信道：请另选|无法守候该信道}"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_B_IS_CURRENT"
-msgid "B is the channel you are on: pick another"
-msgstr "B 是你当前信道：请另选"
+msgctxt "DUAL_TOAST_SFR_OFF"
+msgid "{SFR repeater off in dual watch|SFR off in dual watch}"
+msgstr "{双守候时单频中继关闭|双守候时中继关}"
 
 #: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "双守候开"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_B_IS_CURRENT"
+msgid "B is the channel you are on: pick another"
+msgstr "B 是你当前信道：请另选"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_OFF_ON_B"
@@ -3323,6 +3328,16 @@ msgstr "入时隙"
 msgctxt "SFR_BODY_OUT_TS"
 msgid ", out TS"
 msgstr "，出时隙"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_STATE_OFF_DUAL_WATCH"
+msgid "Off in dual watch"
+msgstr "双守候时关闭"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_STATE_OFF_SCANNING"
+msgid "Off while scanning"
+msgstr "扫描时关闭"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_OFF_TX_NOT_ALLOWED"

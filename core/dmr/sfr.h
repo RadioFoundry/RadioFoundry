@@ -60,6 +60,8 @@ typedef enum
 //                               bits 7-6 hang (index of sfrHangMs())
 //   sfr byte B (was _UNUSED_2): bit 7 outbound color code set, bits 3-0 that color code (else the channel's)
 #define SFR_CHANNEL_FLAG1_ENABLED	0x02
+#define SFR_CHANNEL_A_ROLE			0x07
+#define SFR_CHANNEL_A_INBOUND_TS2	0x20
 
 typedef struct
 {
@@ -93,6 +95,14 @@ bool        sfrInboundSyncAccepted(const sfrConfig_t *cfg, uint8_t sync);
 const char *sfrRoleName(uint8_t role);
 
 // Inline: the UI asks too, without linking the SFR engine
+// The role stored in a channel's bytes (SFR_ROLE_OFF: none, or not a value this firmware wrote)
+static inline uint8_t sfrChannelRole(uint8_t flag1, uint8_t byteA)
+{
+	uint8_t role = ((flag1 & SFR_CHANNEL_FLAG1_ENABLED) != 0) ? (byteA & SFR_CHANNEL_A_ROLE) : SFR_ROLE_OFF;
+
+	return (role < SFR_ROLE_NUM_STORED) ? role : SFR_ROLE_OFF;
+}
+
 static inline bool sfrRoleIsRepeater(uint8_t role)
 {
 	return (role == SFR_ROLE_RPT_STANDARD) || (role == SFR_ROLE_RPT_MOTOROLA) || (role == SFR_ROLE_HOTSPOT);

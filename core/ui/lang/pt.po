@@ -1483,14 +1483,19 @@ msgid "{Can't watch that channel: pick another|Can't watch that channel}"
 msgstr "{Não dá para escutar esse canal: escolha outro|Não dá para escutar esse canal}"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_B_IS_CURRENT"
-msgid "B is the channel you are on: pick another"
-msgstr "B é o canal atual: escolha outro"
+msgctxt "DUAL_TOAST_SFR_OFF"
+msgid "{SFR repeater off in dual watch|SFR off in dual watch}"
+msgstr "{Repetidora SFR off na escuta dupla|SFR off na escuta dupla}"
 
 #: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "Escuta dupla ligada"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_B_IS_CURRENT"
+msgid "B is the channel you are on: pick another"
+msgstr "B é o canal atual: escolha outro"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_OFF_ON_B"
@@ -3321,6 +3326,16 @@ msgstr "Entra TS"
 msgctxt "SFR_BODY_OUT_TS"
 msgid ", out TS"
 msgstr ", sai TS"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_STATE_OFF_DUAL_WATCH"
+msgid "Off in dual watch"
+msgstr "Desligada na escuta dupla"
+
+#: core/ui/ui_menus.c
+msgctxt "SFR_STATE_OFF_SCANNING"
+msgid "Off while scanning"
+msgstr "Desligada na varredura"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_OFF_TX_NOT_ALLOWED"

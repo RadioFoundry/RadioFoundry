@@ -8545,6 +8545,26 @@ static void test_sfr_roles(void)
 	run(50);
 	CHECK(sm.view.scan == 0 && sm.view.zone_pos == 3 && sm.sfr_rpt && sm.dmr_keyed);
 
+	// Dual watch, a kind of scan: a call heard on the channel isn't repeated, and the role is back once it ends (#2437)
+	const radio_dual_ref_t pair[2] = { { .zone = sm.view.zone_index, .pos = 3 }, { .zone = sm.view.zone_index, .pos = 0 } };
+	radio_req_dual(pair, 0);
+	run(50);
+	for (int i = 0; i < 400 && sm.view.zone_pos != 3; i++) {
+		run(5);
+	}
+	CHECK(sm.view.scan == SCAN_DUAL && sm.view.zone_pos == 3 && !sm.sfr_rpt && sm.sfr_denied && !sm.dmr_keyed);
+	CHECK(sm.view.dmr.sfr_role == SFR_ROLE_RPT_STANDARD);	// the screens say why it is off
+	air0 = sim.air_count;
+	for (int h = 0; h < 6; h++) {
+		burst_lc(lc, 2, false);
+		run(60);
+	}
+	CHECK(sim.air_count == air0);
+	run(3000);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	run(50);
+	CHECK(sm.view.scan == 0 && sm.view.zone_pos == 3 && sm.sfr_rpt && sm.dmr_keyed);
+
 	// The board won't key: an ordinary channel, not a repeater that can't send
 	tx_fail = true;
 	reload_channel();

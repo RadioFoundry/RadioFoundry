@@ -1014,6 +1014,34 @@ static const flow_t flows[] = {
 	{ "15 VFO SFR user: no timeslot change", "ok 4 up ok quick 4 back dlsfr:1", "quick 2",
 	  "toast=The_SFR_role_sets_the_timeslot ts=1 temporary=0", 2, false },
 #endif
+#if CONFIG_SFR
+	{ "15 SFR repeater channel", "chsfr:0,3 up down", "ok 6 5", "screen=info shows=In_TS1 shows=Listening", 3, false },
+#if CONFIG_SCAN
+	{ "15 SFR repeater: off in a scan", "chsfr:0,3 up down scankey", "ok 6 5",
+	  "screen=info shows=Off_while_scanning hides=not_allowed", 3, false },
+#endif
+#if CONFIG_DUAL_WATCH
+	// Dual watch runs on the scan engine, so a repeater stops: said at the start, for A and for B, and on its page
+	{ "15 SFR repeater: dual watch says it is off", "chsfr:0,3 up down", "quick 7",
+	  "dual=1 toast=SFR_repeater_off_in_dual_watch", 2, false },
+	{ "15 SFR repeater as B: dual watch says it is off", "chsfr:4,3", "quick 7",
+	  "dual=1 bpos=4 toast=SFR_repeater_off_in_dual_watch", 2, false },
+	{ "15 SFR repeater: picked as B during dual watch", "chsfr:5,3 quick 7", "ctx 3 5 ok",
+	  "dual=1 bpos=5 toast=SFR_repeater_off_in_dual_watch", 4, false },
+	{ "15 SFR repeater: Up to it during dual watch", "chsfr:5,3 quick 7", "up", "dual=1 pos=5 toast=SFR_repeater_off_in_dual_watch", 1, false },
+	{ "15 SFR user: dual watch says nothing of it", "chsfr:0,1 up down", "quick 7", "dual=1 toast=Dual_watch_on", 2, false },
+	{ "15 SFR repeater page in dual watch", "chsfr:0,3 up down quick 7 tune:a", "ok 6 5",
+	  "screen=info shows=Repeater shows=Off_in_dual_watch hides=not_allowed", 3, false },
+	{ "15 SFR repeater page, receiver on B", "chsfr:0,35 up down quick 7 tune:b", "ok 6 5",
+	  "screen=info shows=In_TS2 shows=Off_in_dual_watch hides=no_SFR_role", 3, false },
+	{ "15 SFR page of an ordinary A, receiver on a repeater B", "chsfr:4,3 quick 7 tune:b", "ok 6 5",
+	  "screen=info shows=channel_has_no_SFR hides=Off_", 3, false },
+	{ "15 SFR repeater page after dual watch", "chsfr:0,3 up down quick 7 quick 7", "ok 6 5",
+	  "screen=info shows=Listening", 3, false },
+	{ "15 SFR user in dual watch, receiver on B: no timeslot change", "chsfr:0,1 up down quick 7 tune:b", "quick 2",
+	  "toast=The_SFR_role_sets_the_timeslot temporary=0", 2, false },
+#endif
+#endif
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
 	// The VFO's TX freq tile (5 on FM, 6 on DMR, where a channel has Monitor / Privacy): Up / Down walk the band's
