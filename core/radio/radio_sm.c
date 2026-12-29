@@ -6381,6 +6381,19 @@ static bool roam_zone_flag(const radio_sm_t *sm, uint16_t zi)
 	return zi < SETTINGS_ROAM_ZONE_BYTES * 8u && (sm->roam_zones[zi / 8u] & (1u << (zi % 8u))) != 0;
 }
 
+// The screens' zone is a roaming zone. In dual watch theirs is the selected channel's: the receiver's own changes with
+// every look at the other channel
+static bool roam_zone_shown(const radio_sm_t *sm)
+{
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (dual_running(sm)) {
+		const radio_dual_ref_t *r = &sm->dual[sm->dual_sel];
+		return !r->vfo && sm->have_channels && roam_zone_flag(sm, r->zone);
+	}
+#endif
+	return !sm->view.vfo && sm->have_channels && roam_zone_flag(sm, sm->view.zone_index);
+}
+
 static void roam_cfg_of(const radio_settings_t *s, roam_cfg_t *c)
 {
 	c->rssi_dbm = s->roam_rssi_dbm;
@@ -6418,7 +6431,7 @@ static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
 	radio_roam_detail_t *d = &radio_roamd;
 	bool on = r->state != ROAM_OFF;
 	int16_t avg = on ? roam_signal(r, now_ms) : 0;
-	bool zone_on = !sm->view.vfo && sm->have_channels && roam_zone_flag(sm, sm->view.zone_index);
+	bool zone_on = roam_zone_shown(sm);
 	bool weak = avg != 0 && avg < sm->set.roam_rssi_dbm;
 	uint8_t sites = on ? r->count : 0;
 	uint8_t visit = roam_searching(r) ? r->visit : 0xFF;
@@ -9955,7 +9968,7 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_DMR_FOCUS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
 	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
 	[RREQ_RETUNE] = RQ_KEEP_APRS,
-	[RREQ_ROAM] = RQ_KEEP_ROAM,
+	[RREQ_ROAM] = RQ_KEEP_ROAM | RQ_SELECTED,
 	[RREQ_CH_STEP] = RQ_RETUNES,
 	[RREQ_ZONE_POS] = RQ_RETUNES,
 	[RREQ_ZONE] = RQ_RETUNES,

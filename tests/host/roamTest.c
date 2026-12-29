@@ -771,14 +771,15 @@ bool codeplug_channel(uint16_t n, channel_t *out)
 	*out = chans[n];
 	return true;
 }
-uint16_t codeplug_zone_count(void) { return 1; }
+static zone_t zone2;	// a second zone (test_dual_watch_two_zones); count 0: there is none
+uint16_t codeplug_zone_count(void) { return zone2.count != 0 ? 2 : 1; }
 bool codeplug_zones_stored(void) { return true; }
 bool codeplug_zone(uint16_t i, zone_t *out)
 {
-	if (i != 0) {
+	if (i >= codeplug_zone_count()) {
 		return false;
 	}
-	*out = zone;
+	*out = i == 0 ? zone : zone2;
 	return true;
 }
 static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "World", 91, CONTACT_GROUP, 0 } };
@@ -851,6 +852,7 @@ static void setup_codeplug(void)
 	add(5, "Other TG", 440500000, 432900000, RADIO_MODE_DMR, 2);
 	add(6, "Simplex", 438000000, 438000000, RADIO_MODE_DMR, 1);
 	add(7, "FM", 146520000, 146520000, RADIO_MODE_FM, 0);
+	memset(&zone2, 0, sizeof(zone2));
 	memset(&zone, 0, sizeof(zone));
 	strcpy(zone.name, "Roam");
 	zone.count = 7;
@@ -1479,6 +1481,53 @@ static void test_rc_survey_ptt_and_traffic(void)
 	CHECK(sm.roam.state == ROAM_WATCH && RD->cuts == cuts + 1 && on_ch() == 1);
 }
 
+// Dual watch with A and B in two zones: the roaming switch is the selected channel's zone's, wherever the receiver is
+static void test_dual_watch_two_zones(void)
+{
+	settings_t s;
+	start(false);
+	strcpy(zone2.name, "Other");
+	zone2.count = 2;
+	zone2.channels[0] = 2;
+	zone2.channels[1] = 3;
+	radio_dual_ref_t a = { false, 0, A }, b = { false, 1, 0 };
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+	run(50);
+	CHECK(sm.scan.kind == SCAN_DUAL && sm.dual_sel == 0);
+	// Asked for while the receiver is on the other channel: the selected one's zone gets it
+	for (uint32_t t = 0; t < 5000 && sm.view.zone_index != 1; t += 5) {
+		run(5);
+	}
+	CHECK(sm.view.zone_index == 1);
+	req(RREQ_ROAM, RROAM_ZONE_TOGGLE);
+	run(5);
+	settings_read(&s);
+	CHECK((s.roam_zones[0] & 3) == 1);
+	// The receiver goes back and forth; the switch the screens show stays on
+	uint32_t off = 0, other = 0;
+	for (uint32_t t = 0; t < 5000; t += 5) {
+		run(5);
+		off += !RV->zone_on;
+		other += sm.view.zone_index == 1;
+	}
+	CHECK(other > 0 && off == 0);
+	// B selected: its zone isn't a roaming zone, and stays shown so
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, false), radio_dual_arg(&b, true));
+	run(50);
+	uint32_t on = 0;
+	for (uint32_t t = 0; t < 5000; t += 5) {
+		run(5);
+		on += RV->zone_on;
+	}
+	CHECK(sm.dual_sel == 1 && on == 0);
+	// The watch off with A selected: its site list is there and the radio roams
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+	run(50);
+	req2(RREQ_DUAL, 0, 0);
+	run(500);
+	CHECK(sm.scan.kind != SCAN_DUAL && on_ch() == 1 && RV->zone_on && RV->state == ROAM_WATCH && RV->sites == 4);
+}
+
 int main(void)
 {
 	test_engine_basics();
@@ -1502,6 +1551,7 @@ int main(void)
 	test_wake_probe();
 	test_lock_and_roam_now();
 	test_scan_blocks();
+	test_dual_watch_two_zones();
 	test_rc_defaults_and_store();
 	test_rc_survey();
 	test_rc_survey_ptt_and_traffic();
