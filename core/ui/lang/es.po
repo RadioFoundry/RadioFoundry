@@ -5748,9 +5748,9 @@ msgid "Ask to add your ID"
 msgstr "Pide que añadan tu ID"
 
 #: core/ui/ui_screens.c
-msgctxt "DENY_FIX_CALL_LATER"
-msgid "Try the call later"
-msgstr "Llame más tarde"
+msgctxt "DENY_FIX_TRY_LATER"
+msgid "Try again later"
+msgstr "Reintenta más tarde"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE"

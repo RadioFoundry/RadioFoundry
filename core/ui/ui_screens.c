@@ -1599,7 +1599,7 @@ static const char *deny_action(const radio_view_t *v)
 			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps, nor a retry
 #if CONFIG_DMR_TRUNK
 		if (trunk_why(v) >= RADIO_TRUNK_WHY_CALLED_BUSY && trunk_why(v) <= RADIO_TRUNK_WHY_UNANSWERED)
-			return TR(DENY_FIX_CALL_LATER, "Try the call later");	// Tier III answers only
+			return TR(DENY_FIX_TRY_LATER, "Try again later");	// Tier III answers only
 #endif
 		return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 #endif
