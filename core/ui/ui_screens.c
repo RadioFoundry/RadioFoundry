@@ -1597,8 +1597,10 @@ static const char *deny_action(const radio_view_t *v)
 			return TR(DENY_FIX_ASK_TO_ADD_ID, "Ask to add your ID");	// the system doesn't know it
 		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_KIND || trunk_why(v) == RADIO_TRUNK_WHY_BLOCKED)
 			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps, nor a retry
+#if CONFIG_DMR_TRUNK
 		if (trunk_why(v) >= RADIO_TRUNK_WHY_CALLED_BUSY && trunk_why(v) <= RADIO_TRUNK_WHY_UNANSWERED)
-			return TR(DENY_FIX_CALL_LATER, "Try the call later");
+			return TR(DENY_FIX_CALL_LATER, "Try the call later");	// Tier III answers only
+#endif
 		return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 #endif
 	default: return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
