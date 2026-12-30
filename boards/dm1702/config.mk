@@ -17,9 +17,11 @@ CONFIG_APRS_IGATE ?= n
 
 # tools/ci.sh's maximal configuration: link-time optimization, and left out: PPP stands in for the
 # USB network adapter on UART-only radios (docs/spec/ppp.md) and this one has the adapter; the four switches off by
-# default (above); French and Chinese, so that the maximal build keeps satellite tracking and still fits the app region
+# default (above); French, Italian, Portuguese and Chinese, and smooth text with the larger text that needs it, so that
+# the maximal build keeps satellite tracking and still fits the app region (with Italian and smooth text in, about
+# 1 KB was left)
 MAXIMAL_VARS := LTO=1
-MAXIMAL_SKIP := NET_PPP APRS_IGATE SNMP NET_RIGCTL HOTSPOT_SPLIT LANG_FR LANG_ZH LANG_DEFAULT_ZH
+MAXIMAL_SKIP := NET_PPP APRS_IGATE SNMP NET_RIGCTL HOTSPOT_SPLIT LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH FONT_AA
 
 # What the hardware can't do
 BOARD_UNSUPPORTED += FONT_XL	# the 160 px panel is too small for the large font (it is for 240 px and wider)
