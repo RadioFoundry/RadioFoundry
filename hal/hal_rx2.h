@@ -41,10 +41,18 @@ typedef struct {
 	// active is a carrier there, and the core moves the main receiver to it to decode, while the selected channel is
 	// quiet (docs/spec/radio-features.md 2.1)
 	bool sense;
+	bool sending;		// voice(): on the air now
 	int16_t rssi_dbm;
 	uint8_t noise;
 	uint32_t src, dst;	// DMR: the call's source and destination IDs
 } rx2_status_t;
+
+// What voice() sends: FM on tx_hz, at a power level of hal_radio_t.tx
+typedef struct {
+	uint32_t tx_hz;
+	uint8_t bw;		// radio_bw_t
+	uint8_t power;
+} rx2_voice_t;
 
 typedef struct {
 	// Receive with these settings. False: it can't now (not up, out of band); the core falls back to alternating
@@ -61,10 +69,17 @@ typedef struct {
 	// next key-up it goes on receiving through the main side's DMR transmissions: on their band between their
 	// bursts, on another band all along. False: not now. Off: as before
 	bool (*duplex)(bool on);
-	// Optional, NULL where it can't: crossband repeat. On: from the next FM transmission it goes on receiving while the
-	// main side transmits, its status stays live, and its audio is what goes out instead of the microphone's, silent
-	// while its squelch is shut. False: not now. Off: the microphone again, from the next transmission
+	// Optional, NULL where it can't: crossband repeat. On, with this receiver on an FM channel: from the next
+	// transmission it goes on receiving while the main side transmits, its status stays live, and its audio is what goes
+	// out instead of the microphone's, silent while its squelch is shut. In FM, and in DMR where voice is not NULL.
+	// False: not now. Off: the microphone again, from the next transmission
 	bool (*relay)(bool on);
+	// Optional, NULL where it can't: crossband repeat from DMR to FM. With this receiver and the main one on the same DMR
+	// channel, as after a look (rx2_status_t.sense): the transmitter sends FM with the voice of the calls decoded there,
+	// and reception goes on. hal_radio_t doesn't know of it: the core has made its transmit checks and keeps the
+	// time-out. It ends with voice(NULL), and by itself (rx2_status_t.sending) when the main receiver goes elsewhere or
+	// the main side transmits. False: not now, nothing sent
+	bool (*voice)(const rx2_voice_t *t);
 	// Optional, NULL where there is no route: the second SoC's update path (docs/spec/rx2-link.md 4). Send it RX2_STUB,
 	// so it restarts into its BL2's long window, then copy bytes between the PC cable's UART and the link both
 	// ways, with the transmitter off and the watchdog fed. It ends 10 s after the host's last byte (90 s if none came;

@@ -361,6 +361,7 @@ static void pane_fill(uint8_t i)
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
 	p->simplex = ui_tmp_ch.tx_hz == ui_tmp_ch.rx_hz;
+	p->tx_tone = ui_tmp_ch.tx_tone.type != TONE_NONE;
 	p->cc = ui_tmp_ch.color_code & 0x0Fu;
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
@@ -1460,7 +1461,7 @@ static const char *xband_word(uint8_t mode)
 }
 
 // Off, on, tones only, off. It needs a channel on each side of 300 MHz, both FM, or two DMR ones in direct mode with one color
-// code, on any two frequencies (radio_sm.c xband_can, xband_dmr_pair). DMR has no tones
+// code, on any two frequencies, or one of each (radio_sm.c xband_kind, xband_dmr_pair, xband_mixed_pair). DMR has no tones
 static void xband_next(void)
 {
 	const ui_dual_pane_t *p = dual()->pane;
@@ -1469,6 +1470,10 @@ static void xband_next(void)
 	bool apart = p[0].rx_hz >= p[1].rx_hz + 12500u || p[1].rx_hz >= p[0].rx_hz + 12500u;
 	bool dmr = ui_svc_xband_dmr() && p[0].mode == RADIO_MODE_DMR && p[1].mode == RADIO_MODE_DMR;
 
+	bool one_dmr = ui_svc_xband_mixed() && ((p[0].mode == RADIO_MODE_DMR && p[1].mode == RADIO_MODE_FM) ||
+						(p[0].mode == RADIO_MODE_FM && p[1].mode == RADIO_MODE_DMR));
+	const ui_dual_pane_t *d = &p[p[1].mode == RADIO_MODE_DMR], *f = &p[p[1].mode != RADIO_MODE_DMR];	// one_dmr: which is which
+
 	if (dmr && mode == RADIO_XBAND_TONES) {
 		mode = RADIO_XBAND_OFF;
 	}
@@ -1476,7 +1481,11 @@ static void xband_next(void)
 		ui_toast(TR(DUAL_TOAST_XBAND_DMR_NEEDS, "DMR: needs two frequencies, no offset, one color code"));
 		return;
 	}
-	if (mode != RADIO_XBAND_OFF && !dmr && (p[0].mode != RADIO_MODE_FM || p[1].mode != RADIO_MODE_FM || !bands)) {
+	if (mode != RADIO_XBAND_OFF && one_dmr && !(bands && d->simplex && !f->tx_tone)) {
+		ui_toast(TR(DUAL_TOAST_XBAND_MIXED_NEEDS, "FM and DMR: two bands, no DMR offset, no FM TX tone"));
+		return;
+	}
+	if (mode != RADIO_XBAND_OFF && !dmr && !one_dmr && (p[0].mode != RADIO_MODE_FM || p[1].mode != RADIO_MODE_FM || !bands)) {
 		ui_toast(TR(DUAL_TOAST_XBAND_NEEDS, "Needs A and B in FM on two bands"));
 		return;
 	}

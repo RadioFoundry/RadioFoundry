@@ -137,6 +137,8 @@ static struct {
 	uint32_t tx_sent;	// frames sent since
 	bool audio_tx;		// codec_tx went: codec_rx is due at the return to receive
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
+	const sct_codec_write_t *route;	// sct_dmr_codec_route: sent again after a start
+	uint8_t route_n;
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
 	bool lc_hdr;		// a voice LC header went ahead of the call: the modulator takes the MCU's frames behind one
 	bool lc_own;		// ... the frame out is one the driver added: no burst of the stack's
@@ -618,6 +620,12 @@ static void audio_tx(void)
 	for (uint8_t i = 0; i < (s.port->codec_tx_count != 0 ? s.port->codec_tx_count : 1); i++)
 		codec_write(&s.port->codec_tx[i]);
 	s.audio_tx = true;
+}
+
+static void route_send(const sct_codec_write_t *w, uint8_t n)
+{
+	for (uint8_t i = 0; i < n; i++)
+		codec_write(&w[i]);
 }
 
 static void audio_rx(void)
@@ -2918,6 +2926,8 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 		codec_write(&s.port->codec_start[i]);
 	if (s.running && REPEAT)
 		repeat_codec(true);
+	if (s.running && s.route != NULL)
+		route_send(s.route, s.route_n);	// the chip may come from a reset, which took it off
 	// The tx_fields once now as well: the first transmission after the chip's boot whose own came first went out
 	// 0.65 ms late on the repeater's slot grid, every later one on time (modem-sct.md 5)
 	if (s.running)
@@ -3494,6 +3504,20 @@ static bool raw_rx_begin(void)
 		ok = send(&p);
 	}
 	return ok;
+}
+
+void sct_dmr_codec_route(const sct_codec_write_t *undo, const sct_codec_write_t *w, uint8_t n)
+{
+	lock();
+	if (s.port != NULL) {
+		if (undo != NULL)
+			route_send(undo, n);
+		if (w != NULL)
+			route_send(w, n);
+		s.route = w;
+		s.route_n = n;
+	}
+	unlock();
 }
 
 bool sct_dmr_raw_rx(bool on, uint8_t ready)

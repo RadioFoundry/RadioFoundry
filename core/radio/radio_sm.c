@@ -71,6 +71,8 @@
 #include "dmr/sfr.h"			// the SFR bytes the VFO keeps in every build (vfo_sfr_set)
 // Crossband repeat of DMR: the repeater's runner on two frequencies, for a modem that receives while it sends
 #define XBAND_DMR	(CONFIG_CROSSBAND && CONFIG_SFR && RFOUNDRY_PACKET_MODEM)
+// ... and between an FM and a DMR one, on a board whose second receiver can (hal_rx2_t.voice)
+#define XBAND_MIXED	(CONFIG_CROSSBAND && CONFIG_DMR && RFOUNDRY_PACKET_MODEM)
 #if CONFIG_HOTSPOT
 #include "radio/radio_hotspot.h"	// the CW ID handover
 #endif
@@ -976,6 +978,9 @@ static void outputs(radio_sm_t *sm)
 	}
 #endif
 	bool red = tx;
+#if XBAND_MIXED && CONFIG_DUAL_WATCH
+	red = red || sm->xb_voice;	// a DMR call going out in FM: orange with the call's green
+#endif
 	if (bcast) {
 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
 	}
@@ -1814,9 +1819,8 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 	return !sm->hotspot && key_tx_host(sm, hz, bw, power, tone);
 }
 
-static uint8_t tx_check(const radio_sm_t *sm)
+static uint8_t tx_check_channel(const radio_sm_t *sm, const channel_t *ch)
 {
-	const channel_t *ch = &sm->view.ch;
 	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
 	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
 	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(ch->tx_hz))) {
@@ -1881,10 +1885,15 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (sm->batt.level == BATT_CRITICAL) {
 		return TXDENY_BATTERY;
 	}
-	if (bcl_busy(sm)) {
-		return TXDENY_BUSY;
-	}
 	return TXDENY_NONE;
+}
+
+// The tuned channel
+static uint8_t tx_check(const radio_sm_t *sm)
+{
+	uint8_t reason = tx_check_channel(sm, &sm->view.ch);
+
+	return reason == TXDENY_NONE && bcl_busy(sm) ? TXDENY_BUSY : reason;
 }
 
 // The power level has no drive at hz while another level has one, so another level would transmit
@@ -5523,6 +5532,7 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 	t->rx_hz = ch.rx_hz;
 #if CONFIG_CROSSBAND
 	sm->rx2_simplex = ch.tx_hz == ch.rx_hz;
+	sm->rx2_tone_out = ch.tx_tone.type != TONE_NONE;
 #endif
 	t->mode = ch.mode;
 	t->bw = (uint8_t)mode_bw(ch.mode, ch.bw);
@@ -5737,6 +5747,11 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 #if XBAND_DMR
 		if (sm->xb_dmr) {
 			sfr_rpt_end(sm);	// off the air before its receiver goes; xband_service sees to the rest
+		}
+#endif
+#if XBAND_MIXED
+		if (sm->xb_voice) {
+			board.rx2->voice(NULL);
 		}
 #endif
 		rx2_release(sm);
@@ -10178,7 +10193,8 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 
 #if CONFIG_CROSSBAND
 // --- Crossband repeat (xband.h decides) ---
-// It needs dual watch with both receivers on, and both channels FM, one on each side of 300 MHz, or both DMR. An FM relay is a PTT
+// It needs dual watch with both receivers on, and both channels FM, one on each side of 300 MHz, or both DMR, or one of each
+// (below). An FM relay is a PTT
 // on the selected channel, with all of its checks and its time-out, fed by the second receiver (hal_rx2_t.relay). A DMR
 // one is the single frequency repeater's runner between the two channels (sfr_run, hal_rx2_t.duplex). What the selected
 // channel hears is relayed after the two swap: the selection moves to the channel that transmits, and stays.
@@ -10210,7 +10226,13 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 // On one band the bursts take turns (hal_rx2_t.duplex), so the two may be as close as two channels are. A strong station is
 // then heard on the other channel as well: of two carriers one this much weaker is no call of its own
 #define XBAND_DMR_APART_HZ	12500u
+#define XBAND_CALL_HANG_MS	100u	// a call the stack has ended: it rides out a flutter itself
 #define XBAND_DMR_GHOST_DB	15
+
+// What the two channels are (radio_sm_t.xb_kind)
+enum { XB_NONE, XB_FM, XB_DMR, XB_MIXED_A, XB_MIXED_B };	// mixed: which one is FM
+#define XB_IS_MIXED(k)	((k) == XB_MIXED_A || (k) == XB_MIXED_B)
+#define XB_NO_HOME		2u
 
 static bool xband_split(uint32_t a_hz, uint32_t b_hz) { return (a_hz < XBAND_SPLIT_HZ) != (b_hz < XBAND_SPLIT_HZ); }
 
@@ -10331,6 +10353,149 @@ static void xband_dmr_heard(radio_sm_t *sm, const radio_status_t *main_st, const
 }
 #endif
 
+#if XBAND_MIXED
+// --- FM on one channel, DMR on the other: on two bands, the DMR one in direct mode, the FM one with no TX tone (nothing
+// makes one on this way out). FM to DMR is a PTT on the DMR channel with the second receiver's audio (hal_rx2_t.relay). DMR to FM
+// is dual watch's look at the DMR channel (rx2_sense), with what the main receiver decodes there sent in FM meanwhile
+// (hal_rx2_t.voice). That needs the FM channel selected and the second receiver on the DMR one: a call that comes the
+// other way round only swaps them, and is taken from the look then. After each relay the selection is the user's again ---
+static bool xband_mixed_can(void)
+{
+	return board.rx2->voice != NULL && board_modem_voice();
+}
+
+// The tuned channel, selected, and the second receiver's
+static bool xband_mixed_pair(const radio_sm_t *sm)
+{
+	const channel_t *ch = &sm->view.ch;
+	bool dmr = ch->mode == RADIO_MODE_DMR;
+	uint32_t dmr_hz = dmr ? ch->rx_hz : sm->rx2_hz;
+	bool simplex = dmr ? ch->tx_hz == ch->rx_hz : sm->rx2_simplex;
+	bool tone = dmr ? sm->rx2_tone_out : ch->tx_tone.type != TONE_NONE;
+
+	return xband_mixed_can() && (dmr || ch->mode == RADIO_MODE_FM) && dmr != sm->rx2_dmr && simplex && !tone && !sm->dmr_killed &&
+	       xband_split(ch->rx_hz, sm->rx2_hz) && (dmr || !xband_split(ch->tx_hz, ch->rx_hz)) && dmr_hz != 0;
+}
+
+// A DMR call that may go out in FM: a group call, and nothing that was encrypted
+static bool xband_mixed_call(const radio_sm_t *sm)
+{
+	const radio_dmr_view_t *d = &sm->view.dmr;
+
+	return sm->view.ch.mode == RADIO_MODE_DMR && sm->view.state == RS_RX && d->state == RDMR_RX && d->call.group &&
+	       !d->call.encrypted;
+}
+
+static bool xband_voice_begin(radio_sm_t *sm)
+{
+	const channel_t *fm = &sm->xb_fm;
+	const rx2_voice_t t = { .tx_hz = fm->tx_hz, .bw = (uint8_t)mode_bw(fm->mode, fm->bw), .power = sm->xb_fm_power };
+
+	if (fm->mode != RADIO_MODE_FM || tx_check_channel(sm, fm) != TXDENY_NONE ||
+	    !board.rx2->voice(&t)) {
+		return false;
+	}
+	sm->xb_voice = sm->xb_keyed = true;
+	outputs(sm);
+	return true;
+}
+
+static void xband_voice_end(radio_sm_t *sm, uint32_t now_ms)
+{
+	board.rx2->voice(NULL);
+	sm->xb_voice = false;
+	if (dual_running(sm) && !dual_here(sm, sm->dual_sel)) {	// not the wait after a call: the FM channel is deaf meanwhile
+		end_reception(sm, now_ms);
+		if (dual_tune(sm, sm->dual_sel, now_ms)) {
+			scan_tuned(&sm->scan, now_ms);
+		}
+		sm->rx2_look = false;
+		sm->rx2_relook = true;
+	}
+	outputs(sm);
+}
+
+// The selection as the user left it. False: nothing to do
+static bool xband_home(radio_sm_t *sm, uint32_t now_ms)
+{
+	const radio_dual_ref_t ref[2] = { sm->dual[0], sm->dual[1] };
+	uint8_t home = sm->xb_home;
+
+	sm->xb_home = XB_NO_HOME;
+	if (home > 1 || home == sm->dual_sel || !dual_running(sm)) {
+		return false;
+	}
+	dual_start(sm, ref, home, now_ms);
+	return true;
+}
+
+// Between relays: the user's selection back, and the receivers swapped for a DMR call the main one hears. True: retuned
+static bool xband_mixed_idle(radio_sm_t *sm, uint32_t now_ms)
+{
+	const radio_dual_ref_t ref[2] = { sm->dual[0], sm->dual[1] };
+
+	if (sm->dual_at != sm->dual_sel) {
+		return false;
+	}
+	if (sm->view.ch.mode == RADIO_MODE_FM) {
+		sm->xb_fm = sm->view.ch;
+		sm->xb_fm_power = sm->view.power;
+	} else if (xband_mixed_call(sm)) {
+		if (sm->xb_home == XB_NO_HOME) {
+			sm->xb_home = sm->dual_sel;
+		}
+		dual_start(sm, ref, (uint8_t)!sm->dual_sel, now_ms);
+		return true;
+	}
+	if (sm->xb_home != XB_NO_HOME && sm->view.state == RS_IDLE && !sm->xb.settling && !sm->rx2_look) {
+		rx2_status_t st;
+
+		board.rx2->status(&st);
+		return !st.active && xband_home(sm, now_ms);	// not from under a call there
+	}
+	return false;
+}
+
+static void xband_mixed_heard(const radio_sm_t *sm, const rx2_status_t *other, uint8_t fm, bool heard[2], bool strong[2])
+{
+	bool any = sm->xb_on != RADIO_XBAND_TONES;	// a DMR channel has none to go by
+	bool look = sm->dual_at != sm->dual_sel;
+
+	heard[!fm] = look && xband_mixed_call(sm);
+	strong[!fm] = true;
+	if (sm->dual_sel == fm) {
+		heard[fm] = !look && sm->view.state == RS_RX && (any || sm->view.ch.rx_tone.type != TONE_NONE);
+	} else {
+		heard[fm] = other->active && (any || sm->rx2_toned);
+	}
+}
+#endif
+
+// What the two channels are now. Away from the selected one, on a look at a DMR call, a mixed pair stays what it was
+static uint8_t xband_kind(const radio_sm_t *sm)
+{
+	const channel_t *ch = &sm->view.ch;
+
+	if (sm->xb_keyed) {
+		return sm->xb_kind;
+	}
+	if (sm->dual_at != sm->dual_sel) {
+		return XB_IS_MIXED(sm->xb_kind) ? sm->xb_kind : XB_NONE;
+	}
+#if XBAND_DMR
+	if (xband_dmr_pair(sm)) {
+		return XB_DMR;
+	}
+#endif
+#if XBAND_MIXED
+	if (xband_mixed_pair(sm)) {
+		return (sm->dual_sel == 0) == (ch->mode == RADIO_MODE_FM) ? XB_MIXED_A : XB_MIXED_B;
+	}
+#endif
+	return ch->mode == RADIO_MODE_FM && !sm->rx2_dmr && xband_split(ch->rx_hz, sm->rx2_hz) && !xband_split(ch->tx_hz, ch->rx_hz) ?
+		XB_FM : XB_NONE;
+}
+
 // The relay lets go of PTT. now: off the air at once, no sub-audio tail (the operator keys next, or it was stopped)
 static void xband_unkey(radio_sm_t *sm, bool now, uint32_t now_ms)
 {
@@ -10344,9 +10509,25 @@ static void xband_unkey(radio_sm_t *sm, bool now, uint32_t now_ms)
 		return;
 	}
 #endif
+#if XBAND_MIXED
+	if (sm->xb_voice) {
+		xband_voice_end(sm, now_ms);
+		return;
+	}
+#endif
 	ptt_release(sm, false, now_ms);
 	if (now && sm->view.state == RS_TX) {
-		fm_tx_end(sm, false, now_ms);
+#if XBAND_MIXED
+		if (sm->view.ch.mode == RADIO_MODE_DMR) {
+			dmr_end_keep(sm, true);		// no terminator: the operator keys next, or it was stopped
+			sm->view.state = RS_IDLE;
+			dmr_begin(sm);
+			outputs(sm);
+		} else
+#endif
+		{
+			fm_tx_end(sm, false, now_ms);
+		}
 	}
 	board.rx2->relay(false);
 }
@@ -10398,6 +10579,11 @@ static void xband_id_start(radio_sm_t *sm, uint8_t side, uint32_t now_ms)
 	}
 	if (side != sm->dual_sel) {
 		const radio_dual_ref_t ref[2] = { sm->dual[0], sm->dual[1] };
+#if XBAND_MIXED
+		if (XB_IS_MIXED(sm->xb_kind) && sm->xb_home == XB_NO_HOME) {
+			sm->xb_home = sm->dual_sel;
+		}
+#endif
 		dual_start(sm, ref, side, now_ms);
 		if (!sm->rx2_on || side != sm->dual_sel) {
 			return;
@@ -10492,24 +10678,39 @@ static bool xband_id_service(radio_sm_t *sm, const bool heard[2], uint32_t now_m
 	return false;
 }
 
-static bool xband_can(const radio_sm_t *sm, const rx2_status_t *st)
+static bool xband_can(const radio_sm_t *sm, const rx2_status_t *st, uint8_t kind)
 {
 #if XBAND_DMR
 	if (sm->xb_dmr) {		// relaying: both receivers are its own
 		return sm->sfr_rpt && dual_running(sm) && st->up && st->tuned && !sm->hotspot;
 	}
-	bool dmr = xband_dmr_pair(sm);
-#else
-	const bool dmr = false;
 #endif
-	return dual_running(sm) && sm->rx2_on && st->up && st->tuned && (dmr || !st->sense) && !sm->hotspot &&
-	       (dmr || sm->view.ch.mode == RADIO_MODE_FM) && !sm->view.monitor && !sm->view.am && !sm->view.bcast &&
-	       sm->dual_at == sm->dual_sel &&
-	       (dmr || (xband_split(sm->view.ch.rx_hz, sm->rx2_hz) && !xband_split(sm->view.ch.tx_hz, sm->view.ch.rx_hz)));
+#if XBAND_MIXED
+	if (sm->xb_voice) {		// ... the main one is on the other channel, and something else may have stopped it
+		return dual_running(sm) && st->up && st->tuned && st->sending && !sm->hotspot && !sm->view.dmr.call.encrypted &&
+		       sm->dual_at != sm->dual_sel && tx_check_channel(sm, &sm->xb_fm) == TXDENY_NONE;
+	}
+#endif
+	return kind != XB_NONE && dual_running(sm) && sm->rx2_on && st->up && st->tuned && (kind != XB_FM || !st->sense) &&
+	       !sm->hotspot && !sm->view.monitor && !sm->view.am && !sm->view.bcast;
 }
 
 static bool xband_key(radio_sm_t *sm, uint32_t now_ms)
 {
+#if XBAND_MIXED
+	bool mixed = XB_IS_MIXED(sm->xb_kind);
+	if (mixed && sm->xb.src != sm->dual_sel && sm->dual_at != sm->dual_sel) {	// the look has the call: out in FM
+		bool sent = xband_voice_begin(sm);
+
+		sm->view.xband_count += sent;
+		return sent;
+	}
+	if (mixed && sm->xb_home == XB_NO_HOME) {
+		sm->xb_home = sm->dual_sel;
+	}
+#else
+	const bool mixed = false;
+#endif
 	if (sm->xb.src == sm->dual_sel) {
 		const radio_dual_ref_t ref[2] = { sm->dual[0], sm->dual[1] };
 		dual_start(sm, ref, (uint8_t)!sm->dual_sel, now_ms);
@@ -10518,10 +10719,11 @@ static bool xband_key(radio_sm_t *sm, uint32_t now_ms)
 		}
 	}
 #if XBAND_DMR
-	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+	if (sm->view.ch.mode == RADIO_MODE_DMR && !mixed) {
 		return xband_dmr_begin(sm, now_ms);
 	}
 #endif
+	(void)mixed;
 	if (!board.rx2->relay(true)) {
 		return false;
 	}
@@ -10543,8 +10745,6 @@ static void xband_service(radio_sm_t *sm, const radio_status_t *main_st, uint32_
 {
 	rx2_status_t st;
 	bool heard[2];
-	const bool dmr = XBAND_DMR && sm->view.ch.mode == RADIO_MODE_DMR;
-
 	if (!sm->xb_on || sm->xb_id != XB_ID_OFF) {
 		return;
 	}
@@ -10563,31 +10763,57 @@ static void xband_service(radio_sm_t *sm, const radio_status_t *main_st, uint32_
 		return;
 	}
 	board.rx2->status(&st);
-	if (!xband_can(sm, &st)) {
+	const uint8_t kind = xband_kind(sm);
+	if (!xband_can(sm, &st, kind)) {
 		(void)xband_stop(&sm->xb);
 		xband_unkey(sm, true, now_ms);
 		xband_publish(sm);
 		return;
 	}
-#if XBAND_DMR
-	if (sm->xb.state != XBAND_OFF && !xband_keyed(&sm->xb) && (sm->xb.cfg.attack_ms == XBAND_DMR_ATTACK_MS) != dmr) {
-		(void)xband_stop(&sm->xb);	// other channels, in the other mode: its times
+	if (sm->xb.state != XBAND_OFF && !xband_keyed(&sm->xb) && sm->xb_kind != kind) {
+		(void)xband_stop(&sm->xb);	// other channels, in another mode: its times
+	}
+	sm->xb_kind = kind;
+	const bool dmr = XBAND_DMR && kind == XB_DMR;
+#if XBAND_MIXED
+	const bool mixed = XB_IS_MIXED(kind);
+	if (mixed && !sm->xb_keyed && xband_mixed_idle(sm, now_ms)) {
+		return;			// retuned: this poll's readings are from before
 	}
 #endif
 	if (sm->xb.state == XBAND_OFF) {
 		uint32_t tot = sm->view.tot_s != 0 && sm->view.tot_s < XBAND_TOT_S ? sm->view.tot_s : XBAND_TOT_S;
-		const xband_cfg_t cfg = {
-			.attack_ms = XBAND_ATTACK_MS, .hang_ms = XBAND_HANG_MS, .settle_ms = XBAND_SETTLE_MS,
-			.attack_weak_ms = XBAND_ATTACK_WEAK_MS, .hang_weak_ms = XBAND_HANG_WEAK_MS, .guard_ms = XBAND_GUARD_MS, .clear_ms = XBAND_CLEAR_MS, .tot_ms = tot * 1000u,
+		static const xband_ch_cfg_t fm_ch = {
+			.attack_ms = XBAND_ATTACK_MS, .hang_ms = XBAND_HANG_MS, .attack_weak_ms = XBAND_ATTACK_WEAK_MS,
+			.hang_weak_ms = XBAND_HANG_WEAK_MS, .guard_ms = XBAND_GUARD_MS, .clear_ms = XBAND_CLEAR_MS,
 		};
-		const xband_cfg_t dcfg = {
-			.attack_ms = XBAND_DMR_ATTACK_MS, .hang_ms = XBAND_DMR_END_MS, .settle_ms = XBAND_DMR_SETTLE_MS,
-			.guard_ms = XBAND_DMR_GUARD_MS, .clear_ms = XBAND_DMR_CLEAR_MS, .tot_ms = tot * 1000u,
-		};
-		(void)xband_start(&sm->xb, dmr ? &dcfg : &cfg, now_ms);
+		xband_cfg_t cfg = { .ch = { fm_ch, fm_ch }, .settle_ms = XBAND_SETTLE_MS, .tot_ms = tot * 1000u };
+#if XBAND_DMR
+		if (dmr) {
+			static const xband_ch_cfg_t dmr_ch = {
+				.attack_ms = XBAND_DMR_ATTACK_MS, .hang_ms = XBAND_DMR_END_MS, .guard_ms = XBAND_DMR_GUARD_MS,
+				.clear_ms = XBAND_DMR_CLEAR_MS,
+			};
+			cfg.ch[0] = cfg.ch[1] = dmr_ch;
+			cfg.settle_ms = XBAND_DMR_SETTLE_MS;
+		}
+#endif
+#if XBAND_MIXED
+		if (mixed) {		// a call the stack has is one: no wait
+			static const xband_ch_cfg_t call_ch = {
+				.hang_ms = XBAND_CALL_HANG_MS, .guard_ms = XBAND_DMR_GUARD_MS, .clear_ms = XBAND_DMR_CLEAR_MS,
+			};
+			cfg.ch[kind == XB_MIXED_A ? 1 : 0] = call_ch;
+		}
+#endif
+		(void)xband_start(&sm->xb, &cfg, now_ms);
 		sm->xb_seen = 0;
 	}
-	if (sm->xb_keyed && !dmr && sm->view.state != RS_TX) {	// something else ended the transmission
+	bool ptt_relay = sm->xb_keyed && !dmr;
+#if XBAND_MIXED
+	ptt_relay = ptt_relay && !sm->xb_voice;
+#endif
+	if (ptt_relay && sm->view.state != RS_TX) {	// something else ended the transmission
 		xband_unkey(sm, true, now_ms);
 		xband_refused(&sm->xb, now_ms);
 		xband_publish(sm);
@@ -10600,6 +10826,13 @@ static void xband_service(radio_sm_t *sm, const radio_status_t *main_st, uint32_
 	bool strong[2];
 	strong[sm->dual_sel] = sm->view.noise < strong_below;
 	strong[!sm->dual_sel] = st.noise < strong_below;
+	bool id_now = true;
+#if XBAND_MIXED
+	id_now = !mixed || sm->xb_keyed || sm->dual_at == sm->dual_sel;	// not from a look
+	if (mixed) {
+		xband_mixed_heard(sm, &st, kind == XB_MIXED_A ? 0 : 1, heard, strong);
+	}
+#endif
 #if XBAND_DMR
 	if (dmr) {			// no tones, and nothing goes out by a weak signal that isn't a call: any carrier will do
 		xband_dmr_heard(sm, main_st, &st, heard, now_ms);
@@ -10616,7 +10849,7 @@ static void xband_service(radio_sm_t *sm, const radio_status_t *main_st, uint32_
 #else
 	(void)main_st;
 #endif
-	if (xband_id_service(sm, heard, now_ms)) {
+	if (id_now && xband_id_service(sm, heard, now_ms)) {
 		xband_publish(sm);
 		return;
 	}
@@ -10643,7 +10876,15 @@ static void xband_request(radio_sm_t *sm, int32_t arg, uint32_t now_ms)
 		xband_id_end(sm, false, now_ms);
 		(void)xband_stop(&sm->xb);
 		xband_unkey(sm, true, now_ms);
+#if XBAND_MIXED
+		if (sm->xb_on && sm->view.state == RS_IDLE) {
+			(void)xband_home(sm, now_ms);
+		}
+#endif
+		sm->xb_kind = XB_NONE;
+		sm->xb_home = XB_NO_HOME;
 	} else if (!sm->xb_on) {
+		sm->xb_home = XB_NO_HOME;
 		sm->view.xband_count = 0;
 		sm->view.xband_ids = 0;
 		memset(sm->xb_cwid, 0, sizeof(sm->xb_cwid));
@@ -10666,6 +10907,11 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		(void)xband_stop(&sm->xb);
 		xband_unkey(sm, true, now_ms);
 	}
+#if XBAND_MIXED
+	if (req->arg != 0 && sm->xb_on && sm->view.state == RS_IDLE && !sm->ptt) {
+		(void)xband_home(sm, now_ms);	// they talk on the channel they selected
+	}
+#endif
 #endif
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
 	if (sm->satellite_arm_active) {
@@ -12020,6 +12266,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	bool held = false;
 #if XBAND_DMR
 	held = sm->xb_dmr;	// both receivers are the relay's
+#endif
+#if XBAND_MIXED
+	held = held || sm->xb_voice;	// the main receiver stays on the call it relays
 #endif
 	if (scan_on(&sm->scan) && !held && !sm->ptt && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED && !sm->hotspot) {
 		uint32_t steps = sm->scan.steps;

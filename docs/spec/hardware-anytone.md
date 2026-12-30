@@ -416,5 +416,27 @@ any DMR transmission. A test build that left chip 0 on throughout repeated a cal
 voice bit right (448 frames). The code here, which switches chip 0, on the air at 1 W: 2 m to 70 cm about 8000 voice
 frames, 8 lost; 70 cm to 2 m 2688 frames in one call of 54 s, 3 lost; a text message each way, whole.
 
-Open: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
+### Crossband repeat between FM and DMR (AT-D578UV with WX4818N chips)
+
+`hal_rx2_t.relay` in DMR and `hal_rx2_t.voice` ([radio-features.md](radio-features.md) 2.3). Side B hears, chip 0 sends on
+the other band, and the baseband's codec (TLV320AIC3204; its registers from TI's datasheet SLOS602E and reference guide SLAA557) joins the two. Register numbers are page/register:
+
+| | FM to DMR | DMR to FM |
+|---|---|---|
+| Baseband hears | side B (shift register bit 0x04 clear), side A with side B's squelch shut: chip 0 is silent while it transmits | side B, as for any call there |
+| Codec | left amplifier from the microphone (IN1L, 1/52 = 0x80, 1/54 = 0x80) to the receiver: IN2L against IN2R, 1/52 = 1/54 = 0x20. The encoder takes the left input | right DAC on the left channel's data (0/63 = 0xDA for 0xD6), which has the decoded voice; LOR (1/19), the 4FSK's way to chip 0, sets the deviation |
+| Chip 0 | sends a DMR call as always | a steady carrier on the 4FSK entry, as in P25 |
+
+Measured on an AT-D578UVIII PLUS, a test build with the same settings, at 1 W between 2 m and 70 cm, a handheld on a dummy load beside it:
+
+- The receiver's audio is on IN2R: noise at 6600 of 32767 rms, 2 with either register alone.
+- FM to DMR: 126 voice bursts of speech on the air, all 378 frames readable, no bit wrong, clear by ear.
+- DMR to FM: LOR sets the deviation dB for dB: DTMF frames give 80 Hz rms at 4 dB, 157 at 10, 386 at 18, 1373 at 29. LOL, the
+  left line output, changes nothing at 8 or 29 dB. Speech at 27 dB: 0.9 kHz rms, 4.6 kHz peak. The code uses 25 dB, and 19 dB for a
+  12.5 kHz channel (calculated). LOR also moves the carrier, by 0.3 kHz at 27 dB: its idle level is DC on the entry.
+
+Open: no limiter, so a loud talker over-deviates (a full-scale tone gave 3.7 kHz rms at 24 dB); no pre-emphasis; a CTCSS or
+DCS on this entry; a radio with QA4818N chips, where both refuse; the code itself on the air.
+
+For the repeater and the relays between DMR channels: open: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
 registers: the role refuses there, and the channel is an ordinary one), calls longer than 60 s.

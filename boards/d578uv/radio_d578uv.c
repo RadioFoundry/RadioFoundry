@@ -286,6 +286,14 @@ static bool src_b;
 static bool a_kept;
 static struct { uint32_t hz; radio_bw_t bw; bool digital; subtone_t tone; int16_t trim; } a_set;
 static bool transmitting;
+// Crossband repeat between FM and DMR: side B's audio through the baseband's encoder, and its decoded voice out in FM
+#define XBAND_VOICE	(CONFIG_CROSSBAND && CONFIG_DMR && D578UV_RF_WX)
+#if XBAND_VOICE
+static bool voice_on;			// hal_rx2_t.voice sends: chip 0 transmits and `transmitting` stays false
+#define VOICE_ON	voice_on
+#else
+#define VOICE_ON	false
+#endif
 // A DMR repeater (hal_rx2_t.duplex): the baseband goes on hearing side B through our own transmission, between its
 // bursts on one band, all along on the other (duplex_frame.h). What is switched for it is known for the WX4818N class alone
 #define DUPLEX			(CONFIG_SFR && CONFIG_DUAL_WATCH && D578UV_RF_WX)
@@ -619,7 +627,7 @@ void d578uv_outputs_off(void)
 // state changes only then, so a level never moves under a transmission or a call
 static bool bt_quiet(void)
 {
-	bool quiet = !transmitting && !main_audio;
+	bool quiet = !transmitting && !VOICE_ON && !main_audio;
 #if CONFIG_DUAL_WATCH
 	quiet = quiet && !(b_audio && b_open);
 #endif
@@ -1186,7 +1194,7 @@ bool d578uv_fan_on(void)
 		return duplex_fan;
 	}
 #endif
-	return transmitting || fan_hot;
+	return transmitting || VOICE_ON || fan_hot;
 }
 
 #if DUPLEX
@@ -1225,7 +1233,7 @@ static void fan_poll(void)
 	}
 	fan_hot = hot;
 	uint32_t s = bus_lock();
-	if (chips_ready && !transmitting) {
+	if (chips_ready && !transmitting && !VOICE_ON) {
 		CHIP_GPIO(0, &chip_if, GPIO_FAN, hot ? GPIO_FAN : 0);
 	}
 	bus_unlock(s);
@@ -1935,9 +1943,36 @@ static void b_chips_off(void)
 }
 #endif
 
+#if XBAND_VOICE
+static void chips_off(void);
+
+// While a DMR relay runs with side B's squelch shut, the baseband hears side A, whose chip transmits: silence
+static void relay_dmr_mute(bool mute)
+{
+	sr_set(mute ? SR_RX_DEMOD : 0, mute ? 0 : SR_RX_DEMOD);
+}
+
+// The end of b_voice's transmission. Side A's receiver stays off until the next set-up for it (rx_setup)
+static void voice_end(void)
+{
+	if (!voice_on) {
+		return;
+	}
+	voice_on = false;
+	pa_off();
+	a_tx_end();
+	d578uv_modem_route(D578UV_ROUTE_MIC);
+	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE, GPIO_MIC_MUTE | (fan_hot ? GPIO_FAN : 0));
+	chips_off();
+}
+#endif
+
 // The RX set-up, side A: LO and IF tuned, path constants, tone, gain, both chips on, band bits, audio paths
 static void rx_setup(void)
 {
+#if XBAND_VOICE
+	voice_end();
+#endif
 	bool digital = mode == RADIO_MODE_DMR;
 	bool from_b = src_b;
 	asleep = false;
@@ -2047,6 +2082,9 @@ static void b_setup(void)
 static volatile bool b_relay_on;	// hal_rx2_t.relay: the next FM transmissions carry side B's audio
 #endif
 static bool b_relaying;			// one does: side B stays on through it
+#if XBAND_VOICE
+static bool b_relay_dmr;		// ... and it is a DMR one: the baseband encodes what side B hears
+#endif
 
 // Side A transmits: side B stops until tx_off()
 static void b_pause(void)
@@ -2102,6 +2140,9 @@ static bool b_tune(const rx2_tune_t *t)
 
 static void b_stop(void)
 {
+#if XBAND_VOICE
+	voice_end();
+#endif
 	if (!b_on) {
 		return;
 	}
@@ -2143,6 +2184,9 @@ static void b_status(rx2_status_t *st)
 {
 	if (b_task != NULL && xTaskGetCurrentTaskHandle() == b_task) {
 		rx2_status_t n = { .up = true, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
+#if XBAND_VOICE
+		n.sending = voice_on;
+#endif
 		if (b_on && (!transmitting || b_relaying) && !AM_ON) {
 			// Which side chip 0 is on: the core's dual watch state, read here (not under the bus lock)
 			radio_dual_ref_t ref[2];
@@ -2177,7 +2221,15 @@ static void b_status(rx2_status_t *st)
 			}
 #if CONFIG_CROSSBAND
 			// Shut from the first look that finds noise: d578uv_relay_mute's delay is counted from here
-			d578uv_relay_mute(!b_open || !tone || noise >= open_below + RADIO_SQL_HYST_DB);
+			bool shut = !b_open || !tone || noise >= open_below + RADIO_SQL_HYST_DB;
+#if XBAND_VOICE
+			if (b_relay_dmr) {
+				relay_dmr_mute(shut);
+			} else
+#endif
+			{
+				d578uv_relay_mute(shut);
+			}
 #endif
 			n.rssi_dbm = chip_rssi_dbm(1, s.rssi);
 			n.noise = noise;
@@ -2213,13 +2265,60 @@ static bool b_duplex(bool on)
 static bool b_relay(bool on)
 {
 	b_relay_on = on;
+#if XBAND_VOICE
+	if (on && mode == RADIO_MODE_DMR && !(IS_WX(0) && IS_WX(1))) {
+		return false;		// measured on WX4818N chips only
+	}
+#else
+	if (on && mode == RADIO_MODE_DMR) {
+		return false;
+	}
+#endif
 	return !on || (b_on && !b_dmr && !AM_ON);
+}
+#endif
+
+#if XBAND_VOICE
+// hal_rx2_t.voice. Chip 0 is free, as the baseband hears chip 1 (src_b): it sends a steady carrier with the baseband's
+// voice on its 4FSK entry, set up as an air session's (tx())
+static bool b_voice(const rx2_voice_t *t)
+{
+	if (t == NULL) {
+		voice_end();
+		return true;
+	}
+	uint16_t dac = board_in_band(t->tx_hz, true) ? tx_drive_level(t->tx_hz, t->power) : 0;
+	if (voice_on || transmitting || !src_b || !IS_WX(0) || !IS_WX(1) || dac == 0 ||
+	    (t->tx_hz >= UHF_FROM_HZ) == (b_hz >= UHF_FROM_HZ)) {
+		return false;
+	}
+	if (beep_hz != 0) {		// as tx()
+		beeping = false;
+		beep_hz = 0;
+		beep_quiet = false;
+		a_beep_cut();
+	}
+	chips_off();
+	voice_on = true;
+	aux_write(AUX_TRIM_TX, trim_tx(t->tx_hz / 10u, band_level(t->tx_hz, t->power), cal_uhf[BLK_TRIM_TX], cal_vhf[BLK_TRIM_TX]));
+	superhet_tx_t job = { .hz = t->tx_hz, .synth_hz = synth_hz(t->tx_hz), .tone = SUPERHET_TONE_NONE, .digital = true, .wide = true };
+	a_tx_run(&job);
+	band_bits(t->tx_hz);
+	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE, (t->tx_hz > UHF_FROM_HZ ? GPIO_TX_UHF : 0) | GPIO_FAN);
+	d578uv_modem_route(t->bw == RADIO_BW_25K ? D578UV_ROUTE_TX : D578UV_ROUTE_TX_NARROW);
+	hal_delay_ms(10);
+	mcu_dac_write(0, dac);
+	mcu_pin_write(PIN_TX_ENABLE, true);
+	return true;
 }
 #endif
 
 const hal_rx2_t d578uv_rx2 = {
 #if CONFIG_CROSSBAND
 	.relay = b_relay,
+#endif
+#if XBAND_VOICE
+	.voice = b_voice,
 #endif
 	.tune = b_tune,
 	.stop = b_stop,
@@ -2739,6 +2838,7 @@ static key_listen_t key_listen;	// when dmr_wake_listen keys and when it receive
 
 static bool dmr_tx(uint32_t hz, uint16_t dac)
 {
+	bool relay = false;
 	if (!pa_gate_can_key(mcu_pin_read(PIN_DMR_TX_BURST))) {
 		burst_refused++;
 		return false;
@@ -2752,7 +2852,11 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	duplexing = duplex_next && src_b;
 	duplex_fan = fan_hot;
 #endif
-	if (!DUPLEXING) {
+#if XBAND_VOICE
+	relay = !DUPLEXING && b_relay_on && b_on && !b_dmr && !AM_ON;
+	b_relaying = b_relay_dmr = relay;
+#endif
+	if (!DUPLEXING && !relay) {
 		b_pause();
 	}
 	superhet_tx_t job = { .hz = hz, .synth_hz = synth_hz(hz), .tone = SUPERHET_TONE_NONE, .digital = true, .wide = true };
@@ -2761,6 +2865,12 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE,
 		   (hz > UHF_FROM_HZ ? GPIO_TX_UHF : 0) | (!DUPLEXING || fan_hot ? GPIO_FAN : 0));
 	chip1_gpio(GPIO_B_RX_TAP, 0);
+#if XBAND_VOICE
+	if (relay) {
+		relay_dmr_mute(!b_open);
+		d578uv_modem_route(D578UV_ROUTE_RX);
+	}
+#endif
 	hal_delay_ms(10);
 #if DUPLEX
 	if (duplexing) {
@@ -2809,6 +2919,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
 #if CONFIG_DMR
 	bool listen_first = key_listen_tx(&key_listen);	// for this tx() only, refused or not
+#endif
+#if XBAND_VOICE
+	voice_end();
 #endif
 	if (!board_in_band(hz, true)) {
 		return false;
@@ -3115,6 +3228,9 @@ static uint32_t rx_back_ms;		// hal_millis() at the last tx_off, 0 before any
 
 static void tx_off(void)
 {
+#if XBAND_VOICE
+	voice_end();
+#endif
 #if CONFIG_DMR
 	uint32_t off_us = hal_micros();
 	uint32_t fall_us = burst_fall_us;	// before the disarm: no edge counts after it
@@ -3134,7 +3250,15 @@ static void tx_off(void)
 #if CONFIG_CROSSBAND
 	if (b_relaying) {
 		b_relaying = false;
-		d578uv_relay_stop();
+#if XBAND_VOICE
+		if (b_relay_dmr) {
+			b_relay_dmr = false;
+			d578uv_modem_route(D578UV_ROUTE_MIC);
+		} else
+#endif
+		{
+			d578uv_relay_stop();
+		}
 	}
 #endif
 	if (aux != AUX_NONE) {
@@ -3349,7 +3473,7 @@ static void status(radio_status_t *st)
 #endif
 static void beep_tone(uint16_t hz, uint8_t level)
 {
-	if (hz != 0 && (transmitting || !have_rx || AM_ON || BC_HEARD)) {
+	if (hz != 0 && (transmitting || VOICE_ON || !have_rx || AM_ON || BC_HEARD)) {
 		return;
 	}
 	if (dmr_heard) {

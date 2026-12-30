@@ -194,11 +194,12 @@ second one has its channel: the dual watch screens then show a call on each pane
 With dual watch on two receivers (2.2), what one channel hears is sent on the other, both ways, one at a time. Code:
 `core/radio/xband.c` (when to key), the crossband block of `core/radio/radio_sm.c`, `drivers/audio/relay_dsp` (the audio).
 A board takes part with `hal_rx2_t.relay`: the second receiver goes on receiving while the radio transmits, and its audio is what is sent.
-Between two DMR channels it needs `hal_rx2_t.duplex` and a modem that receives while it sends, see below.
+Between two DMR channels it needs `hal_rx2_t.duplex` and a modem that receives while it sends, between an FM and a DMR
+one `hal_rx2_t.voice`, see below.
 
 | Rule | Behavior |
 |---|---|
-| Where | Dual watch on, both channels FM, one on each side of 300 MHz, or both DMR, on one band or two, both receivers up. Otherwise it waits (`xband.state` 0) |
+| Where | Dual watch on, both channels FM, one on each side of 300 MHz, or both DMR, on one band or two, or one FM and one DMR, on two bands, both receivers up. Otherwise it waits (`xband.state` 0) |
 | Modes | Off, On, Tones only: then only a channel with an RX tone is relayed, so a stray signal keys nothing. RAM only: off at power-on, and when dual watch ends |
 | Keying | A relay is a PTT on the selected channel: its power, TX tone, transmit checks and time-out (180 s at most) hold. A call on the selected channel is relayed after the two receivers swap channels, and the selection stays there |
 | Start | A signal 8 dB under the noise reading that opens the squelch: after 150 ms. A weaker one: after 1 s |
@@ -227,6 +228,21 @@ talkgroup. What differs from FM:
 | Text and data | Repeated as the single frequency repeater does. An answer from the far side comes after the relay has ended, so a confirmed message may be sent more than once |
 | Callsign ID | In FM on the DMR channel's frequency, as the single frequency repeater's |
 
+**Between an FM and a DMR channel.** A modem with its own vocoder encodes what the second receiver hears in FM, and its
+decoded voice modulates the transmitter in FM. No voice passes through the MCU.
+
+| Rule | Behavior |
+|---|---|
+| Channels | On two bands. The DMR one in direct mode, not trunked. The FM one with no TX tone: nothing makes one on this way out |
+| Tones only | Holds for the FM channel. The DMR one has its color code and talkgroups |
+| FM to DMR | A PTT on the DMR channel with the second receiver's audio (`hal_rx2_t.relay`): the call goes out with this radio's ID, as FM carries none, on the channel's talkgroup, and encrypted if the channel is. Start and end as between two FM channels; nothing is sent of what is heard with the squelch shut |
+| DMR to FM | A call the radio would play: the channel's talkgroup, receive list, color code and slot. Dual watch's look (2.2) takes the main receiver to it, and `hal_rx2_t.voice` sends FM while the reception goes on (`RS_RX`, both LEDs). The core makes the transmit checks for the FM channel before and during it, and holds the time-out |
+| Not sent in FM | Private calls and encrypted ones, with a key or without. One that turns out encrypted is dropped at once |
+| End of a DMR call | 100 ms after the call stack has ended it, and the main receiver is back on the FM channel at once, not after the watch's wait |
+| Selection | Best on the FM channel: dual watch then listens as a DMR call needs it. With the DMR channel selected a call there first swaps the two receivers and loses more of its start. After each relay the selection is as it was |
+| After a relay | The FM channel isn't taken for 1.5 s, the DMR one for 0.3 s |
+| Text and data | Not relayed |
+
 **Callsign ID.** Morse, on each channel the relay transmitted on, 2 s after the talk ends and then at the interval while
 there is new traffic (`radio_cwid.h`, as the SFR repeater's: [sfr.md](sfr.md) 4). The interval is the same stored setting,
 `sfr_cwid`, off by default. The text is the radio name's callsign; without one the menu refuses it. It never goes out over
@@ -234,7 +250,7 @@ a signal on either channel, and switching crossband off sends no last one.
 
 Debug link: RADIO op 46, view section `audio` (`xband.*`), [debuglink.md](debuglink.md). Tests: `xbandTest` (the
 decisions), `relayDspTest` (the audio), `radioFeaturesTest` (`test_xband`), `uiFlowTest` (the menu); for DMR `radioCoreTestModemVoice` (`test_modem_voice_xband`) and `sctRepeatTest`
-(`test_crossband`).
+(`test_crossband`); for FM and DMR `radioCoreTestModemVoice` (`test_modem_voice_xband_mixed`).
 
 ## 3. FM transmit extras
 

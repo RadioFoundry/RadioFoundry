@@ -12,7 +12,9 @@ static int failures;
 #define POLL	10u
 
 static const xband_cfg_t cfg = {
-	.attack_ms = 100, .hang_ms = 300, .settle_ms = 50, .guard_ms = 1000, .clear_ms = 500, .tot_ms = 10000,
+	.ch = { { .attack_ms = 100, .hang_ms = 300, .guard_ms = 1000, .clear_ms = 500 },
+		{ .attack_ms = 100, .hang_ms = 300, .guard_ms = 1000, .clear_ms = 500 } },
+	.settle_ms = 50, .tot_ms = 10000,
 };
 static xband_t x;
 static uint32_t now;
@@ -49,11 +51,11 @@ static void test_relay_each_way(void)
 		begin(1000);
 		CHECK(run(false, false, 5000, NULL) == XBAND_NONE);
 		CHECK(run(src == 0, src == 1, 1000, &t) == XBAND_KEY);
-		CHECK(t >= cfg.attack_ms && t <= cfg.attack_ms + 2 * POLL);
+		CHECK(t >= cfg.ch[0].attack_ms && t <= cfg.ch[0].attack_ms + 2 * POLL);
 		CHECK(x.src == src && xband_keyed(&x));
 		CHECK(run(src == 0, src == 1, 3000, NULL) == XBAND_NONE);
 		CHECK(run(false, false, 1000, &t) == XBAND_UNKEY);
-		CHECK(t >= cfg.hang_ms && t <= cfg.hang_ms + 2 * POLL);
+		CHECK(t >= cfg.ch[0].hang_ms && t <= cfg.ch[0].hang_ms + 2 * POLL);
 		CHECK(x.last_end == XBAND_END_SOURCE && !xband_keyed(&x));
 	}
 }
@@ -63,7 +65,7 @@ static void test_a_noise_burst_does_not_key(void)
 	begin(0);
 	run(false, false, 100, NULL);
 	for (int i = 0; i < 50; i++) {
-		CHECK(run(true, false, cfg.attack_ms - 2 * POLL, NULL) == XBAND_NONE);
+		CHECK(run(true, false, cfg.ch[0].attack_ms - 2 * POLL, NULL) == XBAND_NONE);
 		CHECK(run(false, false, POLL, NULL) == XBAND_NONE);
 	}
 }
@@ -74,7 +76,7 @@ static void test_a_flutter_stays_keyed(void)
 	CHECK(run(true, false, 1000, NULL) == XBAND_KEY);
 	run(true, false, 200, NULL);
 	for (int i = 0; i < 10; i++) {
-		CHECK(run(false, false, cfg.hang_ms - 2 * POLL, NULL) == XBAND_NONE);
+		CHECK(run(false, false, cfg.ch[0].hang_ms - 2 * POLL, NULL) == XBAND_NONE);
 		CHECK(x.state == XBAND_HANG);
 		CHECK(run(true, false, POLL, NULL) == XBAND_NONE);
 		CHECK(x.state == XBAND_RELAY);
@@ -89,7 +91,7 @@ static void test_the_transmit_channel_is_not_read_while_keyed(void)
 	begin(0);
 	CHECK(run(true, false, 1000, NULL) == XBAND_KEY);
 	CHECK(run(true, true, 2000, NULL) == XBAND_NONE);
-	CHECK(run(false, true, 2000, &t) == XBAND_UNKEY && t <= cfg.hang_ms + 2 * POLL);
+	CHECK(run(false, true, 2000, &t) == XBAND_UNKEY && t <= cfg.ch[0].hang_ms + 2 * POLL);
 }
 
 static void test_both_at_once(void)
@@ -121,9 +123,9 @@ static void test_a_stuck_carrier_times_out_and_stays_locked(void)
 	CHECK(run(true, false, 2000, NULL) == XBAND_UNKEY);
 	// A short gap doesn't clear the lock, a real one does
 	run(true, false, 2000, NULL);
-	run(false, false, cfg.clear_ms - 2 * POLL, NULL);
+	run(false, false, cfg.ch[0].clear_ms - 2 * POLL, NULL);
 	CHECK(run(true, false, 5000, NULL) == XBAND_NONE);
-	run(false, false, cfg.clear_ms + 2 * POLL, NULL);
+	run(false, false, cfg.ch[0].clear_ms + 2 * POLL, NULL);
 	CHECK(run(true, false, 1000, NULL) == XBAND_KEY && x.src == 0);
 }
 
@@ -153,7 +155,7 @@ static void test_a_far_repeaters_hang_time_is_not_relayed(void)
 	for (uint32_t t = 0; t < 60000; t += POLL) {
 		now += POLL;
 		if (xband_keyed(&x) && x.src == 0) {
-			up_until = now + cfg.guard_ms - 100;
+			up_until = now + cfg.ch[0].guard_ms - 100;
 		}
 		const bool h[2] = { t > 500 && t < 3000, now < up_until };
 		keys += xband_step(&x, h, h, now) == XBAND_KEY;
@@ -169,7 +171,7 @@ static void test_the_source_can_go_on_at_once(void)
 	begin(0);
 	CHECK(run(true, false, 1000, NULL) == XBAND_KEY);
 	CHECK(run(false, false, 1000, NULL) == XBAND_UNKEY);
-	CHECK(run(true, false, 1000, &t) == XBAND_KEY && t <= cfg.settle_ms + cfg.attack_ms + 2 * POLL);
+	CHECK(run(true, false, 1000, &t) == XBAND_KEY && t <= cfg.settle_ms + cfg.ch[0].attack_ms + 2 * POLL);
 }
 
 static void test_a_refused_key_waits_for_quiet(void)
@@ -185,7 +187,7 @@ static void test_a_refused_key_waits_for_quiet(void)
 
 static void test_stop(void)
 {
-	const xband_cfg_t bad = { .attack_ms = 100 };
+	const xband_cfg_t bad = { .ch = { { .attack_ms = 100 }, { .attack_ms = 100 } } };
 
 	begin(0);
 	CHECK(xband_stop(&x) == XBAND_NONE);
@@ -239,8 +241,9 @@ static void test_random(void)
 // A signal at the squelch's edge, as a walk away from the radio gave: heard for half a second, gone for one, never strong
 static void test_weak(void)
 {
-	xband_cfg_t c = { .attack_ms = 150, .hang_ms = 300, .settle_ms = 100, .guard_ms = 1500, .clear_ms = 2000,
-			  .tot_ms = 60000, .attack_weak_ms = 1000, .hang_weak_ms = 1200 };
+	const xband_ch_cfg_t one = { .attack_ms = 150, .hang_ms = 300, .guard_ms = 1500, .clear_ms = 2000,
+				     .attack_weak_ms = 1000, .hang_weak_ms = 1200 };
+	xband_cfg_t c = { .ch = { one, one }, .settle_ms = 100, .tot_ms = 60000 };
 	const bool none[2] = { false, false }, a[2] = { true, false };
 	uint32_t t = 5000;
 	int keys = 0, unkeys = 0;

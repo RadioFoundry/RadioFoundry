@@ -239,7 +239,8 @@ to stations on the other. It needs a radio with two receivers, and a build with 
 > it, identify as your rules ask, and stay able to switch it off.
 
 1. Set up dual watch with an FM channel on each band, such as one on 2 m and one on 70 cm. On a radio that can, both may be
-   DMR channels instead, on one band or two ([below](#crossband-repeat-between-two-dmr-channels)). If a channel is on a repeater, the radio
+   DMR channels instead, on one band or two ([below](#crossband-repeat-between-two-dmr-channels)), or one FM and the other DMR
+   ([below](#crossband-repeat-between-fm-and-dmr)). If a channel is on a repeater, the radio
    transmits on that repeater's input.
 2. Press **#**, then **6** (Crossband). Each press changes it: Off, On, Tones only.
 3. The top line of Home says **XBAND** while it is on.
@@ -274,4 +275,16 @@ The same menu, with two DMR channels. They may be on two bands or on the same on
   seconds.
 - Calls with AES or ARC4 encryption are not relayed. Basic privacy is.
 - It doesn't work through a DMR repeater, only between radios in direct mode.
+
+### Crossband repeat between FM and DMR
+
+The same menu, with an FM channel on one band and a DMR channel on the other: FM radios and DMR radios hear each other.
+
+- The DMR channel must have no offset (receive = transmit), and the FM channel no **TX tone**. The radio says so if not.
+- **Select the FM channel.** It works with the DMR one selected too, but then more of the start of a DMR call is lost.
+- FM users go out on the DMR channel's talkgroup with **your radio's ID**: FM has no caller ID to pass on.
+- DMR calls go out in FM if your radio would play them: the right talkgroup, color code and slot.
+- **Private calls and encrypted calls are never sent in FM.**
+- **Tones only** holds for the FM channel: only FM signals with its RX tone are relayed. DMR calls always are.
+- Text messages are not relayed.
 

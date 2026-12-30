@@ -18,6 +18,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// One channel's times: an FM and a DMR channel don't need the same
 typedef struct {
 	uint16_t attack_ms;	// a signal this long before the relay keys: no key-up on a noise burst
 	uint16_t hang_ms;	// keyed on after the source ends, so a flutter doesn't drop the transmitter
@@ -25,9 +26,13 @@ typedef struct {
 	// time, and held over longer dips once it is relayed. 0: as attack_ms and hang_ms
 	uint16_t attack_weak_ms;
 	uint16_t hang_weak_ms;
+	uint16_t guard_ms;	// after a relay sent on it: the channel isn't taken (the far repeater's hang time)
+	uint16_t clear_ms;	// quiet this long ends its lock-out
+} xband_ch_cfg_t;
+
+typedef struct {
+	xband_ch_cfg_t ch[2];
 	uint16_t settle_ms;	// after a key-up or an unkey: the receivers retune, their readings don't count
-	uint16_t guard_ms;	// after a relay: its transmit channel isn't taken (the far repeater's hang time)
-	uint16_t clear_ms;	// quiet this long ends a channel's lock-out
 	uint32_t tot_ms;	// the longest relay, 0 would be none: xband_start() refuses it
 } xband_cfg_t;
 

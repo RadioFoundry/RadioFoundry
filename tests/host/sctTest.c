@@ -5437,6 +5437,29 @@ static void test_dmr_codec_start(void)
 	m->stop();
 }
 
+// sct_dmr_codec_route: sent at once, again after each start (a chip that was reset has lost it), and undone once
+static void test_dmr_codec_route(void)
+{
+	static const sct_codec_write_t on[] = { { 1, 0x34, 0x20 }, { 1, 0x36, 0x20 } }, off[] = { { 1, 0x34, 0x80 }, { 1, 0x36, 0x80 } };
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+
+	sct_dmr_init(&port_cstart);
+	CHECK(m->start(&cfg, on_event, NULL));
+	nsent = 0;
+	sct_dmr_codec_route(NULL, on, 2);
+	CHECK(nsent == 2 && is_codec(0, &on[0]) && is_codec(1, &on[1]));
+	nsent = 0;
+	sct_dmr_restarted(true, 3000);
+	CHECK(codec_count(&on[0]) == 1 && codec_count(&on[1]) == 1 && is_codec(nsent - 1, &on[1]));	// after codec_start's
+	nsent = 0;
+	sct_dmr_codec_route(off, NULL, 2);
+	CHECK(nsent == 2 && is_codec(0, &off[0]) && is_codec(1, &off[1]));
+	nsent = 0;
+	sct_dmr_restarted(true, 6000);
+	CHECK(codec_count(&on[0]) == 0 && codec_count(&off[0]) == 0 && codec_count(&t_cstart[0]) == 1);
+	m->stop();
+}
+
 static void test_dmr_tx_fields(void)
 {
 	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
@@ -7341,6 +7364,7 @@ int main(void)
 	test_dmr_tx_first();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();
+	test_dmr_codec_route();
 	test_chip_answers();
 	test_field_access();
 	test_field_raw();

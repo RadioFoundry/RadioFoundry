@@ -227,6 +227,17 @@ void d578uv_gps_power(bool on);
 // Start the modem task, which boots the SCT3258 with RadioFoundry's boot block (sct3258_boot.c)
 void d578uv_modem_init(void);
 void d578uv_modem_off(void);		// the baseband's supply off, for the standby (power_d578uv.c)
+#if CONFIG_CROSSBAND
+// Crossband repeat between FM and DMR: where the baseband's codec takes the voice it encodes from, and what of the voice it
+// decodes reaches chip 0 (modem_d578uv.c)
+enum {
+	D578UV_ROUTE_MIC,	// as always: the microphone, and nothing
+	D578UV_ROUTE_RX,	// the receiver the baseband hears (SR_RX_DEMOD)
+	D578UV_ROUTE_TX,	// the microphone, and the decoded voice on chip 0's 4FSK entry, for 25 kHz ...
+	D578UV_ROUTE_TX_NARROW,	// ... or 12.5 kHz
+};
+void d578uv_modem_route(uint8_t route);
+#endif
 void d578uv_modem_mic_gain(int8_t db);			// hal_radio_t.mic_gain's digital half
 bool d578uv_modem_booting(void);		// board_t.boot_busy
 uint8_t d578uv_modem_boot_result(void);		// sct_boot_result_t

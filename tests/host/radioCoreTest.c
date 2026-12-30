@@ -8900,6 +8900,314 @@ static void x2_call(uint32_t out_hz)
 	CHECK(voice == 18 && headers == 1 && ends >= 1 && hw.tx_hz == out_hz);
 }
 
+// Crossband repeat between an FM and a DMR channel (radio_sm.c XBAND_MIXED)
+static struct {
+	bool dmr, fm;			// a carrier on the DMR channel, a signal on the FM one, for the second receiver
+	bool sending, refuse, relay;
+	rx2_voice_t t;
+	int begun, ended, bad;
+} x3;
+static void x3_status(rx2_status_t *st)
+{
+	bool dmr = d2.t.mode == RADIO_MODE_DMR;
+
+	memset(st, 0, sizeof(*st));
+	st->up = true;
+	st->tuned = d2.on;
+	st->sense = dmr;
+	st->active = dmr ? x3.dmr : x3.fm;
+	st->noise = st->active ? 5 : 110;
+	st->rssi_dbm = st->active ? -60 : -130;
+	st->sending = x3.sending;
+}
+static bool x3_relay(bool on)
+{
+	x3.bad += on && (hw.keyed || d2.t.mode != RADIO_MODE_FM);
+	x3.relay = on;
+	return true;
+}
+static bool x3_voice(const rx2_voice_t *t)
+{
+	if (t == NULL) {
+		x3.ended += x3.sending;
+		x3.sending = false;
+		return true;
+	}
+	if (x3.refuse) {
+		return false;
+	}
+	// Both receivers on the DMR channel, nothing keyed, nor sent twice
+	x3.bad += x3.sending || hw.keyed || d2.t.mode != RADIO_MODE_DMR || hw.rx_hz != d2.t.rx_hz || !sm.dmr_running;
+	x3.sending = true;
+	x3.t = *t;
+	x3.begun++;
+	return true;
+}
+static void x3_stop(void)		// off the air before its receiver goes
+{
+	x3.bad += x3.sending;
+	d2_stop();
+}
+static void x3_call(uint32_t src, uint8_t svc, bool group, int superframes, bool end)
+{
+	uint8_t lc[9];
+
+	mk_lc(lc, group, group ? 201 : sm.own_id, src);
+	lc[2] = svc;
+	for (int h = 0; h < 3; h++) {
+		burst_lc(lc, 2, false);
+		run(60);
+	}
+	for (int i = 0; i < superframes * 6; i++) {
+		burst_voice((uint8_t)(i % 6), 2, i % 6 == 5 ? lc : NULL);
+		run(60);
+	}
+	if (end) {
+		burst_lc(lc, 2, true);
+	}
+}
+static void x3_quiet(uint32_t ms)
+{
+	x3.dmr = x3.fm = false;
+	hw.st.carrier = false;
+	hw.st.noise = 110;
+	run(ms);
+}
+
+static void test_modem_voice_xband_mixed(void)
+{
+	static hal_dmr_modem_t modem;
+	hal_rx2_t rx2 = d2_rx2;
+	const channel_t ch3 = chans[3], ch4 = chans[4];
+	const uint32_t V = 146520000, U = 438500000;
+	const radio_dual_ref_t ref[2] = { { false, 0, 2 }, { false, 0, 3 } };	// A the FM one, B the DMR one
+
+	modem = sim_modem;
+	modem.voice_frames = d2_voice_frames;
+	modem.voice_ahead = 3;
+	rx2.status = x3_status;
+	rx2.relay = x3_relay;
+	rx2.voice = x3_voice;
+	rx2.stop = x3_stop;
+	board.dmr = &modem;
+	memset(&d2, 0, sizeof(d2));
+	memset(&x3, 0, sizeof(x3));
+	dmr_start(false);
+	board.rx2 = &rx2;
+	CHECK(chans[4].mode == RADIO_MODE_DMR && chans[4].rx_hz == U);
+	chans[3] = chans[4];
+	chans[3].mode = RADIO_MODE_FM;
+	chans[3].kind = 0;
+	chans[3].bw = RADIO_BW_25K;
+	chans[3].rx_hz = chans[3].tx_hz = V;
+	chans[3].tx_tone = chans[3].rx_tone = (subtone_t){ TONE_NONE, 0 };
+	used[3] = true;
+	x3_quiet(0);
+	radio_req_dual(ref, 0);
+	run(300);
+	CHECK(sm.view.rx2 && hw.rx_hz == V && d2.t.rx_hz == U && d2.t.mode == RADIO_MODE_DMR);
+
+	// Off: a DMR call is looked at and played, nothing goes out
+	x3.dmr = true;
+	run(100);
+	CHECK(hw.rx_hz == U);
+	x3_call(9991999, 0, true, 1, true);
+	x3_quiet(6000);
+	CHECK(x3.begun == 0 && hw.tx_calls == 0 && hw.rx_hz == V);
+
+	// DMR to FM: the look takes the call, and it goes out while its reception goes on
+	req(RREQ_XBAND, 1);
+	run(1000);
+	CHECK(sm.view.xband_on == 1 && sm.view.xband == XBAND_IDLE);
+	x3.dmr = true;
+	run(100);
+	CHECK(hw.rx_hz == U && !x3.sending);		// a carrier alone sends nothing
+	x3_call(9991999, 0, true, 2, false);
+	CHECK(x3.sending && x3.begun == 1 && x3.t.tx_hz == V && x3.t.bw == RADIO_BW_25K && x3.bad == 0);
+	CHECK(sm.view.state == RS_RX && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.src == 9991999 && hw.tx_calls == 0);
+	CHECK(hw.led[LED_RED] && hw.led[LED_GREEN] && sm.view.xband == XBAND_RELAY && sm.view.xband_src == 1);
+	x3_call(9991999, 0, true, 12, true);
+	CHECK(x3.sending && x3.begun == 1);		// one transmission, however long the watch would hold a call
+	x3.dmr = false;
+	run(300);
+	CHECK(!x3.sending && x3.ended == 1 && sm.view.xband_count == 1 && sm.view.xband_end == XBAND_END_SOURCE);
+	CHECK(hw.rx_hz == V && sm.view.dual_sel == 0 && !hw.led[LED_RED]);	// back on FM at once, not after the watch's wait
+
+	// FM to DMR: a DMR call of this radio's own with the second receiver's audio, on the channel's talkgroup
+	run(3000);
+	hw.st.carrier = true;
+	hw.st.noise = 5;
+	run(400);
+	CHECK(sm.view.dual_sel == 1 && d2.t.rx_hz == V && x3.relay && sm.view.state == RS_TX && hw.tx_hz == U && hw.keyed);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.xband_src == 0 && sm.view.xband_count == 2 && x3.bad == 0);
+	x3.fm = true;
+	hw.st.carrier = false;
+	hw.st.noise = 110;
+	run(3000);
+	CHECK(sm.view.state == RS_TX && sm.view.xband == XBAND_RELAY);
+	x3.fm = false;
+	run(300 + 700);
+	CHECK(!sm.ptt && !hw.keyed && !x3.relay && sm.view.xband_end == XBAND_END_SOURCE);
+	run(1500);
+	CHECK(sm.view.dual_sel == 0 && hw.rx_hz == V && d2.t.rx_hz == U && sm.view.xband == XBAND_IDLE);	// the user's selection again
+
+	// Never in the clear: an encrypted call, a private one to us; one that turns out encrypted is dropped at once
+	int begun = x3.begun;
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0x40, true, 3, true);
+	x3_quiet(6000);
+	CHECK(x3.begun == begun);
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0, false, 3, true);
+	x3_quiet(9000);
+	CHECK(x3.begun == begun && hw.tx_calls == 1);
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0, true, 1, false);
+	CHECK(x3.sending);
+	sm.view.dmr.call.encrypted = true;
+	run(RADIO_POLL_MS * 2);
+	CHECK(!x3.sending);
+	x3_quiet(6000);
+
+	// The DMR channel selected: a call there swaps the receivers first, and the selection comes back after it
+	radio_req_dual(ref, 1);
+	run(500);
+	CHECK(hw.rx_hz == U && d2.t.rx_hz == V && sm.view.dual_sel == 1);
+	begun = x3.begun;
+	x3.dmr = true;
+	x3_call(9991999, 0, true, 3, false);
+	CHECK(x3.sending && x3.begun == begun + 1 && x3.t.tx_hz == V && x3.bad == 0);
+	x3_call(9991999, 0, true, 1, true);
+	x3_quiet(3000);
+	CHECK(!x3.sending && sm.view.dual_sel == 1 && hw.rx_hz == U && d2.t.rx_hz == V);
+	radio_req_dual(ref, 0);
+	run(500);
+
+	// The operator's PTT ends either way, and talks on the channel they selected with the microphone
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0, true, 1, false);
+	CHECK(x3.sending);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(!x3.sending && sm.view.state == RS_TX && hw.tx_hz == V && hw.keyed && !x3.relay && x3.bad == 0);
+	req(RREQ_PTT, 0);
+	x3_quiet(6000);
+	hw.st.carrier = true;
+	hw.st.noise = 5;
+	run(400);
+	x3.fm = true;
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == U && x3.relay);
+	hw.st.carrier = false;
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == V && !x3.relay && sm.view.dual_sel == 0);
+	req(RREQ_PTT, 0);
+	x3_quiet(6000);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_calls == hw.tx_off_calls);
+
+	// Something stopped it under the core, TX inhibited, crossband or the watch switched off: off the air each time
+	for (int how = 0; how < 4; how++) {
+		x3.dmr = true;
+		run(100);
+		x3_call(9991999, 0, true, 1, false);
+		CHECK(x3.sending);
+		radio_settings_t set = sm.set;
+		if (how == 0) {
+			x3.sending = false;
+			run(100);
+			CHECK(!sm.xb_voice);
+		} else if (how == 1) {
+			set.tx_inhibit = true;
+			radio_sm_set_settings(&sm, &set, now);
+			run(100);
+		} else if (how == 2) {
+			req(RREQ_XBAND, 0);
+		} else {
+			radio_req_dual(NULL, 0);
+			run(50);
+			CHECK(!sm.view.xband_on);
+		}
+		CHECK(!x3.sending && !sm.xb_voice && !hw.led[LED_RED]);
+		set.tx_inhibit = false;
+		radio_sm_set_settings(&sm, &set, now);
+		x3_quiet(6000);
+		radio_req_dual(ref, 0);
+		run(100);
+		req(RREQ_XBAND, 1);
+		run(1000);
+	}
+
+	// The time-out ends one that never does, and it isn't taken again before the channel was quiet
+	radio_settings_t set = sm.set;
+	set.tot_s = 15;
+	radio_sm_set_settings(&sm, &set, now);
+	req(RREQ_XBAND, 0);
+	req(RREQ_XBAND, 1);
+	run(1000);
+	begun = x3.begun;
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0, true, 60, false);
+	CHECK(x3.begun == begun + 1 && !x3.sending && sm.view.xband_end == XBAND_END_TIMEOUT);
+	x3_quiet(9000);
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0, true, 2, true);
+	CHECK(x3.begun == begun + 2);
+	x3_quiet(6000);
+
+	// The board can't now: nothing sent, and asked again for the next call only
+	x3.refuse = true;
+	begun = x3.begun;
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0, true, 2, true);
+	CHECK(x3.begun == begun && !sm.xb_voice);
+	x3_quiet(9000);
+	x3.refuse = false;
+
+	// Not a pair: a TX tone on the FM channel, a DMR channel on a repeater
+	chans[3].tx_tone = (subtone_t){ TONE_CTCSS, 885 };
+	radio_req_dual(NULL, 0);
+	run(50);
+	reload_channel();
+	radio_req_dual(ref, 0);
+	req(RREQ_XBAND, 1);
+	run(1000);
+	begun = x3.begun;
+	x3.dmr = true;
+	run(100);
+	x3_call(9991999, 0, true, 2, true);
+	x3_quiet(6000);
+	CHECK(x3.begun == begun && sm.view.xband == XBAND_OFF);
+	chans[3].tx_tone = (subtone_t){ TONE_NONE, 0 };
+	chans[4].tx_hz = U + 5000000;
+	radio_req_dual(NULL, 0);
+	run(50);
+	reload_channel();
+	radio_req_dual(ref, 0);
+	req(RREQ_XBAND, 1);
+	run(1000);
+	int calls = hw.tx_calls;
+	hw.st.carrier = true;
+	hw.st.noise = 5;
+	run(1000);
+	x3_quiet(6000);
+	CHECK(hw.tx_calls == calls && sm.view.xband == XBAND_OFF);
+
+	CHECK(x3.bad == 0 && hw.tx_calls == hw.tx_off_calls);
+	radio_req_dual(NULL, 0);
+	run(50);
+	chans[3] = ch3;
+	chans[4] = ch4;
+	board.rx2 = NULL;
+	board.dmr = &sim_modem;
+}
+
 static void test_modem_voice_xband(void)
 {
 	static hal_dmr_modem_t modem;
@@ -18432,6 +18740,7 @@ int main(void)
 	test_modem_voice_sfr();
 #if CONFIG_CROSSBAND
 	test_modem_voice_xband();
+	test_modem_voice_xband_mixed();
 #endif
 #endif
 	printf("# radioCoreTestModemVoice: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

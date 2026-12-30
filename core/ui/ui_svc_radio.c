@@ -407,6 +407,15 @@ bool ui_svc_xband_dmr(void)
 #endif
 }
 
+bool ui_svc_xband_mixed(void)
+{
+#if CONFIG_CROSSBAND && CONFIG_DMR && RFOUNDRY_PACKET_MODEM
+	return ui_svc_xband_can() && board.rx2->voice != NULL && board_modem_voice();
+#else
+	return false;
+#endif
+}
+
 void ui_svc_xband(uint8_t mode)
 {
 	radio_req_xband(mode);

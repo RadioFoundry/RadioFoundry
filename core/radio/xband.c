@@ -50,6 +50,8 @@ static xband_act_t end(xband_t *x, xband_end_t why, uint32_t now)
 // Idle: whether channel i may be relayed now
 static bool ready(xband_t *x, uint8_t i, bool heard, bool strong, uint32_t now)
 {
+	const xband_ch_cfg_t *c = &x->cfg.ch[i];
+
 	if (x->ch[i].locked) {
 		// `heard` runs over the quiet here
 		if (heard) {
@@ -60,14 +62,14 @@ static bool ready(xband_t *x, uint8_t i, bool heard, bool strong, uint32_t now)
 			x->ch[i].heard = true;
 			x->ch[i].since = now;
 		}
-		if (past(now, x->ch[i].since, x->cfg.clear_ms)) {
+		if (past(now, x->ch[i].since, c->clear_ms)) {
 			x->ch[i].locked = false;
 			x->ch[i].heard = false;
 		}
 		return false;
 	}
 	if (x->ch[i].guarded) {
-		if (!past(now, x->ch[i].guard_from, x->cfg.guard_ms)) {
+		if (!past(now, x->ch[i].guard_from, c->guard_ms)) {
 			return false;
 		}
 		x->ch[i].guarded = false;
@@ -80,7 +82,7 @@ static bool ready(xband_t *x, uint8_t i, bool heard, bool strong, uint32_t now)
 		x->ch[i].heard = true;
 		x->ch[i].since = now;
 	}
-	return past(now, x->ch[i].since, strong || x->cfg.attack_weak_ms < x->cfg.attack_ms ? x->cfg.attack_ms : x->cfg.attack_weak_ms);
+	return past(now, x->ch[i].since, strong || c->attack_weak_ms < c->attack_ms ? c->attack_ms : c->attack_weak_ms);
 }
 
 xband_act_t xband_step(xband_t *x, const bool heard[2], const bool strong[2], uint32_t now)
@@ -123,8 +125,9 @@ xband_act_t xband_step(xband_t *x, const bool heard[2], const bool strong[2], ui
 		x->lost_ms = now;
 	}
 	// It faded away (not strong for a while before it went), or it ended
-	bool weak = x->lost_ms - x->strong_ms >= XBAND_WEAK_MS && x->cfg.hang_weak_ms > x->cfg.hang_ms;
-	return past(now, x->lost_ms, weak ? x->cfg.hang_weak_ms : x->cfg.hang_ms) ? end(x, XBAND_END_SOURCE, now) : XBAND_NONE;
+	const xband_ch_cfg_t *c = &x->cfg.ch[x->src];
+	bool weak = x->lost_ms - x->strong_ms >= XBAND_WEAK_MS && c->hang_weak_ms > c->hang_ms;
+	return past(now, x->lost_ms, weak ? c->hang_weak_ms : c->hang_ms) ? end(x, XBAND_END_SOURCE, now) : XBAND_NONE;
 }
 
 void xband_sent(xband_t *x, uint8_t dst, uint32_t now)

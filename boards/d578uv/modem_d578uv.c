@@ -549,6 +549,39 @@ void d578uv_modem_carrier(bool carrier)
 	sct_board_carrier(carrier);
 }
 
+#if CONFIG_CROSSBAND
+// Crossband repeat between FM and DMR (docs/spec/hardware-anytone.md, "Crossband repeat between FM and DMR"). The codec's left input is the microphone (IN1L);
+// the receiver's demodulated signal, the 4FSK in DMR, is on the right one (IN2R). To encode what a receiver hears, the left
+// amplifier takes IN2L against IN2R: page 1 registers 52 and 54, 40 kohm each. To send decoded voice, the right DAC takes the
+// left channel's data (page 0 register 63), and the line output LOR, which feeds chip 0's 4FSK entry, sets the deviation.
+// LOR's levels: speech at a usual distance peaks near 3.7 kHz, and at half that for a 12.5 kHz channel
+#define ROUTE_LOR_WIDE		25u	// dB
+#define ROUTE_LOR_NARROW	19u
+#define ROUTE_WRITES		2u
+static const sct_codec_write_t route_rx[ROUTE_WRITES] = { { 1, 0x34, 0x20 }, { 1, 0x36, 0x20 } };
+static const sct_codec_write_t route_rx_end[ROUTE_WRITES] = { { 1, 0x34, 0x80 }, { 1, 0x36, 0x80 } };
+static const sct_codec_write_t route_tx[2][ROUTE_WRITES] = {
+	{ { 1, 0x13, ROUTE_LOR_WIDE }, { 0, 0x3F, 0xDA } },
+	{ { 1, 0x13, ROUTE_LOR_NARROW }, { 0, 0x3F, 0xDA } },
+};
+
+void d578uv_modem_route(uint8_t route)
+{
+	static uint8_t now;		// the radio task's
+	static sct_codec_write_t tx_end[ROUTE_WRITES] = { { 0, 0x3F, 0xD6 }, { 1, 0x13, 0 } };
+
+	if (route == now) {
+		return;
+	}
+	tx_end[1].value = codec_writes[2].value;	// LOR at its calibrated level
+	const sct_codec_write_t *undo = now == D578UV_ROUTE_RX ? route_rx_end : now != D578UV_ROUTE_MIC ? tx_end : NULL;
+	const sct_codec_write_t *w = route == D578UV_ROUTE_RX ? route_rx : route == D578UV_ROUTE_TX ? route_tx[0] :
+		route == D578UV_ROUTE_TX_NARROW ? route_tx[1] : NULL;
+	now = route;
+	sct_dmr_codec_route(undo, w, ROUTE_WRITES);
+}
+#endif
+
 bool d578uv_modem_synced(void)
 {
 	return sct_board_synced();

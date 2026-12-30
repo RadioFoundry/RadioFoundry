@@ -450,13 +450,19 @@ typedef struct {
 	uint32_t xb_id_ms;		// ... since, in its last phase
 	uint16_t xb_id_hz;
 	morse_t xb_morse;
-	bool xb_keyed;			// it holds PTT, or (xb_dmr) the modem
+	bool xb_keyed;			// it holds PTT, or (xb_dmr) the modem, or (xb_voice) the transmitter alone
+	uint8_t xb_kind;		// what the two channels are: XB_* in radio_sm.c
+	bool xb_voice;			// a DMR call going out in FM: reception goes on, hal_rx2_t.voice sends
+	uint8_t xb_home;		// FM and DMR: the channel selected before the relay, 0 A, 1 B; XB_NO_HOME
+	channel_t xb_fm;		// ... the FM one, read while it was tuned, and its power
+	uint8_t xb_fm_power;
 	bool xb_dmr;			// a DMR relay: the repeater's runner has the modem (sfr_rpt)
 	bool xb_call;			// ... and has heard a call
 	uint8_t xb_seen;		// DMR, listening: bit i, channel i had a carrier at xb_seen_ms[i]
 	uint32_t xb_seen_ms[2];
 	int16_t xb_dbm[2];	// ... and how strong at most
 	bool rx2_simplex;		// the second receiver's channel sends on the frequency it hears
+	bool rx2_tone_out;		// ... with a TX tone
 	bool rx2_dmr;			// ... it is DMR, with this color code
 	uint8_t rx2_cc;
 	uint32_t rx2_hz;		// the second receiver's frequency

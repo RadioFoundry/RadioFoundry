@@ -644,6 +644,14 @@ The first voice call after the chip's start begins with one or two garbled frame
 Not checked on a radio: confirmed data and its answers, an inbound slot 2, the idle beacon, a talker that uses the
 direct mode sync of a TDMA slot.
 
+### 7.7 The vocoder on other signals (`sct_dmr_codec_route`)
+
+The encoder takes the codec's left input, the decoder plays on its left output data, whatever the board has on those pins. A
+board may move them with codec writes: to encode what its receiver hears, or to modulate its transmitter with the decoded
+voice (crossband repeat between FM and DMR, [radio-features.md](radio-features.md) 2.3). `sct_dmr_codec_route` sends the
+writes and repeats them after a start, as a chip that was reset has lost them. The driver does nothing else: a call is
+sent and received as always.
+
 ## 8. Board glue
 
 | Board part | Notes |

@@ -1648,6 +1648,11 @@ msgid "DMR: needs two frequencies, no offset, one color code"
 msgstr "DMR: duas frequências, sem offset, um só color code"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_XBAND_MIXED_NEEDS"
+msgid "FM and DMR: two bands, no DMR offset, no FM TX tone"
+msgstr "FM e DMR: duas bandas, DMR sem offset, FM sem tom TX"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_XBAND_NEEDS"
 msgid "Needs A and B in FM on two bands"
 msgstr "Precisa de A e B em FM em duas bandas"
