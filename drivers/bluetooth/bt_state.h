@@ -146,10 +146,12 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 			all &= b->linked[i].uses;
 			data_all &= b->linked[i].uses;
 			data = true;
-		} else if (k == HAL_BT_KIND_OTHER && !bt_kinds[k].le) {
-			other = b->linked[i].uses;
-			all &= other;
-			others++;
+		} else if ((k == HAL_BT_KIND_OTHER || k == HAL_BT_KIND_HEADSET) && !bt_kinds[k].le) {
+			all &= b->linked[i].uses;	// may write too: a speaker mic found by a search is a headset
+			if (k == HAL_BT_KIND_OTHER) {
+				other = b->linked[i].uses;
+				others++;
+			}
 		}
 	}
 	if (!bt_addr_zero(b->data_addr) && !b->host_le) {
@@ -162,6 +164,19 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 static inline uint8_t bt_data_uses(const bt_t *b)
 {
 	return b->data_le && !bt_addr_zero(b->data_addr) ? b->data_uses : bt_classic_uses(b);
+}
+
+// What the host link itself may do (up, writing): a Low Energy host's own rights, whatever tunnel the last payload came
+// in, so a speaker mic's payload in the classic tunnel doesn't cut it; else the classic tunnel's
+static inline uint8_t bt_host_uses(const bt_t *b)
+{
+	return b->host_le && !bt_addr_zero(b->data_addr) ? b->data_uses : bt_classic_uses(b);
+}
+
+// The tunnel the host link's answers go in: a Low Energy host's, else the last payload's
+static inline bool bt_reply_le(const bt_t *b)
+{
+	return (b->host_le && !bt_addr_zero(b->data_addr)) || b->data_le;
 }
 
 // What the hands-free button's device may do. Its line names no device, so it counts only with one device linked that
@@ -269,8 +284,9 @@ static inline bool bt_linked(const bt_t *b)
 static inline bool bt_mic_linked(const bt_t *b)
 {
 	for (uint8_t i = 0; i < b->links; i++) {
-		if (b->linked[i].kind == HAL_BT_KIND_MIC || b->linked[i].kind == HAL_BT_KIND_OTHER) {
-			return true;
+		uint8_t k = b->linked[i].kind;
+		if (k == HAL_BT_KIND_MIC || k == HAL_BT_KIND_OTHER || k == HAL_BT_KIND_HEADSET) {
+			return true;	// a headset's class too: a mic found by a search, not yet known by its opening
 		}
 	}
 	return false;

@@ -526,6 +526,15 @@ static void test_links(void)
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
 	CHECK(b.links == 0);
 	test_init(&b);
+	// A classic host named: a device with a headset's class may write in the tunnel too (a speaker mic found by a
+	// search), so the host's rights reach a classic payload only where that device has them as well
+	test_init(&b);
+	feed(&b, "+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n+CONN:2E955A00ABCD,SPP\r\n+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_HEADSET);
+	allow_all(&b);
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) == 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
+	test_init(&b);
 	// Its own +CONN ends that entry at once: the host is the data link alone; another host device stays
 	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
 	CHECK(b.links == 2);

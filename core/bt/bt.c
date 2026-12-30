@@ -28,9 +28,9 @@ static volatile bool user_ptt;		// the search was for a PTT button (the module l
 static volatile bool forgive;		// the user searched or connected: the refused devices may be asked about again
 static hal_bt_peer_t asking;	// a device that linked unasked, waiting for the user's answer (ask)
 static bool ask;
-// The devices the user refused or forgot last: each gets nothing until the next search or start. Two: one may stay
-// linked beside another (refuse), then a second is refused
-#define BT_REFUSED_MAX	2u
+// The devices the user refused or forgot last: each gets nothing until the next search or start. As many as a module
+// links at once (one per role, and the host), so Forget all refuses every one until its disconnect is through
+#define BT_REFUSED_MAX	4u
 static uint8_t refused[BT_REFUSED_MAX][6];
 static uint8_t refused_next;
 static uint8_t auto_next;	// the paired list's next entry to connect by itself (BT_AUTO_DONE: done)

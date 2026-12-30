@@ -39,7 +39,7 @@ uint32_t settings_read_field(size_t offset, size_t size)
 }
 
 // The fake module: its linked list, its link counter and the last settings it took
-static hal_bt_peer_t linked[3];
+static hal_bt_peer_t linked[4];
 static uint8_t links, gen, disconnects, connects, state = HAL_BT_ON;
 static hal_bt_peer_t connected;
 static uint32_t now_ms;
@@ -92,7 +92,7 @@ static bool fake_connect(const hal_bt_peer_t *p) { connected = *p; connects++; r
 
 // What the core allowed each linked device: kept in the fake's list, as the driver keeps it. told: the device was told,
 // nothing too (the driver holds a new link back until then)
-static bool told[3];
+static bool told[4];
 static bool fake_allow(const uint8_t addr[6], uint8_t uses)
 {
 	for (uint8_t i = 0; i < links; i++) {
@@ -318,6 +318,29 @@ static void test_paired(void)
 	CHECK(ran(bt_forget_all()) && bt_paired(out, 0, BT_PAIRED_MAX) == 0);	// an empty list: nothing to remove
 }
 
+
+// Forget all with a device linked in each of the module's roles: each is refused until its disconnect is through, so
+// none the module links again is asked about or given anything
+static void test_forget_all_linked(void)
+{
+	hal_bt_peer_t q;
+	links = 0;
+	hal_bt_peer_t a = peer(0x50, HAL_BT_KIND_PTT, "PTT"), b = peer(0x51, HAL_BT_KIND_HEADSET, "Headset");
+	hal_bt_peer_t c = peer(0x52, HAL_BT_KIND_PHONE, "Phone");
+	link_up(&a);
+	link_up(&b);
+	link_up(&c);
+	now_ms += 121000u;	// no search of the user's
+	bt_tick();
+	CHECK(ran(bt_forget_all()));
+	links = 0;
+	gen++;
+	bt_tick();
+	link_up(&a);
+	link_up(&b);
+	link_up(&c);
+	CHECK(!bt_pair_request(&q) && linked[0].uses == 0 && linked[1].uses == 0 && linked[2].uses == 0);
+}
 
 // A device that links with no search or connect by the user: it gets nothing and the user is asked
 static void test_ask(void)
@@ -798,6 +821,7 @@ int main(void)
 	test_user_pick();
 #if CONFIG_BT01
 	test_mic_view();
+	test_forget_all_linked();	// last: it leaves every device refused
 #endif
 	if (failures) {
 		printf("# btServiceTest FAILED (%d)\n", failures);

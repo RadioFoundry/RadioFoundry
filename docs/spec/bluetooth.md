@@ -111,7 +111,8 @@ An AT+ module has two tunnels for a peer's bytes:
 | Low Energy serial service | `+DATA:<ch>,<len>` CR LF, then len bytes | `AT+DATA=<ch>,<len>` CR LF, then the bytes |
 
 Payloads are read by count, never by line ends: a payload may hold CR LF. A payload that stalls 100 ms is dropped (section 6). An answer goes out in the tunnel the last
-payload came in, so the same code serves a peer on either. A Low Energy serial link reports `+CONN:<address>,SPP`
+payload came in, so the same code serves a peer on either; once the host has written over Low Energy, its answers stay
+in that tunnel whatever came in last. A Low Energy serial link reports `+CONN:<address>,SPP`
 and `+DISC:<address>,SPP`: these mark the data link up and down and leave other links alone. A module may report an
 address with its bytes in reverse order.
 
@@ -200,7 +201,7 @@ back from the module after it is set.
 | Connect | Link the address |
 | Disconnect, Disconnect all | End the link, or every classic link and the PTT button's. The module has no command that ends one classic link: a device's Disconnect is Disconnect all while another classic device is linked (`bt_ends_alone`) |
 | Forget | Off the paired list and allowed nothing at once; the link ends only when no other device shares its side (classic or Low Energy). Like a refused device, it gets nothing while it stays linked, until the next search or restart |
-| Forget all devices | Every paired list entry removed and every link ended, after a question (screen `bluetooth-forget-all`, defaults to No) |
+| Forget all devices | Every paired list entry removed and every link ended, after a question (screen `bluetooth-forget-all`, defaults to No). Each linked device is refused until its link has ended, so none that links again is asked about |
 | Name, PIN | Set on both the classic and the Low Energy side, then read back |
 | Levels | The headset's microphone and speaker gain, 5 steps mapped to the module's range |
 
@@ -236,7 +237,7 @@ Bluetooth link ends, the session on it ends too (PPP at once, with nothing sent)
 The writer waits while a chunk is out. An AT+ module answers each send OK or ERR within 300 ms; ERR drops the chunk
 and the link. A module that doesn't answer a send frees the chunk once it is sent. A chunk the link can't carry
 (`BT_DATA_NONE`) is dropped and counted refused, and the writer drops the rest of its write. A writer that waits 2 s
-gives up on the rest. Over an AT+ module the reply goes in the tunnel the last payload came in (section 2). Over a Low Energy link at the default 20-byte payload per packet the link carries about 1.6 KB/s.
+gives up on the rest. Over an AT+ module the reply goes in the tunnel the last payload came in, a Low Energy host's own once it has written there (section 2). Whether the host link is up and may write follows the host's own rights once it has written over Low Energy, so a speaker microphone's payload in the classic tunnel doesn't take it away. Over a Low Energy link at the default 20-byte payload per packet the link carries about 1.6 KB/s.
 
 **Low Energy limits.** Measured on a module that bridges a Low Energy serial service:
 
@@ -279,7 +280,8 @@ leaves. That holds for a device the user refused too, which stays linked when en
 microphone's: letting the microphone's rights through would give them to whatever the refused device sends. A device
 that just linked has no rights until the core judges it, at its next policy run: until then the data link may do
 nothing new either, but a PTT the microphone already holds stays held until it is let go, so a headset coming back
-into range doesn't cut a transmission. That holds for its PTT line (`+PTT=P`) and its binary key events alike. A
+into range doesn't cut a transmission. That holds for its PTT line (`+PTT=P`) and its binary key events alike, and for a microphone still of a headset's class
+(found by a search, not yet known by its opening). A
 refusal lets it go, and rights given later key nothing until the next press. The PTT
 button's own line still counts. A microphone that opened its link beside another device gets its kind once it is the
 only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it. Its opening and a `+PTT=`
@@ -291,7 +293,7 @@ microphone, a phone) may do: a microphone allowed PTT and a phone allowed only t
 host (`+CONN:<address>,SPP`) is a Low Energy or a classic serial app: the module names both the same way. A
 payload in the Low Energy serial tunnel is the host's. Until the host has written there, a payload in the classic
 tunnel gets the host's rights only as far as every linked device that may send one (a speaker microphone, a phone, a
-device of no known kind) has them too, so no device borrows another's Computer link. Once the host has written in the
+headset, as a microphone found by a search has a headset's class, a device of no known kind) has them too, so no device borrows another's Computer link. Once the host has written in the
 Low Energy tunnel, classic payloads are never its own: the microphone's PTT, keys and session follow the classic
 devices' rights alone, whatever the host writes.
 

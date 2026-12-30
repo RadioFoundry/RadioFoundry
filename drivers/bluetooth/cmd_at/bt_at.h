@@ -568,7 +568,8 @@ static inline void bt_at_send_header(bt_t *b, char out[BT_AT_SEND_HEADER], uint1
 // An answer in the tunnel the last payload came in
 static inline uint8_t bt_at_reply_header(const bt_at_t *a, bt_t *b, char out[BT_AT_SEND_HEADER], uint16_t len)
 {
-	return bt_at_tunnel_header(b, out, b->data_le, a->tunnel_ch, len);
+	bool le = bt_reply_le(b);	// a Low Energy host's answer after a classic payload: its tunnel's channel, 00
+	return bt_at_tunnel_header(b, out, le, le && !b->data_le ? 0u : a->tunnel_ch, len);
 }
 
 #endif

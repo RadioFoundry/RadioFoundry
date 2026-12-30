@@ -457,6 +457,51 @@ static void test_at_mic_text_ptt_through_new_link(void)
 	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
 }
 
+// A Low Energy host's link holds its own rights: a speaker mic's payload in the classic tunnel neither takes the
+// Computer link away nor sends the host's answers into the mic's tunnel
+static void test_at_host_le_beside_mic(void)
+{
+	static const uint8_t H[6] = { 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB };
+	at_on();
+	feed("+CONN:3C8DB2101B00,AG\r\n+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n");
+	run(200);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	feed("+CONN=0123456789AB,SPP\r\n");
+	CHECK(bt_dev_hal.allow(H, HAL_BT_USE_ALL));
+	feed("+DATA:00,2\r\nhi");
+	settle();
+	CHECK(bt_dev_hal.stream->connected());
+	feed("+ADATA:01,8\r\n+PTT=R\r\n");	// the mic
+	run(20);
+	CHECK(bt_dev_hal.stream->connected());
+	clear();
+	CHECK(bt_dev_hal.stream->write((const uint8_t *)"abc", 3) == 3u);
+	run(20);
+	CHECK(sent_text("AT+DATA=00,003\r\nabc\r\n") >= 0 && sent_text("AT+ADATA=") < 0);
+	feed("OK\r\n");
+	settle();
+}
+
+// A speaker mic found by a search keeps a headset's class until its opening tells it (here a classic host was up):
+// its session and held PTT go on through a new link's wait as a known mic's do
+static void test_at_headset_mic_through_new_link(void)
+{
+	static const uint8_t press[] = "+ADATA:01,5\r\n\x56\x01\x00\x00\x00";
+	static const uint8_t H[6] = { 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB };
+	at_on();
+	feed("+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n+CONN:3C8DB2101B00,AG\r\n+CONN=0123456789AB,SPP\r\n");
+	run(200);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK(bt_dev_hal.allow(H, HAL_BT_USE_ALL));
+	run(50);
+	feed_n(press, sizeof(press) - 1u);
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	feed("+SCAN:112233445566,5A020C,-070,\"Phone\"\r\n+CONN=112233445566,HF\r\n");	// a phone's class: no mic
+	run(500);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+}
+
 // A device that links while the speaker mic holds PTT, a headset or a phone app: the transmission goes on until the core
 // judges it. A press meanwhile waits for its rights; a refusal lets PTT go
 static void test_at_mic_ptt_through_new_link(void)
@@ -628,6 +673,8 @@ int main(void)
 	test_at_skip_late_poll();
 	test_at_mic_ptt_through_new_link();
 	test_at_mic_text_ptt_through_new_link();
+	test_at_host_le_beside_mic();
+	test_at_headset_mic_through_new_link();
 	test_at_aprs_text();
 	test_at_aprs_tail_asks_links();
 	test_at_stream();

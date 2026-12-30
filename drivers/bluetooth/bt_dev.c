@@ -207,12 +207,13 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 // The host link: the user's Computer link, and a data link whose device was allowed it
 static bool host_ok(void)
 {
-	return cfg.host_link && (bt_data_uses(&bt) & HAL_BT_USE_HOST) != 0u;
+	return cfg.host_link && (bt_host_uses(&bt) & HAL_BT_USE_HOST) != 0u;
 }
 
+// A payload byte for the host link: its own payload's rights, by the tunnel it came in
 static void data_byte(uint8_t c)
 {
-	if (host_ok()) {
+	if (cfg.host_link && (bt_data_uses(&bt) & HAL_BT_USE_HOST) != 0u) {
 		bt_stream_put(&stream, c);
 	}
 }
