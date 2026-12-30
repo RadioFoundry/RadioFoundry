@@ -331,6 +331,7 @@ void gfx_clear(color_t c)
 	}
 	if (vw == width && vh == height)
 		return;		// no insets in the frame buffer (none, or fb_safe)
+	// Black on a 16-color panel: entry 0 with a black background, else the entry the light theme's text takes anyway
 	for (int y = 0; y < height; y++) {
 		if (y < oy || y >= oy + vh) {
 			span(0, width, y, 0);
