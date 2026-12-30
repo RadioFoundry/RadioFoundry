@@ -37,6 +37,7 @@ typedef struct {
 	uint8_t timeslot;	// 1 or 2
 	uint16_t contact;	// talk target contact index, 0 = none
 	uint16_t listen_list;	// RX group list index, 0 = none
+	uint8_t squelch;	// the channel's own level, 1-9, any mode; 0 = the radio's (here: a padding hole)
 	uint32_t dmr_id;	// own DMR ID for this channel, 0 = the radio's
 	bool dmo;		// direct mode even when RX and TX differ (open-firmware "force DMO")
 	bool accept_bad_crc;	// control messages and voice LC that fail their check, taken when they repeat (fec/rx_seen.h)
@@ -118,6 +119,8 @@ bool codeplug_zone(uint16_t index, zone_t *out);
 // The name alone, false as codeplug_channel / codeplug_zone: a search by name reads 16 bytes a record, not all of it
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1]);
 bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1]);
+// The channels zone index holds, as codeplug_zone counts them, a few entries a flash read (CONFIG_BT01)
+uint16_t codeplug_zone_size(uint16_t index);
 // Channel to's record takes channel from's mode, receive-only bit and bandwidth, the rest of it kept: a copy of a
 // channel whose tag says the record is a channel of its own (codeplug_tag_copy, docs/spec/channel-modes.md 2.4).
 // False when either number holds no channel or the write fails
@@ -181,7 +184,7 @@ bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS]);
 
 #if CONFIG_APRS_AFSK
 // An open-firmware codeplug APRS configuration (open-firmware-cps.md 7.3.8; qdmr writes them): what the APRS engine
-// takes from it. Not read: the fixed position (its encoding isn't in the interop spec yet)
+// takes from it. Not read: the fixed position
 #define CODEPLUG_APRS_CONFIGS	8
 #define CODEPLUG_APRS_COMMENT	23
 typedef struct {
@@ -196,11 +199,11 @@ typedef struct {
 // Configuration n (1..CODEPLUG_APRS_CONFIGS); false when empty, unknown or no open-firmware codeplug
 bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out);
 // Rewrite configuration n's two path entries ("WIDE1-1", "" for none), the rest of the record kept; false when the
-// record is empty or unknown (a new record isn't made: its other fields' encodings aren't all known)
+// record is empty or unknown (a new record isn't made)
 bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2);
 // Rewrite configuration n's SSID (0-15), the same way
 bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid);
-// Rewrite configuration n's frequency, the same way
+// Rewrite configuration n's frequency (below 1 GHz), the same way
 bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz);
 #endif
 

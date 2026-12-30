@@ -17,6 +17,27 @@ static void test_mic(void)
 	CHECK(mic_key_decode(true, true) == MIC_KEY_DOWN);
 }
 
+// The PA5 device: a level sent before registers 9, 3 and F are set is lost
+static uint8_t aux_regs[16] = { [AUX_BACKLIGHT] = 0x55 };
+static uint8_t aux_seen;
+
+static void aux_chip(uint8_t addr, uint8_t val)
+{
+	aux_seen |= addr == 0x9u ? 1u : addr == 0x3u ? 2u : addr == 0xFu ? 4u : 0u;
+	if (addr != AUX_BACKLIGHT || aux_seen == 7u) {
+		aux_regs[addr & 0xFu] = val;
+	}
+}
+
+static void test_aux_start(void)
+{
+	aux_start(aux_chip);				// dark until the panel is set up
+	CHECK(aux_seen == 7u && aux_regs[AUX_BACKLIGHT] == 0);
+	CHECK(aux_regs[0x3] == 0xFF && aux_regs[0xF] == 0xFF);
+	aux_chip(AUX_BACKLIGHT, backlight_code(100));	// the start picture's level
+	CHECK(aux_regs[AUX_BACKLIGHT] == 0xFF);
+}
+
 static void test_backlight(void)
 {
 	CHECK(backlight_code(0) == 0);
@@ -88,6 +109,7 @@ static void test_hang(void)
 int main(void)
 {
 	test_mic();
+	test_aux_start();
 	test_backlight();
 	test_amp();
 	test_hang();

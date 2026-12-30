@@ -14,7 +14,7 @@ APP_BASE   := 0x08008000
 BOARD_DIRS := boards/dm1702 platform/stm32f4/fsmc_lcd platform/stm32f4/fsmc_keypad drivers/display/st7735 \
 	drivers/input/keymatrix drivers/bus/i2c_gpio platform/stm32f4/adc_scan \
 	drivers/rf/at1846s drivers/rf/subaudio drivers/modem/hrc6000 drivers/modem/hrc_common \
-	platform/stm32f4/spi_flash drivers/flash/spi_nor platform/stm32f4/hrc platform/stm32f4/hrc_afsk \
+	platform/stm32f4/spi_flash drivers/flash/spi_nor platform/cortexm/hrc platform/stm32f4/hrc platform/stm32f4/hrc_afsk \
 	drivers/gps/nmea_line drivers/gps/gps_rx platform/stm32f4/gps_uart
 # The transmitter (radio_dm1702.c): FM and DMR, both power levels, with the PA drive
 # from the radio's own factory calibration and no transmission without it. TX=n builds an image that never transmits,

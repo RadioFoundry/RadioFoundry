@@ -4,11 +4,12 @@
 // baseband's boot result, the key ladders and microphone lines (to place the keys), the supply and volume pots, the
 // NAND's ID, the baseband's CARRIER_READY and received frames, the DMR PA gate's bursts, the GPS receiver's sentences,
 // whether the KTMicro receiver answered, side A's raw RSSI, the ID database's NAND range, the serial hand
-// microphone's frames, the baseband's own product, versions, customer ID and serial, and the Bluetooth module's state
-// and versions. Each line keeps its number whatever is built. The gps and rssi lines are in the shape the HIL health
+// microphone's frames, the baseband's own product, versions, customer ID and serial, the Bluetooth module's state
+// and versions, and the model with its IFs. Each line keeps its number whatever is built. The gps and rssi lines are in the shape the HIL health
 // tests read on every radio (tests/hil/test_health.py)
 #include <stddef.h>
 #include "d578uv.h"
+#include "model_line.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "config.h"
@@ -22,9 +23,10 @@
 
 #if CONFIG_DIAG
 
-#define DIAG_LINES	(15u + D578UV_RF_WX)
+#define DIAG_LINES	(16u + D578UV_RF_WX)
 #define DIAG_BT		(13u + D578UV_RF_WX)
-#define DIAG_PCM	(14u + D578UV_RF_WX)	// last, so the lines before keep their numbers
+#define DIAG_PCM	(14u + D578UV_RF_WX)
+#define DIAG_MODEL	(15u + D578UV_RF_WX)	// last, so the lines before keep their numbers
 
 typedef struct {
 	char *p, *end;
@@ -169,7 +171,7 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		uint8_t fqca = 0;
 		char copy = d578uv_cal_copy(&fqca);
 		put(&o, "nand ");
-		put_x(&o, d578uv_nand_id(), 4);
+		put_x(&o, nand_store_id(), 4);
 		put(&o, copy == 'A' ? " cal A fqca " : copy == 'B' ? " cal B fqca " : " cal none");
 		if (copy != 0) {
 			put_x(&o, fqca, 2);
@@ -260,7 +262,7 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "iddb ");
 #if CONFIG_NAND_STORAGE
 		nand_blocks_stats_t st;
-		d578uv_flash_ext_stats(&st);
+		nand_store_ext_stats(&st);
 		if (st.status == NAND_BLOCKS_MOUNTED) {
 			put_u(&o, st.blocks_used);
 			put(&o, " free ");
@@ -322,9 +324,9 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		// The Bluetooth module: its state (probe, cut, boot, none, setup, on, off), its version and the APRS board's,
 		// the board's APRS frames (FCS good / bad) and the supply restarts the probe made
 		put(&o, "bt ");
-#if CONFIG_BT_PTT
-		d578uv_bt_diag_t bt;
-		d578uv_bt_diag(&bt);
+#if CONFIG_BT
+		bt_diag_t bt;
+		bt_dev_diag(&bt);
 		put(&o, bt.state);
 		put(&o, " ");
 		put(&o, bt.module[0] != '\0' ? bt.module : "-");
@@ -343,10 +345,19 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 #endif
 		break;
 	}
+	case DIAG_MODEL: {
+		// The model by the update mode's name and each side's first IF in MHz
+		char m[D578UV_MODEL_LINE_MAX];
+		d578uv_model_line(m, sizeof(m));
+		put(&o, "model ");
+		put(&o, m);
+		break;
+	}
 	case DIAG_PCM: {
 		// The baseband's PCM stream (pcm_start): microphone blocks in, speaker blocks out, speaker blocks made but
 		// never asked for, requests that came before a block was made, microphone blocks dropped while the codec
-		// still ran on the previous one
+		// still ran on the previous one, stalls that set the stream up again, a transmission's
+		// speaker stalls and the requests in it that took no block
 		put(&o, "pcm ");
 #if CONFIG_DMR
 		sct_dmr_stats_t st;
@@ -360,6 +371,12 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, st.pcm_spk_wait);
 		put(&o, " miclost ");
 		put_u(&o, st.pcm_mic_lost);
+		put(&o, " stall ");
+		put_u(&o, st.pcm_stalls);
+		put(&o, "/");
+		put_u(&o, st.spk_stalls);
+		put(&o, "/");
+		put_u(&o, st.spk_held);
 #else
 		put(&o, "-");
 #endif

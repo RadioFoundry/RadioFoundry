@@ -69,7 +69,7 @@ bool md9600_flash_rev_store(md9600_rev_t rev);
 enum { MD9600_CALOK_RX = 1u << 0, MD9600_CALOK_PA = 1u << 1, MD9600_CALOK_SQL = 1u << 2 };
 bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac);	// false: this level can't be set here
 bool md9600_cal_pa_row(uint32_t hz, uint8_t row, uint16_t *dac);	// a factory PA row as stored, if set at hz
-uint16_t md9600_cal_apc_floor(uint8_t band);	// the drive where the PA's output reaches zero (the ramp's ends)
+uint16_t md9600_cal_apc_floor(uint32_t hz, uint16_t apc);	// where the PA's output reaches zero under drive apc, else 0
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open);	// 12-bit noise readings
 uint8_t md9600_cal_rf_rows(uint8_t band);	// MD9600_CALOK_* bits for a band (md9600_band_t): the whole band
 

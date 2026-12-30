@@ -6,6 +6,7 @@
 #include <string.h>
 #include "board.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_time.h"
 #include "input/input.h"
 #include "input/input_engine.h"
@@ -16,6 +17,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
+#include "app/rtos_static.h"
 
 // Task layout (see core/app/app.c for the whole picture)
 #define INPUT_TASK_PRIORITY	3
@@ -141,9 +143,19 @@ static void input_task(void *arg)
 		uint32_t now = hal_millis();
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
-		uint32_t keys = board.input->scan();
+		// While a host transmits (radio/host_tx.h) the keypad isn't scanned: the host keyed the radio and unkeys it, and
+		// the scan's cost goes to the codec. A key held when the host keyed is still scanned until it is released, so
+		// the hold neither releases it nor keeps it held: frozen, a local PTT kept the radio in TX after its release
+		// (the session's tx_lost never fired) and a held key repeated until the unkey. Only those keys are read, so
+		// nothing new is pressed. The knob's steps and the channel switch are dropped the whole time, the carried steps
+		// too, not saved up for the unkey
+		bool host_tx = radio_host_tx();
+		uint32_t keys = !host_tx ? board.input->scan() : raw_keys != 0 ? (board.input->scan() & raw_keys) : 0;
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
-		if (board.input->position != NULL) {
+		if (host_tx) {
+			enc = 0;
+			enc_carry = 0;
+		} else if (board.input->position != NULL) {
 			switch_poll(now);
 		}
 		raw_keys = keys;
@@ -174,8 +186,7 @@ static void input_task(void *arg)
 
 void input_start(void)
 {
-	events = xQueueCreate(INPUT_QUEUE_LEN, sizeof(input_event_t));
-	configASSERT(events != NULL);
+	events = RTOS_QUEUE(INPUT_QUEUE_LEN, sizeof(input_event_t));
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	memcpy(keymap_live, board.keymap, n * sizeof(keymap_live[0]));
 	input_engine_init(&engine, keymap_live, n, hal_millis());
@@ -183,7 +194,7 @@ void input_start(void)
 #if CONFIG_DTMF
 	input_engine_set_dtmf(&engine, dtmf_edge, NULL);
 #endif
-	xTaskCreate(input_task, "input", INPUT_TASK_STACK, NULL, INPUT_TASK_PRIORITY, NULL);
+	RTOS_TASK(input_task, "input", INPUT_TASK_STACK, NULL, INPUT_TASK_PRIORITY, NULL);
 }
 
 bool input_next(input_event_t *ev, uint32_t wait_ms)
@@ -292,14 +303,6 @@ bool input_hand_mic_stats(hal_hand_mic_stats_t *st)
 	if (board.input == NULL || board.input->hand_mic_stats == NULL)
 		return false;
 	board.input->hand_mic_stats(st);
-	return true;
-}
-
-bool input_bt_stats(hal_bt_stats_t *st)
-{
-	if (!CONFIG_BT_PTT || board.input == NULL || board.input->bt_stats == NULL)
-		return false;
-	board.input->bt_stats(st);
 	return true;
 }
 

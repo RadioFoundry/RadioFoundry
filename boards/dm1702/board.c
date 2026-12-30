@@ -23,6 +23,7 @@
 #include "hrc/vocoder.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #if CONFIG_DEBUGLINK
 #include "debuglink/dl_fmt.h"
 #endif
@@ -246,14 +247,14 @@ const board_t board = {
 	.cps = &cps,
 #endif
 #if CONFIG_DMR
-	.dmr = &stm32_hrc_dmr,	// the shared slot engine; transmit keyed by the board (radio_dm1702.c)
+	.dmr = &hrc_glue_dmr,	// the shared slot engine; transmit keyed by the board (radio_dm1702.c)
 	.vocoder = &stm32_vocoder,
 #if CONFIG_AIR
-	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c): P25, NXDN
+	.air = &hrc_glue_air,	// the HR_C6000 physical layer mode (hrc6000_air.c): P25, NXDN
 	.baseband = &dm1702_copy,	// the HR_C6000's FM copy (radio_dm1702.c), the soft modem's input
 #endif
-	.diag_line = stm32_hrc_dmr_stats_line,	// the slot engine's counters (bring-up: interrupts, bursts, CC, sync)
-	.diag_reset = stm32_hrc_dmr_stats_reset,
+	.diag_line = hrc_glue_dmr_stats_line,	// the slot engine's counters (bring-up: interrupts, bursts, CC, sync)
+	.diag_reset = hrc_glue_dmr_stats_reset,
 #endif
 #if CONFIG_DMR
 	.audio = &dm1702_audio,	// beeps and DMR voice (audio_dm1702.c; the shared I2S driver is built with DMR)
@@ -324,7 +325,7 @@ void board_early_init(void)
 
 void board_init(void)
 {
-	lcdbus = xSemaphoreCreateRecursiveMutex();
+	lcdbus = RTOS_RECURSIVE_MUTEX();
 	dm1702_rf_bus_init();
 	(void)dm1702_flash_init();	// no chip: size 0, settings in RAM
 	dm1702_power.init();	// the LED pins and the battery ADC scan (power_dm1702.c)

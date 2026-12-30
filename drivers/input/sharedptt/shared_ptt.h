@@ -16,7 +16,9 @@
 // the radio transmitting: a latch that held a radio keyed for a minute with nothing touched. So, while the radio
 // transmits, no new press starts on the line (one held when it keyed stays held). And a held press ends, keyed or
 // not, at a good byte or at a flagged character after its own break and bounce: a finger on the key grounds the line,
-// and a grounded line receives nothing more, so a character means the key is up and the line is picking up noise or
+// and a grounded line receives nothing. A good byte that ends a held press while the radio transmits is the radio's
+// own RF as well. The press then counts as released until the pin reads high, so the radio neither keys again into its
+// own RF nor reads the line as latched. A character therefore means the key is up and the line is picking up noise or
 // data. After noise the pin counts as released until it reads high.
 // RF that holds a released line steadily low, with no character, still reads as held: the TX time-out ends that.
 //

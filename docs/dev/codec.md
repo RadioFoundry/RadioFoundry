@@ -14,7 +14,7 @@ format and where the codec lands. Two hosting schemes exist ([codec-placement.md
 | Family | Tool | Hosting |
 |---|---|---|
 | STM32F4 radios | `tools/rfoundry` (`rfoundry/stockfw.py`; also `tools/codec_extract.py`) | Decrypted; the tables stay at their stock address, the code moves into the last flash sectors, and a descriptor says where. It runs in place, and updates keep it |
-| HR_C7000 radios | `tools/hrc7000_codec.py` | Placed in a codec slot at the end of the program flash with a header, behind the first stage and application on a board that has one; copied to its stock RAM addresses at boot |
+| HR_C7000 radios | `tools/hrc7000_codec.py` | Placed in a codec slot at the end of the program flash with a header, behind the BL2 and application on a board that has one; copied to its fixed RAM addresses at boot |
 
 Each tool checks the stock file by SHA-256 against a profile and refuses anything else, checks the codec's first words
 after carving, and writes the merged image into `build/` (ignored by git) or a path you choose. For release images,
@@ -29,7 +29,7 @@ For source builds, drop the stock file into `codecs/` and `make` runs the board'
 | Part | Where |
 |---|---|
 | The interface the core calls | `hal/hal_vocoder.h` (`board.vocoder`) |
-| STM32 radios' hosting: state init, per-frame calls, the descriptor checks | `platform/stm32f4/hrc/vocoder.c` |
+| STM32 radios' hosting: state init, per-frame calls, the descriptor checks | `platform/cortexm/hrc/vocoder.c` |
 | Which stock builds a radio accepts: entry offsets, placement, CRCs | `boards/<b>/vocoder_<b>.c` |
 | HR_C7000 radios' hosting: the slot header, the copy to RAM | `platform/hrc7000/vocoder.c`; the slot and windows in the board's linker script, the profile prefix in its `board.mk` |
 | The window kept free in flash | the board's linker script |

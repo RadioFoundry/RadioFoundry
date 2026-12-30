@@ -53,11 +53,7 @@ static uint32_t soft_mark_addr(void)
 
 bool at32_stub_image_ok(const uint8_t *img, uint32_t len)
 {
-#if CONFIG_WATCHDOG
 	return at32stub_image_ok(img, len, hal_watchdog_timeout_ms() != 0);
-#else
-	return at32stub_image_ok(img, len, false);
-#endif
 }
 
 static void dma_stop(void)
@@ -93,9 +89,7 @@ bool at32_enter_stub_staged(const uint8_t *img, uint32_t len, uint32_t entry)
 	uint32_t mark = soft_mark_addr();
 	uint32_t hclk = SystemCoreClock;
 	board_rf_safe();		// transmitter off; the power latch and the display stay as they are
-#if CONFIG_WATCHDOG
 	at32_watchdog_stretch();	// the watchdog keeps running: the stub feeds it (docs/spec/stub-at32f43x.md 3)
-#endif
 
 	__disable_irq();
 	SysTick->CTRL = 0;

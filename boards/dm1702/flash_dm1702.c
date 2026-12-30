@@ -47,7 +47,6 @@ static const stm32_spi_flash_cfg_t cfg = {
 	.cs_pin = PIN_MASK(PIN_FLASH_CS),
 	.cpol = false, .cpha = false,		// mode 0
 	.br = 3,				// APB2 / 16
-	.device = 0x4018u, .device_mask = 0xFFFFu,	// W25Q128: memory type 0x40, capacity 0x18
 	.map = &map,
 	.write_floor = AREA_BASE,
 };

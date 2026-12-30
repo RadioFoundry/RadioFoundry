@@ -22,7 +22,7 @@
 // - Beeps: PCM over I2S into the HR_C6000's codec (audio_dm1702.c), its line out to the amplifier.
 // - DMR: set_mode(DMR) puts the AT1846S in the driver's DMR table and the HR_C6000 in the shared driver's DMR set-up
 //   with the calibrated modulation pair unscaled, then 0x34 = 0xA0 and PE15 low (the FM route off), and starts the
-//   shared slot engine (platform/stm32f4/hrc/dmr_glue.c) on PC0-PC2. DMR receives on the channel frequency (no offset).
+//   shared slot engine (platform/cortexm/hrc/dmr_glue.c) on PC0-PC2. DMR receives on the channel frequency (no offset).
 //   Transmit is keyed burst by burst (DMR transmit, below); a build without TX refuses every burst. The same keying
 //   serves the air interface (P25, NXDN) in the chip's physical layer mode.
 // - RSSI: the chip's reading through the conversion measured on another AT1846S radio (hardware-dm1701.md 5.9),
@@ -36,7 +36,7 @@
 #include "modem/hrc6000/hrc6000.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "hrc/dmr_glue.h"
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 #if CONFIG_DTMF
 #include "hal_dtmf.h"
 #endif
@@ -50,6 +50,7 @@
 #include "radio/ref_trim.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #include "task.h"
 
 #define VHF_MIN_HZ	136000000u
@@ -248,7 +249,7 @@ static void c6000_gain(void)
 	int db = r.level == 0 ? 0 : PCM_DB_MIN + (int)r.level * (PCM_DB_MAX - PCM_DB_MIN) / 100;
 	count(hrc6000_set_rx_gain(&r.modem, (int8_t)db));
 #if CONFIG_DMR
-	stm32_i2s_pcm_fifo_gain_db((int8_t)db);	// the same level while the FM copy plays through the prompt FIFO
+	hrc_pcm_fifo_gain_db((int8_t)db);	// the same level while the FM copy plays through the prompt FIFO
 #endif
 }
 
@@ -446,7 +447,7 @@ static void cal_load(void)
 
 #if DM1702_TX && CONFIG_DMR
 // DMR transmit, keyed burst by burst from the modem's RF transmit interrupt (PC2), with the AT1846S retuned once per
-// transmission instead of around every burst: the glue's one-synthesizer hooks (stm32_hrc_dmr_board_t.tx_prepare,
+// transmission instead of around every burst: the glue's one-synthesizer hooks (hrc_glue_dmr_board_t.tx_prepare,
 // tx_done). Between our bursts the receiver stays off on the TX frequency, so the transmission doesn't listen
 // (listen_split false).
 //
@@ -456,7 +457,7 @@ static void cal_load(void)
 // - A burst (dmr_rf_switch, then TIM7): 600 us after PC2 the AT1846S to TX (0x30 bit 6) and PC4, 400 us later the band
 //   (PC6) and PC5 and the PA4 ramp; the hold time after PC2 (DMR_PA_HOLD_*) the ramp down, PC4 and PC5 low, the
 //   AT1846S idle again. An unarmed PC2 keys nothing.
-// - An air interface transmission (P25, NXDN; stm32_hrc_dmr_tx_continuous) keys once the same way and holds the PA,
+// - An air interface transmission (P25, NXDN; hrc_glue_dmr_tx_continuous) keys once the same way and holds the PA,
 //   with no drop timer, until the switch back to receive at its end (modem-hrc6000.md 10.3).
 // - tx_done (task, under the lock): the AT1846S back on the receive frequency, the receive path on; tx_end (task)
 //   rewrites everything from the driver's side (tx_off).
@@ -530,7 +531,7 @@ static void burst_drop(bool ramp)
 	}
 }
 
-// stm32_hrc_dmr_board_t.tx_prepare: the AT1846S idle on the TX frequency with its transmit values
+// hrc_glue_dmr_board_t.tx_prepare: the AT1846S idle on the TX frequency with its transmit values
 static void dmr_prepare(void)
 {
 	if (!d.armed) {
@@ -545,7 +546,7 @@ static void dmr_prepare(void)
 	}
 }
 
-// The slot engine's burst switch (stm32_hrc_dmr_board_t.rf_switch, interrupt context). tx: start the burst's key-up
+// The slot engine's burst switch (hrc_glue_dmr_board_t.rf_switch, interrupt context). tx: start the burst's key-up
 // (TIM7). Else (the timeslot interrupt after the burst) the PA off unless the timer's drop is still to come: the hold
 // (DMR_PA_HOLD_*) runs past that interrupt. A held air interface key-up ramps down. The receiver comes back at the
 // transmission's end (tx_done)
@@ -584,7 +585,7 @@ void TIM7_IRQHandler(void)
 	case BURST_RF:
 		if (!d.armed || !isr_w(REG_CTRL, CTRL_BASE_NARROW | CTRL_TX)) {
 			d.skipped++;
-			if (d.armed && stm32_hrc_dmr_tx_continuous()) {
+			if (d.armed && hrc_glue_dmr_tx_continuous()) {
 				return;		// the provider keys once per transmission: try again a step later
 			}
 			burst_drop(false);
@@ -599,7 +600,7 @@ void TIM7_IRQHandler(void)
 			burst_drop(false);
 			return;
 		}
-		if (stm32_hrc_dmr_tx_continuous()) {
+		if (hrc_glue_dmr_tx_continuous()) {
 			TIM7->CR1 = 0;		// held until the switch back to receive
 			TIM7->SR = 0;
 			d.stage = BURST_HELD;
@@ -621,7 +622,7 @@ void TIM7_IRQHandler(void)
 	}
 }
 
-// stm32_hrc_dmr_board_t.tx_done (task, under the modem lock): the AT1846S back on the receive frequency
+// hrc_glue_dmr_board_t.tx_done (task, under the modem lock): the AT1846S back on the receive frequency
 static bool dmr_tx_done(void)
 {
 	burst_drop(false);
@@ -654,12 +655,12 @@ static bool dmr_rf_switch(bool tx)
 #if CONFIG_AIR
 // The HR_C6000's FM copy (modem-hrc6000.md 10.6), the soft modem's input: taken as flat to about 2.75 kHz until its
 // response is measured
-const hal_baseband_t dm1702_copy = STM32_HRC_BASEBAND(2750u, NULL, 0, 0);
+const hal_baseband_t dm1702_copy = HRC_GLUE_BASEBAND(2750u, NULL, 0, 0);
 #endif
 
 // The shared DMR glue's view of this board: the modem's interrupt lines on PC0 (timeslot), PC1 (system) and PC2 (RF
 // transmit request)
-static const stm32_hrc_dmr_board_t dmr_board = {
+static const hrc_glue_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
 	.rf_switch = dmr_rf_switch,
 #if DM1702_TX && CONFIG_DMR
@@ -692,7 +693,7 @@ static void init(void)
 	stm32_pin_out(PIN_PORT(PIN_AUDIO_FM), PIN_MASK(PIN_AUDIO_FM), true, false);
 	stm32_gpio_clock(PIN_PORT(PIN_RX_CARRIER));
 	stm32_pin_in(PIN_PORT(PIN_RX_CARRIER), PIN_MASK(PIN_RX_CARRIER), GPIO_PULLUP);
-	speaker_lock = xSemaphoreCreateMutex();
+	speaker_lock = RTOS_MUTEX();
 #if DM1702_TX
 	tx_lines_init();
 #if CONFIG_DMR
@@ -726,7 +727,7 @@ static void init(void)
 	c6000_fm_rx();
 	uint8_t v = 0;
 	r.diag.c6000_ok = hrc_read(&r.modem, HRC_PAGE_SYS, 0x10, &v) && v == 0x6Au;	// the FM receive state read back
-	stm32_hrc_dmr_init(&r.modem, &dmr_board);
+	hrc_glue_dmr_init(&r.modem, &dmr_board);
 }
 
 // The HR_C6000 into DMR: the shared driver's set-up with the calibrated modulation pair for the frequency, then 0x34
@@ -759,9 +760,9 @@ static void set_chips(bool dmr)
 		PIN_WRITE(PIN_AUDIO_FM, false);
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_DMR));
 		c6000_dmr();
-		stm32_hrc_dmr_enter();
+		hrc_glue_dmr_enter();
 	} else {
-		stm32_hrc_dmr_leave();
+		hrc_glue_dmr_leave();
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
 		count(hrc6000_set_mode_fm_rx(&r.modem));
 		c6000_fm_rx();
@@ -849,7 +850,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 		count(at1846s_set_state(&r.rf, AT1846S_STATE_RX));
 		rx_path(vhf, uhf);
 		if (!same) {
-			stm32_hrc_dmr_rx_restart();
+			hrc_glue_dmr_rx_restart();
 		}
 		return true;
 	}
@@ -905,7 +906,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		r.diag.tx_keys++;
 		__DMB();
 		d.armed = true;
-		stm32_hrc_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
+		hrc_glue_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
 		return true;
 	}
 #endif
@@ -1116,8 +1117,8 @@ static void tx_off(void)
 #if CONFIG_DMR
 	if (r.dmr) {
 		d.armed = false;
-		if (stm32_hrc_dmr_tx_active()) {
-			stm32_hrc_dmr_tx_drop();
+		if (hrc_glue_dmr_tx_active()) {
+			hrc_glue_dmr_tx_drop();
 		}
 		UBaseType_t mask = portSET_INTERRUPT_MASK_FROM_ISR();
 		burst_drop(false);
@@ -1284,7 +1285,7 @@ const hal_radio_t dm1702_radio = {
 #endif
 #endif
 #if CONFIG_DMR
-	.dmr_tx_end = stm32_hrc_dmr_tx_end,
+	.dmr_tx_end = hrc_glue_dmr_tx_end,
 #endif
 	.status = status,
 	.rx_sleep = rx_sleep,

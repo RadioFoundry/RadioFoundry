@@ -9,9 +9,10 @@ than its sources).
     p25tool.py gen OUT.dibits --expect EXP.json [--nac 293] [--tg N | --dst N] [--src N] [--pairs N]
                [--voice HEX22 | --random-voice SEED | --voice-file FILE] [--ss unknown|talkaround|busy|idle] [--lead N] [--tail N]
                [--ber P --seed S] [--emergency] [--unpacked]
+    p25tool.py pattern OUT.dibits NAME [--repeats N] [--unpacked]
     p25tool.py decode IN.dibits [--expect EXP.json] [--unpacked | --air-jsonl] [--soft FILE] [--nac 293]
     p25tool.py disc IN.raw --rate HZ [--full HZ | --counts-per-khz N] [--invert] [--bits 8 --shift S] [--skip S]
-               [--slope-hz HZ] [--eq T0,T1,...[@AT]] [--meta IN.json] [--expect EXP.json]
+               [--slope-hz HZ | --hp-hz HZ] [--eq T0,T1,...[@AT]] [--meta IN.json] [--expect EXP.json]
     p25tool.py cc OUT.dibits --expect EXP.json [--nac 293] [--wacn A4C21] [--sysid 2F3] [--rfss N] [--site N]
                [--units N] [--ch 1004] [--base HZ] [--spacing HZ] [--tx-offset HZ]
                [--grant TG:CH[:SRC[:SVC]] [--grant-at FIRST[:COUNT[:EVERY]]]] [--reg UNIT[:RV] [--reg-at FIRST[:COUNT[:EVERY]]]]
@@ -26,10 +27,13 @@ than its sources).
 gen writes a transmission as the firmware's transmit path builds it (p25_call_tx): the profile's idle symbols as a
 lead, a header, N pairs of LDU1 and LDU2, a terminator, a tail. Voice frames are one made-up 88-bit pattern (--voice),
 random (--random-voice), or the 11-byte full-rate frames of a file in order (--voice-file, as
-tests/data/voice/test_transmission.imbe holds them; its last one repeats). The dibit file is the air interface's
+tests/data/voice/test_transmission.imbe holds them; from its start again past its end). The dibit file is the air interface's
 packing (four a byte, the first in bits 7-6; 01 +3, 00 +1, 10 -1, 11 -3), which the bench's fsk4 transmitter takes as
 it is. --ber flips bits after the expect file was written. The expect file (JSON) lists every unit with its symbols, position and
 voice frames, for decode and disc to compare against.
+
+pattern writes loopable TIA-102.CAAA-F symbols. One repeat is one LDU pair for 1011, silence or busy, eight
+511-bit periods for v52 (O.153), or one cycle for symbol-rate, low-deviation or fidelity. No header, tail or padding.
 
 decode reads symbols (a dibit file, one symbol a byte with --unpacked, or `rfoundry_debug.py air rx` records with
 --air-jsonl) through the framer and the call layer and prints every unit: its data unit ID, NAC, NID errors, link
@@ -52,8 +56,8 @@ through room for its broadcasts; the expect file gives each unit's symbol positi
 (CH in hex: identifier in the top four bits; default from unit 10), --reg a registration response (RV 0 accept, 1
 fail, 2 deny, 3 refused; from unit 5), --aff an affiliation response (from unit 8), --deny and --queue a deny or
 queued response to a group voice request (REASON 0x10 and 0x2F unless given; from unit 12). Play the file in a loop
-for a site that keeps answering. decode and disc with --trunk take trunking units too and print each block's message;
-with a cc expect file they compare blocks.
+for a site that keeps answering. decode and disc read signaling blocks even in conventional mode. Use --trunk
+to include packet data units too. With a cc expect file they compare blocks.
 
 inbound writes the bursts a radio sends on the control channel's inbound frequency: a registration request, an
 affiliation request and a group voice request, one block each, --gap idle symbols around them. decode and disc with
@@ -358,6 +362,13 @@ def pass_opts(a, names):
     return out
 
 
+def cmd_pattern(a):
+    name = "v52" if a.name == "o153" else a.name
+    d = run(["pattern", a.out, name, "--repeats", a.repeats] + pass_opts(a, ["unpacked"]))[-1]
+    print(f"{a.out}: {a.name}, {d['syms']} symbols ({d['syms'] / 4800:.6f} s at 4800/s)")
+    return 0
+
+
 def cmd_gen(a):
     lines = run(["gen", a.out, a.expect] + pass_opts(a, ["nac", "tg", "dst", "src", "pairs", "voice", "random-voice", "voice-file",
                                                          "ss", "lead", "tail", "ber", "seed", "emergency",
@@ -415,7 +426,7 @@ def cmd_disc(a):
         args = ["disc", inp, "--rate", int(round(float(rate)))]
         if full:
             args += ["--full", full]
-        lines = run(args + pass_opts(a, ["counts-per-khz", "slope-hz", "eq", "invert", "bits", "shift", "skip", "nac", "trunk", "inbound"]))
+        lines = run(args + pass_opts(a, ["counts-per-khz", "slope-hz", "hp-hz", "eq", "invert", "bits", "shift", "skip", "nac", "trunk", "inbound"]))
     return report(lines, a, True)
 
 
@@ -507,7 +518,15 @@ def cmd_selftest(a):
                 note = f"; soft modem: {len(syncs)} syncs (scale unknown: no level in Hz)"
             print(f"     {what}{note}")
             check(what, r["units_matched"] >= n_units - slack and r["voice_frames_wrong_fec"] <= 5 * slack, r)
-        # A control channel: every block back, as symbols and through the C4FM model; none without --trunk
+        # A conventional receiver should hear the framed tone and ignore unframed test symbols.
+        for name, frames in (("1011", 18), ("v52", 0)):
+            run(["pattern", p("test.dibits"), name])
+            st = run(["decode", p("test.dibits")])[-1]
+            ok = st["voice_out"] == frames and st["call"]["voice_bits"] == 0 and st["call"]["voice_bad"] == 0
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: {st['voice_out']} voice frames, expected {frames}")
+            if not ok:
+                fails.append(name)
+        # A control channel: every block back, as symbols and through the C4FM model
         run(["cc", p("cc.dibits"), p("cc.json"), "--units", 60, "--grant", "100:100a:1001", "--grant-at", 20])
         with open(p("cc.json")) as f:
             ec = json.load(f)
@@ -524,9 +543,14 @@ def cmd_selftest(a):
                   f"{r['blocks_expected']}, CRC failed {r['crc_failed']}, grants {grants}")
             if not ok or grants != 40:
                 fails.append(what)
-        r = compare_cc(run(["decode", p("cc.dibits")]), ec)
-        print(f"{'ok  ' if r['blocks_found'] == 0 else 'FAIL'} cc without --trunk: no blocks taken")
-        if r["blocks_found"]:
+        # Conventional RX reads TSDUs to recognize blocked systems (p25_rx.c), without starting a call.
+        lines = run(["decode", p("cc.dibits")])
+        r = compare_cc(lines, ec)
+        ok = (r["blocks_found"] == r["blocks_expected"] and r["crc_failed"] == 0
+              and lines[-1]["call"]["calls"] == 0 and lines[-1]["voice_out"] == 0)
+        print(f"{'ok  ' if ok else 'FAIL'} cc without --trunk: {r['blocks_found']} blocks, "
+              f"{lines[-1]['voice_out']} voice frames")
+        if not ok:
             fails.append("cc without --trunk")
         # A site answering unit 1234567: registration, affiliation to TG 201, a grant, a deny to another unit
         run(["cc", p("site.dibits"), p("site.json"), "--units", 40, "--tx-offset", -45000000, "--reg", 1234567,
@@ -601,11 +625,18 @@ def main(argv=None):
     g.add_argument("--unpacked", action="store_true", help="one symbol a byte")
     g.set_defaults(fn=cmd_gen)
 
+    t = sub.add_parser("pattern", help="loopable P25 test patterns (TIA-102.CAAA-F)")
+    t.add_argument("out")
+    t.add_argument("name", choices=("1011", "v52", "o153", "silence", "busy", "symbol-rate", "low-deviation", "fidelity"))
+    t.add_argument("--repeats", type=int, default=1, help="whole byte-aligned cycles (default 1)")
+    t.add_argument("--unpacked", action="store_true", help="one symbol a byte")
+    t.set_defaults(fn=cmd_pattern)
+
     def rx_common(s):
         s.add_argument("--expect", default=None, help="a gen expect file to compare with")
         s.add_argument("--nac", default=None, help="hex: take only this NAC (F7E: any, the default)")
         s.add_argument("--json", action="store_true", help="the JSON lines as they are")
-        s.add_argument("--trunk", action="store_true", help="take trunking signaling and packets too, and print them")
+        s.add_argument("--trunk", action="store_true", help="take packet data units as well as trunking signaling")
         s.add_argument("--inbound", action="store_true", help="as --trunk, the blocks read as a radio's inbound ones")
 
     d = sub.add_parser("decode", help="symbols through the framer and the call layer")
@@ -625,6 +656,8 @@ def main(argv=None):
                    help="the tap's receive equalizer: Q14 taps at --rate, tap AT time 0 (hal_baseband_t.rx_eq)")
     s.add_argument("--slope-hz", type=int, default=None,
                    help="the samples are the deviation's derivative: integrate with a leak at about this corner")
+    s.add_argument("--hp-hz", type=int, default=None,
+                   help="the samples passed a first-order high-pass of this corner: undo it")
     s.add_argument("--invert", action="store_true", help="the discriminator's sense is the other way")
     s.add_argument("--bits", type=int, choices=(8, 16), default=None)
     s.add_argument("--shift", type=int, default=None, help="--bits 8: the shift the tap applied (8)")

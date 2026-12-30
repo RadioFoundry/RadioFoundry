@@ -80,6 +80,7 @@ typedef struct hrc6000_bs {
 	bool q_at[2][HRC6000_BS_Q + 1];		// for one numbered slot only (bs_queue_at)
 	uint32_t q_at_c[2][HRC6000_BS_Q + 1];
 	volatile uint8_t head[2], tail[2];
+	volatile bool staged_traffic;	// non-idle queued at the last boundary, not on air yet
 	uint8_t lc[2][9];	// each slot's embedded LC (from its last voice A)
 	bool lc_valid[2];
 	uint8_t last_index[2];
@@ -99,6 +100,7 @@ bool hrc6000_bs_queue_at(hrc6000_dmr_t *e, uint32_t counter, int8_t ts, const dm
 // (0xE3) at that time
 bool hrc6000_bs_restart(hrc6000_dmr_t *e, uint32_t t_us, int8_t ts);
 uint8_t hrc6000_bs_space(const hrc6000_dmr_t *e, int8_t ts);
+bool hrc6000_bs_pending(const hrc6000_dmr_t *e);
 void hrc6000_bs_stop(hrc6000_dmr_t *e);		// back to the slot engine, receiving
 bool hrc6000_bs_slot_clock(const hrc6000_dmr_t *e, uint32_t *counter, uint32_t *t_us, int8_t *ts);
 bool hrc6000_bs_keyed(const hrc6000_dmr_t *e);

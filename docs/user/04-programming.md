@@ -27,6 +27,7 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    programming cable. The radio must be in USB serial mode, not USB network mode.
 2. Choose **Read from Radio**. The browser lists the radio's USB port and any programming cable; choose the radio's.
    The editor tells from the port which of the two it is.
+   If your cable isn't in the list, close the list and choose **Show All Serial Ports**.
    When the radio's DMR ID database would take 20 seconds or more to read (megabytes over the programming cable), the
    editor first says how long and asks whether to read it too. Skip it unless you want
    to edit the database or keep it in a saved file: a write then leaves the radio's database as it is. The
@@ -53,9 +54,12 @@ To put one codeplug into several radios, write it to each in turn. Before each w
 connected. A radio swapped on the programming cable is read again before anything is written, so the write is
 compared with that radio's codeplug, not the last one's.
 
-The write dialog offers **Keep this radio's name, DMR ID and boot text** when the radio's differ from the file's. With
-it on, each radio keeps its own and gets everything else from the file. The editor remembers the choice for the next
-radio.
+The write dialog offers **Keep this radio's name, IDs and boot text** when the radio's differ from the file's. With it
+on, each radio keeps its own and gets everything else from the file. The IDs are the DMR ID and the radio's P25 and NXDN
+unit IDs. A radio without a unit ID of its own stays without one, and the dialog shows what the radio transmits instead:
+its DMR ID, or NXDN unit 1 when the radio has no DMR ID short enough for NXDN. A name or ID you edited since you opened
+the codeplug or last wrote the codeplug to a radio is written with your edit, and an edit you undo no longer counts. An
+ID set on a channel or a system comes from the file. The editor remembers the choice for the next radio.
 
 The first write to a radio that came straight from its original firmware may ask to **Prepare Radio**. The original
 firmware's data is still in the area where RadioFoundry keeps its settings, and until that area is erased the radio
@@ -67,8 +71,8 @@ A radio whose memory chip is too small for RadioFoundry's settings area can't st
 says so instead of reading it ([radios](23-radios.md) lists the models where this can happen).
 
 Write to Radio is blocked while the **Problems** tab lists errors, such as a name that is too long or a frequency that
-isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel without a TX contact, don't
-block it.
+isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel with neither a TX contact nor a
+talkgroup in its RX group list ([PTT calls talkgroup 9](09-dmr.md)), don't block it.
 
 A browser can't reach a radio in USB network mode. There, choose **Save > For USB Network** and send the file with
 TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
@@ -77,13 +81,13 @@ TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
 
 | Tab | Holds |
 |---|---|
-| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway |
+| Radio | DMR ID, radio name (callsign), boot text, group and private call hang times, ARS server, IP gateway, APRS destination |
 | Channels | Every channel. The pencil button opens the full form: FM, DMR, scan and power, location, single frequency repeater |
 | Zones | Zones and their channels |
 | Contacts | Talkgroups and private-call contacts |
 | RX Group Lists | The talkgroups each channel listens to |
 | DTMF Contacts, APRS | DTMF contacts and APRS configurations |
-| Systems | Trunked systems and the identity of other digital modes: sites, control channels, channel plans and keys. Shown when the radio reports such a mode, or the codeplug has one ([below](#digital-modes-and-systems)) |
+| Systems | Trunked systems and the identity of other digital modes: sites, control channels, channel plans and keys. Always shown; with a radio connected, only the types its firmware runs can be added ([below](#digital-modes-and-systems)) |
 | DMR ID Database | Names for DMR IDs that aren't contacts, built from RadioID.net ([below](#dmr-id-database-and-contacts-from-radioidnet)) |
 | Problems | Errors and warnings, each with a link to the record |
 
@@ -91,13 +95,20 @@ In a table, double-click a cell or type on it to edit it in place. The RX Tone a
 and DCS codes. Typing narrows the list, and the arrow keys and Enter pick a tone. A tone missing from the list, such as
 69.4, is taken as typed, and a short DCS code such as D23 becomes D023N. Click a column heading to sort, and type in the
 filter to narrow the rows. Check rows and choose **Bulk Edit** to set one field on all of them (not on Zones or RX Lists, whose members are
-edited in their own dialog). **Undo** and **Redo**
-cover every change, including an import.
+edited in their own dialog). **Move Up** and **Move Down** shift the checked rows by one place. **Move To** takes them to
+a number you enter, as a block in the order shown. If another row holds that number, the rows between shift to make
+room; if no row holds it, the moved rows take it and the free numbers after it, and no other row moves. If the rows don't
+fit from that number, the dialog shows the nearest lower number they fit at. Zones, lists and channels
+that use a moved record keep it. **Undo** and **Redo**
+cover every change, including an import. **New**, **Read from Radio** and opening a codeplug file or a backup put
+another codeplug in place of the open one. **Undo** can't bring that back, so they ask first when there are unsaved
+changes.
 
 **ARS server** is the DMR ID of the presence server the radio registers with
 ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)). **IP gateway** is the DMR ID of the radio
 that takes the computer's packets to other networks ([USB network](15-usb-network.md#other-networks-through-a-gateway-radio)).
-Leave a field empty and the radio keeps its own setting; enter 0 to turn it off. qdmr doesn't have these settings and
+**APRS Destination (DMR)** is the ID the radio sends its position to over DMR ([APRS](13-aprs.md)).
+Leave a field empty and the radio keeps its own setting; for the first two, enter 0 to turn it off. qdmr doesn't have these settings and
 leaves them as they are on the radio. Other programming software that writes the radio's whole memory can't erase them
 either: the radio keeps its own unless the software writes them in RadioFoundry's format.
 
@@ -127,6 +138,16 @@ Per system:
 
 When the codeplug holds keys, **Save** as a codeplug file asks whether to include them;
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
+After a save without them, unsaved changes still count as unsaved, because the file doesn't hold the keys.
+If the codeplug's settings area is damaged, or newer or other firmware wrote it, the editor can't tell whether it
+holds keys. It then leaves out the whole area, with the systems and settings in it, unless you tick the box. An area
+written by newer firmware takes no changes either: systems, channel modes and other settings that you add for it are in
+no codeplug file, and the codeplug still counts as unsaved. A qdmr file does hold the systems and channel
+modes, without keys. When you
+open a radio backup, the editor leaves out the radio's own settings, which can hold privacy keys. Data that other
+firmware left in unused parts of the codeplug, which can include keys, is never in a saved file. Neither are a boot
+PIN, a programming password or DTMF kill and wake codes set by other firmware: set them again if you go back to that
+firmware.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
 hold neither: a channel of another mode goes into one as a receive-only DMR channel, and comes back from one as that.
 Keep a codeplug file for them.
@@ -154,6 +175,8 @@ channel.
 | Squelch | RAN: every call on the RAN. Selective: the group and calls to this radio |
 | RX RAN | Radio access number heard, 0-63. 0 receives every RAN |
 | TX RAN | RAN sent. Blank: the RX RAN (1 when the RX RAN is 0) |
+
+An NXDN channel can also be a voice channel of a trunked NXDN system, to listen to the calls on that channel. The radio doesn't follow the system's control channel from call to call.
 
 **Radio tab**, per mode:
 
@@ -208,26 +231,53 @@ transmit.
 |---|---|
 | WACN, System ID | The system's identity, hex. Blank: any |
 | Control channel NAC | Blank: any |
-| Control channels | RX in MHz, tried top to bottom. TX, identifier and channel number can stay 0 when the control channel announces them |
+| Control channels | RX in MHz, tried top to bottom. The radio tries all of them, so put the sites you use most at the top. TX, identifier and channel number can stay 0 when the control channel announces them |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
-| Hold after a call | Seconds on the voice channel after a call ends. 0: back to the control channel at once |
+| Hold after a call | Seconds the radio waits for a reply after a call's last voice. Calls to other talk groups are not followed meanwhile. With **Follow every group of the system** on, 0 returns to the control channel at once, so a quick reply can be missed |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |
 | Change site below (sites and roaming) | Kept in the codeplug; the radio doesn't change site on signal level yet |
 
 **Sites** and **Channel plan** (per identifier: base frequency, spacing, TX offset, bandwidth) are optional. Without a
 plan entry the radio uses the plan the control channel sends.
 
-**P25 trunked channel:** pick the **System** and the talk group (**TX contact**). **Follow every group of the system**
-follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
-doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of its own.
+**P25 trunked channel:** pick the **System** and the talk group (**TX contact**). To hear more talk groups on the same
+channel, put them in an **RX group list** and select the list on the channel. The TX contact is heard too, so replies
+to it are followed. **Follow every group of the system**
+follows calls to every talk group, not just the channel's and those in the list. **Fallback channel** is kept in the
+codeplug; the radio doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of
+its own.
+
+### YSF
+
+Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Using it on the radio:
+[Channels, zones and the VFO](07-channels-zones-vfo.md#ysf-channels). A YSF channel has no contact or Own ID.
+
+**YSF channel:**
+
+| Field | Meaning |
+|---|---|
+| TX DG-ID | DG-ID sent, 0-99 |
+| RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID |
+| TX voice | What PTT sends: DN, or VW (full-rate voice). Both are received |
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| YSF callsign | The callsign YSF sends, up to 10 letters, digits, - and /. Blank: none, and the radio won't transmit on YSF |
+
+There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
+never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
 
 ### Files
 
 **Open File** takes:
 
 - a codeplug file (`.bin`) saved by the editor, `tools/cps_client.py read` or a TFTP read;
-- a backup from the web installer (`.zip`);
+- a backup from the web installer (`.zip`) that includes the radio's data flash;
+- a dump of the radio's data flash. On a radio with NAND storage a dump can't be opened: use **Read from Radio**;
 - a qdmr codeplug (`.yaml`);
+- a codeplug saved by the OpenGD77 CPS (`.g77`);
 - a channel list saved by CHIRP (`.csv`), or a CHIRP image (`.img`) of a radio the editor can read;
 - CSV files, one table each, or a `.zip` of them;
 - the original firmware's codeplug, where the editor reads that radio's format: in an installer backup, a dump of the
@@ -241,6 +291,13 @@ scan lists and names that were shortened. A zone with an A and a B list becomes 
 Check the result before writing it to the radio. The radio's codeplug stays as it is until you write it. A CPS file
 the editor can't open yet can be converted with qdmr first (`dmrconf decode`), then opened as YAML.
 
+A `.g77` file is converted too: channels, zones, contacts, DTMF contacts, TG lists, APRS configurations, the DMR ID,
+the callsign and the boot text. FM Broadcast and AM channels outside the bands where RadioFoundry receives those modes
+are left out. So is the position masking of an APRS configuration, so beacons can give the exact position. The editor
+lists these, and the channels, IDs, tones and characters it couldn't keep. It doesn't list what it never converts: the
+VFOs, the boot picture and password, the band limits, the DTMF timing and DTMF contacts without digits. It refuses a
+file that holds other values it can't read.
+
 **Save** writes a codeplug file, a qdmr codeplug (`.yaml`), a CHIRP channel list (`.csv`), the open table as CSV, every table as a `.zip` of CSV files,
 or `codeplug.bin` for USB network mode. Every save but `codeplug.bin` is named after the codeplug with the date and time
 added, such as `codeplug-2026-11-10-2215.yaml`, so saves never overwrite each other. Opening a dated file and
@@ -251,17 +308,26 @@ zone's channels). Save a table first to see the columns. An import matches rows 
 name. A file can hold only some columns; the others keep their values. Records missing from the file are removed.
 A new channel takes the editor's defaults for the columns the file leaves out, except its TX frequency: without one
 in the file it transmits on its RX frequency, and with one the editor can't read it is receive only.
+The editor reads files saved as UTF-8, GBK (Chinese) or Windows-1252 (Western European), the encodings spreadsheet
+programs use.
+In the Mode column, Analog is read as FM and Digital as DMR. A new channel with any other mode, such as NXDN, is skipped.
 Values the editor can't take are listed by row and column after the import. A channel's TX timeout rounds up to the
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 
 A qdmr file replaces the channels, zones, contacts, DTMF contacts, RX group lists, APRS configurations and the Radio
-tab's settings other than the ARS server and IP gateway in one change, so one **Undo** reverses it. The VFOs and the DMR ID database stay as they were.
+tab's settings other than the ARS server, IP gateway and APRS destination in one change, so one **Undo** reverses it. The VFOs and the DMR ID database stay as they were.
 Afterwards the editor lists what it changed or left out, such as scan lists, encryption keys and names that were
 shortened. Saving as qdmr YAML lists what qdmr's format can't hold: SFR settings, power levels qdmr has no name for,
 and locations, which are rounded to 6-character grid locators (about 5 km). The Tools page converts between qdmr YAML
-and codeplug files too, and converts an original firmware codeplug to either.
+and codeplug files too, and converts an original firmware codeplug to either. It takes the same codeplug files, dumps
+and backups as the editor.
 
-Systems, channel modes (Tier III, P25, NXDN) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
+The Tools page also saves the codeplug in a radio backup as a codeplug file, with its DMR ID database. One conversion
+leaves out the encryption keys. The other, whose file name ends in `-keys`, includes the keys of the codeplug's systems,
+and anyone with that file can read them. The privacy keys set on the radio are in neither file. In a backup from
+before RadioFoundry was installed, both conversions give the same file, with no keys.
+
+Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.
 Opening a file with the block replaces the codeplug's systems too. Opening a file without one, such as any file qdmr
 wrote, keeps the systems. Keys are never saved in the file: when the file is opened again in a codeplug that has the
@@ -322,6 +388,7 @@ TFTP (USB network mode) and other CPS programs use the older format.
 | RX group lists | The talkgroups each channel listens to |
 | Trunked systems (up to 8) | Every field of the **Systems** tab, and which channels are trunked |
 | DMR ID database | Names for DMR IDs that aren't contacts, shown on the receive screen |
+| Key assignments | What the programmable keys do, as set in **Settings > Keys** ([Settings](17-settings.md)). Quick keys set by software for another firmware are ignored |
 | VFO A | Frequency and settings of the VFO, read after the next restart |
 | Boot text | The two lines on the boot screen |
 
@@ -334,8 +401,9 @@ codeplug, so the next read shows them.
 The codeplug can't set these yet:
 
 - Privacy keys ([DMR](09-dmr.md#privacy)).
-- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The codeplug's
-  quick key assignments are ignored.
+- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The signaling
+  tones and the key assignments are the exceptions. The Codeplug Editor has no fields for the key assignments yet, but
+  writing a codeplug that was read from a radio also restores the assignments in it.
 - Emergency and text message format.
 - SFR settings, in qdmr. The Codeplug Editor sets them on each channel.
 
@@ -374,11 +442,15 @@ To carry a stock codeplug over while you install, see [Moving from the stock fir
 - The calibration area accepts writes only to its own bytes. Don't edit calibration with a CPS.
 
 A CHIRP CSV file replaces the channels and zones in one change, so one **Undo** reverses it; contacts, settings and the
-DMR ID database stay as they were. The channels are the file's FM and NFM rows, numbered in file order and put in zones
-named after the file, 80 channels to a zone. Offsets (`+`, `-`, split), CTCSS and DCS tones (including cross modes),
-bandwidth, skip and power are carried over. The editor lists what it left out: rows in other modes (AM, DV, SSB),
-rows without a usable frequency, tones the radio can't hold, and names it shortened. Saving as CHIRP CSV writes the FM
-channels only, since CHIRP has no DMR.
+DMR ID database stay as they were. The editor imports FM, NFM and air band AM channels in file order. It groups
+them into zones named after the file, with up to 80 channels per zone. For FM and NFM it carries over offsets
+(`+`, `-`, split), CTCSS and DCS tones (including cross modes), bandwidth, skip and power.
+
+Keep **AM** in the CSV for [air band](07-channels-zones-vfo.md#air-band-and-fm-broadcast) channels from 108 MHz
+up to but excluding 137 MHz. The editor makes these channels **RX Only** and ignores offsets and tones. Saving
+as CHIRP CSV writes them as **AM** with **Duplex** set to **off**, including air band channels already in your
+codeplug. The editor skips AM outside this range and other unsupported modes such as DV and SSB. It also reports
+unusable frequencies, unsupported tones and shortened names. CHIRP CSV export omits DMR channels.
 
 A CHIRP image is one radio's memory, so each radio model needs its own reader and the editor reads only the models it
 lists ([CHIRP images the editor reads](../spec/hardware-uv5r-chirp-image.md)). It imports those channels the same

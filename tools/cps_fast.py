@@ -408,8 +408,8 @@ class FastLink:
             if crc32(want) == crc:
                 continue
             got = BLANK if blank else self.read_block(a)
-            if a == area and cps_client.area_kept(want, got):
-                continue        # a write leaves the radio's settings area, so verify does too
+            if a == area and cps_client.area_verified(want, got):
+                continue        # the radio's own settings area, or the file's plus what the radio adds at a start
             for s, e in regions:
                 lo, hi = max(s, a), min(e, a + BLOCK)
                 if lo < hi and not cps_client.same_but_vfo(got[lo - a:hi - a], want[lo - a:hi - a], lo):

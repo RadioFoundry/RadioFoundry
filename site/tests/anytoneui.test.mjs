@@ -34,7 +34,7 @@ const { equal } = await import("../static/js/flasher/bytes.js");
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
 const FB0 = json("flash-boards.json");
-const RADIO = json("radios.json").radios.find((r) => r.flash.backend === "anytone-update");
+const RADIO = json("radios.json").radios.find((r) => r.flash.backend === "anytone-update" && r.variants?.length);
 const BOARD = FB0.boards[RADIO.flash.board];
 const models = BOARD.anytone_models;
 const runs = RADIO.variants.find((v) => v.runs?.board === BOARD.id).code;
@@ -48,11 +48,26 @@ function page(model, task = "install", extra = {}, more = {}) {
 	const S = { radio: RADIO, task, sim: true, fakeAnytone: new FakeAnytone({ model }), forward: (b) => fwd.push(b), ...extra };
 	const done = { next: 0, flashes: [] };
 	ui.init({ S, fb: () => FB, next: () => { done.next++; }, reset() {}, errorText: (e) => String(e?.message || e),
-		flashStarted: (w) => { done.flashes.push(w); return w; }, flashFinished: async () => {}, flashMark: () => {}, ...more });
+		flashStarted: (w) => { done.flashes.push(w); return w; }, flashFinished: async () => {}, flashMark: () => {},
+		whileWriting: async (run) => { done.writes = (done.writes || 0) + 1; return run(); }, ...more });
 	return { S, fwd, done, last: () => fwd.at(-1) };
 }
 const press = async (btn) => { for (const f of btn.listeners.click || []) await f({ preventDefault() {} }); await sleep(30); };
-const FB = FB0;
+let FB = FB0;
+
+test("install steps: no channel read for another codeplug layout", async () => {
+	const { backendOf } = await import("../static/js/flasher/backends.js");
+	page(models[runs][0]);
+	const b = backendOf(RADIO);
+	assert.deepEqual(b.steps("install", { recovering: false }), ["radio", "build", "at_channels", "connect", "write", "done"]);
+	FB = { ...FB0, boards: { ...FB0.boards, [BOARD.id]: { ...BOARD, anytone_channels: false } } };
+	try {
+		assert.deepEqual(b.steps("install", { recovering: false }), ["radio", "build", "connect", "write", "done"]);
+		assert.deepEqual(b.steps("install", { recovering: true }), ["build", "connect", "write", "done"]);
+	} finally {
+		FB = FB0;
+	}
+});
 
 test("connect: a radio of the variant with an image passes; the user's wrong pick and an image-less variant are refused", async () => {
 	let p = page(models[runs][0]);

@@ -15,6 +15,12 @@ dm1801proPowerTest: $(HERE)dm1801proPowerTest.c $(HERE)../power_levels.h $(ROOT)
 		$(ROOT)/drivers/cal/baofeng/baofeng_cal.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
 
-run-boards:: dm1801proPinsTest dm1801proPowerTest
+# The receive-only extension past the rated bands, and the synthesizer's gap
+TESTS   += dm1801proRxExtTest
+dm1801proRxExtTest: $(HERE)dm1801proRxExtTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $<
+
+run-boards:: dm1801proPinsTest dm1801proPowerTest dm1801proRxExtTest
 	./dm1801proPinsTest
 	./dm1801proPowerTest
+	./dm1801proRxExtTest

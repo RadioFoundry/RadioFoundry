@@ -7,12 +7,14 @@
 // back). docs/dev/web-flasher.md "Radio access backends".
 //
 //   install   radio, build, at_channels (optional: the original firmware's codeplug, read in its PC mode and converted),
-//             connect, write (the image as built or released: nothing from the stock file), done (the channels
-//             written through RadioFoundry's CPS once it runs: app.js bringChannels)
+//             connect, write (the image as built or released: nothing from the stock file), done (a backup of the
+//             original firmware's data once RadioFoundry runs, app.js backupAfterInstall; then the channels written
+//             through RadioFoundry's CPS: app.js bringChannels)
+//   backup    the shared steps (app.js backupView): RadioFoundry on the radio, read through the loader
 //   update    update (app.js: the running radio named its board, so the variant is known), connect, write, done
 //   restore   at_files (the .CDD, .CDI and .spi), connect, restore (reached from the help task, the radio known)
 
-import { h, t, notice, button, panel, progressBar, logBox } from "./dom.js";
+import { h, t, notice, button, panel, progressBar, logBox, keyedError } from "./dom.js";
 import { register } from "./backends.js";
 import { serialSupported, SerialStream } from "./link.js";
 import { radioPicture, holdKeys, keyList } from "./radiotop.js";
@@ -26,6 +28,7 @@ import { acceptVariant, identifyLink } from "./variantdialogs.js";
 import { detectControl } from "./detectui.js";
 import { verdict, writable } from "./variant.js";
 import { PROBES as VARIANT_PROBES } from "./anytonedetect.js";
+import { stampedImage } from "./stamp.js";
 
 export const BACKEND = "anytone-update";
 export const INSTALL = ["radio", "build", "at_channels", "connect", "write", "done"];
@@ -37,6 +40,12 @@ export const UPDATE = ["update", "connect", "write", "done"];
 let ctx = null;		// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText, dropSerial, stepsFor}
 const S = () => ctx.S;
 const board = () => ctx.fb().boards[S().radio.flash.board];
+// An install's steps: the channel read only where the radio's codeplug has the layout readAnytone reads
+// (anytone_channels)
+const withChannels = (list) => {
+	const b = ctx && S()?.radio ? board() : null;
+	return b ? list.filter((s) => s !== "at_channels" || b.anytone_channels !== false) : list;
+};
 const errText = (e) => (ctx.errorText ? ctx.errorText(e) : String(e?.message || e));
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 // the update mode's key steps beside the radio's picture, with the keys to hold marked (radiotop.js)
@@ -92,7 +101,7 @@ async function openPort() {
 	const a = session();
 	if (a.stream && !a.stream.lost) return a.stream;
 	if (S().sim) return (a.stream = simRadio().stream);
-	if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	// the chooser lists the variants' USB ids, which the update mode and the PC mode share with the normal mode (seen on
 	// the GD32; the AT32's assumed), and RadioFoundry's; allPortsLink lists every port
 	const port = await navigator.serial.requestPort(a.everyPort ? {} : { filters: portFilters(S().radio) });
@@ -111,7 +120,7 @@ function probeOpener() {
 	let port = null, every = false;
 	const open = async (baud) => {
 		if (S().sim) return simRadio().stream;
-		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+		if (!serialSupported()) throw keyedError("flash.err.no_serial");
 		port ||= await navigator.serial.requestPort(every ? {} : { filters: portFilters(S().radio) });
 		return SerialStream.open(port, baud || BAUD);
 	};
@@ -229,7 +238,7 @@ export function connectView() {
 			// an update's connection to the running radio is gone once the radio is in update mode
 			await ctx.dropSerial?.();
 			const stream = await openPort();
-			const u = new AnytoneUpdate(stream, { log: (l) => a.log.add(l) });
+			const u = new AnytoneUpdate(stream, { log: (l) => a.log.add(l), hello: board().anytone_hello });
 			await u.hello();
 			a.ident = await u.identify();
 			a.radio = u;
@@ -334,10 +343,10 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 		const started = ctx.flashStarted?.({ ...report, variant: report.variant || vd.code || "" });
 		try {
 			let first = true;
-			await a.radio.write(addr, data, { signal: abort.signal, onFrame: (i, n) => {
+			await ctx.whileWriting(() => a.radio.write(addr, data, { signal: abort.signal, onFrame: (i, n) => {
 				if (first) { first = false; ctx.flashMark?.(started, "first_byte"); }
 				if (i === n || i % 64 === 0) bar.set(i, n, t("flash.at.frames", { i, n }));
-			} });
+			} }));
 			ctx.flashMark?.(started, "last_byte");
 			await ctx.flashFinished?.(started);
 			a.radio = null;
@@ -359,8 +368,10 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 export function writeView() {
 	const a = session();
 	const fw = S().firmware;
-	const data = fw.image;
+	let data;
 	try {
+		// the radio's model in the image stamp: the update mode's identity answer can settle it (stamp.js)
+		data = stampedImage(S(), fw, { identity: a.ident?.model }).image;
 		checkFits(board(), board().app_base, data);
 	} catch (e) {
 		return panel(t("flash.c7.write.title"), errorNotice(errText(e)));
@@ -379,15 +390,28 @@ export function doneView() {
 	const status = h("div");
 	const finish = () => button(t("flash.nav.finish"), () => ctx.reset(), { primary: true });
 	// the channels read before the install: written through RadioFoundry's CPS once it has started
-	if (a.channels && ctx.bringChannels) {
-		S().forward(button(t("flash.at.ch_write"), async () => {
+	const channels = a.channels && ctx.bringChannels;
+	const after = async () => (channels ? ctx.bringChannels(status, { finish, converted: a.channels }) : S().forward(finish()));
+	// a first install backs up the original firmware's data while RadioFoundry still leaves it in place (app.js
+	// backupAfterInstall): the radio is read through the loader, so this backend's update mode port is let go first.
+	// The practice mode simulates no loader, so it goes straight to the channels.
+	const backup = S().task === "install" && !S().sim && S().radio.backup.rfoundry === "full" && ctx.backupAfterInstall;
+	if (backup || channels) {
+		const go = button(t(backup ? "flash.at.check" : "flash.at.ch_write"), async () => {
 			S().forward(null);
 			await release();
-			await ctx.bringChannels(status, { finish, converted: a.channels });
-		}, { primary: true }));
+			try {
+				if (backup) await ctx.backupAfterInstall(status, { onDone: after });
+				else await after();
+			} catch (e) {
+				S().forward(go);	// backupAfterInstall said why; the radio may still have been restarting
+			}
+		}, { primary: true });
+		S().forward(go);
 	}
 	return h("div", { class: "flasher" }, panel(t("flash.at.done_title"), h("p", {}, t("flash.at.done_text")),
 		a.channels ? h("p", {}, t("flash.at.ch_after", { counts: t("flash.channels.counts", a.channels.counts) })) : null,
+		backup ? h("p", {}, t("flash.at.done_backup")) : null,
 		h("p", { class: "small muted" }, t("flash.at.done_dark")), status));
 }
 
@@ -444,11 +468,14 @@ export function restoreView() {
 const LABELS = { at_channels: "at_channels", at_files: "at_files", done: "at_done" };
 register({
 	id: BACKEND,
-	// install where the board's models are known; nothing is read back, so no backup
-	available: (radio, fbd, tk) => tk === "install" && !!Object.keys(fbd.boards[radio.flash.board]?.anytone_models || {}).length,
-	steps: (tk, { recovering }) => (tk === "install" ? (recovering ? RECOVER : INSTALL) : tk === "update" ? UPDATE : tk === "restore" ? RESTORE : null),
+	// install where the board's models are known; a backup reads RadioFoundry on the radio (app.js backupView, the
+	// shared steps), where the board backs up
+	available: (radio, fbd, tk) => (tk === "backup" ? radio.backup.rfoundry === "full"
+		: tk === "install" && !!Object.keys(fbd.boards[radio.flash.board]?.anytone_models || {}).length),
+	steps: (tk, { recovering }) => (tk === "install" ? withChannels(recovering ? RECOVER : INSTALL) : tk === "update" ? UPDATE : tk === "restore" ? RESTORE : null),
 	stepLabel: (step) => LABELS[step] || step,
-	views: { at_channels: channelsView, connect: connectView, write: writeView, done: doneView, at_files: filesView, restore: restoreView },
+	views: { at_channels: channelsView, connect: connectView, write: writeView, done: doneView, at_files: filesView, restore: restoreView,
+		backup: () => ctx.backupView() },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.at_reach", stockText: "flash.help.fix.stock_at" },
 	release,
 	buildGate,

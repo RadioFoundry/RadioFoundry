@@ -58,6 +58,18 @@ batt_event_t batt_update(batt_t *b, uint16_t mv, uint16_t low_mv, uint16_t crit_
 	return BATT_EV_NONE;
 }
 
+bool batt_empty(batt_t *b, uint16_t mv, uint16_t empty_mv)
+{
+	if (empty_mv == 0 || mv == 0 || mv >= empty_mv) {
+		b->empty = 0;
+		return false;
+	}
+	if (b->empty < BATT_CONFIRM) {
+		b->empty++;
+	}
+	return b->empty >= BATT_CONFIRM;
+}
+
 uint32_t batt_critical_for(const batt_t *b, uint32_t now_ms)
 {
 	return b->critical_ms != 0 ? now_ms - b->critical_ms : 0;

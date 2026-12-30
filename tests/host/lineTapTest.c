@@ -49,6 +49,16 @@ bool sample_tap_tones(const sample_tap_out_t *out, uint32_t hz, uint16_t f1, uin
 bool sample_tap_tones_playing(void) { return false; }
 bool sample_tap_afsk(const sample_tap_out_t *out, uint32_t hz, const uint8_t *tones, uint16_t nbits, uint16_t baud,
 		     uint16_t mark_hz, uint16_t space_hz, uint8_t amp) { return true; }
+static int32_t (*source)(void);
+bool sample_tap_tx_source(const sample_tap_out_t *out, uint32_t hz, int32_t (*next)(void))
+{
+	if (tx_running) {
+		return false;
+	}
+	tx_running = true;
+	source = next;
+	return true;
+}
 
 static bool air_keyed(void) { return keyed; }
 static void pa_on(uint16_t level) { pa_calls++; pa_last = level; }
@@ -77,6 +87,73 @@ static void key_down(void)
 	line_tap_pa_cancel();
 	line_tap_tx_stop();
 	keyed = false;
+}
+
+// USRP's transmit audio: 8 kHz pulled in blocks, three output samples per pulled one, a straight line between them;
+// plays while the receive side runs (the host session holds it), refused while another transmit user has the line
+static int16_t ramp;
+static uint32_t pulls;
+static void pull(int16_t *pcm, uint16_t n)
+{
+	pulls++;
+	for (uint16_t i = 0; i < n; i++) {
+		ramp = (int16_t)(ramp + 300);
+		pcm[i] = ramp;
+	}
+}
+
+static void pull_step(int16_t *pcm, uint16_t n)
+{
+	for (uint16_t i = 0; i < n; i++) {
+		pcm[i] = 10000;
+	}
+}
+
+static void test_pcm(void)
+{
+	rx_running = true;
+	CHECK(line_tap_pcm_start(pull, false));
+	CHECK(tx_running && source != NULL);
+	int32_t v[48];
+	for (int i = 0; i < 48; i++) {
+		v[i] = source();
+	}
+	CHECK(pulls == 2);		// 16 pulled samples for 48 out
+	// Output k is (k + 1) / 3 of the way from input n - 1 to input n: a ramp of 100 a sample
+	for (int i = 4; i < 48; i++) {
+		CHECK(v[i] - v[i - 1] >= 99 && v[i] - v[i - 1] <= 101);
+	}
+	CHECK(v[2] == 300 && v[5] == 600);	// every third output is the pulled sample itself
+	CHECK(!line_tap_pcm_start(pull, false));	// the line already in use
+	line_tap_pcm_stop();
+	CHECK(!tx_running);
+	// The pre-emphasis only for voice on a line that wants it: a step of 10000 jumps to 1.37 x, then settles to
+	// 0.2 x 1.37 of it (y = 1.37 (x - 0.8 x[-1]))
+	static line_tap_cfg_t emph;
+	emph = line_cfg;
+	emph.pcm_preemph = true;
+	line_tap_setup(&emph);
+	CHECK(line_tap_pcm_start(pull_step, true));
+	int32_t first[3];
+	for (int i = 0; i < 3; i++) {
+		first[i] = source();
+	}
+	for (int i = 0; i < 30; i++) {
+		(void)source();
+	}
+	int32_t settled = source();
+	CHECK(first[2] >= 13600 && first[2] <= 13800);
+	CHECK(settled >= 2700 && settled <= 2780);
+	line_tap_pcm_stop();
+	// FLAT never: the step passes as it is
+	CHECK(line_tap_pcm_start(pull_step, false));
+	for (int i = 0; i < 6; i++) {
+		settled = source();
+	}
+	CHECK(settled == 10000);
+	line_tap_pcm_stop();
+	line_tap_setup(&line_cfg);
+	rx_running = false;
 }
 
 int main(void)
@@ -144,6 +221,16 @@ int main(void)
 	key_down();
 	CHECK(locks > 0);
 
+	// The pin is the line's from a start to the stop (the board's beeps keep off it)
+	CHECK(!line_tap_pin_taken());
+	key_up(800);
+	CHECK(line_tap_tx_write(s, 48) == 48);
+	CHECK(line_tap_tx_start());
+	CHECK(line_tap_pin_taken());
+	key_down();
+	CHECK(!line_tap_pin_taken());
+
+	test_pcm();
 	printf("lineTapTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

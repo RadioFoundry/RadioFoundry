@@ -9,6 +9,7 @@
 #include "pins.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #include "ui/fmt.h"
 #include "hrc/dmr_glue.h"
 #include "hrc/vocoder.h"
@@ -147,9 +148,9 @@ const board_t board = {
 	.afsk = &md9600_afsk,
 #endif
 #if CONFIG_DMR
-	.dmr = &stm32_hrc_dmr,
+	.dmr = &hrc_glue_dmr,
 #if CONFIG_AIR
-	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
+	.air = &hrc_glue_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
 	.baseband = &md9600_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &md9600_audio,
@@ -323,7 +324,7 @@ void board_early_init(void)
 void board_init(void)
 {
 	PIN_WRITE(PIN_MIC_GPS_POWER, true);	// switched on: hand mic and GPS powered while the radio runs (latch drops it)
-	spi2_lock = xSemaphoreCreateMutex();
+	spi2_lock = RTOS_MUTEX();
 	md9600_power.init();
 	md9600_flash_init();
 	md9600_cal_load();

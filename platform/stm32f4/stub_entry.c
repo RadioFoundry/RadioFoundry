@@ -48,11 +48,7 @@ static uint32_t handoff_flags(void)
 // header, any stub before version 3, is refused here and at ENTER
 bool stm32_stub_image_ok(const uint8_t *img, uint32_t len)
 {
-#if CONFIG_WATCHDOG
 	return f4stub_image_ok(img, len, hal_watchdog_timeout_ms() != 0);
-#else
-	return f4stub_image_ok(img, len, false);
-#endif
 }
 
 bool stm32_enter_stub(uint32_t entry)
@@ -70,9 +66,7 @@ bool stm32_enter_stub(uint32_t entry)
 	}
 	uint32_t flags = handoff_flags();
 	board_rf_safe();		// transmitter off; the power latch and the display stay as they are
-#if CONFIG_WATCHDOG
 	stm32_watchdog_stretch();	// the IWDG keeps running: the stub feeds it (docs/spec/stub-stm32f4.md 3)
-#endif
 
 	__disable_irq();
 	SysTick->CTRL = 0;

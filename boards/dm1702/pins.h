@@ -88,7 +88,7 @@
 #define PIN_C6000_VMOSI		GPIOB, GPIO_PIN_15
 #define PIN_C6000_VCS		GPIOB, GPIO_PIN_12
 // Its interrupt lines: PC0 the timeslot, PC1 the system, PC2 the RF transmit request; inputs with pull-up,
-// falling edge (the shared DMR glue owns them, platform/stm32f4/hrc/dmr_glue.c)
+// falling edge (the shared DMR glue owns them, platform/cortexm/hrc/dmr_glue.c)
 // Transmit lines: PC4 and PC5 high only in transmit (antenna switch or TX supply, PA enable), PC6 the TX
 // band (high = UHF), PA4 (DAC1) the PA drive. Only an image built with TX=y drives them (radio_dm1702.c); the default
 // image leaves them as the bootloader left them

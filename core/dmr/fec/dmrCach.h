@@ -26,6 +26,8 @@
 
 #define DMR_SLCO_NULL		0x0	// Nul_Msg (TS 102 361-2 7.1.3.1)
 #define DMR_SLCO_ACTIVITY	0x1	// Act_Updt (TS 102 361-2 7.1.3.2)
+#define DMR_SLCO_C_SYS_PARMS	0x2	// C_SYS_Parms: a trunked site's control channel carrier (TS 102 361-4 7.1.2)
+#define DMR_SLCO_P_SYS_PARMS	0x3	// P_SYS_Parms: a trunked site's payload channel carrier
 
 #define DMR_CACH_SLC_BYTES	9	// the four 17-bit payloads packed (DMR_SHORTLC, split-duplex.md 5.3)
 

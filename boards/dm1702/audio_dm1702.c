@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 PCM audio: the shared I2S3 stream to the HR_C6000's built-in codec (platform/stm32f4/hrc/i2s_pcm.c). The
+// DM-1702 PCM audio: the shared I2S3 stream to the HR_C6000's built-in codec (platform/cortexm/hrc/hrc_pcm.c). The
 // wiring is the shared driver's: the HR_C6000 drives CK (PC10) and WS (PA15), SPI3 receives on PC12, I2S3ext sends on
 // PC11, Philips standard, 16-bit data in 32-bit channels, 8 kHz. This radio's clock idles low, unlike the boards whose
 // chip set-up leaves it high.
@@ -12,7 +12,7 @@
 #include "config.h"
 
 #if CONFIG_DMR	// the shared I2S driver is built with DMR
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 #if CONFIG_AUDIO_PROBE
 #include <string.h>
 #include "hal_audio_tap.h"
@@ -25,7 +25,7 @@ static void probe_copy(const int16_t *lr)
 }
 #endif
 
-static const stm32_i2s_pcm_cfg_t i2s_cfg = {
+static const hrc_pcm_cfg_t i2s_cfg = {
 	.ckpol = false,	// clock idle low
 #if CONFIG_AUDIO_PROBE
 	.raw_block = probe_copy,
@@ -33,42 +33,40 @@ static const stm32_i2s_pcm_cfg_t i2s_cfg = {
 	// While the FM copy holds the chip (NXDN receive) it is in FM mode, where I2S doesn't reach the line out: the speaker
 	// blocks go through its prompt FIFO, at the volume's gain (radio_dm1702.c c6000_gain)
 	.prompt_fifo = true,
-	// The feeder and its ring only while the FIFO runs: DMR's soft combiner needs that heap
-	.prompt_fifo_free = true,
 };
 
 // The route to the driver too: the prompt FIFO carries the speaker blocks only while it is on
 static void speaker_pcm(bool on)
 {
-	stm32_i2s_pcm_speaker(on);
+	hrc_pcm_speaker(on);
 	dm1702_speaker_pcm(on);
 }
 
 static bool start(audio_block_cb_t cb, void *ctx)
 {
-	return stm32_i2s_pcm_start(&i2s_cfg, cb, ctx);
+	return hrc_pcm_start(&i2s_cfg, cb, ctx);
 }
 
 const hal_audio_t dm1702_audio = {
 	.start = start,
-	.stop = stm32_i2s_pcm_stop,
+	.stop = hrc_pcm_stop,
 	.speaker_pcm = speaker_pcm,
 	// The amplifier unmutes 20 ms after its power: a beep's stream leads with silence that long and a margin
 	.speaker_lead_ms = 40,
-	.stream_stats = stm32_i2s_pcm_stream_stats,
-	.spk_pending = stm32_i2s_pcm_spk_pending,
+	.stream_stats = hrc_pcm_stream_stats,
+	.spk_pending = hrc_pcm_spk_pending,
 };
 
 #if DM1702_MIC_PCM
 // VOX's level (power_dm1702.c): the shared driver's meter on the mic PCM
 uint8_t dm1702_mic_level(void)
 {
-	return stm32_i2s_pcm_mic_level(&i2s_cfg);
+	return hrc_pcm_mic_level(&i2s_cfg);
 }
 
 void dm1702_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, bool *on)
 {
-	stm32_i2s_pcm_mic_stats(level, peak, halves, on);
+	hrc_pcm_mic_stats(level, peak, halves, on);
 }
 #endif
 
@@ -77,15 +75,15 @@ void dm1702_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, bool *on
 // HR_C6000's registers. No FM taps: nothing of FM receive reaches the MCU on this radio
 static bool probe_last_block(int16_t *left, int16_t *right, uint32_t *count)
 {
-	if (!stm32_i2s_pcm_running()) {
+	if (!hrc_pcm_running()) {
 		return false;
 	}
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		left[i] = probe_raw[2 * i];
 		right[i] = probe_raw[2 * i + 1];
 	}
-	stm32_i2s_pcm_stats_t st;
-	stm32_i2s_pcm_stats(&st);
+	hrc_pcm_stats_t st;
+	hrc_pcm_stats(&st);
 	*count = st.blocks;
 	return true;
 }

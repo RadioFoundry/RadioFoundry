@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hal_traits.h"
 
 #define SCT_SYNC0		0x84
 #define SCT_SYNC1		0xA9
@@ -85,6 +86,7 @@ enum {
 	SCT_ACK_NOT_ACTIVATED	= 0x0C,
 	SCT_ACK_UNSUPPORTED	= 0x0D,
 	SCT_ACK_NOT_LOADED	= 0x0E,
+	SCT_ACK_SLIPPED		= 0x0F,	// "odd byte error": the chip's word framing is a byte out (sct_link.c)
 };
 
 // NEW_EVENT codes (DMR)
@@ -97,6 +99,7 @@ enum {
 	SCT_EV_CARRIER_LOST	= 13,
 	SCT_EV_UNSUPPORTED_CALL	= 14,
 	SCT_EV_WRONG_VOCODER	= 15,
+	SCT_EV_SYNC_LOST_TS2	= 17,	// a port with slot_sync: slot 2's sync lost (8 is then slot 1's)
 };
 
 // A field of the DMR packet type (TYPE 5, the Packet Interface's table); the others used here are control (TYPE 0)
@@ -119,6 +122,9 @@ static inline bool sct_field_is_dmr(uint8_t id)
 // The PROP of the LC that starts a call's voice and renews its embedded signaling: a voice burst with data type 1
 // (voice LC). The chip refuses a voice frame without it (ACK 0x01) and sends no traffic at all (Packet Interface 2.5.2.5)
 #define SCT_PROP_VOICE_LC	0x11
+// Voice burst F's embedded field: a voice burst with data type 15 (embedded signaling), the data its 11 information
+// bits, big endian. The chip encodes it into every superframe until the next one
+#define SCT_PROP_BURST_F	0x1F
 #define SCT_PROP_TYPE		0x0F
 // Received: the frame failed its FEC or CRC check (reported only with DMR_CALL_OPTION byte 3 bit 5)
 #define SCT_PROP_BAD		0x40
@@ -173,6 +179,9 @@ typedef struct {
 // The codec-bypass packet for one write: header and the six-byte body, no parity
 #define SCT_CODEC_PKT_BYTES	12
 void sct_pkt_codec(uint8_t out[SCT_CODEC_PKT_BYTES], const sct_codec_write_t *w);
+// The same write to the chip's own codec (CODEC_SELECT 4): a two-byte body, register and value
+#define SCT_INT_CODEC_PKT_BYTES	8
+void sct_pkt_int_codec(uint8_t out[SCT_INT_CODEC_PKT_BYTES], uint8_t reg, uint8_t value);
 
 // Byte-stream reassembly of what the chip sends. Bytes outside a packet (pad, noise) are skipped
 typedef struct {

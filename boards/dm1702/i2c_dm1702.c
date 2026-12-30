@@ -25,6 +25,7 @@
 #include "bus/i2c_gpio/i2c_gpio.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 #define I2C_PORT	GPIOB
 #define I2C_SCL		GPIO_PIN_6
@@ -150,7 +151,7 @@ static volatile uint8_t rf_page = 0xFFu;
 
 void dm1702_rf_bus_init(void)
 {
-	rf_lock = xSemaphoreCreateMutex();
+	rf_lock = RTOS_MUTEX();
 }
 
 static void rf_take(void)

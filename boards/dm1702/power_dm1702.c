@@ -105,9 +105,9 @@ static int8_t volume(void)
 
 // The knob's switch cuts the radio's whole supply, USB attached or not (measured: PA1 steady at 8.06 V to the
 // last reading, then nothing). There is no power hold and no "off" to read: while the code runs, the knob is on
-static bool switch_on(void)
+static bool switch_off(void)
 {
-	return true;
+	return false;
 }
 
 static void led(uint8_t which, bool on)
@@ -143,7 +143,7 @@ const hal_power_t dm1702_power = {
 	.battery_mv = battery_mv,
 	.battery_pct = battery_pct,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 #if DM1702_MIC_PCM
 	.mic_level = mic_level,

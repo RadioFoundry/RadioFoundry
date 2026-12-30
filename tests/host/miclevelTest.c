@@ -88,7 +88,7 @@ static void test_peak(void)
 	CHECK(miclevel_peak(b, HALF) == 32767);
 }
 
-// One channel of interleaved stereo (the STM32F4's I2S halves, platform/stm32f4/hrc/i2s_pcm.c): the other channel,
+// One channel of interleaved stereo (the STM32F4's I2S halves, platform/cortexm/hrc/hrc_pcm.c): the other channel,
 // at another level and offset, doesn't count
 static void test_stereo_step(void)
 {

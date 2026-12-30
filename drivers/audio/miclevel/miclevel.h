@@ -3,7 +3,7 @@
 // Microphone level for VOX (hal_power_t.mic_level, docs/spec/radio-features.md 3.4). miclevel_log() is the hal's
 // scale for every board: a mic level tap on a 12-bit ADC passes its reading straight in. Radios whose microphone
 // reaches the CPU only as PCM (HR_C7000: the codec ADC's 10 ms blocks, modem-hrc7000.md 3; an HR_C6000's codec over
-// I2S on the STM32F4, platform/stm32f4/hrc/i2s_pcm.c) use the block functions.
+// I2S on the STM32F4, platform/cortexm/hrc/hrc_pcm.c) use the block functions.
 //
 // The level is the hal's scale: 0..100, 100 / 12 steps per bit (about 0.72 dB per step), 100 = a full-scale 16-bit
 // peak or 12-bit reading, 0 = 72 dB below it or silence. The peak of a block is measured from the block's mean, so a DC offset in the

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 HR_C6000 bus on the shared STM32F4 HR_C6000 ports
-// (platform/stm32f4/hrc/hrc_bus.c), the same lines as the boards it was written for: the configuration port bit-banged
+// DM-1702 HR_C6000 bus on the shared HR_C6000 ports
+// (platform/cortexm/hrc/hrc_bus.c), the same lines as the boards it was written for: the configuration port bit-banged
 // on PE2 (/CS), PE3 (SCK), PE4 (MOSI), PE5 (MISO, pull-up), the voice port on SPI2 (SCK PB13, MISO PB14, MOSI PB15,
 // AF5) with its chip select on PB12. The shared transfers mask the modem interrupts instead of taking a lock, so the
 // DMR engine's interrupt handlers may use the bus as well as the radio task and the debug link's chip 3 (board.c).
@@ -26,7 +26,7 @@
 				// MHz it didn't answer at power-up
 #define CFG_HALF_NS_RUN	250u	// about 2 MHz after it: reads and write-backs were clean down to 80 ns (bench)
 
-static stm32_hrc_bus_cfg_t cfg = {	// the clock speeds up once the chip is initialized (dm1702_c6000_bus_run)
+static hrc_ports_cfg_t cfg = {	// the clock speeds up once the chip is initialized (dm1702_c6000_bus_run)
 	.port = GPIOE,
 	.cs = PIN_MASK(PIN_C6000_CS), .clk = PIN_MASK(PIN_C6000_SCK), .mosi = PIN_MASK(PIN_C6000_MOSI),
 	.miso = PIN_MASK(PIN_C6000_MISO), .clk_half_ns = CFG_HALF_NS,
@@ -43,7 +43,7 @@ static void bus_init(void)
 		(void)RCC->APB1ENR;
 		stm32_pin_af(PIN_PORT(PIN_C6000_VSCK), PIN_MASK(PIN_C6000_VSCK) | PIN_MASK(PIN_C6000_VMISO) |
 			     PIN_MASK(PIN_C6000_VMOSI), GPIO_AF5_SPI2, false, GPIO_NOPULL);
-		stm32_hrc_bus_init(&cfg, &bus);
+		hrc_ports_init(&cfg, &bus);
 		bus_ready = true;
 	}
 }
