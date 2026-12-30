@@ -163,17 +163,21 @@ static inline uint8_t bt_link_role(const bt_peer_t *p)
 }
 
 // +CONN with the all-zero address and a role (a query's answer: AG, PTT..., HOST...): that role's links are down,
-// the others stay. With no role: every link
+// the others stay. SPP: the host is down. With no role: every link
 static inline void bt_at_link_none(bt_t *b, const char *role)
 {
+	bool spp = strcmp(role, "SPP") == 0;	// the host's own line, not the host role's: a classic host device stays
+	bool host = !bt_addr_zero(b->data_addr);
 	uint8_t want = role[0] == '\0' ? 0xFFu : bt_kind_of_link(role);
 	uint8_t k = 0;
 	bool off = (want == 0xFFu || want == HAL_BT_KIND_OTHER) && b->off_n != 0u;
 	bool mic = false, classic = off;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t kind = b->linked[i].kind;
-		// By the role it linked in: a phone found by a search and linked as AG isn't the host
-		bool gone = want == 0xFFu || bt_link_role(&b->linked[i]) == want;
+		// By the role it linked in: a phone found by a search and linked as AG isn't the host. The host's line ends
+		// an entry a query gave the host before its +CONN came
+		bool gone = want == 0xFFu || (spp ? host && memcmp(b->linked[i].addr, b->data_addr, 6) == 0 :
+					      bt_link_role(&b->linked[i]) == want);
 		if (!gone) {
 			b->linked[k++] = b->linked[i];
 		}
@@ -198,14 +202,12 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	if (k != before || off) {
 		bt_mic_left(b, mic);
 	}
-	if (want == 0xFFu || want == HAL_BT_KIND_PHONE) {
-		b->mic_ptt = false;
-		b->monitor = false;
+	if (want == 0xFFu || k != before) {
+		b->mic_ptt = false;	// the link that held them may be gone. A role with nothing to end, a query's usual answer,
+		b->monitor = false;	// keeps them: a held PTT goes on
 	}
-	if (want == 0xFFu || strcmp(role, "SPP") == 0) {	// HOST...: whether the module lists a Low Energy host there isn't known
-		if (!bt_addr_zero(b->data_addr)) {
-			b->data_link = false;	// a tunnel with no address rides a classic link: that one stays
-		}
+	if ((want == 0xFFu || spp) && host) {	// HOST...: whether the module lists a Low Energy host there isn't known
+		b->data_link = false;	// a tunnel with no address rides a classic link: that one stays
 		bt_host_gone(b);	// no host up: its +DISC may have been lost (bt_at_stall's query)
 	}
 }
@@ -247,7 +249,10 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		return;
 	}
 	bt_off_list_drop(b, a);	// off the list before, an entry now
-	bool other = b->links != 0 && b->linked[0].kind != HAL_BT_KIND_PTT;	// the data may be that one's
+	bool other = !bt_addr_zero(b->data_addr) && !b->host_le;	// the data may be another one's: a classic host,
+	for (uint8_t i = 0; i < b->links; i++) {
+		other = other || b->linked[i].kind != HAL_BT_KIND_PTT;	// or any device but a PTT button
+	}
 	bt_peer_t *p = &b->linked[b->links++];
 	memset(p, 0, sizeof(*p));
 	memcpy(p->addr, a, 6);
@@ -277,7 +282,10 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	if (addr && strcmp(s + 12, ",SPP") == 0) {
 		b->data_link = false;
 		bt_host_gone(b);
-		return;
+		if (bt_peer_find(b->linked, b->links, a) < 0) {
+			return;
+		}
+		// a query gave the host an entry before its +CONN came: the entry ends with it, or its rights would stay
 	}
 	bool mic = false;
 	bt_release(b);

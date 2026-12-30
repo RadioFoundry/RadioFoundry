@@ -236,6 +236,8 @@ void bt_dev_init(void)
 
 void bt_dev_byte(uint8_t c)
 {
+	uint32_t t = hal_millis();
+	bt_skip_quiet(&bt, t);
 #if CONFIG_BT_HOSTLINK
 	uint32_t lines = bt.lines;
 	bt.mic_end = false;
@@ -249,6 +251,7 @@ void bt_dev_byte(uint8_t c)
 #else
 	CS->byte(&bt, c);
 #endif
+	bt_skip_mark(&bt, t);
 }
 
 // A command line out to the module, framed by the command set (the raw log keeps the line, not its framing)
@@ -279,6 +282,7 @@ void bt_dev_error(void)
 	} else {
 		bt_error(&bt);
 	}
+	bt_skip_mark(&bt, hal_millis());
 }
 
 // A request to the command set, under the lock

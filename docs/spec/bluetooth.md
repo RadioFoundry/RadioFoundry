@@ -127,7 +127,7 @@ device does and which settings apply. Kind names are a table in flash.
 | Headset | Hands-free audio both ways; its button is PTT. The module's button line names no device, so it counts only while one device with hands-free audio is linked. With more than two such devices linked beyond the paired ones at once, it stays off until every hands-free link ends or Bluetooth restarts |
 | Car kit | Hands-free audio both ways |
 | Headphones | Received audio |
-| Speaker mic | PTT and keys in the serial tunnel, audio hands-free |
+| Speaker mic | PTT and keys in the serial tunnel, audio hands-free. A data link that names no address (a BT01) makes the mic of the one unknown device linked, and only while no other device that writes in the tunnel (a phone, a classic host) is up |
 | Phone or computer | An app's PTT, the host link |
 | Device | Unknown class, or a data link whose payloads have not told the kind yet: never audio, and PTT and keys or the host link only when the user allows them. The module may link such a device by itself (a hands-free link it made on its own); it never takes the speaker or the microphone |
 
@@ -250,12 +250,16 @@ gives up on the rest. Over an AT+ module the reply goes in the tunnel the last p
 **What a device writes is never read as the module's lines.** The parser follows a payload by its count. When the count
 can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header), it drops bytes until the
 line was quiet for 20 ms: the module passes each write on in one burst, and a host writes every 40 ms or more, so one
-error costs one write, not the session. The bytes dropped may have held a link's start or end, so once the line is
+error costs one write, not the session. The quiet is timed from the last byte, and the first byte after it ends the
+skip, so a late poll can't make it run into the next write. The bytes dropped may have held a link's start or end, so once the line is
 quiet the radio asks the module which links are up (`AT+CONN?`), as it does after a line lost to a receive error. A
 role with none up ends the links that came up in that role, whatever kind of device they are: a phone found by a search
 and linked as a hands-free device isn't the host. The host may show in the answer's host line too, and gets no second
 entry for it. Only an empty serial line (`SPP`) or the host's `+DISC` ends the host: whether the module lists a Low
-Energy host in its host line isn't known, and an empty one would end a transfer. A lost end of one of two links in the same role stays until that role's next change. A payload that gets
+Energy host in its host line isn't known, and an empty one would end a transfer. Either ends the host alone, never a
+classic device linked in the host role, but also an entry a query gave the host before its own `+CONN` came, which
+would otherwise keep the host's rights. A role with nothing up, the answer's usual line, leaves a held speaker mic
+PTT and Monitor alone; they end when a link that may have sent them ends. A lost end of one of two links in the same role stays until that role's next change. A payload that gets
 no byte for 100 ms is dropped too. Dropped bytes may have held a
 release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
 would key again.

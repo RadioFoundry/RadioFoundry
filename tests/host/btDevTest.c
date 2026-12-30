@@ -400,6 +400,33 @@ static void test_at_error_in_line_asks_links(void)
 	CHECK(sent_text("AT+CONN?") >= 0);
 }
 
+// A skip ends at the first byte after BT_SKIP_QUIET_MS of quiet, not at the next poll: with the poll late, the write after
+// the damaged one still arrives whole (a host writes every 40 ms)
+static void test_at_skip_late_poll(void)
+{
+	static const uint8_t H[6] = { 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB };
+	uint8_t got[16];
+	at_on();
+	feed("+CONN=0123456789AB,SPP\r\n");
+	CHECK(bt_dev_hal.allow(H, HAL_BT_USE_ALL));
+	settle();
+	while (bt_dev_hal.stream->read(got, sizeof(got)) != 0u) {
+	}
+	uint32_t t0 = now;
+	feed("+DATA:00,4\r\nab");
+	bt_dev_error();
+	feed("cd");
+	now = t0 + 9u;
+	(void)bt_dev_poll(now);
+	now = t0 + 19u;
+	(void)bt_dev_poll(now);
+	now = t0 + 31u;
+	feed("+DATA:00,4\r\nefgh");
+	now = t0 + 33u;
+	(void)bt_dev_poll(now);
+	CHECK(bt_dev_hal.stream->read(got, sizeof(got)) == 6u && memcmp(got, "abefgh", 6) == 0);
+}
+
 // A device that links while the speaker mic holds PTT, a headset or a phone app: the transmission goes on until the core
 // judges it. A press meanwhile waits for its rights; a refusal lets PTT go
 static void test_at_mic_ptt_through_new_link(void)
@@ -568,6 +595,7 @@ int main(void)
 	test_at_mic_rights();
 	test_at_skip_asks_links();
 	test_at_error_in_line_asks_links();
+	test_at_skip_late_poll();
 	test_at_mic_ptt_through_new_link();
 	test_at_aprs_text();
 	test_at_aprs_tail_asks_links();

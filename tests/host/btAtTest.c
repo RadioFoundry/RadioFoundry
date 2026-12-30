@@ -505,6 +505,23 @@ static void test_links(void)
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN=2E955A00ABCD,AG\r\n");
 	CHECK(b.links == 1 && b.data_link);
+	// The host's own line ends the host, never a classic device linked in the host role
+	test_init(&b);
+	feed(&b, "+CONN:2CCF6748017A,HOSTDEVICE\r\n+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(b.links == 1 && !b.data_link && bt_addr_zero(b.data_addr));
+	// The host's +CONN lost, a query gave it an entry: the entry ends with the host, by either line
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 0);
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 2);
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A);
 }
 
 // A scan: each device once, its kind from its class, its rssi and name; the all-zero address ends it; the list stops
@@ -1541,6 +1558,25 @@ static void test_mic_is(void)
 	CHECK(bt_allow(&b, m, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	tunnel(&b, "+PTT=P\r\n");
 	CHECK(bt_ptt(&b));
+	// A query's usual answer, a role with nothing up, keeps the mic's PTT held; its own role's answer ends it
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n+CONN:000000000000,PTTKEYDEVICE\r\n");
+	CHECK(b.links == 1 && bt_ptt(&b));
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 0 && !bt_ptt(&b));
+	// The opening came with a PTT button and a phone up: a device that links next may not be the one that sent it
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
+	allow_all(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 3 && b.linked[2].kind == HAL_BT_KIND_OTHER);
+	// or with a classic host up: its payloads come in the same tunnel
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	allow_all(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
 }
 
 // Another device's opening never makes a mic of the one that stays, or of the next one: a paired device of no known

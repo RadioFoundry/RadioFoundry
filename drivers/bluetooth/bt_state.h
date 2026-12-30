@@ -83,6 +83,7 @@ typedef struct {
 	bool mic_end : 1;		// a speaker mic's payload just ended (the raw log's hex line)
 	bool mic_open : 1;		// a speaker mic opened its link before it might: kept, it may ask only once
 	bool mic_held : 1;		// the speaker mic held PTT at the last poll (bt_spkmic_tick)
+	bool skip_done : 1;		// a skip ended: the bytes dropped may have held a link's start or end (bt_skip_end)
 	uint8_t data_kind;		// the data link's device by its first payloads (hal_bt_kind_t), OTHER unknown
 	uint8_t data_uses;		// what the data link's named device may do (HAL_BT_USE_*, bt_allow)
 	uint8_t data_addr[6];		// the data link's device when the module named it, else all zero
@@ -97,7 +98,7 @@ typedef struct {
 	char ptt_batt[8];		// the PTT button's battery, "" none
 	bt_peer_t linked[BT_LINKED_MAX];
 	bt_peer_t scan[BT_SCAN_MAX];
-	uint32_t stall_ms;		// when stall_n last moved
+	uint32_t stall_ms;		// when stall_n last moved; in a skip, when the last byte came (bt_skip_mark)
 	uint32_t key_events;		// +KEY lines taken
 	uint32_t lines, errors;		// lines taken; bytes or lines dropped (diagnostics)
 } bt_t;
@@ -316,7 +317,7 @@ static inline void bt_skip(bt_t *b)
 {
 	b->in = BT_IN_SKIP;
 	b->n = 1;
-	b->stall_n = 0;		// the quiet time counts from the next poll
+	b->stall_n = 0;
 	bt_lost(b);		// a release may be among the bytes dropped
 }
 
@@ -609,16 +610,38 @@ static inline bool bt_stalled(bt_t *b, uint32_t now, uint32_t ms)
 	return true;
 }
 
-// A payload or frame stalled BT_STALL_MS is dropped
+// A skip ends: it was counted, and its PTT let go, as it began
+static inline void bt_skip_end(bt_t *b)
+{
+	b->n = 0;
+	b->in = BT_IN_LINE;
+	b->skip_done = true;
+}
+
+// A byte came at t (before it is read): one after BT_SKIP_QUIET_MS of quiet starts the next write, so the skip ends at
+// it. Timed by the poll alone, the skip would end up to a poll period late, after the next write had begun
+static inline void bt_skip_quiet(bt_t *b, uint32_t t)
+{
+	if (b->in == BT_IN_SKIP && t - b->stall_ms >= BT_SKIP_QUIET_MS) {
+		bt_skip_end(b);
+	}
+}
+
+// After a byte or a receive error at t: a skip under way times its quiet from here
+static inline void bt_skip_mark(bt_t *b, uint32_t t)
+{
+	if (b->in == BT_IN_SKIP) {
+		b->stall_ms = t;
+	}
+}
+
+// A payload or frame stalled BT_STALL_MS is dropped; a skip ends once the line was quiet BT_SKIP_QUIET_MS
 static inline void bt_stall(bt_t *b, uint32_t now)
 {
-	if (bt_stalled(b, now, b->in == BT_IN_SKIP ? BT_SKIP_QUIET_MS : BT_STALL_MS)) {
-		if (b->in == BT_IN_SKIP) {	// a skip was counted, and its PTT let go, as it began
-			b->n = 0;
-			b->in = BT_IN_LINE;
-		} else {
-			bt_error(b);
-		}
+	if (b->in == BT_IN_SKIP) {
+		bt_skip_quiet(b, now);
+	} else if (bt_stalled(b, now, BT_STALL_MS)) {
+		bt_error(b);
 	}
 }
 
