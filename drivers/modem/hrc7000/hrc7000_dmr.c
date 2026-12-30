@@ -645,6 +645,18 @@ static void lock_tick(hrc7000_dmr_t *e)
 	}
 }
 
+// Nothing left to send: the last burst goes on air now. On our own timing in direct mode the receive slot sync is
+// released here. The receiver hears the channel until our first burst's RF switch, and slot timing taken from anything
+// then ran on unseen through the transmission: the hold after it (rx_hold) kept that timing, not ours, and an answer at
+// another phase was lost. Nothing on the channel is heard from here until our burst ends, so none is left to come back.
+// Aligned, or listening while we send, the timing is a sender's we follow: kept
+static void drain_begin(hrc7000_dmr_t *e)
+{
+	bool release = e->tx_timing == DMR_TIMING_OWN && !e->tx_listen && !e->cfg.repeater;
+	w(e, C7_LAYER2_TXRX_CTRL, release ? TXRX_SYNC_RELEASE : TXRX_NONE);
+	e->tx_state = TXS_DRAIN;
+}
+
 static void tx_tick(hrc7000_dmr_t *e)
 {
 	if (e->tx_abort_req) {
@@ -695,8 +707,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 			}
 			arm(e, &b);
 		} else if (e->tx_end_req && e->tx_any) {
-			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
-			e->tx_state = TXS_DRAIN;
+			drain_begin(e);
 			break;
 		} else if (e->last_kind == DMR_BURST_VOICE) {
 			dmr_tx_burst_t s = { .kind = DMR_BURST_VOICE, .voice_index = e->next_voice, .len = 0 };
@@ -708,8 +719,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 			arm(e, &h);
 		} else if (e->tx_any) {
 			// Data or CSBK list ran out: end of the list
-			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
-			e->tx_state = TXS_DRAIN;
+			drain_begin(e);
 			break;
 		} else {
 			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);	// nothing queued yet: keep the turn
