@@ -5,7 +5,9 @@
 APRS（自动分组报告系统）把你的位置分享给其他业余台站和 aprs.fi 等地图。电台以两种方式发送 APRS：
 
 - **在 FM 上**：作为 1200 波特 AFSK 分组，发到你所在区域的 APRS 频率。电台会离开你的信道约一秒，发送后返回。
-- **经 DMR**：作为位置报告发往 APRS 网关 ID（默认是 BrandMeister 的 5057）。这需要 DMR 信道。
+- **经 DMR**：作为位置报告发往 APRS 网关 ID（默认是 BrandMeister 的 310999；从任何主服务器都能用，但建议用你自己主服务器的 MCC 加 999，例如 204999）。这需要 DMR
+  信道。BrandMeister 把 Motorola（LRRP）和 Hytera 的位置报告转发到 APRS，所以请保留默认的 LRRP 格式（不要用 UDT）。其他网络有各自的
+  ID。要更改它，请在[电台频率编辑器](04-programming.md)的**电台**标签页设置 **APRS 目标（DMR）**，或运行 `aprs set dmr_dst <MCC>999`。用旧版本设置过的电台可能仍是 5057，BrandMeister 已不再接收它：电台频率编辑器会提示。位置会以你的呼号和 BrandMeister 资料中的 SSID 出现在 APRS-IS 上（aprs.fi 可能需要一分钟才显示）。
 
 并非每款电台两种都支持。有些只能发送，有些尚不能在 FM 上发送 APRS，构建也可能因 flash 空间而省去 APRS。[电台参考](23-radios.md)列出这些情况，并说明 APRS 在哪里已验证。
 

@@ -13,15 +13,25 @@ TS 102 361-3 (5.6, 7.2); the privacy header is docs/spec/dmr-data.md 13. Pure Py
     -> list of 33-byte bursts, sent back to back on one slot
     bursts = dmr_burst.voice_bursts(dmr_burst.voice_lc(dst, src), cc=1, superframes=4, cs=None)
     -> a headerless voice call (superframes A-F, embedded LC in B-E), cs a wrong embedded LC checksum to send
+    dibits = dmr_burst.outbound(cc, seconds, [{"slot": 1, "dst": 9, "src": 1, "start_s": 4, "ambe": frames}])
+    -> a repeater's outbound with calls on its slots, as the symbols of a 4FSK transmitter (four a byte)
+    dibits = dmr_burst.direct(cc, dst, src, frames)
+    -> one call as a radio sends it in direct mode, the same way
 """
 
-DT_CSBK, DT_DATA_HEADER, DT_RATE_12 = 3, 6, 7
+DT_VOICE_HEADER, DT_TERMINATOR, DT_CSBK, DT_DATA_HEADER, DT_RATE_12, DT_IDLE = 1, 2, 3, 6, 7, 9
 DPF_UNCONFIRMED, DPF_PROPRIETARY = 2, 15
 SAP_IP, SAP_PROPRIETARY = 4, 9
 CSBKO_PREAMBLE = 0x3D
 PRIVACY_MFID = 0x10
 MS_DATA_SYNC = 0xD5D7F77FD757
 MS_VOICE_SYNC = 0x7F7D5DD57DFD
+BS_DATA_SYNC = 0xDFF57D75DF5D
+BS_VOICE_SYNC = 0x755FD7DF75F7
+IDLE_INFO = bytes.fromhex("ff83df1732094ed1e7cd8a91")    # D.2: the idle message
+SLOT_S = 0.030
+SLOT_BITS, CACH_BITS = 264, 24
+CALL_HEADERS = CALL_TERMINATORS = 3
 LCSS_SINGLE, LCSS_FIRST, LCSS_LAST, LCSS_CONTINUATION = 0, 1, 2, 3
 AMBE_SILENCE = bytes.fromhex("b9e881526173002a6b")     # one AMBE+2 frame as sent, the drivers' silence frame
 TMS_PORT = 4007
@@ -114,6 +124,27 @@ def voice_lc(dst, src, group=True, so=0):
     return bytes([0 if group else 3, 0, so]) + dst.to_bytes(3, "big") + src.to_bytes(3, "big")
 
 
+def _gf_mul(a, b):
+    r = 0
+    while b:
+        if b & 1:
+            r ^= a
+        a = (a << 1) ^ (0x11D if a & 0x80 else 0)
+        b >>= 1
+    return r
+
+
+def full_lc(lc, data_type):
+    """B.3.6: the 9 LC octets and their RS(12,9) parity (g(x) = x^3 + 0E x^2 + 38 x + 40), masked for a voice LC header
+    or a terminator (B.3.12)."""
+    p = [0, 0, 0]
+    for octet in lc:
+        fb = octet ^ p[0]
+        p = [p[1] ^ _gf_mul(fb, 0x0E), p[2] ^ _gf_mul(fb, 0x38), _gf_mul(fb, 0x40)]
+    mask = {DT_VOICE_HEADER: 0x96, DT_TERMINATOR: 0x99}[data_type]
+    return bytes(lc) + bytes(x ^ mask for x in p)
+
+
 def embedded_lc(lc, cs=None):
     """B.2.1: the 72 LC bits and their 5-bit checksum (7.1.2.1: the octets' sum mod 31, or cs as given) into the 128
     bits sent in B-E, in air order."""
@@ -155,7 +186,7 @@ def embedded_bits(burst33):
     return (int.from_bytes(burst33, "big") >> (264 - 148)) & 0xFFFFFFFF
 
 
-def voice_burst(index, cc, frag=None, ambe=AMBE_SILENCE * 3, pi=False):
+def voice_burst(index, cc, frag=None, ambe=AMBE_SILENCE * 3, pi=False, sync=MS_VOICE_SYNC):
     """Voice burst A-F (index 0-5) of a superframe: three AMBE frames (27 octets) around the voice sync (A) or the EMB
     and 32 embedded signaling bits (B-F; frag, else null)."""
     lcss = (LCSS_SINGLE, LCSS_FIRST, LCSS_CONTINUATION, LCSS_CONTINUATION, LCSS_LAST, LCSS_SINGLE)[index]
@@ -163,7 +194,7 @@ def voice_burst(index, cc, frag=None, ambe=AMBE_SILENCE * 3, pi=False):
     bits = v[:108] + [0] * 48 + v[108:]
     if index == 0:
         for i in range(48):
-            bits[108 + i] = (MS_VOICE_SYNC >> (47 - i)) & 1
+            bits[108 + i] = (sync >> (47 - i)) & 1
     else:
         e = emb(cc, pi, lcss)
         for i in range(8):
@@ -180,6 +211,62 @@ def voice_bursts(lc, cc, superframes, cs=None):
     e = embedded_lc(lc, cs)
     frags = [e[32 * i:32 * i + 32] for i in range(4)] + [None]
     return [voice_burst(k, cc, frags[k - 1] if k else None) for _ in range(superframes) for k in range(6)]
+
+
+def call_bursts(lc, cc, ambe, bs=False, headers=CALL_HEADERS):
+    """A whole voice call: its headers, the speech (9-octet AMBE+2 frames, filled with silence to a whole
+    superframe) and CALL_TERMINATORS terminators, with the base station's sync (bs) or a radio's"""
+    data, voice = (BS_DATA_SYNC, BS_VOICE_SYNC) if bs else (MS_DATA_SYNC, MS_VOICE_SYNC)
+    frames = len(ambe) // 9
+    superframes = -(-frames // 18)
+    ambe = bytes(ambe) + AMBE_SILENCE * (18 * superframes - frames)
+    e = embedded_lc(lc)
+    frags = [None] + [e[32 * i:32 * i + 32] for i in range(4)] + [None]
+    return [burst(full_lc(lc, DT_VOICE_HEADER), DT_VOICE_HEADER, cc, data)] * headers + \
+        [voice_burst(k % 6, cc, frags[k % 6], ambe[27 * k:27 * k + 27], sync=voice) for k in range(6 * superframes)] + \
+        [burst(full_lc(lc, DT_TERMINATOR), DT_TERMINATOR, cc, data)] * CALL_TERMINATORS
+
+
+def call_seconds(frames):
+    """How long a call of that many 20 ms frames is on the air, headers and terminators included"""
+    return (CALL_HEADERS + 6 * -(-frames // 18) + CALL_TERMINATORS) * 2 * SLOT_S
+
+
+def outbound(cc, seconds, calls):
+    """A repeater's outbound (4.5, 5.1.1): a CACH and a burst every 30 ms, slots 1 and 2 in turn, idle bursts where no
+    call is. calls: {slot, dst, src, start_s, ambe, headers (3)}, group calls, two on one slot never overlapping.
+    The CACH says which slot follows and whether the other slot has a call, with the null short LC. Whole short LCs (240 ms), so
+    it can be played on repeat."""
+    import dmr_cach
+    n = -(-round(seconds / SLOT_S) // 8) * 8
+    idle = burst(IDLE_INFO, DT_IDLE, cc, BS_DATA_SYNC)
+    slots = [None] * n
+    for c in calls:
+        at = 2 * round(c["start_s"] / (2 * SLOT_S)) + c["slot"] - 1
+        for k, b in enumerate(call_bursts(voice_lc(c["dst"], c["src"]), cc, c["ambe"], bs=True,
+                                          headers=c.get("headers", CALL_HEADERS))):
+            if at + 2 * k >= n or slots[at + 2 * k] is not None:
+                raise ValueError(f"the call at {c['start_s']} s on slot {c['slot']} doesn't fit")
+            slots[at + 2 * k] = b
+    rows = dmr_cach.slc_encode(0)
+    lcss = (dmr_cach.LCSS_FIRST, dmr_cach.LCSS_CONT, dmr_cach.LCSS_CONT, dmr_cach.LCSS_LAST)
+    out = bytearray()
+    for i, b in enumerate(slots):
+        other = slots[i + 1] if i + 1 < n else None
+        out += dmr_cach.cach_build(other is not None, i & 1, lcss[i % 4], rows[i % 4]).to_bytes(3, "big")
+        out += b or idle
+    return bytes(out)
+
+
+def direct(cc, dst, src, ambe, seed=1):
+    """A group call in direct mode: a radio's bursts on every other slot. A transmitter that can't unkey between them
+    fills the rest with random symbols, as noise to a receiver that follows the bursts."""
+    import random
+    rnd = random.Random(seed)
+    out = bytearray()
+    for b in call_bursts(voice_lc(dst, src), cc, ambe):
+        out += b + rnd.randbytes((SLOT_BITS + 2 * CACH_BITS) // 8)
+    return bytes(out)
 
 
 def crc16(octets10, mask):
@@ -309,6 +396,27 @@ def _self_test():
     assert min(bin(a ^ b).count("1") for i, a in enumerate(qs) for b in qs[i + 1:]) == 6
     v = voice_bursts(voice_lc(9, 1), 1, 2)
     assert len(v) == 12 and all(len(b) == 33 for b in v)
+    # B.3.6: a codeword with its mask off is a multiple of g(x), so its three syndromes are 0
+    for dt, mask in ((DT_VOICE_HEADER, 0x96), (DT_TERMINATOR, 0x99)):
+        cw = full_lc(voice_lc(9, 1), dt)
+        for root in (2, 4, 8):
+            acc = 0
+            for octet in cw[:9] + bytes(x ^ mask for x in cw[9:]):
+                acc = _gf_mul(acc, root) ^ octet
+            assert acc == 0
+    c = {"slot": 2, "dst": 9, "src": 1, "start_s": 0.24, "ambe": AMBE_SILENCE * 20}
+    o = outbound(1, 1.92, [c])
+    assert len(o) == 64 * 36                                        # 30 ms: 24 + 264 bits
+    kinds = [int.from_bytes(o[36 * i + 3:36 * i + 36], "big") >> 108 & (1 << 48) - 1 for i in range(64)]
+    assert all(k == BS_DATA_SYNC for k in kinds[::2])                # slot 1 idle
+    assert kinds[9 + 2 * 3] == kinds[9 + 2 * 9] == BS_VOICE_SYNC     # headers, then A of each superframe
+    assert kinds[9 + 2 * 15] == BS_DATA_SYNC                         # its terminators
+    try:
+        outbound(1, 1.92, [c, dict(c, start_s=0.6)])
+        raise AssertionError("two calls at once on a slot")
+    except ValueError:
+        pass
+    assert len(direct(1, 9, 1, AMBE_SILENCE * 18)) == 12 * 72        # 60 ms a burst
     print("dmr_burst self-test ok")
 
 
