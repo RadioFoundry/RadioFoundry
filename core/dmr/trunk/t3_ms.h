@@ -622,6 +622,8 @@ bool t3_ms_may_request(const t3_ms_t *ms);
 bool t3_ms_may_dial(const t3_ms_t *ms, uint32_t dst, bool group);
 // A gateway's ID in its granted form (PSTNDI+n as PSTNI+n, DISPATDI, IPDI): a grant to either answers a call to it
 uint32_t t3_ms_gw_aligned(uint32_t id);
+// One party: a gateway's aligned and offset timing IDs are the same gateway (6.6.1.6.1); any other ID only itself
+bool t3_ms_same_party(uint32_t a, uint32_t b);
 // Stunned (6.4.9) or not: the radio core keeps it across a restart of the engine and gives it back after t3_ms_start
 void t3_ms_set_stunned(t3_ms_t *ms, bool stunned);
 void t3_ms_set_killed(t3_ms_t *ms, bool killed);

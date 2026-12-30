@@ -2031,10 +2031,10 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	// No number known: its contact, if any (else the UI shows the line)
 	bool call = t3_is_phone_gw(id) && t3m.call.phone && (heard || t3m.state == T3_FOLLOW);
 	bool asking = t3m.ax.state != T3_AX_IDLE && !t3m.ax.answering && t3_dial_gw(t3m.ax.dst) &&
-		      t3_ms_gw_aligned(t3m.ax.dst) == t3_ms_gw_aligned(id);
+		      t3_ms_same_party(t3m.ax.dst, id);
 	if (!group && sm->t3_on && t3_dial_gw(id) && (call || !heard)) {
 		const uint8_t *bcd = call ? t3m.phone.bcd : asking ? t3m.ax.dial : t3s.dial;
-		uint8_t nd = call ? (t3_ms_gw_aligned(t3m.phone.gw) == t3_ms_gw_aligned(id) ? t3m.phone.n : 0u)
+		uint8_t nd = call ? (t3_ms_same_party(t3m.phone.gw, id) ? t3m.phone.n : 0u)
 			   : asking ? t3m.ax.dial_n : t3s.cfg.dial_n;
 		if (nd != 0) {
 			t3_bcd_text(bcd, nd < CODEPLUG_NAME_LEN ? nd : (uint8_t)CODEPLUG_NAME_LEN, out);
@@ -5095,7 +5095,7 @@ static bool t3_chosen_elsewhere(const radio_sm_t *sm)
 	group = group || t3_ms_is_allcall(id);	// asked for as a talkgroup call (t3_ms_request)
 	bool mine = c->src == t3s.cfg.own_id || (t3s.cfg.reg_id != 0 && c->src == t3s.cfg.reg_id);
 	uint32_t talk = c->group || mine ? c->dst : c->src;
-	return t3_ms_gw_aligned(id) != t3_ms_gw_aligned(talk) || group != c->group;
+	return !t3_ms_same_party(id, talk) || group != c->group;
 }
 
 static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms);
@@ -5282,18 +5282,9 @@ static uint8_t t3_reply_left_s(const radio_sm_t *sm, uint32_t now_ms)
 // Shown while it's PTT's target: not over an emergency's or a focused row's (t3_talk_id's order)
 static bool t3_reply_shown(const radio_sm_t *sm)
 {
-	if (!sm->t3_on || sm->t3_reply == 0 || sm->t3_reply_until == 0 || t3m.state == T3_FOLLOW || sm->focus_id != 0) {
-		return false;
-	}
-#if CONFIG_DMR_EMERGENCY
-	if (dmr_emergency_in_progress()) {
-		uint32_t id;
-		bool priv;
-		dmr_emergency_target(&id, &priv);
-		return id == 0;
-	}
-#endif
-	return true;
+	bool group;
+	return sm->t3_on && sm->t3_reply != 0 && sm->t3_reply_until != 0 && t3m.state != T3_FOLLOW &&
+	       (t3_talk_id(sm, &group) | (group ? T3_LEAVE_GROUP : 0u)) == sm->t3_reply;
 }
 
 static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
