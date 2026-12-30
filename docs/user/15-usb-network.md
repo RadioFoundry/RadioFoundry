@@ -206,14 +206,15 @@ radio's own web page and takRF first: the radio takes one connection at a time.
 The radio speaks the USRP voice protocol on UDP port 34001, the protocol AllStarLink's USRP channel driver and DVSwitch
 Analog_Bridge use. A node on your computer hears what the radio receives and talks through it, as an RF link.
 
+Some standard installations leave audio linking out to save memory ([Radio reference](23-radios.md)). To add it, turn on
+**Audio linking (USRP over UDP, port 34001)** in a **Custom** build ([Installing](02-installing.md#install-with-the-web-installer)).
+
 A radio with USB links directly:
 
 - AllStarLink: `rxchannel = USRP/<radio address>:34001:32001` in the node's `rpt.conf` section.
 - Analog_Bridge: `txPort = 34001`, `rxPort = 32001`, the radio's address as the destination.
 
-A radio without USB links over its programming cable ([PPP](#network-over-the-programming-cable-ppp)). The standard
-installation leaves audio linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port 34001)**
-in a **Custom** build ([Installing](02-installing.md#install-with-the-web-installer)). The cable is too slow for plain
+A radio without USB links over its programming cable ([PPP](#network-over-the-programming-cable-ppp)). The cable is too slow for plain
 audio, so these radios send ADPCM, a quarter of the bytes. AllStarLink and Analog_Bridge take plain audio only, so
 these radios need a bridge program on the node's computer that converts between ADPCM and plain audio. RadioFoundry
 does not include one yet.
@@ -256,7 +257,8 @@ power cut while the new codeplug is being stored is finished at the next power o
 right after the write. The file also holds the key assignments (**Settings > Keys**), so an older file brings back the
 assignments saved in it.
 
-The DMR ID database (the names shown for IDs that aren't contacts) has its own file:
+The DMR ID database (the names shown for IDs that aren't contacts) has its own file. Some standard installations leave
+this out to save memory ([Radio reference](23-radios.md)):
 
 ```
 curl tftp://rfoundry-9991234.local/iddb.bin -o iddb.bin             # read the ID database
