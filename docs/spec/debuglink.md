@@ -258,8 +258,8 @@ bytes, top row first:
 
 With flag bit 1 (a board's `hal_display_t.fb_safe_area`, bpp 4 only) the frame buffer is the safe area alone: width −
 left − right pixels a row, height − top − bottom rows, the stride from that width. The insets are not in it; the panel
-shows them in palette entry 0, the background, and the host puts them back in that color around the frame buffer, so a
-capture is the whole panel either way. Firmware before the bit sends the whole panel and never sets it.
+shows them black, and the host puts them back in black around the frame buffer, so a capture is the whole panel either
+way. Firmware before the bit sends the whole panel and never sets it.
 
 The host asks for offset 0, then each next offset until it has the stream length. The chunks are one frame when the
 frame count is the same in the first and the last reply and neither says a frame is being drawn. Otherwise the host
