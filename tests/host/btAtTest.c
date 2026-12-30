@@ -544,6 +544,17 @@ static void test_links(void)
 	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) == 0u);
 	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
+	// No host named, a phone app linked: the headset limits PTT and keys the same way, the Computer link stays
+	test_init(&b);
+	feed(&b, "+SCAN:A0B1C2D3E4F6,5A020C,-070,\"Phone\"\r\n+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n");
+	feed(&b, "+CONN:A0B1C2D3E4F6,HFP\r\n+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_PHONE && b.linked[1].kind == HAL_BT_KIND_HEADSET);
+	CHECK(bt_addr_zero(b.data_addr));
+	allow_all(&b);
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) == 0u);
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK((bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
 	test_init(&b);
 	// Its own +CONN ends that entry at once: the host is the data link alone; another host device stays
 	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
