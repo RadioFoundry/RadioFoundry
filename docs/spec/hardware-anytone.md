@@ -402,7 +402,7 @@ build of the same steps:
 | Three calls of speech | 1170 voice frames: none lost, no bit wrong | 1170 voice frames: none lost, 140 bits corrected |
 | Our own bursts on the air | bit for bit, full level to the last symbol | the same |
 
-The repeater's role itself, in the same place: ten calls of a test tone, 1128 voice frames, none lost; four text
+The repeater's role itself, in the same place: sixteen calls of up to a minute, 6048 voice frames, none lost; six text
 messages of 19 to 30 bursts, their text whole.
 
 **Two channels on one band** (crossband repeat between two DMR channels) use all of the steps above, as one frequency
