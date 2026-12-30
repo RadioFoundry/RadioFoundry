@@ -52,11 +52,11 @@ typedef struct {
 #define UI_DUAL_NONE	0xFFu
 typedef struct {
 	bool vfo;		// the VFO, not a channel
+	bool tx_tone;		// FM: it sends a tone
 	uint16_t number;	// codeplug channel number (0: the VFO)
 	uint8_t mode;		// radio_mode_t
 	bool am;		// an FM channel (or the VFO) received in AM: the air band (radio_am_channel)
 	bool simplex;		// it sends on rx_hz
-	bool tx_tone;		// ... with a TX tone (FM)
 	uint8_t cc;		// DMR: its color code
 	uint32_t rx_hz;
 	char name[CODEPLUG_NAME_LEN + 1];
