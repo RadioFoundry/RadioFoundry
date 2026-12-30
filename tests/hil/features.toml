@@ -269,7 +269,7 @@ spec = "docs/spec/bluetooth.md"
 source = ["drivers/bluetooth", "core/bt", "hal/hal_bt.h"]
 
 [feature.bt_probe]
-switch = "BT"
+requires = "BT"
 hardware = "a module running ET25_BFDZ firmware on a UART"
 spec = "docs/spec/bluetooth.md"
 source = ["drivers/bluetooth/cmd_at/bt_cmd_at_probe.c", "drivers/bluetooth/bt_dev.c"]

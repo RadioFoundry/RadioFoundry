@@ -1265,7 +1265,7 @@ const hal_radio_t dm32_radio = {
 };
 
 // The shared PTT line's gate trusts no new press while this is set (drivers/input/sharedptt)
-bool dm32_radio_transmitting(void)
+bool board_radio_is_transmitting(void)
 {
 	return transmitting;
 }

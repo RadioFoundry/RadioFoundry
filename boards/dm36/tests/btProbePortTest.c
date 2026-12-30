@@ -19,7 +19,7 @@ static bool test_pin_read(uint8_t pin) { (void)pin; return false; }
 const bt_cmdset_t bt_cmdset_at_probe = { 0 };
 
 uint32_t hal_millis(void) { return 0; }
-bool dm32_radio_transmitting(void) { return false; }
+bool board_radio_is_transmitting(void) { return false; }
 void bt_dev_task_lock(void) {}
 void bt_dev_task_unlock(void) {}
 void bt_dev_error(void) { errors++; }

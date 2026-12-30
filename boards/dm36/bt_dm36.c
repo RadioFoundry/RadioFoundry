@@ -20,7 +20,7 @@ static hrc_link_uart_stats_t uart_stats;
 
 static bool quiet(void)
 {
-	return !dm32_radio_transmitting() && !hrc_pin_read(PIN_AMP_EN);
+	return !board_radio_is_transmitting() && !hrc_pin_read(PIN_AMP_EN);
 }
 
 static bool supply(bool on)
