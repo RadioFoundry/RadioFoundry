@@ -112,6 +112,7 @@ void debuglink_dmr_reset(void);
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_radio_set(dl_text_t *t);	// the radio_set section
 void debuglink_view_audio(dl_text_t *t);
+void debuglink_view_voice_cap(dl_text_t *t);	// the voice_cap section ("vcap.built=0" without capture)
 // The p25 section (debuglink_view_p25.c; "p25.built=0" without CONFIG_P25) and its counter reset
 void debuglink_view_p25(const radio_view_t *v, dl_text_t *t);
 // The p25_trunk section ("p25t.built=0" without CONFIG_P25_TRUNK)
