@@ -171,6 +171,95 @@ static void test_parse(void)
 	CHECK(feed_all(&rx, boot, sizeof(boot), pkt) == sizeof(boot));
 }
 
+// A word lost from a body never costs the next packet. A block of samples is repaired, any other packet comes through
+// as it is. A whole packet that ends like a sync's start changes nothing
+static void test_lost_word(void)
+{
+	static const uint8_t next[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x20, 0x00, 0x02 };
+
+	for (uint8_t body = 1; body <= 8; body++) {
+		uint8_t full = (uint8_t)(SCT_HDR_BYTES + body + (body & 1u));
+
+		for (uint8_t lost = SCT_HDR_BYTES; lost <= full; lost += 2) {	// the last: none lost
+			sct_rx_t rx;
+			uint8_t b[32] = { 0x84, 0xA9, 0x61, 0x00, body, 0x20 }, got = 0, last[8] = { 0 };
+
+			memset(&rx, 0, sizeof(rx));
+			memset(&b[SCT_HDR_BYTES], 0x11, body);
+			memcpy(&b[full], next, sizeof(next));
+			for (uint8_t i = 0; i < full + sizeof(next); i++) {
+				uint16_t len;
+
+				if (lost < full && (i & ~1u) == lost)
+					continue;
+				if (sct_rx_feed(&rx, b[i], &len)) {
+					got++;
+					if (len == sizeof(next))
+						memcpy(last, rx.buf, sizeof(next));
+				}
+			}
+			CHECK(got == 2 && rx.lost == (lost < full ? body & 1u : 0u) && memcmp(last, next, sizeof(next)) == 0);
+		}
+	}
+
+	// A block of samples: the last one repeats, and no other is off by more than its low byte
+	for (uint16_t lost = SCT_HDR_BYTES; lost <= 330; lost += 2) {
+		sct_rx_t rx;
+		uint8_t b[330 + sizeof(next)] = { 0x84, 0xA9, 0x61, 0x01, 0x43, 0x20, 0x00, 0x00, 0xA0 };
+		uint16_t len, got = lost < 10 ? 1 : 0;	// without its ID or count the block is dropped
+
+		memset(&rx, 0, sizeof(rx));
+		for (uint16_t i = 0; i < 160; i++) {
+			int16_t v = i == 159 && lost == 330 ? (int16_t)0x8400 : (int16_t)(40 * (i % 50) - 1000);
+
+			b[9 + 2 * i] = (uint8_t)v;
+			b[10 + 2 * i] = (uint8_t)((uint16_t)v >> 8);
+		}
+		memcpy(&b[330], next, sizeof(next));
+		for (uint16_t i = 0; i < sizeof(b); i++) {
+			if ((lost < 330 && (i & ~1u) == lost) || !sct_rx_feed(&rx, b[i], &len))
+				continue;
+			if (got++ != 0) {
+				CHECK(len == sizeof(next) && memcmp(rx.buf, next, sizeof(next)) == 0);
+				continue;
+			}
+			CHECK(len == 329);
+			int worst = 0;
+			for (uint16_t k = 0; k < 160; k++) {
+				int v = (int16_t)(rx.buf[9 + 2 * k] | (rx.buf[10 + 2 * k] << 8));
+				int at = lost == 330 || 10 + 2 * k < lost ? k : k + 1;	// the sample it was
+				int w = at > 159 ? 159 : at;
+				int d = v - (int16_t)(b[9 + 2 * w] | (b[10 + 2 * w] << 8));
+
+				worst = d > worst ? d : -d > worst ? -d : worst;
+			}
+			CHECK(lost == 330 ? worst == 0 : worst < 256);
+		}
+		CHECK(got == 2 && rx.skipped == 0 && rx.lost == (lost < 330 ? 1u : 0u));
+	}
+
+	// A whole odd packet that ends in 84
+	static const uint8_t odd[] = { 0x84, 0xA9, 0x61, 0x00, 0x03, 0x20, 0x11, 0x11, 0x84, 0x00 };
+	sct_rx_t ro;
+	uint8_t po[SCT_RX_MAX];
+
+	memset(&ro, 0, sizeof(ro));
+	CHECK(feed_all(&ro, odd, sizeof(odd), po) == 9 && memcmp(po, odd, 9) == 0 && ro.lost == 0);
+	CHECK(feed_all(&ro, next, sizeof(next), po) == sizeof(next) && ro.skipped == 0);
+
+	static const uint8_t ends[][10] = { { 0x84, 0xA9, 0x61, 0x00, 0x04, 0x20, 0x11, 0x11, 0x11, 0x84 },
+					    { 0x84, 0xA9, 0x61, 0x00, 0x04, 0x20, 0x11, 0x11, 0x84, 0xA9 } };
+	for (uint8_t k = 0; k < 2; k++) {
+		sct_rx_t rx;
+		uint8_t pkt[SCT_RX_MAX];
+
+		memset(&rx, 0, sizeof(rx));
+		CHECK(feed_all(&rx, ends[k], sizeof(ends[k]), pkt) == sizeof(ends[k]));
+		CHECK(memcmp(pkt, ends[k], sizeof(ends[k])) == 0);
+		CHECK(feed_all(&rx, next, sizeof(next), pkt) == sizeof(next) && memcmp(pkt, next, sizeof(next)) == 0);
+	}
+}
+
 // The SCT3258 block's host PCM switch: a data memory write (0x3F, address and word MSB first, an ID the length
 // table leaves to the caller), as the debug link's raw field access sends it
 static void test_pcm_switch(void)
@@ -7472,6 +7561,7 @@ int main(void)
 {
 	test_build();
 	test_parse();
+	test_lost_word();
 	test_pcm_switch();
 	test_boot();
 	test_boot_rom_self();

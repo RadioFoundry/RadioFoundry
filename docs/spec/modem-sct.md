@@ -90,6 +90,12 @@ original firmware file.
 
 - LEN counts the bytes after TYPE, the parity marker and byte included when parity is on.
 - An odd-length packet gets one `00` pad that LEN doesn't count.
+- The parallel port can lose a word when the chip writes during a read. The packet's end is then the pad and the start
+  of the next packet's sync, and `sct_rx_feed` goes on from that sync, so the next packet isn't lost too. The packet
+  itself is handed out with those bytes at its end: dropped, a block of voice frames would put the frames after it out
+  of step. In a block of samples the last sample repeats in their place (a loud click otherwise), and a block that lost
+  its field ID or count is dropped. `sct_rx_t.lost` counts the odd packets, which show the loss for certain. Two lost
+  words, or a lost header word, still cost packets after it.
 - A field is its ID byte and its data. Most IDs have a fixed data length (`sct_field_len`); a few carry a length
   byte. The engine sends parity off.
 
