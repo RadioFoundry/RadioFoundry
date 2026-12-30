@@ -45,12 +45,14 @@ export function decodeConv(b) {
 	const txDflt = rx === NAC_ANY ? NAC_DEFAULT : rx;
 	let tx = nacField(u16(b, 3), txDflt);
 	if (tx === NAC_ANY || tx === NAC_REPEAT_ANY) tx = txDflt;
-	return { squelch: sq === 1 ? 1 : 0, rxNac: rx, txNac: tx };
+	const p = { squelch: sq === 1 ? 1 : 0, rxNac: rx, txNac: tx };
+	if (u8(b, 0) & 4) p.callerIdDb = true;	// only when set: a block without it reads as before
+	return p;
 }
 
 export function encodeConv(p, prev = null) {
 	const v = grow(prev, 5);
-	v[0] = (v[0] & ~3) | (p.squelch === 1 ? 1 : 0);
+	v[0] = (v[0] & ~7) | (p.squelch === 1 ? 1 : 0) | (p.callerIdDb ? 4 : 0);
 	put16(v, 1, nacOut(p.rxNac, NAC_DEFAULT));
 	put16(v, 3, nacOut(p.txNac, p.rxNac === NAC_ANY ? NAC_DEFAULT : p.rxNac));
 	return v;
@@ -75,6 +77,7 @@ export const p25Kind = {
 	recordFields: ["contact", "rxList", "dmrId", "dmo"],
 	flags: {},
 	newParams: () => ({ squelch: 0, rxNac: NAC_DEFAULT, txNac: NAC_DEFAULT }),
+	optionalParams: ["callerIdDb"],
 	decode: decodeConv,
 	encode: encodeConv,
 	fields: () => [
@@ -82,6 +85,7 @@ export const p25Kind = {
 		// blank: the default NAC; the TX NAC's, the RX NAC
 		{ ...nacFieldDef("rxNac", "editor.p25.rx_nac"), blank: NAC_DEFAULT, help: "editor.p25.nac_any" },
 		{ ...nacFieldDef("txNac", "editor.p25.tx_nac"), blank: (p) => (p.rxNac === NAC_ANY ? NAC_DEFAULT : p.rxNac) },
+		{ key: "callerIdDb", label: "editor.p25.caller_iddb", type: "bool", help: "editor.p25.caller_iddb_help" },
 	],
 	validate(c, p, problem) {
 		tgRange(c, problem);

@@ -104,12 +104,12 @@ static void test_vectors(void)
 		} else if (strcmp(w[0], "p25conv") == 0) {
 			p25_conv_t c;
 			p25_conv_decode(b, unhex(w[1], b, sizeof b), &c);
-			CHECK(c.rx_nac == h(w[2]) && c.tx_nac == h(w[3]) && c.squelch == h(w[4]));
+			CHECK(c.rx_nac == h(w[2]) && c.tx_nac == h(w[3]) && c.squelch == h(w[4]) && c.caller_iddb == (h(w[5]) != 0));
 		} else if (strcmp(w[0], "p25enc") == 0) {
-			p25_conv_t c = { (uint16_t)h(w[1]), (uint16_t)h(w[2]), (uint8_t)h(w[3]) };
+			p25_conv_t c = { (uint16_t)h(w[1]), (uint16_t)h(w[2]), (uint8_t)h(w[3]), h(w[4]) != 0 };
 			uint8_t e[P25_CP_CONV_LEN];
 			p25_conv_encode(&c, e);
-			CHECK(unhex(w[4], b, sizeof b) == P25_CP_CONV_LEN && memcmp(e, b, P25_CP_CONV_LEN) == 0);
+			CHECK(unhex(w[5], b, sizeof b) == P25_CP_CONV_LEN && memcmp(e, b, P25_CP_CONV_LEN) == 0);
 		} else if (strcmp(w[0], "p25unit") == 0) {
 			int len = unhex(w[1], b, sizeof b);
 			CHECK(p25_unit_id_decode(b, len == 0 ? -1 : len, h(w[2])) == h(w[3]));
