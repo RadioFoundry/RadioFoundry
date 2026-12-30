@@ -342,6 +342,15 @@ static void test_ask(void)
 	      linked[0].uses == (CONFIG_BT_HOSTLINK ? HAL_BT_USE_HOST : 0) && bt_host_link() == (CONFIG_BT_HOSTLINK != 0));
 	CHECK(ran(bt_forget(&h)) && !bt_is_paired(h.addr) && linked[0].uses == 0);
 	bt_set_host_link(false);
+	// ... but not when the pairing can't be stored: the user is told it failed, and nothing is given
+	links = 0;
+	hal_bt_peer_t hf = peer(0x49, HAL_BT_KIND_OTHER, "");
+	link_up(&hf);
+	CHECK(bt_pair_request(&q) && same(&q, &hf));
+	sim_flash_bad_range(0, FLASH_SIZE);
+	CHECK(ran(bt_pair_answer(BT_PAIR_HOST)) && !bt_pair_request(NULL));
+	sim_flash_bad_range(0, 0);
+	CHECK(!bt_is_paired(hf.addr) && !bt_host_link() && (linked[0].uses & HAL_BT_USE_HOST) == 0);
 	// A headset can't carry it: its kind's choices only
 	links = 0;
 	hal_bt_peer_t hs = peer(0x48, HAL_BT_KIND_HEADSET, "Headset 2");

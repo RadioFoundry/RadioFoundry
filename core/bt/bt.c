@@ -333,15 +333,17 @@ static bool pair_answer(uint8_t how)
 	uint8_t uses = 0;
 	p.uses = bt_kind_uses(p.kind);
 	p.flags = bt_kind_flags(p.kind);
-	if (how == BT_PAIR_HOST && CONFIG_BT_HOSTLINK && (bt_kind_can(p.kind) & HAL_BT_USE_HOST) != 0u) {
+	bool host = how == BT_PAIR_HOST && CONFIG_BT_HOSTLINK && (bt_kind_can(p.kind) & HAL_BT_USE_HOST) != 0u;
+	if (host) {
 		p.uses |= HAL_BT_USE_HOST;
-		if (!bt_host_link()) {
-			bt_set_host_link(true);
-		}
 	}
 	bool ok = remember(&p, true, &uses);
+	// The host link only once the pairing is stored: the user, told it failed, has given nothing
+	if (ok && host && !bt_host_link()) {
+		bt_set_host_link(true);
+	}
 	if (board.bt->allow != NULL) {
-		(void)board.bt->allow(p.addr, ok ? uses : p.uses);
+		(void)board.bt->allow(p.addr, ok ? uses : (uint8_t)(p.uses & ~HAL_BT_USE_HOST));
 	}
 	return ok;
 }
