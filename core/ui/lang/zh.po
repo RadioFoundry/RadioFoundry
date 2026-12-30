@@ -6237,7 +6237,7 @@ msgstr "{双守候|双守}"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_WIDTH"
 msgid "Width"
-msgstr "宽度"
+msgstr "带宽"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_BRIGHT"
