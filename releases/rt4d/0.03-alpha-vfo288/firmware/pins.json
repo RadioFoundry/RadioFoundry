@@ -1,0 +1,12 @@
+{
+  "target": {
+    "recovery-app.bin": "4cd13af01328a9973f4228f6ddc1d98fae63b689a684789dccf5d6476d17328b",
+    "banks-five-sim.nor": "25a1cc4697e23de622134cd124ff2bc2c85de91d3c40f7f8b4edf071337d7bf3",
+    "hf/native.bin": "76035f765e1c4656f559b77da523762b3ec16ba58071d5f8df5378774092b9b0"
+  },
+  "predecessor": {
+    "recovery-app.bin": "d0ac4e19fb18a27328f278441587a28789a538de817f971405aea38c484ac3a9",
+    "banks-five-sim.nor": "af147ffaa4c35fa220bd77e9cdc304560703e9ba0ab369bac97e2fe3869a6a94",
+    "hf/native.bin": "f2a8ae1f82694381ca61733d194fbb4bc3c30096f94ba656d0fdf04cc362756d"
+  }
+}

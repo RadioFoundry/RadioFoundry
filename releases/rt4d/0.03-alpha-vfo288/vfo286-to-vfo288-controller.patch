@@ -1,0 +1,252 @@
+--- a/build-rc.sh
++++ b/build-rc.sh
+@@ -32,4 +32,4 @@
+     RT4D_YSF_TX_RRC=y RT4D_YSF_BANK_PACK=y RT4D_P1_HF_PAIRED=y RT4D_P2_PAIR_FIELD=y RT4D_NXDN_HF_PAIRED=y RT4D_PAIRED_RC003=y RT4D_BENCH_RF_INHIBIT=n RT4D_TX_SINK_STREAM=n CONFIG_RADIO2_TX=y RT4D_FIELD_YSF_TX=y RT4D_R2_TX_SWAP=y RT4D_SHARED_FEC=y \
+     CONFIG_DMR_PRIVACY=n CONFIG_DMR_AES=n CONFIG_SCAN=n CONFIG_BEEP=n \
+     CONFIG_VOLUME_BAR=n CONFIG_DIAG="$diag" CONFIG_CRASH_LOG=n CONFIG_CRASH_SCREEN=n CONFIG_UI_SETTINGS="$settings" \
+-    LTO=1 LTO_3P=1 LTO_EXCLUDE= OPT="-Oz -fno-partial-inlining -fno-schedule-insns2 -fno-reorder-blocks -flto-partition=one -fno-ipa-cp-clone -fno-unroll-loops -Wl,--sort-section=alignment -DR2_BANK_SIZE=18432 -DR2_BANK_P25=1 -DRT4D_P2_RX_PRODUCTION=0 -DRT4D_AIR_TX_STAGE_DIAG=0 -DR2_UI_BANKS=0 -DRT4D_R2_NOR_MANIFEST=1 -DR2_BANK_M17_TX=1 -Wl,--require-defined=r2_m17_register,--require-defined=r2_m17_retry_rx,--require-defined=r2_m17_phase_bind,--require-defined=r2_m17_phase_acquire_tx,--require-defined=r2_m17_phase_release_tx,--require-defined=r2_m17_phase_restore_rx,--require-defined=m17_tx_allocator_slot" OPT_HOT=-Oz
++    LTO=1 LTO_3P=1 LTO_EXCLUDE= OPT="-Oz -fno-tree-dominator-opts -fno-partial-inlining -fno-schedule-insns2 -fno-reorder-blocks -flto-partition=one -fno-ipa-cp-clone -fno-unroll-loops -Wl,--sort-section=alignment -DR2_BANK_SIZE=18432 -DR2_BANK_P25=1 -DRT4D_P2_RX_PRODUCTION=0 -DRT4D_AIR_TX_STAGE_DIAG=0 -DR2_UI_BANKS=0 -DRT4D_R2_NOR_MANIFEST=1 -DR2_BANK_M17_TX=1 -Wl,--require-defined=r2_m17_register,--require-defined=r2_m17_retry_rx,--require-defined=r2_m17_phase_bind,--require-defined=r2_m17_phase_acquire_tx,--require-defined=r2_m17_phase_release_tx,--require-defined=r2_m17_phase_restore_rx,--require-defined=m17_tx_allocator_slot" OPT_HOT=-Oz
+--- a/boards/rt4d/radio_rt4d.c
++++ b/boards/rt4d/radio_rt4d.c
+@@ -2274,6 +2274,96 @@
+ 	dmr_bus_leave();
+ }
+ 
++// DMR capture keeps the existing calibration owner. It never keys the native path.
++extern unsigned rt4d_dmr_burst_sync(const uint8_t *burst);
++enum { DMR_CLOSED, DMR_ARMED, DMR_SPEECH, DMR_DRAIN, DMR_LOST };
++static uint8_t dmr_tap;
++static uint8_t dmr_count;
++static uint16_t dmr_phase;
++static bool dmr_speech(void) { return dmr_tap == DMR_SPEECH || dmr_tap == DMR_DRAIN; }
++static inline unsigned dibit_read(const uint8_t *data, unsigned i)
++{
++    return (data[i / 4] >> (6 - 2 * (i % 4))) & 3u;
++}
++static inline void dibit_append(uint8_t *data, unsigned i, unsigned s)
++{
++    data[i / 4] = (data[i / 4] << 2) | s;
++}
++
++// Admit only public, repeated clear voice headers at 60 ms spacing.
++// For all other input the existing monitor retains ownership.
++static bool dmr_stream_candidate(void)
++{
++    rt4d_vfo_detect_t *det = &vfo_auto.detect;
++    unsigned tail = det->sym_pos - det->dmr_sync_pos;
++    unsigned end = vfo_auto.history_bytes * 4;
++    unsigned start = end + 144u - (288u + 78u + tail);
++    if (tail > 148u || start > end || start + 132 > end ||
++        det->rate_hz != 4800 || ((det->dmr_pre_slot >> 2) & 15) != 1u) return false;
++    uint8_t header[33] = {0};
++    for (unsigned i = 0; i < 132; ++i)
++        dibit_append(header, i, dibit_read(vfo_auto.history, start + i));
++    unsigned sync = rt4d_dmr_burst_sync(header);
++    if (sync < 4 || sync >= 8 || (((header[12] & 3u) << 2) | (header[13] >> 6)) != 1) return false;
++    // Systematic full-LC data positions for FLCO, manufacturer and service.
++    unsigned fields = 0;
++    for (unsigned i = 0; i < 24; ++i) {
++        unsigned j = (4 + i + ((i + 3) / 11) * 4) * 181 % 196;
++        if (j >= 98) j += 68;
++        fields = (fields << 1) | ((header[j / 8] >> (7 - j % 8)) & 1);
++    }
++    if ((fields >> 8) != 0 && (fields >> 8) != 0x300) return false;
++    if (fields & 0x40) return false;
++    memcpy(vfo_auto.history + 33, header, 33);
++    vfo_auto.history[66] = sync;
++    dmr_count = 0;
++    dmr_phase = 78 + tail;
++    return true;
++}
++static void dmr_stream_burst(uint8_t *b, uint32_t now)
++{
++    unsigned sync = rt4d_dmr_burst_sync(b);
++    if (dmr_tap == DMR_ARMED && !memcmp(b, b + 33, 33)) return;
++    // A disappeared carrier can leave a constant hard-symbol tail.
++    // Even though there is no sync on B through F, never feed it as speech.
++    if (sync == b[66] || !memcmp(b + 24, b + 25, 8)) {
++        dmr_tap = dmr_speech() ? DMR_DRAIN : DMR_LOST;
++        return;
++    }
++    if (sync != (dmr_count ? 8u : b[66]-4u)) {
++        dmr_tap = DMR_LOST;
++        return;
++    }
++    // 108 voice bits, 48 sync/embedded bits, 108 voice bits.
++    for (unsigned j = 54; j < 108; ++j) {
++        unsigned v = dibit_read(b, j + 24);
++        unsigned shift = 6 - 2*(j % 4);
++        b[j / 4] = (b[j / 4] & ~(3u << shift)) | (v << shift);
++    }
++    for (unsigned i = 0; i < 27; i+=9) {
++        rt4d_voice_modem.play_frame(b + i);
++        if (!rt4d_hf_voice_board_last_frame_ok()) {
++            dmr_tap = DMR_LOST;
++            return;
++        }
++    }
++    dmr_tap = DMR_SPEECH;
++    vfo_auto.last_activity_ms = now;
++    if (++dmr_count == 6) dmr_count = 0;
++}
++static void dmr_stream_rx(const uint8_t *frame, uint32_t now)
++{
++    unsigned pos = dmr_phase;
++    for (unsigned i = 0; i < 144 && dmr_tap < DMR_DRAIN; i++) {
++        if (pos < 132) dibit_append(vfo_auto.history, pos, dibit_read(frame, i));
++        if (++pos == 132 && vfo_auto.history[67]) dmr_stream_burst(vfo_auto.history, now);
++        if (pos == 288) {
++            pos = 0;
++            vfo_auto.history[67] = 1;
++        }
++    }
++    dmr_phase = pos;
++}
+ static bool vfo_enter_dmr(uint32_t hz, const rt4d_vfo_dmr_hint_t *hint, void *ctx)
+ {
+ 	(void)ctx;
+@@ -2286,8 +2376,16 @@
+ 		(void)rt4d_dmr_rx_route_leave(&dmr_rx_route);
+ 		return true;
+ 	}
+-	if (dmr_monitor_on) {
+-		// Close and open both reply with 62. A late close must not arm RX.
++    if (!vfo_auto.dmr_watch && !dmr_monitor_on && !dmr_on &&
++        rt4d_hf_voice_playback_idle() && dmr_stream_candidate() && rt4d_air_calibration_audio_capture(true)) {
++        if (!rt4d_voice_modem.play_begin()) return false;
++        vfo_auto.history[67] = 0;
++        dmr_tap = DMR_ARMED;
++        return true;
++    }
++    vfo_stop_cal_rx(NULL);
++    if (dmr_monitor_on) {
++        // Close and open both reply with 62. A late close must not arm RX.
+ 		if (!rt4d_dmr_monitor(false, false)) {
+ 			vfo_dmr_handoff_abort(false);
+ 			return false;
+@@ -2375,6 +2473,14 @@
+ 
+ static void vfo_leave_dmr(void *ctx)
+ {
++    if (dmr_tap) {
++        dmr_tap = 0;
++        rt4d_af_mute(true);
++        rt4d_voice_modem.play_end();
++        // The lifecycle always follows leave with start_cal or stop_cal.
++        // Avoid restoring the FM mirror between those operations.
++        return;
++    }
+ 	(void)ctx;
+ 	if (!rt4d_sim_active()) {
+ 		if (dmr_monitor_on) {
+@@ -4188,8 +4294,9 @@
+ 		on = false;	// never open the speaker while the transmitter is keyed
+ 	} else {
+ #if RT4D_IDLE_WATCH
+-		if (vfo_dmr_watch_active())
+-			on = dmr_on && dmr_monitor_on && rt4d_watch_voice() == WATCH_START;
++		if (dmr_tap) on = dmr_speech() && rx_volume != 1u;
++        else if (vfo_dmr_watch_active())
++            on = dmr_on && dmr_monitor_on && rt4d_watch_voice() == WATCH_START;
+ 		else
+ #endif
+ 		if (rt4d_dmr_rx_route_speaker_hold(&dmr_rx_route)) {
+@@ -4507,6 +4614,11 @@
+         if (vfo_auto.cfg.rate_hz == 2400)
+             rt4d_vfo_auto_set_rate(&vfo_auto, 4800, now, &ev);
+ #endif
++        if (dmr_tap) {
++            if (record == RT4D_D106_GAP) dmr_tap = DMR_LOST;
++            else dmr_stream_rx(frame, now);
++            continue;
++        }
+         if (record == RT4D_D106_GAP) {
+             rt4d_vfo_auto_hard_gap(&vfo_auto);
+ #if CONFIG_MODE_PACK
+@@ -4666,7 +4778,9 @@
+ 	rt4d_bb_monitor_t mon;
+ 	bool route_timed_out = false;
+ #if RT4D_IDLE_WATCH
+-	bool watch = vfo_auto.state == RT4D_VFO_AUTO_LOCK_DMR && !rt4d_sim_active();
++	bool watch = vfo_auto.state == RT4D_VFO_AUTO_LOCK_DMR && !rt4d_sim_active() && !dmr_tap;
++    if (dmr_tap && now - vfo_auto.last_activity_ms >=
++        (dmr_tap == DMR_LOST ? 1200u : 400u)) route_timed_out = true;
+ 	// A valid native start can outlast the monitor report timeout. The HF
+ 	// does not send periodic progress during every accepted voice call.
+ 	if (watch && dmr_monitor_on && rt4d_watch_voice() == WATCH_START)
+@@ -4720,7 +4834,17 @@
+     }
+ #endif
+ 	if (route_timed_out) {
+-		(void)rt4d_vfo_auto_tune(&vfo_auto, vfo_auto_hz, now, &ev);
++        bool rejoined = false;
++        if (dmr_tap) {
++            vfo_leave_dmr(NULL);
++            extern void rt4d_dmr_rejoin(rt4d_vfo_auto_t *,uint32_t);
++            rt4d_dmr_rejoin(&vfo_auto, now);
++            if (rt4d_hf_voice_playback_idle() && rt4d_air_calibration_audio_capture(false)) {
++                rt4d_baseband_rx_flush();
++                rejoined = true;
++            }
++        }
++        if (!rejoined) (void)rt4d_vfo_auto_tune(&vfo_auto, vfo_auto_hz, now, &ev);
+ #if RT4D_IDLE_WATCH
+ 		vfo_auto.dmr_watch = watch;
+ #endif
+@@ -5902,7 +6026,11 @@
+ #endif
+ #if RT4D_IDLE_WATCH
+ 	if (vfo_dmr_watch_active()) {
+-		bool voice = dmr_on && dmr_monitor_on && rt4d_watch_voice() == WATCH_START;
++		bool voice = dmr_tap ? dmr_speech() : dmr_on && dmr_monitor_on && rt4d_watch_voice() == WATCH_START;
++        if (dmr_tap) {
++            if (voice) modem_output();
++            rt4d_af_mute(!voice || tx_keyed || rx_volume == 1u);
++        }
+ 		st->dmr_receive = st->carrier = voice;
+ 		st->noise = voice ? 0 : 255;
+ 		if (voice && st->rssi_dbm < -90) st->rssi_dbm = -90;
+--- a/boards/rt4d/vfo_detect.c
++++ b/boards/rt4d/vfo_detect.c
+@@ -19,6 +19,15 @@
+ 	0x7F7D5DD57DFDULL, 0x755FD7DF75F7ULL, 0x5D577F7757FFULL, 0x7DFFD5F55D5FULL,
+ 	0xD5D7F77FD757ULL, 0xDFF57D75DF5DULL, 0xF7FDD5DDFD55ULL, 0xD7557F5FF7F5ULL,
+ };
++// Return 0..3 for the four DMR voice syncs and 4..7 for data.
++unsigned rt4d_dmr_burst_sync(const uint8_t *burst)
++{
++    uint64_t r = 0;
++    for (unsigned i = 13; i < 20; i++) r = (r << 8) | burst[i];
++    r = (r >> 4) & 0xffffffffffffULL;
++    for (unsigned i = 0; i < 8; i++) if (r == DMR_SYNC[i]) return i;
++    return 8;
++}
+ // P25 Phase 1 frame sync: 24 packed dibits (TIA-102.BAAA 8.3), 48-bit value.
+ #define P25_SYNC_PAT	0x5575F5FF77FFULL
+ // NXDN FSW: 10 packed dibits (nxdn_rx.c NXDN_SYNCS, id 0); top 20 bits of CD F5 90.
+--- a/boards/rt4d/vfo_auto.c
++++ b/boards/rt4d/vfo_auto.c
+@@ -327,8 +327,10 @@
+ {
+ 	// Leave the calibration stream first so stock HF6853 DMR gets the module to itself.
+ 	fm_listen(a, false);
+-	stop_cal(a);
+-	bool ok = a->ops.enter_dmr != NULL && a->ops.enter_dmr(a->hz, &a->cfg.dmr, a->ctx);
++#if !RT4D_PAIRED_RC003
++    stop_cal(a);
++#endif
++    bool ok = a->ops.enter_dmr != NULL && a->ops.enter_dmr(a->hz, &a->cfg.dmr, a->ctx);
+ 	if (!ok) {
+ 		return rearm(a, now_ms, ev, true);
+ 	}
+@@ -1020,3 +1022,10 @@
+ {
+ 	return a == NULL ? MODE_PROFILE_AUTO : a->profile;
+ }
++
++// Same-frequency D106 stream is still active after the verified tap close.
++void rt4d_dmr_rejoin(rt4d_vfo_auto_t *a, uint32_t now)
++{
++    begin_acquire(a, now);
++    fm_listen(a, false);
++}
