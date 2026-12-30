@@ -9896,7 +9896,7 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 			return;
 		}
 		if (sm->view.state != RS_TX || !sm->ptt) {
-			bool held = sm->ptt;	// PTT already down: its release, not the burst key's, ends the transmission
+			bool held = sm->ptt && !sm->burst_keyed;	// PTT down: its release ends the transmission
 #if CONFIG_SIG_TONES
 			if (sm->fm_pre_ms != 0) {
 				sm->fm_pre_ms = 0;	// PTT's start tone hold: the burst keys now instead

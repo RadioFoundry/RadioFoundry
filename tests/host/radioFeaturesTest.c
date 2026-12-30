@@ -4389,6 +4389,16 @@ static void test_roger_burst(void)
 		req(RREQ_TONE_BURST, 0);
 		board.radio = &fake_radio;
 	}
+	// Refused at the transmitter, asked again before its release: the release still lets it go
+	start();
+	settings(set_inhibit);
+	req(RREQ_TONE_BURST, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.ptt);
+	req(RREQ_TONE_BURST, 1);
+	req(RREQ_TONE_BURST, 0);
+	run(50);
+	CHECK(!sm.ptt && sm.view.state != RS_TX_DENIED);
+	settings(clear_inhibit);
 }
 
 // A channel with its tone burst on: each PTT key-up opens with one timed burst, then the microphone (channel_t.tone_burst)
