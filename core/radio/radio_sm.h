@@ -329,6 +329,19 @@ typedef struct {
 } radio_detour_home_t;
 #endif
 
+// PTT leaving a call for another target (radio_sm_t.t3_leave_ptt; dmr-trunking.md 7.3): the call's disconnect goes
+// (LEAVING), then back on the TSCC (BACK) the target is asked for, after registering for it if needed (REG). LEFT:
+// nothing more is asked (asked, released, refused); the call left may take the radio back until the engine is idle.
+// LEAVING_ONLY: Back while LEAVING, so LEFT once the disconnect is out
+typedef enum {
+	T3L_NONE,
+	T3L_LEAVING,
+	T3L_BACK,
+	T3L_REG,
+	T3L_LEFT,
+	T3L_LEAVING_ONLY,
+} radio_t3_leave_t;
+
 typedef struct {
 	radio_view_t view;
 	uint32_t serial;		// bumped on every visible change
@@ -625,13 +638,16 @@ typedef struct {
 	bool t3_als_keyed;		// keyed by an Ambient Listening call (6.6.2.6), not by the user
 	uint32_t t3_als_quiet_ms;	// unkeyed at T_ALS: the call ends once the terminator is out
 	uint8_t t3_stun_kept;		// settings t3_stun as last written for the system in use (0: not stunned)
+	uint8_t t3_fails;		// calls that failed after PTT was released (a dialed or ringing call): radio_t3_brief_t
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
-	bool t3_talking;		// PTT went to the stack for a trunked call
-	uint8_t t3_leave_ptt;		// PTT leaving a call: 1 leaving, 2 back, 3 registering, 4 asked (dmr-trunking 7.3)
+	uint8_t t3_leave_ptt;		// PTT leaving a call for another target (radio_t3_leave_t)
 	uint8_t t3_leave_ret;		// the engine's return count when PTT left the call
 	uint32_t t3_leave_to;		// the target chosen at that press: its ID, T3_LEAVE_GROUP for a talkgroup
 	uint32_t t3_ask_kept;		// the kept target when the radio last asked for a call (t3_kept), 0 none
+	uint32_t t3_reply;		// the reply target after a call followed: its ID, T3_LEAVE_GROUP for a talkgroup; 0 none
+	uint32_t t3_reply_until;	// the reply window's end, 0 while that call lasts
+	uint32_t t3_skip_dst, t3_skip_src;	// a call not to be answered (the window ended in it, or PTT left it); 0 none
 	uint32_t t3_ticks;		// the stack's tick count handed to the engine
 	uint32_t t3_slc_n;		// the stack's short LC count handed to the engine
 	uint32_t t3_pick;		// the picked talkgroup t3s.cfg.tg holds first (t3_pick_tg), 0 none
@@ -647,6 +663,7 @@ typedef struct {
 	bool t3_send_udt;
 	bool t3_sending;		// a burst list is with the stack: a retune would drop it, so it waits
 	bool t3_tune_held;		// a retune waiting for it: t3_tune_chan, t3_tune_slot, since t3_tune_ms
+	bool t3_term;			// an over the call timer ended: its terminator still on air, so nothing else goes
 	uint8_t t3_tune_slot;
 	t3_chan_t t3_tune_chan;
 	uint32_t t3_tune_ms;

@@ -3270,6 +3270,25 @@ static void test_dmr_trunked_site(void)
 	run(600);
 }
 
+// Last heard follows the contacts: a name added after the call shows there
+static void test_dmr_last_heard_name(void)
+{
+	dmr_start(true);
+	hear_call(true, 201, 9997771, 2, 1, true);
+	run(300);
+	CHECK(sm.view.dmr.last.src == 9997771 && sm.view.dmr.last.src_name[0] == '\0');
+	CHECK(sm.name_count < RADIO_NAMES_MAX);
+	radio_name_t *n = &sm.names[sm.name_count++];
+	n->id = 9997771;
+	n->group = false;
+	strcpy(n->name, "Joe");
+	req(RREQ_DMR_TARGET, 202);
+	run(300);
+	CHECK(strcmp(sm.view.dmr.last.src_name, "Joe") == 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	sm.name_count--;
+}
+
 static void test_dmr_denied(void)
 {
 	// Polite access: a call on our slot and color code refuses PTT, and the arming is released
@@ -15062,7 +15081,10 @@ static void test_t3_parrot(void)
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
 	run(1000);
 	req(RREQ_PTT, 0);
-	run(3000);
+	run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_phone);	// between radios: no Back end call
+	run(2700);
 	t3_site_run(600);
 	g.u.grant.dst = T3_OWN;
 	g.u.grant.src = parrot;
@@ -15081,6 +15103,719 @@ static void test_t3_parrot(void)
 	t3_site_run(600);
 	CHECK(sm.view.dmr.last_ms != 0 && !sm.view.dmr.last.group && sm.view.dmr.last.src == parrot);
 	req(RREQ_DMR_TARGET_CLEAR, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// PTT in the reply window after a private call to the radio, the call cleared, calls the caller back, as on a
+// conventional channel; after the window, the talk target again
+static void test_t3_reply_window(void)
+{
+	const uint32_t caller = 1000002u;
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = caller;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	burst_ts = 2;
+	hear_call(false, T3_OWN, caller, 2, 2, true);
+	burst_ts = 0;
+	run(1000);	// the hang, then the site clears the call
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = caller;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	t3_site_run(600);
+
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	CHECK(d->reply_active && d->reply_s > 0 && d->target_id == caller && d->target_private);
+
+	// Back and forth: each reply goes to the caller, the window starting again after it
+	for (int turn = 0; turn < 2; turn++) {
+		unsigned from = sim.air_count;
+		req(RREQ_PTT, 1);
+		t3_site_run(600);
+		t3_csbk_t q;
+		CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == caller);
+		g.u.grant.dst = caller;
+		g.u.grant.src = T3_OWN;
+		t3_csbk_rx(&g, 1);
+		run(300);
+		CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+		CHECK(!d->reply_active || d->target_id == caller);
+		run(1000);
+		req(RREQ_PTT, 0);
+		run(1000);
+		c.u.clear.dst = caller;
+		c.u.clear.src = T3_OWN;
+		t3_csbk_rx(&c, 2);
+		run(300);
+		CHECK(radio_t3v.state == T3_CAMPED);
+		t3_site_run(600);
+		CHECK(d->reply_active && d->target_id == caller);
+	}
+
+	// The window over: the talk target
+	t3_site_run(15000);
+	CHECK(!d->reply_active && d->target_id != caller);
+	t3_csbk_t q;
+	unsigned from = sim.air_count;
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_TG_VOICE, &q) && q.u.rand.dst == T3_TG);
+	req(RREQ_PTT, 0);
+	t3_site_run(6000);
+
+	// A talk target picked during the call ends the window before it opens: PTT goes to the pick
+	t3_site_run(600);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = caller;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | 1000003u));
+	run(200);
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = caller;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(!d->reply_active && sm.t3_reply == 0);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == 1000003u);
+	req(RREQ_PTT, 0);
+	t3_site_run(6000);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+
+	// A broadcast call opens no window: nobody answers one
+	g.op = T3_OP_BTV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = caller;
+	t3_site_run(600);
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	c.u.clear.group = true;
+	c.u.clear.dst = T3_TG;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active && sm.t3_reply == 0);
+	c.u.clear.group = false;
+	g.op = T3_OP_PV_GRANT;
+
+	// A 2 s window held while the call back rings: its grant starts the window again
+	ui_svc_apply(UI_SET_REPLY_S, 2);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = caller;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = caller;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(300);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == caller);
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };	// the called radio rings
+	a.u.ack.reason = T3_RC_MS_ALERTING;
+	a.u.ack.dst = T3_OWN;
+	a.u.ack.src = caller;
+	t3_csbk_rx(&a, 1);
+	t3_site_run(3000);
+	CHECK(sm.t3_reply == (caller & 0xFFFFFFu));
+	g.u.grant.dst = caller;
+	g.u.grant.src = T3_OWN;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	c.u.clear.dst = caller;
+	c.u.clear.src = T3_OWN;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(d->reply_active && d->target_id == caller);
+	ui_svc_apply(UI_SET_REPLY_S, RADIO_REPLY_CODEPLUG);
+	t3_site_run(3000);
+
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// PTT leaving a followed call for a focused row, released before it asks: the call left is no reply target
+static void t3_idles(uint32_t ms);
+
+// A private call from caller followed on lpcn 1 slot 2, then cleared: its reply window opens
+static void t3_private_from(uint32_t caller)
+{
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = caller;
+	t3_csbk_rx(&g, radio_t3v.state == T3_FOLLOW ? 2 : 1);
+	run(200);
+	burst_ts = 2;
+	hear_call(false, T3_OWN, caller, 2, 2, true);
+	burst_ts = 0;
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = caller;
+	t3_csbk_rx(&c, 2);
+	run(300);
+}
+
+// The window and the calls around it: a call followed meanwhile shows itself, a skip is that call's only, a payload
+// interrupt isn't the call's end, another access doesn't hold the window, and an answer sent isn't an over
+static void test_t3_reply_around(void)
+{
+	const uint32_t x = 1000002u, y = 1000003u;
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_private_from(x);
+	t3_site_run(600);
+	CHECK(d->reply_active && d->target_id == x);
+
+	// A telephone call meanwhile: Home shows it, not the window; after it the window to x again
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && !d->reply_active);
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = T3_OWN;
+	c.u.clear.src = T3_ID_PSTNI;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(d->reply_active && d->target_id == x);
+
+	// Back in a talkgroup call that then moves to another slot: still that call, so still no window after it
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000004u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(100);
+	unsigned followed = radio_t3v.followed;
+	t3_csbk_t mv = g;
+	mv.u.grant.slot = 1;
+	t3_csbk_rx(&mv, 2);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == followed + 1u);
+	c.u.clear.dst = T3_TG;
+	c.u.clear.src = 1000004u;
+	c.u.clear.group = true;
+	t3_csbk_rx(&c, 1);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active);
+	(void)y;
+
+	// Back in a talkgroup call and a payload interrupt in it: the call it ended stays unanswered
+	t3_site_run(3000);
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(100);
+	req(RREQ_T3, RADIO_T3_INTERRUPT);
+	run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.ax_state != T3_AX_IDLE && !d->reply_active);
+	for (int i = 0; i < 100 && radio_t3v.state != T3_FOLLOW; i++) {
+		t3_site_run(100);	// the status unanswered: its tries run out, then back to the call
+	}
+	CHECK(radio_t3v.state == T3_FOLLOW && !d->reply_active);
+	run(500);
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active);
+
+	// Another access (a radio check) doesn't hold the window open past its end
+	t3_site_run(3000);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	t3_site_run(7000);
+	CHECK(dmr_signal_radio_check(1000005u));
+	t3_site_run(300);
+	t3_csbk_t on = { .lb = true, .op = T3_OP_C_AHOY };	// the check under way: its answer waits (TNP_Timer)
+	on.u.ahoy.kind = T3_SK_STATUS;
+	on.u.ahoy.dst = 1000005u;
+	on.u.ahoy.src = T3_OWN;
+	t3_csbk_rx(&on, 1);
+	t3_site_run(4000);
+	CHECK(radio_t3v.ax_state != T3_AX_IDLE);	// past the window's end while the check waits
+	CHECK(!d->reply_active && d->target_id != x);
+	t3_site_run(8000);
+
+	// An answer sent on the call's slot (a radio check there) isn't an over: a long hang keeps the call
+	t3_site_run(8000);
+	g.u.grant.dst = T3_TG;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	unsigned returns = radio_t3v.returns;
+	t3_csbk_t h = { .lb = true, .op = T3_OP_C_AHOY };
+	h.u.ahoy.kind = T3_SK_REGISTRATION;
+	h.u.ahoy.dst = T3_OWN;
+	h.u.ahoy.src = T3_ID_TSI;
+	unsigned sent = radio_t3v.sent;
+	t3_csbk_rx(&h, 2);
+	run(500);
+	CHECK(radio_t3v.sent > sent);
+	t3_idles(22000u);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+	// Two calls to one talkgroup, neighboring callers: Back in the first, the second's window opens after it
+	c.u.clear.dst = T3_TG;
+	c.u.clear.src = 1000004u;
+	c.u.clear.group = true;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(3000);
+	g.u.grant.src = 1000004u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(100);
+	t3_csbk_t g2 = g;
+	g2.u.grant.src = 1000005u;
+	g2.u.grant.slot = 1;
+	t3_csbk_rx(&g2, 2);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_src == 1000005u);
+	c.u.clear.src = 1000005u;
+	t3_csbk_rx(&c, 1);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && d->reply_active && d->target_id == T3_TG && !d->target_private);
+
+	// A window that ran out during a call that opens none (a broadcast): PTT there leaves for the talkgroup picked
+	// before, not the window's old target
+	t3_site_run(15000);
+	req(RREQ_DMR_TARGET, 2);
+	run(100);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	t3_csbk_t b = g;
+	b.op = T3_OP_BTV_GRANT;
+	b.u.grant.dst = T3_TG;
+	b.u.grant.src = 1000006u;
+	t3_csbk_rx(&b, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	t3_idles(15000u);	// the window's end passes in the broadcast
+	unsigned from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t q;
+	CHECK(t3_rand_since(from, T3_SK_TG_VOICE, &q) && q.u.rand.dst == 2u);
+	req(RREQ_PTT, 0);
+	run(300);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+
+	// PTT leaving a broadcast for the window's target while the window runs (a talkgroup picked before): the call back
+	// opens it again after
+	t3_site_run(15000);
+	sim.air_count = 0;	// room in the air log
+	req(RREQ_DMR_TARGET, 2);
+	run(100);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	b.u.grant.src = 1000007u;
+	t3_csbk_rx(&b, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == x);
+	t3_csbk_t back = { .lb = true, .op = T3_OP_PV_GRANT };
+	back.u.grant.lpcn = 1;
+	back.u.grant.slot = 2;
+	back.u.grant.dst = x;
+	back.u.grant.src = T3_OWN;
+	t3_csbk_rx(&back, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	c.u.clear.dst = x;
+	c.u.clear.src = T3_OWN;
+	c.u.clear.group = false;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && d->reply_active && d->target_id == x);
+
+	// A talkgroup call from the telephone line while the window runs, to the talkgroup picked: it is that talkgroup's
+	// call, so PTT talks in it, not leaving it for the window's target
+	t3_site_run(15000);
+	sim.air_count = 0;
+	req(RREQ_DMR_TARGET, (int32_t)T3_TG);
+	run(100);
+	t3_private_from(x);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+	t3_csbk_t lg = g;
+	lg.op = T3_OP_TV_GRANT;
+	lg.u.grant.dst = T3_TG;
+	lg.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&lg, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints && !t3_rand_since(from, T3_SK_IND_VOICE, &q) &&
+	      sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(300);
+	t3_csbk_t lc = c;
+	lc.u.clear.dst = T3_TG;
+	lc.u.clear.src = T3_ID_PSTNI;
+	lc.u.clear.group = true;
+	t3_csbk_rx(&lc, 2);
+	run(300);
+	t3_site_run(600);
+	req(RREQ_DMR_TARGET, 2);	// the talkgroup picked before, as the next case has it
+	run(100);
+
+	// ... also when the window's end comes while the radio leaves the broadcast
+	t3_site_run(15000);
+	t3_private_from(x);
+	t3_site_run(300);
+	b.u.grant.src = 1000008u;
+	t3_csbk_rx(&b, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	while ((int32_t)(sm.t3_reply_until - sm.t3_now) > 150) {
+		t3_idles(60u);
+	}
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == x);
+	t3_csbk_rx(&back, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(500);
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && d->reply_active && d->target_id == x);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(100);
+	t3_private_from(x);	// the clear ended the window: another
+	t3_site_run(300);
+
+	// A focused row is PTT's target: Home shows it, not the window; the window again once the focus goes
+	req(RREQ_DMR_FOCUS, (int32_t)(9991234u | (1u << 24)));
+	t3_site_run(300);
+	CHECK(!d->reply_active && d->target_id != x);
+	req(RREQ_DMR_FOCUS, 0);
+	t3_site_run(300);
+	CHECK(d->reply_active && d->target_id == x);
+
+	// A target picked during a payload interrupt: the call interrupted opens no window over it
+	t3_site_run(15000);
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000004u;
+	g.u.grant.slot = 2;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_T3, RADIO_T3_INTERRUPT);
+	run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.ax_state != T3_AX_IDLE);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | y));
+	for (int i = 0; i < 100 && radio_t3v.state != T3_FOLLOW; i++) {
+		t3_site_run(100);
+	}
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	run(500);
+	c.u.clear.dst = T3_TG;
+	c.u.clear.src = 1000004u;
+	c.u.clear.group = true;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !d->reply_active && d->target_id == y);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+static void test_t3_reply_not_left_call(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_DMR_FOCUS, (int32_t)((1u << 24) | 1000003u));
+	run(50);
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_PTT, 0);
+	req(RREQ_DMR_FOCUS, 0);
+	t3_site_run(1500);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.t3_reply == 0 && !sm.view.dmr.reply_active);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// Idle bursts on the call's slot: activity (TV_Inactive, 6.6.2.3.2.9 a), never an end of the call
+static void t3_idles(uint32_t ms)
+{
+	static const uint8_t idle[T3_CSBK_BYTES];
+	for (uint32_t t = 0; t < ms; t += 60u) {
+		t3_data_rx(DMR_BURST_IDLE, idle, 2);
+		run(60);
+	}
+}
+
+// A disconnect on a modem that doesn't read AT: not over another party's over (its inbound is busy), but at once in a
+// telephone call, whose far end is the line
+static void test_t3_end_over_busy(void)
+{
+	const uint32_t callers[2] = { 1000002u, T3_ID_PSTNI };
+	dmr_start(true);
+	sim.repeater = true;
+	sim.at_unread = true;
+	t3_stage_start();
+	for (int k = 0; k < 2; k++) {
+		t3_site_run(600);
+		t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+		g.u.grant.lpcn = 1;
+		g.u.grant.slot = 2;
+		g.u.grant.dst = T3_OWN;
+		g.u.grant.src = callers[k];
+		t3_csbk_rx(&g, 1);
+		run(200);
+		CHECK(radio_t3v.state == T3_FOLLOW);
+		burst_ts = 2;
+		hear_call(false, T3_OWN, callers[k], 2, 1, false);
+		unsigned maints = t3_sent(T3_OP_P_MAINT);
+		req(RREQ_T3, RADIO_T3_END);
+		hear_call(false, T3_OWN, callers[k], 2, 1, false);
+		if (k == 0) {
+			CHECK(radio_t3v.state == T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints);
+			hear_call(false, T3_OWN, callers[k], 2, 0, true);
+		} else {
+			CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+		}
+		burst_ts = 0;
+		for (int i = 0; i < 20 && radio_t3v.state == T3_FOLLOW; i++) {
+			t3_idles(60u);
+		}
+		CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+	}
+	// A modem that reads AT: the payload channel's AT is not what holds the disconnect (it may be the other slot's,
+	// in the TSCC's timing), only an over heard is
+	sim.at_unread = false;
+	sim.at_busy = 3;
+	t3_site_run(600);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = callers[0];
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	req(RREQ_T3, RADIO_T3_END);
+	run(300);
+	CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+	sim.at_busy = 0;
+}
+
+// Idle bursts alone never end a call, before or after the radio's own over: the TS clears it (P_CLEAR), or its overall
+// call timer runs out (6.6.2.3.2.9 c): T_MS-MS_TIMER, or T_MS-LINE_TIMER for a telephone call, then N_Maint P_MAINT
+static void test_t3_idle_slot(void)
+{
+	const uint32_t callers[2] = { 1000002u, T3_ID_PSTNI };
+	const uint32_t limits[2] = { T3_CALL_MAX_MS, T3_LINE_MAX_MS };
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	for (int k = 0; k < 2; k++) {
+		unsigned returns = radio_t3v.returns;
+		t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+		g.u.grant.lpcn = 1;
+		g.u.grant.slot = 2;
+		g.u.grant.dst = T3_OWN;
+		g.u.grant.src = callers[k];
+		t3_site_run(600);
+		t3_csbk_rx(&g, 1);
+		run(200);
+		CHECK(radio_t3v.state == T3_FOLLOW);
+		uint32_t t0 = now;
+		burst_ts = 2;
+		hear_call(false, T3_OWN, callers[k], 2, 1, true);
+		burst_ts = 0;
+		t3_idles(22000u);
+		CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+		req(RREQ_PTT, 1);
+		run(1000);
+		CHECK(sm.view.state == RS_TX);
+		req(RREQ_PTT, 0);
+		for (int i = 0; i < 40 && sm.view.state == RS_TX; i++) {
+			run(60);
+		}
+		t3_idles(60000u);	// a P_CLEAR missed while it talked: idles alone after its own over
+		CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.returns == returns);
+		unsigned maints = t3_sent(T3_OP_P_MAINT);
+		t3_idles(limits[k] - (now - t0) - 3000u);
+		CHECK(radio_t3v.state == T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints);
+		t3_idles(5000u);
+		CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+	}
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// The call timer runs out while the user talks (6.6.2.3.2.9 c): the over ends with its terminator, PTT stays off until
+// released, then the disconnect goes and the radio returns. The site's T_MS-MS_TIMER (20 s) from CallTimer_Parms
+static void test_t3_timer_talking(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t b = { .lb = true, .op = T3_OP_C_BCAST };
+	b.u.bcast.type = T3_ANN_CALL_TIMERS;
+	b.u.bcast.syscode = t3_code();
+	b.u.bcast.reg = true;
+	b.u.bcast.parms2 = 20u << 12;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	uint32_t t0 = now;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	while (sm.view.state == RS_TX && now - t0 < 25000u) {
+		run(60);
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_CEASED && now - t0 >= 19000u);
+	unsigned from = sim.air_count;
+	run(2000);
+	CHECK(sm.view.state == RS_TX_DENIED && radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) > maints);
+	// The over ended with its terminator, and the disconnect came after it
+	int term = -1, csbk = -1;
+	for (unsigned i = from; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC && term < 0) {
+			term = (int)i;
+		}
+		if (sim.air[i].kind == DMR_BURST_CSBK && csbk < 0) {
+			csbk = (int)i;
+		}
+	}
+	CHECK(term >= 0 && csbk > term);
+	req(RREQ_PTT, 0);
+	run(300);
+	b.u.bcast.parms2 = 0;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// The same in a talkgroup call another radio started: the radio leaves it sending nothing (6.6.2.3.2.5), and only once
+// its terminator is out: a retune in the tick that ended the over cut it
+static void test_t3_timer_talking_group(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t b = { .lb = true, .op = T3_OP_C_BCAST };
+	b.u.bcast.type = T3_ANN_CALL_TIMERS;
+	b.u.bcast.syscode = t3_code();
+	b.u.bcast.reg = true;
+	b.u.bcast.parms2 = 20u << 12;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	CHECK(sm.view.ch.timeslot == 2);
+	uint32_t t0 = now;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	unsigned from = sim.air_count;
+	while (sm.view.state == RS_TX && now - t0 < 25000u) {
+		from = sim.air_count;
+		run(20);
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_CEASED);
+	// Back on the TSCC's slot only with the terminator already out
+	for (int i = 0; i < 2000 && sm.view.ch.timeslot == 2; i++) {
+		run(1);
+	}
+	bool term = false;
+	for (unsigned k = from; k < sim.air_count && k < SIM_AIR_MAX; k++) {
+		term |= sim.air[k].kind == DMR_BURST_TERMINATOR_LC;
+	}
+	CHECK(term && sm.view.ch.timeslot == 1 && radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints);
+	req(RREQ_PTT, 0);
+	run(300);
+	b.u.bcast.parms2 = 0;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
@@ -15268,7 +16003,63 @@ static void test_t3_dial(void)
 		CHECK(memcmp(sim.air[hdr + 1].payload, "\x55\x51\x23\x4f", 4) == 0);
 	}
 	req(RREQ_PTT, 0);
+	// Other digits staged while the call is asked for (Find's query edited): the call's stay, asked again
+	radio_t3_dial_args("555", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	from = sim.air_count;
+	t3_csbk_rx(&h, 1);
+	t3_site_run(400);
+	hdr = -1;
+	for (unsigned i = from; i < sim.air_count && hdr < 0; i++) {
+		hdr = sim.air[i].kind == DMR_BURST_DATA_HEADER ? (int)i : -1;
+	}
+	CHECK(hdr >= 0 && (unsigned)hdr + 1u < sim.air_count &&
+	      memcmp(sim.air[hdr + 1].payload, "\x55\x51\x23\x4f", 4) == 0);
+	CHECK(strcmp(sm.view.dmr.target_name, "5551234") == 0);	// the target named by the number being dialed
+	req(RREQ_T3, RADIO_T3_CANCEL);	// a telephone call goes on without PTT: Back ends it
 	t3_site_run(4000);	// unanswered: NRand_NR tries of NWait + 2 frames and the backoff, then free again
+	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0);	// then by the digits PTT would dial
+	// Other digits staged with no request out (Find's query edited, then left): named by them at once
+	radio_t3_dial_args("5559999", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	run(100);
+	CHECK(strcmp(sm.view.dmr.target_name, "5559999") == 0);
+	radio_t3_dial_args("555", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	run(100);
+
+	// Granted while the digits wait to go (the ask and the grant in one frame), then cleared: the request is over, so
+	// the next PTT asks again
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	run(100);
+	t3_csbk_t pg = { .lb = true, .op = T3_OP_PV_GRANT };
+	pg.u.grant.lpcn = 1;
+	pg.u.grant.slot = 2;
+	pg.u.grant.dst = T3_ID_PSTNI;
+	pg.u.grant.src = T3_OWN;
+	t3_csbk_rx(&h, 1);
+	t3_csbk_rx(&pg, 1);
+	run(100);
+	t3_csbk_t pc = { .lb = true, .op = T3_OP_P_CLEAR };
+	pc.u.clear.dst = T3_ID_PSTNI;
+	pc.u.clear.src = T3_OWN;
+	t3_csbk_rx(&pc, 2);
+	t3_site_run(3000);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	t3_site_run(4000);
 
 	// The focused row's target (one call) goes before the one chosen for now
 	req(RREQ_DMR_FOCUS, (int32_t)((1u << 24) | 1000001u));
@@ -15289,6 +16080,499 @@ static void test_t3_dial(void)
 	t3_site_run(600);
 	CHECK(!t3_rand_since(from, T3_SK_IND_VOICE, &q));
 	req(RREQ_PTT, 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// A telephone call: the gateway target is named by the digits dialed ("*43", * a digit too), the call followed is a
+// private one the user can end (Back on Home), and ending it sends the radio's disconnect and returns
+static void udt_down_rx(uint32_t src, bool sf, uint8_t format, const uint8_t *data, uint8_t len);
+
+static void test_t3_phone_call(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	// A call from the telephone line: its availability check is answered (never taken for the gateway asking for
+	// our digits), and one that rings first (FOACSU) rings
+	t3_csbk_t h = { .lb = true, .op = T3_OP_C_AHOY };
+	h.u.ahoy.kind = T3_SK_IND_VOICE;
+	h.u.ahoy.dst = T3_OWN;
+	h.u.ahoy.src = T3_ID_PSTNI;
+	unsigned acks = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	CHECK(t3_sent(T3_OP_C_ACKU) > acks);
+	h.u.ahoy.kind_flag = true;
+	acks = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(t3_sent(T3_OP_C_ACKU) > acks && sm.view.t3.ring_src == T3_ID_PSTNI);
+	h.u.ahoy.kind = T3_SK_CANCEL;	// the line gave up
+	h.u.ahoy.kind_flag = false;
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == 0);
+	h.u.ahoy.kind = T3_SK_IND_VOICE;
+
+	uint32_t w[2];
+	radio_t3_dial_args("*43", w);
+	radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+	run(100);
+	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && sm.view.dmr.target_private &&
+	      strcmp(sm.view.dmr.target_name, "*43") == 0);
+	// A tap of PTT dials, as on a telephone: released, the request goes on and the digits go up when asked
+	unsigned from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	t3_csbk_t q;
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	run(100);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.requesting);
+	from = sim.air_count;
+	t3_csbk_rx(&h, 1);
+	t3_site_run(400);
+	int hdr = -1;
+	for (unsigned i = from; i < sim.air_count && hdr < 0; i++) {
+		hdr = sim.air[i].kind == DMR_BURST_DATA_HEADER ? (int)i : -1;
+	}
+	CHECK(hdr >= 0 && (unsigned)hdr + 1u < sim.air_count &&
+	      memcmp(sim.air[hdr + 1].payload, "\xa4\x3f", 2) == 0);	// "*43"
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_ID_PSTNI;
+	g.u.grant.src = T3_OWN;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_TX);	// answered: the mic waits for a press
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.requesting && sm.view.t3.in_phone);	// Back on Home ends it, not a cancel
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.in_phone);
+	req(RREQ_PTT, 0);
+	run(1000);
+	// The far end talks: the gateway's voice to the radio, in the call it made, plays and names the number
+	burst_ts = 2;
+	hear_call(false, T3_OWN, T3_ID_PSTNI, 2, 2, false);
+	CHECK(sm.view.state == RS_RX && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.call.src_name, "*43") == 0);
+	uint8_t lc[9];
+	mk_lc(lc, false, T3_OWN, T3_ID_PSTNI);
+	burst_lc(lc, 2, true);
+	burst_ts = 0;
+	run(500);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_RX);
+	// PTT while the far end talks: keyed over it, as on a telephone (the inbound is the radio's)
+	burst_ts = 2;
+	hear_call(false, T3_OWN, T3_ID_PSTNI, 2, 1, false);
+	CHECK(sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	burst_ts = 0;
+	run(1000);
+	// A status sent from the call: away on the TSCC for it, still the telephone call (no Call ended meanwhile)
+	req(RREQ_T3, RADIO_T3_INTERRUPT);
+	run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.t3.in_phone);
+	for (int i = 0; i < 100 && radio_t3v.state != T3_FOLLOW; i++) {
+		t3_site_run(100);	// the status unanswered: its tries run out, then back to the call
+	}
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	req(RREQ_T3, RADIO_T3_END);
+	run(600);
+	CHECK(t3_sent(T3_OP_P_MAINT) > maints && radio_t3v.state != T3_FOLLOW);
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.in_phone);
+	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// back on the TSCC: still the number PTT dials
+	// Last heard keeps the number the call had, whatever is dialed next
+	CHECK(sm.view.dmr.last.src == T3_ID_PSTNI && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	// ... and whatever call is followed next (a talkgroup call nobody talked in yet: Last heard is still the phone call)
+	t3_site_run(3000);
+	t3_csbk_t lg = { .lb = true, .op = T3_OP_TV_GRANT };
+	lg.u.grant.lpcn = 1;
+	lg.u.grant.slot = 2;
+	lg.u.grant.dst = T3_TG;
+	lg.u.grant.src = 1000002u;
+	t3_csbk_rx(&lg, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.dmr.last.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	t3_csbk_t lc2 = { .lb = true, .op = T3_OP_P_CLEAR };
+	lc2.u.clear.dst = T3_TG;
+	lc2.u.clear.src = 1000002u;
+	lc2.u.clear.group = true;
+	t3_csbk_rx(&lc2, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	radio_t3_dial_args("555", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+	run(300);
+	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0 && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
+	radio_t3_dial_args("*43", w);
+	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_sm_request(&sm, &r, now);
+	run(100);
+
+	// Back cancels a call still dialing
+	t3_site_run(3000);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q) && q.u.rand.dst == T3_ID_PSTNI);
+	req(RREQ_PTT, 0);
+	run(100);
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	run(100);
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.requesting);
+	acks = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&h, 1);	// the gateway's ask for the digits while the cancel goes out: not a call to accept
+	t3_site_run(300);
+	CHECK(t3_sent(T3_OP_C_ACKU) == acks);
+	t3_site_run(4000);	// the cancel unanswered: its tries run out
+	CHECK(radio_t3v.ax_state == T3_AX_IDLE);
+	// The gateway's ask for the digits (table 6.41: Service_Kind_Flag 0), late: no call from the line, unanswered
+	acks = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&h, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == 0 && t3_sent(T3_OP_C_ACKU) == acks);
+
+	// The radio lost its call while the site kept it: asked again, the site grants it back as it stands (the line's
+	// call to the radio), and PTT held talks in it
+	t3_site_run(3000);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.ax_state != T3_AX_IDLE);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.ax_state == T3_AX_IDLE && sm.view.state == RS_TX);
+	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0);	// the radio's own dial, not a call from the line
+	req(RREQ_PTT, 0);
+	run(300);
+	req(RREQ_T3, RADIO_T3_END);
+	run(600);
+	CHECK(radio_t3v.state != T3_FOLLOW);
+	g.u.grant.dst = T3_ID_PSTNI;
+	g.u.grant.src = T3_OWN;
+	// A talkgroup call from the line, no caller's number: not named by the last telephone call's
+	t3_csbk_t tg = { .lb = true, .op = T3_OP_TV_GRANT };
+	tg.u.grant.lpcn = 1;
+	tg.u.grant.slot = 2;
+	tg.u.grant.dst = T3_TG;
+	tg.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&tg, 1);
+	run(300);
+	burst_ts = 2;
+	hear_call(true, T3_TG, T3_ID_PSTNI, 2, 1, false);
+	CHECK(sm.view.state == RS_RX && sm.view.dmr.call.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.call.src_name, "*43") != 0);
+	burst_ts = 0;
+	req(RREQ_T3, RADIO_T3_END);
+	t3_site_run(1500);
+	for (int i = 0; i < 120 && sm.view.dmr.reply_active; i++) {
+		t3_site_run(500);	// its reply window over: PTT dials again
+	}
+
+	// A refusal says why: a telephone line not reached (Sys_Busy), a radio away, a call that rang unanswered
+	static const struct { uint8_t reason; uint8_t why; } refusals[] = {
+		{ T3_RC_SYS_BUSY, RADIO_TRUNK_WHY_SYS_BUSY },
+		{ T3_RC_CALLED_BUSY, RADIO_TRUNK_WHY_CALLED_BUSY },
+		{ T3_RC_MS_AWAY, RADIO_TRUNK_WHY_AWAY },
+		{ T3_RC_RECIPIENT_REFUSED, RADIO_TRUNK_WHY_CALL_REFUSED },
+	};
+	for (unsigned i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
+		t3_site_run(3000);
+		from = sim.air_count;
+		req(RREQ_PTT, 1);
+		t3_site_run(300);
+		CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q));
+		t3_csbk_t n = { .lb = true, .op = T3_OP_C_ACKD };
+		n.u.ack.reason = refusals[i].reason;
+		n.u.ack.dst = T3_OWN;
+		n.u.ack.src = T3_ID_PSTNI;
+		t3_csbk_rx(&n, 1);
+		t3_site_run(300);
+		radio_sm_t3_brief(&sm);
+		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK && sm.view.t3.why == refusals[i].why);
+		req(RREQ_PTT, 0);
+		run(100);
+	}
+
+	// Asking for a talkgroup call: a private call to the radio from an individual with that number isn't its grant
+	t3_site_run(3000);
+	req(RREQ_DMR_TARGET, (int32_t)T3_TG);
+	run(100);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.ax_state != T3_AX_IDLE);
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_TG;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state != T3_FOLLOW && radio_t3v.ax_state != T3_AX_IDLE);
+	req(RREQ_PTT, 0);
+	t3_site_run(4000);
+	// A dispatcher's private call: no telephone call, so no Back end call; named by its contact, not a number
+	radio_name_t *dn = &sm.names[sm.name_count++];
+	dn->id = T3_ID_DISPATI;
+	dn->group = false;
+	strcpy(dn->name, "Dispatch");
+	g.u.grant.src = T3_ID_DISPATI;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_phone);
+	burst_ts = 2;	// PTT while the dispatcher talks: waits for the channel, as in a call between radios
+	hear_call(false, T3_OWN, T3_ID_DISPATI, 2, 1, false);
+	CHECK(sm.view.state == RS_RX && strcmp(sm.view.dmr.call.src_name, "Dispatch") == 0);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY);
+	req(RREQ_PTT, 0);
+	burst_ts = 0;
+	run(1000);
+	req(RREQ_T3, RADIO_T3_END);
+	t3_site_run(1500);
+	sm.name_count--;
+	g.u.grant.dst = T3_ID_PSTNI;
+	g.u.grant.src = T3_OWN;
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+	run(100);
+
+	t3_site_run(3000);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q));
+	req(RREQ_PTT, 0);
+	t3_csbk_t ring = { .lb = true, .op = T3_OP_C_ACKD };
+	ring.u.ack.reason = T3_RC_MS_ALERTING;
+	ring.u.ack.dst = T3_OWN;
+	ring.u.ack.src = T3_ID_PSTNI;
+	t3_csbk_rx(&ring, 1);
+	radio_sm_t3_brief(&sm);
+	uint8_t fails = sm.view.t3.fails;
+	t3_site_run(T3_TP_MS + 1000);	// TP_Timer: no grant
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.why == RADIO_TRUNK_WHY_UNANSWERED && sm.view.t3.fails != fails);
+	CHECK(sm.view.state != RS_TX_DENIED);	// PTT was let go: a notice, nothing to release
+	// A far end that rang out: MS away after MS_Alerting is no answer too
+	t3_site_run(3000);
+	from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	CHECK(t3_rand_since(from, T3_SK_IND_VOICE, &q));
+	req(RREQ_PTT, 0);
+	t3_csbk_rx(&ring, 1);
+	t3_site_run(2000);
+	t3_csbk_t away = ring;
+	away.u.ack.reason = T3_RC_MS_AWAY;
+	t3_csbk_rx(&away, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.why == RADIO_TRUNK_WHY_UNANSWERED);
+
+	// A group call followed isn't one to end that way
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_site_run(600);
+	t3_csbk_rx(&g, 1);
+	run(200);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.state == T3_FOLLOW && !sm.view.t3.in_phone);
+	t3_csbk_t gc = { .lb = true, .op = T3_OP_P_CLEAR };
+	gc.u.clear.dst = T3_TG;
+	gc.u.clear.src = 1000001u;
+	gc.u.clear.group = true;
+	t3_csbk_rx(&gc, 2);
+	run(300);
+
+	// A call from the line, digits staged: its caller isn't named by them, during it or in Last heard after
+	t3_site_run(600);
+	g.op = T3_OP_PV_GRANT;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	burst_ts = 2;
+	hear_call(false, T3_OWN, T3_ID_PSTNI, 2, 2, true);
+	burst_ts = 0;
+	CHECK(strcmp(sm.view.dmr.call.src_name, "*43") != 0);
+	gc.u.clear.dst = T3_OWN;
+	gc.u.clear.src = T3_ID_PSTNI;
+	gc.u.clear.group = false;
+	t3_csbk_rx(&gc, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.last.src == T3_ID_PSTNI &&
+	      strcmp(sm.view.dmr.last.src_name, "*43") != 0);
+	CHECK(strcmp(sm.view.dmr.target_name, "*43") == 0 || sm.view.dmr.target_id != T3_ID_PSTNI);
+
+	// A call from the line with the caller's number, ringing past T3_CLI_CALL_MS: the number stays the ring's; another
+	// number from that gateway is a new call (the first one's cancel missed), whose page rings with it
+	static const uint8_t num[5] = { 0x80, 0x05, 0x55, 0x12, 0x12 };	// 8005551212
+	t3_site_run(3000);
+	sim.air_count = 0;	// room in the air log for what follows
+	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, num, sizeof num);
+	t3_csbk_t pg = { .lb = true, .op = T3_OP_C_AHOY };
+	pg.u.ahoy.kind = T3_SK_IND_VOICE;
+	pg.u.ahoy.kind_flag = true;
+	pg.u.ahoy.dst = T3_OWN;
+	pg.u.ahoy.src = T3_ID_PSTNI;
+	for (int i = 0; i < 5; i++) {	// pages every 3 s
+		t3_csbk_rx(&pg, 1);
+		t3_site_run(3000);
+	}
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == T3_ID_PSTNI && radio_t3v.call_cli);
+	// The same number again (a repeat) leaves the ring as it is
+	uint32_t cli_count = radio_t3v.cli_count;
+	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, num, sizeof num);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == T3_ID_PSTNI && radio_t3v.call_cli && radio_t3v.cli_count == cli_count);
+	// Another number: a new call, ringing with its own once paged
+	static const uint8_t other[5] = { 0x20, 0x25, 0x55, 0x01, 0x99 };
+	cli_count = radio_t3v.cli_count;
+	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, other, sizeof other);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(radio_t3v.cli_count == cli_count + 1u && sm.view.t3.ring_src == 0);
+	t3_csbk_rx(&pg, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == T3_ID_PSTNI && radio_t3v.call_cli);
+	unsigned from2 = sim.air_count;
+	req(RREQ_PTT, 1);	// answer, PTT held
+	t3_site_run(600);
+	t3_csbk_t q2;
+	CHECK(t3_rand_since(from2, T3_SK_ANSWER, &q2) && q2.u.rand.dst == T3_ID_PSTNI);
+	unsigned acks2 = t3_sent(T3_OP_C_ACKU);
+	t3_csbk_rx(&pg, 1);	// the page repeated while the answer goes out: still alerting, not busy
+	t3_site_run(200);
+	CHECK(t3_sent(T3_OP_C_ACKU) > acks2);
+	g.op = T3_OP_PV_GRANT;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = T3_ID_PSTNI;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_cli);
+	// The line's call, named by its caller's number
+	CHECK(sm.view.dmr.target_id == T3_ID_PSTNI && strcmp(sm.view.dmr.target_name, "2025550199") == 0);
+	req(RREQ_PTT, 0);
+	run(300);
+	gc.u.clear.dst = T3_OWN;
+	gc.u.clear.src = T3_ID_PSTNI;
+	gc.u.clear.group = false;
+	t3_csbk_rx(&gc, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !radio_t3v.call_cli);	// ended: a later call's isn't this number
+	// The number sent from the gateway's aligned ID, the page from its offset timing one: the same gateway (6.6.1.6.1),
+	// so the ring shows the number
+	t3_site_run(3000);
+	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, num, sizeof num);
+	t3_csbk_t pd = pg;
+	pd.u.ahoy.src = T3_ID_PSTNDI;
+	t3_csbk_rx(&pd, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == T3_ID_PSTNDI && radio_t3v.call_cli && radio_t3v.cli_gw == T3_ID_PSTNI);
+	t3_csbk_t cn = pd;
+	cn.u.ahoy.kind = T3_SK_CANCEL;
+	cn.u.ahoy.kind_flag = false;
+	t3_csbk_rx(&cn, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == 0);
+
+	// Leaving a talkgroup call for the telephone number with a tap: released, it still dials
+	t3_site_run(3000);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+	run(100);
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	from2 = sim.air_count;
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);	// a tap: let go before the call is left
+	for (int i = 0; i < 30 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(100);
+	}
+	t3_site_run(1500);
+	CHECK(t3_rand_since(from2, T3_SK_IND_VOICE, &q2) && q2.u.rand.dst == T3_ID_PSTNI);
+	g.op = T3_OP_PV_GRANT;
+	g.u.grant.dst = T3_ID_PSTNI;
+	g.u.grant.src = T3_OWN;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state != RS_TX);	// answered: the mic waits for a press
+
+	// Back cancels a dial on leaving a call, PTT let go: nothing is asked
+	req(RREQ_T3, RADIO_T3_END);
+	t3_site_run(1500);
+	g.op = T3_OP_TV_GRANT;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000001u;
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.requesting);	// still leaving: the request comes once back on the TSCC
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	from2 = sim.air_count;
+	for (int i = 0; i < 30 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(100);
+	}
+	t3_site_run(1500);
+	radio_sm_t3_brief(&sm);
+	CHECK(!t3_rand_since(from2, T3_SK_IND_VOICE, &q2) && !sm.view.t3.requesting);
+
+	// A dial on leaving a call refused with PTT let go: a notice, not a denial left standing
+	t3_csbk_rx(&g, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);
+	uint32_t w0[2];
+	radio_t3_dial_args("", w0);
+	radio_req_t r0 = { RREQ_T3_DIAL, (int32_t)w0[0], w0[1] };
+	radio_sm_request(&sm, &r0, now);	// the digits gone meanwhile: the request can't be made
+	unsigned fails0 = sm.t3_fails;
+	for (int i = 0; i < 30 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(100);
+	}
+	t3_site_run(1500);
+	CHECK(sm.view.state != RS_TX_DENIED && sm.t3_fails > fails0);
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
@@ -16088,6 +17372,8 @@ static void test_t3_als(void)
 	t3_csbk_rx(&g, 1);
 	run(600);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.call_als && radio_t3v.als_calls == 1);
+	radio_sm_t3_brief(&sm);
+	CHECK(!sm.view.t3.in_phone);	// not a private call Back ends with a disconnect
 	CHECK(sm.view.state == RS_TX);
 	unsigned maints = t3_sent(T3_OP_P_MAINT);
 	run(2200);
@@ -16416,6 +17702,60 @@ static void test_t3_receive_without_id(void)
 // Selecting trunked channels: the first starts its system and camps; another of the same system keeps the TSCC; an
 // untagged channel leaves; a renamed channel (its name check no longer matches) is conventional; one whose system
 // authenticates without a key is unavailable and refuses PTT; zone scan passes trunked channels by
+// A reply window on one channel of a system: another channel of it ends the window, its talk target in force
+static void test_t3_reply_channel(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	uint32_t own = radio_t3v.own_id;
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = own;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	burst_ts = 2;
+	hear_call(false, own, 1000002u, 2, 2, true);
+	burst_ts = 0;
+	t3_csbk_t c = { .lb = true, .op = T3_OP_P_CLEAR };
+	c.u.clear.dst = own;
+	c.u.clear.src = 1000002u;
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(sm.view.dmr.reply_active && sm.view.dmr.target_id == 1000002u);
+	req(RREQ_ZONE_POS, 1);		// "Ops B": the same system, talkgroup 3
+	t3_site_run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && !sm.view.dmr.reply_active && sm.view.dmr.target_id != 1000002u &&
+	      !sm.view.dmr.target_private);
+	unsigned from = sim.air_count;
+	req(RREQ_PTT, 1);
+	t3_site_run(600);
+	t3_csbk_t q;
+	CHECK(!t3_rand_since(from, T3_SK_IND_VOICE, &q));
+	req(RREQ_PTT, 0);
+	run(300);
+
+	// The channel changed during the call: no window when it ends either
+	t3_site_run(3000);
+	t3_csbk_rx(&g, 1);
+	run(200);
+	burst_ts = 2;
+	hear_call(false, own, 1000002u, 2, 2, true);
+	burst_ts = 0;
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_ZONE_POS, 0);
+	run(300);
+	t3_csbk_rx(&c, 2);
+	run(300);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && !sm.view.dmr.reply_active && sm.view.dmr.target_id != 1000002u);
+	t3_cp_done();
+}
+
 static void test_t3_channels(void)
 {
 	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
@@ -16554,6 +17894,78 @@ static void t3_grant_tg(uint32_t tg)
 
 #define T3_PICK	777u
 
+
+// A private call ended (RADIO_T3_END) while PTT talks: the disconnect waits for the over's end, all N_Maint of it,
+// none refused as talk and counted as sent
+static void test_t3_end_while_talking(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned maints = t3_sent(T3_OP_P_MAINT), talk = radio_t3v.send_talk;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_T3, RADIO_T3_END);
+	run(500);
+	CHECK(radio_t3v.send_talk == talk && t3_sent(T3_OP_P_MAINT) == maints);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 100 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(20);
+	}
+	run(300);
+	CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) - maints == T3_N_MAINT);
+	CHECK(radio_t3v.send_talk == talk);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
+// PTT with another target leaves an individual call with its disconnect; Back on Home meanwhile (nothing more to ask)
+// still lets the disconnect go out (6.6.2.3.2.5): the site would keep a telephone line up
+static void test_t3_leave_back(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_DMR_FOCUS, 4242);	// a talkgroup focused: PTT is for it
+	run(100);
+	sim.air_count = 0;
+	req(RREQ_PTT, 1);
+	run(1);
+	CHECK(sm.t3_leave_ptt == T3L_LEAVING);
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	for (int i = 0; i < 100 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(20);
+	}
+	run(500);
+	CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == T3_N_MAINT && radio_t3v.send_talk == 0);
+	CHECK(sm.t3_leave_ptt == T3L_NONE && !radio_t3v.ptt_wait);
+	req(RREQ_PTT, 0);
+	run(300);
+	req(RREQ_DMR_FOCUS, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
 
 // Deregistered, a call followed with monitor on: PTT with another talkgroup picked can't ask for it, so it is refused
 // and the call kept, never talked into
@@ -17800,6 +19212,34 @@ static void test_t3_ip_gateway(void)
 	t3_csbk_rx(&c, 2);
 	run(300);
 	CHECK(radio_t3v.state == T3_CAMPED);
+	// Its T_PACKET_TIMER (1 s) runs out while the radio sends its data: the call ends without a denial, as no PTT
+	// keyed it (6.6.2.3.2.9 c)
+	t3_csbk_t ct = { .lb = true, .op = T3_OP_C_BCAST };
+	ct.u.bcast.type = T3_ANN_CALL_TIMERS;
+	ct.u.bcast.syscode = t3_code();
+	ct.u.bcast.reg = true;
+	ct.u.bcast.parms1 = 1;
+	t3_csbk_rx(&ct, 1);
+	t3_site_run(3000);
+	static uint8_t big[400];
+	memcpy(big, udp, 8);
+	big[4] = (uint8_t)(sizeof big >> 8);
+	big[5] = (uint8_t)sizeof big;
+	CHECK(dmrDataServiceSendIP(false, T3_ID_IPI, DMR_DATA_IP_OURS, 0x08080404u, 64, 17, big, sizeof big));
+	t3_site_run(600);
+	t3_csbk_rx(&h, 1);
+	t3_site_run(400);
+	bool tx_seen = false, denied = false;
+	t3_csbk_rx(&g, 1);
+	for (int i = 0; i < 60; i++) {
+		run(50);
+		tx_seen |= sm.view.state == RS_TX && !sm.t3_sending;
+		denied |= sm.view.state == RS_TX_DENIED;
+	}
+	CHECK(tx_seen && !denied && radio_t3v.state != T3_FOLLOW && sm.view.state != RS_TX_DENIED);
+	ct.u.bcast.parms1 = 0;
+	t3_csbk_rx(&ct, 1);
+	t3_site_run(300);
 	t3_cp_done();
 }
 
@@ -18270,6 +19710,15 @@ int main(void)
 	test_t3_requesting_release();
 	test_t3_registering();
 	test_t3_parrot();
+	test_t3_reply_window();
+	test_t3_reply_not_left_call();
+	test_t3_reply_around();
+	test_t3_idle_slot();
+	test_t3_timer_talking();
+	test_t3_timer_talking_group();
+	test_t3_leave_back();
+	test_t3_end_while_talking();
+	test_t3_end_over_busy();
 	test_t3_no_answer();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
@@ -18288,6 +19737,7 @@ int main(void)
 	test_t3_clear_slot();
 #if CONFIG_DMR_TRUNK_GW
 	test_t3_dial();
+	test_t3_phone_call();
 #endif
 	test_t3_pdata(true);
 	test_t3_pdata(false);
@@ -18307,6 +19757,7 @@ int main(void)
 	test_t3_short_lc();
 	test_t3_power_save();
 	test_t3_channels();
+	test_t3_reply_channel();
 	test_t3_pick();
 	test_t3_ptt_refused_keeps_call();
 	test_t3_never_keys();
@@ -18338,6 +19789,7 @@ int main(void)
 	test_vfo_copy();
 	test_vfo_copy_dmr();
 	test_dmr_narrow_filter();
+	test_dmr_last_heard_name();
 	test_dmr_denied();
 	test_dmr_trunked_site();
 	test_dmr_data_ptt_held();
