@@ -46,7 +46,8 @@ static void display_init(void) { step(DISPLAY); }
 static void input_init(void) { step(INPUT); }
 static bool flash_init(void) { step(MOUNT); return true; }
 static void radio_init(void) { step(RADIO); }
-static void set_backlight(uint8_t pct) { (void)pct; }
+static unsigned lit_at;		// the steps run when the backlight first came on, 0 while it stays dark
+static void set_backlight(uint8_t pct) { if (pct != 0 && lit_at == 0) lit_at = done; }
 static bool switch_off(void) { return knob_off; }
 static void latch(bool on)
 {
@@ -135,6 +136,7 @@ static int run_to_end(step_t off)
 		done = 0;
 		now = 0;
 		knob_off = dirty = locked = deregistered = false;
+		lit_at = 0;
 		latched = true;
 		set.cp_flags = stored;
 		(void)power_switched_off();	// a poll at on: no count left from the run before
@@ -177,6 +179,7 @@ int main(void)
 	stored = SETTINGS_CP_ACCEPTED;
 	start.cause = CRASH_RESET_POWER;
 	CHECK(!run(STEPS) && done == UP_TO(UI) && latched);	// never switched off: it starts
+	CHECK(lit_at == UP_TO(SETTINGS));			// lit once the settings say it wasn't switched off
 	CHECK(run(UI) && stored == (SETTINGS_CP_ACCEPTED | SETTINGS_CP_OFF));
 	// The supply comes back, or any start software didn't ask for: off again, and the radio is never set up
 	static const uint8_t unasked[] = { CRASH_RESET_POWER, CRASH_RESET_BROWNOUT, CRASH_RESET_PIN, CRASH_RESET_WARM,
@@ -184,11 +187,13 @@ int main(void)
 	for (unsigned i = 0; i < sizeof(unasked); i++) {
 		start.cause = unasked[i];
 		CHECK(run_to_end(STEPS) == STAYED && !latched && done == UP_TO(SETTINGS));
+		CHECK(lit_at == 0);				// nothing shows on a radio that stays off
 		CHECK(stored == (SETTINGS_CP_ACCEPTED | SETTINGS_CP_OFF));
 	}
 	// The power button's wake is a software restart: it starts, and forgets at once
 	start.cause = CRASH_RESET_SOFTWARE;
 	CHECK(!run(STEPS) && done == UP_TO(UI) && latched && stored == SETTINGS_CP_ACCEPTED);
+	CHECK(lit_at == UP_TO(DISPLAY));			// the power key: lit at once
 	start.cause = CRASH_RESET_POWER;
 	CHECK(!run(STEPS) && done == UP_TO(UI) && latched);
 	// An auto power off the radio couldn't carry out leaves nothing behind
@@ -197,7 +202,8 @@ int main(void)
 	// A radio that doesn't remember starts whatever the record says
 	power.remember_off = false;
 	stored = SETTINGS_CP_OFF;
-	CHECK(!run(STEPS) && done == UP_TO(UI) && latched);
+	start.cause = CRASH_RESET_POWER;
+	CHECK(!run(STEPS) && done == UP_TO(UI) && latched && lit_at == UP_TO(DISPLAY));
 	stored = 0;
 	CHECK(run(UI) && stored == 0);
 	printf("startUpTest: %d checks, %d failures\n", checks, failures);

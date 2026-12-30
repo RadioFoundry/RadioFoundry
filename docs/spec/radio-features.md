@@ -913,8 +913,8 @@ has (board trait `BOARD_POWER_BUTTON`) and its level now, unfiltered (`hal_power
 On some radios, mobiles on a fixed supply, the latch can't cut the supply: "off" is a standby, and the supply can go and
 come back without the user. Such a board says so (`hal_power_t.remember_off`). The core then saves "switched off" with
 the settings at switch-off, and a start that finds it goes back to standby unless software asked for that start, as the
-standby's wake by the power button does (crash-log.md 1.3). The settings are read once the storage is mounted, so the
-start picture shows until then. A build without the crash log remembers nothing: it couldn't tell the two apart.
+standby's wake by the power button does (crash-log.md 1.3). The settings are read once the storage is mounted, so on
+any other start the screen stays dark until then. A build without the crash log remembers nothing: it couldn't tell the two apart.
 
 Neither cuts the supply: the MCU holds its own with the power latch. Where the knob's switch only breaks the battery
 sense line, the unfiltered battery reading drops to about 0 V the moment the knob turns off, and the board's

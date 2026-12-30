@@ -926,8 +926,8 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 
 The power key switches the radio on, and held for 2 s it switches it off. The radio can't cut its own supply, so it
 goes to standby and remembers that it was switched off: when the supply goes and comes back, for example with a car's
-ignition, it stays off until the power key is held. As the supply returns, the start picture shows for a few seconds
-before the screen goes dark again.
+ignition, it stays off until the power key is held, and the screen stays dark. A radio that was on starts by itself
+when the supply returns, with its screen lighting a few seconds later.
 
 ### What the AT-D578UV lacks today
 

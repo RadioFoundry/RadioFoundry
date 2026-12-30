@@ -78,6 +78,17 @@ static void off_remember(bool off)
 #endif
 }
 
+// A start software didn't ask for, on a radio that remembers a switch-off, may be going straight back to standby: the
+// screen stays dark until the settings say (off_check)
+static bool start_dark(void)
+{
+#if CONFIG_CRASH_LOG
+	return board.power->remember_off && crash_reset()->cause != CRASH_RESET_SOFTWARE;
+#else
+	return false;
+#endif
+}
+
 // Switched off when the supply last went: stay off. The standby's wake is a restart software asks for, a returning
 // supply is not (crash_reset). Without the crash log nothing tells the two apart, so nothing is remembered
 static void off_check(void)
@@ -93,8 +104,7 @@ static void off_check(void)
 		return;
 	}
 	if (crash_reset()->cause != CRASH_RESET_SOFTWARE) {
-		board.display->set_backlight(0);
-		power_latch_off(false);
+		power_latch_off(false);		// the screen was never lit (start_dark)
 	}
 	off_remember(false);
 	settings_flush();		// now: the supply may go again before the periodic save
@@ -166,7 +176,8 @@ static void startup_task(void *arg)
 		power_latch_off(false);
 	}
 	board.display->init();
-	board.display->set_backlight(100);
+	const bool dark = start_dark();
+	board.display->set_backlight(dark ? 0 : 100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
 	power_start_check();		// before the mount, seconds on some radios
@@ -190,6 +201,9 @@ static void startup_task(void *arg)
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	off_check();			// a radio that was switched off goes back to standby here
+	if (dark) {
+		board.display->set_backlight(100);
+	}
 	codeplug_init();
 	ui_boot_text();			// the name and callsign now, not after the radio's set-up (seconds on some radios)
 	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
