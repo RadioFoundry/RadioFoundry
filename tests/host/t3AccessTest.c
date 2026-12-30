@@ -3650,13 +3650,13 @@ static void test_dial(void)
 	t3_csbk_t g = grant(T3_OP_PV_GRANT, 895, 1, T3_ID_PSTNI, OWN);
 	rx(&ms, 1, &g);
 	CHECK(ms.state == T3_FOLLOW && ms.ax.result == T3_RES_GRANTED, "granted");
-	CHECK(ms.phone.gw == T3_ID_PSTNI && ms.phone.n == 7 && ms.phone.bcd[0] == 0x55, "the number dialed");
+	CHECK(ms.tel.gw == T3_ID_PSTNI && ms.tel.n == 7 && ms.tel.bcd[0] == 0x55, "the number dialed");
 	cfg.dial_n = t3_dial_pack("999", digits);	// another number staged meanwhile: not this call's
 	t3_csbk_t mv = grant(T3_OP_PV_GRANT, 969, 1, T3_ID_PSTNI, OWN);
 	frames(&ms, 2);
 	rx(&ms, 1, &mv);
-	CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.phone.n == 7 && ms.phone.bcd[0] == 0x55,
-	      "moved (6.6.2.3.2.4): still the number dialed, lcn %u n %u", ms.call.chan.lcn, ms.phone.n);
+	CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.tel.n == 7 && ms.tel.bcd[0] == 0x55,
+	      "moved (6.6.2.3.2.4): still the number dialed, lcn %u n %u", ms.call.chan.lcn, ms.tel.n);
 	frames(&ms, 2);
 	rx(&ms, 1, &g);
 	frames(&ms, 2);
@@ -3749,7 +3749,7 @@ static void test_dial(void)
 	frames(&ms, 1);
 	t3_csbk_t gb = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
 	rx(&ms, 1, &gb);
-	CHECK(ms.state == T3_FOLLOW && ms.phone.n == 3 && ms.phone.bcd[0] == 0x99, "named 999, n %u", ms.phone.n);
+	CHECK(ms.state == T3_FOLLOW && ms.tel.n == 3 && ms.tel.bcd[0] == 0x99, "named 999, n %u", ms.tel.n);
 	// Hung up while the inbound reads busy: a telephone call's far end is the line, so the disconnect goes at once
 	at_busy = true;
 	nsent = 0;
@@ -3758,7 +3758,7 @@ static void test_dial(void)
 	at_busy = false;
 	CHECK(ms.state == T3_CAMPED && nsent == T3_N_MAINT, "a telephone call hung up over a busy inbound, %d sent", nsent);
 	frames(&ms, 20);
-	// Asked again soon, other digits staged: granted back, the call left keeps its number
+	// Dialed again, other digits: named by them
 	cfg.dial_n = t3_dial_pack("5551234", digits);
 	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "asked again");
 	nsent = 0;
@@ -3766,17 +3766,7 @@ static void test_dial(void)
 	rx(&ms, 1, &a9);
 	frames(&ms, 1);
 	rx(&ms, 1, &gb);
-	CHECK(ms.state == T3_FOLLOW && ms.phone.n == 3, "granted back: still 999, n %u", ms.phone.n);
-	t3_ms_end_call(&ms, T);
-	frames(&ms, (T3_CALL_MAX_MS + 2000) / 60);
-	// Past T3_CALL_MAX_MS: no longer the call left, named by this request's digits
-	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "asked much later");
-	nsent = 0;
-	CHECK(sent_rand(&ms), "the request out");
-	rx(&ms, 1, &a9);
-	frames(&ms, 1);
-	rx(&ms, 1, &gb);
-	CHECK(ms.state == T3_FOLLOW && ms.phone.n == 7, "much later: 5551234, n %u", ms.phone.n);
+	CHECK(ms.state == T3_FOLLOW && ms.tel.n == 7, "5551234, n %u", ms.tel.n);
 	t3_ms_end_call(&ms, T);
 	frames(&ms, 20);
 
@@ -3850,129 +3840,6 @@ static void test_dial(void)
 	CHECK(discon && ms.state == T3_CAMPED && !ms.ax.hang_up, "back on the call, hung up: discon %d state %d",
 	      discon, ms.state);
 	frames(&ms, 20);
-	// ... and when the TSCC is lost meanwhile: ended once the TS grants the call again
-	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "called once more");
-	rx(&ms, 1, &h);
-	frames(&ms, 1);
-	rx(&ms, 1, &g);
-	frames(&ms, 20);
-	CHECK(ms.state == T3_FOLLOW && t3_ms_interrupt(&ms, T, false), "a payload interrupt again");
-	t3_ms_end_call(&ms, T);
-	aloha_on = false;
-	for (int i = 0; i < 400 && ms.state != T3_HUNT; i++) {
-		frame(&ms);
-	}
-	CHECK(ms.state == T3_HUNT && ms.ax.state == T3_AX_IDLE && ms.hang_lost != 0, "TSCC lost: hang-up kept, state %d ax %d res %d lost %d",
-	      ms.state, ms.ax.state, ms.ax.result, ms.hang_lost != 0);
-	aloha_on = true;
-	for (int i = 0; i < 400 && ms.state != T3_CAMPED; i++) {
-		frame(&ms);
-	}
-	frames(&ms, T3_REGRANT_MS / 60 + 2);
-	// A talkgroup call's grant first: not the call hung up, which stays to be ended
-	t3_csbk_t tg = grant(T3_OP_TV_GRANT, 895, 1, TG_A, CALLER);
-	rx(&ms, 1, &tg);
-	frames(&ms, 2);
-	CHECK(ms.state == T3_FOLLOW && ms.hang_lost != 0, "a talkgroup call followed meanwhile: hang-up still kept");
-	t3_csbk_t tc = { .lb = true, .op = T3_OP_P_CLEAR };
-	tc.u.clear.lpcn = T3_LPCN_NULL;
-	tc.u.clear.group = true;
-	tc.u.clear.dst = TG_A;
-	tc.u.clear.src = T3_ID_TSI;
-	for (int i = 0; i < 4 && ms.state == T3_FOLLOW; i++) {
-		rx(&ms, 1, &tc);
-		frame(&ms);
-	}
-	CHECK(ms.state == T3_CAMPED, "the talkgroup call over");
-	frames(&ms, T3_REGRANT_MS / 60 + 2);
-	nsent = 0;
-	t3_csbk_t gl = g;
-	gl.u.grant.late_entry = true;
-	rx(&ms, 1, &gl);
-	frames(&ms, 10);
-	discon = false;
-	for (int i = 0; i < nsent; i++) {
-		discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
-	}
-	CHECK(discon && ms.state == T3_CAMPED && ms.hang_lost == 0, "granted again: hung up, discon %d state %d", discon,
-	      ms.state);
-	frames(&ms, 20);
-	// A call of the user's to another radio meanwhile isn't that gateway's: the hang-up stays to be done
-	ms.hang_lost = (T + 60000u) | 1u;
-	CHECK(t3_ms_request(&ms, T, CALLER, false, false) && ms.hang_lost != 0, "a call to another radio: hang-up kept");
-	t3_ms_cancel(&ms, T);
-	t3_csbk_t cxo = ack(T3_OP_C_ACKD, T3_RC_MESSAGE_ACCEPTED, OWN, CALLER);
-	for (int i = 0; i < 300 && ms.ax.state != T3_AX_IDLE; i++) {
-		rx(&ms, 1, &cxo);
-		frame(&ms);
-	}
-	CHECK(ms.ax.state == T3_AX_IDLE && ms.hang_lost != 0, "cancelled: hang-up still kept");
-	// So is the late ask for the digits of a request that just ended
-	ms.dial_end_ms = T | 1u;
-	ms.dial_end_kind = T3_SK_IND_VOICE;
-	ms.dial_end_gw = (uint8_t)T3_ID_PSTNI;
-	t3_csbk_t la = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
-	nsent = 0;
-	rx(&ms, 1, &la);
-	frames(&ms, 2);
-	CHECK(ms.hang_lost != 0 && nsent == 0, "a late ask: unanswered, hang-up kept");
-	ms.dial_end_ms = 0;
-	// A new call from the line (its availability check, no ring: OACSU) isn't the one hung up: its grant is kept
-	t3_csbk_t oc = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
-	rx(&ms, 1, &oc);
-	frames(&ms, 2);
-	t3_csbk_t og = grant(T3_OP_PV_GRANT, 895, 1, OWN, T3_ID_PSTNI);
-	rx(&ms, 1, &og);
-	frames(&ms, 10);
-	CHECK(ms.state == T3_FOLLOW && ms.hang_lost == 0, "a new call from the line followed, not hung up: state %d",
-	      ms.state);
-	t3_ms_end_call(&ms, T);
-	frames(&ms, 20);
-	// A hang-up kept past the call's timer: the site cleared that call by then, so a later grant from its gateway
-	// (its availability check missed) is a new call, not ended
-	ms.hang_lost = (T + 3000u) | 1u;
-	frames(&ms, 100);
-	CHECK(ms.hang_lost == 0, "past the hung-up call's timer: forgotten");
-	rx(&ms, 1, &og);
-	frames(&ms, 10);
-	CHECK(ms.state == T3_FOLLOW, "a later call from the line, its check missed: followed, not hung up");
-	t3_ms_end_call(&ms, T);
-	frames(&ms, 20);
-	// With no call timer (a token of infinity) the site keeps the call as long as it runs: the hang-up is kept until
-	// the call is granted again, however old the call
-	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "an endless call");
-	nsent = 0;
-	CHECK(sent_rand(&ms), "its request out");
-	rx(&ms, 1, &h);
-	frames(&ms, 1);
-	rx(&ms, 1, &g);
-	frames(&ms, 20);
-	CHECK(ms.state == T3_FOLLOW, "in the endless call");
-	ms.call.limit_ms = 0;
-	ms.call.start_ms = T - 720000u;	// twelve minutes in
-	CHECK(t3_ms_interrupt(&ms, T, false), "a payload interrupt from it");
-	t3_ms_end_call(&ms, T);
-	aloha_on = false;
-	for (int i = 0; i < 400 && ms.state != T3_HUNT; i++) {
-		frame(&ms);
-	}
-	aloha_on = true;
-	for (int i = 0; i < 400 && ms.state != T3_CAMPED; i++) {
-		frame(&ms);
-	}
-	frames(&ms, T3_REGRANT_MS / 60 + 2);
-	CHECK(ms.state == T3_CAMPED && ms.hang_lost == T3_HANG_KEPT, "TSCC lost, back: hang-up kept, lost %08x",
-	      (unsigned)ms.hang_lost);
-	nsent = 0;
-	rx(&ms, 1, &gl);
-	frames(&ms, 10);
-	discon = false;
-	for (int i = 0; i < nsent; i++) {
-		discon |= sent[i].op == T3_OP_P_MAINT && sent[i].u.maint.kind == T3_MAINT_DISCON;
-	}
-	CHECK(discon && ms.state == T3_CAMPED && ms.hang_lost == 0, "the endless call granted again: hung up");
-	frames(&ms, 20);
-
 	// The ask for the digits while the request waits for its next try (the TSCC had an earlier one): the digits go
 	CHECK(t3_ms_request(&ms, T, T3_ID_PSTNI, false, false), "asked again");
 	for (int i = 0; i < 300 && !(ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.tries > 0); i++) {
@@ -4023,14 +3890,14 @@ static void test_dial(void)
 	rx(&ms, 1, &cx);
 	frames(&ms, 20);
 	CHECK(ms.ring_src == 0, "the caller gave up");
-	// Another service's ask meanwhile (short data from the line) isn't the cancelled call's: answered
+	// The line's ring replaced the cancelled call's record: short data from the line after it is answered
 	nsent = 0;
 	t3_csbk_t ud = ahoy(T3_SK_IND_UDT, false, OWN, T3_ID_PABXI);
 	rx(&ms, 1, &ud);
 	frames(&ms, 2);
-	CHECK(ms.dial_end_ms != 0 && nsent >= 1, "short data from the line in the late window: answered, %d sent", nsent);
+	CHECK(nsent >= 1, "short data from the line after the ring: answered, %d sent", nsent);
 	frames(&ms, T3_REPEAT_MS / 60 + 2);
-	CHECK(ms.dial_end_ms == 0, "the late ask's window over: no stamp left to read as recent once the clock wraps");
+	CHECK(ms.tel.phase == T3_TEL_NONE, "the late ask's window over");
 	// While a status to the gateway waits (a service with no ask), a voice call's ask from it is the line's: answered
 	CHECK(t3_ms_status(&ms, T, T3_ID_PABXI, false, 5), "a status to PABXI");
 	frames(&ms, 2);
@@ -4056,7 +3923,7 @@ static void test_dial(void)
 	t3_ms_cancel(&ms, T);
 	frames(&ms, 2);
 	rx(&ms, 1, &a2);
-	CHECK(ms.ax.state == T3_AX_IDLE && ms.dial_end_ms != 0, "cancelled");
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.tel.phase == T3_TEL_ENDED, "cancelled");
 	CHECK(t3_ms_request(&ms, T, T3_ID_PABXI, false, false) && ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.tries == 0,
 	      "dialed again, not sent yet");
 	nsent = 0;
@@ -4079,7 +3946,7 @@ static void test_dial(void)
 	t3_ms_cancel(&ms, T);
 	frames(&ms, 2);
 	rx(&ms, 1, &a2);
-	CHECK(ms.ax.state == T3_AX_IDLE && ms.dial_end_ms != 0, "cancelled again");
+	CHECK(ms.ax.state == T3_AX_IDLE && ms.tel.phase == T3_TEL_ENDED, "cancelled again");
 	CHECK(t3_ms_request(&ms, T, TG_A, true, false) && ms.ax.state == T3_AX_WAIT_SLOT && ms.ax.tries == 0,
 	      "a talkgroup call, not sent yet");
 	nsent = 0;
@@ -4090,6 +3957,17 @@ static void test_dial(void)
 		to_gw += sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.dst == T3_ID_PABXI;
 	}
 	CHECK(to_gw == 0, "the cancelled call's late ask, another target asked for: unanswered, %d to the gateway", to_gw);
+	// In that window an ask naming another service (short data from the line) isn't that call's: answered
+	CHECK(ms.tel.phase == T3_TEL_ENDED, "still the ended call's window");
+	nsent = 0;
+	t3_csbk_t ud2 = ahoy(T3_SK_IND_UDT, false, OWN, T3_ID_PABXI);
+	rx(&ms, 1, &ud2);
+	frames(&ms, 2);
+	to_gw = 0;
+	for (int i = 0; i < nsent; i++) {
+		to_gw += sent[i].op == T3_OP_C_ACKU && sent[i].u.ack.dst == T3_ID_PABXI;
+	}
+	CHECK(to_gw >= 1, "short data from the line meanwhile: answered, %d to the gateway", to_gw);
 	t3_ms_cancel(&ms, T);
 	frames(&ms, T3_REPEAT_MS / 60 + 20);
 
@@ -4219,12 +4097,12 @@ static void test_cli_call(void)
 			// Moved past T3_CLI_CALL_MS (6.6.2.3.2.4): still the number of the call it came with, its talker known
 			frames(&ms, 200);
 			uint32_t start = ms.call.start_ms;
-			uint8_t n0 = ms.phone.n;
+			uint8_t n0 = ms.tel.n;
 			t3_csbk_t mv = grant(T3_OP_PV_GRANT, 969, 1, OWN, c[i].src);
 			rx(&ms, 1, &mv);
 			CHECK(ms.state == T3_FOLLOW && ms.call.chan.lcn == 969 && ms.call.cli && ms.call.start_ms == start &&
-				      n0 != 0 && ms.phone.n == n0,
-			      "moved: cli %d n %u, its call timer from %u", ms.call.cli, ms.phone.n, ms.call.start_ms - start);
+				      n0 != 0 && ms.tel.n == n0,
+			      "moved: cli %d n %u, its call timer from %u", ms.call.cli, ms.tel.n, ms.call.start_ms - start);
 		}
 		t3_ms_end_call(&ms, T);
 		frames(&ms, 6);

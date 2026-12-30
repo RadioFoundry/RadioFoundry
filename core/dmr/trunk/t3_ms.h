@@ -97,7 +97,6 @@
 #define T3_NRAND_NE		10	// ... an emergency request
 #define T3_N_MAINT		4	// P_MAINT bursts at the end of a call we end
 #define T3_DISCON_WAIT_MS	10000	// the longest P_MAINT waits for another party's over to end: then back quietly
-#define T3_HANG_KEPT		0xFFFFFFFFu	// hang_lost with no expiry (an odd time it never stands for)
 #define T3_REG_RETRY_MS		30000	// a refused registration, or a second unanswered in a row, is tried again after this
 #define T3_REG_TG_DELAY_MS	1000	// talkgroups changed: register with them once they stay this long
 #define T3_CLI_CALL_MS		10000	// a gateway's caller number belongs to its call granted this soon after
@@ -248,6 +247,19 @@ typedef enum {
 } t3_res_t;
 
 typedef enum { T3_AX_IDLE, T3_AX_WAIT_SLOT, T3_AX_WAIT_RESP, T3_AX_ACKED } t3_ax_state_t;
+// The telephone call (t3_ms_t.tel). Its phase: none (a call followed, or none: the number is the last call's); the
+// radio's request through the gateway out (the digits staged with it go when the gateway asks); the line paging the
+// radio (the caller's number, if it came, with it); the request ended unanswered (the gateway's late ask for its
+// digits, T3_REPEAT_MS on, isn't a call from the line)
+typedef enum { T3_TEL_NONE, T3_TEL_DIALING, T3_TEL_RINGING, T3_TEL_ENDED } t3_tel_phase_t;
+typedef struct {
+	uint8_t phase;		// t3_tel_phase_t
+	uint8_t kind;		// the Service_Kind its ask for the digits names (DIALING, ENDED)
+	uint8_t n;		// the number's digits: those dialed, or the caller's (CLI); 0 none known
+	uint8_t bcd[T3_DIAL_MAX / 2];
+	uint32_t gw;		// the gateway, aligned (t3_ms_gw_aligned)
+	uint32_t until;		// ENDED: when its late asks stop being its own
+} t3_tel_t;
 
 // The call being followed (or last followed), for the UI and the debug view
 // Words, then the channel, then bytes: no padding between them (two copies in t3_ms_t)
@@ -414,24 +426,10 @@ typedef struct {
 	// Access (CONFIG_DMR_TRUNK_TX)
 	uint32_t ring_src;		// caller of an incoming FOACSU page, or zero
 	uint32_t ring_until;
-	bool cli_ring;			// the gateway's caller number (cli) came with that page: the ring's, and its call's
 #if CONFIG_DMR_TRUNK_GW
-	uint8_t dial_kind;		// the Service_Kind of the last request to a dialing gateway, which its ask names
-	uint8_t dial_end_kind;		// dial_kind of the request that ended at dial_end_ms
-	uint8_t dial_end_gw;		// its gateway's low byte (every dialing gateway is 0xFFFExx, t3_dial_gw)
-	// The telephone call followed or last followed (call.phone): its gateway and number, the digits the radio dialed
-	// or the caller's (CLI); none known, n 0. What names its party (radio_sm find_name)
-	struct {
-		uint32_t gw;
-		uint8_t n;
-		uint8_t bcd[T3_DIAL_MAX / 2];
-	} phone;
-	uint32_t dial_end_ms;		// a request to a dialing gateway ended ungranted then (0: none): its late ask for the
-					// digits is no call from the line
-	uint32_t hang_lost;		// not 0: a telephone call hung up during a payload interrupt that found no way back.
-					// The site keeps it, so its next grant not asked for (phone.gw) is ended, until this
-					// time (|1): its call timer's end, by which the site cleared it anyway; T3_HANG_KEPT
-					// with no timer (infinity): until a new call through that gateway or from the line
+	// The telephone call: the one call through a dialing gateway (PSTN, PABX, line, dispatcher; t3_dial_gw) the radio
+	// asks for, rings with or follows, and its number. One record, one deadline (docs/spec/dmr-trunking.md 7.6)
+	t3_tel_t tel;
 #endif
 	struct {
 		t3_ax_state_t state;
@@ -466,12 +464,6 @@ typedef struct {
 		bool supl;		// supplementary user data offered (SUPED_SV), uploaded when SUPLI asks
 		bool resume;		// T3_SVC_STATUS: back to the call left for it once answered (a payload interrupt)
 		bool hang_up;		// with resume: the call ended meanwhile (t3_ms_end_call), so ended once back
-#if CONFIG_DMR_TRUNK_GW
-		// A call through a dialing gateway: the digits it was asked with (cfg.dial then), uploaded when the
-		// gateway asks; what is staged meanwhile is the next call's
-		uint8_t dial_n;
-		uint8_t dial[T3_DIAL_MAX / 2];
-#endif
 	} ax;
 	// The last status heard for the radio, from a C_AHOY to it or to a talkgroup it listens to (6.6.6)
 	struct {

@@ -533,28 +533,23 @@ static void supl_sender(t3_ms_t *ms, uint32_t now, uint32_t src, uint32_t dst, b
 }
 
 #if CONFIG_DMR_TRUNK_GW
-// A telephone call's number (ms->phone), once followed: granted back as it stands or moved, the one it had; asked for
-// by the radio (its grant from either party), its digits; from the line, the caller's number that came with it, if any
-static void phone_number(t3_ms_t *ms, bool keep)
+static bool tel_is(const t3_ms_t *ms, t3_tel_phase_t phase, uint32_t gw)
+{
+	return ms->tel.phase == phase && t3_ms_gw_aligned(gw) == ms->tel.gw;
+}
+
+// A telephone call followed: asked for through its gateway (dialed, or the ring answered), or moved, the record's
+// number is the call's; otherwise (a call from the line with no ring) the caller's number that came with it, if any
+static void tel_follow(t3_ms_t *ms, bool moved)
 {
 	const t3_call_t *c = &ms->call;
-	if (!c->phone) {
-		return;
-	}
 	uint32_t gw = t3_is_phone_gw(c->src) ? c->src : c->dst;
-	if (keep && t3_ms_same_party(ms->phone.gw, gw)) {
-		return;
+	if (!moved && !tel_is(ms, T3_TEL_DIALING, gw) && !tel_is(ms, T3_TEL_RINGING, gw)) {
+		ms->tel.gw = t3_ms_gw_aligned(gw);
+		ms->tel.n = c->cli && ms->cli.n <= T3_DIAL_MAX ? ms->cli.n : 0u;
+		memcpy(ms->tel.bcd, ms->cli.bcd, sizeof ms->tel.bcd);
 	}
-	ms->phone.gw = gw;
-	ms->phone.n = 0;
-	if (ms->ax.state != T3_AX_IDLE && !ms->ax.answering && ms->ax.dial_n != 0 &&
-	    t3_ms_same_party(ms->ax.dst, gw)) {
-		ms->phone.n = ms->ax.dial_n;
-		memcpy(ms->phone.bcd, ms->ax.dial, sizeof ms->phone.bcd);
-	} else if (c->cli && ms->cli.n <= T3_DIAL_MAX) {
-		ms->phone.n = ms->cli.n;
-		memcpy(ms->phone.bcd, ms->cli.bcd, sizeof ms->phone.bcd);
-	}
+	ms->tel.phase = T3_TEL_NONE;
 }
 #endif
 
@@ -583,8 +578,7 @@ static bool follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 		       (ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) &&
 			t3_ms_same_party(ms->cli.gw, g->src) &&
 			ms->cli.dst == g->dst && ms->cli.group == group) ||
-		       (ms->ax.state != T3_AX_IDLE && ms->ax.answering && t3_ms_same_party(ms->ax.dst, g->src) && ms->cli_ring &&
-			t3_ms_same_party(ms->cli.gw, g->src));	// a ring answered: the number that came with its page
+		       (tel_is(ms, T3_TEL_RINGING, g->src) && ms->tel.n != 0);	// a ring answered: its page's number
 #endif
 	ms->call.data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
 			p->op == T3_OP_TD_GRANT_MI;
@@ -677,20 +671,9 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	}
 	ms->ring_src = 0;
 #if CONFIG_DMR_TRUNK_GW
-	// Granted back: the telephone call the radio left last, lately (the site keeps one until hung up); an older
-	// number is no longer the call's
-	const bool back = answered && !ms->ax.answering && ms->cleared_ms != 0 && ms->cleared.phone &&
-			  !since(now, ms->cleared_ms, T3_CALL_MAX_MS);
 	const bool moved = follow(ms, now, p, &c, group);
-	// The telephone call hung up during a payload interrupt the radio couldn't come back from, granted again: its
-	// disconnect now. Another call's grant leaves it for later
-	const t3_call_t *fc = &ms->call;
-	const bool hung = ms->hang_lost != 0 && fc->phone && !answered &&
-			  t3_ms_same_party(t3_is_phone_gw(fc->src) ? fc->src : fc->dst, ms->phone.gw);
-	phone_number(ms, back || moved);
-	if (hung) {
-		ms->hang_lost = 0;
-		t3_ms_end_call(ms, now);
+	if (ms->call.phone) {
+		tel_follow(ms, moved);
 	}
 #else
 	(void)follow(ms, now, p, &c, group);
@@ -882,6 +865,7 @@ static void resume_call(t3_ms_t *ms, uint32_t now)
 	tune(ms, now, &ms->call.chan, ms->call.slot, true);
 }
 
+#if CONFIG_DMR_TRUNK_GW
 // The Service_Kind a dialing gateway names when it asks for a request's digits (tables 6.41, 6.54); none: 0xFF, not
 // a Service_Kind (0 is IND_VOICE's)
 static uint8_t ask_kind(t3_svc_t svc)
@@ -889,16 +873,17 @@ static uint8_t ask_kind(t3_svc_t svc)
 	return svc == T3_SVC_IND_VOICE ? T3_SK_IND_VOICE : svc == T3_SVC_SDATA ? T3_SK_IND_UDT :
 	       svc == T3_SVC_PDATA ? T3_SK_IND_DATA : 0xFFu;
 }
+#endif
 
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 {
 	t3_svc_t svc = ms->ax.svc;
 #if CONFIG_DMR_TRUNK_GW
-	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && !ms->ax.rejecting && r != T3_RES_GRANTED &&
-	    (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA || svc == T3_SVC_CANCEL)) {
-		ms->dial_end_ms = now | 1u;
-		ms->dial_end_kind = ms->dial_kind;
-		ms->dial_end_gw = (uint8_t)t3_ms_gw_aligned(ms->ax.dst);
+	if (ms->tel.phase == T3_TEL_DIALING) {
+		// Granted: the call (tel_follow) or the data went. Ended otherwise (cancelled, refused, timed out, the short
+		// data sent): the gateway's ask for its digits may still come, T3_REPEAT_MS on
+		ms->tel.phase = r == T3_RES_GRANTED ? T3_TEL_NONE : T3_TEL_ENDED;
+		ms->tel.until = now + T3_REPEAT_MS;
 	}
 #endif
 	ms->ax.state = T3_AX_IDLE;
@@ -916,14 +901,6 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 				t3_ms_end_call(ms, now);
 			}
 		}
-#if CONFIG_DMR_TRUNK_GW
-		else if (hang_up && ms->cleared.phone) {
-			// The site keeps a telephone call: ended when it grants it again (on_grant), until its timer ends it there.
-			// With no timer (infinity) only a new call ends it
-			ms->hang_lost = ms->cleared.limit_ms == 0 ? T3_HANG_KEPT :
-					((ms->cleared.start_ms + ms->cleared.limit_ms) | 1u) & ~2u;
-		}
-#endif
 	}
 	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
 	if (svc == T3_SVC_REGISTER) {
@@ -994,19 +971,16 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 		ms->ax.retry_ms = 0;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	// A call through a dialing gateway is asked with the digits staged now: staged later, they are the next call's
-	ms->ax.dial_n = 0;
-	if (t3_dial_gw(dst) && (svc == T3_SVC_IND_VOICE || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA) &&
-	    ms->cfg->dial != NULL && ms->cfg->dial_n <= T3_DIAL_MAX) {
-		ms->ax.dial_n = ms->cfg->dial_n;
-		memcpy(ms->ax.dial, ms->cfg->dial, sizeof ms->ax.dial);
-	}
-	if (t3_dial_gw(dst) && svc != T3_SVC_CANCEL) {
-		ms->dial_kind = ask_kind(svc);	// a cancel keeps the kind of the request it cancels
-	}
-	if ((is_voice(svc) || svc == T3_SVC_SDATA || svc == T3_SVC_PDATA) && t3_dial_gw(dst) &&
-	    t3_ms_same_party(dst, ms->phone.gw)) {
-		ms->hang_lost = 0;	// a call of the user's through that gateway: what it grants next may be it
+	// A call through a dialing gateway is asked with the digits staged now: staged later, they are the next call's. A
+	// cancel leaves the record as it is: the request it cancels
+	if (t3_dial_gw(dst) && ask_kind(svc) != 0xFFu) {
+		ms->tel.phase = T3_TEL_DIALING;
+		ms->tel.kind = ask_kind(svc);
+		ms->tel.gw = t3_ms_gw_aligned(dst);
+		ms->tel.n = ms->cfg->dial != NULL && ms->cfg->dial_n <= T3_DIAL_MAX ? ms->cfg->dial_n : 0u;
+		if (ms->tel.n != 0) {
+			memcpy(ms->tel.bcd, ms->cfg->dial, sizeof ms->tel.bcd);
+		}
 	}
 #endif
 }
@@ -1152,7 +1126,8 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 #if CONFIG_DMR_TRUNK_GW
 	if (t3_dial_gw(ms->ax.dst) && !ms->ax.answering && !ms->ax.rejecting) {
 		// Our call through it, not an answer to a call from the line
-		q->proxy = ms->ax.dial_n > 20u;	// one appended block holds 20 digits, two 44 (6.6.2.1.2)
+		// One appended block holds 20 digits, two 44 (6.6.2.1.2); a cancel carries none
+		q->proxy = ms->ax.svc != T3_SVC_CANCEL && ms->tel.phase == T3_TEL_DIALING && ms->tel.n > 20u;
 	}
 #endif
 	if (ms->ax.supl) {
@@ -1500,50 +1475,30 @@ uint8_t t3_dial_pack(const char *digits, uint8_t bcd[T3_DIAL_MAX / 2])
 // gateway): a UDT with SF 1, BCD (B.3.3), to the gateway, in the inbound slots that follow
 static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h)
 {
+	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst)) {
+		return false;
+	}
 #if !CONFIG_DMR_TRUNK_GW
-	// Without telephone calls nothing from a dialing gateway is the radio's: unanswered, a call from the line too
-	if (t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst)) {
-		return true;
-	}
-#endif
-#if CONFIG_DMR_TRUNK_GW
-	// A new call from the line: the call hung up is over, and its grant is this one's. Not the late ask for an ended
-	// request's digits (below), which says nothing of that call
-	if (t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && ms->ax.state == T3_AX_IDLE &&
-	    !(ms->dial_end_ms != 0 && !h->kind_flag && h->kind == ms->dial_end_kind &&
-	      (uint8_t)t3_ms_gw_aligned(h->src) == ms->dial_end_gw)) {
-		ms->hang_lost = 0;
-	}
-#endif
+	(void)now, (void)slot;
+	return true;	// without telephone calls nothing from a dialing gateway is the radio's: a call from the line too
+#else
 	// The ask names the call's service with Service_Kind_Flag 0 (tables 6.41, 6.54); a page (flag 1: a call from
-	// the line), a cancel or another service from the gateway isn't one
-	if (h->kind_flag || (h->kind != T3_SK_IND_VOICE && h->kind != T3_SK_IND_UDT && h->kind != T3_SK_IND_DATA)) {
+	// the line), a cancel or another service from the gateway is the line's
+	if (h->kind_flag || h->kind != ms->tel.kind || t3_ms_gw_aligned(h->src) != ms->tel.gw) {
 		return false;
 	}
-#if CONFIG_DMR_TRUNK_GW
-	// Its ask for our call's digits after that call ended (cancelled, timed out): late, not a call from the line, and
-	// nothing more to answer; also while that call is being cancelled, and while the next request isn't sent yet (an
-	// ask then can't be for it). dial_end_ms is cleared once T3_REPEAT_MS on. That call's own service only: another
-	// (a voice call from the line after a cancelled text) is the line's
-	bool unsent = ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries == 0;
-	bool late = (ms->dial_end_ms != 0 && (ms->ax.state == T3_AX_IDLE || unsent) && h->kind == ms->dial_end_kind &&
-		     (uint8_t)t3_ms_gw_aligned(h->src) == ms->dial_end_gw) ||
-		    (ms->ax.state != T3_AX_IDLE && ms->ax.svc == T3_SVC_CANCEL && h->kind == ms->dial_kind &&
-		     t3_ms_same_party(ms->ax.dst, h->src));
-	if (late && t3_dial_gw(h->src) && !h->group && is_me(ms, h->dst) && !ms->ax.answering) {
-		return true;
+	if (ms->tel.phase == T3_TEL_ENDED) {
+		return true;	// late, for a request that ended unanswered: nothing more to answer, no call from the line
 	}
-#endif
-	// Only while our own call to that gateway waits: otherwise a C_AHOY from it is a call from the line (its
-	// availability check, answered below), never to be swallowed here
-	if (!t3_dial_gw(h->src) || h->group || !is_me(ms, h->dst) || !t3_ms_same_party(ms->ax.dst, h->src) ||
-	    ms->ax.answering || ms->ax.rejecting || h->kind != ask_kind(ms->ax.svc) ||
-	    (ms->ax.state != T3_AX_WAIT_RESP && ms->ax.state != T3_AX_ACKED &&
-	     !(ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries > 0))) {	// a try the TSCC may have, waiting for the next
-		return false;
+	if (ms->tel.phase != T3_TEL_DIALING) {
+		return false;	// no request of ours: the line's availability check, answered as a call
 	}
-#if CONFIG_DMR_TRUNK_GW
-	if (!may_send(ms) || ms->ax.dial_n == 0) {
+	// The digits, once the request went out (a try the TSCC may have, waiting for the next). Before, or while it is
+	// cancelled, the ask can't be this request's: unanswered
+	bool out = ms->ax.svc != T3_SVC_CANCEL &&
+		   (ms->ax.state == T3_AX_WAIT_RESP || ms->ax.state == T3_AX_ACKED ||
+		    (ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.tries > 0));
+	if (!out || !may_send(ms) || ms->tel.n == 0) {
 		return true;
 	}
 	t3_udt_t u;
@@ -1552,12 +1507,10 @@ static bool on_dial_ask(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t
 	u.sf = true;
 	u.dst = h->src;
 	// Pad Nibble: the 1111b nibbles after the digits (table B.3), an odd count's last one among them
-	queue_udt(ms, now, slot, &u, ms->ax.dial, (uint8_t)((ms->ax.dial_n + 1u) / 2u), 0xFFu, true,
-		  (uint8_t)(ms->ax.dial_n & 1u ? 4u : 0u), true);
-#else
-	(void)now, (void)slot;
-#endif
+	queue_udt(ms, now, slot, &u, ms->tel.bcd, (uint8_t)((ms->tel.n + 1u) / 2u), 0xFFu, true,
+		  (uint8_t)(ms->tel.n & 1u ? 4u : 0u), true);
 	return true;
+#endif
 }
 
 // The caller's number from a gateway (CLI, table 6.33): a UDT download with SF 1, BCD, from PSTNI or PABXI (or another
@@ -1580,16 +1533,17 @@ static bool cli_heard(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_udt_t *h
 	uint8_t room = (uint8_t)((h->blocks * T3_UDT_BLOCK - 2u) * 2u);
 	uint8_t n = h->pad < room ? (uint8_t)(room - h->pad) : 0u;
 	n = n < T3_DIAL_MAX ? n : (uint8_t)T3_DIAL_MAX;
-	// Another number from the gateway ringing the radio: a new call (the last one's cancel missed), which rings anew
-	if (h->format == T3_UDTF_BCD && to_me && ms->ring_src != 0 && ms->cli_ring &&
-	    t3_ms_same_party(ms->ring_src, h->src) &&
-	    (ms->cli.n != n || memcmp(ms->cli.bcd, &ms->udt_rx.blk[0][0], (n + 1u) / 2u) != 0)) {
+	// Another number to the radio from the gateway ringing it with one: a new call (the last one's cancel missed),
+	// which rings anew with its own
+	bool ringing = ms->tel.phase == T3_TEL_RINGING && ms->tel.n != 0;
+	if (h->format == T3_UDTF_BCD && to_me && ringing && ms->ring_src != 0 && tel_is(ms, T3_TEL_RINGING, h->src) &&
+	    (ms->tel.n != n || memcmp(ms->tel.bcd, &ms->udt_rx.blk[0][0], (n + 1u) / 2u) != 0)) {
 		ms->ring_src = 0;
-		ms->cli_ring = false;
+		ms->tel.phase = T3_TEL_NONE;
+		ringing = false;
 	}
-	// The number of a call followed or ringing stays its own: a later one (another call's) isn't kept meanwhile
-	bool held = (ms->state == T3_FOLLOW && ms->call.cli) ||
-		    (ms->cli_ring && (ms->ring_src != 0 || (ms->ax.state != T3_AX_IDLE && ms->ax.answering)));
+	// The number of a call followed or ringing (answered too) stays its own: a later one isn't kept meanwhile
+	bool held = (ms->state == T3_FOLLOW && ms->call.cli) || ringing;
 	if (h->format == T3_UDTF_BCD && !held) {
 		bool repeat = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_REPEAT_MS) &&
 			      t3_ms_same_party(ms->cli.gw, h->src) &&
@@ -1976,13 +1930,18 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 			   (ms->ring_src != 0 && !t3_ms_same_party(ms->ring_src, h->src))) {
 			reason = T3_RC_EQUIP_BUSY;
 		} else {
-			if (ms->ring_src == 0) {
 #if CONFIG_DMR_TRUNK_GW
-				// A caller's number just before the first page (figure 6.45) is this call's, however long it rings
-				ms->cli_ring = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) &&
-					       t3_ms_same_party(ms->cli.gw, h->src) && !ms->cli.group && is_me(ms, ms->cli.dst);
-#endif
+			if (ms->ring_src == 0 && t3_dial_gw(h->src)) {
+				// The line rings: a caller's number just before the first page (figure 6.45) is this call's,
+				// however long it rings
+				bool cli = ms->cli.ms != 0 && !since(now, ms->cli.ms, T3_CLI_CALL_MS) &&
+					   t3_ms_same_party(ms->cli.gw, h->src) && !ms->cli.group && is_me(ms, ms->cli.dst);
+				ms->tel.phase = T3_TEL_RINGING;
+				ms->tel.gw = t3_ms_gw_aligned(h->src);
+				ms->tel.n = cli && ms->cli.n <= T3_DIAL_MAX ? ms->cli.n : 0u;
+				memcpy(ms->tel.bcd, ms->cli.bcd, sizeof ms->tel.bcd);
 			}
+#endif
 			ms->ring_src = h->src;
 			ms->ring_until = now + T3_ANSWER_CALL_MS;
 			reason = T3_RC_MS_ALERTING;
@@ -3092,11 +3051,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		ms->ring_src = 0;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	if (ms->dial_end_ms != 0 && since(now, ms->dial_end_ms & ~1u, T3_REPEAT_MS)) {
-		ms->dial_end_ms = 0;	// no late ask after this: a stale stamp would read as recent once the clock wraps
-	}
-	if (ms->hang_lost != 0 && ms->hang_lost != T3_HANG_KEPT && !before(now, ms->hang_lost)) {
-		ms->hang_lost = 0;	// the site's timer cleared the call hung up: a later grant from its gateway is a new call
+	// The telephone call's phase ends: an ended request's late asks are over; a ring stopped (cancelled, rung out, its
+	// answer failed)
+	if ((ms->tel.phase == T3_TEL_ENDED && !before(now, ms->tel.until)) ||
+	    (ms->tel.phase == T3_TEL_RINGING && ms->ring_src == 0 && !(ms->ax.state != T3_AX_IDLE && ms->ax.answering))) {
+		ms->tel.phase = T3_TEL_NONE;
 	}
 #endif
 	switch (ms->state) {
@@ -3277,13 +3236,11 @@ static bool respond_call(t3_ms_t *ms, uint32_t now, bool reject)
 		return false;
 	}
 #if CONFIG_DMR_TRUNK_GW
-	uint8_t kind = ms->dial_kind;
+	t3_tel_t ring = ms->tel;
 #endif
 	start_access(ms, now, T3_SVC_IND_VOICE, ms->ring_src, false);
 #if CONFIG_DMR_TRUNK_GW
-	// An answer to the line isn't a call the radio dialed: no digits, and the kind its ask names stays the last call's
-	ms->dial_kind = kind;
-	ms->ax.dial_n = 0;
+	ms->tel = ring;		// an answer to the line isn't a call the radio dials: the ring's record, its number
 #endif
 	ms->ring_src = 0;
 	ms->ax.answering = !reject;

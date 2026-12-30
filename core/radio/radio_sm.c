@@ -2025,17 +2025,15 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	}
 #if CONFIG_DMR_TRUNK_GW
 	// A gateway the radio dials through is named by a number. A telephone gateway as the party of a telephone call
-	// (the call followed last; Last heard), and as the target during one, by that call's (t3_ms_t.phone: the digits
+	// (the call followed last; Last heard), and as the target during one, by that call's (t3_ms_t.tel: the digits
 	// dialed, or the caller's; a talkgroup call from the line has its own caller's number, shown by the UI); the talk
 	// target while the radio's request to it is out by the digits it dials, otherwise by the digits PTT would dial.
 	// No number known: its contact, if any (else the UI shows the line)
 	bool call = t3_is_phone_gw(id) && t3m.call.phone && (heard || t3m.state == T3_FOLLOW);
-	bool asking = t3m.ax.state != T3_AX_IDLE && !t3m.ax.answering && t3_dial_gw(t3m.ax.dst) &&
-		      t3_ms_same_party(t3m.ax.dst, id);
+	bool asking = t3m.tel.phase == T3_TEL_DIALING && t3m.tel.gw == t3_ms_gw_aligned(id);
 	if (!group && sm->t3_on && t3_dial_gw(id) && (call || !heard)) {
-		const uint8_t *bcd = call ? t3m.phone.bcd : asking ? t3m.ax.dial : t3s.dial;
-		uint8_t nd = call ? (t3_ms_same_party(t3m.phone.gw, id) ? t3m.phone.n : 0u)
-			   : asking ? t3m.ax.dial_n : t3s.cfg.dial_n;
+		const uint8_t *bcd = call || asking ? t3m.tel.bcd : t3s.dial;
+		uint8_t nd = call ? (t3m.tel.gw == t3_ms_gw_aligned(id) ? t3m.tel.n : 0u) : asking ? t3m.tel.n : t3s.cfg.dial_n;
 		if (nd != 0) {
 			t3_bcd_text(bcd, nd < CODEPLUG_NAME_LEN ? nd : (uint8_t)CODEPLUG_NAME_LEN, out);
 			return;
@@ -4374,7 +4372,7 @@ static void t3_publish(radio_sm_t *sm)
 	v->cli_gw = m->cli.gw;
 	// The number belongs to the call followed (not one that ended), or to the gateway's call ringing now
 	v->call_cli = (m->state == T3_FOLLOW && m->call.cli) ||
-		      (m->ring_src != 0 && t3_ms_same_party(m->ring_src, m->cli.gw) && m->cli_ring);
+		      (m->ring_src != 0 && m->tel.phase == T3_TEL_RINGING && m->tel.n != 0);
 	v->cli_dst = m->cli.dst;
 	v->cli_group = m->cli.group;
 	v->cli_n = m->cli.n;
@@ -4448,7 +4446,7 @@ static uint8_t t3_stun_word(uint8_t sys, uint8_t model, uint16_t net)
 #if CONFIG_DMR_TRUNK_GW
 // RREQ_T3_DIAL: the 16 BCD nibbles radio_req_t3_dial packs, into the system in use (the engine reads cfg.dial when
 // the gateway asks); a new start copies the staged system's digits again. A request out keeps the digits it was asked
-// with (t3_ms_t.ax.dial)
+// with (t3_ms_t.tel)
 static void t3_dial(int32_t a, uint32_t b)
 {
 	uint32_t w[2] = { (uint32_t)a, b };
