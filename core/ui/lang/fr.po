@@ -1323,6 +1323,11 @@ msgid "OK change  Back"
 msgstr "OK modif  Retour"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_SEARCH_AGAIN"
+msgid "Search again"
+msgstr "Nouvelle recherche"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_VALUE_CONNECTED"
 msgid "Connected"
 msgstr "Connecté"
@@ -1334,8 +1339,8 @@ msgstr "Recherche. Mettez l'appareil en mode association."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_NONE_FOUND"
-msgid "No devices found. OK searches again."
-msgstr "Aucun appareil trouvé. OK relance la recherche."
+msgid "No devices found."
+msgstr "Aucun appareil trouvé."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_TOAST_CONNECTING"

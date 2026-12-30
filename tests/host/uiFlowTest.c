@@ -1175,8 +1175,13 @@ static const flow_t flows[] = {
 	// Bluetooth (Settings > Connections, the row above Data services): the page, a search, the paired list, a device
 	{ "S Bluetooth opens", "bt:on", "ok 7 6 up up ok", "screen=bluetooth shows=Pair_a_device shows=Paired_devices", 6,
 	  false },
-	{ "S Bluetooth search lists devices", "bt:on ok 7 6 up up ok", "down ok", "screen=bluetooth-found shows=Car_kit", 2,
-	  false },
+	{ "S Bluetooth search lists devices", "bt:on ok 7 6 up up ok", "down ok",
+	  "screen=bluetooth-found shows=Car_kit shows=Search_again", 2, false },
+	// A search that found nothing: OK on Search again searches again (the list's OK never reaches an empty list)
+	{ "S Bluetooth search found nothing", "bt:empty ok 7 6 up up ok", "down ok",
+	  "screen=bluetooth-found shows=No_devices_found. shows=Search_again hides=Car_kit", 2, false },
+	{ "S Bluetooth search again", "bt:empty ok 7 6 up up ok down ok", "ok",
+	  "screen=bluetooth-found shows=Car_kit hides=Nothing_to_open", 1, false },
 	{ "S Bluetooth paired list", "bt:on ok 7 6 up up ok", "down down down ok",
 	  "screen=bluetooth-paired shows=Headset_H5", 4, false },
 	{ "S Bluetooth device actions", "bt:on ok 7 6 up up ok down down down ok", "ok",

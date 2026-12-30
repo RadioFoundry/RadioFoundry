@@ -301,11 +301,26 @@ const ui_scr_def_t ui_bt_screen = {
 
 // ======================= Pair a device: what the search found =======================
 
-static uint16_t found_count(void) { return list_count(bt_found); }
+static uint16_t found_n(void) { return list_count(bt_found); }
+
+static bool searching(void)
+{
+	hal_bt_status_t st;
+	bt_status(&st);
+	return st.scanning;
+}
+
+// The devices found, then once the search has ended a row that searches again: the list's OK never reaches an
+// empty list's select
+static uint16_t found_count(void) { return (uint16_t)(found_n() + (searching() ? 0u : 1u)); }
 
 static void found_item(uint16_t i, ui_item_t *it)
 {
 	hal_bt_peer_t p;
+	if (i >= found_n()) {
+		str_copy(it->label, sizeof it->label, TR(BT_ROW_SEARCH_AGAIN, "Search again"));
+		return;
+	}
 	if (bt_found(&p, (uint8_t)i, 1) == 0)
 		return;
 	peer_label(&p, it->label, sizeof it->label);
@@ -315,18 +330,16 @@ static void found_item(uint16_t i, ui_item_t *it)
 
 static const char *found_body(void)
 {
-	hal_bt_status_t st;
-	bt_status(&st);
-	if (st.scanning)
+	if (searching())
 		return TR(BT_BODY_SEARCHING, "Searching. Put the device in pairing mode.");
-	return found_count() == 0 ? TR(BT_BODY_NONE_FOUND, "No devices found. OK searches again.") : NULL;
+	return found_n() == 0 ? TR(BT_BODY_NONE_FOUND, "No devices found.") : NULL;
 }
 
 static void found_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	hal_bt_peer_t p;
-	if (found_count() == 0) {
+	if (i >= found_n()) {
 		if (!bt_scan(false))
 			ui_toast(TR(TOAST_BUSY_TRY_AGAIN, "Busy: try again"));
 		return;
