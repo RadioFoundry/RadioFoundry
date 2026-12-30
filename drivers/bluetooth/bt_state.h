@@ -28,6 +28,9 @@
 // A payload with no byte for this long is dropped and the parser reads lines again: a module may pass on only part of
 // what a peer wrote, and the rest of a length that never completes would swallow the module's next lines
 #define BT_STALL_MS		100u
+// A skip ends sooner: the module sends each write it passes on in one burst, and a host writes every 40 ms or more,
+// so a skip that waited BT_STALL_MS would never end under a steady transfer (bluetooth.md 6)
+#define BT_SKIP_QUIET_MS	20u
 #define BT_LINKED_MAX		2u	// linked devices kept: a PTT button and one other (a data link has no entry)
 #define BT_OFF_LIST_MAX		2u	// classic links past the list kept by address
 #define BT_SCAN_MAX		4u	// devices a scan keeps, the strongest (a screen's rows; each costs 29 bytes of RAM)
@@ -35,7 +38,7 @@
 
 // bt_t.in: lines; a command set numbers its own other inputs (payloads, frames) from 1
 #define BT_IN_LINE		0u
-// Bytes dropped until none came for BT_STALL_MS: where the payload under way ends isn't known, and what a peer wrote
+// Bytes dropped until none came for BT_SKIP_QUIET_MS: where the payload under way ends isn't known, and what a peer wrote
 // must never be read as the module's lines
 #define BT_IN_SKIP		0xFFu
 
@@ -561,7 +564,7 @@ static inline bool bt_stalled(bt_t *b, uint32_t now, uint32_t ms)
 // A payload or frame stalled BT_STALL_MS is dropped
 static inline void bt_stall(bt_t *b, uint32_t now)
 {
-	if (bt_stalled(b, now, BT_STALL_MS)) {
+	if (bt_stalled(b, now, b->in == BT_IN_SKIP ? BT_SKIP_QUIET_MS : BT_STALL_MS)) {
 		if (b->in == BT_IN_SKIP) {	// a skip was counted, and its PTT let go, as it began
 			b->n = 0;
 			b->in = BT_IN_LINE;

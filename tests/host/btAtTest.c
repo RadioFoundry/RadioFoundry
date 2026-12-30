@@ -216,6 +216,30 @@ static void stream_byte(uint8_t c)
 	}
 }
 
+// One error in a steady transfer (a host's writes 40 ms apart, polled every 10 ms) costs that write, not the session
+static void test_skip_steady(void)
+{
+	bt_t b;
+	test_init(&b);
+	b.data_byte = stream_byte;
+	nstream = 0;
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	allow_all(&b);
+	uint32_t now = 1000;
+	for (int w = 0; w < 6; w++) {
+		feed(&b, "+DATA:00,4\r\nab");
+		if (w == 1) {
+			bt_at_error(&at, &b);	// a framing error in the second write
+		}
+		feed(&b, "cd");
+		for (int p = 0; p < 4; p++) {
+			bt_stall(&b, now);
+			now += 10;
+		}
+	}
+	CHECK(nstream == 5 * 4 + 2 && b.in == BT_IN_LINE);	// the damaged write's bytes before the error, then 5 whole
+}
+
 // A byte stream through the tunnels (a serial link carrying the debug link): every payload byte, binary too, in order,
 // nothing of the lines around them; the answer goes back in the tunnel the last payload came in
 static void test_stream(void)
@@ -781,7 +805,8 @@ static void test_payload_not_lines(void)
 			feed(&b, k == 2 ? "DATA:00,090\r\n" : ",090\r\n");
 			feed_n(&b, (const uint8_t *)w2, 90);
 		}
-		CHECK(b.links == 0 && !b.fob_ptt && b.in == BT_IN_SKIP);
+		// (a skip ends in the quiet between two writes: the second, cut short by none, is a payload)
+		CHECK(b.links == 0 && !b.fob_ptt && b.in == (k == 0 ? BT_IN_LINE : BT_IN_SKIP));
 		quiet_line(&b);
 		feed(&b, "+CONN=0011223344AA,PTT\r\n");
 		CHECK(b.links == 1);	// read as lines again
@@ -1452,6 +1477,7 @@ int main(void)
 	test_mic_is_not();
 	test_mic_is();
 	test_data_uses_unknown();
+	test_skip_steady();
 	test_stream();
 	test_session_steps();
 	test_presence();

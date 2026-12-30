@@ -243,7 +243,8 @@ gives up on the rest. Over an AT+ module the reply goes in the tunnel the last p
 
 **What a device writes is never read as the module's lines.** The parser follows a payload by its count. When the count
 can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header), it drops bytes until the
-line was quiet for 100 ms. A payload that gets no byte for 100 ms is dropped too. Dropped bytes may have held a
+line was quiet for 20 ms: the module passes each write on in one burst, and a host writes every 40 ms or more, so one
+error costs one write, not the session. A payload that gets no byte for 100 ms is dropped too. Dropped bytes may have held a
 release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
 would key again.
 
