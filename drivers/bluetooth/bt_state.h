@@ -82,7 +82,7 @@ typedef struct {
 	bool audio : 1;			// the module's audio link is open
 	bool mic_end : 1;		// a speaker mic's payload just ended (the raw log's hex line)
 	bool mic_open : 1;		// a speaker mic opened its link before it might: kept, it may ask only once
-	bool mic_held : 1;		// the speaker mic held PTT at the last poll (bt_spkmic_tick)
+	bool mic_held : 1;		// the speaker mic held PTT at the last poll (its PTT line, or bt_spkmic_tick)
 	bool skip_done : 1;		// a skip ended: the bytes dropped may have held a link's start or end (bt_skip_end)
 	uint8_t data_kind;		// the data link's device by its first payloads (hal_bt_kind_t), OTHER unknown
 	uint8_t data_uses;		// what the data link's named device may do (HAL_BT_USE_*, bt_allow)
@@ -246,7 +246,7 @@ static inline bool bt_allow(bt_t *b, const uint8_t addr[6], uint8_t uses)
 }
 
 // A device linked that the core hasn't judged yet: its rights come at the core's next policy run. Till then the
-// classic tunnel may do nothing new, but a PTT held before stays (bt_spkmic_tick), so a headset coming back into range
+// classic tunnel may do nothing new, but a PTT held before stays (bt_spkmic_tick, bt_dev_poll), so a headset coming back into range
 // doesn't cut a transmission
 static inline bool bt_link_pending(const bt_t *b)
 {
@@ -496,7 +496,9 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {
 		b->data_kind = HAL_BT_KIND_MIC;	// a speaker mic opens its link with id 1 and its text
-		bt_mic_is(b);
+		if (!bt_data_writer(b)) {
+			bt_mic_is(b);	// else the text may be another device's, which the mic's PTT would go to for good
+		}
 		b->mic_open = (bt_classic_uses(b) & HAL_BT_USE_PTT) == 0u;	// its own rights, once it is the mic
 		return;
 	}
@@ -622,7 +624,8 @@ static inline void bt_skip_end(bt_t *b)
 // it. Timed by the poll alone, the skip would end up to a poll period late, after the next write had begun
 static inline void bt_skip_quiet(bt_t *b, uint32_t t)
 {
-	if (b->in == BT_IN_SKIP && t - b->stall_ms >= BT_SKIP_QUIET_MS) {
+	// Signed: a poll's time, read before its lock, may be older than a byte the interrupt stamped since
+	if (b->in == BT_IN_SKIP && (int32_t)(t - b->stall_ms) >= (int32_t)BT_SKIP_QUIET_MS) {
 		bt_skip_end(b);
 	}
 }

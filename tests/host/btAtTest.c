@@ -60,9 +60,10 @@ static void tunnel(bt_t *b, const char *payload)
 	feed(b, payload);
 }
 
-// No byte for BT_STALL_MS
+// No byte for BT_STALL_MS (the last one at 5000, as the device layer stamps a skip's bytes)
 static void quiet_line(bt_t *b)
 {
+	bt_skip_mark(b, 5000);
 	bt_stall(b, 5000);
 	bt_stall(b, 5000 + BT_STALL_MS);
 	CHECK(b->in == BT_IN_LINE);
@@ -238,6 +239,13 @@ static void test_skip_steady(void)
 		}
 	}
 	CHECK(nstream == 5 * 4 + 2 && b.in == BT_IN_LINE);	// the damaged write's bytes before the error, then 5 whole
+	// A poll whose time was read before a byte the interrupt stamped later: no quiet, the skip goes on
+	bt_skip(&b);
+	bt_skip_mark(&b, 2003);
+	bt_stall(&b, 2000);
+	CHECK(b.in == BT_IN_SKIP);
+	bt_stall(&b, 2003 + BT_SKIP_QUIET_MS);
+	CHECK(b.in == BT_IN_LINE);
 }
 
 // A byte stream through the tunnels (a serial link carrying the debug link): every payload byte, binary too, in order,
@@ -518,8 +526,11 @@ static void test_links(void)
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
 	CHECK(b.links == 0);
 	test_init(&b);
-	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n+CONN:2E955A00ABCD,SPP\r\n");
+	// Its own +CONN ends that entry at once: the host is the data link alone; another host device stays
+	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
 	CHECK(b.links == 2);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A && b.data_link && !bt_addr_zero(b.data_addr));
 	feed(&b, "+CONN:000000000000,SPP\r\n");
 	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A);
 }
@@ -938,7 +949,7 @@ static void test_tunnel_owner(void)
 	CHECK(b.mic_open);
 	// A mic that links after a Low Energy host is the mic: its own rights, not the host's
 	test_init(&b);
-	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+DATA:00,2\r\nhi");
 	bt_allow(&b, A, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
 	bt_allow(&b, L, HAL_BT_USE_AUDIO);
@@ -1570,6 +1581,12 @@ static void test_mic_is(void)
 	feed_n(&b, f, sizeof(f) - 1u);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
 	CHECK(b.links == 3 && b.linked[2].kind == HAL_BT_KIND_OTHER);
+	// The opening written by a classic host: the one unknown device linked isn't made the mic
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN:3C8DB2101B00,AG\r\n");
+	allow_all(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
 	// or with a classic host up: its payloads come in the same tunnel
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");

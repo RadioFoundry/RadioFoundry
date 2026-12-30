@@ -427,6 +427,36 @@ static void test_at_skip_late_poll(void)
 	CHECK(bt_dev_hal.stream->read(got, sizeof(got)) == 6u && memcmp(got, "abefgh", 6) == 0);
 }
 
+// The same for a mic that sends its PTT as a line (+PTT=P): held through a new link's wait, let go at a refusal, and
+// rights given later key nothing until the next press
+static void test_at_mic_text_ptt_through_new_link(void)
+{
+	static const uint8_t X[] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
+	at_on();
+	feed("+CONN:3C8DB2101B00,AG\r\n+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n");	// the mic, by its opening
+	run(200);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	run(50);
+	feed("+ADATA:01,8\r\n+PTT=P\r\n");
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	feed("+CONN=112233445566,HF\r\n");
+	run(500);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	CHECK(bt_dev_hal.allow(X, 0));
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+	CHECK(bt_dev_hal.allow(X, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));	// a headset
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+	feed("+ADATA:01,8\r\n+PTT=P\r\n");
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	feed("+ADATA:01,8\r\n+PTT=R\r\n");
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+}
+
 // A device that links while the speaker mic holds PTT, a headset or a phone app: the transmission goes on until the core
 // judges it. A press meanwhile waits for its rights; a refusal lets PTT go
 static void test_at_mic_ptt_through_new_link(void)
@@ -597,6 +627,7 @@ int main(void)
 	test_at_error_in_line_asks_links();
 	test_at_skip_late_poll();
 	test_at_mic_ptt_through_new_link();
+	test_at_mic_text_ptt_through_new_link();
 	test_at_aprs_text();
 	test_at_aprs_tail_asks_links();
 	test_at_stream();

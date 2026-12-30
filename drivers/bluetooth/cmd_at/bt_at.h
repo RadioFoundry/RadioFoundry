@@ -226,6 +226,14 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	}
 	if (strcmp(name, "SPP") == 0) {
 		b->data_link = true;	// a host: the data link, no entry
+		int i = bt_peer_find(b->linked, b->links, a);
+		if (i >= 0) {	// a query gave it one before this line came: its rights would join every classic link's
+			bool mic = b->linked[i].kind == HAL_BT_KIND_MIC;
+			b->links--;
+			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
+			b->link_gen++;
+			bt_mic_left(b, mic);
+		}
 		if (memcmp(b->data_addr, a, 6) != 0) {
 			memcpy(b->data_addr, a, 6);
 			b->data_uses = 0;	// nothing until the core says

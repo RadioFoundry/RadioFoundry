@@ -127,7 +127,7 @@ device does and which settings apply. Kind names are a table in flash.
 | Headset | Hands-free audio both ways; its button is PTT. The module's button line names no device, so it counts only while one device with hands-free audio is linked. With more than two such devices linked beyond the paired ones at once, it stays off until every hands-free link ends or Bluetooth restarts |
 | Car kit | Hands-free audio both ways |
 | Headphones | Received audio |
-| Speaker mic | PTT and keys in the serial tunnel, audio hands-free. A data link that names no address (a BT01) makes the mic of the one unknown device linked, and only while no other device that writes in the tunnel (a phone, a classic host) is up |
+| Speaker mic | PTT and keys in the serial tunnel, audio hands-free |
 | Phone or computer | An app's PTT, the host link |
 | Device | Unknown class, or a data link whose payloads have not told the kind yet: never audio, and PTT and keys or the host link only when the user allows them. The module may link such a device by itself (a hands-free link it made on its own); it never takes the speaker or the microphone |
 
@@ -257,8 +257,8 @@ role with none up ends the links that came up in that role, whatever kind of dev
 and linked as a hands-free device isn't the host. The host may show in the answer's host line too, and gets no second
 entry for it. Only an empty serial line (`SPP`) or the host's `+DISC` ends the host: whether the module lists a Low
 Energy host in its host line isn't known, and an empty one would end a transfer. Either ends the host alone, never a
-classic device linked in the host role, but also an entry a query gave the host before its own `+CONN` came, which
-would otherwise keep the host's rights. A role with nothing up, the answer's usual line, leaves a held speaker mic
+classic device linked in the host role. An entry a query gave the host before its own `+CONN` came ends at that line,
+or at the host's end if the line was lost: its rights would otherwise join every classic link's. A role with nothing up, the answer's usual line, leaves a held speaker mic
 PTT and Monitor alone; they end when a link that may have sent them ends. A lost end of one of two links in the same role stays until that role's next change. A payload that gets
 no byte for 100 ms is dropped too. Dropped bytes may have held a
 release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
@@ -279,10 +279,11 @@ leaves. That holds for a device the user refused too, which stays linked when en
 microphone's: letting the microphone's rights through would give them to whatever the refused device sends. A device
 that just linked has no rights until the core judges it, at its next policy run: until then the data link may do
 nothing new either, but a PTT the microphone already holds stays held until it is let go, so a headset coming back
-into range doesn't cut a transmission. The PTT
+into range doesn't cut a transmission. That holds for its PTT line (`+PTT=P`) and its binary key events alike. A
+refusal lets it go, and rights given later key nothing until the next press. The PTT
 button's own line still counts. A microphone that opened its link beside another device gets its kind once it is the
-only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it. A `+PTT=`
-or `+KEY=` line counts for that only while no other device that writes in the classic tunnel (a phone, a host that
+only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it. Its opening and a `+PTT=`
+or `+KEY=` line count for that only while no other device that writes in the classic tunnel (a phone, a host that
 hasn't written over Low Energy) is linked, as the line may be that device's.
 
 With no host named, a payload in the classic tunnel gets only what every linked device that sends data (a speaker

@@ -468,7 +468,14 @@ uint8_t bt_dev_poll(uint32_t now)
 		hello = r == BT_DATA_OK;
 		bt.mic_hello = r == BT_DATA_LATER;	// answered once the link takes it
 	}
-	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) ? BT_KEY_PTT : 0u) |
+	// The mic's PTT line, keying at the last poll, holds while a new link waits for its rights, as its binary PTT does
+	// (bt_spkmic_tick). Refused, it is let go: rights given later never key it again without a press
+	bool text = bt.mic_ptt && ((bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u || (bt.mic_held && bt_link_pending(&bt)));
+	if (bt.mic_ptt && !text && !bt_link_pending(&bt)) {
+		bt.mic_ptt = false;
+	}
+	bt.mic_held = text;
+	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) || text ? BT_KEY_PTT : 0u) |
 		       (bt_monitor(&bt) ? BT_KEY_MONITOR : 0u);
 #if BT_SPKMIC
 	bool mic = on && bt_linked(&bt) && (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u;
@@ -477,7 +484,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
 	}
 	bt.mic_open = bt.mic_open && !mic && bt_linked(&bt);
-	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), now);
+	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), now) || text;
 	if (bt.mic_held) {
 		keys |= BT_KEY_PTT;
 	}
