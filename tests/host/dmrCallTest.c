@@ -5660,8 +5660,11 @@ static void test_crypt_hook(void)
 		CHECK(V()->caller.pi_header && V()->caller.encrypted);
 		unsigned was = crypt_n;
 
-		rx_call(next, 1, false, 0, 1, true, &frame);
+		rx_call(next, 1, false, 0, 1, false, &frame);
 		CHECK(crypt_n > was && crypt_log[crypt_n - 1].superframe == 0);
+		// its own embedded LC again and again, still without the privacy option: the PI header is this over's
+		rx_call(next, 1, false, 0, 3, true, &frame);
+		CHECK(crypt_log[crypt_n - 1].superframe == 3);
 		run_ms(500);
 	}
 

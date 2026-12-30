@@ -304,7 +304,7 @@ still open (its terminator missed), the last over's PI header is dropped, also f
 after the last voice is the new over's and is kept, whatever that header says. Otherwise a PI header counts only for a
 call whose LC has the privacy option: one heard in a clear call (a stray, another station's) doesn't mute it, and waits
 for the late LC of an over whose start was missed. A voice LC header without the privacy option, or two embedded LCs in
-a row without it, end the last over's encryption. An embedded LC with another caller drops none, as it can be a
+a row without it, end the last over's encryption, but not that of an over encrypted by its own PI header. An embedded LC with another caller drops none, as it can be a
 corrupted one. The same MI reported again, in the call's voice or before the call is joined, is the same header: the
 keystream's time counts from the first report. The static keystream can't undo an MI-based scheme, so such a call plays
 only through the crypt hook (`dmr_crypt_fn`, 5.1) with a key for its algorithm and key ID; otherwise it is dropped as

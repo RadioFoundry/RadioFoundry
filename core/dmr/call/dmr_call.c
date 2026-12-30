@@ -131,6 +131,7 @@ static struct {
 	bool rx_sync_cut;		// ... and the modem losing the channel ended it before its voice: the call may come back
 					// with headers
 	bool rx_voice_heard;		// the call being heard has had voice since its LC or PI header (a later cut is not at its start)
+	bool pi_old;			// the caller's PI header came before voice under another LC: maybe the over before's
 	uint8_t term_lc[DMR_LC_BYTES];	// the LC of the last call a terminator ended, and when
 	uint32_t term_ms;
 	bool term_seen;
@@ -788,8 +789,9 @@ static void lc_confirm(void)
 {
 	dmr_caller_t *c = &s.view.caller;
 
-	// Likewise a clear over behind an encrypted one whose end was missed
-	if (c->encrypted && !(s.call_lc[2] & DMR_SVC_PRIVACY)) {
+	// Likewise a clear over behind an encrypted one whose end was missed. Not with the over's own PI header: an over
+	// whose LC lacks the privacy option is encrypted by it (rx_lc)
+	if (c->encrypted && !(s.call_lc[2] & DMR_SVC_PRIVACY) && (!c->pi_header || s.pi_old)) {
 		c->encrypted = false;
 		rx_pi_drop();
 		s.dirty = true;
@@ -808,6 +810,7 @@ static void rx_pi_drop(void)
 	dmr_caller_t *c = &s.view.caller;
 
 	c->pi_header = false;
+	s.pi_old = false;
 	c->pi_alg = c->pi_key = 0;
 	c->pi_mi = 0;
 #if CONFIG_DMR_AES
@@ -883,6 +886,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	bool was_encrypted = continuing && !next_over && c->encrypted;
 	// A PI header since the last voice is this over's, whatever its header says (its first LC header missed)
 	bool own_pi = continuing && !next_over && c->pi_header && !s.rx_voice_heard;
+	s.pi_old = continuing && c->pi_header && s.rx_voice_heard;
 
 	// (a call opened without its LC was only taken for encrypted: its own LC or a PI header says; a header says at once)
 	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 ||
@@ -904,6 +908,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	    !(resumed && c->pi_header && c->pi_mi == s.pi_pending_mi) &&
 	    !elapsed(now, s.pi_pending_ms, true, fade_ms() + (late ? 12 * VOICE_PERIOD_MS : 0))) {
 		c->pi_header = true;
+		s.pi_old = false;
 		c->pi_alg = s.pi_pending_alg;
 		c->pi_key = s.pi_pending_key;
 		c->pi_mi = s.pi_pending_mi;
@@ -1387,6 +1392,7 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	if (!c->encrypted)
 		stats.rx_encrypted_calls++;
 	c->pi_header = true;
+	s.pi_old = false;
 	c->pi_alg = b->payload[0];
 	c->pi_key = b->payload[2];
 	c->pi_mi = mi;
