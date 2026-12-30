@@ -603,6 +603,30 @@ def area_kept(mine, radio):
     return area_state(mine) != "valid" or area_state(radio) == "newer"
 
 
+RADIO_KEYS = (0x0011,)      # keys the radio adds itself at a start (codeplug-settings.md 5.2): the APRS DMR destination
+
+
+def area_entries(b):
+    """{key: value} of a valid settings area"""
+    out, at, end = {}, b[5], b[5] + int.from_bytes(b[6:8], "little")
+    while at < end:
+        n = int.from_bytes(b[at + 2:at + 4], "little")
+        out[int.from_bytes(b[at:at + 2], "little")] = bytes(b[at + 4:at + 4 + n])
+        at += 4 + n
+    return out
+
+
+def area_verified(mine, radio):
+    """True when verify has nothing to compare in the settings area: a write leaves the radio's (area_kept), or the
+    radio's is the file's plus keys the radio added itself since"""
+    if area_kept(mine, radio):
+        return True
+    if area_state(radio) != "valid":
+        return False
+    want, got = area_entries(mine), area_entries(radio)
+    return want == {k: v for k, v in got.items() if k in want or k not in RADIO_KEYS}
+
+
 def compare(a, b, regions, skip=()):
     """Differences of b against a inside the regions, as (address, a byte, b byte); the ranges in skip left out"""
     diffs = []
@@ -693,7 +717,7 @@ def main(argv=None):
             img = load_image(a.image)
             back = cps.read_image(regions, block=a.block, progress=progress)
             lo, hi = SETTINGS_AREA
-            d = compare(img, back, regions, skip=[SETTINGS_AREA] if area_kept(img[lo:hi], back[lo:hi]) else ())
+            d = compare(img, back, regions, skip=[SETTINGS_AREA] if area_verified(img[lo:hi], back[lo:hi]) else ())
             for addr, x, y in d[:20]:
                 print(f"{addr:#08x}: file {x:#04x} radio {y:#04x}")
             print("match" if not d else f"{len(d)} bytes differ")

@@ -1678,6 +1678,16 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 static void factory_reset_job(void *ctx)
 {
 	(void)ctx;
+#if CONFIG_APRS && CONFIG_DMR
+	// The radio wrote this key itself (aprs_dst_publish): left there, it would undo the reset. First, while a codeplug
+	// kept by "Use anyway" still takes writes. Not during a hold: the reset fails below and changes nothing
+	uint32_t dst;
+	if (!settings_held() && codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &dst, sizeof(dst)) >= 0 &&
+	    !codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST) && storage_ready()) {
+		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
+		return;
+	}
+#endif
 	settings_t *st = settings_begin();
 	settings_defaults(st);	// cp_flags too: "Use anyway" doesn't outlive a reset
 	board_rx_ext_set(false);

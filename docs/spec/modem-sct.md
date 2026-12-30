@@ -184,20 +184,43 @@ After a transmission the chip looks for sync only once CARRIER_READY says ready,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
 sets `rx_ready`, the value that says ready (1, or 2 with the phase reversed), and `rx_settle_ms`, its receiver's
 settle time after a transmission. The engine then sends `rx_ready` `rx_settle_ms` after each return to receive from a
-transmission, and nothing before it whatever the board reads; the board's readings go out from there as above. Sent
-before the receiver had settled, CARRIER_READY left the chip without a slot in a call it then heard: the chip seems to
-calibrate on what it hears from that point (inferred). With the chip's squelch on (bit 6), a lone burst soon after a
+transmission, and nothing before it whatever the board reads; the board's readings go out from there as above.
+
+The chip takes its correction for a DC offset on the demodulator input (AIN) when it locks after CARRIER_READY, and
+follows a later change only slowly (measured with a known offset added by DC_OFFSET, about +-12,000 counts being the
+signal's own swing):
+
+| Offset | Frames |
+| --- | --- |
+| 12,000 counts, there before CARRIER_READY | decode |
+| changes by 3,000 counts after the lock | decode |
+| changes by 6,000 counts or more after the lock | fail their check, the same wrong bytes each time |
+
+So the demodulator's output must keep its DC level through a transmission. The chip's reference circuit has a capacitor
+in that line (datasheet). An output that is switched off in transmit comes back with an offset that decays, most likely
+through that capacitor (inferred): on one board 59,000 counts with a time constant of 37 ms, over 6,000 until 85 ms after the return to receive. A
+chip that locked in that time failed every frame until its next CARRIER_READY. A board keeps the RF chip's audio output
+on in transmit; the offset is then gone in about 15 ms.
+
+CARRIER_READY has its own start-up, with no transmission or offset involved: of the frames after a lost and a ready
+sent at random times in a steady outbound, the first failed its check in 43 of 83 when the first slot report came less
+than 48 ms after ready, and in none of 37 when it came later. The next frames decoded.
+
+With the chip's squelch on (bit 6), a lone burst soon after a
 transmission went undecoded on a board whose own carrier reading was off (measured); with it off and `rx_ready`, it
 decoded once CARRIER_READY went out 10-15 ms or more before the burst.
 
-That ready goes out on noise when nothing answers at once, and the chip then stays deaf to a station that starts
-inside the hold. So when the board's first carrier after it comes `SCT_DMR_CR_LATE_MS` (100 ms) or more later, the
-engine sends lost, then ready again at the next step (counted in `carrier_rearms`), as for a fresh call. A reply inside
-that time keeps the first ready. Measured: an IP gateway answering 100-370 ms after the radio's packet lost every
-second answer before this, none after. A port whose carrier reading lags the carrier by most of a burst sets
-`cr_late_keep`, and the engine keeps the first ready. Such a board's first reading comes after the chip has started
-to sync, so the restart cut that burst: a lone link ACK 180 ms after the radio's packet was lost each time. With the
-first ready kept, the chip decoded it.
+That ready goes out on noise when nothing answers at once, and it stands until the hold sends the loss. The chip still
+hears a station that starts inside the hold. A lost and a ready at the station's first carrier reading would come after
+its first burst began, and the chip would miss that burst: a lone link ACK, or a data header and with it the packet.
+Measured on one board, by whether the ready stood or a lost and a ready went out at the carrier:
+
+| Reply, started 100-360 ms after ready | Ready kept | Sent again |
+| --- | --- | --- |
+| data packet, a header and four blocks | 30 of 30 | 4 of 29 |
+| lone link ACK | 28 of 28 | 2 of 27 |
+
+(A few of the lone ACKs were too short for the board's carrier reading to see.)
 
 Byte 3: an engine at the burst level takes every repeat as a burst modem gives it, so a board sets bits 1 and 0
 (LC headers and terminators). With them clear the chip reports a header identical to the last one once; if it keeps
@@ -242,7 +265,8 @@ port's `direct_slot` in direct mode (0 unless a chip wants 3). A start field of 
 DMR_CALL_SLOT goes out after that answer: the chip refuses a second one sent sooner, which would fail the start.
 
 A field of the start the chip refuses gets one more start, from the poll. The chip answers the start and a new
-configuration with `ACK_MESSAGE` 0x01 (measured). Later than a second after either, 0x01 means the chip restarted and
+configuration with `ACK_MESSAGE` 0x01 (measured). Later than a second after either (a start counts from the first poll
+or packet after it: the first start waits out the boot), 0x01 means the chip restarted and
 lost what the start set: the start runs again and any transmission is refused (`chip_restarts`).
 
 Reports with IDs the engine doesn't use (DMR_CALLED_ID, DMR_OWN_ID, DMR_EMB) are walked past. An ID the length table
@@ -598,7 +622,7 @@ resends it only when it changes; `01 FF 00` goes ahead of each nonzero value.
 
 | Mode | Used by | Receive | Transmit |
 | --- | --- | --- | --- |
-| `HAL_VF_RELAY` | the hotspot, for its session | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
+| `HAL_VF_RELAY` | the hotspot, for its session; a test's voice copy (debug link setting 40, [debuglink.md](debuglink.md)) | 0x04: the frames go into the received voice bursts, and the chip still plays them | 0x40: the queued bursts' frames go to the modulator |
 | `HAL_VF_CODEC` | a channel with privacy or an AES key (`radio_sm`) | 0x0C: the frames go into the voice bursts, and the decoder plays only what `play_frame` gives it | 0x50: the encoder's frames come to the MCU (`rec_frame`), and the queued bursts' frames go to the modulator |
 | `HAL_VF_OFF` | everything else | 0 | 0 |
 
@@ -774,7 +798,7 @@ the board restarts the chip when they stop.
 | The PCM stream closed (a mode or channel change, a trunked call changing phase) | Ends a stream fault, so a chip that answers everything else is not restarted in the next mode. The fault it took the place of comes back, a silent one included. A fault soon after keeps the restart time the ended one had |
 | A request the board waited on outside DMR (analog mode, a codec write: `sct_dmr_board_answer`), answered or not | An answer or a miss as above: in analog mode the engine sends nothing |
 | 3 misses in a row (`SCT_HEALTH_MISSES`) | Silent fault |
-| The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll after the start) | Mode fault at once |
+| The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll or packet after the start) | Mode fault at once |
 | A restart's boot failed | Boot fault |
 | The receive tap's request answered in full (section 8.1) | An answer |
 | A tap request lost, refused or answered with a stalled fill pointer | One miss: in FM the tap's reads are the only requests, and a chip that answers reads but no longer samples is restarted too |
