@@ -1333,6 +1333,11 @@ msgid "OK change  Back"
 msgstr "OK cambia  Indietro"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_SEARCH_AGAIN"
+msgid "Search again"
+msgstr "Cerca di nuovo"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_VALUE_CONNECTED"
 msgid "Connected"
 msgstr "Connesso"
@@ -1344,8 +1349,8 @@ msgstr "Ricerca. Metti il dispositivo in modalità associazione."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_NONE_FOUND"
-msgid "No devices found. OK searches again."
-msgstr "Nessun dispositivo trovato. OK cerca di nuovo."
+msgid "No devices found."
+msgstr "Nessun dispositivo trovato."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_TOAST_CONNECTING"
@@ -1448,14 +1453,14 @@ msgid "This kind of device can't do that"
 msgstr "Questo tipo di dispositivo non lo supporta"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_ALLOW_PAIR"
-msgid "Pair"
-msgstr "Associa"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_REFUSE_PAIR"
 msgid "Don't pair"
 msgstr "Non associare"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Associa"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_WANTS_TO_CONNECT"

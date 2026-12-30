@@ -1175,14 +1175,21 @@ static const flow_t flows[] = {
 	// Bluetooth (Settings > Connections, the row above Data services): the page, a search, the paired list, a device
 	{ "S Bluetooth opens", "bt:on", "ok 7 6 up up ok", "screen=bluetooth shows=Pair_a_device shows=Paired_devices", 6,
 	  false },
-	{ "S Bluetooth search lists devices", "bt:on ok 7 6 up up ok", "down ok", "screen=bluetooth-found shows=Car_kit", 2,
-	  false },
+	{ "S Bluetooth search lists devices", "bt:on ok 7 6 up up ok", "down ok",
+	  "screen=bluetooth-found shows=Car_kit shows=Search_again", 2, false },
+	// A search that found nothing: OK on Search again searches again (the list's OK never reaches an empty list)
+	{ "S Bluetooth search found nothing", "bt:empty ok 7 6 up up ok", "down ok",
+	  "screen=bluetooth-found shows=No_devices_found. shows=Search_again hides=Car_kit", 2, false },
+	{ "S Bluetooth search again", "bt:empty ok 7 6 up up ok down ok", "ok",
+	  "screen=bluetooth-found shows=Car_kit hides=Nothing_to_open", 1, false },
 	{ "S Bluetooth paired list", "bt:on ok 7 6 up up ok", "down down down ok",
 	  "screen=bluetooth-paired shows=Headset_H5", 4, false },
 	{ "S Bluetooth device actions", "bt:on ok 7 6 up up ok down down down ok", "ok",
 	  "screen=bluetooth-device shows=Disconnect shows=Auto_connect", 1, false },
+#if !CONFIG_BT_HOSTLINK	// one row more there
 	{ "S Bluetooth device choices", "bt:on ok 7 6 up up ok down down down ok ok", "up up",
 	  "screen=bluetooth-device focus=PTT_and_keys", 2, false },
+#endif
 	{ "S Bluetooth device: Auto connect turns off", "bt:on ok 7 6 up up ok down down down ok ok", "down ok",
 	  "screen=bluetooth-device focus=Auto_connect shows=Off", 2, false },
 	// Forget all devices, on the page below Disconnect all: a question that defaults to No
@@ -1198,6 +1205,20 @@ static const flow_t flows[] = {
 	{ "S Bluetooth asks about an unnamed device", "bt:ask-unnamed", "wait:1500",
 	  "screen=bluetooth-ask shows=Bluetooth_Pairing shows=Device shows=00:1A:7D:DA:71:09 shows=wants_to_connect", 1, false },
 	{ "S Bluetooth question: Pair", "bt:ask wait:1500", "ok", "toast=Paired screen=home", 1, false },
+#if CONFIG_BT_HOSTLINK
+	{ "S Bluetooth question: what a phone may do", "bt:ask-unnamed", "wait:1500",
+	  "screen=bluetooth-ask focus=Pair shows=Computer_link hides=Headset_only", 1, false },
+	{ "S Bluetooth question: the last row refuses", "bt:ask-unnamed wait:1500", "down down",
+	  "screen=bluetooth-ask focus=Don't_pair", 2, false },
+	{ "S Bluetooth question: Computer link", "bt:ask-unnamed wait:1500", "down ok", "toast=Paired screen=home", 2, false },
+	{ "S Bluetooth question moved on: OK answers nothing", "bt:ask-unnamed wait:1500", "down bt:ask-next ok wait:1500",
+	  "screen=bluetooth-ask shows=Headset_2", 2, false },
+	// The rows stay as shown: data coming back while it asks adds no Computer link row under the cursor
+	{ "S Bluetooth question rows stay as shown", "bt:ask-unnamed bt:data-off wait:1500", "bt:data-on down ok wait:500",
+	  "screen=home hides=Paired", 2, false },
+	{ "S Bluetooth question moved on: Back refuses nothing", "bt:ask-unnamed wait:1500", "bt:ask-next back wait:1500",
+	  "screen=bluetooth-ask shows=Headset_2", 1, false },
+#endif
 	{ "S Bluetooth question: Back refuses", "bt:ask wait:1500", "back wait:1500", "screen=home", 1, false },
 	{ "S Bluetooth serial bridge: connect from the peer", "bt:serial ok 7 6 up up ok", "down ok",
 	  "screen=bluetooth toast=Connect_from_the_phone_or_computer", 2, false },
