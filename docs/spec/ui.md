@@ -29,6 +29,10 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.
 
+On the 240 px display class, **Large text** uses the 12x24 font for menu rows and keeps the 6 px spacing.
+The row stays at the usual font size if its number, label and value would no longer fit together. A list with
+body text above its actions keeps its original layout. Paging and focus use the same row height as drawing.
+
 Spacing on the displays under 200 px high (`UI_TALL_PX`): the status strip and, from 100 px high, each list row take
 one pixel more than the text cell, so lines never touch (easy to read comes before one more row; principles.md 5).
 The board's safe-area insets (`hal_display_t.inset_*`) are outside the drawing area (`gfx_width` / `gfx_height`),
