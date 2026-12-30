@@ -71,7 +71,7 @@
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
-//                       aes_key, not_dmr or data_encrypted
+//                       aes_key, not_dmr, data_encrypted or rx_only
 //   charging:on|off     a charger is charging the battery (hal_power_t.charging)
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
@@ -4447,7 +4447,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "datadeny") == 0 && arg != NULL) {
 		static const struct { const char *name; uint8_t code; } codes[] = {
 			{ "none", TXDENY_NONE }, { "aes_key", TXDENY_AES_KEY }, { "not_dmr", TXDENY_NOT_DMR },
-			{ "data_encrypted", TXDENY_DATA_ENCRYPTED },
+			{ "data_encrypted", TXDENY_DATA_ENCRYPTED }, { "rx_only", TXDENY_RX_ONLY },
 		};
 		char *packet = strchr(arg, ',');
 		if (packet != NULL)

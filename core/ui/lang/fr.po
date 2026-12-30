@@ -807,6 +807,16 @@ msgctxt "ROAM_TOAST_MOVED_TO"
 msgid "Moved to "
 msgstr "Déplacé vers "
 
+#: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_NO_DMR_CHANNEL"
+msgid "Go to a DMR channel to send."
+msgstr "Passez sur un canal DMR pour envoyer."
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_DMR_SCAN"
+msgid "Waits for the scan to stop."
+msgstr "Attend la fin du balayage."
+
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_1_MIN"
 msgid "1 min"
@@ -931,11 +941,6 @@ msgstr " sur "
 msgctxt "APRS_BODY_SENDING"
 msgid " (sending)"
 msgstr " (envoi)"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_WHY_NO_DMR_CHANNEL"
-msgid "Go to a DMR channel to send."
-msgstr "Passez sur un canal DMR pour envoyer."
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NO_POSITION"

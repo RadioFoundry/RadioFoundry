@@ -15,6 +15,7 @@
 #include "i18n.h"
 #include "config.h"
 #include "board.h"
+#include "radio/scan.h"
 
 // The services when APRS isn't built (and in the UI simulator): nothing there
 #define WEAK __attribute__((weak))
@@ -92,12 +93,19 @@ static bool dmr_only(const aprs_cfg_t *c)
 	return via_of(c) == APRS_VIA_DMR;
 }
 
-// The selected channel's view (ui_view: the selected one in dual watch), where a DMR position goes out; NULL when no
-// position can go out there (not DMR, receive only, hotspot): the position waits for one
-static const radio_view_t *dmr_channel(void)
+// Why no DMR position can go out on the selected channel now (ui_view: the selected one in dual watch), NULL when
+// one can. A position due meanwhile waits for that (aprs.md 8). The reasons are the radio's own for packet data
+// (packet_deny, as Messages gives them), less a busy slot, which passes and would make the line flicker
+static const char *dmr_why(const radio_view_t *rv, char *buf, size_t len)
 {
-	const radio_view_t *rv = ui_view();
-	return rv != NULL && rv->ch.mode == RADIO_MODE_DMR && !rv->ch.rx_only && !rv->hotspot ? rv : NULL;
+	if (rv == NULL || rv->ch.mode != RADIO_MODE_DMR) {
+		return TR(APRS_WHY_NO_DMR_CHANNEL, "Go to a DMR channel to send.");
+	}
+	if (rv->scan == SCAN_ZONE || rv->scan == SCAN_VFO) {	// the view is the channel the scan is on
+		return TR(APRS_WHY_DMR_SCAN, "Waits for the scan to stop.");
+	}
+	uint8_t deny = rv->ch.rx_only ? (uint8_t)TXDENY_RX_ONLY : rv->hotspot ? (uint8_t)TXDENY_HOTSPOT : rv->packet_deny;
+	return deny != TXDENY_NONE && deny != TXDENY_BUSY ? ui_deny_text(rv, deny, buf, len) : NULL;
 }
 
 // Its frequency, color code and slot, as PTT would key them (a timeslot chosen for now or a contact's override
@@ -134,6 +142,13 @@ static const tr_id_t region_names[APRS_REGION_COUNT] = { TRN(APRS_VALUE_REGION_N
 static bool rf_send(void)
 {
 	return board.afsk != NULL && board.afsk->tx_start != NULL;
+}
+
+// The Frequency row is the channel's: DMR alone sends, on a radio that could send on RF. On one that only receives
+// APRS tones the frequency is where it listens, whatever sends, so it stays the user's to set
+static bool freq_by_channel(const aprs_cfg_t *c)
+{
+	return dmr_only(c) && rf_send();
 }
 
 static const char *why_text(uint8_t block)
@@ -174,13 +189,15 @@ static const char *aprs_body(void)
 		sb_chr(&b, '\n');
 	}
 	if (via != APRS_VIA_RF) {	// where over DMR: the channel the radio is on (the network names the station)
-		const radio_view_t *rv = dmr_channel();
-		if (rv != NULL) {
+		const radio_view_t *rv = ui_view();
+		char why_buf[40];
+		const char *why = dmr_why(rv, why_buf, sizeof why_buf);
+		if (why == NULL) {
 			sb_str(&b, "DMR ");
 			sb_dmr_channel(&b, rv);
 		} else {
 			sb_str(&b, "DMR: ");
-			sb_str(&b, TR(APRS_WHY_NO_DMR_CHANNEL, "Go to a DMR channel to send."));
+			sb_str(&b, why);
 		}
 		sb_chr(&b, '\n');
 	}
@@ -326,7 +343,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	case AP_FREQ:
 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
-		} else if (dmr_only(&c)) {
+		} else if (freq_by_channel(&c)) {
 			it->flags |= UI_ITEM_DIM;	// DMR positions go out on the channel the radio is on
 			sb_str(&b, TR(APRS_VALUE_CHANNEL, "Channel"));
 		} else if (freq_typing) {
@@ -363,7 +380,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 		}
 		break;
 	case AP_SSID:
-		if (!rf_send() || dmr_only(&c)) {
+		if (!rf_send()) {
 			it->flags |= UI_ITEM_DIM;	// RF packets only: DMR positions carry the network's SSID
 		} else {
 			sb_u32(&b, c.ssid, 1);
@@ -412,7 +429,7 @@ static void aprs_select(uint16_t i, bool hold)
 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
 			return;
 		}
-		if (dmr_only(&c)) {
+		if (freq_by_channel(&c)) {
 			ui_toast(TR(APRS_TOAST_DMR_ON_CHANNEL, "Set by the channel"));
 			return;
 		}
@@ -440,7 +457,7 @@ static void aprs_select(uint16_t i, bool hold)
 		c.path = (uint8_t)((c.path + 1u) % APRS_PATH_COUNT);	// none, then more hops; WIDE2-2 wraps to none
 		break;
 	case AP_SSID:
-		if (!rf_send() || dmr_only(&c)) {
+		if (!rf_send()) {
 			return;
 		}
 		c.ssid = (uint8_t)((c.ssid + (hold ? 15u : 1u)) % 16u);	// 0-15, wrapping; hold steps back

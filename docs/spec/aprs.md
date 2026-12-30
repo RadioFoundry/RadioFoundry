@@ -442,11 +442,16 @@ Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothi
 frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. When positions go
 over DMR (Send via DMR or Both, or a build without the AX.25 half) it shows the selected channel they go out on
 (`ui_view()`, the selected one in dual watch): "DMR 438.750 CC1 TS1", its TX frequency, color code and slot; on a
-channel that isn't DMR, is receive only, or in hotspot mode, "DMR: Go to a DMR channel to send.". The color code and
+channel that isn't DMR, "DMR: Go to a DMR channel to send."; during a zone or VFO scan (the view is the channel the
+scan is on), "DMR: Waits for the scan to stop."; otherwise, when no packet data can go out there, "DMR: " and the
+radio's reason, `ui_deny_text` of `packet_deny` as Messages gives it (a receive-only channel and hotspot mode as
+`TXDENY_RX_ONLY` and `TXDENY_HOTSPOT`; a busy slot is left out, as it passes and would make the line flicker). The color code and
 slot are the ones PTT keys (`dmr.cc`, `dmr.ts`: a timeslot chosen for now or a contact's override included). With Send
 via DMR the RF line (callsign, APRS frequency, why RF is blocked) is left out, Frequency and Power read "Channel",
-dimmed, and OK on them toasts "Set by the channel" and changes nothing; Path and SSID are dimmed and don't step. The
-stored frequency still sets where APRS is received. Rows: Send position now, Automatic beacons, Frequency (region: N
+dimmed, and OK on them toasts "Set by the channel" and changes nothing; Path is dimmed and doesn't step. The stored
+frequency still sets where APRS is received, so on a board without an AFSK transmit path (`board.afsk->tx_start`
+NULL), where it does nothing else, Frequency stays editable. SSID keeps its RF rule: the APRS-IS gateway path still
+posts our call with it. Rows: Send position now, Automatic beacons, Frequency (region: N
 America 144.390, Europe 144.800, Australia 145.175, New Zealand
 144.575, Japan 144.660, China 144.640, Custom; OK steps to the next. The step after China opens a frequency entry
 on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive bands) in a buffer of its own (quick

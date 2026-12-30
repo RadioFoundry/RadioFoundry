@@ -1441,6 +1441,12 @@ static const flow_t flows[] = {
 	{ "A DMR alone: Power reads Channel", "ok 6 8 8", "4", "aprs_power=0 toast=Set_by_the_channel", 1, false },
 	{ "A DMR alone: Path stays", "ok 6 8 8", "5", "aprs_path=2", 1, false },
 	{ "A DMR alone on an FM channel says so", "dlmode:fm ok 6 8 8", "", "shows=Go_to_a_DMR_channel", 0, false },
+	{ "A DMR alone: the channel's reason it can't send data", "datadeny:none,data_encrypted up up ok 6 8 8", "",
+	  "shows=DMR: hides=DMR_444.500", 0, false },
+	{ "A DMR alone: a receive only channel says so", "datadeny:rx_only up up ok 6 8 8", "",
+	  "shows=This_channel_is_RX hides=DMR_444.500", 0, false },
+	{ "A DMR alone: a scan holds the position", "up up ok 6 8 8", "scankey wait:500",
+	  "screen=aprs shows=Waits_for_the_scan", 1, false },
 	{ "A both: the APRS frequency and the channel", "up up ok 6 8 8 8", "",
 	  "aprs_via=2 shows=144.390 shows=DMR_444.500", 0, false },
 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
