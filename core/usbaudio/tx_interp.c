@@ -97,7 +97,7 @@ int32_t tx_interp_next_steps(tx_interp_t *t, int32_t peak)
 	} else if (d < -peak) {
 		d = -peak;
 	}
-	int32_t e = (d << 15) - u;
+	int32_t e = d * 32768 - u;		// d may be negative: no shift
 
 	if (e > 65536) {	// clamped far off: don't carry a runaway error
 		e = 65536;
