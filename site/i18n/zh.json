@@ -2216,7 +2216,7 @@
  "editor.general.ars_server": "ARS 服务器",
  "editor.general.ars_server_help": "电台注册的在线状态服务器的 DMR ID。留空则保留电台自己的设置；0 关闭 ARS。",
  "editor.general.ip_gateway": "IP 网关",
- "editor.general.ip_gateway_help": "通过 USB 网络把计算机的数据包转发到其他网络的电台的 DMR ID。留空则保留电台自己的设置；0 关闭。",
+ "editor.general.ip_gateway_help": "通过 USB 网络把计算机的数据包转发到其他网络的网关的 DMR ID：16776899（IPI，默认值）可到达任何收到它的网关。留空则保留电台自己的设置；0 关闭。",
  "editor.general.aprs_dmr_dst": "APRS 目标（DMR）",
  "editor.general.aprs_dmr_dst_help": "电台通过 DMR 发送位置的目标 DMR ID。BrandMeister：你所在国家的代码（MCC）加 999，例如 460999。其他网络有各自的 ID。留空则保留电台自己的设置。",
  "editor.general.call_end_tone": "通话结束音",

@@ -2216,7 +2216,7 @@
  "editor.general.ars_server": "Servidor ARS",
  "editor.general.ars_server_help": "El ID DMR del servidor de presencia en el que se registra la radio. Vacío deja el ajuste propio de la radio; 0 desactiva ARS.",
  "editor.general.ip_gateway": "Pasarela IP",
- "editor.general.ip_gateway_help": "El ID DMR de la radio que lleva los paquetes del ordenador a otras redes por la red USB. Vacío deja el ajuste propio de la radio; 0 lo desactiva.",
+ "editor.general.ip_gateway_help": "El ID DMR de la pasarela que lleva los paquetes del ordenador a otras redes por la red USB: 16776899 (IPI, el valor predeterminado) llega a cualquier pasarela que lo oiga. Vacío deja el ajuste propio de la radio; 0 lo desactiva.",
  "editor.general.aprs_dmr_dst": "Destino APRS (DMR)",
  "editor.general.aprs_dmr_dst_help": "El ID DMR al que la radio envía su posición por DMR. BrandMeister: el código de tu país (MCC) más 999, por ejemplo 214999. Otras redes tienen el suyo. Vacío deja el ajuste propio de la radio.",
  "editor.general.call_end_tone": "Tono de fin de llamada",

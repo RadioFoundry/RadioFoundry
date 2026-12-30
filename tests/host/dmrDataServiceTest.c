@@ -2926,6 +2926,17 @@ static bool fakeSmsUdt(uint32_t dst, bool group, const char *text, uint32_t nowM
 
 // On a trunked channel a text of up to 23 characters goes as short data (docs/spec/dmr-trunking.md 7.6), whatever its
 // bytes: a CJK character is three. A longer one goes as IP text
+// The off-net route in force (usb-network.md 3.1): the setting on Tier II; on Tier III IPI with a system IP gateway,
+// and none for IPI without one
+static void testIpGatewayRoute(void)
+{
+	CHECK(dmrIpGatewayRoute(DMR_IP_GATEWAY_DEFAULT, false, false) == 0xFFFEC3u);
+	CHECK(dmrIpGatewayRoute(3100500, false, false) == 3100500 && dmrIpGatewayRoute(0, false, false) == 0);
+	CHECK(dmrIpGatewayRoute(0, true, true) == 0xFFFEC3u && dmrIpGatewayRoute(3100500, true, true) == 0xFFFEC3u);
+	CHECK(dmrIpGatewayRoute(DMR_IP_GATEWAY_DEFAULT, true, false) == 0);
+	CHECK(dmrIpGatewayRoute(3100500, true, false) == 3100500);
+}
+
 static void testUdtLength(void)
 {
 	static const char *const chr[] = { "a", "\xE9", "\xE4\xBD\xA0" };	// Latin-1; UTF-8 in a CJK build only
@@ -3046,6 +3057,7 @@ int main(void)
 {
 	testNoRate34();
 	testUdtLength();
+	testIpGatewayRoute();
 	dmrDataServiceInit(&fakeEnv);
 	testDataAllCall();
 	testRawShortTx();

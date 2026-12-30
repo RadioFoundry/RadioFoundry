@@ -215,7 +215,8 @@ typedef struct {
 	int16_t ref_trim_ppb;		// reference oscillator trim, ppb, -10000..+10000 (radio/ref_trim.h; was reserved8,
 					// so older records read 0 = none)
 	// The IP gateway's off-net route (dmrDataSettings_t.ipGatewayId, docs/spec/usb-network.md 3.1; appended for
-	// ip-addr), taken with the other ds_ fields: the gateway radio's DMR ID, 0 = off-net packets dropped
+	// ip-addr), taken with the other ds_ fields: the gateway's DMR ID in bits 0-23, SETTINGS_DS_GW_OFF = off-net
+	// packets dropped, 0 = a record from before IPI was the default (DMR_IP_GATEWAY_DEFAULT)
 	uint32_t ds_ip_gateway;
 	// A zone add or delete under way (core/codeplug/zone_settle.c): written before the codeplug's zone write, cleared
 	// with zone_index and roam_zones moved to match. Found set at power on, it is finished from the zone list
@@ -479,6 +480,8 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 // became On lacks it and answers radio checks
 #define SETTINGS_DS_CHECK_SET		0x40u
 #define SETTINGS_DS_SMS_ETSI_IP		0x80u	// sms_send's default format is ETSI IP text (neither ETSI bit: Motorola TMS)
+// settings_t.ds_ip_gateway: off (ID 0 in bits 0-23); 0 = a record from before IPI was the default: IPI
+#define SETTINGS_DS_GW_OFF		0x01000000u
 
 // settings_t.em_flags
 #define SETTINGS_EM_DST_PRIVATE		0x01u

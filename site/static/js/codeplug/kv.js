@@ -15,13 +15,15 @@ const MAGIC = [0x52, 0x46, 0x4B, 0x56];	// "RFKV"
 
 // The highest DMR ID a key may hold (CODEPLUG_DMR_ID_MAX); above it the key reads as absent
 export const ID_MAX = 16776415;
+// The highest a gateway's ID may be (CODEPLUG_GW_ID_MAX): a radio's or the system's, as IPI (16776899)
+export const GW_ID_MAX = 16777214;
 
 // The scalar keys the editor knows (3), one row each: the codeplug model's field, the key, its type (3.1: uint, int,
 // bool, enum or id), the bytes a writer stores and the setting's range. A key's meaning never changes. A new key is
 // a row here, a row in the spec's table and a field on the Radio tab; decoding, encoding and validation follow the row
 export const KEYS = [
 	{ name: "arsServer", key: 0x0001, type: "id", size: 4, min: 0, max: ID_MAX },
-	{ name: "ipGateway", key: 0x0002, type: "id", size: 4, min: 0, max: ID_MAX },
+	{ name: "ipGateway", key: 0x0002, type: "id", size: 4, min: 0, max: GW_ID_MAX },
 	{ name: "callEndTone", key: 0x0003, type: "bool", size: 1, min: 0, max: 1 },
 	{ name: "totWarnTone", key: 0x0004, type: "bool", size: 1, min: 0, max: 1 },
 	{ name: "batteryTone", key: 0x0005, type: "bool", size: 1, min: 0, max: 1 },

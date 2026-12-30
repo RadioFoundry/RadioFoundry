@@ -73,7 +73,8 @@ _Static_assert(DMR_DATA_TX_PREAMBLES >= IP_PREAMBLES, "more preambles where they
 static dmrDataEnv_t env;
 static dmrDataSettings_t settings = { .radioCheckReply = true, .callAlertAck = true, .lrrpReply = true,
 										.smsFormat = DMR_SMS_FORMAT_DEFAULT, .udpCompress = DMR_UDPC_AUTO,
-										.ipConfirmed = DMR_IPC_RULES, .ipConfirmedTries = DMR_IPC_TRIES_DEFAULT };
+										.ipConfirmed = DMR_IPC_RULES, .ipConfirmedTries = DMR_IPC_TRIES_DEFAULT,
+										.ipGatewayId = DMR_IP_GATEWAY_DEFAULT };
 static bool passthrough;				// control station: IP based packets to us belong to the PC
 static dmrDataChannel_t channel;
 static uint32_t now;

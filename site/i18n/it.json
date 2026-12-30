@@ -2216,7 +2216,7 @@
  "editor.general.ars_server": "Server ARS",
  "editor.general.ars_server_help": "L'ID DMR del server di presenza presso cui la radio si registra. Vuoto lascia l'impostazione della radio; 0 disattiva l'ARS.",
  "editor.general.ip_gateway": "Gateway IP",
- "editor.general.ip_gateway_help": "L'ID DMR della radio che porta i pacchetti del computer verso altre reti tramite la rete USB. Vuoto lascia l'impostazione della radio; 0 lo disattiva.",
+ "editor.general.ip_gateway_help": "L'ID DMR del gateway che porta i pacchetti del computer verso altre reti tramite la rete USB: 16776899 (IPI, il valore predefinito) raggiunge qualsiasi gateway che lo senta. Vuoto lascia l'impostazione della radio; 0 lo disattiva.",
  "editor.general.aprs_dmr_dst": "Destinazione APRS (DMR)",
  "editor.general.aprs_dmr_dst_help": "L'ID DMR a cui la radio invia la posizione via DMR. BrandMeister: il codice del tuo paese (MCC) più 999, per esempio 222999. Le altre reti hanno il proprio. Vuoto lascia l'impostazione della radio.",
  "editor.general.call_end_tone": "Tono di fine chiamata",

@@ -198,9 +198,12 @@ static void test_ip_settings(void)
 	kv.present = false;
 	CHECK(cmd(r, 1 + 15) == 1 && out[0] == DL_ST_OK && settings.ipGatewayId == 3100700);
 	kv.fail = false;
-	// An ID above a radio's own range would read back from the key as absent: refused, nothing written
-	put32(r + 12, CODEPLUG_DMR_ID_MAX + 1);
-	CHECK(cmd(r, 1 + 15) == 1 && out[0] == DL_ST_BAD_ARG && settings.ipGatewayId == 3100700 && kv.writes == 3);
+	// The system's IP gateway (IPI) is taken; all call would read back from the key as absent: refused, nothing written
+	put32(r + 12, 0xFFFEC3u);
+	CHECK(cmd(r, 1 + 15) == 1 && out[0] == DL_ST_OK && settings.ipGatewayId == 0xFFFEC3u);
+	const int writes = kv.writes;
+	put32(r + 12, CODEPLUG_GW_ID_MAX + 1);
+	CHECK(cmd(r, 1 + 15) == 1 && out[0] == DL_ST_BAD_ARG && settings.ipGatewayId == 0xFFFEC3u && kv.writes == writes);
 }
 
 // IP_SEND: the ports little endian in, big endian in the UDP header; flags bit 1 takes a u32 IPv4 destination after

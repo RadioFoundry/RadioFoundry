@@ -314,7 +314,7 @@ size_t debuglink_cmd_dmr_data(const uint8_t *req, uint16_t len, uint8_t *out, si
 		if (n >= 15) {	// the off-net route's gateway ID, appended (an older request leaves it)
 			set.ipGatewayId = get32(a + 11) & 0xFFFFFFu;
 		}
-		if (set.ipGatewayId != was.ipGatewayId && set.ipGatewayId > CODEPLUG_DMR_ID_MAX) {
+		if (set.ipGatewayId != was.ipGatewayId && set.ipGatewayId > CODEPLUG_GW_ID_MAX) {
 			st = DL_ST_BAD_ARG;	// as DL_DATA_OP_SETTINGS: only a new ID out of range
 			break;
 		}

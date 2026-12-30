@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { CodeplugImage, REGIONS, EDITOR_REGIONS, SETTINGS_AREA } from "../static/js/codeplug/image.js";
 import {
-	KV_ADDR, KV_SIZE, KEY, ID_MAX, decodeArea, encodeArea, getValue, setValue, deleteValue, getKey, keyValue, keyValid, idValue, putArea, putKeys, areaForWrite, KEYS,
+	KV_ADDR, KV_SIZE, KEY, ID_MAX, GW_ID_MAX, decodeArea, encodeArea, getValue, setValue, deleteValue, getKey, keyValue, keyValid, idValue, putArea, putKeys, areaForWrite, KEYS,
 } from "../static/js/codeplug/kv.js";
 import { decode, encode, empty, validate } from "../static/js/codeplug/model.js";
 import { CpsSerial, writeRanges } from "../static/js/codeplug/transport.js";
@@ -147,6 +147,10 @@ test("settings area: an ID of any width; a value the setting can't take reads ab
 	assert.equal(getKey([{ key: 1, value: idValue(ID_MAX) }], ARS), ID_MAX);
 	assert.equal(getKey([{ key: 1, value: idValue(ID_MAX + 1) }], ARS), null);
 	assert.equal(getKey([{ key: 1, value: idValue(0xFFFFFFFF) }], ARS), null);
+	// the gateway's may be the system's (IPI), never all call
+	assert.equal(getKey([{ key: 2, value: idValue(16776899) }], GW), 16776899);
+	assert.equal(getKey([{ key: 2, value: idValue(GW_ID_MAX) }], GW), GW_ID_MAX);
+	assert.equal(getKey([{ key: 2, value: idValue(0xFFFFFF) }], GW), null);
 });
 
 test("settings area: every scalar type follows its row (3.1)", () => {

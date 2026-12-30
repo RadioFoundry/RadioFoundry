@@ -96,7 +96,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | Key | Name | Type | Value | Radio's own copy | Requires |
 |---|---|---|---|---|---|
 | 0x0001 | ARS server | id | The presence server's DMR ID for ARS registration ([dmr-data.md](dmr-data.md) 6); 0 = ARS off | `ds_ars_server` | ARS in the build (`CONFIG_DMR_ARS`) |
-| 0x0002 | IP gateway | id | The DMR ID of the radio that takes the host's off-net IP packets ([usb-network.md](usb-network.md) 3.1); 0 = none | `ds_ip_gateway` | IP gateway in the build (`CONFIG_DMR_IP_GATEWAY`) |
+| 0x0002 | IP gateway | id | The DMR ID that takes the host's off-net IP packets ([usb-network.md](usb-network.md) 3.1): a radio's or the system's (IPI 16776899), up to 16777214; 0 = none | `ds_ip_gateway` | IP gateway in the build (`CONFIG_DMR_IP_GATEWAY`) |
 | 0x0003 | Call end tone | bool | Off silences the tone when a DMR call heard ends (Settings > Sound) | `sound_flags` bit 4 | DMR and tones in the build (`CONFIG_DMR`, `CONFIG_BEEP`) |
 | 0x0004 | TOT warning tone | bool | Off silences the tone before the transmit time-out | `sound_flags` bit 5 | Tones in the build (`CONFIG_BEEP`) |
 | 0x0005 | Battery tone | bool | Off silences the low and critical battery tones | `sound_flags` bit 6 | Tones in the build (`CONFIG_BEEP`) |
@@ -140,7 +140,7 @@ A type names how a value is encoded, never how wide it is. A value's length (2.2
 | int | Signed, little endian, 1 to 8 bytes. A shorter value sign-extends from its stored length |
 | bool | A uint: 0 = off, anything else on; a writer stores 0 or 1 |
 | enum | A uint. Values are only appended: a value never changes meaning |
-| id | A uint DMR ID, at most 16776415 (`CODEPLUG_DMR_ID_MAX`). 0 is a value (the setting off), not absent |
+| id | A uint DMR ID, at most 16776415 (`CODEPLUG_DMR_ID_MAX`), or the row's range (the IP gateway's takes the system's IDs too). 0 is a value (the setting off), not absent |
 | string | The bytes of the value, no terminator, length from the entry |
 | record | Fixed fields in a fixed order, each of a stated size, for settings that are only valid together (3.2). It grows by appending fields (4) |
 | record list | A key family (below): one key per record, each record's value is of the type its row names |
@@ -150,7 +150,7 @@ appended fields.
 
 **A value the reader can't take reads as if the key were absent.** That is an empty scalar, one longer than 8
 bytes, a number wider than the reader's field, a number outside the range its row gives, an enum value the reader
-doesn't know, and an ID above 16776415. The radio then keeps its own setting (5). Nothing is clamped: a tool that
+doesn't know, and an ID above the row's range. The radio then keeps its own setting (5). Nothing is clamped: a tool that
 writes 200 where a radio takes 1 to 10 hasn't set 10.
 
 A type is never redefined, and a new meaning gets a new key.

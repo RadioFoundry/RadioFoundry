@@ -3617,7 +3617,7 @@ static void data_save_settings(uint32_t now_ms)
 				  ((cur.ipConfirmed == DMR_IPC_OFF ? SETTINGS_DS_IPC_OFF :
 				    cur.ipConfirmed == DMR_IPC_ALL ? SETTINGS_DS_IPC_ALL : 0u) << SETTINGS_DS_IPC_SHIFT));
 	memcpy(st->ds_ip_rule, cur.ipConfirmedRule, sizeof(st->ds_ip_rule));
-	st->ds_ip_gateway = cur.ipGatewayId;
+	st->ds_ip_gateway = cur.ipGatewayId != 0 ? cur.ipGatewayId : SETTINGS_DS_GW_OFF;
 	st->ds_stored = 1;
 	settings_end(now_ms);
 }
@@ -3748,7 +3748,8 @@ static void data_init(radio_sm_t *sm)
 	// IP packets: compressed headers where the ports allow, confirmed only for the rules the user sets
 	dmrDataSettings_t set = { .arsServer = 0, .radioCheckReply = true, .callAlertAck = true, .lrrpReply = true,
 				  .hasGps = false, .smsFormat = DMR_SMS_FORMAT_DEFAULT, .udpCompress = DMR_UDPC_AUTO,
-				  .ipConfirmed = DMR_IPC_RULES, .ipConfirmedTries = DMR_IPC_TRIES_DEFAULT };
+				  .ipConfirmed = DMR_IPC_RULES, .ipConfirmedTries = DMR_IPC_TRIES_DEFAULT,
+				  .ipGatewayId = DMR_IP_GATEWAY_DEFAULT };
 #if CONFIG_DMR_LRRP
 	// The position service answers (data_own_position). A source can come later (a GPS found after start-up, a fixed
 	// position typed in): no fix until then
@@ -3776,7 +3777,8 @@ static void data_init(radio_sm_t *sm)
 				  DMR_IPC_RULES;
 		set.ipConfirmedTries = (st->ds_ip_cnf & 0x0F) ? (st->ds_ip_cnf & 0x0F) : DMR_IPC_TRIES_DEFAULT;
 		memcpy(set.ipConfirmedRule, st->ds_ip_rule, sizeof(set.ipConfirmedRule));
-		set.ipGatewayId = st->ds_ip_gateway & 0xFFFFFFu;	// 0 in a record from before it (off)
+		// 0: a record from before IPI was the default (from before the setting, or off then by default): IPI
+		set.ipGatewayId = st->ds_ip_gateway != 0 ? st->ds_ip_gateway & 0xFFFFFFu : DMR_IP_GATEWAY_DEFAULT;
 	}
 	// The settings store's copy as saved, then the keys over it: a key it doesn't hold yet (a factory reset leaves the
 	// codeplug, a power cut before the copy was saved) differs from data_saved, so the first tick saves the copy
@@ -3861,9 +3863,7 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 	// the setting in force (data_save_settings above follows it); on a system with an IP gateway, that gateway
 	uint32_t off_net = data_saved.ipGatewayId;
 #if CONFIG_DMR_TRUNK_TX
-	if (sm->t3_on && radio_t3v.ip_gw) {
-		off_net = T3_ID_IPI;
-	}
+	off_net = dmrIpGatewayRoute(off_net, sm->t3_on, radio_t3v.ip_gw);
 #endif
 	ipGatewaySetOffNetId(off_net);
 #endif
