@@ -22,9 +22,9 @@ tools/usrp_client.py from the host's side of the link, and switches it back to s
   test_usrp_dmr_tx_soak  radio_tx, either form (the radio's: ADPCM over its UART, PCM over USB): --usrp-seconds of test
                      speech from the host as one DMR call, lowest power. The radio stays up (no reset, no new crash
                      record), its idle task never waits 1.5 s (the hang check is at 3 s), the stream loses almost no
-                     frames, and the bench hears one call of that length. While it transmits the radio answers nothing
-                     but USRP (host-transmit mode, usrp-adpcm.md 8): the web page and the debug link over UDP time out,
-                     and answer again after the unkey
+                     frames, and the bench hears one call of that length. While it transmits over a UART host port
+                     the radio answers nothing but USRP (host-transmit mode, usrp-adpcm.md 8): the web page and the
+                     debug link over UDP time out, and answer again after the unkey; over USB both keep answering
   test_usrp_dmr_rx_soak  either form: a bench DMR call of --usrp-seconds reaches the host as keyup frames in the radio's
                      form, the link keeping up, the radio staying up
   test_usrp_digital_refused  the VFO in P25, NXDN or YSF: keyup frames from the host key nothing (no transmission
@@ -263,7 +263,7 @@ def test_usrp_digital_refused(radio, pytestconfig, mode):
     print("states:", states, "usrp:", " ".join(f"{k}={before.get(k)}->{after[k]}" for k in sorted(after)))
     assert "tx" not in states, f"{mode}: the host's keyup keyed the radio: {states}"
     assert int(after["usrp.ptt_downs"]) == int(before["usrp.ptt_downs"]), f"{mode}: a transmission started: {after}"
-    assert int(after["usrp.refused"]) > int(before["usrp.refused"]), f"{mode}: the keyup wasn't counted refused: {after}"
+    assert int(after["usrp.refused"]) > int(before["usrp.refused"]), f"{mode}: the keyup not counted refused: {after}"
 
 
 @pytest.mark.feature("net_usrp")
@@ -510,7 +510,8 @@ def test_usrp_dmr_tx_soak(radio, sdr_bench, pytestconfig):
         mid = {}
 
         def probe():
-            # Host-transmit mode, 3 s in: nothing but USRP answers (usrp-adpcm.md 8)
+            # 3 s in: on a UART host port nothing but USRP answers (host-transmit mode); over USB nothing is held
+            # (usrp-adpcm.md 8)
             time.sleep(3.0)
             mid["debug"] = answers(lambda: link.view(["link"]), 4.0)
             if web:
@@ -544,11 +545,14 @@ def test_usrp_dmr_tx_soak(radio, sdr_bench, pytestconfig):
     # whose clock is 500 ppm off the host's. An overflow is a burst the buffer couldn't hold
     assert d.get("slip.drops", 0) <= seconds * 8000 // 1000, f"clock correction past 1000 ppm: {d}"
     assert d.get("slip.overflow", 0) == 0, d
-    assert mid.get("debug") is False, "the debug link over UDP answered during the host transmission"
+    held = adpcm        # a UART host port holds the other services; USB holds none
+    what = "answered" if held else "stopped answering"
+    assert mid.get("debug") is not held, f"the debug link over UDP {what} during the host transmission"
     if web:
-        assert mid.get("web") is False, "the web page answered during the host transmission"
+        assert mid.get("web") is not held, f"the web page {what} during the host transmission"
         assert web_after, "the web page didn't answer after the unkey"
-    assert quiet1 > quiet0, "no packet counted as dropped in host-transmit mode"
+    if held:
+        assert quiet1 > quiet0, "no packet counted as dropped in host-transmit mode"
     assert len(calls) == 1, f"the bench heard {len(calls)} calls, expected 1"
     k = calls[0]
     assert k.get("src") == own and k.get("ended") == "terminator", k
