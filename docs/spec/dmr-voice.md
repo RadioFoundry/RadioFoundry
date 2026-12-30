@@ -32,7 +32,8 @@ A) beside the channel's (`cc`, `ts`), which PTT always uses.
 
 A call that doesn't pass is shown as busy ("not played") while it lasts, and counts for polite channel access.
 
-A voice LC header or terminator whose RS(12,9) check fails is not taken. With the channel's Accept invalid CRC
+A voice LC with source 0 opens no call (a block of zeros passes the checks). A voice LC header or terminator whose
+RS(12,9) check fails is not taken. With the channel's Accept invalid CRC
 (`dmr_listen_filter_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md) 7.3.3) it is taken when the same
 9 LC octets are among the last 12 different ones that failed (`core/fec/rx_seen.h`): a system that sends every LC that
 way repeats it, and a burst damaged on the air rarely decodes the same twice. A voice burst's embedded LC whose
@@ -263,7 +264,8 @@ consecutive voice bursts therefore play without an LC when it is known whose the
 | On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; in a group call after a terminator nobody until an LC names one, and the screens show the talkgroup. A terminator names the talker of a call that ends without an LC | the next channel |
 
 The first LC read settles it: the same target plays on without a break, another target ends the presumed call and is
-judged by the listen rules. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
+judged by the listen rules. Bursts other than voice keep a call for 1 s after its last header or voice burst, no
+longer. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
 reported behind it), for a burst whose slot is not known through a repeater, or for a granted target that may be
 encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not the
 last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that
@@ -299,7 +301,10 @@ is on the other slot (an SFR user hears one call on both, so there the slot does
 terminator counts only once both slots are known. A longer wait could give a call the header of another over. A call
 that fades and resumes by late entry keeps its PI header. When the next over's voice LC header comes with the last over
 still open (its terminator missed), the last over's PI header is dropped, also for the same caller, but one that came
-after the last voice is the new over's and is kept. An embedded LC with another caller drops none, as it can be a
+after the last voice is the new over's and is kept, whatever that header says. Otherwise a PI header counts only for a
+call whose LC has the privacy option: one heard in a clear call (a stray, another station's) doesn't mute it, and waits
+for the late LC of an over whose start was missed. A voice LC header without the privacy option, or two embedded LCs in
+a row without it, end the last over's encryption. An embedded LC with another caller drops none, as it can be a
 corrupted one. The same MI reported again, in the call's voice or before the call is joined, is the same header: the
 keystream's time counts from the first report. The static keystream can't undo an MI-based scheme, so such a call plays
 only through the crypt hook (`dmr_crypt_fn`, 5.1) with a key for its algorithm and key ID; otherwise it is dropped as
