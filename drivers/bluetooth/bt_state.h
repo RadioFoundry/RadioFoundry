@@ -121,46 +121,32 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 	return u;
 }
 
-// What the classic tunnel's sender may do, the speaker mic's too (its lines come only there). The tunnel names no device,
-// so nothing while a classic device allowed nothing is linked, as it may be that one's; else what every linked device that
-// carries data may do, else that of the one classic device of no known kind (a paired device the module linked again by
-// itself names only a profile). The named host (,SPP) may be a classic serial app writing here too, until it writes in the Low
-// Energy tunnel (host_le): till then a payload gets its rights only as far as every linked device that may send one has
-// them, so no device borrows another's
+// What a payload in the classic tunnel may do, the speaker mic's too (its lines come only there). The tunnel names no
+// sender, so a right holds only if every device that could have sent the payload has it: each linked classic device for
+// what its kind sends (bt_kinds), and the named host (,SPP) until it writes in the Low Energy tunnel (host_le). Nothing
+// while a classic link is unknown: one with no entry, refused, or not yet judged (bt_link_pending)
 static inline uint8_t bt_classic_uses(const bt_t *b)
 {
 	if (b->off_n != 0u) {
 		return 0;
 	}
+	uint8_t may = HAL_BT_USE_ALL, sent = 0;
 	for (uint8_t i = 0; i < b->links; i++) {
-		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
-		if (!bt_kinds[k].le && b->linked[i].uses == 0u) {
-			return 0;	// refused, or not yet judged (bt_link_pending)
+		const bt_kind_t *k = &bt_kinds[b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u];
+		if (k->le) {
+			continue;
 		}
-	}
-	uint8_t other = 0, others = 0, all = 0xFFu, data_all = 0xFFu;
-	bool data = false;
-	for (uint8_t i = 0; i < b->links; i++) {
-		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
-		if (bt_kinds[k].data) {
-			all &= b->linked[i].uses;
-			data_all &= b->linked[i].uses;
-			data = true;
-		} else if (k == HAL_BT_KIND_HEADSET) {
-			// May write too, a speaker mic found by a search: taken to send its PTT and keys only, never host link
-			// bytes, so a classic host or phone app keeps its Computer link beside the user's headset
-			all &= (uint8_t)(b->linked[i].uses | HAL_BT_USE_HOST);
-			data_all &= (uint8_t)(b->linked[i].uses | HAL_BT_USE_HOST);
-		} else if (k == HAL_BT_KIND_OTHER && !bt_kinds[k].le) {
-			other = b->linked[i].uses;
-			all &= other;
-			others++;
+		if (b->linked[i].uses == 0u) {
+			return 0;
 		}
+		may &= (uint8_t)(b->linked[i].uses | (uint8_t)~k->sends);
+		sent |= k->sends;
 	}
 	if (!bt_addr_zero(b->data_addr) && !b->host_le) {
-		return (uint8_t)(b->data_uses & all);
+		may &= b->data_uses;
+		sent = HAL_BT_USE_ALL;
 	}
-	return data ? data_all : (others == 1u ? other : 0u);
+	return (uint8_t)(may & sent);
 }
 
 // What the data link's last payload may do: one in the Low Energy serial tunnel is its named device's

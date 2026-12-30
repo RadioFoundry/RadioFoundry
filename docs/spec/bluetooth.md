@@ -289,17 +289,23 @@ only one it can be and sends its own PTT or key: a device that stays when anothe
 or `+KEY=` line count for that only while no other device that writes in the classic tunnel (a phone, a host that
 hasn't written over Low Energy) is linked, as the line may be that device's.
 
-With no host named, a payload in the classic tunnel gets only what every linked device that sends data (a speaker
-microphone, a phone) may do: a microphone allowed PTT and a phone allowed only the Computer link leave it neither. The
-host (`+CONN:<address>,SPP`) is a Low Energy or a classic serial app: the module names both the same way. A
-payload in the Low Energy serial tunnel is the host's. Until the host has written there, a payload in the classic
-tunnel gets the host's rights only as far as every linked device that may send one (a speaker microphone, a phone, a
-device of no known kind) has them too, so no device borrows another's Computer link. On both paths, named host or not, a
-headset limits PTT and keys the same way, as a microphone found by a search has a headset's class, but not the
-Computer link: a classic host or phone app keeps it beside the user's headset. The tunnel doesn't name its sender, so
-a device that reports a headset's class can use that Computer link through the classic tunnel. Once the host has
-written in the Low Energy tunnel, classic payloads are never its own: the microphone's PTT, keys and session follow the classic
-devices' rights alone, whatever the host writes.
+The classic tunnel doesn't name its sender, so a payload there gets one rule (`bt_classic_uses`): a right holds only
+if every device that could have sent the payload has it. Each linked classic device counts for what its kind may send
+(`bt_kinds[].sends`), and the host (`+CONN:<address>,SPP`, a Low Energy or a classic serial app: the module names both
+the same way) counts until it writes in the Low Energy tunnel. A payload there is the host's, and from then on classic
+payloads are never its own. Nothing at all while a classic link is unknown: one with no entry on the list, refused, or
+not yet judged.
+
+| Kind | Counts for |
+|---|---|
+| Speaker microphone, phone, a device of no known kind | every right |
+| Headset | audio, PTT and keys: a microphone found by a search has a headset's class, but sends no host link bytes |
+| Car kit, headphones, the PTT button (Low Energy) | nothing: they don't write in the classic tunnel |
+
+So a microphone allowed PTT beside a phone allowed only the Computer link gets neither, and beside a device of no known
+kind it keys only once that device is allowed PTT too. A headset allowed audio only keeps PTT off but leaves the
+Computer link to a host or phone app, which means a device that reports a headset's class can use that link through
+the classic tunnel.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
 complete.

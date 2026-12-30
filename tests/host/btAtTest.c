@@ -544,6 +544,19 @@ static void test_links(void)
 	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) == 0u);
 	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	CHECK((bt_classic_uses(&b) & HAL_BT_USE_HOST) != 0u && (bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
+	// One rule for every sender: a headset alone gets its own PTT, never the Computer link (it sends no host bytes);
+	// two devices of no known kind give only what both have
+	test_init(&b);
+	feed(&b, "+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_HEADSET);
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_ALL));
+	CHECK(bt_classic_uses(&b) == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	test_init(&b);
+	feed(&b, "+CONN:112233445566,AG\r\n+CONN:0011223344AA,AG\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER && b.linked[1].kind == HAL_BT_KIND_OTHER);
+	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_PTT | HAL_BT_USE_HOST));
+	CHECK(bt_classic_uses(&b) == HAL_BT_USE_PTT);
 	// No host named, a phone app linked: the headset limits PTT and keys the same way, the Computer link stays
 	test_init(&b);
 	feed(&b, "+SCAN:A0B1C2D3E4F6,5A020C,-070,\"Phone\"\r\n+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n");
@@ -910,7 +923,9 @@ static void test_tunnel_owner(void)
 	feed(&b, "+CONN:112233445566,AG\r\n");
 	tunnel(&b, "+PTT=P\r\n");
 	CHECK(!bt_ptt(&b) && bt_data_uses(&b) == 0);
-	bt_allow(&b, X, HAL_BT_USE_AUDIO);	// paired: the mic's PTT counts beside it
+	bt_allow(&b, X, HAL_BT_USE_AUDIO);	// a device of no known kind may be the sender: audio only keeps PTT off
+	CHECK(!bt_ptt(&b) && (bt_data_uses(&b) & HAL_BT_USE_PTT) == 0u);
+	bt_allow(&b, X, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);	// allowed PTT too: the mic's PTT counts beside it
 	CHECK(bt_ptt(&b));
 	// a headset and two PTT buttons fill the list
 	test_init(&b);

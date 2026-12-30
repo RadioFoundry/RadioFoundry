@@ -165,7 +165,9 @@ all** while another such device is connected.
 
 Rows that need the module are dimmed until the module is on. A BT01 speaker microphone pairs as a device; its PTT and
 keys work like the radio's own. Its screen and its zone, channel and brightness controls work only while **PTT and
-keys** is on for it.
+keys** is on for it. The radio can't tell which connected device sent a key, so the microphone's PTT and keys also need
+**PTT and keys** on for every other connected phone, headset or device the radio can't identify. A car kit or
+headphones don't count.
 
 ### Power saving (key 7)
 

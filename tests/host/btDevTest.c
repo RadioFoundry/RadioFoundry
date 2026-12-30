@@ -329,7 +329,10 @@ static void test_at_mic_rights(void)
 	bt_dev_hal.mic_view(&v);
 	run(1000);
 	CHECK(sent_text("AT+ADATA=") < 0);
-	CHECK(bt_dev_hal.allow(X, HAL_BT_USE_AUDIO));
+	CHECK(bt_dev_hal.allow(X, HAL_BT_USE_AUDIO));	// no known kind: it may be the sender, so audio only isn't enough
+	run(1000);
+	CHECK(sent_text("AT+ADATA=") < 0);
+	CHECK(bt_dev_hal.allow(X, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	run(1000);
 	CHECK(sent_text("AT+ADATA=") >= 0);
 	settle();
