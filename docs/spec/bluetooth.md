@@ -213,9 +213,12 @@ back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker pl
 ## 6. Host link (`CONFIG_BT_HOSTLINK`)
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
-link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). Anyone paired gets every debug link command except STUB, BT's AT operation and DMRIP KEY, so the switch is off by default and
-the menu's **Computer link** row is off until the user turns it on. The row's setting is stored
-([settings-store.md](settings-store.md), `sound_flags` bit 2), so the link comes back after a restart.
+link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). A device with
+the link gets every debug link command except STUB, BT's AT operation and DMRIP KEY, so the radio's **Computer link**
+row is off until the user turns it on, and only a device the user allowed it to gets the link: a paired device's
+Computer link choice is off unless the user picked it, in the pairing question or the device's menu. The row's setting
+is stored ([settings-store.md](settings-store.md), `sound_flags` bit 2), so the link comes back after a restart for
+those devices only. Forget or the device's menu takes it from one device, the row from all.
 
 The host link serves one port at a time. A request from the other port takes over only when no protocol holds the
 current one (a hotspot, CPS, TNC or PPP session, or a frame under way); otherwise its bytes are dropped and counted.
@@ -244,7 +247,9 @@ gives up on the rest. Over an AT+ module the reply goes in the tunnel the last p
 **What a device writes is never read as the module's lines.** The parser follows a payload by its count. When the count
 can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header), it drops bytes until the
 line was quiet for 20 ms: the module passes each write on in one burst, and a host writes every 40 ms or more, so one
-error costs one write, not the session. A payload that gets no byte for 100 ms is dropped too. Dropped bytes may have held a
+error costs one write, not the session. The bytes dropped may have held a link's start or end, so once the line is
+quiet the radio asks the module which links are up (`AT+CONN?`): a role with none up ends its links. A lost end of one
+of two links in the same role stays until that role's next change. A payload that gets no byte for 100 ms is dropped too. Dropped bytes may have held a
 release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
 would key again.
 
@@ -257,10 +262,17 @@ late.
 **Whose payload it is.** A payload names no device. While a classic device that is allowed nothing is linked, listed or
 not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The number in a
 tunnel's header is not known to tell two peers apart, so an allowed microphone is blocked too until the other device
-leaves. The PTT button's own line still counts. A microphone that opened its link beside another device gets its kind once
-it is the only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it. A payload in the Low Energy serial tunnel is
-the named host's, and one in the classic tunnel never is while a speaker microphone is linked: the microphone's PTT,
-keys and session follow the classic tunnel's rights alone, whatever the host writes.
+leaves. That holds for a device the user refused too, which stays linked when ending its link would end the
+microphone's: letting the microphone's rights through would give them to whatever the refused device sends. The PTT
+button's own line still counts. A microphone that opened its link beside another device gets its kind once it is the
+only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it.
+
+The host (`+CONN:<address>,SPP`) is a Low Energy or a classic serial app: the module names both the same way. A
+payload in the Low Energy serial tunnel is the host's. Until the host has written there, a payload in the classic
+tunnel gets the host's rights only as far as every linked device that may send one (a speaker microphone, a phone, a
+device of no known kind) has them too, so no device borrows another's Computer link. Once the host has written in the
+Low Energy tunnel, classic payloads are never its own: the microphone's PTT, keys and session follow the classic
+devices' rights alone, whatever the host writes.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
 complete.
