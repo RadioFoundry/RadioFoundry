@@ -923,6 +923,21 @@ msgid "No APRS tones on this radio; DMR positions work."
 msgstr "Sem tons APRS neste rádio; posição DMR funciona."
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_PACKET_MODE"
+msgid "Packet mode: APRS waits."
+msgstr "Modo pacotes: APRS espera."
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_NOT_FM"
+msgid "Packet needs FM."
+msgstr "Pacotes só em FM."
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_SCANNING"
+msgid "Packet: scan is on."
+msgstr "Pacotes: varredura ativa."
+
+#: core/ui/ui_aprs.c
 msgctxt "WHY_APRS_NOT_IN_BUILD"
 msgid "APRS: not in this build"
 msgstr "APRS: não incluso"
@@ -931,6 +946,11 @@ msgstr "APRS: não incluso"
 msgctxt "APRS_BODY_NO_CALLSIGN"
 msgid "No callsign"
 msgstr "Sem indicativo"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BODY_PACKET_ON"
+msgid " packet on "
+msgstr " pacotes em "
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_ON"
@@ -1023,6 +1043,11 @@ msgid "Mute APRS audio"
 msgstr "Silenciar APRS"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_KISS_MODE"
+msgid "KISS mode"
+msgstr "Modo KISS"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA por USB"
@@ -1036,6 +1061,11 @@ msgstr "Sim"
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "Como o canal"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_PACKET"
+msgid "Packet"
+msgstr "Pacotes"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1061,6 +1091,11 @@ msgstr "Beacons ligados"
 msgctxt "APRS_TOAST_BEACONS_OFF"
 msgid "Beacons off"
 msgstr "Beacons desligados"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_KISS_OFF"
+msgid "KISS on USB is off"
+msgstr "KISS por USB desligado"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"

@@ -9,7 +9,7 @@
 #if CONFIG_NET_KISS	// the whole file
 #include "net/net_svc.h"
 #include "net/tcp.h"
-#include "aprs/kiss.h"
+#include "packet/kiss.h"
 #include "aprs/aprs.h"
 #include "aprs/aprs_host.h"
 #include "hal_time.h"

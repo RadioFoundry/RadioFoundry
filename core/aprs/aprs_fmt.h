@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "aprs/ax25.h"
+#include "packet/ax25.h"
 
 #define APRS_DEG		10000000L	// position units per degree
 #define APRS_COURSE_NONE	0xFFFFu

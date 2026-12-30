@@ -30,7 +30,7 @@ run-boards:: d578uvRfPlanTest
 
 # PB9's samples: APRS tones through the core's demodulator (tone_synth.h)
 TESTS   += d578uvToneSynthTest
-d578uvToneSynthTest: $(HERE)d578uvToneSynthTest.c $(HERE)../../../drivers/audio/tone_synth/tone_synth.h $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/aprs/ax25.c
+d578uvToneSynthTest: $(HERE)d578uvToneSynthTest.c $(HERE)../../../drivers/audio/tone_synth/tone_synth.h $(CORE)/packet/hdlc.c $(CORE)/packet/afsk.c $(CORE)/packet/ax25.c
 	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
 
 run-boards:: d578uvToneSynthTest

@@ -277,6 +277,9 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
 - No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
   radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
+- No [audio linking for AllStarLink and DVSwitch](15-usb-network.md#linking-audio-allstarlink-and-dvswitch) in the
+  default image, and no DMR ID database over TFTP (`iddb.bin`). To have them, build with `CONFIG_NET_USRP=y` and
+  `CONFIG_TFTP_IDDB=y`, and make room as for SNMP above. Reading and writing the codeplug over TFTP stays.
 
 ### Verified on the DM-1701
 
@@ -477,6 +480,9 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
 - No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
   radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
+- No [audio linking for AllStarLink and DVSwitch](15-usb-network.md#linking-audio-allstarlink-and-dvswitch) in the
+  default image, and no DMR ID database over TFTP (`iddb.bin`). To have them, build with `CONFIG_NET_USRP=y` and
+  `CONFIG_TFTP_IDDB=y`, and make room as for SNMP above. Reading and writing the codeplug over TFTP stays.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
   **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
