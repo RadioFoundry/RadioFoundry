@@ -265,8 +265,11 @@ call's slot for TV_Inactive returns quietly. After a return the TSCC has T_Nosig
 **Call timers.** Every call followed runs an overall call timer from its grant (6.6.2.3.2.9 c). Its value is fixed at
 the grant (`t3_call_t.limit_ms`): a CallTimer_Parms heard later, away for a payload interrupt, doesn't change it (a
 late entry's may give the time left, 6.6.2.4.2). A grant moving the call to another channel or slot (6.6.2.3.2.4)
-doesn't restart it. When it runs out the radio sends N_Maint P_MAINT (DISCON) on the call's slot, whatever the call (a
-talkgroup call's listener too), then returns, and a talkgroup call's late-entry grants don't take it back. While the
+doesn't restart it. When it runs out in a private call or a talkgroup call the radio made, the radio sends N_Maint
+P_MAINT (DISCON) on the call's slot and returns; that talkgroup call's late-entry grants don't take it back. A talkgroup
+call's recipient returns sending nothing (6.6.2.3.2.5): the TS clears a call on any P_MAINT, and the others stay in it
+(6.6.2.4.1); its late-entry grants take the radio back once `T3_REGRANT_MS` is past (the radio may have left by its own
+timer, shorter than the site's). While the
 user talks, the over ends first with its terminator, as on a release, and PTT stays off (`TXDENY_CEASED`) until
 released. A disconnect that gets no slot in `T3_INACTIVE_MS` more is dropped. The timer is the site's, from the
 C_BCAST CallTimer_Parms (7.2.19.2), else the radio's own (`t3_ms_call_limit`). A TSCC with another system code (another

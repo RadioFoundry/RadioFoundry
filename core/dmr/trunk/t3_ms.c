@@ -3519,16 +3519,17 @@ void t3_ms_data_heard(t3_ms_t *ms, uint32_t now)
 	}
 }
 
-// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, any call (a talkgroup call's listener too), then
-// back. The TS clears the call on it (6.6.2.3.1.6 b): a late-entry grant for that talkgroup call after it is stale,
-// not followed; a new call's set-up grant is. A disconnect that gets no slot is given up T3_INACTIVE_MS after it
-// fell due
+// The overall call timer ran out (6.6.2.3.2.9 c): N_Maint P_MAINT, then back. A talkgroup call's recipient ends it
+// sending nothing (6.6.2.3.2.5): the TS would clear the call for everyone on a P_MAINT, and the rest stay in it
+// (6.6.2.4.1); its late-entry grants may take the radio back, which left by its own timer. A talkgroup call the radio
+// made is cleared by its P_MAINT: late-entry grants for it after that are stale, not followed. A disconnect that gets
+// no slot is given up T3_INACTIVE_MS after it fell due
 static void leave_call(t3_ms_t *ms, uint32_t now)
 {
-	if (ms->call.group) {
-		ms->left_dst = ms->call.dst;
-	}
-	if (ms->tx.count == 0 && may_send(ms)) {
+	if ((ms->call.ours || !ms->call.group) && ms->tx.count == 0 && may_send(ms)) {
+		if (ms->call.group) {
+			ms->left_dst = ms->call.dst;
+		}
 		send_discon(ms);
 		return;
 	}

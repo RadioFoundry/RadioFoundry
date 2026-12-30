@@ -4373,7 +4373,8 @@ static void t3_publish(radio_sm_t *sm)
 	v->cli_count = m->cli.count;
 	v->cli_gw = m->cli.gw;
 	// The number belongs to the call followed (not one that ended), or to the gateway's call ringing now
-	v->call_cli = (m->state == T3_FOLLOW && m->call.cli) || (m->ring_src != 0 && m->ring_src == m->cli.gw && m->cli_ring);
+	v->call_cli = (m->state == T3_FOLLOW && m->call.cli) ||
+		      (m->ring_src != 0 && t3_ms_same_party(m->ring_src, m->cli.gw) && m->cli_ring);
 	v->cli_dst = m->cli.dst;
 	v->cli_group = m->cli.group;
 	v->cli_n = m->cli.n;

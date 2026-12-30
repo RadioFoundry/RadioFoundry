@@ -72,7 +72,7 @@ static void cli_get(const radio_t3_view_t *x, void *ctx)
 	c->on = x->on;
 	// The call's, or the ringing call's (not followed yet) where the caller asks for it: an earlier call from the
 	// gateway isn't named by it
-	if (!x->call_cli || x->cli_gw != c->gw || x->cli_n == 0 || (x->state != T3_FOLLOW && !c->ring)) {
+	if (!x->call_cli || !t3_ms_same_party(x->cli_gw, c->gw) || x->cli_n == 0 || (x->state != T3_FOLLOW && !c->ring)) {
 		return;
 	}
 	char d[T3_DIAL_MAX + 1];

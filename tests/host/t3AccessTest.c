@@ -1342,6 +1342,33 @@ static void test_private_call(void)
 	frames(&ms, 2);
 	CHECK(ms.state == T3_CAMPED, "the timed-out call's late entry: not followed");
 	g.u.grant.late_entry = false;
+	// A talkgroup call heard, not made: its timer ends it sending nothing (6.6.2.3.2.5), the rest stay in it, and its
+	// late-entry grants take the radio back once the call just left is past T3_REGRANT_MS
+	frames(&ms, T3_REGRANT_MS / 60 + 2);
+	t3_csbk_t hg = grant(T3_OP_TV_GRANT, 998, 1, TG_A, CALLER);
+	rx(&ms, 1, &hg);
+	frames(&ms, 2);
+	CHECK(ms.state == T3_FOLLOW && !ms.call.ours, "a talkgroup call heard");
+	nsent = 0;
+	uint32_t t_rcv = ms.call.start_ms + T3_CALL_MAX_MS;
+	while (ms.state == T3_FOLLOW && (int32_t)(T - t_rcv) < 5000) {
+		T += 30;
+		t3_ms_slot(&ms, T, 1, at_known, at_busy);
+		poll_all(&ms);
+		T += 30;
+		t3_ms_slot(&ms, T, 2, at_known, at_busy);
+		poll_all(&ms);
+		t3_ms_activity(&ms, T, ms.call.slot);
+	}
+	CHECK(ms.state == T3_CAMPED && nsent == 0 && (int32_t)(T - t_rcv) >= 0,
+	      "a recipient's timer: back, %d sent, %d ms past it", nsent, (int)(T - t_rcv));
+	frames(&ms, T3_REGRANT_MS / 60 + 2);
+	hg.u.grant.late_entry = true;
+	rx(&ms, 1, &hg);
+	frames(&ms, 2);
+	CHECK(ms.state == T3_FOLLOW, "its late entry: followed again");
+	t3_ms_end_call(&ms, T);
+	frames(&ms, T3_REGRANT_MS / 60 + 2);
 	// ... and with no grant, TP_Timer ends it as unanswered
 	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call again");
 	frames(&ms, 2);

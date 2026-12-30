@@ -25,7 +25,9 @@ void radio_req_t3_dial(const char *digits) { (void)digits; }
 void radio_req_t3_poll(uint32_t id) { (void)id; }
 bool radio_t3_name(uint8_t n, char *name) { (void)n; (void)name; return false; }
 bool radio_t3_usable(uint8_t n) { (void)n; return false; }
-bool t3_dial_gw(uint32_t id) { return id == T3_ID_PSTNI; }
+bool t3_dial_gw(uint32_t id) { return id == T3_ID_PSTNI || id == T3_ID_PSTNDI; }
+// PSTNI and its offset timing ID are one gateway
+bool t3_ms_same_party(uint32_t a, uint32_t b) { return a == b || (t3_dial_gw(a) && t3_dial_gw(b)); }
 void str_copy(char *dst, size_t cap, const char *src) { snprintf(dst, cap, "%s", src); }
 radio_t3_setup_t *radio_t3_staged(void) { return &staged; }
 void radio_t3_reset(radio_t3_setup_t *s) { (void)s; }
@@ -107,6 +109,8 @@ int main(void)
 	CHECK(ui_svc_t3_cli(T3_ID_PSTNI, true, num, sizeof num) && strcmp(num, "9999999") == 0);
 	wide.state = T3_FOLLOW;
 	CHECK(ui_svc_t3_cli(T3_ID_PSTNI, false, num, sizeof num) && strcmp(num, "9999999") == 0);
+	// The call named by the gateway's offset timing ID: the number sent from its aligned one is its own
+	CHECK(ui_svc_t3_cli(T3_ID_PSTNDI, false, num, sizeof num) && strcmp(num, "9999999") == 0);
 #endif
 
 	printf("t3ViewTest: %d failures\n", failures);

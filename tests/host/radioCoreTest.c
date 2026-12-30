@@ -16408,6 +16408,23 @@ static void test_t3_phone_call(void)
 	run(300);
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED && !radio_t3v.call_cli);	// ended: a later call's isn't this number
+	// The number sent from the gateway's aligned ID, the page from its offset timing one: the same gateway (6.6.1.6.1),
+	// so the ring shows the number
+	t3_site_run(3000);
+	udt_down_rx(T3_ID_PSTNI, true, T3_UDTF_BCD, num, sizeof num);
+	t3_csbk_t pd = pg;
+	pd.u.ahoy.src = T3_ID_PSTNDI;
+	t3_csbk_rx(&pd, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == T3_ID_PSTNDI && radio_t3v.call_cli && radio_t3v.cli_gw == T3_ID_PSTNI);
+	t3_csbk_t cn = pd;
+	cn.u.ahoy.kind = T3_SK_CANCEL;
+	cn.u.ahoy.kind_flag = false;
+	t3_csbk_rx(&cn, 1);
+	t3_site_run(300);
+	radio_sm_t3_brief(&sm);
+	CHECK(sm.view.t3.ring_src == 0);
 
 	// Leaving a talkgroup call for the telephone number with a tap: released, it still dials
 	t3_site_run(3000);
