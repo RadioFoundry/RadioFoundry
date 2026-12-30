@@ -178,11 +178,12 @@ typedef struct {
 	int16_t rssi_dbm;
 } p25_call_t;
 
-// Clear, as far as the call says so far: its encryption sync or header, else its link control's service options (a late
-// entry, a header lost). Neither yet: not known, and nothing of it is played
+// Clear unless the call says otherwise: its encryption sync or header, else its link control's service options (a late
+// entry, a header lost). Neither read yet: taken as clear, as voice can decode where its link control doesn't, and
+// losing clear speech costs more than a moment of noise
 static inline bool p25_call_clear(const p25_call_t *c)
 {
-	return c->have_alg ? c->algid == P25_ALGID_CLEAR : c->have_lc && !c->lc.protected;
+	return c->have_alg ? c->algid == P25_ALGID_CLEAR : !(c->have_lc && c->lc.protected);
 }
 
 typedef struct {

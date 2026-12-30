@@ -651,16 +651,16 @@ static void testCallLayer(void)
 	CHECK(cs.nvoice == 9, "only the LDU before the encryption sync was played: %u frames", cs.nvoice);
 }
 
-// Which voice of a call entered without its header is handed on: only once the call is known to be clear
+// Which voice of a call entered without its header is handed on: all of it until the call says it is encrypted
 static void testLateEncrypted(void)
 {
 	// Each LDU: lost, its link control or encryption sync can't be read; enc, the service options say protected and
 	// the sync has an algorithm. want: voice frames handed on
 	static const struct { uint8_t enc, lost, first2, want; const char *what; } t[] = {
 		{ 1, 0x00, 0, 0, "encrypted, from an LDU1" }, { 1, 0x00, 1, 0, "encrypted, from an LDU2" },
-		{ 1, 0x2A, 0, 0, "encrypted, three syncs lost" }, { 1, 0x03, 0, 0, "encrypted, both lost at first" },
+		{ 1, 0x2A, 0, 0, "encrypted, three syncs lost" }, { 1, 0x03, 0, 18, "encrypted, both lost at first" },
 		{ 0, 0x00, 0, 54, "clear, from an LDU1" }, { 0, 0x00, 1, 54, "clear, from an LDU2" },
-		{ 0, 0x2A, 0, 54, "clear, syncs lost" }, { 0, 0x01, 0, 45, "clear, the first link control lost" },
+		{ 0, 0x2A, 0, 54, "clear, syncs lost" }, { 0, 0x01, 0, 54, "clear, the first link control lost" },
 	};
 	static const uint8_t lsd[2] = { 0, 0 };
 
