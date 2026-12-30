@@ -207,11 +207,11 @@ typedef struct
 	bool        rfTot;			// over the TOT, or a call the modem can't repeat (voiceMoves): not repeated any more
 	bool        rfBusy;			// MMDVM inbound busy: until the call's terminator (or its last burst) has been repeated
 	bool        rfTermQueued;	// the call's terminator is queued: network bursts can queue behind it
+	bool        rfVoice;		// the call is a voice call (a voice header, PI header or voice burst taken in it)
 	uint32_t    rfStartMs;
 	uint32_t    rfLastMs;
 	uint8_t     rfLc[SFR_LC_LENGTH];// the call's LC: from its header or embedded LC, all 0 until known (cleared per call)
 	sfrDedup_t  rfDedup;
-	bool        rfVoice;		// the call is a voice call (a voice header, PI header or voice burst taken in it)
 	bool        rfHold;			// a data call (CSBK, data header, blocks) being heard: not sent until it's over, so it's
 								// heard with the repeater not keyed (its receiver reports bit errors while it sends)
 	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
