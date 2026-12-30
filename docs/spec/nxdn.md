@@ -129,6 +129,7 @@ Receive:
 | Header (non-superframe, two FACCH1 VCALL) | a call starts with its fields |
 | A superframe frame without a call | a call starts as a late entry; its fields come once the four SACCH parts (structures 1/4 to 4/4) are in, in order (TS 1-B 4.1.6) |
 | VCALL_IV in either FACCH1 | the call is encrypted |
+| Supported OTA Alias fragments in superframe FACCH1 | a complete, checksum-verified alias updates the caller view |
 | Header VCALL with other fields during a call | the old call ended unseen: a new one starts |
 | Superframe VCALL with other fields during a call | taken only when the next superframe's VCALL matches: each SACCH part has a 6-bit CRC, so about one corrupted part in 64 passes |
 | A SACCH with another RAN than the call's (heard with RAN 0, or a call started on a header whose SACCH was lost) | the call's RAN changes only when the next SACCH carries the same one, for the same reason |
@@ -140,6 +141,20 @@ Scrambled voice takes its superframe position from the frame's SACCH. A frame wh
 read, carries the position on from the last valid one once a valid SACCH has followed the one before it in sequence.
 A SACCH that breaks a sequence known so far is not followed until the next one agrees with it (its CRC has 6 bits).
 Other scrambled voice without a valid SACCH is held.
+
+With `CONFIG_NXDN_OTA_ALIAS`, the call layer receives the over-the-air alias on FACCH1 and SACCH.
+Each fragment starts with `3F 68 82 04`. Octet 4 is `14`, `24`, `34`, or `44` in order. The first three fragments each
+carry four text bytes in octets 5–8. The last carries two text bytes followed by the big-endian sum of all 14
+text bytes. Octet 9 is zero. Text is printable ASCII with zero padding. The receiver waits for the complete
+sequence and the caller identity before publishing. Partial text is cleared at a new call.
+
+Transmit takes the configured radio name at PTT on a stored channel with its transmit alias enabled. An empty
+name skips the alias.
+The transmitter puts both pairs of fragments in the first two superframe frames after the VCALL header,
+using both FACCH1 halves in each frame. At both rates, SACCH alternates one VCALL superframe with one alias
+fragment, repeating the four fragments in order for longer calls. SACCH carries the same nine-byte fragment
+without the final FACCH1 zero byte. Its rotation uses no extra voice slots. Receive assembles the two carriers
+independently so a missed FACCH1 fragment cannot interrupt a SACCH alias.
 
 Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FACCH1), superframe frames (SACCH VCALL
 part 1/4 to 4/4, four VCH), and a release frame (SACCH IDLE, TX_REL in both FACCH1). Frames go out symbol by symbol:
