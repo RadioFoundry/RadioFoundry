@@ -274,6 +274,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
+- No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
+  radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
 
 ### Verified on the DM-1701
 
