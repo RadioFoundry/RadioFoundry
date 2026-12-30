@@ -264,7 +264,8 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
-	uint32_t display_flipped;	// 1 = upside down, 0 = normal (also the default for older records)
+	uint8_t display_flipped;	// 1 = upside down, 0 = normal (also the default for older records)
+	uint8_t reserved12[3];		// 0
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

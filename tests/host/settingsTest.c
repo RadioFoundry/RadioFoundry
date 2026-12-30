@@ -743,7 +743,7 @@ static void test_display_flip_upgrade(void)
 	settings_read(&s);
 	CHECK(s.display_flipped == 0 && s.squelch == 4);
 
-	for (uint32_t flipped = 1; flipped <= 2; flipped++) {
+	for (uint8_t flipped = 1; flipped <= 2; flipped++) {
 		settings_begin()->display_flipped = flipped & 1u;
 		settings_end(100);
 		settings_poll(100 + SETTINGS_SAVE_DELAY_MS);
@@ -1096,6 +1096,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, bt_flags), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
 		{ offsetof(settings_t, display_flipped), 412 },
+		{ offsetof(settings_t, reserved12), 413 },
 	};
 	CHECK(sizeof(settings_t) == 416);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
