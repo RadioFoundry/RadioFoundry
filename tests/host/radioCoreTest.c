@@ -7401,6 +7401,17 @@ static void test_soft_volume(void)
 		debuglink_view_radio(&sm.view, &t);
 		CHECK(strstr(buf, "volume.src=none") != NULL && strstr(buf, "volume.knob=20") != NULL);
 	}
+	// Transmitting can disturb a watched knob's reading: the position stands while keyed and for a moment after
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	vol_knob = 80;
+	run(500);
+	CHECK(sm.view.volume_knob == 20);
+	req(RREQ_PTT, 0);
+	run(RADIO_KNOB_TX_QUIET_MS / 2);
+	CHECK(sm.view.state != RS_TX && sm.view.volume_knob == 20);
+	run(RADIO_KNOB_TX_QUIET_MS);
+	CHECK(sm.view.volume_knob == 80);
 	fake_radio.volume = r_volume;
 	// No knob (-1): the default step goes out at start-up as 50 %
 	vol_knob = -1;
@@ -7537,6 +7548,15 @@ static void test_soft_volume(void)
 	}
 	run(500);
 	CHECK(vol_knob - sm.view.volume_knob <= 1);
+	// Where the knob sets the level, it is followed through a transmission
+	vol_calls = 0;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	vol_knob = 70;
+	run(100);
+	CHECK(sm.view.state == RS_TX && vol_calls == 1 && vol_last == 70 && sm.view.volume_knob == 70);
+	req(RREQ_PTT, 0);
+	run(100);
 	vol_knob = 90;
 	run(100);
 	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 0 }, 1) == DL_ST_OK);
@@ -8894,6 +8914,17 @@ static void test_modem_voice(void)
 	CHECK(d->state == RDMR_IDLE && !hw.led[LED_GREEN] && !hw.audio);
 	hear_call(true, 3100, 3107777, 2, 1, false);	// not in the listen list: shown, not played
 	CHECK(d->state == RDMR_RX_OTHER && !hw.audio);
+#if !RFOUNDRY_MCU_VOICE
+	// No frames pass the MCU: neither the voice test signal nor capture can work
+	CHECK(debuglink_radio_feature_op(DL_OP_VOICE_TEST, (const uint8_t[]){ 1 }, 1) == DL_ST_UNAVAILABLE);
+	CHECK(debuglink_radio_feature_op(DL_OP_VOICE_CAPTURE, (const uint8_t[]){ 8 }, 1) == DL_ST_UNAVAILABLE);
+#endif
+	// The voice_cap view says the same as op 41: built only where frames pass the MCU
+	char vcap[64];
+	dl_text_t t;
+	dl_text_init(&t, vcap, sizeof vcap);
+	debuglink_view_voice_cap(&t);
+	CHECK(strstr(vcap, (CONFIG_VOICE_CAPTURE && RFOUNDRY_MCU_VOICE) ? "built=1\n" : "built=0\n") != NULL);
 }
 
 #if CONFIG_DMR_PRIVACY

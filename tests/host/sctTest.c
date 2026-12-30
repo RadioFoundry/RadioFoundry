@@ -4278,12 +4278,12 @@ static void test_dmr_carrier_settle(void)
 	m->stop();
 }
 
-// The ready after a transmission set the chip up on noise: a carrier first heard SCT_DMR_CR_LATE_MS or more after it
-// gets lost, then ready again; a reply inside that time keeps it
+// The ready after a transmission stands until the hold sends the loss: a reply that starts any time before then gets no
+// lost and ready again, which would cut its first burst
 static void test_dmr_carrier_late(void)
 {
+	static const uint16_t gaps[] = { 80, 100, 180, SCT_DMR_CR_HOLD_MS - 10 };
 	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
-	const uint8_t *d;
 	sct_dmr_stats_t st;
 	uint32_t t = 2000;
 
@@ -4291,28 +4291,19 @@ static void test_dmr_carrier_late(void)
 	nsent = 0;
 	sct_dmr_poll(t);
 	CHECK(m->start(&cfg, on_event, NULL));
-	for (int late = 0; late < 2; late++) {
+	for (unsigned i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++) {
 		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 		m->tx_end();
 		sct_dmr_poll(t += SCT_DMR_DONE_MS);
 		sct_dmr_poll(t += 40);			// settled: ready
 		int n = nsent;
 		sct_dmr_carrier(0);
-		uint32_t gap = late ? SCT_DMR_CR_LATE_MS : SCT_DMR_CR_LATE_MS - 20;
-		sct_dmr_poll(t += gap);
+		sct_dmr_poll(t += gaps[i]);
 		sct_dmr_carrier(2);
-		if (!late) {
-			CHECK(cr_sent_since(n) == 0);	// an early reply: the ready stands
-		} else {
-			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
-			CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0);
-			sct_dmr_poll(t += 2);
-			sct_dmr_carrier(2);
-			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
-			CHECK(cr_sent_since(n) == 2 && d != NULL && d[0] == 2);
-		}
-		// Then the carrier's gaps are a station's between its bursts: no more restarts
-		n = nsent;
+		sct_dmr_poll(t += 2);
+		sct_dmr_carrier(2);
+		CHECK(cr_sent_since(n) == 0);
+		// The carrier's gaps are a station's between its bursts
 		sct_dmr_carrier(0);
 		sct_dmr_poll(t += SCT_DMR_CR_LATE_MS + 10);
 		sct_dmr_carrier(2);
@@ -4322,7 +4313,7 @@ static void test_dmr_carrier_late(void)
 		sct_dmr_poll(t += 10);
 	}
 	sct_dmr_get_stats(&st);
-	CHECK(st.carrier_rearms == 1);
+	CHECK(st.carrier_rearms == 0);
 	m->stop();
 }
 
@@ -4575,39 +4566,6 @@ static void test_dmr_carrier_deaf(void)
 	}
 	sct_dmr_get_stats(&st);
 	CHECK(st.cr_deaf == 1);
-	m->stop();
-}
-
-// A port with a slow carrier detector (cr_late_keep): a carrier first heard SCT_DMR_CR_LATE_MS or more after the ready
-// keeps that ready, since a restart then would cut the burst the chip is already syncing to
-static const sct_dmr_port_t port_late_keep = {
-	.send = d_send, .call_option = { 0x01, 0x40, 0x42, 0x47, 0x08 }, .rx_ready = 2, .rx_settle_ms = 40,
-	.cr_late_keep = true, .ready = d_ready, .lock = d_lock, .unlock = d_unlock,
-};
-
-static void test_dmr_carrier_late_keep(void)
-{
-	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
-	sct_dmr_stats_t st;
-	uint32_t t = 2000;
-
-	sct_dmr_init(&port_late_keep);
-	nsent = 0;
-	sct_dmr_poll(t);
-	CHECK(m->start(&cfg, on_event, NULL));
-	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	m->tx_end();
-	sct_dmr_poll(t += SCT_DMR_DONE_MS);
-	sct_dmr_poll(t += 40);			// settled: ready
-	int n = nsent;
-	sct_dmr_carrier(0);
-	sct_dmr_poll(t += SCT_DMR_CR_LATE_MS + 50);
-	sct_dmr_carrier(2);
-	sct_dmr_poll(t += 2);
-	sct_dmr_carrier(2);
-	CHECK(cr_sent_since(n) == 0);		// the ready stands
-	sct_dmr_get_stats(&st);
-	CHECK(st.carrier_rearms == 0);
 	m->stop();
 }
 
@@ -7418,7 +7376,6 @@ int main(void)
 	test_dmr_rx_acquiring();
 	test_dmr_hunt_stall();
 	test_dmr_carrier_deaf();
-	test_dmr_carrier_late_keep();
 	test_dmr_voice_frames();
 	test_dmr_voice_frames_pi();
 	test_dmr_voice_frames_two_calls();

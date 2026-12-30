@@ -179,8 +179,7 @@ static struct {
 	uint32_t cr_gone;	// ... when it last said the carrier went (the loss may not have gone out: SCT_DMR_CR_HOLD_MS)
 	uint8_t cr_sent;	// ... the chip's, CR_UNSENT after each WORK_MODE receive
 	bool cr_settling;	// back from a transmission: the port's rx_ready goes out at cr_due
-	bool cr_blind;		// that ready went out with no carrier seen since
-	bool cr_late;		// a carrier came up SCT_DMR_CR_LATE_MS or more after it: lost, then ready
+	bool cr_late;		// a repeater's outbound back after SCT_DMR_CR_LATE_MS or more: lost, then ready
 	uint32_t cr_due;
 	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
 
@@ -417,12 +416,11 @@ static void carrier_step(void)
 		s.cr_want = s.port->rx_ready;
 		s.cr_seen = s.now;
 		s.cr_sent = CR_UNSENT;
-		s.cr_blind = s.cr_want != 0;
 		s.cr_late = false;
 		if (s.port->rx_rehunt && s.cr_used && s.cr_want != 0 && carrier_restart())
 			return;	// ready at the next step
 	} else if (s.cr_late) {
-		// That ready set the chip up on noise, deaf to the carrier that came later (modem-sct.md 3)
+		// The chip stays deaf to an outbound that dropped and came back until a ready (sct_dmr_carrier)
 		if (carrier_restart())
 			s.cr_late = false;
 		return;
@@ -464,8 +462,6 @@ static void carrier_step(void)
 		s.cr_sent = s.cr_want;
 		if (s.cr_want != 0)
 			s.cr_heard = s.now;
-		else
-			s.cr_blind = false;
 		if (s.cr_want == 0) {
 			s.slot_verified = false;
 			s.slot_hunt = 0;
@@ -2637,7 +2633,6 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 	s.slot_due = false;
 	rx_voice_clear();
 	s.cr_settling = false;
-	s.cr_blind = false;
 	s.cr_late = false;
 	if (!up) {
 		s.start_wait = false;
@@ -3074,15 +3069,11 @@ void sct_dmr_carrier(uint8_t ready)
 			s.cr_back_kicked = false;
 		}
 		if (ready != 0) {
-			if (s.cr_blind && !s.port->cr_late_keep && !s.rv[0].on && !s.rv[1].on &&
-			    (int32_t)(s.now - s.cr_seen) >= SCT_DMR_CR_LATE_MS)
-				s.cr_late = true;
 			// A repeater's outbound back after a gap the hold kept from the chip (it dropped and keyed again): the
 			// chip stays deaf to it until a ready, so lost, then ready. Direct mode: gaps inside one station's call
 			if (s.cfg.repeater && !was && s.cr_sent != 0 && s.cr_sent != CR_UNSENT && !s.rv[0].on && !s.rv[1].on &&
 			    (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
 				s.cr_late = true;
-			s.cr_blind = false;
 			s.cr_seen = s.now;
 		}
 	}
