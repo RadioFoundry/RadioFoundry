@@ -547,6 +547,8 @@ void ui_sb_target(char *buf, size_t len, const ui_target_t *t)
 		sb_str(&b, TR(VALUE_ALL_CALL, "All call"));
 		return;
 	}
+	if (ui_sb_phone(&b, t->id, !t->group, t->name))
+		return;
 	if (t->group) {
 		sb_str(&b, "TG ");
 		sb_u32(&b, t->id, 1);
@@ -696,7 +698,7 @@ static void station(sbuf_t *b, const ui_event_t *ev)
 	name_mark = b->p;
 	if (ev->name[0])
 		sb_str(b, ev->name);
-	else if (!ui_sb_gw_caller(b, ev->id))
+	else if (!ui_sb_gw_caller(b, ev->id, true))
 		sb_u32(b, ev->id, 1);
 }
 
@@ -758,7 +760,14 @@ static void handle_event(const ui_event_t *ev)
 	case UI_EV_PRIVATE_CALL:
 		sb_str(&b, TR(CALL_BANNER_PRIVATE_FROM, "Private call from "));
 		station(&b, ev);
-		banner(UI_BANNER_PRIVATE, false, ev->id, title, TR(HINT_PTT_REPLIES, "PTT replies"));
+		{
+			const char *hint = TR(HINT_PTT_REPLIES, "PTT replies");
+#if CONFIG_DMR_TRUNK
+			if (view->t3.in_phone)	// a telephone call: Back on Home hangs up
+				hint = TR(HOME_HINT_END_CALL, "Back end call");
+#endif
+			banner(UI_BANNER_PRIVATE, false, ev->id, title, hint);
+		}
 		vibrate(UI_VIBE_CALL);
 		break;
 	case UI_EV_RADIO_CHECK:
@@ -2388,11 +2397,14 @@ void ui_app_key(const input_event_t *ev)
 		ptt_held = ev->gesture == GESTURE_DOWN;	// PTT sends only DOWN and UP (raw edges)
 	if (ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_TONE_BURST)
 		return;		// the input layer already sent these to the radio
-	// While PTT keys the radio the digit keys do nothing: no Find, channel entry or speed dial under the TX screen.
-	// On FM with DTMF the input task gives them (and * and #) to the radio core instead and they never get here
-	// (radio-features.md 3.7). A transmission the radio starts by itself (an APRS beacon) leaves them alone: the user
-	// may be typing a frequency or a filter
-	if (ptt_held && view->state == RS_TX && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9)
+	// While PTT is held the keypad (digits, * and #) does nothing: no Find, channel entry, speed dial, Quick settings
+	// or call back under the TX screen. From the press, not once keyed: a DMR slot or a trunked grant takes a while.
+	// On FM with DTMF the input task gives them to the radio core instead and they never get here (radio-features.md
+	// 3.7). A refused PTT leaves them alone, and so does a transmission the radio starts by itself (an APRS beacon):
+	// the user may be typing a frequency or a filter
+	bool keypad = (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) || ev->action == ACT_QUICK ||
+		      ev->action == ACT_CONTEXT;
+	if (ptt_held && view->state != RS_TX_DENIED && keypad)
 		return;
 	// A/B in dual watch retunes both receivers: its beep goes after the switch (the radio task takes requests in
 	// order), as a retune inside a beep can let the receiver's noise through the speaker
@@ -2577,12 +2589,6 @@ void ui_app_key(const input_event_t *ev)
 		banner_open();
 		return;
 	}
-#if CONFIG_DMR_TRUNK
-	if (!typing && view->t3.alerting && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
-		ui_svc_t3_cancel();
-		return;
-	}
-#endif
 	// A banner that waits for the user is over every screen, not just Home: BACK hides it first, wherever it is
 	if (!typing && ui_st.banner.kind != UI_BANNER_NONE && ui_st.banner.hold && ev->action == ACT_BACK &&
 			ev->gesture == GESTURE_PRESS) {
@@ -2590,10 +2596,30 @@ void ui_app_key(const input_event_t *ev)
 		dirty = true;
 		return;
 	}
+#if CONFIG_DMR_TRUNK
+	// Back cancels a call asked for on Home, as its hint says; elsewhere Back is that screen's
+	// Not over digits typed: Home's Back deletes those first, one per press. Over the caller's banner it still ends
+	// the call (the far end talking)
+	bool home_back = !typing && stack[sp].scr == SCR_HOME && !ui_st.entry && ev->action == ACT_BACK &&
+			 ev->gesture == GESTURE_PRESS;
+	if (home_back && (view->t3.alerting || view->t3.requesting)) {
+		ui_svc_t3_cancel();
+		return;
+	}
+	// A private call (a telephone call too) stays up between overs: Back on Home ends it, as Home's hint says
+	if (home_back && view->t3.in_phone && view->state != RS_TX) {
+		ui_svc_t3_end();
+		return;
+	}
+#endif
 	// QUICK opens quick settings from any screen; BACK returns to where the user was
 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
+	bool star_digit = false;	// Find on a trunked system: * types a telephone number's digit (find_key)
+#if CONFIG_DMR_TRUNK_GW
+	star_digit = stack[sp].scr == SCR_FIND && view->t3.on;
+#endif
 	if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS && stack[sp].scr != SCR_QUICK &&
-			stack[sp].scr != SCR_DIAG && stack[sp].scr != SCR_HOME && !typing &&
+			stack[sp].scr != SCR_DIAG && stack[sp].scr != SCR_HOME && !typing && !star_digit &&
 			!ON_BL_TEST()) {	// * steps the rate in the backlight tests
 		ui_push(SCR_QUICK, 0);
 		return;
@@ -2828,6 +2854,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		ui_push(SCR_INCOMING_CALL, 0);
 		wake_req = true;
 	}
+	// A toast's text below (the toast keeps the pointer): one buffer, as a toast shown replaces the one before
+	static char toast_text[CODEPLUG_NAME_LEN + 32];
 	// Back on the trunked system from its fallback channel (dmr-trunking.md 12.5): the radio beeped, the toast names it
 	static uint32_t backs_seen;
 	if (v->t3.backs != backs_seen) {
@@ -2835,14 +2863,26 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		backs_seen = v->t3.backs;
 		char name[CODEPLUG_NAME_LEN + 1];
 		if (back && ui_svc_t3_name((uint8_t)(v->t3.sys - 1u), name)) {
-			static char msg[CODEPLUG_NAME_LEN + 32];	// the toast keeps the pointer
 			sbuf_t b;
-			sb_init(&b, msg, sizeof msg);
+			sb_init(&b, toast_text, sizeof toast_text);
 			sb_str(&b, TR(TRUNK_TOAST_BACK_ON, "Back on "));
 			sb_str(&b, name);
-			ui_toast(msg);
+			ui_toast(toast_text);
 		}
 	}
+	// A call dialed or ringing fails after PTT was let go: why, as a denial would say it
+	static uint8_t fails_seen;
+	if (v->t3.fails != fails_seen) {
+		bool more = (uint8_t)(v->t3.fails - fails_seen) < 128u;	// counted up, not a restart's zero
+		fails_seen = v->t3.fails;
+		if (more)
+			ui_toast(ui_deny_text(v, TXDENY_TRUNK, toast_text, sizeof toast_text));
+	}
+	// A private call ends, whoever ended it (the user, the other party, the line or the system)
+	static bool in_phone;
+	if (in_phone && !v->t3.in_phone && v->t3.on)
+		ui_toast(TR(TRUNK_TOAST_CALL_ENDED, "Call ended"));
+	in_phone = v->t3.in_phone;
 	// A short data poll from the menus that got no answer (dmr-trunking.md 7.6); an answer shows as a message
 	static uint16_t poll_fails_seen;
 	if (v->t3.poll_fails != poll_fails_seen) {

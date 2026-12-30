@@ -192,6 +192,11 @@ msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
 msgstr "Appel privé de "
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "Ret raccrocher"
+
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
 msgid "answered ("
@@ -791,6 +796,11 @@ msgstr "{Redémarrage pour installer|Redémarrage}"
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "De retour sur "
+
+#: core/ui/ui_app.c
+msgctxt "TRUNK_TOAST_CALL_ENDED"
+msgid "Call ended"
+msgstr "Appel terminé"
 
 #: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_POLL_NO_DATA"
@@ -5618,6 +5628,31 @@ msgid "Registration refused"
 msgstr "Enregistrement refusé"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALLED_BUSY"
+msgid "Busy"
+msgstr "Occupé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_AWAY"
+msgid "Not reachable"
+msgstr "Injoignable"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_SYS_BUSY"
+msgid "System busy"
+msgstr "Système occupé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALL_REFUSED"
+msgid "Call refused"
+msgstr "Appel refusé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_UNANSWERED"
+msgid "No answer"
+msgstr "Pas de réponse"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_UNMAPPED"
 msgid "Unknown channel "
 msgstr "Canal inconnu "
@@ -5716,6 +5751,16 @@ msgstr "Vérifiez les réglages du système"
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
 msgstr "Faites ajouter votre ID"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_TRY_LATER"
+msgid "Try again later"
+msgstr "Réessayez plus tard"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_WORD_PHONE"
+msgid "Phone"
+msgstr "Téléphone"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
@@ -6041,6 +6086,11 @@ msgstr "OK accord Ret efface"
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# ignorer Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_CANCEL_CALL"
+msgid "Back cancel call"
+msgstr "Ret annuler"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"

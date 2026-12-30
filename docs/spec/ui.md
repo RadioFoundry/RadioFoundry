@@ -453,10 +453,10 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 |---|---|---|
 | BACK | up one level, or clear one thing on Home (entry, banner, scan, reply, digital monitor, temporary change) | Home |
 | SELECT | open / choose | the alternative (save, permanent, Quick on radios without a QUICK key) |
-| QUICK | Quick settings (closes them again) | lock / unlock the keys |
-| CONTEXT | the focused item's actions; a banner's target while one is up | Recent |
+| QUICK | Quick settings (closes them again); nothing while PTT is held | lock / unlock the keys; nothing while PTT is held |
+| CONTEXT | the focused item's actions; a banner's target while one is up; nothing while PTT is held | Recent; nothing while PTT is held |
 | TALK_TARGET | the talk target picker | |
-| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT keys the radio; on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT keys the radio |
+| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT is held (from the press, before the radio keys; not when PTT is refused); on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT is held |
 | PTT | talk to the focused person or talkgroup once (one-shot), else the channel's target | |
 
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
