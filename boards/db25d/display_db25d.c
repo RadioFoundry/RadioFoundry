@@ -131,7 +131,7 @@ static const st7735_bus_t bus = {
 };
 
 // The panel's factory VCOM and positive gamma (hardware-db25d.md 5).
-static const st7735_color_init_t panel_color = {
+static const st7735_color_t panel_color = {
 	.vcom = 0x12,
 	.gamma_positive = { 0x04, 0x22, 0x07, 0x0A, 0x2E, 0x30, 0x25, 0x2A,
 			    0x28, 0x26, 0x2E, 0x3A, 0x00, 0x01, 0x03, 0x13 },
@@ -144,7 +144,6 @@ static const st7735_t panel = {
 	.type = 1,
 	.width = LCD_W,
 	.height = LCD_H,
-	.color_init = &panel_color,
 };
 
 static void init(void)
@@ -161,7 +160,7 @@ static void init(void)
 		hrc_irq_restore(s);
 		hrc_ssi_init(SPI2_BASE, LCD_SPI_BAUDR);
 	}
-	st7735_init(&panel);
+	st7735_init_color(&panel, &panel_color);
 	ready = true;
 }
 

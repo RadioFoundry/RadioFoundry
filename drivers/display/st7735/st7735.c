@@ -17,7 +17,6 @@ enum {
 	CMD_COLMOD = 0x3A,
 	CMD_VMCTR1 = 0xC5,
 	CMD_GMCTRP1 = 0xE0,
-	CMD_GMCTRN1 = 0xE1,
 };
 
 // Init tables: entries of { command, parameter count, parameters... }. Command 0x00 (NOP on these controllers,
@@ -36,16 +35,9 @@ static const uint8_t init_st7735[] = {
 	0xC2, 2, 0x0D, 0x00,
 	0xC3, 2, 0x8D, 0x2A,
 	0xC4, 2, 0x8D, 0xEE,
-};
-
-static const st7735_color_init_t color_default = {
-	.vcom = 0x1A,
-	.gamma_positive = { 0x04, 0x0C, 0x07, 0x0A, 0x2E, 0x30, 0x25, 0x2A,
-			    0x28, 0x26, 0x2E, 0x3A, 0x00, 0x01, 0x03, 0x13 },
-};
-
-static const uint8_t gamma_negative[] = {
-	0x04, 0x16, 0x06, 0x0D, 0x2D, 0x26, 0x23, 0x27, 0x27, 0x25, 0x2D, 0x3B, 0x00, 0x01, 0x04, 0x13,
+	0xC5, 1, 0x1A,					// VCOM
+	0xE0, 16, 0x04, 0x0C, 0x07, 0x0A, 0x2E, 0x30, 0x25, 0x2A, 0x28, 0x26, 0x2E, 0x3A, 0x00, 0x01, 0x03, 0x13,
+	0xE1, 16, 0x04, 0x16, 0x06, 0x0D, 0x2D, 0x26, 0x23, 0x27, 0x27, 0x25, 0x2D, 0x3B, 0x00, 0x01, 0x04, 0x13,
 };
 
 // Unlock variant, before and after the one register that differs between types 2 and 3 (0xFD)
@@ -138,7 +130,7 @@ static void set_window(const st7735_bus_t *b, uint16_t x0, uint16_t y0, uint16_t
 	b->cmd(CMD_RAMWR);
 }
 
-static void setup(const st7735_t *p, bool pulse)
+static void setup(const st7735_t *p, bool pulse, const st7735_color_t *color)
 {
 	const st7735_bus_t *b = p->bus;
 	uint8_t type = p->type & 3;
@@ -156,12 +148,11 @@ static void setup(const st7735_t *p, bool pulse)
 	bool slpout;
 	if (type <= 1) {
 		slpout = run_table(b, init_st7735, sizeof(init_st7735));
-		const st7735_color_init_t *color = p->color_init != NULL ? p->color_init : &color_default;
-		cmd1(b, CMD_VMCTR1, color->vcom);
-		b->cmd(CMD_GMCTRP1);
-		b->data(color->gamma_positive, sizeof color->gamma_positive);
-		b->cmd(CMD_GMCTRN1);
-		b->data(gamma_negative, sizeof gamma_negative);
+		if (color != NULL) {
+			cmd1(b, CMD_VMCTR1, color->vcom);
+			b->cmd(CMD_GMCTRP1);
+			b->data(color->gamma_positive, sizeof color->gamma_positive);
+		}
 	} else {
 		slpout = run_table(b, init_unlock_a, sizeof(init_unlock_a));
 		cmd1(b, 0xFD, type == 2 ? 0x4F : 0x40);
@@ -183,14 +174,19 @@ static void setup(const st7735_t *p, bool pulse)
 	st7735_display_on(p, true);
 }
 
+void st7735_init_color(const st7735_t *p, const st7735_color_t *color)
+{
+	setup(p, true, color);
+}
+
 void st7735_init(const st7735_t *p)
 {
-	setup(p, true);
+	st7735_init_color(p, NULL);
 }
 
 void st7735_restart(const st7735_t *p)
 {
-	setup(p, false);
+	setup(p, false, NULL);
 }
 
 void st7735_write_rows(const st7735_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1)
