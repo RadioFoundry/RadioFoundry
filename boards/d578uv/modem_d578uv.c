@@ -446,6 +446,8 @@ static const sct_dmr_port_t port = {
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
+	.tx_aux = sct3258_tx_aux,
+	.tx_aux_ok = sct3258_tx_aux_ok,
 	.pcm_ctl = SCT3258_PCM_CTL,
 #if CONFIG_AIR
 	.spk_pull = d578uv_air_spk_pull,

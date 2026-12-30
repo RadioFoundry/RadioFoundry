@@ -115,6 +115,11 @@ static struct {
 	bool audio_tx;		// codec_tx went: codec_rx is due at the return to receive
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
+	uint8_t aux_mask;	// tx_aux
+	uint8_t aux_n;
+	bool aux_due;
+	bool aux_have;
+	uint8_t aux_w[16];
 	uint8_t emb_lc[LC_BYTES];
 	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
 	bool f_due;		// ... to send before its voice starts
@@ -128,6 +133,13 @@ static struct {
 
 	// RX
 	uint8_t rx_cc;
+	// Another repeater's outbound heard (cc_read): its color code read twice in a row, and until ours is read twice
+	// in a row or the carrier comes back after a gap (the run of one other value, and the gap seen, kept for that)
+	bool cc_other_seen;
+	bool cc_gap;
+	uint8_t cc_own_reads;
+	uint8_t cc_other_val;
+	uint8_t cc_other_run;
 	uint8_t sync;		// dmr_sync_family_t from the last DMR_SLOT_FOUND
 	int8_t ts;
 	bool slot_verified;	// a repeater's outbound: DMR_SLOT_FOUND said its slot numbering is settled, since the last return to receive
@@ -801,6 +813,61 @@ static uint32_t term_burst(void)
 	return last - over >= SCT_DMR_TERM_BURSTS ? last : 0;
 }
 
+static void add_mem_write(sct_pkt_t *p, uint16_t a, uint16_t v)
+{
+	const uint8_t f[5] = { MEMORY_RW, (uint8_t)(a >> 8), (uint8_t)a, (uint8_t)(v >> 8), (uint8_t)v };
+
+	sct_pkt_add_raw(p, f, sizeof(f));
+}
+
+static __attribute__((noinline)) bool aux_send(void)
+{
+	const uint8_t *x = s.port->tx_aux;
+	sct_pkt_t p;
+	uint8_t k = s.aux_n < 4 ? s.aux_n : 3;
+	uint16_t a = (uint16_t)((x[0] << 8 | x[1]) + k * 8);
+
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	for (uint8_t i = 0; i < 8; i++)
+		add_mem_write(&p, (uint16_t)(a + i), (uint16_t)(s.aux_w[2 * i] << 8 | s.aux_w[2 * i + 1]));
+	add_mem_write(&p, (uint16_t)(x[2] << 8 | x[3]), (uint16_t)(k + 1));
+	return send(&p);
+}
+
+static bool aux_ok(void)
+{
+	return s.port->tx_aux_ok == NULL || s.port->tx_aux_ok();
+}
+
+// Whether this LC goes in a voice frame (tx_aux)
+static bool lc_frame(bool first)
+{
+	uint8_t o = s.emb_lc[0] & 0x3Fu;
+
+	if (s.port->tx_aux == NULL)
+		return true;
+	if (first) {
+		s.aux_mask = 0;
+		s.aux_n = 0;
+		s.aux_due = false;
+		s.aux_have = false;
+	}
+	if (o >= 8 && !first) {
+		dmr_emb_lc_encode_bits(s.emb_lc, s.aux_w);	// not under aux_send's packet: the stack
+		s.aux_have = true;
+		s.aux_due = aux_ok();
+		return false;
+	}
+	if (o >= 4 && s.aux_n < o - 3)
+		s.aux_n = (uint8_t)(o - 3);
+	if (!first && (s.aux_mask & (1u << o)) != 0)
+		return false;
+	s.aux_mask |= (uint8_t)(1u << o);
+	if (o >= 4 && s.aux_have)
+		s.aux_due = aux_ok();
+	return true;
+}
+
 // The next queued burst, when the chip is ready for it
 static void tx_pump(void)
 {
@@ -845,6 +912,13 @@ static void tx_pump(void)
 			bool first = !s.voice_on;
 			bool lc = first || (s.lc_new && b->voice_index % 6 == 0);
 
+			if (lc) {
+				s.lc_new = false;
+				lc = lc_frame(first);
+			} else if (s.aux_due && !first) {
+				s.aux_due = false;
+				aux_send();
+			}
 			if (!s.tx_voice)
 				s.tx_lead = s.tx_sent;
 			else if (first)
@@ -853,7 +927,6 @@ static void tx_pump(void)
 			s.tx_voice = true;
 			vf_feed_start();
 			if (lc) {
-				s.lc_new = false;
 				q_pop();
 				s.voice_n = first ? 1u : (uint8_t)((s.voice_n + 1u) % 6u);
 				s.voice_start = first;
@@ -863,8 +936,10 @@ static void tx_pump(void)
 					s.waiting = false;
 					if (first)
 						link_lost();
-					else
+					else {
 						s.lc_new = true;	// goes at the next burst A
+						s.aux_mask &= (uint8_t)~(1u << (s.emb_lc[0] & 0x07u));
+					}
 				}
 				return;
 			}
@@ -1066,6 +1141,42 @@ static bool cc_heard(uint8_t cc)
 	return s.cc_filter < 0 || cc == (uint8_t)s.cc_filter;
 }
 
+static void cc_read(uint8_t cc)
+{
+	s.rx_cc = cc;
+	if (s.cfg.cc < 0)
+		return;
+	if (cc != (uint8_t)(s.cfg.cc & 0x0F)) {
+		// one read alone may be a misread as a signal comes up
+		s.cc_other_run = cc == s.cc_other_val && s.cc_other_run != 0 ? 2 : 1;
+		s.cc_other_val = cc;
+		if (s.cc_other_run == 2) {
+			s.cc_other_seen = true;
+			s.cc_own_reads = 0;
+		}
+	} else {
+		s.cc_other_run = 0;
+		if (s.cc_own_reads < 2 && (!s.cr_used || s.cr_want != 0))
+			s.cc_own_reads++;
+	}
+}
+
+// Another repeater's outbound: a color code not the channel's (as the stack's repeater check has it, digital monitor
+// or not), and not ours twice since (a lone other read between aside), with the board's carrier present and no sync
+// lost between. As that outbound ends, reads of ours come from what the chip makes of the noise
+static bool cc_other_read(void)
+{
+	return s.cfg.cc >= 0 && s.cc_other_seen && s.cc_own_reads < 2;
+}
+
+static void cc_reads_clear(void)
+{
+	s.cc_other_seen = false;
+	s.cc_gap = false;
+	s.cc_own_reads = 0;
+	s.cc_other_run = 0;
+}
+
 static void rx_voice_clear(void)
 {
 	if (s.rv[0].on || s.rv[1].on)
@@ -1165,7 +1276,8 @@ static void slot_tick(int8_t ts, bool frame)
 	}
 	uint8_t at = (ts == 1 || ts == 2) && cach_on_air() ? at_fresh(ts - 1) : 0;
 
-	emit_flags(DMR_EV_SLOT_TICK, ts, at, air_slot(ts), NULL);	// the received bursts' count space
+	emit_flags(DMR_EV_SLOT_TICK, ts, (uint8_t)(at | (cc_other_read() ? DMR_TICK_CC_OTHER : 0u)), air_slot(ts),
+		   NULL);	// the received bursts' count space
 }
 
 static void rx_frame(const uint8_t *f, uint8_t flen)
@@ -1621,6 +1733,7 @@ static void rx_event(uint8_t code)
 		if (code != SCT_EV_CARRIER_LOST && s.port->slot_sync && slot_lost(code == SCT_EV_SYNC_LOST_TS2))
 			break;
 		lock_reset();
+		s.cc_own_reads = 0;
 		rx_voice_clear();
 		if (s.tx == TX_IDLE)
 			emit(DMR_EV_SYNC_LOST, s.ts, next_counter(), NULL);
@@ -2046,12 +2159,12 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 			continue;
 		switch (id) {
 		case SCT_F_DMR_CC:
-			s.rx_cc = d[0] & 0x0F;
+			cc_read(d[0] & 0x0F);
 			if (cc_heard(s.rx_cc))
 				s.cr_heard = s.cr_decoded = now_ms;
 			break;
 		case SCT_F_DMR_SLOT_TYPE:
-			s.rx_cc = d[0] >> 4;
+			cc_read(d[0] >> 4);
 			if (cc_heard(s.rx_cc))
 				s.cr_heard = s.cr_decoded = now_ms;
 			break;
@@ -2087,12 +2200,6 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 // layer 2 processing, then the decoder's input from the MCU. Without the loop-back the chip refuses the frames
 // unless a DMR call it receives has started the decoder. The frames go four to a CHAN_D block, as the chip reports
 // them in a call; the chip acknowledges each block
-static void add_mem_write(sct_pkt_t *p, uint16_t a, uint16_t v)
-{
-	const uint8_t f[5] = { MEMORY_RW, (uint8_t)(a >> 8), (uint8_t)a, (uint8_t)(v >> 8), (uint8_t)v };
-
-	sct_pkt_add_raw(p, f, sizeof(f));
-}
 
 // The decoder's words with each block: the chip clears them on its own events
 static void add_ring_play(sct_pkt_t *p)
@@ -2690,6 +2797,7 @@ static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, 
 	s.started = true;
 	s.sync = DMR_SYNC_NONE;
 	lock_reset();
+	cc_reads_clear();
 	s.ts = 0;
 	s.rx_slot = 0;
 	s.slot_due = false;
@@ -2776,6 +2884,7 @@ static void x_configure(const dmr_config_t *cfg)
 	sct_pkt_t p;
 
 	s.cfg = *cfg;
+	cc_reads_clear();	// another channel's, maybe
 	s.restart_ms = s.now;	// the chip answers these with ACK 0x01 too: not a restart
 	s.rv[0].lost = s.rv[1].lost = false;	// another channel or slot: what was lost there means nothing here
 						// (a slot's loss outlives anything else on the same channel)
@@ -2787,6 +2896,7 @@ static void x_configure(const dmr_config_t *cfg)
 static void x_rx_restart(void)
 {
 	lock_reset();
+	s.cc_own_reads = 0;	// the same channel: another repeater heard on it still is
 	s.sync = DMR_SYNC_NONE;
 	s.fec_err = false;
 	s.rv[0].lost = s.rv[1].lost = false;	// as x_configure
@@ -2873,6 +2983,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.tx_edges = s.port->burst_edges != NULL ? s.port->burst_edges() : 0;
 	rx_voice_clear();
 	s.cr_want = 0;	// the board's next reading after the transmission says what is there
+	// What comes back after it is what was there before, unless that had already gone: a wake-up brings ours up
+	if (s.cc_gap && (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
+		cc_reads_clear();
+	s.cc_gap = false;
 	s.tx_ts = (int8_t)(ts == 2 ? 2 : 1);
 	s.q_count = 0;
 	s.waiting = false;
@@ -3121,11 +3235,19 @@ void sct_dmr_carrier(uint8_t ready)
 		bool was = s.cr_want != 0;
 
 		s.cr_want = ready <= 2 ? ready : 1;
-		if (ready == 0 && was)
+		if (ready == 0 && was) {
 			s.cr_gone = s.now;
+			s.cc_own_reads = 0;
+			s.cc_gap = true;
+		}
 		if (ready != 0 && !was) {
 			s.cr_back = s.now;
 			s.cr_back_kicked = false;
+			// A new outbound, maybe our repeater's: its ticks count until another color code is read in it, so a
+			// late or missing read doesn't hold our repeater back
+			if (s.cc_gap && (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
+				cc_reads_clear();
+			s.cc_gap = false;
 		}
 		if (ready != 0) {
 			// A repeater's outbound back after a gap the hold kept from the chip (it dropped and keyed again): the

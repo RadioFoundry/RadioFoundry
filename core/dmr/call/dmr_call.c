@@ -553,7 +553,8 @@ static void on_event(const dmr_event_t *ev, void *ctx)
 	if (ev->kind == DMR_EV_SLOT_TICK) {
 		int8_t ts = ev->ts;
 
-		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts) {
+		// Another color code's CACHs are another repeater's: they don't make ours up
+		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts && !(ev->flags & DMR_TICK_CC_OTHER)) {
 			if (tick_alt < 255)
 				tick_alt++;
 		} else {

@@ -1279,6 +1279,49 @@ static void test_permit_in_slot_verify(void)
 	dmr_call_set_wake_listen(NULL);
 }
 
+// A modem whose ticks are CACHs (SCT) on another repeater's outbound: CACHs carry no color code, so the modem flags
+// its ticks from the color code it read (DMR_TICK_CC_OTHER), and they don't bring our repeater up; ours still do
+static void test_cach_ticks_cc_flag(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	setup(&c);
+	sim.repeater = true;
+	sim.listen_other_cc = true;
+	sim.tick_cc_other = true;	// the modem read that color code
+	run_ms(1000);
+	CHECK(!V()->repeater_up);
+	sim.listen_other_cc = false;
+	sim.tick_cc_other = false;
+	run_ms(200);
+	CHECK(V()->repeater_up);
+
+	// Idle (CACHs, no frames): a key-up wakes ours. Ours counts once the modem reads our color code, as soon as before
+	setup(&c);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	sim.tick_cc_other = true;
+	run_ms(1000);
+	CHECK(!V()->repeater_up);
+	slot_ok = true;
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP);
+	dmr_call_ptt(false);
+	run_ms(600);
+	sim.tick_cc_other = false;
+	run_ms(180);
+	CHECK(V()->repeater_up);
+	slot_ok = false;
+	sim.repeater = false;
+	modem_under_test = &sim_modem;
+}
+
 static void test_slot_verified(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -7247,6 +7290,7 @@ int main(void)
 	test_rmo_listen_gaps();
 	test_rmo_monitor_wakeup();
 	test_cach_ticks_other_cc();
+	test_cach_ticks_cc_flag();
 	test_rmo_data_after_listened_over();
 	test_rmo_polite_cc_over_data();
 	test_tscc_refuses_conventional();
