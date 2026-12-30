@@ -54,6 +54,7 @@ typedef struct {
 	bool data_link : 1;		// a payload came in since the last restart, and no send was refused
 	bool send_wait : 1;		// a data send waits for the module's OK or ERR
 	bool mic_hello : 1;		// a speaker mic or an app asked whether a radio is there (+BT MIC): answered
+	bool data_le : 1;		// the last payload came in the Low Energy serial tunnel: data_addr's device sent it
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_detents)
 	// Classic links that came with the list full, by address: while any is up, nothing says whose the hands-free
 	// button is. off_n past BT_OFF_LIST_MAX: more than it holds, until every classic link ends
@@ -107,11 +108,15 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 	return u;
 }
 
-// What the data link may do: its named device's, else that of a linked device that carries data, else that of the one
-// classic device of no known kind (a paired device the module linked again by itself names only a profile). A payload
-// names no device, so nothing while a classic device allowed nothing is linked: it may be that one's
+// What the data link may do. A payload in the Low Energy serial tunnel is its named device's. One in the classic tunnel
+// names no device, so nothing while a classic device allowed nothing is linked, as it may be that one's; else the named
+// device's, else that of a linked device that carries data, else that of the one classic device of no known kind (a
+// paired device the module linked again by itself names only a profile)
 static inline uint8_t bt_data_uses(const bt_t *b)
 {
+	if (b->data_le && !bt_addr_zero(b->data_addr)) {
+		return b->data_uses;
+	}
 	if (b->off_n != 0u) {
 		return 0;
 	}

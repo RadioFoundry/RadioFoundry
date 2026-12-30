@@ -77,7 +77,6 @@ typedef struct {
 	uint8_t aprs_data;		// how much of "ATA:" was just seen, 4 for good: a tunnel's header may have come
 	bool aprs_good : 1;		// the FCS was good at the last flag
 	bool aprs_board : 1;		// an APRS add-on board relays the module
-	bool tunnel_data : 1;		// the last payload's tunnel is +DATA rather than +ADATA
 	char board_ver[BT_AT_BOARD_VER];	// the APRS board's version, "" without one
 	uint32_t aprs_frames, aprs_bad;	// the board's APRS frames: FCS good, and bad or cut short
 } bt_at_t;
@@ -134,7 +133,7 @@ static inline void bt_at_tunnel(bt_at_t *a, bt_t *b, const char *s, uint8_t in)
 		b->payload = (uint16_t)len;
 		b->in = in;
 		a->tunnel_ch = ch >= 0 && ch <= 99 ? (uint8_t)ch : 0u;
-		a->tunnel_data = in == BT_AT_IN_DATA;
+		b->data_le = in == BT_AT_IN_DATA;
 	}
 	if (len > (int32_t)(in == BT_AT_IN_DATA ? BT_AT_DATA_MAX : BT_AT_PAYLOAD_MAX)) {
 		b->errors++;	// it arrives cut short, so its count runs into the lines after it
@@ -510,7 +509,7 @@ static inline void bt_at_send_header(bt_t *b, char out[BT_AT_SEND_HEADER], uint1
 // An answer in the tunnel the last payload came in
 static inline uint8_t bt_at_reply_header(const bt_at_t *a, bt_t *b, char out[BT_AT_SEND_HEADER], uint16_t len)
 {
-	return bt_at_tunnel_header(b, out, a->tunnel_data, a->tunnel_ch, len);
+	return bt_at_tunnel_header(b, out, b->data_le, a->tunnel_ch, len);
 }
 
 #endif

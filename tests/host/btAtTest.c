@@ -231,16 +231,16 @@ static void test_stream(void)
 	feed_n(&b, (const uint8_t *)"\x34\x12", 2);
 	feed(&b, "\r\n");
 	CHECK(nstream == 10 && memcmp(stream, req, sizeof(req)) == 0 && stream[8] == 0x34 && stream[9] == 0x12);
-	CHECK(at.tunnel_ch == 0 && !at.tunnel_data && b.errors == 0 && b.reply == BT_R_OK);
+	CHECK(at.tunnel_ch == 0 && !b.data_le && b.errors == 0 && b.reply == BT_R_OK);
 	char head[BT_AT_SEND_HEADER];
 	CHECK(bt_at_reply_header(&at, &b, head, 224) == 17u && memcmp(head, "AT+ADATA=00,224\r\n", 17) == 0 && b.send_wait);
 	// The LE tunnel: answered in its own kind, its channel kept
 	feed(&b, "+DATA:07,1\r\nZ");
-	CHECK(nstream == 11 && stream[10] == 'Z' && at.tunnel_ch == 7 && at.tunnel_data);
+	CHECK(nstream == 11 && stream[10] == 'Z' && at.tunnel_ch == 7 && b.data_le);
 	CHECK(bt_at_reply_header(&at, &b, head, 5) == 16u && memcmp(head, "AT+DATA=07,005\r\n", 16) == 0);
 	// A channel that isn't one: tunnel 00
 	feed(&b, "+ADATA:x,1\r\nQ");
-	CHECK(at.tunnel_ch == 0 && !at.tunnel_data && nstream == 12);
+	CHECK(at.tunnel_ch == 0 && !b.data_le && nstream == 12);
 	// The hand mic's header is unchanged
 	bt_at_send_header(&b, head, 9);
 	CHECK(memcmp(head, "AT+ADATA=01,009\r\n", BT_AT_SEND_HEADER) == 0);
@@ -251,7 +251,7 @@ static void test_stream(void)
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
 	CHECK(b.data_link && b.links == 1 && bt_linked(&b));
 	feed(&b, "+DATA:00,6\r\nFFE3\r\n");	// the payload's CR LF is payload, not a line end
-	CHECK(at.tunnel_data && b.lines == 4u && b.errors == 0u);
+	CHECK(b.data_le && b.lines == 4u && b.errors == 0u);
 	b.mic_ptt = true;	// the host keyed and pressed Monitor, then left
 	b.monitor = true;
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
@@ -834,6 +834,11 @@ static void test_tunnel_owner(void)
 	feed(&b, "+CONN:112233445566,AG\r\n");
 	tunnel(&b, "+PTT=P\r\n");
 	CHECK(!bt_ptt(&b) && bt_data_uses(&b) == 0);
+	// ... but a payload in the Low Energy serial tunnel is the named host's: its Computer link goes on
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK(b.data_le && (bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
+	tunnel(&b, "x");
+	CHECK(!b.data_le && bt_data_uses(&b) == 0);
 }
 
 static void test_errors(void)
