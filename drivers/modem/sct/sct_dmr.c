@@ -141,7 +141,6 @@ static struct {
 	bool cc_gap;
 	uint8_t cc_cr;		// the board's last carrier reading as cc_read sees it: 0 none, 1 there, 2 none since our transmission
 	uint32_t cc_gone;	// ... when it went (cc_gap)
-	uint32_t cc_read_ms;	// the last color code read counted (cc_read)
 	uint8_t cc_own_reads;
 	uint8_t cc_other_val;
 	uint8_t cc_other_run;
@@ -194,11 +193,14 @@ static struct {
 	uint32_t cr_seen;	// ... when it last said a carrier is there
 	uint32_t cr_back;	// ... when it last said a carrier came (rx_acquiring)
 	bool cr_back_kicked;	// SCT_DMR_CR_DEAF_MS used on that carrier
+	bool cc_burst_read;	// a color code read counted since the last burst mark (cc_burst); here for the packing
 	uint32_t cr_decoded;	// the chip last reported a sync, slot or frame of our color code
 	uint32_t cr_gone;	// ... when it last said the carrier went (the loss may not have gone out: SCT_DMR_CR_HOLD_MS)
 	uint8_t cr_sent;	// ... the chip's, CR_UNSENT after each WORK_MODE receive
 	bool cr_settling;	// back from a transmission: the port's rx_ready goes out at cr_due
 	bool cr_late;		// a repeater's outbound back after SCT_DMR_CR_LATE_MS or more: lost, then ready
+	bool end_due;		// a direct mode call ended at end_ms: lost, then ready, if nothing follows (carrier_step)
+	uint32_t end_ms;
 	uint32_t cr_due;
 	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
 
@@ -435,8 +437,18 @@ static bool carrier_restart(void)
 // the receiver has settled, then the port's rx_ready (the chip calibrates on what it hears from there)
 static void carrier_step(void)
 {
-	if (!s.running || s.tx != TX_IDLE)
+	if (!s.running || s.tx != TX_IDLE) {
+		s.end_due = false;
 		return;
+	}
+	// The sender may follow its terminator on the same keying (a data header): only once nothing came after it
+	if (s.end_due && (int32_t)(s.cr_decoded - s.end_ms) > 0)
+		s.end_due = false;
+	if (s.end_due && (int32_t)(s.now - s.end_ms) >= SCT_DMR_END_QUIET_MS) {
+		s.end_due = false;
+		if (!s.rv[0].on && !s.rv[1].on && s.cr_sent != 0 && s.cr_sent != CR_UNSENT && carrier_restart())
+			return;	// ready at the next step
+	}
 	if (s.cr_settling) {
 		if ((int32_t)(s.now - s.cr_due) < 0)
 			return;
@@ -874,7 +886,9 @@ static bool lc_frame(bool first)
 		s.aux_due = false;
 		s.aux_have = false;
 	}
-	if (o >= 8 && !first) {
+	if (o >= 8) {
+		if (first)
+			return true;
 		dmr_emb_lc_encode_bits(s.emb_lc, s.aux_w);	// not under aux_send's packet: the stack
 		s.aux_have = true;
 		s.aux_due = aux_ok();
@@ -895,8 +909,9 @@ static void tx_pump(void)
 {
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
-	if (s.aux_zero)
-		s.aux_zero = !aux_clear();	// refused at tx_begin: before the next burst
+	// Refused at tx_begin: before the next burst, but not while a packet's answer is owed (it would be taken for its)
+	if (s.aux_zero && !s.mode_wait && !f_out() && !s.waiting)
+		s.aux_zero = !aux_clear();
 	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
 	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
 	    !send_burst_f()) {
@@ -961,7 +976,8 @@ static void tx_pump(void)
 						link_lost();
 					else {
 						s.lc_new = true;	// goes at the next burst A
-						s.aux_mask &= (uint8_t)~(1u << (s.emb_lc[0] & 0x07u));
+						if ((s.emb_lc[0] & 0x3Fu) < 8)
+							s.aux_mask &= (uint8_t)~(1u << (s.emb_lc[0] & 0x3Fu));
 					}
 				}
 				return;
@@ -1170,9 +1186,9 @@ static void cc_read(uint8_t cc)
 	if (s.cfg.cc < 0)
 		return;
 	// DMR_CC and DMR_SLOT_TYPE can both come for one burst: its first read counts
-	if ((int32_t)(s.now - s.cc_read_ms) < SCT_DMR_CC_BURST_MS)
+	if (s.cc_burst_read)
 		return;
-	s.cc_read_ms = s.now;
+	s.cc_burst_read = true;
 	if (cc != (uint8_t)(s.cfg.cc & 0x0F)) {
 		// one read alone may be a misread as a signal comes up
 		s.cc_other_run = cc == s.cc_other_val && s.cc_other_run != 0 ? 2 : 1;
@@ -1196,13 +1212,20 @@ static bool cc_other_read(void)
 	return s.cfg.cc >= 0 && s.cc_other_seen && s.cc_own_reads < 2;
 }
 
+// A burst's reports start with its slot or sync report (Packet Interface 2.5.1.6, 2.5.2.6): the next read is another
+// burst's
+static void cc_burst(void)
+{
+	s.cc_burst_read = false;
+}
+
 static void cc_reads_clear(void)
 {
 	s.cc_other_seen = false;
 	s.cc_gap = false;
 	s.cc_own_reads = 0;
 	s.cc_other_run = 0;
-	s.cc_read_ms = s.now - SCT_DMR_CC_BURST_MS;	// the next read counts
+	s.cc_burst_read = false;
 }
 
 static void rx_voice_clear(void)
@@ -1476,8 +1499,10 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	emit(DMR_EV_BURST_RX, b.ts, slot_n != 0 ? slot_n : air_slot_take(b.ts), &b);
 	if (slotted && !moved)
 		slot_tick(b.ts, true);
-	if (end_restart)
-		carrier_restart();
+	if (end_restart) {
+		s.end_due = true;
+		s.end_ms = s.now;
+	}
 }
 
 // The voice bursts of a call the chip plays, one per 60 ms: no payload, or with voice_frames on the frames the chip
@@ -1744,10 +1769,12 @@ static void rx_event(uint8_t code)
 	switch (code) {
 	case SCT_EV_DATA_SYNC_FEC:
 		s.fec_err = true;
+		cc_burst();
 		break;
 	case SCT_EV_DATA_SYNC:
 	case SCT_EV_VOICE_SYNC:
 		s.fec_err = false;
+		cc_burst();
 		break;
 	case SCT_EV_SYNC_LOST_TS2:
 	case SCT_EV_SYNC_LOST:
@@ -2198,6 +2225,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 			break;
 		case SCT_F_DMR_SLOT_FOUND:
 			s.cr_heard = s.cr_decoded = now_ms;
+			cc_burst();
 			rx_slot_found(d[0]);
 			break;
 		case SCT_F_NEW_EVENT:
