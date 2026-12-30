@@ -152,7 +152,7 @@ void ambeVoiceCaptureArm(uint8_t n);
 // The frames captured so far (count returned), and how many were asked for
 uint8_t ambeVoiceCapture(const ambe_cap_entry_t **entries, uint8_t *want);
 
-// The audio block callback (exposed for tests): one 20 ms block in, one out
+// The audio block callback (exposed for tests; not built with RFOUNDRY_MCU_VOICE 0): one 20 ms block in, one out
 void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx);
 
 #endif

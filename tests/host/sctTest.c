@@ -3172,6 +3172,121 @@ static void test_dmr_rx_bs_direct(void)
 	m->stop();
 }
 
+// The flags of the last slot tick on ts in evs, -1 if none
+static int tick_at(int8_t ts)
+{
+	for (int i = (nev < EV_MAX ? nev : EV_MAX) - 1; i >= 0; i--)
+		if (evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == ts)
+			return evs[i].flags;
+	return -1;
+}
+
+// Each slot tick carries the AT bit of the last CACH naming its slot (a Tier III radio sends random access only into
+// an idle inbound slot, ETSI TS 102 361-4 6.2.1.1.3). Once verified the chip reports a CACH only when it changed, so a
+// reading stands through the frames' ticks; an idle report ends either slot's busy, a verified report with the
+// inverted flag swaps the earlier readings, a lost sync or a simplex channel gives none
+static void test_dmr_rx_cach_at(void)
+{
+	static const uint8_t ts1_idle[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS };
+	static const uint8_t ts2_idle[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_TC };
+	static const uint8_t ts2_verified[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_VERIFIED | SCT_SLOT_TC };
+	static const uint8_t ts1_busy[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_AT };
+	static const uint8_t ts2_busy[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_AT | SCT_SLOT_TC };
+	static const uint8_t ts1_busy_inv[] = { SCT_F_DMR_SLOT_FOUND,
+						SCT_SLOT_BS | SCT_SLOT_INVERTED | SCT_SLOT_VERIFIED | SCT_SLOT_AT };
+	static const uint8_t lost[] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST };
+	static const uint8_t csbk1[] = { 0x43, DMR_BURST_CSBK, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00,
+					 0x02, 0x03 };
+	static const uint8_t csbk2[] = { 0x43, DMR_BURST_CSBK | SCT_PROP_TS2, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01,
+					 0x00, 0x00, 0x02, 0x03 };
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	const int known = DMR_TICK_AT_KNOWN, busy = DMR_TICK_AT_KNOWN | DMR_TICK_AT_BUSY;
+	uint32_t t = 1000;
+
+	start();
+	m->configure(&rmo);
+	keep_ticks = true;
+	// Hunting, then verified: every CACH reported, both inbound slots idle
+	nev = 0;
+	chip_packet(ts1_idle, 2, SCT_TYPE_READ, t);
+	CHECK(tick_at(1) == known);
+	chip_packet(ts2_idle, 2, SCT_TYPE_READ, t += 30);
+	chip_packet(ts1_idle, 2, SCT_TYPE_READ, t += 30);
+	chip_packet(ts2_verified, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(2) == known);
+	// Locked: no more reports, the frames are the ticks, and the readings stand
+	nev = 0;
+	chip_packet(csbk1, sizeof(csbk1), 0x30, t += 30);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(1) == known && tick_at(2) == known);
+
+	// The CACH naming TS2 busy (a slot withdrawn): its tick and the frames' after it, until an idle report
+	nev = 0;
+	chip_packet(ts2_busy, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(2) == busy);
+	chip_packet(csbk1, sizeof(csbk1), 0x30, t += 30);
+	CHECK(tick_at(1) == known);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(2) == busy);
+	// An idle report naming TS1 ends it too: compared with the last report, TS2's idle CACH would never come
+	chip_packet(ts1_idle, 2, SCT_TYPE_READ, t += 30);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(1) == known && tick_at(2) == known);
+	// Busy and idle again on one slot
+	nev = 0;
+	chip_packet(ts1_busy, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(1) == busy);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(2) == known);
+	chip_packet(ts1_idle, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(1) == known);
+
+	// A busy whose idle report never comes, the control channel's frames still arriving: dropped after SCT_DMR_AT_BUSY_MS,
+	// or no request could go. Another report of it starts the time again; TS1's idle reading stays
+	chip_packet(ts2_busy, 2, SCT_TYPE_READ, t += 30);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += SCT_DMR_AT_BUSY_MS - 60);
+	CHECK(tick_at(2) == busy);
+	chip_packet(ts2_busy, 2, SCT_TYPE_READ, t += 30);
+	uint32_t t_busy = t;
+	while (t - t_busy < SCT_DMR_AT_BUSY_MS - 60) {
+		nev = 0;
+		chip_packet(csbk1, sizeof(csbk1), 0x30, t += 30);
+		chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+		CHECK(tick_at(1) == known && tick_at(2) == busy);
+	}
+	nev = 0;
+	chip_packet(csbk1, sizeof(csbk1), 0x30, t = t_busy + SCT_DMR_AT_BUSY_MS);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(1) == known && tick_at(2) == 0);
+	// The next report counts as before
+	chip_packet(ts2_busy, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(2) == busy);
+	chip_packet(ts2_idle, 2, SCT_TYPE_READ, t += 30);
+	CHECK(tick_at(2) == known);
+
+	// A lost sync forgets the readings; the next hunt's report on TS1 says nothing of TS2. Its verified report with the
+	// inverted flag: the earlier reading was TS2's
+	nev = 0;
+	chip_packet(lost, sizeof(lost), 0x30, t += 30);
+	chip_packet(ts1_busy, 2, SCT_TYPE_READ, t += 30);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(1) == busy && tick_at(2) == 0);
+	chip_packet(ts1_busy_inv, 2, SCT_TYPE_READ, t += 30);
+	chip_packet(csbk2, sizeof(csbk2), 0x30, t += 30);
+	CHECK(tick_at(1) == busy && tick_at(2) == busy);
+
+	// A simplex channel has no CACH: the ticks carry no slot and no AT
+	dmr_config_t dmo = rmo;
+
+	dmo.repeater = false;
+	m->configure(&dmo);
+	nev = 0;
+	chip_packet(ts1_busy, 2, SCT_TYPE_READ, t += 30);
+	CHECK(nev == 1 && evs[0].kind == DMR_EV_SLOT_TICK && evs[0].ts == 0 && evs[0].flags == 0);
+	keep_ticks = false;
+	m->stop();
+}
+
 // A call heard from its headers (every one, or two of the lead-in missed): 60 voice bursts on air, the terminator 61
 // slots after the last header, its report a little late or a little early. The stack gets exactly 60 voice bursts
 // (the count on the slot boundary gave 61 when the terminator's report came after the 61st slot's tick, and bursts
@@ -4217,12 +4332,12 @@ static void test_dmr_carrier_settle(void)
 	m->stop();
 }
 
-// The ready after a transmission set the chip up on noise: a carrier first heard SCT_DMR_CR_LATE_MS or more after it
-// gets lost, then ready again; a reply inside that time keeps it
+// The ready after a transmission stands until the hold sends the loss: a reply that starts any time before then gets no
+// lost and ready again, which would cut its first burst
 static void test_dmr_carrier_late(void)
 {
+	static const uint16_t gaps[] = { 80, 100, 180, SCT_DMR_CR_HOLD_MS - 10 };
 	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
-	const uint8_t *d;
 	sct_dmr_stats_t st;
 	uint32_t t = 2000;
 
@@ -4230,28 +4345,19 @@ static void test_dmr_carrier_late(void)
 	nsent = 0;
 	sct_dmr_poll(t);
 	CHECK(m->start(&cfg, on_event, NULL));
-	for (int late = 0; late < 2; late++) {
+	for (unsigned i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++) {
 		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 		m->tx_end();
 		sct_dmr_poll(t += SCT_DMR_DONE_MS);
 		sct_dmr_poll(t += 40);			// settled: ready
 		int n = nsent;
 		sct_dmr_carrier(0);
-		uint32_t gap = late ? SCT_DMR_CR_LATE_MS : SCT_DMR_CR_LATE_MS - 20;
-		sct_dmr_poll(t += gap);
+		sct_dmr_poll(t += gaps[i]);
 		sct_dmr_carrier(2);
-		if (!late) {
-			CHECK(cr_sent_since(n) == 0);	// an early reply: the ready stands
-		} else {
-			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
-			CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0);
-			sct_dmr_poll(t += 2);
-			sct_dmr_carrier(2);
-			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
-			CHECK(cr_sent_since(n) == 2 && d != NULL && d[0] == 2);
-		}
-		// Then the carrier's gaps are a station's between its bursts: no more restarts
-		n = nsent;
+		sct_dmr_poll(t += 2);
+		sct_dmr_carrier(2);
+		CHECK(cr_sent_since(n) == 0);
+		// The carrier's gaps are a station's between its bursts
 		sct_dmr_carrier(0);
 		sct_dmr_poll(t += SCT_DMR_CR_LATE_MS + 10);
 		sct_dmr_carrier(2);
@@ -4261,7 +4367,7 @@ static void test_dmr_carrier_late(void)
 		sct_dmr_poll(t += 10);
 	}
 	sct_dmr_get_stats(&st);
-	CHECK(st.carrier_rearms == 1);
+	CHECK(st.carrier_rearms == 0);
 	m->stop();
 }
 
@@ -4514,39 +4620,6 @@ static void test_dmr_carrier_deaf(void)
 	}
 	sct_dmr_get_stats(&st);
 	CHECK(st.cr_deaf == 1);
-	m->stop();
-}
-
-// A port with a slow carrier detector (cr_late_keep): a carrier first heard SCT_DMR_CR_LATE_MS or more after the ready
-// keeps that ready, since a restart then would cut the burst the chip is already syncing to
-static const sct_dmr_port_t port_late_keep = {
-	.send = d_send, .call_option = { 0x01, 0x40, 0x42, 0x47, 0x08 }, .rx_ready = 2, .rx_settle_ms = 40,
-	.cr_late_keep = true, .ready = d_ready, .lock = d_lock, .unlock = d_unlock,
-};
-
-static void test_dmr_carrier_late_keep(void)
-{
-	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
-	sct_dmr_stats_t st;
-	uint32_t t = 2000;
-
-	sct_dmr_init(&port_late_keep);
-	nsent = 0;
-	sct_dmr_poll(t);
-	CHECK(m->start(&cfg, on_event, NULL));
-	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	m->tx_end();
-	sct_dmr_poll(t += SCT_DMR_DONE_MS);
-	sct_dmr_poll(t += 40);			// settled: ready
-	int n = nsent;
-	sct_dmr_carrier(0);
-	sct_dmr_poll(t += SCT_DMR_CR_LATE_MS + 50);
-	sct_dmr_carrier(2);
-	sct_dmr_poll(t += 2);
-	sct_dmr_carrier(2);
-	CHECK(cr_sent_since(n) == 0);		// the ready stands
-	sct_dmr_get_stats(&st);
-	CHECK(st.carrier_rearms == 0);
 	m->stop();
 }
 
@@ -7337,6 +7410,7 @@ int main(void)
 	test_dmr_rx_other_term();
 	test_dmr_rx_call_ended();
 	test_dmr_rx_bs_direct();
+	test_dmr_rx_cach_at();
 	test_dmr_rx_voice_count();
 	test_dmr_rx_fec_lc();
 	test_dmr_options();
@@ -7356,7 +7430,6 @@ int main(void)
 	test_dmr_rx_acquiring();
 	test_dmr_hunt_stall();
 	test_dmr_carrier_deaf();
-	test_dmr_carrier_late_keep();
 	test_dmr_voice_frames();
 	test_dmr_voice_frames_pi();
 	test_dmr_voice_frames_two_calls();
