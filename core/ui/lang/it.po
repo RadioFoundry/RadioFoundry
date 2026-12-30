@@ -1243,6 +1243,11 @@ msgid "PTT button press"
 msgstr "Pressione PTT"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_MIC_POWERS_RADIO"
+msgid "Mic powers radio"
+msgstr "Mic spegne radio"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_ROW_HEADSET_MIC"
 msgid "Headset mic level"
 msgstr "Livello mic auric."
@@ -4546,6 +4551,11 @@ msgstr "Invia in chiam. YSF"
 msgctxt "SAVE_GPS_POSITION"
 msgid "Save GPS position"
 msgstr "Salva posizione GPS"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "Fuso orario"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"

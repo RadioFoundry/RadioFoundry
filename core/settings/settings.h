@@ -257,13 +257,17 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t bt_off;			// Settings > Connections > Bluetooth off (bt_apply; was reserved11[0]: an
-					// older record reads 0, on, as before)
+	uint8_t bt_off;			// SETTINGS_BT_*: bit 0 Settings > Connections > Bluetooth off (bt_apply; was
+					// reserved11[0]: an older record reads 0, on, as before)
 	uint8_t bt_flags;		// Bluetooth's levels and options (core/bt/bt.h BT_FLAG_*; was reserved11: an older
 					// record reads the defaults)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// Settings > Location > Time zone: the local time's offset from UTC in half hours, -24..+28 (UTC-12 to UTC+14;
+	// appended: an older record reads 0, UTC)
+	int8_t tz_half_h;
+	uint8_t reserved12[3];		// 0
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
@@ -279,6 +283,18 @@ typedef struct {
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
 // aprs_cp_freq is from a build that reads both forms of the APRS record's frequency (aprs.md 11); clear: look afresh
 #define SETTINGS_CP_APRS_FREQ		0x04u
+// tz_half_h from and to minutes, to the nearest half hour
+#define SETTINGS_TZ_MIN_LO		(-720)
+#define SETTINGS_TZ_MIN_HI		840
+static inline int32_t settings_tz_min(int8_t half_h)
+{
+	return (int32_t)half_h * 30;
+}
+static inline int8_t settings_tz_half_h(int32_t minutes)
+{
+	int32_t m = minutes < SETTINGS_TZ_MIN_LO ? SETTINGS_TZ_MIN_LO : minutes > SETTINGS_TZ_MIN_HI ? SETTINGS_TZ_MIN_HI : minutes;
+	return (int8_t)(m >= 0 ? (m + 15) / 30 : -((-m + 15) / 30));
+}
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
@@ -294,6 +310,14 @@ typedef struct {
 // (1) both accept
 static inline bool settings_zs_accept_of(uint8_t zs_offers) { return zs_offers != SETTINGS_ZS_OFF; }
 static inline bool settings_zs_accept(const settings_t *s) { return settings_zs_accept_of(s->zs_offers); }
+
+// settings_t.bt_off: bit 0 Bluetooth off; bit 2 Settings > Connections > Bluetooth > Mic powers radio turned off (on by
+// default: a speaker microphone and the radio turn off and on together; an older record reads 0, on). Bit 1, the
+// setting's first form (set = on), is no longer read and is cleared when the setting is written
+#define SETTINGS_BT_OFF			0x01u
+#define SETTINGS_BT_MIC_POWER_OLD	0x02u
+#define SETTINGS_BT_MIC_POWER_OFF	0x04u
+#define SETTINGS_BT_MIC_POWER_ON(v)	(((v) & SETTINGS_BT_MIC_POWER_OFF) == 0u)
 
 // The DMR VFO's talk target (docs/spec/settings-store.md 3): a 24-bit ID and a private call flag, packed into bytes
 // that were reserved or held a small value, so the record stays 236 bytes and an older record reads as "none" (0).

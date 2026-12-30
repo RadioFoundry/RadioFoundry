@@ -218,12 +218,27 @@ static void data_byte(uint8_t c)
 }
 #endif
 
+#if BT_SPKMIC
+// A payload for the speaker microphone's protocol: not while the host stream has the data link, whose payloads share
+// the tunnel. A mic's session that took them would link up and push its frames (a speaker state, a status) to the
+// computer or phone
+static void mic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
+{
+#if CONFIG_BT_HOSTLINK
+	if (host_ok()) {
+		return;
+	}
+#endif
+	bt_spkmic_payload(p, kept, len);
+}
+#endif
+
 void bt_dev_init(void)
 {
 	started = true;
 	bt_init(&bt);
 #if BT_SPKMIC
-	bt.mic_bin = bt_spkmic_payload;
+	bt.mic_bin = mic_payload;
 	bt_spkmic_init();
 #endif
 #if CONFIG_BT_HOSTLINK
@@ -335,8 +350,15 @@ static void audio_tick(uint32_t now, bool on)
 		// The module opens its audio link itself: the path follows that link, not the radio's audio
 		path = !bt.audio || !(mic || spk) ? BT_ROUTE_NONE : radio == BT_RADIO_TX ? BT_ROUTE_TX : BT_ROUTE_RX;
 	}
-	if (path != routed && port->route != NULL) {
-		port->route(path, cfg.local_speaker);
+	if (path != routed) {
+		if (port->route != NULL) {
+			port->route(path, cfg.local_speaker);
+		}
+#if BT_SPKMIC
+		lock();
+		bt_spkmic_audio(path);	// a speaker microphone's own speaker follows
+		unlock();
+#endif
 	}
 	routed = path;
 }
@@ -547,6 +569,42 @@ static void hal_mic_zone(uint8_t index, const char *name, uint8_t size)
 	bt_spkmic_zone(index, name, size);
 	unlock();
 }
+
+static void hal_mic_fix(const hal_bt_mic_fix_t *f)
+{
+	lock();
+	bt_spkmic_fix(f);
+	unlock();
+}
+
+static void hal_mic_off(void)
+{
+	lock();
+	bt_spkmic_off();
+	unlock();
+}
+
+#if CONFIG_BT01_RF
+static void hal_mic_rf_frame(const uint8_t *f, uint16_t n)
+{
+	lock();
+	bt_spkmic_rf_frame(f, n);
+	unlock();
+}
+
+static uint16_t hal_mic_rf_take(uint32_t *arg)
+{
+	lock();
+	uint16_t w = bt_spkmic_rf_take(arg);
+	unlock();
+	return w;
+}
+
+static bool hal_mic_rf_free(void)
+{
+	return bt_spkmic_rf_free();
+}
+#endif
 
 uint8_t bt_dev_mic_key(void)
 {
@@ -826,6 +884,13 @@ const hal_bt_t bt_dev_hal = {
 	.mic_view = hal_mic_view,
 	.mic_setting = hal_mic_setting,
 	.mic_zone = hal_mic_zone,
+	.mic_fix = hal_mic_fix,
+	.mic_off = hal_mic_off,
+#if CONFIG_BT01_RF
+	.mic_rf_frame = hal_mic_rf_frame,
+	.mic_rf_take = hal_mic_rf_take,
+	.mic_rf_free = hal_mic_rf_free,
+#endif
 #endif
 #if CONFIG_BT_HOSTLINK
 	.stream = &bt_stream,

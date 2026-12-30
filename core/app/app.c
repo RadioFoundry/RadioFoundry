@@ -73,6 +73,9 @@ static void power_off(bool knob, bool switched)
 {
 	vTaskPrioritySet(NULL, START_TASK_PRIORITY);	// the last save before anything else
 	radio_req_ptt(false);		// stop any transmission first
+#if CONFIG_BT01
+	bt_mic_power_off();		// a linked speaker microphone turns off too (Mic powers radio), in the wait below
+#endif
 	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
 	hal_delay_ms(POWER_OFF_TX_MS);
 	for (unsigned t = 0; t < POWER_OFF_DEREG_MS && radio_power_off_busy(); t += 50) {
@@ -205,8 +208,12 @@ static void startup_task(void *arg)
 #endif
 		accept_sync();
 		const bool switched = power_switched_off();
-		if (switched || radio_power_off_wanted()) {
-			power_off(true, switched);	// the knob, or the radio core after a long critical battery (battery_off_s)
+		bool off = switched || radio_power_off_wanted();
+#if CONFIG_BT01
+		off = off || bt_mic_power_off_due();	// the speaker microphone turned off (Mic powers radio)
+#endif
+		if (off) {
+			power_off(true, switched);	// the knob, the radio core after a long critical battery (battery_off_s), the mic
 		} else if (ui_app_power_off_due()) {
 			power_off(false, false);	// Settings > Power saving > Auto power off
 		}

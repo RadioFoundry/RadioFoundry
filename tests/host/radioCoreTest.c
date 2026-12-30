@@ -7000,6 +7000,13 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == POS_FMT_DDM);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
+	// Time zone: minutes, kept in quarter hours (signed), clamped to UTC-12..UTC+14
+	CHECK(ui_svc_setting_get(UI_SET_TIME_ZONE) == 0);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, -360) && ui_svc_setting_get(UI_SET_TIME_ZONE) == -360);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, 330) && ui_svc_setting_get(UI_SET_TIME_ZONE) == 330);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, -9999) && ui_svc_setting_get(UI_SET_TIME_ZONE) == -720);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, 9999) && ui_svc_setting_get(UI_SET_TIME_ZONE) == 840);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, 0));
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 9) && ui_svc_setting_get(UI_SET_THEME) == 3);	// night, the last
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 0));
@@ -8414,7 +8421,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(456);	// the settings records (page 1: 196 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);

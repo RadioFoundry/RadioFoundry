@@ -106,6 +106,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
 | Send in YSF calls | On, Off | Off | Put your position into your YSF DN calls ([YSF](07-channels-zones-vfo.md#ysf-in-the-vfo)). Also quick settings tile 5 on a YSF channel | Builds with YSF |
+| Time zone | UTC-12 to UTC+14, in half hours | UTC | Your local time's offset from UTC, for clocks shown in local time (a Bluetooth hand mic's). GPS gives UTC only: change it yourself for daylight saving (UTC-6 to UTC-5 for US Central summer time) | Works |
 
 #### Position
 

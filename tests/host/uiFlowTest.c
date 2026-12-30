@@ -135,7 +135,7 @@ static const flow_t flows[] = {
 #if CONFIG_GPS
 	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
 #else
-	{ "Location omits the receiver rows", "ok 7 5", "up", "focus=Send_in_DMR_calls", 1, false },
+	{ "Location omits the receiver rows", "ok 7 5", "up", "focus=Time_zone", 1, false },
 #endif
 	{ "menu return preserves focus", "ok 7 down down ok", "back", "screen=settings focus=Talk_&_listen", 1, false },
 	{ "menu entry skips unavailable GPS", "", "ok 7 5", "screen=group focus=Answer_GPS_requests", 3, false },

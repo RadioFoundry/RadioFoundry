@@ -90,6 +90,25 @@ void bt_tick(void);
 // From the UI task, each pass: what a linked speaker microphone shows (hal_bt_mic_view_t), from the radio's view
 // brightness: the radio's, percent. Returns the brightness the microphone's menu set, percent; 0 none
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness);
+// A dual watch (CONFIG_DUAL_WATCH): band side (0 A, 1 B) is the view's, other the other band's channel; NULL other: no
+// watch. Before bt_mic_view. And the band the microphone's band key picked, taken once: 0 A, 1 B, 0xFF none
+void bt_mic_dual(uint8_t side, const hal_bt_mic_side_t *other);
+uint8_t bt_mic_band_take(void);
+// Settings > Connections > Bluetooth > Mic powers radio: a linked speaker microphone that turns off turns the radio
+// off (true once it asked: the start-up task powers off), and the radio turning off tells it (bt_mic_power_off,
+// from the power-off path, before the supply goes)
+bool bt_mic_power_off_due(void);
+void bt_mic_power_off(void);
+// The same setting from the board's standby: the Bluetooth module stays powered and the microphone coming back on
+// (its link to the module) wakes the radio, as the stock firmware does
+bool bt_mic_wakes(void);
+#if CONFIG_BT01_RF
+// A microphone running RadioFoundry's mic firmware (hal_bt_t.mic_rf_frame, mic_rf_take): a frame for it, and what it
+// asked, 0 none. From the UI task
+void bt_mic_rf_frame(const uint8_t *f, uint16_t n);
+uint16_t bt_mic_rf_take(uint32_t *arg);
+bool bt_mic_rf_free(void);	// the last frame has gone to the mic (a list's next row waits for it)
+#endif
 #endif
 
 // hal_bt_peer_t flags of a paired device

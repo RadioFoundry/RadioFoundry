@@ -358,6 +358,7 @@ static void pane_fill(uint8_t i)
 	if (radio_listen_band(ui_tmp_ch.rx_hz))
 		ui_tmp_ch.mode = RADIO_MODE_FM;	// the radio core receives FM (or AM) there, whatever the record says
 	p->mode = shown_mode(&ui_tmp_ch);
+	p->wide = p->mode == RADIO_MODE_FM && ui_tmp_ch.bw == RADIO_BW_25K;
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
 	sbuf_t b;

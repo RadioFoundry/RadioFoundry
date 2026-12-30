@@ -14,11 +14,16 @@
 #include "hal_time.h"
 #include "crash/crash.h"
 #include "app/watchdog.h"
+#if CONFIG_BT01
+// core/bt/bt.h's, declared here: that header's bt_linked is not the Bluetooth driver's, which d578uv.h brings
+bool bt_mic_wakes(void);
+#endif
 #include "FreeRTOS.h"
 #include "task.h"
 
 #define STANDBY_POLL_US		10000u
 #define STANDBY_WAKE_POLLS	100u	// the power key held this many polls (1 s) wakes the radio from standby
+#define STANDBY_BT_SETTLE	300u	// polls (3 s) the module may still report the link going before its bytes wake
 #define SUPPLY_SAMPLES		4u
 // mV per count: 3.3 V reference, 12 bits, 11:1 divider (363 / 4096 in 0.1 V)
 #define SUPPLY_MV_NUM		36300u
@@ -37,8 +42,9 @@ static void init(void)
 }
 
 // The lines to the chips that lose their supply, no longer driven or pulled up: a high level would feed a chip through
-// its input. The hand microphone's lines stay as they were: whether it keeps its supply isn't known
-static void release_lines(void)
+// its input. The hand microphone's lines stay as they were: whether it keeps its supply isn't known. bt_powered: the
+// Bluetooth module keeps its supply, and is listened to
+static void release_lines(bool bt_powered)
 {
 	mcu_pin_analog(PIN_RF_CS0);
 	mcu_pin_analog(PIN_RF_CS1);
@@ -51,14 +57,18 @@ static void release_lines(void)
 	mcu_pin_analog(PIN_KT_SDA);
 	mcu_pin_analog(PIN_DMR_TX_BURST);
 	mcu_pin_analog(PIN_GPS_TX);
-	mcu_pin_analog(PIN_BT_TX);
-	mcu_pin_analog(PIN_BT_RX);
+	if (!bt_powered) {
+		mcu_pin_analog(PIN_BT_TX);
+		mcu_pin_analog(PIN_BT_RX);
+	}
 }
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
 // the speaker amplifier muted (a sound may be playing), the baseband off (its supply isn't on the rail: left on, it
 // runs on through the standby), the switched rail (backlight, RF chips, audio) down, then nothing but the power key:
-// a one second hold restarts the radio. The scheduler stays held, so no task drives the unpowered chips
+// a one second hold restarts the radio. The scheduler stays held, so no task drives the unpowered chips. With Mic powers
+// radio on, the Bluetooth module keeps its supply and its lines, and a new link it reports after the old one went (the
+// speaker microphone turned back on) restarts the radio too, as the stock firmware does
 static void latch(bool on)
 {
 	if (on) {
@@ -73,9 +83,18 @@ static void latch(bool on)
 #else
 	mcu_pin_out(PIN_SCT_ENABLE, false, false);	// floating since the reset: the baseband may be on
 #endif
-	d578uv_outputs_off();
+#if CONFIG_BT01
+	bool bt_wake = bt_mic_wakes() && d578uv_standby_bt();	// the module never loses its supply: still linkable
+	uint32_t bt_seen = d578uv_bt_conn;
+	uint32_t settle = 0;
+#else
+	const bool bt_wake = false;
+#endif
+	if (!bt_wake) {
+		d578uv_outputs_off();
+	}
 	mcu_pin_write(PIN_RAIL, false);
-	release_lines();
+	release_lines(bt_wake);
 	bool released = false;
 	uint32_t polls = 0;
 	for (;;) {
@@ -90,6 +109,18 @@ static void latch(bool on)
 			crash_why(CRASH_WHY_POWER_KEY);
 			NVIC_SystemReset();
 		}
+#if CONFIG_BT01
+		if (bt_wake) {
+			uint32_t n = d578uv_bt_conn;
+			if (settle < STANDBY_BT_SETTLE) {
+				settle++;
+				bt_seen = n;	// a link made as the radio went off: not a wake
+			} else if (n != bt_seen) {
+				crash_why(CRASH_WHY_POWER_KEY);
+				NVIC_SystemReset();
+			}
+		}
+#endif
 	}
 }
 

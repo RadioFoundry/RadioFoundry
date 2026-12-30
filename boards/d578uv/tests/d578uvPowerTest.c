@@ -33,11 +33,20 @@ static bool is_pin(mcu_gpio_t *p, uint16_t pin, mcu_gpio_t *q, uint16_t want) { 
 
 uint32_t hal_millis(void) { return now_us / 1000u; }
 
+// The Bluetooth module (Mic powers radio): with the setting on and the module powered it stays on, and its link notices
+// come in at link_ms[]
+static bool mic_wakes, bt_supplied;
+static uint32_t link_ms[2];
+volatile uint32_t d578uv_bt_conn;
+bool bt_mic_wakes(void) { return mic_wakes; }
+bool d578uv_standby_bt(void) { return bt_supplied; }
+
 // The standby's only wait: the clock moves on and the tick interrupt runs
 void hal_delay_us(uint32_t us)
 {
 	now_us += us;
 	uint32_t now = hal_millis();
+	d578uv_bt_conn = (link_ms[0] != 0u && now >= link_ms[0] ? 1u : 0u) + (link_ms[1] != 0u && now >= link_ms[1] ? 1u : 0u);
 	uint32_t gap = now - last_hw_feed_ms;
 	if (gap > longest_feed_gap_ms) {
 		longest_feed_gap_ms = gap;
@@ -170,6 +179,29 @@ static void test_wake(void)
 	CHECK(standby(20000, 900, 60000u) == LEFT_END);
 }
 
+#if CONFIG_BT01
+// Mic powers radio: the module keeps its supply and its lines, and a link made after the first seconds wakes the radio;
+// one reported as it went off doesn't. Without the setting, or with the module's supply off, only the power key does
+static void test_mic_wakes(void)
+{
+	mic_wakes = bt_supplied = true;
+	link_ms[0] = 11000;
+	CHECK(standby(0, 0, 60000u) == LEFT_END);
+	CHECK(!is_released(PIN_BT_TX) && !is_released(PIN_BT_RX) && !outputs_off);
+	CHECK(is_released(PIN_GPS_TX) && is_released(PIN_RF_SCLK) && muted && modem_off && !rail_on);
+	link_ms[1] = 30000;
+	CHECK(standby(0, 0, 60000u) == LEFT_RESET && hal_millis() >= 30000u && hal_millis() <= 30020u);
+	for (int off = 0; off < 2; off++) {
+		mic_wakes = off != 0;
+		bt_supplied = off == 0;
+		CHECK(standby(0, 0, 60000u) == LEFT_END);
+		CHECK(outputs_off && is_released(PIN_BT_TX) && is_released(PIN_BT_RX));
+	}
+	mic_wakes = false;
+	link_ms[0] = link_ms[1] = 0;
+}
+#endif
+
 // The audio is off before the rail comes up, which board_init raises after init()
 static void test_start_muted(void)
 {
@@ -184,6 +216,9 @@ int main(void)
 	test_stays_off();
 	test_chips_off();
 	test_wake();
+#if CONFIG_BT01
+	test_mic_wakes();
+#endif
 	if (failures) {
 		printf("%d failures\n", failures);
 		return 1;
