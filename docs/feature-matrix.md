@@ -159,7 +159,7 @@ is `tools/bringup.py list --radio <id>`.
 | `diag` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `backlight_test` | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `ui_color` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
-| `display_flip` | not written | not written | not written | pass | not written | not written | not written | not written | not written | not written | not written |
+| `display_flip` | not written | not written | not written | pass, needs re-run | not written | not written | not written | not written | not written | not written | not written |
 | `font_xl` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
 | `font_aa` | not recorded | off | off | off | off | off | ✕ | not recorded | off | ✕ | not recorded |
 | `font_big` | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | not recorded |
