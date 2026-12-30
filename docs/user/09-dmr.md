@@ -120,8 +120,26 @@ On Home, type the number. Find lists "Talk to TG 3100" and "Private call 3100" (
 Focus one and press **PTT** for one call, or **OK** for now.
 
 On a trunked channel, Find also lists "Phone call 5551234" last: **PTT** on it calls that number through the system's
-telephone gateway (the system refuses it when it has none). A call from the telephone network shows the caller's
-number, or "Phone line" when the system didn't send one.
+telephone gateway (the system refuses it when it has none; not in every radio's default image, see the
+[feature matrix](../feature-matrix.md)). In Find, \* types a star, and # types a hash once the number has a \* or #. To start a number with \* (\*43), hold # and pick **Type a number...** first. During the call the screens show
+"Phone 5551234". A call from the telephone network shows the caller's number, or "Phone line" when the system didn't
+send one.
+
+A press of **PTT** on that row dials: you don't need to hold it while the number goes through. Home shows TX Request,
+then Calling while it rings, and **Back** on Home cancels until the call is answered. A telephone call stays up between
+overs, and **PTT** talks over the far end as on a telephone (you don't hear them while you talk). Press **Back** on
+Home to hang up, as the hint line says, also while the far end talks. "Call ended" shows when a telephone call ends,
+whoever ended it. A private call between radios needs no hanging up: it ends on its own after its last over.
+
+A call that doesn't go through says why, for a radio or a telephone number:
+
+| Shown | Meaning |
+|---|---|
+| Busy | the called radio or number is busy |
+| Not reachable | the called radio isn't on the system |
+| System busy | no channel or telephone line is free, or the telephone call couldn't be placed |
+| Call refused | the called party or the system refused the call |
+| No answer | it rang and nobody answered |
 
 ## Replying
 
@@ -308,7 +326,11 @@ repeater for voice or data if it has not heard it.
 
 On a [Tier III trunked channel](#setting-one-up) digital monitor follows calls on every talkgroup of the system, not
 only the channel's RX group list. It still plays only the system's calls, on their own timeslot. While it plays one,
-**PTT** talks on that call, as on any call the radio follows (not on a broadcast or an all-call someone else made).
+**PTT** talks on that call, as on any call the radio follows (not on a broadcast or an all-call someone else made). If
+you pick another contact or ID first, **PTT** leaves the call and calls the one you picked. Turning digital monitor
+off, or picking another talkgroup, leaves at once a call the radio no longer listens to (after your over, if you are
+talking). Turn monitor back on or pick that talkgroup while the call goes on, and the radio joins it again. Between
+calls a trunked channel plays and shows nothing: the radio only hears calls the system sends it to.
 
 ## Privacy
 
@@ -534,7 +556,7 @@ Select the channel. Home shows the system's name and what the radio is doing the
 | Reg. refused | The system doesn't accept this radio, most often because your DMR ID isn't in its records. Ask the system's administrator to add it. The radio keeps asking. PTT says "Registration refused" |
 | Ready | On the control channel. Hold **PTT** to call |
 | TX Request | **PTT** is held and the radio is asking the system for a channel. Keep holding **PTT**: the radio starts transmitting once the system grants one, or shows why not. Releasing **PTT** cancels the request |
-| In call | On a channel the system granted, in a call |
+| In call | On a channel the system granted, in a call. In a private or telephone call, **Back** ends it |
 | Refused | The system refused the registration. PTT is refused |
 | Fallback | No control channel found: on the fallback channel |
 | System not set up | The channel's system is missing, has no control channel or lacks its key. The channel is receive only |
@@ -553,6 +575,14 @@ doesn't answer, PTT is refused, and the screen says why: no control channel, ano
 denied by the system, or no answer. If the system temporarily bars the request, the radio picks a later slot at
 random to spread waiting radios across slots. The talk target is the channel's contact, or one you pick as on any
 DMR channel ([Choosing a talk target](#choosing-a-talk-target)).
+
+During a call, **PTT** talks in that call. Once the system ends the call, the [reply window](#replying) works as on a
+conventional channel: **PTT** asks the system for a call back to the caller, or to the talkgroup you heard, until the
+window ends. A telephone call stays up until either end hangs up. Each call has a time limit the system sets: when it
+runs out the radio ends the call (a talkgroup call someone else started: the radio only leaves it, and joins again if
+the call is still going). If you are talking then, the radio stops transmitting and shows "System stopped
+TX" until you release **PTT**. On a system that sets none, the radio's own limit is 5 minutes, or 10 for a telephone
+call.
 
 A talkgroup you pick for now (Find, or **\***, **8** Talk to) also changes what the radio listens to: when the system
 takes talkgroups with the registration, the radio registers again with that talkgroup first (Home says Registering for

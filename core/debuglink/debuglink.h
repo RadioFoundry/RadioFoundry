@@ -112,6 +112,7 @@ void debuglink_dmr_reset(void);
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_radio_set(dl_text_t *t);	// the radio_set section
 void debuglink_view_audio(dl_text_t *t);
+void debuglink_view_voice_cap(dl_text_t *t);	// the voice_cap section ("vcap.built=0" without capture)
 // The p25 section (debuglink_view_p25.c; "p25.built=0" without CONFIG_P25) and its counter reset
 void debuglink_view_p25(const radio_view_t *v, dl_text_t *t);
 // The p25_trunk section ("p25t.built=0" without CONFIG_P25_TRUNK)
@@ -147,6 +148,8 @@ enum {
 #define DL_SETTING_GPS		37u	// Settings > Location > GPS (settings_t.gps, board_t.gps)
 #define DL_SETTING_BRIGHTNESS	38u	// the backlight brightness over the stored one, RAM only (ui_brightness_override)
 #define DL_SETTING_HANDSET_SPK	39u	// the hand mic speaker on (radio/speaker_out.h), RAM only: the user's setting stays
+#define DL_SETTING_VOICE_COPY	40u	// the DMR frames a modem with its own vocoder plays, counted too, RAM only
+#define DL_SETTING_SIG_FM_BEGIN	41u	// Settings > Signaling tones, FM transmission start: where it sounds (sig_out_t)
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,

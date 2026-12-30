@@ -70,6 +70,9 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "dmr.\1active=%u\ncodec=%u\nkilled=%u\n", d->active, d->codec, d->killed);
 		// The modem plays and records the voice itself (CAP_MODEM_VOICE): no frames reach the voice layer
 		dl_text(t, "dmr.modem_voice=%u\n", board_modem_voice() ? 1u : 0u);
+#if RFOUNDRY_PACKET_MODEM
+		dl_text(t, "dmr.voice_copy=%u\n", radio_voice_copy() ? 1u : 0u);
+#endif
 		// Our overs can carry a GPS Info LC (hal_dmr_modem_t.tx_no_gps_lc)
 		dl_text(t, "dmr.tx_gps=%u\n", board.dmr != NULL && !board.dmr->tx_no_gps_lc ? 1u : 0u);
 		// The vocoder's TX state: here, as dmr_stats (the counters) fills most of a reply
