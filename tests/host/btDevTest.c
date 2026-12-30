@@ -262,6 +262,19 @@ static void test_at_aprs_text(void)
 	}
 }
 
+// Lines right behind an APRS packet that can't be read are dropped: a link line among them is asked for again
+static void test_at_aprs_tail_asks_links(void)
+{
+	at_on();
+	run(200);
+	settle();
+	clear();
+	aprs_packet(" plain", false);
+	feed("+CONN:112233445566,AG\r\n+PTTKEY=1");
+	run(300);
+	CHECK(sent_text("AT+CONN?") >= 0);
+}
+
 // The zone, the channel and the brightness change, and the screen's data goes out, only for a device that may use PTT and
 // keys; one that loses the right loses its session
 static void test_at_mic_rights(void)
@@ -494,6 +507,7 @@ int main(void)
 	test_at_mic_rights();
 	test_at_skip_asks_links();
 	test_at_aprs_text();
+	test_at_aprs_tail_asks_links();
 	test_at_stream();
 	test_at_request_then_data();
 	test_at_lost_answer();

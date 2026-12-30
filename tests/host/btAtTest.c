@@ -921,6 +921,14 @@ static void test_tunnel_owner(void)
 	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
 	tunnel(&b, "x");
 	CHECK(bt_data_uses(&b) == HAL_BT_USE_PTT);
+	// A query's answer that no host is up ends a host whose +DISC was lost: its rights go with it
+	for (int k = 0; k < 2; k++) {
+		test_init(&b);
+		feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+		bt_allow(&b, A, HAL_BT_USE_HOST);
+		feed(&b, k == 0 ? "+CONN:000000000000,HOST\r\n" : "+CONN:000000000000,SPP\r\n");
+		CHECK(bt_addr_zero(b.data_addr) && !b.data_link && bt_data_uses(&b) == 0);
+	}
 	// A classic serial app named as the host keeps its rights in the classic tunnel while no other device may send there
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
@@ -1513,6 +1521,14 @@ static void test_mic_is_not(void)
 	tunnel(&b, hello);
 	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+DISC:112233445566,AG\r\n+CONN:AABBCCDDEEFF,AG\r\n");
 	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	// the mic waits on the off list, a listed device leaves, then a role's answer clears the off list: the next device
+	// to link isn't the mic
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN=112233445566,SPP-1\r\n+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 2 && b.off_n == 1);
+	tunnel(&b, hello);
+	feed(&b, "+DISC:112233445566,SPP-1\r\n+CONN:000000000000,AG\r\n+CONN:AABBCCDDEEFF,AG\r\n");
+	CHECK(b.links == 2 && b.linked[1].kind == HAL_BT_KIND_OTHER);
 	// a device allowed nothing opens beside a paired one of no known kind
 	test_init(&b);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");

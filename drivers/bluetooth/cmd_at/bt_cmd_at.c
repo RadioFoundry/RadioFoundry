@@ -39,8 +39,8 @@ static void at_error(bt_t *b)
 static void at_stall(bt_t *b, uint32_t now)
 {
 	bool skip = b->in == BT_IN_SKIP;
-	bt_at_stall(&at, b, now);
-	if (skip && b->in == BT_IN_LINE) {
+	bool lost = bt_at_stall(&at, b, now);
+	if (lost || (skip && b->in == BT_IN_LINE)) {
 		bt_at_ctl_ask(&ctl, BT_AT_DO_CONN_Q);	// the bytes dropped may have held a link's start or end: asked again
 	}
 }
