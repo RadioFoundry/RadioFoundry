@@ -27,6 +27,9 @@ tools/usrp_client.py from the host's side of the link, and switches it back to s
                      and answer again after the unkey
   test_usrp_dmr_rx_soak  either form: a bench DMR call of --usrp-seconds reaches the host as keyup frames in the radio's
                      form, the link keeping up, the radio staying up
+  test_usrp_digital_refused  the VFO in P25, NXDN or YSF: keyup frames from the host key nothing (no transmission
+                     started, the state never tx) and count as refused (usrp.refused); radio_tx only for a radio that
+                     fails, at its lowest power
   test_usrp_fm_tx    radio_tx: the FM VFO on --fm-mhz, lowest power; a 1 kHz tone from the host in the radio's form
                      (ADPCM over its UART, PCM over USB) keys the radio and
                      goes on air (the SDR bench measures it); the radio unkeys on keyup 0, and on its own when the
@@ -229,6 +232,38 @@ def test_usrp_dmr_rx(radio, sdr_bench, pytestconfig):
         gaps = sum(1 for a, b in zip(seqs, seqs[1:]) if b != a + 1)
         busy = int(v["usrp.send_busy"]) - int(v0["usrp.send_busy"]) + overflow_frames(v0, v)
         assert gaps <= 3 and busy <= 5, f"{gaps} sequence gaps, {busy} frames the radio couldn't send"
+
+
+@pytest.mark.feature("net_usrp")
+@pytest.mark.usb_switch
+@pytest.mark.radio_tx
+@pytest.mark.parametrize("mode", ["p25", "nxdn", "ysf"])
+def test_usrp_digital_refused(radio, pytestconfig, mode):
+    """Only FM and DMR take the host's audio: in P25, NXDN or YSF a keyup from the host would send the microphone. The
+    radio_tx marker is for a radio that fails: there it keys, at its lowest power"""
+    if not pytestconfig.getoption("--allow-usb-switch"):
+        skip("opt_in", "needs --allow-usb-switch")
+    if not {"VFO", mode.upper()} <= radio.features():
+        skip("not_built", f"built without the VFO or {mode.upper()}")
+    hz = round(rig(pytestconfig, "fm-mhz") * 1e6)
+    with usrp_session(radio) as (link, peer):
+        with radio.vfo_session():
+            link.vfo_set(hz)
+            radio.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
+            radio.lowest_power()
+            radio._req_until(lambda: link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, f"{mode} on the VFO")
+            peer.adpcm = "USB_NETWORK" not in radio.features()
+            peer.hello()
+            before = usrp_view(link)
+            states = []
+            for chunk in range(3):      # 1.5 s of keyup frames, the radio's state read between them
+                peer.transmit(usrp_client.tone_frames(1000, 0.5), unkey=chunk == 2)
+                states.append(radio.core().get("state"))
+            after = usrp_view(link)
+    print("states:", states, "usrp:", " ".join(f"{k}={before.get(k)}->{after[k]}" for k in sorted(after)))
+    assert "tx" not in states, f"{mode}: the host's keyup keyed the radio: {states}"
+    assert int(after["usrp.ptt_downs"]) == int(before["usrp.ptt_downs"]), f"{mode}: a transmission started: {after}"
+    assert int(after["usrp.refused"]) > int(before["usrp.refused"]), f"{mode}: the keyup wasn't counted refused: {after}"
 
 
 @pytest.mark.feature("net_usrp")
