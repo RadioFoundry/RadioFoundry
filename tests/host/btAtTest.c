@@ -883,6 +883,25 @@ static void test_tunnel_owner(void)
 	CHECK(b.mic_open);
 	feed(&b, "+DISC:3C8DB2101B00,AG\r\n");
 	CHECK(!b.mic_open);
+	// ... but not with the PTT button, a Low Energy link
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.mic_open);
+	feed(&b, "+DISC:0011223344AA,PTT-1\r\n");
+	CHECK(b.mic_open);
+	// A mic that links after a Low Energy host is the mic: its own rights, not the host's
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	bt_allow(&b, L, HAL_BT_USE_AUDIO);
+	tunnel(&b, hello);
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC && b.mic_open);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(!bt_ptt(&b));
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	CHECK(bt_ptt(&b));
 }
 
 static void test_errors(void)

@@ -162,6 +162,9 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 		b->links = k;
 		b->link_gen++;
 	}
+	if (want != HAL_BT_KIND_PTT) {
+		b->mic_open = false;	// a classic link ended: the one that kept it may be gone, no other gets the opening
+	}
 	if (want == 0xFFu || want == HAL_BT_KIND_PTT) {
 		b->fob_ptt = false;
 	}
@@ -252,9 +255,13 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	if (!addr || bt_addr_zero(a)) {
 		b->links = 0;
 		bt_off_list_clear(b);
+		b->mic_open = false;
 	} else {
 		int i = bt_peer_find(b->linked, b->links, a);
 		mic = i >= 0 && b->linked[i].kind == HAL_BT_KIND_MIC;
+		if (i < 0 || b->linked[i].kind >= HAL_BT_KIND_COUNT || !bt_kinds[b->linked[i].kind].le) {
+			b->mic_open = false;	// a classic link (an unlisted one too) ended, as above
+		}
 		if (i >= 0) {
 			b->links--;
 			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));

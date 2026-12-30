@@ -412,7 +412,7 @@ static inline void bt_mic_is(bt_t *b)
 			return;
 		}
 	}
-	if (at >= 0 && bt_addr_zero(b->data_addr)) {
+	if (at >= 0) {	// a named data link is the Low Energy host's: the mic's tunnel is classic
 		b->linked[at].kind = HAL_BT_KIND_MIC;
 		b->link_gen++;
 	}
@@ -429,7 +429,6 @@ static inline void bt_mic_left(bt_t *b, bool gone_mic)
 	if (gone_mic || !classic) {
 		b->data_kind = HAL_BT_KIND_OTHER;
 	}
-	b->mic_open = false;	// the device that kept it may be the one gone: no other gets the mic's opening
 }
 
 // Whether a payload (b->line, n bytes) is a speaker mic's own: its PTT or key line, or a BT01's key event
@@ -456,8 +455,8 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {
 		b->data_kind = HAL_BT_KIND_MIC;	// a speaker mic opens its link with id 1 and its text
-		b->mic_open = (bt_classic_uses(b) & HAL_BT_USE_PTT) == 0u;
 		bt_mic_is(b);
+		b->mic_open = (bt_classic_uses(b) & HAL_BT_USE_PTT) == 0u;	// its own rights, once it is the mic
 		return;
 	}
 	if (!mic || b->n >= BT_LINE_KEEP) {

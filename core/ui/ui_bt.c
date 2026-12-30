@@ -636,8 +636,8 @@ static void ask_select(uint16_t i, bool hold)
 // Back is no (the list then closes the screen); Home leaves the question for the next tick to bring back
 static bool ask_key(const input_event_t *ev)
 {
-	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
-		(void)bt_pair_answer(BT_PAIR_NO);
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && ask_same())
+		(void)bt_pair_answer(BT_PAIR_NO);	// another device's question now: only the screen closes
 	return false;
 }
 
