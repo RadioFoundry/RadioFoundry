@@ -2702,6 +2702,43 @@ static void test_dmr_rx_outbound(void)
 	CHECK(ev_bursts[2].lc_valid && ev_bursts[2].lc[7] == 0x60);
 }
 
+// A call the chip plays on a repeater's outbound ends at a control burst on its own slot (a terminator missed, or a
+// lost slot's call under this label): left on, its voice bursts went on for minutes on a control slot that had none.
+// A control burst on the other slot leaves it
+static void test_dmr_rx_voice_cut_by_control(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			     0x52, 0x5C };
+	uint8_t csbk2[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_TS2, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00,
+			      0x02, 0x03 };
+	uint8_t csbk1[16] = { 0x43, DMR_BURST_CSBK, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02, 0x03 };
+	int voice = 0;
+
+	start();
+	m->configure(&rmo);
+	chip_packet(hdr1, 14, 0x30, 100);
+	for (uint32_t t = 160; t <= 700; t += 60)
+		sct_dmr_poll(t);
+	chip_packet(csbk2, 13, 0x30, 730);
+	nev = 0;
+	for (uint32_t t = 760; t <= 1000; t += 60)
+		sct_dmr_poll(t);
+	for (int i = 0; i < nev; i++)
+		voice += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE && ev_bursts[i].ts == 1;
+	CHECK(voice == 4);	// the other slot's CSBK: the call goes on
+
+	chip_packet(csbk1, 13, 0x30, 1030);
+	nev = 0;
+	for (uint32_t t = 1060; t <= 2000; t += 60)
+		sct_dmr_poll(t);
+	voice = 0;
+	for (int i = 0; i < nev; i++)
+		voice += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE;
+	CHECK(voice == 0);
+	m->stop();
+}
+
 // A call the chip plays on a repeater's outbound: its voice bursts tick their slot, as frames do, so a sender waiting
 // for that slot (a Tier III disconnect mid call) doesn't wait for the call's end
 static void test_dmr_rx_voice_ticks(void)
@@ -7353,6 +7390,7 @@ int main(void)
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_voice_ticks();
+	test_dmr_rx_voice_cut_by_control();
 	test_dmr_rx_slot_sync();
 	test_dmr_rx_other_term();
 	test_dmr_rx_call_ended();

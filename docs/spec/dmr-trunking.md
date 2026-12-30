@@ -397,8 +397,10 @@ PTT on the payload channel (`t3_ms_can_talk`): following, not disabled by P_PROT
 all-call someone else made. At the end of a call the radio made, or of any private call, `t3_ms_end_call` sends N_Maint
 P_MAINT (DISCON, to TSI) in consecutive frames on the call's slot, then returns. Outside a telephone call it waits
 while another party's over holds the inbound; after `T3_DISCON_WAIT_MS` (10 s) of that it returns without sending (a
-stuck transmitter), and the site's hang time clears the call. A talkgroup call's recipient returns without sending,
-and the call's late-entry grants don't bring it back.
+stuck transmitter), and the site's hang time clears the call. While the radio's own over runs (PTT talking), a
+disconnect or answer due waits for the over's end and then goes whole: the radio would refuse each burst, and the
+engine counts a burst as sent once handed over. A talkgroup call's recipient returns without sending, and the call's
+late-entry grants don't bring it back.
 
 PTT with a target the user chose other than the followed call's leaves the call that way, also a call the radio may
 not talk on (not a data call), and, back on the TSCC with PTT still held, asks for a call to the chosen target:

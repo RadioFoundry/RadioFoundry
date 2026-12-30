@@ -17895,6 +17895,41 @@ static void t3_grant_tg(uint32_t tg)
 #define T3_PICK	777u
 
 
+// A private call ended (RADIO_T3_END) while PTT talks: the disconnect waits for the over's end, all N_Maint of it,
+// none refused as talk and counted as sent
+static void test_t3_end_while_talking(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	unsigned maints = t3_sent(T3_OP_P_MAINT), talk = radio_t3v.send_talk;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_T3, RADIO_T3_END);
+	run(500);
+	CHECK(radio_t3v.send_talk == talk && t3_sent(T3_OP_P_MAINT) == maints);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 100 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(20);
+	}
+	run(300);
+	CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) - maints == T3_N_MAINT);
+	CHECK(radio_t3v.send_talk == talk);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
 // PTT with another target leaves an individual call with its disconnect; Back on Home meanwhile (nothing more to ask)
 // still lets the disconnect go out (6.6.2.3.2.5): the site would keep a telephone line up
 static void test_t3_leave_back(void)
@@ -19682,6 +19717,7 @@ int main(void)
 	test_t3_timer_talking();
 	test_t3_timer_talking_group();
 	test_t3_leave_back();
+	test_t3_end_while_talking();
 	test_t3_end_over_busy();
 	test_t3_no_answer();
 	test_t3_send_refused();

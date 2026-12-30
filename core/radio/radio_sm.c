@@ -4063,6 +4063,16 @@ static void t3_tune(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 	t3_retune(sm, &a->chan, a->slot, now_ms);
 }
 
+// PTT is talking, so a burst of the engine's would be refused. PTT held while waiting for our grant is the request
+// itself, not talking; nor is a PTT refused (the registration that press started goes out while it is held), nor one
+// leaving a call for another target (its disconnect), nor the press that answers a ringing call
+static bool t3_ptt_talking(const radio_sm_t *sm)
+{
+	return (sm->ptt && !sm->t3_ptt_wait && (sm->t3_leave_ptt == 0 || sm->t3_leave_ptt == 4) &&
+		sm->view.state != RS_TX_DENIED && !(t3m.ax.answering && t3m.ax.state != T3_AX_IDLE)) ||
+	       sm->view.state == RS_TX;
+}
+
 // A send refused: counted under its reason and told to the engine, which retries what needs it
 static void t3_send_refused(uint8_t *reason, uint32_t now_ms)
 {
@@ -4082,12 +4092,7 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 		t3_send_refused(&radio_t3v.send_slot, now_ms);
 		return;
 	}
-	// PTT held while waiting for our grant is the request itself, not talking; nor is a PTT refused (the registration
-	// that press started goes out while it is held), nor one leaving a call for another target (its disconnect), nor
-	// the press that answers a ringing call
-	if ((sm->ptt && !sm->t3_ptt_wait && (sm->t3_leave_ptt == 0 || sm->t3_leave_ptt == 4) &&
-	     sm->view.state != RS_TX_DENIED && !(t3m.ax.answering && t3m.ax.state != T3_AX_IDLE)) ||
-	    sm->view.state == RS_TX) {
+	if (t3_ptt_talking(sm)) {
 		t3_send_refused(&radio_t3v.send_talk, now_ms);
 		return;
 	}
@@ -5421,7 +5426,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		}
 		bool busy = t3m.state == T3_FOLLOW ? other_over && slot == t3m.call.slot :
 			    known && (fl & DMR_TICK_AT_BUSY) != 0;
-		if (!sm->t3_term) {
+		// A disconnect or answer due while PTT talks waits for the over's end: sent then, it was refused and lost
+		if (!sm->t3_term && !(t3m.tx.count != 0 && t3_ptt_talking(sm))) {
 			t3_ms_slot(&t3m, now_ms, slot, true, busy);
 		}
 	}

@@ -428,7 +428,10 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 - A repeater's outbound brings both slots' frames in turn, idle bursts too when DMR_CALL_OPTION byte 3 reports
   every idle frame (the stack takes a repeater as up only for a moment after its last burst). Each frame goes to
   the stack in its own slot, and each slot's call has its own voice bursts, from its own header or LC to its own
-  terminator: a call starting in one slot while the other's runs neither restarts nor ends that one.
+  terminator: a call starting in one slot while the other's runs neither restarts nor ends that one. A control,
+  idle or data burst (its CRC good, the channel's color code) on a slot whose call is played ends that call, as a
+  slot carries one burst at a time: its terminator was missed, or the call was a lost slot's under this label.
+  Otherwise its voice bursts went on with nothing on the air to end them.
   With `slot_sync`, after a slot's sync loss beside a call on the other slot, the chip can report the lost call's
   terminators labeled with the other slot (measured, with the site's bursts all on their own slots). For 2 s from
   the loss (`SCT_DMR_OTHER_LC_MS`; each such terminator starts it again), a terminator with the lost call's LC and
