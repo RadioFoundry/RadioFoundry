@@ -52,6 +52,7 @@ typedef struct {
 #define UI_DUAL_NONE	0xFFu
 typedef struct {
 	bool vfo;		// the VFO, not a channel
+	bool wide;		// FM at 25 kHz
 	uint16_t number;	// codeplug channel number (0: the VFO)
 	uint8_t mode;		// radio_mode_t
 	bool am;		// an FM channel (or the VFO) received in AM: the air band (radio_am_channel)

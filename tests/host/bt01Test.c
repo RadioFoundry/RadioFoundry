@@ -184,6 +184,20 @@ static void test_blocks(void)
 	CHECK(memcmp(out + 2, "\x46\x73\x75\x00", 4) == 0);	// 467.375 MHz in BCD of 10 Hz
 	CHECK((out[2 + 8] & 3) == 1 && out[2 + 0x20] == 2 && out[2 + 0x21] == 0);
 	CHECK(memcmp(out + 2 + 0x23, "SAE Operations", 14) == 0);
+	CHECK((out[2 + 8] & 0x10) == 0);
+	{	// a 25 kHz FM channel says so, and the change goes out
+		hal_bt_mic_view_t was = view;
+		view.wide = 1;
+		CHECK(bt01_diff(&was, &view) == BT01_P_CHANNEL);
+		uint8_t d[0x75] = { 0 };
+		bt01_channel(d, &view);
+		CHECK((d[8] & 0x10) != 0);
+		hal_bt_mic_side_t o = { .mode = RADIO_MODE_FM, .wide = 1, .number = 4000 };
+		memset(d, 0, sizeof(d));
+		bt01_channel_other(d, &o);
+		CHECK(d[8] == 0x10 && d[0x43] == 4000 >> 8 && d[0x44] == (4000 & 0xFF));
+		view = was;
+	}
 	rq[1] = 0x6F;				// beyond the table
 	pl(&m, rq, 2);
 	CHECK(next(&m, 0) == 3);

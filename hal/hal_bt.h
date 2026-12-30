@@ -103,7 +103,8 @@ typedef struct {
 	uint32_t rx_10hz : 27;
 	uint32_t mode : 4;		// radio_mode_t
 	uint32_t vfo : 1;
-	uint16_t number;		// codeplug channel number, 1-based (0: the VFO)
+	uint16_t number : 15;		// codeplug channel number, 1-based (0: the VFO)
+	uint16_t wide : 1;		// an FM channel at 25 kHz
 	char name[HAL_BT_MIC_NAME];
 	char zone_name[HAL_BT_MIC_NAME];
 } hal_bt_mic_side_t;
@@ -129,6 +130,7 @@ typedef struct {
 	char zone_name[HAL_BT_MIC_NAME];
 	uint8_t dual : 1;		// a dual watch runs: the view is band side's channel, other the other band's
 	uint8_t side : 1;		// the selected band (PTT talks there), 0 A, 1 B
+	uint8_t wide : 1;		// an FM channel at 25 kHz
 	hal_bt_mic_side_t other;
 } hal_bt_mic_view_t;
 

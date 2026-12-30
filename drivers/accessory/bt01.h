@@ -340,7 +340,7 @@ static inline uint8_t bt01_diff(const hal_bt_mic_view_t *was, const hal_bt_mic_v
 		what |= BT01_P_ZONE | BT01_P_CHANNEL;
 	}
 	if (was->rx_10hz != v->rx_10hz || was->tx_10hz != v->tx_10hz || was->pos != v->pos || was->mode != v->mode ||
-	    was->cc != v->cc || was->ts != v->ts || was->power != v->power ||
+	    was->cc != v->cc || was->ts != v->ts || was->power != v->power || was->wide != v->wide ||
 	    memcmp(was->name, v->name, sizeof(v->name)) != 0) {
 		what |= BT01_P_CHANNEL;
 	}
@@ -504,14 +504,16 @@ static inline uint8_t bt01_block_len(uint8_t sel)
 	return sel < sizeof(len) ? len[sel] : 0u;
 }
 
-// A channel record (blocks 0x2C, 0x2D): frequencies in BCD of 10 Hz, the mode, color code and slot, the name
+// A channel record (blocks 0x2C, 0x2D): frequencies in BCD of 10 Hz, the mode, power, bandwidth (bit 4: 25 kHz) and
+// offset direction, color code and slot, the name
 static inline void bt01_channel(uint8_t *d, const hal_bt_mic_view_t *s)
 {
 	uint32_t rx = s->rx_10hz, tx = s->tx_10hz;
 	bt01_bcd(d, rx);
 	bt01_bcd(d + 4, tx > rx ? tx - rx : rx - tx);
 	uint8_t dir = tx == rx ? 0u : tx > rx ? 1u : 2u;
-	d[8] = (uint8_t)((s->mode == RADIO_MODE_FM ? 0u : 1u) | (uint8_t)((s->power & 3u) << 2) | (uint8_t)(dir << 6));
+	d[8] = (uint8_t)((s->mode == RADIO_MODE_FM ? 0u : 1u) | (uint8_t)((s->power & 3u) << 2) | (s->wide ? 0x10u : 0u) |
+			 (uint8_t)(dir << 6));
 	d[0x20] = s->cc;
 	d[0x21] = s->ts == 2u ? 1u : 0u;
 	bt01_text(d + 0x23, s->name, HAL_BT_MIC_NAME);
@@ -526,7 +528,7 @@ static inline void bt01_channel(uint8_t *d, const hal_bt_mic_view_t *s)
 static inline void bt01_channel_other(uint8_t *d, const hal_bt_mic_side_t *o)
 {
 	bt01_bcd(d, o->rx_10hz);
-	d[8] = o->mode == RADIO_MODE_FM ? 0u : 1u;
+	d[8] = (uint8_t)((o->mode == RADIO_MODE_FM ? 0u : 1u) | (o->wide ? 0x10u : 0u));
 	bt01_text(d + 0x23, o->name, HAL_BT_MIC_NAME);
 	d[0x43] = (uint8_t)(o->number >> 8);
 	d[0x44] = (uint8_t)o->number;

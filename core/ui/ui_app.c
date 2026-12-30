@@ -76,7 +76,8 @@ static __attribute__((noinline)) void mic_dual(void)
 		s.rx_10hz = o->rx_hz / 10u;
 		s.mode = o->mode & 0x0Fu;
 		s.vfo = o->vfo;
-		s.number = o->number;
+		s.number = o->number & 0x7FFFu;
+		s.wide = o->wide;
 		const char *n = o->vfo ? "VFO" : o->name;
 		memcpy(s.name, n, strnlen(n, sizeof(s.name)));
 		memcpy(s.zone_name, o->zone, strnlen(o->zone, sizeof(s.zone_name)));

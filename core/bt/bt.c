@@ -713,6 +713,7 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 	}
 	memcpy(m.name, v->ch.name, strnlen(v->ch.name, sizeof(m.name)));
 	m.mode = v->ch.mode & 0x0Fu;
+	m.wide = v->ch.mode == RADIO_MODE_FM && v->ch.bw == RADIO_BW_25K;
 	m.cc = v->ch.color_code & 0x0Fu;
 	m.ts = v->ch.timeslot & 3u;
 	m.rx_10hz = v->ch.rx_hz / 10u;
