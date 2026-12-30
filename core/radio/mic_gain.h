@@ -26,16 +26,22 @@ static inline int8_t mic_gain_offset_db(uint8_t step)
 	return (int8_t)(((int)(step > MIC_GAIN_STEPS ? MIC_GAIN_STEPS : step) - (int)MIC_GAIN_UNITY) * MIC_GAIN_STEP_DB);
 }
 
-// The board sets the gain in its audio path (FM and DMR)
+// The board sets the gain in its audio path (FM and DMR). hal_radio_t.mic_gain_fm doesn't count: it is FM's alone
 static inline bool mic_gain_on_board(void)
 {
 	return board.radio != NULL && board.radio->mic_gain != NULL;
 }
 
+// The board sets FM's gain, and the digital modes' is in the samples
+static inline bool mic_gain_fm_on_board(void)
+{
+	return board.radio != NULL && board.radio->mic_gain_fm != NULL;
+}
+
 // The setting does something in this build on this radio
 static inline bool mic_gain_available(void)
 {
-	return CONFIG_DMR || mic_gain_on_board();
+	return CONFIG_DMR || mic_gain_on_board() || mic_gain_fm_on_board();
 }
 
 void radio_set_mic_gain(uint8_t step);

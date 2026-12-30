@@ -21,6 +21,8 @@ void radio_set_mic_gain(uint8_t step)
 	bool hw = mic_gain_on_board();
 	if (hw) {
 		board.radio->mic_gain(mic_gain_offset_db(step));
+	} else if (mic_gain_fm_on_board()) {
+		board.radio->mic_gain_fm(mic_gain_offset_db(step));
 	}
 #if CONFIG_DMR
 	ambeVoiceSetMicGainQ8(radio_mic_pcm_q8());

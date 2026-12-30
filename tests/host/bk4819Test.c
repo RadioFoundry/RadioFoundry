@@ -243,6 +243,14 @@ static void test_init(void)
 	CHECK(i >= 0 && c->log[i].val == 0xE34A);
 	CHECK(c->log[c->n - 1].reg == 0x30 && c->log[c->n - 1].val == 0x0200);	// ends idle, bit 9 set as the stock
 	CHECK(m.state == 0x0200 && m.idle == 0x0200 && m.af_gain == 0xB3B3);
+	// The microphone's gain around that value: half a dB a step, held at the field's ends
+	static const struct { int8_t db; uint16_t word; } mics[] = {
+		{ 0, 0xE34A }, { 2, 0xE34E }, { 10, 0xE35E }, { 40, 0xE35F }, { -4, 0xE342 }, { -5, 0xE340 }, { -10, 0xE340 },
+	};
+	for (unsigned k = 0; k < sizeof mics / sizeof mics[0]; k++) {
+		bk4819_mic_gain(&m, mics[k].db);
+		CHECK(c->log[c->n - 1].reg == 0x7D && c->log[c->n - 1].val == mics[k].word);
+	}
 	CHECK(chips[1].n == 0);
 
 	bk4819_attach(&l, lo_bus());

@@ -40,6 +40,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "app/rtos_static.h"
+#include "dsp/micdc.h"
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
@@ -57,6 +58,8 @@ static volatile uint8_t spk_head, spk_tail;	// task writes head, ISR reads tail
 static uint8_t spk_pos;			// samples of spk_q[spk_tail] already pushed
 static volatile uint8_t mic_fill, mic_half;
 static volatile int8_t mic_ready = -1;		// block index ready for the task
+static bool mic_offset;			// hrc_audio_pcm_mic_offset
+static volatile bool mic_fresh;		// a stream started: the offset is measured again
 
 static hrc7000_t *modem;
 static void (*speaker_pcm_cb)(bool on);
@@ -256,6 +259,7 @@ static void audio_task(void *arg)
 {
 	(void)arg;
 	static int16_t mic[AUDIO_BLOCK_SAMPLES];
+	static micdc_t dc;
 	for (;;) {
 		// Gated without the speaker stream only the gate's opening is waited for: 10 ms late is fine for the beep
 		// after TX, and a hotspot keeps the gate closed for hours
@@ -271,6 +275,13 @@ static void audio_task(void *arg)
 		audio_block_cb_t cb = block_cb;
 		if (idx < 0 || !running || cb == NULL) {
 			continue;
+		}
+		if (mic_offset) {
+			if (mic_fresh) {
+				mic_fresh = false;
+				dc.run = false;
+			}
+			micdc_block(&dc, mic, AUDIO_BLOCK_SAMPLES);
 		}
 #if HRC_FM_RX_HOST
 		// The radio task stops the reader only after fm_input goes false, and never while this task, above it, runs
@@ -320,6 +331,11 @@ void hrc_audio_pcm_attach(hrc7000_t *m, void (*speaker_pcm)(bool on))
 void hrc_audio_pcm_on_sound(void (*sound)(bool on))
 {
 	sound_cb = sound;
+}
+
+void hrc_audio_pcm_mic_offset(void)
+{
+	mic_offset = true;
 }
 
 void hrc_audio_pcm_spk_gain(uint16_t q15)
@@ -491,6 +507,7 @@ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 	mic_fill = 0;
 	mic_half = 0;
 	mic_ready = -1;
+	mic_fresh = true;
 	spk_drop();
 	hrc_barrier();
 	running = true;

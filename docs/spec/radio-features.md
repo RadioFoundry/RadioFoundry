@@ -356,7 +356,8 @@ is encoded at unity gain ([usrp-adpcm.md](usrp-adpcm.md) 8).
 | Board | FM | DMR |
 |---|---|---|
 | with `hal_radio_t.mic_gain` | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the board's gain step (a board whose gains span less than the steps gives the lowest steps its lowest gain), at each FM transmit start (on an HR_C6000 or HR_C7000 board, written into the modem's mic gain) | DMR, and P25, NXDN and YSF where the board's codec feeds their encoder: the board's digital level plus the same offset, at each digital transmission start (on an HR_C6000 or HR_C7000 board also at each DMR entry); the PCM gain is the board's `mic_pcm_db` alone |
-| without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
+| with `hal_radio_t.mic_gain_fm` (FM's modulator has the microphone on an input of its own) | the board's FM level plus (step - 5) x 2 dB, as far as its chip goes, at each FM transmit start | as without a hook |
+| without either | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and
 `imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
@@ -366,6 +367,8 @@ falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a b
 samples as delivered. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
 one radio has 12 dB (its digital voice decoded off air at -31 dBFS against another maker's handheld's -18 dBFS,
 2026-11-19; its hardware page has the measurement).
+A board whose codec ADC doesn't sit on zero has the constant offset taken off first (`core/dsp/micdc.h`, a high-pass at
+40 Hz, in the platform's audio path): the limiter sees the whole sample, so an offset would hold the speech down.
 The debug link shows the gain in force (`voice.mic_pcm_db`, the `dmr` section) and the latest transmission: the mic's
 peak, the encoder's peak after the gain and the limiter's lowest gain in dB (`voice.tx_mic_peak voice.tx_enc_peak
 voice.tx_mic_low_db`). A lowest gain under the set gain means the
@@ -380,7 +383,7 @@ the result to 0-15: steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 re
 so the setting doesn't move a host's audio. On an HR_C7000 radio the VOX meter reads the same codec ADC, so the
 board's mic gain also moves the VOX level; the PCM gain doesn't. The HR_C6000 boards read VOX from an MCU ADC level tap
 ahead of the codec, so the setting leaves VOX alone. Without
-`CONFIG_DMR` and without the hook the row is dimmed.
+`CONFIG_DMR` and without a hook the row is dimmed.
 
 ### 3.7 DTMF transmit (CONFIG_DTMF)
 

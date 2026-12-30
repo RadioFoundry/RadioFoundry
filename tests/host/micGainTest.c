@@ -85,6 +85,16 @@ int main(void)
 	radio_set_mic_gain(MIC_GAIN_UNITY);
 	CHECK(p25_q8 == miclimit_db_q8(12) && p25_q8 == ambe_q8);
 
+	// FM alone at the board: the step to it and to the samples, on top of the board's own dB there
+	radio.mic_gain_fm = hook;
+	radio.mic_pcm_db = 10;
+	hook_calls = 0;
+	CHECK(!mic_gain_on_board() && mic_gain_fm_on_board() && mic_gain_available());
+	radio_set_mic_gain(8);
+	CHECK(hook_calls == 1 && hook_db == 6 && radio_mic_pcm_db() == 16 && ambe_q8 == miclimit_db_q8(16) && p25_q8 == ambe_q8);
+	radio_set_mic_gain(0);
+	CHECK(hook_calls == 2 && hook_db == -10 && radio_mic_pcm_db() == 0 && ambe_q8 == MICLIMIT_UNITY);
+
 	if (failures) {
 		printf("micGainTest: %d failures\n", failures);
 		return 1;

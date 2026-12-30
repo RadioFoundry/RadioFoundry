@@ -288,7 +288,8 @@ void debuglink_view_radio_set(dl_text_t *t)
 	dl_text(t, "set.\1rx_save=%u\nrx_save_idle_s=%u\nbattery_off_s=%u\n", s.rx_save, s.rx_save_idle_s,
 		s.battery_off_s);
 	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
-	dl_text(t, "set.mic_\1gain=%u\ngain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
+	dl_text(t, "set.mic_\1gain=%u\ngain_board=%u\ngain_fm=%u\n", radio_mic_gain(), mic_gain_on_board(),
+		mic_gain_fm_on_board());
 	if (s.reply_s <= 30) {
 		dl_text(t, "set.reply_s=%u\n", s.reply_s);
 	} else {
