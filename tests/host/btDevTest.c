@@ -426,6 +426,40 @@ static void test_at_loss_burst_asks_once(void)
 	CHECK(n == 1);
 }
 
+// Each answer arrives damaged, as while something holds up the receive interrupt: the questions back off to one every
+// 32 s instead of following every answer, and start over once the line stays whole for a minute
+static void test_at_loss_loop_backs_off(void)
+{
+	at_on();
+	run(200);
+	settle();
+	clear();
+	feed("+CONN=AABB");
+	bt_dev_error();
+	int n = 0;
+	for (int ms = 0; ms < 120000; ms += 100) {
+		size_t before = out_n;
+		run(100);
+		for (size_t i = before; i + 8u <= out_n; i++) {
+			if (memcmp(out + i, "AT+CONN?", 8) == 0) {
+				n++;
+				feed("+CONN:000000");
+				bt_dev_error();	// its answer is lost too
+			}
+		}
+		if (out_n > 3000u) {
+			clear();
+		}
+	}
+	CHECK(n >= 6 && n <= 10);	// 0.5, 1, 2, 4, 8, 16 s, then every 32 s
+	run(61000);
+	clear();
+	feed("+CONN=AABB");
+	bt_dev_error();
+	run(800);
+	CHECK(sent_text("AT+CONN?") >= 0);	// a minute whole: the first wait again
+}
+
 // A skip ends at the first byte after BT_SKIP_QUIET_MS of quiet, not at the next poll: with the poll late, the write after
 // the damaged one still arrives whole (a host writes every 40 ms)
 static void test_at_skip_late_poll(void)
@@ -710,6 +744,7 @@ int main(void)
 	test_at_skip_asks_links();
 	test_at_error_in_line_asks_links();
 	test_at_loss_burst_asks_once();
+	test_at_loss_loop_backs_off();
 	test_at_skip_late_poll();
 	test_at_mic_ptt_through_new_link();
 	test_at_mic_text_ptt_through_new_link();

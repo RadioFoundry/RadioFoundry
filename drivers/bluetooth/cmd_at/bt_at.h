@@ -70,7 +70,6 @@ enum { BT_AT_IN_MIC = BT_IN_LINE + 1u, BT_AT_IN_DATA, BT_AT_IN_APRS };
 // This command set's own state, beside the shared one (bt_t)
 typedef struct {
 	uint16_t crc;			// an APRS frame's FCS so far (BT_AT_IN_APRS)
-	uint16_t lost_ms;		// when bytes were last lost (low 16 bits of the ms clock), while lost_ask
 	uint8_t aprs_tail;		// bytes since the last flag (BT_AT_IN_APRS), kept in bt_t.line
 	uint8_t aghf;			// the role +AGHF last reported, plus 1; 0 unknown (bt_at_aghf)
 	uint8_t readies;		// +READY lines (wraps): the module restarted
@@ -79,9 +78,11 @@ typedef struct {
 	bool aprs_good : 1;		// the FCS was good at the last flag
 	bool line_lost : 1;		// a line was lost to a UART error: the poll asks for the links (bt_at_stall)
 	bool lost_ask : 1;		// bytes were lost: the links are asked for once the line stays whole (bt_at_lost)
+	uint8_t lost_n : 3;		// questions since the line last stayed whole for BT_AT_LOST_RESET_MS: each doubles the wait
 	bool aprs_board : 1;		// an APRS add-on board relays the module
 	char board_ver[BT_AT_BOARD_VER];	// the APRS board's version, "" without one
 	uint32_t aprs_frames, aprs_bad;	// the board's APRS frames: FCS good, and bad or cut short
+	uint32_t lost_ms;		// when bytes were last lost
 } bt_at_t;
 
 static inline void bt_at_init(bt_at_t *a)
@@ -506,20 +507,29 @@ static inline void bt_at_byte(bt_at_t *a, bt_t *b, uint8_t c)
 	}
 }
 
-// Lost bytes may have held a link's start or end: true once BT_AT_LOST_MS pass with nothing more lost, to ask for the
-// links then. One question for a burst of losses, so its answer doesn't arrive in the burst and get lost too
-#define BT_AT_LOST_MS	500u
+// Lost bytes may have held a link's start or end: true once the line stays whole for a wait, to ask for the links then.
+// One question for a burst of losses, and each question doubles the next wait (to 32 s): while bytes keep being lost,
+// each answer may be lost too and ask again. The wait starts over after BT_AT_LOST_RESET_MS with nothing lost
+#define BT_AT_LOST_MS		500u
+#define BT_AT_LOST_N_MAX	6u
+#define BT_AT_LOST_RESET_MS	60000u
 static inline bool bt_at_lost(bt_at_t *a, bool lost, uint32_t now)
 {
 	if (lost) {
+		if (!a->lost_ask && now - a->lost_ms >= BT_AT_LOST_RESET_MS) {
+			a->lost_n = 0;
+		}
 		a->lost_ask = true;
-		a->lost_ms = (uint16_t)now;
+		a->lost_ms = now;
 		return false;
 	}
-	if (!a->lost_ask || (uint16_t)((uint16_t)now - a->lost_ms) < BT_AT_LOST_MS) {
+	if (!a->lost_ask || now - a->lost_ms < (BT_AT_LOST_MS << a->lost_n)) {
 		return false;
 	}
 	a->lost_ask = false;
+	if (a->lost_n < BT_AT_LOST_N_MAX) {
+		a->lost_n++;
+	}
 	return true;
 }
 
