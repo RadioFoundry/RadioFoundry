@@ -10717,7 +10717,8 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 #endif
 
 #if CONFIG_TONE_SCAN
-#define TONE_SCAN_SETTLE_MS	100u
+#define TONE_SCAN_SETTLE_CTCSS_MS	250u
+#define TONE_SCAN_SETTLE_DCS_MS		100u
 
 static void tone_scan_trial(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -10763,7 +10764,8 @@ static void tone_scan_poll(radio_sm_t *sm, uint32_t now_ms)
 		tone_scan_trial(sm, now_ms);
 		return;
 	}
-	if ((int32_t)(now_ms - sm->tone_trial_ms) < (int32_t)TONE_SCAN_SETTLE_MS)
+	uint32_t settle = sm->view.tone_scan_tone.type == TONE_CTCSS ? TONE_SCAN_SETTLE_CTCSS_MS : TONE_SCAN_SETTLE_DCS_MS;
+	if ((int32_t)(now_ms - sm->tone_trial_ms) < (int32_t)settle)
 		return;
 	if (sm->view.tone_ok) {
 		sm->view.tone_scan_phase = RADIO_TSCAN_FOUND;

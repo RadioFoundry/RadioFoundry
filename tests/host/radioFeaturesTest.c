@@ -6250,8 +6250,8 @@ static void test_tone_scan_find(void)
 	run(200);
 	// The scan should be checking tones now
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_CHECK || sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
-	// Run long enough to cycle through tones until it finds the right one
-	run(50 * 150);
+	// Run long enough to cycle through tones until it finds the right one (250 ms per CTCSS tone)
+	run(50 * 300);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
 	CHECK(sm.view.tone_scan_tone.type == TONE_CTCSS && sm.view.tone_scan_tone.value == 1000);
 }
@@ -6263,7 +6263,7 @@ static void test_tone_scan_none(void)
 	signal_on(0, 146520000, 30, no_tone);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_WAIT);
-	run(50 * 200);
+	run(50 * 300);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_NONE);
 }
 
@@ -6285,7 +6285,7 @@ static void test_tone_scan_apply_tx(void)
 	subtone_t sig_tone = { TONE_CTCSS, 1000 };
 	signal_on(0, 146520000, 30, sig_tone);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
-	run(50 * 150);
+	run(50 * 300);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY_TX);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
@@ -6299,7 +6299,7 @@ static void test_tone_scan_apply_rx(void)
 	subtone_t sig_tone = { TONE_CTCSS, 1000 };
 	signal_on(0, 146520000, 30, sig_tone);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
-	run(50 * 150);
+	run(50 * 300);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY_RX);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
@@ -6313,7 +6313,7 @@ static void test_tone_scan_apply_both(void)
 	subtone_t sig_tone = { TONE_CTCSS, 1000 };
 	signal_on(0, 146520000, 30, sig_tone);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
-	run(50 * 150);
+	run(50 * 300);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY_BOTH);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
@@ -6327,7 +6327,7 @@ static void test_tone_scan_both(void)
 	subtone_t sig_tone = { TONE_CTCSS, 1000 };
 	signal_on(0, 146520000, 30, sig_tone);
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_BOTH);
-	run(50 * 150);
+	run(50 * 300);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
 	CHECK(sm.view.tone_scan_tone.type == TONE_CTCSS && sm.view.tone_scan_tone.value == 1000);
 }
@@ -6341,7 +6341,7 @@ static void test_tone_scan_carrier_gate(void)
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_WAIT);
 	// Bring up a signal with a tone: scan should proceed and find it
 	signal_on(0, 146520000, 30, (subtone_t){ TONE_CTCSS, 885 });
-	run(50 * 150);
+	run(50 * 300);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
 	CHECK(sm.view.tone_scan_tone.type == TONE_CTCSS && sm.view.tone_scan_tone.value == 885);
 }
