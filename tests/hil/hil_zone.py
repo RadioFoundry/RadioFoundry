@@ -24,13 +24,14 @@ CHANNELS = 1024                 # channel records (CODEPLUG_CHANNELS_MAX)
 FLAG_RX_ONLY = 0x04             # channel byte 0x33 (open-firmware-cps.md 7.3.3)
 FLAGS_SCAN_SKIP = 0x30          # ... zone and all-channel scan skip
 CH_SFR_B, SFRB_BAD_CRC_ON = 0x2A, 0x20     # Accept invalid CRC: bits 5-4 of channel byte 0x2A set to 2
+SFRB_TONE_BURST = 0x40          # ... bit 6: the FM 1750 Hz burst at each PTT key-up
 BANKS = CHANNELS // cps_client.CHANNELS_PER_BANK
 
 # Every name the harness gives a channel, zone or system. Leftovers and the edit checks match these exactly, never the
 # "HIL" prefix, so a user's own "HIL North" or "HILLTOP" is never taken for the harness's. A test that adds a
 # scratch name declares it here (scratch_zone refuses any other).
 SPEC_NAMES = ("HIL DMR", "HIL FM", "HIL FM tone", "HIL watch", "HIL DMR duplex", "HIL DMR bad CRC",
-              "HIL off band", "HIL off band FM", "HIL off band TX")   # specs()
+              "HIL off band", "HIL off band FM", "HIL off band TX", "HIL FM burst")   # specs()
 # test_cps and test_net_services; test_roaming and the every mode scan; the tone scan; test_midcall
 SCRATCH_CHANNELS = ("HIL renamed", "HIL renamed 2", "HIL TFTP", "HIL TFTP 2", "HIL roam bench", "HIL roam other") \
     + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF")) + ("HIL scan tone", "HIL scan plain") \
@@ -65,7 +66,7 @@ REGIONS = sorted([(cps_client.ZONE_BITMAP, cps_client.ZONE_DATA + ZONE_SLOTS * 0
 def specs(getoption):
     """{name: spec or the reason it can't be made} for every HIL channel a test may declare, from the run's options
     (getoption: pytest's). A spec is (channel name, RX Hz, TX Hz, DMR, color code, receive only, FM RX tone: the
-    codeplug's 16-bit word, 0 none, Accept invalid CRC)."""
+    codeplug's 16-bit word, 0 none, Accept invalid CRC; a ninth, where given: the FM tone burst at key-up)."""
     def mhz(opt):
         v = getoption(opt)
         return None if v is None else round(float(v) * 1e6)
@@ -74,6 +75,8 @@ def specs(getoption):
     out = {}
     out["dmr"] = (SPEC_NAMES[0], dmr, dmr, True, cc, False, 0, False) if dmr else "needs --dmr-freq"
     out["fm"] = (SPEC_NAMES[1], fm, fm, False, 0, False, 0, False) if fm else "needs --fm-mhz"
+    # The FM test channel with the key-up tone burst: a stored channel's burst, which the VFO never sends
+    out["fm_burst"] = (SPEC_NAMES[9], fm, fm, False, 0, False, 0, False, True) if fm else "needs --fm-mhz"
     # FM with a receive tone (233.6 Hz CTCSS) on the DMR test channel, receive only
     out["fm_tone"] = (SPEC_NAMES[2], dmr, dmr, False, 0, True, 0x2336, False) if dmr else "needs --dmr-freq"
     # Another frequency in the same zone (scan, dual watch): 100 kHz under the DMR test channel, receive only, so
@@ -96,7 +99,8 @@ def specs(getoption):
 def record(spec):
     """The 56-byte channel record of a spec (cps_client's layout: no contact, so talk target group 9; slot 1; 12.5 kHz;
     the radio's power; no TX tone)"""
-    name, rx, tx, dmr, cc, rx_only, rx_tone, bad_crc = spec
+    name, rx, tx, dmr, cc, rx_only, rx_tone, bad_crc = spec[:8]
+    burst = len(spec) > 8 and spec[8]
     r = cps_client._channel_record(name, rx, tx, dmr, cc=cc, ts=1)
     if rx_only:
         r[0x33] |= FLAG_RX_ONLY
@@ -105,6 +109,8 @@ def record(spec):
     if bad_crc:
         r[CH_SFR_B] = r[CH_SFR_B] & ~0x30 | SFRB_BAD_CRC_ON
         r[0x33] |= FLAGS_SCAN_SKIP
+    if burst:
+        r[CH_SFR_B] = (0 if r[CH_SFR_B] == 0xFF else r[CH_SFR_B]) | SFRB_TONE_BURST     # 0xFF reads as unset
     return r
 
 
