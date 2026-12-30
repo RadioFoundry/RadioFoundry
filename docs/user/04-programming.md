@@ -334,6 +334,41 @@ wrote, keeps the systems. Keys are never saved in the file: when the file is ope
 same system, the system keeps its key; anywhere else, enter the key again on the **Systems** tab. The block's keys are
 in the [qdmr YAML spec](../spec/qdmr-yaml.md#37-the-radiofoundry-block).
 
+### Merging another codeplug
+
+**Merge** adds the channels, zones, contacts and systems of another codeplug to the open one, such as a repeater's
+recommended channels or parts of a friend's codeplug. Opening the file with **Open File** instead would replace yours.
+
+1. Choose **Merge**, then **Choose File**, or enter a **Web address** and choose **Get from Web**. Merge takes a saved
+   codeplug, a radio backup, a YAML file and a CHIRP file. A YAML file can hold just some channels, zones or systems.
+2. Check the summary: what is added, which names change, and what is left out.
+3. Under **Exact Duplicates**, check the channels to add anyway. A duplicate has the same frequencies, color code,
+   talkgroup and timeslot as one of yours (FM: frequencies, tones and bandwidth; other modes: that mode's settings).
+4. Choose **Merge**. **Undo** reverses all of it.
+
+| In the other codeplug | What happens |
+|---|---|
+| A talkgroup or contact you have (same type and ID) | Yours is used, under your name |
+| A channel, zone or other name you have | The new one gets a digit: Hilltop 2 |
+| A duplicate channel | Left out unless you check it. The new zones hold your channel in its place |
+| No zones | The channels go in a new zone named after the file |
+| A trunked system you have | Yours is used, and gets the sites and control channels it lacks |
+| More than the codeplug holds | What doesn't fit is left out and counted |
+| Callsign, DMR and radio IDs, radio settings, APRS setup, authentication keys | Never used: yours stay |
+
+A web address can be a file, or a service that sends the codeplug in parts. While parts arrive, **Stop and Review**
+uses those that are complete. The browser reads the address itself, so the site must allow other sites to read its
+files. Files on GitHub do, and the address of the page that shows the file works too. If the browser can't read an
+address, download the file and choose it.
+
+Check new channels before you transmit on them, as with any codeplug you didn't make.
+
+#### Sharing yours
+
+**Save > Codeplug to Share (.yaml)** writes a file for others to merge, without your callsign, IDs, radio settings,
+APRS setup and keys. To publish only some channels, delete the others first, save, then undo. Put the file on a web
+site that lets other sites read it, or send it. The format is in [qdmr YAML](../spec/qdmr-yaml.md#7-parts-of-a-codeplug).
+
 ### DMR ID database and contacts from RadioID.net
 
 The **DMR ID Database** tab builds the database, or private-call contacts, from the users registered at RadioID.net.

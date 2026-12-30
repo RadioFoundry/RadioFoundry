@@ -173,6 +173,7 @@ function renderToolbar(errors) {
 		h("div", { class: "ed-group" },
 			button(t("editor.new"), newCodeplug),
 			button(t("editor.open"), () => input.click()), input,
+			...extensions.toolbarItems(api()).map(([label, fn]) => button(label, fn)),
 			save),
 		h("div", { class: "ed-group" },
 			button(t("editor.read"), readRadio),

@@ -10,7 +10,7 @@ import { datedName } from "./files.js";
 
 register({
 	saveItems(api) {
-		return [[api.t("editor.qdmr.save"), () => save(api)]];
+		return [[api.t("editor.qdmr.save"), () => save(api)], [api.t("editor.share.save"), () => save(api, true)]];
 	},
 
 	async openText(f, name, api) {
@@ -20,9 +20,11 @@ register({
 	},
 });
 
-function save(api) {
-	const { text, notes } = exportQdmr(api.model);
-	api.download(`${datedName(api.fileName)}.yaml`, new TextEncoder().encode(text));
+// share: the codeplug for others to merge, without what is this radio's own
+function save(api, share = false) {
+	const { text, notes } = exportQdmr(api.model, { share });
+	if (share) api.say(api.t("editor.share.saved"), "ok");
+	api.download(`${datedName(api.fileName)}${share ? "-share" : ""}.yaml`, new TextEncoder().encode(text));
 	if (notes.length) report(api, api.t("editor.qdmr.saved_title"), api.t("editor.qdmr.saved_notes"), notes);
 }
 

@@ -13,7 +13,8 @@ Sources: qdmr's published manual (the "Extensible Codeplug File Format" chapter)
 GPL and was not read ([CLEANROOM.md](../CLEANROOM.md)).
 
 Code: `site/static/js/codeplug/yaml.js` (the YAML subset), `site/static/js/codeplug/qdmr.js` (the mapping),
-`site/static/js/codeplug/qdmrmodes.js` (the `radioFoundry` block, 3.7), `site/static/js/editor/qdmrpart.js` (the editor's Open and Save), tests in `site/tests/qdmr.test.mjs`.
+`site/static/js/codeplug/qdmrmodes.js` (the `radioFoundry` block, 3.7), `site/static/js/editor/qdmrpart.js` (the editor's Open and Save), tests in `site/tests/qdmr.test.mjs`. Files with only
+parts of a codeplug are section 7.
 
 ## 1. Syntax
 
@@ -349,3 +350,47 @@ page converters. When
 `dmrconf` is installed, a test exports a codeplug, runs `dmrconf encode -R openuv380` on it and compares the decoded
 binary with the editor's encoding, field by field, apart from the differences in section 5. Without `dmrconf` that
 test is skipped.
+
+## 7. Parts of a codeplug
+
+A club or a repeater owner can publish recommended channels as a file that holds only them. The editor's Merge
+(`codeplug/merge.js`) adds such a file to the open codeplug. Open File needs `channels`, `contacts` or `radioIDs`,
+because it replaces the codeplug; Merge also takes a file with only `zones`, `groupLists` or `radioFoundry.systems`.
+
+```yaml
+channels:
+  - fm: {id: ch1, name: Hilltop FM, rxFrequency: 146.94 MHz, txFrequency: 146.34 MHz, txTone: {ctcss: 88.5}}
+  - dmr: {id: ch2, name: Hilltop TS2, rxFrequency: 444.1 MHz, txFrequency: 449.1 MHz, colorCode: 1, timeSlot: TS2, contact: tg1}
+contacts:
+  - dmr: {id: tg1, name: Local, type: GroupCall, number: 9}
+zones:
+  - {id: z1, name: Hilltop, A: [ch1, ch2]}
+```
+
+### 7.1 Whose is it
+
+Merge never uses what is the publisher's own: `settings`, `radioIDs`, a channel's `radioId` and `aprs`, `positioning`,
+`radioFoundry.modeSettings`, and a system's `ownId`. Leave them out. A blank, a 0 or a placeholder such as `N0CALL`
+does no harm. The editor's Save for sharing (`exportQdmr` with `share`) leaves them out.
+
+### 7.2 Streams
+
+An address can send the codeplug in parts, and may never end. A part is one of:
+
+| Part | Ends at |
+|---|---|
+| A YAML document | The next line that starts with `---` or `...` |
+| A JSON object on a line of its own, with the same keys | The end of the line |
+| The data of an event, in a reply of type `text/event-stream`: a YAML document or a JSON object | The event's blank line |
+
+All parts make one codeplug: lists are joined, and an id holds in every part, before and after the one that defines
+it. An element sent again with the same `id` replaces the earlier one. A part that can't be read is skipped and
+counted. When the connection breaks or the user stops it, the part that was arriving is dropped. Nothing is merged
+until the user has seen the result. The limit is 32 MB.
+
+The page reads the address without cookies, credentials or a referrer. The server must send
+`Access-Control-Allow-Origin`, or the browser refuses.
+
+`PartReader` (`codeplug/partstream.js`) takes bytes from any carrier.
+
+Tests: `site/tests/merge.test.mjs`.

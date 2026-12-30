@@ -70,7 +70,7 @@ const freshEntry = (cls) => ({ cls: cls.cls, group: 0xFF, flags: 0, control: fal
 
 // The block's parts for model m: {top (or undefined), channel(c) (a channel's block or undefined)}. chRef names a
 // channel by its id in the file (null for none)
-export function exportModes(m, chRef, note, frequencyText) {
+export function exportModes(m, chRef, note, frequencyText, { share = false } = {}) {
 	const systems = (m.systems ?? []).filter((s) => {
 		if (typeRow(s.type) && s.fields) return true;
 		note("mode_unknown");
@@ -83,7 +83,7 @@ export function exportModes(m, chRef, note, frequencyText) {
 	const out = systems.map((s) => {
 		const mod = typeRow(s.type).module;
 		return {
-			id: sysId.get(s), type: typeRow(s.type).short, name: s.name, transmit: systemTx(s), ownId: s.ownId || 0,
+			id: sysId.get(s), type: typeRow(s.type).short, name: s.name, transmit: systemTx(s), ownId: share ? 0 : s.ownId || 0,
 			authenticates: s.needsKey, sharing: SHARING[s.sharing] ?? s.sharing, fallback: ref(s.fallback),
 			settings: fieldsOut(s.fields, mod.newFields(), mod.fields, frequencyText),
 			entries: s.entries.flatMap((e) => {
@@ -99,7 +99,7 @@ export function exportModes(m, chRef, note, frequencyText) {
 	});
 	// the radio-wide records: those set away from their defaults
 	const settings = {};
-	for (const k of KINDS) {
+	for (const k of share ? [] : KINDS) {
 		const set = k.module.settings, v = m.modeSettings?.[k.id];
 		if (set && v && !sameValue(v, set.decode(null))) settings[k.short] = fieldsOut(v, set.decode(null), set.fields, frequencyText);
 	}

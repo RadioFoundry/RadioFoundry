@@ -95,7 +95,21 @@ const optionFields = (section) => Object.keys(OPTS).filter((k) => OPT_SECTION[k]
 // sites' channel numbers clash (sites 0-1022: four carriers each fit under LCN 4094)
 export const HAM_T3 = { model: 3, net: 1, category: "a", colorCode: 1, siteMax: 1022, lcn: (site, carrier = 1) => 4 * site + carrier };
 
+// Another codeplug's control channels for the same network (merge.js): those s lacks, for it to take. Null when a
+// channel number names other frequencies there: that is another network with the same identity
+function mergeEntries(s, theirs) {
+	const add = [];
+	for (const e of theirs.entries) {
+		const cc = e.cc ?? theirs.fields.colorCode;
+		const have = [...s.entries, ...add].find((x) => x.cls === e.cls && x.chan === e.chan);
+		if (!have) add.push({ ...e, cc: cc === s.fields.colorCode ? null : cc });
+		else if (have.rxHz !== e.rxHz || (have.txHz || have.rxHz) !== (e.txHz || e.rxHz)) return null;
+	}
+	return add;
+}
+
 export const t3System = {
+	mergeEntries,
 	id: 1,
 	idLen: 4,
 	defaultTx: true,

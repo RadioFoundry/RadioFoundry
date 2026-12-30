@@ -154,15 +154,17 @@ function element(x) {
 	return { type: keys[0], v: x[keys[0]] };
 }
 
-// The model built from a qdmr YAML file, written into m: {counts, notes}. Throws QdmrError
-export function importQdmr(m, yamlText) {
+// The model built from a qdmr YAML file (its text, or the document read from it), written into m: {counts, notes}. Throws QdmrError. partial: a file with only
+// zones or systems will do (merge.js); opened as a codeplug it would only empty the one it replaces
+export function importQdmr(m, yamlText, { partial = false } = {}) {
 	let doc;
 	try {
-		doc = parse(yamlText);
+		doc = typeof yamlText === "string" ? parse(yamlText) : yamlText;
 	} catch (e) {
 		throw new QdmrError("bad_yaml", { error: e.message });
 	}
-	if (!doc || typeof doc !== "object" || Array.isArray(doc) || !(doc.channels || doc.contacts || doc.radioIDs)) {
+	if (!doc || typeof doc !== "object" || Array.isArray(doc) || !(doc.channels || doc.contacts || doc.radioIDs ||
+		(partial && (doc.zones || doc.groupLists || doc.radioFoundry?.systems)))) {
 		throw new QdmrError("not_qdmr");
 	}
 	const notes = new Map();
@@ -374,8 +376,9 @@ export function importQdmr(m, yamlText) {
 
 // --- Export ---
 
-// qdmr YAML for the model: {text, notes}
-export function exportQdmr(m) {
+// qdmr YAML for the model: {text, notes}. share: for others to merge into theirs (merge.js), without what is the
+// owner's: the radio's name, IDs and settings, a channel's own DMR ID, a system's radio ID, and APRS
+export function exportQdmr(m, { share = false } = {}) {
 	const notes = new Map();
 	const note = (code, n = 1) => notes.set(code, (notes.get(code) || 0) + n);
 	const g = m.general;
@@ -410,7 +413,7 @@ export function exportQdmr(m) {
 	const chn = num(m.channels);
 	const chRef = (c) => `ch${chn.get(c)}`;
 
-	const modes = exportModes(m, (c) => (chn.has(c) ? chRef(c) : null), note, frequencyText);
+	const modes = exportModes(m, (c) => (chn.has(c) ? chRef(c) : null), note, frequencyText, { share });
 	const channels = m.channels.map((c) => {
 		const og = {
 			scanZoneSkip: c.zoneSkip, scanAllSkip: c.allSkip, beep: !c.noBeep, powerSave: !c.noEco,
@@ -426,13 +429,13 @@ export function exportQdmr(m) {
 			id: chRef(c), name: c.name, rxFrequency: frequencyText(c.rxHz), txFrequency: frequencyText(c.txHz),
 			timeout: c.tot ? seconds(c.tot * 1000) : new Tag("!default", ""), rxOnly: c.rxOnly, vox: c.vox ? 1 : "off", openGD77: og,
 		};
-		const aprsRef = c.aprs && typeof c.aprs === "object" && an.has(c.aprs) ? `aprs${an.get(c.aprs)}` : undefined;
+		const aprsRef = !share && c.aprs && typeof c.aprs === "object" && an.has(c.aprs) ? `aprs${an.get(c.aprs)}` : undefined;
 		const power = powerName || new Tag("!default", "");
 		if (c.mode === "dmr") {
 			return {
 				dmr: {
 					...common, admit: "Always", colorCode: c.colorCode, timeSlot: `TS${c.timeslot}`,
-					radioId: c.dmrId && idRef.has(c.dmrId) ? idRef.get(c.dmrId) : new Tag("!default", ""),
+					radioId: !share && c.dmrId && idRef.has(c.dmrId) ? idRef.get(c.dmrId) : new Tag("!default", ""),
 					groupList: c.rxList && typeof c.rxList === "object" && ln.has(c.rxList) ? `grp${ln.get(c.rxList)}` : undefined,
 					contact: cref(c.contact), aprs: aprsRef, roaming: c.roam ? new Tag("!default", "") : undefined,
 					extended: { talkaround: c.dmo }, power, radioFoundry: modes.channel(c),
@@ -455,7 +458,7 @@ export function exportQdmr(m) {
 
 	// APRS: the call comes from the radio name, the revert channel is an FM channel on the configuration's frequency
 	const call = (g.radioName || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "N0CALL";
-	const positioning = m.aprs.map((a) => {
+	const positioning = (share ? [] : m.aprs).map((a) => {
 		const revert = a.txHz ? m.channels.find((c) => c.mode === "fm" && c.txHz === a.txHz) : null;
 		if (a.txHz && !revert) note("aprs_no_channel");
 		const icon = a.symTable === "/" ? ICON_OF[a.symCode] : undefined;
@@ -478,6 +481,7 @@ export function exportQdmr(m) {
 	if (g.groupHang) dmrSet.groupCallHangTime = seconds(g.groupHang * 500);
 	if (Object.keys(dmrSet).length) settings.dmr = dmrSet;
 
-	const doc = { version: QDMR_VERSION, settings, radioIDs, contacts, groupLists, channels, zones, positioning, radioFoundry: modes.top };
+	const doc = share ? { version: QDMR_VERSION, contacts, groupLists, channels, zones, radioFoundry: modes.top } :
+		{ version: QDMR_VERSION, settings, radioIDs, contacts, groupLists, channels, zones, positioning, radioFoundry: modes.top };
 	return { text: "---\n" + stringify(doc) + "...\n", notes: [...notes].map(([code, n]) => ({ code, n })) };
 }

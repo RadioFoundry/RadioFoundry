@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Another codeplug merged into the open one: the plan and its application (static/js/codeplug/merge.js), the source
+// from a file or an address (mergesource.js), and the dialogs on the whole page (editorpage.mjs).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { decode, encode, empty, newChannel, newContact, validate } from "../static/js/codeplug/model.js";
+import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
+import { exportQdmr } from "../static/js/codeplug/qdmr.js";
+import { KINDS } from "../static/js/codeplug/modes.js";
+import { LIMITS } from "../static/js/codeplug/records.js";
+import { planMerge, applyMerge, planEmpty, findDuplicates, uniqueName } from "../static/js/codeplug/merge.js";
+import { PartReader, joinParts } from "../static/js/codeplug/partstream.js";
+import { readSource, readParts, fetchSource, fileUrl, nameFor, MAX_BYTES } from "../static/js/codeplug/mergesource.js";
+import { openEditor, pageTest, addSystem, codeplug } from "./editorpage.mjs";
+
+const text = (s) => new TextEncoder().encode(s);
+const noteOf = (plan, code) => plan.notes.find((x) => x.code === code)?.n ?? 0;
+const dmr = (name, contact, more = {}) => newChannel({ name, mode: "dmr", rxHz: 440100000, txHz: 445100000, contact, ...more });
+
+function model(fn) {
+	const m = empty();
+	fn(m);
+	encode(m);	// numbers
+	return m;
+}
+function merge(mine, theirs, opts) {
+	const plan = planMerge(mine, theirs, opts);
+	applyMerge(mine, plan);
+	return plan;
+}
+// What the radio would hold: written to an image and read back
+const stored = (m) => decode(encode(m));
+const errors = (m) => validate(m).filter((p) => p.level === "error");
+
+const mine = () => model((m) => {
+	m.general.dmrId = 9990001;
+	const tg = newContact({ name: "Local", id: 9 });
+	m.contacts.push(tg);
+	const c = dmr("Hilltop", tg);
+	m.channels.push(c);
+	m.zones.push({ name: "Home", channels: [c], slot: null });
+});
+
+test("contacts are matched by type and ID, and names in use get a digit", () => {
+	const a = mine();
+	const b = model((m) => {
+		const tg = newContact({ name: "TG 9", id: 9 }), other = newContact({ name: "Local", id: 9, type: "private" });
+		m.contacts.push(tg, other);
+		const c = dmr("Hilltop", tg, { rxHz: 441000000 }), d = dmr("Second", other, { rxHz: 442000000 });
+		m.channels.push(c, d);
+		m.zones.push({ name: "Home", channels: [c, d], slot: null });
+	});
+	const plan = merge(a, b);
+	const r = stored(a);
+	assert.deepEqual(r.channels.map((c) => [c.name, c.contact.name]), [["Hilltop", "Local"], ["Hilltop 2", "Local"], ["Second", "Local 2"]]);
+	assert.deepEqual(r.zones.map((z) => [z.name, z.channels.map((c) => c.name)]), [["Home", ["Hilltop"]], ["Home 2", ["Hilltop 2", "Second"]]]);
+	assert.equal(plan.mapped.contacts, 1);
+	assert.deepEqual(errors(a), []);
+});
+
+test("names are cut to make room for the digit, in bytes", () => {
+	assert.equal(uniqueName("ABCDEFGHIJKLMNOP", new Set(["ABCDEFGHIJKLMNOP"])), "ABCDEFGHIJKLMN 2");
+	const taken = new Set(["R", ...Array.from({ length: 8 }, (_, i) => `R ${i + 2}`)]);
+	assert.equal(uniqueName("R", taken), "R 10");
+	assert.equal(uniqueName("中文中文中", new Set(["中文中文中"])), "中文中文 2");
+});
+
+test("an exact duplicate is flagged and left out, its zones get mine, and it can be added all the same", () => {
+	const make = () => model((m) => {
+		const tg = newContact({ name: "Nine", id: 9 });
+		m.contacts.push(tg);
+		const same = dmr("Their name", tg), ts2 = dmr("Slot 2", tg, { timeslot: 2 }), cc = dmr("Color 2", tg, { colorCode: 2 });
+		m.channels.push(same, ts2, cc);
+		m.zones.push({ name: "Trip", channels: [ts2, same, cc], slot: null });
+	});
+	const a = mine(), b = make();
+	assert.deepEqual([...findDuplicates(a, b)].map(([x, y]) => [x.name, y.name]), [["Their name", "Hilltop"]]);
+	merge(a, b);
+	assert.deepEqual(stored(a).zones[1].channels.map((c) => c.name), ["Slot 2", "Hilltop", "Color 2"]);
+	const a2 = mine(), b2 = make();
+	merge(a2, b2, { include: new Set([b2.channels[0]]) });
+	assert.deepEqual(stored(a2).zones[1].channels.map((c) => c.name), ["Slot 2", "Their name", "Color 2"]);
+	// merged again: all of it is there
+	assert.ok(planEmpty(planMerge(a, make())));
+});
+
+test("FM channels are the same by frequencies, tones and bandwidth", () => {
+	const fm = (more) => newChannel({ name: "F", rxHz: 146520000, txHz: 146520000, ...more });
+	const a = model((m) => m.channels.push(fm({ txTone: "88.5" })));
+	const b = model((m) => m.channels.push(fm({ txTone: "88.5" }), fm({ txTone: "100.0" }), fm({ txTone: "88.5", bw: 25 })));
+	assert.equal(findDuplicates(a, b).size, 1);
+});
+
+test("a contact with a timeslot of its own never moves a call to another slot", () => {
+	const a = model((m) => m.contacts.push(newContact({ name: "Mine", id: 91 }), newContact({ name: "On 2", id: 92, timeslot: 2 })));
+	const b = model((m) => {
+		const x = newContact({ name: "X", id: 91, timeslot: 2 }), y = newContact({ name: "Y", id: 92 });
+		m.contacts.push(x, y);
+		m.channels.push(dmr("x", x), dmr("y", y, { rxHz: 441000000 }));
+	});
+	merge(a, b);
+	const r = stored(a);
+	assert.deepEqual(r.channels.map((c) => [c.contact.name, c.timeslot]), [["Mine", 2], ["Y", 1]]);
+});
+
+test("a file without zones gets one named for it, split when it holds too many channels", () => {
+	const a = mine();
+	merge(a, model((m) => {
+		for (let i = 0; i < 100; i++) m.channels.push(newChannel({ name: `C${i}`, rxHz: 146000000 + i * 5000, txHz: 146000000 }));
+	}), { zoneName: "snippet" });
+	assert.deepEqual(stored(a).zones.map((z) => [z.name, z.channels.length]), [["Home", 1], ["snippet", 80], ["snippet 2", 20]]);
+});
+
+test("the owner's identity stays out: radio settings, IDs, authentication keys, APRS", () => {
+	const a = mine();
+	const b = model((m) => {
+		Object.assign(m.general, { dmrId: 9990777, radioName: "OTHER" });
+		m.aprs.push({ number: 1, name: "THEIRS", ssid: 7, lat: 10, lon: 10, path1: "", path2: "", symTable: "/", symCode: ">", comment: "",
+			txHz: 0, baud300: false, useFixed: true, qsy: false, silent: false, ambiguity: 0 });
+		const s = newSystem(m, 1, "Trunk");
+		Object.assign(s, { ownId: 9990777, secret: { key: "00112233445566778899AABBCCDDEEFF", psn: 0 } });
+		s.entries.push({ cls: 0, group: 0xFF, flags: 0, control: true, chan: 1, rxHz: 451000000, txHz: 456000000, cc: null });
+		m.systems.push(s);
+		const c = dmr("Own", null, { dmrId: 9990777, aprs: m.aprs[0], rxHz: 443000000 }), t = newChannel({ name: "T" });
+		m.channels.push(c, t);
+		setKind(m, t, 1);
+	});
+	const plan = merge(a, b);
+	const r = stored(a);
+	assert.equal(r.general.dmrId, 9990001);
+	assert.deepEqual([r.channels[1].dmrId, r.channels[1].aprs, r.aprs.length], [0, null, 0]);
+	assert.deepEqual([r.systems[0].ownId, r.systems[0].secret, r.channels[2].system], [0, null, r.systems[0]]);
+	for (const code of ["own_ids", "aprs", "auth_keys", "no_talkgroup"]) assert.equal(noteOf(plan, code), 1, code);
+});
+
+// --- Systems ---
+
+const t3 = (m, name, chans, fields = {}) => {
+	const s = newSystem(m, 1, name);
+	Object.assign(s.fields, { model: 3, net: 1, ...fields });
+	for (const [chan, rxHz] of chans) s.entries.push({ cls: 0, group: 0xFF, flags: 0, control: true, chan, rxHz, txHz: rxHz + 5000000, cc: null });
+	m.systems.push(s);
+	const c = newChannel({ name });
+	m.channels.push(c);
+	setKind(m, c, 1);
+	c.system = s;
+	return s;
+};
+
+test("a Tier III network that is mine takes the other's sites, and one that only looks the same is added", () => {
+	const a = model((m) => t3(m, "Ham", [[5, 440500000]]));
+	const plan = merge(a, model((m) => t3(m, "Ham net", [[5, 440500000], [9, 441500000]], { colorCode: 4 })));
+	let r = stored(a);
+	assert.deepEqual(r.systems.map((s) => [s.name, s.entries.map((e) => [e.chan, e.rxHz, e.cc])]), [["Ham", [[5, 440500000, null], [9, 441500000, 4]]]]);
+	assert.equal(plan.duplicates.size, 1);
+	// the same channel number on other frequencies: another network
+	merge(a, model((m) => t3(m, "Ham", [[5, 449000000]])));
+	r = stored(a);
+	assert.deepEqual(r.systems.map((s) => s.name), ["Ham", "Ham 2"]);
+	assert.equal(r.channels.at(-1).system, r.systems[1]);
+});
+
+test("a P25 system is mine by WACN and system ID; its other sites are numbered on", () => {
+	const site = (s, group, n, hz) => s.entries.push({ cls: 1, group, control: false, flags: 0, rfss: 1, site: n },
+		{ cls: 0, group, control: true, flags: 0, iden: 0, chanNo: 0, rxHz: hz, txHz: 0 });
+	const make = (groups) => model((m) => {
+		const s = newSystem(m, 3, "State");
+		Object.assign(s.fields, { wacn: 0xA4321, sysid: 0x2A1 });
+		for (const g of groups) site(s, ...g);
+		m.systems.push(s);
+	});
+	const a = make([[0, 1, 851000000]]);
+	const plan = merge(a, make([[0, 2, 852000000], [1, 1, 851500000]]));
+	const r = stored(a);
+	assert.equal(r.systems.length, 1);
+	assert.equal(plan.mapped.systems, 1);
+	const e = r.systems[0].entries;
+	assert.deepEqual(e.filter((x) => x.cls === 1).map((x) => [x.group, x.site]), [[0, 1], [1, 2]]);
+	assert.deepEqual(e.filter((x) => x.cls === 0).map((x) => [x.group, x.rxHz]), [[0, 851000000], [1, 852000000], [0, 851500000]]);
+	assert.deepEqual(errors(a), []);
+	// both take any system: nothing says they are one
+	const any = () => model((m) => addSystem(m, "Any", { wacn: null, sysid: null }));
+	const other = model((m) => addSystem(m, "Any", { wacn: null, sysid: null, hz: 453000000 }));
+	const x = any();
+	merge(x, any());
+	assert.equal(x.systems.length, 1);
+	merge(x, other);
+	assert.equal(x.systems.length, 2);
+});
+
+test("a system of keys is mine only with the same keys", () => {
+	const make = (key) => model((m) => {
+		const s = newSystem(m, 5, "Keys");
+		s.trafficKeys.push({ id: 1, key: key.repeat(32), flags: 0 });
+		m.systems.push(s);
+		const c = dmr("Enc", null);
+		m.channels.push(c);
+		setKind(m, c, 5);
+		Object.assign(c, { system: s, params: { id: 1 } });
+	});
+	const a = make("AA");
+	assert.equal(findDuplicates(a, make("AA")).size, 1);
+	assert.equal(findDuplicates(a, make("BB")).size, 0);
+	merge(a, make("BB"));
+	const r = stored(a);
+	assert.deepEqual(r.systems.map((s) => [s.name, s.trafficKeys[0].key.slice(0, 2)]), [["Keys", "AA"], ["Keys 2", "BB"]]);
+	assert.equal(r.channels[1].system, r.systems[1]);
+});
+
+// --- Modes ---
+
+test("every mode in the registry merges with its settings, in the image and as YAML", async () => {
+	for (const row of KINDS) {
+		const b = model((m) => {
+			const c = newChannel({ name: `${row.short} ch`, rxHz: 442000000, txHz: 447000000 });
+			if (row.module.systemType) m.systems.push(newSystem(m, row.module.systemType, "Sys"));
+			m.channels.push(c);
+			setKind(m, c, row.id);
+			c.system = m.systems[0] ?? null;
+			// a P25 system is the same as another only when both say which they are
+			if (row.module.systemType === 3) Object.assign(m.systems[0].fields, { wacn: 0xA4321, sysid: 0x2A1 });
+		});
+		for (const [name, bytes] of [["x.bin", encode(b).bytes], ["x.yaml", text(exportQdmr(b).text)]]) {
+			const a = mine(), { model: theirs } = await readSource(name, bytes, []);
+			merge(a, theirs);
+			const c = stored(a).channels[1];
+			assert.deepEqual([c.kind, c.params, c.tagTx], [row.id, b.channels[0].params, b.channels[0].tagTx], `${row.short} ${name}`);
+			assert.equal(c.system?.name, b.systems[0]?.name);
+			assert.equal(findDuplicates(a, theirs).size, 1, `${row.short} ${name}`);
+		}
+	}
+});
+
+test("a mode the editor doesn't know keeps its bytes at the channel's new number", () => {
+	const b = model((m) => m.channels.push(newChannel({ name: "Future", rxHz: 442000000, txHz: 442000000 })));
+	const tag = Uint8Array.of(77, 0xFF, 0, 0, 0x01, 1, 2, 3);
+	Object.assign(b.channels[0], { kind: 77, system: null, tagTx: true, baseOwn: false, fallback: null, params: null, tagRaw: tag, mode: "dmr", rxOnly: true });
+	const a = mine();
+	merge(a, b);
+	const c = stored(a).channels[1];
+	assert.deepEqual([c.name, c.kind, [...c.tagRaw.slice(5)]], ["Future", 77, [1, 2, 3]]);
+});
+
+// --- Limits and gaps ---
+
+test("what doesn't fit is left out and counted, used contacts first", () => {
+	const a = model((m) => {
+		for (let i = 0; i < LIMITS.channels - 1; i++) m.channels.push(newChannel({ name: `M${i}`, rxHz: 146000000 + i * 2500, txHz: 146000000 }));
+		for (let i = 0; i < LIMITS.contacts - 1; i++) m.contacts.push(newContact({ name: `K${i}`, id: 1000 + i }));
+	});
+	const plan = merge(a, model((m) => {
+		m.contacts.push(newContact({ name: "Unused", id: 5 }), newContact({ name: "Used", id: 6 }));
+		m.channels.push(dmr("One", m.contacts[1]), dmr("Two", m.contacts[1], { rxHz: 441000000 }));
+	}));
+	assert.deepEqual([noteOf(plan, "channels_full"), noteOf(plan, "contacts_full")], [1, 1]);
+	assert.equal(stored(a).channels.at(-1).contact.name, "Used");
+	assert.deepEqual(errors(a), []);
+});
+
+test("references to records the file lacks are dropped and counted", () => {
+	const b = model((m) => m.channels.push(dmr("Lost", null)));
+	Object.assign(b.channels[0], { contact: 77, rxList: 12, aprs: null });
+	b.channels.push(Object.assign(dmr("No sys", null), { kind: 1, system: 9, params: {}, tagTx: true }));
+	b.zones.push({ name: "Z", channels: [b.channels[0], 900], slot: null }, { name: "None", channels: [901], slot: null });
+	const a = mine(), plan = merge(a, b);
+	const r = stored(a);
+	assert.deepEqual([r.channels.length, r.channels[1].contact, r.channels[1].rxList, r.zones.length], [2, null, null, 2]);
+	for (const code of ["no_contact", "no_system", "zone_empty"]) assert.equal(noteOf(plan, code), 1, code);
+});
+
+test("planning changes neither codeplug", () => {
+	const a = mine(), b = model((m) => t3(m, "Ham", [[5, 440500000]]));
+	const before = [encode(a).bytes, encode(b).bytes].map((x) => Buffer.from(x).toString("base64"));
+	planMerge(a, b);
+	assert.ok([encode(a).bytes, encode(b).bytes].every((x, i) => Buffer.from(x).toString("base64") === before[i]));
+});
+
+// --- Sources ---
+
+const FREQS = "channels:\n  - fm: {id: ch1, name: Simplex, rxFrequency: 146.52 MHz}\nzones:\n  - {id: z1, name: Trip, A: [ch1]}\n";
+
+test("parts of a codeplug will do: no IDs, blank ones, placeholders, or systems alone", async () => {
+	const ids = ["", 'radioIDs:\n  - dmr: {id: id1, name: "", number: }\n', "radioIDs:\n  - dmr: {id: id1, name: N0CALL, number: 0}\n"];
+	for (const head of ids) {
+		const a = mine();
+		merge(a, (await readSource("s.yaml", text(head + FREQS), [])).model);
+		assert.deepEqual([a.general.dmrId, a.channels[1].name, a.zones[1].name], [9990001, "Simplex", "Trip"]);
+	}
+	const sys = "radioFoundry:\n  systems:\n    - {id: sys1, type: T3, name: Ham, settings: {net: 1}, entries: [{cls: 0, control: true, chan: 5, rxHz: 440.5 MHz, txHz: 445.5 MHz}]}\n";
+	const a = mine();
+	merge(a, (await readSource("s.yaml", text(sys), [])).model);
+	assert.deepEqual(stored(a).systems.map((s) => [s.name, s.ownId, s.entries[0].rxHz]), [["Ham", 0, 440500000]]);
+	await assert.rejects(readSource("s.yaml", text("foo: 1\n"), []), { code: "not_qdmr" });
+	await assert.rejects(readSource("s.csv", text("Number,Name\n1,A\n"), []), { code: "csv" });
+});
+
+test("addresses: pages that show a file become the file, names come from the address or the bytes", () => {
+	assert.equal(fileUrl("https://github.com/o/r/blob/main/d/x.yaml").href, "https://raw.githubusercontent.com/o/r/main/d/x.yaml");
+	assert.equal(fileUrl("https://gist.github.com/o/abc").href, "https://gist.githubusercontent.com/o/abc/raw");
+	assert.equal(fileUrl("https://gitlab.com/o/r/-/blob/main/x.bin").href, "https://gitlab.com/o/r/-/raw/main/x.bin");
+	for (const bad of ["", "x.yaml", "file:///etc/x", "javascript:1"]) assert.throws(() => fileUrl(bad), { code: "bad_url" });
+	assert.equal(nameFor(new URL("https://e.org/a%20b.yml?x=1"), text("x")), "a b.yml");
+	assert.equal(nameFor(new URL("https://e.org/snippet"), text(FREQS)), "snippet.yaml");
+	assert.equal(nameFor(new URL("https://e.org/"), Uint8Array.of(1, 0, 2)), "e.org.bin");
+});
+
+test("an address is fetched without credentials, and every failure has its own answer", async () => {
+	let asked = null;
+	const ok = await fetchSource("https://e.org/s.yaml", { fetchImpl: async (u, o) => { asked = o; return new Response(FREQS); } });
+	assert.deepEqual([ok.name, new TextDecoder().decode(ok.bytes)], ["s.yaml", FREQS]);
+	assert.deepEqual([asked.credentials, asked.referrerPolicy], ["omit", "no-referrer"]);
+	const cases = [
+		["http", async () => new Response("", { status: 404 })], ["empty", async () => new Response("")],
+		["web_page", async () => new Response("<!DOCTYPE html><html>")], ["fetch", async () => { throw new TypeError("Failed to fetch"); }],
+		["too_big", async () => new Response("x", { headers: { "content-length": String(MAX_BYTES + 1) } })],
+	];
+	for (const [code, fetchImpl] of cases) await assert.rejects(fetchSource("https://e.org/s", { fetchImpl }), { code });
+	await assert.rejects(fetchSource("http://e.org/s", { secure: true }), { code: "not_https" });
+});
+
+test("every note and error the merge can give has its text", () => {
+	const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+	const src = ["merge.js", "mergesource.js"].map((f) => readFileSync(new URL(`../static/js/codeplug/${f}`, import.meta.url), "utf8"));
+	for (const [, c] of src[0].matchAll(/note\("(\w+)"/g)) assert.ok(en[`editor.merge.note.${c}`], c);
+	for (const c of ["cut", "bad_parts"]) assert.ok(en[`editor.merge.note.${c}`], c);
+	for (const [, c] of src[1].matchAll(/SourceError\("(\w+)"/g)) assert.ok(en[`editor.merge.err.${c}`], c);
+});
+
+// --- In parts ---
+
+const PARTS = ["---\nchannels:\n  - fm: {id: ch1, name: Á, rxFrequency: 146.52 MHz}\n", '{"channels": [{"fm": {"id": "ch2", "name": "B", "rxFrequency": 146.55}}]}\n',
+	"---\nchannels:\n  - fm: {id: ch1, name: Á new, rxFrequency: 146.58 MHz}\nzones:\n  - {id: z1, name: Net, A: [ch1, ch2]}\n...\n"];
+
+test("parts in any pieces make one codeplug: ids hold across them, and one sent again replaces the first", () => {
+	const all = text(PARTS[1] + PARTS[0] + PARTS[2]);
+	for (const step of [1, 7, all.length]) {
+		const r = new PartReader();
+		for (let i = 0; i < all.length; i += step) r.push(all.subarray(i, i + step));
+		r.end();
+		assert.deepEqual([r.parts.length, r.bad], [3, 0]);
+		const { model: m } = readParts("net", r);
+		assert.deepEqual(m.zones[0].channels.map((c) => [c.name, c.rxHz]), [["Á new", 146580000], ["B", 146550000]]);
+	}
+	assert.deepEqual(joinParts([{ a: { x: 1 }, l: [1] }, { a: { y: 2 }, l: [2] }]), { a: { x: 1, y: 2 }, l: [1, 2] });
+	assert.throws(() => readParts("x", { parts: [] }), { code: "no_parts" });
+});
+
+// A response that sends these chunks, then ends, breaks or stays open
+const streamed = (chunks, { type = "application/yaml", then = "end" } = {}) => async (_, { signal }) => {
+	signal.throwIfAborted();
+	const body = new ReadableStream({ start(c) {
+		for (const x of chunks) c.enqueue(text(x));
+		if (then === "end") c.close();
+		if (then === "break") setTimeout(() => c.error(new TypeError("network error")), 5);
+		signal.addEventListener("abort", () => { try { c.error(signal.reason); } catch { /* closed */ } });
+	} });
+	return new Response(body, { headers: { "content-type": type } });
+};
+
+test("an endpoint that streams: events, one that never ends, and one that breaks", async () => {
+	const events = ["event: part\ndata: channels:\ndata:   - fm: {id: a, name: A, rxFrequency: 146.52}\n\n", ": still here\n\n", 'data: {"zones": [{"id": "z", "name": "Z", "A": ["a"]}]}\n\n'];
+	const e = await fetchSource("https://e.org/api", { fetchImpl: streamed(events, { type: "text/event-stream" }) });
+	assert.deepEqual(readParts(e.name, e).model.zones.map((z) => [z.name, z.channels.length]), [["Z", 1]]);
+
+	const stop = new AbortController(), seen = [];
+	const s = await fetchSource("https://e.org/api", { fetchImpl: streamed([PARTS[1], "---\nchannels:\n  - fm: {id: ha"], { then: "open" }), stop: stop.signal,
+		progress: (p) => { seen.push(p.parts); if (seen.length === 2) stop.abort(); } });
+	assert.deepEqual([s.parts.length, s.cut], [1, false]);
+	const b = await fetchSource("https://e.org/api", { fetchImpl: streamed([PARTS[1]], { then: "break" }) });
+	assert.deepEqual([b.parts.length, b.cut, readParts("x", b).own], [1, true, [{ code: "cut", n: 1 }]]);
+
+	const gone = new AbortController();
+	gone.abort();
+	await assert.rejects(fetchSource("https://e.org/api", { fetchImpl: streamed([PARTS[1]], { then: "open" }), signal: gone.signal }), { code: "cancelled" });
+});
+
+// --- Sharing ---
+
+test("a codeplug saved to share holds nothing of its owner's, and merges", async () => {
+	const m = model((x) => {
+		Object.assign(x.general, { dmrId: 9990777, radioName: "Q0TST", bootLine1: "MY RADIO" });
+		const tg = newContact({ name: "Club", id: 91 });
+		x.contacts.push(tg);
+		const s = addSystem(x, "Site");
+		Object.assign(s, { ownId: 9990776 });
+		const c = dmr("Rpt", tg, { dmrId: 9990775 });
+		x.channels.push(c);
+		x.zones.push({ name: "Club", channels: [c], slot: null });
+		for (const k of KINDS) if (k.module.settings?.fields[0].key === "callsign") x.modeSettings[k.id] = { callsign: "Q0TST" };
+	});
+	const { text: out } = exportQdmr(m, { share: true });
+	assert.doesNotMatch(out, /999077|Q0TST|MY RADIO|positioning/);
+	assert.match(exportQdmr(m).text, /9990777/);
+	const a = mine();
+	merge(a, (await readSource("club.yaml", text(out), [])).model);
+	assert.deepEqual([a.zones[1].name, a.zones[1].channels[0].contact.id, a.systems[0].name], ["Club", 91, "Site"]);
+});
+
+// --- The page ---
+
+pageTest("a file merged on the page: the duplicate asked about, one undo", async () => {
+	const p = await openEditor();
+	const open = p.root.querySelector('input[type="file"]');
+	const file = (name, bytes) => [{ name, arrayBuffer: async () => bytes.slice().buffer }];
+	open.files = file("one.bin", codeplug("One").bytes);
+	await open.fire("change");
+	const before = p.model.channels.length;
+	const button = (at, label) => at.querySelectorAll("button").find((b) => b.textContent === label);
+	await button(p.root, "Merge").click();
+	const input = p.dialogs().at(-1).querySelector('input[type="file"]');
+	const both = "channels:\n  - fm: {id: a, name: Same, rxFrequency: 446.0125 MHz}\n  - fm: {id: b, name: One 1, rxFrequency: 146.52 MHz}\n";
+	input.files = file("trip.yaml", text(both));
+	await input.fire("change");
+	for (let i = 0; i < 100 && !/Merge trip/.test(p.title()); i++) await new Promise((r) => setTimeout(r, 20));
+	assert.match(p.dialogText(), /Exact Duplicates \(1\)/);
+	assert.match(p.dialogText(), /One 1 becomes One 1 2/);
+	p.answer("Merge");
+	assert.equal(p.model.channels.length, before + 1);
+	assert.deepEqual(p.model.zones.at(-1).channels.map((c) => c.name), ["One 1", "One 1 2"]);
+	assert.match(p.message(), /Merged trip\.yaml/);
+	p.undo();
+	assert.equal(p.model.channels.length, before);
+	assert.equal(p.model.zones.length, 0);
+});

@@ -23,6 +23,8 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `codeplug/chirp_img.js` | A CHIRP `.img` of one radio model: the memory layout learned from an image and the CSV CHIRP wrote from it, never from CHIRP's source. Gives rows to the CSV reader. A model is added by learning its layout the same way; the footer names the model, and any other is refused ([layout](../spec/hardware-uv5r-chirp-image.md)) |
 | `codeplug/yaml.js` | The YAML subset qdmr writes: block and flow maps and lists, quoted values, `!default` tags, comments. Anchors are refused |
 | `codeplug/qdmr.js` | qdmr YAML to the model and back ([qdmr-yaml.md](../spec/qdmr-yaml.md)), with notes on what each side can't hold |
+| `codeplug/merge.js` | Another codeplug merged into the open one ([Merging](#merging)): a plan, then its application |
+| `codeplug/mergesource.js`, `partstream.js` | The codeplug to merge, from a file or a web address, whole or in parts ([qdmr-yaml.md](../spec/qdmr-yaml.md#7-parts-of-a-codeplug)) |
 | `codeplug/detect.js`, `codeplug/stock_tyt.js` | Telling the open-firmware layout from a vendor codeplug, where a dump holds it, and converting a vendor one to the editing model ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
 | `codeplug/stock_baofeng.js` | The same for a paged vendor codeplug in an HR_C7000 radio's data flash (spec in the radio's own `<id>-stock-codeplug.md`) |
 | `codeplug/g77.js` | Reads the OpenGD77 CPS's `.g77` files into the editing model ([codeplug-g77.md](../spec/codeplug-g77.md)) |
@@ -41,8 +43,8 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `editor/modesview.js`, `modefields.js` | The Systems tab, its dialogs (system, entries, key) and the Radio tab's mode settings; the fields a mode module declares turned into form fields |
 | `codeplug/open.js` | What an opened file holds and the image in it: the one opener of the editor and the Tools page. It leaves out the radio's settings ring and journal, which can hold keys ([Codeplug files](#codeplug-files)) |
 | `editor/files.js` | What Save writes, `codeplug.bin`, and the draft in IndexedDB |
-| `editor/extensions.js`, `parts.js` | Optional parts register their Save items, table actions, text file openers and DMR ID Database views. `parts.js` lists them, so a part is added without touching `app.js` |
-| `editor/csvpart.js`, `qdmrpart.js`, `chirppart.js`, `contactspart.js` | The CSV, qdmr YAML, CHIRP CSV and RadioID parts |
+| `editor/extensions.js`, `parts.js` | Optional parts register their Save items, table actions, toolbar buttons, text file openers and DMR ID Database views. `parts.js` lists them, so a part is added without touching `app.js` |
+| `editor/csvpart.js`, `qdmrpart.js`, `chirppart.js`, `contactspart.js`, `mergepart.js` | The CSV, qdmr YAML, CHIRP CSV, RadioID and Merge parts |
 
 Add `#sim` to the page's address to read and write a simulated radio (`fakecps.js`), `#sim-compact` for one that
 reads format C ID databases, `#sim-modes` for one whose features report every channel mode in the registry. Append `&release=vYY.M` for a radio that runs that release, or `&git_time=N` for a build
@@ -83,6 +85,17 @@ Both pages load the registry with `loadRadios` (`codeplug/registry.js`). When it
 needs it is refused with a message, because the codeplug at 0 may not be the one the radio uses.
 
 A new radio needs nothing here: its base comes from its flash map (`tools/boards.py` `Board.codeplug()`).
+
+## Merging
+
+`planMerge(mine, theirs)` works out a merge of two editing models without changing either, so the page can show it and
+plan again when the user changes a choice. `applyMerge` carries it out in one undoable change. Any format that opens
+into a model can be merged.
+
+The merge knows no mode. A system type's module says how two systems of the same identity combine:
+`mergeEntries(mine, theirs)` returns the entries mine lacks, or null when they are different systems after all. A type
+without it always comes in as a new system, except a `conventional` one, which only holds keys and is matched by them. A
+new kind needs nothing: channels are compared by the module's `encode`.
 
 ## Transports
 
@@ -154,4 +167,5 @@ can't read, and the CHIRP image reader: a made-up image in the documented layout
 receive-only channels. `qdmr.test.mjs` covers the YAML parser, the mapping, round trips and the converters; when
 `dmrconf` (qdmr's command line tool) is installed it also encodes an exported file. `codeplugfiles.test.mjs` opens
 every kind of codeplug file for every radio in the registry, in the editor and on the Tools page. `g77.test.mjs` covers
-`.g77` files in the editor: every imported field, what is left out and what is refused. Nothing reaches the network.
+`.g77` files in the editor: every imported field, what is left out and what is refused. `merge.test.mjs` covers
+merging: every mode in the registry, limits, streams and the dialogs. Nothing reaches the network.

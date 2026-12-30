@@ -143,7 +143,45 @@ const byteOrUnknown = (key, label) => ({ key, label, type: "int", min: 0, max: 2
 // names are), any system ID, control channel NAC 0x293, encrypted calls skipped
 export const HAM_P25 = { wacn: 0x32350, ccNac: 0x293 };
 
+// Another codeplug's sites, control channels and channel plan for the same system (merge.js): those s lacks, for it to
+// take, its sites numbered on from s's. Null when the systems can't be told to be the same (either takes any WACN or
+// system ID, and they share no control channel) or their channel plans differ
+function mergeEntries(s, theirs) {
+	const of = (x, cls) => x.entries.filter((e) => e.cls === cls);
+	const [sites, ctl, plan] = [of(s, 1), of(s, 0), of(s, 2)];
+	const shared = of(theirs, 0).some((e) => ctl.some((x) => x.rxHz === e.rxHz));
+	if ([s, theirs].some(({ fields: f }) => f.wacn == null || f.sysid == null) && !shared) return null;
+	const add = [], groups = new Map(), used = new Set([...sites, ...ctl].map((e) => e.group));
+	for (const g of new Set([...of(theirs, 1), ...of(theirs, 0)].map((e) => e.group))) {
+		const site = of(theirs, 1).find((e) => e.group === g), mine = of(theirs, 0).filter((e) => e.group === g);
+		const same = sites.find((x) => site && site.site != null && x.site === site.site && x.rfss === site.rfss) ??
+			ctl.find((x) => mine.some((e) => e.rxHz === x.rxHz));
+		if (same || (!site && !sites.length)) {
+			groups.set(g, same ? same.group : g);
+			continue;
+		}
+		let to = 0;
+		while (used.has(to)) to++;
+		if (to > 254) return null;
+		used.add(to);
+		groups.set(g, to);
+		add.push({ cls: 1, control: false, flags: 0, rfss: null, site: null, ...site, group: to });
+	}
+	for (const e of of(theirs, 0)) {
+		const group = groups.get(e.group);
+		if (![...ctl, ...add].some((x) => x.cls === 0 && x.group === group && x.rxHz === e.rxHz)) add.push({ ...e, group });
+	}
+	const planKeys = ["baseHz", "spacingHz", "txOffsetHz", "bwHz", "tdma", "slots"];
+	for (const e of of(theirs, 2)) {
+		const have = plan.find((x) => x.group === e.group);
+		if (!have) add.push({ ...e });
+		else if (planKeys.some((k) => have[k] !== e[k])) return null;
+	}
+	return add;
+}
+
 export const p25System = {
+	mergeEntries,
 	id: 3,
 	feature: "P25_TRUNK",
 	idLen: 5,
