@@ -74,6 +74,12 @@ export function forms(prof) {
 
 const formOf = (prof, form) => (form === undefined ? forms(prof)[0] ?? null : form);
 
+// Where a placement's descriptor goes (stockfw.desc_addr): its own address ("desc", a radio whose update can't write the
+// end of sector 11), else the end of sector 11
+export function descAddr(prof, fb, form) {
+	return formOf(prof, form)?.placement?.desc ?? fb.descriptor.addr;
+}
+
 // Where the merge puts a profile's codec (stockfw.placed_windows): [[addr, length, sha256]], code first, then the
 // table windows (the extra ones at their stock address, unchanged, unless the placement moves them too). form: one of
 // forms() (default the current placement; null: the stock windows). A SHA-256 is null where the profile has none for
@@ -101,7 +107,7 @@ const crcsOf = (form) => [form.placed.code[0], form.placed.tables[0], ...(form.p
 export function layoutWindows(prof, fb, form) {
 	form = formOf(prof, form);
 	const wins = placedWindows(prof, form).map(([a, n]) => [a, n]);
-	return form ? [...wins, [fb.descriptor.addr, fb.descriptor.len]] : wins;
+	return form ? [...wins, [descAddr(prof, fb, form), fb.descriptor.len]] : wins;
 }
 
 // The 128-byte descriptor at the end of sector 11 (platform/stm32f4/codec_desc.h, stockfw.descriptor), for a form
@@ -168,7 +174,7 @@ export async function checkForm(prof, form, parts, fb) {
 // stock and placed again (the move a layout change needs); null when the copy doesn't check
 export async function fromForm(prof, form, parts, fb) {
 	if (!(await checkForm(prof, form, parts, fb))) return null;
-	if (form?.current) return [...parts, [fb.descriptor.addr, descriptor(prof, fb, form)]];
+	if (form?.current) return [...parts, [descAddr(prof, fb, form), descriptor(prof, fb, form)]];
 	const stock = form ? await unplace(prof, form, parts, fb) : parts;
 	return stock && place(prof, stock, fb);
 }
@@ -210,7 +216,7 @@ export async function place(prof, segs, fb) {
 	for (const [i, d] of got.entries()) {
 		if (want[i][2] ? (await sha256(d)) !== want[i][2] : crc32(d) !== crcs[i] >>> 0) throw new StockError("the moved codec doesn't match the profile");
 	}
-	return [[pl.code, moved], [tabAddr, tab], ...extra, [fb.descriptor.addr, descriptor(prof, fb)]];
+	return [[pl.code, moved], [tabAddr, tab], ...extra, [descAddr(prof, fb), descriptor(prof, fb)]];
 }
 
 // The codec windows decrypted, checked and placed as the merge writes them: [[addr, bytes], ...] (code first).

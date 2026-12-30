@@ -44,10 +44,16 @@ def _check(prof, form, parts):
     return parts if stockfw.check_form(prof, form, parts) else None
 
 
-def _described(link):
+def _desc_addr(board):
+    """Where this board's placements put the descriptor (stockfw.desc_addr): one address per board"""
+    profs = profiles_for(board)
+    return stockfw.desc_addr(profs[0]) if profs else stockfw.DESC_ADDR
+
+
+def _described(link, board):
     """(tag, [window addresses]) from the descriptor in the radio's flash, or None (none there, or it can't be read)"""
     try:
-        d = bytes(link.read_mem(stockfw.DESC_ADDR, stockfw.DESC_LEN))
+        d = bytes(link.read_mem(_desc_addr(board), stockfw.DESC_LEN))
     except (debuglink.LinkError, OSError):
         return None
     if len(d) != stockfw.DESC_LEN:
@@ -85,7 +91,7 @@ def read_codec(link, board, progress=None):
     can't be read. It tries each layout the board has in turn and stops at the first that matches, the ones the
     radio's descriptor names first (it isn't trusted: the windows are checked as for any other), so how long it takes
     isn't known up front: progress() is called after each window (segment) read."""
-    desc = _described(link)
+    desc = _described(link, board)
     cands = [(prof, form, wins) for prof in profiles_for(board) for form, wins in _forms(prof)]
     if desc:
         cands.sort(key=lambda c: not (c[1] is not None and c[1]["placement"]["tag"] == desc[0]

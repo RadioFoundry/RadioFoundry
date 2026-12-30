@@ -40,6 +40,17 @@ int main(void)
 	CHECK(battery_linear_pct(6000, 6400, 8200) == 0 && battery_linear_pct(6400, 6400, 8200) == 0);
 	CHECK(battery_linear_pct(7300, 6400, 8200) == 50 && battery_linear_pct(8200, 6400, 8200) == 100);
 	CHECK(battery_linear_pct(9000, 6400, 8200) == 100);
+
+	// the two-cell Li-ion curve: its ends, a point, between points, and monotonic over the range
+	CHECK(battery_2s_liion_pct(0) == 0 && battery_2s_liion_pct(6400) == 0);
+	CHECK(battery_2s_liion_pct(7400) == 42 && battery_2s_liion_pct(7500) == 51);
+	CHECK(battery_2s_liion_pct(8200) == 100 && battery_2s_liion_pct(9000) == 100);
+	uint8_t last = 0;
+	for (uint32_t mv = 6000; mv <= 8600; mv += 10) {
+		uint8_t p = battery_2s_liion_pct(mv);
+		CHECK(p >= last && p <= 100);
+		last = p;
+	}
 	if (failures) {
 		printf("batteryTest: %d failures\n", failures);
 		return 1;

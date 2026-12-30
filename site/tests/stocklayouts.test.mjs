@@ -24,7 +24,8 @@ const image = bin("image.bin");
 const L = fx.layouts;
 
 test("every placed layout has a fixture, each layout once", () => {
-	const reals = Object.entries(fb.profiles).filter(([, p]) => p.placement);
+	// a plain readout of the radio (plain_base) has no stock file to build a fixture from (fixtures.py stock_layouts)
+	const reals = Object.entries(fb.profiles).filter(([, p]) => p.placement && !p.plain_base);
 	assert.ok(L.files.length > 0);
 	const covered = new Set(L.files.flatMap((f) => stockfw.sameLayout(fb.profiles[f.real_sha256], fb.profiles)));
 	for (const [sha, p] of reals) assert.ok(covered.has(p), `${p.name} (${sha.slice(0, 8)})`);

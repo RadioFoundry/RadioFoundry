@@ -36,6 +36,11 @@ typedef struct {
 	// Satellite TLE data (docs/spec/satellite.md): separate from update staging so TFTP and CPS-fast never share it
 	uint32_t satellite_addr;
 	uint32_t satellite_size;
+	// The open-firmware CPS's area 1 and its sector writes take wire addresses below the image's span (openfw_end -
+	// openfw_eeprom) as image addresses, at openfw_eeprom: for a board whose image isn't at flash 0 while PC tools that
+	// know only the STM32 layout (qdmr's open-firmware driver) address it from 0. Wire addresses from openfw_eeprom up
+	// stay physical, as our own tools send them (they add openfw_eeprom themselves). open-firmware-cps.md 7.1
+	bool openfw_wire_image;
 } hal_flash_map_t;
 
 // The end of the highest area of a map whose flash erases in units of erase_size (an area of size 0 is none): a chip

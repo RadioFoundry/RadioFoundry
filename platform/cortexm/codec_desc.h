@@ -13,11 +13,15 @@
 #include <stdint.h>
 #include <string.h>
 
-// The end of the part's flash (a board with more than 1 MB sets it); the descriptor is its last 128 bytes
+// The end of the part's flash (a board with more than 1 MB sets it); the descriptor is its last 128 bytes, unless the
+// board's flashing route can't write there and its build moves it (board.mk; the merge tools take the address from the
+// stock profile's placement, stockfw.py "desc")
 #ifndef CODEC_FLASH_END
 #define CODEC_FLASH_END		0x08100000u
 #endif
+#ifndef CODEC_DESC_ADDR
 #define CODEC_DESC_ADDR		(CODEC_FLASH_END - 0x80u)
+#endif
 #define CODEC_DESC_MAGIC	0x43534544u	// "DESC" little-endian
 #define CODEC_DESC_VERSION	1u
 #define CODEC_DESC_WINDOWS	5u		// table windows: the most a stock file needs, its tables and four small ones

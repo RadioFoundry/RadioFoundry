@@ -89,7 +89,7 @@ First radio: a V1-V3 board (its original firmware reported version 06.09), on a 
 |---|---|---|
 | `test_keys_idle`, `test_keys_move_the_channel` pass | the key matrix | rows and columns in `input_md9600.c` |
 | Encoder: one channel per detent, the right direction (`pytest tests/hil/test_encoder.py --manual -s`) | EXTI10 / EXTI11, steps per detent | Unknown 23 |
-| `diag`: `supply` near the supply voltage | ADC1 IN1 | `adc_md9600.c` scale |
+| `diag`: `supply` near the supply voltage | ADC1 IN1 | `power_md9600.c` scale |
 | `diag`: `flash ... mapped`, `cal factory`, `opt factory` | SPI2, the security registers | `flash_md9600.c`, `cal_md9600.c` |
 
 ## 4. FM receive

@@ -12,9 +12,17 @@
 // Channels: the microphone is taken from the left channel (unverified which one the chip fills); speaker samples are
 // written to both.
 //
+// Mic level for VOX (CONFIG_VOX, hrc_pcm_mic_level): for a radio with no analog mic level tap, the level is
+// measured on the same mic PCM (docs/spec/radio-features.md 3.4). The first call starts the I2S and its DMA without the
+// stream (the meter); the DMA interrupt measures each half itself, so the audio task isn't woken for it. It reaches
+// the meter through meter_irq, set by that first call, so a radio that never asks links none of it. Once nobody
+// has asked for METER_IDLE_HALVES halves the interrupt hands the stop to the audio task, unless the stream runs. The
+// stream and the meter share the I2S: each stops it only when the other isn't using it (hw_on). Their start and stop
+// decisions run with the scheduler suspended, since VOX (the radio task) and the debug link ask from different tasks.
+//
 // The prompt FIFO (cfg->prompt_fifo, CONFIG_AIR or CONFIG_BEEP): in FM mode I2S PCM doesn't reach the chip's line out
-// (modem-hrc6000.md 8). While the FM copy holds the chip (a profile the correlator can't take, such as NXDN), and in FM
-// receive while the PCM route is on (beeps; the board reports the chip, hrc_pcm_fm_chip), every speaker block
+// (modem-hrc6000.md 8). While the PCM route is on, with the FM copy holding the chip (a profile the correlator can't
+// take, such as NXDN) or in FM receive (beeps; the board reports the chip, hrc_pcm_fm_chip), every speaker block
 // also goes into a ring that a feeder task keeps the chip's 64-sample (8 ms) prompt FIFO topped up from. The I2S stream and the FIFO run
 // on the chip's clock, so they never drift. The feeder runs at the top priority (with the RTOS timer task): the DMR
 // glue's copy interrupt reads 512 bytes with interrupts masked every 32 ms, and a feeder below the audio task missed
@@ -24,12 +32,16 @@
 #if CONFIG_DMR	// the whole file: DMR only
 #include <string.h>
 #include "hrc_port.h"
+#include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "app/rtos_static.h"
 #include "debuglink/dlog.h"
 #include "dmr_glue.h"
 #include "pcm_ring.h"
+#if CONFIG_VOX
+#include "audio/miclevel/miclevel.h"
+#endif
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
 #define AUDIO_TASK_STACK	1280	// words: the vocoder in the callback needs about 4 KB (stock_vocoder.c)
@@ -51,8 +63,22 @@ static volatile bool running;
 static volatile uint8_t pending;	// bit 0: half 0 received, bit 1: half 1
 static volatile uint32_t overruns;	// blocks the task did not get to in time
 static volatile uint32_t blocks;	// blocks processed (one per 20 ms while streaming)
+static volatile uint8_t spk_tail;	// blocks left that may still hold speaker audio (the DMA plays two halves behind the task)
 static volatile uint32_t dropped;	// blocks skipped: both halves pending, the older one overwritten
 static const hrc_pcm_cfg_t *cfg;
+static volatile bool hw_on;		// the I2S and its DMA run (the stream, the meter or both)
+
+#if CONFIG_VOX
+#define METER_IDLE_HALVES	50u	// halves (1 s) without a mic_level() call: the meter stops
+#define METER_RETRY_MS		1000u	// after the I2S found no clock: no new try for this long
+
+static miclevel_t meter;
+static volatile bool meter_on;
+static volatile bool meter_stop;	// the interrupt asks the audio task to stop the I2S
+static volatile uint8_t meter_idle;	// halves since the last mic_level() call
+static uint32_t meter_fail_ms;		// when the last start found no clock, 0: none
+static void (*volatile meter_irq)(uint8_t done, BaseType_t *woken);	// meter_halves, from the first mic_level() call
+#endif
 
 // The FIFO path: the FM copy (an air interface) and beeps in FM receive use it
 #define I2S_FIFO	(CONFIG_AIR || CONFIG_BEEP)
@@ -71,6 +97,7 @@ static volatile bool fifo_spk;		// the speaker's PCM route is on (hrc_pcm_speake
 #define FIFO_PRIME	(2u * AUDIO_BLOCK_SAMPLES)	// in the ring before the first write: 40 ms in hand
 _Static_assert(FIFO_PRIME + AUDIO_BLOCK_SAMPLES <= PCM_RING_SAMPLES, "a block fits on top of the priming");
 static volatile uint32_t fifo_chunks, fifo_gaps, fifo_full;
+static volatile int32_t fifo_gain_q12 = 4096;	// hrc_pcm_fifo_gain_db: 1.0
 // Writes a poll may make: the FIFO's depth in chunks, plus one for what drains meanwhile. A bound, so a chip that never
 // reports full (reset, or the bit read wrong) can't keep the top-priority feeder in a loop that starves every task
 #define FIFO_POLL_CHUNKS	((uint32_t)(HRC_PROMPT_DEPTH / HRC_PROMPT_CHUNK) + 1u)
@@ -107,11 +134,21 @@ void HRC_PCM_IRQHandler(void)
 	if (done == 0 || task == NULL) {
 		return;
 	}
+	BaseType_t woken = pdFALSE;
+#if CONFIG_VOX
+	void (*m)(uint8_t, BaseType_t *) = meter_irq;
+	if (m != NULL && meter_on) {
+		m(done, &woken);
+	}
+#endif
+	if (!running) {
+		portYIELD_FROM_ISR(woken);
+		return;
+	}
 	if (pending & done) {
 		overruns++;	// the task hasn't taken the previous one
 	}
 	pending |= done;
-	BaseType_t woken = pdFALSE;
 	vTaskNotifyGiveFromISR(task, &woken);
 	portYIELD_FROM_ISR(woken);
 }
@@ -133,11 +170,31 @@ static void process(uint8_t half)
 	} else {
 		memset(spk, 0, sizeof spk);
 	}
+	bool sound = false;
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		sound |= spk[i] != 0;
+	}
+	if (sound) {
+		spk_tail = 2;
+	} else if (spk_tail != 0) {
+		spk_tail--;
+	}
 #if I2S_FIFO
 	// Silence while the PCM route is off: the FIFO goes past the switch that keeps the stream off the amplifier, which
 	// stays on for the hang after a call, so what the stream holds then (not a call) would play
-	if (fifo_chip != NULL && !pcm_ring_push(ring, fifo_spk ? spk : NULL, AUDIO_BLOCK_SAMPLES)) {
-		fifo_full++;
+	if (fifo_chip != NULL) {
+		int32_t g = fifo_gain_q12;
+		if (fifo_spk && g != 4096) {
+			// The board's volume, which its chip's PCM gain doesn't give the FIFO path. In place: while the FIFO is
+			// in use the I2S stream doesn't reach the line out
+			for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+				int32_t v = ((int32_t)spk[i] * g) >> 12;
+				spk[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+			}
+		}
+		if (!pcm_ring_push(ring, fifo_spk ? spk : NULL, AUDIO_BLOCK_SAMPLES)) {
+			fifo_full++;
+		}
 	}
 #endif
 	// This half has just gone out (TX runs in step with RX), so it is free until the DMA comes back in 20 ms
@@ -230,6 +287,20 @@ void hrc_pcm_fm_chip(hrc_t *chip)
 	fm_chip = chip;
 }
 
+// 4096 x 10^(db/20), a dB at a time in Q28 so the steps' rounding stays far under the Q12 result's: no libm (powf
+// costs several KB of flash, docs/spec/gotchas.md 13.12). 73533/65536 is +1 dB, 58409/65536 is -1 dB
+void hrc_pcm_fifo_gain_db(int8_t db)
+{
+	uint64_t g = 1ull << 28;
+	for (int i = 0; i < db; i++) {
+		g = (g * 73533u + 32768u) >> 16;
+	}
+	for (int i = 0; i > db; i--) {
+		g = (g * 58409u + 32768u) >> 16;
+	}
+	fifo_gain_q12 = (int32_t)((g + (1u << 15)) >> 16);
+}
+
 static void fifo_off(void)
 {
 	if (fifo_chip != NULL) {
@@ -248,6 +319,11 @@ void hrc_pcm_fm_chip(hrc_t *chip)
 	(void)chip;
 }
 
+void hrc_pcm_fifo_gain_db(int8_t db)
+{
+	(void)db;
+}
+
 static void fifo_follow(void) {}
 static void fifo_off(void) {}
 #endif
@@ -257,6 +333,17 @@ static void audio_task(void *arg)
 	(void)arg;
 	for (;;) {
 		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+#if CONFIG_VOX
+		if (meter_stop) {
+			meter_stop = false;
+			vTaskSuspendAll();
+			if (hw_on && !running && !meter_on) {
+				hw_stop();
+				hw_on = false;
+			}
+			(void)xTaskResumeAll();
+		}
+#endif
 		for (;;) {
 			taskENTER_CRITICAL();
 			uint8_t p = pending;
@@ -291,30 +378,49 @@ static void clock(bool on)
 	}
 }
 
-bool hrc_pcm_start(const hrc_pcm_cfg_t *c, audio_block_cb_t cb, void *ctx)
+// The I2S set up and the audio task created, once
+static void setup(const hrc_pcm_cfg_t *c)
 {
 	if (task == NULL) {
 		cfg = c;
 		hw_setup();
 		RTOS_TASK(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task);
 	}
+}
+
+static bool meter_running(void)
+{
+#if CONFIG_VOX
+	return meter_on;
+#else
+	return false;
+#endif
+}
+
+bool hrc_pcm_start(const hrc_pcm_cfg_t *c, audio_block_cb_t cb, void *ctx)
+{
+	setup(c);
 	block_ctx = ctx;
 	block_cb = cb;
 	if (running) {
 		return true;	// already streaming: just the new callback
 	}
-	running = true;
 	clock(true);
-	if (!hw_start()) {
-		// No I2S clock from the chip (powered down, or its codec not running): blocks the DMA caught before the
-		// clock check gave up must not reach the callback
-		running = false;
+	// The meter may run the I2S already. Streaming starts only once it runs: blocks the DMA caught before a failed
+	// clock check must not reach the callback. No clock from the chip: powered down, or its codec not running
+	vTaskSuspendAll();
+	bool ok = hw_on || hw_start();
+	if (ok) {
 		pending = 0;
+		hw_on = true;
+		running = true;
+	}
+	(void)xTaskResumeAll();
+	if (!ok) {
 		block_cb = NULL;
 		clock(false);
-		return false;
 	}
-	return true;
+	return ok;
 }
 
 void hrc_pcm_stop(void)
@@ -324,11 +430,85 @@ void hrc_pcm_stop(void)
 		return;		// never started: nothing set up
 	}
 	fifo_off();
-	hw_stop();
+	vTaskSuspendAll();
+	bool keep = meter_running();
+	if (keep) {
+		memset(tx_buf, 0, sizeof tx_buf);	// the DMA goes on sending it: not the last speaker audio again
+	} else if (hw_on) {
+		hw_stop();
+		hw_on = false;
+	}
 	pending = 0;
+	spk_tail = 0;
+	(void)xTaskResumeAll();
 	block_cb = NULL;
-	clock(false);
+	if (!keep) {
+		clock(false);
+	}
 }
+
+bool hrc_pcm_spk_pending(void)
+{
+	return running && spk_tail != 0;
+}
+
+#if CONFIG_VOX
+// The meter's part of the DMA interrupt: each half received measured, and the stop once nobody asks
+static void meter_halves(uint8_t done, BaseType_t *woken)
+{
+	for (uint8_t half = 0; half < 2; half++) {
+		if (done & (1u << half)) {
+			hrc_port_pcm_rx_sync(&rx_buf[half * HALF_WORDS], HALF_WORDS * sizeof rx_buf[0]);
+			miclevel_block_step(&meter, &rx_buf[half * HALF_WORDS], AUDIO_BLOCK_SAMPLES, 2u);
+		}
+	}
+	if (++meter_idle >= METER_IDLE_HALVES) {
+		meter_on = false;	// nobody reads it (VOX off): the stream's use alone decides now
+		if (!running) {
+			meter_stop = true;
+			vTaskNotifyGiveFromISR(task, woken);
+		}
+	}
+}
+
+uint8_t hrc_pcm_mic_level(const hrc_pcm_cfg_t *c)
+{
+	// A chip whose clocks need turning on (cfg.clock) would have them turned on and off from VOX's poll: not done
+	if (c->clock != NULL) {
+		return 0;
+	}
+	setup(c);
+	meter_irq = meter_halves;
+	vTaskSuspendAll();
+	meter_idle = 0;
+	bool was_on = meter_on;
+	if (!was_on) {
+		uint32_t now = hal_millis();
+		bool ok = hw_on;
+		if (!ok && (meter_fail_ms == 0 || now - meter_fail_ms >= METER_RETRY_MS)) {
+			ok = hw_start();
+			meter_fail_ms = ok ? 0 : (now != 0 ? now : 1u);
+		}
+		if (ok) {
+			miclevel_reset(&meter);
+			meter_stop = false;
+			hw_on = true;
+			meter_on = true;
+		}
+	}
+	(void)xTaskResumeAll();
+	// A new meter needs a half first
+	return was_on ? meter.level : 0;
+}
+
+void hrc_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, bool *on)
+{
+	*level = meter.level;
+	*peak = meter.peak;
+	*halves = meter.blocks;
+	*on = meter_on;
+}
+#endif
 
 bool hrc_pcm_running(void)
 {

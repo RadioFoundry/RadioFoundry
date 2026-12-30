@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Two STM32F4 peripheral helpers only this board uses so far: the synthesizers' and IF receivers' three-wire bus on
-// GPIO (wire3_md9600.c) and the ADC1 scan (adc_md9600.c). They move to platform/stm32f4 when a second radio needs them.
+// An STM32F4 peripheral helper only this board uses so far: the synthesizers' and IF receivers' three-wire bus on GPIO
+// (wire3_md9600.c). It moves to platform/stm32f4 when a second radio needs it. The ADC1 scan, which did, is in
+// platform/stm32f4/adc_scan.
 // Firmware only: the host tests include md9600.h, not this file.
 #ifndef PERIPH_MD9600_H
 #define PERIPH_MD9600_H
 
 #include "platform.h"
+#include "adc_scan/adc_scan.h"
 
 // A three-wire bus bit-banged on GPIO, the transport behind drivers/bus/wire3.h: pass a stm32_wire3_t as
 // the bus context. The pins must already be outputs at their idle levels (chip selects high)
@@ -25,11 +27,5 @@ bool stm32_wire3_write(void *ctx, uint8_t cs, uint32_t word, uint8_t bits);
 // ends the last head bit. The data line is an output again, low, when it returns
 bool stm32_wire3_read(void *ctx, uint8_t cs, uint32_t head, uint8_t head_bits, bool pull_up, uint32_t settle_us,
 		      uint8_t n, uint32_t *out);
-
-// ADC1 continuous scan of n channels (rank order) into buffer, n_scans scans deep, through DMA2 Stream0. buffer must
-// be in main SRAM (DMA). False when it isn't, or n is 0 or over 16
-bool stm32_adc1_scan_start(const uint8_t *channels, uint8_t n, volatile uint16_t *buffer, uint16_t n_scans);
-// The average of one rank over the buffered scans (raw 12-bit); restarts the converter after an overrun
-uint16_t stm32_adc1_scan_avg(uint8_t rank);
 
 #endif

@@ -7,6 +7,20 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 
+// Half a clock period: the short default, or the board's own where its wiring needs a slower clock (a busy wait on the
+// CMSIS cycle counter, safe with interrupts masked)
+static inline void half_period(const hrc_ports_cfg_t *c)
+{
+	if (c->clk_half_ns != 0) {
+		uint32_t cycles = (uint32_t)c->clk_half_ns * (SystemCoreClock / 1000000u) / 1000u;
+		uint32_t t0 = DWT->CYCCNT;
+		while (DWT->CYCCNT - t0 < cycles) {
+		}
+	} else {
+		hrc_port_bus_delay();
+	}
+}
+
 // Clock idles high; MOSI set, clock low, sample MISO, clock high (the chip latches on the rising edge)
 static uint8_t cfg_byte(const hrc_ports_cfg_t *c, uint8_t out)
 {
@@ -15,10 +29,10 @@ static uint8_t cfg_byte(const hrc_ports_cfg_t *c, uint8_t out)
 		hrc_port_pin_set(c->port, c->mosi, (out & 0x80u) != 0);
 		out = (uint8_t)(out << 1);
 		hrc_port_pin_set(c->port, c->clk, false);
-		hrc_port_bus_delay();
+		half_period(c);
 		in = (uint8_t)((in << 1) | (hrc_port_pin_get(c->port, c->miso) ? 1u : 0u));
 		hrc_port_pin_set(c->port, c->clk, true);
-		hrc_port_bus_delay();
+		half_period(c);
 	}
 	return in;
 }
@@ -31,7 +45,7 @@ static bool cfg_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const u
 	UBaseType_t mask = portSET_INTERRUPT_MASK_FROM_ISR();
 	hrc_port_pin_set(c->port, c->clk, true);
 	hrc_port_pin_set(c->port, c->cs, false);
-	hrc_port_bus_delay();
+	half_period(c);
 	for (uint8_t i = 0; i < hdr_len; i++) {
 		cfg_byte(c, hdr[i]);
 	}
@@ -41,9 +55,9 @@ static bool cfg_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const u
 			rx[i] = in;
 		}
 	}
-	hrc_port_bus_delay();
+	half_period(c);
 	hrc_port_pin_set(c->port, c->cs, true);
-	hrc_port_bus_delay();	// chip select high time: without it a fast core starts the next frame within a few bus cycles
+	half_period(c);	// chip select high time: without it a fast core starts the next frame within a few bus cycles
 	portCLEAR_INTERRUPT_MASK_FROM_ISR(mask);
 	return true;
 }

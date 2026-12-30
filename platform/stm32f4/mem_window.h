@@ -46,4 +46,13 @@ static inline bool stm32_reg_allowed(uint32_t addr)
 		(addr >= 0xE0000000u && addr <= 0xE00FFFFCu);
 }
 
+// CHIP_REG writes: the same windows but the flash interface's key registers, FLASH_KEYR (0x40023C04) and FLASH_OPTKEYR
+// (0x40023C08). Without their key sequence the flash control and option control registers stay locked (RM0090 3.5.2,
+// 3.6.2), so no register write over the debug link can program or erase flash, or change the option bytes (RDP, write
+// protection). The firmware itself never unlocks them
+static inline bool stm32_reg_write_allowed(uint32_t addr)
+{
+	return stm32_reg_allowed(addr) && addr != 0x40023C04u && addr != 0x40023C08u;
+}
+
 #endif

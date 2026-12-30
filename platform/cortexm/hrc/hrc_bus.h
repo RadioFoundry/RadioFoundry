@@ -16,6 +16,7 @@
 typedef struct hrc_ports_cfg {
 	hrc_gpio_t *port;	// the configuration port's four lines
 	uint16_t cs, clk, mosi, miso;	// pin masks on port (MOSI: MCU to chip)
+	uint16_t clk_half_ns;	// the configuration clock's half period; 0 for the short default (a few MHz on a fast MCU)
 	hrc_spi_t *voice_spi;	// voice port: SPI master, clock idle high, data on the first edge
 	uint8_t voice_br;	// its clock: the SPI's kernel clock / 2^(br + 1)
 	hrc_gpio_t *voice_cs_port;

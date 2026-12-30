@@ -8,10 +8,7 @@
 #define REG_PAGE	0x7F
 #define REG_CTRL	0x30
 
-typedef struct {
-	uint8_t reg;
-	uint16_t val;
-} reg_val_t;
+typedef at1846s_reg_t reg_val_t;
 
 typedef struct {
 	uint8_t page;
@@ -187,6 +184,8 @@ void at1846s_cache_clear(at1846s_t *dev)
 		}
 	}
 	dev->page = -1;
+	dev->bw = -1;		// the bandwidth and mode tables are written again too
+	dev->mode = -1;
 }
 
 uint16_t at1846s_r05(const at1846s_spur_cfg_t *cfg, uint32_t hz)
@@ -210,10 +209,16 @@ void at1846s_set_spurs(at1846s_t *dev, const at1846s_spur_cfg_t *cfg)
 	dev->spur = cfg;
 }
 
+void at1846s_set_levels(at1846s_t *dev, const at1846s_levels_t *cfg)
+{
+	dev->levels = cfg;
+}
+
 void at1846s_attach(at1846s_t *dev, const at1846s_bus_t *bus)
 {
 	dev->bus = bus;
 	dev->spur = NULL;
+	dev->levels = NULL;
 	at1846s_cache_clear(dev);
 	dev->bw = -1;
 	dev->mode = -1;
@@ -369,6 +374,11 @@ bool at1846s_set_mode(at1846s_t *dev, at1846s_mode_t mode)
 	}
 	bool ok = mode == AT1846S_MODE_DMR ? write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]))
 					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0])) && bw_rows_back(dev);
+	const at1846s_levels_t *lv = dev->levels;
+	if (ok && lv != NULL) {
+		// The board's own values last, over the table's (and the bandwidth rows' in FM)
+		ok = mode == AT1846S_MODE_DMR ? write_list(dev, lv->dmr, lv->dmr_n) : write_list(dev, lv->fm, lv->fm_n);
+	}
 	dev->mode = ok ? (int8_t)mode : -1;
 	return ok;
 }

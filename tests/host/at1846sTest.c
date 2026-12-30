@@ -345,6 +345,39 @@ static void test_spurs(void)
 	CHECK(log_wr[1].reg == 0x05 && log_wr[1].val == AT1846S_R05_NORMAL);
 }
 
+// A board's own mode table values: written after the driver's each time the mode is set, none without them
+static void test_levels(void)
+{
+	static const at1846s_reg_t dmr[] = { { 0x44, 0x07FFu } };
+	static const at1846s_reg_t fm[] = { { 0x41, 0x4430u } };
+	static const at1846s_levels_t lv = { .dmr = dmr, .dmr_n = 1, .fm = fm, .fm_n = 1 };
+	at1846s_t dev;
+
+	at1846s_attach(&dev, &bus);
+	CHECK(at1846s_init(&dev) && at1846s_init_finish(&dev));
+	log_reset();
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(last_write(0x44) == 0x07EF);	// the driver's table alone
+
+	at1846s_attach(&dev, &bus);
+	at1846s_set_levels(&dev, &lv);
+	CHECK(at1846s_init(&dev) && at1846s_init_finish(&dev));
+	log_reset();
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(last_write(0x44) == 0x07FF);
+	CHECK(log_wr[n_wr - 1].reg == 0x44);	// after the table
+	log_reset();
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_FM));
+	CHECK(last_write(0x41) == 0x4430);
+	CHECK(last_write(0x44) == 0x06CC);	// FM's own table: the DMR list doesn't reach it
+	log_reset();
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(last_write(0x44) == 0x07FF && last_write(0x41) == 0x4122);
+
+	at1846s_attach(&dev, &bus);	// attach clears them, as it does the spurs
+	CHECK(dev.levels == NULL);
+}
+
 int main(void)
 {
 	test_pure();
@@ -354,6 +387,7 @@ int main(void)
 	test_ctcss();
 	test_bw_sequence();
 	test_spurs();
+	test_levels();
 	if (failures) {
 		printf("# FAILED %d\n", failures);
 		return 1;

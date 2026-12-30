@@ -59,9 +59,25 @@ typedef struct {
 	uint8_t spurs_n;
 } at1846s_spur_cfg_t;
 
+// One page 0 register and its value
+typedef struct {
+	uint8_t reg;
+	uint16_t val;
+} at1846s_reg_t;
+
+// A board's own values for the mode tables' registers (its RF section's receive and transmit levels), written after
+// the driver's table each time the mode is set. An empty list keeps the driver's values for that mode
+typedef struct {
+	const at1846s_reg_t *dmr;
+	uint8_t dmr_n;
+	const at1846s_reg_t *fm;
+	uint8_t fm_n;
+} at1846s_levels_t;
+
 typedef struct {
 	const at1846s_bus_t *bus;
 	const at1846s_spur_cfg_t *spur;	// NULL: 0x05 stays normal at every frequency
+	const at1846s_levels_t *levels;	// NULL: the driver's mode tables as they are
 	uint16_t cache[2][128];
 	uint32_t valid[2][4];	// one bit per cached register
 	int8_t page;		// selected page, -1 unknown
@@ -93,6 +109,8 @@ void at1846s_attach(at1846s_t *dev, const at1846s_bus_t *bus);
 // The board's special frequencies for reg 0x05 (NULL: none): after at1846s_attach, which clears them, and before
 // at1846s_init
 void at1846s_set_spurs(at1846s_t *dev, const at1846s_spur_cfg_t *cfg);
+// The board's own mode table values (NULL: none), the same way: after at1846s_attach and before at1846s_init
+void at1846s_set_levels(at1846s_t *dev, const at1846s_levels_t *cfg);
 // Cached write: skipped when the cache already holds the value
 bool at1846s_write(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t val);
 // Always written
@@ -101,7 +119,8 @@ bool at1846s_write_force(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t val
 bool at1846s_read(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t *val);
 // val = (val & keep) | set, starting from the cache when it holds the register
 bool at1846s_modify(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t keep, uint16_t set);
-// Forget every cached value (after a reset, or when the chip may have lost them)
+// Forget every cached value and the bandwidth and mode applied (after a reset, or when the chip may have lost them or
+// been written round the driver): the next set_bandwidth and set_mode write their tables again
 void at1846s_cache_clear(at1846s_t *dev);
 
 // --- Chip operations ---

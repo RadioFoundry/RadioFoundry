@@ -25,6 +25,10 @@ typedef struct {
 	// transaction in place of the driver's own mutex. Both or neither
 	void (*bus_take)(void);
 	void (*bus_give)(void);
+	// Optional: the first byte the firmware may program or erase (0: the whole chip). A radio whose stock firmware keeps
+	// data the core must never touch puts its areas above this, and a program or erase starting below it is refused
+	// whatever asks for it (reads are not limited)
+	uint32_t write_floor;
 } stm32_spi_flash_cfg_t;
 
 // Probe the chip (from board_init; cfg stays valid). False: no accepted chip, size 0

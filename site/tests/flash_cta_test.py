@@ -21,7 +21,8 @@ class FlashCta(unittest.TestCase):
 			self.flash = json.load(f)
 
 	def test_every_backend_with_its_data_can_flash(self):
-		backends = {r["flash"]["backend"] for r in self.radios}
+		# a radio with no web route (backend none, null in radios.json) is listed grayed out: not a backend that runs
+		backends = {r["flash"]["backend"] for r in self.radios} - {None, "none"}
 		self.assertIn("anytone-update", backends)
 		for backend in backends:
 			self.assertTrue(any(repo.can_flash(r["flash"], self.flash) for r in self.radios if r["flash"]["backend"] == backend), backend)
