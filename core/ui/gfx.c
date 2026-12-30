@@ -18,7 +18,7 @@ static int width, height, bpp, stride;	// the frame buffer's: the panel's, or it
 // the status strip where the edge lets a pixel through
 static int pw, ph, fx, fy;
 static bool fb_safe, insets_dirty;	// insets_dirty: the first frame, or gfx_invalidate (the panel may have lost them)
-static uint8_t inset_index, inset_index_sent;	// bpp 4: the palette entry of the insets' black (a panel with insets)
+static uint8_t inset_sent;	// bpp 4, fb_safe: the palette entry a capture last gave the insets (pal_black)
 static int clip_x0, clip_y0, clip_x1, clip_y1;	// panel coordinates, x1, y1 exclusive
 // The viewport (the board's safe area): every drawing call takes coordinates relative to it
 static int ox, oy, vw, vh;
@@ -58,6 +58,17 @@ static uint32_t color_dist(color_t a, color_t b)
 	int dr = (int)((a >> 11) - (b >> 11)) * 2, dg = (int)((a >> 5) & 0x3Fu) - (int)((b >> 5) & 0x3Fu);
 	int db = (int)(a & 0x1Fu) * 2 - (int)(b & 0x1Fu) * 2;
 	return (uint32_t)(3 * dr * dr + 4 * dg * dg + 2 * db * db);
+}
+
+// The entry nearest black: a safe-area frame buffer's insets in a capture (the board paints them black, and they take
+// no entry of their own)
+static uint8_t pal_black(void)
+{
+	uint8_t best = 0;
+	for (uint8_t k = 1; k < pal_n; k++)
+		if (color_dist(pal[k], 0) < color_dist(pal[best], 0))
+			best = k;
+	return best;
 }
 
 // Entries a blend may not take: anti-aliased edges must not use up the slots solid colors need. Past this, an edge
@@ -312,8 +323,6 @@ void gfx_clear(color_t c)
 	if (bpp == 4) {		// nothing drawn before is left: the palette starts over with c
 		pal_reset(c);
 		memset(fb_words, 0, (size_t)stride * (size_t)height);
-		if (vw != pw || vh != ph)
-			inset_index = pal_index(0);	// the insets' black, in the frame buffer or the board's (captures)
 	} else
 #endif
 	{
@@ -361,7 +370,12 @@ void gfx_read_packed(uint32_t off, uint8_t *out, size_t n)
 			out[k] = off < total ? ((const uint8_t *)fb_words)[off] : 0;
 		return;
 	}
-	// bpp 4 (gfx_init): two pixels a byte, the insets their black's entry
+	// bpp 4 (gfx_init): two pixels a byte, the insets the entry nearest black
+#if GFX_INDEXED
+	uint8_t black = pal_black();
+#else
+	uint8_t black = 0;
+#endif
 	uint32_t pstride = ((uint32_t)pw + 1u) / 2u, total = pstride * (uint32_t)ph;
 	for (size_t k = 0; k < n; k++, off++) {
 		uint8_t b = 0;
@@ -369,7 +383,7 @@ void gfx_read_packed(uint32_t off, uint8_t *out, size_t n)
 			int x = (int)(off % pstride * 2u) + h, y = (int)(off / pstride);
 			if (x < pw)
 				b |= (uint8_t)((on_fb(&x, &y) ? ((const uint8_t *)fb_words)[y * stride + (x >> 1)] >>
-						((x & 1) ? 0 : 4) & 0x0Fu : inset_index) << (h ? 0 : 4));
+						((x & 1) ? 0 : 4) & 0x0Fu : black) << (h ? 0 : 4));
 		}
 		out[k] = b;
 	}
@@ -1056,15 +1070,17 @@ void gfx_flush(void)
 #endif
 	// The insets of a safe-area frame buffer: black, painted with the first frame and after gfx_invalidate. Every panel
 	// row has some of them (the left and right ones), so a copy elsewhere gets every row again
-	if (fb_safe && (insets_dirty || inset_index != inset_index_sent)) {
+#if GFX_INDEXED	// fb_safe is bpp 4 only
+	if (fb_safe && (insets_dirty || pal_black() != inset_sent)) {
 		if (insets_dirty)
 			display->fill_insets(0);
-		inset_index_sent = inset_index;		// a capture's insets name another entry now
+		inset_sent = pal_black();	// a capture's insets name another entry now
 		insets_dirty = false;
 #if CONFIG_NET_WEBCTL
 		gfx_rows_mark_all();
 #endif
 	}
+#endif
 	int band = -1;
 	for (int y = 0; y < height; y++) {
 		bool changed;

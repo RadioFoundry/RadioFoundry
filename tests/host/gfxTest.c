@@ -478,7 +478,10 @@ static void test_safe_area(void)
 		const sa_shot_t *a = &sa_shots[0][k], *b = &sa_shots[1][k];
 		CHECK(memcmp(a->panel, b->panel, sizeof a->panel) == 0);
 		CHECK(memcmp(a->rgb, b->rgb, sizeof a->rgb) == 0);
-		CHECK(memcmp(a->packed, b->packed, sizeof a->packed) == 0);
+		// The same indexes until a clear to a color other than black: then the insets the frame buffer holds take a
+		// black entry, which a safe-area frame buffer's (the board's to paint) don't, and the colors still match
+		if (k < 2)
+			CHECK(memcmp(a->packed, b->packed, sizeof a->packed) == 0);
 		CHECK(a->copy_whole && b->copy_whole);
 	}
 	CHECK(sa_shots[1][0].panel[0][0] == 0 && sa_shots[1][2].panel[119][159] == 0 && sa_shots[1][2].panel[3][5] == RGB565(0, 64, 128));
