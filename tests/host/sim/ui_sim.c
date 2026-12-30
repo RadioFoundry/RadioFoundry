@@ -4724,12 +4724,17 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();
 		return true;
 	}
-	// contacts 1 and 2 are one talkgroup, on timeslot 1 and on timeslot 2; "twin:1" changes contact 1 only
+	// contacts 1 and 2 are one talkgroup, on timeslot 1 and on timeslot 2; "twin:1" changes contact 1 only,
+	// "twin:same" gives both the name "USA"
 	if (strcmp(t, "twin") == 0) {
-		uint16_t last = arg != NULL ? (uint16_t)atoi(arg) : 2;
+		bool same = arg != NULL && strcmp(arg, "same") == 0;
+		uint16_t last = arg != NULL && !same ? (uint16_t)atoi(arg) : 2;
 		for (uint16_t i = 1; i <= last && n_ct_edits < SIM_CONTACT_EDITS; i++) {
 			contact_t c = { .id = 3100, .type = CONTACT_GROUP, .timeslot = (uint8_t)i };
-			snprintf(c.name, sizeof c.name, "USA TS%u", (unsigned)i);
+			if (same)
+				strcpy(c.name, "USA");
+			else
+				snprintf(c.name, sizeof c.name, "USA TS%u", (unsigned)i);
 			sim_ct_edits[n_ct_edits].index = i;
 			sim_ct_edits[n_ct_edits].c = c;
 			n_ct_edits++;

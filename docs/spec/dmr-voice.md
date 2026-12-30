@@ -98,7 +98,8 @@ PTT sends to, in order:
    index (a typed ID, call back, a reply, Recent), or if it does not match then, the first contact with the ID and
    kind counts. Saving the target as the channel's default follows the same rule. `dmr.target_contact` in the radio view
    is the index PTT's target came from (the channel's own contact when nothing is chosen, 0 for none or a reply to
-   someone else, including a Tier III reply), and `dmr.target_name` is that contact's name. The chosen target lasts
+   someone else, including a Tier III reply), and `dmr.target_name` is that contact's name
+   (on a trunked system a gateway with digits to dial is named by its number, [dmr-trunking.md](dmr-trunking.md)). The chosen target lasts
    until the channel changes or it is cleared. The VFO keeps the target's ID and kind only, so it shows the name of
    the first contact with them.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,

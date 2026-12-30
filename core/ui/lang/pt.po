@@ -117,20 +117,15 @@ msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "Não salvo"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_ALL_CALL"
-msgid "All call"
-msgstr "Chamada geral"
+#: core/ui/ui_app.c
+msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
+msgid "Talk target: not in this build"
+msgstr "Destino: não incluso"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_FOR_NOW_ONLY"
 msgid "For now only: save it in qdmr"
 msgstr "Só agora: salve no qdmr"
-
-#: core/ui/ui_app.c
-msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
-msgid "Talk target: not in this build"
-msgstr "Destino: não incluso"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT_NOW"
@@ -2151,6 +2146,11 @@ msgstr "OK enviar  Voltar"
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "(sem nome)"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_ALL_CALL"
+msgid "All call"
+msgstr "Chamada geral"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_ROW_NEW"

@@ -2031,7 +2031,8 @@ static void add_name(radio_sm_t *sm, const contact_t *c)
 // A name for an ID: the channel's contacts (talk target, listen list), then the lookup cache, then every codeplug
 // contact and, for a private ID, the DMR ID database (both read from flash once per ID, the answer cached, "" too)
 // heard: a call's party (Last heard, the call on air), not the talk target
-static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char *out)
+// picked: the name of the contact the ID was picked as, instead of any other contact's (NULL: none)
+static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, const char *picked, char *out)
 {
 	out[0] = '\0';
 	if (id == 0) {
@@ -2054,6 +2055,10 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 		}
 	}
 #endif
+	if (picked != NULL) {
+		memcpy(out, picked, CODEPLUG_NAME_LEN + 1);
+		return;
+	}
 	for (uint8_t i = 0; i < sm->name_count; i++) {
 		if (sm->names[i].id == id && sm->names[i].group == group) {
 			memcpy(out, sm->names[i].name, CODEPLUG_NAME_LEN + 1);
@@ -2094,15 +2099,14 @@ static void show_target(radio_sm_t *sm, uint32_t id, bool private_call)
 	uint16_t index = t->contact;
 	if (index && index != sm->named_contact) {
 		sm->named_contact = index;
-		if (!codeplug_contact_match(index, t->id, !t->private_call, &sm->named))
+		if (!codeplug_contact(index, &sm->named)) {
 			sm->named.id = 0;
+		}
 	}
-	if (index && sm->named.id == id && (sm->named.type == CONTACT_PRIVATE) == private_call) {
-		memcpy(d->target_name, sm->named.name, sizeof d->target_name);
-	} else {
+	if (index && (sm->named.id != id || (sm->named.type == CONTACT_PRIVATE) != private_call)) {
 		index = 0;
-		find_name(sm, id, !private_call, false, d->target_name);
 	}
+	find_name(sm, id, !private_call, false, index ? sm->named.name : NULL, d->target_name);
 	d->target_contact = index;
 }
 
@@ -2141,8 +2145,9 @@ static void dmr_load_channel(radio_sm_t *sm)
 		sm->talk.contact = talk;
 		// Only retire the provisional target once this channel has it. A later choice belongs to the user.
 		if (sm->manual && sm->manual_saving && sm->chosen.id == c.id && sm->chosen.private_call == sm->talk.private_call &&
-				(sm->chosen.contact == 0 || sm->chosen.contact == talk))
+				(sm->chosen.contact == 0 || sm->chosen.contact == talk)) {
 			sm->manual = false;
+		}
 		add_name(sm, &c);
 	}
 	static listen_list_t list;	// only the radio task uses it
@@ -2471,12 +2476,14 @@ static void resolve_target(radio_sm_t *sm, radio_target_t *t)
 	sm->named_contact = 0;
 	if (!codeplug_contact_match(t->contact, t->id, !t->private_call, c)) {
 		t->contact = 0;
-		if (!codeplug_contact_find(t->id, !t->private_call, c))
+		if (!codeplug_contact_find(t->id, !t->private_call, c)) {
 			return;
+		}
 	}
 	sm->named_contact = t->contact;
-	if (!sm->view.vfo && c->timeslot <= 2)
+	if (!sm->view.vfo && c->timeslot <= 2) {
 		t->ts = c->timeslot;
+	}
 }
 
 // Digital monitor (the hear all latch: every talkgroup on the slot and color code) on or off, for this channel, and
@@ -2817,10 +2824,10 @@ static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *o
 	out->emergency = c->emergency;
 	out->pi_header = c->pi_header;
 	if (!keep_src) {
-		find_name(sm, c->src, false, true, out->src_name);
+		find_name(sm, c->src, false, true, NULL, out->src_name);
 	}
 	if (!keep_dst) {
-		find_name(sm, c->dst, c->group, true, out->dst_name);
+		find_name(sm, c->dst, c->group, true, NULL, out->dst_name);
 	}
 	out->gps_valid = false;
 	out->gps_range = false;
@@ -3087,17 +3094,20 @@ static void one_shot_start(radio_sm_t *sm)
 {
 	const radio_dmr_view_t *d = &sm->view.dmr;
 	sm->one_shot_until = 0;	// PTT again inside the window starts it again after this call
-	if (!d->focus_id || !sm->dmr_running)
+	if (!d->focus_id || !sm->dmr_running) {
 		return;
+	}
 	const dmr_call_view_t *cv = dmr_call_view();
 	radio_target_t row = { .id = d->focus_id, .private_call = d->focus_private, .contact = sm->focus_contact };
-	if (row.contact)
+	if (row.contact) {
 		resolve_target(sm, &row);
+	}
 	// An answer stays on the slot in force unless the contact has an override.
 	if (cv->tx_target.id == row.id && cv->tx_target.private_call == row.private_call &&
 			(!sm->focus_contact || (!row.ts && cv->reply_active) ||
-			 slot_with(sm, row.ts) == slot_with(sm, talk_target_now(sm)->ts)))
+			 slot_with(sm, row.ts) == slot_with(sm, talk_target_now(sm)->ts))) {
 		return;
+	}
 	// Reasserting the configured target leaves the call layer's reply window intact. Focus wins here too.
 	reply_cancel(sm);
 	sm->one_shot = true;
@@ -10701,15 +10711,17 @@ static void dmr_target_request(radio_sm_t *sm, const radio_req_t *req)
 	bool saving = false;
 	if (back) {
 		const dmr_call_view_t *cv = dmr_call_view();
-		if (!sm->dmr_running || !cv->last_heard_ms)
+		if (!sm->dmr_running || !cv->last_heard_ms) {
 			return;
+		}
 		const dmr_caller_t *l = &cv->last_heard;
 		t.id = l->group ? l->dst : l->src;
 		t.private_call = !l->group;
 	} else if (req->type == RREQ_DMR_CONTACT) {
 		contact_t c;
-		if (req->arg <= 0 || req->arg > 0xFFFF || !codeplug_contact((uint16_t)req->arg, &c))
+		if (req->arg <= 0 || req->arg > 0xFFFF || !codeplug_contact((uint16_t)req->arg, &c)) {
 			return;
+		}
 		t.id = c.id;
 		t.private_call = c.type == CONTACT_PRIVATE;
 		t.contact = (uint16_t)req->arg;
@@ -10720,19 +10732,23 @@ static void dmr_target_request(radio_sm_t *sm, const radio_req_t *req)
 		t.contact = (uint16_t)req->arg2;
 		saving = ((uint32_t)req->arg >> 25) & 1u;
 	}
-	if (!t.id || t.id > DMR_ID_MAX)
+	if (!t.id || t.id > DMR_ID_MAX) {
 		return;
+	}
 	if (sm->view.vfo && !back) {
-		if (!CONFIG_VFO)
+		if (!CONFIG_VFO) {
 			return;
+		}
 		sm->vfo_talk_id = sm->talk.id = t.id;
 		sm->vfo_talk_private = sm->talk.private_call = t.private_call;
 		sm->manual = false;
 	} else {
-		if (sm->view.ch.mode != RADIO_MODE_DMR)
+		if (sm->view.ch.mode != RADIO_MODE_DMR) {
 			return;
-		if (req->type != RREQ_DMR_CONTACT)
+		}
+		if (req->type != RREQ_DMR_CONTACT) {
 			resolve_target(sm, &t);
+		}
 		sm->manual = true;
 		sm->manual_saving = saving;
 		sm->chosen = t;

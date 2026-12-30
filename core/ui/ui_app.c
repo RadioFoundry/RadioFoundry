@@ -1176,6 +1176,7 @@ bool ui_contact_target(uint16_t index, ui_target_t *t)
 {
 	contact_t c;
 	memset(t, 0, sizeof *t);
+	t->group = true;	// no contact: a pane shows "TG 0"
 	if (!index || !codeplug_contact(index, &c))
 		return false;
 	t->id = c.id;

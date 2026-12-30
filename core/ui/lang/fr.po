@@ -117,20 +117,15 @@ msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "Non enregistré"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_ALL_CALL"
-msgid "All call"
-msgstr "Appel général"
+#: core/ui/ui_app.c
+msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
+msgid "Talk target: not in this build"
+msgstr "Cible: non supportée"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_FOR_NOW_ONLY"
 msgid "For now only: save it in qdmr"
 msgstr "Mnt: Sauvegarder via qdmr"
-
-#: core/ui/ui_app.c
-msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
-msgid "Talk target: not in this build"
-msgstr "Cible: non supportée"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT_NOW"
@@ -2151,6 +2146,11 @@ msgstr "OK envoi  Retour"
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
 msgstr "(sans nom)"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_ALL_CALL"
+msgid "All call"
+msgstr "Appel général"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_ROW_NEW"

@@ -4655,6 +4655,20 @@ static void test_dmr_picked_contact(void)
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	run(20);
 	CHECK(!d->target_manual && d->target_contact == 1);
+	// The channel's own contact chosen, then given another ID by a codeplug write: Back shows it as it is now
+	chans[4].contact = NET2;
+	reload_channel();
+	pick_net(NET2);
+	extra[1].id = 4001;
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	run(20);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(d->target_id == 4001 && d->target_contact == NET2 && strcmp(d->target_name, "Net TS2") == 0);
+	net_contacts();
+	chans[4].contact = 1;
+	reload_channel();
 	// A rename shows after the codeplug is read again
 	pick_net(NET2);
 	strcpy(extra[1].name, "Net renamed");
@@ -4802,6 +4816,14 @@ static void test_dmr_one_shot_slot(void)
 	one_shot_over();
 	req(RREQ_CLEAR_TEMP, 0);
 	run(20);
+	CHECK(d->target_id == 201 && d->ts == 1);
+	// Choosing the slot a one-shot already uses changes nothing for the channel
+	focus_net(NET2);
+	CHECK(sent_to(4000, 2) && d->one_shot);
+	req(RREQ_DMR_TS, 2);
+	run(20);
+	CHECK(d->ts == 2 && !(sm.view.temp & RADIO_TEMP_TS));
+	one_shot_over();
 	CHECK(d->target_id == 201 && d->ts == 1);
 #if CONFIG_VFO
 	// Copy to VFO during a one-shot copies the channel's target with its own slot, not the one-shot's
@@ -16288,6 +16310,40 @@ static void test_t3_inhibit(void)
 }
 
 #if CONFIG_DMR_TRUNK_GW
+// A gateway that is a contact is named by the digits PTT would dial, as the channel's own target and when picked; its
+// contact's name shows with no digits
+static void test_t3_dial_contact(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	extra[0] = (contact_t){ "PSTN gw", T3_ID_PSTNI, CONTACT_PRIVATE, 0 };
+	dmr_start(true);
+	uint16_t own = chans[4].contact;
+	chans[4].contact = EXTRA;
+	cp_serial++;
+	poll_for(RADIO_POLL_MS);
+	sim.repeater = true;
+	t3_stage_start();
+	for (int picked = 0; picked < 2; picked++) {
+		if (picked) {
+			req2(RREQ_DMR_TARGET, radio_dmr_target_arg(T3_ID_PSTNI, true, false), EXTRA);
+		}
+		uint32_t w[2];
+		radio_t3_dial_args("5551234", w);
+		radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+		radio_sm_request(&sm, &r, now);
+		run(100);
+		CHECK(d->target_manual == (picked != 0) && d->target_contact == EXTRA && strcmp(d->target_name, "5551234") == 0);
+		radio_t3_dial_args("", w);
+		r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+		radio_sm_request(&sm, &r, now);
+		run(100);
+		CHECK(d->target_contact == EXTRA && strcmp(d->target_name, "PSTN gw") == 0);
+	}
+	chans[4].contact = own;
+	memset(extra, 0, sizeof(extra));
+	sim.repeater = false;
+}
+
 // Digits from the UI (RREQ_T3_DIAL) go to the system in use: PTT to the PSTN gateway asks for the call, and the
 // digits go up when the gateway asks; an empty string drops them, and the call is refused again
 static void test_t3_dial(void)
@@ -20060,6 +20116,7 @@ int main(void)
 #endif
 	test_t3_clear_slot();
 #if CONFIG_DMR_TRUNK_GW
+	test_t3_dial_contact();
 	test_t3_dial();
 	test_t3_phone_call();
 #endif

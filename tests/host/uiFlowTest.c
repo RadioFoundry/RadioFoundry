@@ -442,6 +442,7 @@ static const flow_t flows[] = {
 	// One talkgroup as two contacts, on timeslot 1 and 2 ("twin"): each has its own row, with its slot
 	{ "3 twin contacts: the default's row", "twin", "tt", "screen=picker focus=TG_3100_USA_TS1 shows=TS1", 1, false },
 	{ "3 twin contacts: the other slot's row", "twin", "tt down", "focus=TG_3100_USA_TS2 shows=TS2", 2, false },
+	{ "3 twin contacts of one name: both rows have the slot", "twin:same", "tt", "focus=TG_3100_USA shows=TS1 shows=TS2", 1, false },
 	{ "3 twin contacts: OK on the second", "twin", "tt down ok", "talk=3100 talkct=2 shows=USA_TS2", 3, false },
 	{ "3 twin contacts: hold OK saves the second", "twin", "tt down long:ok", "chct=2 writes=1", 3, true },
 	{ "3 twin contacts: PTT on the second calls it once", "twin", "tt down ptt", "txid=3100 txct=2", 3, false },
@@ -476,6 +477,8 @@ static const flow_t flows[] = {
 	{ "3 twin contacts: Up/Down reaches the second", "twin ok 7 8 down down ok ok long:back", "up",
 	  "talk=3100 talkct=2", 1, false },
 	{ "3 Up steps past a repeated list entry", "repeatct ok 7 8 down down ok ok long:back up", "up", "talkct=4", 1, false },
+	{ "3 Up/Down goes on from a typed talkgroup", "ok 7 8 down down ok ok long:back 9 1 ok expect:talk=91 expect:talkct=0", "up",
+	  "talk=93", 1, false },
 	{ "3 twin contacts: Up/Down goes on from it", "twin ok 7 8 down down ok ok long:back up", "up", "talk=93", 1, false },
 	{ "3 twin contacts: Up/Down from the chosen first one", "twin ok 7 8 down down ok ok long:back tt ok", "up",
 	  "talk=3100 talkct=2", 1, false },
