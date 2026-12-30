@@ -166,6 +166,11 @@ until a transmission. The chip says nothing during a call it plays, so only the 
 still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
 works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
+On a direct mode channel, with the board's ready sent, the terminator of the only call playing sends lost at once, and
+ready follows at the board's next reading. A receiver ends a call by dropping the carrier, which makes the chip look
+for sync again. A sender keyed right after the call kept the carrier up, so the chip stayed on the ended call's sync
+and timing and heard the next call late, or missed it.
+
 A port whose carrier reading stays steady while the chip squelches itself sets `cr_steady`. The engine then never
 restarts the receiver on that reading: no re-arm after `SCT_DMR_CR_REARM_MS`, no deaf-outbound and no stalled-hunt
 restart.
