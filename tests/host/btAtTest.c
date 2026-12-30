@@ -569,6 +569,13 @@ static void test_links(void)
 	b.mic_ptt = true;
 	feed(&b, "+CONN:000000000000,PTTKEYDEVICE\r\n");	// a role nobody holds: a held PTT goes on
 	CHECK(b.mic_ptt);
+	// a query finding the button's link down lets go of its press, not the tunnel's PTT line it never carried (a
+	// +DISC ends every PTT, as above)
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n");
+	b.mic_ptt = true;
+	b.fob_ptt = true;
+	feed(&b, "+CONN:000000000000,PTTKEYDEVICE\r\n");
+	CHECK(b.mic_ptt && !b.fob_ptt);
 	// the host role's end lets go of the mic's opening too: that link may have sent it
 	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n");
 	b.mic_open = true;

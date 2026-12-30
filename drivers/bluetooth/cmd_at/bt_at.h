@@ -155,16 +155,14 @@ static inline uint8_t bt_role_word(const char *name)
 	       strcmp(name, "AG") == 0 || strcmp(name, "HF") == 0 ? BT_LINK_ROLE_AG : 0u;
 }
 
-// Entry i's links in the roles of bit ended (those it held): what came over them is let go. Any of them may have
-// carried the classic tunnel's PTT line, Monitor and the mic's opening; the PTT role the button's press; a classic
-// role the hands-free button. True when the entry holds no role left: the caller drops it (bt_roles_drop)
+// Entry i's links in the roles of bit ended (those it held): what came over them is let go. The PTT role carried the
+// button's press; the host and classic roles the classic tunnel's PTT line, Monitor and the mic's opening; a classic
+// role the hands-free button too. True when the entry holds no role left: the caller drops it (bt_roles_drop)
 static inline bool bt_role_end(bt_t *b, uint8_t i, uint8_t bit)
 {
 	uint8_t had = b->linked[i].flags & bit;
 	if (had != 0u) {
 		b->linked[i].flags &= (uint8_t)~had;
-		b->mic_ptt = false;
-		b->monitor = false;
 		if ((had & BT_LINK_ROLE_PTT) != 0u) {
 			b->fob_ptt = false;
 		}
@@ -172,7 +170,9 @@ static inline bool bt_role_end(bt_t *b, uint8_t i, uint8_t bit)
 			b->hf_ptt = false;
 		}
 		if ((had & (BT_LINK_ROLE_AG | BT_LINK_ROLE_PHONE)) != 0u) {
-			b->mic_open = false;	// any classic link may have sent the opening
+			b->mic_ptt = false;	// a classic link may have carried the tunnel: the button's link carries none
+			b->monitor = false;
+			b->mic_open = false;
 		}
 	}
 	return (b->linked[i].flags & BT_LINK_ROLES) == 0u;
