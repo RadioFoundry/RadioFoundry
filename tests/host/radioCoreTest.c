@@ -17951,14 +17951,14 @@ static void test_t3_leave_back(void)
 	sim.air_count = 0;
 	req(RREQ_PTT, 1);
 	run(1);
-	CHECK(sm.t3_leave_ptt == 1);
+	CHECK(sm.t3_leave_ptt == T3L_LEAVING);
 	req(RREQ_T3, RADIO_T3_CANCEL);
 	for (int i = 0; i < 100 && radio_t3v.state == T3_FOLLOW; i++) {
 		run(20);
 	}
 	run(500);
 	CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == T3_N_MAINT && radio_t3v.send_talk == 0);
-	CHECK(sm.t3_leave_ptt == 0 && !radio_t3v.ptt_wait);
+	CHECK(sm.t3_leave_ptt == T3L_NONE && !radio_t3v.ptt_wait);
 	req(RREQ_PTT, 0);
 	run(300);
 	req(RREQ_DMR_FOCUS, 0);

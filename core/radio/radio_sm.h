@@ -329,6 +329,19 @@ typedef struct {
 } radio_detour_home_t;
 #endif
 
+// PTT leaving a call for another target (radio_sm_t.t3_leave_ptt; dmr-trunking.md 7.3): the call's disconnect goes
+// (LEAVING), then back on the TSCC (BACK) the target is asked for, after registering for it if needed (REG). LEFT:
+// nothing more is asked (asked, released, refused); the call left may take the radio back until the engine is idle.
+// LEAVING_ONLY: Back while LEAVING, so LEFT once the disconnect is out
+typedef enum {
+	T3L_NONE,
+	T3L_LEAVING,
+	T3L_BACK,
+	T3L_REG,
+	T3L_LEFT,
+	T3L_LEAVING_ONLY,
+} radio_t3_leave_t;
+
 typedef struct {
 	radio_view_t view;
 	uint32_t serial;		// bumped on every visible change
@@ -628,9 +641,7 @@ typedef struct {
 	uint8_t t3_fails;		// calls that failed after PTT was released (a dialed or ringing call): radio_t3_brief_t
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
-	bool t3_talking;		// PTT went to the stack for a trunked call
-	uint8_t t3_leave_ptt;		// PTT leaving a call: 1 leaving, 2 back, 3 registering, 4 asked, 5 leaving with
-					// nothing to ask after (Back while 1) (dmr-trunking 7.3)
+	uint8_t t3_leave_ptt;		// PTT leaving a call for another target (radio_t3_leave_t)
 	uint8_t t3_leave_ret;		// the engine's return count when PTT left the call
 	uint32_t t3_leave_to;		// the target chosen at that press: its ID, T3_LEAVE_GROUP for a talkgroup
 	uint32_t t3_ask_kept;		// the kept target when the radio last asked for a call (t3_kept), 0 none

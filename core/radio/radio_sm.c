@@ -4068,7 +4068,7 @@ static void t3_tune(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 // leaving a call for another target (its disconnect), nor the press that answers a ringing call
 static bool t3_ptt_talking(const radio_sm_t *sm)
 {
-	return (sm->ptt && !sm->t3_ptt_wait && (sm->t3_leave_ptt == 0 || sm->t3_leave_ptt == 4) &&
+	return (sm->ptt && !sm->t3_ptt_wait && (sm->t3_leave_ptt == T3L_NONE || sm->t3_leave_ptt == T3L_LEFT) &&
 		sm->view.state != RS_TX_DENIED && !(t3m.ax.answering && t3m.ax.state != T3_AX_IDLE)) ||
 	       sm->view.state == RS_TX;
 }
@@ -4187,6 +4187,12 @@ static bool t3_tap(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 
 #define T3_LEAVE_GROUP	0x80000000u	// t3_leave_to: the target is a talkgroup (IDs are 24 bits)
 
+// PTT leaving a call, back on the TSCC, or registering on the way to its request
+static bool t3_leave_on(const radio_sm_t *sm)
+{
+	return sm->t3_leave_ptt >= T3L_LEAVING && sm->t3_leave_ptt <= T3L_REG;
+}
+
 #if CONFIG_DMR_TRUNK_TX
 // The system's talk target, as the emergency module's channel target too
 static uint32_t t3_base_talk_id(bool *group)
@@ -4217,7 +4223,7 @@ static bool t3_reply_held(const radio_sm_t *sm)
 {
 	return sm->t3_ptt_wait || (t3m.ax.state != T3_AX_IDLE && t3m.ax.svc == T3_SVC_IND_VOICE &&
 				   t3m.ax.dst == (sm->t3_reply & ~T3_LEAVE_GROUP)) ||
-	       (sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3 && sm->t3_leave_to == sm->t3_reply);
+	       (t3_leave_on(sm) && sm->t3_leave_to == sm->t3_reply);
 }
 #endif
 
@@ -4272,7 +4278,7 @@ static bool t3_leave_dials(const radio_sm_t *sm);
 // Leaving a call to ask for another: with PTT held, or dialing a telephone number (that goes on with PTT let go)
 static bool t3_leaving(const radio_sm_t *sm)
 {
-	return (sm->ptt || t3_leave_dials(sm)) && sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3;
+	return (sm->ptt || t3_leave_dials(sm)) && t3_leave_on(sm);
 }
 
 static void t3_publish(radio_sm_t *sm)
@@ -4640,8 +4646,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_ptt_wait = false;
 	sm->t3_als_keyed = false;
 	sm->t3_als_quiet_ms = 0;
-	sm->t3_talking = false;
-	sm->t3_leave_ptt = 0;
+	sm->t3_leave_ptt = T3L_NONE;
 	sm->t3_ticks = dmr_call_ticks(NULL);
 	sm->t3_slot = 0;
 	sm->t3_hunt_ms = now_ms | 1u;	// hunting from now (the fallback's clock)
@@ -4742,7 +4747,7 @@ static void t3_leave(radio_sm_t *sm)
 #endif
 	sm->t3_both = false;
 	sm->t3_ptt_wait = false;
-	sm->t3_leave_ptt = 0;
+	sm->t3_leave_ptt = T3L_NONE;
 	if (sm->t3_polling) {
 		sm->t3_polling = false;
 		radio_t3v.poll_fails++;		// left before the answer
@@ -4938,7 +4943,7 @@ static void t3_request(radio_sm_t *sm, uint8_t cmd, uint32_t now_ms)
 	case RADIO_T3_CANCEL:
 		if (t3_leaving(sm)) {
 			// A number dialed on leaving a call: nothing more is asked. Still on the call, its disconnect goes first
-			sm->t3_leave_ptt = sm->t3_leave_ptt == 1 ? 5u : 4u;
+			sm->t3_leave_ptt = sm->t3_leave_ptt == T3L_LEAVING ? T3L_LEAVING_ONLY : T3L_LEFT;
 		} else if (t3m.ax.alerting || (sm->t3_ptt_wait && t3m.ax.state != T3_AX_IDLE)) {
 			sm->t3_ptt_wait = false;
 			t3_ms_cancel(&t3m, now_ms);
@@ -5114,7 +5119,7 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return false;
 	}
 #if CONFIG_DMR_TRUNK_TX
-	if (sm->t3_leave_ptt >= 1 && sm->t3_leave_ptt <= 3) {
+	if (t3_leave_on(sm)) {
 		sm->ptt = true;	// pressed again while leaving: the leave goes on, held
 		changed(sm);
 		return true;
@@ -5137,13 +5142,12 @@ static bool t3_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		t3_ms_end_call(&t3m, now_ms);
 		t3m.left_dst = left != 0 ? left : t3m.left_dst;	// its late-entry grants don't take the radio back meanwhile
 		sm->ptt = true;
-		sm->t3_leave_ptt = 1;
+		sm->t3_leave_ptt = T3L_LEAVING;
 		changed(sm);
 		return true;
 	}
 #endif
 	if (t3_ms_can_talk(&t3m)) {
-		sm->t3_talking = true;
 		return false;	// on the payload channel: the stack sends the voice
 	}
 #if CONFIG_DMR_TRUNK_TX
@@ -5223,9 +5227,8 @@ static void t3_ptt_up(radio_sm_t *sm, uint32_t now_ms)
 		}
 	}
 #endif
-	sm->t3_talking = false;
-	if ((sm->t3_leave_ptt == 2 || sm->t3_leave_ptt == 3) && !t3_leave_dials(sm)) {
-		sm->t3_leave_ptt = 4;	// released while leaving: nothing more is asked, the call left may come back
+	if ((sm->t3_leave_ptt == T3L_BACK || sm->t3_leave_ptt == T3L_REG) && !t3_leave_dials(sm)) {
+		sm->t3_leave_ptt = T3L_LEFT;	// released while leaving: nothing more is asked, the call left may come back
 	}
 	(void)now_ms;
 }
@@ -5523,28 +5526,28 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR_TRUNK_TX
 	t3_als_tick(sm, now_ms);
 	// Back on the TSCC with PTT held: ask for the chosen target, after its registration if needed (dmr-trunking.md 7.3)
-	bool leave = sm->t3_leave_ptt == 1 || sm->t3_leave_ptt == 5;
+	bool leave = sm->t3_leave_ptt == T3L_LEAVING || sm->t3_leave_ptt == T3L_LEAVING_ONLY;
 	if (leave && (t3m.state != T3_FOLLOW || (uint8_t)t3m.st.returns != sm->t3_leave_ret)) {
-		sm->t3_leave_ptt = sm->t3_leave_ptt == 1 ? 2u : 4u;
+		sm->t3_leave_ptt = sm->t3_leave_ptt == T3L_LEAVING ? T3L_BACK : T3L_LEFT;
 	} else if (leave && t3m.tx.count == 0) {
 		t3_ms_end_call(&t3m, now_ms);	// its disconnect dropped unsent (a move of the call retuned): again
 	}
-	if (sm->t3_leave_ptt == 2 || sm->t3_leave_ptt == 3) {
+	if (sm->t3_leave_ptt == T3L_BACK || sm->t3_leave_ptt == T3L_REG) {
 		bool reg = t3m.state == T3_CAMPED && t3m.reg == T3_REG_NEEDED;
 		bool idle = t3m.ax.state == T3_AX_IDLE;
 		if (!sm->ptt && !t3_leave_dials(sm)) {
-			sm->t3_leave_ptt = 4;
+			sm->t3_leave_ptt = T3L_LEFT;
 		} else if (reg && !idle && t3m.ax.svc == T3_SVC_REGISTER) {
-			sm->t3_leave_ptt = 3;
-		} else if (reg && idle && sm->t3_leave_ptt == 2 && t3_ms_register_now(&t3m, now_ms)) {
-			sm->t3_leave_ptt = 3;
-		} else if (reg && idle && sm->t3_leave_ptt == 3 && t3m.ax.result == T3_RES_DONE) {
-			sm->t3_leave_ptt = 2;	// registered, the talkgroups changed meanwhile: again with them
-		} else if (reg && idle && sm->t3_leave_ptt == 3) {
-			sm->t3_leave_ptt = 4;	// the registration failed: its reason, no second attempt at once
+			sm->t3_leave_ptt = T3L_REG;
+		} else if (reg && idle && sm->t3_leave_ptt == T3L_BACK && t3_ms_register_now(&t3m, now_ms)) {
+			sm->t3_leave_ptt = T3L_REG;
+		} else if (reg && idle && sm->t3_leave_ptt == T3L_REG && t3m.ax.result == T3_RES_DONE) {
+			sm->t3_leave_ptt = T3L_BACK;	// registered, the talkgroups changed meanwhile: again with them
+		} else if (reg && idle && sm->t3_leave_ptt == T3L_REG) {
+			sm->t3_leave_ptt = T3L_LEFT;	// the registration failed: its reason, no second attempt at once
 			t3_refuse(sm, t3_why_now(now_ms, t3m.ax.result, false), sm->ptt);
-		} else if (t3m.state == T3_FOLLOW || (idle && (!reg || sm->t3_leave_ptt == 3 || t3m.aloha_here))) {
-			sm->t3_leave_ptt = 4;
+		} else if (t3m.state == T3_FOLLOW || (idle && (!reg || sm->t3_leave_ptt == T3L_REG || t3m.aloha_here))) {
+			sm->t3_leave_ptt = T3L_LEFT;
 			// Not camped (the TSCC lost, another call followed): denied, with why
 			bool held = sm->ptt;
 			t3_ptt_request_to(sm, now_ms, sm->t3_leave_to & ~T3_LEAVE_GROUP, (sm->t3_leave_to & T3_LEAVE_GROUP) != 0,
@@ -5553,10 +5556,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		}
 	}
 	// No call came of it: the talkgroup call left, still wanted, may take the radio back (a call followed forgot it)
-	if (sm->t3_leave_ptt == 4 && t3m.state == T3_FOLLOW) {
-		sm->t3_leave_ptt = 0;
-	} else if (sm->t3_leave_ptt == 4 && !sm->t3_ptt_wait && t3m.ax.state == T3_AX_IDLE) {
-		sm->t3_leave_ptt = 0;
+	if (sm->t3_leave_ptt == T3L_LEFT && t3m.state == T3_FOLLOW) {
+		sm->t3_leave_ptt = T3L_NONE;
+	} else if (sm->t3_leave_ptt == T3L_LEFT && !sm->t3_ptt_wait && t3m.ax.state == T3_AX_IDLE) {
+		sm->t3_leave_ptt = T3L_NONE;
 		const t3_call_t *l = &t3m.cleared;
 		if (t3m.left_dst != 0 && t3m.left_dst == l->dst &&
 		    (l->ours || t3_ms_wants_group(&t3m, l->dst, l->emergency))) {
