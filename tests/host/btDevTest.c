@@ -353,6 +353,26 @@ static void test_at_mic_rights(void)
 	settle();
 }
 
+// A receive error between lines drops what follows until the line is quiet: a link line among it is asked for again,
+// so a device that left isn't kept
+static void test_at_skip_asks_links(void)
+{
+	hal_bt_peer_t p[4];
+	at_on();
+	feed("+CONN:112233445566,AG\r\n");
+	run(200);
+	CHECK(bt_dev_hal.peers(HAL_BT_LINKED, 0, p, 4) == 1u);
+	settle();
+	clear();
+	bt_dev_error();
+	feed("+DISC:112233445566,AG\r\n");
+	run(200);
+	CHECK(sent_text("AT+CONN?") >= 0);
+	feed("+CONN:000000000000,AG\r\nOK\r\n");
+	run(200);
+	CHECK(bt_dev_hal.peers(HAL_BT_LINKED, 0, p, 4) == 0u);
+}
+
 // The host stream: the chunk in the tunnel the last payload came in, CR LF after, the next after the module's answer
 static void test_at_stream(void)
 {
@@ -472,6 +492,7 @@ int main(void)
 	test_at_hello();
 	test_at_mic_answer();
 	test_at_mic_rights();
+	test_at_skip_asks_links();
 	test_at_aprs_text();
 	test_at_stream();
 	test_at_request_then_data();

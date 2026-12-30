@@ -134,6 +134,7 @@ static inline void bt_at_tunnel(bt_at_t *a, bt_t *b, const char *s, uint8_t in)
 		b->in = in;
 		a->tunnel_ch = ch >= 0 && ch <= 99 ? (uint8_t)ch : 0u;
 		b->data_le = in == BT_AT_IN_DATA;
+		b->host_le = b->host_le || (b->data_le && !bt_addr_zero(b->data_addr));
 	}
 	if (len > (int32_t)(in == BT_AT_IN_DATA ? BT_AT_DATA_MAX : BT_AT_PAYLOAD_MAX)) {
 		b->errors++;	// it arrives cut short, so its count runs into the lines after it
@@ -147,7 +148,7 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 {
 	uint8_t want = role[0] == '\0' ? 0xFFu : bt_kind_of_link(role);
 	uint8_t k = 0;
-	bool mic = false;
+	bool mic = false, classic = (want == 0xFFu || want == HAL_BT_KIND_OTHER) && b->off_n != 0u;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t kind = b->linked[i].kind;
 		bool gone = want == 0xFFu || kind == want ||
@@ -156,13 +157,14 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 			b->linked[k++] = b->linked[i];
 		}
 		mic = mic || (gone && kind == HAL_BT_KIND_MIC);
+		classic = classic || (gone && (kind >= HAL_BT_KIND_COUNT || !bt_kinds[kind].le));
 	}
 	uint8_t before = b->links;
 	if (k != before) {
 		b->links = k;
 		b->link_gen++;
 	}
-	if (want != HAL_BT_KIND_PTT) {
+	if (classic) {
 		b->mic_open = false;	// a classic link ended: the one that kept it may be gone, no other gets the opening
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_PTT) {
@@ -198,6 +200,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		if (memcmp(b->data_addr, a, 6) != 0) {
 			memcpy(b->data_addr, a, 6);
 			b->data_uses = 0;	// nothing until the core says
+			b->host_le = false;
 			b->link_gen++;
 		}
 		return;
@@ -246,6 +249,7 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 		b->data_link = false;	// the host left: the other links stay, its PTT and Monitor end
 		memset(b->data_addr, 0, 6);
 		b->data_uses = 0;
+		b->host_le = false;
 		b->mic_ptt = false;
 		b->monitor = false;
 		return;
@@ -259,14 +263,17 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	} else {
 		int i = bt_peer_find(b->linked, b->links, a);
 		mic = i >= 0 && b->linked[i].kind == HAL_BT_KIND_MIC;
-		if (i < 0 || b->linked[i].kind >= HAL_BT_KIND_COUNT || !bt_kinds[b->linked[i].kind].le) {
-			b->mic_open = false;	// a classic link (an unlisted one too) ended, as above
-		}
+		uint8_t off = b->off_n;
+		bool classic = i >= 0 && (b->linked[i].kind >= HAL_BT_KIND_COUNT || !bt_kinds[b->linked[i].kind].le);
 		if (i >= 0) {
 			b->links--;
 			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
 		} else {
 			bt_off_list_drop(b, a);
+			classic = off > BT_OFF_LIST_MAX || b->off_n != off;	// an unlisted classic link, or maybe one
+		}
+		if (classic) {
+			b->mic_open = false;	// a classic link ended, as above
 		}
 	}
 	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
@@ -340,6 +347,7 @@ static inline void bt_at_line(bt_at_t *a, bt_t *b, const char *s)
 		b->data_kind = HAL_BT_KIND_OTHER;
 		memset(b->data_addr, 0, 6);
 		b->data_uses = 0;
+		b->host_le = false;
 		b->send_wait = false;
 		b->scanning = false;
 		a->readies++;

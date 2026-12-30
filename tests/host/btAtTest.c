@@ -883,6 +883,13 @@ static void test_tunnel_owner(void)
 	CHECK(b.mic_open);
 	feed(&b, "+DISC:3C8DB2101B00,AG\r\n");
 	CHECK(!b.mic_open);
+	// ... nor with a query's answer that no link of a role is up, or an end for a link it never had
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.mic_open);
+	feed(&b, "+CONN:000000000000,HOST\r\n+DISC:998877665544,AG\r\n");
+	CHECK(b.mic_open);
 	// ... but not with the PTT button, a Low Energy link
 	test_init(&b);
 	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
@@ -902,6 +909,24 @@ static void test_tunnel_owner(void)
 	CHECK(!bt_ptt(&b));
 	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
 	CHECK(bt_ptt(&b));
+	// A classic device never borrows the named host's Computer link, before or after the host wrote in its own tunnel
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN=112233445566,SPP-1\r\n");
+	b.linked[0].kind = HAL_BT_KIND_PHONE;
+	bt_allow(&b, A, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	bt_allow(&b, X, HAL_BT_USE_PTT);
+	tunnel(&b, "x");
+	CHECK(bt_data_uses(&b) == HAL_BT_USE_PTT);
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
+	tunnel(&b, "x");
+	CHECK(bt_data_uses(&b) == HAL_BT_USE_PTT);
+	// A classic serial app named as the host keeps its rights in the classic tunnel while no other device may send there
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_HOST);
+	tunnel(&b, "x");
+	CHECK(bt_data_uses(&b) == HAL_BT_USE_HOST);
 }
 
 static void test_errors(void)
@@ -1482,6 +1507,12 @@ static void test_mic_is_not(void)
 	tunnel(&b, hello);
 	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
 	CHECK(b.links == 2 && b.linked[1].kind == HAL_BT_KIND_OTHER);
+	// with a Low Energy host up, the mic and the other device leave: the next device to link isn't the mic
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+DISC:112233445566,AG\r\n+CONN:AABBCCDDEEFF,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
 	// a device allowed nothing opens beside a paired one of no known kind
 	test_init(&b);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");

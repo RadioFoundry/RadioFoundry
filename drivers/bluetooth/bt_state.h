@@ -58,6 +58,7 @@ typedef struct {
 	bool send_wait : 1;		// a data send waits for the module's OK or ERR
 	bool mic_hello : 1;		// a speaker mic or an app asked whether a radio is there (+BT MIC): answered
 	bool data_le : 1;		// the last payload came in the Low Energy serial tunnel: data_addr's device sent it
+	bool host_le : 1;		// data_addr's device wrote in the Low Energy tunnel: classic payloads aren't its own
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_detents)
 	// Classic links that came with the list full, by address: while any is up, nothing says whose the hands-free
 	// button is. off_n past BT_OFF_LIST_MAX: more than it holds, until every classic link ends
@@ -112,9 +113,11 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 }
 
 // What the classic tunnel's sender may do, the speaker mic's too (its lines come only there). The tunnel names no device,
-// so nothing while a classic device allowed nothing is linked, as it may be that one's; else a linked speaker mic's or
-// the named device's, else that of a linked device that carries data, else that of the one classic device of no known
-// kind (a paired device the module linked again by itself names only a profile)
+// so nothing while a classic device allowed nothing is linked, as it may be that one's; else that of a linked device that
+// carries data, else that of the one classic device of no known kind (a paired device the module linked again by itself
+// names only a profile). The named host (,SPP) may be a classic serial app writing here too, until it writes in the Low
+// Energy tunnel (host_le): till then a payload gets its rights only as far as every linked device that may send one has
+// them, so no device borrows another's
 static inline uint8_t bt_classic_uses(const bt_t *b)
 {
 	if (b->off_n != 0u) {
@@ -126,25 +129,22 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 			return 0;
 		}
 	}
-	if (!bt_addr_zero(b->data_addr)) {
-		for (uint8_t i = 0; i < b->links; i++) {
-			if (b->linked[i].kind == HAL_BT_KIND_MIC) {
-				return b->linked[i].uses;	// a speaker mic's tunnel is classic: not the Low Energy host's
-			}
-		}
-		return b->data_uses;
-	}
-	uint8_t u = 0, other = 0, others = 0;
+	uint8_t u = 0, other = 0, others = 0, all = 0xFFu;
 	bool data = false;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
 		if (bt_kinds[k].data) {
 			u |= b->linked[i].uses;
+			all &= b->linked[i].uses;
 			data = true;
 		} else if (k == HAL_BT_KIND_OTHER && !bt_kinds[k].le) {
 			other = b->linked[i].uses;
+			all &= other;
 			others++;
 		}
+	}
+	if (!bt_addr_zero(b->data_addr) && !b->host_le) {
+		return (uint8_t)(b->data_uses & all);
 	}
 	return data ? u : (others == 1u ? other : 0u);
 }
@@ -422,7 +422,7 @@ static inline void bt_mic_is(bt_t *b)
 // over: the next device to link, or one that stays, is not the mic for it
 static inline void bt_mic_left(bt_t *b, bool gone_mic)
 {
-	bool classic = b->off_n != 0u || !bt_addr_zero(b->data_addr);
+	bool classic = b->off_n != 0u;	// a Low Energy host (data_addr) has no entry and is never the mic
 	for (uint8_t i = 0; i < b->links; i++) {
 		classic = classic || b->linked[i].kind != HAL_BT_KIND_PTT;
 	}
