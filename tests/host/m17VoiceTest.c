@@ -997,20 +997,21 @@ static void test_tx_queue(void *scratch, void *state, void *queues)
 	CHECK(m17VoiceTxStart(&encoder) && starts == 1, "TX did not start PCM");
 	CHECK(encoder_inits == 0 && encodes == 0, "radio task ran the encoder");
 	expect_underfill();
-	tx_block(100);
+	key_up(100);	// 1-3, held silent
 	expect_underfill();
-	for (int i = 0; i < 4; i++)
-		tx_block(100);
-	CHECK(encoder_inits == 1 && encodes == 5, "encoder missed a block or reinitialized mid-call");
-	expect_pair(1, 2);
-	expect_pair(3, 4);
+	for (int i = 0; i < 6; i++)
+		tx_block(100);	// 4-9: the queue fills at 8, 9 is dropped
+	CHECK(encoder_inits == 1 && encodes == 9, "encoder missed a block or reinitialized mid-call");
+	expect_pair(3, 4);	// the silent pair 1, 2 gave way
+	expect_pair(5, 6);
+	expect_pair(7, 8);
 	expect_underfill();
 	tx_block(100);
 	tx_block(100);
-	expect_pair(6, 7);
+	expect_pair(10, 11);
 	session_counts(&counts);
 	// The two underfills before the first pair are the priming (review 111 finding 8): one underrun, after it
-	CHECK(counts.tx_encoded == 7 && counts.tx_dropped == 1 && counts.tx_underruns == 1,
+	CHECK(counts.tx_encoded == 11 && counts.tx_dropped == 1 && counts.tx_underruns == 1,
 	      "TX counters encoded=%u dropped=%u underfills=%u", counts.tx_encoded, counts.tx_dropped,
 	      counts.tx_underruns);
 	m17VoiceTxStop();
@@ -1043,6 +1044,7 @@ static void test_tx_transitions(void *scratch, void *state, void *queues)
 	m17VoiceBenchLeave();
 	tx_block(100);
 	expect_underfill();
+	key_up(100);
 	tx_block(100);
 	expect_pair(1, 2);
 	CHECK(encoder_inits == before + 1, "rekey did not reset encoder history");
@@ -1055,6 +1057,7 @@ static void test_tx_transitions(void *scratch, void *state, void *queues)
 	CHECK(m17VoiceTxStart(&encoder), "TX could not restart after retune");
 	expect_underfill();
 	tx_block(100);
+	key_up(100);
 	tx_block(100);
 	expect_pair(1, 2);
 	m17VoiceTxStop();
@@ -1294,10 +1297,16 @@ static void test_tx_priming(void *scratch, void *state, void *queues)
 	expect_underfill();	// prime: no block yet
 	tx_block(100);
 	expect_underfill();	// one codec frame, no pair yet
+	tx_block(100);
+	tx_block(100);
+	expect_underfill();	// three: not yet the lead
 	session_counts(&c);
 	CHECK(c.tx_underruns == 0, "the priming counted %u underruns", (unsigned)c.tx_underruns);
-	tx_block(100);
+	key_up(100);		// 4-6, not queued
+	tx_block(100);		// 7
 	expect_pair(1, 2);
+	tx_block(100);
+	expect_pair(3, 7);
 	expect_underfill();
 	session_counts(&c);
 	CHECK(c.tx_underruns == 1, "an underfill after the first pair counted %u", (unsigned)c.tx_underruns);
@@ -1335,9 +1344,9 @@ static void test_tx_release(void *scratch, void *state, void *queues)
 	CHECK(m17VoiceTxStart(&encoder) && m17_engine_tx_start(&e, 0, NULL, 0), "TX could not start");
 	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == sizeof buf, "preamble and link setup");
 	key_up(1000);					// blocks 1-3 (held silent: frames still flow)
+	tx_block(1000);					// 4: the lead is in
 	next_stream(&e, &fn, &a, &b);
 	CHECK(fn == 0 && a == 1 && b == 2, "frame 0: %04x %u/%u", fn, a, b);
-	tx_block(1000);					// 4
 	tx_block(1000);					// 5: 3, 4, 5 queued
 	m17VoiceTxRelease();
 	m17_engine_tx_stop(&e);
@@ -1364,21 +1373,23 @@ static void test_tx_release(void *scratch, void *state, void *queues)
 	CHECK(m17VoiceTxStart(&encoder) && m17_engine_tx_start(&e, 0, NULL, 0), "TX could not restart");
 	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == sizeof buf, "preamble and link setup");
 	key_up(1000);					// 1-3
-	tx_block(1000);					// 4: the queue is full
+	for (int i = 0; i < 5; i++)
+		tx_block(1000);				// 4-8: the queue is full
 	m17VoiceTxRelease();
 	m17_engine_tx_stop(&e);
 	tx_block(1000);					// full: waits
-	next_stream(&e, &fn, &a, &b);
-	CHECK(fn == 0 && a == 1 && b == 2, "first after release: %04x %u/%u", fn, a, b);
-	tx_block(1000);					// the flush, 5
-	tx_block(1000);					// the pad, 6
+	next_stream(&e, &fn, &a, &b);			// the silent pair 1, 2 gives way
+	CHECK(fn == 0 && a == 3 && b == 4, "first after release: %04x %u/%u", fn, a, b);
+	tx_block(1000);					// the flush, 9
+	tx_block(1000);					// the pad, 10
 	tx_block(1000);					// drained: nothing more
-	next_stream(&e, &fn, &a, &b);
-	CHECK(fn == 1 && a == 3 && b == 4, "second after release: %04x %u/%u", fn, a, b);
-	next_stream(&e, &fn, &a, &b);
-	CHECK(fn == 0x8002 && a == 5 && b == 6, "the flush and the pad: %04x %u/%u", fn, a, b);
+	for (int i = 1; i < 4; i++) {
+		next_stream(&e, &fn, &a, &b);
+		CHECK(fn == (i == 3 ? 0x8000 | i : i) && a == 3 + 2 * i && b == 4 + 2 * i,
+		      "after release, frame %d: %04x %u/%u", i, fn, a, b);
+	}
 	session_counts(&c);
-	CHECK(c.tx_encoded == 6 && c.tx_dropped == 0, "encoded %u dropped %u", (unsigned)c.tx_encoded,
+	CHECK(c.tx_encoded == 10 && c.tx_dropped == 0, "encoded %u dropped %u", (unsigned)c.tx_encoded,
 	      (unsigned)c.tx_dropped);
 	m17VoiceEnd();
 
@@ -1397,8 +1408,306 @@ static void test_tx_release(void *scratch, void *state, void *queues)
 	// A key-up before that transmission's end starts afresh
 	CHECK(m17VoiceTxStart(&encoder), "a key-up after a release did not start");
 	tx_block(1000);
+	key_up(1000);
 	tx_block(1000);
 	expect_pair(1, 2);
+	m17VoiceEnd();
+}
+
+// One over against the clock, in ms from keying. The audio task takes a mic block every 20 ms, from pre ms before
+// keying; the engine pulls a pair at first, then 30, 30 and 60 ms apart (a 192-symbol frame in 144-symbol chunks,
+// from any point of that cycle) or every 40 ms (the soft modem), each pull up to jitter ms late
+typedef struct {
+	int pre, phase, first, cycle, jitter;	// cycle: 0-2 the chunk cycle's starting point, 3 the soft modem
+	int stall_at, stall_ms;			// no pull for stall_ms from stall_at, then the owed pulls at once
+} over_t;
+
+typedef struct {
+	int blocks, first_live;			// mic blocks taken, and the first that was the mic
+	int sent_live;				// the newest block sent
+	int gaps;				// live blocks left out of what was sent
+	int silent;				// pulls that got nothing, after the first pair
+	int delay_max;				// ms from a live block to the pull that sent it
+	long delay_sum, delay_n;		// ... and of those taken after the first second
+} over_res_t;
+
+static over_res_t run_over(void *scratch, void *state, void *queues, const over_t *o)
+{
+	static const int cycle[4][3] = { { 30, 30, 60 }, { 30, 60, 30 }, { 60, 30, 30 }, { 40, 40, 40 } };
+	int at[256] = { 0 };
+	over_res_t r = { 0 };
+	bool keyed = false, sent = false;
+	int held = 0, pulls = 0, due = o->first, pull_at = o->first;
+	uint32_t seed = (uint32_t)(o->first * 7 + o->pre * 3 + o->phase + 1);
+
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+	for (int t = -o->pre; t < 1500; t++) {
+		if (t >= 0 && !keyed) {
+			m17VoiceTxKeyed();
+			keyed = true;
+		}
+		if ((t + o->pre) % 20 == o->phase) {
+			at[++r.blocks] = t;
+			tx_block(1000);
+			if (keyed && held < (int)MICLIMIT_KEYUP_BLOCKS)
+				held++;
+			else if (keyed && r.first_live == 0)
+				r.first_live = r.blocks;
+		}
+		while (t >= pull_at) {
+			uint8_t bits[2][8];
+
+			if (hk->tx_voice(bits, NULL)) {
+				for (int k = 0; k < 2; k++) {
+					int n = bits[k][0];
+
+					if (r.first_live == 0 || n < r.first_live)
+						continue;
+					r.gaps += r.sent_live == 0 ? n - r.first_live : n - r.sent_live - 1;
+					r.sent_live = n;
+					r.delay_max = t - at[n] > r.delay_max ? t - at[n] : r.delay_max;
+					if (at[n] > 1000) {
+						r.delay_sum += t - at[n];
+						r.delay_n++;
+					}
+				}
+				sent = true;
+			} else if (sent) {
+				r.silent++;
+			}
+			due += cycle[o->cycle][pulls++ % 3];
+			seed = seed * 1103515245u + 12345u;
+			pull_at = due + (o->jitter != 0 ? (int)((seed >> 16) % (unsigned)(o->jitter + 1)) : 0);
+			if (o->stall_ms != 0 && pull_at >= o->stall_at && pull_at < o->stall_at + o->stall_ms)
+				pull_at = o->stall_at + o->stall_ms;
+		}
+	}
+	return r;
+}
+
+static over_res_t check_over(void *scratch, void *state, void *queues, const over_t *o, const char *what)
+{
+	over_res_t r = run_over(scratch, state, queues, o);
+	m17_voice_counts_t c;
+
+	session_counts(&c);
+	// The newest live block sent is at most the queue behind the newest taken, so nothing stopped going out
+	bool ok = r.gaps == 0 && r.silent == 0 && c.tx_dropped == 0 && c.tx_underruns == 0 &&
+		  r.blocks - r.sent_live <= 8;
+	CHECK(ok, "%s: pre %d phase %d first %d cycle %d jitter %d stall %d: %d live lost, %d silent, dropped %u, underruns %u, "
+	      "sent to %d of %d", what, o->pre, o->phase, o->first, o->cycle, o->jitter, o->stall_ms, r.gaps, r.silent,
+	      (unsigned)c.tx_dropped, (unsigned)c.tx_underruns, r.sent_live, r.blocks);
+	m17VoiceEnd();
+	return r;
+}
+
+// The report that found the fault (2026-12-30): one block before keying, the three held ones and two live ones before
+// the first pull. The live blocks (5 and 6) go out
+static void test_tx_keyup_live(void *scratch, void *state, void *queues)
+{
+	bool got[16] = { false };
+	uint8_t bits[2][8];
+
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+	tx_block(100);
+	key_up(100);
+	tx_block(100);	// 5
+	tx_block(100);	// 6
+	for (int p = 0; p < 4; p++) {
+		if (hk->tx_voice(bits, NULL))
+			for (int k = 0; k < 2; k++)
+				got[bits[k][0] & 15] = true;
+		tx_block(100);
+		tx_block(100);
+	}
+	CHECK(got[5] && got[6], "the first live blocks were not sent: 5 %d, 6 %d", got[5], got[6]);
+	m17VoiceEnd();
+}
+
+// Any first pull from 0 to 150 ms after keying, on both pull patterns: no live block lost and, once a first pair has
+// gone out, no silent stream frame
+static void test_tx_keyup_pulls(void *scratch, void *state, void *queues)
+{
+	static const int pre[] = { 0, 20, 40, 100, 300 }, phase[] = { 0, 7, 13, 19 };
+	int delay = 0;
+	long sum = 0, n = 0;	// a pull that needed no wait: the delay after the first second
+
+	for (int first = 0; first <= 150; first += 5)
+		for (unsigned i = 0; i < sizeof pre / sizeof pre[0]; i++)
+			for (unsigned j = 0; j < sizeof phase / sizeof phase[0]; j++)
+				for (int cy = 0; cy < 4; cy++)
+					for (int jitter = 0; jitter <= 15; jitter += 5) {
+						over_t o = { pre[i], phase[j], first, cy, jitter, 0, 0 };
+						over_res_t r = check_over(scratch, state, queues, &o, "key-up");
+
+						delay = r.delay_max > delay ? r.delay_max : delay;
+						if (first >= 75 && first <= 120) {
+							sum += r.delay_sum;
+							n += r.delay_n;
+						}
+					}
+	// The first live block waits for the first pull (150 ms less its own 60), and the queue it left drains no later
+	CHECK(delay <= 145, "a live block waited %d ms", delay);
+	// As long as with the four-block queue, which got there by dropping speech: 42 to 55 ms
+	CHECK(n > 0 && sum / n <= 58, "a live block waited %ld ms on average", n > 0 ? sum / n : 0);
+}
+
+// Late in an over the modem task is held up, up to 80 ms past its pull, and then takes what it owes: nothing is dropped
+static void test_tx_late_jitter(void *scratch, void *state, void *queues)
+{
+	for (int cy = 0; cy < 4; cy++)
+		for (int first = 75; first <= 120; first += 15)
+			for (int stall = 20; stall <= 80; stall += 20) {
+				over_t o = { 40, 7, first, cy, 8, 800, stall };
+
+				check_over(scratch, state, queues, &o, "stall");
+			}
+}
+
+// The first pair waits for four queued blocks, or three with speech among them. Silent pairs leave the tail while three
+// stay, or four after a pull that had to wait. The held silence beyond three blocks is not queued and is no drop, and a
+// PTT release sends what there is
+static void test_tx_lead(void *scratch, void *state, void *queues)
+{
+	m17_voice_counts_t c;
+
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+	for (int i = 0; i < 12; i++)
+		tx_block(100);	// 1-12, all held: 1-3 queued
+	expect_underfill();	// three, all silent
+	tx_block(100);
+	expect_underfill();
+	session_counts(&c);
+	CHECK(c.tx_encoded == 13 && c.tx_dropped == 0 && c.tx_underruns == 0, "held: encoded %u dropped %u underruns %u",
+	      (unsigned)c.tx_encoded, (unsigned)c.tx_dropped, (unsigned)c.tx_underruns);
+	key_up(100);		// 14-16, not queued
+	tx_block(100);		// 17, live: four queued
+	expect_pair(1, 2);
+	m17VoiceEnd();
+
+	// Three queued, one of them live: they go without waiting
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not restart");
+	tx_block(100);
+	tx_block(100);		// 1, 2 held
+	m17VoiceTxKeyed();
+	for (int i = 0; i < 3; i++)
+		tx_block(100);	// 3 held and queued, 4 and 5 held and not
+	expect_underfill();	// three, all silent
+	m17VoiceEnd();
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not restart");
+	m17VoiceTxKeyed();
+	tx_block(100);
+	tx_block(100);		// 1, 2 held and queued
+	tx_block(100);		// 3 the same
+	tx_block(100);		// 4 live
+	tx_block(100);		// 5 live: 1, 2, 3, 4, 5
+	expect_pair(3, 4);	// the first pull: three stay behind the skip
+	m17VoiceEnd();
+
+	// The same five after a pull that waited: skipping would leave three, so the held pair goes out
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not restart");
+	m17VoiceTxKeyed();
+	tx_block(100);
+	expect_underfill();
+	for (int i = 0; i < 4; i++)
+		tx_block(100);	// 2-5
+	expect_pair(1, 2);
+	m17VoiceEnd();
+
+	// After the wait, four stay: six queued skip one pair
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not restart");
+	tx_block(100);
+	expect_underfill();
+	key_up(100);		// 2, 3 queued, 4 not
+	for (int i = 0; i < 3; i++)
+		tx_block(100);	// 5-7
+	expect_pair(3, 5);
+	m17VoiceEnd();
+
+	// Released with two queued: they go, and the release block's flush after them
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not restart");
+	tx_block(100);
+	tx_block(100);
+	expect_underfill();
+	m17VoiceTxRelease();
+	expect_pair(1, 2);
+	m17VoiceEnd();
+}
+
+// A release with the queue at its fullest: all of it, the flush and the pad go out, the end bit on the last pair
+static void test_tx_release_full(void *scratch, void *state, void *queues)
+{
+	static const uint8_t silence_frame[8] = { 0x00, 0x00, 0x09, 0x43, 0x9c, 0xe4, 0x21, 0x08 };
+	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own = 1, .dst = 2 };
+	m17_engine_t e;
+	m17_voice_counts_t c;
+	uint8_t buf[2 * (M17_FRAME_SYMS / 4)], a, b;
+	uint16_t fn;
+
+	// odd: the release finds the queue full, or one short and the flush fills it
+	for (int odd = 0; odd < 2; odd++) {
+		begin_at(scratch, state, queues);
+		m17_engine_init(&e, &cfg, hk, NULL);
+		CHECK(m17VoiceTxStart(&encoder) && m17_engine_tx_start(&e, 0, NULL, 0), "TX could not start");
+		CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == sizeof buf, "preamble and link setup");
+		key_up(1000);			// 1-3
+		tx_block(1000);			// 4
+		next_stream(&e, &fn, &a, &b);
+		CHECK(a == 1 && b == 2, "odd %d: first pair %u/%u", odd, a, b);
+		for (int i = 0; i < 6 - odd; i++)
+			tx_block(1000);		// to 10, or to 9: the modem task is held up
+		m17VoiceTxRelease();
+		m17_engine_tx_stop(&e);
+		int frames = 0, next = 3;
+
+		do {
+			tx_block(1000);		// the release blocks, as the queue has room
+			next_stream(&e, &fn, &a, &b);
+			CHECK(a == next && b == next + 1, "odd %d frame %d: blocks %u/%u", odd, frames, a, b);
+			next += 2;
+			frames++;
+		} while ((fn & 0x8000u) == 0 && frames < 12);
+		// Full: 4 pairs, then the flush and the pad. One short: the flush fills the queue, and no pad. Either way within
+		// the engine's limit
+		CHECK(frames == 5 - odd && (fn & 0x8000u) != 0 && frames - 1 <= M17_TX_DRAIN_FRAMES,
+		      "odd %d: %d frames to the end bit", odd, frames);
+		session_counts(&c);
+		CHECK(c.tx_dropped == 0, "odd %d: dropped %u", odd, (unsigned)c.tx_dropped);
+		m17VoiceEnd();
+	}
+}
+
+// A long over with a backlog at the tail: the block numbers wrap, and every block still goes out, in order
+static void test_tx_long_over(void *scratch, void *state, void *queues)
+{
+	uint8_t bits[2][8];
+	uint8_t next = 3;
+	int bad = 0;
+
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
+	key_up(100);		// 1-3 queued
+	tx_block(100);		// 4
+	tx_block(100);		// 5
+	tx_block(100);		// 6: the first pull skips 1 and 2
+	tx_block(100);		// 7
+	tx_block(100);		// 8
+	for (int i = 0; i < 400; i++) {
+		if (!hk->tx_voice(bits, NULL) || bits[0][0] != next || bits[1][0] != (uint8_t)(next + 1))
+			bad++;
+		next = (uint8_t)(next + 2);
+		tx_block(100);
+		tx_block(100);
+	}
+	CHECK(bad == 0, "%d of 400 pairs were not the next two blocks", bad);
 	m17VoiceEnd();
 }
 
@@ -1627,7 +1936,7 @@ int main(void)
 {
 	static uint64_t scratch[8];
 	static uint64_t state[8];
-	static uint64_t queues[32];
+	static uint64_t queues[(sizeof(m17_voice_queue_t) + 7) / 8];
 	static uint64_t region[40];
 	void *lent_q = (uint8_t *)region + 16;
 
@@ -1663,6 +1972,12 @@ int main(void)
 	test_tx_mic_level(scratch, state, queues);
 	test_tx_priming(scratch, state, queues);
 	test_tx_release(scratch, state, queues);
+	test_tx_release_full(scratch, state, queues);
+	test_tx_keyup_live(scratch, state, queues);
+	test_tx_lead(scratch, state, queues);
+	test_tx_late_jitter(scratch, state, queues);
+	test_tx_keyup_pulls(scratch, state, queues);
+	test_tx_long_over(scratch, state, queues);
 #else
 	CHECK(hk->tx_voice == NULL && !m17VoiceTxStart(state), "decoder-only voice exposed an encoder");
 #endif

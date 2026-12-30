@@ -294,7 +294,7 @@ int main(void)
 {
 	static uint64_t scratch[8];
 	static uint64_t state[8];
-	static uint64_t queues[32];
+	static uint64_t queues[(sizeof(m17_voice_queue_t) + 7) / 8];
 
 	m17VoiceInit(&audio);
 	beep_init(&audio);

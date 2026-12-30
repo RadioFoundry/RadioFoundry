@@ -29,6 +29,7 @@ _Static_assert(AUDIO_BLOCK_SAMPLES == C2FX_FRAME_LEN, "one PCM block is one code
 #define STORE(x, v)	__atomic_store_n(&(x), (v), __ATOMIC_RELEASE)
 #define MASK		(M17_VOICE_QUEUE - 1)
 #define TX_MASK		(M17_VOICE_TX_QUEUE - 1)
+_Static_assert((M17_VOICE_TX_QUEUE & TX_MASK) == 0, "the transmit queue is a power of two");
 
 enum { CODEC_FREE = 0, CODEC_VOICE = 1, CODEC_BENCH = 2 };
 
@@ -77,9 +78,16 @@ static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// m17VoiceSetSpkGainQ8
 static c2fx_enc_t *tx_enc;	// published by the radio task after resetting the idle TX queue
 static uint8_t tx_head, tx_tail;	// audio producer, modem-task consumer (the engine's tx_voice)
 static bool cb_tx_ready;		// reset with the PCM stream stopped
-// The first pair is queued: until then an unfilled pair is the priming (the first stream frames are built at key-up,
-// before any mic block), not an underrun
+// The consumer has taken its first pair: until then an unfilled pair is the priming (the first stream frames are built
+// at key-up, before the queue has M17_VOICE_TX_LEAD blocks), not an underrun
 static bool tx_paired;
+// The held blocks lead the queue. The producer publishes where they end (the index after the newest one queued); the
+// consumer skips them by pairs (tx_voice) and notes when its tail has passed them, before the indices wrap
+static uint8_t tx_held_end;
+static bool tx_held_passed;
+// The consumer has had a queued block and not yet enough to start: that pull came early, and the pulls after it can
+// fall anywhere against the blocks, so one more block stays queued
+static bool tx_waited;
 // PTT release (m17VoiceTxRelease, radio task): the callback stops taking the mic, flushes the encoder's delayed block
 // with one zero block and pads the queue to whole pairs with another, then sets tx_drained. The engine sends what is
 // queued before the end of transmission
@@ -367,15 +375,39 @@ static bool tx_voice(uint8_t c2[2][8], void *ctx)
 		return false;
 	// Drained before the head is read: once the flush is in, the head is final and an unfilled pair is the end
 	bool drained = LOAD(tx_drained);
+	uint8_t n = (uint8_t)(LOAD(tx_head) - t);
+	uint8_t held = 0;	// held silent blocks at the tail
 
-	if ((uint8_t)(LOAD(tx_head) - t) < 2) {
-		if (LOAD(tx_paired) && !drained)
+	if (!tx_held_passed) {
+		// Past them, the difference wraps to more than the queue holds
+		held = (uint8_t)(LOAD(tx_held_end) - t);
+		if (held > M17_VOICE_TX_QUEUE) {
+			tx_held_passed = true;
+			held = 0;
+		} else {
+			// Silent pairs give way to speech, by pairs to keep the queue's parity, while this many stay queued
+			uint8_t keep = tx_waited ? M17_VOICE_TX_LEAD : M17_VOICE_TX_LEAD - 1;
+
+			for (; held >= 2 && n >= keep + 2; held -= 2, n -= 2)
+				t += 2;
+			STORE(tx_tail, t);
+		}
+	}
+	// The first pair waits for enough behind it to last to the next blocks. A release sends what there is
+	bool ready = tx_paired || LOAD(tx_release) || n >= M17_VOICE_TX_LEAD ||
+		     (n == M17_VOICE_TX_LEAD - 1 && n > held);
+
+	if (n < 2 || !ready) {
+		if (!tx_paired && n > 0)
+			tx_waited = true;
+		if (tx_paired && !drained)
 			count_add(&q->tx_underruns);
 		return false;
 	}
 	memcpy(c2[0], q->tx[t & TX_MASK], C2FX_BITS_BYTES);
 	memcpy(c2[1], q->tx[(t + 1u) & TX_MASK], C2FX_BITS_BYTES);
 	STORE(tx_tail, (uint8_t)(t + 2));
+	tx_paired = true;
 	return true;
 }
 
@@ -488,8 +520,6 @@ static void mic_reset_stats(void)
 static void queued_one(uint8_t h)
 {
 	STORE(tx_head, (uint8_t)(h + 1));
-	if (((uint8_t)(h + 1) & 1u) == 0)
-		STORE(tx_paired, true);
 }
 
 // After PTT release: no more mic. One zero block brings out the encoder's delayed frame (c2fx.h), and one more makes
@@ -583,12 +613,20 @@ static void tx_block(m17_voice_queue_t *q, c2fx_enc_t *enc, const int16_t *mic, 
 			silence(spk);
 		}
 		// Even a discarded frame advances the encoder's lookahead.
-		c2fx_encode(enc, spk, full ? discarded : q->tx[h & TX_MASK], scratch);
+		// Held silence past M17_VOICE_TX_HELD would take the room of speech: left out, and no drop
+		bool spare = !cb_mic_live && (uint8_t)(h - LOAD(tx_tail)) >= M17_VOICE_TX_HELD;
+
+		c2fx_encode(enc, spk, full || spare ? discarded : q->tx[h & TX_MASK], scratch);
 		count_add(&q->tx_encoded);
-		if (full)
+		if (spare) {
+			// nothing to queue
+		} else if (full) {
 			count_add(&q->tx_dropped);
-		else
+		} else {
+			if (!cb_mic_live)
+				STORE(tx_held_end, (uint8_t)(h + 1));
 			queued_one(h);
+		}
 	}
 	silence(spk);
 }
@@ -975,7 +1013,10 @@ bool m17VoiceTxStart(void *encoder)
 	tx_head = tx_tail = 0;
 	cb_tx_ready = false;
 	cb_flushed = false;
-	STORE(tx_paired, false);
+	tx_paired = false;
+	tx_held_end = 0;
+	tx_held_passed = false;
+	tx_waited = false;
 	STORE(tx_release, false);
 	STORE(tx_drained, false);
 	STORE(tx_keyed, false);

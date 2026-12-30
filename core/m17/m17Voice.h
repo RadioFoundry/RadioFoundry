@@ -39,7 +39,13 @@
 #define M17_VOICE_PRIME		4	// queued before playback: two stream frames
 #define M17_VOICE_LEAD		1	// silent block after that
 #define M17_VOICE_ERR_MAX	12	// Viterbi corrections at or under this are decoded
-#define M17_VOICE_TX_QUEUE	4	// codec frames (2 stream frames)
+// Transmit (docs/spec/m17.md 9.3). The queue, in codec frames, power of two: the held silence, the live speech of a
+// first pull as late as 150 ms after keying (5 blocks), and room for a late modem task
+#define M17_VOICE_TX_QUEUE	8
+#define M17_VOICE_TX_HELD	3	// held silent blocks queued at most: the rest are encoded and discarded
+// Pulls come up to 60 ms apart (three blocks). The first pair goes once this many blocks are queued, or one fewer with
+// the mic's speech among them
+#define M17_VOICE_TX_LEAD	4
 // A decode can take most of the CPU, and only the idle task feeds the hang check (app/watchdog.h). Once the idle task
 // has been out this long, received voice is silence instead of decodes until it has run (m17VoiceSetIdleOut): a third
 // of the hang check's shortest limit (3 s), so the tasks that waited for the CPU have the rest to finish in

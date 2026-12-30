@@ -76,8 +76,8 @@ typedef struct {
 } m17_csma_t;
 
 // Stream frames a stopped voice transmission may still send while tx_voice_more says speech is coming: the queue's
-// two pairs and the encoder's flush, with room for a late block (160 ms)
-#define M17_TX_DRAIN_FRAMES	4
+// four pairs and the encoder's flush, with room for a late block (240 ms)
+#define M17_TX_DRAIN_FRAMES	6
 
 typedef struct {
 	m17_engine_cfg_t cfg;
