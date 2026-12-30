@@ -35,5 +35,9 @@ BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
+
+
+# The HR_C7000 engine implements the hotspot MS outbound path (drivers/modem/hrc7000/hrc7000_dmr.c)
+MCU_DEFS += -DHOTSPOT_MS_HW=1
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y

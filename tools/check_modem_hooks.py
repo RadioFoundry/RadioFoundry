@@ -41,6 +41,8 @@ _BURST_MODEM = {
 _NO_LISTEN = ("receiving between our own bursts isn't written: no single frequency repeater (BOARD_NOT_WRITTEN SFR), "
               "and an over goes on when its repeater drops")
 _NO_SPLIT_DUPLEX = "the base station outbound isn't written (BOARD_NOT_WRITTEN HOTSPOT_SPLIT)"
+_NO_MS = ("the SCT baseband has no two-slot MS outbound path; SET_CONFIG refuses hotspot MS mode "
+          "(mmdvm-protocol.md 3.6.1)")
 
 # {the table's name: {hook: why the driver leaves it out}}
 MISSING = {
@@ -53,6 +55,8 @@ MISSING = {
         "bs_key": _NO_SPLIT_DUPLEX, "bs_queue": _NO_SPLIT_DUPLEX, "bs_space": _NO_SPLIT_DUPLEX,
         "bs_pending": _NO_SPLIT_DUPLEX, "bs_stop": _NO_SPLIT_DUPLEX, "bs_keyed": _NO_SPLIT_DUPLEX,
         "bs_queue_at": _NO_SPLIT_DUPLEX, "bs_restart": _NO_SPLIT_DUPLEX, "bs_slew": _NO_SPLIT_DUPLEX,
+        "ms_begin": _NO_MS, "ms_queue": _NO_MS, "ms_space": _NO_MS,
+        "ms_end": _NO_MS, "ms_abort": _NO_MS, "ms_keyed": _NO_MS,
     },
 }
 
