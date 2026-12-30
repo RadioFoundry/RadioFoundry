@@ -1213,6 +1213,9 @@ static const flow_t flows[] = {
 	{ "S Bluetooth question: Computer link", "bt:ask-unnamed wait:1500", "down ok", "toast=Paired screen=home", 2, false },
 	{ "S Bluetooth question moved on: OK answers nothing", "bt:ask-unnamed wait:1500", "down bt:ask-next ok wait:1500",
 	  "screen=bluetooth-ask shows=Headset_2", 2, false },
+	// The rows stay as shown: data coming back while it asks adds no Computer link row under the cursor
+	{ "S Bluetooth question rows stay as shown", "bt:ask-unnamed bt:data-off wait:1500", "bt:data-on down ok wait:500",
+	  "screen=home hides=Paired", 2, false },
 	{ "S Bluetooth question moved on: Back refuses nothing", "bt:ask-unnamed wait:1500", "bt:ask-next back wait:1500",
 	  "screen=bluetooth-ask shows=Headset_2", 1, false },
 #endif

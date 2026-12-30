@@ -156,7 +156,7 @@ Rows for something the radio's Bluetooth module can't do are dimmed and show **N
 A device you search for or connect gets the usual choices for its kind: a headset gets audio and PTT, a phone gets PTT
 only. A device that connects without a search first shows **Bluetooth Pairing**: choose **Pair** to keep the device, or
 **Don't pair** (or Back) to turn the device away. For a phone or computer, choose **Computer link** instead to also let
-an app control the radio. Until you answer, the device can't key the radio or use its audio.
+an app control the radio. That turns the **Computer link** row on, so every device you allowed it gets it again. Until you answer, the device can't key the radio or use its audio.
 A device turned away gets nothing until the next search or restart. The radio disconnects the device unless that
 would also disconnect another device, since the module ends every classic connection together. **Forget** works the
 same way: the device leaves the list and can't key the radio or use its audio at once, but stays connected while

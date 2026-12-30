@@ -179,7 +179,8 @@ A menu offers only what the kind can do; an unknown kind offers PTT and keys and
 The rows are Pair and Don't pair. For a kind that can carry the Computer link (phone, computer, unknown), on a module
 that carries data, they are Pair, Computer link and Don't pair: the cursor starts on Pair, so a habitual OK never gives
 a device the host link. Computer link adds that choice to the kind's defaults and turns on the radio's Computer link
-setting. Pair puts the device on the list with its kind's defaults. The answer applies to the link the device has: it needs no reconnect. Don't pair or Back refuses it. A device that leaves before
+setting, which gives the link back to every paired device allowed it, as turning the row on does. The rows are fixed
+when the question opens: a module that gains or loses data while it shows moves no answer under the cursor. Pair puts the device on the list with its kind's defaults. The answer applies to the link the device has: it needs no reconnect. Don't pair or Back refuses it. A device that leaves before
 the answer ends the question. The core goes through the linked devices again only when the links change (a new
 link, one that ends, a data link's kind learned from the payloads), after an answer, a search, a Connect or a
 Forget: the paired list is read from the codeplug area then, not every second.

@@ -582,7 +582,9 @@ static bool ask_host(void)
 #endif
 }
 
-static uint16_t ask_count(void) { return ask_host() ? 3 : 2; }
+static bool ask_rows_host;	// the rows as the screen opened: an index keeps its meaning while the question shows
+
+static uint16_t ask_count(void) { return ask_rows_host ? 3 : 2; }
 
 static uint8_t ask_how(uint16_t i)
 {
@@ -659,6 +661,7 @@ bool ui_bt_tick(void)
 	hal_bt_peer_t p;
 	if (asking && scr != SCR_BT_ASK && scr != SCR_EMERGENCY && scr != SCR_INCOMING_CALL && bt_pair_request(&p)) {
 		memcpy(ask_addr, p.addr, sizeof ask_addr);
+		ask_rows_host = ask_host();
 		ui_push(SCR_BT_ASK, 0);
 		return true;
 	}
