@@ -443,5 +443,5 @@ deviation (5 kHz): quiet parts 5 to 7 dB louder, loud ones 2 dB, and better by e
 
 Open: a CTCSS or DCS on this entry; a radio with QA4818N chips, where both refuse; DCS and tones of an FM talker into the encoder.
 
-For the repeater and the relays between DMR channels: open: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
+Open for the repeater and the relays between DMR channels: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
 registers: the role refuses there, and the channel is an ordinary one), calls longer than 60 s.
