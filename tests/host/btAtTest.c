@@ -484,6 +484,22 @@ static void test_links(void)
 	feed(&b, "+READY\r\n+CONN=0011223344DD,AG\r\n+CONN=0011223344EE,HF\r\n");
 	CHECK(b.links == 2 && b.linked[0].name[0] == '\0' && b.linked[1].name[0] == '\0');
 	CHECK(bt_is_profile("AG") && bt_is_profile("SPP") && !bt_is_profile("AGX") && !bt_is_profile("BT01"));
+	// By the role it linked in, not its kind: a phone found by a search and linked as AG isn't the host
+	test_init(&b);
+	b.scan_n = 1;
+	memset(&b.scan[0], 0, sizeof(b.scan[0]));
+	memcpy(b.scan[0].addr, "\x00\x11\x22\x33\x44\xDD", 6);
+	b.scan[0].kind = HAL_BT_KIND_PHONE;
+	feed(&b, "+CONN:0011223344DD,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_PHONE);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 0);
+	// The named host in a query's host line: no entry beside it
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN:2E955A00ABCD,HOSTDEVICE\r\n");
+	CHECK(b.links == 0 && b.data_link);
 }
 
 // A scan: each device once, its kind from its class, its rssi and name; the all-zero address ends it; the list stops
@@ -929,6 +945,15 @@ static void test_tunnel_owner(void)
 		feed(&b, k == 0 ? "+CONN:000000000000,HOST\r\n" : "+CONN:000000000000,SPP\r\n");
 		CHECK(bt_addr_zero(b.data_addr) && !b.data_link && bt_data_uses(&b) == 0);
 	}
+	// A speaker mic and a phone linked: a payload gets only what both may do, so neither borrows the other's rights
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");
+	b.linked[0].kind = HAL_BT_KIND_MIC;
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	bt_allow(&b, X, HAL_BT_USE_HOST);
+	CHECK(bt_classic_uses(&b) == 0);
+	bt_allow(&b, X, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	CHECK(bt_classic_uses(&b) == HAL_BT_USE_PTT);
 	// A classic serial app named as the host keeps its rights in the classic tunnel while no other device may send there
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");

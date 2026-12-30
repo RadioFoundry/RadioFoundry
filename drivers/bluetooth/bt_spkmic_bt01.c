@@ -25,13 +25,18 @@ void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
 	bt01_payload(&mic, p, kept, len);
 }
 
-bool bt_spkmic_tick(bool on, bool may, uint32_t now)
+bool bt_spkmic_tick(bool on, bool may, bool hold, uint32_t now)
 {
+	static bool kept;	// PTT held since the microphone last might
 	if (!on && mic.linked) {
 		bt01_down(&mic);	// no module or no link to tell
 	}
+	kept = mic.ptt && (may || (hold && kept));
 	if (!may) {
-		bt01_release(&mic);
+		if (!kept) {
+			bt01_release(&mic);
+		}
+		mic.key = 0;
 		mic.acts = 0;
 	}
 	(void)bt01_tick(&mic, now);

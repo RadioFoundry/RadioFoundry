@@ -50,7 +50,7 @@ typedef struct {
 	uint8_t kind;			// hal_bt_kind_t
 	int8_t rssi;			// dBm when found, 0 unknown
 	uint8_t uses;			// HAL_BT_USE_*: what it may do now (linked), what the user allowed (paired)
-	uint8_t flags;			// the paired list's BT_PEER_* (core/bt), 0 elsewhere
+	uint8_t flags;			// the paired list's BT_PEER_* (core/bt); 0 in any other list a driver hands the core
 	char name[HAL_BT_NAME_MAX + 1];
 } hal_bt_peer_t;
 

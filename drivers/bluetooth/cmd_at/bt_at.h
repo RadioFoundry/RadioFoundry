@@ -76,6 +76,7 @@ typedef struct {
 	uint8_t tunnel_ch;		// the last payload's tunnel: its channel number
 	uint8_t aprs_data;		// how much of "ATA:" was just seen, 4 for good: a tunnel's header may have come
 	bool aprs_good : 1;		// the FCS was good at the last flag
+	bool line_lost : 1;		// a line was lost to a UART error: the poll asks for the links (bt_at_stall)
 	bool aprs_board : 1;		// an APRS add-on board relays the module
 	char board_ver[BT_AT_BOARD_VER];	// the APRS board's version, "" without one
 	uint32_t aprs_frames, aprs_bad;	// the board's APRS frames: FCS good, and bad or cut short
@@ -101,6 +102,7 @@ static inline void bt_at_error(bt_at_t *a, bt_t *b)
 		a->aprs_bad++;
 	}
 	bool line = b->in == BT_IN_LINE && b->n >= 2u && b->line[1] != 'A' && b->line[1] != 'D';
+	a->line_lost = a->line_lost || b->in == BT_IN_LINE;	// it may have been a link's start or end
 	bt_error(b);
 	if (!line) {
 		bt_skip(b);
@@ -148,8 +150,16 @@ static inline void bt_host_gone(bt_t *b)
 	memset(b->data_addr, 0, 6);
 	b->data_uses = 0;
 	b->host_le = false;
+	b->host_judged = false;
 	b->mic_ptt = false;
 	b->monitor = false;
+}
+
+// The role a linked entry came up in, as bt_kind_of_link gives it for the module's role names
+static inline uint8_t bt_link_role(const bt_peer_t *p)
+{
+	return (p->flags & BT_LINK_ROLE_PTT) != 0u ? HAL_BT_KIND_PTT :
+	       (p->flags & BT_LINK_ROLE_PHONE) != 0u ? HAL_BT_KIND_PHONE : HAL_BT_KIND_OTHER;
 }
 
 // +CONN with the all-zero address and a role (a query's answer: AG, PTT..., HOST...): that role's links are down,
@@ -162,8 +172,8 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	bool mic = false, classic = off;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t kind = b->linked[i].kind;
-		bool gone = want == 0xFFu || kind == want ||
-			    (want == HAL_BT_KIND_OTHER && kind != HAL_BT_KIND_PTT && kind != HAL_BT_KIND_PHONE);
+		// By the role it linked in: a phone found by a search and linked as AG isn't the host
+		bool gone = want == 0xFFu || bt_link_role(&b->linked[i]) == want;
 		if (!gone) {
 			b->linked[k++] = b->linked[i];
 		}
@@ -218,12 +228,13 @@ static inline void bt_at_link(bt_t *b, const char *s)
 			memcpy(b->data_addr, a, 6);
 			b->data_uses = 0;	// nothing until the core says
 			b->host_le = false;
+			b->host_judged = false;
 			b->link_gen++;
 		}
 		return;
 	}
-	if (bt_peer_find(b->linked, b->links, a) >= 0) {
-		return;
+	if (bt_peer_find(b->linked, b->links, a) >= 0 || memcmp(a, b->data_addr, 6) == 0) {
+		return;		// the host may show in a query's HOSTDEVICE line too: it has no entry
 	}
 	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
 	if (classic) {
@@ -241,6 +252,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	memset(p, 0, sizeof(*p));
 	memcpy(p->addr, a, 6);
 	p->kind = bt_kind_of_link(name);
+	p->flags = p->kind == HAL_BT_KIND_PTT ? BT_LINK_ROLE_PTT : p->kind == HAL_BT_KIND_PHONE ? BT_LINK_ROLE_PHONE : 0u;
 	int f = bt_peer_find(b->scan, b->scan_n, a);
 	if (f >= 0) {
 		if (p->kind == HAL_BT_KIND_OTHER) {
@@ -401,6 +413,7 @@ static inline uint16_t bt_at_fcs(uint16_t crc, uint8_t c)
 	}
 	return crc;
 }
+
 
 // A byte of the board's APRS frame. Any flag may be the closing one: the frame goes on until the line is quiet
 // (bt_at_stall)

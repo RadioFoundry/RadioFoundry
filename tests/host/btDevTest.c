@@ -386,6 +386,67 @@ static void test_at_skip_asks_links(void)
 	CHECK(bt_dev_hal.peers(HAL_BT_LINKED, 0, p, 4) == 0u);
 }
 
+// A receive error inside a link line, where no skip follows: the links are asked for again
+static void test_at_error_in_line_asks_links(void)
+{
+	at_on();
+	run(200);
+	settle();
+	clear();
+	feed("+CONN=AABBCC");
+	bt_dev_error();
+	feed("DDEEFF,HF\r\n");
+	run(200);
+	CHECK(sent_text("AT+CONN?") >= 0);
+}
+
+// A device that links while the speaker mic holds PTT, a headset or a phone app: the transmission goes on until the core
+// judges it. A press meanwhile waits for its rights; a refusal lets PTT go
+static void test_at_mic_ptt_through_new_link(void)
+{
+	static const uint8_t press[] = "+ADATA:01,5\r\n\x56\x01\x00\x00\x00",
+			     let_go[] = "+ADATA:01,5\r\n\x56\x00\x00\x00\x00";
+	static const uint8_t X[] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
+
+	for (int k = 0; k < 2; k++) {
+		at_on();
+		feed("+CONN:3C8DB2101B00,AG\r\n");
+		run(200);
+		CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+		feed_n(press, sizeof(press) - 1u);
+		run(50);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+		feed(k == 0 ? "+CONN=112233445566,HF\r\n" : "+CONN=112233445566,HOST\r\n");
+		run(500);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+		feed_n(let_go, sizeof(let_go) - 1u);
+		run(50);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+		feed_n(press, sizeof(press) - 1u);
+		run(50);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+		CHECK(bt_dev_hal.allow(X, 0));		// refused
+		feed_n(press, sizeof(press) - 1u);
+		run(50);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+		feed("+DISC=112233445566,HF\r\n");
+		run(50);
+	}
+	// Held into a refusal: let go
+	at_on();
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	run(200);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	feed_n(press, sizeof(press) - 1u);
+	run(50);
+	feed("+CONN=112233445566,HF\r\n");
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	CHECK(bt_dev_hal.allow(X, 0));
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+}
+
 // The host stream: the chunk in the tunnel the last payload came in, CR LF after, the next after the module's answer
 static void test_at_stream(void)
 {
@@ -506,6 +567,8 @@ int main(void)
 	test_at_mic_answer();
 	test_at_mic_rights();
 	test_at_skip_asks_links();
+	test_at_error_in_line_asks_links();
+	test_at_mic_ptt_through_new_link();
 	test_at_aprs_text();
 	test_at_aprs_tail_asks_links();
 	test_at_stream();

@@ -473,7 +473,8 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
 	}
 	bt.mic_open = bt.mic_open && !mic && bt_linked(&bt);
-	if (bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, now)) {
+	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), now);
+	if (bt.mic_held) {
 		keys |= BT_KEY_PTT;
 	}
 #endif
@@ -543,7 +544,7 @@ static void hal_mic_view(const hal_bt_mic_view_t *v)
 static uint8_t hal_mic_setting(uint8_t *value)
 {
 	lock();
-	uint8_t what = bt_spkmic_setting(value);
+	uint8_t what = (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_spkmic_setting(value) : HAL_BT_MIC_SET_NONE;
 	unlock();
 	return what;
 }
@@ -654,7 +655,8 @@ static uint8_t hal_peers(uint8_t list, uint8_t first, hal_bt_peer_t *out, uint8_
 	const bt_peer_t *src = list == HAL_BT_LINKED ? bt.linked : bt.scan;
 	uint8_t all = list == HAL_BT_LINKED ? bt.links : bt.scan_n, n = 0;
 	for (uint8_t i = first; i < all && n < max; i++) {
-		out[n++] = src[i];
+		out[n] = src[i];
+		out[n++].flags = 0;	// the driver's own marks (BT_LINK_*)
 	}
 	if (list == HAL_BT_LINKED && bt.data_link && n < max && first <= all &&
 	    (bt.data_kind != HAL_BT_KIND_OTHER || !bt_addr_zero(bt.data_addr))) {

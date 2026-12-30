@@ -45,6 +45,11 @@
 // bt_t.reply: what the last answer was. A command set numbers its own from BT_R_CMDSET
 enum { BT_R_NONE, BT_R_OK, BT_R_ERR, BT_R_VER, BT_R_CMDSET };
 
+// The driver's own marks on its linked list, in hal_bt_peer_t.flags (cleared before the core sees an entry)
+#define BT_LINK_JUDGED		0x01u	// the core gave its rights (bt_allow): uses 0 is a refusal
+#define BT_LINK_ROLE_PTT	0x02u	// linked in the module's PTT role, else as below
+#define BT_LINK_ROLE_PHONE	0x04u	// linked in the module's host role (HOST..., SPP...), else its classic role (AG)
+
 typedef struct {
 	char line[BT_LINE_KEEP];	// the line or payload under way (its first BT_LINE_KEEP bytes)
 	uint16_t n;			// its bytes so far (counts past BT_LINE_KEEP)
@@ -59,6 +64,7 @@ typedef struct {
 	bool mic_hello : 1;		// a speaker mic or an app asked whether a radio is there (+BT MIC): answered
 	bool data_le : 1;		// the last payload came in the Low Energy serial tunnel: data_addr's device sent it
 	bool host_le : 1;		// data_addr's device wrote in the Low Energy tunnel: classic payloads aren't its own
+	bool host_judged : 1;		// the core gave data_addr's device its rights (bt_allow)
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_detents)
 	// Classic links that came with the list full, by address: while any is up, nothing says whose the hands-free
 	// button is. off_n past BT_OFF_LIST_MAX: more than it holds, until every classic link ends
@@ -75,6 +81,7 @@ typedef struct {
 	bool audio : 1;			// the module's audio link is open
 	bool mic_end : 1;		// a speaker mic's payload just ended (the raw log's hex line)
 	bool mic_open : 1;		// a speaker mic opened its link before it might: kept, it may ask only once
+	bool mic_held : 1;		// the speaker mic held PTT at the last poll (bt_spkmic_tick)
 	uint8_t data_kind;		// the data link's device by its first payloads (hal_bt_kind_t), OTHER unknown
 	uint8_t data_uses;		// what the data link's named device may do (HAL_BT_USE_*, bt_allow)
 	uint8_t data_addr[6];		// the data link's device when the module named it, else all zero
@@ -113,9 +120,9 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 }
 
 // What the classic tunnel's sender may do, the speaker mic's too (its lines come only there). The tunnel names no device,
-// so nothing while a classic device allowed nothing is linked, as it may be that one's; else that of a linked device that
-// carries data, else that of the one classic device of no known kind (a paired device the module linked again by itself
-// names only a profile). The named host (,SPP) may be a classic serial app writing here too, until it writes in the Low
+// so nothing while a classic device allowed nothing is linked, as it may be that one's; else what every linked device that
+// carries data may do, else that of the one classic device of no known kind (a paired device the module linked again by
+// itself names only a profile). The named host (,SPP) may be a classic serial app writing here too, until it writes in the Low
 // Energy tunnel (host_le): till then a payload gets its rights only as far as every linked device that may send one has
 // them, so no device borrows another's
 static inline uint8_t bt_classic_uses(const bt_t *b)
@@ -126,16 +133,16 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
 		if (!bt_kinds[k].le && b->linked[i].uses == 0u) {
-			return 0;
+			return 0;	// refused, or not yet judged (bt_link_pending)
 		}
 	}
-	uint8_t u = 0, other = 0, others = 0, all = 0xFFu;
+	uint8_t other = 0, others = 0, all = 0xFFu, data_all = 0xFFu;
 	bool data = false;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
 		if (bt_kinds[k].data) {
-			u |= b->linked[i].uses;
 			all &= b->linked[i].uses;
+			data_all &= b->linked[i].uses;
 			data = true;
 		} else if (k == HAL_BT_KIND_OTHER && !bt_kinds[k].le) {
 			other = b->linked[i].uses;
@@ -146,7 +153,7 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 	if (!bt_addr_zero(b->data_addr) && !b->host_le) {
 		return (uint8_t)(b->data_uses & all);
 	}
-	return data ? u : (others == 1u ? other : 0u);
+	return data ? data_all : (others == 1u ? other : 0u);
 }
 
 // What the data link's last payload may do: one in the Low Energy serial tunnel is its named device's
@@ -225,13 +232,29 @@ static inline bool bt_allow(bt_t *b, const uint8_t addr[6], uint8_t uses)
 	int i = bt_peer_find(b->linked, b->links, addr);
 	if (i >= 0) {
 		b->linked[i].uses = uses;
+		b->linked[i].flags |= BT_LINK_JUDGED;
 		found = true;
 	}
 	if (!bt_addr_zero(addr) && memcmp(addr, b->data_addr, 6) == 0) {
 		b->data_uses = uses;
+		b->host_judged = true;
 		found = true;
 	}
 	return found;
+}
+
+// A device linked that the core hasn't judged yet: its rights come at the core's next policy run. Till then the
+// classic tunnel may do nothing new, but a PTT held before stays (bt_spkmic_tick), so a headset coming back into range
+// doesn't cut a transmission
+static inline bool bt_link_pending(const bt_t *b)
+{
+	for (uint8_t i = 0; i < b->links; i++) {
+		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
+		if (!bt_kinds[k].le && (b->linked[i].flags & BT_LINK_JUDGED) == 0u) {
+			return true;
+		}
+	}
+	return !bt_addr_zero(b->data_addr) && !b->host_judged;
 }
 
 // A link is up: a connection the module reported, or a data link
@@ -450,7 +473,10 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	if (mic && b->data_kind == HAL_BT_KIND_MIC && bt_mic_speaks(b, n)) {
 		bt_mic_is(b);	// it opened its link beside another device, which may have left since
 	}
-	if (mic && b->line[0] != '+' && b->mic_bin != NULL && (bt_classic_uses(b) & HAL_BT_USE_PTT) != 0u) {
+	// While a new link waits for its rights too, if the mic holds PTT: its release must come through (bt_spkmic_tick
+	// takes no new press then)
+	if (mic && b->line[0] != '+' && b->mic_bin != NULL &&
+	    ((bt_classic_uses(b) & HAL_BT_USE_PTT) != 0u || (b->mic_held && bt_link_pending(b)))) {
 		b->mic_bin((const uint8_t *)b->line, n, b->n);
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {

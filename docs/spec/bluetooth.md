@@ -249,8 +249,11 @@ gives up on the rest. Over an AT+ module the reply goes in the tunnel the last p
 can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header), it drops bytes until the
 line was quiet for 20 ms: the module passes each write on in one burst, and a host writes every 40 ms or more, so one
 error costs one write, not the session. The bytes dropped may have held a link's start or end, so once the line is
-quiet the radio asks the module which links are up (`AT+CONN?`): a role with none up ends its links. A lost end of one
-of two links in the same role stays until that role's next change. A payload that gets no byte for 100 ms is dropped too. Dropped bytes may have held a
+quiet the radio asks the module which links are up (`AT+CONN?`), as it does after a line lost to a receive error. A
+role with none up ends the links that came up in that role, whatever kind of device they are: a phone found by a search
+and linked as a hands-free device isn't the host. The host may show in the answer's host line too, and gets no second
+entry for it. A lost end of one of two links in the same role stays until that role's next change. A payload that gets
+no byte for 100 ms is dropped too. Dropped bytes may have held a
 release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
 would key again.
 
@@ -258,17 +261,24 @@ An APRS add-on board passes each packet it hears on as `+APRS:`, the flag 0x7E, 
 flag, with no length and no byte stuffing. A `~` in the packet's text is the same byte as the flag, and the text before
 it can carry a good FCS, so no flag proves the end. The frame ends when the line was quiet for 100 ms. What follows
 the last flag is read as the module's lines if it ends in LF: a line sent right behind a packet counts up to 100 ms
-late.
+late. A host writing every 40 ms leaves no such quiet, so a packet heard during a transfer runs on to the frame's
+length limit (404 bytes) and is dropped with the writes in it, as a receive error would be; the host link sends them
+again. No byte in the frame can end it sooner, as a packet's text could carry any of them.
 
 **Whose payload it is.** A payload names no device. While a classic device that is allowed nothing is linked, listed or
 not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The number in a
 tunnel's header is not known to tell two peers apart, so an allowed microphone is blocked too until the other device
 leaves. That holds for a device the user refused too, which stays linked when ending its link would end the
-microphone's: letting the microphone's rights through would give them to whatever the refused device sends. The PTT
+microphone's: letting the microphone's rights through would give them to whatever the refused device sends. A device
+that just linked has no rights until the core judges it, at its next policy run: until then the data link may do
+nothing new either, but a PTT the microphone already holds stays held until it is let go, so a headset coming back
+into range doesn't cut a transmission. The PTT
 button's own line still counts. A microphone that opened its link beside another device gets its kind once it is the
 only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it.
 
-The host (`+CONN:<address>,SPP`) is a Low Energy or a classic serial app: the module names both the same way. A
+With no host named, a payload in the classic tunnel gets only what every linked device that sends data (a speaker
+microphone, a phone) may do: a microphone allowed PTT and a phone allowed only the Computer link leave it neither. The
+host (`+CONN:<address>,SPP`) is a Low Energy or a classic serial app: the module names both the same way. A
 payload in the Low Energy serial tunnel is the host's. Until the host has written there, a payload in the classic
 tunnel gets the host's rights only as far as every linked device that may send one (a speaker microphone, a phone, a
 device of no known kind) has them too, so no device borrows another's Computer link. Once the host has written in the
