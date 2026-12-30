@@ -18,7 +18,7 @@
 #include "bluetooth/cmd_at/bt_cmd_at.h"
 
 #define BT_BAUD			115200u
-#define BT_IRQ_PRIORITY		6
+#define BT_IRQ_PRIORITY		5	// over USB and the DMA (6): held up behind them at start, it lost received bytes
 
 void MCU_UART4_HANDLER(void)
 {

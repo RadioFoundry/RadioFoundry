@@ -115,6 +115,10 @@ static inline bool sct_field_is_dmr(uint8_t id)
 #define SCT_SLOT_BS		0x80
 #define SCT_SLOT_INVERTED	0x40
 #define SCT_SLOT_VERIFIED	0x20
+// Under base station sync: the CACH's AT bit (set: the inbound slot it names is busy) and TC (set: the next outbound
+// burst is TS2)
+#define SCT_SLOT_AT		0x08
+#define SCT_SLOT_TC		0x04
 
 // DIGC_DATA_FRAME PROP byte in DMR: bit 4 a voice burst (data = the 9-byte LC for the embedded signaling), bits 3-0
 // the data type (TS 102 361-1 slot type, the same numbers as dmr_burst_kind_t's data kinds)
