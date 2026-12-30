@@ -33,7 +33,7 @@ static const char *phase_key(uint8_t p)
 static const char *tx_error_key(uint8_t e)
 {
 	static const char *const names[] = { "ok", "no_modem", "busy", "no_repeater", "rejected", "timeout",
-					     "stalled", "ceased", "crypt", "modem_fault" };
+					     "stalled", "ceased", "crypt", "modem_fault", "trunked" };
 	return e < sizeof(names) / sizeof(names[0]) ? names[e] : "?";
 }
 
@@ -70,6 +70,9 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "dmr.\1active=%u\ncodec=%u\nkilled=%u\n", d->active, d->codec, d->killed);
 		// The modem plays and records the voice itself (CAP_MODEM_VOICE): no frames reach the voice layer
 		dl_text(t, "dmr.modem_voice=%u\n", board_modem_voice() ? 1u : 0u);
+#if RFOUNDRY_PACKET_MODEM
+		dl_text(t, "dmr.voice_copy=%u\n", radio_voice_copy() ? 1u : 0u);
+#endif
 		// Our overs can carry a GPS Info LC (hal_dmr_modem_t.tx_no_gps_lc)
 		dl_text(t, "dmr.tx_gps=%u\n", board.dmr != NULL && !board.dmr->tx_no_gps_lc ? 1u : 0u);
 		// The vocoder's TX state: here, as dmr_stats (the counters) fills most of a reply
@@ -105,7 +108,10 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dmr_call_tx_alias(alias);
 		dl_text(t, "dmr.tx_alias=%s\n", alias);
 		dl_text(t, "dmr.tx_released=%u\n", (unsigned)d->tx_released);
-		dl_text(t, "dmr.\1rmo=%u\nrepeater_up=%u\n", d->rmo, d->repeater_up);
+		uint32_t slc, slc_bad;
+		uint32_t slcs = dmr_call_short_lc(&slc, &slc_bad);
+		dl_text(t, "dmr.\1rmo=%u\nrepeater_up=%u\ntscc=%u\nshort_lcs=%u\n", d->rmo, d->repeater_up, cv->tscc,
+			(unsigned)slcs);
 		// The channel's SFR role (sfrRole_t; sfr.md 4) and whether its repeater role has the modem
 		uint8_t sfr_rx, sfr_cwid;
 		radio_get_sfr_settings(&sfr_rx, &sfr_cwid);

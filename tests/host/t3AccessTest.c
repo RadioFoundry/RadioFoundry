@@ -510,6 +510,65 @@ static void test_reg_timeout(void)
 	      t3_state_name(ms.state), tuned.chan.rx_hz, cfg.ctrl[1].rx_hz);
 }
 
+// Frames until the registration attempt in progress ends unanswered (NRand_NR tries), then until the radio is camped
+// again; the count of C_RANDs sent meanwhile
+static void reg_unanswered(t3_ms_t *ms)
+{
+	for (int i = 0; i < 400 && (ms->ax.state != T3_AX_IDLE || ms->ax.svc != T3_SVC_REGISTER); i++) {
+		frame(ms);
+	}
+	for (int i = 0; i < 400 && ms->state != T3_CAMPED; i++) {
+		frame(ms);
+	}
+}
+
+static int reg_sent_within(t3_ms_t *ms, uint32_t ms_max)
+{
+	int k = nsent;
+	for (uint32_t t = 0; t < ms_max && nsent == k; t += 60) {
+		frame(ms);
+	}
+	return nsent - k;
+}
+
+// A registration nobody answered goes again as soon as the TSCC is confirmed again (6.3.3.1 h, 6.4.3 c); a second in
+// a row waits T3_REG_RETRY_MS. PTT (t3_ms_register_now) registers at once whatever the wait
+static void test_reg_retry(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	camp(&ms);
+	(void)reg_sent_within(&ms, 600);
+	CHECK(nsent == 1, "registers once camped");
+	reg_unanswered(&ms);
+	CHECK(ms.state == T3_CAMPED && ms.reg == T3_REG_NEEDED && ms.ax.reg_misses == 1, "first miss: camped again, %u",
+	      ms.ax.reg_misses);
+	CHECK(reg_sent_within(&ms, 2000) == 1, "first miss: registers again at once");
+	reg_unanswered(&ms);
+	CHECK(ms.ax.reg_misses == 2, "second miss, %u", ms.ax.reg_misses);
+	CHECK(reg_sent_within(&ms, T3_REG_RETRY_MS - 5000u) == 0, "second miss: waits");
+	CHECK(t3_ms_register_now(&ms, T), "PTT: registers now");
+	CHECK(!t3_ms_register_now(&ms, T), "not twice");
+	CHECK(reg_sent_within(&ms, 600) == 1 && sent[nsent - 1].u.rand.kind == T3_SK_REGISTRATION, "PTT: sent");
+	t3_csbk_t a = ack(T3_OP_C_ACKD, T3_RC_REG_ACCEPTED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &a);
+	CHECK(ms.reg == T3_REG_OK && ms.ax.reg_misses == 0, "answered: misses cleared");
+	CHECK(!t3_ms_register_now(&ms, T), "registered: nothing to do");
+
+	// A refusal still waits (the standard notes the load a refused radio puts on a busy site, 6.4.4.1)
+	setup(T3_OPT_PRIVATE, true);
+	camp(&ms);
+	for (int i = 0; i < 10 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 1, "registers");
+	t3_csbk_t n = ack(T3_OP_C_ACKD, T3_RC_REG_REFUSED, OWN, T3_ID_REGI);
+	rx(&ms, 1, &n);
+	uint32_t t0 = T;
+	CHECK(reg_sent_within(&ms, 2u * T3_REG_RETRY_MS) == 1 && T - t0 >= T3_REG_RETRY_MS, "refused: waits, %u ms",
+	      T - t0);
+}
+
 // TRand_TC can make a try the last one even when NRand_NR has not been reached (6.2.1.1.7 b).
 static void test_ra_tc_window(void)
 {
@@ -544,6 +603,35 @@ static void test_ra_tc_window(void)
 			CHECK(ms.ax.result == T3_RES_TIMEOUT && nsent == 1, "timeout after the window, no retry");
 		}
 	}
+}
+
+// A request sent, then no slot ticks though the TSCC is still heard (the modem's slot timing gone after the burst):
+// the answer window counts ticks, so TRand_TC by the clock ends the access, not before
+static void test_ra_tc_no_ticks(void)
+{
+	t3_ms_t ms;
+	setup(0, false);
+	camp(&ms);
+	uint32_t start = T;
+	CHECK(t3_ms_request(&ms, T, TG_A, true, false), "group call request");
+	for (int i = 0; i < 10 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 1 && ms.ax.state == T3_AX_WAIT_RESP, "request sent");
+	t3_ms_sent(&ms, T, true);
+	while (T - start < T3_TRAND_TC_MS - 60u) {
+		T += 60;
+		send_aloha(&ms);	// the TSCC still heard
+		poll_all(&ms);
+	}
+	CHECK(ms.ax.result == T3_RES_PENDING, "pending before TRand_TC: %s", t3_res_name(ms.ax.result));
+	while (T - start < T3_TRAND_TC_MS + 2000u && ms.ax.result == T3_RES_PENDING) {
+		T += 60;
+		send_aloha(&ms);
+		poll_all(&ms);
+	}
+	CHECK(ms.ax.result == T3_RES_TIMEOUT && ms.ax.state == T3_AX_IDLE && nsent == 1,
+	      "TRand_TC with no ticks: %s after %u ms", t3_res_name(ms.ax.result), T - start);
 }
 
 // The random access log (the debug link's t3.ra*): every burst's time and slot, and what answered it how late
@@ -3549,7 +3637,9 @@ int main(void)
 	test_reg_list();
 	test_no_answer();
 	test_reg_timeout();
+	test_reg_retry();
 	test_ra_tc_window();
+	test_ra_tc_no_ticks();
 	test_ra_log();
 	test_ra_on_air();
 	test_composite();
