@@ -282,7 +282,9 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
 - An end tone on air counts in the transmit time-out.
 - On a radio that cannot beep while it transmits, the start tone on the speaker plays just before the radio keys, in
   DMR and in FM: the radio stays on the receive frequency while it plays (at most about a second), the carrier
-  follows, and a **PTT** let go meanwhile never keys. Where the radio has a tone sidetone, an FM start tone set to
+  follows, and a **PTT** let go meanwhile never keys. A channel's 1750 Hz burst starts once the radio keys, after the
+  start tone. The **Tone burst** key keys at once, with no start tone on the speaker; pressed while **PTT** is held,
+  the transmission ends when you let go of **PTT**. Where the radio has a tone sidetone, an FM start tone set to
   Speaker + air is the one that goes on air, heard as it goes, so it keys at once.
 - Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.
 
@@ -294,7 +296,8 @@ focus starts on "No, keep settings". Focus "Yes, reset" and press **OK**.
 <img src="../ux/screens/160x120i5/factory_reset.png" width="200" alt="Factory reset confirmation">
 
 The reset puts every setting back to its default (brightness, radio settings, the privacy key, the channel
-position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay.
+position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay,
+except the APRS destination in the codeplug, which goes back to the default.
 
 ## P25 test
 

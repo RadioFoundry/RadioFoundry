@@ -111,8 +111,9 @@ top on a screen that uses its bottom row, such as Quick settings): a bar of 16 s
 a menu). It also turns the backlight on. On a radio without a knob, the **Volume** key opens the volume screen
 instead. A radio whose volume control works after the radio chip (`volume.src` none) shows the bar only where
 RadioFoundry can read the knob's position. The knob alone sets the loudness there, so **Knob when locked** is not shown
-and a PC can't set the volume. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
-otherwise its lowest step is 1.
+and a PC can't set the volume. While such a radio transmits, the bar doesn't follow the knob: a turn made then shows
+just after the transmission ends. The bar goes down to 0 only where the bottom of the knob's travel is known to be
+silent; otherwise its lowest step is 1.
 
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
 
@@ -274,6 +275,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
+- No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
+  radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
 
 ### Verified on the DM-1701
 
@@ -472,6 +475,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
+  radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
   **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
@@ -852,6 +857,15 @@ install from them.
 The install needs no original firmware file: the image runs DMR as released. The installer refuses a radio whose
 model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
 the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
+
+The web installer can bring the radio's channels over. It reads them before the install, with the radio switched on
+normally, and lists what it can't keep. Check the channels after the install. A channel left in talkaround or reverse
+comes over the way the radio used it:
+
+- **Talkaround:** the channel transmits on its receive frequency, with its receive tone. Its separate transmit
+  frequency and tone aren't kept, so write them down before you install if you use the channel with a repeater.
+- **Reverse**, on a channel that transmits FM: the receive and transmit frequencies and tones stay swapped. To use the
+  channel with a repeater, swap them back in the Codeplug Editor.
 
 If an install stops part way, leave the radio on and connected, and run the same command again or select **Write
 Again**. If the radio was switched off, the radio seems dead: the screen stays dark and the computer doesn't find the

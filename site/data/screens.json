@@ -253,6 +253,18 @@
     "DMR_TRUNK_TX"
    ]
   },
+  "home_t3_requesting": {
+   "group": "home",
+   "needs": [
+    "DMR_TRUNK_TX"
+   ]
+  },
+  "tx_denied_trunked": {
+   "group": "calls",
+   "needs": [
+    "DMR"
+   ]
+  },
   "caller_actions": {
    "group": "calls",
    "needs": [

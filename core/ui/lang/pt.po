@@ -192,6 +192,11 @@ msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
 msgstr "Chamada privada de "
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "Voltar desligar"
+
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
 msgid "answered ("
@@ -518,6 +523,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX: ainda não neste rádio"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_SYSTEM_SETS_IT"
+msgid "The trunked system sets it"
+msgstr "Definido pelo sistema trunking"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
 msgstr "Sem uso aqui"
@@ -788,6 +798,11 @@ msgid "Back on "
 msgstr "De volta em "
 
 #: core/ui/ui_app.c
+msgctxt "TRUNK_TOAST_CALL_ENDED"
+msgid "Call ended"
+msgstr "Chamada encerrada"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_POLL_NO_DATA"
 msgid "Poll: no short data"
 msgstr "Sondagem: sem dados curtos"
@@ -837,7 +852,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Ambos"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -5363,6 +5378,11 @@ msgid "IDLE"
 msgstr "IDLE"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_STATE_WAIT"
+msgid "WAIT"
+msgstr "ESPERA"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
@@ -5523,6 +5543,11 @@ msgid "No repeater answered"
 msgstr "Nenhuma repetidora respondeu"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "Sistema trunking ouvido"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "O modem recusou enviar"
@@ -5633,6 +5658,31 @@ msgid "Registration refused"
 msgstr "Registro recusado"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALLED_BUSY"
+msgid "Busy"
+msgstr "Ocupado"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_AWAY"
+msgid "Not reachable"
+msgstr "Inacessível"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_SYS_BUSY"
+msgid "System busy"
+msgstr "Sistema ocupado"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALL_REFUSED"
+msgid "Call refused"
+msgstr "Chamada recusada"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_UNANSWERED"
+msgid "No answer"
+msgstr "Sem resposta"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_UNMAPPED"
 msgid "Unknown channel "
 msgstr "Canal desconhecido "
@@ -5671,6 +5721,11 @@ msgstr "Espere a chamada acabar"
 msgctxt "DENY_FIX_CHECK_CC_AND_RANGE"
 msgid "Check CC and range"
 msgstr "Confira CC e alcance"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "Escolha um canal trunking"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"
@@ -5726,6 +5781,16 @@ msgstr "Confira os ajustes do sistema"
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
 msgstr "Peça para incluírem seu ID"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_TRY_LATER"
+msgid "Try again later"
+msgstr "Tente mais tarde"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_WORD_PHONE"
+msgid "Phone"
+msgstr "Telefone"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
@@ -5801,6 +5866,11 @@ msgstr "Em chamada"
 msgctxt "TRUNK_STATE_CALLING"
 msgid "Calling"
 msgstr "Chamando"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_TX_REQUEST"
+msgid "TX Request"
+msgstr "Pedido TX"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"
@@ -6046,6 +6116,11 @@ msgstr "OK sintoniza  Voltar apaga"
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# pular  Voltar encerra"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_CANCEL_CALL"
+msgid "Back cancel call"
+msgstr "Voltar cancelar"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"

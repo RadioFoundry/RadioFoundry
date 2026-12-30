@@ -30,7 +30,7 @@
 #define APRS_TOCALL		"APRDF" APRS_TOCALL_ID
 #define APRS_SSID_DEFAULT	7		// handheld
 #define APRS_DMR_WAIT_MS	30000u		// a digital beacon waits this long for the DMR channel (aprs.md 8)
-#define APRS_DMR_DST_DEFAULT	310999u		// BrandMeister's APRS gateway, <master MCC>999 (310999 for US masters); 5057 retired 2019-03-01
+#define APRS_DMR_DST_DEFAULT	310999u		// BrandMeister's APRS gateway, <master MCC>999 (310999 for US masters)
 #define APRS_LEVEL_DEFAULT	50
 #define APRS_TXDELAY_DEFAULT	30		// 300 ms of flags
 #define APRS_INTERVAL_DEFAULT	600		// s, when automatic beacons are turned on without SmartBeaconing
@@ -196,6 +196,13 @@ void aprs_get_view(aprs_view_t *v);
 void aprs_get_cfg(aprs_cfg_t *c);
 // Settings in effect now and saved (core/settings)
 void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms);
+#if CONFIG_APRS && CONFIG_DMR
+// Before aprs_set_cfg with another dmr_dst: writes the codeplug's key of it. False: the change must be refused, as the
+// key is there and couldn't be written (codeplug_keys_store) or a detour holds the settings
+bool aprs_dst_store(const aprs_cfg_t *was, const aprs_cfg_t *now);
+// The start-up task, once the settings and the codeplug are loaded and before the radio core starts
+void aprs_dst_publish(void);
+#endif
 // "Send now": a position beacon at once (on the configured paths)
 bool aprs_send_now(void);
 // Message options. Position appends a coordinate snapshot to the text; ACK adds a message number and retries.

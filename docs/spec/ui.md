@@ -24,7 +24,7 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 | `ui_find.c` | type-to-find (T9 word starts, numbers, channel positions) |
 | `ui_svc.h`, `ui_svc_stub.c` | the thin interface to data other packages own, with weak "not in this build" stubs (section 4) |
 | `ui_svc_radio.c`, `ui_svc_data.c`, `ui_svc_storage.c` | the strong implementations on the radio core, the DMR data service and the settings store / codeplug editing |
-| `ui.c` | the UI task: splash (the mark, beside the name on a panel too short to stack them (128x64), the name, the two CPS boot text lines from the codeplug, board and version; `ui_draw_splash` in ui_screens.c; held while `board_t.boot_busy` says a chip is still starting), 50 ms frame pacing, backlight, status copy for the debug link |
+| `ui.c` | the UI task: splash (the mark, beside the name on a panel too short to stack them (128x64), the name, the two CPS boot text lines from the codeplug, board and version; `ui_draw_splash` in ui_screens.c; the start-up task draws it as soon as the display is up and again with the boot text, if there is any, once the codeplug is read, before the radio's set-up; held for a second from its last draw, and while `board_t.boot_busy` says a chip is still starting), 50 ms frame pacing, backlight, status copy for the debug link |
 
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.
@@ -453,10 +453,10 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 |---|---|---|
 | BACK | up one level, or clear one thing on Home (entry, banner, scan, reply, digital monitor, temporary change) | Home |
 | SELECT | open / choose | the alternative (save, permanent, Quick on radios without a QUICK key) |
-| QUICK | Quick settings (closes them again) | lock / unlock the keys |
-| CONTEXT | the focused item's actions; a banner's target while one is up | Recent |
+| QUICK | Quick settings (closes them again); nothing while PTT is held | lock / unlock the keys; nothing while PTT is held |
+| CONTEXT | the focused item's actions; a banner's target while one is up; nothing while PTT is held | Recent; nothing while PTT is held |
 | TALK_TARGET | the talk target picker | |
-| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT keys the radio; on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT keys the radio |
+| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT is held (from the press, before the radio keys; not when PTT is refused); on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT is held |
 | PTT | talk to the focused person or talkgroup once (one-shot), else the channel's target | |
 
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the
@@ -779,7 +779,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   with black text on them; RX, privacy and secondary text the next; separators and dimmed rows the third; the darkest
   is only a background (the IDLE pill, whose word is the brightest red, and the hint row). Night ignores Highlight
   color, whose row is dimmed ("Night theme: red only"), and draws the GPS systems in the text color, as a monochrome
-  panel does. The boot splash is drawn before the settings are read and keeps its colors in every theme. Highlight
+  panel does. The boot splash keeps its colors in every theme: it is first drawn before the settings are read. Highlight
   color (Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink) and Filled status bar
   (Settings > Display, `settings_t.accent`) are for color displays
   too. On a 1 bpp display the three rows are dimmed ("Colors are for color screens"); a build without

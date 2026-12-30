@@ -110,6 +110,8 @@ MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_
 # The image's one HR_C chip: its description is a constant (hrc_chip in hrc.h), and the link leaves out nearly all
 # the shared code for what only the other chip does
 MCU_DEFS += $(foreach c,hrc5000 hrc6000,$(if $(filter drivers/modem/$(c),$(BOARD_DIRS)),-DRFOUNDRY_HRC_CHIP=$(c)_chip))
+# The voice path on the MCU (core/dmr/ambe/ambeVoice.c) needs its PCM audio (hal/hal_traits.h)
+MCU_DEFS += -DRFOUNDRY_MCU_VOICE=$(if $(filter y,$(BOARD_NO_PCM)),0,1)
 MCU_DEFS += $(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=1)
 MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=0)
 # APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h

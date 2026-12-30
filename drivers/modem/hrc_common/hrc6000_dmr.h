@@ -266,6 +266,7 @@ typedef struct {
 	bool hunt_steady;	// this carrier has been steady long enough to be a sender keying up ahead of its header
 	uint32_t t_quiet;	// the last poll the carrier detector read a quiet channel (the carrier came after it)
 	uint32_t t_chan;	// now_us when the channel was set (mode_reset)
+	uint32_t chan_tick;	// the tick the frequency changed at
 	bool hunt_join_open;	// the first carrier since the channel was set is still to come
 	bool hunt_joined;	// that carrier was on already when the channel was set: a transmission joined, its key-up past
 	bool hunt_tx;		// a transmission began: the first dwell after it and its answer slot is still to choose
