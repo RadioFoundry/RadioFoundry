@@ -113,8 +113,9 @@ An AT+ module has two tunnels for a peer's bytes:
 Payloads are read by count, never by line ends: a payload may hold CR LF. A payload that stalls 100 ms is dropped (section 6). An answer goes out in the tunnel the last
 payload came in, so the same code serves a peer on either; once the host has written over Low Energy, its answers stay
 in that tunnel whatever came in last. A Low Energy serial link reports `+CONN:<address>,SPP`
-and `+DISC:<address>,SPP`: these mark the data link up and down and leave other links alone. A module may report an
-address with its bytes in reverse order.
+and `+DISC:<address>,SPP`: these mark the data link up and down and leave other links alone. A Low Energy payload
+with no such line seen (it was lost) is an unknown device's: it gets nothing, and no answer goes back. A module may
+report an address with its bytes in reverse order.
 
 ## 3. Devices and the paired list
 
@@ -296,9 +297,10 @@ if every device that could have sent the payload has it. Each linked classic dev
 (`bt_kinds[].sends`), and the host (`+CONN:<address>,SPP`, a Low Energy or a classic serial app: the module names both
 the same way) counts until it writes in the Low Energy tunnel. A payload there is the host's, and from then on classic
 payloads are never its own. Nothing at all while any classic link is unknown: one with no entry on the list, refused,
-or not yet judged, whatever its kind, as a device reports its own class. A device a query reports in the host role
-(`HOST...`) before its serial link's own line keeps that entry until the host role ends: the serial link's end leaves
-it, as its rights can only narrow the tunnel's.
+or not yet judged, whatever its kind, as a device reports its own class. One device may hold several links (the host
+role, `HOST...`, and a classic one, `AG`): its one entry notes each and goes with the last, and each link's end lets go
+of what came over it (`bt_role_end`). The host's serial link line (`SPP`) takes over the host role of an entry a query
+gave it before that line came.
 
 | Kind | Counts for |
 |---|---|

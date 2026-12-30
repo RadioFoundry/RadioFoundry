@@ -48,8 +48,10 @@ enum { BT_R_NONE, BT_R_OK, BT_R_ERR, BT_R_VER, BT_R_CMDSET };
 
 // The driver's own marks on its linked list, in hal_bt_peer_t.flags (cleared before the core sees an entry)
 #define BT_LINK_JUDGED		0x01u	// the core gave its rights (bt_allow): uses 0 is a refusal
-#define BT_LINK_ROLE_PTT	0x02u	// linked in the module's PTT role, else as below
-#define BT_LINK_ROLE_PHONE	0x04u	// linked in the module's host role (HOST...), else its classic role (AG)
+#define BT_LINK_ROLE_PTT	0x02u	// a link in the module's PTT role
+#define BT_LINK_ROLE_PHONE	0x04u	// a link in its host role (HOST...)
+#define BT_LINK_ROLE_AG		0x08u	// a link in a classic role (AG, HF, or one that names none)
+#define BT_LINK_ROLES		0x0Eu	// one device may hold several: its entry goes with the last (bt_role_end)
 
 typedef struct {
 	char line[BT_LINE_KEEP];	// the line or payload under way (its first BT_LINE_KEEP bytes)
@@ -156,13 +158,19 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 // What the data link's last payload may do: one in the Low Energy serial tunnel is its named device's
 static inline uint8_t bt_data_uses(const bt_t *b)
 {
-	return b->data_le && !bt_addr_zero(b->data_addr) ? b->data_uses : bt_classic_uses(b);
+	if (b->data_le) {
+		return bt_addr_zero(b->data_addr) ? 0u : b->data_uses;	// a Low Energy writer whose link line was lost
+	}								// is no classic device: nothing
+	return bt_classic_uses(b);
 }
 
 // What the host link itself may do (up, writing): a Low Energy host's own rights, whatever tunnel the last payload came
 // in, so a speaker mic's payload in the classic tunnel doesn't cut it; else the classic tunnel's
 static inline uint8_t bt_host_uses(const bt_t *b)
 {
+	if (b->data_le && bt_addr_zero(b->data_addr)) {
+		return 0u;	// replies would go to that unknown writer, as above
+	}
 	return b->host_le && !bt_addr_zero(b->data_addr) ? b->data_uses : bt_classic_uses(b);
 }
 

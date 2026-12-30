@@ -148,56 +148,88 @@ static inline void bt_at_tunnel(bt_at_t *a, bt_t *b, const char *s, uint8_t in)
 }
 
 // The role a linked entry came up in, as bt_kind_of_link gives it for the module's role names
-static inline uint8_t bt_link_role(const bt_peer_t *p)
+// The role a link's profile word names (bt_is_profile): its BT_LINK_ROLE_* bit, 0 for a device name or none
+static inline uint8_t bt_role_word(const char *name)
 {
-	return (p->flags & BT_LINK_ROLE_PTT) != 0u ? HAL_BT_KIND_PTT :
-	       (p->flags & BT_LINK_ROLE_PHONE) != 0u ? HAL_BT_KIND_PHONE : HAL_BT_KIND_OTHER;
+	return bt_starts(name, "PTT") ? BT_LINK_ROLE_PTT : bt_starts(name, "HOST") ? BT_LINK_ROLE_PHONE :
+	       strcmp(name, "AG") == 0 || strcmp(name, "HF") == 0 ? BT_LINK_ROLE_AG : 0u;
+}
+
+// Entry i's links in the roles of bit ended (those it held): what came over them is let go. Any of them may have
+// carried the classic tunnel's PTT line and Monitor; the PTT role the button's press; a classic role the hands-free
+// button and the mic's opening. True when the entry holds no role left: the caller drops it (bt_roles_drop)
+static inline bool bt_role_end(bt_t *b, uint8_t i, uint8_t bit)
+{
+	uint8_t had = b->linked[i].flags & bit;
+	if (had != 0u) {
+		b->linked[i].flags &= (uint8_t)~had;
+		b->mic_ptt = false;
+		b->monitor = false;
+		if ((had & BT_LINK_ROLE_PTT) != 0u) {
+			b->fob_ptt = false;
+		}
+		if ((had & BT_LINK_ROLE_AG) != 0u) {
+			b->hf_ptt = false;
+			b->mic_open = false;
+		}
+	}
+	return (b->linked[i].flags & BT_LINK_ROLES) == 0u;
+}
+
+// Entries left with no role go. True when one did
+static inline bool bt_roles_drop(bt_t *b)
+{
+	uint8_t k = 0;
+	bool mic = false;
+	for (uint8_t i = 0; i < b->links; i++) {
+		if ((b->linked[i].flags & BT_LINK_ROLES) != 0u) {
+			b->linked[k++] = b->linked[i];
+		} else {
+			mic = mic || b->linked[i].kind == HAL_BT_KIND_MIC;
+		}
+	}
+	if (k == b->links) {
+		return false;
+	}
+	b->links = k;
+	b->link_gen++;
+	bt_mic_left(b, mic);
+	return true;
 }
 
 // +CONN with the all-zero address and a role (a query's answer: AG, PTT..., HOST...): that role's links are down,
-// the others stay. SPP: the host is down. With no role: every link
+// the others stay. SPP: the host is down, and an entry a query gave it in the host role. With no role: every link
 static inline void bt_at_link_none(bt_t *b, const char *role)
 {
-	bool spp = strcmp(role, "SPP") == 0;	// the host's own line, not the host role's: a classic host device stays
+	bool spp = strcmp(role, "SPP") == 0;
 	bool host = !bt_addr_zero(b->data_addr);
-	uint8_t want = role[0] == '\0' ? 0xFFu : bt_kind_of_link(role);
-	uint8_t k = 0;
-	bool off = (want == 0xFFu || want == HAL_BT_KIND_OTHER) && b->off_n != 0u;
-	bool mic = false, classic = off;
+	uint8_t bit = role[0] == '\0' ? BT_LINK_ROLES : spp ? BT_LINK_ROLE_PHONE : bt_role_word(role);
+	bool off = (bit & BT_LINK_ROLE_AG) != 0u && b->off_n != 0u;
 	for (uint8_t i = 0; i < b->links; i++) {
-		uint8_t kind = b->linked[i].kind;
-		// By the role it linked in: a phone found by a search and linked as AG isn't the host. The host's own line
-		// ends the host alone: an entry in the host role (HOST...) goes with that role
-		bool gone = want == 0xFFu || (!spp && bt_link_role(&b->linked[i]) == want);
-		if (!gone) {
-			b->linked[k++] = b->linked[i];
+		// By the role it linked in: a phone found by a search and linked as AG isn't the host
+		if (!spp || (host && memcmp(b->linked[i].addr, b->data_addr, 6) == 0)) {
+			(void)bt_role_end(b, i, bit);
 		}
-		mic = mic || (gone && kind == HAL_BT_KIND_MIC);
-		classic = classic || (gone && (kind >= HAL_BT_KIND_COUNT || !bt_kinds[kind].le));
 	}
-	uint8_t before = b->links;
-	if (k != before) {
-		b->links = k;
-		b->link_gen++;
-	}
-	if (classic) {
+	bool dropped = bt_roles_drop(b);
+	if (off) {
 		b->mic_open = false;	// a classic link ended: the one that kept it may be gone, no other gets the opening
 	}
-	if (want == 0xFFu || want == HAL_BT_KIND_PTT) {
+	if (role[0] == '\0' || (bit & BT_LINK_ROLE_PTT) != 0u) {
 		b->fob_ptt = false;
 	}
-	if (want == 0xFFu || want == HAL_BT_KIND_OTHER) {
+	if ((bit & BT_LINK_ROLE_AG) != 0u) {
 		b->hf_ptt = false;
 		bt_off_list_clear(b);	// the module ends every classic link at once
 	}
-	if (k != before || off) {
-		bt_mic_left(b, mic);
+	if (off && !dropped) {
+		bt_mic_left(b, false);
 	}
-	if (want == 0xFFu || k != before) {
-		b->mic_ptt = false;	// the link that held them may be gone. A role with nothing to end, a query's usual answer,
-		b->monitor = false;	// keeps them: a held PTT goes on
+	if (role[0] == '\0') {
+		b->mic_ptt = false;	// a role with nothing to end, a query's usual answer, keeps them: a held PTT goes on
+		b->monitor = false;
 	}
-	if ((want == 0xFFu || spp) && host) {	// HOST...: whether the module lists a Low Energy host there isn't known
+	if ((role[0] == '\0' || spp) && host) {	// whether the module lists a Low Energy host under HOST isn't known
 		b->data_link = false;	// a tunnel with no address rides a classic link: that one stays
 		bt_host_gone(b);	// no host up: its +DISC may have been lost (bt_at_stall's query)
 	}
@@ -216,9 +248,14 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		return;
 	}
 	if (strcmp(name, "SPP") == 0) {
-		// a host: the data link, no entry. One a query gave it in the host role stays until that role ends: its rights
-		// only ever narrow the classic tunnel's
-		b->data_link = true;
+		b->data_link = true;	// a host: the data link, no entry
+		// a query gave it one in the host role before this line came: that role is the data link now. The same
+		// device's other links keep the entry
+		int i = bt_peer_find(b->linked, b->links, a);
+		if (i >= 0) {
+			(void)bt_role_end(b, (uint8_t)i, BT_LINK_ROLE_PHONE);
+			(void)bt_roles_drop(b);
+		}
 		if (memcmp(b->data_addr, a, 6) != 0) {
 			memcpy(b->data_addr, a, 6);
 			b->data_uses = 0;	// nothing until the core says
@@ -228,8 +265,14 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		}
 		return;
 	}
-	if (bt_peer_find(b->linked, b->links, a) >= 0 || (bt_starts(name, "HOST") && memcmp(a, b->data_addr, 6) == 0)) {
-		return;		// the host may show in a query's HOSTDEVICE line too: it has no entry
+	uint8_t role = bt_role_word(name);
+	if (role == BT_LINK_ROLE_PHONE && memcmp(a, b->data_addr, 6) == 0) {
+		return;		// the host may show in a query's HOSTDEVICE line too: that role has no entry
+	}
+	int e = bt_peer_find(b->linked, b->links, a);
+	if (e >= 0) {
+		b->linked[e].flags |= role;	// another link of the same device; a device name adds none
+		return;
 	}
 	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
 	if (classic) {
@@ -250,7 +293,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	memset(p, 0, sizeof(*p));
 	memcpy(p->addr, a, 6);
 	p->kind = bt_kind_of_link(name);
-	p->flags = p->kind == HAL_BT_KIND_PTT ? BT_LINK_ROLE_PTT : p->kind == HAL_BT_KIND_PHONE ? BT_LINK_ROLE_PHONE : 0u;
+	p->flags = role != 0u ? role : BT_LINK_ROLE_AG;	// a link naming no role is a classic one
 	int f = bt_peer_find(b->scan, b->scan_n, a);
 	if (f >= 0) {
 		if (p->kind == HAL_BT_KIND_OTHER) {
@@ -272,37 +315,44 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 {
 	uint8_t a[6];
 	bool addr = bt_addr(s, a);
-	if (addr && strcmp(s + 12, ",SPP") == 0) {
+	const char *role = addr && s[12] == ',' ? s + 13 : "";
+	if (addr && strcmp(role, "SPP") == 0) {
 		b->data_link = false;
 		bt_host_gone(b);
-		return;		// the host left: entries stay, one in the host role until that role ends
+		// with it an entry a query gave it in the host role: the same device's other links keep the entry
+		int h = bt_peer_find(b->linked, b->links, a);
+		if (h >= 0) {
+			(void)bt_role_end(b, (uint8_t)h, BT_LINK_ROLE_PHONE);
+			(void)bt_roles_drop(b);
+		}
+		return;
 	}
-	bool mic = false;
 	bt_release(b);
 	if (!addr || bt_addr_zero(a)) {
 		b->links = 0;
 		bt_off_list_clear(b);
 		b->mic_open = false;
+		bt_mic_left(b, true);
 	} else {
+		// The role it names ends (a device name or none: every one). One the entry doesn't hold ends nothing: its
+		// other links are still up
+		uint8_t bit = bt_role_word(role);
 		int i = bt_peer_find(b->linked, b->links, a);
-		mic = i >= 0 && b->linked[i].kind == HAL_BT_KIND_MIC;
-		uint8_t off = b->off_n;
-		bool classic = i >= 0 && (b->linked[i].kind >= HAL_BT_KIND_COUNT || !bt_kinds[b->linked[i].kind].le);
 		if (i >= 0) {
-			b->links--;
-			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
+			(void)bt_role_end(b, (uint8_t)i, bit != 0u ? bit : BT_LINK_ROLES);
+			(void)bt_roles_drop(b);
 		} else {
+			uint8_t off = b->off_n;
 			bt_off_list_drop(b, a);
-			classic = off > BT_OFF_LIST_MAX || b->off_n != off;	// an unlisted classic link, or maybe one
-		}
-		if (classic) {
-			b->mic_open = false;	// a classic link ended, as above
+			if (off > BT_OFF_LIST_MAX || b->off_n != off) {
+				b->mic_open = false;	// an unlisted classic link ended, or maybe one
+				bt_mic_left(b, false);
+			}
 		}
 	}
 	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
 		b->data_link = false;	// a tunnel with no address rides a link: none is left
 	}
-	bt_mic_left(b, mic);
 }
 
 // +SCAN:<address>,<class>,<rssi>,<name>: a device found (once per address), the all-zero address the scan's end

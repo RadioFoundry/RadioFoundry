@@ -521,15 +521,48 @@ static void test_links(void)
 	CHECK(b.links == 1 && b.data_link);
 	feed(&b, "+CONN:000000000000,SPP\r\n");
 	CHECK(b.links == 1 && !b.data_link && bt_addr_zero(b.data_addr));
-	// The host's +CONN lost, a query gave it an entry: the entry stays until its host role ends (its rights only
-	// narrow the classic tunnel), not with the serial link
+	// The host's +CONN lost, a query gave it an entry: the entry ends with the host, by either line
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n");
 	CHECK(b.links == 1);
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 0);
+	// One device in the host role and linked as hands-free: one entry, which goes with its last link, whichever way
+	// each ends; a role it doesn't hold ends nothing, a device name adds none
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
 	CHECK(b.links == 1);
 	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,AG\r\n");
 	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n+DISC:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+DISC:A1B2C3D4E5F6,PTT-1\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+DISC:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6\r\n+CONN:A1B2C3D4E5F6,My Phone\r\n");
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n+DISC:A1B2C3D4E5F6\r\n");	// no role: every link
+	CHECK(b.links == 0);
+	// A role's end lets go of what came over it, the entry staying for its other link: the hands-free role the
+	// mic's opening, the host role the tunnel's PTT line
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
+	b.mic_open = true;
+	b.mic_ptt = true;
+	feed(&b, "+DISC:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 1 && !b.mic_open && !b.mic_ptt);
+	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n");
+	b.mic_ptt = true;
+	b.monitor = true;
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1 && !b.mic_ptt && !b.monitor);
+	b.mic_ptt = true;
+	feed(&b, "+CONN:000000000000,PTTKEYDEVICE\r\n");	// a role nobody holds: a held PTT goes on
+	CHECK(b.mic_ptt);
 	// A phone's hands-free link and its serial app share the address: the app's lines, either one, leave the
 	// hands-free entry
 	test_init(&b);
@@ -601,15 +634,13 @@ static void test_links(void)
 	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	CHECK((bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
 	test_init(&b);
-	// Its own +CONN makes it the host too; the entry stays with its host role, and the host's end ends no entry
+	// Its own +CONN ends that entry at once: the host is the data link alone; another host device stays
 	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
 	CHECK(b.links == 2);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
-	CHECK(b.links == 2 && b.data_link && !bt_addr_zero(b.data_addr));
+	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A && b.data_link && !bt_addr_zero(b.data_addr));
 	feed(&b, "+CONN:000000000000,SPP\r\n");
-	CHECK(b.links == 2 && !b.data_link);
-	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
-	CHECK(b.links == 0);
+	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A);
 }
 
 // A scan: each device once, its kind from its class, its rssi and name; the all-zero address ends it; the list stops
@@ -995,6 +1026,13 @@ static void test_tunnel_owner(void)
 	CHECK(!bt_ptt(&b) && !bt_monitor(&b));
 	tunnel(&b, "x");
 	CHECK(!b.data_le && bt_data_uses(&b) == 0);
+	// A Low Energy writer whose +CONN was lost gets nothing, though a classic device beside it has the Computer link
+	test_init(&b);
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	bt_allow(&b, b.linked[0].addr, HAL_BT_USE_HOST);
+	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0 && (bt_host_uses(&b) & HAL_BT_USE_HOST) != 0);
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK(b.data_le && bt_data_uses(&b) == 0 && bt_host_uses(&b) == 0);
 	// A mic allowed its PTT keeps it while a Low Energy host without PTT writes
 	test_init(&b);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
