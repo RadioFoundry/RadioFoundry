@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 #include "config.h"
+#include "hal_traits.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/path.h"
 #include "satellite/store.h"
@@ -787,6 +788,11 @@ void radio_req_dmr_color_code(uint8_t cc);	// 0..15
 void radio_req_vfo_sfr(uint8_t a);
 // Hear all latched on (every talkgroup on our slot, as while MONITOR is held) until off or the channel changes
 void radio_req_dmr_hear_all(bool on);
+#if RFOUNDRY_PACKET_MODEM
+// Count the voice frames a modem with its own vocoder plays, for a test (HAL_VF_RELAY, ambeVoiceRxCount): RAM only
+void radio_req_voice_copy(bool on);
+bool radio_voice_copy(void);
+#endif
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
 // focused transmits to it once (one-shot) and keeps it as the talk target for the reply window, then the channel's
 // (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once

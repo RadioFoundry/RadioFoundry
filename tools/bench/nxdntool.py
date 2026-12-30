@@ -30,7 +30,8 @@ four VCH as on air) and the call's start, updates and end. The input is what p25
 (`fsk4_bench.py rx --records`, their sliced symbols in order) with --records, or `rfoundry_debug.py air rx` records with
 --air-jsonl. --ran: the receiver's RAN (0, the default, takes all). With --expect: frames missed, channel bit errors
 per frame (before FEC), VCH handed on that differ from the ones sent. The last line sums it up: RAN, source,
-destination, call type, frames, voice frames, CRC failures. Exit code 0 when a call was heard (and, with --expect, its
+destination, call type, frames, voice frames, CRC failures, then the frames and failures in the call and outside it
+and whether each call ended with its release. Exit code 0 when a call was heard (and, with --expect, its
 fields match), else 1.
 
 disc reads discriminator samples (int16 LE) through the soft modem first: 8 kHz up to ten samples a symbol (24 kHz at
@@ -132,11 +133,18 @@ def frame_fails(f):
     return out + ["FACCH1 %d" % x["half"] for x in f.get("facch", []) if x["errs"] < 0]
 
 
+def adjoins(dt, period):
+    """Whether two frames dt apart are one or two frame periods apart (one frame lost between them), within 5 %: the
+    soft modem's timing moves a frame by far less, and static the decoder takes for a frame falls anywhere"""
+    n = round(dt / period)
+    return n in (1, 2) and abs(dt - n * period) * 20 < period
+
+
 def split_calls(lines):
     """(the frames of each call, whether each ended with its release, the frames outside every call). A frame's line
     comes before the events it causes, so a call has the frame before its start and the one before its end. A call
-    joined late also has the frames that lead up to that one without a gap: its header and what follows, too damaged to
-    read"""
+    joined late also has the frames that lead up to that one without a gap of more than one lost frame: its header and
+    what follows, too damaged to read"""
     frames, calls, released, first = [], [], [], None
     for x in lines:
         if x["ev"] == "frame":
@@ -152,8 +160,13 @@ def split_calls(lines):
         released.append(False)
     spans, end = [], 0
     for a, late, b in calls:
-        gap = frames[a + 1]["t_us"] - frames[a]["t_us"] if late and a + 1 < b else 0
-        while gap and a > end and abs(frames[a]["t_us"] - frames[a - 1]["t_us"] - gap) * 20 < gap:
+        if spans and spans[-1][1] > a:
+            # A header that ends one call and starts the next is the next call's
+            spans[-1] = (spans[-1][0], a)
+            end = a
+        # The decoder coasts over a frame lost inside a call, so the call's first two frames give the period
+        period = frames[a + 1]["t_us"] - frames[a]["t_us"] if late and a + 1 < b else 0
+        while period and a > end and adjoins(frames[a]["t_us"] - frames[a - 1]["t_us"], period):
             a -= 1
         spans.append((a, b))
         end = b
@@ -381,7 +394,8 @@ def cmd_selftest(a):
               r)
         m = summary(run(["decode", p("clean4800.dibits")]))
         check("summary", m["calls"] == 1 and m["ran"] == 7 and m["src"] == 1001 and m["dst"] == 77 and
-              m["type"] == "group" and m["crc_fail"] == 0 and m["voice"] > 0, summary_text(m))
+              m["type"] == "group" and m["crc_fail"] == 0 and m["voice"] > 0 and m["released"] and
+              m["call_fails"] == [] and m["outside_frames"] == 0, summary_text(m))
         e = gen("unit", "--unit", "2002", "--src", "1001", "--emergency", "--voice-frames", "8")
         r = cmp("unit", run(["decode", p("unit.dibits")]))
         check("unit call, emergency", r["vcall_ok"] and e["vcall"]["call_type"] == 4 and e["vcall"]["cc_opt"] & 0x80, r)

@@ -21,9 +21,6 @@
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
-#if CONFIG_VOICE_CAPTURE
-#include "dmr/ambe/ambeVoice.h"
-#endif
 #if CONFIG_DMR_DATA_CORE
 #include "codeplug/codeplug_kv.h"
 #endif
@@ -736,32 +733,6 @@ static void board_section(dl_text_t *t)
 	board_lines(t, 0, DL_BOARD_LINES);
 }
 
-// The voice frames captured, in order: 18 hex digits a frame, L a lost one
-static void voice_cap_section(dl_text_t *t)
-{
-#if CONFIG_VOICE_CAPTURE
-	const ambe_cap_entry_t *e;
-	uint8_t want;
-	uint8_t n = ambeVoiceCapture(&e, &want);
-	dl_text(t, "vcap.\1built=1\nwant=%u\ncount=%u\nframes=", want, n);
-	for (uint8_t i = 0; i < n; i++) {
-		if (i != 0) {
-			dl_text(t, ",");
-		}
-		if (e[i].lost) {
-			dl_text(t, "L");
-			continue;
-		}
-		for (uint8_t k = 0; k < sizeof e[i].frame; k++) {
-			dl_text(t, "%02x", e[i].frame[k]);
-		}
-	}
-	dl_text(t, "\n");
-#else
-	dl_text(t, "vcap.built=0\n");
-#endif
-}
-
 // Indexed by number (DL_VIEW_TABLE)
 #define DL_VIEW_NAME(id, n, name)	[n] = name,
 static const char *const section_names[DL_VIEW_COUNT] = { DL_VIEW_TABLE(DL_VIEW_NAME) };
@@ -893,7 +864,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		debuglink_view_t3_roam(v, t);
 		break;
 	case DL_VIEW_VOICE_CAP:
-		voice_cap_section(t);
+		debuglink_view_voice_cap(t);
 		break;
 	case DL_VIEW_T3_MSG:
 		debuglink_view_t3_msg(v, t);

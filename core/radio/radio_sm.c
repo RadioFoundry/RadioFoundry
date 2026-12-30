@@ -2134,22 +2134,47 @@ static bool hear_all_on(const radio_sm_t *sm)
 	return sm->hear_all_latch;
 }
 
-#if CONFIG_DMR_PRIVACY
+#if RFOUNDRY_PACKET_MODEM
+// A test's copy of the frames a modem with its own vocoder plays (RREQ_VOICE_COPY)
+static bool voice_copy;
+#define VOICE_COPY	voice_copy
+#else
+#define VOICE_COPY	false
+#endif
+
 // A modem with its own vocoder, on a channel with privacy or a key: the voice frames through the MCU, so the stack
 // scrambles and descrambles them (hal_vf_mode_t). The hotspot sets its own route
+#if CONFIG_DMR_PRIVACY
 static bool modem_codec;
+#define MODEM_CODEC	modem_codec
+#else
+#define MODEM_CODEC	false
+#endif
 static void modem_codec_set(const radio_sm_t *sm, bool on)
 {
 	const hal_dmr_modem_t *m = board.dmr;
 
 	if (sm->hotspot || sm->view.rx_off_band || !board_modem_voice() || m == NULL || m->voice_frames == NULL)
 		return;		// (off the bands the modem isn't in DMR mode)
+#if CONFIG_DMR_PRIVACY
 	modem_codec = on && m->rec_frame != NULL && m->play_frame != NULL;
-	m->voice_frames(modem_codec ? HAL_VF_CODEC : HAL_VF_OFF);
-}
-#define MODEM_CODEC	modem_codec
 #else
-#define MODEM_CODEC	false
+	(void)on;
+#endif
+	m->voice_frames(MODEM_CODEC ? HAL_VF_CODEC : VOICE_COPY ? HAL_VF_RELAY : HAL_VF_OFF);
+}
+
+#if RFOUNDRY_PACKET_MODEM
+static void voice_copy_request(const radio_sm_t *sm, bool on)
+{
+	voice_copy = on;
+	modem_codec_set(sm, sm->view.dmr.privacy);	// the hotspot's route stays: the next DMR channel sets ours
+}
+
+bool radio_voice_copy(void)
+{
+	return voice_copy;
+}
 #endif
 
 static void dmr_configure(radio_sm_t *sm)
@@ -2332,9 +2357,7 @@ static void dmr_configure(radio_sm_t *sm)
 	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, sm->view.dmr.target_name);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
-#if CONFIG_DMR_PRIVACY
 	modem_codec_set(sm, privacy);
-#endif
 }
 
 // The stack follows a change of the channel's DMR settings (talk target, temporary color code, timeslot, hear all). On a
@@ -2549,6 +2572,10 @@ static bool modem_voice_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 static void modem_voice_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 {
 	(void)ctx;
+#if RFOUNDRY_PACKET_MODEM
+	if (voice_copy)
+		ambeVoiceRxCount(ambe72);
+#endif
 	if (MODEM_CODEC)
 		board.dmr->play_frame(ambe72);
 }
@@ -9504,6 +9531,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	settings_to_radio(st, &rs);
 	use_settings(sm, &rs, now_ms);
 	kv_load(sm, now_ms);
+#if CONFIG_APRS
+	aprs_reload();		// its settings from the stored ones too, and its codeplug key over them
+#endif
 #if CONFIG_P25
 	radio_p25_set_settings(&h->p25);
 #endif
@@ -10765,6 +10795,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_MODE: mode_request(sm, req, busy, now_ms); break;
 	case RREQ_DMR_HEAR_ALL: set_hear_all_latch(sm, req->arg != 0); break;
 	case RREQ_DMR_FOCUS: dmr_focus_request(sm, req); break;
+#if RFOUNDRY_PACKET_MODEM
+	case RREQ_VOICE_COPY: voice_copy_request(sm, req->arg != 0); break;
+#endif
 #if CONFIG_DMR_PRIVACY
 	case RREQ_DMR_PRIVACY: dmr_privacy_request(sm, req); break;
 #endif
@@ -10924,6 +10957,16 @@ uint8_t radio_volume_stored(uint8_t step)
 	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
+// The transmitter is in use: a transmission, or DMR keying between its bursts
+static bool tx_keyed(const radio_sm_t *sm)
+{
+	bool tx = sm->view.state == RS_TX;
+#if CONFIG_DMR
+	tx = tx || sm->dmr_keyed;
+#endif
+	return tx;
+}
+
 // Knob which's position after its reading v (0 to 100), with seen the one before it (-1: none yet). Without the filter
 // for noisy readings (BOARD_KNOB_FILTER) a change of 2 % or more counts at once, and the ends exactly
 static int knob_position(radio_sm_t *sm, unsigned which, int seen, int v)
@@ -10955,12 +10998,16 @@ static void follow_volume_b(radio_sm_t *sm)
 // Follow a volume knob the MCU reads (soft volume), its readings filtered by knob_position. A radio
 // with no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that
 // can read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
-static void follow_volume(radio_sm_t *sm)
+static void follow_volume(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (board.power == NULL || board.power->volume == NULL) {
 		return;
 	}
-	int v = board.power->volume();
+	// A knob that sets the loudness itself is only watched here, and switching between transmit and receive can
+	// disturb its reading: the last position stands while the transmitter is in use and for a moment after
+	bool hold = !radio_volume_settable() && sm->knob_seen >= 0 &&
+		(tx_keyed(sm) || (sm->tx_end_ms != 0 && now_ms - sm->tx_end_ms < RADIO_KNOB_TX_QUIET_MS));
+	int v = hold ? sm->knob_seen : board.power->volume();
 	if (v >= 0) {
 		// The knob's own position, in force or not: the UI shows the unlock hint when a held knob turns
 		v = knob_position(sm, 0, sm->knob_seen, v);
@@ -11005,11 +11052,7 @@ static void follow_volume(radio_sm_t *sm)
 // instead gets the reading a second for display, and nothing acts on it: no thresholds are defined for a supply
 static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	bool tx = sm->view.state == RS_TX;
-#if CONFIG_DMR
-	tx = tx || sm->dmr_keyed;
-#endif
-	if (tx) {
+	if (tx_keyed(sm)) {
 		sm->tx_end_ms = now_ms;
 		return;
 	}
@@ -11309,7 +11352,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
-	follow_volume(sm);
+	follow_volume(sm, now_ms);
 	follow_volume_b(sm);
 	battery_poll(sm, now_ms);
 #if CONFIG_RADIO_DETOUR

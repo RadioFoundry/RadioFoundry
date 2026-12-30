@@ -56,7 +56,7 @@ extra = [
 	{ name = "scan-bench", make = ["CONFIG_SCAN_BENCH=y"] },
 ]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 166912
+ram_static = 165376
 
 [flash]
 family = "usb-dfu"

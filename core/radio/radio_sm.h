@@ -128,6 +128,10 @@
 // Battery monitor: one reading a second, none while transmitting and for a while after (the load sags the voltage)
 #define RADIO_BATT_PERIOD_MS	1000
 #define RADIO_BATT_TX_QUIET_MS	3000
+// A volume knob the MCU only watches (it can't set the volume) isn't read while transmitting, nor for this long after.
+// Switching between transmit and receive can disturb the reading; a measured radio settled 64 ms after the end of a
+// transmission
+#define RADIO_KNOB_TX_QUIET_MS	200
 
 // FM transmit tones
 #define RADIO_BURST_HZ		1750
@@ -220,6 +224,9 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+#if RFOUNDRY_PACKET_MODEM
+	RREQ_VOICE_COPY,	// arg: 1 count the frames a modem with its own vocoder plays (ambeVoiceRxCount), 0 off
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -255,7 +262,9 @@ typedef struct {
 
 #if CONFIG_DMR
 #define RADIO_NAMES_MAX		(1 + CODEPLUG_LIST_LEN)	// talk target and the listen list's contacts
-#define RADIO_LOOKUPS		4	// IDs looked up in all contacts / the DMR ID database, most recent kept
+// IDs looked up in all contacts / the DMR ID database, most recent kept: at least the five one view shows (the target,
+// both ends of the call and of the last call), or each change of the view looks them all up again
+#define RADIO_LOOKUPS		5
 
 // A contact name the screens show for a talkgroup or an ID
 typedef struct {
