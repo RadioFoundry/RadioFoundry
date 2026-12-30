@@ -18,7 +18,6 @@ static int width, height, bpp, stride;	// the frame buffer's: the panel's, or it
 // the status strip where the edge lets a pixel through
 static int pw, ph, fx, fy;
 static bool fb_safe, insets_dirty;	// insets_dirty: the first frame, or gfx_invalidate (the panel may have lost them)
-static uint8_t inset_sent;	// bpp 4, fb_safe: the palette entry a capture last gave the insets (pal_black)
 static int clip_x0, clip_y0, clip_x1, clip_y1;	// panel coordinates, x1, y1 exclusive
 // The viewport (the board's safe area): every drawing call takes coordinates relative to it
 static int ox, oy, vw, vh;
@@ -37,6 +36,7 @@ static uint8_t pal_n, pal_n_sent;	// entries set
 static uint16_t pal_used;		// bit n: entry n drawn since the last gfx_clear
 static color_t last_color;		// the last lookup, for runs of one color (text is drawn pixel by pixel)
 static uint8_t last_index = 0xFFu;	// 0xFF: none
+static uint8_t inset_sent;		// fb_safe: the entry a capture last gave the insets (pal_black)
 
 static inline void put4(uint8_t *row, int x, uint8_t i)
 {
