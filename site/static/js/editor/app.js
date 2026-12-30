@@ -529,6 +529,7 @@ function radioTab() {
 			field("privateHang", t("editor.general.private_hang"), 3, t("editor.general.hang_help"), num(0, 255)),
 			field("arsServer", t("editor.general.ars_server"), 8, t("editor.general.ars_server_help"), areaKey("arsServer")),
 			field("ipGateway", t("editor.general.ip_gateway"), 8, t("editor.general.ip_gateway_help"), areaKey("ipGateway")),
+			field("aprsDmrDst", t("editor.general.aprs_dmr_dst"), 8, t("editor.general.aprs_dmr_dst_help"), areaKey("aprsDmrDst")),
 			onOff("callEndTone", t("editor.general.call_end_tone")),
 			onOff("totWarnTone", t("editor.general.tot_warn_tone")),
 			onOff("batteryTone", t("editor.general.battery_tone")),
