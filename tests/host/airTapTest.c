@@ -81,16 +81,15 @@ static void make_pulse(double *h, int osr, uint8_t shape, double alpha)
 				v += hf * x / sin(x) * cos(2 * M_PI * f * t);
 			}
 		} else {
-			// Root raised cosine (NXDN's, without its sinc shaper: the receive filter is not matched to it)
-			double x = t * rate;
+			// NXDN (TS 1-A 3.4): the root raised cosine H(f) times the shaper P(f) = sin(pi f T) / (pi f T)
+			double f1 = rate * (1 - alpha) / 2, f2 = rate * (1 + alpha) / 2;
 
-			if (fabs(x) < 1e-9)
-				v = 1 - alpha + 4 * alpha / M_PI;
-			else if (fabs(fabs(4 * alpha * x) - 1) < 1e-6)
-				v = alpha / sqrt(2) * ((1 + 2 / M_PI) * sin(M_PI / (4 * alpha)) + (1 - 2 / M_PI) * cos(M_PI / (4 * alpha)));
-			else
-				v = (sin(M_PI * x * (1 - alpha)) + 4 * alpha * x * cos(M_PI * x * (1 + alpha))) /
-				    (M_PI * x * (1 - (4 * alpha * x) * (4 * alpha * x)));
+			for (double f = 2.5; f < f2; f += 5) {
+				double hf = f < f1 ? 1 : sqrt(0.5 + 0.5 * cos(M_PI * (f - f1) / (f2 - f1)));
+				double x = M_PI * f / rate;
+
+				v += hf * sin(x) / x * cos(2 * M_PI * f * t);
+			}
 		}
 		h[i] = v;
 		sum += v;
@@ -553,8 +552,9 @@ static void testNxdnSer(void)
 		       noise[i] * 100, out_nsync, nerr, ncmp, ncmp ? 100.0 * nerr / ncmp : 0);
 		// The soft modem misses some of NXDN's short syncs (10 symbols, 4 ms): the integrator's leak sags across
 		// them by more than the fit allows after a run of data off center. The timing holds from the last one, and
-		// the framer searches the symbols for syncs itself
-		CHECK(out_nsync >= 36 && ncmp > 8000 && (double)nerr / ncmp <= (i ? 0.02 : 0.002), "NXDN noise %.2f: %u syncs, %u errors in %u",
+		// the framer searches the symbols for syncs itself. The errors come where those runs of data are, with the
+		// noise as without it (the short integrate and dump had 1.2 % with it)
+		CHECK(out_nsync >= 36 && ncmp > 8000 && (double)nerr / ncmp <= (i ? 0.006 : 0.004), "NXDN noise %.2f: %u syncs, %u errors in %u",
 		      noise[i], out_nsync, nerr, ncmp);
 		air_tap.close();
 	}

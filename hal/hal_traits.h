@@ -21,6 +21,12 @@
 #define RFOUNDRY_NO_PCM		1
 #endif
 
+// The DMR voice runs through the MCU (core/dmr/ambe/ambeVoice.h): its frames, queues and vocoder calls between the call
+// stack and hal_audio_t. The Makefile gives 0 with BOARD_NO_PCM, where no audio callback could empty the queues
+#ifndef RFOUNDRY_MCU_VOICE
+#define RFOUNDRY_MCU_VOICE	1
+#endif
+
 // The air tap gives the derivative of the deviation (hal_baseband_t.rx_slope_hz): the soft modem integrates it
 #ifndef RFOUNDRY_SLOPE_TAP
 #define RFOUNDRY_SLOPE_TAP	1

@@ -266,6 +266,7 @@ typedef struct {
 	bool hunt_steady;	// this carrier has been steady long enough to be a sender keying up ahead of its header
 	uint32_t t_quiet;	// the last poll the carrier detector read a quiet channel (the carrier came after it)
 	uint32_t t_chan;	// now_us when the channel was set (mode_reset)
+	uint32_t chan_tick;	// the tick the frequency changed at
 	bool hunt_join_open;	// the first carrier since the channel was set is still to come
 	bool hunt_joined;	// that carrier was on already when the channel was set: a transmission joined, its key-up past
 	bool hunt_tx;		// a transmission began: the first dwell after it and its answer slot is still to choose
@@ -366,7 +367,6 @@ typedef struct {
 	uint8_t last_rx_kind, last_rx_index, last_rx_sync;
 	uint8_t last_rx_payload[DMR_PAYLOAD_MAX];
 	hrc6000_dmr_vstate_t vs[2];	// per slot phase (tick & 1 of the slot)
-	hrc6000_dmr_held_t held[2];	// per slot phase: a lone burst A waiting for its B
 
 	// Transmit
 	uint8_t tx_state;
@@ -383,10 +383,12 @@ typedef struct {
 	uint32_t tx_wait;	// ticks waited for alignment
 	uint32_t tx_go_tick;
 	uint32_t tx_last_setup;	// tick of the last burst set up
-	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick (here: txq word-aligned)
+	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick
 	bool tx_any_setup;
 	uint8_t reg40;		// shadow of 0x40 while transmitting
 	uint8_t sync_cur;	// sync family in page 1
+	hrc6000_dmr_held_t held[2];	// receive, per slot phase: a lone burst A waiting for its B (here: held through last_hdr
+				// lend an air session their memory, platform/cortexm/hrc/dmr_glue.c)
 	dmr_tx_burst_t txq[HRC6000_DMR_TXQ_DEPTH];
 	volatile uint8_t txq_head, txq_tail;
 	dmr_tx_burst_t last_hdr;	// repeated when the queue runs dry in the header phase
