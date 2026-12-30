@@ -425,3 +425,14 @@ def test_scan_bench_every_rx_start_is_kept():
     for _ in range(4):
         w.read()
     assert w.rx_starts == [100, 500, 900]
+
+
+def test_tone_burst_channel():
+    img = user_codeplug()
+    _, pos = hil_zone.plan(img, wanted(["fm", "fm_burst"]))
+    _, plain = cps_client.channel_addr(1024)
+    _, burst = cps_client.channel_addr(1023)
+    assert pos == {"fm": 0, "fm_burst": 1}
+    assert img[burst + hil_zone.CH_SFR_B] not in (0xFF,) and img[burst + hil_zone.CH_SFR_B] & hil_zone.SFRB_TONE_BURST
+    assert img[plain + hil_zone.CH_SFR_B] == 0xFF or not img[plain + hil_zone.CH_SFR_B] & hil_zone.SFRB_TONE_BURST
+    assert not img[burst + 0x33] & hil_zone.FLAG_RX_ONLY

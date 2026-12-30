@@ -451,6 +451,9 @@ Where it is called:
 The GD32F30x takes the STM32F4's paths: `cm_fault` (`platform/cortexm/crash_cm.c`), the capture, `reboot()` in
 `system.c`, first thing in `main()`; it has no stub entry or ROM DFU entry yet.
 
+On the GD32F30x and AT32F43x, an interrupt that nothing handles (`Default_Handler` in `startup.c`) also turns the
+transmitter off, with interrupts off, and then waits for the watchdog to reset the radio.
+
 Every reboot request (the debug link's REBOOT, the CPS's reset, the storage UI) goes through `board.system->reboot`, so
 it is covered by the reset row. The time from power-on to the first `board_rf_safe` is the factory bootloader's (and, on a board with a BL2, its handful of instructions), which RadioFoundry can't change.
 
