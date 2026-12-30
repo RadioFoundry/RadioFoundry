@@ -919,7 +919,10 @@ def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
     v0 = register(trunk_tx, s)
     returns0 = num(v0, "t3.returns")
     _, before = trunk_tx.counters()
-    L.voice_test(True)
+    # A modem that encodes the voice itself has no test signal: the over carries its mic, and only the cease is judged
+    test_signal = trunk_tx.view(["dmr"]).get("dmr.modem_voice") != "1"
+    if test_signal:
+        L.voice_test(True)
     L.ptt(True, PTT_MAX_MS)
     try:
         wait_held(trunk_tx, lambda x: x.get("t3.state") == "follow" and x.get("t3.can_talk") == "1", GRANT_S,
@@ -952,7 +955,8 @@ def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
         raise
     finally:
         L.ptt(False)
-        L.voice_test(False)
+        if test_signal:
+            L.voice_test(False)
     _, after = trunk_tx.counters()
     d = counter_deltas(before, after, ["call.rc_good", "call.rc_bad", "call.rc_ceased"])
     print(f"over ended {took:.2f} s after the command; {d}")

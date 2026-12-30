@@ -69,9 +69,6 @@ typedef struct {
 	// Optional: the chip keeps its verified slot through a transmission and reports no slot again; lost, then rx_ready,
 	// after each makes it hunt again
 	bool rx_rehunt;
-	// The board's first carrier reading after rx_ready comes late in a burst (a slow carrier detector): no lost and
-	// ready again when it comes SCT_DMR_CR_LATE_MS or more after rx_ready, which would cut that burst (modem-sct.md 3)
-	bool cr_late_keep;
 	// Optional: a running count of the chip's burst line edges, rising and falling, from the board's interrupt (any
 	// start value: the engine takes differences within a transmission); a board whose RF outlasts the line's fall
 	// counts that fall only once the burst is off the air. With it, a transmission ends at the fall of its last
@@ -242,7 +239,7 @@ typedef struct {
 #define SCT_DMR_CR_HOLD_MS	360
 // CARRIER_READY ready this long with nothing heard (no sync, slot or frame): lost, then ready again (modem-sct.md 3)
 #define SCT_DMR_CR_REARM_MS	2000
-// The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
+// A repeater's outbound back after a gap this long, kept from the chip by the hold: lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
 // rx_acquiring: a carrier back this recently and its slots not verified yet
 #define SCT_DMR_CR_ACQUIRE_MS	1000
