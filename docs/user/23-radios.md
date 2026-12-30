@@ -1185,6 +1185,9 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
 
+An optional diagnostic build can report the Bluetooth module version over the programming cable.
+See [Module power](../spec/hardware-dm36.md#6-module-power) for the diagnostic.
+
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 
 ## Planned radios

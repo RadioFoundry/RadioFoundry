@@ -664,8 +664,8 @@ serialmicTest: serialmicTest.c $(ROOT)/drivers/input/serialmic/serialmic.c $(ROO
 anytoneMicTest: anytoneMicTest.c $(ROOT)/drivers/input/anytone_mic/anytone_mic.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ anytoneMicTest.c
 
-btAtTest: btAtTest.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
-	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ btAtTest.c
+btAtTest: btAtTest.c $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at_probe.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -DCONFIG_BT=1 -o $@ $(filter %.c,$^)
 
 # The device layer over each command set (drivers/bluetooth/bt_dev.c), with the host stream and the BT01
 BTDEV := $(ROOT)/drivers/bluetooth/bt_dev.c $(ROOT)/drivers/bluetooth/bt_spkmic_bt01.c

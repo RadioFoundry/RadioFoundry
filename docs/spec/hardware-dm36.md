@@ -37,7 +37,18 @@ The keypad shares pins with the display. The two side keys have their own active
 
 ## 6. Module power
 
-Firmware drives PTB16 low during board initialization to disable the fitted module. The board uses the programming cable for host traffic.
+Firmware drives PTB16 low during board initialization to disable the Bluetooth module. The board uses the programming
+cable for host traffic.
+
+An [independent bench test](https://github.com/RadioFoundry/RadioFoundry/pull/2195) found the module on UART3 at
+115200 8N1, with PTA13 receiving from the module and PTA14 sending to it. PTB16 enables it high. On the tested
+handset the module reported `+READY` after about 300 ms and answered `AT+VER?` with `+VER:ET25_BFDZ_V1004`.
+Driving PTB16 low stops the module firmware on that handset but does not guarantee a full power cut.
+
+Build with `make BOARD=dm36 CONFIG_BT=y` to try the module probe. Leave the radio idle with its squelch closed.
+Over the programming cable, use `rfoundry_debug.py view --section bt` to read `bt.present` and `bt.module`.
+The probe disables the module after a valid answer or timeout and retains the detected version until restart.
+The [shared Bluetooth stack](bluetooth.md) does not pair devices or route audio on this board yet.
 
 ## 7. Display
 

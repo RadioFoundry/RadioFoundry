@@ -268,6 +268,12 @@ hardware = "a Bluetooth module on a UART"
 spec = "docs/spec/bluetooth.md"
 source = ["drivers/bluetooth", "core/bt", "hal/hal_bt.h"]
 
+[feature.bt_probe]
+switch = "BT"
+hardware = "a module running ET25_BFDZ firmware on a UART"
+spec = "docs/spec/bluetooth.md"
+source = ["drivers/bluetooth/cmd_at/bt_cmd_at_probe.c", "drivers/bluetooth/bt_dev.c"]
+
 [feature.bt_audio]
 switch = "BT_AUDIO"
 hardware = "a Bluetooth module with a hands-free audio path the board can switch"
