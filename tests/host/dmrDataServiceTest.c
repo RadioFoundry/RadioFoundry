@@ -3150,6 +3150,15 @@ static void testUnasked(void)
 	lists = txLists;
 	runMainTask(300000);
 	CHECK(dmrDataServiceLrrpTriggerCount() == 0 && txLists == lists);
+	// A start and its stop both queued while the radio can't send: the start, handled first, doesn't outlive the stop
+	ch.canTransmit = false;
+	receiveLrrp("0909220411223344343101");
+	runMainTask(500);
+	receiveLrrp("0f06220411223344");
+	runMainTask(1000);
+	ch.canTransmit = true;
+	runMainTask(8000);
+	CHECK(dmrDataServiceLrrpTriggerCount() == 0);
 	// An answer waiting for a clear channel isn't sent on the next one
 	channelClear = false;
 	receiveLrrp("050922040a0b0c0d516257");

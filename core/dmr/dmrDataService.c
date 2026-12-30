@@ -1945,6 +1945,13 @@ static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 
 		case LRRP_REQUEST_TRIGGERED_STOP:
 			{
+				// Again here: a start queued ahead of it made its trigger only now
+				lrrpTrigger_t *t = lrrpFindTrigger(pending->src, request->requestId, request->requestIdLength);
+
+				if (t != NULL)
+				{
+					t->active = false;
+				}
 				lrrpSend(pending->src, doc, lrrpBuildTriggeredStopResponse(request->requestId, request->requestIdLength, doc),
 						 DMR_DATA_SMS_PREAMBLES, false);
 			}
