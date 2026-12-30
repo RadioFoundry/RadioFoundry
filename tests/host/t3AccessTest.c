@@ -1902,7 +1902,7 @@ static void test_power_save(void)
 	t3_ms_slc(&ms, T, t3_sysparms_build(&sp));
 	uint32_t t0 = T;
 	CHECK(!ms.asleep, "awake right after registering");
-	frames(&ms, 40);	// T_Awake (2 s) runs out
+	frames(&ms, 120);	// T_Awake (2 s) runs out; with the loop below, longer than T_Nosig
 	int wrong = 0, asleep = 0;
 	for (int i = 0; i < 64; i++) {
 		frame(&ms);

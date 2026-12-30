@@ -842,7 +842,7 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 
 | Name | Value | Standard range (Annex A) |
 |---|---|---|
-| T_Nosig | 5 s | 1-15 s |
+| T_Nosig | 10 s | 1-15 s |
 | Hunt dwell | 700 ms | |
 | Settle after a retune | 60 ms: what is heard sooner belongs to the old channel | |
 | TV_Inactive | 2.5 s | 0-20 s |
