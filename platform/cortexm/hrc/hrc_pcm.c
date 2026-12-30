@@ -14,7 +14,8 @@
 //
 // Mic level for VOX (CONFIG_VOX, hrc_pcm_mic_level): for a radio with no analog mic level tap, the level is
 // measured on the same mic PCM (docs/spec/radio-features.md 3.4). The first call starts the I2S and its DMA without the
-// stream (the meter); the DMA interrupt measures each half itself, so the audio task isn't woken for it. Once nobody
+// stream (the meter); the DMA interrupt measures each half itself, so the audio task isn't woken for it. It reaches
+// the meter through meter_irq, set by that first call, so a radio that never asks links none of it. Once nobody
 // has asked for METER_IDLE_HALVES halves the interrupt hands the stop to the audio task, unless the stream runs. The
 // stream and the meter share the I2S: each stops it only when the other isn't using it (hw_on). Their start and stop
 // decisions run with the scheduler suspended, since VOX (the radio task) and the debug link ask from different tasks.
@@ -76,6 +77,7 @@ static volatile bool meter_on;
 static volatile bool meter_stop;	// the interrupt asks the audio task to stop the I2S
 static volatile uint8_t meter_idle;	// halves since the last mic_level() call
 static uint32_t meter_fail_ms;		// when the last start found no clock, 0: none
+static void (*volatile meter_irq)(uint8_t done, BaseType_t *woken);	// meter_halves, from the first mic_level() call
 #endif
 
 // The FIFO path: the FM copy (an air interface) and beeps in FM receive use it
@@ -134,20 +136,9 @@ void HRC_PCM_IRQHandler(void)
 	}
 	BaseType_t woken = pdFALSE;
 #if CONFIG_VOX
-	if (meter_on) {
-		for (uint8_t half = 0; half < 2; half++) {
-			if (done & (1u << half)) {
-				hrc_port_pcm_rx_sync(&rx_buf[half * HALF_WORDS], HALF_WORDS * sizeof rx_buf[0]);
-				miclevel_block_step(&meter, &rx_buf[half * HALF_WORDS], AUDIO_BLOCK_SAMPLES, 2u);
-			}
-		}
-		if (++meter_idle >= METER_IDLE_HALVES) {
-			meter_on = false;	// nobody reads it (VOX off): the stream's use alone decides now
-			if (!running) {
-				meter_stop = true;
-				vTaskNotifyGiveFromISR(task, &woken);
-			}
-		}
+	void (*m)(uint8_t, BaseType_t *) = meter_irq;
+	if (m != NULL && meter_on) {
+		m(done, &woken);
 	}
 #endif
 	if (!running) {
@@ -462,6 +453,24 @@ bool hrc_pcm_spk_pending(void)
 }
 
 #if CONFIG_VOX
+// The meter's part of the DMA interrupt: each half received measured, and the stop once nobody asks
+static void meter_halves(uint8_t done, BaseType_t *woken)
+{
+	for (uint8_t half = 0; half < 2; half++) {
+		if (done & (1u << half)) {
+			hrc_port_pcm_rx_sync(&rx_buf[half * HALF_WORDS], HALF_WORDS * sizeof rx_buf[0]);
+			miclevel_block_step(&meter, &rx_buf[half * HALF_WORDS], AUDIO_BLOCK_SAMPLES, 2u);
+		}
+	}
+	if (++meter_idle >= METER_IDLE_HALVES) {
+		meter_on = false;	// nobody reads it (VOX off): the stream's use alone decides now
+		if (!running) {
+			meter_stop = true;
+			vTaskNotifyGiveFromISR(task, woken);
+		}
+	}
+}
+
 uint8_t hrc_pcm_mic_level(const hrc_pcm_cfg_t *c)
 {
 	// A chip whose clocks need turning on (cfg.clock) would have them turned on and off from VOX's poll: not done
@@ -469,6 +478,7 @@ uint8_t hrc_pcm_mic_level(const hrc_pcm_cfg_t *c)
 		return 0;
 	}
 	setup(c);
+	meter_irq = meter_halves;
 	vTaskSuspendAll();
 	meter_idle = 0;
 	bool was_on = meter_on;
