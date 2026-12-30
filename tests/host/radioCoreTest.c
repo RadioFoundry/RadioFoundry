@@ -15737,6 +15737,59 @@ static void test_t3_timer_talking(void)
 	sim.repeater = false;
 }
 
+// The same in a talkgroup call another radio started: the radio leaves it sending nothing (6.6.2.3.2.5), and only once
+// its terminator is out: a retune in the tick that ended the over cut it
+static void test_t3_timer_talking_group(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_csbk_t b = { .lb = true, .op = T3_OP_C_BCAST };
+	b.u.bcast.type = T3_ANN_CALL_TIMERS;
+	b.u.bcast.syscode = t3_code();
+	b.u.bcast.reg = true;
+	b.u.bcast.parms2 = 20u << 12;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_TG;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	CHECK(sm.view.ch.timeslot == 2);
+	uint32_t t0 = now;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(sm.view.state == RS_TX);
+	unsigned maints = t3_sent(T3_OP_P_MAINT);
+	unsigned from = sim.air_count;
+	while (sm.view.state == RS_TX && now - t0 < 25000u) {
+		from = sim.air_count;
+		run(20);
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_CEASED);
+	// Back on the TSCC's slot only with the terminator already out
+	for (int i = 0; i < 2000 && sm.view.ch.timeslot == 2; i++) {
+		run(1);
+	}
+	bool term = false;
+	for (unsigned k = from; k < sim.air_count && k < SIM_AIR_MAX; k++) {
+		term |= sim.air[k].kind == DMR_BURST_TERMINATOR_LC;
+	}
+	CHECK(term && sm.view.ch.timeslot == 1 && radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == maints);
+	req(RREQ_PTT, 0);
+	run(300);
+	b.u.bcast.parms2 = 0;
+	t3_csbk_rx(&b, 1);
+	t3_site_run(300);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
 static void test_t3_foacsu_ptt_release(void)
 {
 	const uint32_t called = 1000001u;
@@ -17811,6 +17864,43 @@ static void t3_grant_tg(uint32_t tg)
 #define T3_PICK	777u
 
 
+// PTT with another target leaves an individual call with its disconnect; Back on Home meanwhile (nothing more to ask)
+// still lets the disconnect go out (6.6.2.3.2.5): the site would keep a telephone line up
+static void test_t3_leave_back(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	t3_stage_start();
+	t3_site_run(300);
+	t3_csbk_t g = { .lb = true, .op = T3_OP_PV_GRANT };
+	g.u.grant.lpcn = 1;
+	g.u.grant.slot = 2;
+	g.u.grant.dst = T3_OWN;
+	g.u.grant.src = 1000002u;
+	t3_csbk_rx(&g, 1);
+	run(200);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	req(RREQ_DMR_FOCUS, 4242);	// a talkgroup focused: PTT is for it
+	run(100);
+	sim.air_count = 0;
+	req(RREQ_PTT, 1);
+	run(1);
+	CHECK(sm.t3_leave_ptt == 1);
+	req(RREQ_T3, RADIO_T3_CANCEL);
+	for (int i = 0; i < 100 && radio_t3v.state == T3_FOLLOW; i++) {
+		run(20);
+	}
+	run(500);
+	CHECK(radio_t3v.state != T3_FOLLOW && t3_sent(T3_OP_P_MAINT) == T3_N_MAINT && radio_t3v.send_talk == 0);
+	CHECK(sm.t3_leave_ptt == 0 && !radio_t3v.ptt_wait);
+	req(RREQ_PTT, 0);
+	run(300);
+	req(RREQ_DMR_FOCUS, 0);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+}
+
 // Deregistered, a call followed with monitor on: PTT with another talkgroup picked can't ask for it, so it is refused
 // and the call kept, never talked into
 static void test_t3_ptt_refused_keeps_call(void)
@@ -19559,6 +19649,8 @@ int main(void)
 	test_t3_reply_around();
 	test_t3_idle_slot();
 	test_t3_timer_talking();
+	test_t3_timer_talking_group();
+	test_t3_leave_back();
 	test_t3_end_over_busy();
 	test_t3_no_answer();
 	test_t3_send_refused();

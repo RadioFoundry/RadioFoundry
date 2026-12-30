@@ -539,14 +539,18 @@ static bool tel_is(const t3_ms_t *ms, t3_tel_phase_t phase, uint32_t gw)
 }
 
 // A telephone call followed: asked for through its gateway (dialed, or the ring answered), or moved, the record's
-// number is the call's; otherwise (a call from the line with no ring) the caller's number that came with it, if any
+// number is the call's; without one (a call from the line with no ring, or a ring whose number came later) the
+// caller's number that came with the call, if any
 static void tel_follow(t3_ms_t *ms, bool moved)
 {
 	const t3_call_t *c = &ms->call;
 	uint32_t gw = t3_is_phone_gw(c->src) ? c->src : c->dst;
 	if (!moved && !tel_is(ms, T3_TEL_DIALING, gw) && !tel_is(ms, T3_TEL_RINGING, gw)) {
 		ms->tel.gw = t3_ms_gw_aligned(gw);
-		ms->tel.n = c->cli && ms->cli.n <= T3_DIAL_MAX ? ms->cli.n : 0u;
+		ms->tel.n = 0;
+	}
+	if (ms->tel.n == 0 && c->cli && ms->cli.n <= T3_DIAL_MAX) {
+		ms->tel.n = ms->cli.n;	// the caller's number came after the ring's first page, or with the call
 		memcpy(ms->tel.bcd, ms->cli.bcd, sizeof ms->tel.bcd);
 	}
 	ms->tel.phase = T3_TEL_NONE;

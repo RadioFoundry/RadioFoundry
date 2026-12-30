@@ -4109,6 +4109,23 @@ static void test_cli_call(void)
 		CHECK(ms.state == T3_CAMPED, "camped again");
 		frames(&ms, 140);	// past T3_REPEAT_MS: the next number is a new one
 	}
+	// A ring whose number comes after its first page: the answered call is named by it
+	frames(&ms, 200);
+	t3_csbk_t pg = ahoy(T3_SK_IND_VOICE, false, OWN, T3_ID_PSTNI);
+	pg.u.ahoy.kind_flag = true;
+	rx(&ms, 1, &pg);
+	frames(&ms, 1);
+	CHECK(ms.ring_src == T3_ID_PSTNI && ms.tel.n == 0, "rings with no number yet, n %u", ms.tel.n);
+	udt_down(&ms, 1, &d, num, sizeof num, false);
+	frames(&ms, 2);
+	nsent = 0;
+	CHECK(t3_ms_answer_call(&ms, T) && sent_rand(&ms), "answered");
+	t3_csbk_t ga = grant(T3_OP_PV_GRANT, 999, 1, OWN, T3_ID_PSTNI);
+	rx(&ms, 1, &ga);
+	CHECK(ms.state == T3_FOLLOW && ms.call.cli && ms.tel.n == ms.cli.n && ms.tel.n != 0 && ms.tel.bcd[0] == 0x55,
+	      "followed, named by the number that came after the page: cli %d n %u", ms.call.cli, ms.tel.n);
+	t3_ms_end_call(&ms, T);
+	frames(&ms, 6);
 }
 #else
 // Without telephone calls (CONFIG_DMR_TRUNK_GW off) nothing from a dialing gateway is the radio's: a call from the line

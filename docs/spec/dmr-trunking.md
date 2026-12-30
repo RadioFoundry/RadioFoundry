@@ -271,7 +271,7 @@ call's recipient returns sending nothing (6.6.2.3.2.5): the TS clears a call on 
 (6.6.2.4.1); its late-entry grants take the radio back once `T3_REGRANT_MS` is past (the radio may have left by its own
 timer, shorter than the site's). While the
 user talks, the over ends first with its terminator, as on a release, and PTT stays off (`TXDENY_CEASED`) until
-released. A disconnect that gets no slot in `T3_INACTIVE_MS` more is dropped. The timer is the site's, from the
+released; nothing else goes, nor does the radio retune, until the terminator is out (`RADIO_T3_TUNE_HOLD_MS` at most). A disconnect that gets no slot in `T3_INACTIVE_MS` more is dropped. The timer is the site's, from the
 C_BCAST CallTimer_Parms (7.2.19.2), else the radio's own (`t3_ms_call_limit`). A TSCC with another system code (another
 site) drops the last site's until its own CallTimer_Parms is heard:
 
@@ -432,7 +432,7 @@ back): the call is known by its parties, not by the follow.
 - PTT released before the disconnect is out still leaves the call: nothing is asked, and a talkgroup call left that
   is still wanted may take the radio back. Pressed again meanwhile, the leave goes on with PTT held. A telephone
   number (a dialing gateway) is still dialed with PTT released: the leave shows as requesting, RADIO_T3_CANCEL (Back
-  on Home) ends it with nothing asked, and a refusal is a notice with its reason, not a denial left standing.
+  on Home) ends it with nothing asked (the call's disconnect still goes first), and a refusal is a notice with its reason, not a denial left standing.
 - The press is refused with its reason if the TSCC is lost meanwhile, or another call's grant takes the radio first.
 - The target asked for is the one chosen at the press, whatever the focus does meanwhile, and its grant is talked on.
   A registration for it that fails refuses the press with its reason; the engine's own retry rules apply after. One
