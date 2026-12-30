@@ -63,6 +63,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
 //   offband:on|off      the receive frequency is outside the radio's bands (view.rx_off_band); PTT is refused
+//   dmrts:1|2           the DMR stack keys this timeslot (view.dmr.ts) while the channel keeps its own: a contact's
+//                       timeslot override
 //   tscc                a trunked site's control channel is on the frequency (dmr_call_view_t.tscc): PTT on a
 //                       DMR channel is refused with TXDENY_TRUNKED_SITE, until the next reset
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
@@ -71,7 +73,7 @@
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
-//                       aes_key, not_dmr or data_encrypted
+//                       aes_key, not_dmr, data_encrypted or rx_only
 //   charging:on|off     a charger is charging the battery (hal_power_t.charging)
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
@@ -3726,6 +3728,12 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+	if (strcmp(t, "dmrts") == 0 && arg != NULL && (arg[0] == '1' || arg[0] == '2')) {	// a contact's TS override
+		view.dmr.ts = (uint8_t)(arg[0] - '0');
+		changed();
+		advance(200);
+		return true;
+	}
 	if (strcmp(t, "timeout") == 0) {	// the TX timeout cuts the transmission off while PTT is still held
 		if (view.state == RS_TX) {
 			view.state = RS_TX_DENIED;
@@ -4447,7 +4455,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "datadeny") == 0 && arg != NULL) {
 		static const struct { const char *name; uint8_t code; } codes[] = {
 			{ "none", TXDENY_NONE }, { "aes_key", TXDENY_AES_KEY }, { "not_dmr", TXDENY_NOT_DMR },
-			{ "data_encrypted", TXDENY_DATA_ENCRYPTED },
+			{ "data_encrypted", TXDENY_DATA_ENCRYPTED }, { "rx_only", TXDENY_RX_ONLY },
 		};
 		char *packet = strchr(arg, ',');
 		if (packet != NULL)

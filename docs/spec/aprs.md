@@ -439,8 +439,20 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
 ## 10. UI
 
 Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
-frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. Rows: Send
-position now, Automatic beacons, Frequency (region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand
+frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. When positions go
+over DMR (Send via DMR or Both, or a build without the AX.25 half) it shows the selected channel they go out on
+(`ui_view()`, the selected one in dual watch): "DMR 438.750 CC1 TS1", its TX frequency, color code and slot; on a
+channel that isn't DMR, "DMR: Go to a DMR channel to send."; during a zone or VFO scan (the view is the channel the
+scan is on), "DMR: Waits for the scan to stop."; otherwise, when no packet data can go out there, "DMR: " and the
+radio's reason, `ui_deny_text` of `packet_deny` as Messages gives it (a receive-only channel and hotspot mode as
+`TXDENY_RX_ONLY` and `TXDENY_HOTSPOT`; a busy slot is left out, as it passes and would make the line flicker). The color code and
+slot are the ones PTT keys (`dmr.cc`, `dmr.ts`: a timeslot chosen for now or a contact's override included). With Send
+via DMR the RF line (callsign, APRS frequency, why RF is blocked) is left out, Frequency and Power read "Channel",
+dimmed, and OK on them toasts "Set by the channel" and changes nothing; Path is dimmed and doesn't step. The stored
+frequency still sets where APRS is received, so on a board without an AFSK transmit path (`board.afsk->tx_start`
+NULL), where it does nothing else, Frequency stays editable. SSID keeps its RF rule: the APRS-IS gateway path still
+posts our call with it. Rows: Send position now, Automatic beacons, Frequency (region: N
+America 144.390, Europe 144.800, Australia 145.175, New Zealand
 144.575, Japan 144.660, China 144.640, Custom; OK steps to the next. The step after China opens a frequency entry
 on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive bands) in a buffer of its own (quick
 settings can open over the page, and Split types into the VFO's), and the hint "0-9 type  OK set  Back": OK sets the
@@ -461,9 +473,9 @@ The page shows the rows the build has:
 
 | Build | Rows left out | Body |
 |---|---|---|
-| Both backends | none | callsign and frequency, why RF is blocked, position, next beacon, count |
+| Both backends | none | callsign and frequency, why RF is blocked (Send via AFSK or Both), the DMR channel (DMR or Both), position, next beacon, count |
 | No `CONFIG_DMR` | Send via | the same |
-| No `CONFIG_APRS_AFSK` | Frequency, Power, Path, Send via, Stations heard, SSID; "KISS on USB" reads "NMEA on USB" | position, next beacon, count |
+| No `CONFIG_APRS_AFSK` | Frequency, Power, Path, Send via, Stations heard, SSID; "KISS on USB" reads "NMEA on USB" | the DMR channel, position, next beacon, count |
 
 The digit keys follow the rows shown. Where the position comes from, the fixed position and "Send in DMR calls" are
 in Settings > Location ([position.md](position.md) 6).

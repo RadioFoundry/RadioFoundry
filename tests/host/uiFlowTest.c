@@ -1432,6 +1432,25 @@ static const flow_t flows[] = {
 	{ "A interval", "", "ok 6 8 6", "aprs_interval=60", 4, false },
 	{ "A SmartBeaconing", "", "ok 6 8 7", "aprs_smart=1", 4, false },
 	{ "A send via DMR", "", "ok 6 8 8", "aprs_via=1", 4, false },
+	// DMR positions go out on the channel the radio is on (aprs.md 8): the body shows it, not the APRS frequency, and
+	// the RF rows read "Channel" or are dimmed and can't be changed
+	{ "A DMR alone: the body shows the channel", "up up ok 6 8 8", "", "shows=DMR_444.500 shows=CC1 hides=144.390",
+	  0, false },
+	{ "A DMR alone: Frequency reads Channel", "ok 6 8 8", "3",
+	  "aprs_region=0 toast=Set_by_the_channel", 1, false },
+	{ "A DMR alone: Power reads Channel", "ok 6 8 8", "4", "aprs_power=0 toast=Set_by_the_channel", 1, false },
+	{ "A DMR alone: Path stays", "ok 6 8 8", "5", "aprs_path=2", 1, false },
+	{ "A DMR alone on an FM channel says so", "dlmode:fm ok 6 8 8", "", "shows=Go_to_a_DMR_channel", 0, false },
+	{ "A DMR alone: the channel's reason it can't send data", "datadeny:none,data_encrypted up up ok 6 8 8", "",
+	  "shows=DMR: hides=DMR_444.500", 0, false },
+	{ "A DMR alone: a receive only channel says so", "datadeny:rx_only up up ok 6 8 8", "",
+	  "shows=This_channel_is_RX hides=DMR_444.500", 0, false },
+	{ "A DMR alone: a scan holds the position", "up up ok 6 8 8", "scankey wait:500",
+	  "screen=aprs shows=Waits_for_the_scan", 1, false },
+	{ "A DMR alone: the slot PTT keys (a contact's override)", "up up dmrts:2 ok 6 8 8", "", "shows=CC1_TS2",
+	  0, false },
+	{ "A both: the APRS frequency and the channel", "up up ok 6 8 8 8", "",
+	  "aprs_via=2 shows=144.390 shows=DMR_444.500", 0, false },
 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
 	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
 #if CONFIG_GPS

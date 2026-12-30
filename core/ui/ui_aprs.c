@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Tools > APRS (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
-// can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
+// can be sent; over DMR the channel's frequency, color code and slot) and the everyday choices, one row each: send
+// now, automatic beacons, the frequency (region; "Channel" when DMR alone sends), the RF
 // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
 // way out (radio / DMR / both), KISS on the host port, and the stations heard (receive builds). Where the position
 // comes from is the position service's (Settings > Location, ui_position.c). Stepping the frequency onto Custom
@@ -14,6 +15,7 @@
 #include "i18n.h"
 #include "config.h"
 #include "board.h"
+#include "radio/scan.h"
 
 // The services when APRS isn't built (and in the UI simulator): nothing there
 #define WEAK __attribute__((weak))
@@ -66,10 +68,57 @@ static const uint8_t rows[] = {
 };
 #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
 
+// The way out in use (aprs_via_t): Send via where both backends are built, else the one there is
+static uint8_t via_of(const aprs_cfg_t *c)
+{
+	if (!(CONFIG_APRS && CONFIG_DMR)) {
+		return APRS_VIA_RF;
+	}
+	if (!CONFIG_APRS_AFSK) {
+		return APRS_VIA_DMR;
+	}
+	return c->via < APRS_VIA_COUNT ? c->via : APRS_VIA_RF;
+}
+
 // Beacons go out on RF only: no DMR backend, or the setting says so
 static bool rf_only(const aprs_cfg_t *c)
 {
-	return !(CONFIG_APRS && CONFIG_DMR) || c->via == APRS_VIA_RF;
+	return via_of(c) == APRS_VIA_RF;
+}
+
+// Beacons go out over DMR only: on the channel the radio is on, so the APRS frequency, power, path and SSID
+// (RF packets') don't apply to them (aprs.md 8)
+static bool dmr_only(const aprs_cfg_t *c)
+{
+	return via_of(c) == APRS_VIA_DMR;
+}
+
+// Why no DMR position can go out on the selected channel now (ui_view: the selected one in dual watch), NULL when
+// one can. A position due meanwhile waits for that (aprs.md 8). The reasons are the radio's own for packet data
+// (packet_deny, as Messages gives them), less a busy slot, which passes and would make the line flicker
+static const char *dmr_why(const radio_view_t *rv, char *buf, size_t len)
+{
+	if (rv == NULL || rv->ch.mode != RADIO_MODE_DMR) {
+		return TR(APRS_WHY_NO_DMR_CHANNEL, "Go to a DMR channel to send.");
+	}
+	if (rv->scan == SCAN_ZONE || rv->scan == SCAN_VFO) {	// the view is the channel the scan is on
+		return TR(APRS_WHY_DMR_SCAN, "Waits for the scan to stop.");
+	}
+	uint8_t deny = rv->ch.rx_only ? (uint8_t)TXDENY_RX_ONLY : rv->hotspot ? (uint8_t)TXDENY_HOTSPOT : rv->packet_deny;
+	return deny != TXDENY_NONE && deny != TXDENY_BUSY ? ui_deny_text(rv, deny, buf, len) : NULL;
+}
+
+// Its frequency, color code and slot, as PTT would key them (a timeslot chosen for now or a contact's override
+// included): "439.500 CC1 TS2". Trunked, the frequency is the channel's (the control channel), not a grant's
+static void sb_dmr_channel(sbuf_t *b, const radio_view_t *rv)
+{
+	sb_freq(b, rv->ch.tx_hz);
+#if CONFIG_DMR
+	sb_str(b, " CC");
+	sb_u32(b, rv->dmr.cc, 1);
+	sb_str(b, " TS");
+	sb_u32(b, rv->dmr.ts != 0 ? rv->dmr.ts : (rv->ch.timeslot == 2 ? 2u : 1u), 1);
+#endif
 }
 
 static const uint16_t intervals[] = { 0, 60, 120, 300, 600, 1800 };
@@ -95,6 +144,13 @@ static bool rf_send(void)
 	return board.afsk != NULL && board.afsk->tx_start != NULL;
 }
 
+// The Frequency row is the channel's: DMR alone sends, on a radio that could send on RF. On one that only receives
+// APRS tones the frequency is where it listens, whatever sends, so it stays the user's to set
+static bool freq_by_channel(const aprs_cfg_t *c)
+{
+	return dmr_only(c) && rf_send();
+}
+
 static const char *why_text(uint8_t block)
 {
 	switch (block) {
@@ -115,7 +171,10 @@ static const char *aprs_body(void)
 		sb_str(&b, TR(WHY_APRS_NOT_IN_BUILD, "APRS: not in this build"));
 		return t;
 	}
-	if (CONFIG_APRS_AFSK) {		// who and where on RF: the AX.25 backend's
+	aprs_cfg_t c;
+	ui_svc_aprs_cfg(&c);
+	uint8_t via = via_of(&c);
+	if (CONFIG_APRS_AFSK && via != APRS_VIA_DMR) {	// who and where on RF: the AX.25 backend's
 		sb_str(&b, v.call[0] != '\0' ? v.call : TR(APRS_BODY_NO_CALLSIGN, "No callsign"));
 		sb_str(&b, TR(APRS_BODY_ON, " on "));
 		sb_freq(&b, v.freq_hz);
@@ -125,6 +184,19 @@ static const char *aprs_body(void)
 		const char *why = why_text(v.block);
 		if (why != NULL) {
 			sb_chr(&b, '\n');
+			sb_str(&b, why);
+		}
+		sb_chr(&b, '\n');
+	}
+	if (via != APRS_VIA_RF) {	// where over DMR: the channel the radio is on (the network names the station)
+		const radio_view_t *rv = ui_view();
+		char why_buf[40];
+		const char *why = dmr_why(rv, why_buf, sizeof why_buf);
+		if (why == NULL) {
+			sb_str(&b, "DMR ");
+			sb_dmr_channel(&b, rv);
+		} else {
+			sb_str(&b, "DMR: ");
 			sb_str(&b, why);
 		}
 		sb_chr(&b, '\n');
@@ -271,6 +343,9 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	case AP_FREQ:
 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
+		} else if (freq_by_channel(&c)) {
+			it->flags |= UI_ITEM_DIM;	// DMR positions go out on the channel the radio is on
+			sb_str(&b, TR(APRS_VALUE_CHANNEL, "Channel"));
 		} else if (freq_typing) {
 			// What has been typed so far: "145.57_"
 			for (uint8_t k = 0; k < freq_len; k++) {
@@ -289,13 +364,16 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	case AP_POWER:
 		if (!rf_send()) {
 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here (no transmit tone path)
+		} else if (dmr_only(&c)) {
+			it->flags |= UI_ITEM_DIM;	// DMR positions use the channel's power, as PTT does
+			sb_str(&b, TR(APRS_VALUE_CHANNEL, "Channel"));
 		} else {
 			sb_str(&b, c.power == 0 ? TR(APRS_VALUE_AS_CHANNEL, "As channel") :
 				ui_power_name((uint8_t)(c.power - 1u), v.freq_hz));
 		}
 		break;
 	case AP_PATH:
-		if (!rf_send()) {
+		if (!rf_send() || dmr_only(&c)) {
 			it->flags |= UI_ITEM_DIM;	// the path is for RF packets only
 		} else {
 			sb_str(&b, tr(path_names[c.path < APRS_PATH_COUNT ? c.path : 0]));
@@ -351,6 +429,10 @@ static void aprs_select(uint16_t i, bool hold)
 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
 			return;
 		}
+		if (freq_by_channel(&c)) {
+			ui_toast(TR(APRS_TOAST_DMR_ON_CHANNEL, "Set by the channel"));
+			return;
+		}
 		if (c.region + 1u == APRS_REGION_CUSTOM) {
 			freq_start();	// the region stays until OK sets the custom frequency
 			ui_dirty();
@@ -362,10 +444,14 @@ static void aprs_select(uint16_t i, bool hold)
 		if (!rf_send()) {
 			return;
 		}
+		if (dmr_only(&c)) {
+			ui_toast(TR(APRS_TOAST_DMR_ON_CHANNEL, "Set by the channel"));
+			return;
+		}
 		c.power = (uint8_t)((c.power + 1u) % (board.power_count + 1u));	// as the channel, then each level
 		break;
 	case AP_PATH:
-		if (!rf_send()) {
+		if (!rf_send() || dmr_only(&c)) {
 			return;
 		}
 		c.path = (uint8_t)((c.path + 1u) % APRS_PATH_COUNT);	// none, then more hops; WIDE2-2 wraps to none

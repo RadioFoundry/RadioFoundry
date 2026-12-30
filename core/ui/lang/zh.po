@@ -809,6 +809,16 @@ msgctxt "ROAM_TOAST_MOVED_TO"
 msgid "Moved to "
 msgstr "已移至 "
 
+#: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_NO_DMR_CHANNEL"
+msgid "Go to a DMR channel to send."
+msgstr "请切换到 DMR 信道再发送。"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_WHY_DMR_SCAN"
+msgid "Waits for the scan to stop."
+msgstr "等待扫描停止。"
+
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_1_MIN"
 msgid "1 min"
@@ -1025,6 +1035,11 @@ msgid "On"
 msgstr "开"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_VALUE_CHANNEL"
+msgid "Channel"
+msgstr "信道"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "按信道"
@@ -1053,6 +1068,11 @@ msgstr "信标开"
 msgctxt "APRS_TOAST_BEACONS_OFF"
 msgid "Beacons off"
 msgstr "信标关"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_TOAST_DMR_ON_CHANNEL"
+msgid "Set by the channel"
+msgstr "由信道设定"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"

@@ -96,6 +96,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "aprs_station", "wait:600000 aprs:heard ok" },
 	{ "aprs_station_text", "aprs:heard ok up up" },
 	{ "aprs_station_evicted", "aprs:heard ok aprs:evict down" },
+	{ "aprs_dmr", "up up ok 6 8 8" },	// a ham DMR channel: 444.500
 	{ "hub", "ok" },
 	{ "contacts", "ok 1" },
 	{ "contacts_find", "ok 1 5 6" },
