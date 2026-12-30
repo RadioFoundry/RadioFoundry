@@ -40,7 +40,7 @@ vpath stubeng.c ../common
 
 all: $(BUILD)/f4stub.bin
 
-$(BUILD)/%.o: %.c ../common/stubeng.h f4stub.h f4stub_usb.h f4stub_flash.h f4stub_spi.h Makefile
+$(BUILD)/%.o: %.c ../common/stubeng.h f4stub.h f4stub_usb.h f4stub_flash.h f4stub_spi.h $(ROOT)/boot/boot_gfx.h Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

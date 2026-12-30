@@ -117,5 +117,17 @@ def test_check_wants_a_known_literal_kind():
     assert "unknown kind" in check("skip_if(True, 'nope', 'x')\n")[0]
 
 
+def test_check_wants_reported_features():
+    def gates(src):
+        return check_hil_skips.check_source(src, os.path.join(ROOT, "tests", "hil", "test_x.py"), set(SKIP_KINDS),
+                                            features={"FM", "NET_HTTP"})
+    assert gates("if 'FM' not in radio.features():\n    pass\nok = 'NET_HTTP' in feats\n") == []
+    assert "never reports" in gates("if 'NET_WEBKTL' not in radio.features():\n    pass\n")[0]
+    assert "never reports" in gates("ok = 'DMR' in net['features']\n")[0]
+    assert gates("ok = 'DMR' in modes\n") == []      # not a feature list
+    reported = check_hil_skips.reported_features()
+    assert {"FM", "DMR", "NET_WEBCTL", "P25_TRUNK"} <= reported
+
+
 def test_tree_is_clean():
     assert check_hil_skips.main([]) == 0

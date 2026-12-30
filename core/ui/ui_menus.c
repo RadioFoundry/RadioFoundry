@@ -6,11 +6,13 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "app/image_stamp.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"
 #include "aprs/aprs_fmt.h"
+#include "position/position.h"
 #include "font.h"
 #include "fmt.h"
 #include "text_edit.h"
@@ -19,6 +21,9 @@
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
+#if CONFIG_BENCH_DIAG
+#include "p25/p25_pattern.h"
+#endif
 #endif
 #include "dmr/dmrDataService.h"
 #include "config.h"
@@ -1320,6 +1325,10 @@ static void chans_select(uint16_t i, bool hold)
 		return;
 	}
 	uint16_t zi = (uint16_t)(raw - CH_VFO);
+#if CONFIG_DUAL_WATCH
+	if (ui_dual_zone_pick(zi))	// dual watch: the selected channel goes there, past the other one
+		return;
+#endif
 	if (v->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
@@ -1972,9 +1981,8 @@ static void offer_select(uint16_t i, bool hold)
 // "Zone Club, 24 channels, from Joe 9991234" and how many can't be received here
 static const char *offer_body(void)
 {
-	static char body[128];
 	sbuf_t b;
-	sb_init(&b, body, sizeof body);
+	const char *body = ui_page_text(&b);
 	if (!offer_get())
 		return NULL;
 	sb_str(&b, offer.channel ? TR(SHARE_BODY_CHANNEL, "Channel ") : TR(SHARE_BODY_ZONE, "Zone "));
@@ -2697,12 +2705,13 @@ static uint16_t ced_num;		// its number, 0 = no such channel
 static uint16_t ced_src;		// the stored channel it was read from (a copy's source), 0 = none (the VFO)
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-static ui_air_conv_t ced_air;		// a P25 or NXDN channel's own settings, read once on entry (the list redraws often)
+static ui_air_conv_t ced_air;		// a P25, NXDN or YSF channel's own settings, read once on entry (the list redraws often)
 #if CONFIG_CHANNEL_EDIT
 static ui_air_conv_t ced_air_orig;	// as stored
 #endif
 
-// A P25 or NXDN channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1
+// A P25, NXDN or YSF channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1;
+// YSF DG-ID 0 both ways (all zero)
 static void ced_air_default(uint8_t mode)
 {
 	memset(&ced_air, 0, sizeof ced_air);
@@ -2751,11 +2760,6 @@ static bool ced_typed_tone(subtone_t *t);
 static char ced_digits[CE_DIGITS + 1];	// typed frequency or ID
 static uint8_t ced_len;
 
-static bool tone_same(const subtone_t *a, const subtone_t *b)
-{
-	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
-}
-
 // Where each row's field is in channel_t, for the changed mark: offset, size (0 = never changes), and the bit for the
 // rows that share alias_tx
 #define CE_FIELD(f)	{ offsetof(channel_t, f), sizeof(((channel_t *)0)->f), 0 }
@@ -2789,7 +2793,7 @@ static uint8_t ced_step_of(const channel_t *ch)
 	return CONFIG_DMR && ch->mode == RADIO_MODE_DMR ? CED_DMR : CED_FM;
 }
 
-// Whether OK may step to s. A listen band is FM (AM) only. P25 and NXDN where the board runs them, as the VFO's mode
+// Whether OK may step to s. A listen band is FM (AM) only. P25, NXDN and YSF where the board runs them, as the VFO's mode
 // tile (ui_svc_features), and not for Copy here: it writes through the zone job, which takes the source's tag and has
 // no block of its own. A kind only back to the one it was opened with: its system can't be picked here
 static bool ced_step_ok(uint8_t s, bool listen)
@@ -2814,8 +2818,8 @@ static bool ced_step_ok(uint8_t s, bool listen)
 	}
 }
 
-// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25 or NXDN channel with the
-// default settings (Save writes its tag)
+// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25, NXDN or YSF channel with
+// the default settings (Save writes its tag)
 static void ced_step_set(channel_t *c, uint8_t s)
 {
 	if (s == ced_step_of(&ced_orig)) {
@@ -2910,15 +2914,15 @@ static bool ced_changed(uint8_t r)
 	if (r == CE_NAME)
 		return strcmp((const char *)a, (const char *)b) != 0;	// the bytes past the end may differ
 	if (r == CE_RX_TONE || r == CE_TX_TONE)
-		return !tone_same((const subtone_t *)a, (const subtone_t *)b);
+		return !tones_same((const subtone_t *)a, (const subtone_t *)b);
 	if (ced_fields[r].bit != 0)
 		return ((*a ^ *b) & ced_fields[r].bit) != 0;
 	return memcmp(a, b, ced_fields[r].len) != 0;
 }
 
 // RX in a receive-only band (the air band, broadcast FM: docs/spec/airband-and-broadcast.md 2): the copy becomes RX
-// only, and FM (AM there) in a listen band, which is all the radio does there: a P25 or NXDN channel becomes a plain
-// one (the radio core refuses those modes there), and Save asks before a stored one loses its tag
+// only, and FM (AM there) in a listen band, which is all the radio does there: a P25, NXDN or YSF channel becomes a
+// plain one (the radio core refuses those modes there), and Save asks before a stored one loses its tag
 static void ced_rx_band(channel_t *c)
 {
 	if (!board_in_band(c->rx_hz, false) || board_in_band(c->rx_hz, true))
@@ -2941,6 +2945,8 @@ static void ced_from_view(void)
 	ced_ch = v->ch;
 	if (v->temp & RADIO_TEMP_POWER)
 		ced_ch.power = v->power;
+	if ((v->temp & RADIO_TEMP_SQUELCH) && ced_ch.squelch != 0)
+		ced_ch.squelch = v->squelch != 0 ? v->squelch : 1;	// as Save to channel does (save_channel_job)
 	ced_ch.roam = false;
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (v->vfo) {
@@ -2956,7 +2962,7 @@ static void ced_from_view(void)
 #endif
 
 // ced_air for ch: a stored channel's block, read at number (before a copy's rename: the tag is the source's name's); a
-// plain channel in P25 or NXDN, the radio's settings from its view
+// plain channel in P25, NXDN or YSF, the radio's settings from its view
 static void ced_air_read(uint16_t number, const channel_t *ch)
 {
 #if CONFIG_DMR_AES && CONFIG_CHANNEL_EDIT
@@ -3050,6 +3056,9 @@ static void ced_build(void)
 		// The radio core skips the burst on a board with no TX tone, so no row for it there (a host board
 		// without a radio keeps the row)
 		if (r == CE_BURST && (!CONFIG_FM_TX_TONES || (board.radio != NULL && board.radio->tx_tone == NULL)))
+			continue;
+		// The channel can only keep the saver off: with it off in Settings, "On" here would be wrong
+		if (r == CE_ECO && !ui_svc_setting_get(UI_SET_BATTERY_SAVER))
 			continue;
 		if ((r == CE_ZONES || r == CE_GO || r == CE_SHARE || r == CE_SAVE_NEW) && fresh)
 			continue;
@@ -3358,7 +3367,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		const subtone_t *t = r == CE_RX_TONE ? &ch->rx_tone : &ch->tx_tone;
 #if CONFIG_CHANNEL_EDIT
 		if (editing) {
-			static subtone_t typed;	// static: the UI task's stack has 8 bytes to spare
+			static subtone_t typed;	// static: off the UI task's stack, sized close to its deepest chain
 			t = &ced_tone;
 			if (ced_typed_tone(&typed)) {
 				t = &typed;
@@ -3471,7 +3480,7 @@ static const char *ced_problem(void)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && radio_listen_band(c->rx_hz))
 		return TR(CHAN_WHY_RX_ONLY_BAND_SET_FM, "Receive only band: set FM");
 	// The contact is whom PTT calls, so a channel that never transmits needs none
-	// (P25 and NXDN: none is talk group 1)
+	// (P25 and NXDN: none is talk group 1; YSF sends its DG-ID)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && !c->rx_only && c->contact == 0 && !ced_is_p25(c) && !ced_is_nxdn(c) &&
 	    !ced_is_ysf(c))
 		return TR(CHAN_WHY_PICK_TX_CONTACT, "Pick a TX contact first");
@@ -3500,9 +3509,9 @@ static bool ced_write(uint16_t num, bool as_new)
 #endif
 	(void)as_new;
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-	// A changed NAC, RAN or rate goes with the channel, as does the whole block of one the Mode row made P25 or
-	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
-	// settings, a copy its source's tag)
+	// A changed NAC, RAN, DG-ID, YSF voice or rate goes with the channel, as does the whole block of one the Mode row
+	// made P25, NXDN or YSF; unchanged, the tag is written as without the editor (a plain channel in P25, NXDN or YSF
+	// takes the radio's settings, a copy its source's tag)
 	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch) || ced_is_ysf(&ced_ch)) &&
 	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RX_DGID) || ced_air_changed(CE_YSF_VOICE) ||
 	     ced_air_changed(CE_RATE)))
@@ -4028,9 +4037,8 @@ static const char *discard_body(void)
 {
 	if (discard_kind) {
 		// What goes, by its name on the Mode row: "P25 settings will be removed"
-		static char ask[40];	// a kind's short name and the longest translation (27 bytes); cut to fit
 		sbuf_t b;
-		sb_init(&b, ask, sizeof ask);
+		const char *ask = ui_page_text(&b);
 		sb_str(&b, codeplug_kind_name(ced_orig.kind));
 		sb_str(&b, TR(DISCARD_ASK_KIND, " settings will be removed"));
 		return ask;
@@ -4831,9 +4839,8 @@ static const char *info_title(void)
 
 static const char *info_body(void)
 {
-	static char t[200];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 	switch (ui_frame()->arg) {
 	case INFO_POSITION: {
 		ui_position_t p;
@@ -4847,9 +4854,11 @@ static const char *info_body(void)
 			sb_u32(&b, p.sats, 1);
 			sb_str(&b, TR(POS_UNIT_SATELLITES, " satellites"));
 			sb_chr(&b, '\n');
-			sb_coord(&b, p.lat_e7, 'N', 'S');
+			int32_t fmt = ui_svc_setting_get(UI_SET_POS_FORMAT);	// Settings > Location > Position format
+			uint8_t f8 = fmt >= 0 && fmt < POS_FMT_COUNT ? (uint8_t)fmt : POS_FMT_DEGREES;
+			sb_position(&b, p.lat_e7, 'N', 'S', f8);
 			sb_chr(&b, ' ');
-			sb_coord(&b, p.lon_e7, 'E', 'W');
+			sb_position(&b, p.lon_e7, 'E', 'W', f8);
 			if (p.alt_ok) {
 				sb_chr(&b, '\n');
 				sb_str(&b, TR(POS_BODY_ALTITUDE, "Altitude "));
@@ -5152,18 +5161,15 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 	sb_str(&b, name[0] != 0 ? name : TR(VALUE_NONE, "None"));
 }
 
-// My Radio's and Data Services' text above the rows, one buffer (the two screens never show together)
-static char id_body[48];
-
 static const char *dmr_id_body(void)
 {
 	sbuf_t b;
-	sb_init(&b, id_body, sizeof id_body);
+	const char *t = ui_page_text(&b);
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);		// as the info page it replaces
-	return id_body;
+	sb_str(&b, image_stamp_display());		// as the info page it replaces
+	return t;
 }
 
 #if CONFIG_CHANNEL_EDIT
@@ -5386,7 +5392,7 @@ static void ds_item(uint16_t i, ui_item_t *it)
 static const char *ds_body(void)
 {
 	sbuf_t b;
-	sb_init(&b, id_body, sizeof id_body);
+	const char *t = ui_page_text(&b);
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 #if CONFIG_DMR_ARS
 	static const tr_id_t states[] = { [UI_ARS_OFF] = TRN(VALUE_OFF, "Off"),
@@ -5399,7 +5405,7 @@ static const char *ds_body(void)
 	sb_str(&b, TR(DATA_BODY_ARS, "ARS: "));
 	sb_str(&b, tr(states[s <= UI_ARS_NO_ANSWER ? s : UI_ARS_OFF]));
 #endif
-	return id_body;
+	return t;
 }
 
 static void ds_begin(uint16_t row)
@@ -5756,11 +5762,18 @@ static void about_support(sbuf_t *b)
 }
 #endif
 
-static const char *about_text(void)
+// About's text is the longest a page builds (296 B and up); a list's body fits in the same buffer
+char *ui_page_text(sbuf_t *b)
 {
 	static char t[ABOUT_TEXT_MAX];
+	sb_init(b, t, sizeof t);
+	return t;
+}
+
+static const char *about_text(void)
+{
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 	// every line "Label: value" (ui_draw_text_page shows labels dim), each on its own line: "RadioFoundry v26.11" was
 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
 	// built from; any other build: the commit alone
@@ -5782,7 +5795,7 @@ static const char *about_text(void)
 	}
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);
+	sb_str(&b, image_stamp_display());
 	sb_chr(&b, '\n');
 #if CONFIG_YSF
 	{
@@ -6029,7 +6042,7 @@ static void bt_draw(void)
 			sb_str(&sb, "us");
 		}
 	}
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
 }
 
 // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50
@@ -6178,9 +6191,8 @@ static const char *roam_why_not(const radio_view_t *v)
 
 static const char *roam_body(void)
 {
-	static char t[120];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 #if CONFIG_DMR_ROAMING
 	const radio_view_t *v = ui_view();
 	const char *why = roam_why_not(v);
@@ -6401,9 +6413,8 @@ static const tr_id_t crash_modes[] = { TRN(VALUE_OFF, "Off"), TRN(CRASH_VALUE_AS
 
 static const char *crash_body(void)
 {
-	static char t[160];
 	sbuf_t b;
-	sb_init(&b, t, sizeof t);
+	const char *t = ui_page_text(&b);
 	ui_crash_t c;
 	if (!ui_svc_crash_get(&c)) {
 		sb_str(&b, TR(CRASH_BODY_NONE, "No crash recorded."));
@@ -6637,8 +6648,8 @@ static bool tool_shown(uint16_t i)
 	if (i == T_ZONE_OFFER)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
-	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF);
+	return (i != T_POSITION || CONFIG_GPS) && (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER &&
+	       (i != T_SATELLITE || CONFIG_SATELLITE_TLE) && (i != T_ROOMS || CONFIG_YSF);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6810,7 +6821,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -6864,23 +6875,27 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
 static const int16_t v_lock[] = { 0, 30, 60, 300 };
 static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
 	TRN(VALUE_5_MIN, "5 min") };
-static const int16_t v_posfmt[] = { 0, 1, 2 };
+#if CONFIG_GPS
+// POS_FMT_* (fmt.h): degrees and minutes came last, listed beside the other coordinates
+static const int16_t v_posfmt[] = { POS_FMT_DEGREES, POS_FMT_DDM, POS_FMT_DMS, POS_FMT_GRID };
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+	TRN(SET_VALUE_POSFMT_DEG_MIN, "Deg min"), TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"),
+	TRN(WORD_GRID, "Grid") };
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
+static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
+	TRN(VALUE_15_MIN, "15 min") };
+#endif
 #if CONFIG_POSITION
-// position_pref_t: where our position comes from. A computer's NMEA only where something takes it in
+// The source list always ends in Fixed. A computer supplies NMEA only where something takes it in.
 #if CONFIG_POSITION_HOST
-static const int16_t v_possrc[] = { 0, 1, 2, 3 };
+static const int16_t v_possrc[] = { POSITION_AUTO, POSITION_GPS, POSITION_HOST, POSITION_FIXED };
 static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"), TRN(POS_VALUE_COMPUTER, "Computer"),
 	TRN(POS_VALUE_FIXED, "Fixed") };
 #else
-static const int16_t v_possrc[] = { 0, 1, 3 };
+static const int16_t v_possrc[] = { POSITION_AUTO, POSITION_GPS, POSITION_FIXED };
 static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"), TRN(POS_VALUE_FIXED, "Fixed") };
 #endif
 #endif
-static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
-	TRN(VALUE_15_MIN, "15 min") };
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
 // emergency is hold to activate, so a long press only
@@ -7179,9 +7194,11 @@ static const set_item_t s_lock[] = {
 	TOGGLE(TRN(SET_LABEL_KNOB_WHEN_LOCKED, "Knob when locked"), "volume knob key lock", UI_SET_KNOB_WHEN_LOCKED),
 };
 static const set_item_t s_location[] = {
+#if CONFIG_GPS
 	TOGGLE(TRX(WORD_GPS, "GPS"), NULL, UI_SET_GPS),
 	LIST(TRN(SET_LABEL_POSITION_FORMAT, "Position format"), NULL, UI_SET_POS_FORMAT, v_posfmt, n_posfmt),
 	LIST(TRN(SET_LABEL_SEND_POSITION, "Send position"), "APRS", UI_SET_POS_SEND_S, v_possend, n_possend),
+#endif
 	TOGGLE(TRN(SET_LABEL_ANSWER_GPS_REQUESTS, "Answer GPS requests"), "LRRP position location", UI_SET_POS_REPLY),
 #if CONFIG_POSITION
 	// What every position report sends (docs/spec/position.md): DMR GPS Info, LRRP, APRS. After the rows above, so
@@ -7286,6 +7303,35 @@ static const set_item_t s_my_radio[] = {
 	// Also in Advanced, where users didn't look for it
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
 };
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+// As with Backlight tests, bench labels are in English. PTT follows the highlighted row only on this screen.
+static uint16_t p25_test_count(void) { return P25_PATTERN_COUNT - 1; }
+
+static void p25_test_item(uint16_t i, ui_item_t *it)
+{
+	static const char *const labels[P25_PATTERN_COUNT] = {
+		[P25_PATTERN_1011] = "1011 Hz", [P25_PATTERN_V52] = "V.52/O.153",
+		[P25_PATTERN_SILENCE] = "Silence", [P25_PATTERN_BUSY] = "Busy",
+		[P25_PATTERN_RATE] = "Symbol rate", [P25_PATTERN_LOW] = "Low deviation",
+		[P25_PATTERN_FIDELITY] = "C4FM fidelity",
+	};
+
+	str_copy(it->label, sizeof it->label, labels[i + 1]);
+}
+
+static bool p25_test_key(const input_event_t *ev)
+{
+	return ui_view()->state == RS_TX &&
+	       (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN || ev->action == ACT_ENC_STEP);
+}
+
+static const ui_scr_def_t p25_test_screen = {
+	.name = "p25-test", .flags = SF_LIST, .prefix = TRX(TITLE_P25_TEST, "P25 test"),
+	.hint = TRX(P25_TEST_HINT_PTT, "Hold PTT to send"),
+	.count = p25_test_count, .item = p25_test_item, .key = p25_test_key,
+};
+#endif
+
 static const set_item_t s_advanced[] = {
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version license authors", SA_FIRMWARE),
 	ACTION(TRN(TITLE_CODEPLUG, "Codeplug"), NULL, SA_CODEPLUG),
@@ -7296,6 +7342,9 @@ static const set_item_t s_advanced[] = {
 	ACTION(TRX(TITLE_BACKLIGHT_TESTS, "Backlight tests"), "brightness PWM duty rate", SA_BL_TEST),
 #endif
 	ACTION(TRN(SET_ROW_FACTORY_RESET, "Factory reset"), "erase", SA_RESET),
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	ACTION(TRX(TITLE_P25_TEST, "P25 test"), "pattern 1011 V.52 O.153 C4FM", SA_P25_TEST),
+#endif
 	// After Factory reset, so its place (and its tests' key presses) stays
 #if CONFIG_CRASH_SCREEN
 	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
@@ -7493,7 +7542,6 @@ static uint8_t sc_phase;		// 0: its frequency, 1: its length
 static int32_t sc_hz;			// the frequency taken, while the length is edited
 static int32_t sc_val;			// the value being edited
 static bool sc_typed;			// digits were typed: the next one appends
-static char sc_text[32];
 
 static uint8_t sc_event(void)
 {
@@ -7553,7 +7601,7 @@ static const char *sc_body(void)
 	int32_t total = 0;
 	for (uint8_t k = 0; k < SIG_STEPS && sc_get(ev, k, true) != 0; k++)
 		total += sc_get(ev, k, true);
-	sb_init(&b, sc_text, sizeof sc_text);
+	const char *t = ui_page_text(&b);
 	sb_str(&b, total == 0 ? TR(SIG_VALUE_STANDARD_SOUND, "Standard sound") : TR(SIG_LABEL_LENGTH, "Length: "));
 	if (total != 0) {
 		sb_i32(&b, total);
@@ -7561,7 +7609,7 @@ static const char *sc_body(void)
 		sb_u32(&b, SIG_MAX_MS, 1);
 		sb_str(&b, " ms");
 	}
-	return sc_text;
+	return t;
 }
 
 static const char *sc_title(void)
@@ -7789,6 +7837,11 @@ static const char *set_why_not(const set_item_t *s)
 	if (s->type == ST_ACTION && s->id == SA_BLUETOOTH)
 		return bt_present() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 #endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	if (s->type == ST_ACTION && s->id == SA_P25_TEST &&
+	    (ui_view()->ch.mode != RADIO_MODE_P25 || ui_view()->ch.kind == CODEPLUG_KIND_P25_TRUNK))
+		return "Select conventional P25";
+#endif
 	if (s->type == ST_ACTION)
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
@@ -7953,6 +8006,11 @@ static void group_select(uint16_t i, bool hold)
 				next = (uint8_t)((next + 1u) % s->n);
 		}
 #endif
+#if CONFIG_POSITION && !CONFIG_GPS
+		// Keep a GPS-only preference from another build readable until the user changes it.
+		if (s->id == UI_SET_POS_SOURCE && s->values[next] == POSITION_GPS)
+			next++;
+#endif
 		set_store(s, s->values[next]);
 		break;
 	}
@@ -7977,6 +8035,9 @@ static void group_select(uint16_t i, bool hold)
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+		case SA_P25_TEST: ui_push(SCR_P25_TEST, 0); break;
+#endif
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
 #if UI_BT
@@ -8198,7 +8259,7 @@ static void confirm_select(uint16_t i, bool hold)
 
 static const char *confirm_body(void)
 {
-	return TR(RESET_ASK, "Reset all settings to factory defaults? Channels stay. This can't be undone.");
+	return TR(RESET_ASK, "Restore factory defaults? Channels stay. This can't be undone.");
 }
 
 static const ui_scr_def_t confirm_screen = {
@@ -8520,8 +8581,7 @@ static void cpf_select(uint16_t i, bool hold)
 
 static const char *cpf_body(void)
 {
-	return TR(CPLUG_ASK_OTHER_FIRMWARE,
-		"Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first.");
+	return TR(CPLUG_ASK_OTHER_FIRMWARE, "Back up first. Start new erases contacts, callsign and DMR ID.");
 }
 
 static const ui_scr_def_t cpf_screen = {
@@ -8556,6 +8616,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,
+#endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+	[SCR_P25_TEST] = &p25_test_screen,
 #endif
 #if CONFIG_BACKLIGHT_TEST
 	[SCR_BL_TEST] = &bl_test_screen,

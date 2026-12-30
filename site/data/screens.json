@@ -40,6 +40,10 @@
     "FM"
    ]
   },
+  "home_charging": {
+   "group": "home",
+   "needs": []
+  },
   "home_gps_off": {
    "group": "home",
    "needs": [
@@ -98,6 +102,12 @@
   "home_large_text": {
    "group": "home",
    "needs": []
+  },
+  "home_vfo_entry_large_text": {
+   "group": "home",
+   "needs": [
+    "VFO"
+   ]
   },
   "home_monitor": {
    "group": "home",
@@ -241,6 +251,18 @@
    "group": "calls",
    "needs": [
     "DMR_TRUNK_TX"
+   ]
+  },
+  "home_t3_requesting": {
+   "group": "home",
+   "needs": [
+    "DMR_TRUNK_TX"
+   ]
+  },
+  "tx_denied_trunked": {
+   "group": "calls",
+   "needs": [
+    "DMR"
    ]
   },
   "caller_actions": {
@@ -656,6 +678,21 @@
     "DUAL_WATCH"
    ]
   },
+  "home_dual_p25": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "P25"
+   ]
+  },
+  "home_dual_nxdn": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "P25",
+    "NXDN"
+   ]
+  },
   "home_dual_large_text": {
    "group": "home",
    "needs": [
@@ -934,6 +971,12 @@
   "about": {
    "group": "settings",
    "needs": []
+  },
+  "fota_receiving": {
+   "group": "tools",
+   "needs": [
+    "FOTA"
+   ]
   },
   "settings_signaling": {
    "group": "settings",

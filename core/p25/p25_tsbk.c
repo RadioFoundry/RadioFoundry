@@ -37,17 +37,9 @@ uint16_t p25_block_end_sym(uint8_t k)
 }
 
 // ── CRC-CCITT of the first 80 bits (fec/crc16.h) ──
-uint16_t p25_tsbk_crc(const uint8_t blk[P25_TSBK_BYTES])
-{
-	return fec_crc_ccitt(blk, 10);
-}
-
 void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES])
 {
-	uint16_t c = p25_tsbk_crc(blk);
-
-	blk[10] = (uint8_t)(c >> 8);
-	blk[11] = (uint8_t)c;
+	fec_crc_append(blk, 10, 0);
 }
 
 // ── Blocks ──
@@ -69,7 +61,7 @@ int p25_block_get(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES])
 {
 	int errs = p25_block_decode(unit, k, blk);
 
-	if (p25_tsbk_crc(blk) != (uint16_t)(blk[10] << 8 | blk[11]))
+	if (!fec_crc_ok(blk, 10, 0))
 		return -1;
 	return errs;
 }
@@ -550,8 +542,10 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 	p25_mbt_t h;
 	if (u->duid != P25_DUID_PDU || u->nsyms < p25_blocks_syms(2) ||
 	    p25_block_get(u->air, 0, hdr) < 0 || !p25_mbt_parse(hdr, &h) ||
-	    h.format != P25_PDU_FMT_AMBTC || h.blocks != 1 || (h.mfid != 0 && h.mfid != 1) ||
-	    !(hdr[0] & 0x20) || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST))
+	    h.format != P25_PDU_FMT_AMBTC || h.blocks != 1 || !(hdr[0] & 0x20))
+		return false;
+	bool regroup = h.mfid == 0x90 && h.opcode == 2 && h.sap == 61;
+	if (!regroup && (h.mfid > 1 || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST)))
 		return false;
 	if (p25_block_decode(u->air, 1, data) < 0)
 		return false;
@@ -565,6 +559,15 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 	uint32_t want = (uint32_t)data[8] << 24 | (uint32_t)data[9] << 16 | (uint32_t)data[10] << 8 | data[11];
 	if (~crc != want)
 		return false;
+	if (regroup) {
+		// AABH 4.4.3.1. Only the outbound channel is needed to receive.
+		uint8_t b[12] = { P25_TSBK_LB | 2, 0x90, hdr[8], data[0], data[1], data[4], data[5],
+				  hdr[3], hdr[4], hdr[5] };
+
+		p25_tsbk_seal(b);
+		memcpy(normalized, b, sizeof b);
+		return true;
+	}
 	p25_tsbk_t m = { .opcode = h.opcode };
 	uint16_t sysid = (uint16_t)((hdr[4] & 15u) << 8 | hdr[5]);
 	if (h.opcode == P25_OP_NET_STS_BCST) {

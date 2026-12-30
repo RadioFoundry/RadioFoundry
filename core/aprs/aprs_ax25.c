@@ -128,21 +128,18 @@ static void __attribute__((noinline)) take_codeplug(const settings_t *st, const 
 	bool keep_ssid = new_ssid && cp->ssid == 0 && settings_aprs_cp_ssid(st) == 0;
 	// A frequency becomes the region that has it, else Custom; one outside the ham bands is taken too, and the page
 	// says why nothing is sent
-	uint8_t mark = settings_aprs_freq_mark(cp->tx_hz);
-	bool new_freq = mark != 0 && st->aprs_cp_freq != mark;
-	// None seen yet (a record from before the marker): the record's frequency may be one no one meant for APRS (a
-	// CPS's revert channel; the radio ignored the field before). The radio keeps its own, the default region too (a
-	// radio left on N America took a stray frequency and went deaf on 144.390), and marks the record's taken. A
-	// record seen without a frequency is marked too, so a frequency a CPS writes there later is taken as a change
-	bool keep_freq = new_freq && st->aprs_cp_freq == 0;
-	bool empty_seen = cp->tx_hz == 0 && st->aprs_cp_freq == 0;
+	uint8_t mark = cp->tx_hz != 0 ? settings_aprs_freq_mark(cp->tx_hz) : SETTINGS_APRS_FREQ_EMPTY;
+	// The first look (aprs.md 11): the record's frequency may be a revert channel no one meant for APRS, so the radio
+	// keeps its own, the default region too, and marks the record's, or that it has none. A later change is taken
+	bool keep_freq = (st->cp_flags & SETTINGS_CP_APRS_FREQ) == 0;
+	bool new_freq = keep_freq || (cp->tx_hz != 0 && st->aprs_cp_freq != mark);
 	uint8_t region = APRS_REGION_CUSTOM;
 	for (uint8_t r = 0; r < APRS_REGION_CUSTOM; r++) {
 		if (region_hz[r] == cp->tx_hz) {
 			region = r;
 		}
 	}
-	if (!new_path && !new_ssid && !new_freq && !empty_seen) {
+	if (!new_path && !new_ssid && !new_freq) {
 		return;
 	}
 	settings_t *s = settings_begin();
@@ -166,10 +163,7 @@ static void __attribute__((noinline)) take_codeplug(const settings_t *st, const 
 				s->aprs_freq_hz = cp->tx_hz;
 			}
 		}
-		s->aprs_cp_freq = mark;
-	}
-	if (empty_seen) {
-		s->aprs_cp_freq = SETTINGS_APRS_FREQ_EMPTY;
+		settings_set_aprs_cp_freq(s, mark);
 	}
 	settings_end(aprs_s.now);
 	LOCK();
@@ -216,7 +210,7 @@ static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz)
 		return false;
 	}
 	if (hz >= 1000000000u) {
-		hz = 0;		// past the record's 8 BCD digits of 10 Hz: the record keeps its own
+		hz = 0;		// past the most the record takes (999.99999 MHz): the record keeps its own
 	}
 	if (hz != 0 && cp.tx_hz != hz && !codeplug_set_aprs_freq(1, hz)) {
 		return false;
@@ -225,7 +219,7 @@ static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz)
 	settings_set_aprs_cp_path(s, (uint8_t)(path + 1u));
 	settings_set_aprs_cp_ssid(s, (uint8_t)(ssid + 1u));
 	if (hz != 0) {
-		s->aprs_cp_freq = settings_aprs_freq_mark(hz);
+		settings_set_aprs_cp_freq(s, settings_aprs_freq_mark(hz));
 	}
 	settings_end(aprs_s.now);
 	return true;
@@ -1002,7 +996,7 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
 static bool rx_by_board(void)
 {
 	const hal_afsk_t *h = board.afsk;
-	return h != NULL && h->rx_start != NULL && h->rx_read != NULL;
+	return h != NULL && h->rx_start != NULL && (h->rx_read != NULL || h->rx_frame != NULL);
 }
 
 static bool rx_by_stream(void)
@@ -1058,8 +1052,10 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !aprs_s.rx_running && (!aprs_s.rx_retry_wait || (int32_t)(now_ms - aprs_s.rx_retry_ms) >= 0)) {
 		aprs_s.rx_peak = 0;
-		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start
-		bool ok = afsk_demod_init(&aprs_s.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
+		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start. A board that only
+		// decodes frames has no audio rate: the demodulator is set up all the same, and idle
+		bool ok = afsk_demod_init(&aprs_s.demod, own && h->rx_rate_hz != 0 ? h->rx_rate_hz : 8000u, demod_frame,
+					  NULL);
 		if (ok && own) {
 			ok = h->rx_start();
 		} else if (ok) {
@@ -1081,9 +1077,13 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	}
 	if (aprs_s.rx_running && own) {
 		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
+		const uint8_t *frame;
 		uint16_t k;
-		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+		while (h->rx_read != NULL && (k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
 			aprs_rx_audio(buf, k, now_ms);
+		}
+		while (h->rx_frame != NULL && (k = h->rx_frame(&frame)) != 0) {
+			aprs_rx_frame(frame, k, now_ms);
 		}
 	}
 #if RFOUNDRY_APRS_TAP

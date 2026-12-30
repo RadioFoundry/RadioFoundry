@@ -21,17 +21,20 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 	position_get_cfg(&c);
 	if (part == 1) {
 		// The first two keep the names they had as APRS settings
-		dl_text(t, "set.aprs_pos_src=%u\nset.aprs_dmr_gps=%u\nset.ysf_gps=%u\nset.pos_ambiguity=%u\n", c.pref, c.dmr_gps,
+		dl_text(t, "set.\1aprs_pos_src=%u\naprs_dmr_gps=%u\nysf_gps=%u\npos_ambiguity=%u\n", c.pref, c.dmr_gps,
 			c.ysf_gps, c.ambiguity);
 		dl_text_deg(t, "set.pos_lat", c.fix_lat);
 		dl_text_deg(t, "set.pos_lon", c.fix_lon);
 #if CONFIG_GPS
-		// The board's receiver (board_t.gps): the module heard, powered and listened to now, its counters and rate.
-		// Here, not with the pos.gps_* fix keys: with them the aprs section outgrew a reply on radios with APRS
-		// receive (truncated=1 before pos.gps_present)
+		// The board's receiver (board_t.gps): its fix, the module heard, powered and listened to now, its counters
+		// and rate. Here, not in the aprs part: that part outgrew a reply on radios with APRS receive and a fix
 		uint32_t good, bad, bytes, baud;
+		uint32_t now_ms = hal_millis();
+		position_gps_t g;
+		bool heard = position_gps(&g, now_ms);
+		dl_text(t, "pos.gps_\1heard=%u\nfix=%u\nsats=%u\n", heard, heard && g.fix, heard ? g.sats : 0u);
 		board_gps_counts(&good, &bad, &bytes, &baud);
-		dl_text(t, "pos.gps_present=%u\npos.gps_on=%u\npos.gps_nmea=%u/%u/%u\npos.gps_baud=%u\n", board_has_gps(),
+		dl_text(t, "pos.gps_\1present=%u\non=%u\nnmea=%u/%u/%u\nbaud=%u\n", board_has_gps(),
 			board_gps_running(), (unsigned)good, (unsigned)bad, (unsigned)bytes, (unsigned)baud);
 #endif
 		return;
@@ -39,18 +42,13 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 	position_fix_t f;
 	uint32_t err_m = 0, now_ms = hal_millis();
 	uint8_t src = position_report(&f, &err_m, now_ms);
-	dl_text(t, "pos.built=1\npos.host_built=%u\npos.src=%s\n", CONFIG_POSITION_HOST, srcs[src < 4 ? src : 0]);
+	dl_text(t, "pos.\1built=1\nhost_built=%u\nsrc=%s\n", CONFIG_POSITION_HOST, srcs[src < 4 ? src : 0]);
 	if (src != POSITION_SRC_NONE) {
 		// As a DMR report gives it: the ambiguity applied
 		dl_text_deg(t, "pos.lat", f.lat);
 		dl_text_deg(t, "pos.lon", f.lon);
-		dl_text(t, "pos.err_m=%u\npos.age_s=%u\n", (unsigned)err_m, (unsigned)((now_ms - f.ms) / 1000u));
+		dl_text(t, "pos.\1err_m=%u\nage_s=%u\n", (unsigned)err_m, (unsigned)((now_ms - f.ms) / 1000u));
 	}
-#if CONFIG_GPS
-	position_gps_t g;
-	bool heard = position_gps(&g, now_ms);
-	dl_text(t, "pos.gps_heard=%u\npos.gps_fix=%u\npos.gps_sats=%u\n", heard, heard && g.fix, heard ? g.sats : 0u);
-#endif
 }
 
 static uint32_t get32(const uint8_t *p)

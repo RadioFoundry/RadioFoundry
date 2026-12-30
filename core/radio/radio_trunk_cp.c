@@ -67,7 +67,9 @@ static bool load_key(uint8_t n, t3_cfg_t *c)
 	return true;
 }
 
-bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
+// The system's record, key and data formats into s: whether its key needs are met, false when there is no usable
+// record. noinline: its buffers stay out of the frame the channel walk runs under (the startup task's deepest path)
+static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s, bool *key_ok)
 {
 	uint8_t v[CODEPLUG_SYS_HDR + BLOCK_LEN];
 	codeplug_system_t h;
@@ -125,23 +127,64 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 		memcpy(s->supl, p + 1, c->supl_len);
 	}
 #endif
+	*key_ok = keyed || (h.flags & CODEPLUG_SYS_NEEDS_KEY) == 0;
+	return true;
+}
 
-	// Channels in entry order: the plan's table, and the control channels among them
+// The system's control channels from entry `from` on into cfg.ctrl, T3_CTRL_MAX of them, and with chans its first
+// RADIO_T3_CHANS channels into the plan's table. One walk of the area, in the entries' order
+static void channels_load(uint8_t n, uint8_t from, radio_t3_setup_t *s, bool chans)
+{
+	uint8_t r[CHAN_BODY], ctrl_n[T3_CTRL_MAX], chan_n[RADIO_T3_CHANS];
 	codeplug_sys_entry_t e;
-	uint8_t r[CHAN_BODY];
-	int at = -1;
-	while (s->nchans < RADIO_T3_CHANS && codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, r, sizeof r) >= 0) {
-		if (e.len < CHAN_BODY) {
-			continue;
+	codeplug_kv_cursor_t c;
+	codeplug_page_t pc, pt;
+	uint8_t serial, walks = 0;
+	int num;
+	do {	// again if a key was written meanwhile: that ends the walk
+		serial = codeplug_kv_serial();
+		pc = (codeplug_page_t){ .num = ctrl_n, .max = T3_CTRL_MAX, .from = from };
+		pt = (codeplug_page_t){ .num = chan_n, .max = RADIO_T3_CHANS };
+		codeplug_sys_entries_begin(&c);
+		while ((num = codeplug_sys_entries_next(&c, n, &e, r, sizeof r)) >= 0) {
+			if (e.cls != CODEPLUG_ENTRY_CHANNEL || e.len < CHAN_BODY) {
+				continue;
+			}
+			t3_chan_t ch = { .lcn = rd16(&r[0]), .rx_hz = rd32(&r[2]), .tx_hz = rd32(&r[6]), .cc = r[10] };
+			int i = chans ? codeplug_page_slot(&pt, num, s->chans, sizeof s->chans[0]) : -1;
+			if (i >= 0) {
+				s->chans[i] = ch;
+			}
+			i = (e.flags & CODEPLUG_ENTRY_CONTROL) != 0 ?
+				codeplug_page_slot(&pc, num, s->cfg.ctrl, sizeof s->cfg.ctrl[0]) : -1;
+			if (i >= 0) {
+				s->cfg.ctrl[i] = ch;
+			}
 		}
-		t3_chan_t ch = { .lcn = rd16(&r[0]), .rx_hz = rd32(&r[2]), .tx_hz = rd32(&r[6]), .cc = r[10] };
-		s->chans[s->nchans++] = ch;
-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0 && c->nctrl < T3_CTRL_MAX) {
-			c->ctrl[c->nctrl++] = ch;
-		}
+	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
+	s->cfg.nctrl = pc.count;
+	s->ctrl_from = from;
+	s->ctrl_next = pc.next;
+	if (chans) {
+		s->nchans = pt.count;
 	}
+}
+
+bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
+{
+	bool key_ok;
+	if (!load_block(n, s, &key_ok)) {
+		return false;
+	}
+	channels_load(n, 0, s, true);
 	radio_t3_fix(s);
-	return c->nctrl > 0 && (keyed || (h.flags & CODEPLUG_SYS_NEEDS_KEY) == 0);
+	return s->cfg.nctrl > 0 && key_ok;
+}
+
+bool radio_t3_next_ctrl(radio_t3_setup_t *s)
+{
+	channels_load(s->sys, s->ctrl_next, s, false);
+	return s->ctrl_from == 0;
 }
 
 // The checks of radio_t3_load without its buffer: the record, the key if one is needed, a control channel
@@ -155,18 +198,13 @@ static bool usable(uint8_t n)
 	if ((h.flags & CODEPLUG_SYS_NEEDS_KEY) != 0 && codeplug_system_secret(n, k, sizeof k) < (int)KEY_LEN) {
 		return false;
 	}
-	// Among the channels radio_t3_load takes: a control channel past them is never hunted on
 	codeplug_sys_entry_t e;
-	int at = -1;
-	uint8_t chans = 0;
-	while (chans < RADIO_T3_CHANS && codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, k, 0) >= 0) {
-		if (e.len < CHAN_BODY) {
-			continue;
-		}
-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
+	codeplug_kv_cursor_t c;
+	codeplug_sys_entries_begin(&c);
+	while (codeplug_sys_entries_next(&c, n, &e, k, 0) >= 0) {
+		if (e.cls == CODEPLUG_ENTRY_CHANNEL && e.len >= CHAN_BODY && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
 			return true;
 		}
-		chans++;
 	}
 	return false;
 }
@@ -207,7 +245,7 @@ static t3_tg_t *tg_add(t3_cfg_t *c, uint32_t id, uint8_t flags)
 	return &c->tg[c->ntg++];
 }
 
-void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s)
+void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s, uint32_t pick)
 {
 	t3_cfg_t *c = &s->cfg;
 	c->ntg = 0;
@@ -243,6 +281,21 @@ void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s)
 	} else if (c->ntg > 0) {
 		c->tg[0].flags |= T3_TG_TALK;
 	}
+	if (pick == 0 || pick >= T3_ID_GATEWAY_FIRST) {
+		return;
+	}
+	uint8_t at = c->ntg < T3_TG_MAX ? c->ntg : (uint8_t)(T3_TG_MAX - 1u);	// a full table loses its last
+	for (uint8_t i = 0; i < c->ntg; i++) {
+		c->tg[i].flags &= (uint8_t)~T3_TG_TALK;
+		if (c->tg[i].id == pick) {
+			at = i;
+		}
+	}
+	if (at == c->ntg) {
+		c->ntg++;
+	}
+	memmove(&c->tg[1], &c->tg[0], at * sizeof(c->tg[0]));
+	c->tg[0] = (t3_tg_t){ .id = pick, .flags = T3_TG_TALK | T3_TG_LISTEN };
 }
 
 uint16_t radio_t3_fallback(uint16_t number, const radio_t3_setup_t *s, channel_t *out)

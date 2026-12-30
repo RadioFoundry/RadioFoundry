@@ -128,9 +128,16 @@ const watchdog_state_t *watchdog_state(void)
 	return &st;
 }
 
-// FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK). It must never block
+// Platforms without a wait spin in the idle loop
+__attribute__((weak)) void hal_idle_wait(void)
+{
+}
+
+// FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK). It must never block: the wait ends at the
+// next interrupt, the tick at the latest
 void vApplicationIdleHook(void);
 void vApplicationIdleHook(void)
 {
 	watchdog_idle(hal_millis());
+	hal_idle_wait();
 }

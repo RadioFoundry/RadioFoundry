@@ -2,8 +2,9 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // NOR-like 4 KB sectors over a region of NAND blocks (docs/spec/nand-sectors.md), for the core's storage
 // (hal_flash.h): read anywhere, program erased bytes at any length and alignment as often as the core likes, erase a
-// sector. Each logical sector lives in two NAND pages, rewritten elsewhere on every change (copy on write), found
-// again at boot from what each page's spare area says. No RTOS here: the board serializes the calls.
+// sector. Each logical sector lives in one record, two 2 KB pages or one 4 KB page, rewritten elsewhere on every change
+// (copy on write), found again at boot from what each page's spare area says. No RTOS here: the board serializes the
+// calls.
 #ifndef NAND_SECTORS_H
 #define NAND_SECTORS_H
 
@@ -12,7 +13,8 @@
 
 #define NAND_SECTORS_SECTOR	4096u
 #define NAND_SECTORS_CHUNK	128u		// bytes per read when the layer checks a page
-#define NAND_SECTORS_PAGE	2048u		// the NAND page this layer works with: a sector is two of them
+#define NAND_SECTORS_PAGE_MIN	2048u		// the NAND pages this layer works with (nand_dev_t.page_size): a sector
+#define NAND_SECTORS_PAGE_MAX	4096u		// is two pages or one
 #define NAND_SECTORS_NO_PAGE	0xFFFFFFFFu
 #define NAND_SECTORS_EXCLUDE	8u		// torn pages a mount can set aside
 #define NAND_SECTORS_RESERVE	2u		// erased blocks kept back for garbage collection
@@ -24,7 +26,7 @@ typedef enum {
 	NAND_ERROR,		// anything else (bus, timeout, refused): retried elsewhere, the block is kept
 } nand_result_t;
 
-// Bytes for the chip's page buffer at a column (main area from 0, spare area from NAND_SECTORS_PAGE)
+// Bytes for the chip's page buffer at a column (main area from 0, spare area from nand_dev_t.page_size)
 typedef struct {
 	uint16_t column;
 	uint16_t len;
@@ -38,6 +40,7 @@ typedef struct {
 	uint16_t pages_per_block;	// at most 255
 	uint16_t blocks;
 	uint16_t spare_size;		// spare bytes per page readable and programmable with the chip's ECC on (>= 24)
+	uint16_t page_size;		// main-area bytes per page: NAND_SECTORS_PAGE_MIN or NAND_SECTORS_PAGE_MAX
 	// len bytes of a page from a column; false when the page's ECC fails or the bus does
 	bool (*read)(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len);
 	// Program a page once. src NAND_SECTORS_NO_PAGE: from an all-0xFF buffer; otherwise page src is copied into the
@@ -53,7 +56,16 @@ typedef struct {
 	// spare area erased. Such a page counts as blank, so the block is the layer's to erase like an empty one
 	const uint8_t *factory_mark;
 	uint8_t factory_mark_len;
+	// Optional (0: none): pages at the end of each block never programmed (kept 0xFF)
+	uint8_t tail_reserved;
+	// Optional (false: refuse foreign data): blocks in this region that don't carry our valid tag count as free
+	// and are erased when first allocated
+	bool claimed;
 } nand_dev_t;
+
+// The factory block test's mark on the SPI NAND of several radios: ten 0x55 bytes at the start of each block's first
+// page, the rest erased. A board whose NAND arrives with it points factory_mark at an array with this initializer
+#define NAND_FACTORY_MARK_55	{ 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55 }
 
 // What the last mount came to
 typedef enum {
@@ -125,8 +137,8 @@ bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t le
 // the range touches is rewritten as a whole: a power cut leaves it old or new, never a mix, and no other sector moves
 bool nand_sectors_write(nand_sectors_t *ns, uint32_t addr, const void *buf, uint32_t len);
 // Replace the whole sector at addr (aligned) with 4 KB of any content, in one record: a power cut leaves the old or the
-// new sector, never a mix, and no erase record is needed first. Two page programs (a write plus an erase would be
-// three, and not atomic). Writing what is there is a no-op
+// new sector, never a mix, and no erase record is needed first. One record's page programs (a write plus an erase
+// would be one more, and not atomic). Writing what is there is a no-op
 bool nand_sectors_replace(nand_sectors_t *ns, uint32_t addr, const void *buf);
 // Erase the 4 KB sector at addr (aligned): it reads 0xFF afterwards
 bool nand_sectors_erase(nand_sectors_t *ns, uint32_t addr);

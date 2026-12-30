@@ -232,7 +232,7 @@ static void test_paths(void)
 	(void)n;
 
 	n = f.n;
-	qa4818_rx_setup(&c, false);
+	qa4818_rx_setup(&c, false, false);
 	SEQ(&f, n,
 	    { 0x53, 0x57DD }, { 0x23, 0x8F87 }, { 0x3A, 0x0040 }, { 0x43, 0x6009 },
 	    { 0x7F, 1 }, { 0x16, 0x04EE }, { 0x18, 0x0A18 }, { 0x7F, 0 },
@@ -240,7 +240,7 @@ static void test_paths(void)
 	    { 0x30, 0x8B0B }, { 0x31, 0x35C0 }, { 0x7F, 0 }, { 0x50, 0x073C }, { 0x53, 0x57DD });
 	// Digital: the wide channel filter, and 0x18 / page 1 0x17 as the digital TX sets them
 	n = f.n;
-	qa4818_rx_setup(&c, true);
+	qa4818_rx_setup(&c, true, true);
 	SEQ(&f, n,
 	    { 0x18, 0x4125 }, { 0x7F, 1 }, { 0x17, 0x0AA8 }, { 0x7F, 0 }, { 0x53, 0x97DD }, { 0x23, 0x8F85 },
 	    { 0x3A, 0x0040 }, { 0x43, 0x6E09 },
@@ -279,8 +279,14 @@ static void test_paths(void)
 	SEQ(&f, n, { 0x70, 0 }, { 0x47, 0x6140 }, { 0x03, 0xBFF5 });
 	CHECK(qa4818_af_rx(false, false) == 0x6140 && qa4818_af_rx(true, false) == 0x4840);
 	n = f.n;
-	qa4818_tx_on(&c);
+	qa4818_tx_on(&c, false);
 	SEQ(&f, n, { 0x47, 0x6140 }, { 0x03, 0xC1FE });
+	// Digital: the AF DAC on and the receive output word kept, so the baseband's input keeps its level
+	f.regs[0x47] = 0x6840;
+	n = f.n;
+	qa4818_tx_on(&c, true);
+	SEQ(&f, n, { 0x03, 0xC3FE });
+	CHECK(f.regs[0x47] == 0x6840);
 	n = f.n;
 	qa4818_lo_on(&c);
 	SEQ(&f, n, { 0x03, 0 }, { 0x03, 0xC1FE });
@@ -299,7 +305,7 @@ static void test_paths(void)
 	n = f.n;
 	qa4818_dmr_tx(&c, 146520000u);
 	SEQ(&f, n,
-	    { 0x28, 0x0018 }, { 0x18, 0x4125 }, { 0x7F, 1 }, { 0x17, 0x0AA8 }, { 0x7F, 0 }, { 0x51, 0x1050 },
+	    { 0x28, 0x0018 }, { 0x3A, 0x0040 }, { 0x18, 0x4125 }, { 0x7F, 1 }, { 0x17, 0x0AA8 }, { 0x7F, 0 }, { 0x51, 0x1050 },
 	    { 0x52, 0x028A }, { 0x40, 0x0000 }, { 0x51, 0x1000 });
 	qa4818_dmr_tx(&c, 446000000u);
 	CHECK(f.regs[0x28] == 0x0009 && f.regs[0x40] == 0);
@@ -562,13 +568,32 @@ static void test_jobs(void)
 		qa4818_rx_run(&a, &r);
 		qa4818_tune(&b, QA4818_SUBBAND_IF, 38850000u);
 		qa4818_path(&b, false, rx[i].digital, rx[i].wide, R49_TEST);
-		qa4818_rx_setup(&b, rx[i].digital);
+		qa4818_rx_setup(&b, rx[i].digital, rx[i].wide);
 		qa4818_tone_gen(&b, false);
 		qa4818_rx_tone(&b, rx[i].digital ? QA4818_TONE_NONE : (qa4818_tone_t)rx[i].tone, rx[i].value);
 		qa4818_gain(&b, rx[i].gain);
 		qa4818_out(&b, QA4818_OUT_RX);
 		qa4818_rx_on(&b, rx[i].digital, rx[i].hz < 300000000u);
 		CHECK(same_log(&fa, &fb));
+		CHECK(fa.regs[0x3A] == (rx[i].wide && !rx[i].digital ? 0x00E0 : 0x0040));	// wide FM only, not wide DMR
+	}
+	// A 25 kHz FM receive, then a DMR or an FM key-up on the same chip (dual watch): 0x3A is back at the transmit value
+	for (int digital = 0; digital < 2; digital++) {
+		pair(&fa, &a, &fb, &b, false);
+		superhet_rx_t r = { 38850000u, SUPERHET_TONE_NONE, 0, false, true, false, 0x52 };
+		qa4818_rx_run(&a, &r);
+		CHECK(fa.regs[0x3A] == 0x00E0);
+		superhet_tx_t t = { 446000000u, 446000037u, SUPERHET_TONE_NONE, 0, digital != 0, true, 0, 0, 0, 0, 0 };
+		qa4818_tx_run(&a, &t);
+		CHECK(fa.regs[0x3A] == 0x0040);
+	}
+	// The board's IF values: the sub-band, 0x13 analog and digital
+	for (int digital = 0; digital < 2; digital++) {
+		pair(&fa, &a, &fb, &b, false);
+		qa4818_if_set(&a, 6, 0x0376, 0x0374);
+		superhet_rx_t r = { 49950000u, SUPERHET_TONE_NONE, 0, digital != 0, false, false, 0x52 };
+		qa4818_rx_run(&a, &r);
+		CHECK(a.subband == 6 && fa.regs[0x13] == (digital ? 0x0374 : 0x0376) && fa.regs[0x49] == R49_TEST);
 	}
 
 	// Local oscillator: both sides of the plan
@@ -604,7 +629,7 @@ static void test_jobs(void)
 		qa4818_tone_gen(&b, false);
 		qa4818_tx_tone(&b, (qa4818_tone_t)fm[i].tone, fm[i].value, 0x2C, 0x33);
 		qa4818_tx_drive(&b, fm[i].hz, fm[i].wide, 0x41, dcs ? 0x33 : 0x2C);
-		qa4818_tx_on(&b);
+		qa4818_tx_on(&b, false);
 		CHECK(same_log(&fa, &fb));
 	}
 	pair(&fa, &a, &fb, &b, false);
@@ -613,7 +638,7 @@ static void test_jobs(void)
 	qa4818_tune(&b, qa4818_tx_subband(446000000u), 446000037u);
 	qa4818_path(&b, true, true, true, R49_TEST);
 	qa4818_dmr_tx(&b, 446000000u);
-	qa4818_tx_on(&b);
+	qa4818_tx_on(&b, true);
 	CHECK(same_log(&fa, &fb));
 }
 

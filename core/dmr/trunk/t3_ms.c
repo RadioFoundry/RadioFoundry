@@ -136,6 +136,12 @@ static void send_udt(t3_ms_t *ms, uint8_t slot)
 static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r);
 static bool is_voice(t3_svc_t s);
 
+// The radio can be sent to this receive frequency
+static bool tunable(const t3_ms_t *ms, uint32_t rx_hz)
+{
+	return rx_hz != 0 && (ms->cfg->tunes == NULL || ms->cfg->tunes(rx_hz));
+}
+
 // A programmed row numbered n: the plan table's (table false: t3_plan_lookup looked there already), else a control
 // channel's
 static bool row_lookup(const t3_cfg_t *c, uint16_t n, bool table, t3_chan_t *out)
@@ -183,10 +189,11 @@ static bool chan_lookup(const t3_ms_t *ms, uint16_t lcn, t3_chan_t *out)
 
 // ---- Hunting (6.3.2.1, Annex D) ----
 
-// The adjacent sites' TSCCs come first (6.7.1.7: they are the likelier to serve), then the programmed ones
+// The adjacent sites' TSCCs heard last come first (6.7.1.7: they are the likelier to serve), then the programmed ones,
+// then the other adjacent sites', then the system's further control channels, a ctrl[] at a time (cfg->next_ctrl)
 static uint8_t hunt_count(const t3_ms_t *ms)
 {
-	return (uint8_t)(ms->nadj + ms->cfg->nctrl);
+	return (uint8_t)(ms->nadj + ms->cfg->nctrl + (ms->ctrl_later ? 0u : ms->nadj_old));
 }
 
 static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
@@ -201,7 +208,34 @@ static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
 		*out = c->ctrl[i];
 		return out->rx_hz != 0;
 	}
+	i = (uint8_t)(i - c->nctrl);
+	if (i < ms->nadj_old) {
+		const t3_adj_old_t *a = &ms->adj_old[i];
+		*out = (t3_chan_t){ .lcn = (uint16_t)a->lcn, .cc = a->cc == T3_ADJ_CC_ANY ? T3_CC_ANY : (uint8_t)a->cc,
+				    .rx_hz = (uint32_t)a->rx125 * 125u, .tx_hz = (uint32_t)a->tx125 * 125u };
+		return true;
+	}
 	return false;
+}
+
+// The strict pass over: nothing better was found
+static void strict_end(t3_ms_t *ms)
+{
+	// Take any TSCC again, and hold on it. Set only here: a later pass that hears nothing (a fade at the edge of
+	// coverage) keeps the hold due
+	ms->weak_failed = true;
+	ms->hunt_strict = false;
+}
+
+static void ctrl_load(t3_ms_t *ms)
+{
+	bool first = ms->cfg->next_ctrl();
+	ms->ctrl_due = false;
+	ms->ctrl_later = !first;
+	ms->hunt_idx = first ? 0 : ms->nadj;
+	if (first && ms->hunt_strict && --ms->strict_left == 0) {
+		strict_end(ms);
+	}
 }
 
 static void hunt_next(t3_ms_t *ms, uint32_t now)
@@ -215,17 +249,29 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 		return;
 	}
 	uint8_t n = hunt_count(ms);
+	if (n == 0 && ms->cfg->next_ctrl != NULL && ms->ctrl_later) {
+		ctrl_load(ms);	// a later list came back empty (the codeplug changed): the first again at once
+		n = hunt_count(ms);
+	}
+	if (ms->hunt_idx >= n) {
+		ms->hunt_idx = 0;
+	}
 	for (uint8_t k = 0; k < n; k++) {
+		if (ms->ctrl_due) {
+			ms->hunt_deadline = now;	// the tick loads the next list
+			return;
+		}
 		t3_chan_t c;
 		uint8_t i = ms->hunt_idx;
 		ms->hunt_idx = (uint8_t)((ms->hunt_idx + 1u) % n);
-		if (ms->hunt_idx == 0 && ms->hunt_strict) {
-			// A whole pass found nothing better: take any TSCC again, and hold on it. Set only here: a later pass
-			// that hears nothing (a fade at the edge of coverage) keeps the hold due
-			ms->weak_failed = true;
-			ms->hunt_strict = false;
+		if (ms->hunt_idx == 0) {
+			if (ms->cfg->next_ctrl != NULL) {
+				ms->ctrl_due = true;
+			} else if (ms->hunt_strict) {
+				strict_end(ms);
+			}
 		}
-		if (hunt_candidate(ms, i, &c)) {
+		if (hunt_candidate(ms, i, &c) && tunable(ms, c.rx_hz)) {
 			tune(ms, now, &c, 0, false);
 			return;
 		}
@@ -274,7 +320,7 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 	ms->massreg = false;	// another TSCC cancels it (6.4.5.1)
 	ms->tscc_slots = 0;
 	ms->csc_valid = false;
-	ms->retry_tscc = retry && ms->tscc.rx_hz != 0;
+	ms->retry_tscc = retry && tunable(ms, ms->tscc.rx_hz);
 	ms->hunt_strict = false;
 	ms->weak_failed = false;
 	ms->weak_hold_until = 0;	// the hold was on the TSCC left (lost, or let go once the hold was over); the backoff stays
@@ -285,7 +331,7 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 
 // ---- Start, stop ----
 
-void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
+static void engine_init(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
 {
 	memset(ms, 0, sizeof(*ms));
 	ms->cfg = cfg;
@@ -293,7 +339,27 @@ void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
 	ms->reg = T3_REG_UNKNOWN;
 	ms->rnd = cfg->seed != 0 ? cfg->seed : (cfg->own_id ^ (now * 2654435761u)) | 1u;
 	t3_learn_clear(&ms->learned);
+}
+
+void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
+{
+	engine_init(ms, cfg, now);
+	ms->tscc = cfg->ctrl[0];	// t3_ms_look's first until one is camped on
 	enter_hunt(ms, now, false);
+}
+
+void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
+{
+	t3_chan_t home = ms->tscc;
+	uint8_t at = ms->hunt_idx > ms->nadj ? (uint8_t)(ms->hunt_idx - ms->nadj) : 0;	// (the neighbors aren't kept)
+	bool due = ms->ctrl_due || (cfg->next_ctrl != NULL && at >= cfg->nctrl);
+	bool later = ms->ctrl_later;	// ctrl[] still holds that list: a strict pass from it covers the first one too
+	engine_init(ms, cfg, now);
+	ms->ctrl_later = later;
+	ms->tscc = home;
+	ms->hunt_idx = at;
+	ms->ctrl_due = due;
+	enter_hunt(ms, now, true);
 }
 
 void t3_ms_stop(t3_ms_t *ms)
@@ -310,7 +376,7 @@ void t3_ms_stop(t3_ms_t *ms)
 
 // ---- Which calls to follow ----
 
-static bool is_allcall(uint32_t id)
+bool t3_ms_is_allcall(uint32_t id)
 {
 	return id == T3_ID_ALLMSID || id == T3_ID_ALLMSIDL || id == T3_ID_ALLMSIDZ;
 }
@@ -318,7 +384,7 @@ static bool is_allcall(uint32_t id)
 // A call the radio makes to this talkgroup is a broadcast: an all-call (6.6.1.7), or a talkgroup set so
 static bool is_broadcast(const t3_ms_t *ms, uint32_t tg)
 {
-	if (is_allcall(tg)) {
+	if (t3_ms_is_allcall(tg)) {
 		return true;
 	}
 	for (uint8_t i = 0; i < ms->cfg->ntg; i++) {
@@ -329,10 +395,21 @@ static bool is_broadcast(const t3_ms_t *ms, uint32_t tg)
 	return false;
 }
 
+// A talkgroup the radio is set to listen to, by its ID
+static bool listed(const t3_ms_t *ms, uint32_t tg)
+{
+	for (uint8_t i = 0; i < ms->cfg->ntg; i++) {
+		if (ms->cfg->tg[i].id == tg && (ms->cfg->tg[i].flags & T3_TG_LISTEN)) {
+			return true;
+		}
+	}
+	return t3_ms_is_dgna(ms, tg);
+}
+
 bool t3_ms_wants_group(const t3_ms_t *ms, uint32_t tg, bool emergency)
 {
 	const t3_cfg_t *c = ms->cfg;
-	if (is_allcall(tg)) {
+	if (t3_ms_is_allcall(tg)) {
 		return (c->opts & T3_OPT_ALLCALL) != 0;
 	}
 	if (tg == T3_ID_NULL || t3_is_gateway(tg)) {
@@ -341,12 +418,7 @@ bool t3_ms_wants_group(const t3_ms_t *ms, uint32_t tg, bool emergency)
 	if ((c->opts & T3_OPT_MONITOR) || (emergency && (c->opts & T3_OPT_EMERGENCY_ANY))) {
 		return true;
 	}
-	for (uint8_t i = 0; i < c->ntg; i++) {
-		if (c->tg[i].id == tg && (c->tg[i].flags & T3_TG_LISTEN)) {
-			return true;
-		}
-	}
-	return t3_ms_is_dgna(ms, tg);
+	return listed(ms, tg);
 }
 
 bool t3_ms_is_dgna(const t3_ms_t *ms, uint32_t tg)
@@ -373,12 +445,14 @@ static bool wants_grant(const t3_ms_t *ms, const t3_csbk_t *p, bool *group)
 	case T3_OP_BTV_GRANT:
 		// 6.6.2.2.7: a talkgroup we follow, or the call the radio itself asked for
 		*group = true;
+		if (g->late_entry && ms->left_dst != 0 && g->dst == ms->left_dst &&
+		    !(ms->ax.state != T3_AX_IDLE && ms->talk_id == g->dst)) {
+			// The user left this call, the radio's own too: its late-entry grants don't pull the radio back
+			// (6.6.2.4.1) unless the radio asks for it again
+			return false;
+		}
 		if (is_me(ms, g->src)) {
 			return true;
-		}
-		if (g->late_entry && ms->left_dst != 0 && g->dst == ms->left_dst) {
-			// The user left this call: its late-entry grants don't pull the radio back (6.6.2.4.1)
-			return false;
 		}
 		return t3_ms_wants_group(ms, g->dst, g->emergency);
 	case T3_OP_PV_GRANT:
@@ -405,6 +479,27 @@ static bool wants_grant(const t3_ms_t *ms, const t3_csbk_t *p, bool *group)
 static bool is_grant(uint8_t op)
 {
 	return op >= T3_OP_PV_GRANT && op <= T3_OP_TD_GRANT_MI;
+}
+
+// A gateway's ID with payload offset timing as its aligned one: the TSCC may grant either (6.6.1.6.1)
+uint32_t t3_ms_gw_aligned(uint32_t id)
+{
+	return id >= T3_ID_PSTNDI && id < T3_ID_DISPATDI ? id - T3_ID_PSTNDI + T3_ID_PSTNI :
+	       id == T3_ID_DISPATDI ? T3_ID_DISPATI : id == T3_ID_IPDI ? T3_ID_IPI : id;
+}
+
+static bool grant_matches_access(const t3_ms_t *ms, const t3_csbk_t *p, bool group)
+{
+	bool data = p->op == T3_OP_PD_GRANT || p->op == T3_OP_TD_GRANT || p->op == T3_OP_PD_GRANT_MI ||
+		    p->op == T3_OP_TD_GRANT_MI;
+	if (t3_ms_gw_aligned(p->u.grant.dst) != t3_ms_gw_aligned(ms->ax.dst)) {
+		return false;
+	}
+	if (ms->ax.svc == T3_SVC_CANCEL) {
+		return !data && group == ms->ax.group;	// granted before the cancel got there: the call is ours
+	}
+	return data ? ms->ax.svc == T3_SVC_PDATA && group == ms->ax.group :
+		      ms->ax.svc == (group ? T3_SVC_GROUP_VOICE : T3_SVC_IND_VOICE);
 }
 
 // The TSCC keeps repeating a grant while the call lasts (late entry). One we just left isn't followed again so soon
@@ -470,8 +565,8 @@ static void follow(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_chan_
 	ms->als_until = 0;
 	ms->protect_dis = false;
 	ms->protect_other_ms = 0;
-	if (g->dst != ms->left_dst || !g->late_entry) {
-		ms->left_dst = 0;
+	if (g->dst != ms->left_dst || !g->late_entry || (ms->ax.state != T3_AX_IDLE && ms->talk_id == g->dst)) {
+		ms->left_dst = 0;	// another call, a new one, or the one left asked for again
 	}
 	ms->state = T3_FOLLOW;
 	ms->last_act_ms = now;
@@ -493,15 +588,23 @@ static void on_grant(t3_ms_t *ms, uint32_t now, const t3_csbk_t *p, const t3_cha
 	}
 	const bool answered = ms->ax.state != T3_AX_IDLE && ms->ax.answering && p->op == T3_OP_PV_GRANT &&
 	                      p->u.grant.src == ms->ax.dst && is_me(ms, p->u.grant.dst);
+	if (ms->ax.state != T3_AX_IDLE && !answered && is_me(ms, p->u.grant.src) &&
+	    !grant_matches_access(ms, p, group)) {
+		// An applicable grant answers only the particular service requested (6.6.1.5.1, 6.6.2.2.1-.2, 6.6.3.2.1)
+		return;
+	}
 	if (ms->ax.state != T3_AX_IDLE && !answered && !is_me(ms, p->u.grant.src) && !p->u.grant.emergency) {
 		// Asking for a service: someone else's call doesn't take the radio off the TSCC meanwhile
 		return;
 	}
 	t3_chan_t c;
-	if (chan != NULL) {
+	bool known = chan != NULL;
+	if (known) {
 		c = *chan;
-	} else if (p->u.grant.lpcn == T3_LPCN_ABSOLUTE ||
-		   !chan_lookup(ms, p->u.grant.lpcn, &c)) {
+	} else {
+		known = p->u.grant.lpcn != T3_LPCN_ABSOLUTE && chan_lookup(ms, p->u.grant.lpcn, &c);
+	}
+	if (!known || !tunable(ms, c.rx_hz)) {
 		ms->st.unmapped++;
 		ms->st.last_unmapped = p->u.grant.lpcn;
 		if (ms->ax.state != T3_AX_IDLE && is_me(ms, p->u.grant.src)) {
@@ -725,14 +828,31 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 			resume_call(ms, now);
 		}
 	}
-	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED) {
-		// No record was made: delay the next registration attempt
+	bool unanswered = r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT;
+	if (svc == T3_SVC_REGISTER) {
+		ms->ax.reg_misses = unanswered && ms->ax.reg_misses < 255u ? (uint8_t)(ms->ax.reg_misses + 1u) : 0u;
+	}
+	if (svc == T3_SVC_REGISTER && r != T3_RES_DONE && ms->reg != T3_REG_DENIED &&
+	    (!unanswered || ms->ax.reg_misses > 1u)) {
+		// No record was made: delay the next registration attempt. The first one nobody answered goes again once the
+		// TSCC is confirmed again (6.4.3 c); a site that keeps not answering is asked less often
 		ms->ax.retry_ms = (now + T3_REG_RETRY_MS) | 1u;
 	}
 	// 6.3.3.1 h: resume hunting when NRand_NR is reached or TRand_TC expires.
-	if (svc == T3_SVC_REGISTER && (r == T3_RES_NO_ANSWER || r == T3_RES_TIMEOUT)) {
+	if (svc == T3_SVC_REGISTER && unanswered) {
 		enter_hunt(ms, now, false);
 	}
+}
+
+static void stun_user_access(t3_ms_t *ms, uint32_t now)
+{
+	if (ms->ax.state != T3_AX_IDLE && ms->ax.svc != T3_SVC_REGISTER && ms->ax.svc != T3_SVC_DEREGISTER) {
+		// A stunned MS may not request user-initiated services (6.4.9.0).
+		ms->ax.resume = false;
+		finish(ms, now, T3_RES_NOT_ALLOWED);
+	}
+	ms->ring_src = 0;	// nor answer a call that rings
+	ms->als_until = 0;
 }
 
 static void vote_end(t3_ms_t *ms, uint32_t now, bool moving);
@@ -935,6 +1055,13 @@ static void build_rand(t3_ms_t *ms, uint8_t out[T3_CSBK_BYTES])
 static uint16_t ra_window(const t3_ms_t *ms)
 {
 	return (uint16_t)(t3_nwait_frames(ms->aloha.nrand_wait) + 2u);
+}
+
+// When the last burst's answer window ends by the clock: from the radio's report when it came, else the hand-over
+static uint32_t ra_answer_by(const t3_ms_t *ms)
+{
+	const uint8_t k = (uint8_t)((ms->st.ra_tries - 1u) % T3_RA_LOG);
+	return ms->st.ra_log[k].tx_ms + ms->st.ra_log[k].air_ms + (uint32_t)ra_window(ms) * T3_FRAME_MS;
 }
 
 static bool dereg_expired(const t3_ms_t *ms, uint32_t now)
@@ -1546,6 +1673,7 @@ static bool on_tscc_auth(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ack_t
 			ms->stunned = true;
 			ms->stuns++;
 		}
+		stun_user_access(ms, now);
 		break;
 	case T3_ACVIT_REVIVE:
 		if (ms->stunned) {
@@ -1631,6 +1759,7 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 		ms->stunned = !h->kind_flag;
 		if (ms->stunned) {
 			ms->stuns++;
+			stun_user_access(ms, now);
 		} else {
 			ms->revives++;
 		}
@@ -1782,6 +1911,8 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 			t3_learn_clear(&ms->learned);
 			ms->nadj = 0;
 			ms->adj_next = 0;
+			ms->nadj_old = 0;
+			ms->adj_old_next = 0;
 		}
 	}
 	ms->confirmed = true;
@@ -1818,7 +1949,7 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 	if (c.cc == T3_CC_ANY) {
 		c.cc = ms->tscc.cc;
 	}
-	if (c.rx_hz == ms->tscc.rx_hz && c.tx_hz == ms->tscc.tx_hz) {
+	if (!tunable(ms, c.rx_hz) || (c.rx_hz == ms->tscc.rx_hz && c.tx_hz == ms->tscc.tx_hz)) {
 		return;
 	}
 	if (ms->ax.state != T3_AX_IDLE) {
@@ -1837,6 +1968,23 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 
 // ---- Adjacent sites, Vote Now (6.7.1.3, 6.7.1.7) ----
 
+// The channel out leaves adj[] for in: kept in adj_old[], in the place of `in` if that was there, else the longest kept
+static void adj_push_out(t3_ms_t *ms, const t3_chan_t *out, const t3_chan_t *in)
+{
+	uint8_t i = 0;
+	while (i < ms->nadj_old && ms->adj_old[i].rx125 != in->rx_hz / 125u) {
+		i++;
+	}
+	if (i == T3_ADJ_OLD_MAX) {
+		i = ms->adj_old_next;
+		ms->adj_old_next = (uint8_t)((ms->adj_old_next + 1u) % T3_ADJ_OLD_MAX);
+	} else if (i == ms->nadj_old) {
+		ms->nadj_old++;
+	}
+	ms->adj_old[i] = (t3_adj_old_t){ .rx125 = out->rx_hz / 125u, .tx125 = out->tx_hz / 125u, .lcn = out->lcn & 0xFFFu,
+					 .cc = out->cc < T3_ADJ_CC_ANY ? out->cc : T3_ADJ_CC_ANY };
+}
+
 // An Adjacent_Site or Vote_Now broadcast (tables 7.71, 7.79): Parms1 the adjacent TSCC's 14 system code MSBs; Parms2
 // Active_Connection available and its flag, the confirmed and the adjacent channel priority, 4 reserved, the channel
 // (4 095: an MBC whose appended block holds the frequencies). Kept when it is the radio's network; the entry's index,
@@ -1852,12 +2000,13 @@ static int adj_note(t3_ms_t *ms, const t3_bcast_t *b, const t3_cdef_t *cdef)
 		if (cdef == NULL) {
 			return -1;
 		}
-		c = (t3_chan_t){ .lcn = cdef->chan, .cc = cdef->cc, .rx_hz = cdef->rx_hz, .tx_hz = cdef->tx_hz };
+		// (a broadcast's block carries no color code)
+		c = (t3_chan_t){ .lcn = cdef->chan, .cc = T3_CC_ANY, .rx_hz = cdef->rx_hz, .tx_hz = cdef->tx_hz };
 	} else if (!chan_lookup(ms, ch, &c)) {
 		return -1;
 	}
 	uint16_t sys14 = (uint16_t)(b->parms1 & 0x3FFFu);
-	if (c.rx_hz == 0 || c.rx_hz == ms->tscc.rx_hz) {
+	if (!tunable(ms, c.rx_hz) || c.rx_hz == ms->tscc.rx_hz) {
 		return -1;
 	}
 	if (!authorized(ms, (uint16_t)((uint16_t)(sys14 << 2) | (ms->syscode & 3u)))) {
@@ -1875,6 +2024,7 @@ static int adj_note(t3_ms_t *ms, const t3_bcast_t *b, const t3_cdef_t *cdef)
 		} else {
 			i = ms->adj_next;
 			ms->adj_next = (uint8_t)((ms->adj_next + 1u) % T3_ADJ_MAX);
+			adj_push_out(ms, &ms->adj[i].chan, &c);
 		}
 		memset(&ms->adj[i], 0, sizeof(ms->adj[i]));
 	}
@@ -2111,7 +2261,7 @@ static void on_payload(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_csbk_t 
 				   p->u.clear.lpcn != ms->tscc.lcn) {
 				to = chan_lookup(ms, p->u.clear.lpcn, &c);
 			}
-			if (to) {
+			if (to && tunable(ms, c.rx_hz)) {
 				// Go to another TSCC (7.1.1.1.4): it must still confirm with an Aloha before T_Nosig
 				if (c.cc == T3_CC_ANY) {
 					c.cc = ms->tscc.cc;
@@ -2434,6 +2584,19 @@ static void udt_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, const ui
 	}
 }
 
+// Accept invalid CRC, a voice grant heard once: a call set up while the TSCC is busy gets one grant, and its late entry
+// repeat comes seconds later. One that names a talkgroup in the radio's list and a listed or learned channel is no
+// noise: the 24 bits of the talkgroup and the 12 of the channel stand in for the CRC. Not a frequency the fixed plan
+// gives, as its formula has one for nearly any number
+static bool grant_fits(const t3_ms_t *ms, const t3_csbk_t *p)
+{
+	t3_chan_t c, f;
+	return ms->state == T3_CAMPED && p->lb && !p->pf && p->fid == 0 &&
+	       (p->op == T3_OP_TV_GRANT || p->op == T3_OP_BTV_GRANT) && listed(ms, p->u.grant.dst) &&
+	       chan_lookup(ms, p->u.grant.lpcn, &c) &&
+	       !(t3_fixed_lookup(&ms->cfg->plan.fixed, p->u.grant.lpcn, &f) && f.rx_hz == c.rx_hz);
+}
+
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES])
 {
 	// Killed (6.4.10): nothing heard, nothing answered
@@ -2488,7 +2651,9 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 	}
 	// A continuation carries the whole MBC's CRC, with no mask
 	bool good = t3_crc_ok(d, dt == T3_DT_CSBK ? T3_CRC_MASK_CSBK : cont ? 0 : T3_CRC_MASK_MBC_HDR);
-	if (!good && !((ms->cfg->opts & T3_OPT_ACCEPT_BAD_CRC) && rx_seen(&ms->seen, d, T3_CSBK_BYTES))) {
+	bool known = !cont && t3_csbk_parse(d, &p);
+	if (!good && !((ms->cfg->opts & T3_OPT_ACCEPT_BAD_CRC) &&
+		       (rx_seen(&ms->seen, d, T3_CSBK_BYTES) || (known && dt == T3_DT_CSBK && grant_fits(ms, &p))))) {
 		ms->st.crc_bad++;
 		return;
 	}
@@ -2506,7 +2671,6 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 		return;
 	}
 	ms->st.csbk += good;
-	bool known = t3_csbk_parse(d, &p);
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot) {
 		// Any CSBK taken on the call's slot keeps it alive, one with another FID included
 		ms->last_act_ms = now;
@@ -2673,6 +2837,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		break;
 	case T3_HUNT:
 		if (ms->nq == 0 && (int32_t)(now - ms->hunt_deadline) >= 0) {
+			if (ms->ctrl_due) {
+				ctrl_load(ms);
+			}
 			hunt_next(ms, now);
 		}
 		break;
@@ -2707,7 +2874,7 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		}
 		bool held = ms->weak_hold_until != 0;
 		if (!(ms->cfg->opts & T3_OPT_NO_ROAM) && weak(ms, ms->level_dbm) && ms->ax.state == T3_AX_IDLE &&
-		    hunt_count(ms) > 1 && !held) {
+		    (hunt_count(ms) > 1 || ms->cfg->next_ctrl != NULL) && !held) {
 			// Below the threshold (6.3.3.1 a) for T3_WEAK_MS, with somewhere else to look: hunt, and take only a
 			// stronger TSCC for one pass
 			if (ms->weak_since == 0) {
@@ -2715,6 +2882,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			} else if (since(now, ms->weak_since, T3_WEAK_MS)) {
 				ms->st.weak_leaves++;
 				ms->hunt_idx = 0;	// from the adjacent sites
+				ms->ctrl_due = false;
+				ms->strict_left = ms->ctrl_later ? 2 : 1;	// from a later list, every one once
 				enter_hunt(ms, now, false);
 				ms->hunt_strict = true;
 				break;
@@ -2738,6 +2907,11 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			finish(ms, now, T3_RES_TIMEOUT);	// TP_Timer / TNP_Timer
 		} else if (ms->ax.state == T3_AX_WAIT_SLOT && !before(now, ms->ax.tc_deadline)) {
 			finish(ms, now, T3_RES_TIMEOUT);	// TRand_TC
+		} else if (ms->ax.state == T3_AX_WAIT_RESP && !before(now, ms->ax.tc_deadline) &&
+			   !before(now, ra_answer_by(ms))) {
+			// TRand_TC by the clock: the answer window counts slot ticks, and with none (the modem's timing
+			// gone after the burst, or the TSCC lent) the access would never end
+			finish(ms, now, T3_RES_TIMEOUT);
 		}
 		if (ms->ax.state == T3_AX_IDLE && ms->massreg && (int32_t)(now - ms->massreg_at) >= 0 && ms->aloha_here &&
 		    !ms->deregistered && (ms->reg == T3_REG_OK || ms->reg == T3_REG_NEEDED || ms->reg == T3_REG_NOT_NEEDED)) {
@@ -2786,6 +2960,12 @@ static bool may_ask(t3_ms_t *ms)
 	return true;
 }
 
+bool t3_ms_may_request(const t3_ms_t *ms)
+{
+	return may_send(ms) && !ms->stunned && !ms->killed && ms->confirmed && !ms->deregistered &&
+	       ms->reg != T3_REG_UNKNOWN && ms->reg != T3_REG_LISTEN && ms->reg != T3_REG_DENIED && !t3_ms_reg_refused(ms);
+}
+
 void t3_ms_set_stunned(t3_ms_t *ms, bool stunned)
 {
 	ms->stunned = stunned;
@@ -2796,9 +2976,16 @@ void t3_ms_set_killed(t3_ms_t *ms, bool killed)
 	ms->killed = killed;
 }
 
+bool t3_ms_may_dial(const t3_ms_t *ms, uint32_t dst, bool group)
+{
+	group = group || t3_ms_is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
+	return dst != T3_ID_NULL && !dial_bad(ms, dst, group);
+}
+
 bool t3_ms_request(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, bool emergency)
 {
-	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
+	group = group || t3_ms_is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
+	bool bad = !t3_ms_may_dial(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
 			ms->ax.result = T3_RES_NOT_ALLOWED;
@@ -2890,6 +3077,7 @@ bool t3_ms_sdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, uint8_t fo
 
 bool t3_ms_pdata(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group)
 {
+	group = group || t3_ms_is_allcall(dst);	// as t3_ms_request
 	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
@@ -3024,7 +3212,9 @@ void t3_ms_cancel(t3_ms_t *ms, uint32_t now)
 		return;
 	}
 	// The TSCC has it: ask it to cancel; it answers with C_ACKD (Message_Accepted)
+	bool group = ms->ax.svc == T3_SVC_GROUP_VOICE;
 	start_access(ms, now, T3_SVC_CANCEL, ms->ax.dst, ms->ax.emergency);
+	ms->ax.group = group;
 }
 
 void t3_ms_data_done(t3_ms_t *ms, uint32_t now, bool ok)
@@ -3090,6 +3280,16 @@ void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now)
 	ms->ax.retry_ms = (now + T3_REG_TG_DELAY_MS) | 1u;
 }
 
+bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
+{
+	if (!may_send(ms) || ms->state != T3_CAMPED || !ms->confirmed || ms->reg != T3_REG_NEEDED || ms->deregistered ||
+	    !ms->aloha_here || ms->ax.state != T3_AX_IDLE) {
+		return false;
+	}
+	start_access(ms, now, T3_SVC_REGISTER, 0, false);
+	return true;
+}
+
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)
 {
 	if (!may_send(ms) || ms->state != T3_CAMPED || ms->reg != T3_REG_OK) {
@@ -3135,5 +3335,5 @@ bool t3_ms_can_talk(const t3_ms_t *ms)
 	// disables it
 	return may_send(ms) && ms->state == T3_FOLLOW && !ms->protect_dis && ms->protect_other_ms == 0 &&
 	       ms->tx.count == 0 && !ms->call.data &&
-	       (ms->call.ours || (!is_allcall(ms->call.dst) && ms->call.op != T3_OP_BTV_GRANT));
+	       (ms->call.ours || (!t3_ms_is_allcall(ms->call.dst) && ms->call.op != T3_OP_BTV_GRANT));
 }

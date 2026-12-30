@@ -9,8 +9,9 @@ the forms in `.github/ISSUE_TEMPLATE/` (bug, feature, new radio), and pull reque
 
 ## Branches and pull requests
 
-All changes reach `main` through a pull request. Nobody pushes to `main` directly. For now every pull request goes
-from a feature branch into `main`; there are no release or develop branches.
+All changes reach `main` through a pull request. Nobody pushes to `main` directly. Every pull request goes from a
+feature branch into `main`. The release branches (`release/vYY.M`) take only fixes that are already on `main`, which a
+maintainer brings over ([Backports](release.md#backports)).
 
 ### Repository members
 
@@ -62,6 +63,14 @@ subject: `<Area>: <what changed>`, in the present tense, no trailing period.
   the tests. A change the host tests can't reach (a register write, a board's wiring) says so, covers the logic
   around it with a host test, and adds a HIL test when one can be scripted. Pull requests that change only
   documentation are the only exception.
+- **Size impact.** CI builds every radio and adds a size report to each firmware job's summary ([ci.md](ci.md)). Compare
+  the report in your pull request's CI run with the one in `main`'s latest run before asking for review. The report has
+  the flash (`Image bytes`). For the RAM, compare the link's `Memory region` lines, which are in the build logs of both
+  runs (the `firmware-arm` and `firmware-csky` artifacts). When a radio's default build grows by more than 1 KB of flash
+  or 256 bytes of RAM, the description says why and where the bytes go, and names the `CONFIG_` switch that removes them
+  (rule 5 in `AGENTS.md`). Keep both as small as the change allows; RAM is the tighter limit on most radios. Don't use
+  `size` on the `.elf`: on the HR_C7000 radios it leaves out `.ramfunc` and `.ram_lo` and counts `.modem_bss`, a separate
+  region, so its RAM figure is several KB off. Pull requests that change no firmware have nothing to compare.
 - `JOBS=8 tools/ci.sh` ending with "all checks passed".
 - One topic. Split unrelated changes into separate pull requests.
 - The filled-in template (`.github/PULL_REQUEST_TEMPLATE.md`).
@@ -113,7 +122,7 @@ the project lead, never in public CI).
 - C11 (gnu11) with `-Wall -Wextra -Wshadow -Wdouble-promotion`. Zero warnings in every configuration.
 - Follow the style of the file you edit. Comments say why, not what.
 - Keep RTOS calls and blocking waits out of the UI's behavior code and the protocol engines, so the host tests can run them.
-- Read the section of [gotchas.md](../spec/gotchas.md) for the subsystem you change.
+- Read the gotchas page for the subsystem you change ([the index](../spec/gotchas.md) lists them).
 - One way to do a thing. When the firmware already has a service for a job, use it or extend it: the web control
   WebSocket (`/ws`) and the HTTP API for controlling the radio from a computer, `position_*` for the radio's location,
   the settings store for settings, `dl_text_t` and `sbuf_t` for building text. Don't add a second transport, store,
@@ -166,14 +175,7 @@ and the code works when its translation is missing: the English shows.
 - A behavior change updates its spec in `docs/spec/` and, if users see it, the user manual in `docs/user/`.
 - A new setting goes into the user manual's settings reference ([docs/user/](../user/README.md)) with its default and status.
 - A new feature switch goes into [build-config.md](../build-config.md) and [feature-matrix.md](../feature-matrix.md).
-- Docs use US English, short sentences and tables. Links are relative so they work on GitHub and in the PDF.
-- Text a user reads (the site, the radio's screens, error messages) is natural, professional English: full sentences
-  with normal connectives, active verbs and concrete instructions. Short never means dropping words a native speaker
-  would use. Be direct: lead with what the user cares about and put detail in a trailing phrase ("This installation
-  includes the radio's DMR voice codec, previously saved in this browser"). Each text says only what the user needs at
-  that point in the flow, and never claims a result before it happens. Status labels and tooltips are short state
-  phrases ("Connected", "Idle", "Not calibrated"), not sentences narrating a device ("The radio answers and is idle").
-- Comments, commit messages and PR text are plain engineering English, written the way an engineer would say it.
+- [Writing style](doc-style.md) covers the docs, the text users read, comments, commit messages and PR text.
 - `python3 tools/check_doc_links.py` checks every relative link, image and anchor in the docs (ci.sh runs it).
 - `python3 tools/check_keys.py` checks that a codeplug settings area key is listed the same way in the spec, the
   firmware and the Codeplug Editor ([codeplug-settings.md](../spec/codeplug-settings.md) 3; ci.sh runs it).

@@ -203,6 +203,13 @@ static void test_squelch(void)
 
 }
 
+// The main chip reads the front end's gain high on both bands
+static void test_rssi(void)
+{
+	CHECK(gd88_rssi_antenna_dbm(-74) == -100);
+	CHECK(gd88_rssi_antenna_dbm(-160) == -186);
+}
+
 static void test_main_pa(void)
 {
 	gd88_cal_load(NULL, NULL);
@@ -360,6 +367,7 @@ int main(void)
 	test_interpolation();
 	test_limits();
 	test_squelch();
+	test_rssi();
 	test_main_pa();
 	test_fd_squelch();
 	test_tx_plan();

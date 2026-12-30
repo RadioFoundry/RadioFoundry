@@ -27,9 +27,9 @@ void debuglink_view_watchdog(dl_text_t *t)
 	const watchdog_state_t *s = watchdog_state();
 	uint32_t regs[HAL_WATCHDOG_REGS];
 	uint8_t n = hal_watchdog_regs(regs);
-	dl_text(t, "watchdog.built=1\nwatchdog.timeout_ms=%u\nwatchdog.feeds=%u\nwatchdog.starving=%u\n",
+	dl_text(t, "watchdog.\1built=1\ntimeout_ms=%u\nfeeds=%u\nstarving=%u\n",
 		(unsigned)hal_watchdog_timeout_ms(), (unsigned)s->feeds, s->starving);
-	dl_text(t, "watchdog.idle_age_ms=%u\nwatchdog.max_gap_ms=%u\n",
+	dl_text(t, "watchdog.\1idle_age_ms=%u\nmax_gap_ms=%u\n",
 		s->seen ? (unsigned)(hal_millis() - s->last_idle_ms) : 0u, (unsigned)s->max_gap_ms);
 	if (s->starving) {
 		// Polled until the link goes quiet: the last answer bounds the timeout from below
