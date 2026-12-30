@@ -9,6 +9,7 @@
 #include "codeplug/dmr_iddb.h"
 #include "codeplug/codeplug.h"
 #include "board.h"
+#include "storage/storage.h"
 
 #if CONFIG_DMR
 
@@ -352,7 +353,9 @@ static bool compact_lookup(uint32_t id, char *out, size_t len)
 }
 #endif
 
-bool dmr_iddb_init(void)
+// Under the storage lock (the public calls below): the radio task, the UI, the debug link and TFTP all read the database,
+// and an init resets what a lookup on another task is using
+static bool iddb_init(void)
 {
 	uint8_t h[IDDB_HEADER];
 
@@ -395,17 +398,44 @@ bool dmr_iddb_init(void)
 	return true;
 }
 
-uint32_t dmr_iddb_count(void)
+static uint32_t iddb_count(void)
 {
 	if (!db.checked || db.serial != codeplug_serial()) {
-		dmr_iddb_init();
+		iddb_init();
 	}
 	return db.valid ? db.count : 0;
 }
 
+static uint32_t inits;	// dmr_iddb_init calls: an upload re-reads the database without a codeplug write
+
+bool dmr_iddb_init(void)
+{
+	storage_lock();
+	inits++;
+	bool ok = iddb_init();
+	storage_unlock();
+	return ok;
+}
+
+uint32_t dmr_iddb_serial(void)
+{
+	return codeplug_serial() + inits;
+}
+
+uint32_t dmr_iddb_count(void)
+{
+	storage_lock();
+	uint32_t n = iddb_count();
+	storage_unlock();
+	return n;
+}
+
 char dmr_iddb_format(void)
 {
-	return dmr_iddb_count() != 0u ? db.format : '\0';
+	storage_lock();
+	char f = iddb_count() != 0u ? db.format : '\0';
+	storage_unlock();
+	return f;
 }
 
 static uint32_t rec_addr(uint32_t i)
@@ -459,12 +489,12 @@ static void rec_text(const uint8_t *r, char *out, size_t len)
 	out[n] = '\0';
 }
 
-bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
+static bool iddb_lookup(uint32_t id, char *out, size_t len)
 {
 	uint8_t r[IDDB_RECORD_MAX];
 	uint32_t lo = 0, hi;
 
-	if (len == 0 || id == 0 || dmr_iddb_count() == 0) {
+	if (len == 0 || id == 0 || iddb_count() == 0) {
 		return false;
 	}
 #if CONFIG_IDDB_COMPACT
@@ -490,6 +520,14 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 		}
 	}
 	return false;
+}
+
+bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
+{
+	storage_lock();
+	bool found = iddb_lookup(id, out, len);
+	storage_unlock();
+	return found;
 }
 
 #endif
