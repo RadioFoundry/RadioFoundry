@@ -271,7 +271,7 @@ static void test_at_aprs_tail_asks_links(void)
 	clear();
 	aprs_packet(" plain", false);
 	feed("+CONN:112233445566,AG\r\n+PTTKEY=1");
-	run(300);
+	run(800);
 	CHECK(sent_text("AT+CONN?") >= 0);
 }
 
@@ -382,7 +382,7 @@ static void test_at_skip_asks_links(void)
 	clear();
 	bt_dev_error();
 	feed("+DISC:112233445566,AG\r\n");
-	run(200);
+	run(800);
 	CHECK(sent_text("AT+CONN?") >= 0);
 	feed("+CONN:000000000000,AG\r\nOK\r\n");
 	run(200);
@@ -399,8 +399,31 @@ static void test_at_error_in_line_asks_links(void)
 	feed("+CONN=AABBCC");
 	bt_dev_error();
 	feed("DDEEFF,HF\r\n");
-	run(200);
+	run(800);
 	CHECK(sent_text("AT+CONN?") >= 0);
+}
+
+// Receive errors every 100 ms ask for the links once, after the line stays whole: one question per burst, so its
+// answer can't itself be lost and ask again
+static void test_at_loss_burst_asks_once(void)
+{
+	at_on();
+	run(200);
+	settle();
+	clear();
+	for (int i = 0; i < 10; i++) {
+		feed("+CONN=AABB");
+		bt_dev_error();
+		feed("CCDDEEFF,HF\r\n");
+		run(100);
+	}
+	CHECK(sent_text("AT+CONN?") < 0);
+	run(800);
+	int n = 0;
+	for (size_t i = 0; i + 8u <= out_n; i++) {
+		n += memcmp(out + i, "AT+CONN?", 8) == 0;
+	}
+	CHECK(n == 1);
 }
 
 // A skip ends at the first byte after BT_SKIP_QUIET_MS of quiet, not at the next poll: with the poll late, the write after
@@ -686,6 +709,7 @@ int main(void)
 	test_at_mic_rights();
 	test_at_skip_asks_links();
 	test_at_error_in_line_asks_links();
+	test_at_loss_burst_asks_once();
 	test_at_skip_late_poll();
 	test_at_mic_ptt_through_new_link();
 	test_at_mic_text_ptt_through_new_link();

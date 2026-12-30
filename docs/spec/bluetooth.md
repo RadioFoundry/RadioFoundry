@@ -253,7 +253,8 @@ can't be trusted (a write over 99 bytes, a receive error in a payload or a possi
 line was quiet for 20 ms: the module passes each write on in one burst, and a host writes every 40 ms or more, so one
 error costs one write, not the session. The quiet is timed from the last byte, and the first byte after it ends the
 skip, so a late poll can't make it run into the next write. The bytes dropped may have held a link's start or end, so once the line is
-quiet the radio asks the module which links are up (`AT+CONN?`), as it does after a line lost to a receive error. A
+quiet the radio asks the module which links are up (`AT+CONN?`), as it does after a line lost to a receive error. It
+asks once for a burst of losses, 500 ms after the last (`BT_AT_LOST_MS`), so the answer isn't lost in the same burst. A
 role with none up ends the links that came up in that role, whatever kind of device they are: a phone found by a search
 and linked as a hands-free device isn't the host. The host may show in the answer's host line too, and gets no second
 entry for it. Only an empty serial line (`SPP`) or the host's `+DISC` ends the host: whether the module lists a Low

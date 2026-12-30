@@ -41,8 +41,8 @@ static void at_stall(bt_t *b, uint32_t now)
 	bool lost = bt_at_stall(&at, b, now) || at.line_lost || b->skip_done;
 	at.line_lost = false;
 	b->skip_done = false;
-	if (lost) {
-		bt_at_ctl_ask(&ctl, BT_AT_DO_CONN_Q);	// the bytes dropped may have held a link's start or end: asked again
+	if (bt_at_lost(&at, lost, now)) {
+		bt_at_ctl_ask(&ctl, BT_AT_DO_CONN_Q);
 	}
 }
 
