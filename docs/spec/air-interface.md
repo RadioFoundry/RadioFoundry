@@ -329,7 +329,10 @@ before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A tu
 or no memory) is tried again every second (`AIR_BEGIN_RETRY_MS`) while the channel stays and nothing else has taken
 the modem. Until one succeeds PTT is refused as on a channel with no engine. A board whose modem runs a software
 version that can't carry the air modes' voice (`board_t.modem_version_unsupported`) refuses PTT the same way:
-`tx_deny=modem_version` ("Unsupported baseband version").
+`tx_deny=modem_version` ("Unsupported baseband version"). If the modem's voice encoder (`rec_begin`) or host PCM
+stream (`pcm_start`) fails to start on PTT (for example, while the baseband is busy or restarting before a fault
+latches), `tx_prepare` refuses the key-up before priming the air engine (`tx_deny=refused`) so no silent carrier or
+filler frames are transmitted.
 
 ### 7.1 The shared voice engine
 

@@ -376,10 +376,16 @@ static bool nxdn_no_tx(void)
 
 static bool nxdn_tx_prepare(void)
 {
-	if (eng == NULL || !nxdn_engine_tx_prepare(eng))
+	if (eng == NULL)
 		return false;
-	if (!voice_tx(true))
+	if (!voice_tx(true)) {
 		stats.modem_refused++;
+		return false;
+	}
+	if (!nxdn_engine_tx_prepare(eng)) {
+		voice_tx(false);
+		return false;
+	}
 	return true;
 }
 

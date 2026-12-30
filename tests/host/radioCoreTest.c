@@ -11608,10 +11608,13 @@ static void test_p25_block_scope(void)
 // speaker path opens for the call as for NXDN on a modem that plays the voice, else the amplifier stays shut
 static int16_t *mp_buf;
 static int mp_starts, mp_stops;
+static bool mp_fail;
 static bool mp_start(int16_t *buf, audio_block_cb_t cb, void *ctx)
 {
 	(void)cb;
 	(void)ctx;
+	if (mp_fail)
+		return false;
 	mp_buf = buf;
 	mp_starts++;
 	return true;
@@ -11647,6 +11650,17 @@ static void test_p25_modem_pcm(void)
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(!far_tx && sm.view.state == RS_IDLE && !hw.audio);
+	// Modem PCM start refusal: PTT is refused instead of keying silence frames
+	req(RREQ_ZONE_POS, 0);
+	mp_fail = true;
+	req(RREQ_ZONE_POS, 2);
+	run(300);
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(!hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE);
+	mp_fail = false;
 	board.audio = audio0;
 	board.dmr = dmr0;
 	setup_codeplug();
@@ -11734,8 +11748,8 @@ static void mv_end(void) { mv_ends++; }
 // Its encoder (record hooks): one frame each call, a count in its first byte
 // Ending the encoder may touch the transmit audio (a codec's outputs), so it ends only with the transmitter off
 static int mv_rec_begins, mv_rec_ends, mv_rec_frames;
-static bool mv_rec_end_keyed;
-static bool mv_rec_begin(void) { mv_rec_begins++; return true; }
+static bool mv_rec_end_keyed, mv_rec_fail;
+static bool mv_rec_begin(void) { mv_rec_begins++; return !mv_rec_fail; }
 static bool mv_rec_frame(uint8_t ambe72[9]) { memset(ambe72, mv_rec_frames++ & 0xFF, 9); return true; }
 static void mv_rec_end(void) { mv_rec_ends++; mv_rec_end_keyed |= hw.keyed; }
 #endif
@@ -12057,6 +12071,17 @@ static void test_modem_voice_nxdn(void)
 	radio_nxdn_stats(&st);
 	CHECK(sm.view.state == RS_IDLE && mv_rec_ends == 1 && !mv_rec_end_keyed &&
 	      st.modem_tx_frames == (uint32_t)mv_rec_frames && st.air.tx_filler == filler0);
+	// Modem encoder start refusal: PTT is refused instead of keying silence frames
+	uint32_t ref0 = st.modem_refused;
+	mv_rec_fail = true;
+	req(RREQ_PTT, 1);
+	run(50);
+	radio_nxdn_stats(&st);
+	CHECK(!hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED &&
+	      st.modem_refused == ref0 + 1u);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE);
+	mv_rec_fail = false;
 	mv_modem.rec_begin = NULL;
 	mv_modem.rec_frame = NULL;
 	mv_modem.rec_end = NULL;
@@ -14002,6 +14027,14 @@ static void test_modem_voice_ysf(void)
 	CHECK(sm.view.state != RS_TX && !hw.keyed && mv_rec_begins == 1 && mv_rec_ends == 1 && !mv_rec_end_keyed);
 	CHECK(yfar.rx.stats.data_frames >= data0 + 4 && yfar.rx.call.dt == YSF_DT_DATA);
 	yfar_stop();
+	// DN voice TX refusal when modem encoder fails to start
+	mv_rec_fail = true;
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(!hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE);
+	mv_rec_fail = false;
 	mv_modem.rec_begin = NULL;
 	mv_modem.rec_frame = NULL;
 	mv_modem.rec_end = NULL;
@@ -14140,6 +14173,19 @@ static void test_ysf_vw_modem_pcm(void)
 		run(10);
 	run(100);
 	CHECK(sm.view.state != RS_TX && !hw.keyed && mv_rec_ends == 1);
+	// VW voice TX refusal when modem PCM stream fails to start (before priming the air engine)
+	int tx_on0 = vp_tx_on;
+	radio_ysf_stats_t yst0, yst1;
+	radio_ysf_stats(&yst0);
+	mp_fail = true;
+	req(RREQ_PTT, 1);
+	run(50);
+	radio_ysf_stats(&yst1);
+	CHECK(!hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED &&
+	      vp_tx_on == tx_on0 && yst1.air.tx_syms == yst0.air.tx_syms);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state == RS_IDLE);
+	mp_fail = false;
 	// The modem chip restarting: PTT is refused, where the over would go out silent
 	mv_modem.health = vp_health;
 	vp_fault = true;

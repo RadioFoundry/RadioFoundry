@@ -366,16 +366,16 @@ static void vw_mic_set(bool on)
 	}
 }
 
-static void voice_tx(bool on)
+static bool voice_tx(bool on)
 {
 	if (path == PATH_VW) {
-		radio_imbe_tx(on, 0);
+		bool ok = radio_imbe_tx(on, 0);
 		// A room command's modem encoder runs whatever the path (ysf_tx_prepare)
 		if (!on && radio_air_voice_modem())
 			radio_air_voice_tx(false);
-	} else {
-		radio_air_voice_tx(on);
+		return ok;
 	}
+	return radio_air_voice_tx(on);
 }
 
 // Radio task, every tick: the stream to the path the call heard wants. Never while we transmit
@@ -732,9 +732,12 @@ static bool ysf_tx_prepare(void)
 	eng->cfg.tx.has_pos = own.have && own.send && !eng->cfg.tx.vw;
 	eng->cfg.tx.lat = own.lat;
 	eng->cfg.tx.lon = own.lon;
-	if (!ysf_engine_tx_prepare(eng))
+	if (!voice_tx(true))
 		return false;
-	voice_tx(true);
+	if (!ysf_engine_tx_prepare(eng)) {
+		voice_tx(false);
+		return false;
+	}
 	if (path == PATH_VW)
 		vw_mic_set(true);
 	return true;
