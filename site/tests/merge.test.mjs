@@ -501,6 +501,13 @@ test("a codeplug saved to share holds nothing of its owner's, and merges", async
 	assert.deepEqual([a.zones[1].name, a.zones[1].channels[0].contact.id, a.systems[0].name], ["Club", 91, "Site"]);
 });
 
+test("the example file merges with its zone", async () => {
+	const file = readFileSync(new URL("data/merge-example.yaml", import.meta.url));
+	const a = mine();
+	merge(a, (await readSource("merge-example.yaml", new Uint8Array(file), [])).model);
+	assert.deepEqual([a.zones.at(-1).name, a.zones.at(-1).channels.length], ["XYZ-MTN-RPTR", 3]);
+});
+
 // --- The page ---
 
 pageTest("a file merged on the page: the duplicate asked about, one undo", async () => {

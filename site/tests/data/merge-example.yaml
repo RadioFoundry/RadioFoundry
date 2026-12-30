@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# A repeater's recommended channels, for the Codeplug Editor's Merge (docs/spec/qdmr-yaml.md 7). Not a real repeater.
+channels:
+  - dmr: {id: ch1, name: XYZ MTN TS1, rxFrequency: 444.1 MHz, txFrequency: 449.1 MHz, colorCode: 1, timeSlot: TS1, contact: tg1}
+  - dmr: {id: ch2, name: XYZ MTN TS2, rxFrequency: 444.1 MHz, txFrequency: 449.1 MHz, colorCode: 1, timeSlot: TS2, contact: tg2}
+  - fm: {id: ch3, name: XYZ MTN FM, rxFrequency: 146.94 MHz, txFrequency: 146.34 MHz, txTone: {ctcss: 88.5}}
+contacts:
+  - dmr: {id: tg1, name: Statewide, type: GroupCall, number: 3113}
+  - dmr: {id: tg2, name: Local, type: GroupCall, number: 9}
+zones:
+  - {id: z1, name: XYZ-MTN-RPTR, A: [ch1, ch2, ch3]}
