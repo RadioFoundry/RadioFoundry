@@ -30,12 +30,12 @@ Press **OK**, **6** (Tools), **8** (APRS). The top of the page shows your callsi
 frequency, your position and its source, and when the next beacon goes out. If the radio can't send, it says why.
 When positions go over DMR, the top of the page shows the channel they go out on instead, with its frequency, color
 code and timeslot (`DMR 438.750 CC1 TS2`). With Send via set to both, the page shows the APRS frequency and the DMR
-channel. If no position can go out there, the DMR line says why instead. On an FM channel it asks you to go to a DMR
-channel. During a zone or VFO scan it says the position waits for the scan to stop. A receive-only channel, an
-encrypted one or hotspot mode each give their reason, the same one Messages gives.
+channel. If no position can go out there, the DMR line says why instead. On an FM channel, the line asks you to go to
+a DMR channel. During a zone or VFO scan, the line says the position waits for the scan to stop. A receive-only
+channel, an encrypted channel or hotspot mode each give their reason, the same one Messages gives.
 
 With Send via set to DMR, Frequency and Power read **Channel**, because a DMR position goes out on the channel you're
-on, at that channel's power. They and Path are dimmed and stay as they are until Send via includes AFSK again. The
+on, at that channel's power. Frequency, Power and Path are dimmed and stay as they are until Send via includes AFSK again. The
 radio still listens for APRS on the frequency you set before. On a radio that receives APRS but can't send it over the
 air, Frequency stays yours to set, because there it only sets where the radio listens.
 
