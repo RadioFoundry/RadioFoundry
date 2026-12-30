@@ -561,7 +561,8 @@ const ui_scr_def_t ui_bt_device_screen = {
 // ======================= A device the user didn't pair links =======================
 
 // Pushed by ui_bt_tick while core/bt waits for the answer
-// A device that can carry the Computer link is offered it here, so one answer does it all
+// A device that can carry the Computer link is offered it here, so one answer does it all. It comes second: the cursor
+// starts on Pair, so a habitual OK never gives a stranger the host link
 static bool ask_host(void)
 {
 #if CONFIG_BT_HOSTLINK
@@ -576,7 +577,7 @@ static uint16_t ask_count(void) { return ask_host() ? 3 : 2; }
 
 static uint8_t ask_how(uint16_t i)
 {
-	return i + 1u >= ask_count() ? BT_PAIR_NO : i == 0u && ask_host() ? BT_PAIR_HOST : BT_PAIR_KIND;
+	return i + 1u >= ask_count() ? BT_PAIR_NO : i == 1u ? BT_PAIR_HOST : BT_PAIR_KIND;
 }
 
 static void ask_item(uint16_t i, ui_item_t *it)
@@ -585,7 +586,6 @@ static void ask_item(uint16_t i, ui_item_t *it)
 	str_copy(it->label, sizeof it->label, how == BT_PAIR_NO ? TR(BT_ROW_REFUSE_PAIR, "Don't pair") :
 #if CONFIG_BT_HOSTLINK
 		 how == BT_PAIR_HOST ? TR(BT_ROW_COMPUTER_LINK, "Computer link") :
-		 ask_host() ? TR(BT_ROW_PAIR_HEADSET_ONLY, "Headset only") :
 #endif
 		 TR(BT_ROW_ALLOW_PAIR, "Pair"));
 }

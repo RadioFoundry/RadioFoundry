@@ -1448,11 +1448,6 @@ msgid "Don't pair"
 msgstr "Non associare"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_PAIR_HEADSET_ONLY"
-msgid "Headset only"
-msgstr "Solo auricolare"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_ALLOW_PAIR"
 msgid "Pair"
 msgstr "Associa"

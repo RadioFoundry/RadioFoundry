@@ -1448,11 +1448,6 @@ msgid "Don't pair"
 msgstr "No emparejar"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_PAIR_HEADSET_ONLY"
-msgid "Headset only"
-msgstr "Solo auricular con mic"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_ALLOW_PAIR"
 msgid "Pair"
 msgstr "Emparejar"
