@@ -92,6 +92,11 @@ A new radio needs nothing here: its base comes from its flash map (`tools/boards
 plan again when the user changes a choice. `applyMerge` carries it out in one undoable change. Any format that opens
 into a model can be merged.
 
+A zone can be brought up to date instead of added (`findUpdates`, and `planMerge`'s `update` and `drop`). The changed
+channels are copies in the plan's `changed`, so nothing is altered until `applyMerge`. `updated()` decides what the file
+may change: the repeater's data, never the user's own choices, and never from receive only to transmit or from
+encrypted to clear.
+
 The merge knows no mode. A system type's module says how two systems of the same identity combine:
 `mergeEntries(mine, theirs)` returns the entries mine lacks, or null when they are different systems after all. A type
 without it always comes in as a new system, except a `conventional` one, which only holds keys and is matched by them. A

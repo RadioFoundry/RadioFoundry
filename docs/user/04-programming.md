@@ -344,7 +344,8 @@ recommended channels or parts of a friend's codeplug. Opening the file with **Op
 2. Check the summary: what is added, which names change, and what is left out.
 3. Under **Exact Duplicates**, check the channels to add anyway. A duplicate has the same frequencies, color code,
    talkgroup and timeslot as one of yours (FM: frequencies, tones and bandwidth; other modes: that mode's settings).
-4. Choose **Merge**. **Undo** reverses all of it.
+4. Under **Zones You Already Have**, check a zone to update it instead ([below](#updating-a-zone)).
+5. Choose **Merge**. **Undo** reverses all of it.
 
 | In the other codeplug | What happens |
 |---|---|
@@ -356,6 +357,23 @@ recommended channels or parts of a friend's codeplug. Opening the file with **Op
 | More than the codeplug holds | What doesn't fit is left out and counted. If the systems and channel modes need more room than there is, the summary says so: delete some after the merge, or you can't save the codeplug |
 | A contact without an ID | Left out |
 | Callsign, DMR and radio IDs, radio settings, APRS setup, authentication keys | Never used: yours stay |
+
+#### Updating a zone
+
+When the publisher corrects the file, merge it again. A zone with the name of one of yours that differs is listed under
+**Zones You Already Have**. Check **Update my zone**, and the summary shows every change, such as "color code 1 → 3".
+A zone you leave unchecked isn't changed, and the file's version comes in as a new zone.
+
+- **Matching:** channels are matched by name, in that zone only. A channel that another zone also holds changes there
+  too, because it is one channel.
+- **What changes:** frequencies, tones, bandwidth, color code, timeslot, talkgroup, RX group list and mode. The file
+  replaces your own edits of these.
+- **What stays:** the channel's name, power, scan settings, DMR ID, APRS and everything else. A channel you made receive
+  only stays so, and one that transmits encrypted keeps its key.
+- **Channels the file no longer has:** listed, and kept unless you check them. These can be channels you added to the
+  zone yourself.
+- **A channel renamed in the file:** when its settings are the same it keeps your name. When they changed too, it is
+  one new channel and one the file no longer has.
 
 A web address can be a file, or a service that sends the codeplug in parts. While parts arrive, **Stop and Review**
 uses those that are complete. The browser reads the address itself, so the site must allow other sites to read its

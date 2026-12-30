@@ -12,7 +12,7 @@ import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
 import { exportQdmr } from "../static/js/codeplug/qdmr.js";
 import { KINDS } from "../static/js/codeplug/modes.js";
 import { LIMITS } from "../static/js/codeplug/records.js";
-import { planMerge, applyMerge, planEmpty, findDuplicates, uniqueName } from "../static/js/codeplug/merge.js";
+import { planMerge, applyMerge, planEmpty, findDuplicates, findUpdates, uniqueName } from "../static/js/codeplug/merge.js";
 import { PartReader, joinParts } from "../static/js/codeplug/partstream.js";
 import { readSource, readParts, fetchSource, fileUrl, nameFor, MAX_BYTES } from "../static/js/codeplug/mergesource.js";
 import { openEditor, pageTest, addSystem, codeplug } from "./editorpage.mjs";
@@ -508,7 +508,198 @@ test("the example file merges with its zone", async () => {
 	assert.deepEqual([a.zones.at(-1).name, a.zones.at(-1).channels.length], ["XYZ-MTN-RPTR", 3]);
 });
 
+// --- A zone brought up to date ---
+
+const rptr = (fn = () => {}) => model((m) => {
+	const tg = newContact({ name: "State", id: 3113 }), loc = newContact({ name: "Loc", id: 9 });
+	m.contacts.push(tg, loc);
+	const a = dmr("TS1", tg), b = dmr("TS2", loc, { timeslot: 2 }), f = newChannel({ name: "FM", rxHz: 146940000, txHz: 146340000, txTone: "88.5" });
+	m.channels.push(a, b, f);
+	m.zones.push({ name: "Rptr", channels: [a, b, f], slot: null });
+	fn(m, a, b, f);
+});
+const all = (a, b) => new Set(findUpdates(a, b).map((u) => u.index));
+
+test("an updated zone takes the repeater's data, and my own choices stay", () => {
+	const a = rptr((m, x) => {
+		Object.assign(x, { power: 3, zoneSkip: true, dmrId: 9990002, tot: 15 });
+		m.zones.push({ name: "Other", channels: [newChannel({ name: "TS1", rxHz: 145000000, txHz: 145000000 })], slot: null });
+		m.channels.push(m.zones[1].channels[0]);
+	});
+	const b = rptr((m, x, y, f) => {
+		Object.assign(x, { colorCode: 3, dmrId: 9990009, power: 1 });
+		Object.assign(f, { rxHz: 146950000, txHz: 146350000, txTone: "100.0" });
+		const n = dmr("New", m.contacts[0], { rxHz: 442000000, txHz: 447000000 });
+		m.channels.push(n);
+		m.zones[0].channels.push(n);
+	});
+	const p = merge(a, b, { update: all(a, b) }), r = stored(a), [x, y, f, n] = r.zones[0].channels;
+	assert.deepEqual(r.zones.map((z) => [z.name, z.channels.map((c) => c.name)]), [["Rptr", ["TS1", "TS2", "FM", "New"]], ["Other", ["TS1"]]]);
+	assert.deepEqual([x.colorCode, x.power, x.zoneSkip, x.dmrId, x.tot, x.contact.id], [3, 3, true, 9990002, 15, 3113]);
+	assert.deepEqual([f.rxHz, f.txHz, f.txTone, y.timeslot, n.rxHz], [146950000, 146350000, "100.0", 2, 442000000]);
+	assert.equal(r.zones[1].channels[0].rxHz, 145000000);
+	assert.deepEqual(p.updates[0].channels[0].changes, [{ field: "colorCode", from: 1, to: 3 }]);
+	assert.equal(r.channels.length, 5);
+	assert.deepEqual(findUpdates(a, b), []);	// again: nothing left to do
+	assert.deepEqual(errors(a), []);
+});
+
+test("without the choice nothing of mine changes, and a zone that a merge named with a digit is found", () => {
+	const a = rptr(), b = rptr((m, x) => (x.colorCode = 3));
+	assert.equal(findUpdates(a, b).length, 1);
+	merge(a, b);
+	assert.deepEqual(a.zones.map((z) => z.name), ["Rptr", "Rptr 2"]);
+	assert.equal(a.zones[0].channels[0].colorCode, 1);
+	const own = model((m) => {
+		const c = newChannel({ name: "Mine", rxHz: 145500000 });
+		m.channels.push(c);
+		m.zones.push({ name: "Rptr", channels: [c], slot: null });
+	});
+	merge(own, rptr());
+	const [u] = findUpdates(own, b);
+	assert.equal(u.zone.name, "Rptr 2");
+	const lone = model((m) => m.zones.push({ name: "Rptr 2", channels: [m.channels[m.channels.push(newChannel({ name: "X" })) - 1]], slot: null }));
+	assert.deepEqual(findUpdates(lone, b), []);
+});
+
+test("a new channel with an updated one's old values is added, not taken for it", () => {
+	const a = rptr(), b = rptr((m, x) => {
+		const old = { ...x, number: null, name: "Old" };
+		x.colorCode = 3;
+		m.channels.push(old);
+		m.zones[0].channels.push(old);
+	});
+	merge(a, b, { update: all(a, b) });
+	assert.deepEqual(a.zones[0].channels.map((c) => [c.name, c.colorCode]), [["TS1", 3], ["TS2", 1], ["FM", 1], ["Old", 1]]);
+});
+
+test("channels the file no longer has are kept unless dropped, and only leave the zone when another holds them", () => {
+	const make = () => rptr((m, x, y) => m.zones.push({ name: "Fav", channels: [y], slot: null }));
+	const b = rptr((m, x, y, f) => {
+		m.channels = [x];
+		m.zones[0].channels = [x];
+	});
+	let a = make();
+	assert.deepEqual(findUpdates(a, b)[0].gone.map((c) => c.name), ["TS2", "FM"]);
+	assert.ok(planEmpty(planMerge(a, b, { update: all(a, b), unused: false })));
+	merge(a, b, { update: all(a, b), drop: new Set(a.zones[0].channels.slice(1)) });
+	a = stored(a);
+	assert.deepEqual(a.zones.map((z) => z.channels.map((c) => c.name)), [["TS1"], ["TS2"]]);
+	assert.deepEqual(a.channels.map((c) => c.name), ["TS1", "TS2"]);
+});
+
+test("a channel only renamed in the file is mine still; one without a talkgroup leaves mine", () => {
+	const a = rptr(), b = rptr((m, x, y) => {
+		x.name = "Renamed";
+		y.contact = null;
+		y.colorCode = 5;
+	});
+	const p = merge(a, b, { update: all(a, b) });
+	assert.deepEqual([p.add.channels.length, p.updates[0].gone.length], [0, 0]);
+	assert.deepEqual([a.channels[1].colorCode, a.channels[1].contact.id], [5, 9]);
+});
+
+test("receive only and encryption stay, whatever the file says", () => {
+	const aes = (m, c) => {
+		const s = newSystem(m, 5, "Keys");
+		s.trafficKeys.push({ id: 7, key: "11".repeat(32) });
+		m.systems.push(s);
+		setKind(m, c, 5);
+		Object.assign(c, { system: s, params: { id: 7 } });
+	};
+	const a = rptr((m, x, y, f) => {
+		f.rxOnly = true;
+		aes(m, x);
+	});
+	const b = rptr((m, x, y, f) => {
+		x.colorCode = 4;
+		f.txTone = "100.0";
+	});
+	merge(a, b, { update: all(a, b) });
+	const [x, , f] = stored(a).zones[0].channels;
+	assert.deepEqual([x.kind, x.params.id, x.system.name, x.colorCode, x.tagTx], [5, 7, "Keys", 4, true]);
+	assert.deepEqual([f.rxOnly, f.txTone], [true, "100.0"]);
+
+	const c = rptr((m, x2) => Object.assign(x2, { mode: "fm", rxHz: 146000000, txHz: 146000000 }));
+	const p = merge(a, c, { update: all(a, c) });
+	assert.equal(noteOf(p, "update_encrypted"), 1);
+	assert.equal(a.zones[0].channels[0].kind, 5);
+
+	const d = rptr((m, x2) => (x2.rxOnly = true));
+	merge(a, d, { update: all(a, d) });
+	assert.equal(stored(a).zones[0].channels[0].tagTx, false);
+});
+
+test("a channel changes to every mode in the registry and back", () => {
+	for (const k of KINDS) {
+		const b = rptr((m, x) => {
+			if (k.module.systemType) {
+				const s = newSystem(m, k.module.systemType, "S");
+				if (k.module.ownFreqs === false) s.entries.push({ cls: 0, group: 0, control: true, chan: 1, rxHz: 441200000, txHz: 446200000, cc: null, iden: 0, chanNo: 0, flags: 0 });
+				m.systems.push(s);
+			}
+			setKind(m, x, k.id);
+			if (k.module.systemType === 3) Object.assign(m.systems[0].fields, { wacn: 0xA4321, sysid: 0x2A1 });
+			if (k.module.systemType) x.system = m.systems[0];
+		});
+		const a = rptr();
+		const p = merge(a, b, { update: all(a, b) });
+		const x = stored(a).zones[0].channels[0];
+		assert.deepEqual([x.name, x.kind, x.kind && !!x.system], ["TS1", k.id, !!k.module.systemType], k.short);
+		assert.equal(p.updates[0].channels[0].changes[0].field, "mode");
+		merge(a, rptr(), { update: all(a, rptr()) });
+		const y = stored(a).zones[0].channels[0];
+		assert.deepEqual([y.kind, y.mode, y.rxHz, y.contact.id], [0, "dmr", 440100000, 3113], k.short);
+	}
+});
+
+test("a file without zones updates the zone made from its name", async () => {
+	const file = (mhz) => text(`channels:\n  - fm: {id: a, name: One, rxFrequency: ${mhz} MHz}\n`);
+	const a = empty(), read = async (mhz) => {
+		const s = await readSource("club.yaml", file(mhz), []);
+		return [s.model, { zoneName: s.zone }];
+	};
+	merge(a, ...(await read(146.52)));
+	const [b, opt] = await read(146.55);
+	const update = new Set(findUpdates(a, b, opt).map((u) => u.index));
+	merge(a, b, { ...opt, update });
+	assert.deepEqual(a.zones.map((z) => [z.name, z.channels.map((c) => c.rxHz)]), [["club", [146550000]]]);
+});
+
 // --- The page ---
+
+pageTest("a zone updated on the page: its changes shown first, one undo", async () => {
+	const p = await openEditor();
+	const file = (name, body) => [{ name, arrayBuffer: async () => text(body).buffer }];
+	const button = (at, label) => at.querySelectorAll("button").find((b) => b.textContent === label);
+	const from = async (body) => {
+		await button(p.root, "Merge").click();
+		const input = p.dialogs().at(-1).querySelector('input[type="file"]');
+		input.files = file("club.yaml", body);
+		await input.fire("change");
+		for (let i = 0; i < 100 && !/Merge club/.test(p.title()); i++) await new Promise((r) => setTimeout(r, 20));
+	};
+	const body = (cc, second) => `channels:\n  - dmr: {id: a, name: One, rxFrequency: 444.1 MHz, colorCode: ${cc}}\n${second}zones:\n  - {id: z, name: Club, A: [a, b]}\n`;
+	await from(body(1, "  - fm: {id: b, name: Two, rxFrequency: 146.52 MHz}\n"));
+	p.answer("Merge");
+	await from(body(3, ""));
+	const box = p.dialogs().at(-1).querySelectorAll('input[type="checkbox"]');
+	assert.match(p.dialogText(), /Update my zone Club from Club/);
+	box[0].checked = true;
+	await box[0].fire("change");
+	assert.match(p.dialogText(), /One: color code 1 → 3/);
+	assert.match(p.dialogText(), /These channels of Club are not in the file.*Two/);
+	const two = p.dialogs().at(-1).querySelectorAll('input[type="checkbox"]')[1];
+	two.checked = true;
+	await two.fire("change");
+	assert.match(p.dialogText(), /Removed: Two/);
+	p.answer("Merge");
+	assert.deepEqual(p.model.zones.map((z) => z.channels.map((c) => [c.name, c.colorCode])), [[["One", 3]]]);
+	assert.equal(p.model.channels.length, 1);
+	assert.match(p.message(), /1 channels were updated/);
+	p.undo();
+	assert.deepEqual(p.model.zones[0].channels.map((c) => [c.name, c.colorCode]), [["One", 1], ["Two", 0]]);
+});
 
 pageTest("a file merged on the page: the duplicate asked about, one undo", async () => {
 	const p = await openEditor();
