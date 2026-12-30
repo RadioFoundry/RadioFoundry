@@ -12,6 +12,7 @@ import { ChirpError } from "../codeplug/chirp.js";
 import { readSource, readParts, fetchSource, SourceError } from "../codeplug/mergesource.js";
 import { planMerge, applyMerge, planEmpty, findUpdates } from "../codeplug/merge.js";
 import { kindRow } from "../codeplug/modes.js";
+import { formatSpec } from "./modefields.js";
 import * as diag from "../diag.js";
 
 const SHOWN = 8;	// renamed records named one by one; the rest are counted
@@ -88,7 +89,7 @@ function ask(api) {
 function review(api, name, source) {
 	const { t, h } = api;
 	const theirs = source.model, model = api.model;
-	const include = new Set(), drop = new Set(), zones = new Set();
+	const include = new Set(), drop = new Map(), zones = new Set();	// drop: by the zone's index
 	const make = () => planMerge(model, theirs, { zoneName: source.zone, include, unused, update: zones, drop });
 	let unused = true, plan = null;
 	const summary = h("div", { "aria-live": "polite" });
@@ -111,7 +112,11 @@ function review(api, name, source) {
 		for (const { index, box } of updates) {
 			const u = now.find((x) => x.index === index);
 			box.replaceChildren(...(!u?.gone.length ? [] : [h("p", {}, t("editor.merge.gone", { name: u.zone.name })),
-				h("ul", { class: "ed-merge-dups" }, ...u.gone.map((c) => h("li", {}, check(c.name, drop.has(c), (on) => (on ? drop.add(c) : drop.delete(c)))[1])))]));
+				h("ul", { class: "ed-merge-dups" }, ...u.gone.map((c) => h("li", {}, check(c.name, !!drop.get(index)?.has(c), (on) => {
+					if (!drop.has(index)) drop.set(index, new Set());
+					if (on) drop.get(index).add(c);
+					else drop.get(index).delete(c);
+				})[1])))]));
 		}
 	};
 	if (updates.length) {
@@ -120,7 +125,7 @@ function review(api, name, source) {
 			body.push(h("p", {}, check(t("editor.merge.update_row", { zone: zone.name, name: from }), false, (on) => {
 				if (on) zones.add(index);
 				else zones.delete(index);
-				drop.clear();
+				drop.delete(index);
 				showGone();
 				showDuplicates();
 			})[1]), box);
@@ -178,7 +183,9 @@ function valueText(t, { field, param }, v, kind) {
 	if (field === "bw") return `${v} kHz`;
 	if (typeof v === "object" && v) return v.name;
 	if (param) {
-		const label = kindRow(kind)?.module.fields().find((f) => f.key === param)?.options?.().find(([x]) => x === v)?.[1];
+		const spec = kindRow(kind)?.module.fields().find((f) => f.key === param);
+		if (spec?.type === "hex" && v != null) return formatSpec(spec, v, t);
+		const label = spec?.options?.().find(([x]) => x === v)?.[1];
 		if (label) return label.startsWith("editor.") ? t(label) : label;
 	}
 	if (typeof v === "boolean") return t(v ? "editor.merge.on" : "editor.merge.off");
@@ -187,7 +194,8 @@ function valueText(t, { field, param }, v, kind) {
 
 function changeText(t, u, { channel, changes }) {
 	const kind = u.get(channel).kind;
-	const label = (x) => (x.param ? t(kindRow(kind).module.fields().find((f) => f.key === x.param).label) : t(`editor.field.${x.field}`));
+	// the one param no field declares is the transmit key (views.js channelForm)
+	const label = (x) => t(!x.param ? `editor.field.${x.field}` : kindRow(kind).module.fields().find((f) => f.key === x.param)?.label ?? "editor.nxdn.tx_key");
 	return `${channel.name}: ${changes.map((x) => t("editor.merge.change", { field: label(x), from: valueText(t, x, x.from, kind), to: valueText(t, x, x.to, kind) })).join(", ")}`;
 }
 

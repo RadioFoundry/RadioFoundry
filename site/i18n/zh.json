@@ -1804,6 +1804,7 @@
  "editor.merge.note.zone_full": "{n} 个信道放不进更新的区域：每个区域最多 80 个。它们仍已添加。",
  "editor.merge.note.update_mode": "{n} 个信道未更新：文件中它们使用的模式或系统无法添加。",
  "editor.merge.note.update_encrypted": "{n} 个信道未更新：您的信道加密发射，而文件中使用其他模式。",
+ "editor.merge.note.update_system": "{n} 个信道已移到另一个系统。您的电台 ID 和认证密钥仍留在原系统中：请在“系统”中将它们添加到新系统。",
  "editor.field.timeslot": "时隙",
  "editor.field.bw": "带宽",
  "editor.qdmr.save": "qdmr YAML（.yaml）",

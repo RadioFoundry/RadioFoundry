@@ -582,7 +582,7 @@ test("channels the file no longer has are kept unless dropped, and only leave th
 	let a = make();
 	assert.deepEqual(findUpdates(a, b)[0].gone.map((c) => c.name), ["TS2", "FM"]);
 	assert.ok(planEmpty(planMerge(a, b, { update: all(a, b), unused: false })));
-	merge(a, b, { update: all(a, b), drop: new Set(a.zones[0].channels.slice(1)) });
+	merge(a, b, { update: all(a, b), drop: new Map([[0, new Set(a.zones[0].channels.slice(1))]]) });
 	a = stored(a);
 	assert.deepEqual(a.zones.map((z) => z.channels.map((c) => c.name)), [["TS1"], ["TS2"]]);
 	assert.deepEqual(a.channels.map((c) => c.name), ["TS1", "TS2"]);
@@ -653,6 +653,183 @@ test("a channel changes to every mode in the registry and back", () => {
 	}
 });
 
+test("a channel dropped from one updated zone stays in the other", () => {
+	const a = rptr((m, x, y) => m.zones.push({ name: "Second", channels: [x, y], slot: null }));
+	const b = rptr((m, x) => {
+		m.channels = [x];
+		m.zones[0].channels = [x];
+		m.zones.push({ name: "Second", channels: [x], slot: null });
+	});
+	merge(a, b, { update: all(a, b), drop: new Map([[0, new Set([a.channels[1]])]]) });
+	assert.deepEqual(stored(a).zones.map((z) => z.channels.map((c) => c.name)), [["TS1", "FM"], ["TS1", "TS2"]]);
+});
+
+test("a trunked channel the file has as DMR transmits as it did, and never where its system only listened", () => {
+	for (const tx of [true, false]) {
+		const a = rptr((m, x) => {
+			const s = newSystem(m, 1, "Net");
+			s.tx = tx;
+			s.entries.push({ cls: 0, group: 0xFF, flags: 0, control: true, chan: 1, rxHz: 451000000, txHz: 456000000, cc: null });
+			m.systems.push(s);
+			setKind(m, x, 1);
+			assert.equal(x.tagTx, true);
+		});
+		merge(a, rptr(), { update: all(a, rptr()) });
+		const x = stored(a).zones[0].channels[0];
+		assert.deepEqual([x.kind, x.txHz, x.rxOnly], [0, 445100000, !tx]);
+	}
+});
+
+test("an encrypted channel the file only listens on stops transmitting", () => {
+	const make = (tagTx) => rptr((m, x) => {
+		const s = newSystem(m, 5, "Keys");
+		s.trafficKeys.push({ id: 7, key: "11".repeat(32) });
+		m.systems.push(s);
+		setKind(m, x, 5);
+		Object.assign(x, { system: s, params: { id: 7 }, tagTx });
+	});
+	const a = make(true);
+	merge(a, make(false), { update: all(a, make(false)) });
+	assert.equal(stored(a).zones[0].channels[0].tagTx, false);
+});
+
+test("a scrambled channel is shown as one, and not taken without the system that holds its key", () => {
+	const make = (params, seed = 5) => rptr((m, x) => {
+		const s = newSystem(m, 4, "Keys");
+		s.trafficKeys.push({ id: 3, seed, flags: 0 });
+		m.systems.push(s);
+		setKind(m, x, 4);
+		Object.assign(x, { system: s, params: { ...x.params, ...params } });
+	});
+	const a = make({}), b = make({ txKeyId: 3 });
+	assert.deepEqual(findUpdates(a, b)[0].channels[0].changes, [{ field: "param", param: "txKeyId", from: undefined, to: 3 }]);
+	const lost = make({ txKeyId: 3 });
+	lost.channels[0].system = 9;	// a system the file doesn't have
+	const p = merge(a, lost, { update: new Set([0]) });
+	assert.equal(noteOf(p, "update_mode"), 1);
+	assert.equal(a.channels[0].params.txKeyId, undefined);
+});
+
+test("a channel that calls the same talkgroup on the same timeslot has no change", () => {
+	const make = (timeslot, contact, listed) => model((m) => {
+		const tg = newContact({ name: "T", id: 91, timeslot }), other = newContact({ name: "O", id: 92 });
+		m.contacts.push(tg, other);
+		m.rxLists.push({ number: null, name: "L", contacts: [tg, other] });
+		m.channels.push(dmr("C", contact ? tg : null, { timeslot: 2, rxList: listed ? m.rxLists[0] : null }));
+		m.zones.push({ name: "Z", channels: [m.channels[0]], slot: null });
+	});
+	assert.deepEqual(findUpdates(make(2, true, true), make(0, true, true)), []);
+	assert.deepEqual(findUpdates(make(0, false, true), make(0, true, true)), []);
+	assert.deepEqual(findUpdates(make(0, true, true), make(0, false, true)), []);
+});
+
+test("a renamed channel is found in its own zone when another zone has one just like it", () => {
+	const a = model((m) => {
+		const f = dmr("Fav", null), c = dmr("TS1", null);
+		m.channels.push(f, c);
+		m.zones.push({ name: "Fav", channels: [f], slot: null }, { name: "Rptr", channels: [c], slot: null });
+	});
+	const b = model((m) => {
+		m.channels.push(dmr("Renamed", null));
+		m.zones.push({ name: "Rptr", channels: [m.channels[0]], slot: null });
+	});
+	assert.deepEqual(findUpdates(a, b), []);
+});
+
+test("each updated zone's own copy of a channel gets the change", () => {
+	const make = (copies, colorCode) => model((m) => {
+		const c = dmr("TS1", null, { colorCode }), d = copies ? dmr("TS1", null, { colorCode }) : c;
+		m.channels.push(...new Set([c, d]));
+		m.zones.push({ name: "A", channels: [c], slot: null }, { name: "B", channels: [d], slot: null });
+	});
+	const a = make(true, 1), b = make(false, 3);
+	merge(a, b, { update: all(a, b) });
+	assert.deepEqual(stored(a).zones.map((z) => z.channels.map((c) => c.colorCode)), [[3], [3]]);
+	assert.equal(a.channels.length, 2);
+});
+
+test("names a merge gave a digit don't pair the wrong channels or zones", () => {
+	const make = (cc = 2) => model((m) => {
+		const c = dmr("Net", null, { rxHz: 441000000 }), d = dmr("Net 2", null, { rxHz: 442000000, colorCode: cc });
+		m.channels.push(c, d);
+		m.zones.push({ name: "Rptr", channels: [c, d], slot: null });
+	});
+	const a = model((m) => m.channels.push(newChannel({ name: "Net" })));
+	merge(a, make());
+	assert.deepEqual(a.zones[0].channels.map((c) => c.name), ["Net 2", "Net 2 2"]);
+	const [u] = findUpdates(a, make(5));
+	assert.deepEqual([u.channels.map((x) => x.channel.name), u.added.length, u.gone.length], [["Net 2 2"], 0, 0]);
+	assert.deepEqual(findUpdates(a, make()), []);
+
+	const two = rptr((m) => {
+		m.zones.push({ name: "Rptr 2", channels: m.zones[0].channels.slice(), slot: null });
+	});
+	const mineOnly = rptr((m) => (m.zones[0].name = "Rptr 2"));
+	two.channels[0].colorCode = 3;
+	assert.deepEqual(findUpdates(mineOnly, two).map((x) => [x.index, x.zone.name]), [[1, "Rptr 2"]]);
+});
+
+test("a zone's reference to a channel that isn't stored is not one to remove", () => {
+	const a = rptr();
+	a.zones[0].channels.push(900);
+	assert.deepEqual(findUpdates(a, rptr()), []);
+});
+
+test("channels dropped from a full codeplug make room for the file's new ones", () => {
+	const a = model((m) => {
+		for (let i = 0; i < LIMITS.channels; i++) m.channels.push(newChannel({ name: `M${i}`, rxHz: 146000000 + i * 2500, txHz: 146000000 }));
+		m.zones.push({ name: "Z", channels: m.channels.slice(0, 2), slot: null });
+	});
+	const b = model((m) => {
+		m.channels.push(newChannel({ name: "New A", rxHz: 440000000 }), newChannel({ name: "New B", rxHz: 441000000 }));
+		m.zones.push({ name: "Z", channels: m.channels.slice(), slot: null });
+	});
+	const p = merge(a, b, { update: all(a, b), drop: new Map([[0, new Set(a.zones[0].channels)]]) }), r = stored(a);
+	assert.equal(noteOf(p, "channels_full"), 0);
+	assert.deepEqual([r.channels.length, r.zones[0].channels.map((c) => c.name)], [LIMITS.channels, ["New A", "New B"]]);
+	assert.deepEqual(errors(a), []);
+});
+
+test("a corrected timeslot reaches a channel whose contact has one of its own", () => {
+	const make = (contact, timeslot) => model((m) => {
+		const tg = newContact({ name: "State", id: 3113, timeslot: 1 });
+		if (contact) m.contacts.push(tg);
+		m.channels.push(dmr("C", contact ? tg : null, { timeslot }));
+		m.zones.push({ name: "Z", channels: [m.channels[0]], slot: null });
+	});
+	const a = make(true, 1), b = make(false, 2);
+	merge(a, b, { update: all(a, b) });
+	const [c] = stored(a).channels;
+	assert.deepEqual([c.timeslot, c.contact.id, c.contact.timeslot], [2, 3113, 2]);
+	assert.equal(a.contacts[0].timeslot, 1);
+	assert.deepEqual(findUpdates(a, b), []);
+});
+
+test("a channel moved to another system says that my ID and key stay behind", () => {
+	const make = (rxHz, own) => model((m) => {
+		const s = t3(m, "Ham", [[5, rxHz]]);
+		if (own) Object.assign(s, { ownId: 9990001, secret: { key: "00112233445566778899AABBCCDDEEFF", psn: 0 } });
+		m.zones.push({ name: "Z", channels: [m.channels[0]], slot: null });
+	});
+	for (const own of [true, false]) {
+		const a = make(440500000, own), b = make(441500000, false), p = merge(a, b, { update: all(a, b) });
+		assert.equal(a.channels[0].system.name, "Ham 2");
+		assert.equal(noteOf(p, "update_system"), own ? 1 : 0);
+	}
+});
+
+test("a mode taken over brings its flags", () => {
+	const make = (trunked) => model((m) => {
+		t3(m, "Ham", [[5, 440500000]]);
+		if (trunked) m.channels[0].noFallback = true;
+		else setKind(m, m.channels[0], 0);
+		m.zones.push({ name: "Z", channels: [m.channels[0]], slot: null });
+	});
+	const a = make(false), b = make(true);
+	merge(a, b, { update: all(a, b) });
+	assert.deepEqual([stored(a).channels[0].kind, stored(a).channels[0].noFallback], [1, true]);
+});
+
 test("a file without zones updates the zone made from its name", async () => {
 	const file = (mhz) => text(`channels:\n  - fm: {id: a, name: One, rxFrequency: ${mhz} MHz}\n`);
 	const a = empty(), read = async (mhz) => {
@@ -699,6 +876,37 @@ pageTest("a zone updated on the page: its changes shown first, one undo", async 
 	assert.match(p.message(), /1 channels were updated/);
 	p.undo();
 	assert.deepEqual(p.model.zones[0].channels.map((c) => [c.name, c.colorCode]), [["One", 1], ["Two", 0]]);
+});
+
+pageTest("on the page, checking a second zone keeps what the first is to lose, and a NAC is shown in hex", async () => {
+	const p = await openEditor();
+	const button = (at, label) => at.querySelectorAll("button").find((b) => b.textContent === label);
+	const from = async (body) => {
+		await button(p.root, "Merge").click();
+		const input = p.dialogs().at(-1).querySelector('input[type="file"]');
+		input.files = [{ name: "club.yaml", arrayBuffer: async () => text(body).buffer }];
+		await input.fire("change");
+		for (let i = 0; i < 100 && !/Merge club/.test(p.title()); i++) await new Promise((r) => setTimeout(r, 20));
+	};
+	const body = (nac, ids) => `channels:\n  - dmr: {id: a, name: One, rxFrequency: 444.1 MHz, radioFoundry: {mode: P25, settings: {rxNac: ${nac}, txNac: ${nac}}}}\n` +
+		`  - fm: {id: b, name: Two, rxFrequency: 146.52 MHz}\nzones:\n  - {id: y, name: First, A: [${ids}]}\n  - {id: z, name: Second, A: [${ids}]}\n`;
+	await from(body("0x293", "a, b"));
+	p.answer("Merge");
+	await from(body("0x294", "a"));
+	const box = (n) => p.dialogs().at(-1).querySelectorAll('input[type="checkbox"]')[n];
+	const tick = async (n) => {
+		const b = box(n);
+		b.checked = true;
+		await b.fire("change");
+	};
+	await tick(0);
+	assert.match(p.dialogText(), /RX NAC \(hex\) 293 → 294/);
+	await tick(1);	// Two, out of First
+	await tick(2);	// the zone Second
+	assert.equal(box(1).checked, true);
+	assert.equal(box(3).checked, false);
+	p.answer("Merge");
+	assert.deepEqual(p.model.zones.map((z) => z.channels.map((c) => c.name)), [["One"], ["One", "Two"]]);
 });
 
 pageTest("a file merged on the page: the duplicate asked about, one undo", async () => {

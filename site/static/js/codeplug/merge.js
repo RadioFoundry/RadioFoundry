@@ -14,7 +14,7 @@ import { LIMITS, validDtmf } from "./records.js";
 import { nameBytes } from "./fields.js";
 import { assignNumbers, followListen, numberAll, refNumber, remove } from "./model.js";
 import { kindRow, typeRow, kindName } from "./modes.js";
-import { identityKey, decodeTag, modeAreaUse, setKind, MODE_LIMITS } from "./channelmodes.js";
+import { identityKey, decodeTag, modeAreaUse, setKind, systemTx, MODE_LIMITS } from "./channelmodes.js";
 import { sameValue } from "./modebytes.js";
 
 // The first characters of a name that fit max bytes
@@ -133,41 +133,54 @@ const zonesOf = (theirs, zoneName) => (theirs.zones.length || !theirs.channels.l
 	[{ name: zoneName, channels: theirs.channels }]);
 
 // Each zone of theirs with the one of mine it can update: Map of index to zone. By name; a name with a digit from an
-// earlier merge needs a channel in common too, or "Zone 2" would pass for "Zone"
+// earlier merge needs a channel in common too, or "Zone 2" would pass for "Zone". The best matches of all go first, so
+// a file with both doesn't give "Zone" the "Zone 2" that is the other's
 function matchZones(mine, zones, duplicates) {
-	const out = new Map(), used = new Set();
+	const out = new Map(), used = new Set(), found = [];
 	zones.forEach((z, i) => {
-		let best = null, most = -1;
 		for (const x of mine.zones) {
-			if (used.has(x) || !namedAs(x.name, z.name)) continue;
-			const same = z.channels.filter((c) => x.channels.some((y) => duplicates.get(c) === y || namedAs(y.name, c.name))).length;
+			if (!namedAs(x.name, z.name)) continue;
+			const same = z.channels.filter((c) => isRef(c) && x.channels.some((y) => isRef(y) && (duplicates.get(c) === y || namedAs(y.name, c.name)))).length;
 			const exact = x.name === fit(z.name, LIMITS.name);
-			if ((same || exact) && same + (exact ? 0.5 : 0) > most) [best, most] = [x, same + (exact ? 0.5 : 0)];
+			if (same || exact) found.push({ i, x, score: same + (exact ? 0.5 : 0) });
 		}
-		if (!best) return;
-		out.set(i, best);
-		used.add(best);
 	});
+	for (const { i, x } of found.sort((a, b) => b.score - a.score)) {
+		if (out.has(i) || used.has(x)) continue;
+		out.set(i, x);
+		used.add(x);
+	}
 	return out;
 }
 
-// The channels of theirs that are channels of my zone: by name, then by a name with a digit, then as exact duplicates
-// (renamed there). Added to pairs, a Map of theirs to mine
-function pairChannels(zone, z, duplicates, pairs) {
-	const used = new Set(pairs.values());
-	for (const same of [(x, c) => x.name === fit(c.name, LIMITS.name), (x, c) => namedAs(x.name, c.name), (x, c) => duplicates.get(c) === x]) {
-		for (const c of z.channels) {
-			const x = pairs.has(c) ? null : zone.channels.find((y) => !used.has(y) && same(y, c));
+// The channels of theirs that are channels of my zone, as a Map: by name, then by a name with a digit, then as exact
+// duplicates (renamed there). Added to pairs, [theirs, mine] of every zone: one of theirs has two of mine when my zones
+// each have their own
+function pairChannels(zone, z, systems, pairs) {
+	const have = zone.channels.filter(isRef), theirs = z.channels.filter(isRef);
+	const duplicates = findDuplicates({ channels: have }, { channels: theirs }, systems);
+	const exact = (x, c) => x.name === fit(c.name, LIMITS.name);
+	// "Net" that a merge named "Net 2" is not the file's own "Net 2": the settings tell them apart first
+	const digit = (x, c) => duplicates.get(c) === x && namedAs(x.name, c.name) &&
+		(!have.some((y) => exact(y, c)) || !theirs.some((o) => o !== c && exact(x, o)));
+	const out = new Map(pairs.filter(([c, x]) => theirs.includes(c) && have.includes(x))), used = new Set(pairs.map(([, x]) => x));
+	for (const same of [digit, exact, (x, c) => namedAs(x.name, c.name), (x, c) => duplicates.get(c) === x]) {
+		for (const c of theirs) {
+			const x = out.has(c) ? null : have.find((y) => !used.has(y) && same(y, c));
 			if (!x) continue;
-			pairs.set(c, x);
+			out.set(c, x);
+			pairs.push([c, x]);
 			used.add(x);
 		}
 	}
+	return out;
 }
 
 // Whether a channel transmits encrypted or scrambled, and the params that hold its choice of key
 const encrypts = (c) => !!kindRow(c.kind)?.module.encryptsTx?.(c, c.params);
 const keyParams = (c) => Object.entries(c.params).filter(([k]) => !kindRow(c.kind).module.encryptsTx(c, { ...c.params, [k]: null }));
+// Whether a channel may transmit: it is allowed to, and so is its system
+const transmits = (c) => (c.kind ? !!c.tagTx && !(isRef(c.system) && !systemTx(c.system)) : !c.rxOnly);
 const sameContacts = (a, b) => a.contacts.length === b.contacts.length && a.contacts.every((c, i) => c === b.contacts[i]);
 
 // A copy of my channel x with what theirs says of the repeater: frequencies, tones, color code, timeslot, talkgroup and
@@ -176,37 +189,60 @@ const sameContacts = (a, b) => a.contacts.length === b.contacts.length && a.cont
 function updated(mine, x, c, { takeContact, takeList, sysMap, note }) {
 	const u = { ...x, params: x.params && { ...x.params } };
 	const mod = kindRow(c.kind)?.module, system = isRef(c.system) ? sysMap.get(c.system) ?? null : null;
-	if (c.kind && (!mod || (mod.systemType && !mod.optionalSystem && !system))) return note("update_mode"), null;
+	// without its system a channel would have no frequencies, or a key's number with none or another key behind it
+	if (c.kind && (!mod || (!system && (c.system != null || (mod.systemType && !mod.optionalSystem))))) return note("update_mode"), null;
 	const isDmr = (y) => (y.kind ? !!kindRow(y.kind)?.module.recordFields?.includes("colorCode") : y.mode === "dmr");
 	if (encrypts(x)) {
 		// clear in the file, or with another key: mine stays encrypted as it is, and a mode that can't be is refused
-		if (c.kind === x.kind) Object.assign(u.params, c.params, Object.fromEntries(keyParams(x)));
-		else if (!(isDmr(x) && isDmr(c))) return note("update_encrypted"), null;
+		if (c.kind === x.kind) {
+			Object.assign(u.params, c.params, Object.fromEntries(keyParams(x)));
+			u.tagTx = u.tagTx && c.tagTx;
+		} else if (!(isDmr(x) && isDmr(c))) return note("update_encrypted"), null;
 	} else if (c.kind) {
 		setKind(mine, u, c.kind);
 		Object.assign(u, { system: system ?? (u.system && mod.optionalSystem ? u.system : null), params: { ...c.params }, tagTx: u.tagTx && c.tagTx });
-	} else if (x.kind || x.mode !== c.mode) setKind(mine, u, 0, c.mode);
+		if (c.kind !== x.kind) for (const k of Object.keys(mod.flags ?? {})) u[k] = !!c[k];
+	} else if (x.kind || x.mode !== c.mode) {
+		setKind(mine, u, 0, c.mode);
+		// it gets frequencies of its own below: receive only just when mine was
+		if (x.kind) u.rxOnly = !x.tagTx;
+	}
 	if (!c.kind && c.rxOnly && !u.kind) u.rxOnly = true;
 	if (!c.kind && c.rxOnly && u.kind) u.tagTx = false;
+	// mine may only listen because of the system it leaves
+	if (!transmits(x) && transmits(u)) Object.assign(u, u.kind ? { tagTx: false } : { rxOnly: true });
 
 	const now = kindRow(u.kind)?.module, has = (f) => (u.kind ? !!now.recordFields?.includes(f) : u.mode === "dmr");
 	if (now?.ownFreqs !== false) Object.assign(u, { rxHz: c.rxHz, txHz: c.txHz });
 	if (!u.kind && u.mode === "fm") Object.assign(u, { rxTone: c.rxTone, txTone: c.txTone, bw: c.bw });
 	if (has("colorCode")) u.colorCode = c.colorCode;
 	if (has("contact")) {
+		// a contact of mine that makes the same call as theirs stays: same ID, and no timeslot of its own that moves it
+		const slot = has("timeslot") ? target(c)?.timeslot || c.timeslot : 0;
+		const calls = (a, b) => isRef(a) && contactKey(a) === contactKey(b) && (!slot || !a.timeslot || a.timeslot === slot);
+		const listed = has("rxList") && isRef(c.rxList) ? [...new Set(c.rxList.contacts.filter((k) => isRef(k) && callable(k)))] : [];
+		const have = isRef(x.rxList) ? x.rxList.contacts : [];
+		const kept = have.length === listed.length &&
+			listed.every((k, i) => calls(have[i], k) || (isRef(have[i]) && contactKey(have[i]) === contactKey(k) && have[i].timeslot === k.timeslot));
+		const list = !listed.length ? null : kept ? x.rxList : takeList(c.rxList);
+		if (list && list !== x.rxList && !(isRef(x.rxList) && sameContacts(list, x.rxList))) u.rxList = list;
 		// no talkgroup in the file says nothing about mine
-		const list = has("rxList") && isRef(c.rxList) ? takeList(c.rxList) : null;
-		if (list && !(isRef(x.rxList) && sameContacts(list, x.rxList))) u.rxList = list;
-		const to = isRef(c.contact) ? takeContact(c.contact) : null;
-		if (to) {
-			const keep = isRef(x.contact) && contactKey(x.contact) === contactKey(to) && (!x.contact.timeslot || x.contact.timeslot === to.timeslot);
-			if (!keep) u.contact = to;
-		} else if (!refNumber(c.contact) && list && target({ rxList: list })) u.contact = null;
+		const to = target(c);
+		if (to && !calls(target(u), to)) {
+			if (isRef(c.contact)) u.contact = takeContact(c.contact) ?? u.contact;
+			else if (!refNumber(c.contact) && list && target({ rxList: list })) u.contact = null;
+		}
 	}
 	if (has("timeslot")) {
 		const slot = target(c)?.timeslot || c.timeslot;
 		if ((target(u)?.timeslot || u.timeslot) !== slot) u.timeslot = slot;
+		// the file names no talkgroup, and mine has a timeslot of its own: the same ID on the file's
+		const to = target(u);
+		if (!target(c) && to?.timeslot && to.timeslot !== slot) u.contact = takeContact({ ...to, timeslot: slot }) ?? u.contact;
 	}
+	// my ID and authentication key belong to the system it leaves
+	const mineOn = (s) => isRef(s) && !!(s.ownId || s.secret);
+	if (u.kind && u.system !== x.system && mineOn(x.system) && !mineOn(u.system)) note("update_system");
 	return followListen(u);
 }
 
@@ -216,7 +252,7 @@ const modeText = (c) => (c.kind ? kindName(c.kind) : c.mode === "dmr" ? "DMR" : 
 // A field of the mode's own has its key as param
 function changesOf(x, u) {
 	const mod = kindRow(u.kind)?.module, has = (f) => (u.kind ? !!mod?.recordFields?.includes(f) : u.mode === "dmr");
-	const slot = (c) => target(c)?.timeslot || c.timeslot, listens = (c) => (c.kind ? !c.tagTx : !!c.rxOnly);
+	const slot = (c) => target(c)?.timeslot || c.timeslot, listens = (c) => !transmits(c);
 	const rows = [["mode", modeText], ...(mod?.ownFreqs === false ? [] : [["rxHz", (c) => c.rxHz], ["txHz", (c) => c.txHz]]),
 		...(!u.kind && u.mode === "fm" ? [["rxTone", (c) => c.rxTone], ["txTone", (c) => c.txTone], ["bw", (c) => c.bw]] : []),
 		...(has("colorCode") ? [["colorCode", (c) => c.colorCode]] : []), ...(has("timeslot") ? [["timeslot", slot]] : []),
@@ -224,16 +260,17 @@ function changesOf(x, u) {
 		...(u.kind ? [["system", (c) => c.system ?? null]] : []), ["rxOnly", listens]];
 	const out = rows.map(([field, get]) => ({ field, from: get(x), to: get(u) })).filter((r) => r.from !== r.to);
 	if (u.kind && u.kind === x.kind && !sameValue(mod.encode(x.params, null), mod.encode(u.params, null))) {
-		for (const { key } of mod.fields()) if (x.params[key] !== u.params[key]) out.push({ field: "param", param: key, from: x.params[key], to: u.params[key] });
+		for (const key of [...mod.fields().map((f) => f.key), ...(mod.optionalParams ?? [])]) if (x.params[key] !== u.params[key]) out.push({ field: "param", param: key, from: x.params[key], to: u.params[key] });
 	}
 	return out;
 }
 
 // The octets the settings area lacks for mine with these systems, entries and channels: it holds the systems, their
-// entries and keys, and the channels' modes. Sized on copies, with the numbers the merge
-// would give. now: my channels as updated
+// entries and keys, and the channels' modes. Sized on copies, with the numbers the merge would give. now: my channels as
+// updated, without those it deletes
 function areaShort(mine, now, add, extend) {
-	if (!add.systems.length && !extend.size && !add.channels.some((c) => c.kind) && !now.some((c, i) => c !== mine.channels[i] && c.kind)) return 0;
+	const had = new Set(mine.channels);
+	if (!add.systems.length && !extend.size && !add.channels.some((c) => c.kind) && !now.some((c) => c.kind && !had.has(c))) return 0;
 	const systems = [...(mine.systems ?? []), ...add.systems].map((s) => ({ ...s, entries: [...s.entries, ...(extend.get(s) ?? [])] }));
 	// a fallback takes the same room whatever channel it is
 	const channels = [...now, ...add.channels].map((c) => ({ ...c, fallback: c.fallback ? 1 : null }));
@@ -246,7 +283,7 @@ function areaShort(mine, now, add, extend) {
 // The plan of a merge: {add: {table: new records}, extend: [[a system of mine, its new entries]], duplicates (Map),
 // mapped: {contacts, rxLists, dtmfContacts, systems: how many of theirs are records of mine}, renamed: [{table, from,
 // to}], notes: [{code, n}], updates: [{index, name, zone, channels, added, gone, removed}], changed: Map of my channels to
-// their updated copies}. Neither model is changed.
+// their updated copies, deleted: Set of my channels that go for good}. Neither model is changed.
 //   zoneName: the new zone's name when the file has no zones
 //   include: the duplicate channels to add all the same (a Set). The others are left out, and zones that hold them
 //     get mine
@@ -254,8 +291,8 @@ function areaShort(mine, now, add, extend) {
 //   update: which zones of theirs (their indexes, a Set) bring mine of that name up to date instead of coming as new
 //     ones. In updates, channels: [{channel, changes}], added: what the zone gets, gone: mine that the file's zone
 //     doesn't have
-//   drop: the gone channels to remove (a Set of mine)
-export function planMerge(mine, theirs, { zoneName = "Import", include = new Set(), unused = true, update = new Set(), drop = new Set() } = {}) {
+//   drop: the gone channels to remove, of each updated zone by itself: a Map of its index to a Set of mine
+export function planMerge(mine, theirs, { zoneName = "Import", include = new Set(), unused = true, update = new Set(), drop = new Map() } = {}) {
 	const notes = new Map();
 	const note = (code, n = 1) => n && notes.set(code, (notes.get(code) || 0) + n);
 	const add = { channels: [], zones: [], contacts: [], rxLists: [], dtmfContacts: [], systems: [] };
@@ -271,9 +308,10 @@ export function planMerge(mine, theirs, { zoneName = "Import", include = new Set
 
 	// Systems
 	const systems = matchSystems(mine, theirs), before = findDuplicates(mine, theirs, systems);
-	const zones = zonesOf(theirs, zoneName), pairs = new Map();
+	const zones = zonesOf(theirs, zoneName), pairs = [];
 	const updates = [...matchZones(mine, zones, before)].filter(([i]) => update.has(i)).map(([index, zone]) => ({ index, name: zones[index].name, zone }));
-	for (const { index, zone } of updates) pairChannels(zone, zones[index], before, pairs);
+	const own = new Map(updates.map(({ index, zone }) => [index, pairChannels(zone, zones[index], systems, pairs)]));
+	const paired = new Map([...pairs].reverse());	// the first of mine, where one of theirs has more
 	const extend = new Map(), sysMap = new Map();
 	let entries = (mine.systems ?? []).reduce((n, s) => n + s.entries.length, 0);
 	for (const [s, { system, add: more }] of systems) {
@@ -352,10 +390,16 @@ export function planMerge(mine, theirs, { zoneName = "Import", include = new Set
 		if (u.kind && u.kind !== x.kind && c.fallback != null) fallbacks.push([u, c.fallback]);
 	}
 	const now = mine.channels.map((x) => changed.get(x) ?? x), mineOf = new Map([...changed].map(([x, u]) => [u, x]));
-	const duplicates = new Map([...findDuplicates({ channels: now }, { channels: theirs.channels.filter((c) => !pairs.has(c)) }, systems)]
+	const duplicates = new Map([...findDuplicates({ channels: now }, { channels: theirs.channels.filter((c) => !paired.has(c)) }, systems)]
 		.map(([c, x]) => [c, mineOf.get(x) ?? x]));
-	const wanted = theirs.channels.filter((c) => !pairs.has(c) && (!duplicates.has(c) || include.has(c)));
-	const chanMap = new Map([...pairs, ...[...duplicates].filter(([c]) => !include.has(c))]);
+	const wanted = theirs.channels.filter((c) => !paired.has(c) && (!duplicates.has(c) || include.has(c)));
+	const chanMap = new Map([...paired, ...[...duplicates].filter(([c]) => !include.has(c))]);
+	// a dropped channel goes for good only when nothing else holds it: another zone, or a channel of theirs it stands for.
+	// Its place is free for a new one
+	const held = new Set([...chanMap.values(), ...pairs.map(([, x]) => x)]);
+	const leaves = (z, x) => updates.some((u) => u.zone === z && drop.get(u.index)?.has(x));
+	const deleted = new Set(mine.channels.filter((x) => !held.has(x) && updates.some((u) => u.zone.channels.includes(x) && leaves(u.zone, x)) &&
+		mine.zones.every((z) => !z.channels.includes(x) || leaves(z, x))));
 	for (const c of wanted) {
 		const mod = c.kind ? kindRow(c.kind)?.module : null;
 		const system = isRef(c.system) ? sysMap.get(c.system) ?? null : null;
@@ -364,7 +408,7 @@ export function planMerge(mine, theirs, { zoneName = "Import", include = new Set
 			note("no_system");
 			continue;
 		}
-		if (!room("channels")) {
+		if (!room("channels", LIMITS.channels + deleted.size)) {
 			note("channels_full");
 			continue;
 		}
@@ -413,12 +457,11 @@ export function planMerge(mine, theirs, { zoneName = "Import", include = new Set
 		if (!room("zones")) return note("zones_full");
 		return add.zones.push({ name: named("zones", name, "Zone"), channels, slot: null, last: 0 });
 	};
-	const held = new Set(chanMap.values());
 	for (const up of updates) {
-		const { index, zone } = up, theirsHere = [...new Set(zones[index].channels.map((c) => chanMap.get(c)).filter(Boolean))];
+		const { index, zone } = up, theirsHere = [...new Set(zones[index].channels.map((c) => own.get(index).get(c) ?? chanMap.get(c)).filter(Boolean))];
 		up.channels = zone.channels.filter((x) => changes.has(x)).map((x) => ({ channel: x, changes: changes.get(x) }));
-		up.gone = zone.channels.filter((x) => !theirsHere.includes(x));
-		up.removed = up.gone.filter((x) => drop.has(x));
+		up.gone = zone.channels.filter((x) => isRef(x) && !theirsHere.includes(x));
+		up.removed = up.gone.filter((x) => drop.get(index)?.has(x));
 		const fresh = theirsHere.filter((x) => !zone.channels.includes(x));
 		const space = Math.max(0, LIMITS.zoneChannels - zone.channels.length + up.removed.length);
 		up.added = fresh.slice(0, space);
@@ -435,8 +478,8 @@ export function planMerge(mine, theirs, { zoneName = "Import", include = new Set
 		const channels = [...new Set(theirs.channels.map((c) => chanMap.get(c)).filter(Boolean))];
 		for (let i = 0; i < channels.length; i += LIMITS.zoneChannels) addZone(zoneName, channels.slice(i, i + LIMITS.zoneChannels));
 	}
-	note("area_full", areaShort(mine, now, add, extend));
-	return { add, extend: [...extend], duplicates, mapped, renamed, updates, changed, held, notes: [...notes].map(([code, n]) => ({ code, n })) };
+	note("area_full", areaShort(mine, now.filter((_, i) => !deleted.has(mine.channels[i])), add, extend));
+	return { add, extend: [...extend], duplicates, mapped, renamed, updates, changed, deleted, notes: [...notes].map(([code, n]) => ({ code, n })) };
 }
 
 // The zones of theirs that could update one of mine and would change something, as planMerge's updates
@@ -463,9 +506,7 @@ export function applyMerge(mine, plan) {
 	}
 	for (const [s, entries] of plan.extend) s.entries = [...s.entries, ...entries];
 	for (const { zone, added, removed } of plan.updates) zone.channels = [...zone.channels.filter((c) => !removed.includes(c)), ...added];
-	// a removed channel goes for good only when nothing else holds it: another zone, or a channel of theirs it stands for
-	const gone = plan.updates.flatMap((u) => u.removed).filter((c) => !plan.held.has(c) && !mine.zones.some((z) => z.channels.includes(c)));
-	if (gone.length) remove(mine, "channels", gone);
+	if (plan.deleted.size) remove(mine, "channels", plan.deleted);
 	numberAll(mine);
 	for (const table of Object.keys(plan.add)) if (table !== "zones" && plan.add[table].length) mine[table].sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
 }

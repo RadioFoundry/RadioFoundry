@@ -1804,6 +1804,7 @@
  "editor.merge.note.zone_full": "{n} canales no cupieron en las zonas actualizadas: una zona admite 80. Aun así se añadieron.",
  "editor.merge.note.update_mode": "{n} canales no se actualizaron: el archivo los tiene en un modo o sistema que no se pudo añadir.",
  "editor.merge.note.update_encrypted": "{n} canales no se actualizaron: los tuyos transmiten cifrados y el archivo los tiene en otro modo.",
+ "editor.merge.note.update_system": "{n} canales pasaron a otro sistema. El ID de tu radio y tu clave de autenticación se quedan en el anterior: añádelos al nuevo en Sistemas.",
  "editor.field.timeslot": "timeslot",
  "editor.field.bw": "ancho de banda",
  "editor.qdmr.save": "YAML de qdmr (.yaml)",

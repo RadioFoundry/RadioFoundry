@@ -1804,6 +1804,7 @@
  "editor.merge.note.zone_full": "{n} channels didn't fit in the updated zones: a zone holds 80. They were still added.",
  "editor.merge.note.update_mode": "{n} channels were not updated: the file has them in a mode or system that could not be added.",
  "editor.merge.note.update_encrypted": "{n} channels were not updated: yours transmit encrypted, and the file has them in another mode.",
+ "editor.merge.note.update_system": "{n} channels moved to another system. Your radio ID and authentication key stay with the old one: add them to the new one in Systems.",
  "editor.field.timeslot": "timeslot",
  "editor.field.bw": "bandwidth",
  "editor.qdmr.save": "qdmr YAML (.yaml)",
