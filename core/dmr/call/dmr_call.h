@@ -123,6 +123,7 @@ typedef struct {
 	uint8_t cc;			// 0-15
 	uint8_t ts;			// 1 or 2
 	bool rmo;			// through a repeater (BS sync, BS activation, terminators not trusted for call end)
+	bool tx_other_group;		// allow a preset group call over unrelated repeater output voice
 	dmr_target_t talk_target;
 	dmr_listen_filter_t listen;
 	dmr_access_t access;		// voice PTT policy

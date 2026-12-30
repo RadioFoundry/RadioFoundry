@@ -2208,6 +2208,8 @@ static void dmr_configure(radio_sm_t *sm)
 #endif
 	cfg.ts = ts_override != 0 ? ts_override : (ch->timeslot == 2 ? 2 : 1);
 	cfg.rmo = ch->tx_hz != 0 && ch->rx_hz != ch->tx_hz && !ch->dmo;
+	cfg.tx_other_group = cfg.rmo && !sm->view.vfo && ch->kind == CODEPLUG_KIND_NONE &&
+		!sm->one_shot && !sm->manual && !sm->temp_ts;
 #if CONFIG_SFR
 	// A user of a single frequency repeater: the inbound slot and its sync, the copies heard (sfr.md 4)
 	sfrConfig_t sc;

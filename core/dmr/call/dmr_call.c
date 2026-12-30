@@ -1781,10 +1781,17 @@ static bool voice_channel_busy(uint32_t now)
 	bool call = s.rx != RXC_NONE && !(s.rx == RXC_OTHER && s.rx_echo);
 
 	switch (s.cfg.access) {
-	case DMR_ACCESS_POLITE_CC:
-		return call || (s.cfg.rmo ?
+	case DMR_ACCESS_POLITE_CC: {
+		// Other group voice on the repeater output doesn't block the selected group on its input.
+		dmr_target_t target = effective_target(now);
+		bool other = s.cfg.rmo && s.cfg.tx_other_group && s.rx == RXC_OTHER &&
+			     s.view.caller.group && !s.view.caller.encrypted && !target.private_call &&
+			     target.id != 0 && target.id == s.cfg.talk_target.id &&
+			     !group_listened(s.view.caller.dst, now);
+		return (call && !other) || (s.cfg.rmo ?
 				!elapsed(now, s.last_rpt_data_ms, s.rpt_data_seen, DMR_CALL_LBT_RMO_MS) :
 				!elapsed(now, s.last_dmo_own_data_ms, s.dmo_own_data_seen, DMR_CALL_LBT_DMO_MS));
+	}
 	case DMR_ACCESS_POLITE_ALL:
 		return call || !elapsed(now, s.last_any_ms, s.any_seen, DMR_CALL_LBT_DMO_MS);
 	default:
