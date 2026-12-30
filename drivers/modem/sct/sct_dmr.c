@@ -1793,14 +1793,29 @@ static bool spk_feed(void)
 	return s.pcm_tx && s.port->spk_pull != NULL;
 }
 
+// A chip restart is due for an open PCM stream (matching sct_dmr_restart_due): hold off new vocoder wakes so
+// vocoder_task cannot starve the restart
+static bool pcm_restart_pending(void)
+{
+	return !s.pcm_tx && sct_health_due_soon(&s.health, s.now);
+}
+
 // A report of the PCM stream: a microphone block (to the callback, whose speaker block goes on the chip's next
 // request) or a request. False: not one
 static bool pcm_report(const sct_fields_t *it)
 {
 	if (!s.pcm || (it->type & SCT_TYPE_READ) == 0 || it->left < 2 || it->p[0] != PCM_FIELD)
 		return false;
+	bool req = it->left == 2;
+	if (!req && (it->left < 3 + PCM_BYTES || it->p[1] != PCM_COUNT_HI || it->p[2] != PCM_COUNT_LO))
+		return false;
+	// Clear stream/silent faults from this live PCM packet before checking whether a persistent fault still needs a
+	// restart, so recovered audio is not dropped and half-duplex playback does not stall
 	s.pcm_heard_ms = s.now;
-	if (it->left == 2) {
+	s.pcm_timed = true;
+	s.pcm_stall_run = 0;
+	sct_health_stream_end(&s.health, true, s.now);
+	if (req) {
 		if (spk_feed()) {
 			if (spk_due(it->p[1]))
 				spk_answer();
@@ -1814,7 +1829,7 @@ static bool pcm_report(const sct_fields_t *it)
 			s.pcm_want = true;	// answered by the next block made
 			s.st.pcm_spk_wait++;
 		}
-		if (pcm_playing() && !s.pcm_mic) {
+		if (pcm_playing() && !s.pcm_mic && !pcm_restart_pending()) {
 			// No microphone in playback: the request paces the callback, which makes the block after this one
 			memset(s.pcm_buf + PCM_AT, 0, PCM_BYTES);
 			s.pcm_mic = true;
@@ -1822,8 +1837,6 @@ static bool pcm_report(const sct_fields_t *it)
 		}
 		return true;
 	}
-	if (it->left < 3 + PCM_BYTES || it->p[1] != PCM_COUNT_HI || it->p[2] != PCM_COUNT_LO)
-		return false;
 	int16_t *blk = s.pcm_buf + PCM_AT;
 	const uint8_t *d = it->p + 3;
 
@@ -1831,6 +1844,8 @@ static bool pcm_report(const sct_fields_t *it)
 		s.st.pcm_mic_lost++;	// the board's task still has the previous one: the buffer is its
 		return true;
 	}
+	if (pcm_restart_pending())
+		return true;
 	if (s.pcm_ready) {
 		s.st.pcm_spk_lost++;	// overwritten below: the chip never asked for it
 		s.pcm_ready = false;
@@ -1874,7 +1889,7 @@ static void chip_leave(void)
 void sct_dmr_pcm_run(void)
 {
 	lock();
-	if (!s.pcm || !s.pcm_mic) {
+	if (!s.pcm || !s.pcm_mic || (s.port->ready != NULL && !s.port->ready(s.port->ctx))) {
 		s.pcm_mic = false;
 		unlock();
 		return;
@@ -3503,8 +3518,8 @@ bool sct_dmr_restart_due(uint32_t now_ms)
 {
 	lock();
 	// An open PCM stream carries P25, NXDN or YSF voice: its restarts skip the back-off's longer waits. Never during
-	// its transmission (pcm_tx): the codec's state is unknown during the boot
-	bool due = s.port != NULL && s.tx == TX_IDLE && !s.pcm_tx &&
+	// a transmission (tx, pcm_tx or rec) or while the vocoder task runs its unlocked callback (pcm_busy)
+	bool due = s.port != NULL && s.tx == TX_IDLE && !s.pcm_tx && !s.rec && !s.pcm_busy &&
 		   (s.pcm ? sct_health_due_soon(&s.health, now_ms) : sct_health_due(&s.health, now_ms));
 	unlock();
 	return due;
