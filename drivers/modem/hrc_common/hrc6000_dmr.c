@@ -570,11 +570,20 @@ static bool tap_none(const hrc6000_dmr_t *e)
 	return hrc_voice_at_ticks(e->dev) || hrc_chip(e->dev)->tap_addr[0] == 0u;
 }
 
-// The LC looked for afresh: a new look, or a call cut by a restart
-static void tap_look(hrc6000_dmr_t *e)
+// No fragment or pending HR_C6000 tap result carries over to a new call or another slot.
+static void tap_reset(hrc6000_dmr_t *e)
 {
 	dmr_emb_rx_forget(&e->tr_emb);
 	e->tap_seen = false;
+	e->tap_ts = 0;
+	if (!tap_none(e))
+		e->tr_emb_ok = false;
+}
+
+// The LC looked for afresh: a new look, or a call cut by a restart
+static void tap_look(hrc6000_dmr_t *e)
+{
+	tap_reset(e);
 	e->tap_two = false;
 	e->p2_tap_ok = tap_none(e);
 	e->header_ts = 0;
@@ -1564,7 +1573,7 @@ static dmr_emb_result_t tr_emb_put(hrc6000_dmr_t *e, const uint8_t frag[4], uint
 	return r;
 }
 
-// A chip that plays the voice itself (no tick reads, the HR_C6000): while a look is open, each voice burst's EMB field
+// A chip that plays the voice itself (no tick reads, the HR_C6000): while looking or checking a header slot, EMB
 // from the receive tap. The chip never puts an embedded LC whose checksum failed in page 2, nor flags its CRC, and
 // after a scan step page 2 kept the last call's LC through a whole call (modem-hrc6000.md 5.2). So page 2 unchanged
 // counts only once the tap put the capture's LC together, and another good LC the tap gives twice running is the
@@ -1622,7 +1631,8 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 	}
 	e->tap_cc = code;
 	dmr_emb_result_t r = tr_emb_put(e, frag, lcss);
-	if (r == DMR_EMB_LC && !e->cap_pending && memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
+	if (e->tap_ts == 0 && r == DMR_EMB_LC && !e->cap_pending &&
+	    memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
 		e->p2_tap_ok = true;
 		e->p2_count_ok = true;	// a bad checksum before it said nothing about the talker
 	}
@@ -1631,12 +1641,11 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 		e->tr_emb_bad = true;
 		e->tr_emb_tick = e->tick;
 	} else if (r == DMR_EMB_LC && dmr_lc_is_voice(e->tr_emb_lc)) {
-		if (e->tap_seen && !e->tap_two && memcmp(e->tr_emb_lc, e->tap_lc, sizeof(e->tap_lc)) == 0) {
-			e->tr_emb_ok = true;
-			e->tr_emb_bad = false;
-			e->tr_emb_tick = e->tick;
-			e->st.tr_emb_lcs++;
-		}
+		// A single good LC can contradict page 2. Only a repeat can name the caller on its own.
+		e->tr_emb_tick = e->tick;
+		e->tr_emb_bad = false;
+		e->tr_emb_ok = e->tap_seen && !e->tap_two && memcmp(e->tr_emb_lc, e->tap_lc, sizeof(e->tap_lc)) == 0;
+		e->st.tr_emb_lcs += e->tr_emb_ok;
 		memcpy(e->tap_lc, e->tr_emb_lc, sizeof(e->tap_lc));
 		e->tap_seen = true;
 	}
@@ -1793,11 +1802,22 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		bool unnamed = e->look_ts != 0 && voice_lately(e, (uint8_t)(tick & 1u)) &&
 			       ((ts != 1 && ts != 2) || ((e->look_ts & ts) != 0 && !slot_lc_open(e, 2 - ts)));
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
-		// The receive tap gives the slot's own embedded LC first (the HR_C5000's tick reads, emb_tap_read on the
-		// HR_C6000); page 2 below serves a superframe whose tap LC was lost
-		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) {
+		// The HR_C6000 can report a good header but lose bits in both that read and the assembled LC.
+		// Keep reading B-E on the header's slot. Stop if the tap could belong to another call.
+		if (e->tap_ts != 0 && (looking || two || ts != e->tap_ts || e->slot_lc_moved ||
+				       !slot_lc_open(e, ts - 1))) {
+			tap_reset(e);
+		}
+		if ((looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) ||
+		    (e->tap_ts != 0 && s->voice_index >= 1 && s->voice_index <= 4)) {
 			emb_tap_read(e, s->voice_index);
 		}
+		bool fresh = e->tap_ts != 0 && s->voice_index == 5 && e->tap_seen && !e->tap_two && !e->tr_emb_bad &&
+			     (uint32_t)(e->tick - e->tr_emb_tick) <= 2u;
+		// Agreement with the current caller is a check, not another start. A damaged header
+		// may never have named a call in the stack, even if its first nine bytes were right.
+		if (fresh && ts == e->header_ts && memcmp(e->tap_lc, e->slot_lc[ts - 1].lc, 9) == 0)
+			e->tr_emb_ok = false;
 		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
 		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike. On the HR_C6000
 		// only once its tap showed the capture's LC (emb_tap_read)
@@ -1826,6 +1846,10 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			bool named = !two && (ts == 1 || ts == 2) && ts == e->header_ts && !e->slot_lc_moved &&
 				     slot_lc_open(e, ts - 1);
 			bool changed = lc_read(e, b->lc, named ? e->slot_lc[ts - 1].lc : NULL);
+			if (fresh && dmr_lc_is_voice(b->lc) && memcmp(e->tap_lc, b->lc, 9) != 0) {
+				changed = false;
+				counted = false;
+			}
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
 			b->lc_valid = s->crc_ok && (changed || counted) && mine;
 			e->st.lc_other_slot += s->crc_ok && (changed || counted) && !mine;
@@ -1878,7 +1902,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			e->slot_lc[ts - 1].seen_tick = e->tick;
 		}
 	} else if (s->kind == DMR_BURST_VOICE_LC_HEADER || s->kind == DMR_BURST_TERMINATOR_LC) {
-		dmr_emb_rx_forget(&e->tr_emb);	// the superframes before it are another call's
+		tap_reset(e);
 		memcpy(b->lc, b->payload, sizeof(b->lc));
 		b->lc_valid = s->crc_ok;
 		if (s->crc_ok) {	// this call's LC from its own header: the embedded one may now equal it
@@ -1886,6 +1910,8 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				lc_note(e, 'H', memcmp(b->lc, e->stale_lc, sizeof(b->lc)) != 0 ? 'n' : 's', lc_src(b->lc));
 			}
 			memcpy(e->stale_lc, b->lc, sizeof(e->stale_lc));
+			if (s->kind == DMR_BURST_VOICE_LC_HEADER && !tap_none(e) && (b->ts == 1 || b->ts == 2))
+				e->tap_ts = b->ts;
 			e->header_ts = s->kind == DMR_BURST_VOICE_LC_HEADER && header_intact(b) ? b->ts : 0;
 			e->cap_pending = false;
 			e->voice_since_start = STALE_LC_VOICE + 1u;

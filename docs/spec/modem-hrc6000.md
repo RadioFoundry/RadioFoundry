@@ -405,6 +405,14 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   stack can repair a damaged header, so its raw bytes alone cannot establish the original LC.
   This lets a talkgroup resume without a second header. It also lets an intervening normal LC cancel a pending
   emergency indication. A late-entry capture, a failed read or a terminator cannot establish the original LC.
+- **Check the assembled voice LC against bursts B-E** (HR_C6000, issue 2441). The chip can flag a header as good
+  even when the copy read back fails the full LC check. The group or caller can also be wrong in the assembled LC.
+  On the header's open, numbered slot, keep reading both tap areas at B-E. Stop at a new look, a header or a
+  terminator, or when the slot changes, closes or another call is live on the other slot.
+  At F, one good, unambiguous voice LC from the preceding B-E can rule out a conflicting voice LC on page 2.
+  Two matching tap LCs can name the call even if the header could not be decoded. A match with an already
+  established caller need not start another call. A failed checksum still goes to the stack flagged. If the tap
+  misses the LC, the usual page 2 checks apply.
 - **Burst E's tap field can lose bits** (HR_C6000, bench). In some superframes of a call whose other fragments read
   right every time, E's last embedded bits came with bits cleared, at the same delay after the tick as every other
   read. E holds only the LC's Hamming parity (ETSI TS 102 361-1 B.2.1: the matrix is sent by column, E has columns
