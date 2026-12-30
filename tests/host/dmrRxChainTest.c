@@ -969,6 +969,7 @@ static struct {
 	bool search;				// restarted: no slot interrupt until a burst with a sync comes
 	unsigned sent;				// our bursts on air
 	int sent_ts;				// ... their slot, -1 once they were in both
+	bool no_poll;				// the call stack is busy: events wait in its queue
 } air;
 
 // The HR_C5000: no voice reports, 0x52 holds a burst's TC from its report's time on (at the tick, still the one before),
@@ -1067,7 +1068,9 @@ static void repeater_slots(unsigned n, bool up)
 				air.slot++;
 				t_us = tick + 5000;
 				board_task();
-				dmr_call_poll(t_us / 1000u);
+				if (!air.no_poll) {
+					dmr_call_poll(t_us / 1000u);
+				}
 				continue;
 			}
 			first = true;
@@ -1135,7 +1138,9 @@ static void repeater_slots(unsigned n, bool up)
 		}
 		t_us = tick + 5000;
 		board_task();
-		dmr_call_poll(t_us / 1000u);
+		if (!air.no_poll) {
+			dmr_call_poll(t_us / 1000u);
+		}
 	}
 }
 
@@ -1218,6 +1223,69 @@ static void test_over_other_busy(void)
 	dev.chip = c6000;
 }
 
+// A repeater channel left during a call on slot 2 for one with another talker, digital monitor on: joined at each point of
+// the superframe, with up to three bursts still queued, and the old call's LC reported just after the receiver's restart, before
+// or after the first two slots
+static unsigned change_at;
+static int change_ts;
+static air_burst_t channel_change(int ts, unsigned frame)
+{
+	if (frame < change_at) {
+		return ts == 2 ? (air_burst_t){ DMR_BURST_VOICE, frame, call_lc } : (air_burst_t){ .kind = DMR_BURST_IDLE };
+	}
+	return call_on(ts, change_ts, frame + 1);
+}
+
+static void test_channel_change(void)
+{
+	for (unsigned i = 0; i < 3 * 3 * 4 * 6; i++) {
+		bool direct = i % 3 == 2;	// to a direct channel, a call with BS sync
+		change_ts = direct ? 1 : (int)(i % 3) + 1;
+		change_at = 40 + i / 36;
+		repeater_channel(2, true);
+		air.burst = channel_change;
+		unsigned queued = i / 9 % 4;
+		repeater_slots(2 * change_at - 2 * queued, true);
+		air.no_poll = true;
+		repeater_slots(2 * queued, true);
+		air.no_poll = false;
+		m_rx_restart();
+		dmr_call_moved();
+		dmr_call_config_t cfg;
+		dmr_call_config_default(&cfg);
+		cfg.own_id = 1234;
+		cfg.cc = 2;
+		cfg.ts = 1;
+		cfg.rmo = !direct;
+		cfg.listen.both_ts = true;
+		cfg.talk_target.id = 9;
+		dmr_call_configure(&cfg);
+		air.one_slot = direct;
+		unsigned late = i / 3 % 3;
+		sk.frames = sk.begins = 0;
+		if (late == 2) {
+			memset(rd[2], 0xFF, 12);
+			repeater_slots(2, true);
+		}
+		if (late != 0) {
+			memcpy(rd[2], call_lc, 9);
+			rd[4][0x82] = 0x10;
+			hrc6000_dmr_isr_sys(&eng);
+			rd[4][0x82] = 0;
+		}
+		repeater_slots(100, true);
+		air.one_slot = false;
+		uint32_t src = dmr_call_view()->caller.src;
+		if (sk.begins != 1 || sk.frames < 60 || src != 0x112233) {
+			printf("FAIL channel change at %u, %u queued, old LC %u, to %s%d: %u frames, %u calls, from %06X\n", change_at,
+			       queued, late, direct ? "direct " : "TS", change_ts, sk.frames, sk.begins, (unsigned)src);
+			failures++;
+		}
+		dmr_call_stop();
+		hrc6000_dmr_halt(&eng);
+	}
+}
+
 static unsigned joined_at;
 static air_burst_t call_joined_1(int ts, unsigned frame) { return call_on(ts, 1, frame + joined_at); }
 static air_burst_t call_joined_2(int ts, unsigned frame) { return call_on(ts, 2, frame + joined_at); }
@@ -1271,6 +1339,7 @@ int main(void)
 	test_short_lc();
 	test_long_over();
 	test_over_other_busy();
+	test_channel_change();
 	test_join_before_slot_number();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);

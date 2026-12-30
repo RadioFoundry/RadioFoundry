@@ -265,7 +265,7 @@ void sim_slot(void)
 		? (int8_t)(1 + (sim.slot & 1)) : 0;
 
 	dmr_event_t tick = { .kind = DMR_EV_SLOT_TICK, .ts = ts, .arg = sim.slot };
-	if (ts != 0) {
+	if (ts != 0 && !sim.at_unread) {
 		tick.flags = (uint8_t)(DMR_TICK_AT_KNOWN | ((sim.at_busy >> (ts - 1)) & 1u ? DMR_TICK_AT_BUSY : 0u));
 	}
 	if (sim.cb && !(sim.rx_ticks_only && sim.tx_active))
