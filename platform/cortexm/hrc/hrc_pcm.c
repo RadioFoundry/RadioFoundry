@@ -30,7 +30,6 @@
 
 #if CONFIG_DMR	// the whole file: DMR only
 #include <string.h>
-#include <math.h>
 #include "hrc_port.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
@@ -297,9 +296,18 @@ void hrc_pcm_fm_chip(hrc_t *chip)
 	fm_chip = chip;
 }
 
+// 4096 x 10^(db/20), a dB at a time in Q28 so the steps' rounding stays far under the Q12 result's: no libm (powf
+// costs several KB of flash, docs/spec/gotchas.md 13.12). 73533/65536 is +1 dB, 58409/65536 is -1 dB
 void hrc_pcm_fifo_gain_db(int8_t db)
 {
-	fifo_gain_q12 = (int32_t)(4096.0f * powf(10.0f, (float)db / 20.0f) + 0.5f);
+	uint64_t g = 1ull << 28;
+	for (int i = 0; i < db; i++) {
+		g = (g * 73533u + 32768u) >> 16;
+	}
+	for (int i = 0; i > db; i--) {
+		g = (g * 58409u + 32768u) >> 16;
+	}
+	fifo_gain_q12 = (int32_t)((g + (1u << 15)) >> 16);
 }
 
 static void fifo_off(void)
