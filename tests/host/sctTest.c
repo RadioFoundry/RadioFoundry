@@ -5446,13 +5446,14 @@ static void test_dmr_codec_route(void)
 	sct_dmr_init(&port_cstart);
 	CHECK(m->start(&cfg, on_event, NULL));
 	nsent = 0;
-	sct_dmr_codec_route(NULL, on, 2);
+	sct_dmr_codec_route(on, 2);
 	CHECK(nsent == 2 && is_codec(0, &on[0]) && is_codec(1, &on[1]));
 	nsent = 0;
 	sct_dmr_restarted(true, 3000);
 	CHECK(codec_count(&on[0]) == 1 && codec_count(&on[1]) == 1 && is_codec(nsent - 1, &on[1]));	// after codec_start's
 	nsent = 0;
-	sct_dmr_codec_route(off, NULL, 2);
+	sct_dmr_codec_route(off, 2);
+	sct_dmr_codec_route(NULL, 0);
 	CHECK(nsent == 2 && is_codec(0, &off[0]) && is_codec(1, &off[1]));
 	nsent = 0;
 	sct_dmr_restarted(true, 6000);

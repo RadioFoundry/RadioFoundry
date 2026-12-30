@@ -315,9 +315,9 @@ void sct_dmr_field_cancel(void);
 // returns the chip to WORK_MODE 0. False: the engine runs, or the bus refused a packet
 bool sct_dmr_raw_rx(bool on, uint8_t ready);
 // Codec writes that move the chip's audio to other pins of the codec than the voice set-up's, for as long as the board
-// wants it (crossband repeat between FM and DMR, modem-sct.md 7.7): sent now, and again after each start. The last
-// ones' undo is a call with it; w NULL: only that nothing is sent again. w stays the caller's, and unchanged meanwhile
-void sct_dmr_codec_route(const sct_codec_write_t *undo, const sct_codec_write_t *w, uint8_t n);
+// wants it (crossband repeat between FM and DMR, modem-sct.md 7.7): sent now, and again after each start. Their
+// undo is a call with it; w NULL: from now on nothing is sent again. w stays the caller's, and unchanged meanwhile
+void sct_dmr_codec_route(const sct_codec_write_t *w, uint8_t n);
 // The vocoder plays the MCU's frames (hal_dmr_modem play_begin): its loop-back takes the chip's receiver, so the
 // symbol ring gets nothing meanwhile
 bool sct_dmr_playing(void);

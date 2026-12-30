@@ -432,11 +432,16 @@ Measured on an AT-D578UVIII PLUS, a test build with the same settings, at 1 W be
 - The receiver's audio is on IN2R: noise at 6600 of 32767 rms, 2 with either register alone.
 - FM to DMR: 126 voice bursts of speech on the air, all 378 frames readable, no bit wrong, clear by ear.
 - DMR to FM: LOR sets the deviation dB for dB: DTMF frames give 80 Hz rms at 4 dB, 157 at 10, 386 at 18, 1373 at 29. LOL, the
-  left line output, changes nothing at 8 or 29 dB. Speech at 27 dB: 0.9 kHz rms, 4.6 kHz peak. The code uses 25 dB, and 19 dB for a
-  12.5 kHz channel (calculated). LOR also moves the carrier, by 0.3 kHz at 27 dB: its idle level is DC on the entry.
+  left line output, changes nothing at 8 or 29 dB. Speech at 27 dB: 0.9 kHz rms, 4.6 kHz peak. LOR at 29 dB (23 dB for a 12.5 kHz channel,
+  calculated) with the processing below.
+- LOR also moves the carrier, by 0.3 kHz at 27 dB: its idle level is DC on the entry.
 
-Open: no limiter, so a loud talker over-deviates (a full-scale tone gave 3.7 kHz rms at 24 dB); no pre-emphasis; a CTCSS or
-DCS on this entry; a radio with QA4818N chips, where both refuse; the code itself on the air.
+The decoded voice as it comes is dull on an FM radio, and a quiet talker's is weak. So the right DAC runs processing block PRB_P18
+(0/60) instead of PRB_P17: its first-order filter gives the 750 us pre-emphasis (page 46), the digital volume lifts
+everything by 18 dB (0/66), and the compressor takes that back above -24 dBFS (0/68 = 0x3F, 0/69 = 0, 0/70 = 0xA4). The same speech, sent with and without at the same peak
+deviation (5 kHz): quiet parts 5 to 7 dB louder, loud ones 2 dB, and better by ear. The coefficients take only with the DACs off.
+
+Open: a CTCSS or DCS on this entry; a radio with QA4818N chips, where both refuse; DCS and tones of an FM talker into the encoder.
 
 For the repeater and the relays between DMR channels: open: more than 1 W, weak and distant talkers, a radio with QA4818N chips (their run state and outputs are other
 registers: the role refuses there, and the channel is an ordinary one), calls longer than 60 s.

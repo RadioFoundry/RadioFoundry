@@ -3506,12 +3506,10 @@ static bool raw_rx_begin(void)
 	return ok;
 }
 
-void sct_dmr_codec_route(const sct_codec_write_t *undo, const sct_codec_write_t *w, uint8_t n)
+void sct_dmr_codec_route(const sct_codec_write_t *w, uint8_t n)
 {
 	lock();
 	if (s.port != NULL) {
-		if (undo != NULL)
-			route_send(undo, n);
 		if (w != NULL)
 			route_send(w, n);
 		s.route = w;
