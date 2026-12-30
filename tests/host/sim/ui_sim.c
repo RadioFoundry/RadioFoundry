@@ -63,6 +63,8 @@
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
 //   offband:on|off      the receive frequency is outside the radio's bands (view.rx_off_band); PTT is refused
+//   dmrts:1|2           the DMR stack keys this timeslot (view.dmr.ts) while the channel keeps its own: a contact's
+//                       timeslot override
 //   tscc                a trunked site's control channel is on the frequency (dmr_call_view_t.tscc): PTT on a
 //                       DMR channel is refused with TXDENY_TRUNKED_SITE, until the next reset
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
@@ -3722,6 +3724,12 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "offband") == 0 && arg != NULL) {	// a channel outside the radio's bands
 		view.rx_off_band = strcmp(arg, "on") == 0;
+		changed();
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "dmrts") == 0 && arg != NULL && (arg[0] == '1' || arg[0] == '2')) {	// a contact's TS override
+		view.dmr.ts = (uint8_t)(arg[0] - '0');
 		changed();
 		advance(200);
 		return true;

@@ -109,7 +109,7 @@ static const char *dmr_why(const radio_view_t *rv, char *buf, size_t len)
 }
 
 // Its frequency, color code and slot, as PTT would key them (a timeslot chosen for now or a contact's override
-// included): "439.500 CC1 TS2"
+// included): "439.500 CC1 TS2". Trunked, the frequency is the channel's (the control channel), not a grant's
 static void sb_dmr_channel(sbuf_t *b, const radio_view_t *rv)
 {
 	sb_freq(b, rv->ch.tx_hz);

@@ -1447,6 +1447,8 @@ static const flow_t flows[] = {
 	  "shows=This_channel_is_RX hides=DMR_444.500", 0, false },
 	{ "A DMR alone: a scan holds the position", "up up ok 6 8 8", "scankey wait:500",
 	  "screen=aprs shows=Waits_for_the_scan", 1, false },
+	{ "A DMR alone: the slot PTT keys (a contact's override)", "up up dmrts:2 ok 6 8 8", "", "shows=CC1_TS2",
+	  0, false },
 	{ "A both: the APRS frequency and the channel", "up up ok 6 8 8 8", "",
 	  "aprs_via=2 shows=144.390 shows=DMR_444.500", 0, false },
 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
