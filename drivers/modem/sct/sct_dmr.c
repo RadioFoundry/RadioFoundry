@@ -142,7 +142,6 @@ static struct {
 	uint8_t cc_cr;		// the board's last carrier reading as cc_read sees it: 0 none, 1 there, 2 none since our transmission
 	uint32_t cc_gone;	// ... when it went (cc_gap)
 	uint32_t cc_read_ms;	// the last color code read counted (cc_read)
-	uint8_t cc_read_n;	// 0: none since cc_reads_clear
 	uint8_t cc_own_reads;
 	uint8_t cc_other_val;
 	uint8_t cc_other_run;
@@ -1171,10 +1170,9 @@ static void cc_read(uint8_t cc)
 	if (s.cfg.cc < 0)
 		return;
 	// DMR_CC and DMR_SLOT_TYPE can both come for one burst: its first read counts
-	if (s.cc_read_n != 0 && (int32_t)(s.now - s.cc_read_ms) < SCT_DMR_CC_BURST_MS)
+	if ((int32_t)(s.now - s.cc_read_ms) < SCT_DMR_CC_BURST_MS)
 		return;
 	s.cc_read_ms = s.now;
-	s.cc_read_n = 1;
 	if (cc != (uint8_t)(s.cfg.cc & 0x0F)) {
 		// one read alone may be a misread as a signal comes up
 		s.cc_other_run = cc == s.cc_other_val && s.cc_other_run != 0 ? 2 : 1;
@@ -1204,7 +1202,7 @@ static void cc_reads_clear(void)
 	s.cc_gap = false;
 	s.cc_own_reads = 0;
 	s.cc_other_run = 0;
-	s.cc_read_n = 0;
+	s.cc_read_ms = s.now - SCT_DMR_CC_BURST_MS;	// the next read counts
 }
 
 static void rx_voice_clear(void)
