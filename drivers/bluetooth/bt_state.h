@@ -111,15 +111,12 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 	return u;
 }
 
-// What the data link may do. A payload in the Low Energy serial tunnel is its named device's. One in the classic tunnel
-// names no device, so nothing while a classic device allowed nothing is linked, as it may be that one's; else the named
-// device's, else that of a linked device that carries data, else that of the one classic device of no known kind (a
-// paired device the module linked again by itself names only a profile)
-static inline uint8_t bt_data_uses(const bt_t *b)
+// What the classic tunnel's sender may do, the speaker mic's too (its lines come only there). The tunnel names no device,
+// so nothing while a classic device allowed nothing is linked, as it may be that one's; else a linked speaker mic's or
+// the named device's, else that of a linked device that carries data, else that of the one classic device of no known
+// kind (a paired device the module linked again by itself names only a profile)
+static inline uint8_t bt_classic_uses(const bt_t *b)
 {
-	if (b->data_le && !bt_addr_zero(b->data_addr)) {
-		return b->data_uses;
-	}
 	if (b->off_n != 0u) {
 		return 0;
 	}
@@ -130,6 +127,11 @@ static inline uint8_t bt_data_uses(const bt_t *b)
 		}
 	}
 	if (!bt_addr_zero(b->data_addr)) {
+		for (uint8_t i = 0; i < b->links; i++) {
+			if (b->linked[i].kind == HAL_BT_KIND_MIC) {
+				return b->linked[i].uses;	// a speaker mic's tunnel is classic: not the Low Energy host's
+			}
+		}
 		return b->data_uses;
 	}
 	uint8_t u = 0, other = 0, others = 0;
@@ -145,6 +147,12 @@ static inline uint8_t bt_data_uses(const bt_t *b)
 		}
 	}
 	return data ? u : (others == 1u ? other : 0u);
+}
+
+// What the data link's last payload may do: one in the Low Energy serial tunnel is its named device's
+static inline uint8_t bt_data_uses(const bt_t *b)
+{
+	return b->data_le && !bt_addr_zero(b->data_addr) ? b->data_uses : bt_classic_uses(b);
 }
 
 // What the hands-free button's device may do. Its line names no device, so it counts only with one device linked that
@@ -201,13 +209,13 @@ static inline bool bt_ptt(const bt_t *b)
 {
 	return (b->fob_ptt && (bt_uses_of(b, true) & HAL_BT_USE_PTT) != 0u) ||
 	       (b->hf_ptt && (bt_hf_uses(b) & HAL_BT_USE_PTT) != 0u) ||
-	       (b->mic_ptt && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u);
+	       (b->mic_ptt && (bt_classic_uses(b) & HAL_BT_USE_PTT) != 0u);
 }
 
 // The speaker mic's Monitor key, from a data link allowed its keys
 static inline bool bt_monitor(const bt_t *b)
 {
-	return b->monitor && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u;
+	return b->monitor && (bt_classic_uses(b) & HAL_BT_USE_PTT) != 0u;
 }
 
 // What the linked device addr may do. False when it isn't linked
@@ -421,6 +429,7 @@ static inline void bt_mic_left(bt_t *b, bool gone_mic)
 	if (gone_mic || !classic) {
 		b->data_kind = HAL_BT_KIND_OTHER;
 	}
+	b->mic_open = false;	// the device that kept it may be the one gone: no other gets the mic's opening
 }
 
 // Whether a payload (b->line, n bytes) is a speaker mic's own: its PTT or key line, or a BT01's key event
@@ -442,12 +451,12 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	if (mic && b->data_kind == HAL_BT_KIND_MIC && bt_mic_speaks(b, n)) {
 		bt_mic_is(b);	// it opened its link beside another device, which may have left since
 	}
-	if (mic && b->line[0] != '+' && b->mic_bin != NULL && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u) {
+	if (mic && b->line[0] != '+' && b->mic_bin != NULL && (bt_classic_uses(b) & HAL_BT_USE_PTT) != 0u) {
 		b->mic_bin((const uint8_t *)b->line, n, b->n);
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {
 		b->data_kind = HAL_BT_KIND_MIC;	// a speaker mic opens its link with id 1 and its text
-		b->mic_open = (bt_data_uses(b) & HAL_BT_USE_PTT) == 0u;
+		b->mic_open = (bt_classic_uses(b) & HAL_BT_USE_PTT) == 0u;
 		bt_mic_is(b);
 		return;
 	}

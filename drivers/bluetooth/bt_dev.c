@@ -467,7 +467,7 @@ uint8_t bt_dev_poll(uint32_t now)
 	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) ? BT_KEY_PTT : 0u) |
 		       (bt_monitor(&bt) ? BT_KEY_MONITOR : 0u);
 #if BT_SPKMIC
-	bool mic = on && bt_linked(&bt) && (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u;
+	bool mic = on && bt_linked(&bt) && (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u;
 	if (mic && bt.mic_open) {
 		static const uint8_t open = BT_SPKMIC_ID_OPEN;
 		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
@@ -557,7 +557,7 @@ static void hal_mic_zone(uint8_t index, const char *name, uint8_t size)
 
 uint8_t bt_dev_mic_key(void)
 {
-	return (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_spkmic_key() : 0u;
+	return (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_spkmic_key() : 0u;
 }
 #endif
 
@@ -565,7 +565,7 @@ int8_t bt_dev_detents(void)
 {
 	lock();
 	int8_t d = bt_detents(&bt);
-	bool keys = (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u;
+	bool keys = (bt_classic_uses(&bt) & HAL_BT_USE_PTT) != 0u;
 	unlock();
 	return bt_session_on(&ses) && keys ? d : 0;
 }

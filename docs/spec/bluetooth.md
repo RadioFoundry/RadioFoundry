@@ -258,7 +258,9 @@ late.
 not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The number in a
 tunnel's header is not known to tell two peers apart, so an allowed microphone is blocked too until the other device
 leaves. The PTT button's own line still counts. A microphone that opened its link beside another device gets its kind once
-it is the only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it.
+it is the only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it. A payload in the Low Energy serial tunnel is
+the named host's, and one in the classic tunnel never is while a speaker microphone is linked: the microphone's PTT,
+keys and session follow the classic tunnel's rights alone, whatever the host writes.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
 complete.
@@ -324,7 +326,7 @@ link ends. While the data link is not allowed **PTT and keys** (section 3.1), as
 linked (section 6), the session waits: PTT and the key are let go, payloads are dropped, so they can't change the zone,
 channel or brightness, and nothing is sent. The opening is the exception: whether the
 microphone repeats it isn't known, so one that comes before the right is kept and answered once the right is given,
-unless its link ended. Only the first 6 payload bytes are read; longer frames
+unless a classic link ended since (the one left may not be the microphone). Only the first 6 payload bytes are read; longer frames
 (up to 157 bytes) are counted past. RAM: 16 B for the session, 10 B more for a cable's frame assembler.
 
 Over Bluetooth the BT01 also sends text payloads, `+PTT=P`, `+PTT=R` and `+KEY=`, which the parser reads as for any

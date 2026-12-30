@@ -563,6 +563,15 @@ const ui_scr_def_t ui_bt_device_screen = {
 // Pushed by ui_bt_tick while core/bt waits for the answer
 // A device that can carry the Computer link is offered it here, so one answer does it all. It comes second: the cursor
 // starts on Pair, so a habitual OK never gives a stranger the host link
+static uint8_t ask_addr[6];	// the device the screen asks about: its rows are that one's
+
+// Whether the question is still about the device the screen opened for
+static bool ask_same(void)
+{
+	hal_bt_peer_t p;
+	return bt_pair_request(&p) && memcmp(p.addr, ask_addr, sizeof ask_addr) == 0;
+}
+
 static bool ask_host(void)
 {
 #if CONFIG_BT_HOSTLINK
@@ -613,6 +622,10 @@ static const char *ask_body(void)
 static void ask_select(uint16_t i, bool hold)
 {
 	(void)hold;
+	if (!ask_same()) {
+		ui_pop();	// another device's question now: the next tick asks it
+		return;
+	}
 	const uint8_t how = ask_how(i);
 	bool ok = bt_pair_answer(how);
 	ui_pop();
@@ -639,11 +652,13 @@ bool ui_bt_tick(void)
 {
 	bool asking = bt_pair_request(NULL);
 	uint8_t scr = ui_frame()->scr;
-	if (scr == SCR_BT_ASK && !asking) {
+	if (scr == SCR_BT_ASK && !ask_same()) {
 		ui_pop();
 		return true;
 	}
-	if (asking && scr != SCR_BT_ASK && scr != SCR_EMERGENCY && scr != SCR_INCOMING_CALL) {
+	hal_bt_peer_t p;
+	if (asking && scr != SCR_BT_ASK && scr != SCR_EMERGENCY && scr != SCR_INCOMING_CALL && bt_pair_request(&p)) {
+		memcpy(ask_addr, p.addr, sizeof ask_addr);
 		ui_push(SCR_BT_ASK, 0);
 		return true;
 	}

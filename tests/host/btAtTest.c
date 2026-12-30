@@ -862,8 +862,27 @@ static void test_tunnel_owner(void)
 	// ... but a payload in the Low Energy serial tunnel is the named host's: its Computer link goes on
 	feed(&b, "+DATA:00,2\r\nhi");
 	CHECK(b.data_le && (bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
+	// ... and the classic device's press stays its own: the host's PTT doesn't key it
+	CHECK(!bt_ptt(&b) && !bt_monitor(&b));
 	tunnel(&b, "x");
 	CHECK(!b.data_le && bt_data_uses(&b) == 0);
+	// A mic allowed its PTT keeps it while a Low Energy host without PTT writes
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_HOST);
+	tunnel(&b, "+PTT=P\r\n");
+	feed(&b, "+DATA:00,2\r\nhi");
+	CHECK(b.data_le && bt_ptt(&b) && (bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0);
+	// A kept mic opening goes with any classic device that leaves: the one left may not be the mic
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.mic_open);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n");
+	CHECK(!b.mic_open);
 }
 
 static void test_errors(void)

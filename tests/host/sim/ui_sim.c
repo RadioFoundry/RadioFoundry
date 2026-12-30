@@ -2533,7 +2533,7 @@ static const ui_gps_sat_t sim_sats[] = {
 // The Bluetooth service (core/bt/bt.h) as the UI sees it. "bt:none" (the default): no module; "bt:off": a module, the
 // setting off; "bt:serial": a serial bridge (hal_bt_t.serial_only); "bt:on": a module that is set up, a headset linked and a PTT button paired; a search finds a car kit,
 // a phone and a device without a name. Connect links and pairs, Forget unpairs. "bt:ask": as on, and a device the
-// user didn't pair has linked: the question waits. "bt:empty": as on, but the first search finds nothing
+// user didn't pair has linked: the question waits. "bt:empty": as on, but the first search finds nothing. "bt:ask-next": the question is now about another device
 #include "bt/bt.h"
 #define SIM_BT_MAX	8u
 static struct {
@@ -4543,6 +4543,10 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_BT
+	if (strcmp(t, "bt") == 0 && arg != NULL && strcmp(arg, "ask-next") == 0) {	// the question moves to a headset
+		sim_bt.linked[sim_bt.n_linked - 1u] = sim_bt_peer(10, HAL_BT_KIND_HEADSET, "Headset 2");
+		return true;
+	}
 	if (strcmp(t, "bt") == 0 && arg != NULL) {	// bt:none, bt:off, bt:on, bt:ask, bt:serial, bt:empty (above bt_present)
 		sim_bt_reset(arg);
 		ui_svc_setting_set(UI_SET_BLUETOOTH, strcmp(arg, "on") == 0 || strcmp(arg, "ask") == 0 ||

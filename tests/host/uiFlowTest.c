@@ -1211,6 +1211,8 @@ static const flow_t flows[] = {
 	{ "S Bluetooth question: the last row refuses", "bt:ask-unnamed wait:1500", "down down",
 	  "screen=bluetooth-ask focus=Don't_pair", 2, false },
 	{ "S Bluetooth question: Computer link", "bt:ask-unnamed wait:1500", "down ok", "toast=Paired screen=home", 2, false },
+	{ "S Bluetooth question moved on: OK answers nothing", "bt:ask-unnamed wait:1500", "down bt:ask-next ok wait:1500",
+	  "screen=bluetooth-ask shows=Headset_2", 2, false },
 #endif
 	{ "S Bluetooth question: Back refuses", "bt:ask wait:1500", "back wait:1500", "screen=home", 1, false },
 	{ "S Bluetooth serial bridge: connect from the peer", "bt:serial ok 7 6 up up ok", "down ok",
