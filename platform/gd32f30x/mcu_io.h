@@ -241,4 +241,8 @@ static inline __attribute__((always_inline)) void mcu_delay_ns(uint32_t ns)
 	dwt_delay_ns(ns);
 }
 
+// "Switched off", kept across a supply cut: not here, the backup registers don't outlive one
+static inline bool mcu_off_kept(void) { return false; }
+static inline void mcu_off_keep(bool off) { (void)off; }
+
 #endif

@@ -26,4 +26,7 @@ void mcu_adc_init(void);
 uint16_t mcu_adc_read(uint8_t ch);
 void NVIC_SystemReset(void);
 
+bool mcu_off_kept(void);
+void mcu_off_keep(bool off);
+
 #endif

@@ -65,6 +65,7 @@ static void latch(bool on)
 		mcu_pin_write(PIN_POWER_LATCH, true);
 		return;
 	}
+	mcu_off_keep(true);	// a start that finds this comes back here (d578uv_off_check)
 	vTaskSuspendAll();
 	board_rf_safe();
 	mcu_pin_write(PIN_SPK_MUTE, true);
@@ -91,6 +92,19 @@ static void latch(bool on)
 			NVIC_SystemReset();
 		}
 	}
+}
+
+// Before the rail: a radio that was switched off when its supply went stays in the standby as the supply returns, and
+// nothing but the MCU ever starts. The standby's wake is a restart software asks for. Without the crash log nothing
+// tells the two apart
+void d578uv_off_check(void)
+{
+#if CONFIG_CRASH_LOG
+	if (mcu_off_kept() && crash_reset()->cause != CRASH_RESET_SOFTWARE) {
+		latch(false);
+	}
+#endif
+	mcu_off_keep(false);
 }
 
 // A volume pot's reading, 0..100 over the pot's range 0x96..0xF60

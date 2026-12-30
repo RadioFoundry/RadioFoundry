@@ -336,6 +336,12 @@ switched rail (PE0) carries the RF chips, the backlight and part of the audio. T
    The shift register's latch line stays high, which keeps its outputs off. The hand microphone's lines keep their
    levels: whether the microphone keeps its supply in the standby isn't known.
 
+The AT32 builds keep "switched off" across a supply cut, in the last data word of the battery powered domain (ERTC_BPR,
+`platform/at32f43x/kept_at32.c`). A start that finds it, unless software asked for that start (the power key's wake),
+goes to the standby before the rail comes up: nothing but the MCU starts. The domain keeps its supply through a cut: on
+one AT-D578UVIII PLUS its clock still had the time after ten minutes without the supply. It needs the domain's clock
+enabled (ERTCEN), which it was on that radio. The GD32 builds start as the supply returns.
+
 The second-stage bootloader (GD32 builds) keeps the baseband's supply off from its first step, because the enable floats
 after a reset. Its own switch-off, with no application to start, turns the rail off and drives the chip selects low. It
 ends when a USB cable is plugged in, not with the power button ([fota.md](fota.md)).

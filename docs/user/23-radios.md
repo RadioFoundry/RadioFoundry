@@ -974,6 +974,9 @@ same as on the GD32F303 radios, and so is RadioFoundry's code for it: keys, func
 [AnyTone AT-D578UV](#anytone-at-d578uv). Only the image differs, and the AT32 processor's larger memory leaves
 room for what the GD32F303 image leaves out:
 
+A radio you switched off stays off when its supply goes and comes back, until you hold the power key. One that was on
+starts again by itself.
+
 - Zone sharing.
 - APRS receive ([Receiving](13-aprs.md#receiving)). The radio decodes the receive audio while you listen on the APRS
   frequency, whether or not the squelch is open.
