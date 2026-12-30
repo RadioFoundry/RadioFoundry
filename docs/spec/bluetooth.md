@@ -297,8 +297,8 @@ tunnel gets the host's rights only as far as every linked device that may send o
 device of no known kind) has them too, so no device borrows another's Computer link. On both paths, named host or not, a
 headset limits PTT and keys the same way, as a microphone found by a search has a headset's class, but not the
 Computer link: a classic host or phone app keeps it beside the user's headset. The tunnel doesn't name its sender, so
-a device that reports a headset's class can use that Computer link through the classic tunnel. Once the host has written in the
-Low Energy tunnel, classic payloads are never its own: the microphone's PTT, keys and session follow the classic
+a device that reports a headset's class can use that Computer link through the classic tunnel. Once the host has
+written in the Low Energy tunnel, classic payloads are never its own: the microphone's PTT, keys and session follow the classic
 devices' rights alone, whatever the host writes.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
