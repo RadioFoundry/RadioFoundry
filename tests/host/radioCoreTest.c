@@ -4631,6 +4631,13 @@ static void test_dmr_picked_contact(void)
 	req(RREQ_DMR_TARGET, radio_dmr_target_arg(4000, false, false));
 	run(20);
 	CHECK(d->target_contact == 0 && d->ts == 1 && strcmp(d->target_name, "Net TS1") == 0);
+	// A call back has no picked contact. The first match overrides the channel's slot.
+	extra[0].timeslot = 2;
+	hear_call(true, 4000, 9995555, 2, 1, true);
+	req(RREQ_DMR_CALL_BACK, 0);
+	run(20);
+	CHECK(d->target_id == 4000 && d->target_contact == 0 && d->ts == 2);
+	net_contacts();
 	// The same choice through the UI service
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	CHECK(ui_svc_talk_to(4000, false, UI_TALK_TEMPORARY, NET2));
@@ -4772,12 +4779,19 @@ static void test_dmr_one_shot_slot(void)
 	req(RREQ_DMR_FOCUS, 4000);
 	CHECK(sent_to(4000, 2) && !d->one_shot);
 	one_shot_over();
-	// Edited between the focus and PTT: the channel's slot
+	// Edited between focus and PTT: the first match, here on the channel's slot
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	run(20);
 	focus_net(NET2);
 	extra[1].id = 4001;
 	CHECK(sent_to(4000, 1) && d->one_shot && d->target_contact == 0);
+	one_shot_over();
+	net_contacts();
+	// The index still names the right ID, but now it is a private contact.
+	focus_net(NET2);
+	extra[1].type = CONTACT_PRIVATE;
+	extra[0].timeslot = 2;
+	CHECK(sent_to(4000, 2) && d->one_shot && d->target_contact == 0);
 	one_shot_over();
 	net_contacts();
 	// The Quick settings slot wins
@@ -15447,6 +15461,7 @@ static void test_t3_reply_window(void)
 
 	const radio_dmr_view_t *d = &sm.view.dmr;
 	CHECK(d->reply_active && d->reply_s > 0 && d->target_id == caller && d->target_private);
+	CHECK(d->target_contact == 0);
 
 	// Back and forth: each reply goes to the caller, the window starting again after it
 	for (int turn = 0; turn < 2; turn++) {

@@ -302,17 +302,8 @@ static bool find_target(uint16_t i, ui_target_t *t)
 	const find_result_t *r = &results[i];
 	switch (r->kind) {
 #if CONFIG_DMR
-	case FR_CONTACT: {
-		contact_t c;
-		if (!codeplug_contact((uint16_t)r->ref, &c))
-			return false;
-		t->id = c.id;
-		t->group = c.type != CONTACT_PRIVATE;
-		t->saved = true;
-		t->contact = (uint16_t)r->ref;
-		strcpy(t->name, c.name);
-		return true;
-	}
+	case FR_CONTACT:
+		return ui_contact_target((uint16_t)r->ref, t);
 #endif
 	case FR_TG:
 		t->id = r->ref;
@@ -332,7 +323,7 @@ static bool find_target(uint16_t i, ui_target_t *t)
 #if CONFIG_DMR
 		// The contact the search found (no scan here: the row is drawn every frame)
 		contact_t c;
-		if (priv_index != 0 && codeplug_contact(priv_index, &c) && c.id == r->ref && c.type == CONTACT_PRIVATE) {
+		if (codeplug_contact_match(priv_index, r->ref, false, &c)) {
 			t->saved = true;
 			strcpy(t->name, c.name);
 		}

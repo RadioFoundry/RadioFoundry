@@ -472,8 +472,10 @@ static const flow_t flows[] = {
 	{ "3 Reply in the VFO stays on the current row", "dlvfo:438800000 dlmode:dmr call:9991234,9,g wait:11000 rxts:2",
 	  "tt up", "focus=Select_contact...", 2, false },
 	{ "3 twin contacts: Contacts rows send their own", "twin ok 1", "down down ok", "talk=3100 talkct=2", 3, false },
+	{ "3 Find picks the second contact by ID", "twin 3 1 0 0", "down ok", "talk=3100 talkct=2 shows=USA_TS2", 2, false },
 	{ "3 twin contacts: Up/Down reaches the second", "twin ok 7 8 down down ok ok long:back", "up",
 	  "talk=3100 talkct=2", 1, false },
+	{ "3 Up steps past a repeated list entry", "repeatct ok 7 8 down down ok ok long:back up", "up", "talkct=4", 1, false },
 	{ "3 twin contacts: Up/Down goes on from it", "twin ok 7 8 down down ok ok long:back up", "up", "talk=93", 1, false },
 	{ "3 twin contacts: Up/Down from the chosen first one", "twin ok 7 8 down down ok ok long:back tt ok", "up",
 	  "talk=3100 talkct=2", 1, false },
@@ -3090,8 +3092,25 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+static int check_private_target(void)
+{
+	char text[32];
+	sbuf_t b;
+	for (int full = 0; full <= 1; full++) {
+		sb_init(&b, text, sizeof text);
+		ui_sb_address(&b, 9991234, true, "Joe", full);
+		if (strcmp(text, full ? "Joe 9991234" : "Joe") != 0) {
+			printf("FAIL private target (full=%d) got %s\n", full, text);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 int main(void)
 {
+	if (check_private_target() != 0)
+		return 1;
 	if (check_name_is_id() != 0)
 		return 1;
 #if CONFIG_SATELLITE_TLE

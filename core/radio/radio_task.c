@@ -762,13 +762,18 @@ uint32_t radio_view_serial(void)
 	return shared_serial;
 }
 
-static void post(uint8_t type, int32_t arg, TickType_t wait)
+static void post_args(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 {
 	if (requests == NULL) {
 		return;
 	}
-	radio_req_t req = { .type = type, .arg = arg };
+	radio_req_t req = { .type = type, .arg = arg, .arg2 = arg2 };
 	send(&req, wait);
+}
+
+static void post(uint8_t type, int32_t arg, TickType_t wait)
+{
+	post_args(type, arg, 0, wait);
 }
 
 // A pending value changed (bit, 0 for the settings): its place among the requests, or before the next one
@@ -847,12 +852,7 @@ void radio_req_tone(uint8_t which, subtone_t tone) { post(RREQ_TONE, radio_tone_
 void radio_req_reply_cancel(void) { post(RREQ_REPLY_CANCEL, 0, 0); }
 void radio_req_dmr_target(uint32_t id, bool private_call, bool saving, uint16_t contact)
 {
-	if (requests == NULL) {
-		return;
-	}
-	radio_req_t req = { .type = RREQ_DMR_TARGET, .arg = radio_dmr_target_arg(id, private_call, saving),
-		.arg2 = contact };
-	send(&req, 0);
+	post_args(RREQ_DMR_TARGET, radio_dmr_target_arg(id, private_call, saving), contact, 0);
 }
 void radio_req_dmr_contact(uint16_t index) { post(RREQ_DMR_CONTACT, index, 0); }
 void radio_req_dmr_call_back(void) { post(RREQ_DMR_CALL_BACK, 0, 0); }
@@ -867,12 +867,7 @@ void radio_req_voice_copy(bool on) { post(RREQ_VOICE_COPY, on, pdMS_TO_TICKS(50)
 // A lost focus change would send the next PTT to the wrong target: wait a little for room in the queue
 void radio_req_dmr_focus(uint32_t id, bool private_call, uint16_t contact)
 {
-	if (requests == NULL) {
-		return;
-	}
-	radio_req_t req = { .type = RREQ_DMR_FOCUS,
-		.arg = (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u)), .arg2 = contact };
-	send(&req, pdMS_TO_TICKS(20));
+	post_args(RREQ_DMR_FOCUS, radio_dmr_target_arg(id, private_call, false), contact, pdMS_TO_TICKS(20));
 }
 #if CONFIG_DMR_PRIVACY
 void radio_req_dmr_privacy(uint8_t type, uint16_t key)

@@ -608,48 +608,32 @@ static bool contacts_rows(uint16_t first, ui_raw_fn fn, void *ctx, bool with_id)
 	return !r.stopped;
 }
 
-// Contact raw + 1 (raw 0 is contact 1) as a target
-static bool contact_target_raw(uint16_t raw, ui_target_t *t)
-{
-	contact_t c;
-	if (!codeplug_contact((uint16_t)(raw + 1u), &c))
-		return false;
-	memset(t, 0, sizeof *t);
-	t->id = c.id;
-	t->group = c.type != CONTACT_PRIVATE;
-	t->saved = true;
-	t->contact = (uint16_t)(raw + 1u);
-	strcpy(t->name, c.name);
-	return true;
-}
-
 #if CONFIG_ZONE_SHARE || CONFIG_CRASH_REPORT	// the lists that use these: Share To, the crash report's Send To
 // Share To's rows: raw rows are the contacts
 static bool contacts_target(uint16_t i, ui_target_t *t)
 {
-	return i < ui_filter_count() && contact_target_raw(ui_filter_raw(i), t);
+	return i < ui_filter_count() && ui_contact_target((uint16_t)(ui_filter_raw(i) + 1u), t);
 }
 #endif
 
-static void contact_row(const ui_target_t *tp, ui_item_t *it)
+static void contact_row(const ui_target_t *t, ui_item_t *it)
 {
-	const ui_target_t t = *tp;
 	sbuf_t b;
 	sb_init(&b, it->label, sizeof it->label);
 	sbuf_t vb;
 	sb_init(&vb, it->value, sizeof it->value);
-	sb_str(&b, t.name[0] ? t.name : TR(VALUE_NO_NAME, "(no name)"));
-	if (t.id == 0xFFFFFFu) {
+	sb_str(&b, t->name[0] ? t->name : TR(VALUE_NO_NAME, "(no name)"));
+	if (t->id == 0xFFFFFFu) {
 		sb_str(&vb, TR(VALUE_ALL_CALL, "All call"));
-	} else if (t.group) {
+	} else if (t->group) {
 		// "TG 3100", or the number alone where the name needs the room (text alternates)
 		sb_str(&vb, TEXT_ALT_OPEN "TG ");
-		sb_u32(&vb, t.id, 1);
+		sb_u32(&vb, t->id, 1);
 		sb_str(&vb, TEXT_ALT_NEXT);
-		sb_u32(&vb, t.id, 1);
+		sb_u32(&vb, t->id, 1);
 		sb_str(&vb, TEXT_ALT_CLOSE);
 	} else {
-		sb_u32(&vb, t.id, 1);
+		sb_u32(&vb, t->id, 1);
 	}
 }
 
@@ -692,9 +676,8 @@ static void contacts_list_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 
 static bool contacts_list_target(uint16_t i, ui_target_t *t)
 {
-	if (i >= ui_filter_count() || contacts_is_new(i))
-		return false;
-	return contact_target_raw((uint16_t)(ui_filter_raw(i) - CONTACTS_NEW), t);
+	// With New contact at the top, its raw index is zero, which has no contact.
+	return i < ui_filter_count() && ui_contact_target((uint16_t)(ui_filter_raw(i) + 1u - CONTACTS_NEW), t);
 }
 
 static void contacts_list_item(uint16_t i, ui_item_t *it)
@@ -8303,7 +8286,7 @@ static const ui_scr_def_t settings_screen = {
 typedef struct {
 	ui_target_t t;
 	tr_id_t tag;
-	uint8_t ts;	// the contact's timeslot override (0: none)
+	bool duplicate;
 } pick_t;
 static pick_t picks[PICK_MAX];
 static uint8_t n_picks;
@@ -8315,47 +8298,42 @@ static uint8_t reply_row, heard_ts;	// Reply's own row (PICK_MAX: none) and the 
 // the channel's, is that one. In the VFO and with a Quick settings slot no contact changes the slot
 static bool answers(uint8_t ts)
 {
-	const radio_view_t *v = ui_view();
-	if (v->vfo || (v->temp & RADIO_TEMP_TS))
-		return true;
-	return (ts != 0 ? ts : v->ch.timeslot == 2 ? 2 : 1) == heard_ts;
+	return !heard_ts || (ts ? ts : ui_view()->ch.timeslot == 2 ? 2 : 1) == heard_ts;
 }
 
 // One row per ID and kind, but contacts with them on different timeslots each get one. A row without a contact
 // (Current, Reply) takes the first contact listed with its ID; Reply only one that answers on the heard slot
-static void pick_add(const ui_target_t *t, uint8_t ts, tr_id_t tag, bool reply)
+static void pick_add(const ui_target_t *t, tr_id_t tag, bool reply)
 {
 	if (t->id == 0)
 		return;
-	for (uint8_t i = 0; i < n_picks; i++) {
-		if (picks[i].t.id != t->id || picks[i].t.group != t->group)
+	pick_t *other = NULL;
+	for (pick_t *p = picks; p < picks + n_picks; p++) {
+		if (p->t.id != t->id || p->t.group != t->group)
 			continue;
-		if (t->contact != 0 && picks[i].t.contact == 0 && (i != reply_row || answers(ts))) {
-			picks[i].t = *t;
-			picks[i].ts = ts;
+		if (!t->contact) {
+			if (!reply || answers(p->t.timeslot))
+				return;
+		} else {
+			if (!p->t.contact && (p != picks + reply_row || answers(t->timeslot))) {
+				p->t = *t;
+				return;
+			}
+			if (p->t.timeslot == t->timeslot)
+				return;
 		}
-		if (t->contact == 0 ? !reply || answers(picks[i].ts) : picks[i].ts == ts)
-			return;
+		other = p;
 	}
 	if (n_picks >= PICK_MAX - 1)
 		return;
 	if (reply)
 		reply_row = n_picks;
-	picks[n_picks].t = *t;
-	picks[n_picks].tag = tag;
-	picks[n_picks].ts = ts;
-	n_picks++;
-}
-
-// A contact's row; t is the caller's, to spare the stack a second one
-static void pick_contact(ui_target_t *t, const contact_t *c, uint16_t index, tr_id_t tag)
-{
-	memset(t, 0, sizeof *t);
-	t->id = c->id;
-	t->group = c->type != CONTACT_PRIVATE;
-	t->contact = index;
-	strcpy(t->name, c->name);
-	pick_add(t, c->timeslot, tag, false);
+	if (other)
+		other->duplicate = true;
+	pick_t *p = &picks[n_picks++];
+	p->t = *t;
+	p->tag = tag;
+	p->duplicate = other != NULL;
 }
 #endif
 
@@ -8365,7 +8343,6 @@ static void picker_enter(void)
 #if CONFIG_DMR
 	const radio_view_t *v = ui_view();
 	ui_target_t t;
-	contact_t c;
 	reply_row = PICK_MAX;
 	// The VFO's own target (it has no channel to take one from)
 	if (v->vfo && v->dmr.target_id != 0) {
@@ -8373,12 +8350,14 @@ static void picker_enter(void)
 		t.id = v->dmr.target_id;
 		t.group = !v->dmr.target_private;
 		strcpy(t.name, v->dmr.target_name);
-		pick_add(&t, 0, TRN(PICKER_CHIP_CURRENT, "Current"), false);
+		pick_add(&t, TRN(PICKER_CHIP_CURRENT, "Current"), false);
 	}
 	// The channel's default
 	uint16_t def = codeplug_channel_talk_contact(&v->ch);
-	if (def && codeplug_contact(def, &c))
-		pick_contact(&t, &c, def, TRN(VALUE_DEFAULT, "Default"));
+	if (ui_contact_target(def, &t)) {
+		t.saved = false;
+		pick_add(&t, TRN(VALUE_DEFAULT, "Default"), false);
+	}
 	// Reply to the last heard
 	if (v->dmr.last_ms != 0 && v->dmr.last.src != 0) {
 		memset(&t, 0, sizeof t);
@@ -8393,14 +8372,18 @@ static void picker_enter(void)
 		// The call's slot, while the view's call and rx_ts are still the last heard's; else the slot in force
 		heard_ts = v->dmr.rx_ts != 0 && v->dmr.call.src == v->dmr.last.src && v->dmr.call.dst == v->dmr.last.dst &&
 			v->dmr.call.group == v->dmr.last.group ? v->dmr.rx_ts : v->dmr.ts;
-		pick_add(&t, 0, TRN(PICKER_CHIP_REPLY, "Reply"), true);	// no row of its own: under another tag
+		if (v->vfo || (v->temp & RADIO_TEMP_TS))
+			heard_ts = 0;
+		pick_add(&t, TRN(PICKER_CHIP_REPLY, "Reply"), true);	// no row of its own: under another tag
 	}
 	// The channel's listen list
 	listen_list_t l;
 	if (v->ch.listen_list && codeplug_listen_list(v->ch.listen_list, &l)) {
 		for (uint8_t i = 0; i < l.count; i++) {
-			if (codeplug_contact(l.contacts[i], &c))
-				pick_contact(&t, &c, l.contacts[i], TRN(PICKER_CHIP_LISTEN, "Listen"));
+			if (ui_contact_target(l.contacts[i], &t)) {
+				t.saved = false;
+				pick_add(&t, TRN(PICKER_CHIP_LISTEN, "Listen"), false);
+			}
 		}
 	}
 	// Recent talkgroups
@@ -8410,7 +8393,7 @@ static void picker_enter(void)
 			memset(&t, 0, sizeof t);
 			t.id = r->dst;
 			t.group = true;
-			pick_add(&t, 0, TRN(TITLE_RECENT, "Recent"), false);
+			pick_add(&t, TRN(TITLE_RECENT, "Recent"), false);
 		}
 	}
 	// Focus the reply target when there is one (task-flows.md 3: "TG 91 Reply" second)
@@ -8432,25 +8415,20 @@ static void picker_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 	ui_sb_target(it->label, sizeof it->label, &picks[i].t);
-	// Rows that share an ID and kind also show their slot
-	uint8_t ts = 0;
-	for (uint8_t j = 0; j < n_picks; j++)
-		if (j != i && picks[j].t.id == picks[i].t.id && picks[j].t.group == picks[i].t.group)
-			ts = picks[i].ts;
-	sbuf_t b;	// the tag, left out where the target needs the room (the slot stays)
+	// Keep the slot even when the tag doesn't fit.
+	uint8_t ts = picks[i].duplicate ? picks[i].t.timeslot : 0;
+	const char *slot = ts == 2 ? "TS2" : "TS1";
+	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	sb_str(&b, TEXT_ALT_OPEN);
 	if (ts) {
-		sb_str(&b, "TS");
-		sb_u32(&b, ts, 1);
+		sb_str(&b, slot);
 		sb_chr(&b, ' ');
 	}
 	sb_str(&b, tr(picks[i].tag));
 	sb_str(&b, TEXT_ALT_NEXT);
-	if (ts) {
-		sb_str(&b, "TS");
-		sb_u32(&b, ts, 1);
-	}
+	if (ts)
+		sb_str(&b, slot);
 	sb_str(&b, TEXT_ALT_CLOSE);
 }
 

@@ -802,7 +802,7 @@ bool radio_voice_copy(void);
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
 // focused transmits to it once (one-shot) and keeps it as the talk target for the reply window, then the channel's
 // (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once. contact is the codeplug contact
-// the row is (0: none): the one-shot then uses its timeslot override, while it still holds this ID and kind
+// for this row (0 for none). If it no longer matches at PTT down, the first contact with this ID and kind counts.
 void radio_req_dmr_focus(uint32_t id, bool private_call, uint16_t contact);
 #if CONFIG_DMR_PRIVACY
 // Load a basic privacy key (type dmrPrivacyType_t, 0 = off). Held in RAM until changed or the radio restarts

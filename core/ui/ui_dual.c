@@ -74,11 +74,9 @@ typedef struct {
 	bool vw;		// YSF: we send VW
 #endif
 #if CONFIG_DMR
-	bool active, rmo, alias_tx, target_private, target_manual, hear_all_latch;
+	bool active, rmo, alias_tx, target_manual, hear_all_latch;
 	uint8_t cc, ts;
-	uint32_t target_id;
-	uint16_t target_contact;
-	char target_name[CODEPLUG_NAME_LEN + 1];
+	ui_target_t target;
 #endif
 } snap_t;
 static snap_t snap[2];
@@ -86,10 +84,6 @@ static bool refill[2];		// snap[i] changed what pane i shows
 // The screens' zone record (ui_nav.h) for every function here that reads one and is done with it before it calls
 // anything that reads another. The channel pick list keeps its own (pick_z), read across list passes
 static zone_t *const z = &ui_tmp_zone;
-// The same for a channel record (ui_tmp_ch, ui_nav.h's) and a contact
-#if CONFIG_DMR
-static contact_t tmp_c;
-#endif
 
 static ui_dual_t *dual(void) { return &ui_st.dual; }
 
@@ -377,22 +371,11 @@ static void pane_fill(uint8_t i)
 	}
 #if CONFIG_DMR
 	if (ui_tmp_ch.mode == RADIO_MODE_DMR) {
-		uint16_t talk = codeplug_channel_talk_contact(&ui_tmp_ch);
-		if (s->valid && s->target_id) {
-			ui_target_t t;
-			memset(&t, 0, sizeof t);
-			t.id = s->target_id;
-			t.group = !s->target_private;
-			strcpy(t.name, s->target_name);
+		ui_target_t t;
+		if (s->valid && s->target.id)
+			ui_sb_target(p->target, sizeof p->target, &s->target);
+		else if (ui_contact_target(codeplug_channel_talk_contact(&ui_tmp_ch), &t))
 			ui_sb_target(p->target, sizeof p->target, &t);
-		} else if (talk && codeplug_contact(talk, &tmp_c)) {
-			ui_target_t t;
-			memset(&t, 0, sizeof t);
-			t.id = tmp_c.id;
-			t.group = tmp_c.type != CONTACT_PRIVATE;
-			strcpy(t.name, tmp_c.name);
-			ui_sb_target(p->target, sizeof p->target, &t);
-		}
 		sb_str(&b, "TS");
 		sb_u32(&b, s->valid && s->ts ? s->ts : ui_tmp_ch.timeslot ? ui_tmp_ch.timeslot : 1u, 1);
 		sb_str(&b, " CC");
@@ -418,8 +401,8 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	uint8_t power = s->power;
 	ui_tmp_ch = s->ch;
 #if CONFIG_DMR
-	uint32_t target = s->target_id;
-	uint16_t contact = s->target_contact;
+	uint32_t target = s->target.id;
+	uint16_t contact = s->target.contact;
 	uint8_t ts = s->ts;
 #endif
 	s->valid = true;
@@ -452,28 +435,19 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->active = v->dmr.active;
 	s->rmo = v->dmr.rmo;
 	s->alias_tx = v->dmr.alias_tx;
-	s->target_private = v->dmr.target_private;
+	s->target.group = !v->dmr.target_private;
 	s->target_manual = v->dmr.target_manual;
 	s->hear_all_latch = v->dmr.hear_all_latch;
 	s->cc = v->dmr.cc;
 	s->ts = v->dmr.ts;
-	s->target_id = v->dmr.target_id;
-	s->target_contact = v->dmr.target_contact;
-	memcpy(s->target_name, v->dmr.target_name, sizeof s->target_name);
+	s->target.id = v->dmr.target_id;
+	s->target.contact = v->dmr.target_contact;
+	memcpy(s->target.name, v->dmr.target_name, sizeof s->target.name);
 	if (v->dmr.reply_active && !v->dmr.target_manual) {
 		// A reply target lapses with its window, which runs out while the receiver is away: keep the channel's own
-		uint16_t talk = codeplug_channel_talk_contact(&v->ch);
-		s->target_id = 0;
-		s->target_contact = 0;
-		s->target_name[0] = '\0';
-		if (talk && codeplug_contact(talk, &tmp_c)) {
-			s->target_contact = talk;
-			s->target_id = tmp_c.id;
-			s->target_private = tmp_c.type == CONTACT_PRIVATE;
-			strcpy(s->target_name, tmp_c.name);
-		}
+		ui_contact_target(codeplug_channel_talk_contact(&v->ch), &s->target);
 	}
-	if (target != s->target_id || contact != s->target_contact || ts != s->ts)
+	if (target != s->target.id || contact != s->target.contact || ts != s->ts)
 		refill[i] = true;
 #endif
 	if (!was || power != s->power || memcmp(&ui_tmp_ch, &s->ch, sizeof ui_tmp_ch) != 0)
@@ -506,14 +480,14 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->dmr.active = s->active;
 	v->dmr.rmo = s->rmo;
 	v->dmr.alias_tx = s->alias_tx;
-	v->dmr.target_private = s->target_private;
+	v->dmr.target_private = !s->target.group;
 	v->dmr.target_manual = s->target_manual;
 	v->dmr.hear_all_latch = s->hear_all_latch;
 	v->dmr.cc = s->cc;
 	v->dmr.ts = s->ts;
-	v->dmr.target_id = s->target_id;
-	v->dmr.target_contact = s->target_contact;
-	memcpy(v->dmr.target_name, s->target_name, sizeof v->dmr.target_name);
+	v->dmr.target_id = s->target.id;
+	v->dmr.target_contact = s->target.contact;
+	memcpy(v->dmr.target_name, s->target.name, sizeof v->dmr.target_name);
 	v->dmr.reply_active = false;	// the reply window is the tuned channel's
 #endif
 }
@@ -557,13 +531,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	s->active = s->ch.mode == RADIO_MODE_DMR;
 	s->cc = s->ch.color_code;
 	s->ts = s->ch.timeslot ? s->ch.timeslot : 1u;
-	uint16_t talk = codeplug_channel_talk_contact(&s->ch);
-	if (talk && codeplug_contact(talk, &tmp_c)) {
-		s->target_contact = talk;
-		s->target_id = tmp_c.id;
-		s->target_private = tmp_c.type == CONTACT_PRIVATE;
-		strcpy(s->target_name, tmp_c.name);
-	}
+	ui_contact_target(codeplug_channel_talk_contact(&s->ch), &s->target);
 #endif
 }
 

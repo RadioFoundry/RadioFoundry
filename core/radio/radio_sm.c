@@ -655,11 +655,8 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->split = sm->view.split;
 #if CONFIG_DMR
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
-	k->manual_id = sm->manual_id;
-	k->manual_private = sm->manual_private;
+	k->chosen = sm->chosen;
 	k->manual_saving = sm->manual_saving;
-	k->manual_ts = sm->manual_ts;
-	k->manual_contact = sm->manual_contact;
 	k->hear_all_latch = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
 			    sm->latch_vfo == sm->view.vfo;
 #endif
@@ -697,11 +694,8 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	set_temporary(sm);
 #if CONFIG_DMR
 	sm->manual = k->manual;
-	sm->manual_id = k->manual_id;
-	sm->manual_private = k->manual_private;
+	sm->chosen = k->chosen;
 	sm->manual_saving = k->manual_saving;
-	sm->manual_ts = k->manual_ts;
-	sm->manual_contact = k->manual_contact;
 	sm->manual_ch = sm->view.channel_number;
 	sm->manual_vfo = sm->view.vfo;
 	sm->hear_all_latch = k->hear_all_latch;
@@ -1059,6 +1053,26 @@ static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms);
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
 #if CONFIG_DMR
+// A one-shot replaces the target for PTT, but the receiver still listens to the original group.
+static const radio_target_t *base_target(const radio_sm_t *sm)
+{
+	return sm->manual ? &sm->chosen : &sm->talk;
+}
+
+static const radio_target_t *talk_target_now(const radio_sm_t *sm)
+{
+	return sm->one_shot ? &sm->shot : base_target(sm);
+}
+
+// The slot a target with this override goes out on
+static uint8_t slot_with(const radio_sm_t *sm, uint8_t over)
+{
+	if (sm->temp_ts != 0) {
+		return sm->temp_ts;
+	}
+	return over != 0 ? over : (sm->view.ch.timeslot == 2 ? 2 : 1);
+}
+
 static void dmr_load_channel(radio_sm_t *sm);
 static void dmr_configure(radio_sm_t *sm);
 #endif
@@ -1659,14 +1673,11 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 	if (c->mode == RADIO_MODE_DMR) {
 #if CONFIG_VFO && CONFIG_DMR
 		// The slot of the target copied below: a one-shot's doesn't count
-		uint8_t over = sm->manual ? sm->manual_ts : sm->talk_ts;
-		if (sm->temp_ts != 0) {
-			over = sm->temp_ts;
-		}
+		const radio_target_t *t = base_target(sm);
 		v->color_code = c->color_code & 0x0Fu;
-		v->timeslot = over != 0 ? over : (c->timeslot == 2 ? 2 : 1);
-		sm->vfo_talk_id = sm->manual ? sm->manual_id : sm->talk_id;
-		sm->vfo_talk_private = sm->manual ? sm->manual_private : sm->talk_private;
+		v->timeslot = slot_with(sm, t->ts);
+		sm->vfo_talk_id = t->id;
+		sm->vfo_talk_private = t->private_call;
 #endif
 	} else {
 		v->rx_tone = c->rx_tone;	// a DMR channel has no tones: the VFO keeps its own for its FM mode
@@ -2073,24 +2084,26 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	memcpy(out, n->name, CODEPLUG_NAME_LEN + 1);
 }
 
-// view.dmr.target_contact and target_name for the target id. The contact is the one the target was chosen as, or the
-// channel's own, or a one-shot's row, while PTT still goes to that ID and kind (not a reply to someone else)
-static void name_target(radio_sm_t *sm, uint32_t id, bool private_call)
+// Publish the address, contact and name together. A reply can replace the configured target.
+static void show_target(radio_sm_t *sm, uint32_t id, bool private_call)
 {
-	uint16_t index = sm->one_shot ? sm->one_shot_contact : sm->manual ? sm->manual_contact : sm->talk_contact;
-	if (index != 0 && index != sm->named_contact) {
+	radio_dmr_view_t *d = &sm->view.dmr;
+	d->target_id = id;
+	d->target_private = private_call;
+	const radio_target_t *t = talk_target_now(sm);
+	uint16_t index = t->contact;
+	if (index && index != sm->named_contact) {
 		sm->named_contact = index;
-		if (!codeplug_contact(index, &sm->named)) {
+		if (!codeplug_contact_match(index, t->id, !t->private_call, &sm->named))
 			sm->named.id = 0;
-		}
 	}
-	if (index != 0 && sm->named.id == id && (sm->named.type == CONTACT_PRIVATE) == private_call) {
-		memcpy(sm->view.dmr.target_name, sm->named.name, CODEPLUG_NAME_LEN + 1);
+	if (index && sm->named.id == id && (sm->named.type == CONTACT_PRIVATE) == private_call) {
+		memcpy(d->target_name, sm->named.name, sizeof d->target_name);
 	} else {
 		index = 0;
-		find_name(sm, id, !private_call, false, sm->view.dmr.target_name);
+		find_name(sm, id, !private_call, false, d->target_name);
 	}
-	sm->view.dmr.target_contact = index;
+	d->target_contact = index;
 }
 
 // The channel's talk target and listen list from the codeplug contacts, with their names for the screens
@@ -2100,10 +2113,7 @@ static void dmr_load_channel(radio_sm_t *sm)
 	contact_t c;
 	sm->name_count = 0;
 	sm->listen_count = 0;
-	sm->talk_id = 9;		// no contact: local talkgroup 9, the usual default
-	sm->talk_private = false;
-	sm->talk_ts = 0;
-	sm->talk_contact = 0;
+	sm->talk = (radio_target_t){ .id = 9 };	// no contact: local talkgroup 9
 	sm->named_contact = 0;		// read again: a codeplug write may have changed it
 	if (sm->manual && (sm->manual_vfo != sm->view.vfo || sm->manual_ch != sm->view.channel_number)) {
 		sm->manual = false;	// a chosen target lasts as long as its channel (temporary state, docs/ux)
@@ -2118,22 +2128,20 @@ static void dmr_load_channel(radio_sm_t *sm)
 		// The VFO's own target, kept with its other settings. It has no RX group list, so it hears its talkgroup,
 		// all call and private calls to us, plus everything with digital monitor (docs/spec/dmr-voice.md 2)
 		if (sm->vfo_talk_id != 0) {
-			sm->talk_id = sm->vfo_talk_id;
-			sm->talk_private = sm->vfo_talk_private;
+			sm->talk.id = sm->vfo_talk_id;
+			sm->talk.private_call = sm->vfo_talk_private;
 		}
 		return;
 	}
 	uint16_t talk = codeplug_channel_talk_contact(ch);
 	if (talk != 0 && codeplug_contact(talk, &c)) {
-		sm->talk_id = c.id;
-		sm->talk_private = c.type == CONTACT_PRIVATE;
-		sm->talk_ts = c.timeslot;
-		sm->talk_contact = talk;
-		sm->named = c;
-		sm->named_contact = talk;
+		sm->talk.id = c.id;
+		sm->talk.private_call = c.type == CONTACT_PRIVATE;
+		sm->talk.ts = c.timeslot;
+		sm->talk.contact = talk;
 		// Only retire the provisional target once this channel has it. A later choice belongs to the user.
-		if (sm->manual && sm->manual_saving && sm->manual_id == c.id && sm->manual_private == sm->talk_private &&
-				(sm->manual_contact == 0 || sm->manual_contact == talk))
+		if (sm->manual && sm->manual_saving && sm->chosen.id == c.id && sm->chosen.private_call == sm->talk.private_call &&
+				(sm->chosen.contact == 0 || sm->chosen.contact == talk))
 			sm->manual = false;
 		add_name(sm, &c);
 	}
@@ -2280,14 +2288,12 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.cc = ch->color_code & 0x0Fu;
 	// The talk target: a one-shot target (the focused row PTT went to), else one chosen for now, else the channel's.
 	// A timeslot chosen for now beats a contact's timeslot override
-	uint8_t ts_override = sm->one_shot ? sm->one_shot_ts : sm->manual ? sm->manual_ts : sm->talk_ts;
-	if (sm->temp_ts != 0) {
-		ts_override = sm->temp_ts;
-	}
+	const radio_target_t *target = talk_target_now(sm);
+	cfg.ts = slot_with(sm, target->ts);
 #if CONFIG_DMR_TRUNK
 	// Trunked: the engine picks the slot (t3_retune), a target's own would keep the radio off the grant's
 	if (sm->t3_on) {
-		ts_override = 0;
+		cfg.ts = ch->timeslot == 2 ? 2 : 1;
 	}
 #if CONFIG_DMR_TRUNK_GW
 	// A telephone call: the far end's voice comes down the outbound only, the inbound is ours, so PTT talks over it
@@ -2297,7 +2303,6 @@ static void dmr_configure(radio_sm_t *sm)
 	}
 #endif
 #endif
-	cfg.ts = ts_override != 0 ? ts_override : (ch->timeslot == 2 ? 2 : 1);
 	cfg.rmo = ch->tx_hz != 0 && ch->rx_hz != ch->tx_hz && !ch->dmo;
 #if CONFIG_SFR
 	// A user of a single frequency repeater: the inbound slot and its sync, the copies heard (sfr.md 4)
@@ -2310,13 +2315,12 @@ static void dmr_configure(radio_sm_t *sm)
 		cfg.sfr_rx = sm->set.sfr_rx;
 	}
 #endif
-	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
-	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
-		sm->talk_private;
+	cfg.talk_target.id = target->id;
+	cfg.talk_target.private_call = target->private_call;
 	// A one-shot target stands in for the channel's (or the chosen) target for a call and its reply window: that
 	// talkgroup is still heard meanwhile, so a call to it isn't missed and joined late (#1814)
-	if (sm->one_shot && !(sm->manual ? sm->manual_private : sm->talk_private)) {
-		cfg.listen.base_group = sm->manual ? sm->manual_id : sm->talk_id;
+	if (sm->one_shot && !base_target(sm)->private_call) {
+		cfg.listen.base_group = base_target(sm)->id;
 	}
 	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
@@ -2443,9 +2447,7 @@ static void dmr_configure(radio_sm_t *sm)
 	sm->view.dmr.target_manual = sm->manual;
 	// The target with its flags in one update (dmr_publish copies the stack's own at the next tick): a reader never
 	// sees the new manual / one-shot flag beside the old target
-	sm->view.dmr.target_id = cfg.talk_target.id;
-	sm->view.dmr.target_private = cfg.talk_target.private_call;
-	name_target(sm, cfg.talk_target.id, cfg.talk_target.private_call);
+	show_target(sm, cfg.talk_target.id, cfg.talk_target.private_call);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
 	modem_codec_set(sm, privacy);
@@ -2462,47 +2464,19 @@ static void dmr_reconfigure(radio_sm_t *sm)
 	changed(sm);
 }
 
-// The VFO's talk target (typed, a contact): a setting of the VFO, kept with it, and in force from now on
-static void vfo_set_talk(radio_sm_t *sm, uint32_t id, bool private_call)
+// A focused row without a contact stays on the channel's slot. A chosen ID takes the first match.
+static void resolve_target(radio_sm_t *sm, radio_target_t *t)
 {
-	sm->vfo_talk_id = id;
-	sm->vfo_talk_private = private_call;
-	sm->talk_id = id;
-	sm->talk_private = private_call;
-	sm->one_shot = false;		// an explicit choice replaces a one-shot or call back target
-	reply_cancel(sm);
-	sm->manual = false;
-	dmr_reconfigure(sm);
-}
-
-// A talk target (typed, a contact, a call back): reconfigures the stack, which ends the reply window. On a channel
-// it is for now; in the VFO a typed or picked one (keep) is the VFO's own target, a call back is for now
-static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, uint16_t contact, bool keep,
-	bool saving)
-{
-	if (id == 0 || id > DMR_ID_MAX) {
-		return;
+	contact_t *c = &sm->named;
+	sm->named_contact = 0;
+	if (!codeplug_contact_match(t->contact, t->id, !t->private_call, c)) {
+		t->contact = 0;
+		if (!codeplug_contact_find(t->id, !t->private_call, c))
+			return;
 	}
-	if (sm->view.vfo && keep) {
-		if (CONFIG_VFO && CONFIG_DMR) {
-			vfo_set_talk(sm, id, private_call);
-		}
-		return;
-	}
-	if (sm->view.ch.mode != RADIO_MODE_DMR) {
-		return;
-	}
-	sm->one_shot = false;		// an explicit choice replaces a one-shot target
-	reply_cancel(sm);		// as the stack's own ends with a new talk target
-	sm->manual = true;
-	sm->manual_saving = saving;
-	sm->manual_id = id;
-	sm->manual_private = private_call;
-	sm->manual_ts = ts;
-	sm->manual_contact = contact;
-	sm->manual_ch = sm->view.channel_number;
-	sm->manual_vfo = sm->view.vfo;
-	dmr_reconfigure(sm);
+	sm->named_contact = t->contact;
+	if (!sm->view.vfo && c->timeslot <= 2)
+		t->ts = c->timeslot;
 }
 
 // Digital monitor (the hear all latch: every talkgroup on the slot and color code) on or off, for this channel, and
@@ -2556,7 +2530,7 @@ static void dmr_set_timeslot(radio_sm_t *sm, int32_t ts, bool busy)
 		}
 		return;
 	}
-	uint8_t over = sm->one_shot ? sm->one_shot_ts : sm->manual ? sm->manual_ts : sm->talk_ts;
+	uint8_t over = talk_target_now(sm)->ts;
 	uint8_t natural = over != 0 ? over : (sm->base_ts == 2 ? 2 : 1);
 	uint8_t want = ts == natural ? 0 : (uint8_t)ts;
 	if (want == sm->temp_ts) {
@@ -2918,9 +2892,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->rx_ts = cv->rx_ts;
 	d->rmo = cv->rmo;
 	d->repeater_up = cv->repeater_up;
-	d->target_id = cv->tx_target.id;
-	d->target_private = cv->tx_target.private_call;
-	name_target(sm, d->target_id, d->target_private);
+	show_target(sm, cv->tx_target.id, cv->tx_target.private_call);
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
 #if CONFIG_DMR_TRUNK_TX
@@ -3110,60 +3082,27 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 // talk target for the reply window after the call (information-architecture.md 1). The stack sees it as the talk
 // target, so replies on that talkgroup are heard; radio_sm_tick ends it ---
 
-static bool same_dmr_target(uint32_t id_a, bool priv_a, uint32_t id_b, bool priv_b)
-{
-	return id_a == id_b && priv_a == priv_b;
-}
-
-// The slot a target with this override goes out on
-static uint8_t slot_with(const radio_sm_t *sm, uint8_t over)
-{
-	if (sm->temp_ts != 0) {
-		over = sm->temp_ts;
-	}
-	return over != 0 ? over : (sm->view.ch.timeslot == 2 ? 2 : 1);
-}
-
-// At PTT down: the focused target, if it isn't where PTT goes already (for a row that is a contact, on its slot too)
+// At PTT down a focused contact can change the slot even when the address is the same.
 static void one_shot_start(radio_sm_t *sm)
 {
-	if (sm->focus_id == 0 || !sm->dmr_running) {
-		if (sm->one_shot) {
-			sm->one_shot_until = 0;	// PTT again inside the window: it runs again after this call
-		}
+	const radio_dmr_view_t *d = &sm->view.dmr;
+	sm->one_shot_until = 0;	// PTT again inside the window starts it again after this call
+	if (!d->focus_id || !sm->dmr_running)
 		return;
-	}
 	const dmr_call_view_t *cv = dmr_call_view();
-	// The focused contact, read once. The VFO ignores a contact's override (dmr-voice.md 2.1)
-	uint16_t contact = 0;
-	uint8_t ts = 0;
-	if (sm->focus_contact != 0) {
-		sm->named_contact = 0;	// sm->named is written here
-		if (codeplug_contact_match(sm->focus_contact, sm->focus_id, !sm->focus_private, &sm->named)) {
-			contact = sm->named_contact = sm->focus_contact;
-			if (!sm->view.vfo && (sm->named.timeslot == 1 || sm->named.timeslot == 2)) {
-				ts = sm->named.timeslot;
-			}
-		}
-	}
-	uint8_t now_ts = slot_with(sm, sm->one_shot ? sm->one_shot_ts : sm->manual ? sm->manual_ts : sm->talk_ts);
-	// An answer stays on the slot in force, as for a row without a contact, unless the contact has an override
-	if (same_dmr_target(cv->tx_target.id, cv->tx_target.private_call, sm->focus_id, sm->focus_private) &&
-			(sm->focus_contact == 0 || (ts == 0 && cv->reply_active) || slot_with(sm, ts) == now_ts)) {
-		if (sm->one_shot) {
-			sm->one_shot_until = 0;
-		}
+	radio_target_t row = { .id = d->focus_id, .private_call = d->focus_private, .contact = sm->focus_contact };
+	if (row.contact)
+		resolve_target(sm, &row);
+	// An answer stays on the slot in force unless the contact has an override.
+	if (cv->tx_target.id == row.id && cv->tx_target.private_call == row.private_call &&
+			(!sm->focus_contact || (!row.ts && cv->reply_active) ||
+			 slot_with(sm, row.ts) == slot_with(sm, talk_target_now(sm)->ts)))
 		return;
-	}
 	// Reasserting the configured target leaves the call layer's reply window intact. Focus wins here too.
 	reply_cancel(sm);
 	sm->one_shot = true;
-	sm->one_shot_id = sm->focus_id;
-	sm->one_shot_private = sm->focus_private;
-	sm->one_shot_contact = contact;
-	sm->one_shot_ts = ts;
+	sm->shot = row;
 	sm->one_shot_ch = sm->view.channel_number;
-	sm->one_shot_until = 0;
 	dmr_configure(sm);
 	sm->dmr_serial = cv->serial - 1u;	// publish the new target at the next tick
 }
@@ -3191,14 +3130,14 @@ static void one_shot_follow(radio_sm_t *sm, uint32_t now_ms)
 	radio_dmr_view_t *d = &sm->view.dmr;
 	const radio_dmr_call_t *c = &d->call;
 	bool theirs = sm->view.state == RS_RX && d->state == RDMR_RX &&
-		(sm->one_shot_private ? c->src == sm->one_shot_id : (c->group && c->dst == sm->one_shot_id));
+		(sm->shot.private_call ? c->src == sm->shot.id : (c->group && c->dst == sm->shot.id));
 	if (sm->ptt || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED || theirs) {
 		sm->one_shot_until = 0;
 		return;
 	}
 	const dmr_call_view_t *cv = dmr_call_view();
 	if (sm->one_shot_until == 0) {
-		uint8_t w = sm->one_shot_private ? sm->win_private_s : sm->win_group_s;
+		uint8_t w = sm->shot.private_call ? sm->win_private_s : sm->win_group_s;
 		sm->one_shot_until = now_ms + (uint32_t)w * 1000u;
 		if (sm->one_shot_until == 0) {
 			sm->one_shot_until = 1;
@@ -3812,8 +3751,8 @@ static void emergency_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	dmr_emergency_channel_t c = {
 		.can_transmit = data_can_send(sm),
-		.talk_id = sm->manual ? sm->manual_id : sm->talk_id,
-		.talk_private = sm->manual ? sm->manual_private : sm->talk_private,
+		.talk_id = base_target(sm)->id,
+		.talk_private = base_target(sm)->private_call,
 	};
 #if CONFIG_DMR_TRUNK_TX
 	if (sm->t3_on) {
@@ -3941,7 +3880,7 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t deny = data_deny(sm);
 	dmrDataChannel_t c = {
 		.ownId = sm->view.dmr.own_id,
-		.talkGroup = sm->talk_private ? 0 : sm->talk_id,
+		.talkGroup = sm->talk.private_call ? 0 : sm->talk.id,
 		.rmo = sm->view.dmr.rmo,
 		.canTransmit = deny == TXDENY_NONE,
 	};
@@ -4297,9 +4236,9 @@ static uint32_t t3_talk_id(const radio_sm_t *sm, bool *group)
 		}
 	}
 #endif
-	if (sm->focus_id != 0) {
-		*group = !sm->focus_private;
-		return sm->focus_id;
+	if (sm->view.dmr.focus_id != 0) {
+		*group = !sm->view.dmr.focus_private;
+		return sm->view.dmr.focus_id;
 	}
 #if CONFIG_DMR_TRUNK_TX
 	// Not once the window ran out: a call followed meanwhile (one that opens none) leaves its end unchecked
@@ -4310,8 +4249,8 @@ static uint32_t t3_talk_id(const radio_sm_t *sm, bool *group)
 	}
 #endif
 	if (sm->manual) {
-		*group = !sm->manual_private;
-		return sm->manual_id;
+		*group = !sm->chosen.private_call;
+		return sm->chosen.id;
 	}
 	return t3_base_talk_id(group);
 }
@@ -4325,7 +4264,7 @@ static bool t3_granted;		// ptt_down for the grant PTT waited for
 // The kept (picked or typed) target as t3_leave_to holds one, 0 none
 static uint32_t t3_kept(const radio_sm_t *sm)
 {
-	return sm->manual ? sm->manual_id | (sm->manual_private ? 0u : T3_LEAVE_GROUP) : 0u;
+	return sm->manual ? sm->chosen.id | (sm->chosen.private_call ? 0u : T3_LEAVE_GROUP) : 0u;
 }
 #endif
 
@@ -4832,7 +4771,7 @@ static bool t3_next_ctrl(void) { return radio_t3_next_ctrl(&t3s); }
 // with it until the pick is cleared (Back) or the channel changes. A private target leaves the registration alone
 static uint32_t t3_pick_tg(const radio_sm_t *sm, uint16_t number)
 {
-	return sm->manual && !sm->manual_private && !sm->manual_vfo && sm->manual_ch == number ? sm->manual_id : 0u;
+	return sm->manual && !sm->chosen.private_call && !sm->manual_vfo && sm->manual_ch == number ? sm->chosen.id : 0u;
 }
 
 // The channel's talkgroups into t3s, with the pick; a change registers again with them (T3_OPT_REG_TG)
@@ -4854,7 +4793,7 @@ static void __attribute__((noinline)) t3_pick_tick(radio_sm_t *sm)
 {
 	uint16_t number = sm->view.channel_number;
 	if (t3_pick_tg(sm, number) == sm->t3_pick || sm->view.vfo || sm->t3_fb != 0 ||
-	    (sm->manual && sm->manual_private)) {
+	    (sm->manual && sm->chosen.private_call)) {
 		return;
 	}
 	channel_t ch;
@@ -5142,7 +5081,7 @@ static bool t3_chosen_elsewhere(const radio_sm_t *sm)
 	// A kept target counts in group calls and the radio's own private ones (a private call to it is answered), in the
 	// radio's own only if changed since it asked for the call; a focused row in any call
 	bool kept = sm->manual && (!c->ours || t3_kept(sm) != sm->t3_ask_kept);
-	bool chosen = sm->focus_id != 0 || (kept && (c->group || (sm->manual_private && c->ours)));
+	bool chosen = sm->view.dmr.focus_id != 0 || (kept && (c->group || (sm->chosen.private_call && c->ours)));
 #if CONFIG_DMR_EMERGENCY
 	if (dmr_emergency_in_progress()) {
 		uint32_t eid;
@@ -5361,9 +5300,7 @@ static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 	radio_dmr_view_t *d = &sm->view.dmr;
-	d->target_id = sm->t3_reply & ~T3_LEAVE_GROUP;
-	d->target_private = (sm->t3_reply & T3_LEAVE_GROUP) == 0;
-	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
+	show_target(sm, sm->t3_reply & ~T3_LEAVE_GROUP, (sm->t3_reply & T3_LEAVE_GROUP) == 0);
 	d->reply_active = true;
 	d->reply_s = t3_reply_left_s(sm, now_ms);
 }
@@ -10756,37 +10693,55 @@ static void tone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 }
 
 #if CONFIG_DMR
-static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
-{
-	contact_t c;
-	if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
-		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, (uint16_t)req->arg, true, false);
-	}
-}
-
-// A typed or picked ID or talkgroup. One that is a codeplug contact takes the contact's timeslot override, as a contact
-// picked by its index does (RREQ_DMR_CONTACT): the contact it was picked as (arg2), else the first with its ID and kind
+// Typed IDs, picked contacts and calls back share the same slot lookup. Only a call back is temporary in the VFO.
 static void dmr_target_request(radio_sm_t *sm, const radio_req_t *req)
 {
-	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
-	bool private_call = ((uint32_t)req->arg >> 24) & 1u;
-	contact_t c;
-	uint16_t index = (uint16_t)req->arg2;
-	if (!codeplug_contact_match(index, id, !private_call, &c)) {
-		index = 0;
-	}
-	uint8_t ts = index != 0 || (id != 0 && codeplug_contact_find(id, !private_call, &c)) ? c.timeslot : 0;
-	dmr_set_manual(sm, id, private_call, ts == 2 ? 2 : ts == 1 ? 1 : 0, index, true,
-		((uint32_t)req->arg >> 25) & 1u);
-}
-
-static void dmr_call_back_request(radio_sm_t *sm)
-{
-	const dmr_call_view_t *cv = dmr_call_view();
-	if (sm->dmr_running && cv->last_heard_ms != 0) {
+	radio_target_t t = { 0 };
+	bool back = req->type == RREQ_DMR_CALL_BACK;
+	bool saving = false;
+	if (back) {
+		const dmr_call_view_t *cv = dmr_call_view();
+		if (!sm->dmr_running || !cv->last_heard_ms)
+			return;
 		const dmr_caller_t *l = &cv->last_heard;
-		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, 0, false, false);
+		t.id = l->group ? l->dst : l->src;
+		t.private_call = !l->group;
+	} else if (req->type == RREQ_DMR_CONTACT) {
+		contact_t c;
+		if (req->arg <= 0 || req->arg > 0xFFFF || !codeplug_contact((uint16_t)req->arg, &c))
+			return;
+		t.id = c.id;
+		t.private_call = c.type == CONTACT_PRIVATE;
+		t.contact = (uint16_t)req->arg;
+		t.ts = c.timeslot;
+	} else {
+		t.id = (uint32_t)req->arg & DMR_ID_MAX;
+		t.private_call = ((uint32_t)req->arg >> 24) & 1u;
+		t.contact = (uint16_t)req->arg2;
+		saving = ((uint32_t)req->arg >> 25) & 1u;
 	}
+	if (!t.id || t.id > DMR_ID_MAX)
+		return;
+	if (sm->view.vfo && !back) {
+		if (!CONFIG_VFO)
+			return;
+		sm->vfo_talk_id = sm->talk.id = t.id;
+		sm->vfo_talk_private = sm->talk.private_call = t.private_call;
+		sm->manual = false;
+	} else {
+		if (sm->view.ch.mode != RADIO_MODE_DMR)
+			return;
+		if (req->type != RREQ_DMR_CONTACT)
+			resolve_target(sm, &t);
+		sm->manual = true;
+		sm->manual_saving = saving;
+		sm->chosen = t;
+		sm->manual_ch = sm->view.channel_number;
+		sm->manual_vfo = sm->view.vfo;
+	}
+	sm->one_shot = false;
+	reply_cancel(sm);
+	dmr_reconfigure(sm);
 }
 
 static void dmr_target_clear_request(radio_sm_t *sm)
@@ -10876,14 +10831,12 @@ static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)
 	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
 	bool priv = (((uint32_t)req->arg >> 24) & 1u) != 0;
 	uint16_t contact = id != 0 ? (uint16_t)req->arg2 : 0;
-	if (id == sm->focus_id && priv == sm->focus_private && contact == sm->focus_contact) {
+	if (id == sm->view.dmr.focus_id && priv == sm->view.dmr.focus_private && contact == sm->focus_contact) {
 		return;
 	}
 	sm->focus_contact = contact;	// two rows can share an ID
-	sm->focus_id = id;
-	sm->focus_private = id != 0 && priv;
 	sm->view.dmr.focus_id = id;
-	sm->view.dmr.focus_private = sm->focus_private;
+	sm->view.dmr.focus_private = id != 0 && priv;
 	changed(sm);
 }
 
@@ -11180,18 +11133,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		one_shot_end(sm);
 		break;
 	case RREQ_DMR_TARGET:
-		if (!busy) {
-			dmr_target_request(sm, req);
-		}
-		break;
 	case RREQ_DMR_CONTACT:
-		if (!busy) {
-			dmr_contact_request(sm, req);
-		}
-		break;
 	case RREQ_DMR_CALL_BACK:
 		if (!busy) {
-			dmr_call_back_request(sm);
+			dmr_target_request(sm, req);
 		}
 		break;
 	case RREQ_DMR_TARGET_CLEAR:

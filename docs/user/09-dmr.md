@@ -97,6 +97,10 @@ hold **OK** use the timeslot of the row you choose, and so does the same choice 
 **Down** on Home. A timeslot set in Quick settings still wins. The reply row uses a contact only if that contact would
 transmit on the timeslot of the call, using its own timeslot or, if it has none, the channel's.
 
+If you choose a typed number, a Recent entry or Call back as your talk target, the first contact with that ID and
+call type sets the timeslot. The same rule applies if someone edits or removes a highlighted contact before you press
+**PTT** and its entry no longer matches. With no match, the channel's timeslot applies.
+
 | Key | Does with the focused row |
 |---|---|
 | **PTT** | Talks to it once |

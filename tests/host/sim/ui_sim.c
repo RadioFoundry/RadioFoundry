@@ -1238,6 +1238,7 @@ uint32_t codeplug_dmr_id(void) { return 9996543; }
 #define SIM_CONTACT_EDITS	4
 static struct { uint16_t index; contact_t c; } sim_ct_edits[SIM_CONTACT_EDITS];
 static uint8_t n_ct_edits;
+static bool repeat_contact;
 
 #if CONFIG_CONTACT_EDIT
 bool ui_svc_write_contact(uint16_t index, const contact_t *c)
@@ -1358,6 +1359,8 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 	strcpy(out->name, "County");
 	out->count = sizeof l1 / sizeof l1[0];
 	memcpy(out->contacts, l1, sizeof l1);
+	if (repeat_contact)
+		out->contacts[2] = out->contacts[1];
 	return true;
 }
 
@@ -3229,6 +3232,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	n_edits = 0;
 	n_ct_edits = 0;
+	repeat_contact = false;
 	sim_late[UI_SET_POS_FIXED_ALT - UI_SET_RAM_COUNT] = POSITION_ALT_NONE;	// no altitude, as a radio starts
 	sim_names_reset();
 	sim_cp_serial = 0;
@@ -4713,6 +4717,11 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
 		board.hwopts = sim_hwopts;
 		board.hwopt_count = 2;
+		return true;
+	}
+	if (strcmp(t, "repeatct") == 0) {
+		repeat_contact = true;
+		changed();
 		return true;
 	}
 	// contacts 1 and 2 are one talkgroup, on timeslot 1 and on timeslot 2; "twin:1" changes contact 1 only

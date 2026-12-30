@@ -70,10 +70,11 @@ PTT sends to, in order:
    the UI as the focus moves). The focused row takes precedence even when it names the configured target and a reply
    would go elsewhere. PTT talks to it once; after the call the radio follows it (plays its calls and sends to it on
    PTT) for the reply window, then goes back to the channel's target. A focused row that is a contact
-   (`radio_req_dmr_focus` carries its index) uses that contact's timeslot override, read at PTT down while the index
-   still holds the same ID and kind; otherwise the one-shot uses the channel's slot. The Quick settings timeslot beats
-   the override, and the VFO ignores it. For such a row, "where PTT goes already" means the same ID, kind and slot, so
-   the same talkgroup on the other slot starts a one-shot. The exception is a contact without an override while a reply
+   (`radio_req_dmr_focus` carries its index) uses that contact's timeslot override at PTT down. If the index no longer
+   holds the same ID and kind, the first matching contact supplies the override. A row without an index or a match
+   uses the channel's slot. The Quick settings timeslot beats the override, and the VFO ignores it.
+   For a contact, "where PTT goes already" means the same ID, kind and slot, so the same talkgroup
+   on the other slot starts a one-shot. The exception is a contact without an override while a reply
    window runs for its ID and kind: PTT is not a new one-shot and answers on the slot in force. An answer on the talk
    target itself has no reply window. The picker's Reply row therefore carries a contact only if that contact goes out
    on the slot the call was heard on (`ui.md`). The target the one-shot stands in for (the chosen or the channel's talk
@@ -94,11 +95,12 @@ PTT sends to, in order:
    target was picked as a contact (a list row, the picker, Up / Down stepping), `radio_req_dmr_target` carries its
    codeplug index, and that contact's override applies if the index holds the same ID and kind when the target is
    chosen. The override is read then, so a later edit or deletion of the contact does not move the slot. Without an
-   index (a typed ID, a heard call, a reply, Recent), or if it does not match then, the first contact with the ID and
+   index (a typed ID, call back, a reply, Recent), or if it does not match then, the first contact with the ID and
    kind counts. Saving the target as the channel's default follows the same rule. `dmr.target_contact` in the radio view
    is the index PTT's target came from (the channel's own contact when nothing is chosen, 0 for none or a reply to
-   someone else), and `dmr.target_name` is that contact's name. The chosen target lasts until the channel changes or it
-   is cleared. The VFO keeps the target's ID and kind only, so it shows the name of the first contact with them.
+   someone else, including a Tier III reply), and `dmr.target_name` is that contact's name. The chosen target lasts
+   until the channel changes or it is cleared. The VFO keeps the target's ID and kind only, so it shows the name of
+   the first contact with them.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 

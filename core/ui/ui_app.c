@@ -543,24 +543,7 @@ void ui_sb_target(char *buf, size_t len, const ui_target_t *t)
 {
 	sbuf_t b;
 	sb_init(&b, buf, len);
-	if (t->id == 0xFFFFFFu) {
-		sb_str(&b, TR(VALUE_ALL_CALL, "All call"));
-		return;
-	}
-	if (ui_sb_phone(&b, t->id, !t->group, t->name))
-		return;
-	if (t->group) {
-		sb_str(&b, "TG ");
-		sb_u32(&b, t->id, 1);
-		if (t->name[0]) {
-			sb_chr(&b, ' ');
-			sb_str(&b, t->name);
-		}
-	} else if (t->name[0]) {
-		sb_str(&b, t->name);
-	} else {
-		sb_u32(&b, t->id, 1);
-	}
+	ui_sb_address(&b, t->id, !t->group, t->name, false);
 }
 
 void ui_sb_age(char *buf, size_t len, uint32_t ms)
@@ -572,31 +555,30 @@ void ui_sb_age(char *buf, size_t len, uint32_t ms)
 
 // --- talking to a target ---
 
-void ui_talk(const ui_target_t *t, bool permanent)
+static void talk_toast(const ui_target_t *t, const char *prefix)
 {
 	static char msg[48];
 	char name[32];
 	ui_sb_target(name, sizeof name, t);
-	if (permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_PERMANENT, t->contact)) {
-		// No codeplug writer yet: use it for now and say so
-		if (ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY, t->contact)) {
-			ui_go_home();
-			ui_toast(TR(TALK_TOAST_FOR_NOW_ONLY, "For now only: save it in qdmr"));
-		} else {
-			ui_toast(TR(WHY_TALK_TARGET_NOT_IN_BUILD, "Talk target: not in this build"));
-		}
-		return;
-	}
-	if (!permanent && !ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY, t->contact)) {
+	sbuf_t b;
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, prefix);
+	sb_str(&b, name);
+	ui_toast(msg);
+}
+
+void ui_talk(const ui_target_t *t, bool permanent)
+{
+	bool saved = permanent && ui_svc_talk_to(t->id, !t->group, UI_TALK_PERMANENT, t->contact);
+	if (!saved && !ui_svc_talk_to(t->id, !t->group, UI_TALK_TEMPORARY, t->contact)) {
 		ui_toast(TR(WHY_TALK_TARGET_NOT_IN_BUILD, "Talk target: not in this build"));
 		return;
 	}
+	if (permanent && !saved)
+		ui_toast(TR(TALK_TOAST_FOR_NOW_ONLY, "For now only: save it in qdmr"));
+	else
+		talk_toast(t, saved ? TR(TALK_TOAST_DEFAULT_NOW, "Default now: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
 	ui_go_home();
-	sbuf_t b;
-	sb_init(&b, msg, sizeof msg);
-	sb_str(&b, permanent ? TR(TALK_TOAST_DEFAULT_NOW, "Default now: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
-	sb_str(&b, name);
-	ui_toast(msg);
 }
 
 void ui_open_actions(const ui_target_t *t)
@@ -1190,6 +1172,21 @@ void ui_scan_skip(void)
 }
 
 #if CONFIG_DMR
+bool ui_contact_target(uint16_t index, ui_target_t *t)
+{
+	contact_t c;
+	memset(t, 0, sizeof *t);
+	if (!index || !codeplug_contact(index, &c))
+		return false;
+	t->id = c.id;
+	t->group = c.type != CONTACT_PRIVATE;
+	t->saved = true;
+	t->contact = index;
+	t->timeslot = c.timeslot;
+	strcpy(t->name, c.name);
+	return true;
+}
+
 // Up / Down on Home set to "Talk target" (Settings > Keys): the channel's default talkgroup, then its listen list,
 // each a temporary talk target (the default ends it). False when there is nothing to step through. In dual watch the
 // view and the request are the selected channel's (ui_dual_view, RQ_SELECTED), so the dual watch Home uses it too
@@ -1197,7 +1194,6 @@ bool ui_talk_step(int dir)
 {
 	static listen_list_t l;		// static: not on the task's stack
 	static uint16_t idx[CODEPLUG_LIST_LEN + 1];
-	static char msg[48];
 	contact_t c;
 	uint8_t n = 0;
 	uint16_t def = codeplug_channel_talk_contact(&view->ch);
@@ -1212,33 +1208,24 @@ bool ui_talk_step(int dir)
 		return false;
 	uint8_t cur = 0;
 	if (target_manual()) {
-		for (uint8_t i = 1; i < n; i++)
-			if (codeplug_contact(idx[i], &c) && c.id == view->dmr.target_id &&
-					(c.type == CONTACT_PRIVATE) == view->dmr.target_private)
+		// A picked contact wins even when Quick settings puts both contacts on the same slot.
+		// Work backward to keep the last match if a list repeats an entry.
+		for (uint8_t i = n; i > 0;) {
+			i--;
+			if (idx[i] == view->dmr.target_contact) {
 				cur = i;
-		// The contact the target came from beats the last one with its ID. Not told by the slot: a Quick settings
-		// timeslot puts every contact on the same one
-		for (uint8_t i = 0; i < n; i++)
-			if (idx[i] == view->dmr.target_contact)
+				break;
+			}
+			if (!cur && i && codeplug_contact_match(idx[i], view->dmr.target_id, !view->dmr.target_private, &c))
 				cur = i;
+		}
 	}
 	uint8_t next = (uint8_t)((cur + n + dir) % n);
-	if (!codeplug_contact(idx[next], &c))
-		return false;
 	ui_target_t t;
-	memset(&t, 0, sizeof t);
-	t.id = c.id;
-	t.group = c.type != CONTACT_PRIVATE;
-	strcpy(t.name, c.name);
-	ui_svc_talk_to(next == 0 ? 0 : t.id, !t.group, next == 0 ? UI_TALK_DEFAULT : UI_TALK_TEMPORARY, idx[next]);
-	char name[32];
-	ui_sb_target(name, sizeof name, &t);
-	sbuf_t b;
-	sb_init(&b, msg, sizeof msg);
-	// the channel's own talkgroup again, or a listen list one
-	sb_str(&b, next == 0 ? TR(TALK_TOAST_DEFAULT, "Default: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
-	sb_str(&b, name);
-	ui_toast(msg);
+	if (!ui_contact_target(idx[next], &t))
+		return false;
+	ui_svc_talk_to(next == 0 ? 0 : t.id, !t.group, next == 0 ? UI_TALK_DEFAULT : UI_TALK_TEMPORARY, t.contact);
+	talk_toast(&t, next == 0 ? TR(TALK_TOAST_DEFAULT, "Default: ") : TR(TALK_TOAST_TALKING_TO, "Talking to "));
 	return true;
 }
 #endif

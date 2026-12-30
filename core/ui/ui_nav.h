@@ -78,10 +78,11 @@ typedef struct {
 // A station or talkgroup that actions apply to
 typedef struct {
 	uint32_t id;
-	bool group;		// a talkgroup (else a person)
 	uint32_t heard_tg;	// a person heard on this talkgroup (0 = privately / unknown)
-	bool saved;		// in the contacts
 	uint16_t contact;	// the codeplug contact it was picked as (1-based, 0: none)
+	bool group;		// a talkgroup (else a person)
+	bool saved;		// in the contacts
+	uint8_t timeslot;	// the contact's override, for the picker
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
 
@@ -289,6 +290,7 @@ bool ui_diag_key(const input_event_t *ev);
 void ui_home_draw(void);
 bool ui_home_key(const input_event_t *ev);
 #if CONFIG_DMR
+bool ui_contact_target(uint16_t index, ui_target_t *t);
 bool ui_talk_step(int dir);	// Up / Down set to Talk target: the next talk target (false: nothing to step through)
 #endif
 void ui_quick_draw(void);
