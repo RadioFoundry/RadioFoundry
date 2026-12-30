@@ -521,11 +521,14 @@ static void test_links(void)
 	CHECK(b.links == 1 && b.data_link);
 	feed(&b, "+CONN:000000000000,SPP\r\n");
 	CHECK(b.links == 1 && !b.data_link && bt_addr_zero(b.data_addr));
-	// The host's +CONN lost, a query gave it an entry: the entry ends with the host, by either line
+	// The host's +CONN lost, a query gave it an entry: the entry stays until its host role ends (its rights only
+	// narrow the classic tunnel), not with the serial link
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n");
 	CHECK(b.links == 1);
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
 	CHECK(b.links == 0);
 	// A phone's hands-free link and its serial app share the address: the app's lines, either one, leave the
 	// hands-free entry
@@ -578,18 +581,6 @@ static void test_links(void)
 	CHECK(b.links == 1 && b.data_link);
 	feed(&b, "+DISC:A1B2C3D4E5F6,SPP\r\n");
 	CHECK(b.links == 1);
-	// Both roles on one entry: it goes only with the last, whichever way each ends
-	test_init(&b);
-	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
-	feed(&b, "+CONN:000000000000,AG\r\n");
-	CHECK(b.links == 1);
-	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
-	CHECK(b.links == 0);
-	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
-	feed(&b, "+DISC:A1B2C3D4E5F6,AG\r\n");
-	CHECK(b.links == 1);
-	feed(&b, "+DISC:A1B2C3D4E5F6,HOSTDEVICE\r\n");
-	CHECK(b.links == 0);
 	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n");	// one role: its end ends the entry, as before
 	feed(&b, "+DISC:A1B2C3D4E5F6,AG\r\n");
 	CHECK(b.links == 0);
@@ -610,13 +601,15 @@ static void test_links(void)
 	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	CHECK((bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
 	test_init(&b);
-	// Its own +CONN ends that entry at once: the host is the data link alone; another host device stays
+	// Its own +CONN makes it the host too; the entry stays with its host role, and the host's end ends no entry
 	feed(&b, "+CONN:2E955A00ABCD,HOSTDEVICE\r\n+CONN:2CCF6748017A,HOSTDEVICE\r\n");
 	CHECK(b.links == 2);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
-	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A && b.data_link && !bt_addr_zero(b.data_addr));
+	CHECK(b.links == 2 && b.data_link && !bt_addr_zero(b.data_addr));
 	feed(&b, "+CONN:000000000000,SPP\r\n");
-	CHECK(b.links == 1 && b.linked[0].addr[5] == 0x7A);
+	CHECK(b.links == 2 && !b.data_link);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 0);
 }
 
 // A scan: each device once, its kind from its class, its rssi and name; the all-zero address ends it; the list stops

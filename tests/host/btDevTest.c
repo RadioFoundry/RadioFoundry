@@ -647,6 +647,15 @@ static void test_at_mic_ptt_lost_bytes(void)
 	feed_n(press, sizeof(press) - 1u);
 	run(10);
 	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	// held while a new link waits, its release lost, pressed again: a press made while the link waits keys nothing
+	feed("+CONN=112233445566,HF\r\n");
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	bt_dev_error();
+	now += 30u;	// the skip ends at the press, before any poll
+	feed_n(press, sizeof(press) - 1u);
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
 }
 
 // The session goes off with a host linked and not yet judged: on again with no +READY, nothing of that host is left to

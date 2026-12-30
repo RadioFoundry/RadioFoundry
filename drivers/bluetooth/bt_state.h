@@ -48,10 +48,8 @@ enum { BT_R_NONE, BT_R_OK, BT_R_ERR, BT_R_VER, BT_R_CMDSET };
 
 // The driver's own marks on its linked list, in hal_bt_peer_t.flags (cleared before the core sees an entry)
 #define BT_LINK_JUDGED		0x01u	// the core gave its rights (bt_allow): uses 0 is a refusal
-#define BT_LINK_ROLE_PTT	0x02u	// linked in the module's PTT role
-#define BT_LINK_ROLE_PHONE	0x04u	// linked in the module's host role (HOST..., SPP...)
-#define BT_LINK_ROLE_AG		0x08u	// linked in its classic role (AG): one device may hold this and the host role
-#define BT_LINK_ROLES		0x0Eu	// an entry lasts while it holds one of them
+#define BT_LINK_ROLE_PTT	0x02u	// linked in the module's PTT role, else as below
+#define BT_LINK_ROLE_PHONE	0x04u	// linked in the module's host role (HOST...), else its classic role (AG)
 
 typedef struct {
 	char line[BT_LINE_KEEP];	// the line or payload under way (its first BT_LINE_KEEP bytes)

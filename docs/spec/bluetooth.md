@@ -296,8 +296,9 @@ if every device that could have sent the payload has it. Each linked classic dev
 (`bt_kinds[].sends`), and the host (`+CONN:<address>,SPP`, a Low Energy or a classic serial app: the module names both
 the same way) counts until it writes in the Low Energy tunnel. A payload there is the host's, and from then on classic
 payloads are never its own. Nothing at all while any classic link is unknown: one with no entry on the list, refused,
-or not yet judged, whatever its kind, as a device reports its own class. A phone linked in the host role and as a
-hands-free device has one entry, which goes only when both links have ended.
+or not yet judged, whatever its kind, as a device reports its own class. A device a query reports in the host role
+(`HOST...`) before its serial link's own line keeps that entry until the host role ends: the serial link's end leaves
+it, as its rights can only narrow the tunnel's.
 
 | Kind | Counts for |
 |---|---|
