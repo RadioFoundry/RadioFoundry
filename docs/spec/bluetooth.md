@@ -179,11 +179,13 @@ A menu offers only what the kind can do; an unknown kind offers PTT and keys and
 The rows are Pair and Don't pair. For a kind that can carry the Computer link (phone, computer, unknown), on a module
 that carries data, they are Pair, Computer link and Don't pair: the cursor starts on Pair, so a habitual OK never gives
 a device the host link. Computer link adds that choice to the kind's defaults and turns on the radio's Computer link
-setting, which gives the link back to every paired device allowed it, as turning the row on does. The rows are fixed
+setting, which gives the link back to every paired device allowed it, as turning the row on does. A device already on
+the list (paired from a search while the question showed) keeps its own choices, and the setting stays as it was. The rows are fixed
 when the question opens: a module that gains or loses data while it shows moves no answer under the cursor. Pair puts the device on the list with its kind's defaults. The answer applies to the link the device has: it needs no reconnect. Don't pair or Back refuses it. A device that leaves before
 the answer ends the question. The core goes through the linked devices again only when the links change (a new
 link, one that ends, a data link's kind learned from the payloads), after an answer, a search, a Connect or a
-Forget: the paired list is read from the codeplug area then, not every second.
+Forget: the paired list is read from the codeplug area then, not every second. Each time, every linked device is told
+what it may do, nothing included: the driver holds a new link's data back until it has been told.
 
 **Name.** A module that still has the name it came with is given the codeplug's radio name once it is set up, or
 "RadioFoundry" without one. The user can change the name and the 4- or 6-digit pairing PIN in the menu; each is read
@@ -252,7 +254,8 @@ error costs one write, not the session. The bytes dropped may have held a link's
 quiet the radio asks the module which links are up (`AT+CONN?`), as it does after a line lost to a receive error. A
 role with none up ends the links that came up in that role, whatever kind of device they are: a phone found by a search
 and linked as a hands-free device isn't the host. The host may show in the answer's host line too, and gets no second
-entry for it. A lost end of one of two links in the same role stays until that role's next change. A payload that gets
+entry for it. Only an empty serial line (`SPP`) or the host's `+DISC` ends the host: whether the module lists a Low
+Energy host in its host line isn't known, and an empty one would end a transfer. A lost end of one of two links in the same role stays until that role's next change. A payload that gets
 no byte for 100 ms is dropped too. Dropped bytes may have held a
 release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
 would key again.
@@ -274,7 +277,9 @@ that just linked has no rights until the core judges it, at its next policy run:
 nothing new either, but a PTT the microphone already holds stays held until it is let go, so a headset coming back
 into range doesn't cut a transmission. The PTT
 button's own line still counts. A microphone that opened its link beside another device gets its kind once it is the
-only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it.
+only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it. A `+PTT=`
+or `+KEY=` line counts for that only while no other device that writes in the classic tunnel (a phone, a host that
+hasn't written over Low Energy) is linked, as the line may be that device's.
 
 With no host named, a payload in the classic tunnel gets only what every linked device that sends data (a speaker
 microphone, a phone) may do: a microphone allowed PTT and a phone allowed only the Computer link leave it neither. The
@@ -363,8 +368,8 @@ Fixed sizes, no per-feature rings:
 | Item | Bytes | Why this size |
 |---|---|---|
 | Parser line | 64 | Every field parsed sits in the first 64 bytes of a line |
-| Scan list | 4 × 29 | A screen's rows; a full list keeps the strongest |
-| Linked list | 2 × 29 | A PTT button and one other device; a data link has no entry |
+| Scan list | 4 × 31 | A screen's rows; a full list keeps the strongest |
+| Linked list | 3 × 31 | One per module role: a PTT button, a hands-free device, a classic host; a data link has no entry. A classic device past it goes on the off list, and the classic tunnel may do nothing while it is linked |
 | Request line | 48 | The longest command, the name set |
 | Host link | 256 + 224 | Section 6 (`CONFIG_BT_HOSTLINK` only) |
 | Raw log | 8 × 48 | Bring-up only (`CONFIG_BT_HOSTLINK`) |

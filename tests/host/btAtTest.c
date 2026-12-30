@@ -409,11 +409,12 @@ static void test_hf_owner(void)
 	CHECK(b.links == 1 && !bt_ptt(&b));		// a disconnect ends PTT from anywhere
 	feed(&b, "+HFREQ:1\r\n");
 	CHECK(bt_ptt(&b));
-	// The list full (a button and the headset): a third device's link gets no entry, so the button can't be told apart
-	feed(&b, "+HFREQ:0\r\n+CONN=0011223344AA,PTT-1\r\n");
+	// The list full (a button, the headset and a phone app): a fourth device's link gets no entry, so the button can't
+	// be told apart
+	feed(&b, "+HFREQ:0\r\n+CONN=0011223344AA,PTT-1\r\n+CONN=0011223344D2,HOST\r\n");
 	allow_all(&b);
 	feed(&b, "+CONN=0011223344A3,AG\r\n+HFREQ:1\r\n");
-	CHECK(b.links == 2 && b.off_n == 1u && !bt_ptt(&b));
+	CHECK(b.links == 3 && b.off_n == 1u && !bt_ptt(&b));
 	// A second button off the list leaving says nothing about the classic device still off it
 	feed(&b, "+CONN=0011223344B1,PTT-2\r\n+DISC=0011223344B1,PTT-2\r\n+HFREQ:1\r\n");
 	CHECK(b.off_n == 1u && !bt_ptt(&b));
@@ -426,9 +427,9 @@ static void test_hf_owner(void)
 	feed(&b, "+HFREQ:0\r\n+CONN=0011223344A4,AG\r\n");
 	CHECK(b.off_n == 1u);
 	feed(&b, "+DISC=0011223344AA,PTT-1\r\n+CONN=0011223344A4,HF\r\n");
-	CHECK(b.off_n == 0u && b.links == 2);
+	CHECK(b.off_n == 0u && b.links == 3);
 	feed(&b, "+DISC=0011223344A4,HF\r\n+HFREQ:1\r\n");
-	CHECK(b.links == 1 && bt_ptt(&b));
+	CHECK(b.links == 2 && bt_ptt(&b));
 	// A phone app's link carries data only: the headset's button still counts beside it
 	test_init(&b);
 	feed(&b, "+CONN=0011223344A1,AG\r\n+CONN=0011223344D1,HOST\r\n");
@@ -500,6 +501,10 @@ static void test_links(void)
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN:2E955A00ABCD,HOSTDEVICE\r\n");
 	CHECK(b.links == 0 && b.data_link);
+	// A classic link with the host's address in another role is a link of its own
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+CONN=2E955A00ABCD,AG\r\n");
+	CHECK(b.links == 1 && b.data_link);
 }
 
 // A scan: each device once, its kind from its class, its rssi and name; the all-zero address ends it; the list stops
@@ -849,11 +854,12 @@ static void test_tunnel_owner(void)
 	CHECK(!bt_ptt(&b) && bt_data_uses(&b) == 0);
 	bt_allow(&b, X, HAL_BT_USE_AUDIO);	// paired: the mic's PTT counts beside it
 	CHECK(bt_ptt(&b));
-	// a headset and a PTT button fill the list
+	// a headset and two PTT buttons fill the list
 	test_init(&b);
-	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344AA,PTT-1\r\n");
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344AA,PTT-1\r\n+CONN=0011223344AB,PTT-2\r\n");
 	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
 	bt_allow(&b, F, HAL_BT_USE_PTT);
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xAB", HAL_BT_USE_PTT);
 	feed(&b, "+CONN:112233445566,AG\r\n");
 	uint8_t kind = b.linked[0].kind;
 	tunnel(&b, hello);
@@ -937,14 +943,15 @@ static void test_tunnel_owner(void)
 	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
 	tunnel(&b, "x");
 	CHECK(bt_data_uses(&b) == HAL_BT_USE_PTT);
-	// A query's answer that no host is up ends a host whose +DISC was lost: its rights go with it
-	for (int k = 0; k < 2; k++) {
-		test_init(&b);
-		feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
-		bt_allow(&b, A, HAL_BT_USE_HOST);
-		feed(&b, k == 0 ? "+CONN:000000000000,HOST\r\n" : "+CONN:000000000000,SPP\r\n");
-		CHECK(bt_addr_zero(b.data_addr) && !b.data_link && bt_data_uses(&b) == 0);
-	}
+	// A query's answer that no serial host is up ends a host whose +DISC was lost: its rights go with it. An empty host
+	// line doesn't: whether the module lists a Low Energy host there isn't known, and a transfer would end
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_HOST);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(!bt_addr_zero(b.data_addr) && b.data_link && bt_data_uses(&b) == HAL_BT_USE_HOST);
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(bt_addr_zero(b.data_addr) && !b.data_link && bt_data_uses(&b) == 0);
 	// A speaker mic and a phone linked: a payload gets only what both may do, so neither borrows the other's rights
 	test_init(&b);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");
@@ -960,6 +967,31 @@ static void test_tunnel_owner(void)
 	bt_allow(&b, A, HAL_BT_USE_HOST);
 	tunnel(&b, "x");
 	CHECK(bt_data_uses(&b) == HAL_BT_USE_HOST);
+	// A mic that opened beside a headset leaves: a phone app's +PTT= line doesn't make the headset the mic
+	test_init(&b);
+	b.scan_n = 1;
+	memset(&b.scan[0], 0, sizeof(b.scan[0]));
+	memcpy(b.scan[0].addr, "\x00\x11\x22\x33\x44\xE1", 6);
+	b.scan[0].kind = HAL_BT_KIND_HEADSET;
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344E1,HF\r\n");
+	bt_allow(&b, L, HAL_BT_USE_PTT);
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xE1", HAL_BT_USE_AUDIO);
+	tunnel(&b, hello);
+	CHECK(b.data_kind == HAL_BT_KIND_MIC && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+CONN=0011223344D3,HOST\r\n");
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xD3", HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(b.linked[0].kind == HAL_BT_KIND_HEADSET);
+	// A PTT button, the mic and a paired phone: each has an entry, and the mic's PTT counts as far as the phone's does
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:3C8DB2101B00,AG\r\n");
+	b.linked[1].kind = HAL_BT_KIND_MIC;
+	feed(&b, "+CONN=0011223344D4,HOST\r\n");
+	CHECK(b.links == 3 && b.off_n == 0u);
+	bt_allow(&b, F, HAL_BT_USE_PTT);
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	bt_allow(&b, (const uint8_t *)"\x00\x11\x22\x33\x44\xD4", HAL_BT_USE_PTT);
+	CHECK(bt_classic_uses(&b) == HAL_BT_USE_PTT);
 }
 
 static void test_errors(void)
@@ -1549,11 +1581,12 @@ static void test_mic_is_not(void)
 	// the mic waits on the off list, a listed device leaves, then a role's answer clears the off list: the next device
 	// to link isn't the mic
 	test_init(&b);
-	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN=112233445566,SPP-1\r\n+CONN:3C8DB2101B00,AG\r\n");
-	CHECK(b.links == 2 && b.off_n == 1);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN=112233445566,SPP-1\r\n+CONN=0011223344AB,PTT-2\r\n"
+		 "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 3 && b.off_n == 1);
 	tunnel(&b, hello);
 	feed(&b, "+DISC:112233445566,SPP-1\r\n+CONN:000000000000,AG\r\n+CONN:AABBCCDDEEFF,AG\r\n");
-	CHECK(b.links == 2 && b.linked[1].kind == HAL_BT_KIND_OTHER);
+	CHECK(b.links == 3 && b.linked[2].kind == HAL_BT_KIND_OTHER);
 	// a device allowed nothing opens beside a paired one of no known kind
 	test_init(&b);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");

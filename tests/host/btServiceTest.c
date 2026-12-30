@@ -90,12 +90,15 @@ static bool fake_disconnect(const hal_bt_peer_t *p) { (void)p; disconnects++; re
 static bool fake_scan(bool ptt) { (void)ptt; return true; }
 static bool fake_connect(const hal_bt_peer_t *p) { connected = *p; connects++; return true; }
 
-// What the core allowed each linked device: kept in the fake's list, as the driver keeps it
+// What the core allowed each linked device: kept in the fake's list, as the driver keeps it. told: the device was told,
+// nothing too (the driver holds a new link back until then)
+static bool told[3];
 static bool fake_allow(const uint8_t addr[6], uint8_t uses)
 {
 	for (uint8_t i = 0; i < links; i++) {
 		if (memcmp(linked[i].addr, addr, 6) == 0) {
 			linked[i].uses = uses;
+			told[i] = true;
 			return true;
 		}
 	}
@@ -378,6 +381,27 @@ static void test_ask(void)
 	CHECK(!bt_is_paired(gb.addr) && !bt_is_paired(ga.addr) && !bt_host_link() && linked[0].uses == 0);
 	CHECK(bt_pair_request(&q) && same(&q, &gb));	// still asked
 	CHECK(ran(answer(BT_PAIR_NO)));
+	// Every linked device is told what it may do, nothing too: one asked about, or refused, isn't held as not yet judged
+	links = 0;
+	hal_bt_peer_t gq = peer(0x4D, HAL_BT_KIND_OTHER, "");
+	told[0] = false;
+	link_up(&gq);
+	bt_tick();
+	CHECK(bt_pair_request(&q) && same(&q, &gq) && told[0] && linked[0].uses == 0);
+	CHECK(ran(answer(BT_PAIR_NO)));
+	// Paired from a search while the question was open: the answer finds it on the list without the Computer link, so
+	// the radio's own setting stays off
+	links = 0;
+	hal_bt_peer_t gs = peer(0x4C, HAL_BT_KIND_PHONE, "Phone 3");
+	bt_set_host_link(false);
+	link_up(&gs);
+	CHECK(bt_pair_request(&q) && same(&q, &gs));
+	(void)bt_connect(&gs);
+	gen++;
+	bt_tick();
+	CHECK(bt_is_paired(gs.addr) && bt_pair_request(&q) && same(&q, &gs));
+	CHECK(ran(answer(BT_PAIR_HOST)) && (linked[0].uses & HAL_BT_USE_HOST) == 0 && !bt_host_link());
+	CHECK(ran(bt_forget(&gs)));
 	// Refused, the only classic link: its link ends once. Linked again it gets nothing until the user searches, with
 	// no question and no second disconnect
 	links = 0;

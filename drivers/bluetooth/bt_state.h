@@ -31,7 +31,8 @@
 // A skip ends sooner: the module sends each write it passes on in one burst, and a host writes every 40 ms or more,
 // so a skip that waited BT_STALL_MS would never end under a steady transfer (bluetooth.md 6)
 #define BT_SKIP_QUIET_MS	20u
-#define BT_LINKED_MAX		2u	// linked devices kept: a PTT button and one other (a data link has no entry)
+#define BT_LINKED_MAX		3u	// linked devices kept: one per module role, a PTT button, a hands-free device and a classic
+					// host (a data link has no entry)
 #define BT_OFF_LIST_MAX		2u	// classic links past the list kept by address
 #define BT_SCAN_MAX		4u	// devices a scan keeps, the strongest (a screen's rows; each costs 29 bytes of RAM)
 #define BT_MODULE_VER		24u	// "ET12_AQQX_V10043" and room
@@ -454,6 +455,19 @@ static inline void bt_mic_left(bt_t *b, bool gone_mic)
 	}
 }
 
+// Another device that writes in the classic tunnel is linked: a phone, or a host that hasn't written over Low Energy.
+// A +PTT= or +KEY= line may then be its own, so it tells nothing about which device is the mic
+static inline bool bt_data_writer(const bt_t *b)
+{
+	for (uint8_t i = 0; i < b->links; i++) {
+		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
+		if (bt_kinds[k].data) {
+			return true;
+		}
+	}
+	return !bt_addr_zero(b->data_addr) && !b->host_le;
+}
+
 // Whether a payload (b->line, n bytes) is a speaker mic's own: its PTT or key line, or a BT01's key event
 static inline bool bt_mic_speaks(const bt_t *b, uint16_t n)
 {
@@ -470,7 +484,7 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	b->payload = b->n;
 	b->data_link = true;
 	b->mic_end = mic;
-	if (mic && b->data_kind == HAL_BT_KIND_MIC && bt_mic_speaks(b, n)) {
+	if (mic && b->data_kind == HAL_BT_KIND_MIC && bt_mic_speaks(b, n) && !bt_data_writer(b)) {
 		bt_mic_is(b);	// it opened its link beside another device, which may have left since
 	}
 	// While a new link waits for its rights too, if the mic holds PTT: its release must come through (bt_spkmic_tick

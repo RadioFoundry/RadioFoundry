@@ -339,7 +339,7 @@ static bool pair_answer(const uint8_t addr[6], uint8_t how)
 	}
 	bool ok = remember(&p, true, &uses);
 	// The host link only once the pairing is stored: the user, told it failed, has given nothing
-	if (ok && host && !bt_host_link()) {
+	if (ok && host && (uses & HAL_BT_USE_HOST) != 0u && !bt_host_link()) {	// not for a device already paired without it
 		bt_set_host_link(true);
 	}
 	if (board.bt->allow != NULL) {
@@ -524,7 +524,7 @@ static void policy(void)
 		if (memcmp(p.addr, zero, 6) == 0) {
 			continue;	// a data link with no address: nothing to go by, so it gets nothing
 		}
-		uint8_t uses = 0, now_uses = p.uses;
+		uint8_t uses = 0;
 		if (!is_refused(p.addr)) {
 			p.uses = bt_kind_uses(p.kind);	// taken only by a device new to the list
 			p.flags = bt_kind_flags(p.kind);
@@ -537,8 +537,8 @@ static void policy(void)
 				ask = true;
 			}
 		}
-		if (now_uses != uses && board.bt->allow != NULL) {
-			(void)board.bt->allow(p.addr, uses);
+		if (board.bt->allow != NULL) {
+			(void)board.bt->allow(p.addr, uses);	// nothing too: till told, the driver holds a new link back
 		}
 	}
 }

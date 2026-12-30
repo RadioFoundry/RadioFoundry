@@ -202,7 +202,7 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 		b->mic_ptt = false;
 		b->monitor = false;
 	}
-	if (want == 0xFFu || strcmp(role, "SPP") == 0 || bt_starts(role, "HOST")) {
+	if (want == 0xFFu || strcmp(role, "SPP") == 0) {	// HOST...: whether the module lists a Low Energy host there isn't known
 		if (!bt_addr_zero(b->data_addr)) {
 			b->data_link = false;	// a tunnel with no address rides a classic link: that one stays
 		}
@@ -233,7 +233,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		}
 		return;
 	}
-	if (bt_peer_find(b->linked, b->links, a) >= 0 || memcmp(a, b->data_addr, 6) == 0) {
+	if (bt_peer_find(b->linked, b->links, a) >= 0 || (bt_starts(name, "HOST") && memcmp(a, b->data_addr, 6) == 0)) {
 		return;		// the host may show in a query's HOSTDEVICE line too: it has no entry
 	}
 	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
