@@ -269,13 +269,14 @@ bool dmrDataUdpCompress(uint16_t srcPort, uint16_t dstPort);
 #define DMR_UDPC_ID_GROUP			2
 #define DMR_UDPC_IDS(said, daid)	((uint8_t)(((said) << 4) | (daid)))
 int dmrDataCompressUDPHeader(uint16_t ipId, uint8_t ids, uint16_t srcPort, uint16_t dstPort, uint8_t out[DMR_UDPC_HEADER_MAX]);
-// The user data of an IP packet (layer 4 from l4) in the module's IP buffer, from DMR ID src to dst (group: a
+// The user data of an IP packet (layer 4 from l4) in the module's packet buffer, from DMR ID src to dst (group: a
 // talkgroup) with the IP addresses srcIp and dstIp. With the compressed header (SAP 3) when compress is set, it is UDP
 // with a consistent length, and both addresses are ones a receiver rebuilds from the IDs (dmrDataIdAddress(false, src)
 // or dmrDataPeripheralAddress(src); dmrDataIdAddress(group, dst) or, to a radio, dmrDataPeripheralAddress(dst)); else
 // with the full IPv4 header (SAP 4) and the addresses as given. ttl: the IPv4 TTL, DMR_IP_TTL_DEFAULT for the radio's own. ipId: the IPv4 identification (a retry keeps it;
-// dmrDataNextIpId() for a new packet). Returns the length (0: too long or malformed), *pdu points at it (valid until
-// the next build) and *sap says which
+// dmrDataNextIpId() for a new packet). Returns the length (0: too long or malformed), *pdu points at it and *sap says
+// which. The buffer is the one the burst builders work in: a dmrDataBuild... call given pdu uses it up (encrypted, on a
+// private channel), and one that returns 0 leaves it as it was. The radio task only
 int dmrDataEncodeIP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint8_t protocol,
 					const uint8_t *l4, int length, bool compress, uint16_t ipId, const uint8_t **pdu, uint8_t *sap);
 uint16_t dmrDataNextIpId(void);
@@ -289,8 +290,11 @@ typedef struct
 } dmrDataIpTxStats_t;
 void dmrDataGetIpTxStats(dmrDataIpTxStats_t *stats);
 void dmrDataResetIpTxStats(void);
-// Count a packet sent: its user data (as dmrDataEncodeIP gave it) and the block type it goes in
-void dmrDataCountIpTx(uint8_t sap, const uint8_t *pdu, int length, uint8_t blockType, bool confirmed);
+// The length of a packet's user data (as dmrDataEncodeIP gave it) with the full IPv4 / UDP header: read before the bursts
+// are built. length itself for a full header, or a pdu too short to hold a compressed one
+int dmrDataIpFullLength(uint8_t sap, const uint8_t *pdu, int length);
+// Count a packet sent: its dmrDataIpFullLength, the length it went with, and the block type it goes in
+void dmrDataCountIpTx(uint8_t sap, int full, int length, uint8_t blockType, bool confirmed);
 int dmrDataBuildResponseAck(uint8_t sap, uint32_t dst, uint32_t src, uint8_t sendSeq, dmrBurst_t *out);
 // The ACK class / type of a response packet (dmrDataPacket_t.response): class 0, type 1
 #define DMR_RESPONSE_IS_ACK(r)		(((r) & 0xF8) == 0x08)
