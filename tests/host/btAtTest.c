@@ -542,9 +542,15 @@ static void test_links(void)
 	CHECK(b.links == 1);
 	feed(&b, "+DISC:A1B2C3D4E5F6,HOSTDEVICE\r\n");
 	CHECK(b.links == 0);
-	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6\r\n+CONN:A1B2C3D4E5F6,My Phone\r\n");
+	// a link by device name or none is a classic one, on a new entry or an entry it shares
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,My Phone\r\n");
 	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,AG\r\n");
 	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6\r\n+CONN:A1B2C3D4E5F6,SPP\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	feed(&b, "+DISC:A1B2C3D4E5F6,SPP\r\n+CONN:000000000000,AG\r\n");
 	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n+DISC:A1B2C3D4E5F6\r\n");	// no role: every link
 	CHECK(b.links == 0);
 	// A role's end lets go of what came over it, the entry staying for its other link: the hands-free role the
@@ -563,6 +569,27 @@ static void test_links(void)
 	b.mic_ptt = true;
 	feed(&b, "+CONN:000000000000,PTTKEYDEVICE\r\n");	// a role nobody holds: a held PTT goes on
 	CHECK(b.mic_ptt);
+	// the host role's end lets go of the mic's opening too: that link may have sent it
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	b.mic_open = true;
+	feed(&b, "+DISC:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	CHECK(b.links == 1 && !b.mic_open);
+	// the host's serial line taking over its host role ends no link: a held PTT goes on
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	b.mic_ptt = true;
+	b.monitor = true;
+	feed(&b, "+CONN:A1B2C3D4E5F6,SPP\r\n");
+	CHECK(b.links == 0 && b.data_link && b.mic_ptt && b.monitor);
+	// a classic role's query line ends the off list before the mic is judged: with only a button left, the next
+	// classic device isn't taken for the mic
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN=0011223344A1,AG\r\n+CONN=0011223344A2,AG\r\n");
+	feed(&b, "+CONN=0011223344A3,AG\r\n");
+	CHECK(b.links == 3 && b.off_n == 1u);
+	b.data_kind = HAL_BT_KIND_MIC;
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 1 && b.off_n == 0u && b.data_kind == HAL_BT_KIND_OTHER);
 	// A phone's hands-free link and its serial app share the address: the app's lines, either one, leave the
 	// hands-free entry
 	test_init(&b);

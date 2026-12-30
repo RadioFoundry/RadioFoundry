@@ -156,8 +156,8 @@ static inline uint8_t bt_role_word(const char *name)
 }
 
 // Entry i's links in the roles of bit ended (those it held): what came over them is let go. Any of them may have
-// carried the classic tunnel's PTT line and Monitor; the PTT role the button's press; a classic role the hands-free
-// button and the mic's opening. True when the entry holds no role left: the caller drops it (bt_roles_drop)
+// carried the classic tunnel's PTT line, Monitor and the mic's opening; the PTT role the button's press; a classic
+// role the hands-free button. True when the entry holds no role left: the caller drops it (bt_roles_drop)
 static inline bool bt_role_end(bt_t *b, uint8_t i, uint8_t bit)
 {
 	uint8_t had = b->linked[i].flags & bit;
@@ -170,7 +170,9 @@ static inline bool bt_role_end(bt_t *b, uint8_t i, uint8_t bit)
 		}
 		if ((had & BT_LINK_ROLE_AG) != 0u) {
 			b->hf_ptt = false;
-			b->mic_open = false;
+		}
+		if ((had & (BT_LINK_ROLE_AG | BT_LINK_ROLE_PHONE)) != 0u) {
+			b->mic_open = false;	// any classic link may have sent the opening
 		}
 	}
 	return (b->linked[i].flags & BT_LINK_ROLES) == 0u;
@@ -211,7 +213,6 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 			(void)bt_role_end(b, i, bit);
 		}
 	}
-	bool dropped = bt_roles_drop(b);
 	if (off) {
 		b->mic_open = false;	// a classic link ended: the one that kept it may be gone, no other gets the opening
 	}
@@ -220,8 +221,9 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	}
 	if ((bit & BT_LINK_ROLE_AG) != 0u) {
 		b->hf_ptt = false;
-		bt_off_list_clear(b);	// the module ends every classic link at once
+		bt_off_list_clear(b);	// the module ends every classic link at once, before the mic is judged again
 	}
+	bool dropped = bt_roles_drop(b);
 	if (off && !dropped) {
 		bt_mic_left(b, false);
 	}
@@ -249,11 +251,11 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	}
 	if (strcmp(name, "SPP") == 0) {
 		b->data_link = true;	// a host: the data link, no entry
-		// a query gave it one in the host role before this line came: that role is the data link now. The same
-		// device's other links keep the entry
+		// a query gave it one in the host role before this line came: that role is the data link now, no link
+		// ended (nothing is let go). The same device's other links keep the entry
 		int i = bt_peer_find(b->linked, b->links, a);
 		if (i >= 0) {
-			(void)bt_role_end(b, (uint8_t)i, BT_LINK_ROLE_PHONE);
+			b->linked[i].flags &= (uint8_t)~BT_LINK_ROLE_PHONE;
 			(void)bt_roles_drop(b);
 		}
 		if (memcmp(b->data_addr, a, 6) != 0) {
@@ -271,7 +273,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	}
 	int e = bt_peer_find(b->linked, b->links, a);
 	if (e >= 0) {
-		b->linked[e].flags |= role;	// another link of the same device; a device name adds none
+		b->linked[e].flags |= role != 0u ? role : BT_LINK_ROLE_AG;	// another link of the same device
 		return;
 	}
 	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
