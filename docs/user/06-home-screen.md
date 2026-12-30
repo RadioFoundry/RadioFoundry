@@ -60,6 +60,9 @@ During a DMR call, Home shows the caller:
 A call that the radio hears but doesn't play shows why. The reasons are "Other TG: not played" (a talkgroup you don't
 listen to), "Encrypted: not played" and "No codec: voice off". Hold **Monitor** to hear a call on another talkgroup.
 
+During a P25 or NXDN call, Home shows the caller's name when their ID is a private contact in the codeplug, and the ID
+when it isn't. The DMR ID database isn't used, because P25 and NXDN IDs are assigned separately from DMR IDs.
+
 On FM, the activity region shows "Receiving" while the squelch is open, or "Squelch open" (monitor).
 
 On a trunked P25 channel, the radio waits for a voice grant before playing a call or lighting the green receive LED.
