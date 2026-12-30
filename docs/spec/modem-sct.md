@@ -188,8 +188,10 @@ the engine repeats after a chip boot: that one stands as a fault (section 11). T
 of them is left. Both run with the engine's lock held.
 
 A chip that drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers, is
-built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem then sets `hal_dmr_modem_t.tx_no_gps_lc`, and the core
-leaves the position out of our overs. Receiving a caller's GPS Info is unchanged.
+built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem's `hal_dmr_modem_t.tx_no_gps_lc` then says so, and the core
+leaves the position out of our overs. It says so too on a chip whose software version isn't one the driver knows to
+send it, or before the version has answered (section 8). Receiving a caller's GPS Info is unchanged. An over without
+a position leaves none from an earlier over on the air.
 
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port

@@ -3456,6 +3456,24 @@ static void test_dmr_rx_bs_direct(void)
 	chip_packet(tc1, 2, SCT_TYPE_READ, 9230);
 	keep_ticks = false;
 	CHECK(nev == 1 && !(evs[0].flags & DMR_TICK_CC_OTHER));
+
+	// That outbound gone during the transmission: the first reading after it is lost, and the carrier back after the
+	// gap is a new one
+	chip_packet(other, 4, SCT_TYPE_READ, 9300);
+	chip_packet(other, 4, SCT_TYPE_READ, 9330);
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	m->tx_abort();
+	fake_now = 9400;
+	sct_dmr_poll(9400);
+	sct_dmr_carrier(0);
+	fake_now = 9400 + SCT_DMR_CR_LATE_MS + 30;
+	sct_dmr_poll(fake_now);
+	sct_dmr_carrier(1);
+	keep_ticks = true;
+	nev = 0;
+	chip_packet(tc1, 2, SCT_TYPE_READ, fake_now + 30);
+	keep_ticks = false;
+	CHECK(nev == 1 && !(evs[0].flags & DMR_TICK_CC_OTHER));
 	m->stop();
 }
 
@@ -5920,6 +5938,7 @@ static void test_dmr_tx_aux(void)
 	for (int e = 0; e < 2; e++) {
 		aux_known = e == 0;
 		sct_dmr_init(&port_aux);
+		CHECK(m->tx_no_gps_lc != NULL && m->tx_no_gps_lc() == !aux_known);	// a version not known: no position
 		nsent = nev = 0;
 		sct_dmr_poll(t);
 		CHECK(m->start(&cfg, on_event, NULL));
@@ -5967,6 +5986,25 @@ static void test_dmr_tx_aux(void)
 					w = i;
 			CHECK(w >= 0 && mem_written(w, 0x3BB5) == 3 && mem_written(w, 0x3B55) == (bits[0] << 8 | bits[1]));
 		}
+		if (aux_known) {
+			// A write the link didn't take goes at the next burst
+			bool wrote = false;
+
+			m->set_embedded_lc(x8);
+			for (int i = 0; i < 6; i++) {
+				dmr_tx_burst_t vb = burst(DMR_BURST_VOICE, (uint8_t)i, 27);
+				int n0 = nsent;
+
+				bus_refuses = i == 1 ? nsent : -1;
+				CHECK(m->tx_queue(&vb));
+				sct_dmr_poll(t);
+				for (int j = n0; j < nsent; j++)
+					wrote = wrote || mem_written(j, 0x3BB5) > 0;
+				t += 60;
+			}
+			bus_refuses = -1;
+			CHECK(wrote);
+		}
 		// An LC the link didn't take goes at the next burst A
 		static const uint8_t x6[9] = { 0x06, 0, 'N', 'O', 'P', 'Q', 'R', 'S', 'T' };
 		int before = frames_sent();
@@ -5994,6 +6032,32 @@ static void test_dmr_tx_aux(void)
 		}
 		m->tx_abort();
 		t += 1000;
+		// The next overs without a position (a privacy call carries none): the words written go at the first, once
+		for (int over = 0; aux_known && over < 2; over++) {
+			int writes = 0, last_w = -1;
+
+			CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+			b = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
+			b.payload[0] = 0;
+			CHECK(m->tx_queue(&b));
+			sct_dmr_poll(t);
+			frame_ok(t);
+			t += 60;
+			k = nsent;
+			CHECK(aux_superframe(&t, NULL));
+			CHECK(aux_superframe(&t, x4));
+			for (int i = k; i < nsent; i++) {
+				int v = mem_written(i, 0x3BB5);
+
+				if (v >= 0) {
+					writes++;
+					last_w = v;
+				}
+			}
+			CHECK(over == 0 ? writes == 1 && last_w == 0 : writes == 0);
+			m->tx_abort();
+			t += 1000;
+		}
 	}
 	aux_known = true;
 }

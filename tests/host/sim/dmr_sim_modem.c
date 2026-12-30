@@ -165,6 +165,11 @@ const hal_dmr_modem_t sim_modem_gaps = {
 	.tx_listen_gaps = true,
 };
 
+static bool no_gps_lc(void)
+{
+	return true;
+}
+
 // The same, a modem that can't send GPS Info mid-call (tx_no_gps_lc)
 const hal_dmr_modem_t sim_modem_no_gps = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
@@ -172,7 +177,7 @@ const hal_dmr_modem_t sim_modem_no_gps = {
 	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.health = health,
-	.tx_no_gps_lc = true,
+	.tx_no_gps_lc = no_gps_lc,
 };
 
 void sim_reset(void)

@@ -119,6 +119,8 @@ static struct {
 	uint8_t aux_n;
 	bool aux_due;
 	bool aux_have;
+	bool aux_set;
+	bool aux_zero;
 	uint8_t aux_w[16];
 	uint8_t emb_lc[LC_BYTES];
 	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
@@ -137,6 +139,8 @@ static struct {
 	// in a row or the carrier comes back after a gap (the run of one other value, and the gap seen, kept for that)
 	bool cc_other_seen;
 	bool cc_gap;
+	uint8_t cc_cr;		// the board's last carrier reading as cc_read sees it: 0 none, 1 there, 2 none since our transmission
+	uint32_t cc_gone;	// ... when it went (cc_gap)
 	uint8_t cc_own_reads;
 	uint8_t cc_other_val;
 	uint8_t cc_other_run;
@@ -831,7 +835,23 @@ static __attribute__((noinline)) bool aux_send(void)
 	for (uint8_t i = 0; i < 8; i++)
 		add_mem_write(&p, (uint16_t)(a + i), (uint16_t)(s.aux_w[2 * i] << 8 | s.aux_w[2 * i + 1]));
 	add_mem_write(&p, (uint16_t)(x[2] << 8 | x[3]), (uint16_t)(k + 1));
-	return send(&p);
+	if (!send(&p))
+		return false;
+	s.aux_set = true;
+	return true;
+}
+
+static __attribute__((noinline)) bool aux_clear(void)
+{
+	const uint8_t *x = s.port->tx_aux;
+	sct_pkt_t p;
+
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	add_mem_write(&p, (uint16_t)(x[2] << 8 | x[3]), 0);
+	if (!send(&p))
+		return false;
+	s.aux_set = false;
+	return true;
 }
 
 static bool aux_ok(void)
@@ -851,6 +871,7 @@ static bool lc_frame(bool first)
 		s.aux_n = 0;
 		s.aux_due = false;
 		s.aux_have = false;
+		s.aux_zero = s.aux_set;	// an earlier over's, not this one's
 	}
 	if (o >= 8 && !first) {
 		dmr_emb_lc_encode_bits(s.emb_lc, s.aux_w);	// not under aux_send's packet: the stack
@@ -915,9 +936,10 @@ static void tx_pump(void)
 			if (lc) {
 				s.lc_new = false;
 				lc = lc_frame(first);
+			} else if (s.aux_zero && !first) {
+				s.aux_zero = !aux_clear();
 			} else if (s.aux_due && !first) {
-				s.aux_due = false;
-				aux_send();
+				s.aux_due = !aux_send();	// refused: again at the next burst
 			}
 			if (!s.tx_voice)
 				s.tx_lead = s.tx_sent;
@@ -2984,9 +3006,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	rx_voice_clear();
 	s.cr_want = 0;	// the board's next reading after the transmission says what is there
 	// What comes back after it is what was there before, unless that had already gone: a wake-up brings ours up
-	if (s.cc_gap && (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
+	if (s.cc_gap && (int32_t)(s.now - s.cc_gone) >= SCT_DMR_CR_LATE_MS)
 		cc_reads_clear();
 	s.cc_gap = false;
+	s.cc_cr = 2;
 	s.tx_ts = (int8_t)(ts == 2 ? 2 : 1);
 	s.q_count = 0;
 	s.waiting = false;
@@ -3235,20 +3258,25 @@ void sct_dmr_carrier(uint8_t ready)
 		bool was = s.cr_want != 0;
 
 		s.cr_want = ready <= 2 ? ready : 1;
-		if (ready == 0 && was) {
+		if (ready == 0 && was)
 			s.cr_gone = s.now;
-			s.cc_own_reads = 0;
-			s.cc_gap = true;
-		}
 		if (ready != 0 && !was) {
 			s.cr_back = s.now;
 			s.cr_back_kicked = false;
+		}
+		// The first reading after our transmission counts too: the outbound heard before it may have gone meanwhile
+		if (ready == 0 && s.cc_cr != 0) {
+			s.cc_own_reads = 0;
+			s.cc_gap = true;
+			s.cc_gone = s.now;
+		} else if (ready != 0 && s.cc_cr == 0) {
 			// A new outbound, maybe our repeater's: its ticks count until another color code is read in it, so a
 			// late or missing read doesn't hold our repeater back
-			if (s.cc_gap && (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
+			if (s.cc_gap && (int32_t)(s.now - s.cc_gone) >= SCT_DMR_CR_LATE_MS)
 				cc_reads_clear();
 			s.cc_gap = false;
 		}
+		s.cc_cr = ready != 0 ? 1u : 0u;
 		if (ready != 0) {
 			// A repeater's outbound back after a gap the hold kept from the chip (it dropped and keyed again): the
 			// chip stays deaf to it until a ready, so lost, then ready. Direct mode: gaps inside one station's call
@@ -3260,6 +3288,12 @@ void sct_dmr_carrier(uint8_t ready)
 	}
 	carrier_step();
 	unlock();
+}
+
+// No position in our overs on a chip built without it, or one whose software version isn't known (yet) to take it
+static bool x_tx_no_gps_lc(void)
+{
+	return SCT_NO_GPS_LC || (s.port != NULL && s.port->tx_aux != NULL && !aux_ok());
 }
 
 static bool x_rx_acquiring(void)
@@ -3468,7 +3502,7 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.tx_abort = m_tx_abort,
 	.tx_release = m_tx_release,
 	.set_embedded_lc = m_set_embedded_lc,
-	.tx_no_gps_lc = SCT_NO_GPS_LC,
+	.tx_no_gps_lc = x_tx_no_gps_lc,
 	.set_cc_filter = m_set_cc_filter,
 	.is_transmitting = m_is_transmitting,
 	.health = m_health,
