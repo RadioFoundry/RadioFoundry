@@ -163,6 +163,13 @@ static bool rf_read(void *ctx, uint8_t reg, uint16_t *val)
 
 static const at1846s_bus_t rf_bus = { .write = rf_write, .read = rf_read, .delay_ms = hal_delay_ms, .ctx = NULL };
 
+// DMR receive at full AF gain (0x44 dac_vgain 0xF): this radio's 4FSK reaches the HR_C6000 lower than the driver's
+// table (0xE) suits. Voice frames decoded of about 540 (three calls, SDR into the radio): at 0x07EF a transmitter 20 %
+// under the standard's deviation decoded none and one 15 % under 67; at 0x07FF every deviation from 0.8 to 1.2 times
+// the standard's decoded (505 to 521); at 0x07CF and below nothing did. P25 and NXDN decode the same at both
+static const at1846s_reg_t rf_dmr_levels[] = { { 0x44, 0x07FFu } };
+static const at1846s_levels_t rf_levels = { .dmr = rf_dmr_levels, .dmr_n = 1 };
+
 static struct {
 	at1846s_t rf;
 	hrc_t modem;
@@ -711,6 +718,7 @@ static void init(void)
 		return;	// no chip on the bus: status() reports nothing heard
 	}
 	at1846s_attach(&r.rf, &rf_bus);
+	at1846s_set_levels(&r.rf, &rf_levels);
 	count(at1846s_init(&r.rf));
 	hrc6000_attach(&r.modem, bus);
 	count(hrc6000_power_on_init(&r.modem, DMR_MIC_GAIN));
