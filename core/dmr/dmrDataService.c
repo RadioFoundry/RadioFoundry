@@ -109,6 +109,7 @@ static bool txPending = false;			// waiting for a clear channel
 static bool txRunning = false;			// given to the host, waiting for dmrDataServiceTxDone
 static uint32_t txPendingSince;
 static bool txIsReply;
+static bool txIsAuto;					// a location answer or report: owed on the channel it was asked on
 static uint8_t txKind;
 static uint16_t txGuardMs = DMR_DATA_TX_GUARD_MS;
 static bool txChain = true;
@@ -140,6 +141,7 @@ typedef struct
 	uint8_t tmsSeq;
 	bool sack;							// a selective ACK: flags follow
 	bool csbk;							// answers a call alert or radio check: its octets are in flags
+	bool radioCheck;					// ... a radio check from dst
 	uint8_t flags[10];
 } pendingReply_t;
 static pendingReply_t replyQueue[REPLY_QUEUE_SIZE];
@@ -326,6 +328,7 @@ static bool queueTx(int count, uint8_t kind)
 	txBurstCount = count;
 	txPendingSince = now;
 	txIsReply = false;
+	txIsAuto = false;
 	txKind = kind;
 	txPending = true;
 	txGuardCounted = false;
@@ -470,6 +473,7 @@ static struct
 	bool confirmed;
 	bool sms;							// our own text, ETSI IP or TMS (smsFinish at the end), not the gateway's
 	bool tmsAck;						// our TMS ACK: nothing to report at the end
+	bool left;							// ... on the air when the channel changed
 	bool firstTry;						// the next transmission is the packet's first (F set, every block)
 	uint8_t protocol;
 	uint8_t sap;
@@ -958,7 +962,7 @@ static uint8_t ipTries(void)
 // are used up
 static void ipRetry(uint64_t blocks)
 {
-	if ((ipx.tries >= ipTries()) || (ipx.tmsAck && ((ipx.tries >= TMS_ACK_TRIES) || !autoMay())))
+	if ((ipx.tries >= ipTries()) || (ipx.tmsAck && (ipx.left || (ipx.tries >= TMS_ACK_TRIES) || !autoMay())))
 	{
 		ipFinish(DMR_REQ_FAILED);
 		return;
@@ -1782,6 +1786,22 @@ bool dmrDataServiceOwnPosition(lrrpPosition_t *position)
 	return havePosition(position);
 }
 
+static lrrpTrigger_t *lrrpFindTrigger(uint32_t requester, const uint8_t *requestId, uint8_t requestIdLength)
+{
+	for (int i = 0; i < LRRP_TRIGGERS_MAX; i++)
+	{
+		lrrpTrigger_t *t = &lrrpTriggers[i];
+
+		if (t->active && (t->requester == requester) && (t->requestIdLength == requestIdLength) &&
+				(memcmp(t->requestId, requestId, requestIdLength) == 0))
+		{
+			return t;
+		}
+	}
+
+	return NULL;
+}
+
 static void lrrpReceived(uint32_t src, const uint8_t *payload, int length)
 {
 	uint8_t next = (lrrpWriteIdx + 1) % LRRP_QUEUE_SIZE;
@@ -1796,6 +1816,16 @@ static void lrrpReceived(uint32_t src, const uint8_t *payload, int length)
 	pending->src = src;
 	pending->at = now;
 	lrrpWriteIdx = next;
+	// A stop holds when heard: its answer may wait for the airtime or the channel, or never go
+	if (pending->request.type == LRRP_REQUEST_TRIGGERED_STOP)
+	{
+		lrrpTrigger_t *t = lrrpFindTrigger(src, pending->request.requestId, pending->request.requestIdLength);
+
+		if (t != NULL)
+		{
+			t->active = false;
+		}
+	}
 }
 
 static bool lrrpSend(uint32_t dst, const uint8_t *doc, int length, int preambles, bool noFix)
@@ -1811,25 +1841,10 @@ static bool lrrpSend(uint32_t dst, const uint8_t *doc, int length, int preambles
 		return false;
 	}
 	autoSpend();
+	txIsAuto = true;
 	stats.lrrpAnswers++;
 	stats.lrrpNoFix += noFix ? 1 : 0;
 	return true;
-}
-
-static lrrpTrigger_t *lrrpFindTrigger(uint32_t requester, const uint8_t *requestId, uint8_t requestIdLength)
-{
-	for (int i = 0; i < LRRP_TRIGGERS_MAX; i++)
-	{
-		lrrpTrigger_t *t = &lrrpTriggers[i];
-
-		if (t->active && (t->requester == requester) && (t->requestIdLength == requestIdLength) &&
-				(memcmp(t->requestId, requestId, requestIdLength) == 0))
-		{
-			return t;
-		}
-	}
-
-	return NULL;
 }
 
 // A request from the queue; false while the service can't send its answer yet
@@ -1930,12 +1945,6 @@ static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 
 		case LRRP_REQUEST_TRIGGERED_STOP:
 			{
-				lrrpTrigger_t *t = lrrpFindTrigger(pending->src, request->requestId, request->requestIdLength);
-
-				if (t != NULL)
-				{
-					t->active = false;
-				}
 				lrrpSend(pending->src, doc, lrrpBuildTriggeredStopResponse(request->requestId, request->requestIdLength, doc),
 						 DMR_DATA_SMS_PREAMBLES, false);
 			}
@@ -2185,11 +2194,15 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 			tmsAckPending = false;
 			replyReadIdx = replyWriteIdx;
 			lrrpReadIdx = lrrpWriteIdx;
-			txPending = txPending && !txIsReply;
+			txPending = txPending && !txIsReply && !txIsAuto;
 			if (ipx.tmsAck && !txRunning)
 			{
 				txPending = txPending && (txKind != TXK_IP);
 				ipFinish(DMR_REQ_FAILED);
+			}
+			else if (ipx.tmsAck)
+			{
+				ipx.left = true;// on the air now: no retry follows
 			}
 		}
 		channel = *ch;
@@ -2219,6 +2232,10 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 			queueReply(dmrDataBuildCSBKAnswer(reply.flags, channel.ownId, txBursts));
 			autoSpend();
 			stats.csbkAnswersSent++;
+			if (reply.radioCheck)
+			{
+				post(DMR_DATA_EV_RADIO_CHECK_ANSWERED, reply.dst);
+			}
 		}
 		if (reply.tms)
 		{
@@ -2754,16 +2771,20 @@ static bool signalRunning(uint8_t kind)
 	return (sig.kind == kind) && ((sig.state == DMR_REQ_SENDING) || ((sig.state == DMR_REQ_QUEUED) && (sig.tries > 0)));
 }
 
-// The answer to a call alert or radio check, unless a reply waits already: the request comes in several bursts
-static void csbkAnswerQueue(const uint8_t *csbk)
+// The answer to a call alert or radio check (from peer), unless it waits already: the request comes in several bursts
+static void csbkAnswerQueue(const uint8_t *csbk, bool radioCheck, uint32_t peer)
 {
-	pendingReply_t reply = { .queuedAt = now, .csbk = true };
+	pendingReply_t reply = { .queuedAt = now, .dst = peer, .csbk = true, .radioCheck = radioCheck };
 
 	memcpy(reply.flags, csbk, sizeof(reply.flags));
-	if (replyReadIdx == replyWriteIdx)
+	for (uint8_t i = replyReadIdx; i != replyWriteIdx; i = (i + 1) % REPLY_QUEUE_SIZE)
 	{
-		queueReplyEntry(&reply);
+		if (replyQueue[i].csbk && (memcmp(replyQueue[i].flags, reply.flags, sizeof(reply.flags)) == 0))
+		{
+			return;
+		}
 	}
+	queueReplyEntry(&reply);
 }
 
 // A radio check to us (dmrDataRadioCheckKind): the answer to ours, or a request (answered when the setting allows). An
@@ -2792,8 +2813,7 @@ static void handleRadioCheck(const uint8_t *csbk)
 	{
 		return;
 	}
-	post(DMR_DATA_EV_RADIO_CHECK_ANSWERED, peer);
-	csbkAnswerQueue(csbk);
+	csbkAnswerQueue(csbk, true, peer);
 }
 
 // Call alert and radio check: answers to ours, and requests to us (answered, a call alert rings); emergency alarms
@@ -2848,7 +2868,7 @@ static void handleCSBK(const uint8_t *csbk)
 		return;
 	}
 
-	csbkAnswerQueue(csbk);
+	csbkAnswerQueue(csbk, false, source);
 }
 
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs)

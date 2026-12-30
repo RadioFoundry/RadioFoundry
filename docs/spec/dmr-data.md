@@ -92,7 +92,9 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
 - What the radio sends because of someone else's request (radio check answers, TMS ACKs, location answers and reports)
   shares one airtime allowance: 8 s at once, then an eighth of the time. Past it a radio check gets no answer, a TMS ACK
   is dropped and a report is late. Link ACKs don't count.
-- Answers still owed are dropped when the channel changes, and a radio check or location request after 5 s.
+- Answers still owed are dropped when the channel changes, one on the air then is not sent again, and a radio check
+  or location request is dropped after 5 s. A trigger's stop request holds when heard, even if its answer never goes.
+  The radio check answered event comes when the answer goes.
 - An NMEA sentence from and to UDP port 10110 (a DMR APRS position), whoever it is addressed to (usually the APRS
   gateway's ID), outside passthrough and not our own; a compressed header's DAID must be 0 (radio) or 2 (group), not
   1 (USB network, a host behind the radio): to the host's `position` hook, for the APRS station list
