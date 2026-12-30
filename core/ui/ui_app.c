@@ -1533,6 +1533,14 @@ static void quick_unavailable(uint8_t kind)
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
+	case QT_TIMESLOT:
+	case QT_CC:
+		if (ui_quick_trunked(view)) {
+			ui_toast(TR(QUICK_WHY_SYSTEM_SETS_IT, "The trunked system sets it"));
+			break;
+		}
+		ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));
+		break;
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
 }
