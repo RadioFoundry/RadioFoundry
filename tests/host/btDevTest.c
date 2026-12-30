@@ -622,6 +622,79 @@ static void test_at_mic_ptt_through_new_link(void)
 	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
 }
 
+// Lost bytes may have held the microphone's release: its own PTT is let go, and a new press keys again
+static void test_at_mic_ptt_lost_bytes(void)
+{
+	static const uint8_t press[] = "+ADATA:01,5\r\n\x56\x01\x00\x00\x00";
+	at_on();
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	run(200);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	feed_n(press, sizeof(press) - 1u);
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	bt_dev_error();
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+	feed_n(press, sizeof(press) - 1u);
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+}
+
+// The session goes off with a host linked and not yet judged: on again with no +READY, nothing of that host is left to
+// hold back the microphone that links next
+static void test_at_off_clears_host(void)
+{
+	static const uint8_t press[] = "+ADATA:01,5\r\n\x56\x01\x00\x00\x00";
+	hal_bt_config_t c;
+	at_on();
+	feed("+CONN:AABBCCDDEEFF,SPP\r\n");
+	run(50);
+	memset(&c, 0, sizeof(c));
+	c.host_link = true;
+	c.mic_gain = HAL_BT_GAIN_DEFAULT;
+	c.spk_gain = HAL_BT_GAIN_DEFAULT;
+	bt_dev_hal.config(&c);
+	run(2000);
+	CHECK(hal_state() != HAL_BT_ON);
+	c.on = true;
+	bt_dev_hal.config(&c);
+	for (unsigned i = 0; i < 400u && hal_state() != HAL_BT_ON; i++) {
+		run(50);
+		feed("OK\r\n");
+	}
+	CHECK(hal_state() == HAL_BT_ON);
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	run(200);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	feed_n(press, sizeof(press) - 1u);
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+}
+
+// A frame ends at a short quiet: a host writing every 40 ms never leaves the old 100 ms, and the line behind it counts
+static void test_at_aprs_then_stream(void)
+{
+	at_on();
+	feed("+CONN:AABBCCDDEEFF,PTT\r\n");
+	run(200);
+	CHECK(bt_dev_hal.allow((const uint8_t *)"\xAA\xBB\xCC\xDD\xEE\xFF", HAL_BT_USE_PTT));
+	aprs_packet(" plain", false);
+	for (int i = 0; i < 6; i++) {
+		run(40);
+		feed("+DATA:00,004\r\nabcd");
+	}
+	feed("+PTTKEY=1\r\n");
+	run(20);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	// no poll in the quiet: the next byte ends the frame
+	aprs_packet(" plain", false);
+	now += 30u;
+	feed("+PTTKEY=0\r\n");
+	run(10);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+}
+
 // The host stream: the chunk in the tunnel the last payload came in, CR LF after, the next after the module's answer
 static void test_at_stream(void)
 {
@@ -751,6 +824,9 @@ int main(void)
 	test_at_host_le_beside_mic();
 	test_at_headset_mic_through_new_link();
 	test_at_aprs_text();
+	test_at_aprs_then_stream();
+	test_at_mic_ptt_lost_bytes();
+	test_at_off_clears_host();
 	test_at_aprs_tail_asks_links();
 	test_at_stream();
 	test_at_request_then_data();

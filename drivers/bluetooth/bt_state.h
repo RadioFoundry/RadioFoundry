@@ -84,6 +84,9 @@ typedef struct {
 	bool mic_open : 1;		// a speaker mic opened its link before it might: kept, it may ask only once
 	bool mic_held : 1;		// the speaker mic held PTT at the last poll (its PTT line, or bt_spkmic_tick)
 	bool skip_done : 1;		// a skip ended: the bytes dropped may have held a link's start or end (bt_skip_end)
+	bool mic_lost : 1;		// bytes were lost: the speaker mic's own PTT and key are let go too (bt_spkmic_tick)
+	bool frame_quiet : 1;		// the command set's frame under way ends at BT_SKIP_QUIET_MS of quiet (bt_skip_quiet)
+	bool frame_gap : 1;		// a byte came after that quiet: the command set's stall ends the frame before it is read
 	uint8_t data_kind;		// the data link's device by its first payloads (hal_bt_kind_t), OTHER unknown
 	uint8_t data_uses;		// what the data link's named device may do (HAL_BT_USE_*, bt_allow)
 	uint8_t data_addr[6];		// the data link's device when the module named it, else all zero
@@ -124,7 +127,7 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 // What a payload in the classic tunnel may do, the speaker mic's too (its lines come only there). The tunnel names no
 // sender, so a right holds only if every device that could have sent the payload has it: each linked classic device for
 // what its kind sends (bt_kinds), and the named host (,SPP) until it writes in the Low Energy tunnel (host_le). Nothing
-// while a classic link is unknown: one with no entry, refused, or not yet judged (bt_link_pending)
+// while a classic link that may send is unknown: one with no entry, refused, or not yet judged (bt_link_pending)
 static inline uint8_t bt_classic_uses(const bt_t *b)
 {
 	if (b->off_n != 0u) {
@@ -133,8 +136,8 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 	uint8_t may = HAL_BT_USE_ALL, sent = 0;
 	for (uint8_t i = 0; i < b->links; i++) {
 		const bt_kind_t *k = &bt_kinds[b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u];
-		if (k->le) {
-			continue;
+		if (k->le || k->sends == 0u) {
+			continue;	// never a sender in this tunnel: its rights don't count, nor their absence
 		}
 		if (b->linked[i].uses == 0u) {
 			return 0;
@@ -306,6 +309,18 @@ static inline void bt_lost(bt_t *b)
 	}
 	b->mic_ptt = false;
 	b->monitor = false;
+	b->mic_lost = true;
+}
+
+// The host left: the other links stay, its PTT and Monitor end
+static inline void bt_host_gone(bt_t *b)
+{
+	memset(b->data_addr, 0, 6);
+	b->data_uses = 0;
+	b->host_le = false;
+	b->host_judged = false;
+	b->mic_ptt = false;
+	b->monitor = false;
 }
 
 // The same, and the line or payload under way is lost with them
@@ -314,6 +329,7 @@ static inline void bt_error(bt_t *b)
 	bt_lost(b);
 	b->n = 0;
 	b->in = BT_IN_LINE;
+	b->frame_quiet = false;
 	b->errors++;
 }
 
@@ -323,6 +339,7 @@ static inline void bt_skip(bt_t *b)
 	b->in = BT_IN_SKIP;
 	b->n = 1;
 	b->stall_n = 0;
+	b->frame_quiet = false;
 	bt_lost(b);		// a release may be among the bytes dropped
 }
 
@@ -630,15 +647,18 @@ static inline void bt_skip_end(bt_t *b)
 static inline void bt_skip_quiet(bt_t *b, uint32_t t)
 {
 	// Signed: a poll's time, read before its lock, may be older than a byte the interrupt stamped since
-	if (b->in == BT_IN_SKIP && (int32_t)(t - b->stall_ms) >= (int32_t)BT_SKIP_QUIET_MS) {
+	bool quiet = (int32_t)(t - b->stall_ms) >= (int32_t)BT_SKIP_QUIET_MS;
+	if (b->in == BT_IN_SKIP && quiet) {
 		bt_skip_end(b);
+	} else if (b->frame_quiet && quiet) {
+		b->frame_gap = true;
 	}
 }
 
 // After a byte or a receive error at t: a skip under way times its quiet from here
 static inline void bt_skip_mark(bt_t *b, uint32_t t)
 {
-	if (b->in == BT_IN_SKIP) {
+	if (b->in == BT_IN_SKIP || b->frame_quiet) {
 		b->stall_ms = t;
 	}
 }

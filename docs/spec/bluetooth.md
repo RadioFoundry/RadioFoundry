@@ -270,11 +270,10 @@ would key again.
 
 An APRS add-on board passes each packet it hears on as `+APRS:`, the flag 0x7E, the AX.25 frame with its FCS, and the
 flag, with no length and no byte stuffing. A `~` in the packet's text is the same byte as the flag, and the text before
-it can carry a good FCS, so no flag proves the end. The frame ends when the line was quiet for 100 ms. What follows
-the last flag is read as the module's lines if it ends in LF: a line sent right behind a packet counts up to 100 ms
-late. A host writing every 40 ms leaves no such quiet, so a packet heard during a transfer runs on to the frame's
-length limit (404 bytes) and is dropped with the writes in it, as a receive error would be; the host link sends them
-again. No byte in the frame can end it sooner, as a packet's text could carry any of them.
+it can carry a good FCS, so no flag proves the end. The board sends a frame in one burst, so the frame ends at 20 ms of
+quiet (`BT_SKIP_QUIET_MS`), timed at the next byte or at the poll: a host writes every 40 ms or more, so its next write
+or a microphone's press after the packet is read whole. What follows the last flag within the burst is read as the
+module's lines if it ends in LF. No byte in the frame can end it sooner, as a packet's text could carry any of them.
 
 **Whose payload it is.** A payload names no device. While a classic device that is allowed nothing is linked, listed or
 not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The number in a
@@ -296,8 +295,9 @@ The classic tunnel doesn't name its sender, so a payload there gets one rule (`b
 if every device that could have sent the payload has it. Each linked classic device counts for what its kind may send
 (`bt_kinds[].sends`), and the host (`+CONN:<address>,SPP`, a Low Energy or a classic serial app: the module names both
 the same way) counts until it writes in the Low Energy tunnel. A payload there is the host's, and from then on classic
-payloads are never its own. Nothing at all while a classic link is unknown: one with no entry on the list, refused, or
-not yet judged.
+payloads are never its own. Nothing at all while a classic link of a kind that sends is unknown: one with no entry on
+the list, refused, or not yet judged. A phone linked in the host role keeps one entry when its hands-free link comes
+too, and that entry stays when its serial link ends.
 
 | Kind | Counts for |
 |---|---|
@@ -368,7 +368,7 @@ of the bytes before it, counted in NNN; the microphone's have none.
 | 0x62 | Radio | `62` + sum: the link ended | |
 
 Each frame restarts a 4.5 s timer. When it runs out, PTT and the key are let go, so a microphone that goes away
-mid-transmission doesn't hold the transmitter on. The session stays, because the microphone is silent while idle: the
+mid-transmission doesn't hold the transmitter on. Lost bytes let them go too, as its release may have been among them. The session stays, because the microphone is silent while idle: the
 radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or the microphone's
 link ends. While the data link is not allowed **PTT and keys** (section 3.1), as while another device without rights is
 linked (section 6), the session waits: PTT and the key are let go, payloads are dropped, so they can't change the zone,

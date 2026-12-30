@@ -239,6 +239,9 @@ void bt_dev_byte(uint8_t c)
 {
 	uint32_t t = hal_millis();
 	bt_skip_quiet(&bt, t);
+	if (bt.frame_gap && CS->stall != NULL) {
+		CS->stall(&bt, t);	// the frame ended in the quiet before this byte
+	}
 #if CONFIG_BT_HOSTLINK
 	uint32_t lines = bt.lines;
 	bt.mic_end = false;
@@ -449,6 +452,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_off_list_clear(&bt);
 		bt_mic_left(&bt, true);
 		bt.data_link = false;
+		bt_host_gone(&bt);
 		bt.send_wait = false;
 		gate_on = false;
 		bt.detents = 0;
@@ -490,7 +494,9 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
 	}
 	bt.mic_open = bt.mic_open && !mic && bt_linked(&bt);
-	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), now) || text;
+	bool lost = bt.mic_lost;
+	bt.mic_lost = false;
+	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), lost, now) || text;
 	if (bt.mic_held) {
 		keys |= BT_KEY_PTT;
 	}

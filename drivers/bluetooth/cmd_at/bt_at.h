@@ -147,17 +147,6 @@ static inline void bt_at_tunnel(bt_at_t *a, bt_t *b, const char *s, uint8_t in)
 	}
 }
 
-// The host left: the other links stay, its PTT and Monitor end
-static inline void bt_host_gone(bt_t *b)
-{
-	memset(b->data_addr, 0, 6);
-	b->data_uses = 0;
-	b->host_le = false;
-	b->host_judged = false;
-	b->mic_ptt = false;
-	b->monitor = false;
-}
-
 // The role a linked entry came up in, as bt_kind_of_link gives it for the module's role names
 static inline uint8_t bt_link_role(const bt_peer_t *p)
 {
@@ -249,7 +238,15 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		}
 		return;
 	}
-	if (bt_peer_find(b->linked, b->links, a) >= 0 || (bt_starts(name, "HOST") && memcmp(a, b->data_addr, 6) == 0)) {
+	int e = bt_peer_find(b->linked, b->links, a);
+	if (e >= 0) {
+		if (!bt_starts(name, "HOST") && (b->linked[e].flags & BT_LINK_ROLE_PHONE) != 0u) {
+			b->linked[e].flags &= (uint8_t)~BT_LINK_ROLE_PHONE;	// its classic link too: the host's end leaves it
+			b->link_gen++;
+		}
+		return;
+	}
+	if (bt_starts(name, "HOST") && memcmp(a, b->data_addr, 6) == 0) {
 		return;		// the host may show in a query's HOSTDEVICE line too: it has no entry
 	}
 	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
@@ -393,9 +390,7 @@ static inline void bt_at_line(bt_at_t *a, bt_t *b, const char *s)
 		bt_off_list_clear(b);
 		b->data_link = false;
 		b->data_kind = HAL_BT_KIND_OTHER;
-		memset(b->data_addr, 0, 6);
-		b->data_uses = 0;
-		b->host_le = false;
+		bt_host_gone(b);
 		b->send_wait = false;
 		b->scanning = false;
 		a->readies++;
@@ -438,8 +433,8 @@ static inline uint16_t bt_at_fcs(uint16_t crc, uint8_t c)
 }
 
 
-// A byte of the board's APRS frame. Any flag may be the closing one: the frame goes on until the line is quiet
-// (bt_at_stall)
+// A byte of the board's APRS frame. Any flag may be the closing one (its text may hold one, even where the FCS checks
+// good): the frame goes on until the line is quiet (bt_at_stall)
 static inline void bt_at_aprs_byte(bt_at_t *a, bt_t *b, uint8_t c)
 {
 	if (c == 0x7Eu) {
@@ -500,6 +495,8 @@ static inline void bt_at_byte(bt_at_t *a, bt_t *b, uint8_t c)
 		a->aprs_board = true;
 		b->in = BT_AT_IN_APRS;
 		b->n = 0;
+		b->frame_quiet = true;
+		b->frame_gap = false;
 		a->crc = 0xFFFFu;
 		a->aprs_tail = 0;
 		a->aprs_data = 0;
@@ -533,18 +530,12 @@ static inline bool bt_at_lost(bt_at_t *a, bool lost, uint32_t now)
 	return true;
 }
 
-// From the poll, under the parser's lock (bt_stall). A quiet line ends an APRS frame: whole lines after its last flag
-// are the module's. Not with a tunnel's header in it: the last flag may be a byte of that payload. True when bytes after
-// the frame were dropped: they may have held link lines
-static inline bool bt_at_stall(bt_at_t *a, bt_t *b, uint32_t now)
+// An APRS frame ends: whole lines after its last flag are the module's. Not with a tunnel's header in it: the last flag
+// may be a byte of that payload. True when bytes after the frame were dropped: they may have held link lines
+static inline bool bt_at_aprs_end(bt_at_t *a, bt_t *b)
 {
-	if (b->in != BT_AT_IN_APRS) {
-		bt_stall(b, now);
-		return false;
-	}
-	if (!bt_stalled(b, now, BT_STALL_MS)) {
-		return false;
-	}
+	b->frame_quiet = false;
+	b->frame_gap = false;
 	if (a->aprs_good) {
 		a->aprs_frames++;
 	} else {
@@ -565,6 +556,21 @@ static inline bool bt_at_stall(bt_at_t *a, bt_t *b, uint32_t now)
 	}
 	bt_lost(b);	// a release may be among them
 	return true;
+}
+
+// From the poll, under the parser's lock (bt_stall), and before a byte that ends a frame's quiet (bt_dev_byte). The
+// board sends a frame in one burst: BT_SKIP_QUIET_MS of quiet ends it, before what a host or a microphone writes next.
+// True as bt_at_aprs_end
+static inline bool bt_at_stall(bt_at_t *a, bt_t *b, uint32_t now)
+{
+	if (b->in != BT_AT_IN_APRS) {
+		bt_stall(b, now);
+		return false;
+	}
+	if ((int32_t)(now - b->stall_ms) < (int32_t)BT_SKIP_QUIET_MS) {
+		return false;
+	}
+	return bt_at_aprs_end(a, b);
 }
 
 // The header of a send into a tunnel, AT+ADATA=<ch>,<len> (or AT+DATA=) and CR LF, then the len payload bytes go out.
