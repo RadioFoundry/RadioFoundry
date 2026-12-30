@@ -147,8 +147,8 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 			data_all &= b->linked[i].uses;
 			data = true;
 		} else if (k == HAL_BT_KIND_HEADSET) {
-			// May write too, a speaker mic found by a search: its PTT and keys only, never host link bytes, so a
-			// classic serial host keeps its Computer link beside the user's headset
+			// May write too, a speaker mic found by a search: its PTT and keys only, never host link bytes,
+			// so a classic serial host keeps its Computer link beside the user's headset
 			all &= (uint8_t)(b->linked[i].uses | HAL_BT_USE_HOST);
 		} else if (k == HAL_BT_KIND_OTHER && !bt_kinds[k].le) {
 			other = b->linked[i].uses;
