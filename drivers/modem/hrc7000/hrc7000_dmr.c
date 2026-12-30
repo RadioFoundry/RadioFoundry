@@ -649,8 +649,8 @@ static void lock_tick(hrc7000_dmr_t *e)
 // released here. The receiver hears the channel until our first burst's RF switch, and slot timing taken from anything
 // then ran on unseen through the transmission: the hold after it (rx_hold) kept that timing, not ours, and an answer at
 // another phase was lost. Nothing on the channel is heard from here until our burst ends, so none is left to come back.
-// Aligned, or listening while we send, the timing is a sender's we follow: kept
-static void drain_begin(hrc7000_dmr_t *e)
+// Aligned, or listening while we send, the timing is a sender's we follow: kept. Once a transmission, so from flash
+ENG_FLASHFUNC static void drain_begin(hrc7000_dmr_t *e)
 {
 	bool release = e->tx_timing == DMR_TIMING_OWN && !e->tx_listen && !e->cfg.repeater;
 	w(e, C7_LAYER2_TXRX_CTRL, release ? TXRX_SYNC_RELEASE : TXRX_NONE);
