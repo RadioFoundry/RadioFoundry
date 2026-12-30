@@ -386,9 +386,10 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   - The capture's own LC: the same talker. Only then does an unchanged page 2 count after a whole superframe (the
     rule above). Otherwise an unchanged page 2 names no caller. This holds for a call that a restart cut too
     ([gotchas 1.19](gotchas/01-hrc6000-timing.md)).
-  - Another good voice LC: given at burst F once the tap gave the same one twice running in the look, since these
-    reads miss bursts and can be torn. Page 2 is the first source, but after a scan step it kept the last channel's LC
-    through the whole next call (bench), so without this rule the call had no caller. The slot checks below apply.
+  - Any good voice LC, the capture's too: given at burst F once the tap gave the same one twice running in the look,
+    since these reads miss bursts and can be torn. Page 2 is the first source, but after a scan step it kept the last
+    channel's LC through the whole next call (bench), so without this rule the call had no caller. The slot checks below
+    apply.
   - With digital monitor's any color code, the fragments of one LC need only share a color code: the engine's own
     (`cc_cur`) may still be another call's at a reception's start.
   - With a call on each slot both areas can hold a new burst. The one whose LCSS fits the burst's voice index is
@@ -640,6 +641,9 @@ before the reception. An LC read then that differs from the last capture is kept
 On the HR_C6000, on the bench (a call joined at burst C of its second superframe), it came before the next F
 in most runs and the LC was taken there; on a weak signal it came one superframe later in 2 of 9 runs, page 2
 still held the old LC at F, and the call played from the superframe after that.
+
+It can also come just after a channel change, with the LC of the last channel's call (bench). An embedded LC takes bursts
+B to E, so one reported less than 6 ticks after the change names no call.
 
 **Joining at burst A.** With no header and no superframe in progress on its slot, a voice sync report (burst A) is
 held, not played: it can be noise or the tail of another slot's call. It is taken when the next frame (2 ticks later)
@@ -1049,7 +1053,7 @@ at the slot start. Earlier runs also found every fourth TS2 burst sent as a zero
 in air order, with soft values and time stamps, for modes the core frames itself. The chip runs in its physical layer
 mode (0x10 bits 4-3 = 00) and only modulates and slices. A session halts the slot engine and takes its three
 interrupt lines and its task; its state lives in the halted engine's event queue (and the soft modem of 10.6 in its
-transmit queue), so a session costs no RAM of its own. Close puts the DMR receive set-up back (0x10 = 0x6E, the MS pattern in the correlator, 0x40 = 0xC3) and the slot
+held bursts and transmit queue), so a session costs no RAM of its own. Close puts the DMR receive set-up back (0x10 = 0x6E, the MS pattern in the correlator, 0x40 = 0xC3) and the slot
 engine restarts the receiver (5.1). Host test: `tests/host/hrc6000AirTest.c`. The same provider serves the HR_C5000
 (10.7).
 
@@ -1198,8 +1202,8 @@ and 0x81 are read first and written back at close.
 - The interrupt copies the full half into a ring of two halves, stamped with its time (the last sample is the
   interrupt's, the first 255 samples earlier). A half that finds the ring full is dropped (`overruns`), and the half
   after it starts the soft modem over, as does the first half after open, `rx_restart` or a transmission.
-- The task runs the soft modem on each half. Its state lies in the halted slot engine's transmit queue, at the first
-  address aligned for it (the queue is bytes; an unaligned state faults).
+- The task runs the soft modem on each half. Its state lies in the halted slot engine's held bursts and
+  transmit queue, at the first address aligned for it (an unaligned state faults).
 - While a transmission is queued and not yet begun (`tx_queue` before `tx_begin`), the task drops each half instead,
   and the first half after starts the soft modem over. The voice encoder starts at that point, and the encoder and
   the soft modem together can take more CPU than the radio has, so the task that begins the transmission never runs. A

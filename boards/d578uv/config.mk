@@ -50,8 +50,8 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # Left out of tools/ci.sh's maximal configuration: what doesn't fit the RAM with DMR on (above). The USB network adapter
 # and everything that runs on it (about 30 KB together), zone sharing (about 6 KB there), Tier III trunking, P25
-# trunking and Phase 2 on it, satellite tracking, signaling tones and voice capture (off by default, a bench tool; about
-# 330 bytes), the Bluetooth host link (off by default; about 2.9 KB) and FOTA updates (off by default; about 7 KB, with
+# trunking and Phase 2 on it, satellite tracking, signaling tones, voice capture (off by default, a bench tool; it
+# captures nothing here, where the modem has the voice), the Bluetooth host link (off by default; about 2.9 KB) and FOTA updates (off by default; about 7 KB, with
 # the 4 KB buffer for a NAND unit)
 MAXIMAL_SKIP := USB_NETWORK NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL \
 	NET_APRSIS MDNS TFTP TFTP_IDDB SNMP DMR_CONTROL_STATION ZONE_SHARE APRS_RX APRS_IGATE DMR_TRUNK DMR_TRUNK_TX \

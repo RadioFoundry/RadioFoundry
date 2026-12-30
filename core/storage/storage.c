@@ -303,37 +303,34 @@ static bool blank(uint32_t addr, uint32_t len)
 // An ownership mark: a valid settings slot of layout 0 (which no settings layout uses, so the settings load their
 // defaults past it) in the first free slot of the ring. Written while the region holds no valid record of ours, so
 // from then on one always exists (saves never erase the sector holding the newest record) and a cut in the middle
-// of a journal rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot
-// One slot's buffer for scan_region and the mark it may write after its scan, under the storage lock (off the start-up
-// task's stack)
-static uint8_t region_slot[STORAGE_SLOT_SIZE];
-
+// of a journal rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot. The record is built
+// on the stack, not in the sector buffer: storage_claim() marks while the system runs, when another user may hold it
 static void mark(const hal_flash_map_t *m)
 {
-	uint8_t *r = region_slot;
+	uint8_t r[STORAGE_SLOT_HDR + 4u];
 	for (uint32_t a = m->settings_addr; a + STORAGE_SLOT_SIZE <= m->settings_addr + m->settings_size;
 	     a += STORAGE_SLOT_SIZE) {
-		if (!rd(a, r, STORAGE_SLOT_SIZE) || storage_slot_check(r) != STORAGE_SLOT_FREE) {
+		if (!blank(a, STORAGE_SLOT_SIZE)) {
 			continue;
 		}
-		memset(r, 0xFF, STORAGE_SLOT_SIZE);
 		put32(&r[0], STORAGE_SLOT_MAGIC);
 		put32(&r[4], 0);		// sequence 0: any real record is newer
 		r[8] = r[9] = 0;		// layout 0
 		r[10] = r[11] = 0;		// no payload
 		put32(&r[STORAGE_SLOT_HDR], storage_crc32(0, r, STORAGE_SLOT_HDR));
 		static const uint8_t commit[4] = { 0, 0, 0, 0 };
-		if (wr(a, r, STORAGE_SLOT_HDR + 4u)) {
+		if (wr(a, r, sizeof(r))) {
 			wr(a + STORAGE_SLOT_COMMIT, commit, sizeof(commit));
 		}
 		return;
 	}
 }
 
-// Classify the settings ring and the journal (storage.h "Foreign region guard")
+// Classify the settings ring and the journal (storage.h "Foreign region guard"). Start-up only (storage_init), before
+// anything can have acquired the sector buffer: a slot at a time goes there, off the start-up task's stack
 static storage_region_t scan_region(const hal_flash_map_t *m)
 {
-	uint8_t *r = region_slot;
+	uint8_t *r = buffer;
 	bool ours = false;			// one valid record of ours somewhere
 	uint16_t other = 0;
 

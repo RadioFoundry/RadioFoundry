@@ -170,8 +170,8 @@ static uint32_t valid_mask, save_mask;
 #define SECTORS_MAX	32u
 static uint32_t next_seq;		// the next record's sequence number: past every record in the ring
 // The slot buffer, used only under the storage lock (kept off the small housekeeping and start-up task stacks). One is
-// enough: next_slot's scan is over before put_record reads its record back, and settings_init calls neither. The
-// record put_record builds has its own
+// enough: put_record builds its record here once next_slot's scan is over, reads it back here once it is written, and
+// builds it again for another try; settings_init calls neither
 static uint8_t slot_buf[SLOT_SIZE];
 
 static uint16_t rec_page(const uint8_t *r) { return (uint16_t)((r[8] | (r[9] << 8)) >> SETTINGS_PAGE_SHIFT); }
@@ -409,19 +409,9 @@ static bool next_slot(uint16_t *sector, uint16_t *slot, bool *erase)
 // One record (page `page`, n bytes of payload) to the next free slot, retried past slots that don't read back
 static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 {
-	static uint8_t r[SLOT_SIZE];
+	uint8_t *r = slot_buf;
 	uint32_t seq = next_seq;
 	uint16_t layout = (uint16_t)(SETTINGS_LAYOUT | (page << SETTINGS_PAGE_SHIFT));
-
-	memset(r, 0xFF, sizeof(r));
-	put32(&r[0], MAGIC);
-	put32(&r[4], seq);
-	r[8] = (uint8_t)layout;
-	r[9] = (uint8_t)(layout >> 8);
-	r[10] = (uint8_t)n;
-	r[11] = (uint8_t)(n >> 8);
-	memcpy(&r[HDR], payload, n);
-	put32(&r[HDR + n], storage_crc32(0, r, HDR + n));
 
 	for (int attempt = 0; attempt < RETRIES; attempt++) {
 		uint16_t sec, sl;
@@ -436,11 +426,20 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 			}
 			stats.erases++;
 		}
-		// The record, then the commit word: a cut in between leaves an unfinished slot, which load skips
+		put32(&r[0], MAGIC);
+		put32(&r[4], seq);
+		r[8] = (uint8_t)layout;
+		r[9] = (uint8_t)(layout >> 8);
+		r[10] = (uint8_t)n;
+		r[11] = (uint8_t)(n >> 8);
+		memcpy(&r[HDR], payload, n);
+		put32(&r[HDR + n], storage_crc32(0, r, HDR + n));
+		// The record, then the commit word: a cut in between leaves an unfinished slot, which load skips. The word
+		// isn't in r, so a read-back that brings nothing leaves no valid record here
+		put32(&r[COMMIT], 0xFFFFFFFFu);
 		static const uint8_t commit[4] = { 0, 0, 0, 0 };
-		uint8_t *back = slot_buf;
 		bool written = board.flash->write(a, r, HDR + n + 4u) && board.flash->write(a + COMMIT, commit, 4) &&
-			       read_slot(sec, sl, back) == SLOT_VALID && get32(&back[4]) == seq;
+			       read_slot(sec, sl, r) == SLOT_VALID && get32(&r[4]) == seq;
 		// Whatever happened, this slot is used now: the next attempt (or record) goes past it
 		stats.sector = sec;
 		stats.slot = sl;
