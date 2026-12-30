@@ -136,7 +136,7 @@ volume (unverified). RadioFoundry gives the radio a volume of its own: 16 steps 
 nibble (bits 3:0). Step 0 mutes the output through register 0x47. Steps 1–16 map to nibble 0–15 with the default
 `DB25D_VOL_GAIN_TOP` of 15, so step 4 gives nibble 3 and the default step 8 gives nibble 7. The dB per nibble step and
 the speaker's distortion at high steps are unverified. For ordinary FM on the BK4819, `DB25D_FM_RX_TRIM_DB` defaults
-to −24 dB for listening calibration. It reduces AF Rx Gain2 from 0x3B to 0x0B at every volume step.
+to −24 dB, set by ear on one radio. It reduces AF Rx Gain2 from 0x3B to 0x0B at every volume step.
 Use `make BOARD=db25d DB25D_FM_RX_TRIM_DB=0` for the previous FM level. APRS receive uses the original gain with its own
 DAC code (4.10). The FD6818 batches keep their existing gain map. The debug link can set a step
 (`radio-features.md` 4.2). In DMR the chip's output is the modem's input (4.5): it uses the digital gain setting and
