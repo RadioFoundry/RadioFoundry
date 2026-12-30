@@ -20,7 +20,8 @@
 #define BT_BAUD			115200u
 #define BT_IRQ_PRIORITY		5	// over USB and the DMA (6): held up behind them at start, it lost received bytes
 
-void MCU_UART4_HANDLER(void)
+// From the flash's zero-wait part with the driver (text_hot.ld): one byte's time to take it
+__attribute__((hot)) void MCU_UART4_HANDLER(void)
 {
 	int32_t c = mcu_uart_take(MCU_UART4);
 	if (c == MCU_UART_ERROR) {

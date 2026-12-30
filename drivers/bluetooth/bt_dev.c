@@ -54,7 +54,7 @@ static volatile uint32_t raw_seq;
 static char raw_at[BT_CTL_LINE];
 static volatile bool raw_at_due;
 
-static void raw_put(const char *pre, const char *s, size_t n)
+static void bt_raw_put(const char *pre, const char *s, size_t n)
 {
 	char *d = raw_log[raw_seq % RAW_LINES];
 	size_t k = strlen(pre);
@@ -73,7 +73,7 @@ static void raw_put(const char *pre, const char *s, size_t n)
 }
 
 // Straight into the log line, no copy on the stack: it runs in the key scan's deepest frame (mic_send)
-static void raw_hex(const char *pre, const uint8_t *p, size_t n)
+static void bt_raw_hex(const char *pre, const uint8_t *p, size_t n)
 {
 	static const char hex[] = "0123456789ABCDEF";
 	char *d = raw_log[raw_seq % RAW_LINES];
@@ -193,7 +193,7 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 	if (n != 0u) {
 		h = data_head(BT_TO_MIC, n, head);
 #if CONFIG_BT_HOSTLINK
-		raw_hex("< ", out, n);	// what goes to the microphone, beside what comes from it
+		bt_raw_hex("< ", out, n);	// what goes to the microphone, beside what comes from it
 #endif
 	}
 	unlock();
@@ -211,7 +211,7 @@ static bool host_ok(void)
 }
 
 // A payload byte for the host link: its own payload's rights, by the tunnel it came in
-static void data_byte(uint8_t c)
+static void bt_dev_data_byte(uint8_t c)
 {
 	if (cfg.host_link && (bt_data_uses(&bt) & HAL_BT_USE_HOST) != 0u) {
 		bt_stream_put(&stream, c);
@@ -230,13 +230,13 @@ void bt_dev_init(void)
 #if CONFIG_BT_HOSTLINK
 	bt_stream_init(&stream);
 	stream.cut_a55a = port->no_a55a;
-	bt.data_byte = data_byte;
+	bt.data_byte = bt_dev_data_byte;
 #endif
 	supply = CS->init(&ses, &bt, port->detect == NULL || port->detect(), cfg.on, port->steps, hal_millis());
 }
 
 // Bytes were lost (bt_lost): the speaker mic's own PTT goes at once, before any byte after the loss is read
-static void mic_lost(void)
+static void bt_dev_mic_lost(void)
 {
 	if (bt.mic_lost) {
 		bt.mic_lost = false;
@@ -253,21 +253,21 @@ void bt_dev_byte(uint8_t c)
 	if (bt.frame_gap && CS->stall != NULL) {
 		CS->stall(&bt, t);	// the frame ended in the quiet before this byte
 	}
-	mic_lost();
+	bt_dev_mic_lost();
 #if CONFIG_BT_HOSTLINK
 	uint32_t lines = bt.lines;
 	bt.mic_end = false;
 	CS->byte(&bt, c);
 	if (bt.lines != lines) {
-		raw_put("", bt.line, strlen(bt.line));	// a whole line: the parser keeps its text until the next byte
+		bt_raw_put("", bt.line, strlen(bt.line));	// a whole line: the parser keeps its text until the next byte
 	} else if (bt.mic_end) {
 		// a whole speaker mic payload, in hex: its binary frames
-		raw_hex("= ", (const uint8_t *)bt.line, bt.payload < BT_LINE_KEEP ? bt.payload : BT_LINE_KEEP);
+		bt_raw_hex("= ", (const uint8_t *)bt.line, bt.payload < BT_LINE_KEEP ? bt.payload : BT_LINE_KEEP);
 	}
 #else
 	CS->byte(&bt, c);
 #endif
-	mic_lost();
+	bt_dev_mic_lost();
 	bt_skip_mark(&bt, t);
 }
 
@@ -285,7 +285,7 @@ static bool send(const char *line, uint16_t n)
 #if CONFIG_BT_HOSTLINK
 	if (ok) {
 		lock();
-		raw_put("> ", line, n);
+		bt_raw_put("> ", line, n);
 		unlock();
 	}
 #endif
@@ -299,7 +299,7 @@ void bt_dev_error(void)
 	} else {
 		bt_error(&bt);
 	}
-	mic_lost();
+	bt_dev_mic_lost();
 	bt_skip_mark(&bt, hal_millis());
 }
 
@@ -455,7 +455,7 @@ uint8_t bt_dev_poll(uint32_t now)
 	} else {
 		bt_stall(&bt, now);
 	}
-	mic_lost();
+	bt_dev_mic_lost();
 	if (tick) {
 		d = CS->tick(&ses, &bt, cfg.on, cfg.has_paired, now);
 	}
