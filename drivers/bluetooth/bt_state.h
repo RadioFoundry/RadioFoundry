@@ -251,16 +251,21 @@ static inline int8_t bt_detents(bt_t *b)
 	return d;
 }
 
-// Bytes are lost (a UART error, or a payload that stopped short), and the line or payload under way with them. They may
-// have held a release, which a module sends once: what is held is let go. A press that latches stays, as the press meant
-// to end it would key again
-static inline void bt_error(bt_t *b)
+// Bytes are lost (a UART error, a payload that stopped short or one skipped). They may have held a release, which a
+// module sends once: what is held is let go. A press that latches stays, as the press meant to end it would key again
+static inline void bt_lost(bt_t *b)
 {
 	if (!b->fob_toggle) {
 		b->fob_ptt = false;
 	}
 	b->mic_ptt = false;
 	b->monitor = false;
+}
+
+// The same, and the line or payload under way is lost with them
+static inline void bt_error(bt_t *b)
+{
+	bt_lost(b);
 	b->n = 0;
 	b->in = BT_IN_LINE;
 	b->errors++;
@@ -272,7 +277,7 @@ static inline void bt_skip(bt_t *b)
 	b->in = BT_IN_SKIP;
 	b->n = 1;
 	b->stall_n = 0;		// the quiet time counts from the next poll
-	bt_release(b);		// a release may be among the bytes dropped
+	bt_lost(b);		// a release may be among the bytes dropped
 }
 
 static inline bool bt_starts(const char *s, const char *p)
@@ -552,7 +557,7 @@ static inline bool bt_stalled(bt_t *b, uint32_t now, uint32_t ms)
 static inline void bt_stall(bt_t *b, uint32_t now)
 {
 	if (bt_stalled(b, now, BT_STALL_MS)) {
-		if (b->in == BT_IN_SKIP) {	// a skip was counted, and lost bytes handled, as it began
+		if (b->in == BT_IN_SKIP) {	// a skip was counted, and its PTT let go, as it began
 			b->n = 0;
 			b->in = BT_IN_LINE;
 		} else {

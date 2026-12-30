@@ -243,7 +243,9 @@ gives up on the rest. Over an AT+ module the reply goes in the tunnel the last p
 
 **What a device writes is never read as the module's lines.** The parser follows a payload by its count. When the count
 can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header), it drops bytes until the
-line was quiet for 100 ms. A payload that gets no byte for 100 ms is dropped too.
+line was quiet for 100 ms. A payload that gets no byte for 100 ms is dropped too. Dropped bytes may have held a
+release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
+would key again.
 
 An APRS add-on board passes each packet it hears on as `+APRS:`, the flag 0x7E, the AX.25 frame with its FCS, and the
 flag, with no length and no byte stuffing. A `~` in the packet's text is the same byte as the flag, and the text before

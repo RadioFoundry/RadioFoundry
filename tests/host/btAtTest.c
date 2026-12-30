@@ -928,6 +928,8 @@ static void test_lost_release(void)
 	allow_all(&b);
 	bt_at_error(&at, &b);
 	CHECK(bt_ptt(&b));
+	bt_stall(&b, 1000);	// the line goes quiet before the next press: bytes right after an error are dropped
+	bt_stall(&b, 2000);
 	feed(&b, "+PTTKEY=1\r\n");
 	CHECK(!bt_ptt(&b));
 	test_init(&b);
@@ -936,6 +938,8 @@ static void test_lost_release(void)
 	feed(&b, "+HFREQ:1\r\n");
 	bt_at_error(&at, &b);
 	CHECK(bt_ptt(&b));
+	bt_stall(&b, 1000);
+	bt_stall(&b, 2000);
 	feed(&b, "+HFREQ:1\r\n");
 	CHECK(!bt_ptt(&b));
 }

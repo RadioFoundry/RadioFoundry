@@ -472,7 +472,7 @@ static inline void bt_at_stall(bt_at_t *a, bt_t *b, uint32_t now)
 			bt_at_byte(a, b, (uint8_t)b->line[i]);	// written no further than read
 		}
 	} else {
-		bt_release(b);	// a release may be among them
+		bt_lost(b);	// a release may be among them
 	}
 }
 
