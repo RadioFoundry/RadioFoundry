@@ -48,8 +48,10 @@ enum { BT_R_NONE, BT_R_OK, BT_R_ERR, BT_R_VER, BT_R_CMDSET };
 
 // The driver's own marks on its linked list, in hal_bt_peer_t.flags (cleared before the core sees an entry)
 #define BT_LINK_JUDGED		0x01u	// the core gave its rights (bt_allow): uses 0 is a refusal
-#define BT_LINK_ROLE_PTT	0x02u	// linked in the module's PTT role, else as below
-#define BT_LINK_ROLE_PHONE	0x04u	// linked in the module's host role (HOST..., SPP...), else its classic role (AG)
+#define BT_LINK_ROLE_PTT	0x02u	// linked in the module's PTT role
+#define BT_LINK_ROLE_PHONE	0x04u	// linked in the module's host role (HOST..., SPP...)
+#define BT_LINK_ROLE_AG		0x08u	// linked in its classic role (AG): one device may hold this and the host role
+#define BT_LINK_ROLES		0x0Eu	// an entry lasts while it holds one of them
 
 typedef struct {
 	char line[BT_LINE_KEEP];	// the line or payload under way (its first BT_LINE_KEEP bytes)
@@ -84,7 +86,7 @@ typedef struct {
 	bool mic_open : 1;		// a speaker mic opened its link before it might: kept, it may ask only once
 	bool mic_held : 1;		// the speaker mic held PTT at the last poll (its PTT line, or bt_spkmic_tick)
 	bool skip_done : 1;		// a skip ended: the bytes dropped may have held a link's start or end (bt_skip_end)
-	bool mic_lost : 1;		// bytes were lost: the speaker mic's own PTT and key are let go too (bt_spkmic_tick)
+	bool mic_lost : 1;		// bytes were lost: the speaker mic's own PTT and key are let go too (bt_dev.c mic_lost)
 	bool frame_quiet : 1;		// the command set's frame under way ends at BT_SKIP_QUIET_MS of quiet (bt_skip_quiet)
 	bool frame_gap : 1;		// a byte came after that quiet: the command set's stall ends the frame before it is read
 	uint8_t data_kind;		// the data link's device by its first payloads (hal_bt_kind_t), OTHER unknown
@@ -127,7 +129,8 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 // What a payload in the classic tunnel may do, the speaker mic's too (its lines come only there). The tunnel names no
 // sender, so a right holds only if every device that could have sent the payload has it: each linked classic device for
 // what its kind sends (bt_kinds), and the named host (,SPP) until it writes in the Low Energy tunnel (host_le). Nothing
-// while a classic link that may send is unknown: one with no entry, refused, or not yet judged (bt_link_pending)
+// while a classic link is unknown: one with no entry, refused, or not yet judged (bt_link_pending), whatever its
+// kind, as a device reports its own class
 static inline uint8_t bt_classic_uses(const bt_t *b)
 {
 	if (b->off_n != 0u) {
@@ -136,8 +139,8 @@ static inline uint8_t bt_classic_uses(const bt_t *b)
 	uint8_t may = HAL_BT_USE_ALL, sent = 0;
 	for (uint8_t i = 0; i < b->links; i++) {
 		const bt_kind_t *k = &bt_kinds[b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u];
-		if (k->le || k->sends == 0u) {
-			continue;	// never a sender in this tunnel: its rights don't count, nor their absence
+		if (k->le) {
+			continue;
 		}
 		if (b->linked[i].uses == 0u) {
 			return 0;

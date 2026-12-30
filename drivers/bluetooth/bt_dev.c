@@ -235,6 +235,17 @@ void bt_dev_init(void)
 	supply = CS->init(&ses, &bt, port->detect == NULL || port->detect(), cfg.on, port->steps, hal_millis());
 }
 
+// Bytes were lost (bt_lost): the speaker mic's own PTT goes at once, before any byte after the loss is read
+static void mic_lost(void)
+{
+	if (bt.mic_lost) {
+		bt.mic_lost = false;
+#if BT_SPKMIC
+		bt_spkmic_lost();
+#endif
+	}
+}
+
 void bt_dev_byte(uint8_t c)
 {
 	uint32_t t = hal_millis();
@@ -242,6 +253,7 @@ void bt_dev_byte(uint8_t c)
 	if (bt.frame_gap && CS->stall != NULL) {
 		CS->stall(&bt, t);	// the frame ended in the quiet before this byte
 	}
+	mic_lost();
 #if CONFIG_BT_HOSTLINK
 	uint32_t lines = bt.lines;
 	bt.mic_end = false;
@@ -255,6 +267,7 @@ void bt_dev_byte(uint8_t c)
 #else
 	CS->byte(&bt, c);
 #endif
+	mic_lost();
 	bt_skip_mark(&bt, t);
 }
 
@@ -286,6 +299,7 @@ void bt_dev_error(void)
 	} else {
 		bt_error(&bt);
 	}
+	mic_lost();
 	bt_skip_mark(&bt, hal_millis());
 }
 
@@ -441,6 +455,7 @@ uint8_t bt_dev_poll(uint32_t now)
 	} else {
 		bt_stall(&bt, now);
 	}
+	mic_lost();
 	if (tick) {
 		d = CS->tick(&ses, &bt, cfg.on, cfg.has_paired, now);
 	}
@@ -494,9 +509,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
 	}
 	bt.mic_open = bt.mic_open && !mic && bt_linked(&bt);
-	bool lost = bt.mic_lost;
-	bt.mic_lost = false;
-	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), lost, now) || text;
+	bt.mic_held = bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, bt_link_pending(&bt), now) || text;
 	if (bt.mic_held) {
 		keys |= BT_KEY_PTT;
 	}

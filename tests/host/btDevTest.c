@@ -639,6 +639,14 @@ static void test_at_mic_ptt_lost_bytes(void)
 	feed_n(press, sizeof(press) - 1u);
 	run(50);
 	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+	// a press read after a loss, before the next poll: it counts (the microphone sends it once)
+	feed_n(press, sizeof(press) - 1u);
+	feed("+CONN=AABB");
+	bt_dev_error();
+	feed("CCDDEEFF,HF\r\n");
+	feed_n(press, sizeof(press) - 1u);
+	run(10);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
 }
 
 // The session goes off with a host linked and not yet judged: on again with no +READY, nothing of that host is left to

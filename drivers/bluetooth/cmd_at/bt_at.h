@@ -148,10 +148,26 @@ static inline void bt_at_tunnel(bt_at_t *a, bt_t *b, const char *s, uint8_t in)
 }
 
 // The role a linked entry came up in, as bt_kind_of_link gives it for the module's role names
-static inline uint8_t bt_link_role(const bt_peer_t *p)
+static inline uint8_t bt_role_bit(uint8_t kind)
 {
-	return (p->flags & BT_LINK_ROLE_PTT) != 0u ? HAL_BT_KIND_PTT :
-	       (p->flags & BT_LINK_ROLE_PHONE) != 0u ? HAL_BT_KIND_PHONE : HAL_BT_KIND_OTHER;
+	return kind == HAL_BT_KIND_PTT ? BT_LINK_ROLE_PTT : kind == HAL_BT_KIND_PHONE ? BT_LINK_ROLE_PHONE : BT_LINK_ROLE_AG;
+}
+
+// A role of entry i ended: true when it held no other and goes
+static inline bool bt_role_end(bt_t *b, uint8_t i, uint8_t bit)
+{
+	b->linked[i].flags &= (uint8_t)~bit;
+	return (b->linked[i].flags & BT_LINK_ROLES) == 0u;
+}
+
+// Entry i off the list
+static inline void bt_entry_drop(bt_t *b, uint8_t i)
+{
+	bool mic = b->linked[i].kind == HAL_BT_KIND_MIC;
+	b->links--;
+	memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - i) * sizeof(b->linked[0]));
+	b->link_gen++;
+	bt_mic_left(b, mic);
 }
 
 // +CONN with the all-zero address and a role (a query's answer: AG, PTT..., HOST...): that role's links are down,
@@ -161,16 +177,16 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	bool spp = strcmp(role, "SPP") == 0;	// the host's own line, not the host role's: a classic host device stays
 	bool host = !bt_addr_zero(b->data_addr);
 	uint8_t want = role[0] == '\0' ? 0xFFu : bt_kind_of_link(role);
+	uint8_t bit = want == 0xFFu ? BT_LINK_ROLES : spp ? BT_LINK_ROLE_PHONE : bt_role_bit(want);
 	uint8_t k = 0;
 	bool off = (want == 0xFFu || want == HAL_BT_KIND_OTHER) && b->off_n != 0u;
 	bool mic = false, classic = off;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t kind = b->linked[i].kind;
-		// By the role it linked in: a phone found by a search and linked as AG isn't the host. The host's line ends
-		// an entry a query gave the host before its +CONN came
-		bool gone = want == 0xFFu || (spp ? host && memcmp(b->linked[i].addr, b->data_addr, 6) == 0 &&
-						    (b->linked[i].flags & BT_LINK_ROLE_PHONE) != 0u :
-					      bt_link_role(&b->linked[i]) == want);
+		// By the roles it linked in: a phone found by a search and linked as AG isn't the host, and goes only when
+		// its last role does. The host's line ends the host role of an entry a query gave the host before its +CONN
+		bool hit = !spp || (host && memcmp(b->linked[i].addr, b->data_addr, 6) == 0);
+		bool gone = hit && (b->linked[i].flags & bit) != 0u && bt_role_end(b, i, bit);
 		if (!gone) {
 			b->linked[k++] = b->linked[i];
 		}
@@ -221,13 +237,9 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		b->data_link = true;	// a host: the data link, no entry
 		int i = bt_peer_find(b->linked, b->links, a);
 		// a query gave it one in the host role before this line came: its rights would join every classic
-		// link's. The same device's hands-free link (AG) stays
-		if (i >= 0 && (b->linked[i].flags & BT_LINK_ROLE_PHONE) != 0u) {
-			bool mic = b->linked[i].kind == HAL_BT_KIND_MIC;
-			b->links--;
-			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
-			b->link_gen++;
-			bt_mic_left(b, mic);
+		// link's. The same device's hands-free link (AG) keeps the entry
+		if (i >= 0 && (b->linked[i].flags & BT_LINK_ROLE_PHONE) != 0u && bt_role_end(b, (uint8_t)i, BT_LINK_ROLE_PHONE)) {
+			bt_entry_drop(b, (uint8_t)i);
 		}
 		if (memcmp(b->data_addr, a, 6) != 0) {
 			memcpy(b->data_addr, a, 6);
@@ -238,16 +250,16 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		}
 		return;
 	}
-	int e = bt_peer_find(b->linked, b->links, a);
+	bool host = bt_starts(name, "HOST") && memcmp(a, b->data_addr, 6) == 0;	// a query's HOSTDEVICE line for the
+	int e = bt_peer_find(b->linked, b->links, a);					// host: that role has no entry
 	if (e >= 0) {
-		if (!bt_starts(name, "HOST") && (b->linked[e].flags & BT_LINK_ROLE_PHONE) != 0u) {
-			b->linked[e].flags &= (uint8_t)~BT_LINK_ROLE_PHONE;	// its classic link too: the host's end leaves it
-			b->link_gen++;
+		if (!host) {
+			b->linked[e].flags |= bt_role_bit(bt_kind_of_link(name));	// another role of the same device
 		}
 		return;
 	}
-	if (bt_starts(name, "HOST") && memcmp(a, b->data_addr, 6) == 0) {
-		return;		// the host may show in a query's HOSTDEVICE line too: it has no entry
+	if (host) {
+		return;
 	}
 	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
 	if (classic) {
@@ -268,7 +280,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	memset(p, 0, sizeof(*p));
 	memcpy(p->addr, a, 6);
 	p->kind = bt_kind_of_link(name);
-	p->flags = p->kind == HAL_BT_KIND_PTT ? BT_LINK_ROLE_PTT : p->kind == HAL_BT_KIND_PHONE ? BT_LINK_ROLE_PHONE : 0u;
+	p->flags = bt_role_bit(p->kind);
 	int f = bt_peer_find(b->scan, b->scan_n, a);
 	if (f >= 0) {
 		if (p->kind == HAL_BT_KIND_OTHER) {
@@ -294,10 +306,18 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 		b->data_link = false;
 		bt_host_gone(b);
 		int h = bt_peer_find(b->linked, b->links, a);
-		if (h < 0 || (b->linked[h].flags & BT_LINK_ROLE_PHONE) == 0u) {
-			return;	// none in the host role: the same device's hands-free link stays
+		if (h < 0 || (b->linked[h].flags & BT_LINK_ROLE_PHONE) == 0u || !bt_role_end(b, (uint8_t)h, BT_LINK_ROLE_PHONE)) {
+			return;	// none in the host role, or the same device's hands-free link stays
 		}
 		// a query gave the host an entry before its +CONN came: the entry ends with it, or its rights would stay
+	}
+	if (addr && s[12] == ',' && !bt_addr_zero(a)) {
+		int r = bt_peer_find(b->linked, b->links, a);
+		uint8_t bit = bt_role_bit(bt_kind_of_link(s + 13));
+		if (r >= 0 && (b->linked[r].flags & bit) != 0u && !bt_role_end(b, (uint8_t)r, bit)) {
+			bt_release(b);	// one of its roles ended, the entry stays for the other
+			return;
+		}
 	}
 	bool mic = false;
 	bt_release(b);
@@ -513,14 +533,15 @@ static inline void bt_at_byte(bt_at_t *a, bt_t *b, uint8_t c)
 static inline bool bt_at_lost(bt_at_t *a, bool lost, uint32_t now)
 {
 	if (lost) {
-		if (!a->lost_ask && now - a->lost_ms >= BT_AT_LOST_RESET_MS) {
+		if (!a->lost_ask && (int32_t)(now - a->lost_ms) >= (int32_t)BT_AT_LOST_RESET_MS) {
 			a->lost_n = 0;
 		}
 		a->lost_ask = true;
 		a->lost_ms = now;
 		return false;
 	}
-	if (!a->lost_ask || now - a->lost_ms < (BT_AT_LOST_MS << a->lost_n)) {
+	// Signed: the interrupt may stamp a loss after the poll read its time (bt_dev_byte's stall)
+	if (!a->lost_ask || (int32_t)(now - a->lost_ms) < (int32_t)(BT_AT_LOST_MS << a->lost_n)) {
 		return false;
 	}
 	a->lost_ask = false;

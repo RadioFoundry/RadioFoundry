@@ -295,15 +295,15 @@ The classic tunnel doesn't name its sender, so a payload there gets one rule (`b
 if every device that could have sent the payload has it. Each linked classic device counts for what its kind may send
 (`bt_kinds[].sends`), and the host (`+CONN:<address>,SPP`, a Low Energy or a classic serial app: the module names both
 the same way) counts until it writes in the Low Energy tunnel. A payload there is the host's, and from then on classic
-payloads are never its own. Nothing at all while a classic link of a kind that sends is unknown: one with no entry on
-the list, refused, or not yet judged. A phone linked in the host role keeps one entry when its hands-free link comes
-too, and that entry stays when its serial link ends.
+payloads are never its own. Nothing at all while any classic link is unknown: one with no entry on the list, refused,
+or not yet judged, whatever its kind, as a device reports its own class. A phone linked in the host role and as a
+hands-free device has one entry, which goes only when both links have ended.
 
 | Kind | Counts for |
 |---|---|
 | Speaker microphone, phone, a device of no known kind | every right |
 | Headset | audio, PTT and keys: a microphone found by a search has a headset's class, but sends no host link bytes |
-| Car kit, headphones, the PTT button (Low Energy) | nothing: they don't write in the classic tunnel |
+| Car kit, headphones, the PTT button (Low Energy) | nothing: they don't write in the classic tunnel (a refused car kit or headphones still stop it, as above) |
 
 So a microphone allowed PTT beside a phone allowed only the Computer link gets neither, and beside a device of no known
 kind it keys only once that device is allowed PTT too. A headset allowed audio only keeps PTT off but leaves the

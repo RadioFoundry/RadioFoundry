@@ -559,7 +559,8 @@ static void test_links(void)
 	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
 	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_PTT | HAL_BT_USE_HOST));
 	CHECK(bt_classic_uses(&b) == HAL_BT_USE_PTT);
-	// A car kit sends nothing in the tunnel: refused, it leaves the microphone its PTT
+	// A car kit sends nothing in the tunnel: allowed audio only, it leaves the microphone its PTT. Refused, it stops
+	// the tunnel all the same, as any device reports its own class
 	test_init(&b);
 	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
 	tunnel(&b, "\x01" "ANY-UV COM MODE");
@@ -567,14 +568,36 @@ static void test_links(void)
 	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_MIC);
 	b.linked[1].kind = HAL_BT_KIND_CAR;
 	CHECK(bt_allow(&b, b.linked[0].addr, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
-	CHECK(bt_allow(&b, b.linked[1].addr, 0));
+	CHECK(bt_allow(&b, b.linked[1].addr, HAL_BT_USE_AUDIO));
 	CHECK((bt_classic_uses(&b) & HAL_BT_USE_PTT) != 0u);
+	CHECK(bt_allow(&b, b.linked[1].addr, 0));
+	CHECK(bt_classic_uses(&b) == 0u);
 	// A phone in the host role, then its hands-free link, then its serial link: the hands-free link keeps its entry
 	test_init(&b);
 	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n+CONN:A1B2C3D4E5F6,SPP\r\n");
 	CHECK(b.links == 1 && b.data_link);
 	feed(&b, "+DISC:A1B2C3D4E5F6,SPP\r\n");
 	CHECK(b.links == 1);
+	// Both roles on one entry: it goes only with the last, whichever way each ends
+	test_init(&b);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:000000000000,HOSTDEVICE\r\n");
+	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,HOSTDEVICE\r\n+CONN:A1B2C3D4E5F6,AG\r\n");
+	feed(&b, "+DISC:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+DISC:A1B2C3D4E5F6,HOSTDEVICE\r\n");
+	CHECK(b.links == 0);
+	feed(&b, "+CONN:A1B2C3D4E5F6,AG\r\n");	// one role: its end ends the entry, as before
+	feed(&b, "+DISC:A1B2C3D4E5F6,AG\r\n");
+	CHECK(b.links == 0);
+	// A loss the interrupt stamped after the poll read its time is no old loss
+	bt_at_init(&at);
+	CHECK(!bt_at_lost(&at, true, 10001u));
+	CHECK(!bt_at_lost(&at, false, 10000u));
+	CHECK(!bt_at_lost(&at, false, 10400u) && bt_at_lost(&at, false, 10501u));
 	// No host named, a phone app linked: the headset limits PTT and keys the same way, the Computer link stays
 	test_init(&b);
 	feed(&b, "+SCAN:A0B1C2D3E4F6,5A020C,-070,\"Phone\"\r\n+SCAN:3C8DB2101B00,240404,-065,\"BT01\"\r\n");
