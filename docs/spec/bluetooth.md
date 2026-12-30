@@ -258,8 +258,8 @@ role with none up ends the links that came up in that role, whatever kind of dev
 and linked as a hands-free device isn't the host. The host may show in the answer's host line too, and gets no second
 entry for it. Only an empty serial line (`SPP`) or the host's `+DISC` ends the host: whether the module lists a Low
 Energy host in its host line isn't known, and an empty one would end a transfer. Either ends the host alone, never a
-classic device linked in the host role. An entry a query gave the host before its own `+CONN` came ends at that line,
-or at the host's end if the line was lost: its rights would otherwise join every classic link's. A role with nothing up, the answer's usual line, leaves a held speaker mic
+classic device linked in the host role. An entry a query gave the host (in the host role) before its own `+CONN` came ends at that line,
+or at the host's end if the line was lost; the same device's hands-free link, a phone's with its serial app open, stays: its rights would otherwise join every classic link's. A role with nothing up, the answer's usual line, leaves a held speaker mic
 PTT and Monitor alone; they end when a link that may have sent them ends. A lost end of one of two links in the same role stays until that role's next change. A payload that gets
 no byte for 100 ms is dropped too. Dropped bytes may have held a
 release, which a module sends once, so a held PTT is let go; a press that latches stays, as the press meant to end it
@@ -282,7 +282,8 @@ that just linked has no rights until the core judges it, at its next policy run:
 nothing new either, but a PTT the microphone already holds stays held until it is let go, so a headset coming back
 into range doesn't cut a transmission. That holds for its PTT line (`+PTT=P`) and its binary key events alike, and for a microphone still of a headset's class
 (found by a search, not yet known by its opening). A
-refusal lets it go, and rights given later key nothing until the next press. The PTT
+refusal lets it go, and rights given later key nothing until the next press. A press made while the link waits, its
+Monitor key too, is let go the same way. The PTT
 button's own line still counts. A microphone that opened its link beside another device gets its kind once it is the
 only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it. Its opening and a `+PTT=`
 or `+KEY=` line count for that only while no other device that writes in the classic tunnel (a phone, a host that

@@ -455,6 +455,19 @@ static void test_at_mic_text_ptt_through_new_link(void)
 	feed("+ADATA:01,8\r\n+PTT=R\r\n");
 	run(50);
 	CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+	// Pressed while a new link waits: let go, so the rights given later key nothing; the monitor key too
+	static const uint8_t Y[] = { 0x66, 0x55, 0x44, 0x33, 0x22, 0x11 };
+	feed("+CONN=665544332211,HF\r\n");
+	run(50);
+	feed("+ADATA:01,8\r\n+PTT=P\r\n+ADATA:01,8\r\n+KEY=03\r\n");
+	run(50);
+	CHECK((bt_dev_poll(now) & (BT_KEY_PTT | BT_KEY_MONITOR)) == 0u);
+	CHECK(bt_dev_hal.allow(Y, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	run(50);
+	CHECK((bt_dev_poll(now) & (BT_KEY_PTT | BT_KEY_MONITOR)) == 0u);
+	feed("+ADATA:01,8\r\n+PTT=P\r\n");
+	run(50);
+	CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
 }
 
 // A Low Energy host's link holds its own rights: a speaker mic's payload in the classic tunnel neither takes the

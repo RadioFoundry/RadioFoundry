@@ -176,7 +176,8 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 		uint8_t kind = b->linked[i].kind;
 		// By the role it linked in: a phone found by a search and linked as AG isn't the host. The host's line ends
 		// an entry a query gave the host before its +CONN came
-		bool gone = want == 0xFFu || (spp ? host && memcmp(b->linked[i].addr, b->data_addr, 6) == 0 :
+		bool gone = want == 0xFFu || (spp ? host && memcmp(b->linked[i].addr, b->data_addr, 6) == 0 &&
+						    (b->linked[i].flags & BT_LINK_ROLE_PHONE) != 0u :
 					      bt_link_role(&b->linked[i]) == want);
 		if (!gone) {
 			b->linked[k++] = b->linked[i];
@@ -227,7 +228,9 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	if (strcmp(name, "SPP") == 0) {
 		b->data_link = true;	// a host: the data link, no entry
 		int i = bt_peer_find(b->linked, b->links, a);
-		if (i >= 0) {	// a query gave it one before this line came: its rights would join every classic link's
+		// a query gave it one in the host role before this line came: its rights would join every classic
+		// link's. The same device's hands-free link (AG) stays
+		if (i >= 0 && (b->linked[i].flags & BT_LINK_ROLE_PHONE) != 0u) {
 			bool mic = b->linked[i].kind == HAL_BT_KIND_MIC;
 			b->links--;
 			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
@@ -290,8 +293,9 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	if (addr && strcmp(s + 12, ",SPP") == 0) {
 		b->data_link = false;
 		bt_host_gone(b);
-		if (bt_peer_find(b->linked, b->links, a) < 0) {
-			return;
+		int h = bt_peer_find(b->linked, b->links, a);
+		if (h < 0 || (b->linked[h].flags & BT_LINK_ROLE_PHONE) == 0u) {
+			return;	// none in the host role: the same device's hands-free link stays
 		}
 		// a query gave the host an entry before its +CONN came: the entry ends with it, or its rights would stay
 	}

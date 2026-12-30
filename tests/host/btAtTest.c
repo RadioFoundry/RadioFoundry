@@ -525,7 +525,15 @@ static void test_links(void)
 	CHECK(b.links == 1);
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
 	CHECK(b.links == 0);
+	// A phone's hands-free link and its serial app share the address: the app's lines, either one, leave the
+	// hands-free entry
 	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,AG\r\n+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && b.data_link);
+	feed(&b, "+CONN:000000000000,SPP\r\n");
+	CHECK(b.links == 1);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n+DISC:2E955A00ABCD,SPP\r\n");
+	CHECK(b.links == 1 && !b.data_link);
 	// A classic host named: a device with a headset's class may write in the tunnel too (a speaker mic found by a
 	// search), so the host's rights reach a classic payload only where that device has them as well
 	test_init(&b);
