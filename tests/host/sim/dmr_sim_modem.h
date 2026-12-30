@@ -49,6 +49,7 @@ typedef struct {
 	unsigned split_ons, split_offs;	// tx_split calls
 	unsigned configures;	// configure calls (each restarts a real modem's receiver)
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again
+	unsigned rx_moves;	// rx_moved calls: the receiver is on another frequency
 	uint8_t emb_lc[9];
 	bool emb_lc_set;
 	uint8_t cur_f[4];	// voice burst F's field

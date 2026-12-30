@@ -43,11 +43,12 @@ _NO_LISTEN = ("receiving between our own bursts isn't written: no single frequen
 _NO_SPLIT_DUPLEX = "the base station outbound isn't written (BOARD_NOT_WRITTEN HOTSPOT_SPLIT)"
 
 _GPS_LC = "the chip sends a GPS Info LC mid-call like any other embedded LC"
+_MOVED = "the driver keeps nothing of a frequency's transmitters that rx_restart doesn't drop"
 
 # {the table's name: {hook: why the driver leaves it out}}
 MISSING = {
-    "hrc_glue_dmr": dict(_BURST_MODEM, tx_no_gps_lc=_GPS_LC),
-    "hrc_dmr": dict(_BURST_MODEM, tx_no_gps_lc=_GPS_LC,
+    "hrc_glue_dmr": dict(_BURST_MODEM, tx_no_gps_lc=_GPS_LC, rx_moved=_MOVED),
+    "hrc_dmr": dict(_BURST_MODEM, tx_no_gps_lc=_GPS_LC, rx_moved=_MOVED,
                     rx_call_ended="the driver gives every embedded LC heard, so no call's LC is held back"),
     "sct_dmr_modem": {
         "tx_listen": _NO_LISTEN, "tx_listen_split": _NO_LISTEN, "tx_fill": _NO_LISTEN,

@@ -1822,11 +1822,17 @@ static uint32_t fake_now;	// the time of the test's last call in
 static bool bus_down;	// the bus refuses every packet (a chip that stopped answering at the start's packets)
 
 static int bus_refuses = -1;	// ... or this one, however often it comes
+static int bus_refuse_word = -1;	// ... or the next one that writes this data memory word
 
 static bool d_send(const uint8_t *buf, uint16_t len, void *ctx)
 {
 	if (bus_down || nsent == bus_refuses)
 		return false;
+	for (int j = 0; bus_refuse_word >= 0 && j + 4 < len; j++)
+		if (buf[j] == 0x3F && (buf[j + 1] << 8 | buf[j + 2]) == bus_refuse_word) {
+			bus_refuse_word = -1;
+			return false;
+		}
 	if (nsent < SENT_MAX) {
 		memcpy(sent[nsent].pkt, buf, len);
 		sent[nsent].len = len;
@@ -3474,6 +3480,30 @@ static void test_dmr_rx_bs_direct(void)
 	chip_packet(tc1, 2, SCT_TYPE_READ, fake_now + 30);
 	keep_ticks = false;
 	CHECK(nev == 1 && !(evs[0].flags & DMR_TICK_CC_OTHER));
+
+	// One burst's DMR_CC and DMR_SLOT_TYPE are one read, in one packet or two: the next burst's makes it two in a row
+	static const uint8_t cc5[] = { SCT_F_DMR_CC, 0x05 };
+	static const uint8_t both[] = { SCT_F_DMR_CC, 0x05, SCT_F_DMR_SLOT_TYPE, 0x51, SCT_F_DMR_SLOT_FOUND, 0x84 };
+	uint32_t tb = fake_now + 60;
+
+	keep_ticks = true;
+	nev = 0;
+	chip_packet(cc5, 2, SCT_TYPE_READ, tb);
+	chip_packet(other, 4, SCT_TYPE_READ, tb + 2);
+	chip_packet(both, 6, SCT_TYPE_READ, tb + 30);
+	keep_ticks = false;
+	CHECK(nev == 2 && !(evs[0].flags & DMR_TICK_CC_OTHER) && (evs[1].flags & DMR_TICK_CC_OTHER));
+
+	// A receive restart on the same frequency keeps that outbound known (a wake-up's); the receiver moved doesn't
+	keep_ticks = true;
+	nev = 0;
+	m->rx_restart();
+	chip_packet(tc1, 2, SCT_TYPE_READ, tb + 60);
+	m->rx_restart();
+	m->rx_moved();
+	chip_packet(tc1, 2, SCT_TYPE_READ, tb + 90);
+	keep_ticks = false;
+	CHECK(nev == 2 && (evs[0].flags & DMR_TICK_CC_OTHER) && !(evs[1].flags & DMR_TICK_CC_OTHER));
 	m->stop();
 }
 
@@ -5924,6 +5954,77 @@ static bool aux_superframe(uint32_t *t, const uint8_t *lc)
 	return before < 0;
 }
 
+// Writes of the count word in sent[k..nsent): how many, the last value, the first one's packet
+static int aux_count_writes(int k, int *last, int *at)
+{
+	int n = 0;
+
+	for (int i = k; i < nsent; i++) {
+		int v = mem_written(i, 0x3BB5);
+
+		if (v >= 0) {
+			if (n++ == 0)
+				*at = i;
+			*last = v;
+		}
+	}
+	return n;
+}
+
+// A transmission after tx_begin: an LC header and two superframes (lc in the second), or a CSBK alone
+static void aux_tx(uint32_t *t, const uint8_t *lc, bool voice)
+{
+	dmr_tx_burst_t b = burst(voice ? DMR_BURST_VOICE_LC_HEADER : DMR_BURST_CSBK, 0, 12);
+
+	b.payload[0] = 0;
+	CHECK(m->tx_queue(&b));
+	sct_dmr_poll(*t);
+	frame_ok(*t);
+	*t += 60;
+	if (voice) {
+		aux_superframe(t, NULL);
+		aux_superframe(t, lc);
+		aux_superframe(t, NULL);
+	}
+	m->tx_abort();
+	*t += 1000;
+}
+
+// The transmissions after one with a position, without one (a privacy call carries none, a data one neither): what
+// was written is gone before their first burst, once, even when the link refused it at tx_begin
+static void aux_clears(uint32_t *t, const uint8_t *x8, const uint8_t *x4)
+{
+	int k, k1, n, last = -1, at = -1, frame = -1;
+
+	k = nsent;
+	bus_refuse_word = 0x3BB5;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(bus_refuse_word < 0);	// tried at tx_begin
+	aux_tx(t, x4, true);
+	for (int i = k; i < nsent && frame < 0; i++)
+		if (sent_field(i, SCT_F_DATA_FRAME, NULL) != NULL)
+			frame = i;
+	n = aux_count_writes(k, &last, &at);
+	CHECK(n == 1 && last == 0 && frame >= 0 && at < frame);
+
+	k = nsent;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	aux_tx(t, x4, true);
+	CHECK(aux_count_writes(k, &last, &at) == 0);
+
+	// A position again, then data alone
+	k = nsent;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	aux_tx(t, x8, true);
+	CHECK(aux_count_writes(k, &last, &at) >= 1 && last > 0);
+	k = nsent;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	k1 = nsent;
+	aux_tx(t, NULL, false);
+	n = aux_count_writes(k, &last, &at);
+	CHECK(n == 1 && last == 0 && at < k1);
+}
+
 static void test_dmr_tx_aux(void)
 {
 	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
@@ -6032,32 +6133,8 @@ static void test_dmr_tx_aux(void)
 		}
 		m->tx_abort();
 		t += 1000;
-		// The next overs without a position (a privacy call carries none): the words written go at the first, once
-		for (int over = 0; aux_known && over < 2; over++) {
-			int writes = 0, last_w = -1;
-
-			CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-			b = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
-			b.payload[0] = 0;
-			CHECK(m->tx_queue(&b));
-			sct_dmr_poll(t);
-			frame_ok(t);
-			t += 60;
-			k = nsent;
-			CHECK(aux_superframe(&t, NULL));
-			CHECK(aux_superframe(&t, x4));
-			for (int i = k; i < nsent; i++) {
-				int v = mem_written(i, 0x3BB5);
-
-				if (v >= 0) {
-					writes++;
-					last_w = v;
-				}
-			}
-			CHECK(over == 0 ? writes == 1 && last_w == 0 : writes == 0);
-			m->tx_abort();
-			t += 1000;
-		}
+		if (aux_known)
+			aux_clears(&t, x8, x4);
 	}
 	aux_known = true;
 }

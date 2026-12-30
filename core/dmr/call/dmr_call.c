@@ -2789,6 +2789,8 @@ void dmr_call_moved(void)
 	for (uint8_t i = evq_tail; i != __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE); i++)
 		evq[i & (DMR_CALL_EVQ_DEPTH - 1)].has_burst = false;
 	call_moved();
+	if (s.modem != NULL && s.modem->rx_moved != NULL)
+		s.modem->rx_moved();
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)

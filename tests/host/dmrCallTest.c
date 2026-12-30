@@ -3413,9 +3413,11 @@ static void test_tscc_refuses_conventional(void)
 	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
 	run_ms(60);
 	CHECK(V()->tscc);
+	unsigned moves = sim.rx_moves;
 	dmr_call_moved();
 	run_ms(20);
 	CHECK(!V()->tscc);
+	CHECK(sim.rx_moves == moves + 1);	// the modem's too (hal_dmr_modem_t.rx_moved)
 	// ... and with the outbound: the short LC holds only while the repeater is up
 	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
 	run_ms(60);

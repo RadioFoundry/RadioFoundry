@@ -238,6 +238,8 @@ typedef struct {
 #define SCT_DMR_CR_REARM_MS	2000
 // A repeater's outbound back after a gap this long, kept from the chip by the hold: lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
+// Color code reads closer than this are one burst's: a third of a slot
+#define SCT_DMR_CC_BURST_MS	10
 // rx_acquiring: a carrier back this recently and its slots not verified yet
 #define SCT_DMR_CR_ACQUIRE_MS	1000
 // On a repeater channel, a carrier back this long with nothing decoded: lost, then ready, once (seen after a rekey)

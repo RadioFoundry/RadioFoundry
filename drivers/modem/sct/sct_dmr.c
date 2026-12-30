@@ -141,6 +141,8 @@ static struct {
 	bool cc_gap;
 	uint8_t cc_cr;		// the board's last carrier reading as cc_read sees it: 0 none, 1 there, 2 none since our transmission
 	uint32_t cc_gone;	// ... when it went (cc_gap)
+	uint32_t cc_read_ms;	// the last color code read counted (cc_read)
+	uint8_t cc_read_n;	// 0: none since cc_reads_clear
 	uint8_t cc_own_reads;
 	uint8_t cc_other_val;
 	uint8_t cc_other_run;
@@ -838,6 +840,7 @@ static __attribute__((noinline)) bool aux_send(void)
 	if (!send(&p))
 		return false;
 	s.aux_set = true;
+	s.aux_zero = false;
 	return true;
 }
 
@@ -871,7 +874,6 @@ static bool lc_frame(bool first)
 		s.aux_n = 0;
 		s.aux_due = false;
 		s.aux_have = false;
-		s.aux_zero = s.aux_set;	// an earlier over's, not this one's
 	}
 	if (o >= 8 && !first) {
 		dmr_emb_lc_encode_bits(s.emb_lc, s.aux_w);	// not under aux_send's packet: the stack
@@ -894,6 +896,8 @@ static void tx_pump(void)
 {
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
+	if (s.aux_zero)
+		s.aux_zero = !aux_clear();	// refused at tx_begin: before the next burst
 	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
 	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
 	    !send_burst_f()) {
@@ -936,8 +940,6 @@ static void tx_pump(void)
 			if (lc) {
 				s.lc_new = false;
 				lc = lc_frame(first);
-			} else if (s.aux_zero && !first) {
-				s.aux_zero = !aux_clear();
 			} else if (s.aux_due && !first) {
 				s.aux_due = !aux_send();	// refused: again at the next burst
 			}
@@ -1168,6 +1170,11 @@ static void cc_read(uint8_t cc)
 	s.rx_cc = cc;
 	if (s.cfg.cc < 0)
 		return;
+	// DMR_CC and DMR_SLOT_TYPE can both come for one burst: its first read counts
+	if (s.cc_read_n != 0 && (int32_t)(s.now - s.cc_read_ms) < SCT_DMR_CC_BURST_MS)
+		return;
+	s.cc_read_ms = s.now;
+	s.cc_read_n = 1;
 	if (cc != (uint8_t)(s.cfg.cc & 0x0F)) {
 		// one read alone may be a misread as a signal comes up
 		s.cc_other_run = cc == s.cc_other_val && s.cc_other_run != 0 ? 2 : 1;
@@ -1197,6 +1204,7 @@ static void cc_reads_clear(void)
 	s.cc_gap = false;
 	s.cc_own_reads = 0;
 	s.cc_other_run = 0;
+	s.cc_read_n = 0;
 }
 
 static void rx_voice_clear(void)
@@ -2926,6 +2934,12 @@ static void x_rx_restart(void)
 		send_rx_mode();
 }
 
+// The receiver is on another frequency: another repeater heard on the last one says nothing of this one
+static void x_rx_moved(void)
+{
+	cc_reads_clear();
+}
+
 // The stack ended its call (a slot or channel change, digital monitor off, a fade) while the engine plays one, or cut
 // one within SCT_DMR_REJOIN_MS (the chip can answer the new slot lock first). The chip reports a call's LC once, and
 // after a slot change perhaps nothing more of a call (modem-sct.md 6), so the calls played end and the receiver starts
@@ -2975,6 +2989,8 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 
 	if (!send_tx_fields())
 		return false;
+	if (s.aux_set)
+		s.aux_zero = !aux_clear();	// an earlier over's, whatever this transmission is
 	audio_tx();
 	// The slot first: the Packet Interface's transmit sequence, and WORK_MODE is what starts it
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
@@ -3311,6 +3327,7 @@ LOCKED(bool, start, (const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx), (cf
 LOCKED_VOID(stop, (void), ())
 LOCKED_VOID(configure, (const dmr_config_t *cfg), (cfg))
 LOCKED_VOID(rx_restart, (void), ())
+LOCKED_VOID(rx_moved, (void), ())
 LOCKED_VOID(rx_lock_slot, (int8_t ts), (ts))
 LOCKED_VOID(rx_call_ended, (void), ())
 LOCKED(bool, slot_verified, (void), ())
@@ -3491,6 +3508,7 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.stop = m_stop,
 	.configure = m_configure,
 	.rx_restart = m_rx_restart,
+	.rx_moved = m_rx_moved,
 	.rx_lock_slot = m_rx_lock_slot,
 	.rx_call_ended = m_rx_call_ended,
 	.slot_verified = m_slot_verified,
