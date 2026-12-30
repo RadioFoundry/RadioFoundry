@@ -5,7 +5,8 @@
 // to the M33; only the kernel port's saved context differs (CTX_* below).
 //
 // A platform that uses this file:
-// - adds platform/cortexm to PLATFORM_DIRS (platform.mk); every .c here is built
+// - adds platform/cortexm to PLATFORM_DIRS (platform.mk); every .c here is built, the clock (dwt_time.c) included, so
+//   the platform has no time.c of its own
 // - supplies hal_crash_reset_flags from its reset flags register
 // - has its image start in flash at 0x08000000 or above, and its linker script defines _etext (the end of the code)
 // - either reserves the .kept section at the top of the image's SRAM (KEPT_BYTES, the platform's common.ld) for the
@@ -21,6 +22,7 @@
 #include "board.h"
 #include "crash/crash.h"
 #include "cm_yield.h"
+#include "../cortexm/stack_guard.h"
 
 #define FAULT_STACK_WORDS	256
 #define FAULT_STACK_BYTES	1024		// the same, for the entry's assembly
@@ -121,6 +123,16 @@ uint32_t hal_crash_task_where(const void *task)
 	return ((ret != 0 ? ret : pc) & ~1u) | 1u;
 }
 
+void hal_crash_stack_probe(void)
+{
+	stack_guard_probe();
+}
+
+bool hal_crash_stack_guarded(void)
+{
+	return stack_guard_on();
+}
+
 // Every caller has turned the transmitter off just before (crash_commit, the soft capture), so this is the reboot's
 // mark and reset without its board_rf_safe: the restart then adds no frames under a capture on the idle task's small
 // stack, which an assertion in the kernel runs on (make stack-check)
@@ -165,7 +177,7 @@ void cm_fault(const uint32_t *frame, uint32_t exc_return, const uint32_t *hi)
 	crash_commit(&r);
 }
 
-// The hang and stall checks (core/app/watchdog.c; the kind is theirs), from SysTick (the platform's time.c), which
+// The hang and stall checks (core/app/watchdog.c; the kind is theirs), from SysTick (dwt_time.c), which
 // runs at the kernel's priority, the lowest: when it runs no other handler is active, so it interrupted a task, whose
 // frame the CPU pushed on the PSP. Only that frame is kept: r4-r11 belong to the handler's callers by now, and without
 // EXC_RETURN the frame's size is unknown, so sp is the frame's address and stack[] starts with the frame. The record is

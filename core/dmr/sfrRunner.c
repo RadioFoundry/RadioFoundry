@@ -99,12 +99,13 @@ static void aired(sfrRunner_t *r, uint32_t now_ms)
 static bool is_echo(const sfrRunner_t *r, const sfrBurst_t *b, uint32_t now_ms)
 {
 	uint8_t h[4];
+	uint32_t window = (r->eng.rfCall && r->eng.rfHeld) ? SFR_RUNNER_ECHO_LATE_MS : SFR_RUNNER_ECHO_MS;
 
 	hash_payload(b->payload, b->length, h);
 	for (int i = 0; i < SFR_RUNNER_ECHO_NUM; i++) {
 		const sfrRunnerSent_t *s = &r->sent[i];
 
-		if ((s->ms != 0) && ((now_ms - s->ms) < SFR_RUNNER_ECHO_MS) && (s->kind == b->kind) &&
+		if ((s->ms != 0) && ((now_ms - s->ms) < window) && (s->kind == b->kind) &&
 		    (s->type == b->type) && (memcmp(s->hash, h, 4) == 0)) {
 			return true;
 		}
@@ -179,7 +180,7 @@ static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst
 
 	memset(&t, 0, sizeof(t));
 	t.sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
-	if (idle && r->eng.rfCall) {
+	if (idle && sfrEngineRfBusy(&r->eng)) {
 		t.kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
 		r->stats.tx_gaps++;
 	} else if (idle) {
@@ -237,7 +238,9 @@ static bool has_placeholder(const sfrRunner_t *r)
 // goes out 90 ms after the inbound burst (gotchas 14.3) instead of behind them
 static void fill_gaps(sfrRunner_t *r, uint32_t now_ms)
 {
-	while ((r->modem->tx_fill != NULL) && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) && has_placeholder(r)) {
+	// Not in a call that was held: its placeholders are the slots of lost bursts
+	while ((r->modem->tx_fill != NULL) && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) &&
+	       ((r->eng.queue[r->eng.head].flags & SFR_BURST_FLAG_LATE) == 0) && has_placeholder(r)) {
 		sfrBurst_t b;
 		dmr_tx_burst_t t;
 
@@ -296,7 +299,7 @@ static void try_key(sfrRunner_t *r, uint32_t now_ms)
 		sfrTxAction_t a = sfrEngineOutboundSlot(&r->eng, now_ms, &r->pending_burst);
 
 		if ((a != SFR_TX_BURST) && (a != SFR_TX_IDLE)) {
-			if ((r->beacon_ms == 0U) || !due(now_ms, r->beacon_next) || r->eng.rfHold) {
+			if ((r->beacon_ms == 0U) || !due(now_ms, r->beacon_next) || sfrEngineHolding(&r->eng)) {
 				return;
 			}
 			// Nothing to repeat and the beacon is due: idle bursts for its duration
@@ -332,11 +335,28 @@ static void try_key(sfrRunner_t *r, uint32_t now_ms)
 	queue_burst(r, &r->pending_burst, r->pending_burst.kind == 0xFF, now_ms);
 }
 
+// The repeat goes out on the second transmitter now. A split given up meanwhile (the other SoC never ready, a send
+// failed) puts the repeat back on this modem, whose chip then reports its own bursts as heard: the echo check is needed again
+static bool split_now(sfrRunner_t *r)
+{
+	if (!r->stats.tx_split || (r->modem->tx_split_stats == NULL)) {
+		return r->stats.tx_split;
+	}
+	dmr_split_stats_t sp;
+	memset(&sp, 0, sizeof(sp));
+	r->modem->tx_split_stats(&sp);
+	if (!sp.on) {
+		r->stats.tx_split = false;
+	}
+	return r->stats.tx_split && sp.remote;
+}
+
 void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 {
 	if (r->state == SFR_RUN_OFF) {
 		return;
 	}
+	r->eng.rfClean = split_now(r);
 	if ((r->beacon_ms != 0U) && (r->beacon_next == 0U)) {
 		r->beacon_next = now_ms + r->beacon_ms;
 	}
@@ -344,7 +364,10 @@ void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 		try_key(r, now_ms);
 	}
 	fill_gaps(r, now_ms);
-	while ((r->state == SFR_RUN_KEYED) && (r->in_modem < SFR_RUNNER_IN_MODEM) && (r->modem->tx_queue_space() > 0)) {
+	// One less in the hang time: the repeater is then off in time for a call it holds (rfHold, rfPiHold). Not with a
+	// second transmitter, which has nothing to be off for
+	while ((r->state == SFR_RUN_KEYED) &&
+	       (r->in_modem < SFR_RUNNER_IN_MODEM - (!r->eng.rfClean && sfrEngineInHang(&r->eng))) && (r->modem->tx_queue_space() > 0)) {
 		uint8_t before = r->in_modem;
 
 		next_slot(r, now_ms);
@@ -371,6 +394,17 @@ static bool has_crc(uint8_t type)
 {
 	return (type == DMR_TYPE_PI_HEADER) || (type == DMR_TYPE_CSBK) || (type == DMR_TYPE_MBC_HEADER) || (type == DMR_TYPE_DATA_HEADER) ||
 	       is_lc_type(type);
+}
+
+// s as a header or terminator made from its LC
+static void lc_burst(sfrBurst_t *s, uint8_t type, const uint8_t *lc)
+{
+	s->kind = SFR_BURST_DATA;
+	s->type = type;
+	s->length = 12;
+	s->flags = SFR_BURST_FLAG_MCU_CRC;
+	dmr_lc_encode_full(lc, (type == DMR_TYPE_VOICE_LC_HEADER) ? DMR_RS_MASK_VOICE_HEADER : DMR_RS_MASK_TERMINATOR,
+			   s->payload);
 }
 
 // The modem's burst as the engine's: voice A-F with its AMBE, data with its info bits and checksum (headers and
@@ -420,10 +454,7 @@ static bool to_sfr_burst(sfrRunner_t *r, const dmr_burst_t *b, bool keyed, sfrBu
 			memcpy(lc, r->eng.rfLc, SFR_LC_LENGTH);
 			r->stats.rx_lc_rebuilt++;
 		}
-		s->type = type;
-		s->length = 12;
-		dmr_lc_encode_full(lc, (type == DMR_TYPE_VOICE_LC_HEADER) ? DMR_RS_MASK_VOICE_HEADER : DMR_RS_MASK_TERMINATOR,
-				   s->payload);
+		lc_burst(s, type, lc);
 		return true;
 	}
 	if (has_crc(b->kind) && !ok) {
@@ -450,20 +481,66 @@ static void rx_voice_fec(sfrRunner_t *r, const sfrBurst_t *s)
 	}
 }
 
-// The repeat goes out on the second transmitter now. A split given up meanwhile (the other SoC never ready, a send
-// failed) puts the repeat back on this modem, whose chip then reports its own bursts as heard: the echo check is needed again
-static bool split_now(sfrRunner_t *r)
+// b in the modem, not on air yet
+static bool in_modem(const sfrRunner_t *r, const sfrBurst_t *b)
 {
-	if (!r->stats.tx_split || (r->modem->tx_split_stats == NULL)) {
-		return r->stats.tx_split;
+	uint8_t h[4];
+
+	hash_payload(b->payload, b->length, h);
+	for (uint8_t i = 0; (i < r->fifo_count) && (r->state == SFR_RUN_KEYED); i++) {	// stale once a transmission was refused
+		uint8_t idx = r->fifo[(r->fifo_head + i) % sizeof(r->fifo)];
+
+		if ((idx < SFR_RUNNER_ECHO_NUM) && (r->sent[idx].kind == b->kind) && (r->sent[idx].type == b->type) &&
+		    (memcmp(r->sent[idx].hash, h, 4) == 0)) {
+			return true;
+		}
 	}
-	dmr_split_stats_t sp;
-	memset(&sp, 0, sizeof(sp));
-	r->modem->tx_split_stats(&sp);
-	if (!sp.on) {
-		r->stats.tx_split = false;
+	return false;
+}
+
+static bool same_burst(const sfrBurst_t *a, const sfrBurst_t *b)
+{
+	return (a->kind == b->kind) && (a->type == b->type) && (memcmp(a->payload, b->payload, b->length) == 0);
+}
+
+// A copy of b taken for the outbound slot isn't on air yet: here or in the modem
+static bool copy_waits(const sfrRunner_t *r, const sfrBurst_t *b)
+{
+	if ((r->pending && same_burst(&r->pending_burst, b)) || in_modem(r, b)) {
+		return true;
 	}
-	return r->stats.tx_split && sp.remote;
+	for (uint8_t i = 0; i < r->eng.count; i++) {
+		if (same_burst(&r->eng.queue[(r->eng.head + i) % SFR_QUEUE_SIZE], b)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The modem gave up a transmission with the call's header or PI header still in it. The header's copies were dropped for
+// it and a PI header comes once, so the call would go on without them: they go first again
+static void header_again(sfrRunner_t *r)
+{
+	sfrBurst_t h, pi;
+
+	memset(&h, 0, sizeof(h));
+	lc_burst(&h, DMR_TYPE_VOICE_LC_HEADER, r->eng.rfLc);
+	memset(&pi, 0, sizeof(pi));
+	pi.kind = SFR_BURST_DATA;
+	pi.type = DMR_TYPE_PI_HEADER;
+	pi.length = sizeof(r->pi);
+	pi.flags = SFR_BURST_FLAG_MCU_CRC;
+	memcpy(pi.payload, r->pi, sizeof(r->pi));
+
+	bool pi_lost = in_modem(r, &pi);
+
+	if (!sfrLcKnown(r->eng.rfLc) || (!pi_lost && !in_modem(r, &h))) {
+		return;
+	}
+	if (pi_lost) {
+		sfrEngineRfFirst(&r->eng, &pi);
+	}
+	sfrEngineRfFirst(&r->eng, &h);
 }
 
 static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
@@ -493,7 +570,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		       ((s.type == DMR_TYPE_VOICE_LC_HEADER) || (s.type == DMR_TYPE_TERMINATOR_LC));
 	// The echo is the sending chip's (gotchas 14.2): with a second transmitter (tx_split) the receiving one sends nothing,
 	// and its repeat runs late enough that a call of silence matched its own copy from the superframe before
-	if (!lc_copy && !split_now(r) && is_echo(r, &s, now_ms)) {
+	if (!lc_copy && !r->eng.rfClean && is_echo(r, &s, now_ms)) {
 		r->stats.rx_echo++;
 		return;
 	}
@@ -512,6 +589,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		}
 	}
 
+	r->eng.rfHdrWaits = copy_waits(r, &s);
 	sfrRxResult_t res = sfrEngineRfBurst(&r->eng, &s, cc, to_sfr_sync(b->sync), now_ms);
 
 	switch (res) {
@@ -519,6 +597,8 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		r->stats.rx_repeated++;
 		if (s.kind == SFR_BURST_VOICE) {
 			rx_voice_fec(r, &s);
+		} else if (s.type == DMR_TYPE_PI_HEADER) {
+			memcpy(r->pi, s.payload, sizeof(r->pi));
 		}
 		fill_gaps(r, now_ms);
 		break;
@@ -532,6 +612,9 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	case SFR_RX_DUPLICATE:
 		r->stats.rx_duplicate++;
 		return;
+	case SFR_RX_COPY:
+		r->stats.rx_duplicate++;	// the host still gets it
+		break;
 	case SFR_RX_TOT:
 		r->stats.rx_tot++;
 		break;
@@ -580,7 +663,10 @@ void sfrRunnerEvent(sfrRunner_t *r, uint8_t kind, const dmr_burst_t *b, uint32_t
 		}
 		break;
 	case DMR_EV_TX_DONE:
-		if (r->state == SFR_RUN_ENDING) {
+		// Keyed: the next burst came too late, and the modem ended the transmission by itself. The next poll keys
+		// again for the rest of the hang. With the modem sending it's an earlier one's, aborted
+		if ((r->state == SFR_RUN_ENDING) || ((r->state == SFR_RUN_KEYED) && !r->modem->is_transmitting())) {
+			header_again(r);
 			r->state = SFR_RUN_IDLE;
 			r->in_modem = 0;
 		}
@@ -588,6 +674,7 @@ void sfrRunnerEvent(sfrRunner_t *r, uint8_t kind, const dmr_burst_t *b, uint32_t
 	case DMR_EV_TX_REJECTED:
 		r->stats.tx_rejected++;
 		if ((r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING)) {
+			header_again(r);
 			r->modem->tx_abort();
 			r->state = SFR_RUN_IDLE;
 			r->in_modem = 0;
@@ -622,7 +709,7 @@ uint8_t sfrRunnerSpace(const sfrRunner_t *r)
 bool sfrRunnerTransmitting(const sfrRunner_t *r)
 {
 	return (r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING) || r->pending ||
-	       ((r->state == SFR_RUN_IDLE) && (r->eng.count > 0) && !r->eng.rfHold);
+	       ((r->state == SFR_RUN_IDLE) && (r->eng.count > 0) && !sfrEngineHolding(&r->eng));
 }
 
 bool sfrRunnerInboundBusy(const sfrRunner_t *r)

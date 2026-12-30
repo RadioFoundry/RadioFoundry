@@ -25,6 +25,10 @@ void sb_u32(sbuf_t *b, uint32_t v, int min_digits);
 void sb_i32(sbuf_t *b, int32_t v);
 // Upper-case hex, exactly digits digits (a P25 NAC: 293, F7E)
 void sb_hex(sbuf_t *b, uint32_t v, int digits);
+// A P25 NAC as the chips say it: "NAC 293"
+void sb_nac(sbuf_t *b, uint16_t nac);
+// An NXDN RAN and rate as the chips say it: "RAN 1 9600"
+void sb_ran(sbuf_t *b, uint8_t ran, bool rate9600);
 // MHz with 3 decimals, more (up to 5) when the frequency needs them: 146.520, 446.00625
 void sb_freq(sbuf_t *b, uint32_t hz);
 // CTCSS 100.0, DCS D023N / D023I, empty for none

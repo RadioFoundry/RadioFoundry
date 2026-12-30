@@ -1533,6 +1533,14 @@ static void quick_unavailable(uint8_t kind)
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
+	case QT_TIMESLOT:
+	case QT_CC:
+		if (ui_quick_trunked(view)) {
+			ui_toast(TR(QUICK_WHY_SYSTEM_SETS_IT, "The trunked system sets it"));
+			break;
+		}
+		ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));
+		break;
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
 }
@@ -2749,8 +2757,6 @@ void ui_app_set_view(const radio_view_t *v)
 #endif
 }
 
-// noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
-// events' banner text and buffers) sits under every key path as well
 #if CONFIG_FOTA
 // A FOTA update says what it does: a toast on each chunk or verify step, so a transfer that stops stops showing
 static void fota_tick(void)
@@ -2781,6 +2787,8 @@ static void fota_tick(void)
 }
 #endif
 
+// noinline: LTO may inline it into ui_task, and its frame (the events' banner text and buffers) then sits under every
+// key path as well
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint32_t serial_seen;

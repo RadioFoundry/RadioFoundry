@@ -12,6 +12,7 @@
 #include <string.h>
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
+#include "ui/ui_svc.h"
 #include "ui/ui_screens.h"
 #include "ui/gfx.h"
 #include "ui/i18n.h"
@@ -280,7 +281,7 @@ static const flow_t flows[] = {
 	{ "P25 home: another talk group", "dlmode:p25", "p25rx:3101234,7,o", "shows=Other_TG:_not_played", 0, false },
 	{ "P25 home: the call ends", "dlmode:p25 p25rx:3101234,7", "p25rxend", "screen=home hides=ID_3101234", 0, false },
 	// Dual watch with A on P25: the pane names the mode, no tone or bandwidth for it
-	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 hides=No_tone hides=12.5k", 2, false },
+	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 shows=NAC_293 hides=No_tone hides=12.5k", 2, false },
 #if CONFIG_P25_TRUNK
 	// A trunked channel: the talk line says what the follower does, never what PTT calls (it is receive only)
 	{ "P25 trunked home: finding the system", "dlmode:p25", "p25t:1", "screen=home shows=Finding_system hides=TG_1",
@@ -531,6 +532,11 @@ static const flow_t flows[] = {
 	{ "11 dual watch: talk on B from #", "quick 7 ctx 3 5 ok", "ctx 1", "dual=1 sel=B uipos=5", 2, false },
 	{ "11 dual watch: the A/B key", "quick 7 ctx 3 5 ok", "abkey", "dual=1 sel=B", 1, false },
 	{ "11 dual watch: PTT keeps it on", "quick 7 ctx 3 5 ok ctx 1", "pttdown wait:1000 pttup wait:1000", "dual=1 sel=B pos=5", 2, false },
+	// The selected channel's level before the receiver has been there, which a typed level is counted from (#1310): B's
+	// own over A's default, and the default over A's own
+	{ "11 dual watch: B's own squelch, not visited", "down chsq:4,2 quick 7 ctx 3 4 ok ctx 1", "quick 2 7 back", "dual=1 sel=B sq=7", 4, false },
+	{ "11 dual watch: B on the default squelch, not visited", "down chsq:0,1 up down expect:sq=1 quick 7 ctx 3 4 ok ctx 1", "quick 2 7 back",
+	  "dual=1 sel=B sq=7", 4, false },
 	{ "11 dual watch: Up moves the selected", "quick 7 ctx 3 5 ok", "up", "dual=1 sel=A pos=4", 1, false },
 	{ "11 dual watch: stop stays on B", "quick 7 ctx 3 5 ok ctx 1", "back back", "dual=0 pos=5", 2, false },
 	// One Back press says how to stop it; it goes on. A second one later is a first press again
@@ -595,15 +601,32 @@ static const flow_t flows[] = {
 #endif
 #if CONFIG_P25
 	{ "11 dual watch modes: P25 VFO", "dlvfo:438800000 dlmode:p25 quick 7", "",
-	  "dual=1 sel=A shows=VFO_P25 hides=VFO_FM", 0, false },
-	{ "11 dual watch modes: P25 channel", "p25 chkind:3,p25 up down quick 7", "", "dual=1 sel=A shows=P25 hides=FM", 0, false },
+	  "dual=1 sel=A shows=VFO_P25 shows=NAC_293 hides=VFO_FM", 0, false },
+	{ "11 dual watch modes: P25 channel", "p25 chkind:3,p25 up down quick 7", "", "dual=1 sel=A shows=P25 shows=NAC_293 hides=FM", 0, false },
+	{ "11 dual watch modes: P25 channel's own NAC", "p25 chkind:3,p25 chcode:3,2A0 up down quick 7", "",
+	  "dual=1 sel=A shows=NAC_2A0 hides=NAC_293", 0, false },
+	{ "11 dual watch modes: another channel, its own NAC",
+	  "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down quick 7 ctx 3 5 ok tune:b", "up",
+	  "dual=1 sel=A uipos=4 shows=NAC_1B7 hides=NAC_2A0", 1, false },
+	{ "11 dual watch modes: another channel, looked at", "p25 chkind:3,p25 chcode:3,2A0 chkind:4,p25 chcode:4,1B7 up down "
+	  "quick 7 ctx 3 5 ok tune:b up", "tune:a tune:b", "dual=1 sel=A shows=NAC_1B7 hides=NAC_2A0", 0, false },
 	{ "11 dual watch modes: P25 call", "p25 chkind:3,p25 up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=P25_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
+#if CONFIG_YSF
+	{ "11 dual watch modes: YSF VFO's DG-ID", "dlvfo:438800000 dlmode:ysf quick 7", "",
+	  "dual=1 sel=A shows=VFO_YSF shows=DG_00 hides=No_tone", 0, false },
+	{ "11 dual watch modes: a VFO seen after its pane was drawn", "dlvfo:438800000 dlmode:ysf vfokey down up quick 7 "
+	  "ctx 1 vfokey", "tune:a tune:b", "dual=1 sel=B bvfo=1 shows=VFO_YSF shows=DG_00", 0, false },
+	{ "11 dual watch modes: a YSF tile with the receiver on B", "ysf chkind:3,ysf chcode:3,5 chkind:4,ysf chcode:4,12 "
+	  "up down quick 7 tune:b", "quick 8 up ok", "dgid=6 rxdgid=5 dgchan=3", 4, false },
+	{ "11 dual watch modes: YSF channel's DG-ID", "ysf chkind:3,ysf up down quick 7", "",
+	  "dual=1 sel=A shows=YSF shows=DG_00 hides=FM", 0, false },
+#endif
 #if CONFIG_NXDN
 	{ "11 dual watch modes: NXDN VFO", "dlvfo:438800000 dlmode:nxdn quick 7", "",
-	  "dual=1 sel=A shows=VFO_NXDN hides=VFO_FM", 0, false },
-	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN hides=FM", 0, false },
+	  "dual=1 sel=A shows=VFO_NXDN shows=RAN_1 hides=VFO_FM", 0, false },
+	{ "11 dual watch modes: NXDN channel", "nxdn chkind:3,nxdn up down quick 7", "", "dual=1 sel=A shows=NXDN shows=RAN_1 hides=FM", 0, false },
 	{ "11 dual watch modes: NXDN call", "nxdn chkind:3,nxdn up down quick 7 tune:a", "fmrx",
 	  "dual=1 shows=NXDN_call hides=FM_signal hides=DMR_call", 0, false },
 #endif
@@ -723,6 +746,23 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
 	{ "12 Large text shows the typed VFO frequency", "large:on vfokey", "4 3 8",
 	  "vfo=1 entry=438 showsraw=438.___ shows=FM_1W hides=No_tone", 3, false },
+	// PTT before the entry ends: the frequency transmitted on, in place of the digits typed
+	{ "12 Large text: PTT with a typed frequency", "large:on vfokey", "4 3 8 pttdown", "tx=1 hidesraw=438.___", 4, false },
+	// The second line says what the standard talk line says: why PTT was refused or the radio can't tune, RX only,
+	// then where PTT goes in every digital mode
+	{ "12 Large text: PTT refused says why", "large:on", "pttdown timeout", "shows=NO_TX shows=TX_time", 2, false },
+	{ "12 Large text: can't tune", "large:on unlocked:on", "", "shows=Can't_tun hides=TG_3100", 0, false },
+	{ "12 Large text: RX-only DMR channel", "large:on ok 4 down ok up up up up up up up up dlmode:dmr", "",
+	  "zone=1 pos=9 mode=dmr shows=RX_only hides=TG_3100", 0, false },
+#if CONFIG_P25
+	{ "12 Large text: P25 talk group", "large:on dlmode:p25", "", "mode=p25 shows=TG_1", 0, false },
+#endif
+#if CONFIG_NXDN
+	{ "12 Large text: NXDN talk group", "large:on dlmode:nxdn", "", "mode=nxdn shows=TG_1", 0, false },
+#endif
+#if CONFIG_YSF
+	{ "12 Large text: YSF DG-ID", "large:on ysf dlmode:ysf long:ok", "", "mode=ysf shows=DG_00", 0, false },
+#endif
 	{ "11 dual watch: Large text shows typed B VFO frequency", "large:on quick 7 ctx 1 vfokey",
 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	// Up / Down with nothing to step to says why
@@ -858,6 +898,9 @@ static const flow_t flows[] = {
 	{ "21 a held digit types itself", "ok 5 ok ok quick quick quick quick quick quick quick quick quick quick", "long:7", "showsraw=7_", 1, false },
 	{ "22 new from current settings, saved", "", "ok 5 up up up ok long:ok",
 	  "writes=1 toast=Saved_as_channel_41", 7, true },
+	// The copy of a channel with a squelch level of its own has the level changed for now (#1310)
+	{ "22 new from current settings: the squelch in use", "down chsq:0,2 up down expect:sq=2 quick 2 7 back expect:sq=7",
+	  "ok 5 up up ok long:ok", "toast=Saved_as_channel_41 chsq41=7 chsq2=2", 6, true },
 	// The channel editor's rules (ui.md 2.1). Channel 1 is an FM repeater (146.940, TX 600 kHz below), channel 3 DMR
 	// simplex; on channel 3 the own ID is row 12 and the TX time-out row 17
 	{ "E new RX keeps the repeater offset", "ok 5 up up ok down down down", "ok 1 4 7 0 0 ok",
@@ -1285,6 +1328,17 @@ static const flow_t flows[] = {
 	  "screen=zone focus=05_Metro_DMR toast=System_not_set_up", 3, false },
 	{ "T Home on a trunked channel: the system and Ready", "t3 dlpos:3", "", "screen=home shows=County shows=Ready hides=CC",
 	  0, false },
+	// A talkgroup picked on a trunked channel is registered with (dmr-trunking.md 11): Home says Registering
+	{ "T Quick > Talk: a picked talkgroup registers", "t3 dlpos:3", "quick 8 down ok",
+	  "screen=home talk=91 shows=Registering", 4, false },
+	{ "T Find: a typed talkgroup registers", "t3 dlpos:3", "7 7 7 down ok", "screen=home talk=777 shows=Registering", 5,
+	  false },
+	{ "T a private target leaves the registration", "t3 dlpos:3", "9 9 9 1 2 3 4 down down ok",
+	  "screen=home talk=9991234 shows=Ready", 10, false },
+	{ "T Quick: a trunked channel's slot is the system's", "t3 dlpos:3", "quick 2",
+	  "screen=quick toast=The_trunked_system_sets_it", 2, false },
+	{ "T Quick: so is its color code", "t3 dlpos:3", "quick 3", "screen=quick toast=The_trunked_system_sets_it", 2,
+	  false },
 	{ "T incoming private call shows caller and answer prompt", "t3 dlpos:3", "t3ring:101125",
 	  "screen=incoming-call shows=101125 shows=Press_PTT", 0, false },
 	{ "T a cleared incoming call restores the menu", "t3 dlpos:3 ok t3ring:101125", "down t3ring:0",
@@ -1294,12 +1348,20 @@ static const flow_t flows[] = {
 	{ "T a known incoming caller is identified by name", "t3 dlpos:3", "t3ring:9991234",
 	  "screen=incoming-call shows=9991234 shows=Joe", 0, false },
 	{ "T Home while hunting", "t3 dlpos:3 t3state:hunt", "", "screen=home shows=Searching", 0, false },
+	{ "T Home while PTT waits for a channel", "t3 dlpos:3 t3state:requesting", "", "screen=home shows=TX_Request shows=WAIT", 0,
+	  false },
 	{ "Home says when the radio can't tune a channel", "unlocked:on", "",
 	  "screen=home shows=Can't_tune_this_frequency", 0, false },
 	{ "PTT refused on a frequency the radio can't tune", "unlocked:on ptt", "",
 	  "shows=Can't_tune_this_frequency", 0, false },
 	{ "The warning goes once the radio tunes", "unlocked:on unlocked:off", "",
 	  "screen=home hides=Can't_tune_this_frequency", 0, false },
+	{ "Home says when a channel is outside the radio's bands", "offband:on", "",
+	  "screen=home shows=Can't_tune_this_frequency", 0, false },
+	{ "PTT refused on a channel outside the radio's bands", "offband:on ptt", "",
+	  "shows=Can't_tune_this_frequency", 0, false },
+	{ "PTT refused on a trunked site's control channel says why", "tscc", "pttdown",
+	  "screen=home shows=NO_TX shows=Trunked_system_heard shows=Pick_a_trunked_channel tx=0", 1, false },
 	{ "T Home hearing another system says so", "t3 dlpos:3 t3state:other", "",
 	  "screen=home shows=Other_system hides=Searching", 0, false },
 	{ "T PTT refused for another system says so", "t3 dlpos:3 t3state:denyother", "",
@@ -1993,6 +2055,8 @@ static const flow_t ysf_dual_flows[] = {
 #define FIRST_OF_1_TRUNKED	"chkind:17,p25tr "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
 static const flow_t trunked_dual_flows[] = {
+	{ "11 dual watch: the zone's third channel is trunked", "zonesize:0,3 chkind:3,p25tr dlpos:1 wait:1000 quick 7 ctx 1", "up",
+	  "dual=1 sel=B apos=1 bpos=2 toast=Can't_watch_that_channel", 1, false },
 	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
 	  2, false },
 	{ "11 dual watch: the next channel is conventional P25", "chkind:4,p25 expect:pos=3", "quick 7",
@@ -2552,6 +2616,35 @@ static void no_battery_checks(void)
 	}
 }
 
+// The channel page has a Battery saver row only while the saver is on in Settings, on any kind of channel (#1794).
+// From the top row, Up goes round to the last ones: Zones is the 4th, Scan and the saver come before it
+static void channel_saver_checks(void)
+{
+	static const struct { const char *name; bool saver; const char *script; } cases[] = {
+		{ "off, FM channel", false, "dlpos:2 ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Scan expect:hides=Battery_saver" },
+		{ "off, DMR channel", false, "ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Scan expect:hides=Battery_saver" },
+		{ "on, FM channel", true, "dlpos:2 ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Battery_saver expect:shows=On up expect:focus=Scan" },
+		{ "on, DMR channel", true, "ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Battery_saver expect:shows=On up expect:focus=Scan" },
+		{ "on, turned off for the channel", true, "dlpos:2 ok 5 ok up up up up up expect:focus=Battery_saver "
+		  "ok expect:focus=Battery_saver expect:hides=On expect:shows=Off long:ok expect:writes=1" },
+	};
+	char err[300];
+	for (int g = 0; g < sim_geom_count; g++) {
+		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			ui_svc_setting_set(UI_SET_BATTERY_SAVER, cases[i].saver);
+			if (!sim_run(cases[i].script, err, sizeof err)) {
+				printf("FAIL channel battery saver %s [%s]: %s\n", cases[i].name, sim_geoms[g].name, err);
+				fails++;
+			}
+		}
+	}
+}
+
 // #1198: a diagnostics line wider than the screen goes on in the next row, and paging shows every line once
 static void diag_wrap_checks(void)
 {
@@ -2979,6 +3072,7 @@ int main(void)
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();
+	channel_saver_checks();
 	diag_wrap_checks();
 	dark_key_checks();
 	volume_bar_checks();

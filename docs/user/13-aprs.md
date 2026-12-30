@@ -9,8 +9,9 @@ The radio sends APRS two ways:
   a second, sends, and comes back.
 - **Over DMR**: as a position report to an APRS gateway ID (BrandMeister's 310999 by default; it works from any master, but your own master's MCC plus 999 is recommended, for example 204999). This works on DMR
   channels. BrandMeister forwards Motorola (LRRP) and Hytera position reports to APRS, so keep the default LRRP format
-  (not UDT). A radio that already saved APRS settings keeps its stored ID: run `aprs set dmr_dst 310999` (US) or
-  `aprs set dmr_dst <MCC>999`. The position appears on APRS-IS as your callsign with the SSID from your BrandMeister
+  (not UDT). Other networks have their own ID. To change it, set **APRS Destination (DMR)** on the **Radio** tab of the
+  [Codeplug Editor](04-programming.md), or run `aprs set dmr_dst <MCC>999`. A radio set up with an earlier version may
+  still have 5057, which BrandMeister no longer takes: the Codeplug Editor warns about it. The position appears on APRS-IS as your callsign with the SSID from your BrandMeister
   profile (aprs.fi may take a minute to show it).
 
 Not every radio does both. Some send only, some can't send APRS on FM yet, and a build can leave APRS out for flash

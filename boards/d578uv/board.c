@@ -12,6 +12,7 @@
 #if CONFIG_DMR
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
+#include "modem/sct/sct_board.h"
 #endif
 #if CONFIG_AIR
 #include "air/air_tap.h"
@@ -147,6 +148,19 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 	return false;
 }
 
+#if CONFIG_DEBUGLINK && CONFIG_DMR
+static bool view_line(uint8_t i, char *buf, uint8_t len)
+{
+	sct_dmr_stats_t st;
+
+	if (i != 0)
+		return false;
+	sct_dmr_get_stats(&st);
+	sct_board_view_tx_early(buf, len, sct_board_get(), &st);
+	return true;
+}
+#endif
+
 const board_t board = {
 	.name = BOARD_T_NAME,	// board.mk: the GD32 and Artery builds report their own
 #if CONFIG_DMR
@@ -226,6 +240,9 @@ const board_t board = {
 	.diag_line = d578uv_diag_line,
 	.diag_reset = d578uv_diag_reset,
 #endif
+#if CONFIG_DEBUGLINK && CONFIG_DMR
+	.view_line = view_line,
+#endif
 };
 
 // Transmitter off: PE6 low, the PA DAC at 0, the shift register's TX bit clear (radio_d578uv.c)
@@ -257,12 +274,14 @@ void board_early_init(void)
 
 void board_init(void)
 {
-	// The power latch held first, then the power key, supply and knob inputs and the ADC: nothing else sets them up
+	// The power latch held first, the audio off, then the power key, supply and knob inputs and the ADC: nothing else
+	// sets them up
 	d578uv_power.init();
 	// The rail next: the RF chips the bus init turns off and the backlight sit on it
 	mcu_pin_out(PIN_RAIL, true, false);
 	hal_delay_ms(150);
 	d578uv_bus_init();	// the backlight (on the RF bus) is set before the radio starts
+	d578uv_aux_init();
 	d578uv_nand_init();	// the core's storage (board.flash) mounts in core/app once the boot splash is up
 #if CONFIG_AIR
 	d578uv_air_init();	// before the modem task, which polls it

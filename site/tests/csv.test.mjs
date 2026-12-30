@@ -59,6 +59,16 @@ test("decodeText: one odd name doesn't change how the rest of the file reads", (
 	assert.equal(read(ascii("A"), zhongji, ascii("\nB"), [0xC7, 0xF8]), "A中继\nB区");
 });
 
+test("decodeText: a UTF-8 file stays UTF-8 with a replacement character or a byte order mark", () => {
+	const read = (...parts) => decodeText(Uint8Array.from(parts.flat()));
+	const utf8 = (s) => [...new TextEncoder().encode(s)];
+	// valid UTF-8 that holds U+FFFD, written by a program that met a bad byte earlier
+	assert.equal(read(utf8("Name\nCaf\uFFFD\nR\uFFFD\uFFFD\n")), "Name\nCaf\uFFFD\nR\uFFFD\uFFFD\n");
+	// a byte order mark says UTF-8, even with more damaged names than whole ones
+	assert.equal(read([0xEF, 0xBB, 0xBF], utf8("Name\nZ\u00fcrich\nCaf"), 0xC3, utf8("\nMar"), 0xC3, utf8("\n")),
+		"Name\nZürich\nCaf\uFFFD\nMar\uFFFD\n");
+});
+
 test("stringify quotes what needs it and parses back", () => {
 	const rows = [["a", "b,c", 'q"', " lead", "x\ny", ""]];
 	assert.equal(stringify(rows), 'a,"b,c","q""",\" lead\","x\ny",\r\n');
@@ -86,7 +96,7 @@ test("all tables into a blank codeplug give the same records", () => {
 	const { results, skipped } = importAll(n, files);
 	assert.deepEqual(skipped, []);
 	for (const r of results) assert.deepEqual(r.problems, [], r.name);
-	const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === "base" || k === "slot" || k === "iddb" ? undefined : v)));
+	const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === "base" || k === "slot" || k === "iddb" || k === "rec" || k === "recAt" ? undefined : v)));
 	// references compare by what they point at
 	const view = (mm) => ({
 		channels: mm.channels.map((c) => ({ ...c, contact: c.contact?.name ?? null, rxList: c.rxList?.name ?? null, aprs: c.aprs?.name ?? null })),
@@ -195,6 +205,14 @@ test("a new channel whose Mode can't be read is skipped, never added in another 
 	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, p.skipped]), [[2, "Mode", "bad_value", true]]);
 	assert.equal(r.added, 1);
 	assert.deepEqual(m.channels.map((c) => [c.name, c.mode]), [["Local", "fm"]]);
+});
+
+test("an APRS symbol is one printable character", () => {
+	const m = empty();
+	// an earlier editor exported the symbol numbers of a CPS's record as they were
+	const r = importTable(m, "Number,Name,Path 1,Symbol Table,Symbol\n1,Car,WIDE1-1,\x01,\x1D\n2,Home,WIDE1-1,\\,!\n3,None,WIDE1-1, ,\n");
+	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code]), [[2, "Symbol Table", "bad_value"], [2, "Symbol", "bad_value"]]);
+	assert.deepEqual(m.aprs.map((a) => a.symTable + a.symCode), ["/>", "\\!", "/>"]);
 });
 
 test("Analog and Digital under Channel Type are read as FM and DMR (#2093)", () => {

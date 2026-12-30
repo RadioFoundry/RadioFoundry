@@ -38,7 +38,7 @@ typedef enum {
 #define RADIO_T3_FALLBACK_HOLD_S	30	// hunting this long with no TSCC: to the fallback channel
 #define RADIO_T3_TUNE_HOLD_MS		500	// a retune waits at most this long for a burst list to go out
 #define RADIO_T3_PROBE_MS		10000	// on the fallback channel: how often the radio looks for the TSCC
-#define RADIO_T3_PROBE_HUNT_MS		2000	// for how long
+#define RADIO_T3_PROBE_HUNT_MS		(3 * T3_DWELL_MS)	// for how long: a whole dwell on each of three
 #define RADIO_T3_PROBE_QUIET_MS		2000	// only when the fallback channel has been quiet this long
 
 typedef struct {
@@ -94,8 +94,9 @@ void radio_t3_dial_args(const char *digits, uint32_t w[2]);
 bool radio_t3_load(uint8_t n, radio_t3_setup_t *s);
 // The control channels after s's into its cfg.ctrl, the first again after the last (true)
 bool radio_t3_next_ctrl(radio_t3_setup_t *s);
-// The channel's talk target and the talkgroups of its RX group list into s (replacing any)
-void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s);
+// The channel's talk target and the talkgroups of its RX group list into s (replacing any). pick, when not 0, is a
+// talkgroup the user picked: first in the list, listened to and talked to (the registration subscribes it first)
+void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s, uint32_t pick);
 // Whether system n is usable
 bool radio_t3_usable(uint8_t n);
 // System n's name (CODEPLUG_NAME_LEN + 1 bytes); false when it is absent or not a Tier III one

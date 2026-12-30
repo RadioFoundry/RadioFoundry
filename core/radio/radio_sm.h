@@ -75,6 +75,7 @@
 
 // RSSI moves smaller than this don't bump the view serial (the snapshot still carries the latest value)
 #define RADIO_RSSI_DEADBAND_DB	2
+#define RADIO_OFF_BAND_DBM	(-130)	// the reading shown on a channel outside the board's bands: no signal
 
 // DMR is TDMA: a call puts RF on one 30 ms slot of each 60 ms frame, so an instantaneous reading lands in the empty
 // slot about half the time and shows the noise floor. While the DMR path is running the published RSSI is the peak of
@@ -183,7 +184,7 @@ typedef enum {
 	RREQ_BEEP,		// arg: beep_t, arg2: delay in ms (0 = now)
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
-	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
+	RREQ_SETTINGS,		// radio_task.c: a pending value changed (arg: its bit, 0 the settings); never radio_sm_request
 	RREQ_POWER_OFF,		// switching off: ARS deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
 	RREQ_DMR_TS,		// DMR: arg = timeslot 1 / 2 (temporary)
@@ -223,6 +224,9 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+#if RFOUNDRY_PACKET_MODEM
+	RREQ_VOICE_COPY,	// arg: 1 count the frames a modem with its own vocoder plays (ambeVoiceRxCount), 0 off
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -258,7 +262,9 @@ typedef struct {
 
 #if CONFIG_DMR
 #define RADIO_NAMES_MAX		(1 + CODEPLUG_LIST_LEN)	// talk target and the listen list's contacts
-#define RADIO_LOOKUPS		4	// IDs looked up in all contacts / the DMR ID database, most recent kept
+// IDs looked up in all contacts / the DMR ID database, most recent kept: at least the five one view shows (the target,
+// both ends of the call and of the last call), or each change of the view looks them all up again
+#define RADIO_LOOKUPS		5
 
 // A contact name the screens show for a talkgroup or an ID
 typedef struct {
@@ -339,7 +345,7 @@ typedef struct {
 #endif
 	bool have_channels;		// some zone holds a readable channel
 
-	uint8_t base_squelch;		// squelch without the temporary change
+	uint8_t base_squelch;		// the radio's default squelch, for the VFO and channels without their own
 	bool temp_power;
 	bool temp_squelch;
 	bool squelch_save;		// a squelch set in the VFO: the radio's default, written by persist()
@@ -622,8 +628,13 @@ typedef struct {
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
 	bool t3_talking;		// PTT went to the stack for a trunked call
+	uint8_t t3_leave_ptt;		// PTT leaving a call: 1 leaving, 2 back, 3 registering, 4 asked (dmr-trunking 7.3)
+	uint8_t t3_leave_ret;		// the engine's return count when PTT left the call
+	uint32_t t3_leave_to;		// the target chosen at that press: its ID, T3_LEAVE_GROUP for a talkgroup
+	uint32_t t3_ask_kept;		// the kept target when the radio last asked for a call (t3_kept), 0 none
 	uint32_t t3_ticks;		// the stack's tick count handed to the engine
 	uint32_t t3_slc_n;		// the stack's short LC count handed to the engine
+	uint32_t t3_pick;		// the picked talkgroup t3s.cfg.tg holds first (t3_pick_tg), 0 none
 	bool t3_rx_off;			// the receiver is off: the engine sleeps (power save)
 	uint32_t t3_rx_off_at;
 	uint32_t t3_tx_end_ms;	// when our last transmission on the system ended, 0 = a burst was heard since
@@ -703,7 +714,7 @@ typedef struct {
 #if CONFIG_DMR_TRUNK
 // The whole trunking view; view.t3 is its brief, made by radio_sm_t3_brief before the view is published
 extern radio_t3_view_t radio_t3v;
-void radio_sm_t3_brief(radio_sm_t *sm);
+bool radio_sm_t3_brief(radio_sm_t *sm);	// true: the brief changed
 #endif
 #if CONFIG_DMR_ROAMING
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
