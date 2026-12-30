@@ -88,7 +88,8 @@
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
 //                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
-//                          centered=<text>: a text that contains it is centered on the screen, to a character cell
+//                          centered=<text>: a text that contains it is centered on the screen, to a character cell;
+//                          inside=<text>: a text that contains it is shown, and none such runs off the screen
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1503,22 +1504,29 @@ void ui_svc_t3_reject(void)
 	serial++;
 }
 
+void ui_svc_t3_end(void)
+{
+	view.t3.in_phone = false;
+	view.t3.state = T3_CAMPED;
+	serial++;
+}
+
 void ui_svc_t3_poll(uint32_t id)
 {
 	(void)id;
 	view.t3.polls++;
 }
 // The digits staged for a gateway call ("dial" check), and the caller's number "t3cli:" gives the gateway 0xFFFEC0
-static char t3_dial_digits[17], t3_cli_digits[17];
+static char t3_dial_digits[17], t3_cli_digits[45];	// RREQ_T3_DIAL stages up to 16; a CLI is up to T3_DIAL_MAX
 void ui_svc_t3_dial(const char *digits)
 {
 	snprintf(t3_dial_digits, sizeof t3_dial_digits, "%s", digits);
 }
-bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len)
+bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len)
 {
 	if (gw != 0xFFFEC0u || len == 0 || !view.t3.on)
 		return false;
-	snprintf(out, len, "%s", view.t3.state == T3_FOLLOW ? t3_cli_digits : "");
+	snprintf(out, len, "%s", view.t3.state == T3_FOLLOW || (ring && view.t3.ring_src == gw) ? t3_cli_digits : "");
 	return true;
 }
 static void t3_view(void)
@@ -3589,6 +3597,15 @@ static bool check(const char *kv, char *err, size_t len)
 			snprintf(got, sizeof got, "%d px off center", off);
 		}
 	}
+	else if (strcmp(key, "inside") == 0) {	// a text that contains the value is shown, none of them off the screen
+		snprintf(got, sizeof got, "not shown");
+		for (int i = 0; i < live_n; i++)
+			if (strstr(live[i].s, want) != NULL)
+				snprintf(got, sizeof got, "%s", want);
+		for (int i = 0; i < issue_n; i++)
+			if (strncmp(issues[i], "outside the screen", 18) == 0 && strstr(issues[i], want) != NULL)
+				snprintf(got, sizeof got, "%.*s", (int)sizeof got - 1, issues[i]);
+	}
 	else if (strcmp(key, "hides") == 0 || strcmp(key, "hidesraw") == 0) {	// no text on the screen contains the value
 		snprintf(got, sizeof got, "%s", want);
 		for (int i = 0; i < live_n; i++)
@@ -3898,7 +3915,8 @@ static bool run_token(char *t, char *err, size_t len)
 	// hunt, other (hunting, another system heard), otherkind (one of another kind: FID 0x06), denyother /
 	// denyotherkind (PTT refused for either), regrefused,
 	// denyreg (PTT refused for it), denyunmapped (PTT: the grant named channel 311, which no row lists), follow,
-	// refused, fallback, back, requesting (PTT held, no answer yet)
+	// refused, fallback, back, requesting (PTT held, no answer yet), grantwait (the same, not keyed), failbusy /
+	// failnoanswer (a call failed after PTT was let go: the line busy, rang unanswered)
 	if (strcmp(t, "t3state") == 0 && arg != NULL && view.t3.sys != 0) {
 		view.t3.on = true;
 		view.t3.fallback = 0;
@@ -3908,8 +3926,12 @@ static bool run_token(char *t, char *err, size_t len)
 		view.t3.other_fid = 0;
 		view.t3.refused = false;
 		view.t3.requesting = false;
+		view.t3.in_phone = false;
 		if (strcmp(arg, "hunt") == 0) {
 			view.t3.state = T3_HUNT;
+		} else if (strcmp(arg, "failbusy") == 0 || strcmp(arg, "failnoanswer") == 0) {
+			view.t3.why = arg[4] == 'b' ? RADIO_TRUNK_WHY_SYS_BUSY : RADIO_TRUNK_WHY_UNANSWERED;
+			view.t3.fails++;
 		} else if (strcmp(arg, "otherkind") == 0 || strcmp(arg, "denyotherkind") == 0) {
 			view.t3.state = T3_HUNT;
 			view.t3.other_fid = 0x06;
@@ -3942,8 +3964,14 @@ static bool run_token(char *t, char *err, size_t len)
 			view.t3.unmapped = 311;
 		} else if (strcmp(arg, "follow") == 0) {
 			view.t3.state = T3_FOLLOW;
+		} else if (strcmp(arg, "phone") == 0) {	// following a telephone call
+			view.t3.state = T3_FOLLOW;
+			view.t3.in_phone = true;
 		} else if (strcmp(arg, "requesting") == 0) {
 			view.t3.requesting = true;
+		} else if (strcmp(arg, "grantwait") == 0) {	// PTT held, the grant not come yet: not keyed
+			view.t3.requesting = true;
+			view.state = RS_IDLE;
 		} else if (strcmp(arg, "refused") == 0) {
 			view.t3.reg = T3_REG_DENIED;
 		} else if (strcmp(arg, "fallback") == 0) {

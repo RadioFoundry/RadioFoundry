@@ -2702,6 +2702,97 @@ static void test_dmr_rx_outbound(void)
 	CHECK(ev_bursts[2].lc_valid && ev_bursts[2].lc[7] == 0x60);
 }
 
+// A call the chip plays on a repeater's outbound ends at a control burst on its own slot (a terminator missed, or a
+// lost slot's call under this label): left on, its voice bursts went on for minutes on a control slot that had none.
+// A control burst on the other slot leaves it
+static void test_dmr_rx_voice_cut_by_control(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			     0x52, 0x5C };
+	uint8_t csbk2[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_TS2, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00,
+			      0x02, 0x03 };
+	uint8_t csbk1[16] = { 0x43, DMR_BURST_CSBK, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02, 0x03 };
+	int voice = 0;
+
+	start();
+	m->configure(&rmo);
+	chip_packet(hdr1, 14, 0x30, 100);
+	for (uint32_t t = 160; t <= 700; t += 60)
+		sct_dmr_poll(t);
+	chip_packet(csbk2, 13, 0x30, 730);
+	nev = 0;
+	for (uint32_t t = 760; t <= 1000; t += 60)
+		sct_dmr_poll(t);
+	for (int i = 0; i < nev; i++)
+		voice += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE && ev_bursts[i].ts == 1;
+	CHECK(voice == 4);	// the other slot's CSBK: the call goes on
+
+	chip_packet(csbk1, 13, 0x30, 1030);
+	nev = 0;
+	for (uint32_t t = 1060; t <= 2000; t += 60)
+		sct_dmr_poll(t);
+	voice = 0;
+	for (int i = 0; i < nev; i++)
+		voice += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE;
+	CHECK(voice == 0);
+	m->stop();
+}
+
+// A call the chip plays on a repeater's outbound: its voice bursts tick their slot, as frames do, so a sender waiting
+// for that slot (a Tier III disconnect mid call) doesn't wait for the call's end
+static void test_dmr_rx_voice_ticks(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+
+	start();
+	m->configure(&rmo);
+	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			     0x52, 0x5C };
+
+	chip_packet(hdr1, 14, 0x30, 100);
+	sct_dmr_poll(160);
+	nev = 0;
+	keep_ticks = true;
+	for (uint32_t t = 250; t <= 610; t += 30)
+		sct_dmr_poll(t);
+	keep_ticks = false;
+	int voice = 0, ticks = 0;
+
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		voice += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE;
+		ticks += evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == 1;
+	}
+	CHECK(voice >= 4 && ticks >= voice / 2);	// bursts played together share a tick
+	// A stalled task: the bursts caught up after it are late, no slot's time, so no tick
+	nev = 0;
+	keep_ticks = true;
+	sct_dmr_poll(790);
+	keep_ticks = false;
+	voice = ticks = 0;
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		voice += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE;
+		ticks += evs[i].kind == DMR_EV_SLOT_TICK;
+	}
+	CHECK(voice >= 2 && ticks == 0);
+	// Played half a slot late (a burst held for its voice frames comes up to VF_RX_WAIT_MS late): no slot's time
+	// either; one on time ticks again
+	int t1 = 0, v1 = 0, t2 = 0;
+	nev = 0;
+	keep_ticks = true;
+	sct_dmr_poll(875);
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		v1 += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE;
+		t1 += evs[i].kind == DMR_EV_SLOT_TICK;
+	}
+	int from = nev;
+	sct_dmr_poll(910);
+	for (int i = from; i < nev && i < EV_MAX; i++)
+		t2 += evs[i].kind == DMR_EV_SLOT_TICK;
+	keep_ticks = false;
+	CHECK(v1 == 1 && t1 == 0 && t2 == 1);
+}
+
 // Voice bursts in slot ts the stack got from event from on
 static int voice_since(int from, int8_t ts)
 {
@@ -2835,13 +2926,20 @@ static void test_dmr_rx_other_term(void)
 			continue;
 		}
 		// Its repeats through the hang, past the window from the loss: each one counts as the loss again. A
-		// moved one gives neither slot a tick: its time is no slot's
+		// moved one gives neither slot a tick: its time is no slot's (slot 2's voice played meanwhile ticks slot 2)
 		for (int i = 0; i < 40; i++, t += 60) {
 			nev = 0;
 			keep_ticks = true;
 			chip_packet(term1, 12, 0x30, t);
 			keep_ticks = false;
-			CHECK(term_ts_since(0) == 1 && count_ev(DMR_EV_SLOT_TICK) == 0);
+			int ticks = 0, voice2 = 0;
+
+			for (int k = 0; k < nev && k < EV_MAX; k++) {
+				ticks += evs[k].kind == DMR_EV_SLOT_TICK && (evs[k].ts != 2 || voice2 == 0);
+				voice2 += evs[k].kind == DMR_EV_BURST_RX && ev_bursts[k].kind == DMR_BURST_VOICE &&
+					  ev_bursts[k].ts == 2;
+			}
+			CHECK(term_ts_since(0) == 1 && ticks == 0);
 			sct_dmr_poll(t + 30);
 		}
 		// Its superframe LCs so labeled are dropped, and its terminators still go to slot 1
@@ -7406,6 +7504,8 @@ int main(void)
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
+	test_dmr_rx_voice_ticks();
+	test_dmr_rx_voice_cut_by_control();
 	test_dmr_rx_slot_sync();
 	test_dmr_rx_other_term();
 	test_dmr_rx_call_ended();

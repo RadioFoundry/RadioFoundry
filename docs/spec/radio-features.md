@@ -392,8 +392,8 @@ own digit. A microphone with extra keys (P4-P7) sends A-D. The input engine hand
 before any gesture. When the radio core's `dtmf_ready` is set (`radio_dtmf_ready()`), the input task sends the edge
 to the radio core (`radio_req_dtmf(digit, down)`), as it does for PTT, and the engine sends none of that hold's
 gestures: no Find, Quick settings or key lock under the TX screen, and the tone follows the key, not the UI. Locked
-keys send nothing (`input_set_dtmf_block`, from the UI's key lock). On DMR the digits stay inert during TX, and \* and
-# keep their usual meaning.
+keys send nothing (`input_set_dtmf_block`, from the UI's key lock). Otherwise (DMR, or a digit that wouldn't send now) the
+digits, \* and # do nothing while PTT is held ([ui.md 3](ui.md#3-key-meanings)).
 
 **Accepted** only while `dtmf_ready`: state TX on an FM channel, PTT held (the radio's key or the host's), no roger
 beep or 1750 Hz burst on the air, no host audio (USRP), not a hotspot, and a board with `tx_dtmf`. Anything else is
