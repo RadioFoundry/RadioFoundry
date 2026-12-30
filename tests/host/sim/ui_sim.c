@@ -2715,9 +2715,9 @@ bool bt_pair_request(hal_bt_peer_t *p)
 		*p = sim_bt.linked[sim_bt.n_linked - 1u];
 	return sim_bt.asking;
 }
-bool bt_pair_answer(uint8_t how)
+bool bt_pair_answer(const uint8_t addr[6], uint8_t how)
 {
-	if (!sim_bt.asking)
+	if (!sim_bt.asking || memcmp(addr, sim_bt.linked[sim_bt.n_linked - 1u].addr, 6) != 0)
 		return false;
 	sim_bt.asking = false;
 	hal_bt_peer_t p = sim_bt.linked[sim_bt.n_linked - 1u];

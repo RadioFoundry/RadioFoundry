@@ -197,6 +197,14 @@ static void link_up(const hal_bt_peer_t *p)
 	bt_tick();
 }
 
+// The UI's answer, for the device the question shows now
+static bool answer(uint8_t how)
+{
+	hal_bt_peer_t q = { 0 };
+	(void)bt_pair_request(&q);
+	return bt_pair_answer(q.addr, how);
+}
+
 // The user searched first and found the device: the link is the user's
 static void user_link_up(const hal_bt_peer_t *p)
 {
@@ -327,18 +335,18 @@ static void test_ask(void)
 	bt_tick();
 	CHECK(bt_pair_request(&q) && same(&q, &y));
 	// Accepted: paired with its kind's choices (a phone: PTT only, no host link, no Auto connect), allowed at once
-	CHECK(ran(bt_pair_answer(BT_PAIR_KIND)) && !bt_pair_request(NULL) && bt_is_paired(y.addr));
+	CHECK(ran(answer(BT_PAIR_KIND)) && !bt_pair_request(NULL) && bt_is_paired(y.addr));
 	CHECK(linked[0].uses == HAL_BT_USE_PTT);
 	uint8_t n = bt_paired(out, 0, BT_PAIRED_MAX);
 	CHECK(n > 0 && same(&out[n - 1u], &y) && out[n - 1u].uses == HAL_BT_USE_PTT && out[n - 1u].flags == 0);
-	CHECK(!ran(bt_pair_answer(BT_PAIR_KIND)));	// nothing asked
+	CHECK(!ran(answer(BT_PAIR_KIND)));	// nothing asked
 	// Accepted for the Computer link: that too, on the link it has, and the radio's own setting turned on
 	links = 0;
 	hal_bt_peer_t h = peer(0x47, HAL_BT_KIND_OTHER, "");
 	bt_set_host_link(false);
 	link_up(&h);
 	CHECK(bt_pair_request(&q) && same(&q, &h) && linked[0].uses == 0);
-	CHECK(ran(bt_pair_answer(BT_PAIR_HOST)) && bt_is_paired(h.addr) &&
+	CHECK(ran(answer(BT_PAIR_HOST)) && bt_is_paired(h.addr) &&
 	      linked[0].uses == (CONFIG_BT_HOSTLINK ? HAL_BT_USE_HOST : 0) && bt_host_link() == (CONFIG_BT_HOSTLINK != 0));
 	CHECK(ran(bt_forget(&h)) && !bt_is_paired(h.addr) && linked[0].uses == 0);
 	bt_set_host_link(false);
@@ -348,21 +356,34 @@ static void test_ask(void)
 	link_up(&hf);
 	CHECK(bt_pair_request(&q) && same(&q, &hf));
 	sim_flash_bad_range(0, FLASH_SIZE);
-	CHECK(ran(bt_pair_answer(BT_PAIR_HOST)) && !bt_pair_request(NULL));
+	CHECK(ran(answer(BT_PAIR_HOST)) && !bt_pair_request(NULL));
 	sim_flash_bad_range(0, 0);
 	CHECK(!bt_is_paired(hf.addr) && !bt_host_link() && (linked[0].uses & HAL_BT_USE_HOST) == 0);
 	// A headset can't carry it: its kind's choices only
 	links = 0;
 	hal_bt_peer_t hs = peer(0x48, HAL_BT_KIND_HEADSET, "Headset 2");
 	link_up(&hs);
-	CHECK(ran(bt_pair_answer(BT_PAIR_HOST)) && linked[0].uses == bt_kind_uses(HAL_BT_KIND_HEADSET) && !bt_host_link());
+	CHECK(ran(answer(BT_PAIR_HOST)) && linked[0].uses == bt_kind_uses(HAL_BT_KIND_HEADSET) && !bt_host_link());
 	CHECK(ran(bt_forget(&hs)));
+	// An answer for a device that left before the job ran is not given to the one asked about now
+	links = 0;
+	hal_bt_peer_t ga = peer(0x4A, HAL_BT_KIND_OTHER, ""), gb = peer(0x4B, HAL_BT_KIND_OTHER, "");
+	link_up(&ga);
+	CHECK(bt_pair_request(&q) && same(&q, &ga));
+	CHECK(bt_pair_answer(ga.addr, BT_PAIR_HOST));	// posted, the job not run yet
+	links = 0;
+	link_up(&gb);
+	CHECK(bt_pair_request(&q) && same(&q, &gb));
+	storage_job_poll();
+	CHECK(!bt_is_paired(gb.addr) && !bt_is_paired(ga.addr) && !bt_host_link() && linked[0].uses == 0);
+	CHECK(bt_pair_request(&q) && same(&q, &gb));	// still asked
+	CHECK(ran(answer(BT_PAIR_NO)));
 	// Refused, the only classic link: its link ends once. Linked again it gets nothing until the user searches, with
 	// no question and no second disconnect
 	links = 0;
 	link_up(&x);
 	uint8_t d = disconnects;
-	CHECK(bt_pair_request(NULL) && ran(bt_pair_answer(BT_PAIR_NO)) && disconnects == d + 1u && !bt_is_paired(x.addr));
+	CHECK(bt_pair_request(NULL) && ran(answer(BT_PAIR_NO)) && disconnects == d + 1u && !bt_is_paired(x.addr));
 	links = 0;	// the module ended the link
 	link_up(&x);
 	for (uint8_t k = 0; k < 3u; k++) {
@@ -378,7 +399,7 @@ static void test_ask(void)
 	bt_tick();
 	hal_bt_peer_t w = peer(0x42, HAL_BT_KIND_CAR, "Car 2");
 	link_up(&w);
-	CHECK(bt_pair_request(&q) && same(&q, &w) && ran(bt_pair_answer(BT_PAIR_NO)) && disconnects == d + 1u);
+	CHECK(bt_pair_request(&q) && same(&q, &w) && ran(answer(BT_PAIR_NO)) && disconnects == d + 1u);
 	for (uint8_t k = 0; k < 3u; k++) {
 		now_ms += 1000u;
 		bt_tick();
@@ -388,7 +409,7 @@ static void test_ask(void)
 	// A PTT button refused beside them: its own link ends; the car kit refused before is still not asked about
 	hal_bt_peer_t f = peer(0x43, HAL_BT_KIND_PTT, "");
 	link_up(&f);
-	CHECK(bt_pair_request(&q) && same(&q, &f) && ran(bt_pair_answer(BT_PAIR_NO)) && disconnects == d + 2u);
+	CHECK(bt_pair_request(&q) && same(&q, &f) && ran(answer(BT_PAIR_NO)) && disconnects == d + 2u);
 	links = 2;	// the button's link ended
 	gen++;
 	bt_tick();
@@ -705,7 +726,7 @@ static void test_user_pick(void)
 	CHECK(bt_scan(false));
 	link_up(&other);
 	CHECK(!bt_is_paired(other.addr) && linked[0].uses == 0 && bt_pair_request(&q) && same(&q, &other));
-	CHECK(ran(bt_pair_answer(BT_PAIR_NO)));
+	CHECK(ran(answer(BT_PAIR_NO)));
 	links = 0;
 	link_up(&mine);
 	CHECK(bt_is_paired(mine.addr) && linked[0].uses == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
@@ -714,7 +735,7 @@ static void test_user_pick(void)
 	n_found = 2;
 	link_up(&late);
 	CHECK(!bt_is_paired(late.addr) && linked[1].uses == 0 && bt_pair_request(&q) && same(&q, &late));
-	CHECK(ran(bt_pair_answer(BT_PAIR_NO)));
+	CHECK(ran(answer(BT_PAIR_NO)));
 	// Connect: that device only
 	links = 0;
 	n_found = 0;
@@ -722,7 +743,7 @@ static void test_user_pick(void)
 	CHECK(bt_connect(&target));
 	link_up(&near);
 	CHECK(!bt_is_paired(near.addr) && linked[0].uses == 0 && bt_pair_request(&q) && same(&q, &near));
-	CHECK(ran(bt_pair_answer(BT_PAIR_NO)));
+	CHECK(ran(answer(BT_PAIR_NO)));
 	links = 0;
 	link_up(&target);
 	CHECK(bt_is_paired(target.addr) && linked[0].uses == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));

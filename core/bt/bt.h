@@ -61,9 +61,10 @@ bool bt_set_uses(const uint8_t addr[6], uint8_t uses, uint8_t flags);
 bool bt_pair_request(hal_bt_peer_t *p);
 // The answer. BT_PAIR_KIND: on the paired list with its kind's choices. BT_PAIR_HOST: the Computer link too, turned on
 // for the radio if it was off, in effect on the link the device has now. BT_PAIR_NO: it gets nothing until the next
-// search or start, and its link ends unless that would end another device's
+// search or start, and its link ends unless that would end another device's. addr: the device the question showed; an
+// answer is dropped once the question is about another
 enum { BT_PAIR_NO, BT_PAIR_KIND, BT_PAIR_HOST };
-bool bt_pair_answer(uint8_t how);
+bool bt_pair_answer(const uint8_t addr[6], uint8_t how);
 // A kind's choices for a newly paired device
 uint8_t bt_kind_uses(uint8_t kind);
 uint8_t bt_kind_flags(uint8_t kind);

@@ -627,7 +627,7 @@ static void ask_select(uint16_t i, bool hold)
 		return;
 	}
 	const uint8_t how = ask_how(i);
-	bool ok = bt_pair_answer(how);
+	bool ok = bt_pair_answer(ask_addr, how);
 	ui_pop();
 	if (how != BT_PAIR_NO)
 		ui_toast(ok ? TR(BT_TOAST_PAIRED, "Paired") : TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
@@ -637,7 +637,7 @@ static void ask_select(uint16_t i, bool hold)
 static bool ask_key(const input_event_t *ev)
 {
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && ask_same())
-		(void)bt_pair_answer(BT_PAIR_NO);	// another device's question now: only the screen closes
+		(void)bt_pair_answer(ask_addr, BT_PAIR_NO);	// another device's question now: only the screen closes
 	return false;
 }
 

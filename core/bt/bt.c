@@ -318,10 +318,10 @@ static void refuse(const uint8_t addr[6])
 	refused_next = (uint8_t)((refused_next + 1u) % BT_REFUSED_MAX);
 }
 
-static bool pair_answer(uint8_t how)
+static bool pair_answer(const uint8_t addr[6], uint8_t how)
 {
-	if (!ask) {
-		return false;
+	if (!ask || memcmp(asking.addr, addr, 6) != 0) {
+		return false;	// the question moved on to another device: this answer was for the one shown
 	}
 	ask = false;
 	redo = true;	// the next device waiting may be asked now
@@ -391,7 +391,7 @@ static void req_job(void *ctx)
 	(void)ctx;
 	switch (req.op) {
 	case REQ_USES: (void)set_uses(req.p.addr, req.uses, req.flags); break;
-	case REQ_ANSWER: (void)pair_answer(req.uses); break;
+	case REQ_ANSWER: (void)pair_answer(req.p.addr, req.uses); break;
 	case REQ_FORGET: (void)forget(&req.p); break;
 	default: (void)forget_all(); break;
 	}
@@ -418,9 +418,11 @@ bool bt_set_uses(const uint8_t addr[6], uint8_t uses, uint8_t flags)
 	return paired_walk(&p, 0, 1, addr, &key) != 0 && post(REQ_USES, &p, uses, flags);
 }
 
-bool bt_pair_answer(uint8_t how)
+bool bt_pair_answer(const uint8_t addr[6], uint8_t how)
 {
-	return ask && post(REQ_ANSWER, NULL, how, 0);
+	hal_bt_peer_t p = { 0 };
+	memcpy(p.addr, addr, sizeof p.addr);
+	return ask && post(REQ_ANSWER, &p, how, 0);
 }
 
 bool bt_forget(const hal_bt_peer_t *p)
