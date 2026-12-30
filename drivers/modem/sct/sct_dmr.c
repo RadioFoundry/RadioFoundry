@@ -67,6 +67,10 @@
 #define PCM_REQ_WAITS		0x01
 #define PCM_REQ_HALF		0x02
 #define SPK_STALE_MAX		3
+// Minimum spacing between speaker block writes with pcm_ctl: a request already queued when a block goes out (read
+// on the next 2 ms poll, with slack for s.now in sct_dmr_pcm_run) would overwrite the first and lose both, while a
+// longer window would hold a valid next-tick request after a late read (modem-sct.md 7.3)
+#define PCM_SPK_MIN_MS		5u
 _Static_assert(PCM_AT * 2 >= PCM_HDR && (PCM_AT + AUDIO_BLOCK_SAMPLES) * 2 + 1 <= HAL_DMR_PCM_WORDS * 2,
 	       "the PCM packet fits the caller's buffer");
 
@@ -219,6 +223,8 @@ static struct {
 	uint8_t spk_session;
 	int8_t spk_half;
 	uint8_t spk_stale;
+	bool spk_sent;		// a speaker block went out at spk_sent_ms (PCM_SPK_MIN_MS)
+	uint32_t spk_sent_ms;
 	// A transmission uses the stream's microphone (pcm_tx), and the board's codec outputs are muted for it now
 	bool pcm_tx, pcm_muted;
 	// With the board's task (pcm_wake): a microphone block waiting for it or in its callback, and the callback running
@@ -1747,6 +1753,34 @@ static bool spk_due(uint8_t st)
 	return (st & PCM_REQ_WAITS) == 0;
 }
 
+// A second speaker write before the chip has taken the first replaces it and loses both (modem-sct.md 7.3).
+// Hold back any write within PCM_SPK_MIN_MS of the previous one and clear spk_half so the next request after the
+// window resyncs immediately instead of being held as a stale half
+static bool spk_hold_if_recent(void)
+{
+	if (s.port->pcm_ctl == 0 || !s.spk_sent)
+		return false;
+	if ((uint32_t)(s.now - s.spk_sent_ms) >= PCM_SPK_MIN_MS) {
+		s.spk_sent = false;
+		return false;
+	}
+	s.spk_half = -1;
+	s.st.spk_held++;
+	return true;
+}
+
+// One speaker block per request: a second write before the chip has taken the first replaces it, and both are lost.
+// always_inline: keeps spk_answer's call stack from growing on the modem task
+static inline __attribute__((always_inline)) void spk_send_pkt(const uint8_t *pkt)
+{
+	if (s.port->send(pkt, PCM_HDR + PCM_BYTES + 1, s.port->ctx)) {
+		s.st.pcm_spk++;
+		s.spk_half ^= 1;
+		s.spk_sent = true;
+		s.spk_sent_ms = s.now;
+	}
+}
+
 // The speaker block the callback left in the caller's buffer, framed in place as the control write that plays it:
 // the samples MSB first, the header in the words before them, the pad after
 static void pcm_frame(void)
@@ -1768,16 +1802,12 @@ static void pcm_frame(void)
 	s.pcm_ready = true;
 }
 
-// One speaker block per request: a second write before the chip has taken the first replaces it, and both are lost
 static void pcm_send(void)
 {
 	const uint8_t *b = (const uint8_t *)(s.pcm_buf + PCM_AT) - PCM_HDR;
 
 	s.pcm_ready = s.pcm_want = false;
-	if (s.port->send(b, PCM_HDR + PCM_BYTES + 1, s.port->ctx)) {
-		s.st.pcm_spk++;
-		s.spk_half ^= 1;
-	}
+	spk_send_pkt(b);
 }
 
 // Playback asks for a block only once it has taken one: a silent one starts it
@@ -1809,6 +1839,16 @@ static bool spk_feed(void)
 	return s.pcm_tx && s.port->spk_pull != NULL;
 }
 
+static void spk_feed_req(uint8_t st)
+{
+	if (!spk_due(st)) {
+		s.st.spk_held++;
+		return;
+	}
+	if (!spk_hold_if_recent())
+		spk_answer();
+}
+
 // A report of the PCM stream: a microphone block (to the callback, whose speaker block goes on the chip's next
 // request) or a request. False: not one
 static bool pcm_report(const sct_fields_t *it)
@@ -1818,14 +1858,12 @@ static bool pcm_report(const sct_fields_t *it)
 	s.pcm_heard_ms = s.now;
 	if (it->left == 2) {
 		if (spk_feed()) {
-			if (spk_due(it->p[1]))
-				spk_answer();
-			else
-				s.st.spk_held++;
+			spk_feed_req(it->p[1]);
 		} else if (s.port->pcm_ctl != 0 && !spk_due(it->p[1])) {
 			s.pcm_want = false;
 		} else if (s.pcm_ready) {
-			pcm_send();
+			if (!spk_hold_if_recent())
+				pcm_send();
 		} else {
 			s.pcm_want = true;	// answered by the next block made
 			s.st.pcm_spk_wait++;
@@ -1904,8 +1942,12 @@ void sct_dmr_pcm_run(void)
 	s.pcm_busy = false;
 	if (s.pcm && !spk_feed()) {
 		pcm_frame();
-		if (s.pcm_want)
-			pcm_send();
+		if (s.pcm_want) {
+			if (spk_hold_if_recent())
+				s.pcm_want = false;
+			else
+				pcm_send();
+		}
 	}
 	s.pcm_mic = false;
 	unlock();
@@ -1923,10 +1965,7 @@ static bool spk_request(const sct_fields_t *it)
 	if (!s.rec || s.port->spk_pull == NULL || (it->type & SCT_TYPE_READ) == 0 || it->left != 2 ||
 	    it->p[0] != PCM_FIELD)
 		return false;
-	if (spk_due(it->p[1]))
-		spk_answer();
-	else
-		s.st.spk_held++;
+	spk_feed_req(it->p[1]);
 	return true;
 }
 
@@ -1953,10 +1992,7 @@ static void spk_answer(void)
 		pkt[PCM_HDR + 2 * i + 1] = (uint8_t)v;
 	}
 	pkt[PCM_HDR + PCM_BYTES] = 0;
-	if (s.port->send(pkt, PCM_HDR + PCM_BYTES + 1, s.port->ctx)) {
-		s.st.pcm_spk++;
-		s.spk_half ^= 1;
-	}
+	spk_send_pkt(pkt);
 	if (n < AUDIO_BLOCK_SAMPLES)
 		s.st.pcm_spk_wait++;
 }
@@ -2426,6 +2462,7 @@ static void x_rec_end(void)
 // the length table doesn't know: raw bytes
 static bool pcm_switch(uint8_t bits)
 {
+	s.spk_sent = false;
 	if (bits & PCM_CTL_SPK) {
 		if (++s.spk_session == 0)
 			s.spk_session = 1;
@@ -2553,6 +2590,14 @@ static void x_pcm_tx(bool on)
 		return;
 	s.pcm_heard_ms = s.spk_ms = s.now;	// the direction that starts here has the whole stall time
 	s.spk_run = 0;
+	if (s.port->spk_pull != NULL) {
+		// Switching between callback playback and spk_pull abandons any pending RX speaker block or request;
+		// reset spk_half when an unanswered request is dropped so TX does not reject the next half as stale,
+		// while keeping spk_sent intact so a write already in the chip's buffer is not overwritten
+		if (s.pcm_want)
+			s.spk_half = -1;
+		s.pcm_ready = s.pcm_want = false;
+	}
 	pcm_mute(&p, on);
 	if (pcm_io() != was) {	// playback and the recorder share the chip's buffer: one at a time
 		s.pcm_ready = s.pcm_want = false;

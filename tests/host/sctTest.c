@@ -7286,6 +7286,186 @@ static void test_pcm_task(void)
 	sct_dmr_init(&port);
 }
 
+// Speaker handshake guards with pcm_ctl: hold back any second write within PCM_SPK_MIN_MS (back-to-back queued
+// requests or a delayed vocoder callback racing a newly polled request), resync the half bit immediately after the
+// window, and clear pending callback speaker state when pcm_tx switches to/from spk_pull
+static void test_pcm_spk_handshake(void)
+{
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	pr.spk_pull = spk_pull_test;
+	sct_dmr_init(&pr);
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+
+	// 1. Back-to-back queued requests during spk_feed() (same poll pass / within 5 ms): second is held,
+	//    no samples pulled, and the next request after 5 ms resyncs on either half without a stale-half stall
+	m->pcm_tx(true);
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 100);
+	CHECK(nsent == 1 && spk_block_is(0, 0));
+	chip_spk_request(0x02, 100);
+	chip_spk_request(0x00, 104);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 2 && spk_next == AUDIO_BLOCK_SAMPLES);
+	chip_spk_request(0x00, 105);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 2 && st.spk_held == 2 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	m->pcm_stop();
+
+	// 2. Late first read on a 20 ms stream: 12 ms and 14 ms late still answer all six requests;
+	//    20 ms late holds the queued second request and resyncs on the third
+	static const uint32_t late_ms[3] = { 12, 14, 20 };
+	for (int c = 0; c < 3; c++) {
+		sct_dmr_init(&pr);
+		CHECK(m->pcm_start(buf, pcm_cb, NULL));
+		m->pcm_tx(true);
+		nsent = 0;
+		spk_next = 0;
+		chip_spk_request(0x00, 100 + late_ms[c]);
+		for (uint32_t i = 1; i < 6; i++)
+			chip_spk_request((i & 1u) ? 0x02 : 0x00, 100 + 20 * i);
+		sct_dmr_get_stats(&st);
+		if (late_ms[c] < 20)
+			CHECK(nsent == 6 && st.spk_held == 0);
+		else
+			CHECK(nsent == 5 && st.spk_held == 1);
+		m->pcm_stop();
+	}
+
+	// 3. Back-to-back queued requests during rec_begin() (spk_request path), starting immediately after pcm_stop()
+	//    to verify pcm_switch() clears spk_sent across sessions
+	CHECK(m->rec_begin());
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 202);	// 2 ms after previous session's send at 200: not held after pcm_switch()
+	chip_spk_request(0x02, 203);	// 1 ms after 202 in same session: held
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 2 && spk_block_is(0, 0));
+	chip_spk_request(0x00, 222);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 2 && st.spk_held == 2 && spk_block_is(1, AUDIO_BLOCK_SAMPLES));
+	m->rec_end();
+
+	// 4. Delayed vocoder callback calling pcm_send() just before pcm_tx(true) and a queued opposite-half request:
+	//    the queued request is held instead of overwriting the chip's speaker mailbox
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 100);
+	chip_mic(-300, 105);
+	sct_dmr_poll(120);
+	sct_dmr_pcm_run();
+	CHECK(nsent == 1 && spk_block_is(0, -300));
+	m->pcm_tx(true);
+	nsent = 0;
+	chip_spk_request(0x02, 121);	// already queued from the 120 ms tick; 1 ms after pcm_send()
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 0 && st.spk_held == 1 && spk_next == 0);
+	chip_spk_request(0x00, 140);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 1 && spk_block_is(0, 0));
+	m->pcm_stop();
+
+	// 5. RX pcm_report() with pcm_ready == true and a request within 5 ms: held, block preserved for next request
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	mic_run(1000, 200);
+	chip_spk_request(0x00, 200);
+	CHECK(nsent == 1 && spk_block_is(0, 1000));
+	mic_run(2000, 203);
+	chip_spk_request(0x02, 204);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 1);
+	chip_spk_request(0x00, 220);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 2 && st.spk_held == 1 && spk_block_is(1, 2000));
+
+	// 6. RX sct_dmr_pcm_run() answering pcm_want within 5 ms of the previous write: held, pcm_want cleared,
+	//    block preserved in pcm_ready for the next request after 5 ms
+	nsent = 0;
+	mic_run(3000, 300);
+	chip_spk_request(0x02, 300);
+	CHECK(nsent == 1 && spk_block_is(0, 3000));
+	chip_spk_request(0x00, 302);	// sets pcm_want
+	chip_mic(4000, 304);
+	sct_dmr_pcm_run();		// 4 ms after send at 300: held, pcm_want cleared, block stays in pcm_ready
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 2);
+	mic_run(4500, 315);		// no stale pcm_want firing without a new speaker request
+	CHECK(nsent == 1);
+	chip_spk_request(0x02, 320);
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 2 && st.spk_held == 2 && spk_block_is(1, 4500));
+	m->pcm_stop();
+
+	// 7. pcm_tx(true) with spk_pull:
+	//    (a) clears abandoned pcm_want and resets spk_half so the opposite half is accepted immediately in TX,
+	//        and leaves no stale pcm_want on return to RX
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(0x00, 100);	// sets pcm_want, spk_half = 0
+	m->pcm_tx(true);
+	nsent = 0;
+	chip_spk_request(0x02, 120);	// opposite half: accepted immediately without stale-half hold
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 0 && spk_block_is(0, 0));
+	m->pcm_tx(false);
+	nsent = 0;
+	mic_run(5000, 140);		// no stale pcm_want firing without an RX request
+	CHECK(nsent == 0);
+	//    (b) clears stale pcm_ready so the first TX mic block does not falsely increment pcm_spk_lost
+	sct_dmr_get_stats(&st);
+	uint32_t lost0 = st.pcm_spk_lost;
+	m->pcm_tx(true);
+	mic_run(6000, 160);
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_spk_lost == lost0);
+	m->pcm_tx(false);
+	//    (c) when pcm_want is false, pcm_tx(true) preserves spk_half so a stale repeat of the answered half is held
+	mic_run(7000, 200);
+	nsent = 0;
+	chip_spk_request(0x00, 200);	// answers half 0, spk_half becomes 1, pcm_want is false
+	CHECK(nsent == 1);
+	m->pcm_tx(true);
+	nsent = 0;
+	chip_spk_request(0x00, 220);	// stale repeat of half 0 -> held
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 0 && st.spk_held == 1);
+	chip_spk_request(0x02, 240);	// expected half 1 -> accepted
+	CHECK(nsent == 1);
+	m->pcm_stop();
+
+	// 8. Without pcm_ctl (pcm_play_io playback), the PCM_SPK_MIN_MS guard stays off: a request right after the
+	//    priming block is answered immediately
+	sct_dmr_port_t play_pr = port;
+	play_pr.pcm_rec_io = 0x01;
+	play_pr.pcm_play_io = 0x80;
+	play_pr.pcm_wake = pcm_wake;
+	play_pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&play_pr);
+	sct_dmr_poll(100);
+	nsent = 0;
+	CHECK(m->pcm_start(buf, play_cb, NULL));	// primes at s.now == 100
+	nsent = 0;
+	chip_spk_request(0x00, 101);			// 1 ms after priming block
+	sct_dmr_pcm_run();
+	sct_dmr_get_stats(&st);
+	CHECK(nsent == 1 && st.spk_held == 0 && spk_block_is(0, 500));
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
 // A reader stall while the vocoder plays is no fault (its loop-back mode holds the fill pointers); one after is
 static void test_link_play_stall(void)
 {
@@ -7558,6 +7738,7 @@ int main(void)
 	test_pcm_spk();
 	test_pcm_tx();
 	test_pcm_task();
+	test_pcm_spk_handshake();
 #if CONFIG_DEBUGLINK
 	test_report_log();
 #endif
