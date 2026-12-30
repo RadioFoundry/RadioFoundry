@@ -1779,6 +1779,7 @@
  "editor.merge.note.lists_full": "{n} RX group lists didn't fit: a codeplug holds 76.",
  "editor.merge.note.dtmf_full": "{n} DTMF contacts didn't fit: a codeplug holds 63.",
  "editor.merge.note.zones_full": "{n} zones didn't fit: a codeplug holds 68. Their channels were still added.",
+ "editor.merge.note.area_full": "The systems and channel modes need {n} bytes more than a codeplug holds. After the merge, delete some of them so that you can save the codeplug.",
  "editor.merge.note.zone_empty": "{n} zones without channels were left out.",
  "editor.merge.note.zone_same": "{n} zones you already have were left out.",
  "editor.share.save": "Codeplug to Share (.yaml)",

@@ -96,14 +96,15 @@ const optionFields = (section) => Object.keys(OPTS).filter((k) => OPT_SECTION[k]
 export const HAM_T3 = { model: 3, net: 1, category: "a", colorCode: 1, siteMax: 1022, lcn: (site, carrier = 1) => 4 * site + carrier };
 
 // Another codeplug's control channels for the same network (merge.js): those s lacks, for it to take. Null when a
-// channel number names other frequencies there: that is another network with the same identity
+// channel number names other frequencies there: that is another network with the same identity. One that s has only as a
+// traffic channel comes as a control channel beside it, or the radio would never hunt it
 function mergeEntries(s, theirs) {
 	const add = [];
 	for (const e of theirs.entries) {
 		const cc = e.cc ?? theirs.fields.colorCode;
-		const have = [...s.entries, ...add].find((x) => x.cls === e.cls && x.chan === e.chan);
-		if (!have) add.push({ ...e, cc: cc === s.fields.colorCode ? null : cc });
-		else if (have.rxHz !== e.rxHz || (have.txHz || have.rxHz) !== (e.txHz || e.rxHz)) return null;
+		const have = [...s.entries, ...add].filter((x) => x.cls === e.cls && x.chan === e.chan);
+		if (have.some((x) => x.rxHz !== e.rxHz || (x.txHz || x.rxHz) !== (e.txHz || e.rxHz))) return null;
+		if (!have.length || (e.control && !have.some((x) => x.control))) add.push({ ...e, cc: cc === s.fields.colorCode ? null : cc });
 	}
 	return add;
 }

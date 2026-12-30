@@ -123,7 +123,8 @@ export async function fetchSource(text, { fetchImpl = (...a) => fetch(...a), sec
 	}
 	const name = nameFor(url, bytes);
 	// a file of one document is opened as any other: its errors say more
-	if (parts.events || parts.parts.length > 1 || cut || stop?.aborted) return { name, parts: parts.parts, bad: parts.bad, cut };
+	const several = parts.parts.length > 1 || (parts.parts.length && (parts.bad || parts.more));
+	if (parts.events || several || cut || stop?.aborted) return { name, parts: parts.parts, bad: parts.bad, cut };
 	if (/^\s*<(!doctype html|html)/i.test(new TextDecoder().decode(bytes.subarray(0, 512)))) throw new SourceError("web_page");
 	return { name, bytes };
 }

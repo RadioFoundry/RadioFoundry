@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { decode, encode, empty, newChannel, newContact, validate } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, newChannel, newContact, validate, followListen } from "../static/js/codeplug/model.js";
 import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
 import { exportQdmr } from "../static/js/codeplug/qdmr.js";
 import { KINDS } from "../static/js/codeplug/modes.js";
@@ -107,6 +107,56 @@ test("a contact with a timeslot of its own never moves a call to another slot", 
 	assert.deepEqual(r.channels.map((c) => [c.contact.name, c.timeslot]), [["Mine", 2], ["Y", 1]]);
 });
 
+test("the slot of a talkgroup in an RX group list stays too, and the channel is a duplicate the next time", () => {
+	const make = (timeslot) => model((m) => {
+		const tg = newContact({ name: "T", id: 91, timeslot });
+		m.contacts.push(tg);
+		m.rxLists.push({ number: null, name: "L", contacts: [tg] });
+		if (timeslot) m.channels.push(dmr("Listed", null, { rxList: m.rxLists[0] }));
+	});
+	const a = make(0);
+	merge(a, make(2));
+	assert.equal(stored(a).channels[0].timeslot, 2);
+	assert.ok(planEmpty(planMerge(a, make(2))));
+});
+
+test("an element without an id is never what a blank reference finds", async () => {
+	const { model: m } = await readSource("x.yaml", text("contacts:\n  - dmr: {name: Someone, type: GroupCall, number: 310}\n" +
+		"groupLists:\n  - {name: L, contacts: []}\nchannels:\n  - dmr: {id: c, name: C, rxFrequency: 441.1}\n"), []);
+	assert.deepEqual([m.contacts.length, m.channels[0].contact, m.channels[0].rxList], [1, null, null]);
+	assert.equal(joinParts([{ channels: [{ fm: { id: "", name: "A" } }] }, { channels: [{ fm: { id: "", name: "B" } }] }]).channels.length, 2);
+});
+
+test("an air band channel with a TX of its own in the file is a duplicate once it is merged", async () => {
+	const read = async () => (await readSource("x.yaml", text("channels:\n  - fm: {id: c, name: Tower, rxFrequency: 118.3, txFrequency: 121.5}\n"), [])).model;
+	const a = mine();
+	merge(a, await read());
+	a.channels.forEach(followListen);	// as the page does after a change
+	assert.ok(planEmpty(planMerge(a, await read())));
+});
+
+test("a contact without an ID is left out, so the codeplug can still be saved", async () => {
+	const blank = "contacts:\n  - dmr: {id: t, name: TG, type: GroupCall, number: }\n  - dtmf: {id: d, name: Tone, number: }\n" +
+		"channels:\n  - dmr: {id: c, name: C, rxFrequency: 441.1, contact: t}\n";
+	const a = mine(), plan = merge(a, (await readSource("x.yaml", text(blank), [])).model);
+	assert.deepEqual([a.contacts.length, a.dtmfContacts.length, a.channels[1].contact, noteOf(plan, "no_contact")], [1, 0, null, 1]);
+	assert.deepEqual(errors(a), []);
+});
+
+test("a zone that got a digit in an earlier merge isn't added again", () => {
+	const make = () => model((m) => {
+		const c = newChannel({ name: "Away", rxHz: 147000000, txHz: 147000000 });
+		m.channels.push(c);
+		m.zones.push({ name: "Home", channels: [c], slot: null });
+	});
+	const a = mine();
+	merge(a, make());
+	assert.deepEqual(a.zones.map((z) => z.name), ["Home", "Home 2"]);
+	const again = planMerge(a, make());
+	assert.ok(planEmpty(again));
+	assert.equal(noteOf(again, "zone_same"), 1);
+});
+
 test("a file without zones gets one named for it, split when it holds too many channels", () => {
 	const a = mine();
 	merge(a, model((m) => {
@@ -124,6 +174,7 @@ test("the owner's identity stays out: radio settings, IDs, authentication keys, 
 		const s = newSystem(m, 1, "Trunk");
 		Object.assign(s, { ownId: 9990777, secret: { key: "00112233445566778899AABBCCDDEEFF", psn: 0 } });
 		s.entries.push({ cls: 0, group: 0xFF, flags: 0, control: true, chan: 1, rxHz: 451000000, txHz: 456000000, cc: null });
+		s.owned = [Uint8Array.of(1, 1, 0), Uint8Array.of(7, 65, 66)];	// the poll setting, and the data sent with each call
 		m.systems.push(s);
 		const c = dmr("Own", null, { dmrId: 9990777, aprs: m.aprs[0], rxHz: 443000000 }), t = newChannel({ name: "T" });
 		m.channels.push(c, t);
@@ -134,6 +185,7 @@ test("the owner's identity stays out: radio settings, IDs, authentication keys, 
 	assert.equal(r.general.dmrId, 9990001);
 	assert.deepEqual([r.channels[1].dmrId, r.channels[1].aprs, r.aprs.length], [0, null, 0]);
 	assert.deepEqual([r.systems[0].ownId, r.systems[0].secret, r.channels[2].system], [0, null, r.systems[0]]);
+	assert.deepEqual(r.systems[0].owned, [null, null]);
 	for (const code of ["own_ids", "aprs", "auth_keys", "no_talkgroup"]) assert.equal(noteOf(plan, code), 1, code);
 });
 
@@ -157,6 +209,13 @@ test("a Tier III network that is mine takes the other's sites, and one that only
 	let r = stored(a);
 	assert.deepEqual(r.systems.map((s) => [s.name, s.entries.map((e) => [e.chan, e.rxHz, e.cc])]), [["Ham", [[5, 440500000, null], [9, 441500000, 4]]]]);
 	assert.equal(plan.duplicates.size, 1);
+	// a traffic channel of mine that is a control channel of theirs comes as one, once
+	const b = model((m) => t3(m, "Ham", [[5, 440500000], [6, 440600000]]));
+	b.systems[0].entries[1].control = false;
+	const both = () => model((m) => t3(m, "Ham", [[5, 440500000], [6, 440600000]]));
+	merge(b, both());
+	assert.deepEqual(b.systems[0].entries.map((e) => [e.chan, e.control]), [[5, true], [6, false], [6, true]]);
+	assert.ok(planEmpty(planMerge(b, both())));
 	// the same channel number on other frequencies: another network
 	merge(a, model((m) => t3(m, "Ham", [[5, 449000000]])));
 	r = stored(a);
@@ -182,6 +241,16 @@ test("a P25 system is mine by WACN and system ID; its other sites are numbered o
 	assert.deepEqual(e.filter((x) => x.cls === 1).map((x) => [x.group, x.site]), [[0, 1], [1, 2]]);
 	assert.deepEqual(e.filter((x) => x.cls === 0).map((x) => [x.group, x.rxHz]), [[0, 851000000], [1, 852000000], [0, 851500000]]);
 	assert.deepEqual(errors(a), []);
+	// a frequency used again at another site doesn't make them one site
+	const reuse = make([[0, 1, 851000000]]);
+	merge(reuse, make([[0, 7, 851000000]]));
+	assert.deepEqual(reuse.systems[0].entries.map((x) => [x.cls, x.group]), [[1, 0], [0, 0], [1, 1], [0, 1]]);
+	// two of theirs that are one of mine: each site gets a number of its own
+	const twice = make([[0, 1, 851000000]]), two = make([[0, 2, 852000000]]);
+	two.systems.push(...make([[0, 3, 853000000]]).systems);
+	merge(twice, two);
+	assert.deepEqual(twice.systems[0].entries.filter((x) => x.cls === 1).map((x) => [x.group, x.site]), [[0, 1], [1, 2], [2, 3]]);
+	assert.deepEqual(errors(twice), []);
 	// both take any system: nothing says they are one
 	const any = () => model((m) => addSystem(m, "Any", { wacn: null, sysid: null }));
 	const other = model((m) => addSystem(m, "Any", { wacn: null, sysid: null, hz: 453000000 }));
@@ -259,6 +328,20 @@ test("what doesn't fit is left out and counted, used contacts first", () => {
 	assert.deepEqual([noteOf(plan, "channels_full"), noteOf(plan, "contacts_full")], [1, 1]);
 	assert.equal(stored(a).channels.at(-1).contact.name, "Used");
 	assert.deepEqual(errors(a), []);
+});
+
+test("systems that need more room than the settings area has are told before the merge", () => {
+	const make = (wacn) => model((m) => {
+		const s = newSystem(m, 3, `S${wacn}`);
+		Object.assign(s.fields, { wacn, sysid: 1 });
+		for (let i = 0; i < 120; i++) s.entries.push({ cls: 0, group: 0, control: true, flags: 0, iden: 0, chanNo: i, rxHz: 851000000 + i * 12500, txHz: 0 });
+		m.systems.push(s);
+	});
+	const a = make(1);
+	assert.equal(noteOf(planMerge(a, mine()), "area_full"), 0);
+	const plan = merge(a, make(2)), [e] = errors(a);
+	assert.equal(e.code, "settings_area_full");
+	assert.equal(noteOf(plan, "area_full"), e.params.used - e.params.max);
 });
 
 test("references to records the file lacks are dropped and counted", () => {
@@ -347,6 +430,24 @@ test("parts in any pieces make one codeplug: ids hold across them, and one sent 
 	}
 	assert.deepEqual(joinParts([{ a: { x: 1 }, l: [1] }, { a: { y: 2 }, l: [2] }]), { a: { x: 1, y: 2 }, l: [1, 2] });
 	assert.throws(() => readParts("x", { parts: [] }), { code: "no_parts" });
+	// a blank takes nothing away
+	assert.deepEqual(joinParts([{ channels: [1], zones: null }, { channels: null, zones: [2] }]), { channels: [1], zones: [2] });
+});
+
+test("a part that can't be read is skipped, and the others are used", async () => {
+	const r = new PartReader();
+	r.push(text(`${PARTS[1]}{"channels": [{"fm"\n${PARTS[1]}${PARTS[1]}`));
+	r.end();
+	assert.deepEqual([r.parts.length, r.bad], [3, 1]);
+	const directive = new PartReader();
+	directive.push(text(`%YAML 1.2\n---\n${FREQS}`));
+	directive.end();
+	assert.deepEqual([directive.parts.length, directive.bad], [1, 0]);
+	// one readable part, and more than one document: never opened as one file
+	for (const [rest, bad] of [["---\nzones: [\n", 1], ["---\n", 0]]) {
+		const f = await fetchSource("https://e.org/s.yaml", { fetchImpl: async () => new Response(`---\n${FREQS}${rest}`) });
+		assert.deepEqual([f.parts.length, f.bad, readParts(f.name, f).model.channels.length], [1, bad, 1]);
+	}
 });
 
 // A response that sends these chunks, then ends, breaks or stays open

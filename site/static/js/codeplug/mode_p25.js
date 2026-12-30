@@ -151,11 +151,15 @@ function mergeEntries(s, theirs) {
 	const [sites, ctl, plan] = [of(s, 1), of(s, 0), of(s, 2)];
 	const shared = of(theirs, 0).some((e) => ctl.some((x) => x.rxHz === e.rxHz));
 	if ([s, theirs].some(({ fields: f }) => f.wacn == null || f.sysid == null) && !shared) return null;
+	// a large system uses the same frequency at many sites, so a shared one makes two sites the same only when their
+	// numbers don't say otherwise
+	const apart = (a, b) => a?.site != null && b?.site != null &&
+		(a.site !== b.site || (a.rfss != null && b.rfss != null && a.rfss !== b.rfss));
 	const add = [], groups = new Map(), used = new Set([...sites, ...ctl].map((e) => e.group));
 	for (const g of new Set([...of(theirs, 1), ...of(theirs, 0)].map((e) => e.group))) {
 		const site = of(theirs, 1).find((e) => e.group === g), mine = of(theirs, 0).filter((e) => e.group === g);
 		const same = sites.find((x) => site && site.site != null && x.site === site.site && x.rfss === site.rfss) ??
-			ctl.find((x) => mine.some((e) => e.rxHz === x.rxHz));
+			ctl.find((x) => mine.some((e) => e.rxHz === x.rxHz) && !apart(sites.find((y) => y.group === x.group), site));
 		if (same || (!site && !sites.length)) {
 			groups.set(g, same ? same.group : g);
 			continue;

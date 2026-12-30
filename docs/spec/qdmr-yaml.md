@@ -371,7 +371,10 @@ zones:
 
 Merge never uses what is the publisher's own: `settings`, `radioIDs`, a channel's `radioId` and `aprs`, `positioning`,
 `radioFoundry.modeSettings`, and a system's `ownId`. Leave them out. A blank, a 0 or a placeholder such as `N0CALL`
-does no harm. The editor's Save for sharing (`exportQdmr` with `share`) leaves them out.
+does no harm. The editor's Save for sharing (`exportQdmr` with `share`) leaves them out. From a codeplug that isn't
+YAML, Merge also leaves out a system's authentication key, poll setting and supplementary data.
+
+A contact without a number is left out too, because a codeplug that holds one can't be saved.
 
 ### 7.2 Streams
 
@@ -384,9 +387,9 @@ An address can send the codeplug in parts, and may never end. A part is one of:
 | The data of an event, in a reply of type `text/event-stream`: a YAML document or a JSON object | The event's blank line |
 
 All parts make one codeplug: lists are joined, and an id holds in every part, before and after the one that defines
-it. An element sent again with the same `id` replaces the earlier one. A part that can't be read is skipped and
-counted. When the connection breaks or the user stops it, the part that was arriving is dropped. Nothing is merged
-until the user has seen the result. The limit is 32 MB.
+it. An element sent again with the same `id` replaces the earlier one, and a key left blank changes nothing. A part
+that can't be read is skipped and counted. When the connection breaks or the user stops it, the part that was
+arriving is dropped. Nothing is merged until the user has seen the result. The limit is 32 MB.
 
 The page reads the address without cookies, credentials or a referrer. The server must send
 `Access-Control-Allow-Origin`, or the browser refuses.

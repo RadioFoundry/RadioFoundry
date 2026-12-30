@@ -7,12 +7,15 @@
 
 import { parse } from "./yaml.js";
 
+// The keys that tell a codeplug's part from a map inside one
+const PART_KEYS = ["channels", "zones", "contacts", "groupLists", "radioFoundry"];
 const isObject = (x) => x && typeof x === "object" && !Array.isArray(x);
 
 export class PartReader {
-	// events: the text is an event stream
+	// events: the text is an event stream. parts: the complete ones; bad: how many couldn't be read; more: a "---" came
+	// after the first one, so the text is no single document
 	constructor({ events = false } = {}) {
-		Object.assign(this, { events, parts: [], bad: 0, rest: "", doc: [], text: new TextDecoder() });
+		Object.assign(this, { events, parts: [], bad: 0, more: false, rest: "", doc: [], text: new TextDecoder() });
 	}
 
 	// bytes as they came: a character or a line can be cut anywhere
@@ -37,14 +40,19 @@ export class PartReader {
 		}
 		if (/^(---|\.\.\.)(\s|$)/.test(l)) {
 			this.close();
+			if (l.startsWith("---") && (this.parts.length || this.bad)) this.more = true;
 			if (l.startsWith("---") && l.slice(3).trim()) this.doc.push(l.slice(3));
 			return;
 		}
-		if (!this.doc.length && l.startsWith("{")) {
+		if (l.startsWith("{") && (!this.doc.length || this.doc[0].startsWith("{"))) {
 			try {
 				const o = JSON.parse(l);
-				if (isObject(o)) this.parts.push(o);
-				return;
+				// after a line that was no whole object, a part of its own ends what that line began
+				if (!this.doc.length || PART_KEYS.some((k) => k in o)) {
+					this.close();
+					this.parts.push(o);
+					return;
+				}
 			} catch {
 				// not a whole object on its line: YAML
 			}
@@ -59,7 +67,7 @@ export class PartReader {
 		try {
 			const o = parse(text);
 			if (isObject(o)) this.parts.push(o);
-			else this.bad++;
+			else if (o != null) this.bad++;	// null: nothing but a directive (%YAML 1.2)
 		} catch {
 			this.bad++;
 		}
@@ -70,7 +78,7 @@ export class PartReader {
 function idOf(x) {
 	if (!isObject(x)) return null;
 	const v = x.id ?? Object.values(x).find(isObject)?.id;
-	return v == null ? null : String(v);
+	return v == null || v === "" ? null : String(v);
 }
 
 function joinLists(a, b) {
@@ -83,11 +91,13 @@ function joinLists(a, b) {
 	return out;
 }
 
-// Parts as one document (importQdmr): lists joined by id, maps by key, anything else the last one sent
+// Parts as one document (importQdmr): lists joined by id, maps by key, anything else the last one sent. A blank never
+// takes away a list or a map
 export function joinParts(parts) {
 	const join = (a, b) => {
 		const out = { ...a };
 		for (const [k, v] of Object.entries(b)) {
+			if (v == null && out[k] && typeof out[k] === "object") continue;
 			if (Array.isArray(out[k]) && Array.isArray(v)) out[k] = joinLists(out[k], v);
 			else out[k] = isObject(out[k]) && isObject(v) ? join(out[k], v) : v;
 		}

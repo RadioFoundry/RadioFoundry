@@ -1779,6 +1779,7 @@
  "editor.merge.note.lists_full": "{n} listas de grupos RX no cabían: un codeplug admite 76.",
  "editor.merge.note.dtmf_full": "{n} contactos DTMF no cabían: un codeplug admite 63.",
  "editor.merge.note.zones_full": "{n} zonas no cabían: un codeplug admite 68. Sus canales sí se añadieron.",
+ "editor.merge.note.area_full": "Los sistemas y los modos de los canales necesitan {n} bytes más de los que admite un codeplug. Después de combinar, elimina algunos para poder guardar el codeplug.",
  "editor.merge.note.zone_empty": "Se omitieron {n} zonas sin canales.",
  "editor.merge.note.zone_same": "Se omitieron {n} zonas que ya tienes.",
  "editor.share.save": "Codeplug para compartir (.yaml)",

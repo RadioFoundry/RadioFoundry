@@ -1779,6 +1779,7 @@
  "editor.merge.note.lists_full": "{n} liste gruppi RX non ci stavano: un codeplug ne contiene 76.",
  "editor.merge.note.dtmf_full": "{n} contatti DTMF non ci stavano: un codeplug ne contiene 63.",
  "editor.merge.note.zones_full": "{n} zone non ci stavano: un codeplug ne contiene 68. I loro canali sono stati comunque aggiunti.",
+ "editor.merge.note.area_full": "I sistemi e i modi dei canali richiedono {n} byte in più di quelli che un codeplug contiene. Dopo l'unione, eliminane alcuni per poter salvare il codeplug.",
  "editor.merge.note.zone_empty": "{n} zone senza canali sono state tralasciate.",
  "editor.merge.note.zone_same": "{n} zone che hai già sono state tralasciate.",
  "editor.share.save": "Codeplug da condividere (.yaml)",

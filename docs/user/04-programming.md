@@ -353,7 +353,8 @@ recommended channels or parts of a friend's codeplug. Opening the file with **Op
 | A duplicate channel | Left out unless you check it. The new zones hold your channel in its place |
 | No zones | The channels go in a new zone named after the file |
 | A trunked system you have | Yours is used, and gets the sites and control channels it lacks |
-| More than the codeplug holds | What doesn't fit is left out and counted |
+| More than the codeplug holds | What doesn't fit is left out and counted. If the systems and channel modes need more room than there is, the summary says so: delete some after the merge, or you can't save the codeplug |
+| A contact without an ID | Left out |
 | Callsign, DMR and radio IDs, radio settings, APRS setup, authentication keys | Never used: yours stay |
 
 A web address can be a file, or a service that sends the codeplug in parts. While parts arrive, **Stop and Review**

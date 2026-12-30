@@ -170,6 +170,8 @@ export function importQdmr(m, yamlText, { partial = false } = {}) {
 	const notes = new Map();
 	const note = (code, n = 1) => notes.set(code, (notes.get(code) || 0) + n);
 	const list = (k) => (Array.isArray(doc[k]) ? doc[k] : []);
+	// an element without an id is one nothing can name: a blank reference must not find it
+	const keep = (map, id, x) => text(id) !== "" && map.set(text(id), x);
 	const settings = doc.settings && typeof doc.settings === "object" ? doc.settings : {};
 	const shorten = (s, max) => {
 		s = text(s);
@@ -201,7 +203,7 @@ export function importQdmr(m, yamlText, { partial = false } = {}) {
 			const ov = text(e.v.openGD77?.timeSlotOverride);
 			const c = { number: null, name: shorten(e.v.name, LIMITS.name), id: type === "all" ? ALL_CALL_ID : Number(untag(e.v.number)) || 0, type, timeslot: ov === "TS1" ? 1 : ov === "TS2" ? 2 : 0 };
 			contacts.push(c);
-			contactById.set(text(e.v.id), c);
+			keep(contactById, e.v.id, c);
 		} else if (e.type === "dtmf") {
 			dtmfContacts.push({ number: null, name: shorten(e.v.name, LIMITS.name), code: text(e.v.number).toUpperCase() });
 		} else note("contact_type");
@@ -214,7 +216,7 @@ export function importQdmr(m, yamlText, { partial = false } = {}) {
 		if (members.length > LIMITS.rxListContacts) note("list_cut");
 		const l = { number: null, name: shorten(g.name, LIMITS.name), contacts: members.slice(0, LIMITS.rxListContacts) };
 		rxLists.push(l);
-		listById.set(text(g.id), l);
+		keep(listById, g.id, l);
 	}
 
 	// Positioning: APRS systems become APRS configurations; DMR position reporting has no counterpart
@@ -242,7 +244,7 @@ export function importQdmr(m, yamlText, { partial = false } = {}) {
 		};
 		if (parseDuration(v.period)) note("aprs_period");
 		aprs.push(a);
-		aprsById.set(text(v.id), a);
+		keep(aprsById, v.id, a);
 		reverts.push([a, text(untag(v.revert))]);
 	}
 
@@ -309,7 +311,7 @@ export function importQdmr(m, yamlText, { partial = false } = {}) {
 		const ap = aprsById.get(text(v.aprs));
 		if (ap) c.aprs = ap;
 		channels.push(c);
-		chById.set(text(v.id), c);
+		keep(chById, v.id, c);
 		chanBlocks.push([c, v.radioFoundry && typeof v.radioFoundry === "object" ? v.radioFoundry : null]);
 	}
 	for (const [a, ref] of reverts) {

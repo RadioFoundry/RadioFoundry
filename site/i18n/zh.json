@@ -1779,6 +1779,7 @@
  "editor.merge.note.lists_full": "{n} 个接收组列表放不下：一个 codeplug 最多 76 个。",
  "editor.merge.note.dtmf_full": "{n} 个 DTMF 联系人放不下：一个 codeplug 最多 63 个。",
  "editor.merge.note.zones_full": "{n} 个区域放不下：一个 codeplug 最多 68 个。其中的信道仍会添加。",
+ "editor.merge.note.area_full": "系统和信道模式所需的空间比一个 codeplug 能容纳的多 {n} 字节。合并后请删除其中一些，才能保存 codeplug。",
  "editor.merge.note.zone_empty": "省略了 {n} 个没有信道的区域。",
  "editor.merge.note.zone_same": "省略了 {n} 个您已有的区域。",
  "editor.share.save": "用于分享的 codeplug (.yaml)",
