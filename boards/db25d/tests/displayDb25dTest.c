@@ -155,11 +155,11 @@ static void draw(uint16_t adc)
 	db25d_display.init();
 	db25d_display.flush_indexed(fb, pal, 0, 16);
 	db25d_display.flush_indexed(fb, pal, 124, 128);
-	uint32_t n = n_got[run];
+	uint32_t at = n_got[run];
 	db25d_display.set_flipped(true);
-	CHECK(n_got[run] == n + 2 && got[run][n] == 0x36 && got[run][n + 1] == 0x1A0);
+	CHECK(n_got[run] == at + 2 && got[run][at] == 0x36 && got[run][at + 1] == 0x1A0);
 	db25d_display.set_flipped(false);
-	CHECK(n_got[run] == n + 4 && got[run][n + 2] == 0x36 && got[run][n + 3] == 0x160);
+	CHECK(n_got[run] == at + 4 && got[run][at + 2] == 0x36 && got[run][at + 3] == 0x160);
 	settle();
 	CHECK(cs && dc && tx_n == 0 && left == 0);
 }
