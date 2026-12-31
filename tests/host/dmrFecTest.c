@@ -307,9 +307,9 @@ static uint32_t randomErrors(int n, int bits)
 	return e;
 }
 
-// Random bit errors in an RC field: up to 2 in the EMB and 3 in the RC are corrected, up to 4 or 6 taken as weak (not
-// both) with the command always right, more never taken for it. A field with another EMB never passes, nor one as near
-// to another EMB of our color code; a random one seldom
+// Random bit errors in an RC field: up to 2 in the EMB and 3 in the RC are corrected, up to 6 in the RC taken as weak
+// with the command always right, more never taken for it. A field with another EMB never passes, nor one as near to
+// another EMB; a random one seldom
 static void testRcFieldWeak(void)
 {
 	uint8_t field[6], got;
@@ -332,17 +332,17 @@ static void testRcFieldWeak(void)
 		}
 		int r = dmrFecRcFromField(field, cc, &got, &weak);
 
-		if (ne > 4 || nr > 6 || (ne > 2 && nr > 3))
+		if (ne > 2 || nr > 6)
 		{
-			bad += r >= 0 && got == c;
+			bad += r >= 0 && (ne > 2 || got == c);	// 7 in the RC can be within 6 of another command
 		}
 		else if (r < 0)
 		{
-			bad += nr < 6 && ne < 3;	// 6 can be as near to another command, 3 to another EMB
+			bad += nr < 6;	// 6 can be as near to another command
 		}
 		else
 		{
-			bad += r != ne + nr || got != c || weak != (ne > 2 || nr > 3);
+			bad += r != ne + nr || got != c || weak != (nr > 3);
 		}
 	}
 	CHECK(bad == 0, "RC field with errors: %d wrong", bad);
@@ -371,15 +371,15 @@ static void testRcFieldWeak(void)
 	}
 	CHECK(bad == 0, "RC field with another EMB: %d wrong", bad);
 
-	// Our color code's voice burst EMB, or another color code's RC EMB, with 3 or 4 errors that bring it as near to
-	// the RC's: never taken
+	// Any other EMB (a voice burst's or an RC's, of any color code) with 3 or 4 errors that bring it as near to the
+	// RC's: never taken
 	for (int cc = 0; cc < 16; cc++)
 	{
 		uint16_t ours = dmrFecEmbEncode((uint8_t)cc, true, 0);
 
 		for (int o = 0; o < 128; o++)
 		{
-			bool rival = (o >> 3) == cc ? (o & 7) != 4 : (o & 7) == 4;
+			bool rival = o != ((cc << 3) | 4);
 			uint16_t emb = dmrFecEmbEncode((uint8_t)(o >> 3), (o & 4) != 0, (uint8_t)(o & 3));
 
 			for (uint32_t e = 0; e < 0x10000u && rival; e++)
@@ -637,6 +637,36 @@ static void testCeaseFromSymbols(void)
 		}
 	}
 	CHECK(voice == 0, "cease from symbols: %d voice EMBs taken", voice);
+
+	// Symbols halfway between the RC's EMB and any other, of any color code, before a cease's RC bits: as near to
+	// both, never taken
+	int half = 0;
+	for (int cc = 0; cc < 16; cc++)
+	{
+		int8_t xo[24];
+
+		dmrFecRcField((uint8_t)cc, DMR_RC_CEASE, field);
+		dmrFecFieldSymbols(field, xo);
+		for (int o = 0; o < 128; o++)
+		{
+			uint16_t emb = dmrFecEmbEncode((uint8_t)(o >> 3), (o & 4) != 0, (uint8_t)(o & 3));
+
+			if (o == ((cc << 3) | 4))
+			{
+				continue;
+			}
+			field[0] = (uint8_t)(emb >> 8);
+			field[5] = (uint8_t)emb;
+			dmrFecFieldSymbols(field, x);
+			for (int i = 0; i < 24; i++)
+			{
+				y[DMR_CEASE_LATE + i] = (int8_t)((x[i] + xo[i]) * 7 / 2);
+			}
+			memset(y, 0, DMR_CEASE_LATE);
+			half += dmrFecCeaseFromSymbols(y, (uint8_t)cc, &got);
+		}
+	}
+	CHECK(half == 0, "cease from symbols: %d halfway to another EMB taken", half);
 
 	static const uint8_t syncs[2][6] = { { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 }, { 0xDF, 0xF5, 0x7D, 0x75, 0xDF, 0x5D } };
 
