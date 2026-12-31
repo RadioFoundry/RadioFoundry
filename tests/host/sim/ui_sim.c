@@ -2541,11 +2541,11 @@ static const ui_gps_sat_t sim_sats[] = {
 // The Bluetooth service (core/bt/bt.h) as the UI sees it. "bt:none" (the default): no module; "bt:off": a module, the
 // setting off; "bt:serial": a serial bridge (hal_bt_t.serial_only); "bt:on": a module that is set up, a headset linked and a PTT button paired; a search finds a car kit,
 // a phone and a device without a name. Connect links and pairs, Forget unpairs. "bt:ask": as on, and a device the
-// user didn't pair has linked: the question waits
+// user didn't pair has linked: the question waits. "bt:empty": as on, but the first search finds nothing. "bt:ask-next": the question is now about another device. "bt:data-off" / "bt:data-on": the module's serial data gone or back
 #include "bt/bt.h"
 #define SIM_BT_MAX	8u
 static struct {
-	bool present, host_link, asking, serial_only;
+	bool present, host_link, asking, serial_only, empty_once, no_data;
 	hal_bt_peer_t found[4], linked[3], paired[SIM_BT_MAX];
 	uint8_t n_found, n_linked, n_paired, gen;
 	char name[HAL_BT_NAME_MAX + 1], pin[HAL_BT_PIN_MAX + 1];
@@ -2573,7 +2573,8 @@ static void sim_bt_reset(const char *mode)
 	snprintf(sim_bt.name, sizeof sim_bt.name, "N0CALL radio");
 	snprintf(sim_bt.pin, sizeof sim_bt.pin, "1234");
 	const bool ask = strcmp(mode, "ask") == 0 || strcmp(mode, "ask-unnamed") == 0;
-	if (strcmp(mode, "on") == 0 || ask) {
+	sim_bt.empty_once = strcmp(mode, "empty") == 0;
+	if (strcmp(mode, "on") == 0 || ask || sim_bt.empty_once) {
 		sim_bt.paired[0] = sim_bt.linked[0] = sim_bt_peer(1, HAL_BT_KIND_HEADSET, "Headset H5");
 		sim_bt.paired[1] = sim_bt_peer(2, HAL_BT_KIND_PTT, "");
 		for (uint8_t i = 0; i < 2u; i++) {
@@ -2616,7 +2617,7 @@ static void sim_bt_drop(hal_bt_peer_t *list, uint8_t *n, int i)
 
 bool bt_present(void) { return sim_bt.present; }
 bool bt_serial_only(void) { return sim_bt.serial_only; }
-bool bt_lacks(uint8_t cap) { (void)cap; return false; }
+bool bt_lacks(uint8_t cap) { return cap == HAL_BT_CAP_DATA && sim_bt.no_data; }
 void bt_status(hal_bt_status_t *st)
 {
 	memset(st, 0, sizeof *st);
@@ -2647,7 +2648,10 @@ bool bt_scan(bool ptt_button)
 	if (!sim_bt.present)
 		return false;
 	sim_bt.n_linked = 0;	// a search ends the links, as on the module
-	if (!ptt_button) {
+	if (sim_bt.empty_once) {
+		sim_bt.empty_once = false;
+		sim_bt.n_found = 0;
+	} else if (!ptt_button) {
 		sim_bt.found[0] = sim_bt_peer(3, HAL_BT_KIND_CAR, "Car kit");
 		sim_bt.found[1] = sim_bt_peer(4, HAL_BT_KIND_PHONE, "Phone");
 		sim_bt.found[2] = sim_bt_peer(5, HAL_BT_KIND_HEADPHONES, "");
@@ -2719,15 +2723,16 @@ bool bt_pair_request(hal_bt_peer_t *p)
 		*p = sim_bt.linked[sim_bt.n_linked - 1u];
 	return sim_bt.asking;
 }
-bool bt_pair_answer(bool accept)
+bool bt_pair_answer(const uint8_t addr[6], uint8_t how)
 {
-	if (!sim_bt.asking)
+	if (!sim_bt.asking || memcmp(addr, sim_bt.linked[sim_bt.n_linked - 1u].addr, 6) != 0)
 		return false;
 	sim_bt.asking = false;
 	hal_bt_peer_t p = sim_bt.linked[sim_bt.n_linked - 1u];
-	if (!accept)
+	if (how == BT_PAIR_NO)
 		return bt_disconnect(&p);
-	p.uses = bt_kind_uses(p.kind);
+	p.uses = (uint8_t)(bt_kind_uses(p.kind) | (how == BT_PAIR_HOST ? HAL_BT_USE_HOST : 0u));
+	sim_bt.host_link |= how == BT_PAIR_HOST;
 	sim_bt.paired[sim_bt.n_paired++] = p;
 	return true;
 }
@@ -4566,10 +4571,18 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_BT
-	if (strcmp(t, "bt") == 0 && arg != NULL) {	// bt:none, bt:off, bt:on, bt:ask, bt:serial (above bt_present)
+	if (strcmp(t, "bt") == 0 && arg != NULL && (strcmp(arg, "data-off") == 0 || strcmp(arg, "data-on") == 0)) {
+		sim_bt.no_data = strcmp(arg, "data-off") == 0;	// the module's serial data, gone or back
+		return true;
+	}
+	if (strcmp(t, "bt") == 0 && arg != NULL && strcmp(arg, "ask-next") == 0) {	// the question moves to a headset
+		sim_bt.linked[sim_bt.n_linked - 1u] = sim_bt_peer(10, HAL_BT_KIND_HEADSET, "Headset 2");
+		return true;
+	}
+	if (strcmp(t, "bt") == 0 && arg != NULL) {	// bt:none, bt:off, bt:on, bt:ask, bt:serial, bt:empty (above bt_present)
 		sim_bt_reset(arg);
 		ui_svc_setting_set(UI_SET_BLUETOOTH, strcmp(arg, "on") == 0 || strcmp(arg, "ask") == 0 ||
-						     strcmp(arg, "serial") == 0);
+						     strcmp(arg, "serial") == 0 || strcmp(arg, "empty") == 0);
 		return true;
 	}
 #endif
