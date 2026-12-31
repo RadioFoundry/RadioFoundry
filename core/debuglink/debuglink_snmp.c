@@ -18,10 +18,10 @@ void debuglink_view_snmp(dl_text_t *t)
 
 	snmp_agent_stats(&s);
 	snmp_agent_get_config(&c);
-	dl_text(t, "snmp.built=1\nsnmp.flags=0x%02x\nsnmp.write_set=%u\nsnmp.trap_port=%u\n", c.flags, c.writeHash != 0,
+	dl_text(t, "snmp.\1built=1\nflags=0x%02x\nwrite_set=%u\ntrap_port=%u\n", c.flags, c.writeHash != 0,
 		snmp_agent_trap_port());
-	dl_text(t, "snmp.rf_requests=%u\nsnmp.rf_answers=%u\nsnmp.rf_dropped=%u\nsnmp.traps_usb=%u\nsnmp.traps_rf=%u\n"
-		"snmp.traps_dropped=%u\n", (unsigned)s.rf_requests, (unsigned)s.rf_answers, (unsigned)s.rf_dropped,
+	dl_text(t, "snmp.\1rf_requests=%u\nrf_answers=%u\nrf_dropped=%u\ntraps_usb=%u\ntraps_rf=%u\n"
+		"traps_dropped=%u\n", (unsigned)s.rf_requests, (unsigned)s.rf_answers, (unsigned)s.rf_dropped,
 		(unsigned)s.traps_usb, (unsigned)s.traps_rf, (unsigned)s.traps_dropped);
 }
 

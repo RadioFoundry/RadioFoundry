@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 #include "config.h"
+#include "hal_traits.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/path.h"
 #include "satellite/store.h"
@@ -76,6 +77,7 @@ typedef enum {
 	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off
 				// frequency; or the receive frequency is outside the bands (rx_off_band)
 	TXDENY_NO_CALLSIGN,	// YSF: no callsign set (Settings > My radio > YSF callsign)
+	TXDENY_TRUNKED_SITE,	// DMR: a conventional channel on a trunked site's carrier (DMR_TX_ERR_TRUNKED)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -300,11 +302,14 @@ typedef struct {
 	uint8_t reg;		// t3_reg_t
 	uint16_t polls, poll_fails;	// short data polls from the menus, and those refused or unanswered
 	bool ringing;		// an incoming private call awaits PTT to answer
+	bool in_phone;		// following a telephone call (a gateway at either end): Back on Home ends it
 	uint16_t other;		// searching: C_SYScode of another system heard (t3_ms_other), 0 none
 	uint8_t other_fid;	// searching: the FID of a non-ETSI trunking system heard (t3_ms_other_fid), 0 none
 	uint8_t why;		// RADIO_TRUNK_WHY_* of the last PTT refused (TXDENY_TRUNK)
 	bool alerting;		// the called radio is ringing
+	bool requesting;	// PTT asked for a channel and no answer has come yet
 	bool refused;		// the system refused the registration (t3_ms_reg_refused)
+	uint8_t fails;		// moves when a call fails after PTT was released (why says why): the UI says so
 	uint16_t unmapped;	// the channel (LPCN) of the last grant no plan or row knew, 0 none
 	uint32_t ring_src;	// caller ID while an incoming private call awaits PTT, or zero
 } radio_t3_brief_t;
@@ -626,6 +631,17 @@ void radio_core_locks(void);
 void radio_core_start(void);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
+#if CONFIG_DMR
+// The caller id's DMR ID database text, whole, if id is the last caller the radio looked up (the view's src_name is
+// that text cut to a contact name's length). False otherwise
+#define RADIO_CALLER_TEXT_MAX	48	// DMR_IDDB_TEXT_MAX
+bool radio_caller_text(uint32_t id, char *out, size_t len);
+// The last caller's text kept whole (the radio task's, its published copy)
+typedef struct {
+	uint32_t id;
+	char text[RADIO_CALLER_TEXT_MAX + 1];
+} radio_caller_t;
+#endif
 // The battery monitor's level is low or critical (any task, without copying the view); false before the radio task runs
 bool radio_battery_low(void);
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active
@@ -785,6 +801,11 @@ void radio_req_dmr_color_code(uint8_t cc);	// 0..15
 void radio_req_vfo_sfr(uint8_t a);
 // Hear all latched on (every talkgroup on our slot, as while MONITOR is held) until off or the channel changes
 void radio_req_dmr_hear_all(bool on);
+#if RFOUNDRY_PACKET_MODEM
+// Count the voice frames a modem with its own vocoder plays, for a test (HAL_VF_RELAY, ambeVoiceRxCount): RAM only
+void radio_req_voice_copy(bool on);
+bool radio_voice_copy(void);
+#endif
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
 // focused transmits to it once (one-shot) and keeps it as the talk target for the reply window, then the channel's
 // (or the chosen) target is back. BACK on Home (radio_req_reply_cancel) ends it at once

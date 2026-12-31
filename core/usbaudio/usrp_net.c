@@ -20,7 +20,7 @@
 typedef struct {
 	uint32_t sent;		// frames sent to the peer
 	uint32_t send_busy;	// frames dropped: the link refused them
-	uint32_t refused;	// keyups not transmitted: hotspot mode, or FM on a board that can't take MCU audio
+	uint32_t refused;	// keyups not transmitted: hotspot mode, FM on a board without the transmit tap, P25, NXDN, YSF
 	uint32_t tx_lost;	// keyed, but the radio not transmitting for USRP_TX_LOST_MS (TOT, refused, PTT taken): unkeyed
 	uint32_t ptt_downs;	// transmissions started for the peer
 } usrp_net_stats_t;
@@ -48,6 +48,11 @@ static int16_t pcm[USRP_FRAME_SAMPLES];
 static bool dmr_mode(void)
 {
 	return hostlink_view.ch.mode == RADIO_MODE_DMR;
+}
+
+static bool fm_mode(void)
+{
+	return hostlink_view.ch.mode == RADIO_MODE_FM;
 }
 
 static bool fm_rx_audio(void)
@@ -91,9 +96,10 @@ static void key(void)
 	}
 	const hal_audio_tap_t *tap = board.audio_tap;
 	bool fm_ok = tap != NULL && tap->fm_tx_inject != NULL && (tap->caps & AUDIO_TAP_FM_TX) != 0;
+	// Only FM and DMR take the host's audio: in another mode the key would transmit the microphone.
 	// DMR from the host needs the radio's own PCM stream: a host-only one carries FM receive audio alone
 	bool dmr_ok = !audio_mux_host_only_on();
-	if (hostlink_view.hotspot || (dmr_mode() ? !dmr_ok : !fm_ok)) {
+	if (hostlink_view.hotspot || !(dmr_mode() ? dmr_ok : fm_mode() && fm_ok)) {
 		st.refused++;
 		return;
 	}
@@ -248,21 +254,21 @@ void usrp_net_view(dl_text_t *t)
 
 	audio_mux_stats(&m);
 	audio_mux_slip_stats(&s);
-	dl_text(t, "usrp.peer=%u.%u.%u.%u\nusrp.keyed=%u\nusrp.tx=%u\nusrp.cos=%u\nusrp.rx_on=%u\n",
+	dl_text(t, "usrp.\1peer=%u.%u.%u.%u\nkeyed=%u\ntx=%u\ncos=%u\nrx_on=%u\n",
 		(unsigned)(peer_ip >> 24), (unsigned)((peer_ip >> 16) & 0xFFu), (unsigned)((peer_ip >> 8) & 0xFFu),
 		(unsigned)(peer_ip & 0xFFu), link.keyed, tx_on, cos_sent, rx_on);
-	dl_text(t, "usrp.frames=%u\nusrp.voice=%u\nusrp.lost=%u\nusrp.out_of_order=%u\nusrp.bad=%u\n",
+	dl_text(t, "usrp.\1frames=%u\nvoice=%u\nlost=%u\nout_of_order=%u\nbad=%u\n",
 		(unsigned)l->frames, (unsigned)l->voice, (unsigned)l->lost, (unsigned)l->out_of_order, (unsigned)l->bad);
-	dl_text(t, "usrp.keys=%u\nusrp.timeouts=%u\nusrp.tx_limits=%u\nusrp.sent=%u\nusrp.send_busy=%u\nusrp.refused=%u\n",
+	dl_text(t, "usrp.\1keys=%u\ntimeouts=%u\ntx_limits=%u\nsent=%u\nsend_busy=%u\nrefused=%u\n",
 		(unsigned)l->keys, (unsigned)l->timeouts, (unsigned)l->tx_limits, (unsigned)st.sent,
 		(unsigned)st.send_busy, (unsigned)st.refused);
-	dl_text(t, "usrp.tx_lost=%u\nusrp.fm_rx_audio=%u\n", (unsigned)st.tx_lost, fm_rx_audio());
+	dl_text(t, "usrp.\1tx_lost=%u\nfm_rx_audio=%u\n", (unsigned)st.tx_lost, fm_rx_audio());
 	dl_text(t, "usrp.ptt_downs=%u\nmux.blocks=%u\nmux.rx_samples=%u\nmux.rx_overflow=%u\nmux.tx_blocks=%u\n",
 		(unsigned)st.ptt_downs, (unsigned)m.blocks, (unsigned)m.rx_samples, (unsigned)m.rx_overflow,
 		(unsigned)m.tx_blocks);
-	dl_text(t, "mux.fm_pulls=%u\nmux.starts=%u\nmux.start_fails=%u\nmux.tx_fill=%u\n", (unsigned)m.fm_pulls,
+	dl_text(t, "mux.\1fm_pulls=%u\nstarts=%u\nstart_fails=%u\ntx_fill=%u\n", (unsigned)m.fm_pulls,
 		(unsigned)m.starts, (unsigned)m.start_fails, (unsigned)audio_mux_host_tx_fill());
-	dl_text(t, "slip.pushed=%u\nslip.underruns=%u\nslip.drops=%u\nslip.repeats=%u\nslip.primes=%u\n",
+	dl_text(t, "slip.\1pushed=%u\nunderruns=%u\ndrops=%u\nrepeats=%u\nprimes=%u\n",
 		(unsigned)s.pushed, (unsigned)s.underruns, (unsigned)s.drops, (unsigned)s.repeats, (unsigned)s.primes);
 	dl_text(t, "slip.overflow=%u\nmux.fm_in=%u\nmux.fm_in_fails=%u\n", (unsigned)s.overflow, (unsigned)m.fm_in,
 		(unsigned)m.fm_in_fails);

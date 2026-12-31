@@ -1,0 +1,232 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# The theme registry (docs/spec/theme.md 5): every screen, field, predicate, list and label a theme may name, by a stable
+# number. Numbers are append-only: a feature that is not built keeps its number and draws empty. tools/theme.py writes
+# the C enums (gen/theme_cfg.h) from this file and fits themes with the samples
+
+[screen]
+main = 0
+large = 1	# Home with large text (Settings > Display > Large text)
+
+# Type roles, largest first: a text that shrinks steps to the next one (#1424's roles, visual-language.md 4)
+[role]
+xl = 0
+large = 1
+medium = 2
+detail = 3
+small = 4
+talk = 5
+strip = 6
+hint = 7
+
+# Color tokens: ui_colors_t's members in order
+[color]
+bg = 0
+fg = 1
+dim = 2
+line = 3
+tx = 4
+rx = 5
+warn = 6
+idle = 7
+pill_fg = 8
+pill_dark_fg = 9
+focus = 10
+hint_bg = 11
+priv = 12
+idle_fg = 13
+focus_fg = 14
+chnum = 15
+strip_bg = 16
+strip_warn = 17
+
+# Color themes (Settings > Display > Theme, UI_THEME_*): the theme file gives each every color token
+[palette]
+dark = 0
+light = 1
+high_contrast = 2
+night = 3
+
+# Highlight colors (Settings > Display > Highlight color, UI_ACCENT_*) other than the theme's own
+[accent]
+red = 1
+orange = 2
+yellow = 3
+teal = 4
+blue = 5
+purple = 6
+pink = 7
+
+# Fields: number, then samples (short, typical, long) for fitting. Caller text is a DMR ID database row as the editor
+# writes it by default ({call} {first} {city} {st}, cut to 32 characters), a talker alias up to its 31 characters.
+# \u001c is a text's break mark (TEXT_BREAK): a head part fits what comes before it, a tail part the rest
+# The call screens' fields come first (theme_fields.c theme_field), Home's from zone_left on (ui_home_field): each
+# switch spans only its own numbers
+[field.caller]
+id = 0
+samples = ["K1AB\u001cAl Hartford CT", "KC8WXM\u001cSteven Petoskey MI", "KD6ABC\u001cChristopher Rancho Cucamo"]
+[field.call_dst]
+id = 1
+samples = ["TG 9", "TG 3100\u001cUSA", "TG 16776415\u001cNorth America TG"]
+[field.call_info]
+id = 2
+samples = ["TS1", "3196212 TS1", "3196212 TS2 CC12 late ENC"]
+[field.call_alias]
+id = 3
+samples = ["", "\"KC8WXM Steven\"", "\"KD6ABC Christopher Rancho Cucam\""]
+[field.call_pos]
+id = 4
+samples = ["", "12.4 km NW", "-33.8688 151.2093"]
+[field.call_why]
+id = 5
+samples = ["", "", "Encrypted: not played"]
+[field.rssi_dbm]
+id = 6
+samples = ["-71 dBm", "-71 dBm", "-120 dBm"]
+[field.rssi]
+id = 7
+numeric = true
+[field.tx_target]
+id = 8
+samples = ["TG 9", "TG 3100 USA", "TG 16776415 North America TG"]
+[field.tx_state]
+id = 9
+samples = ["TALKING", "TALKING", "WAKING RPT"]
+[field.tx_freq]
+id = 10
+samples = ["", "", "TX 438.7500\u001d MHz\u001f\u001e"]
+[field.tx_info]
+id = 11
+samples = ["TS1 CC1", "T100.0 25k", "TS2 CC15 ENC"]
+[field.tx_power]
+id = 12
+samples = ["1W", "5W", "500mW"]
+[field.tx_time]
+id = 13
+samples = ["0:12", "0:12 of 3:00", "12:59 of 15:00"]
+[field.tx_used]
+id = 14
+numeric = true
+[field.tx_dtmf]
+id = 15
+samples = ["", "", "DTMF 1234567890*#"]
+
+[field.zone_left]
+id = 16
+samples = ["Zone 1", "Michigan", "VFO  TX 438.2500"]
+[field.zone_right]
+id = 17
+samples = ["1/16", "42/70", "Step 12.5k"]
+[field.freq]
+id = 18
+samples = ["438.5000", "438.5000", "1296.94375"]
+[field.mhz]
+id = 19
+samples = ["MHz", "MHz", "MHz"]
+[field.vfo_tag]
+id = 20
+samples = ["VFO", "VFO", "VFO"]
+[field.ch_num]
+id = 21
+samples = ["1", "12", "1017"]
+[field.ch_label]
+id = 22
+samples = ["Ch 1", "Ch 12", "Ch 1017"]
+[field.ch_label_fit]
+id = 23
+samples = ["Ch 1", "Ch 12", "Ch 1017"]
+[field.ch_name]
+id = 24
+samples = ["Local", "W8XYZ Rpt", "Grand Rapids Metro"]
+[field.temp_dot]
+id = 25
+samples = ["", "", "·"]
+[field.talk_reply]
+id = 26
+samples = ["", "", "<"]
+[field.talk_arrow]
+id = 27
+samples = [">", ">", ">"]
+[field.talk]
+id = 28
+samples = ["TG 9", "TG 3100\u001cUSA", "TG 31266\u001cMichigan Statewide"]
+[field.talk_mode]	# the talk line, on an analog channel's own frequency the mode and power instead
+id = 29
+samples = ["FM 1W", "TG 3100 USA", "TG 31266 Michigan Statewide"]
+[field.cant_tune]
+id = 30
+samples = ["Can't tune this frequency", "Can't tune this frequency", "Can't tune this frequency"]
+[field.tx_word]
+id = 31
+samples = ["TALKING", "TALKING", "TALKING"]
+[field.deny_reason]
+id = 32
+samples = ["RX only", "Out of band", "Pick another channel"]
+[field.hwopt]
+id = 33
+samples = ["Set: Band", "Set: Band", "Restart to apply"]
+[field.hwopt_note]
+id = 34
+samples = ["Transmit waits for it", "Transmit waits for it", "Transmit waits for it"]
+[field.t3_heard]
+id = 35
+samples = ["Heard: Huge, net 0", "Heard: Huge, net 0", "Incompatible system"]
+[field.t3_heard_more]
+id = 36
+samples = ["site 83", "site 83", "site 83, category A only"]
+[field.trunk_state]
+id = 37
+samples = ["Ready", "Searching", "Reg. refused", "System not set up"]
+[field.lh_empty]
+id = 38
+samples = ["No calls heard yet", "No calls heard yet", "No calls heard yet"]
+[field.lh_caller]
+id = 39
+samples = ["K1AB Al Hartford CT", "KC8WXM Steven Petoskey MI", "KD6ABC Christopher Rancho Cucamo"]
+[field.lh_where]
+id = 40
+samples = ["TG 9 1m", "TG 3100 11s ago", "To you 1h ago"]
+[field.lh_who]
+id = 41
+samples = ["K1AB Al", "KC8WXM Steven", "KD6ABC Christopher"]
+[field.act_text]
+id = 42
+samples = ["No activity yet", "Last activity 2m ago", "APRS: KC8WXM-9 11s ago"]
+[field.mon]
+id = 43
+samples = ["Squelch open", "Squelch open", "Squelch open"]
+
+[field.ysf_who]
+id = 44
+samples = ["N1ABC", "DN: KC8WXM", "DATA: DL1ABC"]
+[field.ysf_age]
+id = 45
+samples = ["1m", "11s ago", "2h ago"]
+[field.ysf_range]
+id = 46
+samples = ["", "12 km", "12.3 km NE"]
+
+# Predicates: one bit each, computed once a frame (theme_fields.c theme_flags)
+[pred]
+tot = 0
+cant_tune = 1
+trunk = 3
+rx_call = 2
+tx = 4
+denied = 5
+hwopt = 6
+t3_other = 7
+heard = 8
+lh_none = 9
+vfo_place = 10
+ysf = 11
+ysf_none = 12
+mon = 13
+tx_call = 14
+gauge = 16
+
+# List sources (theme_list)
+[list]
+chips = 0
+chips_split = 1
+chips_sys = 2

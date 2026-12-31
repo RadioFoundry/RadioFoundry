@@ -39,11 +39,14 @@ uint32_t settings_read_field(size_t offset, size_t size)
 }
 
 // The fake module: its linked list, its link counter and the last settings it took
-static hal_bt_peer_t linked[3];
+static hal_bt_peer_t linked[4];
 static uint8_t links, gen, disconnects, connects, state = HAL_BT_ON;
 static hal_bt_peer_t connected;
 static uint32_t now_ms;
 uint32_t hal_millis(void) { return now_ms; }
+static uint8_t set_saves;
+settings_t *settings_begin(void) { return &set; }
+void settings_end(uint32_t ms) { (void)ms; set_saves++; }
 static hal_bt_config_t cfg;
 static bool name_default;
 static char set_name[HAL_BT_NAME_MAX + 1];
@@ -87,12 +90,15 @@ static bool fake_disconnect(const hal_bt_peer_t *p) { (void)p; disconnects++; re
 static bool fake_scan(bool ptt) { (void)ptt; return true; }
 static bool fake_connect(const hal_bt_peer_t *p) { connected = *p; connects++; return true; }
 
-// What the core allowed each linked device: kept in the fake's list, as the driver keeps it
+// What the core allowed each linked device: kept in the fake's list, as the driver keeps it. told: the device was told,
+// nothing too (the driver holds a new link back until then)
+static bool told[4];
 static bool fake_allow(const uint8_t addr[6], uint8_t uses)
 {
 	for (uint8_t i = 0; i < links; i++) {
 		if (memcmp(linked[i].addr, addr, 6) == 0) {
 			linked[i].uses = uses;
+			told[i] = true;
 			return true;
 		}
 	}
@@ -192,6 +198,14 @@ static void link_up(const hal_bt_peer_t *p)
 	linked[links++].flags = 0;
 	gen++;
 	bt_tick();
+}
+
+// The UI's answer, for the device the question shows now
+static bool answer(uint8_t how)
+{
+	hal_bt_peer_t q = { 0 };
+	(void)bt_pair_request(&q);
+	return bt_pair_answer(q.addr, how);
 }
 
 // The user searched first and found the device: the link is the user's
@@ -305,6 +319,29 @@ static void test_paired(void)
 }
 
 
+// Forget all with a device linked in each of the module's roles: each is refused until its disconnect is through, so
+// none the module links again is asked about or given anything
+static void test_forget_all_linked(void)
+{
+	hal_bt_peer_t q;
+	links = 0;
+	hal_bt_peer_t a = peer(0x50, HAL_BT_KIND_PTT, "PTT"), b = peer(0x51, HAL_BT_KIND_HEADSET, "Headset");
+	hal_bt_peer_t c = peer(0x52, HAL_BT_KIND_PHONE, "Phone");
+	link_up(&a);
+	link_up(&b);
+	link_up(&c);
+	now_ms += 121000u;	// no search of the user's
+	bt_tick();
+	CHECK(ran(bt_forget_all()));
+	links = 0;
+	gen++;
+	bt_tick();
+	link_up(&a);
+	link_up(&b);
+	link_up(&c);
+	CHECK(!bt_pair_request(&q) && linked[0].uses == 0 && linked[1].uses == 0 && linked[2].uses == 0);
+}
+
 // A device that links with no search or connect by the user: it gets nothing and the user is asked
 static void test_ask(void)
 {
@@ -324,17 +361,76 @@ static void test_ask(void)
 	bt_tick();
 	CHECK(bt_pair_request(&q) && same(&q, &y));
 	// Accepted: paired with its kind's choices (a phone: PTT only, no host link, no Auto connect), allowed at once
-	CHECK(ran(bt_pair_answer(true)) && !bt_pair_request(NULL) && bt_is_paired(y.addr));
+	CHECK(ran(answer(BT_PAIR_KIND)) && !bt_pair_request(NULL) && bt_is_paired(y.addr));
 	CHECK(linked[0].uses == HAL_BT_USE_PTT);
 	uint8_t n = bt_paired(out, 0, BT_PAIRED_MAX);
 	CHECK(n > 0 && same(&out[n - 1u], &y) && out[n - 1u].uses == HAL_BT_USE_PTT && out[n - 1u].flags == 0);
-	CHECK(!ran(bt_pair_answer(true)));	// nothing asked
+	CHECK(!ran(answer(BT_PAIR_KIND)));	// nothing asked
+	// Accepted for the Computer link: that too, on the link it has, and the radio's own setting turned on
+	links = 0;
+	hal_bt_peer_t h = peer(0x47, HAL_BT_KIND_OTHER, "");
+	bt_set_host_link(false);
+	link_up(&h);
+	CHECK(bt_pair_request(&q) && same(&q, &h) && linked[0].uses == 0);
+	CHECK(ran(answer(BT_PAIR_HOST)) && bt_is_paired(h.addr) &&
+	      linked[0].uses == (CONFIG_BT_HOSTLINK ? HAL_BT_USE_HOST : 0) && bt_host_link() == (CONFIG_BT_HOSTLINK != 0));
+	CHECK(ran(bt_forget(&h)) && !bt_is_paired(h.addr) && linked[0].uses == 0);
+	bt_set_host_link(false);
+	// ... but not when the pairing can't be stored: the user is told it failed, and nothing is given
+	links = 0;
+	hal_bt_peer_t hf = peer(0x49, HAL_BT_KIND_OTHER, "");
+	link_up(&hf);
+	CHECK(bt_pair_request(&q) && same(&q, &hf));
+	sim_flash_bad_range(0, FLASH_SIZE);
+	CHECK(ran(answer(BT_PAIR_HOST)) && !bt_pair_request(NULL));
+	sim_flash_bad_range(0, 0);
+	CHECK(!bt_is_paired(hf.addr) && !bt_host_link() && (linked[0].uses & HAL_BT_USE_HOST) == 0);
+	// A headset can't carry it: its kind's choices only
+	links = 0;
+	hal_bt_peer_t hs = peer(0x48, HAL_BT_KIND_HEADSET, "Headset 2");
+	link_up(&hs);
+	CHECK(ran(answer(BT_PAIR_HOST)) && linked[0].uses == bt_kind_uses(HAL_BT_KIND_HEADSET) && !bt_host_link());
+	CHECK(ran(bt_forget(&hs)));
+	// An answer for a device that left before the job ran is not given to the one asked about now
+	links = 0;
+	hal_bt_peer_t ga = peer(0x4A, HAL_BT_KIND_OTHER, ""), gb = peer(0x4B, HAL_BT_KIND_OTHER, "");
+	link_up(&ga);
+	CHECK(bt_pair_request(&q) && same(&q, &ga));
+	CHECK(bt_pair_answer(ga.addr, BT_PAIR_HOST));	// posted, the job not run yet
+	links = 0;
+	link_up(&gb);
+	CHECK(bt_pair_request(&q) && same(&q, &gb));
+	storage_job_poll();
+	CHECK(!bt_is_paired(gb.addr) && !bt_is_paired(ga.addr) && !bt_host_link() && linked[0].uses == 0);
+	CHECK(bt_pair_request(&q) && same(&q, &gb));	// still asked
+	CHECK(ran(answer(BT_PAIR_NO)));
+	// Every linked device is told what it may do, nothing too: one asked about, or refused, isn't held as not yet judged
+	links = 0;
+	hal_bt_peer_t gq = peer(0x4D, HAL_BT_KIND_OTHER, "");
+	told[0] = false;
+	link_up(&gq);
+	bt_tick();
+	CHECK(bt_pair_request(&q) && same(&q, &gq) && told[0] && linked[0].uses == 0);
+	CHECK(ran(answer(BT_PAIR_NO)));
+	// Paired from a search while the question was open: the answer finds it on the list without the Computer link, so
+	// the radio's own setting stays off
+	links = 0;
+	hal_bt_peer_t gs = peer(0x4C, HAL_BT_KIND_PHONE, "Phone 3");
+	bt_set_host_link(false);
+	link_up(&gs);
+	CHECK(bt_pair_request(&q) && same(&q, &gs));
+	(void)bt_connect(&gs);
+	gen++;
+	bt_tick();
+	CHECK(bt_is_paired(gs.addr) && bt_pair_request(&q) && same(&q, &gs));
+	CHECK(ran(answer(BT_PAIR_HOST)) && (linked[0].uses & HAL_BT_USE_HOST) == 0 && !bt_host_link());
+	CHECK(ran(bt_forget(&gs)));
 	// Refused, the only classic link: its link ends once. Linked again it gets nothing until the user searches, with
 	// no question and no second disconnect
 	links = 0;
 	link_up(&x);
 	uint8_t d = disconnects;
-	CHECK(bt_pair_request(NULL) && ran(bt_pair_answer(false)) && disconnects == d + 1u && !bt_is_paired(x.addr));
+	CHECK(bt_pair_request(NULL) && ran(answer(BT_PAIR_NO)) && disconnects == d + 1u && !bt_is_paired(x.addr));
 	links = 0;	// the module ended the link
 	link_up(&x);
 	for (uint8_t k = 0; k < 3u; k++) {
@@ -350,7 +446,7 @@ static void test_ask(void)
 	bt_tick();
 	hal_bt_peer_t w = peer(0x42, HAL_BT_KIND_CAR, "Car 2");
 	link_up(&w);
-	CHECK(bt_pair_request(&q) && same(&q, &w) && ran(bt_pair_answer(false)) && disconnects == d + 1u);
+	CHECK(bt_pair_request(&q) && same(&q, &w) && ran(answer(BT_PAIR_NO)) && disconnects == d + 1u);
 	for (uint8_t k = 0; k < 3u; k++) {
 		now_ms += 1000u;
 		bt_tick();
@@ -360,7 +456,7 @@ static void test_ask(void)
 	// A PTT button refused beside them: its own link ends; the car kit refused before is still not asked about
 	hal_bt_peer_t f = peer(0x43, HAL_BT_KIND_PTT, "");
 	link_up(&f);
-	CHECK(bt_pair_request(&q) && same(&q, &f) && ran(bt_pair_answer(false)) && disconnects == d + 2u);
+	CHECK(bt_pair_request(&q) && same(&q, &f) && ran(answer(BT_PAIR_NO)) && disconnects == d + 2u);
 	links = 2;	// the button's link ended
 	gen++;
 	bt_tick();
@@ -561,7 +657,20 @@ static void test_apply(void)
 	CHECK(cfg.has_paired == (bt_paired(&p, 0, 1) != 0));
 	bt_set_host_link(true);
 	CHECK(bt_host_link() == (CONFIG_BT_HOSTLINK != 0) && cfg.host_link == (CONFIG_BT_HOSTLINK != 0));
+	// Stored, beside the other bits of its byte: a start (the settings applied again) has the link as the user left it
+	set.sound_flags = SETTINGS_KNOB_LOCK | SETTINGS_TONES_OFF_MASK;
+	CHECK(!bt_host_link());
+	uint8_t n = set_saves;
+	bt_set_host_link(true);
+	CHECK(set_saves == (uint8_t)(n + 1u));
+	CHECK(set.sound_flags == (SETTINGS_KNOB_LOCK | SETTINGS_TONES_OFF_MASK | SETTINGS_BT_HOST_LINK));
+	cfg.host_link = false;
+	bt_apply();
+	CHECK(cfg.host_link == (CONFIG_BT_HOSTLINK != 0));
 	bt_set_host_link(false);
+	CHECK(!bt_host_link() && !cfg.host_link);
+	CHECK(set.sound_flags == (SETTINGS_KNOB_LOCK | SETTINGS_TONES_OFF_MASK));
+	set.sound_flags = 0;
 }
 
 // What the module can't do: the menu dims those rows
@@ -664,7 +773,7 @@ static void test_user_pick(void)
 	CHECK(bt_scan(false));
 	link_up(&other);
 	CHECK(!bt_is_paired(other.addr) && linked[0].uses == 0 && bt_pair_request(&q) && same(&q, &other));
-	CHECK(ran(bt_pair_answer(false)));
+	CHECK(ran(answer(BT_PAIR_NO)));
 	links = 0;
 	link_up(&mine);
 	CHECK(bt_is_paired(mine.addr) && linked[0].uses == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
@@ -673,7 +782,7 @@ static void test_user_pick(void)
 	n_found = 2;
 	link_up(&late);
 	CHECK(!bt_is_paired(late.addr) && linked[1].uses == 0 && bt_pair_request(&q) && same(&q, &late));
-	CHECK(ran(bt_pair_answer(false)));
+	CHECK(ran(answer(BT_PAIR_NO)));
 	// Connect: that device only
 	links = 0;
 	n_found = 0;
@@ -681,7 +790,7 @@ static void test_user_pick(void)
 	CHECK(bt_connect(&target));
 	link_up(&near);
 	CHECK(!bt_is_paired(near.addr) && linked[0].uses == 0 && bt_pair_request(&q) && same(&q, &near));
-	CHECK(ran(bt_pair_answer(false)));
+	CHECK(ran(answer(BT_PAIR_NO)));
 	links = 0;
 	link_up(&target);
 	CHECK(bt_is_paired(target.addr) && linked[0].uses == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
@@ -712,6 +821,7 @@ int main(void)
 	test_user_pick();
 #if CONFIG_BT01
 	test_mic_view();
+	test_forget_all_linked();	// last: it leaves every device refused
 #endif
 	if (failures) {
 		printf("# btServiceTest FAILED (%d)\n", failures);

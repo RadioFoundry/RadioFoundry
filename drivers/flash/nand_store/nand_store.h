@@ -74,6 +74,10 @@ uint32_t nand_store_blocks(void);		// the chip's blocks as in use (from the ID, 
 bool nand_store_read(uint32_t addr, void *buf, uint32_t len);
 // The same with a page whose ECC failed passed on and counted (spi_nand_read_any)
 bool nand_store_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
+// Factory data at a logical address of the chip's factory block map (docs/spec/spi-nand-lut.md), within one block.
+// Without a map in block 0, or with a block 0 that can't be read: plain reads the address as its own, else false. A
+// map that can't place it: false
+bool nand_store_read_lut(uint32_t addr, void *buf, uint32_t len, bool plain);
 // The mutex (recursive): every call here takes it; a caller holds it around several
 void nand_store_lock(void);
 void nand_store_unlock(void);

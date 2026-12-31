@@ -24,8 +24,6 @@ MCU_DEFS   += -DRADIO_TASK_STACK=842 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_W
 MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=228
 # The debug log ring (core/debuglink/dlog.h): 1 KB, about 15 lines, for RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=1024
-# NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
-MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
 BOARD_DIRS := boards/d578uva boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/flash/nand_store drivers/input/quadrature \
               drivers/modem/sct drivers/audio/sample_tap drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line \
               drivers/gps/gps_rx platform/at32f43x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio drivers/bluetooth drivers/bluetooth/cmd_at

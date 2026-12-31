@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """Analog FM transmit checked off air by the SDR bench (opt-in: --allow-rf --allow-service-stop; the radio and the
-bench's receive board only, the bench never transmits here).
+bench's receive board only, the bench never transmits here; test_fm_tx_ctcss_then_p25 needs --allow-rf and the radio
+only).
 
 The radio's FM VFO is tuned to --fm-mhz (the rig's FM test frequency) on its lowest power, with a
 sub-audio tone and a bandwidth set through debug-link radio requests; it keys for 3 s with no audio while the receive
@@ -14,6 +15,8 @@ Pass criteria:
 - test_fm_tx_ctcss: at least one keyed segment; CTCSS 100.0 Hz decoded within 0.5 Hz; tone deviation 200-900 Hz at
   12.5 kHz; |carrier offset| < --max-foff Hz (default 500; the board takes its crystal out itself and the limit adds
   its correction's tolerance at the frequency, freq_tol_hz).
+- test_fm_tx_ctcss_then_p25: after a short over with CTCSS 100.0 Hz, or that and one without a tone right after it,
+  the VFO goes to P25, and its receive has samples.
 - test_fm_tx_dcs: DCS D023N decoded with the right polarity (an inverted code fails); deviation 150-900 Hz at 12.5 kHz;
   the board heard the 134.4 Hz turn-off tail after PTT release (its analysis needs about 125 ms of it, so this no
   longer times the tail).
@@ -24,6 +27,11 @@ Pass criteria:
 - test_fm_tx_tone_burst_key: Tone burst assigned to the first side key in Settings > Keys (restored afterwards), the
   key's scan bit injected: a 100 ms tap sends one keyed segment of 1750 Hz (+-10 Hz) for 0.8-1.3 s (the timed burst,
   nominally 1 s); a 3 s hold sends 1750 Hz for 2.7-3.3 s and the carrier drops within 0.5 s of the tone's end.
+- test_fm_tx_tone_burst_start_tone: test_fm_tx_tone_burst with the FM start tone on the speaker (setting sig_fm_begin
+  2): 1750 Hz for at least 1.5 s, beginning within 0.3 s of the carrier.
+- test_fm_tx_channel_burst (codeplug_write: the HIL zone's "HIL FM burst" channel on --fm-mhz, key-up burst on): a 2.5
+  s PTT over, with and without the FM start tone on the speaker: one keyed segment; 1750 Hz for 0.8-1.3 s (the timed
+  burst) beginning within 0.3 s of the carrier, deviation 500-2500 Hz peak at 12.5 kHz.
 - test_fm_tx_roger_beep: roger_beep 1, a 1.5 s over: the segment ends with 1200 Hz then 900 Hz (+-15 Hz), each 60-160
   ms (nominally 100), the 900 Hz tone within 80 ms of the end of the carrier; the same over with roger_beep 0 ends with
   no tone.
@@ -100,6 +108,19 @@ def set_fm(radio, wide, kind, value):
                    what=f"bandwidth {want_bw}, TX tone {want_tone}")
 
 
+def key_briefly(radio, what):
+    """Keys for about 0.5 s; returns when the PTT request was through"""
+    radio.link.ptt(True)
+    t = time.monotonic()
+    try:
+        radio.wait_for(lambda v: v.get("state") == "tx", timeout=2, what=what)
+        time.sleep(0.5)
+    finally:
+        radio.link.ptt(False)
+    radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+    return t
+
+
 def key_and_check(radio, sdr_bench, pytestconfig, bw_khz, ctcss=None, dcs=None, key=None, seconds=PTT_S + 5,
                   tones=False, dtmf=False):
     """The board measures while key() keys the radio (default: PTT for PTT_S); one segment and the carrier checked.
@@ -138,6 +159,39 @@ def test_fm_tx_ctcss(fm_vfo, sdr_bench, pytestconfig):
     set_fm(fm_vfo, False, "ctcss", 1000)
     r = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, ctcss=100.0)
     assert 200 <= r["ctcss_dev_hz"] <= 900, f"CTCSS deviation {r['ctcss_dev_hz']} Hz at 12.5 kHz: {r}"
+
+
+@pytest.mark.feature("p25", "subtone")
+@pytest.mark.radio_tx
+@pytest.mark.needs_switch("VFO", "FM", "SUBTONE", "P25")
+@pytest.mark.parametrize("then", ["nothing", "no_tone"])
+def test_fm_tx_ctcss_then_p25(fm_vfo, then):
+    if "P25" not in fm_vfo.features():
+        skip("not_built", "built without CONFIG_P25")
+    set_fm(fm_vfo, False, "ctcss", 1000)
+    key_briefly(fm_vfo, "keyed with CTCSS")
+    if then == "no_tone":	# at once: the modem may still be ending the tone
+        t0 = time.monotonic()
+        fm_vfo.link.tone(1, "none", 0)
+        gap = key_briefly(fm_vfo, "keyed without a tone") - t0
+        tone = fm_vfo.view(["channel"]).get("ch.tx_tone")
+        print(f"keyed again within {gap:.2f} s, TX tone {tone}")
+        assert tone.startswith("none"), f"the second over still had a tone: {tone}"
+    p25_on = lambda v: v.get("p25.on") == "1"
+    try:
+        fm_vfo._req_until(lambda: fm_vfo.link.dmr_fields(mode="p25"), p25_on, "P25 running on the VFO",
+                          sections=("p25",))
+        spans = []
+        for _ in range(2):
+            time.sleep(1.0)
+            v = fm_vfo.view(["p25"])
+            assert p25_on(v), f"P25 stopped on the VFO: {v}"
+            spans.append(v.get("p25.rx_span_us"))
+        if spans[0] is None:
+            skip("not_built", "the DMR chip receives P25 itself: no samples to count")
+        assert int(spans[1]) > int(spans[0]), f"P25 receive has no samples after a CTCSS over: {spans}"
+    finally:
+        fm_vfo._req_until(lambda: fm_vfo.link.dmr_fields(mode="fm"), lambda v: v.get("mode") == "fm", "back to FM")
 
 
 @pytest.mark.feature("subtone")
@@ -286,6 +340,94 @@ def test_fm_tx_tone_burst_key(fm_vfo, sdr_bench, pytestconfig):
             radio.wait_for(lambda v: v.get("state") != "tx", 1.0, what="burst cleanup")
         finally:
             set_first_side_key(radio, saved)
+
+
+SIG_OUT_DEFAULT, SIG_OUT_LOCAL = 0, 2    # core/radio/sigtone.h sig_out_t: the radio's own sound, the speaker only
+
+
+def need_start_tone(radio):
+    """Skips unless the FM start tone can be set over the debug link (setting sig_fm_begin, CONFIG_SIG_TONES)"""
+    from test_radio_features import features
+    if "set.sig_fm_begin" not in features(radio):
+        skip("not_built", "no set.sig_fm_begin (built without CONFIG_SIG_TONES, or firmware older than the setting)")
+
+
+@pytest.mark.feature("fm_tx_tones")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
+def test_fm_tx_tone_burst_start_tone(fm_vfo, sdr_bench, pytestconfig):
+    """The burst with the FM start tone on the speaker. A radio that plays that tone before keying (one whose speaker is
+    silent while it transmits) keys at once for a burst, so the 1750 Hz tone is on air for the whole burst."""
+    if "FM_TX_TONES" not in fm_vfo.features():
+        skip("not_built", "built without CONFIG_FM_TX_TONES")
+    need_start_tone(fm_vfo)
+    from test_radio_features import settings
+    set_fm(fm_vfo, False, "none", 0)
+
+    def burst():
+        fm_vfo.link.tone_burst(True, 4000)
+        try:
+            fm_vfo.wait_for(lambda v: v.get("tone_burst") == "1" and v.get("state") == "tx", 1.0,
+                            sections=("core", "features"), what="burst keyed")
+            time.sleep(2.0)
+        finally:
+            fm_vfo.link.tone_burst(False)
+
+    with settings(fm_vfo, sig_fm_begin=SIG_OUT_LOCAL):
+        r = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, key=burst, seconds=6, tones=True)
+    print("tones:", r["tones"], "segments:", r["spans"])
+    t0, t1, dev = burst_tone(r, 2.0)
+    assert t1 - t0 >= 1.5, f"1750 Hz for only {t1 - t0:.2f} s of the 2 s burst"
+    assert 500 <= dev <= 2500, f"1750 Hz burst deviation {dev} Hz peak at 12.5 kHz (at most 2500)"
+    seg = [a for a, b in r["spans"] if a - 0.1 <= t0 <= b]
+    assert seg, f"the burst at {t0:.2f} s in no keyed segment {r['spans']}"
+    assert t0 - seg[0] <= 0.3, f"the burst began {t0 - seg[0]:.2f} s into the carrier {r['spans']}"
+
+
+@pytest.mark.feature("fm_tx_tones")
+@pytest.mark.radio_tx
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.hil_channels("fm_burst")
+@pytest.mark.parametrize("start_tone", [False, True], ids=["plain", "start_tone"])
+def test_fm_tx_channel_burst(radio, sdr_bench, pytestconfig, start_tone):
+    """A stored FM channel with the key-up burst: each PTT key-up sends the timed 1750 Hz burst (1 s) at the start of
+    the over, with the FM start tone on the speaker too, which a radio whose speaker is silent while it transmits plays
+    before keying"""
+    if "FM_TX_TONES" not in radio.features():
+        skip("not_built", "built without CONFIG_FM_TX_TONES")
+    from test_radio_features import settings
+    if start_tone:
+        need_start_tone(radio)
+    radio.go_home()
+    if radio.screen() == "hotspot":
+        skip("state", "the radio is in hotspot mode")
+    radio.hil_channel("fm_burst")
+    radio.lowest_power()
+    ch = radio.view(["channel"])
+    assert ch.get("ch.tone_burst") == "1", f"the HIL burst channel has no key-up burst: {ch}"
+
+    def over():
+        radio.link.ptt(True)
+        try:
+            radio.wait_for(lambda v: v.get("state") == "tx", 1.5, what="TX")
+            time.sleep(2.5)
+        finally:
+            radio.link.ptt(False)
+
+    values = {"sig_fm_begin": SIG_OUT_LOCAL} if start_tone else {}
+    with settings(radio, **values):
+        r = key_and_check(radio, sdr_bench, pytestconfig, 12.5, key=over, seconds=6, tones=True)
+    print("tones:", r["tones"], "segments:", r["spans"])
+    assert len(r["spans"]) == 1, f"{len(r['spans'])} keyed segments: {r['spans']}"
+    t0, t1, dev = burst_tone(r, 1.0)
+    assert 0.8 <= t1 - t0 <= 1.3, f"the key-up burst sent 1750 Hz for {t1 - t0:.2f} s (the timed burst is 1 s)"
+    assert 500 <= dev <= 2500, f"key-up burst deviation {dev} Hz peak at 12.5 kHz"
+    start = r["spans"][0][0]
+    assert t0 - start <= 0.3, f"the key-up burst began {t0 - start:.2f} s into the over"
 
 
 @pytest.mark.feature("fm_tx_tones")

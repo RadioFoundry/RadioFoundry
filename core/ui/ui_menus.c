@@ -2945,6 +2945,8 @@ static void ced_from_view(void)
 	ced_ch = v->ch;
 	if (v->temp & RADIO_TEMP_POWER)
 		ced_ch.power = v->power;
+	if ((v->temp & RADIO_TEMP_SQUELCH) && ced_ch.squelch != 0)
+		ced_ch.squelch = v->squelch != 0 ? v->squelch : 1;	// as Save to channel does (save_channel_job)
 	ced_ch.roam = false;
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (v->vfo) {
@@ -3054,6 +3056,9 @@ static void ced_build(void)
 		// The radio core skips the burst on a board with no TX tone, so no row for it there (a host board
 		// without a radio keeps the row)
 		if (r == CE_BURST && (!CONFIG_FM_TX_TONES || (board.radio != NULL && board.radio->tx_tone == NULL)))
+			continue;
+		// The channel can only keep the saver off: with it off in Settings, "On" here would be wrong
+		if (r == CE_ECO && !ui_svc_setting_get(UI_SET_BATTERY_SAVER))
 			continue;
 		if ((r == CE_ZONES || r == CE_GO || r == CE_SHARE || r == CE_SAVE_NEW) && fresh)
 			continue;
@@ -5583,7 +5588,8 @@ static void trim_draw(void)
 	}
 
 	// What it comes to at the two bands' calling frequencies
-	const font_t *f = roomy ? L->medium : L->small;
+	// medium where its widest line fits (not on a 128 px wide display), else small
+	const font_t *f = roomy && gfx_text_width(L->medium, "@ 440 MHz -4400 Hz") + 4 <= w ? L->medium : L->small;
 	static const uint16_t mhz[2] = { 440, 144 };
 	for (int i = 0; i < 2 && y + f->h <= L->hint_y; i++) {
 		int32_t hz = ref_trim_hz_at(ppb, mhz[i]);

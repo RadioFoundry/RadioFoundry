@@ -9,6 +9,7 @@
 #ifndef HRC_H
 #define HRC_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -91,11 +92,28 @@ struct hrc {
 	uint8_t mic_in;		// HR_C6000: the 4:0xE0 input bits the microphone is wired to, 0 = LINEIN1 (hrc6000_mic_input)
 };
 
-// Bind a chip driver's description to a bus. Called by hrc6000_attach and hrc5000_attach, not by the boards
+// Bind a chip driver's description to a bus. Called by hrc6000_attach and hrc5000_attach, not by the boards. The shared
+// code reads the description through hrc_chip(): in an image that is the build's constant, not the one bound here
 void hrc_attach(hrc_t *dev, const hrc_bus_t *bus, const hrc_chip_t *chip);
 
-// The chip's voice is read at the ticks (rx_voice_read). A build has one chip, so it is a constant there (Makefile,
-// from the driver in BOARD_DIRS) and the other chip's receive code isn't built; host tests run both
+// The chip's description. An image has one chip (RFOUNDRY_HRC_CHIP, from the driver in the board's BOARD_DIRS): its
+// description is a constant there, and the link (LTO=1) leaves out nearly all of what only the other chip does. Host
+// tests run both
+#ifdef RFOUNDRY_HRC_CHIP
+extern const hrc_chip_t RFOUNDRY_HRC_CHIP;
+#endif
+static inline const hrc_chip_t *hrc_chip(const hrc_t *dev)
+{
+#ifdef RFOUNDRY_HRC_CHIP
+	(void)dev;
+	return &RFOUNDRY_HRC_CHIP;
+#else
+	return dev->chip;
+#endif
+}
+
+// The chip's voice is read at the ticks (rx_voice_read). A constant for the compiler too (Makefile): the link reads the
+// description only after choosing the functions to keep, and most of the receive code is one chip's or the other's
 static inline bool hrc_voice_at_ticks(const hrc_t *dev)
 {
 #ifdef RFOUNDRY_HRC_VOICE_AT_TICKS

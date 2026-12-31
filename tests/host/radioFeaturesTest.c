@@ -1471,6 +1471,36 @@ static void test_zone_scan(void)
 	CHECK(sm.view.scan == SCAN_OFF);
 }
 
+// A channel's own squelch level (#1310; open-firmware-cps.md 7.3.3), 0 = the radio's: used on that channel only, a change
+// on the radio is temporary against it, and a scan stop opens at it
+static void test_channel_squelch(void)
+{
+	start();
+	chans[5].squelch = 1;
+	req(RREQ_ZONE_POS, 4);
+	CHECK(sm.view.channel_number == 5 && sm.view.squelch == 1 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == 2 && sm.view.temporary);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
+	// Temporary is against the channel's own level, also at the radio's default
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT - 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && sm.view.temporary);
+	req(RREQ_SQUELCH, 1 - RADIO_SQUELCH_DEFAULT);
+	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.channel_number == 1 && sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
+
+	// A noise reading that opens level 1 and not the default: the scan holds on the channel stored at 1
+	signal_on(0, 145500000, (uint8_t)(radio_squelch_open_below(RADIO_SQUELCH_DEFAULT) + 1), no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+	req(RREQ_SCAN, RSCAN_STOP);
+}
+
 // The scan's dwell is the board's (RADIO_SCAN_DWELL_MS), not the stored setting: a board's measured value reaches a
 // radio whose settings were saved before it (radio-features.md 2)
 static void test_scan_board_dwell(void)
@@ -3374,6 +3404,13 @@ static void test_dual_rx2(void)
 	// A new pair
 	dual(other, tone, 1);
 	CHECK(on_ref(tone) && r2.t.rx_hz == 145500000);
+	// Each receiver at its own channel's squelch level (#1310)
+	chans[5].squelch = 2;
+	dual(home, other, 0);
+	CHECK(r2.t.rx_hz == 145500000 && r2.t.squelch == 2 && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	dual(home, other, 1);
+	CHECK(r2.t.rx_hz == 146520000 && r2.t.squelch == RADIO_SQUELCH_DEFAULT && sm.view.squelch == 2);
+	chans[5].squelch = 0;
 
 	// DMR on the second receiver: color code, timeslot, our ID, the talk group
 	dual(dmr, home, 1);
@@ -4352,6 +4389,16 @@ static void test_roger_burst(void)
 		req(RREQ_TONE_BURST, 0);
 		board.radio = &fake_radio;
 	}
+	// Refused at the transmitter, asked again before its release: the release still lets it go
+	start();
+	settings(set_inhibit);
+	req(RREQ_TONE_BURST, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.ptt);
+	req(RREQ_TONE_BURST, 1);
+	req(RREQ_TONE_BURST, 0);
+	run(50);
+	CHECK(!sm.ptt && sm.view.state != RS_TX_DENIED);
+	settings(clear_inhibit);
 }
 
 // A channel with its tone burst on: each PTT key-up opens with one timed burst, then the microphone (channel_t.tone_burst)
@@ -5173,6 +5220,14 @@ static void set_sig_idle_local(radio_settings_t *s)
 	sig_chain_put(s, SIG_EV_IDLE, idle_hz, idle_ms, 1);
 }
 
+static void set_sig_begin_local_vox(radio_settings_t *s)
+{
+	set_sig_begin_local(s);
+	s->vox = RADIO_VOX_ALL;
+	s->vox_level = 5;
+	s->vox_tail_ms = 1000;
+}
+
 static void test_sig_fm(void)
 {
 	beep_stats_t b0, b1;
@@ -5367,7 +5422,7 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(300);
 	board.radio = &fake_radio;
-	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, all four HR_C7000 radios:
+	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, the HR_C7000 radios among them:
 	// the codec's PCM is gated and the amplifier is off in FM TX): the tone plays first, receive-only, and the carrier
 	// follows once it has played out. Nothing more sounds once on air
 	uint32_t caps = board.caps;
@@ -5394,6 +5449,68 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(400);
 	CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tx_off_calls == 0);
+	// The 1750 Hz burst from receive keys at once, without the hold: the repeater needs the tone, not the speaker's
+	start();
+	settings(set_sig_begin_local);
+	hw.has_tx_tone = true;
+	hw.tx_calls = 0;
+	req(RREQ_TONE_BURST, 1);
+	run(10);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
+	beep_get_stats(&b0);
+	req(RREQ_TONE_BURST, 0);
+	run(100);
+	CHECK(!sm.ptt && sm.view.state != RS_TX && !sm.view.tone_burst && hw.tone_hz == 0);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);	// no start tone on a speaker that can't play while keyed
+	// A channel's burst at each key-up comes once the start tone has played and the carrier is up
+	start();
+	settings(set_sig_begin_local);
+	chans[1].tone_burst = true;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.view.state != RS_TX && !sm.view.tone_burst && hw.tx_calls == 0);
+	run(300);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	run(300);
+	// The burst key pressed during the hold keys at once with the burst; let go, PTT still holds the carrier
+	start();
+	settings(set_sig_begin_local);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == 0);
+	req(RREQ_TONE_BURST, 1);
+	run(10);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
+	req(RREQ_TONE_BURST, 0);
+	run(1000);
+	beep_get_stats(&b0);
+	CHECK(sm.ptt && sm.view.state == RS_TX && !sm.view.tone_burst && hw.tone_hz == 0 && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	run(300);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);	// the hold's tone, not a second one
+	// ... and a VOX key-up has none: the channel's burst is a PTT key-up's
+	start();
+	settings(set_sig_begin_local_vox);
+	chans[1].tone_burst = true;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	hw.tx_calls = 0;
+	hw.mic = 90;
+	run(500);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_calls == 1);
+	CHECK(!sm.view.tone_burst && hw.tone_hz == 0);
+	hw.mic = 0;
+	run(1500);
+	chans[1].tone_burst = false;
 	// Speaker + air without a sidetone: the tone first on the speaker, then the same chain on air
 	start();
 	settings(set_sig_begin_both);
@@ -6204,6 +6321,7 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_channel_squelch();
 	test_scan_board_dwell();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
