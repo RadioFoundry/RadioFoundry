@@ -411,6 +411,16 @@ test("flow: after the install, the other firmware's data in the settings area is
 	assert.equal((await link.storageInfo()).region, "ours");
 });
 
+test("a P25 system's radio inhibit: the editor reads it from the core view", async () => {
+	const { sim, radio, found, st } = await backupOf();
+	assert.ok(openfw.complete(st));
+	await install(sim, radio, found);
+	const link = new Link(radio.serialStream());
+	assert.equal(await link.remoteInhibit(), false, "not inhibited: no warning");
+	radio.remoteInhibit = true;
+	assert.equal(await link.remoteInhibit(), true, "inhibited: the editor warns");
+});
+
 test("trail of an open-firmware backup: each codec search stage and what it found, or why not", async () => {
 	const { sim, link } = await openRadio(ONE);
 	const st = await openfw.readBackup(link, sim.board, radioOf());

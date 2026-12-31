@@ -264,6 +264,11 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// A P25 radio inhibit kept across a restart (p25-trunking.md 5.1; appended: an older record reads none):
+	// SETTINGS_P25_INHIBITED set, the radio goes dark until the system's uninhibit, a codeplug written, the debug link's
+	// request or a factory reset clears it
+	uint8_t p25_inhibit;
+	uint8_t reserved12[3];		// pads the record to a word; 0
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
@@ -281,6 +286,7 @@ typedef struct {
 #define SETTINGS_CP_APRS_FREQ		0x04u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
+#define SETTINGS_P25_INHIBITED		0x01u	// p25_inhibit: inhibited
 
 #define SETTINGS_ZONE_JRN_NONE		0u	// zone_jrn_kind
 #define SETTINGS_ZONE_JRN_ADD		1u

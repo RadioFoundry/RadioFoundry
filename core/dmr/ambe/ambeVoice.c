@@ -74,6 +74,7 @@ static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetMicGainQ8: the mic 
 static miclimit_t cb_limit;		// its limiter (audio callback)
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
+static volatile bool spk_mute;		// ambeVoiceSetSpkMute: nothing on the speaker, the route kept off
 static bool test_signal;		// ambeVoiceSetTestSignal
 
 #if CONFIG_SIG_TONES
@@ -321,7 +322,7 @@ static void speaker(bool on)
 		cb_speaker = on;
 		STORE(cb_speaker_unsent, false);
 		if (aud != NULL && aud->speaker_pcm != NULL) {
-			aud->speaker_pcm(on);
+			aud->speaker_pcm(on && !LOAD(spk_mute));
 		}
 	}
 }
@@ -700,6 +701,9 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			speaker(false);
 		}
 	}
+	if (LOAD(spk_mute)) {
+		memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof spk[0]);
+	}
 	if (LOAD(cb_speaker_unsent)) {
 		speaker(cb_speaker);
 	}
@@ -800,6 +804,12 @@ void ambeVoiceSetSpkGainQ8(uint16_t q8)
 	STORE(spk_gain_q8, q8);
 }
 
+void ambeVoiceSetSpkMute(bool on)
+{
+	STORE(spk_mute, on);
+	STORE(cb_speaker_unsent, true);	// the route sent again as the mute has it
+}
+
 ambe_voice_mic_gate_t ambeVoiceMicGate(void)
 {
 	return LOAD(mic_gate);
@@ -893,6 +903,9 @@ void ambeVoiceSetMixer(ambe_voice_mixer_t m) { (void)m; }
 void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g) { (void)g; }
 ambe_voice_mic_gate_t ambeVoiceMicGate(void) { return NULL; }
 void ambeVoiceSetSpkGainQ8(uint16_t q8) { (void)q8; }
+// A radio inhibit's mute needs nothing here: no PCM passes the MCU, and outputs() (radio_sm.c) keeps the board's
+// speaker path shut while the radio is inhibited, the only way this build's voice reaches the speaker
+void ambeVoiceSetSpkMute(bool on) { (void)on; }
 void ambeVoiceSetMicGainQ8(uint16_t q8) { (void)q8; }
 void ambeVoiceSetEncodeOptions(uint32_t opts) { (void)opts; }
 uint32_t ambeVoiceEncodeOptions(void) { return 0; }

@@ -73,9 +73,9 @@ static const char *deny_key(uint8_t d)
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
 					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
-					     "unlocked", "no_callsign", "trunked_site" };
+					     "unlocked", "no_callsign", "trunked_site", "remote_inhibit" };
 	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both
-	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_TRUNKED_SITE + 1, "a name for each tx_deny_t");
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_REMOTE_INHIBIT + 1, "a name for each tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -96,6 +96,7 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "tx_check=%s\n", deny_key(v->tx_check));
 	dl_text(t, "data_deny=%s\npacket_deny=%s\n", deny_key(v->data_deny), deny_key(v->packet_deny));
 	dl_text(t, "can_tx=%u\n", board_can_tx() ? 1u : 0u);
+	dl_text(t, "remote_inhibit=%u\n", v->remote_inhibit ? 1u : 0u);
 	{
 		tx_limit_info_t l;
 		tx_limit_get(&l, NULL, 0);
@@ -878,6 +879,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_YSF_ROOMS:
 		debuglink_view_ysf_rooms(t);
+		break;
+	case DL_VIEW_P25_TRUNK_SVC:
+		debuglink_view_p25_trunk_svc(t);
 		break;
 	case DL_VIEW_DMRIP:
 #if CONFIG_DEBUGLINK_DMRIP

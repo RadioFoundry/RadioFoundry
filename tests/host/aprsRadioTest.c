@@ -285,6 +285,7 @@ static char cp_path[2][10];		// the APRS record's path entries
 static uint8_t cp_ssid;			// ... and its SSID
 static uint32_t cp_hz;			// ... and its frequency (0 = none)
 uint32_t codeplug_serial(void) { return cp_serial; }
+uint32_t codeplug_rewrites(void) { return 0; }
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) { (void)c; (void)lo; (void)hi; }	// no settings area
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 	{ (void)c; (void)key; (void)buf; (void)max; return -1; }

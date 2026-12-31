@@ -132,6 +132,21 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 #endif
 }
 
+// The radio inhibit (p25-trunking.md 5.1): the follower's state and its extended function commands
+__attribute__((noinline)) void debuglink_view_p25_trunk_svc(dl_text_t *t)
+{
+#if CONFIG_P25_TRUNK
+	radio_p25_trunk_view_t tv;
+	const p25_follow_view_t *f = &tv.v;
+
+	radio_p25_trunk_view(&tv);
+	dl_text(t, "p25t.\1inhibit=%u\nxfn_rx=%u\nxfn_tx=%u\nxfn_acked=%u\n", f->inhibited, f->xfn_rx,
+		f->xfn_tx, f->xfn_acked);
+#else
+	dl_text(t, "p25t.built=0\n");
+#endif
+}
+
 // The Phase 2 slot receiver's counters (p25p2_stats_t), kept across voice channels: in p25_trunk until view version
 // 9, where they made it outgrow a reply
 void debuglink_view_p25_p2(dl_text_t *t)
