@@ -6,6 +6,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define SECURITY_REG_SIZE	256u
 
@@ -51,13 +52,13 @@ static bool init(void)
 		return false;
 	}
 	if (lock == NULL && cfg->bus_take == NULL) {
-		lock = xSemaphoreCreateMutex();
+		lock = RTOS_MUTEX();
 	}
 	stm32_pin_out(cfg->cs_port, cfg->cs_pin, true, false);
 	stm32_pin_af(cfg->bus_port, cfg->bus_pins, cfg->af, false, GPIO_NOPULL);
 	stm32_spi_master_init(cfg->spi, cfg->cpol, cfg->cpha, cfg->br);
 	take();
-	bool ok = spi_nor_probe(&nor) && (nor.device & cfg->device_mask) == cfg->device && nor.size != 0;
+	bool ok = spi_nor_probe(&nor) && nor.size != 0;
 	give();
 	ready = ok;
 	stm32_spi_flash.size = ok ? nor.size : 0;
@@ -111,9 +112,10 @@ static bool er(uint32_t addr)
 	return ok;
 }
 
+// Also for a chip refused for its size code, so the part can be named; 0 when nothing answered (the probe clears it)
 static uint32_t jedec(void)
 {
-	return ready ? (uint32_t)nor.manufacturer << 16 | nor.device : 0u;
+	return (uint32_t)nor.manufacturer << 16 | nor.device;
 }
 
 hal_flash_t stm32_spi_flash = {

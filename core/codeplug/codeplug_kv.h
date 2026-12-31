@@ -28,6 +28,7 @@
 #define CODEPLUG_KEY_SIG_END	0x0008u		// record: ... of its end
 #define CODEPLUG_KEY_SIG_IDLE	0x0009u		// record: ... of a reception's end
 #define CODEPLUG_KEY_FOX	0x000Au		// record: fox mode's interval, message and jingle (radio/radio_fox.h FOX_REC_LEN)
+#define CODEPLUG_KEY_APRS_DMR_DST	0x0011u	// u32: the DMR ID position reports go to (core/aprs)
 
 // Key families (record lists): record n is base + n (docs/spec/channel-modes.md 3). Every range is reserved whole,
 // so a later mode never renumbers
@@ -40,6 +41,7 @@
 #define CODEPLUG_KEY_TLIST	0x1800u		// receive lists of call targets (0x1800-0x18FF)
 #define CODEPLUG_KEY_TRAFFIC	0x1900u		// traffic keys, each a system's (0x1900-0x1CFF)
 #define CODEPLUG_KEY_ZONE_TAG	0x1D00u		// reserved: per-zone mode records, 0x1D00 + zone (0x1D00-0x1DFF)
+#define CODEPLUG_KEY_BT_PEER	0x1E00u		// the Bluetooth paired list, 0x1E00 + slot (0x1E00-0x1E0F; core/bt)
 
 // How a key's value is encoded (docs/spec/codeplug-settings.md 3.1): the encoding, never a width. A type is never
 // redefined, only grown by appending bytes
@@ -135,6 +137,7 @@ typedef struct {
 	uint16_t at;		// the next entry, from the data's start
 	uint16_t first;		// the first entry in range (CODEPLUG_KV_NONE: none yet), where a duplicate check starts
 	uint16_t lo, hi;
+	uint16_t seen_lo, seen_hi;	// the lowest and highest key met in range: one outside them needs no duplicate check
 } codeplug_kv_cursor_t;
 #define CODEPLUG_KV_NONE	0xFFFFu
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi);
@@ -178,5 +181,9 @@ uint8_t codeplug_kv_serial(void);
 
 // For the debug link: the area's state, its data length and how many entries it holds (0 unless valid)
 codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries);
+
+// Whether a write loses nothing: the area is valid, or its whole sector is erased. For a write nobody asked for:
+// codeplug_kv_write starts a new area over anything else but a later version's
+bool codeplug_kv_free(void);
 
 #endif

@@ -17,7 +17,7 @@ static int32_t cos_turn(uint32_t unit, int num) { return mbe_cos_i(unit * (uint3
 // The code b of a uniform quantizer of 2^bits levels for x (Q16): the level nearest to x, found against the same
 // level values the dequantizer computes (the border between b and b + 1 is the even multiple of the half step between
 // their levels)
-static uint16_t quant(int32_t x, int bits, int32_t step)
+static MBE_HOT uint16_t quant(int32_t x, int bits, int32_t step)
 {
 	int lo = 0, hi = (1 << bits) - 1;
 
@@ -57,7 +57,7 @@ int imbe_pitch_harmonics(int b0)
 } while (0)
 
 // pr: what the last frame predicts for harmonics 1..L (Q16), the part of the residual the amplitudes do not set
-static void lift_floor(mbe_params_t *p, int L, const int32_t *pr)
+static MBE_HOT void lift_floor(mbe_params_t *p, int L, const int32_t *pr)
 {
 	int32_t unit = 6 * (L / 6) * (L / 6 + 1), want = 0, have = 0, lo = -32768, hi;
 
@@ -82,14 +82,16 @@ static void lift_floor(mbe_params_t *p, int L, const int32_t *pr)
 			p->a[l] = (int16_t)fxp_clamp(hi, -32767, 32767);
 }
 
-void imbe_pack(imbe_state_t *s, int b0, mbe_params_t *p, uint8_t out[IMBE_BYTES])
+// The frame's bits. Not inlined: its locals and imbe_unpack's (imbe_pack) would share one frame, about 1.3 KB on the
+// task that encodes
+static MBE_HOT __attribute__((noinline)) void pack_bits(imbe_state_t *s, int b0, mbe_params_t *p,
+						      uint8_t out[IMBE_BYTES])
 {
 	imbe_bits_t c;
 	uint8_t nb[MBE_MAXL + 2];
 	int32_t T[MBE_MAXL + 1], R[7];
 	int L, L9, K, q, r, e = 0, l = 1;
 
-	b0 = (int)fxp_clamp(b0, 0, IMBE_W0_STEPS - 1);
 	L = imbe_q_alloc(b0, &K, nb);
 	L9 = L - 9;
 	memset(&c, 0, sizeof c);
@@ -167,6 +169,12 @@ void imbe_pack(imbe_state_t *s, int b0, mbe_params_t *p, uint8_t out[IMBE_BYTES]
 	out[0] = (uint8_t)((b0 >> 2) << 2);
 	imbe_q_layout(&c, L, K, nb);
 	out[10] |= (uint8_t)((((b0 >> 1) & 1) << 2) | ((b0 & 1) << 1));
+}
+
+MBE_HOT void imbe_pack(imbe_state_t *s, int b0, mbe_params_t *p, uint8_t out[IMBE_BYTES])
+{
+	b0 = (int)fxp_clamp(b0, 0, IMBE_W0_STEPS - 1);
+	pack_bits(s, b0, p, out);
 	// advance the state as the receiver's dequantizer will, and hand back what it reconstructs
 	(void)imbe_unpack(s, out, p);
 }
@@ -185,7 +193,7 @@ void imbe_enc_init(const imbe_enc_mem_t *m)
 	mbe_est_init(m->est);
 }
 
-void imbe_enc_frame(const imbe_enc_mem_t *m, const int16_t pcm[MBE_FRAME_LEN], uint8_t out[IMBE_BYTES])
+MBE_HOT void imbe_enc_frame(const imbe_enc_mem_t *m, const int16_t pcm[MBE_FRAME_LEN], uint8_t out[IMBE_BYTES])
 {
 	mbe_params_t *p = m->p;
 	mbe_est_t e;

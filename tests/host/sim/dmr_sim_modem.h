@@ -21,7 +21,7 @@ typedef struct {
 	uint8_t len;
 	uint8_t payload[DMR_PAYLOAD_MAX];
 	uint8_t lcss;		// voice: the EMB LCSS sent
-	uint8_t emb[4];		// voice B-E: the 32 embedded signaling bits
+	uint8_t emb[4];		// voice B-E: the 32 embedded signaling bits; F: the key field of the last header sent, zeros without one
 	uint32_t slot;		// slot counter when sent
 	int8_t ts;		// the timeslot of the transmission it went out in (tx_begin)
 } sim_air_t;
@@ -41,21 +41,33 @@ typedef struct {
 	dmr_timing_t last_timing;
 	int8_t last_ts;
 	dmr_access_t last_access;
-	unsigned tx_ends, tx_aborts, underflows;
+	unsigned tx_ends, tx_aborts, tx_releases, underflows;
+	bool end_on_underflow;	// the HR_C7000 ends a transmission whose queue ran out after data or a terminator
+	bool split_offer;		// tx_split(true) answers true (a second transmitter)
+	bool split;			// on and not off since
+	bool split_lost;		// the split given up while on (tx_split_stats.on false): the repeat goes out here
+	unsigned split_ons, split_offs;	// tx_split calls
 	unsigned configures;	// configure calls (each restarts a real modem's receiver)
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again
+	unsigned rx_moves;	// rx_moved calls: the receiver is on another frequency
 	uint8_t emb_lc[9];
 	bool emb_lc_set;
+	uint8_t cur_f[4];	// voice burst F's field
 
 	// Behavior knobs
 	bool refuse_tx;		// tx_begin returns false
 	bool refuse_start;	// start returns false (a board whose modem is not in DMR mode)
+	uint8_t start_wait;	// slots a start takes before the first burst, on top of the wait for our slot
 	bool reject_next;	// send DMR_EV_TX_REJECTED at the next slot
 	bool repeater;		// on air: slot ticks with the slot number alternating (its CACH) and, while we don't
 				// transmit, its idle burst (BS sync, our CC) in every slot: a real repeater's bursts
 	uint8_t at_busy;	// repeater ticks: bit 0 / 1 = the CACH naming slot 1 / 2 has AT busy (flags known)
+	bool at_unread;		// repeater ticks carry no AT (a modem that doesn't read it)
 	bool wake_repeater_on_csbk;	// a BS_Dwn_Act on air starts the repeater (repeater = true)
+	bool no_fill;		// tx_fill finds no placeholder (a modem without one, as a second transmitter)
 	bool stalled;		// no slot timing: no ticks, nothing sent, no tx_done (a modem chip that doesn't answer)
+	bool fault;		// the health hook reports a modem fault (a chip its driver is restarting)
+	uint32_t recovers;
 	bool held_slot_numbers;	// while transmitting, ticks carry slot numbers from the modem's own timing, repeater or
 				// not (the HR_C6000 engine keeps the timing it last had)
 	bool align_needs_repeater;	// an aligned start waits for repeater ticks; DMR_EV_TX_REJECTED, then
@@ -63,8 +75,10 @@ typedef struct {
 	bool listen_bursts;	// the repeater's idle bursts heard while transmitting too: after tx_listen, in the slots
 				// between ours
 	bool ticks_only;	// repeater: its slot numbers but none of its bursts (a modem's slot labels from noise, issue 721)
+	bool rx_ticks_only;	// no slot ticks while transmitting (a modem whose slot timing comes from received frames)
 	bool free_ticks;	// slot numbers alternate with the repeater down too (the modem's own timing, held)
 	bool listen_other_cc;	// the repeater's bursts carry another color code (a neighbor's repeater; no CC filter here)
+	bool tick_cc_other;	// ticks carry DMR_TICK_CC_OTHER (a cach_ticks modem that read another color code)
 	bool lose_own_csbk;	// a CSBK begun on DMR_TIMING_ASAP or ALIGNED never goes on air: TX done, no slot started
 	unsigned lose_next;	// this many next CSBKs never go on air, whatever their timing
 	bool no_split_listen;	// tx_listen_split refused (the radio's RF can't retune between bursts)
@@ -80,6 +94,7 @@ typedef struct {
 	bool listening;		// tx_listen since the last tx_begin
 	int8_t tx_parity;	// which slot parity is ours (0 / 1), set at tx_begin
 	bool align_found;	// align_needs_repeater: the repeater's timing seen since tx_begin
+	uint8_t start_left;	// start_wait: slots left
 	unsigned align_wait;	// ... slots waited for it
 	unsigned align_rejects;	// ... starts refused for the lack of it
 	dmr_tx_burst_t q[SIM_QUEUE_DEPTH];
@@ -94,6 +109,7 @@ typedef struct {
 extern sim_modem_t sim;
 extern const hal_dmr_modem_t sim_modem;
 extern const hal_dmr_modem_t sim_modem_gaps;	// the same with tx_listen_gaps
+extern const hal_dmr_modem_t sim_modem_no_gps;	// the same with tx_no_gps_lc
 
 void sim_reset(void);
 // Advance one 30 ms slot: tick, send our burst if it is our slot, tx_done when drained

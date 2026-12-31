@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DesignWare SSI master (SPI0 0x140A0000, SPI2 0x140E0000; hardware-dm32.md 3.2): 8-bit frames, mode 0, polled one byte
-// at a time, no FIFO depth assumed. Chip selects are GPIOs the board drives, so SER only gates the clock.
+// DesignWare SSI master (SPI0 0x140A0000, SPI2 0x140E0000; hardware-dm32.md 3.2): 8-bit frames, mode 0, polled, no
+// FIFO depth assumed. Chip selects are GPIOs the board drives, so SER only gates the clock.
 #include <stddef.h>
 #include "platform.h"
 
@@ -19,6 +19,7 @@
 #define SSI_SR_BUSY		0x01u
 #define SSI_SR_TFNF		0x02u	// TX FIFO not full
 #define SSI_SR_TFE		0x04u	// TX FIFO empty
+#define SSI_SR_RFNE		0x08u	// RX FIFO not empty
 #define CTRLR0_8BIT_MODE0	0x07u	// 8-bit frames, mode 0, transmit and receive
 
 #define SPINS			100000u
@@ -68,4 +69,24 @@ bool hrc_ssi_xfer(uint32_t base, const uint8_t *tx, uint8_t *rx, uint32_t len)
 		}
 	}
 	return true;
+}
+
+bool hrc_ssi_write(uint32_t base, const uint8_t *tx, uint32_t len)
+{
+	for (uint32_t i = 0; i < len; i++) {
+		if (!wait_sr(base, SSI_SR_TFNF, SSI_SR_TFNF)) {
+			return false;
+		}
+		SSI_DR(base) = tx[i];
+	}
+	return true;
+}
+
+bool hrc_ssi_drain(uint32_t base)
+{
+	bool ok = wait_sr(base, SSI_SR_TFE, SSI_SR_TFE) && wait_sr(base, SSI_SR_BUSY, 0);
+	for (uint32_t n = SPINS; n != 0 && (SSI_SR(base) & SSI_SR_RFNE) != 0; n--) {
+		(void)SSI_DR(base);
+	}
+	return ok;
 }

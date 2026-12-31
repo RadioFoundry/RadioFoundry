@@ -14,7 +14,7 @@
 // The broadcast band's 100 kHz points: every receiver's grid divides it, and a frequency typed in may be any of them
 #define RADIO_BCAST_STEP_HZ	100000u
 
-// The squelch works on the receiver's signal strength, turned into the FM noise scale (radio_sm_squelch_open_below:
+// The squelch works on the receiver's signal strength, turned into the FM noise scale (radio_squelch_open_below:
 // larger = quieter): noise = RADIO_BCAST_SQL_REF - rssi, rssi in the receiver's units (about dBuV). The default level
 // 5 then opens above 45 dBuV, level 1 above 33, level 9 above 57. Set from a receiver's readings on empty frequencies
 // (22 to 37) and on stations (50 and up), without an antenna

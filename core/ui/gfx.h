@@ -47,11 +47,11 @@ void gfx_pixel(int x, int y, color_t c);
 color_t gfx_get_pixel(int x, int y);	// RGB565, or 0 / 1 on a 1 bpp panel
 // n bytes of the frame as RGB565 (little endian, rows of width * 2 bytes) from byte off: screen captures of a bpp 4
 // panel. At bpp 16 the frame buffer itself. Always the whole panel: a safe-area frame buffer (hal_display_t
-// fb_safe_area) has its insets filled in with the background
+// fb_safe_area) has its insets filled in black
 void gfx_read_rgb565(uint32_t off, uint8_t *out, size_t n);
 // The same at the panel's own depth: n bytes of the whole panel as a frame buffer of it would hold them (rows of
 // (width * bpp + 7) / 8 bytes, the leftmost pixel in the high bits), from byte off. A safe-area frame buffer's insets
-// are palette entry 0, the background
+// are the palette entry nearest black (they take no entry of their own)
 void gfx_read_packed(uint32_t off, uint8_t *out, size_t n);
 // Where the frame buffer lies on the panel: the whole panel (x = y = 0), or with fb_safe_area its safe area. stride:
 // bytes a row. For a capture that sends the frame buffer as it is (the debug link's packed screenshot)
@@ -119,6 +119,9 @@ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int
 // Icons drawn from primitives
 // Battery outline w x h with a fill proportional to pct (0..100)
 void gfx_icon_battery(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill);
+// The battery with a lightning bolt through it (charging): the bolt reaches up to 1 px past the top and bottom, a gap
+// in bg around it
+void gfx_icon_battery_charging(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill, color_t bg);
 // Signal bars: count bars of rising height in a w x h box, lit = how many are on
 void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color_t on, color_t off);
 // A filled pill with text, padded; returns its width
@@ -126,6 +129,12 @@ int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, co
 
 // Send the rows that changed since the last flush (compared by a hash per row) to the display
 void gfx_flush(void);
+// Rows sent to the display in one call: a full frame of a large panel on an 8-bit bus costs 30-140 ms of CPU, many times
+// that in wall time while busier tasks share the CPU, so a flush goes out in bands this tall with the rest hook between
+// them
+#define GFX_SEND_ROWS	16
+// Called between bands of a flush (NULL: none): the UI task lets the idle task in there (core/ui/ui.c)
+void gfx_set_rest(void (*rest)(void));
 // Freeze the frame buffer for a screen capture: the UI skips redraws until ms (hal_millis) or gfx_hold(0)
 void gfx_hold(uint32_t until_ms);
 bool gfx_held(uint32_t now_ms);

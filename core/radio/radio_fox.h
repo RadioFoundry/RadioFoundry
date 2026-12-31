@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Fox mode (CONFIG_FOX, docs/spec/radio-features.md 3.8): the radio as a fox-hunt transmitter. On a timer it keys the
+// Fox mode (CONFIG_FOX, docs/spec/radio-features.md 3.9): the radio as a fox-hunt transmitter. On a timer it keys the
 // FM channel, sends a message in Morse, plays a jingle (a tone chain, as the signaling tones', sigtone.h) and IDs with
 // the callsign in Morse, then waits and repeats.
 //

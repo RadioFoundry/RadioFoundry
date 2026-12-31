@@ -30,8 +30,7 @@ int p25_block_get(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES]);
 int p25_block_decode(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES]);
 // blk (its CRC set) to block k of a unit begun with p25_unit_begin
 void p25_block_put(uint8_t *unit, uint8_t k, const uint8_t blk[P25_TSBK_BYTES]);
-// The CRC of a block's first ten octets; p25_tsbk_seal sets it in octets 10 and 11
-uint16_t p25_tsbk_crc(const uint8_t blk[P25_TSBK_BYTES]);
+// Sets the CRC of a block's first ten octets in octets 10 and 11
 void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 
 // ── Messages (outbound trunking signaling blocks) ──
@@ -158,6 +157,9 @@ typedef struct {
 
 // A block's 10 message octets into m; false for a message not decoded here (m->kind says what it is)
 bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m);
+// A TSDU with a network or RFSS status broadcast naming a blocked WACN or system ID (p25_wacn_no_tx,
+// p25_sysid_no_tx); false for any other unit
+bool p25_tsdu_sys_no_tx(const p25_rx_unit_t *u);
 // m to a sealed block (the bench tool and the tests: the radio sends only inbound blocks). kind picks the form: a grant
 // by m->opcode (one of the four grant opcodes), an identifier by m->u.iden.form
 void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES]);
@@ -189,7 +191,7 @@ uint16_t p25_isp_unit(uint8_t *unit, uint16_t nac, const uint8_t blk[P25_TSBK_BY
 typedef struct {
 	uint8_t format, sap, mfid, blocks, opcode;
 } p25_mbt_t;
-// Validate a one-block AMBTC status body and normalize its receive fields to a sealed TSBK.
+// Validate a one-block AMBTC status or MFID 90 regroup grant body and normalize its receive fields to a sealed TSBK.
 // False for unsupported, truncated, or CRC-invalid packets.
 bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES]);
 bool p25_mbt_parse(const uint8_t hdr[P25_TSBK_BYTES], p25_mbt_t *h);

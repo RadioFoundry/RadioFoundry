@@ -125,49 +125,108 @@ TAG = re.compile(r"</?(?:a|abbr|b|br|code|em|i|kbd|small|span|strong)\b[^<>]*>")
 
 
 def _pairs(pairs):
-	keys = [k for k, _ in pairs]
-	dup = sorted({k for k in keys if keys.count(k) > 1})
-	if dup:
-		raise ValueError("duplicate keys: %s" % ", ".join(dup))
-	return dict(pairs)
+	data, duplicates = {}, set()
+	for key, value in pairs:
+		if key in data:
+			duplicates.add(key)
+		data[key] = value
+	if duplicates:
+		raise ValueError("duplicate keys: %s" % ", ".join(sorted(duplicates)))
+	return data
 
 
-def check(directory=None):
-	"""What is wrong with the catalogs (docs/dev/website.md "Translating"), as messages; [] when nothing. Every file is
-	valid JSON without a key twice; languages.json names the default and each language's file; a language other than
-	the default has only keys the default has (a plural form also where the default has that family: key.other), each
-	a string with the default's placeholders ({name}, {{...}}) and HTML tags. A plural form other than "other" may leave
-	{n} out ("one file")."""
+def _languages(meta, errors):
+	"""Return each usable code once, in file order. No comparison is possible without a valid default."""
+	where = "site/i18n/languages.json"
+	default, languages = meta.get("default"), meta.get("languages")
+	if not isinstance(default, str) or not default:
+		errors.append("%s: expected a nonempty default language code" % where)
+		return []
+	if not isinstance(languages, list):
+		errors.append("%s: languages must be an array including the default language" % where)
+		return []
+	first, repeated = {}, set()
+	for i, entry in enumerate(languages):
+		if not isinstance(entry, dict):
+			errors.append("%s: languages[%d] must be an object" % (where, i))
+			continue
+		code, name = entry.get("code"), entry.get("name")
+		if (not isinstance(code, str) or not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]+)*", code)
+				or not isinstance(name, str) or not name or entry.get("dir", "ltr") not in ("ltr", "rtl")):
+			errors.append('%s: languages[%d] needs a code ("es", "pt-BR"), a name and dir ltr or rtl' % (where, i))
+			continue
+		if not isinstance(entry.get("locale", ""), str):
+			errors.append("%s: languages[%d] locale: not a string" % (where, i))
+		if code not in first:
+			first[code] = i
+		elif code not in repeated:
+			errors.append("%s: duplicate language code %s at languages[%d] and languages[%d]" % (where, code, first[code], i))
+			repeated.add(code)
+	if default not in first:
+		if first or not languages:	# if every entry was malformed, report those errors first
+			errors.append("%s: the default %r needs a valid language entry" % (where, default))
+		return []
+	return list(first)
+
+
+def _catalogs(directory, errors):
+	"""Read the default and each usable translation. Only check() reports load errors."""
 	directory = directory or repo.path("site", "i18n")
-	out = []
 
 	def read(name):
 		try:
 			with open(os.path.join(directory, name), encoding="utf-8") as f:
-				return json.load(f, object_pairs_hook=_pairs)
+				data = json.load(f, object_pairs_hook=_pairs)
 		except (OSError, ValueError) as e:
-			out.append("site/i18n/%s: %s" % (name, e))
+			errors.append("site/i18n/%s: %s" % (name, e))
 			return None
+		if not isinstance(data, dict):
+			errors.append("site/i18n/%s: not an object" % name)
+			return None
+		return data
+
 	meta = read("languages.json")
-	if not meta:
-		return out
-	codes = [l.get("code") for l in meta.get("languages", [])]
-	default = meta.get("default")
-	if default not in codes:
-		out.append("site/i18n/languages.json: the default %r isn't among the languages" % default)
-		return out
-	for l in meta["languages"]:
-		if not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]+)*", l.get("code") or "") or not l.get("name") or l.get("dir", "ltr") not in ("ltr", "rtl"):
-			out.append("site/i18n/languages.json: %s needs a code (\"es\", \"pt-BR\"), a name and dir ltr or rtl" % l)
+	if meta is None:
+		return
+	codes = _languages(meta, errors)
+	if not codes:
+		return
+	default = meta["default"]
 	base = read(default + ".json")
 	if base is None:
-		return out
+		return
+	sources = [(default + ".json", base)]
 	for code in codes:
-		if code == default:
-			continue
-		cat = read(code + ".json")
-		if cat is None:
-			continue
+		name = code + ".overrides.json"
+		if os.path.isfile(os.path.join(directory, name)):
+			sources.append((name, read(name) or {}))	# its keys aren't in the default catalog
+	for name, texts in sources:
+		for key, text in texts.items():
+			if not key.startswith("_") and not isinstance(text, str):
+				errors.append("site/i18n/%s %s: not a string" % (name, key))
+
+	def translations():
+		for code in codes:
+			if code != default:
+				cat = read(code + ".json")
+				if cat is not None:
+					yield code, cat
+
+	return default, base, translations()
+
+
+def check(directory=None):
+	"""What is wrong with the catalogs (docs/dev/website.md "Translating"), as messages; [] when nothing. Every file is
+	a JSON object without duplicate keys. Language codes are unique and catalog texts are strings. A language other than
+	the default has only keys the default has (a plural form also where the default has that family: key.other), each
+	a string with the default's placeholders ({name}, {{...}}) and HTML tags. A plural form other than "other" may leave
+	{n} out ("one file"). <code>.overrides.json, when there is one, is an object with string texts too."""
+	out = []
+	loaded = _catalogs(directory, out)
+	if loaded is None:
+		return out
+	default, base, translations = loaded
+	for code, cat in translations:
 		for key, text in cat.items():
 			if key.startswith("_"):
 				continue
@@ -183,6 +242,8 @@ def check(directory=None):
 			if not isinstance(text, str):
 				out.append("%s: not a string" % where)
 				continue
+			if not isinstance(src, str):
+				continue	# reported in the default catalog
 			want, got = set(PLACEHOLDER.findall(src)), set(PLACEHOLDER.findall(text))
 			if fam and fam + ".other" in base and not key.endswith(".other") and "{n}" in want:
 				got.add("{n}")	# "one file": a form for one count may leave the number out
@@ -198,28 +259,26 @@ def missing(directory=None):
 	"""The keys a language other than the default lacks, as messages (one a language). The site shows the default's
 	text for them, so the build passes; a pull request leaves none (docs/dev/translating.md). A plural family needs
 	only its .other form."""
-	directory = directory or repo.path("site", "i18n")
-	try:
-		with open(os.path.join(directory, "languages.json"), encoding="utf-8") as f:
-			meta = json.load(f)
-		with open(os.path.join(directory, meta["default"] + ".json"), encoding="utf-8") as f:
-			base = json.load(f)
-	except (OSError, ValueError, KeyError):
+	loaded = _catalogs(directory, [])
+	if loaded is None:
 		return []	# check() reports it
-	want = sorted({(plural_base(k) + ".other") if plural_base(k) and plural_base(k) + ".other" in base else k
-		       for k in base if not k.startswith("_")})
+	_, base, translations = loaded
+	required = set()
+	for key, text in base.items():
+		if key.startswith("_") or not isinstance(text, str):
+			continue
+		family = plural_base(key)
+		if family and family + ".other" in base:
+			key = family + ".other"
+			if not isinstance(base[key], str):
+				continue	# a valid .one must not make a malformed .other a translation requirement
+		required.add(key)
+	want = sorted(required)
 	out = []
-	for l in meta.get("languages", []):
-		if l.get("code") == meta["default"]:
-			continue
-		try:
-			with open(os.path.join(directory, l["code"] + ".json"), encoding="utf-8") as f:
-				cat = json.load(f)
-		except (OSError, ValueError, KeyError):
-			continue
+	for code, cat in translations:
 		lack = [k for k in want if k not in cat]
 		if lack:
-			out.append("site/i18n/%s.json: %d key(s) not translated: %s%s" % (l["code"], len(lack), ", ".join(lack[:10]),
+			out.append("site/i18n/%s.json: %d key(s) not translated: %s%s" % (code, len(lack), ", ".join(lack[:10]),
 											   " ..." if len(lack) > 10 else ""))
 	return out
 

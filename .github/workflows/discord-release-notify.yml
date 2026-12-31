@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# Announce every push to main that changes firmware sources (including merged pull requests) in the
+# #firmware-releases Discord channel as a new release available on RadioFoundry.org/flash, along with the commit
+# summary. Runs only on upstream GitHub main (never on Gitea or forks).
+#
+# Needs the repository secret DISCORD_FIRMWARE_RELEASES_WEBHOOK_URL (a webhook for #firmware-releases).
+name: Discord release notify
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Makefile"
+      - ".gitmodules"
+      - "boards/**"
+      - "boot/**"
+      - "config/**"
+      - "core/**"
+      - "drivers/**"
+      - "hal/**"
+      - "platform/**"
+      - "third_party/**"
+      - "tools/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Notify Discord (#firmware-releases)
+    if: github.server_url == 'https://github.com' && github.repository == 'RadioFoundry/RadioFoundry' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          submodules: false
+          sparse-checkout: tools/discord_release_notify.py
+          sparse-checkout-cone-mode: false
+
+      - name: Post release notification to Discord
+        env:
+          DISCORD_FIRMWARE_RELEASES_WEBHOOK_URL: ${{ secrets.DISCORD_FIRMWARE_RELEASES_WEBHOOK_URL }}
+        run: python3 tools/discord_release_notify.py

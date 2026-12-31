@@ -26,6 +26,7 @@ export const KEYS = [
 	{ name: "totWarnTone", key: 0x0004, type: "bool", size: 1, min: 0, max: 1 },
 	{ name: "batteryTone", key: 0x0005, type: "bool", size: 1, min: 0, max: 1 },
 	{ name: "txDenyTone", key: 0x0006, type: "bool", size: 1, min: 0, max: 1 },
+	{ name: "aprsDmrDst", key: 0x0011, type: "id", size: 4, min: 1, max: ID_MAX },
 ];
 export const KEY = Object.fromEntries(KEYS.map((k) => [k.name, k.key]));
 
@@ -43,7 +44,7 @@ export const SIG_REC_LEN = 2 + 3 * SIG_STEPS;
 // Byte offsets of step i's frequency and length in a record
 const recHz = (i) => i < SIG_BASE ? 2 + 2 * i : 2 + 3 * SIG_BASE + 2 * (i - SIG_BASE);
 const recMs = (i) => i < SIG_BASE ? 2 + 2 * SIG_BASE + i : 2 + 3 * SIG_BASE + 2 * (SIG_STEPS - SIG_BASE) + (i - SIG_BASE);
-// The fox mode record (3.4; radio-features.md 3.8), kind "fox": the interval (the wait from the end of one cycle to the
+// The fox mode record (3.4; radio-features.md 3.9), kind "fox": the interval (the wait from the end of one cycle to the
 // start of the next, in seconds, FOX_INTERVAL_MIN..FOX_INTERVAL_MAX), whether a cycle sends the message and the jingle,
 // how many times the jingle plays, the message (up to 16 characters the radio has Morse for), and a jingle of 32 steps
 // in the signaling tones' format (frequencies first, then lengths in 10 ms units, each up to 2550 ms; the whole chain

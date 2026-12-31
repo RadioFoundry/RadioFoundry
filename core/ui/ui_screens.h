@@ -41,7 +41,7 @@ typedef struct {
 	uint8_t name_at;	// where the station's name starts in title (0: none): a title too long breaks there
 	uint32_t until_ms;
 	uint32_t id;		// the station it is about (0 = none)
-	uint16_t msg;		// UI_BANNER_MESSAGE: the message's index in the inbox
+	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find)
 	char title[UI_BANNER_TEXT];
 	char text[UI_BANNER_TEXT];
 } ui_banner_t;
@@ -66,6 +66,11 @@ typedef struct {
 				// played; the watch comes here when the wait ends)
 	int16_t rssi_dbm;
 	char caller[48];	// the call coming in: "Joe Smith TG 91" (with a shorter alternate, font.h)
+#if CONFIG_YSF
+	bool range;		// a YSF caller's distance and direction are known (its short form is in caller)
+	uint16_t bearing;
+	uint32_t dist_m;
+#endif
 } ui_dual_pane_t;
 
 typedef struct {
@@ -96,6 +101,7 @@ typedef struct {
 	uint32_t now_ms;
 	uint8_t battery_pct;
 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+	bool charging;			// the battery is charging (hal_power_t.charging)
 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;
@@ -107,6 +113,15 @@ typedef struct {
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)
 	uint8_t cc_edit;		// Color code editor: the value picked
+#if CONFIG_YSF
+	uint8_t dgid_edit;		// DG-ID editor (YSF): the value picked
+	char ysf_last[11];		// the last YSF call heard (Home's activity when idle): callsign, when
+	uint32_t ysf_last_ms;		// 0: none yet
+	uint8_t ysf_last_sub;		// what it was (RADIO_YSF_SUB_*)
+	bool ysf_last_range;		// ... its distance and bearing are known
+	uint16_t ysf_last_bearing;
+	uint32_t ysf_last_m;
+#endif
 	uint8_t diag_first;	// first board line on the diagnostics page
 	bool locked;		// keys locked (long QUICK)
 	bool scanning;
@@ -129,6 +144,8 @@ typedef struct {
 	uint8_t low_batt_pct;	// warn at this battery percent, 0 = never (Settings > Power saving)
 	uint8_t volume;		// speaker volume step 0..RADIO_VOLUME_MAX of a radio without a knob (the volume screen, Settings > Sound)
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
+	int8_t volbar_b;	// with a second knob (side B's): its step, both bars stacked (ui_draw_volume_bar); -1 = one bar
+	uint8_t volbar_side;	// ... the side whose knob moved, marked: 0 A, 1 B
 	bool knob_lock;		// the volume knob does nothing while the keys are locked (Knob when locked Off)
 	uint16_t auto_off_min;	// switch off after this long without use, 0 = never (Settings > Power saving)
 	uint16_t unread;	// unread messages
@@ -147,21 +164,24 @@ enum {
 	QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_PRIVACY, QT_TALK_TO,
 	QT_TO_VFO,		// on a channel, in place of QT_MODE: copy the channel to the VFO
 	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
-
+	QT_YSF_ROOMS,		// YSF, in place of FM's Tone: the Rooms page
+	QT_DGID,		// YSF, in place of FM's Width: the transmit DG-ID
+	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
+	QT_YSF_VOICE,		// YSF, in place of VOX: whether PTT sends DN or VW
+	QT_YSF_GPS,		// YSF, in place of the monitor: our position in DN calls
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
+// A trunked channel: its system sets the slot and color code, so their tiles are off
+bool ui_quick_trunked(const radio_view_t *v);
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 
-// Fonts and region positions for the current display, from gfx_width() / gfx_height()
+// Fonts and the status strip's and hint row's places for the current display, from gfx_width() / gfx_height(). Home's
+// rows are the theme's (core/ui/theme)
 typedef struct {
 	const font_t *tiny, *small, *medium, *large;
 	int strip_h;
-	int zone_y;		// < 0: no zone line on this display
-	int channel_y, talk_y, chips_y;
-	int sep_y;		// < 0: no separator
-	int activity_y, activity_h;
 	int hint_y;
 	int row_h;		// list row height
 } ui_layout_t;
@@ -276,11 +296,14 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
 // Volume (the VOL key, a radio without a knob): the step 0 (mute) .. RADIO_VOLUME_MAX as a bar and a number
 void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
-#if CONFIG_VOLUME_BAR
 // The knob's volume (s->volbar) over whatever screen is drawn: the label, the same bar as the volume screen and the
-// step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself
+// step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself. With a
+// second knob's step (s->volbar_b, a radio with a knob per side, whichever knob turns) both, "Vol A"
+// over "Vol B", the side whose knob moved marked: two rows in the smallest font at the bottom of the screen (the hint
+// row and the space above it), or from the top
 void ui_draw_volume_bar(const ui_state_t *s, bool top);
-#endif
+// Where the two bars start at the bottom: Home's dual watch lays out its last line above it while they show
+int ui_volume_bars_y(void);
 // Diagnostics: raw key bits, encoder total, radio readings and the board's own lines
 void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8_t first_line);
 // The first board line of the page after the one starting at first_line (wraps to 0)
@@ -306,6 +329,33 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
-bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits);
+bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring);	// ring: the ringing call's number too
+#if CONFIG_DMR
+// A caller's name as long as the radio keeps it: the DMR ID database's whole text (ui_svc_caller_text) where the view's
+// short_name was cut from it, else short_name. out holds the text returned (RADIO_CALLER_TEXT_MAX + 1)
+const char *ui_caller_text(uint32_t id, const char *short_name, char *out, size_t len);
+#endif
+#if CONFIG_DMR
+// The DMR call's texts, shared by the call screens (core/ui/theme) and Home's last heard
+void ui_sb_caller(sbuf_t *b, const radio_dmr_call_t *c);	// the contact name, else the ID
+void ui_sb_call_dst(sbuf_t *b, const radio_dmr_call_t *c);	// "TG 123 Main Ops", "Private to you"
+void ui_sb_dmr_target(sbuf_t *b, uint32_t id, bool private_call, const char *name);
+size_t ui_callsign_len(const char *t);	// the callsign a caller's text starts with, else 0
+#endif
+// A signal meter of dbm, segments for -120 .. -60 dBm
+void ui_draw_meter(int x, int y, int w, int h, int16_t dbm);
+// One line of t wrapped at spaces into line; returns where the next starts
+const char *ui_wrap_line(const font_t *f, const char *t, int max_w, char *line, size_t cap);
+// A font by its cell (tools/theme.py): 5x8, 6x12, 8x16, 12x24, the largest, 9x18; anti-aliased on a color panel
+const font_t *ui_cell_font(uint8_t cell);
+// s cut at its end to max_w (a word cut on Latin text, whole characters on wide ones)
+void ui_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
+
+#if CONFIG_YSF
+// A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
+// has the callsign alone)
+void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call);
+#endif
 
 #endif

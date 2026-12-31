@@ -365,7 +365,7 @@ static void test_call_alert_in(void)
 	if (ntx >= 1) {
 		CHECK(txl[0].kind == DMR_BURST_CSBK && txl[0].mcu_crc);
 		CHECK((txl[0].payload[0] & 0x3F) == DMR_CSBKO_CALL_ALERT_ACK);
-		CHECK(dmrDataCheckCRC16(txl[0].payload, 0xA5));
+		CHECK(dmr_crc16_ok(txl[0].payload, DMR_CRC_MASK_CSBK));
 		CHECK(id24(&txl[0].payload[4]) == OTHER_ID && id24(&txl[0].payload[7]) == OUR_ID);
 	}
 	CHECK(pa_on_calls >= 1 && eng.st.tx_done == 1 && !hrc6000_dmr_is_transmitting(&eng));
@@ -397,7 +397,7 @@ static void test_refused_reply_recovers(void)
 	if (ntx == 1) {
 		CHECK(txl[0].kind == DMR_BURST_CSBK && txl[0].mcu_crc);
 		CHECK((txl[0].payload[0] & 0x3F) == DMR_CSBKO_CALL_ALERT_ACK);
-		CHECK(dmrDataCheckCRC16(txl[0].payload, 0xA5));
+		CHECK(dmr_crc16_ok(txl[0].payload, DMR_CRC_MASK_CSBK));
 		CHECK(id24(&txl[0].payload[4]) == OTHER_ID && id24(&txl[0].payload[7]) == OUR_ID);
 	}
 	CHECK(!dmr_call_data_busy() && !dmrDataServiceIsBusy());
@@ -425,7 +425,7 @@ static void test_sms_in(uint8_t block_type, const char *text)
 	bool header_crc = false;
 	for (int i = 0; i < ntx; i++) {
 		if (txl[i].kind == DMR_BURST_DATA_HEADER) {
-			header_crc = txl[i].mcu_crc && dmrDataCheckCRC16(txl[i].payload, 0xCC);
+			header_crc = txl[i].mcu_crc && dmr_crc16_ok(txl[i].payload, DMR_CRC_MASK_DATA_HDR);
 		}
 	}
 	CHECK(header_crc);
@@ -447,7 +447,7 @@ static void test_radio_check_out(void)
 	run(400);
 	CHECK(ntx >= 1);
 	if (ntx >= 1) {
-		CHECK(txl[0].kind == DMR_BURST_CSBK && txl[0].mcu_crc && dmrDataCheckCRC16(txl[0].payload, 0xA5));
+		CHECK(txl[0].kind == DMR_BURST_CSBK && txl[0].mcu_crc && dmr_crc16_ok(txl[0].payload, DMR_CRC_MASK_CSBK));
 		CHECK((txl[0].payload[0] & 0x3F) == DMR_CSBKO_RADIO_CHECK && txl[0].payload[1] == DMR_FID_MOTOROLA &&
 		      txl[0].payload[3] == 0x00 && id24(&txl[0].payload[4]) == OUR_ID &&
 		      id24(&txl[0].payload[7]) == OTHER_ID);
@@ -564,7 +564,7 @@ static void test_emergency_alarm_out(void)
 	uint32_t slots[3] = { 0 };
 	for (int i = 0; i < ntx; i++) {
 		if (txl[i].kind == DMR_BURST_CSBK && (txl[i].payload[0] & 0x3F) == DMR_CSBKO_EMERGENCY_ALARM) {
-			CHECK(txl[i].mcu_crc && dmrDataCheckCRC16(txl[i].payload, 0xA5));
+			CHECK(txl[i].mcu_crc && dmr_crc16_ok(txl[i].payload, DMR_CRC_MASK_CSBK));
 			CHECK(txl[i].payload[1] == DMR_FID_MOTOROLA && (txl[i].payload[2] & 0x80) == 0);
 			CHECK(id24(&txl[i].payload[4]) == TG && id24(&txl[i].payload[7]) == OUR_ID);
 			if (alarms < 3) {
@@ -723,7 +723,7 @@ static void test_etsi_sms_in(void)
 	      m.src == OTHER_ID);
 	CHECK(st.responsesSent == 1 && st.tmsAcksSent == 0 && ntx == 1);
 	if (ntx >= 1) {
-		CHECK(txl[0].kind == DMR_BURST_DATA_HEADER && dmrDataCheckCRC16(txl[0].payload, 0xCC));
+		CHECK(txl[0].kind == DMR_BURST_DATA_HEADER && dmr_crc16_ok(txl[0].payload, DMR_CRC_MASK_DATA_HDR));
 		CHECK((txl[0].payload[0] & 0x0F) == DMR_DPF_RESPONSE && (txl[0].payload[1] >> 4) == DMR_SAP_SHORT_DATA);
 		CHECK(DMR_RESPONSE_IS_ACK(txl[0].payload[9]) && id24(&txl[0].payload[2]) == OTHER_ID &&
 		      id24(&txl[0].payload[5]) == OUR_ID);

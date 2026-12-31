@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""Fox mode (docs/spec/radio-features.md 3.8) on the radio, checked off air by the SDR bench (opt-in: --allow-rf
+"""Fox mode (docs/spec/radio-features.md 3.9) on the radio, checked off air by the SDR bench (opt-in: --allow-rf
 --allow-service-stop; the radio and the bench's receive board only, the bench never transmits here).
 
 The radio's FM VFO is tuned to --fm-mhz on its lowest power, with no sub-audio tone. The test writes a fox record of its
 own through the debug link (CPKV: every 30 s, no message, a jingle of 1000 Hz then 1500 Hz, 600 ms each), starts the
-fox (RADIO op 44) and follows the fox section through one cycle while the receive board demodulates it; then it stops
+fox (RADIO op 46) and follows the fox section through one cycle while the receive board demodulates it; then it stops
 the fox and puts the radio's own record back (or none). A radio whose name holds no callsign skips (the fox won't
 start without one).
 

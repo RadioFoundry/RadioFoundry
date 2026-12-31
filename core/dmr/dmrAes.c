@@ -153,14 +153,18 @@ void dmrAesApplyBurst(const uint8_t ks[DMR_AES_BURST_KS_BYTES], uint8_t ambe27[2
 		uint8_t *frame = &ambe27[f * DMR_PRIVACY_AMBE_FRAME_BYTES];
 		const uint8_t *k = &ks[f * DMR_AES_FRAME_KS_BYTES];
 		uint8_t bits[DMR_PRIVACY_AMBE_FRAME_BITS];
+		uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES];
 
-		if (correctErrors)
-			ambeFecDecode(frame, bits, NULL);
-		else
+		if (!correctErrors)
 			dmrPrivacyAmbeExtract(frame, bits);
+		else if (!dmrPrivacyRxOpen(frame, bits, err))
+			continue;	// C0 failed: left as received, concealed downstream
 		for (int i = 0; i < DMR_PRIVACY_AMBE_FRAME_BITS; i++)
 			bits[i] ^= (uint8_t)((k[i >> 3] >> (7 - (i & 7))) & 1u);
-		dmrPrivacyAmbeEncode(bits, frame);
+		if (correctErrors)
+			dmrPrivacyRxClose(bits, err, frame);
+		else
+			dmrPrivacyAmbeEncode(bits, frame);
 	}
 }
 
@@ -400,7 +404,10 @@ bool dmrAesCallHook(uint8_t ambe27[27], const struct dmr_crypt_pos *pos, bool tx
 	if (st == NULL || pos == NULL || pos->voice_index >= 6 || pos->superframe >= DMR_AES_SF_MAX)
 		return false;
 
-	int8_t slot = dmrAesFindKey(st, pos->alg, pos->key_id);
+	// Some senders put the short ALG value in their PI header. Only RX aliases it: provisioned keys and our PI
+	// headers keep the full AES-256 ID, and unrelated algorithms still fail closed.
+	uint8_t alg = !tx && pos->alg == 0x05 ? DMR_AES_ALG_AES256 : pos->alg;
+	int8_t slot = dmrAesFindKey(st, alg, pos->key_id);
 
 	if (slot < 0)
 		return false;

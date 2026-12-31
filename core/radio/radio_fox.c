@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Fox mode's record and schedule (radio_fox.h, docs/spec/radio-features.md 3.8)
+// Fox mode's record and schedule (radio_fox.h, docs/spec/radio-features.md 3.9)
 #include "config.h"
 #if CONFIG_FOX	// the whole file
 #include <string.h>

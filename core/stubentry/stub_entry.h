@@ -19,13 +19,15 @@
 #include "debuglink/dl_frame.h"
 #include "ui/i18n.h"
 
-// The two lines of the boot splash the radio shows while the monitor has it (show_banner); the UI gallery draws the
+// The two lines of the boot splash the radio shows while the monitor has it (show_banner): the monitor holds the
+// radio's power and an install may have erased the firmware, so the radio is left from the PC (stubtool --boot, the
+// web flasher's restart), never by switching it off. The UI gallery draws the
 // same screen (stub_entry.png), which the web flasher shows for this state. In English here; the radio shows them
 // translated (tr). The marks sit on lines of their own: tools/i18n.py passes over a line that starts with #define
 #define STUB_ENTRY_LINE1 \
-	TRN(STUB_TITLE_PC_LOADER, "PC Loader Connected")
+	TRN(STUB_TITLE_NO_POWER_OFF, "Do Not Power Off")
 #define STUB_ENTRY_LINE2 \
-	TRN(STUB_HINT_POWER_CYCLE, "Power-cycle to exit")
+	TRN(STUB_HINT_EXIT_WITH_PC, "Exit with the PC")
 
 #if CONFIG_STUB_ENTRY
 #if !CONFIG_DEBUGLINK
