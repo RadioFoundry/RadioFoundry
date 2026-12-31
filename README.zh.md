@@ -50,7 +50,7 @@
 | [Radioddity DB25-D PRO](docs/spec/hardware-db25d.md), Kydera CDR-300UV（车载台） | ● | ● | ● | FM 与 DMR 双向语音、热点、DMR VFO、PPP 网络服务、有线写频和设置存储都已在实机上验证。较早的 FD6818 批次运行同一镜像，但未经实机验证。待办：Retevis RT73。 |
 | [TYT MD-380](docs/testing/md380-bringup.md), MD-390, Retevis RT3 | ● | ● | ● | 带 CTCSS 的 FM 双向，在直通、经中继或热点、任一时隙上的 DMR 语音与短信，以及配置数据和 ID 数据库写入，都已在 UHF 机型上验证。待办：DCS、亚音调制度，以及未经测试的 VHF 镜像。 |
 | [TYT MD-UV380](docs/testing/mduv380-bringup.md), MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W | ● | ● | ○ | 基于 UV380 家族代码，使用该机型的按键、屏幕、功率表和 GPS；尚未在实机上运行。待办：所有功能的空中验证。 |
-| [TYT MD-9600](docs/spec/hardware-md9600.md), Retevis RT90（车载台） | ● | ● | ● | 一个镜像服务所有板本。在 V1–V3 机型上，双波段 FM 与 DMR、DMR 语音与数据、文本消息、漫游、扫描、双守候、APRS、热点、双工分离的每一半和 USB 网络服务都已在空中验证；两个波段的每个功率档都用功率计核对过。V4A/V5 板可自动检测；在较早的板上，电台会询问一次板本。待办：V4 板尚未实机运行，有一份 V4A/V5 报告称 DMR 发射会中断（#750），SFR 会丢失入站语音帧。 |
+| [TYT MD-9600](docs/spec/hardware-md9600.md), Retevis RT90（车载台） | ● | ● | ● | 一个镜像服务所有硬件版本。在 V1–V3 机型上，双波段 FM 与 DMR、DMR 语音与数据、文本消息、漫游、扫描、双守候、APRS、热点、双工分离的每一半和 USB 网络服务都已在空中验证；两个波段的每个功率档都用功率计核对过。V4A/V5 板会被自动识别；在较早的板上，电台会询问一次硬件版本。待办：V4 板尚未实机运行，有一份 V4A/V5 报告称 DMR 发射会中断（#750），SFR 会丢失入站语音帧。 |
 | Radioddity GD-77, TYT MD-760, GD-77S, Baofeng DM-1801 v1 / DM-860, RD-5R | ◐ | ◐ | ◐ | 进行中（[#111](https://github.com/radiofoundry/radiofoundry/pull/111)）。一个新平台：不同的 MCU（NXP MK22FN512），同样的 HR_C6000 与 AT1846S，128x64 单色屏。今天新买的 DM-1801 不是 v1，外形相似的 DR-1801 也与之无关。 |
 | Radioddity GD-88 | ◐ | ◐ | ○ | 进行中（[#132](https://github.com/radiofoundry/radiofoundry/pull/132)）。HR_C7000 平台上的双接收机（芯片数量尚未确认）；应能大量复用 DM-32UV 的移植。 |
 | Anytone AT-D868UV / AT-D878UV / AT-D878UVII Plus, BTECH DMR-6X2, Alinco DJ-MD5, Radioddity GD-AT10G | ○ | ○ | ○ | 计划中。一个新平台（GD32F30x）和一款新的 DMR 芯片（SCT3258，声码器内置），因此单开 Anytone 家族（[hardware-anytone.md](docs/spec/hardware-anytone.md)）。 |
