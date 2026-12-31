@@ -259,6 +259,8 @@ def trunk(radio, t3_bench):
     v = t3(radio)
     if v.get("t3.built") != "1":
         skip("not_built", "the firmware has no t3 view section (older firmware)")
+    if radio.link.view(["features"]).get("scan", "off") != "off":
+        radio.link.scan("stop")     # a scan or dual watch left running retunes the radio off the site
     radio.link.t3("stop")
     try:
         yield radio
@@ -549,11 +551,15 @@ def test_t3_group_call(trunk_tx, pytestconfig):
 
 @pytest.mark.feature("dmr_trunk_tx")
 @pytest.mark.radio_tx
-def test_t3_stop_while_talking(trunk_tx, pytestconfig):
+@pytest.mark.parametrize("back", ["dmr", "fm"])
+def test_t3_stop_while_talking(trunk_tx, pytestconfig, back):
     """The system stopped while the radio talks on it, PTT held: the radio leaves its transmit state at once and the
-    held PTT doesn't key the conventional channel it goes back to (a DMR VFO on the site's frequency)"""
+    held PTT doesn't key the conventional channel it goes back to, a VFO on the site's frequency: DMR (the call stack
+    goes on) or FM (it stops)"""
     s = site(pytestconfig)
     trunk_tx.dmr_vfo(hz=s["rx"], cc=s["cc"], ts=1, tg=s["tg"])
+    if back == "fm":
+        trunk_tx._req_until(lambda: trunk_tx.link.dmr_fields(mode="fm"), lambda x: x.get("mode") == "fm", "FM VFO")
     register(trunk_tx, s)
     L = trunk_tx.link
     L.ptt(True, PTT_MAX_MS)
