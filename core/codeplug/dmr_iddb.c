@@ -9,7 +9,6 @@
 #include "codeplug/dmr_iddb.h"
 #include "codeplug/codeplug.h"
 #include "board.h"
-#include "storage/storage.h"
 
 #if CONFIG_DMR
 
@@ -38,7 +37,7 @@ static uint32_t flash_base(void)
 	return (flash_map() != NULL) ? flash_map()->openfw_flash : DEFAULT_FLASH_BASE;
 }
 
-static struct {
+typedef struct {
 	bool checked;
 	uint32_t serial;	// codeplug_serial() when checked: a codeplug write (CPS, TFTP) re-reads the header
 	bool valid;
@@ -57,7 +56,8 @@ static struct {
 	uint32_t table;
 	uint32_t strings;
 #endif
-} db;
+} iddb_t;
+static iddb_t db;
 
 static bool rd(uint32_t addr, void *buf, uint32_t len)
 {
@@ -144,7 +144,7 @@ static bool c_read(uint32_t off, uint8_t *buf, uint32_t len)
 	return true;
 }
 
-static bool compact_init(void)
+static bool compact_init(iddb_t *d)
 {
 	uint8_t h[C_HEADER];
 	uint32_t space = room(IDDB_AREA2);
@@ -159,15 +159,15 @@ static bool compact_init(void)
 		3u * dict > size - table || strings < C_PAGE || strings > size) {
 		return false;
 	}
-	db.compact = true;
-	db.count = count;
-	db.size = size;
-	db.index = index;
-	db.pages = (uint16_t)pages;
-	db.table = table;
-	db.dict = (uint16_t)dict;
-	db.strings = strings;
-	db.valid = true;
+	d->compact = true;
+	d->count = count;
+	d->size = size;
+	d->index = index;
+	d->pages = (uint16_t)pages;
+	d->table = table;
+	d->dict = (uint16_t)dict;
+	d->strings = strings;
+	d->valid = true;
 	return true;
 }
 
@@ -292,7 +292,7 @@ static bool compact_text(reader_t *r, const token_t *t, char *out, size_t len)
 	return true;
 }
 
-static bool compact_lookup(uint32_t id, char *out, size_t len)
+static bool __attribute__((noinline)) compact_lookup(uint32_t id, char *out, size_t len)	// noinline: as rec_lookup
 {
 	reader_t r;
 	uint8_t e[5];
@@ -353,52 +353,60 @@ static bool compact_lookup(uint32_t id, char *out, size_t len)
 }
 #endif
 
-// Under the storage lock (the public calls below): the radio task, the UI, the debug link and TFTP all read the database,
-// and an init resets what a lookup on another task is using
-static bool iddb_init(void)
+static bool iddb_fill(iddb_t *d)
 {
 	uint8_t h[IDDB_HEADER];
 
-	memset(&db, 0, sizeof(db));
-	db.checked = true;
-	db.serial = codeplug_serial();
+	d->checked = true;
+	d->serial = codeplug_serial();
 	// not even the header fits: nothing past the area is read (format C's is longer: compact_init checks its own)
 	if (board.flash == NULL || board.flash->size == 0 || room(IDDB_AREA2) < IDDB_HEADER ||
 	    !rd(IDDB_AREA1, h, sizeof(h)) || h[0] != 'I' || h[1] != 'd') {
 		return false;
 	}
-	db.format = (char)h[2];
+	d->format = (char)h[2];
 #if CONFIG_IDDB_COMPACT
 	if (h[2] == 'C' && h[3] == 0u) {
-		return compact_init();
+		return compact_init(d);
 	}
 #endif
 	if (h[3] < 0x4Au) {	// format C to a build without it: no database (iddb-compact.md 3.1)
 		return false;
 	}
-	db.packed = h[2] == 'N' || h[2] == 'n';
-	db.rec = (uint8_t)(h[3] - 0x4Au);
-	db.count = (uint32_t)h[8] | ((uint32_t)h[9] << 8) | ((uint32_t)h[10] << 16) | ((uint32_t)h[11] << 24);
-	uint8_t id_len = db.packed ? 3u : 4u;
-	if (db.rec <= id_len || db.rec > IDDB_RECORD_MAX || db.count == 0 || db.count > 0x400000u) {
-		db.count = 0;
+	d->packed = h[2] == 'N' || h[2] == 'n';
+	d->rec = (uint8_t)(h[3] - 0x4Au);
+	d->count = (uint32_t)h[8] | ((uint32_t)h[9] << 8) | ((uint32_t)h[10] << 16) | ((uint32_t)h[11] << 24);
+	uint8_t id_len = d->packed ? 3u : 4u;
+	if (d->rec <= id_len || d->rec > IDDB_RECORD_MAX || d->count == 0 || d->count > 0x400000u) {
+		d->count = 0;
 		return false;
 	}
-	db.per_area1 = (IDDB_AREA1_SIZE - IDDB_HEADER) / db.rec;
-	db.area2 = h[2] == 'n' ? IDDB_AREA2_VP : IDDB_AREA2;
+	d->per_area1 = (IDDB_AREA1_SIZE - IDDB_HEADER) / d->rec;
+	d->area2 = h[2] == 'n' ? IDDB_AREA2_VP : IDDB_AREA2;
 	// the records within the room: count and rec are bounded above, so neither product wraps
-	uint32_t space = room(db.area2);
-	bool fits = db.count <= db.per_area1 ? IDDB_HEADER + db.count * db.rec <= space :
-		    space > IDDB_AREA1_SIZE && (db.count - db.per_area1) * db.rec <= space - IDDB_AREA1_SIZE;
+	uint32_t space = room(d->area2);
+	bool fits = d->count <= d->per_area1 ? IDDB_HEADER + d->count * d->rec <= space :
+		    space > IDDB_AREA1_SIZE && (d->count - d->per_area1) * d->rec <= space - IDDB_AREA1_SIZE;
 	if (!fits) {
-		db.count = 0;
+		d->count = 0;
 		return false;
 	}
-	db.valid = true;
+	d->valid = true;
 	return true;
 }
 
-static uint32_t iddb_count(void)
+// The radio task, the UI, the debug link and TFTP all read the database, with no lock (a lookup on the radio task never
+// waits for a storage job): the new state is worked out aside and takes the old one's place in one copy
+static bool iddb_init(void)
+{
+	iddb_t d;
+	memset(&d, 0, sizeof d);
+	bool ok = iddb_fill(&d);
+	db = d;
+	return ok;
+}
+
+uint32_t dmr_iddb_count(void)
 {
 	if (!db.checked || db.serial != codeplug_serial()) {
 		iddb_init();
@@ -410,11 +418,8 @@ static uint32_t inits;	// dmr_iddb_init calls: an upload re-reads the database w
 
 bool dmr_iddb_init(void)
 {
-	storage_lock();
 	inits++;
-	bool ok = iddb_init();
-	storage_unlock();
-	return ok;
+	return iddb_init();
 }
 
 uint32_t dmr_iddb_serial(void)
@@ -422,20 +427,10 @@ uint32_t dmr_iddb_serial(void)
 	return codeplug_serial() + inits;
 }
 
-uint32_t dmr_iddb_count(void)
-{
-	storage_lock();
-	uint32_t n = iddb_count();
-	storage_unlock();
-	return n;
-}
 
 char dmr_iddb_format(void)
 {
-	storage_lock();
-	char f = iddb_count() != 0u ? db.format : '\0';
-	storage_unlock();
-	return f;
+	return dmr_iddb_count() != 0u ? db.format : '\0';
 }
 
 static uint32_t rec_addr(uint32_t i)
@@ -489,20 +484,12 @@ static void rec_text(const uint8_t *r, char *out, size_t len)
 	out[n] = '\0';
 }
 
-static bool iddb_lookup(uint32_t id, char *out, size_t len)
+// noinline: its record and a re-read's copy of db (iddb_init) are never on the stack at once
+static bool __attribute__((noinline)) rec_lookup(uint32_t id, char *out, size_t len)
 {
 	uint8_t r[IDDB_RECORD_MAX];
-	uint32_t lo = 0, hi;
+	uint32_t lo = 0, hi = db.count;
 
-	if (len == 0 || id == 0 || iddb_count() == 0) {
-		return false;
-	}
-#if CONFIG_IDDB_COMPACT
-	if (db.compact) {
-		return compact_lookup(id, out, len);
-	}
-#endif
-	hi = db.count;
 	while (lo < hi) {
 		uint32_t mid = lo + (hi - lo) / 2u;
 		if (!rd(rec_addr(mid), r, db.rec)) {
@@ -524,10 +511,15 @@ static bool iddb_lookup(uint32_t id, char *out, size_t len)
 
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 {
-	storage_lock();
-	bool found = iddb_lookup(id, out, len);
-	storage_unlock();
-	return found;
+	if (len == 0 || id == 0 || dmr_iddb_count() == 0) {
+		return false;
+	}
+#if CONFIG_IDDB_COMPACT
+	if (db.compact) {
+		return compact_lookup(id, out, len);
+	}
+#endif
+	return rec_lookup(id, out, len);
 }
 
 #endif

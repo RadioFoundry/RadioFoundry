@@ -1527,7 +1527,7 @@ static int call_line(const font_t *f, int y, const char *text, color_t c)
 const char *ui_caller_text(uint32_t id, const char *short_name)
 {
 	// The last caller looked up: the call screen and Home's last heard draw it every frame (never both at once), and a
-	// lookup reads flash under the storage lock. The lookup writes here, not to a buffer in the draw's frame
+	// lookup reads flash. The lookup writes here, not to a buffer in the draw's frame
 	// Kept for the exact short name: a contact's name can start the text an earlier lookup gave
 	static struct { uint32_t id, serial; char short_name[CODEPLUG_NAME_LEN + 1], text[UI_CALLER_TEXT_MAX + 1]; } last;
 	size_t n = strlen(short_name);
