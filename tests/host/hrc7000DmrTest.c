@@ -1905,22 +1905,25 @@ static void soft_field(uint8_t *soft, const uint8_t field[6], uint8_t mark)
 
 // An area as the receiver leaves it some half symbols late (odd): each soft value halfway between two symbols'
 // (0 outside the field), the hard bits from them, over the first 6 symbols' soft values. The field's first symbols are
-// then at the end of the burst's first half, after the field's 24 and 54 in the area. hard NULL: the second area, soft
-// values only
+// then in the 6 burst symbols before it, where the area keeps them; the rest of the burst is voice. hard NULL: the
+// second area, soft values only
 static void late_field(uint8_t *hard, const uint8_t field[6], int halves)
 {
 	int8_t x[24];
 	uint8_t *soft = &buf[C7_RX_RAM + (hard != NULL ? 0x48 : 0x1C8)];
 
 	dmrFecFieldSymbols(field, x);
+	for (int k = 24; k < 34 + 98; k++) {	// the rest of the burst: voice-like symbols, outer ones
+		soft[2 * k] = (uint8_t)((((k * 37) >> 2) & 1 ? 21 : -21) & 0x7F);
+	}
 	if (hard != NULL) {
 		memset(hard, 0, 6);
 	}
 	for (int i = -6; i < 24; i++) {
 		int j = i + halves / 2;
 		int v = ((j >= 0 && j < 24 ? x[j] : 0) + (j >= -1 && j < 23 ? x[j + 1] : 0)) * 7 / 2;
-		if (i < 0) {
-			soft[2 * (24 + 54 + i)] = (uint8_t)(v & 0x7F);
+		if (i < 0) {	// burst symbols 48-53: the info bits' last, then the slot type's (modem-hrc6000.md 5.8)
+			soft[2 * (i == -6 ? 34 + 48 : 24 + 5 + i)] = (uint8_t)(v & 0x7F);
 			continue;
 		}
 		if (hard == NULL) {
@@ -1953,7 +1956,7 @@ static void test_tx_listen_rc(void)
 	soft_field(&buf[C7_RX_RAM + 0x1C8], field, 9);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 	hrc7000_dmr_tx_listen(&eng);
-	for (int k = 0; k < 60 && listened < 15; k++) {
+	for (int k = 0; k < 64 && listened < 16; k++) {
 		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
 			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
 			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
@@ -2040,6 +2043,15 @@ static void test_tx_listen_rc(void)
 			CHECK(bumped == 2);
 			break;
 		}
+		case 15: {	// a weak other command in the first area's bits, a late cease in the second: the cease
+			uint8_t other[6];
+			dmrFecRcField(2, 2, other);
+			other[2] ^= 0x1F;
+			memcpy(hard, other, 6);
+			hard[6] = 15;
+			late_field(NULL, field, 5);
+			break;
+		}
 		}
 		dmr_event_t evs[32];
 		static dmr_burst_t bs[32];
@@ -2059,8 +2071,8 @@ static void test_tx_listen_rc(void)
 	for (int i = 0; i < n; i++) {
 		rcs += evs[i].kind == DMR_EV_RC;
 	}
-	CHECK(listened >= 14);
-	CHECK(rcs == 10 && eng.st.rc_tap == 10);
+	CHECK(listened >= 15);
+	CHECK(rcs == 11 && eng.st.rc_tap == 11);
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
 	count_kind(0xFF, NULL);

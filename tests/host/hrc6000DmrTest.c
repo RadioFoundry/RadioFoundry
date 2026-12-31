@@ -2227,7 +2227,7 @@ static void test_tx_listen_rc(void)
 	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
-		if (!ending && listened >= 9) {
+		if (!ending && listened >= 10) {
 			hrc6000_dmr_tx_end(&eng);
 			ending = true;
 		} else if (!ending && hrc6000_dmr_tx_queue_space(&eng) > 0) {
@@ -2266,13 +2266,22 @@ static void test_tx_listen_rc(void)
 				burst[11] = 0x80;
 				memcpy(&rd[2][0x60], burst, sizeof burst);
 			}
+			if (listened == 9) {	// a weak other command in the first area, a weak cease in the second: the cease
+				dmrFecRcField(2, 2, burst + 3);
+				burst[4] ^= 0x1F;
+				memcpy(&rd[2][0x30], burst, sizeof burst);
+				dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+				burst[4] ^= 0x1F;
+				burst[11] = 0x90;
+				memcpy(&rd[2][0x60], burst, sizeof burst);
+			}
 		}
 		drain();
 		t += 30000;
 	}
 	drain();
-	CHECK(listened >= 9);
-	CHECK(count_ev(DMR_EV_RC) == 5 && eng.st.rc_tap == 4 && eng.st.rc_reports == 1);
+	CHECK(listened >= 10);
+	CHECK(count_ev(DMR_EV_RC) == 6 && eng.st.rc_tap == 5 && eng.st.rc_reports == 1);
 	int weak = 0;
 	for (int i = 0; i < nev; i++) {
 		if (evs[i].kind == DMR_EV_RC) {
@@ -2280,7 +2289,7 @@ static void test_tx_listen_rc(void)
 			CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE) && (evs[i].flags & ~DMR_RC_WEAK) == 0);
 		}
 	}
-	CHECK(weak == 2);
+	CHECK(weak == 3);
 }
 
 // The tap's areas as they were when the transmission began aren't decoded: not after a color code filter set during it

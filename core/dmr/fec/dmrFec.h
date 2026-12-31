@@ -114,4 +114,11 @@ void dmrFecFieldSymbols(const uint8_t *field, int8_t *sym);
 #define DMR_CEASE_LATE		6
 bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *command);
 
+// What an RC decode is worth, to keep the best of several: a whole one 2, a weak cease or cease request 1, any other
+// weak one 0 (only a cease acts on a weak RC)
+static inline int dmrFecRcRank(uint8_t command, bool weak)
+{
+	return !weak ? 2 : (command == DMR_RC_CEASE || command == DMR_RC_CEASE_REQUEST) ? 1 : 0;
+}
+
 #endif

@@ -733,10 +733,27 @@ static int ceaseError(const int8_t *sym, const int8_t *x, int late, int from, in
 	return error;
 }
 
+// ceaseError over the RC symbols (4-19), given up once it reaches limit: the timing search, in the TX interrupt on the
+// HR_C7000, mostly tries timings far off
+static int ceaseLimited(const int8_t *sym, const int8_t *x, int late, int limit)
+{
+	int part = late & 3;
+	const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
+	int error = 0;
+
+	for (int i = 4; i < 19 && error < limit; i++)
+	{
+		int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
+
+		error += d * d;
+	}
+	return error;
+}
+
 // The part of ceaseError that the EMB symbols (0-3, 20-23) are in
 static int embError(const int8_t *sym, const int8_t *x, int late)
 {
-	return ceaseError(sym, x, late, 1, 4) + ceaseError(sym, x, late, 19, 23);
+	return ceaseError(sym, x, late, 0, 4) + ceaseError(sym, x, late, 19, 23);
 }
 
 // Our color code's cease command or request, from 3 quarter symbols early to DMR_CEASE_LATE symbols late. The timing
@@ -747,7 +764,7 @@ static int embError(const int8_t *sym, const int8_t *x, int late)
 bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *command)
 {
 	uint8_t cc = colorCode & 0x0Fu, field[2][6];
-	int best = 0x7FFFFFFF, bestLate = 0, rcPart[2];
+	int best = 60 * 256, bestLate = 0, rcPart[2];	// the RC part alone over the limit: no cease
 	int8_t x[24];
 
 	for (uint8_t k = 0; k < 2; k++)
@@ -756,7 +773,7 @@ bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *comma
 		dmrFecFieldSymbols(field[k], x);
 		for (int late = 1; late <= 4 * (DMR_CEASE_LATE + 1); late++)
 		{
-			int error = ceaseError(sym, x, late, 4, 19);
+			int error = ceaseLimited(sym, x, late, best);
 
 			if (error < best)
 			{
@@ -765,6 +782,10 @@ bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *comma
 				*command = (uint8_t)(DMR_RC_CEASE + k);
 			}
 		}
+	}
+	if (bestLate == 0)
+	{
+		return false;
 	}
 	for (uint8_t k = 0; k < 2; k++)
 	{
@@ -775,7 +796,7 @@ bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *comma
 
 	dmrFecFieldSymbols(field[ours], x);
 	best = rcPart[ours] + embError(sym, x, bestLate);
-	if (best >= 60 * 256)
+	if (best - ceaseError(sym, x, bestLate, 0, 1) >= 60 * 256)	// as measured, without the first symbol
 	{
 		return false;
 	}

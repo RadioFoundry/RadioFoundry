@@ -903,7 +903,8 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 {
 	bool reported = e->st.rc_reports != e->tap_reports;
 	e->tap_reports = e->st.rc_reports;
-	bool found = false, weak = false;
+	int rank = -1;		// dmrFecRcRank of the best so far
+	bool weak = false;
 	uint8_t command = 0;
 	for (int a = 0; a < 2; a++) {
 		uint8_t raw[TAP_READ_LEN];
@@ -918,14 +919,14 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		e->st.rc_tap_changed++;
 		uint8_t c;
 		bool w;
-		// One RC a read, a whole one first: two weak ones from one slot would confirm each other
-		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &c, &w) >= 0 && (!found || (weak && !w))) {
-			found = true;
+		// One RC a read, the best (dmrFecRcRank): two weak ones from one slot would confirm each other
+		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &c, &w) >= 0 && dmrFecRcRank(c, w) > rank) {
+			rank = dmrFecRcRank(c, w);
 			command = c;
 			weak = w;
 		}
 	}
-	if (!found || reported) {
+	if (rank < 0 || reported) {
 		return;
 	}
 	e->st.rc_tap++;
