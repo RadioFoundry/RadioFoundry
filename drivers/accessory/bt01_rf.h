@@ -2,10 +2,10 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // RadioFoundry's own frames between a radio and a BT01 mic running RadioFoundry's mic firmware (boards/bt01): the one
 // definition both sides build. The radio's part is at the end.
-// A stock mic never sends the hello, so it never gets them; a stock radio doesn't answer the hello with 'R', so our
+// Another mic never sends the hello, so it never gets them; another radio doesn't answer the hello with 'R', so our
 // mic never waits for them there.
 //
-//   mic   7F 'R' 'F' ver 00 ...            hello, 23 bytes. Our radio: 03 7F 'R' ver sum (a stock one: 03 7F 00 00)
+//   mic   7F 'R' 'F' ver 00 ...            hello, 23 bytes. Our radio: 03 7F 'R' ver sum (any other: 03 7F 00 00)
 //   radio 70 ver flags ...                 the radio's state for the mic's screen, BT01_RF_INFO_LEN bytes, sum last;
 //                                          once a second, four times a second while receiving, and as the
 //                                          channel changes. Not acknowledged
@@ -41,7 +41,7 @@
 //   mic   7B level b ...                   the mic's own volume, 0 (off) or 1-10, 23 bytes: its module's speaker gain
 //                                          (AT+SPKGAIN) did nothing, so while it is linked the radio plays to it at
 //                                          this level, not its knob's. In a dual watch level is band A's and b band B's
-//                                          + 1 (each band its own, as the stock mic); b 0 (an older mic): band A's for
+//                                          + 1 (each band its own); b 0 (an older mic): band A's for
 //                                          both. Sent at the hello and on each change. 03 7B 00 00
 //   mic   79 04 op ...                     page _MENU, the radio's own menus as its screen has them: op _NODE (03) scr
 //                                          arg(2): that screen (the main menu: BT01_RF_SCR_MENU, arg 0) from its
@@ -125,7 +125,7 @@ enum { BT01_RF_T_NONE, BT01_RF_T_PERMIT, BT01_RF_T_DENY };
 #define BT01_RF_LAST_PRIV	0x80000000u
 #define BT01_RF_SCAN		0x80u	// bt01_rf_info_t.dual: a scan runs (the radio's SCAN). An older radio never sets it
 // bt01_rf_info_t.dual bits 2-4: the selected channel's mode, BT01_RF_M_*. An older radio sends 0 and the mic goes by its
-// stock channel record, which knows digital and analog only (a P25 channel read DMR); an older mic ignores them
+// channel record, which knows digital and analog only (a P25 channel read DMR); an older mic ignores them
 #define BT01_RF_MODE_SHIFT	2u
 #define BT01_RF_MODE_MASK	0x1Cu
 enum { BT01_RF_M_UNKNOWN, BT01_RF_M_FM, BT01_RF_M_DMR, BT01_RF_M_P25, BT01_RF_M_NXDN };
@@ -482,7 +482,7 @@ static inline uint32_t bt01_rf_u32(const uint8_t *p)
 	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-#define BT01_RF_REQ_LEN		23u	// the mic's requests' length, as its stock ones
+#define BT01_RF_REQ_LEN		23u	// the mic's requests' length, as its other frames
 
 // One request from the mic (its first kept bytes of len): true when it is one of RadioFoundry's, with its answer's two
 // arguments (03 id a1 a2): the hello's 'R' and version, else 1 busy (the core hasn't taken the last yet) or 0
