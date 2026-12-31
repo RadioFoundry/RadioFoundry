@@ -3,10 +3,10 @@
 // The BT01 mic's own firmware (boards/bt01), its logic against a model of its flash and of the radio's side of the link
 // (drivers/accessory/bt01.h, the code a radio runs): the two sync over the cable, PTT and a channel step arrive, noise
 // and a garbled frame are passed over, the volume reaches our radio firmware, a silent radio is given up on (with PTT
-// held: sent again) and found again; the settings records (saved, kept across a start, an earlier build's place, a later
-// build's records, a damaged one passed over, a full sector); the
-// menu cache (a screen comes back, only a change is written again, a write cut short is not read, a clear); the battery
-// curve
+// held: sent again) and found again, the Bluetooth module stays off while the cable has the radio, a menu's text of
+// more parts than the mic keeps; the settings records (saved, kept across a start, an earlier build's place, a later
+// build's records, a damaged one passed over, a full sector); the menu cache (a screen comes back, only a change is
+// written again, a write cut short is not read, a clear); the battery curve
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -37,7 +37,8 @@ void hal_delay_ms(uint32_t ms) { now_ms += ms; }
 void hal_delay_us(uint32_t us) { (void)us; }
 void delay_ms(uint32_t ms) { now_ms += ms; }
 void wdg_kick(void) {}
-void bt_power(bool on) { (void)on; }
+static bool module_on;
+void bt_power(bool on) { module_on = on; }
 static uint16_t adc_value;
 uint16_t adc_read(unsigned ch) { (void)ch; return adc_value; }
 
@@ -229,6 +230,55 @@ static void test_link(void)
 	link_ptt(false);
 	run(1000);
 	CHECK(!radio.ptt);
+
+	// Bluetooth, off in the settings when the cable answered: turned on it waits, and starts once the cable is pulled
+	S.bt_off = 0;
+	link_bt_power();
+	run(2000);
+	CHECK(link_up() && L.port == PORT_CABLE && !module_on);
+	radio_on = false;
+	run(4000);
+	CHECK(!link_up() && module_on);
+	radio_on = true;
+	bt01_init(&radio);
+	run(6000);
+	CHECK(link_up() && L.port == PORT_CABLE && !module_on);
+	S.bt_off = 1;
+	link_bt_power();
+	radio_on = false;
+	run(4000);
+	CHECK(!link_up() && !module_on);	// off in the settings: the cable gone doesn't start it
+	radio_on = true;
+	bt01_init(&radio);
+	run(6000);
+	CHECK(link_up() && !module_on);
+}
+
+// A menu's head that counts more text parts than the mic keeps: its text is whole with those it keeps, not before
+static void test_menu_text(void)
+{
+	static const uint8_t counts[] = {PG_PARTS, PG_PARTS + 1u, 32, 255};
+	for (unsigned c = 0; c < sizeof(counts); c++) {
+		uint8_t f[BT01_RF_INFO_LEN];
+		bool whole = true;
+		link_page_open(BT01_RF_P_MENU);
+		bt01_rf_prow_t r = { .page = BT01_RF_P_MENU, .kind = BT01_RF_PK_HEAD, .part = counts[c], .label = "About" };
+		(void)bt01_rf_prow_frame(&r, f);
+		to_mic_frame(f, sizeof(f));
+		run(10);
+		CHECK(strcmp(link_menu_title(), "About") == 0);
+		(void)link_page_body(&whole);
+		CHECK(!whole);
+		for (uint8_t k = 0; k < PG_PARTS; k++) {
+			bt01_rf_prow_t t = { .page = BT01_RF_P_MENU, .kind = BT01_RF_PK_TEXT, .part = k, .count = counts[c],
+					     .label = "text" };
+			(void)bt01_rf_prow_frame(&t, f);
+			to_mic_frame(f, sizeof(f));
+			run(10);
+			(void)link_page_body(&whole);
+			CHECK(whole == (k + 1u == PG_PARTS));
+		}
+	}
 }
 
 // ---- settings ----
@@ -445,6 +495,7 @@ static void test_battery(void)
 int main(void)
 {
 	test_link();
+	test_menu_text();
 	test_settings();
 	test_cache();
 	test_battery();

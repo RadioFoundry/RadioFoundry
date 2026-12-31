@@ -1049,7 +1049,7 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 		mn.scr = (uint8_t)r.index;
 		mn.arg = r.count;
 		mn.flags = r.flags;
-		pg_parts = r.part;
+		pg_parts = r.part <= PG_PARTS ? r.part : PG_PARTS;
 		pg_got = 0;
 		pg_body[0] = '\0';
 		memcpy(mn.title, r.label, sizeof mn.title);
@@ -1362,13 +1362,17 @@ static void item(const uint8_t *f, uint16_t n)
 // The radio answered the hello on port: the link is there now, and what the mic shows is synced
 static void take_port(int port)
 {
-	if (port == PORT_CABLE && !bt_parked && !S.bt_off) {
-		bt_power(false);	// the module off while the cable has the radio: no whine on its line
+	if (port == PORT_CABLE && !bt_parked) {
+		// The module off while the cable has the radio: no whine on its line. With Bluetooth off in the settings
+		// too, so turned on there it waits for the cable to lose the radio (link_bt_power)
+		bt_power(false);
 		L.module = false;
 		link_bt_conn = false;
 		mod_run = false;
 		bt_parked = true;
-		con_log("cable: Bluetooth off while the cable has the radio");
+		if (!S.bt_off) {
+			con_log("cable: Bluetooth off while the cable has the radio");
+		}
 	}
 	L.port = port;
 	L.audio = false;
