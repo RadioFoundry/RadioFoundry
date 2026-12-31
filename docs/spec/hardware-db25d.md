@@ -932,7 +932,7 @@ data sheet adds:
 | Spare bytes | The vendor firmware keeps its own block marks at spare offset 4 (column 2052) |
 | Bad blocks | Factory-bad blocks read 0x00 in every page; the mark is judged from the data whatever the ECC status says (datasheet) |
 | Vendor bad-block skip | The vendor firmware builds a bad-block list at boot and, for some address ranges, skips bad blocks when it maps an address to a page. Which ranges, and whether that ever moves block 20, is unverified |
-| Vendor bad-block table | Inferred from the vendor's stock NAND driver, unverified on this radio: the table sits in physical block 0 ("LUT0" and a bitmap). Logical block L is physical block L + 1 + the bad blocks at or below it, so logical 0x280000 (block 20) is physical 0x2A0000 (block 21) with no bad block, one block higher for each. The 10 highest good blocks are a reserve pool |
+| Factory block map | Physical block 0 may hold the factory block map ("LUT0" and a bitmap, [spi-nand-lut.md](spi-nand-lut.md)). With it, logical 0x280000 (block 20) is physical 0x2A0000 (block 21) with no bad block, one block higher for each, and the 10 highest good blocks are a reserve pool. Without it, block 0 is blank and the calibration page is at its plain address 0x280000, with 0x2A0000 blank (measured on one radio) |
 
 The write side, from the data sheet:
 
@@ -947,8 +947,9 @@ The write side, from the data sheet:
 | Vendor configuration | The vendor firmware writes feature 0xB0 = 0x14 |
 
 RadioFoundry's driver is `drivers/flash/spi_nand` (generic). It takes the geometry from the board and treats a block whose
-first page's first spare byte isn't 0xFF as bad. The DB25-D reads the calibration copy at its physical address: if a
-skip ever moved it, its header won't say "TUNE" and the program-flash copy is used. With `CONFIG_NAND_STORAGE` the
+first page's first spare byte isn't 0xFF as bad. The DB25-D reads the calibration copy through the factory block map
+when block 0 holds one, and at its plain address when it doesn't. If the page found doesn't say "TUNE", the
+program-flash copy is used. With `CONFIG_NAND_STORAGE` the
 driver also programs and erases: at probe it writes feature 0xB0 = 0x10 (ECC on, HSE off for the internal data move)
 and 0xA0 = 0x38, unlocks only around each operation, and refuses any program or erase outside RadioFoundry's range (6.6). One
 lock serializes every NAND user (calibration read, storage).

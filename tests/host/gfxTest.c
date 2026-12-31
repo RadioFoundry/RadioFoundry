@@ -373,8 +373,8 @@ static void test_indexed(void)
 
 // A frame buffer of the safe area only (hal_display_t fb_safe_area): the same screens as with the whole panel's, to the
 // pixel, on the panel (what flush_indexed and fill_insets sent) and in the RGB565 and the packed captures, and a copy
-// elsewhere that takes only the rows marked for it (the web control's) stays whole; the insets are painted only when
-// the background changes. An odd left inset puts the
+// elsewhere that takes only the rows marked for it (the web control's) stays whole; the insets are black whatever the
+// background, painted with the first frame and after gfx_invalidate. An odd left inset puts the
 // safe area's pixels in the other nibble of the panel's bytes
 #define SA_W	160
 #define SA_H	120
@@ -478,16 +478,18 @@ static void test_safe_area(void)
 		const sa_shot_t *a = &sa_shots[0][k], *b = &sa_shots[1][k];
 		CHECK(memcmp(a->panel, b->panel, sizeof a->panel) == 0);
 		CHECK(memcmp(a->rgb, b->rgb, sizeof a->rgb) == 0);
-		CHECK(memcmp(a->packed, b->packed, sizeof a->packed) == 0);
+		// The same indexes until a clear to a color other than black: then the insets the frame buffer holds take a
+		// black entry, which a safe-area frame buffer's (the board's to paint) don't, and the colors still match
+		if (k < 2)
+			CHECK(memcmp(a->packed, b->packed, sizeof a->packed) == 0);
 		CHECK(a->copy_whole && b->copy_whole);
 	}
-	CHECK(sa_shots[1][0].panel[0][0] == sa_shots[1][0].panel[3][5] && sa_shots[1][2].panel[119][159] == RGB565(0, 64, 128));
-	CHECK(sa_shots[1][2].panel[3 + 114][5 + 150] == RGB565(255, 0, 0) && sa_shots[1][2].panel[117][156] == RGB565(0, 64, 128));
-	// The insets painted with the first frame, then only when the background changed (the panel's corner tells)
-	CHECK(sa_shots[1][0].fills == 1 && sa_shots[1][3].fills == sa_shots[1][2].fills);
-	for (int k = 1; k < SA_STEPS; k++)
-		CHECK(sa_shots[1][k].fills - sa_shots[1][k - 1].fills ==
-		      (sa_shots[1][k].panel[0][0] != sa_shots[1][k - 1].panel[0][0]));
+	CHECK(sa_shots[1][0].panel[0][0] == 0 && sa_shots[1][2].panel[119][159] == 0 && sa_shots[1][2].panel[3][5] == RGB565(0, 64, 128));
+	CHECK(sa_shots[1][2].panel[3 + 114][5 + 150] == RGB565(255, 0, 0) && sa_shots[1][2].panel[117][156] == 0);
+	CHECK(sa_shots[1][2].panel[100][4] == 0 && sa_shots[1][2].panel[100][5] == RGB565(0, 64, 128));
+	// The insets painted with the first frame only, though the background changed
+	for (int k = 0; k < SA_STEPS; k++)
+		CHECK(sa_shots[1][k].fills == 1);
 	CHECK(sa_shots[0][3].fills == 0);
 	// gfx_invalidate (the panel may have lost its memory): the insets again with the next frame, once
 	gfx_invalidate();
