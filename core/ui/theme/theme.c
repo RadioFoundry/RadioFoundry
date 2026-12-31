@@ -188,7 +188,7 @@ void theme_draw(uint8_t screen, const radio_view_t *v, const ui_state_t *s, int 
 	int top = 0;
 	fr[0] = (frame_t){ .a0 = (int16_t)y0, .a1 = (int16_t)y1, .c = 0, .cw = (int16_t)gfx_width(), .left = (uint8_t)n,
 		.kind = K_STACK, .done = 2 };
-	char buf[96], out[64];
+	char buf[THEME_TEXT_MAX], out[64];
 	uint8_t slot[4] = { 0 };	// a split text's alternate, from its head part to its tail
 	theme_ctx_t ctx = { v, s, NULL, 0 };
 

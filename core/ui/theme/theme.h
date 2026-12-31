@@ -50,6 +50,7 @@ void theme_draw(uint8_t screen, const radio_view_t *v, const ui_state_t *s, int 
 // Picks the table for the display (after gfx is set up, and when the language or the text size changes the scale)
 #define THEME_SCALE_WIDE	0x80	// a wide language: its small text 16 px high
 #define THEME_SCALE_BIG	0x40	// the larger text for lists and labels (CONFIG_FONT_BIG)
+#define THEME_TEXT_MAX	104	// a field's text with its forms: a caller's text twice (theme_fields.c sb_caller_parts)
 void theme_select(uint8_t scale);
 // The font a type role takes in the active table (THEME_R_*)
 const font_t *theme_role_font(uint8_t role);
