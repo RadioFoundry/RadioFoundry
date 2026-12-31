@@ -701,7 +701,7 @@ void ui_crit_exit(void) {}
 typedef struct { const char *name; uint32_t hz; uint8_t mode; } sim_ch_t;
 static const sim_ch_t chans[40] = {
 	{ "Base repeater", 146940000, RADIO_MODE_FM }, { "Valley rpt", 147060000, RADIO_MODE_FM },
-	{ "COUNTY DMR", 453625000, RADIO_MODE_DMR }, { "County fire", 154250000, RADIO_MODE_FM },
+	{ "COUNTY DMR", 438750000, RADIO_MODE_DMR }, { "County fire", 154250000, RADIO_MODE_FM },
 	{ "Metro DMR", 444500000, RADIO_MODE_DMR }, { "Hill top", 442100000, RADIO_MODE_DMR },
 	{ "North link", 443450000, RADIO_MODE_DMR }, { "Harbor", 145230000, RADIO_MODE_FM },
 	{ "Airport DMR", 441000000, RADIO_MODE_DMR }, { "Lake rpt", 146820000, RADIO_MODE_FM },
@@ -956,7 +956,7 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 	}
 	out->color_code = 1;
 	if (worst) {
-		// The widest a frequency and a color code print: 453.6375, CC15. A 12.5 kHz channel with four
+		// The widest a frequency and a color code print: 438.7625, CC15. A 12.5 kHz channel with four
 		// decimals and a two-digit color code ran off dual watch's third row on the DM-32UV class (#837)
 		out->rx_hz += 12500;
 		out->tx_hz += 12500;

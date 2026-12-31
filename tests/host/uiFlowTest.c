@@ -977,7 +977,7 @@ static const flow_t flows[] = {
 	{ "E DMR RX only saves without a TX contact", "ok 5 ok down down down down down down", "ok down down down ok up ok long:ok",
 	  "toast=Saved_channel_3 writes=1", 8, true },
 	// A radio with no transmit band ("rxonly") keeps a DMR channel that is RX only, as any radio does in a receive-only
-	// band. Channel 3 is DMR on 453.625, its RX only row is 6
+	// band. Channel 3 is DMR on 438.750, its RX only row is 6
 	{ "E no transmit band: DMR needs RX only", "rxonly ok 5 ok", "long:ok down down down down down down",
 	  "toast=TX_can't_transmit writes=0 focus=RX_only", 7, false },
 	{ "E no transmit band: DMR RX only, saved", "rxonly ok 5 ok down down down down down down", "ok long:ok",
@@ -1770,7 +1770,7 @@ static const flow_t flows[] = {
 	// Share To a station that isn't a contact: the digits typed as an ID, private first (zone-share.md 7)
 	{ "Z share to a typed ID", "ok 4 ctx ctx 5", "9 9 9 9 8 7 6", "shows=Private_ID_9999876 shows=TG_9999876", 7, false },
 	{ "Z the channel goes to the typed ID, via the channel's frequency", "ok 4 ctx ctx 5 9 9 9 9 8 7 6", "ok",
-	  "screen=zone zs_sends=1 toast=Sending_to_9999876_via_453.625", 1, false },
+	  "screen=zone zs_sends=1 toast=Sending_to_9999876_via_438.750", 1, false },
 	{ "Z after a send by name the zone's list isn't filtered", "ok 4 ctx ctx 5 2 2 5 4", "ok",
 	  "screen=zone zs_sends=1 hides=Find:_2254", 1, false },
 	{ "Z a share from an FM channel is refused", "up ok 4 ctx ctx 5", "ok", "zs_sends=0 toast=Go_to_a_DMR", 1, false },
