@@ -14631,6 +14631,54 @@ static void test_t3_no_answer(void)
 	t3_no_answer_case(T3NA_STALLED);
 }
 
+// The system stopped while the radio talks on it, PTT held or just let go: the transmitter goes off and the radio is
+// back in receive, whether the channel it returns to is FM (the DMR stack stops) or DMR (it goes on)
+static void test_t3_stop_sending(void)
+{
+	for (int i = 0; i < 4; i++) {
+		bool held = (i & 1) != 0, fm = (i & 2) != 0;
+
+		dmr_start(true);
+		if (fm) {
+			req(RREQ_VFO, 1);
+			req(RREQ_MODE, RADIO_MODE_FM);
+			run(100);
+			CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM);
+		}
+		sim.repeater = true;
+		t3_stage_start();
+		req(RREQ_PTT, 1);
+		t3_site_run(600);
+		t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+		g.u.grant.lpcn = 1;
+		g.u.grant.slot = 2;
+		g.u.grant.dst = T3_TG;
+		g.u.grant.src = T3_OWN;
+		t3_csbk_rx(&g, 1);
+		run(1000);
+		CHECK(sm.view.state == RS_TX && hw.keyed);
+		if (!held) {
+			req(RREQ_PTT, 0);
+			CHECK(sm.view.state == RS_TX && hw.keyed);	// the last superframe
+		}
+		req(RREQ_T3, RADIO_T3_STOP);
+		run(50);
+		CHECK(!hw.keyed && sm.view.state == RS_IDLE && dmr_call_view()->phase == DMR_CALL_PHASE_IDLE);
+		CHECK(sm.view.ch.mode == (fm ? RADIO_MODE_FM : RADIO_MODE_DMR) && sm.view.dmr.active == !fm);
+		run(1000);
+		CHECK(!hw.keyed && sm.view.state == RS_IDLE);	// PTT still held doesn't key the channel it is on now
+		req(RREQ_PTT, 0);
+		run(100);
+		req(RREQ_PTT, 1);
+		run(200);
+		CHECK(sm.view.state == RS_TX && hw.keyed);	// the next press does
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(!hw.keyed && sm.view.state == RS_IDLE);
+		sim.repeater = false;
+	}
+}
+
 // Voice bursts the radio sent on TS2 (the payload slot of a one-carrier site)
 static unsigned ts2_voice(void)
 {
@@ -19720,6 +19768,7 @@ int main(void)
 	test_t3_end_while_talking();
 	test_t3_end_over_busy();
 	test_t3_no_answer();
+	test_t3_stop_sending();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
 	test_t3_incoming_foacsu();

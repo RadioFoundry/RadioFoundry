@@ -2729,8 +2729,15 @@ static void dmr_end_keep(radio_sm_t *sm, bool keep)
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
 	sm->view.dmr.state = RDMR_IDLE;
+	sm->view.dmr.tx_released = false;
 	sm->view.dmr.reply_active = false;
 	sm->view.dmr.alias[0] = '\0';
+	if (sm->view.state == RS_TX && !sm->hotspot) {
+		sm->view.state = RS_IDLE;	// the transmission went with the stack: no dmr_follow comes to end it
+		sm->tx_no_ptt = false;
+		sm->view.tot_warning = false;
+		changed(sm);
+	}
 }
 
 static void dmr_end(radio_sm_t *sm)
@@ -4912,6 +4919,9 @@ static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
 		ptt_release(sm, false, now_ms);
 	}
 	t3_off(sm);
+	if (sm->dmr_keyed) {
+		dmr_end(sm);	// still on the air: ended on the system's channel, never carried over to the next one
+	}
 	// Back to the channel or the VFO the user had
 	channel_t ch;
 	if (sm->view.vfo) {
