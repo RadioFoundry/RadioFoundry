@@ -1512,9 +1512,6 @@ void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call)
 #endif
 
 #if CONFIG_HOTSPOT
-// The space between the lines of a screen drawn line by line: more where the display has the room
-static int call_lead(void) { return gfx_height() >= 240 ? 2 : gfx_height() >= 176 ? 1 : 0; }
-
 // One text line, if it still fits above the hint row; returns the next y
 static int call_line(const font_t *f, int y, const char *text, color_t c)
 {
@@ -1523,7 +1520,7 @@ static int call_line(const font_t *f, int y, const char *text, color_t c)
 		return y;
 	gfx_text_fit(f, text, gfx_width(), fit, sizeof fit);
 	gfx_text(f, 0, y, fit, c);
-	return y + f->h + call_lead();
+	return y + f->h;
 }
 #endif
 
