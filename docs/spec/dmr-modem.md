@@ -430,20 +430,21 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   code, PI 1 and LCSS 00. A burst heard between our own can have many bit errors, on some radios in most bursts of an
   over: with more than 2 in the EMB (up to 4, when it isn't as near to a rival EMB, another color code's RC or a voice
   burst of ours, nor decodes as any) or 3 in the RC (up to 6, where the nearest command is still the only one) the RC is
-  reported with `DMR_RC_WEAK`. Two EMBs differ in at least 6 bits and two commands in 12, so another burst's field is
-  seldom taken for one, and random bits pass as a cease about once in 65,000. A receiver whose symbol timing slides
-  while the radio sends has more errors still. Where the chip gives the field's demodulated symbols (the HR_C7000), they
-  are compared with a cease command's and request's (`dmrFecCeaseFromSymbols`: received from 3/4 of a symbol early to 6
-  symbols late, timed by the RC symbols; at that timing no rival EMB may fit as well), and a cease found that way is
-  reported with `DMR_RC_WEAK` too. The stack obeys a weak cease only when a second is heard within
-  `DMR_CALL_RC_CONFIRM_MS`, as for burst F. Only an area that changed since its last read is decoded, and none the chip
-  reported itself in that listen slot, so one burst counts once, and a read sends one RC at most, a whole one before a
-  weak one. The chip acts on a slot set-up in the slot after, so a read sees the slot listened to before our last one.
-  Until that slot comes after our first burst, a read only takes the checksums: when the user keys again in the
-  channel's hang time, the cease that ended the last transmission is still there, or is heard again before our first
-  burst, and decoded it would end the new one. On the HR_C7000 the first area's soft values have their own checksum: its
-  symbols are searched only when they changed, and only after both areas' bits gave no RC, so a whole RC isn't reported
-  weak. `rct` in the modem diagnostics: RCs found / areas changed.
+  reported with `DMR_RC_WEAK`, never with both: past those, any EMB 3 bits off could carry an LC fragment 6 bits off a
+  command. Two EMBs differ in at least 6 bits and two commands in 12, so another burst's field is seldom taken for one,
+  and random bits pass as a cease about once in 65,000. A receiver whose symbol timing slides while the radio sends has
+  more errors still. Where the chip gives the field's demodulated symbols (the HR_C7000), they are compared with a cease
+  command's and request's (`dmrFecCeaseFromSymbols`: received from 3/4 of a symbol early to 6 symbols late, timed by the
+  RC symbols; at that timing no rival EMB may fit as well), and a cease found that way is reported with `DMR_RC_WEAK`
+  too. The stack obeys a weak cease only when a second is heard within `DMR_CALL_RC_CONFIRM_MS`, as for burst F. Only an
+  area that changed since its last read is decoded, and none the chip reported itself in that listen slot, so one burst
+  counts once, and a read sends one RC at most, a whole one before a weak one. The chip acts on a slot set-up in the
+  slot after, so a read sees the slot listened to before our last one. Until that slot comes after our first burst, a
+  read only takes the checksums: when the user keys again in the channel's hang time, the cease that ended the last
+  transmission is still there, or is heard again before our first burst, and decoded it would end the new one. On the
+  HR_C7000 the first area's soft values have their own checksum: its symbols are searched only when they changed, and
+  only after both areas' bits gave no RC, so a whole RC isn't reported weak. `rct` in the modem diagnostics: RCs found /
+  areas changed.
 
 - Repeater call hang time: the repeater keeps the outbound up after a call; an MS that keys in it does not need BS
   activation and should reply on the same slot (and talkgroup, if group hang applies).

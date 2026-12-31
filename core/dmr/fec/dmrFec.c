@@ -612,9 +612,10 @@ uint16_t dmrFecPrivacyFieldInfo(uint32_t field)
 }
 
 // 16 codewords at least 12 bits apart: the nearest within 3, so noise is seldom taken for a command. A field whose EMB
-// says RC too is taken with more errors, marked weak: up to 6, where a field isn't yet nearer to another command. Its
-// EMB may have 4, unless it decodes as another one (6 apart at least) or is as near to a rival (rcRival): another
-// call's voice burst, whose LC fragment can be near a command superframe after superframe, or another site's RC
+// says RC too is taken with more errors, marked weak: up to 6, where a field isn't yet nearer to another command. Or
+// its EMB may have 4 with a whole RC, unless it decodes as another one (6 apart at least) or is as near to a rival
+// (rcRival): another call's voice burst, whose LC fragment can be near a command superframe after superframe, or
+// another site's RC
 #define RC_ERRORS		3
 #define RC_EMB_ERRORS		2
 #define RC_WEAK_ERRORS		6
@@ -687,7 +688,9 @@ int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command,
 	uint8_t cc, lcss;
 	bool pi;
 
+	// Weak in the EMB or in the RC, not both: past those, any EMB 3 bits off could carry a fragment 6 off a command
 	if (embErrors > RC_WEAK_EMB_ERRORS || rcErrors > RC_WEAK_ERRORS ||
+	    (embErrors > RC_EMB_ERRORS && rcErrors > RC_ERRORS) ||
 	    (embErrors > RC_EMB_ERRORS && dmrFecEmbDecode(emb, &cc, &pi, &lcss) >= 0))
 	{
 		return -1;

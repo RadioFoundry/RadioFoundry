@@ -307,9 +307,9 @@ static uint32_t randomErrors(int n, int bits)
 	return e;
 }
 
-// Random bit errors in an RC field: up to 2 in the EMB and 3 in the RC are corrected, up to 4 and 6 taken as weak with
-// the command always right, more never taken for it. A field with another EMB never passes, nor one as near to another
-// EMB of our color code; a random one seldom
+// Random bit errors in an RC field: up to 2 in the EMB and 3 in the RC are corrected, up to 4 or 6 taken as weak (not
+// both) with the command always right, more never taken for it. A field with another EMB never passes, nor one as near
+// to another EMB of our color code; a random one seldom
 static void testRcFieldWeak(void)
 {
 	uint8_t field[6], got;
@@ -332,7 +332,7 @@ static void testRcFieldWeak(void)
 		}
 		int r = dmrFecRcFromField(field, cc, &got, &weak);
 
-		if (ne > 4 || nr > 6)
+		if (ne > 4 || nr > 6 || (ne > 2 && nr > 3))
 		{
 			bad += r >= 0 && got == c;
 		}
@@ -398,6 +398,25 @@ static void testRcFieldWeak(void)
 		}
 	}
 	CHECK(bad == 0, "RC field as near to a rival EMB: %d taken", bad);
+
+	// 3 or 4 errors in the EMB and 4 to 6 in the RC (any EMB 3 off, a fragment 6 off): never taken
+	for (uint32_t e = 0; e < 0x10000u; e++)
+	{
+		if (popcount(e) < 3 || popcount(e) > 4)
+		{
+			continue;
+		}
+		dmrFecRcField(2, DMR_RC_CEASE, field);
+		field[0] ^= (uint8_t)(e >> 8);
+		field[5] ^= (uint8_t)e;
+		uint32_t er = randomErrors(4 + (int)(e % 3), 32);
+		for (int k = 0; k < 4; k++)
+		{
+			field[1 + k] ^= (uint8_t)(er >> (24 - 8 * k));
+		}
+		bad += dmrFecRcFromField(field, 2, &got, &weak) >= 0;
+	}
+	CHECK(bad == 0, "RC field weak in both: %d taken", bad);
 
 	// Random fields: a cease command or request in about 1 of 65,000
 	for (int i = 0; i < 1000000; i++)
