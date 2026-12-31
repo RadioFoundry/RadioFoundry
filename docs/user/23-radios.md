@@ -283,6 +283,9 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   `CONFIG_M17_STATIC_CODEC`; otherwise M17 voice never plays ([Memory for voice](24-m17.md#memory-for-voice)).
 - No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
   radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
+- No TFTP on the [USB network](15-usb-network.md) in the default image: `CONFIG_TFTP` is off. The Codeplug Editor
+  still reads and writes the codeplug and the DMR ID database. To have it, build with `CONFIG_TFTP=y` and make room as
+  for SNMP above.
 
 ### Verified on the DM-1701
 

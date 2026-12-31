@@ -240,7 +240,8 @@ Which radios can transmit FM this way is in the [Radio reference](23-radios.md);
 
 ## Programming over the network
 
-The radio runs a TFTP server at its address. Any TFTP client works:
+The radio runs a TFTP server at its address, unless its default image leaves TFTP out ([Radio
+reference](23-radios.md)). Any TFTP client works:
 
 ```
 curl tftp://rfoundry-9991234.local/codeplug.bin -o backup.bin       # read the codeplug
