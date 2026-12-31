@@ -17,6 +17,9 @@ CONFIG_HOTSPOT_SPLIT ?= n
 # Tier III telephone calls through a site's telephone gateway (about 3 KB) are off by default too: the app region has no
 # room left for them beside the rest. Trunking itself stays
 CONFIG_DMR_TRUNK_GW ?= n
+# The TFTP server (codeplug and DMR ID database over the USB network link, about 10 KB) is off by default too, for the
+# theme drawn Home: the codeplug and the database still go in over USB serial
+CONFIG_TFTP ?= n
 MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,

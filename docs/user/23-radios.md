@@ -453,17 +453,17 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible.
 
-### MD-UV380 SNMP, split duplex and rig control
+### MD-UV380 SNMP, TFTP, split duplex and rig control
 
-The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
-control over the network (rigctld): the app region has no room for them beside YSF, P25 trunking and the single
-frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one of them,
+The default image leaves out SNMP, TFTP programming over the USB network, the split duplex repeater (two radios
+working as one duplex repeater) and rig control over the network (rigctld): the app region has no room for them beside
+YSF, P25 trunking and the single frequency repeater. The codeplug and the DMR ID database still go in over USB. Web control, the front panel page in a browser, stays in the default image. To have one of them,
 build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the web flasher
 ([Installing](02-installing.md)):
 
 ```
 make BOARD=mduv380 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
-make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
+make BOARD=mduv380 CONFIG_SNMP=y CONFIG_TFTP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
 ```
 
 Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
@@ -474,7 +474,7 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - GPS only on the G models. The radio powers the module for 5 s at start-up and hides the GPS features if it hears
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
-- No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- No SNMP, TFTP programming, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, TFTP, split duplex and rig control](#md-uv380-snmp-tftp-split-duplex-and-rig-control)).
 - No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
   radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
