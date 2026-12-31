@@ -559,6 +559,12 @@ If none of the six registration requests gets an answer, or if the registration 
 resumes searching for a control channel and registers again as soon as it finds one. After a second such attempt in a
 row it waits 30 s before the next, or less if you press **PTT**.
 
+Some sites switch their control channel off while nobody uses them. When it goes quiet, Home shows **Searching**, but
+the radio keeps listening there and stays registered, so calls to you still reach you once the site wakes. **PTT**
+wakes the site first, which adds about a second before the call request. If the site doesn't answer, **PTT** is refused
+("No control channel") and the radio searches as usual, going to the fallback channel after its hold time. With
+transmit inhibited the radio never wakes the site.
+
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The
 number is the one the control channel sends. A site tool or scanner that counts each timeslot as a channel shows

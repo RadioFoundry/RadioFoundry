@@ -74,6 +74,11 @@ Pass criteria:
   sending (call.rc_ceased +1, call.rc_good >= 2: a cease is acted on only when heard twice) though PTT is still held,
   and it doesn't key again while PTT stays held (CEASE_HOLD_S). After the release it is back on the control channel
   within CALL_S (the site may give the channel to the radio that interrupted first).
+- test_t3_hibernate (radio_tx; needs the bench site, started again for it with services.hibernate_s HIB_S):
+  registered, within HIB_HUNT_S the site's control channel sleeps and the radio hunts from it (t3.hib 1, t3.state
+  hunt). For HIB_IDLE_S more it sends nothing (t3.sent, t3.wakes unchanged), stays registered and doesn't go to a
+  fallback channel (t3.fallback 0). A group call as test_t3_group_call then wakes the site first (t3.wakes +1,
+  t3.wake_fails unchanged), is granted within GRANT_S + 5 and ends back on the control channel.
 - test_t3_follow_all (receive only): listen only with --t3-tg the one talkgroup listened to, digital monitor turned on
   with the monitor key (dmr.hear_all_latch 1): within FOLLOW_ALL_S the radio follows a group call to another
   talkgroup (t3.state follow, t3.call_group 1, t3.call_dst not --t3-tg). A site with no such call meanwhile skips.
@@ -169,6 +174,10 @@ CEASE_HOLD_S = 1.5  # PTT held on after the cease: no new over
 FOLLOW_ALL_S = 180.0  # a busy site's next call on another talkgroup
 BENCH_CALL_MS = 6000  # the bench site's simulated radio's call (test_t3_follow_speech): 100 voice frames
 FOLLOW_TG = 9         # the talkgroup the bench site's simulated radio calls for test_t3_follow_all: not --t3-tg
+HIB_S = 20          # the bench site's T_BS_Inactive for test_t3_hibernate (services.hibernate_s): long enough for
+                    # the radio to learn the payload carriers from Chan_Freq (every 10 s) before the site sleeps
+HIB_HUNT_S = 45.0   # what is left of HIB_S idle, the site's Gen_Site_Params with the flag, T_Nosig (10 s)
+HIB_IDLE_S = 5.0    # hunting from the sleeping control channel: nothing sent, no fallback
 MODELS = ("tiny", "small", "large", "huge")
 CP_SYS = 7          # the codeplug system slot the cp tests write (the last: the user's come first)
 CP_CHAN = 0xF0      # the system entry they write (CPKV_SYS_CHAN + it)
@@ -226,18 +235,39 @@ def t3_bench(pytestconfig, request):
     bench = request.getfixturevalue("sdr_bench")
     if not bench.allow_rf:
         skip("opt_in", "the bench board's Tier III site transmits: needs --allow-rf")
+    bench_site_start(pytestconfig, bench)
+    try:    # a failed start stops the site itself
+        yield bench
+    finally:
+        bench.site_stop()
+
+
+def bench_site_start(pytestconfig, bench, **services):
+    """The bench board's site for the run, with these settings added to its services"""
+    cars = hil_config.t3_bench_site(pytestconfig)
     model, net, site_no = (int(x, 0) for x in str(pytestconfig.getoption("--t3-system")).split(","))
     tier3 = {"system": {"model": MODELS[model & 3], "net": net, "site": site_no, "par": "ab"},
-             "services": {"transmit_interrupt": True}, "timers": {"hang_s": 3}}
+             "services": {"transmit_interrupt": True, **services}, "timers": {"hang_s": 3}}
     if len(cars) == 1:
         tier3["services"].update(composite_tscc=True, composite_late_entry=True)
     ambe = speech_file(pytestconfig, "--ambe", 9)
     bench.site_start("t3", cars, pytestconfig.getoption("--t3-cc"), tier3, air_ms=2,
                      air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG, ambe=ambe)
-    try:    # a failed start stops the site itself
-        yield bench
+
+
+@pytest.fixture
+def hib_site(pytestconfig, t3_bench):
+    """The bench board's site started again with a hibernating control channel (services.hibernate_s HIB_S), and as
+    before after the test"""
+    if t3_bench is None:
+        skip("opt_in", "needs the bench board's site (--t3-bench-site): the rig's own may never hibernate")
+    t3_bench.site_stop()
+    try:
+        bench_site_start(pytestconfig, t3_bench, hibernate_s=HIB_S)
+        yield t3_bench
     finally:
-        bench.site_stop()
+        t3_bench.site_stop()
+        bench_site_start(pytestconfig, t3_bench)
 
 
 def site_cmd(pytestconfig, t3_bench, name, what, line):
@@ -374,6 +404,36 @@ def call(radio, s, dst, group, grant_s):
         print("t3 view:", t3(radio))
         raise
     return time.monotonic() - released
+
+
+@pytest.mark.feature("dmr_trunk_tx")
+@pytest.mark.radio_tx
+def test_t3_hibernate(trunk_tx, pytestconfig, hib_site):
+    s = site(pytestconfig)
+    register(trunk_tx, s)
+    secs = (SECTION, "t3_roam")
+    try:
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.hib") == "1" and x.get("t3.state") == "hunt", HIB_HUNT_S,
+                    "hunting from the sleeping control channel")
+        sent0, wakes0, fails0 = num(v, "t3.sent"), num(v, "t3.wakes"), num(v, "t3.wake_fails")
+        time.sleep(HIB_IDLE_S)
+        v = trunk_tx.link.view(list(secs))
+        assert v.get("t3.hib") == "1" and v.get("t3.fallback") == "0", \
+            f"lost the sleeping site: hib {v.get('t3.hib')}, fallback {v.get('t3.fallback')}"
+        assert num(v, "t3.sent") == sent0 and num(v, "t3.wakes") == wakes0, "sent while idle"
+        assert v.get("t3.reg") == "ok", f"registration dropped while it sleeps: {v.get('t3.reg')}"
+    except AssertionError:
+        print("t3 view:", trunk_tx.link.view(list(secs)))
+        raise
+    try:
+        took = call(trunk_tx, s, s["tg"], True, GRANT_S + 5)
+    except AssertionError:
+        print("t3 view:", trunk_tx.link.view(list(secs)))
+        raise
+    v = trunk_tx.link.view(list(secs))
+    assert num(v, "t3.wakes") == wakes0 + 1 and num(v, "t3.wake_fails") == fails0, \
+        f"wakes {v.get('t3.wakes')} (from {wakes0}), failed {v.get('t3.wake_fails')}"
+    print(f"woke the site and called; back on the control channel {took:.1f} s after the release")
 
 
 @pytest.mark.feature("dmr_trunk")

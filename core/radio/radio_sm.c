@@ -3246,6 +3246,23 @@ static void sig_air_dmr(radio_sm_t *sm, sig_event_t ev)
 #endif
 }
 
+// The transmitter keyed for a DMR transmission the stack makes (an over, a burst list, a wake-up) on the channel:
+// through a repeater a board keyed deaf receives until the first burst (dmr_call_key_listening). False: refused
+static bool dmr_key(radio_sm_t *sm)
+{
+	if (!sm->dmr_keyed) {
+		static const subtone_t none = { TONE_NONE, 0 };
+		const channel_t *ch = &sm->view.ch;
+		dmr_call_key_listening();
+		if (!key_tx(sm, ch->tx_hz, mode_bw(ch->mode, ch->bw), sm->view.power, &none)) {
+			dmr_call_key_refused();
+			return false;
+		}
+		sm->dmr_keyed = true;
+	}
+	return true;
+}
+
 static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	const channel_t *ch = &sm->view.ch;
@@ -3265,15 +3282,9 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		deny(sm, TXDENY_MODEM_FAULT);	// before keying: a board whose transmitter needs the chip refuses too
 		return;
 	}
-	if (!sm->dmr_keyed) {
-		static const subtone_t none = { TONE_NONE, 0 };
-		dmr_call_key_listening();
-		if (!key_tx(sm, ch->tx_hz, mode_bw(ch->mode, ch->bw), sm->view.power, &none)) {
-			dmr_call_key_refused();
-			deny(sm, board_refusal(ch->tx_hz, sm->view.power));
-			return;
-		}
-		sm->dmr_keyed = true;
+	if (!dmr_key(sm)) {
+		deny(sm, board_refusal(ch->tx_hz, sm->view.power));
+		return;
 	}
 	one_shot_start(sm);
 	sm->view.state = RS_TX;
@@ -3410,8 +3421,8 @@ static uint8_t data_deny(const radio_sm_t *sm)
 #endif
 #if CONFIG_DMR_TRUNK_TX
 	// A trunked system: data asks for a channel on the TSCC, or goes on the packet data call the radio is in. Never
-	// while hunting or in a voice call
-	if (sm->t3_on && !(t3m.state == T3_CAMPED || (t3m.state == T3_FOLLOW && t3m.call.data))) {
+	// while hunting (but from a hibernating TSCC, which the request wakes) or in a voice call
+	if (sm->t3_on && !(t3_ms_on_site(&t3m) || (t3m.state == T3_FOLLOW && t3m.call.data))) {
 		// In a voice call the channel is busy; TXDENY_TRUNK's text is the last refused PTT's (t3.why)
 		return t3m.state == T3_FOLLOW ? TXDENY_BUSY : TXDENY_TRUNK;
 	}
@@ -3426,15 +3437,8 @@ static bool data_can_send(const radio_sm_t *sm)
 
 static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 {
-	if (!sm->dmr_keyed) {
-		static const subtone_t none = { TONE_NONE, 0 };
-		const channel_t *ch = &sm->view.ch;
-		dmr_call_key_listening();
-		if (!key_tx(sm, ch->tx_hz, mode_bw(ch->mode, ch->bw), sm->view.power, &none)) {
-			dmr_call_key_refused();
-			return false;
-		}
-		sm->dmr_keyed = true;
+	if (!dmr_key(sm)) {
+		return false;
 	}
 	data_tx.list = bursts;
 	data_tx.count = count;
@@ -3469,7 +3473,7 @@ static bool data_t3_start(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 		uint32_t id;
 		bool priv;
 		dmr_emergency_target(&id, &priv);
-		if (id == 0 || t3m.state != T3_CAMPED || t3m.ax.state != T3_AX_IDLE) {
+		if (id == 0 || !t3_ms_on_site(&t3m) || t3m.ax.state != T3_AX_IDLE) {
 			return false;
 		}
 		data_tx.list = NULL;
@@ -3487,7 +3491,7 @@ static bool data_t3_start(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 	if (strcmp(dmrDataServiceTxStartingName(), "signal") == 0 && count >= 1 && bursts[0].length >= 10 &&
 	    (bursts[0].payload[0] & 0x3Fu) == DMR_CSBKO_RADIO_CHECK) {
 		uint32_t id = dmrDataRadioCheckDst(bursts[0].payload);
-		if (id == 0 || t3m.state != T3_CAMPED || t3m.ax.state != T3_AX_IDLE) {
+		if (id == 0 || !t3_ms_on_site(&t3m) || t3m.ax.state != T3_AX_IDLE) {
 			return false;
 		}
 		data_tx.list = NULL;
@@ -3516,7 +3520,7 @@ static bool data_t3_start(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 		}
 		return false;
 	}
-	if (t3m.state != T3_CAMPED || t3m.ax.state != T3_AX_IDLE) {
+	if (!t3_ms_on_site(&t3m) || t3m.ax.state != T3_AX_IDLE) {
 		return false;
 	}
 	// Off-net IP on a system with an IP gateway: the IP gateway's ID is the destination (data_tick routes it there),
@@ -3551,7 +3555,7 @@ static bool data_t3_sms(uint32_t dst, bool group, const char *text, uint32_t now
 	uint8_t utf16[T3_UDT_MAX];
 	bool whole;
 	size_t len = dmrDataTextToUtf16(text, utf16, sizeof utf16 / 2u, false, &whole);
-	if (!sm->t3_on || sm->ptt || t3m.state != T3_CAMPED || !whole) {
+	if (!sm->t3_on || sm->ptt || !t3_ms_on_site(&t3m) || !whole) {
 		return false;
 	}
 	if (!t3_ms_sdata(&t3m, now_ms, dst, group, T3_UDTF_UTF16, utf16, (uint8_t)(2 * len))) {
@@ -3815,7 +3819,7 @@ static void emergency_tick(radio_sm_t *sm, uint32_t now_ms)
 		bool group;
 		c.talk_id = t3_base_talk_id(&group);
 		c.talk_private = !group;
-		c.can_transmit = t3m.state == T3_CAMPED || t3_ms_can_talk(&t3m);	// the hot mic lasts into the granted call
+		c.can_transmit = t3_ms_on_site(&t3m) || t3_ms_can_talk(&t3m);	// the hot mic lasts into the granted call
 	}
 #endif
 	dmr_emergency_tick(now_ms, &c);
@@ -4181,6 +4185,38 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 	radio_t3v.last_tx_ms = now_ms != 0 ? now_ms : 1;
 }
 
+static void t3_wake_done(uint8_t err, void *ctx)
+{
+	radio_sm_t *sm = ctx;
+	sm->t3_sending = false;
+	// To the engine at the next step (t3_ms_woke): sent; no outbound after the stack's wake-up; the modem refused it
+	sm->t3_sent_report = (uint8_t)(3u + (err == DMR_TX_OK ? T3_WAKE_UP :
+					     err == DMR_TX_ERR_NO_REPEATER ? T3_WAKE_NO_ANSWER : T3_WAKE_REFUSED));
+}
+
+// T3_ACT_WAKE: the hibernating TSCC woken by the engine's BS_Dwn_Act, after listen before talk. With the outbound
+// quiet the stack wakes it first as it wakes a repeater (its own BS_Dwn_Act tries and listens, dmr_call). Not while the
+// radio may not transmit (tx_check: as PTT)
+static void t3_wake(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
+{
+	t3_wake_t r = T3_WAKE_REFUSED;
+	if (!sm->t3_tune_held && !t3_ptt_talking(sm) && tx_check(sm) == TXDENY_NONE) {
+		dmr_data_source_t src = { .next = t3_send_next, .done = t3_wake_done, .ctx = sm, .count = 1, .tag = "t3wake" };
+		memcpy(sm->t3_send_burst[0], a->burst, T3_CSBK_BYTES);
+		sm->t3_send_udt = false;
+		sm->t3_send_n = 1;
+		sm->t3_send_left = 1;
+		if (!dmr_call_channel_clear(now_ms) || dmr_call_data_busy()) {
+			r = T3_WAKE_BUSY;
+		} else if (dmr_key(sm) && dmr_call_data_tx(&src)) {
+			sm->t3_sending = true;
+			return;
+		}
+		sm->t3_send_left = 0;
+	}
+	t3_ms_woke(&t3m, now_ms, r);
+}
+
 // The RX tap: control bursts to the engine, activity on the followed slot. Voice and the rest go on to the stack
 static bool t3_tap(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 {
@@ -4476,6 +4512,10 @@ static void t3_publish(radio_sm_t *sm)
 	v->weak_leaves = m->st.weak_leaves;
 	v->weak_hold_ms = m->weak_hold_ms;
 	v->adj_refused = m->st.adj_refused;
+	v->wakes = m->st.wakes;
+	v->wake_fails = m->st.wake_fails;
+	v->hib = m->hib;
+	v->wake = m->wake;
 	v->level_dbm = m->level_dbm;
 	v->leave_dbm = t3s.cfg.leave_dbm;
 	v->reg_area = m->reg_area;
@@ -5231,21 +5271,22 @@ static void t3_ptt_request_to(radio_sm_t *sm, uint32_t now_ms, uint32_t dst, boo
 #if CONFIG_DMR_EMERGENCY
 	emergency = dmr_emergency_in_progress();
 #endif
-	if (t3m.state == T3_CAMPED && dst != 0 && t3_ms_request(&t3m, now_ms, dst, group, emergency)) {
+	bool here = t3_ms_on_site(&t3m);	// a hibernating TSCC the request wakes too
+	if (here && dst != 0 && t3_ms_request(&t3m, now_ms, dst, group, emergency)) {
 		sm->t3_ask_kept = t3_kept(sm);
 		sm->t3_ptt_wait = true;
 		sm->ptt = true;
 		changed(sm);
 		return;
 	}
-	if (t3m.state == T3_CAMPED && t3_ms_register_now(&t3m, now_ms)) {
+	if (here && t3_ms_register_now(&t3m, now_ms)) {
 		changed(sm);	// not registered: the press registers at once, whatever the wait after a failed attempt
 	}
 	// Only a result this refusal set: an earlier request's (granted, unmapped, lost) says nothing of this PTT.
 	// Following a call the radio may not talk on (a broadcast, P_PROTECT): the system's rule
-	uint8_t res = t3m.state != T3_CAMPED ? T3_RES_NOT_ALLOWED
+	uint8_t res = !here ? T3_RES_NOT_ALLOWED
 					      : t3m.ax.state == T3_AX_IDLE ? t3m.ax.result : T3_RES_PENDING;
-	t3_refuse(sm, dst == 0 && t3m.state == T3_CAMPED ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res, false), held);
+	t3_refuse(sm, dst == 0 && here ? RADIO_TRUNK_WHY_OFF : t3_why_now(now_ms, res, false), held);
 }
 
 static void t3_ptt_request(radio_sm_t *sm, uint32_t now_ms)
@@ -5493,10 +5534,12 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_now = now_ms;
 	// The stack's report on our last burst list, after the frames before it were counted: a random access burst's
 	// answer window runs from here
-	if (sm->t3_sent_report != 0) {
+	if (sm->t3_sent_report >= 3u) {
+		t3_ms_woke(&t3m, now_ms, (t3_wake_t)(sm->t3_sent_report - 3u));
+	} else if (sm->t3_sent_report != 0) {
 		t3_ms_sent(&t3m, now_ms, sm->t3_sent_report == 1u);
-		sm->t3_sent_report = 0;
 	}
+	sm->t3_sent_report = 0;
 	// The CACH short LC (C_SYS_Parms): the system's identity check and the Common_Slot_Counter power save counts by
 	uint32_t slc, slc_bad;
 	uint32_t slc_n = dmr_call_short_lc(&slc, &slc_bad);
@@ -5544,6 +5587,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			t3_tune(sm, &a, now_ms);
 		} else if (a.type == T3_ACT_SEND) {
 			t3_send(sm, &a, now_ms);
+		} else if (a.type == T3_ACT_WAKE) {
+			t3_wake(sm, &a, now_ms);
 		}
 	}
 	t3_rx_sleep(sm, t3_ms_asleep(&t3m) && board.radio->rx_sleep_dmr && board.radio->rx_sleep != NULL &&
@@ -5555,8 +5600,8 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	t3_emergency_tick(now_ms);
 #endif
 	// Fallback (12.5): hunting with no TSCC for the hold time goes to it; a probe from it that finds the TSCC stays
-	if (t3m.state != T3_HUNT) {
-		sm->t3_hunt_ms = 0;
+	if (t3m.state != T3_HUNT || t3m.hib) {
+		sm->t3_hunt_ms = 0;	// a hibernating TSCC isn't lost: no fallback for it
 	} else if (sm->t3_hunt_ms == 0) {
 		sm->t3_hunt_ms = now_ms | 1u;
 	}

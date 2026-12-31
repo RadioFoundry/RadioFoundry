@@ -363,9 +363,11 @@ static void t3_roam(const radio_t3_view_t *x, void *ctx)
 	dl_text(t, "t3.\1votes=%u\nvote_moves=%u\nweak_leaves=%u\nweak_hold_ms=%u\nadj_refused=%u\nadjacent=%u\nadj_old=%u\nctrl_from=%u\n",
 		(unsigned)x->votes, (unsigned)x->vote_moves, (unsigned)x->weak_leaves, (unsigned)x->weak_hold_ms,
 		(unsigned)x->adj_refused, x->nadj, x->nadj_old, x->ctrl_from);
-	// The codeplug system the channel belongs to (n+1, 0: none) and its fallback (12.5): 1 on the channel, 2 looking
-	dl_text(t, "t3.\1sys=%u\nunavail=%u\nfallback=%u\nfallbacks=%u\nbacks=%u\n", x->sys, x->unavail,
-		x->fallback, (unsigned)x->fallbacks, (unsigned)x->backs);
+	// The codeplug system the channel belongs to (n+1, 0: none) and its fallback (12.5): 1 on the channel, 2 looking.
+	// A hibernating TSCC (dmr-trunking.md 7.19): it said so; waking it now; wakes set out on, and failed
+	dl_text(t, "t3.\1sys=%u\nunavail=%u\nfallback=%u\nfallbacks=%u\nbacks=%u\nhib=%u\nwake=%u\nwakes=%u\n"
+		"wake_fails=%u\n", x->sys, x->unavail, x->fallback, (unsigned)x->fallbacks, (unsigned)x->backs, x->hib,
+		x->wake, x->wakes, x->wake_fails);
 	// Searching and hearing only another system: its C_SYScode (0: none), the FID of one of another kind (0: none); the
 	// last refused PTT's RADIO_TRUNK_WHY_*.
 	// Accept invalid CRC: PDUs taken with a failed CRC, and 1 while the last one taken failed (listen-only)

@@ -905,6 +905,31 @@ doubling over. A move to another TSCC (a vote or C_MOVE) or a new search (the TS
 hold, a radio camped at the edge of its only system's coverage would hunt every 5 s and miss its grants and pages while
 away. The level average reaches a steady level to the dB, so a steady level 1 dB below the threshold counts as below.
 
+### 7.19 A hibernating TSCC (5.3.3, 6.1.1.2, 7.2.40)
+
+An asynchronous site stops transmitting its TSCC when nothing is going on. Gen_Site_Params says so with its
+Hibernating_Flag; the engine keeps the flag (`t3.hib`) until a Gen_Site_Params says otherwise or another TSCC is
+confirmed. The standard gives a radio no way to tell a sleeping TSCC from one out of range, so the engine:
+
+- **Hunts as for any TSCC lost.** T_Nosig without a PDU starts the hunt (6.3.3.1 c), and nothing is sent while hunting
+  (6.3.2.1). The registration stays (the site keeps its record, 6.4.2). The radio listens on that TSCC, where a page or
+  a grant is heard when the site wakes itself, and every `T3_HIB_PARK_MS` (30 s) makes one pass over the other
+  control channels. No fallback channel (12.5) while it does.
+- **Wakes it for an access.** A call, data, a status or a registration due, asked while the TSCC is quiet (hunting from
+  it, or camped with nothing heard for `T3_HIB_QUIET_MS`, 360 ms), first wakes it: the radio sends BS_Dwn_Act on the
+  TSCC's slot after listen before talk (busy: again in 120 ms), back on that TSCC first when on a pass. It sends it
+  with the outbound keyed too: a site may keep the TSCC's carrier on for its other channels while the TSCC sleeps.
+  With the outbound quiet, the stack first wakes it as it wakes a conventional repeater (`dmr_call`'s wake-up,
+  `DMR_CALL_WAKEUP_ATTEMPTS` tries with a 360 ms listen each). Then the radio waits up to `T3_HIB_ALOHA_MS` (1 s) for
+  its Aloha, and the access goes as usual (6.2.1.3).
+- **Wake failed.** No outbound after the tries, or no Aloha: the request ends unanswered (PTT refused, 361-1
+  5.2.2.2.4), the flag is dropped and the radio hunts as for a lost TSCC, fallback channel included.
+- **Not allowed to transmit** (TX inhibit, the test TX limit, a critical battery, listen only): no BS_Dwn_Act; the
+  request is refused and the radio keeps listening on the TSCC.
+- **Leaving.** The de-registration (7.2) never wakes it: with the TSCC asleep the radio leaves without it.
+
+T_Nosig doesn't run out while a wake is under way.
+
 ## 8. Timers and constants
 
 | Name | Value | Standard range (Annex A) |
@@ -927,6 +952,10 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 | Sample again | 30 s | |
 | Weak before leaving | 5 s | |
 | Weak hold, after a pass found nothing better | 30 s, doubled each pass, 5 min at most | |
+| Hibernating TSCC: quiet before a wake | 360 ms | |
+| ... a pass over the other control channels | every 30 s | |
+| ... its Aloha after the wake | 1 s | |
+| ... channel busy, the wake again | 120 ms | |
 
 These values are fixed, but for four the debug link may set (section 11; 0 keeps the default): T_Awake (power
 save), T_ALS, T_ALS_E and the Vote Now sample time.
@@ -1151,7 +1180,7 @@ says "Fallback".
 |---|---|
 | Which | the trunked channel's own fallback when its tag has one (which may say none), else the system's; none when the channel's tag sets "no fallback" |
 | Checked | the fallback must be a conventional channel (no live tag) whose name check matches; else there is none |
-| When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s) |
+| When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s); never while it hunts from a hibernating TSCC (7.19) |
 | Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2.1 s, a whole 700 ms dwell on each of three): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`) |
 | Returning | a TSCC of the system confirmed: the radio stays on it, takes the trunked channel back, registers, plays the system-back tone ([radio-features.md](radio-features.md) 4) and says "Back on <system>" |
 | Not found | back to the fallback channel |

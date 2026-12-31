@@ -17580,6 +17580,108 @@ static void t3_cp_done(void)
 	setup_codeplug();
 }
 
+// A hibernating TSCC (dmr-trunking.md 7.19). Gone quiet after Gen_Site_Params said so, the radio hunts from it
+// without going to the fallback channel. PTT wakes it with BS_Dwn_Act, then asks once its Aloha is back; under TX
+// inhibit nothing is sent. Unanswered, PTT is refused and the radio hunts as for a lost one, the fallback channel too
+static void t3_hib_gsp(void)
+{
+	t3_csbk_t p = { .lb = true, .op = T3_OP_C_BCAST };
+	p.u.bcast.type = T3_ANN_GEN_SITE;
+	p.u.bcast.syscode = t3_code();
+	p.u.bcast.parms2 = 1u << 22;	// Hibernating_Flag (7.2.40)
+	t3_csbk_rx(&p, 1);
+	run(60);
+}
+
+static void t3_hib_asleep(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 3, 6, "Other");
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	t3_hib_gsp();
+	t3_hib_gsp();
+	CHECK(radio_t3v.hib);
+	sim.repeater = false;	// asleep: nothing on the air
+	sim.ticks_only = false;
+	run(T3_NOSIG_MS + 4000);
+	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.hib && radio_t3v.fallback == 0);
+}
+
+static unsigned t3_bs_act(void)
+{
+	return t3_sent(0x38);	// BS_Dwn_Act
+}
+
+static void test_t3_hibernate(void)
+{
+	t3_hib_asleep();
+	int tx = hw.tx_calls;
+	CHECK(t3_bs_act() == 0);
+
+	// PTT: the wake, then the request once its Aloha is back
+	sim.wake_repeater_on_csbk = true;
+	unsigned rand = t3_sent(T3_OP_C_RAND);
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 100 && !sim.repeater; i++) {
+		run(10);
+	}
+	CHECK(t3_bs_act() >= 1 && sim.repeater && radio_t3v.wake != 0 && radio_t3v.wakes == 1);
+	sim.ticks_only = true;
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && t3_sent(T3_OP_C_RAND) > rand && radio_t3v.ptt_wait);
+	req(RREQ_PTT, 0);
+	t3_site_run(600);
+	sim.wake_repeater_on_csbk = false;
+	t3_cp_done();
+
+	// TX inhibit: nothing sent, PTT refused, still listening on it
+	t3_hib_asleep();
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	tx = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(2000);
+	CHECK(t3_bs_act() == 0 && hw.tx_calls == tx && sim.air_count == 0);
+	CHECK(sm.view.state == RS_TX_DENIED && radio_t3v.hib && radio_t3v.wake_fails == 0);
+	req(RREQ_PTT, 0);
+	run(100);
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	t3_cp_done();
+
+	// Nobody answers the wake: refused, then hunting as for a lost TSCC, so the fallback channel after its hold
+	t3_hib_asleep();
+	req(RREQ_PTT, 1);
+	run(3000);
+	CHECK(t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.wake_fails == 1 && !radio_t3v.hib);
+	CHECK(sm.view.state == RS_TX_DENIED && !radio_t3v.ptt_wait);
+	req(RREQ_PTT, 0);
+	unsigned fb = radio_t3v.fallbacks;
+	run(4000);
+	CHECK(radio_t3v.fallback == 1 && radio_t3v.fallbacks == fb + 1);
+	t3_cp_done();
+
+	// Asleep with its carrier still keyed (a site keeping it for its other channels): the stack sees the outbound up,
+	// so the radio's own BS_Dwn_Act is what wakes it, on the TSCC's slot; then the request once its Aloha is back
+	t3_hib_asleep();
+	sim.repeater = true;	// idle bursts, no PDU
+	run(1000);
+	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.hib);
+	unsigned act = t3_bs_act();
+	rand = t3_sent(T3_OP_C_RAND);
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(t3_bs_act() == act + 1 && radio_t3v.wake == 3 && radio_t3v.wake_fails == 0);
+	sim.ticks_only = true;
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && t3_sent(T3_OP_C_RAND) > rand && radio_t3v.ptt_wait);
+	req(RREQ_PTT, 0);
+	t3_site_run(600);
+	t3_cp_done();
+}
+
 // The cancel of an emergency alarm goes to the system that took it (another system's IDs are another network's): the
 // emergency ended on another system, the cancel waits until the radio is back on the alarm's
 static void test_t3_emergency_other_system(void)
@@ -19865,6 +19967,7 @@ int main(void)
 	test_t3_other_system();
 	test_t3_other_kind();
 	test_t3_fallback();
+	test_t3_hibernate();
 	test_t3_many_control();
 	test_t3_off_band();
 	test_t3_many_control_shrunk();

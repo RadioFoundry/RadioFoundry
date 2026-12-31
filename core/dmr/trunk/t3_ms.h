@@ -17,7 +17,8 @@
 //   t3_ms_stop()      another zone or channel selected
 //   t3_ms_slot()      once per TDMA frame for each slot heard, at its CACH: the AT bit for the inbound slot after it
 // Access (registration, calls, answers) is built with CONFIG_DMR_TRUNK_TX. T3_ACT_SEND: send a CSBK (or a UDT header
-// and its blocks) on act->slot. A radio in listen-only mode never transmits.
+// and its blocks) on act->slot. T3_ACT_WAKE: wake the hibernating TSCC tuned (BS activation, as for a repeater), then
+// t3_ms_woke(). A radio in listen-only mode never transmits.
 #ifndef RFOUNDRY_T3_MS_H
 #define RFOUNDRY_T3_MS_H
 
@@ -93,6 +94,10 @@
 #define T3_ALS_E_S		60	// T_ALS_E (10-14 400 s)
 #define T3_ALS_REQUEST_MS	5000	// T_ALS_REQUEST_LIFE_SPAN (1-10 s)
 #define T3_LENT_MS		360	// a composite TSCC lent to a call: no access for 3 short LCs after the last such one
+#define T3_HIB_QUIET_MS		360	// a TSCC that said it would hibernate and sent nothing this long sleeps
+#define T3_HIB_PARK_MS		30000	// hunting from a hibernating TSCC: listening on it this long between passes
+#define T3_HIB_ALOHA_MS		1000	// woken: its Aloha (C_SYScode) within this
+#define T3_HIB_BUSY_MS		120	// the wake waits this long again while the channel carries another's burst
 #define T3_NRAND_NR		6	// random access tries, a request
 #define T3_NRAND_NE		10	// ... an emergency request
 #define T3_N_MAINT		4	// P_MAINT bursts at the end of a call we end
@@ -195,14 +200,17 @@ typedef enum {
 	T3_REG_DENIED,
 } t3_reg_t;
 
-typedef enum { T3_ACT_NONE, T3_ACT_TUNE, T3_ACT_SEND } t3_act_type_t;
+typedef enum { T3_ACT_NONE, T3_ACT_TUNE, T3_ACT_SEND, T3_ACT_WAKE } t3_act_type_t;
+// The radio's answer to T3_ACT_WAKE: the outbound is back; no outbound after the tries; the channel was busy (listen
+// before talk); the radio may not transmit now (tx_check, PTT talking)
+typedef enum { T3_WAKE_UP, T3_WAKE_NO_ANSWER, T3_WAKE_BUSY, T3_WAKE_REFUSED } t3_wake_t;
 
 typedef struct {
 	t3_act_type_t type;
 	t3_chan_t chan;		// TUNE
 	uint8_t slot;		// TUNE: 0 both (a control channel), 1 / 2 the payload slot. SEND: the slot to send on
 	bool payload;		// TUNE: a payload channel. SEND: on the payload channel (else the TSCC)
-	uint8_t burst[T3_CSBK_BYTES];	// SEND: the CSBK, CRC included (udt: a UDT header)
+	uint8_t burst[T3_CSBK_BYTES];	// SEND, WAKE: the CSBK, CRC included (udt: a UDT header; WAKE: BS_Dwn_Act)
 	bool udt;		// SEND: burst is a UDT header, followed by nblocks rate 1/2 blocks in the next frames
 	uint8_t nblocks;
 	const uint8_t (*blocks)[T3_UDT_BLOCK];	// the engine's, valid until the next t3_ms_* call
@@ -307,6 +315,8 @@ typedef struct {
 	uint32_t votes;		// adjacent TSCCs sampled after a Vote Now
 	uint32_t vote_moves;	// ... and moved to
 	uint32_t weak_leaves;	// TSCCs left for a weak signal
+	uint16_t wakes;		// hibernating TSCCs the radio set out to wake (T3_ACT_WAKE)
+	uint16_t wake_fails;	// ... that never came back
 	uint32_t adj_refused;	// adjacent sites announced with a system code the radio may not use
 	// The last T3_RA_LOG random access bursts (the debug link's t3.ra*): when each went, and what answered it
 	struct {
@@ -336,6 +346,11 @@ typedef struct {
 	bool csc_valid;
 	uint16_t csc;
 	uint8_t tscc_slots;	// bit 0: TS1 carries the TSCC, bit 1: TS2
+	// It said it is about to hibernate (Gen_Site_Params, 7.2.40). Kept while the radio is on it and through the hunt
+	// from it (6.7.1.8), until it says otherwise, another TSCC is confirmed or waking it failed
+	bool hib;
+	bool hib_away;		// hunting from it: a pass over the other candidates, before listening on it again
+	uint8_t wake;		// T3_HIB_* (t3_ms.c): waking it for an access (wake_ms)
 
 	// where the radio is
 	t3_chan_t tuned;
@@ -356,6 +371,7 @@ typedef struct {
 	bool retry_tscc;	// the lost TSCC is tried before the list
 	uint8_t hunt_idx;	// next candidate: the adjacent sites' TSCCs, then ctrl[]
 	uint32_t hunt_deadline;
+	uint32_t wake_ms;	// waking a hibernating TSCC (wake): T3_HIB_DUE not before; T3_HIB_UP its Aloha by
 
 	// timers
 	uint32_t last_valid_ms;	// last PDU from our system on the TSCC
@@ -592,6 +608,8 @@ void t3_ms_call_burst(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc);
 // The radio's report on the last burst list the engine handed it (T3_ACT_SEND): sent (ok), or dropped. Optional; a
 // random access burst's answer window (NRand_Wait) then runs from the burst on air, not from the hand-over
 void t3_ms_sent(t3_ms_t *ms, uint32_t now, bool ok);
+// The radio's answer to T3_ACT_WAKE
+void t3_ms_woke(t3_ms_t *ms, uint32_t now, t3_wake_t r);
 // The tuned channel's signal level, in dBm, as often as the radio measures it (0: none). Not while following a call
 void t3_ms_level(t3_ms_t *ms, uint32_t now, int16_t dbm);
 bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act);
@@ -675,6 +693,8 @@ void t3_ms_end_call(t3_ms_t *ms, uint32_t now);
 bool t3_ms_register_now(t3_ms_t *ms, uint32_t now);
 // De-register when registered (the debug link's DEREG). True when a de-registration started
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now);
+// Camped, or hunting from a hibernating TSCC an access may wake: the radio may ask (t3_ms_may_request says whether)
+bool t3_ms_on_site(const t3_ms_t *ms);
 // The talkgroups in cfg changed (another channel of the system): with T3_OPT_REG_TG, register with them again once
 // they have stayed T3_REG_TG_DELAY_MS. Otherwise nothing: the new ones are followed and talked to at once
 void t3_ms_groups_changed(t3_ms_t *ms, uint32_t now);

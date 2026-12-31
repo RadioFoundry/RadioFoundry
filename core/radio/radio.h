@@ -334,6 +334,7 @@ typedef struct {
 	bool confirmed;
 	uint16_t syscode;	// C_SYScode of the confirmed TSCC
 	uint16_t tscc_lcn;
+	uint16_t wakes;		// hibernating TSCCs the radio set out to wake
 	uint32_t rx_hz, tx_hz;	// where the radio is tuned
 	uint8_t slot;		// 0 both (the TSCC), 1 / 2 a payload slot
 	uint8_t cc;
@@ -385,6 +386,8 @@ typedef struct {
 	uint32_t at_known;	// slot ticks with the CACH's AT bit read, and of those, busy
 	uint32_t at_busy;
 	uint16_t last_unmapped;
+	bool hib;		// the TSCC said it is about to hibernate (kept while hunting from it)
+	uint8_t wake;		// waking it: 0 no, 1 due, 2 sent, 3 its Aloha awaited
 	uint32_t own_id;
 	uint8_t ax_info;	// Response_Info of the last final acknowledgement (a poll's answer)
 	uint8_t own_status;	// sent in answer to a poll
@@ -413,6 +416,7 @@ typedef struct {
 	uint8_t ahoy_kind;	// the last C_AHOY to the radio on the TSCC: Service_Kind, source, when (0: none)
 	uint32_t ahoys, ahoy_src, ahoy_ms;
 	uint16_t csc;		// the CSC of the last C_SYS_Parms taken
+	uint16_t wake_fails;	// hibernating TSCCs woken that never got their outbound or Aloha back (wakes)
 	uint32_t slc_ok, slc_bad;	// CACH short LCs the modem reported since boot: good CRC, bad CRC
 	bool rx_off;		// the receiver is off for power save (boards with rx_sleep_dmr)
 	uint32_t rx_offs, rx_off_ms;	// times it went off, and for how long in all
