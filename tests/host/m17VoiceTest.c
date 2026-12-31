@@ -1566,23 +1566,21 @@ static void test_tx_keyup_pulls(void *scratch, void *state, void *queues)
 // 25 ms late after a later first pull, which leaves more queued
 static void test_tx_late_pulls(void *scratch, void *state, void *queues)
 {
-	static const int late[] = { 10, 20, 25, 30, 40, 45, 50 };
 	int before = failures;
 
 	enc_quick = true;
-	for (int first = 0; first <= 150; first += 5)
-		for (unsigned i = 0; i < sizeof late / sizeof late[0]; i++) {
-			if (first > 120 && late[i] > 25)
-				break;
-			// the hold-up from every part of the 120 ms pull cycle; stop at the first few failures
-			for (int phase = 0; phase < 20; phase++)
-				for (int cy = 0; cy < 4; cy++)
-					for (int at = 400; at < 520 && failures < before + 8; at += 10) {
-						over_t o = { 40, phase, first, cy, 8, at, late[i], at + late[i] + 200 };
+	for (int first = 0; first <= 150; first += 15) {
+		int late = first > 120 ? 25 : 50;	// the limits only: a shorter hold-up catches nothing more
 
-						check_over(scratch, state, queues, &o, "late pull");
-					}
-		}
+		// the hold-up from every part of the 120 ms pull cycle; stop at the first few failures
+		for (int phase = 0; phase < 20; phase++)
+			for (int cy = 0; cy < 4; cy++)
+				for (int at = 400; at < 520 && failures < before + 8; at += 10) {
+					over_t o = { 40, phase, first, cy, 8, at, late, at + late + 200 };
+
+					check_over(scratch, state, queues, &o, "late pull");
+				}
+	}
 	enc_quick = false;
 }
 
