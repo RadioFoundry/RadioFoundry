@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "config.h"
 #include "codeplug/codeplug.h"
+#include "nxdn/nxdn.h"
 #include "radio/radio_air.h"
 
 // The NXDN settings (RAM only, reset at start-up; nxdn.md 6.2): the VFO's, and the shape of what is in force
@@ -53,6 +54,7 @@ typedef struct {
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called
 	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT
+	char alias[NXDN_ALIAS_BYTES];	// the caller's over-the-air alias as UTF-8, "" until heard whole
 } radio_nxdn_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)

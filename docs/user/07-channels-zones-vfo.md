@@ -350,9 +350,9 @@ radio that runs them ([P25 in the VFO](#p25-in-the-vfo), [NXDN in the VFO](#nxdn
 On a radio that runs P25 ([feature matrix](../feature-matrix.md)), P25 is one of the VFO's modes: **\***, **4** goes FM, DMR, P25, then NXDN and YSF on a radio that runs them, then FM again
 ("VFO: P25"). The VFO keeps the mode when the radio is switched off.
 
-- It hears clear P25 voice calls on network access code 293, to every talkgroup. Encrypted calls stay silent.
+- It hears clear P25 voice calls on every network access code (NAC F7E), to every talkgroup. Encrypted calls stay silent.
 - PTT sends a P25 voice call to talkgroup 1 from your P25 unit ID, or your DMR ID when the codeplug has none.
-- Home shows "P25", what PTT calls ("TG 1") and the network access code ("NAC 293"). During a call it shows who calls
+- Home shows "P25", what PTT calls ("TG 1") and the network access code ("NAC F7E"). During a call it shows who calls
   and where ("ID 3101234 > TG 7"), or why the call isn't played ("Encrypted: not played", "Other TG: not played").
   FM's tone and width tiles say "FM only: this is a P25 channel".
 - The code, talkgroup and talkaround can be changed only from a computer for now (`rfoundry_debug.py radio p25`), and the
@@ -443,7 +443,7 @@ is NXDN conventional voice at 9600 bit/s (12.5 kHz) or 4800 bit/s (6.25 kHz), th
 
 - It hears clear voice calls on every radio access number (RAN), to every group. Encrypted calls stay silent.
 - PTT sends a voice call to group 1 with RAN 1 at 9600 bit/s, as unit 1 until a computer sets another ID.
-- Home shows "NXDN", what PTT calls ("TG 1"), the RAN sent and the rate ("RAN 1 9600"). During a call it shows who
+- Home shows "NXDN", what PTT calls ("TG 1"), the RAN received and the rate ("RX RAN 0 9600": RAN 0 receives every RAN). During a call it shows who
   calls and where, or why the call isn't played. FM's tone and width tiles say "FM only: this is NXDN".
 - The rate, the RANs, the unit ID and the group can be changed only from a computer for now
   (`rfoundry_debug.py radio nxdn`), and the change lasts until the radio is switched off.

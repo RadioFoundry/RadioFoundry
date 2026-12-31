@@ -233,6 +233,56 @@ static void testAnytoneBP(void)
 	}
 }
 
+// Kenwood 15-bit: the NXDN scrambler LFSR seeded with the key, superframe restart, frame n at offset n*49.
+// Round trip through TX and RX paths, keystream continuity across bursts, and key range
+static void testKenwood15(void)
+{
+	const uint16_t keys[] = { 1, 9, 12345, 32767 };
+
+	for (unsigned k = 0; k < sizeof(keys) / sizeof(keys[0]); k++)
+	{
+		uint8_t orig[6][27], burst[6][27];
+
+		for (int b = 0; b < 6; b++)
+		{
+			for (int f = 0; f < 3; f++)
+			{
+				uint8_t bits[49];
+
+				for (int i = 0; i < 49; i++)
+				{
+					bits[i] = rand() & 1;
+				}
+				dmrPrivacyAmbeEncode(bits, &orig[b][f * 9]);
+			}
+			memcpy(burst[b], orig[b], 27);
+			dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_15, keys[k], burst[b], b, false);
+			CHECK(memcmp(burst[b], orig[b], 27) != 0, "Kenwood 15-bit key %u burst %d scrambles", keys[k], b);
+			dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_15, keys[k], burst[b], b, true);
+			CHECK(memcmp(burst[b], orig[b], 27) == 0, "Kenwood 15-bit key %u burst %d decrypts back", keys[k], b);
+		}
+	}
+	// The keystream is one LFSR run over the superframe: burst B frame 0 continues burst A frame 2, so the
+	// same plaintext frame at those positions scrambles differently, and burst A repeats every superframe
+	{
+		uint8_t a[27] = { 0 }, b[27] = { 0 }, plain[27] = { 0 };
+
+		dmrPrivacyAmbeEncode((uint8_t[49]){ 0 }, &plain[0]);
+		memcpy(a, plain, 27);
+		memcpy(b, plain, 27);
+		dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_15, 999, a, 0, false);
+		dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_15, 999, b, 1, false);
+		CHECK(memcmp(a, b, 27) != 0, "Kenwood 15-bit keystream advances across bursts");
+		memcpy(b, plain, 27);
+		dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_15, 999, b, 0, false);
+		CHECK(memcmp(a, b, 27) == 0, "Kenwood 15-bit restarts at each superframe");
+	}
+	CHECK(dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_15, 1) && dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_15, 32767) &&
+	      !dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_15, 0) && !dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_15, 32768),
+	      "Kenwood 15-bit key range");
+	CHECK(dmrPrivacyKeyMax(DMR_PRIVACY_KENWOOD_15) == 32767, "Kenwood 15-bit key max");
+}
+
 static void testSignaling(void)
 {
 	uint8_t lc[12] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x98, 0x88, 0xFF, 0, 0, 0 };
@@ -315,6 +365,7 @@ int main(void)
 	testMotorolaBP();
 	testAnytoneBP();
 	testRxErrors();
+	testKenwood15();
 	testSignaling();
 	testData();
 

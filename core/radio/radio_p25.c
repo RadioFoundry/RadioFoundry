@@ -169,7 +169,7 @@ static const uint8_t silence_frame[P25_IMBE_BYTES] = { 0xD8 };
 #endif
 
 static const radio_p25_settings_t defaults = {
-	.rx_nac = P25_NAC_DEFAULT, .tx_nac = P25_NAC_DEFAULT, .rx_tgid = 0, .talkaround = RADIO_P25_TA_AUTO,
+	.rx_nac = P25_NAC_ANY, .tx_nac = P25_NAC_DEFAULT, .rx_tgid = 0, .talkaround = RADIO_P25_TA_AUTO,
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
 };
 #if CONFIG_BENCH_DIAG

@@ -360,6 +360,7 @@ bool radio_nxdn_poll(radio_nxdn_view_t *v)
 		n.tx = ev.tx;
 		n.ran = ev.rx.ran;
 		n.src = ev.rx.have_vcall ? ev.rx.vcall.src : 0;
+		memcpy(n.alias, ev.rx.alias, sizeof n.alias);
 		n.dst = ev.rx.have_vcall ? ev.rx.vcall.dst : 0;
 		n.emergency = ev.rx_active && ev.rx.have_vcall && (ev.rx.vcall.cc_opt & NXDN_CC_EMERGENCY) != 0;
 	}

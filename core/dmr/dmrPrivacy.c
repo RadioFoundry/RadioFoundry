@@ -234,6 +234,24 @@ static void anytoneVoiceFrame(uint16_t key, uint8_t *bits, int frameIndex)
 	}
 }
 
+// Kenwood 15-bit bit scrambler: the NXDN scrambler LFSR (X^15+X+1, docs/spec/dmr-voice.md 5) seeded with the key,
+// restarted at each superframe, frame n at keystream offset n*49. Output is the state's LSB; S0 XOR S1 feeds S14
+static void kenwood15VoiceFrame(uint16_t key, uint8_t *bits, int frameIndex)
+{
+	uint16_t state = key & 0x7FFF;
+	int offset = frameIndex * DMR_PRIVACY_AMBE_FRAME_BITS;
+
+	while (offset-- > 0)
+	{
+		state = (uint16_t)((state >> 1) | (((state ^ (state >> 1)) & 1) << 14));
+	}
+	for (int i = 0; i < DMR_PRIVACY_AMBE_FRAME_BITS; i++)
+	{
+		bits[i] ^= state & 1;
+		state = (uint16_t)((state >> 1) | (((state ^ (state >> 1)) & 1) << 14));
+	}
+}
+
 // Motorola Basic Privacy on data: the key's 16-bit value repeated over the octets, high octet first, from the first
 // user data octet of the packet (no message indicator, no restart per block)
 static void motorolaData(uint16_t key, uint32_t mi, uint8_t *data, int length)
@@ -265,6 +283,8 @@ static const privacyScheme_t SCHEMES[DMR_PRIVACY_NUM_TYPES] = {
 									motorolaData },
 	// No data form is defined for this scheme: data would go in the clear, so none is sent
 	[DMR_PRIVACY_ANYTONE_BP] = { "Anytone BP", 0, 0xFFFF, anytoneVoiceFrame, DMR_DATA_PRIVACY_BLOCK, 0, NULL },
+	// No data form is defined for this scheme either
+	[DMR_PRIVACY_KENWOOD_15] = { "Kenwood 15-bit", 1, 32767, kenwood15VoiceFrame, DMR_DATA_PRIVACY_BLOCK, 0, NULL },
 };
 
 static const privacyScheme_t *scheme(dmrPrivacyType_t type)

@@ -134,6 +134,14 @@ Receive:
 | A SACCH with another RAN than the call's (heard with RAN 0, or a call started on a header whose SACCH was lost) | the call's RAN changes only when the next SACCH carries the same one, for the same reason |
 | TX_REL, or the signal lost | the call ends |
 
+The caller's over-the-air alias is a Kenwood proprietary message (`core/nxdn/nxdn_alias.c`): PROP_FORM `3F`, MFID
+`68`, then `82`, a fragment count, an index/size octet (the fragment number 1 to 4 in the high nibble, 4 in the
+low) and 4 bytes of the alias, riding the traffic channel's SACCH superframe and FACCH1. Reassembled in any order
+it is 14 bytes of alias, zero padded, and a 16-bit checksum (the alias bytes added up, big-endian); only a whole,
+checksummed alias is adopted, and it names the caller on the call line in the ID's place. The bytes are raw: ASCII
+as itself, and a double-byte encoding where a system uses one — Big5 is turned into UTF-8 through a table of the
+glyph table's characters (`core/nxdn/nxdn_big5.c`), a character outside it showing as `?`.
+
 Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
 and the cipher is clear or scramble with a configured key. Everything else is counted (`voice_held`), not played.
 Scrambled voice takes its superframe position from the frame's SACCH. A frame whose SACCH fails, and whose LICH was
@@ -239,7 +247,7 @@ order ([nxdn-codeplug.md](nxdn-codeplug.md)). The debug settings apply to the VF
 
 | Where | What |
 |---|---|
-| Home screen | the mode name, the group or unit PTT calls on the talk line, the power, transmit RAN and rate in the chips; a call heard: who calls whom, or why it isn't played (encrypted, another group) |
+| Home screen | the mode name, the group or unit PTT calls on the talk line, the power, receive RAN (0: every RAN) and rate in the chips; a call heard: who calls whom, or why it isn't played (encrypted, another group) |
 | Debug link | the `nxdn` view section ([debuglink.md](debuglink.md) 3.7): the call, the settings, the provider's fit at each rate, counters |
 
 ### 6.4 Scan
