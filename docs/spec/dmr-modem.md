@@ -440,7 +440,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   transmission starts to listen (`tx_listen`), before anything of it is received: when the user keys again in the
   channel's hang time, the cease that ended the last transmission is still there, and decoded it would end the new
   one. On the HR_C7000 the first area's soft values have their own checksum: its symbols are searched only when they
-  changed. `rct` in the modem diagnostics: RCs found / areas changed.
+  changed, and only after both areas' bits gave no RC, so a whole RC isn't reported weak. `rct` in the modem
+  diagnostics: RCs found / areas changed.
 
 - Repeater call hang time: the repeater keeps the outbound up after a call; an MS that keys in it does not need BS
   activation and should reply on the same slot (and talkgroup, if group hang applies).

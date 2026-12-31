@@ -2246,6 +2246,9 @@ static void test_tx_listen_rc(void)
 			if (listened != 1 && listened != 6) {	// nothing new heard, both areas unchanged
 				memcpy(&rd[2][(listened == 4) ? 0x60 : 0x30], burst, sizeof burst);
 			}
+			if (listened == 6) {	// the embedded LC reads' checksums, changed meanwhile: not the RC reads'
+				eng.tap_sum[0] = eng.tap_sum[1] = 0x1234u;
+			}
 		}
 		drain();
 		t += 30000;

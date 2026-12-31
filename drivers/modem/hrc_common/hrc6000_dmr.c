@@ -907,10 +907,10 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 	for (int a = 0; a < 2; a++) {
 		uint8_t raw[TAP_READ_LEN];
 		uint32_t sum;
-		if (!tap_area(e, a, raw, &sum) || sum == e->tap_sum[a]) {
+		if (!tap_area(e, a, raw, &sum) || sum == e->rc_sum[a]) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
+		e->rc_sum[a] = sum;
 		e->st.rc_tap_changed++;
 		uint8_t command;
 		bool weak;
@@ -1576,8 +1576,8 @@ static dmr_emb_result_t tr_emb_put(hrc6000_dmr_t *e, const uint8_t frag[4], uint
 // after a scan step page 2 kept the last call's LC through a whole call (modem-hrc6000.md 5.2). So page 2 unchanged
 // counts only once the tap put the capture's LC together, and another good LC the tap gives twice running is the
 // call's own (once isn't enough: these reads miss bursts and can be torn). One whose checksum failed goes up flagged,
-// for the core's repeat rule. The area that changed since the last read holds a new burst (tap_sum, which the RC reads
-// use only while we transmit); with a call on each slot both may have, and the one whose LCSS is burst idx's is ours
+// for the core's repeat rule. The area that changed since the last read holds a new burst (tap_sum; the RC reads keep
+// their own, rc_sum); with a call on each slot both may have, and the one whose LCSS is burst idx's is ours
 static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 {
 	const hrc_chip_t *chip = hrc_chip(e->dev);
@@ -3319,7 +3319,7 @@ void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e)
 			uint8_t raw[TAP_READ_LEN];
 			uint32_t sum;
 			if (tap_area(e, a, raw, &sum)) {
-				e->tap_sum[a] = sum;
+				e->rc_sum[a] = sum;
 			}
 		}
 	}

@@ -1953,7 +1953,7 @@ static void test_tx_listen_rc(void)
 	soft_field(&buf[C7_RX_RAM + 0x1C8], field, 9);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 	hrc7000_dmr_tx_listen(&eng);
-	for (int k = 0; k < 44 && listened < 11; k++) {
+	for (int k = 0; k < 48 && listened < 12; k++) {
 		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
 			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
 			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
@@ -2008,6 +2008,11 @@ static void test_tx_listen_rc(void)
 		case 10:	// a new voice byte, the soft values still case 8's cease: none
 			hard[6] = 10;
 			break;
+		case 11:	// in one read a cease only the first area's symbols fit and one whole in the second: not weak
+			late_field(hard, field, 3);
+			hard[6] = 11;
+			soft_field(soft, field, 11);
+			break;
 		}
 		dmr_event_t evs[32];
 		static dmr_burst_t bs[32];
@@ -2015,7 +2020,7 @@ static void test_tx_listen_rc(void)
 		for (int i = 0; i < n; i++) {
 			if (evs[i].kind == DMR_EV_RC) {
 				CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE));
-				CHECK(evs[i].flags == (rcs == 0 || rcs >= 3 ? DMR_RC_WEAK : 0));	// bit errors, then the symbols
+				CHECK(evs[i].flags == (rcs == 0 || (rcs >= 3 && rcs <= 5) ? DMR_RC_WEAK : 0));	// errors, then symbols
 				rcs++;
 			}
 		}
@@ -2027,8 +2032,8 @@ static void test_tx_listen_rc(void)
 	for (int i = 0; i < n; i++) {
 		rcs += evs[i].kind == DMR_EV_RC;
 	}
-	CHECK(listened >= 10);
-	CHECK(rcs == 6 && eng.st.rc_tap == 6);
+	CHECK(listened >= 11);
+	CHECK(rcs == 7 && eng.st.rc_tap == 7);
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
 	count_kind(0xFF, NULL);

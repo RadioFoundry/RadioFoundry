@@ -550,34 +550,41 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 	uint8_t command = 0;
 	uint32_t sum[3];
 	tap_sums(e, sum);
+	// The bits are decoded when they changed, the symbols when their soft values did
+	bool bits[2], syms[2];
 	for (int a = 0; a < 2; a++) {
-		// The bits are decoded when they changed, the symbols when their soft values did
-		bool bits = sum[a] != e->tap_sum[a];
-		bool syms = a == 0 ? sum[2] != e->tap_sum[2] : bits;
-		if (!bits && !syms) {
-			continue;
+		bits[a] = sum[a] != e->tap_sum[a];
+		syms[a] = a == 0 ? sum[2] != e->tap_sum[2] : bits[a];
+		if (bits[a] || syms[a]) {
+			e->st.rc_tap_changed++;
 		}
-		e->st.rc_tap_changed++;
-		const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
-		uint8_t field[6];
-		if (a == 0) {
-			for (uint8_t i = 0; i < 6u; i++) {
-				field[i] = p[i];
+	}
+	// Both areas' bits first: a clean RC in one isn't sent as a weak one the other's symbols fit
+	for (int pass = 0; pass < 2 && !found; pass++) {
+		for (int a = 0; a < 2 && !found; a++) {
+			if (!(pass == 0 ? bits[a] : syms[a])) {
+				continue;
 			}
-		} else {
-			memset(field, 0, sizeof field);
-			for (uint8_t i = 0; i < 48u; i++) {
-				if ((p[i] & 0x3Fu) >= 32u) {
-					field[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
+			const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
+			uint8_t field[6];
+			if (a == 0) {
+				for (uint8_t i = 0; i < 6u; i++) {
+					field[i] = p[i];
+				}
+			} else {
+				memset(field, 0, sizeof field);
+				for (uint8_t i = 0; i < 48u; i++) {
+					if ((p[i] & 0x3Fu) >= 32u) {
+						field[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
+					}
 				}
 			}
-		}
-		if (!found && bits && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command, &weak) >= 0) {
-			found = true;
-		}
-		if (!found && syms) {
-			// While we send, the receiver's symbol timing slides, 3 symbols in a minute: matched by its symbols, with
-			// those before the field
+			if (pass == 0) {
+				found = dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command, &weak) >= 0;
+				continue;
+			}
+			// While we send, the receiver's symbol timing slides, 3 symbols in a minute: matched by its symbols,
+			// with those before the field
 			int8_t sym[DMR_CEASE_LATE + 24];
 			dmrFecFieldSymbols(field, &sym[DMR_CEASE_LATE]);
 			for (uint8_t i = 0; i < sizeof sym; i++) {
