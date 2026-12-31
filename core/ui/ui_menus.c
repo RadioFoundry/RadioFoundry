@@ -986,7 +986,6 @@ static bool msgs_new_m17(uint16_t i)
 // Strictly younger wins: DMR precedes APRS on a tie, then M17.
 static bool msg_row(uint16_t row, uint8_t *via, uint16_t *index, uint32_t *id)
 {
-	MSG_SCRATCH_DECL;
 	uint16_t d = 0, a = 0, m = 0;
 	uint16_t nd = ui_svc_msg_count(), na = ui_svc_aprs_msg_count(), nm = m17_count();
 	if (row >= nd + na + nm)
@@ -995,7 +994,9 @@ static bool msg_row(uint16_t row, uint8_t *via, uint16_t *index, uint32_t *id)
 		uint32_t age = UINT32_MAX, mid = 0;
 		uint8_t choice = MSG_DMR;
 		bool found = false;
+		// One message at a time: all the copies at once put this list on the UI task's deepest chain
 		if (d < nd) {
+			MSG_SCRATCH_DECL;
 			if (!ui_svc_msg_get(d, scratch)) return false;
 			age = scratch->age_ms;
 			found = true;
@@ -1007,6 +1008,7 @@ static bool msg_row(uint16_t row, uint8_t *via, uint16_t *index, uint32_t *id)
 			if (!found || aa < age) { choice = MSG_APRS; age = aa; found = true; }
 		}
 		if (m < nm) {
+			MSG_SCRATCH_DECL;
 			if (!ui_svc_m17_msg_get_at(m, &mid, scratch)) return false;
 			if (!found || scratch->age_ms < age) choice = MSG_M17;
 		}

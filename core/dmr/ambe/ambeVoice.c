@@ -4,8 +4,6 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
-#include "radio/sigtone.h"
-#include "dsp/miclimit.h"
 #include "dsp/hpf1.h"
 #include "hal_traits.h"
 

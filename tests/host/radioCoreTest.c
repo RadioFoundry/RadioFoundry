@@ -16125,7 +16125,7 @@ static void test_t3_dial(void)
 	req(RREQ_PTT, 0);
 	// Other digits staged while the call is asked for (Find's query edited): the call's stay, asked again
 	radio_t3_dial_args("555", w);
-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	from = sim.air_count;
 	t3_csbk_rx(&h, 1);
@@ -16142,12 +16142,12 @@ static void test_t3_dial(void)
 	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0);	// then by the digits PTT would dial
 	// Other digits staged with no request out (Find's query edited, then left): named by them at once
 	radio_t3_dial_args("5559999", w);
-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	run(100);
 	CHECK(strcmp(sm.view.dmr.target_name, "5559999") == 0);
 	radio_t3_dial_args("555", w);
-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	run(100);
 
@@ -16241,7 +16241,7 @@ static void test_t3_phone_call(void)
 
 	uint32_t w[2];
 	radio_t3_dial_args("*43", w);
-	radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_req_t r = { .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
 	run(100);
@@ -16342,13 +16342,13 @@ static void test_t3_phone_call(void)
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
 	radio_t3_dial_args("555", w);
-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
 	run(300);
 	CHECK(strcmp(sm.view.dmr.target_name, "555") == 0 && strcmp(sm.view.dmr.last.src_name, "*43") == 0);
 	radio_t3_dial_args("*43", w);
-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	run(100);
 
@@ -16685,7 +16685,7 @@ static void test_t3_phone_call(void)
 	req(RREQ_PTT, 0);
 	uint32_t w0[2];
 	radio_t3_dial_args("", w0);
-	radio_req_t r0 = { RREQ_T3_DIAL, (int32_t)w0[0], w0[1] };
+	radio_req_t r0 = { .type = RREQ_T3_DIAL, .arg = (int32_t)w0[0], .arg2 = w0[1] };
 	radio_sm_request(&sm, &r0, now);	// the digits gone meanwhile: the request can't be made
 	unsigned fails0 = sm.t3_fails;
 	for (int i = 0; i < 30 && radio_t3v.state == T3_FOLLOW; i++) {
@@ -16706,7 +16706,7 @@ static void test_t3_target_slot(void)
 	dmr_start(true);
 	sim.repeater = true;
 	t3_stage_start();
-	added_contact = (contact_t){ "Ops TS1", T3_TG, CONTACT_GROUP, 1 };
+	added_contact = (contact_t){ "Ops TS1", T3_TG, CONTACT_GROUP, 1, 0 };
 	req(RREQ_DMR_TARGET, T3_TG);
 	CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_TG);
 	t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
@@ -17002,7 +17002,7 @@ static void test_t3_ptt_chosen_target(void)
 	// A gateway dialed in its offset timing form, granted in the aligned one: the radio's own call, talked on
 	uint32_t w[2];
 	radio_t3_dial_args("5551234", w);
-	radio_req_t dr = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_req_t dr = { .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &dr, now);
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | (T3_ID_PSTNDI + 1u)));
 	run(50);
