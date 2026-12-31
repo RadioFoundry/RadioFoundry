@@ -611,10 +611,20 @@ uint16_t dmrFecPrivacyFieldInfo(uint32_t field)
 	return info;
 }
 
-int dmrFecRcDecode(uint32_t field, uint8_t *command)
+// 16 codewords at least 12 bits apart: the nearest within 3, so noise is seldom taken for a command. A field whose EMB
+// says RC too is taken with more errors, marked weak: up to 6, where a field isn't yet nearer to another command. Its
+// EMB may have 4, unless it decodes as another one (6 apart at least): another call's voice burst, whose LC fragment
+// can be near a command superframe after superframe
+#define RC_ERRORS		3
+#define RC_EMB_ERRORS		2
+#define RC_WEAK_ERRORS		6
+#define RC_WEAK_EMB_ERRORS	4
+
+// The nearest command and its distance, 32 when two are as near
+static int rcNearest(uint32_t field, uint8_t *command)
 {
-	// 16 codewords at least 12 bits apart: the nearest within 3, so noise is seldom taken for a command
-	int best = 33, bestCommand = 0;
+	int best = 33;
+	bool tie = false;
 
 	for (uint8_t c = 0; c < 16; c++)
 	{
@@ -623,11 +633,22 @@ int dmrFecRcDecode(uint32_t field, uint8_t *command)
 		if (dist < best)
 		{
 			best = dist;
-			bestCommand = c;
+			*command = c;
+			tie = false;
+		}
+		else if (dist == best)
+		{
+			tie = true;
 		}
 	}
-	*command = (uint8_t)bestCommand;
-	return (best <= 3) ? best : -1;
+	return tie ? 32 : best;
+}
+
+int dmrFecRcDecode(uint32_t field, uint8_t *command)
+{
+	int errors = rcNearest(field, command);
+
+	return (errors <= RC_ERRORS) ? errors : -1;
 }
 
 void dmrFecRcField(uint8_t colorCode, uint8_t command, uint8_t field[6])
@@ -643,19 +664,74 @@ void dmrFecRcField(uint8_t colorCode, uint8_t command, uint8_t field[6])
 	field[5] = (uint8_t)emb;
 }
 
-int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command)
+int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command, bool *weak)
 {
 	uint16_t emb = (uint16_t)((field[0] << 8) | field[5]);
 	uint32_t rc = ((uint32_t)field[1] << 24) | ((uint32_t)field[2] << 16) | ((uint32_t)field[3] << 8) | field[4];
+	int embErrors = popcount32((uint32_t)(emb ^ dmrFecEmbEncode(colorCode, true, 0)));
+	int rcErrors = rcNearest(rc, command);
 	uint8_t cc, lcss;
 	bool pi;
-	int embErrors = dmrFecEmbDecode(emb, &cc, &pi, &lcss);
 
-	if (embErrors < 0 || cc != (colorCode & 0x0Fu) || !pi || lcss != 0)
+	if (embErrors > RC_WEAK_EMB_ERRORS || rcErrors > RC_WEAK_ERRORS ||
+	    (embErrors > RC_EMB_ERRORS && dmrFecEmbDecode(emb, &cc, &pi, &lcss) >= 0))
 	{
 		return -1;
 	}
-	int rcErrors = dmrFecRcDecode(rc, command);
+	*weak = embErrors > RC_EMB_ERRORS || rcErrors > RC_ERRORS;
+	return embErrors + rcErrors;
+}
 
-	return (rcErrors < 0) ? -1 : embErrors + rcErrors;
+void dmrFecFieldSymbols(const uint8_t *field, int8_t *sym)
+{
+	for (int i = 0; i < 24; i++)
+	{
+		uint8_t dibit = (field[i >> 2] >> (6 - 2 * (i & 3))) & 3u;
+		int8_t v = (dibit & 1u) ? 3 : 1;
+
+		sym[i] = (dibit & 2u) ? (int8_t)-v : v;
+	}
+}
+
+// Each cease field, sampled from 3 quarter symbols early to DMR_CEASE_LATE symbols late (a mix of each symbol and the
+// next one), against the symbols: the nearest one is ours when its color code is and its squared error is small.
+// Measured errors were up to 42 * 256 for an RC and 160 * 256 or more for any other field. The other color codes are
+// tried only when ours is near enough
+bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *command)
+{
+	int best = 60 * 256;
+	bool ours = false;
+
+	for (uint8_t k = 0; k < 32 && (k < 2 || ours); k++)
+	{
+		uint8_t field[6];
+		int8_t x[24];
+		uint8_t rc = DMR_RC_CEASE + (k & 1);
+
+		dmrFecRcField((uint8_t)((colorCode + (k >> 1)) & 0x0Fu), rc, field);
+		dmrFecFieldSymbols(field, x);
+		for (int late = 1; late <= 4 * (DMR_CEASE_LATE + 1); late++)	// quarter symbols, from 1 symbol early
+		{
+			int part = late & 3;
+			const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
+			int error = 0;
+
+			for (int i = 1; i < 23; i++)
+			{
+				int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
+
+				error += d * d;
+			}
+			if (error < best)
+			{
+				best = error;
+				ours = k < 2;
+				if (ours)
+				{
+					*command = rc;
+				}
+			}
+		}
+	}
+	return ours;
 }

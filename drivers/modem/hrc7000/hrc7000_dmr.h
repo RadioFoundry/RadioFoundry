@@ -205,6 +205,7 @@ typedef struct {
 #endif
 	bool tx_any;
 	bool tx_listen;		// the other slot is received while we send (an SFR's inbound slot)
+	bool tap_live;		// this transmission has read the tap once: what changes from now on is new
 	bool listen_voice;	// a voice call was heard on that slot: receive it with the voice-access flag
 	uint32_t tap_sum[2];	// a checksum of each receive tap area at its last read: only a changed one is decoded
 	uint8_t send_sync;	// dmr_sync_family_t in SEND_DATA_SYNC now, DMR_SYNC_NONE = not known

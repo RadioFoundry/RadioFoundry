@@ -1892,13 +1892,47 @@ static void test_tx_listen_settle(void)
 
 // A BS's outbound RC burst heard while we send (ETSI TS 102 361-1 6.4.2): no sync, so the chip reports nothing. The
 // receive tap is read before each of our bursts: the first area's field after the CACH, or the second's from its soft
-// values. One DMR_EV_RC per RC burst; none for unchanged areas, another color code or a burst that isn't an RC; one
-// when both areas changed with an RC
+// values. One DMR_EV_RC per RC burst, DMR_RC_WEAK when it had many bit errors or only its symbols match (the timing
+// off); none for unchanged areas, another color code or a burst that isn't an RC; one when both areas changed with an
+// RC. None for the cease both areas still hold from the last transmission
 static void soft_field(uint8_t *soft, const uint8_t field[6], uint8_t mark)
 {
 	for (int i = 0; i < 96; i++) {
 		bool bit = i < 48 ? (field[i / 8] >> (7 - i % 8)) & 1 : (mark >> (i % 8)) & 1;
 		soft[i] = bit ? (uint8_t)(0x20 + (i % 31)) : (uint8_t)(i % 31);	// 6-bit soft values, 32 and up = 1
+	}
+}
+
+// An area as the receiver leaves it some half symbols late (odd): each soft value halfway between two symbols'
+// (0 outside the field), the hard bits from them, over the first 6 symbols' soft values. The field's first symbols are
+// then at the end of the burst's first half, after the field's 24 and 54 in the area. hard NULL: the second area, soft
+// values only
+static void late_field(uint8_t *hard, const uint8_t field[6], int halves)
+{
+	int8_t x[24];
+	uint8_t *soft = &buf[C7_RX_RAM + (hard != NULL ? 0x48 : 0x1C8)];
+
+	dmrFecFieldSymbols(field, x);
+	if (hard != NULL) {
+		memset(hard, 0, 6);
+	}
+	for (int i = -6; i < 24; i++) {
+		int j = i + halves / 2;
+		int v = ((j >= 0 && j < 24 ? x[j] : 0) + (j >= -1 && j < 23 ? x[j + 1] : 0)) * 7 / 2;
+		if (i < 0) {
+			soft[2 * (24 + 54 + i)] = (uint8_t)(v & 0x7F);
+			continue;
+		}
+		if (hard == NULL) {
+			soft[2 * i] = (uint8_t)(v & 0x7F);
+			continue;
+		}
+		uint8_t dibit = (uint8_t)((v < 0 ? 2 : 0) | (v < -14 || v > 14 ? 1 : 0));
+
+		hard[i / 4] |= (uint8_t)(dibit << (6 - 2 * (i % 4)));
+		if (i >= 6) {
+			soft[2 * i] = (uint8_t)(v & 0x7F);
+		}
 	}
 }
 
@@ -1916,7 +1950,10 @@ static void test_tx_listen_rc(void)
 	uint8_t field[6];
 	static const uint8_t sync[6] = { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 };
 	int listened = 0, rcs = 0;
-	for (int k = 0; k < 30 && listened < 7; k++) {
+	dmrFecRcField(2, DMR_RC_CEASE, field);
+	memcpy(&buf[C7_RX_RAM + 0x30 + 3], field, 6);
+	soft_field(&buf[C7_RX_RAM + 0x1C8], field, 9);
+	for (int k = 0; k < 40 && listened < 10; k++) {
 		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
 			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
 			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
@@ -1928,12 +1965,14 @@ static void test_tx_listen_rc(void)
 		listened++;	// a listen slot: what the BS sends lands in the tap
 		uint8_t *hard = &buf[C7_RX_RAM + 0x30 + 3], *soft = &buf[C7_RX_RAM + 0x1C8];
 		switch (listened) {
-		case 1:	// a cease, first area
-			dmrFecRcField(2, DMR_RC_CEASE, field);
-			memcpy(hard, field, 6);
-			hard[6] = 1;
+		case 1:	// nothing new: the areas hold the last transmission's cease
 			break;
-		case 2:	// nothing new
+		case 2:	// a cease with 5 bit errors, first area
+			dmrFecRcField(2, DMR_RC_CEASE, field);
+			field[1] ^= 0x92;
+			field[3] ^= 0x11;
+			memcpy(hard, field, 6);
+			hard[6] = 2;
 			break;
 		case 3:	// another color code
 			dmrFecRcField(3, DMR_RC_CEASE, field);
@@ -1954,6 +1993,18 @@ static void test_tx_listen_rc(void)
 			hard[6] = 6;
 			soft_field(soft, field, 6);
 			break;
+		case 7:	// a cease half a symbol late: too many bit errors, but its symbols match
+			dmrFecRcField(2, DMR_RC_CEASE, field);
+			late_field(hard, field, 1);
+			hard[6] = 7;
+			break;
+		case 8:	// and 3.5 symbols late, as after a minute
+			late_field(hard, field, 7);
+			hard[6] = 8;
+			break;
+		case 9:	// the same in the second area: the receiver came up with its slots the other way round
+			late_field(NULL, field, 7);
+			break;
 		}
 		dmr_event_t evs[32];
 		static dmr_burst_t bs[32];
@@ -1961,6 +2012,7 @@ static void test_tx_listen_rc(void)
 		for (int i = 0; i < n; i++) {
 			if (evs[i].kind == DMR_EV_RC) {
 				CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE));
+				CHECK(evs[i].flags == (rcs == 0 || rcs >= 3 ? DMR_RC_WEAK : 0));	// bit errors, then the symbols
 				rcs++;
 			}
 		}
@@ -1972,8 +2024,8 @@ static void test_tx_listen_rc(void)
 	for (int i = 0; i < n; i++) {
 		rcs += evs[i].kind == DMR_EV_RC;
 	}
-	CHECK(listened >= 6);
-	CHECK(rcs == 3 && eng.st.rc_tap == 3);
+	CHECK(listened >= 9);
+	CHECK(rcs == 6 && eng.st.rc_tap == 6);
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
 	count_kind(0xFF, NULL);
@@ -2031,9 +2083,11 @@ static void test_tx_repeater_lock(void)
 {
 	// The repeater's slots: slot n (started at the n-th tick from here) carries TC n & 1. Its burst's deframe comes
 	// late in slot n, or just after the interrupt that starts slot n + 1; the first TX-vector interrupt a slot after
-	// the last receive one, or 5 ms after it in the same slot: every way the same lock and TX slot
-	for (int mode = 0; mode < 4; mode++) {
-		int early = mode & 1, same = mode >> 1;
+	// the last receive one, or 5 ms after it in the same slot: every way the same lock and TX slot. A start that
+	// listens receives in every slot from the arming that isn't ours
+	for (int mode = 0; mode < 8; mode++) {
+		int early = mode & 1, same = (mode >> 1) & 1;
+		uint32_t other = mode >> 2 ? 0x40u : 0u;
 		for (int ts = 1; ts <= 2; ts++) {
 			setup();
 			hrc7000_dmr_run(&eng);
@@ -2059,6 +2113,9 @@ static void test_tx_repeater_lock(void)
 				}
 				if (k == early) {	// the call starts after the first burst: it waits, receiving, for the lock
 					CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, (int8_t)ts, DMR_ACCESS_IMPOLITE));
+					if (other != 0) {
+						hrc7000_dmr_tx_listen(&eng);
+					}
 					dmr_tx_burst_t a = voice(0, 0x11);
 					CHECK(hrc7000_dmr_tx_queue(&eng, &a));
 				}
@@ -2073,7 +2130,7 @@ static void test_tx_repeater_lock(void)
 			CHECK(eng.st.rx_lc_header == 0 && hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_SLOTON) == 0);
 			tick(false);				// arms: no LAYER2 write but TXRX
 			n++;
-			CHECK(REG(C7_LAYER2_SLOTON) == 0 && REG(C7_LAYER2_CONTROL) == 0xC4 && REG(C7_LAYER2_TXRX_CTRL) == 0);
+			CHECK(REG(C7_LAYER2_SLOTON) == 0 && REG(C7_LAYER2_CONTROL) == 0xC4 && REG(C7_LAYER2_TXRX_CTRL) == other);
 			CHECK((REG(C7_LOCAL_CC) & 0xFu) == 5 && eng.st.tx_rejected == 0);
 			REG(C7_LAYER2_STATUS) = 1u << 31;	// not used through a repeater
 			for (int i = 0; i < 2; i++) {		// the TX slot decided at each tick is the next one, n + 1
@@ -2083,7 +2140,7 @@ static void test_tx_repeater_lock(void)
 					n++;
 				}
 				tick(true);
-				CHECK(REG(C7_LAYER2_TXRX_CTRL) == (((n + 1) & 1) == ts - 1 ? 0x80u : 0u));
+				CHECK(REG(C7_LAYER2_TXRX_CTRL) == (((n + 1) & 1) == ts - 1 ? 0x80u : other));
 			}
 			hrc7000_dmr_tx_abort(&eng);
 			tick(true);

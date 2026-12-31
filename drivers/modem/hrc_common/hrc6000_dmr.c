@@ -886,6 +886,9 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 	const hrc_chip_t *chip = hrc_chip(e->dev);
 	bool reported = e->st.rc_reports != e->tap_reports;
 	e->tap_reports = e->st.rc_reports;
+	// A transmission's first read only notes what the areas hold: the cease that ended our last one can still be there
+	bool live = e->tap_live;
+	e->tap_live = true;
 	if (e->cc_filter < 0) {
 		return;
 	}
@@ -905,7 +908,8 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		e->tap_sum[a] = sum;
 		e->st.rc_tap_changed++;
 		uint8_t command;
-		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command) < 0 || reported) {
+		bool weak;
+		if (!live || dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command, &weak) < 0 || reported) {
 			continue;
 		}
 		e->st.rc_tap++;
@@ -913,7 +917,7 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		if (ev != NULL) {
 			ev->ev.kind = DMR_EV_RC;
 			ev->ev.ts = -1;
-			ev->ev.flags = 0;
+			ev->ev.flags = weak ? DMR_RC_WEAK : 0u;
 			ev->ev.arg = dmrFecRcInfo(command);
 			ev->ev.burst = NULL;
 			ev_commit(e);
@@ -3305,6 +3309,7 @@ void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
+		e->tap_live = false;
 	}
 	unlock(e);
 }

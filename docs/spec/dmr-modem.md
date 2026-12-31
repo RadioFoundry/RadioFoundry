@@ -427,9 +427,18 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   nothing for it. After each listen slot the engine reads the chip's receive tap instead (the HR_C5000 and HR_C6000:
   `hrc_chip_t` `tap_addr`, `tap_field`; the HR_C7000: [modem-hrc7000.md](modem-hrc7000.md) 5.4): the burst received,
   a voice-layout burst's 48-bit sync / EMB / RC field first. It decodes the field (`dmrFecRcFromField`) when its EMB
-  has our color code, PI 1 and LCSS 00. Only an area that changed since its last read is decoded, and none the chip
-  reported itself in that listen slot, so one burst counts once. `rct` in the modem diagnostics: RCs found / areas
-  changed.
+  has our color code, PI 1 and LCSS 00. A burst heard between our own can have many bit errors, on some radios in most
+  bursts of an over: with more than 2 in the EMB (up to 4, when it isn't nearer to another EMB) or 3 in the RC (up to
+  6, where the nearest command is still the only one) the RC is reported with `DMR_RC_WEAK`. Two EMBs differ in at
+  least 6 bits and two commands in 12, so another burst's field is seldom taken for one, and random bits pass as a
+  cease about once in 65,000. A receiver whose symbol timing slides while the radio sends has more errors still. Where
+  the chip gives the field's demodulated symbols (the HR_C7000), they are compared with a cease command's and request's
+  (`dmrFecCeaseFromSymbols`: received from 3/4 of a symbol early to 6 symbols late, our color code's EMB the best fit),
+  and a cease found that way is reported with `DMR_RC_WEAK` too. The stack obeys a weak cease only when a second is
+  heard within `DMR_CALL_RC_CONFIRM_MS`, as for burst F. Only an area that changed since its last read is decoded, and
+  none the chip reported itself in that listen slot, so one burst counts once. A transmission's first read only notes
+  what the areas hold: when the user keys again in the channel's hang time, the cease that ended the last transmission
+  is still there, and decoded it would end the new one. `rct` in the modem diagnostics: RCs found / areas changed.
 
 - Repeater call hang time: the repeater keeps the outbound up after a call; an MS that keys in it does not need BS
   activation and should reply on the same slot (and talkgroup, if group hang applies).

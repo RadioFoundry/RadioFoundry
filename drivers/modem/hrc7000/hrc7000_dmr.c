@@ -517,7 +517,9 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 // per bit, bits 5-0, the hard bit = 32 or more). An area unchanged since its last read holds the same burst, or a
 // stale one, and is skipped. One slot is listened to between two reads: one RC at most
 #define TAP_AREA_0	(C7_RX_RAM + 0x30u + 3u)	// the field, after the CACH
+#define TAP_SOFT_FIELD_0	(C7_RX_RAM + 0x48u)	// the first area's soft values, no CACH
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
+#define TAP_SYM_FIELD	(24u + 54u)	// the field's place in the burst, in tap symbols: the field, the first half
 #define TAP_HARD_LEN	12u	// the field (6) and as many voice bytes: they change per burst
 #define TAP_SOFT_LEN	96u	// the field's 48 bits and as many voice bits
 // Read after our burst is armed, off its deadline, so from flash
@@ -535,8 +537,11 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 	if (e->cc_filter < 0) {
 		return;
 	}
-	bool found = false;
+	bool found = false, weak = false;
 	uint8_t command = 0;
+	// A transmission's first read only notes what the areas hold: the cease that ended our last one can still be there
+	bool live = e->tap_live;
+	e->tap_live = true;
 	for (int a = 0; a < 2; a++) {
 		const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
 		uint32_t sum = tap_hash(p, a == 0 ? TAP_HARD_LEN : TAP_SOFT_LEN);
@@ -545,6 +550,9 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 		}
 		e->tap_sum[a] = sum;
 		e->st.rc_tap_changed++;
+		if (!live) {
+			continue;
+		}
 		uint8_t field[6];
 		if (a == 0) {
 			for (uint8_t i = 0; i < 6u; i++) {
@@ -558,13 +566,32 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 				}
 			}
 		}
-		if (!found && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command) >= 0) {
+		if (!found && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command, &weak) >= 0) {
 			found = true;
+		}
+		if (!found) {
+			// While we send, the receiver's symbol timing slides, 3 symbols in a minute: matched by its symbols, with
+			// those before the field
+			int8_t sym[DMR_CEASE_LATE + 24];
+			dmrFecFieldSymbols(field, &sym[DMR_CEASE_LATE]);
+			for (uint8_t i = 0; i < sizeof sym; i++) {
+				uint8_t at = (uint8_t)(i + (i < DMR_CEASE_LATE ? TAP_SYM_FIELD : 0u) - DMR_CEASE_LATE);
+				sym[i] = a == 0 && at < 6u ? (int8_t)(sym[i] * DMR_SYMBOL_SOFT)	// under the area's hard bits
+						: (int8_t)-hrc_soft_value(e->dev->buf[(a == 0 ? TAP_SOFT_FIELD_0 : TAP_SOFT_1) + 2u * at]);
+			}
+			found = weak = dmrFecCeaseFromSymbols(sym, (uint8_t)e->cc_filter, &command);
 		}
 	}
 	if (found) {
 		e->st.rc_tap++;
-		ev_simple(e, DMR_EV_RC, -1, dmrFecRcInfo(command));
+		hrc7000_dmr_evslot_t *s = ev_alloc(e);
+		if (s != NULL) {
+			s->ev.kind = DMR_EV_RC;
+			s->ev.ts = -1;
+			s->ev.flags = weak ? DMR_RC_WEAK : 0u;
+			s->ev.arg = dmrFecRcInfo(command);
+			ev_commit(e);
+		}
 	}
 }
 
@@ -623,7 +650,7 @@ static void aligned_arm(hrc7000_dmr_t *e)
 }
 
 // The TC lock wait, at each receive tick: arm once locked, give up (TX_REJECTED, nothing sent) after
-// TC_LOCK_WAIT_TICKS, as stock does not key on a repeater without the lock either
+// TC_LOCK_WAIT_TICKS: without the lock there is no slot on the repeater to key in
 static void lock_tick(hrc7000_dmr_t *e)
 {
 	if (e->tx_abort_req) {
@@ -632,9 +659,10 @@ static void lock_tick(hrc7000_dmr_t *e)
 		e->st.txb_lock_wait = e->tx_wait;
 		e->st.txb_tc_agree = e->tc_agree;
 		e->st.txb_deframe_ms = e->st.rx_deframe_ms;
-		// No LAYER2_CONTROL or SLOTON write: in 0xC4 the TX slots already follow the receiver (stock writes only
-		// TXRX at the key-up)
-		w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+		// No LAYER2_CONTROL or SLOTON write: in 0xC4 the TX slots already follow the receiver. The coming slot is
+		// received when the start listens: our first burst can be in the one after, and with both slots gone without
+		// receiving, the receiver heard nothing for the whole transmission
+		w(e, C7_LAYER2_TXRX_CTRL, listen_ctl(e));
 		set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_ARMING;
 	} else if (++e->tx_wait > TC_LOCK_WAIT_TICKS) {
@@ -1477,6 +1505,7 @@ void hrc7000_dmr_tx_listen(hrc7000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
+		e->tap_live = false;
 		if (e->tx_timing != DMR_TIMING_ALIGNED) {
 			w(e, C7_LAYER2_CONTROL, L2_ACTIVE_RX_FOLLOW);	// aligned: the receiver already keeps its passive timing
 		} else if (e->tx_state == TXS_ARMING) {
