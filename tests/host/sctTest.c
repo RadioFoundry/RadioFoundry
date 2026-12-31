@@ -2801,6 +2801,44 @@ static void test_dmr_rx_outbound(void)
 	CHECK(ev_bursts[2].lc_valid && ev_bursts[2].lc[7] == 0x60);
 }
 
+// Through a repeater, a burst numbered before the chip verified its slots carries DMR_RX_TS_UNSURE (its slot may be
+// the other one); once verified, none does. On a direct channel none ever does
+static void test_dmr_rx_ts_unsure(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	static const uint8_t found[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS };
+	static const uint8_t verified[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_VERIFIED };
+	uint8_t csbk2[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_TS2, 10, 0xBD, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00,
+			      0x02, 0x03 };
+	int n = 0, unsure = 0;
+
+	start();
+	m->configure(&rmo);
+	chip_packet(found, sizeof(found), SCT_TYPE_READ, 60);
+	sct_dmr_poll(70);
+	nev = 0;
+	chip_packet(csbk2, 13, 0x30, 100);
+	sct_dmr_poll(130);
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		n += evs[i].kind == DMR_EV_BURST_RX;
+		unsure += evs[i].kind == DMR_EV_BURST_RX && (evs[i].flags & DMR_RX_TS_UNSURE);
+	}
+	CHECK(n == 1 && unsure == 1);
+	chip_packet(verified, sizeof(verified), SCT_TYPE_READ, 160);
+	sct_dmr_poll(170);
+	CHECK(m->slot_verified());
+	nev = 0;
+	n = unsure = 0;
+	chip_packet(csbk2, 13, 0x30, 220);
+	sct_dmr_poll(250);
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		n += evs[i].kind == DMR_EV_BURST_RX;
+		unsure += evs[i].kind == DMR_EV_BURST_RX && (evs[i].flags & DMR_RX_TS_UNSURE);
+	}
+	CHECK(n == 1 && unsure == 0);
+	m->stop();
+}
+
 // A call the chip plays on a repeater's outbound ends at a control burst on its own slot (a terminator missed, or a
 // lost slot's call under this label): left on, its voice bursts went on for minutes on a control slot that had none.
 // A control burst on the other slot leaves it
@@ -8105,6 +8143,7 @@ int main(void)
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_voice_ticks();
+	test_dmr_rx_ts_unsure();
 	test_dmr_rx_voice_cut_by_control();
 	test_dmr_rx_slot_sync();
 	test_dmr_rx_other_term();

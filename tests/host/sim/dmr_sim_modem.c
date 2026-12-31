@@ -11,6 +11,8 @@ sim_modem_t sim;
 static void emit(uint8_t kind, int8_t ts, uint32_t arg, const dmr_burst_t *b)
 {
 	dmr_event_t ev = { .kind = kind, .ts = ts, .arg = arg, .burst = b };
+	if (kind == DMR_EV_BURST_RX && sim.slot_unverified)
+		ev.flags = DMR_RX_TS_UNSURE;
 
 	if (sim.cb)
 		sim.cb(&ev, sim.ctx);

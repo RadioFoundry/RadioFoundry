@@ -341,6 +341,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   `DMR_TX_ERR_NO_REPEATER` if it hasn't after `DMR_CALL_SLOT_VERIFY_MS` (1 s). On a board with `dmr_wake_listen` the
   wait receives too. Keyed deaf, the modem heard no outbound to settle the slots from, the repeater then counted as
   dropped, and the key-up became a wake-up that cost the call about 0.7 s.
+  Such a modem also marks each burst it numbered before then with `DMR_RX_TS_UNSURE` in its `DMR_EV_BURST_RX` flags:
+  marked when received, so a burst still queued when the slots are verified keeps its doubt. The Tier III engine reads
+  it through `dmr_call_rx_ts_unsure` ([dmr-trunking.md](dmr-trunking.md) 7.1).
   - Through a repeater the radio task calls `dmr_call_key_listening()` just before `tx()`. The board's `tx()` then
     only arms, and the receiver stays on until the first burst (`dmr_wake_listen(false)`). A key-up keyed some other
     way switches to receive at its first poll.

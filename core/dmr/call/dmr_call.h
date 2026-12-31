@@ -417,6 +417,8 @@ typedef struct {
 bool dmr_call_data_tx(const dmr_data_source_t *src);
 // A list is being sent (or its repeater woken)
 bool dmr_call_data_busy(void);
+// During the RX tap (dmr_call_set_rx_tap): the burst's slot number may name the other slot (DMR_RX_TS_UNSURE)
+bool dmr_call_rx_ts_unsure(void);
 // The modem's driver found its chip not answering and is restarting it: a transmission now would be refused
 // (DMR_TX_ERR_MODEM_FAULT). Asked before the transmitter keys, so the refusal names the modem
 bool dmr_call_modem_fault(void);

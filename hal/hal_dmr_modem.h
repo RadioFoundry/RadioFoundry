@@ -100,11 +100,16 @@ typedef enum {
 // channel is another one's (a cach_ticks modem: its ticks are then not our repeater's)
 enum { DMR_TICK_AT_KNOWN = 1u, DMR_TICK_AT_BUSY = 2u, DMR_TICK_CC_OTHER = 4u };
 enum { DMR_RC_EMBEDDED = 1u };
+// DMR_EV_BURST_RX: its ts may name the other slot, or be 0 in place of either. A modem that settles a repeater's slot
+// numbering some time after it starts receiving (slot_verified: after a tune or its own transmission) says so for each
+// burst received before then
+enum { DMR_RX_TS_UNSURE = 1u };
 
 typedef struct {
 	uint8_t kind;		// dmr_event_kind_t
 	int8_t ts;
-	uint8_t flags;		// DMR_EV_SLOT_TICK: DMR_TICK_*; DMR_EV_SHORT_LC: its CRC-8; DMR_EV_RC: DMR_RC_*; 0 otherwise
+	uint8_t flags;		// DMR_EV_SLOT_TICK: DMR_TICK_*; DMR_EV_SHORT_LC: its CRC-8; DMR_EV_RC: DMR_RC_*;
+			// DMR_EV_BURST_RX: DMR_RX_*; 0 otherwise
 	uint32_t arg;
 	const dmr_burst_t *burst;	// DMR_EV_BURST_RX only, valid during the callback
 } dmr_event_t;
