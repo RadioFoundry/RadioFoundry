@@ -2476,9 +2476,11 @@ static void about_checks(void)
 // Receiving and Home's last heard, at every display class: the caller's whole ID database text (not cut to a contact
 // name's 16 characters), its callsign first on a line of its own, a text with no callsign whole; on 128x64 the last
 // heard has one line, the callsign alone
+typedef struct { const char *name, *geom, *script, *expect; } geom_case_t;
+static void geom_cases(const char *what, const geom_case_t *cases, size_t count);
 static void caller_checks(void)
 {
-	static const struct { const char *name, *geom, *script, *expect; } cases[] = {
+	static const geom_case_t cases[] = {
 		{ "call: callsign, name, town", NULL, "rx:3196212,31266,g",
 		  "shows=KC8WXM shows=Steven shows=Petoskey hides=KC8WXM_Steven" },
 		{ "call: no callsign", NULL, "rx:3100006,31266,g", "shows=Steven_Peters" },
@@ -2498,9 +2500,31 @@ static void caller_checks(void)
 		{ "last heard: one line, the callsign", "128x64", "call:3196212,31266,g wait:11000",
 		  "shows=KC8WXM hides=Steven" },
 	};
+	geom_cases("caller", cases, sizeof cases / sizeof cases[0]);
+}
+
+#if CONFIG_P25_TRUNK
+// The site and the NAC of a trunked P25 channel at every display class, with the longest power name too: the NAC gives
+// up its word before anything is left out
+static void p25_site_checks(void)
+{
+	static const geom_case_t cases[] = {
+		{ "all three", NULL, "dlmode:p25 p25t:2,0,0,0,0,0,254,254", "shows=1W shows=254-254 shows=NAC_293" },
+		{ "the longest power", NULL, "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254",
+		  "shows=500mW shows=254-254 shows=293" },
+		{ "no room for the word", "240x320i10x5", "worst dlmode:p25 p25t:2,0,0,0,0,0,254,254", "shows=293 hides=NAC" },
+		{ "room for it without a site", "240x320i10x5", "worst dlmode:p25 p25t:2", "shows=500mW shows=NAC_293" },
+	};
+	geom_cases("P25 site", cases, sizeof cases / sizeof cases[0]);
+}
+#endif
+
+// Runs each case at its display class, or at all of them
+static void geom_cases(const char *what, const geom_case_t *cases, size_t count)
+{
 	char err[300], buf[200];
 	for (int g = 0; g < sim_geom_count; g++) {
-		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		for (size_t i = 0; i < count; i++) {
 			if (cases[i].geom != NULL && strcmp(cases[i].geom, sim_geoms[g].name) != 0)
 				continue;
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
@@ -2520,7 +2544,7 @@ static void caller_checks(void)
 			if (ok)
 				ok = sim_run(buf, err, sizeof err);
 			if (!ok) {
-				printf("FAIL caller %s [%s]: %s\n", cases[i].name, sim_geoms[g].name, err);
+				printf("FAIL %s %s [%s]: %s\n", what, cases[i].name, sim_geoms[g].name, err);
 				fails++;
 			}
 		}
@@ -3289,6 +3313,9 @@ int main(void)
 	about_checks();
 	call_screen_checks();
 	caller_checks();
+#if CONFIG_P25_TRUNK
+	p25_site_checks();
+#endif
 #if CONFIG_CONTACT_EDIT
 	caller_contact_check();
 #endif

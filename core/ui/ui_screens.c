@@ -1997,16 +1997,20 @@ bool theme_list(uint8_t src, int i, sbuf_t *b, const theme_ctx_t *c, uint8_t *to
 #if CONFIG_P25
 		if (v->ch.mode == RADIO_MODE_P25) {
 #if CONFIG_P25_TRUNK
-			// The site of the control channel held, once heard ("001-002": RFSS, site). Before the NAC, so that a
-			// narrow display leaves out the NAC
+			// The site of the control channel held, once heard ("001-002": RFSS, site). Before the NAC, which has a
+			// shorter form
 			if (i == 1 && v->p25.trunk == RADIO_P25_TRUNK_CONTROL && v->p25.site != 0xFF) {
 				sb_u32(b, v->p25.rfss, 3);
 				sb_chr(b, '-');
 				sb_u32(b, v->p25.site, 3);
 			}
 #endif
-			if (i == 2)
-				sb_nac(b, v->p25.rx_nac);
+			if (i == 2) {	// the code alone where the word doesn't fit too: "10W 001-002 293"
+				if (gfx_text_width(c->f, "NAC 293") <= c->w)
+					sb_nac(b, v->p25.rx_nac);
+				else
+					sb_hex(b, v->p25.rx_nac, 3);
+			}
 			return i < 3;
 		}
 #endif
