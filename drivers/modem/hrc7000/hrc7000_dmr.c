@@ -515,13 +515,14 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 // voice-layout burst's 48-bit sync / EMB / RC field first, in two areas (modem-hrc7000.md 5.4). The second area's
 // first bytes are overwritten by the first's soft values, so its field is taken from its own soft values (one byte
 // per bit, bits 5-0, the hard bit = 32 or more). An area unchanged since its last read holds the same burst, or a
-// stale one, and is skipped. One slot is listened to between two reads: one RC at most
+// stale one, and is skipped; tx_listen takes the first checksums, so nothing from before the transmission counts. One
+// slot is listened to between two reads: one RC at most
 #define TAP_AREA_0	(C7_RX_RAM + 0x30u + 3u)	// the field, after the CACH
 #define TAP_SOFT_FIELD_0	(C7_RX_RAM + 0x48u)	// the first area's soft values, no CACH
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
 #define TAP_SYM_FIELD	(24u + 54u)	// the field's place in the burst, in tap symbols: the field, the first half
 #define TAP_HARD_LEN	12u	// the field (6) and as many voice bytes: they change per burst
-#define TAP_SOFT_LEN	96u	// the field's 48 bits and as many voice bits
+#define TAP_SOFT_LEN	(2u * TAP_SYM_FIELD)	// the soft values the symbols are taken from
 // Read after our burst is armed, off its deadline, so from flash
 ENG_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 {
@@ -532,6 +533,14 @@ ENG_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 	return sum;
 }
 
+// The checksums of the first area's hard bits, the second's soft values and the first's soft values (tap_sum)
+ENG_FLASHFUNC static void tap_sums(const hrc7000_dmr_t *e, uint32_t sum[3])
+{
+	sum[0] = tap_hash(&e->dev->buf[TAP_AREA_0], TAP_HARD_LEN);
+	sum[1] = tap_hash(&e->dev->buf[TAP_SOFT_1], TAP_SOFT_LEN);
+	sum[2] = tap_hash(&e->dev->buf[TAP_SOFT_FIELD_0], TAP_SOFT_LEN);
+}
+
 ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 {
 	if (e->cc_filter < 0) {
@@ -539,20 +548,17 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 	}
 	bool found = false, weak = false;
 	uint8_t command = 0;
-	// A transmission's first read only notes what the areas hold: the cease that ended our last one can still be there
-	bool live = e->tap_live;
-	e->tap_live = true;
+	uint32_t sum[3];
+	tap_sums(e, sum);
 	for (int a = 0; a < 2; a++) {
-		const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
-		uint32_t sum = tap_hash(p, a == 0 ? TAP_HARD_LEN : TAP_SOFT_LEN);
-		if (sum == e->tap_sum[a]) {
+		// The bits are decoded when they changed, the symbols when their soft values did
+		bool bits = sum[a] != e->tap_sum[a];
+		bool syms = a == 0 ? sum[2] != e->tap_sum[2] : bits;
+		if (!bits && !syms) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
 		e->st.rc_tap_changed++;
-		if (!live) {
-			continue;
-		}
+		const volatile uint8_t *p = &e->dev->buf[a == 0 ? TAP_AREA_0 : TAP_SOFT_1];
 		uint8_t field[6];
 		if (a == 0) {
 			for (uint8_t i = 0; i < 6u; i++) {
@@ -566,10 +572,10 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 				}
 			}
 		}
-		if (!found && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command, &weak) >= 0) {
+		if (!found && bits && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command, &weak) >= 0) {
 			found = true;
 		}
-		if (!found) {
+		if (!found && syms) {
 			// While we send, the receiver's symbol timing slides, 3 symbols in a minute: matched by its symbols, with
 			// those before the field
 			int8_t sym[DMR_CEASE_LATE + 24];
@@ -582,6 +588,7 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 			found = weak = dmrFecCeaseFromSymbols(sym, (uint8_t)e->cc_filter, &command);
 		}
 	}
+	memcpy(e->tap_sum, sum, sizeof sum);
 	if (found) {
 		e->st.rc_tap++;
 		hrc7000_dmr_evslot_t *s = ev_alloc(e);
@@ -1505,7 +1512,7 @@ void hrc7000_dmr_tx_listen(hrc7000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
-		e->tap_live = false;
+		tap_sums(e, e->tap_sum);	// what the tap holds came before this transmission, the last one's cease too
 		if (e->tx_timing != DMR_TIMING_ALIGNED) {
 			w(e, C7_LAYER2_CONTROL, L2_ACTIVE_RX_FOLLOW);	// aligned: the receiver already keeps its passive timing
 		} else if (e->tx_state == TXS_ARMING) {

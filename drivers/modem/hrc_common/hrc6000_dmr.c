@@ -878,38 +878,43 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2).
 // The chip reports nothing for it, but its receive tap (tap_addr) holds the burst with that field where a voice burst's
 // sync or EMB goes. Read the field and the voice bytes after it, which change per burst: an area unchanged since its
-// last read holds the same burst, or a stale one, and is skipped. One slot is listened to between two reads, so an RC
+// last read holds the same burst, or a stale one, and is skipped (tx_listen takes the first checksums, so nothing from
+// before the transmission counts). One slot is listened to between two reads, so an RC
 // the chip reported since (rc_report: a class 3 or burst F) is this burst's: not counted twice
 #define TAP_READ_LEN	12u	// the field (6) and as many voice bytes
-static void rc_tap_read(hrc6000_dmr_t *e)
+// One area's field and voice bytes, and their checksum. False when the chip has no such area or the read failed
+static bool tap_area(hrc6000_dmr_t *e, int a, uint8_t raw[TAP_READ_LEN], uint32_t *sum)
 {
 	const hrc_chip_t *chip = hrc_chip(e->dev);
+	uint8_t addr = chip->tap_addr[a];
+	if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
+		return false;
+	}
+	*sum = 2166136261u;	// FNV-1a
+	for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
+		*sum = (*sum ^ raw[i]) * 16777619u;
+	}
+	return true;
+}
+
+static void rc_tap_read(hrc6000_dmr_t *e)
+{
 	bool reported = e->st.rc_reports != e->tap_reports;
 	e->tap_reports = e->st.rc_reports;
-	// A transmission's first read only notes what the areas hold: the cease that ended our last one can still be there
-	bool live = e->tap_live;
-	e->tap_live = true;
 	if (e->cc_filter < 0) {
 		return;
 	}
 	for (int a = 0; a < 2; a++) {
 		uint8_t raw[TAP_READ_LEN];
-		uint8_t addr = chip->tap_addr[a];
-		if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
-			continue;
-		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
-			sum = (sum ^ raw[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		uint32_t sum;
+		if (!tap_area(e, a, raw, &sum) || sum == e->tap_sum[a]) {
 			continue;
 		}
 		e->tap_sum[a] = sum;
 		e->st.rc_tap_changed++;
 		uint8_t command;
 		bool weak;
-		if (!live || dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command, &weak) < 0 || reported) {
+		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command, &weak) < 0 || reported) {
 			continue;
 		}
 		e->st.rc_tap++;
@@ -3309,7 +3314,14 @@ void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
-		e->tap_live = false;
+		// What the areas hold now came before this transmission: the cease that ended the last one can still be there
+		for (int a = 0; a < 2; a++) {
+			uint8_t raw[TAP_READ_LEN];
+			uint32_t sum;
+			if (tap_area(e, a, raw, &sum)) {
+				e->tap_sum[a] = sum;
+			}
+		}
 	}
 	unlock(e);
 }

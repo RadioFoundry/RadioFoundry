@@ -2208,6 +2208,13 @@ static void test_tx_listen_rc(void)
 	fresh_engine();
 	pending_burst = false;
 	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint8_t burst[12];
+	int listened = 0;
+	uint32_t t = 7500000;
+	memset(burst, 0xA5, sizeof burst);
+	dmrFecRcField(2, DMR_RC_CEASE, burst + 3);	// the last transmission's cease, in both areas
+	memcpy(&rd[2][0x30], burst, sizeof burst);
+	memcpy(&rd[2][0x60], burst, sizeof burst);
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
 	hrc6000_dmr_tx_listen(&eng);
 	for (int i = 0; i < 8; i++) {
@@ -2217,13 +2224,6 @@ static void test_tx_listen_rc(void)
 	hrc6000_dmr_tx_end(&eng);
 	nev = 0;
 
-	uint8_t burst[12];
-	int listened = 0;
-	uint32_t t = 7500000;
-	memset(burst, 0xA5, sizeof burst);
-	dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
-	memcpy(&rd[2][0x30], burst, sizeof burst);
-	memcpy(&rd[2][0x60], burst, sizeof burst);
 	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
@@ -2261,6 +2261,51 @@ static void test_tx_listen_rc(void)
 		}
 	}
 	CHECK(weak == 1);
+}
+
+// The tap's areas as they were when the transmission began aren't decoded: not after a color code filter set during it
+// (none was read until then), nor in place of a fresh cease in the first slot listened to, which counts
+static void test_tx_listen_rc_first(void)
+{
+	for (int late_filter = 0; late_filter < 2; late_filter++) {
+		fresh_engine();
+		pending_burst = false;
+		hrc6000_dmr_set_cc_filter(&eng, late_filter ? -1 : 2);
+		uint8_t burst[12];
+		memset(burst, 0xA5, sizeof burst);
+		dmrFecRcField(2, DMR_RC_CEASE, burst + 3);	// the last transmission's cease, in both areas
+		memcpy(&rd[2][0x30], burst, sizeof burst);
+		memcpy(&rd[2][0x60], burst, sizeof burst);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+		hrc6000_dmr_tx_listen(&eng);
+		for (int i = 0; i < 8; i++) {
+			dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+			CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+		}
+		hrc6000_dmr_tx_end(&eng);
+		nev = 0;
+		int listened = 0;
+		uint32_t t = 7500000;
+		for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
+			int r50, r41;
+			tx_tick(t, &r50, &r41);
+			if ((r41 & ~0x08) == 0x50) {	// a listen slot (0x08: any color code, while no filter is set)
+				listened++;
+				if (late_filter && listened == 2) {
+					hrc6000_dmr_set_cc_filter(&eng, 2);	// the areas still the last transmission's
+				}
+				if (listened == (late_filter ? 3 : 1)) {
+					burst[11] = 0x11;	// the site's cease again, a new burst
+					memcpy(&rd[2][0x30], burst, sizeof burst);
+				}
+			}
+			drain();
+			t += 30000;
+		}
+		drain();
+		CHECK(listened >= 4);
+		CHECK(count_ev(DMR_EV_RC) == 1 && eng.st.rc_tap == 1);
+	}
 }
 
 // DMR_BURST_EMPTY: our slot left empty and received (an SFR's gap), counted as taken, no PA
@@ -4719,6 +4764,7 @@ int main(void)
 	test_tx_burst_f();
 	test_tx_listen();
 	test_tx_listen_rc();
+	test_tx_listen_rc_first();
 	test_tx_empty_slot();
 	test_tx_fill();
 	test_tx_crc_and_underrun();

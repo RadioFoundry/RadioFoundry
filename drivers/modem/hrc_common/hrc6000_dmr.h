@@ -378,7 +378,6 @@ typedef struct {
 	uint32_t tap_sum[2];	// a checksum of each receive tap area at its last read: only a changed one is decoded
 	uint32_t tap_reports;	// st.rc_reports at that read: one since means the chip reported this burst's RC already
 	uint8_t tx_phase;	// phase (tick & 1) of our slots
-	bool tap_live;		// this transmission has read the tap once: what changes from now on is new
 	bool tx_end_req;
 	bool tx_abort_req;
 	uint32_t tx_wait;	// ticks waited for alignment

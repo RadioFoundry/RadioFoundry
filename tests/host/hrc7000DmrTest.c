@@ -1945,15 +1945,15 @@ static void test_tx_listen_rc(void)
 	hrc7000_dmr_set_cc_filter(&eng, 2);
 	tick(false);
 	count_kind(0xFF, NULL);
-	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	hrc7000_dmr_tx_listen(&eng);
 	uint8_t field[6];
 	static const uint8_t sync[6] = { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 };
 	int listened = 0, rcs = 0;
-	dmrFecRcField(2, DMR_RC_CEASE, field);
+	dmrFecRcField(2, DMR_RC_CEASE, field);	// the last transmission's cease, in both areas
 	memcpy(&buf[C7_RX_RAM + 0x30 + 3], field, 6);
 	soft_field(&buf[C7_RX_RAM + 0x1C8], field, 9);
-	for (int k = 0; k < 40 && listened < 10; k++) {
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	hrc7000_dmr_tx_listen(&eng);
+	for (int k = 0; k < 44 && listened < 11; k++) {
 		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
 			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
 			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
@@ -2005,6 +2005,9 @@ static void test_tx_listen_rc(void)
 		case 9:	// the same in the second area: the receiver came up with its slots the other way round
 			late_field(NULL, field, 7);
 			break;
+		case 10:	// a new voice byte, the soft values still case 8's cease: none
+			hard[6] = 10;
+			break;
 		}
 		dmr_event_t evs[32];
 		static dmr_burst_t bs[32];
@@ -2024,8 +2027,53 @@ static void test_tx_listen_rc(void)
 	for (int i = 0; i < n; i++) {
 		rcs += evs[i].kind == DMR_EV_RC;
 	}
-	CHECK(listened >= 9);
+	CHECK(listened >= 10);
 	CHECK(rcs == 6 && eng.st.rc_tap == 6);
+	hrc7000_dmr_tx_abort(&eng);
+	tick(true);
+	count_kind(0xFF, NULL);
+}
+
+// A fresh cease in the first slot listened to counts, though the tap held the last transmission's cease when it began
+static void test_tx_listen_rc_first(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_set_cc_filter(&eng, 2);
+	tick(false);
+	count_kind(0xFF, NULL);
+	uint8_t field[6];
+	uint8_t *hard = &buf[C7_RX_RAM + 0x30 + 3];
+	dmrFecRcField(2, DMR_RC_CEASE, field);
+	memcpy(hard, field, 6);
+	hard[6] = 1;
+	soft_field(&buf[C7_RX_RAM + 0x1C8], field, 1);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	hrc7000_dmr_tx_listen(&eng);
+	int listened = 0, rcs = 0;
+	for (int k = 0; k < 12 && listened < 3; k++) {
+		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
+			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
+			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
+		}
+		tick(true);
+		dmr_event_t evs[32];
+		static dmr_burst_t bs[32];
+		int n = drain(evs, bs, 32);
+		for (int i = 0; i < n; i++) {
+			if (evs[i].kind == DMR_EV_RC) {
+				CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE) && evs[i].flags == 0);
+				rcs++;
+			}
+		}
+		if ((REG(C7_LAYER2_TXRX_CTRL) & 0xFFu) == 0x40u && ++listened == 1) {
+			hard[6] = 2;	// the site's cease again, a new burst
+		}
+	}
+	CHECK(listened >= 2);
+	CHECK(rcs == 1 && eng.st.rc_tap == 1);
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
 	count_kind(0xFF, NULL);
@@ -2687,6 +2735,7 @@ int main(void)
 	test_listen_to_a_call_heard_before();
 	test_tx_listen_settle();
 	test_tx_listen_rc();
+	test_tx_listen_rc_first();
 	test_tx_aligned();
 	test_tx_repeater_lock();
 	test_rx_bs_direct_call();

@@ -436,9 +436,11 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   (`dmrFecCeaseFromSymbols`: received from 3/4 of a symbol early to 6 symbols late, our color code's EMB the best fit),
   and a cease found that way is reported with `DMR_RC_WEAK` too. The stack obeys a weak cease only when a second is
   heard within `DMR_CALL_RC_CONFIRM_MS`, as for burst F. Only an area that changed since its last read is decoded, and
-  none the chip reported itself in that listen slot, so one burst counts once. A transmission's first read only notes
-  what the areas hold: when the user keys again in the channel's hang time, the cease that ended the last transmission
-  is still there, and decoded it would end the new one. `rct` in the modem diagnostics: RCs found / areas changed.
+  none the chip reported itself in that listen slot, so one burst counts once. The checksums are first taken when the
+  transmission starts to listen (`tx_listen`), before anything of it is received: when the user keys again in the
+  channel's hang time, the cease that ended the last transmission is still there, and decoded it would end the new
+  one. On the HR_C7000 the first area's soft values have their own checksum: its symbols are searched only when they
+  changed. `rct` in the modem diagnostics: RCs found / areas changed.
 
 - Repeater call hang time: the repeater keeps the outbound up after a call; an MS that keys in it does not need BS
   activation and should reply on the same slot (and talkgroup, if group hang applies).
