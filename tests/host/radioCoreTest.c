@@ -18845,6 +18845,12 @@ static void test_t3_dereg_leave(void)
 	req(RREQ_HS_ENTER, 0);
 	run(100);
 	CHECK(sm.hotspot && (sm.t3_part & 0x0Fu) != 0 && sm.view.channel_number == 7);
+	uint32_t hs_rx = hw.rx_hz;
+	req(RREQ_PTT, 1);	// PTT meanwhile doesn't take the radio from the hotspot either
+	run(50);
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(sm.hotspot && (sm.t3_part & 0x0Fu) != 0 && sm.view.channel_number == 7 && hw.rx_hz == hs_rx);
 	t3_site_run(3000);
 	CHECK(sm.hotspot && (sm.t3_part & 0x0Fu) != 0);
 	req(RREQ_HS_LEAVE, 0);

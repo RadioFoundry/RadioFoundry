@@ -11342,7 +11342,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_DMR_TRUNK_TX
 	uint8_t waiting = sm->t3_part & T3_PART_KIND;
 	if ((waiting == T3_PART_CH || waiting == T3_PART_VFO) && req->type == RREQ_PTT && req->arg != 0) {
-		t3_part_end(sm, now_ms);	// PTT on the channel chosen: no more waiting for the TSCC's answer
+		if (!busy) {
+			t3_part_end(sm, now_ms);	// PTT on the channel chosen: no more waiting for the TSCC's answer
+		}		// the hotspot or bench holds the radio: the change waits for it (t3_part_tick)
 	} else if ((flags & RQ_SELECTS) != 0 && !dual_running(sm)) {
 		sm->t3_part |= T3_PART_USER;
 	} else if ((flags & RQ_RETUNES) != 0 && (waiting == T3_PART_CH || waiting == T3_PART_VFO)) {

@@ -545,6 +545,7 @@ typedef struct {
 	uint8_t reg_tgs;
 	bool reg_single;	// the registration carried one talkgroup (6.4.4.1.13.1): its answer says whether it was taken
 	uint8_t reg_tg_ok;
+	bool reg_held;		// the TSCC holds a record of the radio (Reg_Accepted, not since dropped): one to de-register
 	t3_adj_t adj[T3_ADJ_MAX];
 	uint8_t nadj;
 	uint8_t adj_next;		// the entry a new site replaces when full

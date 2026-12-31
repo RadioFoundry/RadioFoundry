@@ -1207,6 +1207,7 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		if (ms->ax.svc == T3_SVC_REGISTER || ms->ax.svc == T3_SVC_DEREGISTER) {
 			// 6.4.4.1 and 6.4.6: the old record goes as soon as the request is sent
 			ms->reg = T3_REG_NEEDED;
+			ms->reg_held = false;
 			ms->reg_area = 0;
 			ms->reg_tg_ok = 0;
 			ms->ip_advised = false;
@@ -1239,6 +1240,7 @@ static void registered(t3_ms_t *ms, uint32_t now)
 	ms->reg = ms->reg_stale ? T3_REG_NEEDED : T3_REG_OK;	// stale: the list sent is no longer ours
 	ms->reg_stale = false;
 	ms->reg_area = reg_area(ms, ms->syscode);
+	ms->reg_held = true;
 	ms->refused_area = 0;
 	ms->awake_until = now + or_default(ms->cfg->awake_ms, T3_AWAKE_MS);
 }
@@ -1330,6 +1332,7 @@ static void on_ack(t3_ms_t *ms, uint32_t now, const t3_ack_t *a)
 			    (ms->reg == T3_REG_OK || ms->reg == T3_REG_NOT_NEEDED)) {
 				// The TSCC has no record of the radio (6.4.4.1.12): register again before asking more
 				ms->reg = T3_REG_NEEDED;
+				ms->reg_held = false;
 			}
 			finish(ms, now, T3_RES_REFUSED);
 		}
@@ -3176,6 +3179,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		} else if (ms->data_end_ms != 0 && (int32_t)(now - ms->data_end_ms) >= 0 && ms->tx.count == 0) {
 			ms->data_end_ms = 0;
 			t3_ms_end_call(ms, now);
+		} else if (ms->tx.count == 0 && ms->ax.state == T3_AX_WAIT_SLOT && ms->ax.svc == T3_SVC_DEREGISTER) {
+			t3_ms_end_call(ms, now);	// the burst owed on the call went: now the de-registration's leave
 		}
 		break;
 	}
@@ -3562,10 +3567,12 @@ bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
 	return true;
 }
 
+// A record held, also while a new registration waits (other talkgroups, a mass registration). A PDU taken with a bad
+// CRC doesn't stop it: t3_ms_slot holds the request until a good one, or T_Dereg runs out
 bool t3_ms_may_deregister(const t3_ms_t *ms)
 {
-	return may_send(ms) && ms->confirmed && !ms->deregistered && ms->reg == T3_REG_OK &&
-	       (ms->state == T3_CAMPED || ms->state == T3_FOLLOW);
+	return CONFIG_DMR_TRUNK_TX && !(ms->cfg->opts & T3_OPT_LISTEN_ONLY) && ms->confirmed && !ms->deregistered &&
+	       ms->reg_held && (ms->state == T3_CAMPED || ms->state == T3_FOLLOW);
 }
 
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)
@@ -3576,9 +3583,9 @@ bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_CANCELED);
 	}
-	if (ms->state == T3_FOLLOW && !(ms->tx.count != 0 && ms->tx.then_return)) {
+	if (ms->state == T3_FOLLOW && ms->tx.count == 0) {
 		t3_ms_end_call(ms, now);	// its disconnect first when one is owed; the request waits for the TSCC
-	}
+	}		// a burst still owed on the call goes first: then the call ends (t3_ms_poll), or the radio returns
 	start_access(ms, now, T3_SVC_DEREGISTER, 0, false);
 	return true;
 }
