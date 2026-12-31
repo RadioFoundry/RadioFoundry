@@ -549,6 +549,37 @@ def test_t3_group_call(trunk_tx, pytestconfig):
 
 @pytest.mark.feature("dmr_trunk_tx")
 @pytest.mark.radio_tx
+def test_t3_stop_while_talking(trunk_tx, pytestconfig):
+    """The system stopped while the radio talks on it, PTT held: the radio leaves its transmit state at once and the
+    held PTT doesn't key the conventional channel it goes back to (a DMR VFO on the site's frequency)"""
+    s = site(pytestconfig)
+    trunk_tx.dmr_vfo(hz=s["rx"], cc=s["cc"], ts=1, tg=s["tg"])
+    register(trunk_tx, s)
+    L = trunk_tx.link
+    L.ptt(True, PTT_MAX_MS)
+    try:
+        v = wait_held(trunk_tx, lambda x: x.get("t3.state") == "follow" and x.get("t3.can_talk") == "1" or
+                      x.get("t3.ax_result") in ("refused", "no_answer", "timeout", "not_allowed", "lost"),
+                      GRANT_S, "the grant")
+        assert v.get("t3.state") == "follow", f"no grant: {v.get('t3.ax_result')} reason {v.get('t3.ax_reason')}"
+        L.ptt(True, PTT_MAX_MS)
+        wait_t3(trunk_tx, lambda x: str(x.get("state", "")).lower() == "tx", 3.0, "the radio transmitting voice")
+        L.t3("stop")
+        wait_t3(trunk_tx, lambda x: str(x.get("state", "")).lower() != "tx", 1.0, "out of transmit after the stop")
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            state = str(L.view(["core"]).get("state", "")).lower()
+            assert state != "tx", "the held PTT keyed the channel the radio went back to"
+            time.sleep(0.1)
+    except AssertionError:
+        print("t3 view:", t3(trunk_tx))
+        raise
+    finally:
+        L.ptt(False)
+
+
+@pytest.mark.feature("dmr_trunk_tx")
+@pytest.mark.radio_tx
 @pytest.mark.parametrize("kind", ["talkgroup", "allcall"])
 def test_t3_broadcast(trunk_tx, pytestconfig, kind):
     s = site(pytestconfig)
