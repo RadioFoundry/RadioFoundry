@@ -2016,8 +2016,24 @@ static void add_name(radio_sm_t *sm, const contact_t *c)
 
 // A name for an ID: the channel's contacts (talk target, listen list), then the lookup cache, then every codeplug
 // contact and, for a private ID, the DMR ID database (both read from flash once per ID, the answer cached, "" too)
-// heard: a call's party (Last heard, the call on air), not the talk target
-static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char *out)
+_Static_assert(RADIO_CALLER_TEXT_MAX == DMR_IDDB_TEXT_MAX, "the caller's text is the database's longest");
+
+// A caller named from the cache: the screens' whole text (radio_caller_t) is the database's again where the name was
+// cut from it, and none where the name is a contact's
+static void keep_caller(radio_sm_t *sm, uint32_t id, bool iddb)
+{
+	char text[DMR_IDDB_TEXT_MAX + 1];
+	if (!iddb) {
+		sm->caller.id = sm->caller.id == id ? 0 : sm->caller.id;
+	} else if (sm->caller.id != id && dmr_iddb_lookup(id, text, sizeof(text))) {
+		sm->caller.id = id;
+		memcpy(sm->caller.text, text, sizeof sm->caller.text);	// the same size (above)
+	}
+}
+
+// heard: a call's party (Last heard, the call on air), not the talk target. caller: the source whose whole text the
+// screens show (sm->caller): the call heard on air, else Last heard's, so one slot serves both without flash reads
+static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, bool caller, char *out)
 {
 	out[0] = '\0';
 	if (id == 0) {
@@ -2043,12 +2059,18 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	for (uint8_t i = 0; i < sm->name_count; i++) {
 		if (sm->names[i].id == id && sm->names[i].group == group) {
 			memcpy(out, sm->names[i].name, CODEPLUG_NAME_LEN + 1);
+			if (caller) {
+				keep_caller(sm, id, false);	// a contact's name
+			}
 			return;
 		}
 	}
 	for (uint8_t i = 0; i < RADIO_LOOKUPS; i++) {
 		if (sm->lookups[i].id == id && sm->lookups[i].group == group) {
 			memcpy(out, sm->lookups[i].name, CODEPLUG_NAME_LEN + 1);
+			if (caller) {
+				keep_caller(sm, id, sm->lookups[i].iddb);
+			}
 			return;
 		}
 	}
@@ -2057,14 +2079,23 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	n->id = id;
 	n->group = group;
 	n->name[0] = '\0';
+	n->iddb = false;
 	contact_t c;
 	if (codeplug_contact_find(id, group, &c)) {
 		memcpy(n->name, c.name, sizeof(n->name));
+		if (caller) {
+			keep_caller(sm, id, false);
+		}
 	} else if (!group) {
 		char text[DMR_IDDB_TEXT_MAX + 1];
 		if (dmr_iddb_lookup(id, text, sizeof(text))) {
 			memcpy(n->name, text, CODEPLUG_NAME_LEN);
 			n->name[CODEPLUG_NAME_LEN] = '\0';
+			n->iddb = true;
+			if (caller) {
+				sm->caller.id = id;
+				memcpy(sm->caller.text, text, sizeof sm->caller.text);	// the same size (above)
+			}
 		}
 	}
 	memcpy(out, n->name, CODEPLUG_NAME_LEN + 1);
@@ -2416,7 +2447,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// sees the new manual / one-shot flag beside the old target
 	sm->view.dmr.target_id = cfg.talk_target.id;
 	sm->view.dmr.target_private = cfg.talk_target.private_call;
-	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, false, sm->view.dmr.target_name);
+	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, false, false, sm->view.dmr.target_name);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
 	modem_codec_set(sm, privacy);
@@ -2697,6 +2728,22 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
 
 // Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream. A pause that comes
 // back to the same channel (an FM APRS beacon, a roam probe) keeps the channel's talk target and hear all latch (#2112)
+// A DMR transmission without PTT held is over (dmr_follow, or the stack stopped under it): receive, and a slot change
+// that waited for it is applied
+static void dmr_tx_ended(radio_sm_t *sm)
+{
+	sm->tx_no_ptt = false;
+	sm->view.state = RS_IDLE;
+	sm->view.tx_deny = TXDENY_NONE;
+	sm->view.tot_warning = false;
+	changed(sm);
+	if (sm->ts_pending != 0) {
+		uint8_t ts = sm->ts_pending;
+		sm->ts_pending = 0;	// taken or refused now, never left for a later transmission
+		dmr_set_timeslot(sm, ts, sm->hotspot);
+	}
+}
+
 static void dmr_end_keep(radio_sm_t *sm, bool keep)
 {
 #if CONFIG_AIR
@@ -2729,8 +2776,18 @@ static void dmr_end_keep(radio_sm_t *sm, bool keep)
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
 	sm->view.dmr.state = RDMR_IDLE;
+	sm->view.dmr.tx_released = false;
 	sm->view.dmr.reply_active = false;
 	sm->view.dmr.alias[0] = '\0';
+	if (sm->view.state == RS_TX && !sm->hotspot) {
+		// The transmission went with the stack: no dmr_follow comes to end it. A held PTT is refused until its
+		// release, as after a time-out
+		if (sm->ptt) {
+			deny(sm, TXDENY_NO_DMR);
+		} else {
+			dmr_tx_ended(sm);
+		}
+	}
 }
 
 static void dmr_end(radio_sm_t *sm)
@@ -2795,8 +2852,10 @@ static void dmr_gps_tx(const radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 // same: out already holds this call (Last heard unchanged), so a dialing gateway keeps the number it was named by then:
-// find_name names it from the telephone call followed now, which a later call replaces
-static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *out, bool same, uint32_t now_ms)
+// find_name names it from the telephone call followed now, which a later call replaces. caller: keep its source's whole
+// text (find_name)
+static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *out, bool same, bool caller,
+		      uint32_t now_ms)
 {
 #if CONFIG_DMR_TRUNK_GW
 	bool keep_src = same && t3_dial_gw(c->src), keep_dst = same && !c->group && t3_dial_gw(c->dst);
@@ -2812,10 +2871,10 @@ static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *o
 	out->emergency = c->emergency;
 	out->pi_header = c->pi_header;
 	if (!keep_src) {
-		find_name(sm, c->src, false, true, out->src_name);
+		find_name(sm, c->src, false, true, caller, out->src_name);
 	}
 	if (!keep_dst) {
-		find_name(sm, c->dst, c->group, true, out->dst_name);
+		find_name(sm, c->dst, c->group, true, false, out->dst_name);
 	}
 	out->gps_valid = false;
 	out->gps_range = false;
@@ -2889,15 +2948,16 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->repeater_up = cv->repeater_up;
 	d->target_id = cv->tx_target.id;
 	d->target_private = cv->tx_target.private_call;
-	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
+	find_name(sm, d->target_id, !d->target_private, false, false, d->target_name);
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
 #if CONFIG_DMR_TRUNK_TX
 	t3_reply_view(sm, now_ms);
 #endif
 	d->one_shot = sm->one_shot;
+	bool heard = d->state == RDMR_RX || d->state == RDMR_RX_OTHER;	// the call on air's caller, not Last heard's
 	if (d->state != RDMR_IDLE) {
-		copy_call(sm, &cv->caller, &d->call, false, now_ms);
+		copy_call(sm, &cv->caller, &d->call, false, heard, now_ms);
 		d->late_entry = cv->caller.late_entry;
 #if CONFIG_DMR_TALKER_ALIAS
 		memcpy(d->alias, cv->caller.alias, sizeof(d->alias));
@@ -2913,7 +2973,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	if (cv->last_heard_ms != 0) {
 		bool same = cv->last_heard_ms == d->last_ms && d->last.src == cv->last_heard.src &&
 			    d->last.dst == cv->last_heard.dst;
-		copy_call(sm, &cv->last_heard, &d->last, same, now_ms);
+		copy_call(sm, &cv->last_heard, &d->last, same, !heard, now_ms);
 		d->last_ms = cv->last_heard_ms;
 	}
 	d->underruns = cv->tx_underruns;
@@ -2977,15 +3037,7 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	} else if (sm->view.state == RS_TX && !tx) {
 		bool data = sm->view.dmr.state == RDMR_TX_DATA;
-		sm->tx_no_ptt = false;
-		sm->view.state = RS_IDLE;
-		sm->view.tx_deny = TXDENY_NONE;
-		changed(sm);
-		if (sm->ts_pending != 0) {
-			uint8_t ts = sm->ts_pending;
-			sm->ts_pending = 0;	// taken or refused now, never left for a later transmission
-			dmr_set_timeslot(sm, ts, sm->hotspot);
-		}
+		dmr_tx_ended(sm);
 		if (cv->tx_error == DMR_TX_ERR_NO_REPEATER && !data) {	// a data sender hears about its own failure
 			// A short press goes on waking the repeater after the release: its failure still gets the deny tone and
 			// the deny flash
@@ -4912,6 +4964,9 @@ static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
 		ptt_release(sm, false, now_ms);
 	}
 	t3_off(sm);
+	if (sm->dmr_keyed) {
+		dmr_end_keep(sm, true);	// still on the air: ended on the system's channel, never carried over to the next one
+	}
 	// Back to the channel or the VFO the user had
 	channel_t ch;
 	if (sm->view.vfo) {
@@ -5306,7 +5361,7 @@ static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
 	radio_dmr_view_t *d = &sm->view.dmr;
 	d->target_id = sm->t3_reply & ~T3_LEAVE_GROUP;
 	d->target_private = (sm->t3_reply & T3_LEAVE_GROUP) == 0;
-	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
+	find_name(sm, d->target_id, !d->target_private, false, false, d->target_name);
 	d->reply_active = true;
 	d->reply_s = t3_reply_left_s(sm, now_ms);
 }
@@ -7790,6 +7845,10 @@ static bool fm_start_before_key(const radio_sm_t *sm)
 	return true;
 }
 
+#if CONFIG_FM_TX_TONES
+static void channel_burst(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 // The hold's end: the tone has played out, and the keying goes on in ptt_down's second pass, which checks the channel again
 static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -7802,6 +7861,12 @@ static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->fm_pre_go = 1;
 	ptt_down(sm, now_ms);
 	sm->fm_pre_go = 0;
+#if CONFIG_FM_TX_TONES
+	if (sm->fm_pre_burst) {
+		channel_burst(sm, now_ms);	// the key-up's burst, which PTT's first pass had no carrier for
+	}
+#endif
+	sm->fm_pre_burst = false;
 }
 #endif
 
@@ -8473,8 +8538,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
 #endif
 #if CONFIG_SIG_TONES
-	if (pre == 1) {
-		side = true;	// played before keying
+	if (pre == 1 || (pre == 2 && fm_start_before_key(sm))) {
+		side = true;	// played before keying, or keyed at once (a burst) on a board that can't play it now
 	}
 #endif
 	if (!side && sig_local_on(sm, SIG_EV_BEGIN)) {
@@ -8530,6 +8595,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #if CONFIG_SIG_TONES
 	if (sm->fm_pre_ms != 0) {
 		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
+		sm->fm_pre_burst = false;
 		changed(sm);
 		return;
 	}
@@ -9680,6 +9746,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	// would otherwise stay a bare ID on the screens until it fell out of the cache
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
+	sm->caller.id = 0;	// and the caller's whole text
 #endif
 	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
 	bool vfo = sm->view.vfo;
@@ -10211,8 +10278,20 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 			return;
 		}
 		if (sm->view.state != RS_TX || !sm->ptt) {
+			bool held = sm->ptt && !sm->burst_keyed;	// PTT down: its release ends the transmission
+#if CONFIG_SIG_TONES
+			if (sm->fm_pre_ms != 0) {
+				sm->fm_pre_ms = 0;	// PTT's start tone hold: the burst keys now instead
+				sm->fm_pre_burst = false;
+				sm->ptt = false;
+			}
+			sm->fm_pre_go = 2;	// keyed at once: a start tone held before keying would leave no burst
+#endif
 			ptt_down(sm, now_ms);
-			sm->burst_keyed = sm->ptt;	// held by the burst, even when refused (the deny shows until release)
+#if CONFIG_SIG_TONES
+			sm->fm_pre_go = 0;
+#endif
+			sm->burst_keyed = sm->ptt && !held;	// held by the burst, even when refused (the deny shows until release)
 			if (sm->view.state != RS_TX) {
 				return;
 			}
@@ -10484,6 +10563,9 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_FM_TX_TONES
 	if (!was_tx) {
 		channel_burst(sm, now_ms);
+#if CONFIG_SIG_TONES
+		sm->fm_pre_burst = sm->fm_pre_ms != 0;	// held for the start tone: the burst follows the hold
+#endif
 	}
 #endif
 }
@@ -11020,16 +11102,17 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
-	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
-#if CONFIG_AIR_RAW
-	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
-#endif
 	if ((flags & RQ_ALERT) == 0) {
 		activity(sm, now_ms);
 	}
 	if ((flags & (RQ_ALERT | RQ_KEEP_ROAM)) == 0) {
 		roam_cancel(sm, now_ms);	// the user does something: back to the site a roaming search started from
 	}
+	// After the cancel: a roaming probe on the air went with it
+	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
+#if CONFIG_AIR_RAW
+	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
+#endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// The selected channel goes into a VFO the other channel isn't on: the one last used, else the other one. Chosen
 	// while the pair is known, used once the stop has the receiver back on the selected channel
