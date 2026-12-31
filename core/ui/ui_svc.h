@@ -154,6 +154,11 @@ typedef union {
 // as it does without conv
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv);
 #endif
+#if CONFIG_DMR
+// The caller id's whole DMR ID database text, if id is the last caller the radio looked up (radio_caller_text); false
+// otherwise
+bool ui_svc_caller_text(uint32_t id, char *out, size_t len);
+#endif
 #if CONFIG_CONTACT_EDIT
 // Store a contact (the contact editor, ui.md 2.4) at index 1..CODEPLUG_CONTACTS_MAX, as a storage job. false: a write
 // is still going on, or no codeplug storage in this build
@@ -527,7 +532,7 @@ typedef enum {
 	UI_SET_BT_LOCAL_SPK,	// the radio's speaker plays too while a headset is linked
 	UI_SET_BT_MIC_GAIN,	// a headset's microphone level
 	UI_SET_BT_SPK_GAIN,	// a headset's speaker level
-	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK): not stored, off at every start
+	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK)
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,

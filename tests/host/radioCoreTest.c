@@ -965,13 +965,18 @@ bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 	*out = dmr_settings;
 	return true;
 }
+static const char *iddb_alice = "QD9ABC Alice Longername Shelbyville";
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 {
 	iddb_lookups++;
-	if (id != 9995555) {
+	// our own ID is in the database too, as a private call's callee
+	const char *t = id == 9995555 ? "QD9XYZ Robert Longname Springfield" :
+			id == 9996543 ? "QD9OWN Our Own Station Longname" :
+			id == 9998888 ? iddb_alice : NULL;
+	if (t == NULL) {
 		return false;
 	}
-	snprintf(out, len, "QD9XYZ Robert Longname Springfield");
+	snprintf(out, len, "%s", t);
 	return true;
 }
 bool codeplug_listen_list(uint16_t index, listen_list_t *out)
@@ -4158,7 +4163,9 @@ static void test_dmr_voice_features(void)
 	uint32_t finds = contact_finds, looks = iddb_lookups;
 	run(2000);
 	hear_call(true, 201, 9995555, 2, 1, true);
-	CHECK(contact_finds == finds && iddb_lookups == looks);
+	CHECK(contact_finds == finds && iddb_lookups == looks + 1);	// the name cached, the caller's whole text read once
+	hear_call(true, 201, 9995555, 2, 1, true);
+	CHECK(contact_finds == finds && iddb_lookups == looks + 1);
 	// Digital monitor: the target, the caller and the last caller are five names, each looked up once. One too many for
 	// the cache and every change of the view reads the whole contact list for each of them
 	req(RREQ_MONITOR, 1);
@@ -4225,6 +4232,11 @@ static void test_dmr_voice_features(void)
 	}
 	CHECK(d->state == RDMR_RX && d->call.to_us && !d->call.group && d->call.emergency);
 	CHECK(strcmp(d->call.src_name, "QD9XYZ Robert Lo") == 0);
+	// The screens' whole text: kept by the radio core though the name came from the cache (the target's lookup above),
+	// and given for this caller only
+	char whole[64];
+	CHECK(radio_caller_text(9995555, whole, sizeof whole) && strcmp(whole, "QD9XYZ Robert Longname Springfield") == 0);
+	CHECK(!radio_caller_text(9996543, whole, sizeof whole));
 	burst_lc(lc, 2, true);
 	run(100);
 	CHECK(d->reply_active && d->target_private && d->target_id == 9995555);	// the reply window
@@ -4242,6 +4254,27 @@ static void test_dmr_voice_features(void)
 	req(RREQ_DMR_CALL_BACK, 0);
 	run(20);
 	CHECK(d->target_manual && !d->target_private && d->target_id == 3100 && strcmp(d->target_name, "TG USA") == 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	// One whole text, the caller's: not a private call's callee (our own ID), nor Last heard's caller while another
+	// call is on air, each looked up once
+	hear_call(false, 9996543, 9995555, 2, 1, true);
+	uint32_t looked = iddb_lookups;
+	hear_call(false, 9996543, 9998888, 2, 2, false);
+	CHECK(d->state == RDMR_RX && d->call.src == 9998888 && d->last.src == 9995555);
+	CHECK(radio_caller_text(9998888, whole, sizeof whole) && strcmp(whole, "QD9ABC Alice Longername Shelbyville") == 0);
+	CHECK(iddb_lookups - looked <= 2);	// the new caller, perhaps our own ID: no re-reads per update
+	mk_lc(lc, false, 9996543, 9998888);
+	burst_lc(lc, 2, true);
+	run(100);
+	CHECK(d->last.src == 9998888 && radio_caller_text(9998888, whole, sizeof whole));
+	// A new ID database: the kept text goes with the cached names, though a lookup for the talk target refills the cache
+	iddb_alice = "QD9ABC Alice Longername Ogdenville";
+	cp_serial++;			// as a CPS commit or a TFTP write
+	run(100);
+	req(RREQ_DMR_TARGET, (int32_t)(9998888u | (1u << 24)));
+	run(100);
+	CHECK(!radio_caller_text(9998888, whole, sizeof whole) || strcmp(whole, iddb_alice) == 0);
+	iddb_alice = "QD9ABC Alice Longername Shelbyville";
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 
 	// Codeplug hang times become the reply windows (group 3 s, private 6 s)
@@ -5338,6 +5371,13 @@ uint32_t hal_millis(void)
 }
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+bool radio_caller_text(uint32_t id, char *out, size_t len)
+{
+	if (id == 0 || sm.caller.id != id)
+		return false;
+	snprintf(out, len, "%s", sm.caller.text);
+	return true;
+}
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
@@ -14726,6 +14766,62 @@ static void test_t3_no_answer(void)
 	t3_no_answer_case(T3NA_STALLED);
 }
 
+// The system stopped while the radio talks on it, PTT held or just let go: the transmitter goes off and the radio is
+// back in receive, whether the channel it returns to is FM (the DMR stack stops) or DMR (it goes on)
+static void test_t3_stop_sending(void)
+{
+	for (int i = 0; i < 4; i++) {
+		bool held = (i & 1) != 0, fm = (i & 2) != 0;
+
+		dmr_start(true);
+		if (fm) {
+			req(RREQ_VFO, 1);
+			req(RREQ_MODE, RADIO_MODE_FM);
+			run(100);
+			CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM);
+		}
+		if (!fm) {
+			req(RREQ_DMR_HEAR_ALL, 1);	// the user's choice on the channel: it outlasts the system
+			run(20);
+			CHECK(sm.view.dmr.hear_all_latch);
+		}
+		sim.repeater = true;
+		t3_stage_start();
+		req(RREQ_PTT, 1);
+		t3_site_run(600);
+		t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+		g.u.grant.lpcn = 1;
+		g.u.grant.slot = 2;
+		g.u.grant.dst = T3_TG;
+		g.u.grant.src = T3_OWN;
+		t3_csbk_rx(&g, 1);
+		run(1000);
+		CHECK(sm.view.state == RS_TX && hw.keyed);
+		if (!held) {
+			req(RREQ_PTT, 0);
+			CHECK(sm.view.state == RS_TX && hw.keyed);	// the last superframe
+		}
+		req(RREQ_T3, RADIO_T3_STOP);
+		run(50);
+		// PTT held: refused until its release, as after a time-out; let go: receive
+		CHECK(!hw.keyed && dmr_call_view()->phase == DMR_CALL_PHASE_IDLE);
+		CHECK(held ? sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_DMR : sm.view.state == RS_IDLE);
+		CHECK(sm.view.ch.mode == (fm ? RADIO_MODE_FM : RADIO_MODE_DMR) && sm.view.dmr.active == !fm);
+		CHECK(fm || sm.view.dmr.hear_all_latch);
+		run(1000);
+		CHECK(!hw.keyed && sm.view.state != RS_TX);	// PTT still held doesn't key the channel it is on now
+		req(RREQ_PTT, 0);
+		run(100);
+		req(RREQ_PTT, 1);
+		run(200);
+		CHECK(sm.view.state == RS_TX && hw.keyed);	// the next press does
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(!hw.keyed && sm.view.state == RS_IDLE);
+		sim.repeater = false;
+	}
+}
+
 // Voice bursts the radio sent on TS2 (the payload slot of a one-carrier site)
 static unsigned ts2_voice(void)
 {
@@ -18364,7 +18460,7 @@ static void test_t3_pick(void)
 	t3_site_run(3000);
 	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
 	// The TSCC lost and found again
-	run(6000);
+	run(11000);
 	CHECK(radio_t3v.state == T3_HUNT);
 	sim.air_count = 0;
 	t3_site_run(1500);
@@ -19075,7 +19171,7 @@ static void test_t3_power_save(void)
 	ps_site_run(3000, false);	// no CSC: awake
 	CHECK(ps_sleeps == 0 && !radio_t3v.rx_off);
 	unsigned restarts = sim.rx_restarts;
-	ps_site_run(6000, true);
+	ps_site_run(12000, true);	// longer than T_Nosig
 	CHECK(radio_t3v.csc_valid && ps_sleeps > 2 && ps_wakes > 2 && radio_t3v.rx_offs == (uint32_t)ps_sleeps);
 	CHECK(radio_t3v.rx_off_ms > 2000u && sim.rx_restarts - restarts >= (unsigned)ps_wakes - 1u);
 	CHECK(radio_t3v.state == T3_CAMPED);	// T_Nosig counts only the time awake
@@ -19815,6 +19911,7 @@ int main(void)
 	test_t3_end_while_talking();
 	test_t3_end_over_busy();
 	test_t3_no_answer();
+	test_t3_stop_sending();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
 	test_t3_incoming_foacsu();

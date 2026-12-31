@@ -5865,7 +5865,8 @@ static void trim_draw(void)
 	}
 
 	// What it comes to at the two bands' calling frequencies
-	const font_t *f = roomy ? L->medium : L->small;
+	// medium where its widest line fits (not on a 128 px wide display), else small
+	const font_t *f = roomy && gfx_text_width(L->medium, "@ 440 MHz -4400 Hz") + 4 <= w ? L->medium : L->small;
 	static const uint16_t mhz[2] = { 440, 144 };
 	for (int i = 0; i < 2 && y + f->h <= L->hint_y; i++) {
 		int32_t hz = ref_trim_hz_at(ppb, mhz[i]);
