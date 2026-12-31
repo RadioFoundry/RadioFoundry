@@ -26,7 +26,8 @@ typedef struct {
 #endif
 } air_call_t;
 
-static bool air_call(const radio_view_t *v, air_call_t *c)
+// noinline: inlined, its four outcomes each got their own copy of theme_field's switch
+static bool __attribute__((noinline)) air_call(const radio_view_t *v, air_call_t *c)
 {
 	memset(c, 0, sizeof *c);
 #if CONFIG_YSF
@@ -152,6 +153,8 @@ static void tx_private(sbuf_t *b, const radio_dmr_view_t *d)
 // The call screens' fields, one set for every mode: each writes its mode's text, nothing where the mode has none
 uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 {
+	if (id >= THEME_F_ZONE_LEFT)	// Home's (registry.toml numbers them after the call screens')
+		return ui_home_field(id, b, c);
 	const radio_view_t *v = c->v;
 	bool dmr = false;
 #if CONFIG_DMR
@@ -421,7 +424,7 @@ uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 		}
 		break;
 	default:
-		return ui_home_field(id, b, c);
+		break;
 	}
 	return 0;
 }

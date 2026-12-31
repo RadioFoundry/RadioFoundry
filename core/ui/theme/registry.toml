@@ -60,51 +60,56 @@ pink = 7
 # Fields: number, then samples (short, typical, long) for fitting. Caller text is a DMR ID database row as the editor
 # writes it by default ({call} {first} {city} {st}, cut to 32 characters), a talker alias up to its 31 characters.
 # \u001c is a text's break mark (TEXT_BREAK): a head part fits what comes before it, a tail part the rest
+# The call screens' fields come first (theme_fields.c theme_field), Home's from zone_left on (ui_home_field): each
+# switch spans only its own numbers
 [field.caller]
 id = 0
 samples = ["K1AB\u001cAl Hartford CT", "KC8WXM\u001cSteven Petoskey MI", "KD6ABC\u001cChristopher Rancho Cucamo"]
 [field.call_dst]
-id = 2
+id = 1
 samples = ["TG 9", "TG 3100\u001cUSA", "TG 16776415\u001cNorth America TG"]
 [field.call_info]
-id = 3
+id = 2
 samples = ["TS1", "3196212 TS1", "3196212 TS2 CC12 late ENC"]
 [field.call_alias]
-id = 4
+id = 3
 samples = ["", "\"KC8WXM Steven\"", "\"KD6ABC Christopher Rancho Cucam\""]
 [field.call_pos]
-id = 5
+id = 4
 samples = ["", "12.4 km NW", "-33.8688 151.2093"]
 [field.call_why]
-id = 6
+id = 5
 samples = ["", "", "Encrypted: not played"]
 [field.rssi_dbm]
-id = 7
+id = 6
 samples = ["-71 dBm", "-71 dBm", "-120 dBm"]
 [field.rssi]
-id = 8
+id = 7
 numeric = true
 [field.tx_target]
-id = 9
+id = 8
 samples = ["TG 9", "TG 3100 USA", "TG 16776415 North America TG"]
 [field.tx_state]
-id = 10
+id = 9
 samples = ["TALKING", "TALKING", "WAKING RPT"]
 [field.tx_freq]
-id = 12
+id = 10
 samples = ["", "", "TX 438.7500\u001d MHz\u001f\u001e"]
 [field.tx_info]
-id = 13
+id = 11
 samples = ["TS1 CC1", "T100.0 25k", "TS2 CC15 ENC"]
 [field.tx_power]
-id = 58
+id = 12
 samples = ["1W", "5W", "500mW"]
 [field.tx_time]
-id = 14
+id = 13
 samples = ["0:12", "0:12 of 3:00", "12:59 of 15:00"]
 [field.tx_used]
-id = 15
+id = 14
 numeric = true
+[field.tx_dtmf]
+id = 15
+samples = ["", "", "DTMF 1234567890*#"]
 
 [field.zone_left]
 id = 16
@@ -125,83 +130,80 @@ samples = ["VFO", "VFO", "VFO"]
 id = 21
 samples = ["1", "12", "1017"]
 [field.ch_label]
-id = 59
+id = 22
 samples = ["Ch 1", "Ch 12", "Ch 1017"]
 [field.ch_label_fit]
-id = 60
+id = 23
 samples = ["Ch 1", "Ch 12", "Ch 1017"]
 [field.ch_name]
-id = 22
+id = 24
 samples = ["Local", "W8XYZ Rpt", "Grand Rapids Metro"]
 [field.temp_dot]
-id = 23
+id = 25
 samples = ["", "", "·"]
 [field.talk_reply]
-id = 24
+id = 26
 samples = ["", "", "<"]
 [field.talk_arrow]
-id = 25
+id = 27
 samples = [">", ">", ">"]
 [field.talk]
-id = 26
+id = 28
 samples = ["TG 9", "TG 3100\u001cUSA", "TG 31266\u001cMichigan Statewide"]
 [field.talk_mode]	# the talk line, on an analog channel's own frequency the mode and power instead
-id = 61
+id = 29
 samples = ["FM 1W", "TG 3100 USA", "TG 31266 Michigan Statewide"]
 [field.cant_tune]
-id = 27
+id = 30
 samples = ["Can't tune this frequency", "Can't tune this frequency", "Can't tune this frequency"]
 [field.tx_word]
-id = 30
-samples = ["TALKING", "TALKING", "TALKING"]
-[field.tx_dtmf]
 id = 31
-samples = ["", "", "DTMF 1234567890*#"]
+samples = ["TALKING", "TALKING", "TALKING"]
 [field.deny_reason]
-id = 34
+id = 32
 samples = ["RX only", "Out of band", "Pick another channel"]
 [field.hwopt]
-id = 35
+id = 33
 samples = ["Set: Band", "Set: Band", "Restart to apply"]
 [field.hwopt_note]
-id = 36
+id = 34
 samples = ["Transmit waits for it", "Transmit waits for it", "Transmit waits for it"]
 [field.t3_heard]
-id = 37
+id = 35
 samples = ["Heard: Huge, net 0", "Heard: Huge, net 0", "Incompatible system"]
 [field.t3_heard_more]
-id = 38
+id = 36
 samples = ["site 83", "site 83", "site 83, category A only"]
+[field.trunk_state]
+id = 37
+samples = ["Ready", "Searching", "Reg. refused", "System not set up"]
 [field.lh_empty]
-id = 39
+id = 38
 samples = ["No calls heard yet", "No calls heard yet", "No calls heard yet"]
 [field.lh_caller]
-id = 40
+id = 39
 samples = ["K1AB Al Hartford CT", "KC8WXM Steven Petoskey MI", "KD6ABC Christopher Rancho Cucamo"]
 [field.lh_where]
-id = 41
+id = 40
 samples = ["TG 9 1m", "TG 3100 11s ago", "To you 1h ago"]
 [field.lh_who]
-id = 42
+id = 41
 samples = ["K1AB Al", "KC8WXM Steven", "KD6ABC Christopher"]
 [field.act_text]
-id = 43
+id = 42
 samples = ["No activity yet", "Last activity 2m ago", "APRS: KC8WXM-9 11s ago"]
 [field.mon]
-id = 44
+id = 43
 samples = ["Squelch open", "Squelch open", "Squelch open"]
 
 [field.ysf_who]
-id = 48
+id = 44
 samples = ["N1ABC", "DN: KC8WXM", "DATA: DL1ABC"]
 [field.ysf_age]
-id = 49
+id = 45
 samples = ["1m", "11s ago", "2h ago"]
-[field.trunk_state]
-id = 57
-samples = ["Ready", "Searching", "Reg. refused", "System not set up"]
 [field.ysf_range]
-id = 50
+id = 46
 samples = ["", "12 km", "12.3 km NE"]
 
 # Predicates: one bit each, computed once a frame (theme_fields.c theme_flags)
