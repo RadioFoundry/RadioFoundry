@@ -15,7 +15,6 @@
 #include "ui/fmt.h"
 #endif
 
-static volatile bool host_link;
 static uint8_t seen_gen;
 static uint16_t seen_sig;	// the linked devices at the last policy run (linked_sig)
 static bool seen_any;
@@ -29,9 +28,9 @@ static volatile bool user_ptt;		// the search was for a PTT button (the module l
 static volatile bool forgive;		// the user searched or connected: the refused devices may be asked about again
 static hal_bt_peer_t asking;	// a device that linked unasked, waiting for the user's answer (ask)
 static bool ask;
-// The devices the user refused or forgot last: each gets nothing until the next search or start. Two: one may stay
-// linked beside another (refuse), then a second is refused
-#define BT_REFUSED_MAX	2u
+// The devices the user refused or forgot last: each gets nothing until the next search or start. As many as a module
+// links at once (one per role, and the host), so Forget all refuses every one until its disconnect is through
+#define BT_REFUSED_MAX	4u
 static uint8_t refused[BT_REFUSED_MAX][6];
 static uint8_t refused_next;
 static uint8_t auto_next;	// the paired list's next entry to connect by itself (BT_AUTO_DONE: done)
@@ -319,14 +318,14 @@ static void refuse(const uint8_t addr[6])
 	refused_next = (uint8_t)((refused_next + 1u) % BT_REFUSED_MAX);
 }
 
-static bool pair_answer(bool accept)
+static bool pair_answer(const uint8_t addr[6], uint8_t how)
 {
-	if (!ask) {
-		return false;
+	if (!ask || memcmp(asking.addr, addr, 6) != 0) {
+		return false;	// the question moved on to another device: this answer was for the one shown
 	}
 	ask = false;
 	redo = true;	// the next device waiting may be asked now
-	if (!accept) {
+	if (how == BT_PAIR_NO) {
 		refuse(asking.addr);
 		return end_alone(&asking);
 	}
@@ -334,9 +333,17 @@ static bool pair_answer(bool accept)
 	uint8_t uses = 0;
 	p.uses = bt_kind_uses(p.kind);
 	p.flags = bt_kind_flags(p.kind);
+	bool host = how == BT_PAIR_HOST && CONFIG_BT_HOSTLINK && (bt_kind_can(p.kind) & HAL_BT_USE_HOST) != 0u;
+	if (host) {
+		p.uses |= HAL_BT_USE_HOST;
+	}
 	bool ok = remember(&p, true, &uses);
+	// The host link only once the pairing is stored: the user, told it failed, has given nothing
+	if (ok && host && (uses & HAL_BT_USE_HOST) != 0u && !bt_host_link()) {	// not for a device already paired without it
+		bt_set_host_link(true);
+	}
 	if (board.bt->allow != NULL) {
-		(void)board.bt->allow(p.addr, ok ? uses : p.uses);
+		(void)board.bt->allow(p.addr, ok ? uses : (uint8_t)(p.uses & ~HAL_BT_USE_HOST));
 	}
 	return ok;
 }
@@ -373,7 +380,7 @@ static bool forget_all(void)
 
 // --- The UI's changes to the paired list: a storage job on the housekeeping task, as bt_tick, so the UI never waits for
 // the flash and this file's state has one writer. One at a time: false while the last still waits ---
-enum { REQ_USES, REQ_ACCEPT, REQ_REFUSE, REQ_FORGET, REQ_FORGET_ALL };
+enum { REQ_USES, REQ_ANSWER, REQ_FORGET, REQ_FORGET_ALL };
 static struct {
 	uint8_t op, uses, flags;
 	hal_bt_peer_t p;
@@ -384,8 +391,7 @@ static void req_job(void *ctx)
 	(void)ctx;
 	switch (req.op) {
 	case REQ_USES: (void)set_uses(req.p.addr, req.uses, req.flags); break;
-	case REQ_ACCEPT: (void)pair_answer(true); break;
-	case REQ_REFUSE: (void)pair_answer(false); break;
+	case REQ_ANSWER: (void)pair_answer(req.p.addr, req.uses); break;
 	case REQ_FORGET: (void)forget(&req.p); break;
 	default: (void)forget_all(); break;
 	}
@@ -412,9 +418,11 @@ bool bt_set_uses(const uint8_t addr[6], uint8_t uses, uint8_t flags)
 	return paired_walk(&p, 0, 1, addr, &key) != 0 && post(REQ_USES, &p, uses, flags);
 }
 
-bool bt_pair_answer(bool accept)
+bool bt_pair_answer(const uint8_t addr[6], uint8_t how)
 {
-	return ask && post(accept ? REQ_ACCEPT : REQ_REFUSE, NULL, 0, 0);
+	hal_bt_peer_t p = { 0 };
+	memcpy(p.addr, addr, sizeof p.addr);
+	return ask && post(REQ_ANSWER, &p, how, 0);
 }
 
 bool bt_forget(const hal_bt_peer_t *p)
@@ -448,7 +456,7 @@ void bt_apply(void)
 		.on = SETTINGS_FIELD(bt_off) == 0,
 		.ptt_toggle = (f & BT_FLAG_PTT_TOGGLE) != 0,
 		.local_speaker = (f & BT_FLAG_LOCAL_SPK) != 0,
-		.host_link = CONFIG_BT_HOSTLINK && host_link,
+		.host_link = bt_host_link(),
 		.mic_gain = bt_flag_level(f, BT_FLAG_MIC_SHIFT),
 		.spk_gain = bt_flag_level(f, BT_FLAG_SPK_SHIFT),
 		.has_paired = bt_paired(&p, 0, 1) != 0,
@@ -458,12 +466,15 @@ void bt_apply(void)
 
 bool bt_host_link(void)
 {
-	return CONFIG_BT_HOSTLINK && host_link;
+	return CONFIG_BT_HOSTLINK && (SETTINGS_FIELD(sound_flags) & SETTINGS_BT_HOST_LINK) != 0;
 }
 
 void bt_set_host_link(bool on)
 {
-	host_link = on;
+	settings_t *st = settings_begin();
+	st->sound_flags = (uint8_t)(on ? st->sound_flags | SETTINGS_BT_HOST_LINK :
+					 st->sound_flags & ~SETTINGS_BT_HOST_LINK);
+	settings_end(hal_millis());
 	bt_apply();
 }
 
@@ -513,7 +524,7 @@ static void policy(void)
 		if (memcmp(p.addr, zero, 6) == 0) {
 			continue;	// a data link with no address: nothing to go by, so it gets nothing
 		}
-		uint8_t uses = 0, now_uses = p.uses;
+		uint8_t uses = 0;
 		if (!is_refused(p.addr)) {
 			p.uses = bt_kind_uses(p.kind);	// taken only by a device new to the list
 			p.flags = bt_kind_flags(p.kind);
@@ -526,8 +537,8 @@ static void policy(void)
 				ask = true;
 			}
 		}
-		if (now_uses != uses && board.bt->allow != NULL) {
-			(void)board.bt->allow(p.addr, uses);
+		if (board.bt->allow != NULL) {
+			(void)board.bt->allow(p.addr, uses);	// nothing too: till told, the driver holds a new link back
 		}
 	}
 }

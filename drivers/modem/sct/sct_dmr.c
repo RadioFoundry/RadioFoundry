@@ -1287,6 +1287,15 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		b.kind = prop & SCT_PROP_TYPE;
 		if (b.kind == DMR_BURST_PI_HEADER)
 			rx_pi_lead_in(b.ts);
+		// A repeater slot carries one burst at a time: a control, idle or data burst on a slot whose call is played
+		// ends that call (its terminator missed, or the call was a lost slot's under this label). Left on, its
+		// bursts went on for good: a call on a control slot that carried none
+		uint8_t k = b.ts == 2 ? 1 : 0;
+		if (slotted && s.cfg.repeater && b.crc_ok && cc_heard(b.cc) && b.kind != DMR_BURST_PI_HEADER &&
+		    s.rv[k].on) {
+			s.rv[k].on = false;
+			s.rv_cut_ms = s.now;
+		}
 		if (n > DMR_PAYLOAD_MAX)
 			n = DMR_PAYLOAD_MAX;
 		memcpy(b.payload, data, n);
@@ -1334,6 +1343,9 @@ static void rx_voice_step(void)
 
 			if (vf_slot(i) && s.vf_n < VF_BURST && (int32_t)(s.now - s.rv[i].next_ms) < VF_RX_WAIT_MS)
 				break;
+			// Played on time (not caught up after a stall, nor held long for its voice frames): its time is its slot's,
+			// within a quarter of the frame, so a tick never falls in the other slot's time
+			bool on_time = n == 0 && (int32_t)(s.now - s.rv[i].next_ms) < SCT_DMR_SLOT_MS / 4;
 			memset(&b, 0, sizeof(b));
 			b.kind = DMR_BURST_VOICE;
 			b.voice_index = s.rv[i].index;
@@ -1350,6 +1362,10 @@ static void rx_voice_step(void)
 			s.rv[i].voiced = true;
 			s.st.rx_voice++;
 			emit(DMR_EV_BURST_RX, b.ts, s.rv[i].slot_n, &b);
+			// The chip reports no slot while it plays a call, and its voice isn't frames: each burst is its slot's
+			// tick, or what waits for that slot (a Tier III disconnect sent mid call) waits for the call's end
+			if (on_time && s.sync == DMR_SYNC_BS && cach_on_air())
+				slot_tick(b.ts, true);
 		}
 		if (s.rv[i].on && (int32_t)(s.now - s.rv[i].next_ms) >= (vf_slot(i) ? VF_RX_WAIT_MS : 0)) {
 			s.rv[i].next_ms = s.now + SCT_DMR_SLOT_MS;	// fell behind (a stalled task): no burst storm
