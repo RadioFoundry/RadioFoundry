@@ -121,7 +121,7 @@ static void test_addressing(void)
 	dl_dmrip_msg_t m;
 	size_t n = request(d, K, 0, 3101276, 1, 1, f, (uint16_t)fl);
 	CHECK(dl_dmrip_check(K, d, n, 3101276, &m) == DL_DMRIP_ACCEPT, "ours");
-	CHECK(dl_dmrip_check(K, d, n, 3101277, &m) == DL_DMRIP_NOT_OURS, "another radio's ID inside");
+	CHECK(dl_dmrip_check(K, d, n, 9990301, &m) == DL_DMRIP_NOT_OURS, "another radio's ID inside");
 	CHECK(dl_dmrip_check(K, d, n, 0, &m) == DL_DMRIP_NOT_OURS, "no ID of our own");
 	n = request(d, K, 0, 0xFFFFFF, 1, 1, f, (uint16_t)fl);
 	CHECK(dl_dmrip_check(K, d, n, 0xFFFFFF, &m) == DL_DMRIP_NOT_OURS, "all-call ID");

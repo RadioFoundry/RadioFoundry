@@ -909,13 +909,13 @@ SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c 
 	$(ROOT)/drivers/modem/sct/sct_spi.c $(ROOT)/drivers/modem/sct/sct_health.c $(ROOT)/drivers/modem/sct/sct_tap.c \
 	$(ROOT)/drivers/modem/sct/sct_ring.c $(ROOT)/drivers/modem/sct/sct_air.c \
 	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c \
-	$(CORE)/dmr/fec/dmrFec.c
+	$(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
 
 # A repeater role on the SCT baseband in full duplex: the driver and the repeater's runner on a simulated chip
 TESTS   += sctRepeatTest
-SCTREP := $(filter-out $(CORE)/dmr/fec/dmrFec.c,$(SCT)) $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c \
+SCTREP := $(filter-out $(CORE)/dmr/fec/dmrFec.c,$(SCT)) $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \
 	$(CORE)/dmr/ambe/ambeFec.c $(DATA) $(FRAME)
 sctRepeatTest: sctRepeatTest.c $(SCTREP) $(wildcard $(ROOT)/drivers/modem/sct/*.h $(CORE)/dmr/sfr*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -DCONFIG_SFR=1 -o $@ sctRepeatTest.c $(SCTREP) -lm $(CRC16)
@@ -1080,8 +1080,9 @@ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 		-DCONFIG_AM_RX=0 -DCONFIG_GPS=0 -o $@ \
 		uiFlowTest.c $(UIAPP) -lz
 
+# With the Computer link over Bluetooth too: its pairing question has a row more
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
@@ -1182,8 +1183,9 @@ micGainTest: micGainTest.c $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(R
 # The debug link's Tier III view sections (core/debuglink/debuglink_t3.c): each fits a reply at its widest
 TESTS   += t3ViewTest
 t3ViewTest: t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c $(wildcard $(CORE)/debuglink/*.h) \
-	    $(CORE)/radio/radio.h $(CORE)/radio/radio_trunk.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c
+	    $(CORE)/radio/radio.h $(CORE)/radio/radio_trunk.h $(CORE)/ui/ui_svc_trunk.c $(CORE)/ui/ui_svc.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c \
+		$(CORE)/ui/ui_svc_trunk.c
 
 run: run-t3view
 run-t3view: t3ViewTest
@@ -2178,7 +2180,7 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
 # the ID database's edges, erase and replace routed by owner, the range refusing foreign data while the sectors keep
 # working, the late mount, sector_blocks, a board's own range, the mutex around every chip access
 NSTORE  := $(ROOT)/drivers/flash/nand_store/nand_store.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(NBLK) \
-           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
 TESTS   += nandStoreTest
 nandStoreTest: nandStoreTest.c $(NSTORE) $(ROOT)/drivers/flash/nand_store/nand_store.h \
                $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
@@ -2412,6 +2414,14 @@ run: run-t3access
 run-t3access: t3AccessTest
 	./t3AccessTest
 .PHONY: run-t3access
+# The same without telephone calls (CONFIG_DMR_TRUNK_GW off, as on a radio whose default leaves them out)
+TESTS   += t3AccessNoGwTest
+t3AccessNoGwTest: t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h)
+	$(CC) $(CFLAGS) -DCONFIG_DMR_TRUNK_GW=0 -o $@ t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(CRC16)
+run: run-t3access-nogw
+run-t3access-nogw: t3AccessNoGwTest
+	./t3AccessNoGwTest
+.PHONY: run-t3access-nogw
 # The engine with the radio's receive chain (CACH, short LC, slot type, BPTC) on raw control channel bursts
 TESTS   += t3SiteTest
 t3SiteTest: t3SiteTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h) data/t3_site_tscc.jsonl
