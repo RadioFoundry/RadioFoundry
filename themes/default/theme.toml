@@ -296,7 +296,7 @@ items = [
 # whose least width and height the display has. small: list rows, labels, the strip and the hint row (Home's small
 # role too); tiny: the smallest text, on pages of figures; title and big: titles, dialogs and big figures (Home's
 # medium and large roles start from them); row_gap: pixels between list rows, a number or [least height, gap] pairs.
-# Easy to read comes before one more row. larger: Settings > Display > Larger text (CONFIG_FONT_BIG). A wide language
+# Easy to read comes before one more row. larger: a build with the larger text (CONFIG_FONT_BIG). A wide language
 # moves small up to 8x16 where it is smaller (a CJK character is 16 px tall), and tiny with it
 [[ui]]
 min = [220, 200]	# the 240 px class; a wide but short display (220x176) has the 160 px class's rows

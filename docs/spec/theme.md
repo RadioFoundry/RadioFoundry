@@ -24,7 +24,9 @@ simulator display (`tests/host/sim/ui_sim.c`).
 
 A table is the theme fitted to one display: its safe area's width and height, mono or color, and a text scale. The
 scales are the standard text, a wide language's (CJK, whose small text is 16 px high) and the larger list text where the
-build has it. A scale that changes nothing on a display gets no table of its own. A build with one display and one
+build has it. A build with the larger text (`CONFIG_FONT_BIG`) always draws it on a color display, so a color display
+gets only that table; the simulator, which draws radios built with and without it, gets both. A scale that changes
+nothing on a display gets no table of its own. A build with one display and one
 scale has one table, and the interpreter skips the search (`THEME_TABLES == 1`).
 
 Each table carries its type roles (the font size of each role), its gaps and its leading. The roles come from the
@@ -126,7 +128,7 @@ classes, `[[ui]]`. A display takes the first class whose `min = [width, height]`
 | `tiny` | The smallest text, on pages of figures |
 | `title`, `big` | Titles, dialogs and big figures; Home's `medium` and `large` roles start from them |
 | `row_gap` | Pixels between list rows: a number, or `[least height, gap]` pairs, the first the display has |
-| `larger` | `tiny` and `small` with Settings > Display > Larger text (`CONFIG_FONT_BIG`) |
+| `larger` | `tiny` and `small` in a build with the larger text (`CONFIG_FONT_BIG`) |
 
 Fonts are cells: `5x8`, `6x12`, `8x16`, `9x18`, `12x24` or `largest` (16x32 with `CONFIG_FONT_XL`, else 12x24). A
 wide language moves `small` up to 8x16 where it is smaller, and `tiny` with it: a CJK character is 16 px tall. The
@@ -173,10 +175,14 @@ longest real text grows must have its worst-case sample updated.
 
 Each table starts with a 24-byte header: the role sizes (8), the gaps (8), the screen count (1), the leading (1), and
 the rest of the UI's tiny, title and big fonts and list row gap (4, section 3.8).
-A directory of 4 bytes per screen follows (screen number, record count, offset), then each screen's records.
+A directory of 4 bytes per screen follows (screen number, record count, offset), then each screen's records. A screen
+whose records are the same as another table's (a scale that changes only fonts) points at those and isn't stored again.
 
 A record is 8 bytes as drawn: the kind and flags (side end 0x40, fill 0x80), the condition, the field or list, a
 container's child count or a text's role, shrink and overflow, the color, the gap and alignment, a width and a height.
+A height is pixels (up to 127), or with bit 7 set n lines of a role (n in bits 3-6, the role in bits 0-2), times the
+table's own font for that role: the generator writes that form where it is exact, so tables that differ only in fonts
+share their screens.
 It is stored as its first byte, a byte that says which of the other seven follow, and those. A text with lines, a least
 width, a part, a plate or a second condition has an extension record after it.
 

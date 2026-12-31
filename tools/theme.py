@@ -685,12 +685,14 @@ def build(reg, theme, panels):
 	return bytes(out)
 
 
-def variants(name, w, h, mono, cfg):
-	"""A panel's tables: the standard text, then a wide language's and the larger text where the build has them"""
+def variants(name, w, h, mono, cfg, both=False):
+	"""A panel's tables: the standard text, then a wide language's and the larger text where the build has them. A radio
+	built with the larger text always draws it on a color panel (ui_layout_init), so it has only that table; the
+	simulator (both) draws radios with and without it"""
 	wide = cfg.get("LANG_ZH", "0") != "0"
 	big = cfg.get("FONT_BIG", "0") != "0" and not mono
 	return [Panel(name, w, h, mono, wd, bf, cfg) for wd in ([False, True] if wide else [False])
-		for bf in ([False, True] if big else [False])]
+		for bf in (([False, True] if both else [True]) if big else [False])]
 
 
 def sim_panels(path, cfg):
@@ -701,7 +703,7 @@ def sim_panels(path, cfg):
 	out = []
 	for m in re.finditer(r'\{\s*"([^"]+)",\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)', body):
 		name, w, h, bpp, ins, ins_tb = m.group(1), *map(int, m.groups()[1:])
-		out += variants(name, w - 2 * ins, h - 2 * ins_tb, bpp == 1, cfg)
+		out += variants(name, w - 2 * ins, h - 2 * ins_tb, bpp == 1, cfg, both=True)
 	return out
 
 
