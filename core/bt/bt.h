@@ -59,9 +59,12 @@ bool bt_connect(const hal_bt_peer_t *p);
 bool bt_set_uses(const uint8_t addr[6], uint8_t uses, uint8_t flags);
 // A device linked that the user didn't pair: true while it waits for the user's answer, the device into p
 bool bt_pair_request(hal_bt_peer_t *p);
-// The answer: accepted, it goes on the paired list with its kind's choices; refused, it gets nothing until the next
-// search or start, and its link ends unless that would end another device's
-bool bt_pair_answer(bool accept);
+// The answer. BT_PAIR_KIND: on the paired list with its kind's choices. BT_PAIR_HOST: the Computer link too, turned on
+// for the radio if it was off, in effect on the link the device has now. BT_PAIR_NO: it gets nothing until the next
+// search or start, and its link ends unless that would end another device's. addr: the device the question showed; an
+// answer is dropped once the question is about another
+enum { BT_PAIR_NO, BT_PAIR_KIND, BT_PAIR_HOST };
+bool bt_pair_answer(const uint8_t addr[6], uint8_t how);
 // A kind's choices for a newly paired device
 uint8_t bt_kind_uses(uint8_t kind);
 uint8_t bt_kind_flags(uint8_t kind);
@@ -78,7 +81,8 @@ bool bt_set_name(const char *name);
 bool bt_set_pin(const char *pin);
 // The settings to the module (at start-up and after each change)
 void bt_apply(void);
-// The host link over the serial link (CONFIG_BT_HOSTLINK): off at every start, the user turns it on
+// The host link over the serial link (CONFIG_BT_HOSTLINK): off until the user turns it on, then kept (settings_t
+// sound_flags SETTINGS_BT_HOST_LINK)
 bool bt_host_link(void);
 void bt_set_host_link(bool on);
 // From the housekeeping task, about once a second: the settings to the module at the first, then each linked device gets what
