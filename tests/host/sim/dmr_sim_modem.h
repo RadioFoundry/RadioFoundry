@@ -49,6 +49,7 @@ typedef struct {
 	unsigned split_ons, split_offs;	// tx_split calls
 	unsigned configures;	// configure calls (each restarts a real modem's receiver)
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again
+	unsigned rx_moves;	// rx_moved calls: the receiver is on another frequency
 	uint8_t emb_lc[9];
 	bool emb_lc_set;
 	uint8_t cur_f[4];	// voice burst F's field
@@ -61,6 +62,7 @@ typedef struct {
 	bool repeater;		// on air: slot ticks with the slot number alternating (its CACH) and, while we don't
 				// transmit, its idle burst (BS sync, our CC) in every slot: a real repeater's bursts
 	uint8_t at_busy;	// repeater ticks: bit 0 / 1 = the CACH naming slot 1 / 2 has AT busy (flags known)
+	bool at_unread;		// repeater ticks carry no AT (a modem that doesn't read it)
 	bool wake_repeater_on_csbk;	// a BS_Dwn_Act on air starts the repeater (repeater = true)
 	bool no_fill;		// tx_fill finds no placeholder (a modem without one, as a second transmitter)
 	bool stalled;		// no slot timing: no ticks, nothing sent, no tx_done (a modem chip that doesn't answer)
@@ -76,6 +78,7 @@ typedef struct {
 	bool rx_ticks_only;	// no slot ticks while transmitting (a modem whose slot timing comes from received frames)
 	bool free_ticks;	// slot numbers alternate with the repeater down too (the modem's own timing, held)
 	bool listen_other_cc;	// the repeater's bursts carry another color code (a neighbor's repeater; no CC filter here)
+	bool tick_cc_other;	// ticks carry DMR_TICK_CC_OTHER (a cach_ticks modem that read another color code)
 	bool lose_own_csbk;	// a CSBK begun on DMR_TIMING_ASAP or ALIGNED never goes on air: TX done, no slot started
 	unsigned lose_next;	// this many next CSBKs never go on air, whatever their timing
 	bool no_split_listen;	// tx_listen_split refused (the radio's RF can't retune between bursts)

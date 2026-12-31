@@ -1548,6 +1548,11 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 		case RADIO_TRUNK_WHY_OTHER_KIND: sb_str(&b, TR(DENY_WHY_TRUNK_OTHER_KIND, "Incompatible system")); break;
 		case RADIO_TRUNK_WHY_REG_REFUSED: sb_str(&b, TR(DENY_WHY_TRUNK_REG_REFUSED, "Registration refused")); break;
 #if CONFIG_DMR_TRUNK
+		case RADIO_TRUNK_WHY_CALLED_BUSY: sb_str(&b, TR(DENY_WHY_TRUNK_CALLED_BUSY, "Busy")); break;
+		case RADIO_TRUNK_WHY_AWAY: sb_str(&b, TR(DENY_WHY_TRUNK_AWAY, "Not reachable")); break;
+		case RADIO_TRUNK_WHY_SYS_BUSY: sb_str(&b, TR(DENY_WHY_TRUNK_SYS_BUSY, "System busy")); break;
+		case RADIO_TRUNK_WHY_CALL_REFUSED: sb_str(&b, TR(DENY_WHY_TRUNK_CALL_REFUSED, "Call refused")); break;
+		case RADIO_TRUNK_WHY_UNANSWERED: sb_str(&b, TR(DENY_WHY_TRUNK_UNANSWERED, "No answer")); break;
 		case RADIO_TRUNK_WHY_UNMAPPED:
 			// The channel number the grant named, as the codeplug's System channels table needs it
 			sb_str(&b, TR(DENY_WHY_TRUNK_UNMAPPED, "Unknown channel "));
@@ -1597,6 +1602,10 @@ static const char *deny_action(const radio_view_t *v)
 			return TR(DENY_FIX_ASK_TO_ADD_ID, "Ask to add your ID");	// the system doesn't know it
 		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_KIND || trunk_why(v) == RADIO_TRUNK_WHY_BLOCKED)
 			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps, nor a retry
+#if CONFIG_DMR_TRUNK
+		if (trunk_why(v) >= RADIO_TRUNK_WHY_CALLED_BUSY && trunk_why(v) <= RADIO_TRUNK_WHY_UNANSWERED)
+			return TR(DENY_FIX_TRY_LATER, "Try again later");	// Tier III answers only
+#endif
 		return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 #endif
 	default: return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
@@ -1614,18 +1623,41 @@ static bool sending_data(const radio_view_t *v)
 #endif
 }
 
+// A private call to a telephone gateway: "Phone 209" with the digits dialed (the radio names the gateway by them),
+// "Phone" without
+bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits)
+{
+#if CONFIG_DMR_TRUNK_GW
+	if (!private_call || !t3_is_phone_gw(id))
+		return false;
+	sb_str(b, TR(TRUNK_WORD_PHONE, "Phone"));
+	if (digits[0] != '\0') {
+		sb_chr(b, ' ');
+		sb_str(b, digits);
+	}
+	return true;
+#else
+	(void)b;
+	(void)id;
+	(void)private_call;
+	(void)digits;
+	return false;
+#endif
+}
+
 // Outside the DMR block: the event banners call it in every build
-bool ui_sb_gw_caller(sbuf_t *b, uint32_t src)
+bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring)
 {
 #if CONFIG_DMR_TRUNK_GW
 	char num[24];
-	if (ui_svc_t3_cli(src, num, sizeof num)) {
+	if (ui_svc_t3_cli(src, ring, num, sizeof num)) {
 		sb_str(b, num[0] != '\0' ? num : TR(TRUNK_WORD_PHONE_LINE, "Phone line"));
 		return true;
 	}
 #else
 	(void)b;
 	(void)src;
+	(void)ring;
 #endif
 	return false;
 }
@@ -1665,6 +1697,8 @@ static void sb_target(sbuf_t *b, uint32_t id, bool private_call, const char *nam
 		sb_str(b, TR(VALUE_ALL_CALL, "All call"));
 		return;
 	}
+	if (ui_sb_phone(b, id, private_call, name))
+		return;
 	if (private_call) {
 		if (name[0] != '\0') {
 			sb_str(b, name);
@@ -1781,7 +1815,7 @@ static void sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
 		sb_call_dst(b, c);
 		return;
 	}
-	if (c->src_name[0] == '\0' && ui_sb_gw_caller(b, c->src))
+	if (c->src_name[0] == '\0' && ui_sb_gw_caller(b, c->src, false))
 		return;
 	if (c->src_name[0] != '\0')
 		sb_str(b, c->src_name);
@@ -1884,12 +1918,13 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
-	char id[12], prompt[2][64];
-	static char fit[CODEPLUG_NAME_LEN + 1];
+	char id[24], prompt[2][64];
+	static char fit[sizeof id > CODEPLUG_NAME_LEN + 1 ? sizeof id : CODEPLUG_NAME_LEN + 1];	// the name, then the number
 	bool named = name[0] != 0;
 	sbuf_t b;
 	sb_init(&b, id, sizeof id);
-	sb_u32(&b, v->t3.ring_src, 1);
+	if (!ui_sb_gw_caller(&b, v->t3.ring_src, true))	// a call from the telephone line: its caller's number
+		sb_u32(&b, v->t3.ring_src, 1);
 	const char *title = TR(TRUNK_TITLE_INCOMING_CALL, "Incoming private call");
 	const font_t *title_font = gfx_text_width(L->medium, title) <= w - 4 ? L->medium : L->small;
 	int lines = wrap_lines(L->small, TR(TRUNK_HINT_PTT_ANSWER, "Press PTT to answer"),
@@ -1900,6 +1935,10 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 	int labels = (lines + named) * L->small->h;
 	int height = title_font->h + L->large->h + labels;
 	const font_t *id_font = height + 4 <= gfx_height() - top ? L->large : L->medium;
+	if (gfx_text_width(id_font, id) > w - 4)
+		id_font = L->medium;	// a long telephone number, or "Phone line" translated
+	if (gfx_text_width(id_font, id) > w - 4)
+		id_font = L->small;
 	height = title_font->h + id_font->h + labels;
 	int gap = (gfx_height() - top - height) / 4;
 	int y = top + gap;
@@ -1910,7 +1949,8 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 		gfx_text(L->small, (w - gfx_text_width(L->small, fit)) / 2, y, fit, ui_col.fg);
 		y += L->small->h;
 	}
-	gfx_text(id_font, (w - gfx_text_width(id_font, id)) / 2, y, id, ui_col.fg);
+	gfx_text_fit(id_font, id, w - 4, fit, sizeof fit);
+	gfx_text(id_font, (w - gfx_text_width(id_font, fit)) / 2, y, fit, ui_col.fg);
 	y += id_font->h + gap;
 	for (int i = 0; i < lines; i++, y += L->small->h)
 		gfx_text(L->small, (w - gfx_text_width(L->small, prompt[i])) / 2, y, prompt[i], ui_col.fg);
@@ -2342,8 +2382,13 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
 		draw_signal_line(L->small, y, w, dbm);
 	}
-	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
-		TR(HINT_PTT_REPLIES, "PTT replies"), false);
+	const char *hint = d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
+		TR(HINT_PTT_REPLIES, "PTT replies");
+#if CONFIG_DMR_TRUNK
+	if (v->t3.in_phone)	// a telephone call: Back on Home hangs up, also while the far end talks
+		hint = TR(HOME_HINT_END_CALL, "Back end call");
+#endif
+	ui_draw_hint(hint, false);
 }
 #endif
 
@@ -2643,6 +2688,12 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 		return hwopt_action();
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR) {
+#if CONFIG_DMR_TRUNK
+		if (v->t3.in_phone && v->state != RS_TX)
+			return TR(HOME_HINT_END_CALL, "Back end call");
+		if (v->t3.alerting || v->t3.requesting)
+			return TR(HOME_HINT_CANCEL_CALL, "Back cancel call");
+#endif
 		if (v->dmr.reply_active)
 			return TR(HOME_HINT_REPLY, "# caller  Back end reply");
 		if (!v->dmr.codec)
