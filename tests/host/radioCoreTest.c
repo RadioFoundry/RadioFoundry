@@ -14342,6 +14342,7 @@ static uint16_t t3_code(void)
 static bool t3_site_offset;	// the TSCC's Aloha says offset timing
 static uint8_t t3_site_svc;	// the Aloha's Service Function (table 7.36): 2 lets no voice call ask
 static bool t3_site_reg;	// the Aloha's Reg: the site wants radios registered
+static int8_t t3_site_ts = 1;	// the slot number its Alohas come with (2: as a modem not yet sure of the slots may say)
 
 // The TSCC for ms: an Aloha on TS1 every frame
 static void t3_site_run(uint32_t ms)
@@ -14355,7 +14356,7 @@ static void t3_site_run(uint32_t ms)
 		a.u.aloha.offset = t3_site_offset;
 		a.u.aloha.service_fn = t3_site_svc;
 		a.u.aloha.reg = t3_site_reg;
-		t3_csbk_rx(&a, 1);
+		t3_csbk_rx(&a, t3_site_ts);
 		run(60);
 	}
 }
@@ -14373,8 +14374,8 @@ static unsigned t3_sent(uint8_t op)
 
 // PTT on the TSCC asks for the call, held through the wait (the request is sent, not refused as talking), and on
 // the grant the radio talks; with nothing heard while it talks, the call stays up (its own TX is the activity)
-// Stage the test system and select it: the radio camps on its TSCC
-static void t3_stage_with(uint16_t opts, const uint8_t *key)
+// Stage the test system, not yet started
+static void t3_stage_cfg(uint16_t opts, const uint8_t *key)
 {
 	radio_t3_setup_t *s = radio_t3_staged();
 	radio_t3_reset(s);
@@ -14395,6 +14396,12 @@ static void t3_stage_with(uint16_t opts, const uint8_t *key)
 	s->cfg.tg[0] = (t3_tg_t){ T3_TG, T3_TG_LISTEN | T3_TG_TALK };
 	s->cfg.ntg = 1;
 	radio_t3_fix(s);
+}
+
+// Stage the test system and select it: the radio camps on its TSCC
+static void t3_stage_with(uint16_t opts, const uint8_t *key)
+{
+	t3_stage_cfg(opts, key);
 	req(RREQ_T3, RADIO_T3_START);
 	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.tscc_lcn == 0);	// no TSCC until one is camped on
 	t3_site_run(600);
@@ -14602,6 +14609,35 @@ static void test_t3_registering(void)
 	t3_csbk_rx(&a, 1);
 	run(100);
 	CHECK(radio_t3v.reg == T3_REG_OK && sm.view.t3.reg == T3_REG_OK && sm.serial != serial);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+	t3_site_reg = false;
+}
+
+// Right after a tune a modem may number the TSCC's TS1 bursts as slot 2 until it has verified its slots. Learned from
+// those, the TSCC's slot was 2 and the registration's first try went there, refused (the radio transmits on TS1), one
+// of its NRand_NR tries spent. Until the slots are verified the engine learns no TSCC slot (TS1 then)
+static void test_t3_slot_unverified(void)
+{
+	dmr_start(true);
+	sim.repeater = true;
+	sim.slot_unverified = true;
+	t3_site_reg = true;
+	t3_site_ts = 2;
+	t3_stage_cfg(T3_OPT_PRIVATE | T3_OPT_STUN, NULL);
+	req(RREQ_T3, RADIO_T3_START);
+	uint32_t fail = radio_t3v.send_fail;
+	uint8_t slot = radio_t3v.send_slot;
+	for (int i = 0; i < 20 && radio_t3v.state != T3_CAMPED; i++) {
+		t3_site_run(60);
+	}
+	t3_site_run(60);	// the modem verifies its slots a little after the radio camps
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.ax_svc == T3_SVC_REGISTER);
+	CHECK(radio_t3v.send_slot == slot && radio_t3v.send_fail == fail);
+	sim.slot_unverified = false;
+	t3_site_ts = 1;
+	CHECK(t3_rand_within(1500));
 	req(RREQ_T3, RADIO_T3_STOP);
 	run(100);
 	sim.repeater = false;
@@ -19805,6 +19841,7 @@ int main(void)
 	test_t3_talk();
 	test_t3_requesting_release();
 	test_t3_registering();
+	test_t3_slot_unverified();
 	test_t3_parrot();
 	test_t3_reply_window();
 	test_t3_reply_not_left_call();

@@ -73,6 +73,7 @@
 #define T3_OTHER_MS		10000	// hunting: another system heard this recently is shown (t3_ms_other)
 #define T3_OTHER_FID_N		2	// hunting: CSBKs with a good CRC and the same nonzero FID that name a non-ETSI system
 #define T3_SETTLE_MS		60	// after a retune: what is heard before this belongs to the old channel
+#define T3_SLOT_WAIT_MS		1000	// random access waits this long for a verified TSCC slot, once per TSCC, then TS1
 #define T3_FRAME_MS		60	// a TDMA frame: both slots
 #define T3_INACTIVE_MS		2500	// TV_Inactive, 0-20 s: nothing on the followed slot this long, return
 // The overall payload call timers' own values, for a field CallTimer_Parms gives as 0 or a site that sends none
@@ -336,6 +337,10 @@ typedef struct {
 	bool csc_valid;
 	uint16_t csc;
 	uint8_t tscc_slots;	// bit 0: TS1 carries the TSCC, bit 1: TS2
+	bool unsure_here;	// an Aloha with slot_unsure on this TSCC, at unsure_ms
+	bool slot_wait_over;	// random access has waited T3_SLOT_WAIT_MS for tscc_slots on this TSCC
+	uint32_t unsure_ms;
+	bool slot_unsure;	// set by the caller for each burst: its slot number may be the other slot's (DMR_RX_TS_UNSURE)
 
 	// where the radio is
 	t3_chan_t tuned;

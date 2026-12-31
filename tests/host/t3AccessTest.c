@@ -384,6 +384,76 @@ static void test_access_slot_learned(void)
 	      nsent ? sent_act[0].slot : 0);
 }
 
+// An Aloha whose slot number the modem hasn't verified teaches no TSCC slot (it may be the other slot's: numbered TS2
+// though it came on TS1, it sent the first try on TS2, a slot the radio doesn't transmit on). Random access waits for
+// a verified one, and goes on the slot it names
+static void test_access_slot_unsure(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 1, at_known, at_busy);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 2, at_known, at_busy);
+	poll_all(&ms);
+	t3_csbk_t p = { .lb = true, .op = T3_OP_C_ALOHA };
+	p.u.aloha = al;
+	ms.slot_unsure = true;
+	rx(&ms, 2, &p);
+	ms.slot_unsure = false;
+	CHECK(ms.state == T3_CAMPED && ms.ax.svc == T3_SVC_REGISTER && ms.tscc_slots == 0,
+	      "camped, no slot learned (0x%x)", ms.tscc_slots);
+	aloha_on = false;	// only the unverified Aloha so far, for less than T3_SLOT_WAIT_MS
+	for (int i = 0; i < 10; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 0, "no request before the slot is known: %d sent", nsent);
+	aloha_on = true;
+	rx(&ms, 1, &p);
+	CHECK(ms.tscc_slots == 1, "verified: TS1 learned (0x%x)", ms.tscc_slots);
+	for (int i = 0; i < 20 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 1 && sent_act[0].slot == 1, "registration on TS1, sent %d slot %u", nsent,
+	      nsent ? sent_act[0].slot : 0);
+}
+
+// A modem that never verifies its slots: random access waits T3_SLOT_WAIT_MS from the first unverified Aloha, then goes
+// on TS1 (the radio's slot at a TSCC), not the slot it named
+static void test_access_slot_never_verified(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 1, at_known, at_busy);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 2, at_known, at_busy);
+	poll_all(&ms);
+	t3_csbk_t p = { .lb = true, .op = T3_OP_C_ALOHA };
+	p.u.aloha = al;
+	ms.slot_unsure = true;
+	rx(&ms, 2, &p);
+	uint32_t t0 = T;
+	aloha_on = false;
+	for (int i = 0; i < 40 && nsent == 0; i++) {
+		frame(&ms);
+		if (i % 4 == 0) {
+			rx(&ms, 2, &p);	// still unverified
+		}
+	}
+	aloha_on = true;
+	ms.slot_unsure = false;
+	CHECK(nsent == 1 && sent_act[0].slot == 1 && T - t0 >= T3_SLOT_WAIT_MS && T - t0 < T3_SLOT_WAIT_MS + 500,
+	      "TS1 after the wait: sent %d slot %u after %u ms", nsent, nsent ? sent_act[0].slot : 0, T - t0);
+	CHECK(ms.slot_wait_over && ms.tscc_slots == 0, "waited once");
+}
+
 static void test_reg_list(void)
 {
 	t3_ms_t ms;
@@ -4225,6 +4295,8 @@ int main(void)
 {
 	test_register();
 	test_access_slot_learned();
+	test_access_slot_unsure();
+	test_access_slot_never_verified();
 	test_bad_crc_registered();
 	test_foacsu_pages();
 	test_reg_list();

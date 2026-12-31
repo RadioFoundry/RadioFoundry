@@ -308,7 +308,13 @@ not allowed, lost (the TSCC was lost meanwhile), canceled.
 
 ### 7.1 Random access (6.2)
 
-One request at a time, on the TSCC's first slot (TS1 on a dedicated TSCC).
+One request at a time, on the TSCC's first slot (TS1 on a dedicated TSCC). The engine learns the TSCC's slots from
+the slots its Alohas come on, but not from a burst the modem marks `DMR_RX_TS_UNSURE` (numbered before it verified
+its slots, [dmr-modem.md](dmr-modem.md)): such a number may name the other slot, and a first Aloha numbered as TS2
+sent the first try on a slot the radio doesn't transmit on, refused, and still counted as one of the NRand_NR tries.
+A request waits for an Aloha whose slot is learned, as it waits for any Aloha; with none learned 1 s after the first
+marked one (a modem slow to verify, or that never does) it goes on TS1, the slot the radio transmits on at a TSCC.
+That wait comes once per TSCC.
 
 | Step | Rule |
 |---|---|

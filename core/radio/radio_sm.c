@@ -4189,6 +4189,7 @@ static bool t3_tap(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 		return false;
 	}
 	uint8_t slot = (b->ts == 1 || b->ts == 2) ? (uint8_t)b->ts : 0;
+	t3m.slot_unsure = dmr_call_rx_ts_unsure();	// a slot number that may be the other slot's (t3_ms_t.slot_unsure)
 	// TV_Inactive measures signal quality (6.6.2.3.2.9 a): every burst with a sync counts, a hang's idles included
 	if (slot != 0) {
 		t3_ms_activity(&t3m, now_ms, slot);

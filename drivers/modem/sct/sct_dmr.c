@@ -284,6 +284,12 @@ static void emit(uint8_t kind, int8_t ts, uint32_t arg, const dmr_burst_t *b)
 	emit_flags(kind, ts, 0, arg, b);
 }
 
+// A received burst: on a repeater channel, before the chip verified its slots, ts may be the other slot (or none)
+static void emit_rx(int8_t ts, uint32_t arg, const dmr_burst_t *b)
+{
+	emit_flags(DMR_EV_BURST_RX, ts, s.cfg.repeater && !s.slot_verified ? DMR_RX_TS_UNSURE : 0u, arg, b);
+}
+
 // Received bursts' slot counts (DMR_EV_BURST_RX's arg). The chip counts no slots, and the stack reads a count's parity
 // as the physical slot and its gaps as bursts lost (issue 1731), so the driver keeps one: a slot per 30 ms, odd on
 // TS2, rising on each parity. A call's voice bursts, and any frame on its slot while it runs, step by exactly one
@@ -1406,7 +1412,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			memcpy(b.lc, data, LC_BYTES);
 			memcpy(b.payload, data, LC_BYTES);
 			b.len = LC_BYTES;
-			emit(DMR_EV_BURST_RX, b.ts, air_slot_take(b.ts), &b);
+			emit_rx(b.ts, air_slot_take(b.ts), &b);
 			return;
 		}
 		memcpy(b.lc, data, LC_BYTES);
@@ -1496,7 +1502,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			b.len = 12;
 		}
 	}
-	emit(DMR_EV_BURST_RX, b.ts, slot_n != 0 ? slot_n : air_slot_take(b.ts), &b);
+	emit_rx(b.ts, slot_n != 0 ? slot_n : air_slot_take(b.ts), &b);
 	if (slotted && !moved)
 		slot_tick(b.ts, true);
 	if (end_restart) {
@@ -1535,7 +1541,7 @@ static void rx_voice_step(void)
 			s.rv[i].slot_n = slot_take(b.ts, s.rv[i].slot_n + 2u);
 			s.rv[i].voiced = true;
 			s.st.rx_voice++;
-			emit(DMR_EV_BURST_RX, b.ts, s.rv[i].slot_n, &b);
+			emit_rx(b.ts, s.rv[i].slot_n, &b);
 			// The chip reports no slot while it plays a call, and its voice isn't frames: each burst is its slot's
 			// tick, or what waits for that slot (a Tier III disconnect sent mid call) waits for the call's end
 			if (on_time && s.sync == DMR_SYNC_BS && cach_on_air())

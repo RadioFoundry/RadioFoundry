@@ -44,6 +44,7 @@ typedef struct {
 	uint8_t kind;
 	int8_t ts;
 	bool has_burst;
+	uint8_t flags;	// DMR_EV_BURST_RX: DMR_RX_*
 	uint32_t arg;
 	dmr_burst_t burst;
 } evq_item_t;
@@ -203,6 +204,7 @@ static struct {
 	uint8_t wake_tries;
 	bool wake_listening;	// wake_listen_fn was last told true
 	bool slot_waiting;	// an aligned key-up is held for the modem's slot_verified, since slot_wait_ms
+	bool rx_ts_unsure;	// the burst being handled: DMR_RX_TS_UNSURE (dmr_call_rx_ts_unsure)
 	uint32_t slot_wait_ms;
 	bool rewoken;		// this key-up woke the repeater again after a voice start the modem gave up (tx_rewake)
 	bool tx_listening;	// this over hears the repeater between its bursts (the modem's tx_listen)
@@ -588,6 +590,7 @@ static void on_event(const dmr_event_t *ev, void *ctx)
 	it->ts = ev->ts;
 	it->arg = ev->arg | (ev->kind == DMR_EV_RC ? (uint32_t)ev->flags << 16 : 0u);
 	it->has_burst = ev->kind == DMR_EV_BURST_RX && ev->burst != NULL;
+	it->flags = ev->kind == DMR_EV_BURST_RX ? ev->flags : 0u;
 	if (it->has_burst)
 		it->burst = *ev->burst;
 	__atomic_store_n(&evq_head, (uint8_t)(head + 1), __ATOMIC_RELEASE);
@@ -2593,7 +2596,9 @@ static void handle_event(evq_item_t *it, uint32_t now)
 #endif
 			if (it->burst.lc_bad && s.cfg.listen.accept_bad_crc)
 				dmr_lc_to_standard(it->burst.lc);
+			s.rx_ts_unsure = (it->flags & DMR_RX_TS_UNSURE) != 0;
 			rx_burst(&it->burst, now, it->arg);
+			s.rx_ts_unsure = false;
 #if DMR_RX_TRACE
 			tr_add(tr_burst(&it->burst), it->ts, it->arg, now);
 #endif
@@ -3223,6 +3228,11 @@ bool dmr_call_data_tx(const dmr_data_source_t *src)
 bool dmr_call_data_busy(void)
 {
 	return s.data_active;
+}
+
+bool dmr_call_rx_ts_unsure(void)
+{
+	return s.rx_ts_unsure;
 }
 
 void dmr_call_set_rx_tap(dmr_rx_tap_fn fn, void *ctx)

@@ -63,6 +63,7 @@ typedef struct {
 				// transmit, its idle burst (BS sync, our CC) in every slot: a real repeater's bursts
 	uint8_t at_busy;	// repeater ticks: bit 0 / 1 = the CACH naming slot 1 / 2 has AT busy (flags known)
 	bool at_unread;		// repeater ticks carry no AT (a modem that doesn't read it)
+	bool slot_unverified;	// received bursts carry DMR_RX_TS_UNSURE: their slot numbers may be the other slot's
 	bool wake_repeater_on_csbk;	// a BS_Dwn_Act on air starts the repeater (repeater = true)
 	bool no_fill;		// tx_fill finds no placeholder (a modem without one, as a second transmitter)
 	bool stalled;		// no slot timing: no ticks, nothing sent, no tx_done (a modem chip that doesn't answer)

@@ -319,6 +319,8 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 	ms->asleep = false;
 	ms->massreg = false;	// another TSCC cancels it (6.4.5.1)
 	ms->tscc_slots = 0;
+	ms->unsure_here = false;
+	ms->slot_wait_over = false;
 	ms->csc_valid = false;
 	ms->retry_tscc = retry && tunable(ms, ms->tscc.rx_hz);
 	ms->hunt_strict = false;
@@ -1182,6 +1184,14 @@ static void ra_slot(t3_ms_t *ms, uint32_t now, bool at_known, bool at_busy)
 		}
 		if (!ms->aloha_here) {
 			return;
+		}
+		// The access slot from a verified Aloha. A modem slow to verify (or that never does) gets TS1, the slot the
+		// radio transmits on at a TSCC, after T3_SLOT_WAIT_MS, once per TSCC
+		if (ms->tscc_slots == 0 && !ms->slot_wait_over) {
+			if (!since(now, ms->unsure_ms, T3_SLOT_WAIT_MS)) {
+				return;
+			}
+			ms->slot_wait_over = true;
 		}
 		if (!permitted(ms, at_known, at_busy)) {
 			// A barred or withdrawn slot costs no try. Draw a new slot 1 to Backoff frames out (6.2.1.1.6)
@@ -2062,7 +2072,14 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 	ms->lent_ms = 0;	// a lent composite TSCC is back (it comes back with an Aloha)
 	ms->syscode = a->syscode;
 	ms->aloha = *a;
-	ms->tscc_slots |= (uint8_t)(1u << (slot - 1u));
+	// A slot number the modem hasn't verified may be the other slot's: learned from it, a request went on a slot the radio
+	// doesn't transmit on
+	if (!ms->slot_unsure) {
+		ms->tscc_slots |= (uint8_t)(1u << (slot - 1u));
+	} else if (!ms->unsure_here) {
+		ms->unsure_here = true;
+		ms->unsure_ms = now;
+	}
 	ms->last_valid_ms = now;
 	set_reg(ms, a->reg);
 }
@@ -2101,6 +2118,8 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 	ms->confirmed = false;
 	ms->massreg = false;
 	ms->tscc_slots = 0;
+	ms->unsure_here = false;
+	ms->slot_wait_over = false;
 	ms->csc_valid = false;
 	ms->weak_hold_until = 0;	// the hold was on the TSCC left
 	ms->moves++;
@@ -2222,6 +2241,8 @@ static void vote_end(t3_ms_t *ms, uint32_t now, bool moving)
 		ms->weak_hold_until = 0;	// the hold was on the TSCC left
 		ms->massreg = false;
 		ms->tscc_slots = 0;
+		ms->unsure_here = false;
+		ms->slot_wait_over = false;
 		ms->csc_valid = false;
 		ms->last_valid_ms = now;
 		ms->st.vote_moves++;
