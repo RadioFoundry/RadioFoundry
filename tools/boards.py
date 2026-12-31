@@ -50,7 +50,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LEVELS = ("bring-up", "testing", "supported")
 RELEASES = ("stable", "testing")
-KINDS = ("handheld", "mobile")
+# mic: a hand mic with a firmware of its own, listed and installed like a radio but with no radio in it: no codeplug, no
+# APRS tocall, and its screens aren't the radio core's
+KINDS = ("handheld", "mobile", "mic")
 # [hardware] clock rtc: a real-time clock that keeps time through power-off (a backup supply), one that keeps it only
 # while the radio has power, none, or not known yet
 CLOCKS = ("backed", "unbacked", "none", "unknown")
@@ -168,7 +170,7 @@ BOARD_SCHEMA = {
     "also": _req(STR_LIST),
     "kind": _req(KINDS),
     "order": _req(int),		# where the radio appears in the site's lists; the lowest is the home page's radio
-    "aprs_tocall": _req(str),	# the APRS tocall's sixth character, APRDF? (docs/spec/aprs.md 4.2): 1-9, A-Z, unique
+    "aprs_tocall": _opt(str),	# every radio (not a mic): the APRS tocall's sixth character, APRDF? (docs/spec/aprs.md 4.2): 1-9, A-Z, unique
     "part_of": _opt(str),
     # other bodies the same board ships in that look too different to share its picture: each is its own card on the
     # site, drawn in site/static/img/radios/src/<id>-<look id>.svg (the site build refuses a missing one), and links to
@@ -1496,7 +1498,14 @@ def check(root=ROOT):
             bad("order %d is also the %s's" % (d["order"], orders[d["order"]]))
         orders.setdefault(d["order"], bid)
         # "0" is the host tests' (no radio); the registry lists each character with its radio, so one never moves
-        if not re.fullmatch(r"[1-9A-Z]", d["aprs_tocall"]):
+        mic = d["kind"] == "mic"
+        if mic and "aprs_tocall" in d:
+            bad("aprs_tocall: a mic sends no APRS")
+        elif mic:
+            pass
+        elif "aprs_tocall" not in d:
+            bad("aprs_tocall is missing: the APRS tocall's sixth character (docs/spec/aprs.md 4.2)")
+        elif not re.fullmatch(r"[1-9A-Z]", d["aprs_tocall"]):
             bad("aprs_tocall %r: one character, 1-9 or A-Z" % d["aprs_tocall"])
         elif d.get("part_of") is not None:
             # a second SoC is part of its radio: the radio's character, not one of its own
@@ -1508,8 +1517,9 @@ def check(root=ROOT):
             tocalls[d["aprs_tocall"]] = bid
         fm = b.flash_map
         # a board that is part_of another (a second SoC) keeps no codeplug and draws no screen: the radio's main board
-        # does both, so the codeplug and frame buffer checks are its
-        part = d.get("part_of") is not None
+        # does both, so the codeplug and frame buffer checks are its. A mic has neither: it shows its radio's channels
+        # and draws straight on its panel
+        part = d.get("part_of") is not None or mic
         if not part and b.codeplug() is None:
             bad("no hal_flash_map_t with openfw_eeprom and openfw_end in boards/%s/*.c" % bid)
         elif not part and fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET) - fm["openfw_eeprom"] \
@@ -2620,10 +2630,14 @@ def self_test():
         two = next(b for b in board_dirs(tmp) if b != one)
         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["order"]
         broken(re.sub(r"(?m)^order = .*$", "order = %d" % other, good), "an order another board has", "also the")
-        other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["aprs_tocall"]
+        # any radio but this one: a hand mic (kind mic) has no tocall
+        other = next(v.data["aprs_tocall"] for k, v in sorted(load(tmp).items())
+                     if k != one and v.data.get("part_of") is None and "aprs_tocall" in v.data)
         broken(re.sub(r"(?m)^aprs_tocall = .*$", 'aprs_tocall = "%s"' % other, good), "an APRS tocall another board has",
                "also the")
         broken(re.sub(r"(?m)^aprs_tocall = .*$", 'aprs_tocall = "0"', good), "the host tests' APRS tocall", "1-9 or A-Z")
+        broken(re.sub(r"(?m)^aprs_tocall = .*$", "", good), "a radio without an APRS tocall", "aprs_tocall")
+        broken(re.sub(r'(?m)^kind = ".*"$', 'kind = "mic"', good), "a mic with an APRS tocall", "a mic sends no APRS")
         fm_c = [os.path.join(tmp, "boards", one, f) for f, text in _c_sources(os.path.join(tmp, "boards", one))
                 if "hal_flash_map_t" in text]
         fm_good = open(fm_c[0], encoding="utf-8").read()

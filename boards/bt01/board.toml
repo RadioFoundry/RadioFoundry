@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# AnyTone BT01 in the board registry (tools/boards.py): a Bluetooth hand mic. Build facts stay in
+# board.mk and config.mk, the memory layout in boards/bt01/memory.ld.
+
+id = "bt01"
+name = "AnyTone BT01"
+maker = "AnyTone"
+model = "BT01"
+also = []
+kind = "mic"
+order = 100
+
+[docs]
+hardware = "docs/spec/hardware-bt01.md"
+
+[hardware]
+cpu = "AT32F403A"
+bands = "works with a radio over Bluetooth or a cable"
+power = "no transmitter"
+display = "2.2\" color, 240 × 320"
+gallery = "240x320"
+clock = { rtc = "none", note = "the mic keeps no time: the clock on its screen is the radio's" }
+
+[status]
+level = "testing"
+summary = "The radio's channel, zone and calls on the mic's screen, PTT, and channel, zone and volume keys, over Bluetooth or the microphone cable. Open: voice from the mic; the radio's own menus on the mic need radio firmware that sends them."
+release = "testing"
+
+[flash]
+family = "anytone-update"
+keep_codec = false
+stock_versions = []
+backup = { stock = "none", rfoundry = "full", spi_size = 0 }
+
+[flash.stub]
+id = 8
+tested = true
+
+[[flash.protect]]
+mem = "progmem"
+start = 0x0
+end = 0x4000
+what = "the bootloader (hardware-bt01.md 2)"
+
+[flash.anytone]
+models = { AT = ["BT-MIC"] }
+channels = false
+
+[flash.bootloader]
+hold = ["ptt", "pf3"]
+steps = [
+	"Turn the mic off and connect it to the computer with a USB cable.",
+	"Hold PTT and PF3 and press the power key, still holding both.",
+	"Release the keys when the LED blinks red.",
+]
+
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 49152
+
+[frame]
+shape = "handheld"
+body = "#1d1e21"
+accent = "#d0a020"
+lens = [20, 20]

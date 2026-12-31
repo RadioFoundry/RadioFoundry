@@ -75,6 +75,7 @@
  "radio.display": "Pantalla",
  "radio.display_none": "Ninguna",
  "radio.kind.handheld": "Portátil",
+ "radio.kind.mic": "Micrófono de mano",
  "radio.kind.mobile": "Móvil",
  "radio.volts": "Lectura de tensión",
  "radio.volts.battery": "Batería",

@@ -139,7 +139,7 @@ class Site:
 			if unknown:
 				self.warn("screens not in site/data/screens.json: %s" % ", ".join(unknown))
 			# a radio without a display shows no screens on the site
-			b["screens"] = [n for n in names if self.screen(n) is not None] if device.has_display(b) else []
+			b["screens"] = [n for n in names if self.screen(n) is not None] if device.has_screens(b) else []
 			if b["flash"].get("board") and b["flash"]["board"] not in self.flash["boards"]:
 				raise repo.SourceError("boards/%s/board.toml: flash board %s isn't in rfoundry" % (b["id"],
 															 b["flash"]["board"]))
@@ -386,7 +386,7 @@ class Site:
 			b["render"] = img
 			b["look_renders"] = {lk["id"]: device.render(b, lk["name"], lk["id"]) for lk in b["looks"]}
 		with open(os.path.join(self.out, "static", "img", "social.png"), "wb") as f:
-			f.write(social.png(social.card(self.boards)))
+			f.write(social.png(social.card(self.radios())))
 		self.tool = toolzip.write(os.path.join(self.out, "downloads"))
 		data = self.json_data()
 		for name, obj in data.items():
@@ -433,9 +433,9 @@ class Site:
 			sections = {m.group(1): m.group(0) for m in self.SHOTS_SECTION.finditer(fh.read())}
 		for b in self.boards:
 			sec = sections.get(b["id"])
-			if not device.has_display(b):
+			if not device.has_screens(b):
 				if sec is not None:
-					self.warn("screenshots page: a section for %s, which has no display" % b["id"])
+					self.warn("screenshots page: a section for %s, which shows no screens of the gallery" % b["id"])
 				continue
 			if sec is None:
 				self.warn("screenshots page: no section for %s" % b["id"])
@@ -508,9 +508,15 @@ class Site:
 			 if sw not in b["unsupported"] and sw not in b["not_written"]]
 		return " · ".join([b["bands"]] + extra)
 
+	def radios(self):
+		"""The boards that are radios, for what compares or counts radios: not the hand mics."""
+		return [b for b in self.boards if b["kind"] != "mic"]
+
 	def modes(self, lang, b):
 		"""The voice modes the board's default build runs, "FM·DMR·P25·NXDN·YSF": its switches, so a mode the board
 		can't run yet is left out. The names are the same in every language."""
+		if b["kind"] == "mic":
+			return self.t(lang, "radio.kind.mic")	# no radio in it
 		on = b["config"]["full"]
 		return "·".join(["FM"] + [m for m in ("DMR", "P25", "NXDN", "YSF") if m in on])
 
@@ -552,7 +558,7 @@ class Site:
 		ctx = {"flagship_id": flagship["id"], "flagship_name": flagship["name"],
 		       "cards": "".join(self.radio_card(lang, b) for b in self.boards),
 		       "dev_rows": self.dev_rows(lang), "request_card": self.request_card(lang), "variants": self.variant_cards(lang),
-		       "radio_count": str(len(self.boards)), "feature_count": str(len(self.features))}
+		       "radio_count": str(len(self.radios())), "feature_count": str(len(self.features))}
 		content = self.tpl.render("home", ctx, lang)
 		# the carousel's screens, all one height (site.css --shot-h)
 		shot_h = shots.css_px(".carousel", "--shot-h")
@@ -622,7 +628,9 @@ class Site:
 			if rows:
 				groups.append('<tbody><tr class="group"><th colspan="%d" scope="rowgroup">%s</th></tr>%s</tbody>'
 					      % (len(self.variants) + 1, html.escape(self.group_title(lang, g)), "".join(rows)))
-		na = [f for f in self.features if self.feature_state(b, f["name"]) == "na" and f["group"] not in BENCH_ONLY]
+		# a hand mic has none of a radio's features: no list of them all
+		na = [f for f in self.features if self.feature_state(b, f["name"]) == "na" and f["group"] not in BENCH_ONLY
+		      and b["kind"] != "mic"]
 		# screenshots: six that show the look and the main features, the first featured ones this radio has, in two
 		# rows of three; a click lays one over the drawing's display
 		display = device.has_display(b)
@@ -658,6 +666,7 @@ class Site:
 			screen_img = ('<img class="device-screen" id="device-screen" src="{{root}}%s" alt="" '
 				      'style="left:%g%%;top:%g%%;width:%g%%;height:%g%%">'
 				      % (shots.url(b["gallery"], "boot"), pct["left"], pct["top"], pct["width"], pct["height"]))
+		if device.has_screens(b):
 			image_note = '<figcaption class="muted small">%s</figcaption>' % html.escape(self.t(lang, "radio.image_note"))
 			screens_section = ('<section class="wrap section" id="screens">\n\t<h2>%s</h2>\n\t%s\n</section>\n'
 					   % (html.escape(self.t(lang, "radio.screens_title")), "".join(shot_list)))
@@ -691,7 +700,7 @@ class Site:
 		order = list(self.screens["screens"])
 		picks, sections = [], []
 		for b in self.boards:
-			if not device.has_display(b):
+			if not device.has_screens(b):
 				continue	# nothing to show
 			sw, sh = shots.size(b["gallery"])
 			# a small display at twice its pixels; a QVGA one as it is
@@ -736,7 +745,7 @@ class Site:
 
 	def features_page(self, lang):
 		bhead = "".join('<th scope="col"><a href="{{home}}radios/%s.html">%s</a></th>'
-				% (b["id"], html.escape(b["model"])) for b in self.boards)
+				% (b["id"], html.escape(b["model"])) for b in self.radios())
 		groups = []
 		for g in self.groups:
 			if g in BENCH_ONLY:
@@ -745,12 +754,12 @@ class Site:
 			for f in self.features:
 				if f["group"] != g:
 					continue
-				cells = "".join(self.state_cell(lang, self.feature_state(b, f["name"])) for b in self.boards)
+				cells = "".join(self.state_cell(lang, self.feature_state(b, f["name"])) for b in self.radios())
 				chips = []
 				for v in self.variants[1:]:
-					if not any(f["name"] in b["config"][v["id"]] for b in self.boards
+					if not any(f["name"] in b["config"][v["id"]] for b in self.radios()
 						   if f["name"] in b["config"]["full"]) and any(
-							f["name"] in b["config"]["full"] for b in self.boards):
+							f["name"] in b["config"]["full"] for b in self.radios()):
 						chips.append('<span class="chip chip-out">%s</span>'
 							     % html.escape(self.t(lang, "features.not_in", variant=self.vtitle(lang, v))))
 				needs = f["needs"]["all"] + (["(%s)" % " | ".join(f["needs"]["any"])] if f["needs"]["any"] else [])
@@ -760,7 +769,7 @@ class Site:
 					"notes": f["notes"], "needs": ", ".join(needs) or "—", "size": size or "—",
 					"cells": cells, "chips": "".join(chips), "anchor": f["name"].lower()}, lang))
 			groups.append('<tbody><tr class="group"><th colspan="%d" scope="rowgroup" id="%s">%s</th></tr>%s</tbody>'
-				      % (len(self.boards) + 1, docsmod.slug(g), html.escape(self.group_title(lang, g)),
+				      % (len(self.radios()) + 1, docsmod.slug(g), html.escape(self.group_title(lang, g)),
 					 "".join(rows)))
 		ctx = {"board_head": bhead, "groups": "".join(groups), "variants": self.variant_cards(lang),
 		       "toc": "".join('<a href="#%s">%s</a>' % (docsmod.slug(g), html.escape(self.group_title(lang, g)))

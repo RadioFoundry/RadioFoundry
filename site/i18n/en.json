@@ -75,6 +75,7 @@
  "radio.display": "Screen",
  "radio.display_none": "None",
  "radio.kind.handheld": "Handheld",
+ "radio.kind.mic": "Hand mic",
  "radio.kind.mobile": "Mobile",
  "radio.volts": "Voltage reading",
  "radio.volts.battery": "Battery",

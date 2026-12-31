@@ -651,7 +651,7 @@
 #if CONFIG_CRASH_REPORT && !(CONFIG_CRASH_SCREEN && CONFIG_DMR)
 #error "CONFIG_CRASH_REPORT needs CONFIG_CRASH_SCREEN and CONFIG_DMR"
 #endif
-#if CONFIG_STUB_ENTRY && !CONFIG_HOSTLINK
+#if CONFIG_STUB_ENTRY && !CONFIG_HOSTLINK && !defined(RFOUNDRY_NO_CORE)	// a board without the core takes the stub itself
 #error "CONFIG_STUB_ENTRY needs CONFIG_HOSTLINK"
 #endif
 #if CONFIG_APRS_AFSK && !(CONFIG_APRS && CONFIG_FM)
@@ -678,7 +678,7 @@
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
 #endif
-#if !CONFIG_FM && !CONFIG_DMR
+#if !CONFIG_FM && !CONFIG_DMR && !defined(RFOUNDRY_NO_CORE)
 #error "at least one of CONFIG_FM and CONFIG_DMR"
 #endif
 
