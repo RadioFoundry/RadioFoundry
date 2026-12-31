@@ -875,6 +875,18 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 	}
 }
 
+// RC and embedded signaling read the same two tap areas at different lengths. A change of reader
+// must count as a new read even when the shorter field matches the start of the longer one.
+static bool tap_changed(hrc6000_dmr_t *e, int area, const uint8_t *raw, uint8_t len)
+{
+	if (e->tap_len[area] == len && memcmp(e->tap_last[area], raw, len) == 0) {
+		return false;
+	}
+	memcpy(e->tap_last[area], raw, len);
+	e->tap_len[area] = len;
+	return true;
+}
+
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2).
 // The chip reports nothing for it, but its receive tap (tap_addr) holds the burst with that field where a voice burst's
 // sync or EMB goes. Read the field and the voice bytes after it, which change per burst: an area unchanged since its
@@ -895,14 +907,9 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
-			sum = (sum ^ raw[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if (!tap_changed(e, a, raw, sizeof(raw))) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
 		e->st.rc_tap_changed++;
 		uint8_t command;
 		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command) < 0 || reported) {
@@ -1567,8 +1574,8 @@ static dmr_emb_result_t tr_emb_put(hrc6000_dmr_t *e, const uint8_t frag[4], uint
 // after a scan step page 2 kept the last call's LC through a whole call (modem-hrc6000.md 5.2). So page 2 unchanged
 // counts only once the tap put the capture's LC together, and another good LC the tap gives twice running is the
 // call's own (once isn't enough: these reads miss bursts and can be torn). One whose checksum failed goes up flagged,
-// for the core's repeat rule. The area that changed since the last read holds a new burst (tap_sum, which the RC reads
-// use only while we transmit); with a call on each slot both may have, and the one whose LCSS is burst idx's is ours
+// for the core's repeat rule. A changed area holds a new burst. With a call on each slot both areas may change,
+// so take the one whose LCSS matches burst idx.
 static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 {
 	const hrc_chip_t *chip = hrc_chip(e->dev);
@@ -1583,14 +1590,9 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), f, sizeof(f))) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < sizeof(f); i++) {
-			sum = (sum ^ f[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if (!tap_changed(e, a, f, sizeof(f))) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
 		uint8_t cc, l;
 		bool pi;
 		int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &l);
