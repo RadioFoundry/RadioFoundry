@@ -14645,6 +14645,11 @@ static void test_t3_stop_sending(void)
 			run(100);
 			CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM);
 		}
+		if (!fm) {
+			req(RREQ_DMR_HEAR_ALL, 1);	// the user's choice on the channel: it outlasts the system
+			run(20);
+			CHECK(sm.view.dmr.hear_all_latch);
+		}
 		sim.repeater = true;
 		t3_stage_start();
 		req(RREQ_PTT, 1);
@@ -14663,10 +14668,13 @@ static void test_t3_stop_sending(void)
 		}
 		req(RREQ_T3, RADIO_T3_STOP);
 		run(50);
-		CHECK(!hw.keyed && sm.view.state == RS_IDLE && dmr_call_view()->phase == DMR_CALL_PHASE_IDLE);
+		// PTT held: refused until its release, as after a time-out; let go: receive
+		CHECK(!hw.keyed && dmr_call_view()->phase == DMR_CALL_PHASE_IDLE);
+		CHECK(held ? sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_DMR : sm.view.state == RS_IDLE);
 		CHECK(sm.view.ch.mode == (fm ? RADIO_MODE_FM : RADIO_MODE_DMR) && sm.view.dmr.active == !fm);
+		CHECK(fm || sm.view.dmr.hear_all_latch);
 		run(1000);
-		CHECK(!hw.keyed && sm.view.state == RS_IDLE);	// PTT still held doesn't key the channel it is on now
+		CHECK(!hw.keyed && sm.view.state != RS_TX);	// PTT still held doesn't key the channel it is on now
 		req(RREQ_PTT, 0);
 		run(100);
 		req(RREQ_PTT, 1);
