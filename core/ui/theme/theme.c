@@ -208,7 +208,7 @@ void theme_draw(uint8_t screen, const radio_view_t *v, const ui_state_t *s, int 
 			sbuf_t b;
 			sb_init(&b, buf, sizeof buf);
 			tone = theme_field(r[2], &b, &ctx);
-			int part = x != NULL ? x[2] : 0, lvl;
+			int part = x != NULL ? x[2] : 0, lvl = 0;
 			if (part & X_TAIL) {	// what the head's alternate has after its break mark
 				bool more;
 				gfx_text_alt(buf, slot[(part >> 3) & 3], out, sizeof out, &more);
