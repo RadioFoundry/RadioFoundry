@@ -43,11 +43,12 @@
 //                       optional name (_ = space)
 //   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
 //                       DG-ID, both ways
-//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
-//                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
-//                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
-//                       on; why a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked); p2 the
-//                       Phase 2 state (RADIO_P25_P2_*): 1 a wanted call just skipped, 3 skipped for want of a codec
+//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>[,<rfss>,<site>]]]]]]  the channel on view is a trunked P25 one
+//                       (CONFIG_P25_TRUNK builds), its follower in state 1 finding the system, 2 on the control channel, 3
+//                       following talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the
+//                       transmit side on; why a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11
+//                       blocked); p2 the Phase 2 state (RADIO_P25_P2_*): 1 a wanted call just skipped, 3 skipped for want
+//                       of a codec; the site it is on, left out: not heard yet
 //   rx:<src>,<dst>,g|p[,name]   a DMR call starts (g = group, p = private to us); rxend ends it
 //   call:<src>,<dst>,g|p        a 2 s call, then 1 s of quiet
 //   msg:<src>,<text>    a text message arrives (_ = space); alert:<src>; emergency:<src>; privcall:<src>
@@ -4338,8 +4339,9 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #if CONFIG_P25_TRUNK
 	if (strcmp(t, "p25t") == 0) {
-		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0, p2 = 0;
-		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why, &p2) < 1 ||
+		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0, p2 = 0, rfss = 0xFF, at = 0xFF;
+		if (arg == NULL ||
+		    sscanf(arg, "%u,%u,%u,%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why, &p2, &rfss, &at) < 1 ||
 		    st > RADIO_P25_TRUNK_VOICE) {
 			snprintf(err, len, "bad %s", t);
 			return false;
@@ -4352,6 +4354,8 @@ static bool run_token(char *t, char *err, size_t len)
 		view.p25.treg = (uint8_t)reg;
 		view.p25.tsys_ok = reg != P25_REG_BLOCKED;	// the identity checked (before that it reads as being found)
 		view.p25.p2 = (uint8_t)p2;
+		view.p25.rfss = (uint8_t)rfss;
+		view.p25.site = (uint8_t)at;
 		view.p25.dst = tg;
 		if (why) {
 			view.state = RS_TX_DENIED;

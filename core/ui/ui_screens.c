@@ -1988,15 +1988,27 @@ bool theme_list(uint8_t src, int i, sbuf_t *b, const theme_ctx_t *c, uint8_t *to
 		return i < 2;
 	}
 	if (v->ch.mode != RADIO_MODE_FM) {
-		// P25: the NAC heard (F7E: any); YSF: the DG-ID heard (00: every one); NXDN: the RAN sent and the rate. No
-		// sub-audio tone, width or FM squelch
+		// P25: a trunked channel's site, the NAC heard (F7E: any); YSF: the DG-ID heard (00: every one); NXDN: the RAN
+		// sent and the rate. No sub-audio tone, width or FM squelch
 		if (i == 0) {
 			*dot = pw_temp;
 			sb_str(b, pw);
 		}
 #if CONFIG_P25
-		if (i == 1 && v->ch.mode == RADIO_MODE_P25)
-			sb_nac(b, v->p25.rx_nac);
+		if (v->ch.mode == RADIO_MODE_P25) {
+#if CONFIG_P25_TRUNK
+			// The site of the control channel held, once heard ("001-002": RFSS, site). Before the NAC, so that a
+			// narrow display leaves out the NAC
+			if (i == 1 && v->p25.trunk == RADIO_P25_TRUNK_CONTROL && v->p25.site != 0xFF) {
+				sb_u32(b, v->p25.rfss, 3);
+				sb_chr(b, '-');
+				sb_u32(b, v->p25.site, 3);
+			}
+#endif
+			if (i == 2)
+				sb_nac(b, v->p25.rx_nac);
+			return i < 3;
+		}
 #endif
 #if CONFIG_YSF
 		if (i == 1 && v->ch.mode == RADIO_MODE_YSF) {

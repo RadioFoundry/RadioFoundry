@@ -388,6 +388,8 @@ static struct {
 	uint16_t grant_tg, grant_ch;	// a group voice grant sent, 0: none
 	bool grant_enc;
 	bool iden2;			// identifier 2 (out of the radio's bands) sent too
+	uint8_t id;			// the site it says it is, 0: 7
+	bool no_id;			// ... not said at all
 	uint32_t units, rot;
 	uint8_t unit[P25_UNIT_BYTES_MAX];
 	uint16_t unit_syms, unit_at;
@@ -10432,11 +10434,14 @@ static void site_unit(void)
 			m.u.net.ch = 0x1001;
 			break;
 		case 1:
+			if (site.no_id) {
+				continue;
+			}
 			m.kind = P25_TSBK_RFSS;
 			m.u.site.lra = 1;
 			m.u.site.sysid = TS_SYSID;
 			m.u.site.rfss = 1;
-			m.u.site.site = 7;
+			m.u.site.site = site.id != 0 ? site.id : 7;
 			m.u.site.ch = 0x1001;
 			break;
 		case 2:
@@ -10635,6 +10640,14 @@ static void test_p25_trunk(void)
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.built=1\np25t.on=1\np25t.state=2\np25t.cc=0\n") != NULL);
 	CHECK(strstr(buf, "p25t.nac=659\np25t.wacn=674849\np25t.sysid=755\np25t.rfss=1\np25t.site=7\n") != NULL);
+	CHECK(v->rfss == 1 && v->site == 7);
+	// The control channel held says it is another site: that one
+	site.id = 9;
+	run(600);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->rfss == 1 && v->site == 9);
+	site.id = 0;
+	run(600);
+	CHECK(v->site == 7);
 	CHECK(strstr(buf, "p25t.blocks=0\n") == NULL && strstr(buf, "p25t.crc_fail=0\n") != NULL);
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_nac=659\n") != NULL && strstr(buf, "p25.run.unit_id=4321\n") != NULL);
@@ -10791,11 +10804,24 @@ static void test_p25_trunk(void)
 	stored_trunk.iden_set &= (uint16_t)~(1u << 3);
 
 	// The primary goes quiet and the site moves to its other control channel (programmed by number): found
+	// Its site is not known from the last one: none during the hunt, nor on the new channel until it says
+	CHECK(v->site == 7);
 	site.cc_hz = TS_CC2;
-	run(5000);
+	site.no_id = true;
+	bool hunted = false, stale = false;
+	for (int i = 0; i < 100; i++) {
+		run(50);
+		hunted |= v->trunk == RADIO_P25_TRUNK_HUNT;
+		stale |= hunted && (v->rfss != 0xFF || v->site != 0xFF);
+	}
+	CHECK(hunted && !stale);
 	CHECK(hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.cc=1\n") != NULL && strstr(buf, "p25t.cc_lost=0\n") == NULL);
+	site.no_id = false;
+	site.id = 9;
+	run(600);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->rfss == 1 && v->site == 9);
 
 	// Leave for an FM channel: the follower stops with the engine; back, it hunts from the start
 	req(RREQ_ZONE_POS, 0);

@@ -405,6 +405,12 @@ The configured system identity still has to match; receive-only operation never 
 | Wait, Queued | PTT is held and the request is with the system. Talk when home shows the transmission |
 | Denied, Reg. denied | The system refused the request or the registration |
 
+While the radio is on a control channel, the line below also shows the site it is on, as in "1W 001-002 NAC 293": the
+power, then the site, then the network access code. The first three digits are the RFSS (a part of the system) and the
+last three are the site. The site appears once the control channel has announced it. It is gone while the radio is
+finding the system or following a call. A screen too narrow for the whole line leaves out the access code. The site is
+not shown with **Large text** on.
+
 - A system set to listen only, a channel set to RX only, or one without a unit ID or talkgroup never transmits: PTT
   says "RX only".
 - A system whose network ID (WACN) is BEE00 through BEEFF, or whose system ID is 00A, never gets a transmission: the

@@ -374,6 +374,11 @@ grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
 
+The chips show the site on the control channel, whatever the talk line says: `p25.rfss` and `p25.site`, the follower's
+`rfss` and `site` (4), as "001-002" ([ui.md](ui.md) 1). They are 0xFF until the RFSS status broadcast is heard, and
+again from the moment the control channel is lost, so a hunt and the next control channel never show the last site.
+During a call the follower keeps them, but the screen shows the call.
+
 `groups` is the channel's RX group list ([p25-codeplug.md](p25-codeplug.md) 4), followed beside `talk_group`. Its copy
 takes 64 bytes in the radio task's P25 memory, with `CONFIG_DMR`.
 
