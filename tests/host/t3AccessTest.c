@@ -1590,6 +1590,39 @@ static void test_may_deregister(void)
 	frames(&ms, 10);
 	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER, "sent after a good PDU");
 
+	// A bad-CRC Aloha saying Reg 0, or another area, may be the damage: the record stands
+	for (int k = 0; k < 2; k++) {
+		setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
+		camp_registered(&ms);
+		aloha_on = false;
+		t3_aloha_t bad = al;
+		if (k == 0) {
+			bad.reg = false;
+		} else {
+			t3_syscode_t s = { T3_MODEL_LARGE, 12, (uint16_t)(5u ^ (1u << (t3_site_bits(T3_MODEL_LARGE) - 1u))),
+					   T3_PAR_AB };
+			bad.syscode = t3_syscode_join(&s);
+		}
+		t3_csbk_t b = { .lb = true, .op = T3_OP_C_ALOHA };
+		b.u.aloha = bad;
+		t3_csbk_build(&b, T3_CRC_MASK_CSBK, d);
+		d[10] ^= 0x01;
+		for (int i = 0; i < 2; i++) {
+			T += 60;
+			t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
+			poll_all(&ms);
+		}
+		CHECK(ms.unverified && ms.reg_held && t3_ms_may_deregister(&ms), "bad-CRC %s: the record stands",
+		      k ? "other area" : "Reg 0");
+		CHECK(k == 1 || ms.reg == T3_REG_OK, "Reg 0 unverified: still registered (reg %s)", t3_reg_name(ms.reg));
+		aloha_on = true;
+		frames(&ms, 20);
+		// The other area's unverified Aloha left the radio listening: the good one registers it again, as before
+		CHECK(!ms.unverified && (k == 1 ? nsent >= 1 && ms.ax.svc == T3_SVC_REGISTER :
+					 ms.reg == T3_REG_OK && nsent == 0 && t3_ms_may_deregister(&ms)),
+		      "good again: %s, sent %d", k ? "registering again" : "no new registration", nsent);
+	}
+
 	// Roamed since: a site that registers nobody, or one of another registration area, holds no record of the radio
 	setup(T3_OPT_PRIVATE, true);
 	camp_registered(&ms);

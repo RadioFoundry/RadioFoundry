@@ -774,17 +774,19 @@ static bool area_denied(const t3_ms_t *ms, uint16_t area)
 static void set_reg(t3_ms_t *ms, bool reg)
 {
 	uint16_t area = reg_area(ms, ms->syscode);
-	if (!reg || ms->reg_area != area) {
+	// A registration in force outlives an unverified PDU (its Reg bit or site bits may be the damage): may_send keeps
+	// the radio quiet meanwhile, and the next good PDU must not register it again or lose its record
+	bool keep = ms->unverified && ms->reg == T3_REG_OK && ms->reg_area == area;
+	if ((!reg || ms->reg_area != area) && !ms->unverified) {
 		ms->reg_held = false;	// a site that registers nobody, or another area's: no record of the radio there
+	}
+	if (keep) {
+		return;
 	}
 	if (!reg) {
 		ms->reg = T3_REG_NOT_NEEDED;
 	} else if (!may_send(ms)) {	// listen-only, a build without access, or an unverified PDU
-		// A registration in force outlives an unverified Aloha: may_send keeps the radio quiet meanwhile, and the next
-		// good PDU must not register it again
-		if (!ms->unverified || ms->reg != T3_REG_OK || ms->reg_area != area) {
-			ms->reg = T3_REG_LISTEN;
-		}
+		ms->reg = T3_REG_LISTEN;
 	} else if (area_denied(ms, area)) {
 		ms->reg = T3_REG_DENIED;
 	} else if (ms->reg != T3_REG_OK || ms->reg_area != area) {
