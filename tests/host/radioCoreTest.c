@@ -965,13 +965,14 @@ bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 	*out = dmr_settings;
 	return true;
 }
+static const char *iddb_alice = "QD9ABC Alice Longername Shelbyville";
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 {
 	iddb_lookups++;
 	// our own ID is in the database too, as a private call's callee
 	const char *t = id == 9995555 ? "QD9XYZ Robert Longname Springfield" :
 			id == 9996543 ? "QD9OWN Our Own Station Longname" :
-			id == 9998888 ? "QD9ABC Alice Longername Shelbyville" : NULL;
+			id == 9998888 ? iddb_alice : NULL;
 	if (t == NULL) {
 		return false;
 	}
@@ -4266,6 +4267,15 @@ static void test_dmr_voice_features(void)
 	burst_lc(lc, 2, true);
 	run(100);
 	CHECK(d->last.src == 9998888 && radio_caller_text(9998888, whole, sizeof whole));
+	// A new ID database: the kept text goes with the cached names, though a lookup for the talk target refills the cache
+	iddb_alice = "QD9ABC Alice Longername Ogdenville";
+	cp_serial++;			// as a CPS commit or a TFTP write
+	run(100);
+	req(RREQ_DMR_TARGET, (int32_t)(9998888u | (1u << 24)));
+	run(100);
+	CHECK(!radio_caller_text(9998888, whole, sizeof whole) || strcmp(whole, iddb_alice) == 0);
+	iddb_alice = "QD9ABC Alice Longername Shelbyville";
+	req(RREQ_DMR_TARGET_CLEAR, 0);
 
 	// Codeplug hang times become the reply windows (group 3 s, private 6 s)
 	dmr_settings.group_hang_ms = 3000;
