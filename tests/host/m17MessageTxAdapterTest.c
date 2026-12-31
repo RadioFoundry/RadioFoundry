@@ -385,7 +385,7 @@ static void failed_on_air(void)
 static void lock_and_routes(void)
 {
 	CHECK(radio_m17_packet_tx_source() == M17_ADDR_AB1CD && !radio_m17_rx_locked());
-	const m17_engine_cfg_t cfg = { .own = PRIVATE_DST, .dst = base.dst, .can = base.can, .tx_kind = M17_TX_VOICE };
+	const m17_engine_cfg_t cfg = { .own_address = PRIVATE_DST, .dst = base.dst, .can = base.can, .tx_kind = M17_TX_VOICE };
 
 	m17_engine_init(&incoming, &cfg, NULL, NULL);
 	CHECK(m17_engine_tx_start(&incoming, 0, NULL, 0));

@@ -171,7 +171,7 @@ static void bench_noise(void)
 static void bench_packet(unsigned deviation, bool gap)
 {
 	enum { LEAD = 4, SIGNAL = 6 };
-	m17_engine_cfg_t cfg = { .own = M17_ADDR_AB1CD, .dst = M17_ADDR_BROADCAST, .can = 5, .tx_kind = M17_TX_PACKET };
+	m17_engine_cfg_t cfg = { .own_address = M17_ADDR_AB1CD, .dst = M17_ADDR_BROADCAST, .can = 5, .tx_kind = M17_TX_PACKET };
 	m17_engine_t tx;
 	uint8_t air[4 * FRAME_BYTES];
 	int16_t samples[HALF];

@@ -242,7 +242,7 @@ static int cmd_gen(int argc, char **argv)
 		if (!addr_set(dst_b, dst) || !addr_set(src_b, src))
 			die("bad address");
 		memset(&cfg, 0, sizeof cfg);
-		cfg.own = addr_u64(src_b);
+		cfg.own_address = addr_u64(src_b);
 		cfg.dst = addr_u64(dst_b);
 		cfg.can = (uint8_t)can;
 		cfg.tx_kind = M17_TX_PACKET;

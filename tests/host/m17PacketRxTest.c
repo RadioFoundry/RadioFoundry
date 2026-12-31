@@ -64,7 +64,7 @@ static void begin(receiver_t *r)
 
 static void make_packet(packet_t *p, uint16_t len, uint64_t source)
 {
-	m17_engine_cfg_t cfg = { .own = source, .dst = M17_ADDR_BROADCAST, .can = 5, .tx_kind = M17_TX_PACKET };
+	m17_engine_cfg_t cfg = { .own_address = source, .dst = M17_ADDR_BROADCAST, .can = 5, .tx_kind = M17_TX_PACKET };
 	m17_engine_t tx;
 
 	for (uint16_t i = 0; i < len; i++)

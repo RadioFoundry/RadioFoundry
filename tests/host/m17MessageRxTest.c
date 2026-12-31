@@ -49,7 +49,7 @@ static uint64_t addr(const char *call)
 
 static unsigned packet(uint64_t dst, uint8_t can, uint8_t proto, uint16_t len)
 {
-	m17_engine_cfg_t cfg = { .own = M17_ADDR_AB1CD, .dst = dst, .can = can, .tx_kind = M17_TX_PACKET };
+	m17_engine_cfg_t cfg = { .own_address = M17_ADDR_AB1CD, .dst = dst, .can = can, .tx_kind = M17_TX_PACKET };
 
 	m17_engine_init(&tx, &cfg, NULL, NULL);
 	CHECK(m17_engine_tx_start(&tx, proto, text, len));

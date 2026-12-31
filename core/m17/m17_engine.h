@@ -49,7 +49,7 @@ typedef struct {
 } m17_engine_hooks_t;
 
 typedef struct {
-	uint64_t own;
+	uint64_t own_address;
 	uint64_t dst;
 	uint8_t can;
 	uint8_t rx_can;

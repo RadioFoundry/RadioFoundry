@@ -560,7 +560,7 @@ static void engine_of(m17_engine_t *e, uint8_t kind, bool (*tx_voice)(uint8_t c2
 
 	memset(&cfg, 0, sizeof cfg);
 	memset(&hooks, 0, sizeof hooks);
-	cfg.own = M17_ADDR_AB1CD;
+	cfg.own_address = M17_ADDR_AB1CD;
 	cfg.dst = M17_ADDR_BROADCAST;
 	cfg.tx_kind = kind;
 	hooks.tx_voice = tx_voice;

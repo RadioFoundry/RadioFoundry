@@ -1339,7 +1339,7 @@ static void next_stream(m17_engine_t *e, uint16_t *fn, uint8_t *a, uint8_t *b)
 static void test_tx_release(void *scratch, void *state, void *queues)
 {
 	static const uint8_t silence_frame[8] = { 0x00, 0x00, 0x09, 0x43, 0x9c, 0xe4, 0x21, 0x08 };
-	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own = 1, .dst = 2 };
+	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own_address = 1, .dst = 2 };
 	m17_engine_t e;
 	m17_voice_counts_t c;
 	uint8_t buf[2 * (M17_FRAME_SYMS / 4)], a, b;
@@ -1674,7 +1674,7 @@ static void test_tx_lead(void *scratch, void *state, void *queues)
 static void test_tx_release_full(void *scratch, void *state, void *queues)
 {
 	static const uint8_t silence_frame[8] = { 0x00, 0x00, 0x09, 0x43, 0x9c, 0xe4, 0x21, 0x08 };
-	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own = 1, .dst = 2 };
+	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own_address = 1, .dst = 2 };
 	m17_engine_t e;
 	m17_voice_counts_t c;
 	uint8_t buf[2 * (M17_FRAME_SYMS / 4)], a, b;
@@ -1744,7 +1744,7 @@ static void test_tx_long_over(void *scratch, void *state, void *queues)
 static void test_tx_release_stalled(void *scratch, void *state, void *queues)
 {
 	static const uint8_t silence_frame[8] = { 0x00, 0x00, 0x09, 0x43, 0x9c, 0xe4, 0x21, 0x08 };
-	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own = 1, .dst = 2 };
+	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own_address = 1, .dst = 2 };
 	m17_engine_t e;
 	uint8_t buf[2 * (M17_FRAME_SYMS / 4)], a, b;
 	uint16_t fn;

@@ -91,7 +91,7 @@ static void build_lsf(m17_engine_t *e)
 
 	memset(e->lsf, 0, sizeof e->lsf);
 	put_addr(e->lsf, e->cfg.dst);
-	put_addr(e->lsf + M17_ADDR_BYTES, e->cfg.own);
+	put_addr(e->lsf + M17_ADDR_BYTES, e->cfg.own_address);
 	e->lsf[M17_LSF_TYPE_OFFSET] = (uint8_t)(type >> 8);
 	e->lsf[M17_LSF_TYPE_OFFSET + 1] = (uint8_t)type;
 	m17_lsf_encode(e->lsf, pay);

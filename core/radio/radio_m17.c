@@ -227,7 +227,7 @@ static void rx_packet(const uint8_t *data, uint16_t len, void *ctx)
 		inbox_unlock();
 		return;
 	}
-	uint64_t addr = b->tx.cfg.own;
+	uint64_t addr = b->tx.cfg.own_address;
 	inbox_unlock();
 	for (unsigned i = sizeof own; i != 0; i--, addr >>= 8)
 		own[i - 1] = (uint8_t)addr;
@@ -411,7 +411,7 @@ static void params(const radio_m17_settings_t *base, uint64_t dst, m17_engine_cf
 	if (dst != 0)
 		applied.dst = dst;
 	memset(c, 0, sizeof *c);
-	c->own = own_addr(applied.callsign);
+	c->own_address = own_addr(applied.callsign);
 	c->dst = applied.dst;
 	c->can = applied.can;
 	c->rx_can = applied.can;
@@ -442,7 +442,7 @@ bool radio_m17_rx_locked(void)
 
 uint64_t radio_m17_packet_tx_source(void)
 {
-	uint64_t src = blk != NULL ? blk->tx.cfg.own : 0;
+	uint64_t src = blk != NULL ? blk->tx.cfg.own_address : 0;
 
 	return src < M17_CP_ADDR_RESERVED ? src : 0;
 }
@@ -1040,7 +1040,7 @@ bool radio_m17_poll(radio_m17_view_t *v)
 		n.flags = RADIO_M17_ON;
 #if CONFIG_M17_VOICE
 		// Our own over, repeated back by a hotspot just after we unkey, is not played (m17Voice.h)
-		m17VoiceOwnEcho(blk->tx.cfg.own, air_session_tx_state(&blk->session) != AIR_TX_IDLE, hal_millis());
+		m17VoiceOwnEcho(blk->tx.cfg.own_address, air_session_tx_state(&blk->session) != AIR_TX_IDLE, hal_millis());
 		m17VoicePoll();
 		if (blk->voice.scratch != NULL && blk->voice.state != NULL && blk->voice.queues != NULL)
 			n.flags |= RADIO_M17_VOICE_MEM;
