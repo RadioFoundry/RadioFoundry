@@ -515,8 +515,8 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 // voice-layout burst's 48-bit sync / EMB / RC field first, in two areas (modem-hrc7000.md 5.4). The second area's
 // first bytes are overwritten by the first's soft values, so its field is taken from its own soft values (one byte
 // per bit, bits 5-0, the hard bit = 32 or more). An area unchanged since its last read holds the same burst, or a
-// stale one, and is skipped; tx_listen takes the first checksums, so nothing from before the transmission counts. One
-// slot is listened to between two reads: one RC at most
+// stale one, and is skipped; tx_listen and the arming after a lock wait take the first checksums, so nothing from
+// before the transmission counts. One slot is listened to between two reads: one RC at most
 #define TAP_AREA_0	(C7_RX_RAM + 0x30u + 3u)	// the field, after the CACH
 #define TAP_SOFT_FIELD_0	(C7_RX_RAM + 0x48u)	// the first area's soft values, no CACH
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
@@ -677,6 +677,9 @@ static void lock_tick(hrc7000_dmr_t *e)
 		// received when the start listens: our first burst can be in the one after, and with both slots gone without
 		// receiving, the receiver heard nothing for the whole transmission
 		w(e, C7_LAYER2_TXRX_CTRL, listen_ctl(e));
+		if (e->tx_listen) {
+			tap_sums(e, e->tap_sum);	// what the wait heard isn't this transmission's
+		}
 		set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_ARMING;
 	} else if (++e->tx_wait > TC_LOCK_WAIT_TICKS) {

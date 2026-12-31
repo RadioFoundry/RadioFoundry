@@ -2311,6 +2311,53 @@ static void test_tx_listen_rc_first(void)
 	}
 }
 
+// An aligned start that listens: a burst heard after tx_begin, before our first slot (the site's cease of the last
+// over, repeated in the wait), isn't this transmission's; a cease after that counts
+static void test_tx_listen_rc_aligned_wait(void)
+{
+	fresh_engine();
+	pending_burst = false;
+	dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+	uint32_t t = 7000000;
+	for (int k = 0; k < 8; k++) {
+		uint32_t next = eng.tick + 1;
+		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
+		ts_at(t);
+		t += 30000;
+	}
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+	hrc6000_dmr_tx_listen(&eng);
+	uint8_t burst[12];
+	memset(burst, 0xA5, sizeof burst);
+	dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+	memcpy(&rd[2][0x30], burst, sizeof burst);	// heard in the wait
+	for (int i = 0; i < 8; i++) {
+		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+	}
+	hrc6000_dmr_tx_end(&eng);
+	nev = 0;
+	int listened = 0, before = -1;
+	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
+		uint32_t next = eng.tick + 1;
+		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
+		int r50, r41;
+		tx_tick(t, &r50, &r41);
+		if ((r41 & ~0x08) == 0x50 && ++listened == 2) {	// the first listen slot was read
+			before = count_ev(DMR_EV_RC);
+			burst[11] = 0x11;	// the site's cease again, a new burst
+			memcpy(&rd[2][0x30], burst, sizeof burst);
+		}
+		drain();
+		t += 30000;
+	}
+	drain();
+	CHECK(listened >= 3 && before == 0);
+	CHECK(count_ev(DMR_EV_RC) == 1 && eng.st.rc_tap == 1);
+}
+
 // DMR_BURST_EMPTY: our slot left empty and received (an SFR's gap), counted as taken, no PA
 static void test_tx_empty_slot(void)
 {
@@ -4768,6 +4815,7 @@ int main(void)
 	test_tx_listen();
 	test_tx_listen_rc();
 	test_tx_listen_rc_first();
+	test_tx_listen_rc_aligned_wait();
 	test_tx_empty_slot();
 	test_tx_fill();
 	test_tx_crc_and_underrun();

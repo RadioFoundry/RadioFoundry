@@ -517,6 +517,21 @@ static void testReverseChannel(void)
 
 // A cease field received from 3/4 of a symbol early to DMR_CEASE_LATE symbols late: read right at every color code; a
 // power command, a field with another color code's EMB, a sync or a random one seldom or never taken
+// A field's symbols as received late twentieths of a symbol late (a mix of each symbol and the next), DMR_SYMBOL_SOFT
+// for +1, with the DMR_CEASE_LATE before it
+static void lateSymbols(const int8_t *x, int late, int8_t *y)
+{
+	int whole = (late + 20) / 20 - 1, part = late - 20 * whole;
+
+	for (int i = 0; i < DMR_CEASE_LATE + 24; i++)
+	{
+		int j = i - DMR_CEASE_LATE + whole;
+		int a = (j < 0 || j > 23) ? 0 : x[j], b = (j < -1 || j > 22) ? 0 : x[j + 1];
+
+		y[i] = (int8_t)(((20 - part) * a + part * b) * 7 / 20);
+	}
+}
+
 static void testCeaseFromSymbols(void)
 {
 	int miss = 0, wrong = 0, other = 0, n = 0, taken = 0;
@@ -531,15 +546,7 @@ static void testCeaseFromSymbols(void)
 			dmrFecFieldSymbols(field, x);
 			for (int late = -15; late <= 20 * DMR_CEASE_LATE; late += 5)	// 1/20 of a symbol each
 			{
-				int whole = (late + 20) / 20 - 1, part = late - 20 * whole;
-
-				for (int i = 0; i < DMR_CEASE_LATE + 24; i++)
-				{
-					int j = i - DMR_CEASE_LATE + whole;
-					int a = (j < 0 || j > 23) ? 0 : x[j], b = (j < -1 || j > 22) ? 0 : x[j + 1];
-
-					y[i] = (int8_t)(((20 - part) * a + part * b) * 7 / 20);
-				}
+				lateSymbols(x, late, y);
 				for (int k = 0; k < 16; k++)
 				{
 					bool ok = dmrFecCeaseFromSymbols(y, (uint8_t)k, &got);
@@ -557,6 +564,31 @@ static void testCeaseFromSymbols(void)
 	CHECK(wrong == 0, "cease from symbols: %d wrong", wrong);
 	CHECK(miss == 0, "cease from symbols: %d missed", miss);
 	CHECK(other < n / 500, "cease from symbols: %d of %d with another color code taken", other, n);
+
+	// Our color code's EMB of a voice burst (PI 0, or another LCSS) before a cease's RC bits: not taken, as by the bits
+	int voice = 0;
+	for (int cc = 0; cc < 16; cc++)
+	{
+		for (int o = 0; o < 8; o++)
+		{
+			uint16_t emb = dmrFecEmbEncode((uint8_t)cc, (o & 4) != 0, (uint8_t)(o & 3));
+
+			if (o == 4)
+			{
+				continue;	// the RC's own
+			}
+			dmrFecRcField((uint8_t)cc, DMR_RC_CEASE, field);
+			field[0] = (uint8_t)(emb >> 8);
+			field[5] = (uint8_t)emb;
+			dmrFecFieldSymbols(field, x);
+			for (int late = -15; late <= 20 * DMR_CEASE_LATE; late += 5)
+			{
+				lateSymbols(x, late, y);
+				voice += dmrFecCeaseFromSymbols(y, (uint8_t)cc, &got);
+			}
+		}
+	}
+	CHECK(voice == 0, "cease from symbols: %d voice EMBs taken", voice);
 
 	static const uint8_t syncs[2][6] = { { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 }, { 0xDF, 0xF5, 0x7D, 0x75, 0xDF, 0x5D } };
 

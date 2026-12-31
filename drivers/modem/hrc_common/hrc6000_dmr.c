@@ -878,8 +878,8 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2).
 // The chip reports nothing for it, but its receive tap (tap_addr) holds the burst with that field where a voice burst's
 // sync or EMB goes. Read the field and the voice bytes after it, which change per burst: an area unchanged since its
-// last read holds the same burst, or a stale one, and is skipped (tx_listen takes the first checksums, so nothing from
-// before the transmission counts). One slot is listened to between two reads, so an RC
+// last read holds the same burst, or a stale one, and is skipped (rc_sums_take takes the first checksums, so nothing
+// from before the transmission counts). One slot is listened to between two reads, so an RC
 // the chip reported since (rc_report: a class 3 or burst F) is this burst's: not counted twice
 #define TAP_READ_LEN	12u	// the field (6) and as many voice bytes
 // One area's field and voice bytes, and their checksum. False when the chip has no such area or the read failed
@@ -895,6 +895,19 @@ static bool tap_area(hrc6000_dmr_t *e, int a, uint8_t raw[TAP_READ_LEN], uint32_
 		*sum = (*sum ^ raw[i]) * 16777619u;
 	}
 	return true;
+}
+
+// What the areas hold now came before this transmission's first slot: the cease that ended the last one can still be
+// there, or a burst heard while an aligned start waited
+static void rc_sums_take(hrc6000_dmr_t *e)
+{
+	for (int a = 0; a < 2; a++) {
+		uint8_t raw[TAP_READ_LEN];
+		uint32_t sum;
+		if (tap_area(e, a, raw, &sum)) {
+			e->rc_sum[a] = sum;
+		}
+	}
 }
 
 static void rc_tap_read(hrc6000_dmr_t *e)
@@ -995,6 +1008,9 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 		}
 		// Our bursts' code: cc_reg keeps the receive code, which tx_finish writes back
 		hrc6000_dmr_set_cc(e->dev, tx_cc(e));
+		if (e->tx_listen) {
+			rc_sums_take(e);	// what the wait heard isn't this transmission's
+		}
 		e->tx_state = TXS_RUN;
 		tx_slot(e);
 		return;
@@ -3314,14 +3330,7 @@ void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
-		// What the areas hold now came before this transmission: the cease that ended the last one can still be there
-		for (int a = 0; a < 2; a++) {
-			uint8_t raw[TAP_READ_LEN];
-			uint32_t sum;
-			if (tap_area(e, a, raw, &sum)) {
-				e->rc_sum[a] = sum;
-			}
-		}
+		rc_sums_take(e);
 	}
 	unlock(e);
 }

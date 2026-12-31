@@ -2132,6 +2132,59 @@ static void deframe_at(uint32_t info, uint32_t us)	// us after the last timeslot
 	now -= us;
 }
 
+// A repeater start that listens: what the tap took while it waited for the lock (a cease the site sent before we
+// keyed) isn't this transmission's; a cease after the arming counts
+static void test_tx_listen_rc_lock_wait(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 5, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_set_cc_filter(&eng, 5);
+	uint8_t field[6];
+	uint8_t *hard = &buf[C7_RX_RAM + 0x30 + 3];
+	dmrFecRcField(5, DMR_RC_CEASE, field);
+	REG(C7_LAYER2_SLOTON) = 0;
+	for (int k = 0; k < 4; k++) {		// four bursts, TC alternating: locked with the last
+		tick(false);
+		deframe_at(rti(0, 9, 5, 1, 0, (uint8_t)(k & 1)), 25000);
+		if (k == 0) {
+			CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+			hrc7000_dmr_tx_listen(&eng);
+		}
+		if (k == 2) {			// the site's cease, heard in the wait
+			memcpy(hard, field, 6);
+			hard[6] = 1;
+		}
+		count_kind(0xFF, NULL);
+	}
+	CHECK(hrc7000_dmr_is_transmitting(&eng));
+	// The tap is read where a listened slot gives way to ours, from the second time (the first was still arming)
+	int rcs = 0, turns = 0, reads = 0, before = -1;
+	uint32_t last = 0;
+	for (int k = 0; k < 16 && reads < 2; k++) {
+		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
+			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
+			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
+		}
+		tick(k > 0);
+		rcs += count_kind(DMR_EV_RC, NULL);
+		count_kind(0xFF, NULL);
+		uint32_t txrx = REG(C7_LAYER2_TXRX_CTRL) & 0xFFu;
+		bool turn = last == 0x40u && txrx == 0x80u;
+		last = txrx;
+		if (turn && ++turns >= 2 && ++reads == 1) {
+			before = rcs;
+			hard[6] = 2;	// the site's cease again, after the first read
+		}
+	}
+	CHECK(reads == 2 && before == 0);
+	CHECK(rcs == 1 && eng.st.rc_tap == 1);
+	hrc7000_dmr_tx_abort(&eng);
+	tick(true);
+	count_kind(0xFF, NULL);
+}
+
 static void test_tx_repeater_lock(void)
 {
 	// The repeater's slots: slot n (started at the n-th tick from here) carries TC n & 1. Its burst's deframe comes
@@ -2741,6 +2794,7 @@ int main(void)
 	test_tx_listen_settle();
 	test_tx_listen_rc();
 	test_tx_listen_rc_first();
+	test_tx_listen_rc_lock_wait();
 	test_tx_aligned();
 	test_tx_repeater_lock();
 	test_rx_bs_direct_call();
