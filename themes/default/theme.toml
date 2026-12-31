@@ -107,11 +107,8 @@ items = [
 				{ text = "tx_freq", role = "detail", color = "tx", shrink = 0, gap = "s" },
 			] },
 		], fit = true, when = "tx_call" },
-		# sending data or a position report: no talk target, the state in its place
-		{ row = [
-			{ text = "tx_power", role = "detail", color = "dim", side = "end", min = " 500mW", align = "end" },
-			{ text = "tx_word", role = "large", color = "tx", shrink = 2, fill = true },
-		], baseline = "large", when = "tx" },
+		# sending data or a position report: no talk target, the state in its place (the chips keep the power)
+		{ text = "tx_word", role = "large", color = "tx", shrink = 2, when = "tx" },
 		# PTT refused, or the radio can't tune: why, in place of what PTT talks to (the pill says NO TX)
 		{ text = "deny_reason", role = "medium", color = "warn", shrink = 2, when = "denied" },
 		{ text = "cant_tune", role = "medium", color = "warn", shrink = 2, when = "cant_tune" },

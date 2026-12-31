@@ -2073,7 +2073,8 @@ uint32_t theme_flags(const radio_view_t *v, const ui_state_t *s)
 	THEME_FLAG(RX_CALL, call && !tx);
 	THEME_FLAG(TX_CALL, call && tx);
 	// the gauge: a signal to show, or a transmission's time
-	THEME_FLAG(GAUGE, tx || v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v)));
+	// a position report has no time to count: Home keeps its idle foot
+	THEME_FLAG(GAUGE, (tx && !v->aprs_tx) || v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v)));
 	THEME_FLAG(TX, tx);
 	THEME_FLAG(DENIED, denied);
 	THEME_FLAG(HWOPT, board_hwopt_pending() != NULL);	// said where the eye goes, before the last call heard
