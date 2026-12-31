@@ -454,7 +454,7 @@ static void test_usrp_tx_lost(void)
 // Only DMR and FM take the host's audio: in the other modes a key would send the microphone, so it is refused
 static void test_usrp_tx_digital(void)
 {
-	static const radio_mode_t modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
+	static const radio_mode_t modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17 };
 	for (unsigned m = 0; m < sizeof modes / sizeof modes[0]; m++) {
 		reset();
 		usrp_net_start();

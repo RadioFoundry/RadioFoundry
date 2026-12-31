@@ -20,7 +20,7 @@
 typedef struct {
 	uint32_t sent;		// frames sent to the peer
 	uint32_t send_busy;	// frames dropped: the link refused them
-	uint32_t refused;	// keyups not transmitted: hotspot mode, FM on a board without the transmit tap, P25, NXDN, YSF
+	uint32_t refused;	// keyups not transmitted: hotspot mode, FM on a board without the transmit tap, P25, NXDN, YSF, M17
 	uint32_t tx_lost;	// keyed, but the radio not transmitting for USRP_TX_LOST_MS (TOT, refused, PTT taken): unkeyed
 	uint32_t ptt_downs;	// transmissions started for the peer
 } usrp_net_stats_t;
