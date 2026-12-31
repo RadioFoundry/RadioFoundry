@@ -300,6 +300,9 @@ void debuglink_view_radio_set(dl_text_t *t)
 		s.battery_off_s);
 	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
 	dl_text(t, "set.mic_\1gain=%u\ngain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
+#if CONFIG_SIG_TONES
+	dl_text(t, "set.sig_fm_begin=%u\n", s.sig_fm[SIG_EV_BEGIN]);
+#endif
 	if (s.reply_s <= 30) {
 		dl_text(t, "set.reply_s=%u\n", s.reply_s);
 	} else {
@@ -892,6 +895,18 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 		radio_settings_t s;
 		radio_get_settings(&s);
+		if (a[0] == DL_SETTING_SIG_FM_BEGIN) {	// a test plays the start tone before keying without the Settings menu
+#if CONFIG_SIG_TONES
+			if (v >= SIG_OUT_COUNT) {
+				return DL_ST_BAD_ARG;
+			}
+			s.sig_fm[SIG_EV_BEGIN] = (uint8_t)v;
+			radio_set_settings(&s);
+			return DL_ST_OK;
+#else
+			return DL_ST_UNAVAILABLE;
+#endif
+		}
 		if (!set_one(&s, a[0], v)) {
 			return DL_ST_BAD_ARG;
 		}

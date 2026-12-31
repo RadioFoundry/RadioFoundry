@@ -116,6 +116,9 @@ typedef struct {
 	// state has them then: a setting that differs by band, for example. Also sent once at start, so that a
 	// transmission's are never the chip's first (modem-sct.md 5). Returns how many (0: none)
 	uint8_t (*tx_fields)(const sct_field_t **fields, void *ctx);
+	// Optional: transmit path values, and when they apply. NULL: none
+	const uint8_t *tx_aux;
+	bool (*tx_aux_ok)(void);
 	// Optional: the data memory word of the chip's host PCM switch (modem-sct.md 7.3): bit 0 sends the microphone to
 	// the MCU, bit 1 plays the MCU's blocks on the speaker. 0: none, and pcm_start can't
 	uint16_t pcm_ctl;
@@ -241,6 +244,9 @@ typedef struct {
 #define SCT_DMR_CR_REARM_MS	2000
 // A repeater's outbound back after a gap this long, kept from the chip by the hold: lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
+// A direct mode call's terminator: lost, then ready, once nothing was decoded this long after it (the sender's next
+// burst on the same keying comes a slot after it)
+#define SCT_DMR_END_QUIET_MS	(SCT_DMR_SLOT_MS * 3 / 2)
 // rx_acquiring: a carrier back this recently and its slots not verified yet
 #define SCT_DMR_CR_ACQUIRE_MS	1000
 // On a repeater channel, a carrier back this long with nothing decoded: lost, then ready, once (seen after a rekey)

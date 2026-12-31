@@ -134,3 +134,9 @@ uint32_t db25d_nand_corrected(void)
 {
 	return nand.corrected;
 }
+
+bool db25d_nand_read_factory(uint32_t addr, void *buf, uint32_t len)
+{
+	// A radio without the map keeps its calibration page at the plain address (hardware-db25d.md 6.5)
+	return nand_store_read_lut(addr, buf, len, true);
+}

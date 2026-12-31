@@ -441,8 +441,8 @@ own digit. A microphone with extra keys (P4-P7) sends A-D. The input engine hand
 before any gesture. When the radio core's `dtmf_ready` is set (`radio_dtmf_ready()`), the input task sends the edge
 to the radio core (`radio_req_dtmf(digit, down)`), as it does for PTT, and the engine sends none of that hold's
 gestures: no Find, Quick settings or key lock under the TX screen, and the tone follows the key, not the UI. Locked
-keys send nothing (`input_set_dtmf_block`, from the UI's key lock). On DMR the digits stay inert during TX, and \* and
-# keep their usual meaning.
+keys send nothing (`input_set_dtmf_block`, from the UI's key lock). Otherwise (DMR, or a digit that wouldn't send now) the
+digits, \* and # do nothing while PTT is held ([ui.md 3](ui.md#3-key-meanings)).
 
 **Accepted** only while `dtmf_ready`: state TX on an FM channel, PTT held (the radio's key or the host's), no roger
 beep or 1750 Hz burst on the air, no host audio (USRP), not a hotspot, and a board with `tx_dtmf`. Anything else is
@@ -834,7 +834,7 @@ speaker PCM because the ring playback mixes into the modulator, or it switches t
 are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
 not DMR is built in. The radio stays on the receive frequency while the tone plays, for at most `FM_PREKEY_MAX_MS`
 (1200 ms), and the carrier follows. The squelch handling doesn't run during the wait, so a signal that arrives then isn't
-heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
+heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. The 1750 Hz burst key keys at once, without the wait, because the repeater needs the tone and not the speaker's copy. A channel's key-up burst (`channel_t.tone_burst`) starts once the carrier follows the wait. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.

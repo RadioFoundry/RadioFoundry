@@ -404,8 +404,16 @@ static uint32_t burst_edges(void)
 	return (uint32_t)chip.edges;
 }
 
+static bool aux_ok(void)
+{
+	return true;
+}
+
+// tx_aux as on the boards that have this role: what it changes is for our own overs, not for a repeater's calls
+static const uint8_t aux[4] = { 0x3B, 0x45, 0x3B, 0xB5 };
 static const sct_dmr_port_t port = { .send = chip_send, .call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },
-				     .rx_ready = 2, .rx_settle_ms = 14, .burst_edges = burst_edges };
+				     .rx_ready = 2, .rx_settle_ms = 14, .burst_edges = burst_edges, .tx_aux = aux,
+				     .tx_aux_ok = aux_ok };
 static const hal_dmr_modem_t *m = &sct_dmr_modem;
 
 static struct { uint8_t kind; bool has; dmr_burst_t b; } evq[64];
@@ -672,6 +680,52 @@ static void test_host_stream(bool cut)
 	CHECK(cut ? frame < 3 * bursts && chip.nair - i > 12 : frame >= 3 * bursts - 3 && i == chip.nair);
 	for (; i < chip.nair; i++)
 		CHECK(memcmp(chip.air[i].lc, t.lc, 9) == 0);
+	CHECK(!m->is_transmitting());
+	end();
+}
+
+// A host's stream that breaks off without its terminator and another right behind it: the driver has one call with a new LC
+// in the middle, and what goes out from there on must name the new one, or whoever joins late sees the one before
+static void test_host_stream_broken(void)
+{
+	static const uint8_t lcs[2][9] = { { 0, 0, 0, 0, 0, 9, 0x2F, 0x52, 'x' }, { 0, 0, 0, 0, 0, 9, 0x2F, 0x52, 'y' } };
+	int voice[2] = { 0, 0 }, wrong = 0, terms = 0;
+
+	begin(11, 1000);
+	for (int c = 0; c < 2; c++) {
+		talk_t h = { .tag = lcs[c][8] };
+
+		for (int n = 0; n <= 18;) {	// a header and three superframes, as fast as the runner takes them
+			sfrBurst_t b = { .kind = SFR_BURST_DATA, .type = DMR_BURST_VOICE_LC_HEADER, .length = 12, .flags = SFR_BURST_FLAG_MCU_CRC };
+
+			if (n == 0) {
+				dmr_lc_encode_full(lcs[c], DMR_RS_MASK_VOICE_HEADER, b.payload);
+			} else {
+				b = (sfrBurst_t){ .kind = SFR_BURST_VOICE, .type = (uint8_t)((n - 1) % 6), .length = SFR_VOICE_LENGTH };
+				for (int k = 0; k < 3; k++)
+					frame_of(&h, 3 * (n - 1) + k, &b.payload[k * FRAME]);
+			}
+			if (sfrRunnerSpace(&sfr_runner) > 8 && sfrRunnerNetBurst(&sfr_runner, &b, now) == 0)
+				n++;
+			else
+				run(now + 10, NULL, 0);
+		}
+	}
+	run(now + 4000, NULL, 0);
+	for (int k = 0; k < chip.nair; k++) {
+		const air_t *a = &chip.air[k];
+
+		terms += voice[1] == 0 && a->kind == DMR_BURST_TERMINATOR_LC;
+		for (int c = 0; a->kind == DMR_BURST_VOICE && a->silent == 0 && c < 2; c++)
+			if (a->f[1][0] == lcs[c][8]) {
+				voice[c]++;
+				wrong += memcmp(a->lc, lcs[c], 9) != 0;
+			}
+	}
+	printf("# two streams, the first without its end: %d and %d voice bursts, %d with the other's LC, %d terminators between\n",
+	       voice[0], voice[1], wrong, terms);
+	CHECK(voice[0] >= 12 && voice[1] >= 12 && terms == 0);
+	CHECK(wrong <= 6);	// the superframe that runs when the new LC comes
 	CHECK(!m->is_transmitting());
 	end();
 }
@@ -982,6 +1036,7 @@ int main(void)
 	test_beacon(true);
 	test_host_stream(false);
 	test_host_stream(true);
+	test_host_stream_broken();
 	test_late();
 	test_deaf_voice();
 	test_short();
