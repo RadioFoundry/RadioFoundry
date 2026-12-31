@@ -418,7 +418,8 @@ and one of these asks for it:
 
 The codeplug setting is the one to use when radios are programmed from a computer: nothing has to be set on the radio. This works on a radio without APRS, and on a radio
 without a GPS when you set a fixed position. Every other superframe carries it, taking turns with your
-talker alias.
+talker alias. Some radios send it only after the first seconds of a call, or not at all: [Radios](23-radios.md) says
+which.
 
 ## Talker alias
 

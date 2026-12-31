@@ -17,6 +17,7 @@
 #include "gps_uart/gps_uart.h"
 #endif
 #if CONFIG_DMR
+#include "modem/sct/sct_board.h"
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
 #endif
@@ -357,7 +358,7 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		// The baseband's PCM stream (pcm_start): microphone blocks in, speaker blocks out, speaker blocks made but
 		// never asked for, requests that came before a block was made, microphone blocks dropped while the codec
 		// still ran on the previous one, stalls that set the stream up again, a transmission's
-		// speaker stalls and the requests in it that took no block
+		// speaker stalls and the requests in it that took no block, packets from the chip found a word short
 		put(&o, "pcm ");
 #if CONFIG_DMR
 		sct_dmr_stats_t st;
@@ -377,6 +378,9 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, st.spk_stalls);
 		put(&o, "/");
 		put_u(&o, st.spk_held);
+		put(&o, "/");
+		const sct_board_t *sb = sct_board_get();
+		put_u(&o, sb != NULL ? sb->link->rx->lost : 0u);
 #else
 		put(&o, "-");
 #endif

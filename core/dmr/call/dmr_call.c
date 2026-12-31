@@ -553,7 +553,8 @@ static void on_event(const dmr_event_t *ev, void *ctx)
 	if (ev->kind == DMR_EV_SLOT_TICK) {
 		int8_t ts = ev->ts;
 
-		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts) {
+		// Another color code's CACHs are another repeater's: they don't make ours up
+		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts && !(ev->flags & DMR_TICK_CC_OTHER)) {
 			if (tick_alt < 255)
 				tick_alt++;
 		} else {
@@ -2047,7 +2048,7 @@ static void tx_start_voice(uint32_t now)
 	s.tx_gps_at = 0xFF;
 #if CONFIG_DMR_GPS
 	// Not on an encrypted over: the embedded LC is sent in the clear, and the position would be too
-	if (s.tx_gps_set && !crypt && !s.modem->tx_no_gps_lc) {
+	if (s.tx_gps_set && !crypt && !(s.modem->tx_no_gps_lc != NULL && s.modem->tx_no_gps_lc())) {
 		dmr_gps_encode(&s.tx_gps, s.tx_ta[s.tx_ta_n]);
 		s.tx_gps_at = s.tx_ta_n++;
 	}
@@ -2788,6 +2789,8 @@ void dmr_call_moved(void)
 	for (uint8_t i = evq_tail; i != __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE); i++)
 		evq[i & (DMR_CALL_EVQ_DEPTH - 1)].has_burst = false;
 	call_moved();
+	if (s.modem != NULL && s.modem->rx_moved != NULL)
+		s.modem->rx_moved();
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)

@@ -929,6 +929,9 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.
   A text message with a response requested longer than 32 characters is lost: the DMR chip clears part of each
   data block ([DMR data](../spec/modem-sct.md)).
+- Your position goes into DMR calls ([Position in calls](09-dmr.md#position-in-calls)) only when the radio's DMR
+  chip runs a software version RadioFoundry knows to send it. With another version, and for the first moments after
+  power-on while the radio asks the chip, calls go out without your position. Talker alias and voice are unchanged.
 - With **Accept Invalid CRC** on, the AT-D578UV hears a DMR call from a system that alters the caller checksum only
   when the radio receives the call from its start. A call joined partway through stays silent until the next call,
   because the radio's DMR chip doesn't report such a call.
