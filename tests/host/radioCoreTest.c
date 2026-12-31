@@ -18762,7 +18762,7 @@ static void test_t3_pick(void)
 	t3_site_run(3000);
 	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
 	// The TSCC lost and found again
-	run(6000);
+	run(11000);
 	CHECK(radio_t3v.state == T3_HUNT);
 	sim.air_count = 0;
 	t3_site_run(1500);
@@ -19473,7 +19473,7 @@ static void test_t3_power_save(void)
 	ps_site_run(3000, false);	// no CSC: awake
 	CHECK(ps_sleeps == 0 && !radio_t3v.rx_off);
 	unsigned restarts = sim.rx_restarts;
-	ps_site_run(6000, true);
+	ps_site_run(12000, true);	// longer than T_Nosig
 	CHECK(radio_t3v.csc_valid && ps_sleeps > 2 && ps_wakes > 2 && radio_t3v.rx_offs == (uint32_t)ps_sleeps);
 	CHECK(radio_t3v.rx_off_ms > 2000u && sim.rx_restarts - restarts >= (unsigned)ps_wakes - 1u);
 	CHECK(radio_t3v.state == T3_CAMPED);	// T_Nosig counts only the time awake
