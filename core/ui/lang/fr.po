@@ -192,6 +192,11 @@ msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
 msgstr "Appel privé de "
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "Ret raccrocher"
+
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
 msgid "answered ("
@@ -793,6 +798,11 @@ msgid "Back on "
 msgstr "De retour sur "
 
 #: core/ui/ui_app.c
+msgctxt "TRUNK_TOAST_CALL_ENDED"
+msgid "Call ended"
+msgstr "Appel terminé"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_POLL_NO_DATA"
 msgid "Poll: no short data"
 msgstr "Interrogation : aucune donnée"
@@ -1323,6 +1333,11 @@ msgid "OK change  Back"
 msgstr "OK modif  Retour"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_SEARCH_AGAIN"
+msgid "Search again"
+msgstr "Nouvelle recherche"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_VALUE_CONNECTED"
 msgid "Connected"
 msgstr "Connecté"
@@ -1334,8 +1349,8 @@ msgstr "Recherche. Mettez l'appareil en mode association."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_NONE_FOUND"
-msgid "No devices found. OK searches again."
-msgstr "Aucun appareil trouvé. OK relance la recherche."
+msgid "No devices found."
+msgstr "Aucun appareil trouvé."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_TOAST_CONNECTING"
@@ -1438,14 +1453,14 @@ msgid "This kind of device can't do that"
 msgstr "Ce type d'appareil ne le permet pas"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_ALLOW_PAIR"
-msgid "Pair"
-msgstr "Associer"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_REFUSE_PAIR"
 msgid "Don't pair"
 msgstr "Ne pas associer"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Associer"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_WANTS_TO_CONNECT"
@@ -5643,6 +5658,31 @@ msgid "Registration refused"
 msgstr "Enregistrement refusé"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALLED_BUSY"
+msgid "Busy"
+msgstr "Occupé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_AWAY"
+msgid "Not reachable"
+msgstr "Injoignable"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_SYS_BUSY"
+msgid "System busy"
+msgstr "Système occupé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALL_REFUSED"
+msgid "Call refused"
+msgstr "Appel refusé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_UNANSWERED"
+msgid "No answer"
+msgstr "Pas de réponse"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_UNMAPPED"
 msgid "Unknown channel "
 msgstr "Canal inconnu "
@@ -5741,6 +5781,16 @@ msgstr "Vérifiez les réglages du système"
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
 msgstr "Faites ajouter votre ID"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_TRY_LATER"
+msgid "Try again later"
+msgstr "Réessayez plus tard"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_WORD_PHONE"
+msgid "Phone"
+msgstr "Téléphone"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
@@ -6066,6 +6116,11 @@ msgstr "OK accord Ret efface"
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# ignorer Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_CANCEL_CALL"
+msgid "Back cancel call"
+msgstr "Ret annuler"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"
