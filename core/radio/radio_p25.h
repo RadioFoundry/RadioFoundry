@@ -61,6 +61,12 @@ enum {
 	RADIO_TRUNK_WHY_UNMAPPED,	// granted on a channel the codeplug doesn't list (Tier III: radio_t3_brief_t.unmapped)
 	RADIO_TRUNK_WHY_OTHER_KIND,	// no control channel held; a trunking system of another kind heard (Tier III: its FID)
 	RADIO_TRUNK_WHY_BLOCKED,	// P25: the system's WACN or system ID is blocked, never transmitted on
+	// Tier III: why a call to a radio or a telephone number was refused
+	RADIO_TRUNK_WHY_CALLED_BUSY,	// the called party is busy
+	RADIO_TRUNK_WHY_AWAY,		// the called party can't be reached (away, not registered)
+	RADIO_TRUNK_WHY_SYS_BUSY,	// no channel or line free (a telephone gateway's failure too)
+	RADIO_TRUNK_WHY_CALL_REFUSED,	// the called party or the system refused this call
+	RADIO_TRUNK_WHY_UNANSWERED,	// it rang and nobody answered
 };
 
 // Phase 2 (TDMA) voice channels on a trunked channel (radio_p25_view_t.p2, docs/spec/p25-phase2.md 7.2). On the
@@ -103,7 +109,8 @@ typedef struct {
 	uint32_t tx_failed;						// ... transmissions the path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
-	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
+	// A trunked channel's: retunes the follower asked, checks that found a frequency the radio can't receive
+	// (more than one per retune, call or neighbor site; approximate, both tasks count it), units and
 	// calls the follower missed because the radio task was inside it
 	uint32_t trunk_retunes, trunk_untuned, trunk_skips;
 	// Inbound bursts the follower asked: sent, and refused by the radio's transmit checks
@@ -121,6 +128,7 @@ typedef struct {
 	uint8_t seq;		// odd while it is written
 	bool on;		// a trunked channel runs
 	bool tx;		// ... with the transmit side on
+	uint8_t cc_list;	// the control channel list v.cc is in: its first entry's number, 0 the first list
 	uint32_t retunes, untuned, skips, bursts, burst_refused;	// radio_p25_stats_t's trunk_*
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;
@@ -192,6 +200,11 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
 bool radio_p25_poll(radio_p25_view_t *v);
 
 // Transmit, as p25_engine.h
+#if CONFIG_BENCH_DIAG
+// The UI's focused test pattern, sampled at PTT. Zero on every other screen.
+void radio_p25_set_pattern(uint8_t id);
+uint8_t radio_p25_pattern(void);
+#endif
 bool radio_p25_tx_prepare(void);
 bool radio_p25_tx_go(void);
 void radio_p25_tx_stop(void);

@@ -69,7 +69,8 @@ receiver restart there (the WORK_MODE pass, passive timing, both slot syncs rele
 burst it is in the middle of with a reset state. Dropping only the WORK_MODE pass didn't help. Rule: a direct
 transmission ends with receive in passive timing and the slot syncs kept, and the restart waits until the channel
 has been quiet for 150 ms (`modem-hrc7000.md` 5.2a). Any restart from a tick can land in a burst: keep them to
-quiet channels. Radios: the HR_C7000 boards.
+quiet channels. Radios: the HR_C7000 boards. The syncs kept can be a stranger's, taken between the key-up
+and our first burst: the receive slot sync is released as the last burst goes on air (5.2a).
 
 **2.11 A prompt FIFO push right after the half switch.**
 Symptom: beeps and speaker audio with a faint buzz under low tones, some beeps and not others, for seconds at a time;
@@ -94,3 +95,20 @@ the pin by the shared PTT gate. The disturbance can still corrupt a host request
 through a transmission retries. The line can also deliver clean bytes: a short low pulse reads as 0xE0 or 0xC0, so an idle
 port changes protocol only for a plausible request (mmdvm-protocol.md 5.1), and a debug client can hold it
 ([debuglink.md](../debuglink.md) 3.31).
+
+**2.14 Bit errors at the end of every burst from a sender in direct mode.** In AF receive, a burst followed by no
+carrier (every MS burst in direct mode, a hotspot's uplink) has its last 3-4 symbols pulled toward the level the AF
+input rests at with no carrier. Where the board's AF bias put an on-channel carrier half a symbol step from that rest
+level, the third voice frame's last bits came out one level wrong in nearly every burst, while no frame was lost or out
+of order, and a continuous carrier decoded clean. The receive delay, the RF chip's AF gate and its receive filters
+don't move it. Rule: a board sets its AF bias in DMR so an on-channel carrier sits at the no-carrier level
+([modem-hrc7000.md](../modem-hrc7000.md) 2.1), from a measurement of the burst ends on each band, and keeps the RF
+chip's AFC on where it holds. Check a weak continuous carrier off frequency too: the bias that levels the burst ends can
+cost frames there; the hotspot uplink test checks the frames bit-exact. HR_C7000; on air.
+
+**2.15 Bit errors in the first voice frame of every burst we send.** Where the RF chip modulates the modem's 4FSK
+through its own TX audio path, that path's DC filter sees a step at each burst's key-up. A 15 Hz high-pass was still
+settling 4-7 ms in and flipped the same bits of the first voice frame in most bursts; bypassing it put the modem's DC on
+air. Rule: set the RF chip's TX DC filter in DMR from a measurement of the bursts' first frames, before reaching for the
+key-up timing, and measure a repeater on one frequency with it too: a higher cutoff cost the first symbols of the burst
+heard right after our own (30 Hz served both on one board). HR_C7000; on air.

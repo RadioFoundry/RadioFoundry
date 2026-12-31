@@ -111,7 +111,7 @@ typedef struct {
 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
 	uint8_t gps;			// GPS on: Settings > Location > GPS powers the module (board_gps_enable) and lets APRS use its fix
-	uint8_t pos_format;		// position format shown (UI list index)
+	uint8_t pos_format;		// position format shown (POS_FMT_*, ui/fmt.h)
 	uint16_t pos_send_s;		// send our position every so many seconds, 0 = never (kept only)
 	// DMR emergency (dmr_emergency_settings_t, docs/spec/dmr-emergency.md); em_stored 0 = never set (the defaults)
 	uint32_t em_dst;		// emergency target, 0 = the channel's talk target
@@ -248,7 +248,8 @@ typedef struct {
 	uint8_t satellite_index;	// reserved10[0]: selected TLE record; older records select the first
 	uint8_t aprs_cp_freq;		// APRS: the frequency last taken from the codeplug APRS record or written there
 					// (aprs.md 11), as settings_aprs_freq_mark; 0 = none yet (was reserved10[1]: older
-					// records read none), SETTINGS_APRS_FREQ_EMPTY = a record without one seen
+					// records read none), SETTINGS_APRS_FREQ_EMPTY = a record without one seen. Valid
+					// with SETTINGS_CP_APRS_FREQ, through settings_set_aprs_cp_freq
 	// Signaling tones (core/radio/sigtone.h), appended at the end so a record written before reads them as 0:
 	// per event (start of a transmission, its end, a reception's end) where it sounds in DMR and in FM (sig_out_t).
 	// 0 = the default output, as an older record reads. The event's chain of steps is only in its codeplug record
@@ -276,6 +277,8 @@ typedef struct {
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+// aprs_cp_freq is from a build that reads both forms of the APRS record's frequency (aprs.md 11); clear: look afresh
+#define SETTINGS_CP_APRS_FREQ		0x04u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
@@ -342,6 +345,12 @@ static inline uint8_t settings_aprs_freq_mark(uint32_t hz)
 	return m >= 2u ? m : (uint8_t)(m + 2u);
 }
 
+static inline void settings_set_aprs_cp_freq(settings_t *s, uint8_t mark)
+{
+	s->aprs_cp_freq = mark;
+	s->cp_flags |= SETTINGS_CP_APRS_FREQ;
+}
+
 // settings_t.aprs_cp_path: the codeplug APRS record's path (bits 0-2) and SSID (bits 3-7) last taken, each + 1 so 0
 // is "none yet", as an older record reads the SSID
 static inline uint8_t settings_aprs_cp_path(const settings_t *s) { return s->aprs_cp_path & 0x07u; }
@@ -400,10 +409,12 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
 }
 
-// settings_t.sound_flags (bits 2..3 reserved, 0)
+// settings_t.sound_flags (bit 3 reserved, 0)
 #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
 #define SETTINGS_SOUND_HANDSET_SPK	0x02u	// the hand microphone's speaker plays beside the radio's own (Settings > Sound > Hand mic
 						// speaker; 0 = off, as an older record reads). radio_set_speaker_out, SPK_OUT_HANDSET
+#define SETTINGS_BT_HOST_LINK		0x04u	// Bluetooth's Computer link on (bt_host_link): bt_flags has no bit left, and
+						// firmware from before leaves this one alone (0 = off, as an older record reads)
 #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
 #define SETTINGS_TONES_OFF_MASK		0xF0u
 

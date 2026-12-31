@@ -221,7 +221,8 @@ does not include one yet.
 While the radio receives a signal (the squelch open, or a DMR call playing), it sends the audio to your computer's
 UDP port 32001, with the squelch as the keyup flag. When the program keys up, the radio transmits its audio on the
 current channel: on FM through the radio's own transmit audio (its tone and deviation limit apply), on DMR as a call
-to the channel's contact. The radio stops transmitting when the program unkeys, stops sending, or after 3 minutes.
+to the channel's contact. On P25, NXDN and YSF channels the radio does not transmit for the program. The radio stops
+transmitting when the program unkeys, stops sending, or after 3 minutes.
 
 On DMR the program's audio goes out at the level it is sent. The radio's Mic gain, Mic AGC and Mic noise reduction
 are for the microphone only and are not applied to it, so set the level in the program (peaks near -6 dBFS work
@@ -251,8 +252,9 @@ curl tftp://rfoundry-9991234.local/info.txt                          # board, fi
 written with either one. A write is checked before anything is stored. The radio checks the size first, then that
 the file is a codeplug.
 A wrong file, a transfer that stops half way, or a cable pulled during the transfer leaves the codeplug as it was. A
-power cut while the new codeplug is being stored is finished at the next power on. The radio keeps its own quick
-keys, as with the CPS, and re-reads the codeplug right after the write.
+power cut while the new codeplug is being stored is finished at the next power on. The radio re-reads the codeplug
+right after the write. The file also holds the key assignments (**Settings > Keys**), so an older file brings back the
+assignments saved in it.
 
 The DMR ID database (the names shown for IDs that aren't contacts) has its own file:
 

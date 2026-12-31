@@ -46,13 +46,15 @@ key. The most common hints:
 
 ## Receiving
 
-During a DMR call, Home shows the caller:
+Home keeps its layout while a call is heard; the lines show the call. During a DMR call:
 
-- the name, from your contacts or else from the DMR ID database in the codeplug;
-- the DMR ID and the timeslot;
-- the talker alias as it arrives, unless **Settings > Talk & listen > Show talker alias** is off;
-- the talkgroup, or "Private to you";
-- the signal strength (in DMR, the peak of the last 120 ms, so the empty timeslot doesn't show as a drop).
+- the channel line shows the caller: the name from your contacts, or else the DMR ID database's text in the
+  codeplug. A text too long for the line shows its callsign there, and the rest (name, town) in the activity region;
+- the talk target line shows where the call goes: the talkgroup, or "Private to you";
+- the activity region shows the talker alias as it arrives, unless **Settings > Talk & listen > Show talker alias**
+  is off, and the DMR ID and timeslot where there is room;
+- the foot shows the signal strength as bars and in dBm (in DMR, the peak of the last 120 ms, so the empty timeslot
+  doesn't show as a drop).
 
 <img src="../ux/screens/160x120i5/rx_group.png" width="200" alt="Receiving a group call">
 <img src="../ux/screens/160x120i5/rx_private.png" width="200" alt="Receiving a private call">
@@ -66,12 +68,12 @@ On a trunked P25 channel, the radio waits for a voice grant before playing a cal
 
 ## Transmitting
 
-While you hold **PTT**, the screen shows TALKING, the target, the timeslot and color code (DMR), the time on air and
-the transmit timeout. DMR shows the time as "0:07 of 3:00", FM as "2:53 left of 3:00".
+While you hold **PTT**, Home keeps its layout. The channel line shows where the call goes, the line under it TALKING
+in red with the power beside it, then the transmit frequency and, on DMR, the timeslot and color code. The foot shows
+the time on air and the transmit timeout as "0:07 of 3:00", with a bar that fills toward the timeout.
 
-On DMR the top line says what kind of call it is: "TG 3100" for a group call, "Private 9991234" for a private call.
-A private call shows the contact's name, and its ID when there is room. A name too long for the line keeps the name
-and drops the ID.
+On DMR the channel line names the call: "TG 3100 USA" for a group call, the contact's name for a private call, with
+its ID on the line under TALKING. Without a contact name it shows "Private 9991234".
 
 <img src="../ux/screens/160x120i5/tx.png" width="200" alt="Transmitting a group call">
 <img src="../ux/screens/160x120i5/tx_private.png" width="200" alt="Transmitting a private call">
@@ -96,13 +98,14 @@ once with the deny tone. On a busy channel there is no tone, and the call you ar
 | No codec: voice off | DMR voice without the codec | "Add codec with rfoundry" ([Installing](02-installing.md#no-codec-no-codec-voice-off)) |
 | Channel busy | Someone else is talking on the slot | Wait for the call to end |
 | No repeater answered | The repeater didn't wake up | "Check CC and range" |
+| Trunked system heard | The channel is a conventional DMR channel, and its frequency carries a trunked (Tier III) system's control channel, which conventional calls can't use | "Pick a trunked channel" set up for that system |
 | Hotspot mode: PTT off | The radio is a hotspot | Press **OK** to leave hotspot mode |
 | No DMR ID in codeplug | The codeplug has no DMR ID | Set your ID in the codeplug |
 | DMR modem not running | The DMR chip didn't start | Restart the radio. See [Troubleshooting](20-troubleshooting.md) |
 | Set: Board revision (or another hardware option) | The radio can't detect it and won't transmit until it knows | Settings > Advanced > Hardware ([Radios](23-radios.md) says what to pick) |
 | Restart to apply | A hardware option was changed and applies from the next start | Switch the radio off and on |
 | Power level not calibrated | The radio's calibration has no setting for this power level at this frequency | Pick another power level |
-| Can't tune this frequency | The radio can't tune to this frequency, so the radio can't receive or transmit there. This can happen near the edge of a frequency range, especially when the radio is very hot or cold | Pick another channel, or tune the VFO to a nearby frequency |
+| Can't tune this frequency | The radio can't tune to this frequency, so the radio can't receive or transmit there. The channel may be for a radio with other bands, or in a range that Settings > Advanced > RX past bands turns on. This can also happen near the edge of a frequency range, especially when the radio is very hot or cold | Pick another channel, or tune the VFO to a nearby frequency |
 | Radio refused to send | The radio's transmitter refused this transmission, or a P25, NXDN or YSF transmission stopped because the radio's audio path to the transmitter stopped | "Release PTT, try again". If it repeats, restart the radio |
 | Modem refused to send | The DMR chip refused the call, or took it and sent nothing for 1.5 s | "Release PTT, try again". If it repeats, restart the radio |
 | DMR modem is restarting | The DMR chip stopped answering, and the radio restarts the chip | "Release PTT, try again" after a few seconds |
@@ -112,7 +115,12 @@ The low and critical battery levels also limit transmitting. See [Battery and po
 
 ## Large text
 
-**Settings > Display > Large text** shows only the status line, the channel name and the talk target, each as large as
-it fits. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
+**Settings > Display > Large text** shows only the status line, the channel name and a second line, each as large as
+the screen has room for, spaced evenly down it. The second line shows what the standard layout's talk line shows: the
+talk target, or why the radio can't transmit (TX refused, a frequency the radio can't tune, an RX-only channel). On a
+plain analog channel, the second line shows the mode and power. While a call is heard, the channel name gives way to
+the caller's callsign; while you transmit, the second line says TALKING. A long second line takes two lines rather
+than a smaller font. On a VFO, the large frequency shows the digits typed so far while you type, and the TX frequency while you
+transmit. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">

@@ -90,6 +90,15 @@ int codeplug_sys_entry_next(int *at, uint8_t system, uint8_t cls, codeplug_sys_e
 void codeplug_sys_entries_begin(codeplug_kv_cursor_t *c);
 int codeplug_sys_entries_next(codeplug_kv_cursor_t *c, uint8_t system, codeplug_sys_entry_t *e, uint8_t *body,
 			      uint16_t cap);
+// A page of a system's entries for a walk that gives them in no order: the first `max` numbers from `from` on, ascending,
+// beside a table of as many items. next: the number the page after begins with, 0 when there is none
+typedef struct {
+	uint8_t *num;		// the numbers taken, room for max
+	uint8_t max, from;
+	uint8_t count, next;	// 0 to begin with
+} codeplug_page_t;
+// Entry num's place in the page, the items (each of `size`) after it moved up; -1: it isn't of this page
+int codeplug_page_slot(codeplug_page_t *p, int num, void *items, size_t size);
 // System n's own secret into buf (at most cap): its length, -1 when none
 int codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap);
 

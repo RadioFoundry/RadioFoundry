@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // UI drawing on the host: text helpers, row-change flushing, and Home / quick settings rendered at each display
-// class (160x120 and 160x128 color, 128x64 mono, 240x320 layout only), written to out/*.ppm for a look. The 16-color
+// class (160x120 and 160x128 color, 128x64 mono, 240x320 layout only), written to out/*.ppm for a theme. The 16-color
 // frame buffer (bpp 4: palette, reuse, nearest color, captures) and anti-aliased text.
 #include <stdio.h>
 #include <string.h>
@@ -9,6 +9,8 @@
 #include "board.h"
 #include "ui/gfx.h"
 #include "ui/fmt.h"
+#include "ui/theme/theme.h"
+#include "theme_cfg.h"
 #include "ui/ui_screens.h"
 #include "ui/ui_svc.h"
 #include "ui/i18n.h"
@@ -253,6 +255,18 @@ static void render_set(const char *cls)
 	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
+#if CONFIG_DMR_TRUNK
+	// A trunked channel's system sets the slot and color code; its fallback channel is a conventional one
+	{
+		radio_view_t t = v;
+		t.t3.sys = 1;
+		CHECK(ui_quick_trunked(&t));
+		t.t3.fallback = 1;
+		CHECK(!ui_quick_trunked(&t));
+		t.t3.on = true;
+		CHECK(ui_quick_trunked(&t));
+	}
+#endif
 	s.quick_focus = 0;
 	ui_draw_quick(&v, &s);
 	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);
@@ -274,13 +288,15 @@ static void render_set(const char *cls)
 	CHECK(ui_quick_kind(2, &v) == QT_CC && ui_quick_kind(7, &v) == QT_TALK_TO);
 	CHECK(ui_quick_tile(7, &v, &s, label, sizeof label, value, sizeof value) && strncmp(label, "8" TEXT_ALT_OPEN "Talk to", 9) == 0);
 
-	// Layout sanity: regions in order and inside the screen
+	// Layout sanity: the hint row at the bottom, and the theme's table fitted with this layout's fonts (tools/theme.py
+	// mirrors ui_layout_init's display classes)
 	const ui_layout_t *L = &ui_layout;
-	CHECK(L->channel_y >= L->strip_h);
-	CHECK(L->talk_y >= L->channel_y + L->large->h);
-	CHECK(L->activity_y >= L->chips_y + L->small->h);
-	CHECK(L->activity_h >= L->small->h);
 	CHECK(L->hint_y + L->small->h == gfx_height());
+	// The theme's hint role is the layout's; its content roles in order of size, as tools/theme.py fits them to the
+	// display's worst-case text
+	CHECK(theme_role_font(THEME_R_HINT) == L->small && theme_role_font(THEME_R_SMALL)->h >= L->small->h &&
+	      theme_role_font(THEME_R_LARGE)->h >= theme_role_font(THEME_R_MEDIUM)->h &&
+	      theme_role_font(THEME_R_MEDIUM)->h >= theme_role_font(THEME_R_SMALL)->h);
 	// P5: the channel name and the talk target are the two largest text items
 	CHECK(L->large->h >= L->medium->h && L->medium->h >= L->small->h);
 }
@@ -361,8 +377,8 @@ static void test_indexed(void)
 
 // A frame buffer of the safe area only (hal_display_t fb_safe_area): the same screens as with the whole panel's, to the
 // pixel, on the panel (what flush_indexed and fill_insets sent) and in the RGB565 and the packed captures, and a copy
-// elsewhere that takes only the rows marked for it (the web control's) stays whole; the insets are painted only when
-// the background changes. An odd left inset puts the
+// elsewhere that takes only the rows marked for it (the web control's) stays whole; the insets are black whatever the
+// background, painted with the first frame and after gfx_invalidate. An odd left inset puts the
 // safe area's pixels in the other nibble of the panel's bytes
 #define SA_W	160
 #define SA_H	120
@@ -466,16 +482,18 @@ static void test_safe_area(void)
 		const sa_shot_t *a = &sa_shots[0][k], *b = &sa_shots[1][k];
 		CHECK(memcmp(a->panel, b->panel, sizeof a->panel) == 0);
 		CHECK(memcmp(a->rgb, b->rgb, sizeof a->rgb) == 0);
-		CHECK(memcmp(a->packed, b->packed, sizeof a->packed) == 0);
+		// The same indexes until a clear to a color other than black: then the insets the frame buffer holds take a
+		// black entry, which a safe-area frame buffer's (the board's to paint) don't, and the colors still match
+		if (k < 2)
+			CHECK(memcmp(a->packed, b->packed, sizeof a->packed) == 0);
 		CHECK(a->copy_whole && b->copy_whole);
 	}
-	CHECK(sa_shots[1][0].panel[0][0] == sa_shots[1][0].panel[3][5] && sa_shots[1][2].panel[119][159] == RGB565(0, 64, 128));
-	CHECK(sa_shots[1][2].panel[3 + 114][5 + 150] == RGB565(255, 0, 0) && sa_shots[1][2].panel[117][156] == RGB565(0, 64, 128));
-	// The insets painted with the first frame, then only when the background changed (the panel's corner tells)
-	CHECK(sa_shots[1][0].fills == 1 && sa_shots[1][3].fills == sa_shots[1][2].fills);
-	for (int k = 1; k < SA_STEPS; k++)
-		CHECK(sa_shots[1][k].fills - sa_shots[1][k - 1].fills ==
-		      (sa_shots[1][k].panel[0][0] != sa_shots[1][k - 1].panel[0][0]));
+	CHECK(sa_shots[1][0].panel[0][0] == 0 && sa_shots[1][2].panel[119][159] == 0 && sa_shots[1][2].panel[3][5] == RGB565(0, 64, 128));
+	CHECK(sa_shots[1][2].panel[3 + 114][5 + 150] == RGB565(255, 0, 0) && sa_shots[1][2].panel[117][156] == 0);
+	CHECK(sa_shots[1][2].panel[100][4] == 0 && sa_shots[1][2].panel[100][5] == RGB565(0, 64, 128));
+	// The insets painted with the first frame only, though the background changed
+	for (int k = 0; k < SA_STEPS; k++)
+		CHECK(sa_shots[1][k].fills == 1);
 	CHECK(sa_shots[0][3].fills == 0);
 	// gfx_invalidate (the panel may have lost its memory): the insets again with the next frame, once
 	gfx_invalidate();
@@ -767,6 +785,35 @@ static void test_flush_bands(void)
 	CHECK(flushes > 0 && rests == 0);
 }
 
+// Rows are hashed in groups of 4: a change to any row sends its group, and a panel whose height isn't a multiple of 4
+// ends with a shorter group
+static void test_row_groups(void)
+{
+	static hal_display_t d;
+	d = disp;
+	d.width = 160; d.height = 118; d.bpp = 16;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	CHECK(gfx_init(&d) && gfx_height() == 118);
+	gfx_clear(0);
+	gfx_flush();
+	gfx_pixel(3, 5, RGB565(255, 0, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 4);
+	gfx_pixel(3, 8, RGB565(255, 0, 0));
+	gfx_pixel(3, 11, RGB565(0, 255, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 4);
+	gfx_pixel(3, 117, RGB565(255, 0, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 2);
+	flushes = 0;
+	gfx_flush();
+	CHECK(flushes == 0);
+}
+
 // The UI task's pacing while a capture holds redraws: it waits a frame each pass rather than spinning with a wait of 0,
 // which kept the idle task from feeding the watchdog during a 40-chunk color screenshot (the radio restarted)
 static void test_pass_wait(void)
@@ -837,13 +884,14 @@ static void test_cjk_layout(void)
 	ui_layout_init();
 	CHECK(ui_layout.small->h == CJK_FONT_H && ui_layout.tiny->h == CJK_FONT_H);
 	CHECK(ui_layout.small->w == 8 && ui_layout.row_h == CJK_FONT_H + 1);
-	// Home gives up its zone line for the 16 px rows, and its activity region still holds one
-	CHECK(ui_layout.zone_y < 0 && ui_layout.hint_y - ui_layout.activity_y >= CJK_FONT_H);
+	// Home's table is the one fitted to the 16 px rows (it gives up its zone line for them, tools/theme.py)
+	CHECK(theme_role_font(THEME_R_HINT) == ui_layout.small);
 	// A list row is one 16 px line and a pixel: 5 rows where the 6x12 font fits 7
 	CHECK((ui_layout.hint_y - ui_layout.strip_h) / ui_layout.row_h == 5);
 	CHECK(lang_set(LANG_ENGLISH));
 	ui_layout_init();
-	CHECK(ui_layout.small->w == 6 && ui_layout.small->h == 12 && ui_layout.tiny->w == 5 && ui_layout.zone_y >= 0);
+	CHECK(ui_layout.small->w == 6 && ui_layout.small->h == 12 && ui_layout.tiny->w == 5 &&
+	      theme_role_font(THEME_R_HINT) == ui_layout.small);
 	gfx_init(&disp);
 	ui_layout_init();
 }
@@ -902,6 +950,56 @@ static void test_text_cut_round_trip(void)
 	}
 }
 
+// The rightmost pixel of the signal meter (its lit or unlit segments) on the rows of the line at y
+static int meter_right(int y, int h)
+{
+	int right = -1;
+	for (int yy = y; yy < y + h; yy++) {
+		if (gfx_get_pixel(0, yy) == ui_col.line && gfx_get_pixel(gfx_width() - 1, yy) == ui_col.line)
+			continue;	// a rule across the screen, not the meter
+		for (int x = 0; x < gfx_width(); x++) {
+			color_t c = gfx_get_pixel(x, yy);
+			if ((c == ui_col.rx || c == ui_col.line) && x > right)
+				right = x;
+		}
+	}
+	return right;
+}
+
+// The signal meter keeps its length when the reading crosses from two digits to three (-99 to -100 dBm), on the FM
+// activity line and the DMR call screen alike: the reading sits in a fixed field, not one as wide as its digits
+static void test_meter_width(void)
+{
+	CHECK(gfx_init(&disp));
+	ui_layout_init();
+	const ui_layout_t *L = &ui_layout;
+	radio_view_t v;
+	ui_state_t st;
+	memset(&st, 0, sizeof st);
+	st.battery_pct = 84;
+	base_view(&v);
+	v.state = RS_RX;
+	int right[2];
+	for (int i = 0; i < 2; i++) {
+		v.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->strip_h, L->hint_y - L->strip_h);
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+
+	base_view(&v);
+	v.ch.mode = RADIO_MODE_DMR;
+	v.dmr.active = true; v.dmr.codec = true; v.dmr.cc = v.dmr.rx_cc = 1; v.dmr.ts = 1;
+	v.state = RS_RX; v.dmr.state = RDMR_RX;
+	v.dmr.call.src = 9991234; v.dmr.call.dst = 201; v.dmr.call.group = true;
+	for (int i = 0; i < 2; i++) {
+		v.dmr.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->strip_h + 1, L->hint_y - L->strip_h - 1);	// the call screen lays out from the top
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+}
+
 int main(void)
 {
 	mkdir("out", 0755);
@@ -923,6 +1021,20 @@ int main(void)
 	t.type = TONE_CTCSS; t.value = 885;
 	sb_init(&b, buf, sizeof buf); sb_tone(&b, &t); CHECK(strcmp(buf, "88.5") == 0);
 	// Split offsets: whole units, decimals only where they count
+	// Coordinates: Belmont NSW, -33.0412 151.6583; degrees and minutes round up into the next degree
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, -330412000, 'N', 'S'); CHECK(strcmp(buf, "33 02.4720'S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 1516583000, 'E', 'W'); CHECK(strcmp(buf, "151 39.4980'E") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 0, 'N', 'S'); CHECK(strcmp(buf, "0 00.0000'N") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 339999999, 'N', 'S'); CHECK(strcmp(buf, "34 00.0000'N") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, -1799999990, 'E', 'W'); CHECK(strcmp(buf, "179 59.9999'W") == 0);
+	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DDM);
+	CHECK(strcmp(buf, "33 02.4720'S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DMS);
+	CHECK(strcmp(buf, "33 02'28.3\"S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_dms(&b, 423601000, 'N', 'S'); CHECK(strcmp(buf, "42 21'36.3\"N") == 0);
+	sb_init(&b, buf, sizeof buf); sb_dms(&b, -1799999999, 'E', 'W'); CHECK(strcmp(buf, "179 59'59.9\"W") == 0);
+	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_GRID);
+	CHECK(strcmp(buf, "33.041200 S") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 146520000, 146520000); CHECK(strcmp(buf, "Off") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 146520000, 147120000); CHECK(strcmp(buf, "+600k") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 446000000, 441000000); CHECK(strcmp(buf, "-5M") == 0);
@@ -979,6 +1091,7 @@ int main(void)
 	// 160x120 color
 	ui_layout_init();
 	render_set("160x120");
+	test_meter_width();
 
 	// Flushing sends only rows whose content changed
 	radio_view_t v;
@@ -1007,7 +1120,7 @@ int main(void)
 	CHECK(gfx_row_next(0) < 0);
 	gfx_frame_begin();
 	CHECK(!gfx_frame_idle(&seq));
-	gfx_fill(10, 50, 20, 4, RGB565(255, 0, 255));
+	gfx_fill(10, 48, 20, 4, RGB565(255, 0, 255));	// one group of hashed rows
 	flushed_rows = 0;
 	gfx_flush();
 	CHECK(gfx_frame_idle(&seq2) && seq2 == seq);
@@ -1076,6 +1189,7 @@ int main(void)
 	test_splash_footer();
 	test_pass_wait();
 	test_flush_bands();
+	test_row_groups();
 	test_idle_pill_contrast();
 	test_big_text();
 	test_hc_strip_white();

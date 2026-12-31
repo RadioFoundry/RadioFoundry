@@ -102,6 +102,91 @@ msgctxt "PART_AGO"
 msgid " ago"
 msgstr " il y a"
 
+#: core/ui/theme/theme_fields.c core/ui/ui_screens.c
+msgctxt "CALL_VALUE_PRIVATE_TO"
+msgid "Private to "
+msgstr "Privé pour "
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_STATE_WAKING_RPT"
+msgid "WAKING RPT"
+msgstr "RÉVEIL RPT"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_STATE_WAITING"
+msgid "WAITING"
+msgstr "EN ATTENTE"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_STATE_ADMITTED"
+msgid "ADMITTED"
+msgstr "ADMIS"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_STATE_ENDING"
+msgid "ENDING"
+msgstr "FIN"
+
+#: core/ui/theme/theme_fields.c core/ui/ui_screens.c
+msgctxt "STATE_TALKING"
+msgid "TALKING"
+msgstr "ÉMISSION"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_BODY_PRIVATE_ID"
+msgid "Private "
+msgstr "Privé "
+
+#: core/ui/theme/theme_fields.c core/ui/ui_screens.c
+msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
+msgid "Squelch open"
+msgstr "Squelch ouvert"
+
+#: core/ui/theme/theme_fields.c core/ui/ui_screens.c
+msgctxt "STATE_RECEIVING"
+msgid "Receiving"
+msgstr "Réception"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_CHIP_LATE"
+msgid " late"
+msgstr " tardif"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_CHIP_EMERGENCY"
+msgid " EMERGENCY"
+msgstr " URGENCE"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_WHY_ENCRYPTED"
+msgid "Encrypted: not played"
+msgstr "Chiffré : non lu"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_WHY_OTHER_TG"
+msgid "Other TG: not played"
+msgstr "Autre TG : non lu"
+
+#: core/ui/theme/theme_fields.c core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Pas codec: voix off"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "Pas de voix DN : non lu"
+
+#: core/ui/theme/theme_fields.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "Autre DG-ID : non lu"
+
+#: core/ui/theme/theme_fields.c core/ui/ui_gps.c core/ui/ui_menus.c
+msgctxt "PART_OF"
+msgid " of "
+msgstr " sur "
+
 #: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "HOME_HINT_MENU_QUICK"
 msgid "OK Menu  * Quick"
@@ -191,6 +276,11 @@ msgstr "Réponses PTT"
 msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
 msgstr "Appel privé de "
+
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "Ret raccrocher"
 
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
@@ -518,6 +608,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX : non disponible"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_SYSTEM_SETS_IT"
+msgid "The trunked system sets it"
+msgstr "Fixé par le système trunking"
+
+#: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
 msgstr "Non utilisé ici"
@@ -788,6 +883,11 @@ msgid "Back on "
 msgstr "De retour sur "
 
 #: core/ui/ui_app.c
+msgctxt "TRUNK_TOAST_CALL_ENDED"
+msgid "Call ended"
+msgstr "Appel terminé"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_POLL_NO_DATA"
 msgid "Poll: no short data"
 msgstr "Interrogation : aucune donnée"
@@ -837,7 +937,7 @@ msgctxt "APRS_VALUE_BOTH"
 msgid "Both"
 msgstr "Les deux"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_AUTO"
 msgid "Auto"
 msgstr "Auto"
@@ -1318,6 +1418,11 @@ msgid "OK change  Back"
 msgstr "OK modif  Retour"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_SEARCH_AGAIN"
+msgid "Search again"
+msgstr "Nouvelle recherche"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_VALUE_CONNECTED"
 msgid "Connected"
 msgstr "Connecté"
@@ -1329,8 +1434,8 @@ msgstr "Recherche. Mettez l'appareil en mode association."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_NONE_FOUND"
-msgid "No devices found. OK searches again."
-msgstr "Aucun appareil trouvé. OK relance la recherche."
+msgid "No devices found."
+msgstr "Aucun appareil trouvé."
 
 #: core/ui/ui_bt.c
 msgctxt "BT_TOAST_CONNECTING"
@@ -1433,14 +1538,14 @@ msgid "This kind of device can't do that"
 msgstr "Ce type d'appareil ne le permet pas"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_ALLOW_PAIR"
-msgid "Pair"
-msgstr "Associer"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_REFUSE_PAIR"
 msgid "Don't pair"
 msgstr "Ne pas associer"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Associer"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_WANTS_TO_CONNECT"
@@ -1482,7 +1587,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B est l'actuel: autre"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "Double écoute ON"
@@ -1533,11 +1638,6 @@ msgid "That is B: pick another"
 msgstr "Canal B: autre choix"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Un seul canal zone|Un seul canal zone}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{Canal unique: sur A|Canal unique: sur A}"
@@ -1546,6 +1646,11 @@ msgstr "{Canal unique: sur A|Canal unique: sur A}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{Canal unique: sur B|Canal unique: sur B}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Un seul canal zone|Un seul canal zone}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -1896,11 +2001,6 @@ msgstr "Aucune position"
 msgctxt "GPS_EMPTY_NO_SATELLITES"
 msgid "No satellites yet"
 msgstr "Aucun satellite"
-
-#: core/ui/ui_gps.c core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "PART_OF"
-msgid " of "
-msgstr " sur "
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_BODY_IN_THE_FIX"
@@ -4088,6 +4188,11 @@ msgid "Degrees"
 msgstr "Degrés"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "Deg min"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
 msgid "Deg min sec"
 msgstr "Deg min sec"
@@ -4899,8 +5004,8 @@ msgstr "Reset non supporté"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "Réinit. usine ?"
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "Réglages d'usine ? Canaux conservés. Irréversible."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -5004,8 +5109,8 @@ msgstr "Ancien codeplug : refaire"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "Codeplug d'un autre firmware ? Nouveau efface contacts, indicatif et ID DMR. Sauvegardez d'abord."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Sauvegardez d'abord. Nouveau efface contacts, indicatif et ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5021,6 +5126,16 @@ msgstr "Latitude"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "Longitude"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "Altitude"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "De -500 à 9999 m"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5163,6 +5278,21 @@ msgid "↓ in"
 msgstr "↓ dans"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Aucune fréquence"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Point d'accès actif"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Balayage actif"
+
+#: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
 msgid "Other satellite"
 msgstr "Autre satellite"
@@ -5298,6 +5428,11 @@ msgid "IDLE"
 msgstr "IDLE"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_STATE_WAIT"
+msgid "WAIT"
+msgstr "ATTENTE"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
@@ -5358,11 +5493,6 @@ msgid "Registering"
 msgstr "Enregistrement"
 
 #: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Pas codec: voix off"
-
-#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_PHASE2"
 msgid "{Phase 2 call skipped|Phase 2 skipped}"
 msgstr "{Appel Phase 2 ignoré|Phase 2 ignorée}"
@@ -5386,11 +5516,6 @@ msgstr "Pas de fréq TX"
 msgctxt "HOME_STATE_NO_CALLSIGN"
 msgid "No callsign"
 msgstr "Pas d'indicatif"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_BROADCAST_FM"
-msgid "Broadcast FM"
-msgstr "FM Commerciale"
 
 #: core/ui/ui_screens.c
 msgctxt "HW_BODY_RESTART_TO_APPLY"
@@ -5466,6 +5591,11 @@ msgstr "Canal occupé"
 msgctxt "DENY_WHY_NO_REPEATER"
 msgid "No repeater answered"
 msgstr "Répéteur sans rép."
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNKED_SYSTEM"
+msgid "Trunked system heard"
+msgstr "Système trunking entendu"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
@@ -5578,6 +5708,31 @@ msgid "Registration refused"
 msgstr "Enregistrement refusé"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALLED_BUSY"
+msgid "Busy"
+msgstr "Occupé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_AWAY"
+msgid "Not reachable"
+msgstr "Injoignable"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_SYS_BUSY"
+msgid "System busy"
+msgstr "Système occupé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALL_REFUSED"
+msgid "Call refused"
+msgstr "Appel refusé"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_UNANSWERED"
+msgid "No answer"
+msgstr "Pas de réponse"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_UNMAPPED"
 msgid "Unknown channel "
 msgstr "Canal inconnu "
@@ -5616,6 +5771,11 @@ msgstr "Attendre fin d'appel"
 msgctxt "DENY_FIX_CHECK_CC_AND_RANGE"
 msgid "Check CC and range"
 msgstr "Vérifier CC / portée"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_TRUNKED_CHANNEL"
+msgid "Pick a trunked channel"
+msgstr "Choisir un canal trunking"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"
@@ -5673,6 +5833,16 @@ msgid "Ask to add your ID"
 msgstr "Faites ajouter votre ID"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_TRY_LATER"
+msgid "Try again later"
+msgstr "Réessayez plus tard"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_WORD_PHONE"
+msgid "Phone"
+msgstr "Téléphone"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
 msgid "Phone line"
 msgstr "Ligne téléphonique"
@@ -5681,11 +5851,6 @@ msgstr "Ligne téléphonique"
 msgctxt "CALL_VALUE_PRIVATE_TO_YOU"
 msgid "Private to you"
 msgstr "Privé pour vous"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_VALUE_PRIVATE_TO"
-msgid "Private to "
-msgstr "Privé pour "
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_SFR_SENDING_ID"
@@ -5748,6 +5913,11 @@ msgid "Calling"
 msgstr "Appel en cours"
 
 #: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_TX_REQUEST"
+msgid "TX Request"
+msgstr "Demande TX"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"
 msgid "Refused"
 msgstr "Refusé"
@@ -5768,39 +5938,29 @@ msgid "System"
 msgstr "Système"
 
 #: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_ROAM_LOCK"
-msgid "Lock"
-msgstr "Verr"
+msgctxt "HOME_LABEL_CHANNEL"
+msgid "Ch"
+msgstr "Can"
 
 #: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_ROAM_WEAK"
-msgid "Roam?"
-msgstr "Roam ?"
+msgctxt "STATE_SENDING"
+msgid "SENDING"
+msgstr "ÉMISSION"
 
 #: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_ROAM"
-msgid "Roam"
-msgstr "Roam"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "DMon"
-msgstr "DMon"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_PRIVACY"
-msgid "Priv"
-msgstr "Priv"
-
-#: core/ui/ui_screens.c
-msgctxt "TRUNK_OTHER_KIND"
-msgid "Incompatible system"
-msgstr "Système incompatible"
+msgctxt "ACTIVITY_BODY_TX_WAITS"
+msgid "Transmit waits for it"
+msgstr "Pas de TX avant"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_OTHER_KIND_NOTE"
 msgid "Cannot join"
 msgstr "Impossible de rejoindre"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_OTHER_KIND"
+msgid "Incompatible system"
+msgstr "Système incompatible"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_MODEL_TINY"
@@ -5848,126 +6008,6 @@ msgid ", category B only"
 msgstr ", catégorie B seule"
 
 #: core/ui/ui_screens.c
-msgctxt "CALL_BODY_PRIVATE_ID"
-msgid "Private "
-msgstr "Privé "
-
-#: core/ui/ui_screens.c
-msgctxt "STATE_TALKING"
-msgid "TALKING"
-msgstr "ÉMISSION"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_STATE_WAKING_RPT"
-msgid "WAKING RPT"
-msgstr "RÉVEIL RPT"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_STATE_WAITING"
-msgid "WAITING"
-msgstr "EN ATTENTE"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_STATE_ADMITTED"
-msgid "ADMITTED"
-msgstr "ADMIS"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_STATE_ENDING"
-msgid "ENDING"
-msgstr "FIN"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_BODY_TO_PRIVATE"
-msgid " Private"
-msgstr " Privé"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_BODY_TO_GROUP"
-msgid " Group"
-msgstr " Groupe"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_HINT_FINISHING"
-msgid "Finishing the call"
-msgstr "Fin de l'appel"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_HINT_RELEASE_PTT"
-msgid "Release PTT to stop"
-msgstr "Relâcher PTT p/ stop"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_CHIP_LATE"
-msgid " late"
-msgstr " tardif"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_CHIP_EMERGENCY"
-msgid " EMERGENCY"
-msgstr " URGENCE"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_ENCRYPTED"
-msgid "Encrypted: not played"
-msgstr "Chiffré : non lu"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_TG"
-msgid "Other TG: not played"
-msgstr "Autre TG : non lu"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_HINT_MON_DMON"
-msgid "MON: digital monitor"
-msgstr "MON: moniteur num."
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_NOT_DN"
-msgid "Not DN voice: not played"
-msgstr "Pas de voix DN : non lu"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_DGID"
-msgid "Other DG-ID: not played"
-msgstr "Autre DG-ID : non lu"
-
-#: core/ui/ui_screens.c
-msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
-msgid "Squelch open"
-msgstr "Squelch ouvert"
-
-#: core/ui/ui_screens.c
-msgctxt "STATE_RECEIVING"
-msgid "Receiving"
-msgstr "Réception"
-
-#: core/ui/ui_screens.c
-msgctxt "STATE_SENDING"
-msgid "SENDING"
-msgstr "ÉMISSION"
-
-#: core/ui/ui_screens.c
-msgctxt "ACTIVITY_BODY_LEFT_OF"
-msgid " left of "
-msgstr " restants sur "
-
-#: core/ui/ui_screens.c
-msgctxt "ACTIVITY_BODY_NO_TIME_LIMIT"
-msgid "No time limit"
-msgstr "Aucune limite"
-
-#: core/ui/ui_screens.c
-msgctxt "ACTIVITY_STATE_CANT_TRANSMIT"
-msgid "Can't transmit"
-msgstr "Émission impossible"
-
-#: core/ui/ui_screens.c
-msgctxt "ACTIVITY_BODY_TX_WAITS"
-msgid "Transmit waits for it"
-msgstr "Pas de TX avant"
-
-#: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"
 msgid "APRS: "
 msgstr "APRS: "
@@ -5983,6 +6023,51 @@ msgid "No activity yet"
 msgstr "Aucune activité"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_ROAM_LOCK"
+msgid "Lock"
+msgstr "Verr"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_ROAM_WEAK"
+msgid "Roam?"
+msgstr "Roam ?"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_ROAM"
+msgid "Roam"
+msgstr "Roam"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_DMON"
+msgid "DMon"
+msgstr "DMon"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_PRIVACY"
+msgid "Priv"
+msgstr "Priv"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_BROADCAST_FM"
+msgid "Broadcast FM"
+msgstr "FM Commerciale"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_FINISHING"
+msgid "Finishing the call"
+msgstr "Fin de l'appel"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_RELEASE_PTT"
+msgid "Release PTT to stop"
+msgstr "Relâcher PTT p/ stop"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_HINT_MON_DMON"
+msgid "MON: digital monitor"
+msgstr "MON: moniteur num."
+
+#: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_ENTRY"
 msgid "OK tune  Back delete"
 msgstr "OK accord Ret efface"
@@ -5991,6 +6076,11 @@ msgstr "OK accord Ret efface"
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# ignorer Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_CANCEL_CALL"
+msgid "Back cancel call"
+msgstr "Ret annuler"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"

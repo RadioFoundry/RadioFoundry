@@ -24,14 +24,24 @@ import { variantCode, verdict, writable, groups } from "./variant.js";
 import * as diag from "../diag.js";
 import { CodecError } from "./c7000.js";
 import { errorNotice, reportLine } from "../report.js";
-import { radioPicture, holdKeys } from "./radiotop.js";
+import { radioPicture, holdKeys, offKey } from "./radiotop.js";
 import { confirmNoCodec } from "./nocodec.js";
 import { acceptVariant, identifyLink } from "./variantdialogs.js";
 import { stampedImage } from "./stamp.js";
 
 const ERASE_TAU_MS = 4000;	// the erase bar's time constant: about 60 % of its way in 4 s
+
+// The erase reports nothing until it ends: the bar creeps toward 90 % meanwhile, so a working radio never sits at 0. A
+// write that starts again erases again. Returns the interval, for clearInterval
+function eraseBar(prog, text) {
+	const t0 = Date.now();
+	prog.set(0, 100, text);
+	return setInterval(() => prog.set(90 * (1 - Math.exp(-(Date.now() - t0) / ERASE_TAU_MS)), 100, text), 250);
+}
 const LISTEN_MS = 180000;	// how long the page waits for update mode
 const QUIET_HINT_MS = 8000;	// silence on the cable this long while waiting: the page says what to check
+const UNREAD_HINT = 3;	// update mode answered, its pages not read whole this many times in a row: the page says so
+const UNREAD_GONE = 2;	// then this many asks in a row without update mode: what the page said is out of date
 
 // The main SoC's NAND pages (Iap.whose) of radios installed from this browser, per board: a radio whose main SoC was
 // left without an application (a write that stopped) can't answer through it again, and is still known by them. Only
@@ -102,6 +112,11 @@ function variantNote(vd, radio) {
 	const what = vd.variant?.name ? `${vd.code} (${vd.variant.name})` : vd.code;
 	return notice(t("flash.variant.backup_only", { variant: what }), "info");
 }
+
+const NO_PIN = 255;	// a pin the board doesn't have (stubtool.py)
+
+// A cable that can still be used: not gone from the computer, and no write on it stalled (SerialStream.lost, fault)
+const usable = (stream) => !!stream && !stream.lost && !stream.fault;
 
 // host: what c7000ui.js hands over ({S, ctx, C, boardId, session, busy, loader, fill, stubImage}); loader(session) makes
 // the update mode's protocol object (listen, write)
@@ -240,6 +255,14 @@ export function makeStockRoutes(host) {
 		noBackup(parts, version, vd);
 	}
 
+	// The page's loader holds the power of a radio with a power latch (board.toml hold_power), so after an installation
+	// that stopped the switch may do nothing: how to turn such a radio off, else null. A second SoC's radio is its first's
+	const offHint = () => {
+		const { via, board } = S().radio.flash;
+		const latch = C().boards[via || board]?.stub_board?.latch ?? NO_PIN;
+		return latch === NO_PIN ? null : h("p", { class: "small muted" }, t(offKey(S().radio)));
+	};
+
 	// update mode steps beside the radio's picture, the keys to hold marked on it (radiotop.js; app.js does the same)
 	// screen: what the radio's screen shows once there (radios.json flash.update_screen)
 	// keys false: no key marked (the radio is being written, nothing is held)
@@ -363,7 +386,7 @@ export function makeStockRoutes(host) {
 		show({ led: "off", screen: "any" },
 			notice(t("flash.iap.none.lead"), "info"),
 			h("ul", {}, h("li", {}, t("flash.iap.none.on")), h("li", {}, t("flash.iap.none.cable")), h("li", {}, t(own("flash.iap.none.stock")))),
-			h("p", { class: "small muted" }, t("flash.iap.none.rfoundry")), howToCheck());
+			h("p", { class: "small muted" }, t("flash.iap.none.rfoundry")), offHint(), howToCheck());
 		act(button(t("flash.iap.none.again"), onAgain, { primary: true }), onUpdateMode && button(t("flash.iap.none.update_mode"), onUpdateMode),
 			button(t("flash.iap.none.power_on"), onPowerOn, { quiet: true }));
 	}
@@ -465,7 +488,7 @@ export function makeStockRoutes(host) {
 		// the steps, and under them (beside the picture) what is going on: a status, a button
 		// one step is a paragraph, not a numbered list of one
 		const how = (p, ...under) => withPicture(h("div", {}, p.steps.length === 1 ? h("p", { class: "c7-big" }, p.steps[0])
-			: h("ol", { class: "steps c7-big" }, ...p.steps.map((x) => h("li", {}, x))), ...under), p.screen);
+			: h("ol", { class: "steps c7-big" }, ...p.steps.map((x) => h("li", {}, x))), p === parts[0] ? offHint() : null, ...under), p.screen);
 		// the spinner's line: waiting, or (while the pages are read, a few seconds) which receiver it is
 		const waitLine = (key = "flash.both.listening") => h("p", { class: "muted c7-big wait-line" }, spinner(), " ", t(key));
 		parts[0].print = c.mainPrint || null;
@@ -485,9 +508,9 @@ export function makeStockRoutes(host) {
 			S().forward(null);
 		};
 
-		// the cable, opened again when it was pulled out (a lost port: SerialStream.lost)
+		// the cable, opened again when it was pulled out or stopped taking data
 		const cable = async () => {
-			if (c.stream && !c.stream.lost) return c.stream;
+			if (usable(c.stream)) return c.stream;
 			return reopen();
 		};
 
@@ -517,6 +540,9 @@ export function makeStockRoutes(host) {
 				};
 				let until = Date.now() + LISTEN_MS;
 				let quietSince = Date.now();
+				// unread: update mode answered this many times in a row, but no read of its pages arrived whole (the cable);
+				// missed: then this many asks in a row without update mode
+				let unread = 0, missed = 0;
 				// nothing sent until the user selects Continue (or stops); the wait starts again after it
 				const pause = async (key) => {
 					await new Promise((resolve) => {
@@ -527,10 +553,11 @@ export function makeStockRoutes(host) {
 					say(null);
 					until = Date.now() + LISTEN_MS;
 					quietSince = Date.now();
+					unread = missed = 0;
 				};
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
-					if (Date.now() > until) throw new Error(t("flash.iap.no_update_mode"));
+					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
 					if (c.stream?.lost) {
 						// pulled out: the port is gone, and only the user's click may open it again
 						await new Promise((resolve) => {
@@ -543,6 +570,7 @@ export function makeStockRoutes(host) {
 							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
 							quietSince = Date.now();
+							unread = missed = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
 							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });
@@ -561,16 +589,21 @@ export function makeStockRoutes(host) {
 					}
 					if (um?.version) {
 						quietSince = Date.now();
+						missed = 0;
 						// update mode answered: a hint about the radio not answering, or running its normal firmware, is
 						// out of date
-						if (said) {
+						if (said && said !== "flash.both.unreadable") {
 							said = null;
 							fill(status, waitLine());
 						}
 						status.querySelector(".wait-line")?.replaceWith(waitLine("flash.both.checking"));
 						const who = await loader.whose(pages);
 						status.querySelector(".wait-line")?.replaceWith(waitLine());
-						if (!who) continue;
+						if (!who) {
+							if (++unread >= UNREAD_HINT) say("flash.both.unreadable");
+							continue;
+						}
+						unread = 0;
 						if (i === 0 && !telling(who)) throw new Error(t("flash.both.same"));
 						const mine = i === 0 ? (p.print ? who === p.print : known.includes(who) || confirmed) : who !== other.print;
 						if (mine) {
@@ -591,7 +624,14 @@ export function makeStockRoutes(host) {
 						// requests doesn't see the long key press
 						await pause(own(i === 0 ? "flash.both.not_a" : "flash.both.not_b"));
 						continue;
-					} else if (um?.stock) {
+					}
+					// update mode gone (one lost reply says nothing on a cable that drops bytes), or the normal firmware
+					// answering: what the page said of its pages is out of date
+					if (unread && (um?.stock || ++missed >= UNREAD_GONE)) {
+						unread = missed = 0;
+						if (said === "flash.both.unreadable") say(null);
+					}
+					if (um?.stock) {
 						quietSince = Date.now();
 						say("flash.iap.not_update_mode");
 					} else if (Date.now() - quietSince > QUIET_HINT_MS) {
@@ -618,16 +658,16 @@ export function makeStockRoutes(host) {
 				prog.set(0, 100);	// not the last step's bar; the heading says what is going on
 				// the bar takes the steps' place beside the picture: the radio stays where it was, so the page doesn't jump
 				fill(p.body, withPicture(prog.el, p.screen, false));
-				const t0 = Date.now();
-				erasing = setInterval(() => prog.set(90 * (1 - Math.exp(-(Date.now() - t0) / ERASE_TAU_MS)), 100), 250);
 				await loader.write(p.bytes, { name: `rfoundry_${p.board}.bin`,
 					onPhase: (ph) => {
-						if (ph !== "erase") clearInterval(erasing);
+						clearInterval(erasing);
+						if (ph === "erase") erasing = eraseBar(prog);
 						mark(p, "active", t(ph === "erase" ? "flash.iap.erasing" : "flash.iap.writing"));
 					},
 					onPage: (k, n) => { if (k > 0) ctx.flashMark(started, "first_byte"); prog.set(k, n, t("flash.iap.page", { done: k, total: n })); } });
 				ctx.flashMark(started, "last_byte");
 				ctx.flashFinished(started);
+				c.oneWritten = i === 0;	// until the second one is written too, Start Over asks and Back waits
 				await busy(false);
 				careful.hidden = true;
 				mark(p, "done", t("flash.both.done"));
@@ -637,7 +677,7 @@ export function makeStockRoutes(host) {
 				finish();
 			} catch (e) {
 				if (started) ctx.flashFinished(started, e);
-				await busy(false);
+				if (wrote) await busy(false);	// a wait that was left took nothing: the step in its place may be writing
 				careful.hidden = true;
 				if (left()) return;
 				const stopped = e.message === "stopped";
@@ -706,6 +746,7 @@ export function makeStockRoutes(host) {
 			gate ? gate(go) : null, ...notices,
 			h("p", {}, lead || t(restore ? "flash.iap.restore_lead" : "flash.iap.lead")),
 			withPicture(h("ol", { class: "steps c7-big" }, stepGo, ...steps.map((x) => h("li", {}, x)))),
+			offHint(),
 			simKeys(),
 			careful,
 			prog.el, status, h("details", { class: "small" }, h("summary", {}, t("flash.c7.log")), c.log.el));
@@ -729,7 +770,17 @@ export function makeStockRoutes(host) {
 				}
 				await sleep(500);
 			}
-			throw new Error(t("flash.iap.no_update_mode"));
+			throw Object.assign(new Error(t("flash.iap.no_update_mode")), { code: "no-update-mode" });
+		}
+
+		// What the wait for update mode heard since `from`, as the likely reason it ended without one; null for a port that
+		// doesn't count. Nothing at all, not even the line errors a radio's power switch makes: no contact
+		function noUpdateMode(from) {
+			const s = c.stream;
+			if (typeof s?.received !== "number" || typeof from.bytes !== "number") return null;
+			const bytes = s.received - from.bytes, errors = (s.lineErrors || 0) - from.errors, echo = !!c.loader?.echoing;
+			diag.note("update mode wait ended", { bytes, errors, echo });
+			return t(echo ? "flash.iap.echo" : bytes || errors ? "flash.iap.heard" : "flash.cable.rom_silent");
 		}
 
 		async function run() {
@@ -739,6 +790,21 @@ export function makeStockRoutes(host) {
 			prog.el.hidden = true;
 			const stop = new AbortController();
 			S().forward(button(t("flash.c7.connect.cancel"), () => stop.abort(), { quiet: true }));
+			// The session has no cable (a cable fault dropped it before this step) or one that can't be used any more: opened
+			// again here, on the user's click, or every try would fail on it
+			if (reopen && !usable(c.stream)) {
+				c.iapReady = false;
+				try {
+					await reopen();
+				} catch (e) {
+					if (S().c7 !== c || !box.isConnected) return;
+					careful.hidden = true;
+					fill(status, e?.name === "NotFoundError" ? null : errorNotice(ctx.errorText(e)));
+					go.disabled = false;
+					S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
+					return;
+				}
+			}
 			// The user left this step (Back, Start over) while the page listens: stop listening, or a radio switched on
 			// with its keys later, for anything else, would be erased by a step no longer on the page. Nothing is drawn
 			// then. A write that started runs to its end
@@ -746,29 +812,32 @@ export function makeStockRoutes(host) {
 			let writing = false, erasing = null;
 			const watch = setInterval(() => { if (!writing && left()) stop.abort(); }, 250);
 			const started = ctx.flashStarted(report);
+			const from = { bytes: c.stream?.received, errors: c.stream?.lineErrors || 0 };
+			let waited = false;
 			try {
 				// A loader that identified itself (bfloader.js ready) answers that once per power-on: the session keeps it
 				// for the next try. After a write started, a try needs the radio switched off and into update mode again
 				// (flash.iap.retry_how), which a new listen waits for
 				const loader = c.loader?.ready && c.loader.s === c.stream ? c.loader : (c.loader = makeLoader(c));
 				loader.onTune = tuningIn(status);
+				loader.onEcho = (on) => fill(status, on ? notice(t("flash.iap.echo"), "info") : null, h("p", { class: "muted c7-big" }, spinner(), " ", t("flash.iap.listening")));
+				waited = !c.iapReady && !loader.ready;
 				// a loader that answered the probe is waiting already: its banner was printed before the page asked
 				if (c.iapReady) c.iapReady = false;
 				else if (!loader.ready && silent) await probeUntil(loader, stop.signal);
 				else if (!loader.ready) await loader.listen(LISTEN_MS, { signal: stop.signal });
+				waited = false;
 				if (left()) throw new Error("stopped");
 				if (!allowed()) throw new Error(t("flash.variant.nothing_written"));
 				writing = true;
 				await busy(true);
 				fill(status, h("p", { class: "muted c7-big" }, t("flash.iap.erasing")));
 				prog.el.hidden = false;
-				// the erase reports nothing until it ends: the bar creeps toward 90 % meanwhile, so a working radio never sits at 0
-				const t0 = Date.now();
-				erasing = setInterval(() => prog.set(90 * (1 - Math.exp(-(Date.now() - t0) / ERASE_TAU_MS)), 100, t("flash.iap.erasing")), 250);
 				await loader.write(image, { signal: stop.signal, restore, name,
-					onPhase: (p) => {
-						if (p !== "erase") clearInterval(erasing);
-						fill(status, h("p", { class: "muted c7-big" }, t(p === "erase" ? "flash.iap.erasing" : "flash.iap.writing")));
+					onPhase: (p, { run = 1, runs = 1 } = {}) => {
+						clearInterval(erasing);
+						if (p === "erase") erasing = eraseBar(prog, t("flash.iap.erasing"));
+						fill(status, run > 1 ? notice(t("flash.iap.write_again", { n: run, total: runs }), "info") : null, h("p", { class: "muted c7-big" }, t(p === "erase" ? "flash.iap.erasing" : "flash.iap.writing")));
 					},
 					onPage: (i, n) => { if (i > 0) ctx.flashMark(started, "first_byte"); prog.set(i, n, t("flash.iap.page", { done: i, total: n })); } });
 				ctx.flashMark(started, "last_byte");
@@ -781,21 +850,24 @@ export function makeStockRoutes(host) {
 				if (!left()) onDone();
 			} catch (e) {
 				ctx.flashFinished(started, e);
-				await busy(false);
+				if (writing) await busy(false);	// a wait that was left took nothing: the step in its place may be writing
 				// a block the radio never took, the loader's retries spent: a second in a row on this cable is the cable,
 				// which loses the same data on every try (users repeated one such write 19 times). Counted per stream, so
-				// another cable starts again; block numbers wrap, so block 0 counts too
+				// another cable starts again; block numbers wrap, so block 0 counts too. A loader that wrote more than
+				// once by itself counts each of them (e.tries)
 				const lost = Number.isInteger(e?.block);
-				c.blockFails = lost ? (c.blockFailStream === c.stream ? c.blockFails || 0 : 0) + 1 : 0;
+				c.blockFails = lost ? (c.blockFailStream === c.stream ? c.blockFails || 0 : 0) + (e.tries ?? 1) : 0;
 				c.blockFailStream = c.stream;
 				if (left()) return;
 				const stopped = e.message === "stopped";
 				const cableLoses = c.blockFails >= 2 ? h("div", { class: "notice bad" }, h("p", {}, h("b", {}, t("flash.cable.fault_title"))),
 					h("p", {}, t("flash.cable.blocks_lost", { tries: c.blockFails })), h("p", {}, t("flash.cable.blocks_fix"))) : null;
 				if (cableLoses) diag.note("cable fault", { code: "blocks_lost", tries: c.blockFails, block: e.block });
+				// what the cable carried explains only a wait that ran out, not one ended for a reason it names
+				const why = waited && e?.code === "no-update-mode" ? noUpdateMode(from) : null;
 				// one notice and one line on what to do: the error notice carries the help links already
 				careful.hidden = true;
-				fill(status, (stopped ? notice(t("flash.iap.cancelled"), "info") : errorNotice(t("flash.iap.failed", { error: ctx.errorText(e) }))), cableLoses,
+				fill(status, (stopped ? notice(t("flash.iap.cancelled"), "info") : errorNotice(t("flash.iap.failed", { error: ctx.errorText(e) }))), cableLoses, why ? h("p", {}, why) : null,
 					// with the cable at fault, the retry steps come after the cable change the warning asks for
 					stopped ? null : h("p", {}, t("flash.iap.retry_safe"), cableLoses ? null : [" ", t("flash.iap.retry_how")]));
 				prog.el.hidden = true;

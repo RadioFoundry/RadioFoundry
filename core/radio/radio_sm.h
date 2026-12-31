@@ -14,6 +14,7 @@
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
+#include "radio/volume_pot.h"
 #include "radio/sigtone.h"	// SIG_STEPS
 #if CONFIG_APRS
 #include "aprs/aprs.h"
@@ -74,6 +75,7 @@
 
 // RSSI moves smaller than this don't bump the view serial (the snapshot still carries the latest value)
 #define RADIO_RSSI_DEADBAND_DB	2
+#define RADIO_OFF_BAND_DBM	(-130)	// the reading shown on a channel outside the board's bands: no signal
 
 // DMR is TDMA: a call puts RF on one 30 ms slot of each 60 ms frame, so an instantaneous reading lands in the empty
 // slot about half the time and shows the noise floor. While the DMR path is running the published RSSI is the peak of
@@ -126,6 +128,10 @@
 // Battery monitor: one reading a second, none while transmitting and for a while after (the load sags the voltage)
 #define RADIO_BATT_PERIOD_MS	1000
 #define RADIO_BATT_TX_QUIET_MS	3000
+// A volume knob the MCU only watches (it can't set the volume) isn't read while transmitting, nor for this long after.
+// Switching between transmit and receive can disturb the reading; a measured radio settled 64 ms after the end of a
+// transmission
+#define RADIO_KNOB_TX_QUIET_MS	200
 
 // FM transmit tones
 #define RADIO_BURST_HZ		1750
@@ -178,7 +184,7 @@ typedef enum {
 	RREQ_BEEP,		// arg: beep_t, arg2: delay in ms (0 = now)
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
-	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
+	RREQ_SETTINGS,		// radio_task.c: a pending value changed (arg: its bit, 0 the settings); never radio_sm_request
 	RREQ_POWER_OFF,		// switching off: deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
 	RREQ_DMR_TS,		// DMR: arg = timeslot 1 / 2 (temporary)
@@ -218,6 +224,9 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+#if RFOUNDRY_PACKET_MODEM
+	RREQ_VOICE_COPY,	// arg: 1 count the frames a modem with its own vocoder plays (ambeVoiceRxCount), 0 off
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -253,12 +262,15 @@ typedef struct {
 
 #if CONFIG_DMR
 #define RADIO_NAMES_MAX		(1 + CODEPLUG_LIST_LEN)	// talk target and the listen list's contacts
-#define RADIO_LOOKUPS		4	// IDs looked up in all contacts / the DMR ID database, most recent kept
+// IDs looked up in all contacts / the DMR ID database, most recent kept: at least the five one view shows (the target,
+// both ends of the call and of the last call), or each change of the view looks them all up again
+#define RADIO_LOOKUPS		5
 
 // A contact name the screens show for a talkgroup or an ID
 typedef struct {
 	uint32_t id;
 	bool group;
+	bool iddb;		// the name is the DMR ID database's text cut short (radio_caller_t has it whole), not a contact's
 	char name[CODEPLUG_NAME_LEN + 1];
 } radio_name_t;
 #endif
@@ -318,6 +330,19 @@ typedef struct {
 } radio_detour_home_t;
 #endif
 
+// PTT leaving a call for another target (radio_sm_t.t3_leave_ptt; dmr-trunking.md 7.3): the call's disconnect goes
+// (LEAVING), then back on the TSCC (BACK) the target is asked for, after registering for it if needed (REG). LEFT:
+// nothing more is asked (asked, released, refused); the call left may take the radio back until the engine is idle.
+// LEAVING_ONLY: Back while LEAVING, so LEFT once the disconnect is out
+typedef enum {
+	T3L_NONE,
+	T3L_LEAVING,
+	T3L_BACK,
+	T3L_REG,
+	T3L_LEFT,
+	T3L_LEAVING_ONLY,
+} radio_t3_leave_t;
+
 typedef struct {
 	radio_view_t view;
 	uint32_t serial;		// bumped on every visible change
@@ -334,7 +359,7 @@ typedef struct {
 #endif
 	bool have_channels;		// some zone holds a readable channel
 
-	uint8_t base_squelch;		// squelch without the temporary change
+	uint8_t base_squelch;		// the radio's default squelch, for the VFO and channels without their own
 	bool temp_power;
 	bool temp_squelch;
 	bool squelch_save;		// a squelch set in the VFO: the radio's default, written by persist()
@@ -353,6 +378,9 @@ typedef struct {
 	int8_t vol_override;		// the debug link's step over the knob, -1 = none
 	int16_t volume_sent;		// last level given to board.radio->volume, -1 = none yet
 	int16_t knob_seen;		// the knob's position last put in view.volume_knob, -1 = none yet
+#if RFOUNDRY_KNOB_FILTER
+	volume_knob_t knob[1 + RFOUNDRY_VOLUME_B];	// filters its readings; [1] a second knob's
+#endif
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
@@ -422,6 +450,9 @@ typedef struct {
 
 	radio_settings_t set;		// the settings in effect
 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
+#if CONFIG_AIR
+	uint32_t air_retry_ms;		// the engine's start was refused: when air_retry tries again (0: none)
+#endif
 	bool tot_warned;		// the time-out warning sounded for this transmission
 #if CONFIG_SCAN
 	scan_t scan;
@@ -483,6 +514,7 @@ typedef struct {
 #if CONFIG_SIG_TONES
 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
 	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
+	bool fm_pre_burst;		// the hold is a PTT key-up's: the channel's tone burst follows it (not VOX's)
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
@@ -549,6 +581,7 @@ typedef struct {
 	uint8_t name_count;
 	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
 	uint8_t lookup_next;
+	radio_caller_t caller;
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
 	bool manual;
 	uint32_t manual_id;
@@ -612,11 +645,19 @@ typedef struct {
 	bool t3_als_keyed;		// keyed by an Ambient Listening call (6.6.2.6), not by the user
 	uint32_t t3_als_quiet_ms;	// unkeyed at T_ALS: the call ends once the terminator is out
 	uint8_t t3_stun_kept;		// settings t3_stun as last written for the system in use (0: not stunned)
+	uint8_t t3_fails;		// calls that failed after PTT was released (a dialed or ringing call): radio_t3_brief_t
 	uint32_t t3_sd_seen;		// the engine's short data count already given to the inbox
 	bool t3_polling;		// a poll from the menus is out (RREQ_T3_POLL): its outcome is counted
-	bool t3_talking;		// PTT went to the stack for a trunked call
+	uint8_t t3_leave_ptt;		// PTT leaving a call for another target (radio_t3_leave_t)
+	uint8_t t3_leave_ret;		// the engine's return count when PTT left the call
+	uint32_t t3_leave_to;		// the target chosen at that press: its ID, T3_LEAVE_GROUP for a talkgroup
+	uint32_t t3_ask_kept;		// the kept target when the radio last asked for a call (t3_kept), 0 none
+	uint32_t t3_reply;		// the reply target after a call followed: its ID, T3_LEAVE_GROUP for a talkgroup; 0 none
+	uint32_t t3_reply_until;	// the reply window's end, 0 while that call lasts
+	uint32_t t3_skip_dst, t3_skip_src;	// a call not to be answered (the window ended in it, or PTT left it); 0 none
 	uint32_t t3_ticks;		// the stack's tick count handed to the engine
 	uint32_t t3_slc_n;		// the stack's short LC count handed to the engine
+	uint32_t t3_pick;		// the picked talkgroup t3s.cfg.tg holds first (t3_pick_tg), 0 none
 	bool t3_rx_off;			// the receiver is off: the engine sleeps (power save)
 	uint32_t t3_rx_off_at;
 	uint32_t t3_tx_end_ms;	// when our last transmission on the system ended, 0 = a burst was heard since
@@ -629,6 +670,7 @@ typedef struct {
 	bool t3_send_udt;
 	bool t3_sending;		// a burst list is with the stack: a retune would drop it, so it waits
 	bool t3_tune_held;		// a retune waiting for it: t3_tune_chan, t3_tune_slot, since t3_tune_ms
+	bool t3_term;			// an over the call timer ended: its terminator still on air, so nothing else goes
 	uint8_t t3_tune_slot;
 	t3_chan_t t3_tune_chan;
 	uint32_t t3_tune_ms;
@@ -696,7 +738,7 @@ typedef struct {
 #if CONFIG_DMR_TRUNK
 // The whole trunking view; view.t3 is its brief, made by radio_sm_t3_brief before the view is published
 extern radio_t3_view_t radio_t3v;
-void radio_sm_t3_brief(radio_sm_t *sm);
+bool radio_sm_t3_brief(radio_sm_t *sm);	// true: the brief changed
 #endif
 #if CONFIG_DMR_ROAMING
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief

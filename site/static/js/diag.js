@@ -17,6 +17,8 @@ const started = Date.now();
 let info = { tool: "", version: "" };
 let contextFn = () => ({});
 let sink = null;
+let crash = [];			// the radio's last crash record, for a report the user sends (setCrash)
+let crashFrom = null;		// the radio it came from
 
 // tool: "editor" or "flasher"; version: the site's build; context: () => what the tool knows now (radio, task)
 export function configure({ tool, version, context } = {}) {
@@ -141,6 +143,16 @@ export function context() {
 	}
 }
 
+// The last radio's crash record (flasher/crash.js). Not a step of the log, so no automatic report carries it. A radio
+// that has none keeps the one read before from the same radio (who: its board and chip ID): the page restarted it since.
+// who null: a radio not told apart, which keeps no record but its own
+export function setCrash(lines, who = null) {
+	if (who === null || who !== crashFrom) crash = [];
+	crashFrom = who;
+	if (lines?.length) crash = lines.slice();
+}
+export const crashRecord = () => crash.slice();
+
 // The whole report: what the user wrote, the browser, the tool's state, the errors and the log
 export function report(description = "") {
 	return {
@@ -153,6 +165,7 @@ export function report(description = "") {
 		environment: environment(),
 		context: context(),
 		errors: errors.slice(),
+		...(crash.length ? { crash: crash.slice() } : {}),
 		log: events.slice(),
 	};
 }
@@ -178,6 +191,8 @@ export function reset() {
 	events.length = 0;
 	errors.length = 0;
 	current = null;
+	crash = [];
+	crashFrom = null;
 	contextFn = () => ({});
 	sink = null;
 	info = { tool: "", version: "" };

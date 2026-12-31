@@ -189,7 +189,12 @@ static bool fakeInRxGroup(uint32_t tg, void *ctx) { return tg == 91; }
 static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 32) events[e->kind]++; }
 
 static int packetsHeard;
-static void fakePacket(const dmrDataPacket_t *p, void *ctx) { packetsHeard++; }
+static dmrDataPacket_t lastPacketHeard;
+static void fakePacket(const dmrDataPacket_t *p, void *ctx)
+{
+	packetsHeard++;
+	lastPacketHeard = *p;
+}
 
 static int positionsHeard;
 static uint32_t positionSrc;
@@ -290,6 +295,66 @@ static void reset(void)
 	runMainTask(6000);// anything left over goes, or ages out
 	sentCount = 0;
 	memset(events, 0, sizeof(events));
+}
+
+static void testDataAllCall(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	dmrDataStats_t before, after;
+
+	reset();
+	decodeTx = false;
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, true, DMR_ID_ALL_CALL, RADIO_A, data,
+								   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	dmrDataServiceGetStats(&before);
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs + 1);
+
+	n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, DMR_ID_ALL_CALL, RADIO_A, data,
+						   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	before = after;
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs);
+	decodeTx = true;
+}
+
+static const dmrDataPacket_t *txPacket(void);
+
+static void testRawShortTx(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t oldBursts[DMR_DATA_MAX_BURSTS];
+
+	reset();
+	decodeTx = false;
+	CHECK(dmrDataServiceSendShortData(false, RADIO_A, OUR_ID, data, sizeof(data), 2) == 1);
+	runMainTask(10);
+	CHECK(lastTxCount == 4);
+	const dmrDataPacket_t *packet = txPacket();
+	CHECK((packet != NULL) && (packet->dpf == DMR_DPF_RAW_SHORT) && (packet->sap == DMR_SAP_SHORT_DATA) &&
+			(packet->blocksToFollow == 1) && (packet->padBits == 40));
+
+	int heard = packetsHeard;
+	rxBursts(lastTx, lastTxCount);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_RAW_SHORT) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
+
+	// Older RadioFoundry sends raw SAP 10 data under U_HEAD; keep accepting it through the same packet hook.
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, OUR_ID, RADIO_A, data, sizeof(data),
+							   DMR_TYPE_RATE_1_2, 0, oldBursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	heard = packetsHeard;
+	rxBursts(oldBursts, n);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_UNCONFIRMED) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
+	decodeTx = true;
 }
 
 #define ARS_SERVER	9998100
@@ -1824,7 +1889,23 @@ static void testConfirmedRx(void)
 	runMainTask(200);
 	CHECK(lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_NACK_CRC(0));
 
+	// Too long for us (45 blocks at rate 3/4): one receive error after the stall, no answer
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_B, pdu, sizeof(pdu), DMR_TYPE_RATE_3_4, 1, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+	b[0].payload[8] = (b[0].payload[8] & 0x80) | 45;
+	for (unsigned crc = 0; crc <= 0xFFFF; crc++)
+	{
+		b[0].payload[10] = crc >> 8;
+		b[0].payload[11] = crc & 0xFF;
+		if (dmr_crc16_ok(b[0].payload, DMR_CRC_MASK_DATA_HDR)) break;
+	}
 	dmrDataServiceGetStats(&st);
+	uint32_t errors = st.rxCrcErrors;
+	lastTxCount = 0;
+	rxBursts(b, n);
+	runMainTask(CNF_RX_STALL_MS + 200);
+	dmrDataServiceGetStats(&st);
+	CHECK(lastTxCount == 0 && st.rxCrcErrors == errors + 1);
+
 	CHECK(st.rxSacksSent - st0.rxSacksSent == 4 && st.rxNacksSent - st0.rxNacksSent == 1 &&
 	      st.rxConfirmedDuplicates - st0.rxConfirmedDuplicates == 1);
 	decodeTx = true;
@@ -1902,7 +1983,8 @@ static void testIpText(void)
 	// icons (core/ui/font.h), so a sender's U+0082 would have drawn an arrow. Latin-1 letters stay
 	static const uint8_t c1[] = { 0x00, 'a', 0x00, 0x82, 0x00, 0x85, 0x00, 0x7F, 0x00, 0x9F, 0x00, 0x0A, 0x00, 0xE9, 0x00, 0xA0 };
 	CHECK(dmrDataDecodeIPText(c1, sizeof(c1), text, sizeof(text)) && (strcmp(text, "a\xE9\xA0") == 0));
-	// The same in ISO 8859-1 defined short data, where the bytes are the characters
+	// Defined short data from our sender: the arrow glyph goes as U+2192 (so UTF-16BE) and a C1 byte as '?', and
+	// the decoder shows what Latin-1 lacks as '?' (dmrDataTest testTextEncodings has the sender's side)
 	count = dmrDataBuildEtsiText(false, OUR_ID, RADIO_A, "x\x82y\x9Fz\xF1", false, 0, bursts, DMR_DATA_MAX_BURSTS);
 	r = DMR_DATA_RX_NONE;
 	dmrDataRxReset();
@@ -1911,12 +1993,12 @@ static void testIpText(void)
 		r = dmrDataRxBurst(&bursts[i]);
 	}
 	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
-	CHECK(dmrDataDecodeEtsiText(&dmrDataRxPacket, text, sizeof(text)) && (strcmp(text, "xyz\xF1") == 0));
+	CHECK(dmrDataDecodeEtsiText(&dmrDataRxPacket, text, sizeof(text)) && (strcmp(text, "x?y?z\xF1") == 0));
 	dmrDataRxReset();
 
 #if CONFIG_DMR_TMS
-	// The same in a Motorola-format TMS message (UTF-16), decoded by dmrDataDecodeTMS: the controls drop, the
-	// Latin-1 letters stay. The string literals are kept separate so a \xNN escape never swallows the next letter.
+	// The same in a Motorola-format TMS message (UTF-16), decoded by dmrDataDecodeTMS: DEL drops, the glyphs and the
+	// C1 byte read '?', the Latin-1 letters stay. The string literals are kept separate so a \xNN escape never swallows the next letter.
 	// TMS-only: dmrDataBuildTMS/dmrDataDecodeTMS are compiled out of a CONFIG_DMR_TMS=0 firmware (dmrDataServiceTestNoTms).
 	dmrDataTMS_t tms;
 	count = dmrDataBuildTMS(false, OUR_ID, RADIO_A, "a" "\x82" "\x85" "\x7F" "\x9F" "\xE9" "z", 1, false,
@@ -1929,7 +2011,7 @@ static void testIpText(void)
 	}
 	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
 	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && dmrDataDecodeTMS(udp.payload, udp.length, &tms) &&
-		  (strcmp(tms.text, "a\xE9z") == 0));
+		  (strcmp(tms.text, "a???" "\xE9" "z") == 0));
 	dmrDataRxReset();
 #endif	// CONFIG_DMR_TMS
 
@@ -2518,6 +2600,24 @@ static int chainRead(uint8_t *first, bool *group, uint32_t *dst, bool *cbfOk)
 	return packets;
 }
 
+#if CONFIG_DMR_PRIVACY
+// A 16-bit XOR keystream over the user data, as a static key scheme gives (core/dmr/dmrPrivacy.c has the real ones)
+static bool serviceCrypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
+{
+	uint16_t k = *(const uint16_t *)ctx;
+
+	if (alg != DMR_DATA_ALG_BASIC)
+	{
+		return false;
+	}
+	for (int i = 0; i < length; i++)
+	{
+		data[i] ^= (i & 1) ? (k & 0xFF) : (k >> 8);
+	}
+	return true;
+}
+#endif
+
 static uint32_t expChains, expChained;
 static int chainSend(bool group, uint32_t dst, const dmrDataChainPacket_t *p, int n)
 {
@@ -2623,6 +2723,52 @@ static void testChain(void)
 
 	dmrDataServiceGetStats(&st);
 	CHECK(st.ipChains - st0.ipChains == expChains && st.ipChained - st0.ipChained == expChained);
+
+	// What the compressed headers saved counts each packet of a chain by its own header: the first's ports go in
+	// extended headers (19 octets saved), the second's are TMS, sent as IDs (23). The packets after the first are
+	// encoded where the first was, so its count is taken before
+	ipSettings(DMR_UDPC_ALL, DMR_IPC_RULES, 0, 0, 0);
+	chainMake(2, 20, DMR_IPS_UNCONFIRMED);
+	chainL4[1][0] = chainL4[1][2] = DMR_UDP_PORT_TMS >> 8;
+	chainL4[1][1] = chainL4[1][3] = DMR_UDP_PORT_TMS & 0xFF;
+	dmrDataResetIpTxStats();
+	CHECK(chainSend(false, RADIO_A, chainPk, 2) == 2);
+	runMainTask(SEND_MS);
+	int compressed = 0, saved = 0;
+	dmrDataRxReset();
+	for (int i = 0; i < lastTxCount; i++)
+	{
+		dmrDataUDP_t u;
+
+		if ((dmrDataRxBurst(&lastTx[i]) == DMR_DATA_RX_PACKET) && (dmrDataRxPacket.sap == DMR_SAP_UDPIP_COMPRESSION) &&
+			dmrDataGetUDP(&dmrDataRxPacket, &u))
+		{
+			compressed++;
+			saved += 28 + u.length - dmrDataRxPacket.length;
+		}
+	}
+	dmrDataIpTxStats_t ipSt;
+	dmrDataGetIpTxStats(&ipSt);
+	CHECK(compressed == 2 && saved == 19 + 23 && ipSt.sap3 == 2 && ipSt.octetsSaved == (uint32_t)saved);
+#if CONFIG_DMR_PRIVACY
+	// Encrypted, each packet is counted before it is encrypted where it was built. Both have extended port headers here,
+	// whose zero port IDs the key changes: counted after, they would seem to save more
+	static const uint16_t key = 0x2503;
+	const dmrDataPrivacy_t encrypt = { DMR_DATA_PRIVACY_ENCRYPT, DMR_DATA_ALG_BASIC, serviceCrypt, &key };
+	dmrDataStats_t pst0, pst;
+	dmrDataServiceGetStats(&pst0);
+	ch.privacy = encrypt;
+	chainMake(2, 20, DMR_IPS_UNCONFIRMED);
+	dmrDataResetIpTxStats();
+	CHECK(chainSend(false, RADIO_A, chainPk, 2) == 2);
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&pst);
+	dmrDataGetIpTxStats(&ipSt);
+	CHECK(pst.txPrivacy - pst0.txPrivacy >= 1 && ipSt.sap3 == 2 && ipSt.octetsSaved == 19 + 19);
+	ch.privacy = (dmrDataPrivacy_t){ DMR_DATA_PRIVACY_CLEAR, 0, NULL, NULL };
+	dmrDataSetPrivacy(NULL);// the service sets the channel's at its next run; the tests after it decode before that
+#endif
+
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 	decodeTx = true;
 }
@@ -2769,23 +2915,46 @@ static void testNoRate34(void)
 	CHECK(dmrDataServiceIpConfirmedRate() == DMR_TYPE_RATE_3_4);
 }
 
-#if CONFIG_DMR_TMS && CONFIG_DMR_PRIVACY
-// A 16-bit XOR keystream over the user data, as a static key scheme gives (core/dmr/dmrPrivacy.c has the real ones)
-static bool serviceCrypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
-{
-	uint16_t k = *(const uint16_t *)ctx;
+static int udtSends;
 
-	if (alg != DMR_DATA_ALG_BASIC)
-	{
-		return false;
-	}
-	for (int i = 0; i < length; i++)
-	{
-		data[i] ^= (i & 1) ? (k & 0xFF) : (k >> 8);
-	}
-	return true;
+static bool fakeSmsUdt(uint32_t dst, bool group, const char *text, uint32_t nowMs, void *ctx)
+{
+	(void)dst; (void)group; (void)text; (void)nowMs; (void)ctx;
+	udtSends++;
+	return false;		// refused: the message ends there
 }
 
+// On a trunked channel a text of up to 23 characters goes as short data (docs/spec/dmr-trunking.md 7.6), whatever its
+// bytes: a CJK character is three. A longer one goes as IP text
+static void testUdtLength(void)
+{
+	static const char *const chr[] = { "a", "\xE9", "\xE4\xBD\xA0" };	// Latin-1; UTF-8 in a CJK build only
+	dmrDataEnv_t e = fakeEnv;
+	e.txSmsUdt = fakeSmsUdt;
+	reset();
+	dmrDataServiceInit(&e);
+	ch.trunked = true;
+	runMainTask(100);
+	for (unsigned c = 0; c < (CONFIG_LANG_ZH ? 3u : 2u); c++)
+	{
+		for (int len = 22; len <= 24; len++)
+		{
+			char text[24 * 3 + 1] = "";
+			for (int i = 0; i < len; i++)
+			{
+				strcat(text, chr[c]);
+			}
+			udtSends = 0;
+			CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, text, false, DMR_SMS_FORMAT_T3_UDT));
+			runMainTask(6000);
+			CHECK(udtSends == (len <= 23 ? 1 : 0));
+		}
+	}
+	ch.trunked = false;
+	dmrDataServiceInit(&fakeEnv);
+}
+
+#if CONFIG_DMR_TMS && CONFIG_DMR_PRIVACY
 // The channel's privacy reaches every data list (docs/spec/dmr-data.md 13)
 static void testPrivacy(void)
 {
@@ -2876,7 +3045,10 @@ static void testPrivacy(void)
 int main(void)
 {
 	testNoRate34();
+	testUdtLength();
 	dmrDataServiceInit(&fakeEnv);
+	testDataAllCall();
+	testRawShortTx();
 
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);// TMS texts and ACKs unconfirmed: testTmsConfirmed has them confirmed

@@ -22,20 +22,21 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #if CONFIG_DMR
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
-// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare. With YSF the check finds a
-// deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
-// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1788 bytes at worst with VW. This board plays
-// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 534 words, 12 bytes to
-// spare
+// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, and the framer may search
+// its buffer once more inside that: 1712 bytes at worst (make stack-check). With the margin and AT32F43x's FPU port
+// overhead (the larger of the two this file builds on), 514 words, 8 bytes to spare. With YSF the check finds a deeper
+// chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM path
+// (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1988 bytes at worst. This board plays the frames
+// on the baseband instead (voice_play_modem), but the check can't rule the sink out: 568 words
 #if CONFIG_YSF
-#define MODEM_TASK_STACK	534
+#define MODEM_TASK_STACK	568
 #elif CONFIG_AIR
-#define MODEM_TASK_STACK	478
+#define MODEM_TASK_STACK	514
 #else
 #define MODEM_TASK_STACK	352
 #endif
@@ -143,13 +144,9 @@ __attribute__((hot)) static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *
 	return n;
 }
 
-// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
-// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
-static void hpi_reset(void *ctx)
+// Supply off and every line low: before a power-up, and for the standby (power_d578uv.c)
+void d578uv_modem_off(void)
 {
-	(void)ctx;
-	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
-	// (the GPIO reset state floats the supply enable and may leave it on)
 	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_HPI_CS, false, false);
 	mcu_pin_out(PIN_HPI_WR, false, false);
@@ -160,8 +157,19 @@ static void hpi_reset(void *ctx)
 	mcu_pin_out(PIN_SCT_PIO1, false, false);
 	mcu_pin_out(PIN_SCT_PC7, false, false);
 	mcu_pin_out(PIN_SCT_PC6, false, false);
+	mcu_pin_in(PIN_HPI_HOBI, MCU_PULL_DOWN);
 	data_dir(true);
 	mcu_port_put(HPI_DATA_PORT, 0, (uint16_t)(0xFFu << HPI_DATA_SHIFT));
+}
+
+// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
+// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
+static void hpi_reset(void *ctx)
+{
+	(void)ctx;
+	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
+	// (the GPIO reset state floats the supply enable and may leave it on)
+	d578uv_modem_off();
 	hal_delay_ms(SUPPLY_OFF_MS);
 	data_dir(false);
 	mcu_pin_out(PIN_SCT_ENABLE, true, false);
@@ -382,18 +390,15 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // up. A byte 3 of 0x44 reports identical LC headers and terminators once, and whether the chip forgets them between
 // calls is not known: a second call with the same LC could go unreported. The stack takes repeats as from a burst
 // modem. Bit 6 of bytes 1 and 3 and byte 4 are reserved in the Packet Interface document.
-// CARRIER_READY 2 (CR_READY below) 14 ms after each transmission. With the burst line's edges the transmission ends
-// about 2 ms after the last burst's fall and the receiver is set up about 8 ms after it, so CARRIER_READY goes out
-// about 16 ms after the fall. A one-burst reply 62.5 ms after our last burst then decodes; one 32.5 ms after it does
-// not
+// CARRIER_READY 2 (CR_READY below) goes out 40 ms after each transmission (rx_settle_ms). Chip 0's audio output, the
+// baseband's receive input, stays on in transmit (qa4818_tx_on), so its DC level has settled by then
 #define CR_READY	2
 
 #if CONFIG_IMBE
 // The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
 // modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
 // task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
-// (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words, from the RTOS heap at boot
-// (freertos_board.h)
+// (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words
 #define VOCODER_TASK_STACK	380
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
@@ -426,7 +431,7 @@ static const sct_dmr_port_t port = {
 	.call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },
 	.report_field = 0xFF,
 	.rx_ready = CR_READY,
-	.rx_settle_ms = 14,
+	.rx_settle_ms = 40,
 	.burst_edges = d578uv_burst_edges,
 	.start_fields = start_fields,
 	.start_count = sizeof(start_fields) / sizeof(start_fields[0]),
@@ -441,6 +446,8 @@ static const sct_dmr_port_t port = {
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
+	.tx_aux = sct3258_tx_aux,
+	.tx_aux_ok = sct3258_tx_aux_ok,
 	.pcm_ctl = SCT3258_PCM_CTL,
 #if CONFIG_AIR
 	.spk_pull = d578uv_air_spk_pull,
@@ -518,10 +525,9 @@ void d578uv_modem_init(void)
 {
 	cal_values();
 	sct_board_init(&sct);
-	xTaskCreate(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
+	RTOS_TASK(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
 #if CONFIG_IMBE
-	xTaskCreate(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
-	configASSERT(vocoder != NULL);	// the heap is sized for every task (freertos_board.h)
+	RTOS_TASK(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
 #endif
 }
 

@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "gd32f30x.h"
 #include "../cortexm/msp_stack.h"
+#include "board.h"
 #include "../cortexm/app_need.h"
 
 extern uint32_t _sidata[], _sdata[], _edata[], _sbss[], _ebss[], _estack[], _boot_sp[], __mem_need[];
@@ -17,6 +18,9 @@ void gd32_entry(void);
 void Default_Handler(void);
 void Default_Handler(void)
 {
+	// An interrupt nobody handles: the transmitter off now, not when the watchdog resets the radio up to 5 s later
+	__disable_irq();
+	board_rf_safe();
 	for (;;) {
 	}
 }

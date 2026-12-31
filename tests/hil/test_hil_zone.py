@@ -303,3 +303,14 @@ def test_nxdn_edit_keeps_the_users_unit_id():
         unit = hil_zone.area_entries(edited[lo:hi])[KEY_UNIT]
         assert unit == (user or hil_zone.HARNESS_RADIO_WIDE[KEY_UNIT])
         assert hil_zone.undo(edited, before, edited) == before
+
+
+def test_tone_burst_channel():
+    img = user_codeplug()
+    _, pos = hil_zone.plan(img, wanted(["fm", "fm_burst"]))
+    _, plain = cps_client.channel_addr(1024)
+    _, burst = cps_client.channel_addr(1023)
+    assert pos == {"fm": 0, "fm_burst": 1}
+    assert img[burst + hil_zone.CH_SFR_B] not in (0xFF,) and img[burst + hil_zone.CH_SFR_B] & hil_zone.SFRB_TONE_BURST
+    assert img[plain + hil_zone.CH_SFR_B] == 0xFF or not img[plain + hil_zone.CH_SFR_B] & hil_zone.SFRB_TONE_BURST
+    assert not img[burst + 0x33] & hil_zone.FLAG_RX_ONLY

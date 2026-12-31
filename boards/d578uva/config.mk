@@ -15,7 +15,7 @@ CONFIG_SFR ?= n
 # modem makes them (boards/d578uv/rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the
 # RF chip's line input (boards/d578uv/tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone:
 # the baseband carries the P25 voice codec's as PCM (BOARD_MODEM_PCM, modem-sct.md 7.3). They take about 7.2 KB of RAM
-# here with the codec (the sample ring is APRS receive's) and 1 KB more of RTOS heap (freertos_board.h)
+# here with the codec (the sample ring is APRS receive's) and the vocoder task's stack
 BOARD_NO_PCM := y
 BOARD_MODEM_PCM := y
 # RAM decides what runs on the USB network adapter beside DMR, APRS receive, P25 and NXDN. The IP gateway (about
@@ -47,7 +47,7 @@ BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # Left out of tools/ci.sh's maximal configuration: what doesn't fit the RAM with DMR on (above), SNMP, P25 trunking (and Phase 2),
 # TCP and the services on it, and the zone and channel control over UDP (about 100 bytes, built by default: the maximal
 # set's languages and fonts take that RAM); satellite tracking and signaling tones (off by default, above); voice capture (off by default, a
-# bench tool; about 330 bytes); mDNS (about 430 bytes, which the maximal set's P25 and NXDN take); and PPP, which
+# bench tool; it captures nothing here, where the modem has the voice); mDNS (about 430 bytes, which the maximal set's P25 and NXDN take); and PPP, which
 # stands in for the USB network adapter on radios without one; the Bluetooth host link (off by default; about 2.9 KB)
 MAXIMAL_SKIP := NET_PPP NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS SATELLITE_TLE \
 	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK
