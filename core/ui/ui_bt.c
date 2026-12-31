@@ -301,11 +301,26 @@ const ui_scr_def_t ui_bt_screen = {
 
 // ======================= Pair a device: what the search found =======================
 
-static uint16_t found_count(void) { return list_count(bt_found); }
+static uint16_t found_n(void) { return list_count(bt_found); }
+
+static bool searching(void)
+{
+	hal_bt_status_t st;
+	bt_status(&st);
+	return st.scanning;
+}
+
+// The devices found, then once the search has ended a row that searches again: the list's OK never reaches an
+// empty list's select
+static uint16_t found_count(void) { return (uint16_t)(found_n() + (searching() ? 0u : 1u)); }
 
 static void found_item(uint16_t i, ui_item_t *it)
 {
 	hal_bt_peer_t p;
+	if (i >= found_n()) {
+		str_copy(it->label, sizeof it->label, TR(BT_ROW_SEARCH_AGAIN, "Search again"));
+		return;
+	}
 	if (bt_found(&p, (uint8_t)i, 1) == 0)
 		return;
 	peer_label(&p, it->label, sizeof it->label);
@@ -315,18 +330,16 @@ static void found_item(uint16_t i, ui_item_t *it)
 
 static const char *found_body(void)
 {
-	hal_bt_status_t st;
-	bt_status(&st);
-	if (st.scanning)
+	if (searching())
 		return TR(BT_BODY_SEARCHING, "Searching. Put the device in pairing mode.");
-	return found_count() == 0 ? TR(BT_BODY_NONE_FOUND, "No devices found. OK searches again.") : NULL;
+	return found_n() == 0 ? TR(BT_BODY_NONE_FOUND, "No devices found.") : NULL;
 }
 
 static void found_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	hal_bt_peer_t p;
-	if (found_count() == 0) {
+	if (i >= found_n()) {
 		if (!bt_scan(false))
 			ui_toast(TR(TOAST_BUSY_TRY_AGAIN, "Busy: try again"));
 		return;
@@ -548,11 +561,44 @@ const ui_scr_def_t ui_bt_device_screen = {
 // ======================= A device the user didn't pair links =======================
 
 // Pushed by ui_bt_tick while core/bt waits for the answer
-static uint16_t ask_count(void) { return 2; }
+// A device that can carry the Computer link is offered it here, so one answer does it all. It comes second: the cursor
+// starts on Pair, so a habitual OK never gives a stranger the host link
+static uint8_t ask_addr[6];	// the device the screen asks about: its rows are that one's
+
+// Whether the question is still about the device the screen opened for
+static bool ask_same(void)
+{
+	hal_bt_peer_t p;
+	return bt_pair_request(&p) && memcmp(p.addr, ask_addr, sizeof ask_addr) == 0;
+}
+
+static bool ask_host(void)
+{
+#if CONFIG_BT_HOSTLINK
+	hal_bt_peer_t p;
+	return bt_pair_request(&p) && (bt_kind_can(p.kind) & HAL_BT_USE_HOST) != 0u && !bt_lacks(HAL_BT_CAP_DATA);
+#else
+	return false;
+#endif
+}
+
+static bool ask_rows_host;	// the rows as the screen opened: an index keeps its meaning while the question shows
+
+static uint16_t ask_count(void) { return ask_rows_host ? 3 : 2; }
+
+static uint8_t ask_how(uint16_t i)
+{
+	return i + 1u >= ask_count() ? BT_PAIR_NO : i == 1u ? BT_PAIR_HOST : BT_PAIR_KIND;
+}
 
 static void ask_item(uint16_t i, ui_item_t *it)
 {
-	str_copy(it->label, sizeof it->label, i == 0 ? TR(BT_ROW_ALLOW_PAIR, "Pair") : TR(BT_ROW_REFUSE_PAIR, "Don't pair"));
+	const uint8_t how = ask_how(i);
+	str_copy(it->label, sizeof it->label, how == BT_PAIR_NO ? TR(BT_ROW_REFUSE_PAIR, "Don't pair") :
+#if CONFIG_BT_HOSTLINK
+		 how == BT_PAIR_HOST ? TR(BT_ROW_COMPUTER_LINK, "Computer link") :
+#endif
+		 TR(BT_ROW_ALLOW_PAIR, "Pair"));
 }
 
 static const char *ask_body(void)
@@ -578,17 +624,22 @@ static const char *ask_body(void)
 static void ask_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	bool ok = bt_pair_answer(i == 0);
+	if (!ask_same()) {
+		ui_pop();	// another device's question now: the next tick asks it
+		return;
+	}
+	const uint8_t how = ask_how(i);
+	bool ok = bt_pair_answer(ask_addr, how);
 	ui_pop();
-	if (i == 0)
+	if (how != BT_PAIR_NO)
 		ui_toast(ok ? TR(BT_TOAST_PAIRED, "Paired") : TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 }
 
 // Back is no (the list then closes the screen); Home leaves the question for the next tick to bring back
 static bool ask_key(const input_event_t *ev)
 {
-	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
-		(void)bt_pair_answer(false);
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && ask_same())
+		(void)bt_pair_answer(ask_addr, BT_PAIR_NO);	// another device's question now: only the screen closes
 	return false;
 }
 
@@ -603,11 +654,14 @@ bool ui_bt_tick(void)
 {
 	bool asking = bt_pair_request(NULL);
 	uint8_t scr = ui_frame()->scr;
-	if (scr == SCR_BT_ASK && !asking) {
+	if (scr == SCR_BT_ASK && !ask_same()) {
 		ui_pop();
 		return true;
 	}
-	if (asking && scr != SCR_BT_ASK && scr != SCR_EMERGENCY && scr != SCR_INCOMING_CALL) {
+	hal_bt_peer_t p;
+	if (asking && scr != SCR_BT_ASK && scr != SCR_EMERGENCY && scr != SCR_INCOMING_CALL && bt_pair_request(&p)) {
+		memcpy(ask_addr, p.addr, sizeof ask_addr);
+		ask_rows_host = ask_host();
 		ui_push(SCR_BT_ASK, 0);
 		return true;
 	}

@@ -390,10 +390,8 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // up. A byte 3 of 0x44 reports identical LC headers and terminators once, and whether the chip forgets them between
 // calls is not known: a second call with the same LC could go unreported. The stack takes repeats as from a burst
 // modem. Bit 6 of bytes 1 and 3 and byte 4 are reserved in the Packet Interface document.
-// CARRIER_READY 2 (CR_READY below) 14 ms after each transmission. With the burst line's edges the transmission ends
-// about 2 ms after the last burst's fall and the receiver is set up about 8 ms after it, so CARRIER_READY goes out
-// about 16 ms after the fall. A one-burst reply 62.5 ms after our last burst then decodes; one 32.5 ms after it does
-// not
+// CARRIER_READY 2 (CR_READY below) goes out 40 ms after each transmission (rx_settle_ms). Chip 0's audio output, the
+// baseband's receive input, stays on in transmit (qa4818_tx_on), so its DC level has settled by then
 #define CR_READY	2
 
 #if CONFIG_IMBE
@@ -448,6 +446,8 @@ static const sct_dmr_port_t port = {
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
+	.tx_aux = sct3258_tx_aux,
+	.tx_aux_ok = sct3258_tx_aux_ok,
 	.pcm_ctl = SCT3258_PCM_CTL,
 #if CONFIG_AIR
 	.spk_pull = d578uv_air_spk_pull,

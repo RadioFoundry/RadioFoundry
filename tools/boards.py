@@ -189,6 +189,9 @@ BOARD_SCHEMA = {
     # what is missing (docs/build-config.md, "Unsupported, not written, unconfirmed")
     "hardware": _req({"cpu": _opt(str), "bands": _req(str), "power": _req(str), "display": _req(str),
                       "gallery": _req(str), "unconfirmed": _opt(("map", str)),
+                      # every panel one build may find at start-up, when there is more than the gallery's: the theme
+                      # is fitted to each (tools/theme.py)
+                      "panels": _opt(STR_LIST),
                       # volume knobs: 2 for a knob per side (side B's, hal_power_t.volume_b); the site shows the screens
                       # that need it (site/data/screens.json "knobs") only on those
                       "knobs": _opt(int),
@@ -1536,6 +1539,9 @@ def check(root=ROOT):
             # the site links docs/ux/screens/<class>/, which only the classes in sim_geoms get
             bad("hardware.gallery %r is not in %s sim_geoms (make ui-gallery renders only those)"
                 % (d["hardware"]["gallery"], UI_SIM))
+        for pn in d["hardware"].get("panels", []):
+            if classes is not None and pn not in classes:
+                bad("hardware.panels %r is not in %s sim_geoms" % (pn, UI_SIM))
         if d["hardware"]["gallery"] in geoms and not part:
             # the gallery renders the panel the radio draws; the build's frame buffer (board.mk MCU_DEFS) must hold it
             for why in gfx_problems(geoms[d["hardware"]["gallery"]], gfx_defs(b.mk.get("MCU_DEFS"))):

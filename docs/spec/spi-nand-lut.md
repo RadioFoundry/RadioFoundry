@@ -31,6 +31,6 @@ Block 0 alone already moves all factory data up one block: logical 0x280000 (blo
 
 | Case | What a reader does |
 |---|---|
-| No `LUT0` at physical 0 | The chip has no table: don't guess, use another copy |
+| No `LUT0` at physical 0 | The chip has no table: don't guess, use another copy. A board whose hardware page records radios without the table and with factory data at its plain address reads it there (`nand_store_read_lut`, `plain`) |
 | A block maps into the pool or past it | Not factory data: refuse |
 | The mapped page fails its own check (a magic) | Use another copy |
