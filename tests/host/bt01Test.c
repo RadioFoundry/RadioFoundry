@@ -372,8 +372,17 @@ static void test_timeout(void)
 	(void)bt01_tick(&m, 2000);
 	CHECK(!bt01_tick(&m, 2000 + BT01_TIMEOUT_MS - 1));
 	CHECK(m.ptt && m.linked);
+	m.due = 0;					// the press's push went
 	CHECK(bt01_tick(&m, 2000 + BT01_TIMEOUT_MS));
 	CHECK(!m.ptt && m.key == 0 && m.linked);	// PTT and the key go; the session stays (silent when idle)
+	CHECK((m.due & BT01_P_STATUS) != 0u);		// its TX lamp follows
+	m.due = 0;
+	bt01_release(&m);				// nothing held: nothing owed
+	CHECK(m.due == 0);
+	v_frame(&m, 1, 0x10, 1);
+	bt01_down(&m);					// gone: nothing owed either
+	CHECK(!m.ptt && m.due == 0);
+	pl(&m, open_pl, sizeof(open_pl));
 	CHECK(!bt01_tick(&m, 99999));
 	bt01_changed(&m, BT01_P_CHANNEL);	// a change on the radio still reaches the idle microphone
 	CHECK(next(&m, 99999) > 0);

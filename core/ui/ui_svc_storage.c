@@ -261,7 +261,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_KNOB_WHEN_LOCKED:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
 	case UI_SET_CHANNEL_WHEN_LOCKED:
-		return (SETTINGS_FIELD(sound_flags) & SETTINGS_CHANNEL_KNOB_LOCKED) != 0;
+		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_CHANNEL_KNOB) != 0;
 	case UI_SET_HANDSET_SPK:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
 	case UI_SET_BRIGHTNESS: {
@@ -643,8 +643,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return true;
 	case UI_SET_CHANNEL_WHEN_LOCKED:
 		st = settings_begin();
-		st->sound_flags = (uint8_t)(value != 0 ? st->sound_flags | SETTINGS_CHANNEL_KNOB_LOCKED :
-							st->sound_flags & ~SETTINGS_CHANNEL_KNOB_LOCKED);
+		st->cp_flags = (uint8_t)(value != 0 ? st->cp_flags | SETTINGS_CP_CHANNEL_KNOB :
+						     st->cp_flags & ~SETTINGS_CP_CHANNEL_KNOB);
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_HANDSET_SPK:	// ui_svc_apply hands it to radio/speaker_out.h
@@ -1674,6 +1674,16 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 static void factory_reset_job(void *ctx)
 {
 	(void)ctx;
+#if CONFIG_APRS && CONFIG_DMR
+	// The radio wrote this key itself (aprs_dst_publish): left there, it would undo the reset. First, while a codeplug
+	// kept by "Use anyway" still takes writes. Not during a hold: the reset fails below and changes nothing
+	uint32_t dst;
+	if (!settings_held() && codeplug_kv_get(CODEPLUG_KEY_APRS_DMR_DST, &dst, sizeof(dst)) >= 0 &&
+	    !codeplug_kv_remove(CODEPLUG_KEY_APRS_DMR_DST) && storage_ready()) {
+		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
+		return;
+	}
+#endif
 	settings_t *st = settings_begin();
 	settings_defaults(st);	// cp_flags too: "Use anyway" doesn't outlive a reset
 	board_rx_ext_set(false);

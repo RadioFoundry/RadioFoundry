@@ -279,6 +279,9 @@ typedef struct {
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
 // aprs_cp_freq is from a build that reads both forms of the APRS record's frequency (aprs.md 11); clear: look afresh
 #define SETTINGS_CP_APRS_FREQ		0x04u
+// The channel knob works while the keys are locked (Settings > Key lock > Channel when locked; 0 = off, as an older
+// record reads). Not about the codeplug either: a free bit here
+#define SETTINGS_CP_CHANNEL_KNOB	0x08u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
@@ -413,8 +416,8 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
 #define SETTINGS_SOUND_HANDSET_SPK	0x02u	// the hand microphone's speaker plays beside the radio's own (Settings > Sound > Hand mic
 						// speaker; 0 = off, as an older record reads). radio_set_speaker_out, SPK_OUT_HANDSET
-#define SETTINGS_CHANNEL_KNOB_LOCKED	0x04u	// the channel knob works while the keys are locked (Settings > Key lock > Channel when locked;
-						// 0 = off, as an older record reads)
+#define SETTINGS_BT_HOST_LINK		0x04u	// Bluetooth's Computer link on (bt_host_link): bt_flags has no bit left, and
+						// firmware from before leaves this one alone (0 = off, as an older record reads)
 #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
 #define SETTINGS_TONES_OFF_MASK		0xF0u
 
