@@ -395,6 +395,7 @@
  "screen.rx_private": "Recibir una llamada privada",
  "screen.incoming-call": "Llamada entrante",
  "screen.home_t3_requesting": "Inicio, troncal: Solicitud TX mientras PTT espera al sistema",
+ "screen.home_p25_trunked": "Inicio, P25 troncal: a la escucha en el sitio 001-002",
  "screen.tx_denied_trunked": "PTT rechazado: un sistema troncal en un canal convencional",
  "screen.scan_actions": "Escaneo",
  "screen.home_dual": "Doble escucha: A y B, PTT en A",
