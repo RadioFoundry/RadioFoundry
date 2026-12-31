@@ -85,4 +85,11 @@ static inline bool t3_is_gateway(uint32_t id)
 	return id >= T3_ID_GATEWAY_FIRST;
 }
 
+// A telephone gateway (A.4): PSTN, PABX or line, in either timing
+static inline bool t3_is_phone_gw(uint32_t id)
+{
+	// The offset timing's three sit 0x10 above the aligned ones: setting that bit maps both onto PSTNDI..+2
+	return (id | (T3_ID_PSTNDI - T3_ID_PSTNI)) - T3_ID_PSTNDI <= 2u;
+}
+
 #endif

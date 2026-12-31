@@ -90,6 +90,12 @@ original firmware file.
 
 - LEN counts the bytes after TYPE, the parity marker and byte included when parity is on.
 - An odd-length packet gets one `00` pad that LEN doesn't count.
+- The parallel port can lose a word when the chip writes during a read. The packet's end is then the pad and the start
+  of the next packet's sync, and `sct_rx_feed` goes on from that sync, so the next packet isn't lost too. The packet
+  itself is handed out with those bytes at its end: dropped, a block of voice frames would put the frames after it out
+  of step. In a block of samples the last sample repeats in their place (a loud click otherwise), and a block that lost
+  its field ID or count is dropped. `sct_rx_t.lost` counts the odd packets, which show the loss for certain. Two lost
+  words, or a lost header word, still cost packets after it.
 - A field is its ID byte and its data. Most IDs have a fixed data length (`sct_field_len`); a few carry a length
   byte. The engine sends parity off.
 
@@ -160,6 +166,13 @@ until a transmission. The chip says nothing during a call it plays, so only the 
 still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
 works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
+On a direct mode channel, with the board's ready sent, the terminator of the only call playing sends lost once
+nothing of our color code was decoded for `SCT_DMR_END_QUIET_MS` after it, and ready follows at the board's next
+reading. A receiver ends a call by dropping the carrier, which makes the chip look for sync again. A sender keyed right
+after the call kept the carrier up, so the chip stayed on the ended call's sync and timing and heard the next call
+late, or missed it. The wait keeps the sync for what the same sender may send after its terminator on the same keying
+(a data header a slot later): lost at once would miss it.
+
 A port whose carrier reading stays steady while the chip squelches itself sets `cr_steady`. The engine then never
 restarts the receiver on that reading: no re-arm after `SCT_DMR_CR_REARM_MS`, no deaf-outbound and no stalled-hunt
 restart.
@@ -177,27 +190,52 @@ the engine repeats after a chip boot: that one stands as a fault (section 11). T
 of them is left. Both run with the engine's lock held.
 
 A chip that drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers, is
-built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem then sets `hal_dmr_modem_t.tx_no_gps_lc`, and the core
-leaves the position out of our overs. Receiving a caller's GPS Info is unchanged.
+built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem's `hal_dmr_modem_t.tx_no_gps_lc` then says so, and the core
+leaves the position out of our overs. It says so too on a chip whose software version isn't one the driver knows to
+send it, or before the version has answered (section 8). Receiving a caller's GPS Info is unchanged. A transmission
+without a position, voice or data, leaves none from an earlier over on the air, from its first burst.
 
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
 sets `rx_ready`, the value that says ready (1, or 2 with the phase reversed), and `rx_settle_ms`, its receiver's
 settle time after a transmission. The engine then sends `rx_ready` `rx_settle_ms` after each return to receive from a
-transmission, and nothing before it whatever the board reads; the board's readings go out from there as above. Sent
-before the receiver had settled, CARRIER_READY left the chip without a slot in a call it then heard: the chip seems to
-calibrate on what it hears from that point (inferred). With the chip's squelch on (bit 6), a lone burst soon after a
+transmission, and nothing before it whatever the board reads; the board's readings go out from there as above.
+
+The chip takes its correction for a DC offset on the demodulator input (AIN) when it locks after CARRIER_READY, and
+follows a later change only slowly (measured with a known offset added by DC_OFFSET, about +-12,000 counts being the
+signal's own swing):
+
+| Offset | Frames |
+| --- | --- |
+| 12,000 counts, there before CARRIER_READY | decode |
+| changes by 3,000 counts after the lock | decode |
+| changes by 6,000 counts or more after the lock | fail their check, the same wrong bytes each time |
+
+So the demodulator's output must keep its DC level through a transmission. The chip's reference circuit has a capacitor
+in that line (datasheet). An output that is switched off in transmit comes back with an offset that decays, most likely
+through that capacitor (inferred): on one board 59,000 counts with a time constant of 37 ms, over 6,000 until 85 ms after the return to receive. A
+chip that locked in that time failed every frame until its next CARRIER_READY. A board keeps the RF chip's audio output
+on in transmit; the offset is then gone in about 15 ms.
+
+CARRIER_READY has its own start-up, with no transmission or offset involved: of the frames after a lost and a ready
+sent at random times in a steady outbound, the first failed its check in 43 of 83 when the first slot report came less
+than 48 ms after ready, and in none of 37 when it came later. The next frames decoded.
+
+With the chip's squelch on (bit 6), a lone burst soon after a
 transmission went undecoded on a board whose own carrier reading was off (measured); with it off and `rx_ready`, it
 decoded once CARRIER_READY went out 10-15 ms or more before the burst.
 
-That ready goes out on noise when nothing answers at once, and the chip then stays deaf to a station that starts
-inside the hold. So when the board's first carrier after it comes `SCT_DMR_CR_LATE_MS` (100 ms) or more later, the
-engine sends lost, then ready again at the next step (counted in `carrier_rearms`), as for a fresh call. A reply inside
-that time keeps the first ready. Measured: an IP gateway answering 100-370 ms after the radio's packet lost every
-second answer before this, none after. A port whose carrier reading lags the carrier by most of a burst sets
-`cr_late_keep`, and the engine keeps the first ready. Such a board's first reading comes after the chip has started
-to sync, so the restart cut that burst: a lone link ACK 180 ms after the radio's packet was lost each time. With the
-first ready kept, the chip decoded it.
+That ready goes out on noise when nothing answers at once, and it stands until the hold sends the loss. The chip still
+hears a station that starts inside the hold. A lost and a ready at the station's first carrier reading would come after
+its first burst began, and the chip would miss that burst: a lone link ACK, or a data header and with it the packet.
+Measured on one board, by whether the ready stood or a lost and a ready went out at the carrier:
+
+| Reply, started 100-360 ms after ready | Ready kept | Sent again |
+| --- | --- | --- |
+| data packet, a header and four blocks | 30 of 30 | 4 of 29 |
+| lone link ACK | 28 of 28 | 2 of 27 |
+
+(A few of the lone ACKs were too short for the board's carrier reading to see.)
 
 Byte 3: an engine at the burst level takes every repeat as a burst modem gives it, so a board sets bits 1 and 0
 (LC headers and terminators). With them clear the chip reports a header identical to the last one once; if it keeps
@@ -339,7 +377,9 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 | DMR_SLOT_FOUND | sync family and slot: base station sync gives the slot from the TC bit, mobile sync from TDMA slot 1 or 2. Under base station sync it comes only now and then: each frame's slot is its PROP bit 7 Bit 5 is slot verified, bit 6 that earlier reports had the slots swapped: the Packet Interface's table has the two the other way round, its example and the chip have them so. Unverified reports come per CACH, then one verified after DMR_CALL_OPTION's count |
 | Slot numbers, base station sync | from the TC bit and PROP bit 7 on a repeater channel only. On a simplex channel each burst goes up with `ts` 0 ([dmr-modem.md](dmr-modem.md) 2.3). A direct mode sender framed with base station sync (one burst every other slot, no CACH; a simplex hotspot may send this) gives junk in both: numbered from them, its bursts landed on the other slot and the stack dropped them. The verified flag does not tell a CACH is on air: it came once or twice a call from such a sender |
 | Color code of a played call | the one reported at the call's start (its header's slot type, or the LC's that started it), kept for every voice burst the engine reports for that call. The chip reports a junk data burst now and then during a call (an idle or MBC frame, with base station sync about one a call), and its slot type carries a junk color code: taken for the call, every later burst went to the stack as another color code's and was dropped |
-| DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit (`ts` 0 with no CACH on air). A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report |
+| DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit (`ts` 0 with no CACH on air). A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report. The tick carries `DMR_TICK_CC_OTHER` once two DMR_CC or DMR_SLOT_TYPE reads in a row gave the same other color code (one alone can be a misread as a signal comes up; a burst can report both, so the reads between two burst marks, DMR_SLOT_FOUND or NEW_EVENT 1, 4 or 5, count as one), until the channel's is read twice with the board's carrier present (a lone read of another code between them doesn't count, two of the same do). A sync or carrier loss, or a receive restart, starts that count again, because the chip reads color codes from the noise as an outbound ends. A move to another frequency (`rx_moved`) forgets the other outbound. The board's carrier back `SCT_DMR_CR_LATE_MS` or more after a loss is a new outbound, and its ticks count until another color code is read in it, since the chip's first read can come 300 ms late. A carrier back after this radio's transmission is the outbound that was there before, unless the carrier had been lost `SCT_DMR_CR_LATE_MS` or more when the transmission began (a wake-up) |
+| A voice burst the engine plays, base station sync with the CACH on air | also `DMR_EV_SLOT_TICK` for its slot, when played on time, within a quarter of its 60 ms frame (not caught up after a stall, nor held for its voice frames): the chip reports no slot during a call, so what waits for a slot (a Tier III disconnect) would wait for the call's end |
+| AT bit, base station sync | bit 3, the AT bit of the CACH, kept for the slot its TC names; each slot tick after it carries it (`DMR_TICK_AT_KNOWN`, `DMR_TICK_AT_BUSY`), on a repeater channel only. Once the slot is verified the chip reports a CACH only when it differs from one reported before, so a reading stands until the next report. The Packet Interface document doesn't say which earlier report it is compared with: an idle report also ends the other slot's busy, so a slot withdrawn from random access ([dmr-trunking.md](dmr-trunking.md) 7) doesn't stay busy. A busy reading not reported again for 1 s (`SCT_DMR_AT_BUSY_MS`) is dropped, and the slot counts as not read: if the idle report was lost, no other would end it, and a Tier III request would time out. A verified report with the inverted flag swaps the two readings; a restart of the receiver, a lost sync or carrier and a transmission forget them. The conventional channel check doesn't use them (the stack's own, the same on every modem) |
 | Color code, base station sync with no CACH | the chip also decodes the empty slot of a direct mode sender framed with base station sync, and reports noise there as frames with junk color codes, LC headers among them. With a color code to match (`set_cc_filter`), a frame of another color code neither starts a voice call nor keeps the carrier counted as heard: such a header started a second call, and its made-up voice bursts went to the stack |
 | NEW_EVENT 1 | the next frame is reported with its CRC failed |
 | NEW_EVENT 8 or 13 | `SYNC_LOST`; receive voice stops. With `slot_sync`, NEW_EVENT 8 (slot 1) or 17 (slot 2) while the other slot carries a call ends only the lost slot's voice |
@@ -404,7 +444,10 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 - A repeater's outbound brings both slots' frames in turn, idle bursts too when DMR_CALL_OPTION byte 3 reports
   every idle frame (the stack takes a repeater as up only for a moment after its last burst). Each frame goes to
   the stack in its own slot, and each slot's call has its own voice bursts, from its own header or LC to its own
-  terminator: a call starting in one slot while the other's runs neither restarts nor ends that one.
+  terminator: a call starting in one slot while the other's runs neither restarts nor ends that one. A control,
+  idle or data burst (its CRC good, the channel's color code) on a slot whose call is played ends that call, as a
+  slot carries one burst at a time: its terminator was missed, or the call was a lost slot's under this label.
+  Otherwise its voice bursts went on with nothing on the air to end them.
   With `slot_sync`, after a slot's sync loss beside a call on the other slot, the chip can report the lost call's
   terminators labeled with the other slot (measured, with the site's bursts all on their own slots). For 2 s from
   the loss (`SCT_DMR_OTHER_LC_MS`; each such terminator starts it again), a terminator with the lost call's LC and
@@ -731,7 +774,6 @@ stalls during a play.
 
 | Item | Packet Interface | Engine | Why |
 | --- | --- | --- | --- |
-| DMR_SLOT_FOUND AT bit | check that the inbound channel is idle before a call | not read | the stack has its own channel check, the same on every modem |
 | CARRIER_READY 0 after a terminator | the host can send it | sent from the board's carrier reading only | a board's reading already covers the end of a call |
 | DMR_CALL_SLOT Direct TDMA bit | enables two-slot direct mode | clear | the stack's direct mode uses one slot |
 | SYNC_MISS_COUNT | threshold for NEW_EVENT 8 | not sent: the manual's default, 255, never reports | NEW_EVENT 13 and the board's carrier reading end a call; a threshold was not tried |

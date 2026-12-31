@@ -87,10 +87,12 @@ from hil_config import rig
 
 PTT_S = 3.0
 # test_dmr_tx_bursts_clean: bits corrected in an LC header or terminator, and the voice bursts' mean bit errors, at
-# most (a clean over at low power on the bench reads 0)
-DATA_BITS_MAX = 2
+# most. A clean over can read 1 in every header and terminator, and a noisy reading 3; a PA switched off early leaves
+# 16 to 25
+DATA_BITS_MAX = 5
 VOICE_BITS_MAX = 1.0
 DEV_HZ = (1750, 2140)     # the outer symbols' deviation, 1944 Hz +-10% (ETSI TS 102 361-1)
+GPS_PTT_S = 6.5   # test_dmr_gps_tx: a modem can hold the position back for the first 4.5 s or so
 SOUND_S = 1.5    # the over that measures the carrier for the envelope's threshold
 # dmr_bench.check_tx items that judge the waveform, meaningless in a capture whose ADC clipped
 SDR_WAVEFORM_CHECKS = ("capture not saturated", "sync family", "voice A-F in order", "same-slot spacing", "ramps",
@@ -269,20 +271,20 @@ def _report(c, sdr_bench, rdir):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
+@pytest.mark.sdr_rx
 def test_dmr_gps_tx(radio, sdr_bench, pytestconfig):
     """Our ETSI GPS Info (FLCO 8) in the alias superframes: a fixed position and "Send in DMR calls" set over the
-    debug link (the position service's settings: no APRS needed), a 4 s over, the bench modem's listener decodes the GPS Info LC (a bench_tx listen job: the call's
-    "gps"). The settings are put back afterwards."""
+    debug link (the position service's settings: no APRS needed), then two overs of GPS_PTT_S, long enough for the
+    position to go out. The bench modem's listener decodes the GPS Info LC in both (a bench_tx listen job: the call's
+    "gps"). In the bursts the SDR decodes, every voice LC header, terminator and voice burst carries the channel's
+    color code, both overs end with a terminator, and every embedded LC is one this radio sends. Two overs: a fault
+    can show first in the headers after the over with the position. The settings are put back afterwards."""
     if "DMR_GPS" not in radio.features():
         skip("not_built", "needs CONFIG_DMR_GPS")
     if radio.view(["dmr"]).get("dmr.tx_gps") == "0":
         skip("no_hw", "the modem can't send GPS Info in a call (dmr.tx_gps=0)")
-    freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
-    radio.go_home()
-    radio.dmr_vfo(round(freq * 1e6))
-    radio.lowest_power()
-    if int(radio.view(["dmr"])["dmr.own_id"]) == 0:
-        skip("state", "the radio has no DMR ID (dmr.own_id=0)")
+    freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+    own = int(d["dmr.own_id"])
     before = radio.view(["aprs_set"])
     lat, lon = 33.7490, -84.3880
     try:
@@ -290,20 +292,30 @@ def test_dmr_gps_tx(radio, sdr_bench, pytestconfig):
         radio.link.aprs_set("lon", lon)
         radio.link.aprs_set("pos_src", 3)          # fixed
         radio.link.aprs_set("dmr_gps", 1)
-        with sdr_bench.lease():
-            lis = sdr_bench.listen_start(freq, cc, seconds=4.0 + 6)
-            radio.ptt_for(4.0)
-            radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
-            heard = sdr_bench.listen_result(lis)
+        overs = [_over(radio, sdr_bench, freq, cc, GPS_PTT_S, "hil_dmr_gps") for _ in range(2)]
     finally:
         radio.link.aprs_set("dmr_gps", 0)
         radio.link.aprs_set("pos_src", int(before.get("set.aprs_pos_src", 0)))
-    calls = [r for r in heard if "call" in r]
-    print("bench heard:", calls)
-    assert len(calls) == 1 and calls[0].get("gps"), calls
-    glat, glon, err = calls[0]["gps"]
-    assert abs(glat - lat) < 2e-5 and abs(glon - lon) < 2e-5, calls[0]["gps"]
-    assert err == 3, err        # a typed position: 200 m estimate, error code 3 (< 2 km)
+    for n, (sdr, heard) in enumerate(overs, 1):
+        calls = [r for r in heard if "call" in r]
+        print(f"over {n}: bench heard {calls}")
+        assert len(calls) == 1 and calls[0].get("gps"), calls
+        glat, glon, err = calls[0]["gps"]
+        assert abs(glat - lat) < 2e-5 and abs(glon - lon) < 2e-5, calls[0]["gps"]
+        assert err == 3, err        # a typed position: 200 m estimate, error code 3 (< 2 km)
+        bursts = sdr["bursts"]
+        data = [b for b in bursts if b["kind"] in ("VLC_HDR", "TERM_LC")]
+        print(f"over {n}: {[(b['kind'], b['cc']) for b in data]}, {sum(1 for b in bursts if b['voice'])} voice bursts")
+        assert data and data[0]["kind"] == "VLC_HDR", f"over {n}: no voice LC header decoded"
+        assert data[-1]["kind"] == "TERM_LC", f"over {n}: no terminator after the voice"
+        # Headers and terminators must have it; a voice burst with the sync carries none
+        bad = [f"{b['kind']} at {b['t_ms']:.0f} ms: {b['cc']}" for b in bursts
+               if b["cc"] != cc and (b in data or b["cc"] is not None)]
+        assert not bad, f"over {n}: color codes other than {cc}: {bad}"
+        # The call's LC names us; FLCO 4-7 is the talker alias, 8 the position
+        lcs = [b["lc"] for b in bursts if b["voice"] and (b.get("lc") or {}).get("emb_flco") is not None]
+        odd = [lc for lc in lcs if not 4 <= lc["emb_flco"] <= 8 and lc.get("src") != own]
+        assert not odd, f"over {n}: embedded LCs that aren't ours: {odd[:3]}"
 
 
 def _dmr_tx_setup(radio, pytestconfig, channel=False):
