@@ -246,22 +246,20 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 		m->u.aff.dst = arg(blk, 40, 24);
 		return true;
 	case P25_OP_ACK_RSP_FNE:
-		m->kind = P25_TSBK_ACK;
-		m->u.rsp.aiv = arg(blk, 0, 1) != 0;
-		m->u.rsp.ex = arg(blk, 1, 1) != 0;
-		m->u.rsp.svc = (uint8_t)arg(blk, 2, 6);
-		m->u.rsp.info = arg(blk, 8, 32);
-		m->u.rsp.dst = arg(blk, 40, 24);
-		return true;
 	case P25_OP_DENY_RSP:
 	case P25_OP_QUE_RSP:
-		m->kind = m->opcode == P25_OP_DENY_RSP ? P25_TSBK_DENY : P25_TSBK_QUEUED;
-		m->u.rsp.aiv = arg(blk, 0, 1) != 0;
-		m->u.rsp.ex = arg(blk, 1, 1) != 0;
-		m->u.rsp.svc = (uint8_t)arg(blk, 2, 6);
-		m->u.rsp.reason = (uint8_t)arg(blk, 8, 8);
-		m->u.rsp.info = arg(blk, 16, 24);
+		m->u.rsp.aiv = (blk[2] & 0x80) != 0;
+		m->u.rsp.ex = (blk[2] & 0x40) != 0;
+		m->u.rsp.svc = blk[2] & 0x3F;
 		m->u.rsp.dst = arg(blk, 40, 24);
+		if (m->opcode == P25_OP_ACK_RSP_FNE) {
+			m->kind = P25_TSBK_ACK;
+			m->u.rsp.info = arg(blk, 8, 32);
+		} else {
+			m->kind = m->opcode == P25_OP_DENY_RSP ? P25_TSBK_DENY : P25_TSBK_QUEUED;
+			m->u.rsp.reason = blk[3];
+			m->u.rsp.info = arg(blk, 16, 24);
+		}
 		return true;
 	default:
 		m->kind = P25_TSBK_OTHER;
@@ -599,26 +597,27 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 		memcpy(normalized, b, sizeof b);
 		return true;
 	}
-	p25_tsbk_t m = { .opcode = h.opcode };
-	uint16_t sysid = (uint16_t)((hdr[4] & 15u) << 8 | hdr[5]);
+	// Only the two status broadcasts reach here. Copy their outbound fields directly so the
+	// radio need not link the general TSBK generator used by the bench and host tests.
+	normalized[0] = h.opcode;
+	normalized[1] = 0;
+	normalized[2] = hdr[3];	// LRA
 	if (h.opcode == P25_OP_NET_STS_BCST) {
-		m.kind = P25_TSBK_NET;
-		m.u.net.lra = hdr[3];
-		m.u.net.sysid = sysid;
-		m.u.net.wacn = (uint32_t)data[0] << 12 | (uint32_t)data[1] << 4 | data[2] >> 4;
-		m.u.net.ch = (uint16_t)(data[3] << 8 | data[4]);
-		m.u.net.ssc = data[7];
+		// The 20-bit WACN and 12-bit system ID share an octet.
+		normalized[3] = data[0];
+		normalized[4] = data[1];
+		normalized[5] = (data[2] & 0xF0) | (hdr[4] & 0x0F);
+		normalized[6] = hdr[5];
+		normalized[7] = data[3];
+		normalized[8] = data[4];
+		normalized[9] = data[7];
 	} else {
-		m.kind = P25_TSBK_RFSS;
-		m.u.site.lra = hdr[3];
-		m.u.site.flags = (hdr[4] >> 4) & 1u;
-		m.u.site.sysid = sysid;
-		m.u.site.rfss = data[0];
-		m.u.site.site = data[1];
-		m.u.site.ch = (uint16_t)(data[2] << 8 | data[3]);
-		m.u.site.ssc = data[6];
+		normalized[3] = hdr[4] & 0x1F;	// active network flag and high system ID bits
+		normalized[4] = hdr[5];
+		memcpy(normalized + 5, data, 4);	// RFSS, site and outbound channel
+		normalized[9] = data[6];
 	}
-	p25_tsbk_make(&m, normalized);
+	p25_tsbk_seal(normalized);
 	return true;
 }
 

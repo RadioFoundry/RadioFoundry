@@ -2801,8 +2801,8 @@ static void testExplicitStatus(void)
 	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
 	static p25_follow_t f;
 	p25_follow_cfg_t cfg = { .wacn = 0xABCDE, .sysid = 0x234, .nac = 0x123, .ncc = 1, .cc = cc, .unit_id = 0 };
-	uint8_t unit[512], norm[12];
-	uint8_t hdr[12] = { 0x37, 0x3D, 0, 7, 0x02, 0x34, 0x81, 0x3B, 0, 0, 0, 0 };
+	uint8_t unit[512], norm[12], expected[12];
+	uint8_t hdr[12] = { 0x37, 0x3D, 0, 7, 0xF2, 0x34, 0x81, 0x3B, 0, 0, 0, 0 };
 	// Synthetic payloads with precomputed, complemented MSB-first CRC-32 (seed zero).
 	uint8_t data[12] = { 0xAB, 0xCD, 0xE0, 0x12, 0x34, 0x56, 0x78, 0x90, 0x81, 0x14, 0x04, 0xEB };
 	uint8_t site[12] = { 0x02, 0x09, 0x12, 0x34, 0x56, 0x78, 0x90, 0, 0x7E, 0xC4, 0x8E, 0xB2 };
@@ -2816,6 +2816,9 @@ static void testExplicitStatus(void)
 	CHECK(p25_mbt_status(&u, norm) && p25_tsbk_parse(norm, &m), "explicit network status");
 	CHECK(m.kind == P25_TSBK_NET && m.u.net.wacn == 0xABCDE && m.u.net.sysid == 0x234 &&
 	      m.u.net.ch == 0x1234 && m.u.net.ssc == 0x90, "explicit network fields");
+	p25_tsbk_make(&(p25_tsbk_t){ .kind = P25_TSBK_NET, .u.net = { .lra = 7, .wacn = 0xABCDE,
+			.sysid = 0x234, .ch = 0x1234, .ssc = 0x90 } }, expected);
+	CHECK(!memcmp(norm, expected, sizeof norm), "explicit network status matches the standard block including CRC");
 	now_ms = 1000;
 	ntunes = nsends = 0;
 	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
@@ -2845,6 +2848,9 @@ static void testExplicitStatus(void)
 	CHECK(p25_mbt_status(&u, norm) && p25_tsbk_parse(norm, &m), "explicit RFSS status");
 	CHECK(m.kind == P25_TSBK_RFSS && m.u.site.rfss == 2 && m.u.site.site == 9 && m.u.site.sysid == 0x234 &&
 	      m.u.site.ch == 0x1234 && m.u.site.ssc == 0x90, "explicit site fields");
+	p25_tsbk_make(&(p25_tsbk_t){ .kind = P25_TSBK_RFSS, .u.site = { .lra = 7, .flags = 1,
+			.sysid = 0x234, .rfss = 2, .site = 9, .ch = 0x1234, .ssc = 0x90 } }, expected);
+	CHECK(!memcmp(norm, expected, sizeof norm), "explicit RFSS status matches the standard block including CRC");
 	p25_follow_unit(&f, &u, now_ms);
 	CHECK(view(&f).rfss == 2 && view(&f).site == 9, "explicit site reaches follower");
 
