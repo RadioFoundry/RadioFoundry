@@ -96,8 +96,9 @@ typedef enum {
 } dmr_event_kind_t;
 
 // DMR_EV_SLOT_TICK flags: the AT bit of the last CACH that named this slot (ETSI TS 102 361-1 9.3.5, the inbound
-// slot's access type), when the driver reads it and the reading is fresh
-enum { DMR_TICK_AT_KNOWN = 1u, DMR_TICK_AT_BUSY = 2u };
+// slot's access type), when the driver reads it and the reading is fresh. CC_OTHER: the last color code read on this
+// channel is another one's (a cach_ticks modem: its ticks are then not our repeater's)
+enum { DMR_TICK_AT_KNOWN = 1u, DMR_TICK_AT_BUSY = 2u, DMR_TICK_CC_OTHER = 4u };
 enum { DMR_RC_EMBEDDED = 1u };
 
 typedef struct {
@@ -187,10 +188,14 @@ typedef struct {
 	// The chip's rate 3/4 encoder doesn't start each block in state 0 (TS 102 361-1 B.2.2), so receivers decode
 	// octets 0-1 wrong: the core sends no rate 3/4 of its own (confirmed data goes at rate 1/2)
 	bool tx_rate34_bad;
-	// The chip can't send a GPS Info LC mid-call: the core leaves it out of our overs
-	bool tx_no_gps_lc;
+	// Optional (NULL: it can): true while the chip can't send a GPS Info LC mid-call, so the core leaves it out of our
+	// overs
+	bool (*tx_no_gps_lc)(void);
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
+	// Optional (NULL: nothing to do). After rx_restart, the receiver is on another frequency: what the modem keeps of
+	// the last one's transmitters (another system's outbound heard there) goes
+	void (*rx_moved)(void);
 	// 1, 2, or 0 for both. A modem that gives a call's LC once gives it for a call already on a slot it opens to
 	void (*rx_lock_slot)(int8_t ts);
 	// Optional (NULL: nothing to do). A receive change (slot, own ID, key, digital monitor off with a call on the

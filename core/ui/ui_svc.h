@@ -148,6 +148,11 @@ typedef union {
 // as it does without conv
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv);
 #endif
+#if CONFIG_DMR
+// The caller id's whole DMR ID database text, if id is the last caller the radio looked up (radio_caller_text); false
+// otherwise
+bool ui_svc_caller_text(uint32_t id, char *out, size_t len);
+#endif
 #if CONFIG_CONTACT_EDIT
 // Store a contact (the contact editor, ui.md 2.4) at index 1..CODEPLUG_CONTACTS_MAX, as a storage job. false: a write
 // is still going on, or no codeplug storage in this build
@@ -212,13 +217,14 @@ bool ui_svc_roam(uint8_t cmd);			// radio_roam_cmd_t: zone on / off, roam now, l
 int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable);
 bool ui_svc_t3_name(uint8_t n, char *name);	// system n's name (CODEPLUG_NAME_LEN + 1); false: no such system
 void ui_svc_t3_cancel(void);
+void ui_svc_t3_end(void);	// end the call followed (the radio's disconnect, dmr-trunking.md 7.3)
 void ui_svc_t3_reject(void);
 void ui_svc_t3_poll(uint32_t id);	// poll an MS for its short data (radio_req_t3_poll)
 // CONFIG_DMR_TRUNK_GW (else no-ops): the digits ("0-9*#", up to 16) the next call through a dialing gateway sends,
 // and whether src is a dialing gateway on the system in use (false: no, or not this build); out: the caller's number
 // it gave for its call being followed now, "" when it gave none
 void ui_svc_t3_dial(const char *digits);
-bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
+bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len);
 #endif
 
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---

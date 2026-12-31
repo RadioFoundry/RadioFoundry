@@ -250,7 +250,6 @@ static const sct_dmr_port_t port = {
 	.rx_ready = CR_READY,
 	.rx_settle_ms = 14,
 	.rx_rehunt = true,
-	.cr_late_keep = true,	// a link ACK 180 ms after our terminator: its carrier first read 130 ms after rx_ready
 	.tx_first_ms = 120,	// sooner, the first headers after WORK_MODE TX don't air or air damaged
 	.start_fields = start_fields,
 	.start_count = sizeof(start_fields) / sizeof(start_fields[0]),

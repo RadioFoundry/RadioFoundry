@@ -371,7 +371,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   numbers don't. They run on from the timing it last had, so a repeater that had dropped counted as up for a key-up
   0.6 s later, and a second wake-up counted as answered by them. Not on a modem whose slot ticks are CACHs it heard
   (`cach_ticks`, the SCT): a repeater's idle outbound gives it no bursts, so its ticks are what keeps the repeater up
-  while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up.
+  while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up. A tick with
+  `DMR_TICK_CC_OTHER` (the last color code the modem read on the channel is not ours) counts for none of this: it is
+  another repeater's outbound. Before the modem reads a color code, its ticks count.
 - On any other modem, slot numbers never bring a repeater up on their own: only its bursts (BS sync, our color code) do.
   The slot numbers only hold a repeater its bursts showed up through our own over, when nothing is heard between our
   bursts. The HR_C6000 labels slots from its CACH TC reads, which noise gives too: on a duplex channel with nothing
@@ -539,7 +541,8 @@ interrupt.
 | Command | Effect |
 |---|---|
 | `configure` | own DMR ID, channel's transmit color code and initial receive filter, sync families to detect, default access policy (impolite / polite to CC / polite to all), DMO / RMO framing |
-| `rx_start` / `rx_restart` | receive every slot, passive timing; restart = drop sync and search again. The radio core restarts at every new DMR frequency with the stack running (a scan or channel step): a chip may keep the last transmitter's slot timing otherwise ([gotchas](gotchas/17-scan.md) 17.2) |
+| `rx_start` / `rx_restart` | receive every slot, passive timing; restart = drop sync and search again. The radio core restarts at every new DMR frequency with the stack running (a scan or channel step): a chip may keep the last transmitter's slot timing otherwise ([gotchas](gotchas/17-scan.md) 17.2). A restart on the same frequency (a wake-up, a Tier III receiver back from sleep) keeps what the modem knows of the transmitters there |
+| `rx_moved` | optional: after the restart at a new frequency (`dmr_call_moved`), what the modem keeps of the last frequency's transmitters goes, such as another system's outbound heard there |
 | `rx_lock_slot(slot or none)` | receive only our slot / both |
 | `rx_call_ended` | optional: the stack ended its call for a receive change (any change the stack ends calls on: slot, color code, own ID, key; digital monitor off with a call on the other slot or in another color code) or a fade. A modem that hands over a call's LC once looks for the next call's LC afresh, so a call still on air is reported again with its LC; what the ended call left (its LC, its burst count) must not decide the next call's. Its own setup may show no change (a slot change with the lock open for digital monitor). A slot lock change alone (`rx_lock_slot`) keeps the call |
 | `tx_begin(timing)` | start a transmission: own timing (DMO), aligned to the received signal on the next slot carrying a given TS (RMO, SFR user), or as soon as possible; with the access policy for this transmission |
