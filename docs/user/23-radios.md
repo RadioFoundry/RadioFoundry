@@ -477,6 +477,9 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
 - No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
   radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
+- No TFTP on the [USB network](15-usb-network.md) in the default image: `CONFIG_TFTP` is off. The Codeplug Editor
+  still reads and writes the codeplug and the DMR ID database. To have it, build with `CONFIG_TFTP=y` and make room as
+  for SNMP above.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
   **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
