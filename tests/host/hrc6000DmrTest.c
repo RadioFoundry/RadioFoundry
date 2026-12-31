@@ -28,6 +28,7 @@ static uint8_t voice_rx[27];
 static uint8_t voice_tx_last[27];
 static int voice_writes, voice_reads;
 static int p2_torn;	// page 2 LC reads still to come back torn, each with another bit of neither LC
+static int tap_fail;	// receive tap reads (page 2, 12 bytes) still to fail
 
 static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
@@ -44,6 +45,10 @@ static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const 
 		}
 	}
 	nx++;
+	if (read && page == 2 && len == 12 && tap_fail > 0) {
+		tap_fail--;
+		return false;
+	}
 	if (read && rx != NULL) {
 		for (uint16_t i = 0; i < len; i++) {
 			rx[i] = rd[page][(uint8_t)(reg + i)];
@@ -186,6 +191,7 @@ static void fresh_engine(void)
 {
 	memset(rd, 0, sizeof(rd));
 	p2_torn = 0;
+	tap_fail = 0;
 	t_us = 1000000;
 	rf_on_calls = rf_off_calls = 0;
 	rf_ok = true;
@@ -2338,6 +2344,39 @@ static void test_tx_listen_rc_first(void)
 		CHECK(listened >= 4);
 		CHECK(count_ev(DMR_EV_RC) == 1 && eng.st.rc_tap == 1);
 	}
+
+	// A first read that failed took no checksum: the read after it takes them, it doesn't decode the old cease
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint8_t burst[12];
+	memset(burst, 0xA5, sizeof burst);
+	dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+	memcpy(&rd[2][0x30], burst, sizeof burst);
+	memcpy(&rd[2][0x60], burst, sizeof burst);
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	hrc6000_dmr_tx_listen(&eng);
+	for (int i = 0; i < 8; i++) {
+		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+	}
+	hrc6000_dmr_tx_end(&eng);
+	nev = 0;
+	tap_fail = 2;	// both areas of the first read
+	int listened = 0;
+	uint32_t t = 7500000;
+	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
+		int r50, r41;
+		tx_tick(t, &r50, &r41);
+		if ((r41 & ~0x08) == 0x50) {
+			listened++;
+		}
+		drain();
+		t += 30000;
+	}
+	drain();
+	CHECK(tap_fail == 0 && listened >= 4);
+	CHECK(count_ev(DMR_EV_RC) == 0 && eng.st.rc_tap == 0);
 }
 
 // An aligned start that listens: a burst heard after tx_begin, in the wait or in the slot before our first burst (the

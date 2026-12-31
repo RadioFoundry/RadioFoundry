@@ -899,8 +899,10 @@ static bool tap_area(hrc6000_dmr_t *e, int a, uint8_t raw[TAP_READ_LEN], uint32_
 	return true;
 }
 
-static void rc_tap_read(hrc6000_dmr_t *e)
+// False if an area's read failed: its checksum is still the one before
+static bool rc_tap_read(hrc6000_dmr_t *e)
 {
+	bool read = true;
 	bool reported = e->st.rc_reports != e->tap_reports;
 	e->tap_reports = e->st.rc_reports;
 	int rank = -1;		// dmrFecRcRank of the best so far
@@ -909,7 +911,11 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 	for (int a = 0; a < 2; a++) {
 		uint8_t raw[TAP_READ_LEN];
 		uint32_t sum;
-		if (!tap_area(e, a, raw, &sum) || sum == e->rc_sum[a]) {
+		if (!tap_area(e, a, raw, &sum)) {
+			read = read && hrc_chip(e->dev)->tap_addr[a] == 0u;
+			continue;
+		}
+		if (sum == e->rc_sum[a]) {
 			continue;
 		}
 		e->rc_sum[a] = sum;
@@ -927,7 +933,7 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		}
 	}
 	if (rank < 0 || reported) {
-		return;
+		return read;
 	}
 	e->st.rc_tap++;
 	hrc6000_dmr_evslot_t *ev = ev_begin(e);
@@ -939,6 +945,7 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		ev->ev.burst = NULL;
 		ev_commit(e);
 	}
+	return read;
 }
 
 // One more tick of an aligned start's wait: refused once it found no slot in ALIGN_TIMEOUT_TICKS
@@ -1013,8 +1020,10 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 	case TXS_RUN:
 		if (next_phase == e->tx_phase) {
 			if (e->tx_listen) {
-				rc_tap_read(e);	// the slot just listened to, before ours is set up
-				e->rc_live = e->tx_any_setup;	// the next read's slot comes after a burst of ours
+				// The slot just listened to, before ours is set up. The next read's slot comes
+				// after a burst of ours; a failed read took no checksums, so the next takes them
+				bool read = rc_tap_read(e);
+				e->rc_live = e->tx_any_setup && (e->rc_live || read);
 			}
 			tx_slot(e);
 			if (e->tx_state == TXS_ENDING) {
