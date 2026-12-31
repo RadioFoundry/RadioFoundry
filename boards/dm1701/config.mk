@@ -14,14 +14,18 @@ CONFIG_APRS_IGATE ?= n
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
+# Tier III telephone calls through a site's telephone gateway (about 3.5 KB) are off by default too: the app region has
+# no room left for them beside the rest. Trunking itself stays
+CONFIG_DMR_TRUNK_GW ?= n
 MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default, so
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
 # YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian); Chinese stays out
 # too (its glyph table does not fit beside the rest); SNMP, rig control and split duplex, off by default (above), stay
-# out as well, and so do smooth text and the larger text that needs it, off by default too
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT FONT_AA
+# out as well, and so do smooth text and the larger text that needs it and trunked telephone calls, off by default too
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT FONT_AA \
+	DMR_TRUNK_GW
 # The two opt-in catalogs are checked together in the menu-locales CI build.
 MAXIMAL_SKIP += FONT_LATIN_EXTENDED LANG_TR LANG_RU LANG_DEFAULT_TR LANG_DEFAULT_RU
 
