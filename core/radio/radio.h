@@ -640,6 +640,17 @@ void radio_core_locks(void);
 void radio_core_start(void);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
+#if CONFIG_DMR
+// The caller id's DMR ID database text, whole, if id is the last caller the radio looked up (the view's src_name is
+// that text cut to a contact name's length). False otherwise
+#define RADIO_CALLER_TEXT_MAX	48	// DMR_IDDB_TEXT_MAX
+bool radio_caller_text(uint32_t id, char *out, size_t len);
+// The last caller's text kept whole (the radio task's, its published copy)
+typedef struct {
+	uint32_t id;
+	char text[RADIO_CALLER_TEXT_MAX + 1];
+} radio_caller_t;
+#endif
 // The battery monitor's level is low or critical (any task, without copying the view); false before the radio task runs
 bool radio_battery_low(void);
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active
