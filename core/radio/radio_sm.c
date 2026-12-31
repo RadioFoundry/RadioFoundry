@@ -8,6 +8,9 @@
 #include "board.h"
 #include "radio/voice_gain.h"
 #include "radio/radio_sm.h"
+#if RFOUNDRY_CHANNEL_SWITCH
+#include "input/input.h"
+#endif
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
@@ -866,10 +869,17 @@ static bool channel_read(uint16_t number, channel_t *ch)
 	return true;
 }
 
+static bool position_empty(const radio_sm_t *sm)
+{
+	return board_channel_switch() && !sm->view.vfo &&
+	       sm->have_channels && sm->view.channel_number == 0;
+}
+
 // An FM channel the receiver is on, whatever the squelch does
 static bool fm_hears(const radio_sm_t *sm)
 {
-	return sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
+	return sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !position_empty(sm) &&
+	       !parked(&sm->view.ch);
 }
 
 // Speaker and LEDs follow the state; only changes go to the board
@@ -1252,7 +1262,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BCAST_FM
 	bcast_tune(sm);		// the channel receiver keeps its last frequency, muted, while the broadcast one plays
 #endif
-	if (!sm->view.am && !sm->view.bcast && !off)
+	if (!sm->view.am && !sm->view.bcast && !off && !position_empty(sm))
 		board.radio->rx(sm->view.ch.rx_hz, mode_bw(sm->view.ch.mode, sm->view.ch.bw),
 				mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
 	if (mode == RADIO_MODE_DMR) {
@@ -1522,6 +1532,22 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 #else
 	load_channel(sm, ch);
 #endif
+}
+
+static void select_switch_position(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
+{
+	channel_t ch;
+	if (pos < sm->zone.count && channel_read(sm->zone.channels[pos], &ch)) {
+		set_channel(sm, pos, &ch);
+	} else {
+#if CONFIG_DMR_TRUNK
+		t3_channel(sm, 0, &(channel_t){0});
+#endif
+		sm->view.zone_pos = pos;
+		sm->view.channel_number = 0;
+		load_channel(sm, &(channel_t){ .mode = RADIO_MODE_FM, .rx_only = true });
+	}
+	tune(sm, now_ms);
 }
 
 static bool read_zone(uint16_t index, zone_t *z)
@@ -1851,6 +1877,9 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 
 static uint8_t tx_check(const radio_sm_t *sm)
 {
+	if (position_empty(sm)) {
+		return TXDENY_NO_FREQ;
+	}
 	const channel_t *ch = &sm->view.ch;
 	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
 	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
@@ -6039,7 +6068,7 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 				vfo_set_hz(sm, sc->origin_hz);
 				tune(sm, now_ms);
 			}
-		} else if (sm->view.zone_pos != sc->origin_pos) {
+		} else if (sc->origin_pos < sm->zone.count && sm->view.zone_pos != sc->origin_pos) {
 			channel_t ch;
 			if (channel_read(sm->zone.channels[sc->origin_pos], &ch)) {
 				set_channel(sm, sc->origin_pos, &ch);
@@ -10391,12 +10420,23 @@ static void vfo_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	channel_t ch;
-	if (busy || !sm->have_channels || req->arg < 0 || req->arg >= sm->zone.count) {
+	if (busy || !sm->have_channels || req->arg < 0) {
+		return;
+	}
+	if (RFOUNDRY_CHANNEL_SWITCH && req->arg2 == 1) {
+		select_switch_position(sm, (uint16_t)req->arg, now_ms);
+		return;
+	}
+	if (req->arg >= sm->zone.count) {
 		return;
 	}
 	uint16_t pos = (uint16_t)req->arg;
 	if (channel_read(sm->zone.channels[pos], &ch)) {
 		set_channel(sm, pos, &ch);
+#if RFOUNDRY_CHANNEL_SWITCH
+		if (req->arg2 == 2)
+			input_switch_hold(sm->view.zone_index);
+#endif
 		tune(sm, now_ms);
 	}
 }
@@ -10412,6 +10452,10 @@ static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	if (read_zone((uint16_t)req->arg, &z) && find_channel(&z, 0, 1, &pos, &ch)) {
 		set_zone(sm, (uint16_t)req->arg, &z);
 		set_channel(sm, pos, &ch);
+#if RFOUNDRY_CHANNEL_SWITCH
+		if (req->arg2 != 0 && board_channel_switch())
+			input_switch_hold(sm->view.zone_index);
+#endif
 		sm->have_channels = true;
 		tune(sm, now_ms);
 	}
@@ -11062,6 +11106,10 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+	// Dual Watch handles knob detents through the selected pane, even as the receiver looks at the other pane.
+	if (RFOUNDRY_CHANNEL_SWITCH && req->type == RREQ_ZONE_POS && req->arg2 == 1 &&
+	    (dual_running(sm) || sm->view.vfo || sm->ptt || sm->view.state == RS_TX || sm->hotspot || !sm->have_channels))
+		return;
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
@@ -11984,7 +12032,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t open_below = radio_squelch_open_below(sq);
 	radio_squelch_read_t sql = radio_squelch_read(sq, st.noise, sm->view.tone_ok);
 	bool listening = bcast_listening(sm);
-	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !parked(&sm->view.ch);
+	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !position_empty(sm) && !parked(&sm->view.ch);
 	bool holds = listening || sql.holds;
 	uint8_t need = close_need(sm, &st, sq);		// for the close below
 

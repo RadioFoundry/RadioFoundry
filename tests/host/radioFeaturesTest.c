@@ -6311,6 +6311,8 @@ static void test_host_audio(void)
 	run(500);
 }
 
+void input_switch_hold(uint16_t zone) { (void)zone; }
+
 int main(void)
 {
 	test_scan_engine();
