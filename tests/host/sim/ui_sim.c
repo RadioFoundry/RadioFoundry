@@ -115,6 +115,7 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/dmr_iddb.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -336,6 +337,7 @@ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int
 const sim_geom_t sim_geoms[] = {
 	{ "160x120i5", 160, 120, 4, 5, 0, false, false, false },	// DM-1701: the lens hides 5 px left and right (boards/dm1701/config.mk)
 	{ "160x128", 160, 128, 4, 0, 0, false, false, false },	// MD-380 / MD-UV380 / MD-9600 class
+	{ "128x160", 128, 160, 4, 0, 0, false, false, false },	// 128x160 portrait class, 16 colors
 	{ "128x64", 128, 64, 1, 0, 0, false, false, false },	// GD-77 class, mono
 	// DM-32UV: 16 colors, the bezel hides 10 px left and right, 5 top and bottom; FONT_BIG; a frame buffer of the
 	// safe area only (boards/dm32/board.mk GFX_FB_SAFE_AREA)
@@ -699,7 +701,7 @@ void ui_crit_exit(void) {}
 typedef struct { const char *name; uint32_t hz; uint8_t mode; } sim_ch_t;
 static const sim_ch_t chans[40] = {
 	{ "Base repeater", 146940000, RADIO_MODE_FM }, { "Valley rpt", 147060000, RADIO_MODE_FM },
-	{ "COUNTY DMR", 453625000, RADIO_MODE_DMR }, { "County fire", 154250000, RADIO_MODE_FM },
+	{ "COUNTY DMR", 438750000, RADIO_MODE_DMR }, { "County fire", 154250000, RADIO_MODE_FM },
 	{ "Metro DMR", 444500000, RADIO_MODE_DMR }, { "Hill top", 442100000, RADIO_MODE_DMR },
 	{ "North link", 443450000, RADIO_MODE_DMR }, { "Harbor", 145230000, RADIO_MODE_FM },
 	{ "Airport DMR", 441000000, RADIO_MODE_DMR }, { "Lake rpt", 146820000, RADIO_MODE_FM },
@@ -741,7 +743,7 @@ static const sim_contact_t contacts[] = {
 };
 #define N_CONTACTS	(sizeof contacts / sizeof contacts[0])
 
-// Worst case (sim_worst): the same channels with 16-character names, numbered 985 to 1024, on frequencies with four
+// Worst case (sim_worst): the same channels with 16-character names, numbered 985 to 1024 (worst_num), on frequencies with four
 // decimals and color code 15; the same contacts with 16-character names, 8-digit talkgroups and 7-digit IDs; three
 // zones of 80 channels with 16-character names
 static const char *const worst_ch[16] = {
@@ -758,6 +760,9 @@ static const sim_contact_t worst_contacts[] = {
 };
 #define N_WORST	(sizeof worst_contacts / sizeof worst_contacts[0])
 #define WORST_FIRST	985u
+// Channel k's worst-case twin, and back: k 1-15 at 1010-1024 (four digits), the rest at 985-1009
+static uint16_t worst_num(uint16_t k) { return (uint16_t)(WORST_FIRST + (k + 24u) % 40u); }
+static uint16_t worst_twin(uint16_t n) { return (uint16_t)((n - WORST_FIRST + 15u) % 40u + 1u); }
 
 codeplug_source_t codeplug_source(void) { return CODEPLUG_OPENFW; }
 
@@ -932,7 +937,7 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 	if (worst) {
 		if (number < WORST_FIRST || number >= WORST_FIRST + 40u)
 			return false;
-		number = (uint16_t)(number - WORST_FIRST + 1u);
+		number = worst_twin(number);
 	}
 	if (number < 1 || number > 40)
 		return false;
@@ -951,7 +956,7 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 	}
 	out->color_code = 1;
 	if (worst) {
-		// The widest a frequency and a color code print: 453.6375, CC15. A 12.5 kHz channel with four
+		// The widest a frequency and a color code print: 438.7625, CC15. A 12.5 kHz channel with four
 		// decimals and a two-digit color code ran off dual watch's third row on the DM-32UV class (#837)
 		out->rx_hz += 12500;
 		out->tx_hz += 12500;
@@ -1121,7 +1126,7 @@ static bool sim_zone_builtin(uint16_t index, zone_t *out)
 		strncpy(out->name, worst_zone[index], CODEPLUG_NAME_LEN);
 		out->count = CODEPLUG_ZONE_MAX;
 		for (uint16_t i = 0; i < out->count; i++)
-			out->channels[i] = (uint16_t)(WORST_FIRST + (index * 13u + i) % 40u);
+			out->channels[i] = worst_num((uint16_t)((index * 13u + i % 39u) % 40u + 1u));	// the 42nd: the 3rd again
 		return true;
 	}
 	strncpy(out->name, zones[index].name, CODEPLUG_NAME_LEN);
@@ -1313,6 +1318,32 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 	return codeplug_contact_find_index(id, group, out) != 0;
 }
 
+// The DMR ID database: texts as the web editor writes them from its template ("{call} {first} {city} {st}", an empty
+// field dropped), and the other shapes a user's template or another tool's database gives
+static const struct { uint32_t id; const char *text; } sim_iddb[] = {
+	{ 3196212, "KC8WXM Steven Petoskey MI" },
+	{ 3100002, "W1AW" },						// a callsign alone
+	{ 3100003, "KC8WXM Petoskey MI" },				// no first name
+	{ 3100004, "N0CALL Christopher Rancho Santa Margarita CA" },	// long: the whole line runs over
+	{ 3100005, "VK2ABC Mary Ann Wagga Wagga NSW" },			// two-word name and town
+	{ 3100006, "Steven Peters" },					// a template without the callsign
+	{ 3100007, "KC8WXM STEVEN PETOSKEY MI" },			// upper case
+	{ 3100008, "DL1ABC Maximilianus Oberschleissheimerstrasse BY" },	// 48 characters, a word wider than a line
+	{ 3100009, "Steven KC8WXM" },					// the callsign last
+	{ 3100010, "2E0ABC Al Leeds" },					// a callsign starting with a digit
+};
+
+bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
+{
+	for (size_t i = 0; i < sizeof sim_iddb / sizeof sim_iddb[0]; i++) {
+		if (sim_iddb[i].id == id) {
+			snprintf(out, len, "%s", sim_iddb[i].text);
+			return true;
+		}
+	}
+	return false;
+}
+
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
 {
 	channel_t ch;
@@ -1363,6 +1394,9 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 
 static const char *contact_name(uint32_t id, bool group)
 {
+	for (uint8_t i = 0; i < n_ct_edits; i++)	// saved by the contact editor
+		if (sim_ct_edits[i].c.id == id && (sim_ct_edits[i].c.type == CONTACT_GROUP) == group)
+			return sim_ct_edits[i].c.name;
 	if (worst) {
 		for (size_t i = 0; i < N_WORST; i++)
 			if (worst_contacts[i].id == id && (worst_contacts[i].type == CONTACT_GROUP) == group)
@@ -1378,6 +1412,15 @@ static const char *contact_name(uint32_t id, bool group)
 // ---------------- the radio core ----------------
 
 static radio_view_t view;
+static radio_caller_t sim_caller;	// the last caller's whole text, as the radio core keeps it (radio_caller_text)
+
+bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
+{
+	if (id == 0 || sim_caller.id != id || len == 0)
+		return false;
+	snprintf(out, len, "%s", sim_caller.text);
+	return true;
+}
 static uint32_t serial;
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t satellite_view;
@@ -1482,8 +1525,8 @@ static bool t3_tagged;
 int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable)
 {
 	(void)ch;
-	if (worst && num > 984)
-		num -= 984;	// the worst-case codeplug numbers the same positions from 985
+	if (worst && num >= WORST_FIRST)
+		num = worst_twin(num);	// the worst-case codeplug's twin of a channel
 	if (!t3_tagged || (num != 3 && num != 5))
 		return -1;
 	if (usable != NULL)
@@ -1648,8 +1691,9 @@ void sim_worst(bool on)
 {
 	worst = on;
 	if (on) {
-		view.zone_pos = 2;
+		view.zone_pos = 41;	// "42/80", a four-digit channel number
 		load_channel();
+		view.power = 2;	// the longest level name, "500mW"
 	}
 }
 
@@ -1938,6 +1982,16 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	view.dmr.call.group = group;
 	view.dmr.call.to_us = !group;
 	strcpy(view.dmr.call.src_name, contact_name(src, false));
+	if (view.dmr.call.src_name[0] != 0 && sim_caller.id == src)
+		sim_caller.id = 0;	// a contact's name: no database text
+	if (view.dmr.call.src_name[0] == 0) {	// as the radio core: the database's text cut to a contact name's length,
+		char text[64];				// and kept whole for radio_caller_text
+		if (dmr_iddb_lookup(src, text, sizeof text)) {
+			snprintf(view.dmr.call.src_name, sizeof view.dmr.call.src_name, "%s", text);
+			sim_caller.id = src;
+			snprintf(sim_caller.text, sizeof sim_caller.text, "%s", text);
+		}
+	}
 	if (group)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));
 	strncpy(view.dmr.alias, alias != NULL ? alias : "", RADIO_ALIAS_MAX);
@@ -4135,7 +4189,7 @@ static bool run_token(char *t, char *err, size_t len)
 		if (n == 0)
 			n = view.channel_number;
 		else if (worst && n < WORST_FIRST)
-			n += WORST_FIRST - 1u;	// channel n's worst-case twin
+			n = worst_num((uint16_t)n);	// channel n's worst-case twin
 		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;
@@ -4159,10 +4213,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_NXDN
-	if (strcmp(t, "nxdnrx") == 0) {
-		unsigned src = 0, dst = 0;
+	if (strcmp(t, "nxdnrx") == 0) {		// an NXDN call: src,dst[,g|e|p[,ran]] (the RAN heard; else the channel's)
+		unsigned src = 0, dst = 0, ran = view.nxdn.rx_ran ? view.nxdn.rx_ran : view.nxdn.tx_ran;
 		char kind = 'g';
-		if (arg == NULL || sscanf(arg, "%u,%u,%c", &src, &dst, &kind) < 2) {
+		if (arg == NULL || sscanf(arg, "%u,%u,%c,%u", &src, &dst, &kind, &ran) < 2) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -4171,6 +4225,7 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' ? 0 : RADIO_NXDN_PLAYED));
 		view.nxdn.src = (uint16_t)src;
 		view.nxdn.dst = (uint16_t)dst;
+		view.nxdn.ran = (uint8_t)ran;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -4261,10 +4316,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_P25
-	if (strcmp(t, "p25rx") == 0) {		// a P25 call: src,dst[,u|e|o] (unit call, encrypted, other talk group)
-		unsigned src = 0, dst = 0;
+	if (strcmp(t, "p25rx") == 0) {		// a P25 call: src,dst[,u|e|o[,nac]] (unit call, encrypted, other talk group;
+						// the NAC heard in hex, else the channel's)
+		unsigned src = 0, dst = 0, nac = view.p25.rx_nac;
 		char kind = 'g';
-		if (arg == NULL || sscanf(arg, "%u,%u,%c", &src, &dst, &kind) < 2) {
+		if (arg == NULL || sscanf(arg, "%u,%u,%c,%x", &src, &dst, &kind, &nac) < 2) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -4273,6 +4329,7 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' || kind == 'o' ? 0 : RADIO_P25_PLAYED));
 		view.p25.src = src;
 		view.p25.dst = dst;
+		view.p25.nac = (uint16_t)nac;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
