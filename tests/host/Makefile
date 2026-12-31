@@ -255,6 +255,11 @@ fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
 TESTS   += airSoftmodemTest
 airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/radio/tones.c $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_AIR_RX_ADAPT=1 -o $@ airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_framer.c $(P25) $(FEC) -lm
+TESTS   += airRxChannelTest
+# -O2 (not for coverage): 8 s instead of 18; -U_FORTIFY_SOURCE as TESTOPT (above). -ffp-contract=off: steadier frame counts
+airRxChannelTest: airRxChannelTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_baseband.h
+	$(CC) $(CFLAGS) $(if $(filter 1,$(COVERAGE)),,-O2) -U_FORTIFY_SOURCE -ffp-contract=off -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_AIR_RX_ADAPT=1 -o $@ airRxChannelTest.c $(CORE)/air/air_softmodem.c $(CORE)/radio/tones.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
+
 # The soft modem's transmitter against floating point pulses, and sent through it to its receiver
 TESTS   += airSoftmodemTxTest
 airSoftmodemTxTest: airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_baseband.h
@@ -344,6 +349,7 @@ run: $(TESTS)
 	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest > airSoftmodemTest.out || { cat airSoftmodemTest.out; exit 1; }; tail -1 airSoftmodemTest.out
+	./airRxChannelTest > airRxChannelTest.out || { cat airRxChannelTest.out; exit 1; }; tail -1 airRxChannelTest.out
 	./airSoftmodemTxTest > airSoftmodemTxTest.out || { cat airSoftmodemTxTest.out; exit 1; }; tail -1 airSoftmodemTxTest.out
 	./airTapTest > airTapTest.out || { cat airTapTest.out; exit 1; }; tail -1 airTapTest.out
 	./p25EngineTest
@@ -428,11 +434,13 @@ radioTaskTestModes: radioTaskTest.c $(CORE)/radio/radio_task.c $(wildcard $(CORE
 	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 \
 		-DCONFIG_DMR=1 -DCONFIG_DMR_PRIVACY=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ radioTaskTest.c
 
-# The same with a modem that plays the voice itself (CAP_MODEM_VOICE): the speaker path during a call
+# The same with a modem that plays the voice itself (CAP_MODEM_VOICE, so no MCU voice): the speaker path during a call,
+# and no voice test signal or capture over the debug link, though capture is built
 TESTS   += radioCoreTestModemVoice
 radioCoreTestModemVoice: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                          $(CORE)/ui/ui_svc.h
-	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 -DFAKE_MODEM_VOICE=1 -o $@ $(RCORE) -lm $(CRC16)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 -DFAKE_MODEM_VOICE=1 -DRFOUNDRY_MCU_VOICE=0 \
+		-DCONFIG_VOICE_CAPTURE=1 -o $@ $(RCORE) -lm $(CRC16)
 # The same with air band receive off (CONFIG_AM_RX=0) and without the volume knob's filter (BOARD_KNOB_FILTER)
 TESTS   += radioCoreTestNoAm
 radioCoreTestNoAm: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
@@ -499,7 +507,7 @@ radioCoreTestNxdnModemVoice: $(RCNXDN) $(wildcard $(CORE)/radio/*.h) $(wildcard 
                              $(CORE)/dmr/dmrDataService.h $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) \
                              $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 -o $@ $(RCNXDN) -lm
+		-DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 -DRFOUNDRY_MCU_VOICE=0 -o $@ $(RCNXDN) -lm
 
 # P25 and NXDN together, no lending vocoder: one engine at a time, NXDN in the memory P25 keeps for itself. With the
 # detour (CONFIG_RADIO_DETOUR, docs/spec/debuglink.md 7.4), whose return covers the P25 and NXDN settings too
@@ -529,7 +537,7 @@ radioCoreTestAirModemVoice: $(RCAIR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(
                             $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/ysf/*.h) \
                             $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_AIR_RAW=1 -DFAKE_MODEM_VOICE=1 -DRFOUNDRY_MCU_VOICE=0 \
 		-o $@ $(RCAIR) -lm
 
 # YSF with APRS (a caller's position goes into the station list) and a vocoder that lends all its memory, as the HR_C7000
@@ -901,7 +909,7 @@ SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c 
 	$(ROOT)/drivers/modem/sct/sct_spi.c $(ROOT)/drivers/modem/sct/sct_health.c $(ROOT)/drivers/modem/sct/sct_tap.c \
 	$(ROOT)/drivers/modem/sct/sct_ring.c $(ROOT)/drivers/modem/sct/sct_air.c \
 	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c \
-	$(CORE)/dmr/fec/dmrFec.c
+	$(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
 
@@ -1064,8 +1072,9 @@ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 		-DCONFIG_AM_RX=0 -DCONFIG_GPS=0 -o $@ \
 		uiFlowTest.c $(UIAPP) -lz
 
+# With the Computer link over Bluetooth too: its pairing question has a row more
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
 # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
@@ -1128,7 +1137,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 
 # AMBE+2 3600x2450 air frame FEC and interleaving (core/dmr/ambe), with vectors from the stock DM-1701 codec's FEC
 # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)
-TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest
+TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest
 
 ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
@@ -1141,6 +1150,12 @@ ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/a
 	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h
 	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
 	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
+# The same interface on a board whose modem plays the voice
+ambeVoiceNoneTest: ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c $(ROOT)/hal/hal_traits.h
+	$(CC) $(CFLAGS) -DRFOUNDRY_MCU_VOICE=0 -DCONFIG_VOICE_CAPTURE=1 -DCONFIG_NET_USRP=1 -DCONFIG_SIG_TONES=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c
+# and on one without the packet modem, which has no voice frames to count
+ambeVoiceNoneNoPmTest: ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(ROOT)/hal/hal_traits.h
+	$(CC) $(CFLAGS) -DRFOUNDRY_MCU_VOICE=0 -DRFOUNDRY_PACKET_MODEM=0 -DCONFIG_VOICE_CAPTURE=1 -DCONFIG_NET_USRP=1 -DCONFIG_SIG_TONES=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceNoneTest.c $(CORE)/dmr/ambe/ambeVoice.c
 
 # DMR AES-256 voice decryption (core/dmr/dmrAes.c): FIPS-197, the MI words, a captured test call, the hook
 TESTS   += dmrAesTest
@@ -1160,8 +1175,9 @@ micGainTest: micGainTest.c $(CORE)/radio/mic_gain.c $(CORE)/radio/mic_gain.h $(R
 # The debug link's Tier III view sections (core/debuglink/debuglink_t3.c): each fits a reply at its widest
 TESTS   += t3ViewTest
 t3ViewTest: t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c $(wildcard $(CORE)/debuglink/*.h) \
-	    $(CORE)/radio/radio.h $(CORE)/radio/radio_trunk.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c
+	    $(CORE)/radio/radio.h $(CORE)/radio/radio_trunk.h $(CORE)/ui/ui_svc_trunk.c $(CORE)/ui/ui_svc.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ t3ViewTest.c $(CORE)/debuglink/debuglink_t3.c $(CORE)/debuglink/dl_fmt.c \
+		$(CORE)/ui/ui_svc_trunk.c
 
 run: run-t3view
 run-t3view: t3ViewTest
@@ -1250,10 +1266,12 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
+	./ambeVoiceNoneTest
+	./ambeVoiceNoneNoPmTest
 	./sigToneTest
 	./micGainTest
 	./miclimitTest
@@ -2154,7 +2172,7 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
 # the ID database's edges, erase and replace routed by owner, the range refusing foreign data while the sectors keep
 # working, the late mount, sector_blocks, a board's own range, the mutex around every chip access
 NSTORE  := $(ROOT)/drivers/flash/nand_store/nand_store.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(NBLK) \
-           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
 TESTS   += nandStoreTest
 nandStoreTest: nandStoreTest.c $(NSTORE) $(ROOT)/drivers/flash/nand_store/nand_store.h \
                $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
@@ -2388,6 +2406,14 @@ run: run-t3access
 run-t3access: t3AccessTest
 	./t3AccessTest
 .PHONY: run-t3access
+# The same without telephone calls (CONFIG_DMR_TRUNK_GW off, as on a radio whose default leaves them out)
+TESTS   += t3AccessNoGwTest
+t3AccessNoGwTest: t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h)
+	$(CC) $(CFLAGS) -DCONFIG_DMR_TRUNK_GW=0 -o $@ t3AccessTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(CRC16)
+run: run-t3access-nogw
+run-t3access-nogw: t3AccessNoGwTest
+	./t3AccessNoGwTest
+.PHONY: run-t3access-nogw
 # The engine with the radio's receive chain (CACH, short LC, slot type, BPTC) on raw control channel bursts
 TESTS   += t3SiteTest
 t3SiteTest: t3SiteTest.c $(T3PDU) $(CORE)/dmr/trunk/t3_ms.c $(wildcard $(CORE)/dmr/trunk/*.h) data/t3_site_tscc.jsonl

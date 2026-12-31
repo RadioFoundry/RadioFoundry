@@ -97,6 +97,7 @@ typedef struct {
 	bool (*group_ok)(uint32_t tg, void *ctx);	// optional lookup instead of / besides the table
 	void *group_ctx;
 	uint32_t base_group;	// a talkgroup the talk target stands in for, heard all the same (a one-shot's); 0 none
+	bool none;		// no call at all: a trunked system off a call, whose calls come only by its grants
 } dmr_listen_filter_t;
 
 // Voice privacy hook: transform the 27 raw AMBE octets of a burst in place (TX before queueing, RX before the sink).

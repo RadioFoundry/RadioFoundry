@@ -451,6 +451,25 @@ static void test_usrp_tx_lost(void)
 	tick();
 }
 
+// Only DMR and FM take the host's audio: in the other modes a key would send the microphone, so it is refused
+static void test_usrp_tx_digital(void)
+{
+	static const radio_mode_t modes[] = { RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
+	for (unsigned m = 0; m < sizeof modes / sizeof modes[0]; m++) {
+		reset();
+		usrp_net_start();
+		view.ch.mode = modes[m];
+		now += 1000;	// past the view's refresh
+		tick();
+		uint32_t seq = 100;
+		for (int i = 0; i < 5; i++) {
+			peer_frame(0x0A000063u, true, seq++, 2000);
+			tick();
+		}
+		CHECK(host_downs == 0 && !keyed && !audio_mux_host_transmits());
+	}
+}
+
 static void test_usrp_tx(void)
 {
 	reset();
@@ -723,6 +742,7 @@ int main(void)
 	test_usrp_rx_slow_link();
 	test_usrp_tx();
 	test_usrp_tx_lost();
+	test_usrp_tx_digital();
 	test_host_only();
 #if CONFIG_APRS_RX
 	test_mux_aprs();

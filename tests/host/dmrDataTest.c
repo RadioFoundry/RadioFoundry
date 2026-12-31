@@ -181,6 +181,30 @@ static void testTMSRates(void)
 	}
 }
 
+// The text is encoded where the packet is built: the longest one arrives whole behind the full header, where it stays
+// put, and behind the compressed one, where it moves down over itself
+static void testTMSInPlace(void)
+{
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	char text[141];
+
+	for (int i = 0; i < 140; i++) text[i] = (char)('!' + (i * 7) % 90);
+	text[140] = 0;
+	for (int c = 0; c < 2; c++)
+	{
+		dmrDataUDP_t udp;
+		dmrDataTMS_t tms;
+
+		dmrDataSetUdpCompression(c ? DMR_UDPC_ALL : DMR_UDPC_OFF);
+		int n = dmrDataBuildTMS(false, 235, 9997008, text, 3, false, DMR_TYPE_RATE_3_4, 0, bursts, DMR_DATA_MAX_BURSTS);
+		CHECK(n > 0 && feed(bursts, n) == DMR_DATA_RX_PACKET);
+		CHECK(dmrDataRxPacket.sap == (c ? DMR_SAP_UDPIP_COMPRESSION : DMR_SAP_IP));
+		CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && udp.length == 6 + 2 * 140);
+		CHECK(dmrDataDecodeTMS(udp.payload, udp.length, &tms) && strcmp(tms.text, text) == 0);
+	}
+	dmrDataSetUdpCompression(DMR_UDPC_AUTO);
+}
+
 // Any IP protocol: built from layer 4, received back unchanged; a UDP checksum is right for the CAI addresses
 static void testIPPackets(void)
 {
@@ -1753,6 +1777,71 @@ static void testPrivacy(void)
 	CHECK(dmrDataPrivacyAllows(b, n) && dmrDataPrivacyAllows(u, nu));
 }
 
+// The encoder and the burst builders work in one buffer: an encrypted packet is counted by the lengths it had before,
+// and a build that refuses leaves the packet for the next (ipTransmit falls back from confirmed to unconfirmed)
+static void testOneBuffer(void)
+{
+	static const uint16_t key = 0x2503;
+	dmrDataPrivacy_t on = { DMR_DATA_PRIVACY_ENCRYPT, DMR_DATA_ALG_BASIC, testCrypt, &key };
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS], want[DMR_DATA_MAX_BURSTS];
+	dmrDataIpTxStats_t clear, st;
+	uint8_t l4[8 + 60] = { 50000 >> 8, 50000 & 0xFF, 0, 161, 0, sizeof(l4) };
+	const uint8_t *pdu;
+	uint8_t sap;
+
+	for (int i = 8; i < (int)sizeof(l4); i++) l4[i] = (uint8_t)(0x30 + i);
+	memset(b, 0, sizeof(b));
+	memset(want, 0, sizeof(want));
+	dmrDataSetUdpCompression(DMR_UDPC_AUTO);
+	dmrDataSetPrivacy(NULL);
+	dmrDataResetIpTxStats();
+	CHECK(dmrDataBuildIP(false, 100, 10005, DMR_IP_PROTO_UDP, l4, sizeof(l4), DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS) > 0);
+	dmrDataGetIpTxStats(&clear);
+	dmrDataSetPrivacy(&on);
+	dmrDataResetIpTxStats();
+	CHECK(dmrDataBuildIP(false, 100, 10005, DMR_IP_PROTO_UDP, l4, sizeof(l4), DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS) > 0);
+	dmrDataGetIpTxStats(&st);
+	CHECK(st.sap3 == 1 && st.octetsSaved == 19 && memcmp(&st, &clear, sizeof(st)) == 0);
+
+	int n = dmrDataEncodeIP(false, 100, 10005, dmrDataIdAddress(false, 100), dmrDataIdAddress(false, 10005),
+							DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, l4, sizeof(l4), true, 7, &pdu, &sap);
+	int nw = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, false, 100, 10005, pdu, n, DMR_TYPE_RATE_1_2, 0, want, DMR_DATA_MAX_BURSTS);
+	n = dmrDataEncodeIP(false, 100, 10005, dmrDataIdAddress(false, 100), dmrDataIdAddress(false, 10005),
+						DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, l4, sizeof(l4), true, 7, &pdu, &sap);
+	CHECK(dmrDataBuildConfirmed(sap, 100, 10005, pdu, n, DMR_TYPE_RATE_1_2, 0, true, ~0ULL, 0, b, 3) == 0);
+	CHECK(dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, false, 100, 10005, pdu, n, DMR_TYPE_RATE_1_2, 0, b, 3) == 0);
+	int nb = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, false, 100, 10005, pdu, n, DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(nw > 0 && nb == nw && memcmp(b, want, (size_t)nw * sizeof(b[0])) == 0);
+
+	// The same for a datagram built from its payload: encrypted, it counts what it counts in the clear
+	dmrDataSetPrivacy(NULL);
+	dmrDataResetIpTxStats();
+	CHECK(dmrDataBuildUDP(false, 100, 10005, 50000, 161, &l4[8], sizeof(l4) - 8, DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS) > 0);
+	dmrDataGetIpTxStats(&clear);
+	dmrDataSetPrivacy(&on);
+	dmrDataResetIpTxStats();
+	CHECK(dmrDataBuildUDP(false, 100, 10005, 50000, 161, &l4[8], sizeof(l4) - 8, DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS) > 0);
+	dmrDataGetIpTxStats(&st);
+	CHECK(st.sap3 == 1 && st.octetsSaved == 19 && memcmp(&st, &clear, sizeof(st)) == 0);
+	dmrDataSetPrivacy(NULL);
+
+	// Nothing read beyond a pdu too short for a compressed header, and no saving counted from a length that isn't longer
+	CHECK(dmrDataIpFullLength(DMR_SAP_UDPIP_COMPRESSION, NULL, 9) == 9);
+	CHECK(dmrDataIpFullLength(DMR_SAP_UDPIP_COMPRESSION, l4, 4) == 4);
+	CHECK(dmrDataIpFullLength(DMR_SAP_IP, l4, 30) == 30);
+	// The shortest compressed header, 5 octets with both ports as IDs, is all header: 28 octets in full. One that
+	// says an extended port header follows, but ends before it, is taken as it is
+	static const uint8_t h5[5] = { 0, 1, 0, 98, 98 }, h5x[5] = { 0, 1, 0, 0, 98 };
+	CHECK(dmrDataIpFullLength(DMR_SAP_UDPIP_COMPRESSION, h5, 5) == 28);
+	CHECK(dmrDataIpFullLength(DMR_SAP_UDPIP_COMPRESSION, h5x, 5) == 5);
+	CHECK(dmrDataIpFullLength(DMR_SAP_UDPIP_COMPRESSION, h5x, 7) == 28);
+	dmrDataResetIpTxStats();
+	dmrDataCountIpTx(DMR_SAP_UDPIP_COMPRESSION, 10, 20, DMR_TYPE_RATE_1_2, false);
+	dmrDataCountIpTx(DMR_SAP_UDPIP_COMPRESSION, 28, -1, DMR_TYPE_RATE_1_2, false);
+	dmrDataGetIpTxStats(&st);
+	CHECK(st.sap3 == 2 && st.octetsSaved == 0 && st.blocksSaved == 0);
+}
+
 // The radio's text as it is sent: Latin-1, the font's glyph bytes and, with a CJK catalog, its UTF-8 (a translated
 // canned reply) become their characters, not one character a byte
 static void testTextEncodings(void)
@@ -1810,6 +1899,7 @@ int main(void)
 	testPadding(DMR_TYPE_RATE_3_4);
 	testPadding(DMR_TYPE_RATE_1);
 	testTMSRates();
+	testTMSInPlace();
 	testIPPackets();
 	testRawPacket();
 	testTMSAck();
@@ -1831,6 +1921,7 @@ int main(void)
 	testCodedFrames();
 	testShortPayloads();
 	testPrivacy();
+	testOneBuffer();
 	testFuzz();
 	testClearedBits();
 	testTextEncodings();

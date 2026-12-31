@@ -36,7 +36,9 @@ export function systemsTab(api, features) {
 			button(t("editor.modes.add"), () => {
 				const s = newSystem(m, Number(pick.value), newName(m, t));
 				systemDialog(api, s, true);
-			}, { disabled: full }), ham)) : null,
+			}, { disabled: full }), ham))
+			// a radio that runs no mode with systems: say why there is nothing to add
+			: h("p", { class: "small" }, t("editor.modes.none_offered")),
 	];
 	if (!systems.length) parts.push(h("p", { class: "grid-empty muted" }, t("editor.empty.systems")));
 	else {
@@ -64,9 +66,6 @@ export function systemsTab(api, features) {
 	}
 	return h("div", {}, ...parts);
 }
-
-// Whether the tab is shown: a system type offered, or systems in the codeplug
-export const systemsShown = (m, features) => offeredTypes(m, features).length > 0 || (m.systems ?? []).length > 0;
 
 function newName(m, t) {
 	const names = new Set((m.systems ?? []).map((s) => s.name));

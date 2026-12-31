@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The debug link's Tier III view sections (core/debuglink/debuglink_t3.c): each fits one GET_VIEW reply with every
-// field at its widest, so no key is cut off by truncated=1 (docs/spec/debuglink.md 3.7, 3.26).
+// field at its widest, so no key is cut off by truncated=1 (docs/spec/debuglink.md 3.7, 3.26). And the UI's reading
+// of the view (core/ui/ui_svc_trunk.c): a gateway caller's number.
 #include <stdio.h>
 #include <string.h>
 #include "debuglink/debuglink.h"
 #include "debuglink/dl_frame.h"
 #include "radio/radio.h"
 #include "radio/radio_trunk.h"
+#include "ui/ui_svc.h"
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
@@ -19,6 +21,14 @@ static radio_t3_setup_t staged;
 uint32_t hal_millis(void) { return 0x7FFFFFFFu; }
 void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx) { fn(&wide, ctx); }
 void radio_req_t3(uint8_t cmd) { (void)cmd; }
+void radio_req_t3_dial(const char *digits) { (void)digits; }
+void radio_req_t3_poll(uint32_t id) { (void)id; }
+bool radio_t3_name(uint8_t n, char *name) { (void)n; (void)name; return false; }
+bool radio_t3_usable(uint8_t n) { (void)n; return false; }
+bool t3_dial_gw(uint32_t id) { return id == T3_ID_PSTNI || id == T3_ID_PSTNDI; }
+// PSTNI and its offset timing ID are one gateway
+bool t3_ms_same_party(uint32_t a, uint32_t b) { return a == b || (t3_dial_gw(a) && t3_dial_gw(b)); }
+void str_copy(char *dst, size_t cap, const char *src) { snprintf(dst, cap, "%s", src); }
 radio_t3_setup_t *radio_t3_staged(void) { return &staged; }
 void radio_t3_reset(radio_t3_setup_t *s) { (void)s; }
 void radio_t3_fix(radio_t3_setup_t *s) { (void)s; }
@@ -84,6 +94,23 @@ int main(void)
 #endif
 #if CONFIG_DMR_TRUNK_SUPL
 	CHECK(has(text, "t3.supl_age_ms="));
+#endif
+
+#if CONFIG_DMR_TRUNK_GW
+	// A gateway's caller number: the call's while followed; while one rings, only where the ringing call is asked
+	// for (the incoming call screen), never an earlier call's from that gateway (Last heard)
+	char num[T3_DIAL_MAX + 1];
+	memset(&wide, 0, sizeof wide);
+	wide.on = wide.call_cli = true;
+	wide.cli_gw = T3_ID_PSTNI;
+	wide.cli_n = 7;
+	wide.state = T3_CAMPED;
+	CHECK(ui_svc_t3_cli(T3_ID_PSTNI, false, num, sizeof num) && num[0] == '\0');
+	CHECK(ui_svc_t3_cli(T3_ID_PSTNI, true, num, sizeof num) && strcmp(num, "9999999") == 0);
+	wide.state = T3_FOLLOW;
+	CHECK(ui_svc_t3_cli(T3_ID_PSTNI, false, num, sizeof num) && strcmp(num, "9999999") == 0);
+	// The call named by the gateway's offset timing ID: the number sent from its aligned one is its own
+	CHECK(ui_svc_t3_cli(T3_ID_PSTNDI, false, num, sizeof num) && strcmp(num, "9999999") == 0);
 #endif
 
 	printf("t3ViewTest: %d failures\n", failures);
