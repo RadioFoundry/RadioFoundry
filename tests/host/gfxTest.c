@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // UI drawing on the host: text helpers, row-change flushing, and Home / quick settings rendered at each display
-// class (160x120 and 160x128 color, 128x64 mono, 240x320 layout only), written to out/*.ppm for a look. The 16-color
+// class (160x120 and 160x128 color, 128x64 mono, 240x320 layout only), written to out/*.ppm for a theme. The 16-color
 // frame buffer (bpp 4: palette, reuse, nearest color, captures) and anti-aliased text.
 #include <stdio.h>
 #include <string.h>
@@ -9,6 +9,8 @@
 #include "board.h"
 #include "ui/gfx.h"
 #include "ui/fmt.h"
+#include "ui/theme/theme.h"
+#include "theme_cfg.h"
 #include "ui/ui_screens.h"
 #include "ui/ui_svc.h"
 #include "ui/i18n.h"
@@ -286,13 +288,15 @@ static void render_set(const char *cls)
 	CHECK(ui_quick_kind(2, &v) == QT_CC && ui_quick_kind(7, &v) == QT_TALK_TO);
 	CHECK(ui_quick_tile(7, &v, &s, label, sizeof label, value, sizeof value) && strncmp(label, "8" TEXT_ALT_OPEN "Talk to", 9) == 0);
 
-	// Layout sanity: regions in order and inside the screen
+	// Layout sanity: the hint row at the bottom, and the theme's table fitted with this layout's fonts (tools/theme.py
+	// mirrors ui_layout_init's display classes)
 	const ui_layout_t *L = &ui_layout;
-	CHECK(L->channel_y >= L->strip_h);
-	CHECK(L->talk_y >= L->channel_y + L->large->h);
-	CHECK(L->activity_y >= L->chips_y + L->small->h);
-	CHECK(L->activity_h >= L->small->h);
 	CHECK(L->hint_y + L->small->h == gfx_height());
+	// The theme's hint role is the layout's; its content roles in order of size, as tools/theme.py fits them to the
+	// display's worst-case text
+	CHECK(theme_role_font(THEME_R_HINT) == L->small && theme_role_font(THEME_R_SMALL)->h >= L->small->h &&
+	      theme_role_font(THEME_R_LARGE)->h >= theme_role_font(THEME_R_MEDIUM)->h &&
+	      theme_role_font(THEME_R_MEDIUM)->h >= theme_role_font(THEME_R_SMALL)->h);
 	// P5: the channel name and the talk target are the two largest text items
 	CHECK(L->large->h >= L->medium->h && L->medium->h >= L->small->h);
 }
@@ -880,13 +884,14 @@ static void test_cjk_layout(void)
 	ui_layout_init();
 	CHECK(ui_layout.small->h == CJK_FONT_H && ui_layout.tiny->h == CJK_FONT_H);
 	CHECK(ui_layout.small->w == 8 && ui_layout.row_h == CJK_FONT_H + 1);
-	// Home gives up its zone line for the 16 px rows, and its activity region still holds one
-	CHECK(ui_layout.zone_y < 0 && ui_layout.hint_y - ui_layout.activity_y >= CJK_FONT_H);
+	// Home's table is the one fitted to the 16 px rows (it gives up its zone line for them, tools/theme.py)
+	CHECK(theme_role_font(THEME_R_HINT) == ui_layout.small);
 	// A list row is one 16 px line and a pixel: 5 rows where the 6x12 font fits 7
 	CHECK((ui_layout.hint_y - ui_layout.strip_h) / ui_layout.row_h == 5);
 	CHECK(lang_set(LANG_ENGLISH));
 	ui_layout_init();
-	CHECK(ui_layout.small->w == 6 && ui_layout.small->h == 12 && ui_layout.tiny->w == 5 && ui_layout.zone_y >= 0);
+	CHECK(ui_layout.small->w == 6 && ui_layout.small->h == 12 && ui_layout.tiny->w == 5 &&
+	      theme_role_font(THEME_R_HINT) == ui_layout.small);
 	gfx_init(&disp);
 	ui_layout_init();
 }
@@ -949,12 +954,15 @@ static void test_text_cut_round_trip(void)
 static int meter_right(int y, int h)
 {
 	int right = -1;
-	for (int yy = y; yy < y + h; yy++)
+	for (int yy = y; yy < y + h; yy++) {
+		if (gfx_get_pixel(0, yy) == ui_col.line && gfx_get_pixel(gfx_width() - 1, yy) == ui_col.line)
+			continue;	// a rule across the screen, not the meter
 		for (int x = 0; x < gfx_width(); x++) {
 			color_t c = gfx_get_pixel(x, yy);
 			if ((c == ui_col.rx || c == ui_col.line) && x > right)
 				right = x;
 		}
+	}
 	return right;
 }
 
@@ -975,7 +983,7 @@ static void test_meter_width(void)
 	for (int i = 0; i < 2; i++) {
 		v.rssi_dbm = i ? -100 : -99;
 		ui_draw_home(&v, &st);
-		right[i] = meter_right(L->activity_y, L->small->h);
+		right[i] = meter_right(L->strip_h, L->hint_y - L->strip_h);
 	}
 	CHECK(right[0] > 0 && right[0] == right[1]);
 

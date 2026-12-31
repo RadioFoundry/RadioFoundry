@@ -28,6 +28,9 @@
 #define TEXT_ALT_OPEN	"\x1d"
 #define TEXT_ALT_NEXT	"\x1f"
 #define TEXT_ALT_CLOSE	"\x1e"
+// Where a text may go on to a second line (docs/spec/theme.md): a theme's head part draws what comes before it, its
+// tail part the rest, both from the same alternate
+#define TEXT_BREAK	"\x1c"
 #define GLYPH_FIRST_EXTRA	0x80
 #define GLYPH_EXTRA_COUNT	4	// the extras a font can hold; the icons after them are drawn from lines only
 #define FONT_LATIN1_FIRST	0xA0u
