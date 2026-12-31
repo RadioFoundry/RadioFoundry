@@ -563,8 +563,6 @@ static void testReverseChannel(void)
 	testRcFieldWeak();
 }
 
-// A cease field received from 3/4 of a symbol early to DMR_CEASE_LATE symbols late: read right at every color code; a
-// power command, a field with another color code's EMB, a sync or a random one seldom or never taken
 // A field's symbols as received late twentieths of a symbol late (a mix of each symbol and the next), DMR_SYMBOL_SOFT
 // for +1, with the DMR_CEASE_LATE before it
 static void lateSymbols(const int8_t *x, int late, int8_t *y)
@@ -580,6 +578,8 @@ static void lateSymbols(const int8_t *x, int late, int8_t *y)
 	}
 }
 
+// A cease field received from 3/4 of a symbol early to DMR_CEASE_LATE symbols late: read right at every color code;
+// a field with another color code's EMB never taken, a power command, a sync or a random one seldom
 static void testCeaseFromSymbols(void)
 {
 	int miss = 0, wrong = 0, other = 0, n = 0, taken = 0;
@@ -611,7 +611,7 @@ static void testCeaseFromSymbols(void)
 	}
 	CHECK(wrong == 0, "cease from symbols: %d wrong", wrong);
 	CHECK(miss == 0, "cease from symbols: %d missed", miss);
-	CHECK(other < n / 500, "cease from symbols: %d of %d with another color code taken", other, n);
+	CHECK(other == 0, "cease from symbols: %d of %d with another color code taken", other, n);
 
 	// Our color code's EMB of a voice burst (PI 0, or another LCSS) before a cease's RC bits: not taken, as by the bits
 	int voice = 0;
