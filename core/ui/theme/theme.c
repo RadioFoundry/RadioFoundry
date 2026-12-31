@@ -198,7 +198,10 @@ void theme_draw(uint8_t screen, const radio_view_t *v, const ui_state_t *s, int 
 			!(kind <= K_ONEOF && top == 3);	// no frame left: a table nested deeper is left out (theme.py refuses one)
 		int gap = table[8 + (r[5] & 7)];
 		const font_t *f = theme_role_font(r[3] >> 5);
-		int len = vert ? r[7] : r[6], room = p->a1 - p->a0 - gap, lines = 1;
+		int len = r[6], room = p->a1 - p->a0 - gap, lines = 1;
+		if (vert) {	// a height: pixels, or with bit 7 lines of a role, from this table's font (theme.md 6)
+			len = r[7] & 0x80 ? (r[7] >> 3 & 15) * theme_role_font(r[7])->h : r[7];
+		}
 		int w = vert ? p->cw : room;
 		uint8_t tone = 0;
 		bool share = kind == K_ONEOF || (kind == K_STACK && vert && len == 0 && !fill);

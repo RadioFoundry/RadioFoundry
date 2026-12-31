@@ -462,9 +462,46 @@ class Fitter:
 		for c in ends + starts:
 			if c.get("center"):
 				# centered in the room left when it is drawn (theme.c): its height and the center alignment
-				c = dict(c, height=self.height(c), align="center")
+				c = dict(c, height=self.height(c), align="center", _auto_h=True)
 			n += self.record(c, out, depth)
 		return n
+
+	def lines_of(self, item):
+		"""An item's height as (n, role) when it is n lines of one role, nothing else: a text on one line, a row of
+		texts (its baseline role's line), a stack of such items without gaps; else None"""
+		if "rule" in item or "bar" in item or "meter" in item:
+			return None
+		if "list" in item:
+			return (1, self.role(item))
+		if "row" in item:
+			kids = [c for c in item["row"] if self.panel_ok(c)]
+			if not kids or any(set(c) & {"row", "stack", "one_of", "rule", "bar", "meter"} for c in kids):
+				return None
+			return (1, self.role({"role": item["baseline"]}) if "baseline" in item else min(self.role(c) for c in kids))
+		if "stack" in item or "one_of" in item:
+			kids = [c for c in item.get("stack", item.get("one_of", [])) if self.panel_ok(c)]
+			if "one_of" in item:
+				kids = kids[:1]
+			else:
+				whens = {c.get("when") for c in kids}
+				kids = [c for c in kids if not (c.get("when", "").startswith("!") and c["when"][1:] in whens)]
+			parts = [self.lines_of(c) for c in kids]
+			if not parts or None in parts or len({r for _, r in parts}) != 1 or any(c.get("gap", "none") != "none" for c in kids):
+				return None
+			return (sum(n for n, _ in parts), parts[0][1])
+		if item.get("overflow") == "wrap" or not self.sample(item, 1):
+			return None
+		return (1, self.role(item))
+
+	def h_code(self, item, px):
+		"""A container's height byte (theme.md 6): n lines of a role (bit 7, n in bits 3-6, the role in bits 0-2), worked
+		out from the table's own font so a text scale that only changes fonts shares the screen; else pixels"""
+		r = self.lines_of(item)
+		if r and 1 <= r[0] <= 15 and r[0] * self.p.cell(r[1])[1] == px:
+			return 0x80 | r[0] << 3 | r[1]
+		if px >= 0x80:
+			fail(f"a height of {px} px: over 127 and not lines of one role")
+		return px
 
 	def record(self, c, out, depth):
 		p, reg = self.p, self.reg
@@ -495,13 +532,13 @@ class Fitter:
 				fail("a container with more than 255 records")
 			b[3] = nsub
 			if kind == "row" or c.get("side") == "end":
-				b[7] = self.height(c)	# a row, and a stack taken from the end, have a fixed height
+				b[7] = self.h_code(c, self.height(c))	# a row, and a stack taken from the end, have a fixed height
 			if kind == "row":
 				# a row's color byte is its shared baseline, by default its largest role: that role + 1
 				roles = [self.role(k) for k in c["row"] if self.panel_ok(k) and not ({"row", "stack", "one_of", "rule"} & set(k))]
 				b[4] = (self.role({"role": c["baseline"]}) if "baseline" in c else min(roles)) + 1
 			if "height" in c:
-				b[7] = c["height"]
+				b[7] = self.h_code(c, c["height"]) if c.get("_auto_h") else c["height"]
 		elif kind == "text":
 			b[2] = self.fields[c["text"]]["id"]
 			ov = OVERFLOW[c.get("overflow", "fit")]
@@ -613,6 +650,7 @@ def build(reg, theme, panels):
 	# Layout: header 24, directory 8 per table, then each table: header 24, screen directory 4 each, records
 	out = bytearray(24 + 8 * len(tables))
 	dirs = []
+	shared = {}
 	for p, screens in tables:
 		off = len(out)
 		hdr = bytearray(24)
@@ -627,8 +665,10 @@ def build(reg, theme, panels):
 		for i, (num, recs, n) in enumerate(screens):
 			if n > 255:
 				fail(f"screen {num}: more than 255 records")
-			struct.pack_into("<BBH", out, sdir_at + 4 * i, num, n, len(out))
-			out += recs
+			if recs not in shared:	# the same records in another table (a text scale that changes only fonts): once
+				shared[recs] = len(out)
+				out += recs
+			struct.pack_into("<BBH", out, sdir_at + 4 * i, num, n, shared[recs])
 		dirs.append((p, off))
 	if len(out) > 0xFFFF:
 		fail("the pack is over 64 KB")
