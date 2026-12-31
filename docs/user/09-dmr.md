@@ -561,10 +561,10 @@ row it waits 30 s before the next, or less if you press **PTT**.
 
 When you switch the radio off, or select a channel outside the system (a conventional channel, the VFO or a channel of
 another trunked system), a registered radio first de-registers, so the system removes it from its records. The new
-channel follows when the system answers, within 2 seconds, or at once when you press **PTT**. Nothing is sent when the system hasn't accepted a
-registration from the radio, or when the radio may not transmit: on a receive-only channel or system, with TX inhibit
-on, with a critical battery, or when stunned. Another channel of the same system, or a talkgroup picked for now, keeps
-the registration.
+channel follows when the system answers, within 2 seconds, or at once when you press **PTT**. Nothing is sent when the
+system hasn't accepted a registration from the radio, or when the radio may not transmit: on a receive-only channel or
+system, with TX inhibit on, with a critical battery, or when stunned. Another channel of the same system, or a talkgroup
+picked for now, keeps the registration.
 
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The

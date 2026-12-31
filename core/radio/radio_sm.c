@@ -5114,7 +5114,7 @@ static void t3_part_tick(radio_sm_t *sm, uint32_t now_ms)
 			return;
 		}
 	}
-	if (kind == T3_PART_OFF_WAIT && !sm->power_off_busy) {
+	if (kind == T3_PART_OFF_WAIT && (!sm->power_off_busy || (int32_t)(now_ms - sm->t3_off_ms) >= (int32_t)RADIO_POWER_OFF_ARS_MS)) {
 		kind = t3_may_dereg(sm) && t3_ms_deregister(&t3m, now_ms) ? T3_PART_OFF : T3_PART_OFF_SKIP;
 		sm->t3_part = (uint8_t)(kind | (sm->t3_part & T3_PART_THEN));
 	}
@@ -5132,6 +5132,7 @@ static void t3_part_off(radio_sm_t *sm, uint32_t now_ms)
 	bool waiting = kind == T3_PART_CH || kind == T3_PART_VFO;
 	bool sent = waiting && !(sm->t3_part & T3_PART_START);
 	sm->t3_part = sent ? T3_PART_OFF : t3_may_dereg(sm) ? T3_PART_OFF_WAIT : T3_PART_OFF_SKIP;
+	sm->t3_off_ms = now_ms;
 	if (waiting) {
 		sm->t3_part |= (uint8_t)(kind << 4);
 	}
@@ -5146,8 +5147,11 @@ static void t3_part_off_cancel(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t then = (uint8_t)((sm->t3_part & T3_PART_THEN) >> 4);
 	sm->t3_part = T3_PART_NONE;
 	if (then != T3_PART_NONE) {
-		sm->t3_part = then;
-		t3_part_end(sm, now_ms);
+		// Its de-registration on air goes on (the tick makes the change when it's over), one not sent yet goes first
+		sm->t3_part = (uint8_t)(then | (kind == T3_PART_OFF_WAIT ? T3_PART_START : 0u));
+		if (kind != T3_PART_OFF && kind != T3_PART_OFF_WAIT) {
+			t3_part_end(sm, now_ms);	// de-registered already, or nothing to send
+		}
 		return;
 	}
 	if (kind == T3_PART_OFF) {
@@ -10534,6 +10538,7 @@ enum {
 	RQ_KEEP_ROAM	= 1u << 2,	// a roaming search carries on
 	RQ_RETUNES	= 1u << 3,	// changes what the receiver is tuned to: a scan ends first (it stays where it is)
 	RQ_SELECTED	= 1u << 4,	// acts on the channel the receiver is on: in dual watch the selected one
+	RQ_SELECTS	= 1u << 5,	// picks another channel or the VFO (a change that may wait for a de-registration)
 };
 
 static const uint8_t req_flags[RREQ_COUNT] = {
@@ -10546,15 +10551,15 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
 	[RREQ_RETUNE] = RQ_KEEP_APRS,
 	[RREQ_ROAM] = RQ_KEEP_ROAM,
-	[RREQ_CH_STEP] = RQ_RETUNES,
-	[RREQ_ZONE_POS] = RQ_RETUNES,
-	[RREQ_ZONE] = RQ_RETUNES,
-	[RREQ_VFO] = RQ_RETUNES,
-	[RREQ_VFO_STEP] = RQ_RETUNES,
-	[RREQ_VFO_SET] = RQ_RETUNES,
-	[RREQ_VFO_TX] = RQ_RETUNES,
-	[RREQ_VFO_COPY] = RQ_RETUNES,
-	[RREQ_VFO_SFR] = RQ_RETUNES,
+	[RREQ_CH_STEP] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_ZONE_POS] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_ZONE] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_STEP] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_SET] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_TX] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_COPY] = RQ_RETUNES | RQ_SELECTS,
+	[RREQ_VFO_SFR] = RQ_RETUNES | RQ_SELECTS,
 	[RREQ_BANDWIDTH] = RQ_RETUNES,
 	[RREQ_TONE] = RQ_RETUNES,
 	[RREQ_MODE] = RQ_RETUNES,
@@ -10633,7 +10638,11 @@ static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 
 static void vfo_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
-	if (busy || !VFO_AVAILABLE || (req->arg != 0) == sm->view.vfo) {
+	bool vfo = sm->view.vfo;
+#if CONFIG_DMR_TRUNK_TX
+	vfo = vfo || (sm->t3_part & T3_PART_KIND) == T3_PART_VFO;	// on its way there: back moves or ends the wait
+#endif
+	if (busy || !VFO_AVAILABLE || (req->arg != 0) == vfo) {
 		return;
 	}
 	if (req->arg != 0) {
@@ -11334,8 +11343,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	uint8_t waiting = sm->t3_part & T3_PART_KIND;
 	if ((waiting == T3_PART_CH || waiting == T3_PART_VFO) && req->type == RREQ_PTT && req->arg != 0) {
 		t3_part_end(sm, now_ms);	// PTT on the channel chosen: no more waiting for the TSCC's answer
-	} else if ((flags & RQ_RETUNES) != 0 && !dual_running(sm)) {
+	} else if ((flags & RQ_SELECTS) != 0 && !dual_running(sm)) {
 		sm->t3_part |= T3_PART_USER;
+	} else if ((flags & RQ_RETUNES) != 0 && (waiting == T3_PART_CH || waiting == T3_PART_VFO)) {
+		return;		// an edit to the channel being left (its mode, bandwidth, tone, slot): moot
 	}
 #endif
 	switch (req->type) {

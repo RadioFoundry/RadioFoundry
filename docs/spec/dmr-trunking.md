@@ -971,8 +971,8 @@ alive on its voice, and never camps on another system or on a control channel th
 
 `t3CodeplugTest` reads systems and trunked channels from a simulated codeplug (section 12) and writes them over the
 debug link (`DL_CMD_CPKV`). `t3ViewTest` checks that each Tier III debug link view section fits one reply with every
-field at its widest. `radioCoreTest` runs the radio core with the engine: start, follow, PTT, fallback, the kill, and the de-registration
-on leaving and switching off, with every case that sends none.
+field at its widest. `radioCoreTest` runs the radio core with the engine: start, follow, PTT, fallback, the kill, and
+the de-registration on leaving and switching off, with every case that sends none.
 
 ## 10. Not done yet
 
@@ -1096,11 +1096,11 @@ registered there, the de-registration (section 7.2) goes out on the TSCC first, 
 T_Dereg, the receiver still on the TSCC. The zone and position the user chose are taken (and saved) at once, so more
 changes during the wait (the knob's next steps, the menus' zone and then position) move the waiting change from there,
 and the wait goes on; a change back to a channel of the system before the de-registration went out ends the wait with
-nothing sent. PTT ends it at once, on the channel chosen. A channel change that isn't the user's (a scan, a detour,
-dual watch, a reload) drops the waiting change and leaves the system. A hotspot that takes the radio meanwhile holds
-the change until it gives the radio back. Switching off de-registers the same way, after the ARS deregistration,
-within the power-off's 3 s; a change that waited is kept, and made if the switch-off is canceled. Nothing is sent,
-and the change is made at once, when:
+nothing sent. PTT ends it at once, on the channel chosen. A channel change that isn't the user's (a scan, a detour, dual
+watch, a reload) drops the waiting change and leaves the system. A hotspot that takes the radio meanwhile holds the
+change until it gives the radio back. Switching off de-registers the same way, after the ARS deregistration (which has 3
+s), with T_Dereg more; a change that waited is kept, and made if the switch-off is canceled. Nothing is sent, and the
+change is made at once, when:
 
 - no registration was accepted: listen only (a receive-only channel, a system without the transmit side), a site that
   registers nobody (Reg 0), a registration refused, denied, unanswered or not sent yet;
@@ -1116,8 +1116,9 @@ channel saved) keeps the system: its records are all keys (`codeplug_kv_area_ser
 registered again. A key written (any key: a Bluetooth peer, the APRS destination) or a codeplug loaded restarts the
 engine, which registers again without de-registering first.
 
-Zone scan passes trunked channels by: a frequency is not what the radio follows there. The talkgroups' re-registration waits until the user has rested on a
-channel for `T3_REG_TG_DELAY_MS` (1 s), so turning the knob through channels registers once.
+Zone scan passes trunked channels by: a frequency is not what the radio follows there. The talkgroups' re-registration
+waits until the user has rested on a channel for `T3_REG_TG_DELAY_MS` (1 s), so turning the knob through channels
+registers once.
 
 **A talkgroup picked for now** (RREQ_DMR_TARGET from Find or Quick > Talk to, `sm->manual`) on a trunked channel goes
 first in the system's talkgroup list, listened to and the only one talked to (`radio_t3_talk`'s `pick`); a table

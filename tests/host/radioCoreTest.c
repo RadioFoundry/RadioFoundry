@@ -18702,6 +18702,42 @@ static void test_t3_dereg_leave(void)
 	t3_dereg_accept();
 	CHECK(sm.view.vfo && !radio_t3v.on && t3_regs_from(from, true) == 1);
 
+	// Back out of the VFO before the de-registration went: the wait ends, nothing sent, the system kept
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO, 0);
+	run(20);
+	CHECK((sm.t3_part & 0x0Fu) == 0 && !sm.view.vfo && sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(3000);
+	CHECK(t3_regs_from(from, true) == 0 && radio_t3v.reg == T3_REG_OK && !sm.view.vfo);
+	// ... and after it went: the wait moves to the channel, which starts the system again once it is over
+	from = sim.air_count;
+	req(RREQ_VFO, 1);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1);
+	req(RREQ_VFO, 0);
+	run(20);
+	CHECK((sm.t3_part & 0x0Fu) != 0 && !sm.view.vfo);
+	t3_dereg_accept();
+	run(100);
+	CHECK(!sm.view.vfo && sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(600);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	// An edit to the channel being left while the change waits (its color code here) is dropped: the change is made
+	// as chosen
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_ZONE, 0);
+	run(20);
+	channel_t left = sm.view.ch;
+	req(RREQ_DMR_CC, (left.color_code + 1) & 15);
+	CHECK(memcmp(&left, &sm.view.ch, sizeof(left)) == 0 && (sm.t3_part & 0x0Fu) != 0);
+	t3_site_run(240);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+
 	// A channel of another zone picked from the menus comes as two requests, the zone and then the position: one
 	// wait, the position taken (and saved) at once while the receiver stays on the TSCC, and the de-registration sent
 	t3_registered(T3_OPT_PRIVATE);
@@ -19000,6 +19036,20 @@ static void test_t3_dereg_power_off(void)
 	CHECK(st.zone_index == 0 && st.zone_pos == 0);
 	t3_site_run(3000);
 	CHECK(!radio_t3v.on && sm.view.channel_number == 1);
+
+	// The switch-off came before the change's de-registration went, and is canceled before its own did: the change
+	// still waits for one
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	req(RREQ_POWER_OFF, 0);
+	req(RREQ_POWER_OFF, 1);
+	run(20);
+	CHECK(radio_t3v.on && sm.view.channel_number == 7);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
 	t3_dereg_done();
 }
 
