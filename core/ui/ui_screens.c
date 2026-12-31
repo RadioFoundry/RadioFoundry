@@ -2158,22 +2158,6 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 	return s->home_hint != NULL ? s->home_hint : TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick");
 }
 
-// The largest font no taller than room in which text fits the width (at least the medium font), trying each of the
-// text's alternates (font.h) from the longest; out gets the form chosen
-static const font_t *large_font(const char *text, int room, char *out, size_t cap)
-{
-	const ui_layout_t *L = &ui_layout;
-	const font_t *fonts[] = { font_largest, L->large, L->medium };
-	bool more = true;
-	for (int level = 0; more; level++) {
-		gfx_text_alt(text, level, out, cap, &more);
-		for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0]; i++)
-			if (fonts[i]->h <= room && gfx_text_width(fonts[i], out) <= gfx_width())
-				return fonts[i];
-	}
-	return L->medium;	// out: the shortest form, shortened when drawn
-}
-
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_DUAL_WATCH
@@ -2194,6 +2178,22 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 }
 
 #if CONFIG_DUAL_WATCH
+// The largest font no taller than room in which text fits the width (at least the medium font), trying each of the
+// text's alternates (font.h) from the longest; out gets the form chosen
+static const font_t *large_font(const char *text, int room, char *out, size_t cap)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *fonts[] = { font_largest, L->large, L->medium };
+	bool more = true;
+	for (int level = 0; more; level++) {
+		gfx_text_alt(text, level, out, cap, &more);
+		for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0]; i++)
+			if (fonts[i]->h <= room && gfx_text_width(fonts[i], out) <= gfx_width())
+				return fonts[i];
+	}
+	return L->medium;	// out: the shortest form, shortened when drawn
+}
+
 // --- Dual watch Home (docs/ux/dual-watch.md 3) ---
 // Two panes, A over B, the same size: neither channel is second class. Each pane has a letter tag, the channel's
 // number and name (the VFO: its frequency), then what PTT talks to there (DMR) or its frequency (FM), and its
