@@ -69,23 +69,19 @@ typedef struct {
 	hrc6000_air_buf_t b;
 } __attribute__((may_alias)) air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
-#if AIR_SOFTMODEM_NXDN_RX
-// ... and the soft modem, with NXDN's filter too big for what is left of the engine, in its own
-static air_softmodem_t air_sm;
-#define AIR_SM		(&air_sm)
-#else
-// ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue and
-// last-header buffer (txq through last_hdr, unused while halted; air_close clears txq_head/txq_tail, and tx_begin
-// clears last_kind before last_hdr can be read; aligned for the state, or the first aligned access faults)
+// ... and the soft modem of a session that receives through the FM copy lives in the engine's held bursts, transmit
+// queue and last-header buffer (held through last_hdr, unused while halted; air_close clears txq_head/txq_tail,
+// hrc6000_dmr_run clears held, and tx_begin clears last_kind before last_hdr can be read; aligned for the state, or
+// the first aligned access faults)
 #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
-#define AIR_SM_SPAN	(offsetof(hrc6000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc6000_dmr_t, txq))
-_Static_assert(offsetof(hrc6000_dmr_t, last_hdr) > offsetof(hrc6000_dmr_t, txq),
-	       "last_hdr no longer follows txq in hrc6000_dmr_t");
+#define AIR_SM_SPAN	(offsetof(hrc6000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc6000_dmr_t, held))
+_Static_assert(offsetof(hrc6000_dmr_t, txq) > offsetof(hrc6000_dmr_t, held) &&
+	       offsetof(hrc6000_dmr_t, last_hdr) > offsetof(hrc6000_dmr_t, txq),
+	       "held, txq and last_hdr no longer follow each other in hrc6000_dmr_t");
 _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
-	       "the soft modem no longer fits the slot engine's TX state");
+	       "the soft modem no longer fits the slot engine's idle state");
 #define AIR_SM \
-	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
-#endif
+	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.held + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
 static volatile bool air_on;
 static air_event_cb_t air_cb;

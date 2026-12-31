@@ -24,6 +24,8 @@
 DMR_DATA_BUFFER dmrDataPacket_t dmrDataRxPacket;
 
 static uint16_t ipIdentification = 0;
+// The packet being built, in the radio task: encodeUDP, dmrDataEncodeIP, dmrDataBuildTMS and dmrDataBuildEtsiText put the
+// user data here, and the burst builders pad, encrypt and check it where it is, then copy it into the bursts
 DMR_DATA_BUFFER static uint8_t txPacket[DMR_DATA_MAX_PACKET];
 
 // RX reassembly state
@@ -447,7 +449,7 @@ int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint3
 	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
-	memcpy(txPacket, data, length);
+	memmove(txPacket, data, length);
 	out += txPrivacy(sap, out, txPacket, length);// the CRC-32 below is over the encrypted octets
 	memset(&txPacket[length], 0, padOctets);
 	uint32_t crc = dmrDataCRC32(txPacket, length + padOctets);
@@ -547,7 +549,6 @@ static uint16_t onesComplementSum(uint32_t sum, const uint8_t *data, int length)
 	return sum;
 }
 
-DMR_DATA_BUFFER static uint8_t ipPacket[DMR_DATA_MAX_PACKET];
 #define IP_PDU_MAX		(DMR_DATA_MAX_PACKET - 16)	// user data that still fits the blocks with padding and the CRC-32
 _Static_assert(DMR_DATA_IP_MTU <= IP_PDU_MAX, "the encoder takes every packet of the air MTU");
 _Static_assert((DMR_DATA_IP_MTU + 4 + DMR_DATA_RATE12_OCTETS - 3) / (DMR_DATA_RATE12_OCTETS - 2) <= DMR_CONFIRMED_MAX_BLOCKS,
@@ -568,29 +569,29 @@ static uint8_t ipTtl(bool group, uint8_t ttl)
 	return group ? 1 : (ttl != DMR_IP_TTL_DEFAULT) ? ttl : 64;
 }
 
-// The IPv4 header in front of the length bytes of layer 4 already at ipPacket[20]. A UDP checksum covers the addresses,
+// The IPv4 header in front of the length bytes of layer 4 already at txPacket[20]. A UDP checksum covers the addresses,
 // so it is worked out here over the ones in the header; ICMP and SCTP checksums don't, they are kept
 static int ipHeader(uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint8_t protocol, int length, uint16_t ipId)
 {
 	int total = 20 + length;
 
-	memset(ipPacket, 0, 20);
-	ipPacket[0] = 0x45;// IPv4, 20 byte header
-	putU16(&ipPacket[2], total);
-	putU16(&ipPacket[4], ipId);
-	ipPacket[8] = ttl;
-	ipPacket[9] = protocol;
-	putU32(&ipPacket[12], srcIp);
-	putU32(&ipPacket[16], dstIp);
-	putU16(&ipPacket[10], ~onesComplementSum(0, ipPacket, 20));
+	memset(txPacket, 0, 20);
+	txPacket[0] = 0x45;// IPv4, 20 byte header
+	putU16(&txPacket[2], total);
+	putU16(&txPacket[4], ipId);
+	txPacket[8] = ttl;
+	txPacket[9] = protocol;
+	putU32(&txPacket[12], srcIp);
+	putU32(&txPacket[16], dstIp);
+	putU16(&txPacket[10], ~onesComplementSum(0, txPacket, 20));
 
 	if (protocol == DMR_IP_PROTO_UDP)
 	{
 		// Over the pseudo header (addresses, protocol, UDP length) and the datagram
-		putU16(&ipPacket[26], 0);
-		uint16_t sum = onesComplementSum(DMR_IP_PROTO_UDP + length, &ipPacket[12], 8);
-		sum = ~onesComplementSum(sum, &ipPacket[20], length);
-		putU16(&ipPacket[26], (sum == 0) ? 0xFFFF : sum);
+		putU16(&txPacket[26], 0);
+		uint16_t sum = onesComplementSum(DMR_IP_PROTO_UDP + length, &txPacket[12], 8);
+		sum = ~onesComplementSum(sum, &txPacket[20], length);
+		putU16(&txPacket[26], (sum == 0) ? 0xFFFF : sum);
 	}
 
 	return total;
@@ -695,8 +696,8 @@ static int addressIds(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, ui
 	return ((said < 0) || (daid < 0)) ? -1 : DMR_UDPC_IDS(said, daid);
 }
 
-// UDP into ipPacket: compressed header and payload, or the IPv4 and UDP headers and payload. payload may not be in
-// ipPacket. Returns the length, 0 when it doesn't fit
+// UDP into txPacket: compressed header and payload, or the IPv4 and UDP headers and payload. payload may be in txPacket:
+// it is moved to its place before any header is written. Returns the length, 0 when it doesn't fit
 static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint16_t srcPort,
 						uint16_t dstPort, const uint8_t *payload, int length, bool compress, uint16_t ipId, uint8_t *sap)
 {
@@ -711,8 +712,8 @@ static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uin
 		{
 			return 0;
 		}
-		memmove(&ipPacket[n], payload, length);
-		memcpy(ipPacket, h, n);
+		memmove(&txPacket[n], payload, length);
+		memcpy(txPacket, h, n);
 		*sap = DMR_SAP_UDPIP_COMPRESSION;
 		return n + length;
 	}
@@ -721,10 +722,10 @@ static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uin
 	{
 		return 0;
 	}
-	memmove(&ipPacket[28], payload, length);
-	putU16(&ipPacket[20], srcPort);
-	putU16(&ipPacket[22], dstPort);
-	putU16(&ipPacket[24], 8 + length);
+	memmove(&txPacket[28], payload, length);
+	putU16(&txPacket[20], srcPort);
+	putU16(&txPacket[22], dstPort);
+	putU16(&txPacket[24], 8 + length);
 	*sap = DMR_SAP_IP;
 	return ipHeader(dstIp, srcIp, ipTtl(group, ttl), DMR_IP_PROTO_UDP, 8 + length, ipId);
 }
@@ -732,7 +733,7 @@ static int encodeUDP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uin
 int dmrDataEncodeIP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint32_t srcIp, uint8_t ttl, uint8_t protocol,
 					const uint8_t *l4, int length, bool compress, uint16_t ipId, const uint8_t **pdu, uint8_t *sap)
 {
-	*pdu = ipPacket;
+	*pdu = txPacket;
 	if (protocol == DMR_IP_PROTO_UDP)
 	{
 		if (length < 8)
@@ -754,7 +755,7 @@ int dmrDataEncodeIP(bool group, uint32_t dst, uint32_t src, uint32_t dstIp, uint
 	{
 		return 0;
 	}
-	memmove(&ipPacket[20], l4, length);
+	memmove(&txPacket[20], l4, length);
 	*sap = DMR_SAP_IP;
 	return ipHeader(dstIp, srcIp, ipTtl(group, ttl), protocol, length, ipId);
 }
@@ -764,13 +765,22 @@ static int blocksFor(int length, int perBlock)
 	return (perBlock > 0) ? ((length + 4 + perBlock - 1) / perBlock) : 0;
 }
 
-// The user data with the full header is 28 octets longer than the compressed one's 5 + extended headers
+// The user data with the full header is 28 octets longer than the compressed one's 5 + extended headers. A pdu
+// that ends inside its own header saved nothing
 static int fullUDPLength(const uint8_t *pdu, int length)
 {
-	return length - 5 - (((pdu[3] & 0x7F) == 0) ? 2 : 0) - (((pdu[4] & 0x7F) == 0) ? 2 : 0) + 28;
+	int hdr = 5 + (((pdu[3] & 0x7F) == 0) ? 2 : 0) + (((pdu[4] & 0x7F) == 0) ? 2 : 0);
+
+	return (length >= hdr) ? (length - hdr + 28) : length;
 }
 
-void dmrDataCountIpTx(uint8_t sap, const uint8_t *pdu, int length, uint8_t blockType, bool confirmed)
+int dmrDataIpFullLength(uint8_t sap, const uint8_t *pdu, int length)
+{
+	// Shorter than a compressed header (5 octets): nothing to read, nothing saved
+	return ((sap == DMR_SAP_UDPIP_COMPRESSION) && (pdu != NULL) && (length >= 5)) ? fullUDPLength(pdu, length) : length;
+}
+
+void dmrDataCountIpTx(uint8_t sap, int full, int length, uint8_t blockType, bool confirmed)
 {
 	if (sap != DMR_SAP_UDPIP_COMPRESSION)
 	{
@@ -778,9 +788,12 @@ void dmrDataCountIpTx(uint8_t sap, const uint8_t *pdu, int length, uint8_t block
 		return;
 	}
 	int per = confirmed ? dmrDataConfirmedBlockData(blockType) : dmrDataBlockLength(blockType);
-	int full = fullUDPLength(pdu, length);
 
 	ipTxStats.sap3++;
+	if ((length <= 0) || (full <= length))
+	{
+		return;// not a length dmrDataIpFullLength gave: nothing saved to count
+	}
 	ipTxStats.octetsSaved += full - length;
 	ipTxStats.blocksSaved += blocksFor(full, per) - blocksFor(length, per);
 }
@@ -808,10 +821,11 @@ int dmrDataBuildIP(bool group, uint32_t dst, uint32_t src, uint8_t protocol, con
 	{
 		return 0;
 	}
+	int full = dmrDataIpFullLength(sap, pdu, n);
 	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, pdu, n, blockType, preambles, out, maxBursts);
 	if (bursts > 0)
 	{
-		dmrDataCountIpTx(sap, pdu, n, blockType, false);
+		dmrDataCountIpTx(sap, full, n, blockType, false);
 	}
 	return bursts;
 }
@@ -832,15 +846,18 @@ int dmrDataBuildUDP(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, ui
 	{
 		return 0;
 	}
-	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, ipPacket, n, blockType, preambles, out, maxBursts);
+	int full = dmrDataIpFullLength(sap, txPacket, n);
+	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, txPacket, n, blockType, preambles, out, maxBursts);
 	if (bursts > 0)
 	{
-		dmrDataCountIpTx(sap, ipPacket, n, blockType, false);
+		dmrDataCountIpTx(sap, full, n, blockType, false);
 	}
 	return bursts;
 }
 
 #if CONFIG_DMR_TMS
+_Static_assert(20 + DMR_TMS_UDP_MAX <= IP_PDU_MAX, "the longest text's packet fits the packet buffer");
+
 // Motorola TMS simple text message: length, header (0xA0, or 0xE0 to request an ACK), no address,
 // sequence number, encoding, then the text as UTF-16LE
 static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tms)
@@ -868,7 +885,7 @@ static int tmsUdp(uint8_t *l4, int length)
 int dmrDataBuildTMS(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t seq, bool ackRequested,
 						uint8_t blockType, int preambles, dmrBurst_t *out, int maxBursts)
 {
-	DMR_DATA_BUFFER static uint8_t tms[6 + (2 * 140)];
+	uint8_t *tms = &txPacket[20 + 8];// where encodeUDP puts it with the full header, or moves it down from
 	int length = tmsText(text, seq, ackRequested, tms);
 
 	return dmrDataBuildUDP(group, dst, src, DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS, tms, length, blockType, preambles, out, maxBursts);
@@ -1226,10 +1243,11 @@ int dmrDataBuildIPText(bool group, uint32_t dst, uint32_t src, const char *text,
 	{
 		return 0;
 	}
+	int full = dmrDataIpFullLength(sap, pdu, n);
 	int bursts = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, group, dst, src, pdu, n, blockType, preambles, out, maxBursts);
 	if (bursts > 0)
 	{
-		dmrDataCountIpTx(sap, pdu, n, blockType, false);
+		dmrDataCountIpTx(sap, full, n, blockType, false);
 	}
 	return bursts;
 }

@@ -19,7 +19,8 @@
 #define SCT_HDR_BYTES		6		// sync (3), LEN (2), TYPE
 #define SCT_PKT_MAX		256		// a 180-byte DIGC_DATA_FRAME and a few fields fit
 // The longest packet the chip sends: a PCM block report (`00 00 A0` and 320 bytes, sct_dmr.h pcm_start), its pad
-#define SCT_RX_MAX		(SCT_HDR_BYTES + 3 + 320 + 1)
+#define SCT_PCM_BLOCK_BYTES	(SCT_HDR_BYTES + 3 + 320)	// without its pad; no other report is as long
+#define SCT_RX_MAX		(SCT_PCM_BLOCK_BYTES + 1)
 #define SCT_PARITY_MARK		0x2F
 
 // TYPE byte
@@ -115,6 +116,10 @@ static inline bool sct_field_is_dmr(uint8_t id)
 #define SCT_SLOT_BS		0x80
 #define SCT_SLOT_INVERTED	0x40
 #define SCT_SLOT_VERIFIED	0x20
+// Under base station sync: the CACH's AT bit (set: the inbound slot it names is busy) and TC (set: the next outbound
+// burst is TS2)
+#define SCT_SLOT_AT		0x08
+#define SCT_SLOT_TC		0x04
 
 // DIGC_DATA_FRAME PROP byte in DMR: bit 4 a voice burst (data = the 9-byte LC for the embedded signaling), bits 3-0
 // the data type (TS 102 361-1 slot type, the same numbers as dmr_burst_kind_t's data kinds)
@@ -183,17 +188,19 @@ void sct_pkt_codec(uint8_t out[SCT_CODEC_PKT_BYTES], const sct_codec_write_t *w)
 #define SCT_INT_CODEC_PKT_BYTES	8
 void sct_pkt_int_codec(uint8_t out[SCT_INT_CODEC_PKT_BYTES], uint8_t reg, uint8_t value);
 
-// Byte-stream reassembly of what the chip sends. Bytes outside a packet (pad, noise) are skipped
+// Byte-stream reassembly of what the chip sends. Bytes outside a packet (noise) are skipped
 typedef struct {
 	uint8_t buf[SCT_RX_MAX];
 	uint16_t pos;
 	uint16_t need;		// total bytes of the packet being read, 0 while still in the header
-	uint32_t skipped;	// bytes outside any packet
+	uint32_t skipped;	// bytes outside any packet (and a whole one's last two where they are the start of a sync)
+	uint32_t lost;		// odd packets found a word short (an even one doesn't show it for certain)
 	uint32_t overruns;	// packets longer than buf
 } sct_rx_t;
 
 void sct_rx_reset(sct_rx_t *rx);
-// Feed one byte. True when buf holds a whole packet (header and body, *len bytes); the next feed starts afresh
+// Feed one byte. True when buf holds a whole packet (header and body, *len bytes), until the next feed. A packet that
+// ends with the start of a sync may have lost a word: the next feed goes on from there, so leave buf's start as it is
 bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len);
 
 // Walking a received packet's fields

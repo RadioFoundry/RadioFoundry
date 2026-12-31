@@ -29,5 +29,3 @@ BOARD_TEMP := y
 DISPLAY_INSET := 0
 DISPLAY_INSET_TOP := 1
 DISPLAY_INSET_LEFT := 2
-# The soft modem's receive filter for NXDN (core/air/air_softmodem.h)
-MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1

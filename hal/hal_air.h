@@ -68,7 +68,8 @@ typedef struct {
 	// with what it can coast
 	uint16_t sync_every_syms;
 	// The longest run of symbols between two syncs of any length inside a transmission (a mode whose recurring
-	// sync is shorter than 24 symbols); 0 = sync_every_syms. The soft modem holds its timing this long
+	// sync is shorter than 24 symbols); 0 = sync_every_syms. The soft modem holds its timing this long,
+	// and looks harder for syncs whole multiples of it apart
 	uint16_t sync_any_syms;
 	uint16_t sync_period_syms;	// symbols from one sync to the next when every unit is that long; 0 = none
 	uint8_t id;			// air_profile_id_t; 0 = a bench or debug-link profile

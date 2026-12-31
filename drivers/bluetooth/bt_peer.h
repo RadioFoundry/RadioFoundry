@@ -20,16 +20,20 @@ typedef struct {
 	bool audio_in;		// a microphone the radio transmits from (hands-free)
 	bool audio_out;		// plays the received audio
 	bool data;		// links a serial data link (tunnels)
+	uint8_t sends;		// what a classic tunnel payload from it may ask for (HAL_BT_USE_*): bt_classic_uses
 } bt_kind_t;
 
+// A headset's class may be a speaker mic found by a search: taken to send PTT and keys, never host link bytes
+#define BT_SENDS_KEYS	((uint8_t)(HAL_BT_USE_ALL & ~HAL_BT_USE_HOST))
+
 static const bt_kind_t bt_kinds[HAL_BT_KIND_COUNT] = {
-	[HAL_BT_KIND_OTHER] = { false, false, false, false },	// unknown: never takes the speaker or the mic (bt_kind_can)
-	[HAL_BT_KIND_PTT] = { true, false, false, false },
-	[HAL_BT_KIND_HEADSET] = { false, true, true, false },
-	[HAL_BT_KIND_CAR] = { false, true, true, false },
-	[HAL_BT_KIND_HEADPHONES] = { false, false, true, false },
-	[HAL_BT_KIND_MIC] = { false, true, true, true },
-	[HAL_BT_KIND_PHONE] = { false, false, false, true },
+	[HAL_BT_KIND_OTHER] = { false, false, false, false, HAL_BT_USE_ALL },	// unknown: never takes the speaker or the mic (bt_kind_can)
+	[HAL_BT_KIND_PTT] = { true, false, false, false, 0 },
+	[HAL_BT_KIND_HEADSET] = { false, true, true, false, BT_SENDS_KEYS },
+	[HAL_BT_KIND_CAR] = { false, true, true, false, 0 },
+	[HAL_BT_KIND_HEADPHONES] = { false, false, true, false, 0 },
+	[HAL_BT_KIND_MIC] = { false, true, true, true, HAL_BT_USE_ALL },
+	[HAL_BT_KIND_PHONE] = { false, false, false, true, HAL_BT_USE_ALL },
 };
 
 // A classic link whose device may send the hands-free button: audio, or a kind not known yet. A data-only link (an

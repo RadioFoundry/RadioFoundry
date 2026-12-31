@@ -25,6 +25,9 @@ BOARD_NEEDS := M17_VOICE:THERMAL
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
+# Tier III telephone calls through a site's telephone gateway (about 3.5 KB) are off by default too: the app region has
+# no room left for them beside the rest. Trunking itself stays
+CONFIG_DMR_TRUNK_GW ?= n
 # The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
 MAXIMAL_VARS := LTO=1 LTO_3P=1
 # The decoder fits with the existing lend and conventional P25 retained (split duplex is off by default, above). YSF
@@ -36,8 +39,9 @@ MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHAS
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
 # YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian); Chinese stays out
 # too (its glyph table does not fit beside the rest); SNMP, rig control and split duplex, off by default (above), stay
-# out as well, and so do smooth text and the larger text that needs it, off by default too
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT FONT_AA
+# out as well, and so do smooth text and the larger text that needs it and trunked telephone calls, off by default too
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT FONT_AA \
+	DMR_TRUNK_GW
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

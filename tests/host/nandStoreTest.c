@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "flash/nand_store/nand_store.h"
+#include "flash/spi_nand/spi_nand_lut.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
@@ -126,11 +127,13 @@ void spi_nand_fit(spi_nand_t *n)
 	(void)n;
 }
 
+static uint32_t fail_page = UINT32_MAX;	// a page whose reads fail (an uncorrectable ECC error)
+
 bool spi_nand_read_page(spi_nand_t *n, uint32_t page, uint16_t column, void *buf, uint32_t len)
 {
 	(void)n;
 	held();
-	if (page >= BLOCKS * PPB || column + len > RAW) {
+	if (page >= BLOCKS * PPB || column + len > RAW || page == fail_page) {
 		return false;
 	}
 	memcpy(buf, &chip.data[page][column], len);
@@ -437,6 +440,32 @@ static void test_bbt(void)
 	CHECK(depth == 0 && chip.unlocked == 0);
 }
 
+// Factory data through the factory block map (spi-nand-lut.md): block 0 never usable, so logical block L is chip
+// block L + 1 plus the bad blocks below it. Without a map the address is its own only when the caller says so
+static void test_lut(void)
+{
+	const uint32_t block = PAGE * PPB;
+	chip_create();
+	CHECK(mount());
+	chip.data[1u * PPB][5] = 0x11;
+	chip.data[3u * PPB][5] = 0x33;
+	CHECK(nand_store_read_lut(block + 5u, b, 1, true) && b[0] == 0x11);	// no map: plain
+	CHECK(!nand_store_read_lut(block + 5u, b, 1, false));
+	fail_page = 0;						// block 0 can't be read: plain still reads
+	CHECK(nand_store_read_lut(block + 5u, b, 1, true) && b[0] == 0x11);
+	CHECK(!nand_store_read_lut(block + 5u, b, 1, false));
+	fail_page = UINT32_MAX;
+	uint8_t *t = chip.data[0];
+	memcpy(t, SPI_NAND_LUT_MAGIC, 4);
+	memset(t + 4, 0xFF, (BLOCKS + 7u) / 8u);
+	t[4] &= (uint8_t)~(1u << 2);			// chip block 2 bad
+	CHECK(nand_store_read_lut(block + 5u, b, 1, true) && b[0] == 0x33);	// logical 1: past blocks 0 and 2
+	CHECK(nand_store_read_lut(block + 5u, b, 1, false) && b[0] == 0x33);
+	CHECK(!nand_store_read_lut(20u * block, b, 1, true));		// in the pool: no plain read with a map
+	CHECK(!nand_store_read_lut(block - 1u, b, 2, true));		// across a block
+	CHECK(depth == 0 && chip.unlocked == 0);
+}
+
 static void test_no_chip(void)
 {
 	// Nothing answers: no mount, nothing stored, every call refused
@@ -470,6 +499,7 @@ int main(void)
 	test_ext_fallback();
 	test_span();
 	test_bbt();
+	test_lut();
 	test_no_chip();
 	test_sector_blocks_too_many();
 	printf("nandStoreTest: %s\n", failures == 0 ? "PASSED" : "FAILED");

@@ -90,6 +90,14 @@ uint8_t ui_t9_key(char c)
 	return 0xFF;
 }
 
+#if CONFIG_DMR_TRUNK_GW
+// A * or # typed: the query can only be a telephone number
+static bool phone_sym(const char *q)
+{
+	return strchr(q, '*') != NULL || strchr(q, '#') != NULL;
+}
+#endif
+
 static bool word_match(const char *w, const char *keys)
 {
 	for (; *keys; keys++, w++) {
@@ -204,6 +212,13 @@ void ui_find_run(void)
 	n_results = 0;
 	if (len == 0)
 		return;
+#if CONFIG_DMR_TRUNK_GW
+	if (phone_sym(query)) {	// * or # typed (find_key): only a telephone number
+		if (v->t3.on)
+			add(FR_PHONE, 0);
+		return;
+	}
+#endif
 
 	bool have_zone = codeplug_zone(v->zone_index, &zone);
 	// 1. Channel by position in the zone
@@ -532,6 +547,20 @@ static bool find_key(const input_event_t *ev)
 		}
 		return true;
 	}
+#if CONFIG_DMR_TRUNK_GW
+	// On a trunked system * is a telephone number's digit too ("*43"): not Quick here. # is one once the number has
+	// a * or # (only the telephone row is left, which has no actions for # to open)
+	char sym = ev->action == ACT_QUICK ? '*' : ev->action == ACT_CONTEXT && phone_sym(query) ? '#' : 0;
+	if (sym != 0 && ev->gesture == GESTURE_PRESS && ui_view()->t3.on) {
+		size_t len = strlen(query);
+		if (len < FIND_KEYS) {
+			query[len] = sym;
+			query[len + 1] = 0;
+			ui_find_set(query);
+		}
+		return true;
+	}
+#endif
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 		size_t len = strlen(query);
 		if (len <= 1) {

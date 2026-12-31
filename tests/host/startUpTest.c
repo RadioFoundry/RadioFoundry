@@ -16,8 +16,10 @@ static int checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 typedef enum {
-	BOARD, DISPLAY, INPUT, MOUNT, STORAGE, SETTINGS, CODEPLUG, MIGRATE, RADIO, CORE, INPUT_TASK, UI, STEPS,
+	BOARD, DISPLAY, INPUT, MOUNT, STORAGE, SETTINGS, CODEPLUG, MIGRATE, APRS, RADIO, CORE, INPUT_TASK, UI, STEPS,
 } step_t;
+
+#define UP_TO(s)	((2u << (s)) - 1u)
 
 static jmp_buf dead;
 static unsigned done;		// the steps run, a bit each
@@ -80,6 +82,7 @@ bool storage_init(void) { step(STORAGE); return true; }
 settings_load_t settings_init(void) { step(SETTINGS); return SETTINGS_DEFAULTS; }
 codeplug_source_t codeplug_init(void) { step(CODEPLUG); return CODEPLUG_BUILTIN; }
 codeplug_migrate_t codeplug_power_migrate(uint8_t from) { (void)from; step(MIGRATE); dirty = true; return CODEPLUG_MIGRATE_NONE; }
+void aprs_dst_publish(void) { step(APRS); }
 void radio_core_start(void) { step(CORE); }
 void input_start(void) { step(INPUT_TASK); }
 void ui_start(void) { step(UI); }
@@ -105,6 +108,8 @@ void radio_req_power_off_cancel(void) { }
 bool radio_power_off_wanted(void) { return flat; }
 bool radio_thermal_off_wanted(void) { return hot; }
 void ui_boot_splash(void) { }
+static int boot_texts;
+void ui_boot_text(void) { boot_texts++; CHECK(done == UP_TO(CODEPLUG)); }
 bool ui_notify(const ui_event_t *ev) { (void)ev; return true; }
 bool ui_app_power_off_due(void) { return false; }
 void input_inject_wake(void) { }
@@ -138,17 +143,16 @@ static int run_to_end(step_t off)
 
 static bool run(step_t off) { return run_to_end(off) == DIED; }
 
-#define UP_TO(s)	((2u << (s)) - 1u)
 
 int main(void)
 {
-	CHECK(!run(STEPS) && done == UP_TO(UI) && latched);
+	CHECK(!run(STEPS) && done == UP_TO(UI) && latched && boot_texts == 1);
 	// Before the mount: nothing after the input runs
 	for (int s = BOARD; s <= INPUT; s++)
 		CHECK(run((step_t)s) && done == UP_TO(INPUT));
 	// During the mount or a later step that writes: they all end, and the radio is never set up
-	for (int s = MOUNT; s <= MIGRATE; s++)
-		CHECK(run((step_t)s) && done == UP_TO(MIGRATE) && !deregistered);
+	for (int s = MOUNT; s <= APRS; s++)
+		CHECK(run((step_t)s) && done == UP_TO(APRS) && !deregistered);
 	// Later: the housekeeping poll, with the radio core's own switching off
 	for (int s = RADIO; s <= UI; s++)
 		CHECK(run((step_t)s) && done == UP_TO(UI) && deregistered);
@@ -165,6 +169,9 @@ int main(void)
 	hot = true;
 	CHECK(run_to_end(STEPS) == STAYED && !latched && !locked);
 	hot = false;
+	// The splash: a second from its last draw, over the millisecond counter's wrap too
+	CHECK(ui_splash_holds(1599, 600) && !ui_splash_holds(1600, 600) && !ui_splash_holds(5600, 600));
+	CHECK(ui_splash_holds(100, 0xFFFFFF00u) && !ui_splash_holds(1000, 0xFFFFFF00u));
 	printf("startUpTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

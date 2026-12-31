@@ -69,7 +69,8 @@ receiver restart there (the WORK_MODE pass, passive timing, both slot syncs rele
 burst it is in the middle of with a reset state. Dropping only the WORK_MODE pass didn't help. Rule: a direct
 transmission ends with receive in passive timing and the slot syncs kept, and the restart waits until the channel
 has been quiet for 150 ms (`modem-hrc7000.md` 5.2a). Any restart from a tick can land in a burst: keep them to
-quiet channels. Radios: the HR_C7000 boards.
+quiet channels. Radios: the HR_C7000 boards. The syncs kept can be a stranger's, taken between the key-up
+and our first burst: the receive slot sync is released as the last burst goes on air (5.2a).
 
 **2.11 A prompt FIFO push right after the half switch.**
 Symptom: beeps and speaker audio with a faint buzz under low tones, some beeps and not others, for seconds at a time;

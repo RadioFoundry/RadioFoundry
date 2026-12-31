@@ -36,7 +36,7 @@ typedef struct {
 } air_mem_t;
 static hrc7000_dmr_t eng;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the session no longer fits the engine's event queue");
-// The glue (platform/hrc7000/dmr_glue.c) puts the soft modem in the engine's TX queue at its first aligned address and
+// The glue (platform/hrc7000/dmr_glue.c) puts the soft modem after them, on into the engine's TX queue, and
 // checks the fit for the target. Here pointers are 64-bit and the state larger, so it gets its own aligned memory
 static air_softmodem_t sm_mem;
 #define A	(&((air_mem_t *)(void *)eng.evq)->a)

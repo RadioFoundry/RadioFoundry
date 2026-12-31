@@ -9,6 +9,7 @@
 #include "air/air_softmodem.h"
 #endif
 #include "board.h"
+#include "hal_traits.h"
 #include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
@@ -115,6 +116,33 @@ static uint8_t pa_keyrun_last_n, pa_keyrun_last_of;
 #define KEYRUN_RESTART_DELAY_MS	100u
 static bool keyrun_reattach;		// a key run asked for the host port to come back after its reply
 static bool keyrun_restart;		// or for the radio to restart
+
+// The voice frames captured, in order: 18 hex digits a frame, L a lost one. None where the modem plays the voice
+// itself: no frames pass the MCU (RADIO op 41 is unavailable there too)
+void debuglink_view_voice_cap(dl_text_t *t)
+{
+#if CONFIG_VOICE_CAPTURE && RFOUNDRY_MCU_VOICE
+	const ambe_cap_entry_t *e;
+	uint8_t want;
+	uint8_t n = ambeVoiceCapture(&e, &want);
+	dl_text(t, "vcap.\1built=1\nwant=%u\ncount=%u\nframes=", want, n);
+	for (uint8_t i = 0; i < n; i++) {
+		if (i != 0) {
+			dl_text(t, ",");
+		}
+		if (e[i].lost) {
+			dl_text(t, "L");
+			continue;
+		}
+		for (uint8_t k = 0; k < sizeof e[i].frame; k++) {
+			dl_text(t, "%02x", e[i].frame[k]);
+		}
+	}
+	dl_text(t, "\n");
+#else
+	dl_text(t, "vcap.built=0\n");
+#endif
+}
 
 void debuglink_keyrun_service(void)
 {
@@ -274,6 +302,9 @@ void debuglink_view_radio_set(dl_text_t *t)
 		s.battery_off_s);
 	// The step in effect (the UI's setting or the SETTING op's) and whether the board's audio path takes it
 	dl_text(t, "set.mic_\1gain=%u\ngain_board=%u\n", radio_mic_gain(), mic_gain_on_board());
+#if CONFIG_SIG_TONES
+	dl_text(t, "set.sig_fm_begin=%u\n", s.sig_fm[SIG_EV_BEGIN]);
+#endif
 	if (s.reply_s <= 30) {
 		dl_text(t, "set.reply_s=%u\n", s.reply_s);
 	} else {
@@ -553,7 +584,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (len < 1 || a[0] > 1) {
 			return DL_ST_BAD_ARG;
 		}
-#if CONFIG_DMR
+#if CONFIG_DMR && RFOUNDRY_MCU_VOICE	// else the modem encodes the mic itself: no encoder here to feed
 		ambeVoiceSetTestSignal(a[0] != 0);
 		return DL_ST_OK;
 #else
@@ -564,7 +595,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		if (len < 1) {
 			return DL_ST_BAD_ARG;
 		}
-#if CONFIG_VOICE_CAPTURE
+#if CONFIG_VOICE_CAPTURE && RFOUNDRY_MCU_VOICE
 		ambeVoiceCaptureArm(a[0]);
 		return DL_ST_OK;
 #else
@@ -907,6 +938,20 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			ambeVoiceSetEncodeOptions(v);
 			return DL_ST_OK;
 		}
+#if RFOUNDRY_PACKET_MODEM
+		// A modem that plays the voice itself hands over no frames, so a call that shows and plays nothing looks
+		// like any other. This has it copy them (HAL_VF_RELAY) for voice.rx_in and the counters beside it
+		if (a[0] == DL_SETTING_VOICE_COPY) {
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (!board_modem_voice() || board.dmr == NULL || board.dmr->voice_frames == NULL) {
+				return DL_ST_UNAVAILABLE;
+			}
+			radio_req_voice_copy(v != 0);
+			return DL_ST_OK;
+		}
+#endif
 #endif
 		// Zone share offers (zone-share.md 5.1), not stored: a restart brings back the setting's. Lets a test take
 		// offers without walking the Settings menu
@@ -972,6 +1017,18 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 		radio_settings_t s;
 		radio_get_settings(&s);
+		if (a[0] == DL_SETTING_SIG_FM_BEGIN) {	// a test plays the start tone before keying without the Settings menu
+#if CONFIG_SIG_TONES
+			if (v >= SIG_OUT_COUNT) {
+				return DL_ST_BAD_ARG;
+			}
+			s.sig_fm[SIG_EV_BEGIN] = (uint8_t)v;
+			radio_set_settings(&s);
+			return DL_ST_OK;
+#else
+			return DL_ST_UNAVAILABLE;
+#endif
+		}
 		if (!set_one(&s, a[0], v)) {
 			return DL_ST_BAD_ARG;
 		}

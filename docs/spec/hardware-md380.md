@@ -549,7 +549,7 @@ modem ([air-interface.md](air-interface.md) 6) on the discriminator, which the M
 |---|---|---|
 | P25 Phase 1, conventional and trunked | soft modem | TX RAM (10.3) |
 | P25 Phase 2 | soft modem | no: the firmware receives Phase 2 only |
-| NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter (`AIR_SOFTMODEM_NXDN_RX`) | TX RAM (10.3) |
+| NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter | TX RAM (10.3) |
 | YSF (DN, VW, V/D mode 1 receive) | soft modem, with its adaptive options | TX RAM (10.3) |
 
 All of them are checked on air both ways against the SDR bench on a UHF radio (`air_verified_rx` and `air_verified_tx`, set at UHF alone), and
@@ -922,6 +922,13 @@ changes by about 0.79 of the wiper's dB (the reading over the top reading): abou
 mid-rotation and -3.5 dB at three quarters. The board gives that curve as `hal_radio_t.volume_db10` (from the two lines
 of `volume()`), and beeps stop getting louder above 44 % of the knob (`radio-features.md` 4): a beep at the top plays
 within about 1 dB of one at mid-rotation.
+
+Switching between transmit and receive disturbs the PA0 reading (measured). Transmitting on a non-repeater channel,
+where the receiver stays off while keyed, the reading is steady except at key-down and release, and settles within 64 ms
+of the release. Transmitting on a DMR repeater channel, where the receiver is switched on between our bursts, it jumps
+for the whole transmission (134 to 508 with the knob resting at 289). The battery, mic and temperature readings don't
+move with it, and receiving doesn't disturb it. The radio core doesn't read the knob meanwhile, so the volume bar, the
+beep levels and the bottom-stop mute keep the last position (`radio-features.md` 4.2).
 
 ### 6.2 I2S PCM
 

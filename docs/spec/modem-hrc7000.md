@@ -721,6 +721,14 @@ a direct transmission ends without the restart:
 | 1 | LAYER2_CONTROL | 0xC0 | passive timing from our active one; the slot syncs stay where our transmission left them |
 | 2 | LAYER2_TXRX_CTRL | 0x40 | receive the next slot |
 
+The slot syncs kept must be ours. From the key-up to our first burst's RF switch the receiver still hears the channel, and
+a sync it takes there starts receive slot timing that runs on, unseen, through the transmission. The hold then kept that
+timing, and an answer at another phase was lost. So on our own timing, without `tx_listen`, the write that ends the
+transmission's last list (the tick at which its last burst goes on air) is LAYER2_TXRX_CTRL = 0x800000, which releases the
+receive slot sync; nothing is heard after it until that burst ends. Released at the key-up instead, it was too early.
+Measured on one radio, the answering SDR keying up just as the radio did, answers 30, 60 and 90 ms after the start of
+our terminator: every answer taken in 36 of 36 sends, against 11 of 36 without the release.
+
 The software state is reset as at a restart (the polite busy window too). A burst taken holds the receiver as any
 reception does; with none, the 5.2 restart comes once 5 slots (150 ms) have passed with nothing taken, so a station
 on a timing of its own is taken after that. Through a repeater the restart stays at once: the next transmission
@@ -988,6 +996,15 @@ keyed; FM_PTT on again resumes the code. On the SDR bench: 134.4 Hz for 0.20 s, 
 modulation until the core unkeys (measured). Unkeying together with FM_PTT, as before, put none of it on air. On a detected tone the FM signaling system interrupt fires
 (SYS_INTERP_LIST b13) and FM_DECODE_FLAG2 b0 (CTCSS) or b1 (CDCSS) goes 1, back to 0 at the end. CDCSS tail
 detection uses FM_FUNCTION_COEF1 = 0x7F499D (134.4 Hz).
+
+FM_MOD's CTCSS bit (b3) stays on after a transmission. Cleared just before or right after FM_PTT drops, the FM receive
+copy (8.5) stops: no interrupt, FM_ADDR_SW at 0, and setting the copy up again doesn't bring it back, so P25 and NXDN
+hear nothing. Setting the bit again does. Cleared 0.5 s after FM_PTT, or left on, the copy runs (measured, 5 of 5 each).
+The CDCSS bit (b2) cleared the same way doesn't stop it (measured).
+
+A transmission without a tone has to clear the bit. Right after a CTCSS one that stops the copy too, when FM_PTT is
+switched by register writes; with key-ups 0.1 s apart or more it didn't (measured). `hrc7000_fm_idle()` turns the bit on
+again at its end, once CTCSS has been sent, which brings the copy back in either case.
 
 ### 8.3 DTMF and single tones
 

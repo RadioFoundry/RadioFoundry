@@ -22,6 +22,7 @@ export function parseSpec(spec, raw, t, r = {}) {
 	switch (spec.type) {
 	case "int":
 	case "hex": {
+		if (s === "" && spec.required) return { error: t("editor.err.required") };
 		if (s === "" || (spec.any && s === "*")) return { value: spec.any ? null : typeof spec.blank === "function" ? spec.blank(r) : spec.blank ?? 0 };
 		const n = spec.type === "hex" ? (/^(0x)?[0-9a-f]+$/i.test(s) ? parseInt(s.replace(/^0x/i, ""), 16) : NaN) : Number(s);
 		return Number.isInteger(n) && n >= lo && n <= hi ? { value: n } : range();

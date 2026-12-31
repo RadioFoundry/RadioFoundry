@@ -188,6 +188,8 @@ const char *ui_m17_who(uint64_t dst, char out[CODEPLUG_NAME_LEN + 1]);
 // The contact's name for an address, false when no M17 contact has it (always, without CONFIG_M17_CONTACTS)
 bool ui_m17_contact_name(uint64_t addr, char out[CODEPLUG_NAME_LEN + 1]);
 #endif
+// A trunked channel: its system sets the slot and color code, so their tiles are off
+bool ui_quick_trunked(const radio_view_t *v);
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 
@@ -348,7 +350,8 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
-bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits);
+bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring);	// ring: the ringing call's number too
 
 #if CONFIG_YSF
 // A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play

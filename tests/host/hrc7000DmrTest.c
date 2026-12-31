@@ -914,6 +914,36 @@ static void test_tx_end_hold(void)
 	}
 }
 
+// The receive slot sync is released as the last burst of an own-timing direct transmission goes on air: timing taken from
+// the channel between the key-up and our first burst came back after it, and the answer was lost. Kept where the timing
+// is a sender's we follow: through a repeater (released at the restart there) and while listening between our bursts
+static void test_tx_end_releases_rx_slot(void)
+{
+	for (int c = 0; c < 3; c++) {
+		bool repeater = c == 1, listen = c == 2;
+		setup();
+		hrc7000_dmr_run(&eng);
+		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = repeater };
+		hrc7000_dmr_configure(&eng, &cfg);
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		if (listen) {
+			hrc7000_dmr_tx_listen(&eng);
+		}
+		dmr_tx_burst_t d = { .kind = DMR_BURST_DATA_HEADER, .len = 10 };
+		CHECK(hrc7000_dmr_tx_queue(&eng, &d));
+		tick(true);
+		CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x80);
+		tick(true);
+		CHECK((REG(C7_LAYER2_TXRX_CTRL) & 0x800000u) == 0);
+		tick(true);	// nothing left
+		CHECK(hrc7000_dmr_is_transmitting(&eng));
+		CHECK(REG(C7_LAYER2_TXRX_CTRL) == (repeater || listen ? 0u : 0x800000u));
+		tick(true);
+		CHECK(!hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_TXRX_CTRL) == 0x40);
+		count_kind(0xFF, NULL);
+	}
+}
+
 static void test_tx_edges(void)
 {
 	// tx_end with nothing queued and nothing sent finishes at once
@@ -1479,6 +1509,18 @@ static void test_subtone(void)
 	CHECK(hrc7000_tx_tail(&dev, false) && REG(C7_FM_PTT) == 1);
 	hrc7000_set_subtone(&dev, true, HRC7000_TONE_CTCSS, 1000);
 	CHECK(!hrc7000_tx_tail(&dev, true) && REG(C7_FM_PTT) == 1);
+	hrc7000_fm_idle(&dev);			// the end and receive leave CTCSS on: cleared here, the receive copy stops
+	hrc7000_fm_rx(&dev, false);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && REG(C7_FM_PTT) == 0);
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_NONE, 0);	// off for a transmission without a tone, on after it
+	hrc7000_fm_tx(&dev, false);
+	CHECK((REG(C7_FM_MOD) & 0x8u) == 0 && REG(C7_FM_PTT) == 1);
+	hrc7000_fm_idle(&dev);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && REG(C7_FM_PTT) == 0);
+	setup();				// no CTCSS sent: the bit stays off
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_NONE, 0);
+	hrc7000_fm_idle(&dev);
+	CHECK((REG(C7_FM_MOD) & 0x8u) == 0);
 	hrc7000_set_subtone(&dev, true, HRC7000_TONE_DCS_INV, 0023);
 	// DCS gets three times the CTCSS value (the field sends it at a third of the deviation, 100 Hz at 0x28), up to
 	// 0x7F: DCS reads the field as signed, and 0xF0 sent the code inverted
@@ -2581,6 +2623,7 @@ int main(void)
 	test_tx();
 	test_tx_burst_f();
 	test_tx_end_hold();
+	test_tx_end_releases_rx_slot();
 	test_tx_edges();
 	test_lost_requests();
 	test_tx_sync_and_listen();

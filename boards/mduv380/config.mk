@@ -28,22 +28,27 @@ BOARD_NEEDS := M17_VOICE:THERMAL
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
+# Tier III telephone calls through a site's telephone gateway (about 3 KB) are off by default too: the app region has no
+# room left for them beside the rest. Trunking itself stays
+CONFIG_DMR_TRUNK_GW ?= n
+# The TFTP server on the USB network link (codeplug and ID database files) is off too: the app region had no room left
+# beside the rest. The codeplug and the ID database still go in over the USB serial link and the web tools
+CONFIG_TFTP ?= n
 # The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
 MAXIMAL_VARS := LTO=1 LTO_3P=1
 # The decoder fits with the existing lend and conventional P25 retained (split duplex is off by default, above). YSF
 # (about 26 KB here) is out of this build: with it, the maximal M17 image was 16 KB over the app region. Phase 2 needs
 # P25 trunking, so it goes with it. This build has M17 voice, so it runs at 144 MHz with the over-temperature monitor
-# (above), which put it 1 KB over. DMR trunked calls through a system's telephone and dispatcher gateways (1.6 KB) make
-# room: they have nothing to do with M17, and the maximal image without M17 still builds them
-MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n CONFIG_YSF=n CONFIG_DMR_TRUNK_GW=n
+# (above)
+MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n CONFIG_YSF=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
-# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too, and the
-# over-temperature monitor (above)
+# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, trunked telephone calls and
+# the TFTP server, off by default too, and the over-temperature monitor (above)
 MAXIMAL_SKIP := THERMAL NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
-	HOTSPOT_SPLIT FONT_AA
+	HOTSPOT_SPLIT FONT_AA DMR_TRUNK_GW TFTP TFTP_IDDB
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
