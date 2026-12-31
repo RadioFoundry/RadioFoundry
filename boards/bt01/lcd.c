@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// RadioFoundry BT01 mic firmware: drawing on the panel (lcd_bus.h)
+// RadioFoundry BT01 mic firmware: drawing on the panel (drivers/display/st7789 on the bus in panel.c)
 #include <string.h>
-#include "lcd_bus.h"
+#include "pins.h"
+#include "panel.h"
 #include "hw.h"
 #include "lcd.h"
 
@@ -46,10 +47,31 @@ const font_t font_12x24 = {JBMONO_12X24_W, JBMONO_12X24_H, JBMONO_12X24_ASCENT, 
 			   jbmono_12x24_index};
 const font_t font_16x32 = {JBMONO_16X32_W, JBMONO_16X32_H, JBMONO_16X32_ASCENT, 2, jbmono_16x32_bits,
 			   jbmono_16x32_index};
+#define FONT_W_MAX	JBMONO_16X32_W	// the widest of them
 
-#define window(x, y, w, h)	lcd_window(x, y, w, h, 0x2C)
-#define px			lcd_px
-#define done			lcd_done
+// The panel in its present orientation (lcd_orient); the picture's colors need its inversion on
+static st7789_t panel = {
+	.bus = &panel_bus,
+	.width = LCD_PANEL_W,
+	.height = LCD_PANEL_H,
+	.invert = true,
+	.scale = 1,
+};
+
+void panel_wait(uint32_t ms)
+{
+	delay_ms(ms);
+}
+
+static void window(int x, int y, int w, int h)
+{
+	st7789_open(&panel, (uint16_t)x, (uint16_t)y, (uint16_t)(x + w), (uint16_t)(y + h), false);
+}
+
+static void done(void)
+{
+	st7789_close(&panel);
+}
 
 // One byte from the panel: RD low, wait out the read access time (a frame memory read is the slowest, ~340 ns on the
 // usual controllers), sample, RD high
@@ -72,7 +94,7 @@ static uint8_t rd(void)
 void lcd_read(unsigned pos, unsigned n, uint8_t *out)
 {
 	int y = (int)pos / LCD_W, x = (int)pos % LCD_W;
-	lcd_window(0, y, LCD_W, LCD_H - y, 0x2E);
+	st7789_open(&panel, 0, (uint16_t)y, panel.width, panel.height, true);
 	uint32_t ctl0 = GPIOB->CTL0;
 	GPIOB->CTL0 = 0x44444444u;	// PB0-7 floating inputs
 	(void)rd();			// the dummy byte
@@ -110,25 +132,7 @@ void lcd_fill(int x, int y, int w, int h, color_t c)
 	if (w <= 0 || h <= 0) {
 		return;
 	}
-	window(x, y, w, h);
-	uint8_t hi = (uint8_t)(c >> 8), lo = (uint8_t)c;
-	uint32_t n = (uint32_t)w * (uint32_t)h;
-	if (hi == lo) {		// one byte value: put it on the bus once, then only strobe
-		GPIOB->OCTL = (GPIOB->OCTL & 0xFF00u) | hi;
-		// The panel's write cycle is 66 ns at least. One nop each side was too fast: the panel missed a few strobes
-		// a row, so the end of a black fill over the menu's blue bar stayed blue (seen on the mic)
-		for (uint32_t i = 0; i < 2u * n; i++) {
-			mcu_pin_write(PIN_LCD_WR, false);
-			__asm volatile("nop\n nop\n nop");
-			mcu_pin_write(PIN_LCD_WR, true);
-			__asm volatile("nop\n nop\n nop");
-		}
-	} else {
-		for (uint32_t i = 0; i < n; i++) {
-			px(c);
-		}
-	}
-	done();
+	st7789_fill(&panel, (uint16_t)x, (uint16_t)y, (uint16_t)(x + w), (uint16_t)(y + h), c);
 }
 
 // RadioFoundry's mark, as core/ui/ui_screens.c draws it (same project, MIT): a hexagon with a skyline behind a
@@ -196,15 +200,21 @@ void lcd_mark(int cx, int cy, int r, color_t bg)
 {
 	window(cx - r, cy - r, 2 * r, 2 * r);
 	for (int dy = -r; dy < r; dy++) {
+		color_t px[16];
+		unsigned n = 0;
 		for (int dx = -r; dx < r; dx++) {
 			int c = mark_color(512 + (2 * dx + 1) * 241 / r, 512 + (2 * dy + 1) * 241 / r);
-			px(c >= 0 ? (color_t)c : bg);
+			px[n++] = c >= 0 ? (color_t)c : bg;
+			if (n == 16u || dx == r - 1) {
+				panel_bus.pixels(px, n);
+				n = 0;
+			}
 		}
 	}
 	done();
 }
 
-int lcd_w = 240, lcd_h = 320;
+int lcd_w = LCD_PANEL_W, lcd_h = LCD_PANEL_H;
 static unsigned orient;
 const char *const orient_name[ORIENT_N] = {"upright", "sideways left", "sideways right", "upside down"};
 
@@ -215,9 +225,12 @@ void lcd_orient(unsigned o)
 	static const uint8_t madctl[ORIENT_N] = {0x00, 0x60, 0xA0, 0xC0};
 	orient = o < ORIENT_N ? o : 0u;
 	bool wide = orient == ORIENT_LEFT || orient == ORIENT_RIGHT;
-	lcd_w = wide ? 320 : 240;
-	lcd_h = wide ? 240 : 320;
-	lcd_cmd_data(0x36, &madctl[orient], 1);
+	panel.width = wide ? LCD_PANEL_H : LCD_PANEL_W;
+	panel.height = wide ? LCD_PANEL_W : LCD_PANEL_H;
+	panel.madctl = madctl[orient];
+	lcd_w = panel.width;
+	lcd_h = panel.height;
+	st7789_orient(&panel);
 }
 
 unsigned lcd_orientation(void)
@@ -227,8 +240,7 @@ unsigned lcd_orientation(void)
 
 void lcd_init(void)
 {
-	lcd_panel_start(delay_ms, C_BG);
-	lcd_orient(ORIENT_UPRIGHT);
+	st7789_init(&panel);	// upright, cleared to black
 }
 
 // ---- text ----
@@ -267,16 +279,12 @@ int lcd_text(const font_t *f, int x, int y, const char *s, color_t fg, color_t b
 		const uint8_t *g = glyph(f, *s, &top, &rows);
 		window(x, y, f->w, f->h);
 		for (int r = 0; r < f->h; r++) {
-			if (r < top || r >= top + rows) {
-				for (int i = 0; i < f->w; i++) {
-					px(bg);
-				}
-				continue;
-			}
-			const uint8_t *row = g + (r - top) * stride;
+			const uint8_t *row = r >= top && r < top + rows ? g + (r - top) * stride : NULL;
+			color_t px[FONT_W_MAX];
 			for (int i = 0; i < f->w; i++) {
-				px(c[(row[i >> 2] >> (6 - 2 * (i & 3))) & 3u]);
+				px[i] = row != NULL ? c[(row[i >> 2] >> (6 - 2 * (i & 3))) & 3u] : bg;
 			}
+			panel_bus.pixels(px, f->w);
 		}
 		done();
 	}

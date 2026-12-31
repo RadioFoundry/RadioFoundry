@@ -7,7 +7,9 @@ PLATFORM   := gd32f30x
 MCU        := at32f403a
 # The image starts at 0x08004000, after the 16 KB bootloader
 APP_BASE   := 0x08004000
-BOARD_DIRS := boards/bt01
+# Twice the platform's: the mic's one task runs the link, the menus and the screen
+STACK_MARGIN := 128
+BOARD_DIRS := boards/bt01 drivers/display/st7789
 CORE_BASE_DIRS :=
 # RTOS_TASK's create, the build's task stacks and the kernel's own static task memory; the debug link's text helpers and
 # framing; the image's hash for the support info
@@ -24,4 +26,4 @@ BOOT_SIZE  := 0x4000
 BOOT_KEPT  := 0x20017EF0
 BOOT_SIGNATURE := 00c00020
 BOOT_BOARD_SRC := boards/bt01/stage_bt01.c
-BOOT_SHARED_SRC := platform/gd32f30x/dac.c
+BOOT_SHARED_SRC := platform/gd32f30x/dac.c boards/bt01/panel.c drivers/display/st7789/st7789.c

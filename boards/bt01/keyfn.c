@@ -8,17 +8,27 @@
 #include "settings.h"
 #include "ui.h"
 #include "keyfn.h"
+#include "input/keyassign.h"
 #include "console.h"
 
 const char *const fn_name[FN_N] = {
 	"Radio's", "None", "Main band", "Zone up", "Zone down", "Ch up", "Ch down", "Vol up", "Vol down", "Key lock",
 	"Rotate", "Mute", "Backlight", "Bands view",
 	"Monitor", "Power level", "Scan", "Emergency", "Call back", "Home zone", "Dual watch", "A/B", "Talk target",
-	"Silence", "Talkaround",
+	"Talkaround",
 };
-// Their numbers on the radio (RadioFoundry core/input/keyassign.h KEYFN_*), and whether the radio wants a long press
+// Their numbers on the radio, and whether the radio wants a long press
 static const uint8_t radio_fn[FN_N - FN_R_MONITOR][2] = {
-	{21, 0}, {4, 0}, {7, 0}, {8, 1}, {12, 0}, {13, 0}, {15, 0}, {16, 0}, {3, 0}, {22, 0}, {23, 0},
+	[FN_R_MONITOR - FN_R_MONITOR] = {KEYFN_MONITOR_TOGGLE, 0},
+	[FN_R_POWER - FN_R_MONITOR] = {KEYFN_POWER, 0},
+	[FN_R_SCAN - FN_R_MONITOR] = {KEYFN_SCAN, 0},
+	[FN_R_EMERGENCY - FN_R_MONITOR] = {KEYFN_EMERGENCY, 1},
+	[FN_R_CALL_BACK - FN_R_MONITOR] = {KEYFN_CALL_BACK, 0},
+	[FN_R_HOME_ZONE - FN_R_MONITOR] = {KEYFN_HOME_ZONE, 0},
+	[FN_R_DUAL - FN_R_MONITOR] = {KEYFN_DUAL_WATCH, 0},
+	[FN_R_AB - FN_R_MONITOR] = {KEYFN_AB, 0},
+	[FN_R_TARGET - FN_R_MONITOR] = {KEYFN_TALK_TARGET, 0},
+	[FN_R_SPLIT - FN_R_MONITOR] = {KEYFN_SPLIT, 0},
 };
 const char *const pair_name[3] = {"Channel", "Zone", "Volume"};
 

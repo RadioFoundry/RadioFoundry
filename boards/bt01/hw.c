@@ -10,7 +10,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "hw.h"
-#include "lcd_bus.h"
+#include "panel.h"
 #include "nr.h"
 #include "dlink.h"
 
@@ -41,7 +41,7 @@ void board_early_init(void)
 	mcu_pin_af(GPIOA, MCU_PIN(2) | MCU_PIN(9), 7, false);
 	mcu_pin_rx(GPIOA, MCU_PIN(3) | MCU_PIN(10), 7, MCU_PULL_UP);
 	mcu_pin_out(PIN_BT_ENABLE, false, false);	// link.c turns it on
-	lcd_bus_pins();
+	panel_pins();
 	mcu_pin_out(PIN_FLASH_CS, true, false);
 	mcu_pin_in(GPIOB, MCU_PIN(10), MCU_PULL_UP);	// not identified: held high, never driven
 	mcu_pin_in(GPIOC, 0x000Fu, MCU_PULL_UP);

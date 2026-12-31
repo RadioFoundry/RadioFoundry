@@ -16,7 +16,7 @@ enum {
 	FN_ROTATE, FN_MUTE, FN_BACKLIGHT, FN_BANDS,
 	// The radio's own key functions, done by a radio running RadioFoundry (bt01_rf.h 71; none on another radio)
 	FN_R_MONITOR, FN_R_POWER, FN_R_SCAN, FN_R_EMERGENCY, FN_R_CALL_BACK, FN_R_HOME_ZONE, FN_R_DUAL, FN_R_AB,
-	FN_R_TARGET, FN_R_SILENCE, FN_R_SPLIT, FN_N
+	FN_R_TARGET, FN_R_SPLIT, FN_N
 };
 extern const char *const fn_name[FN_N];
 extern const char *const pair_name[3];

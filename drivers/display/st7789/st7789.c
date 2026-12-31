@@ -12,9 +12,11 @@
 #define CMD_CASET	0x2A
 #define CMD_RASET	0x2B
 #define CMD_RAMWR	0x2C
+#define CMD_RAMRD	0x2E
 #define CMD_MADCTL	0x36
 #define RESET_MS	120
 #define SLPOUT_MS	120
+#define FILL_PX		32u	// st7789_fill's pixels at a time, on the stack
 
 // After sleep out and before the window: { cmd, count, data... }, 0 ends. MADCTL (0x36) is sent from the panel
 // description instead of from here
@@ -38,7 +40,7 @@ const uint8_t st7789_init_seq[] = {
 
 static uint16_t line[ST7789_MAX_LINE];
 
-static void window(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
+static void address(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint8_t mem)
 {
 	const st7789_bus_t *b = p->bus;
 	uint8_t d[4];
@@ -48,23 +50,49 @@ static void window(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uin
 	b->cmd(CMD_RASET);
 	d[0] = (uint8_t)(y0 >> 8); d[1] = (uint8_t)y0; d[2] = (uint8_t)((y1 - 1) >> 8); d[3] = (uint8_t)(y1 - 1);
 	b->data(d, 4);
-	b->cmd(CMD_RAMWR);
+	b->cmd(mem);
+}
+
+static void window(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
+{
+	address(p, x0, y0, x1, y1, CMD_RAMWR);
+}
+
+void st7789_open(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, bool read)
+{
+	p->bus->begin();
+	address(p, x0, y0, x1, y1, read ? CMD_RAMRD : CMD_RAMWR);
+}
+
+void st7789_close(const st7789_t *p)
+{
+	p->bus->end();
+}
+
+void st7789_orient(const st7789_t *p)
+{
+	p->bus->begin();
+	p->bus->cmd(CMD_MADCTL);
+	p->bus->data(&p->madctl, 1);
+	p->bus->end();
 }
 
 void st7789_fill(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color)
 {
 	const st7789_bus_t *b = p->bus;
-	uint32_t w = (uint32_t)(x1 - x0);
-	if (x1 <= x0 || y1 <= y0 || w > ST7789_MAX_LINE) {
+	if (x1 <= x0 || y1 <= y0) {
 		return;
 	}
-	for (uint32_t i = 0; i < w; i++) {
-		line[i] = color;
+	uint16_t px[FILL_PX];
+	for (uint32_t i = 0; i < FILL_PX; i++) {
+		px[i] = color;
 	}
 	b->begin();
 	window(p, x0, y0, x1, y1);
-	for (uint16_t y = y0; y < y1; y++) {
-		b->pixels(line, w);
+	for (uint32_t n = (uint32_t)(x1 - x0) * (uint32_t)(y1 - y0); n != 0u;) {
+		uint32_t k = n < FILL_PX ? n : FILL_PX;
+		b->pixels(px, k);
+		n -= k;
 	}
 	b->end();
 }

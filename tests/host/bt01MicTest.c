@@ -2,8 +2,9 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The BT01 mic's own firmware (boards/bt01), its logic against a model of its flash and of the radio's side of the link
 // (drivers/accessory/bt01.h, the code a radio runs): the two sync over the cable, PTT and a channel step arrive, noise
-// and a garbled frame are passed over, a silent radio is given up on and found again; the settings records (saved, kept
-// across a start, an earlier build's place and its older record versions, a damaged one passed over, a full sector); the
+// and a garbled frame are passed over, the volume reaches our radio firmware, a silent radio is given up on (with PTT
+// held: sent again) and found again; the settings records (saved, kept across a start, an earlier build's place, a later
+// build's records, a damaged one passed over, a full sector); the
 // menu cache (a screen comes back, only a change is written again, a write cut short is not read, a clear); the battery
 // curve
 #include <stddef.h>
@@ -19,6 +20,8 @@
 #include "console.h"
 #include "dlink.h"
 #include "menu.h"
+#include "keyfn.h"
+#include "accessory/bt01_rf.h"
 #include "nr.h"
 #include "ui.h"
 #include "accessory/bt01.h"
@@ -108,8 +111,15 @@ static void to_mic_frame(const uint8_t *p, uint16_t n)
 	mic_byte('\n');
 }
 
+static int cable_volume = -1;	// the last BT01_RF_VOL frame's
 void uart_put(int port, const void *b, unsigned n)
 {
+	const uint8_t *v = b;
+	for (unsigned i = 0; port == PORT_CABLE && i + 23u <= n; i++) {
+		if (v[i] == BT01_RF_VOL && v[i + 22] == (uint8_t)(v[i] + v[i + 1] + v[i + 2])) {
+			cable_volume = v[i + 1];
+		}
+	}
 	if (port != PORT_CABLE || !radio_on) {
 		return;
 	}
@@ -188,13 +198,37 @@ static void test_link(void)
 	run(3000);
 	CHECK(L.state == L_RUN && L.rx_frames > frames);
 
-	radio_on = false;		// the cable pulled
+	// The volume and the mute go to our radio firmware over the cable too, and only to it
+	S.volume = 7;
+	link_levels();
+	run(1000);
+	CHECK(cable_volume == -1);
+	L.rf = true;
+	link_levels();
+	run(1000);
+	CHECK(cable_volume == 7);
+	link_mute(true);
+	run(1000);
+	CHECK(cable_volume == 0);
+	link_mute(false);
+	L.rf = false;
+
+	link_ptt(true);
+	run(1000);
+	CHECK(radio.ptt);
+	radio_on = false;		// the cable pulled, PTT held
 	run(4000);
-	CHECK(!link_up());
+	CHECK(!link_up() && !L.ptt);
 	radio_on = true;
 	bt01_init(&radio);
 	run(6000);
-	CHECK(link_up() && L.port == PORT_CABLE);
+	CHECK(link_up() && L.port == PORT_CABLE && !radio.ptt);
+	link_ptt(true);			// the main loop, PTT still held
+	run(1000);
+	CHECK(L.ptt && radio.ptt);
+	link_ptt(false);
+	run(1000);
+	CHECK(!radio.ptt);
 }
 
 // ---- settings ----
@@ -251,6 +285,29 @@ static void test_settings(void)
 	place(SETTINGS_BASE)[32 + 4 + offsetof(settings_t, volume)] ^= 2u;	// still a volume
 	restart();
 	CHECK(S.volume == volume - 1u);
+
+	// A later build's record after ours, then this build again: what it saves is read at the next start
+	blank();
+	S.volume = 5;
+	settings_changed();
+	settings_flush();
+	memcpy(place(SETTINGS_BASE) + 32, place(SETTINGS_BASE), 32);
+	place(SETTINGS_BASE)[32 + 2] = 5;
+	restart();
+	CHECK(S.volume == 5);
+	S.volume = 6;
+	settings_changed();
+	settings_flush();
+	restart();
+	CHECK(S.volume == 6);
+
+	// Beta 3's number for the Talkaround key
+	S.pf[4] = 24;
+	settings_changed();
+	settings_flush();
+	restart();
+	CHECK(S.pf[4] == FN_R_SPLIT && FN_R_SPLIT < FN_N);
+	S.pf[4] = FN_DEFAULT;
 
 	// An earlier build's records, in the sector's second half under what was the menu cache: read there, added to there
 	uint8_t recs[64];

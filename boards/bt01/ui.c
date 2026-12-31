@@ -30,7 +30,7 @@ static uint32_t seen_gen = 0xFFFFFFFFu, next_ms;
 static uint8_t last_key;
 static uint32_t last_key_ms;
 // Keypad entry on Home (a radio running RadioFoundry, bt01_rf.h 72): the zone's channel by its position, or in the VFO
-// its frequency (digits from the 100 MHz place: 46955 is 469.550 MHz). MENU goes, EXIT clears, 5 s idle drops it
+// its frequency (digits from the 100 MHz place: 43850 is 438.500 MHz). MENU goes, EXIT clears, 5 s idle drops it
 static char entry[8];
 static uint8_t entry_n;
 static uint32_t entry_ms;

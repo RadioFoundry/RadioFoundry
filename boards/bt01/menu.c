@@ -17,6 +17,7 @@
 #include "console.h"
 #include "mcache.h"
 #include "keyfn.h"
+#include "input/keyassign.h"
 
 #define FW_STR2(x)	#x
 #define FW_STR(x)	FW_STR2(x)
@@ -45,7 +46,6 @@ static uint32_t key_ms, gps_ms;
 static uint8_t zlist[255];	// the zones listed, in order
 static uint8_t zn;
 static uint8_t zv;		// 1: the zone list starts with VFO (our radio firmware: it takes the VFO key function)
-#define KEYFN_VFO_TOGGLE	17u	// RadioFoundry core/input/keyassign.h
 // Radio settings: the mic's copy of the radio's Settings (bt01_rf.h 77 / 78), its groups then a group's rows. A change
 // goes to the radio, which sends the row back as it now stands (the mic shows "..." until then)
 #define RS_WAIT_MS	2500u	// no row back this long: the radio didn't answer

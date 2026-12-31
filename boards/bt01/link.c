@@ -346,6 +346,10 @@ static void restart_hello(void)
 	L.moving = false;
 	L.port = -1;
 	L.rf = false;
+	// PTT still held: the main loop sends it again once a radio answers
+	ptt_want = false;
+	ptt_step = 0;
+	L.ptt = false;
 	L.audio = false;	// a reception's end may be lost with the link: a new one starts quiet
 	L.rf_ms = 0;
 	memset(zn_have, 0, sizeof zn_have);	// another radio, or its zones changed: asked for again
@@ -1707,13 +1711,9 @@ void link_mute(bool on)
 }
 
 // The module's levels: the speaker 0 (off) or 165-255 in steps of 10 (the radio's 0-4 are 1-5), the microphone 15-255
-// in steps of 16 (the radio's level 16 is the module's 255, 0 silent); the chip's level goes at its next wake
-void link_levels(void)
+// in steps of 16 (the radio's level 16 is the module's 255, 0 silent)
+static void module_levels(void)
 {
-	nr_levels(link_nr_tx(), nr_rx_radio);
-	if (L.port != PORT_BT || L.state != L_RUN) {
-		return;
-	}
 	char b[16] = "SPKGAIN=";
 	uint8_t v = muted ? 0u : link_volume();
 	put3(b + 8, v == 0u ? 0u : 155u + 10u * v);
@@ -1724,6 +1724,19 @@ void link_levels(void)
 	put3(b + 8, m == 0u ? 0u : 16u * m - 1u);
 	b[11] = '\0';
 	at(b);
+}
+
+// Every level where it now belongs: the noise chip's at its next wake, the module's over Bluetooth, and our radio's
+// own volume for the mic on either port
+void link_levels(void)
+{
+	nr_levels(link_nr_tx(), nr_rx_radio);
+	if (L.state != L_RUN) {
+		return;
+	}
+	if (L.port == PORT_BT) {
+		module_levels();
+	}
 	if (L.rf) {
 		// The module's speaker gain did nothing (Off and 10 sounded the same, 2026-12-12): our radio plays to the mic at
 		// this level instead (BT01_RF_VOL): band A's, then band B's + 1 for a dual watch (0: as band A's)

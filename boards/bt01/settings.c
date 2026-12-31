@@ -10,6 +10,7 @@
 #include "settings.h"
 #include "flash_bt01.h"
 #include "lcd.h"
+#include "keyfn.h"
 
 #define SEC		SETTINGS_BASE
 #define SEC_OLD		0x080FF800u	// builds up to Beta 3 kept them in the last 2 KB only
@@ -20,6 +21,8 @@
 #define SET_V3		offsetof(settings_t, permit_off)	// version 3: those before the talk permit switch
 #define MAGIC		0x5346u		// "FS"
 #define SAVE_MS		2000u
+#define VER		4u
+#define FN_SPLIT_BETA3	24u	// Talkaround's key function number up to Beta 3: FN_R_SPLIT's now
 
 typedef struct {
 	uint16_t magic;
@@ -73,12 +76,18 @@ static uint32_t first(void)
 	return rec(SEC)->magic != MAGIC && rec(SEC_OLD)->magic == MAGIC ? SEC_OLD : SEC;
 }
 
+// A record this build reads: anything else ends them, for the load and for the save alike
+static bool known(const rec_t *r)
+{
+	return r->magic == MAGIC && r->ver >= 1u && r->ver <= VER;
+}
+
 void settings_load(void)
 {
 	for (uint32_t a = first(); a < SETTINGS_END;) {
 		const rec_t *r = rec(a);
-		if (r->magic != MAGIC || r->ver < 1u || r->ver > 4u) {
-			break;		// the end of the records (erased), or something unknown: stop there
+		if (!known(r)) {
+			break;		// the end of the records (erased), or a later build's
 		}
 		settings_t t = S;
 		unsigned n = r->ver == 1u ? SET_V1 : r->ver == 2u ? SET_V2 : r->ver == 3u ? SET_V3 : sizeof r->s;
@@ -92,6 +101,11 @@ void settings_load(void)
 		a += r->ver == 1u ? REC_V1 : REC;
 	}
 	S.updn_vol = 0;		// the keys start on channels
+	for (unsigned i = 0; i < sizeof S.pf; i++) {
+		if (S.pf[i] == FN_SPLIT_BETA3) {
+			S.pf[i] = FN_R_SPLIT;
+		}
+	}
 }
 
 static void save(void)
@@ -100,15 +114,15 @@ static void save(void)
 	rec_t r;
 	memset(&r, 0xFF, sizeof r);
 	r.magic = MAGIC;
-	r.ver = 4;
+	r.ver = VER;
 	r.s = S;
 	r.s.updn_vol = 0;
 	r.sum = sum(&r);
 	uint32_t a = first();
-	while (a < SETTINGS_END && rec(a)->magic == MAGIC) {
+	while (a < SETTINGS_END && known(rec(a))) {
 		a += rec(a)->ver == 1u ? REC_V1 : REC;
 	}
-	if (a + REC > SETTINGS_END || rec(a)->magic != 0xFFFFu) {
+	if (a + REC > SETTINGS_END || rec(a)->magic != 0xFFFFu) {	// full, or a record load stops at too
 		if (!flash2_erase(SEC)) {
 			return;
 		}
