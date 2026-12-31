@@ -34,6 +34,9 @@ Messages.
    | Call | Makes the sender the talk target for now |
    | Delete | Deletes the message. There is no undo |
 
+An open DMR message stays selected when another arrives. If the inbox fills and replaces it, Delete returns to Messages
+so you can choose another.
+
 **#** on a DMR message opens the actions for its sender. **PTT** in an open DMR message calls the sender. The Call
 action is unavailable for APRS messages, whose sender is a callsign. **#** on an APRS message opens a composer addressed
 to that callsign.
@@ -43,7 +46,8 @@ to that callsign.
 <img src="../ux/screens/160x120i5/message_long.png" width="200" alt="A long message: the Full message row, and its whole text">
 <img src="../ux/screens/160x120i5/message_read.png" width="200" alt="">
 
-The radio keeps DMR and APRS messages in memory. They are lost when the radio turns off.
+The radio keeps DMR and APRS messages in memory. They are lost when the radio turns off. On DMR, it keeps the messages
+sent to you, to the channel's talkgroup or its listen list, and to a talkgroup you chose for now.
 
 ## Sending a message
 

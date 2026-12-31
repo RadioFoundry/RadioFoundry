@@ -42,7 +42,7 @@ MIN_SEGMENT_S = 1.0
 
 
 def features(radio):
-    return radio.link.view(["features"])
+    return radio.link.view(["features", "radio_set"])
 
 
 def wait_link(radio, timeout=LINK_BACK_S):
@@ -110,7 +110,7 @@ def test_mic_gain_deviation(fm_vfo, sdr_bench, pytestconfig):
             radio.link.setting("mic_gain", step)
             radio.wait_for(lambda v: v.get("ch.bw") == ("25k" if wide else "12k5"), sections=("channel",),
                            what="bandwidth")
-            radio.wait_for(lambda v: v.get("set.mic_gain") == str(step), sections=("features",), what="mic gain step")
+            radio.wait_for(lambda v: v.get("set.mic_gain") == str(step), sections=("radio_set",), what="mic gain step")
             print(f"\n=== over {n}/{len(overs)}: {bw_khz:g} kHz, mic gain step {step} ({(step - 5) * 2:+d} dB), "
                   f"{mhz} MHz ===")
             with sdr_bench.lease():

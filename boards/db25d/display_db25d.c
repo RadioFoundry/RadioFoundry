@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DB25-D display: 1.77" 160x128 ST7735S-class TFT on a 4-wire serial bus (docs/spec/hardware-db25d.md 3.1, 5). ADC 2
 // is a board strap: 50 or more, the bus is bit-banged with data on PTC7; below 50, it's the SPI2 controller with data on
-// PTC8. Clock (PTC4), CS, D/C and reset are the same on both. The backlight is PWM1 on PTA16 and needs PTA15 high.
+// PTC8. Clock (PTC4), CS, D/C and reset are the same on both. The backlight is PWM1 on PTA16. PTA15 was once thought to gate it; re-measured on the owner's radio it does not, and the firmware drives it low on purpose for the hand mic speaker (hardware-db25d.md 3.3a).
 #include "db25d.h"
 #include "config.h"
 #include "pins.h"
@@ -51,13 +51,22 @@ static void bitbang_byte(uint8_t v)
 	hrc_irq_restore(s);
 }
 
-// SPI2 waits for the byte to leave the shifter, so D/C can change right after
-static void send_byte(uint8_t v)
+// SPI2 returns with bytes still in its FIFO: bus_sync before D/C or CS changes
+static void send(const uint8_t *d, uint32_t n)
 {
 	if (spi2) {
-		hrc_ssi_xfer(SPI2_BASE, &v, NULL, 1);
-	} else {
-		bitbang_byte(v);
+		hrc_ssi_write(SPI2_BASE, d, n);
+		return;
+	}
+	for (uint32_t i = 0; i < n; i++) {
+		bitbang_byte(d[i]);
+	}
+}
+
+static void bus_sync(void)
+{
+	if (spi2) {
+		hrc_ssi_drain(SPI2_BASE);
 	}
 }
 
@@ -71,6 +80,7 @@ static void bus_begin(void)
 
 static void bus_end(void)
 {
+	bus_sync();
 	if (spi2) {
 		hrc_ssi_select(SPI2_BASE, false);
 	}
@@ -79,27 +89,29 @@ static void bus_end(void)
 
 static void bus_cmd(uint8_t c)
 {
+	bus_sync();
 	hrc_pin_write(PIN_LCD_DC, false);
-	send_byte(c);
+	send(&c, 1);
+	bus_sync();
 	hrc_pin_write(PIN_LCD_DC, true);
-}
-
-static void bus_data(const uint8_t *d, uint32_t n)
-{
-	for (uint32_t i = 0; i < n; i++) {
-		send_byte(d[i]);
-	}
 }
 
 static void bus_pixels(const uint16_t *px, uint32_t n, bool swap_rb)
 {
+	uint8_t out[16];	// small: it is on the UI task's stack
+	uint32_t k = 0;
+
 	for (uint32_t i = 0; i < n; i++) {
 		uint16_t v = px[i];
 		if (swap_rb) {
 			v = (uint16_t)((v & 0x07E0) | (v >> 11) | (v << 11));
 		}
-		send_byte((uint8_t)(v >> 8));
-		send_byte((uint8_t)v);
+		out[k++] = (uint8_t)(v >> 8);
+		out[k++] = (uint8_t)v;
+		if (k == sizeof(out) || i + 1u == n) {
+			send(out, k);
+			k = 0;
+		}
 	}
 }
 
@@ -112,7 +124,7 @@ static const st7735_bus_t bus = {
 	.begin = bus_begin,
 	.end = bus_end,
 	.cmd = bus_cmd,
-	.data = bus_data,
+	.data = send,
 	.pixels = bus_pixels,
 	.reset = bus_reset,
 	.delay_ms = hal_delay_ms,
@@ -153,22 +165,40 @@ static void flush(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t
 }
 
 // The stock recipe (hardware-db25d.md 5): PWM1 at 1 kHz, CFG bits 5, 8 and 9, repeat 5
-static const hrc_backlight_t backlight = { .ch = 1, .cfg = 0x320u, .rpt = 5u, .period = 24000u };
+#define DB25D_BL_PERIOD		24000u
+static const hrc_backlight_t backlight = { .ch = 1, .cfg = 0x320u, .rpt = 5u, .period = DB25D_BL_PERIOD };
 
 static void set_backlight(uint8_t percent)
 {
 	hrc_backlight_pwm(&backlight, percent);
 }
 
+#if CONFIG_BACKLIGHT_TEST
+static void set_backlight_raw(uint16_t value)
+{
+	hrc_backlight_pwm_raw(&backlight, value);
+}
+
+static uint16_t backlight_raw(void)
+{
+	return hrc_backlight_pwm_raw_get(&backlight);
+}
+#endif
+
 const hal_display_t db25d_display = {
 	.width = LCD_W,
 	.height = LCD_H,
 	.bpp = 4,
-	.inset_top = CONFIG_DISPLAY_INSET_TOP,
-	.inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
-	.inset_left = CONFIG_DISPLAY_INSET_LEFT,
-	.inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+	.inset_top = DISPLAY_INSET_TOP,
+	.inset_bottom = DISPLAY_INSET_BOTTOM,
+	.inset_left = DISPLAY_INSET_LEFT,
+	.inset_right = DISPLAY_INSET_RIGHT,
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_BACKLIGHT_TEST
+	.backlight_raw_max = DB25D_BL_PERIOD,
+	.set_backlight_raw = set_backlight_raw,
+	.backlight_raw = backlight_raw,
+#endif
 };

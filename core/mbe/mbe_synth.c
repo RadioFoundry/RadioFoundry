@@ -31,7 +31,7 @@ _Static_assert(N % SEG == 0, "segments");
 // Spectral amplitude enhancement in the log domain:
 // W_l = sqrt(M_l) (0.96 pi (R0^2 + R1^2 - 2 R0 R1 cos(w0 l)) / (w0 R0 (R0^2 - R1^2)))^0.25, limited, 1 for the lowest
 // harmonics; then the energy is restored.
-void mbe_enhance(int16_t *out, const int16_t *a, int L, uint32_t w0)
+MBE_HOT void mbe_enhance(int16_t *out, const int16_t *a, int L, uint32_t w0)
 {
 	int32_t amax = -32768, R0 = 0, R1 = 0;	// R0, R1 under 56 * 2^24
 	int64_t R00, D2, r0r1, s2, R0p = 0;
@@ -91,7 +91,7 @@ void mbe_enhance(int16_t *out, const int16_t *a, int L, uint32_t w0)
 // Each harmonic's phase offset from l times the fundamental's phase (TIA-102.BABA's voiced synthesis): none for the
 // lowest quarter of the harmonics; above, a random one, uniform over a turn, scaled by the share of the frame's
 // harmonics that are unvoiced. An all-voiced frame is coherent; the more of it is noise, the more the rest is dispersed.
-static void set_phases(mbe_frame_t *f, uint32_t seed)
+static MBE_HOT void set_phases(mbe_frame_t *f, uint32_t seed)
 {
 	int L = f->L, uv = 0;
 	uint32_t rng = seed | 1u;
@@ -122,14 +122,14 @@ static void set_phases(mbe_frame_t *f, uint32_t seed)
 // g / (pi m) in turn units (2^16) per log2 Q11 unit, Q12: g = 0.44, times ln 2 / (2 pi) * 2^16 / 2^11
 static const uint16_t regen_w[REGEN_TERMS] = { 2025, 1013, 675, 506, 405, 338, 289, 253 };
 
-static int32_t regen_a(const mbe_frame_t *f, int l, int32_t floor)
+static MBE_HOT int32_t regen_a(const mbe_frame_t *f, int l, int32_t floor)
 {
 	int32_t a = f->a[l < 1 ? 0 : l > f->L ? f->L - 1 : l - 1];
 
 	return a < floor ? floor : a;
 }
 
-static void regen_phases(mbe_frame_t *f)
+static MBE_HOT void regen_phases(mbe_frame_t *f)
 {
 	int32_t amax = -32768;
 
@@ -159,7 +159,7 @@ static void regen_phases(mbe_frame_t *f)
 // (4,096 in PCM units). Only worth the extra branch and loop body where fxp_mulshr16 is the two-multiply halves
 // version (FXP_HALVES): on Arm it is already one SMMULR, so the split bought nothing and cost flash for no gain
 #define OSC_NARROW	65534
-static void osc(int32_t *acc, uint32_t ph, uint32_t inc, uint32_t dinc, const int32_t *k)
+static MBE_HOT void osc(int32_t *acc, uint32_t ph, uint32_t inc, uint32_t dinc, const int32_t *k)
 {
 	ph += 0x200000u;
 	for (int j = 0; j < N / SEG; j++) {
@@ -199,7 +199,7 @@ static const int16_t JF[2][5] = {
 };
 
 // synthesis of one frame from the previous frame's amplitudes to this one's
-static void synth(const mbe_mem_t *m, const mbe_frame_t *f, int16_t *pcm)
+static MBE_HOT void synth(const mbe_mem_t *m, const mbe_frame_t *f, int16_t *pcm)
 {
 	mbe_state_t *s = m->s;
 	mbe_frame_t *p = m->prev;
@@ -369,7 +369,7 @@ void mbe_synth_init(const mbe_mem_t *m)
 	m->prev->w0 = W0_INIT;
 }
 
-int mbe_synth_conceal(const mbe_mem_t *m, const mbe_conceal_t *c, const mbe_params_t *in, int bad,
+MBE_HOT int mbe_synth_conceal(const mbe_mem_t *m, const mbe_conceal_t *c, const mbe_params_t *in, int bad,
 		      int16_t pcm[MBE_FRAME_LEN])
 {
 	mbe_state_t *s = m->s;

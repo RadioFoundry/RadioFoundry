@@ -15,6 +15,19 @@ static int failures;
 
 int main(void)
 {
+	// The key-down on a board that ends the hold early (a slow transmitter turn-off): the hold is shorter by that,
+	// and a burst on time is not late. Counted from the shortened point, every burst read as late
+	uint8_t lead = 26u;
+	uint32_t at = hrc_rfburst_off_at_us(lead), late = 1u;
+	CHECK(hrc_rfburst_off_hold_us(at - 2000u, lead, 1500u, &late) == 500u);
+	CHECK(late == 0u);
+	CHECK(hrc_rfburst_off_hold_us(at - 1000u, lead, 1500u, &late) == 0u);	// past the early point, on time
+	CHECK(late == 0u);
+	CHECK(hrc_rfburst_off_hold_us(at + 300u, lead, 1500u, &late) == 0u);	// really late
+	CHECK(late == 300u);
+	CHECK(hrc_rfburst_off_hold_us(at - 2000u, lead, 0u, &late) == 2000u);	// no early end
+	CHECK(late == 0u);
+
 	// What a radio showed at lead 26: the later bursts' RF TX interrupts 27291-27299 us after their tick, the first
 	// 27709-27716 us, 0.42 ms late
 	uint32_t ref = 0;

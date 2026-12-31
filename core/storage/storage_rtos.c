@@ -3,14 +3,15 @@
 // The storage locks on FreeRTOS: recursive mutexes, created on first use (storage_init, from the start-up task
 // before the other tasks exist). Before the scheduler runs the lock is a no-op.
 //
-// A long run of writes (a zone import, in the start task's storage job at priority 5) takes and gives the lock once
-// per record. A give only makes a lower-priority waiter ready; the writer keeps the CPU and takes the lock again
+// A long run of writes (a zone import, in the start task's storage job) takes and gives the lock once per record. A
+// give only makes a waiter of the same or a lower priority ready; the writer keeps the CPU and takes the lock again
 // before the waiter runs, so the waiter (the host link's SNMP poll, the UI reading a channel name) would wait for the
 // whole run. The last give therefore yields a tick when someone is waiting.
 #include "storage/storage.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 static SemaphoreHandle_t lock;
 static SemaphoreHandle_t quick;
@@ -28,7 +29,7 @@ void storage_lock(void)
 		return;
 	}
 	if (lock == NULL) {
-		lock = xSemaphoreCreateRecursiveMutex();	// first call: storage_init from the start-up task, alone then
+		lock = RTOS_RECURSIVE_MUTEX();	// first call: storage_init from the start-up task, alone then
 	}
 	if (lock != NULL) {
 		taskENTER_CRITICAL();
@@ -59,7 +60,7 @@ void storage_quick_lock(void)
 		return;
 	}
 	if (quick == NULL) {
-		quick = xSemaphoreCreateRecursiveMutex();	// first call: settings_init from the start-up task
+		quick = RTOS_RECURSIVE_MUTEX();	// first call: settings_init from the start-up task
 	}
 	if (quick != NULL) {
 		xSemaphoreTakeRecursive(quick, portMAX_DELAY);

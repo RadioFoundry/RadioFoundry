@@ -214,6 +214,19 @@ function fakeTs(value, text) {
 	return ts;
 }
 
+test("RX only column: setting it either way returns no error, so the grid commits and redraws", () => {
+	const c = columns("channels", empty(), t).find((x) => x.key === "rxOnly");
+	for (const row of [{ rxOnly: false }, { rxOnly: true }, { kind: 1, tagTx: true }, { kind: 1, tagTx: false }]) {
+		for (const v of [true, false]) assert.ok(!c.set(row, v), JSON.stringify([row, v]));
+	}
+	const r = { rxOnly: false };
+	c.set(r, true);
+	assert.equal(c.get(r), true);
+	const k = { kind: 1, tagTx: true };
+	c.set(k, true);
+	assert.equal(c.get(k), true);
+});
+
 test("leaving a tone cell with text that isn't a tone leaves the cell as it was", () => {
 	const m = empty();
 	const g = Object.assign(Object.create(Grid.prototype), { columns: columns("channels", m, t), render() {}, moveTo() {} });

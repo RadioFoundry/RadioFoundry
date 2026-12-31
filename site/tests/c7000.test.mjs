@@ -9,10 +9,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { crc32, equal, sha256 } from "../static/js/flasher/bytes.js";
+import { crc32, equal, sha256, sleep } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, romSignOffs } from "../static/js/flasher/stub.js";
-import { Link, probe } from "../static/js/flasher/link.js";
+import { CABLE_UARTS, Stub, clockLimits, clockGrain, clockMhz, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
+import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
 import { stockVersion } from "../static/js/flasher/usmart.js";
@@ -29,6 +29,18 @@ const C = json("flash-boards.json").c7000;
 const stubs = stubImages(json("c7000-stub.json"));
 const quiet = () => {};
 
+test("the GD-88's stub images are patched as stubtool patches them: LEDs, UART, latch and key", () => {
+	for (const id of ["gd88", "gd88b"]) {
+		assert.ok(C.boards[id].stub_board.pair, `${id}: a SoC of a radio with two`);
+		assert.ok(equal(stubFor(C, id, stubs.image), bin(`c7000_stub_${id}.bin`)), id);
+	}
+	assert.deepEqual(ledFor(C, "gd88"), { red: 255, green: 255 });
+	assert.deepEqual(ledFor(C, "gd88b"), { red: 16, green: 49 });
+	assert.equal(C.boards.gd88b.stub_board.uart, 0x14090000);
+	assert.deepEqual(C.boards.gd88b.stub_board.bridge, { uart: 0x14090000, mux: [0x11000034, 0x6000] });
+	for (const id of ["dm32", "dm1801pro", "db25d"]) assert.ok(!C.boards[id].stub_board.pair, id);
+});
+
 test("the universal stub decodes to its SHA-256 and fits every way in", async () => {
 	assert.equal(await sha256(stubs.image), stubs.sha);
 	assert.equal(stubs.load, 0x10000);
@@ -37,7 +49,7 @@ test("the universal stub decodes to its SHA-256 and fits every way in", async ()
 	// The stub feeds the watchdog in its wait and read loops; RadioFoundry leaves it running (docs/spec/watchdog.md 3.2): the
 	// feed value 0x55AADD22 is in the image
 	assert.ok(Buffer.from(stubs.image).includes(Buffer.from([0x22, 0xDD, 0xAA, 0x55])), "the stub feeds the watchdog");
-	// boot ROM / first stage, RadioFoundry on the DM-32UV and DM-1801 Pro, the DB25-D with and without DMR, a stock DB25-D's console
+	// boot ROM / BL2, RadioFoundry on the DM-32UV and DM-1801 Pro, the DB25-D with and without DMR, a factory DB25-D's console
 	for (const [load, win] of [[0x10000, null], [0x17000, [0x17000, 0x18000]], [0x1D000, [0x1D000, 0x12000]], [0x30000, [0x30000, 0x20000]], [0x54000, null]])
 		univFits(stubs.image, load, win);
 	assert.throws(() => univFits(stubs.image, 0x30800), StubError);		// overlaps its run copy
@@ -86,7 +98,7 @@ test("#sim=<board>: every C7 stub radio's fake comes from its data", async () =>
 		assert.ok(FB.boards[r.id].debuglink_names.includes(o.board), r.id);
 		assert.equal(o.codecId, FB.boards[r.id].codec.id, r.id);
 		const sim = await c7000Simulation(C, r.id, 7000, r);
-		const fs = r.flash.first_stage;
+		const fs = r.flash.bl2;
 		const head = [...sim.progmem.subarray(C.app_start, C.app_start + 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
 		if (fs) assert.equal(head, fs.head, `${r.id}: the stock application starts as the vendor loader checks`);
 		// a stock console's version string is where the console's build check reads it
@@ -94,6 +106,23 @@ test("#sim=<board>: every C7 stub radio's fake comes from its data", async () =>
 			assert.equal(o.usmart, r.flash.stock_versions[0].slice(-3), r.id);
 			assert.equal(stockVersion(sim.progmem)?.slice(-3), o.usmart, r.id);
 		} else assert.equal(o.usmart, null, r.id);
+	}
+});
+
+test("a second receiver (a board part_of another) is its radio's flash.second, reached through the radio", () => {
+	const radios = json("radios.json").radios;
+	const FB = json("flash-boards.json");
+	const withSecond = radios.filter((r) => r.flash.second);
+	assert.ok(withSecond.length > 0);
+	for (const r of withSecond) {
+		const s = r.flash.second;
+		assert.ok(!radios.some((x) => x.id === s.board), `${s.board} is not listed as a radio`);
+		assert.ok(FB.boards[s.board], `${s.board}: its own image and codec data`);
+		assert.ok(C.boards[s.board].stub_board.bridge?.uart, `${s.board}: the stub goes through the radio`);
+		assert.ok(s.bootloader.length > 0 && s.bootloader.join() !== r.flash.bootloader.join(), `${s.board}: its own update-mode steps`);
+		// its image is built with the radio's, from its own board's switches (app.js requestBuild)
+		assert.deepEqual(Object.keys(s.config).sort(), Object.keys(r.config).sort(), `${s.board}: its switches for every variant`);
+		assert.ok(Object.values(s.config).every((on) => s.required.every((n) => on.includes(n))), `${s.board}: what it requires is on`);
 	}
 });
 
@@ -109,6 +138,234 @@ async function radio(firmware = "stock", opts = {}) {
 	}
 	return { sim, r };
 }
+
+// The first SoC's stub, from RadioFoundry, configured for its own board
+async function mainStub(r) {
+	r.powerOn();
+	await sleep(800);
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	await s.configure(C.boards.gd88.stub_board, ledFor(C, "gd88"));
+	return s;
+}
+
+test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose BL2 takes the stub", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });	// the UARTs make 112500, not 115200
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	const bridge = C.boards.gd88b.stub_board.bridge;
+	await main.passTo(bridge);
+	assert.equal(r.ram.get(bridge.mux[0]) & bridge.mux[1], bridge.mux[1], "the UART's pins routed first");
+	assert.equal(r.stream.baud, 112500, "the cable at the UARTs' rate while it passes");
+	assert.equal(r.stream.pace, 108000, "fed under the UARTs' rate, whatever rate the cable's driver really took");
+	const s = new Stub(r.stream, { log: quiet });
+	await s.waitForRom(3000);
+	const image = stubFor(C, "gd88b", stubs.image);
+	await s.loadThroughRom(image, stubs.load);
+	assert.ok(r.events.includes("BL2 (second SoC)") && r.state === "stub" && r.passUp);
+	assert.ok(equal(r.loaded.subarray(0, image.length), image), "B got the patched image");
+	await s.configure(C.boards.gd88b.stub_board, ledFor(C, "gd88b"));
+	assert.equal(r.stubCfg.board, C.boards.gd88b.stub_board.id, "the gd88b profile reached B's stub");
+	// B's stub restarts B only; the exit sequence gives the cable back to A's stub, configured as it was
+	await s.resetChip();
+	// a Stub of its own ends the pass (the page's endPass after a reload of the session): the home rate is the stream's
+	assert.ok(await new Stub(r.stream, { log: quiet }).passExit(), "A's stub answers 05 1, then HELLO");
+	assert.equal(r.stream.baud, 115200, "the cable's own rate again after PASS");
+	assert.equal(r.stream.passHome, null);
+	assert.equal(r.stream.pace, 0, "no pacing after PASS");
+	assert.ok(!r.passUp && r.state === "stub" && r.stubCfg.board === C.boards.gd88.stub_board.id);
+	await main.resetChip();
+	await sleep(800);
+	assert.equal((await probe(new Link(r.stream, { timeout: 1000 })))?.board, "GD-88", "A's RadioFoundry answers again");
+});
+
+// Samples of a clock of mhz through a computer and cable with these delays (ms): out(i) before the request reaches the
+// radio, back(i) before the page has the reply
+const samples = (mhz, n, out, back, t0 = 5000) => {
+	const at = [];
+	for (let i = 0, t = 0; i < n; i++) {
+		const s = t, there = s + out(i), r = there + back(i);
+		at.push({ s, r, v: (0x10000 - Math.floor((t0 + there) * mhz * 1000)) >>> 0 });
+		t = r + 30;
+	}
+	return at;
+};
+
+test("the radio's clock: a late request never gives a wrong one", () => {
+	for (const mhz of [24, 36, 84]) {
+		assert.equal(clockMhz(samples(mhz, 12, () => 1, () => 16)), mhz, "a cable that holds every reply 16 ms");
+		for (const k of [0, 5, 11]) {
+			const got = clockMhz(samples(mhz, 12, (i) => (i === k ? 18 : 1), () => 3));
+			assert.ok(got === mhz || got === null, `request ${k} of 12 was 17 ms late: ${got}, not ${mhz}`);
+		}
+		assert.equal(clockMhz(samples(mhz, 24, (i) => (i === 0 ? 18 : 1), () => 3)), mhz, "the first request late: found with more samples");
+		// every request late by another amount: no answer, or the right one
+		let seed = 7;
+		const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+		for (let run = 0; run < 200; run++) {
+			const got = clockMhz(samples(mhz, 8 + (run % 40), () => 1 + 40 * rnd(), () => 1 + 40 * rnd()));
+			assert.ok(got === mhz || got === null, `run ${run}: ${got}, not ${mhz}`);
+		}
+	}
+	assert.equal(clockMhz(samples(36, 3, () => 1, () => 3)), null, "too few samples");
+});
+
+test("GD-88 receiver B with requests held up by the computer: the right cable rate, measured for every pass", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	const write = r.stream.write.bind(r.stream);
+	let n = 0;
+	r.stream.write = async (d) => {	// one request in five leaves 17 ms late, the first one included
+		if (n++ % 5 === 0) await sleep(17);
+		return write(d);
+	};
+	const bridge = C.boards.gd88b.stub_board.bridge;
+	// a clock measured wrong before: the next pass measures again, and the loader gets the right one
+	main.uartHz = 34e6;
+	const configs = r.configs.length;
+	await main.passTo(bridge);
+	assert.equal(r.stream.baud, 112500);
+	assert.equal(main.uartHz, 36e6);
+	assert.equal(r.configs.length, configs + 1, "the loader configured again");
+	assert.equal(new DataView(r.configs.at(-1).slice().buffer).getUint32(0), 36e6);
+	assert.ok(await main.passExit());
+	assert.equal(r.stream.baud, 115200);
+});
+
+// Firefox steps its clock coarsely when set to resist fingerprinting
+test("the radio's clock, measured with a coarse computer clock", async (t) => {
+	const now = performance.now.bind(performance);
+	t.after(() => { delete performance.now; });
+	assert.equal(clockGrain(), 1, "an ordinary clock");
+	for (const [step, mhz] of [[16.67, 36], [100, 36], [100, 24]]) {
+		// each step's end moves about within the step, as Firefox does it
+		const edge = (k) => ((k * 7919) % 97) / 97;
+		performance.now = () => { const k = Math.floor(now() / step); return step * (k + (now() / step - k >= edge(k) ? 1 : 0)); };
+		const s = new Stub({ clear() {} }, { log: quiet });
+		s.peek = async () => { await sleep(1); const v = (-Math.floor(now() * mhz * 1000)) >>> 0; await sleep(2); return new Uint8Array(Uint32Array.of(v).buffer); };
+		assert.equal(await s.timerHz(), mhz * 1e6, `${step} ms steps`);
+	}
+});
+
+test("a request whose header arrived damaged is sent again, never taken for a refusal", async (t) => {
+	const { r } = await radio("rfoundry");
+	t.after(() => r.stop());
+	const s = await mainStub(r), write = r.stream.write.bind(r.stream), lines = [];
+	s.log = (l) => lines.push(l);
+	const answer = (status) => r.reply(status, new Uint8Array(0));
+	let hurt = [];
+	r.stream.write = async (d) => (hurt.length ? answer(hurt.shift()) : write(d));
+	const sector = new Uint8Array(4096).fill(0x33);
+	hurt = [0x0E, 0x0B];
+	assert.equal((await s.peek(s.v6.run, 4)).length, 4);
+	assert.match(lines.join(), /damaged request header, again \(1 of/);
+	assert.match(lines.join(), /did not know the request, again \(2 of/);
+	hurt = [0x0E, 0x0B];		// the streamed read, whose request goes out on its own
+	assert.equal((await s.dump("progmem", 0xC000, 0xD000)).length, 4096);
+	hurt = [0x0E];
+	await s.request(0x0E, new Uint8Array([...new Uint8Array(4), 1, 0, 0, 0, 0xD0, 0, ...sector])).catch((e) => assert.equal(e.status, 0x0F));	// got through
+	hurt = Array(20).fill(0x0B);	// within the limit only: a loader that keeps refusing is a refusal
+	await assert.rejects(s.peek(0, 4), (e) => e.status === 0x0B && hurt.length === 20 - 1 - s.retries);
+	hurt = Array(20).fill(0x0E);
+	await assert.rejects(s.peek(0, 4), (e) => e.transport === true && hurt.length === 20 - 1 - s.retries);
+});
+
+test("a clock that can't be measured is an error, never a guess", async (t) => {
+	const { r } = await radio("rfoundry");
+	t.after(() => r.stop());
+	r.powerOn();
+	await sleep(800);
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	const most = clockLimits.most;
+	t.after(() => { clockLimits.most = most; });
+	clockLimits.most = 400;
+	s.peek = async () => { await sleep(5 + 60 * Math.random()); return crypto.getRandomValues(new Uint8Array(4)); };
+	await assert.rejects(s.timerHz(), /clock could not be measured/);
+	await assert.rejects(s.configure(C.boards.dm1801pro.stub_board), /clock could not be measured/);
+	assert.equal(s.configured, null, "nothing configured from a guess");
+});
+
+test("GD-88 receiver B: a load that broke off after B took the answer goes in at the next try, without a greeting", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	const bridge = C.boards.gd88b.stub_board.bridge, image = stubFor(C, "gd88b", stubs.image);
+	assert.equal(await main.listensOn(), CABLE_UARTS[1], "the first SoC's loader");
+	await main.passTo(bridge);
+	let s = new Stub(r.stream, { log: quiet });
+	assert.equal(await s.tookAnswer(image, stubs.load), false, "B's BL2 before the answer: no block is taken");
+	await main.passExit();
+	await main.passTo(bridge);
+	await s.waitForRom(3000);
+	await r.stream.write(new Uint8Array([0x02, 0x14, 0x00, 0x03]));	// the answer, then nothing more
+	await sleep(50);
+	assert.equal(r.state, "romload");
+	assert.ok(await main.passExit());
+	await main.passTo(bridge);
+	s = new Stub(r.stream, { log: quiet });
+	await assert.rejects(s.waitForRom(500), /did not answer/, "it greets no more");
+	assert.equal(await s.attach(), null);
+	assert.equal(await s.tookAnswer(image, stubs.load), true);
+	await s.loadThroughRom(image, stubs.load, () => {}, { answered: true });
+	assert.ok(equal(r.loaded.subarray(0, image.length), image), "the whole loader, block 0 once");
+	assert.equal(await s.listensOn(), C.boards.gd88b.stub_board.uart, "it runs on B");
+});
+
+test("PASS ends on the exit sequence alone, with quiet around it", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88" });
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	await main.passTo(C.boards.gd88b.stub_board.bridge);
+	const s = new Stub(r.stream, { log: quiet });
+	await s.waitForRom(3000);
+	await s.loadThroughRom(stubFor(C, "gd88b", stubs.image), stubs.load);
+	// the 4 bytes with more after them, or right after other bytes, are not the exit sequence
+	const write = r.stream.write.bind(r.stream);
+	await sleep(10);
+	await write(new Uint8Array([...BRIDGE_EXIT, 0x00]));
+	await sleep(10);
+	await write(new Uint8Array([0x00]));
+	await write(new Uint8Array(BRIDGE_EXIT));
+	await write(new Uint8Array([0x00]));
+	await sleep(20);
+	assert.ok(!r.events.includes("pass exit") && r.passUp, "no exit: the bytes were not a burst of their own");
+	// the page's exit: one write of exactly those bytes, quiet before and after
+	const wire = [];
+	r.stream.write = async (d) => (wire.push([performance.now(), d.slice()]), write(d));
+	await sleep(10);
+	const t0 = performance.now();
+	await s.bridgeExit();
+	const t1 = performance.now();
+	assert.equal(wire.length, 1);
+	assert.deepEqual([...wire[0][1]], [0x7E, 0xE7, 0x81, 0x18]);
+	assert.ok(wire[0][0] - t0 >= 5 && t1 - wire[0][0] >= 5, "at least 5 ms of quiet on each side");
+	assert.ok(r.events.includes("pass exit") && !r.passUp, "A's stub has the cable again");
+});
+
+test("GD-88 receiver B without RadioFoundry: the pass reaches nothing; a stub without PASS refuses it", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: { stock: true }, board: "GD-88" });
+	t.after(() => r.stop());
+	const flags = await (async () => {
+		r.powerOn();
+		await sleep(800);
+		return Stub.secondState(new Link(r.stream, { timeout: 1000 }));
+	})();
+	assert.ok(flags & RX2_F.present && !(flags & RX2_F.up), "present, not up: the page offers update mode (IAP_B)");
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	await s.configure(C.boards.gd88.stub_board, ledFor(C, "gd88"));
+	await s.passTo(C.boards.gd88b.stub_board.bridge);
+	await assert.rejects(new Stub(r.stream, { log: quiet }).waitForRom(600));
+	assert.ok(!r.events.includes("BL2 (second SoC)"));
+	assert.ok(await s.passExit(), "A's stub still takes the cable back");
+	const old = await radio("rfoundry", { rx2: true, board: "GD-88", stubPass: false });
+	t.after(() => old.r.stop());
+	const m = await mainStub(old.r);
+	await assert.rejects(m.passTo(C.boards.gd88b.stub_board.bridge), /older/);
+	assert.ok(!m.passing && old.r.state === "stub", "refused: A's stub still answers");
+});
 
 test("firmware flashed before the project was renamed is still recognized as RadioFoundry", async () => {
 	const sim = await c7000Simulation(C, "dm1801pro");
@@ -142,6 +399,19 @@ test("boot ROM load through a cable that echoes what it sends: the echo is dropp
 	assert.ok(s.echo, "the echo was seen");
 	assert.ok(lines.some((l) => /echoes/.test(l)), "and logged once");
 	assert.equal(lines.filter((l) => /echoes what/.test(l)).length, 1);
+});
+
+test("boot ROM acks with bit 7 set (a UART 5 % fast) are taken, and logged once", async (t) => {
+	const { r } = await radio("stock", { faults: { romAckHigh: true } });
+	t.after(() => r.stop());
+	const lines = [];
+	const s = new Stub(r.stream, { log: (l) => lines.push(l) });
+	setTimeout(() => r.powerOn(), 50);
+	await s.waitForRom(5000);
+	await s.loadThroughRom(stubs.image, stubs.load);
+	assert.equal(r.state, "stub");
+	assert.ok(s.acksHigh > 1);
+	assert.equal(lines.filter((l) => /runs fast/.test(l)).length, 1);
 });
 
 test("boot ROM load answered with something else: the error has the bytes, the cable and the way out", async (t) => {
@@ -515,14 +785,16 @@ test("every C7 board: the stub drives only the board's LED pins, from the boot R
 		await s.waitForRom(5000);
 		const image = stubFor(C, id, stubs.image);
 		assert.equal(image.length, stubs.image.length);
-		assert.ok(equal(image.subarray(0, 0xA8), stubs.image.subarray(0, 0xA8)) && equal(image.subarray(0xB0), stubs.image.subarray(0xB0)),
+		// a SoC of a radio with two also gets its UART, latch and key (checked above)
+		assert.ok(b.stub_board.pair || (equal(image.subarray(0, 0xA8), stubs.image.subarray(0, 0xA8)) && equal(image.subarray(0xB0), stubs.image.subarray(0xB0))),
 			`${id}: only the LED pins change`);
 		await s.loadThroughRom(image, stubs.load);
-		assert.deepEqual([...r.ledPins].sort(), [led.red, led.green].sort(), `${id}: the stub starts on the board's LED pins`);
+		const pins = [...new Set([led.red, led.green])].sort();	// none: both 255
+		assert.deepEqual([...r.ledPins].sort(), pins, `${id}: the stub starts on the board's LED pins`);
 		await s.configure(b.stub_board);
 		assert.deepEqual([...r.configs.at(-1).subarray(10, 12)], [led.red, led.green], `${id}: CONFIG carries the board's LED pins`);
 		await s.setupLed(led.red, led.green);
-		assert.deepEqual([...r.ledPins].sort(), [led.red, led.green].sort(), `${id}: no other pin driven`);
+		assert.deepEqual([...r.ledPins].sort(), pins, `${id}: no other pin driven`);
 		r.stop();
 	}
 	assert.ok(Object.values(C.boards).some((b) => b.stub_board.led.red !== C.led.red), "a board whose LEDs are not the stub's own");
@@ -575,9 +847,169 @@ test("RadioFoundry path: no buttons, keep the codec, write only what changed", a
 	image[0x21000] ^= 0xFF;
 	const before = r.progmem.slice(0xE8000);
 	const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
-	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end });
-	assert.deepEqual(res, { written: 1, same: 63 });
+	const order = [];
+	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end, onSector: (a, st) => st === "written" && order.push(a) });
+	// the changed sector and the application's start sector, which went blank first and is written last
+	assert.deepEqual(res, { written: 2, same: 62 });
+	assert.deepEqual(order, [0x2D000, C.app_start]);
 	assert.ok(equal(r.progmem.subarray(0xE8000), before), "codec slot kept");
+});
+
+test("the link check before the first erase, and an install carried on through the loader after a drop", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite, faults: { probeDamage: 1 } });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x40000);
+		for (const off of [0x1000, 0x5000, 0x9000, 0x0]) image[off + 7] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const opts = { appStart: C.app_start, appEnd: C.app_end };
+		const before = r.progmem.slice();
+		// a damaged frame in the check: nothing erased or written, the cable named
+		await assert.rejects(keepWriting(s, () => s.writeProgram(data, start, opts)),
+			(e) => e instanceof CableError && e.code === "unreliable", `v${stubWrite ? 7 : 6}: the check stops the install`);
+		assert.ok(equal(r.progmem, before) && !s.touched, "nothing erased or written");
+		// a drop after the first write: the same install carries on and writes only what still differs
+		const write = r.stream.write.bind(r.stream);
+		let n = 0;
+		r.stream.write = async (b) => {
+			if (s.touched && ++n === 3) throw new DOMException("the device has been lost", "NetworkError");
+			return write(b);
+		};
+		const logs = [];
+		await keepWriting(s, () => s.writeProgram(data, start, opts), { log: (m) => logs.push(m) });
+		assert.ok(equal(r.progmem.subarray(start, start + data.length), data), "image written");
+		assert.ok(logs.some((m) => /carries on/.test(m)), logs.join("\n"));
+		// a link that stays down: no firmware, the loader still runs; Try Again (the same write) finishes
+		image[0x2007] ^= 0xFF;
+		const [, data2] = c7.target(sim.c, "dm1801pro", image, null);
+		r.stream.write = async (b) => { if (b.length > 200) throw new DOMException("the device has been lost", "NetworkError"); return write(b); };
+		await assert.rejects(keepWriting(s, () => s.writeProgram(data2, start, opts)), (e) => e instanceof UncommittedError);
+		assert.equal(r.state, "stub", "the loader still runs");
+		r.stream.write = write;
+		assert.equal(await s.committed(C.app_start), false, "the start sector reads blank until the install ends");
+		// a new visit that takes the loader over (nothing in this session erased) sees that from the flash: a damaged
+		// link check then is no "nothing was erased" cable notice, and the install carries on
+		const s2 = new Stub(r.stream, { log: quiet });
+		assert.ok(await s2.attach(), "Try Again finds the loader");
+		await s2.configure(C.boards.dm1801pro.stub_board, C.led);
+		r.faults.probeDamage = 99;
+		const err = await keepWriting(s2, () => s2.writeProgram(data2, start, opts)).catch((e) => e);
+		assert.ok(err instanceof UncommittedError && !/nothing was erased/.test(err.message), String(err));
+		assert.ok(s2.touched, "touched from the flash");
+		r.faults.probeDamage = 0;
+		await keepWriting(s2, () => s2.writeProgram(data2, start, opts));
+		assert.ok(equal(r.progmem.subarray(start, start + data2.length), data2), "Try Again finished the install");
+		assert.equal(await s2.committed(C.app_start), true);
+		// the one fact is read again at the start of each run: what an earlier run believed doesn't stay
+		s2.touched = true;
+		await s2.writeProgram(data2, start, opts);
+		assert.equal(s2.mayBeIncomplete(), false, "a committed radio, read again: complete");
+		// a link that fails on the read just before the first erase: the radio as it was, not "may be incomplete"
+		image[0x3007] ^= 0xFF;
+		const [, data3] = c7.target(sim.c, "dm1801pro", image, null);
+		const sums = s2.sums.bind(s2), mid = r.progmem.slice();
+		let reads = 0;
+		s2.sums = async (mem, a, n) => {
+			if (a === C.app_start && n === 1 && ++reads === 1) throw new DOMException("the device has been lost", "NetworkError");
+			return sums(mem, a, n);
+		};
+		const pre = await keepWriting(s2, () => s2.writeProgram(data3, start, opts)).catch((e) => e);
+		s2.sums = sums;
+		assert.ok(!(pre instanceof UncommittedError) && /device has been lost/.test(pre.message), String(pre));
+		assert.ok(!s2.mayBeIncomplete() && equal(r.progmem, mid), "nothing erased: the firmware complete, as it was");
+	}
+});
+
+test("keepWriting: a failed reconnect uses a try, the count is real, and the error is the install's own", async () => {
+	for (const [tries, fails, want] of [[3, 1, "done"], [3, 9, 3], [2, 9, 2]]) {
+		let runs = 0, reconnects = 0;
+		const stub = { touched: true, mayBeIncomplete() { return this.touched; }, reconnect: async () => { if (++reconnects <= fails) throw new StubError("connect the radio again, then switch it off and on"); } };
+		const logs = [];
+		const res = await keepWriting(stub, async () => { stub.runWrote = true; if (++runs === 1) throw new DOMException("the device has been lost", "NetworkError"); return "done"; },
+			{ tries, log: (m) => logs.push(m) }).catch((e) => e);
+		if (want === "done") {
+			assert.equal(res, "done", "a second reconnect within the budget carries on");
+			assert.deepEqual(logs.map((m) => m.match(/try (\d) of/)[1]), ["2", "3"]);
+			continue;
+		}
+		assert.ok(res instanceof UncommittedError, String(res));
+		assert.equal(runs, 1);
+		assert.match(res.message, new RegExp(`and ${want} tries did not`));
+		assert.doesNotMatch(res.message, /switch it off/, "no reconnect advice in the final message");
+		assert.match(res.cause.message, /device has been lost/);
+	}
+});
+
+test("keepWriting: a refusal passes through as itself, and only a link fault after this run's first write is tried again", async () => {
+	const stub = { touched: true, mayBeIncomplete() { return this.touched; }, reconnect: async () => { reconnects++; } };
+	let reconnects = 0, runs = 0;
+	const refused = refusal("refusing to write outside the application area", { codecGuard: true });
+	const got = await keepWriting(stub, async () => { runs++; throw refused; }).catch((e) => e);
+	assert.ok(got === refused && got.codecGuard, "the refusal itself, its flags kept");
+	assert.equal(runs, 1);
+	// the link drops before this run erased anything: no retry, the radio may still have no firmware
+	runs = 0;
+	const early = await keepWriting(stub, async () => { runs++; throw new DOMException("the device has been lost", "NetworkError"); }).catch((e) => e);
+	assert.ok(early instanceof UncommittedError && runs === 1 && reconnects === 0, String(early));
+	// a check that fails after a write (the radio's own answer, not the link): no retry either
+	runs = 0;
+	const answer = await keepWriting(stub, async () => { runs++; stub.runWrote = true; throw new StubError("0xc000: the sector reads back wrong after 3 writes"); }).catch((e) => e);
+	assert.ok(answer instanceof UncommittedError && runs === 1 && /reads back wrong/.test(answer.message), String(answer));
+	assert.ok(isTransport(new DOMException("the device has been lost", "NetworkError")) && isTransport(Object.assign(new StubError("no clean reply"), { transport: true })));
+	assert.ok(!isTransport(new StubError("refused")));
+	// only a link's own failures count: a bug or a plain error is never taken for a cable drop
+	for (const e of [new TypeError("x is not a function"), new ReferenceError("y is not defined"), new RangeError("bad length"), new Error("something else")]) assert.ok(!isTransport(e), e.name);
+	assert.ok(isTransport(Object.assign(new Error("stalled"), { name: "CableError" })) && isTransport(new DOMException("gone", "NotFoundError")));
+});
+
+test("a link check stopped mid-stream waits for the rest, so the restart's replies aren't lost in it", async () => {
+	const s = new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet });
+	const steps = [];
+	s.probeLen = () => 64;
+	s.request = async () => { throw Object.assign(new StubError("refused"), { status: BADOP }); };
+	s.linkBlocks = async () => { throw new FrameError("frame checksum"); };
+	s.drain = async () => { steps.push("drain"); return true; };
+	await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === "unreliable");
+	assert.deepEqual(steps, ["drain"]);
+});
+
+test("the link check on the radio's own USB port: one damaged read is repeated, a second one stops it without blaming a cable", async () => {
+	for (const [bad, code] of [[1, null], [2, "unreliable_usb"]]) {
+		const port = { getInfo: () => ({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }) };
+		const s = new Stub({ buf: new Uint8Array(0), clear() {}, port }, { log: quiet });
+		let reads = 0;
+		s.probeLen = () => 64;
+		s.request = async () => { throw Object.assign(new StubError("refused"), { status: BADOP }); };
+		s.linkBlocks = async () => {
+			if (++reads <= bad) throw new FrameError("frame short (3863 of 4103 bytes)");
+			return 64 * 1024;
+		};
+		s.drain = async () => true;
+		if (code) await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === code && /nothing was erased/.test(e.message));
+		else await s.checkLink();
+	}
+});
+
+test("the link check reads the bootloader area below the application, full sectors on a rerun too", async (t) => {
+	const { r } = await radio("rfoundry", { stubWrite: true });
+	t.after(() => r.stop());
+	r.powerOn();
+	await new Promise((ok) => setTimeout(ok, 800));
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	await s.configure(C.boards.dm1801pro.stub_board, C.led);
+	r.progmem.fill(0xFF, C.app_start, C.app_start + 0x10000);	// a stopped install: the application's start reads blank
+	r.progmem.set(Uint8Array.from({ length: 0x8000 }, (_, i) => (i * 7 + 3) & 0xFF), 0x1000);
+	const moved = await s.linkBlocks(8);
+	assert.ok(moved >= 8 * 4096, `${moved} bytes for 8 sectors`);
+	// the restart out of the loader reads the start sector first: blank, so it is refused and nothing is sent
+	await assert.rejects(s.restartFirmware(C.app_start), (e) => e.refusal && /no complete firmware/.test(e.message));
+	assert.equal(r.state, "stub");
 });
 
 test("protocol 7 writes a sector in one request and checks its read-back CRC; protocol 6 keeps the SPI path", async (t) => {
@@ -596,12 +1028,75 @@ test("protocol 7 writes a sector in one request and checks its read-back CRC; pr
 		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
 		const writes = r.writes, retried = s.retried;
 		const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end });
-		assert.equal(res.written, 4);
+		assert.equal(res.written, 5, "the four changed sectors and the application's start sector");
 		assert.ok(equal(r.progmem.subarray(start, start + data.length), data), "image written");
 		if (stubWrite) {
-			assert.equal(r.writes - writes, 5, "one WRITE per sector, and one again for the sector that read back wrong");
+			assert.equal(r.writes - writes, 8, "the start sector's erase, one WRITE per sector, one again for the sector that read back wrong, and the start sector's first page");
 			assert.equal(s.retried, retried, "a wrong read-back is a write again, not a damaged frame");
 		} else assert.ok(r.writes - writes > 4 * 4, "erase and page programs as separate SPI requests");
+	}
+});
+
+test("the start sector goes in last, its first page last of all: a stop before that page reads not committed", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x10000);
+		for (const off of [0x7, 0x1007, 0x3007]) image[off] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const order = [], writeSector = s.writeSector.bind(s), writeCmd = s.writeCmd.bind(s);
+		s.writeSector = (a, d) => { order.push(`sector 0x${a.toString(16)}`); return writeSector(a, d); };
+		s.writeCmd = (mem, tx, what, ms) => {
+			const a = (tx[1] << 16) | (tx[2] << 8) | tx[3];
+			if (tx[0] === 0x02 && a === C.app_start) {
+				order.push("first page");
+				if (s.cut) throw new DOMException("the device has been lost", "NetworkError");
+			}
+			return writeCmd(mem, tx, what, ms);
+		};
+		const opts = { appStart: C.app_start, appEnd: C.app_end };
+		s.cut = true;
+		await assert.rejects(s.writeProgram(data, start, opts), /device has been lost/);
+		const at = C.app_start - start;
+		assert.ok(equal(r.progmem.subarray(C.app_start + 256, C.app_start + 4096), data.subarray(at + 256, at + 4096)), "the start sector's body is in");
+		assert.ok(r.progmem.subarray(C.app_start, C.app_start + 256).every((b) => b === 0xFF), "its first page is not");
+		assert.equal(await s.committed(C.app_start), false, `v${stubWrite ? 7 : 6}: a stop before the first page reads not committed`);
+		s.cut = false;
+		order.length = 0;
+		await s.writeProgram(data, start, opts);
+		assert.equal(order.at(-1), "first page", order.join(", "));
+		assert.equal(order.at(-2), `sector 0x${C.app_start.toString(16)}`, order.join(", "));
+		assert.equal(await s.committed(C.app_start), true);
+	}
+});
+
+test("a start sector body that reads back wrong never gets its first page: no commit over a bad body", async (t) => {
+	for (const stubWrite of [true, false]) {
+		const { sim, r } = await radio("rfoundry", { stubWrite });
+		t.after(() => r.stop());
+		r.powerOn();
+		await new Promise((ok) => setTimeout(ok, 800));
+		const s = new Stub(r.stream, { log: quiet });
+		await s.enterFromRFoundry(stubs.image);
+		await s.configure(C.boards.dm1801pro.stub_board, C.led);
+		const image = r.progmem.slice(0xC000, 0xC000 + 0x10000);
+		for (const off of [0x7, 0x1007]) image[off] ^= 0xFF;
+		const [start, data] = c7.target(sim.c, "dm1801pro", image, null);
+		const writeSector = s.writeSector.bind(s);
+		s.writeSector = async (a, d) => {
+			const crc = await writeSector(a, d);
+			if (a !== C.app_start || d.every((b) => b === 0xFF)) return crc;
+			r.progmem[a + 300] ^= 0x08;
+			return crc === null ? null : crc32(r.progmem.subarray(a, a + 4096));
+		};
+		await assert.rejects(s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end }), /after 3 writes/);
+		assert.ok(r.progmem.subarray(C.app_start, C.app_start + 256).every((b) => b === 0xFF), "the first page stays blank");
+		assert.equal(await s.committed(C.app_start), false, `v${stubWrite ? 7 : 6}: not committed`);
 	}
 });
 
@@ -662,7 +1157,7 @@ test("a codec from a stock file or a program memory backup", async () => {
 	const fromImage = await c7.decide(sim.c, "dm1801pro", { fileCodec: slot });
 	assert.equal(fromImage.source, "image");
 	const text = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url)));
-	for (const src of ["radio", "browser", "file", "image"]) assert.ok(text[`flash.c7.codec.from_${src}`], src);
+	for (const src of ["radio", "browser", "file", "image", "first", "moved"]) assert.ok(text[`flash.c7.codec.from_${src}`], src);
 	assert.ok(!text["flash.c7.codec.from_image"].includes("{name}"));
 	assert.equal(await c7.decide(sim.c, "dm1801pro", {}), null);
 	assert.equal((await c7.decide(sim.c, "dm1801pro", { allowNone: true })).mode, "none");
@@ -851,6 +1346,82 @@ test("trail of a cable radio run: the boot ROM load (an echoing cable), the choi
 	assert.ok(tr.some((l) => /cable radio codec decision \{"mode":null,"firmware":"stock","notRead":true,"file":false\}/.test(l)));
 });
 
+// The GD-88: SoC B (gd88b) runs SoC A's codec, packed as on A (board.toml [codec] from). The synthetic A file of
+// fixtures.py gd88(): its profile with the synthetic file's hashes, so the page knows it as it knows the real one
+const gx = json("gd88.json");
+function gd88Data() {
+	const fb = json("flash-boards.json");
+	const c = fb.c7000;
+	const a = c.profiles.find((p) => p.board === "gd88" && p.tag === gx.tag);
+	Object.assign(a, { code_sha256: gx.code_sha256, tables_sha256: gx.tables_sha256, stock_file: { ...a.stock_file, sha256: gx.sha256 } });
+	return { fb, c, a };
+}
+
+test("GD-88: B takes A's codec first, and B's window holds every A build's tables", () => {
+	assert.deepEqual(C.boards.gd88b.codec_boards, ["gd88", "gd88b"]);
+	assert.deepEqual(C.boards.gd88.codec_boards, ["gd88"]);
+	assert.deepEqual(c7.codecDonors(C, "gd88b"), ["gd88"]);
+	assert.deepEqual(C.boards.gd88b.tables, [0x18000B40, 0x18004324], "the union of A's and B's builds");
+	assert.deepEqual(C.boards.gd88b.slot, C.boards.gd88.slot);
+	assert.equal(C.boards.gd88b.run[0], C.boards.gd88.run[0]);
+	const forB = c7.profilesFor(C, "gd88b");
+	assert.ok(forB.some((p) => p.board === "gd88") && forB.some((p) => p.board === "gd88b"), "A's files and B's own");
+	assert.ok(!c7.profilesFor(C, "gd88").some((p) => p.board === "gd88b"), "B's files never for A");
+	for (const p of C.profiles.filter((p) => p.board === "gd88")) {
+		const t = C.boards.gd88b.tables;
+		assert.ok(t[0] <= p.tables_ram && p.tables_ram + p.tables_len <= t[1], `${p.name}: tables inside B's window`);
+	}
+});
+
+test("GD-88: an A file gives B the slot it gives A, byte for byte, as hrc7000_codec.py does", async () => {
+	const { c } = gd88Data();
+	const file = bin("gd88a_stock.bin");
+	const forA = await c7.codecFromFile(file, c, "gd88");
+	const forB = await c7.codecFromFile(file, c, "gd88b");
+	assert.equal(forB.profile.board, "gd88", "A's profile");
+	const slotA = c7.slotBytes(c, "gd88", forA), slotB = c7.slotBytes(c, "gd88b", forB);
+	assert.ok(equal(slotA, bin("gd88_slot.bin")), "A's slot as hrc7000_codec.py makes it");
+	assert.ok(equal(slotB, bin("gd88b_slot.bin")) && equal(slotB, slotA), "B's slot: A's bytes");
+	const parsed = await c7.parseSlot(c, "gd88b", slotA);
+	assert.equal(parsed?.name, forA.profile.name, "A's slot is a valid slot for B, its codec known");
+	assert.equal(await c7.parseSlot({ ...c, boards: { ...c.boards, gd88b: { ...c.boards.gd88b, tables: [0x18000B40, 0x18003B10] } } }, "gd88b", slotA),
+		null, "B's old window (its own builds only) refuses A's tables");
+});
+
+test("GD-88: B is installed with the slot this browser kept from A's install, before B's own stock codec", async () => {
+	const { c } = gd88Data();
+	const slotA = bin("gd88_slot.bin");
+	const own = { profile: c.profiles.find((p) => p.board === "gd88b") };
+	const d = await c7.decide(c, "gd88b", { donorSlot: slotA, flashCodec: own });
+	assert.equal(d.mode, "write");
+	assert.equal(d.source, "first");
+	assert.equal(d.tag, gx.tag);
+	assert.ok(equal(d.slot, slotA), "written as A has it");
+	assert.equal((await c7.decide(c, "gd88b", { slotInFlash: slotA, donorSlot: slotA })).mode, "keep", "a slot B already has stays");
+	// a slot whose codec no profile knows (one practice mode left under A's name) is never taken
+	const unknown = { ...c, profiles: c.profiles.filter((p) => p.board !== "gd88") };
+	assert.equal(await c7.decide(unknown, "gd88b", { donorSlot: slotA }), null);
+	assert.equal(await c7.decide(c, "gd88", { donorSlot: slotA }), null, "A takes no other board's slot");
+});
+
+test("GD-88: the A file picked for B is B's codec source, never B's original firmware", async () => {
+	const { fb, c } = gd88Data();
+	const file = bin("gd88a_stock.bin");
+	const forB = await openVendorFile("B49E.D64.EOPSAB.021.bin", file, fb, "gd88b");
+	assert.equal(forB.best?.match.board, "gd88b");
+	assert.equal(forB.best.match.kind, "codec");
+	assert.equal(forB.best.match.codecFrom, "gd88");
+	assert.ok(equal(c7.slotBytes(c, "gd88b", forB.best.match.codec), bin("gd88b_slot.bin")));
+	const forA = await openVendorFile("B49E.D64.EOPSAB.021.bin", file, fb, "gd88");
+	assert.equal(forA.best?.match.board, "gd88");
+	assert.equal(forA.best.match.codecFrom, undefined);
+	assert.throws(() => vendorBundle({ id: "gd88b", name: "GD-88, receiver B", flash: { board: "gd88b" } }, forB.best, c), (e) => e.code === "unmapped",
+		"A's firmware is never put back on B");
+	assert.ok(hasC7Backup(vendorBundle({ id: "gd88", name: "GD-88", flash: { board: "gd88" } }, forA.best, c)), "but on A it is");
+	const listed = explain.supportedFiles(fb, "gd88b").files;
+	assert.ok(listed[0].startsWith("GD-88 A"), "B's list names A's files first");
+});
+
 test("protected regions: the stub refuses a write over one, a restore leaves it as the radio has it", async (t) => {
 	const { sim, r } = await radio("rfoundry");
 	t.after(() => r.stop());
@@ -870,7 +1441,7 @@ test("protected regions: the stub refuses a write over one, a restore leaves it 
 	assert.ok(equal(r.progmem, before), "nothing written");
 	const states = new Map();
 	const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end, carve: true, onSector: (a, st) => states.set(a, st) });
-	assert.deepEqual(res, { written: 2, same: 62 });
+	assert.deepEqual(res, { written: 3, same: 61 });
 	assert.equal(states.get(0x20000), "kept");
 	assert.ok(equal(r.progmem.subarray(0x20000, 0x21000), before.subarray(0x20000, 0x21000)), "the protected sector kept");
 	assert.ok(equal(r.progmem.subarray(0x1F000, 0x20000), data.subarray(0x13000, 0x14000)));
@@ -917,6 +1488,30 @@ test("a program memory dump of this radio with no codec restores, but never give
 	assert.throws(() => vendorBundle(radioInfo, { path: "d.bin", data: blank, match: { kind: "key", board: id } }, C), (e) => e.code === "unmapped");
 });
 
+test("an unrecognized file as long as the radio's program memory is offered for mapping on every radio, never as a restore", async () => {
+	const fb = json("flash-boards.json");
+	for (const id of Object.keys(C.boards)) for (const sig of [false, true]) {
+		const dump = new Uint8Array(c7.totalSize(C, id)).fill(0xA5);	// no bootloader ID this page knows
+		if (sig) {	// a codec no profile describes
+			new DataView(dump.buffer).setUint32(C.app_start + 0x2000, C.codec_sig[0], true);
+			new DataView(dump.buffer).setUint32(C.app_start + 0x2004, C.codec_sig[1], true);
+		}
+		const opened = await openVendorFile("program-memory.bin", dump, fb, id);
+		assert.equal(opened.best, null, "names no radio, so it never restores");
+		assert.equal(explain.pickProblem(opened, id).problem, sig ? "unmapped" : "not-vendor");
+		const offer = analysisCandidate(opened, fb, id);
+		assert.equal(offer?.reason, "progmem-dump", id);
+		assert.ok(offer.unsure, "the text says the page can't tell what it is");
+		assert.equal(offer.file.data, dump, "sent whole");
+		// cut short, another radio's, or RadioFoundry itself: nothing to map
+		const not = async (edit) => { const d = dump.slice(); return analysisCandidate(await openVendorFile("d.bin", edit(d) || d, fb, id), fb, id); };
+		const named = Object.entries(C.boards).find(([b, x]) => b !== id && x.bootloader_id)[1].bootloader_id;
+		assert.equal(await not((d) => d.subarray(0, d.length - 4096)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode(named), 0x100)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode("RadioFoundry"), C.app_start + 0x400)), null);
+	}
+});
+
 test("a pick nothing in which serves is logged with its problem and why, not as an empty record", async () => {
 	const id = Object.keys(C.boards)[0];
 	const fb = json("flash-boards.json");
@@ -936,4 +1531,94 @@ test("a whole data memory read is the board's own chip, not the usual 16 MB", ()
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0x200000 } }, "q128", usual), 0x200000);
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0 } }, "q128", usual), usual, "no SPI NOR listed");
 	assert.equal(c7.dataMemSize({ backup: { spi_size: 0x200000 } }, "nand", 0x10000000), 0x10000000, "a NAND has its own size");
+});
+
+test("reconnect after a stop: waits as long as the CLI with growing pauses, and opens a closed port again", async () => {
+	const fast = (st) => { st.drain = async () => true; return st; };
+	// a loader that answers only after 2.5 s: three quick HELLOs used to give up first
+	const slow = fast(new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet }));
+	const t0 = Date.now();
+	let hellos = 0;
+	slow.hello = async () => { hellos++; if (Date.now() - t0 < 2500) throw new StubError("no answer"); };
+	await slow.reconnect();
+	assert.ok(Date.now() - t0 >= 2500 && hellos < 10, `answered after ${Date.now() - t0} ms, ${hellos} HELLOs: pauses grow`);
+	// the port went away (a USB adapter enumerated again): opened again through reopen, the HELLO goes to the new one
+	const back = { buf: new Uint8Array(0), clear() {} };
+	let closed = 0;
+	const gone = fast(new Stub({ lost: true, buf: new Uint8Array(0), clear() {}, close: async () => { closed++; } }, { log: quiet,
+		reopen: async () => back }));
+	gone.hello = async () => { if (gone.s !== back) throw new DOMException("the device has been lost", "NetworkError"); };
+	await gone.reconnect();
+	assert.equal(gone.s, back, "the stream is the reopened port's");
+	assert.equal(closed, 1, "the lost port was closed first");
+	// nothing answers: the error after the budget, not before
+	const dead = fast(new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet }));
+	dead.reconnectMs = 1200;
+	dead.hello = async () => { throw new StubError("no answer"); };
+	const t1 = Date.now();
+	await assert.rejects(dead.reconnect(), /no answer/);
+	assert.ok(Date.now() - t1 >= 900, "tried until the budget ran out");
+});
+
+test("reconnect with two cables of one kind: keeps the port where this radio's loader answers, closes the others", async () => {
+	const port = (board) => ({ board, closed: 0, buf: new Uint8Array(0), clear() {}, async close() { this.closed++; } });
+	const gone = Object.assign(port(1), { lost: true }), silent = port(null), other = port(2), back = port(1);
+	const ports = [silent, other, back];
+	const s = new Stub(gone, { log: quiet, reopen: async () => ports.shift() });
+	s.drain = async () => true;
+	s.configured = { id: 1 };
+	s.hello = async () => {
+		if (s.s.board === null || s.s.lost) throw new StubError("no answer");
+		s.v6 = { board: s.s.board };
+	};
+	s.reconnectMs = 6000;
+	await s.reconnect();
+	assert.equal(s.s, back);
+	assert.deepEqual([silent.closed, other.closed, back.closed], [1, 1, 0]);
+});
+
+test("committed on a board the boot ROM starts: two plain SPI reads (the first page, 8 bytes of the flag), no sector dump", async () => {
+	const s = new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet });
+	s.romEntry = 0x1000C000;
+	const reads = [];
+	s.dump = async () => { throw new Error("a whole sector read for 8 bytes"); };
+	s.spi = async (mem, tx, n) => {
+		reads.push([mem, [...tx], n]);
+		return n === 8 ? Uint8Array.of(0x74, 0x68, 0x64, 0x0C, 0x0C, 0xC0, 0x00, 0x10) : new Uint8Array(n).fill(0x12);
+	};
+	assert.equal(await s.committed(C.app_start), true);
+	assert.deepEqual(reads[1], ["progmem", [0x03, 0, 0, 0], 8], "the flag's 8 bytes from address 0");
+	assert.equal(reads.length, 2);
+});
+
+test("a missing header says whether the line was dead or carried something else", async () => {
+	const s = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); },
+		take(n) { const r = this.buf.slice(0, n); this.buf = this.buf.slice(n); return r; }, async write() {} };
+	const st = new Stub(s, { log: quiet });
+	await assert.rejects(st.readFrame(5), (e) => e instanceof FrameError && /no or malformed frame header, nothing came$/.test(e.message));
+	s.buf = new Uint8Array([0xA5, 0x5A, 1, 2, 3, 4, 5, 6]);
+	await assert.rejects(st.readFrame(5), /no or malformed frame header, 8 bytes came: a5 5a 01 02 03 04$/);
+	await assert.rejects(st.request(0x01, new Uint8Array(0), { retries: 0, timeout: 5 }), /\(no or malformed reply header, nothing came\)$/);
+});
+
+test("a read whose line stalls again and again, for longer than the first quiet wait: it goes on after a few tries", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const lines = [], s = await mainStub(r);
+	s.log = (l) => lines.push(l);
+	r.faults.stall = [3800, 900];	// two in one frame: the halves of the first half stall again
+	const got = await s.dump("progmem", 0x1000, 0x4000);
+	assert.ok(equal(got, r.progmem.subarray(0x1000, 0x4000)));
+	assert.ok(lines.filter((l) => /resuming here/.test(l)).length <= 3, lines.join("\n"));
+});
+
+test("a read whose line goes silent in mid-frame: the late rest never passes for the next answer", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const lines = [], s = await mainStub(r);
+	s.log = (l) => lines.push(l);
+	r.faults.stall = [2600];	// longer than a frame's time limit and the pause that once counted as quiet
+	const got = await s.dump("progmem", 0x1000, 0x9000);
+	assert.ok(equal(got, r.progmem.subarray(0x1000, 0x9000)));
+	assert.equal(lines.filter((l) => /resuming here/.test(l)).length, 1, lines.join("\n"));
 });

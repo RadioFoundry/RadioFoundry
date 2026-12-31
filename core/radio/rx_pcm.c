@@ -17,6 +17,7 @@
 static struct {
 	uint8_t want;			// decoders that want the audio (rx_pcm_want)
 	rx_pcm_sink_t sink[RX_PCM_SINKS];
+	rx_pcm_frame_sink_t frame_sink[RX_PCM_SINKS];
 	void *ctx[RX_PCM_SINKS];
 	bool running;			// the path is started
 	bool own;			// on the board's own path (board.afsk), else the stream
@@ -28,12 +29,16 @@ static struct {
 static bool by_board(void)
 {
 	const hal_afsk_t *h = board.afsk;
-	return h != NULL && h->rx_start != NULL && h->rx_read != NULL;
+	return h != NULL && h->rx_start != NULL && (h->rx_read != NULL || h->rx_frame != NULL);
 }
 
 static bool by_stream(void)
 {
+#if RFOUNDRY_APRS_TAP
 	return board.audio != NULL && board.audio_tap != NULL && (board.audio_tap->caps & AUDIO_TAP_FM_RX) != 0;
+#else
+	return false;	// the stream isn't built for APRS on this board
+#endif
 }
 
 bool rx_pcm_can(void)
@@ -41,14 +46,24 @@ bool rx_pcm_can(void)
 	return by_board() || by_stream();
 }
 
+bool rx_pcm_audio(void)
+{
+	return by_board() ? board.afsk->rx_read != NULL : by_stream();
+}
+
 uint32_t rx_pcm_rate(void)
 {
-	return by_board() ? board.afsk->rx_rate_hz : 8000u;
+	return by_board() && board.afsk->rx_rate_hz != 0 ? board.afsk->rx_rate_hz : 8000u;
 }
 
 static uint8_t sink_index(uint8_t who)
 {
 	return who == RX_PCM_APRS ? 0u : 1u;
+}
+
+void rx_pcm_frames(uint8_t who, rx_pcm_frame_sink_t fn)
+{
+	rx.frame_sink[sink_index(who)] = fn;
 }
 
 bool rx_pcm_want(uint8_t who, bool want, rx_pcm_sink_t sink, void *ctx)
@@ -71,7 +86,9 @@ static void stop(void)
 			board.afsk->rx_stop();
 		}
 	} else {
+#if RFOUNDRY_APRS_TAP
 		audio_mux_aprs_rx(false);
+#endif
 	}
 	rx.running = false;
 }
@@ -108,7 +125,9 @@ void rx_pcm_service(uint32_t now_ms)
 				rx.retry_ms = now_ms + RX_PCM_RETRY_MS;
 			}
 		} else {
+#if RFOUNDRY_APRS_TAP
 			audio_mux_aprs_rx(true);
+#endif
 			rx.running = true;
 		}
 	} else if (!want && rx.running) {
@@ -123,12 +142,23 @@ void rx_pcm_service(uint32_t now_ms)
 	// The stream's audio is handed on in place, a span at a time so the writer gets the space back as it goes; the
 	// board's own path is read into the stack. Nothing is kept between polls
 	if (rx.own) {
+		const hal_afsk_t *h = board.afsk;
 		int16_t buf[RX_PCM_READ];
+		const uint8_t *frame;
 		uint16_t k;
-		while ((k = board.afsk->rx_read(buf, (uint16_t)RX_PCM_READ)) != 0) {
+		while (h->rx_read != NULL && (k = h->rx_read(buf, (uint16_t)RX_PCM_READ)) != 0) {
 			deliver(buf, k, now_ms);
 		}
-	} else {
+		while (h->rx_frame != NULL && (k = h->rx_frame(&frame)) != 0) {
+			for (uint8_t i = 0; i < RX_PCM_SINKS; i++) {
+				if ((rx.want & (1u << i)) != 0 && rx.frame_sink[i] != NULL) {
+					rx.frame_sink[i](frame, k, now_ms);
+				}
+			}
+		}
+	}
+#if RFOUNDRY_APRS_TAP
+	else {
 		const int16_t *pcm;
 		uint32_t k;
 		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
@@ -137,6 +167,7 @@ void rx_pcm_service(uint32_t now_ms)
 			audio_mux_aprs_consume(k);
 		}
 	}
+#endif
 }
 
 bool rx_pcm_running(void)

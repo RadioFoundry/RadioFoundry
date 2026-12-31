@@ -254,6 +254,9 @@ Rules:
   the user never touched) keeps the radio's own power setting, and a power change on the radio applies at once while the
   level stays FF. The hotspot screen shows the step in use. RadioFoundry retunes at once. A new power step that arrives
   while the radio transmits applies when that transmission ends.
+- Keying: RadioFoundry keeps the DMR keying armed on the TX frequency for the whole session, and the modem keys each
+  burst the host sends. A board whose DMR keying takes its receiver (`hal_radio_t.dmr_tx_deaf`) is keyed only while
+  the modem transmits and receives on the RX frequency in between, so the hotspot still hears the air.
 - SET_FREQ resets the hotspot's call state (gotchas 8.6): anything buffered for TX is dropped and the RF uplink call
   is closed. If an uplink call was open, send DMR_LOST2 before the ACK (a host may otherwise keep such a call open,
   3.7). After the ACK, every frame sent up must have been heard on the new frequency.
@@ -524,11 +527,28 @@ Columns: **Standard host** (Linux / Pi-Star / WPSD class hosts) and **bench** (o
 - Don't gate anything on DTR / RTS / line coding: a host on Windows may open the port with DTR cleared, and many USB
   stacks' "connected" test is DTR. Check that the USB stack doesn't discard or block TX data while DTR is clear (test
   7, T-USB-2).
+- **When the host has gone.** The port closing (DTR dropping after it was set) ends hotspot mode at once, and the cable
+  pulled after 1 s (a bus reset is shorter). Otherwise only silence can say it, and not for every host. A standard host
+  polls GET_STATUS every 250 ms, so 20 s without a frame ends the session. Some programs send nothing between calls: a
+  host that set a frequency but sent fewer than 20 polls since its GET_VERSION, or that paused for 5 s and came back,
+  has no time limit. There, only the port or the user (OK) ends hotspot mode. GET_VERSION starts the count again, since
+  another program may have opened the port. SFR and the split roles keep the 20 s limit for every host: they transmit
+  without one. A host that has sent a split duplex command since its GET_VERSION keeps it too, and so does any host
+  while the radio transmits.
+- **A silent host puts nothing on air.** A frame not finished within 500 ms is dropped. A voice header alone doesn't key
+  the radio: it needs the next frame. After 5 s without a frame the radio took for the air, a data list starts only with
+  a CSBK, MBC header or data header whose CRC is right. SEND_CWID takes only text that can be a callsign: letters,
+  digits, spaces, `/`, `-` and `.`, at least 3 characters with a letter and a digit (else NAK 4). A voice call whose
+  host stops ends with the radio's own terminator 500 ms after the last frame, and a data call ends once the frames
+  received are sent. As a backstop, a transmission still running 10 s after the last frame is stopped, and if the modem
+  goes on, the 20 s limit ends the session and switches the transmitter off. The radio's own transmissions (PTT,
+  beacons, data, emergency) are refused in hotspot mode where every keying passes (`key_tx`).
 - Replies whose length is a multiple of 64 must be ended with a zero-length packet so the host sees them at once.
 - Linux ModemManager probes new ACM ports with AT commands: the parser must skip those bytes (they aren't 0xE0) and
   answer the next real frame.
-- The port may be shared with the programming protocol: the first byte 0xE0 selects MMDVM (`open-firmware-cps.md`
-  section 6). Once in hotspot mode, programming commands aren't answered.
+- The port may be shared with the programming protocol: a request starting with 0xE0 and a plausible length and
+  command selects MMDVM (`open-firmware-cps.md` section 6). On a UART host port a lone 0xE0 is line noise and is dropped. Once in hotspot
+  mode, programming commands aren't answered.
 
 ### 5.2 UART
 
@@ -559,6 +579,9 @@ Both exist only for our single frequency repeater (SFR) in hotspot mode and for 
 can't trigger either: SFR turns on only when SET_CONFIG has the simplex flag **clear** and SET_FREQ has **RX = TX**
 (both non-zero), evaluated after each of those commands in either order (gotchas 8.12). A host with `Duplex=0`, and
 Pi-Star, never get there.
+
+Command numbers live in `core/hotspot/mmdvm.h`. Host tools and tests take them by name from
+`tools/bench/mmdvm_cmd.py`; `tools/check_protocol_ids.py` checks that the two agree.
 
 ### 6.1 Detecting them
 
