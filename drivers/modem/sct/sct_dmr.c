@@ -142,6 +142,7 @@ static struct {
 	bool lc_own;		// ... the frame out is one the driver added: no burst of the stack's
 	uint8_t ends;		// HAL_VF_REPEAT: terminators sent since the call's header
 	bool chip_full;		// ... the chip may hold a frame of ours: one went, at frame_ms, since it last said that all are out
+	bool mode_slot;		// ... mode_wait is for the transmit slot's answer, not WORK_MODE's; here for the packing
 	uint32_t frame_ms;
 	uint8_t aux_mask;	// tx_aux
 	uint8_t aux_n;
@@ -177,7 +178,6 @@ static struct {
 	bool slot_verified;	// a repeater's outbound: DMR_SLOT_FOUND said its slot numbering is settled, since the last return to receive
 	bool fec_err;		// the last NEW_EVENT was a data sync with an FEC error
 	bool mode_wait;		// transmit: WORK_MODE not answered yet, so no frame goes (since mode_ms)
-	bool mode_slot;		// ... it is the transmit slot's answer that is waited for (HAL_VF_REPEAT)
 	uint32_t mode_ms;
 	uint8_t slot_hunt;		// DMR_SLOT_FOUND reports since the receiver started, none verified yet
 	bool hunting;			// an unverified DMR_SLOT_FOUND on a repeater channel, at hunt_ms
@@ -210,9 +210,9 @@ static struct {
 		uint32_t hold_ms;	// none reported before this: after a header, until the next one is clearly not coming
 		uint32_t slot_n;	// the slot count of its last burst to the stack
 		bool lost;		// its sync lost beside a call on the other slot, at lost_ms (slot_lost)
-		uint32_t lost_ms;
 		bool lc_due;		// HAL_VF_REPEAT: joined late, its LC goes up with its first voice burst
 		bool ending;		// ... its terminator came at end_ms, and goes up behind the voice bursts still due
+		uint32_t lost_ms;
 		uint32_t end_ms;
 	} rv[2];
 	uint32_t counter;	// event counter for event args other than DMR_EV_BURST_RX, never 0
