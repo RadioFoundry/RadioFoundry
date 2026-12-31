@@ -343,6 +343,18 @@ static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
 static bool any_sysid(const p25_follow_cfg_t *c) { return c->sysid > 0xFFFu; }
 
 // ── Following ──
+static bool group_listed(const p25_follow_t *f, uint16_t tg)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+
+	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == c->talk_group || tg == f->supergroup)
+		return true;
+	for (uint8_t i = 0; i < c->ngroups; i++)
+		if (c->groups[i] == tg)
+			return true;
+	return false;
+}
+
 static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
@@ -355,12 +367,7 @@ static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 		return tg == f->hold_tg || (f->supergroup &&
 			((tg == f->supergroup && f->hold_tg == c->talk_group) ||
 			 (tg == c->talk_group && f->hold_tg == f->supergroup)));
-	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == c->talk_group || tg == f->supergroup)
-		return true;
-	for (uint8_t i = 0; i < c->ngroups; i++)
-		if (c->groups[i] == tg)
-			return true;
-	return false;
+	return group_listed(f, tg);
 }
 
 static void refuse(p25_follow_t *f, uint8_t why, uint16_t tg)
@@ -1116,6 +1123,20 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	f->seq = 1;
 	hunt_start(f, now);
 	f->seq = 2;
+}
+
+// Same talk group, possibly a different RX list. Leave a removed group without disturbing
+// the selected group's registration, affiliation, patch or simulselect membership.
+void p25_follow_refilter(p25_follow_t *f, uint32_t now)
+{
+	if (f->view.state == P25_FOLLOW_VOICE && !f->view.unit_call && f->view.tg != P25_TGID_EVERYONE &&
+	    !group_listed(f, f->view.tg)) {
+		view_begin(f);
+		leave(f, LEAVE_OTHER, now);
+		view_end(f);
+	}
+	if (f->hold_tg && !group_listed(f, f->hold_tg))
+		f->hold_tg = 0;
 }
 
 // AABD-B 6.7: a group change on the same site needs affiliation only.

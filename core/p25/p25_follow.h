@@ -266,6 +266,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 		      uint32_t now);
 // Radio task, with the same exclusion as tick. The caller has updated cfg for the selected group.
 void p25_follow_reselect(p25_follow_t *f, uint32_t now);
+void p25_follow_refilter(p25_follow_t *f, uint32_t now);	// same selected group, updated RX list or follow-all
 bool p25_follow_deregister(p25_follow_t *f, uint32_t now);
 void p25_follow_end(p25_follow_t *f);
 // The receiver is on the frequency of the last tune

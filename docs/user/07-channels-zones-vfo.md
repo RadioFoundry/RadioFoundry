@@ -385,6 +385,11 @@ On a radio that runs P25 trunking, a channel can belong to a P25 trunked system.
 (its control channels, its identity, your unit ID) and its channels (one talkgroup each) come from a codeplug written
 on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
 
+Set the channel's **TX contact** to the talkgroup you want to join and talk on. Add other talkgroups to the
+**RX group list** to hear their calls when the site carries them. Hearing one of those calls leaves your affiliation
+and PTT on the selected talkgroup. If you omit the TX contact, the first non-private contact in the list becomes
+the talk target. To hear only selected groups, leave **Follow every group of the system** off.
+
 For a dispatch patch or multiselect on Phase 1 or supported Phase 2 voice channels, stay on your usual talkgroup.
 When the system announces your talkgroup as a member, the radio can also receive calls to the combined group
 (supergroup). You can leave **Follow every group of the system** off. PTT still requests your selected talkgroup.

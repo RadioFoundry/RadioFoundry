@@ -900,6 +900,8 @@ static void trunk_service(p25_mem_t *m)
 				m->eng.cfg.tx_lc.tgid = t->next_group;
 			t->burst_done = t->burst_want;
 			p25_follow_reselect(&t->f, now);
+		} else {
+			p25_follow_refilter(&t->f, now);
 		}
 		t->next_group = 0;
 	}

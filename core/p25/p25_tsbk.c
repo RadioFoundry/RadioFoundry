@@ -109,6 +109,12 @@ static int16_t offset(uint32_t sign, uint32_t mag)
 	return (int16_t)(sign ? (int32_t)mag : -(int32_t)mag);
 }
 
+// Read whole octets directly. Use arg for fields that cross octet boundaries.
+static uint16_t get16(const uint8_t *p)
+{
+	return (uint16_t)((p[0] << 8) | p[1]);
+}
+
 bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 {
 	memset(m, 0, sizeof *m);
@@ -128,30 +134,30 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 	case P25_OP_GRP_V_GRANT:
 		m->kind = P25_TSBK_GRANT;
 		m->u.grant.has_svc = true;
-		m->u.grant.svc = (uint8_t)arg(blk, 0, 8);
-		m->u.grant.ch = (uint16_t)arg(blk, 8, 16);
-		m->u.grant.tg = (uint16_t)arg(blk, 24, 16);
+		m->u.grant.svc = blk[2];
+		m->u.grant.ch = get16(blk + 3);
+		m->u.grant.tg = get16(blk + 5);
 		m->u.grant.src = arg(blk, 40, 24);
 		return true;
 	case P25_OP_GRP_V_UPDT:
 		m->kind = P25_TSBK_GRANT;
-		m->u.grant.ch = (uint16_t)arg(blk, 0, 16);
-		m->u.grant.tg = (uint16_t)arg(blk, 16, 16);
-		m->u.grant.ch2 = (uint16_t)arg(blk, 32, 16);
-		m->u.grant.tg2 = (uint16_t)arg(blk, 48, 16);
+		m->u.grant.ch = get16(blk + 2);
+		m->u.grant.tg = get16(blk + 4);
+		m->u.grant.ch2 = get16(blk + 6);
+		m->u.grant.tg2 = get16(blk + 8);
 		return true;
 	case P25_OP_GRP_V_UPDT_EXP:
 		m->kind = P25_TSBK_GRANT;
 		m->u.grant.has_svc = true;
-		m->u.grant.svc = (uint8_t)arg(blk, 0, 8);
-		m->u.grant.ch = (uint16_t)arg(blk, 16, 16);	// channel (T): the site transmits there
-		m->u.grant.tg = (uint16_t)arg(blk, 48, 16);
+		m->u.grant.svc = blk[2];
+		m->u.grant.ch = get16(blk + 4);	// channel (T): the site transmits there
+		m->u.grant.tg = get16(blk + 8);
 		return true;
 	case P25_OP_UU_V_GRANT:
 	case P25_OP_UU_V_UPDT:
 		m->kind = P25_TSBK_GRANT;
 		m->u.grant.unit = true;
-		m->u.grant.ch = (uint16_t)arg(blk, 0, 16);
+		m->u.grant.ch = get16(blk + 2);
 		m->u.grant.dst = arg(blk, 16, 24);
 		m->u.grant.src = arg(blk, 40, 24);
 		return true;
@@ -185,44 +191,44 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 	}
 	case P25_OP_NET_STS_BCST:
 		m->kind = P25_TSBK_NET;
-		m->u.net.lra = (uint8_t)arg(blk, 0, 8);
+		m->u.net.lra = blk[2];
 		m->u.net.wacn = arg(blk, 8, 20);
 		m->u.net.sysid = (uint16_t)arg(blk, 28, 12);
-		m->u.net.ch = (uint16_t)arg(blk, 40, 16);
-		m->u.net.ssc = (uint8_t)arg(blk, 56, 8);
+		m->u.net.ch = get16(blk + 7);
+		m->u.net.ssc = blk[9];
 		return true;
 	case P25_OP_RFSS_STS_BCST:
 	case P25_OP_ADJ_STS_BCST:
 		m->kind = m->opcode == P25_OP_RFSS_STS_BCST ? P25_TSBK_RFSS : P25_TSBK_ADJ;
-		m->u.site.lra = (uint8_t)arg(blk, 0, 8);
+		m->u.site.lra = blk[2];
 		m->u.site.flags = (uint8_t)arg(blk, 8, 4);
 		m->u.site.sysid = (uint16_t)arg(blk, 12, 12);
-		m->u.site.rfss = (uint8_t)arg(blk, 24, 8);
-		m->u.site.site = (uint8_t)arg(blk, 32, 8);
-		m->u.site.ch = (uint16_t)arg(blk, 40, 16);
-		m->u.site.ssc = (uint8_t)arg(blk, 56, 8);
+		m->u.site.rfss = blk[5];
+		m->u.site.site = blk[6];
+		m->u.site.ch = get16(blk + 7);
+		m->u.site.ssc = blk[9];
 		return true;
 	case P25_OP_SCCB:
 		m->kind = P25_TSBK_SCCB;
-		m->u.sccb.rfss = (uint8_t)arg(blk, 0, 8);
-		m->u.sccb.site = (uint8_t)arg(blk, 8, 8);
-		m->u.sccb.ch[0] = (uint16_t)arg(blk, 16, 16);
-		m->u.sccb.ssc[0] = (uint8_t)arg(blk, 32, 8);
-		m->u.sccb.ch[1] = (uint16_t)arg(blk, 40, 16);
-		m->u.sccb.ssc[1] = (uint8_t)arg(blk, 56, 8);
+		m->u.sccb.rfss = blk[2];
+		m->u.sccb.site = blk[3];
+		m->u.sccb.ch[0] = get16(blk + 4);
+		m->u.sccb.ssc[0] = blk[6];
+		m->u.sccb.ch[1] = get16(blk + 7);
+		m->u.sccb.ssc[1] = blk[9];
 		return true;
 	case P25_OP_SCCB_EXP:
 		m->kind = P25_TSBK_SCCB;
-		m->u.sccb.rfss = (uint8_t)arg(blk, 0, 8);
-		m->u.sccb.site = (uint8_t)arg(blk, 8, 8);
-		m->u.sccb.ch[0] = (uint16_t)arg(blk, 16, 16);	// channel (T)
-		m->u.sccb.ssc[0] = (uint8_t)arg(blk, 48, 8);
+		m->u.sccb.rfss = blk[2];
+		m->u.sccb.site = blk[3];
+		m->u.sccb.ch[0] = get16(blk + 4);	// channel (T)
+		m->u.sccb.ssc[0] = blk[8];
 		return true;
 	case P25_OP_SYS_SRV_BCST:
 		m->kind = P25_TSBK_SYS_SRV;
 		m->u.svc.avail = arg(blk, 8, 24);
 		m->u.svc.supp = arg(blk, 32, 24);
-		m->u.svc.prio = (uint8_t)arg(blk, 56, 8);
+		m->u.svc.prio = blk[9];
 		return true;
 	case P25_OP_U_DE_REG_ACK:
 		m->kind = P25_TSBK_DEREG_ACK;
@@ -241,8 +247,8 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 		m->kind = P25_TSBK_AFF_RSP;
 		m->u.aff.global = arg(blk, 0, 1) != 0;
 		m->u.aff.gav = (uint8_t)arg(blk, 6, 2);
-		m->u.aff.ann = (uint16_t)arg(blk, 8, 16);
-		m->u.aff.tg = (uint16_t)arg(blk, 24, 16);
+		m->u.aff.ann = get16(blk + 3);
+		m->u.aff.tg = get16(blk + 5);
 		m->u.aff.dst = arg(blk, 40, 24);
 		return true;
 	case P25_OP_ACK_RSP_FNE:

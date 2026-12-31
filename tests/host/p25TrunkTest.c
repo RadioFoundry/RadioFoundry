@@ -1069,6 +1069,23 @@ static void testFollowRxList(void)
 		p25_follow_tsbk(&f, b, NAC, now_ms);
 		CHECK((view(&f).state == P25_FOLLOW_VOICE) == want[i].followed, "group %u: state %u", want[i].tg,
 		      view(&f).state);
+		if (want[i].tg == 200) {
+			cfg.hold_ms = 3000;
+			cfg.ngroups = 1;
+			p25_follow_refilter(&f, now_ms);
+			CHECK(view(&f).state == P25_FOLLOW_VOICE, "group still listed stays on voice");
+			cfg.groups = groups + 1;
+			p25_follow_refilter(&f, now_ms);
+			CHECK(view(&f).state == P25_FOLLOW_CONTROL && !f.hold_tg && f.supergroup == 258,
+			      "removed group releases voice and hold but retains patch");
+			retune(&f);
+			mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 5555);
+			p25_follow_tsbk(&f, b, NAC, now_ms);
+			CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 300, "replacement group heard immediately");
+			cfg.groups = groups;
+			cfg.ngroups = 2;
+			cfg.hold_ms = 0;
+		}
 		p25_follow_end(&f);
 	}
 }

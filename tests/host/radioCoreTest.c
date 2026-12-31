@@ -10708,12 +10708,15 @@ static void test_p25_trunk(void)
 	far_tx = true;
 	run(800);
 	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
+	// Remove the group while it is still talking. Its continuing grants must not reopen audio.
+	req(RREQ_ZONE_POS, 2);
+	run(400);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && !hw.audio);
 	p25_engine_tx_stop(&far_eng);
 	site.grant_tg = 0;
 	run(P25_FOLLOW_HANG_LOST_MS + 1000);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
-	// Back on the original channel, a grant for 202 no longer takes us off control.
-	req(RREQ_ZONE_POS, 2);
+	// A new grant for the removed group is ignored too.
 	site.grant_tg = 202;
 	run(1500);
 	CHECK(sm.view.channel_number == 3 && trunk_loads == loads && v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);
@@ -11376,11 +11379,28 @@ static void test_p25_trunk_tx(void)
 	run(800);
 	CHECK(site.reg_rx == registered && site.aff_rx == 2 && site.dereg_rx == 0);
 	// One turn from channel 4 through FM channels 5, 1 and 2 to channel 3 on the same site.
+	chans[3].listen_list = 1;	// TX 201, also listen to 202
 	req(RREQ_CH_STEP, 4);
 	CHECK(!sm.p25_pending && sm.view.channel_number == 3);
 	run(800);
 	CHECK(site.reg_rx == registered && site.aff_rx == 3 && site.dereg_rx == 0 &&
 	      site.last.tg == 201 && v->treg == P25_REG_READY);
+
+	// Receiving an RX list member neither affiliates to it nor changes the next voice request.
+	far_begin(TS_NAC, 1001, false, 202);
+	site.grant_tg = 202;
+	site.grant_ch = 0x100A;
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(800);
+	CHECK(hw.rx_hz == TS_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
+	p25_engine_tx_stop(&far_eng);
+	site.grant_tg = 0;
+	run(P25_FOLLOW_HANG_LOST_MS + 1000);
+	CHECK(!far_tx && hw.rx_hz == TS_CC1 && site.reg_rx == registered && site.aff_rx == 3 && site.dereg_rx == 0);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.aff_tg=201\n") != NULL);
+	far_begin(TS_NAC, 1001, false, 201);
 
 	// PTT: the request, the grant, the call on the voice channel's transmit frequency, then back
 	site.ans_req = SITE_ANS_ACCEPT;
