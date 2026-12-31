@@ -17,7 +17,9 @@ CONFIG_HOTSPOT_SPLIT ?= n
 # Tier III telephone calls through a site's telephone gateway (about 3 KB) are off by default too: the app region has no
 # room left for them beside the rest. Trunking itself stays
 CONFIG_DMR_TRUNK_GW ?= n
-MAXIMAL_VARS := LTO=1
+# The all-feature image exceeds the app region with satellite tracking on (about 28 KB), so only the maximal build
+# turns it off; the default build keeps it, and the other maximal builds on this platform still cover it
+MAXIMAL_VARS := LTO=1 CONFIG_SATELLITE_TLE=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
