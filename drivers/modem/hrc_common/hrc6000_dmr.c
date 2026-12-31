@@ -878,11 +878,12 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2).
 // The chip reports nothing for it, but its receive tap (tap_addr) holds the burst with that field where a voice burst's
 // sync or EMB goes. Read the field and the voice bytes after it, which change per burst: an area unchanged since its
-// last read holds the same burst, or a stale one, and is skipped. The chip acts on a slot set-up in the slot after, so
-// a read sees the slot listened to before our last one: until that is a slot after our first burst (rc_live), what
-// the areas hold came before this transmission (the cease that ended the last one, repeated in the hang time) and only
-// its checksums are taken. One slot is listened to between two reads, so an RC the chip reported since (rc_report: a
-// class 3 or burst F) is this burst's: not counted twice
+// last read holds the same burst, or a stale one, and is skipped. A read comes at the tick that sets up our next burst,
+// while the next listen slot is being received, so it sees the listen slot that ended before our last burst: until
+// that is a slot after our first burst (rc_live), what the areas hold came before this transmission (the cease that
+// ended the last one, repeated in the hang time) and only its checksums are taken. That slot's report came after the
+// read before this one, and no other listen slot ended in between, so an RC the chip reported since (rc_report: a
+// class 3 or burst F) is the tap's burst: not counted twice
 #define TAP_READ_LEN	12u	// the field (6) and as many voice bytes
 // One area's field and voice bytes, and their checksum. False when the chip has no such area or the read failed
 static bool tap_area(hrc6000_dmr_t *e, int a, uint8_t raw[TAP_READ_LEN], uint32_t *sum)
