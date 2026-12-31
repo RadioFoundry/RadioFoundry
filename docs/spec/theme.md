@@ -85,7 +85,8 @@ uses no other component.
   form is cut. At each size its alternates are tried first.
 - **Wrap.** `overflow = "wrap"` with `lines = <n>` wraps a text onto up to n lines where the height has room. A name
   takes one line a size or two down before two lines; with `size_first = true` it takes one size down at most, then two
-  lines (the large-text page). `overflow = "drop"` leaves out a text that doesn't fit.
+  lines (the large-text page). At each size each of its forms is tried in those lines, the longest first.
+  `overflow = "drop"` leaves out a text that doesn't fit.
 - **Split texts.** A field may mark a break (`TEXT_BREAK`) between two parts, such as a callsign and the name after it.
   `part = "head"` shows the whole text where it fits, else the part before the break; `part = "tail"` with the same
   `slot` shows the rest on a line of its own. A text wrapped whole shows the break as a space.

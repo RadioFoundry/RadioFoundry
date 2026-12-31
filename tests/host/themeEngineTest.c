@@ -173,6 +173,19 @@ int main(void)
 	CHECK(w.w > 0 && w.h > 12);	// two lines (of 8x16 or 6x12), not one of 5x8
 	CHECK(w.y + w.h <= H);
 
+	// A wrapped text in forms, its longest fitting: drawn as that form alone, no marker, no second form after it
+	texts[THEME_F_ACT_TEXT] = TEXT_ALT_OPEN "Heard: Huge network, site 83" TEXT_ALT_NEXT "Heard: net 0" TEXT_ALT_CLOSE;
+	draw();
+	box_t alt = ink(THEME_C_IDLE, 0, H);
+	CHECK(alt.x == w.x && alt.y == w.y && alt.w == w.w && alt.h == w.h);
+
+	// A longest form too long even for two lines: the next form, whole on one line, at the size it had room for
+	texts[THEME_F_ACT_TEXT] = TEXT_ALT_OPEN "Heard: a huge network with a far too long name, site 83" TEXT_ALT_NEXT
+		"Heard: net 0" TEXT_ALT_CLOSE;
+	draw();
+	alt = ink(THEME_C_IDLE, 0, H);
+	CHECK(alt.w > 0 && alt.h <= 16 && alt.w <= W);	// one line, of 8x16 at most
+
 	printf(fails ? "# FAILED themeEngineTest: %d\n" : "# PASSED themeEngineTest\n", fails);
 	return fails != 0;
 }

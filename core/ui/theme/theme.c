@@ -136,15 +136,25 @@ static const font_t *text_font(const uint8_t *r, const uint8_t *x, const char *b
 		const font_t *g = ui_cell_font(cell);
 		bool more = true, ok = false;
 		if (ov == O_WRAP) {
-			// one line a size or two down before two lines: a name reads best whole; size first (large text): one
-			// size down at most, then two lines
-			int l = maxl > 1 && wrap_n(ui_cell_font((x[2] & X_SIZE_FIRST) ? cell_down(table[(r[3] >> 5) & 7]) : least),
-				buf, w, 1) <= 1 ? 1 : maxl;
-			int fl = h < 0 ? l : (h + lead) / (g->h + lead);	// the lines the height has room for
-			if (fl < l)
-				l = fl > 0 ? fl : 1;
-			*lines = l;
-			ok = fl > 0 && wrap_n(g, buf, w, l) <= l;
+			// a text in forms: each in turn at this size, the longest first (out gets it)
+			const char *t = buf;
+			for (*lvl = 0; more && !ok; ++*lvl) {
+				more = strchr(buf, TEXT_ALT_OPEN[0]) != NULL;
+				if (more) {
+					gfx_text_alt(buf, *lvl, out, cap, &more);
+					t = out;
+				}
+				// one line a size or two down before two lines: a name reads best whole; size first (large text):
+				// one size down at most, then two lines
+				int l = maxl > 1 && wrap_n(ui_cell_font((x[2] & X_SIZE_FIRST) ? cell_down(table[(r[3] >> 5) & 7]) :
+					least), t, w, 1) <= 1 ? 1 : maxl;
+				int fl = h < 0 ? l : (h + lead) / (g->h + lead);	// the lines the height has room for
+				if (fl < l)
+					l = fl > 0 ? fl : 1;
+				*lines = l;
+				ok = fl > 0 && wrap_n(g, t, w, l) <= l;
+			}
+			--*lvl;
 		} else {
 			for (*lvl = 0; more && !ok; ++*lvl) {
 				gfx_text_alt(buf, *lvl, out, cap, &more);
@@ -222,8 +232,11 @@ void theme_draw(uint8_t screen, const radio_view_t *v, const ui_state_t *s, int 
 			if (ov == O_WRAP)	// wrapped whole: a split text's break mark is a space between its parts
 				for (char *c = strchr(buf, TEXT_BREAK[0]); c != NULL; c = strchr(c, TEXT_BREAK[0]))
 					*c = ' ';
-			if (buf[0] != 0)
+			if (buf[0] != 0) {
 				f = text_font(r, x, buf, w, vert ? room : -1, lead, &lines, out, sizeof out, &lvl);
+				if (ov == O_WRAP && strchr(buf, TEXT_ALT_OPEN[0]) != NULL)
+					str_copy(buf, sizeof buf, out);	// the form chosen
+			}
 			if (part & X_HEAD)
 				slot[(part >> 3) & 3] = (uint8_t)lvl;
 			if (buf[0] == 0 || (ov != O_WRAP && out[0] == 0)) {
