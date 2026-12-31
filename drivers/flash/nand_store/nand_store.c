@@ -133,10 +133,13 @@ bool nand_store_read_lut(uint32_t addr, void *buf, uint32_t len, bool plain)
 		const uint32_t block = (uint32_t)cfg->nand->page_size * cfg->nand->pages_per_block;
 		const uint32_t n = SPI_NAND_LUT_LEN(cfg->nand->blocks);
 		uint32_t phys;
-		if (addr % block + len <= block && n <= sizeof table && read_mapped(0, table, n, false, NULL)) {
-			if (spi_nand_lut_map(table, n, cfg->nand->blocks, addr / block, &phys)) {
+		if (addr % block + len <= block && n <= sizeof table) {
+			bool have = read_mapped(0, table, n, false, NULL);
+			if (have && spi_nand_lut_map(table, n, cfg->nand->blocks, addr / block, &phys)) {
 				ok = read_mapped(phys * block + addr % block, buf, len, false, NULL);
-			} else if (plain && memcmp(table, SPI_NAND_LUT_MAGIC, 4) != 0) {
+			} else if (plain && (!have || memcmp(table, SPI_NAND_LUT_MAGIC, 4) != 0)) {
+				// No map, or a block 0 that can't be read: the plain address, as before the map was known (the
+				// caller checks what it finds)
 				ok = read_mapped(addr, buf, len, false, NULL);
 			}
 		}

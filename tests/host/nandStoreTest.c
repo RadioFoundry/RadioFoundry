@@ -127,11 +127,13 @@ void spi_nand_fit(spi_nand_t *n)
 	(void)n;
 }
 
+static uint32_t fail_page = UINT32_MAX;	// a page whose reads fail (an uncorrectable ECC error)
+
 bool spi_nand_read_page(spi_nand_t *n, uint32_t page, uint16_t column, void *buf, uint32_t len)
 {
 	(void)n;
 	held();
-	if (page >= BLOCKS * PPB || column + len > RAW) {
+	if (page >= BLOCKS * PPB || column + len > RAW || page == fail_page) {
 		return false;
 	}
 	memcpy(buf, &chip.data[page][column], len);
@@ -449,6 +451,10 @@ static void test_lut(void)
 	chip.data[3u * PPB][5] = 0x33;
 	CHECK(nand_store_read_lut(block + 5u, b, 1, true) && b[0] == 0x11);	// no map: plain
 	CHECK(!nand_store_read_lut(block + 5u, b, 1, false));
+	fail_page = 0;						// block 0 can't be read: plain still reads
+	CHECK(nand_store_read_lut(block + 5u, b, 1, true) && b[0] == 0x11);
+	CHECK(!nand_store_read_lut(block + 5u, b, 1, false));
+	fail_page = UINT32_MAX;
 	uint8_t *t = chip.data[0];
 	memcpy(t, SPI_NAND_LUT_MAGIC, 4);
 	memset(t + 4, 0xFF, (BLOCKS + 7u) / 8u);
