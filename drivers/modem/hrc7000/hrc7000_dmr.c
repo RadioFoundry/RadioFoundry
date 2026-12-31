@@ -515,8 +515,10 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 // voice-layout burst's 48-bit sync / EMB / RC field first, in two areas (modem-hrc7000.md 5.4). The second area's
 // first bytes are overwritten by the first's soft values, so its field is taken from its own soft values (one byte
 // per bit, bits 5-0, the hard bit = 32 or more). An area unchanged since its last read holds the same burst, or a
-// stale one, and is skipped; tx_listen and the arming after a lock wait take the first checksums, so nothing from
-// before the transmission counts. One slot is listened to between two reads: one RC at most
+// stale one, and is skipped. The chip acts on a slot set-up in the slot after, so a read sees the slot listened to
+// before our last one: until that is a slot after our first burst (rc_live), what the tap holds came before this
+// transmission (the cease that ended the last one, repeated in the hang time) and only its checksums are taken. One
+// slot is listened to between two reads: one RC at most
 #define TAP_AREA_0	(C7_RX_RAM + 0x30u + 3u)	// the field, after the CACH
 #define TAP_SOFT_FIELD_0	(C7_RX_RAM + 0x48u)	// the first area's soft values, no CACH
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
@@ -543,13 +545,14 @@ ENG_FLASHFUNC static void tap_sums(const hrc7000_dmr_t *e, uint32_t sum[3])
 
 ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 {
-	if (e->cc_filter < 0) {
+	uint32_t sum[3];
+	tap_sums(e, sum);
+	if (!e->rc_live || e->cc_filter < 0) {
+		memcpy(e->tap_sum, sum, sizeof sum);
 		return;
 	}
 	bool found = false, weak = false;
 	uint8_t command = 0;
-	uint32_t sum[3];
-	tap_sums(e, sum);
 	// The bits are decoded when they changed, the symbols when their soft values did
 	bool bits[2], syms[2];
 	for (int a = 0; a < 2; a++) {
@@ -677,9 +680,6 @@ static void lock_tick(hrc7000_dmr_t *e)
 		// received when the start listens: our first burst can be in the one after, and with both slots gone without
 		// receiving, the receiver heard nothing for the whole transmission
 		w(e, C7_LAYER2_TXRX_CTRL, listen_ctl(e));
-		if (e->tx_listen) {
-			tap_sums(e, e->tap_sum);	// what the wait heard isn't this transmission's
-		}
 		set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_ARMING;
 	} else if (++e->tx_wait > TC_LOCK_WAIT_TICKS) {
@@ -710,6 +710,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 	}
 	// The slot just listened to ends now, ours starts: its tap is read once ours is set up (the decode is flash code)
 	bool tap = e->tx_listen && e->tx_state == TXS_RUN && e->tx_our_next;
+	bool armed = e->tx_any;		// a burst of ours before this tick's
 	switch (e->tx_state) {
 	case TXS_ARMING:
 		// Own timing: the first slot is ours. Aligned to an SFR or a direct-mode station (no CACH): the slot whose
@@ -784,6 +785,7 @@ static void tx_tick(hrc7000_dmr_t *e)
 	}
 	if (tap) {
 		rc_tap_read(e);
+		e->rc_live = armed;	// the next read's slot comes after a burst of ours
 	}
 }
 
@@ -1522,7 +1524,7 @@ void hrc7000_dmr_tx_listen(hrc7000_dmr_t *e)
 	lock(e);
 	if (e->tx_state != TXS_IDLE) {
 		e->tx_listen = true;
-		tap_sums(e, e->tap_sum);	// what the tap holds came before this transmission, the last one's cease too
+		e->rc_live = false;
 		if (e->tx_timing != DMR_TIMING_ALIGNED) {
 			w(e, C7_LAYER2_CONTROL, L2_ACTIVE_RX_FOLLOW);	// aligned: the receiver already keeps its passive timing
 		} else if (e->tx_state == TXS_ARMING) {

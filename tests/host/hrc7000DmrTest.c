@@ -2057,13 +2057,16 @@ static void test_tx_listen_rc_first(void)
 	soft_field(&buf[C7_RX_RAM + 0x1C8], field, 1);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 	hrc7000_dmr_tx_listen(&eng);
-	int listened = 0, rcs = 0;
+	int listened = 0, rcs = 0, due = -1;
 	for (int k = 0; k < 12 && listened < 3; k++) {
 		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
 			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
 			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
 		}
 		tick(true);
+		if (k == due) {
+			hard[6] = 2;	// the site's cease again, a new burst, in the first slot listened to
+		}
 		dmr_event_t evs[32];
 		static dmr_burst_t bs[32];
 		int n = drain(evs, bs, 32);
@@ -2074,10 +2077,10 @@ static void test_tx_listen_rc_first(void)
 			}
 		}
 		if ((REG(C7_LAYER2_TXRX_CTRL) & 0xFFu) == 0x40u && ++listened == 1) {
-			hard[6] = 2;	// the site's cease again, a new burst
+			due = k + 1;	// set up now, received in the slot after
 		}
 	}
-	CHECK(listened >= 2);
+	CHECK(listened >= 3);
 	CHECK(rcs == 1 && eng.st.rc_tap == 1);
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
@@ -2133,7 +2136,7 @@ static void deframe_at(uint32_t info, uint32_t us)	// us after the last timeslot
 }
 
 // A repeater start that listens: what the tap took while it waited for the lock (a cease the site sent before we
-// keyed) isn't this transmission's; a cease after the arming counts
+// keyed), or in the slot before our first burst, isn't this transmission's; a cease after our first burst counts
 static void test_tx_listen_rc_lock_wait(void)
 {
 	setup();
@@ -2159,7 +2162,8 @@ static void test_tx_listen_rc_lock_wait(void)
 		count_kind(0xFF, NULL);
 	}
 	CHECK(hrc7000_dmr_is_transmitting(&eng));
-	// The tap is read where a listened slot gives way to ours, from the second time (the first was still arming)
+	// The tap is read where a listened slot gives way to ours, from the second time (the first was still arming). A
+	// tick sets up the slot after it: a write between two ticks is what the slot in progress received
 	int rcs = 0, turns = 0, reads = 0, before = -1;
 	uint32_t last = 0;
 	for (int k = 0; k < 16 && reads < 2; k++) {
@@ -2173,9 +2177,11 @@ static void test_tx_listen_rc_lock_wait(void)
 		uint32_t txrx = REG(C7_LAYER2_TXRX_CTRL) & 0xFFu;
 		bool turn = last == 0x40u && txrx == 0x80u;
 		last = txrx;
-		if (turn && ++turns >= 2 && ++reads == 1) {
+		if (turn && ++turns == 1) {
+			hard[6] = 3;	// the site's cease again, in the slot before our first burst
+		} else if (turn && ++reads == 1) {
 			before = rcs;
-			hard[6] = 2;	// the site's cease again, after the first read
+			hard[6] = 2;	// and in the slot after it
 		}
 	}
 	CHECK(reads == 2 && before == 0);

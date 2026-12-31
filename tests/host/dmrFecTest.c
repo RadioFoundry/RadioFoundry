@@ -308,7 +308,8 @@ static uint32_t randomErrors(int n, int bits)
 }
 
 // Random bit errors in an RC field: up to 2 in the EMB and 3 in the RC are corrected, up to 4 and 6 taken as weak with
-// the command always right, more never taken for it. A field with another EMB never passes, a random one seldom
+// the command always right, more never taken for it. A field with another EMB never passes, nor one as near to another
+// EMB of our color code; a random one seldom
 static void testRcFieldWeak(void)
 {
 	uint8_t field[6], got;
@@ -337,7 +338,7 @@ static void testRcFieldWeak(void)
 		}
 		else if (r < 0)
 		{
-			bad += nr < 6 && ne < 4;	// 6 can be as near to another command, 4 nearer to another EMB
+			bad += nr < 6 && ne < 3;	// 6 can be as near to another command, 3 to another EMB
 		}
 		else
 		{
@@ -369,6 +370,32 @@ static void testRcFieldWeak(void)
 		}
 	}
 	CHECK(bad == 0, "RC field with another EMB: %d wrong", bad);
+
+	// Our color code's voice burst EMB with 3 errors that bring it 3 bits from the RC's: as near to both, never taken
+	for (int cc = 0; cc < 16; cc++)
+	{
+		uint16_t ours = dmrFecEmbEncode((uint8_t)cc, true, 0);
+
+		for (int o = 0; o < 8; o++)
+		{
+			uint16_t emb = dmrFecEmbEncode((uint8_t)cc, (o & 4) != 0, (uint8_t)(o & 3));
+
+			for (uint32_t e = 0; e < 0x10000u && o != 4; e++)
+			{
+				uint16_t x = (uint16_t)(emb ^ e);
+
+				if (popcount(e) != 3 || popcount(x ^ ours) != 3)
+				{
+					continue;
+				}
+				dmrFecRcField((uint8_t)cc, DMR_RC_CEASE, field);
+				field[0] = (uint8_t)(x >> 8);
+				field[5] = (uint8_t)x;
+				bad += dmrFecRcFromField(field, (uint8_t)cc, &got, &weak) >= 0;
+			}
+		}
+	}
+	CHECK(bad == 0, "RC field as near to a voice EMB: %d taken", bad);
 
 	// Random fields: a cease command or request in about 1 of 65,000
 	for (int i = 0; i < 1000000; i++)

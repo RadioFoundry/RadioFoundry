@@ -678,6 +678,15 @@ int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command,
 	{
 		return -1;
 	}
+	// Nor as near to another EMB of our color code: the voice bursts the outbound carries (PI 0, LCSS 1-3), which can
+	// be 3 bits from both and come back each superframe. Another color code's is as near to nearly every 3 errors
+	for (uint8_t o = 0; embErrors > RC_EMB_ERRORS && o < 8u; o++)
+	{
+		if (o != 4u && popcount32((uint32_t)(emb ^ dmrFecEmbEncode(colorCode, (o & 4u) != 0, o & 3u))) <= embErrors)
+		{
+			return -1;
+		}
+	}
 	*weak = embErrors > RC_EMB_ERRORS || rcErrors > RC_ERRORS;
 	return embErrors + rcErrors;
 }

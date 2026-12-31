@@ -2287,19 +2287,22 @@ static void test_tx_listen_rc_first(void)
 		}
 		hrc6000_dmr_tx_end(&eng);
 		nev = 0;
-		int listened = 0;
+		int listened = 0, due = -1;
 		uint32_t t = 7500000;
 		for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
 			int r50, r41;
 			tx_tick(t, &r50, &r41);
+			if (k == due) {	// the site's cease again, a new burst, in the slot listened to
+				burst[11] = 0x11;
+				memcpy(&rd[2][0x30], burst, sizeof burst);
+			}
 			if ((r41 & ~0x08) == 0x50) {	// a listen slot (0x08: any color code, while no filter is set)
 				listened++;
 				if (late_filter && listened == 2) {
 					hrc6000_dmr_set_cc_filter(&eng, 2);	// the areas still the last transmission's
 				}
 				if (listened == (late_filter ? 3 : 1)) {
-					burst[11] = 0x11;	// the site's cease again, a new burst
-					memcpy(&rd[2][0x30], burst, sizeof burst);
+					due = k + 1;	// set up now, received in the slot after
 				}
 			}
 			drain();
@@ -2311,8 +2314,9 @@ static void test_tx_listen_rc_first(void)
 	}
 }
 
-// An aligned start that listens: a burst heard after tx_begin, before our first slot (the site's cease of the last
-// over, repeated in the wait), isn't this transmission's; a cease after that counts
+// An aligned start that listens: a burst heard after tx_begin, in the wait or in the slot before our first burst (the
+// site's cease of the last over, repeated), isn't this transmission's; a cease after our first burst counts. A tick
+// sets up the slot after it: a write between two ticks is what the slot in progress received
 static void test_tx_listen_rc_aligned_wait(void)
 {
 	fresh_engine();
@@ -2339,16 +2343,23 @@ static void test_tx_listen_rc_aligned_wait(void)
 	}
 	hrc6000_dmr_tx_end(&eng);
 	nev = 0;
-	int listened = 0, before = -1;
+	int listened = 0, set_up = 0, due = -1, before = -1;
 	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
 		uint32_t next = eng.tick + 1;
 		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
-		if ((r41 & ~0x08) == 0x50 && ++listened == 2) {	// the first listen slot was read
-			before = count_ev(DMR_EV_RC);
-			burst[11] = 0x11;	// the site's cease again, a new burst
+		if (r41 == 0x80 && set_up++ == 0) {
+			burst[11] = 0x22;	// the site's cease again, in the slot before our first burst
 			memcpy(&rd[2][0x30], burst, sizeof burst);
+		}
+		if (k == due) {
+			before = count_ev(DMR_EV_RC);
+			burst[11] = 0x11;	// and in the first slot listened to after it
+			memcpy(&rd[2][0x30], burst, sizeof burst);
+		}
+		if ((r41 & ~0x08) == 0x50 && ++listened == 1) {
+			due = k + 1;
 		}
 		drain();
 		t += 30000;
