@@ -1409,21 +1409,6 @@ static const char *contact_name(uint32_t id, bool group)
 	return "";
 }
 
-bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
-{
-	const char *name = contact_name(id, false);
-	if (name[0] != 0) {
-		snprintf(out, len, "%s", name);
-		return true;
-	}
-	return dmr_iddb_lookup(id, out, len);
-}
-
-uint32_t ui_svc_caller_serial(void)
-{
-	return sim_rec.codeplug_writes;
-}
-
 // ---------------- the radio core ----------------
 
 static radio_view_t view;

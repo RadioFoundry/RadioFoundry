@@ -1524,27 +1524,6 @@ static int call_line(const font_t *f, int y, const char *text, color_t c)
 }
 #endif
 
-const char *ui_caller_text(uint32_t id, const char *short_name)
-{
-	// The last caller looked up: the call screen and Home's last heard draw it every frame (never both at once), and a
-	// lookup reads flash. The lookup writes here, not to a buffer in the draw's frame
-	// Kept for the exact short name: a contact's name can start the text an earlier lookup gave
-	static struct { uint32_t id, serial; char short_name[CODEPLUG_NAME_LEN + 1], text[UI_CALLER_TEXT_MAX + 1]; } last;
-	size_t n = strlen(short_name);
-	if (n == 0 || id == 0)
-		return short_name;
-	uint32_t serial = ui_svc_caller_serial();	// a contact or the database written since: looked up again
-	if (last.id != id || last.serial != serial || strcmp(last.short_name, short_name) != 0) {
-		// A miss is kept too (as the short name), so a caller the lookup doesn't know is looked up once
-		if (!ui_svc_caller_text(id, last.text, sizeof last.text) || strncmp(last.text, short_name, n) != 0)
-			str_copy(last.text, sizeof last.text, short_name);
-		last.id = id;
-		last.serial = serial;
-		str_copy(last.short_name, sizeof last.short_name, short_name);
-	}
-	return last.text;
-}
-
 #endif
 
 // A call on Home: one received, or PTT held. Its lines take the caller or the target in place of the channel and what
@@ -1843,13 +1822,10 @@ uint8_t ui_home_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 		sb_str(b, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
 		break;
 #if CONFIG_DMR
-	// DMR idle: the last call heard. The caller's whole text (the ID database's, not cut to a contact name's length),
-	// then where and when: "Joe Smith" / "TG 91 11s ago"; one line: "Joe Smith  TG 91 11s"
+	// DMR idle: the last call heard, the caller then where and when: "Joe Smith" / "TG 91 11s ago"; one line:
+	// "Joe Smith  TG 91 11s"
 	case THEME_F_LH_CALLER:
-		if (v->dmr.last.src_name[0] != '\0')
-			sb_str(b, ui_caller_text(v->dmr.last.src, v->dmr.last.src_name));
-		else
-			ui_sb_caller(b, &v->dmr.last);
+		ui_sb_caller(b, &v->dmr.last);
 		break;
 	case THEME_F_LH_WHO: {	// one line: a long name gives way to the callsign it starts with
 		ui_sb_caller(b, &v->dmr.last);

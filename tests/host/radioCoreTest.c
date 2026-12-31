@@ -974,10 +974,6 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 	snprintf(out, len, "QD9XYZ Robert Longname Springfield");
 	return true;
 }
-uint32_t dmr_iddb_serial(void)
-{
-	return 0;
-}
 bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
 	if (index != 1 && index != 2) {

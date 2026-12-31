@@ -148,12 +148,6 @@ typedef union {
 // as it does without conv
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv);
 #endif
-// A caller's whole text: the codeplug contact's name, else the DMR ID database's text (up to UI_CALLER_TEXT_MAX characters). False:
-// neither knows the ID. Reads flash: ui_caller_text (ui_screens.h) keeps the last one
-#define UI_CALLER_TEXT_MAX	48	// DMR_IDDB_TEXT_MAX
-bool ui_svc_caller_text(uint32_t id, char *out, size_t len);
-// Changes whenever ui_svc_caller_text's answer may have (a contact or ID database written)
-uint32_t ui_svc_caller_serial(void);
 #if CONFIG_CONTACT_EDIT
 // Store a contact (the contact editor, ui.md 2.4) at index 1..CODEPLUG_CONTACTS_MAX, as a storage job. false: a write
 // is still going on, or no codeplug storage in this build

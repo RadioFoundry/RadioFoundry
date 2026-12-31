@@ -29,8 +29,6 @@ static int failures, checks;
 
 void storage_lock(void) {}
 void storage_unlock(void) {}
-void storage_quick_lock(void) {}
-void storage_quick_unlock(void) {}
 
 #define RADIO_ID	10005u
 #define HOST_IP		(IPGW_PERIPHERAL_NET | RADIO_ID)

@@ -2450,28 +2450,24 @@ static void about_checks(void)
 	}
 }
 
-// Receiving and Home's last heard, at every display class: the caller's whole ID database text (not cut to a contact
-// name's 16 characters), its callsign first on a line of its own, a text with no callsign whole; on 128x64 the last
-// heard has one line, the callsign alone
+// Receiving and Home's last heard, at every display class: the caller's name (an ID database text cut to a contact
+// name's 16 characters, as the radio core gives it), its callsign first on a line of its own, a name with no callsign
+// whole; on 128x64 the last heard has one line, the callsign alone
 static void caller_checks(void)
 {
 	static const struct { const char *name, *geom, *script, *expect; } cases[] = {
 		{ "call: callsign, name, town", NULL, "rx:3196212,31266,g",
-		  "shows=KC8WXM shows=Steven shows=Petoskey hides=KC8WXM_Steven" },
+		  "shows=KC8WXM shows=Steven hides=KC8WXM_Steven" },
 		{ "call: no callsign", NULL, "rx:3100006,31266,g", "shows=Steven_Peters" },
-		{ "call: 48 characters", NULL, "rx:3100008,31266,g", "shows=DL1ABC shows=Maximilian" },
+		{ "call: 48 characters", NULL, "rx:3100008,31266,g", "shows=DL1ABC shows=Maximilia" },
 		{ "call: not in the database", NULL, "rx:3999999,31266,g", "shows=3999999" },
 		// A talk group's name that doesn't fit beside its number goes on the line under it, whole
 		{ "call: a long talk group's name on its own line", "160x128", "worst rx:3196212,16776415,g",
 		  "shows=TG_16776415 shows=North_America_TG" },
 		// No callsign first, and the cut title takes a line: the caller still gets one
 		{ "call: no callsign, little room", "128x64", "worst rx:3100009,16776415,g", "shows=Steven" },
-		{ "last heard: the whole text", "160x128", "call:3196212,31266,g wait:11000",
-		  "shows=KC8WXM_Steven_Petoskey_MI" },
-		{ "last heard: the whole text, medium on two lines", "128x160", "call:3196212,31266,g wait:11000",
-		  "shows=KC8WXM_Steven shows=Petoskey_MI" },
-		{ "last heard: small where medium would cut it", "240x320", "call:3100008,3100,g wait:11000",
-		  "shows=Oberschleissheimerstrasse_BY" },
+		{ "last heard: the name", "160x128", "call:3196212,31266,g wait:11000", "shows=KC8WXM_Steven" },
+		{ "last heard: the name, portrait", "128x160", "call:3196212,31266,g wait:11000", "shows=KC8WXM_Steven" },
 		{ "last heard: one line, the callsign", "128x64", "call:3196212,31266,g wait:11000",
 		  "shows=KC8WXM hides=Steven" },
 	};
@@ -2505,8 +2501,7 @@ static void caller_checks(void)
 }
 
 #if CONFIG_CONTACT_EDIT
-// A contact saved for a caller the ID database named: the next call shows the contact's name, not the text kept from
-// the last lookup
+// A contact saved for a caller the ID database named: the next call shows the contact's name
 static void caller_contact_check(void)
 {
 	char err[300], buf[200];

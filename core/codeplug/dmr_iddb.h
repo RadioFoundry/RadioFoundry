@@ -23,8 +23,6 @@ char dmr_iddb_format(void);
 // The text for an ID ("callsign name [city ...]", trailing spaces trimmed), cut to len - 1 characters. False if the
 // ID is not in the database. Reads about log2(count) records
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len);
-// Changes whenever a lookup's answer may have: a codeplug write, or a database re-read (dmr_iddb_init)
-uint32_t dmr_iddb_serial(void);
 #endif
 
 #endif

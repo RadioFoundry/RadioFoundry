@@ -18,8 +18,6 @@
 #include "radio/radio_bands.h"	// radio_dual_takes
 #include "input/input.h"
 #include "settings/settings.h"
-#include "codeplug/codeplug.h"
-#include "codeplug/dmr_iddb.h"
 #include <string.h>
 #include "config.h"
 #if CONFIG_BT
@@ -653,25 +651,3 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	}
 	rs_send(&was);
 }
-
-#if CONFIG_DMR
-_Static_assert(UI_CALLER_TEXT_MAX == DMR_IDDB_TEXT_MAX, "a caller's text is the database's longest");
-
-bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
-{
-	contact_t c;
-	if (codeplug_contact_find(id, false, &c)) {
-		size_t n = strnlen(c.name, sizeof c.name);
-		n = n < len ? n : len - 1;
-		memcpy(out, c.name, n);
-		out[n] = 0;
-		return true;
-	}
-	return dmr_iddb_lookup(id, out, len);
-}
-
-uint32_t ui_svc_caller_serial(void)
-{
-	return dmr_iddb_serial();
-}
-#endif

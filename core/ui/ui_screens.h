@@ -62,7 +62,7 @@ typedef struct {
 	char detail[24];	// the rest, short: "TS1 CC1" (DMR), "T100.0 25k" (FM)
 	bool rx;		// a call or signal coming in on it now (on two receivers, both can)
 	bool heard;		// its audio is playing (with two calls at once, one of them)
-	bool busy;		// one receiver: a theme in the wait after a call on the other pane found a signal here (not
+	bool busy;		// one receiver: a look in the wait after a call on the other pane found a signal here (not
 				// played; the watch comes here when the wait ends)
 	int16_t rssi_dbm;
 	char caller[48];	// the call coming in: "Joe Smith TG 91" (with a shorter alternate, font.h)
@@ -331,11 +331,6 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits);
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring);	// ring: the ringing call's number too
-// A caller's whole text for the screens: the codeplug contact's name, else the DMR ID database's text (up to
-// UI_CALLER_TEXT_MAX characters, where the radio's view carries only CODEPLUG_NAME_LEN). short_name is the view's
-// name: "" gives "", and a looked-up text that doesn't start with it (the codeplug changed) gives short_name. The text
-// stays valid until the next call (UI task only)
-const char *ui_caller_text(uint32_t id, const char *short_name);
 #if CONFIG_DMR
 // The DMR call's texts, shared by the call screens (core/ui/theme) and Home's last heard
 void ui_sb_caller(sbuf_t *b, const radio_dmr_call_t *c);	// the contact name, else the ID
