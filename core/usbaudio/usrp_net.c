@@ -20,7 +20,7 @@
 typedef struct {
 	uint32_t sent;		// frames sent to the peer
 	uint32_t send_busy;	// frames dropped: the link refused them
-	uint32_t refused;	// keyups not transmitted: hotspot mode, or FM on a board that can't take MCU audio
+	uint32_t refused;	// keyups not transmitted: hotspot mode, FM on a board without the transmit tap, P25, NXDN, YSF
 	uint32_t tx_lost;	// keyed, but the radio not transmitting for USRP_TX_LOST_MS (TOT, refused, PTT taken): unkeyed
 	uint32_t ptt_downs;	// transmissions started for the peer
 } usrp_net_stats_t;
@@ -48,6 +48,11 @@ static int16_t pcm[USRP_FRAME_SAMPLES];
 static bool dmr_mode(void)
 {
 	return hostlink_view.ch.mode == RADIO_MODE_DMR;
+}
+
+static bool fm_mode(void)
+{
+	return hostlink_view.ch.mode == RADIO_MODE_FM;
 }
 
 static bool fm_rx_audio(void)
@@ -91,9 +96,10 @@ static void key(void)
 	}
 	const hal_audio_tap_t *tap = board.audio_tap;
 	bool fm_ok = tap != NULL && tap->fm_tx_inject != NULL && (tap->caps & AUDIO_TAP_FM_TX) != 0;
+	// Only FM and DMR take the host's audio: in another mode the key would transmit the microphone.
 	// DMR from the host needs the radio's own PCM stream: a host-only one carries FM receive audio alone
 	bool dmr_ok = !audio_mux_host_only_on();
-	if (hostlink_view.hotspot || (dmr_mode() ? !dmr_ok : !fm_ok)) {
+	if (hostlink_view.hotspot || !(dmr_mode() ? dmr_ok : fm_mode() && fm_ok)) {
 		st.refused++;
 		return;
 	}

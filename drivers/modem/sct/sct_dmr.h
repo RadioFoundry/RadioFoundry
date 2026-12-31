@@ -69,9 +69,6 @@ typedef struct {
 	// Optional: the chip keeps its verified slot through a transmission and reports no slot again; lost, then rx_ready,
 	// after each makes it hunt again
 	bool rx_rehunt;
-	// The board's first carrier reading after rx_ready comes late in a burst (a slow carrier detector): no lost and
-	// ready again when it comes SCT_DMR_CR_LATE_MS or more after rx_ready, which would cut that burst (modem-sct.md 3)
-	bool cr_late_keep;
 	// Optional: a running count of the chip's burst line edges, rising and falling, from the board's interrupt (any
 	// start value: the engine takes differences within a transmission); a board whose RF outlasts the line's fall
 	// counts that fall only once the burst is off the air. With it, a transmission ends at the fall of its last
@@ -113,6 +110,9 @@ typedef struct {
 	// state has them then: a setting that differs by band, for example. Also sent once at start, so that a
 	// transmission's are never the chip's first (modem-sct.md 5). Returns how many (0: none)
 	uint8_t (*tx_fields)(const sct_field_t **fields, void *ctx);
+	// Optional: transmit path values, and when they apply. NULL: none
+	const uint8_t *tx_aux;
+	bool (*tx_aux_ok)(void);
 	// Optional: the data memory word of the chip's host PCM switch (modem-sct.md 7.3): bit 0 sends the microphone to
 	// the MCU, bit 1 plays the MCU's blocks on the speaker. 0: none, and pcm_start can't
 	uint16_t pcm_ctl;
@@ -236,8 +236,11 @@ typedef struct {
 #define SCT_DMR_CR_HOLD_MS	360
 // CARRIER_READY ready this long with nothing heard (no sync, slot or frame): lost, then ready again (modem-sct.md 3)
 #define SCT_DMR_CR_REARM_MS	2000
-// The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
+// A repeater's outbound back after a gap this long, kept from the chip by the hold: lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
+// A direct mode call's terminator: lost, then ready, once nothing was decoded this long after it (the sender's next
+// burst on the same keying comes a slot after it)
+#define SCT_DMR_END_QUIET_MS	(SCT_DMR_SLOT_MS * 3 / 2)
 // rx_acquiring: a carrier back this recently and its slots not verified yet
 #define SCT_DMR_CR_ACQUIRE_MS	1000
 // On a repeater channel, a carrier back this long with nothing decoded: lost, then ready, once (seen after a rekey)
@@ -245,6 +248,9 @@ typedef struct {
 // A repeater's outbound gives a slot report every few slots while the chip hunts; none this long after an unverified
 // one: the hunt stalled, lost, then ready
 #define SCT_DMR_HUNT_STALL_MS	300
+// A CACH's AT busy is dropped after this long without another report of it (modem-sct.md 6): longer than an inbound
+// message a slot is withdrawn for (a UDT, 5 bursts: 300 ms), well inside the 10 s a Tier III request may take
+#define SCT_DMR_AT_BUSY_MS	1000
 // The board's speaker feed modulates the carrier: this long without a block taken (one each 20 ms), the chip's switch is
 // written again. A board that ends the transmission itself (hal_baseband_t.tx_failed) waits for several of these
 #define SCT_DMR_SPK_STALL_MS	100
