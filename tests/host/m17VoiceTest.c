@@ -862,6 +862,7 @@ const board_t board = { .radio = &mock_radio };
 
 static int8_t board_gain;
 static int encoder_inits, encodes;
+static bool enc_quick;	// a long sweep: the block's number only, without the signal checks
 static uint8_t encoder_block;
 static double encoded_rms;	// the RMS of the last block the encoder got
 static int encoded_peak;	// the largest sample (absolute) the encoder got since the test cleared it
@@ -917,6 +918,11 @@ void c2fx_encode(c2fx_enc_t *enc, const int16_t pcm[C2FX_FRAME_LEN], uint8_t bit
 	CHECK(in_callback && enc == &encoder, "encoder ran outside its audio callback");
 	encodes++;
 	encoder_block++;
+	if (enc_quick) {
+		for (unsigned i = 0; i < C2FX_BITS_BYTES; i++)
+			bits[i] = (uint8_t)(encoder_block + i);
+		return;
+	}
 	// One gain for the block: each quarter (5 cycles of the sine) has the same RMS, within 1 %
 	for (int q = 0; q < 4; q++) {
 		double qs = 0;
@@ -1419,7 +1425,8 @@ static void test_tx_release(void *scratch, void *state, void *queues)
 // from any point of that cycle) or every 40 ms (the soft modem), each pull up to jitter ms late
 typedef struct {
 	int pre, phase, first, cycle, jitter;	// cycle: 0-2 the chunk cycle's starting point, 3 the soft modem
-	int stall_at, stall_ms;			// no pull for stall_ms from stall_at, then the owed pulls at once
+	int stall_at, stall_ms;			// the pulls due in stall_ms from stall_at wait for its end, then come at once
+	int end;				// ms, the over's end
 } over_t;
 
 typedef struct {
@@ -1442,7 +1449,7 @@ static over_res_t run_over(void *scratch, void *state, void *queues, const over_
 
 	begin_at(scratch, state, queues);
 	CHECK(m17VoiceTxStart(&encoder), "TX could not start");
-	for (int t = -o->pre; t < 1500; t++) {
+	for (int t = -o->pre; t < o->end; t++) {
 		if (t >= 0 && !keyed) {
 			m17VoiceTxKeyed();
 			keyed = true;
@@ -1479,8 +1486,8 @@ static over_res_t run_over(void *scratch, void *state, void *queues, const over_
 			due += cycle[o->cycle][pulls++ % 3];
 			seed = seed * 1103515245u + 12345u;
 			pull_at = due + (o->jitter != 0 ? (int)((seed >> 16) % (unsigned)(o->jitter + 1)) : 0);
-			if (o->stall_ms != 0 && pull_at >= o->stall_at && pull_at < o->stall_at + o->stall_ms)
-				pull_at = o->stall_at + o->stall_ms;
+			if (due >= o->stall_at && due < o->stall_at + o->stall_ms && pull_at < o->stall_at + o->stall_ms)
+				pull_at = o->stall_at + o->stall_ms;	// no pull is later than stall_ms (jitter under it)
 		}
 	}
 	return r;
@@ -1539,7 +1546,7 @@ static void test_tx_keyup_pulls(void *scratch, void *state, void *queues)
 			for (unsigned j = 0; j < sizeof phase / sizeof phase[0]; j++)
 				for (int cy = 0; cy < 4; cy++)
 					for (int jitter = 0; jitter <= 15; jitter += 5) {
-						over_t o = { pre[i], phase[j], first, cy, jitter, 0, 0 };
+						over_t o = { pre[i], phase[j], first, cy, jitter, 0, 0, 1500 };
 						over_res_t r = check_over(scratch, state, queues, &o, "key-up");
 
 						delay = r.delay_max > delay ? r.delay_max : delay;
@@ -1554,16 +1561,29 @@ static void test_tx_keyup_pulls(void *scratch, void *state, void *queues)
 	CHECK(n > 0 && sum / n <= 58, "a live block waited %ld ms on average", n > 0 ? sum / n : 0);
 }
 
-// Late in an over the modem task is held up, up to 80 ms past its pull, and then takes what it owes: nothing is dropped
-static void test_tx_late_jitter(void *scratch, void *state, void *queues)
+// Late in an over the modem task is held up and then takes what it owes. The limits of docs/spec/m17.md 9.3, at every
+// audio phase: nothing is dropped with pulls up to 50 ms late after a first pull up to 120 ms after keying, or up to
+// 25 ms late after a later first pull, which leaves more queued
+static void test_tx_late_pulls(void *scratch, void *state, void *queues)
 {
-	for (int cy = 0; cy < 4; cy++)
-		for (int first = 75; first <= 120; first += 15)
-			for (int stall = 20; stall <= 80; stall += 20) {
-				over_t o = { 40, 7, first, cy, 8, 800, stall };
+	static const int late[] = { 10, 20, 25, 30, 40, 45, 50 };
+	int before = failures;
 
-				check_over(scratch, state, queues, &o, "stall");
-			}
+	enc_quick = true;
+	for (int first = 0; first <= 150; first += 5)
+		for (unsigned i = 0; i < sizeof late / sizeof late[0]; i++) {
+			if (first > 120 && late[i] > 25)
+				break;
+			// the hold-up from every part of the 120 ms pull cycle; stop at the first few failures
+			for (int phase = 0; phase < 20; phase++)
+				for (int cy = 0; cy < 4; cy++)
+					for (int at = 400; at < 520 && failures < before + 8; at += 10) {
+						over_t o = { 40, phase, first, cy, 8, at, late[i], at + late[i] + 200 };
+
+						check_over(scratch, state, queues, &o, "late pull");
+					}
+		}
+	enc_quick = false;
 }
 
 // The first pair waits for four queued blocks, or three with speech among them. Silent pairs leave the tail while three
@@ -1607,6 +1627,16 @@ static void test_tx_lead(void *scratch, void *state, void *queues)
 	tx_block(100);		// 4 live
 	tx_block(100);		// 5 live: 1, 2, 3, 4, 5
 	expect_pair(3, 4);	// the first pull: three stay behind the skip
+	m17VoiceEnd();
+
+	// A pull that finds the queue empty (the priming, at key-up) has not waited for a block: three still do
+	begin_at(scratch, state, queues);
+	CHECK(m17VoiceTxStart(&encoder), "TX could not restart");
+	expect_underfill();
+	m17VoiceTxKeyed();
+	for (int i = 0; i < 5; i++)
+		tx_block(100);	// 1-3 held, 4 and 5 live
+	expect_pair(3, 4);
 	m17VoiceEnd();
 
 	// The same five after a pull that waited: skipping would leave three, so the held pair goes out
@@ -1708,6 +1738,42 @@ static void test_tx_long_over(void *scratch, void *state, void *queues)
 		tx_block(100);
 	}
 	CHECK(bad == 0, "%d of 400 pairs were not the next two blocks", bad);
+	m17VoiceEnd();
+}
+
+// The modem task is held up over a release: it takes the full queue in one go, before the audio task has had a block
+// to flush the encoder in. The flush still goes out with the end bit, after five stop frames that say more follows
+static void test_tx_release_stalled(void *scratch, void *state, void *queues)
+{
+	static const uint8_t silence_frame[8] = { 0x00, 0x00, 0x09, 0x43, 0x9c, 0xe4, 0x21, 0x08 };
+	m17_engine_cfg_t cfg = { .tx_kind = M17_TX_VOICE, .silence = silence_frame, .own = 1, .dst = 2 };
+	m17_engine_t e;
+	uint8_t buf[2 * (M17_FRAME_SYMS / 4)], a, b;
+	uint16_t fn;
+
+	begin_at(scratch, state, queues);
+	m17_engine_init(&e, &cfg, hk, NULL);
+	CHECK(m17VoiceTxStart(&encoder) && m17_engine_tx_start(&e, 0, NULL, 0), "TX could not start");
+	CHECK(m17_engine_tx_read(&e, buf, sizeof buf) == sizeof buf, "preamble and link setup");
+	key_up(1000);			// 1-3
+	tx_block(1000);			// 4
+	next_stream(&e, &fn, &a, &b);
+	CHECK(a == 1 && b == 2, "first pair %u/%u", a, b);
+	for (int i = 0; i < 6; i++)
+		tx_block(1000);		// 5-10: the queue is full
+	m17VoiceTxRelease();
+	m17_engine_tx_stop(&e);
+	for (int i = 0; i < 4; i++) {
+		next_stream(&e, &fn, &a, &b);
+		CHECK((fn & 0x8000u) == 0 && a == 3 + 2 * i && b == 4 + 2 * i, "owed frame %d: %04x %u/%u", i, fn, a, b);
+	}
+	next_stream(&e, &fn, &a, &b);	// nothing queued, the flush still to come: silence
+	CHECK((fn & 0x8000u) == 0 && a == silence_frame[0] && b == silence_frame[0], "waiting for the flush: %04x %u/%u",
+	      fn, a, b);
+	tx_block(1000);			// the flush, 11
+	tx_block(1000);			// the pad, 12
+	next_stream(&e, &fn, &a, &b);
+	CHECK((fn & 0x8000u) != 0 && a == 11 && b == 12, "the flushed block: %04x %u/%u", fn, a, b);
 	m17VoiceEnd();
 }
 
@@ -1973,9 +2039,10 @@ int main(void)
 	test_tx_priming(scratch, state, queues);
 	test_tx_release(scratch, state, queues);
 	test_tx_release_full(scratch, state, queues);
+	test_tx_release_stalled(scratch, state, queues);
 	test_tx_keyup_live(scratch, state, queues);
 	test_tx_lead(scratch, state, queues);
-	test_tx_late_jitter(scratch, state, queues);
+	test_tx_late_pulls(scratch, state, queues);
 	test_tx_keyup_pulls(scratch, state, queues);
 	test_tx_long_over(scratch, state, queues);
 #else
