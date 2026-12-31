@@ -25,7 +25,7 @@ static const int8_t field_len[128] = {
 	[0x60] = 0, [0x61] = 0, [0x62] = 0, [0x63] = UNK, [0x64] = UNK, [0x65] = UNK, [0x66] = UNK, [0x67] = UNK,
 	// 0x6A I2C_OPERATION: 3 for the register writes the firmware sends (variable in the datasheet)
 	[0x68] = 2, [0x69] = 2, [0x6A] = 3, [0x6B] = 12, [0x6C] = 12, [0x6D] = 2, [0x6E] = 4, [0x6F] = 1,
-	[0x70] = 11, [0x71] = UNK, [0x72] = UNK, [0x73] = 2, [0x74] = 5, [0x75] = 4, [0x76] = 3, [0x77] = 1,
+	[0x70] = 11, [0x71] = UNK, [0x72] = UNK, [0x73] = 4, [0x74] = 5, [0x75] = 4, [0x76] = 3, [0x77] = 1,
 	// 0x78 DMR_CALL_START: the datasheet says 4 bytes, the chip takes the bare ID
 	[0x78] = 0, [0x79] = 5, [0x7A] = 8, [0x7B] = 1, [0x7C] = 1, [0x7D] = 4, [0x7E] = 4, [0x7F] = 1,
 };
@@ -130,6 +130,18 @@ void sct_pkt_codec(uint8_t out[SCT_CODEC_PKT_BYTES], const sct_codec_write_t *w)
 	out[11] = 0;
 }
 
+void sct_pkt_int_codec(uint8_t out[SCT_INT_CODEC_PKT_BYTES], uint8_t reg, uint8_t value)
+{
+	out[0] = SCT_SYNC0;
+	out[1] = SCT_SYNC1;
+	out[2] = SCT_SYNC2;
+	out[3] = 0;
+	out[4] = 2;
+	out[5] = SCT_TYPE_CODEC;
+	out[6] = reg;
+	out[7] = value;
+}
+
 uint16_t sct_pkt_end(sct_pkt_t *p, bool parity)
 {
 	if (p->bad || p->len <= SCT_HDR_BYTES)
@@ -158,9 +170,20 @@ void sct_rx_reset(sct_rx_t *rx)
 	rx->need = 0;
 }
 
+// The packet is whole. When a word of its body was lost on the way, its end is the start of the next packet's sync:
+// carry on from there (buf starts with those bytes already), or the next packet is lost too
+static bool whole(sct_rx_t *rx, uint8_t taken, uint16_t *len)
+{
+	*len = rx->pos;
+	sct_rx_reset(rx);
+	rx->pos = taken;
+	return true;
+}
+
 __attribute__((hot)) bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 {
 	static const uint8_t sync[3] = { SCT_SYNC0, SCT_SYNC1, SCT_SYNC2 };
+	static const uint8_t block[3] = { 0x00, 0x00, 0xA0 };	// a block of samples: its field ID and count
 
 	if (rx->pos < 3) {
 		if (b == sync[rx->pos]) {
@@ -175,6 +198,25 @@ __attribute__((hot)) bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 		}
 		return false;
 	}
+	if (rx->pos == rx->need) {	// the pad of an odd packet
+		uint8_t *end = &rx->buf[rx->pos];
+
+		if (end[-1] == SCT_SYNC0 && b == SCT_SYNC1) {
+			rx->lost++;
+			if (rx->need == SCT_PCM_BLOCK_BYTES) {
+				if (memcmp(&rx->buf[SCT_HDR_BYTES], block, sizeof(block)) != 0) {
+					rx->need = 0;	// dropped: its samples would be read as fields
+					rx->pos = 2;
+					return false;
+				}
+				// The last sample is the pad and that sync's start, a loud click: the one before stands in
+				end[-2] = end[-4];
+				end[-1] = end[-3];
+			}
+			return whole(rx, 2u, len);
+		}
+		return whole(rx, b == SCT_SYNC0 ? 1u : 0u, len);
+	}
 	rx->buf[rx->pos++] = b;
 	if (rx->pos == SCT_HDR_BYTES) {
 		uint16_t body = (uint16_t)((rx->buf[3] << 8) | rx->buf[4]);
@@ -186,12 +228,10 @@ __attribute__((hot)) bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 		}
 		rx->need = (uint16_t)(SCT_HDR_BYTES + body);
 	}
-	if (rx->pos >= SCT_HDR_BYTES && rx->pos == rx->need) {
-		*len = rx->pos;
-		sct_rx_reset(rx);
-		return true;
+	if (rx->pos != rx->need || (rx->need & 1u) != 0u) {
+		return false;
 	}
-	return false;
+	return whole(rx, rx->buf[rx->pos - 2u] == SCT_SYNC0 && b == SCT_SYNC1 ? 2u : 0u, len);
 }
 
 bool sct_fields_begin(sct_fields_t *it, const uint8_t *pkt, uint16_t len, bool parity)
@@ -235,6 +275,14 @@ bool sct_fields_next(sct_fields_t *it, uint8_t *id, const uint8_t **data, uint8_
 		*data = &it->p[1];
 		*len = 1;
 		take = 2;
+	} else if ((it->type & SCT_TYPE_READ) != 0 && it->left == 1 && want != 0 && want != SCT_LEN_UNKNOWN) {
+		// The ID alone (`20 43`, LEN 1): some chips answer a frame they took that way, with no status byte
+		static const uint8_t ok = SCT_ACK_OK;
+
+		*ack = true;
+		*data = &ok;
+		*len = 1;
+		take = 1;
 	} else if (want == SCT_LEN_BYTE) {
 		if (it->left < 2 || it->p[1] > it->left - 2)
 			goto bad;

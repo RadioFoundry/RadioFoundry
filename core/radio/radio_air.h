@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The transmit side of an air-framed digital mode's radio core (P25, NXDN: radio_p25.h, radio_nxdn.h), as radio_sm.c
-// drives it: one way to key, time, end and refuse a transmission for every such mode (docs/spec/air-interface.md 6).
+// The transmit side of an air-framed digital mode's radio core (P25, NXDN, YSF: radio_p25.h, radio_nxdn.h,
+// radio_ysf.h), as radio_sm.c drives it: one way to key, time, end and refuse a transmission for every such mode
+// (docs/spec/air-interface.md 6).
 // Each mode's module fills one table; radio_sm.c picks the table of the mode that runs.
 #ifndef RADIO_AIR_H
 #define RADIO_AIR_H
@@ -36,6 +37,26 @@ typedef struct {
 // own; else one block both share (radio_air_mem.c), as only one air mode runs at a time. *len: its size; NULL: none
 #if CONFIG_NXDN || CONFIG_YSF
 #include "air/air_session.h"
+// A board whose modem codes the DMR voice has no vocoder on the MCU to lend YSF's VW its memory. With RAM to spare
+// (BOARD_YSF_VW_OWN in its board.mk) the full-rate voice sits after the YSF engine in this block, which holds both.
+// Not given (the host tests): on
+#ifndef RFOUNDRY_YSF_VW_OWN
+#define RFOUNDRY_YSF_VW_OWN	1
+#endif
+#define RADIO_AIR_VW_OWN	(CONFIG_YSF && CONFIG_IMBE && RFOUNDRY_YSF_VW_OWN)
+#if RADIO_AIR_VW_OWN
+#include "ysf/ysf_engine.h"
+#include "imbe/imbeVoice.h"
+#include "hal_traits.h"
+#include "hal_dmr_modem.h"
+typedef struct {
+	ysf_engine_t eng;
+	imbe_voice_mem_t voice __attribute__((aligned(8)));
+#if RFOUNDRY_NO_PCM
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the modem's PCM stream's block (radio_imbe.h)
+#endif
+} radio_air_vw_mem_t;
+#endif
 
 void *radio_air_engine_mem(size_t *len);
 // That memory for an engine of `need` bytes; NULL: none, too small or not 8-aligned

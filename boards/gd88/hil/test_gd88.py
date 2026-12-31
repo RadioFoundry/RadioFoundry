@@ -15,8 +15,8 @@ from rfoundry_hil import diag_lines, find
 
 # ILI9341 variants (drivers/display/ili9341/ili9341.h): 0-3
 PANEL_VARIANTS = range(4)
-# B's program flash: RadioFoundry's first stage at 0x0300C000 starts with this word (boot/README.md)
-B_FIRST_STAGE, B_FIRST_STAGE_SIG = 0x0300C000, bytes([0x2C, 0x11, 0x01, 0xC0])
+# B's program flash: RadioFoundry's BL2 at 0x0300C000 starts with this word (boot/README.md)
+B_BL2, B_BL2_SIG = 0x0300C000, bytes([0x2C, 0x11, 0x01, 0xC0])
 
 
 @pytest.fixture
@@ -46,11 +46,16 @@ def forwarded(link):
 def test_panel_variant(radio):
     line = find(diag_lines(radio), "lcd ")
     assert line, "no lcd line"
-    m = re.match(r"lcd v(\d+) (read|rec|dflt) id ([0-9A-F]{4})$", line)
+    m = re.match(r"lcd v(\d+) (read|dcs|boot|rec|dflt) id ([0-9A-F]{4})$", line)
     assert m, line
     assert int(m.group(1)) in PANEL_VARIANTS, line
     if m.group(2) == "read":
         assert m.group(3) == "C505" and m.group(1) == "1", line
+    if m.group(2) == "dcs":
+        assert m.group(1) == "3", line
+        assert radio.view(["link"]).get("display.panel_id") == "63e300", line
+    if m.group(2) == "boot":
+        assert m.group(1) == "0", line
     if m.group(2) == "dflt":
         rfoundry_hil.skip("no_hw", f"no panel record in program flash, the default variant is in use ({line})")
 
@@ -100,10 +105,10 @@ def test_soc_b_log(soc_b):
     assert dropped >= 0 and isinstance(text, str)
 
 
-def test_soc_b_first_stage(soc_b):
-    """B's READ_MEM of its program flash: RadioFoundry's first stage at 0x0300C000."""
-    got = soc_b.read_mem(B_FIRST_STAGE, len(B_FIRST_STAGE_SIG))
-    assert got == B_FIRST_STAGE_SIG, f"0x{B_FIRST_STAGE:08X}: {got.hex(' ')}"
+def test_soc_b_bl2(soc_b):
+    """B's READ_MEM of its program flash: RadioFoundry's BL2 at 0x0300C000."""
+    got = soc_b.read_mem(B_BL2, len(B_BL2_SIG))
+    assert got == B_BL2_SIG, f"0x{B_BL2:08X}: {got.hex(' ')}"
 
 
 def test_soc_b_view(soc_b):

@@ -6,8 +6,8 @@ timing; docs/spec/dmr-modem.md). A subscriber on TSx must send under the outboun
 repeater or found it up, after a timeslot or channel change, a long idle, a reboot, or an outbound that dropped and
 came back on a new slot phase, and all through a long call.
 
-Opt-in like test_dmr_tx_split_repeater (--allow-rf, --allow-codeplug-write, --split-tx-mhz): the test channel's TX
-frequency is set to --split-tx-mhz over CPS (backed up, restored and verified afterwards) and the bench modem is a
+Opt-in like test_dmr_tx_split_repeater (--allow-rf, --allow-codeplug-write, --split-tx-mhz): the HIL zone's DMR
+channel's TX frequency is set to --split-tx-mhz for the run (Radio.hil_edit, taken back after) and the bench modem is a
 duplex repeater on the pair (the bench_repeater job: input --split-tx-mhz, output --dmr-freq). Its idle receiver doesn't
 hear a radio's BS_Dwn_Act on this bench, so it is kept up by its beacon (a local wake-up with the hang time as long as
 the beacon) or answers a wake-up on a timer.
@@ -101,7 +101,7 @@ class _Session:
     def __init__(self, radio, sdr_bench, pytestconfig):
         self.radio, self.bench = radio, sdr_bench
         self.split = pytestconfig.getoption("--split-tx-mhz")
-        self.freq, self.cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+        self.freq, self.cc, _, d = _dmr_tx_setup(radio, pytestconfig, channel=True)   # a stored channel made split
         self.ts = int(d["dmr.ts"])
         self.calls = []
         self.outbound = False       # the bench's outbound alone, no repeater input to judge the calls by
@@ -163,7 +163,7 @@ class _Session:
         assert not self.woken, f"second calls of pairs {self.woken} woke a repeater that was up"
 
 
-def _session(radio, sdr_bench, pytestconfig, backup_dir, body):
+def _session(radio, sdr_bench, pytestconfig, body):
     split = pytestconfig.getoption("--split-tx-mhz")
     if not split:
         skip("opt_in", "give the split channel's TX frequency: --split-tx-mhz MHz (one you may transmit on)")
@@ -172,11 +172,10 @@ def _session(radio, sdr_bench, pytestconfig, backup_dir, body):
     if radio.view().get("set.tx_inhibit") == "1":
         skip("state", "the radio's TX inhibit is on (set.tx_inhibit=1)")
     import cps_client
-    from test_cps import codeplug_edited
     s = _Session(radio, sdr_bench, pytestconfig)
     number = int(radio.core()["channel_number"])
     tx_hz = round(split * 1e6)
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "split"):
+    with radio.hil_edit(lambda img: cps_client.set_channel_tx(img, number, tx_hz)):
         radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
         radio.lowest_power()
         try:
@@ -336,9 +335,10 @@ SCENARIOS = {"up_ts_changes": _up_ts_changes, "long_idle": _long_idle, "rekey": 
 @pytest.mark.bench_modem
 @pytest.mark.codeplug_write
 # The boot scenario restarts the radio, so it needs --allow-reboot (marker reboot) like the other restarts
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.parametrize("scenario", [pytest.param(k, marks=pytest.mark.reboot) if k == "boot" else k for k in SCENARIOS])
-def test_dmr_repeater_slots(radio, sdr_bench, pytestconfig, backup_dir, scenario):
-    _session(radio, sdr_bench, pytestconfig, backup_dir, SCENARIOS[scenario])
+def test_dmr_repeater_slots(radio, sdr_bench, pytestconfig, scenario):
+    _session(radio, sdr_bench, pytestconfig, SCENARIOS[scenario])
 
 
 def burst_offsets_ms(inbound, outbound):
@@ -395,7 +395,8 @@ def _call_len(end, want):
 @pytest.mark.bench_modem
 @pytest.mark.sdr_rx
 @pytest.mark.codeplug_write
-def test_dmr_repeater_burst_offset(radio, sdr_bench, pytestconfig, backup_dir):
+@pytest.mark.hil_channels("dmr")
+def test_dmr_repeater_burst_offset(radio, sdr_bench, pytestconfig):
     def body(s, rnd):
         # The board's idle outbound is the reference (a half-duplex board runs no repeater), and the radio's bursts
         # are judged by the SDR alone
@@ -425,7 +426,7 @@ def test_dmr_repeater_burst_offset(radio, sdr_bench, pytestconfig, backup_dir):
         med = statistics.median(offs)
         print(f"inbound vs outbound + 30 ms: median {med:+.3f} ms, min {min(offs):+.3f}, max {max(offs):+.3f}")
         assert abs(med) <= OFFSET_MAX_MS, f"the inbound bursts are {med:+.3f} ms off the outbound's (+-{OFFSET_MAX_MS} ms)"
-    _session(radio, sdr_bench, pytestconfig, backup_dir, body)
+    _session(radio, sdr_bench, pytestconfig, body)
 
 
 def _ambe_errors(b):
@@ -441,7 +442,8 @@ def _ambe_errors(b):
 @pytest.mark.bench_modem
 @pytest.mark.sdr_rx
 @pytest.mark.codeplug_write
-def test_dmr_repeater_inbound_fec(radio, sdr_bench, pytestconfig, backup_dir):
+@pytest.mark.hil_channels("dmr")
+def test_dmr_repeater_inbound_fec(radio, sdr_bench, pytestconfig):
     def body(s, rnd):
         # The outbound is up all along, so a radio that listens between its bursts (tx_listen_split) does so for the
         # whole call: what it sends must be as clean as on a simplex channel
@@ -474,5 +476,5 @@ def test_dmr_repeater_inbound_fec(radio, sdr_bench, pytestconfig, backup_dir):
         assert rate <= INBOUND_FEC_MAX and bad == 0, \
             f"{rate:.2%} of the AMBE bits corrected and {bad} frames past correction through the repeater (at most " \
             f"{INBOUND_FEC_MAX:.2%}, none past correction)"
-    _session(radio, sdr_bench, pytestconfig, backup_dir, body)
+    _session(radio, sdr_bench, pytestconfig, body)
 

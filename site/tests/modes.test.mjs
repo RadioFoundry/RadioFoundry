@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decodeArea, getValue, setValue, putArea, KV_ADDR, KV_SIZE } from "../static/js/codeplug/kv.js";
-import { decode, encode, empty, newChannel, newContact, remove, validate, numberAll } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, newChannel, newContact, remove, validate, numberAll, moveTo } from "../static/js/codeplug/model.js";
+import { LUCZ, channelAddr } from "../static/js/codeplug/records.js";
 import { MODE_KEY, decodeTag, encodeTag, newSystem, setKind, syncModes, decodeSystemRecord, identityKey, countSecrets, withoutSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KINDS, SYSTEM_TYPES, offeredKinds, offeredTypes, kindName } from "../static/js/codeplug/modes.js";
 import { nameCheck } from "../static/js/codeplug/modebytes.js";
@@ -202,6 +203,36 @@ test("tags: follow a rename, go when the channel is made plain or deleted, a sta
 	const c6 = d6.channels.find((c) => c.name === "P25 Ops");
 	remove(d6, "channels", [c6]);
 	assert.equal(getValue(area(encode(d6)), MODE_KEY.tag + c6.number - 1), null);
+});
+
+// A move takes a channel's whole record with it: parameters of a kind this editor doesn't know, bytes the model
+// doesn't hold, and a zone's last used channel
+test("a moved channel or zone takes what the editor doesn't read with it", () => {
+	const m = decode(CodeplugImage.blank());
+	for (const name of ["A", "B", "C"]) m.channels.push(newChannel({ name, mode: "dmr", rxOnly: true }));
+	m.zones.push({ name: "Z1", channels: [m.channels[0], m.channels[1]] }, { name: "Z2", channels: [m.channels[1], m.channels[2]] });
+	numberAll(m);
+	const base = encode(m);
+	let e = area(base);
+	for (const [i, name] of ["A", "B", "C"].entries())
+		e = setValue(e, MODE_KEY.tag + i, encodeTag({ kind: 0x80, system: 0xFF, check: nameCheck(name), flags: 0, params: Uint8Array.of(i + 1) }));
+	putArea(base.bytes, e);
+	base.bytes[channelAddr(1) + 0x32] = 0x5A;	// a byte the model doesn't hold
+	base.bytes.set([..."LUCZ"].map((x) => x.charCodeAt(0)), LUCZ);
+	base.bytes[LUCZ + 4] = 0;
+	base.bytes[LUCZ + 5] = 1;			// Z2 last on its second channel
+	const d = decode(base);
+	moveTo(d, "channels", [d.channels.find((c) => c.name === "C")], 1);
+	moveTo(d, "zones", [d.zones[1]], 1);
+	const out = encode(d), back = decode(out);
+	const at = (name) => back.channels.find((c) => c.name === name).number;
+	assert.deepEqual(["C", "A", "B"].map(at), [1, 2, 3]);
+	const params = (n) => [...decodeTag(getValue(area(out), MODE_KEY.tag + n - 1)).params];
+	assert.deepEqual([params(1), params(2), params(3)], [[3], [1], [2]], "each channel's parameters with it");
+	assert.equal(out.bytes[channelAddr(at("A")) + 0x32], 0x5A);
+	assert.equal(out.bytes[channelAddr(1) + 0x32], base.bytes[channelAddr(3) + 0x32], "C's own byte at its new number");
+	assert.deepEqual(back.zones.map((z) => z.name), ["Z2", "Z1"]);
+	assert.deepEqual([out.bytes[LUCZ + 4], out.bytes[LUCZ + 5]], [1, 0], "Z2 opens on its second channel");
 });
 
 test("a tag, a system and an entry of ids this editor doesn't know are kept byte for byte", () => {
@@ -697,6 +728,66 @@ test("swapping an AES and an NXDN system's numbers moves each one's traffic keys
 	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic + 1)), "0001020000" + "6400");
 });
 
+import { importQdmr, exportQdmr } from "../static/js/codeplug/qdmr.js";
+import { parse, stringify } from "../static/js/codeplug/yaml.js";
+
+// A Tier III system's own records: the short data poll setting (0x0800 + n) and the supplementary data (0x0900 + n),
+// which the firmware reads at the system's number (dmr-trunking-codeplug.md 5)
+const T3_POLL = 0x0800, T3_SUPL = 0x0900;
+function withT3Records(names) {
+	const m = empty();
+	for (const [type, name] of names) m.systems.push(newSystem(m, type, name));
+	numberAll(m);
+	const img = encode(m);
+	let e = area(img);
+	m.systems.forEach((s, i) => {
+		if (s.type !== 1) return;
+		e = setValue(e, T3_POLL + s.number - 1, Uint8Array.of(0xA0 + i, 1));
+		e = setValue(e, T3_SUPL + s.number - 1, Uint8Array.of(0xB0 + i));
+	});
+	putArea(img.bytes, e);
+	return img;
+}
+const t3Records = (img, number) => [T3_POLL, T3_SUPL].map((k) => getValue(area(img), k + number - 1)).map((v) => (v ? hexOf(v) : null));
+
+test("renumbering a Tier III system keeps its poll setting and supplementary data, at its new number", () => {
+	const d = decode(withT3Records([[5, "Spare"], [1, "Trunk"]]));
+	assert.deepEqual(t3Records(d.base, 2), ["A101", "B1"]);
+	remove(d, "systems", [d.systems[0]]);
+	[...d.systems].sort((a, b) => a.number - b.number).forEach((s, i) => (s.number = i + 1));
+	const img = encode(d);
+	assert.deepEqual(t3Records(img, 1), ["A101", "B1"]);
+	assert.deepEqual(t3Records(img, 2), [null, null]);
+	// written again unchanged: the same bytes
+	assert.deepEqual(encode(decode(img)).bytes, img.bytes);
+});
+
+test("swapping two Tier III systems' numbers swaps their own records with them", () => {
+	const d = decode(withT3Records([[1, "North"], [1, "South"]]));
+	[d.systems[0].number, d.systems[1].number] = [2, 1];
+	const img = encode(d);
+	assert.deepEqual(t3Records(img, 1), ["A101", "B1"]);
+	assert.deepEqual(t3Records(img, 2), ["A001", "B0"]);
+});
+
+test("a new Tier III system at a removed one's number has none of its records", () => {
+	const d = decode(withT3Records([[1, "Old"]]));
+	remove(d, "systems", [d.systems[0]]);
+	d.systems.push(newSystem(d, 1, "New"));
+	numberAll(d);
+	assert.equal(d.systems[0].number, 1);
+	assert.deepEqual(t3Records(encode(d), 1), [null, null]);
+});
+
+test("a qdmr file that drops a system ahead of a Tier III one keeps the Tier III system's own records", () => {
+	const d = decode(withT3Records([[5, "Spare"], [1, "Trunk"]]));
+	const doc = parse(exportQdmr(d).text);
+	doc.radioFoundry.systems = doc.radioFoundry.systems.filter((x) => String(x.name) !== "Spare");
+	assert.deepEqual(importQdmr(d, stringify(doc)).notes, []);
+	assert.deepEqual(d.systems.map((s) => [s.number, s.name]), [[1, "Trunk"]]);
+	assert.deepEqual(t3Records(encode(d), 1), ["A101", "B1"]);
+});
+
 // --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
 
 import { AMATEUR_HZ } from "../static/js/codeplug/channelmodes.js";
@@ -814,6 +905,21 @@ test("Systems tab: the recommended ham system's button is there for a type that 
 	assert.deepEqual(labels.find(([x]) => x === "editor.modes.add_ham"), ["editor.modes.add_ham", false]);
 });
 
+
+test("recommended ham Tier III: the site number has no default and the form says why", () => {
+	const t = (key) => key;
+	const site = t3System.ham.asks.find((x) => x.key === "site");
+	assert.equal(site.required, true);
+	assert.deepEqual(parseSpec(site, "", t), { error: "editor.err.required" });
+	assert.deepEqual(parseSpec(site, "  ", t), { error: "editor.err.required" });
+	assert.deepEqual(parseSpec(site, "0", t), { value: 0 });
+	assert.deepEqual(parseSpec(site, "1022", t), { value: 1022 });
+	assert.ok(parseSpec(site, "1023", t).error);
+	assert.equal(t3System.ham.note, "editor.t3.ham_note");
+	// a field that isn't required still reads a blank as its blank value
+	assert.deepEqual(parseSpec({ type: "int", min: 0, max: 9 }, "", t), { value: 0 });
+});
+
 // --- Systems the radio never transmits on (core/p25/p25.h: P25_WACN_NO_TX, P25_SYSID_NO_TX) ---
 
 import { systemTx } from "../static/js/codeplug/channelmodes.js";
@@ -897,4 +1003,13 @@ test("liveSystemFields: the identity as typed over the stored fields", () => {
 	assert.equal(live({ "sys.wacn": "" }).wacn, null, "a cleared field reads as blank");
 	assert.equal(p25System.noTx(live({ "sys.sysid": "00a", "sys.wacn": "" })), true);
 	assert.equal(p25System.noTx(live({ "sys.wacn": "" })), false);
+});
+
+test("Systems tab: a radio that runs no mode with systems gets the tab, with no Add and the reason", () => {
+	const m = empty();
+	const h = (tag, attrs, ...children) => ({ tag, attrs, children });
+	const labels = [];
+	const page = systemsTab({ model: m, t: (key) => key, h, button: (text) => (labels.push(text), h("button")) }, "FM,DMR");
+	assert.deepEqual(labels, []);
+	assert.ok(page.children.some((part) => part?.children?.[0] === "editor.modes.none_offered"));
 });

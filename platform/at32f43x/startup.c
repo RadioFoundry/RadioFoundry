@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "at32f43x.h"
 #include "../cortexm/msp_stack.h"
+#include "board.h"
 
 extern uint32_t _sidata[], _sdata[], _edata[], _sbss[], _ebss[], _estack[];
 extern void __libc_init_array(void);
@@ -15,6 +16,9 @@ void Reset_Handler(void);
 void Default_Handler(void);
 void Default_Handler(void)
 {
+	// An interrupt nobody handles: the transmitter off now, not when the watchdog resets the radio up to 5 s later
+	__disable_irq();
+	board_rf_safe();
 	for (;;) {
 	}
 }

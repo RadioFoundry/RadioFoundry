@@ -246,11 +246,7 @@ uint16_t gd88_cal_rx_tune(uint32_t hz)
 
 uint8_t gd88_cal_tx_center(void)
 {
-#ifdef GD88_TX_CENTER_OVERRIDE
-	return GD88_TX_CENTER_OVERRIDE;	// bench sweep of the reference trim: make GD88_TX_CENTER=116 (config.mk)
-#else
 	return valid ? page[OFF_TX_CENTER] : 0x80u;
-#endif
 }
 
 uint8_t gd88_cal_mod(uint32_t hz)
@@ -294,6 +290,14 @@ uint8_t gd88_cal_squelch_db(uint32_t hz, uint8_t level)
 		seg++;
 	}
 	return at(hz, OFF_SQUELCH)[1 + 18u * seg + 2u * (level - 1u)];
+}
+
+// The front end's gain ahead of the main chip: measured conducted, 25-27 dB on both bands
+#define FRONT_END_DB		26
+
+int16_t gd88_rssi_antenna_dbm(int16_t chip_dbm)
+{
+	return (int16_t)(chip_dbm - FRONT_END_DB);
 }
 
 // FD6818-family squelch: the noise limit falls as the signal rises (83.5 - 0.38 x 0x67, within 41 or 39 .. 45)

@@ -20,6 +20,7 @@ def _tone_args(text):
 
 
 @pytest.mark.feature("vfo")
+@pytest.mark.hil_channels("fm")
 def test_copy_to_vfo(radio):
     feats = radio.features()
     if not {"VFO", "FM"} <= feats:
@@ -30,14 +31,8 @@ def test_copy_to_vfo(radio):
     L = radio.link
     with radio.vfo_session():
         before = _channel(radio)	# the VFO's own values, put back at the end
-        # The first FM channel, in any zone (restore() puts the zone back)
+        pos = radio.hil_channel("fm")      # restore() puts the zone back
         try:
-            pos = radio.find_channel(None, "fm")
-        except AssertionError:
-            pos = None
-        try:
-            if pos is None:
-                skip("state", "no FM channel in any zone")
             chan = _channel(radio)
             L.vfo_copy()
             v = radio.wait_for(lambda v: v.get("vfo") == "1", what="the VFO opened")

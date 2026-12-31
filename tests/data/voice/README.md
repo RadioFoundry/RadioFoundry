@@ -21,13 +21,14 @@ Each set has the same six files. Every file holds whole 20 ms frames, so the fra
 |------|--------|--------------------------|-------|
 | `<set>.pcm` | 16-bit signed little-endian, 8 kHz, mono, no header | 33,280 / 172,800 B | the source; mic injection, any encoder |
 | `<set>.wav` | the same PCM in a WAV file | 33,324 / 172,844 B | listening |
-| `<set>.ambe` | AMBE+2 (3600 x 2450 bit/s), 9-byte frames with FEC (72 bits), back to back, no header | 936 / 4,860 B | DMR, NXDN |
-| `<set>_decoded.wav` | the `.ambe` frames decoded back to audio | 33,324 / 172,844 B | reference: what a DMR or NXDN radio should play |
-| `<set>.imbe` | full rate (7200 x 4400 bit/s), 11-byte frames of the 88 information bits, first bit first, no FEC, back to back, no header | 1,144 / 5,940 B | P25 Phase 1 |
-| `<set>_imbe_decoded.wav` | the `.imbe` frames decoded back to audio by `core/mbe` | 33,324 / 172,844 B | reference: what a P25 radio should play |
+| `<set>.ambe` | AMBE+2 (3600 x 2450 bit/s), 9-byte frames with FEC (72 bits), back to back, no header | 936 / 4,860 B | DMR, NXDN, YSF DN |
+| `<set>_decoded.wav` | the `.ambe` frames decoded back to audio | 33,324 / 172,844 B | reference: what a DMR, NXDN or YSF DN radio should play |
+| `<set>.imbe` | full rate (7200 x 4400 bit/s), 11-byte frames of the 88 information bits, first bit first, no FEC, back to back, no header | 1,144 / 5,940 B | P25 Phase 1, YSF VW |
+| `<set>_imbe_decoded.wav` | the `.imbe` frames decoded back to audio by `core/mbe` | 33,324 / 172,844 B | reference: what a P25 or YSF VW radio should play |
 
 The `.ambe` 9-byte frame is the one the HIL tests' `--ambe` option and the SDR bench's voice jobs take. NXDN carries
-the same AMBE+2 frames.
+the same AMBE+2 frames. YSF DN carries the same 49 parameter bits with its own protection
+([ysf.md](../../../docs/spec/ysf.md) 3.4).
 
 The `.imbe` frame is `IMBE_BYTES` in [core/mbe/imbe.h](../../../core/mbe/imbe.h) (`P25_IMBE_BYTES` in the P25 code):
 the frame the firmware's P25 voice path hands the call layer before the FEC. `tools/bench/p25tool.py gen --voice-file`

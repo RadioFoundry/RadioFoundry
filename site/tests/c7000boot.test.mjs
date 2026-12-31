@@ -272,3 +272,95 @@ test("a board with a bootloader: the install never writes below the application,
 	await restoreWrite(s, sim.c, id, backup);
 	assert.ok(equal(r.progmem.subarray(0, C.app_end), sim.progmem.subarray(0, C.app_end)));
 });
+
+// Field (#1802): a radio switched off greeted on power it drew through the cable and restarted at the first block. The
+// restart is its own error, the bytes after the new greeting are kept, and once the radio is switched on the wait
+// that answers that greeting loads the stub
+test("a boot ROM that restarts during the load is a rom-restarted error; the radio switched on then takes the stub", async (t) => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	const r = new FakeC7000({ progmem: new Uint8Array(0x100000).fill(0xFF), dataSize: 0x200000, speed: 200, romWindow: 400, bootTime: 200 });
+	t.after(() => r.stop());
+	const s = new Stub(r.stream, { log: quiet });
+	r.poweredByCable();
+	const { answered } = await s.waitForRom(5000, { repeat: 30 });
+	assert.ok(answered);
+	await assert.rejects(s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, { answered }), (e) => e.code === "rom-restarted");
+	assert.equal(r.state, "rom", "the ROM greeted again");
+	setTimeout(() => r.powerOn(), 20);
+	let greeted = true, loaded = false;
+	for (let i = 0; i < 10 && !loaded; i++) {
+		const w = await s.waitForRom(5000, { repeat: 30, greeted });
+		try {
+			await s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, w);
+			loaded = true;
+		} catch (e) {
+			assert.equal(e.code, "rom-restarted");
+			greeted = true;
+		}
+	}
+	assert.ok(loaded, "the stub loaded once the radio was on");
+	assert.equal(r.state, "stub");
+});
+
+// It took an answer before it restarted, so a sign-off after the new greeting is no fault of the cable (rom-deaf)
+test("a boot ROM that restarts during the load and then gives up: the wait goes on to its next greeting", async () => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	const HELLO = [0x02, 0x24, 0x00, 0x03], SIGN_OFF = [0x00, 0x10, 0x00, 0x03];
+	// at: the restart comes at the first block, or in the wait for a quiet line before it
+	for (const at of ["block", "quiet"]) {
+		const stream = { buf: new Uint8Array(0), blocks: 0, clear() { this.buf = new Uint8Array(0); },
+			take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+			async write(b) { if (at === "block" && b.length > 64 && !this.blocks++) restart(5); } };
+		const say = (b, ms) => setTimeout(() => { stream.buf = concat(stream.buf, Uint8Array.from(b)); }, ms);
+		const restart = (ms) => { say(HELLO, ms); say(SIGN_OFF, ms + 48); };
+		const s = new Stub(stream, { log: quiet });
+		say(HELLO, 20);
+		const w = await s.waitForRom(3000, { repeat: 30 });
+		if (at === "quiet") restart(20);
+		await assert.rejects(s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, w), (e) => e.code === "rom-restarted", at);
+		say(HELLO, 600);
+		assert.deepEqual(await s.waitForRom(3000, { repeat: 30, greeted: true }), { answered: true }, at);
+	}
+});
+
+// The BL2 of a radio's second chip offers the handshake again and again until the answer reaches it, unlike the boot ROM,
+// which greets once. Over a slow cable more greetings are on their way when the page answers the first: no restart
+test("a BL2 whose further greetings arrive after the answer still takes the stub", async () => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	for (const delay of [5, 40, 70]) {	// ms each way
+		let answered = false, loaded = 0;
+		const say = (b) => setTimeout(() => { stream.buf = concat(stream.buf, Uint8Array.from(b)); }, delay);
+		const stream = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); },
+			take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+			async write(b) {
+				setTimeout(() => {
+					if (b[1] === 0x14) answered = true;
+					else if (answered) { loaded++; say([0x02, 0x05, 0x00, 0x03]); }
+				}, delay);
+			} };
+		const s = new Stub(stream, { log: quiet });
+		s.helloWithin = async () => {};		// the stub's own answer is not what this is about
+		const offer = () => { if (!answered) { say([0x02, 0x24, 0x00, 0x03]); setTimeout(offer, 50); } };
+		offer();
+		const w = await s.waitForRom(3000);
+		assert.deepEqual(w, { answered: false });
+		await s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, w);
+		assert.ok(loaded > 10, `${delay} ms`);
+	}
+});
+
+// After the first acknowledgement no greeting is left on its way: one that comes then is a restart, whichever way the
+// first greeting was answered
+test("a greeting after the first block is a restart, with the answer sent ahead or not", async () => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	for (const answered of [false, true]) {
+		let blocks = 0;
+		const say = (b) => setTimeout(() => { stream.buf = concat(stream.buf, Uint8Array.from(b)); }, 5);
+		const stream = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); },
+			take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+			async write(b) { if (b.length > 64) say(++blocks < 3 ? [0x02, 0x05, 0x00, 0x03] : [0x02, 0x24, 0x00, 0x03]); } };
+		const s = new Stub(stream, { log: quiet });
+		await assert.rejects(s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, { answered }), (e) => e.code === "rom-restarted");
+		assert.equal(blocks, 3, "not sent again");
+	}
+});

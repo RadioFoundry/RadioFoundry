@@ -274,7 +274,7 @@ static bool t_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	tap_hw.pull = pull;
 	return true;
 }
-static const hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
+static hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
 
 static bool v_present(void) { return true; }
 static void v_reset(void) {}
@@ -318,6 +318,7 @@ board_t board = {
 	.vocoder = &fake_vocoder,
 	.battery_low_mv = 6400,
 	.battery_critical_mv = 6000,
+	.battery_empty_mv = 5500,
 };
 
 // ---- fake codeplug: one zone of 7 channels ----
@@ -710,6 +711,24 @@ static void test_scan_engine(void)
 
 static void test_battery_module(void)
 {
+	CHECK(batt_can_start(0, 0) && batt_can_start(5000, 0));		// no empty level
+	CHECK(!batt_can_start(5500, 5500) && !batt_can_start(5599, 5500));	// the start needs the margin
+	CHECK(batt_can_start(5600, 5500) && batt_can_start(0, 5500));		// 0 = no reading
+	// A charging screen's level: never 100 from a voltage, 100 only when the charger is done
+	CHECK(batt_charge_pct(100, false) == 99 && batt_charge_pct(62, false) == 62 && batt_charge_pct(0, false) == 0);
+	CHECK(batt_charge_pct(62, true) == 100 && batt_charge_pct(100, true) == 100);
+	{	// "Charged" needs done held BATT_CHARGED_MS at a full level, stays through the charger's flips back to
+		// charging, and lets go when the level falls below BATT_CHARGED_PCT
+		uint32_t d = 0;
+		CHECK(!batt_charged(&d, false, 100, BATT_CHARGED_MS - 10u) && !batt_charged(&d, true, 100, 10));	// glitch
+		CHECK(!batt_charged(&d, false, 100, BATT_CHARGED_MS - 10u) && batt_charged(&d, false, 100, 10));
+		CHECK(batt_charged(&d, true, 100, 10) && batt_charged(&d, true, BATT_CHARGED_PCT, 50));
+		CHECK(!batt_charged(&d, false, BATT_CHARGED_PCT - 1u, 10));		// the level fell: not full
+		CHECK(!batt_charged(&d, false, 100, BATT_CHARGED_MS - 10u) && batt_charged(&d, false, 100, 10));
+		d = 0;
+		CHECK(!batt_charged(&d, false, 60, BATT_CHARGED_MS * 2u));		// done but low: never "Charged"
+	}
+
 	batt_t b;
 	batt_init(&b);
 	CHECK(batt_update(&b, 7800, 6400, 6000, 1000) == BATT_EV_NONE && b.level == BATT_OK);
@@ -1451,6 +1470,36 @@ static void test_zone_scan(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	req(RREQ_CH_STEP, 1);
 	CHECK(sm.view.scan == SCAN_OFF);
+}
+
+// A channel's own squelch level (#1310; open-firmware-cps.md 7.3.3), 0 = the radio's: used on that channel only, a change
+// on the radio is temporary against it, and a scan stop opens at it
+static void test_channel_squelch(void)
+{
+	start();
+	chans[5].squelch = 1;
+	req(RREQ_ZONE_POS, 4);
+	CHECK(sm.view.channel_number == 5 && sm.view.squelch == 1 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == 2 && sm.view.temporary);
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
+	// Temporary is against the channel's own level, also at the radio's default
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT - 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && sm.view.temporary);
+	req(RREQ_SQUELCH, 1 - RADIO_SQUELCH_DEFAULT);
+	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.channel_number == 1 && sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
+
+	// A noise reading that opens level 1 and not the default: the scan holds on the channel stored at 1
+	signal_on(0, 145500000, (uint8_t)(radio_squelch_open_below(RADIO_SQUELCH_DEFAULT) + 1), no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_HOLD; i++) {
+		run(25);
+	}
+	CHECK(sm.view.zone_pos == 4 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.state == RS_RX);
+	req(RREQ_SCAN, RSCAN_STOP);
 }
 
 // The scan's dwell is the board's (RADIO_SCAN_DWELL_MS), not the stored setting: a board's measured value reaches a
@@ -2415,6 +2464,22 @@ static void test_dual_hop_quiet(void)
 	}
 }
 
+// Digital monitor belongs to one side. Stopping while listening to A must not turn it on for B.
+static void test_dual_stop_monitor(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 5 };
+	start();
+	all_dmr();
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	dual(a, b, 1);
+	CHECK(wait_on(b, 1000) && !sm.view.dmr.hear_all);
+	CHECK(wait_on(a, 1000) && sm.view.dmr.hear_all);
+	dual_stop();
+	CHECK(sm.view.scan == SCAN_OFF && on_ref(b));
+	CHECK(!sm.view.dmr.hear_all_latch && !sm.view.dmr.hear_all);
+}
+
 static void test_dual_watch(void)
 {
 	start();
@@ -2934,6 +2999,27 @@ static void test_dual_wait_dmr(void)
 	hw.sig[1].hz = 0;
 	dual_stop();
 
+	// A repeater's call hang: only the finished call's terminators, which don't say Busy
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	uint8_t hang[9];
+	mk_lc(hang, 9, 9995555);
+	busy = false;
+	for (int t = 0; t < 1500; t += 25) {
+		if (on_ref(dmr) && t % 75 == 0) {
+			burst_lc(hang, 1, true);
+		}
+		run(25);
+		busy |= sm.view.dual_busy != 0;
+	}
+	CHECK(!busy && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[1].hz = 0;
+	dual_stop();
+
 	// Two DMR channels with the same color code and timeslot: a call for another talkgroup on the one waited on
 	// doesn't hide a call on the other
 	add(8, "Far DMR", 445900000, RADIO_MODE_DMR);
@@ -2948,18 +3034,48 @@ static void test_dual_wait_dmr(void)
 	signal_on(0, 438500000, 10, no_tone);
 	hear_call(9, 1, 1, true);
 	signal_on(1, 445900000, 10, no_tone);
-	bool stale = false;		// the look starts with the stack still on the last channel's call
 	for (int t = 0; t < 1500 && sm.view.dual_busy == 0; t += 25) {
 		if (on_ref(far)) {
-			stale |= sm.view.dmr.state == RDMR_RX_OTHER;
+			CHECK(sm.view.dmr.state != RDMR_RX_OTHER);	// the last channel's call ended with the move
 			burst_voice(1, 1, NULL);
 		} else {
 			burst_lc(lc, 1, false);
 		}
 		run(25);
 	}
-	CHECK(stale && sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
 	hw.sig[0].hz = hw.sig[1].hz = 0;
+	dual_stop();
+
+	// The same color code and timeslot on both: a call joined in a look is the other channel's, never shown on the
+	// selected one
+	run(2000);
+	dual(dmr, far, 0);
+	CHECK(wait_on(dmr, 2500));
+	signal_on(0, 438500000, 10, no_tone);
+	hear_call(9, 1, 1, true);
+	hw.sig[0].hz = 0;
+	signal_on(1, 445900000, 10, no_tone);
+	{
+		uint8_t far_lc[9];
+		bool joined = false, shown = false, was_far = false;
+		int i = 0;
+		mk_lc(far_lc, 9, 9997777);
+		for (int t = 0; t < 2500; t += 25) {
+			bool at_far = on_ref(far);
+			if (at_far && !was_far) {
+				burst_lc(far_lc, 1, false);
+			} else if (at_far && t % 50 == 0) {
+				burst_voice((uint8_t)(i++ % 6), 1, NULL);
+			}
+			was_far = at_far;
+			run(25);
+			joined |= on_ref(far) && sm.view.dmr.state == RDMR_RX;
+			shown |= on_ref(dmr) && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.src == 9997777;
+		}
+		CHECK(joined && !shown);
+	}
+	hw.sig[1].hz = 0;
 	dual_stop();
 }
 
@@ -3289,11 +3405,25 @@ static void test_dual_rx2(void)
 	// A new pair
 	dual(other, tone, 1);
 	CHECK(on_ref(tone) && r2.t.rx_hz == 145500000);
+	// Each receiver at its own channel's squelch level (#1310)
+	chans[5].squelch = 2;
+	dual(home, other, 0);
+	CHECK(r2.t.rx_hz == 145500000 && r2.t.squelch == 2 && sm.view.squelch == RADIO_SQUELCH_DEFAULT);
+	dual(home, other, 1);
+	CHECK(r2.t.rx_hz == 146520000 && r2.t.squelch == RADIO_SQUELCH_DEFAULT && sm.view.squelch == 2);
+	chans[5].squelch = 0;
 
 	// DMR on the second receiver: color code, timeslot, our ID, the talk group
 	dual(dmr, home, 1);
 	CHECK(on_ref(home) && r2.t.mode == RADIO_MODE_DMR && r2.t.rx_hz == 438500000 && r2.t.color_code == 1 &&
 	      r2.t.timeslot == 1 && r2.t.own_id == 9996543 && r2.t.talk_group == 9);
+	// A DMR channel stored with 25 kHz still gets the 12.5 kHz filter there (#297)
+	CHECK(r2.t.bw == RADIO_BW_12K5);
+	chans[6].bw = RADIO_BW_25K;
+	dual(home, tone, 1);
+	dual(dmr, home, 1);
+	CHECK(on_ref(home) && r2.t.mode == RADIO_MODE_DMR && r2.t.bw == RADIO_BW_12K5);
+	chans[6].bw = RADIO_BW_12K5;
 
 	// It goes down: the main receiver alternates; back up, it is given the channel again within the retry time
 	dual(home, tone, 0);
@@ -4134,6 +4264,24 @@ static void test_subtone_tail(void)
 	CHECK(sm.view.state != RS_TX && hw.tx_off_calls == 5);
 }
 
+// A poll 160 ms into the roger beep's first tone (the radio task held up): the second still sounds its full step
+static void test_roger_late_poll(void)
+{
+	start();
+	settings(set_roger);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.roger && hw.tone_hz == RADIO_ROGER_HZ1);
+	now += 160;
+	radio_sm_poll(&sm, now);
+	CHECK(hw.tone_hz == RADIO_ROGER_HZ2 && sm.view.state == RS_TX);
+	run(90);
+	CHECK(hw.tone_hz == RADIO_ROGER_HZ2 && sm.view.state == RS_TX);
+	run(30);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.roger && hw.tone_hz == 0);
+}
+
 static void test_roger_burst(void)
 {
 	start();
@@ -4242,6 +4390,16 @@ static void test_roger_burst(void)
 		req(RREQ_TONE_BURST, 0);
 		board.radio = &fake_radio;
 	}
+	// Refused at the transmitter, asked again before its release: the release still lets it go
+	start();
+	settings(set_inhibit);
+	req(RREQ_TONE_BURST, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.ptt);
+	req(RREQ_TONE_BURST, 1);
+	req(RREQ_TONE_BURST, 0);
+	run(50);
+	CHECK(!sm.ptt && sm.view.state != RS_TX_DENIED);
+	settings(clear_inhibit);
 }
 
 // A channel with its tone burst on: each PTT key-up opens with one timed burst, then the microphone (channel_t.tone_burst)
@@ -4690,6 +4848,21 @@ static void test_battery(void)
 	hw.battery_mv = 7800;
 	run(2000);
 	CHECK(!sm.view.power_off && sm.view.battery == RADIO_BATT_OK);
+	// Empty: switched off after three readings below the board's level, without battery_off_s; a spike back up
+	// starts the count over
+	start();
+	run(1500);
+	hw.battery_mv = 5400;
+	run(2000);
+	CHECK(!sm.view.power_off);
+	hw.battery_mv = 5600;
+	run(1000);
+	hw.battery_mv = 5400;
+	run(2000);
+	CHECK(!sm.view.power_off);
+	run(1500);
+	CHECK(sm.view.power_off);
+	hw.battery_mv = 8000;
 }
 
 // CAP_NO_BATTERY: the monitor never reads the board, never warns, never refuses a transmission and never asks for
@@ -5048,6 +5221,14 @@ static void set_sig_idle_local(radio_settings_t *s)
 	sig_chain_put(s, SIG_EV_IDLE, idle_hz, idle_ms, 1);
 }
 
+static void set_sig_begin_local_vox(radio_settings_t *s)
+{
+	set_sig_begin_local(s);
+	s->vox = RADIO_VOX_ALL;
+	s->vox_level = 5;
+	s->vox_tail_ms = 1000;
+}
+
 static void test_sig_fm(void)
 {
 	beep_stats_t b0, b1;
@@ -5242,7 +5423,7 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(300);
 	board.radio = &fake_radio;
-	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, all four HR_C7000 radios:
+	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, the HR_C7000 radios among them:
 	// the codec's PCM is gated and the amplifier is off in FM TX): the tone plays first, receive-only, and the carrier
 	// follows once it has played out. Nothing more sounds once on air
 	uint32_t caps = board.caps;
@@ -5269,6 +5450,68 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(400);
 	CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tx_off_calls == 0);
+	// The 1750 Hz burst from receive keys at once, without the hold: the repeater needs the tone, not the speaker's
+	start();
+	settings(set_sig_begin_local);
+	hw.has_tx_tone = true;
+	hw.tx_calls = 0;
+	req(RREQ_TONE_BURST, 1);
+	run(10);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
+	beep_get_stats(&b0);
+	req(RREQ_TONE_BURST, 0);
+	run(100);
+	CHECK(!sm.ptt && sm.view.state != RS_TX && !sm.view.tone_burst && hw.tone_hz == 0);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);	// no start tone on a speaker that can't play while keyed
+	// A channel's burst at each key-up comes once the start tone has played and the carrier is up
+	start();
+	settings(set_sig_begin_local);
+	chans[1].tone_burst = true;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.view.state != RS_TX && !sm.view.tone_burst && hw.tx_calls == 0);
+	run(300);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	run(300);
+	// The burst key pressed during the hold keys at once with the burst; let go, PTT still holds the carrier
+	start();
+	settings(set_sig_begin_local);
+	hw.tx_calls = 0;
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == 0);
+	req(RREQ_TONE_BURST, 1);
+	run(10);
+	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
+	req(RREQ_TONE_BURST, 0);
+	run(1000);
+	beep_get_stats(&b0);
+	CHECK(sm.ptt && sm.view.state == RS_TX && !sm.view.tone_burst && hw.tone_hz == 0 && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	run(300);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);	// the hold's tone, not a second one
+	// ... and a VOX key-up has none: the channel's burst is a PTT key-up's
+	start();
+	settings(set_sig_begin_local_vox);
+	chans[1].tone_burst = true;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	hw.tx_calls = 0;
+	hw.mic = 90;
+	run(500);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_calls == 1);
+	CHECK(!sm.view.tone_burst && hw.tone_hz == 0);
+	hw.mic = 0;
+	run(1500);
+	chans[1].tone_burst = false;
 	// Speaker + air without a sidetone: the tone first on the speaker, then the same chain on air
 	start();
 	settings(set_sig_begin_both);
@@ -5510,8 +5753,40 @@ static void test_sig_dmr_end_gate(void)
 	board.audio = saved;
 }
 
-// The DMR mic gate holds a beep's echo off the air unless the board's audio path drops the speaker audio while DMR is
-// on air (speaker_blocked). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be quiet in TX
+// A key beep on the beep's own stream (no voice stream running), then a key-up within the echo's delay: the mic gate
+// holds the echo off the air as it does for a beep on the voice stream
+static void test_mic_echo_own_stream(void)
+{
+	start();
+	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
+	CHECK(gate != NULL);
+	if (gate == NULL) {
+		return;
+	}
+	int16_t quiet[AUDIO_BLOCK_SAMPLES] = { 0 }, blk[AUDIO_BLOCK_SAMPLES];
+	beep_play(BEEP_KEY, 50, true);
+	bool tone = false;
+	for (int i = 0; i < 10 && !tone; i++) {
+		beep_audio_block(quiet, blk, NULL);
+		for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++) {
+			tone |= blk[k] != 0;
+		}
+	}
+	CHECK(tone);
+	CHECK(beep_mic_echo());
+	CHECK(gate(true));
+	for (int i = 0; i < 50 && beep_busy(); i++) {
+		beep_audio_block(quiet, blk, NULL);
+	}
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		beep_audio_block(quiet, blk, NULL);
+	}
+	CHECK(!beep_mic_echo());	// over once the tone has stopped for the echo's delay
+}
+
+// The DMR mic gate holds a beep's echo off the air unless the board's audio path has dropped the speaker audio for the
+// echo's delay (speaker_blocked, live). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be
+// quiet in TX
 static void test_dmr_mic_gate_board(void)
 {
 	static const hal_audio_t gated = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_blocked = a_blocked };
@@ -5528,11 +5803,24 @@ static void test_dmr_mic_gate_board(void)
 	CHECK(beep_mix(blk));
 	CHECK(beep_mix(blk));
 	CHECK(beep_mic_echo());		// the beep's echo: muted
-	CHECK(gate());
+	CHECK(gate(true));
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
-	CHECK(gate());			// a speaker only quiet in DMR TX: still muted
+	CHECK(gate(false));			// a speaker only quiet in DMR TX: still muted
+	gate_closed = false;
 	board.audio = &gated;
-	CHECK(!gate());			// the speaker audio is dropped on air: nothing to hear
+	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
+	gate_closed = true;
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(false));		// dropped, but the mic still hears what played before
+	}
+	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
+	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(i == 0));
+	}
+	CHECK(!gate(false));
+	gate_closed = false;
+	CHECK(gate(false));
 	board.audio = saved;
 	board.caps = caps;
 	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
@@ -6007,6 +6295,15 @@ static void test_host_audio(void)
 	req(RREQ_PTT, 0);
 	tap_hw.ok = true;
 
+	// A board without host FM transmit (no AUDIO_TAP_FM_TX): refused before keying, so no bare carrier goes out
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	int keys = hw.tx_calls, injects = tap_hw.calls;
+	req(RREQ_PTT, 2);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE);
+	CHECK(hw.tx_calls == keys && tap_hw.calls == injects && hw.tx_off_calls == 3);
+	req(RREQ_PTT, 0);
+	fake_tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX;
+
 	// The local PTT afterwards is the microphone's again
 	int calls = tap_hw.calls;
 	req(RREQ_PTT, 1);
@@ -6025,6 +6322,7 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_channel_squelch();
 	test_scan_board_dwell();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
@@ -6044,6 +6342,7 @@ int main(void)
 	test_dual_wait();
 	test_dual_wait_dmr();
 	test_dual_level();
+	test_dual_stop_monitor();
 	test_dual_requests();
 	test_dual_rx2();
 	test_dual_rx2_sense();
@@ -6058,6 +6357,7 @@ int main(void)
 	test_rx_open();
 	test_tx_limit();
 	test_roger_burst();
+	test_roger_late_poll();
 	test_burst_key();
 	test_channel_burst();
 	test_burst_deadlines();
@@ -6083,6 +6383,7 @@ int main(void)
 	test_sig_dmr();
 	test_sig_dmr_end_gate();
 	test_dmr_mic_gate_board();
+	test_mic_echo_own_stream();
 	test_sig_dmr_air();
 	test_tone_keys();
 	test_dmr_short_press_wake();

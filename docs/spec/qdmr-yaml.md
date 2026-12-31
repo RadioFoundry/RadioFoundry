@@ -210,7 +210,7 @@ A symbol from the alternate table, or `/D` and `/J`, exports as `None` with a no
 ### 3.7 The radioFoundry block
 
 qdmr has no element for the channel modes ([channel-modes.md](channel-modes.md)): systems, channels of a kind
-(Tier III, P25, P25 trunked, NXDN) and the kinds' radio-wide records. qdmr has no key for a channel's Accept Invalid
+(Tier III, P25, P25 trunked, NXDN, YSF) and the kinds' radio-wide records. qdmr has no key for a channel's Accept Invalid
 CRC either. The editor carries all of them in a block named `radioFoundry`, one at the top level of the file and one in
 any channel element, the way qdmr carries its own blocks for some radios. `dmrconf` reads past keys it doesn't know, so a
 file with the block still opens in qdmr. qdmr never writes the block.
@@ -232,7 +232,7 @@ new system, entry or channel of that kind, so a hand-written file names only wha
 | Key | Holds |
 |---|---|
 | `systems` | The systems, in table order, each a map (below) |
-| `modeSettings` | The kinds' radio-wide records ([channel-modes.md](channel-modes.md) 5.5) by the kind's short name: `P25: {unitId: 9990123}`, `NXDN: {unitId: 1234}`. The export writes a record only when it differs from its defaults |
+| `modeSettings` | The kinds' radio-wide records ([channel-modes.md](channel-modes.md) 5.5) by the kind's short name: `P25: {unitId: 9990123}`, `NXDN: {unitId: 1234}`, `YSF: {callsign: N0CALL}`. The export writes a record only when it differs from its defaults |
 
 **A system.**
 
@@ -272,13 +272,13 @@ bits, only when set), then the class's fields:
 
 | Key | Field | Notes |
 |---|---|---|
-| `mode` | Kind | The short name of [channel-modes.md](channel-modes.md) 4: `T3`, `P25`, `P25T`, `NXDN`. Left out: a plain channel |
+| `mode` | Kind | The short name of [channel-modes.md](channel-modes.md) 4: `T3`, `P25`, `P25T`, `NXDN`, `YSF`. Left out: a plain channel |
 | `system` | The channel's system | A system id |
 | `transmit` | Transmit allowed (tag flag bit 0) | Left out: the kind's default |
 | `ownFrequencies` | The record stands on its own (tag flag bit 1) | |
 | `noFallback` | The kind's flag bit 4 | Tier III and P25 trunked |
 | `fallback` | The channel's own fallback | A channel id |
-| `settings` | The kind's parameter block | P25: `squelch`, `rxNac`, `txNac`. P25 trunked: `followAll`. NXDN: `rate9600`, `squelch`, `rxRan`, `txRan`, and `txKeyId` when set. Tier III: none |
+| `settings` | The kind's parameter block | P25: `squelch`, `rxNac`, `txNac`. P25 trunked: `followAll`. NXDN: `rate9600`, `squelch`, `rxRan`, `txRan`, and `txKeyId` when set. YSF: `txDgid`, `rxDgid`, `txVw`. Tier III: none |
 | `acceptInvalidCrc` | Accept Invalid CRC | A DMR channel's, plain or of a kind. Ignored on an FM channel |
 
 The channel element around the block is the channel's record. A channel of a kind without frequencies of its own
@@ -330,7 +330,6 @@ boot settings as the editor, with these differences (qdmr 0.15.1):
 | TX contact of a channel with an RX group list | 0 | The contact |
 | Squelch (channel byte 0x37) | 0 | The level (3.4) |
 | Group and private hang | 0 (the bytes are left zero) | The settings (3.1) |
-| APRS symbol (bytes 0x1D, 0x1E) | Table index (0 primary) and symbol index (character - 0x21) | The characters, as `core/codeplug/codeplug.c` reads them |
 | APRS TX frequency | 0 | The `revert` channel's TX frequency |
 | APRS record magic | 0x4152 (older layout) | 0x4153 |
 | A channel without an `openGD77` block | Beep and power save off | Beep and power save on |
@@ -340,9 +339,6 @@ boot settings as the editor, with these differences (qdmr 0.15.1):
 | `extended.talkaround`, `roaming` | Not written | DMO and roaming flags |
 
 `dmrconf encode` also reads a file with the `radioFoundry` block (3.7) and writes the same channels as without one.
-
-The APRS symbol difference means the firmware reads no symbol from a codeplug qdmr wrote (it takes a byte below `!`
-as none). A codeplug written by the editor carries the symbol characters.
 
 ## 6. Tests
 

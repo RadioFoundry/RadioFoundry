@@ -21,6 +21,12 @@
 #define RFOUNDRY_NO_PCM		1
 #endif
 
+// The DMR voice runs through the MCU (core/dmr/ambe/ambeVoice.h): its frames, queues and vocoder calls between the call
+// stack and hal_audio_t. The Makefile gives 0 with BOARD_NO_PCM, where no audio callback could empty the queues
+#ifndef RFOUNDRY_MCU_VOICE
+#define RFOUNDRY_MCU_VOICE	1
+#endif
+
 // The air tap gives the derivative of the deviation (hal_baseband_t.rx_slope_hz): the soft modem integrates it
 #ifndef RFOUNDRY_SLOPE_TAP
 #define RFOUNDRY_SLOPE_TAP	1
@@ -29,6 +35,12 @@
 // A second volume knob, side B's (hal_power_t.volume_b): the view and the volume bar show both
 #ifndef RFOUNDRY_VOLUME_B
 #define RFOUNDRY_VOLUME_B	1
+#endif
+
+// A volume knob whose readings move with the knob at rest, from receive audio on it or the transmitter's load: they go
+// through volume_knob_follow (core/radio/volume_pot.h), whose settings a board can change
+#ifndef RFOUNDRY_KNOB_FILTER
+#define RFOUNDRY_KNOB_FILTER	1
 #endif
 
 // Temperature sensors the board lists (board_t.temp): the readings (core/app/temp.c), the debug link's sensors view and
@@ -41,6 +53,35 @@
 // docs/spec/ui.md): the UI's paths for it (board_no_key_lock())
 #ifndef RFOUNDRY_HELD_STAR_QUICK
 #define RFOUNDRY_HELD_STAR_QUICK	1
+#endif
+
+// A charger the board reads (hal_power_t.charging), or a power switch read at start (hal_power_t.switch_at_start):
+// the status bar's charging battery, and the charging screen while the radio is switched off
+#ifndef RFOUNDRY_CHARGE
+#define RFOUNDRY_CHARGE		1
+#endif
+
+// The radio is switched off with a held button (mobiles), not a switch on the volume knob: the two kinds of power
+// switch (core/radio/power_switch.h)
+#ifndef RFOUNDRY_POWER_BUTTON
+#define RFOUNDRY_POWER_BUTTON	1
+#endif
+
+// A modem that runs NXDN and its voice itself (board_t.nxdn, hal_nxdn_modem.h): the NXDN engine's modem session
+#ifndef RFOUNDRY_NXDN_MODEM
+#define RFOUNDRY_NXDN_MODEM	1
+#endif
+
+// The RF chip's receiver settles through the first half of a burst heard right after one of ours: the DMR engine slices
+// its first half again once the board sets hrc7000_t.rx_settles (docs/spec/modem-hrc7000.md 5.4)
+#ifndef RFOUNDRY_RX_SETTLES
+#define RFOUNDRY_RX_SETTLES	1
+#endif
+
+// A board whose modem sends P25 and NXDN as samples, with the path measured (hrc_dmr_board_t.tx_path,
+// docs/spec/modem-hrc7000.md 10.3): the pulse filter in the modem's driver
+#ifndef RFOUNDRY_AIR_PCM_TX
+#define RFOUNDRY_AIR_PCM_TX	1
 #endif
 
 #endif

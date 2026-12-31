@@ -4,11 +4,14 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
-#include "radio/sigtone.h"
-#include "dsp/miclimit.h"
+#include "hal_traits.h"
 
 #include <stddef.h>
 #include <string.h>
+
+#if RFOUNDRY_MCU_VOICE
+#include "radio/sigtone.h"
+#include "dsp/miclimit.h"
 
 #if (AMBE_VOICE_QUEUE & (AMBE_VOICE_QUEUE - 1)) != 0 || AMBE_VOICE_QUEUE > 128
 #error "AMBE_VOICE_QUEUE must be a power of two up to 128"
@@ -61,6 +64,7 @@ static bool have_last;
 static ambe_voice_stats_t stats;
 static ambe_voice_mixer_t mixer;
 static ambe_voice_mic_gate_t mic_gate;
+static bool cb_gate_fresh;		// the gate is not asked yet in this transmission (audio callback)
 static bool cb_mixing;
 // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
 // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
@@ -99,6 +103,12 @@ static uint8_t test_blocks;
 static uint8_t tx_prev[VOCODER_BITS];	// the transmission's previous frame (tx_repeats)
 static bool tx_have_prev;
 static uint32_t enc_opts = VOCODER_OPT_DEFAULT;	// ambeVoiceSetEncodeOptions: any task
+#if CONFIG_NET_USRP
+static bool host_audio;				// ambeVoiceHostAudio: any task
+#define HOST_AUDIO()	LOAD(host_audio)
+#else
+#define HOST_AUDIO()	false	// only USRP supplies host audio
+#endif
 static uint32_t cb_enc_opts;		// what the vocoder was last given (audio callback)
 static bool cb_enc_opts_set;		// cb_enc_opts is valid
 
@@ -180,14 +190,10 @@ static void sink_begin(const dmr_caller_t *caller, void *ctx)
 	ensure_streaming();
 }
 
-static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+// Counts a received frame and gives its parameter bits; false when its C0 can't be corrected
+static bool rx_count(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], uint8_t bits[VOCODER_BITS])
 {
-	(void)ctx;
-	uint8_t bits[VOCODER_BITS];
 	ambe_fec_result_t r;
-	if (rx_end_seq == rx_seq) {
-		sink_begin(NULL, NULL);	// frames with no call open: a new call
-	}
 	stats.rx_in++;
 	cap_put(ambe72);
 	ambeFecDecode(ambe72, bits, &r);
@@ -202,8 +208,27 @@ static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 		memcpy(rx_prev, bits, VOCODER_BITS);
 		rx_have_prev = true;
 	}
-	rx_push(bits, r.c0_failed ? 1 : 0);
 	rx_place = (uint8_t)((rx_place + 1u) % 3u);
+	return !r.c0_failed;
+}
+
+#if RFOUNDRY_PACKET_MODEM
+void ambeVoiceRxCount(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES])
+{
+	uint8_t bits[VOCODER_BITS];
+	(void)rx_count(ambe72, bits);
+}
+#endif
+
+static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ctx;
+	uint8_t bits[VOCODER_BITS];
+	if (rx_end_seq == rx_seq) {
+		sink_begin(NULL, NULL);	// frames with no call open: a new call
+	}
+	bool good = rx_count(ambe72, bits);
+	rx_push(bits, good ? 0 : 1);
 }
 
 static void sink_lost(void *ctx)
@@ -526,6 +551,7 @@ static void tx_block(const int16_t *mic)
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		tx_have_prev = false;
 		test_blocks = 0;
+		cb_gate_fresh = true;
 #if CONFIG_SIG_TONES
 		tone_active = tone_mute = false;	// the request below may be for this transmission
 #endif
@@ -551,7 +577,11 @@ static void tx_block(const int16_t *mic)
 	mic_stats(mic);	// the board's samples, before the gain scaling
 	// Options change only between frames, in this task, so both halves of a frame see the same ones. A tone is sent
 	// as a tone frame, and the noise reduction (which would take a steady tone for noise) is off for it
+	const bool host = HOST_AUDIO();	// once a frame: options and gain from the same source
 	uint32_t opts = LOAD(enc_opts);
+	if (host) {
+		opts = 0;
+	}
 #if CONFIG_SIG_TONES
 	if (tone_active) {
 		opts = (opts | VOCODER_OPT_TONE_FRAMES) & ~VOCODER_OPT_NOISE_REDUCTION;
@@ -571,13 +601,18 @@ static void tx_block(const int16_t *mic)
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
 	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
-	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
-	bool replaced = LOAD(test_signal);
+	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either. Nor a host's audio
+	// (ambeVoiceHostAudio): the speaker isn't in it, and it goes out as sent
+	bool replaced = LOAD(test_signal) || host;
 #if CONFIG_SIG_TONES
 	replaced = replaced || tone_active || tone_mute;
 #endif
 	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
-	if (!replaced && gate != NULL && gate()) {
+	bool tx_start = cb_gate_fresh && !replaced;
+	if (tx_start) {
+		cb_gate_fresh = false;
+	}
+	if (!replaced && gate != NULL && gate(tx_start)) {
 		memset(scaled, 0, sizeof(scaled));
 		mic = scaled;
 		stats.tx_mic_muted++;
@@ -588,6 +623,9 @@ static void tx_block(const int16_t *mic)
 	}
 	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
 	uint16_t g = LOAD(mic_gain_q8);
+	if (host) {
+		g = MICLIMIT_UNITY;	// a host's audio is at line level already: the gain is the microphone's
+	}
 	if (g != MICLIMIT_UNITY) {
 		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
@@ -682,6 +720,13 @@ void ambeVoiceSetEncodeOptions(uint32_t opts)
 {
 	STORE(enc_opts, opts);
 }
+
+#if CONFIG_NET_USRP
+void ambeVoiceHostAudio(bool on)
+{
+	STORE(host_audio, on);
+}
+#endif
 
 uint32_t ambeVoiceEncodeOptions(void)
 {
@@ -810,3 +855,119 @@ void ambeVoiceGetStats(ambe_voice_stats_t *out)
 {
 	*out = stats;
 }
+
+#else	// !RFOUNDRY_MCU_VOICE
+
+// The modem codes and plays the voice, and the board gives no hal_audio_t: no audio callback ever runs, so there is
+// nothing to queue for it. The sink takes frames and drops them and the source never has one. Only the receive
+// counters of a packet modem's own voice are kept (ambeVoiceRxCount)
+static void none_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ambe72;
+	(void)ctx;
+}
+
+static void none_begin(const dmr_caller_t *caller, void *ctx)
+{
+	(void)caller;
+	(void)ctx;
+}
+
+static void none_ctx(void *ctx)
+{
+	(void)ctx;
+}
+
+static bool none_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ambe72;
+	(void)ctx;
+	return false;
+}
+
+static const dmr_voice_sink_t sink = { .begin = none_begin, .frame = none_frame, .lost = none_ctx, .end = none_ctx };
+static const dmr_voice_source_t source = { .begin = none_ctx, .next = none_next, .end = none_ctx };
+
+void ambeVoiceInit(const hal_audio_t *audio, const hal_vocoder_t *vocoder)
+{
+	(void)audio;
+	(void)vocoder;
+}
+
+const dmr_voice_sink_t *ambeVoiceSink(void) { return &sink; }
+const dmr_voice_source_t *ambeVoiceSource(void) { return &source; }
+void ambeVoiceStop(void) {}
+void ambeVoiceStart(void) {}
+bool ambeVoiceStreaming(void) { return false; }
+void ambeVoiceSetMixer(ambe_voice_mixer_t m) { (void)m; }
+void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g) { (void)g; }
+ambe_voice_mic_gate_t ambeVoiceMicGate(void) { return NULL; }
+void ambeVoiceSetSpkGainQ8(uint16_t q8) { (void)q8; }
+// A radio inhibit's mute needs nothing here: no PCM passes the MCU, and outputs() (radio_sm.c) keeps the board's
+// speaker path shut while the radio is inhibited, the only way this build's voice reaches the speaker
+void ambeVoiceSetSpkMute(bool on) { (void)on; }
+void ambeVoiceSetMicGainQ8(uint16_t q8) { (void)q8; }
+void ambeVoiceSetEncodeOptions(uint32_t opts) { (void)opts; }
+uint32_t ambeVoiceEncodeOptions(void) { return 0; }
+uint32_t ambeVoiceEncodeOptionsSupported(void) { return 0; }
+#if CONFIG_NET_USRP
+void ambeVoiceHostAudio(bool on) { (void)on; }
+#endif
+#if CONFIG_SIG_TONES
+void ambeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final)
+{
+	(void)steps;
+	(void)n;
+	(void)final;
+}
+
+void ambeVoiceTxToneCancel(void) {}
+#endif
+void ambeVoiceSetTestSignal(bool on) { (void)on; }
+bool ambeVoiceTestSignal(void) { return false; }
+#if CONFIG_VOICE_CAPTURE
+void ambeVoiceCaptureArm(uint8_t n) { (void)n; }
+
+uint8_t ambeVoiceCapture(const ambe_cap_entry_t **entries, uint8_t *want)
+{
+	*entries = NULL;
+	*want = 0;
+	return 0;
+}
+#endif
+#if RFOUNDRY_PACKET_MODEM
+// The frames the modem's own vocoder plays are still counted for a test (radio.h, voice copy): FEC and the receive
+// counters only, as rx_count does with the MCU voice
+static ambe_voice_stats_t stats;
+static uint8_t rx_place;
+static uint8_t rx_prev[VOCODER_BITS];
+static bool rx_have_prev;
+
+void ambeVoiceRxCount(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES])
+{
+	uint8_t bits[VOCODER_BITS];
+	ambe_fec_result_t r;
+	stats.rx_in++;
+	ambeFecDecode(ambe72, bits, &r);
+	if (r.c0_failed) {
+		stats.rx_bad++;
+		stats.rx_bad_at[rx_place]++;
+	} else {
+		stats.rx_bit_errors += r.errors;
+		if (rx_have_prev && memcmp(bits, rx_prev, VOCODER_BITS) == 0) {
+			stats.rx_repeats++;
+		}
+		memcpy(rx_prev, bits, VOCODER_BITS);
+		rx_have_prev = true;
+	}
+	rx_place = (uint8_t)((rx_place + 1u) % 3u);
+}
+
+void ambeVoiceResetStats(void) { memset(&stats, 0, sizeof(stats)); }
+void ambeVoiceGetStats(ambe_voice_stats_t *out) { *out = stats; }
+#else
+void ambeVoiceResetStats(void) {}
+void ambeVoiceGetStats(ambe_voice_stats_t *out) { memset(out, 0, sizeof(*out)); }
+#endif
+
+#endif	// RFOUNDRY_MCU_VOICE

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Firmware build image for every board: both cross toolchains (csky-elf and arm-none-eabi, one GCC major) plus make,
+# python3 and git, what `make BOARD=<radio>` runs, and what tools/rfoundry needs to flash. build-gcc.sh fills the
+# context from the two toolchain images (Dockerfile.csky-gcc, Dockerfile.arm-gcc): csky/ as built, arm/ trimmed to the
+# multilibs the platforms use. Nothing is downloaded or compiled here. One layer per toolchain, the one that changes
+# least first, so a toolchain update moves only its own layer.
+FROM debian:trixie-slim
+# libgmp10 ... libzstd1: what csky-elf's cc1 and lto1 link (Dockerfile.csky-gcc); the Arm build links only libc.
+# python3-usb, python3-serial, libusb-1.0-0 and ca-certificates: tools/rfoundry from the tree (flash, download; about
+# 4 MB), for a Linux host that passes the radio's USB or serial device in.
+# safe.directory: the mounted tree may belong to another user than the container's (git only reads it, for the
+# version strings and the third_party pin check)
+RUN apt-get update \
+	&& DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+		make python3 git libgmp10 libmpfr6 libmpc3 libisl23 zlib1g libzstd1 \
+		python3-usb python3-serial libusb-1.0-0 ca-certificates \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& git config --system --add safe.directory '*'
+COPY csky /opt/csky-elf
+COPY arm /opt/arm-none-eabi
+COPY toolchain-info.txt /toolchain-info.txt
+ENV PATH=/opt/arm-none-eabi/bin:/opt/csky-elf/bin:$PATH ARM_GCC_DIR=/opt/arm-none-eabi/bin/ \
+	CSKY_GCC_DIR=/opt/csky-elf/bin/
+WORKDIR /work

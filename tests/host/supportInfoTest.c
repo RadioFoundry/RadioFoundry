@@ -204,6 +204,7 @@ static void line_tests(void)
 	} mcus[] = {
 		{ HAL_CHIP_GD32F30X, 3072, "GD32F30x, 3072 KB" },
 		{ HAL_CHIP_AT32F43X, 4032, "AT32F43x, 4032 KB" },
+		{ HAL_CHIP_STM32U5, 2048, "STM32U5, 2048 KB" },
 		{ HAL_CHIP_HRC7000, 0, "HR_C7000" },
 	};
 	for (unsigned i = 0; i < sizeof mcus / sizeof mcus[0]; i++) {

@@ -5,24 +5,28 @@ on the air, on a CONFIG_DMR_TRUNK build. The system is set up over the debug lin
 control channel, talkgroup, start), RAM only; every test stops it and resets the staged system after, and the
 restore_radio fixture puts the channel and the power back. Everything is read from the view's `t3` section.
 
-The site is the rig's, always on the air: nothing here transmits for it. The rig gives it with --t3-rx-mhz (its
-control channel as the radio receives it), --t3-tx-mhz (where the radio transmits to it), --t3-lcn (the control
-channel's logical channel number), --t3-system "MODEL,NET,SITE" (model 0 tiny .. 3 huge), --t3-cc and --t3-tg, the
-talkgroup the radio registers with and calls; --t3-peer is a second radio ID the individual call goes to (the site
-must grant calls to it). The tests that transmit key at the radio's lowest power. A granted call is sent on the
-payload channel's inbound frequency: when the site's payload channels aren't on the control channel's carrier, give
+The site is the rig's, always on the air, or one the bench board runs for the run (--t3-bench-site OUT:IN,...: its
+carriers, the first the control channel; the other --t3-* options follow from it, and its two simulated radios make the
+call and the cease when --t3-call-cmd and --t3-cease-cmd aren't given). Nothing else here transmits for it. The rig
+gives it with --t3-rx-mhz (its control channel as the radio receives it), --t3-tx-mhz (where the radio transmits to it),
+--t3-lcn (the control channel's logical channel number), --t3-system "MODEL,NET,SITE" (model 0 tiny .. 3 huge), --t3-cc
+and --t3-tg, the talkgroup the radio registers with and calls; --t3-peer is a second radio ID the individual call goes
+to (the site must grant calls to it). The tests that transmit key at the radio's lowest power. A granted call is sent on
+the payload channel's inbound frequency: when the site's payload channels aren't on the control channel's carrier, give
 theirs with --t3-payload-tx-mhz (comma separated), as the firmware's test TX limit allows only the run's transmit
 frequencies. Each must be in tx_mhz. A run that transmits holds what the rig asks for the site's frequencies and the
 radio (locks, leases); the tests don't take any.
 
 Pass criteria:
 - test_t3_view: t3.built=1 and every key of T3_KEYS present; t3.on=0 and t3.state=off before a start.
+- test_t3_listen_without_id: a listen-only system staged on a radio with a blank DMR ID starts. Requires no
+  Tier III site and sends nothing.
 - test_t3_camp (receive only: the system is listen-only and the radio's TX stays blocked): within CAMP_S the radio
   camps (t3.state camped, t3.confirmed=1: an Aloha heard) on --t3-rx-mhz with the system code of --t3-system and PAR
   A+B, color code --t3-cc, both slots (t3.slot 0); t3.reg listen. Within LEARN_S more it learns a channel from the
   site's Chan_Freq broadcasts (t3.learned >= 1). Over that time CSBKs keep coming (t3.csbk grows), none is from
-  another system (t3.foreign 0), at most 1 % fail their CRC, and the radio sent nothing (t3.sent 0). After the stop:
-  t3.on=0, t3.state off.
+  another system (t3.foreign 0), at most 1 % fail their CRC, the modem reads the CACH's AT bit (t3.at_known grows)
+  and the radio sent nothing (t3.sent 0). After the stop: t3.on=0, t3.state off.
 - test_t3_register[syscode|talkgroup] (radio_tx): registration open, the radio registers by random access
   within REG_S: t3.reg ok, t3.ax_svc register with t3.ax_result done, t3.sent >= 1. With talkgroup the request names
   --t3-tg (TRGT_ADR_CNTS 01b); the site may answer Reg_Accepted or Reg_Subscription (t3.ax_reason 0x62 or 0x65).
@@ -61,7 +65,8 @@ Pass criteria:
   t3.call_dst the talkgroup) and is back on the control channel within CALL_S after. The voice: no late entry
   (call.rx_late_entries 0), no frame lost (call.rx_lost_frames, voice.rx_lost 0), at least SPEECH_MIN frames in, all
   but PRIME played, no overflow, and the decoded speech peaks at PEAK_MIN or more (voice.rx_peak), as
-  test_dmr_voice: silence would pass every counter.
+  test_dmr_voice: silence would pass every counter. A radio whose modem plays the voice (dmr.modem_voice 1) shows
+  the call as bursts instead: at least SPEECH_MIN / 3 (call.rx_voice_bursts) and no modem CRC error.
 - test_t3_cease (radio_tx; needs --t3-cease-cmd and a board that listens between its bursts): registered, the
   radio talks on --t3-tg with the voice test signal, PTT held (a board that heard nothing between its bursts,
   call.rx_bs_in_tx 0, skips). TALK_S into the over the rig's command has the site
@@ -87,6 +92,13 @@ Pass criteria:
   refused with RADIO_TRUNK_WHY_OTHER_SYS (t3.why 7): the radio never transmits (core state never tx) and sends
   nothing (t3.sent unchanged).
 
+- test_t3_conventional_refused[ts1|ts2] (radio_tx; no trunked system started): the DMR VFO set up as a
+  conventional repeater channel on the site's control channel carrier (RX --t3-rx-mhz, TX --t3-tx-mhz, color code
+  --t3-cc), on slot 1 (the control channel's) or 2 (dmr-modem.md 1.7). Within TSCC_S the radio sees the control channel
+  (dmr.tscc 1). PTT held for REFUSE_S is refused at once: tx_deny trunked_site, dmr.tx_error trunked, and the radio
+  never transmits (core state never tx). On slot 2 only the carrier's short LC tells: a modem that reported none
+  (dmr.short_lcs unchanged) skips (no_hw).
+
 - test_t3_bad_crc (the SDR bench, --allow-rf; no site): Accept invalid CRC (T3_OPT_ACCEPT_BAD_CRC) on a system
   staged on --dmr-freq. The bench sends BAD_CRC_PDUS CSBKs whose CRC fails, each twice, as some trunked systems'
   control channels send every CSBK: the radio's receiver must pass them up, and the engine takes each repeat
@@ -104,7 +116,8 @@ import time
 import pytest
 
 from rfoundry_debug import VIEW_SECTIONS, as_int, DebugLink, CPKV_SYSTEM, CPKV_SYS_CHAN, CPKV_CH_TAG
-from rfoundry_hil import counter_deltas, skip
+from rfoundry_hil import counter_deltas, skip, speech_file
+import hil_config
 from hil_config import rig, tx_allowed
 
 # The debug link's names (docs/spec/debuglink.md, the t3 section); kept here so a rename touches one place
@@ -133,6 +146,8 @@ SDATA_TEXT = b"rfoundry short data test"   # 24 octets: two blocks
 PDATA_TEXT = "rfoundry packet data test"   # an IP text message on a granted data channel
 
 CAMP_S = 15.0       # hunting one control channel, then an Aloha
+TSCC_S = 5.0        # a conventional channel sees the control channel: Alohas, or the short LC every 120 ms
+REFUSE_S = 2.0      # PTT held on a conventional channel on the control channel carrier, never keyed
 LEARN_S = 25.0      # Chan_Freq every 10 s on the rig's site; two chances
 REG_S = 30.0        # random access with backoff and retries
 DEREG_S = 15.0
@@ -152,6 +167,9 @@ PEAK_MIN = 1000     # as test_dmr_voice: decoded speech peaks at thousands
 CEASE_S = 4.0       # the command, the site's RC (every 360 ms), two heard, the over ended after its burst F
 CEASE_HOLD_S = 1.5  # PTT held on after the cease: no new over
 FOLLOW_ALL_S = 180.0  # a busy site's next call on another talkgroup
+BENCH_CALL_MS = 6000  # the bench site's simulated radio's call (test_t3_follow_speech): 100 voice frames
+FOLLOW_TG = 9         # the talkgroup the bench site's simulated radio calls for test_t3_follow_all: not --t3-tg
+MODELS = ("tiny", "small", "large", "huge")
 CP_SYS = 7          # the codeplug system slot the cp tests write (the last: the user's come first)
 CP_CHAN = 0xF0      # the system entry they write (CPKV_SYS_CHAN + it)
 
@@ -196,8 +214,43 @@ def wait_t3(radio, pred, timeout, what):
     return radio.wait_for(pred, timeout, interval=0.2, sections=(SECTION, "t3_roam", "t3_ra", "core"), what=what)
 
 
+@pytest.fixture(scope="session")
+def t3_bench(pytestconfig, request):
+    """The Tier III site the bench board runs (--t3-bench-site): started before the first test that needs a site and
+    stopped after the run, its simulated radios' voice the run's speech (--ambe); None when the site is the rig's own.
+    One carrier is a composite control channel (TS2 payload, TS1 lent when it's busy); more are payload carriers."""
+    cars = hil_config.t3_bench_site(pytestconfig)
+    if not cars:
+        yield None
+        return
+    bench = request.getfixturevalue("sdr_bench")
+    if not bench.allow_rf:
+        skip("opt_in", "the bench board's Tier III site transmits: needs --allow-rf")
+    model, net, site_no = (int(x, 0) for x in str(pytestconfig.getoption("--t3-system")).split(","))
+    tier3 = {"system": {"model": MODELS[model & 3], "net": net, "site": site_no, "par": "ab"},
+             "services": {"transmit_interrupt": True}, "timers": {"hang_s": 3}}
+    if len(cars) == 1:
+        tier3["services"].update(composite_tscc=True, composite_late_entry=True)
+    ambe = speech_file(pytestconfig, "--ambe", 9)
+    bench.site_start("t3", cars, pytestconfig.getoption("--t3-cc"), tier3, air_ms=2,
+                     air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG, ambe=ambe)
+    try:    # a failed start stops the site itself
+        yield bench
+    finally:
+        bench.site_stop()
+
+
+def site_cmd(pytestconfig, t3_bench, name, what, line):
+    """The rig's command for name (--t3-call-cmd, --t3-cease-cmd), else on the bench's site the line for its simulated
+    radios, else skip (opt_in)"""
+    if pytestconfig.getoption(f"--{name}") is None and t3_bench is not None:
+        return lambda: t3_bench.site_air(line)
+    cmd = rig(pytestconfig, name, what)
+    return lambda: subprocess.run(cmd, shell=True, check=True, timeout=30)
+
+
 @pytest.fixture
-def trunk(radio):
+def trunk(radio, t3_bench):
     """The radio with Tier III built in; the system stopped and the staged one reset after"""
     if "DMR_TRUNK" not in radio.features():
         skip("not_built", "built without Tier III trunking (CONFIG_DMR_TRUNK=n)")
@@ -206,6 +259,8 @@ def trunk(radio):
     v = t3(radio)
     if v.get("t3.built") != "1":
         skip("not_built", "the firmware has no t3 view section (older firmware)")
+    if radio.link.view(["features"]).get("scan", "off") != "off":
+        radio.link.scan("stop")     # a scan or dual watch left running retunes the radio off the site
     radio.link.t3("stop")
     try:
         yield radio
@@ -248,8 +303,15 @@ def start(radio, s, listen_only=False, reg_tg=False, talk_id=0, talk_private=Fal
 
 def register(radio, s, reg_tg=False, **kw):
     v = start(radio, s, reg_tg=reg_tg, **kw)
+    # A start clears the learned channel plan: on the bench's site, a grant to a payload carrier whose Chan_Freq
+    # hasn't come yet is one the radio can't follow (t3.ax_result unmapped), so a call waits for the plan
+    payload = len(hil_config.t3_bench_site()) - 1
     try:
-        return wait_t3(radio, lambda x: x.get("t3.reg") == "ok", REG_S, "registered")
+        v = wait_t3(radio, lambda x: x.get("t3.reg") == "ok", REG_S, "registered")
+        if payload > 0:
+            v = wait_t3(radio, lambda x: as_int(x.get("t3.learned"), 0) >= payload, LEARN_S,
+                        f"{payload} payload carriers learned from Chan_Freq")
+        return v
     except AssertionError:
         print("t3 view:", t3(radio))
         raise
@@ -323,6 +385,23 @@ def test_t3_view(trunk):
 
 
 @pytest.mark.feature("dmr_trunk")
+def test_t3_listen_without_id(trunk):
+    link = trunk.link
+    view = link.view(["core", "dmr"])
+    if view.get("dmr.own_id") != "0":
+        skip("state", "the test needs a radio with no DMR ID programmed")
+    frequency = int(view["rx_hz"])
+    link.t3_reset()
+    link.t3_system(own_id=0, model=0, net=1, par="a", opts=OPT_LISTEN_ONLY, cc=1)
+    link.t3_site(1)
+    link.t3_ctrl(1, frequency, frequency)
+    link.t3("start")
+    view = wait_t3(trunk, lambda v: v.get("t3.on") == "1", 3.0, "listen-only start with no DMR ID")
+    assert view["t3.own_id"] == "0"
+    assert view["t3.sent"] == "0"
+
+
+@pytest.mark.feature("dmr_trunk")
 def test_t3_camp(trunk, pytestconfig):
     s = site(pytestconfig, tx=False)
     v = start(trunk, s, listen_only=True)
@@ -332,6 +411,7 @@ def test_t3_camp(trunk, pytestconfig):
         assert num(v, "t3.cc") == s["cc"] and v.get("t3.slot") == "0", f"cc {v['t3.cc']} slot {v['t3.slot']}"
         assert v.get("t3.reg") == "listen", f"listen only: reg {v['t3.reg']}"
         csbk0 = num(v, "t3.csbk")
+        at0 = num(v, "t3.at_known")
         v = wait_t3(trunk, lambda x: as_int(x.get("t3.learned"), 0) >= 1, LEARN_S, "a channel learned from Chan_Freq")
         time.sleep(1.0)
         v = t3(trunk)
@@ -341,8 +421,11 @@ def test_t3_camp(trunk, pytestconfig):
         assert num(v, "t3.foreign") == 0, f"{v['t3.foreign']} PDUs from another system"
         assert num(v, "t3.crc_bad") * 100 <= csbk, f"{v['t3.crc_bad']} bad CRCs of {csbk} CSBKs"
         assert num(v, "t3.sent") == 0, "a listen-only radio sent"
+        # Random access waits for an idle inbound slot (dmr-trunking.md 7): every modem reads the CACH's AT bit
+        assert num(v, "t3.at_known") > at0, "no slot tick with the CACH's AT bit read"
         print(f"camped: syscode {v['t3.syscode']}, aloha mask {v['t3.aloha_mask']} nrand {v['t3.aloha_nrand']} "
-              f"backoff {v['t3.aloha_backoff']} reg {v['t3.aloha_reg']}, {csbk} CSBKs, learned {v['t3.learned']}")
+              f"backoff {v['t3.aloha_backoff']} reg {v['t3.aloha_reg']}, {csbk} CSBKs, learned {v['t3.learned']}, "
+              f"AT read {v['t3.at_known']} busy {v['t3.at_busy']}")
     except AssertionError:
         print("t3 view:", t3(trunk))
         raise
@@ -401,18 +484,30 @@ def monitor_key(radio, want):
 
 
 @pytest.mark.feature("dmr_trunk")
-def test_t3_follow_all(trunk, pytestconfig):
+def test_t3_follow_all(trunk, pytestconfig, t3_bench):
     s = site(pytestconfig, tx=False)
     start(trunk, s, listen_only=True)
     try:
         monitor_key(trunk, True)
+        followed = lambda x: (x.get("t3.state") == "follow" and x.get("t3.call_group") == "1" and
+                              as_int(x.get("t3.call_dst"), s["tg"]) != s["tg"])
         try:
-            v = wait_t3(trunk, lambda x: x.get("t3.state") == "follow" and x.get("t3.call_group") == "1" and
-                        as_int(x.get("t3.call_dst"), s["tg"]) != s["tg"], FOLLOW_ALL_S,
-                        "a call followed on another talkgroup")
+            if t3_bench is None:     # the rig's site: its own traffic
+                v = wait_t3(trunk, followed, FOLLOW_ALL_S, "a call followed on another talkgroup")
+            else:                    # the bench's: its simulated radio calls another talkgroup until one is followed
+                end = time.monotonic() + FOLLOW_ALL_S
+                while True:
+                    t3_bench.site_air(f"{hil_config.BENCH_SITE_AIR_ID} group {FOLLOW_TG} {BENCH_CALL_MS}")
+                    try:
+                        v = wait_t3(trunk, followed, min(CALL_S, max(1.0, end - time.monotonic())),
+                                    f"a call followed on talkgroup {FOLLOW_TG}")
+                        break
+                    except AssertionError:
+                        if time.monotonic() >= end:
+                            raise
         except AssertionError:
             v = t3(trunk)
-            if num(v, "t3.grants") == 0:
+            if num(v, "t3.grants") == 0 and t3_bench is None:  # the bench's site was asked: a failure there
                 skip("bench", f"the site granted no call in {FOLLOW_ALL_S:.0f} s")
             raise
         print(f"followed: talkgroup {v['t3.call_dst']} from {v['t3.call_src']} on slot {v['t3.slot']}, "
@@ -452,6 +547,41 @@ def test_t3_group_call(trunk_tx, pytestconfig):
     register(trunk_tx, s)
     took = call(trunk_tx, s, s["tg"], True, GRANT_S)
     print(f"back on the control channel {took:.1f} s after the release")
+
+
+@pytest.mark.feature("dmr_trunk_tx")
+@pytest.mark.radio_tx
+@pytest.mark.parametrize("back", ["dmr", "fm"])
+def test_t3_stop_while_talking(trunk_tx, pytestconfig, back):
+    """The system stopped while the radio talks on it, PTT held: the radio leaves its transmit state at once and the
+    held PTT doesn't key the conventional channel it goes back to, a VFO on the site's frequency: DMR (the call stack
+    goes on) or FM (it stops)"""
+    s = site(pytestconfig)
+    trunk_tx.dmr_vfo(hz=s["rx"], cc=s["cc"], ts=1, tg=s["tg"])
+    if back == "fm":
+        trunk_tx._req_until(lambda: trunk_tx.link.dmr_fields(mode="fm"), lambda x: x.get("mode") == "fm", "FM VFO")
+    register(trunk_tx, s)
+    L = trunk_tx.link
+    L.ptt(True, PTT_MAX_MS)
+    try:
+        v = wait_held(trunk_tx, lambda x: x.get("t3.state") == "follow" and x.get("t3.can_talk") == "1" or
+                      x.get("t3.ax_result") in ("refused", "no_answer", "timeout", "not_allowed", "lost"),
+                      GRANT_S, "the grant")
+        assert v.get("t3.state") == "follow", f"no grant: {v.get('t3.ax_result')} reason {v.get('t3.ax_reason')}"
+        L.ptt(True, PTT_MAX_MS)
+        wait_t3(trunk_tx, lambda x: str(x.get("state", "")).lower() == "tx", 3.0, "the radio transmitting voice")
+        L.t3("stop")
+        wait_t3(trunk_tx, lambda x: str(x.get("state", "")).lower() != "tx", 1.0, "out of transmit after the stop")
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            state = str(L.view(["core"]).get("state", "")).lower()
+            assert state != "tx", "the held PTT keyed the channel the radio went back to"
+            time.sleep(0.1)
+    except AssertionError:
+        print("t3 view:", t3(trunk_tx))
+        raise
+    finally:
+        L.ptt(False)
 
 
 @pytest.mark.feature("dmr_trunk_tx")
@@ -542,6 +672,8 @@ def test_t3_pdata(trunk_tx, pytestconfig, ack):
     radio = trunk_tx
     if radio.link.view(["dmr_data"]).get("data.built") != "1":
         skip("not_built", "built without the DMR data service")
+    if "DMR_SMS" not in radio.features():
+        skip("not_built", "built without text messages")
     register(radio, s)
     returns0 = num(t3(radio), "t3.returns")
     # The standard's IP text (361-3 5.7.1): confirmed, it is delivered on the data link ACK. A confirmed TMS text would
@@ -735,22 +867,60 @@ def test_t3_other_system(trunk_tx, pytestconfig):
         raise
 
 
+@pytest.mark.feature("dmr_voice", optional=True)
+@pytest.mark.radio_tx
+@pytest.mark.parametrize("ts", [1, 2], ids=["ts1", "ts2"])
+def test_t3_conventional_refused(radio, pytestconfig, t3_bench, ts):
+    s = site(pytestconfig)
+    if not tx_allowed(None, s["tx"] / 1e6):
+        # Were the refusal broken, PTT would send on the site's inbound: only on a frequency the rig may use
+        skip("opt_in", f"--t3-tx-mhz {s['tx'] / 1e6:.5f} MHz isn't in tx_mhz")
+    if "DMR_TRUNK" in radio.features():
+        radio.link.t3("stop")       # a conventional channel, no system
+    radio.dmr_vfo(hz=s["rx"], cc=s["cc"], ts=ts, tg=s["tg"])
+    L = radio.link
+    radio._req_until(lambda: L.vfo_set(s["rx"], s["tx"]), lambda x: x.get("dmr.rmo") == "1",
+                     "the VFO a repeater channel on the site's carrier", sections=("core", "dmr"))
+    radio.lowest_power()
+    slcs0 = as_int(radio.view(["dmr"]).get("dmr.short_lcs"), 0)
+    try:
+        radio.wait_for(lambda v: v.get("dmr.tscc") == "1", TSCC_S, sections=("dmr",),
+                       what="the control channel seen on a conventional channel")
+    except AssertionError:
+        if ts == 2 and as_int(radio.view(["dmr"]).get("dmr.short_lcs"), 0) == slcs0:
+            skip("no_hw", "the modem reported no CACH short LC on a repeater channel: the other slot's control "
+                 "channel can't be told (dmr-modem.md 1.7)")
+        raise
+    L.ptt(True, round(REFUSE_S * 1000) + 1000)
+    try:
+        end = time.monotonic() + REFUSE_S
+        while time.monotonic() < end:
+            assert str(radio.core().get("state", "")).lower() != "tx", "PTT keyed onto the control channel"
+            time.sleep(0.1)
+        v = radio.view(["core", "dmr"])
+    finally:
+        L.ptt(False)
+    assert v.get("tx_deny") == "trunked_site", f"refused for {v.get('tx_deny')}, want trunked_site"
+    assert v.get("dmr.tx_error") == "trunked", f"dmr.tx_error {v.get('dmr.tx_error')}, want trunked"
+
+
 @pytest.mark.feature("dmr_trunk_tx")
 @pytest.mark.radio_tx
-def test_t3_follow_speech(trunk_tx, pytestconfig):
+def test_t3_follow_speech(trunk_tx, pytestconfig, t3_bench):
     s = site(pytestconfig)
-    cmd = rig(pytestconfig, "t3-call-cmd", "a call with speech from another radio on the site")
+    cmd = site_cmd(pytestconfig, t3_bench, "t3-call-cmd", "a call with speech from another radio on the site",
+                   f"{hil_config.BENCH_SITE_AIR_ID} group {s['tg']} {BENCH_CALL_MS}")
     if trunk_tx.view(["dmr"]).get("dmr.codec") != "1":
         skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): voice can't play")
     v0 = register(trunk_tx, s)
     followed0, returns0 = num(v0, "t3.followed"), num(v0, "t3.returns")
     keys = ["voice.rx_in", "voice.rx_frames", "voice.rx_concealed", "voice.rx_silence", "voice.rx_lost",
             "voice.rx_overflows", "voice.rx_bad", "voice.rx_underruns", "call.rx_lost_frames", "call.rx_voice_bursts",
-            "call.rx_late_entries", "audio.ov", "audio.dr"]
+            "call.rx_late_entries", "audio.ov", "audio.dr", "modem.crc"]
     trunk_tx.reset_counters()
     _, before = trunk_tx.counters()
     try:
-        subprocess.run(cmd, shell=True, check=True, timeout=30)
+        cmd()
         v = wait_t3(trunk_tx, lambda x: x.get("t3.state") == "follow" and num(x, "t3.followed") > followed0,
                     GRANT_S + CLEAR_S, "following the other radio's call")
         assert v.get("t3.call_ours") == "0", "following a call of its own"
@@ -767,6 +937,12 @@ def test_t3_follow_speech(trunk_tx, pytestconfig):
     print(f"followed: radio deltas {d}, peak {peak}")
     assert d["call.rx_late_entries"] == 0, f"the call started late (header missed): {d}"
     assert d["call.rx_lost_frames"] == 0 and d["voice.rx_lost"] == 0, f"frames lost: {d}"
+    if trunk_tx.view(["dmr"]).get("dmr.modem_voice") == "1":
+        # The modem plays the voice itself (docs/spec/modem-sct.md 7): no frame reaches the voice layer, so the call's
+        # bursts, three frames each, are what the radio shows of it (as test_dmr_voice)
+        assert d["call.rx_voice_bursts"] * 3 >= SPEECH_MIN, f"only {d['call.rx_voice_bursts']} voice bursts: {d}"
+        assert d["modem.crc"] == 0, f"modem CRC errors: {d}"
+        return
     assert d["voice.rx_in"] >= SPEECH_MIN, f"only {d['voice.rx_in']} voice frames in: {d}"
     assert d["voice.rx_frames"] >= d["voice.rx_in"] - PRIME, f"played {d['voice.rx_frames']} of {d['voice.rx_in']}: {d}"
     assert d["voice.rx_overflows"] == 0 and d["audio.ov"] == 0, f"overflows: {d}"
@@ -775,14 +951,19 @@ def test_t3_follow_speech(trunk_tx, pytestconfig):
 
 @pytest.mark.feature("dmr_trunk_tx")
 @pytest.mark.radio_tx
-def test_t3_cease(trunk_tx, pytestconfig):
+def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
     s = site(pytestconfig)
-    cmd = rig(pytestconfig, "t3-cease-cmd", "a reverse channel cease from the site while the radio talks")
+    cmd = site_cmd(pytestconfig, t3_bench, "t3-cease-cmd",
+                   "a reverse channel cease from the site while the radio talks",
+                   f"{hil_config.BENCH_SITE_AIR_ID + 1} ginterrupt {s['tg']}")
     L = trunk_tx.link
     v0 = register(trunk_tx, s)
     returns0 = num(v0, "t3.returns")
     _, before = trunk_tx.counters()
-    L.voice_test(True)
+    # A modem that encodes the voice itself has no test signal: the over carries its mic, and only the cease is judged
+    test_signal = trunk_tx.view(["dmr"]).get("dmr.modem_voice") != "1"
+    if test_signal:
+        L.voice_test(True)
     L.ptt(True, PTT_MAX_MS)
     try:
         wait_held(trunk_tx, lambda x: x.get("t3.state") == "follow" and x.get("t3.can_talk") == "1", GRANT_S,
@@ -791,7 +972,7 @@ def test_t3_cease(trunk_tx, pytestconfig):
         wait_t3(trunk_tx, lambda x: str(x.get("state", "")).lower() == "tx", 3.0, "the radio transmitting voice")
         time.sleep(TALK_S)
         L.ptt(True, PTT_MAX_MS)
-        subprocess.run(cmd, shell=True, check=True, timeout=30)
+        cmd()
         L.ptt(True, PTT_MAX_MS)     # re-arm: only the cease may end the over, never the hold's time-out
         armed = asked = time.monotonic()
         try:
@@ -815,7 +996,8 @@ def test_t3_cease(trunk_tx, pytestconfig):
         raise
     finally:
         L.ptt(False)
-        L.voice_test(False)
+        if test_signal:
+            L.voice_test(False)
     _, after = trunk_tx.counters()
     d = counter_deltas(before, after, ["call.rc_good", "call.rc_bad", "call.rc_ceased"])
     print(f"over ended {took:.2f} s after the command; {d}")

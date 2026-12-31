@@ -51,7 +51,7 @@ typedef enum { DB25D_CAL_NONE, DB25D_CAL_FLASH, DB25D_CAL_NAND } db25d_cal_sourc
 // Which copy the stock rule picks: "TUNE" and the higher save counter. Either pointer may be NULL; only the first 8
 // bytes are read
 db25d_cal_source_t db25d_cal_choose(const uint8_t *flash_copy, const uint8_t *nand_copy);
-// Reads NAND main-area bytes (nand_store_read)
+// Reads NAND main-area bytes (db25d_nand_read_factory)
 typedef bool (*db25d_cal_read_fn)(uint32_t addr, void *buf, uint32_t len);
 // Copy the chosen page (DB25D_CAL_LEN bytes) into RAM. Either argument may be NULL. A NAND copy that wins on its header
 // but can't be read whole gives way to the flash copy. False if neither copy is usable
@@ -85,6 +85,8 @@ uint8_t db25d_cal_squelch_db(uint32_t hz, uint8_t level);
 // The open threshold in dBm at the main chip for levels 1..9, as radio_sql_rssi_levels takes them. False without a page
 // or with entries that aren't thresholds
 bool db25d_cal_squelch_open_dbm(uint32_t hz, bool fd6818, int16_t open_dbm[RADIO_SQUELCH_MAX]);
+// The signal strength at the antenna from the main chip's RSSI at the IF: the front end's gain for hz's band taken out
+int16_t db25d_rssi_antenna_dbm(uint32_t hz, int16_t chip_dbm);
 
 // --- DMR burst timing (hardware-db25d.md 4.5; the arithmetic is platform/hrc7000/dmr_rfburst_timing.h) ---
 // The PA's point (pa_us, the key-up rule's) comes after the TX on sequence: the main chip's tune and the LO off end
@@ -128,6 +130,8 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 // store's (drivers/flash/nand_store); this file sets the bus up and gives it the geometry and the map
 #include "flash/nand_store/nand_store.h"
 bool db25d_nand_init(void);
+// Factory data at its logical NAND address: through the factory block map when block 0 holds one, else as given
+bool db25d_nand_read_factory(uint32_t addr, void *buf, uint32_t len);
 uint32_t db25d_nand_corrected(void);	// pages read with corrected bit errors
 uint16_t db25d_nand_first_block(void);	// the ID database's first block, worked out from the part fitted (0 before init)
 
