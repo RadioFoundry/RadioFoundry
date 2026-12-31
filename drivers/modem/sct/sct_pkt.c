@@ -170,9 +170,20 @@ void sct_rx_reset(sct_rx_t *rx)
 	rx->need = 0;
 }
 
+// The packet is whole. When a word of its body was lost on the way, its end is the start of the next packet's sync:
+// carry on from there (buf starts with those bytes already), or the next packet is lost too
+static bool whole(sct_rx_t *rx, uint8_t taken, uint16_t *len)
+{
+	*len = rx->pos;
+	sct_rx_reset(rx);
+	rx->pos = taken;
+	return true;
+}
+
 __attribute__((hot)) bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 {
 	static const uint8_t sync[3] = { SCT_SYNC0, SCT_SYNC1, SCT_SYNC2 };
+	static const uint8_t block[3] = { 0x00, 0x00, 0xA0 };	// a block of samples: its field ID and count
 
 	if (rx->pos < 3) {
 		if (b == sync[rx->pos]) {
@@ -187,6 +198,25 @@ __attribute__((hot)) bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 		}
 		return false;
 	}
+	if (rx->pos == rx->need) {	// the pad of an odd packet
+		uint8_t *end = &rx->buf[rx->pos];
+
+		if (end[-1] == SCT_SYNC0 && b == SCT_SYNC1) {
+			rx->lost++;
+			if (rx->need == SCT_PCM_BLOCK_BYTES) {
+				if (memcmp(&rx->buf[SCT_HDR_BYTES], block, sizeof(block)) != 0) {
+					rx->need = 0;	// dropped: its samples would be read as fields
+					rx->pos = 2;
+					return false;
+				}
+				// The last sample is the pad and that sync's start, a loud click: the one before stands in
+				end[-2] = end[-4];
+				end[-1] = end[-3];
+			}
+			return whole(rx, 2u, len);
+		}
+		return whole(rx, b == SCT_SYNC0 ? 1u : 0u, len);
+	}
 	rx->buf[rx->pos++] = b;
 	if (rx->pos == SCT_HDR_BYTES) {
 		uint16_t body = (uint16_t)((rx->buf[3] << 8) | rx->buf[4]);
@@ -198,12 +228,10 @@ __attribute__((hot)) bool sct_rx_feed(sct_rx_t *rx, uint8_t b, uint16_t *len)
 		}
 		rx->need = (uint16_t)(SCT_HDR_BYTES + body);
 	}
-	if (rx->pos >= SCT_HDR_BYTES && rx->pos == rx->need) {
-		*len = rx->pos;
-		sct_rx_reset(rx);
-		return true;
+	if (rx->pos != rx->need || (rx->need & 1u) != 0u) {
+		return false;
 	}
-	return false;
+	return whole(rx, rx->buf[rx->pos - 2u] == SCT_SYNC0 && b == SCT_SYNC1 ? 2u : 0u, len);
 }
 
 bool sct_fields_begin(sct_fields_t *it, const uint8_t *pkt, uint16_t len, bool parity)

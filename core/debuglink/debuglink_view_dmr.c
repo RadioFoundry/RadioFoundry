@@ -74,7 +74,8 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "dmr.voice_copy=%u\n", radio_voice_copy() ? 1u : 0u);
 #endif
 		// Our overs can carry a GPS Info LC (hal_dmr_modem_t.tx_no_gps_lc)
-		dl_text(t, "dmr.tx_gps=%u\n", board.dmr != NULL && !board.dmr->tx_no_gps_lc ? 1u : 0u);
+		dl_text(t, "dmr.tx_gps=%u\n",
+			board.dmr != NULL && !(board.dmr->tx_no_gps_lc != NULL && board.dmr->tx_no_gps_lc()) ? 1u : 0u);
 		// The vocoder's TX state: here, as dmr_stats (the counters) fills most of a reply
 		{
 			ambe_voice_stats_t a;

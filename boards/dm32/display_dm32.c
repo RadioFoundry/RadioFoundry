@@ -107,7 +107,7 @@ static void flush(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t
 }
 
 #if GFX_FB_SAFE_AREA
-// The four insets in the background color: the strips above and below the safe area across the whole width, then the
+// The four insets in color (gfx's black): the strips above and below the safe area across the whole width, then the
 // two beside it (st7789_fill skips an empty one)
 static void fill_insets(uint16_t color)
 {

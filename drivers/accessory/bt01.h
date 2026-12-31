@@ -125,6 +125,9 @@ static inline void bt01_answer(bt01_t *m, uint8_t id, uint8_t arg)
 
 static inline void bt01_release(bt01_t *m)
 {
+	if (m->ptt) {
+		m->due |= BT01_P_STATUS;	// its TX lamp follows the status push
+	}
 	m->ptt = false;
 	m->key = 0;
 }
@@ -132,14 +135,15 @@ static inline void bt01_release(bt01_t *m)
 // The link went down (timed out or left): nothing owed any more
 static inline void bt01_down(bt01_t *m)
 {
+	bt01_release(m);
 	m->linked = false;
 	m->checked = false;
 	m->ack_due = false;
 	m->block = BT01_NO_BLOCK;
 	m->zone_to = 0xFFu;
 	m->due = 0;
+	m->acts = 0;
 	m->again = false;
-	bt01_release(m);
 }
 
 static inline void bt01_take_act(bt01_t *m, uint8_t id, const uint8_t *p, uint16_t kept)
