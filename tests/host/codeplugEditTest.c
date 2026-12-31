@@ -18,6 +18,8 @@ static int failures;
 
 void storage_lock(void) {}
 void storage_unlock(void) {}
+void storage_quick_lock(void) {}
+void storage_quick_unlock(void) {}
 
 #define FLASH_SIZE	0x200000u
 #define EE		0x000000u

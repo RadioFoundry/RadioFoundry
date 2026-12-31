@@ -9,6 +9,7 @@
 #include "codeplug/dmr_iddb.h"
 #include "codeplug/codeplug.h"
 #include "board.h"
+#include "storage/storage.h"
 
 #if CONFIG_DMR
 
@@ -395,31 +396,67 @@ static bool iddb_fill(iddb_t *d)
 	return true;
 }
 
-// The radio task, the UI, the debug link and TFTP all read the database, with no lock (a lookup on the radio task never
-// waits for a storage job): the new state is worked out aside and takes the old one's place in one copy
+// The radio task, the UI, the debug link and TFTP all read the database with no lock, so a lookup on the radio task
+// never waits for a storage job. A re-read works out the new state aside and copies it in under the quick lock (RAM
+// only), db_gen odd meanwhile; a reader reads again when db_gen moved under it
+static volatile uint32_t db_gen;
+#define DB_BARRIER()	__asm__ volatile ("" ::: "memory")
+
 static bool iddb_init(void)
 {
 	iddb_t d;
 	memset(&d, 0, sizeof d);
 	bool ok = iddb_fill(&d);
+	storage_quick_lock();
+	db_gen++;
+	DB_BARRIER();
 	db = d;
+	DB_BARRIER();
+	db_gen++;
+	storage_quick_unlock();
 	return ok;
 }
 
-uint32_t dmr_iddb_count(void)
+// Re-reads the header after a codeplug write, then waits out a copy in progress (the quick lock: a preempted writer
+// is never spun against); the generation a reader checks again after reading db
+static uint32_t db_begin(void)
 {
 	if (!db.checked || db.serial != codeplug_serial()) {
 		iddb_init();
 	}
-	return db.valid ? db.count : 0;
+	uint32_t g = db_gen;
+	if (g & 1u) {
+		storage_quick_lock();
+		g = db_gen;
+		storage_quick_unlock();
+	}
+	DB_BARRIER();
+	return g;
 }
 
-static uint32_t inits;	// dmr_iddb_init calls: an upload re-reads the database without a codeplug write
+static bool db_same(uint32_t g)
+{
+	DB_BARRIER();
+	return g == db_gen;
+}
+
+uint32_t dmr_iddb_count(void)
+{
+	uint32_t g, n;
+	do {
+		g = db_begin();
+		n = db.valid ? db.count : 0;
+	} while (!db_same(g));
+	return n;
+}
+
+static volatile uint32_t inits;	// dmr_iddb_init calls: an upload re-reads the database without a codeplug write
 
 bool dmr_iddb_init(void)
 {
-	inits++;
-	return iddb_init();
+	bool ok = iddb_init();
+	inits++;	// after the new state is in: a reader that sees the new serial reads the new database
+	return ok;
 }
 
 uint32_t dmr_iddb_serial(void)
@@ -430,7 +467,13 @@ uint32_t dmr_iddb_serial(void)
 
 char dmr_iddb_format(void)
 {
-	return dmr_iddb_count() != 0u ? db.format : '\0';
+	uint32_t g;
+	char f;
+	do {
+		g = db_begin();
+		f = db.valid && db.count != 0u ? db.format : '\0';
+	} while (!db_same(g));
+	return f;
 }
 
 static uint32_t rec_addr(uint32_t i)
@@ -509,9 +552,9 @@ static bool __attribute__((noinline)) rec_lookup(uint32_t id, char *out, size_t 
 	return false;
 }
 
-bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
+static bool db_lookup(uint32_t id, char *out, size_t len)
 {
-	if (len == 0 || id == 0 || dmr_iddb_count() == 0) {
+	if (!db.valid || db.count == 0u) {
 		return false;
 	}
 #if CONFIG_IDDB_COMPACT
@@ -520,6 +563,20 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 	}
 #endif
 	return rec_lookup(id, out, len);
+}
+
+bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
+{
+	uint32_t g;
+	bool found;
+	if (len == 0 || id == 0) {
+		return false;
+	}
+	do {
+		g = db_begin();
+		found = db_lookup(id, out, len);
+	} while (!db_same(g));
+	return found;
 }
 
 #endif
