@@ -4667,6 +4667,23 @@ static void test_dmr_picked_contact(void)
 	run(20);
 	CHECK(d->target_id == 4001 && d->target_contact == NET2 && strcmp(d->target_name, "Net TS2") == 0);
 	net_contacts();
+	// The chosen contact made a private one, or deleted, by a codeplug write: the name of the first that matches
+	for (int gone = 0; gone < 2; gone++) {
+		reload_channel();
+		pick_net(NET2);
+		CHECK(target_is(NET2, "Net TS2", 2));
+		if (gone) {
+			extra[1].id = 0;
+		} else {
+			extra[1].type = CONTACT_PRIVATE;
+		}
+		cp_serial++;
+		poll_for(RADIO_POLL_MS);
+		run(20);
+		CHECK(d->target_id == 4000 && d->target_contact == 0 && strcmp(d->target_name, "Net TS1") == 0);
+		req(RREQ_DMR_TARGET_CLEAR, 0);
+		net_contacts();
+	}
 	chans[4].contact = 1;
 	reload_channel();
 	// A rename shows after the codeplug is read again

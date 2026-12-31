@@ -39,6 +39,8 @@
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
 //   chsq:<n>,<level>    channel n's own squelch level (0 = current), for the next time it is loaded
+//   nocontact:<n>       stored channel n has no contact and no RX group list
+//   talkfail            saving a talk target to the channel fails from here on
 //   chkind:<n>,p25|p25tr|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
 //                       optional name (_ = space)
 //   chcode:<n>,<code>   that channel's code: a P25 one's NAC (hex), an NXDN one's RAN (at 4800 bit/s), a YSF one's
@@ -1239,6 +1241,7 @@ uint32_t codeplug_dmr_id(void) { return 9996543; }
 static struct { uint16_t index; contact_t c; } sim_ct_edits[SIM_CONTACT_EDITS];
 static uint8_t n_ct_edits;
 static bool repeat_contact;
+static bool talk_save_fails;
 
 #if CONFIG_CONTACT_EDIT
 bool ui_svc_write_contact(uint16_t index, const contact_t *c)
@@ -2142,6 +2145,8 @@ bool ui_svc_zone_event(uint8_t kind, uint32_t id, ui_event_t *ev) { (void)kind; 
 
 bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life, uint16_t contact)
 {
+	if (talk_save_fails && life == UI_TALK_PERMANENT)
+		return false;
 	to_selected();
 	if (view.vfo && life != UI_TALK_DEFAULT) {
 		vfo_talk = id;		// the VFO's own target, kept with it: nothing to write
@@ -3233,6 +3238,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	n_edits = 0;
 	n_ct_edits = 0;
 	repeat_contact = false;
+	talk_save_fails = false;
 	sim_late[UI_SET_POS_FIXED_ALT - UI_SET_RAM_COUNT] = POSITION_ALT_NONE;	// no altitude, as a radio starts
 	sim_names_reset();
 	sim_cp_serial = 0;
@@ -3555,6 +3561,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "bfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_st.dual.pane[1].rx_hz);
 	// What the UI works from (ui_view): in dual watch, the selected channel wherever the receiver is
 	else if (strcmp(key, "uipos") == 0) snprintf(got, sizeof got, "%u", ui_view()->zone_pos + 1u);
+	else if (strcmp(key, "uitalk") == 0)	// g91: group call to 91, g0: no contact; p: private call
+		snprintf(got, sizeof got, "%c%u", ui_view()->dmr.target_private ? 'p' : 'g', (unsigned)ui_view()->dmr.target_id);
 	else if (strcmp(key, "uitemp") == 0) snprintf(got, sizeof got, "%u", ui_view()->temporary);
 	else if (strcmp(key, "entry") == 0) snprintf(got, sizeof got, "%s", ui_st.entry ? ui_st.entry_digits : "none");
 	else if (strcmp(key, "sel") == 0) snprintf(got, sizeof got, "%c", ui_st.dual.sel ? 'B' : 'A');
@@ -3874,6 +3882,24 @@ static bool run_token(char *t, char *err, size_t len)
 			n_ct_edits++;
 		changed();
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "talkfail") == 0) {
+		talk_save_fails = true;
+		return true;
+	}
+	if (strcmp(t, "nocontact") == 0 && arg != NULL) {
+		uint16_t n = (uint16_t)atoi(arg);
+		channel_t c;
+		if (!codeplug_channel(n, &c)) {
+			snprintf(err, len, "bad nocontact");
+			return false;
+		}
+		c.contact = c.listen_list = 0;
+		if (sim_write(n, &c) < 0) {
+			snprintf(err, len, "no room for nocontact");
+			return false;
+		}
 		return true;
 	}
 	if (strcmp(t, "chts") == 0 && arg != NULL) {	// the channel's own timeslot

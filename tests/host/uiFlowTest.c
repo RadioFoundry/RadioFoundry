@@ -472,6 +472,8 @@ static const flow_t flows[] = {
 	  "quick 2 back tt ptt", "ts=2 txid=93 txct=3", 5, false },
 	{ "3 Reply in the VFO stays on the current row", "dlvfo:438800000 dlmode:dmr call:9991234,9,g wait:11000 rxts:2",
 	  "tt up", "focus=Select_contact...", 2, false },
+	{ "3 a talk target that can't be saved is used for now", "talkfail twin", "tt down long:ok",
+	  "talk=3100 talkct=2 toast=For_now_only", 3, false },
 	{ "3 twin contacts: Contacts rows send their own", "twin ok 1", "down down ok", "talk=3100 talkct=2", 3, false },
 	{ "3 Find picks the second contact by ID", "twin 3 1 0 0", "down ok", "talk=3100 talkct=2 shows=USA_TS2", 2, false },
 	{ "3 twin contacts: Up/Down reaches the second", "twin ok 7 8 down down ok ok long:back", "up",
@@ -578,6 +580,7 @@ static const flow_t flows[] = {
 	{ "11 dual watch: B in another zone", "", "quick 7 ctx 1 zone+", "dual=1 sel=B bzone=1 screen=home", 5, false },
 	{ "11 dual watch: B on the VFO", "", "quick 7 ctx 1 vfokey", "dual=1 bvfo=1 sel=B", 5, false },
 	{ "11 dual watch: talk on B from #", "quick 7 ctx 3 5 ok", "ctx 1", "dual=1 sel=B uipos=5", 2, false },
+	{ "11 dual watch: a DMR channel without a contact", "nocontact:5 quick 7 ctx 3 5 ok ctx 1", "", "sel=B uitalk=g0", 0, false },
 	{ "11 dual watch: the A/B key", "quick 7 ctx 3 5 ok", "abkey", "dual=1 sel=B", 1, false },
 	{ "11 dual watch: PTT keeps it on", "quick 7 ctx 3 5 ok ctx 1", "pttdown wait:1000 pttup wait:1000", "dual=1 sel=B pos=5", 2, false },
 	// The selected channel's level before the receiver has been there, which a typed level is counted from (#1310): B's
