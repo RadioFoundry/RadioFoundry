@@ -26,6 +26,8 @@ MAXIMAL_VARS := LTO=1
 # out as well, and so do smooth text and the larger text that needs it and trunked telephone calls, off by default too
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT FONT_AA \
 	DMR_TRUNK_GW
+# The two opt-in catalogs are checked together in the menu-locales CI build.
+MAXIMAL_SKIP += FONT_LATIN_EXTENDED LANG_TR LANG_RU LANG_DEFAULT_TR LANG_DEFAULT_RU
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
