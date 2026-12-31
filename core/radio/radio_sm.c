@@ -2728,6 +2728,22 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
 
 // Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream. A pause that comes
 // back to the same channel (an FM APRS beacon, a roam probe) keeps the channel's talk target and hear all latch (#2112)
+// A DMR transmission without PTT held is over (dmr_follow, or the stack stopped under it): receive, and a slot change
+// that waited for it is applied
+static void dmr_tx_ended(radio_sm_t *sm)
+{
+	sm->tx_no_ptt = false;
+	sm->view.state = RS_IDLE;
+	sm->view.tx_deny = TXDENY_NONE;
+	sm->view.tot_warning = false;
+	changed(sm);
+	if (sm->ts_pending != 0) {
+		uint8_t ts = sm->ts_pending;
+		sm->ts_pending = 0;	// taken or refused now, never left for a later transmission
+		dmr_set_timeslot(sm, ts, sm->hotspot);
+	}
+}
+
 static void dmr_end_keep(radio_sm_t *sm, bool keep)
 {
 #if CONFIG_AIR
@@ -2760,8 +2776,18 @@ static void dmr_end_keep(radio_sm_t *sm, bool keep)
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
 	sm->view.dmr.state = RDMR_IDLE;
+	sm->view.dmr.tx_released = false;
 	sm->view.dmr.reply_active = false;
 	sm->view.dmr.alias[0] = '\0';
+	if (sm->view.state == RS_TX && !sm->hotspot) {
+		// The transmission went with the stack: no dmr_follow comes to end it. A held PTT is refused until its
+		// release, as after a time-out
+		if (sm->ptt) {
+			deny(sm, TXDENY_NO_DMR);
+		} else {
+			dmr_tx_ended(sm);
+		}
+	}
 }
 
 static void dmr_end(radio_sm_t *sm)
@@ -3011,15 +3037,7 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	} else if (sm->view.state == RS_TX && !tx) {
 		bool data = sm->view.dmr.state == RDMR_TX_DATA;
-		sm->tx_no_ptt = false;
-		sm->view.state = RS_IDLE;
-		sm->view.tx_deny = TXDENY_NONE;
-		changed(sm);
-		if (sm->ts_pending != 0) {
-			uint8_t ts = sm->ts_pending;
-			sm->ts_pending = 0;	// taken or refused now, never left for a later transmission
-			dmr_set_timeslot(sm, ts, sm->hotspot);
-		}
+		dmr_tx_ended(sm);
 		if (cv->tx_error == DMR_TX_ERR_NO_REPEATER && !data) {	// a data sender hears about its own failure
 			// A short press goes on waking the repeater after the release: its failure still gets the deny tone and
 			// the deny flash
@@ -4946,6 +4964,9 @@ static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
 		ptt_release(sm, false, now_ms);
 	}
 	t3_off(sm);
+	if (sm->dmr_keyed) {
+		dmr_end_keep(sm, true);	// still on the air: ended on the system's channel, never carried over to the next one
+	}
 	// Back to the channel or the VFO the user had
 	channel_t ch;
 	if (sm->view.vfo) {
@@ -11081,16 +11102,17 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
-	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
-#if CONFIG_AIR_RAW
-	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
-#endif
 	if ((flags & RQ_ALERT) == 0) {
 		activity(sm, now_ms);
 	}
 	if ((flags & (RQ_ALERT | RQ_KEEP_ROAM)) == 0) {
 		roam_cancel(sm, now_ms);	// the user does something: back to the site a roaming search started from
 	}
+	// After the cancel: a roaming probe on the air went with it
+	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
+#if CONFIG_AIR_RAW
+	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
+#endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// The selected channel goes into a VFO the other channel isn't on: the one last used, else the other one. Chosen
 	// while the pair is known, used once the stop has the receiver back on the selected channel
