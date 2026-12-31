@@ -261,12 +261,12 @@ uint8_t theme_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 			}
 #endif
 #if CONFIG_P25
-			if (v->ch.mode == RADIO_MODE_P25)
-				sb_nac(b, v->p25.rx_nac);
+			if (v->ch.mode == RADIO_MODE_P25)	// the call's own NAC and RAN, not the channel's (any)
+				sb_nac(b, v->p25.nac);
 #endif
 #if CONFIG_NXDN
 			if (v->ch.mode == RADIO_MODE_NXDN)
-				sb_ran(b, v->nxdn.tx_ran, (v->nxdn.flags & RADIO_NXDN_9600) != 0);
+				sb_ran(b, v->nxdn.ran, (v->nxdn.flags & RADIO_NXDN_9600) != 0);
 #endif
 			if (a.enc)
 				sb_str(b, " ENC");

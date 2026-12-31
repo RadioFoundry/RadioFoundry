@@ -173,6 +173,8 @@ static const flow_t flows[] = {
 	  "screen=home shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },
 	{ "NXDN home: scrambled call without a matching key", "dlmode:nxdn", "nxdnrx:1234,7,e",
 	  "screen=home shows=Encrypted:_not_played shows=ID_1234", 0, false },
+	{ "NXDN home: the call's own RAN, not the channel's", "dlmode:nxdn", "nxdnrx:1234,7,g,5", "screen=home shows=RAN_5", 0,
+	  false },
 	{ "NXDN channel: monitor latch is FM only", "dlmode:nxdn", "quick 5", "monitor=0 toast=FM_only:_this_is_NXDN", 2, false },
 	{ "NXDN channel: monitor held isn't RX", "dlmode:nxdn", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	{ "NXDN channel: bandwidth is FM only", "dlmode:nxdn", "quick 8", "mode=nxdn toast=FM_only:_this_is_NXDN", 2, false },
@@ -289,6 +291,7 @@ static const flow_t flows[] = {
 	{ "P25 home: a unit call", "dlmode:p25", "p25rx:3101234,3105555,u", "shows=Private_to_3105555", 0, false },
 	{ "P25 home: encrypted", "dlmode:p25", "p25rx:3101234,7,e", "shows=Encrypted:_not_played shows=ID_3101234", 0,
 	  false },
+	{ "P25 home: the call's own NAC", "dlmode:p25", "p25rx:3101234,7,g,2A0", "screen=home shows=NAC_2A0", 0, false },
 	{ "P25 home: another talk group", "dlmode:p25", "p25rx:3101234,7,o", "shows=Other_TG:_not_played", 0, false },
 	{ "P25 home: the call ends", "dlmode:p25 p25rx:3101234,7", "p25rxend", "screen=home hides=ID_3101234", 0, false },
 	// Dual watch with A on P25: the pane names the mode, no tone or bandwidth for it

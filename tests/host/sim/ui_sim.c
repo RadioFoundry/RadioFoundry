@@ -4214,10 +4214,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_NXDN
-	if (strcmp(t, "nxdnrx") == 0) {
-		unsigned src = 0, dst = 0;
+	if (strcmp(t, "nxdnrx") == 0) {		// an NXDN call: src,dst[,g|e|p[,ran]] (the RAN heard; else the channel's)
+		unsigned src = 0, dst = 0, ran = view.nxdn.rx_ran ? view.nxdn.rx_ran : view.nxdn.tx_ran;
 		char kind = 'g';
-		if (arg == NULL || sscanf(arg, "%u,%u,%c", &src, &dst, &kind) < 2) {
+		if (arg == NULL || sscanf(arg, "%u,%u,%c,%u", &src, &dst, &kind, &ran) < 2) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -4226,6 +4226,7 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' ? 0 : RADIO_NXDN_PLAYED));
 		view.nxdn.src = (uint16_t)src;
 		view.nxdn.dst = (uint16_t)dst;
+		view.nxdn.ran = (uint8_t)ran;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -4316,10 +4317,11 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_P25
-	if (strcmp(t, "p25rx") == 0) {		// a P25 call: src,dst[,u|e|o] (unit call, encrypted, other talk group)
-		unsigned src = 0, dst = 0;
+	if (strcmp(t, "p25rx") == 0) {		// a P25 call: src,dst[,u|e|o[,nac]] (unit call, encrypted, other talk group;
+						// the NAC heard in hex, else the channel's)
+		unsigned src = 0, dst = 0, nac = view.p25.rx_nac;
 		char kind = 'g';
-		if (arg == NULL || sscanf(arg, "%u,%u,%c", &src, &dst, &kind) < 2) {
+		if (arg == NULL || sscanf(arg, "%u,%u,%c,%x", &src, &dst, &kind, &nac) < 2) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -4328,6 +4330,7 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' || kind == 'o' ? 0 : RADIO_P25_PLAYED));
 		view.p25.src = src;
 		view.p25.dst = dst;
+		view.p25.nac = (uint16_t)nac;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
