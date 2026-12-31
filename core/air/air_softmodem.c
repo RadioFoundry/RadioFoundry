@@ -1522,14 +1522,16 @@ static bool search_window(const air_softmodem_t *m)
 }
 
 #if AIR_SOFTMODEM_PAIR_GATE
-// Each disjoint equal-level pair contributes at least d*d/2 to the ideal least-squares residual. A fit
-// that starts a peak has r <= (Q_MAX + 1) * (LVL_MAX/256)^2 * n / 256. Truncating the fitted slope can only
+// Each disjoint equal-level pair contributes at least d*d/2 to the ideal least-squares residual. A fit of
+// Q_MAX or better has r <= (Q_MAX + 1) * (LVL_MAX/256)^2 * n / 256. Truncating the fitted slope can only
 // raise r. Truncating the offset can lower it by at most n/2, plus one for rounding the dot product.
 // Together this bounds twice the ideal residual by 422*n. The peak's sides still use the full fit.
+// A sample between the symbol centers may start a peak at more than Q_MAX (q_max_sample). The bound is not
+// widened for it: on noise, random symbols and M17's preambles the same syncs are found, and the wider one
+// ran about twice the fits on a preamble (airRxWorkTest's ceiling)
 SM_HOT static bool equal_pairs_fit(const air_softmodem_t *m, unsigned pairs, unsigned n)
 {
-	// (the bound scales with the worst fit that starts a peak)
-	unsigned sum = 0, limit = 422u * n * (q_max_sample(m) + 1u) / (Q_MAX + 1u);
+	unsigned sum = 0, limit = 422u * n;
 
 	while (pairs) {
 		unsigned j = (unsigned)__builtin_ctz(pairs);

@@ -192,16 +192,15 @@ candidate still use the full fit to locate the peak.
 
 Search calls per second, over 600 seconds of fixed-seed Gaussian noise at 300 counts RMS, with an 8 kHz tap and unknown
 scale, in an M17 build (`airSoftmodemTest` checks that no profile fits more than 15 % of the filtered samples of
-noise). The P25 figure with the checks is higher than with a tighter pair limit (1,505): the limit follows the error a
-sample may have between the symbol centers, so the check skips no sample that the fit would take.
+noise).
 
 | Profile | Step gate alone | With sign and pair checks |
 |---|---:|---:|
-| P25 | 2,174 | 1,966 |
+| P25 | 2,174 | 1,505 |
 | NXDN 4800 | 1,227 | 1,227 |
 | NXDN 9600 | 2,518 | 2,518 |
 | YSF | 532 | 532 |
-| M17 | 22,614 | 1,045 |
+| M17 | 22,614 | 948 |
 
 Between syncs the timing and offset hold, and so does the level until the magnitude steps as the table says. Two crystal clocks do not move a fifth of a symbol in a second, so
 a mode whose syncs recur gets every frame on fresh timing. Chunks say `AIR_CHUNK_FREE_RUN` when no sync was seen
