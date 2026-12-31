@@ -514,7 +514,7 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 // which the chip doesn't report. Its receive tap holds each burst received, the CACH and then the burst deframed, a
 // voice-layout burst's 48-bit sync / EMB / RC field first, in two areas (modem-hrc7000.md 5.4). The second area's
 // first bytes are overwritten by the first's soft values, so its field is taken from its own soft values (one byte
-// per bit, bits 5-0, the hard bit = 32 or more). An area unchanged since its last read holds the same burst, or a
+// per bit, soft7). An area unchanged since its last read holds the same burst, or a
 // stale one, and is skipped. The chip acts on a slot set-up in the slot after, so a read sees the slot listened to
 // before our last one: until that is a slot after our first burst (rc_live), what the tap holds came before this
 // transmission (the cease that ended the last one, repeated in the hang time) and only its checksums are taken. One
@@ -533,6 +533,13 @@ ENG_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 		sum = (sum ^ p[i]) * 16777619u;
 	}
 	return sum;
+}
+
+// The second area's soft value while we send: 7-bit signed, negative for a 1 (modem-hrc7000.md 5.4)
+static inline int8_t soft7(uint8_t x)
+{
+	int v = x & 0x7F;
+	return (int8_t)(v >= 64 ? v - 128 : v);
 }
 
 // The checksums of the first area's hard bits, the second's soft values and the first's soft values (tap_sum)
@@ -564,7 +571,7 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 	}
 	// Both areas' bits first, then their symbols: a clean RC in one isn't sent as a weak one the other gave
 	for (int pass = 0; pass < 2 && !found; pass++) {
-		for (int a = 0; a < 2 && !(found && !weak); a++) {
+		for (int a = 0; a < 2 && !(found && (pass == 1 || !weak)); a++) {
 			if (!(pass == 0 ? bits[a] : syms[a])) {
 				continue;
 			}
@@ -577,7 +584,7 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 			} else {
 				memset(field, 0, sizeof field);
 				for (uint8_t i = 0; i < 48u; i++) {
-					if ((p[i] & 0x3Fu) >= 32u) {
+					if (soft7(p[i]) < 0) {
 						field[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
 					}
 				}
@@ -599,7 +606,8 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 			for (uint8_t i = 0; i < sizeof sym; i++) {
 				uint8_t at = (uint8_t)(i + (i < DMR_CEASE_LATE ? TAP_SYM_FIELD : 0u) - DMR_CEASE_LATE);
 				sym[i] = a == 0 && at < 6u ? (int8_t)(sym[i] * DMR_SYMBOL_SOFT)	// under the area's hard bits
-						: (int8_t)-hrc_soft_value(e->dev->buf[(a == 0 ? TAP_SOFT_FIELD_0 : TAP_SOFT_1) + 2u * at]);
+						: a == 0 ? (int8_t)-hrc_soft_value(e->dev->buf[TAP_SOFT_FIELD_0 + 2u * at])
+						: soft7(e->dev->buf[TAP_SOFT_1 + 2u * at]);
 			}
 			found = weak = dmrFecCeaseFromSymbols(sym, (uint8_t)e->cc_filter, &command);
 		}

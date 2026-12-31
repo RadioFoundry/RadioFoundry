@@ -613,12 +613,26 @@ uint16_t dmrFecPrivacyFieldInfo(uint32_t field)
 
 // 16 codewords at least 12 bits apart: the nearest within 3, so noise is seldom taken for a command. A field whose EMB
 // says RC too is taken with more errors, marked weak: up to 6, where a field isn't yet nearer to another command. Its
-// EMB may have 4, unless it decodes as another one (6 apart at least): another call's voice burst, whose LC fragment
-// can be near a command superframe after superframe
+// EMB may have 4, unless it decodes as another one (6 apart at least) or is as near to a rival (rcRival): another
+// call's voice burst, whose LC fragment can be near a command superframe after superframe, or another site's RC
 #define RC_ERRORS		3
 #define RC_EMB_ERRORS		2
 #define RC_WEAK_ERRORS		6
 #define RC_WEAK_EMB_ERRORS	4
+
+// The EMBs an RC field of our color code is told from where it is in doubt: another color code's RC (PI 1, LCSS 00)
+// and our color code's others, the voice bursts the outbound carries (PI 0, or LCSS 01-11). i = 0..DMR_RC_RIVALS - 1
+#define DMR_RC_RIVALS	22u
+static uint16_t rcRival(uint8_t colorCode, uint8_t i)
+{
+	if (i < 15u)
+	{
+		return dmrFecEmbEncode((uint8_t)((colorCode + 1u + i) & 0x0Fu), true, 0);
+	}
+	i = (uint8_t)(i - 15u);
+	i = (uint8_t)(i + (i >= 4u));	// past our own (PI 1, LCSS 00)
+	return dmrFecEmbEncode(colorCode, (i & 4u) != 0, i & 3u);
+}
 
 // The nearest command and its distance, 32 when two are as near
 static int rcNearest(uint32_t field, uint8_t *command)
@@ -678,11 +692,11 @@ int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command,
 	{
 		return -1;
 	}
-	// Nor as near to another EMB of our color code: the voice bursts the outbound carries (PI 0, LCSS 1-3), which can
-	// be 3 bits from both and come back each superframe. Another color code's is as near to nearly every 3 errors
-	for (uint8_t o = 0; embErrors > RC_EMB_ERRORS && o < 8u; o++)
+	// Nor as near to a rival: one 3 bits from both (another site's cease, a voice burst whose LC repeats each
+	// superframe) could pass again and again
+	for (uint8_t i = 0; embErrors > RC_EMB_ERRORS && i < DMR_RC_RIVALS; i++)
 	{
-		if (o != 4u && popcount32((uint32_t)(emb ^ dmrFecEmbEncode(colorCode, (o & 4u) != 0, o & 3u))) <= embErrors)
+		if (popcount32((uint32_t)(emb ^ rcRival(colorCode & 0x0Fu, i))) <= embErrors)
 		{
 			return -1;
 		}
@@ -719,23 +733,27 @@ static int ceaseError(const int8_t *sym, const int8_t *x, int late, int from, in
 	return error;
 }
 
+// The part of ceaseError that the EMB symbols (0-3, 20-23) are in
+static int embError(const int8_t *sym, const int8_t *x, int late)
+{
+	return ceaseError(sym, x, late, 1, 4) + ceaseError(sym, x, late, 19, 23);
+}
+
 // Our color code's cease command or request, from 3 quarter symbols early to DMR_CEASE_LATE symbols late. The timing
 // and the command are the RC symbols' best fit (4-19, the same under any EMB); there the field is ours when its
-// squared error is small and no other EMB, with either command, fits as well (another color code's, or ours in a
-// voice burst, as dmrFecRcFromField rejects). Measured errors were up to 42 * 256 for an RC and 160 * 256 or more for
-// any other field
+// squared error is small and no rival EMB (rcRival), nor ours with the other command, fits as well. The RC part of
+// the error is the same for any EMB, so a rival costs only its EMB symbols. Measured errors were up to 42 * 256 for an
+// RC and 160 * 256 or more for any other field
 bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *command)
 {
-	int best = 0x7FFFFFFF, bestLate = 0;
-	uint8_t field[6];
+	uint8_t cc = colorCode & 0x0Fu, field[2][6];
+	int best = 0x7FFFFFFF, bestLate = 0, rcPart[2];
 	int8_t x[24];
 
 	for (uint8_t k = 0; k < 2; k++)
 	{
-		uint8_t rc = (uint8_t)(DMR_RC_CEASE + k);
-
-		dmrFecRcField(0, rc, field);
-		dmrFecFieldSymbols(field, x);
+		dmrFecRcField(cc, (uint8_t)(DMR_RC_CEASE + k), field[k]);
+		dmrFecFieldSymbols(field[k], x);
 		for (int late = 1; late <= 4 * (DMR_CEASE_LATE + 1); late++)
 		{
 			int error = ceaseError(sym, x, late, 4, 19);
@@ -744,32 +762,40 @@ bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *comma
 			{
 				best = error;
 				bestLate = late;
-				*command = rc;
+				*command = (uint8_t)(DMR_RC_CEASE + k);
 			}
 		}
 	}
-	dmrFecRcField(colorCode & 0x0Fu, *command, field);
-	dmrFecFieldSymbols(field, x);
-	best = ceaseError(sym, x, bestLate, 1, 23);
+	for (uint8_t k = 0; k < 2; k++)
+	{
+		dmrFecFieldSymbols(field[k], x);
+		rcPart[k] = ceaseError(sym, x, bestLate, 4, 19);
+	}
+	uint8_t ours = (uint8_t)(*command - DMR_RC_CEASE);
+
+	dmrFecFieldSymbols(field[ours], x);
+	best = rcPart[ours] + embError(sym, x, bestLate);
 	if (best >= 60 * 256)
 	{
 		return false;
 	}
-	for (uint16_t o = 0; o < 256; o++)	// cease or request, color code, PI, LCSS
+	for (uint8_t k = 0; k < 2; k++)
 	{
-		uint16_t emb = dmrFecEmbEncode((o >> 3) & 0x0Fu, (o & 4u) != 0, o & 3u);
+		for (uint8_t i = 0; i <= DMR_RC_RIVALS; i++)
+		{
+			if (i == DMR_RC_RIVALS && k == ours)
+			{
+				continue;	// ours
+			}
+			uint16_t emb = i < DMR_RC_RIVALS ? rcRival(cc, i) : dmrFecEmbEncode(cc, true, 0);
 
-		if (o == (uint16_t)((*command - DMR_RC_CEASE) << 7 | (colorCode & 0x0Fu) << 3 | 4u))
-		{
-			continue;	// ours
-		}
-		dmrFecRcField(0, (uint8_t)(DMR_RC_CEASE + (o >> 7)), field);
-		field[0] = (uint8_t)(emb >> 8);
-		field[5] = (uint8_t)emb;
-		dmrFecFieldSymbols(field, x);
-		if (ceaseError(sym, x, bestLate, 1, 23) <= best)
-		{
-			return false;	// nearer, or as near: then the symbols looked at can't tell them apart
+			field[k][0] = (uint8_t)(emb >> 8);
+			field[k][5] = (uint8_t)emb;
+			dmrFecFieldSymbols(field[k], x);
+			if (rcPart[k] + embError(sym, x, bestLate) <= best)
+			{
+				return false;	// nearer, or as near: then the symbols looked at can't tell them apart
+			}
 		}
 	}
 	return true;

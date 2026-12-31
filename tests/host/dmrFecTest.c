@@ -371,20 +371,22 @@ static void testRcFieldWeak(void)
 	}
 	CHECK(bad == 0, "RC field with another EMB: %d wrong", bad);
 
-	// Our color code's voice burst EMB with 3 errors that bring it 3 bits from the RC's: as near to both, never taken
+	// Our color code's voice burst EMB, or another color code's RC EMB, with 3 or 4 errors that bring it as near to
+	// the RC's: never taken
 	for (int cc = 0; cc < 16; cc++)
 	{
 		uint16_t ours = dmrFecEmbEncode((uint8_t)cc, true, 0);
 
-		for (int o = 0; o < 8; o++)
+		for (int o = 0; o < 128; o++)
 		{
-			uint16_t emb = dmrFecEmbEncode((uint8_t)cc, (o & 4) != 0, (uint8_t)(o & 3));
+			bool rival = (o >> 3) == cc ? (o & 7) != 4 : (o & 7) == 4;
+			uint16_t emb = dmrFecEmbEncode((uint8_t)(o >> 3), (o & 4) != 0, (uint8_t)(o & 3));
 
-			for (uint32_t e = 0; e < 0x10000u && o != 4; e++)
+			for (uint32_t e = 0; e < 0x10000u && rival; e++)
 			{
 				uint16_t x = (uint16_t)(emb ^ e);
 
-				if (popcount(e) != 3 || popcount(x ^ ours) != 3)
+				if (popcount(e) > 4 || popcount(x ^ ours) != popcount(e))
 				{
 					continue;
 				}
@@ -395,7 +397,7 @@ static void testRcFieldWeak(void)
 			}
 		}
 	}
-	CHECK(bad == 0, "RC field as near to a voice EMB: %d taken", bad);
+	CHECK(bad == 0, "RC field as near to a rival EMB: %d taken", bad);
 
 	// Random fields: a cease command or request in about 1 of 65,000
 	for (int i = 0; i < 1000000; i++)

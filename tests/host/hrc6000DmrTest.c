@@ -2221,12 +2221,19 @@ static void test_tx_listen_rc(void)
 		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
 		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
 	}
-	hrc6000_dmr_tx_end(&eng);
 	nev = 0;
+	bool ending = false;
 
 	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
+		if (!ending && listened >= 9) {
+			hrc6000_dmr_tx_end(&eng);
+			ending = true;
+		} else if (!ending && hrc6000_dmr_tx_queue_space(&eng) > 0) {
+			dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+			CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+		}
 		if (r41 == 0x50) {	// a listen slot: what the BS sends in it lands in a raw area
 			listened++;
 			memset(burst, 0x5A, sizeof burst);
@@ -2249,13 +2256,23 @@ static void test_tx_listen_rc(void)
 			if (listened == 6) {	// the embedded LC reads' checksums, changed meanwhile: not the RC reads'
 				eng.tap_sum[0] = eng.tap_sum[1] = 0x1234u;
 			}
+			if (listened == 7 || listened == 8) {	// both areas new, each a cease: one RC, a whole one first
+				dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+				burst[4] ^= 0x1F;	// 5 bit errors: weak
+				memcpy(&rd[2][0x30], burst, sizeof burst);
+				if (listened == 8) {
+					dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+				}
+				burst[11] = 0x80;
+				memcpy(&rd[2][0x60], burst, sizeof burst);
+			}
 		}
 		drain();
 		t += 30000;
 	}
 	drain();
-	CHECK(listened >= 5);
-	CHECK(count_ev(DMR_EV_RC) == 3 && eng.st.rc_tap == 2 && eng.st.rc_reports == 1);
+	CHECK(listened >= 9);
+	CHECK(count_ev(DMR_EV_RC) == 5 && eng.st.rc_tap == 4 && eng.st.rc_reports == 1);
 	int weak = 0;
 	for (int i = 0; i < nev; i++) {
 		if (evs[i].kind == DMR_EV_RC) {
@@ -2263,7 +2280,7 @@ static void test_tx_listen_rc(void)
 			CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE) && (evs[i].flags & ~DMR_RC_WEAK) == 0);
 		}
 	}
-	CHECK(weak == 1);
+	CHECK(weak == 2);
 }
 
 // The tap's areas as they were when the transmission began aren't decoded: not after a color code filter set during it

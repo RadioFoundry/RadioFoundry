@@ -1899,7 +1899,7 @@ static void soft_field(uint8_t *soft, const uint8_t field[6], uint8_t mark)
 {
 	for (int i = 0; i < 96; i++) {
 		bool bit = i < 48 ? (field[i / 8] >> (7 - i % 8)) & 1 : (mark >> (i % 8)) & 1;
-		soft[i] = bit ? (uint8_t)(0x20 + (i % 31)) : (uint8_t)(i % 31);	// 6-bit soft values, 32 and up = 1
+		soft[i] = bit ? (uint8_t)(0x7F - (i % 31)) : (uint8_t)(i % 31);	// 7-bit signed soft values, negative = 1
 	}
 }
 
@@ -1953,7 +1953,7 @@ static void test_tx_listen_rc(void)
 	soft_field(&buf[C7_RX_RAM + 0x1C8], field, 9);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 	hrc7000_dmr_tx_listen(&eng);
-	for (int k = 0; k < 52 && listened < 13; k++) {
+	for (int k = 0; k < 60 && listened < 15; k++) {
 		if (hrc7000_dmr_tx_queue_space(&eng) > 0) {
 			dmr_tx_burst_t v = voice((uint8_t)(k % 6), 0x11);
 			CHECK(hrc7000_dmr_tx_queue(&eng, &v));
@@ -2021,6 +2021,25 @@ static void test_tx_listen_rc(void)
 			hard[6] = 12;
 			soft_field(soft, field, 12);
 			break;
+		case 13:	// a cease only the first area's symbols fit, and something else new in the second: weak
+			late_field(hard, field, 5);
+			hard[6] = 13;
+			soft_field(soft, sync, 13);
+			break;
+		case 14: {	// a late cease in the second area with strong symbols, over 32: 7-bit values while we send
+			late_field(NULL, field, 9);
+			int bumped = 0;
+			for (int i = 8; i < 24 && bumped < 2; i++) {
+				int v = soft[2 * i] & 0x7F;
+				v = v >= 64 ? v - 128 : v;
+				if (v >= 17 || v <= -17) {
+					soft[2 * i] = (uint8_t)((v > 0 ? 33 : -33) & 0x7F);
+					bumped++;
+				}
+			}
+			CHECK(bumped == 2);
+			break;
+		}
 		}
 		dmr_event_t evs[32];
 		static dmr_burst_t bs[32];
@@ -2028,7 +2047,7 @@ static void test_tx_listen_rc(void)
 		for (int i = 0; i < n; i++) {
 			if (evs[i].kind == DMR_EV_RC) {
 				CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE));
-				CHECK(evs[i].flags == (rcs == 0 || (rcs >= 3 && rcs <= 5) ? DMR_RC_WEAK : 0));	// errors, then symbols
+				CHECK(evs[i].flags == (rcs == 0 || (rcs >= 3 && rcs <= 5) || rcs >= 8 ? DMR_RC_WEAK : 0));
 				rcs++;
 			}
 		}
@@ -2040,8 +2059,8 @@ static void test_tx_listen_rc(void)
 	for (int i = 0; i < n; i++) {
 		rcs += evs[i].kind == DMR_EV_RC;
 	}
-	CHECK(listened >= 12);
-	CHECK(rcs == 8 && eng.st.rc_tap == 8);
+	CHECK(listened >= 14);
+	CHECK(rcs == 10 && eng.st.rc_tap == 10);
 	hrc7000_dmr_tx_abort(&eng);
 	tick(true);
 	count_kind(0xFF, NULL);

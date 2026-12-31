@@ -903,6 +903,8 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 {
 	bool reported = e->st.rc_reports != e->tap_reports;
 	e->tap_reports = e->st.rc_reports;
+	bool found = false, weak = false;
+	uint8_t command = 0;
 	for (int a = 0; a < 2; a++) {
 		uint8_t raw[TAP_READ_LEN];
 		uint32_t sum;
@@ -914,21 +916,27 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 			continue;
 		}
 		e->st.rc_tap_changed++;
-		uint8_t command;
-		bool weak;
-		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command, &weak) < 0 || reported) {
-			continue;
+		uint8_t c;
+		bool w;
+		// One RC a read, a whole one first: two weak ones from one slot would confirm each other
+		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &c, &w) >= 0 && (!found || (weak && !w))) {
+			found = true;
+			command = c;
+			weak = w;
 		}
-		e->st.rc_tap++;
-		hrc6000_dmr_evslot_t *ev = ev_begin(e);
-		if (ev != NULL) {
-			ev->ev.kind = DMR_EV_RC;
-			ev->ev.ts = -1;
-			ev->ev.flags = weak ? DMR_RC_WEAK : 0u;
-			ev->ev.arg = dmrFecRcInfo(command);
-			ev->ev.burst = NULL;
-			ev_commit(e);
-		}
+	}
+	if (!found || reported) {
+		return;
+	}
+	e->st.rc_tap++;
+	hrc6000_dmr_evslot_t *ev = ev_begin(e);
+	if (ev != NULL) {
+		ev->ev.kind = DMR_EV_RC;
+		ev->ev.ts = -1;
+		ev->ev.flags = weak ? DMR_RC_WEAK : 0u;
+		ev->ev.arg = dmrFecRcInfo(command);
+		ev->ev.burst = NULL;
+		ev_commit(e);
 	}
 }
 
