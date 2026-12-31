@@ -112,6 +112,7 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 
 static codeplug_source_t source = CODEPLUG_NONE;
 static uint32_t serial;
+static uint8_t loads;	// codeplug_load_serial()
 // Open-firmware evidence (codeplug-stock-tyt.md 2, step 1), which codeplug_foreign() decides from (no flag of its own:
 // RAM is tight on some radios)
 static uint16_t ev_good, ev_bad;
@@ -582,6 +583,7 @@ codeplug_source_t codeplug_reload(void)
 	storage_lock();
 	codeplug_source_t s = index_all();
 	serial++;
+	loads++;
 	storage_unlock();
 	return s;
 }
@@ -634,6 +636,11 @@ void codeplug_evidence(uint16_t *good, uint16_t *bad)
 uint32_t codeplug_serial(void)
 {
 	return serial;
+}
+
+uint8_t codeplug_load_serial(void)
+{
+	return loads;
 }
 
 uint16_t codeplug_channel_count(void)

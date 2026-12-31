@@ -63,7 +63,7 @@
 #endif
 #define HOUSEKEEPING_MS		PWRSW_POLL_MS
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
-#define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
+#define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4), then the Tier III one
 
 // knob: the user switched off (or the battery is flat), so the supply is going away whatever happens; otherwise this
 // is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so.

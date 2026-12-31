@@ -300,7 +300,7 @@ every burst; the radio core only sends it in the slot it is told.
 | `t3_ms_request` | PTT while camped: a voice call to a talkgroup or an individual. False (`ax.result` says why) when not allowed now |
 | `t3_ms_cancel` | PTT released before a grant or private-call alerting |
 | `t3_ms_end_call` | the user ends the call being followed |
-| `t3_ms_deregister` | the debug link's DEREG. Leaving a system or switching off sends nothing (section 12.4) |
+| `t3_ms_deregister` | switching off or leaving the system (section 12.4), and the debug link's DEREG. `t3_ms_may_deregister` says whether one may go |
 | `t3_ms_can_talk` | may the user talk on the payload channel now |
 
 `ax.result` holds the outcome: pending, granted, done, refused (`ax.reason` has the reason code), no answer, timeout,
@@ -371,14 +371,16 @@ list when none was sent, or for a list since changed, gets nothing.
 C_NACKD MS_Not_Registered to a request other than registration or de-registration (6.4.4.1.12) means the TSCC has no
 record of the radio: it registers again before asking for anything else.
 
-De-registration (6.4.6) is the same request with Reg_Dereg 0. Sending it discards the retained SYS_AREA and marks
-registration as needed. Only C_ACKD Reg_Accepted from REGI completes the debug link's DEREG and suppresses
-registration until restart. Other acknowledgements, including a late reply to a canceled status, leave it pending.
-The attempt ends after unanswered retries or at T_Dereg (2 s from the start), whichever comes first.
-If it was sent but not acknowledged, the engine tries to register again because the debug command stays on the
-system. If it was never sent, the old record stays. In the standard, either Reg_Accepted or expiry of T_Dereg
-allows the radio to finish switching off or changing networks. RadioFoundry does not send a Tier III
-de-registration on those paths (section 12.4).
+De-registration (6.4.6) is the same request with Reg_Dereg 0, IP_Inform 0 and PowerSave_RQ 000. It goes only to a
+system whose registration this engine sent and the TSCC accepted (`t3_ms_may_deregister`: registered, not listen only,
+camped or following a call). From a call the radio goes back to the TSCC first, after the call's P_MAINT when one is
+owed. Sending it discards the retained SYS_AREA and marks registration as needed. Only C_ACKD Reg_Accepted from REGI
+completes it and suppresses registration until restart. Other acknowledgements, including a late reply to a canceled
+status, leave it pending. The attempt ends after unanswered retries or at T_Dereg (2 s from the start), whichever comes
+first (`t3_ms_deregistering` until then). If it was sent but not acknowledged, an engine that stays on the system
+registers again, as after the debug link's DEREG; switching off and leaving the system stop the engine first. If it
+was never sent, the old record stays. Either Reg_Accepted or the expiry of T_Dereg lets the radio finish switching off
+or leaving (section 12.4).
 
 ### 7.3 Calls (6.6.1, 6.6.2.2)
 
@@ -732,7 +734,8 @@ reads it.
 
 Stunned, the radio:
 
-- keeps hunting, registration, de-registration, radio checks and stun/revive;
+- keeps hunting, registration, de-registration (the debug link's DEREG; switching off and leaving send none, section
+  12.4), radio checks and stun/revive;
 - asks for no call, status, short data or packet data (refused as not allowed; PTT is denied), and accepting the stun
   ends any such pending access as not allowed while still acknowledging the stun, and stops a call that rings;
 - follows no grant, keeps no status or short data heard, and answers no other AHOY.
@@ -968,7 +971,8 @@ alive on its voice, and never camps on another system or on a control channel th
 
 `t3CodeplugTest` reads systems and trunked channels from a simulated codeplug (section 12) and writes them over the
 debug link (`DL_CMD_CPKV`). `t3ViewTest` checks that each Tier III debug link view section fits one reply with every
-field at its widest. `radioCoreTest` runs the radio core with the engine: start, follow, PTT, fallback, the kill.
+field at its widest. `radioCoreTest` runs the radio core with the engine: start, follow, PTT, fallback, the kill, and the de-registration
+on leaving and switching off, with every case that sends none.
 
 ## 10. Not done yet
 
@@ -1087,8 +1091,32 @@ channel. The radio follows the system on it as on a listen-only system (12.1) an
 | a receive-only trunked channel | runs the system listen only: no registration, nothing sent, PTT refused |
 | an unavailable trunked channel (its tag names no system, or one that is absent, not a Tier III system, not usable or past the systems the radio runs) | leaves any system and works the record receive only, so PTT is refused; the screen says "System not set up" |
 
-Leaving sends nothing: a site drops a radio that has gone quiet. Zone scan passes trunked channels by:
-a frequency is not what the radio follows there. The talkgroups' re-registration waits until the user has rested on a
+**Leaving.** A conventional channel, the VFO or a channel of another system leaves the system. When the radio is
+registered there, the de-registration (section 7.2) goes out on the TSCC first, and the change waits for its answer or
+T_Dereg, the receiver still on the TSCC. The zone and position the user chose are taken (and saved) at once, so more
+changes during the wait (the knob's next steps, the menus' zone and then position) move the waiting change from there,
+and the wait goes on; a change back to a channel of the system before the de-registration went out ends the wait with
+nothing sent. PTT ends it at once, on the channel chosen. A channel change that isn't the user's (a scan, a detour,
+dual watch, a reload) drops the waiting change and leaves the system. A hotspot that takes the radio meanwhile holds
+the change until it gives the radio back. Switching off de-registers the same way, after the ARS deregistration,
+within the power-off's 3 s; a change that waited is kept, and made if the switch-off is canceled. Nothing is sent,
+and the change is made at once, when:
+
+- no registration was accepted: listen only (a receive-only channel, a system without the transmit side), a site that
+  registers nobody (Reg 0), a registration refused, denied, unanswered or not sent yet;
+- the radio may not transmit now: the TX inhibit, the test TX limit at the TSCC's frequency, a critical battery, the
+  hotspot, a stun or a kill;
+- the radio is hunting.
+
+Another channel of the system or a talkgroup picked sends none: the registration stays, renewed with the new
+talkgroups when the system takes them, and the channel's own Accept invalid CRC applies at once. A channel of the
+system worked another way (receive only where the radio transmitted, or a new DMR ID for a system that uses the
+radio's) is left as another system's: the de-registration goes first. A codeplug write outside the keys (a contact or
+channel saved) keeps the system: its records are all keys (`codeplug_kv_area_serial` doesn't move), so nothing is
+registered again. A key written (any key: a Bluetooth peer, the APRS destination) or a codeplug loaded restarts the
+engine, which registers again without de-registering first.
+
+Zone scan passes trunked channels by: a frequency is not what the radio follows there. The talkgroups' re-registration waits until the user has rested on a
 channel for `T3_REG_TG_DELAY_MS` (1 s), so turning the knob through channels registers once.
 
 **A talkgroup picked for now** (RREQ_DMR_TARGET from Find or Quick > Talk to, `sm->manual`) on a trunked channel goes

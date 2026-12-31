@@ -229,6 +229,11 @@ uint8_t codeplug_kv_serial(void)
 	return (uint8_t)(kv_serial + codeplug_serial());	// both only go up: the sum moves when either does
 }
 
+uint8_t codeplug_kv_area_serial(void)
+{
+	return (uint8_t)(kv_serial + codeplug_load_serial());
+}
+
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	codeplug_kv_cursor_t c;

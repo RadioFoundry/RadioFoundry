@@ -3160,6 +3160,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (ms->protect_other_ms != 0 && since(now, ms->protect_other_ms, T3_PROTECT_ONE_MS)) {
 			ms->protect_other_ms = 0;
 		}
+		if (ms->ax.state != T3_AX_IDLE && dereg_expired(ms, now)) {
+			finish(ms, now, T3_RES_TIMEOUT);	// still not back on the TSCC when T_Dereg ran out
+		}
 		if (since(now, ms->last_act_ms, T3_INACTIVE_MS)) {
 			return_to_tscc(ms, now);	// nothing on the slot: the channel is gone, nobody to tell
 		} else if (leave_due(ms, now, 0)) {
@@ -3559,16 +3562,30 @@ bool t3_ms_register_now(t3_ms_t *ms, uint32_t now)
 	return true;
 }
 
+bool t3_ms_may_deregister(const t3_ms_t *ms)
+{
+	return may_send(ms) && ms->confirmed && !ms->deregistered && ms->reg == T3_REG_OK &&
+	       (ms->state == T3_CAMPED || ms->state == T3_FOLLOW);
+}
+
 bool t3_ms_deregister(t3_ms_t *ms, uint32_t now)
 {
-	if (!may_send(ms) || ms->state != T3_CAMPED || ms->reg != T3_REG_OK) {
+	if (!t3_ms_may_deregister(ms)) {
 		return false;
 	}
 	if (ms->ax.state != T3_AX_IDLE) {
 		finish(ms, now, T3_RES_CANCELED);
 	}
+	if (ms->state == T3_FOLLOW && !(ms->tx.count != 0 && ms->tx.then_return)) {
+		t3_ms_end_call(ms, now);	// its disconnect first when one is owed; the request waits for the TSCC
+	}
 	start_access(ms, now, T3_SVC_DEREGISTER, 0, false);
 	return true;
+}
+
+bool t3_ms_deregistering(const t3_ms_t *ms)
+{
+	return ms->ax.state != T3_AX_IDLE && ms->ax.svc == T3_SVC_DEREGISTER;
 }
 
 bool t3_ms_other_fid(const t3_ms_t *ms, uint32_t now, uint8_t *fid)
