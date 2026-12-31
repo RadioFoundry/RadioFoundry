@@ -1347,6 +1347,14 @@ static void sb_target_alts(sbuf_t *b, uint32_t id, bool private_call, const char
 		sb_str(b, TEXT_ALT_CLOSE);
 }
 
+const char *ui_caller_text(uint32_t id, const char *short_name, char *out, size_t len)
+{
+	size_t n = strlen(short_name);
+	if (n == 0 || !ui_svc_caller_text(id, out, len) || strncmp(out, short_name, n) != 0)
+		return short_name;	// a contact's name, or another caller's text
+	return out;
+}
+
 // The caller as the big line: the contact name, else the ID
 void ui_sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
 {
@@ -1822,10 +1830,15 @@ uint8_t ui_home_field(uint8_t id, sbuf_t *b, const theme_ctx_t *c)
 		sb_str(b, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
 		break;
 #if CONFIG_DMR
-	// DMR idle: the last call heard, the caller then where and when: "Joe Smith" / "TG 91 11s ago"; one line:
-	// "Joe Smith  TG 91 11s"
+	// DMR idle: the last call heard, the caller's whole text then where and when: "Joe Smith" / "TG 91 11s ago"; one
+	// line: "Joe Smith  TG 91 11s"
 	case THEME_F_LH_CALLER:
-		ui_sb_caller(b, &v->dmr.last);
+		if (v->dmr.last.src_name[0] != '\0') {
+			char whole[RADIO_CALLER_TEXT_MAX + 1];
+			sb_str(b, ui_caller_text(v->dmr.last.src, v->dmr.last.src_name, whole, sizeof whole));
+		} else {
+			ui_sb_caller(b, &v->dmr.last);
+		}
 		break;
 	case THEME_F_LH_WHO: {	// one line: a long name gives way to the callsign it starts with
 		ui_sb_caller(b, &v->dmr.last);

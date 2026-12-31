@@ -4225,6 +4225,11 @@ static void test_dmr_voice_features(void)
 	}
 	CHECK(d->state == RDMR_RX && d->call.to_us && !d->call.group && d->call.emergency);
 	CHECK(strcmp(d->call.src_name, "QD9XYZ Robert Lo") == 0);
+	// The screens' whole text: kept by the radio core though the name came from the cache (the target's lookup above),
+	// and given for this caller only
+	char whole[64];
+	CHECK(radio_caller_text(9995555, whole, sizeof whole) && strcmp(whole, "QD9XYZ Robert Longname Springfield") == 0);
+	CHECK(!radio_caller_text(9996543, whole, sizeof whole));
 	burst_lc(lc, 2, true);
 	run(100);
 	CHECK(d->reply_active && d->target_private && d->target_id == 9995555);	// the reply window
@@ -5338,6 +5343,13 @@ uint32_t hal_millis(void)
 }
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+bool radio_caller_text(uint32_t id, char *out, size_t len)
+{
+	if (id == 0 || sm.caller.id != id)
+		return false;
+	snprintf(out, len, "%s", sm.caller.text);
+	return true;
+}
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }

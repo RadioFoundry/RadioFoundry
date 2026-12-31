@@ -120,11 +120,12 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   can't transmit, or an analog channel's mode and power), each as large as the display has room for and spaced
   evenly down it. The name keeps one line; the line under it takes two lines a size down rather than one line
   smaller.
-- A call heard and Home's last heard show the caller's name: the codeplug contact's name, else the DMR ID database's
-  text as the radio core gives it (a contact name's 16 characters). The text's form is the user's (the editor's
-  template), so the screen assumes only one thing: a first word of 3-8 capitals and digits, with at least one of each,
-  is a callsign. While a call is heard that callsign stands alone on the name line where the whole name doesn't fit,
-  and the rest wraps in the activity area. Home's last heard wraps the name over up to two lines above where and when;
+- A call heard and Home's last heard show the caller's whole text: the codeplug contact's name, else the DMR ID
+  database's text (up to 48 characters: the view carries a contact name's 16, and the radio core keeps the last
+  caller's whole text beside it, `radio_caller_text`). The text's form is the
+  user's (the editor's template), so the screen assumes only one thing: a first word of 3-8 capitals and digits, with
+  at least one of each, is a callsign. While a call is heard that callsign stands alone on the name line where the
+  whole text doesn't fit, and the rest (name, town) wraps in the activity area. Home's last heard wraps the whole text over up to two lines above where and when;
   with one line, a text wider than half the line gives way to its callsign. The theme gives last heard the first of its forms
   (two lines a size larger, two lines, one line each, one shared line) that fits the display with a long name.
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when

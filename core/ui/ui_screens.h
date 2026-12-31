@@ -332,6 +332,11 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits);
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring);	// ring: the ringing call's number too
 #if CONFIG_DMR
+// A caller's name as long as the radio keeps it: the DMR ID database's whole text (ui_svc_caller_text) where the view's
+// short_name was cut from it, else short_name. out holds the text returned (RADIO_CALLER_TEXT_MAX + 1)
+const char *ui_caller_text(uint32_t id, const char *short_name, char *out, size_t len);
+#endif
+#if CONFIG_DMR
 // The DMR call's texts, shared by the call screens (core/ui/theme) and Home's last heard
 void ui_sb_caller(sbuf_t *b, const radio_dmr_call_t *c);	// the contact name, else the ID
 void ui_sb_call_dst(sbuf_t *b, const radio_dmr_call_t *c);	// "TG 123 Main Ops", "Private to you"

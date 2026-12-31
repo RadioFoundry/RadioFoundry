@@ -1412,6 +1412,15 @@ static const char *contact_name(uint32_t id, bool group)
 // ---------------- the radio core ----------------
 
 static radio_view_t view;
+static radio_caller_t sim_caller;	// the last caller's whole text, as the radio core keeps it (radio_caller_text)
+
+bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
+{
+	if (id == 0 || sim_caller.id != id || len == 0)
+		return false;
+	snprintf(out, len, "%s", sim_caller.text);
+	return true;
+}
 static uint32_t serial;
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t satellite_view;
@@ -1973,10 +1982,15 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 	view.dmr.call.group = group;
 	view.dmr.call.to_us = !group;
 	strcpy(view.dmr.call.src_name, contact_name(src, false));
-	if (view.dmr.call.src_name[0] == 0) {	// as the radio core: the database's text cut to a contact name's length
-		char text[64];
-		if (dmr_iddb_lookup(src, text, sizeof text))
+	if (view.dmr.call.src_name[0] != 0 && sim_caller.id == src)
+		sim_caller.id = 0;	// a contact's name: no database text
+	if (view.dmr.call.src_name[0] == 0) {	// as the radio core: the database's text cut to a contact name's length,
+		char text[64];				// and kept whole for radio_caller_text
+		if (dmr_iddb_lookup(src, text, sizeof text)) {
 			snprintf(view.dmr.call.src_name, sizeof view.dmr.call.src_name, "%s", text);
+			sim_caller.id = src;
+			snprintf(sim_caller.text, sizeof sim_caller.text, "%s", text);
+		}
 	}
 	if (group)
 		strcpy(view.dmr.call.dst_name, contact_name(dst, true));

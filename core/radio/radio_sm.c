@@ -2016,6 +2016,21 @@ static void add_name(radio_sm_t *sm, const contact_t *c)
 
 // A name for an ID: the channel's contacts (talk target, listen list), then the lookup cache, then every codeplug
 // contact and, for a private ID, the DMR ID database (both read from flash once per ID, the answer cached, "" too)
+_Static_assert(RADIO_CALLER_TEXT_MAX == DMR_IDDB_TEXT_MAX, "the caller's text is the database's longest");
+
+// A caller named from the cache: the screens' whole text (radio_caller_t) is the database's again where the name was
+// cut from it, and none where the name is a contact's
+static void keep_caller(radio_sm_t *sm, uint32_t id, bool iddb)
+{
+	char text[DMR_IDDB_TEXT_MAX + 1];
+	if (!iddb) {
+		sm->caller.id = sm->caller.id == id ? 0 : sm->caller.id;
+	} else if (sm->caller.id != id && dmr_iddb_lookup(id, text, sizeof(text))) {
+		sm->caller.id = id;
+		memcpy(sm->caller.text, text, sizeof sm->caller.text);	// the same size (above)
+	}
+}
+
 // heard: a call's party (Last heard, the call on air), not the talk target
 static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char *out)
 {
@@ -2043,12 +2058,18 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	for (uint8_t i = 0; i < sm->name_count; i++) {
 		if (sm->names[i].id == id && sm->names[i].group == group) {
 			memcpy(out, sm->names[i].name, CODEPLUG_NAME_LEN + 1);
+			if (heard && !group) {
+				keep_caller(sm, id, false);	// a contact's name
+			}
 			return;
 		}
 	}
 	for (uint8_t i = 0; i < RADIO_LOOKUPS; i++) {
 		if (sm->lookups[i].id == id && sm->lookups[i].group == group) {
 			memcpy(out, sm->lookups[i].name, CODEPLUG_NAME_LEN + 1);
+			if (heard && !group) {
+				keep_caller(sm, id, sm->lookups[i].iddb);
+			}
 			return;
 		}
 	}
@@ -2057,14 +2078,23 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	n->id = id;
 	n->group = group;
 	n->name[0] = '\0';
+	n->iddb = false;
 	contact_t c;
 	if (codeplug_contact_find(id, group, &c)) {
 		memcpy(n->name, c.name, sizeof(n->name));
+		if (heard && !group) {
+			keep_caller(sm, id, false);
+		}
 	} else if (!group) {
 		char text[DMR_IDDB_TEXT_MAX + 1];
 		if (dmr_iddb_lookup(id, text, sizeof(text))) {
 			memcpy(n->name, text, CODEPLUG_NAME_LEN);
 			n->name[CODEPLUG_NAME_LEN] = '\0';
+			n->iddb = true;
+			if (heard) {
+				sm->caller.id = id;
+				memcpy(sm->caller.text, text, sizeof sm->caller.text);	// the same size (above)
+			}
 		}
 	}
 	memcpy(out, n->name, CODEPLUG_NAME_LEN + 1);

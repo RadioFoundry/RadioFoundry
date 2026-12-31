@@ -48,9 +48,8 @@ key. The most common hints:
 
 Home keeps its layout while a call is heard; the lines show the call. During a DMR call:
 
-- the channel line shows the caller: the name from your contacts, or else the first 16 characters of the DMR ID
-  database's text in the codeplug. A name too long for the line shows its callsign there, and the rest in the
-  activity region;
+- the channel line shows the caller: the name from your contacts, or else the DMR ID database's text in the
+  codeplug. A text too long for the line shows its callsign there, and the rest (name, town) in the activity region;
 - the talk target line shows where the call goes: the talkgroup, or "Private to you";
 - the activity region shows the talker alias as it arrives, unless **Settings > Talk & listen > Show talker alias**
   is off, and the DMR ID and timeslot where there is room;

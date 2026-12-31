@@ -174,7 +174,7 @@ items = [
 			] },
 			{ stack = [{ text = "t3_heard", role = "small", color = "warn" }], center = true },
 		], fit = true, when = "t3_other" },
-		# DMR idle: the last call heard, the caller's name on up to two lines with where and when under it
+		# DMR idle: the last call heard, the caller's whole text on up to two lines with where and when under it
 		{ stack = [{ text = "lh_empty", role = "detail", color = "dim", shrink = 1 }], when = "lh_none", center = true },
 		{ one_of = [
 			{ stack = [

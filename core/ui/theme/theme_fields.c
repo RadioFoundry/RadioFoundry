@@ -98,7 +98,7 @@ size_t ui_callsign_len(const char *t)
 	return digit && letter && n >= 3 && n <= 8 ? n : 0;
 }
 
-_Static_assert(THEME_TEXT_MAX >= 2 * CODEPLUG_NAME_LEN + 5, "a caller's text and its forms fit a field's text");
+_Static_assert(THEME_TEXT_MAX >= 2 * RADIO_CALLER_TEXT_MAX + 5, "a caller's text and its forms fit a field's text");
 
 // The caller: a callsign their text starts with, then the rest under it; a text without one whole on the name line,
 // else all of it under it (an empty first part leaves the name line to the channel). A caller without a name: the ID
@@ -108,7 +108,8 @@ static void sb_caller_parts(sbuf_t *b, const radio_dmr_call_t *call)
 		ui_sb_caller(b, call);
 		return;
 	}
-	const char *t = call->src_name;
+	char whole[RADIO_CALLER_TEXT_MAX + 1];
+	const char *t = ui_caller_text(call->src, call->src_name, whole, sizeof whole);
 	size_t n = ui_callsign_len(t);
 	if (n == 0) {
 		sb_str(b, TEXT_ALT_OPEN);
