@@ -5493,6 +5493,9 @@ def main(argv=None, raise_errors=False):
                     "program flash at 0xC000: only changed 4 KB sectors are written, then verified; the bootloader is never touched. "
                     "Use with --rfoundry-enter (radio running RadioFoundry) or the boot-ROM load; finish with --boot reset. On a radio with "
                     "RadioFoundry's BL2 give the _install.bin, which starts with it")
+    ap.add_argument("--replace-stage", action="store_true", help="--write-app: write the image as it is over RadioFoundry's "
+                    "BL2, for the manufacturer's firmware put back through the stub. The radio then starts what the image holds "
+                    "at the application base")
     ap.add_argument("--attach", action="store_true", help="the radio is ON with the stub from an earlier run: skip the boot. "
                     "Where RadioFoundry or the BL2's loader answers instead, the stub is sent first (as --rfoundry-enter). "
                     "For a second SoC (--board gd88b): the main SoC's stub")
@@ -5692,14 +5695,15 @@ def main(argv=None, raise_errors=False):
             prof = radio.profile or {}
             bid = a.board or next((k for k, b in C7_BOARDS.items() if b is radio.profile), "<board>")
             try:
-                image = prepare_app(image, a.model, radio, prof.get("bl2"), sibling_install(a.write_app),
+                image = prepare_app(image, a.model, radio, None if a.replace_stage else prof.get("bl2"),
+                                    sibling_install(a.write_app),
                                     name=prof.get("name", "radio"), board_id=bid)
             except Refusal:
                 leave_untouched(radio, a.board)  # nothing written: back into the firmware as it was
                 raise
             t0 = time.monotonic()
             try:
-                nw, nk = install_app(radio, image, False, lambda i, n: print(
+                nw, nk = install_app(radio, image, a.replace_stage, lambda i, n: print(
                     "\rwriting: %d of %d sectors written" % (i, n), end="", flush=True))
             except LinkError:
                 leave_untouched(radio, a.board)

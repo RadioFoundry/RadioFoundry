@@ -174,6 +174,10 @@ application base and written after the BL2 starts and crashes, and the applicati
 its update loader (white screen, red LED) until an IAP install. The board profile says which radios have a BL2; on one
 without a profile, the word at 0xC000 does. `f4stub.py` does the same for the Arm radios with a BL2.
 
+`--replace-stage` writes the image as given over the BL2. It is for putting the manufacturer's firmware back through the stub:
+the radio then starts what the image holds at the application base, and RadioFoundry goes back in through the radio's
+factory update mode.
+
 ### Older stubs
 
 The position-dependent stubs (linked for the ROM load at 0x10000, for RadioFoundry at 0x17000, and the DB25-D's 0x30000 and
