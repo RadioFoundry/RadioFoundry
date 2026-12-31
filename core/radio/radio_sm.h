@@ -272,6 +272,7 @@ typedef struct {
 typedef struct {
 	uint32_t id;
 	bool group;
+	bool iddb;		// the name is the DMR ID database's text cut short (radio_caller_t has it whole), not a contact's
 	char name[CODEPLUG_NAME_LEN + 1];
 } radio_name_t;
 #endif
@@ -606,6 +607,7 @@ typedef struct {
 	uint8_t name_count;
 	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
 	uint8_t lookup_next;
+	radio_caller_t caller;
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
 	bool manual;
 	uint32_t manual_id;
