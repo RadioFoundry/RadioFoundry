@@ -18702,6 +18702,36 @@ static void test_t3_dereg_leave(void)
 	t3_dereg_accept();
 	CHECK(sm.view.vfo && !radio_t3v.on && t3_regs_from(from, true) == 1);
 
+	// Waiting for the VFO, a step turned ends the wait there, stepped
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_VFO, 1);
+	t3_site_run(240);
+	uint32_t vfo_hz = sm.vfo_ch.rx_hz;
+	req(RREQ_CH_STEP, 1);
+	run(20);
+	CHECK(sm.view.vfo && !radio_t3v.on && (sm.t3_part & 0x0Fu) == 0 && sm.view.ch.rx_hz != vfo_hz &&
+	      hw.rx_hz == sm.view.ch.rx_hz);
+	req(RREQ_VFO, 0);
+	run(100);
+	t3_dereg_done();
+
+	// PTT while the de-registration's burst is on the air ends the wait as well
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_ZONE, 0);
+	t3_site_run(60);
+	bool on_air = false;
+	for (int i = 0; i < 400 && !on_air; i++) {
+		run(5);
+		on_air = sm.view.state == RS_TX;
+	}
+	CHECK(on_air && (sm.t3_part & 0x0Fu) != 0);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && (sm.t3_part & 0x0Fu) == 0 && hw.rx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	run(300);
+	t3_dereg_done();
+
 	// Back out of the VFO before the de-registration went: the wait ends, nothing sent, the system kept
 	t3_registered(T3_OPT_PRIVATE);
 	from = sim.air_count;
@@ -18779,16 +18809,19 @@ static void test_t3_dereg_leave(void)
 	t3_cp_tag(8, 0);
 
 	// A change of channel that isn't the user's while one waits (a reload here; a scan, a detour or dual watch too):
-	// the change waiting is dropped, the other one made
+	// the wait ends, and the radio goes where the user chose: a reload reads the zone position already taken, and
+	// the VFO waited for
 	t3_registered(T3_OPT_PRIVATE);
 	req(RREQ_VFO, 1);
 	run(20);
 	CHECK(radio_t3v.on && (sm.t3_part & 0x0Fu) != 0 && !sm.view.vfo);
 	cp_serial++;
 	run(200);
-	CHECK((sm.t3_part & 0x0Fu) == 0 && !sm.view.vfo && sm.view.channel_number == 7);
+	CHECK((sm.t3_part & 0x0Fu) == 0 && sm.view.vfo && !radio_t3v.on);
 	t3_site_run(3000);
-	CHECK(!sm.view.vfo && sm.view.channel_number == 7 && radio_t3v.on);
+	CHECK(sm.view.vfo && !radio_t3v.on);
+	req(RREQ_VFO, 0);
+	run(100);
 
 	// A receive-only channel of the same system restarts it listen only, so it is left as another system's: the
 	// de-registration first

@@ -1589,6 +1589,20 @@ static void test_may_deregister(void)
 	aloha_on = true;
 	frames(&ms, 10);
 	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER, "sent after a good PDU");
+
+	// Roamed since: a site that registers nobody, or one of another registration area, holds no record of the radio
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	al.reg = false;
+	frames(&ms, 2);
+	CHECK(ms.reg == T3_REG_NOT_NEEDED && !t3_ms_may_deregister(&ms), "Reg 0 site: nothing");
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	t3_syscode_t o = { T3_MODEL_LARGE, 12, (uint16_t)(5u ^ (1u << (t3_site_bits(T3_MODEL_LARGE) - 1u))), T3_PAR_AB };
+	al.syscode = t3_syscode_join(&o);
+	send_aloha(&ms);	// its Aloha, before the registration there goes
+	CHECK(ms.reg == T3_REG_NEEDED && nsent == 0 && !t3_ms_may_deregister(&ms), "another area: nothing (reg %s)",
+	      t3_reg_name(ms.reg));
 }
 
 // From a call: a talkgroup call heard is left at once, the radio's own call ends with its P_MAINT first; the request

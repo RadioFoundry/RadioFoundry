@@ -9939,6 +9939,9 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	uint16_t number = sm->have_channels && sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0;
 	bool vfo = sm->view.vfo;
+#if CONFIG_DMR_TRUNK_TX
+	vfo = vfo || (sm->t3_part & T3_PART_KIND) == T3_PART_VFO;	// on its way there: a reload takes it there
+#endif
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	uint32_t sum = zone_sum(sm);	// read by the zone scan check below
@@ -11341,10 +11344,13 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_DMR_TRUNK_TX
 	uint8_t waiting = sm->t3_part & T3_PART_KIND;
-	if ((waiting == T3_PART_CH || waiting == T3_PART_VFO) && req->type == RREQ_PTT && req->arg != 0) {
-		if (!busy) {
-			t3_part_end(sm, now_ms);	// PTT on the channel chosen: no more waiting for the TSCC's answer
-		}		// the hotspot or bench holds the radio: the change waits for it (t3_part_tick)
+	// The VFO waited for used (a step, its TX frequency): the wait ends there, as PTT ends it on the channel chosen
+	bool vfo_use = waiting == T3_PART_VFO && !busy &&
+		       (req->type == RREQ_CH_STEP || req->type == RREQ_VFO_STEP || req->type == RREQ_VFO_TX);
+	if ((waiting == T3_PART_CH || waiting == T3_PART_VFO) && ((req->type == RREQ_PTT && req->arg != 0) || vfo_use)) {
+		if (!sm->hotspot) {
+			t3_part_end(sm, now_ms);	// no more waiting for the TSCC's answer, even with its burst on the air
+		}		// the hotspot holds the radio: the change waits for it (t3_part_tick)
 	} else if ((flags & RQ_SELECTS) != 0 && !dual_running(sm)) {
 		sm->t3_part |= T3_PART_USER;
 	} else if ((flags & RQ_RETUNES) != 0 && (waiting == T3_PART_CH || waiting == T3_PART_VFO)) {

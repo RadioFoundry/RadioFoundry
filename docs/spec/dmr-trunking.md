@@ -1096,14 +1096,16 @@ registered there, the de-registration (section 7.2) goes out on the TSCC first, 
 T_Dereg, the receiver still on the TSCC. The zone and position the user chose are taken (and saved) at once, so more
 changes during the wait (the knob's next steps, the menus' zone and then position) move the waiting change from there,
 and the wait goes on; a change back to a channel of the system before the de-registration went out ends the wait with
-nothing sent. PTT ends it at once, on the channel chosen. A channel change that isn't the user's (a scan, a detour, dual
-watch, a reload) drops the waiting change and leaves the system. A hotspot that takes the radio meanwhile holds the
+nothing sent. PTT ends it at once, on the channel chosen; waiting for the VFO, so does a step or a TX frequency set. A
+channel change that isn't the user's (a scan, a detour, dual watch) drops the waiting change and leaves the system; a
+reload (a codeplug write) ends the wait and makes the change chosen. A hotspot that takes the radio meanwhile holds the
 change, PTT pressed too, until it gives the radio back. Switching off de-registers the same way, after the ARS
 deregistration (which has 3 s), with T_Dereg more; a change that waited is kept, and made if the switch-off is canceled.
 Nothing is sent, and the change is made at once, when:
 
 - no registration was accepted: listen only (a receive-only channel, a system without the transmit side), a site that
-  registers nobody (Reg 0), a registration refused, denied, unanswered or not sent yet;
+  registers nobody (Reg 0), a registration refused, denied, unanswered or not sent yet, or the radio roamed to a site
+  of another registration area since (the record is that area's);
 - the radio may not transmit now: the TX inhibit, the test TX limit at the TSCC's frequency, a critical battery, the
   hotspot, a stun or a kill;
 - the radio is hunting.

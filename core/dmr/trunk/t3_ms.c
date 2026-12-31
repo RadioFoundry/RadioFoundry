@@ -774,6 +774,9 @@ static bool area_denied(const t3_ms_t *ms, uint16_t area)
 static void set_reg(t3_ms_t *ms, bool reg)
 {
 	uint16_t area = reg_area(ms, ms->syscode);
+	if (!reg || ms->reg_area != area) {
+		ms->reg_held = false;	// a site that registers nobody, or another area's: no record of the radio there
+	}
 	if (!reg) {
 		ms->reg = T3_REG_NOT_NEEDED;
 	} else if (!may_send(ms)) {	// listen-only, a build without access, or an unverified PDU
