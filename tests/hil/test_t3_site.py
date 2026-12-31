@@ -1002,6 +1002,7 @@ def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
     d = counter_deltas(before, after, ["call.rc_good", "call.rc_bad", "call.rc_ceased"])
     print(f"over ended {took:.2f} s after the command; {d}")
     assert d["call.rc_ceased"] == 1, f"the over didn't end on a cease: {d}"
-    assert d["call.rc_good"] >= 2, f"fewer than two RCs heard: {d}"
+    # A whole dedicated cease ends the over at once; an embedded or weak one only with a second (dmr-modem.md)
+    assert d["call.rc_good"] >= 1, f"no RC heard: {d}"
     wait_t3(trunk_tx, lambda x: x.get("t3.state") == "camped" and num(x, "t3.returns") > returns0, CALL_S,
             "back on the control channel")
