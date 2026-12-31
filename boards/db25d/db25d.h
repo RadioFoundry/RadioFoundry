@@ -51,7 +51,7 @@ typedef enum { DB25D_CAL_NONE, DB25D_CAL_FLASH, DB25D_CAL_NAND } db25d_cal_sourc
 // Which copy the stock rule picks: "TUNE" and the higher save counter. Either pointer may be NULL; only the first 8
 // bytes are read
 db25d_cal_source_t db25d_cal_choose(const uint8_t *flash_copy, const uint8_t *nand_copy);
-// Reads NAND main-area bytes (nand_store_read)
+// Reads NAND main-area bytes (db25d_nand_read_factory)
 typedef bool (*db25d_cal_read_fn)(uint32_t addr, void *buf, uint32_t len);
 // Copy the chosen page (DB25D_CAL_LEN bytes) into RAM. Either argument may be NULL. A NAND copy that wins on its header
 // but can't be read whole gives way to the flash copy. False if neither copy is usable
@@ -130,6 +130,8 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 // store's (drivers/flash/nand_store); this file sets the bus up and gives it the geometry and the map
 #include "flash/nand_store/nand_store.h"
 bool db25d_nand_init(void);
+// Factory data at its logical NAND address: through the factory block map when block 0 holds one, else as given
+bool db25d_nand_read_factory(uint32_t addr, void *buf, uint32_t len);
 uint32_t db25d_nand_corrected(void);	// pages read with corrected bit errors
 uint16_t db25d_nand_first_block(void);	// the ID database's first block, worked out from the part fitted (0 before init)
 

@@ -10,7 +10,6 @@
 #include "gd88_rf.h"
 #include "config.h"
 #include "platform.h"
-#include "flash/spi_nand/spi_nand_lut.h"
 
 #define DIPLEX1_SPI0		(0x3Fu << 3)	// SPI0 SCLK / MOSI / MISO to the SPI master (0 = peripheral)
 #define GD88_NAND_BLOCKS	2048u
@@ -73,14 +72,5 @@ uint32_t gd88_nand_corrected(void)
 
 bool gd88_nand_read_factory(uint32_t addr, void *buf, uint32_t len)
 {
-	// Sized for the largest part spi_nand_blocks_of knows: the chip's block count comes from its ID at start-up
-	static uint8_t table[SPI_NAND_LUT_LEN(2048u)];
-	const uint32_t block = (uint32_t)gd88_nand.page_size * gd88_nand.pages_per_block;
-	const uint32_t n = SPI_NAND_LUT_LEN(gd88_nand.blocks);
-	uint32_t phys;
-	if (addr % block + len > block || n > sizeof table || !nand_store_read(0, table, n)
-	    || !spi_nand_lut_map(table, n, gd88_nand.blocks, addr / block, &phys)) {
-		return false;
-	}
-	return nand_store_read(phys * block + addr % block, buf, len);
+	return nand_store_read_lut(addr, buf, len, false);
 }

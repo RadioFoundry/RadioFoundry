@@ -63,6 +63,10 @@ extra = [
 # For the web updater, which reads older builds (docs/dev/board-registry.md, "[switches]")
 [switches]
 since = { LANG_ZH = [1795323918], LANG_DEFAULT_ZH = [1795323918] }
+variants = [
+	{ at = 1798692649, ids = ["full", "amateur", "commercial"], left = ["TFTP", "TFTP_IDDB"] },
+	{ at = 1798644194, ids = ["full", "amateur", "commercial"], left = ["DMR_TRUNK_GW"] },
+]
 
 [flash]
 family = "usb-dfu"

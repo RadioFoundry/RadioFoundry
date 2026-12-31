@@ -29,12 +29,14 @@ the code is laid out, who owns the data behind each screen, and how the UI is te
 `ui_app.c` and `ui_menus.c` never call the RTOS. The firmware drives them from `ui.c`; the host simulator
 (section 7) drives the same files.
 
-Spacing on the displays under 200 px high (`UI_TALL_PX`): the status strip and, from 100 px high, each list row take
-one pixel more than the text cell, so lines never touch (easy to read comes before one more row; principles.md 5).
+Fonts and spacing for lists, titles, dialogs, the status strip, hints and toasts come from the theme's display
+classes ([theme.md](theme.md) 3.8), like its colors. Spacing on the displays under 200 px high (`UI_TALL_PX`): the
+status strip and, from 100 px high, each list row take one pixel more than the text cell, so lines never touch (easy to read comes before one more row; principles.md 5).
 The board's safe-area insets (`hal_display_t.inset_*`) are outside the drawing area (`gfx_width` / `gfx_height`),
-for panel edges hidden by the case (for example 5 px left and right under a lens). They show the last `gfx_clear`
-color. A 16-color board may keep only the safe area in RAM (`hal_display_t.fb_safe_area`): the drawing is the same
-to the pixel, the board paints the insets when that color changes, and captures (`gfx_read_rgb565`,
+for panel edges hidden by the case (for example 5 px left and right under a lens). They are black in every theme,
+so a light background never shows past the status strip where the case's edge lets a pixel through. A 16-color board
+may keep only the safe area in RAM (`hal_display_t.fb_safe_area`): the drawing is the same to the pixel, the board
+paints the insets black at the first frame, and captures (`gfx_read_rgb565`,
 `gfx_read_packed`, the debug link's screenshot) give the whole panel. At 160x120i5 a list shows 7 rows, at 160x128 7, at
 240x320i10x5 11, at 128x64 5; the 160 px class shows 5 of them while a wide language is in use, whose lines are 16 px
 high (2.5). The 240 px class keeps 6 px between rows and a separate title row;
@@ -51,7 +53,8 @@ row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio 
 reason (`TXDENY_HWOPT`). While receiving, the region's signal line is the meter (ten segments, -120 to -60 dBm) with
 the reading right-aligned in a field as wide as "-120 dBm", whatever its digits, so the meter keeps its length when
 the reading passes from -99 to -100; the DMR call screen's signal line is the same. Text that doesn't fit is
-shortened (an alternate, the name dropped, then an ellipsis), never drawn in a smaller font.
+shortened (an alternate, the name dropped, then an ellipsis); on Home a line the theme lets shrink steps down a font
+size or two first ([theme.md](theme.md) 3.5).
 
 A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
 inside the title; acronyms and units as written ("Unsaved Changes", "RX Group List", "Single-Freq Repeater", "Send To").
@@ -94,8 +97,7 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   ("147.060 MHz +600k", no arrow), which drops " MHz", then the offset. While PTT is held (transmitting or refused),
   and in the VFO, the line is the arrow and the TX frequency. A trunked P25 channel's line is the follower's state
   ([p25-trunking.md](p25-trunking.md) 7); idle on the control channel of a system that can't transmit (listen only,
-  or blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. Large-text Home picks the
-  largest font each line fits in, and takes the short form before it would go below the medium font. The short form
+  or blocked) it is `WORD_RX_ONLY` in the warning color, as an RX-only channel's is. The short form
   of a talkgroup is its number ("TG 91 World" becomes "TG 91"); of a private contact, its name ("Joe Smith 9991234"
   becomes "Joe Smith"). A contact's ID alone says nothing at a glance, so it is what goes. An ID without a contact is
   shown as the ID.
@@ -104,12 +106,28 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   frequency. Back removes a digit; OK or # tunes the selected pane.
 - Dual watch derives P25, NXDN and YSF pane modes from their channel kinds. DMR AES and Tier III retain the record's DMR
   mode. An AES pane keeps its talk target, timeslot and color code; a call without caller details says "DMR call".
-- The RX and TX screens put the number in the title ("TG 91") and the talkgroup's or contact's name on a line of its
-  own; a talker alias takes two lines when it needs them. A private call's title says "Private" where a group call's
-  says "TG": "Private 9991234" while transmitting (just "Private" where that doesn't fit), "Private to you" or
-  "Private to Joe Smith" while receiving. The TX screen's target line follows the short form rule above, and its
-  detail line ends in "Private" or "Group". The word is the cue, not a color: the privacy (encryption) marker is
-  "Priv" in blue, and a private call is not encrypted.
+- Home is one frame idle, receiving and transmitting, in every mode, drawn from the theme ([theme.md](theme.md)):
+  each line stays where it is and only its text follows the state. The name line is the channel (the VFO: its
+  frequency), the caller while a call is heard, or where the call goes while transmitting; under it the talk line,
+  or the transmit state ("TALKING") with the power at its right where it fits beside it; then the details (DMR
+  "TS1 CC1", FM the tone and bandwidth, the TX frequency); then the activity area: the rest of the call (the talker
+  alias, the position, why a call isn't played), else the last heard; at the foot the gauge: the signal while there
+  is one, the time talked and the time-out ("0:12 of 3:00") while transmitting. The privacy (encryption) marker is
+  "ENC", and a private call is not encrypted. Where each display puts these lines, and at which sizes, the theme
+  decides for that display at build time, measured at worst-case text.
+- Settings > Display > Large text draws the theme's large-text page instead: the status strip, the channel (the
+  caller's callsign while a call is heard) and one line under it (the talk target, the transmit state, why the radio
+  can't transmit, or an analog channel's mode and power), each as large as the display has room for and spaced
+  evenly down it. The name keeps one line; the line under it takes two lines a size down rather than one line
+  smaller.
+- A call heard and Home's last heard show the caller's whole text: the codeplug contact's name, else the DMR ID
+  database's text (up to 48 characters: the view carries a contact name's 16, and the radio core keeps the last
+  caller's whole text beside it, `radio_caller_text`). The text's form is the
+  user's (the editor's template), so the screen assumes only one thing: a first word of 3-8 capitals and digits, with
+  at least one of each, is a callsign. While a call is heard that callsign stands alone on the name line where the
+  whole text doesn't fit, and the rest (name, town) wraps in the activity area. Home's last heard wraps the whole text over up to two lines above where and when;
+  with one line, a text wider than half the line gives way to its callsign. The theme gives last heard the first of its forms
+  (two lines a size larger, two lines, one line each, one shared line) that fits the display with a long name.
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when
   the radio receives an encrypted call and holds its audio.
 - YSF Home names the call and its caller: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (room data), at the right the distance and
@@ -435,13 +453,13 @@ shown as it is. The tables are built by `tools/i18n.py` from the marks and `core
 | Switching | At once, no restart; nothing caches translated text. Stored in `settings_t.lang` ([settings-store.md](settings-store.md) 3); a stored language the image lacks reads as English |
 | Default | Until the user picks one (the setting empty, also after a factory reset), the build's default: the language whose `CONFIG_LANG_DEFAULT_<CODE>` is on, else English. Picking English stores `en`, so it stays English in any build. The web flasher sets the switch from its Radio language choice |
 | Characters | One byte a character: ASCII, the glyph bytes of `font.h`, and Latin-1 0xA0..0xFF. The fonts carry the Latin-1 glyphs only in a build with a language (`CONFIG_LANG_ANY`); the 5x8 font has none. Without them a Latin-1 byte is drawn as its letter without the accent ("Espanol"), so names stay readable |
-| CJK languages | A language whose script the fonts have no glyph for (Chinese, `CONFIG_LANG_ZH`) writes its catalog in UTF-8 instead, marked by an `X-Glyphs: utf8` header. The text layer decodes a character at a time (`gfx_utf8_next`), draws it from the CJK face (`core/ui/cjk_font_data.c`, one 16x16 glyph per character the catalogs use, built by `tools/cjkfont.py`), and advances 16 px; Latin and digits in the same line keep their font's cell. The 16 px cell is the height of the 8x16 font: in a larger font it sits at the bottom of the cell, on the Latin baseline. A line must therefore be 16 px high, and while a wide language is in use the text layer's layouts move up to a font that tall: the 240 px class moves its text pages from 6x12 to 8x16, and the 160 px class (160x120, 160x128) moves lists, labels, the status strip, the hints and the text pages too, which costs a 160x120 panel Home's zone line and 2 of its 7 list rows, while a 160x128 panel keeps the zone line (`ui_layout_init`). English and Spanish keep the tighter layout in the same image. A line still drawn in a font shorter than 16 px clips the glyph's top rows (`gfx_text`), so a 128x64 layout, which cannot afford 16 px lines at all, leaves `CONFIG_LANG_ZH` off (`BOARD_UNSUPPORTED`). A character with no glyph is a box. Text is cut at the end, whole characters only (`gfx_text_fit`), and a line may wrap after any CJK character (`wrap_line`): neither ever splits a character |
+| CJK languages | A language whose script the fonts have no glyph for (Chinese, `CONFIG_LANG_ZH`) writes its catalog in UTF-8 instead, marked by an `X-Glyphs: utf8` header. The text layer decodes a character at a time (`gfx_utf8_next`), draws it from the CJK face (`core/ui/cjk_font_data.c`, one 16x16 glyph per character the catalogs use, built by `tools/cjkfont.py`), and advances 16 px; Latin and digits in the same line keep their font's cell. The 16 px cell is the height of the 8x16 font: in a larger font it sits at the bottom of the cell, on the Latin baseline. A line must therefore be 16 px high, and while a wide language is in use the text layer's layouts move up to a font that tall: the 240 px class moves its text pages from 6x12 to 8x16, and the 160 px class (160x120, 160x128) moves lists, labels, the status strip, the hints and the text pages too, which costs a 160x120 panel Home's zone line and 2 of its 7 list rows, while a 160x128 panel keeps the zone line (`tools/theme.py`). English and Spanish keep the tighter layout in the same image. A line still drawn in a font shorter than 16 px clips the glyph's top rows (`gfx_text`), so a 128x64 layout, which cannot afford 16 px lines at all, leaves `CONFIG_LANG_ZH` off (`BOARD_UNSUPPORTED`). A character with no glyph is a box. Text is cut at the end, whole characters only (`gfx_text_fit`), and a line may wrap after any CJK character (`wrap_line`): neither ever splits a character |
 | Lengths | A translation may be longer than its English. Text goes into fixed buffers through `str_copy` or `sb_str`, which cut it; a row too long for the screen is shortened as any row is (`gfx_text_fit`, text alternates) |
 | Not translated | Search words of the settings (Find matches the English words and the shown name), debug link names and values, protocol text sent off the radio (APRS, the debug link). The canned text messages are the exception: sent in the language in use |
 
 A panel whose words stay shorter than 16 px needs its own CJK face and a layout to go with it. The face is a
 hand-tuned bitmap at that line height: an outline font scaled to 12x12 loses the strokes of all but the simplest
-characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its own in `ui_layout_init`, and every
+characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its own in the theme's display classes, and every
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
 
@@ -453,10 +471,10 @@ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):
 |---|---|---|
 | BACK | up one level, or clear one thing on Home (entry, banner, scan, reply, digital monitor, temporary change) | Home |
 | SELECT | open / choose | the alternative (save, permanent, Quick on radios without a QUICK key) |
-| QUICK | Quick settings (closes them again) | lock / unlock the keys |
-| CONTEXT | the focused item's actions; a banner's target while one is up | Recent |
+| QUICK | Quick settings (closes them again); nothing while PTT is held | lock / unlock the keys; nothing while PTT is held |
+| CONTEXT | the focused item's actions; a banner's target while one is up; nothing while PTT is held | Recent; nothing while PTT is held |
 | TALK_TARGET | the talk target picker | |
-| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT keys the radio; on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT keys the radio |
+| digits | Find on Home, numbered rows in lists, T9 letters in filters; nothing while PTT is held (from the press, before the radio keys; not when PTT is refused); on FM the input task gives them, \* and # to the radio core as DTMF and the UI never sees them (`radio-features.md` 3.7) | speed dial (a toast for now); nothing while PTT is held |
 | PTT | talk to the focused person or talkgroup once (one-shot), else the channel's target | |
 
 Radios without some keys fall back as the key maps say (few-key map F in the tests). Up / Down on Home change the

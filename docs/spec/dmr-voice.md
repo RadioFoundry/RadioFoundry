@@ -240,8 +240,8 @@ header, LC, block 1, LC, block 2, LC, GPS, ... with an alias, or LC, LC, LC, GPS
 `tx_gps_lcs`). The position error says 20 m
 for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
 position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
-A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
-(debug link `dmr.tx_gps=0`); receive is unchanged.
+A modem that can't send the LC mid-call says so in `hal_dmr_modem_t.tx_no_gps_lc` (asked as each over starts), and
+its overs carry no GPS Info (debug link `dmr.tx_gps=0`); receive is unchanged.
 
 The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c`).
 
@@ -340,11 +340,16 @@ bursts A and B of the first superframe; that decrypts like any other frame.
 The call stack (`dmr_call.c`) counts bursts from burst A of superframe 0 and hands the hook the PI header's algorithm,
 key ID and MI with the burst's superframe. A burst index seen again without being a repeat is a superframe on; bursts
 lost in a row are counted from the modem's slot counter (2 slots a burst) or, without one, from the time (60 ms a
-burst). A slot counter difference past the resume window (a counter that restarted) is not a gap in the call: the
-time decides. The hook refuses a superframe past `DMR_AES_SF_MAX` (8192, 49 minutes), so a bad position never turns
-into minutes of LFSR steps. A late entry after the PI header is placed by the time since it, to the nearest burst with
-its index; a PI header is attached to a late entry only when that call's LC has the privacy option. A call whose PI
-header was missed has no MI and is not played until the next over (reading the MI from the late-entry field is #863).
+burst). A slot counter difference past the resume window (a counter that restarted) is not a gap in the call: the time
+decides. The hook refuses a superframe past `DMR_AES_SF_MAX` (8192, 49 minutes), so a bad position never turns into
+minutes of LFSR steps. The first burst after the PI header goes to the nearest burst with its index: by the slot
+counter while that says it is within a superframe (12 slots) of the PI header, so a call whose first bursts are
+handled late still starts at superframe 0, and otherwise by the time since the PI header (a late entry a superframe or
+two in). Past a superframe the counter isn't used: a receiver restarted after 13 quiet slots has no slot interrupts
+until it finds the sync again, and the counter stands still. Nor is it used across a receiver restart the modem
+reports sooner (`DMR_EV_SYNC_LOST`). A PI header is attached to a late entry only when that call's LC has the privacy
+option. A call whose PI header was missed has no MI and is not played until the next over (reading the MI from the
+late-entry field is #863).
 
 A conventional AES channel selects its own persistent system and PI key ID
 ([channel-modes.md](channel-modes.md) section 4). A missing or invalid traffic key inhibits transmit (`aes_key`).

@@ -721,6 +721,14 @@ a direct transmission ends without the restart:
 | 1 | LAYER2_CONTROL | 0xC0 | passive timing from our active one; the slot syncs stay where our transmission left them |
 | 2 | LAYER2_TXRX_CTRL | 0x40 | receive the next slot |
 
+The slot syncs kept must be ours. From the key-up to our first burst's RF switch the receiver still hears the channel, and
+a sync it takes there starts receive slot timing that runs on, unseen, through the transmission. The hold then kept that
+timing, and an answer at another phase was lost. So on our own timing, without `tx_listen`, the write that ends the
+transmission's last list (the tick at which its last burst goes on air) is LAYER2_TXRX_CTRL = 0x800000, which releases the
+receive slot sync; nothing is heard after it until that burst ends. Released at the key-up instead, it was too early.
+Measured on one radio, the answering SDR keying up just as the radio did, answers 30, 60 and 90 ms after the start of
+our terminator: every answer taken in 36 of 36 sends, against 11 of 36 without the release.
+
 The software state is reset as at a restart (the polite busy window too). A burst taken holds the receiver as any
 reception does; with none, the 5.2 restart comes once 5 slots (150 ms) have passed with nothing taken, so a station
 on a timing of its own is taken after that. Through a repeater the restart stays at once: the next transmission

@@ -923,6 +923,13 @@ mid-rotation and -3.5 dB at three quarters. The board gives that curve as `hal_r
 of `volume()`), and beeps stop getting louder above 44 % of the knob (`radio-features.md` 4): a beep at the top plays
 within about 1 dB of one at mid-rotation.
 
+Switching between transmit and receive disturbs the PA0 reading (measured). Transmitting on a non-repeater channel,
+where the receiver stays off while keyed, the reading is steady except at key-down and release, and settles within 64 ms
+of the release. Transmitting on a DMR repeater channel, where the receiver is switched on between our bursts, it jumps
+for the whole transmission (134 to 508 with the knob resting at 289). The battery, mic and temperature readings don't
+move with it, and receiving doesn't disturb it. The radio core doesn't read the knob meanwhile, so the volume bar, the
+beep levels and the bottom-stop mute keep the last position (`radio-features.md` 4.2).
+
 ### 6.2 I2S PCM
 
 I2S3 full duplex, slave to the HR_C5000's codec: WS PA15, CK PC10, SD PC12 (chip -> MCU) and ext SD PC11 (MCU ->
@@ -1336,7 +1343,7 @@ configuration registers, audio routing), and [gotchas.md](gotchas.md) 2.6, 3.3, 
 ## 19. Sizes
 
 Flash: the table in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380) and the per-feature figures in
-[feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 698,060 B of 868,352 B (848 KB), maximal 818,420 B.
+[feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 704,520 B of 868,352 B (848 KB), maximal 825,648 B.
 
 ## 20. Facts moved from the shared specs
 
