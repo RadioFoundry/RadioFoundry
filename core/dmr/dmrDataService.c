@@ -652,6 +652,7 @@ static void ipTransmit(void)
 		ipFinish(DMR_REQ_FAILED);
 		return;
 	}
+	int full = dmrDataIpFullLength(ipx.sap, pdu, n);// for the count below: the builds use the encoder's buffer up
 	if (ipx.confirmed)
 	{
 		// One burst kept for the terminator
@@ -683,6 +684,8 @@ static void ipTransmit(void)
 									ipx.chain[i].l4, ipx.chain[i].length, ipx.chain[i].compress, ipx.chain[i].ipId, &pdu,
 									&sap);
 
+			int mFull = (m > 0) ? dmrDataIpFullLength(sap, pdu, m) : 0;
+
 			c = (m > 0) ? dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, sap, ipx.group, ipx.dst, channel.ownId, pdu, m,
 											IP_UNCONFIRMED_RATE, 0, &txBursts[count], DMR_DATA_MAX_BURSTS - count) : 0;
 			if (c <= 0)
@@ -693,7 +696,7 @@ static void ipTransmit(void)
 			count += c;
 			if (ipx.tries == 0)
 			{
-				dmrDataCountIpTx(sap, pdu, m, IP_UNCONFIRMED_RATE, false);
+				dmrDataCountIpTx(sap, mFull, m, IP_UNCONFIRMED_RATE, false);
 			}
 		}
 		if (count > 0)
@@ -705,9 +708,6 @@ static void ipTransmit(void)
 				stats.ipChains++;
 				stats.ipChained += ipx.more;
 			}
-			// The first packet's octets again for its own count below (the encoder's buffer now holds the last)
-			n = dmrDataEncodeIP(ipx.group, ipx.dst, channel.ownId, dstIp, srcIp, ipx.ttl, ipx.protocol, ipx.l4, ipx.length,
-								ipx.compress, ipx.ipId, &pdu, &ipx.sap);
 		}
 	}
 	if (!queueTx(count, TXK_IP))
@@ -717,7 +717,7 @@ static void ipTransmit(void)
 	}
 	if (ipx.tries == 0)
 	{
-		dmrDataCountIpTx(ipx.sap, pdu, n, ipx.confirmed ? ipConfirmedRate : IP_UNCONFIRMED_RATE, ipx.confirmed);
+		dmrDataCountIpTx(ipx.sap, full, n, ipx.confirmed ? ipConfirmedRate : IP_UNCONFIRMED_RATE, ipx.confirmed);
 		stats.ipConfirmed += ipx.confirmed ? 1 : 0;
 	}
 	else

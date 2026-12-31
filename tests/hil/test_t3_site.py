@@ -25,8 +25,8 @@ Pass criteria:
   camps (t3.state camped, t3.confirmed=1: an Aloha heard) on --t3-rx-mhz with the system code of --t3-system and PAR
   A+B, color code --t3-cc, both slots (t3.slot 0); t3.reg listen. Within LEARN_S more it learns a channel from the
   site's Chan_Freq broadcasts (t3.learned >= 1). Over that time CSBKs keep coming (t3.csbk grows), none is from
-  another system (t3.foreign 0), at most 1 % fail their CRC, and the radio sent nothing (t3.sent 0). After the stop:
-  t3.on=0, t3.state off.
+  another system (t3.foreign 0), at most 1 % fail their CRC, the modem reads the CACH's AT bit (t3.at_known grows)
+  and the radio sent nothing (t3.sent 0). After the stop: t3.on=0, t3.state off.
 - test_t3_register[syscode|talkgroup] (radio_tx): registration open, the radio registers by random access
   within REG_S: t3.reg ok, t3.ax_svc register with t3.ax_result done, t3.sent >= 1. With talkgroup the request names
   --t3-tg (TRGT_ADR_CNTS 01b); the site may answer Reg_Accepted or Reg_Subscription (t3.ax_reason 0x62 or 0x65).
@@ -409,6 +409,7 @@ def test_t3_camp(trunk, pytestconfig):
         assert num(v, "t3.cc") == s["cc"] and v.get("t3.slot") == "0", f"cc {v['t3.cc']} slot {v['t3.slot']}"
         assert v.get("t3.reg") == "listen", f"listen only: reg {v['t3.reg']}"
         csbk0 = num(v, "t3.csbk")
+        at0 = num(v, "t3.at_known")
         v = wait_t3(trunk, lambda x: as_int(x.get("t3.learned"), 0) >= 1, LEARN_S, "a channel learned from Chan_Freq")
         time.sleep(1.0)
         v = t3(trunk)
@@ -418,8 +419,11 @@ def test_t3_camp(trunk, pytestconfig):
         assert num(v, "t3.foreign") == 0, f"{v['t3.foreign']} PDUs from another system"
         assert num(v, "t3.crc_bad") * 100 <= csbk, f"{v['t3.crc_bad']} bad CRCs of {csbk} CSBKs"
         assert num(v, "t3.sent") == 0, "a listen-only radio sent"
+        # Random access waits for an idle inbound slot (dmr-trunking.md 7): every modem reads the CACH's AT bit
+        assert num(v, "t3.at_known") > at0, "no slot tick with the CACH's AT bit read"
         print(f"camped: syscode {v['t3.syscode']}, aloha mask {v['t3.aloha_mask']} nrand {v['t3.aloha_nrand']} "
-              f"backoff {v['t3.aloha_backoff']} reg {v['t3.aloha_reg']}, {csbk} CSBKs, learned {v['t3.learned']}")
+              f"backoff {v['t3.aloha_backoff']} reg {v['t3.aloha_reg']}, {csbk} CSBKs, learned {v['t3.learned']}, "
+              f"AT read {v['t3.at_known']} busy {v['t3.at_busy']}")
     except AssertionError:
         print("t3 view:", t3(trunk))
         raise
@@ -919,7 +923,10 @@ def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
     v0 = register(trunk_tx, s)
     returns0 = num(v0, "t3.returns")
     _, before = trunk_tx.counters()
-    L.voice_test(True)
+    # A modem that encodes the voice itself has no test signal: the over carries its mic, and only the cease is judged
+    test_signal = trunk_tx.view(["dmr"]).get("dmr.modem_voice") != "1"
+    if test_signal:
+        L.voice_test(True)
     L.ptt(True, PTT_MAX_MS)
     try:
         wait_held(trunk_tx, lambda x: x.get("t3.state") == "follow" and x.get("t3.can_talk") == "1", GRANT_S,
@@ -952,7 +959,8 @@ def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
         raise
     finally:
         L.ptt(False)
-        L.voice_test(False)
+        if test_signal:
+            L.voice_test(False)
     _, after = trunk_tx.counters()
     d = counter_deltas(before, after, ["call.rc_good", "call.rc_bad", "call.rc_ceased"])
     print(f"over ended {took:.2f} s after the command; {d}")

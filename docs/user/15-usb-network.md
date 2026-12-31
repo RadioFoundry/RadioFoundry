@@ -221,7 +221,8 @@ does not include one yet.
 While the radio receives a signal (the squelch open, or a DMR call playing), it sends the audio to your computer's
 UDP port 32001, with the squelch as the keyup flag. When the program keys up, the radio transmits its audio on the
 current channel: on FM through the radio's own transmit audio (its tone and deviation limit apply), on DMR as a call
-to the channel's contact. The radio stops transmitting when the program unkeys, stops sending, or after 3 minutes.
+to the channel's contact. On P25, NXDN and YSF channels the radio does not transmit for the program. The radio stops
+transmitting when the program unkeys, stops sending, or after 3 minutes.
 
 On DMR the program's audio goes out at the level it is sent. The radio's Mic gain, Mic AGC and Mic noise reduction
 are for the microphone only and are not applied to it, so set the level in the program (peaks near -6 dBFS work
