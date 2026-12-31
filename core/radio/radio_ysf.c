@@ -144,20 +144,24 @@ static void emit_msg_ev_locked(uint8_t kind, const char *peer)
 	last_msg_ev.serial++;
 }
 
-static void peer_learn(const char *src_call, const char *src_rid, uint32_t now_ms)
+static void peer_learn(const char *src_call, const char *src_rid, bool has_pos, int32_t lat, int32_t lon,
+		       int16_t alt_m, uint32_t now_ms)
 {
 	char me_rid[RADIO_YSF_RID_LEN + 1];
+	radio_ysf_peer_t prev;
 
 	if (src_call == NULL || src_call[0] == '\0' || src_rid == NULL || src_rid[0] == '\0')
 		return;
 	radio_ysf_rid(me_rid, NULL);
 	if (strcmp(src_rid, me_rid) == 0)
 		return;
+	memset(&prev, 0, sizeof prev);
 	YLOCK();
 	int found = -1;
 	for (uint8_t i = 0; i < npeers; i++) {
 		if (strcmp(peers[i].rid, src_rid) == 0) {
 			found = (int)i;
+			prev = peers[i];
 			break;
 		}
 	}
@@ -175,6 +179,17 @@ static void peer_learn(const char *src_call, const char *src_rid, uint32_t now_m
 	strncpy(peers[0].call, src_call, RADIO_YSF_CALL_LEN);
 	strncpy(peers[0].rid, src_rid, RADIO_YSF_RID_LEN);
 	peers[0].ms = now_ms;
+	if (has_pos) {
+		peers[0].has_pos = true;
+		peers[0].lat = lat;
+		peers[0].lon = lon;
+		peers[0].alt_m = alt_m;
+	} else if (prev.has_pos) {
+		peers[0].has_pos = true;
+		peers[0].lat = prev.lat;
+		peers[0].lon = prev.lon;
+		peers[0].alt_m = prev.alt_m;
+	}
 	YUNLOCK();
 }
 #endif	// CONFIG_YSF_GM
@@ -459,7 +474,7 @@ static void v_start(const ysf_call_t *c, void *ctx)
 {
 	(void)ctx;
 #if CONFIG_YSF_GM
-	peer_learn(c->src, c->src_id, hal_millis());
+	peer_learn(c->src, c->src_id, c->has_pos, c->lat, c->lon, 0, hal_millis());
 #endif
 	v_kind(c, true);
 }
@@ -468,7 +483,7 @@ static void v_update(const ysf_call_t *c, void *ctx)
 {
 	(void)ctx;
 #if CONFIG_YSF_GM
-	peer_learn(c->src, c->src_id, hal_millis());
+	peer_learn(c->src, c->src_id, c->has_pos, c->lat, c->lon, 0, hal_millis());
 #endif
 	v_kind(c, false);
 }
@@ -580,7 +595,7 @@ static void v_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
 	char me_rid[RADIO_YSF_RID_LEN + 1], me_call[RADIO_YSF_CALL_LEN + 1];
 
 	(void)ctx;
-	peer_learn(c->src, c->src_id, now);
+	peer_learn(c->src, c->src_id, c->has_pos, c->lat, c->lon, 0, now);
 	radio_ysf_rid(me_rid, NULL);
 	if (c->src_id[0] != '\0' && strcmp(c->src_id, me_rid) == 0)
 		return;		// ignore our own echo
@@ -774,6 +789,18 @@ bool radio_ysf_peer_find(const char *call, radio_ysf_peer_t *out)
 	}
 	YUNLOCK();
 	return ok;
+}
+
+bool radio_ysf_peer_range(const radio_ysf_peer_t *p, uint32_t *dist_m, uint16_t *bearing)
+{
+	int32_t lat, lon;
+	uint32_t err_m;
+	bool dmr;
+
+	if (p == NULL || !p->has_pos || !position_now(&lat, &lon, &err_m, &dmr, hal_millis()))
+		return false;
+	dmr_gps_range(lat, lon, p->lat, p->lon, dist_m, bearing);
+	return true;
 }
 
 void radio_ysf_msg_last_event(radio_ysf_msg_ev_t *out)

@@ -66,6 +66,7 @@ WEAK bool ui_svc_ysf_vw_can(void) { return true; }
 WEAK uint8_t ui_svc_ysf_peer_count(void) { return 0; }
 WEAK bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out) { (void)i; (void)out; return false; }
 WEAK bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out) { (void)call; (void)out; return false; }
+WEAK bool ui_svc_ysf_peer_range(const radio_ysf_peer_t *p, uint32_t *dist_m, uint16_t *bearing) { (void)p; (void)dist_m; (void)bearing; return false; }
 WEAK bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text)
 { (void)dst_rid; (void)dst_call; (void)text; return false; }
 #endif

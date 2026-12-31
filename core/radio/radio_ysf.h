@@ -96,6 +96,9 @@ typedef struct {
 	char call[RADIO_YSF_CALL_LEN + 1];
 	char rid[RADIO_YSF_RID_LEN + 1];
 	uint32_t ms;
+	bool has_pos;
+	int32_t lat, lon;
+	int16_t alt_m;
 } radio_ysf_peer_t;
 
 enum {
@@ -125,6 +128,7 @@ bool radio_ysf_beacon_reply(void);
 uint8_t radio_ysf_peer_count(void);
 bool radio_ysf_peer_get(uint8_t i, radio_ysf_peer_t *out);
 bool radio_ysf_peer_find(const char *call, radio_ysf_peer_t *out);
+bool radio_ysf_peer_range(const radio_ysf_peer_t *p, uint32_t *dist_m, uint16_t *bearing);
 void radio_ysf_msg_last_event(radio_ysf_msg_ev_t *out);
 // Radio task: arm an outgoing GM text message (empty/NULL dst_call sends to All), or arm a due automatic ACK/beacon
 bool radio_ysf_sms_arm(const char *dst_rid, const char *dst_call, const char *text);

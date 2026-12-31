@@ -329,4 +329,257 @@ void ui_rooms_open(void)
 		return;		// open already (its key pressed again)
 	ui_push(SCR_ROOMS, 0);
 }
+
+#if CONFIG_YSF_GM
+// ── Group Monitor: peer list and compass/radar (based on ui_gps.c's sky plot) ──
+enum { GM_PG_LIST = 0, GM_PG_RADAR, GM_PG_COUNT };
+static uint8_t gm_page;
+static uint8_t gm_sel;
+
+static int gm_isin(int deg)
+{
+	static const uint16_t q[16] = { 0, 27, 53, 79, 104, 128, 150, 171, 190, 207, 222, 234, 243, 250, 255, 256 };
+	deg %= 360;
+	if (deg < 0)
+		deg += 360;
+	int sign = deg >= 180 ? -1 : 1;
+	deg %= 180;
+	if (deg > 90)
+		deg = 180 - deg;
+	int i = deg / 6, r = deg % 6;
+	return sign * (q[i] + (i < 15 ? (q[i + 1] - q[i]) * r / 6 : 0));
+}
+
+static void gm_circle(int cx, int cy, int r, color_t c)
+{
+	int x = r, y = 0, e = 1 - r;
+	while (x >= y) {
+		gfx_pixel(cx + x, cy + y, c); gfx_pixel(cx - x, cy + y, c);
+		gfx_pixel(cx + x, cy - y, c); gfx_pixel(cx - x, cy - y, c);
+		gfx_pixel(cx + y, cy + x, c); gfx_pixel(cx - y, cy + x, c);
+		gfx_pixel(cx + y, cy - x, c); gfx_pixel(cx - y, cy - x, c);
+		y++;
+		if (e < 0)
+			e += 2 * y + 1;
+		else {
+			x--;
+			e += 2 * (y - x) + 1;
+		}
+	}
+}
+
+static void gm_disc(int cx, int cy, int r, color_t c)
+{
+	for (int dy = -r; dy <= r; dy++) {
+		int dx = r;
+		while (dx > 0 && dx * dx + dy * dy > r * r)
+			dx--;
+		gfx_hline(cx - dx, cy + dy, 2 * dx + 1, c);
+	}
+}
+
+static uint32_t gm_scale_m(uint8_t n)
+{
+	static const uint32_t scales[] = { 1000u, 5000u, 10000u, 50000u, 100000u, 500000u, 1000000u };
+	uint32_t max_m = 0;
+	for (uint8_t i = 0; i < n; i++) {
+		radio_ysf_peer_t p;
+		uint32_t d;
+		uint16_t brg;
+		if (ui_svc_ysf_peer(i, &p) && ui_svc_ysf_peer_range(&p, &d, &brg) && d > max_m)
+			max_m = d;
+	}
+	for (uint8_t i = 0; i < sizeof scales / sizeof scales[0]; i++)
+		if (max_m <= scales[i])
+			return scales[i];
+	return 1000000u;
+}
+
+static void gm_draw_list(uint8_t n, int y)
+{
+	const font_t *sm = ui_layout.small;
+	int w = gfx_width(), row_h = sm->h + 2;
+	char buf[40], fit[40];
+	sbuf_t b;
+
+	if (n == 0) {
+		gfx_text(sm, 0, y + 2, TR(YSF_GM_EMPTY, "No stations heard"), ui_col.dim);
+		return;
+	}
+	int rows = (ui_layout.hint_y - y) / row_h;
+	if (rows < 1)
+		rows = 1;
+	int first = gm_sel >= rows ? gm_sel - rows + 1 : 0;
+	for (int r = 0; r < rows && first + r < n; r++) {
+		uint8_t idx = (uint8_t)(first + r);
+		radio_ysf_peer_t p;
+		if (!ui_svc_ysf_peer(idx, &p))
+			break;
+		bool sel = idx == gm_sel;
+		int ry = y + r * row_h;
+		if (sel)
+			gfx_fill(0, ry, w, row_h, ui_col.focus);
+		color_t fg = sel ? ui_col.focus_fg : ui_col.fg;
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, p.call);
+		uint32_t d;
+		uint16_t brg;
+		if (ui_svc_ysf_peer_range(&p, &d, &brg)) {
+			sb_chr(&b, ' ');
+			sb_range(&b, d, brg);
+		}
+		if (p.alt_m != 0) {
+			sb_chr(&b, ' ');
+			if (p.alt_m < 0) {
+				sb_chr(&b, '-');
+				sb_u32(&b, (uint32_t)(-p.alt_m), 1);
+			} else {
+				sb_u32(&b, (uint32_t)p.alt_m, 1);
+			}
+			sb_chr(&b, 'm');
+		}
+		gfx_text_fit(sm, buf, w - 2, fit, sizeof fit);
+		gfx_text(sm, 1, ry + 1, fit, fg);
+	}
+}
+
+static void gm_draw_radar(uint8_t n, int y)
+{
+	int w = gfx_width(), h = ui_layout.hint_y - y - 1;
+	bool below = gfx_height() > w;
+	int side = below ? w - 2 : (h < w ? h : w);
+	if (below && side > h - (ui_layout.small->h * 2 + 4))
+		side = h - (ui_layout.small->h * 2 + 4);
+	int r = side / 2 - 2;
+	if (r < 12)
+		r = 12;
+	int cx = below ? w / 2 : r + 2, cy = y + r + 2;
+	uint32_t scale_m = gm_scale_m(n);
+	const font_t *t = ui_layout.tiny, *sm = ui_layout.small;
+
+	gm_circle(cx, cy, r, ui_col.line);
+	gm_circle(cx, cy, r / 2, ui_col.line);
+	gfx_hline(cx - r, cy, 2 * r + 1, ui_col.line);
+	gfx_vline(cx, cy - r, 2 * r + 1, ui_col.line);
+	gfx_text(t, cx + 2, cy - r, "N", ui_col.dim);
+	gm_disc(cx, cy, 1, ui_col.dim);
+
+	for (uint8_t i = 0; i < n; i++) {
+		radio_ysf_peer_t p;
+		uint32_t d;
+		uint16_t brg;
+		if (!ui_svc_ysf_peer(i, &p) || !ui_svc_ysf_peer_range(&p, &d, &brg))
+			continue;
+		uint32_t px_r = d >= scale_m ? (uint32_t)r : d * (uint32_t)r / scale_m;
+		int sx = cx + (int)px_r * gm_isin(brg) / 256;
+		int sy = cy - (int)px_r * gm_isin(brg + 90) / 256;
+		if (i == gm_sel)
+			gm_disc(sx, sy, 3, ui_col.rx);
+		else
+			gm_circle(sx, sy, 2, ui_col.fg);
+	}
+
+	int lx = below ? 2 : cx + r + 5;
+	int ly = below ? cy + r + 3 : y + 2;
+	char buf[32], fit[32];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_u32(&b, scale_m / 1000u, 1);
+	sb_str(&b, "km");
+	gfx_text(t, lx, ly, buf, ui_col.dim);
+	ly += t->h + 2;
+
+	radio_ysf_peer_t p;
+	if (n > 0 && ui_svc_ysf_peer(gm_sel, &p)) {
+		gfx_text_fit(sm, p.call, w - lx, fit, sizeof fit);
+		gfx_text(sm, lx, ly, fit, ui_col.fg);
+		ly += sm->h + 1;
+		uint32_t d;
+		uint16_t brg;
+		sb_init(&b, buf, sizeof buf);
+		if (ui_svc_ysf_peer_range(&p, &d, &brg)) {
+			sb_range(&b, d, brg);
+		} else {
+			sb_str(&b, "No GPS");
+		}
+		gfx_text_fit(sm, buf, w - lx, fit, sizeof fit);
+		gfx_text(sm, lx, ly, fit, ui_col.rx);
+		ly += sm->h + 1;
+		if (p.alt_m != 0 && ly + sm->h <= ui_layout.hint_y) {
+			sb_init(&b, buf, sizeof buf);
+			if (p.alt_m < 0) {
+				sb_chr(&b, '-');
+				sb_u32(&b, (uint32_t)(-p.alt_m), 1);
+			} else {
+				sb_u32(&b, (uint32_t)p.alt_m, 1);
+			}
+			sb_chr(&b, 'm');
+			gfx_text_fit(sm, buf, w - lx, fit, sizeof fit);
+			gfx_text(sm, lx, ly, fit, ui_col.dim);
+		}
+	} else {
+		gfx_text(sm, lx, ly, "No peers", ui_col.dim);
+	}
+}
+
+static void gm_draw(void)
+{
+	uint8_t n = ui_svc_ysf_peer_count();
+	if (gm_sel >= n)
+		gm_sel = n > 0 ? (uint8_t)(n - 1u) : 0;
+	gfx_clear(ui_col.bg);
+	int y = ui_draw_top(ui_view(), &ui_st, "GM",
+			    gm_page == GM_PG_RADAR ? TR(YSF_GM_RADAR, "Radar") : TR(YSF_GM_LIST, "List")) + 2;
+	if (gm_page == GM_PG_RADAR)
+		gm_draw_radar(n, y);
+	else
+		gm_draw_list(n, y);
+	ui_draw_bottom(&ui_st, gm_page == GM_PG_RADAR ? TR(YSF_GM_HINT_RADAR, "OK List  Up/Dn  Back") :
+		       TR(YSF_GM_HINT_LIST, "OK Radar  Up/Dn  Back"));
+	ui_draw_banner(&ui_st);
+}
+
+static bool gm_key(const input_event_t *ev)
+{
+	uint8_t n = ui_svc_ysf_peer_count();
+	if (ev->action == ACT_ENC_STEP) {
+		int dir = ev->value > 0 ? 1 : ev->value < 0 ? -1 : 0;
+		if (dir != 0 && n > 0) {
+			gm_sel = (uint8_t)((gm_sel + n + dir) % n);
+			ui_dirty();
+			return true;
+		}
+		return false;
+	}
+	if (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT)
+		return false;
+	if (ev->action == ACT_NAV_DOWN && n > 0) {
+		gm_sel = (uint8_t)((gm_sel + 1u) % n);
+		ui_dirty();
+		return true;
+	}
+	if (ev->action == ACT_NAV_UP && n > 0) {
+		gm_sel = (uint8_t)((gm_sel + n - 1u) % n);
+		ui_dirty();
+		return true;
+	}
+	if (ev->gesture == GESTURE_PRESS &&
+	    (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT || ev->action == ACT_SELECT)) {
+		gm_page = (uint8_t)((gm_page + 1u) % GM_PG_COUNT);
+		ui_dirty();
+		return true;
+	}
+	return false;
+}
+
+static void gm_enter(void)
+{
+	gm_page = GM_PG_LIST;
+	gm_sel = 0;
+}
+
+const ui_scr_def_t ui_ysf_gm_screen = {
+	.name = "ysf-gm", .flags = SF_FIELD, .key = gm_key, .draw = gm_draw, .enter = gm_enter,
+};
+#endif	// CONFIG_YSF_GM
 #endif	// CONFIG_YSF

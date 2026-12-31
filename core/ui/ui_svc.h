@@ -132,6 +132,7 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
 uint8_t ui_svc_ysf_peer_count(void);
 bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out);
 bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out);
+bool ui_svc_ysf_peer_range(const radio_ysf_peer_t *p, uint32_t *dist_m, uint16_t *bearing);
 bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text);
 #endif
 #endif

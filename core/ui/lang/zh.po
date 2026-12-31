@@ -5274,6 +5274,31 @@ msgctxt "HINT_OK_CONNECT_BACK"
 msgid "OK connect  Back"
 msgstr "OK 连接  返回"
 
+#: core/ui/ui_rooms.c
+msgctxt "YSF_GM_EMPTY"
+msgid "No stations heard"
+msgstr ""
+
+#: core/ui/ui_rooms.c
+msgctxt "YSF_GM_RADAR"
+msgid "Radar"
+msgstr ""
+
+#: core/ui/ui_rooms.c
+msgctxt "YSF_GM_LIST"
+msgid "List"
+msgstr ""
+
+#: core/ui/ui_rooms.c
+msgctxt "YSF_GM_HINT_RADAR"
+msgid "OK List  Up/Dn  Back"
+msgstr ""
+
+#: core/ui/ui_rooms.c
+msgctxt "YSF_GM_HINT_LIST"
+msgid "OK Radar  Up/Dn  Back"
+msgstr ""
+
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
 msgid "TLE is 14+ days old; refresh from site"

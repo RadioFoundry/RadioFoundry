@@ -239,6 +239,11 @@ bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out)
 	return radio_ysf_peer_find(call, out);
 }
 
+bool ui_svc_ysf_peer_range(const radio_ysf_peer_t *p, uint32_t *dist_m, uint16_t *bearing)
+{
+	return radio_ysf_peer_range(p, dist_m, bearing);
+}
+
 bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text)
 {
 	radio_get_view(&ui_svc_view);
