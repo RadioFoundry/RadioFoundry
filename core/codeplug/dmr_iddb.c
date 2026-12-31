@@ -404,17 +404,27 @@ static volatile uint32_t db_gen;
 
 static bool iddb_init(void)
 {
-	iddb_t d;
-	memset(&d, 0, sizeof d);
-	bool ok = iddb_fill(&d);
-	storage_quick_lock();
-	db_gen++;
-	DB_BARRIER();
-	db = d;
-	DB_BARRIER();
-	db_gen++;
-	storage_quick_unlock();
-	return ok;
+	for (;;) {
+		// another task's state put in while this one read the flash may be newer (an upload's erase): read again
+		uint32_t g = db_gen;
+		iddb_t d;
+		memset(&d, 0, sizeof d);
+		DB_BARRIER();
+		bool ok = iddb_fill(&d);
+		storage_quick_lock();
+		bool fresh = g == db_gen;
+		if (fresh) {
+			db_gen++;
+			DB_BARRIER();
+			db = d;
+			DB_BARRIER();
+			db_gen++;
+		}
+		storage_quick_unlock();
+		if (fresh) {
+			return ok;
+		}
+	}
 }
 
 // Re-reads the header after a codeplug write, then waits out a copy in progress (the quick lock: a preempted writer
@@ -483,9 +493,9 @@ static uint32_t rec_addr(uint32_t i)
 
 // The ID of a record: 3 bytes LE binary, or 8 BCD digits (stored as a LE word, like the other LE fields of the
 // database; the interop spec doesn't say). 0 if malformed
-static uint32_t rec_id(const uint8_t *r)
+static uint32_t rec_id(const uint8_t *r, bool packed)
 {
-	if (db.packed) {
+	if (packed) {
 		return (uint32_t)r[0] | ((uint32_t)r[1] << 8) | ((uint32_t)r[2] << 16);
 	}
 	uint32_t w = (uint32_t)r[0] | ((uint32_t)r[1] << 8) | ((uint32_t)r[2] << 16) | ((uint32_t)r[3] << 24);
@@ -500,20 +510,20 @@ static uint32_t rec_id(const uint8_t *r)
 	return v;
 }
 
-static void rec_text(const uint8_t *r, char *out, size_t len)
+static void rec_text(const uint8_t *r, unsigned rec, bool packed, char *out, size_t len)
 {
 	size_t n = 0;
 
-	if (db.packed) {
+	if (packed) {
 		const uint8_t *t = r + 3;
-		unsigned chars = (db.rec - 3u) * 4u / 3u;
+		unsigned chars = (rec - 3u) * 4u / 3u;
 		for (unsigned j = 0; j < chars && n + 1 < len; j++) {
 			unsigned bit = 6u * j;
-			uint16_t w = (uint16_t)((t[bit / 8u] << 8) | (bit / 8u + 1u < db.rec - 3u ? t[bit / 8u + 1u] : 0u));
+			uint16_t w = (uint16_t)((t[bit / 8u] << 8) | (bit / 8u + 1u < rec - 3u ? t[bit / 8u + 1u] : 0u));
 			out[n++] = unpack6((uint8_t)((w >> (10u - bit % 8u)) & 0x3Fu));
 		}
 	} else {
-		for (unsigned i = 4; i < db.rec && n + 1 < len; i++) {
+		for (unsigned i = 4; i < rec && n + 1 < len; i++) {
 			uint8_t c = r[i];
 			if (c == 0 || c == 0xFF) {
 				break;
@@ -527,20 +537,26 @@ static void rec_text(const uint8_t *r, char *out, size_t len)
 	out[n] = '\0';
 }
 
-// noinline: its record and a re-read's copy of db (iddb_init) are never on the stack at once
+// noinline: its record and a re-read's copy of db (iddb_init) are never on the stack at once. What sizes a read is
+// taken once and checked: a re-read on another task may replace db meanwhile (that answer is then read again)
 static bool __attribute__((noinline)) rec_lookup(uint32_t id, char *out, size_t len)
 {
 	uint8_t r[IDDB_RECORD_MAX];
 	uint32_t lo = 0, hi = db.count;
+	uint8_t rec = db.rec;
+	bool packed = db.packed;
 
+	if (rec < 4u || rec > IDDB_RECORD_MAX) {
+		return false;
+	}
 	while (lo < hi) {
 		uint32_t mid = lo + (hi - lo) / 2u;
-		if (!rd(rec_addr(mid), r, db.rec)) {
+		if (!rd(rec_addr(mid), r, rec)) {
 			return false;
 		}
-		uint32_t rid = rec_id(r);
+		uint32_t rid = rec_id(r, packed);
 		if (rid == id) {
-			rec_text(r, out, len);
+			rec_text(r, rec, packed, out, len);
 			return true;
 		}
 		if (rid < id) {
