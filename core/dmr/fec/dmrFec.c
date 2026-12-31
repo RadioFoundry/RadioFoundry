@@ -693,45 +693,62 @@ void dmrFecFieldSymbols(const uint8_t *field, int8_t *sym)
 	}
 }
 
-// Each cease field, sampled from 3 quarter symbols early to DMR_CEASE_LATE symbols late (a mix of each symbol and the
-// next one), against the symbols: the nearest one is ours when its color code is and its squared error is small.
-// Measured errors were up to 42 * 256 for an RC and 160 * 256 or more for any other field. The other color codes are
-// tried only when ours is near enough
+// The squared error between the symbols and a field's, the field sampled late quarter symbols after 1 symbol early (a
+// mix of each symbol and the next one)
+static int ceaseError(const int8_t *sym, const int8_t *x, int late)
+{
+	int part = late & 3;
+	const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
+	int error = 0;
+
+	for (int i = 1; i < 23; i++)
+	{
+		int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
+
+		error += d * d;
+	}
+	return error;
+}
+
+// Our color code's cease command and request, from 3 quarter symbols early to DMR_CEASE_LATE symbols late: the nearest
+// is ours when its squared error is small and no other color code's EMB fits better at that timing (the RC symbols are
+// the same in each). Measured errors were up to 42 * 256 for an RC and 160 * 256 or more for any other field
 bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *command)
 {
-	int best = 60 * 256;
-	bool ours = false;
+	int best = 60 * 256, bestLate = 0;
+	uint8_t field[6];
+	int8_t x[24];
 
-	for (uint8_t k = 0; k < 32 && (k < 2 || ours); k++)
+	for (uint8_t k = 0; k < 2; k++)
 	{
-		uint8_t field[6];
-		int8_t x[24];
-		uint8_t rc = DMR_RC_CEASE + (k & 1);
+		uint8_t rc = (uint8_t)(DMR_RC_CEASE + k);
 
-		dmrFecRcField((uint8_t)((colorCode + (k >> 1)) & 0x0Fu), rc, field);
+		dmrFecRcField(colorCode & 0x0Fu, rc, field);
 		dmrFecFieldSymbols(field, x);
-		for (int late = 1; late <= 4 * (DMR_CEASE_LATE + 1); late++)	// quarter symbols, from 1 symbol early
+		for (int late = 1; late <= 4 * (DMR_CEASE_LATE + 1); late++)
 		{
-			int part = late & 3;
-			const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
-			int error = 0;
+			int error = ceaseError(sym, x, late);
 
-			for (int i = 1; i < 23; i++)
-			{
-				int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
-
-				error += d * d;
-			}
 			if (error < best)
 			{
 				best = error;
-				ours = k < 2;
-				if (ours)
-				{
-					*command = rc;
-				}
+				bestLate = late;
+				*command = rc;
 			}
 		}
 	}
-	return ours;
+	if (bestLate == 0)
+	{
+		return false;
+	}
+	for (uint8_t k = 1; k < 16; k++)
+	{
+		dmrFecRcField((uint8_t)((colorCode + k) & 0x0Fu), *command, field);
+		dmrFecFieldSymbols(field, x);
+		if (ceaseError(sym, x, bestLate) < best)
+		{
+			return false;
+		}
+	}
+	return true;
 }
