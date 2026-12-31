@@ -66,7 +66,7 @@ def test_scan_timing(radio, sdr_bench, pytestconfig):
     callsign = pytestconfig.getoption("callsign")
     rows, bad = [], {}
     with setup_skips(), sb.port_lock(radio.link.port):     # one scan bench run at a time (the sweep, this test)
-        modes = scan_modes(radio, callsign)
+        modes = sb.sendable(sdr_bench, scan_modes(radio, callsign))
         probe = radio.codeplug_read()
         lo, hi = cps_client.SETTINGS_AREA
         if cps_client.area_state(bytes(probe[lo:hi])) != "valid":

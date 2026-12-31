@@ -311,7 +311,10 @@ def tune(args, radio):
     span = tuple(float(x) for x in args.band.split(":")) if args.band else sb.bench_span(radio, bench)
     if span is None:
         sys.exit("the bench transmits on none of the radio's bands")
-    modes = [m for m in args.modes.split(",") if m not in sb.STORED or sb.STORED[m] in radio.features()]
+    built = [m for m in args.modes.split(",") if m not in sb.STORED or sb.STORED[m] in radio.features()]
+    modes = sb.sendable(bench, built)
+    if modes != built:
+        print(f"no {', '.join(m for m in built if m not in modes)}: the bench board doesn't send it")
 
     probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA

@@ -121,8 +121,17 @@ IDLE = bytes.fromhex("FF83DF1732094ED1E7CD8A91")      # an idle burst's 96 bits 
 DMR_TG = 9                          # what a DMR channel with no contact talks to: the bench calls it
 P25_NAC = 0x2A5                     # test_p25.py STORED_NAC
 P25_TG, P25_SRC = 4001, 1234567
+P25_PAIRS_MAX = 4                   # LDU pairs a request holds, header and terminator included (test_p25.RX_PAIRS)
 NXDN_SRC = 1001                     # the bench's unit; the channel (test_nxdn.make_nxdn) has its RAN, group 1
 NXDN_SYMS_MAX = 8192                # symbols a bench board takes in the request (test_nxdn.FSK4_HEX_MAX)
+
+
+def sendable(bench, modes):
+    """modes without the 4FSK ones (P25, NXDN, YSF) the bench board can't send: SdrBench.tx_start skips the whole test on
+    one, the other modes with it. A board whose modem sends only some airs names them (signal_modes.tx_air)"""
+    signal = bench._api_info().get("signal_modes") or {}
+    airs = (signal.get("tx_air") or STORED) if "fsk4" in signal.get("tx", []) else ()
+    return [m for m in modes if m not in STORED or m in airs]
 
 
 def bcd_tone(hz):
@@ -393,19 +402,20 @@ class Signals:
             return self.bench._api_job("bench_tx", f"--freq {mhz} --cc {DMR_CC} outbound --seconds {span:g} "
                                                    f"--voice '{json.dumps(call, separators=(',', ':'))}'", span,
                                        key_s=span)
-        if mode == "p25":
+        if mode == "p25":       # as many LDU pairs as the request holds, repeated for the call's length (test_p25's scan)
             if self.p25 is None:
                 import p25tool
                 path, exp = os.path.join(self.tmp, "p25.dibits"), os.path.join(self.tmp, "p25.json")
                 p25tool.run(["gen", path, exp, "--nac", f"{P25_NAC:x}", "--tg", P25_TG, "--src", P25_SRC,
-                             "--pairs", max(1, round(s / 0.36)), "--lead", 96, "--tail", 48])
+                             "--pairs", max(1, min(round(s / 0.36), P25_PAIRS_MAX)), "--lead", 96, "--tail", 48])
                 with open(exp) as f:
                     n = json.load(f)["total_syms"]
                 with open(path, "rb") as f:
                     self.p25 = (n, f.read())
             n, data = self.p25
-            return self.bench.tx_start("fsk4", mhz, None, air="p25", max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
-                                       shape="c4fm", clip_hz=4064, power_dbm=dbm)
+            reps = max(1, round(s * 4800 / n))
+            return self.bench.tx_start("fsk4", mhz, None, air="p25", max_s=reps * n / 4800 + 2, symbols=n,
+                                       hex=data.hex(), shape="c4fm", clip_hz=4064, repeat=reps, power_dbm=dbm)
         if mode == "nxdn":      # 4800 bit/s: 2400 symbols/s, 20 ms voice frames, as long as the request holds
             import test_nxdn
             baud, dev = test_nxdn.RATES["4800"]
@@ -545,6 +555,20 @@ def trial(watch, signals, pos, mode, hz, call_s, hear=None):
 # ── runs over a bench zone ──────────────────────────────────────────────
 
 CALL_TRIES = 3          # times a call the bench failed to send is tried before the run stops
+TRIAL_S = 10            # a trial's time beside its call: the wait before it, the key-up, the scan's resume delay, a retry
+
+
+@contextlib.contextmanager
+def lease_for(bench, seconds):
+    """The bench's lease, long enough for seconds of calls: a set's length goes with the zone's channels and the calls
+    on each, and the board ends a session at its limit (SdrBench.lease_max, 300 s in a HIL run), mid-set"""
+    was = bench.lease_max
+    bench.lease_max = max(was, round(seconds))
+    try:
+        with bench.lease():
+            yield
+    finally:
+        bench.lease_max = was
 
 
 class Bench:
@@ -570,7 +594,7 @@ class Bench:
         radio.link.vfo(True)
         time.sleep(0.5)
         v = radio.core()
-        hz0, mode0 = as_int(v.get("rx_hz"), 0), v.get("mode")
+        hz0, tx0, mode0 = as_int(v.get("rx_hz"), 0), as_int(v.get("tx_hz"), 0), v.get("mode")
         try:
             radio.link.vfo_set(hz)
             radio.link.dmr_fields(mode="fm")
@@ -596,7 +620,7 @@ class Bench:
                 self._write({"onset": {"mode": m, "ms": [round(g * 1000) for g in got]}})
         finally:
             if hz0:
-                radio.link.vfo_set(hz0)
+                radio.link.vfo_set(hz0, tx0 or None)    # without the TX frequency a split VFO comes back simplex
             if mode0:
                 radio.link.dmr_fields(mode=mode0)
             radio.leave_vfo()
@@ -619,7 +643,7 @@ class Bench:
                      (f", probes with the bench silent: {noisy}" if noisy else ""))
             order = [(pos, m, hz) for pos, (_, m, hz) in enumerate(self.plan) if m in modes] * reps
             random.shuffle(order)
-            with self.bench.lease():
+            with lease_for(self.bench, len(order) * (self.call_s + TRIAL_S)):
                 for pos, m, hz in order:
                     time.sleep(random.uniform(0.1, 1.0))      # a random point of the scan's round
                     for again in range(CALL_TRIES):
@@ -851,7 +875,7 @@ def quiet_levels(radio, hzs, reads=15):
     radio.link.vfo(True)
     time.sleep(0.5)
     v = radio.core()
-    hz0, mode0 = as_int(v.get("rx_hz"), 0), v.get("mode")
+    hz0, tx0, mode0 = as_int(v.get("rx_hz"), 0), as_int(v.get("tx_hz"), 0), v.get("mode")
     try:
         for hz in hzs:
             radio.link.vfo_set(hz)
@@ -864,7 +888,7 @@ def quiet_levels(radio, hzs, reads=15):
             out[hz] = statistics.median(r)
     finally:
         if hz0:
-            radio.link.vfo_set(hz0)
+            radio.link.vfo_set(hz0, tx0 or None)    # without the TX frequency a split VFO comes back simplex
         if mode0:
             radio.link.dmr_fields(mode=mode0)
         radio.link.vfo(False)
