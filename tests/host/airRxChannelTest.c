@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Receive through a modeled radio: P25, NXDN 4800, NXDN 9600 and YSF frames sent as FM, through noise, a frequency
+// Receive through a modeled radio: P25, NXDN 4800, NXDN 9600, YSF and (airRxChannelTestM17) M17 frames sent as FM, through noise, a frequency
 // offset or Rayleigh fading, a receiver's channel filter, its discriminator and an audio path that loses the top of
 // the band, then the soft modem (core/air/air_softmodem.c) and the framer. At each point it counts the frames lost
 // (not delivered where sent, or 10 % of their symbols wrong) and checks them against a limit. The limits are the
@@ -11,6 +11,9 @@
 // mode's frame sync and random symbols, and the framer runs without the modes' head hooks, so no unit's content is
 // needed. Floating point contraction is off for this test (Makefile); a C library whose math functions round
 // differently can still move a count by a frame or two, which the limits' margins cover.
+//
+// It is built twice: as airRxChannelTestM17 with CONFIG_M17, which adds M17 and runs every mode through the soft
+// modem's gates as an M17 build has them.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +22,9 @@
 #include "air/air_framer.h"
 #include "air/air_softmodem.h"
 #include "air/air_syms.h"
+#if CONFIG_M17
+#include "m17/m17_rx.h"
+#endif
 #include "nxdn/nxdn.h"
 #include "p25/p25.h"
 #include "ysf/ysf.h"
@@ -339,6 +345,9 @@ static const case_t CASES[] = {
 	{ &nxdn_air_mode, "NXDN 4800", { 1.5, 8.5, 79.8, 100, 25.2, 25.8, 6.5, 2, 6.5 } },
 	{ &nxdn_air_mode_9600, "NXDN 9600", { 1, 1.6, 13.5, 61.8, 10.8, 11.4, 2.8, 1.6, 5.4 } },
 	{ &ysf_air_mode, "YSF", { 1.9, 1.9, 1.9, 1.9, 2.5, 5, 3.1, 1.9, 2.5 } },
+#if CONFIG_M17
+	{ &m17_air_mode, "M17", { 1, 4.3, 1.3, 3, 3.8, 3.5, 2.5, 1, 2.8 } },
+#endif
 };
 
 int main(void)
