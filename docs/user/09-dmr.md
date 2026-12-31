@@ -299,7 +299,7 @@ The beep at the end of a call you hear is the call end tone. The channel's **Tal
 ## Digital monitor
 
 Digital monitor plays every call on this frequency: any talkgroup, either timeslot, any color code. It plays one
-call at a time, the first it hears, until that call ends. The call screen shows the call's timeslot, and its color code
+call at a time, the first it hears, until that call ends. Home shows the call's timeslot, and its color code
 when it differs from the channel's ("TS2 CC7"). To talk to them, set the channel to that timeslot and color code
 (**\***, **2** and **\***, **3**).
 
