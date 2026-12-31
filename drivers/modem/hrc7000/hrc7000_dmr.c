@@ -562,9 +562,9 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 			e->st.rc_tap_changed++;
 		}
 	}
-	// Both areas' bits first: a clean RC in one isn't sent as a weak one the other's symbols fit
+	// Both areas' bits first, then their symbols: a clean RC in one isn't sent as a weak one the other gave
 	for (int pass = 0; pass < 2 && !found; pass++) {
-		for (int a = 0; a < 2 && !found; a++) {
+		for (int a = 0; a < 2 && !(found && !weak); a++) {
 			if (!(pass == 0 ? bits[a] : syms[a])) {
 				continue;
 			}
@@ -583,7 +583,13 @@ ENG_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 				}
 			}
 			if (pass == 0) {
-				found = dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command, &weak) >= 0;
+				uint8_t c;
+				bool w;
+				if (dmrFecRcFromField(field, (uint8_t)e->cc_filter, &c, &w) >= 0 && (!found || !w)) {
+					found = true;
+					command = c;
+					weak = w;
+				}
 				continue;
 			}
 			// While we send, the receiver's symbol timing slides, 3 symbols in a minute: matched by its symbols,
