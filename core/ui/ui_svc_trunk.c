@@ -38,6 +38,11 @@ void ui_svc_t3_cancel(void)
 	radio_req_t3(RADIO_T3_CANCEL);
 }
 
+void ui_svc_t3_end(void)
+{
+	radio_req_t3(RADIO_T3_END);
+}
+
 void ui_svc_t3_poll(uint32_t id)
 {
 	radio_req_t3_poll(id);
@@ -57,6 +62,7 @@ typedef struct {
 	uint32_t gw;
 	char *out;
 	size_t len;
+	bool ring;
 	bool on;
 } cli_ctx_t;
 
@@ -64,7 +70,9 @@ static void cli_get(const radio_t3_view_t *x, void *ctx)
 {
 	cli_ctx_t *c = ctx;
 	c->on = x->on;
-	if (!x->call_cli || x->cli_gw != c->gw || x->cli_n == 0 || x->state != T3_FOLLOW) {
+	// The call's, or the ringing call's (not followed yet) where the caller asks for it: an earlier call from the
+	// gateway isn't named by it
+	if (!x->call_cli || !t3_ms_same_party(x->cli_gw, c->gw) || x->cli_n == 0 || (x->state != T3_FOLLOW && !c->ring)) {
 		return;
 	}
 	char d[T3_DIAL_MAX + 1];
@@ -73,18 +81,19 @@ static void cli_get(const radio_t3_view_t *x, void *ctx)
 }
 #endif
 
-bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len)
+bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len)
 {
 #if CONFIG_DMR_TRUNK_GW
 	if (!t3_dial_gw(gw) || len == 0) {
 		return false;
 	}
 	out[0] = '\0';
-	cli_ctx_t c = { .gw = gw, .out = out, .len = len };
+	cli_ctx_t c = { .gw = gw, .out = out, .len = len, .ring = ring };
 	radio_with_t3_view(cli_get, &c);
 	return c.on;
 #else
 	(void)gw;
+	(void)ring;
 	(void)out;
 	(void)len;
 	return false;

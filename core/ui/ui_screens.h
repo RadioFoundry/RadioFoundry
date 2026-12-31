@@ -177,14 +177,11 @@ bool ui_quick_trunked(const radio_view_t *v);
 // True when a contact name only repeats its ID ("TG 123" for talkgroup 123): Home then shows the ID once
 bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 
-// Fonts and region positions for the current display, from gfx_width() / gfx_height()
+// Fonts and the status strip's and hint row's places for the current display, from gfx_width() / gfx_height(). Home's
+// rows are the theme's (core/ui/theme)
 typedef struct {
 	const font_t *tiny, *small, *medium, *large;
 	int strip_h;
-	int zone_y;		// < 0: no zone line on this display
-	int channel_y, talk_y, chips_y;
-	int sep_y;		// < 0: no separator
-	int activity_y, activity_h;
 	int hint_y;
 	int row_h;		// list row height
 } ui_layout_t;
@@ -332,7 +329,28 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
-bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+bool ui_sb_phone(sbuf_t *b, uint32_t id, bool private_call, const char *digits);
+bool ui_sb_gw_caller(sbuf_t *b, uint32_t src, bool ring);	// ring: the ringing call's number too
+#if CONFIG_DMR
+// A caller's name as long as the radio keeps it: the DMR ID database's whole text (ui_svc_caller_text) where the view's
+// short_name was cut from it, else short_name. out holds the text returned (RADIO_CALLER_TEXT_MAX + 1)
+const char *ui_caller_text(uint32_t id, const char *short_name, char *out, size_t len);
+#endif
+#if CONFIG_DMR
+// The DMR call's texts, shared by the call screens (core/ui/theme) and Home's last heard
+void ui_sb_caller(sbuf_t *b, const radio_dmr_call_t *c);	// the contact name, else the ID
+void ui_sb_call_dst(sbuf_t *b, const radio_dmr_call_t *c);	// "TG 123 Main Ops", "Private to you"
+void ui_sb_dmr_target(sbuf_t *b, uint32_t id, bool private_call, const char *name);
+size_t ui_callsign_len(const char *t);	// the callsign a caller's text starts with, else 0
+#endif
+// A signal meter of dbm, segments for -120 .. -60 dBm
+void ui_draw_meter(int x, int y, int w, int h, int16_t dbm);
+// One line of t wrapped at spaces into line; returns where the next starts
+const char *ui_wrap_line(const font_t *f, const char *t, int max_w, char *line, size_t cap);
+// A font by its cell (tools/theme.py): 5x8, 6x12, 8x16, 12x24, the largest, 9x18; anti-aliased on a color panel
+const font_t *ui_cell_font(uint8_t cell);
+// s cut at its end to max_w (a word cut on Latin text, whole characters on wide ones)
+void ui_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
 
 #if CONFIG_YSF
 // A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play

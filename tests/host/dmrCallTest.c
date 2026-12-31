@@ -1319,7 +1319,7 @@ static void test_cach_ticks_cc_flag(void)
 	CHECK(V()->repeater_up);
 	slot_ok = false;
 	sim.repeater = false;
-	modem_under_test = NULL;
+	modem_under_test = &sim_modem;
 }
 
 static void test_slot_verified(void)
@@ -3514,9 +3514,11 @@ static void test_tscc_refuses_conventional(void)
 	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
 	run_ms(60);
 	CHECK(V()->tscc);
+	unsigned moves = sim.rx_moves;
 	dmr_call_moved();
 	run_ms(20);
 	CHECK(!V()->tscc);
+	CHECK(sim.rx_moves == moves + 1);	// the modem's too (hal_dmr_modem_t.rx_moved)
 	// ... and with the outbound: the short LC holds only while the repeater is up
 	rx_short_lc(DMR_SLCO_C_SYS_PARMS);
 	run_ms(60);
@@ -5032,7 +5034,7 @@ static void test_alias_formats(void)
 	CHECK(strcmp(ta.text, "J?r?me") == 0 && ta.complete);
 }
 
-static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc)
+static void rx_pi_header_burst_at(const uint8_t info[10], uint8_t cc, bool good_crc, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -5047,7 +5049,12 @@ static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc
 	uint16_t crc = (uint16_t)(fec_crc_ccitt(info, 10) ^ DMR_CRC_MASK_PI);
 	b.payload[10] = (uint8_t)(crc >> 8);
 	b.payload[11] = (uint8_t)(good_crc ? crc : ~crc);
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc)
+{
+	rx_pi_header_burst_at(info, cc, good_crc, 0);
 }
 
 // A repeater's call joined in digital monitor before the modem numbered the slots (its first burst has slot 0), its LC
@@ -5290,6 +5297,170 @@ static void test_crypt_batched(void)
 		CHECK(crypt_log[n].voice_index == n % 6 && crypt_log[n].superframe == n / 6);
 	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
 	run_ms(500);
+}
+
+// An encrypted call's headers (three, or none: missed) and its PI header, reported in pi_slot (0: no slot count)
+#define CRYPT_PI_SLOT	1006u
+static const uint8_t crypt_pi_info[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+
+static void crypt_call_start(uint8_t lc[9], bool header, uint32_t pi_slot)
+{
+	crypt_n = 0;
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_PRIVACY;
+	for (unsigned h = 0; header && h < 3; h++) {
+		rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, pi_slot != 0 ? pi_slot - 6u + 2u * h : 0);
+		run_ms(60);
+	}
+	rx_pi_header_burst_at(crypt_pi_info, 1, true, pi_slot);
+	dmr_call_poll(now);
+}
+
+// The modem task held up as the voice starts: burst A is on air a frame after the PI header and reaches the stack up to
+// 400 ms after it, with the bursts since. No burst was missed, so the call starts at superframe 0, whenever it is
+// handled. With the headers missed too, the voice is heard from burst E and played from the F that gives the LC
+static void test_crypt_held_start(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+
+	c.crypt = crypt_hook;
+	for (unsigned k = 0; k < 2; k++) {
+		bool header = k == 0;
+		unsigned first = header ? 0 : 5;
+
+		for (unsigned held = 60; held <= (header ? 400u : 700u); held += 20) {
+			unsigned frame = 1, t = 0;	// t: ms since the PI header
+
+			setup(&c);
+			crypt_call_start(lc, header, CRYPT_PI_SLOT);
+			for (unsigned n = header ? 0 : 4; n < 18; n++) {
+				unsigned air = 60 * (n + 1);
+
+				if (air > held) {
+					if (t < held) {
+						now += held - t;	// no poll until here
+						dmr_call_poll(now);
+						t = held;
+					}
+					run_ms(air - t);
+					t = air;
+				}
+				rx_voice_at((uint8_t)(n % 6), 1, 0, DMR_SYNC_MS, &frame, n % 6 == 5 ? lc : NULL, false,
+					    CRYPT_PI_SLOT + 2u + 2u * n);
+			}
+			run_ms(20);
+			CHECK(V()->caller.pi_header && crypt_n == 18 - first);
+			for (unsigned n = 0; n < crypt_n && n < 18; n++)
+				CHECK(crypt_log[n].voice_index == (n + first) % 6 &&
+				      crypt_log[n].superframe == (n + first) / 6);
+		}
+	}
+}
+
+// A real late entry: the voice after the PI header is lost for one or two superframes, and the first burst played is
+// that much further into the keystream. Placed so with the modem's slot count running on, with no count (on either burst
+// or on one of them, where the difference alone would read as a slot or two), and with one that stood still: a receiver
+// restarted after 13 quiet slots has no slot interrupts until it finds the sync again. Both for a call that faded
+// meanwhile and for one still held
+static void test_crypt_late_start(void)
+{
+	enum { COUNT_RUNS, COUNT_NONE, COUNT_NOT_PI, COUNT_NOT_VOICE, COUNT_STOOD, COUNTS };
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+
+	c.crypt = crypt_hook;
+	for (unsigned lost = 1; lost <= 2; lost++)
+		for (unsigned count = 0; count < COUNTS; count++)
+			for (unsigned faded = 0; faded < 2; faded++) {
+				unsigned frame = 1;
+				uint32_t pi_slot = count == COUNT_NONE || count == COUNT_NOT_PI ? 0
+						 : count == COUNT_NOT_VOICE ? UINT32_MAX - 1u : CRYPT_PI_SLOT;
+				bool none = count == COUNT_NONE || count == COUNT_NOT_VOICE;
+				unsigned first = faded ? 1 : 0;	// a call taken up again starts at the second burst in a row
+
+				c.fade_ms = faded ? 0 : 1000;
+				setup(&c);
+				crypt_call_start(lc, true, pi_slot);
+				run_ms(60 + 360 * lost);
+				for (unsigned n = 0; n < 12; n++) {
+					uint32_t slot = pi_slot + 2u + 2u * n +
+						(count == COUNT_RUNS ? 12u * lost : count == COUNT_STOOD ? 12u : 0);
+
+					rx_voice_at((uint8_t)(n % 6), 1, 0, DMR_SYNC_MS, &frame, n % 6 == 5 ? lc : NULL,
+						    false, none ? 0 : slot);
+					run_ms(60);
+				}
+				CHECK(V()->caller.pi_header && V()->caller.late_entry == (faded != 0));
+				CHECK(crypt_n == 12 - first);
+				for (unsigned n = 0; n < crypt_n && n < 12; n++)
+					CHECK(crypt_log[n].voice_index == (n + first) % 6 &&
+					      crypt_log[n].superframe == lost + (n + first) / 6);
+			}
+}
+
+// The receiver restarted sooner than that (DMR_EV_SYNC_LOST: a chip that stalled or fell out of step), right after the PI
+// header: the slot count has stood still since, so the voice a superframe or two later comes a few slots on. The time
+// places it, both for a call that was open and for a PI header still waiting for its call
+static void test_crypt_sync_lost(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+
+	c.crypt = crypt_hook;
+	for (unsigned header = 0; header < 2; header++)
+		for (unsigned lost = 1; lost <= 2; lost++) {
+			unsigned frame = 1;
+			unsigned first = header ? 1 : 5;	// the second burst in a row, or the F with the LC
+
+			setup(&c);
+			crypt_call_start(lc, header != 0, CRYPT_PI_SLOT);
+			sim_event(DMR_EV_SYNC_LOST, 0);
+			run_ms(60 + 360 * lost);
+			for (unsigned n = 0; n < 12; n++) {
+				rx_voice_at((uint8_t)(n % 6), 1, 0, DMR_SYNC_MS, &frame, n % 6 == 5 ? lc : NULL, false,
+					    CRYPT_PI_SLOT + 2u + 2u * n);
+				run_ms(60);
+			}
+			CHECK(V()->caller.pi_header && V()->caller.late_entry && crypt_n == 12 - first);
+			for (unsigned n = 0; n < crypt_n && n < 12; n++)
+				CHECK(crypt_log[n].voice_index == (n + first) % 6 &&
+				      crypt_log[n].superframe == lost + (n + first) / 6);
+		}
+}
+
+// The same PI header reported again before its call (the voice LC headers missed): the keystream runs from the first
+// report, so its slot count goes with its time. Taken from the repeat, voice a superframe in counted as superframe 0.
+// The same with the receiver restarted between the two: the repeat's count, from after it, says nothing of the first
+static void test_crypt_pi_repeated(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+
+	c.crypt = crypt_hook;
+	for (unsigned restart = 0; restart < 2; restart++)
+		for (unsigned lost = 0; lost < 2; lost++)
+			for (unsigned again = 1; again <= 1 + 6 * lost; again++) {	// frames after the first
+				uint32_t stood = restart ? 2u * again : 0;	// slots the count missed
+				unsigned frame = 1;
+
+				setup(&c);
+				crypt_call_start(lc, false, CRYPT_PI_SLOT);
+				if (restart)
+					sim_event(DMR_EV_SYNC_LOST, 0);
+				run_ms(60 * again);
+				rx_pi_header_burst_at(crypt_pi_info, 1, true, CRYPT_PI_SLOT + 2u * again - stood);
+				run_ms(60 * (6 * lost + 5 - again));
+				for (unsigned n = 4; n < 12; n++) {	// from burst E: the F with the LC opens the call
+					rx_voice_at((uint8_t)(n % 6), 1, 0, DMR_SYNC_MS, &frame, n % 6 == 5 ? lc : NULL,
+						    false, CRYPT_PI_SLOT + 2u + 12u * lost + 2u * n - stood);
+					run_ms(60);
+				}
+				CHECK(V()->caller.pi_header && V()->caller.late_entry && crypt_n == 7);
+				for (unsigned n = 0; n < crypt_n && n < 7; n++)
+					CHECK(crypt_log[n].voice_index == (n + 5) % 6 &&
+					      crypt_log[n].superframe == lost + (n + 5) / 6);
+			}
 }
 
 static void test_crypt_hook(void)
@@ -7266,6 +7437,7 @@ int main(void)
 	test_rmo_listen_gaps();
 	test_rmo_monitor_wakeup();
 	test_cach_ticks_other_cc();
+	test_cach_ticks_cc_flag();
 	test_rmo_data_after_listened_over();
 	test_rmo_polite_cc_over_data();
 	test_tscc_refuses_conventional();
@@ -7307,6 +7479,10 @@ int main(void)
 	test_pi_header_and_emergency();
 	test_crypt_hook();
 	test_crypt_batched();
+	test_crypt_held_start();
+	test_crypt_late_start();
+	test_crypt_sync_lost();
+	test_crypt_pi_repeated();
 	test_crypt_tx();
 	test_private_calls();
 	test_basic_privacy();

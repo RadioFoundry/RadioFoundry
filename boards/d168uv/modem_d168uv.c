@@ -201,7 +201,6 @@ static const sct_dmr_port_t port = {
 	.no_own_id = true,
 	.rx_ready = CR_READY,
 	.rx_settle_ms = 14,
-	.cr_late_keep = true,	// the WX4818N's noise reading lags the carrier by most of a burst
 	.tx_first_ms = 120,
 	.tx_aux = sct3288_tx_aux,
 	.tx_aux_ok = sct3288_tx_aux_ok,
