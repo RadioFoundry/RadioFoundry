@@ -194,6 +194,11 @@ msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
 msgstr "个呼来自 "
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_END_CALL"
+msgid "Back end call"
+msgstr "返回 挂断"
+
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
 msgid "answered ("
@@ -795,6 +800,11 @@ msgid "Back on "
 msgstr "已回到 "
 
 #: core/ui/ui_app.c
+msgctxt "TRUNK_TOAST_CALL_ENDED"
+msgid "Call ended"
+msgstr "通话结束"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_POLL_NO_DATA"
 msgid "Poll: no short data"
 msgstr "请求：无数据"
@@ -1325,6 +1335,11 @@ msgid "OK change  Back"
 msgstr "OK 改  返回"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_SEARCH_AGAIN"
+msgid "Search again"
+msgstr "重新搜索"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_VALUE_CONNECTED"
 msgid "Connected"
 msgstr "已连接"
@@ -1336,8 +1351,8 @@ msgstr "正在搜索。请使设备进入配对模式。"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_NONE_FOUND"
-msgid "No devices found. OK searches again."
-msgstr "未找到设备。按OK重新搜索。"
+msgid "No devices found."
+msgstr "未找到设备。"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_TOAST_CONNECTING"
@@ -1440,14 +1455,14 @@ msgid "This kind of device can't do that"
 msgstr "此类设备不支持"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_ALLOW_PAIR"
-msgid "Pair"
-msgstr "配对"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_REFUSE_PAIR"
 msgid "Don't pair"
 msgstr "不配对"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "配对"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_WANTS_TO_CONNECT"
@@ -5625,6 +5640,31 @@ msgid "Registration refused"
 msgstr "注册已拒绝"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALLED_BUSY"
+msgid "Busy"
+msgstr "忙线"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_AWAY"
+msgid "Not reachable"
+msgstr "无法接通"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_SYS_BUSY"
+msgid "System busy"
+msgstr "系统忙"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_CALL_REFUSED"
+msgid "Call refused"
+msgstr "呼叫拒绝"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_UNANSWERED"
+msgid "No answer"
+msgstr "无人接听"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_UNMAPPED"
 msgid "Unknown channel "
 msgstr "无此信道 "
@@ -5723,6 +5763,16 @@ msgstr "检查系统设置"
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
 msgstr "请添加你的 ID"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_TRY_LATER"
+msgid "Try again later"
+msgstr "稍后再试"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_WORD_PHONE"
+msgid "Phone"
+msgstr "电话"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
@@ -6048,6 +6098,11 @@ msgstr "OK 调谐  返回 删除"
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
 msgstr "# 跳过  返回 停止扫描"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_HINT_CANCEL_CALL"
+msgid "Back cancel call"
+msgstr "返回 取消呼叫"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"

@@ -151,13 +151,14 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | PTT button press | **Hold** transmits while the button is held; **Toggles** starts and stops with a press each |
 | Headset mic level, Headset volume | 5 steps each, on radios with Bluetooth audio |
 | Radio speaker too | The radio's speaker plays as well while a headset is connected |
-| Computer link | A paired phone or computer gets the same link as the USB cable. Off after every restart, on firmware built with the option |
+| Computer link | A paired phone or computer gets the same link as the USB cable. Off until you turn it on, and then it stays on after a restart. Only on firmware built with the option |
 
 Rows for something the radio's Bluetooth module can't do are dimmed and show **Not on this radio**.
 
 A device you search for or connect gets the usual choices for its kind: a headset gets audio and PTT, a phone gets PTT
 only. A device that connects without a search first shows **Bluetooth Pairing**: choose **Pair** to keep the device, or
-**Don't pair** (or Back) to turn the device away. Until you answer, the device can't key the radio or use its audio.
+**Don't pair** (or Back) to turn the device away. For a phone or computer, choose **Computer link** instead to also let
+an app control the radio. That turns the **Computer link** row on, so every device you allowed it gets it again. Until you answer, the device can't key the radio or use its audio.
 A device turned away gets nothing until the next search or restart. The radio disconnects the device unless that
 would also disconnect another device, since the module ends every classic connection together. **Forget** works the
 same way: the device leaves the list and can't key the radio or use its audio at once, but stays connected while
@@ -165,7 +166,10 @@ another headset, car kit or phone is connected. For the same reason a device's *
 all** while another such device is connected.
 
 Rows that need the module are dimmed until the module is on. A BT01 speaker microphone pairs as a device; its PTT and
-keys work like the radio's own.
+keys work like the radio's own. Its screen and its zone, channel and brightness controls work only while **PTT and
+keys** is on for it. The radio can't tell which connected device sent a key, so the microphone's PTT and keys also need
+**PTT and keys** on for every other connected phone, headset or device the radio can't identify. A car kit or
+headphones need only **Audio**, but one you turned away stops the microphone too.
 
 ### Power saving (key 7)
 
@@ -284,7 +288,9 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
 - An end tone on air counts in the transmit time-out.
 - On a radio that cannot beep while it transmits, the start tone on the speaker plays just before the radio keys, in
   DMR and in FM: the radio stays on the receive frequency while it plays (at most about a second), the carrier
-  follows, and a **PTT** let go meanwhile never keys. Where the radio has a tone sidetone, an FM start tone set to
+  follows, and a **PTT** let go meanwhile never keys. A channel's 1750 Hz burst starts once the radio keys, after the
+  start tone. The **Tone burst** key keys at once, with no start tone on the speaker; pressed while **PTT** is held,
+  the transmission ends when you let go of **PTT**. Where the radio has a tone sidetone, an FM start tone set to
   Speaker + air is the one that goes on air, heard as it goes, so it keys at once.
 - Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.
 
