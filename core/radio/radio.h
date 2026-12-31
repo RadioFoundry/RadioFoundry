@@ -302,12 +302,14 @@ typedef struct {
 	uint8_t reg;		// t3_reg_t
 	uint16_t polls, poll_fails;	// short data polls from the menus, and those refused or unanswered
 	bool ringing;		// an incoming private call awaits PTT to answer
+	bool in_phone;		// following a telephone call (a gateway at either end): Back on Home ends it
 	uint16_t other;		// searching: C_SYScode of another system heard (t3_ms_other), 0 none
 	uint8_t other_fid;	// searching: the FID of a non-ETSI trunking system heard (t3_ms_other_fid), 0 none
 	uint8_t why;		// RADIO_TRUNK_WHY_* of the last PTT refused (TXDENY_TRUNK)
 	bool alerting;		// the called radio is ringing
 	bool requesting;	// PTT asked for a channel and no answer has come yet
 	bool refused;		// the system refused the registration (t3_ms_reg_refused)
+	uint8_t fails;		// moves when a call fails after PTT was released (why says why): the UI says so
 	uint16_t unmapped;	// the channel (LPCN) of the last grant no plan or row knew, 0 none
 	uint32_t ring_src;	// caller ID while an incoming private call awaits PTT, or zero
 } radio_t3_brief_t;
@@ -638,6 +640,17 @@ void radio_core_locks(void);
 void radio_core_start(void);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
+#if CONFIG_DMR
+// The caller id's DMR ID database text, whole, if id is the last caller the radio looked up (the view's src_name is
+// that text cut to a contact name's length). False otherwise
+#define RADIO_CALLER_TEXT_MAX	48	// DMR_IDDB_TEXT_MAX
+bool radio_caller_text(uint32_t id, char *out, size_t len);
+// The last caller's text kept whole (the radio task's, its published copy)
+typedef struct {
+	uint32_t id;
+	char text[RADIO_CALLER_TEXT_MAX + 1];
+} radio_caller_t;
+#endif
 // The battery monitor's level is low or critical (any task, without copying the view); false before the radio task runs
 bool radio_battery_low(void);
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active

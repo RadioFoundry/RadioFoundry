@@ -11,6 +11,14 @@
 
 #define WEAK __attribute__((weak))
 
+#if CONFIG_DMR
+WEAK bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
+{
+	(void)id; (void)out; (void)len;
+	return false;
+}
+#endif
+
 // What each package provides, ORed; a package defines its own ui_svc_feat_* when it connects its calls
 WEAK uint32_t ui_svc_feat_voice(void) { return 0; }
 WEAK void ui_svc_boot_text(char line1[17], char line2[17]) { line1[0] = line2[0] = '\0'; }
@@ -76,10 +84,11 @@ WEAK bool ui_svc_roam(uint8_t cmd) { (void)cmd; return false; }
 WEAK int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable) { (void)num; (void)ch; (void)usable; return -1; }
 WEAK bool ui_svc_t3_name(uint8_t n, char *name) { (void)n; name[0] = '\0'; return false; }
 WEAK void ui_svc_t3_cancel(void) {}
+WEAK void ui_svc_t3_end(void) {}
 WEAK void ui_svc_t3_reject(void) {}
 WEAK void ui_svc_t3_poll(uint32_t id) { (void)id; }
 WEAK void ui_svc_t3_dial(const char *digits) { (void)digits; }
-WEAK bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len) { (void)gw; (void)out; (void)len; return false; }
+WEAK bool ui_svc_t3_cli(uint32_t gw, bool ring, char *out, size_t len) { (void)gw; (void)ring; (void)out; (void)len; return false; }
 #endif
 WEAK bool ui_svc_scan_skip(void) { return false; }
 #if CONFIG_FOTA

@@ -670,3 +670,10 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	}
 	rs_send(&was);
 }
+
+#if CONFIG_DMR
+bool ui_svc_caller_text(uint32_t id, char *out, size_t len)
+{
+	return radio_caller_text(id, out, len);
+}
+#endif

@@ -275,6 +275,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
+- No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
+  radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
 
 ### Verified on the DM-1701
 
@@ -473,6 +475,11 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
+- No telephone calls on a trunked system in the default image: `CONFIG_DMR_TRUNK_GW` is off. Trunked calls between
+  radios stay. To have them, build with `CONFIG_DMR_TRUNK_GW=y` and make room as for SNMP above.
+- No TFTP on the [USB network](15-usb-network.md) in the default image: `CONFIG_TFTP` is off. The Codeplug Editor
+  still reads and writes the codeplug and the DMR ID database. To have it, build with `CONFIG_TFTP=y` and make room as
+  for SNMP above.
 - As a user of a [standalone SFR](14-hotspot.md#standalone-sfr), the radio hears one copy of a call at a time, whatever
   **SFR receive** is set to. Set to Repeater, the radio takes text messages and other data from the repeater only.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
@@ -925,6 +932,9 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.
   A text message with a response requested longer than 32 characters is lost: the DMR chip clears part of each
   data block ([DMR data](../spec/modem-sct.md)).
+- Your position goes into DMR calls ([Position in calls](09-dmr.md#position-in-calls)) only when the radio's DMR
+  chip runs a software version RadioFoundry knows to send it. With another version, and for the first moments after
+  power-on while the radio asks the chip, calls go out without your position. Talker alias and voice are unchanged.
 - With **Accept Invalid CRC** on, the AT-D578UV hears a DMR call from a system that alters the caller checksum only
   when the radio receives the call from its start. A call joined partway through stays silent until the next call,
   because the radio's DMR chip doesn't report such a call.
