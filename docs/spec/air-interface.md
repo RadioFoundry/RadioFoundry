@@ -190,16 +190,18 @@ alternating preambles, which regularly pass the step-direction check. The pair c
 (`AIR_SOFTMODEM_PAIR_GATE`): a build without it finds the same syncs and runs more fits. The samples on either side of a timing
 candidate still use the full fit to locate the peak.
 
-Search calls per second, over 60 seconds of fixed-seed Gaussian noise at 300 counts RMS, with an 8 kHz tap and unknown
-scale (measured on the PR branch before it was merged with the adaptive receive options; `airSoftmodemTest` checks that no profile fits
-more than 15 % of the filtered samples of noise).
+Search calls per second, over 600 seconds of fixed-seed Gaussian noise at 300 counts RMS, with an 8 kHz tap and unknown
+scale, in an M17 build (`airSoftmodemTest` checks that no profile fits more than 15 % of the filtered samples of
+noise). The P25 figure with the checks is higher than with a tighter pair limit (1,505): the limit follows the error a
+sample may have between the symbol centers, so the check skips no sample that the fit would take.
 
-| Profile | Step gate alone | With sign check |
+| Profile | Step gate alone | With sign and pair checks |
 |---|---:|---:|
-| P25 | 2,164 | 2,164 |
-| NXDN 4800 | 1,233 | 1,233 |
+| P25 | 2,174 | 1,966 |
+| NXDN 4800 | 1,227 | 1,227 |
 | NXDN 9600 | 2,518 | 2,518 |
-| M17 | 22,860 | 1,225 |
+| YSF | 532 | 532 |
+| M17 | 22,614 | 1,045 |
 
 Between syncs the timing and offset hold, and so does the level until the magnitude steps as the table says. Two crystal clocks do not move a fifth of a symbol in a second, so
 a mode whose syncs recur gets every frame on fresh timing. Chunks say `AIR_CHUNK_FREE_RUN` when no sync was seen
