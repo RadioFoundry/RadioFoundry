@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 include boards/dm32/config.mk
-# No GPS leaves room for French, which the shared settings leave out; beside it trunked telephone calls don't fit, so
-# the maximal build turns those off (the default has them)
-MAXIMAL_SKIP := $(filter-out LANG_FR LANG_DEFAULT_FR,$(MAXIMAL_SKIP)) DMR_TRUNK_GW
-MAXIMAL_VARS += CONFIG_DMR_TRUNK_GW=n
+# No GPS leaves room for French, which the shared settings leave out; beside it trunked telephone calls and rig control
+# over the network don't fit, so the maximal build turns those off (the default has them)
+MAXIMAL_SKIP := $(filter-out LANG_FR LANG_DEFAULT_FR,$(MAXIMAL_SKIP)) DMR_TRUNK_GW NET_RIGCTL
+MAXIMAL_VARS += CONFIG_DMR_TRUNK_GW=n CONFIG_NET_RIGCTL=n
 CONFIG_VIBRATE ?= n
 BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot
 CONFIG_GPS ?= n
