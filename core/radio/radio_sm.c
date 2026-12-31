@@ -2031,8 +2031,9 @@ static void keep_caller(radio_sm_t *sm, uint32_t id, bool iddb)
 	}
 }
 
-// heard: a call's party (Last heard, the call on air), not the talk target
-static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char *out)
+// heard: a call's party (Last heard, the call on air), not the talk target. caller: the source whose whole text the
+// screens show (sm->caller): the call heard on air, else Last heard's, so one slot serves both without flash reads
+static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, bool caller, char *out)
 {
 	out[0] = '\0';
 	if (id == 0) {
@@ -2058,7 +2059,7 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	for (uint8_t i = 0; i < sm->name_count; i++) {
 		if (sm->names[i].id == id && sm->names[i].group == group) {
 			memcpy(out, sm->names[i].name, CODEPLUG_NAME_LEN + 1);
-			if (heard && !group) {
+			if (caller) {
 				keep_caller(sm, id, false);	// a contact's name
 			}
 			return;
@@ -2067,7 +2068,7 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	for (uint8_t i = 0; i < RADIO_LOOKUPS; i++) {
 		if (sm->lookups[i].id == id && sm->lookups[i].group == group) {
 			memcpy(out, sm->lookups[i].name, CODEPLUG_NAME_LEN + 1);
-			if (heard && !group) {
+			if (caller) {
 				keep_caller(sm, id, sm->lookups[i].iddb);
 			}
 			return;
@@ -2082,7 +2083,7 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 	contact_t c;
 	if (codeplug_contact_find(id, group, &c)) {
 		memcpy(n->name, c.name, sizeof(n->name));
-		if (heard && !group) {
+		if (caller) {
 			keep_caller(sm, id, false);
 		}
 	} else if (!group) {
@@ -2091,7 +2092,7 @@ static void find_name(radio_sm_t *sm, uint32_t id, bool group, bool heard, char 
 			memcpy(n->name, text, CODEPLUG_NAME_LEN);
 			n->name[CODEPLUG_NAME_LEN] = '\0';
 			n->iddb = true;
-			if (heard) {
+			if (caller) {
 				sm->caller.id = id;
 				memcpy(sm->caller.text, text, sizeof sm->caller.text);	// the same size (above)
 			}
@@ -2446,7 +2447,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// sees the new manual / one-shot flag beside the old target
 	sm->view.dmr.target_id = cfg.talk_target.id;
 	sm->view.dmr.target_private = cfg.talk_target.private_call;
-	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, false, sm->view.dmr.target_name);
+	find_name(sm, cfg.talk_target.id, !cfg.talk_target.private_call, false, false, sm->view.dmr.target_name);
 	sm->view.dmr.alias_tx = alias;
 	sm->view.dmr.privacy = privacy;
 	modem_codec_set(sm, privacy);
@@ -2825,8 +2826,10 @@ static void dmr_gps_tx(const radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 // same: out already holds this call (Last heard unchanged), so a dialing gateway keeps the number it was named by then:
-// find_name names it from the telephone call followed now, which a later call replaces
-static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *out, bool same, uint32_t now_ms)
+// find_name names it from the telephone call followed now, which a later call replaces. caller: keep its source's whole
+// text (find_name)
+static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *out, bool same, bool caller,
+		      uint32_t now_ms)
 {
 #if CONFIG_DMR_TRUNK_GW
 	bool keep_src = same && t3_dial_gw(c->src), keep_dst = same && !c->group && t3_dial_gw(c->dst);
@@ -2842,10 +2845,10 @@ static void copy_call(radio_sm_t *sm, const dmr_caller_t *c, radio_dmr_call_t *o
 	out->emergency = c->emergency;
 	out->pi_header = c->pi_header;
 	if (!keep_src) {
-		find_name(sm, c->src, false, true, out->src_name);
+		find_name(sm, c->src, false, true, caller, out->src_name);
 	}
 	if (!keep_dst) {
-		find_name(sm, c->dst, c->group, true, out->dst_name);
+		find_name(sm, c->dst, c->group, true, false, out->dst_name);
 	}
 	out->gps_valid = false;
 	out->gps_range = false;
@@ -2919,15 +2922,16 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->repeater_up = cv->repeater_up;
 	d->target_id = cv->tx_target.id;
 	d->target_private = cv->tx_target.private_call;
-	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
+	find_name(sm, d->target_id, !d->target_private, false, false, d->target_name);
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
 #if CONFIG_DMR_TRUNK_TX
 	t3_reply_view(sm, now_ms);
 #endif
 	d->one_shot = sm->one_shot;
+	bool heard = d->state == RDMR_RX || d->state == RDMR_RX_OTHER;	// the call on air's caller, not Last heard's
 	if (d->state != RDMR_IDLE) {
-		copy_call(sm, &cv->caller, &d->call, false, now_ms);
+		copy_call(sm, &cv->caller, &d->call, false, heard, now_ms);
 		d->late_entry = cv->caller.late_entry;
 #if CONFIG_DMR_TALKER_ALIAS
 		memcpy(d->alias, cv->caller.alias, sizeof(d->alias));
@@ -2943,7 +2947,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	if (cv->last_heard_ms != 0) {
 		bool same = cv->last_heard_ms == d->last_ms && d->last.src == cv->last_heard.src &&
 			    d->last.dst == cv->last_heard.dst;
-		copy_call(sm, &cv->last_heard, &d->last, same, now_ms);
+		copy_call(sm, &cv->last_heard, &d->last, same, !heard, now_ms);
 		d->last_ms = cv->last_heard_ms;
 	}
 	d->underruns = cv->tx_underruns;
@@ -5336,7 +5340,7 @@ static void t3_reply_view(radio_sm_t *sm, uint32_t now_ms)
 	radio_dmr_view_t *d = &sm->view.dmr;
 	d->target_id = sm->t3_reply & ~T3_LEAVE_GROUP;
 	d->target_private = (sm->t3_reply & T3_LEAVE_GROUP) == 0;
-	find_name(sm, d->target_id, !d->target_private, false, d->target_name);
+	find_name(sm, d->target_id, !d->target_private, false, false, d->target_name);
 	d->reply_active = true;
 	d->reply_s = t3_reply_left_s(sm, now_ms);
 }
