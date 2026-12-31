@@ -56,8 +56,9 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 #define OFF_MAX		(LINE_LVL * 3 / 2 * 256)	// half the outer level
 #define TRACK_SHIFT_MIN	4
 #define TRACK_SHIFT_MAX	10
-// The fast magnitude average (a step in the level) and the tracking's start span this many symbols, as 16 samples are
-// at 8 kHz
+// The fast magnitude average (a step in the level) spans this many symbols once a sync has been taken, as 16 samples
+// are at 8 kHz for 4800 symbols/s. Before that, and at the tracking's start, a slower profile's window is half as
+// long (cold_shift)
 #define TRACK_SYMS	10
 
 // The shift of a window of TRACK_SYMS symbols at rate_hz: 2^k samples nearest by ratio, TRACK_SHIFT_MIN at least. In
@@ -346,6 +347,13 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 	return AIR_FIT_RX | AIR_FIT_SOFT;
 }
 
+// The shift at the tracking's start, and of the fast average before a first sync: a profile under 4800 symbols/s
+// takes one step less, or a call's first sync, met from cold, is over before the level has settled
+static unsigned cold_shift(const air_softmodem_t *m)
+{
+	return m->fast_shift - (m->p->sym_rate < 4800u && m->fast_shift > TRACK_SHIFT_MIN);
+}
+
 void air_softmodem_rx_reset(air_softmodem_t *m)
 {
 	memset(m->in, 0, sizeof m->in);
@@ -360,8 +368,8 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	memset(m->short_signs, 0, sizeof m->short_signs);
 #endif
 	m->phase = 0;
-	m->track_shift = m->fast_shift;
-	m->track_n = 1u << m->fast_shift;
+	m->track_shift = (uint8_t)cold_shift(m);
+	m->track_n = 1u << cold_shift(m);
 	m->locked = false;
 	m->running = false;
 	m->cand_q = m->cand_prev_q = Q_NONE;
@@ -1746,7 +1754,9 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				int32_t mag = v < 0 ? -v : v;
 
 				m->env += (mag * 1024 - m->env) >> m->track_shift;
-				m->env_fast += (mag * 1024 - m->env_fast) >> m->fast_shift;
+				// (no sync yet: the short window, so the level has settled when a call's first sync is over)
+				m->env_fast += (mag * 1024 - m->env_fast) >>
+					(m->since_sync == 0xFFFFu ? cold_shift(m) : m->fast_shift);
 				if (m->env < 1024)
 					m->env = 1024;
 				// The level stepped by half or double (a signal after a quiet carrier, or the other way): the
@@ -1754,8 +1764,8 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				// meanwhile. They start over at their fastest
 				if (m->env_fast > 2 * m->env || 2 * m->env_fast < m->env) {
 					m->env = m->env_fast < 1024 ? 1024 : m->env_fast;
-					m->track_shift = m->fast_shift;
-					m->track_n = 1u << m->fast_shift;
+					m->track_shift = (uint8_t)cold_shift(m);
+					m->track_n = 1u << cold_shift(m);
 				}
 				m->gain = (((uint32_t)target << 26) / (uint32_t)m->env) / box;
 			}
@@ -1774,8 +1784,8 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			m->env_fast += (mag * 1024 - m->env_fast) >> (m->fast_shift + 1);
 			if (m->env_fast > 2 * m->env || 2 * m->env_fast < m->env) {
 				m->env = m->env_fast < 1024 ? 1024 : m->env_fast;
-				m->track_shift = m->fast_shift;
-				m->track_n = 1u << m->fast_shift;
+				m->track_shift = (uint8_t)cold_shift(m);
+				m->track_n = 1u << cold_shift(m);
 				m->locked = false;
 				m->gain = (((uint32_t)target << 26) / (uint32_t)m->env) / box;
 			}

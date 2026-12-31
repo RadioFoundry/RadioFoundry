@@ -140,7 +140,7 @@ typedef struct {
 	int32_t env_fast;			// the same over 2^fast_shift samples: a step in the level
 	uint32_t gain;				// summed input counts to line units, x 65536 (GAIN_MAX at most)
 	uint8_t track_shift : 4;		// their time constant: 2^shift samples (at most TRACK_SHIFT_MAX, 10)
-	uint8_t fast_shift : 4;			// the fast one's, and the tracking's start: about 10 symbols (from the open). One byte
+	uint8_t fast_shift : 4;			// the fast one's, and the tracking's start: about 10 symbols (from the open; cold_shift). One byte
 						// with the other: the state's slot in a modem engine has no byte to spare
 	bool gain_known;			// the tap gave counts_per_khz: the level is not tracked, only fitted on syncs
 	bool running;				// samples have come since the open or the last reset
