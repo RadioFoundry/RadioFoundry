@@ -630,15 +630,14 @@ static int rcNearest(uint32_t field, uint8_t *command)
 	{
 		int dist = popcount32(dmrFecRcEncode(c) ^ field);
 
-		if (dist < best)
+		if (dist <= best)
 		{
-			best = dist;
-			*command = c;
-			tie = false;
-		}
-		else if (dist == best)
-		{
-			tie = true;
+			tie = dist == best;
+			if (!tie)
+			{
+				best = dist;
+				*command = c;
+			}
 		}
 	}
 	return tie ? 32 : best;
@@ -679,80 +678,50 @@ int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command,
 	return embErrors + rcErrors;
 }
 
+const int8_t dmrFecDibitSymbols[4] = { 1, 3, -1, -3 };
+
 void dmrFecFieldSymbols(const uint8_t *field, int8_t *sym)
 {
 	for (int i = 0; i < 24; i++)
 	{
-		uint8_t dibit = (field[i >> 2] >> (6 - 2 * (i & 3))) & 3u;
-		int8_t v = (dibit & 1u) ? 3 : 1;
-
-		sym[i] = (dibit & 2u) ? (int8_t)-v : v;
+		sym[i] = dmrFecDibitSymbol((uint8_t)(field[i >> 2] >> (6 - 2 * (i & 3))));
 	}
 }
 
-// The squared error between the symbols and a field's, the field sampled late quarter symbols after 1 symbol early (a
-// mix of each symbol and the next one), over the field's symbols from..to - 1 (with the next)
-static int ceaseError(const int8_t *sym, const int8_t *x, int late, int from, int to)
+// The symbols of the n dibits at the top of bits. Out of line, as ceaseError
+static void __attribute__((noinline)) dibitSymbols(uint32_t bits, int n, int8_t *x)
 {
-	int part = late & 3;
-	const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
-	int error = 0;
-
-	for (int i = from; i < to; i++)
+	for (int i = 0; i < n; i++, bits <<= 2)
 	{
-		int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
-
-		error += d * d;
+		x[i] = dmrFecDibitSymbol((uint8_t)(bits >> 30));
 	}
-	return error;
-}
-
-// ceaseError over the RC symbols (4-19), given up once it reaches limit: the timing search, in the TX interrupt on the
-// HR_C7000, mostly tries timings far off
-static int ceaseLimited(const int8_t *sym, const int8_t *x, int late, int limit)
-{
-	int part = late & 3;
-	const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
-	int error = 0;
-
-	for (int i = 4; i < 19 && error < limit; i++)
-	{
-		int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
-
-		error += d * d;
-	}
-	return error;
-}
-
-// The part of ceaseError that the EMB symbols (0-3, 20-23) are in, given up once it reaches limit
-static int embLimited(const int8_t *sym, const int8_t *x, int late, int limit)
-{
-	int part = late & 3;
-	const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
-	int error = 0;
-
-	for (int i = 0; i < 23 && error < limit; i = (i == 3) ? 19 : i + 1)
-	{
-		int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
-
-		error += d * d;
-	}
-	return error;
 }
 
 // An EMB's symbols (0-3, 20-23) in a field's, its RC symbols left as they are
 static void embSymbols(uint16_t emb, int8_t *x)
 {
-	for (int i = 0; i < 4; i++)
-	{
-		for (int k = 0; k < 2; k++)
-		{
-			uint8_t dibit = (uint8_t)(emb >> (14 - 8 * k - 2 * i)) & 3u;
-			int8_t v = (dibit & 1u) ? 3 : 1;
+	dibitSymbols((uint32_t)emb << 16, 4, x);
+	dibitSymbols((uint32_t)emb << 24, 4, &x[20]);
+}
 
-			x[20 * k + i] = (dibit & 2u) ? (int8_t)-v : v;
-		}
+// The squared error between the symbols and a field's x, sampled late quarter symbols after 1 symbol early (a mix of
+// each symbol and the next one), over x's symbols in span (SPAN(from, to): from..to - 1, with the next), going from
+// symbol 3 on to 19: SPAN(4, 19) is the RC, SPAN(0, 23) the EMB alone. Given up once it reaches limit: the timing
+// search, in the TX interrupt on the HR_C7000, mostly tries timings far off. Out of line: it serves every comparison
+#define SPAN(from, to)	((from) << 8 | (to))
+static int __attribute__((noinline)) ceaseError(const int8_t *sym, const int8_t *x, int late, int span, int limit)
+{
+	int part = late & 3;
+	const int8_t *y = &sym[DMR_CEASE_LATE + 1 - (late >> 2)];
+	int error = 0;
+
+	for (int i = span >> 8; i < (span & 0xFF) && error < limit; i = (i == 3) ? 19 : i + 1)
+	{
+		int d = 4 * y[i] - DMR_SYMBOL_SOFT * ((4 - part) * x[i] + part * x[i + 1]);
+
+		error += d * d;
 	}
+	return error;
 }
 
 // Our color code's cease command or request, from 3 quarter symbols early to DMR_CEASE_LATE symbols late. The timing
@@ -763,17 +732,16 @@ static void embSymbols(uint16_t emb, int8_t *x)
 // more for any other field
 bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *command)
 {
-	uint8_t cc = colorCode & 0x0Fu, field[6];
+	uint8_t cc = colorCode & 0x0Fu;
 	int best = 60 * 256, bestLate = 0, rcPart[2];	// the RC part alone over the limit: no cease
 	int8_t x[2][24];
 
 	for (uint8_t k = 0; k < 2; k++)
 	{
-		dmrFecRcField(cc, (uint8_t)(DMR_RC_CEASE + k), field);
-		dmrFecFieldSymbols(field, x[k]);
+		dibitSymbols(k == 0 ? DMR_RC_CEASE_FIELD : DMR_RC_CEASE_REQUEST_FIELD, 16, &x[k][4]);
 		for (int late = 1; late <= 4 * (DMR_CEASE_LATE + 1); late++)
 		{
-			int error = ceaseLimited(sym, x[k], late, best);
+			int error = ceaseError(sym, x[k], late, SPAN(4, 19), best);
 
 			if (error < best)
 			{
@@ -789,28 +757,31 @@ bool dmrFecCeaseFromSymbols(const int8_t *sym, uint8_t colorCode, uint8_t *comma
 	}
 	for (uint8_t k = 0; k < 2; k++)
 	{
-		rcPart[k] = ceaseError(sym, x[k], bestLate, 4, 19);
+		rcPart[k] = ceaseError(sym, x[k], bestLate, SPAN(4, 19), INT_MAX);
 	}
-	uint8_t ours = (uint8_t)(*command - DMR_RC_CEASE);
+	// An EMB is the QR(16,7) codeword of its color code, PI and LCSS (dmrFecEmbEncode): ours has PI 1, LCSS 00
+	uint8_t ours = (uint8_t)(*command - DMR_RC_CEASE), mine = (uint8_t)(cc << 3 | 4u);
 
-	best = rcPart[ours] + embLimited(sym, x[ours], bestLate, INT_MAX);
-	if (best - ceaseError(sym, x[ours], bestLate, 0, 1) >= 60 * 256)	// as measured, without the first symbol
+	embSymbols(dmrFecQr1676Encode(mine), x[ours]);
+	best = rcPart[ours] + ceaseError(sym, x[ours], bestLate, SPAN(0, 23), INT_MAX);
+	// The limit as measured: without the first symbol
+	if (best - ceaseError(sym, x[ours], bestLate, SPAN(0, 1), INT_MAX) >= 60 * 256)
 	{
 		return false;
 	}
 	for (uint8_t v = 0; v < 128u; v++)
 	{
-		uint16_t emb = dmrFecEmbEncode((uint8_t)(v >> 3), (v & 4u) != 0, v & 3u);
+		uint16_t emb = dmrFecQr1676Encode(v);
 
 		for (uint8_t k = 0; k < 2; k++)
 		{
-			if (v == (uint8_t)(cc << 3 | 4u) && k == ours)
+			if (v == mine && k == ours)
 			{
 				continue;	// ours
 			}
 			embSymbols(emb, x[k]);
 			// Nearer, or as near: then the symbols looked at can't tell them apart
-			if (embLimited(sym, x[k], bestLate, best - rcPart[k] + 1) <= best - rcPart[k])
+			if (ceaseError(sym, x[k], bestLate, SPAN(0, 23), best - rcPart[k] + 1) <= best - rcPart[k])
 			{
 				return false;
 			}

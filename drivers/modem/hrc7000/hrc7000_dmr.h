@@ -207,7 +207,7 @@ typedef struct {
 	bool rc_live;		// rc_tap_read decodes: the slot it sees came after a burst of ours
 	bool tx_listen;		// the other slot is received while we send (an SFR's inbound slot)
 	bool listen_voice;	// a voice call was heard on that slot: receive it with the voice-access flag
-	uint32_t tap_sum[3];	// the receive tap's checksums at its last read (tap_sums): only what changed is decoded
+	uint32_t tap_sum[3];	// the receive tap's checksums at its last read: only what changed is decoded
 	uint8_t send_sync;	// dmr_sync_family_t in SEND_DATA_SYNC now, DMR_SYNC_NONE = not known
 	volatile uint8_t evq_head, evq_tail;	// (they fill the gap before evq)
 	// evq (the events, receive's) through last_hdr lend an air session their memory (platform/hrc7000/dmr_glue.c)

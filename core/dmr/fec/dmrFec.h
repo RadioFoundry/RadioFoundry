@@ -76,6 +76,9 @@ int dmrFecEmbDecode(uint16_t emb, uint8_t *colorCode, bool *pi, uint8_t *lcss);
 #define DMR_RC_POWER_LOWEST	0x3u
 #define DMR_RC_CEASE		0x4u	// cease transmission command
 #define DMR_RC_CEASE_REQUEST	0x5u	// cease transmission request: the MS may go on
+// Their 32-bit fields (dmrFecRcEncode), for the symbol search: checked by dmrFecTest
+#define DMR_RC_CEASE_FIELD		0x70D04F1Fu
+#define DMR_RC_CEASE_REQUEST_FIELD	0x27B4E487u
 
 // The 11 RC info bits for a command: the command in bits 10-7, the masked CRC-7 in bits 6-0
 uint16_t dmrFecRcInfo(uint8_t command);
@@ -104,6 +107,12 @@ void dmrFecRcField(uint8_t colorCode, uint8_t command, uint8_t field[6]);
 // (EMB and RC), or -1 when the field carries no RC. weak: more RC errors than dmrFecRcDecode corrects, so act on it
 // only when a second one agrees
 int dmrFecRcFromField(const uint8_t *field, uint8_t colorCode, uint8_t *command, bool *weak);
+// A dibit's symbol (its low 2 bits): 01 +3, 00 +1, 10 -1, 11 -3
+extern const int8_t dmrFecDibitSymbols[4];
+static inline int8_t dmrFecDibitSymbol(uint8_t dibit)
+{
+	return dmrFecDibitSymbols[dibit & 3u];
+}
 // The 24 symbols of a 48-bit field: +3, +1, -1, -3
 void dmrFecFieldSymbols(const uint8_t *field, int8_t *sym);
 // A cease command or request in a field received up to DMR_CEASE_LATE symbols late (or 3/4 of a symbol early), where

@@ -582,6 +582,9 @@ static void lateSymbols(const int8_t *x, int late, int8_t *y)
 // a field with another color code's EMB never taken, a power command, a sync or a random one seldom
 static void testCeaseFromSymbols(void)
 {
+	CHECK(dmrFecRcEncode(DMR_RC_CEASE) == DMR_RC_CEASE_FIELD, "cease field constant");
+	CHECK(dmrFecRcEncode(DMR_RC_CEASE_REQUEST) == DMR_RC_CEASE_REQUEST_FIELD, "cease request field constant");
+
 	int miss = 0, wrong = 0, other = 0, n = 0, taken = 0;
 	uint8_t field[6], got;
 	int8_t x[24], y[DMR_CEASE_LATE + 24];
