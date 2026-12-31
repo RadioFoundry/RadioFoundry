@@ -2923,6 +2923,8 @@ void dmr_call_stop(void)
 	s.dmo_own_data_seen = false;
 	s.modem->stop();
 	s.running = false;
+	s.view.state = DMR_CALL_STATE_IDLE;	// the poll doesn't update the view of a stopped stack
+	s.view.phase = DMR_CALL_PHASE_IDLE;
 	evq_reset();
 	s.dirty = true;
 }
