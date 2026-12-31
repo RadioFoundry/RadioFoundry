@@ -135,10 +135,9 @@ static struct {
 	uint32_t tx_last;	// after voice: the terminator's burst, counted from the key-up (0: not known)
 	uint32_t tx_edges;	// the port's burst_edges() at the key-up
 	uint32_t tx_sent;	// frames sent since
+	const sct_codec_write_t *route;	// sct_dmr_codec_route: sent again after a start
 	bool audio_tx;		// codec_tx went: codec_rx is due at the return to receive
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
-	const sct_codec_write_t *route;	// sct_dmr_codec_route: sent again after a start
-	uint8_t route_n;
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
 	bool lc_hdr;		// a voice LC header went ahead of the call: the modulator takes the MCU's frames behind one
 	bool lc_own;		// ... the frame out is one the driver added: no burst of the stack's
@@ -154,6 +153,7 @@ static struct {
 	bool aux_zero;
 	uint8_t aux_w[16];
 	uint8_t emb_lc[LC_BYTES];
+	uint8_t route_n;	// how many writes route has; here for the packing
 	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
 	bool f_due;		// ... to send before its voice starts
 	bool f_wait;		// ... sent at f_ms, not answered yet
