@@ -436,14 +436,14 @@ repeater by itself when the one it's on gets weak. You turn roaming on per zone.
 2. Pick one of them, then open **Tools > Roaming** and turn on **Roam in this zone**.
 
 While idle, the radio watches the signal of the repeater it's on. When the signal stays below the threshold, the radio
-listens to the zone's other sites and moves to the strongest one it can hear. It never moves during a call, a scan or
-hotspot use, while you transmit, or in the 3 seconds after a call ends, when a reply may come. Home shows `Roam` next
+listens to the zone's other sites and moves to the strongest one it can hear. It never moves during a call, a scan,
+dual watch or hotspot use, while you transmit, or in the 3 seconds after a call ends, when a reply may come. Home shows `Roam` next
 to the repeater chip, or an amber `Roam?` when the current site is weak. The status strip shows `ROAM` during a search.
 A toast says "Moved to" and the new channel's name.
 
 | Row | Does |
 |---|---|
-| Roam in this zone | Turns roaming on or off for the current zone |
+| Roam in this zone | Turns roaming on or off for the current zone (in dual watch, the selected channel's zone) |
 | Roam now | Searches the sites at once |
 | Lock to this site | Stays on the current repeater until you unlock (Home shows `Lock`) |
 | Site survey | How the repeaters' beacons line up: Synced (default), Per site, or Off |

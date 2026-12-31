@@ -144,7 +144,7 @@ reason ends the visit at once):
 |---|---|
 | `mode` | VFO, an FM channel, not on a site |
 | `hotspot` | the host link owns the modem |
-| `scan` | a scan runs (the user's scan wins) |
+| `scan` | a scan or dual watch runs (the user's scan wins) |
 | `tx` | PTT held, transmitting, a refusal still shown, or the data service sending (`dmr_call_data_busy`) |
 | `call` | a call heard on our slot (played or not), or the squelch state RX; during a survey visit, a call heard on the visited site (back home at once: a networked call is likely on our own site too) |
 | `reply` | the reply window or a one-shot target is running |
@@ -352,7 +352,8 @@ zone has it, only those channels are sites. Whether qdmr exposes this bit for th
 ### 6.1 Radio core
 
 - `radio_req_roam(cmd)` (`RREQ_ROAM`): `RROAM_ZONE_OFF` 0, `RROAM_ZONE_ON` 1, `RROAM_ZONE_TOGGLE` 2, `RROAM_NOW` 3,
-  `RROAM_LOCK` 4, `RROAM_UNLOCK` 5, `RROAM_LOCK_TOGGLE` 6.
+  `RROAM_LOCK` 4, `RROAM_UNLOCK` 5, `RROAM_LOCK_TOGGLE` 6. In dual watch they act on the selected channel, and
+  `roam.zone_on` is its zone's flag.
 - `radio_view_t.roam` (`radio_roam_view_t`), what the screens show: zone flag, state, trigger, block reason, site
   count, current and home index, the current average, the moves to another site; for the survey the visit, the
   schedule's confidence and the pending confirm.
