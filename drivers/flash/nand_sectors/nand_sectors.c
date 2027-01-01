@@ -161,19 +161,51 @@ static void busy(const nand_sectors_t *ns)
 	}
 }
 
-// A read of the page wasn't good. True: read it again (*n counts the reads, from 0). A single read can go wrong while the
-// data in the flash is good (a bit error between the chip and the MCU), and the mount writes an older record over what
-// it leaves out. A page torn by a power cut reads wrong every time. The chip keeps the last page in its buffer, so a
-// neighbor is read first: the next read then comes from the flash, not from the buffer
-static bool again(nand_sectors_t *ns, uint32_t page, unsigned *n)
+// Reads a byte of a neighboring page, so the next read of page comes from the flash, not from the chip's buffer
+static void reload(const nand_dev_t *dev, uint32_t page)
 {
 	uint8_t b;
+	dev->read(dev->ctx, page != 0 ? page - 1u : 1u, 0, &b, 1);
+}
+
+// A single read can go wrong while the data in the flash is good (a bit error between the chip and the MCU), and a mount
+// lets an older copy count in place of what it leaves out. A page torn by a power cut reads wrong every time. A neighbor
+// is read first (reload)
+bool nand_sectors_again(const nand_dev_t *dev, uint32_t page, unsigned *n, uint16_t *rereads)
+{
 	if (++*n >= READS) {
 		return false;
 	}
-	ns->stats.rereads++;
-	ns->dev->read(ns->dev->ctx, page != 0 ? page - 1u : 1u, 0, &b, 1);
+	(*rereads)++;
+	reload(dev, page);
 	return true;
+}
+
+// A mark counts once two reads in a row agree, good or bad (a failed read says bad), so one misread either way, an
+// all-0xFF read included, can't put a bad block in use or leave a good one out. Up to 4 reads; the second isn't counted
+// in rereads, the ones after it are
+bool nand_sectors_block_bad(const nand_dev_t *dev, uint16_t b, uint16_t *rereads)
+{
+	uint32_t page = (uint32_t)b * dev->pages_per_block;
+	bool was = false;
+	for (unsigned i = 0; i < READS + 1u; i++) {
+		if (i != 0) {
+			reload(dev, page);
+			*rereads = (uint16_t)(*rereads + (i > 1u));
+		}
+		bool bad;
+		bool now = !dev->block_bad(dev->ctx, b, &bad) || bad;
+		if (i != 0 && now == was) {
+			return now;
+		}
+		was = now;
+	}
+	return true;
+}
+
+static bool again(nand_sectors_t *ns, uint32_t page, unsigned *n)
+{
+	return nand_sectors_again(ns->dev, page, n, &ns->stats.rereads);
 }
 
 static meta_state_t read_meta_once(nand_sectors_t *ns, uint32_t page, meta_t *m)
@@ -277,26 +309,6 @@ static uint16_t free_blocks(const nand_sectors_t *ns)
 		n = (uint16_t)(n + is_free(ns, b));
 	}
 	return n;
-}
-
-// The bad-block mark of block b. One that can't be read counts as bad: the block is left alone. After a read that says
-// bad, it takes two good reads in a row to count as good, so one misread can't put a bad block in use
-static bool block_bad(nand_sectors_t *ns, uint16_t b)
-{
-	unsigned n = 0, good = 0;
-	bool doubt = false;
-	do {
-		bool bad;
-		if (ns->dev->block_bad(ns->dev->ctx, b, &bad) && !bad) {
-			if (!doubt || ++good >= 2) {
-				return false;
-			}
-		} else {
-			doubt = true;
-			good = 0;
-		}
-	} while (again(ns, (uint32_t)b * ppb(ns), &n));
-	return true;
 }
 
 static void retire(nand_sectors_t *ns, uint16_t b)
@@ -856,7 +868,7 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 	// Foreign data anywhere in the region: no mount, nothing programmed or erased. The owner decides what to do
 	for (uint16_t b = 0; b < d->blocks; b++) {
 		busy(ns);
-		bool bad = block_bad(ns, b);
+		bool bad = nand_sectors_block_bad(d, b, &ns->stats.rereads);
 		ns->flags[b] = bad ? F_BAD : 0;
 		if (!bad && block_kind(ns, b) == BLOCK_FOREIGN) {
 			found_foreign(ns, b);
