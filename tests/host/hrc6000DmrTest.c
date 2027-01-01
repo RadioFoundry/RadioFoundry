@@ -28,6 +28,7 @@ static uint8_t voice_rx[27];
 static uint8_t voice_tx_last[27];
 static int voice_writes, voice_reads;
 static int p2_torn;	// page 2 LC reads still to come back torn, each with another bit of neither LC
+static int tap_fail;	// receive tap reads (page 2, 12 bytes) still to fail
 
 static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
@@ -44,6 +45,10 @@ static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const 
 		}
 	}
 	nx++;
+	if (read && page == 2 && len == 12 && tap_fail > 0) {
+		tap_fail--;
+		return false;
+	}
 	if (read && rx != NULL) {
 		for (uint16_t i = 0; i < len; i++) {
 			rx[i] = rd[page][(uint8_t)(reg + i)];
@@ -186,6 +191,7 @@ static void fresh_engine(void)
 {
 	memset(rd, 0, sizeof(rd));
 	p2_torn = 0;
+	tap_fail = 0;
 	t_us = 1000000;
 	rf_on_calls = rf_off_calls = 0;
 	rf_ok = true;
@@ -2201,33 +2207,46 @@ static void test_tx_listen(void)
 // A BS's outbound RC burst heard while we send (ETSI TS 102 361-1 6.4.2): EMB + RC in place of the sync, so the chip
 // reports nothing. Its receive tap (CACH, then the burst's 48-bit field) is read before our next burst: one DMR_EV_RC
 // per RC burst, none for an unchanged area, another color code or a burst that isn't an RC, nor for one the chip
-// reported itself (a class 3 report in the same listen slot)
+// reported itself (a class 3 report in the same listen slot). Nor for a cease both areas still hold from the last
+// transmission
 static void test_tx_listen_rc(void)
 {
 	fresh_engine();
 	pending_burst = false;
 	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint8_t burst[12];
+	int listened = 0;
+	uint32_t t = 7500000;
+	memset(burst, 0xA5, sizeof burst);
+	dmrFecRcField(2, DMR_RC_CEASE, burst + 3);	// the last transmission's cease, in both areas
+	memcpy(&rd[2][0x30], burst, sizeof burst);
+	memcpy(&rd[2][0x60], burst, sizeof burst);
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
 	hrc6000_dmr_tx_listen(&eng);
 	for (int i = 0; i < 8; i++) {
 		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
 		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
 	}
-	hrc6000_dmr_tx_end(&eng);
 	nev = 0;
+	bool ending = false;
 
-	uint8_t burst[12];
-	int listened = 0;
-	uint32_t t = 7500000;
 	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
 		int r50, r41;
 		tx_tick(t, &r50, &r41);
+		if (!ending && listened >= 10) {
+			hrc6000_dmr_tx_end(&eng);
+			ending = true;
+		} else if (!ending && hrc6000_dmr_tx_queue_space(&eng) > 0) {
+			dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+			CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+		}
 		if (r41 == 0x50) {	// a listen slot: what the BS sends in it lands in a raw area
 			listened++;
 			memset(burst, 0x5A, sizeof burst);
 			burst[11] = (uint8_t)listened;	// the voice bits after the field differ per burst
-			if (listened == 1 || listened == 4) {
+			if (listened == 2 || listened == 4) {
 				dmrFecRcField(2, DMR_RC_CEASE, burst + 3);	// a cease, area 0, then area 1
+				burst[4] ^= (listened == 4) ? 0x1F : 0;	// (with 5 bit errors)
 			} else if (listened == 3) {
 				dmrFecRcField(3, DMR_RC_CEASE, burst + 3);	// another color code
 			}
@@ -2237,21 +2256,182 @@ static void test_tx_listen_rc(void)
 				rd[4][0x54] = (uint8_t)(dmrFecRcInfo(DMR_RC_CEASE) & 7u);
 				report_at(t + 12000, 0x03, 0x20, 0x01);
 			}
-			if (listened != 2) {	// slot 2: nothing new heard, both areas unchanged
+			if (listened != 1 && listened != 6) {	// nothing new heard, both areas unchanged
 				memcpy(&rd[2][(listened == 4) ? 0x60 : 0x30], burst, sizeof burst);
+			}
+			if (listened == 6) {	// the embedded LC reads' checksums, changed meanwhile: not the RC reads'
+				eng.tap_sum[0] = eng.tap_sum[1] = 0x1234u;
+			}
+			if (listened == 7 || listened == 8) {	// both areas new, each a cease: one RC, a whole one first
+				dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+				burst[4] ^= 0x1F;	// 5 bit errors: weak
+				memcpy(&rd[2][0x30], burst, sizeof burst);
+				if (listened == 8) {
+					dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+				}
+				burst[11] = 0x80;
+				memcpy(&rd[2][0x60], burst, sizeof burst);
+			}
+			if (listened == 9) {	// a weak other command in the first area, a weak cease in the second: the cease
+				dmrFecRcField(2, 2, burst + 3);
+				burst[4] ^= 0x1F;
+				memcpy(&rd[2][0x30], burst, sizeof burst);
+				dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+				burst[4] ^= 0x1F;
+				burst[11] = 0x90;
+				memcpy(&rd[2][0x60], burst, sizeof burst);
 			}
 		}
 		drain();
 		t += 30000;
 	}
 	drain();
-	CHECK(listened >= 5);
-	CHECK(count_ev(DMR_EV_RC) == 3 && eng.st.rc_tap == 2 && eng.st.rc_reports == 1);
+	CHECK(listened >= 10);
+	CHECK(count_ev(DMR_EV_RC) == 6 && eng.st.rc_tap == 5 && eng.st.rc_reports == 1);
+	int weak = 0;
 	for (int i = 0; i < nev; i++) {
 		if (evs[i].kind == DMR_EV_RC) {
-			CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE) && evs[i].flags == 0);
+			weak += evs[i].flags == DMR_RC_WEAK;
+			CHECK(evs[i].arg == dmrFecRcInfo(DMR_RC_CEASE) && (evs[i].flags & ~DMR_RC_WEAK) == 0);
 		}
 	}
+	CHECK(weak == 3);
+}
+
+// The tap's areas as they were when the transmission began aren't decoded: not after a color code filter set during it
+// (none was read until then), nor in place of a fresh cease in the first slot listened to, which counts
+static void test_tx_listen_rc_first(void)
+{
+	for (int late_filter = 0; late_filter < 2; late_filter++) {
+		fresh_engine();
+		pending_burst = false;
+		hrc6000_dmr_set_cc_filter(&eng, late_filter ? -1 : 2);
+		uint8_t burst[12];
+		memset(burst, 0xA5, sizeof burst);
+		dmrFecRcField(2, DMR_RC_CEASE, burst + 3);	// the last transmission's cease, in both areas
+		memcpy(&rd[2][0x30], burst, sizeof burst);
+		memcpy(&rd[2][0x60], burst, sizeof burst);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+		hrc6000_dmr_tx_listen(&eng);
+		for (int i = 0; i < 8; i++) {
+			dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+			CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+		}
+		hrc6000_dmr_tx_end(&eng);
+		nev = 0;
+		int listened = 0, due = -1;
+		uint32_t t = 7500000;
+		for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
+			int r50, r41;
+			tx_tick(t, &r50, &r41);
+			if (k == due) {	// the site's cease again, a new burst, in the slot listened to
+				burst[11] = 0x11;
+				memcpy(&rd[2][0x30], burst, sizeof burst);
+			}
+			if ((r41 & ~0x08) == 0x50) {	// a listen slot (0x08: any color code, while no filter is set)
+				listened++;
+				if (late_filter && listened == 2) {
+					hrc6000_dmr_set_cc_filter(&eng, 2);	// the areas still the last transmission's
+				}
+				if (listened == (late_filter ? 3 : 1)) {
+					due = k + 1;	// set up now, received in the slot after
+				}
+			}
+			drain();
+			t += 30000;
+		}
+		drain();
+		CHECK(listened >= 4);
+		CHECK(count_ev(DMR_EV_RC) == 1 && eng.st.rc_tap == 1);
+	}
+
+	// A first read that failed took no checksum: the read after it takes them, it doesn't decode the old cease
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	uint8_t burst[12];
+	memset(burst, 0xA5, sizeof burst);
+	dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+	memcpy(&rd[2][0x30], burst, sizeof burst);
+	memcpy(&rd[2][0x60], burst, sizeof burst);
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	hrc6000_dmr_tx_listen(&eng);
+	for (int i = 0; i < 8; i++) {
+		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+	}
+	hrc6000_dmr_tx_end(&eng);
+	nev = 0;
+	tap_fail = 2;	// both areas of the first read
+	int listened = 0;
+	uint32_t t = 7500000;
+	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
+		int r50, r41;
+		tx_tick(t, &r50, &r41);
+		if ((r41 & ~0x08) == 0x50) {
+			listened++;
+		}
+		drain();
+		t += 30000;
+	}
+	drain();
+	CHECK(tap_fail == 0 && listened >= 4);
+	CHECK(count_ev(DMR_EV_RC) == 0 && eng.st.rc_tap == 0);
+}
+
+// An aligned start that listens: a burst heard after tx_begin, in the wait or in the slot before our first burst (the
+// site's cease of the last over, repeated), isn't this transmission's; a cease after our first burst counts. A tick
+// sets up the slot after it: a write between two ticks is what the slot in progress received
+static void test_tx_listen_rc_aligned_wait(void)
+{
+	fresh_engine();
+	pending_burst = false;
+	dmr_config_t cfg = { .own_id = 9990001, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+	uint32_t t = 7000000;
+	for (int k = 0; k < 8; k++) {
+		uint32_t next = eng.tick + 1;
+		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
+		ts_at(t);
+		t += 30000;
+	}
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+	hrc6000_dmr_tx_listen(&eng);
+	uint8_t burst[12];
+	memset(burst, 0xA5, sizeof burst);
+	dmrFecRcField(2, DMR_RC_CEASE, burst + 3);
+	memcpy(&rd[2][0x30], burst, sizeof burst);	// heard in the wait
+	for (int i = 0; i < 8; i++) {
+		dmr_tx_burst_t b = mk(DMR_BURST_IDLE, 0, false);
+		CHECK(hrc6000_dmr_tx_queue(&eng, &b));
+	}
+	hrc6000_dmr_tx_end(&eng);
+	nev = 0;
+	int listened = 0, set_up = 0, due = -1, before = -1;
+	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
+		uint32_t next = eng.tick + 1;
+		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
+		int r50, r41;
+		tx_tick(t, &r50, &r41);
+		if (r41 == 0x80 && set_up++ == 0) {
+			burst[11] = 0x22;	// the site's cease again, in the slot before our first burst
+			memcpy(&rd[2][0x30], burst, sizeof burst);
+		}
+		if (k == due) {
+			before = count_ev(DMR_EV_RC);
+			burst[11] = 0x11;	// and in the first slot listened to after it
+			memcpy(&rd[2][0x30], burst, sizeof burst);
+		}
+		if ((r41 & ~0x08) == 0x50 && ++listened == 1) {
+			due = k + 1;
+		}
+		drain();
+		t += 30000;
+	}
+	drain();
+	CHECK(listened >= 3 && before == 0);
+	CHECK(count_ev(DMR_EV_RC) == 1 && eng.st.rc_tap == 1);
 }
 
 // DMR_BURST_EMPTY: our slot left empty and received (an SFR's gap), counted as taken, no PA
@@ -4710,6 +4890,8 @@ int main(void)
 	test_tx_burst_f();
 	test_tx_listen();
 	test_tx_listen_rc();
+	test_tx_listen_rc_first();
+	test_tx_listen_rc_aligned_wait();
 	test_tx_empty_slot();
 	test_tx_fill();
 	test_tx_crc_and_underrun();
