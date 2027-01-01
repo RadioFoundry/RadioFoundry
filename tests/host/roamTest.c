@@ -792,6 +792,7 @@ bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 	{ (void)c; (void)key; (void)buf; (void)max; return -1; }
 uint8_t codeplug_kv_serial(void) { return 0; }
+uint8_t codeplug_kv_area_serial(void) { return 0; }
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
 	if (index < 1 || index > 2) {
@@ -1253,6 +1254,29 @@ static void test_wake_probe(void)
 	CHECK(!hw.keyed);
 }
 
+// A slot change while the wake probe is on the air: the probe stops with the search, the radio is back in receive on
+// the origin, and the change is made, not lost
+static void test_probe_slot_change(void)
+{
+	start(true);
+	edit(set_probe);
+	site(A, -110, false);
+	site(B, -80, false);
+	hw.rpt[B].wakeable = true;
+	run(1000);
+	req(RREQ_ROAM, RROAM_NOW);
+	until_search(ROAM_QUIET_MS + 500);
+	for (uint32_t t = 0; t < 20000 && !(hw.keyed && sm.view.state == RS_TX); t += 5) {
+		run(5);
+	}
+	CHECK(hw.keyed && sm.view.state == RS_TX && sm.tx_no_ptt);
+	uint8_t ts = (uint8_t)(3 - sm.view.ch.timeslot);
+	req(RREQ_DMR_TS, ts);
+	run(200);
+	CHECK(!hw.keyed && sm.view.state != RS_TX && on_ch() == 1 && sm.roam.state == ROAM_WATCH);
+	CHECK(sm.view.ch.timeslot == ts);
+}
+
 static void test_lock_and_roam_now(void)
 {
 	start(true);
@@ -1500,6 +1524,7 @@ int main(void)
 	test_ptt_aborts_search();
 	test_tx_fail_trigger();
 	test_wake_probe();
+	test_probe_slot_change();
 	test_lock_and_roam_now();
 	test_scan_blocks();
 	test_rc_defaults_and_store();

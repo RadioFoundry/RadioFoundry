@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -32,7 +33,8 @@ from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radi
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
                        DATA_OP_RADIO_CHECK, DATA_OP_SMS, DETOUR, DMR_DATA, KEY, OP_CHANNEL_STEP, OP_CLEAR_TEMP,
                        OP_DMR_FIELDS, OP_NXDN, OP_P25, OP_SETTING, OP_TONE_BURST, OP_VFO, OP_VFO_COPY, OP_VFO_SET,
-                       OP_VFO_STEP, OP_YSF, OP_ZONE, OP_ZONE_POS, PTT, RADIO, T3)
+                       OP_VFO_STEP, OP_YSF, OP_ZONE, OP_ZONE_POS, PTT, RADIO, ST_UNAVAILABLE,
+                       T3)
 
 
 # Layer 1 of the TX guard (README.md, "Transmit frequencies"): with --allow-rf, every debug link request that keys the
@@ -627,6 +629,41 @@ class Radio:
     def reset_counters(self):
         return self.link.reset()
 
+    @contextlib.contextmanager
+    def voice_copy(self):
+        """Proof of DMR voice for the block, on every radio; yields the counter of the voice frames played. A radio
+        whose MCU decodes the voice counts them as they leave the decoder (voice.rx_frames, their loudness in
+        voice.rx_peak). One whose modem plays the voice itself counts bursts whether voice comes or not, so its modem
+        copies the frames it demodulated (the voice_copy setting, debuglink.md 3.8) into voice.rx_in. A modem that
+        decodes none of a call still hands over frames at the full rate, the same one again and again: only the new
+        ones, less voice.rx_repeats and voice.rx_bad (past correction), prove voice, and the speech sent must not be a tone or silence. They prove what the
+        modem had for its decoder, not what the decoder or the speaker did"""
+        v = self.view(["dmr"])
+        if v.get("dmr.modem_voice") != "1":
+            if v.get("dmr.codec") != "1":
+                skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): DMR voice plays nothing")
+            yield "voice.rx_frames"
+            return
+        assert "dmr.voice_copy" in v, "the modem plays the voice, and this firmware has no voice copy to check it with"
+        try:
+            self._voice_copy_set(True)
+            yield "voice.rx_in"
+        finally:
+            self._voice_copy_set(False)
+
+    def _voice_copy_set(self, on):
+        self._req_until(lambda: self.link.setting("voice_copy", int(on)),
+                        lambda x: x.get("dmr.voice_copy") == ("1" if on else "0"), "the modem's voice copy " +
+                        ("on" if on else "off"), sections=("dmr",))
+
+    def voice_copy_left(self):
+        """Turn off a voice copy that a run cut short left on: the radio's own calls carry no speech with it. True
+        when there was one"""
+        left = self.view(["dmr"]).get("dmr.voice_copy") == "1"
+        if left:
+            self._voice_copy_set(False)
+        return left
+
     def data_view(self):
         """The dmr_data and dmr_data_stats view sections, numbers as ints (state names stay strings)."""
         out = {}
@@ -1048,6 +1085,22 @@ class Radio:
             yield
 
     # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
+    def vfo_sfr_clear(self, sections=("channel",)):
+        """No SFR role on the VFO, which the radio is in. The role is kept with the VFO's settings: one left behind
+        outlives a restart and an update, and the VFO then takes no plain DMR call. Sent until it holds: a radio that is
+        transmitting (a repeater role after a call) ignores the request, or its answer is lost. Returns the view of
+        sections, which "channel" is one of"""
+        end = time.monotonic() + 10.0
+        while True:
+            try:
+                self.link.vfo_sfr_byte(0)
+                return self.wait_for(lambda x: x.get("ch.sfr") == "0,0", 1.5, sections=sections,
+                                     what="no SFR role on the VFO")
+            except (AssertionError, DebugLinkError) as e:
+                if getattr(e, "status", None) is not None or time.monotonic() >= end:
+                    raise
+                time.sleep(0.1)
+
     def _kept(self, state=None, clear=False):
         """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
         nothing of the radio's to disk. A run killed before its end leaves the VFO on the DMR test channel"""
@@ -1102,7 +1155,8 @@ class Radio:
         One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
         code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
         fixture puts them back at the end of the session (a run killed before then leaves the DMR test channel).
-        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target)."""
+        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target). An SFR role
+        stored on the VFO is cleared for good."""
         import hil_config
         cfg = hil_config.CONFIG
         if hz is None:
@@ -1130,6 +1184,15 @@ class Radio:
                         "ts": as_int(v.get("ch.timeslot")), "power": as_int(v.get("power")),
                         "target": as_int(v.get("dmr.target_id")) if v.get("mode") == "dmr" else None,
                         "private": v.get("dmr.target_private") == "1"})
+        if v.get("ch.sfr", "0,0") != "0,0":
+            try:
+                role = v["ch.sfr"]
+                v = self.vfo_sfr_clear(("core", "dmr", "channel"))
+                warnings.warn(f"the VFO had an SFR role stored (ch.sfr={role}), left by an earlier run or set by hand: "
+                              "cleared")
+            except DebugLinkError as e:
+                if e.status != ST_UNAVAILABLE:      # built without CONFIG_SFR: the role does nothing there
+                    raise
         if (v.get("rx_hz"), v.get("tx_hz")) != (str(hz), str(hz)):      # simplex, whatever split the VFO had
             v = self._req_until(lambda: L.vfo_set(hz), lambda x: (x.get("rx_hz"), x.get("tx_hz")) == (str(hz), str(hz)),
                                 f"the VFO on {hz / 1e6} MHz, simplex", sections=("core", "dmr"))
@@ -2032,6 +2095,26 @@ class SdrBench:
             t.terminate()
             raise RigError(f"the bench board never keyed {name} on {freq} MHz: {t.req.replies[-3:]}")
         return t
+
+    def fsk4_carriers_start(self, carriers, max_s):
+        """Several 4FSK signals in one keying (bench-api.md 14.6), each of carriers {"freq": MHz, "start_s": from the
+        key-up, "hex": its symbols, and its shape, baud, dev_hz, clip_hz}: calls on two channels at once, or one that
+        starts later. tx_start's job, each frequency checked and claimed as its own. One signal from the key-up on goes
+        out on any board that sends FSK4 symbols; more need one that sends I/Q (skip otherwise)."""
+        lasts = max(c.get("start_s", 0) + 2 * len(c["hex"]) / c.get("baud", 4800) for c in carriers)
+        if lasts > self.max_key_s(lasts):
+            skip("bench", f"the signals last {lasts:.1f} s, and the bench board keys for {self.max_key_s(lasts):.1f} s")
+        max_s = self.max_key_s(max_s)
+        first = carriers[0]["freq"]
+        if len(carriers) == 1 and not carriers[0].get("start_s"):
+            c = {k: v for k, v in carriers[0].items() if k not in ("freq", "start_s")}
+            return self.tx_start("fsk4", first, None, max_s=max_s, symbols=2 * len(c["hex"]), **c)
+        self.need_tx_mode("iq")
+        for f in sorted({c["freq"] for c in carriers} - {first}):
+            self._tx_check(f)
+            self._need_lease()
+            self._api_claim(f)
+        return self.tx_start("fsk4", first, None, max_s=max_s, carriers=carriers)
 
     def fm_tx_start(self, freq, program, max_s=10.0, audio=None, **fields):
         """tx_start of FM; audio (rate, int16 samples) as tx_start's"""

@@ -9,7 +9,7 @@ import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
-import { LIMITS, decodeGeneral } from "../codeplug/records.js";
+import { LIMITS, aprsForOlder, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
@@ -22,7 +22,7 @@ import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
-import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
+import { systemsTab, modeSettingsPart } from "./modesview.js";
 import { syncModes, unitIds, unitIdsSent, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, areaUnreadable, dropUnreadable, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
@@ -139,8 +139,7 @@ function refresh() {
 		rxLists: S.model.rxLists.length, dtmfContacts: S.model.dtmfContacts.length, aprs: S.model.aprs.length,
 		systems: S.model.systems?.length || 0, iddb: S.model.iddb?.count || 0, problems: p.length,
 	};
-	// the Systems tab only where a mode that has systems is offered, or the codeplug has systems
-	tabs.replaceChildren(...TABS.filter((k) => k !== "systems" || systemsShown(S.model, features())).map((k) => {
+	tabs.replaceChildren(...TABS.map((k) => {
 		const b = h("button", { type: "button", role: "tab", "aria-selected": String(S.tab === k), class: k === "problems" && errors ? "has-errors" : "",
 			onclick: () => show(k) }, t(`editor.tab.${k}`), k in counts && k !== "radio" ? h("span", { class: "ed-count" }, String(counts[k])) : null);
 		return b;
@@ -165,7 +164,7 @@ function renderToolbar(errors) {
 	save.addEventListener("click", (e) => {
 		if (e.target.closest(".ed-menu-list button")) save.open = false;
 	});
-	const input = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt", hidden: true, onchange: async () => {
+	const input = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt,.g77", hidden: true, onchange: async () => {
 		const f = input.files?.[0];
 		input.value = "";
 		if (f) await openPicked(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -530,6 +529,7 @@ function radioTab() {
 			field("privateHang", t("editor.general.private_hang"), 3, t("editor.general.hang_help"), num(0, 255)),
 			field("arsServer", t("editor.general.ars_server"), 8, t("editor.general.ars_server_help"), areaKey("arsServer")),
 			field("ipGateway", t("editor.general.ip_gateway"), 8, t("editor.general.ip_gateway_help"), areaKey("ipGateway")),
+			field("aprsDmrDst", t("editor.general.aprs_dmr_dst"), 8, t("editor.general.aprs_dmr_dst_help"), areaKey("aprsDmrDst")),
 			onOff("callEndTone", t("editor.general.call_end_tone")),
 			onOff("totWarnTone", t("editor.general.tot_warn_tone")),
 			onOff("batteryTone", t("editor.general.battery_tone")),
@@ -641,7 +641,7 @@ async function openPicked(name, bytes) {
 			replaceWith(f.image, name, () => {
 				const c = f.counts;
 				diag.note("codeplug converted", { from: f.from, ...c, notes: f.notes });
-				say(t("editor.converted", { name, format: t(`editor.format.${f.from}`), channels: c.channels, zones: c.zones, contacts: c.contacts, rxLists: c.rxLists }),
+				say(f.from === "g77" ? t("editor.converted_g77", { name, ...c }) : t("editor.converted", { name, format: t(`editor.format.${f.from}`), ...c }),
 					f.notes.length ? "warn" : "ok");
 				if (f.notes.length) {
 					dialog(t("editor.converted_left_out"), [h("ul", {}, ...f.notes.map((x) => h("li", {}, t(`editor.qdmr.note.${x.code}`, { n: x.n }))))],
@@ -726,7 +726,8 @@ function newCodeplug() {
 
 // --- Radio ---
 
-async function connect() {
+// again: what the user asked for, done once more by the link that lists every port
+async function connect(again) {
 	// a connection whose port went away (a radio unplugged, or restarted after a write) is made again: kept, every
 	// later read or write went to nothing and failed with no answer
 	if (S.conn?.transport.lost) {
@@ -755,7 +756,7 @@ async function connect() {
 		let port = known?.port;
 		if (!port) {
 			try {
-				port = await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] });
+				port = await choosePort(S.everyPort ? {} : { filters: [RFOUNDRY_USB, ...CABLES] });
 			} catch (e) {
 				if (e?.name !== "NotFoundError") throw e;
 				say(t("editor.connect.none"), "warn");
@@ -766,7 +767,9 @@ async function connect() {
 					const r = await toSerial();
 					say(t(r.back ? "flash.net.switched" : "flash.net.switch_unseen"), r.back ? "info" : "warn");
 				});
-				messages.firstChild?.append(h("p", {}, go), h("p", { class: "small" }, t("flash.net.not_secure")));
+				// a cable whose USB ID isn't in CABLES: every port, from here on in this visit
+				const all = h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); S.everyPort = true; again(); } }, t("flash.c7.connect.all_ports"));
+				messages.firstChild?.append(...(S.everyPort ? [] : [h("p", {}, all)]), h("p", {}, go), h("p", { class: "small" }, t("flash.net.not_secure")));
 				return null;
 			}
 		}
@@ -1009,7 +1012,7 @@ function readSkippedIddb() {
 async function readRadio() {
 	const go = () => exclusive(async () => {
 		try {
-			const c = await connect();
+			const c = await connect(readRadio);
 			if (!c) return;
 			await onLine(c);
 			// the ID database can be megabytes: its header first, and a long read of it offered, not made. Then one read
@@ -1114,7 +1117,7 @@ async function planWrite() {
 	}
 	let stage = "connect";
 	try {
-		const c = await connect();
+		const c = await connect(writeRadio);
 		if (!c) return;
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
@@ -1147,10 +1150,15 @@ async function planWrite() {
 		// radio's unit IDs: the rest of its identity is still kept, and the dialog says so
 		const { kept, unitsFull } = keepFor(file, c.image, S.model.opened ?? null);
 		const differs = identityDiffers(file, kept);
-		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
-		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
+		// want: the bytes for this radio, its APRS records in a form its firmware reads; img stays the model's
+		const plan = async (img) => {
+			const want = c.transport.aprsCps ? img : aprsForOlder(img, c.image);
+			return { img, want, ...await c.transport.plan(want, c.image, { iddb, cache: c.cache }) };
+		};
+		const plans = { file: await plan(file) };
+		plans.kept = differs ? await plan(kept) : plans.file;
 		let keep = keepPref() && differs;
-		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
+		const choice = () => (keep ? plans.kept : plans.file);
 		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
@@ -1240,7 +1248,7 @@ function keepPref(v) {
 	return !!v;
 }
 
-function writeChosen(c, { want }, iddb, prepared) {
+function writeChosen(c, { img, want }, iddb, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1258,7 +1266,7 @@ function writeChosen(c, { want }, iddb, prepared) {
 			if (iddb) c.dbKnown = true;
 			keepRadioImage(c);
 			S.iddbChanged = false;
-			written(S.model, want);
+			written(S.model, img);
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;

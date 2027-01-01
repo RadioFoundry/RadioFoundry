@@ -15,14 +15,16 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrCach.h"
 
 #define T3_CSBK_BYTES		12
-#define T3_CRC_MASK_CSBK	0xA5A5u
-#define T3_CRC_MASK_MBC_HDR	0xAAAAu
-#define T3_CRC_MASK_DATA_HDR	0xCCCCu	// the UDT header (a data header)
+#define T3_CRC_MASK_CSBK	DMR_CRC_MASK_CSBK
+#define T3_CRC_MASK_MBC_HDR	DMR_CRC_MASK_MBC_HDR
+#define T3_CRC_MASK_DATA_HDR	DMR_CRC_MASK_DATA_HDR	// the UDT header (a data header)
 
 // CSBK opcodes (Annex B.1)
-#define T3_OP_C_ALOHA		25
+#define T3_OP_C_ALOHA		DMR_CSBKO_C_ALOHA
 #define T3_OP_C_UDTHD		26
 #define T3_OP_C_DGNAHD		36	// the UDT header of a DGNA download (6.6.8.2.2)
 #define T3_OP_C_UDTHU		27
@@ -33,7 +35,7 @@
 #define T3_OP_C_ACKU		33
 #define T3_OP_P_ACKD		34
 #define T3_OP_P_ACKU		35
-#define T3_OP_C_BCAST		40
+#define T3_OP_C_BCAST		DMR_CSBKO_C_BCAST
 #define T3_OP_P_MAINT		42
 #define T3_OP_P_CLEAR		46
 #define T3_OP_P_PROTECT		47
@@ -69,6 +71,7 @@
 #define T3_ID_GPI		0xFFFECEu	// call diversion to a talkgroup
 #define T3_ID_KILLI		0xFFFECFu
 #define T3_ID_ALLMSI		0xFFFED4u
+#define T3_ID_IPDI		0xFFFED5u
 #define T3_ID_TATTSI		0xFFFED7u
 #define T3_ID_ALLMSIDL		0xFFFFFDu
 #define T3_ID_ALLMSIDZ		0xFFFFFEu
@@ -322,8 +325,8 @@ void t3_cdef_build(const t3_cdef_t *in, uint8_t op, uint8_t blk[T3_CSBK_BYTES]);
 uint32_t t3_cdef_hz(uint16_t mhz, uint16_t khz125);
 
 // C_SYS_Parms (SLCO 2) / P_SYS_Parms (SLCO 3), 7.1.2: the 28-bit short LC as dmrCach.h holds it
-#define T3_SLCO_C_SYS_PARMS	0x2
-#define T3_SLCO_P_SYS_PARMS	0x3
+#define T3_SLCO_C_SYS_PARMS	DMR_SLCO_C_SYS_PARMS
+#define T3_SLCO_P_SYS_PARMS	DMR_SLCO_P_SYS_PARMS
 typedef struct {
 	bool control;		// C_SYS_Parms (the TSCC's physical channel) or P_SYS_Parms
 	uint8_t model;		// 2 bits

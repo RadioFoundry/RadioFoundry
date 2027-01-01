@@ -30,7 +30,9 @@ def marked(item, name):
 
 def pytest_collection_modifyitems(config, items):
     for item in items:
-        if (marked(item, "rf") or marked(item, "radio_tx")) and not config.getoption("--allow-rf"):
+        if marked(item, "midcall") and not config.getoption("--midcall"):
+            item.add_marker(skip_mark("opt_in", "tunes during calls: run with --midcall (README.md, Mid-call tuning)"))
+        elif (marked(item, "rf") or marked(item, "radio_tx")) and not config.getoption("--allow-rf"):
             if marked(item, "audio_smoke"):
                 item.add_marker(skip_mark("opt_in", "DMR AUDIO NOT CHECKED: transmits; run the bench pass with "
                                                     "--allow-rf (README.md, Default bench pass)"))
@@ -140,6 +142,8 @@ def radio(pytestconfig):
         run.firmware_seen(dict(r.version()))
     if r.auto_lock_off():
         print("rfoundry-hil: auto lock was on (a run cut short in test_auto_lock?): set back to Off")
+    if r.voice_copy_left():
+        print("rfoundry-hil: the modem's voice copy was on (a run cut short): set back to off")
     lang = r.language_english()
     if lang:
         print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")

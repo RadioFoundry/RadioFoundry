@@ -35,15 +35,9 @@
 #define AIR_SOFTMODEM_LINE	((AIR_SYNC_SYMS_MAX + 4) * AIR_SOFTMODEM_SPS)	// the delay line: a sync and some
 #define AIR_SOFTMODEM_TAPS	8			// interpolator taps per phase (input samples of history)
 #define AIR_SOFTMODEM_EQ_MAX	8			// receive equalizer taps at the tap's rate, at most (a power of two)
-// NXDN's receive filter (TS 1-A 3.5) in place of the short integrate and dump, for its profile (air_profile_t.shaper). A
-// board turns it on with -DAIR_SOFTMODEM_NXDN_RX=1 in its board.mk, until every soft modem radio has been checked with it
-#ifndef AIR_SOFTMODEM_NXDN_RX
-#define AIR_SOFTMODEM_NXDN_RX	0
-#elif defined(CONFIG_NXDN) && !CONFIG_NXDN
-#undef AIR_SOFTMODEM_NXDN_RX
-#define AIR_SOFTMODEM_NXDN_RX	0	// no NXDN in the build: not its memory either
-#endif
-#define AIR_SOFTMODEM_NXDN_TAPS	31			// its taps: three symbols each side at five samples a symbol
+#define AIR_SOFTMODEM_NXDN_TAPS	31			// NXDN's receive filter: three symbols each side at five samples a symbol
+// The receive filter's memory: without NXDN in the build only the integrate and dump's
+#define AIR_SOFTMODEM_SUM	(CONFIG_NXDN ? AIR_SOFTMODEM_NXDN_TAPS : AIR_SOFTMODEM_SPS)
 
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
 
@@ -118,7 +112,7 @@ void air_softmodem_adapt_get(air_softmodem_adapt_view_t *out);
 #endif
 
 // The receiver's state: the caller's memory (a provider with no RAM to spare lays it over buffers its idle DMR
-// engine does not use during a session). About 380 bytes
+// engine does not use during a session). About 460 bytes
 typedef struct {
 	const air_profile_t *p;
 	air_softmodem_out_t out;
@@ -148,18 +142,12 @@ typedef struct {
 	uint8_t ph;				// ... and its whole part, the interpolator phase
 	uint8_t slope_n;			// ... which doubles each time this wraps (256 samples), to 2^10
 	// The receive filter (an integrate and dump over box samples, or NXDN's, fir) and its output, the line
-#if AIR_SOFTMODEM_NXDN_RX
-	int16_t sum[AIR_SOFTMODEM_NXDN_TAPS];	// the box's samples, or the filter's: the newest at sum_at - 1
-#else
-	int16_t sum[AIR_SOFTMODEM_SPS];
-#endif
+	int16_t sum[AIR_SOFTMODEM_SUM];	// the box's samples, or the filter's: the newest at sum_at - 1
 	int16_t two_past;			// a slope tap's two-sided sum (TWO_K, air_softmodem.c): the next symbol's past half
 						// less its line value, x8 line units
 	int32_t acc;
 	uint8_t sum_at, box;		// box: the samples summed, 1 with the filter (its output is the level)
-#if AIR_SOFTMODEM_NXDN_RX
 	bool fir;
-#endif
 	int8_t line[AIR_SOFTMODEM_LINE];	// line units (16 per symbol level at nominal), a ring: the newest at line_at - 1
 	uint8_t line_at;
 	uint8_t line_n;				// valid samples in it (saturates)
@@ -178,7 +166,7 @@ typedef struct {
 	uint8_t eq_at, eq_pos;			// the equalizer's time 0 and the newest input (below)
 	// The receive equalizer (rx_eq): its taps (NULL none) and its input, a ring with the newest at eq_pos (the state
 	// lives in memory lent from the slot engine: a single ring, not a doubled one). Its bytes sit in the gaps around
-	// hp_gain: the state fills the slot engine's span to the byte on some boards (hrc7000 dmr_glue.c)
+	// hp_gain: the lent memory has little room left (the glues check the fit)
 	const int16_t *eq;
 	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
@@ -194,6 +182,7 @@ typedef struct {
 	uint16_t since_sync;			// symbols since a sync set the timing (saturates)
 	uint8_t sync_wait;			// symbols until a found sync's first one goes out, + 1; 0 none
 	uint8_t sync_wait_id;
+	bool on_grid;				// the last sync came whole spacings after the one before: a call's
 	bool gap;				// the next chunk follows a hole in the samples
 	uint8_t n;				// symbols in the chunk being filled
 	int16_t sync_at;
@@ -223,10 +212,11 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 // a corner out of range for the rate
 #define AIR_SOFTMODEM_HP_UNDO_HZ	5
 bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz);
-// Equalize the tap's path (hal_baseband_t.rx_eq), after rx_open: n taps at the tap's rate, Q14, the board's measured
-// inverse of its receive path, 1 at 1 kHz; tap at is time 0, the taps after it the samples before. NULL: flat. The
-// table is the caller's and must outlive the session. False (nothing changed): more than AIR_SOFTMODEM_EQ_MAX taps,
-// at out of range, or the taps' magnitudes summing to 4.0 or more
+// Equalize the tap's path (hal_baseband_t.rx_eq), after rx_open and before the first samples: n taps at the tap's rate,
+// Q14, the board's measured inverse of its receive path, 1 at 1 kHz; tap at is time 0, the taps after it the samples
+// before. NULL: flat. A table also takes NXDN's filter off at 4800 symbols/s, until the next rx_open. The table is the
+// caller's and must outlive the session. False (nothing changed): more than AIR_SOFTMODEM_EQ_MAX taps, at out of range,
+// or the taps' magnitudes summing to 4.0 or more
 bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at);
 // The tap's path as bb gives it (rx_hp_hz, rx_eq), after rx_open: every provider opening a tap's copy calls this, so
 // each gets the same stages

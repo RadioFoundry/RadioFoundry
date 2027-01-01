@@ -27,16 +27,16 @@
 #if CONFIG_DMR
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
-// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1656 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 500 words, 8 bytes to spare. With YSF the check finds a
-// deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
-// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1820 bytes at worst with VW. This board plays
-// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 542 words, 12 bytes to
-// spare
+// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, and the framer may search
+// its buffer once more inside that: 1712 bytes at worst (make stack-check). With the margin and AT32F43x's FPU port
+// overhead (the larger of the two this file builds on), 514 words, 8 bytes to spare. With YSF the check finds a deeper
+// chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM path
+// (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1988 bytes at worst. This board plays the frames
+// on the baseband instead (voice_play_modem), but the check can't rule the sink out: 568 words
 #if CONFIG_YSF
-#define MODEM_TASK_STACK	542
+#define MODEM_TASK_STACK	568
 #elif CONFIG_AIR
-#define MODEM_TASK_STACK	500
+#define MODEM_TASK_STACK	514
 #else
 #define MODEM_TASK_STACK	352
 #endif
@@ -390,10 +390,8 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // up. A byte 3 of 0x44 reports identical LC headers and terminators once, and whether the chip forgets them between
 // calls is not known: a second call with the same LC could go unreported. The stack takes repeats as from a burst
 // modem. Bit 6 of bytes 1 and 3 and byte 4 are reserved in the Packet Interface document.
-// CARRIER_READY 2 (CR_READY below) 14 ms after each transmission. With the burst line's edges the transmission ends
-// about 2 ms after the last burst's fall and the receiver is set up about 8 ms after it, so CARRIER_READY goes out
-// about 16 ms after the fall. A one-burst reply 62.5 ms after our last burst then decodes; one 32.5 ms after it does
-// not
+// CARRIER_READY 2 (CR_READY below) goes out 40 ms after each transmission (rx_settle_ms). Chip 0's audio output, the
+// baseband's receive input, stays on in transmit (qa4818_tx_on), so its DC level has settled by then
 #define CR_READY	2
 
 #if CONFIG_IMBE
@@ -433,7 +431,7 @@ static const sct_dmr_port_t port = {
 	.call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },
 	.report_field = 0xFF,
 	.rx_ready = CR_READY,
-	.rx_settle_ms = 14,
+	.rx_settle_ms = 40,
 	.burst_edges = d578uv_burst_edges,
 	.start_fields = start_fields,
 	.start_count = sizeof(start_fields) / sizeof(start_fields[0]),
@@ -448,6 +446,8 @@ static const sct_dmr_port_t port = {
 	.codec_start = codec_start,
 	.codec_start_count = sizeof(codec_start) / sizeof(codec_start[0]),
 	.tx_fields = port_tx_fields,
+	.tx_aux = sct3258_tx_aux,
+	.tx_aux_ok = sct3258_tx_aux_ok,
 	.pcm_ctl = SCT3258_PCM_CTL,
 #if CONFIG_AIR
 	.spk_pull = d578uv_air_spk_pull,
