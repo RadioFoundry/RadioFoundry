@@ -12,6 +12,7 @@
 
 #define SPI_NAND_LUT_MAGIC	"LUT0"
 #define SPI_NAND_LUT_POOL	10u	// the highest usable blocks, held back as the spare pool
+#define SPI_NAND_LUT_BLOCKS_MAX	2048u	// the largest part spi_nand_blocks_of knows
 
 // Bytes of block 0 the table takes on a chip of `blocks` blocks
 #define SPI_NAND_LUT_LEN(blocks)	(4u + ((blocks) + 7u) / 8u)

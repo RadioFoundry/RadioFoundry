@@ -648,6 +648,7 @@ static uint16_t nzones;
 static codeplug_source_t source = CODEPLUG_OPENFW;
 
 static uint32_t cp_serial;
+static int cp_reloads;	// codeplug_reload: moves codeplug_kv_area_serial() too
 codeplug_source_t codeplug_source(void) { return source; }
 static uint16_t cp_quick[CODEPLUG_QUICK_KEYS];	// the quick-key slots: the side key assignment
 static bool cp_quick_fail;
@@ -830,7 +831,8 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 	kv_serial++;	// as codeplug_kv_write: the area's serial, no codeplug reload
 	return true;
 }
-uint8_t codeplug_kv_serial(void) { return kv_serial; }
+uint8_t codeplug_kv_serial(void) { return (uint8_t)(kv_serial + cp_serial); }	// as the codeplug: either moves it
+uint8_t codeplug_kv_area_serial(void) { return (uint8_t)(kv_serial + cp_reloads); }	// a record edited doesn't
 // The tag layer's writes (codeplug_tag.c): none in these tests but a channel's tag under cp_tags_follow. And the APRS
 // engine's key
 bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
@@ -965,13 +967,18 @@ bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 	*out = dmr_settings;
 	return true;
 }
+static const char *iddb_alice = "QD9ABC Alice Longername Shelbyville";
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 {
 	iddb_lookups++;
-	if (id != 9995555) {
+	// our own ID is in the database too, as a private call's callee
+	const char *t = id == 9995555 ? "QD9XYZ Robert Longname Springfield" :
+			id == 9996543 ? "QD9OWN Our Own Station Longname" :
+			id == 9998888 ? iddb_alice : NULL;
+	if (t == NULL) {
 		return false;
 	}
-	snprintf(out, len, "QD9XYZ Robert Longname Springfield");
+	snprintf(out, len, "%s", t);
 	return true;
 }
 bool codeplug_listen_list(uint16_t index, listen_list_t *out)
@@ -4158,7 +4165,9 @@ static void test_dmr_voice_features(void)
 	uint32_t finds = contact_finds, looks = iddb_lookups;
 	run(2000);
 	hear_call(true, 201, 9995555, 2, 1, true);
-	CHECK(contact_finds == finds && iddb_lookups == looks);
+	CHECK(contact_finds == finds && iddb_lookups == looks + 1);	// the name cached, the caller's whole text read once
+	hear_call(true, 201, 9995555, 2, 1, true);
+	CHECK(contact_finds == finds && iddb_lookups == looks + 1);
 	// Digital monitor: the target, the caller and the last caller are five names, each looked up once. One too many for
 	// the cache and every change of the view reads the whole contact list for each of them
 	req(RREQ_MONITOR, 1);
@@ -4225,6 +4234,11 @@ static void test_dmr_voice_features(void)
 	}
 	CHECK(d->state == RDMR_RX && d->call.to_us && !d->call.group && d->call.emergency);
 	CHECK(strcmp(d->call.src_name, "QD9XYZ Robert Lo") == 0);
+	// The screens' whole text: kept by the radio core though the name came from the cache (the target's lookup above),
+	// and given for this caller only
+	char whole[64];
+	CHECK(radio_caller_text(9995555, whole, sizeof whole) && strcmp(whole, "QD9XYZ Robert Longname Springfield") == 0);
+	CHECK(!radio_caller_text(9996543, whole, sizeof whole));
 	burst_lc(lc, 2, true);
 	run(100);
 	CHECK(d->reply_active && d->target_private && d->target_id == 9995555);	// the reply window
@@ -4242,6 +4256,27 @@ static void test_dmr_voice_features(void)
 	req(RREQ_DMR_CALL_BACK, 0);
 	run(20);
 	CHECK(d->target_manual && !d->target_private && d->target_id == 3100 && strcmp(d->target_name, "TG USA") == 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	// One whole text, the caller's: not a private call's callee (our own ID), nor Last heard's caller while another
+	// call is on air, each looked up once
+	hear_call(false, 9996543, 9995555, 2, 1, true);
+	uint32_t looked = iddb_lookups;
+	hear_call(false, 9996543, 9998888, 2, 2, false);
+	CHECK(d->state == RDMR_RX && d->call.src == 9998888 && d->last.src == 9995555);
+	CHECK(radio_caller_text(9998888, whole, sizeof whole) && strcmp(whole, "QD9ABC Alice Longername Shelbyville") == 0);
+	CHECK(iddb_lookups - looked <= 2);	// the new caller, perhaps our own ID: no re-reads per update
+	mk_lc(lc, false, 9996543, 9998888);
+	burst_lc(lc, 2, true);
+	run(100);
+	CHECK(d->last.src == 9998888 && radio_caller_text(9998888, whole, sizeof whole));
+	// A new ID database: the kept text goes with the cached names, though a lookup for the talk target refills the cache
+	iddb_alice = "QD9ABC Alice Longername Ogdenville";
+	cp_serial++;			// as a CPS commit or a TFTP write
+	run(100);
+	req(RREQ_DMR_TARGET, (int32_t)(9998888u | (1u << 24)));
+	run(100);
+	CHECK(!radio_caller_text(9998888, whole, sizeof whole) || strcmp(whole, iddb_alice) == 0);
+	iddb_alice = "QD9ABC Alice Longername Shelbyville";
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 
 	// Codeplug hang times become the reply windows (group 3 s, private 6 s)
@@ -5338,6 +5373,13 @@ uint32_t hal_millis(void)
 }
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+bool radio_caller_text(uint32_t id, char *out, size_t len)
+{
+	if (id == 0 || sm.caller.id != id)
+		return false;
+	snprintf(out, len, "%s", sm.caller.text);
+	return true;
+}
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
@@ -5471,7 +5513,7 @@ static int cp_writes;
 static bool cp_write_fails;
 // Another firmware's codeplug (codeplug.h): the UI's writes ask first (ui_svc_storage.c)
 static bool cp_foreign, cp_accepted;
-static int cp_new, cp_reloads;
+static int cp_new;
 bool codeplug_foreign(void) { return cp_foreign && !cp_accepted; }
 bool codeplug_start_new(void) { cp_new++; cp_foreign = false; return true; }
 void codeplug_accept(bool on) { cp_accepted = on; }
@@ -14272,6 +14314,8 @@ static void t3_quiet(void)
 	}
 }
 
+static bool t3_csbk_bad;	// the CSBKs sent fail their CRC
+
 static void t3_csbk_rx(const t3_csbk_t *p, int8_t ts)
 {
 	t3_quiet();
@@ -14285,6 +14329,9 @@ static void t3_csbk_rx(const t3_csbk_t *p, int8_t ts)
 	b.in_step = true;
 	b.len = T3_CSBK_BYTES;
 	CHECK(t3_csbk_build(p, T3_CRC_MASK_CSBK, b.payload));
+	if (t3_csbk_bad) {
+		b.payload[T3_CSBK_BYTES - 1] ^= 0x01u;
+	}
 	sim_rx(&b);
 }
 
@@ -14629,6 +14676,62 @@ static void test_t3_no_answer(void)
 	t3_no_answer_case(T3NA_DROPPED);
 	t3_no_answer_case(T3NA_BARRED);
 	t3_no_answer_case(T3NA_STALLED);
+}
+
+// The system stopped while the radio talks on it, PTT held or just let go: the transmitter goes off and the radio is
+// back in receive, whether the channel it returns to is FM (the DMR stack stops) or DMR (it goes on)
+static void test_t3_stop_sending(void)
+{
+	for (int i = 0; i < 4; i++) {
+		bool held = (i & 1) != 0, fm = (i & 2) != 0;
+
+		dmr_start(true);
+		if (fm) {
+			req(RREQ_VFO, 1);
+			req(RREQ_MODE, RADIO_MODE_FM);
+			run(100);
+			CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM);
+		}
+		if (!fm) {
+			req(RREQ_DMR_HEAR_ALL, 1);	// the user's choice on the channel: it outlasts the system
+			run(20);
+			CHECK(sm.view.dmr.hear_all_latch);
+		}
+		sim.repeater = true;
+		t3_stage_start();
+		req(RREQ_PTT, 1);
+		t3_site_run(600);
+		t3_csbk_t g = { .lb = true, .op = T3_OP_TV_GRANT };
+		g.u.grant.lpcn = 1;
+		g.u.grant.slot = 2;
+		g.u.grant.dst = T3_TG;
+		g.u.grant.src = T3_OWN;
+		t3_csbk_rx(&g, 1);
+		run(1000);
+		CHECK(sm.view.state == RS_TX && hw.keyed);
+		if (!held) {
+			req(RREQ_PTT, 0);
+			CHECK(sm.view.state == RS_TX && hw.keyed);	// the last superframe
+		}
+		req(RREQ_T3, RADIO_T3_STOP);
+		run(50);
+		// PTT held: refused until its release, as after a time-out; let go: receive
+		CHECK(!hw.keyed && dmr_call_view()->phase == DMR_CALL_PHASE_IDLE);
+		CHECK(held ? sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_DMR : sm.view.state == RS_IDLE);
+		CHECK(sm.view.ch.mode == (fm ? RADIO_MODE_FM : RADIO_MODE_DMR) && sm.view.dmr.active == !fm);
+		CHECK(fm || sm.view.dmr.hear_all_latch);
+		run(1000);
+		CHECK(!hw.keyed && sm.view.state != RS_TX);	// PTT still held doesn't key the channel it is on now
+		req(RREQ_PTT, 0);
+		run(100);
+		req(RREQ_PTT, 1);
+		run(200);
+		CHECK(sm.view.state == RS_TX && hw.keyed);	// the next press does
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(!hw.keyed && sm.view.state == RS_IDLE);
+		sim.repeater = false;
+	}
 }
 
 // Voice bursts the radio sent on TS2 (the payload slot of a one-carrier site)
@@ -18269,7 +18372,7 @@ static void test_t3_pick(void)
 	t3_site_run(3000);
 	CHECK(radio_t3v.state == T3_CAMPED && sm.view.dmr.target_manual && sm.view.dmr.target_id == T3_PICK);
 	// The TSCC lost and found again
-	run(6000);
+	run(11000);
 	CHECK(radio_t3v.state == T3_HUNT);
 	sim.air_count = 0;
 	t3_site_run(1500);
@@ -18484,11 +18587,661 @@ static void test_t3_dual(void)
 	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 7 && radio_t3v.state == T3_CAMPED);
 	t3_cp_done();
 }
+
+// A system started while dual watch runs ends the watch (radio-features.md 2.1), as a stop the UI follows: its look at
+// the other channel would tune the radio off the system and stop it
+static void test_t3_ends_dual(void)
+{
+	dmr_start(true);
+	uint16_t sel = sm.view.channel_number, pos = sm.view.zone_pos;	// the selected channel: the one the radio is on
+	const ui_dual_ref_t pair[2] = { { false, 0, pos }, { false, 0, (uint16_t)(pos == 0 ? 1 : 0) } };
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	for (int i = 0; i < 2000 && sm.dual_at != 1; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.dual_at == 1 && sm.view.channel_number != sel);	// the receiver on the other channel
+	uint8_t stops = sm.view.dual_stops;
+	t3_stage_start();
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.dual_stops == (uint8_t)(stops + 1));	// the UI's watch ends too
+	CHECK(sm.view.channel_number == sel && sm.view.zone_pos == pos);	// on the selected channel, under the system
+	t3_site_run(3000);
+	CHECK(radio_t3v.on && radio_t3v.state == T3_CAMPED && sm.view.scan == SCAN_OFF);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	CHECK(!radio_t3v.on && sm.view.channel_number == sel && sm.view.zone_pos == pos);	// back where the user was
+}
+#endif
+
+#if CONFIG_SCAN
+// The debug link's system started during a zone scan begun on a trunked channel: the scan ends back on that channel,
+// whose own system doesn't start as well; the staged one runs alone (radio-features.md 2.1)
+static void test_t3_ends_scan(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	add(3, "Simplex 2", 145550000, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);	// 3 was empty
+	zones[2].channels[zones[2].count++] = 3;	// a conventional channel for the scan to stop on
+	req(RREQ_ZONE, 2);			// "Ops A", trunked
+	t3_site_run(600);
+	CHECK(radio_t3v.on && radio_t3v.sys == 1 && sm.view.zone_pos == 0 && sm.view.channel_number == 7);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(100);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 3 && !radio_t3v.on);
+	t3_stage_start();
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 0 && sm.view.channel_number == 7);
+	CHECK(radio_t3v.sys == 0 && !sm.t3_pending);	// the staged system, not the channel's
+	unsigned hunts = 0;
+	for (int i = 0; i < 20; i++) {
+		t3_site_run(60);
+		hunts += radio_t3v.state != T3_CAMPED;
+	}
+	CHECK(hunts == 0 && radio_t3v.sys == 0);	// started once: no second hunt
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	t3_cp_done();
+}
 #endif
 
 // A trunked channel transmits only when its tag allows it and its system is one the radio runs with a transmit side
 // (channel-modes.md 3 and 4): a receive-only channel and a system without the transmit flag camp and listen, send
 // nothing on the control channel and refuse PTT; a channel that names no system, or one with no record, is unavailable
+static void t3_stun_ahoy(bool revive);
+static void t3_set_stun(uint8_t w);
+
+// De-registration requests (C_RAND registration with Reg_Dereg 0) and registrations sent from air[from] on
+static unsigned t3_regs_from(unsigned from, bool dereg)
+{
+	unsigned n = 0;
+	for (unsigned i = from; i < sim.air_count; i++) {
+		t3_csbk_t p;
+		if (sim.air[i].kind == DMR_BURST_CSBK && (sim.air[i].payload[0] & 0x3Fu) == T3_OP_C_RAND &&
+		    t3_csbk_parse(sim.air[i].payload, &p) && p.u.rand.kind == T3_SK_REGISTRATION &&
+		    ((p.u.rand.options & T3_SO_REG_REGISTER) == 0) == dereg) {
+			n++;
+		}
+	}
+	return n;
+}
+
+// "Ops A" of zone "Tones" (system 0) registered: the site asks for registration and accepts it
+static void t3_registered(uint16_t opts)
+{
+	t3_cp_zone(opts, 0, 0, NULL);
+	t3_site_reg = true;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(t3_reg_within(3000) != 0);
+	t3_reg_accept();
+	CHECK(radio_t3v.on && radio_t3v.state == T3_CAMPED && radio_t3v.reg == T3_REG_OK && sm.view.channel_number == 7);
+}
+
+static void t3_dereg_accept(void)
+{
+	t3_csbk_t a = { .lb = true, .op = T3_OP_C_ACKD };
+	a.u.ack.reason = T3_RC_REG_ACCEPTED;
+	a.u.ack.dst = radio_t3v.own_id;
+	a.u.ack.src = T3_ID_REGI;
+	t3_csbk_rx(&a, 1);
+	run(20);
+}
+
+static void t3_dereg_done(void)
+{
+	t3_site_reg = false;
+	t3_cp_done();
+}
+
+// Leaving a registered system for a conventional channel (dmr-trunking.md 7.2): the de-registration goes out on the
+// TSCC first, and the radio retunes when the TSCC accepts it; another channel of the same system sends none
+static void test_t3_dereg_leave(void)
+{
+	t3_registered(T3_OPT_PRIVATE);
+	unsigned from = sim.air_count;
+	req(RREQ_ZONE_POS, 1);		// "Ops B", the same system: no de-registration
+	t3_site_run(600);
+	CHECK(sm.view.channel_number == 8 && radio_t3v.on && t3_regs_from(from, true) == 0);
+	CHECK(radio_t3v.reg == T3_REG_OK);
+	req(RREQ_ZONE_POS, 0);
+	t3_site_run(300);
+
+	from = sim.air_count;
+	int rx_calls = hw.rx_calls;
+	req(RREQ_ZONE, 0);		// "Simplex", conventional: waits on the TSCC, the receiver left as it is
+	run(20);
+	CHECK(sm.view.channel_number == 7 && radio_t3v.on && hw.rx_hz == T3_RX_HZ && hw.rx_calls == rx_calls);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1 && sm.view.channel_number == 7 && hw.rx_hz == T3_RX_HZ);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && radio_t3v.sys == 0 && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.zone_index == 0);	// the change waited is the one kept
+	run(2000);
+	CHECK(t3_regs_from(from, true) == 1 && t3_regs_from(from, false) == 0);
+
+	// Unanswered: the radio retunes when T_Dereg runs out, and registers nothing meanwhile or after
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	t3_site_run(T3_DEREG_MS - 300);
+	CHECK(t3_regs_from(from, true) >= 1 && sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(600);
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+	run(2000);
+	CHECK(t3_regs_from(from, false) == 0);
+
+	// To another system: de-registered from the first, then the second starts and registers
+	t3_registered(T3_OPT_PRIVATE);
+	t3_cp_system(1, T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_tag(8, 1);
+	from = sim.air_count;
+	req(RREQ_ZONE_POS, 1);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1 && sm.view.channel_number == 7 && radio_t3v.sys == 1);
+	t3_dereg_accept();
+	CHECK(sm.view.channel_number == 8 && radio_t3v.sys == 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.on && radio_t3v.state == T3_CAMPED && t3_reg_within(3000) != 0);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	// The VFO
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_VFO, 1);
+	run(20);
+	CHECK(!sm.view.vfo && radio_t3v.on);
+	t3_site_run(240);
+	t3_dereg_accept();
+	CHECK(sm.view.vfo && !radio_t3v.on && t3_regs_from(from, true) == 1);
+
+	// Waiting for the VFO, a step turned ends the wait there, stepped
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_VFO, 1);
+	t3_site_run(240);
+	uint32_t vfo_hz = sm.vfo_ch.rx_hz;
+	req(RREQ_CH_STEP, 1);
+	run(20);
+	CHECK(sm.view.vfo && !radio_t3v.on && (sm.t3_part & 0x0Fu) == 0 && sm.view.ch.rx_hz != vfo_hz &&
+	      hw.rx_hz == sm.view.ch.rx_hz);
+	req(RREQ_VFO, 0);
+	run(100);
+	t3_dereg_done();
+
+	// PTT while the de-registration's burst is on the air ends the wait as well, the burst's keying ended on the
+	// system's channel before the retune to the channel chosen (a DMR one, where the stack runs on)
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 3);		// "DMR rptr"
+	t3_site_run(60);
+	bool on_air = false;
+	for (int i = 0; i < 400 && !on_air; i++) {
+		run(5);
+		on_air = sm.view.state == RS_TX;
+	}
+	CHECK(on_air && (sm.t3_part & 0x0Fu) != 0 && hw.keyed && hw.tx_hz == T3_TX_HZ);
+	int offs = hw.tx_off_calls;
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_off_calls > offs && hw.tx_hz != T3_TX_HZ);	// not carried over to the new channel's receiver
+	run(100);
+	CHECK(!radio_t3v.on && sm.view.channel_number == 4 && (sm.t3_part & 0x0Fu) == 0 && hw.rx_hz == 438500000);
+	req(RREQ_PTT, 0);
+	run(300);
+	t3_dereg_done();
+
+	// Back out of the VFO before the de-registration went: the wait ends, nothing sent, the system kept
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO, 0);
+	run(20);
+	CHECK((sm.t3_part & 0x0Fu) == 0 && !sm.view.vfo && sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(3000);
+	CHECK(t3_regs_from(from, true) == 0 && radio_t3v.reg == T3_REG_OK && !sm.view.vfo);
+	// ... and after it went: the wait moves to the channel, which starts the system again once it is over
+	from = sim.air_count;
+	req(RREQ_VFO, 1);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1);
+	req(RREQ_VFO, 0);
+	run(20);
+	CHECK((sm.t3_part & 0x0Fu) != 0 && !sm.view.vfo);
+	t3_dereg_accept();
+	run(100);
+	CHECK(!sm.view.vfo && sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(600);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	// An edit to the channel being left while the change waits (its color code here) is dropped: the change is made
+	// as chosen
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_ZONE, 0);
+	run(20);
+	channel_t left = sm.view.ch;
+	req(RREQ_DMR_CC, (left.color_code + 1) & 15);
+	CHECK(memcmp(&left, &sm.view.ch, sizeof(left)) == 0 && (sm.t3_part & 0x0Fu) != 0);
+	t3_site_run(240);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+
+	// A channel of another zone picked from the menus comes as two requests, the zone and then the position: one
+	// wait, the position taken (and saved) at once while the receiver stays on the TSCC, and the de-registration sent
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 1);
+	run(20);
+	settings_read(&st);
+	CHECK(sm.view.zone_index == 0 && sm.view.zone_pos == 1 && sm.view.channel_number == 7 && radio_t3v.on);
+	CHECK(hw.rx_hz == T3_RX_HZ && st.zone_index == 0 && st.zone_pos == 1);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1 && radio_t3v.on);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && sm.view.zone_index == 0 && sm.view.zone_pos == 1 && sm.view.channel_number == 2);
+
+	// The knob turned two steps at once, off the system: the second step moves the change waiting, from where the
+	// first left it, and the de-registration still goes
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_system(1, T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_tag(8, 1);
+	zones[2].count = 3;
+	zones[2].channels[2] = 1;
+	t3_site_reg = true;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(t3_reg_within(3000) != 0 && sm.zone.count == 3);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK && sm.view.channel_number == 7);
+	from = sim.air_count;
+	req(RREQ_CH_STEP, 1);
+	req(RREQ_CH_STEP, 1);
+	run(20);
+	CHECK(sm.view.zone_pos == 2 && sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+	zones[2].count = 2;
+	t3_cp_tag(8, 0);
+
+	// A change of channel that isn't the user's while one waits (a reload here; a scan, a detour or dual watch too):
+	// the wait ends, and the radio goes where the user chose: a reload reads the zone position already taken, and
+	// the VFO waited for
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_VFO, 1);
+	run(20);
+	CHECK(radio_t3v.on && (sm.t3_part & 0x0Fu) != 0 && !sm.view.vfo);
+	cp_serial++;
+	run(200);
+	CHECK((sm.t3_part & 0x0Fu) == 0 && sm.view.vfo && !radio_t3v.on);
+	t3_site_run(3000);
+	CHECK(sm.view.vfo && !radio_t3v.on);
+	req(RREQ_VFO, 0);
+	run(100);
+
+	// A receive-only channel of the same system restarts it listen only, so it is left as another system's: the
+	// de-registration first
+	t3_registered(T3_OPT_PRIVATE);
+	t3_cp_tag_flags(8, 0, 0);
+	from = sim.air_count;
+	req(RREQ_ZONE_POS, 1);
+	run(20);
+	CHECK(sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	run(100);
+	CHECK(sm.view.channel_number == 8 && radio_t3v.on && t3_regs_from(from, false) == 0);
+	t3_cp_tag(8, 0);
+
+	// A key written meanwhile (a Bluetooth peer, the APRS destination) restarts the engine on another channel of the
+	// system: it registers again, it doesn't de-register
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	kv_serial++;
+	req(RREQ_ZONE_POS, 1);
+	run(20);
+	CHECK(sm.view.channel_number == 8 && (sm.t3_part & 0x0Fu) == 0);
+	t3_site_run(3000);
+	CHECK(t3_regs_from(from, true) == 0 && t3_regs_from(from, false) >= 1);
+
+	// A channel of the system in another zone, picked from the menus (the zone, whose first channel is conventional,
+	// then the position): back on the system before the de-registration went, so none goes
+	t3_registered(T3_OPT_PRIVATE);
+	zones[0].channels[1] = 8;
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	req(RREQ_ZONE_POS, 1);
+	run(20);
+	CHECK(sm.view.zone_index == 0 && sm.view.channel_number == 8 && radio_t3v.on && (sm.t3_part & 0x0Fu) == 0);
+	t3_site_run(3000);
+	CHECK(t3_regs_from(from, true) == 0 && radio_t3v.reg == T3_REG_OK);
+	zones[0].channels[1] = 2;
+
+	// PTT ends the wait at once
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_ZONE, 0);
+	run(20);
+	req(RREQ_PTT, 1);
+	run(50);
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && sm.view.state == RS_TX && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	run(200);
+
+	// The hotspot taken while a change waits: the hotspot keeps the radio, and the change is made once it gives it back
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_ZONE, 0);
+	req(RREQ_HS_ENTER, 0);
+	run(100);
+	CHECK(sm.hotspot && (sm.t3_part & 0x0Fu) != 0 && sm.view.channel_number == 7);
+	uint32_t hs_rx = hw.rx_hz;
+	req(RREQ_PTT, 1);	// PTT meanwhile doesn't take the radio from the hotspot either
+	run(50);
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(sm.hotspot && (sm.t3_part & 0x0Fu) != 0 && sm.view.channel_number == 7 && hw.rx_hz == hs_rx);
+	t3_site_run(3000);
+	CHECK(sm.hotspot && (sm.t3_part & 0x0Fu) != 0);
+	req(RREQ_HS_LEAVE, 0);
+	t3_site_run(3000);
+	CHECK(!sm.hotspot && !radio_t3v.on && (sm.t3_part & 0x0Fu) == 0 && sm.view.channel_number == 1);
+	CHECK(hw.rx_hz == 146520000);
+
+	// Following a talkgroup call: back to the TSCC for it
+	t3_registered(T3_OPT_PRIVATE);
+	t3_grant_tg(201);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	t3_site_run(300);
+	CHECK(t3_regs_from(from, true) == 1 && sm.view.channel_number == 7);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1);
+	t3_dereg_done();
+}
+
+// Leave the system for a conventional channel: false when anything was sent. The change is made at once
+static bool t3_leaves_quietly(void)
+{
+	unsigned from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	run(20);
+	bool at_once = !radio_t3v.on && sm.view.channel_number == 1;
+	run(2500);
+	return at_once && t3_regs_from(from, true) == 0 && sim.air_count == from;
+}
+
+// Nothing goes to a system the radio didn't register with, or while it may not transmit
+static void test_t3_dereg_never(void)
+{
+	// A receive-only channel, a listen-only system, a site that registers nobody (Reg 0)
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_tag_flags(7, 0, 0);
+	t3_site_reg = true;
+	req(RREQ_ZONE, 2);
+	t3_site_run(1500);
+	CHECK(radio_t3v.on && radio_t3v.state == T3_CAMPED && radio_t3v.reg != T3_REG_OK);
+	CHECK(t3_leaves_quietly());
+	t3_cp_system(0, T3_OPT_PRIVATE | T3_OPT_LISTEN_ONLY, 0, 0, NULL);
+	t3_cp_tag(7, 0);
+	req(RREQ_ZONE, 2);
+	t3_site_run(1500);
+	CHECK(radio_t3v.on && radio_t3v.reg != T3_REG_OK);
+	CHECK(t3_leaves_quietly());
+	t3_cp_system(0, T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_site_reg = false;
+	req(RREQ_ZONE, 2);
+	t3_site_run(1500);
+	CHECK(radio_t3v.on && radio_t3v.reg == T3_REG_NOT_NEEDED);
+	CHECK(t3_leaves_quietly());
+
+	// Registration refused, sent and never answered, or not sent yet
+	t3_site_reg = true;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(t3_reg_within(3000) != 0);
+	t3_site_run(120);
+	t3_csbk_t r = { .lb = true, .op = T3_OP_C_ACKD };
+	r.u.ack.reason = T3_RC_REG_REFUSED;
+	r.u.ack.dst = radio_t3v.own_id;
+	r.u.ack.src = T3_ID_REGI;
+	t3_csbk_rx(&r, 1);
+	t3_site_run(600);
+	CHECK(radio_t3v.reg != T3_REG_OK);
+	CHECK(t3_leaves_quietly());
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(t3_reg_within(3000) != 0 && radio_t3v.reg == T3_REG_NEEDED);
+	CHECK(t3_leaves_quietly());
+	req(RREQ_ZONE, 2);
+	run(100);			// not camped yet
+	CHECK(t3_leaves_quietly());
+
+	// Registered, then: the TX inhibit, a critical battery, the test TX limit, the hotspot's kill, a stun
+	t3_registered(T3_OPT_PRIVATE | T3_OPT_STUN);
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(t3_leaves_quietly());
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	t3_registered(T3_OPT_PRIVATE);
+	sm.batt.level = BATT_CRITICAL;
+	CHECK(t3_leaves_quietly());
+	sm.batt.level = BATT_OK;
+#if CONFIG_DEBUGLINK
+	t3_registered(T3_OPT_PRIVATE);
+	CHECK(tx_limit_set(true, NULL, 0));
+	CHECK(t3_leaves_quietly());
+	CHECK(tx_limit_set(false, NULL, 0));
+#endif
+	t3_registered(T3_OPT_PRIVATE);
+	sm.dmr_killed = true;
+	CHECK(t3_leaves_quietly());
+	sm.dmr_killed = false;
+	t3_registered(T3_OPT_PRIVATE | T3_OPT_STUN);
+	t3_stun_ahoy(false);
+	CHECK(radio_t3v.stunned && radio_t3v.reg == T3_REG_OK);
+	CHECK(t3_leaves_quietly());
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	t3_stun_ahoy(true);
+	t3_set_stun(0);
+
+	// Switching off on any of them: nothing to wait for
+	t3_cp_tag_flags(7, 0, 0);
+	req(RREQ_ZONE, 2);
+	t3_site_run(1500);
+	unsigned from = sim.air_count;
+	req(RREQ_POWER_OFF, 0);
+	run(50);			// the ARS part's tick
+	CHECK(!radio_sm_power_off_busy(&sm));
+	run(2500);
+	CHECK(sim.air_count == from && radio_t3v.on);
+	req(RREQ_POWER_OFF, 1);
+	run(50);
+	t3_dereg_done();
+}
+
+// Switching off on a registered system: the de-registration goes out, and the switch-off waits for its answer or
+// T_Dereg, within the power-off's bounded wait; a canceled switch-off starts the system again
+static void test_t3_dereg_power_off(void)
+{
+	t3_registered(T3_OPT_PRIVATE);
+	unsigned from = sim.air_count;
+	req(RREQ_POWER_OFF, 0);
+	CHECK(radio_sm_power_off_busy(&sm));
+	t3_site_run(240);
+	CHECK(radio_sm_power_off_busy(&sm) && t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	run(20);
+	CHECK(!radio_sm_power_off_busy(&sm) && !radio_t3v.on);
+	run(2000);
+	CHECK(sim.air_count == from + 1u);	// nothing after it
+	req(RREQ_POWER_OFF, 1);		// still running after all: the system again, registering
+	run(100);
+	CHECK(radio_t3v.on);
+	t3_site_run(600);
+	CHECK(t3_reg_within(3000) != 0);
+	t3_reg_accept();
+	CHECK(radio_t3v.reg == T3_REG_OK);
+
+	// Unanswered: done when T_Dereg runs out, well inside the power-off's wait (app.c), registering nothing after
+	from = sim.air_count;
+	req(RREQ_POWER_OFF, 0);
+	uint32_t t0 = now;
+	while (radio_sm_power_off_busy(&sm) && now - t0 < 5000) {
+		t3_site_run(60);
+	}
+	CHECK(!radio_sm_power_off_busy(&sm) && now - t0 >= T3_DEREG_MS - 60 && now - t0 <= T3_DEREG_MS + 200);
+	CHECK(t3_regs_from(from, true) >= 1 && !radio_t3v.on);
+	run(2000);
+	CHECK(t3_regs_from(from, false) == 0);
+	req(RREQ_POWER_OFF, 1);
+	run(100);
+
+	// From a talkgroup call: back to the TSCC, then the de-registration
+	t3_registered(T3_OPT_PRIVATE);
+	t3_grant_tg(201);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	from = sim.air_count;
+	req(RREQ_POWER_OFF, 0);
+	t3_site_run(300);
+	CHECK(radio_sm_power_off_busy(&sm) && t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	CHECK(!radio_sm_power_off_busy(&sm));
+	req(RREQ_POWER_OFF, 1);
+	run(100);
+
+	// A channel change waiting for its de-registration: the switch-off takes it over
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	run(20);
+	req(RREQ_POWER_OFF, 0);
+	t3_site_run(240);
+	CHECK(radio_sm_power_off_busy(&sm) && t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	CHECK(!radio_sm_power_off_busy(&sm) && sm.view.channel_number == 7);
+	req(RREQ_POWER_OFF, 1);		// still running after all: the change that waited is made, not the system again
+	run(100);
+	settings_t st;
+	settings_read(&st);
+	CHECK(!radio_t3v.on && sm.view.zone_index == 0 && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+	CHECK(st.zone_index == 0 && st.zone_pos == 0);
+	t3_site_run(3000);
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1);
+
+	// The VFO chosen, and switched off during its de-registration: the radio powers up in the VFO
+	t3_registered(T3_OPT_PRIVATE);
+	req(RREQ_VFO, 1);
+	run(20);
+	settings_read(&st);
+	CHECK(!sm.view.vfo && st.vfo);
+	req(RREQ_POWER_OFF, 0);
+	t3_site_run(240);
+	t3_dereg_accept();
+	run(20);
+	settings_read(&st);
+	CHECK(!radio_sm_power_off_busy(&sm) && !sm.view.vfo && st.vfo);
+	req(RREQ_POWER_OFF, 1);		// still running after all: the VFO
+	run(100);
+	settings_read(&st);
+	CHECK(sm.view.vfo && !radio_t3v.on && st.vfo);
+	req(RREQ_VFO, 0);
+	run(100);
+
+	// The switch-off came before the change's de-registration went, and is canceled before its own did: the change
+	// still waits for one
+	t3_registered(T3_OPT_PRIVATE);
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	req(RREQ_POWER_OFF, 0);
+	req(RREQ_POWER_OFF, 1);
+	run(20);
+	CHECK(radio_t3v.on && sm.view.channel_number == 7);
+	t3_site_run(240);
+	CHECK(t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	CHECK(!radio_t3v.on && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+	t3_dereg_done();
+
+	// ARS on, and the switch-off comes while a change's de-registration is on air: the system being left takes no
+	// ARS deregistration, so the ARS part ends at once (no wait for a send that could never go, and none later)
+	t3_registered(T3_OPT_PRIVATE);
+	dmrDataSettings_t ds;
+	dmrDataServiceGetSettings(&ds);
+	ds.arsServer = 9998100;		// after the codeplug write, which reloads the data settings
+	dmr_data_set_settings(&ds);
+	t3_site_run(16000);		// the ARS registration asked for (the server's settle time on)
+	dmrDataStats_t dst;
+	dmrDataServiceGetStats(&dst);
+	CHECK(dst.arsAttempts >= 1);
+	for (int i = 0; i < 200 && dmrDataServiceIsBusy(); i++) {
+		t3_site_run(60);
+	}
+	from = sim.air_count;
+	req(RREQ_ZONE, 0);
+	run(20);
+	req(RREQ_POWER_OFF, 0);
+	run(20);
+	CHECK(!sm.power_off_busy && radio_sm_power_off_busy(&sm) && !dmrDataServiceIsBusy());
+	t3_site_run(240);
+	CHECK(radio_sm_power_off_busy(&sm) && t3_regs_from(from, true) == 1);
+	t3_dereg_accept();
+	run(1000);
+	CHECK(!radio_sm_power_off_busy(&sm) && !dmrDataServiceIsBusy() && t3_regs_from(from, false) == 0);
+	req(RREQ_POWER_OFF, 1);
+	run(100);
+	t3_cp_done();
+	dmrDataServiceGetSettings(&ds);	// ARS off for what follows: the data service keeps its state from test to test
+	ds.arsServer = 0;
+	dmr_data_set_settings(&ds);
+	dmr_start(true);		// on a DMR channel, where its goodbye to the server goes out
+	run(10000);
+	CHECK(!dmrDataServiceIsBusy() && sm.view.state == RS_IDLE);
+}
+
+// A codeplug write that leaves the system's records as they were (a contact saved in the menus) keeps the engine
+// running and registered: no restart, no registration sent again. A change to the system's record restarts it
+static void test_t3_reload_keeps(void)
+{
+	t3_registered(T3_OPT_PRIVATE);
+	unsigned hunts = radio_t3v.hunts, from = sim.air_count;
+	cp_serial++;		// the contact's write
+	run(200);
+	t3_site_run(3000);
+	CHECK(radio_t3v.on && radio_t3v.reg == T3_REG_OK && radio_t3v.hunts == hunts);
+	CHECK(sim.air_count == from);
+	// The channel's own option, saved while it is in use, is taken all the same: a CSBK that fails its CRC is taken
+	// when heard twice only with Accept invalid CRC
+	t3_csbk_bad = true;
+	unsigned taken = radio_t3v.crc_taken;
+	t3_site_run(240);
+	CHECK(radio_t3v.crc_taken == taken);
+	chans[7].accept_bad_crc = true;
+	cp_serial++;
+	run(200);
+	t3_site_run(240);
+	CHECK(radio_t3v.crc_taken > taken && radio_t3v.on && radio_t3v.hunts == hunts && sim.air_count == from);
+	t3_csbk_bad = false;
+	chans[7].accept_bad_crc = false;
+	cp_serial++;
+	run(200);
+	t3_cp_system(0, T3_OPT_PRIVATE | T3_OPT_STUN, 0, 0, NULL);	// the system itself changed
+	cp_serial++;
+	run(200);
+	t3_site_run(600);
+	CHECK(t3_reg_within(3000) != 0);	// started again (its counters too)
+	t3_reg_accept();
+	codeplug_set_dmr_id(9996544);	// the radio's ID, which a system without one of its own registers with
+	run(200);
+	t3_site_run(600);
+	CHECK(t3_reg_within(3000) != 0 && radio_t3v.own_id == 9996544);
+	codeplug_set_dmr_id(9996543);
+	run(200);
+	t3_dereg_done();
+}
+
 static void t3_no_tx(void)
 {
 	unsigned air = sim.air_count;
@@ -18980,7 +19733,7 @@ static void test_t3_power_save(void)
 	ps_site_run(3000, false);	// no CSC: awake
 	CHECK(ps_sleeps == 0 && !radio_t3v.rx_off);
 	unsigned restarts = sim.rx_restarts;
-	ps_site_run(6000, true);
+	ps_site_run(12000, true);	// longer than T_Nosig
 	CHECK(radio_t3v.csc_valid && ps_sleeps > 2 && ps_wakes > 2 && radio_t3v.rx_offs == (uint32_t)ps_sleeps);
 	CHECK(radio_t3v.rx_off_ms > 2000u && sim.rx_restarts - restarts >= (unsigned)ps_wakes - 1u);
 	CHECK(radio_t3v.state == T3_CAMPED);	// T_Nosig counts only the time awake
@@ -19720,6 +20473,7 @@ int main(void)
 	test_t3_end_while_talking();
 	test_t3_end_over_busy();
 	test_t3_no_answer();
+	test_t3_stop_sending();
 	test_t3_send_refused();
 	test_t3_foacsu_ptt_release();
 	test_t3_incoming_foacsu();
@@ -19761,6 +20515,10 @@ int main(void)
 	test_t3_pick();
 	test_t3_ptt_refused_keeps_call();
 	test_t3_never_keys();
+	test_t3_dereg_leave();
+	test_t3_dereg_never();
+	test_t3_dereg_power_off();
+	test_t3_reload_keeps();
 	test_t3_boot();
 	test_t3_no_id();
 	test_t3_receive_without_id();
@@ -19775,6 +20533,10 @@ int main(void)
 	test_t3_learn_syscode();
 #if CONFIG_DUAL_WATCH
 	test_t3_dual();
+	test_t3_ends_dual();
+#endif
+#if CONFIG_SCAN
+	test_t3_ends_scan();
 #endif
 #endif
 	test_dmr_stalled();

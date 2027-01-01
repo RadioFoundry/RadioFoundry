@@ -177,6 +177,11 @@ bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector);
 // replaced). The one thing an owner of keyed settings watches. A key written moves only this, so the radio core
 // takes the new values without the whole codeplug's reload
 uint8_t codeplug_kv_serial(void);
+#if CONFIG_DMR_TRUNK
+// Moves only when a key may read differently: a key written, or the codeplug loaded again. Unlike codeplug_kv_serial(),
+// not when a record outside the keys is edited (a contact or channel saved)
+uint8_t codeplug_kv_area_serial(void);
+#endif
 
 // For the debug link: the area's state, its data length and how many entries it holds (0 unless valid)
 codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries);

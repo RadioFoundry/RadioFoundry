@@ -553,7 +553,8 @@ static void on_event(const dmr_event_t *ev, void *ctx)
 	if (ev->kind == DMR_EV_SLOT_TICK) {
 		int8_t ts = ev->ts;
 
-		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts) {
+		// Another color code's CACHs are another repeater's: they don't make ours up
+		if ((ts == 1 || ts == 2) && tick_ts != 0 && ts != tick_ts && !(ev->flags & DMR_TICK_CC_OTHER)) {
 			if (tick_alt < 255)
 				tick_alt++;
 		} else {
@@ -2047,7 +2048,7 @@ static void tx_start_voice(uint32_t now)
 	s.tx_gps_at = 0xFF;
 #if CONFIG_DMR_GPS
 	// Not on an encrypted over: the embedded LC is sent in the clear, and the position would be too
-	if (s.tx_gps_set && !crypt && !s.modem->tx_no_gps_lc) {
+	if (s.tx_gps_set && !crypt && !(s.modem->tx_no_gps_lc != NULL && s.modem->tx_no_gps_lc())) {
 		dmr_gps_encode(&s.tx_gps, s.tx_ta[s.tx_ta_n]);
 		s.tx_gps_at = s.tx_ta_n++;
 	}
@@ -2557,8 +2558,8 @@ static void tx_poll(uint32_t now)
 // the next. A dedicated RC burst (BPTC, CRC-7 and color code checked) is obeyed the first time: the sender may send it
 // only once (-2 6.3.5). One embedded in a voice burst F is checked by its 7-bit CRC alone, which an ordinary burst F's
 // null fragment passes once in 128, so it needs a second within DMR_CALL_RC_CONFIRM_MS; the site repeats it every
-// 360 ms. A cease request is handled like a cease command, under the same rule. Power commands are only counted:
-// the radio keeps the power it was set to
+// 360 ms. So does a dedicated one the modem is less sure of (DMR_RC_WEAK). A cease request is handled like a cease
+// command, under the same rule. Power commands are only counted: the radio keeps the power it was set to
 static void rc_heard(uint32_t arg, uint32_t now)
 {
 	int c = dmrFecRcInfoDecode((uint16_t)(arg & 0x7FFu));
@@ -2571,9 +2572,9 @@ static void rc_heard(uint32_t arg, uint32_t now)
 	stats.rc_last = (uint8_t)c;
 	if ((c != DMR_RC_CEASE && c != DMR_RC_CEASE_REQUEST) || s.tx != TX_ON || s.stop_req)
 		return;
-	bool embedded = ((arg >> 16) & DMR_RC_EMBEDDED) != 0;
+	bool confirm = ((arg >> 16) & (DMR_RC_EMBEDDED | DMR_RC_WEAK)) != 0;
 
-	if (!embedded || (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS)) {
+	if (!confirm || (s.rc_cease_ms != 0 && (uint32_t)(now - s.rc_cease_ms) <= DMR_CALL_RC_CONFIRM_MS)) {
 		s.stop_req = true;
 		s.ceased = true;
 		stats.rc_ceased++;
@@ -2788,6 +2789,8 @@ void dmr_call_moved(void)
 	for (uint8_t i = evq_tail; i != __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE); i++)
 		evq[i & (DMR_CALL_EVQ_DEPTH - 1)].has_burst = false;
 	call_moved();
+	if (s.modem != NULL && s.modem->rx_moved != NULL)
+		s.modem->rx_moved();
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
@@ -2920,6 +2923,8 @@ void dmr_call_stop(void)
 	s.dmo_own_data_seen = false;
 	s.modem->stop();
 	s.running = false;
+	s.view.state = DMR_CALL_STATE_IDLE;	// the poll doesn't update the view of a stopped stack
+	s.view.phase = DMR_CALL_PHASE_IDLE;
 	evq_reset();
 	s.dirty = true;
 }
