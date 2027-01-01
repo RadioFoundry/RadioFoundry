@@ -232,7 +232,7 @@ static void publish(void)
 	power_off_wanted = sm.view.power_off;
 	transmitting = sm.view.state == RS_TX;
 	if (sm.power_off_req) {
-		power_off_busy = sm.power_off_busy;
+		power_off_busy = radio_sm_power_off_busy(&sm);
 	}
 #if CONFIG_HOTSPOT
 	radio_hs_publish(&sm);

@@ -129,6 +129,7 @@ void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t no
 	note('S');
 }
 void radio_sm_poll(radio_sm_t *m, uint32_t now_ms) {}
+bool radio_sm_power_off_busy(const radio_sm_t *m) { return m->power_off_busy; }
 // The modes' settings as each engine took them in ('p' P25, 'n' NXDN, 'y' YSF)
 #if CONFIG_P25
 static radio_p25_settings_t got_p25;
