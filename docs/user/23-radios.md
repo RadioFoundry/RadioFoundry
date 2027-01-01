@@ -1202,6 +1202,8 @@ The channel knob steps through channels. The separate volume/power knob controls
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 
+No TFTP in the default image: `CONFIG_TFTP` is off to make room. The Codeplug Editor still reads and writes the codeplug and the DMR ID database over the programming cable. To have it, build with `CONFIG_TFTP=y` and turn off another feature to make room.
+
 ## Planned radios
 
 These radios aren't built in a release yet. An in-progress port is on its own branch. [The radio survey](../spec/radios.md) lists what is known about each and the rebadged
