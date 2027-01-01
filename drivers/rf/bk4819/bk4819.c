@@ -140,7 +140,7 @@ void bk4819_init_lo(bk4819_t *dev, uint16_t pa)
 
 void bk4819_set_bandwidth(bk4819_t *dev, uint16_t bw_reg)
 {
-	bk4819_write(dev, 0x52, 0x028F);	// detect thresholds, written by the stock channel set before the bandwidth
+	bk4819_write(dev, 0x52, 0x028F);	// detect thresholds, before the bandwidth
 	bk4819_write(dev, BK48XX_REG_BANDWIDTH, bw_reg);
 	bk4819_write(dev, 0x4F, bw_reg == BK4819_BW_25K ? BK4819_4F_25K : BK4819_4F_12K5);
 }
@@ -197,8 +197,8 @@ void bk4819_set_af_level_db(bk4819_t *dev, uint8_t dac, int db)
 	bk4819_write(dev, BK48XX_REG_VOLUME, (uint16_t)((dev->af_gain & 0xF000u) | (gain1 << 10) | (gain2 << 4) | dac));
 }
 
-// 4.5 DMR receive: the stock digital mode set, in its order. 0x27 and 0x48 are saved for the end; the stock firmware
-// leaves its digital values there when it goes back to analog, RadioFoundry doesn't
+// 4.5 DMR receive: the digital mode set, in its order. 0x27 and 0x48 are saved and put back at the end, so their
+// digital values don't stay once the chip is back in analog
 static const regval_t dmr_rx_set[] = {
 	{ 0x2A, 0x4711 }, { BK48XX_REG_SUBAUDIO, 0x0000 }, { 0x52, 0x028F }, { BK48XX_REG_AF, 0x6943 },
 	{ BK48XX_REG_DC_FILTER, 0x3006 }, { BK48XX_REG_BANDWIDTH, BK4819_BW_DMR }, { 0x40, 0x0000 }, { 0x27, 0x0430 },
@@ -218,7 +218,7 @@ void bk4819_dmr_rx_enter(bk4819_t *dev)
 	write_table(dev, &dmr_rx_set[2], sizeof(dmr_rx_set) / sizeof(dmr_rx_set[0]) - 2u);
 }
 
-// The stock analog mode set (it also turns the AFC back on and mutes the AF), then what RadioFoundry's analog receive had
+// The analog mode set (it also turns the AFC back on and mutes the AF), then what RadioFoundry's analog receive had
 void bk4819_dmr_rx_end(bk4819_t *dev)
 {
 	if (!dev->digital) {
@@ -231,7 +231,7 @@ void bk4819_dmr_rx_end(bk4819_t *dev)
 }
 
 // 4.3 "LO tune": the enables go through idle with the power register set in between, then to the TX value. The
-// frequency is written only when it changed: the stock firmware leaves the LO's frequency alone across a transmission
+// frequency is written only when it changed: the LO keeps its frequency across a transmission
 void bk4819_lo_tune(bk4819_t *dev, uint32_t hz)
 {
 	idle(dev);
@@ -264,7 +264,7 @@ void bk4819_set_rx_tone(bk4819_t *dev, bk48xx_tone_t type, uint16_t value)
 		break;
 	case BK48XX_TONE_DCS:
 	case BK48XX_TONE_DCS_INV:
-		// The stock order: the rate, 0x51, the code, the rate again with bit 14
+		// In order: the rate, 0x51, the code, the rate again with bit 14
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, BK4819_DCS_RATE);
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, dcs_subaudio(type));
 		bk48xx_io_dcs_bus(dev->io.bus, value);
@@ -302,7 +302,7 @@ void bk4819_tx_prepare(bk4819_t *dev, bk48xx_tone_t type, uint16_t value)
 		break;
 	case BK48XX_TONE_DCS:
 	case BK48XX_TONE_DCS_INV:
-		// The stock order: deviation, rate, 0x51, then the code
+		// In order: deviation, rate, 0x51, then the code
 		bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
 		bk4819_write(dev, BK48XX_REG_CTCSS_FREQ, BK4819_DCS_RATE);
 		bk4819_write(dev, BK48XX_REG_SUBAUDIO, dcs_subaudio(type));
@@ -323,7 +323,7 @@ void bk4819_tx_tune(bk4819_t *dev, uint32_t hz)
 	bk4819_set_state(dev, BK4819_STATE_TX_MAIN);
 }
 
-// 4.4 TX tone: the stock order. Main chip in TX; 0x30 = 0xC3FA takes the microphone ADC out, the tone generator is
+// 4.4 TX tone. Main chip in TX; 0x30 = 0xC3FA takes the microphone ADC out, the tone generator is
 // the only audio. 0x50 bit 15 is only set while the tone is set up
 void bk4819_tone_start(bk4819_t *dev, uint16_t hz, uint8_t gain)
 {
@@ -346,7 +346,7 @@ void bk4819_tone_start(bk4819_t *dev, uint16_t hz, uint8_t gain)
 	}
 	dev->tone_hz = hz;
 	dev->tone_gain = gain;
-	// The stock word is Hz x 10.3244 truncated (1750 Hz = 18067): not subaudio_tone_word(), whose x 10.32444 gives one
+	// The word is Hz x 10.3244 truncated (1750 Hz = 18067): not subaudio_tone_word(), whose x 10.32444 gives one
 	// more for some tones
 	bk4819_write(dev, BK48XX_REG_TONE1, (uint16_t)((uint32_t)hz * 103244u / 10000u));
 	bk4819_write(dev, BK48XX_REG_TX_AUDIO, BK4819_TX_AUDIO_LIVE);
@@ -363,7 +363,7 @@ void bk4819_tone_deviation(bk4819_t *dev, uint16_t scale)
 	bk4819_write(dev, 0x40, (uint16_t)(0x3000u | (scale & 0x0FFFu)));
 }
 
-// 4.4 DTMF: the tone start with both generators at the stock DTMF level and the stock DTMF deviation (0x40)
+// 4.4 DTMF: the tone start with both generators at the DTMF level and the DTMF deviation (0x40)
 void bk4819_dtmf_start(bk4819_t *dev, uint16_t low_hz, uint16_t high_hz)
 {
 	if (low_hz == 0) {
@@ -381,7 +381,7 @@ void bk4819_dtmf_start(bk4819_t *dev, uint16_t low_hz, uint16_t high_hz)
 	}
 	dev->tone_hz = low_hz;
 	dev->tone_gain = 0;	// keying (bk4819_tone_key) is for single tones only
-	// The stock DTMF table's words (1633 Hz = 16860; Hz x 10.3244 truncated gave 16859)
+	// The DTMF words are rounded (1633 Hz = 16860; Hz x 10.3244 truncated gives 16859)
 	bk4819_write(dev, BK48XX_REG_TONE1, subaudio_tone_word(low_hz, true));
 	bk4819_write(dev, BK4819_REG_TONE2_FREQ, subaudio_tone_word(high_hz, true));
 	bk4819_write(dev, BK48XX_REG_TX_AUDIO, BK4819_TX_AUDIO_LIVE);
@@ -428,7 +428,7 @@ void bk4819_mic_off(bk4819_t *dev, bool off)
 #define CSS_DETECT_DEF	0x028Fu		// the thresholds every channel set writes
 #define CSS_TAIL	0x8000u
 
-// The stock tone-stop at the end of a transmission with the TX flag already clear: it ends in the RX state
+// The tone stop at the end of a transmission with the TX flag already clear: it ends in the RX state
 void bk4819_tx_end(bk4819_t *dev)
 {
 	if (dev->tail_on) {
@@ -465,7 +465,7 @@ void bk4819_tx_tail_end(bk4819_t *dev)
 	dev->tail_on = false;
 }
 
-// 4.5 DMR transmit: the stock digital mode set's TX words. The main chip's microphone path stays on (0xC3FE), but with
+// 4.5 DMR transmit: the digital mode set's TX words. The main chip's microphone path stays on (0xC3FE), but with
 // the deviation off nothing of it reaches the carrier
 void bk4819_dmr_tx_prepare(bk4819_t *dev)
 {
@@ -474,7 +474,7 @@ void bk4819_dmr_tx_prepare(bk4819_t *dev)
 	bk4819_write(dev, BK48XX_REG_SUBAUDIO, BK4819_SUBAUDIO_OFF);
 }
 
-// The stock per-burst tune (TX and back to the IF alike): the frequency is written in whatever state the chip is in
+// The per-burst tune (TX and back to the IF alike): the frequency is written in whatever state the chip is in
 void bk4819_burst_tune(bk4819_t *dev, uint32_t hz, bool tx)
 {
 	bk48xx_io_write_freq(&dev->io, hz);

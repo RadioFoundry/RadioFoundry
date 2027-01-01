@@ -27,7 +27,7 @@ static void af(void *c, superhet_af_t a)
 
 static void af_gain(void *c, uint8_t g) { bk4819_set_af_gain(c, g); }
 
-// The stock deviation and sub-audio words; the PA gain register stays at the value set at start-up
+// The deviation and sub-audio words (BK4819_TX_DEV_*, BK4819_SUBAUDIO_TX_*); the PA gain keeps its start-up value
 static void tx_prepare(void *c, superhet_tone_t t, uint16_t v, uint32_t hz, uint8_t pa_gain)
 {
 	(void)hz;

@@ -52,7 +52,7 @@
 #define UHF_FROM_HZ		280000000u
 
 #ifndef GD88_TX_TONE_GAIN
-#define GD88_TX_TONE_GAIN	BK4819_TONE_GAIN_STOCK
+#define GD88_TX_TONE_GAIN	BK4819_TONE_GAIN_DEFAULT
 #endif
 // The main chip's PA gain (0..15) on a part that takes one per transmission (FD6818): FM and DMR take the page's value
 // at the calibration point at or below the frequency (gd88_cal_main_pa); a BK4819 the top, its fixed level. The power

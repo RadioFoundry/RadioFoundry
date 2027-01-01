@@ -6,7 +6,7 @@
 //
 // One instance per chip. A superhet radio can have two on one 3-wire bus with separate enables: the "main" chip receives at
 // the 51.55 MHz IF and transmits, the "LO" chip runs as the superhet's local oscillator. Register meanings are the
-// BK4819's public ones; the init values are the ones the stock firmware writes.
+// BK4819's public ones; the init values come from the hardware pages.
 //
 // The board gives each chip its register bus (rf/rfbus/rfbus.h), the 3-wire bus on the radios so far.
 #ifndef BK4819_H
@@ -40,12 +40,12 @@ typedef struct {
 #define BK4819_REG_GPIO		0x33	// GPIO outputs: bits 14:8 output disable, bits 6:0 level (bk4819_gpio)
 #define BK4819_REG_PA		0x36	// PA bias and gain (the LO's output level)
 #define BK4819_REG_TONE_CTRL	0x70	// bit 15 tone 1 on, bits 14:8 its gain (bit 7 / bits 6:0: tone 2)
-#define BK4819_REG_TONE2_FREQ	0x72	// tone 2 frequency word (the stock DTMF digit's second word)
+#define BK4819_REG_TONE2_FREQ	0x72	// tone 2 frequency word (a DTMF digit's second tone)
 #define BK4819_REG_AF_FILTER	0x2B	// AF filter bypass bits (RX: 15 HPF, 14 LPF, 13 de-emphasis; TX: 10, 9, 8)
 #define BK4819_REG_SQ_RSSI	0x78	// RSSI squelch: open threshold << 8 | close threshold, half dB + 160 dB
 
-// 0x30 values: always through idle between RX and TX. The main chip keeps bit 9 set in every state the stock firmware
-// uses (idle 0x0200, RX 0xBFF1, TX 0xC3FE); the LO never has it (idle 0, TX stage 0xC1FE). A set-up's idle
+// 0x30 values: always through idle between RX and TX. The main chip keeps bit 9 set in every state
+// (idle 0x0200, RX 0xBFF1, TX 0xC3FE); the LO never has it (idle 0, TX stage 0xC1FE). A set-up's idle
 // word is its idle field; BK48XX_STATE_TX asks for its TX word
 #define BK4819_STATE_IDLE_MAIN	0x0200u
 #define BK4819_STATE_TX_MAIN	0xC3FEu		// the main chip's transmitter
@@ -53,35 +53,35 @@ typedef struct {
 // 0x37 values
 #define BK4819_POWER_ON		0x1D0Fu
 #define BK4819_POWER_OFF	0x1D00u
-// 0x43 receive bandwidths (both among the values the stock firmware writes; which is which is INF)
+// 0x43 receive bandwidths (which is which is INF)
 #define BK4819_BW_25K		0x3028u
 #define BK4819_BW_12K5		0x4048u
 // DMR receive: the 12.5 kHz filter, without bit 2's 6 dB after the FM demodulator. With that gain the 4FSK's outer
 // symbols clip once the carrier is about 1 kHz off, and the modem loses sync; the board's AF DAC gain makes it up
 #define BK4819_BW_DMR		0x4440u
-// 0x4F goes with the bandwidth in the stock firmware's channel set
+// 0x4F goes with the bandwidth in the channel set
 #define BK4819_4F_25K		0x3332u
 #define BK4819_4F_12K5		0x3D3Cu
 // 0x47 audio output: muted, or the FM demodulator (the AF select field, bits 11:8 = 1)
 #define BK4819_AF_MUTE		0x6042u
 #define BK4819_AF_FM		0x6140u
-// The stock word is 0x6042 | select << 8 | digital: its FM audio on is 0x6142 (bit 1 kept), and a digital channel
-// adds bit 0. RadioFoundry's FM keeps 0x6140 (heard working); DMR uses the stock value
+// The full form is 0x6042 | select << 8 | digital: FM audio on is then 0x6142 (bit 1 kept), and a digital channel
+// adds bit 0. RadioFoundry's FM keeps 0x6140 (heard working); DMR uses 0x6143
 #define BK4819_AF_DMR		0x6143u
 // The digital set's AF gain word: AF DAC gain nibble 4, RX gain field (bits 9:4) 0x17 (analog: 0xB3B3)
 #define BK4819_AF_GAIN_DMR	0xB174u
-// 0x36: output level 15 of 15 (level x 63 / 15, bit 7 set). The stock firmware writes it once to the main chip at
+// 0x36: output level 15 of 15 (level x 63 / 15, bit 7 set). Written once to the main chip at
 // detection and to the LO at its init, and never again
 #define BK4819_PA_MAX		0x00BFu
 #define BK4819_LO_PA_MAX	BK4819_PA_MAX
-// TX deviation and sub-audio words the stock firmware writes to 0x40 / 0x51 before every transmission, with no
+// TX deviation and sub-audio words written to 0x40 / 0x51 before every transmission, with no
 // sub-audio and with CTCSS
 #define BK4819_TX_DEV_PLAIN	0x34D0u
 #define BK4819_TX_DEV_CTCSS	0x34A8u
 #define BK4819_SUBAUDIO_TX_NONE	0x1050u
 #define BK4819_SUBAUDIO_TX_CTCSS	0x9045u
 // DCS, receive and transmit alike: 0x51 b15 on, b13 inverted, b12 clear (DCS, not CTCSS), gain 0x30; 0x07 the bit
-// rate (134.4 Hz). After the code, receive writes the rate again with bit 14 set (the stock value; meaning unknown)
+// rate (134.4 Hz). After the code, receive writes the rate again with bit 14 set (meaning unknown)
 #define BK4819_SUBAUDIO_DCS	0x8030u
 #define BK4819_SUBAUDIO_DCS_INV	0x2000u
 #define BK4819_DCS_RATE		0x0AD7u
@@ -89,16 +89,16 @@ typedef struct {
 // 0x50 in analog mode (bit 15 clear: microphone live) and while a tone is set up
 #define BK4819_TX_AUDIO_LIVE	0x3B18u
 #define BK4819_TX_AUDIO_TONE	0xBB18u
-// 0x70 for a single tone: bit 15 on, gain in bits 14:8. The stock gain is 0x30
-#define BK4819_TONE_GAIN_STOCK	0x30u
+// 0x70 for a single tone: bit 15 on, gain in bits 14:8. The default gain is 0x30
+#define BK4819_TONE_GAIN_DEFAULT	0x30u
 
 // --- Pure helpers ---
 
 // 0x78 for squelch opening at open_dbm and closing hyst_db lower, in reg 0x67's scale. Clamped to what the bytes hold
 uint16_t bk4819_squelch_rssi(int16_t open_dbm, uint8_t hyst_db);
-// CTCSS and tone generator words: subaudio_ctcss_word() (the stock transmitter's truncated, the receiver's rounded) and
-// subaudio_tone_word() for DTMF (the stock table, rounded: 697 Hz = 7196, 1633 Hz = 16860). A single tone's word is the
-// stock's own, Hz x 10.3244 truncated (bk4819_tone_start)
+// CTCSS and tone generator words: subaudio_ctcss_word() (truncated for the transmitter, rounded for the receiver) and
+// subaudio_tone_word() for DTMF (rounded: 697 Hz = 7196, 1633 Hz = 16860). A single tone's word is
+// Hz x 10.3244 truncated (bk4819_tone_start)
 #define BK4819_TONE_GAIN_MAX	127u
 
 // 0x36 for output level 0..15: 0 is off, anything else level x 63 / 15 with bit 7 set (the LO's formula, 4.3)
@@ -118,10 +118,10 @@ void bk4819_set_state(bk4819_t *dev, uint16_t state);
 void bk4819_init_main(bk4819_t *dev);
 // LO chip: soft reset, the power-on table and synthesizer set-up with output level pa (0x36); ends off
 void bk4819_init_lo(bk4819_t *dev, uint16_t pa);
-// Analog mode set of the main chip, as the stock firmware on entering an analog channel: 0x2A, AFC on (0x73 bit 4
+// Analog mode set of the main chip, on entering an analog channel: 0x2A, AFC on (0x73 bit 4
 // clear), AF select 0, 0x7E, 0x2B, 0x50 live microphone. Task level, idle chip
 void bk4819_analog_mode(bk4819_t *dev);
-// 0x52 detect thresholds, then the bandwidth word (BK4819_BW_*) and its 0x4F, as the stock channel set
+// 0x52 detect thresholds, then the bandwidth word (BK4819_BW_*) and its 0x4F, in the channel set's order
 void bk4819_set_bandwidth(bk4819_t *dev, uint16_t bw_reg);
 void bk4819_set_af(bk4819_t *dev, uint16_t af);
 // Drive one of the chip's GPIO outputs: pin p (0..6) is 0x33 bit 6 - p, its output
@@ -138,24 +138,24 @@ void bk4819_set_af_gain(bk4819_t *dev, uint8_t gain);
 #define BK4819_AF_GAIN2_SPAN_DB	30	// 0x3F down to 0x03
 #define BK4819_AF_MIN_DB	(-BK4819_AF_GAIN2_SPAN_DB - 18)
 void bk4819_set_af_level_db(bk4819_t *dev, uint8_t dac, int db);
-// DMR receive (hardware-db25d.md 4.5): the stock firmware's digital mode set for the main chip, written when it enters a
+// DMR receive (hardware-db25d.md 4.5): the main chip's digital mode set, written when it enters a
 // digital channel: 0x2A, 0x51 = 0, AFC off, 0x52, 0x47, 0x7E, 0x43, 0x40 = 0, 0x27, 0x2B, 0x48, then the AF output on
 // with the digital bit (0x47 = 0x6143). The modem samples the chip's AF output, so the output stays on in DMR. Idle the
-// chip first; the caller tunes and sets the state. End: the stock analog mode set (AFC on, AF muted), 0x27 and 0x48 as
+// chip first; the caller tunes and sets the state. End: the analog mode set (AFC on, AF muted), 0x27 and 0x48 as
 // they were before the enter; the 12.5 / 25 kHz bandwidth, 0x40 and 0x51 are the caller's again
 void bk4819_dmr_rx_enter(bk4819_t *dev);
 void bk4819_dmr_rx_end(bk4819_t *dev);
 
 // LO: run the synthesizer on hz (its transmitter stage drives the mixer), or stop it. The stop is 0x30 = 0 only; 0x37
-// stays on, as the stock firmware leaves it in TX. A tune to the frequency the chip already has doesn't rewrite it
+// stays on, as in TX. A tune to the frequency the chip already has doesn't rewrite it
 void bk4819_lo_tune(bk4819_t *dev, uint32_t hz);
 void bk4819_lo_off(bk4819_t *dev);
-// TX, as the stock firmware does it (hardware-db25d.md 4.4). Prepare, while the chip is still in RX: the deviation
+// TX (hardware-db25d.md 4.4). Prepare, while the chip is still in RX: the deviation
 // word (0x40) and the sub-audio: 0x51, with CTCSS its word in 0x07 (value = Hz x 10), with DCS the rate in 0x07 and
 // the code's Golay word in 0x08 (value = the 9-bit code)
 void bk4819_tx_prepare(bk4819_t *dev, bk48xx_tone_t type, uint16_t value);
 // Tune to hz and enter the TX state (0x37, idle, frequency, 0x30 = 0xC3FE). The caller selects the board's PA afterwards
-// (the stock waits a calibrated time first)
+// (after a calibrated wait)
 void bk4819_tx_tune(bk4819_t *dev, uint32_t hz);
 // End of TX: tone and sub-audio generators off, then the main chip back to its RX state (still on the TX frequency, so
 // the PA can ramp down before it moves). The caller sets up receive next
@@ -187,24 +187,24 @@ void bk4819_tone_stop(bk4819_t *dev);
 // kept for their end: the tone stop and the tail end go to the state it asks for. Nothing outside the TX state; the next
 // transmission starts with the microphone on
 void bk4819_mic_off(bk4819_t *dev, bool off);
-// A DTMF pair during the TX state, the stock DTMF sequence (hardware-db25d.md 4.4): tone 1 at low, tone 2 at high,
-// both at the stock DTMF gain (0x70 = 0x9090), 0x40 = 0x348A, the microphone ADC off. A second start retunes; stop
+// A DTMF pair during the TX state (hardware-db25d.md 4.4): tone 1 at low, tone 2 at high,
+// both at the DTMF gain (0x70 = 0x9090), 0x40 = 0x348A, the microphone ADC off. A second start retunes; stop
 // with bk4819_tone_stop. low = 0 is a stop
 void bk4819_dtmf_start(bk4819_t *dev, uint16_t low_hz, uint16_t high_hz);
-#define BK4819_DTMF_CTRL	0x9090u		// 0x70: tone 1 and tone 2 on, gain 0x10 each (stock)
-#define BK4819_TX_DEV_DTMF	0x348Au		// 0x40 while DTMF sounds (stock)
+#define BK4819_DTMF_CTRL	0x9090u		// 0x70: tone 1 and tone 2 on, gain 0x10 each
+#define BK4819_TX_DEV_DTMF	0x348Au		// 0x40 while DTMF sounds
 // --- DMR transmit (hardware-db25d.md 4.5): the modem's 4FSK goes on the reference oscillator (single-point
 // modulation), so the main chip sends a plain carrier, retuned for every burst ---
 
 // The digital channel's TX words, written while the chip still receives: deviation off (0x40 = 0) and no sub-audio
-// (0x51 = 0), the values the stock digital mode set leaves. FM's bk4819_tx_prepare() writes both again
+// (0x51 = 0), as the digital mode set leaves them. FM's bk4819_tx_prepare() writes both again
 #define BK4819_TX_DEV_OFF	0x0000u
 #define BK4819_SUBAUDIO_OFF	0x0000u
 void bk4819_dmr_tx_prepare(bk4819_t *dev);
-// One burst's retune in the stock order: 0x38 / 0x39 = hz first (no idle before it), then 0x37 on, idle, state.
+// One burst's retune: 0x38 / 0x39 = hz first (no idle before it), then 0x37 on, idle, state.
 // Main chip: TX on f with BK4819_STATE_TX_MAIN, back to the IF with BK48XX_STATE_RX. From the DMR RF task
 void bk4819_burst_tune(bk4819_t *dev, uint32_t hz, bool tx);
-// LO: its synthesizer back on after a burst on the frequency it kept (0x37 on, idle, 0xC1FE), the stock's three
+// LO: its synthesizer back on after a burst on the frequency it kept (0x37 on, idle, 0xC1FE), three
 // writes. bk4819_lo_off() is the other half
 void bk4819_lo_resume(bk4819_t *dev);
 

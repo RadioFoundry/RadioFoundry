@@ -186,14 +186,14 @@ static void test_helpers(void)
 	CHECK(subaudio_ctcss_word(885, true) == 1827);
 	CHECK(subaudio_ctcss_word(1000, true) == 2065);
 	CHECK(subaudio_ctcss_word(2541, true) == 5247);
-	// The stock transmitter truncates: 100.0 Hz = 2064.888 -> 2064
+	// The transmitter's word is truncated: 100.0 Hz = 2064.888 -> 2064
 	CHECK(subaudio_ctcss_word(1000, false) == 2064 && subaudio_ctcss_word(885, false) == 1827 && subaudio_ctcss_word(2541, false) == 5246);
 	// Hz x 20.64888, not the exact 2^27 / 6.5 MHz, which rounds 151.8 Hz one higher (3135)
 	CHECK(subaudio_ctcss_word(1518, true) == 3134);
 	CHECK(bk48xx_rssi_dbm(0x0000) == -160);
 	CHECK(bk48xx_rssi_dbm(0x0082) == -95);		// 130 half-dB
 	CHECK(bk48xx_rssi_dbm(0xFFFF) == 95);		// bits above 8 ignored
-	// The DB25-D stock squelch: open at -v dBm, close 2 dB lower (hardware-db25d.md 6.4)
+	// The DB25-D squelch: open at -v dBm, close 2 dB lower (hardware-db25d.md 6.4)
 	CHECK(bk4819_squelch_rssi(-136, 2) == (48u << 8 | 44u));
 	CHECK(bk4819_squelch_rssi(-120, 2) == (80u << 8 | 76u));
 	CHECK(bk4819_squelch_rssi(-160, 2) == 0x0000);
@@ -242,7 +242,7 @@ static void test_init(void)
 	CHECK(i >= 0 && c->log[i].val == 0x3332);
 	i = find_last(c, 0x7D);
 	CHECK(i >= 0 && c->log[i].val == 0xE34A);
-	CHECK(c->log[c->n - 1].reg == 0x30 && c->log[c->n - 1].val == 0x0200);	// ends idle, bit 9 set as the stock
+	CHECK(c->log[c->n - 1].reg == 0x30 && c->log[c->n - 1].val == 0x0200);	// ends idle, bit 9 set
 	CHECK(m.io.state == 0x0200 && m.io.idle == 0x0200 && m.af_gain == 0xB3B3);
 	CHECK(chips[1].n == 0);
 
@@ -301,7 +301,7 @@ static void test_sequences(void)
 	CHECK(c->log[4].reg == 0x30 && c->log[4].val == 0);
 	CHECK(c->log[5].reg == 0x30 && c->log[5].val == 0xC1FE);	// the LO's value, bit 9 clear
 
-	// Off is 0x30 = 0 and nothing else; the same frequency again isn't rewritten (stock TX end: 37, 30 = 0, 30 = 0xC1FE)
+	// Off is 0x30 = 0 and nothing else; the same frequency again isn't rewritten (TX end: 37, 30 = 0, 30 = 0xC1FE)
 	chips[1].n = 0;
 	bk4819_lo_off(&l);
 	CHECK(c->n == 1 && c->log[0].reg == 0x30 && c->log[0].val == 0);
@@ -310,7 +310,7 @@ static void test_sequences(void)
 	CHECK(c->n == 4 && c->log[0].val == 0 && c->log[1].reg == 0x37 && c->log[1].val == BK4819_POWER_ON);
 	CHECK(c->log[2].val == 0 && c->log[3].reg == 0x30 && c->log[3].val == 0xC1FE);
 
-	// TX preparation in RX: the plain words, then with CTCSS (100.0 Hz, truncated word), as the stock
+	// TX preparation in RX: the plain words, then with CTCSS (100.0 Hz, truncated word)
 	c = &chips[0];
 	chips[0].n = 0;
 	bk4819_tx_prepare(&m, BK48XX_TONE_NONE, 0);
@@ -319,7 +319,7 @@ static void test_sequences(void)
 	bk4819_tx_prepare(&m, BK48XX_TONE_CTCSS, 1000);
 	CHECK(c->n == 3 && c->log[0].reg == 0x40 && c->log[0].val == 0x34A8 && c->log[1].reg == 0x51 && c->log[1].val == 0x9045);
 	CHECK(c->log[2].reg == 0x07 && c->log[2].val == 2064);
-	// DCS 023 (the stock order: 0x40, the rate in 0x07, 0x51, then the Golay word 0x763813 in two halves); inverted
+	// DCS 023 (in order: 0x40, the rate in 0x07, 0x51, then the Golay word 0x763813 in two halves); inverted
 	// sets 0x51 bit 13
 	chips[0].n = 0;
 	bk4819_tx_prepare(&m, BK48XX_TONE_DCS, 023);
@@ -363,9 +363,9 @@ static void test_sequences(void)
 	CHECK(c->log[4].reg == 0x30 && c->log[4].val == 0xC3FE && m.io.state == 0xC3FE);
 	CHECK(find_last(c, 0x36) < 0);
 
-	// TX tone (stock order): 47, 70 at the gain, 50 = 0xBB18, 37, idle, 0xC3FA, 71 = Hz x 10.3244 truncated, 50 = 0x3B18
+	// TX tone: 47, 70 at the gain, 50 = 0xBB18, 37, idle, 0xC3FA, 71 = Hz x 10.3244 truncated, 50 = 0x3B18
 	chips[0].n = 0;
-	bk4819_tone_start(&m, 1750, BK4819_TONE_GAIN_STOCK);
+	bk4819_tone_start(&m, 1750, BK4819_TONE_GAIN_DEFAULT);
 	CHECK(c->n == 8);
 	CHECK(c->log[0].reg == 0x47 && c->log[0].val == 0x6342);
 	CHECK(c->log[1].reg == 0x70 && c->log[1].val == 0xB000);
@@ -414,8 +414,8 @@ static void test_sequences(void)
 	CHECK(c->log[2].reg == 0x70 && c->log[2].val == 0 && c->log[3].reg == 0x37 && c->log[3].val == 0x1D0F);
 	CHECK(c->log[4].reg == 0x30 && c->log[4].val == 0x0200 && c->log[5].reg == 0x30 && c->log[5].val == 0xBFF1);
 	CHECK(m.tone_hz == 0 && m.io.state == BK48XX_STATE_RX && find_last(c, 0x36) < 0);
-	// DTMF D (941 + 1633 Hz, radio-features.md 3.7): both generators at the stock level, the microphone ADC off
-	// (0xC3FA) while it sounds, the stock DTMF deviation; a second digit only retunes; 0 is the tone stop (mic back)
+	// DTMF D (941 + 1633 Hz, radio-features.md 3.7): both generators at the DTMF level, the microphone ADC off
+	// (0xC3FA) while it sounds, the DTMF deviation; a second digit only retunes; 0 is the tone stop (mic back)
 	chips[0].n = 0;
 	bk4819_dtmf_start(&m, 941, 1633);
 	CHECK(c->n == 10);
@@ -515,7 +515,7 @@ static void test_sequences(void)
 		CHECK(g2 >= 3 && (g2 - 63) - 12 * g1 == 2 * db && (m.af_gain & 0xF00F) == 0xB009);
 	}
 
-	// Analog mode set (stock): AFC on (0x73 bit 4 cleared, the rest kept), 0x7E, 0x2B, live microphone 0x50
+	// Analog mode set: AFC on (0x73 bit 4 cleared, the rest kept), 0x7E, 0x2B, live microphone 0x50
 	chips[0].regs[0x73] = 0x0112;
 	chips[0].n = 0;
 	bk4819_analog_mode(&m);
@@ -541,8 +541,8 @@ static void test_sequences(void)
 	CHECK(bk4819_rx_tone_ok(&m, BK48XX_TONE_CTCSS));
 	chips[0].regs[0x0C] = 0x0000;
 	CHECK(!bk4819_rx_tone_ok(&m, BK48XX_TONE_CTCSS));
-	// DCS receive, the stock order: the rate, 0x51, the code's two halves, the rate with bit 14. D754 inverted: the
-	// stock table's words 0x09EC / 0x820F
+	// DCS receive, in order: the rate, 0x51, the code's two halves, the rate with bit 14. D754 inverted: the
+	// words 0x09EC / 0x820F
 	chips[0].n = 0;
 	bk4819_set_rx_tone(&m, BK48XX_TONE_DCS, 023);
 	CHECK(chips[0].n == 5 && chips[0].log[0].reg == 0x07 && chips[0].log[0].val == 0x0AD7);
@@ -617,7 +617,7 @@ static void test_dmr_rx(void)
 	CHECK(chips[0].protocol_errors == 0);
 }
 
-// DMR transmit (4.5): the digital TX words, one burst's retune in the stock order on the main chip (TX on 438.25 MHz,
+// DMR transmit (4.5): the digital TX words, one burst's retune on the main chip (TX on 438.25 MHz,
 // back to the IF) and the LO's resume, which leaves its frequency alone
 static void test_dmr_tx(void)
 {

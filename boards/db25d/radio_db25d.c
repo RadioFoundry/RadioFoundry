@@ -56,7 +56,7 @@
 #endif
 // FM TX tone level, the tone generator's gain (0..127): the stock single tone's 0x30 (48)
 #ifndef DB25D_TX_TONE_GAIN
-#define DB25D_TX_TONE_GAIN	BK4819_TONE_GAIN_STOCK
+#define DB25D_TX_TONE_GAIN	BK4819_TONE_GAIN_DEFAULT
 #endif
 // Speaker volume steps 1..RADIO_VOLUME_MAX -> the AF DAC gain nibble (register 0x48 bits 3:0): the nibble rises with
 // the step, step 1 = 0 up to DB25D_VOL_GAIN_TOP at the top step; with 16 steps and TOP 15 that is nibble = step - 1.
