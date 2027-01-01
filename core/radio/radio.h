@@ -386,7 +386,7 @@ typedef struct {
 	uint32_t at_known;	// slot ticks with the CACH's AT bit read, and of those, busy
 	uint32_t at_busy;
 	uint16_t last_unmapped;
-	bool hib;		// the TSCC said it is about to hibernate (kept while hunting from it)
+	uint8_t hib;		// 1: the TSCC said it is about to hibernate (kept while hunting from it)
 	uint8_t wake;		// waking it: 0 no, 1 due, 2 sent, 3 its Aloha awaited
 	uint32_t own_id;
 	uint8_t ax_info;	// Response_Info of the last final acknowledgement (a poll's answer)
