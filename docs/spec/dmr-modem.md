@@ -368,7 +368,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   numbers don't. They run on from the timing it last had, so a repeater that had dropped counted as up for a key-up
   0.6 s later, and a second wake-up counted as answered by them. Not on a modem whose slot ticks are CACHs it heard
   (`cach_ticks`, the SCT): a repeater's idle outbound gives it no bursts, so its ticks are what keeps the repeater up
-  while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up.
+  while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up. A tick with
+  `DMR_TICK_CC_OTHER` (the last color code the modem read on the channel is not ours) counts for none of this: it is
+  another repeater's outbound. Before the modem reads a color code, its ticks count.
 - On any other modem, slot numbers never bring a repeater up on their own: only its bursts (BS sync, our color code) do.
   The slot numbers only hold a repeater its bursts showed up through our own over, when nothing is heard between our
   bursts. The HR_C6000 labels slots from its CACH TC reads, which noise gives too: on a duplex channel with nothing
@@ -411,23 +413,38 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   only, and silence there is not a drop.
 
 - Reverse channel (ETSI TS 102 361-1 5.1.5, 6.4.2; TS 102 361-4 6.4.14, 6.4.15.2): a radio that listens between its
-  bursts also hears an RC the BS sends on the other slot, either a dedicated RC burst or one in voice burst F (EMB
-  LCSS 00, PI 1). The modem reports its 11 RC info bits (`DMR_EV_RC`, `DMR_RC_EMBEDDED` for burst F); the stack
-  checks the CRC-7 (`dmrFecRcInfoDecode`). A cease command (0100) or cease request (0101) while our voice goes out ends
-  the over after burst F with a terminator, like the TX time-out: `tx_error` ceased, PTT released before the next
-  over. From a dedicated RC burst one is enough: the sender may send it only once (TS 102 361-2 6.3.5). One embedded in
-  burst F must be heard twice within `DMR_CALL_RC_CONFIRM_MS` (1 s), because burst F's null fragment passes the CRC
-  one time in 128 (the chip's PI is not reliable enough to tell them apart), and the BS repeats an RC every 360 ms. A
-  cease request is handled like a cease command, under the same rule. Power commands (0000-0011) are only counted:
-  the power stays as set. `call.rc_good`, `call.rc_bad`, `call.rc_ceased`, `call.rc_last` in the diagnostics and the
-  `dmr_call` view section. The HR_C6000 engine reads the RC info from 0x53 / 0x54 at a class 3 report, or a burst F report with
-  LCSS 00 ([hrc6000-registers.md](hrc6000-registers.md) 2.2). A dedicated RC burst has no sync, and the chips report
-  nothing for it. After each listen slot the engine reads the chip's receive tap instead (the HR_C5000 and HR_C6000:
-  `hrc_chip_t` `tap_addr`, `tap_field`; the HR_C7000: [modem-hrc7000.md](modem-hrc7000.md) 5.4): the burst received,
-  a voice-layout burst's 48-bit sync / EMB / RC field first. It decodes the field (`dmrFecRcFromField`) when its EMB
-  has our color code, PI 1 and LCSS 00. Only an area that changed since its last read is decoded, and none the chip
-  reported itself in that listen slot, so one burst counts once. `rct` in the modem diagnostics: RCs found / areas
-  changed.
+  bursts also hears an RC the BS sends on the other slot, either a dedicated RC burst or one in voice burst F (EMB LCSS
+  00, PI 1). The modem reports its 11 RC info bits (`DMR_EV_RC`, `DMR_RC_EMBEDDED` for burst F); the stack checks the
+  CRC-7 (`dmrFecRcInfoDecode`). A cease command (0100) or cease request (0101) while our voice goes out ends the over
+  after burst F with a terminator, like the TX time-out: `tx_error` ceased, PTT released before the next over. From a
+  dedicated RC burst one is enough: the sender may send it only once (TS 102 361-2 6.3.5). One embedded in burst F must
+  be heard twice within `DMR_CALL_RC_CONFIRM_MS` (1 s), because burst F's null fragment passes the CRC one time in 128
+  (the chip's PI is not reliable enough to tell them apart), and the BS repeats an RC every 360 ms. A cease request is
+  handled like a cease command, under the same rule. Power commands (0000-0011) are only counted: the power stays as
+  set. `call.rc_good`, `call.rc_bad`, `call.rc_ceased`, `call.rc_last` in the diagnostics and the `dmr_call` view
+  section. The HR_C6000 engine reads the RC info from 0x53 / 0x54 at a class 3 report, or a burst F report with LCSS 00
+  ([hrc6000-registers.md](hrc6000-registers.md) 2.2). A dedicated RC burst has no sync, and the chips report nothing for
+  it. After each listen slot the engine reads the chip's receive tap instead (the HR_C5000 and HR_C6000: `hrc_chip_t`
+  `tap_addr`, `tap_field`; the HR_C7000: [modem-hrc7000.md](modem-hrc7000.md) 5.4): the burst received, a voice-layout
+  burst's 48-bit sync / EMB / RC field first. It decodes the field (`dmrFecRcFromField`) when its EMB has our color
+  code, PI 1 and LCSS 00. A burst heard between our own can have many bit errors, on some radios in most bursts of an
+  over: with more than 3 in the RC (up to 6, where the nearest command is still the only one) the RC is reported with
+  `DMR_RC_WEAK`. The EMB is taken with 2 at most: nearly every word 3 bits off it is as near to another EMB, such as
+  another call's voice burst, whose LC fragment can be near a command superframe after superframe. Two EMBs differ in
+  at least 6 bits and two commands in 12, so another burst's field is seldom taken for one, and random bits pass as a
+  cease about once in 65,000. A receiver whose symbol timing slides while the radio sends has
+  more errors still. Where the chip gives the field's demodulated symbols (the HR_C7000), they are compared with a cease
+  command's and request's (`dmrFecCeaseFromSymbols`: received from 3/4 of a symbol early to 6 symbols late, timed by the
+  RC symbols; at that timing no other EMB, of any color code, PI or LCSS, may fit as well), and a cease found that way
+  is reported with `DMR_RC_WEAK` too. The stack obeys a weak cease only when a second is heard within
+  `DMR_CALL_RC_CONFIRM_MS`, as for burst F. Only an area that changed since its last read is decoded, and none the
+  chip reported itself in that listen slot, so one burst counts once, and a read sends one RC at most, a whole one
+  before a weak one. The chip acts on a slot set-up in the slot after, so a read sees the slot listened to before our
+  last one. Until that slot comes after our first burst, a read only takes the checksums: when the user keys again in
+  the channel's hang time, the cease that ended the last transmission is still there, or is heard again before our
+  first burst, and decoded it would end the new one. On the HR_C7000 the first area's soft values have their own
+  checksum: its symbols are searched only when they changed, and only after both areas' bits gave no RC, so a whole RC
+  isn't reported weak. `rct` in the modem diagnostics: RCs found / areas changed.
 
 - Repeater call hang time: the repeater keeps the outbound up after a call; an MS that keys in it does not need BS
   activation and should reply on the same slot (and talkgroup, if group hang applies).
@@ -536,7 +553,8 @@ interrupt.
 | Command | Effect |
 |---|---|
 | `configure` | own DMR ID, channel's transmit color code and initial receive filter, sync families to detect, default access policy (impolite / polite to CC / polite to all), DMO / RMO framing |
-| `rx_start` / `rx_restart` | receive every slot, passive timing; restart = drop sync and search again. The radio core restarts at every new DMR frequency with the stack running (a scan or channel step): a chip may keep the last transmitter's slot timing otherwise ([gotchas](gotchas/17-scan.md) 17.2) |
+| `rx_start` / `rx_restart` | receive every slot, passive timing; restart = drop sync and search again. The radio core restarts at every new DMR frequency with the stack running (a scan or channel step): a chip may keep the last transmitter's slot timing otherwise ([gotchas](gotchas/17-scan.md) 17.2). A restart on the same frequency (a wake-up, a Tier III receiver back from sleep) keeps what the modem knows of the transmitters there |
+| `rx_moved` | optional: after the restart at a new frequency (`dmr_call_moved`), what the modem keeps of the last frequency's transmitters goes, such as another system's outbound heard there |
 | `rx_lock_slot(slot or none)` | receive only our slot / both |
 | `rx_call_ended` | optional: the stack ended its call for a receive change (any change the stack ends calls on: slot, color code, own ID, key; digital monitor off with a call on the other slot or in another color code) or a fade. A modem that hands over a call's LC once looks for the next call's LC afresh, so a call still on air is reported again with its LC; what the ended call left (its LC, its burst count) must not decide the next call's. Its own setup may show no change (a slot change with the lock open for digital monitor). A slot lock change alone (`rx_lock_slot`) keeps the call |
 | `tx_begin(timing)` | start a transmission: own timing (DMO), aligned to the received signal on the next slot carrying a given TS (RMO, SFR user), or as soon as possible; with the access policy for this transmission |
