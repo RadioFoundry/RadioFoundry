@@ -914,9 +914,10 @@ away. The level average reaches a steady level to the dB, so a steady level 1 dB
 An asynchronous site stops transmitting its TSCC when nothing is going on. It may say so just before, with the
 Hibernating_Flag of one or more Gen_Site_Params (6.1.1.2: "may", and only then; 0 means "not about to hibernate", not
 "never"). The engine keeps the flag until a Gen_Site_Params says otherwise or another TSCC is confirmed. A control
-channel the codeplug marks as hibernating ([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2) counts as one that
-said so, whatever its Gen_Site_Params say (`t3.hib` is either). The standard gives a radio no way to tell a sleeping
-TSCC from one out of range, so the engine:
+channel the codeplug marks as hibernating ([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2) is hunted from the
+same way only while the entry's wakes (below) wake it or park on it (`t3.hib` is either); a camped radio that loses a
+marked one without the flag heard takes it as lost, the fallback channel included. The standard gives a radio no way
+to tell a sleeping TSCC from one out of range, so the engine:
 
 - **Hunts as for any TSCC lost.** T_Nosig without a PDU starts the hunt (6.3.3.1 c), and nothing is sent while hunting
   (6.3.2.1). The registration stays (the site keeps its record, 6.4.2). The radio listens on that TSCC, where a page or
@@ -958,9 +959,11 @@ channels (`t3.cold`):
 
 - **Listens first.** The first pass over the control channels goes as always: a site awake (or woken by another
   radio meanwhile) is found and confirmed, and nothing is sent.
-- **Then wakes the marked ones in turn**, in hunt order, each as a TSCC hunted from (above) with the registration as
-  its access (reg taken as needed until its Aloha says, 6.4.3): BS_Dwn_Act, its Aloha, the registration. The first that
-  answers ends it. Only marked control channels are woken; an unmarked one, or one the radio doesn't tune, never is.
+- **Then wakes the marked ones in turn**, in codeplug order over every list of control channels, each as a TSCC hunted
+  from (above) with the registration as its access (reg taken as needed until its Aloha says, 6.4.3): BS_Dwn_Act, its
+  Aloha, the registration. The first that answers ends it. Only marked control channels are woken; an unmarked one, or
+  one the radio doesn't tune, never is. A registration that can't go (refused) moves on to the next. The fallback
+  channel's hold time doesn't run during the first pass or the wakes.
 - **None answers:** the radio hunts as for a lost TSCC and goes to the fallback channel at once, not after its hold
   time: the wakes showed there is no site to wait for. The system's retry (`hib_retry_min`, minutes, 0 never) wakes
   them all again after that long: hunting, or from the fallback channel at its first probe after it (12.5), the probe
@@ -969,10 +972,12 @@ channels (`t3.cold`):
   retry). The radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel,
   until PTT. A radio that may not transmit parks the same way.
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above, each
-  carrying the access: the registration, or the call once registered. None answers: the fallback channel at once.
+  with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
+  and the hunt goes on as before.
 - **The radio marks a control channel** of the codeplug's when its TSCC says it is about to hibernate and the channel
-  isn't marked yet (`t3.hib_marks`): the entry's flag 0x20, written once (`radio_t3_mark_hib`, one sector rewrite). The
-  system runs on without a restart. Nothing unmarks it (the flag's 0 says nothing); the user clears it in the editor. A
+  isn't marked yet (`t3.hib_marks`): the entry's flag 0x20, written once by the housekeeping task
+  (`radio_t3_mark_post`), so the radio task never waits for the flash; a write that fails is asked again the next time
+  the site says so. The system runs on without a restart. Nothing unmarks it (the flag's 0 says nothing); the user clears it in the editor. A
   control channel the codeplug doesn't list (learned from the plan or a move) keeps the flag only until power off.
 
 Home's state while hunting from a sleeping TSCC: **Waking site** (a wake under way), **Site asleep** (PTT wakes it),

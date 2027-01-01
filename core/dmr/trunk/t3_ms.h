@@ -171,6 +171,8 @@ typedef struct {
 	uint32_t psn;
 	uint8_t ps_rq;			// power save asked for at registration (6.4.7, table 6.13): 0 off, 1-7 = 1:2-1:128
 	uint8_t hib_retry_min;		// no marked control channel answered a wake: all are woken again this often, 0 never
+	uint8_t nctrl_all;		// control channels in every ctrl[] list (next_ctrl), and of them marked T3_CHAN_HIB*:
+	uint8_t nctrl_hib;		// the entry wakes' (dmr-trunking.md 7.19); 0 nctrl_all: ctrl[] has them all
 	uint32_t ip_addr;		// the radio's IPv4 address, advised at registration (6.4.11); 0: none
 	uint16_t awake_ms;		// T_Awake, 0 = default
 	uint16_t als_s, als_e_s;	// T_ALS, T_ALS_E (A.1), 0 = default
@@ -715,7 +717,8 @@ bool t3_ms_deregister(t3_ms_t *ms, uint32_t now);
 bool t3_ms_deregistering(const t3_ms_t *ms);
 // Camped, or hunting from a hibernating TSCC an access may wake: the radio may ask (t3_ms_may_request says whether)
 bool t3_ms_on_site(const t3_ms_t *ms);
-// The TSCC is taken as hibernating: it said so, or its control channel is marked (hib, hib_known)
+// The TSCC is taken as hibernating: it said so (hib), or it is a marked control channel the entry's wakes (or a park)
+// hunt from (hib_known)
 bool t3_ms_hib(const t3_ms_t *ms);
 // A request of the user's with no TSCC heard: wakes the system's marked control channels in turn (dmr-trunking.md
 // 7.19). True when the radio is now hunting from one, so the request may go on (t3_ms_on_site)
@@ -724,6 +727,8 @@ bool t3_ms_wake_site(t3_ms_t *ms, uint32_t now);
 bool t3_ms_wake_all(t3_ms_t *ms, uint32_t now);
 // Waking the marked control channels in turn (the fallback channel's probe waits for it)
 bool t3_ms_waking(const t3_ms_t *ms);
+// The first pass on entering, before they are woken: no fallback channel yet
+bool t3_ms_listening(const t3_ms_t *ms);
 // None of them answered: the radio goes to the fallback channel at once (cold_retry_ms: when they are woken again)
 bool t3_ms_unanswered(const t3_ms_t *ms);
 // The talkgroups in cfg changed (another channel of the system): with T3_OPT_REG_TG, register with them again once

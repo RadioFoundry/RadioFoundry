@@ -17669,21 +17669,34 @@ static void kv_t3_patch(uint16_t key, uint8_t at, uint8_t set, uint8_t len_min)
 	CHECK(false);
 }
 
+// Further control channels after the second, T3_HIB_CC_HZ(n) for n 2 on: their marks, T3_COLD_NONE ending the list
+#define T3_HIB_CC_HZ(n)	(T3_RX_HZ + 500000u * (n))
+#define T3_COLD_NONE	0xFFu
+static uint8_t t3_cold_more[5] = { T3_COLD_NONE };
+
+static void t3_cold_chan(uint8_t n, uint8_t marks)
+{
+	uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE,
+						   (uint8_t)(CODEPLUG_ENTRY_CONTROL | marks << 4), (uint8_t)(n + 1u), 0 };
+	uint32_t rx = T3_HIB_CC_HZ(n), tx = rx + (T3_TX_HZ - T3_RX_HZ);
+	for (int i = 0; i < 4; i++) {
+		c[6 + i] = (uint8_t)(rx >> (8 * i));
+		c[10 + i] = (uint8_t)(tx >> (8 * i));
+	}
+	c[14] = 2;
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + n), c, sizeof(c));
+}
+
 static void t3_cold_enter(uint8_t marks, uint8_t marks2, uint16_t opts, uint8_t hold_s, uint8_t retry_min)
 {
 	t3_cp_zone(T3_OPT_PRIVATE | opts, hold_s, 6, "Other");
 	kv_t3_patch((uint16_t)(CODEPLUG_KEY_SYSTEM + 0), CODEPLUG_SYS_HDR + 39, retry_min, CODEPLUG_SYS_HDR + 40);
 	kv_t3_patch(CODEPLUG_KEY_SYS_CHAN + 0, 3, (uint8_t)(marks << 4), 0);
 	if (marks2 != 0xFF) {
-		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE,
-							   (uint8_t)(CODEPLUG_ENTRY_CONTROL | marks2 << 4), 2, 0 };
-		uint32_t rx = T3_HIB_CC2_HZ, tx = rx + (T3_TX_HZ - T3_RX_HZ);
-		for (int i = 0; i < 4; i++) {
-			c[6 + i] = (uint8_t)(rx >> (8 * i));
-			c[10 + i] = (uint8_t)(tx >> (8 * i));
+		t3_cold_chan(1, marks2);
+		for (uint8_t i = 0; i < sizeof t3_cold_more && t3_cold_more[i] != T3_COLD_NONE; i++) {
+			t3_cold_chan((uint8_t)(i + 2u), t3_cold_more[i]);
 		}
-		c[14] = 2;
-		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + 1), c, sizeof(c));
 	}
 	sim.repeater = false;
 	sim.ticks_only = false;
@@ -17833,8 +17846,121 @@ static void test_t3_hibernate_cold(void)
 	CHECK(t3_bs_act() == 2 * DMR_CALL_WAKEUP_ATTEMPTS);
 	t3_cp_done();
 
+	// Nothing marked: PTT while searching wakes nothing and doesn't take the fallback channel before its hold time
+	t3_cold_enter(0, 0, 0, 30, 0);
+	run(2000);
+	req(RREQ_PTT, 1);
+	run(3000);
+	req(RREQ_PTT, 0);
+	run(2000);
+	CHECK(t3_bs_act() == 0 && radio_t3v.cold == 0 && radio_t3v.fallback == 0);
+	t3_cp_done();
+
+	// Camped on a marked control channel that goes quiet without saying it would hibernate: lost, as any, the
+	// fallback channel after its hold time (only the entry's wakes and PTT use the marks)
+	t3_cold_enter(1, 0xFF, 0, 3, 0);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	t3_site_run(900);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.cold == 0 && !radio_t3v.hib);
+	unsigned wakes = radio_t3v.wakes;
+	sim.repeater = false;
+	sim.ticks_only = false;
+	for (int i = 0; i < 2000 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.fallback == 1 && radio_t3v.wakes == wakes);	// (the registration's retry wakes it as a repeater)
+	t3_cp_done();
+
+	// A hold shorter than the first pass: the marked one is still woken before the fallback channel
+	t3_cold_enter(0, 1, 0, 1, 0);
+	for (int i = 0; i < 800 && radio_t3v.fallback == 0 && t3_bs_act() == 0; i++) {
+		run(10);
+	}
+	CHECK(t3_bs_act() != 0 && hw.rx_hz == T3_HIB_CC2_HZ);
+	t3_cp_done();
+
+	// More control channels than one list holds (T3_CTRL_MAX), only the sixth marked: the pass listens to all, then
+	// that one is woken
+	memcpy(t3_cold_more, (const uint8_t[]){ 0, 0, 0, 1, T3_COLD_NONE }, 5);
+	t3_cold_enter(0, 0, 0, 30, 0);
+	uint32_t at = now;
+	for (int i = 0; i < 1500 && t3_bs_act() == 0; i++) {
+		run(10);
+	}
+	CHECK(t3_bs_act() != 0 && hw.rx_hz == T3_HIB_CC_HZ(5) && now - at >= 5 * T3_DWELL_MS);
+	// and unanswered, the fallback channel at once
+	for (int i = 0; i < 1500 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.fallback == 1 && t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS);
+	t3_cp_done();
+
+	// Registered on an unmarked one; two marked, neither answers PTT: each woken with the registration it carries,
+	// then the fallback channel
+	memcpy(t3_cold_more, (const uint8_t[]){ 1, T3_COLD_NONE }, 2);
+	t3_cold_enter(0, 1, 0, 30, 0);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	t3_site_run(900);
+	t3_csbk_rx(&ack, 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.reg == T3_REG_OK && hw.rx_hz == T3_RX_HZ);
+	sim.repeater = false;
+	sim.ticks_only = false;
+	for (int i = 0; i < 1000 && radio_t3v.state != T3_HUNT; i++) {
+		run(10);
+	}
+	acts = t3_bs_act();
+	uint32_t woke2 = 0, woke3 = 0;
+	req(RREQ_PTT, 1);
+	run(50);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 2000 && radio_t3v.fallback == 0; i++) {
+		unsigned b = t3_bs_act();
+		run(10);
+		if (t3_bs_act() != b) {
+			woke2 += hw.rx_hz == T3_HIB_CC_HZ(1);
+			woke3 += hw.rx_hz == T3_HIB_CC_HZ(2);
+		}
+	}
+	CHECK(woke2 != 0 && woke3 != 0 && t3_bs_act() == acts + 2 * DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback == 1);
+	t3_cold_more[0] = T3_COLD_NONE;
+	t3_cp_done();
+
+	// Woken on entering, later the site says it will hibernate and goes quiet: PTT's wake there that goes unanswered
+	// is refused and the hunt goes on, as for any hibernating TSCC (no entry wakes again, no fallback channel at once)
+	t3_cold_enter(1, 0xFF, 0, 30, 0);
+	sim.wake_repeater_on_csbk = true;
+	for (int i = 0; i < 500 && !sim.repeater; i++) {
+		run(10);
+	}
+	sim.ticks_only = true;
+	t3_site_run(900);
+	sim.wake_repeater_on_csbk = false;
+	t3_csbk_rx(&ack, 1);
+	t3_site_run(300);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.cold == 0 && radio_t3v.reg == T3_REG_OK);
+	t3_hib_gsp();
+	sim.repeater = false;
+	sim.ticks_only = false;
+	for (int i = 0; i < 2000 && radio_t3v.state != T3_HUNT; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.hib);
+	unsigned fails = radio_t3v.wake_fails;
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 500 && radio_t3v.wake_fails == fails; i++) {
+		run(10);
+	}
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(radio_t3v.wake_fails == fails + 1 && radio_t3v.cold == 0 && radio_t3v.fallback == 0 &&
+	      radio_t3v.state == T3_HUNT);
+	t3_cp_done();
+
 	// Learned: camped on an unmarked control channel that says it will hibernate, the radio marks it once in the
-	// codeplug (0x20), and the system goes on without a restart
+	// codeplug (0x20), written by the housekeeping task, and the system goes on without a restart
 	t3_cold_enter(0, 0xFF, 0, 30, 0);
 	sim.repeater = true;
 	sim.ticks_only = true;
@@ -17842,7 +17968,12 @@ static void test_t3_hibernate_cold(void)
 	CHECK(radio_t3v.state == T3_CAMPED && !radio_t3v.hib);
 	unsigned writes = kv_writes, hunts = radio_t3v.hunts;
 	t3_hib_gsp();
+	CHECK(kv_writes == writes);	// the radio task never writes it itself
+	radio_t3_mark_poll();
+	run(20);
 	t3_hib_gsp();
+	radio_t3_mark_poll();
+	run(20);
 	uint8_t e[CODEPLUG_SYS_ENTRY_HDR + 11];
 	CHECK(codeplug_kv_get(CODEPLUG_KEY_SYS_CHAN + 0, e, sizeof e) == (int)sizeof e);
 	CHECK(kv_writes == writes + 1 && (e[3] & 0x30) == 0x20 && radio_t3v.hib_marks == 1);

@@ -31,6 +31,7 @@ static bool chan_of(const uint8_t *a, uint16_t len, t3_chan_t *c)
 	c->rx_hz = rd32(a + 2);
 	c->tx_hz = rd32(a + 6);
 	c->cc = a[10];
+	c->flags = 0;		// never marked: a staged system has no entry wakes
 	return c->lcn != 0 && c->lcn < 0xFFFu && c->rx_hz != 0 && c->tx_hz != 0 && (c->cc <= 15u || c->cc == T3_CC_ANY);
 }
 
@@ -364,9 +365,9 @@ static void t3_roam(const radio_t3_view_t *x, void *ctx)
 		(unsigned)x->votes, (unsigned)x->vote_moves, (unsigned)x->weak_leaves, (unsigned)x->weak_hold_ms,
 		(unsigned)x->adj_refused, x->nadj, x->nadj_old, x->ctrl_from);
 	// The codeplug system the channel belongs to (n+1, 0: none) and its fallback (12.5): 1 on the channel, 2 looking.
-	// A hibernating TSCC (dmr-trunking.md 7.19): it said so or its control channel is marked; waking it now; wakes set
+	// A hibernating TSCC (dmr-trunking.md 7.19): it said so, or a marked one the entry's wakes hunt from; waking it; wakes set
 	// out on, and failed; entering the system, the marked control channels' wakes (0 none, 1 listening first, 2 waking,
-	// 3 none answered); control channels the radio marked in the codeplug
+	// 3 none answered, 4 parked on one until PTT); control channels the radio marked in the codeplug
 	dl_text(t, "t3.\1sys=%u\nunavail=%u\nfallback=%u\nfallbacks=%u\nbacks=%u\nhib=%u\nwake=%u\nwakes=%u\n"
 		"wake_fails=%u\ncold=%u\nhib_marks=%u\n", x->sys, x->unavail, x->fallback, (unsigned)x->fallbacks,
 		(unsigned)x->backs, x->hib, x->wake, x->wakes, x->wake_fails, x->cold, (unsigned)x->hib_marks);

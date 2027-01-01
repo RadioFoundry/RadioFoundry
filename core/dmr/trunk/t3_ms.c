@@ -142,10 +142,11 @@ static bool hib_asleep(const t3_ms_t *ms, uint32_t now);
 static bool cold_next(t3_ms_t *ms, uint32_t now);
 
 // Entering the system (dmr-trunking.md 7.19): a first pass listens; none found, the marked control channels are woken
-// in turn (WAKE) until one answers; none did (FAILED): hunting as usual, and woken again after hib_retry_min
-enum { T3_COLD_NONE, T3_COLD_LISTEN, T3_COLD_WAKE, T3_COLD_FAILED };
+// in turn (WAKE) until one answers; none did (FAILED): hunting as usual, and woken again after hib_retry_min. PARKED:
+// on a marked one, not woken (T3_OPT_HIB_PTT, or the radio may not send) until PTT
+enum { T3_COLD_NONE, T3_COLD_LISTEN, T3_COLD_WAKE, T3_COLD_FAILED, T3_COLD_PARKED };
 
-// The codeplug's marks (T3_CHAN_HIB*) of the control channel on rx_hz, 0 for one it doesn't list
+// The codeplug's marks (T3_CHAN_HIB*) of the control channel on rx_hz, 0 for one ctrl[] doesn't hold now
 static uint8_t ctrl_marks(const t3_ms_t *ms, uint32_t rx_hz)
 {
 	for (uint8_t i = 0; i < ms->cfg->nctrl; i++) {
@@ -386,13 +387,11 @@ void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
 {
 	engine_init(ms, cfg, now);
 	ms->tscc = cfg->ctrl[0];	// t3_ms_look's first until one is camped on
-	enter_hunt(ms, now, false);
-	for (uint8_t i = 0; i < cfg->nctrl; i++) {
-		if (cfg->ctrl[i].flags != 0) {
-			ms->cold = T3_COLD_LISTEN;	// a marked control channel: woken if the first pass hears none
-			ms->cold_left = hunt_count(ms);
-			break;
-		}
+	enter_hunt(ms, now, false);	// (tunes the first)
+	if (cfg->nctrl_hib != 0) {
+		uint8_t n = cfg->nctrl_all != 0 ? cfg->nctrl_all : cfg->nctrl;
+		ms->cold = T3_COLD_LISTEN;	// a marked control channel: woken if the first pass, every list, hears none
+		ms->cold_left = n != 0 ? (uint8_t)(n - 1u) : 0u;
 	}
 }
 
@@ -2081,7 +2080,7 @@ static void set_tscc(t3_ms_t *ms, const t3_chan_t *c)
 		ms->hib_away = false;
 		ms->wake = T3_HIB_NONE;
 	}
-	ms->hib_known = ctrl_marks(ms, c->rx_hz) != 0;
+	ms->hib_known = false;	// (cold_next sets it for a marked one it wakes or parks on)
 	ms->tscc = *c;
 }
 
@@ -2109,7 +2108,8 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 		}
 		ms->weak_failed = false;
 		ms->state = T3_CAMPED;
-		ms->cold = T3_COLD_NONE;	// found: the entry's wakes are over
+		ms->cold = T3_COLD_NONE;	// found: the entry's wakes (or a park) are over
+		ms->cold_idx = 0;
 		set_tscc(ms, &ms->tuned);
 		ms->tscc.cc = cc;
 		ms->other_ms = 0;
@@ -2402,13 +2402,9 @@ static void on_tscc(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 			ms->hib = (p->u.bcast.parms2 >> 22 & 1u) != 0;	// Hibernating_Flag (7.2.40, table 7.80)
 			// Sent only just before it sleeps, and only if it chooses (6.1.1.2): a control channel of the
 			// codeplug's not yet marked is marked for the next entry (its 0 says nothing, so nothing unmarks)
-			if (ms->hib && !ms->hib_known && ms->state == T3_CAMPED) {
-				for (uint8_t i = 0; i < ms->cfg->nctrl; i++) {
-					if (ms->cfg->ctrl[i].rx_hz == ms->tscc.rx_hz) {
-						ms->hib_learn_hz = ms->tscc.rx_hz;
-						break;
-					}
-				}
+			// (one ctrl[] doesn't hold now is looked up by the radio, which writes nothing when it's marked)
+			if (ms->hib && ms->state == T3_CAMPED && ctrl_marks(ms, ms->tscc.rx_hz) == 0) {
+				ms->hib_learn_hz = ms->tscc.rx_hz;
 			}
 		}
 		if (p->u.bcast.type == T3_ANN_CALL_TIMERS) {
@@ -3166,22 +3162,37 @@ bool t3_ms_hib(const t3_ms_t *ms)
 // may not send parks on the first marked one instead (PTT wakes it, where the system allows only that)
 static bool cold_next(t3_ms_t *ms, uint32_t now)
 {
-	while (ms->cold_idx < ms->cfg->nctrl) {
+	ms->ctrl_due = false;	// the lists are stepped here while waking, not by the hunt
+	for (;;) {
+		if (ms->cold_idx >= ms->cfg->nctrl) {
+			if (ms->cfg->next_ctrl == NULL) {
+				break;
+			}
+			ctrl_load(ms);	// the next list; back at the first: all were woken
+			if (!ms->ctrl_later) {
+				break;
+			}
+			ms->cold_idx = 0;
+			continue;
+		}
 		const t3_chan_t *c = &ms->cfg->ctrl[ms->cold_idx++];
 		if (c->flags == 0 || !tunable(ms, c->rx_hz)) {
 			continue;
 		}
 		set_tscc(ms, c);
+		ms->hib_known = true;	// hunted from as a sleeping TSCC: listened to, woken, no fallback channel meanwhile
 		ms->hib_away = false;
 		ms->hunt_deadline = now;	// hunt_next parks on it
 		if (ms->cold != T3_COLD_WAKE) {
-			ms->cold = T3_COLD_NONE;
+			ms->cold = T3_COLD_PARKED;
 			return true;
 		}
-		if (ms->reg == T3_REG_UNKNOWN) {
-			ms->reg = T3_REG_NEEDED;	// its Aloha, once woken, says whether (6.4.3)
+		// Every wake carries an access, the registration where nothing else asks (its Aloha, once woken, says
+		// whether one is needed, 6.4.3); the last channel's unanswered one doesn't hold this one's
+		if (ms->reg != T3_REG_DENIED) {
+			ms->reg = T3_REG_NEEDED;
 		}
-		ms->ax.retry_ms = 0;	// the last channel's unanswered registration doesn't hold this one's
+		ms->ax.retry_ms = 0;
 		return true;
 	}
 	ms->cold = T3_COLD_FAILED;
@@ -3194,8 +3205,16 @@ static bool cold_next(t3_ms_t *ms, uint32_t now)
 // request of the user's), else parked on the first
 static bool cold_start(t3_ms_t *ms, uint32_t now, bool ask)
 {
-	ms->cold = may_send(ms) && (ask || !(ms->cfg->opts & T3_OPT_HIB_PTT)) ? T3_COLD_WAKE : T3_COLD_NONE;
+	if (ms->cfg->nctrl_hib == 0) {
+		return false;	// none marked: nothing to wake
+	}
+	ms->cold = may_send(ms) && !ms->deregistered && (ask || !(ms->cfg->opts & T3_OPT_HIB_PTT)) ?
+			   T3_COLD_WAKE : T3_COLD_PARKED;
 	ms->cold_idx = 0;
+	// From the first list: ctrl[] may hold a later one
+	for (uint8_t n = 0; ms->cfg->next_ctrl != NULL && ms->ctrl_later && n < 255u; n++) {
+		ctrl_load(ms);
+	}
 	return cold_next(ms, now);
 }
 
@@ -3206,8 +3225,8 @@ bool t3_ms_wake_site(t3_ms_t *ms, uint32_t now)
 	}
 	if (!hib_hunt(ms)) {
 		(void)cold_start(ms, now, true);
-	} else if (ms->cold == T3_COLD_NONE && ms->cold_idx != 0) {
-		ms->cold = T3_COLD_WAKE;	// parked on a marked one (T3_OPT_HIB_PTT): the others after it if it stays quiet
+	} else if (ms->cold == T3_COLD_PARKED) {
+		ms->cold = T3_COLD_WAKE;	// parked on a marked one: woken, then the others after it if it stays quiet
 	}
 	if (hib_hunt(ms) && ms->reg == T3_REG_UNKNOWN) {
 		ms->reg = T3_REG_NEEDED;	// never heard: its Aloha, once woken, says whether (6.4.3)
@@ -3228,6 +3247,11 @@ bool t3_ms_wake_all(t3_ms_t *ms, uint32_t now)
 bool t3_ms_waking(const t3_ms_t *ms)
 {
 	return ms->cold == T3_COLD_WAKE;
+}
+
+bool t3_ms_listening(const t3_ms_t *ms)
+{
+	return ms->cold == T3_COLD_LISTEN;
 }
 
 // No outbound after the radio's tries, or none of its Aloha: out of its range, or gone. The request is refused
@@ -3315,7 +3339,7 @@ void t3_ms_woke(t3_ms_t *ms, uint32_t now, t3_wake_t r)
 	case T3_WAKE_REFUSED:
 		ms->wake = T3_HIB_NONE;
 		if (ms->cold == T3_COLD_WAKE) {
-			ms->cold = T3_COLD_NONE;	// the radio may not transmit: parked on it, as for a radio that never may
+			ms->cold = T3_COLD_PARKED;	// the radio may not transmit: parked on it, as a radio that never may
 		}
 		finish(ms, now, T3_RES_NOT_ALLOWED);
 		break;
@@ -3350,20 +3374,26 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		if (may_send(ms) && hib_wake(ms, now)) {
 			break;	// waking the TSCC hunted from: it holds the hunt
 		}
+		if (ms->cold == T3_COLD_WAKE && ms->ax.state == T3_AX_IDLE && ms->wake == T3_HIB_NONE) {
+			(void)cold_next(ms, now);	// no access to carry the wake (the registration refused): the next
+		}
 		if (ms->cold == T3_COLD_FAILED && ms->cold_retry_ms != 0 && !before(now, ms->cold_retry_ms) &&
 		    !hib_hunt(ms) && !(ms->cfg->opts & T3_OPT_HIB_PTT)) {
 			(void)cold_start(ms, now, false);	// hib_retry_min: all woken again
 		}
 		if (ms->nq == 0 && (int32_t)(now - ms->hunt_deadline) >= 0) {
-			if (ms->cold == T3_COLD_LISTEN && ms->cold_left == 0 && cold_start(ms, now, false)) {
-				break;	// the first pass heard none: the marked control channels woken
+			if (ms->cold == T3_COLD_LISTEN && ms->cold_left == 0) {
+				ms->cold = T3_COLD_NONE;
+				if (cold_start(ms, now, false)) {
+					break;	// the first pass heard none: the marked control channels woken
+				}
 			}
 			if (ms->ctrl_due) {
 				ctrl_load(ms);
 			}
 			hunt_next(ms, now);
-			if (ms->cold == T3_COLD_LISTEN && ms->cold_left != 0) {
-				ms->cold_left--;
+			if (ms->cold == T3_COLD_LISTEN && ms->cold_left != 0 && ms->hunt_deadline != now) {
+				ms->cold_left--;	// (not for a step to the next list, which listens to nothing)
 			}
 		}
 		break;
