@@ -363,7 +363,7 @@ typedef struct {
 	uint8_t cold;
 	uint8_t cold_idx;	// the next ctrl[] to wake
 	uint8_t cold_left;	// candidates the first pass still listens to before the wakes
-	uint32_t cold_retry_ms;	// none answered (hib_retry_min), or parked for want of sending: woken again then, 0 never
+	uint32_t cold_retry_ms;	// none answered (hib_retry_min), or a wake refused (parked): woken again then, 0 never
 
 	// where the radio is
 	t3_chan_t tuned;

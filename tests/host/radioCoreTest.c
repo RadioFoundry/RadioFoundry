@@ -18019,6 +18019,23 @@ static void test_t3_hibernate_cold(void)
 	CHECK(t3_bs_act() > acts);
 	t3_cp_done();
 
+	// Retry: a probe's wake refused (TX inhibit) keeps the retries: once allowed, a later probe wakes them
+	t3_cold_enter(1, 0xFF, 0, 30, 1);
+	for (int i = 0; i < 1000 && radio_t3v.fallback == 0; i++) {
+		run(10);
+	}
+	CHECK(radio_t3v.fallback == 1 && t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS);
+	set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	run(60000 + RADIO_T3_PROBE_MS + 20000);
+	CHECK(t3_bs_act() == DMR_CALL_WAKEUP_ATTEMPTS && radio_t3v.fallback == 1);	// refused: nothing sent
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	run(60000 + RADIO_T3_PROBE_MS + 20000);
+	CHECK(t3_bs_act() > DMR_CALL_WAKEUP_ATTEMPTS);
+	t3_cp_done();
+
 	t3_site_reg = false;
 }
 

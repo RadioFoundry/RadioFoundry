@@ -1858,6 +1858,22 @@ static void test_may_deregister(void)
 	frames(&ms, 10);
 	CHECK(nsent == 1 && ms.ax.svc == T3_SVC_DEREGISTER, "sent after a good PDU");
 
+	// ... and losing the TSCC ends it too: a sleeping one sends nothing that could, and its wake must go
+	setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);
+	camp_registered(&ms);
+	aloha_on = false;
+	for (int i = 0; i < 2; i++) {
+		T += 60;
+		t3_ms_rx(&ms, T, 1, T3_DT_CSBK, CC, d);
+		poll_all(&ms);
+	}
+	CHECK(ms.unverified, "unverified");
+	for (int i = 0; i < 2000 && ms.state != T3_HUNT; i++) {
+		frame(&ms);
+	}
+	CHECK(ms.state == T3_HUNT && !ms.unverified, "the TSCC lost: no longer unverified");
+	aloha_on = true;
+
 	// A bad-CRC Aloha saying Reg 0, or another area, may be the damage: the record stands
 	for (int k = 0; k < 2; k++) {
 		setup(T3_OPT_PRIVATE | T3_OPT_ACCEPT_BAD_CRC, true);

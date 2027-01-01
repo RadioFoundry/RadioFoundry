@@ -158,7 +158,8 @@ radio's list (not follow all) and its channel was learned or is programmed (`gra
 the CRC. Not a frequency the fixed plan gives, as its formula has one for nearly any number. An MBC counts as failed
 when its header or its continuation failed.
 While the last PDU taken failed its check, the engine is listen-only (`t3_ms_t.unverified`, `may_send`): it doesn't
-register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that.
+register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that, as
+does losing the TSCC (a sleeping one sends nothing that could).
 
 ### 6.1 States
 
@@ -972,8 +973,8 @@ channels (`t3.cold`):
 - **Wake on PTT only** (the system's `T3_OPT_HIB_PTT`): nothing is woken unasked (entering, a registration due, the
   retry). The radio parks on the first marked control channel as on a sleeping TSCC, without the fallback channel,
   until PTT. A radio that may not transmit parks the same way, and the registration due wakes nothing while it is
-  parked. One that may not transmit only for now (an unverified PDU, a refused wake) tries again every 30 s
-  (`T3_REG_RETRY_MS`) and wakes them once it may.
+  parked. A wake the radio refuses for now (TX inhibit, a critical battery) parks it too, tried again every 30 s
+  (`T3_REG_RETRY_MS`), so it wakes them once it may.
 - **PTT with no TSCC heard** (entering, hunting, or parked) wakes the marked control channels in turn as above, each
   with the registration. None answers: the fallback channel at once. On a system with none marked, PTT wakes nothing
   and the hunt goes on as before.
