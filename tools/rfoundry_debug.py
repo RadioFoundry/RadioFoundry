@@ -260,7 +260,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
                  "ysf_rooms", "bt", "fota", "aprs_rx", "dmr_modem", "p25_p2", "radio_set",
-                 "net_tcp", "board_more"]
+                 "net_tcp", "board_more", "fox"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -287,6 +287,11 @@ OP_P25 = 42
 OP_NXDN = 43
 OP_DMR_FOCUS = 44
 OP_YSF = 45
+OP_FOX = 46
+FOX_CMDS = {"stop": 0, "start": 1, "preview": 2}
+FOX_KEY = 0x000A                    # the fox record (docs/spec/codeplug-settings.md 3.4)
+FOX_INTERVAL_MIN, FOX_INTERVAL_MAX = 3, 3600  # seconds, the record's wait from one cycle's end to the next's start
+FOX_REPEATS_MAX = 10                # the jingle's plays a cycle
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
@@ -1201,6 +1206,21 @@ class DebugLink:
                                        sharing=sharing, own_id=own_id, fb_chan=fb_chan, fb_name=fb_name)
 
     @staticmethod
+    def fox_record(interval_s=60, text="FOX", msg=True, jingle=True, steps=(), repeats=1):
+        """The fox record (docs/spec/codeplug-settings.md 3.4): the interval in seconds (FOX_INTERVAL_MIN to
+        FOX_INTERVAL_MAX), the message (up to 16 Morse characters), whether a cycle sends it and the jingle, how many
+        times the jingle plays, and its steps as (Hz, ms) pairs (up to 32; Hz a multiple of 10 up to 3400, 0 a pause;
+        ms a multiple of 10 up to 2550). No steps: the radio's tune"""
+        if (not FOX_INTERVAL_MIN <= interval_s <= FOX_INTERVAL_MAX or not 1 <= repeats <= FOX_REPEATS_MAX
+                or len(text) > 16 or len(steps) > 32):
+            raise ValueError("fox record: interval %d to %d s, 1 to %d repeats, up to 16 characters, up to 32 steps"
+                             % (FOX_INTERVAL_MIN, FOX_INTERVAL_MAX, FOX_REPEATS_MAX))
+        hz = [h for h, _ in steps] + [0] * (32 - len(steps))
+        ms = [m // 10 for _, m in steps] + [0] * (32 - len(steps))
+        return (struct.pack("<HBB", interval_s, (1 if msg else 0) | (2 if jingle else 0), repeats)
+                + text.upper().encode("ascii").ljust(16, b"\0") + struct.pack("<32H", *hz) + bytes(ms))
+
+    @staticmethod
     def t3_tag_record(system, name, tx=True, base_own=False, no_fallback=False, fb_chan=None, fb_name=""):
         """A trunked channel's tag (docs/spec/dmr-trunking-codeplug.md 4). The channel record under it is a DMR
         receive-only one, or any channel with base_own"""
@@ -1847,6 +1867,11 @@ class DebugLink:
         """The 1750 Hz burst (FM): keys up and sends the tone while on. The firmware ends it by itself after max_ms
         (0: inject_max_ms, the cap as for PTT), so a lost "off" can't leave the radio keyed."""
         self.radio(OP_TONE_BURST, struct.pack("<BH", 1 if on else 0, max(0, min(int(max_ms), 0xFFFF))))  # firmware caps it
+
+    def fox(self, cmd):
+        """Fox mode (RADIO op 46): "start" on the channel in use, "stop", or "preview" (the jingle on the speaker).
+        The fox section says whether it runs and why it stopped (fox.on, fox.phase, fox.why)."""
+        self.radio(OP_FOX, bytes([FOX_CMDS[cmd]]))
 
     def setting(self, name, value):
         """One radio setting (RADIO op 24, radio_set_settings): in effect at once and saved like the settings
@@ -2506,6 +2531,20 @@ def cmd_radio(link, a):
         if not args or any(c not in DTMF_DIGITS for c in args[0].upper()):
             raise SystemExit("dtmf DIGITS [ms]: digits from " + DTMF_DIGITS)
         link.dtmf(args[0], num(1) if len(args) > 1 else 150)
+    elif op == "fox":                 # fox start|stop|preview, or fox set [interval=S] [text=T] [msg=0|1] [repeats=N] [tune=...]
+        if args[:1] == ["set"]:       # the codeplug's fox record (taken at the next start); fox clear removes it
+            kw = dict(a.split("=", 1) for a in args[1:] if "=" in a)
+            tune = [tuple(int(x) for x in st.split(":")) for st in kw["tune"].split(",")] if kw.get("tune") else []
+            link.cpkv_set(FOX_KEY, DebugLink.fox_record(int(kw.get("interval", 60)), kw.get("text", "FOX"),
+                                                        kw.get("msg", "1") != "0", kw.get("jingle", "1") != "0", tune,
+                                                        int(kw.get("repeats", 1))))
+        elif args[:1] == ["clear"]:
+            link.cpkv_remove(FOX_KEY)
+        elif args[:1] == [] or args[0] not in FOX_CMDS:
+            raise SystemExit("fox start|stop|preview|clear, or fox set [interval=S] [text=T] [msg=0|1] [jingle=0|1] "
+                             "[repeats=N] [tune=HZ:MS,...]")
+        else:
+            link.fox(args[0])
     elif op == "burst":               # burst on|off [max_ms]
         link.tone_burst(args[:1] != ["off"], num(1) if len(args) > 1 else 0)
     elif op == "voice-test":          # voice-test on|off (the DMR encoder's test signal, RAM only)
@@ -3769,7 +3808,7 @@ def main(argv=None):
                                   "target-clear", "focus", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
-                                  "roam"])
+                                  "roam", "fox"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",

@@ -4078,6 +4078,11 @@ msgid "Rooms"
 msgstr "Salas"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_FOX"
+msgid "Fox"
+msgstr "Raposa"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Escuta dupla"
@@ -4817,21 +4822,6 @@ msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 abrir  Voltar"
 
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "HOME_LABEL_STEP"
-msgid "Step "
-msgstr "Passo "
-
-#: core/ui/ui_menus.c
-msgctxt "SIG_VALUE_STANDARD_SOUND"
-msgid "Standard sound"
-msgstr "Som padrão"
-
-#: core/ui/ui_menus.c
-msgctxt "SIG_LABEL_LENGTH"
-msgid "Length: "
-msgstr "Duração: "
-
 #: core/ui/ui_menus.c
 msgctxt "SIG_TITLE_START_TONE"
 msgid "Start Tone"
@@ -4846,6 +4836,21 @@ msgstr "Tom final"
 msgctxt "SIG_TITLE_IDLE_TONE"
 msgid "Idle Tone"
 msgstr "Tom livre"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_VALUE_STANDARD_SOUND"
+msgid "Standard sound"
+msgstr "Som padrão"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "HOME_LABEL_STEP"
+msgid "Step "
+msgstr "Passo "
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_LABEL_LENGTH"
+msgid "Length: "
+msgstr "Duração: "
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TOAST_NOT_CHANGED"
@@ -4881,6 +4886,161 @@ msgstr " passo"
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
 msgstr " passos"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_VALUE_CUSTOM"
+msgid "Custom "
+msgstr "Próprio "
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_TOAST_NO_MORSE"
+msgid "No Morse for "
+msgstr "Sem Morse para "
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_TOAST_MESSAGE_SAVED"
+msgid "Message saved"
+msgstr "Mensagem salva"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_ROW_INTERVAL"
+msgid "Interval"
+msgstr "Intervalo"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_ROW_MESSAGE"
+msgid "Message"
+msgstr "Mensagem"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_ROW_MESSAGE_TEXT"
+msgid "Message text"
+msgstr "Texto da mensagem"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_ROW_JINGLE"
+msgid "Jingle"
+msgstr "Melodia"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_ROW_JINGLE_REPEATS"
+msgid "Jingle repeats"
+msgstr "Repetir melodia"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_ROW_JINGLE_STEPS"
+msgid "Jingle steps"
+msgstr "Passos da melodia"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_ROW_PREVIEW_JINGLE"
+msgid "Preview jingle"
+msgstr "Ouvir melodia"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_VALUE_NO_MESSAGE"
+msgid "None"
+msgstr "Nenhuma"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_UNIT_TIMES"
+msgid " times"
+msgstr " vezes"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_UNIT_TIME"
+msgid " time"
+msgstr " vez"
+
+#: core/ui/ui_menus.c
+msgctxt "WHY_FOX_NOT_IN_BUILD"
+msgid "Fox: not in this build"
+msgstr "Raposa: indisponível"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_TOAST_SHORT_WAIT"
+msgid "Short wait: the radio may get hot"
+msgstr "Espera curta: o rádio pode esquentar"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_WHY_NOT_FM"
+msgid "Not an FM channel"
+msgstr "Não é um canal FM"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_WHY_NO_CALL"
+msgid "No callsign in the radio name"
+msgstr "Sem indicativo no nome do rádio"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_WHY_TOO_LONG"
+msgid "A cycle is longer than the TX time-out"
+msgstr "Um ciclo dura mais que o limite de TX"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_WHY_NO_TONE"
+msgid "This radio can't send the tone"
+msgstr "Este rádio não envia o tom"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_WHY_BUSY"
+msgid "Radio busy"
+msgstr "Rádio ocupado"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_WHY_DENIED"
+msgid "Transmit refused"
+msgstr "Transmissão recusada"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_BODY_OFF"
+msgid "Off: OK on Fox starts it on this channel"
+msgstr "Não: OK em Raposa inicia neste canal"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_BODY_NEXT_IN"
+msgid "Next in "
+msgstr "Próxima em "
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_BODY_SENDING_MESSAGE"
+msgid "On air: message"
+msgstr "No ar: mensagem"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_BODY_SENDING_JINGLE"
+msgid "On air: jingle"
+msgstr "No ar: melodia"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_BODY_SENDING_ID"
+msgid "On air: callsign"
+msgstr "No ar: indicativo"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_BODY_ON_AIR"
+msgid "On air"
+msgstr "No ar"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_BODY_SENT"
+msgid " sent"
+msgstr " enviados"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_HINT_OK_BACK_STOPS"
+msgid "OK change  Back stops"
+msgstr "OK muda  Voltar para"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_TITLE_JINGLE"
+msgid "Fox Jingle"
+msgstr "Melodia Raposa"
+
+#: core/ui/ui_menus.c
+msgctxt "FOX_VALUE_DEFAULT_TUNE"
+msgid "Default tune"
+msgstr "Melodia padrão"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"

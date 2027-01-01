@@ -27,8 +27,9 @@ MAXIMAL_VARS := LTO=1
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
 # split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, trunked telephone calls and
 # the TFTP server, off by default too
+# Fox mode stays out too: off by default (config/features.mk), and the rest must fit beside it
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
-	HOTSPOT_SPLIT FONT_AA DMR_TRUNK_GW TFTP TFTP_IDDB
+	HOTSPOT_SPLIT FONT_AA DMR_TRUNK_GW TFTP TFTP_IDDB FOX
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

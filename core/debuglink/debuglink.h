@@ -76,7 +76,8 @@ void debuglink_start(void);
 	X(P25_P2, 49, "p25_p2")	/* the P25 Phase 2 slot receiver's counters (in DL_VIEW_P25_TRUNK until view version 9) */ \
 	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */ \
 	X(NET_TCP, 51, "net_tcp")	/* the TCP and network link counters (in DL_VIEW_NET until view version 9) */ \
-	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */
+	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */ \
+	X(FOX, 53, "fox")		/* fox mode: whether it runs, the part on air, the time to the next cycle, why it stopped */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -111,6 +112,8 @@ void debuglink_dmr_reset(void);
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_radio_set(dl_text_t *t);	// the radio_set section
+// The fox section ("fox.built=0" without CONFIG_FOX)
+void debuglink_view_fox(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_audio(dl_text_t *t);
 void debuglink_view_voice_cap(dl_text_t *t);	// the voice_cap section ("vcap.built=0" without capture)
 // The p25 section (debuglink_view_p25.c; "p25.built=0" without CONFIG_P25) and its counter reset
@@ -166,6 +169,7 @@ enum {
 	DL_OP_NXDN = 43,
 	DL_OP_DMR_FOCUS = 44,	// target u32: the focused row's target, which PTT calls once (dmr-voice.md)
 	DL_OP_YSF = 45,
+	DL_OP_FOX = 46,		// fox mode: stop, start, preview (radio-features.md 3.9)
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -177,7 +181,8 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_DMR_FIELDS || op == DL_OP_VFO_COPY || op == DL_OP_VOICE_TEST || op == DL_OP_DTMF ||
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
-	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_DMR_FOCUS || op == DL_OP_YSF;
+	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_DMR_FOCUS || op == DL_OP_YSF ||
+	       op == DL_OP_FOX;
 }
 // VERSION's codec= for a vocoder (hal_vocoder_id; the name the host tests use); the board's is board_codec_id()
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)

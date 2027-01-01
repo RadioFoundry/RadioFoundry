@@ -16,6 +16,7 @@
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/volume_pot.h"
 #include "radio/sigtone.h"	// SIG_STEPS
+#include "radio/radio_fox.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -221,6 +222,9 @@ typedef enum {
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 	RREQ_YSF_SET,		// radio_task.c: the same for YSF (radio_ysf_set_settings)
 	RREQ_YSF_WX,		// radio_task.c: a room command was armed (radio_ysf_wx_arm): send it as a short transmission
+#if CONFIG_FOX
+	RREQ_FOX,		// fox mode: arg RFOX_START, RFOX_STOP or RFOX_PREVIEW
+#endif
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -511,6 +515,22 @@ typedef struct {
 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
 	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
 	bool fm_pre_burst;		// the hold is a PTT key-up's: the channel's tone burst follows it (not VOX's)
+#endif
+#if CONFIG_FOX
+	// Fox mode (radio_sm.c, radio_fox.h): the schedule, what it sends and the part playing
+	radio_fox_t fox;
+	fox_rec_t fox_rec;		// the record in force: the codeplug's (CODEPLUG_KEY_FOX) or the defaults
+	bool fox_keyed;			// the fox keyed the transmitter (not PTT), as burst_keyed
+	uint8_t fox_part;		// what plays now: FOX_PART_* in radio_sm.c
+	bool fox_down;			// the tone is keyed now (a Morse element, a chain step that isn't a pause)
+	morse_t fox_morse;		// the message or the ID
+	beep_seg_t fox_seg[FOX_STEPS];	// the jingle
+	uint8_t fox_seg_n, fox_seg_i;
+	uint32_t fox_seg_ms;		// start of the step sounding
+	uint8_t fox_wpm;
+	uint16_t fox_tone_hz;		// the Morse tone (the CW keyer's setting)
+	char fox_call[RADIO_CWID_CALL_MAX + 1];	// the ID, from the radio name at the start
+	uint8_t fox_call_len;
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
