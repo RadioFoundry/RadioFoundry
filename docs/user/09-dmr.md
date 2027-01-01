@@ -299,7 +299,7 @@ The beep at the end of a call you hear is the call end tone. The channel's **Tal
 ## Digital monitor
 
 Digital monitor plays every call on this frequency: any talkgroup, either timeslot, any color code. It plays one
-call at a time, the first it hears, until that call ends. The call screen shows the call's timeslot, and its color code
+call at a time, the first it hears, until that call ends. Home shows the call's timeslot, and its color code
 when it differs from the channel's ("TS2 CC7"). To talk to them, set the channel to that timeslot and color code
 (**\***, **2** and **\***, **3**).
 
@@ -418,7 +418,8 @@ and one of these asks for it:
 
 The codeplug setting is the one to use when radios are programmed from a computer: nothing has to be set on the radio. This works on a radio without APRS, and on a radio
 without a GPS when you set a fixed position. Every other superframe carries it, taking turns with your
-talker alias.
+talker alias. Some radios send it only after the first seconds of a call, or not at all: [Radios](23-radios.md) says
+which.
 
 ## Talker alias
 
@@ -557,6 +558,13 @@ Select the channel. Home shows the system's name and what the radio is doing the
 If none of the six registration requests gets an answer, or if the registration timer expires first, the radio
 resumes searching for a control channel and registers again as soon as it finds one. After a second such attempt in a
 row it waits 30 s before the next, or less if you press **PTT**.
+
+When you switch the radio off, or select a channel outside the system (a conventional channel, the VFO or a channel of
+another trunked system), a registered radio first de-registers, so the system removes it from its records. The new
+channel follows when the system answers, within 2 seconds, or at once when you press **PTT**. Nothing is sent when the
+system hasn't accepted a registration from the radio, or when the radio may not transmit: on a receive-only channel or
+system, with TX inhibit on, with a critical battery, or when stunned. Another channel of the same system, or a talkgroup
+picked for now, keeps the registration.
 
 If PTT says **Unknown channel N**, the system granted your call on channel N and the system's channel list doesn't
 have it. Add channel N with its frequencies; on a site with one carrier, give the control channel the number N. The

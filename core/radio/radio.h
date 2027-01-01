@@ -543,7 +543,8 @@ typedef struct {
 				// looked at it during the wait after a call on the other (shown, not played)
 	uint8_t dual_sel;	// dual watch: the selected channel as last asked for (0 A, 1 B); the UI follows a change
 				// it didn't ask for (the debug link)
-	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle): the UI keeps it off
+	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle) or a trunked system's
+				// start: the UI keeps it off
 	// FM extras
 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
 	bool tone_burst;	// TX: the 1750 Hz burst is on
@@ -631,6 +632,17 @@ void radio_core_locks(void);
 void radio_core_start(void);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
+#if CONFIG_DMR
+// The caller id's DMR ID database text, whole, if id is the last caller the radio looked up (the view's src_name is
+// that text cut to a contact name's length). False otherwise
+#define RADIO_CALLER_TEXT_MAX	48	// DMR_IDDB_TEXT_MAX
+bool radio_caller_text(uint32_t id, char *out, size_t len);
+// The last caller's text kept whole (the radio task's, its published copy)
+typedef struct {
+	uint32_t id;
+	char text[RADIO_CALLER_TEXT_MAX + 1];
+} radio_caller_t;
+#endif
 // The battery monitor's level is low or critical (any task, without copying the view); false before the radio task runs
 bool radio_battery_low(void);
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active
@@ -921,8 +933,10 @@ void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
 bool radio_power_off_wanted(void);
 // A transmission runs (radio_get_view's state, without the copy)
 bool radio_transmitting(void);
-// Switching off: the radio core sends what has to go out first (the ARS deregistration). radio_power_off_busy() is
-// true until that is done; the caller gives up after a few seconds (gotcha 7.4)
+// Switching off: the radio core sends what has to go out first (the ARS, then the Tier III deregistration).
+// radio_power_off_busy() is true until that is done; the caller gives up after RADIO_POWER_OFF_MS (gotcha 7.4)
+#define RADIO_POWER_OFF_ARS_MS	3000u	// the ARS deregistration's time; the Tier III one starts after it, even if late
+#define RADIO_POWER_OFF_MS	(RADIO_POWER_OFF_ARS_MS + (CONFIG_DMR_TRUNK_TX ? 2000u : 0u))	// ... and has T_Dereg
 void radio_req_power_off(void);
 bool radio_power_off_busy(void);
 // The radio is still running after a power off (the knob holds the supply): back to normal operation

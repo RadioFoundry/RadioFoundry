@@ -185,7 +185,7 @@ typedef enum {
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
 	RREQ_SETTINGS,		// radio_task.c: a pending value changed (arg: its bit, 0 the settings); never radio_sm_request
-	RREQ_POWER_OFF,		// switching off: ARS deregistration (radio_power_off_busy until done); arg 1 = canceled
+	RREQ_POWER_OFF,		// switching off: ARS, Tier III deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
 	RREQ_DMR_TS,		// DMR: arg = timeslot 1 / 2 (temporary)
 	RREQ_DMR_CC,		// DMR: arg = color code 0..15 (temporary)
@@ -270,6 +270,7 @@ typedef struct {
 typedef struct {
 	uint32_t id;
 	bool group;
+	bool iddb;		// the name is the DMR ID database's text cut short (radio_caller_t has it whole), not a contact's
 	char name[CODEPLUG_NAME_LEN + 1];
 } radio_name_t;
 #endif
@@ -576,6 +577,7 @@ typedef struct {
 	uint8_t name_count;
 	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
 	uint8_t lookup_next;
+	radio_caller_t caller;
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
 	bool manual;
 	uint32_t manual_id;
@@ -628,11 +630,13 @@ typedef struct {
 	bool t3_tagged;			// the channel is a trunked one (channel_t.kind)
 	bool t3_ch_rx;			// and receive only (its tag): the system runs listen only from it
 	bool t3_monitor_set;		// the loaded system's own T3_OPT_MONITOR; digital monitor adds it while on (t3_monitor)
-	uint8_t t3_kv;			// codeplug_kv_serial() when t3s was loaded from the codeplug
+	uint8_t t3_kv;			// codeplug_kv_area_serial() when t3s was loaded
 	uint8_t t3_fb;			// fallback (dmr-trunking.md 12): 0 off, 1 on the fallback channel, 2 probing
+	uint8_t t3_part;		// leaving the system after its de-registration (dmr-trunking.md 12.4, T3_PART_*)
 	uint16_t t3_fb_number;		// the fallback channel, 0: none
 	uint32_t t3_hunt_ms;		// since when the engine has been hunting with no TSCC (0: it isn't)
 	uint32_t t3_probe_ms;		// on the fallback channel: when to look next; probing: until when
+	uint32_t t3_off_ms;		// switching off: when (T3_PART_OFF_WAIT gives the ARS RADIO_POWER_OFF_ARS_MS)
 	channel_t t3_fb_ch;
 	bool t3_both;			// on a control channel: both slots
 	bool t3_ptt_wait;		// waiting for our grant after a PTT-initiated call request
@@ -739,6 +743,9 @@ extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its br
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+// Switching off (RREQ_POWER_OFF): something still has to go out before the supply drops (the ARS deregistration, the
+// Tier III de-registration)
+bool radio_sm_power_off_busy(const radio_sm_t *sm);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
 
