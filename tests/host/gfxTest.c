@@ -863,11 +863,12 @@ static void test_scan_wait(void)
 	for (uint32_t draw = 5; draw <= 120; draw += 5) {
 		CHECK(scan_missed(150, draw, gfx_idle_ms(true)) == 0);
 	}
-	// A scan redraws for a new stop only; other changes keep the pace without one
+	// A moving scan redraws for a new stop; other changes wait for one, up to GFX_SCAN_OTHER_MS
 	CHECK(gfx_redraw_now(true, true, 0));
 	CHECK(!gfx_redraw_now(true, false, 20));
-	CHECK(!gfx_redraw_now(true, false, GFX_IDLE_MS - 1u));
-	CHECK(gfx_redraw_now(true, false, GFX_IDLE_MS));
+	CHECK(!gfx_redraw_now(true, false, 149));	// a stop's 150 ms dwell: the meters go out with the next stop
+	CHECK(!gfx_redraw_now(true, false, GFX_SCAN_OTHER_MS - 1u));
+	CHECK(gfx_redraw_now(true, false, GFX_SCAN_OTHER_MS));
 	CHECK(gfx_redraw_now(false, false, 0));
 }
 

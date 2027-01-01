@@ -97,8 +97,9 @@ the scan. Dual watch doesn't carry it. Empty channels still move on after the dw
 
 The screen follows the stops: while a zone or VFO scan runs and the light is on, the UI task looks for a new one every
 20 ms (`gfx_idle_ms`), not every 100 ms. That wait and the redraw have to fit in a dwell, or the screen skips stops.
-Only a new stop (channel, frequency or hold) redraws at once; other changes, such as the meters, redraw at most every
-100 ms, as without a scan (`gfx_redraw_now`).
+While the scan moves, only a new stop (another channel or frequency) redraws. Other changes, such as the meters, go out
+with the next stop, or after 500 ms when the stops are slower (`gfx_redraw_now`). A scan that holds a signal or pauses
+redraws as usual.
 
 **A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN, YSF) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
