@@ -1091,6 +1091,39 @@ static void test_nmea_sky(void)
 	CHECK(k.n == 3 && s && s->snr == 40, "L5 round ignored: %u sats", k.n);
 	sky_feed(&k, "GPGSV,1,1,02,02,62,048,43,12,18,210,30,1");
 	CHECK(k.n == 2 && sky_find(&k, SKY_GPS, 5) == NULL, "next L1 round %u", k.n);
+
+	// a receiver told to stop BeiDou sends no more of its rounds: its satellites go after a while, GPS's stay
+	nmea_sky_init(&k);
+	for (int i = 0; i < 40; i++) {
+		sky_feed(&k, "GPGSV,1,1,01,02,62,048,44");
+		sky_feed(&k, "BDGSV,1,1,01,06,52,080,36");
+	}
+	CHECK(k.n == 2, "both systems stay while both report: %u", k.n);
+	for (uint32_t i = 0; i < SKY_ROUNDS_GONE - 1u; i++)
+		sky_feed(&k, "GPGSV,1,1,01,02,62,048,44");
+	CHECK(k.n == 2, "BeiDou still there: %u", k.n);
+	sky_feed(&k, "GPGSV,1,1,01,02,62,048,44");
+	CHECK(k.n == 1 && sky_find(&k, SKY_GPS, 2) && sky_find(&k, SKY_BEIDOU, 6) == NULL, "BeiDou dropped: %u", k.n);
+	sky_feed(&k, "BDGSV,1,1,01,06,52,080,36");
+	CHECK(k.n == 2, "and back when it reports again: %u", k.n);
+
+	// GLONASS in the GPS rounds (GPGSV, 65-96), from after GPS alone for a while: there all through each round, and
+	// each satellite goes with the first round that doesn't list it
+	nmea_sky_init(&k);
+	for (uint32_t i = 0; i < SKY_ROUNDS_GONE + 4u; i++)
+		sky_feed(&k, "GPGSV,1,1,01,02,62,048,44");
+	for (uint32_t i = 0; i < SKY_ROUNDS_GONE + 4u; i++) {
+		sky_feed(&k, "GPGSV,2,1,03,02,62,048,44");
+		CHECK(i == 0 || (sky_find(&k, SKY_GLONASS, 6) && sky_find(&k, SKY_GLONASS, 7)), "R6 R7 gone in round %u",
+		      (unsigned)i);
+		sky_feed(&k, "GPGSV,2,2,03,70,40,100,30,71,20,200,25");
+	}
+	CHECK(k.n == 3, "GLONASS in GPGSV: %u", k.n);
+	sky_feed(&k, "GPGSV,1,1,02,02,62,048,44,70,40,100,30");
+	CHECK(k.n == 2 && sky_find(&k, SKY_GLONASS, 7) == NULL, "R7 set: %u", k.n);
+	sky_feed(&k, "GPGSV,1,1,01,02,62,048,44");
+	CHECK(k.n == 1 && sky_find(&k, SKY_GPS, 2), "GLONASS no longer listed: %u", k.n);
+	CHECK(sizeof(nmea_sky_t) == 176, "nmea_sky_t is %u bytes (position.md 4)", (unsigned)sizeof(nmea_sky_t));
 }
 
 // --- KISS ---
