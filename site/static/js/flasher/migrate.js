@@ -18,7 +18,7 @@ import { readAnytone, importAnytone } from "../codeplug/stock_anytone.js";
 import { empty, encode, decode } from "../codeplug/model.js";
 import { CodeplugImage } from "../codeplug/image.js";
 import { writeRanges, VFOS } from "../codeplug/transport.js";
-import { KV_ADDR, KV_SIZE, keepsOwnArea } from "../codeplug/kv.js";
+import { conversionArea } from "../codeplug/channelmodes.js";
 import { DM32_STOCK, detectStock as detectPaged, importStock as importPaged } from "../codeplug/stock_baofeng.js";
 
 // The stock family a memory chip read holds, or null (a RadioFoundry codeplug, a blank one, or one not read here)
@@ -93,11 +93,11 @@ export function migrationSectors(image, radio, protect = []) {
 }
 
 // The radio's bytes a converted codeplug keeps, set into want: the VFO pair (a read shows the live VFOs there, in the
-// codeplug's format, and the converted image has none), and the settings area where the radio would keep its own at
-// the commit (keepsOwnArea), so a write of it would read back different. Any other area of the radio's is written over
+// codeplug's format, and the converted image has none), and the radio's own keys of the settings area
+// (conversionArea). Either one written as the image has it would read back different
 function keepRadio(want, radio) {
 	want.set(radio.subarray(VFOS[0], VFOS[1]), VFOS[0]);
-	if (keepsOwnArea(radio, want)) want.set(radio.subarray(KV_ADDR, KV_ADDR + KV_SIZE), KV_ADDR);
+	conversionArea(want, radio);
 }
 
 // After the write: the addresses of written sectors whose bytes the radio does not hold, and whether the radio's
