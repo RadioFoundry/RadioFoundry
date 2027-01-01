@@ -833,10 +833,12 @@ While a fault stands:
 - A DMR key-up is refused: `dmr.tx_error=modem_fault`, `tx_deny=modem_fault`, and the screen says "DMR modem is
   restarting". A data send (`dmr_call_data_tx`) is refused too.
 - The board's modem task restarts the chip (its reset line and the boot, section 2) when `sct_dmr_restart_due`
-  says so: never while transmitting, on the PCM stream (`pcm_tx`) included. Restarts back off: at once, then after
-  1 s, 5 s, and every 30 s after that. While the PCM stream is open (P25, NXDN or YSF voice), the first 6 restarts
-  (`SCT_HEALTH_SOON_TRIES`) wait no more than 2 s after the last one (`SCT_HEALTH_SOON_MS`), so the voice comes back
-  sooner. A failed boot keeps the back-off's waits.
+  says so: never while transmitting—DMR, the PCM stream (`pcm_tx`), and encoder-loopback transmit (`rec_begin`)
+  included—and never while an unlocked PCM callback (`sct_dmr_pcm_run`) is in flight. While a restart is due on an
+  open PCM stream (outside `pcm_tx`), PCM reports stop waking the vocoder task so it cannot starve the restart.
+  Restarts back off: at once, then after 1 s, 5 s, and every 30 s after that. While the PCM stream is open (P25, NXDN
+  or YSF voice), the first 6 restarts (`SCT_HEALTH_SOON_TRIES`) wait no more than 2 s after the last one
+  (`SCT_HEALTH_SOON_MS`), so the voice comes back sooner. A failed boot keeps the back-off's waits.
 - After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot
   went through and the engine was started, the engine starts DMR again with its last configuration and slot lock, and
   the fault ends when the chip answers. If the port's `enter` refuses, that start is a fault too and the next restart

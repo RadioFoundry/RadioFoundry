@@ -8074,6 +8074,119 @@ static void test_pcm_spk_handshake(void)
 	sct_dmr_init(&port);
 }
 
+static bool pcm_restart_due_in_cb;
+
+static void pcm_cb_restart_check(const int16_t *mic, int16_t *spk, void *ctx)
+{
+	(void)mic;
+	(void)spk;
+	(void)ctx;
+	CHECK(sct_dmr_pcm_busy());
+	for (uint8_t i = 0; i < SCT_HEALTH_MISSES; i++)
+		sct_dmr_board_answer(false, 200u);
+	pcm_restart_due_in_cb = sct_dmr_restart_due(200u);
+}
+
+// A chip restart waits for encoder-loopback transmit (s.rec) and an in-flight PCM callback (s.pcm_busy) to end, and
+// PCM reports stop waking the vocoder task while a persistent restart is due (outside pcm_tx)
+static void test_restart_guards(void)
+{
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+	sct_health_t sh;
+
+	// Encoder-loopback transmit holds off a chip restart until rec_end
+	sct_dmr_init(&port);
+	CHECK(m->rec_begin());
+	for (uint8_t i = 0; i < SCT_HEALTH_MISSES; i++)
+		sct_dmr_board_answer(false, 100u);
+	CHECK(!sct_dmr_restart_due(100u));
+	m->rec_end();
+	CHECK(sct_dmr_restart_due(100u));
+
+	// An unlocked PCM callback holds off a chip restart until sct_dmr_pcm_run finishes; a live microphone block on
+	// SCT_FAULT_SILENT clears the fault and still wakes the vocoder normally
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	pcm_wakes = 0;
+	pcm_restart_due_in_cb = true;
+	CHECK(m->pcm_start(buf, pcm_cb_restart_check, NULL));
+	chip_mic(100, 180u);
+	CHECK(pcm_wakes == 1);
+	sct_dmr_pcm_run();
+	CHECK(!pcm_restart_due_in_cb);
+	CHECK(sct_dmr_restart_due(200u));
+	chip_mic(200, 220u);
+	CHECK(pcm_wakes == 2);
+	CHECK(!sct_dmr_restart_due(220u));
+	sct_dmr_pcm_run();
+	m->pcm_stop();
+
+	// Persistent fault (SCT_FAULT_MODE) with full-duplex PCM: pcm_tx(true) holds off the restart and keeps waking
+	// the vocoder; once pcm_tx(false) allows the restart, mic reports stop waking it without discarding s.pcm_ready
+	sct_dmr_init(&pr);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_poll(0);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS);
+	m->stop();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE);
+	pcm_wakes = pcm_calls = 0;
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	m->pcm_tx(true);
+	CHECK(!sct_dmr_restart_due(2000u));
+	chip_mic(300, 2000u);
+	CHECK(pcm_wakes == 1);
+	sct_dmr_pcm_run();	// leaves s.pcm_ready = true (no spk request yet)
+	CHECK(pcm_calls == 1);
+	m->pcm_tx(false);
+	CHECK(sct_dmr_restart_due(2020u));
+	chip_mic(400, 2020u);
+	sct_dmr_get_stats(&st);
+	CHECK(pcm_wakes == 1 && st.pcm_spk_lost == 0);
+	m->pcm_stop();
+
+	// Persistent fault (SCT_FAULT_MODE) in half-duplex playback: speaker requests stop waking the vocoder while
+	// the restart is due
+	pr = port;
+	pr.pcm_play_io = 0x80;
+	pr.pcm_rec_io = 0x20;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_poll(0);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS);
+	m->stop();
+	pcm_wakes = 0;
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	CHECK(sct_dmr_restart_due(2000u));
+	chip_spk_request(0x00, 2020u);
+	CHECK(pcm_wakes == 0);
+	m->pcm_stop();
+
+	// A queued vocoder wake does not run the unlocked callback if port->ready() became false (chip reboot started)
+	pr = port;
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	pcm_wakes = pcm_calls = 0;
+	CHECK(m->pcm_start(buf, pcm_cb_task, NULL));
+	chip_mic(500, 100u);
+	CHECK(pcm_wakes == 1);
+	booted = false;
+	sct_dmr_pcm_run();
+	CHECK(pcm_calls == 0 && !sct_dmr_pcm_busy());
+	booted = true;
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
 // A reader stall while the vocoder plays is no fault (its loop-back mode holds the fill pointers); one after is
 static void test_link_play_stall(void)
 {
@@ -8351,6 +8464,7 @@ int main(void)
 	test_pcm_tx();
 	test_pcm_task();
 	test_pcm_spk_handshake();
+	test_restart_guards();
 #if CONFIG_DEBUGLINK
 	test_report_log();
 #endif
