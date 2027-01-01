@@ -8670,9 +8670,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if CONFIG_GPS_SKY
 	[SCR_GPS] = &ui_gps_screen,
+#endif
 #if CONFIG_FOX_HUNT
 	[SCR_HUNT] = &ui_hunt_screen, [SCR_HUNT_OPT] = &ui_hunt_opt_screen,
-#endif
 #endif
 #if CONFIG_SATELLITE_TLE
 	[SCR_SATELLITE_PASSES] = &ui_satellite_passes_screen,
